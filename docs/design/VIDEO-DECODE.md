@@ -78,12 +78,43 @@ Read in Linux 7.2.11: `vcn_v2_0.c`, `amdgpu_vcn.c`, `soc15.c`, `amdgpu_ucode.c`,
 
 Linux can start the engine in two ways:
 
-1. **With dynamic power gating (DPG),** the default on this chip (`soc15.c`, GC 9.3.0). The register values go into a buffer, and the PSP writes them (firmware type 49, `VCN0_RAM`). A register recording does not show those values.
+1. **With dynamic power gating (DPG),** the default on this chip (`soc15.c`, GC 9.3.0). The driver writes a table of registers and values in memory, and the PSP puts them in the engine (firmware type 49, `VCN0_RAM`).
 2. **Without it,** `vcn_v2_0_start()`. The driver writes every register itself.
 
-**R5 uses the second way.** It needs no extra kind of PSP command, every value can be compared with the recording, and it is Linux's own path when DPG is off. Between videos R5 turns the engine off completely with the SMU message `PowerDownVcn`, as Linux also does. What DPG would save on top of that during playback is not known yet. Step A8 can compare the two on Linux.
+**R5 uses the first way** (owner, 28 Dec 2026). This document first chose the second. On that day Linux could not start the engine of this chip the second way: it stayed in reset, ten times, and the driver gave up. The first way worked at load and after a sleep, and the recording has every value of it (`docs/design/VIDEO-LINUX-CAPTURE.md`).
 
-Order: `PowerUpVcn` to the SMU, static power gating off, clock gating, processor clock of the engine, memory interface, memory windows, reset released, wait for `UVD_STATUS`, ring registers, ring test (`UVD_SCRATCH9`). The recording decides the exact list.
+It needs one PSP command that R5 does not send yet: load firmware (6) with type 49, the address of the table and its size, 264 bytes. It goes over the PSP ring that R5 already has, after the fixed steps, and only when a video starts.
+
+Order, from the recording:
+
+1. `PowerUpVcn` to the SMU, when the engine is off.
+2. `UVD_POWER_STATUS`: 0x902 becomes 0x901. `UVD_PGFSM_CONFIG` = 0xaaaaa, then wait until the low 20 bits of `UVD_PGFSM_STATUS` are 0xaaaaa. `UVD_POWER_STATUS` = 0x905, which is DPG on.
+3. The table to the PSP. The PSP answers after about 11 to 13 ms.
+4. The decode ring: `UVD_RBC_RB_CNTL`, DPG held (bit 31 of `UVD_POWER_STATUS`), the address, the read and write pointers, DPG free again.
+5. The ring test (`UVD_SCRATCH9`).
+
+The table is 33 pairs of a register number and a value. The number is the register's own offset less 0x80. The table was the same at load and after the sleep:
+
+| Register | Value | Register | Value |
+|---|---|---|---|
+| `UVD_CGC_CTRL` | 0x105 | `UVD_CGC_GATE` | 0 |
+| `UVD_SUVD_CGC_GATE` | 1 | `UVD_SUVD_CGC_CTRL` | 0 |
+| `UVD_VCPU_CNTL` | 0xff20200 | `UVD_MASTINT_EN` | 0 |
+| `UVD_LMI_CTRL` | 0x307308 | `UVD_MPC_CNTL` | 0x10 |
+| `UVD_MPC_SET_MUXA0` | 0x40c2040 | `UVD_MPC_SET_MUXB0` | 0x40c2040 |
+| `UVD_MPC_SET_MUX` | 0x88 | firmware window, five registers with `UVD_VCPU_CACHE_SIZE0` | 0 |
+| stack window: address (two), offset | 0 | `UVD_VCPU_CACHE_SIZE1` | 0x20000 |
+| context window: address (two) | **R5's own** | its offset, `UVD_VCPU_CACHE_SIZE2` | 0, 0x80000 |
+| shared page: address (two) | **R5's own** | its offset, `UVD_VCPU_NONCACHE_SIZE0` | 0, 0x1000 |
+| `UVD_GFX10_ADDR_CONFIG` (0xc04a) | 0x26010042 | `UVD_REG_XX_MASK` (0x1ec) | 0x10 |
+| `UVD_RBC_XX_IB_REG_CHECK` (0x1eb) | 3 | `UVD_SOFT_RESET` | 0 |
+| `UVD_LMI_CTRL2` | 0x3e0000 | `UVD_MASTINT_EN` | 2 |
+
+The windows of the firmware and the stack have address 0, because the PSP has loaded the firmware and knows its place.
+
+**Stop:** `UVD_DPG_PAUSE` = 0, wait until the low two bits of `UVD_POWER_STATUS` are 1, wait until the read pointers have reached the write pointers, `UVD_POWER_STATUS` = 0x901, `PowerDownVcn`. Between videos the engine is off completely, as in Linux.
+
+While DPG is on, many registers of the engine read 0xdeadbeef, because their part is powered off. That is not an error. R5's own check is the ring test, not `UVD_STATUS`.
 
 The engine starts at the first job and stops after a time without work. A computer that plays no video never powers it.
 
@@ -92,7 +123,7 @@ The engine starts at the first job and stops after a time without work. A comput
 - File: `green_sardine_vcn.bin` or `renoir_vcn.bin`, 407,232 bytes. In linux-firmware both are the same file today (SHA-256 `5b32a9f1…b4d5c98`). The licence is `LICENSE.amdgpu`, the same as the files that R5 already ships.
 - The PSP loads it, as `GFX_FW_TYPE_VCN` (13, `psp_gfx_if.h`).
 - **Touches the fixed GFX9 sequence.** The file becomes one more item after the last existing one, as was done for the DMCUB. All existing items keep their place, bytes and order. When the PSP refuses the new item, R5 logs it, leaves video off and goes on with the graphics ring.
-- To check first: whether it fits in the memory region that R5 gives the PSP, and at which place Linux loads it. The recording shows both.
+- Linux loads it after item 8 and before the DMCUB item (51), with a size of 406,976 bytes, which is the file without its header of 256. R5 adds it at the end all the same, so that the existing items stay as they are. To check first: whether it fits in the memory region that R5 gives the PSP.
 
 ### Ring and jobs
 
@@ -182,7 +213,7 @@ One start per computer, with a new step `video` in `scripts/hw-trace/capture-lap
 6. `vulkaninfo`, and `vainfo` for comparison.
 7. The interrupt counters and `dmesg` with driver messages on.
 
-**Extra on AMD:** the kernel line gets `amdgpu.pg_mask=0xffff7fff`. That turns off DPG alone (`AMD_PG_SUPPORT_VCN_DPG`, bit 15), so that all register writes are visible. Also save the discovery table, the firmware versions from debugfs, all SMU messages (the probe exists in the sleep step), and the PSP commands with their type, size and result, by a probe on the PSP submit function.
+**Extra on AMD (did not work, the driver gave up; the recording now uses Linux's own setting):** the kernel line gets `amdgpu.pg_mask=0xffff7fff`. That turns off DPG alone (`AMD_PG_SUPPORT_VCN_DPG`, bit 15), so that all register writes are visible. Also save the discovery table, the firmware versions from debugfs, all SMU messages (the probe exists in the sleep step), and the PSP commands with their type, size and result, by a probe on the PSP submit function.
 
 **Extra on Intel:** the kernel line gets `i915.enable_guc=2`. Save `gt/uc/*` from debugfs, the WOPCM registers, and the workaround and engine lists.
 
@@ -308,7 +339,7 @@ QEMU has no video engine, and Lavapipe cannot decode video. QEMU can only test t
 | **A0** Recording | The reference for everything below | No | Linux stick, one start | A phase is missing, or Linux's own pictures do not match |
 | **A1** FFmpeg 8.1 and the plugin on it, processor only | Newer decoders. No graphics card yet | Yes: all test files, sound too, compared with FFmpeg 6 | No | Checksums, files that no longer open |
 | **A2** Rings in the interface, the core and the library | One queue per ring. Still only ring 0 on real hardware | Host tests of the queue, the fence page and the job check | With A3 | Graphics self-test and Vulkan tests as before |
-| **A3** Firmware, start, ring test, first job, interrupt, stop | A create and a destroy job land their fence. Off by default | No | Stick 1. Includes the proofs that the fixed contracts ask for: `0xDEADBEEF`, restart, power off | A named line per phase, with the registers read back against the recording |
+| **A3** Firmware, start, ring test, first job, interrupt, stop | A create and a destroy job land their fence. Off by default | No | Stick 1. Includes the proofs that the fixed contracts ask for: `0xDEADBEEF`, restart, power off | A named line per phase, with the table and the registers against the recording |
 | **A4** RADV with H.264 and H.265, `r5-video-test` | All test files decoded, compared and timed | Only that it says "no video engine" | Stick 2, with A5 | Number of the first picture that differs, and which plane |
 | **A5** The plugin uses it, with the copy | MediaPlayer and every other application | The fallback, with a switch that makes the hardware path fail at picture n | Stick 2 | Compare through `BMediaTrack`, also across the switch to the processor |
 | **A6** Hang, sleep, power off when idle | It can be left on | Host test of the hang rules | Stick 3: hang test, sleep during a video, one hour of playing | The desktop has to go on; the log names the engine |
@@ -334,7 +365,7 @@ The Media Kit and MediaPlayer need no Intel work, except for tests. When a step 
 **Risks:**
 
 1. **The second memory hub.** The display uses it too. A wrong value can take the picture away. That is why R5 writes only the contexts for programs, and why A3 has its own stick.
-2. **The PSP load.** An extra item could disturb a sequence that took many boots to get right. It is last, optional and off by default.
+2. **The PSP load.** An extra item could disturb a sequence that took many boots to get right. It is last, optional and off by default. The table of the start is a new command on the same ring, sent when a video starts. When the PSP refuses it, video stays off and the desktop goes on.
 3. **A job is a list of register writes.** Without the check in section 3 a program could write to any register the ring reaches.
 4. **Two queues per file.** The core has assumed one order per file since it was written. Every use of a file's last number has to be read again in A2. The Vulkan tests on real hardware are the proof.
 5. **Small jobs under one lock.** Video adds work to the GPU lock of the core. A4 measures desktop latency during a video.
