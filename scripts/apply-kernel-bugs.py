@@ -870,6 +870,7 @@ def install_bfs_phase0() -> None:
         "src/add-ons/kernel/file_systems/bfs/FileSystemVisitor.cpp",
         "src/add-ons/kernel/file_systems/bfs/FileSystemVisitor.h",
         # R5: a damaged index does not stop the work on the volume (#6093)
+        "src/add-ons/kernel/file_systems/bfs/CachedBlock.h",
         "src/add-ons/kernel/file_systems/bfs/Index.cpp",
         "src/add-ons/kernel/file_systems/bfs/Index.h",
         "src/add-ons/kernel/file_systems/bfs/Query.cpp",
