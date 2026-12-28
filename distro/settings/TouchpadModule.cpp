@@ -760,25 +760,33 @@ TouchpadModule::_Read()
 	}
 
 	touchpad_settings& s = fSettings;
-	fFile.FindBool("scroll_reverse", &s.scroll_reverse);
-	fFile.FindBool("scroll_twofinger", &s.scroll_twofinger);
-	fFile.FindBool("scroll_twofinger_horizontal",
-		&s.scroll_twofinger_horizontal);
-	fFile.FindFloat("scroll_rightrange", &s.scroll_rightrange);
-	fFile.FindFloat("scroll_bottomrange", &s.scroll_bottomrange);
-	fFile.FindInt16("scroll_xstepsize", (int16*)&s.scroll_xstepsize);
-	fFile.FindInt16("scroll_ystepsize", (int16*)&s.scroll_ystepsize);
-	fFile.FindInt8("scroll_acceleration", (int8*)&s.scroll_acceleration);
-	fFile.FindInt8("tapgesture_sensibility",
-		(int8*)&s.tapgesture_sensibility);
-	fFile.FindInt16("padblocker_threshold", (int16*)&s.padblocker_threshold);
-	fFile.FindInt32("trackpad_speed", &s.trackpad_speed);
-	fFile.FindInt32("trackpad_acceleration", &s.trackpad_acceleration);
-	fFile.FindBool("scroll_twofinger_natural_scrolling",
-		&s.scroll_twofinger_natural_scrolling);
-	fFile.FindInt8("edge_motion", (int8*)&s.edge_motion);
-	fFile.FindBool("finger_click", &s.finger_click);
-	fFile.FindBool("software_button_areas", &s.software_button_areas);
+	// Not FindBool() and its kin: those clear a value that is missing.
+	s.scroll_reverse = fFile.GetBool("scroll_reverse", s.scroll_reverse);
+	s.scroll_twofinger = fFile.GetBool("scroll_twofinger", s.scroll_twofinger);
+	s.scroll_twofinger_horizontal = fFile.GetBool("scroll_twofinger_horizontal",
+		s.scroll_twofinger_horizontal);
+	s.scroll_rightrange = fFile.GetFloat("scroll_rightrange",
+		s.scroll_rightrange);
+	s.scroll_bottomrange = fFile.GetFloat("scroll_bottomrange",
+		s.scroll_bottomrange);
+	s.scroll_xstepsize = fFile.GetInt16("scroll_xstepsize", s.scroll_xstepsize);
+	s.scroll_ystepsize = fFile.GetInt16("scroll_ystepsize", s.scroll_ystepsize);
+	s.scroll_acceleration = fFile.GetInt8("scroll_acceleration",
+		s.scroll_acceleration);
+	s.tapgesture_sensibility = fFile.GetInt8("tapgesture_sensibility",
+		s.tapgesture_sensibility);
+	s.padblocker_threshold = fFile.GetInt16("padblocker_threshold",
+		s.padblocker_threshold);
+	s.trackpad_speed = fFile.GetInt32("trackpad_speed", s.trackpad_speed);
+	s.trackpad_acceleration = fFile.GetInt32("trackpad_acceleration",
+		s.trackpad_acceleration);
+	s.scroll_twofinger_natural_scrolling
+		= fFile.GetBool("scroll_twofinger_natural_scrolling",
+			s.scroll_twofinger_natural_scrolling);
+	s.edge_motion = fFile.GetInt8("edge_motion", s.edge_motion);
+	s.finger_click = fFile.GetBool("finger_click", s.finger_click);
+	s.software_button_areas = fFile.GetBool("software_button_areas",
+		s.software_button_areas);
 	return B_OK;
 }
 

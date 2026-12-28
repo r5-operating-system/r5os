@@ -23,6 +23,17 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 **Cost.** ANV gives no length for a batch, so the kernel checks every page up to the end of the 2 MB buffer, at most 512 for each submit, where it was a few.
 
 **Tested.** `scripts/test-r5-i915.sh`: the new answer, and a batch at an offset with and without a length. Test build 126 starts in QEMU with the new library, where Lavapipe draws. Not run on an Intel GPU yet; QEMU has none.
+## 2026-12-28 - Input: a touchpad scrolls and taps without a settings file (#5266)
+
+**Problem.** Two fingers did not scroll on a laptop with an I2C touchpad (06cb:cd8c). Nothing was wrong with the touchpad: its log shows two fingers told and two used, twenty times, and input_server never began to scroll.
+
+**Cause.** `BMessage::FindBool()` and its kin first clear the value and then look for the field. `MouseDevice::_UpdateTouchpadSettings()` starts with the defaults and calls them for each field, as Haiku does. Somebody who never changed a touchpad setting has no file, so the message is empty (since #5194) and every setting became 0 or false: no scrolling, and a tap sensitivity of 0, which means no tapping. This holds for every touchpad, not only this one. Changing anything on the Touchpad page wrote a file with all fields, which hid it.
+
+**What changed.** Both readers of the settings now use `GetBool()`, `GetInt16()` and so on, with the default as the answer for a missing field: the mouse add-on of input_server, and the Touchpad page in Settings, which had the same fault for a file without all fields.
+
+**The log.** The i2c_hid driver logs a change in the number of fingers, at most 60 lines: how many the touchpad told about and how many it trusts to be fingers. input_server logs the first 40 gestures: a pinch, or how many steps were scrolled.
+
+**Tested.** In QEMU with a made-up touchpad, a small kernel driver that sends the same reports over and over: one finger moves, two fingers sweep, one finger taps. Before the fix (build of the stick) one finger moved the pointer and input_server logged no gesture. With the fix it logs `scrolled 11 steps` for each sweep, a long text in Terminal moves 33 lines, and a tap opens the Deskbar menu and brings a window to the front, all without a settings file. The Touchpad page was compiled and not opened. Not run on the laptop with the fix yet.
 
 ## 2026-12-28 - Kernel: waiting for a file while its disk is forced off
 
