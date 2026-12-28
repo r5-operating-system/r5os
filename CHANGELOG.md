@@ -26,7 +26,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Limits.** Some of the tables' button columns can be a little wider than before, and their name column narrower. Appsolutely has no translations in this repository yet, so it is in English in every language. The versions of an app do not show that an install runs; that is as it was.
 
-**Tested.** Read through, and `check-pr-policy.py` passes. Not compiled and not run yet.
+**Tested.** In QEMU on test build 122, theme R5, 1280 by 800, in English: installs from the search list and from a category, an update from Updates and one from Installed. The labels were whole and the screenshots stayed clear of the button, also with the smallest window. Not seen: "Waiting…" and "Removing…", the versions of an app, "Now also from R5", R5 Modern, and a real computer.
 
 ## 2026-12-28 - Timers - setting the clock no longer hangs the system (#6351, #6364, #6365)
 
