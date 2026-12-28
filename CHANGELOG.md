@@ -12,6 +12,19 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-28 - Timers - setting the clock no longer hangs the system (#6351)
+
+**Problem ([#6351](https://github.com/r5-operating-system/r5os/issues/6351)).** When the clock was set while a timer with an absolute time on that clock was set or went off on another processor, the two could wait for each other for ever, with interrupts off. Haiku has the same fault.
+
+**Seen.** The new test `timer_clock_test` sets the clock all the time while four threads set such timers. On test image b117 the kernel stopped within half a minute: `acquire_spinlock(): Failed to acquire spinlock`, in `RealTimeUserTimer::TimeWarped()`.
+
+**What changed.** Setting the clock holds the list of these timers and then needs each timer. A timer that was set or went off had itself, and then needed the list. Now:
+
+- `TimeWarped()` does not wait for a timer that is in use. The list is given free, and the walk starts again; what was done already is left alone.
+- A timer that goes off no longer needs the list. It stays in it until it is set again, cancelled or deleted. This is needed as well, because `cancel_timer()` waits for whatever timer goes off on the other processor.
+
+**Tested.** Not yet in R5 with the repair.
+
 ## 2026-12-28 - Haiku - the fixes of December, up to the 27th
 
 **What changed.** The `haiku/` tree goes from hrev60600 (`91410713bc3`) to Haiku's master of 27 December (`02bdb0f45ae`), 350 commits. Every fix that touches a file R5 keeps a copy of is ported into that copy by hand; without that it would never reach R5. That is 195 files in `distro/`. The list of what Haiku fixed is in #6325.
