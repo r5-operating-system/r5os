@@ -575,6 +575,7 @@ CommitTransactionHandler::CommitTransactionHandler(Volume* volume,
 	fOldStateDirectoryName(),
 	fTransactionDirectoryRef(),
 	fFirstBootProcessing(false),
+	fFirstBootError(B_TRANSACTION_OK),
 	fWritableFilesDirectory(),
 	fAddedGroups(),
 	fAddedUsers(),
@@ -1205,11 +1206,15 @@ CommitTransactionHandler::_PrepareFirstBootPackages()
 				package->FileName().String(), fResult.FullErrorMessage().String());
 		}
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if (failedCount > 0) {
-		fResult.SetError(error);
+		// Volume::_CommitTransaction() sets this in the result.
+		fFirstBootError = error;
 		ERROR("Failed to prepare %" B_PRId32 " first boot packages.\n", failedCount);
-	} else
-		fResult.SetError(B_TRANSACTION_OK);
+	}
+	// SPDX-SnippetEnd
 
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
