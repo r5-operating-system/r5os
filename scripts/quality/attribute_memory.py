@@ -55,7 +55,7 @@ def run(build: pathlib.Path, cxx: str, sanitize: list[str], run_compile,
 
     overlay = source("layers/attribute_overlay/attribute_overlay.cpp")
     (folder / "overlay.inc").write_text(
-        between(overlay, "class AttributeEntry {", "//\t#pragma mark")
+        between(overlay, "class AttributeEntry : public", "//\t#pragma mark")
         + between(overlay, "//\t#pragma mark AttributeEntry",
             "//\t#pragma mark - vnode ops"))
     cdda = source("cdda/kernel_interface.cpp")

@@ -7,7 +7,7 @@ SPDX-License-Identifier: MIT
 
 The workflow `.github/workflows/quality-checks.yml` runs on every pull request
 to `main`, next to the policy checks. It looks for bugs, not for style
-(`scripts/check-pr-policy.py` checks style). It takes about a minute and is
+(`scripts/check-pr-policy.py` checks style). It takes about ten minutes and is
 not a required check yet.
 
 It has two steps. Each one fails with the file, the line and what to do.
@@ -153,6 +153,16 @@ python3 scripts/quality/static-check.py origin/main HEAD
 build goes to `generated/quality/`, which git ignores; delete it when done. Do not
 run it inside the shared WSL Haiku tree: copy your branch's files elsewhere,
 or use your own worktree.
+
+The BFS tests run side by side, one per processor (`--jobs N` for another
+number). Each has a process and a folder of its own in
+`generated/quality/bfs/parts`, with its output in `output.txt`. The folder of a
+test that failed stays, and the report names it. A new test goes into the list
+of its module (`TESTS`) or into `bfs_parts()` in `host-tests.py`, and must not
+need what another test left behind.
+
+`--part WORD` runs only the BFS tests with that word in their name, for example
+`--only bfs --part "damaged index"`.
 
 ## The repository r5-apps
 

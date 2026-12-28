@@ -40,6 +40,8 @@
 #include <package/PackageSource.h>
 #include <SHA256.h>
 
+#include "PackageRequirements.h"
+
 
 using BPackageKit::BPackageInfo;
 
@@ -299,6 +301,7 @@ r5_update_install_offline(const char* targetRoot, const char* const* packages,
 
 	// Package name -> active file on the target.
 	BStringList activeNames;
+	PackageLinksList present(100);
 	for (int32 i = 0; i < activeFiles.CountStrings(); i++) {
 		BPath path(packagesDir.String(), activeFiles.StringAt(i).String());
 		BPackageInfo info;
@@ -311,12 +314,22 @@ r5_update_install_offline(const char* targetRoot, const char* const* packages,
 			if (dash > 0)
 				name.Truncate(dash);
 			activeNames.Add(name);
-		} else
+		} else {
 			activeNames.Add(info.Name());
+			PackageLinks* links = new(std::nothrow) PackageLinks;
+			if (links == NULL || !present.AddItem(links)) {
+				delete links;
+				return B_NO_MEMORY;
+			}
+			if ((status = links->SetTo(info)) != B_OK)
+				return status;
+		}
 	}
 
-	BObjectList<OfflinePackage, true> plan;
-	off_t needed = 0;
+	// The target gets the packages it has, and the ones those require. A
+	// requirement that no package here meets does not stop the install: the
+	// target may be damaged, and that is why it is installed again.
+	PackageLinksList offered(100);
 	for (int32 i = 0; i < count; i++) {
 		if (packages[i] == NULL)
 			return B_BAD_VALUE;
@@ -324,16 +337,32 @@ r5_update_install_offline(const char* targetRoot, const char* const* packages,
 		status = info.ReadFromPackageFile(packages[i]);
 		if (status != B_OK)
 			return status;
+		PackageLinks* links = new(std::nothrow) PackageLinks;
+		if (links == NULL || !offered.AddItem(links)) {
+			delete links;
+			return B_NO_MEMORY;
+		}
+		if ((status = links->SetTo(info)) != B_OK)
+			return status;
+		links->wanted = (flags & R5_UPDATE_OFFLINE_ADD_MISSING) != 0
+			|| activeNames.HasString(links->name);
+	}
+	BString missing;
+	want_required_packages(present, offered, missing);
 
-		int32 index = activeNames.IndexOf(info.Name());
-		if (index < 0)
+	BObjectList<OfflinePackage, true> plan;
+	off_t needed = 0;
+	for (int32 i = 0; i < count; i++) {
+		if (!offered.ItemAt(i)->wanted)
 			continue;
-				// the target does not have it
+				// the target does not have it and does not need it
+		const BString& name = offered.ItemAt(i)->name;
+		int32 index = activeNames.IndexOf(name);
 
 		// The same package twice in the caller's list is installed once.
 		bool planned = false;
 		for (int32 j = 0; !planned && j < plan.CountItems(); j++)
-			planned = plan.ItemAt(j)->name == info.Name();
+			planned = plan.ItemAt(j)->name == name;
 		if (planned)
 			continue;
 
@@ -343,8 +372,9 @@ r5_update_install_offline(const char* targetRoot, const char* const* packages,
 			return B_NO_MEMORY;
 		}
 		package->source = packages[i];
-		package->name = info.Name();
-		package->oldFile = activeFiles.StringAt(index);
+		package->name = name;
+		if (index >= 0)
+			package->oldFile = activeFiles.StringAt(index);
 		status = hash_file(packages[i], package->sha256, &package->size);
 		if (status != B_OK)
 			return status;
@@ -352,7 +382,8 @@ r5_update_install_offline(const char* targetRoot, const char* const* packages,
 		uint8 oldDigest[kDigestSize];
 		off_t oldSize;
 		BPath oldPath(packagesDir.String(), package->oldFile.String());
-		if (hash_file(oldPath.Path(), oldDigest, &oldSize) == B_OK
+		if (index >= 0
+			&& hash_file(oldPath.Path(), oldDigest, &oldSize) == B_OK
 			&& oldSize == package->size
 			&& memcmp(oldDigest, package->sha256, kDigestSize) == 0) {
 			plan.RemoveItem(package, true);
@@ -462,6 +493,10 @@ r5_update_install_offline(const char* targetRoot, const char* const* packages,
 		}
 		newList << file << '\n';
 	}
+	for (int32 i = 0; i < plan.CountItems(); i++) {
+		if (plan.ItemAt(i)->oldFile.IsEmpty())
+			newList << plan.ItemAt(i)->newFile << '\n';
+	}
 	BString partialList(listPath.Path());
 	partialList << ".part";
 	status = write_text_file(partialList.String(), newList);
@@ -479,6 +514,9 @@ r5_update_install_offline(const char* targetRoot, const char* const* packages,
 	// for an old state's packages.
 	for (int32 i = 0; i < plan.CountItems(); i++) {
 		const BString& oldFile = plan.ItemAt(i)->oldFile;
+		if (oldFile.IsEmpty())
+			continue;
+				// it came new
 		BPath from(packagesDir.String(), oldFile.String());
 		BPath to(statePath.Path(), oldFile.String());
 		if ((flags & R5_UPDATE_OFFLINE_KEEP_OLD_STATE) != 0)

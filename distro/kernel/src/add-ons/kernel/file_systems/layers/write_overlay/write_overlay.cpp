@@ -1234,7 +1234,11 @@ OverlayInode::SetFlags(void *_cookie, int flags)
 {
 	// we can only handle O_APPEND, O_NONBLOCK is ignored.
 	open_cookie *cookie = (open_cookie *)_cookie;
-	cookie->open_mode = (cookie->open_mode & ~O_APPEND) | (flags & ~O_APPEND);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	cookie->open_mode = (cookie->open_mode & ~O_APPEND) | (flags & O_APPEND);
+	// SPDX-SnippetEnd
 	return B_OK;
 }
 

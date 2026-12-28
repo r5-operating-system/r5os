@@ -59,6 +59,7 @@ struct Query::QueryPolicy {
 		uint16 keyLength;
 			// as it is in the index
 		Context* context;
+		int32 damagedPassed;
 		// SPDX-SnippetEnd
 
 		// SPDX-SnippetBegin
@@ -71,7 +72,8 @@ struct Query::QueryPolicy {
 			isSpecialTime(false),
 			attribute(NULL),
 			keyLength(0),
-			context(NULL)
+			context(NULL),
+			damagedPassed(0)
 		{
 		}
 		// SPDX-SnippetEnd
@@ -84,6 +86,11 @@ struct Query::QueryPolicy {
 	};
 
 	static const int32 kMaxFileNameLength = INODE_FILE_NAME_LENGTH;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	static const int32 kMaxDamagedPassed = 64;
+	// SPDX-SnippetEnd
 
 	// Entry interface
 
@@ -152,15 +159,12 @@ struct Query::QueryPolicy {
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
 		// Before the search the parser only looks which side of an "and" has
-		// the smallest index, and the other side can have all files. (Not for
-		// these two: a file is then compared with an empty size or date.) With
+		// the smallest index, and the other side can have all files. With
 		// B_QUERY_NON_INDEXED, all files are looked at in the name index.
 		Context* context = index.context;
-		const bool isNumber = strcmp(attribute, "size") == 0
-			|| strcmp(attribute, "last_modified") == 0;
-		if (isNumber || (context->fIsSearching
-				&& ((context->fImpl->Flags() & B_QUERY_NON_INDEXED) == 0
-					|| strcmp(attribute, "name") == 0)))
+		if (context->fIsSearching
+			&& ((context->fImpl->Flags() & B_QUERY_NON_INDEXED) == 0
+				|| strcmp(attribute, "name") == 0))
 			_NoteMissed(context, attribute, status);
 		// SPDX-SnippetEnd
 		return status;
@@ -238,12 +242,19 @@ struct Query::QueryPolicy {
 	{
 		uint16 keyLength;
 		uint16 duplicate;
-		status_t status = iterator->GetNextEntry((uint8*)indexValue, &keyLength,
-			bufferSize, &iterator->offset, &duplicate);
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
-		_NoteMissed(iterator->context, iterator->attribute, status);
+		status_t status;
+		do {
+			status = iterator->GetNextEntry((uint8*)indexValue, &keyLength,
+				bufferSize, &iterator->offset, &duplicate);
+			_NoteMissed(iterator->context, iterator->attribute, status);
+			// The files with the other values can still be found. There is a
+			// limit: the leaves of a damaged index can run in a circle, and
+			// each block of a bad disk can take seconds.
+		} while (status != B_OK && iterator->IsPastDamage()
+			&& ++iterator->damagedPassed <= kMaxDamagedPassed);
 		// SPDX-SnippetEnd
 		if (status != B_OK)
 			return status;
@@ -458,14 +469,6 @@ Query::Query(Volume* volume)
 
 Query::~Query()
 {
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
-	// A query that is closed before its end, like one that came to the damage
-	// in an index, still has its iterator, and only this deletes it.
-	if (fImpl != NULL)
-		fImpl->Rewind();
-	// SPDX-SnippetEnd
 	if (fImpl != NULL) {
 		if ((fImpl->Flags() & B_LIVE_QUERY) != 0)
 			fVolume->RemoveQuery(this);

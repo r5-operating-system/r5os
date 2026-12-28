@@ -585,9 +585,30 @@ ChannelList::ChannelList()
 	build(0),
 	loaderChanged(false),
 	hasLoader(false),
+	hasRequirements(false),
 	packages(20)
 {
 	memset(loaderSha256, 0, sizeof(loaderSha256));
+}
+
+
+/*!	The strings of the array "name" (BJson makes a message of it with the
+	fields "0", "1", ...). false when the entry has no such array.
+*/
+static bool
+read_lines(const BMessage& entry, const char* name, BStringList& lines)
+{
+	BMessage array;
+	if (entry.FindMessage(name, &array) != B_OK)
+		return false;
+	for (int32 i = 0; ; i++) {
+		BString field;
+		field << i;
+		const char* text;
+		if (array.FindString(field.String(), &text) != B_OK)
+			return true;
+		lines.Add(text);
+	}
 }
 
 
@@ -665,6 +686,7 @@ fetch_channel_list(ChannelClient& client, const ChannelSettings& settings,
 		return B_BAD_DATA;
 	}
 	list.packages.MakeEmpty();
+	list.hasRequirements = true;
 	for (int32 i = 0; ; i++) {
 		BString field;
 		field << i;
@@ -698,6 +720,11 @@ fetch_channel_list(ChannelClient& client, const ChannelSettings& settings,
 			error.SetToFormat("channel.json: package %" B_PRId32
 				" is not valid.", i);
 			return B_BAD_DATA;
+		}
+		package->since = (int32)entry.GetDouble("since", 0);
+		if (!read_lines(entry, "provides", package->provides)
+			|| !read_lines(entry, "requires", package->requires_)) {
+			list.hasRequirements = false;
 		}
 	}
 	if (list.packages.IsEmpty()) {

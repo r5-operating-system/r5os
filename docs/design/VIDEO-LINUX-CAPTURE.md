@@ -5,21 +5,28 @@ Step A0 of `docs/design/VIDEO-DECODE.md` ([#6265](https://github.com/r5-operatin
 
 ## The card
 
-About 15 minutes. You only start it.
+About 15 minutes for each computer. You type nothing. One stick does for both computers: each gets a directory of its own.
 
-1. Charge the computer to at least half. Start it from the stick. **Take the charger out** when the start menu is there; without it the recording also shows how much power a video takes.
-2. In the start menu press `e` and add to the end of the line: `copytoram log_buf_len=16M modprobe.blacklist=amdgpu,i915`
-3. Log in as `root` (no password) and type: `mount -L R5TRACE /mnt && bash /mnt/laptop.sh only video`
-4. Leave it alone. The screen goes dark twice for about half a minute and comes back.
-5. When it says `Done. Type: poweroff`, type `poweroff`.
+1. Charge the computer to at least half.
+2. Start it from the stick. The start menu goes on by itself after 10 seconds.
+3. Take the charger out when the screen asks for it. Without it the recording also shows how much power a video takes.
+4. Leave it alone. The screen goes dark a few times for about half a minute and comes back.
+5. The computer turns itself off when the recording is complete. Then take the stick out.
 
-If the screen stays dark for more than three minutes, or if nothing new appears on it for ten minutes, hold the power button for 10 seconds. Everything up to that moment is on the stick. Then start again with the same line and add the word that belongs to the place where it stopped:
+If the screen stays dark for more than three minutes, or if nothing new appears on it for ten minutes, hold the power button for 10 seconds and start from the stick again. It leaves out the part where it stopped and does the rest. When it cannot go on, it says so and stays on; take a photo of that screen.
 
-| Last line on the screen or in `run.txt` | Add |
+`scripts/hw-trace/stick-start.sh` does this. It remembers each start in `R5TRACE:/start-<amd|intel>-video.txt`, and reads from `last-save.txt` in the directory of the start before how far that one came:
+
+| Last save | Left out in the next start |
 |---|---|
-| `video 3-sleep` | `nosuspend noplaysleep` |
-| `video playsleep` | nothing, all other parts are there |
-| somewhere else | tell the lead first |
+| none, `inventory` or `video, before 2-first` | `notrace` |
+| `video, before 3-sleep` | `nosuspend noplaysleep` |
+| `video, before 4-after-sleep` | `nosuspend` |
+| `video trace`, `video files, ...` | `notrace nofiles` |
+| `video speed`, `video streams, ...` | `notrace nofiles nostreams` |
+| `video, before the sleep while playing` | nothing more to do |
+
+The start menu also has the two recordings of `docs/design/SLEEP-LINUX-CAPTURE.md`: "R5: record sleep, registers" and "R5: record sleep, with lid and buttons". Those need a person at the computer.
 
 ## For the lead: making the stick
 
@@ -30,6 +37,8 @@ bash scripts/hw-trace/make-video-tests.sh ~/r5os/video-tests
 bash scripts/hw-trace/make-video-tests.sh --check ~/r5os/video-tests
 bash scripts/hw-trace/make-laptop-stick.sh <live.iso> <out.img> ~/r5os/video-tests
 ```
+
+Packages that were fetched before for the same ISO can be used again with `PKGS=<directory>`. The stick is read back with `py scripts/read-stick-logs.py --trace <file>`, and `mcopy -s -i <file> ::out-laptop-<amd|intel>-<n> .` in WSL.
 
 The first two need an FFmpeg with libx264, libx265 and libvpx (`FFMPEG=` names one). The one in Arch's own package does. The stick gets a data partition of 3 GB instead of 512 MB. The packages come with their signatures, and the live system checks them.
 

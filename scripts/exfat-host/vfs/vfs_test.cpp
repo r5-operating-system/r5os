@@ -57,6 +57,7 @@ test_panic(const char* what)
 
 static std::vector<uint8> sDisk;
 static std::set<off_t> sBadSectors;
+static std::set<off_t> sUnreadable;
 static bool sPulled = false;
 static uint64 sBytesWritten = 0;
 static uint32 sBlockSize = 512;
@@ -107,6 +108,10 @@ disk_io(off_t at, void* buffer, size_t length, bool write)
 		sTime += sTimeToFail;
 		return B_IO_ERROR;
 	}
+	bad = sUnreadable.lower_bound(at / 512);
+	if (!write && bad != sUnreadable.end()
+		&& *bad < (off_t)(at + length + 511) / 512)
+		return B_IO_ERROR;
 	if (write) {
 		memcpy(sDisk.data() + at, buffer, length);
 		sBytesWritten += length;
@@ -2183,6 +2188,7 @@ fill_folder(const Folder& folder)
 	int entries = size / 32;
 	const uint8 kUsed = 0x80;
 	// what is left, by looking at the disk
+	int sets = 0;
 	int free = 0;
 	for (int i = 0; i < entries; i++) {
 		off_t at;
@@ -2190,10 +2196,17 @@ fill_folder(const Folder& folder)
 			test_panic("a folder without blocks");
 		const uint8* block = (const uint8*)block_cache_get(NULL,
 			at / sBlockSize);
-		if ((block[at % sBlockSize] & kUsed) == 0)
+		if ((block[at % sBlockSize] & kUsed) != 0)
+			free = 0;
+		else if (free != 0 || (at + 32) % sBlockSize != 0)
 			free++;
+			// (no set starts with the last entry of a block)
+		if (free == 3) {
+			sets++;
+			free = 0;
+		}
 	}
-	for (; free >= 3; free -= 3, files++) {
+	for (; sets > 0; sets--, files++) {
 		check(folder.MakeFile("g" + std::to_string(1000 + files)) == B_OK,
 			"fill the rest");
 	}
@@ -3183,26 +3196,50 @@ count_used_entries(const Folder& folder, int* _end = NULL)
 }
 
 
+static uint8*
+entry_at(const Folder& folder, int index)
+{
+	off_t at;
+	if (folder.Private()->FindBlock((off_t)index * 32, at) != B_OK)
+		test_panic("a folder without blocks");
+	uint8* block = (uint8*)block_cache_get_writable(NULL, at / sBlockSize, -1);
+	block_cache_set_dirty(NULL, at / sBlockSize, true, -1);
+	return block + at % sBlockSize;
+}
+
+
 // A name is looked up while another thread changes the entry of the file.
 static void
 test_lookup_write_race()
 {
 	const std::string name(200, 'n');
+	// The first entry of the file, with the checksum, is the last one of a
+	// block. R5 does not make those, but other systems do.
+	const int last = sBlockSize / 32 - 1;
+	const int count = 2 + (name.length() + 14) / 15;
+	{
+		Folder root;
+		int end;
+		count_used_entries(root, &end);
+		while (end < last) {
+			// a short name takes three entries, a longer one four
+			const bool longer = (last - end) % 3 != 0;
+			check(root.MakeFile(std::string(longer ? 15 : 5, 'a')
+				+ std::to_string(1000 + end)) == B_OK, "make a file before it");
+			end += longer ? 4 : 3;
+		}
+		count_used_entries(root, &end);
+		check(end == last, "one entry is left in the block");
+		check(root.MakeFile(name) == B_OK, "make the file");
+	}
+	remount();
 	Volume* volume = (Volume*)sVolume.private_volume;
 	Folder root;
-	// The first entry of the file, with the checksum, is the last one of a
-	// sector.
-	int end;
-	count_used_entries(root, &end);
-	while (end < 15) {
-		// a short name takes three entries, a longer one four
-		const bool longer = (15 - end) % 3 != 0;
-		check(root.MakeFile(std::string(longer ? 18 : 8, (char)('a' + end)))
-			== B_OK, "make a file before it");
-		end += longer ? 4 : 3;
-	}
-	count_used_entries(root, &end);
-	check(end == 15, "one entry is left in the sector");
+	check(entry_at(root, last)[0] == 0x05
+		&& entry_at(root, last + 1)[0] == 0x85, "it begins in the next block");
+	for (int i = last; i < last + count; i++)
+		memcpy(entry_at(root, i), entry_at(root, i + 1), 32);
+	entry_at(root, last + count)[0] = 0x05;
 	File file(name.c_str(), O_RDWR | O_CREAT);
 	for (int step = 1; step <= 60; step++) {
 		bool found = false;
@@ -3259,6 +3296,382 @@ test_folder_rights()
 }
 
 
+static void
+test_made_while_listing()
+{
+	Folder root;
+	void* cookie;
+	fs_vnode* node = ::root();
+	check(node->ops->open_dir(&sVolume, node, &cookie) == B_OK, "opendir()");
+	auto next = [&]() -> std::string {
+		uint64 buffer[128];
+		struct dirent* entry = (struct dirent*)buffer;
+		uint32 count = 1;
+		const status_t status = node->ops->read_dir(&sVolume, node, cookie,
+			entry, sizeof(buffer), &count);
+		return status != B_OK ? "error" : count == 0 ? "" : entry->d_name;
+	};
+	std::string name;
+	do {
+		name = next();
+	} while (!name.empty() && name != "error");
+	check(name.empty(), "the end of the folder");
+	// Enough for more clusters.
+	for (int i = 0; i < 400; i++) {
+		const std::string made = "made" + std::to_string(i)
+			+ std::string(i % 60, 'x');
+		check(root.MakeFile(made.c_str(), "x") == B_OK, "make a file");
+		check(next() == made, "a file made while listing");
+		check(next().empty(), "and then the end again");
+	}
+	node->ops->free_dir_cookie(&sVolume, node, cookie);
+}
+
+
+// The names in a folder without "." and "..", or "error".
+static std::vector<std::string>
+list_folder(const Folder& folder)
+{
+	std::vector<std::string> names;
+	void* cookie;
+	fs_vnode* node = folder.Node();
+	node->ops->open_dir(&sVolume, node, &cookie);
+	while (true) {
+		uint64 buffer[128];
+		struct dirent* entry = (struct dirent*)buffer;
+		uint32 count = 1;
+		if (node->ops->read_dir(&sVolume, node, cookie, entry, sizeof(buffer),
+				&count) != B_OK) {
+			names.push_back("error");
+			break;
+		}
+		if (count == 0)
+			break;
+		const std::string name = entry->d_name;
+		if (name != "." && name != "..")
+			names.push_back(name);
+	}
+	node->ops->free_dir_cookie(&sVolume, node, cookie);
+	return names;
+}
+
+
+static void
+fill_folder(const Folder& folder, int entries)
+{
+	for (int at = 0, i = 0; at < entries; i++) {
+		// 3 or 4 entries
+		const bool isLong = (entries - at) % 3 != 0;
+		check(folder.MakeFile(("s" + std::to_string(i)
+			+ std::string(isLong ? 16 : 0, 'y')).c_str()) == B_OK, "fill");
+		at += isLong ? 4 : 3;
+	}
+}
+
+
+static off_t
+folder_block(const Folder& folder, int entry)
+{
+	off_t at;
+	if (folder.Private()->FindBlock((off_t)entry * 32, at) != B_OK)
+		test_panic("folder_block");
+	return at / sBlockSize;
+}
+
+
+// The power goes. Of all that was written since \a before, only these blocks
+// are on the disk.
+static void
+cut_power(const std::vector<uint8>& before, const std::vector<off_t>& blocks)
+{
+	block_cache_sync(NULL);
+	std::vector<uint8> disk = before;
+	for (off_t block : blocks) {
+		memcpy(&disk[block * sBlockSize], &sDisk[block * sBlockSize],
+			sBlockSize);
+	}
+	unmount_disk();
+	sDisk = disk;
+	mark_clean();
+	mount_disk();
+}
+
+
+// Only the first block of a new set is on the disk, in the middle of a folder
+// and at its end.
+static void
+test_first_half()
+{
+	for (int atEnd = 0; atEnd < 2; atEnd++) {
+		int entries = sBlockSize / 32;
+		{
+			Folder root;
+			root.MakeFolder("d");
+			Folder folder(root, "d");
+			if (atEnd != 0)
+				entries = folder.Private()->Size() / 32;
+			fill_folder(folder, entries - 2);
+		}
+		check(sync_disk() == B_OK, "sync");
+		const std::vector<uint8> before = sDisk;
+		off_t block;
+		{
+			Folder root;
+			Folder folder(root, "d");
+			check(folder.MakeFile(std::string(40, 'L').c_str()) == B_OK,
+				"make a file in two blocks");
+			block = folder_block(folder, entries - 1);
+		}
+		cut_power(before, { block });
+		Folder root;
+		{
+			Folder folder(root, "d");
+			std::vector<std::string> names = list_folder(folder);
+			check(folder.MakeFile("new", "text") == B_OK, "a new file");
+			names.push_back("new");
+			std::vector<std::string> now = list_folder(folder);
+			std::sort(names.begin(), names.end());
+			std::sort(now.begin(), now.end());
+			check(now == names, "the new file is listed");
+			check(folder.ReadFile("new") == "text", "read the new file");
+			for (const std::string& name : names)
+				check(folder.Unlink(name.c_str()) == B_OK, "unlink");
+			check(list_folder(folder).empty(), "the folder is empty");
+		}
+		check(root.RemoveFolder("d") == B_OK, "remove the folder");
+	}
+}
+
+
+// A folder that has only half of a set can be removed.
+static void
+test_only_half()
+{
+	{
+		Folder root;
+		root.MakeFolder("d");
+		Folder folder(root, "d");
+		fill_folder(folder, sBlockSize / 32 - 2);
+	}
+	check(sync_disk() == B_OK, "sync");
+	const std::vector<uint8> before = sDisk;
+	off_t block;
+	{
+		Folder root;
+		Folder folder(root, "d");
+		folder.MakeFile(std::string(40, 'L').c_str());
+		block = folder_block(folder, 0);
+	}
+	cut_power(before, { block });
+	Folder root;
+	{
+		Folder folder(root, "d");
+		for (const std::string& name : list_folder(folder))
+			check(folder.Unlink(name.c_str()) == B_OK, "unlink");
+	}
+	check(root.RemoveFolder("d") == B_OK, "remove the folder");
+}
+
+
+// The entries behind the end could not be cleared on the disk the first time.
+static void
+test_clear_error()
+{
+	const int perBlock = sBlockSize / 32;
+	off_t first, second;
+	{
+		Folder root;
+		root.MakeFolder("d");
+		Folder folder(root, "d");
+		fill_folder(folder, perBlock - 3);
+		// into the second block, which can be another cluster
+		folder.MakeFile("x1");
+		folder.MakeFile("x2");
+		first = folder_block(folder, 0);
+		second = folder_block(folder, perBlock);
+	}
+	check(sync_disk() == B_OK, "sync");
+	std::vector<uint8> before = sDisk;
+	// as if they were never made
+	memset(&before[(first + 1) * sBlockSize - 3 * 32], 0, 3 * 32);
+	memset(&before[second * sBlockSize], 0, 3 * 32);
+	cut_power(before, {});
+	{
+		Folder root;
+		Folder folder(root, "d");
+		folder.MakeFile("lost");
+		folder.MakeFile("ghost");
+	}
+	cut_power(before, { second });
+	{
+		Folder root;
+		Folder folder(root, "d");
+		check(!folder.Has("ghost"), "behind the end");
+		sBadSectors.insert(second * sBlockSize / 512);
+		check(folder.MakeFile("new") != B_OK, "the disk has an error");
+		sBadSectors.clear();
+		check(folder.MakeFile("new") == B_OK, "and now it has not");
+		before = sDisk;
+	}
+	cut_power(before, { first });
+	Folder root;
+	Folder folder(root, "d");
+	check(folder.Has("new") && !folder.Has("ghost"), "no old file came back");
+}
+
+
+// One block cannot be read once. A program that goes on gets all the names, also
+// when it asks for many at a time, as readdir() does.
+static void
+test_read_many()
+{
+	{
+		Folder root;
+		root.MakeFolder("d");
+		Folder folder(root, "d");
+		fill_folder(folder, 3 * sBlockSize / 32);
+	}
+	check(sync_disk() == B_OK, "sync");
+	size_t expected;
+	off_t bad;
+	{
+		Folder root;
+		Folder folder(root, "d");
+		expected = list_folder(folder).size() + 2;
+		bad = folder_block(folder, sBlockSize / 32) * sBlockSize / 512;
+	}
+	cut_power(std::vector<uint8>(sDisk), {});
+	Folder root;
+	Folder folder(root, "d");
+	sUnreadable.insert(bad);
+	void* cookie;
+	fs_vnode* node = folder.Node();
+	node->ops->open_dir(&sVolume, node, &cookie);
+	size_t names = 0;
+	int errors = 0;
+	while (errors < 3) {
+		static uint64 buffer[8192];
+		uint32 count = 65535;
+		const status_t status = node->ops->read_dir(&sVolume, node, cookie,
+			(struct dirent*)buffer, sizeof(buffer), &count);
+		if (status != B_OK) {
+			errors++;
+			sUnreadable.clear();
+			continue;
+		}
+		if (count == 0)
+			break;
+		names += count;
+	}
+	node->ops->free_dir_cookie(&sVolume, node, cookie);
+	sUnreadable.clear();
+	check(errors == 1, "one error");
+	check(names == expected, "all the names");
+}
+
+
+// The count in the first entry of a file is wrong. The files behind it open.
+static void
+test_wrong_count()
+{
+	off_t block;
+	{
+		Folder root;
+		root.MakeFolder("d");
+		Folder folder(root, "d");
+		folder.MakeFile("a");
+		folder.MakeFile("b", "text");
+		block = folder_block(folder, 0);
+	}
+	check(sync_disk() == B_OK, "sync");
+	std::vector<uint8> disk = sDisk;
+	disk[block * sBlockSize + 1] = 8;
+	cut_power(disk, {});
+	Folder root;
+	{
+		Folder folder(root, "d");
+		check(list_folder(folder) == std::vector<std::string>(1, "b"),
+			"the file behind it is listed");
+		check(folder.ReadFile("b") == "text", "and opens");
+		check(folder.MakeFile("c") == B_OK, "a new file");
+		check(folder.Unlink("b") == B_OK && folder.Unlink("c") == B_OK,
+			"unlink");
+	}
+	check(root.RemoveFolder("d") == B_DIRECTORY_NOT_EMPTY,
+		"the damaged file is not thrown away");
+}
+
+
+// Files come and go, and the power goes with any of the blocks on the disk.
+static void
+test_random_cuts()
+{
+	const std::vector<uint8> start = sDisk;
+	for (int seed = 0; seed < 40; seed++) {
+		srand(seed);
+		cut_power(start, {});
+		std::set<std::string> files;
+		auto newName = [&] {
+			return std::to_string(rand() % 100000)
+				+ std::string(rand() % 70, 'q');
+		};
+		auto compare = [&](const Folder& folder) {
+			const std::vector<std::string> names = list_folder(folder);
+			const std::set<std::string> listed(names.begin(), names.end());
+			check(listed.size() == names.size(), "no name twice");
+			for (const std::string& name : files) {
+				check(listed.count(name) != 0 && folder.Has(name.c_str()),
+					"a file is there and is listed");
+			}
+			for (const std::string& name : listed) {
+				if (folder.Has(name.c_str()))
+					files.insert(name);
+			}
+		};
+		{
+			Folder root;
+			root.MakeFolder("d");
+		}
+		for (int round = 0; round < 4; round++) {
+			{
+				Folder root;
+				Folder folder(root, "d");
+				for (int i = rand() % 14; i > 0; i--) {
+					const std::string name = newName();
+					const status_t status = folder.MakeFile(name.c_str());
+					check(status == B_OK || status == B_FILE_EXISTS, "make");
+					if (status == B_OK)
+						files.insert(name);
+				}
+				while (files.size() > 3 && rand() % 3 != 0) {
+					const std::string name = *files.begin();
+					check(folder.Unlink(name.c_str()) == B_OK, "unlink");
+					files.erase(name);
+				}
+				compare(folder);
+			}
+			check(sync_disk() == B_OK, "sync");
+			const std::vector<uint8> synced = sDisk;
+			{
+				Folder root;
+				Folder folder(root, "d");
+				for (int i = rand() % 8; i > 0; i--)
+					folder.MakeFile(newName().c_str());
+			}
+			std::vector<off_t> blocks;
+			for (const auto& entry : sBlocks) {
+				if (entry.second.dirty && rand() % 2 != 0)
+					blocks.push_back(entry.first);
+			}
+			cut_power(synced, blocks);
+			Folder root;
+			Folder folder(root, "d");
+			compare(folder);
+		}
+	}
+}
+
+
 static const struct {
 	const char*	name;
 	void		(*function)();
@@ -3307,6 +3720,13 @@ static const struct {
 	{ "error-unmount", test_error_unmount },
 	{ "lookup-write-race", test_lookup_write_race },
 	{ "create-error", test_create_error },
+	{ "made-while-listing", test_made_while_listing },
+	{ "first-half", test_first_half },
+	{ "only-half", test_only_half },
+	{ "clear-error", test_clear_error },
+	{ "read-many", test_read_many },
+	{ "wrong-count", test_wrong_count },
+	{ "random-cuts", test_random_cuts },
 };
 
 

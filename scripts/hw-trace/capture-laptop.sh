@@ -191,6 +191,9 @@ ask() {
 # Mask, then copy to the stick.
 save() {
 	echo "== saving ($1)"
+	# For stick-start.sh: how far this start came. Not from run.txt, which is
+	# written by another process and can be a line behind.
+	echo "$1" > "$OUT/last-save.txt"
 	cp "$RAW/run.txt" "$OUT/run.txt"
 	grep -avi "$AMP" "$RAW/kmsg.txt" > "$OUT/kmsg.txt"
 	if ! python3 "$W/mask-capture.py" "$OUT" "$RAW/mask-map.json"; then

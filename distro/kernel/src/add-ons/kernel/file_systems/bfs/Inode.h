@@ -179,7 +179,12 @@ public:
 
 			// for directories only:
 			BPlusTree*			Tree() const { return fTree; }
-			bool				IsEmpty();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+			bool				IsEmpty(status_t* _status = NULL);
+									// (_status: why it could not be read)
+	// SPDX-SnippetEnd
 			status_t			ContainerContentsChanged(
 									Transaction& transaction);
 
@@ -188,8 +193,13 @@ public:
 									off_t& offset) const;
 
 			status_t			ReadAt(off_t pos, uint8* buffer, size_t* length);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			status_t			WriteAt(Transaction& transaction, off_t pos,
-									const uint8* buffer, size_t* length);
+									const uint8* buffer, size_t* length,
+									bool append = false);
+			// SPDX-SnippetEnd
 			status_t			FillGapWithZeros(off_t oldSize, off_t newSize);
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors

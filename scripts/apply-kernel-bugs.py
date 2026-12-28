@@ -75,6 +75,7 @@ def install_kernel_sources() -> None:
         # air/OS b0afd6c: PT_GNU_RELRO read-only after relocation
         "src/system/runtime_loader/images.cpp",
         "src/system/runtime_loader/images.h",
+        "headers/private/file_systems/QueryParser.h",
         "headers/private/runtime_loader/runtime_loader.h",
         "src/system/libroot/os/thread.c",
         "src/system/libroot/posix/pthread/pthread.cpp",
@@ -276,6 +277,8 @@ def install_kernel_sources() -> None:
         # driver and wpa_supplicant need (THIRD_PARTY_NOTICES.md)
         "src/add-ons/kernel/drivers/network/wlan/realtekwifi8187/dev/usb/wlan/"
             "if_urtw.c",
+        "src/add-ons/kernel/drivers/network/wlan/ralinkwifi/dev/usb/wlan/"
+            "if_mtw.c",
         "src/libs/compat/freebsd_network/compat/net/if_media.h",
         "src/libs/compat/freebsd_wlan/net80211/ieee80211_ioctl.h",
         "src/libs/compat/freebsd_network/bus.cpp",
@@ -680,7 +683,9 @@ def install_usb_stability() -> None:
         "src/add-ons/kernel/drivers/network/ether/usb_ecm/ECMDevice.cpp",
         # R5: ethernet ioctl buffers through user_memcpy (SMAP)
         "src/add-ons/kernel/drivers/network/ether/usb_ncm/NCMDevice.cpp",
+        "src/add-ons/kernel/drivers/network/ether/usb_ncm/NCMDevice.h",
         "src/add-ons/kernel/drivers/network/ether/usb_rndis/RNDISDevice.cpp",
+        "src/add-ons/kernel/drivers/network/ether/usb_rndis/RNDISDevice.h",
         "src/add-ons/kernel/drivers/network/ether/usb_davicom/DavicomDevice.cpp",
         "src/add-ons/kernel/drivers/network/ether/intel22x/dev/igc/if_igc.c",
         "src/add-ons/kernel/drivers/network/ether/ipro1000/dev/e1000/if_em.c",
@@ -867,6 +872,7 @@ def install_bfs_phase0() -> None:
         "src/add-ons/kernel/file_systems/bfs/FileSystemVisitor.cpp",
         "src/add-ons/kernel/file_systems/bfs/FileSystemVisitor.h",
         # R5: a damaged index does not stop the work on the volume (#6093)
+        "src/add-ons/kernel/file_systems/bfs/CachedBlock.h",
         "src/add-ons/kernel/file_systems/bfs/Index.cpp",
         "src/add-ons/kernel/file_systems/bfs/Index.h",
         "src/add-ons/kernel/file_systems/bfs/Query.cpp",
@@ -1060,7 +1066,27 @@ def install_airos_storage() -> None:
         "src/add-ons/kernel/file_systems/packagefs/kernel_interface.cpp",
         "src/add-ons/kernel/file_systems/packagefs/util/TwoKeyAVLTree.h",
         "src/add-ons/kernel/file_systems/packagefs/volume/Volume.cpp",
+        "src/add-ons/kernel/file_systems/ramfs/Attribute.h",
+        "src/add-ons/kernel/file_systems/ramfs/AttributeIndexImpl.cpp",
+        "src/add-ons/kernel/file_systems/ramfs/AttributeIndexImpl.h",
         "src/add-ons/kernel/file_systems/ramfs/LastModifiedIndex.cpp",
+        "src/add-ons/kernel/file_systems/ramfs/SizeIndex.cpp",
+        # R5: a search moves on when its file goes away (#6269, #6261, #6259)
+        "src/add-ons/kernel/file_systems/ramfs/Attribute.cpp",
+        "src/add-ons/kernel/drivers/disk/virtual/ram_disk/cache_support.h",
+        "src/add-ons/kernel/file_systems/ramfs/Directory.cpp",
+        "src/add-ons/kernel/file_systems/ramfs/Index.cpp",
+        "src/add-ons/kernel/file_systems/ramfs/Index.h",
+        "src/add-ons/kernel/file_systems/ramfs/IndexDirectory.cpp",
+        "src/add-ons/kernel/file_systems/ramfs/IndexDirectory.h",
+        "src/add-ons/kernel/file_systems/ramfs/IndexImpl.h",
+        "src/add-ons/kernel/file_systems/ramfs/LastModifiedIndex.h",
+        "src/add-ons/kernel/file_systems/ramfs/NameIndex.cpp",
+        "src/add-ons/kernel/file_systems/ramfs/NameIndex.h",
+        "src/add-ons/kernel/file_systems/ramfs/Node.cpp",
+        "src/add-ons/kernel/file_systems/ramfs/SizeIndex.h",
+        "src/add-ons/kernel/file_systems/ramfs/TwoKeyAVLTree.h",
+        "src/add-ons/kernel/file_systems/ramfs/kernel_interface.cpp",
         # R5: no old memory in an attribute that gets longer (#6253)
         "src/add-ons/kernel/file_systems/cdda/kernel_interface.cpp",
         "src/add-ons/kernel/file_systems/ramfs/DataContainer.cpp",
@@ -1139,6 +1165,7 @@ def install_airos_kernel() -> None:
         "src/system/kernel/low_resource_manager.cpp",
         "src/system/kernel/sem.cpp",
         "src/system/kernel/vm/VMAnonymousCache.cpp",
+        "src/system/kernel/vm/VMAnonymousNoSwapCache.cpp",
         "src/system/kernel/vm/VMArea.cpp",
         "src/system/kernel/vm/VMCache.cpp",
         "src/tests/system/kernel/Jamfile",

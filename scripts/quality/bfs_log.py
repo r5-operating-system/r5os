@@ -1061,87 +1061,48 @@ def many_indices(host, binary: pathlib.Path, work: pathlib.Path, env: dict) \
     return problems
 
 
-def run(host, binary: pathlib.Path, work: pathlib.Path, env: dict,
-        result) -> None:
-    work = work / "log"
-    host.clean(work)
-    work.mkdir()
+def make_small(host, binary: pathlib.Path, work: pathlib.Path,
+        env: dict) -> list[str]:
+    """The volume that the tests copy. Returns the problems."""
     with open(work / "small.img", "wb") as image:
         image.truncate(VOLUME_SIZE)
     process = subprocess.run([str(binary), "--initialize", "small.img",
         "R5 test", f"block_size {BLOCK_SIZE}"], cwd=work, env=env,
         capture_output=True, text=True, timeout=host.BFS_TIMEOUT)
-    if process.returncode != 0:
-        print(process.stdout + process.stderr)
-        result.fail("bfs, log: initialize", "see the output above")
-        return
+    if process.returncode == 0:
+        return []
+    return ["initialize: " + (process.stdout + process.stderr).rstrip()]
+
+
+def parts(host, binary: pathlib.Path) -> list:
+    def stopped(name: str, test, shell: pathlib.Path):
+        return lambda work, env: make_small(host, binary, work, env) \
+            or test(Crash(host, shell, work, env, name))
+
+    def other(test, shell: pathlib.Path):
+        return lambda work, env: make_small(host, binary, work, env) \
+            or test(host, shell, work, env)
 
     # fs_shell has a block cache of its own, so the one of the kernel gets the
     # same tests.
-    for (name, test, hint), cache in itertools.product(TESTS,
-            ("fs_shell", "kernel")):
-        label = f"bfs, power cut: {name}, block cache of {cache}"
-        print(f"== {label}")
-        shell = host.kernel_cache_shell(binary) if cache == "kernel" else binary
-        problems = test(Crash(host, shell, work, env, f"{name} {cache}"))
-        if problems:
-            print("   " + "\n   ".join(problems))
-            result.fail(f"{label}: " + "; ".join(problems),
-                hint + "; the logs are in generated/quality/bfs/run/log")
-        else:
-            result.passed.append(label)
-
-    for cache, shell in (("fs_shell", binary),
-            ("kernel", host.kernel_cache_shell(binary))):
-        label = f"block cache of {cache}: a block given back in a split"
-        print(f"== {label}")
-        problems = cache_split(host, shell, work, env)
-        if problems:
-            print("   " + "\n   ".join(problems))
-            result.fail(f"{label}: " + "; ".join(problems[:4]),
-                "look at write_discarded_blocks_of_parent()")
-        else:
-            result.passed.append(label)
-
-    print("== bfs: a smaller volume")
-    problems = shrink(host, binary, work, env)
-    if problems:
-        print("   " + "\n   ".join(problems))
-        result.fail("bfs, shrink: " + "; ".join(problems[:4]),
-            "look at BlockAllocator::Reinitialize()")
-    else:
-        result.passed.append("bfs: a smaller volume")
-
-    print("== bfs: a smaller volume with inodes behind the new end")
-    problems = moving(host, binary, work, env)
-    if problems:
-        print("   " + "\n   ".join(problems))
-        result.fail("bfs, moving: " + "; ".join(problems[:4]),
-            "look at ResizeVisitor.cpp; the logs are in "
-            "generated/quality/bfs/run/log/moving")
-    else:
-        result.passed.append("bfs: a smaller volume with inodes to move")
-
-    print("== bfs: a larger volume")
-    problems = larger(host, binary, work, env)
-    if problems:
-        print("   " + "\n   ".join(problems))
-        result.fail("bfs, larger: " + "; ".join(problems[:8]),
-            "look at ResizeVisitor.cpp and Journal::MoveLog(); the logs are in "
-            "generated/quality/bfs/run/log/larger")
-    else:
-        result.passed.append("bfs: a larger volume")
-
-    for test, name in ((larger_stopped, "a volume that does not get larger"),
-            (large_groups, "a smaller volume with large groups"),
-            (full_of_holes, "a smaller volume with small holes"),
-            (many_indices, "a folder of indices with more nodes")):
-        print(f"== bfs: {name}")
-        problems = test(host, binary, work, env)
-        if problems:
-            print("   " + "\n   ".join(problems))
-            result.fail(f"bfs, {name}: " + "; ".join(problems[:8]),
-                "look at ResizeVisitor.cpp and Journal::MoveLog(); the logs "
-                "are in generated/quality/bfs/run/log")
-        else:
-            result.passed.append(f"bfs: {name}")
+    shells = (("fs_shell", binary), ("kernel", host.kernel_cache_shell(binary)))
+    resize = "look at ResizeVisitor.cpp and Journal::MoveLog()"
+    return [host.check(f"bfs, power cut: {name}, block cache of {cache}",
+            stopped(f"{name} {cache}", test, shell), hint)
+        for (name, test, hint), (cache, shell) in itertools.product(TESTS,
+            shells)] + [
+        host.check(f"block cache of {cache}: a block given back in a split",
+            other(cache_split, shell),
+            "look at write_discarded_blocks_of_parent()")
+        for cache, shell in shells] + [
+        host.check(f"bfs: {name}", other(test, binary), hint)
+        for name, test, hint in (
+            ("a smaller volume", shrink,
+                "look at BlockAllocator::Reinitialize()"),
+            ("a smaller volume with inodes to move", moving,
+                "look at ResizeVisitor.cpp"),
+            ("a larger volume", larger, resize),
+            ("a volume that does not get larger", larger_stopped, resize),
+            ("a smaller volume with large groups", large_groups, resize),
+            ("a smaller volume with small holes", full_of_holes, resize),
+            ("a folder of indices with more nodes", many_indices, resize))]

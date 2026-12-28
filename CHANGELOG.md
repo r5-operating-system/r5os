@@ -12,15 +12,400 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
-## 2026-12-27 - A recording of how Linux plays a video, for the video decoder
+## 2026-12-28 - A recording of how Linux plays a video, for the video decoder
 
 **Problem ([#6265](https://github.com/r5-operating-system/r5os/issues/6265)).** Before R5 can use the video engine of the graphics card, we have to see what Linux does with it on the same computer. The recordings that exist have no video in them.
 
 **What changed.** `scripts/hw-trace/capture-laptop.sh` has a step `video` with a start of its own ("only video"). It records the registers, firmware commands and power messages from the load of the driver until the engine is off again, and around a sleep. Then it compares ten test videos picture for picture with the processor, measures speed and power, and saves the commands for the engine. It saves after each part, and a part that fails does not stop the others. `make-video-tests.sh` makes the test videos with the checksum of every picture. `make-laptop-stick.sh` puts them on the stick with FFmpeg and the drivers. The card is in `docs/design/VIDEO-LINUX-CAPTURE.md`. The live system keeps new programs in 256 MB of memory, which is too little for FFmpeg; the script now makes that 3 GB before it installs them.
 
+The stick starts the recording by itself (`stick-start.sh`) and turns the computer off afterwards. After a start that hung, the next one leaves out the part where it hung. Package names with a ":" are changed for the stick, because FAT does not take them; the first try to make the stick stopped there.
+
 **Limits.** Not run on a computer yet. The step cannot run after the `gpu` step in the same start, because each loads the graphics driver itself.
 
-**Tested.** A dry run of the real script in the unpacked live system of the stick, with the hardware replaced: all seven cases reach the end and save, among them wrong pictures, no video decoder, a driver that does not load and a sleep that fails. The ten test videos were made and decoded again on one thread; the VP9 videos also with a second decoder. Nothing of this ran on a graphics card.
+**Tested.** A dry run of the real script in the unpacked live system of the stick, with the hardware replaced: all seven cases reach the end and save, among them wrong pictures, no video decoder, a driver that does not load and a sleep that fails. The ten test videos were made and decoded again on one thread; the VP9 videos also with a second decoder. The finished stick image started in a virtual machine without a key press, installed its packages and went through the recording; ten cases of a second start were tried apart. Nothing of this ran on a graphics card.
+
+## 2026-12-28 - Restart: R5 recognises the OVMF of Linux distributions again
+
+**Problem.** In QEMU a restart could hang on "Restarting…" (#6308). It is the OVMF fault of 22 Nov 2026: OVMF hands out a page as free memory and reads a processor count from it after a restart. R5 keeps that page free, but only when the firmware's vendor was exactly "EDK II". Ubuntu's `ovmf` 2025.11-3ubuntu7.3 says "Ubuntu distribution of EDK II", so R5 did nothing.
+
+**What changed.** `is_edk2_firmware()` in the EFI loader finds "EDK II" anywhere in the vendor. The check on OVMF's memory layout stays, so real computers with an EDK II firmware are not affected.
+
+**Tested.** In QEMU with that OVMF: three resets during the start and one restart from R5, all went on. With the memory filled with random data, the eleven free pages below `0x00814000` were still all zeros, and other low pages were not. The loader's line "efi: reserved ..." cannot be seen: the serial port is off at that moment, and the syslog does not have it either.
+
+## 2026-12-28 - Updates - a package that is new comes along when another one needs it
+
+**Problem.** The update service skipped every package that the computer did not have yet. Mesa 26 needs `llvm23_runtime`, which Alpha 1 does not have. An update from Alpha 1 would have brought the new Mesa without that library, and OpenGL and Vulkan would not have started, also not on the processor. Restore R5 and the copy to the recovery partition (`r5_update_install_offline()`) skipped such packages too. Found by reading the code (#6287); no update has been published.
+
+**What changed.**
+
+- `channel.json` says what every package provides and requires, and in which channel build it first appeared (`since`). `scripts/publish-release.py` and `scripts/x1-channel.py` take the first two from the packages; the release script takes `since` from the previous release and stops when a required name is not in the list.
+- `plan_update()` adds the packages that the update requires and the ones that are new since the running build. A package that was there before and is gone was removed by somebody, and stays away. When a requirement cannot be met the check fails before anything is downloaded.
+- `r5_update_install_offline()` does the same with the package files it is given. A requirement that cannot be met does not stop it, because the volume may be damaged.
+- Both use `want_required_packages()` in `distro/update/lib/PackageRequirements.cpp`. It compares versions as pkgman's solver does. `BPackageResolvableExpression::Matches()` is stricter and would have refused R5's own packages (`noto>=2.7` with `noto = 20260201`).
+- "Go back" brings back a package that was removed since when another one of that state needs it.
+- The recovery partition gets the whole set of the running R5, also packages that are new and that nothing requires. Without that, Erase would have lost them.
+- A failed check forgets an earlier click on "Install and restart", so a later check does not restart the computer by itself.
+- `scripts/publish-release.py` checks the list with the same code before it signs it. `scripts/test-update-requirements.sh` runs that code on the build computer.
+- **No update from Alpha 1** (owner, 28 Dec 2026): people install the newest version. Alpha 1 looks for updates at `https://r5-operating-system.github.io/r5os/channel.json`. From now on the channel is in `/r5os/updates/`, and `scripts/update-site.py` puts nothing at the old place, so Alpha 1 is never offered an update that its service cannot install.
+
+**Tested.** On the build computer: the rules, and the real list of 127 packages (complete with `llvm23_runtime`, refused without it). In QEMU with OVMF and a local test channel, on an image with Mesa 25.3.6 and LLVM 21 as in Alpha 1: an update with Mesa 26 but without LLVM 23 was refused and changed nothing; the complete one brought LLVM 23 along; after the restart GLTeapot ran and `vulkaninfo` named llvmpipe with LLVM 23.1.6; the recovery partition got the four packages; after LLVM 21 was uninstalled, going back brought it back with Mesa 25.3.6. One of the two restarts hung in QEMU's firmware, a fault of its own (#6308). Not tested: `since`, which only a product channel has; the change for the "Install and restart" click; a real release.
+
+**Limits.** An installed program that is not part of the update and needs something the update takes away is not looked at, as before.
+
+## 2026-12-28 - Windows - a program can round each corner of its window by itself
+
+**Problem.** The bar at the bottom of TowerUp is a window of its own, because of the glass. Under Default (R5 Modern) it stuck out square over the round lower corners of the game's window. A program could not do better: `set_window_corner_radius()` rounds all four corners alike, and the radius of the frame was known only to the decorator.
+
+**What changed.** Two calls at the end of `<WindowEffects.h>` in libr5ui (`docs/LIBR5.md`, "Window effects"):
+
+- `set_window_corner_radii()` takes a radius for each corner. `Window` keeps four radii where it kept one. The regions, the clicks, the glass, the shadow, the edge line and the animations already came from one outline with a radius per corner, so nothing changes there, with or without the GPU. `set_window_corner_radius()` now is this call with the same radius four times. The old message `AS_R5_SET_WINDOW_CORNER_RADIUS` stays, for menus.
+- `get_window_frame_radii()` gives the corners of the frame round a window, from the decorator's own outline. The radius stays in the decorator.
+- `r5-effects-test corners` shows both: a titled window with a bar on glass that follows its lower corners.
+
+**Limits.** No message tells a program that another decorator was chosen in Appearance. It has to ask again, for example in `WindowActivated()`. A new theme does send one.
+
+**Tested.** `ServerApp.cpp`, `Window.cpp`, `Desktop.cpp`, `WindowEffects.cpp` and `r5-effects-test.cpp` compile for AMD64 without warnings. In QEMU (software drawing) with TowerUp 1.5, whose bar uses both calls: round lower corners under R5 Modern and square ones under R5, light and dark, after a change of the theme while the program runs, after a resize and in full screen. `r5-effects-test corners` ran under R5. Not tested: a real GPU, Safe mode, and another decorator chosen in Appearance.
+
+## 2026-12-28 - FAT - no more lost files and hangs when files are saved and renamed
+
+**Problem.** Faults in the FAT driver that lose files on USB sticks and memory cards, or stop everything that uses the disk. All of them are in Haiku's code as well.
+
+- **It could hang ([#5944](https://github.com/r5-operating-system/r5os/issues/5944)).** A rename took the lock of the volume and then waited for a folder. A lookup had the folder and waited for the volume, to read a file that was not in memory yet. After that everything on the disk hung, and the programs could not be stopped.
+- **It could remove another file.** An entry with only a short name, such as `NOTES.TXT`, takes one slot in the folder. Renaming it to `Notes.txt`, or saving another file over it, needs a second slot for the long name. The place of the new entry came from one lookup and the number of slots from another, so the long name was written over the entry before it. In QEMU `PHOTO.JPG` was gone. As the first file in a folder, it took the `..` entry.
+- **A folder lost its name.** The node of a folder has `.` as its short name. When only the case changed, that name was written into the folder above. `bar` renamed to `BAR` could not be found any more. With `foo` renamed to `Foo`, the folder above counted as empty and could be removed with everything in it.
+- **Two programs could undo each other's work in one folder ([#6298](https://github.com/r5-operating-system/r5os/issues/6298)).** The driver changes a copy of a whole cluster of the folder and writes all of it back. When a file was saved while another file in that folder was made, removed or renamed, the last one to write put the old entry of the other file back. In QEMU removed files came back, and one entry pointed to a cluster that was free already.
+- **A wrong error.** Renaming a file that was gone already gave "Unknown Application Error", because an answer meant for the driver itself (`EJUSTRETURN`) came out.
+
+**What changed.**
+
+- One rename runs at a time, with `pm_checkpath_lock` instead of the lock of the volume. It locks the folders from the top of the tree down, as everyone else does. `r5_is_folder_above()` reads the order from the `..` entries on the disk. It replaces `doscheckpath()`, which locked the folders on the way up.
+- `_bwrite()` compares the copy with what was read, and `r5_copy_changes()` copies only the entries that the caller changed. A buffer is twice as large for that.
+- A folder that leaves memory no longer throws its blocks out of the block cache. The entry of an open file could be in there, just written. `mkdir` holds the lock of the FAT when it gives a cluster back.
+- A move of a folder into itself, and a move over a folder that contains the source, are refused before that folder is locked.
+- The new entry goes to the place that the last lookup found, which has room for the long name.
+- A folder gets its real short name in the folder above, and keeps `.` in its own node. `r5_read_entry()` keeps the old entry until the new one is written. If the new one does not fit, the old entry goes back in its own place and the file can still be saved.
+- A rename into a folder that was just removed is refused. The file was lost before.
+- `.` and `..` no longer change which folder a node believes it is in.
+- `unlink`, `rmdir` and the ioctl for the long name let go of the lock before the node.
+
+**Limits.** When the `..` entries above both folders are damaged, a move between them is refused. In a FAT12 or FAT16 root folder that is full, a file saved over one with only a short name keeps that short name, in capitals, because there is no room for the long one. A folder that is renamed can lose its "hidden" flag ([#6300](https://github.com/r5-operating-system/r5os/issues/6300)). Three rare leftovers are in [#6301](https://github.com/r5-operating-system/r5os/issues/6301).
+
+**Tested.** In QEMU (AMD64) on a USB disk of 256 MB, with the old and the new build. Each disk was also read afterwards by a separate checker.
+
+- Nine threads that rename files and folders up, down and into each other, while others look files up, make and remove folders, and sync. Old: all nine stood still at once and could not be stopped. New: 40 seconds on FAT16 and on FAT32, no hang, every file still there, no faults and no lost clusters.
+- Three threads that save files and three that rename, make and remove others in the same folder, 25 seconds. Old: removed files came back, and one file pointed to a free cluster. New: 18,256 saves and 59,010 rounds on FAT16, 8,851 and 141,490 on FAT32, nothing lost and no faults.
+- `NOTES.TXT` to `Notes.txt`, and a file saved over it: `PHOTO.JPG` and `..` stay. `foo` to `Foo` and `bar` to `BAR`: both folders are there after a new mount, with their contents, and the folder above cannot be removed.
+- A full FAT16 root folder: a save over a file works, a change of case that does not fit is refused, and that file can still be saved.
+
+Three independent reviews. Not tested: a FAT12 disk, a real USB stick, and the error paths for a damaged disk.
+
+## 2026-12-28 - Kernel - a folder with a disk on it is not removed
+
+**Problem ([#6299](https://github.com/r5-operating-system/r5os/issues/6299)).** When a disk is mounted on a folder of a FAT disk, `rmdir` of that folder said "busy" and removed it all the same. A rename of another folder over it did so without an error. The disk that was mounted there could not be reached or unmounted by its path any more, and the cluster of the folder was lost. `dosfs_rmdir()` removes the entry first, and `remove_vnode()` refuses only after that. The code is Haiku's. BFS did it right.
+
+**What changed.** The VFS asks before it calls the file system. `dir_remove()` and `common_rename()` give `B_BUSY` when something is mounted on the entry that would go (`r5_is_mount_point()`). So this holds for every file system. A folder with a disk on it can still be renamed itself, also when only the case of its name changes.
+
+**Limits.** A disk that is mounted between the question and the call can still slip through. The check in `remove_vnode()` stays for that.
+
+**Tested.** In QEMU (AMD64), a FAT image mounted on a folder of a BFS and of a FAT disk, with the old and the new build. Old, on FAT: `rmdir` said "busy", the folder was gone, and one cluster was lost. New, on both: `rmdir` and a rename over it give "busy", and the mounted disk can still be read. A rename of the folder itself, a change of case on FAT, and removing it after unmounting work. A separate checker finds no fault on the FAT disk. Not tested: two programs that mount and remove at the same moment.
+
+## 2026-12-28 - MediaConverter - the start of the sound is no longer missing
+
+**Problem.** Found while testing FFmpeg 8.1 in QEMU, but older: it is Haiku's code.
+
+- MediaConverter asks a track of sound for its format twice, and each time the decoder takes the first piece of the track to find out. Those pieces were not in the new file. At the end the converter still wanted them, got "Last buffer", called that an error, and left the file in its list although the new file was made.
+- Converting a file from that list again crashed MediaConverter. The track still stood at its end, so asking for the format failed. Nobody looked at the answer, and the decoder was read all the same.
+- A picture that failed halfway was reported as done when the sound after it went well.
+
+**What changed.** `MediaConverterApp::_ConvertFile()` goes back to the start of a track before it asks for the format, and once more before it reads the sound. It stops with an error when there is no format. "Last buffer" after at least one piece is the end of the track, because the length of a track can be an estimate. A failed picture is reported.
+
+**Limits.** A file that cannot go back to its start still loses the first pieces. `AVCodecDecoder` still crashes when another program reads a track without a format; that gets a check with the next change of the decoder.
+
+**Tested.** In QEMU, with FFmpeg 8.1. A video with H.264 and AAC was saved as AVI with AC-3 and MJPEG: the file left the list, and the new one plays with picture and sound. A FLAC in which every sample has its own number was saved as raw WAV: before this change the first 19200 samples were missing, now the file starts at sample 0. The last 14400 samples are still missing, because the decoder does not give its last blocks ([#6296](https://github.com/r5-operating-system/r5os/issues/6296)). A WAV with the same samples comes out complete.
+
+## 2026-12-28 - BFS - programs that append to one file no longer overwrite each other
+
+**Problem.** Two programs that write to the end of the same file at the same moment (`O_APPEND`, for example a log file) could get the same place in it. The second one then wrote over what the first had written. `bfs_write()` took the size of the file as the place before it had a lock. Fixes [#5927](https://github.com/r5-operating-system/r5os/issues/5927); Haiku has the same code.
+
+**What changed.** `Inode::WriteAt()` has a parameter for it, and takes the place when it has the locks that keep the size as it is (`fGapLock` and `fLock`). On a live DVD (write_overlay), `fcntl(F_SETFL, O_APPEND)` turned appending off where it had to turn it on.
+
+**Tested.** New part of the host tests: four threads write 60 pieces each to the end of one file, with real locks. On the old code 26742 of 82170 bytes were left. Now every piece is there once and in one part. FAT, ext2 and NTFS pass the same test without a change. All other BFS host tests pass. The independent review found no fault in it. It cut the file while the four threads were writing: before, that left zeros in the file 15 times out of 15, now never. The change for write_overlay was only read and compiled.
+
+**Limits.** Older, and in every file system: `writev()` writes its parts one by one, so parts of two programs can be mixed, and the position of the descriptor after an append can be behind what another program wrote ([#6290](https://github.com/r5-operating-system/r5os/issues/6290)).
+
+## 2026-12-28 - USB network adapters - an adapter that stalls no longer holds up its controller
+
+**Problem ([#6194](https://github.com/r5-operating-system/r5os/issues/6194)).** The drivers `usb_ecm`, `usb_ncm` and `usb_rndis` get notifications from the adapter, such as "the cable is in". When one ended with a stall, the driver cleared the stall with `clear_feature()` in the callback, and that waits for the answer. The callback runs on the thread that has to finish that same request. So nothing else on that controller was finished until the request timed out, five seconds later. Found by reading.
+
+**Change.** The callback sends the request with `queue_request()` and goes on. The next notification is queued when the answer is there. When the adapter refuses, notifications stop, with a line in the log, because another try would stall again at once. `_StopNotifications()` waits for a request that is still out when the adapter is closed or removed, and cancels it after five seconds. The RNDIS driver also stops its notifications now when opening the adapter fails.
+
+The number of the first packet after a stall (the data toggle) has to start at 0. Only `clear_feature()` took care of that. `Transfer::Finished()` does it now at the stall itself, which also helps `usb_hid`, that clears a stall in the same way.
+
+**Tested.** On the host. New: `scripts/test-usb-net.sh` runs the real files of the three drivers against a stand-in for the USB stack: a stall, a refusal, a request that cannot be sent, and an adapter that is removed while its answer is still out or never comes. `scripts/test-usb-stack.sh` has a new test for the packet number, which fails without the change, and `scripts/test-usb-fragments.sh` passes. Not tested with a real adapter that stalls; none is known.
+
+## 2026-12-28 - exFAT - a folder is listed to the end after a power cut, and new files show up
+
+**Problem (#6288).** Older faults, found by three reviews. A program that had read a folder to the end, and then read on after a file was made there, got an error and did not see the file. A new file can need entries in two blocks of the folder, and after a power cut the disk can have only one of them:
+
+- Only the second one: it stayed behind the end of the folder. A later file could bring it back. Listing the folder then stopped there, or an old file came back whose space could be of another file by now.
+- Only the first one: files made later opened by name but were not listed, and the folder could not be removed. At the end of the folder, the next new file made the whole disk read-only.
+
+`readdir()` asks for many names at a time. After a read error halfway, the names before it were lost to the program. Two threads that read one open folder could also use the same block at the same time and read outside it.
+
+**What changed.** `DirectoryIterator` stays at the end of the folder and reads that place again. It skips a set of entries that is damaged or not complete, and lists the files behind it. After a read error it starts again at the file it could not read, and `exfat_read_dir()` first gives the names it has. A folder without a cluster, as other systems make it, is empty and not damaged. `set_extent()` in `exfat_update.cpp` finds where a set that was cut off really ends; opening a file, making one and removing a folder use it, and a new file takes the place of such a set. `find_slot()` clears what is behind the end before a new set goes there, and flushes that first, again when the flush failed the last time. An open folder has a lock of its own.
+
+**Limits.** A damaged set in the middle of a folder is skipped, not repaired. The listing does not check the checksum of a set, so it can show a name that cannot be opened. A folder with such a set in two blocks cannot be removed: it can be a file with a new size of which only a part reached the disk. That can happen when a removed file and a new one use the same place and the power goes in between.
+
+**Tested.** On the host with blocks of 512 and 4096 bytes: 400 files made while the folder is listed, sets without their first, middle or last entries, a set with only its first block in the middle and at the end of a folder, an old file behind the end with a power cut before each flush (only with blocks of 512 bytes), a flush that fails, a read error in the middle of a set and in the middle of a large `readdir()`, a wrong count in a first entry, a folder without a cluster, and 40 rounds of random files with a random half of the blocks on the disk. These tests fail on the old code. The lock of an open folder has no test of its own.
+
+## 2026-12-28 - USB 3 - no callback comes after a cancel
+
+**Problem (#6188).** On XHCI a driver could cancel its transfers, get its answer and free its data, while the callback of a transfer that had just finished was still running or had yet to start. UHCI, OHCI and EHCI wait for that. Since #6174 the USB stack waits when a device is pulled out, but not when a driver cancels by itself, for example when a program closes the device.
+
+**What changed.** `XHCI::CancelQueuedTransfers()` waits for the callbacks of what the controller had finished on that endpoint before the cancel. It does not wait for transfers that a callback queues after that, nor when the cancel comes from a callback. A finished transfer goes on the list before the endpoint is unlocked, so that a cancel always sees it. After 5 seconds the wait ends with a line in the log.
+
+**Limits.** A driver that cancels with a lock that its own callback needs now waits those 5 seconds, as it would wait forever on the other controllers. In the drivers of R5 there is no such place, by reading them.
+
+**Tested.** On the host with the real functions of `xhci.cpp`: a transfer that was finished before the cancel, a cancel from a callback, another endpoint, and a finish thread that is stuck. The first one fails on the old code.
+
+## 2026-12-27 - Media - the FFmpeg add-on builds with FFmpeg 8.1 (#6265)
+
+**Problem.** Decoding video on the graphics card needs an FFmpeg with Vulkan. HaikuPorts has none, and the Media Kit add-on did not compile with FFmpeg 8.
+
+**What changed.**
+
+- `distro/ffmpeg` builds FFmpeg 8.1.4 for R5, LGPL-2.1-or-later, with library names and symbol versions of its own. The build takes `r5_ffmpeg` and `r5_ffmpeg_devel` by sha256.
+- The six libraries go into `haiku_datatranslators`, next to the add-on, with FFmpeg's licence and notices. The update service never brings a package that a computer does not have, so a package of its own would not arrive.
+- License info, About R5 and `THIRD_PARTY_NOTICES.md` name FFmpeg 8.1.4.
+- **Saving sound works.** No program could save sound, with `ffmpeg6` either. FFmpeg refuses a frame of sound without a format and a channel layout, and the add-on gave neither. FLAC had no header data either, and AAC and AC-3 were refused before the start, because they want each channel by itself. The add-on now gives the format, converts the samples, and puts the header data in the file.
+- **A large buffer of sound is saved whole.** FFmpeg's FIFO refuses more than 1 MiB, and the add-on did not look at its answer: a program that gave more in one `WriteFrames()` lost all of it without an error. The add-on now fills one frame of the codec at a time and returns an error when that fails. `scripts/test-media-encoder.sh` gives 3 MiB in one call to AAC, AC-3 and raw sound, and 1.5 MiB to FLAC.
+- The changed files of the add-on are in `distro/media`. They no longer use `avcodec_close()` and the format lists that FFmpeg 8 drops. The same files build with FFmpeg 6.
+- `BuildFeatures` takes `r5_ffmpeg_devel` when it is in the package list, and `ffmpeg6_devel` otherwise. The `ffmpeg6` lines stay in the list for the way back.
+- The `haiku` package asks for `libvorbisfile` and `libharfbuzz`. `libmidi` and FreeType use them, but only `ffmpeg6` brought them to the image.
+- `scripts/ffmpeg-formats.py` compares what two builds of FFmpeg can do. Nothing that the add-on can reach is gone (`docs/FFMPEG.md`).
+
+**Tested.** On the host only. FFmpeg and the add-on compile and link with the R5 cross compiler, the add-on against both versions, with warnings as errors. The test with two FFmpegs in one process compiles, and each of its files asks for its own symbol versions. The add-on's own encoder and writer ran on the host with FFmpeg 6.1.5 and 8.1.4 and small stand-ins for the Media Kit. Before the repair every sound failed with both. After it, raw sound, FLAC, AAC and AC-3 in WAV, Matroska, AVI and Ogg play back with the right level, and MJPEG, MPEG-4, MPEG-1 and MPEG-2 do as before. With the large buffer, AAC, AC-3 and FLAC now give the same bytes as with small buffers, on both versions; before, nothing came out.
+
+**Not tested.** No image, no QEMU, no playing or saving on R5. The test program has not run.
+
+**Mistakes, fixed.** The first build of our FFmpeg had code under the GPL in it, although FFmpeg called it LGPL: the filters `perlin` and `codecview` use such files and `configure` does not check that. Both are out, and the recipe now reads the header of every compiled file. The same build used `libiconv` without naming it, because `configure` with `--disable-autodetect` looks for iconv in the C library only and goes on when it is not there. The recipe names the library, and a function without a library now stops the build. That build was never published. The two packages first had the vendor "R5 Operating System". `package_repo` takes only "R5OS" in the repository of the image and stopped the first build of R5 with them.
+
+**Limits.** The end of a saved sound is missing, about a tenth of a second at most at 44.1 kHz (#6276). The update from Alpha 1 is followed in the code (`docs/FFMPEG.md`), not tried. The rules that fill the package ran with stand-ins, not in a build of R5.
+
+## 2026-12-28 - Host tests - the tests side by side no longer hang
+
+**Problem.** One run on GitHub stood still for ten minutes and was stopped (#6278). One BFS test of 107 never gave an answer, and only Python was still running. Since #6282 a `multiprocessing.Pool` starts a process for each test. It does so from a thread of its own, while the main thread prints. A lock that is held at that moment stays locked in the new process. In a small program with the same calls the first new process hung.
+
+**What changed.** `run_side_by_side()` starts the processes itself, from the only thread there is. A test leaves its result in a file. A test that stops without one is now reported as a failure with its exit code.
+
+**Tested.** All BFS host tests pass: 359, in 6 minutes with ten at a time. 3000 small parts run without standing still, and a part that raises an error, reports one or stops is reported.
+
+## 2026-12-28 - BFS - a search and a removed file no longer hide an error
+
+Fixes part of [#6262](https://github.com/r5-operating-system/r5os/issues/6262).
+
+**Problem.** Some errors of a disk block that could not be read, or of too little memory, were taken for the end of a list.
+
+- `Inode::IsEmpty()` took a folder that could not be read for an empty one. `rmdir()` then removed it, and the files in it were lost.
+- `rmdir()` and `unlink()` removed the entry of a file or folder when a block of it could not be read. A folder was lost with all files in it.
+- A search stopped without an error in the middle of files with the same value, and gave a part of them.
+- When the attributes of a removed file could not be read, its inode was freed, and an index could still name it. After that a search could find another file that got the same number.
+- `resizefs` could change a part of an index and say that all was well.
+
+**Change.**
+
+- A folder is empty only when its tree was read to the end.
+- `TreeIterator::Traverse()` returns the real error when a part of a list of equal values cannot be read, and then goes on with the next value. A query notes the error, gives what it can find, and returns the error at the end. It passes at most 64 damaged lists, because the leaves of a damaged index can run in a circle. `Goto()` returns the real error as well.
+- `rmdir()` and `unlink()` return the real error when they cannot read the folder or the file, and it stays.
+- BFS knows every error of a disk driver as a read error. Before, a USB disk that answered too late (`B_TIMED_OUT`) looked like a damaged file or folder, and the entry of it could be removed.
+- `Inode::Free()` stops when an attribute cannot be read or removed. The removed file keeps its blocks and its number until `checkfs` frees them, as it did already with too little memory.
+- `AttributeIterator::GetNext()` and `ResizeVisitor::_UpdateIndexReferences()` return errors instead of "no more entries". `Index::SetTo()` returns `B_BUSY` when an index is there but cannot be opened, because the volume is being unmounted by force. It said before that there was no such index, and a value could stay in it.
+- `Volume::MarkDamagedIndices()` no longer allocates memory while it holds its lock.
+
+**Limits.**
+
+- One read error still marks an index as damaged until `checkfs` runs. That is on purpose: BFS cannot tell a passing read error from a damaged disk.
+- When the inode of a folder or the start of its list of files is damaged, and not only unreadable, `rmdir()` still removes the folder. The files in it cannot be reached then, and their blocks stay in use until `checkfs` runs.
+- A file on a block that can never be read again can no longer be removed, nor can the folders above it.
+
+**Tested** on the host with the BFS code in `bfs_shell`, with blocks of 2048 bytes: files with the same value, a file that is removed while each block in turn cannot be read or gets no memory, and `rmdir` of a folder while each of its blocks cannot be read, with the error of a bad block and with that of a slow USB disk. All BFS host tests pass. In QEMU R5 starts from BFS, 300 files are made and removed again, a folder with files in it is refused by `rmdir`, and `checkfs` finds nothing. A forced unmount and an index that runs in a circle were not tested.
+
+## 2026-12-27 - GPU: RADV can see a video decoder, and r5-video-test (no driver has one yet)
+
+**Problem ([#6265](https://github.com/r5-operating-system/r5os/issues/6265)).** RADV asks the kernel which videos the graphics card decodes. The R5 DRM library always answered "none", and R5's Mesa was built without H.264 and H.265.
+
+**What changed.** This is the part of step A4 of `docs/design/VIDEO-DECODE.md` that needs no hardware.
+
+- The R5 DRM library answers RADV's questions about the decoder from the table that the driver gives. It does so only while the video ring takes jobs. R5's drivers have no such ring, so the answers are the same as before.
+- `distro/mesa/build-radv.sh` builds Mesa with `-Dvideo-codecs=all_free,h264dec,h265dec`. Mesa's encoders for H.264 and H.265 and its VC-1 decoder stay out. On Intel nothing changes: ANV only offers video with its own debug switch.
+- New program `r5-video-test`. It prints which formats and sizes Vulkan offers. Without a video engine it says "no video engine" and stops with exit code 2.
+- `scripts/hw-trace/make-video-tests.sh` makes the ten test videos with the checksum of every picture. `make-damaged-videos.sh` makes 25 damaged ones from them (cut off, wrong bytes, lost packets, no first key frame, another size halfway) for the fallback of step A5.
+
+**Limits.** The Mesa and libdrm packages have not been rebuilt or uploaded, so an image does not have these changes in Vulkan yet. `r5-video-test` does not decode; that needs R5's own FFmpeg.
+
+**Tested.** The library on a stand-in kernel, four times: a driver without the table, with only ring 0, with a video ring, and with a video ring that is off. `r5-video-test` on a stand-in Vulkan loader, six cases, and cross-compiled for R5. RADV, ANV, Lavapipe and EGL compile with the new option in a folder of their own. FFmpeg on Linux decodes all damaged videos without a crash or a hang. In QEMU R5 starts, GLTeapot runs, and `r5-video-test` says that there is no video engine and stops with 2. Not tested: real hardware.
+
+## 2026-12-28 - Mouse - R5 no longer forgets where a mouse that lies still is
+
+**Problem.** When the mouse has not moved for a moment, app_server sends `B_MOUSE_IDLE`. That message has no place in it. Since #6009 `EventDispatcher::_EventLoop()` read a place from it all the same, and `FindPoint()` sets the point to (0, 0) when there is none. app_server then had the pointer in the top left corner until the next move. When a window opened or closed in that time, the program under the pointer got a mouse move to that corner. The town in TowerUp jumped away in full screen for this reason.
+
+**What changed.** The place is only taken over when the message has one.
+
+**Found by** the work on TowerUp 1.5.
+
+**Tested.** In QEMU, with TowerUp in full screen and "Move at the edge" on. The pointer lies still in the middle and a panel opens. Before: the game is told that the pointer is at 0, 0, and the view moves to the sky. After: the view stays, and it still moves when the pointer is really at the edge.
+
+## 2026-12-28 - exFAT - a new size or time cannot lose a new file
+
+**Problem ([#6215](https://github.com/r5-operating-system/r5os/issues/6215)).** On exFAT the name, size and place of a file are a set of entries with a checksum. The checksum is in the first entry, the size and the place are in the second. When the first entry was the last one of a block, a new size or time changed two blocks. The disk writes those in any order. With the stick pulled out in between, the checksum was wrong and the file could not be found any more.
+
+**What changed.** `find_slot()` no longer puts a set where its first two entries are in different blocks (`ends_block()`). What is behind those two only changes with the name, and a rename already gives such a set a new place (#6211). At most one entry of 32 bytes per block stays empty for this.
+
+**Limits.** A file that another system put on such a place keeps the old risk until it gets another name. A first version moved those files at the next change. The review showed that a program that listed the folder at that moment could miss files or see one twice, so that part is out. #6215 stays open for it. Because of the entry that stays empty, a new file with a long name can now and then need one more cluster for its folder.
+
+**Tested.** On the host. `exfat_host` changes the size of ten files in a folder of two blocks, and gives the disk each single block that was written, and all but that one. Every file is found every time; the version before this change loses one. The whole driver on a disk in memory (`vfs_test`), `driver_test` and `bounds_test` pass. `fsck.exfat` did not check the results this time. In QEMU, on a USB disk with blocks of 512 bytes and on one of 4096: 300 files with short and long names are made, all get another size and date, 50 are removed and one gets a longer name. After unmounting and mounting again every file is there with the same contents.
+
+## 2026-12-28 - Searches - a program sees that a search failed
+
+**Problem ([#6257](https://github.com/r5-operating-system/r5os/issues/6257)).** When a disk error stops a search halfway, BFS returns the error since #6249. `BQuery::GetNextRef()` and `GetNextEntry()` turned it into `B_ENTRY_NOT_FOUND`, which is also the normal end. A program could not know that files were missing. The POP3 part of Mail is one that asks: it keeps a message on the server when it is not sure that it knows all mail on the computer.
+
+**What changed.** `GetNextRef()` returns the error of `GetNextDirents()` when that is below 0. `B_ENTRY_NOT_FOUND` still means the end. All file systems with searches give 0 at the end and an error otherwise; that was checked in the code of BFS, ramfs and packagefs. No program in R5 goes on asking until it gets `B_ENTRY_NOT_FOUND`, so none can stay in a loop.
+
+**Limits.** Tracker's Find window does not say yet that the answer is not complete. #6257 stays open for that.
+
+**Tested.** In QEMU searches by size and by name end as before, also one that finds nothing. The error itself was only read in the code: no disk error was made in QEMU.
+
+## 2026-12-28 - Host tests - the file system tests run side by side
+
+**Problem ([#6258](https://github.com/r5-operating-system/r5os/issues/6258)).** `scripts/quality/host-tests.py` ran the BFS and ext2 tests one after another, about 20 minutes on a computer with 12 threads.
+
+**Change.**
+
+- The BFS tests are a list of parts now (`bfs_parts()`). Each part runs in a process of its own, with a folder and a volume of its own, one per processor. Its output is printed in one piece. The folder of a part that failed stays in `generated/quality/bfs/parts`, and the report names it.
+- The ext2 cases run in processes instead of threads, because the checksums in Python made the threads wait for each other. The table for those checksums is made once.
+- `--part WORD` runs only the BFS tests with that word in their name.
+
+**Tested** with 10 processes on 12 threads: BFS and ext2 together took 8 and a half minutes, while other work ran on the same computer. The list of passed tests has every test that the old script passed. One BFS part alone takes 22 seconds, building included.
+
+## 2026-12-27 - Input - closing a device ends every wait, and loses no key
+
+**Problem ([#6238](https://github.com/r5-operating-system/r5os/issues/6238), [#6237](https://github.com/r5-operating-system/r5os/issues/6237)).** A program can wait for a report from an input device in one thread, and close the device in another. With a touch screen or touchpad on I2C, and with the mouse of Hyper-V, nothing woke the thread that waited. It stayed until the next touch or movement. On I2C one thread watches the interrupt line for all programs that use the device. When that thread was interrupted, for instance because its program was stopped, the others were not told and waited for nobody.
+
+With a Bluetooth keyboard it was the other way round. Each close put "canceled" over the last report, also when another program had just been told about that report. Its key was then lost.
+
+**What changed.** `bluetooth_hid`, `i2c_hid` and `hyperv/hid` do what `usb_hid` does since #6230. A close first marks the handle, and wakes the readers only when a thread uses that handle. The last report stays as it is. `MaybeScheduleTransfer()` gets the value that `HIDReport::WaitForReport()` looks at, so the thread at the interrupt line of `i2c_hid` sees the close as well. When it leaves, also after a report that could not be read, it wakes the others and one of them takes over.
+
+A report could also be lost without a close. While a key is held, the driver stops waiting at each repeat, and what came in before the next wait went to nobody. When that report said that the key was let go, the key went on repeating until the next one. The same could happen when a keyboard and a mouse share one input. Keyboards, mice, game controllers and tablets now keep the last 32 reports, as touch screens did already (`HIDReport::KeepReports()`), and at most 64 KB. When two handlers read the same report nothing is kept, because one would take it from the other. Two programs that read the same mouse directly now share its reports; `input_server` is the only one that does so in R5.
+
+**Tested.** On the host, with sanitizers: `scripts/test-touch-hid.cpp` now also has a keyboard and a mouse on one input, with reports that come in while nobody reads. The four drivers compile. In QEMU a USB keyboard, mouse and tablet work: 73 letters typed in a second and a half all arrive in order, a key that is held repeats and stops when it is let go, and a window can be dragged. **Not tested:** I2C, Bluetooth and Hyper-V devices; QEMU has none of them.
+
+## 2026-12-28 - Wi-Fi - the driver for MT7601U adapters cleans up after itself
+
+**Problem ([#6236](https://github.com/r5-operating-system/r5os/issues/6236)).** `if_mtw.c`, the driver for USB Wi-Fi adapters with a MediaTek MT7601U, did not free its USB transfers when the adapter was unplugged. Reading the rest of its start and stop showed more:
+
+- When the driver could not start the chip, it returned with its lock held and freed nothing. When it could not set up its transfers, it unlocked a lock that it did not hold.
+- `mtw_parent()` could return with the lock held, and the next user of the driver then waited forever. That happened when the interface already ran, for example when a program turned promiscuous mode on. That mode was also never set, because the same condition stood there twice.
+- Packets that waited to be sent were only freed when the interface was still up.
+
+**Change.** The driver now does what `if_run.c`, its older relative, does in the same places: `usbd_transfer_unsetup()` at detach, one way out of a failed start, and an unlock on every way out of `mtw_parent()`. The file is now in `distro/kernel`.
+
+**Tested:** it compiles. Not tested with an adapter: there is none here.
+
+## 2026-12-27 - ramfs - a write into shared memory is no longer lost
+
+**Problem ([#6273](https://github.com/r5-operating-system/r5os/issues/6273)).** ramfs keeps the shared memory of programs. When a program wrote to a part of a file that had no memory yet, while another thread read the same part through a mapping, the write could disappear without an error. The write filled a page of its own and put it in the cache afterwards. In the meantime the page fault of the other thread had put an empty page at that place. The second page was refused without a message, so the data was gone and the page was never given back.
+
+**What changed.** `cache_get_pages()` puts a new page in the cache before it is filled, marked busy. A page fault then waits for the data. `cache_put_pages()` only has to take the mark off. After a write that failed halfway the new pages stay, and are zero where nothing was written, as an empty part is. The RAM disk uses the same two functions and is repaired with it.
+
+**Tested.** In QEMU. A test writes 256 KB to a new file while a second thread reads the same pages through a mapping, 3000 times. The version before this change lost data in 2784 of them, the new version in none. A write from a mapping of the same new pages, and one with a buffer of which half does not exist, do what they should. All parts of the ramfs test of the entry below still pass. On a RAM disk: raw writes across pages, BFS with four writers at a time, `fstrim`, and a flush to its file. After that the RAM disk was made again from the file, and all files were the same.
+
+## 2026-12-27 - DVD - attributes that are open, removed or moved stay safe
+
+**Problem ([#6260](https://github.com/r5-operating-system/r5os/issues/6260)).** When R5 runs from a DVD, a layer in the kernel (`attribute_overlay`) keeps the attributes of files. An attribute that was open and then removed was used after its memory had been given back. The same happened to an attribute that moved to another file. There was no lock, so two programs could move the same buffer at the same time. There was no limit on the size, and a read behind the end gave an error.
+
+Reading the rest of the layer showed more. The entries of the attribute file on the disk were trusted, so a damaged disk could make the kernel read outside the buffer. The step from one entry to the next was one byte too short, compared with what `generate_attribute_stores` writes. So only the first attribute of each file on such a disk was right. After an error the layer could go on with half a list. A program that removed attributes while it listed them missed every second one, and a move that failed could lose the attribute.
+
+**What changed.** An attribute has a reference for the list and one for each program that has it open. One lock per volume protects the attributes; it is not held while the disk is read. `IsValid()` checks each entry before it is used. A move changes nothing until everything that can fail is done. An attribute can be 1 MB. A write past that gives `E2BIG`. An open list moves along when an entry before it goes away.
+
+The independent review found three older faults. A program that asked for a list of attributes with a very small buffer made the kernel write past that buffer. Each time the attributes of a file were read, three nodes stayed in memory. The size of the attribute file came from the disk and had no limit; it is 16 MB now.
+
+**Limits.** Only the layer for a DVD. Attributes that a program writes there are only in memory. They are gone after a restart, and earlier when the kernel lets go of a file that nobody uses.
+
+**Tested.** The host test has the entries of a disk, cut off at each length, the limit and reads at and behind the end. It passes with the address sanitizer. In QEMU with an ISO made for this, mounted as `iso9660:attribute_overlay`: the three attributes of a file are right, eight threads read 200 files at once, and six damaged attribute files give no attributes and take new ones. An open attribute can still be read and written after it was removed. A list with a buffer of 1 to 59 bytes stays inside it. Six threads that write, move and remove while four others list did 37,000 rounds without a wrong byte, and the disc can be unmounted afterwards. With `write_overlay` in between, attributes on the disc itself are not seen ([#6280](https://github.com/r5-operating-system/r5os/issues/6280)); that was so before. Not started from a DVD.
+
+## 2026-12-27 - ramfs - a search stays right while files come and go
+
+**Problem ([#6269](https://github.com/r5-operating-system/r5os/issues/6269), [#6261](https://github.com/r5-operating-system/r5os/issues/6261), [#6259](https://github.com/r5-operating-system/r5os/issues/6259)).** A search on a ramfs volume keeps its place in an index between two results. When the file at that place was deleted, the next result was read from memory that had been given back. ramfs has `Suspend()` and `Resume()` for this, but nothing called them. Calling them would not have been enough: the iterator of the tree also remembers the node after the current one, a removal skipped or repeated a file, and the volume walked a list of listeners that changed under it.
+
+Other faults were near it, all of them older. An attribute that was written only in part did not tell its index. An attribute that grew past 1024 bytes in a second write made the whole volume hang: `_SwitchToCacheMode()` held the lock of the cache while it called a function that takes the same lock. When memory was short, the kernel used a NULL pointer. A search for one exact value could miss files with that value, because `FindFirst()` stopped looking below a file with another value. A float attribute that is not a number could break the order of its index. When the data that a program writes was not in memory yet, for example a mapped file, ramfs put zeros in the program's memory and wrote those. And two debug calls used the address of a program without checking it, so any program could stop the kernel.
+
+**What changed.** Each index now knows every search that is open on it, and moves it on before a file, a link or an attribute goes away or changes its place (`_MoveIterators()`, `EntryUnlinked()`). No memory is needed for that, so it cannot fail. The iterator looks up the next node again when it moves. The listeners per file and per name are no longer used, and `Suspend()` and `Resume()` of the index iterators are gone. `ramfs_read_query()` takes the write lock, as packagefs does. `Attribute::WriteAt()` tells the index after a write that failed halfway. `DataContainer` stays with the small buffer when it cannot make a cache, and a new file that gets no cache is not made. It moves its data without the lock of the cache. `_DoCacheIO()` brings the memory of the program in and keeps it there before it tries again, as the file cache of the kernel does, and a write starts again from its beginning. `FindFirst()` and `FindLast()` go on to the bottom of the tree. A value that is not a number has one fixed place, after all numbers. A node that could not be added to its folder is given back through the VFS when the VFS knows it, and a rename that fails puts the file back in its old folder instead of the new one. The two memory caches of the kernel set what their destructor uses before they can fail. The two debug calls are removed; nothing used them.
+
+**Limits.** A file that is renamed, or changes its size, date or attribute, during a search can still be found twice or not at all, depending on where it goes in the index. The paths for too little memory were read and not run.
+
+**Tested.** In QEMU, on a ramfs volume, with a test that deletes, renames, resizes and changes files while five kinds of searches are open, also from four threads. The version before this change stopped the whole kernel in the search test and with an attribute that is not a number, and it hung with the attribute that grows. Of the files with one exact size it missed up to 65 of 66. The new version passes every part, and the two debug calls are refused. The searches with two conditions and the index test of the entry below still pass on BFS and ramfs. The zeros from memory that is not there yet were found by reading: writing 60 mapped files is right with the new version, and was also right with the old one in this test.
+
+## 2026-12-27 - Buttons - the blue button is also as high at 125 percent
+
+**The problem.** At a text size of 15 points (125 percent) the blue main button was 2 pixels lower than the plain button beside it. At 12 points they were equal since [#6063](https://github.com/r5-operating-system/r5os/pull/6063). Seen in TowerUp's New tower page, measured in a screenshot: 36 pixels for the plain button, 34 for the blue one.
+
+**What changed.** `BAccentButton::_FaceFrame()` took the frame insets of the control look and left one pixel for the edge. Those insets grow with the text (2 becomes 3 at 15 points), but the control looks draw the face one pixel inside the frame at every size. The blue face now does the same.
+
+**Limits.** With the text size of 12 points nothing changes.
+
+**Tested.** Measured in QEMU on TowerUp's New tower page at 15 points, in R5 and in R5 Modern: both buttons go from line 678 to line 713.
+
+## 2026-12-27 - GPU: the interface can use more than one ring (no driver offers one yet)
+
+**Problem ([#6265](https://github.com/r5-operating-system/r5os/issues/6265)).** The part of a graphics card that decodes video takes its work through a ring of its own. The R5 GPU interface, the common core and the R5 DRM library only knew ring 0, the graphics ring, and each file had one queue. A long video job would have held back the window that shows the video.
+
+**What changed.** This is step A2 of `docs/design/VIDEO-DECODE.md`. `docs/GPU-ARCHITECTURE.md`, "More than one ring", has the details.
+
+- `GET_INFO` ends with a table of the rings and the video formats. It stands after the vendor block, so nothing in front of it moves and the published libdrm package keeps working.
+- Each file has a queue per ring. Each ring next to ring 0 has 16 of the 64 job places, and ring 0 has the rest. Without such a ring, ring 0 has all 64, as before.
+- The fence page's `retired` stops before the oldest job of the file that still runs, on whichever ring. The present mark and the buffer fences remember the last job for each ring.
+- The watchdog, the busy time and the list of clients count per ring. Before a reset after a hang, and before the GPU goes off, the driver must stop the engines of the other rings. If one does not stop, the reset is not tried, the GPU stays off, and no memory that a job may use is given back until the restart. A fatal error of the graphics engine is blamed on a job of the graphics ring.
+- app_server reads a present mark again after each wait, until every job on the image is done. With jobs on two rings the later one can finish first, and the image could have been shown, or given back, while its copy still ran. The thread that gives overtaken images back now goes on to the next one after a wait that succeeded, also with ring 0 alone; before, it left that to the next refresh. Each wait has its full second, and it stops at the first one that times out.
+- A driver that has another ring fills eight new entries at the end of `r5_gpu_backend.h`. The entries of ring 0 are the same, and so are the GFX9 sequences.
+- The R5 DRM library sends a video job to the ring that the table names, and refuses it when there is none. `r5gpuinfo` prints the table.
+
+**Limits.** No driver offers another ring, so nothing about videos changes yet, and every other ring number is refused as before. Intel's driver does not give the table. The reset of one engine alone comes later (step A6). The R5 DRM library in the image is a package; the new library code is used after the next build of that package.
+
+**Tested.** On the host only: `scripts/test-r5-rings.cpp` (new) runs the real core with a driver that has a second ring; it fails for each of 22 rules that was broken on purpose, one at a time. A review of the first version found seven mistakes; each has a test now. `scripts/test-r5-sched.cpp`, `scripts/test-r5-libdrm.c` (without the table, with ring 0 only, and with a video ring), the fence page and Intel library tests, and the other host tests in `scripts/` pass. The three kernel files and `CompositorShare.cpp` pass a syntax check with the R5 compiler. Started in QEMU with the desktop drawn by the processor: the desktop, WavePebble 3D and GLTeapot side by side, and two WavePebble 3D without v-sync work as before, with no fence timeout in the syslog. QEMU has no supported GPU, so the kernel part has not run on hardware yet.
+
+## 2026-12-27 - Searches - a search for a name and a size finds its files
+
+**The problem.** A search with two conditions could find nothing when one of them was the size or the date of a file, although the file was there ([#6264](https://github.com/r5-operating-system/r5os/issues/6264)). `((name=="a")&&(size==0))` found nothing, and `((size==0)&&(name=="a"))` found the file. The first one happens when the search goes through the names and compares the size with each file. There the parser did not say how long the size is, so every size looked smaller than what was asked: `==`, `>` and `>=` found nothing, and `<` found every file.
+
+A search that was closed before its end also lost a small piece of kernel memory each time, on the volumes of packages and in ramfs ([#6244](https://github.com/r5-operating-system/r5os/issues/6244)). BFS had a repair of its own for that since #6249.
+
+**What changed.** `QueryParser.h`, which BFS, packagefs and ramfs share, is now in `distro/kernel`. `Equation::Match()` sets the length for `size` and `last_modified`, and the destructor of the query gives its place in the index back. The two workarounds in `Query.cpp` of BFS are gone: the `Rewind()` in the destructor, and the rule that a damaged index of sizes or dates counted for a search that does not go through it.
+
+Removing an index of ramfs had two faults that go with this. Only the first of the open searches heard that the index was gone, so with the new destructor another one would have used freed memory when it closed. And the loop over the attributes in the index never went on to the next one: with one file in the index it did not end. Only the administrator can remove an index. Both are repaired, also in the two built-in indices that had the first loop. Two older faults showed once removing an index ended. An index for numbers also has attributes of another size, for example a new one that is still empty, and those were not told that the index was gone. The next write to such an attribute used freed memory. The index now knows every attribute that points to it. The memory of the tree with the entries was also never given back.
+
+**Limits.** A search on ramfs can still read memory of a file that is deleted at the same moment ([#6269](https://github.com/r5-operating-system/r5os/issues/6269)). That is older and has nothing to do with this change.
+
+**Tested.** On the host, in `bfs_shell`: twenty new questions, each condition first and second. With the old file eleven of them get the wrong answer, with the new one none. The other BFS host tests pass, and those that end a search early no longer report lost memory. In QEMU (AMD64), 27 Dec 2026, on BFS and on ramfs, with this change and without it: seven searches with two conditions, and an index removed while three searches use it, then writes to the attributes, then 300 times making, filling, searching and removing an index. With the change all of it passes on both. Without it, a search for a name and an old date gives a file it should not on BFS, and on ramfs the test never comes back. packagefs was only read. An independent review found the faults in the index of ramfs, and a last round found no others.
+
+## 2026-12-27 - A plan for playing videos with the graphics card
+
+**Problem ([#6265](https://github.com/r5-operating-system/r5os/issues/6265), [#5282](https://github.com/r5-operating-system/r5os/issues/5282)).** The processor decodes every video in R5. The video engines of the AMD and Intel graphics are not used.
+
+**What changed.** Only documents. `docs/design/VIDEO-DECODE.md` describes the whole way of a picture, from the file to the screen: what there is, what each chip can decode, the kernel drivers, the R5 GPU interface, the Media Kit, licences, steps and risks. AMD comes first, then Intel. The owner chose on 27 Dec 2026: H.264 and H.265 are built into Mesa next to the free formats; R5 builds its own FFmpeg 8.1 with Vulkan; the firmware and the stop of AMD's video engine may be added around the fixed GFX9 sequences, without changing an existing step; Intel gets the GuC and HuC firmware from the start, for H.265.
+
+**Limits.** Nothing is built or measured. The Linux recordings that must come before the code are described in the document and have not been made. Neither chip can decode AV1.
+
+**Tested.** Nothing to test. The facts come from the sources of Linux, Mesa and FFmpeg that the document names, and from the headers of the firmware files.
+
+## 2026-12-27 - Appearance Kit: a segmented control takes the size a program asks for
+
+**Problem ([#6252](https://github.com/r5-operating-system/r5os/issues/6252)).** `BSegmentedControl` always gave its own size to the layout. `SetExplicitMinSize()`, `SetExplicitPreferredSize()` and `SetExplicitMaxSize()` did nothing, while every Haiku control looks at them. TowerUp asked for 152 pixels for its speed buttons and got 99.
+
+**What changed.** The three size calls go through `BLayoutUtils::ComposeSize()`, as in `BAccentButton`. With `SetEqualWidths(true)` a wider size is shared among the segments. Without it, the segments keep their own width and the rest of the well stays empty; the header says so.
+
+**Who notices.** In this repository only the tabs on the page of an app in Appsolutely ask for a size of their own. They can only get wider in a narrow window. No other control changes.
+
+**Tested.** A small program that asks a control for its sizes ran in QEMU on the build before and on the build with this change. With a minimum of 300, a preferred width of 320 and a maximum of 340 the control said 93 before, and says 300, 320 and 340 now; without a size of its own it says 93 in both. The page of an app in Appsolutely looks the same in both at the normal window size, because the tabs already get 347 pixels there and ask for at least 300. A narrower window was not looked at, and no other screen with this control was opened.
 
 ## 2026-12-27 - BFS: after a power cut a file no longer shows old contents of the disk
 

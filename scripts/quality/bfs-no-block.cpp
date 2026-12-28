@@ -15,10 +15,13 @@
 			fails when the r5noblock before it was not used up, and forgets it
 		r5noread <skip> [<times>] [memory]
 			the same for blocks that BFS only reads, so many times in a row
-		r5noread at <block>
-			that block can never be read, until "r5noread used"
+		r5noread at <block> [timeout]
+			that block can never be read, until "r5noread used"; "timeout"
+			gives the error of a slow USB disk
 		r5noread used
 			fails when not one read did
+		r5rmdir <folder>
+			removes one folder, which the shell itself cannot
 		r5say <words>
 			to find the answers in the log
 
@@ -30,8 +33,10 @@
 
 #include "fssh_errno.h"
 #include "fssh_fs_cache.h"
+#include "fssh_string.h"
 
 #include "fssh.h"
+#include "syscalls.h"
 
 #include <stdint.h>
 #include <stdio.h>
@@ -157,6 +162,18 @@ command_say(int argc, const char* const* argv)
 
 
 static fssh_status_t
+command_rmdir(int argc, const char* const* argv)
+{
+	if (argc != 2)
+		return FSSH_B_BAD_VALUE;
+	const fssh_status_t status = FSShell::_kern_remove_dir(-1, argv[1]);
+	if (status != FSSH_B_OK)
+		printf("%s stays: %s\n", argv[1], fssh_strerror(status));
+	return status;
+}
+
+
+static fssh_status_t
 command_no_read(int argc, const char* const* argv)
 {
 	if (argc < 2)
@@ -166,9 +183,10 @@ command_no_read(int argc, const char* const* argv)
 		sBadBlock = -1;
 		return sReadFailed ? FSSH_B_OK : FSSH_B_ERROR;
 	}
-	if (strcmp(argv[1], "at") == 0 && argc == 3) {
+	if (strcmp(argv[1], "at") == 0 && argc >= 3) {
 		sReadFailed = false;
-		sReadError = FSSH_B_IO_ERROR;
+		sReadError = argc == 4 && strcmp(argv[3], "timeout") == 0
+			? FSSH_B_TIMED_OUT : FSSH_B_IO_ERROR;
 		sBadBlock = atoll(argv[2]);
 		return FSSH_B_OK;
 	}
@@ -203,6 +221,7 @@ static struct RegisterNoBlockCommand {
 		FSShell::CommandManager::Default()->AddCommands(
 			command_no_block, "r5noblock", "let a block not be there",
 			command_no_read, "r5noread", "let a block not be read",
+			command_rmdir, "r5rmdir", "remove one folder",
 			command_say, "r5say", "write words in the log", NULL);
 	}
 } sRegisterNoBlockCommand;

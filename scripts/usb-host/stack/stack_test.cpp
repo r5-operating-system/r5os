@@ -770,6 +770,34 @@ waiting_reader()
 }
 
 
+/*!	The first packet after a stall has number 0, also when the driver clears the
+	stall with a request of its own.
+*/
+static bool
+toggle_after_stall()
+{
+	Device* device = plug_in();
+	const usb_interface_info* active
+		= device->Configuration()->interface[0].active;
+	const usb_pipe handle = active->endpoint[0].handle;
+	{
+		BReference<Object> object(gUSBStack->GetObject(handle), true);
+		((Pipe*)object.Get())->SetDataToggle(true);
+	}
+	sController->stalls = true;
+	Worker reader(read_bulk, device);
+	snooze(100 * kMillisecond);
+	bool toggle;
+	{
+		BReference<Object> object(gUSBStack->GetObject(handle), true);
+		toggle = ((Pipe*)object.Get())->DataToggle();
+	}
+	pull_out(device);
+	return expect(reader.status == B_DEV_STALLED, "the reader sees the stall")
+		&& expect(!toggle, "the next packet has number 0");
+}
+
+
 /*!	The driver leaves its transfer where it is (wacom, with the tablet open). */
 static bool
 driver_does_not_cancel()
@@ -1573,6 +1601,7 @@ static const struct {
 } kTests[] = {
 	{ "a device that nobody uses", idle_device },
 	{ "a reader waits", waiting_reader },
+	{ "the number of a packet after a stall", toggle_after_stall },
 	{ "a reader waits, and its driver does not cancel",
 		driver_does_not_cancel },
 	{ "a transfer comes after the last cancel", transfer_after_cancel },

@@ -134,6 +134,7 @@ private:
 		uint32					fKeptSize;
 		uint32					fKeptFirst;
 		uint32					fKeptCount;
+		uint32					fKeepers;
 		// SPDX-SnippetEnd
 #endif
 };

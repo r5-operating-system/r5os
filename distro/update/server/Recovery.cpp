@@ -189,7 +189,8 @@ refresh_recovery(const ChannelList& installed, BString& result,
 		list[i] = paths.StringAt(i).String();
 	int32 replaced = 0;
 	status = r5_update_install_offline(kRecoveryMountPoint, list,
-		paths.CountStrings(), 0, NULL, 0, &replaced);
+		paths.CountStrings(), R5_UPDATE_OFFLINE_ADD_MISSING, NULL, 0,
+		&replaced);
 	free(list);
 	if (status != B_OK) {
 		error.SetToFormat("The recovery build was not changed: %s",

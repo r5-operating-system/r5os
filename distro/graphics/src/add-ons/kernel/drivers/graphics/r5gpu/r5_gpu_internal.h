@@ -122,11 +122,11 @@ struct gpu_backing {
 	void*			kernel;
 	/* The framebuffer. The last reference does not free the pages. */
 	bool			borrowed;
-	/* BO_PRESENT_MARK: the exporter's lastSequence at its last present. */
-	uint64			readySequence;
-	/* BO_EXPORT: the exporter's lastSequence then. Its jobs before the
+	/* BO_PRESENT_MARK: the exporter's lastOnRing at its last present. */
+	uint64			readySequence[R5_GPU_RING_MAX];
+	/* BO_EXPORT: the exporter's lastOnRing then. Its jobs before the
 	 * export did not name the buffer with BO_FENCE (#5586). */
-	uint64			exportSequence;
+	uint64			exportSequence[R5_GPU_RING_MAX];
 	/* GPU sensors design (13 Dec 2026): the file that made this buffer
 	 * with BO_CREATE, for GET_CLIENTS. NULL for the framebuffer, and once
 	 * that file is closed. */
@@ -151,8 +151,10 @@ struct gpu_bo {
 
 struct gpu_job {
 	bool			live;
+	/* CS_SUBMIT's ring. 0, the graphics ring, for the kernel's own jobs. */
+	uint32			ring;
 	/* The ring number, from the vendor at the ring write; 0 until then.
-	 * Only the kernel sees it. */
+	 * Only the kernel sees it. Each ring counts for itself. */
 	uint64			sequence;
 	bigtime_t		submitted;
 	uint32			count;
@@ -163,7 +165,7 @@ struct gpu_job {
 	 * CS_SUBMIT returned. Every number a program sees is one of these. */
 	uint64			sched;
 	/* On the ring (sequence is set). A live job that is not written waits
-	 * in its file's queue. */
+	 * in its file's queue for that ring. */
 	bool			written;
 	/* When it was queued, and when it first found the ring full. */
 	bigtime_t		queued;
@@ -226,6 +228,9 @@ struct gpu_client {
 	int32			contexts;
 	/* K14: the scheduler number of this file's last submit. */
 	uint64			lastSequence;
+	/* The same per ring: the last job on one ring says nothing about the
+	 * jobs on another. */
+	uint64			lastOnRing[R5_GPU_RING_MAX];
 	/* K14: a submit with struct version 1 was refused and logged. */
 	bool			oldVersionLogged;
 	/* Linux amdgpu_ctx.preamble_presented, for this client's one context. */
@@ -257,10 +262,13 @@ struct gpu_client {
 	uint32			fenceBlock;
 	bool			fenceDirty;
 	/* The highest sequence of this file's jobs that r5_gpu_eop retired. */
+	uint64			finished;
+	/* The fence page's retired: every job of this file up to it is done
+	 * (r5_sched_retired). */
 	uint64			retired;
-	/* GPU sensors design: the time this file's jobs were on the GPU, in
+	/* GPU sensors design: the time this file's jobs were on each ring, in
 	 * microseconds, counted when they retire (GET_CLIENTS). */
-	uint64			busyUs;
+	uint64			busyUs[R5_GPU_RING_MAX];
 };
 
 
@@ -351,6 +359,9 @@ status_t gpu_copy_in(void* buffer, size_t length, void* local, size_t bytes);
 status_t gpu_copy_out(void* buffer, size_t length, const void* local,
 	size_t bytes);
 void gpu_defer_stamp(uint64 sequence);
+// The end of GET_INFO's answer: r5_gpu_engine_table at offset, when the
+// caller's buffer has room for it. Takes the GPU lock.
+status_t gpu_engine_info_out(void* buffer, size_t length, size_t offset);
 gpu_bo* gpu_bo_get(gpu_client* client, uint32 handle);
 void gpu_bo_hold_tree(gpu_bo* bo);
 void gpu_bo_release(gpu_bo* bo);

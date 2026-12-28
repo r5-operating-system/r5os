@@ -1973,7 +1973,7 @@ Inode::GetAttribute(const char* name, Inode** _attribute)
 		FATAL(("get_vnode() failed in Inode::GetAttribute(name = \"%s\")\n",
 			name));
 		// (there are attributes)
-		return vnodeStatus == B_ENTRY_NOT_FOUND ? B_ERROR : vnodeStatus;
+		return vnodeStatus == B_ENTRY_NOT_FOUND ? B_BUSY : vnodeStatus;
 	}
 	// SPDX-SnippetEnd
 
@@ -1994,7 +1994,7 @@ Inode::GetAttribute(const char* name, Inode** _attribute)
 		// SPDX-License-Identifier: MIT
 		status = vnode.Get(&inode);
 		if (status != B_OK)
-			return status == B_ENTRY_NOT_FOUND ? B_ERROR : status;
+			return status == B_ENTRY_NOT_FOUND ? B_BUSY : status;
 		if (!inode->IsAttribute())
 			return B_ERROR;
 		// SPDX-SnippetEnd
@@ -2043,8 +2043,12 @@ Inode::CreateAttribute(Transaction& transaction, const char* name, uint32 type,
 //	#pragma mark - directory tree
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 bool
-Inode::IsEmpty()
+Inode::IsEmpty(status_t* _status)
+// SPDX-SnippetEnd
 {
 	TreeIterator iterator(fTree);
 
@@ -2052,8 +2056,12 @@ Inode::IsEmpty()
 	char name[MAX_INDEX_KEY_LENGTH + 1];
 	uint16 length;
 	ino_t id;
-	while (iterator.GetNextEntry(name, &length, MAX_INDEX_KEY_LENGTH + 1,
-			&id) == B_OK) {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	status_t status;
+	while ((status = iterator.GetNextEntry(name, &length,
+			MAX_INDEX_KEY_LENGTH + 1, &id)) == B_OK) {
 		if ((Mode() & (S_ATTR_DIR | S_INDEX_DIR)) != 0)
 			return false;
 
@@ -2063,7 +2071,11 @@ Inode::IsEmpty()
 		if (++count > 2 || (strcmp(".", name) != 0 && strcmp("..", name) != 0))
 			return false;
 	}
-	return true;
+	// What cannot be read may have files: they would be lost with the folder.
+	if (status != B_ENTRY_NOT_FOUND && _status != NULL)
+		*_status = status;
+	return status == B_ENTRY_NOT_FOUND;
+	// SPDX-SnippetEnd
 }
 
 
@@ -2242,9 +2254,16 @@ Inode::ReadAt(off_t pos, uint8* buffer, size_t* _length)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	With \a append, the data goes to the end of the file, and \a pos is not
+	used.
+*/
 status_t
 Inode::WriteAt(Transaction& transaction, off_t pos, const uint8* buffer,
-	size_t* _length)
+	size_t* _length, bool append)
+// SPDX-SnippetEnd
 {
 	InodeReadLocker locker(this);
 
@@ -2255,6 +2274,8 @@ Inode::WriteAt(Transaction& transaction, off_t pos, const uint8* buffer,
 		*_length = 0;
 		return B_ENTRY_NOT_FOUND;
 	}
+	if (append)
+		pos = Size();
 	// SPDX-SnippetEnd
 
 	// update the last modification time in memory, it will be written
@@ -2298,7 +2319,7 @@ Inode::WriteAt(Transaction& transaction, off_t pos, const uint8* buffer,
 	// writers, like QEMU's I/O threads on a growing disk image, lost data
 	// that way). fGapLock keeps them apart: exclusive for a growing write,
 	// shared for the others, and always taken before fLock.
-	bool gapLockedExclusively = changeSize || behindContents;
+	bool gapLockedExclusively = changeSize || behindContents || append;
 	if (gapLockedExclusively)
 		rw_lock_write_lock(&fGapLock);
 	else
@@ -2314,6 +2335,12 @@ Inode::WriteAt(Transaction& transaction, off_t pos, const uint8* buffer,
 	}
 
 	WriteLocker writeLocker(fLock, locked);
+
+	if (append) {
+		// Another program can have written there while this one waited. With
+		// fGapLock the end stays where it is.
+		pos = Size();
+	}
 
 	// Work around possible race condition: Someone might have shrunken the file
 	// while we had no lock.
@@ -4037,10 +4064,16 @@ Inode::Free(Transaction& transaction)
 		while (true) {
 			const status_t nextStatus = iterator.GetNext(name, &length, &type,
 				&id);
-			if (r5_error_passes(nextStatus) && transaction.IsSeparate())
-				return nextStatus;
-			if (nextStatus != B_OK)
+			if (nextStatus == B_ENTRY_NOT_FOUND)
 				break;
+			if (nextStatus != B_OK) {
+				// The indices still name this inode for what was not read. Its
+				// number must not go to another file then: it stays as it is
+				// until checkfs.
+				if (transaction.IsSeparate())
+					return nextStatus;
+				break;
+			}
 			// An index can have a part of the change: all of it is taken
 			// back then, and bfs_remove_vnode() does it again when the index
 			// is damaged. Within another transaction it cannot be taken back;
@@ -4054,8 +4087,8 @@ Inode::Free(Transaction& transaction)
 					break;
 					// (also when its index cannot be opened)
 				const bool damaged = found != fVolume->DamagedIndicesFound();
-				if (transaction.IsSeparate()
-					&& (r5_error_passes(status) || indexFailed || damaged))
+				if (transaction.IsSeparate() && (status != B_ENTRY_NOT_FOUND
+						|| indexFailed || damaged))
 					return status;
 				if (!damaged)
 					break;
@@ -4749,9 +4782,12 @@ Inode::Remove(Transaction& transaction, const char* name, ino_t* _id,
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	status = vnode.Get(&inode);
-	if (r5_error_passes(status)) {
-		// Only its entry would go, and the file would keep its blocks.
-		return status;
+	if (status != B_OK && status != B_BAD_DATA && status != B_BAD_VALUE
+		&& status != B_ERROR && status != B_NOT_ALLOWED) {
+		// Those four say that there is no usable node. After any other error
+		// it may be there: with only its entry removed, all files in a folder
+		// would be lost. (B_ENTRY_NOT_FOUND: a forced unmount)
+		return status == B_ENTRY_NOT_FOUND ? B_BUSY : status;
 	}
 	// SPDX-SnippetEnd
 	if (status < B_OK) {
@@ -4786,8 +4822,13 @@ Inode::Remove(Transaction& transaction, const char* name, ino_t* _id,
 			return isDirectory ? B_NOT_A_DIRECTORY : B_IS_A_DIRECTORY;
 
 		// only delete empty directories
-		if (isDirectory && !inode->IsEmpty())
-			return B_DIRECTORY_NOT_EMPTY;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		status = B_DIRECTORY_NOT_EMPTY;
+		if (isDirectory && !inode->IsEmpty(&status))
+			return status;
+		// SPDX-SnippetEnd
 	}
 
 	// remove_vnode() allows the inode to be accessed until the last put_vnode()
@@ -5202,23 +5243,37 @@ AttributeIterator::GetNext(char* name, size_t* _length, uint32* _type,
 
 	Volume* volume = fInode->GetVolume();
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	// if you haven't yet access to the attributes directory, get it
 	if (fAttributes == NULL) {
-		if (get_vnode(volume->FSVolume(), volume->ToVnode(fInode->Attributes()),
-				(void**)&fAttributes) != B_OK) {
-			FATAL(("get_vnode() failed in AttributeIterator::GetNext(ino_t"
-				" = %" B_PRIdINO ",name = \"%s\")\n", fInode->ID(), name));
-			return B_ENTRY_NOT_FOUND;
-		}
-
-		BPlusTree* tree = fAttributes->Tree();
-		if (tree == NULL
-			|| (fIterator = new(std::nothrow) TreeIterator(tree)) == NULL) {
-			FATAL(("could not get tree in AttributeIterator::GetNext(ino_t"
-				" = %" B_PRIdINO ",name = \"%s\")\n", fInode->ID(), name));
-			return B_ENTRY_NOT_FOUND;
+		// (B_ENTRY_NOT_FOUND would say that there are no more attributes, and
+		// what was found may be no folder of attributes)
+		status_t status = get_vnode(volume->FSVolume(),
+			volume->ToVnode(fInode->Attributes()), (void**)&fAttributes);
+		if (status != B_OK) {
+			fAttributes = NULL;
+			// (the last one can have been removed meanwhile, and the folder)
+			if (fInode->Attributes().IsZero())
+				return B_ENTRY_NOT_FOUND;
+			FATAL(("The attributes of inode %" B_PRIdINO " cannot be opened: "
+				"%s\n", fInode->ID(), strerror(status)));
+			return status == B_ENTRY_NOT_FOUND ? B_BAD_DATA : status;
 		}
 	}
+	if (fIterator == NULL) {
+		BPlusTree* tree = fAttributes->Tree();
+		if (tree == NULL) {
+			FATAL(("The attributes of inode %" B_PRIdINO " have no tree\n",
+				fInode->ID()));
+			return B_BAD_DATA;
+		}
+		fIterator = new(std::nothrow) TreeIterator(tree);
+		if (fIterator == NULL)
+			return B_NO_MEMORY;
+	}
+	// SPDX-SnippetEnd
 
 	uint16 length;
 	ino_t id;
@@ -5235,7 +5290,13 @@ AttributeIterator::GetNext(char* name, size_t* _length, uint32* _type,
 		*_id = id;
 	}
 
-	return status;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// (B_ENTRY_NOT_FOUND would say that there are no more; the VFS returns it
+	// for what is not in memory while the volume is unmounted by force)
+	return status == B_ENTRY_NOT_FOUND ? B_BAD_DATA : status;
+	// SPDX-SnippetEnd
 }
 
 

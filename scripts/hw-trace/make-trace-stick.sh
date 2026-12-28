@@ -27,7 +27,8 @@ sectors=$(( FAT_MB * 2048 ))
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-# 1. The FAT32 file system, with the capture files.
+# 1. The FAT32 file system, with the capture files. mcopy asks what to do with a
+# name that FAT does not take; without an answer it stops.
 truncate -s ${FAT_MB}M "$work/fat.img"
 mformat -i "$work/fat.img" -F -v R5TRACE -T $sectors -h 64 -s 32 \
 	-H $(( start / 512 )) ::
@@ -38,7 +39,7 @@ for f in "$@"; do
 	esac
 	if [ -d "$src" ]; then
 		# A directory is copied as it is, with its files.
-		mcopy -s -i "$work/fat.img" "$src" "::$name"
+		mcopy -s -i "$work/fat.img" "$src" "::$name" < /dev/null
 		echo "added $name/ ($(ls "$src" | wc -l) files)"
 		continue
 	fi
@@ -46,7 +47,7 @@ for f in "$@"; do
 		*.sh|*.py) tr -d '\r' < "$src" > "$work/$name" ;;
 		*) cp "$src" "$work/$name" ;;
 	esac
-	mcopy -i "$work/fat.img" "$work/$name" "::$name"
+	mcopy -i "$work/fat.img" "$work/$name" "::$name" < /dev/null
 	echo "added $name"
 done
 

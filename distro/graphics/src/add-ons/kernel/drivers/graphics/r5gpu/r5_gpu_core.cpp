@@ -154,6 +154,7 @@ static bigtime_t sLockHoldSum = 0;
 static bigtime_t sLockHoldMax = 0;
 static bigtime_t sLockWaitSum = 0;
 static bigtime_t sLockWaitMax = 0;
+static const char* gpu_ring_name(uint32 ring);
 static void gpu_wake_sync_waiters(bool all);
 static void gpu_wake_fence_waiters(uint64 seen);
 /* K14 (docs/design/GPU-SUBMIT-QUEUE.md) */
@@ -179,17 +180,17 @@ r5_share_limits sBufferLimits = {
 /* M11 step 3b: the export counter. Only goes up; 0 is never handed out. */
 static uint64 sShareCounter = 0;
 gpu_job sJobs[kMaxJob];
-/* GPU sensors design (13 Dec 2026): the time at least one job was on the
+/* GPU sensors design (13 Dec 2026): the time at least one job was on each
  * ring, in microseconds, and the time up to which it is counted. Both are
  * changed only in gpu_busy_account(), with the GPU lock. */
-static uint64 sBusyUs = 0;
-static bigtime_t sBusyEdge = 0;
+static uint64 sBusyUs[R5_GPU_RING_MAX];
+static bigtime_t sBusyEdge[R5_GPU_RING_MAX];
 static gpu_prt sPrt[kMaxPrt];
 uint64 sHighestSequence;
 /* K14 (docs/design/GPU-SUBMIT-QUEUE.md): the highest scheduler number
- * handed out. sHighestSequence above stays the ring's. */
+ * handed out. sHighestSequence above stays ring 0's. */
 static uint64 sHighestSched = 0;
-/* K14: at most this many jobs of one file wait in its queue. */
+/* K14: at most this many jobs of one file wait in its queue for a ring. */
 static const uint32 kMaxQueuedPerFile = 16;
 uint64 sLastIbVa;
 uint64 sLastIbList[8];
@@ -214,8 +215,12 @@ static r5_hang sHang;
 static bool sHangTestArmed = false;
 static uint32 sHangTestJobs = 0;
 static bigtime_t sFaultLineAt = 0;
-/* The last mode-2 reset worked: the CP no longer reads old buffers. */
+/* The last mode-2 reset worked: the CP no longer reads old buffers, and
+ * the engines of the other rings were stopped before it. */
 static bool sCpStopped = false;
+/* An engine of another ring did not stop (rings_stop), or nobody could tell.
+ * It may still reach memory, so nothing is given back until the restart. */
+static bool sRingsStuck = false;
 int32 sContexts = 0;
 static r5_ctx_counter sCtxCounter;
 r5_pasid_ida sPasids;
@@ -401,6 +406,86 @@ gpu_hw_seen()
 	if (gR5GpuOps.user_seen == NULL)
 		return 0;
 	return gR5GpuOps.user_seen();
+}
+
+
+/* Video decoding, step A2: the rings next to ring 0. A driver has all of
+ * these entries or none (r5_gpu_backend.h). */
+static inline bool
+gpu_rings_offered()
+{
+	return gR5GpuOps.engine_info != NULL && gR5GpuOps.ring_usable != NULL
+		&& gR5GpuOps.ring_check != NULL && gR5GpuOps.ring_room != NULL
+		&& gR5GpuOps.ring_submit != NULL && gR5GpuOps.ring_seen != NULL
+		&& gR5GpuOps.ring_holds != NULL && gR5GpuOps.rings_stop != NULL;
+}
+
+
+/* Whether CS_SUBMIT takes jobs for a ring other than ring 0. During a reset
+ * and a sleep it does not, and the driver is not asked: it may read a
+ * register. */
+static bool
+gpu_ring_usable(uint32 ring)
+{
+	return ring != 0 && ring < R5_GPU_RING_MAX && gpu_rings_offered()
+		&& !sResetting && !sSleeping && gR5GpuOps.ring_usable(ring) != 0;
+}
+
+
+/* The highest sequence of each ring that is done. */
+struct gpu_rings_seen {
+	uint64			ring[R5_GPU_RING_MAX];
+};
+
+
+static gpu_rings_seen
+gpu_hw_rings_seen()
+{
+	gpu_rings_seen seen;
+	seen.ring[0] = gpu_hw_seen();
+	bool offered = gpu_rings_offered();
+	for (uint32 i = 1; i < R5_GPU_RING_MAX; i++)
+		seen.ring[i] = offered ? gR5GpuOps.ring_seen(i) : 0;
+	return seen;
+}
+
+
+/* The job went to its ring, and that ring is past it. */
+static inline bool
+gpu_job_passed(const gpu_job* job, const gpu_rings_seen& seen)
+{
+	return job->written && job->sequence <= seen.ring[job->ring];
+}
+
+
+/* Stops the engines of the rings next to ring 0. Drops the GPU lock, so with
+ * sResetting set. False: one of them may still reach memory. */
+static bool
+gpu_rings_stop()
+{
+	if (!gpu_rings_offered())
+		return true;
+	if (!sRingsStuck) {
+		gpu_unlock();
+		bool stopped = gR5GpuOps.rings_stop(sInfo) == 0;
+		gpu_lock();
+		if (!stopped) {
+			sRingsStuck = true;
+			gpu_dprintf("gpu: another ring did not stop\n");
+		}
+	}
+	return !sRingsStuck;
+}
+
+
+/* A job of this file tree may still use its page table on a ring other than
+ * ring 0. Ring 0's jobs are as_busy_until's. After a stop that failed, the
+ * driver is not asked: the table stays until the restart. */
+static bool
+gpu_rings_hold(const r5_file_tree* tree)
+{
+	return tree->owner != 0 && gpu_rings_offered()
+		&& (sRingsStuck || gR5GpuOps.ring_holds(tree->owner) != 0);
 }
 
 
@@ -1034,7 +1119,10 @@ gpu_retire_has_work()
 		if (sJobs[i].live)
 			return true;
 	}
-	return false;
+	/* A closed file's page table that another ring may still use: no job
+	 * and no interrupt says when that ends, so look once a second. Not once
+	 * the GPU is off: then it may never end. */
+	return sDeferTrees != NULL && gpu_rings_offered() && !sGpuOff;
 }
 
 
@@ -1289,15 +1377,20 @@ r5_file_tree_free(r5_file_tree* tree)
 	uint64 seen = gpu_cp_stopped_after_loss() ? ~0ull : gpu_hw_seen();
 	if (seen != ~0ull && tree->seen > seen)
 		seen = tree->seen;
+	uint64 busyFence = 0;
 	if (tree->owner != 0 && seen != ~0ull) {
-		uint64 busyFence = gR5GpuOps.as_busy_until != NULL
+		busyFence = gR5GpuOps.as_busy_until != NULL
 			? gR5GpuOps.as_busy_until(tree->owner) : 0;
-		if (busyFence != 0 && busyFence > seen) {
-			tree->deferFence = busyFence;
-			tree->deferNext = sDeferTrees;
-			sDeferTrees = tree;
-			return;
-		}
+		if (busyFence <= seen)
+			busyFence = 0;
+	}
+	if (busyFence != 0 || gpu_rings_hold(tree)) {
+		tree->deferFence = busyFence;
+		tree->deferNext = sDeferTrees;
+		sDeferTrees = tree;
+		/* The thread may sleep without a time limit (gpu_retire_has_work). */
+		r5_gpu_retire_wake();
+		return;
 	}
 	r5_file_tree_destroy(tree, seen);
 }
@@ -2054,7 +2147,8 @@ gpu_defer_reclaim(uint64 seen)
 	r5_file_tree** treeLink = &sDeferTrees;
 	while (*treeLink != NULL) {
 		r5_file_tree* tree = *treeLink;
-		if (seen == ~0ull || tree->deferFence <= seen) {
+		if ((seen == ~0ull || tree->deferFence <= seen)
+			&& !gpu_rings_hold(tree)) {
 			*treeLink = tree->deferNext;
 			tree->deferNext = NULL;
 			r5_file_tree_destroy(tree, seen);
@@ -2154,10 +2248,15 @@ gpu_hang_run(uint32 actions)
 		sFenceAllDirty = true;
 		if ((actions & R5_HANG_ACT_RESET) != 0) {
 			sResetting = true;
+			/* After the reset the core gives memory back, so an engine
+			 * of another ring must have stopped before it. */
+			bool stopped = gpu_rings_stop();
 			gpu_unlock();
-			bool ok = gR5GpuOps.reset_mode2 != NULL
+			bool ok = stopped && gR5GpuOps.reset_mode2 != NULL
 				&& gR5GpuOps.reset_mode2(sInfo) == B_OK;
 			gpu_lock();
+			if (!stopped)
+				gpu_dprintf("gpu reset not tried\n");
 			gpu_dprintf("gpu reset mode2 %s\n", ok ? "ok" : "failed");
 			sCpStopped = ok;
 			next = r5_hang_step(&sHang, ok ? R5_HANG_EV_RESET_OK
@@ -2195,6 +2294,13 @@ gpu_hang_run(uint32 actions)
 					: R5_HANG_EV_SELFTEST_FAILED, &sHang);
 			}
 		} else if ((actions & R5_HANG_ACT_OFF) != 0) {
+			/* A second hang comes here without a reset, and a restart
+			 * may have started the other engines before it failed. */
+			if (gpu_rings_offered()) {
+				sResetting = true;
+				if (!gpu_rings_stop())
+					sCpStopped = false;
+			}
 			sGpuOff = true;
 			gpu_lost(sInfo, "gpu off");
 			/* Without a reset that worked (a second hang, a failed
@@ -2237,7 +2343,8 @@ gpu_hang_run(uint32 actions)
 void
 gpu_engine_stopped()
 {
-	if (!sGpuOff || !sLost)
+	/* The backend speaks of ring 0's engine. */
+	if (!sGpuOff || !sLost || sRingsStuck)
 		return;
 	sCpStopped = true;
 	gpu_release_parked(~0ull);
@@ -2265,6 +2372,9 @@ gpu_hang_start(gpu_client* guilty, const char* why, bool answers = true)
 		}
 		gpu_lost(sInfo, why);
 	}
+	/* Nobody can tell whether the other engines stopped. */
+	if (!answers && gpu_rings_offered())
+		sRingsStuck = true;
 	if (!answers && (actions & R5_HANG_ACT_RESET) != 0) {
 		gpu_dprintf("gpu reset not tried: no answer\n");
 		actions = r5_hang_step(&sHang, R5_HANG_EV_RESET_FAILED, &sHang);
@@ -2273,11 +2383,13 @@ gpu_hang_start(gpu_client* guilty, const char* why, bool answers = true)
 }
 
 
+/* A hang on another ring takes the same way as one on ring 0, the reset of
+ * the whole GPU, until step A6 resets an engine alone. */
 static void
 gpu_hang(gpu_job* job, gpu_client* guilty, bigtime_t now)
 {
-	gpu_dprintf("gpu hang ring gfx seq %llu after %lld ms\n",
-		(unsigned long long)job->sequence,
+	gpu_dprintf("gpu hang ring %s seq %llu after %lld ms\n",
+		gpu_ring_name(job->ring), (unsigned long long)job->sequence,
 		(long long)((now - job->submitted) / 1000));
 	gpu_hang_start(guilty, "gpu lost watchdog");
 }
@@ -2411,27 +2523,40 @@ gpu_watchdog()
 	if (sLost || sGpuOff || sResetting || sInfo == NULL)
 		return;
 	bigtime_t now = system_time();
-	uint64 seen = gpu_hw_seen();
+	const gpu_rings_seen seen = gpu_hw_rings_seen();
 	gpu_job* oldest = NULL;
+	gpu_job* oldestGfx = NULL;
 	for (uint32 i = 0; i < kMaxJob; i++) {
 		gpu_job* job = &sJobs[i];
 		if (!job->live || !job->written
-			|| r5_fence_reached(seen, job->sequence) || job->submitted == 0)
+			|| r5_fence_reached(seen.ring[job->ring], job->sequence)
+			|| job->submitted == 0)
 			continue;
 		if (oldest == NULL || job->submitted < oldest->submitted)
 			oldest = job;
+		if (job->ring == 0 && (oldestGfx == NULL
+				|| job->submitted < oldestGfx->submitted))
+			oldestGfx = job;
 	}
 	if (oldest == NULL)
 		return;
 	uint32 pasid = 0;
 	uint32 state = gR5GpuOps.hang_state != NULL
 		? gR5GpuOps.hang_state(&pasid) : 0;
+	/* hang_state speaks of ring 0's engine. A fatal error there is the
+	 * fault of a job of ring 0, however long another ring's job runs. */
+	if ((state & R5_GPU_HANG_FATAL) != 0) {
+		if (oldestGfx != NULL)
+			oldest = oldestGfx;
+		else
+			state = 0;
+	}
 	if ((state & R5_GPU_HANG_FATAL) == 0
-		&& !r5_job_hung(seen, oldest->sequence, now - oldest->submitted,
-			kWatchdogUs))
+		&& !r5_job_hung(seen.ring[oldest->ring], oldest->sequence,
+			now - oldest->submitted, kWatchdogUs))
 		return;
 	gpu_client* guilty = oldest->owner;
-	if ((state & R5_GPU_HANG_PASID) != 0) {
+	if ((state & R5_GPU_HANG_PASID) != 0 && oldest->ring == 0) {
 		guilty = NULL;
 		for (gpu_client* scan = sClientList; scan != NULL && pasid != 0;
 				scan = scan->next) {
@@ -2480,8 +2605,8 @@ gpu_bo_detach(gpu_client* client, gpu_bo* bo, uint32 handle)
 		client->handleCount--;
 		break;
 	}
-	/* K14: the file's last scheduler number; done once that job retired
-	 * or ended, and the file's queue runs in order. */
+	/* K14: the file's last scheduler number. The buffer stays parked while
+	 * any job up to it is live, on whichever ring. */
 	uint64 sequence = client->lastSequence;
 	if (gpu_park_needed(sequence)) {
 		gpu_bo_park(bo, sequence);
@@ -3222,6 +3347,28 @@ gpu_flush_child(void* cookie, uint64 va, uint32 dwords)
 }
 
 
+/* What a ring entry of the backend gets about a job. vas and dws have
+ * kMaxList places and live as long as job is used. */
+static void
+gpu_ring_job_fill(gpu_client* client, const r5_gpu_ib* ibs, uint32 count,
+	uint32 ring, uint64* vas, uint32* dws, r5_gpu_ring_job* job)
+{
+	for (uint32 i = 0; i < count; i++) {
+		vas[i] = ibs[i].gpu_va;
+		dws[i] = ibs[i].dwords;
+	}
+	memset(job, 0, sizeof(*job));
+	job->ring = ring;
+	job->count = count;
+	job->va = vas;
+	job->dwords = dws;
+	job->vm = client->tree->space.vm;
+	job->owner = client->tree->owner;
+	job->pasid = client->pasid;
+	job->tlb_seq = client->tree->tlbSeq;
+}
+
+
 /* One level: the vendor reads the packets (ib_children), the core finds
  * and flushes each chained buffer. */
 static void
@@ -3232,6 +3379,19 @@ gpu_flush_chain(gpu_client* client, uint8* cpu, uint32 dwords)
 	gpu_chain_walk walk = { client, cpu };
 	gR5GpuOps.ib_children((const uint32*)cpu, dwords, gpu_flush_child,
 		&walk);
+}
+
+
+/* The vendor's look at a job for a ring other than ring 0. */
+static bool
+gpu_ring_takes(gpu_client* client, const r5_gpu_ib* ibs, uint32 count,
+	uint32 ring)
+{
+	uint64 vas[kMaxList];
+	uint32 dws[kMaxList];
+	r5_gpu_ring_job job;
+	gpu_ring_job_fill(client, ibs, count, ring, vas, dws, &job);
+	return gR5GpuOps.ring_check(&job) != 0;
 }
 
 
@@ -3246,7 +3406,11 @@ gpu_submit(gpu_client* client, void* buffer, size_t length)
 		return gpu_refuse("CS_SUBMIT", "copy", status, 0, 0, 0, 0, 0, 0, 0);
 	if (gpu_old_version(client, "CS_SUBMIT", in.version))
 		return B_MISMATCHED_VALUES;
-	if (in.context != 1 || in.ring != 0)
+	/* Another ring than ring 0 needs a driver that offers it, and a file
+	 * with an address space of its own. */
+	if (in.context != 1
+		|| (in.ring != 0
+			&& (client->tree == NULL || !gpu_ring_usable(in.ring))))
 		return gpu_refuse("CS_SUBMIT", "context", B_BAD_VALUE, in.context, 0,
 			in.ib_count, 0, 0, in.ring, 0);
 	if (in.ib_count == 0 || in.ib_count > kMaxList
@@ -3277,6 +3441,9 @@ gpu_submit(gpu_client* client, void* buffer, size_t length)
 	status = gpu_ibs_mapped(client, ibs, in.ib_count, in.ring);
 	if (status != B_OK)
 		return status;
+	if (in.ring != 0 && !gpu_ring_takes(client, ibs, in.ib_count, in.ring))
+		return gpu_refuse("CS_SUBMIT", "ring", B_BAD_VALUE, in.context, 0,
+			in.ib_count, ibs[0].gpu_va, 0, in.ring, 0);
 	for (uint32 i = 0; i < in.wait_count; i++) {
 		if (waits[i].handle == 0 || waits[i].handle > kMaxSync)
 			return gpu_refuse("CS_SUBMIT", "sync", B_BAD_VALUE, in.context, 0,
@@ -3300,9 +3467,10 @@ gpu_submit(gpu_client* client, void* buffer, size_t length)
 		return gpu_refuse("CS_SUBMIT", "context", B_BAD_VALUE, in.context, 0,
 			in.ib_count, 0, 0, in.ring, 0);
 
-	/* K14 (docs/design/GPU-SUBMIT-QUEUE.md): a free job slot, and room in
-	 * this file's queue. The only wait left in CS_SUBMIT: the dependencies
-	 * and the ring room are waited for by the queue. */
+	/* K14 (docs/design/GPU-SUBMIT-QUEUE.md): a free job slot, one of this
+	 * ring's (r5_ring_job_limit), and room in this file's queue for the
+	 * ring. The only wait left in CS_SUBMIT: the dependencies and the ring
+	 * room are waited for by the queue. */
 	bigtime_t deadline = system_time() + (bigtime_t)kFreeWaitUs;
 	gpu_job* job = NULL;
 	while (true) {
@@ -3312,10 +3480,18 @@ gpu_submit(gpu_client* client, void* buffer, size_t length)
 			if (!sJobs[i].live) {
 				if (job == NULL)
 					job = &sJobs[i];
-			} else if (!sJobs[i].written && sJobs[i].owner == client)
+			} else if (!sJobs[i].written && sJobs[i].owner == client
+				&& sJobs[i].ring == in.ring)
 				queued++;
 		}
-		if (job != NULL && queued < kMaxQueuedPerFile)
+		uint32 others = 0;
+		for (uint32 i = 1; i < R5_GPU_RING_MAX; i++) {
+			if (gpu_ring_usable(i))
+				others++;
+		}
+		if (job != NULL && queued < kMaxQueuedPerFile
+			&& r5_ring_jobs(sJobs, kMaxJob, in.ring)
+				< r5_ring_job_limit(in.ring, others, kMaxJob))
 			break;
 		bigtime_t now = system_time();
 		if (now >= deadline)
@@ -3337,6 +3513,9 @@ gpu_submit(gpu_client* client, void* buffer, size_t length)
 			return gpu_refuse("CS_SUBMIT", "job", waited, in.context, 0,
 				in.ib_count, 0, 0, in.ring, 0);
 		/* The lock was dropped: what was checked may have changed. */
+		if (in.ring != 0 && !gpu_ring_usable(in.ring))
+			return gpu_refuse("CS_SUBMIT", "ring", B_BAD_VALUE, in.context,
+				0, in.ib_count, 0, 0, in.ring, 0);
 		status = gpu_ibs_mapped(client, ibs, in.ib_count, in.ring);
 		if (status != B_OK)
 			return status;
@@ -3355,6 +3534,7 @@ gpu_submit(gpu_client* client, void* buffer, size_t length)
 
 	memset(job, 0, sizeof(*job));
 	job->owner = client;
+	job->ring = in.ring;
 	job->sched = ++sHighestSched;
 	job->queued = system_time();
 	job->ibCount = in.ib_count;
@@ -3382,10 +3562,11 @@ gpu_submit(gpu_client* client, void* buffer, size_t length)
 	job->count = in.signal_count;
 	job->live = true;
 	client->lastSequence = job->sched;
+	client->lastOnRing[job->ring] = job->sched;
 	/* An empty queue with its waits met and room on the ring writes now,
 	 * in this thread, as before the queue. */
 	gpu_queue_pump();
-	if (job->live && job->written && gpu_hw_seen() >= job->sequence)
+	if (job->live && gpu_job_passed(job, gpu_hw_rings_seen()))
 		r5_gpu_eop();
 	r5_gpu_retire_wake();
 	in.sequence = job->sched;
@@ -3561,7 +3742,7 @@ gpu_queue_end_all(const char* why)
 }
 
 
-/* K14: the job fails, and so does the rest of its file's queue. */
+/* K14: the job fails, and so does the rest of its file's queues. */
 static void
 gpu_job_fail(gpu_job* job, const char* why)
 {
@@ -3573,6 +3754,78 @@ gpu_job_fail(gpu_job* job, const char* why)
 			gpu_job_end(other, "lost");
 	}
 	gpu_queue_wake();
+}
+
+
+/* The CPU cache lines of a job's indirect buffers, before the ring write.
+ * chains: also one level of the buffers that ring 0's packets chain to. */
+static void
+gpu_job_flush(gpu_job* job, bool chains)
+{
+	gpu_client* client = job->owner;
+	/* K11: not on a vendor whose GPU snoops the CPU cache for them. */
+	bool coherent = gR5GpuOps.batches_coherent != NULL
+		&& gR5GpuOps.batches_coherent() != 0;
+	for (uint32 i = 0; !coherent && i < job->ibCount; i++) {
+		uint64 bytes = (uint64)job->ibs[i].dwords * 4;
+		uint8* cpu = gpu_ib_pointer(client, job->ibs[i].gpu_va, bytes);
+		if (cpu == NULL)
+			continue;
+		gpu_flush_lines(cpu, bytes);
+		if (chains)
+			gpu_flush_chain(client, cpu, job->ibs[i].dwords);
+	}
+	/* The fence stays: the ring and doorbell writes below follow every
+	 * store to the buffers. */
+	if (gpu_clflushopt())
+		asm volatile("sfence" ::: "memory");
+	else
+		asm volatile("mfence" ::: "memory");
+}
+
+
+/* Video decoding, step A2: the ring write of a job for a ring other than
+ * ring 0, once its waits are met. The results of gpu_job_write(). The
+ * vendor picks the hardware ID and flushes its TLB in ring_submit. */
+static status_t
+gpu_job_write_ring(gpu_job* job, bigtime_t now, const char** why)
+{
+	gpu_client* client = job->owner;
+	*why = "ring";
+	if (client->tree == NULL || !gpu_ring_usable(job->ring))
+		return B_NOT_SUPPORTED;
+	uint64 sequence = 0;
+	int result = R5_GPU_RING_FULL;
+	if (gR5GpuOps.ring_room(job->ring, job->ibCount) != 0) {
+		*why = "mapped";
+		status_t status = gpu_ibs_mapped(client, job->ibs, job->ibCount,
+			job->ring);
+		if (status != B_OK)
+			return status;
+		*why = "ring";
+		gpu_job_flush(job, false);
+		uint64 vas[kMaxList];
+		uint32 dws[kMaxList];
+		r5_gpu_ring_job ringJob;
+		gpu_ring_job_fill(client, job->ibs, job->ibCount, job->ring, vas,
+			dws, &ringJob);
+		result = gR5GpuOps.ring_submit(&ringJob, &sequence);
+	}
+	if (result == R5_GPU_RING_FULL) {
+		if (r5_queue_step(true, false, now, job->queued, &job->roomSince,
+				kFreeWaitUs, kRoomWaitUs) == R5_QUEUE_FAIL_ROOM) {
+			*why = "room";
+			return B_BUSY;
+		}
+		return B_WOULD_BLOCK;
+	}
+	if (result != R5_GPU_RING_WRITTEN)
+		return B_ERROR;
+	job->sequence = sequence;
+	job->written = true;
+	job->submitted = system_time();
+	*why = NULL;
+	return B_OK;
 }
 
 
@@ -3604,6 +3857,8 @@ gpu_job_write(gpu_job* job, const char** why)
 			kFreeWaitUs, kRoomWaitUs) == R5_QUEUE_FAIL_WAIT
 			? B_TIMED_OUT : B_WOULD_BLOCK;
 	}
+	if (job->ring != 0)
+		return gpu_job_write_ring(job, now, why);
 	*why = "ring";
 	if (gR5GpuOps.commit_dwords == NULL || gR5GpuOps.user_room == NULL
 		|| gR5GpuOps.set_debug == NULL || gR5GpuOps.set_job_pasid == NULL
@@ -3644,23 +3899,7 @@ gpu_job_write(gpu_job* job, const char** why)
 	 * clflush and mfence. The pointer is the kernel area, never the
 	 * user clone (SMAP). A second chain is not flushed.
 	 */
-	/* K11: not on a vendor whose GPU snoops the CPU cache for them. */
-	bool coherent = gR5GpuOps.batches_coherent != NULL
-		&& gR5GpuOps.batches_coherent() != 0;
-	for (uint32 i = 0; !coherent && i < job->ibCount; i++) {
-		uint64 bytes = (uint64)job->ibs[i].dwords * 4;
-		uint8* cpu = gpu_ib_pointer(client, job->ibs[i].gpu_va, bytes);
-		if (cpu == NULL)
-			continue;
-		gpu_flush_lines(cpu, bytes);
-		gpu_flush_chain(client, cpu, job->ibs[i].dwords);
-	}
-	/* The fence stays: the ring and doorbell writes below follow every
-	 * store to the buffers. */
-	if (gpu_clflushopt())
-		asm volatile("sfence" ::: "memory");
-	else
-		asm volatile("mfence" ::: "memory");
+	gpu_job_flush(job, true);
 	uint64 vas[kMaxList];
 	uint32 dws[kMaxList];
 	uint32 vmids[kMaxList];
@@ -3724,13 +3963,45 @@ gpu_job_write(gpu_job* job, const char** why)
 }
 
 
-/* K14: writes what the queues hold, each file's oldest job first, as long
- * as something gets written. Files take turns. Returns how many jobs were
- * written. With the GPU lock; not during a reset or after a loss. */
+/* One look at a file's queue for one ring. False when its oldest job has to
+ * wait, or there is none. */
+static bool
+gpu_queue_write(gpu_client* client, uint32 ring, uint32* written)
+{
+	int32 index = r5_queue_head(sJobs, kMaxJob, client, ring);
+	if (index < 0)
+		return false;
+	gpu_job* head = &sJobs[index];
+	const char* why = NULL;
+	status_t status = gpu_job_write(head, &why);
+	if (status == B_WOULD_BLOCK)
+		return false;
+	if (status != B_OK) {
+		gpu_job_fail(head, why != NULL ? why : "ring");
+		return true;
+	}
+	(*written)++;
+	bigtime_t waited = head->submitted - head->queued;
+	if (waited < 1000)
+		sQueueDirect++;
+	else {
+		sQueueLater++;
+		sQueueWaitSum += waited;
+		if (waited > sQueueWaitMax)
+			sQueueWaitMax = waited;
+	}
+	return true;
+}
+
+
+/* K14: writes what the queues hold, each file's oldest job for each ring
+ * first, as long as something gets written. Files take turns. Returns how
+ * many jobs were written. With the GPU lock; not during a reset or a sleep,
+ * or after a loss. */
 static uint32
 gpu_queue_pump()
 {
-	if (!sReady || sResetting || sLost || sGpuOff)
+	if (!sReady || sResetting || sSleeping || sLost || sGpuOff)
 		return 0;
 	uint32 written = 0;
 	uint32 depth = 0;
@@ -3740,33 +4011,15 @@ gpu_queue_pump()
 	}
 	if (depth > sQueueDepthMax)
 		sQueueDepthMax = depth;
+	const uint32 rings = gpu_rings_offered() ? R5_GPU_RING_MAX : 1;
 	bool progress = true;
 	for (uint32 pass = 0; progress && pass < kMaxJob; pass++) {
 		progress = false;
 		for (gpu_client* client = sClientList; client != NULL;
 				client = client->next) {
-			int32 index = r5_queue_head(sJobs, kMaxJob, client);
-			if (index < 0)
-				continue;
-			gpu_job* head = &sJobs[index];
-			const char* why = NULL;
-			status_t status = gpu_job_write(head, &why);
-			if (status == B_WOULD_BLOCK)
-				continue;
-			progress = true;
-			if (status != B_OK) {
-				gpu_job_fail(head, why != NULL ? why : "ring");
-				continue;
-			}
-			written++;
-			bigtime_t waited = head->submitted - head->queued;
-			if (waited < 1000)
-				sQueueDirect++;
-			else {
-				sQueueLater++;
-				sQueueWaitSum += waited;
-				if (waited > sQueueWaitMax)
-					sQueueWaitMax = waited;
+			for (uint32 ring = 0; ring < rings; ring++) {
+				if (gpu_queue_write(client, ring, &written))
+					progress = true;
 			}
 		}
 	}
@@ -3886,11 +4139,11 @@ static bool
 gpu_job_blocks(const gpu_sync* sync, uint64 target, bool binary,
 	uint64 before)
 {
-	uint64 seen = gpu_hw_seen();
+	const gpu_rings_seen seen = gpu_hw_rings_seen();
 	for (uint32 i = 0; i < kMaxJob; i++) {
 		gpu_job* job = &sJobs[i];
 		/* K14: a queued job has no ring number yet and still blocks. */
-		if (!job->live || (job->written && job->sequence <= seen))
+		if (!job->live || gpu_job_passed(job, seen))
 			continue;
 		if (before != 0 && job->sched >= before)
 			continue;
@@ -4422,10 +4675,10 @@ gpu_sync_transfer(gpu_client* client, void* buffer, size_t length)
 }
 
 
-/*!	R5_GPU_SYNCOBJ_FENCE (step I3d): the ring sequence of a syncobj point
-	(GET), or a syncobj point that follows a ring sequence (SET). Sync
-	files of the R5 DRM library are ring sequences: the ring retires in
-	order, and its sequences belong to the device, not to one file. */
+/*!	R5_GPU_SYNCOBJ_FENCE (step I3d): the scheduler number of a syncobj
+	point (GET), or a syncobj point that follows a scheduler number (SET).
+	Sync files of the R5 DRM library carry those numbers, which belong to
+	the device, not to one file or one ring. */
 static status_t
 gpu_sync_fence(gpu_client* client, void* buffer, size_t length)
 {
@@ -4440,7 +4693,7 @@ gpu_sync_fence(gpu_client* client, void* buffer, size_t length)
 	if (sync == NULL)
 		return B_ENTRY_NOT_FOUND;
 	bool binary = in.point == 0;
-	uint64 seen = gpu_hw_seen();
+	const gpu_rings_seen seen = gpu_hw_rings_seen();
 
 	if (in.op == R5_GPU_SYNC_FENCE_GET) {
 		// Linux: no fence for that point is EINVAL.
@@ -4462,7 +4715,7 @@ gpu_sync_fence(gpu_client* client, void* buffer, size_t length)
 			gpu_job* job = &sJobs[i];
 			/* K14: sync files carry scheduler numbers; a queued job
 			 * counts. */
-			if (!job->live || (job->written && job->sequence <= seen))
+			if (!job->live || gpu_job_passed(job, seen))
 				continue;
 			for (uint32 n = 0; n < job->count; n++) {
 				if (job->syncs[n] != sync)
@@ -5101,7 +5354,8 @@ gpu_bo_export(gpu_client* client, void* buffer, size_t length)
 	record->target = in.target;
 	record->live = 1;
 	r5_share_ref_hold(&bo->backing->refs);
-	bo->backing->exportSequence = client->lastSequence;
+	memcpy(bo->backing->exportSequence, client->lastOnRing,
+		sizeof(client->lastOnRing));
 	in.bytes = bo->backing->bytes;
 	memcpy(in.token, record->token, sizeof(in.token));
 	status = gpu_copy_out(buffer, length, &in, sizeof(in));
@@ -5156,9 +5410,12 @@ gpu_bo_fence(gpu_client* client, void* buffer, size_t length)
 	if (in.up_to == 0)
 		in.up_to = sHighestSched;
 	in.sequence = 0;
-	if (backing->exportSequence != 0 && backing->exportSequence <= in.up_to
-		&& !gpu_sched_done(backing->exportSequence))
-		in.sequence = backing->exportSequence;
+	for (uint32 i = 0; i < R5_GPU_RING_MAX; i++) {
+		uint64 exported = backing->exportSequence[i];
+		if (exported > in.sequence && exported <= in.up_to
+			&& !gpu_sched_done(exported))
+			in.sequence = exported;
+	}
 	for (uint32 i = 0; i < kMaxJob; i++) {
 		const gpu_job* job = &sJobs[i];
 		if (!job->live || job->sched > in.up_to || job->sched <= in.sequence)
@@ -5243,8 +5500,10 @@ gpu_bo_import(gpu_client* client, void* buffer, size_t length)
 
 
 /* R5_GPU_BO_PRESENT_MARK (+ 32). SET records the calling file's last
- * submit on its own buffer; the program cannot give a number. GET reads
- * it, for app_server's FENCE_WAIT with timeout 0. */
+ * submit on its own buffer, for each ring; the program cannot give a
+ * number. GET reads it, for app_server's FENCE_WAIT with timeout 0. With
+ * jobs on two rings, the last one can be done while an earlier one still
+ * draws, so GET gives the one that is not done yet (r5_sched_last). */
 static status_t
 gpu_bo_mark(gpu_client* client, void* buffer, size_t length)
 {
@@ -5258,10 +5517,12 @@ gpu_bo_mark(gpu_client* client, void* buffer, size_t length)
 	if (bo == NULL)
 		return B_BAD_VALUE;
 	if (in.op == R5_GPU_MARK_SET)
-		bo->backing->readySequence = client->lastSequence;
+		memcpy(bo->backing->readySequence, client->lastOnRing,
+			sizeof(client->lastOnRing));
 	else if (in.op != R5_GPU_MARK_GET)
 		return B_BAD_VALUE;
-	in.sequence = bo->backing->readySequence;
+	in.sequence = r5_sched_last(sJobs, kMaxJob, bo->backing->readySequence,
+		R5_GPU_RING_MAX, sHighestSched);
 	return gpu_copy_out(buffer, length, &in, sizeof(in));
 }
 
@@ -5902,22 +6163,23 @@ gpu_wake_fence_waiters(uint64 seen)
 }
 
 
-/* GPU sensors design: the busy time of the jobs that retire now. The ring
- * runs its jobs in order, so a job is on the GPU from the later of its
+/* GPU sensors design: the busy time of the jobs of one ring that retire
+ * now, up to its sequence seen. The ring runs its jobs in order,
+ * so a job is on the GPU from the later of its
  * submit and the end of the job before it, until it retires. Jobs that
  * retire in one pass are taken in sequence order, and each ends at the
  * next one's submit at the latest, so the files' times add up to the
  * GPU's busy time. One system_time() per pass that retires something; the
  * submit path is unchanged. With the GPU lock. */
 static void
-gpu_busy_account(uint64 seen)
+gpu_busy_account(uint32 ring, uint64 seen)
 {
 	gpu_job* retiring[kMaxJob];
 	uint32 count = 0;
 	for (uint32 i = 0; i < kMaxJob; i++) {
 		gpu_job* job = &sJobs[i];
-		if (!job->live || !job->written || job->sequence > seen
-			|| job->submitted == 0)
+		if (!job->live || !job->written || job->ring != ring
+			|| job->sequence > seen || job->submitted == 0)
 			continue;
 		/* Insertion by sequence; at most kMaxJob entries. */
 		uint32 at = count;
@@ -5931,7 +6193,7 @@ gpu_busy_account(uint64 seen)
 	if (count == 0)
 		return;
 	bigtime_t now = system_time();
-	bigtime_t cursor = sBusyEdge;
+	bigtime_t cursor = sBusyEdge[ring];
 	for (uint32 k = 0; k < count; k++) {
 		gpu_job* job = retiring[k];
 		bigtime_t start = job->submitted > cursor ? job->submitted : cursor;
@@ -5941,13 +6203,13 @@ gpu_busy_account(uint64 seen)
 		if (end < start)
 			end = start;
 		uint64 spent = (uint64)(end - start);
-		sBusyUs += spent;
+		sBusyUs[ring] += spent;
 		if (job->owner != NULL)
-			job->owner->busyUs += spent;
+			job->owner->busyUs[ring] += spent;
 		cursor = end;
 	}
-	if (now > sBusyEdge)
-		sBusyEdge = now;
+	if (now > sBusyEdge[ring])
+		sBusyEdge[ring] = now;
 }
 
 
@@ -5956,12 +6218,15 @@ r5_gpu_eop()
 {
 	if (!sReady)
 		return;
-	uint64 seen = gpu_hw_seen();
-	gpu_busy_account(seen);
+	const gpu_rings_seen seen = gpu_hw_rings_seen();
+	const uint32 rings = gpu_rings_offered() ? R5_GPU_RING_MAX : 1;
+	for (uint32 ring = 0; ring < rings; ring++)
+		gpu_busy_account(ring, seen.ring[ring]);
+	bool finished = false;
 	for (uint32 i = 0; i < kMaxJob; i++) {
 		gpu_job* job = &sJobs[i];
 		/* K14: a queued job has not run. */
-		if (!job->live || !job->written || job->sequence > seen)
+		if (!job->live || !gpu_job_passed(job, seen))
 			continue;
 		for (uint32 n = 0; n < job->count; n++) {
 			gpu_sync* sync = job->syncs[n];
@@ -5972,14 +6237,24 @@ r5_gpu_eop()
 				sync->owner->fenceDirty = true;
 		}
 		if (job->owner != NULL) {
-			/* K14: the file's queue runs in order, so this rises. */
-			if (job->sched > job->owner->retired)
-				job->owner->retired = job->sched;
+			if (job->sched > job->owner->finished)
+				job->owner->finished = job->sched;
 			job->owner->fenceDirty = true;
+			finished = true;
 		}
 		job->live = false;
 	}
-	gpu_wake_fence_waiters(seen);
+	/* After the loop, when every job that retires now is off the list. */
+	for (gpu_client* scan = finished ? sClientList : NULL; scan != NULL;
+			scan = scan->next) {
+		if (scan->finished <= scan->retired)
+			continue;
+		uint64 retired = r5_sched_retired(sJobs, kMaxJob, scan,
+			scan->finished);
+		if (retired > scan->retired)
+			scan->retired = retired;
+	}
+	gpu_wake_fence_waiters(seen.ring[0]);
 	if (sEopWaiters > 0)
 		sEop.NotifyAll();
 	gpu_wake_sync_waiters(false);
@@ -6334,24 +6609,87 @@ r5_gpu_set_sensors(int on)
 }
 
 
-/* The 3D engine's busy time up to now: the retired jobs, plus the job on
- * the ring from where the count stopped. With the GPU lock. */
+/* The rings the core knows now: ring 0 and what the driver adds, with the
+ * driver's video formats. With the GPU lock. */
+static void
+gpu_engine_table(r5_gpu_engine_table* out)
+{
+	memset(out, 0, sizeof(*out));
+	out->ring_count = 1;
+	out->ring[0].engine = R5_GPU_ENGINE_3D;
+	/* ib_span of both drivers: whole dwords. */
+	out->ring[0].address_align = 4;
+	out->ring[0].size_align = 4;
+	if (gpu_rings_offered())
+		gR5GpuOps.engine_info(out);
+	out->size = (uint32)sizeof(*out);
+	out->version = R5_GPU_ENGINE_INFO_VERSION;
+	if (out->ring_count > R5_GPU_RING_MAX)
+		out->ring_count = R5_GPU_RING_MAX;
+	if (out->format_count > R5_GPU_VIDEO_FORMAT_MAX)
+		out->format_count = R5_GPU_VIDEO_FORMAT_MAX;
+	for (uint32 i = 0; i < out->ring_count; i++) {
+		r5_gpu_ring* row = &out->ring[i];
+		bool usable = !sGpuOff && !sLost
+			&& (row->ring == 0 || gpu_ring_usable(row->ring));
+		row->flags = usable ? R5_GPU_RING_USABLE : 0;
+	}
+}
+
+
+/* For the log. */
+static const char*
+gpu_ring_name(uint32 ring)
+{
+	if (ring == 0)
+		return "gfx";
+	r5_gpu_engine_table engines;
+	gpu_engine_table(&engines);
+	for (uint32 i = 0; i < engines.ring_count; i++) {
+		if (engines.ring[i].ring == ring
+			&& engines.ring[i].engine == R5_GPU_ENGINE_VIDEO_DEC)
+			return "video";
+	}
+	return "other";
+}
+
+
+status_t
+gpu_engine_info_out(void* buffer, size_t length, size_t offset)
+{
+	r5_gpu_engine_table engines;
+	if (length < offset || length - offset < sizeof(engines))
+		return B_OK;
+	bool render = gpu_render_enabled();
+	gpu_lock();
+	gpu_engine_table(&engines);
+	gpu_unlock();
+	/* As CS_SUBMIT: nothing without gpu_render. */
+	for (uint32 i = 0; !render && i < engines.ring_count; i++)
+		engines.ring[i].flags = 0;
+	return gpu_copy_out((uint8*)buffer + offset, length - offset, &engines,
+		sizeof(engines));
+}
+
+
+/* The busy time of one ring's engine up to now: the retired jobs, plus the
+ * job on the ring from where the count stopped. With the GPU lock. */
 static uint64
-gpu_busy_now_us(bigtime_t now)
+gpu_busy_now_us(uint32 ring, bigtime_t now)
 {
 	bigtime_t oldest = 0;
-	uint64 seen = gpu_hw_seen();
+	const gpu_rings_seen seen = gpu_hw_rings_seen();
 	for (uint32 i = 0; i < kMaxJob; i++) {
 		const gpu_job* job = &sJobs[i];
-		if (!job->live || !job->written || job->sequence <= seen
-			|| job->submitted == 0)
+		if (!job->live || !job->written || job->ring != ring
+			|| gpu_job_passed(job, seen) || job->submitted == 0)
 			continue;
 		if (oldest == 0 || job->submitted < oldest)
 			oldest = job->submitted;
 	}
-	uint64 busy = sBusyUs;
+	uint64 busy = sBusyUs[ring];
 	if (oldest != 0) {
-		bigtime_t start = oldest > sBusyEdge ? oldest : sBusyEdge;
+		bigtime_t start = oldest > sBusyEdge[ring] ? oldest : sBusyEdge[ring];
 		if (now > start)
 			busy += (uint64)(now - start);
 	}
@@ -6431,13 +6769,19 @@ gpu_get_activity(void* device, void* buffer, size_t length)
 		out.capabilities |= R5_GPU_CAP_LOST;
 	if (sAvailable && !sGpuOff)
 		out.capabilities |= R5_GPU_CAP_AVAILABLE;
-	/* The core submits to one ring, the 3D (graphics) ring. Compute work
-	 * of RADV goes there too (docs/GPU-ARCHITECTURE.md). */
-	out.engine_count = 1;
-	out.engine[0].engine = R5_GPU_ENGINE_3D;
-	out.engine[0].flags = R5_GPU_ACTIVITY_MEASURED;
-	out.engine[0].busy_ns = gpu_busy_now_us(now) * 1000ull;
-	out.engine[0].percent_x100 = -1;
+	/* One row per ring. Compute work of RADV goes to ring 0, the 3D
+	 * (graphics) ring (docs/GPU-ARCHITECTURE.md). */
+	r5_gpu_engine_table engines;
+	gpu_engine_table(&engines);
+	out.engine_count = engines.ring_count;
+	for (uint32 i = 0; i < engines.ring_count; i++) {
+		uint32 ring = engines.ring[i].ring;
+		out.engine[i].engine = engines.ring[i].engine;
+		out.engine[i].flags = R5_GPU_ACTIVITY_MEASURED;
+		out.engine[i].busy_ns = ring < R5_GPU_RING_MAX
+			? gpu_busy_now_us(ring, now) * 1000ull : 0;
+		out.engine[i].percent_x100 = -1;
+	}
 	/* The same sums as GET_INFO: a shared buffer is counted once. */
 	for (uint32 i = 0; i < sMaxBo; i++) {
 		if (!sBacking[i].live)
@@ -6499,12 +6843,20 @@ gpu_get_clients(void* buffer, size_t length)
 	}
 	out.team = team;
 	out.cookie = team + 1;
+	r5_gpu_engine_table engines;
+	gpu_engine_table(&engines);
 	for (gpu_client* scan = sClientList; scan != NULL; scan = scan->next) {
 		if (scan->team != team)
 			continue;
 		out.files++;
 		out.uid = (uint32)scan->uid;
-		out.busy_ns[R5_GPU_ENGINE_3D - 1] += scan->busyUs * 1000ull;
+		for (uint32 i = 0; i < engines.ring_count; i++) {
+			uint32 ring = engines.ring[i].ring;
+			uint32 engine = engines.ring[i].engine;
+			if (ring < R5_GPU_RING_MAX && engine > 0
+				&& engine <= R5_GPU_ENGINE_MAX)
+				out.busy_ns[engine - 1] += scan->busyUs[ring] * 1000ull;
+		}
 	}
 	/* A buffer counts for the team that made it (owner's choice 15). */
 	for (uint32 i = 0; i < sMaxBo; i++) {

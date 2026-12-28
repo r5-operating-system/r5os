@@ -42,10 +42,14 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import functools
 import itertools
 import json
+import multiprocessing
+import multiprocessing.connection
 import os
 import pathlib
+import pickle
 import re
 import resource
 import select
@@ -54,6 +58,7 @@ import signal
 import struct
 import subprocess
 import sys
+import traceback
 
 import bfs_damaged_index
 import bfs_sizes
@@ -184,6 +189,10 @@ HOST_TESTS = [
         "distro/desktop/headers/private/interface",
         "distro/desktop/src/servers/app",
         "distro/rest/src/servers/input"]),
+    ("scripts/test-r5-rings.cpp", [
+        "scripts/gpu-host",
+        "distro/graphics/headers/private/r5gpu",
+        "distro/graphics/src/add-ons/kernel/drivers/graphics/r5gpu"]),
     ("scripts/test-r5-sched.cpp", ["distro/graphics/headers/private/r5gpu"]),
     ("scripts/test-r5-vm-pool.cpp", [
         "distro/graphics/headers/private/r5gpu",
@@ -236,6 +245,10 @@ NOT_RUN = [
     ("scripts/test-ac-drm.c, test-r5-libdrm.c, test-r5-i915.c, "
         "test-r5-fence-page.c", "need the Mesa and libdrm sources of the "
         "WSL build (drm.h, amdgpu.h)"),
+    ("scripts/test-r5-video-test.cpp", "run by test-r5-video-test.sh, which "
+        "needs the Vulkan headers of the WSL build"),
+    ("scripts/test-media-encoder.cpp", "run by test-media-encoder.sh, which "
+        "needs an FFmpeg for the host"),
     ("scripts/test-r5-string-p1.c", "run by run-test-string-p1.sh with "
         "-march=x86-64-v2 and renamed symbols; not wired up yet"),
 ]
@@ -718,16 +731,14 @@ def bfs_inode_offset(image: pathlib.Path, name: str) -> int:
     return found[0]
 
 
-def run_bfs_write_faults(binary: pathlib.Path, build: pathlib.Path,
-        result: Result) -> None:
+def run_bfs_write_faults(binary: pathlib.Path, work: pathlib.Path,
+        env: dict, result: Result) -> None:
     """BFS on a disk that refuses writes: the volume becomes read-only, sync
     reports it, and the next mount finds a volume without damage."""
-    work = build / "bfs" / "run"
     faults = work / "faults.txt"
-    env = sanitizer_env(build)
     env["R5_WRITE_FAULTS"] = str(faults)
     log = bfs_log_range(work / "volume.img")
-    hint = "look in generated/quality/bfs/run; the logs start with fault-"
+    hint = "the logs start with fault-"
 
     def arm(kind: str, first: int, last: int):
         return lambda: faults.write_text(f"{kind} {first} {last}\n")
@@ -1027,7 +1038,7 @@ def run_bfs_write_faults(binary: pathlib.Path, build: pathlib.Path,
     name = "initialize with a write error in the log"
     print(f"== bfs: {name}")
     arm("error", *log)()
-    init_env = sanitizer_env(build)
+    init_env = dict(env)
     init_env["R5_WRITE_FAULTS"] = str(faults)
     with open(work / "fault.img", "wb") as file:
         file.truncate(64 * 1024 * 1024)
@@ -1120,7 +1131,7 @@ def run_bfs_short_writes(binary: pathlib.Path, work: pathlib.Path,
     """A write that stops early keeps what the file had, and nothing more: no
     byte of the file is lost, and what the blocks held before is not in it."""
     hint = "look at the end of Inode::WriteAt() in bfs/Inode.cpp; the files " \
-        "and logs are in generated/quality/bfs/run and start with short-"
+        "and logs start with short-"
     image = "short.img"
     shutil.copy2(work / "volume.img", work / image)
     # The blocks the test gets are full of x.
@@ -1895,6 +1906,51 @@ def run_bfs_index_errors(binary: pathlib.Path, work: pathlib.Path,
             "look at retry_indices() in bfs/kernel_interface.cpp")
     else:
         result.passed.append(f"bfs: {name}")
+
+
+def run_bfs_two_conditions(binary: pathlib.Path, work: pathlib.Path,
+        env: dict, result: Result) -> None:
+    """A search with two conditions finds the same files, whichever of the two
+    the parser takes from an index (#6264)."""
+    name = "searches with two conditions"
+    print(f"== bfs: {name}")
+    image = "conditions.img"
+    (work / "condition.bin").write_bytes(b"a" * 5000)
+    shutil.copy2(work / "volume.img", work / image)
+    cases = []
+    for file, condition, found in (("empty", "size==0", True),
+            ("empty", "size>0", False), ("empty", "size<1", True),
+            ("large", "size==5000", True), ("large", "size>=5000", True),
+            ("large", "size>4999", True), ("large", "size<5000", False),
+            ("large", "size!=5000", False),
+            ("large", "last_modified>0", True),
+            ("large", "last_modified<1", False)):
+        file = f"r5-condition-{file}"
+        both = (f'(name=="{file}")', f"({condition})")
+        cases += [(f"({first}&&{second})", file, found)
+            for first, second in (both, both[::-1])]
+    commands = [("touch /myfs/r5-condition-empty", False),
+        ("cp :condition.bin /myfs/r5-condition-large", False),
+        # The size comes in its index after the contents.
+        ("r5saver /myfs", False)]
+    for number, (query, _, _) in enumerate(cases):
+        commands += [(f"r5say case {number}.", False), (f"query {query}", False)]
+    problems, output = fssh_session(binary, work, env, name,
+        commands + [("checkfs", False), ("quit", False)], image)
+    for number, (query, file, found) in enumerate(cases):
+        answer = output.partition(f"case {number}.\n")[2].partition("case ")[0]
+        files = re.findall(r"^\s*/myfs/(\S+)\s*$", answer, re.M)
+        if files != ([file] if found else []):
+            problems.append(f"{query} finds {files}")
+    if problems:
+        print(output[-6000:])
+        print("   " + "\n   ".join(problems))
+        result.fail(f"bfs: {name}: " + "; ".join(problems[:8]),
+            "look at Equation::Match() in file_systems/QueryParser.h")
+    else:
+        result.passed.append(f"bfs: {name}")
+
+
 def run_bfs_two_names(binary: pathlib.Path, work: pathlib.Path,
         env: dict, result: Result) -> None:
     """An entry leads to nothing, and a file has that name in its inode. checkfs
@@ -2001,7 +2057,114 @@ def run_bfs_no_block(binary: pathlib.Path, work: pathlib.Path,
             result.passed.append(f"bfs: {name}")
 
 
-def run_bfs(binary: pathlib.Path, build: pathlib.Path, result: Result) -> None:
+def check(label: str, test, hint: str):
+    """A part of one test. test(work, env) returns the problems."""
+    def run(work: pathlib.Path, env: dict, result: Result) -> None:
+        print(f"== {label}")
+        problems = test(work, env)
+        if problems:
+            print("   " + "\n   ".join(problems))
+            result.fail(f"{label}: " + "; ".join(problems[:8]), hint)
+        else:
+            result.passed.append(label)
+    return label, run
+
+
+def run_part(name: str, run, folder: pathlib.Path, volume: pathlib.Path,
+        env: dict) -> None:
+    """One part, in a process of its own. The result is in result.pickle."""
+    result = Result()
+    output = os.open(folder / "output.txt", os.O_WRONLY | os.O_CREAT)
+    os.dup2(output, 1)
+    os.dup2(output, 2)
+    try:
+        shutil.copy2(volume, folder / "volume.img")
+        run(folder, dict(env), result)
+    except Exception:
+        result.fail(f"{name}: " + traceback.format_exc(), "see the line above")
+    sys.stdout.flush()
+    (folder / "result.pickle").write_bytes(pickle.dumps(result))
+
+
+def part_result(name: str, work: pathlib.Path, exit_code: int) -> Result:
+    try:
+        return pickle.loads((work / "result.pickle").read_bytes())
+    except (OSError, EOFError, pickle.UnpicklingError):
+        said = Result()
+        said.fail(f"{name}: the test itself stopped, exit code {exit_code}",
+            "see the output above")
+        return said
+
+
+def run_side_by_side(parts: list, volume: pathlib.Path, folder: pathlib.Path,
+        env: dict, workers: int, result: Result) -> None:
+    """parts: (name, run(work, env, result)). They need nothing of each other,
+    and each has a folder of its own with a copy of the volume. The output of a
+    part is printed in one piece, and its folder stays when something failed."""
+    clean(folder)
+    waiting = []
+    for number, (name, run) in enumerate(parts):
+        words = re.sub(r"\W+", "-", name).strip("-")
+        work = folder / f"{number:03}-{words[:60]}"
+        work.mkdir(parents=True)
+        waiting.append((number, name, run, work))
+    results = {}
+    running = {}
+    # A process per part: a test can change what is global in its module. Only
+    # this thread starts them, while no other thread runs. A Pool starts them
+    # from a thread of its own; a lock that was held at that moment stays
+    # locked in the new process, which then waits for ever.
+    context = multiprocessing.get_context("fork")
+    waiting.reverse()
+    while waiting or running:
+        while waiting and len(running) < workers:
+            number, name, run, work = waiting.pop()
+            sys.stdout.flush()
+            process = context.Process(target=run_part,
+                args=(name, run, work, volume, env))
+            process.start()
+            running[process.sentinel] = (process, number, name, work)
+        for sentinel in multiprocessing.connection.wait(list(running)):
+            process, number, name, work = running.pop(sentinel)
+            process.join()
+            said = part_result(name, work, process.exitcode)
+            process.close()
+            results[number] = said
+            output = work / "output.txt"
+            if output.exists():
+                print(output.read_text(errors="replace").rstrip(), flush=True)
+            if said.failures:
+                said.failures = [f"{failure}\n    -> the files are in {work}"
+                    for failure in said.failures]
+            else:
+                clean(work)
+    for number in sorted(results):
+        result.passed += results[number].passed
+        result.failures += results[number].failures
+        result.commands += results[number].commands
+
+
+def bfs_parts(binary: pathlib.Path, build: pathlib.Path, cc: str, cxx: str,
+        workers: int) -> list:
+    """What can run side by side. The ones that take long come first."""
+    host = sys.modules[__name__]
+    parts = removed_pages.parts(host, build, cc, cxx, max(workers // 4, 2))
+    parts += [(test.__name__, functools.partial(test, binary)) for test in (
+        run_bfs_repairs, run_bfs_write_faults, run_bfs_removed_inodes,
+        run_bfs_short_writes, run_bfs_cut_and_stopped, run_bfs_no_memory,
+        run_bfs_two_conditions, run_bfs_two_names, run_bfs_no_block,
+        run_bfs_links, run_bfs_reserved_blocks, run_bfs_index_taken_back,
+        run_bfs_index_errors, run_bfs_initialize_error,
+        run_bfs_initialize_small)]
+    parts += bfs_log.parts(host, binary)
+    parts += bfs_index.parts(host, binary)
+    parts += bfs_damaged_index.parts(host, binary)
+    parts += bfs_sizes.parts(host, binary)
+    return parts
+
+
+def run_bfs(binary: pathlib.Path, build: pathlib.Path, parts: list,
+        workers: int, result: Result) -> None:
     work = build / "bfs" / "run"
     clean(work)
     (work / "tree" / "sub").mkdir(parents=True)
@@ -2072,24 +2235,10 @@ def run_bfs(binary: pathlib.Path, build: pathlib.Path, result: Result) -> None:
             "generated/quality/bfs/run")
         return
     result.passed.append("bfs: bfs_shell volume test")
-    run_bfs_write_faults(binary, build, result)
-    run_bfs_short_writes(binary, work, env, result)
-    run_bfs_cut_and_stopped(binary, work, env, result)
-    run_bfs_removed_inodes(binary, work, env, result)
-    run_bfs_no_memory(binary, work, env, result)
-    run_bfs_repairs(binary, work, env, result)
-    run_bfs_two_names(binary, work, env, result)
-    run_bfs_no_block(binary, work, env, result)
-    run_bfs_links(binary, work, env, result)
-    run_bfs_reserved_blocks(binary, work, env, result)
-    run_bfs_index_taken_back(binary, work, env, result)
-    run_bfs_index_errors(binary, work, env, result)
-    bfs_index.run(sys.modules[__name__], binary, work, env, result)
-    bfs_damaged_index.run(sys.modules[__name__], binary, work, env, result)
-    bfs_log.run(sys.modules[__name__], binary, work, env, result)
-    bfs_sizes.run(sys.modules[__name__], binary, work, env, result)
-    run_bfs_initialize_error(binary, work, env, result)
-    run_bfs_initialize_small(binary, work, env, result)
+    print(f"== bfs: the first volume is right, now {len(parts)} parts side "
+        "by side")
+    run_side_by_side(parts, work / "volume.img", build / "bfs" / "parts", env,
+        workers, result)
 
 
 # #pragma mark - ext2
@@ -2342,6 +2491,8 @@ def main() -> int:
         help="comma-separated groups (default: all)")
     parser.add_argument("--apps", action="store_true",
         help="the current folder is a checkout of r5-apps")
+    parser.add_argument("--part", default="",
+        help="only the BFS tests with this in their name")
     parser.add_argument("--build-dir", default=None)
     parser.add_argument("--jobs", type=int, default=os.cpu_count() or 2)
     args = parser.parse_args()
@@ -2364,9 +2515,9 @@ def main() -> int:
             binary = build_bfs(build, cc, cxx, args.jobs, result)
             built_bfs = binary is not None
             if binary is not None:
-                run_bfs(binary, build, result)
-                removed_pages.run(sys.modules[__name__], build, cc, cxx,
-                    args.jobs, result)
+                parts = [part for part in bfs_parts(binary, build, cc, cxx,
+                    args.jobs) if args.part in part[0]]
+                run_bfs(binary, build, parts, args.jobs, result)
             attribute_memory.run(build, cxx, SANITIZE, run_compile, result)
         elif group == "ext2":
             run_ext2(build, cc, cxx, args.jobs, built_bfs, result)
