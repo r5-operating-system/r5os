@@ -65,13 +65,21 @@ if strings "$STAGE/vkcube" | grep -F -q /home/nickr; then
 fi
 
 TEA="$REPO/distro/apps/vulkanteapot"
+# --window is on the Graphics Kit, which the image build makes.
+KIT="$REPO/distro/graphics/lib"
+R5GRAPHICS="$(find "$HAIKU/generated.x86_64/objects/haiku/x86_64/release/libs" \
+	-name libr5graphics.so -print -quit)"
+if [[ -z "$R5GRAPHICS" ]]; then
+	echo "libr5graphics.so not found (build the image first)" >&2
+	exit 1
+fi
 "$CXX" -std=c++17 -O2 -DVK_USE_PLATFORM_VIEW_RFIVE \
 	-fmacro-prefix-map="$REPO/"= \
 	-I"$HEADERS" -I"$SYS/develop/headers" -I"$TEA" \
 	-c -o "$STAGE/VulkanTeapot.o" "$TEA/VulkanTeapot.cpp"
 "$CXX" -std=c++17 -O2 -DVK_USE_PLATFORM_VIEW_RFIVE \
 	-fmacro-prefix-map="$REPO/"= \
-	-I"$HEADERS" -I"$SYS/develop/headers" -I"$TEA" \
+	-I"$HEADERS" -I"$SYS/develop/headers" -I"$TEA" -I"$KIT" \
 	-c -o "$STAGE/VulkanWindow.o" "$TEA/VulkanWindow.cpp"
 "$CXX" -std=c++17 -O2 \
 	-fmacro-prefix-map="$REPO/"= \
@@ -79,7 +87,7 @@ TEA="$REPO/distro/apps/vulkanteapot"
 	-c -o "$STAGE/r5_pixels.o" "$TEA/r5_pixels.c"
 "$CXX" -o "$STAGE/VulkanTeapot" \
 	"$STAGE/VulkanTeapot.o" "$STAGE/VulkanWindow.o" "$STAGE/r5_pixels.o" \
-	-L"$SYS/develop/lib" -lvulkan -lbe
+	"$R5GRAPHICS" -L"$SYS/develop/lib" -lvulkan -lbe
 "$STRIP" "$STAGE/VulkanTeapot"
 "$RC" -o "$STAGE/VulkanTeapot.rsrc" "$TEA/VulkanTeapot.rdef"
 "$XRES" -o "$STAGE/VulkanTeapot" "$STAGE/VulkanTeapot.rsrc"
