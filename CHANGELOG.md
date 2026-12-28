@@ -111,6 +111,16 @@ A report could also be lost without a close. While a key is held, the driver sto
 
 **Tested:** it compiles. Not tested with an adapter: there is none here.
 
+## 2026-12-28 - exFAT - a new size or time cannot lose a new file
+
+**Problem ([#6215](https://github.com/r5-operating-system/r5os/issues/6215)).** On exFAT the name, size and place of a file are a set of entries with a checksum. The checksum is in the first entry, the size and the place are in the second. When the first entry was the last one of a block, a new size or time changed two blocks. The disk writes those in any order. With the stick pulled out in between, the checksum was wrong and the file could not be found any more.
+
+**What changed.** `find_slot()` no longer puts a set where its first two entries are in different blocks (`ends_block()`). What is behind those two only changes with the name, and a rename already gives such a set a new place (#6211). At most one entry of 32 bytes per block stays empty for this.
+
+**Limits.** A file that another system put on such a place keeps the old risk until it gets another name. A first version moved those files at the next change. The review showed that a program that listed the folder at that moment could miss files or see one twice, so that part is out. #6215 stays open for it. Because of the entry that stays empty, a new file with a long name can now and then need one more cluster for its folder.
+
+**Tested.** On the host. `exfat_host` changes the size of ten files in a folder of two blocks, and gives the disk each single block that was written, and all but that one. Every file is found every time; the version before this change loses one. The whole driver on a disk in memory (`vfs_test`), `driver_test` and `bounds_test` pass. `fsck.exfat` did not check the results this time. In QEMU, on a USB disk with blocks of 512 bytes and on one of 4096: 300 files with short and long names are made, all get another size and date, 50 are removed and one gets a longer name. After unmounting and mounting again every file is there with the same contents.
+
 ## 2026-12-27 - ramfs - a write into shared memory is no longer lost
 
 **Problem ([#6273](https://github.com/r5-operating-system/r5os/issues/6273)).** ramfs keeps the shared memory of programs. When a program wrote to a part of a file that had no memory yet, while another thread read the same part through a mapping, the write could disappear without an error. The write filled a page of its own and put it in the cache afterwards. In the meantime the page fault of the other thread had put an empty page at that place. The second page was refused without a message, so the data was gone and the page was never given back.
