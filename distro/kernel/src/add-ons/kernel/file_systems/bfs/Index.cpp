@@ -137,8 +137,11 @@ Index::SetTo(const char* name)
 		vnode.SetTo(fVolume, id);
 		status = vnode.Get(&fNode);
 	}
-	if (status == B_ENTRY_NOT_FOUND)
-		return status;
+	if (status == B_ENTRY_NOT_FOUND) {
+		// Its name was found, so there is one. The VFS says this for a node
+		// that is not in memory while the volume is unmounted by force.
+		status = B_BUSY;
+	}
 	if (status != B_OK && !r5_error_passes(status)) {
 		// This tells it once, and the next time it is not even tried.
 		const status_t added = fVolume->AddDamagedIndex(id, name, status, true);

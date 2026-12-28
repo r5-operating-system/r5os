@@ -179,7 +179,12 @@ public:
 
 			// for directories only:
 			BPlusTree*			Tree() const { return fTree; }
-			bool				IsEmpty();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+			bool				IsEmpty(status_t* _status = NULL);
+									// (_status: why it could not be read)
+	// SPDX-SnippetEnd
 			status_t			ContainerContentsChanged(
 									Transaction& transaction);
 

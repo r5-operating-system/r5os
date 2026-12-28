@@ -614,12 +614,13 @@ ResizeVisitor::_UpdateIndexReferences(Transaction& transaction, Inode* inode,
 	status_t status;
 	Index index(GetVolume());
 
-	while (iterator.GetNext(attributeName, &nameLength, &attributeType,
-			&attributeID) == B_OK) {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	status_t nextStatus;
+	while ((nextStatus = iterator.GetNext(attributeName, &nameLength,
+			&attributeType, &attributeID)) == B_OK) {
 		// ignore attribute if not in index
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
 		status = index.SetTo(attributeName);
 		if (status == B_ENTRY_NOT_FOUND)
 			continue;
@@ -628,15 +629,11 @@ ResizeVisitor::_UpdateIndexReferences(Transaction& transaction, Inode* inode,
 
 		// as much of it as Inode::WriteAttribute() puts in the index
 		keyLength = MAX_INDEX_KEY_LENGTH;
-		// SPDX-SnippetEnd
 		status = inode->ReadAttribute(attributeName, attributeType, 0, key,
 			&keyLength);
 		if (status != B_OK)
 			return status;
 
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
 		// An empty attribute is in no index, and a number is there with its
 		// first bytes only.
 		const size_t keySize = index.KeySize();
@@ -644,13 +641,15 @@ ResizeVisitor::_UpdateIndexReferences(Transaction& transaction, Inode* inode,
 			continue;
 		if (keySize != 0)
 			keyLength = keySize;
-		// SPDX-SnippetEnd
 
 		status = index.UpdateNodeID(transaction, key, (uint16)keyLength,
 			inode->ID(), newInodeID);
 		if (status != B_OK)
 			return status;
 	}
+	if (nextStatus != B_ENTRY_NOT_FOUND)
+		return nextStatus;
+	// SPDX-SnippetEnd
 
 	// update built-in attributes
 
