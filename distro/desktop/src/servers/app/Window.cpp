@@ -2986,6 +2986,13 @@ Window::AddWindowToStack(Window* window)
 		DesktopSettings settings(fDesktop);
 		decorator->AddTab(settings, window->Title(), window->Look(),
 			window->Flags(), position, &dirty);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// The added window is on top now, and each window has a buffer of its
+		// own: the tabs and the frame have to be drawn in that one (#6327).
+		decorator->SetDrawingEngine(window->GetDrawingEngine());
+// SPDX-SnippetEnd
 	}
 
 	window->SetLook(window->Look(), &dirty);
