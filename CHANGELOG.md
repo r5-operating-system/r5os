@@ -34,6 +34,40 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Limits:** The `vulkanteapot` package is not rebuilt, so the installed VulkanTeapot is still the old one until `scripts/build-vkcube.sh` has run. On the copy path the driver can skip a frame when the window is busy, and a program that draws once can miss it (#6316). The other programs move to the kit later.
 - **Tested:** `scripts/test-vulkan-view.sh` runs the real library on Lavapipe on a Linux host, with stand-ins for `libbe` and the R5 surface: frames, a new size, hidden and minimised, present modes, several views, lost devices (also when only a hook of one view sees it), a GPU that cannot present, no Vulkan, errors, semaphores, queues, and 140 windows that close at any moment. VulkanTeapot goes on when the device is lost in any of the Vulkan calls it makes. It passes with ASan and UBSan, and with TSan (without what TSan reports inside Lavapipe, which is not built for it). The library and VulkanTeapot compile for R5. Not tested: an image, R5 itself, and a real GPU.
 
+## 2026-12-28 - GPU: a finished picture does not wait for the video decoder
+
+**Problem.** When a program shows an image, the kernel records on it the last job of the program, and app_server waits for that job. It did so for every ring. A video player decodes ahead on the video ring, so a finished picture would also wait for the decoding of a later one, and come too late.
+
+**What changed.** `BO_PRESENT_MARK` records only the last job on ring 0, where everything that is shown is drawn. The layout of the call is the same, so Mesa and the R5 DRM library do not change. `r5_sched_last()` had no other user and is gone. This is a part of step A7 of `docs/design/VIDEO-DECODE.md`.
+
+**Limits.** Nothing uses a second ring yet, so nobody sees a difference now.
+
+**Tested on the host** with the real `r5_gpu_core.cpp`: the mark names the drawing and not a video job after it, a file that only decodes has no mark, and app_server's reader needs one wait. The file compiles with the R5 cross compiler. **Not tested:** in R5 or on a graphics card.
+
+## 2026-12-28 - Appsolutely: TowerUp 1.7
+
+**What changed.** TowerUp 1.7 takes the place of 1.1 (owner, 28 Dec 2026; r5-apps, pull request 15). It has everything of 1.5 and 1.6, which were not released on their own. New in 1.7: builders put up a room, with a scaffold, and with a crane near the top of a building. Until they are done the room is closed and brings in nothing. Undo and Redo are in the wide bar, and Follow is a button. The store has a new picture and a new text, and What's new tells about the game (build 10124). A tower that 1.7 saved does not open in an older version.
+
+**Tested.** In QEMU, build 115, 1920 by 1200 without a GPU: R5, R5 Modern and Classic, light and dark, English, Dutch and German; building at normal speed and at 10 times, the crane, pause, undo, redo, demolish, Follow with the keyboard, and a tower saved and opened again while something is built. The package was downloaded again after the upload and has the same sha256. **Not tested:** the sound of the building in R5, a real GPU, 125 % and 150 % in 1.7, French, high contrast and Alpha 1.
+
+## 2026-12-28 - A recording of how Linux plays a video, for the video decoder
+
+**Problem ([#6265](https://github.com/r5-operating-system/r5os/issues/6265)).** Before R5 can use the video engine of the graphics card, we have to see what Linux does with it on the same computer. The recordings that exist have no video in them.
+
+**What changed.** `scripts/hw-trace/capture-laptop.sh` has a step `video` with a start of its own ("only video"). It records the registers, firmware commands and power messages from the load of the driver until the engine is off again, and around a sleep. Then it compares ten test videos picture for picture with the processor, measures speed and power, and saves the commands for the engine. It saves after each part, and a part that fails does not stop the others. `make-video-tests.sh` makes the test videos with the checksum of every picture. `make-laptop-stick.sh` puts them on the stick with FFmpeg and the drivers. The card is in `docs/design/VIDEO-LINUX-CAPTURE.md`. The live system keeps new programs in 256 MB of memory, which is too little for FFmpeg; the script now makes that 3 GB before it installs them.
+
+The stick starts the recording by itself (`stick-start.sh`) and turns the computer off afterwards. After a start that hung, the next one leaves out the part where it hung. Package names with a ":" are changed for the stick, because FAT does not take them; the first try to make the stick stopped there.
+
+**First runs (28 Dec 2026).** Intel is complete: all ten videos give the same pictures as the processor. On AMD the driver gave up while it loaded, because of our own setting `pg_mask=0xffff7fff`: the video engine did not leave its reset. The script went on behind a dark screen, which looked like a computer that does not wake up. It now loads the driver as Linux does, stops when the driver gives up, and tries the start by registers as its last part.
+
+**Second AMD run (28 Dec 2026).** With the settings of Linux the recording has the load, playback, a sleep and the start after it. Nine of ten videos give the same pictures; one H.265 10-bit file did not start in Linux itself.
+
+**What R5 will do.** The design first had R5 start the AMD video engine by registers alone. It now follows the way that worked in the recording: the driver makes a table and the PSP puts it in the engine (`docs/design/VIDEO-DECODE.md`, section 3). Nothing of it is built yet.
+
+**Limits.** The AMD computer did not get through the sleep while a video plays, so that part and the start by registers alone are not recorded. The step cannot run after the `gpu` step in the same start, because each loads the graphics driver itself.
+
+**Tested.** A dry run of the real script in the unpacked live system of the stick, with the hardware replaced: all seven cases reach the end and save, among them wrong pictures, no video decoder, a driver that does not load and a sleep that fails. The ten test videos were made and decoded again on one thread; the VP9 videos also with a second decoder. The finished stick image started in a virtual machine without a key press, installed its packages and went through the recording; ten cases of a second start were tried apart. Nothing of this ran on a graphics card.
+
 ## 2026-12-28 - Appsolutely: TowerUp stays at 1.1 for now
 
 **What changed.** TowerUp 1.5 (#6330) is taken out of the store list again, before the server published it. The owner decided on 28 Dec 2026 that 1.5 and 1.6 are not released on their own. TowerUp 1.7 will have everything in them.
