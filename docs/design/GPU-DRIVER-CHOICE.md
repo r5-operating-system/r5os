@@ -111,6 +111,8 @@ The two test computers have cards that both R5's drivers and Linux's know. So B 
 
 `GPU-LINUX-CORE.md`, section 12, has the steps in detail and replaces this table; after the review of 28 Dec 2026 it counts more sessions for L1 and has a step for `intel_extreme`. Intel goes first because its driver has less than half the code of AMD's. L1 and L2 show whether it really builds without GPL, before anyone starts a computer. If L2 or L3 fails, R5 still has its own drivers, and the kit goes on as designed.
 
+The owner chose on 28 Dec 2026 to start on Linux 7.3 at once and named this way the goal for all cards, when the proof succeeds (`GPU-LINUX-CORE.md`, section 17).
+
 These numbers are guesses: nobody here has built this. The layer is the largest uncertainty.
 
 ## Not established

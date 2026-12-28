@@ -4,7 +4,7 @@
 
 Technical design, 28 Dec 2026. It answers the two questions that `docs/design/GPU-DRIVER-CHOICE.md` left open: who drives the screen, and how R5's own parts talk to such a driver. Two outside reviews of 28 Dec 2026 were checked in the source and worked in; section 15 says what was taken over and what was not. Nothing in it is built or started. "Read" means read in the source; "not established" means that nobody has checked it.
 
-Sources: Linux 6.18.52 as in `airos-works/linux-drm` (`c3868fd`), and R5 at the commit of this document. Paths without a prefix are R5's, and where R5 has its own version of a Haiku file in `distro/`, that version counts; `i915/` and `amdgpu/` stand for `drivers/gpu/drm/i915/` and `drivers/gpu/drm/amd/amdgpu/`.
+Sources: Linux 6.18.52 as in `airos-works/linux-drm` (`c3868fd`), and R5 at the commit of this document. **R5 starts on Linux 7.3** (owner, 28 Dec 2026; section 17). The file and line facts below were read in 6.18.52; section 17 says which of them were read again in 7.3.11. Paths without a prefix are R5's, and where R5 has its own version of a Haiku file in `distro/`, that version counts; `i915/` and `amdgpu/` stand for `drivers/gpu/drm/i915/` and `drivers/gpu/drm/amd/amdgpu/`.
 
 ## 1. What was asked
 
@@ -15,7 +15,10 @@ The owner, 28 Dec 2026:
 - **It stays native.** Nothing of Linux may be visible outside the driver.
 - The code that knows the card may be a one-to-one copy, as long as everything around it is R5's.
 
-The last two are requirements here, not wishes. The word used below:
+- **A person who uses R5, and every program, sees one R5 driver.** Nothing shows that something is translated (section 3, "What a person sees").
+- In the end every card goes this way (section 17).
+
+The native points are requirements here, not wishes. The word used below:
 
 - **Core:** the MIT files of Linux's `i915` or `amdgpu`, and the shared DRM files they need.
 - **Layer:** the kernel calls the core expects, made from Haiku kernel calls.
@@ -60,6 +63,23 @@ One kernel add-on per vendor, with core, layer and shell in it. The two add-ons 
 | Log lines start with the R5 driver's name. The core's own messages come out only with `gpu_debug true` | Review |
 | The kernel gets no change that only the layer needs | Review |
 | R5 starts and draws without the add-on: with R5's own driver, or in software | Test in QEMU, with and without the package |
+
+### What a person sees
+
+The owner's words, 28 Dec 2026: "ik wil dat het voor de eindgebruiker niet te zien is dat er vertaald wordt. het moet dus native lijken ook voor alle apps die gebruikt worden".
+
+| Place | What it shows | How it is checked |
+|---|---|---|
+| Programs | The same APIs, files and results. No program is built again or asks which driver is there | Today's programs, unchanged, on both drivers |
+| Device Manager | An R5 driver name and the name of the card. It takes the name from the driver's file, so the file has an R5 name | Search for `linux`, `i915`, `amdgpu` and `drm` in what it shows |
+| Settings, "Information", sensors, ProcessController | The same lines as with R5's own driver | The two put side by side |
+| Messages and the log | R5's words. An error of the core becomes an R5 error code and an R5 sentence | The same search in the syslog, without `gpu_debug` |
+| Settings files, folders, packages | R5 names | The same search in the image |
+| Start, sleep, a program that hangs | As with R5's own driver, and as fast (section 9) | The steps of L4 |
+
+When this driver takes the place of `radeon_hd` or `intel_extreme` for a card, it takes over that name too: node, settings file and log stay the same.
+
+Two things stay visible, on purpose. **The licences:** MIT asks that the notices go with the driver, so they are in License info under About R5, as for Mesa. **A crash of the kernel:** the list of functions for developers has the core's own names.
 
 Register names inside the core are the card's own, from its maker. R5's drivers use the same registers.
 
@@ -348,7 +368,7 @@ It replaces steps L1 to L4 of `GPU-DRIVER-CHOICE.md`. The numbers are guesses, i
 | Step | What | Passed when | Sessions |
 |---|---|---|---|
 | L0 | R5 recognises a card by vendor, and the GPU copy asks for GC 9.3 (section 8) | Nothing changes on the two test computers | 1 |
-| L1 | The layer read file by file; a free replacement for each GPL file, by name; the report with nine points that `docs/LICENSING.md` asks before a component comes in; a check that refuses a GPL file | The list is complete, the report is there and the check fails on a planted GPL file | 2 to 3 |
+| L1 | The layer read file by file and brought to Linux 7.3 (section 17); a free replacement for each GPL file, by name; the report with nine points that `docs/LICENSING.md` asks before a component comes in; a check that refuses a GPL file | The list is complete, the report is there and the check fails on a planted GPL file | 2 to 3 |
 | L2 | `i915` and the layer build for R5, with P1 to P6 | No GPL file and no unknown symbol | 2 to 3 |
 | L2b | `intel_extreme` shares the card (section 5) | With R5's own drawing side: app_server stops and starts, the picture and the drawing stay | 1 |
 | L3 | The shell, on a PC first, with a made-up card under it | Today's host tests of the R5 calls pass unchanged; the boundary tests of section 3 pass | 2 to 3 |
@@ -370,11 +390,11 @@ In `drivers/dma-buf/` six files are GPL-2.0-only; `dma-resv.c` is MIT. Two free 
 
 **FreeBSD is the first choice,** because it has all six and they belong together.
 
-Whether they behave as Linux 6.18 expects is the main question of L1.
+Whether they behave as Linux 7.3 expects is the main question of L1. Section 17 has what is missing by name.
 
 Sleep on Intel is not in the table. It needs a sleep hook and a returning screen in `intel_extreme`, with or without this plan.
 
-Before L2, decision 4 of `docs/GPU-ARCHITECTURE.md` and the GPU part of `AGENTS.md` need the owner's change: they say that Linux's drivers are not ported.
+Decision 4 of `docs/GPU-ARCHITECTURE.md` and the GPU part of `AGENTS.md` say that Linux's drivers are not ported. The owner opened a temporary exception for this proof on 28 Dec 2026; it is written in both files.
 
 ## 13. Risks
 
@@ -386,7 +406,7 @@ Before L2, decision 4 of `docs/GPU-ARCHITECTURE.md` and the GPU part of `AGENTS.
 
 ## 14. Not established
 
-- Whether the free replacements of the GPL files are enough for Linux 6.18.
+- Whether the free replacements of the GPL files behave as Linux 7.3 expects, and how many sessions it takes to bring air/OS's layer from 6.18 to 7.3.
 - Whether Meteor Lake still gets its deepest sleep state without stolen memory.
 - Whether something in the core still writes a display register without a display. Section 5 is reading, not a trace. L4 records all writes and compares them with a list of the screen's registers.
 - What the reset at the start does to a lit screen on the AMD test computer.
@@ -431,7 +451,7 @@ Added on 28 Dec 2026, at the owner's question. Nothing of it exists yet.
 
 ### How often
 
-The pin follows one Linux series with long support. This design was read with 6.18.52; on 28 Dec 2026 that series was at 6.18.71. Since 1 Nov 2026 it got 40 changes under `drivers/gpu/drm/i915` and at least 100 under `drivers/gpu/drm/amd`.
+The pin follows one Linux series with long support: 7.3 (section 17). As a measure of the pace, 6.18 went from 6.18.52, which this design was read with, to 6.18.71 on 28 Dec 2026. Since 1 Nov 2026 it got 40 changes under `drivers/gpu/drm/i915` and at least 100 under `drivers/gpu/drm/amd`.
 
 - **Proposed: one update a month,** and at once for a security fault that R5 can be reached by.
 - A move to another series is a project of its own, with the audit of L1 again for what changed.
@@ -470,3 +490,59 @@ The core's files are fetched, not copied, as `distro/display/amd/fetch-dc.sh` do
 ### When
 
 The repository is made when the owner starts the proof, at L1. Not earlier: the proof may fail.
+
+## 17. Linux 7.3 from the start, and the goal
+
+Decided by the owner on 28 Dec 2026.
+
+### Why 7.3
+
+| | 6.18 | 7.3 |
+|---|---|---|
+| Long support until (kernel.org, 28 Dec 2026) | Dec 2028 | Oct 2028 |
+| Newest AMD chips | | More, among them graphics versions 11.7 and 12.1 |
+| Chips of `i915` | | Almost the same table: 8 lines differ |
+| Free code made for it | air/OS's layer; OpenBSD (6.18.16) | None found. FreeBSD's newest long-term branch is 6.12 |
+
+Starting on 7.3 saves a move later. The price: a new layer and a new core are tried at the same time, so a fault can be in either. The host tests of the layer (below) are there to tell them apart.
+
+### What 7.3 asks more of the layer
+
+Counted by a script over `i915`, `amd`, `ttm` and `scheduler` in 6.18.71 and 7.3.11.
+
+- **Headers:** 234 names of `linux/` headers instead of 229. Nine are new, four are gone.
+- **Functions of the six GPL files:** the drivers and the shared DRM files call 30 of them. By name, FreeBSD and OpenBSD together have all but three:
+
+| Function | What it asks |
+|---|---|
+| `dma_fence_enable_signaling()` | A new name for `dma_fence_enable_sw_signaling()`, which both have |
+| `dma_fence_check_and_signal()` | Called only by AMD's compute part (`amdkfd`) and a test, which R5 does not build |
+| `dma_fence_dedup_array()` | Called only by `amdgpu`'s user queues, which R5 does not use |
+
+- **New helpers in the header** for the lock of a fence, such as `dma_fence_lock_irqsave()`. They have to be written.
+- **New GPL files:** `drm_ras_nl.c` and `drm_ras_nl.h` (error reports over a Linux socket) and `dma-buf-mapping.c`. R5 has no use for the first two and leaves them out. The third is looked at in L1.
+- **The same names may work differently.** Between the two versions many lines changed in the memory manager, the job queue and the fences. The count above says nothing about that; L1 and the tests do.
+
+### Whose code, and how it is changed
+
+- FreeBSD's files (BSD) and OpenBSD's (ISC) may be taken and rewritten for 7.3. Their notices stay, and R5's changes are marked.
+- What neither has, R5 writes itself, MIT.
+- **Whoever writes a replacement does not open the GPL file it replaces.** The sources are the MIT drivers that call it, the two free versions and Linux's public documentation. A note with each file says what was used.
+
+### Read again in 7.3.11
+
+Still as described: the `no_display` road (section 5, P1), the guards on `mappable_end` (P3), what `gen11_irq_reset()` and `gen11_irq_postinstall()` touch and where the handler is asked for (P5), fences with a job on `i915` (section 7), and floating point in AMD's display code (section 6). The rest is read again in L1, before a patch is made.
+
+### Tests of the layer
+
+Every card will stand on this layer, so it gets tests of its own that need no card: locks, waiting and waking, memory and its limits, timers, threads that stop, fences and their order. Each runs on a PC and in QEMU, once plain and once with many threads for a longer time. A fault found later on a computer becomes a test here first.
+
+### The goal
+
+**In the end every AMD and Intel card uses this way,** so that nobody writes a driver per card. It is reached per card, under these conditions:
+
+1. On the same computer the new driver is as good as R5's own: speed (section 9), sleep, repair of a hang, the picture, and the GPU copy and page flip that `radeon_hd` has.
+2. The screen then goes into the core as well, behind `R5Display.h`. So the split with `intel_extreme` (P1 to P5, L2b) is for the time between. It is still worth its work: the picture is safe while the new driver is being tried.
+3. Only then R5's own code for that card goes. Software drawing always stays.
+
+It is less work per card, not none: every family is started once on a real computer. Newer Intel cards use another Linux driver, `xe`, which this study did not look at. NVIDIA is a road of its own.
