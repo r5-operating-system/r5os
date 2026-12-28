@@ -23,6 +23,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 **Cost.** ANV gives no length for a batch, so the kernel checks every page up to the end of the 2 MB buffer, at most 512 for each submit, where it was a few.
 
 **Tested.** `scripts/test-r5-i915.sh`: the new answer, and a batch at an offset with and without a length. Test build 126 starts in QEMU with the new library, where Lavapipe draws. Not run on an Intel GPU yet; QEMU has none.
+
 ## 2026-12-28 - Input: a touchpad scrolls and taps without a settings file (#5266)
 
 **Problem.** Two fingers did not scroll on a laptop with an I2C touchpad (06cb:cd8c). Nothing was wrong with the touchpad: its log shows two fingers told and two used, twenty times, and input_server never began to scroll.
