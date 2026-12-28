@@ -189,6 +189,18 @@ TExpandoMenuBar::MessageReceived(BMessage* message)
 			message->FindString("name", &name);
 
 // SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// BuildItems() may have read the list with this application in it
+			// while this message was waiting.
+			if (teams == NULL || _HasTeamOf(*teams)) {
+				delete teams;
+				delete icon;
+				break;
+			}
+// SPDX-SnippetEnd
+
+// SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 			AddTeam(teams, icon, const_cast<char*>(name), strdup(signature));
@@ -785,6 +797,27 @@ TExpandoMenuBar::AddTeam(BList* team, BBitmap* icon, char* name,
 	SizeWindow(1);
 	Window()->UpdateIfNeeded();
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Whether one of these teams has an item already.
+bool
+TExpandoMenuBar::_HasTeamOf(const BList& teams) const
+{
+	for (int32 i = CountItems() - 1; i >= 0; i--) {
+		TTeamMenuItem* item = dynamic_cast<TTeamMenuItem*>(ItemAt(i));
+		if (item == NULL)
+			continue;
+		for (int32 j = teams.CountItems() - 1; j >= 0; j--) {
+			if (item->Teams()->HasItem(teams.ItemAt(j)))
+				return true;
+		}
+	}
+	return false;
+}
+// SPDX-SnippetEnd
 
 
 void
