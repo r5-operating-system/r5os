@@ -182,6 +182,14 @@ public:
 									{ fShadowKind = kind; }
 			int32				ShadowKind() const
 									{ return fShadowKind; }
+			// The message a program wants for a click on the tab of its own
+			// window (set_window_tab_button(); 0: an ordinary tab). The
+			// decorator then draws it as that of the active window, and
+			// nothing else of the window shows. The caller has all windows
+			// locked and rebuilds the clipping.
+			void				SetTabButton(uint32 what);
+			uint32				TabButton() const
+									{ return fTabButton; }
 			// The line along the outer edge, carried round the arc: the
 			// decorator's (Decorator::GetEdgeLine()), else the one the
 			// program asked for (set_window_edge_line()).
@@ -458,6 +466,7 @@ protected:
 			const window_outline* _SteppedRim(rgb_color* color);
 			void				_DrawProgramRim();
 			bool				_OutlineBlended();
+			void				_KeepOnlyTab(BRegion* region);
 			void				_DecoratorShapeChanged();
 			void				_StackShapeChanged();
 // SPDX-SnippetEnd
@@ -497,6 +506,7 @@ protected:
 			// window_corner::kind
 			float				fCornerRadii[4];
 			int32				fShadowKind;
+			uint32				fTabButton;
 			rgb_color			fEdgeColor;
 			float				fEdgeWidth;
 			int32				fTransitionEdge;

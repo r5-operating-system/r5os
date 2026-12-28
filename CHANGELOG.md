@@ -12,6 +12,21 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-28 - Windows - a program can use the tab of the theme as a button
+
+**Problem.** The bar at the bottom of TowerUp has a yellow tab. The game drew it itself, square with a dark border, so under Default (R5 Modern) it looked like another system (owner: "dat tabje is R5 gewoon, dus gaat niet mee met thema"). A real tab was not possible: the decorator draws it gray while another window has the focus, a click on it never reaches the program, and that click brings its window to the front.
+
+**What changed.** `set_window_tab_button(window, what)` at the end of `<WindowEffects.h>` in libr5ui (`docs/LIBR5.md`, "Window effects").
+
+- `Window` keeps `what`. Its decorator is told that it has the focus, `Window::IsFocus()` is not. So each decorator draws its own active tab without a change, also after another decorator, look or theme.
+- A click on the tab or its close box sends `what`, at the release, in the same way as the close box works (`DecoratorButtonState`). The other parts of the frame, the secondary button and the window modifier keys do nothing.
+- Stack and tile leaves such a window alone, by the mouse, by its keys and by `BWindowStack`. `Stacking.cpp` and `Tiling.cpp` are copied from Haiku for this.
+- Nothing but the tab shows: `Window::_KeepOnlyTab()` cuts the regions of the window to the title bar. A whole window behind the bar would have had the shadow of the bar on its tab, and its frame would have shown through the glass.
+- The compositor gives it no shadow.
+- `r5-effects-test tab` shows it next to an ordinary active window.
+
+**Tested.** The changed files compile for AMD64 without warnings. Not tested in R5 yet.
+
 ## 2026-12-28 - Restart: R5 recognises the OVMF of Linux distributions again
 
 **Problem.** In QEMU a restart could hang on "Restarting…" (#6308). It is the OVMF fault of 22 Nov 2026: OVMF hands out a page as free memory and reads a processor count from it after a restart. R5 keeps that page free, but only when the firmware's vendor was exactly "EDK II". Ubuntu's `ovmf` 2025.11-3ubuntu7.3 says "Ubuntu distribution of EDK II", so R5 did nothing.

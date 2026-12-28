@@ -267,4 +267,19 @@ get_window_frame_radii(BWindow* window, float* leftTop, float* rightTop,
 }
 
 
+status_t
+set_window_tab_button(BWindow* window, uint32 what)
+{
+	if (window == NULL)
+		return B_BAD_VALUE;
+	BPrivate::AppServerLink link;
+	link.StartMessage(AS_R5_SET_WINDOW_TAB_BUTTON);
+	link.Attach<int32>(_get_object_token_(window));
+	link.Attach<uint32>(what);
+	int32 code;
+	status_t status = link.FlushWithReply(code);
+	return status == B_OK ? code : status;
+}
+
+
 }	// namespace BAppearanceKit
