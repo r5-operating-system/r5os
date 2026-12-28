@@ -297,8 +297,10 @@ struct Search {
 		fDirection(direction),
 		fStart(read)
 	{
-		if (direction == BPLUSTREE_BACKWARD)
-			fIterator.Goto(BPLUSTREE_END);
+		if (direction == BPLUSTREE_BACKWARD) {
+			CachedNode cached;
+			fIterator.Goto(cached, BPLUSTREE_END);
+		}
 		while (read-- > 0 && _Next())
 			;
 	}
@@ -322,8 +324,9 @@ private:
 		char name[B_FILE_NAME_LENGTH];
 		uint16 length;
 		off_t id;
-		if (fIterator.Traverse(fDirection, name, &length, sizeof(name), &id)
-				!= B_OK)
+		CachedNode cached;
+		if (fIterator.Traverse(cached, fDirection, name, &length,
+				sizeof(name), &id) != B_OK)
 			return false;
 		fRead++;
 		fNames.insert(std::string(name, length) + "/" + std::to_string(id));
