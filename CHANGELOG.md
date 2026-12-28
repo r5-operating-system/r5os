@@ -108,6 +108,21 @@ The independent review found three older faults. A program that asked for a list
 
 **Tested.** The host test has the entries of a disk, cut off at each length, the limit and reads at and behind the end. It passes with the address sanitizer. In QEMU with an ISO made for this, mounted as `iso9660:attribute_overlay`: the three attributes of a file are right, eight threads read 200 files at once, and six damaged attribute files give no attributes and take new ones. An open attribute can still be read and written after it was removed. A list with a buffer of 1 to 59 bytes stays inside it. Six threads that write, move and remove while four others list did 37,000 rounds without a wrong byte, and the disc can be unmounted afterwards. With `write_overlay` in between, attributes on the disc itself are not seen ([#6280](https://github.com/r5-operating-system/r5os/issues/6280)); that was so before. Not started from a DVD.
 
+## 2026-12-27 - GPU: RADV can see a video decoder, and r5-video-test (no driver has one yet)
+
+**Problem ([#6265](https://github.com/r5-operating-system/r5os/issues/6265)).** RADV asks the kernel which videos the graphics card decodes. The R5 DRM library always answered "none", and R5's Mesa was built without H.264 and H.265.
+
+**What changed.** This is the part of step A4 of `docs/design/VIDEO-DECODE.md` that needs no hardware.
+
+- The R5 DRM library answers RADV's questions about the decoder from the table that the driver gives. It does so only while the video ring takes jobs. R5's drivers have no such ring, so the answers are the same as before.
+- `distro/mesa/build-radv.sh` builds Mesa with `-Dvideo-codecs=all_free,h264dec,h265dec`. Mesa's encoders for H.264 and H.265 and its VC-1 decoder stay out. On Intel nothing changes: ANV only offers video with its own debug switch.
+- New program `r5-video-test`. It prints which formats and sizes Vulkan offers. Without a video engine it says "no video engine" and stops with exit code 2.
+- `scripts/hw-trace/make-video-tests.sh` makes the ten test videos with the checksum of every picture. `make-damaged-videos.sh` makes 25 damaged ones from them (cut off, wrong bytes, lost packets, no first key frame, another size halfway) for the fallback of step A5.
+
+**Limits.** The Mesa and libdrm packages have not been rebuilt or uploaded, so an image does not have these changes in Vulkan yet. `r5-video-test` does not decode; that needs R5's own FFmpeg.
+
+**Tested.** The library on a stand-in kernel, four times: a driver without the table, with only ring 0, with a video ring, and with a video ring that is off. `r5-video-test` on a stand-in Vulkan loader, six cases, and cross-compiled for R5. RADV, ANV, Lavapipe and EGL compile with the new option in a folder of their own. FFmpeg on Linux decodes all damaged videos without a crash or a hang. In QEMU R5 starts, GLTeapot runs, and `r5-video-test` says that there is no video engine and stops with 2. Not tested: real hardware.
+
 ## 2026-12-27 - ramfs - a search stays right while files come and go
 
 **Problem ([#6269](https://github.com/r5-operating-system/r5os/issues/6269), [#6261](https://github.com/r5-operating-system/r5os/issues/6261), [#6259](https://github.com/r5-operating-system/r5os/issues/6259)).** A search on a ramfs volume keeps its place in an index between two results. When the file at that place was deleted, the next result was read from memory that had been given back. ramfs has `Suspend()` and `Resume()` for this, but nothing called them. Calling them would not have been enough: the iterator of the tree also remembers the node after the current one, a removal skipped or repeated a file, and the volume walked a list of listeners that changed under it.
