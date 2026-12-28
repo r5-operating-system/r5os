@@ -20,7 +20,9 @@ document is right. Fix the skill in the same pull request.
 
 1. **Name the task.** Who opens the window, and to do what? The most frequent
    action gets the best place. A rare one goes into a menu, or is left out.
-2. **Read an example.** Pick the R5 window that looks most like yours:
+2. **Read what is there.** A program that exists may have its own document
+   (`docs/DEVICE-MANAGER.md`, `docs/WRITAN.md`) with choices made on purpose. For
+   something new, pick the R5 window that looks most like yours:
    - a page of Settings: `distro/settings/ModuleAPI.md`, then an existing page
    - a program with a toolbar and side column: Sendan, `distro/apps/sendan`
    - a document: Writan, `distro/apps/writan`
@@ -45,6 +47,7 @@ document is right. Fix the skill in the same pull request.
   an R5 library needs a second user and the owner's yes.
 - One `BAccentButton` per window, for the main action. The others are plain
   `BButton`s. The library makes the two equally high: never set a height for it.
+- A button in a toolbar is a `BToolButton`.
 - A list in Settings sits in a `BOverlayScrollView`.
 
 **Themes, dark mode and glass**
@@ -86,7 +89,8 @@ document is right. Fix the skill in the same pull request.
 - Write as people talk: short, one fact per sentence, sentence case. Leave out
   a sentence that explains what the person can already see.
 - Buttons are verbs that name the result: "Erase disk", not "Yes".
-- "…" (`B_UTF8_ELLIPSIS`) only when the command asks for more first.
+- "…" (`B_UTF8_ELLIPSIS`) when the command asks for more first, and by custom on
+  "Settings…" and "About …". Not on a command that only opens a window.
 - A message says what happened and what to do next. No error codes, no blame.
 - Every text goes through `B_TRANSLATE`, with a placeholder such as `%name%`
   instead of glued pieces, and `BStringFormat` for plurals. German and French

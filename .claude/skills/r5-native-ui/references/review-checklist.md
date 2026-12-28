@@ -20,7 +20,8 @@ general checklist for code is `docs/REVIEW-RULES.md`.
 - [ ] Data can be lost: a destructive default button, a delete without undo or
       question, settings overwritten after a failed read.
 - [ ] A dead end for the keyboard: a control Tab does not reach, a dialog without
-      default or Escape.
+      default or Escape, a window that opens without the focus on its list or first
+      field.
 
 **Serious**
 
@@ -28,9 +29,17 @@ general checklist for code is `docs/REVIEW-RULES.md`.
       `docs/LIBR5.md` or the Haiku kits. Compare the diff with the inventory
       table.
 - [ ] A fixed color, font, radius or pixel position. Search for `FillRoundRect`,
-      `StrokeRoundRect`, `rgb_color`, `make_color`, `MoveTo` and `ResizeTo`.
+      `StrokeRoundRect`, `FillTriangle`, `StrokeEllipse`, `StrokeLine`,
+      `SetHighColor(` with numbers, `rgb_color`, `make_color`, `MoveTo` and
+      `ResizeTo`.
 - [ ] An opaque fill over the background of a glass window.
 - [ ] A text without `B_TRANSLATE`, or a sentence glued together from pieces.
+- [ ] A layout trap from `behavior.md`: a lone `BStringView` in a column,
+      `SetSizeLimits()` with automatic limits, a text view without word wrap.
+- [ ] A glyph or icon that is not made again after a change of colors, font or
+      scale.
+- [ ] A list that loses its place when data arrives, or a window that can open
+      outside the screen.
 - [ ] A second accent button, or a height set by hand on a button.
 
 **Consistency**
@@ -51,7 +60,8 @@ log line. Name what was not looked at.
 - [ ] With glass, and without a GPU.
 - [ ] The main task with the mouse, and once with only the keyboard.
 - [ ] Empty, loading, failed, and filled with long names.
-- [ ] The smallest size, a large size, and small again.
+- [ ] The smallest size, a large size, and small again. Every tab, with the longest
+      real data: the right edge of each box and list shows.
 - [ ] Dutch, German and French: nothing cut off.
 - [ ] The accent button and the button beside it are equally high. Zoom in.
 - [ ] At a display scale above 100 %: icons sharp, nothing cut off.
