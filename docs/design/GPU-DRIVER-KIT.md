@@ -37,7 +37,7 @@ Earlier decisions (24 Nov 2026, #4597) stay: GPU only; for R5 and outside author
 | 4 | What is made first | The driver side (contracts, template, tests), then the recording stick | Owner, 28 Dec 2026 |
 | 5 | A GitHub issue is public, so how do 1 and 2 fit | The stick makes the result itself. Only that small file goes to GitHub. The whole recording stays on the person's stick | Owner, 28 Dec 2026 |
 | 6 | Must R5 own a card before its driver starts | No. A volunteer who has the card and runs the sticks counts too. A card is on by default only after a passed report from a real computer | Owner, 28 Dec 2026 |
-| 7 | R5's own driver per family, or Linux's drivers | First a separate comparison, with Linux's MIT files as a third way ("Own drivers or Linux's"). Until then this design assumes R5's own drivers, as `docs/GPU-ARCHITECTURE.md`, decision 4 | Owner, 28 Dec 2026 |
+| 7 | R5's own driver per family, or Linux's drivers | First a separate comparison: `GPU-DRIVER-CHOICE.md`, done, choice open. Until then this design assumes R5's own drivers, as `docs/GPU-ARCHITECTURE.md`, decision 4 | Owner, 28 Dec 2026 |
 
 Decision 6 changes a sentence of `docs/GPU-ARCHITECTURE.md`: "A new backend starts only when there is hardware to test it on." The first pull request of the kit changes it there.
 
@@ -278,40 +278,9 @@ Arch or Debian is decided in step R1. Arch is what all recordings used, and its 
 
 ## Own drivers or Linux's (decision 7)
 
-A separate round of desk work, with no code. There are three ways, not two.
+The comparison is in `docs/design/GPU-DRIVER-CHOICE.md`. Its advice: Linux's MIT files for cards that R5 has no driver for, R5's own drivers where they work, and first a proof on the two test computers. The owner has not chosen yet.
 
-**The licence is less of a wall than it looks.** The Linux kernel as a whole is GPL-2.0, but almost all of the code of the graphics drivers carries the MIT text. Counted per file on 28 Dec 2026, on Linux's main branch (`a79543c`), `.c`, `.h` and `.rs` files, by the text at the top of each file:
-
-| Part | Lines | With the MIT text | The rest |
-|---|---|---|---|
-| `amdgpu` (without the shared folders beside it) | 402,957 | 99.7% | 3 files GPL |
-| `i915` | 427,390 | 99.1% | 18 files GPL |
-| `xe` | 164,435 | 97.5% | 24 files GPL |
-| `nouveau` | 227,626 | 98.3% | 54 files without a text, so GPL |
-| `ttm` (memory) | 11,684 | all | |
-| The shared part (`drivers/gpu/drm/*.c`, `.h`) | 87,880 | 88% | 19 files GPL |
-| `nova-core` (new NVIDIA driver) | 23,808 | none | GPL |
-
-A file with a choice of licences counts as MIT. This is a count by a script, not a licence report; a file that is taken is still read by itself.
-
-What is not MIT is what stands around the drivers: the kernel's memory, locks, work queues and fences. The drivers include 77 to 202 different kernel headers each. R5 must write that part itself, from what it has to do and not from Linux's text. If GPL files are linked in, the driver as a whole is GPL-2.0, as air/OS's `i915_drm` is.
-
-**R5 already does this for the screen.** `libr5display_amd` builds AMD's Display Core from Linux without changing it: 199 AMD files under MIT, with a small layer of R5's own (`docs/DISPLAY-CORE.md`). It has been on by default on selected hardware since 1 Dec 2026.
-
-| | A: R5's own driver | B: Linux's MIT files, with a layer of R5's own | C: the whole Linux driver, GPL included |
-|---|---|---|---|
-| New card of a known family | A row and a test | Often only a test | Often only a test |
-| New family | A backend | Add the files of that family | A newer Linux version |
-| Licence | MIT | MIT: AMD's, Intel's or nouveau's notices stay | GPL-2.0 as a whole |
-| R5 must write | Everything | The layer: memory, fences, interrupts, work queues | The same layer; it may use GPL code |
-| Upkeep | R5's own code | The layer, and the pinned files with each update | The same, for more files |
-| Proof | Works on selected hardware | Display Core, for the screen only | air/OS reports `i915` on a Kaby Lake computer |
-
-Letting an AI rewrite a GPL file in other words does not make it MIT. It is still made from that file. Where a GPL part has no other source, the clean-room way is open: one reads and writes down facts, another writes the code and never sees the source.
-
-The round has to answer, for one family as an example: which files B needs, how large the layer is, whether part of it can run outside the kernel as Display Core does, whether it fits behind `r5_gpu_backend.h` so that programs notice nothing, and what happens to the work on the two test computers. A mixed form is likely: R5's own drivers where they work, B for families that R5 does not have. `docs/GPU-ARCHITECTURE.md`, decision 4, names the reason against a port: not the licence, but that the drivers are built on Linux's own kernel calls. That reason still stands and is what the round must measure.
-
-Everything below except B1 is of use whichever way is chosen: the tests, both sticks, the result file and the sending.
+If that way is chosen, the R5 test stick (T1) and the conformance tool (K3) move forward, import and replay (B1) wait, and the contracts and the template (K1, K2) are for outside authors only. Until then the steps below assume R5's own drivers.
 
 ## The work, in pull requests
 
@@ -323,7 +292,7 @@ The estimate is in AI sessions, for code and review together. Waiting for builds
 | **K2** | The template backend, on a PC and in QEMU | 2 | nothing |
 | **K3** | `r5-gpu-conformance` with its report; passes on the template, and fails on a template that is broken on purpose | 2 | one start of each test computer |
 | **K4** | The package `r5_gpu_driver_kit`, the guide and the table in the R5Book | 1 to 2 | a look at the page |
-| **C1** | The comparison of decision 7; a document only | 1 | one choice |
+| **C1** | The comparison of decision 7; a document only. Done: `GPU-DRIVER-CHOICE.md` | 0 | one choice |
 | **R1** | The image: own recipe, source beside it, data part visible in Windows | 2 | one look in Windows with the stick |
 | **R2** | Recording any card, and the result file with its privacy test | 2 | one start of each test computer |
 | **R3** | `Send to R5.html`, the issue form, the page for the website, the safe reader | 1 | OK on the texts |
