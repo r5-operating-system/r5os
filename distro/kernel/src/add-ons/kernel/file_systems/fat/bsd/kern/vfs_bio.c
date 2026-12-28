@@ -452,6 +452,17 @@ getblkx(struct vnode* vp, daddr_t blkno, daddr_t dblkno, int size, int slpflag, 
 		}
 	} else if ((size_t)size == cBlockSize && vp->v_type != VREG) {
 		off_t cachedBlock = BLOCK_TO_SECTOR(fatVolume, dblkno);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (newBuf->b_data != NULL) {
+			// This buf is from one of the other two lists. It will point to the
+			// block cache instead.
+			free(newBuf->b_data, 0);
+			newBuf->b_data = NULL;
+			newBuf->b_bufsize = 0;
+		}
+		// SPDX-SnippetEnd
 		if (readOnly == true)
 			newBuf->b_data = (void*)block_cache_get(blockCache, cachedBlock);
 		else

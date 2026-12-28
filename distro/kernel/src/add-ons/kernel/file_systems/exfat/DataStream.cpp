@@ -90,7 +90,10 @@ DataStream::FindBlock(off_t pos, off_t& physical, off_t *_length, off_t maxRun)
 		if (fInode->RecallChain(clusterIndex, recalled, from))
 			cluster = recalled;
 		for (uint64 step = from; step < clusterIndex; step++) {
-			cluster_t next = fInode->NextCluster(cluster);
+			cluster_t next;
+			status_t status = fInode->NextCluster(cluster, next);
+			if (status != B_OK)
+				return status;
 			if (next < 2 || next > heap)
 				return B_BAD_DATA;
 			cluster = next;
@@ -124,9 +127,11 @@ DataStream::FindBlock(off_t pos, off_t& physical, off_t *_length, off_t maxRun)
 		cluster_t current = cluster;
 		for (uint64 covered = clusterIndex; run < limit && covered < lastIndex;
 				covered++) {
-			cluster_t next = fInode->NextCluster(current);
-			if (next != (cluster_t)(current + 1) || next < 2 || next > heap)
+			cluster_t next;
+			if (fInode->NextCluster(current, next) != B_OK
+				|| next != (cluster_t)(current + 1) || next > heap) {
 				break;
+			}
 			current = next;
 			run += (off_t)kClusterSize;
 		}

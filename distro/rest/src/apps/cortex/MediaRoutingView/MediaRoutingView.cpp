@@ -1478,6 +1478,17 @@ status_t MediaRoutingView::_addWireFor(
 {
 	D_METHOD(("MediaRoutingView::_addWireFor()\n"));
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// A program that starts to play gives two messages, B_MEDIA_NODE_CREATED
+	// and B_MEDIA_CONNECTION_MADE. When the node manager has seen both already,
+	// _addMissingWires() adds the wire on the first one.
+	MediaWire* known;
+	if (_findWireFor(connection.id(), &known) == B_OK)
+		return B_OK;
+// SPDX-SnippetEnd
+
 	MediaNodePanel *source, *destination;
 	if ((_findPanelFor(connection.sourceNode(), &source) == B_OK)
 	 && (_findPanelFor(connection.destinationNode(), &destination) == B_OK))

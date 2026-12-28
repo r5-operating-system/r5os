@@ -33,6 +33,8 @@ and UBSan and runs it:
   Last, writes into files and attributes that stop early, with and without an
   error (`bfs-short-writes.cpp`, put between BFS and the file cache by the
   linker): the contents and the size are compared, also after a new mount.
+  Attributes that are written in pieces, in the inode, out of it and with gaps,
+  have to come back whole (`run_bfs_attribute_pieces()`).
   The same for a file that is cut to nothing first, with and without a size
   index, for a rename that has to move an attribute, and for a file that
   `checkfs` removes. Nobody may cut or write a symlink itself, also when BFS gets
