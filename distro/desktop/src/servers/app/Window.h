@@ -168,12 +168,14 @@ public:
 									bool blended);
 			void				GetRealOutline(window_outline* outline,
 									const r5_scale_map& map);
-			void				SetCornerRadius(float radius);
+			// four radii, as window_corner::kind
+			void				SetCornerRadii(const float* radii);
+			void				GetFrameRadii(float* radii);
 			// the cut corners and the CPU rim of the outline now (empty
 			// for a square window), for a radius change (as ResizeBy())
 			void				GetOutlineCorners(BRegion* corners);
-			float				CornerRadius() const
-									{ return fCornerRadius; }
+			const float*		CornerRadii() const
+									{ return fCornerRadii; }
 			// The shadow a program asked for its own window
 			// (set_window_shadow(); 0: as the decorator gives it).
 			void				SetShadowKind(int32 kind)
@@ -491,8 +493,9 @@ protected:
 			bool				fDrawableWarned;
 			// M13 step 4: how far the outline was moved to the left and up
 			BPoint				fOutlinesShift;
-			// The radius a program asked for (set_window_corner_radius()).
-			float				fCornerRadius;
+			// The radii a program asked for (set_window_corner_radii()), as
+			// window_corner::kind
+			float				fCornerRadii[4];
 			int32				fShadowKind;
 			rgb_color			fEdgeColor;
 			float				fEdgeWidth;
