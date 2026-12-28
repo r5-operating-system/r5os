@@ -386,6 +386,13 @@ ExternalEventSource::ExternalEventSource(BMessenger& source,
 
 ExternalEventSource::~ExternalEventSource()
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The jobs wait for the event again (#5873).
+	for (int32 index = 0; index < fDestinations.CountItems(); index++)
+		Events::UnresolveExternalEvent(fDestinations.ItemAt(index));
+// SPDX-SnippetEnd
 }
 
 
