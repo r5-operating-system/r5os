@@ -1360,12 +1360,17 @@ def run_bfs_attribute_index_errors(binary: pathlib.Path, work: pathlib.Path,
             continue
         data = data[:at[0]] + new * 4 + data[at[0] + 4:]
     (work / image).write_bytes(data)
+    # A check that may not repair changes nothing: the next one finds the same.
     statuses: dict = {}
-    more, output = fssh_session(binary, work, env, "old-value-repair",
-        [("checkfs", None), ("quit", False)], image, statuses)
-    problems += more
-    if "2 entries have an old value of the attribute" not in output:
-        problems.append("the first check does not name them")
+    for log, command in (("look", "checkfs -c"), ("look-again", "checkfs -c"),
+            ("repair", "checkfs")):
+        more, output = fssh_session(binary, work, env, f"old-value-{log}",
+            [(command, None), ("quit", False)], image, statuses)
+        problems += more
+        if "2 entries have an old value of the attribute" not in output:
+            problems.append(f"{log}: the check does not name them")
+        if "not repaired" in output:
+            problems.append(f"{log}: the check speaks of a failed repair")
     asks = [("checkfs", False)]
     values = ("yyyyq", "qqqqq", "zzzzr", "rrrrr", "sssss")
     for value in values:

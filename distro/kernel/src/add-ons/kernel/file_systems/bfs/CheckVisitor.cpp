@@ -2528,7 +2528,8 @@ CheckVisitor::_CheckIndexEntries(index_check* check, Inode* indexInode,
 
 			if (hasOtherValue) {
 				changedCount++;
-				r5_add_changed_entry(check, key, keyLength, id);
+				if (repair)
+					r5_add_changed_entry(check, key, keyLength, id);
 				continue;
 			}
 
@@ -2873,12 +2874,13 @@ CheckVisitor::_AddMissingEntries(index_check* check)
 	a transaction of its own: before #6340 only a write at position 0 changed
 	the index, and before #6360 an error could leave the old value in it.
 	A node that is in the index with the right value as well only loses the
-	other entry.
+	other entry, and so does one that lost the attribute, or went away, by
+	another repair of this run.
 */
 void
 CheckVisitor::_ReplaceChangedEntries(index_check* check)
 {
-	if (check->changedCount == 0 || check->broken)
+	if (check->changedCount == 0 || check->broken || !_RepairAllowed())
 		return;
 	if (!check->idsComplete) {
 		FATAL(("index \"%s\": the old values are not replaced in this run\n",
@@ -2902,24 +2904,34 @@ CheckVisitor::_ReplaceChangedEntries(index_check* check)
 		Vnode vnode(GetVolume(), id);
 		Inode* inode;
 		status_t status = vnode.Get(&inode);
-		if (status == B_OK)
-			status = _IndexKeyOf(check, inode, key, &keyLength);
 		if (status == B_OK) {
+			if (inode->IsDeleted()) {
+				// Its entries go when the last user closes it.
+				continue;
+			}
+			status = _IndexKeyOf(check, inode, key, &keyLength);
+		} else if (r5_node_is_gone(status))
+			status = B_ENTRY_NOT_FOUND;
+		const bool hasValue = status == B_OK;
+		if (hasValue || status == B_ENTRY_NOT_FOUND) {
 			Transaction transaction(GetVolume(), indexInode->BlockNumber());
 			if (transaction.IsStarted()) {
 				indexInode->WriteLockInTransaction(transaction);
 				status = indexInode->Tree()->Remove(transaction, entry.key,
 					entry.length, id);
-				if (status == B_OK && !isIndexed) {
+				if (status == B_OK && hasValue && !isIndexed) {
 					status = indexInode->Tree()->Insert(transaction, key,
 						keyLength, id);
+				} else if (status == B_ENTRY_NOT_FOUND) {
+					// The old entry is gone already.
+					status = B_OK;
 				}
 			} else
 				status = B_NO_MEMORY;
 			if (status == B_OK)
 				status = transaction.Done();
 		}
-		if (status == B_OK && r5_add_id(check, id) != B_OK) {
+		if (status == B_OK && hasValue && r5_add_id(check, id) != B_OK) {
 			// The node could get a second entry.
 			failed += check->changedCount - i - 1;
 			if (failed > 0)
