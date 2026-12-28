@@ -459,4 +459,16 @@ struct VMCache *vm_cache_acquire_locked_page_cache(struct vm_page *page,
 #endif
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Pages that VMCache::Adopt() moved while they were written.
+struct VMMovedPage;
+
+VMCache* vm_cache_lock_moved_page(vm_page* page, VMCache* lockedCache,
+	VMMovedPage*& _entries);
+void vm_cache_release_moved_page(VMMovedPage* entries);
+// SPDX-SnippetEnd
+
+
 #endif	/* _KERNEL_VM_VM_CACHE_H */

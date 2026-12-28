@@ -240,12 +240,20 @@ public:
 	//! False when the cache removed the page while it was being written.
 	bool IsInCache() const { return fPage->busy_io; }
 	vm_page* Page() const { return fPage; }
+
+	//! After Done(), when no cache is locked anymore.
+	void ReleaseMovedCaches();
 	// SPDX-SnippetEnd
 
 private:
 	vm_page*			fPage;
 	struct VMCache*		fCache;
 	bool				fIsActive;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	VMMovedPage*		fMovedEntries;
+	// SPDX-SnippetEnd
 };
 
 
@@ -253,6 +261,11 @@ PageWriteWrapper::PageWriteWrapper()
 	:
 	fIsActive(false)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fMovedEntries = NULL;
+	// SPDX-SnippetEnd
 }
 
 
@@ -341,6 +354,20 @@ PageWriteWrapper::Done(status_t result, PageWriteResult& counts)
 {
 	if (!fIsActive)
 		panic("completing page write wrapper that is not active");
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// cut_area() can have moved the page to another cache meanwhile. Who waits
+	// for it does so there, and there it was removed.
+	VMCache* transferCache = fCache;
+	if (fCache->type == CACHE_TYPE_RAM) {
+		VMCache* movedCache = vm_cache_lock_moved_page(fPage, fCache,
+			fMovedEntries);
+		if (movedCache != NULL)
+			fCache = movedCache;
+	}
+	// SPDX-SnippetEnd
 
 	DEBUG_PAGE_ACCESS_START(fPage);
 
@@ -437,8 +464,26 @@ PageWriteWrapper::Done(status_t result, PageWriteResult& counts)
 		fCache->NotifyPageEvents(fPage, PAGE_EVENT_NOT_BUSY);
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fCache != transferCache)
+		fCache->Unlock();
+	// SPDX-SnippetEnd
 	fIsActive = false;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+PageWriteWrapper::ReleaseMovedCaches()
+{
+	vm_cache_release_moved_page(fMovedEntries);
+	fMovedEntries = NULL;
+}
+// SPDX-SnippetEnd
 
 
 /*!	The page's cache must be locked.
@@ -767,6 +812,13 @@ PageWriterRun::Finish(PageWriteResult& result)
 	}
 
 	ASSERT(wrapperIndex == fWrapperCount);
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	for (uint32 i = 0; i < fWrapperCount; i++)
+		fWrappers[i].ReleaseMovedCaches();
+	// SPDX-SnippetEnd
 
 	for (uint32 i = 0; fHoldsReferences && i < fTransferCount; i++) {
 		PageWriteTransfer& transfer = fTransfers[i];
