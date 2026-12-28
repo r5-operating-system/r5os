@@ -1964,7 +1964,6 @@ Inode::WriteAttribute(Transaction& transaction, const char* name, int32 type,
 				status = indexStatus;
 		}
 	}
-	// SPDX-SnippetEnd
 
 	if (attribute != NULL) {
 		if (status != B_OK && isWritten && (uint64)pos < (uint64)oldLength) {
