@@ -366,6 +366,11 @@ test_swap()
 	// used_pages is without the cached ones.
 	uint64 pages = info.max_pages - info.used_pages + kSwappedPages;
 	sChunkCount = pages / kChunkPages;
+	printf("info: %" B_PRIu64 " pages, %" B_PRIu64 " used, %" B_PRIu64
+		" cached, %" B_PRIu64 " of %" B_PRIu64 " swap pages free; asks for %"
+		B_PRIu64 "\n", info.max_pages, info.used_pages, info.cached_pages,
+		info.free_swap_pages, info.max_swap_pages, pages);
+	fflush(stdout);
 	sChunks = (uint8**)calloc(sChunkCount, sizeof(uint8*));
 	for (size_t i = 0; i < sChunkCount; i++) {
 		sChunks[i] = (uint8*)mmap(NULL, kChunkSize, PROT_READ | PROT_WRITE,
@@ -376,6 +381,10 @@ test_swap()
 		}
 		for (size_t page = 0; page < kChunkPages; page++)
 			*(uint64*)(sChunks[i] + page * B_PAGE_SIZE) = page_value(i, page);
+		if (i % (sChunkCount / 10) == 0) {
+			printf("info: filled %zu of %zu\n", i, sChunkCount);
+			fflush(stdout);
+		}
 	}
 	get_system_info(&info);
 	printf("info: %zu MB used, %llu MB of it swapped or more\n",

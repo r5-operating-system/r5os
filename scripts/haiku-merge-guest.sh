@@ -28,8 +28,11 @@ while IFS= read -r line; do say "$line"; done < "$out/notes.txt"
 # the desktop is there and has its memory
 sleep 20
 say "swap starts"
-"$T" swap > "$out/swap.txt" 2>&1 || failures=$((failures + 1))
-while IFS= read -r line; do say "$line"; done < "$out/swap.txt"
+"$T" swap 2>&1 | while IFS= read -r line; do
+	say "$line"
+	echo "$line" >> "$out/swap.txt"
+done
+grep -q "^FAIL" "$out/swap.txt" && failures=$((failures + 1))
 if [ $failures -eq 0 ] && grep -q "^0 failure" "$out/notes.txt" \
 	&& grep -q "^0 failure" "$out/swap.txt"; then
 	say "6329 PASS"
