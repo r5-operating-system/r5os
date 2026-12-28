@@ -109,9 +109,13 @@ dma_fence_array_enable_signaling(struct dma_fence *fence)
 	int i;
 
 	array = to_dma_fence_array(fence);
-	cb = array->callbacks;
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
 	if (array == NULL)
 		return (false);
+	cb = array->callbacks;
+/* SPDX-SnippetEnd */
 
 	for (i = 0; i < array->num_fences; i++) {
 		cb[i].array = array;

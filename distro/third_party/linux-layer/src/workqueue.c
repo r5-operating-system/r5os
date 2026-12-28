@@ -295,6 +295,7 @@ flush_work(struct work_struct *work)
 			&& !work_running(wq, work);
 		if (!idle)
 			waited = true;
+		// cppcheck-suppress constStatement ; the value of the ({ })
 		idle;
 	}));
 	return waited;

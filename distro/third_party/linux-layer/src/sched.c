@@ -729,6 +729,7 @@ kthread_flush_worker(struct kthread_worker *worker)
 		spin_lock(&worker->lock);
 		empty = list_empty(&worker->work_list) && worker->current_work == NULL;
 		spin_unlock(&worker->lock);
+		// cppcheck-suppress constStatement ; the value of the ({ })
 		empty;
 	}));
 }
