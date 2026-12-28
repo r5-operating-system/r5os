@@ -275,6 +275,163 @@ test_directory()
 }
 
 
+// A file that is made after the end of the folder was read is listed, wherever
+// that end is: also at the start of a block and of a new cluster.
+static void
+test_made_while_listing()
+{
+	memset(sDisk, 0, sizeof(sDisk));
+	sEntries = 0;
+	Volume volume;
+	memset(&volume.superBlock, 0, sizeof(volume.superBlock));
+	volume.superBlock.cluster_count = 250;
+	Inode directory;
+	directory.volume = &volume;
+	directory.first = kFirstCluster;
+	directory.size = 512;
+
+	DirectoryIterator iterator(&directory);
+	check(list(iterator, 512).size() == 2, "an empty folder");
+	for (int i = 0; i < 60; i++) {
+		const std::string name = "m" + std::to_string(i)
+			+ std::string((i * 7) % 50, 'x');
+		add_name(units(name));
+		while (directory.size < (off_t)sEntries * 32) {
+			const cluster_t last = kFirstCluster + directory.size / 512 - 1;
+			directory.chain[last] = last + 1;
+			directory.size += 512;
+		}
+		const std::vector<std::string> expected = { name };
+		check(list(iterator, 512) == expected, "a file made while listing");
+		check(list(iterator, 512).empty(), "and then the end again");
+	}
+}
+
+
+// A block that cannot be read once: the file is listed when it can be again.
+static void
+test_read_error()
+{
+	std::vector<std::string> expected = { "..", "." };
+	memset(sDisk, 0, sizeof(sDisk));
+	sEntries = 0;
+	for (int i = 0; i < 12; i++) {
+		const std::string name = "e" + std::to_string(i) + std::string(20, 'x');
+		add_name(units(name));
+		expected.push_back(name);
+	}
+	Volume volume;
+	memset(&volume.superBlock, 0, sizeof(volume.superBlock));
+	volume.superBlock.cluster_count = 250;
+	for (int bad = 1; bad < 4; bad++) {
+		Inode directory;
+		directory.volume = &volume;
+		directory.first = kFirstCluster;
+		directory.size = 4 * 512;
+		for (int i = 0; i < 3; i++)
+			directory.chain[kFirstCluster + i] = kFirstCluster + i + 1;
+		DirectoryIterator iterator(&directory);
+		// The chain is broken there: the same error as a bad block.
+		const cluster_t next = directory.chain[kFirstCluster + bad - 1];
+		directory.chain[kFirstCluster + bad - 1] = 1000;
+		std::vector<std::string> names;
+		bool failed = false;
+		while (names.size() < 100) {
+			char name[256];
+			size_t length = sizeof(name);
+			ino_t id;
+			const status_t status = iterator.GetNext(name, &length, &id);
+			if (status == B_ENTRY_NOT_FOUND)
+				break;
+			if (status == B_OK) {
+				names.push_back(name);
+				continue;
+			}
+			check(!failed, "one error");
+			failed = true;
+			directory.chain[kFirstCluster + bad - 1] = next;
+		}
+		check(failed && names == expected, "all files after a read error");
+	}
+}
+
+
+// A folder without a cluster, as other systems make it, gets its first file.
+static void
+test_no_cluster()
+{
+	memset(sDisk, 0, sizeof(sDisk));
+	sEntries = 0;
+	add_name(units("first"));
+	Volume volume;
+	memset(&volume.superBlock, 0, sizeof(volume.superBlock));
+	volume.superBlock.cluster_count = 250;
+	Inode directory;
+	directory.volume = &volume;
+	directory.first = 0;
+	directory.size = 0;
+	DirectoryIterator iterator(&directory);
+	char name[256];
+	ino_t id;
+	size_t length;
+	for (int i = 0; i < 2; i++) {
+		length = sizeof(name);
+		check(iterator.GetNext(name, &length, &id) == B_OK, "dots");
+	}
+	length = sizeof(name);
+	check(iterator.GetNext(name, &length, &id) == B_ENTRY_NOT_FOUND,
+		"nothing in it yet");
+	directory.first = kFirstCluster;
+	directory.size = 512;
+	length = sizeof(name);
+	check(iterator.GetNext(name, &length, &id) == B_OK
+		&& strcmp(name, "first") == 0, "the first file");
+}
+
+
+// What a power cut can leave: a set without its first or its last entries.
+static void
+test_cut_sets()
+{
+	const std::string longName(40, 'c');
+	for (int first = 0; first < 5; first++) {
+		for (int last = first + 1; last <= 5; last++) {
+			for (int gone = 0; gone < 2; gone++) {
+				memset(sDisk, 0, sizeof(sDisk));
+				sEntries = 0;
+				add_name(units("before"));
+				exfat_entry* set = (exfat_entry*)(sDisk) + sEntries;
+				add_name(units(longName));
+				for (int i = first; i < last; i++) {
+					// not in use, or of an older file
+					set[i].type = gone != 0 ? EXFAT_ENTRY_TYPE_FILENAME
+						: set[i].type & ~EXFAT_ENTRY_TYPE_IN_USE;
+				}
+				add_name(units("after"));
+
+				Volume volume;
+				memset(&volume.superBlock, 0, sizeof(volume.superBlock));
+				volume.superBlock.cluster_count = 250;
+				Inode directory;
+				directory.volume = &volume;
+				directory.first = kFirstCluster;
+				directory.size = 1024;
+				directory.chain[kFirstCluster] = kFirstCluster + 1;
+				DirectoryIterator iterator(&directory);
+				std::vector<std::string> expected = { "..", ".", "before",
+					"after" };
+				if (gone != 0 && first >= 2) {
+					// names that are still names
+					expected.insert(expected.begin() + 3, longName);
+				}
+				check(list(iterator, 512) == expected,
+					"the files around a set that is cut");
+			}
+		}
+	}
+}
+
+
 //	#pragma mark - file data
 
 
@@ -350,6 +507,10 @@ int
 main()
 {
 	test_directory();
+	test_made_while_listing();
+	test_cut_sets();
+	test_read_error();
+	test_no_cluster();
 	test_transfer();
 	if (sFailures != 0) {
 		fprintf(stderr, "exfat driver test: %d failures\n", sFailures);

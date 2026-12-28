@@ -23,7 +23,7 @@ public:
 
 	status_t	ClusterToBlock(cluster_t cluster, fsblock_t& block)
 				{
-					if (cluster < 2)
+					if (cluster < 2 || cluster >= superBlock.cluster_count + 2)
 						return B_BAD_VALUE;
 					block = cluster - 2;
 					return B_OK;
