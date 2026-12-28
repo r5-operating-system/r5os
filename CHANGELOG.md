@@ -12,6 +12,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-28 - Appsolutely: TowerUp 1.5
+
+**What changed.** TowerUp 1.5 takes the place of 1.1 (owner, 28 Dec 2026). It has 56 new rooms, an island and the desert to build on, settings, statistics, and assignments (r5-apps, pull request 11). The bar at the bottom follows the round corners of the window, its figures stand in columns, and the tab on it is the theme's own when R5 has `set_window_tab_button()` (r5-apps, pull request 12; #6313). A tower that 1.5 saved does not open in an older version. The store has a new picture.
+
+**Tested.** In QEMU, build 115: R5, R5 Modern and Classic (Haiku), light and dark, full screen, 150 %, English and Dutch, 18 points in a narrow window, and People with the keyboard. On build 114, which does not have the new call, the game starts and shows its own tab. The package was downloaded again after the upload and has the same sha256. **Not tested:** high contrast, a real GPU, and Alpha 1.
+
 ## 2026-12-28 - Media - a saved file is complete, and a track is read to its end (#6276, #6295, #6296)
 
 **Problem.** A saved sound or video missed its end. A FLAC file was not read to its end on a computer with more than one processor. A track without a usable format could crash a program, or spoil the file for the other tracks.
