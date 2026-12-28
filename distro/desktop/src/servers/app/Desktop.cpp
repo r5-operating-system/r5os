@@ -3304,6 +3304,12 @@ Desktop::SetFocusWindow(Window* nextFocus)
 		list = &fFocusList;
 	}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The window that has the focus goes away.
+	const bool closing = nextFocus == NULL && fFocus != NULL;
+// SPDX-SnippetEnd
 	if (nextFocus == NULL || hasModal || hasWindowScreen) {
 		nextFocus = list->LastWindow();
 
@@ -3311,10 +3317,29 @@ Desktop::SetFocusWindow(Window* nextFocus)
 			// If the last window having focus is a window that cannot make it
 			// to the front, we use that as the next focus
 			Window* lastFocus = fFocusList.LastWindow();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// Such a window gets the focus back from a window of its own
+			// program, as from an alert, and the desktop always does. A
+			// program that was started from the Deskbar menu gives it to the
+			// next ordinary window (#6121).
 			if (lastFocus != NULL && !lastFocus->SupportsFront()
-				&& _WindowCanHaveFocus(lastFocus)) {
+				&& _WindowCanHaveFocus(lastFocus)
+				&& (!closing || lastFocus->Feel() == kDesktopWindowFeel
+					|| lastFocus->ServerWindow()->ClientTeam()
+						== fFocus->ServerWindow()->ClientTeam())) {
 				nextFocus = lastFocus;
+			} else if (closing) {
+				Window* front = nextFocus;
+				while (front != NULL && (!front->SupportsFront()
+						|| !_WindowCanHaveFocus(front))) {
+					front = front->PreviousWindow(listIndex);
+				}
+				if (front != NULL)
+					nextFocus = front;
 			}
+// SPDX-SnippetEnd
 		}
 	}
 
