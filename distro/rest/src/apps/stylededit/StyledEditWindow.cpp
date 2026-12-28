@@ -93,6 +93,12 @@ StyledEditWindow::StyledEditWindow(BRect frame, int32 id, uint32 encoding)
 	SetTitle(untitled.String());
 	fSaveItem->SetEnabled(true);
 		// allow saving empty files
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// R5's tab is higher than the room above this place
+	MoveOnScreen(B_MOVE_IF_PARTIALLY_OFFSCREEN);
+	// SPDX-SnippetEnd
 	Show();
 }
 
@@ -106,6 +112,12 @@ StyledEditWindow::StyledEditWindow(BRect frame, entry_ref* ref, uint32 encoding)
 {
 	_InitWindow(encoding);
 	OpenFile(ref);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// R5's tab is higher than the room above this place
+	MoveOnScreen(B_MOVE_IF_PARTIALLY_OFFSCREEN);
+	// SPDX-SnippetEnd
 	Show();
 }
 
