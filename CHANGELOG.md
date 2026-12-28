@@ -22,7 +22,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **The time of pictures in an MPEG-2 file.** With the names of the colours the sequence header is longer. FFmpeg's MPEG writer then gives a packet the time of the wrong picture when that header is still in the packet before, and a picture came up to two pictures too early. In MPEG-1 and MPEG-2 the decoder no longer takes a time that is not after the last picture, and counts on by itself. `scripts/test-media-file.cpp` failed with the names of the colours alone and passes now, with FFmpeg 6.1.5 and 8.1.4. With files of 41 to 86 pictures (8.1.4), 24 of 736 results were wrong before and none after. Tested on the host only.
 
-**Tested.** Not yet in R5.
+**Tested.** In QEMU on images b117 and b118, without a GPU, with videos of eight pure colours: SD, HD, HD in the full range, and files that name BT.601, BT.709 or BT.2020. Every colour is within 4 of 255. After saving as MPEG-4, Motion JPEG and MPEG-1 it is the same. On build 115 the HD video was wrong. H.264, H.265 and VP9 files of 120 pictures gave all 120. Saving as VP8 or VP9 is not possible in this image. **Not tested in R5:** the time of the pictures in an MPEG file.
 
 ## 2026-12-28 - exFAT - damaged lengths, bad clusters and low memory no longer harm a disk
 
