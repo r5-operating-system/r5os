@@ -41,6 +41,8 @@ import threading
 import zipfile
 from pathlib import Path
 
+import package_links
+
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = Path(os.environ.get("USERPROFILE", str(Path.home()))) / ".r5-x1"
@@ -56,6 +58,9 @@ TMP = CONFIG / "tmp"
 WSL_TREE = "~/r5os"
 # R5_X1_CHANNEL moves the published builds elsewhere in WSL (tests).
 WSL_CHANNEL = os.environ.get("R5_X1_CHANNEL", WSL_TREE + "/x1-channel")
+WSL_PACKAGE_TOOL = (WSL_TREE
+    + "/haiku/generated.x86_64/objects/linux/x86_64/release/tools/package"
+    "/package")
 WSL_PACKAGES = (WSL_TREE
     + "/haiku/generated.x86_64/objects/haiku/x86_64/packaging/packages")
 WSL_VERSION_HEADER = WSL_TREE + "/haiku/headers/private/system/r5_os_version.h"
@@ -292,6 +297,7 @@ cd "$dir"
 echo "id $id"
 echo "version $version"
 for f in *.hpkg; do echo "pkg $(stat -c %s "$f") $(sha256sum "$f")"; done
+{package_links.script(WSL_PACKAGE_TOOL)}
 """
     lines = wsl(script).decode().splitlines()
     build_id = version = loader_sha = None
@@ -312,6 +318,12 @@ for f in *.hpkg; do echo "pkg $(stat -c %s "$f") $(sha256sum "$f")"; done
                     " only one build of a package")
             packages.append({"name": name, "file": file,
                 "size": int(size), "sha256": digest})
+    links = package_links.read(lines)
+    for package in packages:
+        info = links.get(package["file"])
+        if not info or not info["provides"]:
+            die(f"{package['file']} does not say what it provides")
+        package.update(info)
     if not build_id or not BUILD_ID.match(build_id) or not packages:
         die("the WSL tree gave no build number or no packages")
     if not loader_sha or not re.fullmatch(r"[0-9a-f]{64}", loader_sha):

@@ -184,6 +184,32 @@ PanelWindow::PanelWindow()
 	BAppearanceKit::set_window_corner_radius(<span class="k">this</span>, radius);
 }</pre>
 
+			<div class="member"><div class="sig">status_t set_window_corner_radii(BWindow* window, float leftTop, float rightTop, float leftBottom, float rightBottom);</div>
+				<p>As <code class="inline">set_window_corner_radius()</code>, with a radius for each corner. A radius
+				of 0 leaves that corner square. This is meant for a window that lies against the edge of another
+				window of the program, such as a bar on glass along the bottom.</p></div>
+
+			<div class="member"><div class="sig">status_t get_window_frame_radii(BWindow* window, float* leftTop, float* rightTop, float* leftBottom, float* rightBottom);</div>
+				<p>Gives the corners of the frame that the decorator draws round the window, in the units that
+				<code class="inline">set_window_corner_radii()</code> takes. They are 0 for a square frame and for a
+				window without a frame. A radius belongs to the outside of the frame, so take off the border for
+				something that lies inside it. A pointer may be <code class="inline">NULL</code>. Ask again when the
+				theme, the font or the look of the window changes, and when the window is activated: the user can
+				choose another decorator in Appearance, and no message tells the program.</p></div>
+
+<pre class="code"><span class="k">#include</span> &lt;WindowEffects.h&gt;
+
+<span class="k">void</span>
+GameWindow::RoundBar()
+{
+	<span class="k">float</span> left = 0;
+	<span class="k">float</span> right = 0;
+	BAppearanceKit::get_window_frame_radii(<span class="k">this</span>, NULL, NULL, &amp;left, &amp;right);
+	<span class="k">float</span> border = Frame().left - DecoratorFrame().left;
+	BAppearanceKit::set_window_corner_radii(fBar, 0, 0, std::max(0.0f, left - border),
+		std::max(0.0f, right - border));
+}</pre>
+
 			<div class="member"><div class="sig">status_t set_window_shadow(BWindow* window, enum window_shadow_kind kind);</div>
 				<p>Chooses the shadow of the program's own window. Shadows only show with the GPU.
 				<code class="inline">B_WINDOW_SHADOW_DEFAULT</code>, the default, leaves it to the decorator.

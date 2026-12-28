@@ -5,8 +5,8 @@
 # The FFmpeg add-on of the Media Kit on the host: the encoder with a buffer of
 # 3 MiB in one call (test-media-encoder.cpp), and files that are saved and read
 # back (test-media-file.cpp). It needs an FFmpeg for the host, version 6 or 8,
-# with the encoders aac, ac3, flac, pcm_f32le, pcm_s16le, mjpeg, mpeg1video and
-# mpeg2video. FFMPEG names the folder it is installed in; without it pkg-config
+# with the encoders aac, ac3, flac, pcm_f32le, pcm_s16le, mjpeg, mpeg1video,
+# mpeg2video and mpeg4. FFMPEG names the folder it is installed in; without it pkg-config
 # finds the one of the computer. HAIKU names a Haiku tree, for Utilities.h.
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
