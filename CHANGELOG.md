@@ -12,6 +12,21 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-28 - exFAT - a folder is listed to the end after a power cut, and new files show up
+
+**Problem (#6288).** Older faults, found by three reviews. A program that had read a folder to the end, and then read on after a file was made there, got an error and did not see the file. A new file can need entries in two blocks of the folder, and after a power cut the disk can have only one of them:
+
+- Only the second one: it stayed behind the end of the folder. A later file could bring it back. Listing the folder then stopped there, or an old file came back whose space could be of another file by now.
+- Only the first one: files made later opened by name but were not listed, and the folder could not be removed. At the end of the folder, the next new file made the whole disk read-only.
+
+`readdir()` asks for many names at a time. After a read error halfway, the names before it were lost to the program. Two threads that read one open folder could also use the same block at the same time and read outside it.
+
+**What changed.** `DirectoryIterator` stays at the end of the folder and reads that place again. It skips a set of entries that is damaged or not complete, and lists the files behind it. After a read error it starts again at the file it could not read, and `exfat_read_dir()` first gives the names it has. A folder without a cluster, as other systems make it, is empty and not damaged. `set_extent()` in `exfat_update.cpp` finds where a set that was cut off really ends; opening a file, making one and removing a folder use it, and a new file takes the place of such a set. `find_slot()` clears what is behind the end before a new set goes there, and flushes that first, again when the flush failed the last time. An open folder has a lock of its own.
+
+**Limits.** A damaged set in the middle of a folder is skipped, not repaired. The listing does not check the checksum of a set, so it can show a name that cannot be opened. A folder with such a set in two blocks cannot be removed: it can be a file with a new size of which only a part reached the disk. That can happen when a removed file and a new one use the same place and the power goes in between.
+
+**Tested.** On the host with blocks of 512 and 4096 bytes: 400 files made while the folder is listed, sets without their first, middle or last entries, a set with only its first block in the middle and at the end of a folder, an old file behind the end with a power cut before each flush (only with blocks of 512 bytes), a flush that fails, a read error in the middle of a set and in the middle of a large `readdir()`, a wrong count in a first entry, a folder without a cluster, and 40 rounds of random files with a random half of the blocks on the disk. These tests fail on the old code. The lock of an open folder has no test of its own.
+
 ## 2026-12-28 - Host tests - the tests side by side no longer hang
 
 **Problem.** One run on GitHub stood still for ten minutes and was stopped (#6278). One BFS test of 107 never gave an answer, and only Python was still running. Since #6282 a `multiprocessing.Pool` starts a process for each test. It does so from a thread of its own, while the main thread prints. A lock that is held at that moment stays locked in the new process. In a small program with the same calls the first new process hung.
@@ -75,6 +90,16 @@ Fixes part of [#6262](https://github.com/r5-operating-system/r5os/issues/6262).
 
 **Tested.** In QEMU, with TowerUp in full screen and "Move at the edge" on. The pointer lies still in the middle and a panel opens. Before: the game is told that the pointer is at 0, 0, and the view moves to the sky. After: the view stays, and it still moves when the pointer is really at the edge.
 
+## 2026-12-28 - exFAT - a new size or time cannot lose a new file
+
+**Problem ([#6215](https://github.com/r5-operating-system/r5os/issues/6215)).** On exFAT the name, size and place of a file are a set of entries with a checksum. The checksum is in the first entry, the size and the place are in the second. When the first entry was the last one of a block, a new size or time changed two blocks. The disk writes those in any order. With the stick pulled out in between, the checksum was wrong and the file could not be found any more.
+
+**What changed.** `find_slot()` no longer puts a set where its first two entries are in different blocks (`ends_block()`). What is behind those two only changes with the name, and a rename already gives such a set a new place (#6211). At most one entry of 32 bytes per block stays empty for this.
+
+**Limits.** A file that another system put on such a place keeps the old risk until it gets another name. A first version moved those files at the next change. The review showed that a program that listed the folder at that moment could miss files or see one twice, so that part is out. #6215 stays open for it. Because of the entry that stays empty, a new file with a long name can now and then need one more cluster for its folder.
+
+**Tested.** On the host. `exfat_host` changes the size of ten files in a folder of two blocks, and gives the disk each single block that was written, and all but that one. Every file is found every time; the version before this change loses one. The whole driver on a disk in memory (`vfs_test`), `driver_test` and `bounds_test` pass. `fsck.exfat` did not check the results this time. In QEMU, on a USB disk with blocks of 512 bytes and on one of 4096: 300 files with short and long names are made, all get another size and date, 50 are removed and one gets a longer name. After unmounting and mounting again every file is there with the same contents.
+
 ## 2026-12-28 - Searches - a program sees that a search failed
 
 **Problem ([#6257](https://github.com/r5-operating-system/r5os/issues/6257)).** When a disk error stops a search halfway, BFS returns the error since #6249. `BQuery::GetNextRef()` and `GetNextEntry()` turned it into `B_ENTRY_NOT_FOUND`, which is also the normal end. A program could not know that files were missing. The POP3 part of Mail is one that asks: it keeps a message on the server when it is not sure that it knows all mail on the computer.
@@ -84,21 +109,6 @@ Fixes part of [#6262](https://github.com/r5-operating-system/r5os/issues/6262).
 **Limits.** Tracker's Find window does not say yet that the answer is not complete. #6257 stays open for that.
 
 **Tested.** In QEMU searches by size and by name end as before, also one that finds nothing. The error itself was only read in the code: no disk error was made in QEMU.
-
-## 2026-12-28 - exFAT - a folder is listed to the end after a power cut, and new files show up
-
-**Problem (#6288).** Older faults, found by two reviews. A program that had read a folder to the end, and then read on after a file was made there, got an error and did not see the file. A new file can need entries in two blocks of the folder, and after a power cut the disk can have only one of them:
-
-- Only the second one: it stayed behind the end of the folder. A later file could bring it back. Listing the folder then stopped there, or an old file came back whose space could be of another file by now.
-- Only the first one: files made later opened by name but were not listed, and the folder could not be removed. At the end of the folder, the next new file made the whole disk read-only.
-
-Two threads that read one open folder could also use the same block at the same time and read outside it.
-
-**What changed.** `DirectoryIterator` stays at the end of the folder and reads that place again. It skips a set of entries that is damaged or not complete, and lists the files behind it. After a read error it starts again at the file it could not read. `set_extent()` in `exfat_update.cpp` finds where a set that was cut off really ends; opening a file, making one and removing a folder use it, and a new file takes the place of such a set. `find_slot()` clears what is behind the end before a new set goes there, and flushes that first, again when the flush failed the last time. An open folder has a lock of its own.
-
-**Limits.** A damaged set in the middle of a folder is skipped, not repaired. The listing does not check the checksum of a set, so it can show a name that cannot be opened.
-
-**Tested.** On the host with blocks of 512 and 4096 bytes: 400 files made while the folder is listed, sets without their first, middle or last entries, a set with only its first block in the middle and at the end of a folder, an old file behind the end with a power cut before each flush, a flush that fails, a read error in the middle of a set, and 40 rounds of random files with a random half of the blocks on the disk. These tests fail on the old code. The lock of an open folder has no test of its own.
 
 ## 2026-12-28 - Host tests - the file system tests run side by side
 
@@ -135,16 +145,6 @@ A report could also be lost without a close. While a key is held, the driver sto
 **Change.** The driver now does what `if_run.c`, its older relative, does in the same places: `usbd_transfer_unsetup()` at detach, one way out of a failed start, and an unlock on every way out of `mtw_parent()`. The file is now in `distro/kernel`.
 
 **Tested:** it compiles. Not tested with an adapter: there is none here.
-
-## 2026-12-28 - exFAT - a new size or time cannot lose a new file
-
-**Problem ([#6215](https://github.com/r5-operating-system/r5os/issues/6215)).** On exFAT the name, size and place of a file are a set of entries with a checksum. The checksum is in the first entry, the size and the place are in the second. When the first entry was the last one of a block, a new size or time changed two blocks. The disk writes those in any order. With the stick pulled out in between, the checksum was wrong and the file could not be found any more.
-
-**What changed.** `find_slot()` no longer puts a set where its first two entries are in different blocks (`ends_block()`). What is behind those two only changes with the name, and a rename already gives such a set a new place (#6211). At most one entry of 32 bytes per block stays empty for this.
-
-**Limits.** A file that another system put on such a place keeps the old risk until it gets another name. A first version moved those files at the next change. The review showed that a program that listed the folder at that moment could miss files or see one twice, so that part is out. #6215 stays open for it. Because of the entry that stays empty, a new file with a long name can now and then need one more cluster for its folder.
-
-**Tested.** On the host. `exfat_host` changes the size of ten files in a folder of two blocks, and gives the disk each single block that was written, and all but that one. Every file is found every time; the version before this change loses one. The whole driver on a disk in memory (`vfs_test`), `driver_test` and `bounds_test` pass. `fsck.exfat` did not check the results this time. In QEMU, on a USB disk with blocks of 512 bytes and on one of 4096: 300 files with short and long names are made, all get another size and date, 50 are removed and one gets a longer name. After unmounting and mounting again every file is there with the same contents.
 
 ## 2026-12-27 - ramfs - a write into shared memory is no longer lost
 

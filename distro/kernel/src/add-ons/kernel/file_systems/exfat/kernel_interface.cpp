@@ -770,6 +770,9 @@ exfat_read_dir(fs_volume *_volume, fs_vnode *_node, void *_cookie,
 		}
 
 		if (status != B_OK) {
+			// The names before it were read. The next call has the error.
+			if (count > 0)
+				break;
 			directory->ReadUnlock();
 			return status;
 		}

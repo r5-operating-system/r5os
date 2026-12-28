@@ -57,6 +57,7 @@ test_panic(const char* what)
 
 static std::vector<uint8> sDisk;
 static std::set<off_t> sBadSectors;
+static std::set<off_t> sUnreadable;
 static bool sPulled = false;
 static uint64 sBytesWritten = 0;
 static uint32 sBlockSize = 512;
@@ -107,6 +108,10 @@ disk_io(off_t at, void* buffer, size_t length, bool write)
 		sTime += sTimeToFail;
 		return B_IO_ERROR;
 	}
+	bad = sUnreadable.lower_bound(at / 512);
+	if (!write && bad != sUnreadable.end()
+		&& *bad < (off_t)(at + length + 511) / 512)
+		return B_IO_ERROR;
 	if (write) {
 		memcpy(sDisk.data() + at, buffer, length);
 		sBytesWritten += length;
@@ -3473,26 +3478,29 @@ static void
 test_clear_error()
 {
 	const int perBlock = sBlockSize / 32;
+	off_t first, second;
 	{
 		Folder root;
 		root.MakeFolder("d");
 		Folder folder(root, "d");
-		if (folder.Private()->Size() <= (off_t)sBlockSize) {
-			// A new cluster is cleared before it is part of the folder.
-			return;
-		}
 		fill_folder(folder, perBlock - 3);
+		// into the second block, which can be another cluster
+		folder.MakeFile("x1");
+		folder.MakeFile("x2");
+		first = folder_block(folder, 0);
+		second = folder_block(folder, perBlock);
 	}
 	check(sync_disk() == B_OK, "sync");
 	std::vector<uint8> before = sDisk;
-	off_t first, second;
+	// as if they were never made
+	memset(&before[(first + 1) * sBlockSize - 3 * 32], 0, 3 * 32);
+	memset(&before[second * sBlockSize], 0, 3 * 32);
+	cut_power(before, {});
 	{
 		Folder root;
 		Folder folder(root, "d");
 		folder.MakeFile("lost");
 		folder.MakeFile("ghost");
-		first = folder_block(folder, 0);
-		second = folder_block(folder, perBlock);
 	}
 	cut_power(before, { second });
 	{
@@ -3509,6 +3517,88 @@ test_clear_error()
 	Folder root;
 	Folder folder(root, "d");
 	check(folder.Has("new") && !folder.Has("ghost"), "no old file came back");
+}
+
+
+// One block cannot be read once. A program that goes on gets all the names, also
+// when it asks for many at a time, as readdir() does.
+static void
+test_read_many()
+{
+	{
+		Folder root;
+		root.MakeFolder("d");
+		Folder folder(root, "d");
+		fill_folder(folder, 3 * sBlockSize / 32);
+	}
+	check(sync_disk() == B_OK, "sync");
+	size_t expected;
+	off_t bad;
+	{
+		Folder root;
+		Folder folder(root, "d");
+		expected = list_folder(folder).size() + 2;
+		bad = folder_block(folder, sBlockSize / 32) * sBlockSize / 512;
+	}
+	cut_power(std::vector<uint8>(sDisk), {});
+	Folder root;
+	Folder folder(root, "d");
+	sUnreadable.insert(bad);
+	void* cookie;
+	fs_vnode* node = folder.Node();
+	node->ops->open_dir(&sVolume, node, &cookie);
+	size_t names = 0;
+	int errors = 0;
+	while (errors < 3) {
+		static uint64 buffer[8192];
+		uint32 count = 65535;
+		const status_t status = node->ops->read_dir(&sVolume, node, cookie,
+			(struct dirent*)buffer, sizeof(buffer), &count);
+		if (status != B_OK) {
+			errors++;
+			sUnreadable.clear();
+			continue;
+		}
+		if (count == 0)
+			break;
+		names += count;
+	}
+	node->ops->free_dir_cookie(&sVolume, node, cookie);
+	sUnreadable.clear();
+	check(errors == 1, "one error");
+	check(names == expected, "all the names");
+}
+
+
+// The count in the first entry of a file is wrong. The files behind it open.
+static void
+test_wrong_count()
+{
+	off_t block;
+	{
+		Folder root;
+		root.MakeFolder("d");
+		Folder folder(root, "d");
+		folder.MakeFile("a");
+		folder.MakeFile("b", "text");
+		block = folder_block(folder, 0);
+	}
+	check(sync_disk() == B_OK, "sync");
+	std::vector<uint8> disk = sDisk;
+	disk[block * sBlockSize + 1] = 8;
+	cut_power(disk, {});
+	Folder root;
+	{
+		Folder folder(root, "d");
+		check(list_folder(folder) == std::vector<std::string>(1, "b"),
+			"the file behind it is listed");
+		check(folder.ReadFile("b") == "text", "and opens");
+		check(folder.MakeFile("c") == B_OK, "a new file");
+		check(folder.Unlink("b") == B_OK && folder.Unlink("c") == B_OK,
+			"unlink");
+	}
+	check(root.RemoveFolder("d") == B_DIRECTORY_NOT_EMPTY,
+		"the damaged file is not thrown away");
 }
 
 
@@ -3634,6 +3724,8 @@ static const struct {
 	{ "first-half", test_first_half },
 	{ "only-half", test_only_half },
 	{ "clear-error", test_clear_error },
+	{ "read-many", test_read_many },
+	{ "wrong-count", test_wrong_count },
 	{ "random-cuts", test_random_cuts },
 };
 

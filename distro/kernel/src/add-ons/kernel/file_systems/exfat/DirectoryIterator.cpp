@@ -299,6 +299,8 @@ DirectoryIterator::_GetNext(uint16* utf16Name, size_t* _codeUnitCount,
 			"offset %" B_PRId64 "\n", fInode->Cluster(), fCurrent,
 			fCurrent->type, fOffset);
 		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
+		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
 		// After a power cut the disk can have one block of a set of entries and
@@ -441,8 +443,17 @@ DirectoryIterator::_NextEntry()
 		return B_ENTRY_NOT_FOUND;
 	// SPDX-SnippetEnd
 	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	// The limit of the chain is from RenkuOS 35f5845182.
+	if (fCluster == 0) {
+		// Other systems make a folder without a cluster. It gets one with its
+		// first file.
+		fCluster = fInode->StartCluster();
+		if (fCluster == 0)
+			return B_ENTRY_NOT_FOUND;
+	}
 	Volume* volume = fInode->GetVolume();
 	const uint32 perBlock = volume->EntriesPerBlock();
 	if (fCurrent == NULL || fOffset % perBlock == 0) {

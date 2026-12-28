@@ -356,6 +356,39 @@ test_read_error()
 }
 
 
+// A folder without a cluster, as other systems make it, gets its first file.
+static void
+test_no_cluster()
+{
+	memset(sDisk, 0, sizeof(sDisk));
+	sEntries = 0;
+	add_name(units("first"));
+	Volume volume;
+	memset(&volume.superBlock, 0, sizeof(volume.superBlock));
+	volume.superBlock.cluster_count = 250;
+	Inode directory;
+	directory.volume = &volume;
+	directory.first = 0;
+	directory.size = 0;
+	DirectoryIterator iterator(&directory);
+	char name[256];
+	ino_t id;
+	size_t length;
+	for (int i = 0; i < 2; i++) {
+		length = sizeof(name);
+		check(iterator.GetNext(name, &length, &id) == B_OK, "dots");
+	}
+	length = sizeof(name);
+	check(iterator.GetNext(name, &length, &id) == B_ENTRY_NOT_FOUND,
+		"nothing in it yet");
+	directory.first = kFirstCluster;
+	directory.size = 512;
+	length = sizeof(name);
+	check(iterator.GetNext(name, &length, &id) == B_OK
+		&& strcmp(name, "first") == 0, "the first file");
+}
+
+
 // What a power cut can leave: a set without its first or its last entries.
 static void
 test_cut_sets()
@@ -477,6 +510,7 @@ main()
 	test_made_while_listing();
 	test_cut_sets();
 	test_read_error();
+	test_no_cluster();
 	test_transfer();
 	if (sFailures != 0) {
 		fprintf(stderr, "exfat driver test: %d failures\n", sFailures);

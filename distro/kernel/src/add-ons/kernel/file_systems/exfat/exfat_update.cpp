@@ -1053,21 +1053,20 @@ dir_read_entry_seq(work* job, const exfat_node* directory, dir_cursor* cur,
 
 /*!	How many entries the set at \a index really has. After a power cut the disk
 	can have its first block and not the next one. Then it is no file, and it ends
-	where something else starts, as in DirectoryIterator. \a cursor may be NULL.
+	where something else starts, as in DirectoryIterator: \a _cut is true then. A
+	set in one block cannot be cut. When entries are missing there, something
+	else has damaged it. \a cursor may be NULL.
 */
 static status_t
 set_extent(work* job, const exfat_node* directory, dir_cursor* cursor,
-	uint32 index, const uint8* primary, uint32* _entries, bool* _whole)
+	uint32 index, const uint8* primary, uint32* _entries, bool* _cut)
 {
 	const uint8 kSecondary
 		= EXFAT_ENTRY_TYPE_IN_USE | EXFAT_ENTRY_TYPE_CATEGORY_SECONDARY;
 	const uint32 capacity = (uint32)(directory->data_length / 32);
 	const uint32 count = set_entries_of(primary);
 	*_entries = count;
-	*_whole = true;
-	if (index + count <= capacity
-		&& one_block(job->disk, (uint64)index * 32, count * 32))
-		return B_OK;
+	*_cut = false;
 	for (uint32 entry = 1; entry < count; entry++) {
 		uint8 bytes[32] = {};
 		if (index + entry < capacity) {
@@ -1079,7 +1078,7 @@ set_extent(work* job, const exfat_node* directory, dir_cursor* cursor,
 		}
 		if ((bytes[0] & kSecondary) != kSecondary) {
 			*_entries = entry;
-			*_whole = false;
+			*_cut = !one_block(job->disk, (uint64)index * 32, count * 32);
 			return B_OK;
 		}
 	}
@@ -1171,12 +1170,12 @@ find_slot(work* job, exfat_node* parent, exfat_node* directory, uint32 need,
 			return B_OK;
 		}
 		uint32 entries;
-		bool whole;
+		bool cut;
 		status = set_extent(job, directory, NULL, index, primary, &entries,
-			&whole);
+			&cut);
 		if (status != B_OK)
 			return status;
-		if (!whole && type == kTypeFile) {
+		if (cut && type == kTypeFile) {
 			// Nobody can open it. Its place is free.
 			status = mark_dirty(job);
 			if (status == B_OK)
@@ -1798,17 +1797,18 @@ lookup_units(work* job, const exfat_node* directory, const uint16* name,
 		if (primary[0] == 0)
 			return B_ENTRY_NOT_FOUND;
 		uint32 entries;
-		bool whole;
+		bool cut;
 		dir_cursor ahead = cur;
 		status = set_extent(job, directory, &ahead, index, primary, &entries,
-			&whole);
+			&cut);
 		if (status != B_OK)
 			return status;
 		if (ahead.cached_block != cur.cached_block) {
 			// job->block has another one now, but the cluster is still known.
 			cur.cached_block = ~(uint64)0;
 		}
-		if (primary[0] == kTypeFile && whole && entries >= 3) {
+		if (primary[0] == kTypeFile && entries >= 3
+			&& entries == set_entries_of(primary)) {
 			uint32 entryCluster = cur.cluster;
 			uint8 stream[32];
 			status = dir_read_entry_seq(job, directory, &cur, index + 1, stream);
@@ -2756,12 +2756,12 @@ directory_occupied(work* job, const exfat_node* directory)
 		if (primary[0] == 0)
 			return B_OK;
 		uint32 entries;
-		bool whole;
+		bool cut;
 		status = set_extent(job, directory, NULL, index, primary, &entries,
-			&whole);
+			&cut);
 		if (status != B_OK)
 			return status;
-		if (whole && primary[0] == kTypeFile)
+		if (!cut && primary[0] == kTypeFile)
 			return B_DIRECTORY_NOT_EMPTY;
 		index += entries - 1;
 	}
