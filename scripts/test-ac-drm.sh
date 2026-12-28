@@ -52,8 +52,9 @@ gcc -o /tmp/test-ac-drm \
 	/tmp/r5_translate.o /tmp/r5_translate_i915.o \
 	"$LIBDRM"/build-host/amdgpu/libdrm_amdgpu.so.1.134.0.p/*.o \
 	-lpthread -lm
-# A driver without the table of rings, one with only ring 0, and one with a
-# video ring. The library reads the table once, so each has its own run.
-for rings in 0 1 2; do
+# A driver without the table of rings, one with only ring 0, one with a video
+# ring, and one with a video ring that takes no jobs. The library reads the
+# table once, so each has its own run.
+for rings in 0 1 2 3; do
 	R5_TEST_RINGS=$rings /tmp/test-ac-drm
 done
