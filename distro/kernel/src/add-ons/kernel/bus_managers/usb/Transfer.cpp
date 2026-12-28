@@ -247,6 +247,15 @@ Transfer::SetCallback(usb_callback_func callback, void *cookie)
 void
 Transfer::Finished(uint32 status, size_t actualLength)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Nothing goes over a stalled endpoint until the stall is cleared, and that
+	// starts at 0 again. A driver can clear it with queue_request(), which does
+	// not know the endpoint.
+	if ((status_t)status == B_DEV_STALLED)
+		fPipe->SetDataToggle(false);
+	// SPDX-SnippetEnd
 	if (fCallback)
 		fCallback(fCallbackCookie, status, fBaseAddress,
 			fActualLength + actualLength);
