@@ -15,7 +15,7 @@ Read: NVIDIA's `open-gpu-kernel-modules` 570.144 and 621.73.07, `X547/nvidia-hai
 | Does it exist for Haiku? | **Yes,** `nvidia-haiku` (MIT). It shows the way, but its programs talk to NVIDIA's own calls, which R5 does not want (section 3) |
 | Does it stay native? | Yes, with the same shell and the same rules as for AMD and Intel (`GPU-LINUX-CORE.md`, section 3) |
 | Is it less work per card? | Yes. One firmware file serves a whole series, and the driver knows the cards |
-| What is in the way? | A computer to test on; the firmware's licence (section 5); Rust in the Mesa build (section 4) |
+| What is in the way? | A computer to test on; Rust in the Mesa build (section 4) |
 
 **Why not the same way as AMD and Intel?** AMD's and Intel's own open drivers are the ones in Linux: `amdgpu` and `i915` are maintained by the makers there. NVIDIA wrote its driver apart from Linux, with a thin Linux part around it. Linux's drivers for NVIDIA are no choice: 54 files of `nouveau` have no licence text, so the kernel's GPL holds, and the files looked at in the new `nova-core` are GPL-2.0.
 
@@ -105,9 +105,18 @@ The text (`LICENCE.nvidia` in `linux-firmware`), in short. This is a reading, no
 | The files stay unchanged, and the licence text goes with them | Can be done |
 | Only on NVIDIA's chips; no taking apart | Can be done. Programs of the kit must not look inside these files |
 
-`linux-firmware` is made for passing on, and Linux systems also carry parts and firmware that are not open source. By that measure R5 is no different. But it is the owner's risk, so **the owner decides, if needed with a lawyer.** Until then nothing of NVIDIA's firmware goes into an image or on a server.
+### Decided: fetched after a yes
 
-A road that is easier on the question and on the size: the firmware is not in the image. R5 sees the card, says what is needed, and fetches the package after a yes. It does not change what the licence asks.
+The owner, 28 Dec 2026: the firmware is not in the image. R5 sees the card, says what is needed, and fetches it after the person says yes.
+
+- **The question** is in R5's words: the name of the card, that NVIDIA's firmware is needed for fast graphics, the size, and a link to the licence. No is a good answer: R5 keeps drawing in software and does not ask again at every start.
+- **Proposed source: `linux-firmware` itself,** at a fixed commit. Then the person gets the file from there, and R5 passes nothing on. That leans on 2.1.1 (use by the one who downloads it), not only on 2.1.2.
+- **The check:** the SHA-256 is in the driver's table (`GPU-LINUX-CORE.md`, section 3, "Firmware"). A file that does not match is thrown away.
+- The licence text is stored beside the file, and is in License info.
+- Without a network the card stays on software drawing. Bringing the file on a stick is for later.
+- An R5 update that needs another version asks for it before the update, so that a computer does not lose its graphics.
+
+If R5 ever puts the files on its own server or in an image, 2.1.2 counts in full. Linux systems also carry parts and firmware that are not open source, so by that measure R5 is no different, but that step needs a new decision of the owner, if needed with a lawyer.
 
 **Size.** In `nvidia-haiku` the two files for 570.86.16 are 28 MB (Turing) and 63 MB (newer). That is a second reason to keep them out of the image.
 
@@ -123,7 +132,7 @@ Guesses, in AI sessions. Nobody here has built this.
 
 | Step | What | Passed when | Sessions | Needs a card |
 |---|---|---|---|---|
-| N0 | The licence question; the report of `docs/LICENSING.md` for NVIDIA's files, the firmware and Rust | The owner has answered | 1 | No |
+| N0 | The report of `docs/LICENSING.md` for NVIDIA's files, the firmware and Rust | The owner has seen it | 1 | No |
 | N1 | Core and layer build for R5; nothing left that stops the computer because it is not written | No GPL file, no unknown symbol, the layer's tests pass | 2 to 3 | No |
 | N2 | NVIDIA's part of the R5 DRM library, and NVK in the Mesa recipe | Host tests with recorded calls | 2 to 3 | No |
 | N3 | The card starts, one fence, then the shell | The self test; two programs kept apart; a hang repaired | 3 to 4 | **Yes** |
