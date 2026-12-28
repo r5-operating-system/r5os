@@ -20,7 +20,11 @@
 
 #include <Roster.h>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #include "DecoderPicture.h"
+// SPDX-SnippetEnd
 #include "MediaExtractor.h"
 #include "MediaWriter.h"
 #include "PluginManager.h"

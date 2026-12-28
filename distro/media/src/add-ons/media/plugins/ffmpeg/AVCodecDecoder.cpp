@@ -1537,9 +1537,9 @@ AVCodecDecoder::_DecodeNextVideoFrame()
 // SPDX-SnippetBegin
 // SPDX-License-Identifier: MIT
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	status_t receiveStatus = _ReceiveNextVideoFrame();
-	if (receiveStatus != B_OK)
-		return receiveStatus;
+	status_t error = _ReceiveNextVideoFrame();
+	if (error != B_OK)
+		return error;
 // SPDX-SnippetEnd
 
 #if DO_PROFILING
@@ -1564,12 +1564,7 @@ AVCodecDecoder::_DecodeNextVideoFrame()
 		profileCounter = 0;
 	}
 #endif
-
-// SPDX-SnippetBegin
-// SPDX-License-Identifier: MIT
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	return B_OK;
-// SPDX-SnippetEnd
+	return error;
 }
 
 
@@ -2257,12 +2252,12 @@ AVCodecDecoder::_UpdateMediaHeaderForVideoFrame()
 	\returns B_OK video frame successfully deinterlaced and color converted.
 	\returns B_NO_MEMORY Not enough memory available for correct operation.
 */
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 status_t
 AVCodecDecoder::_DeinterlaceAndColorConvertVideoFrame()
 {
-// SPDX-SnippetBegin
-// SPDX-License-Identifier: MIT
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	fFinishedPicture = _Deinterlace();
 
 	if (fDecodedData == NULL) {
@@ -2340,8 +2335,8 @@ AVCodecDecoder::_ConvertPicture(const AVFrame* picture, uint8_t* target,
 		picture->height, fPostProcessedDecodedPicture->data,
 		fPostProcessedDecodedPicture->linesize);
 	return B_OK;
-// SPDX-SnippetEnd
 }
+// SPDX-SnippetEnd
 
 
 /*! \brief Init the deinterlace filter graph.

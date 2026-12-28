@@ -304,8 +304,12 @@ VideoConsumer::SetTarget(VideoTarget* target)
 	if (fTarget)
 		fTarget->SetBitmap(NULL);
 	fTarget = target;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if (fTarget && fLastBufferIndex >= 0 && !fShowsPicture)
 		fTarget->SetBitmap(fBitmap[fLastBufferIndex]);
+	// SPDX-SnippetEnd
 	fTargetLock.Unlock();
 }
 
@@ -597,10 +601,14 @@ VideoConsumer::_HandleBuffer(BBuffer* buffer)
 		|| now < buffer->Header()->start_time + kMaxBufferLateness) {
 		// Only display the buffer if it's not too late, or if we are
 		// in B_OFFLINE run-mode.
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		if (!fOurBuffers && !isPicture) {
 			memcpy(fBitmap[index]->Bits(), buffer->Data(),
 				fBitmap[index]->BitsLength());
 		}
+		// SPDX-SnippetEnd
 		bigtime_t tooEarly = buffer->Header()->start_time - now;
 		if (tooEarly > 3000)
 			snooze(tooEarly);

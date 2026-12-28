@@ -27,6 +27,9 @@ enum {
 class SubtitleBitmap;
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 class VideoView : public BGraphicsKit::BVideoView, public VideoTarget {
 public:
 								VideoView(BRect frame, const char* name,
@@ -42,9 +45,6 @@ public:
 
 	// VideoTarget interface
 	virtual	void				SetBitmap(const BBitmap* bitmap);
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
 	virtual	int32				WantsPictures() const;
 	virtual	void				SetPicture(
 									const BGraphicsKit::BVideoPicture& picture);
@@ -56,7 +56,6 @@ protected:
 	virtual	status_t			DeviceConnected();
 
 public:
-	// SPDX-SnippetEnd
 
 	// VideoView
 			void				GetOverlayScaleLimits(float* minScale,
@@ -83,11 +82,7 @@ private:
 			void				_AdoptGlobalSettings();
 			void				_SetOverlayMode(bool overlayMode);
 			void				_LayoutSubtitle();
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
 			void				_ShowSubtitleOnCard();
-			// SPDX-SnippetEnd
 
 private:
 			BRect				fVideoFrame;
@@ -113,9 +108,6 @@ private:
 			bool				fUseBilinearScaling;
 			uint32				fSubtitlePlacement;
 
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
 			// The graphics card shows the video, see VideoView.cpp.
 			bool				fUseCard;
 			bool				fUseSoftware;
@@ -126,7 +118,7 @@ private:
 			BLocker				fSubtitleLock;
 									// The controller sets the text, the window
 									// the size.
-			// SPDX-SnippetEnd
 };
+// SPDX-SnippetEnd
 
 #endif // VIDEO_VIEW_H

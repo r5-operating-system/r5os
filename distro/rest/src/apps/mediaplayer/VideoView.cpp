@@ -71,6 +71,9 @@ get_card_settings(bool& useCard, bool& useSoftware)
 // SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 VideoView::VideoView(BRect frame, const char* name, uint32 resizeMask)
 	:
 	BVideoView(frame, name, resizeMask, B_WILL_DRAW | B_FULL_UPDATE_ON_RESIZE
@@ -94,14 +97,10 @@ VideoView::VideoView(BRect frame, const char* name, uint32 resizeMask)
 {
 	SetViewColor(B_TRANSPARENT_COLOR);
 	SetHighColor(0, 0, 0);
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
 	get_card_settings(fUseCard, fUseSoftware);
 	fOnCard = 0;
 	fDeviceCount = 0;
 	BVideoView::SetVideoFrame(fVideoFrame);
-	// SPDX-SnippetEnd
 
 	// create some hopefully sensible default overlay restrictions
 	// they will be adjusted when overlays are actually used
@@ -116,6 +115,7 @@ VideoView::VideoView(BRect frame, const char* name, uint32 resizeMask)
 //SetSubTitle("<b><i>This</i></b> is a <font color=\"#00ff00\">test</font>!"
 //	"\nWith a <i>short</i> line and a <b>long</b> line.");
 }
+// SPDX-SnippetEnd
 
 
 VideoView::~VideoView()
@@ -174,7 +174,11 @@ VideoView::MessageReceived(BMessage* message)
 			break;
 		}
 		default:
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			BVideoView::MessageReceived(message);
+			// SPDX-SnippetEnd
 	}
 }
 

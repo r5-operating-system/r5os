@@ -46,23 +46,19 @@ ProxyVideoSupplier::Format() const
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 status_t
 ProxyVideoSupplier::FillBuffer(int64 startFrame, void* buffer,
 	const media_raw_video_format& format, bool forceGeneration,
 	bool& wasCached)
 {
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
 	return _Fill(startFrame, buffer, &format, NULL, forceGeneration,
 		wasCached);
-	// SPDX-SnippetEnd
 }
 
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
 status_t
 ProxyVideoSupplier::FillPicture(int64 startFrame,
 	BGraphicsKit::BVideoPicture& picture, bool forceGeneration,
@@ -70,7 +66,6 @@ ProxyVideoSupplier::FillPicture(int64 startFrame,
 {
 	return _Fill(startFrame, NULL, NULL, &picture, forceGeneration, wasCached);
 }
-// SPDX-SnippetEnd
 
 
 /*!	What FillBuffer() did before R5 added pictures. Either into \a buffer or as
@@ -88,12 +83,8 @@ ProxyVideoSupplier::_Fill(int64 startFrame, void* buffer,
 	if (fSupplier == NULL)
 		return B_NO_INIT;
 
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
 	if (picture != NULL && !fHasPictures)
 		return B_NOT_SUPPORTED;
-	// SPDX-SnippetEnd
 	if (fHasLastFrame && fSupplier->CurrentFrame() == startFrame + 1) {
 		wasCached = true;
 		return B_OK;
@@ -128,11 +119,9 @@ ProxyVideoSupplier::_Fill(int64 startFrame, void* buffer,
 }
 
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
 status_t
-ProxyVideoSupplier::_Read(void* buffer, const media_raw_video_format* format,
+ProxyVideoSupplier::_Read(// SPDX-SnippetEnd
+void* buffer, const media_raw_video_format* format,
 	BGraphicsKit::BVideoPicture* picture, bool& wasCached)
 {
 	bigtime_t performanceTime = 0;
