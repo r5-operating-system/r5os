@@ -219,6 +219,19 @@
 					],
 				},
 				{
+					file: "graphics-kit.html",
+					label: "Graphics Kit",
+					items: [
+						["graphics-kit.html#BVulkanView", "BVulkanView"],
+						["graphics-kit.html#hooks", "The drawing thread"],
+						["graphics-kit.html#example", "Example"],
+						["graphics-kit.html#BGPUDevice", "BGPUDevice"],
+						["graphics-kit.html#queues", "Queues"],
+						["graphics-kit.html#features", "What is always there"],
+						["graphics-kit.html#lost", "A lost device"],
+					],
+				},
+				{
 					file: "icons-kit.html",
 					label: "Icons Kit",
 					items: [
@@ -572,6 +585,7 @@
 		{ name: "r5_admin_valid_real_name()", kind: "function", where: "Admin Kit", header: "<R5Admin.h>", lib: "libr5admin.so", href: "admin-kit.html#names", desc: "The one rule for an account's real name." },
 		{ name: "r5_admin_check_login_name()", kind: "function", where: "Admin Kit", header: "<R5Admin.h>", lib: "libr5admin.so", href: "admin-kit.html#names", desc: "The login-name rule with the reason a name is refused." },
 		{ name: "BFormattingConventions::CoerceFormatForClock()", kind: "method", where: "Haiku kits", header: "<FormattingConventions.h>", lib: "libbe.so", href: "haiku-additions.html#BFormattingConventions", desc: "Adjusts a time pattern to 12- or 24-hour preference." },
+		{ name: "BGPUDevice", kind: "class", where: "Graphics Kit", header: "<GPUDevice.h>", lib: "libr5graphics.so", href: "graphics-kit.html#BGPUDevice", desc: "The Vulkan device that all parts of a program share, with its queues and features." },
 		{ name: "BGameController", kind: "class", where: "Game Kit", header: "<GameController.h>", lib: "libr5game.so", href: "game-kit.html#controller", desc: "Reads game controller buttons, axes, battery, and rumble." },
 		{ name: "BGameControllerMotionView", kind: "class", where: "Game Kit", header: "<GameControllerMotionView.h>", lib: "libr5game.so", href: "game-kit.html#motion-view", desc: "Live view of controller gyro and accelerometer." },
 		{ name: "BGameControllerView", kind: "class", where: "Game Kit", header: "<GameControllerView.h>", lib: "libr5game.so", href: "game-kit.html#view", desc: "Live picture of a game controller with pressed inputs." },
@@ -580,6 +594,7 @@
 		{ name: "BHighScoreView", kind: "class", where: "Game Kit", header: "<HighScoreView.h>", lib: "libr5game.so", href: "game-kit.html#high-scores", desc: "BGameKit: an arcade-style high score list with name entry." },
 		{ name: "BPixelFont", kind: "class", where: "Game Kit", header: "<PixelFont.h>", lib: "libr5game.so", href: "game-kit.html#pixel-font", desc: "BGameKit: a 5 by 7 pixel font for scores and titles." },
 		{ name: "BPartyEffect", kind: "class", where: "Game Kit", header: "<PartyEffect.h>", lib: "libr5game.so", href: "game-kit.html#party", desc: "BGameKit: fireworks and confetti for a win." },
+		{ name: "BVulkanView", kind: "class", where: "Graphics Kit", header: "<VulkanView.h>", lib: "libr5graphics.so", href: "graphics-kit.html#BVulkanView", desc: "A view to draw in with Vulkan: device, swapchain, drawing thread and a new size." },
 		{ name: "BWaveEffect", kind: "class", where: "Game Kit", header: "<WaveEffect.h>", lib: "libr5game.so", href: "game-kit.html#wave", desc: "BGameKit: a game's pieces fly away in an R5 wave after a win." },
 		{ name: "BRumblePlayer", kind: "class", where: "Game Kit", header: "<RumblePlayer.h>", lib: "libr5game.so", href: "game-kit.html#rumble-player", desc: "BGameKit: plays rumble patterns on a controller from its own thread." },
 		{ name: "format_game_time()", kind: "function", where: "Game Kit", header: "<GameTime.h>", lib: "libr5game.so", href: "game-kit.html#game-time", desc: "BGameKit: seconds as a clock shows them, 4:07." },
