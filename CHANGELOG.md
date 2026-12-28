@@ -12,6 +12,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-28 - Apps - a window does not start above the screen (#6370)
+
+- **Problem:** StyledEdit opened its first window with the top of the tab above the edge of the screen. The place comes from Haiku (y 26), where the tab is lower. The tab of the theme R5 is 32 pixels high. GLTeapot (y 25) and FontDemo (y 30) did the same.
+- **What changed:** the three call `BWindow::MoveOnScreen()` before they show the window, as CharacterMap, ActivityMonitor and Terminal do. It asks for the size of the tab, so it is right in every theme. In StyledEdit this also counts for the place that a document remembers.
+- **Where:** `StyledEditWindow.cpp`, and copies of Haiku's `glteapot/TeapotApp.cpp` and `fontdemo/FontDemo.cpp`, in `distro/rest/src/apps`.
+- **Tested:** not yet.
+
 ## 2026-12-28 - bfs_shell: a part of a disk has its own size (#6234)
 
 **Problem ([#6234](https://github.com/r5-operating-system/r5os/issues/6234)).** `bfs_shell` can work on a part of a disk, with `--start-offset` and `--end-offset`. For an image file it knew the size of that part. For a real disk it used the size of the whole disk, so a new volume, or `resizefs`, could go past the end of the part.
