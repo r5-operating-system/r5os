@@ -12,6 +12,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-28 - Apps - a window does not start above the screen (#6370)
+
+- **Problem:** StyledEdit opened its first window with the top of the tab above the edge of the screen. The place comes from Haiku (y 26), where the tab is lower. The tab of the theme R5 is 32 pixels high. GLTeapot (y 25) and FontDemo (y 30) did the same.
+- **What changed:** the three call `BWindow::MoveOnScreen()` before they show the window, as CharacterMap, ActivityMonitor and Terminal do. It asks for the size of the tab, so it is right in every theme. In StyledEdit this also counts for the place that a document remembers.
+- **Where:** `StyledEditWindow.cpp`, and copies of Haiku's `glteapot/TeapotApp.cpp` and `fontdemo/FontDemo.cpp`, in `distro/rest/src/apps`.
+- **Tested:** in QEMU on build 120, theme R5: the three windows start at y 32, with the whole tab on the screen. Not tested with another theme, or with a document that remembers its place.
+
 ## 2026-12-28 - Haiku - the fixes of December, up to the 27th
 
 **What changed.** The `haiku/` tree goes from hrev60600 (`91410713bc3`) to Haiku's master of 27 December (`02bdb0f45ae`), 350 commits. Every fix that touches a file R5 keeps a copy of is ported into that copy by hand; without that it would never reach R5. That is 195 files in `distro/`. The list of what Haiku fixed is in #6325.
