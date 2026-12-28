@@ -286,9 +286,9 @@ typedef struct scsi_res_inquiry {
 
 enum scsi_peripheral_qualifier {
 	scsi_periph_qual_connected = 0,
-	scsi_periph_qual_not_connected = 2,
+	scsi_periph_qual_not_connected = 1,
 	scsi_periph_qual_not_connectable = 3
-	// value 1 is reserved, values of 4 and above are vendor-specific
+	// value 2 is reserved, values of 4 and above are vendor-specific
 };
 
 enum scsi_device_type {
@@ -820,6 +820,8 @@ typedef struct scsi_cmd_mode_sense_10 {
 
 // special mode page indicating to return all mode pages
 #define SCSI_MODEPAGE_ALL 0x3f
+
+#define SCSI_DEVICE_SPECIFIC_WRITE_PROTECT     0x80
 
 // header of mode data; followed by block descriptors and mode pages
 typedef struct scsi_mode_param_header_6 {

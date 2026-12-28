@@ -1027,7 +1027,7 @@ elantech_write_reg(elantech_cookie* cookie, uint8 reg, uint8 value)
 			if (ps2_dev_sliced_command(dev, ELANTECH_CMD_REGISTER_WRITE) != B_OK
 				|| ps2_dev_sliced_command(dev, reg) != B_OK
 				|| ps2_dev_sliced_command(dev, value) != B_OK
-				|| ps2_dev_command(dev, PS2_CMD_MOUSE_SET_SCALE11))
+				|| ps2_dev_command(dev, PS2_CMD_MOUSE_SET_SCALE11) != B_OK)
 				return B_ERROR;
 			break;
 		case 2:
@@ -1435,14 +1435,14 @@ elantech_close(void *_cookie)
 {
 	elantech_cookie *cookie = (elantech_cookie*)_cookie;
 
+	atomic_and(&cookie->dev->flags, ~PS2_FLAG_OPEN);
+	atomic_and(&cookie->dev->flags, ~PS2_FLAG_ENABLED);
+
 	ps2_dev_command_timeout(cookie->dev, PS2_CMD_DISABLE, NULL, 0, NULL, 0,
 		150000);
 
 	delete_packet_buffer(cookie->ring_buffer);
 	delete_sem(cookie->sem);
-
-	atomic_and(&cookie->dev->flags, ~PS2_FLAG_OPEN);
-	atomic_and(&cookie->dev->flags, ~PS2_FLAG_ENABLED);
 
 	// Reset the touchpad so it generate standard ps2 packets instead of
 	// extended ones. If not, BeOS is confused with such packets when rebooting
@@ -1470,7 +1470,7 @@ status_t
 elantech_ioctl(void *_cookie, uint32 op, void *buffer, size_t length)
 {
 	elantech_cookie *cookie = (elantech_cookie*)_cookie;
-	touchpad_read read;
+	touchpad_read read = {};
 	status_t status;
 
 	switch (op) {

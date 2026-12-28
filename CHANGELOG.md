@@ -12,6 +12,51 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-28 - Haiku - the fixes of December, up to the 27th
+
+**What changed.** The `haiku/` tree goes from hrev60600 (`91410713bc3`) to Haiku's master of 27 December (`02bdb0f45ae`), 350 commits. Every fix that touches a file R5 keeps a copy of is ported into that copy by hand; without that it would never reach R5. That is 195 files in `distro/`. The list of what Haiku fixed is in #6325.
+
+- **File systems:** BFS checks that an inode is the one that was asked for, keeps a tree node while a folder is read, and can move more than one small attribute out of the way. packagefs removes all nodes of a package that failed to load. The FUSE server (SMB, sshfs) uses plain read/write locks and gives a file system its own open handle back.
+- **Kernel:** fixes in the page writer, the block cache, user timers, signals, the scheduler, file descriptors and forced unmounts.
+- **Drivers:** xHCI, UHCI, USB disks, NVMe, SCSI, HD Audio, ACPI and the network drivers.
+- **Network:** an interface or a tunnel is taken down in the right order, and socket calls check their addresses.
+- **Kits, servers and applications:** see the pull request.
+
+**Where R5 keeps its own code.** Wi-Fi (`openbsd_wlan`, `iaxwifi200`), I2C HID and the GPIO module: Haiku now has its own versions, and choosing between them needs hardware (#6328). Haiku's four GPIO drivers are not in the image. R5 also keeps its rights on `/dev`, its rwlock, its `O_APPEND` and disk check in BFS, and refusing `O_TRUNC` on a read-only FAT file. Files on a share do not go through the file cache, which Haiku turned on again: saving over a file would have left it empty.
+
+**Faults in Haiku's new code that R5 repairs.** Three reviews of the merge found them. Haiku still has them on 27 December.
+
+- **Threads:** a thread that was never resumed has a new state, which signals did not know. A program with such a thread could not exit, and `kill_thread()` did nothing. It counts as suspended again, also in what `get_thread_info()` tells.
+- **Event queues:** closing a queue freed its valid events twice, and an object that went away at the wrong moment led to a NULL pointer, or to a one-shot event that was removed twice.
+- **Swap:** a page that was moved or taken away while it was written led to a NULL pointer, and the size of the swap space went wrong. A failed reservation leaked memory.
+- **Page faults:** the last reference to a cache was given up before its page was looked up again.
+- **Memory that is split while it is swapped** (#6343, #6347): `munmap()` of a piece in the middle moves the pages behind it to a new cache. The page writer told the old cache when it was done, so a program could wait for ever, and nothing kept the new cache while the disk still used the page. The new cache now stays until the write is over, and the page writer goes to the cache where the page is (`VMMovedPage`). Pages that are being read back are waited for before the split. Without that, a program could get a segmentation fault on memory that it has.
+- **runtime_loader:** a loop over the symbol table did not end when all buckets were empty.
+- **Timers:** `alarm(0)` said that a second was left after the alarm had gone off.
+- **First start:** when one package failed, the start counted as complete and the package was not tried again. The other packages are done now, and the next start tries it again.
+- **`BBufferIO::SetSize()`** could write past the end of the buffer, **`BNetBuffer::AppendMessage()`** always failed, **`BMimeType::SetTo()`** kept an old error, and **`BFont::GetStringWidths()`** used a value that was never set when the link to the app_server was broken.
+- **E-mail settings** had a German label in every language, and **PowerStatus** showed the current rate in mWh instead of mW.
+
+Haiku lets only uid 0 change the scheduler mode. R5 does not take that, because nobody at the desktop has uid 0 and ProcessController offers it.
+
+**Compatibility.** Haiku removed the copy constructors of `BSocket`, `BDatagramSocket`, `BSecureSocket` and `BProxySecureSocket`, and R5 follows. A program that copies such an object no longer compiles, and an old binary that does it does not start. Keep a pointer to the socket instead. Nothing in the image was found to use them.
+
+**Mistakes on the way.** The automatic merge gave no conflict in several files and was still wrong: a block marked as read twice, a cache made twice, clean-up code that could never run, a UHCI call done twice. They were found by reading the whole difference.
+
+**Tested.** GitHub compiles it, and the BFS, ext2, FAT and NTFS host tests pass. `scripts/test-kits-merge.sh` tests `BBufferIO`, `BNetBuffer` and `BMimeType`. `scripts/haiku-merge-guest.sh` tests the threads, event queues, timers and splitting of swapped memory in QEMU.
+
+In QEMU, on build 117 (`main` with this and #6332), two processors, no GPU:
+
+- `scripts/haiku-merge-guest.sh`: the threads, event queues and timers pass. In the swap part all 13621 pieces were cut out of memory that was being swapped, with 0 failures. Build 115, without these changes, passes the swap part too. So it does not show #6343 or #6347; those faults and their repair were only read in the code.
+- 6000 files made, half of them deleted and 1000 renamed, an attribute of 300 KB, `mimeset` on three file types, and `checkfs -c` on the running boot volume without errors.
+- A USB mouse and keyboard plugged in and out, HTTP and ping over virtio-net, NVMe with injected errors, and a disk that was forced off while programs waited for it.
+
+The swap part of the test first seemed to hang. That was the test: it counted the cached pages as free twice and asked for all memory and all swap space. It now asks for 64 MB more than is free and has a time limit.
+
+**Not tested.** Real hardware, one processor, a USB disk, sleep, a VPN tunnel and SMB. A lock order in `UserTimer.cpp` can still stop the system (#6351): a test stops build 117 in `TimeWarped()`. The repair is separate.
+
+**Later on 28 December.** Haiku's new size check in `AVCodecDecoder` stops a film whose picture size changes. Git merged it without a conflict. R5 scales such a picture, so the check is left out. On build 120, with the newest `main`, `scripts/haiku-merge-guest.sh` passes again: 11762 of 13633 pieces were cut out before the time was up, with 0 failures.
+
 ## 2026-12-28 - Launch daemon - a launch event reaches its jobs after its program restarts (#5873)
 
 **Problem ([#5873](https://github.com/r5-operating-system/r5os/issues/5873)).** When a program that registered a launch event stopped and registered it again, the jobs that wait for the event no longer got it. Haiku has the same fault. Found by reading the code.

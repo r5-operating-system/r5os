@@ -13,6 +13,11 @@
 #include <string>
 
 #include <Directory.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <package/CommitTransactionResult.h>
+// SPDX-SnippetEnd
 
 #include "FSTransaction.h"
 #include "FSUtils.h"
@@ -57,6 +62,14 @@ public:
 									{ return fCurrentPackage; }
 
 			VolumeState*		DetachVolumeState();
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// Not B_TRANSACTION_OK when the first boot processing of a package
+			// failed. The other packages are done, and nothing is reverted.
+			BPackageKit::BTransactionError FirstBootError() const
+									{ return fFirstBootError; }
+			// SPDX-SnippetEnd
 			bool				IsActiveVolumeState() const
 									{ return fVolumeStateIsActive; }
 
@@ -181,6 +194,11 @@ private:
 			// SPDX-SnippetEnd
 			node_ref			fTransactionDirectoryRef;
 			bool				fFirstBootProcessing;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			BPackageKit::BTransactionError fFirstBootError;
+			// SPDX-SnippetEnd
 			BDirectory			fWritableFilesDirectory;
 			StringSet			fAddedGroups;
 			StringSet			fAddedUsers;

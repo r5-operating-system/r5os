@@ -684,8 +684,11 @@ do_iterative_fd_io(int fd, io_request* request, iterative_io_get_vecs getVecs,
 	// SPDX-SnippetEnd
 
 	request->SetFinishedCallback(&do_iterative_fd_io_finish, iterationCookie);
-	descriptorPutter.Detach();
-		// From now on the descriptor is put by our finish callback.
+	// The iteration cookie needs a reference to the descriptor.
+	// (We can't give it ours, since if we hold the last one, it needs
+	// to stay valid until the I/O hook returns, which could be after
+	// the callback is invoked.)
+	inc_fd_ref_count(descriptor);
 
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 jmgasper
