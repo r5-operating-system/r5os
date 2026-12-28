@@ -1460,6 +1460,12 @@ check_both(int fd, fssh_off_t oldSize)
 			(long long)total);
 		return FSSH_B_BAD_DATA;
 	}
+	for (fssh_off_t i = 0; i < oldSize; i++) {
+		if (data[i] != 'O') {
+			printf("r5cut: what was in the file has changed\n");
+			return FSSH_B_BAD_DATA;
+		}
+	}
 	// A thread writes its pieces in order, so the next one is known.
 	int next[kThreads] = {};
 	for (fssh_size_t at = oldSize; at < total;) {

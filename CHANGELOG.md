@@ -16,9 +16,11 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Problem.** Two programs that write to the end of the same file at the same moment (`O_APPEND`, for example a log file) could get the same place in it. The second one then wrote over what the first had written. `bfs_write()` took the size of the file as the place before it had a lock. Fixes [#5927](https://github.com/r5-operating-system/r5os/issues/5927); Haiku has the same code.
 
-**What changed.** `Inode::WriteAt()` has a parameter for it, and takes the place when it has the locks that keep the size as it is (`fGapLock` and `fLock`).
+**What changed.** `Inode::WriteAt()` has a parameter for it, and takes the place when it has the locks that keep the size as it is (`fGapLock` and `fLock`). On a live DVD (write_overlay), `fcntl(F_SETFL, O_APPEND)` turned appending off where it had to turn it on.
 
-**Tested.** New part of the host tests: four threads write 60 pieces each to the end of one file, with real locks. On the old code 26742 of 82170 bytes were left. Now every piece is there once and in one part. FAT, ext2 and NTFS pass the same test without a change. All other BFS host tests pass.
+**Tested.** New part of the host tests: four threads write 60 pieces each to the end of one file, with real locks. On the old code 26742 of 82170 bytes were left. Now every piece is there once and in one part. FAT, ext2 and NTFS pass the same test without a change. All other BFS host tests pass. The independent review found no fault in it. It cut the file while the four threads were writing: before, that left zeros in the file 15 times out of 15, now never. The change for write_overlay was only read and compiled.
+
+**Limits.** Older, and in every file system: `writev()` writes its parts one by one, so parts of two programs can be mixed, and the position of the descriptor after an append can be behind what another program wrote ([#6290](https://github.com/r5-operating-system/r5os/issues/6290)).
 
 ## 2026-12-28 - Host tests - the tests side by side no longer hang
 

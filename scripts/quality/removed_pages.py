@@ -355,6 +355,8 @@ def run(host, build: pathlib.Path, name: str, cc: str, cxx: str, workers: int,
             if not said:
                 print(output.rstrip())
             result.fail(f"{label}: " + "; ".join(said or problems[:4]),
+                "a write at the end takes its place with the lock that keeps "
+                "the size (Inode::WriteAt() of BFS)" if how == "both" else
                 "after a file got shorter, wait for its old pages without "
                 "a lock that writing a page needs, and let nobody make it "
                 "longer before that (docs/KERNEL.md, \"Writes that "
