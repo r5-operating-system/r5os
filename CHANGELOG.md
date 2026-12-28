@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-28 - Mouse - R5 no longer forgets where a mouse that lies still is
+
+**Problem.** When the mouse has not moved for a moment, app_server sends `B_MOUSE_IDLE`. That message has no place in it. Since #6009 `EventDispatcher::_EventLoop()` read a place from it all the same, and `FindPoint()` sets the point to (0, 0) when there is none. app_server then had the pointer in the top left corner until the next move. When a window opened or closed in that time, the program under the pointer got a mouse move to that corner. The town in TowerUp jumped away in full screen for this reason.
+
+**What changed.** The place is only taken over when the message has one.
+
+**Found by** the work on TowerUp 1.5.
+
+**Tested.** @@QEMU@@
+
 ## 2026-12-28 - Host tests - the file system tests run side by side
 
 **Problem ([#6258](https://github.com/r5-operating-system/r5os/issues/6258)).** `scripts/quality/host-tests.py` ran the BFS and ext2 tests one after another, about 20 minutes on a computer with 12 threads.
