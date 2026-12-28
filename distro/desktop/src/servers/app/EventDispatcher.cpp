@@ -1013,7 +1013,10 @@ EventDispatcher::_EventLoop()
 				// A press or a release has its own place: with a tablet or a
 				// touch screen no move need come before it, and "screen_where"
 				// was that of the last move.
-				event->FindPoint("where", &fLastCursorPosition);
+				// B_MOUSE_IDLE has no place, and FindPoint() then gives (0, 0).
+				BPoint pressed;
+				if (event->FindPoint("where", &pressed) == B_OK)
+					fLastCursorPosition = pressed;
 				// SPDX-SnippetEnd
 
 				if (!fMouseFilter.IsSet())
