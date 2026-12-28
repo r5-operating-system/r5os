@@ -1128,6 +1128,171 @@ def run_bfs_initialize_small(binary: pathlib.Path, work: pathlib.Path,
             result.passed.append(f"bfs: {name}")
 
 
+def run_bfs_attribute_pieces(binary: pathlib.Path, work: pathlib.Path,
+        env: dict, result: Result) -> None:
+    """An attribute that is written in pieces keeps what it had (#6318): in the
+    inode, when it moves to a file of its own, and in that file. A small
+    attribute behind it in the inode stays as it is, also when a piece is so far
+    behind the start that there is no space for it."""
+    name = "attributes written in pieces"
+    print(f"== bfs: {name}")
+    image = "pieces.img"
+    shutil.copy2(work / "volume.img", work / image)
+    # (name, the pieces as position and length). An inode has 2048 bytes.
+    cases = [
+        ("appended by 100", [(i * 100, 100) for i in range(30)]),
+        ("appended by 5000", [(i * 5000, 5000) for i in range(6)]),
+        ("in the middle, inode", [(0, 300), (100, 20)]),
+        ("in the middle, file", [(0, 9000), (100, 20), (8000, 10)]),
+        ("grows out of the inode", [(0, 1000), (900, 3000)]),
+        ("gap in the inode", [(0, 50), (200, 50)]),
+        ("gap to a file", [(0, 100), (13000, 100)]),
+        ("first piece at 50", [(50, 100), (150, 100)]),
+        ("first piece at 3000", [(3000, 100), (3100, 100)]),
+        ("replaced by less", [(0, 300), (0, 20)]),
+        ("replaced by less, from a file", [(0, 9000), (0, 20)]),
+    ]
+    commands = []
+    again = []
+    checks = []
+    for index, (label, pieces) in enumerate(cases):
+        path = f"/myfs/pieces{index}"
+        want = b""
+        for number, (pos, length) in enumerate(pieces):
+            letter = chr(ord("a") + number % 26)
+            commands.append((f"r5write {path} R5:data {letter} {pos} {length} "
+                "all 0", False))
+            piece = letter.encode() * length
+            if pos == 0:
+                # A write at the start replaces the attribute.
+                want = piece
+            else:
+                want = want[:pos] + bytes(max(0, pos - len(want))) + piece \
+                    + want[pos + length:]
+            if number == 0:
+                commands.append((f"r5write {path} R5:next N 0 40 all 0", False))
+        for step, target in (("now", commands), ("again", again)):
+            for attribute, contents in (("data", want), ("next", b"N" * 40)):
+                back = f"pieces-{index}-{attribute}-{step}.bin"
+                (work / back).unlink(missing_ok=True)
+                target.append((f"r5read {path} R5:{attribute} {back}", False))
+                checks.append((f"{label}, {attribute}, {step}", work / back,
+                    contents))
+    # Behind 4 GiB there is no space, and the inode is not the place for it:
+    # the position must not lose its high bits.
+    far = 1 << 32
+    for index, before in enumerate((b"", b"o" * 100)):
+        path = f"/myfs/far{index}"
+        commands.append((f"r5write {path} R5:next N 0 40 all 0", False))
+        if before:
+            commands.append((f"r5write {path} R5:data o 0 {len(before)} all 0",
+                False))
+        for pos in (far, far + 50, (1 << 63) - 200):
+            commands.append((f"r5write {path} R5:data x {pos} 10 all 0", True))
+        for step, target in (("now", commands), ("again", again)):
+            for attribute, contents in (("data", before), ("next", b"N" * 40)):
+                if not contents:
+                    continue
+                back = f"pieces-far{index}-{attribute}-{step}.bin"
+                (work / back).unlink(missing_ok=True)
+                target.append((f"r5read {path} R5:{attribute} {back}", False))
+                checks.append((f"behind 4 GiB, {attribute}, {step}",
+                    work / back, contents))
+    end = [("sync", False), ("checkfs", False), ("quit", False)]
+    problems, output = fssh_session(binary, work, env, "pieces",
+        commands + end, image)
+    more, output2 = fssh_session(binary, work, env, "pieces-again",
+        again + end, image)
+    problems += more
+    for label, path, want in checks:
+        got = path.read_bytes() if path.is_file() else None
+        if got is None:
+            problems.append(f"{label}: cannot be read")
+        elif got != want:
+            wrong = next((i for i, (a, b) in enumerate(zip(got, want))
+                if a != b), min(len(got), len(want)))
+            problems.append(f"{label}: {len(got)} bytes of {len(want)}, wrong "
+                f"from {wrong} on")
+    problems += checkfs_damage(output + output2, 2)
+    if problems:
+        print("   " + "\n   ".join(problems))
+        result.fail(f"bfs: {name}: " + "; ".join(problems[:8]),
+            "look at Inode::WriteAttribute() and Inode::_AddSmallData() in "
+            "bfs/Inode.cpp; the files and logs start with pieces")
+    else:
+        result.passed.append(f"bfs: {name}")
+
+
+def run_bfs_attribute_search(binary: pathlib.Path, work: pathlib.Path,
+        env: dict, result: Result) -> None:
+    """A search finds a file by what an attribute has after a part of it was
+    written, and not by what it had before (#6340)."""
+    name = "searches after a part of an attribute was written"
+    print(f"== bfs: {name}")
+    image = "attribute-search.img"
+    shutil.copy2(work / "volume.img", work / image)
+    # (name, the pieces as letter, position and length, whether the inode is
+    # full, what finds the file, what does not)
+    cases = [
+        ("in the middle", [("a", 0, 4), ("b", 2, 1)], False, "aaba", "aaaa"),
+        ("longer", [("a", 0, 4), ("b", 4, 2)], False, "aaaabb", "aaaa"),
+        ("over the end", [("a", 0, 4), ("b", 3, 3)], False, "aaabbb", "aaaa"),
+        ("in a file", [("a", 0, 9000), ("b", 3, 1)], False, "aaaba*", "aaaa*"),
+        ("moves to a file", [("a", 0, 1000), ("b", 3, 3000)], False, "aaabb*",
+            "aaaa*"),
+        ("behind the key", [("a", 0, 9000), ("b", 300, 1)], False, "aaaa*",
+            "*b*"),
+        ("replaced by less", [("a", 0, 9), ("b", 0, 3)], False, "bbb", "a*"),
+        ("replaced by less, from a file", [("a", 0, 9000), ("b", 0, 3)], False,
+            "bbb", "a*"),
+        # It stays in its file, and so does what is behind the new part.
+        ("the start of a file", [("a", 0, 40), ("b", 0, 30)], True,
+            "b" * 30 + "a" * 10, "a*"),
+    ]
+    commands = [("mkindex -t string R5:searched", False)]
+    questions = []
+    for index, (label, pieces, full, finds, misses) in enumerate(cases):
+        path = f"/myfs/searched{index}"
+        if full:
+            commands += [(f"r5write {path} R5:fill{size} f 0 {size} all 0",
+                False) for size in (1700, 40, 30, 20, 10, 5, 2, 1)]
+        commands += [(f"r5write {path} R5:searched {letter} {pos} {length} "
+            "all 0", False) for letter, pos, length in pieces]
+        questions += [(label, path, f"R5:searched=={finds}", True),
+            (label, path, f"R5:searched=={misses}", False)]
+    # Without an index the type counts, and a program that opened the attribute
+    # does not name it.
+    path = "/myfs/typed"
+    commands += [(f"r5write {path} R5:typed a 0 4 all 0", False),
+        (f"r5write {path} R5:typed b 2 1 all 0", False)]
+    questions += [("the type stays", path,
+        f'((name=="typed")&&(R5:typed=="{value}"))', found)
+        for value, found in (("aaba", True), ("aaaa", False))]
+    asks = []
+    for number, (_, _, query, _) in enumerate(questions):
+        asks += [(f"r5say case {number}.", False), (f"query {query}", False)]
+    end = [("r5say case end.", False), ("checkfs", False), ("quit", False)]
+    problems = []
+    # From the live volume, and after mounting it again.
+    for step, first in (("now", commands), ("again", [])):
+        more, output = fssh_session(binary, work, env, f"searched-{step}",
+            first + asks + end, image)
+        problems += more + checkfs_damage(output, 1)
+        for number, (label, path, query, found) in enumerate(questions):
+            answer = output.partition(f"case {number}.\n")[2]
+            answer = answer.partition("case ")[0]
+            files = re.findall(r"^\s*(/myfs/\S+)\s*$", answer, re.M)
+            if (path in files) != found:
+                problems.append(f"{label}, {step}: {query} finds {files}")
+    if problems:
+        print("   " + "\n   ".join(problems))
+        result.fail(f"bfs: {name}: " + "; ".join(problems[:8]),
+            "look at the end of Inode::WriteAttribute() in bfs/Inode.cpp; the "
+            "logs start with searched")
+    else:
+        result.passed.append(f"bfs: {name}")
+
+
 def run_bfs_short_writes(binary: pathlib.Path, work: pathlib.Path,
         env: dict, result: Result) -> None:
     """A write that stops early keeps what the file had, and nothing more: no
@@ -2153,7 +2318,9 @@ def bfs_parts(binary: pathlib.Path, build: pathlib.Path, cc: str, cxx: str,
     parts = removed_pages.parts(host, build, cc, cxx, max(workers // 4, 2))
     parts += [(test.__name__, functools.partial(test, binary)) for test in (
         run_bfs_repairs, run_bfs_write_faults, run_bfs_removed_inodes,
-        run_bfs_short_writes, run_bfs_cut_and_stopped, run_bfs_no_memory,
+        run_bfs_short_writes, run_bfs_attribute_pieces,
+        run_bfs_attribute_search,
+        run_bfs_cut_and_stopped, run_bfs_no_memory,
         run_bfs_two_conditions, run_bfs_two_names, run_bfs_no_block,
         run_bfs_links, run_bfs_reserved_blocks, run_bfs_index_taken_back,
         run_bfs_index_errors, run_bfs_initialize_error,

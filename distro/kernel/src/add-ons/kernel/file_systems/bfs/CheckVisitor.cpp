@@ -2066,9 +2066,9 @@ CheckVisitor::_FindIndexCheck(const char* name)
 	Returns B_ENTRY_NOT_FOUND when the node does not belong in that index, and
 	another error when that cannot be told.
 	For an attribute this is the first MAX_INDEX_KEY_LENGTH bytes of its
-	data. Inode::WriteAttribute() only indexes a write at position 0, with
-	the bytes of that write, so an attribute changed later at another
-	position can hold other bytes than its key: the callers allow for that.
+	data. Before #6340 Inode::WriteAttribute() only indexed a write at
+	position 0, so on an older volume an attribute can hold other bytes than
+	its key: the callers allow for that.
 */
 status_t
 CheckVisitor::_IndexKeyOf(index_check* check, Inode* inode, uint8* key,
@@ -2126,7 +2126,7 @@ CheckVisitor::_IndexKeyOf(index_check* check, Inode* inode, uint8* key,
 	if (length == 0 || (check->keySize != 0 && length < check->keySize))
 		return B_ENTRY_NOT_FOUND;
 	// A number that was made longer later (a write past its first bytes)
-	// was indexed by the write at position 0: its first keySize bytes.
+	// is in the index with its first keySize bytes.
 	if (check->keySize != 0)
 		length = check->keySize;
 
@@ -2451,10 +2451,9 @@ CheckVisitor::_CheckIndexEntries(index_check* check, Inode* indexInode,
 					// stale
 				} else if (check->attribute) {
 					// An attribute index entry stays valid while the node has
-					// the attribute, not empty: its key is what the last write
-					// at position 0 wrote, and the data may have changed
-					// since, in size too (a number written at position 0 and
-					// then extended).
+					// the attribute, not empty: before #6340 only a write at
+					// position 0 changed its key, so on an older volume the
+					// data can be another by now.
 					uint8 byte;
 					size_t length = 1;
 					status_t readStatus = inode->ReadAttribute(check->name,
@@ -2580,9 +2579,9 @@ CheckVisitor::_CheckIndexEntries(index_check* check, Inode* indexInode,
 
 /*!	A node must be in every index it belongs in, under its own key. A missing
 	entry is reported and, with repair, noted for _AddMissingEntries().
-	Only name, size and last_modified are looked at: Inode::WriteAttribute()
-	indexes an attribute only on a write at position 0, so an attribute that
-	was only ever written elsewhere has no entry on a healthy volume.
+	Only name, size and last_modified are looked at: before #6340 an attribute
+	was only indexed by a write at position 0, so on an older volume it can be
+	missing without damage.
 */
 status_t
 CheckVisitor::_CheckIndexMembership(Inode* inode)
