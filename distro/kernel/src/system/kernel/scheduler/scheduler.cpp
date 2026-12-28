@@ -1232,9 +1232,12 @@ _user_estimate_max_scheduling_latency(thread_id id)
 status_t
 _user_set_scheduler_mode(int32 mode)
 {
-	if (geteuid() != 0)
-		return B_NOT_ALLOWED;
-
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// (Haiku lets only uid 0 do this. The person at an R5 desktop is not
+	// uid 0, and ProcessController has it in its menu.)
+	// SPDX-SnippetEnd
 	scheduler_mode schedulerMode = static_cast<scheduler_mode>(mode);
 	status_t error = scheduler_set_operation_mode(schedulerMode);
 	if (error == B_OK)

@@ -412,32 +412,61 @@ public:
 	{
 	}
 
-	void SetTo(vm_page* page, swap_addr_t slotIndex)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The caller has a reference to the cache for this.
+	void SetTo(VMAnonymousCache* cache, vm_page* page, swap_addr_t slotIndex)
 	{
+		fCache = cache;
 		fPage = page;
 		fSlotIndex = slotIndex;
 	}
+	// SPDX-SnippetEnd
 
 	virtual void IOFinished(status_t status, bool partialTransfer,
 		generic_size_t bytesTransferred)
 	{
-		VMCache* _cache = vm_cache_acquire_locked_page_cache(fPage, false);
-		VMAnonymousCache* cache = dynamic_cast<VMAnonymousCache*>(_cache);
-
-		if (status == B_OK) {
-			cache->_SwapBlockBuild(fPage->cache_offset, fSlotIndex, 1);
-		} else {
-			swap_slot_dealloc(fSlotIndex, 1);
-			cache->fAllocatedSwapSize -= B_PAGE_SIZE;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// cut_area() can have moved the page to another cache, or taken it out
+		// of its cache, while it was written. The slot is counted in the cache
+		// that the page was in then.
+		VMCache* pageCache = vm_cache_acquire_locked_page_cache(fPage, false);
+		VMAnonymousCache* cache = dynamic_cast<VMAnonymousCache*>(pageCache);
+		const bool isUsed = cache != NULL && status == B_OK;
+		const bool hasMoved = isUsed && cache != fCache;
+		if (hasMoved) {
+			cache->fAllocatedSwapSize += B_PAGE_SIZE;
+			cache->fReservedSwapSize += B_PAGE_SIZE;
 		}
+		if (isUsed)
+			cache->_SwapBlockBuild(fPage->cache_offset, fSlotIndex, 1);
+		if (pageCache != NULL)
+			pageCache->ReleaseRefAndUnlock();
 
-		cache->ReleaseRefAndUnlock();
+		if (!isUsed)
+			swap_slot_dealloc(fSlotIndex, 1);
+
+		fCache->Lock();
+		if (!isUsed || hasMoved)
+			fCache->fAllocatedSwapSize -= B_PAGE_SIZE;
+		if (hasMoved)
+			fCache->fReservedSwapSize -= B_PAGE_SIZE;
+		fCache->ReleaseRefAndUnlock();
+		// SPDX-SnippetEnd
 
 		fNextCallback->IOFinished(status, partialTransfer, bytesTransferred);
 		delete this;
 	}
 
 private:
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	VMAnonymousCache*	fCache;
+	// SPDX-SnippetEnd
 	vm_page*			fPage;
 	swap_addr_t			fSlotIndex;
 };
@@ -996,20 +1025,41 @@ VMAnonymousCache::WriteAsync(off_t offset, const generic_io_vec* vecs,
 		}
 
 		AutoLocker<VMCache> locker(this);
-		if ((fAllocatedSwapSize + B_PAGE_SIZE) > fReservedSwapSize) {
-			if (swap_space_reserve(B_PAGE_SIZE) != B_PAGE_SIZE) {
-				callback->IOFinished(B_ERROR, true, 0);
-				return B_ERROR;
-			}
-			fReservedSwapSize += B_PAGE_SIZE;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		vm_page* page = pages.Lookup(pageIndex);
+		if (page != NULL && (flags & B_PHYSICAL_IO_REQUEST) != 0
+			&& page->physical_page_number != vecs[0].base / B_PAGE_SIZE) {
+			page = NULL;
 		}
+		bool hasSpace = page != NULL;
+			// else it was moved or taken out since the caller looked
+		if (hasSpace && (fAllocatedSwapSize + B_PAGE_SIZE) > fReservedSwapSize) {
+			hasSpace = swap_space_reserve(B_PAGE_SIZE) == B_PAGE_SIZE;
+			if (hasSpace)
+				fReservedSwapSize += B_PAGE_SIZE;
+		}
+		if (!hasSpace) {
+			locker.Unlock();
+			delete writeCallback;
+			callback->IOFinished(B_ERROR, true, 0);
+			return B_ERROR;
+		}
+		// SPDX-SnippetEnd
 
 		fAllocatedSwapSize += B_PAGE_SIZE;
 		slotIndex = swap_slot_alloc(1);
 
 		// We store the page itself, not this VMAnonymousCache, as the page
 		// could be moved to another cache while being written.
-		writeCallback->SetTo(pages.Lookup(pageIndex), slotIndex);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// This cache is needed as well, for the size of its swap space.
+		AcquireRefLocked();
+		writeCallback->SetTo(this, page, slotIndex);
+		// SPDX-SnippetEnd
 		callback = writeCallback;
 	}
 

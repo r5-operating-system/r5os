@@ -160,8 +160,13 @@ EventQueue::~EventQueue()
 		_DeselectEvent(event);
 
 		eventsLock.Lock();
-		if ((event->events & B_EVENT_INVALID) != 0)
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// (an invalid event has left the tree already, see _Notify())
+		if ((event->events & B_EVENT_INVALID) == 0)
 			fEventTree.Remove(event);
+		// SPDX-SnippetEnd
 		if ((event->events & B_EVENT_QUEUED) != 0)
 			fEventList.Remove(event);
 
@@ -461,7 +466,15 @@ EventQueue::_DequeueEvents(event_wait_info* infos, int numInfos)
 			if (status == B_OK) {
 				// Is the event still queued?
 				event = _GetEventLocked(tmp.object, tmp.type);
-				ASSERT(event != NULL);
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				if (event == NULL) {
+					// The object went away in between. The event is in the
+					// list as an invalid one.
+					continue;
+				}
+				// SPDX-SnippetEnd
 
 				events = atomic_get(&event->events);
 				if ((events & B_EVENT_QUEUED) == 0)

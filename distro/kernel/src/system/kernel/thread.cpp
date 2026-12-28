@@ -3505,6 +3505,14 @@ fill_thread_info(Thread *thread, thread_info *info, size_t size)
 	} else
 		info->state = (thread_state)thread->state;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// (the state of a new thread is not one that programs know)
+	if (thread->state == THREAD_STATE_BIRTH)
+		info->state = B_THREAD_SUSPENDED;
+	// SPDX-SnippetEnd
+
 	info->priority = thread->priority;
 	info->stack_base = (void *)thread->user_stack_base;
 	info->stack_end = (void *)(thread->user_stack_base
