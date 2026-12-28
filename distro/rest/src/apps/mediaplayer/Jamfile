@@ -5,6 +5,17 @@ UsePublicHeaders [ FDirName be_apps Tracker ] ;
 UsePrivateHeaders interface shared ;
 UseLibraryHeaders agg ;
 
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# The Vulkan headers of the Graphics Kit, as in Doubles, for what includes
+# VideoView.h.
+ObjectC++Flags Controller.cpp MainWin.cpp VideoView.cpp :
+	-DVK_USE_PLATFORM_VIEW_RFIVE
+	-I$(HOME)/r5os/mesa-build/vulkan-headers-r5/install/include
+	;
+# SPDX-SnippetEnd
+
 local architectureObject ;
 for architectureObject in [ MultiArchSubDirSetup ] {
 	on $(architectureObject) {
@@ -128,6 +139,8 @@ for architectureObject in [ MultiArchSubDirSetup ] {
 			  libr5power.so
 			  # the screen without the Deskbar's strip, for the video size
 			  libr5ui.so
+			  # the graphics card shows the video (BGraphicsKit::BVideoView)
+			  libr5graphics.so
 			  # SPDX-SnippetEnd
 			: MediaPlayer.rdef
 		;

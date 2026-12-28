@@ -12,6 +12,53 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-28 - Media: MediaPlayer shows video without the extra copy, step A7 (off by default)
+
+**What changed.** MediaPlayer can give the picture of the decoder to the graphics card, which makes the colours and the size. A picture that the card decoded stays there. This works for every video, also one that the processor decodes (owner, 28 Dec 2026). It is off. The line `show true` in `Media/video_decoding` in the person's settings folder turns it on (`docs/FFMPEG.md`).
+
+- **Graphics Kit.** The new classes `BVideoPicture` and `BVideoView` in `libr5graphics.so`. Other programs can use them. `BMediaTrack::Perform()` passes the question to the decoder; `libmedia` has no new symbol.
+- **One device.** The FFmpeg add-on now decodes on the device of `BGPUDevice`, not on one of its own.
+- **MediaPlayer** keeps its timing: a frame still travels in a media buffer, and only its pixels do not. Without a supported card, or when the card fails, it goes back to bitmaps and shows the same frame again, also while the film is paused.
+- **MPEG files.** FFmpeg writes MPEG-1 and MPEG-2 files in which a packet has the time of the wrong picture, when the sequence header of a picture ended up in the packet before. That picture and those after it came up to two pictures too early. The decoder now sees that the time goes back and counts on from the last picture. The test found this after the encoder began to name its colours (#6312), because that makes the header longer.
+
+**Limits.** The full-screen controls over the video, and the subtitle on a real screen, still have to be looked at. The kernel part of this step, so that a picture does not wait for the decoding of a later one, is a change of its own.
+
+**Tested on the host.** With FFmpeg 6.1.5 and 8.1.4, address and undefined behaviour sanitizers on: 342 kinds of pixels and colours against libswscale (at most 3 of 255 off) and against the BT.709 formula (at most 1), decoding on Lavapipe, a lost device after 0, 1, 2 and 5 frames, MediaPlayer's switch between pictures and bitmaps, and MPEG files of 41 to 86 pictures. The kit test also with the thread sanitizer. MediaPlayer, the add-on and the libraries compile with the R5 cross compiler.
+
+**Not tested.** Nothing of this has run in R5, in QEMU or on a graphics card.
+
+## 2026-12-28 - Graphics Kit: `BVulkanView` and `BGPUDevice` (#6265)
+
+- **Problem:** WavePebble 3D, Doubles (with Memory and Sudoku) and VulkanTeapot each have their own code to find a GPU, make a device and a swapchain, follow the size of the window and stop. None of them goes on after a lost device. A video player needs one device for the decoder and the window (`docs/design/VIDEO-DECODE.md`).
+- **What changed:** The new library `libr5graphics.so` (MIT, both images) has `BGPUDevice`, the program's shared Vulkan device, and `BVulkanView`, a view with its own drawing thread. A lost device gives a new one, three lost ones in ten seconds give Lavapipe. `VulkanTeapot --window` draws with it and prints the same lines as before. Design: `docs/design/GRAPHICS-KIT.md`; calls: `docs/LIBR5.md`, "Graphics Kit"; R5Book: `graphics-kit.html`.
+- **Limits:** The `vulkanteapot` package is not rebuilt, so the installed VulkanTeapot is still the old one until `scripts/build-vkcube.sh` has run. On the copy path the driver can skip a frame when the window is busy, and a program that draws once can miss it (#6316). The other programs move to the kit later.
+- **Tested:** `scripts/test-vulkan-view.sh` runs the real library on Lavapipe on a Linux host, with stand-ins for `libbe` and the R5 surface: frames, a new size, hidden and minimised, present modes, several views, lost devices (also when only a hook of one view sees it), a GPU that cannot present, no Vulkan, errors, semaphores, queues, and 140 windows that close at any moment. VulkanTeapot goes on when the device is lost in any of the Vulkan calls it makes. It passes with ASan and UBSan, and with TSan (without what TSan reports inside Lavapipe, which is not built for it). The library and VulkanTeapot compile for R5. Not tested: an image, R5 itself, and a real GPU.
+
+## 2026-12-28 - Appsolutely: TowerUp stays at 1.1 for now
+
+**What changed.** TowerUp 1.5 (#6330) is taken out of the store list again, before the server published it. The owner decided on 28 Dec 2026 that 1.5 and 1.6 are not released on their own. TowerUp 1.7 will have everything in them.
+
+**Tested.** The package list, the store list and the picture are the same as before #6330.
+
+## 2026-12-28 - Media: video on the graphics card, step A5 (off by default)
+
+The FFmpeg add-on can let the graphics card decode H.264, H.265, VP9 and AV1 through FFmpeg's Vulkan decoder (`docs/design/VIDEO-DECODE.md`, step A5). It is off. The file `Media/video_decoding` in the person's settings folder turns it on, with `hardware true`; `docs/FFMPEG.md` has the test settings. No R5 driver offers video decoding yet, so on a computer it changes nothing today.
+
+- **One Vulkan device per program**, made for the first video that could use it and gone with the last one. The picture is copied to memory of the processor and converted as before, so applications see no difference.
+- **When the card fails**, the software codec gets the packets since the last key frame again and leaves out the pictures that the application already has. At most 64 MiB or 2048 packets are kept. With more than that, the picture stays until the next key frame.
+- **A new size halfway (#6307).** The application made its bitmap for the first size. With a larger picture Haiku's code copied more into that bitmap than fits: the test with the old decoder writes 240 KiB into a buffer of 60 KiB. A damaged or hostile file could use that. Later pictures are now made to fit, with black at two sides when the shape differs.
+- **Interlaced video.** The deinterlace filter gives nothing for the first picture, and its result was not looked at. The picture is now shown as it is.
+- **Tested on the host** with FFmpeg 6.1.5 and 8.1.4, address and undefined behaviour sanitizers on. H.264, H.265 and VP9 files of 1080p, made videos and seeks give the same pictures and times as the processor alone, with a failure at the first, a middle and the last picture. The set of 25 damaged files passes: the same pictures with one thread for the three with wrong bits. With eight threads FFmpeg's own repair of a damaged part differs from run to run. FFV1 through Vulkan on Lavapipe, with 8.1.4, gives the same pictures as the processor, also after a failure and a seek.
+- **A second track in the same decoder** starts without the packets that were kept of the first one. The first version of this change did not do that, and could show pictures of the first track. Chunks that come one by one (`BMediaBufferDecoder`) go on after an end, also after the card has failed. Both have a test that fails without the repair.
+- **Not tested:** a video engine, and anything in R5 itself. The add-on compiles and links with the R5 cross compiler against both FFmpegs.
+- **Found on the way:** FFmpeg 8.1.4 decodes FFV1 with its Golomb coder wrongly through Vulkan on Lavapipe, also without the add-on. FFV1 is only used with a test setting.
+
+## 2026-12-28 - Appsolutely: TowerUp 1.5
+
+**What changed.** TowerUp 1.5 takes the place of 1.1 (owner, 28 Dec 2026). It has 56 new rooms, an island and the desert to build on, settings, statistics, and assignments (r5-apps, pull request 11). The bar at the bottom follows the round corners of the window, its figures stand in columns, and the tab on it is the theme's own when R5 has `set_window_tab_button()` (r5-apps, pull request 12; #6313). A tower that 1.5 saved does not open in an older version. The store has a new picture.
+
+**Tested.** In QEMU, build 115: R5, R5 Modern and Classic (Haiku), light and dark, full screen, 150 %, English and Dutch, 18 points in a narrow window, and People with the keyboard. On build 114, which does not have the new call, the game starts and shows its own tab. The package was downloaded again after the upload and has the same sha256. **Not tested:** high contrast, a real GPU, and Alpha 1.
+
 ## 2026-12-28 - Media - HD video has the right colours (#6312)
 
 **Problem ([#6312](https://github.com/r5-operating-system/r5os/issues/6312)).** Video was converted with the colour matrix of SD video (BT.601), whatever the file said. HD video is normally BT.709 and many 4K files are BT.2020, so reds and greens were a little off. Haiku has the same fault. Saving had it too: an HD video was written with BT.601 and the file did not say so, and other players show such a file with the wrong colours.

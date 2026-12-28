@@ -16,21 +16,22 @@
 #include <string.h>
 #include <sys/types.h>
 
+#include <map>
 #include <string>
 
 extern "C" {
 	#include "avcodec.h"
 }
 
+#include "GraphicsHostKit.h"
+
+// as in the private headers of the Media Kit
+namespace BPrivate { namespace media {} }
+using namespace BPrivate::media;
+
 typedef int16_t int16;
-typedef int32_t int32;
-typedef int64_t int64;
-typedef uint8_t uint8;
 typedef uint16_t uint16;
-typedef uint32_t uint32;
-typedef int32 status_t;
-typedef int64 bigtime_t;
-typedef uint32 color_space;
+typedef uintptr_t addr_t;
 
 #define B_PRId32		PRId32
 #define B_PRIu32		PRIu32
@@ -44,19 +45,10 @@ typedef uint32 color_space;
 #define max_c(a, b)		((a) > (b) ? (a) : (b))
 
 enum {
-	B_OK = 0,
-	B_ERROR = -1,
-	B_NO_MEMORY = -2,
-	B_BAD_VALUE = -3,
-	B_NO_INIT = -4,
-	B_NOT_SUPPORTED = -5,
 	B_BAD_DATA = -6,
 	B_MEDIA_BAD_FORMAT = -7,
-	B_NOT_ALLOWED = -8,
 	B_LAST_BUFFER_ERROR = -9
 };
-
-enum { B_NO_COLOR_SPACE, B_RGB32 = 8 };
 
 enum media_type {
 	B_MEDIA_RAW_AUDIO = 1,
@@ -236,14 +228,6 @@ get_system_info(system_info* info)
 }
 
 
-inline void
-debugger(const char* message)
-{
-	fprintf(stderr, "debugger: %s\n", message);
-	abort();
-}
-
-
 inline status_t
 get_pixel_size_for(color_space, size_t* _chunk, size_t* _alignment, size_t* _pixels)
 {
@@ -268,14 +252,47 @@ struct BString : std::string {
 };
 
 
-struct BLocker {
-	BLocker(const char*) {}
+// The settings file of the video decoder. The test fills this in.
+extern std::map<std::string, std::string> gHostSettings;
+
+enum { B_USER_SETTINGS_DIRECTORY };
+
+struct BPath {
+	const char* Path() const { return ""; }
+	status_t Append(const char*) { return B_OK; }
 };
 
-struct BAutolock {
-	BAutolock(BLocker&) {}
-	BAutolock(BLocker*) {}
-};
+inline status_t
+find_directory(int, BPath*)
+{
+	return B_OK;
+}
+
+inline void*
+load_driver_settings(const char*)
+{
+	return gHostSettings.empty() ? NULL : &gHostSettings;
+}
+
+inline status_t
+unload_driver_settings(void*)
+{
+	return B_OK;
+}
+
+inline const char*
+get_driver_parameter(void*, const char* name, const char* unknown, const char*)
+{
+	auto found = gHostSettings.find(name);
+	return found == gHostSettings.end() ? unknown : found->second.c_str();
+}
+
+inline bool
+get_driver_boolean_parameter(void*, const char* name, bool unknown, bool)
+{
+	auto found = gHostSettings.find(name);
+	return found == gHostSettings.end() ? unknown : found->second == "true";
+}
 
 
 class BDataIO {
@@ -324,9 +341,17 @@ public:
 	virtual	status_t			Decode(void* buffer, int64* _frameCount,
 									media_header* header,
 									media_decode_info* info) = 0;
+	virtual	status_t			Perform(perform_code, void*) { return B_OK; }
 
 			status_t			GetNextChunk(const void** _chunk, size_t* _size,
 									media_header* header);
+};
+
+// What BVideoPicture calls.
+class BMediaTrack {
+public:
+	virtual						~BMediaTrack() {}
+	virtual	status_t			Perform(int32 selector, void* data) = 0;
 };
 
 class Writer {

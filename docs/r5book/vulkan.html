@@ -205,6 +205,8 @@ SDL_Vulkan_CreateSurface(window, instance, NULL, &amp;surface);</pre>
 
 		<section class="entry" id="porting">
 			<div class="entry-header"><h2 class="plain">Porting a program</h2></div>
+			<p>A new program for R5 does not need this extension itself. <a href="graphics-kit.html">BVulkanView</a>
+			makes the surface and the swapchain, and the program draws.</p>
 			<p>A ported program creates a <code class="inline">BWindow</code> and a <code class="inline">BView</code>,
 			then calls <code class="inline">vkCreateViewSurfaceRFIVE</code> where it would create a Metal or Wayland
 			surface on other systems. <code class="inline">vkcube</code> from Vulkan-Tools and VulkanTeapot work that

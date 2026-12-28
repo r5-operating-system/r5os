@@ -24,6 +24,7 @@ Open `index.html` directly in a browser. The book is static HTML with one styles
 | `appearance-effects.html` | `libr5ui.so`: `r5_screen_draw()`, `r5_avatar_draw()`, and `WindowEffects.h` | `distro/ui/R5UI.h`, `distro/ui/WindowEffects.h` |
 | `bluetooth-kit.html` | `libr5bt.so`: `BluetoothView`, `BluetoothController`, `BluetoothState`, switch, `RemoteDevice`, HID, LE, audio | `distro/bluetooth/lib/R5Bluetooth.h`, `docs/LIBR5.md`, `docs/BLUETOOTH.md` |
 | `game-kit.html` | `libr5game.so`: `BGameController`, `BGameControllerView`, `PictureBitmap()`, rumble, triggers, motion; in `BGameKit` `BHighScoreList`, `BHighScoreView`, `BPixelFont`, `BPartyEffect`, `BWaveEffect`, `BRumblePlayer`, `format_game_time()` | `distro/game/lib/*.h`, `docs/LIBR5.md`, `docs/GAME-CONTROLLERS.md` |
+| `graphics-kit.html` | `libr5graphics.so`: `BVulkanView`, `BGPUDevice`, the hooks, queues, what is always there, a lost device | `distro/graphics/lib/*.h`, `docs/LIBR5.md`, `docs/design/GRAPHICS-KIT.md` |
 | `icons-kit.html` | `libr5icons.so`: predefined icons, icon bitmaps, icon buttons, line glyphs | `distro/icons/R5Icons.h`, `docs/ICONS.md` |
 | `appearance-themes.html` | `libr5ui.so`: theming for developers, R5 Modern controls, dark mode, live switching, `Themes.h` | `distro/ui/Themes.h`, `docs/design/THEMING.md`, `docs/LOOK.md` |
 | `making-themes.html` | `libr5ui.so`: making a theme, from a theme file to a control look and a decorator | `distro/ui/Themes.h`, `docs/design/THEMING.md`, `docs/LOOK.md` |
@@ -67,7 +68,7 @@ Open `index.html` directly in a browser. The book is static HTML with one styles
 
 ## How to add or update an entry
 
-A change that adds or changes a public call in `libr5admin.so`, `libr5ui.so`, `libr5bt.so`, `libr5game.so`, `libr5icons.so`, `libr5online.so`, `libr5power.so`, `libr5security.so`, `libr5storage.so`, `libr5update.so`, `libmidi2.so`, `libr5wifi.so`, `vulkan_r5.h`, `SettingsModule.h`, or a public Haiku header in `distro/` updates the matching R5Book page in the same change.
+A change that adds or changes a public call in `libr5admin.so`, `libr5ui.so`, `libr5bt.so`, `libr5game.so`, `libr5graphics.so`, `libr5icons.so`, `libr5online.so`, `libr5power.so`, `libr5security.so`, `libr5storage.so`, `libr5update.so`, `libmidi2.so`, `libr5wifi.so`, `vulkan_r5.h`, `SettingsModule.h`, or a public Haiku header in `distro/` updates the matching R5Book page in the same change.
 
 ### 1. Choose where it goes
 - For an existing kit or guide, add the entry to its page: alphabetically on a kit page, in reading order in a guide. An Appearance Kit (`libr5ui.so`) entry goes in the subpage it belongs to, such as `appearance-cards.html` or `appearance-themes.html`.

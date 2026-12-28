@@ -640,6 +640,8 @@ VideoProducer::_FrameGeneratorThread()
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	bigtime_t lastLateness = 0;
+	int32 hadPictures = 0;
+	bool frameIsGone = false;
 	// SPDX-SnippetEnd
 	while (running) {
 		TRACE("_FrameGeneratorThread: loop: %lld\n", fFrame);
@@ -659,6 +661,12 @@ VideoProducer::_FrameGeneratorThread()
 		bigtime_t timeMoved = fManager->TimeMoved();
 		bigtime_t timeBase = fPerformanceTimeBase + timeMoved;
 		bool hasAudio = true;
+		// When the view goes from bitmaps to pictures or back, or has another
+		// device, it needs this frame again, also when nothing plays.
+		const int32 wantsPictures = fManager->WantsPictures();
+		if (wantsPictures != hadPictures)
+			forceSendingBuffer = frameIsGone = true;
+		hadPictures = wantsPictures;
 		// SPDX-SnippetEnd
 		switch (err) {
 			case B_OK: {
@@ -798,9 +806,27 @@ VideoProducer::_FrameGeneratorThread()
 					TRACE("_FrameGeneratorThread: frame: %lld, "
 						"playlistFrame: %lld\n", fFrame, playlistFrame);
 					bool wasCached = false;
-					err = fSupplier->FillBuffer(playlistFrame,
-						buffer->Data(), fConnectedFormat, forceSendingBuffer,
-						wasCached);
+					// SPDX-SnippetBegin
+					// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+					// SPDX-License-Identifier: MIT
+					BGraphicsKit::BVideoPicture picture;
+					if (frameIsGone)
+						fSupplier->DeleteCaches();
+					frameIsGone = false;
+					err = B_NOT_SUPPORTED;
+					if (wantsPictures != 0) {
+						err = fSupplier->FillPicture(playlistFrame, picture,
+							forceSendingBuffer, wasCached);
+					}
+					if (err == B_NOT_SUPPORTED) {
+						err = fSupplier->FillBuffer(playlistFrame,
+							buffer->Data(), fConnectedFormat,
+							forceSendingBuffer, wasCached);
+					}
+					if (err != B_OK)
+						picture.Unset();
+					fManager->PutPicture(buffer->ID(), picture);
+					// SPDX-SnippetEnd
 					if (err == B_TIMED_OUT) {
 						// Don't send the buffer if there was insufficient
 						// time for rendering, this will leave the last
