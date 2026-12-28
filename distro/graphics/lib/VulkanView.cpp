@@ -332,6 +332,10 @@ BVulkanView::Private::_Run()
 			if (status == B_OK)
 				status = _DrawFrame();
 		}
+		// Also when a hook of the program said so: the others on this device
+		// have to hear it, and the next one must be a new device.
+		if (status == B_GPU_DEVICE_LOST && fShared != NULL)
+			fShared->SetLost();
 		_Disconnect(status == B_GPU_DEVICE_LOST);
 		if (status == kSurfaceLost) {
 			// Mostly the window that closes. This thread hears that soon.
@@ -407,8 +411,6 @@ BVulkanView::Private::_Connect()
 		status = _MakeSwapchain();
 	if (status == B_OK)
 		Request(0);
-	else if (status == B_GPU_DEVICE_LOST)
-		fShared->SetLost();
 	return status;
 }
 
@@ -793,8 +795,6 @@ BVulkanView::Private::_DrawFrame()
 	fRendering = true;
 	status = fView->Render(frame);
 	fRendering = false;
-	if (status == B_GPU_DEVICE_LOST)
-		d.SetLost();
 	if (status != B_OK)
 		return status;
 	status = _Check(d.EndCommandBuffer(slot.commands));

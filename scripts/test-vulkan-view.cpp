@@ -77,6 +77,10 @@ public:
 	std::atomic<bool>	software{false};
 	std::atomic<int>	connectError{0};
 	std::atomic<int>	renderError{0};
+	std::atomic<bool>	loseInConnect{false};
+	std::atomic<bool>	loseInSwapchain{false};
+	std::atomic<bool>	loseInRender{false};
+		// once, as a program that got VK_ERROR_DEVICE_LOST itself
 	std::atomic<uint32>	width{0};
 	std::atomic<uint32>	height{0};
 	std::atomic<VkDevice> device{VK_NULL_HANDLE};
@@ -92,7 +96,8 @@ protected:
 		device = Device()->Device();
 		software = Device()->IsSoftware();
 		check(InitCheck() == B_OK, "InitCheck() with a device");
-		return connectError;
+		return loseInConnect.exchange(false) ? (int)B_GPU_DEVICE_LOST
+			: connectError.load();
 	}
 
 	virtual void DeviceLost()
@@ -117,7 +122,8 @@ protected:
 		width = swapchain.extent.width;
 		height = swapchain.extent.height;
 		format = swapchain.format;
-		return B_OK;
+		return loseInSwapchain.exchange(false)
+			? (status_t)B_GPU_DEVICE_LOST : (status_t)B_OK;
 	}
 
 	virtual status_t Render(const vulkan_frame& frame)
@@ -155,7 +161,8 @@ protected:
 		frames++;
 		if (moving)
 			RequestFrame();
-		return renderError;
+		return loseInRender.exchange(false) ? (int)B_GPU_DEVICE_LOST
+			: renderError.load();
 	}
 
 	virtual void ErrorCallback(status_t status)
@@ -460,6 +467,55 @@ test_lost()
 		delete view;
 	}
 	window->Close();
+}
+
+
+/*!	Only a hook of one view knows that the device is lost. The other view,
+	which sleeps, has to hear it, and neither may get the same device again,
+	also not while something else holds it.
+*/
+static void
+test_lost_in_hook()
+{
+	gShim.pretendGPU = true;
+	for (std::atomic<bool> ColorView::* lose : {&ColorView::loseInConnect,
+			&ColorView::loseInSwapchain, &ColorView::loseInRender}) {
+		BGPUDevice other;
+		check(other.InitCheck() == B_OK, "a device without a window");
+		VkDevice first = other.Device();
+		ColorView* sleeper = new ColorView;
+		TestWindow* window = new TestWindow({sleeper});
+		check(wait_until([&] { return sleeper->frames > 0; }), "the sleeper");
+
+		ColorView* view = new ColorView;
+		bool atOnce = lose == &ColorView::loseInConnect;
+		if (atOnce)
+			view->*lose = true;
+		TestWindow* window2 = new TestWindow({view});
+		if (!atOnce) {
+			check(wait_until([&] { return view->frames > 0; }), "a frame");
+			check(view->device == first, "not the same device");
+			view->*lose = true;
+			window2->ResizeTo(149, 119);
+			view->RequestFrame();
+		}
+		for (ColorView* each : {view, sleeper}) {
+			check(wait_until([&] { return each->connected == 2; }),
+				"no new device");
+			check(wait_until([&] { return each->frames > 1
+				|| (atOnce && each->frames > 0); }), "no new frame");
+			check(each->device != first, "the lost device again");
+			check(each->connected == 2 && each->lost == 1
+				&& each->disconnected == 1 && each->errors == 0,
+				"lost more than once");
+		}
+		check(!(view->*lose), "the hook was not called");
+		check(other.InitCheck() == B_GPU_DEVICE_LOST, "the holder");
+		close_and_wait(window2, view);
+		close_and_wait(window, sleeper);
+		delete view;
+		delete sleeper;
+	}
 }
 
 
@@ -796,6 +852,7 @@ static const std::pair<const char*, void (*)()> kTests[] = {
 	{"present_mode", test_present_mode},
 	{"options", test_options},
 	{"lost", test_lost},
+	{"lost_in_hook", test_lost_in_hook},
 	{"software", test_software},
 	{"cannot_present", test_cannot_present},
 	{"no_vulkan", test_no_vulkan},

@@ -76,6 +76,26 @@ present_name(VkPresentModeKHR mode)
 }
 
 
+/*! What a hook of the view returns. With B_GPU_DEVICE_LOST the kit makes a new
+	device and starts again, and any other error ends the view.
+*/
+static status_t
+status_of(VkResult result)
+{
+	switch (result) {
+		case VK_SUCCESS:
+			return B_OK;
+		case VK_ERROR_DEVICE_LOST:
+			return B_GPU_DEVICE_LOST;
+		case VK_ERROR_OUT_OF_HOST_MEMORY:
+		case VK_ERROR_OUT_OF_DEVICE_MEMORY:
+			return B_NO_MEMORY;
+		default:
+			return B_ERROR;
+	}
+}
+
+
 class WindowTeapot : public BVulkanView {
 public:
 								WindowTeapot(BRect frame, const Mesh& mesh,
@@ -94,6 +114,11 @@ protected:
 
 private:
 			status_t			_MakeBuffers();
+			status_t			_MakeBuffer(const void* data,
+									VkDeviceSize size,
+									VkBufferUsageFlags usage,
+									VkBuffer& buffer,
+									VkDeviceMemory& memory);
 			status_t			_MakePass(const vulkan_swapchain& swapchain);
 			status_t			_MakePipeline();
 			status_t			_MakeDepth(const vulkan_swapchain& swapchain);
@@ -235,11 +260,16 @@ WindowTeapot::SwapchainChanged(const vulkan_swapchain& swapchain)
 {
 	VkDevice device = Device()->Device();
 	_DestroySizes();
-	if (fPass == VK_NULL_HANDLE
-		&& (_MakePass(swapchain) != B_OK || _MakePipeline() != B_OK))
-		return B_ERROR;
-	if (_MakeDepth(swapchain) != B_OK)
-		return B_ERROR;
+	status_t status = B_OK;
+	if (fPass == VK_NULL_HANDLE) {
+		status = _MakePass(swapchain);
+		if (status == B_OK)
+			status = _MakePipeline();
+	}
+	if (status == B_OK)
+		status = _MakeDepth(swapchain);
+	if (status != B_OK)
+		return status;
 
 	for (uint32_t i = 0; i < swapchain.image_count; i++) {
 		VkImageView attachments[2] = {swapchain.image_views[i], fDepthView};
@@ -252,9 +282,10 @@ WindowTeapot::SwapchainChanged(const vulkan_swapchain& swapchain)
 		info.height = swapchain.extent.height;
 		info.layers = 1;
 		VkFramebuffer framebuffer;
-		if (vkCreateFramebuffer(device, &info, NULL, &framebuffer)
-				!= VK_SUCCESS)
-			return B_ERROR;
+		VkResult result = vkCreateFramebuffer(device, &info, NULL,
+			&framebuffer);
+		if (result != VK_SUCCESS)
+			return status_of(result);
 		fFramebuffers.push_back(framebuffer);
 	}
 	return B_OK;
@@ -339,36 +370,46 @@ WindowTeapot::_Count()
 status_t
 WindowTeapot::_MakeBuffers()
 {
+	status_t status = _MakeBuffer(fMesh.vertices,
+		fMesh.vertexCount * sizeof(Vertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+		fVertexBuffer, fVertexMemory);
+	if (status != B_OK)
+		return status;
+	return _MakeBuffer(fMesh.indices, fMesh.indexCount * sizeof(uint32_t),
+		VK_BUFFER_USAGE_INDEX_BUFFER_BIT, fIndexBuffer, fIndexMemory);
+}
+
+
+status_t
+WindowTeapot::_MakeBuffer(const void* data, VkDeviceSize size,
+	VkBufferUsageFlags usage, VkBuffer& buffer, VkDeviceMemory& memory)
+{
 	VkDevice device = Device()->Device();
-	VkPhysicalDevice gpu = Device()->PhysicalDevice();
 	VkBufferCreateInfo bufferInfo = {};
 	bufferInfo.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
-	bufferInfo.size = fMesh.vertexCount * sizeof(Vertex);
-	bufferInfo.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
-	vkCreateBuffer(device, &bufferInfo, NULL, &fVertexBuffer);
+	bufferInfo.size = size;
+	bufferInfo.usage = usage;
+	VkResult result = vkCreateBuffer(device, &bufferInfo, NULL, &buffer);
+	if (result != VK_SUCCESS)
+		return status_of(result);
 	VkMemoryRequirements requirements;
-	vkGetBufferMemoryRequirements(device, fVertexBuffer, &requirements);
+	vkGetBufferMemoryRequirements(device, buffer, &requirements);
 	VkMemoryAllocateInfo alloc = {};
 	alloc.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
 	alloc.allocationSize = requirements.size;
-	alloc.memoryTypeIndex = memory_type(gpu, requirements.memoryTypeBits,
-		VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
-	vkAllocateMemory(device, &alloc, NULL, &fVertexMemory);
-	vkBindBufferMemory(device, fVertexBuffer, fVertexMemory, 0);
+	alloc.memoryTypeIndex = memory_type(Device()->PhysicalDevice(),
+		requirements.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT
+			| VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+	result = vkAllocateMemory(device, &alloc, NULL, &memory);
+	if (result == VK_SUCCESS)
+		result = vkBindBufferMemory(device, buffer, memory, 0);
 	void* mapped = NULL;
-	vkMapMemory(device, fVertexMemory, 0, bufferInfo.size, 0, &mapped);
-	memcpy(mapped, fMesh.vertices, bufferInfo.size);
-	vkUnmapMemory(device, fVertexMemory);
-	bufferInfo.size = fMesh.indexCount * sizeof(uint32_t);
-	bufferInfo.usage = VK_BUFFER_USAGE_INDEX_BUFFER_BIT;
-	vkCreateBuffer(device, &bufferInfo, NULL, &fIndexBuffer);
-	vkGetBufferMemoryRequirements(device, fIndexBuffer, &requirements);
-	alloc.allocationSize = requirements.size;
-	vkAllocateMemory(device, &alloc, NULL, &fIndexMemory);
-	vkBindBufferMemory(device, fIndexBuffer, fIndexMemory, 0);
-	vkMapMemory(device, fIndexMemory, 0, bufferInfo.size, 0, &mapped);
-	memcpy(mapped, fMesh.indices, bufferInfo.size);
-	vkUnmapMemory(device, fIndexMemory);
+	if (result == VK_SUCCESS)
+		result = vkMapMemory(device, memory, 0, size, 0, &mapped);
+	if (result != VK_SUCCESS)
+		return status_of(result);
+	memcpy(mapped, data, size);
+	vkUnmapMemory(device, memory);
 	return B_OK;
 }
 
@@ -422,8 +463,8 @@ WindowTeapot::_MakePass(const vulkan_swapchain& swapchain)
 	passInfo.pSubpasses = &subpass;
 	passInfo.dependencyCount = 1;
 	passInfo.pDependencies = &dependency;
-	return vkCreateRenderPass(Device()->Device(), &passInfo, NULL, &fPass)
-		== VK_SUCCESS ? B_OK : B_ERROR;
+	return status_of(vkCreateRenderPass(Device()->Device(), &passInfo, NULL,
+		&fPass));
 }
 
 
@@ -435,10 +476,15 @@ WindowTeapot::_MakePipeline()
 	shaderInfo.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
 	shaderInfo.codeSize = kTeapotVertSpvWords * 4;
 	shaderInfo.pCode = kTeapotVertSpv;
-	vkCreateShaderModule(device, &shaderInfo, NULL, &fVertexShader);
+	VkResult result = vkCreateShaderModule(device, &shaderInfo, NULL,
+		&fVertexShader);
+	if (result != VK_SUCCESS)
+		return status_of(result);
 	shaderInfo.codeSize = kTeapotFragSpvWords * 4;
 	shaderInfo.pCode = kTeapotFragSpv;
-	vkCreateShaderModule(device, &shaderInfo, NULL, &fFragmentShader);
+	result = vkCreateShaderModule(device, &shaderInfo, NULL, &fFragmentShader);
+	if (result != VK_SUCCESS)
+		return status_of(result);
 	VkPushConstantRange range = {};
 	range.stageFlags = VK_SHADER_STAGE_VERTEX_BIT;
 	range.size = sizeof(float) * 16;
@@ -446,7 +492,9 @@ WindowTeapot::_MakePipeline()
 	layoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
 	layoutInfo.pushConstantRangeCount = 1;
 	layoutInfo.pPushConstantRanges = &range;
-	vkCreatePipelineLayout(device, &layoutInfo, NULL, &fLayout);
+	result = vkCreatePipelineLayout(device, &layoutInfo, NULL, &fLayout);
+	if (result != VK_SUCCESS)
+		return status_of(result);
 	VkPipelineShaderStageCreateInfo stages[2] = {};
 	stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
 	stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
@@ -515,8 +563,8 @@ WindowTeapot::_MakePipeline()
 	pipeInfo.pDynamicState = &dynamic;
 	pipeInfo.layout = fLayout;
 	pipeInfo.renderPass = fPass;
-	return vkCreateGraphicsPipelines(device, VK_NULL_HANDLE, 1, &pipeInfo, NULL,
-		&fPipeline) == VK_SUCCESS ? B_OK : B_ERROR;
+	return status_of(vkCreateGraphicsPipelines(device, VK_NULL_HANDLE, 1,
+		&pipeInfo, NULL, &fPipeline));
 }
 
 
@@ -538,7 +586,7 @@ WindowTeapot::_MakeDepth(const vulkan_swapchain& swapchain)
 	depthInfo.usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
 	VkResult result = vkCreateImage(device, &depthInfo, NULL, &fDepth);
 	if (result != VK_SUCCESS)
-		return B_ERROR;
+		return status_of(result);
 	VkMemoryRequirements requirements;
 	vkGetImageMemoryRequirements(device, fDepth, &requirements);
 	VkMemoryAllocateInfo alloc = {};
@@ -547,9 +595,10 @@ WindowTeapot::_MakeDepth(const vulkan_swapchain& swapchain)
 	alloc.memoryTypeIndex = memory_type(gpu, requirements.memoryTypeBits,
 		VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
 	result = vkAllocateMemory(device, &alloc, NULL, &fDepthMemory);
+	if (result == VK_SUCCESS)
+		result = vkBindImageMemory(device, fDepth, fDepthMemory, 0);
 	if (result != VK_SUCCESS)
-		return B_ERROR;
-	vkBindImageMemory(device, fDepth, fDepthMemory, 0);
+		return status_of(result);
 	VkImageViewCreateInfo viewInfo = {};
 	viewInfo.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
 	viewInfo.image = fDepth;
@@ -558,10 +607,7 @@ WindowTeapot::_MakeDepth(const vulkan_swapchain& swapchain)
 	viewInfo.subresourceRange.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
 	viewInfo.subresourceRange.levelCount = 1;
 	viewInfo.subresourceRange.layerCount = 1;
-	result = vkCreateImageView(device, &viewInfo, NULL, &fDepthView);
-	if (result != VK_SUCCESS)
-		return B_ERROR;
-	return B_OK;
+	return status_of(vkCreateImageView(device, &viewInfo, NULL, &fDepthView));
 }
 
 

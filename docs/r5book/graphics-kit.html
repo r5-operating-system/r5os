@@ -76,7 +76,7 @@
 
 		<section class="entry" id="hooks">
 			<div class="entry-header"><h2>The drawing thread</h2><span class="kind">hooks</span></div>
-			<p>Each view has a thread of its own, and the functions below run in it. The window is not locked. They must not wait for the window, because a window that closes waits for this thread. If one of them returns an error, the view stops drawing and calls <code class="inline">ErrorCallback()</code>.</p>
+			<p>Each view has a thread of its own, and the functions below run in it. The window is not locked. They must not wait for the window, because a window that closes waits for this thread. Return <code class="inline">B_GPU_DEVICE_LOST</code> when a Vulkan function gave <code class="inline">VK_ERROR_DEVICE_LOST</code>: every view of the program then starts again on a new device. After any other error the view stops drawing and calls <code class="inline">ErrorCallback()</code>.</p>
 			<div class="member"><div class="sig">virtual status_t DeviceConnected();</div>
 				<p>There is a device. Make the pipelines and buffers here.</p></div>
 			<div class="member"><div class="sig">virtual status_t SwapchainChanged(const vulkan_swapchain&amp; swapchain);</div>

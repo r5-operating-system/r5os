@@ -1660,7 +1660,7 @@ The kernel side is private: three calls on the GPU interface (`R5_GPU_GET_SENSOR
 | `RequestFrame()`, `RequestFrameAt(when)` | Ask for a frame, from any thread. Several requests give one frame |
 | `SetPresentMode(mode)`, `PresentMode()` | FIFO unless asked. Before there is a device the mode is remembered; one that is not there becomes FIFO |
 | `IsTransparent()` | Whether the window shows through |
-| `DeviceConnected()`, `DeviceLost()`, `DeviceDisconnected()`, `SwapchainChanged(vulkan_swapchain)`, `Render(vulkan_frame)` | Hooks, in the drawing thread, without the window locked. They must not wait for the window. None runs after `DetachedFromWindow()` |
+| `DeviceConnected()`, `DeviceLost()`, `DeviceDisconnected()`, `SwapchainChanged(vulkan_swapchain)`, `Render(vulkan_frame)` | Hooks, in the drawing thread, without the window locked. They must not wait for the window. None runs after `DetachedFromWindow()`. A hook that returns `B_GPU_DEVICE_LOST` starts every view of the program again on a new device; any other error ends this view |
 | `ErrorCallback(status_t)` | Hook, in the window's thread: the view cannot draw any more |
 | `Device()` | Protected; the device, in the hooks of the drawing thread |
 | `AddWait(semaphore, value, stages)`, `AddSignal(semaphore, value, stages)` | Protected, only in `Render()`: semaphores for this frame. `B_NOT_ALLOWED` elsewhere |
