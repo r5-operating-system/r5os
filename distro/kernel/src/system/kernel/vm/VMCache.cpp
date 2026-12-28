@@ -82,16 +82,36 @@ struct VMCache::PageEventWaiter {
 	the cache's list of removed pages stay as long.
 	An entry is added with the locks of both caches held, and the page's writer
 	alone removes it. The newest one says where the page is, or was removed.
+	When the page goes back to where it came from, the entry only says so: that
+	needs no memory, and its reference stays for a writer that has just read it.
+	The cache it came from has a reference of the writer or of an older entry.
 */
 struct VMMovedPage {
 	VMMovedPage*	next;
 	vm_page*		page;
 	VMCache*		cache;
+	VMCache*		oldCache;
+	bool			isBack;
+
+	VMCache* CurrentCache() const
+		{ return isBack ? oldCache : cache; }
 };
 
 
 static mutex sMovedPagesLock = MUTEX_INITIALIZER("vm moved pages");
 static VMMovedPage* sMovedPages;
+
+
+/*!	The newest entry of the page, or NULL. sMovedPagesLock must be held.
+*/
+static VMMovedPage*
+find_moved_page(vm_page* page)
+{
+	VMMovedPage* entry = sMovedPages;
+	while (entry != NULL && entry->page != page)
+		entry = entry->next;
+	return entry;
+}
 // SPDX-SnippetEnd
 
 
@@ -1423,13 +1443,11 @@ vm_cache_lock_moved_page(vm_page* page, VMCache* lockedCache,
 	while (true) {
 		MutexLocker locker(sMovedPagesLock);
 
-		VMMovedPage* entry = sMovedPages;
-		while (entry != NULL && entry->page != page)
-			entry = entry->next;
+		VMMovedPage* entry = find_moved_page(page);
 		if (entry == NULL)
 			return NULL;
 
-		if (entry->cache == cache) {
+		if (entry->CurrentCache() == cache) {
 			// It has to be locked to move the page on.
 			VMMovedPage** link = &sMovedPages;
 			while (VMMovedPage* moved = *link) {
@@ -1444,8 +1462,8 @@ vm_cache_lock_moved_page(vm_page* page, VMCache* lockedCache,
 			return cache;
 		}
 
-		// The reference of the entry keeps it.
-		VMCache* newCache = entry->cache;
+		// The references of the entries and of the writer keep it.
+		VMCache* newCache = entry->CurrentCache();
 		locker.Unlock();
 
 		if (cache != lockedCache)
@@ -1492,7 +1510,19 @@ VMCache::Adopt(VMCache* source, off_t offset, off_t size, off_t newOffset)
 		if (!page->busy_io)
 			continue;
 
-		VMMovedPage* entry = new(std::nothrow) VMMovedPage;
+		MutexLocker locker(sMovedPagesLock);
+		VMMovedPage* entry = find_moved_page(page);
+		if (entry != NULL && entry->CurrentCache() == source
+			&& entry->oldCache == this) {
+			// It goes back, see below.
+			continue;
+		}
+		locker.Unlock();
+
+		// Both caches are locked, so don't wait for memory: it may take the
+		// page writer to free some.
+		entry = new(malloc_flags(HEAP_DONT_WAIT_FOR_MEMORY
+			| HEAP_DONT_LOCK_KERNEL_SPACE)) VMMovedPage;
 		if (entry == NULL) {
 			while ((entry = entries) != NULL) {
 				entries = entry->next;
@@ -1502,8 +1532,26 @@ VMCache::Adopt(VMCache* source, off_t offset, off_t size, off_t newOffset)
 		}
 		entry->page = page;
 		entry->cache = this;
+		entry->oldCache = source;
+		entry->isBack = false;
 		entry->next = entries;
 		entries = entry;
+	}
+
+	it = source->pages.GetIterator(startPage, true, true);
+	for (vm_page* page = it.Next();
+				page != NULL && page->cache_offset < endPage;
+				page = it.Next()) {
+		if (!page->busy_io)
+			continue;
+
+		// (the new entries are not in the list yet)
+		MutexLocker locker(sMovedPagesLock);
+		VMMovedPage* entry = find_moved_page(page);
+		if (entry != NULL && entry->CurrentCache() == source
+			&& entry->oldCache == this) {
+			entry->isBack = true;
+		}
 	}
 
 	while (VMMovedPage* entry = entries) {

@@ -770,17 +770,14 @@ is_area_only_cache_user(VMArea* area)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-/*!	The first page of the range that is busy, and not because it is written.
+/*!	The first page of the cache that is busy, and not because it is written.
 	The cache must be locked.
 */
 static vm_page*
-find_page_being_read(VMCache* cache, page_num_t firstPage, page_num_t endPage)
+find_page_being_read(VMCache* cache)
 {
-	VMCachePagesTree::Iterator it = cache->pages.GetIterator(firstPage, true,
-		true);
+	VMCachePagesTree::Iterator it = cache->pages.GetIterator();
 	while (vm_page* page = it.Next()) {
-		if (page->cache_offset >= endPage)
-			break;
 		if (page->busy && !page->busy_io)
 			return page;
 	}
@@ -1165,19 +1162,19 @@ cut_area(VMAddressSpace* addressSpace, VMArea* area, addr_t address,
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	if (onlyCacheUser) {
-		// The pages behind the piece move to a new cache below. Wait for those
+		// The pages behind the piece move to a new cache below. Wait for all
 		// that a page fault is reading from the swap space: it works with this
 		// cache until it is done. Resize() and Rebase() above wait for such
 		// pages in the same way. The fault does not need the address space for
 		// the rest, and there are no new ones, since that is write-locked.
+		// The pages in the piece count as well: Rebase() and Resize() below
+		// would wait for them with the new cache locked. The page writer can
+		// have the lock of this cache and want that one, and the fault needs
+		// this one.
 		// Don't wait for pages that are being written: the page writer has them
 		// together with pages of file systems, and those can wait for a program
 		// that needs this address space. See VMMovedPage for them.
-		const off_t secondOffset = area->cache_offset + offset + size;
-		const page_num_t firstPage = secondOffset >> PAGE_SHIFT;
-		const page_num_t endPage
-			= (area->cache_offset + oldSize) >> PAGE_SHIFT;
-		while (vm_page* page = find_page_being_read(cache, firstPage, endPage)) {
+		while (vm_page* page = find_page_being_read(cache)) {
 			// The lock is dropped, so the lower ones have to go first.
 			cacheChainLocker.Unlock(cache);
 			cacheChainLocker.SetTo(cache);
