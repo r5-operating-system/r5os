@@ -22,6 +22,11 @@
 #include <MessageRunner.h>
 #include <Messenger.h>
 #include <PopUpMenu.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <Region.h>
+// SPDX-SnippetEnd
 #include <Window.h>
 
 // SPDX-SnippetBegin
@@ -71,7 +76,11 @@ PeakView::PeakView(const char* name, bool useGlobalPulse, bool displayLabels)
 	fVertical = false;
 // SPDX-SnippetEnd
 
-	SetLowColor(ui_color(B_PANEL_BACKGROUND_COLOR));
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	SetLowUIColor(B_PANEL_BACKGROUND_COLOR);
+// SPDX-SnippetEnd
 	SetViewColor(B_TRANSPARENT_COLOR);
 
 	SetChannelCount(2);
@@ -180,6 +189,16 @@ PeakView::MouseDown(BPoint where)
 void
 PeakView::Draw(BRect updateRect)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The view has no color of its own, so the part with the labels keeps what
+	// was on the screen before.
+	BRegion around(Bounds());
+	around.Exclude(_BackBitmapFrame());
+	FillRegion(&around, B_SOLID_LOW);
+
+// SPDX-SnippetEnd
 	BRect r(_BackBitmapFrame());
 	float width = r.Width();
 	r.InsetBy(-2.0, -2.0);
