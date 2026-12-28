@@ -4843,19 +4843,26 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 		}
 
 		case AS_R5_SET_WINDOW_CORNER_RADIUS:
+		case AS_R5_SET_WINDOW_CORNER_RADII:
 		{
-			// The round outline of one of this team's own windows. The
-			// window keeps its frame; its corners leave its regions.
+			// The round outline of one of this team's own windows: one
+			// radius for its four corners, or four. The window keeps its
+			// frame; its corners leave its regions.
 			int32 token = -1;
-			float radius = 0.0f;
-			link.Read<int32>(&token);
-			status_t status = link.Read<float>(&radius);
-			if (status == B_OK && !(radius >= 0.0f))
-				status = B_BAD_VALUE;
-			// compared as the window keeps it (review: a radius above the
-			// largest rebuilt the clipping at every call)
-			if (radius > R5_WINDOW_CORNER_MAX_RADIUS)
-				radius = R5_WINDOW_CORNER_MAX_RADIUS;
+			float radii[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+			status_t status = link.Read<int32>(&token);
+			for (int32 kind = 0; kind < 4 && status == B_OK; kind++) {
+				if (kind > 0 && code == AS_R5_SET_WINDOW_CORNER_RADIUS)
+					radii[kind] = radii[0];
+				else
+					status = link.Read<float>(&radii[kind]);
+				if (status == B_OK && !(radii[kind] >= 0.0f))
+					status = B_BAD_VALUE;
+				// compared as the window keeps it (review: a radius above
+				// the largest rebuilt the clipping at every call)
+				if (radii[kind] > R5_WINDOW_CORNER_MAX_RADIUS)
+					radii[kind] = R5_WINDOW_CORNER_MAX_RADIUS;
+			}
 			if (status == B_OK && !fDesktop->LockAllWindows())
 				status = B_ERROR;
 			if (status == B_OK) {
@@ -4871,7 +4878,8 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 				}
 				if (found == NULL)
 					status = B_BAD_VALUE;
-				else if (found->CornerRadius() != radius) {
+				else if (memcmp(found->CornerRadii(), radii, sizeof(radii))
+						!= 0) {
 					BRegion dirty;
 					found->GetFullRegion(&dirty);
 					// the corners of the old outline come back into the
@@ -4879,7 +4887,7 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 					// Window::ResizeBy(), step 1.5; Deskbar styles)
 					BRegion corners;
 					found->GetOutlineCorners(&corners);
-					found->SetCornerRadius(radius);
+					found->SetCornerRadii(radii);
 					BRegion after;
 					found->GetFullRegion(&after);
 					dirty.Include(&after);
@@ -5012,6 +5020,42 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			Compositor* compositor = fDesktop->GetCompositor();
 			fLink.StartMessage(B_OK);
 			fLink.Attach<bool>(compositor != NULL && compositor->IsActive());
+			fLink.Flush();
+			break;
+		}
+// SPDX-SnippetEnd
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		case AS_R5_GET_WINDOW_FRAME_RADII:
+		{
+			// The corners of the frame round one of this team's own windows
+			// (libr5ui, get_window_frame_radii())
+			int32 token = -1;
+			float radii[4];
+			status_t status = link.Read<int32>(&token);
+			if (status == B_OK && !fDesktop->LockSingleWindow())
+				status = B_ERROR;
+			if (status == B_OK) {
+				status = B_BAD_VALUE;
+				for (Window* window = fDesktop->AllWindows().FirstWindow();
+						window != NULL;
+						window = window->NextWindow(kAllWindowList)) {
+					if (window->ServerWindow()->App() == this
+						&& window->ServerWindow()->ClientToken() == token) {
+						window->GetFrameRadii(radii);
+						status = B_OK;
+						break;
+					}
+				}
+				fDesktop->UnlockSingleWindow();
+			}
+			fLink.StartMessage(status);
+			if (status == B_OK) {
+				for (int32 kind = 0; kind < 4; kind++)
+					fLink.Attach<float>(radii[kind]);
+			}
 			fLink.Flush();
 			break;
 		}

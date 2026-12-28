@@ -146,15 +146,7 @@ gpu_draws_text()
 status_t
 set_window_corner_radius(BWindow* window, float radius)
 {
-	if (window == NULL || !(radius >= 0.0f))
-		return B_BAD_VALUE;
-	BPrivate::AppServerLink link;
-	link.StartMessage(AS_R5_SET_WINDOW_CORNER_RADIUS);
-	link.Attach<int32>(_get_object_token_(window));
-	link.Attach<float>(radius);
-	int32 code;
-	status_t status = link.FlushWithReply(code);
-	return status == B_OK ? code : status;
+	return set_window_corner_radii(window, radius, radius, radius, radius);
 }
 
 
@@ -225,5 +217,54 @@ set_window_transition(BWindow* window, enum window_slide_edge edge,
 	status_t status = link.FlushWithReply(code);
 	return status == B_OK ? code : status;
 }
+
+
+status_t
+set_window_corner_radii(BWindow* window, float leftTop, float rightTop,
+	float leftBottom, float rightBottom)
+{
+	if (window == NULL || !(leftTop >= 0.0f) || !(rightTop >= 0.0f)
+		|| !(leftBottom >= 0.0f) || !(rightBottom >= 0.0f)) {
+		return B_BAD_VALUE;
+	}
+	BPrivate::AppServerLink link;
+	link.StartMessage(AS_R5_SET_WINDOW_CORNER_RADII);
+	link.Attach<int32>(_get_object_token_(window));
+	link.Attach<float>(leftTop);
+	link.Attach<float>(rightTop);
+	link.Attach<float>(leftBottom);
+	link.Attach<float>(rightBottom);
+	int32 code;
+	status_t status = link.FlushWithReply(code);
+	return status == B_OK ? code : status;
+}
+
+
+status_t
+get_window_frame_radii(BWindow* window, float* leftTop, float* rightTop,
+	float* leftBottom, float* rightBottom)
+{
+	if (window == NULL)
+		return B_BAD_VALUE;
+	BPrivate::AppServerLink link;
+	link.StartMessage(AS_R5_GET_WINDOW_FRAME_RADII);
+	link.Attach<int32>(_get_object_token_(window));
+	int32 code;
+	status_t status = link.FlushWithReply(code);
+	if (status == B_OK)
+		status = code;
+	float radii[4];
+	for (int32 i = 0; i < 4 && status == B_OK; i++)
+		status = link.Read<float>(&radii[i]);
+	if (status != B_OK)
+		return status;
+	float* const targets[4] = { leftTop, rightTop, leftBottom, rightBottom };
+	for (int32 i = 0; i < 4; i++) {
+		if (targets[i] != NULL)
+			*targets[i] = radii[i];
+	}
+	return B_OK;
+}
+
 
 }	// namespace BAppearanceKit

@@ -12,6 +12,20 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-28 - Windows - a program can round each corner of its window by itself
+
+**Problem.** The bar at the bottom of TowerUp is a window of its own, because of the glass. Under Default (R5 Modern) it stuck out square over the round lower corners of the game's window. A program could not do better: `set_window_corner_radius()` rounds all four corners alike, and the radius of the frame was known only to the decorator.
+
+**What changed.** Two calls at the end of `<WindowEffects.h>` in libr5ui (`docs/LIBR5.md`, "Window effects"):
+
+- `set_window_corner_radii()` takes a radius for each corner. `Window` keeps four radii where it kept one. The regions, the clicks, the glass, the shadow, the edge line and the animations already came from one outline with a radius per corner, so nothing changes there, with or without the GPU. `set_window_corner_radius()` now is this call with the same radius four times. The old message `AS_R5_SET_WINDOW_CORNER_RADIUS` stays, for menus.
+- `get_window_frame_radii()` gives the corners of the frame round a window, from the decorator's own outline. The radius stays in the decorator.
+- `r5-effects-test corners` shows both: a titled window with a bar on glass that follows its lower corners.
+
+**Limits.** No message tells a program that another decorator was chosen in Appearance. It has to ask again, for example in `WindowActivated()`. A new theme does send one.
+
+**Tested.** `ServerApp.cpp`, `Window.cpp`, `Desktop.cpp`, `WindowEffects.cpp` and `r5-effects-test.cpp` compile for AMD64 without warnings. Not built into an image and not seen on a screen yet.
+
 ## 2026-12-28 - FAT - no more lost files and hangs when files are saved and renamed
 
 **Problem.** Faults in the FAT driver that lose files on USB sticks and memory cards, or stop everything that uses the disk. All of them are in Haiku's code as well.
