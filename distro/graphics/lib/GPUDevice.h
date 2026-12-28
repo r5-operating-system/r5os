@@ -35,6 +35,9 @@ enum gpu_queue_type {
 	B_GPU_QUEUE_VIDEO_DECODE	= 3
 };
 
+// The kit makes this, and it only ever grows at the end. A program reads it
+// through the pointer from Queue(). It does not make one or copy one by its
+// size.
 struct gpu_queue {
 	VkQueue						queue;
 	uint32						family;
@@ -46,8 +49,10 @@ struct gpu_queue {
 /*!	All objects in a program that exist at the same time stand for the same
 	VkDevice, as long as that device works. It is made for the first one and
 	destroyed with the last one. Without a GPU it is Lavapipe. The kit turns on
-	every feature of Vulkan that the driver has, except robustBufferAccess, and
-	the extensions in docs/design/GRAPHICS-KIT.md.
+	every feature of Vulkan that the driver has, except robustBufferAccess and
+	the one for capture and replay, and the extensions in
+	docs/design/GRAPHICS-KIT.md. That document also has the list of what is
+	always there. It is at least Vulkan 1.3.
 
 	After a lost device an object keeps the old VkDevice, so what was made on
 	it can still be destroyed. A new object gets a new device.
@@ -80,13 +85,16 @@ public:
 			const char* const*	Extensions(int32* _count) const;
 			const char* const*	InstanceExtensions(int32* _count) const;
 
-			// B_NAME_NOT_FOUND when the device has no queue for this. Two
-			// types can have the same VkQueue.
-			status_t			GetQueue(gpu_queue_type type,
-									gpu_queue* _queue) const;
+			// NULL when the device has no queue for this. Two types can
+			// have the same VkQueue. It exists as long as this object.
+			const gpu_queue*	Queue(gpu_queue_type type) const;
 			// Other threads use the queues too. Hold the lock around
-			// vkQueueSubmit(), vkQueuePresentKHR() and vkQueueWaitIdle(),
-			// and take no other lock in between.
+			// vkQueueSubmit(), vkQueuePresentKHR() and vkQueueWaitIdle().
+			// Returns false, and locks nothing, when the device has no
+			// queue for this. Types with the same VkQueue have the same
+			// lock. A thread may lock a queue again that it has already,
+			// also as another type, and unlocks it as often. To have two
+			// different queues at once, use LockAllQueues().
 			bool				LockQueue(gpu_queue_type type);
 			void				UnlockQueue(gpu_queue_type type);
 			// All queues, for vkDeviceWaitIdle().

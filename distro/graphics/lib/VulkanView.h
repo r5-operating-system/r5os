@@ -32,6 +32,10 @@ enum {
 };
 
 
+// The kit makes the two structs below, and they only ever grow at the end. A
+// program reads them through the pointer or reference that it gets. It does not
+// make one, copy one by its size, or keep a pointer after the hook.
+
 // The images of the view. They change with its size.
 struct vulkan_swapchain {
 	VkFormat					format;
@@ -58,6 +62,15 @@ struct vulkan_frame {
 };
 
 
+/*!	Each view has a drawing thread of its own, so the hooks of two views can
+	run at the same time. All views of a program share one device. When it is
+	lost, every view gets DeviceLost(), each in its own thread.
+
+	A class that overrides AttachedToWindow(), DetachedFromWindow(),
+	FrameResized(), MessageReceived(), Show() or Hide() calls the version of
+	BVulkanView as well. Without it the view does not start, does not stop, or
+	keeps its old size.
+*/
 class BVulkanView : public BView {
 public:
 								BVulkanView(BRect frame, const char* name,
@@ -69,19 +82,27 @@ public:
 	virtual						~BVulkanView();
 
 			// B_NO_INIT until the drawing thread has a device, then B_OK or
-			// why the view cannot draw.
+			// why the view cannot draw. It stays B_OK while the kit makes a
+			// new device after a lost one.
 			status_t			InitCheck() const;
 
 			// Draws a frame, from any thread. Several requests before that
 			// frame give one frame. A program that always moves calls this
-			// in Render(); the screen sets the pace.
+			// in Render(); the screen sets the pace. The kit asks for one
+			// itself at the start, after a new size and on a new device.
 			void				RequestFrame();
 			// The same at a moment of system_time(). The earliest counts.
 			void				RequestFrameAt(bigtime_t when);
 
 			// VK_PRESENT_MODE_FIFO_KHR, which waits for the screen, unless
 			// the program asks for another one. B_NOT_SUPPORTED when the
-			// view does not have it.
+			// view does not have it; the mode then stays as it was.
+
+			// Before there is a device nobody knows what the view has. The
+			// mode is then remembered, SetPresentMode() returns B_OK and
+			// PresentMode() returns that mode. When the view turns out not to
+			// have it, it draws with FIFO, and from DeviceConnected() on
+			// PresentMode() says so.
 			status_t			SetPresentMode(VkPresentModeKHR mode);
 			VkPresentModeKHR	PresentMode() const;
 
@@ -101,16 +122,23 @@ protected:
 			// locked. They must not wait for the window: when it closes, it
 			// waits for this thread. An error ends the drawing.
 
+			// When the view leaves its window, DetachedFromWindow() waits
+			// until the drawing thread has called DeviceDisconnected() and
+			// has ended. No hook runs after DetachedFromWindow() returns.
+
 			// There is a device: make pipelines and buffers.
 	virtual	status_t			DeviceConnected();
 			// The device was lost. DeviceDisconnected() follows, and then
 			// DeviceConnected() with a new device.
 	virtual	void				DeviceLost();
 			// Destroy everything that was made on the device. The GPU is
-			// done with it. Also called when the view leaves its window.
+			// done with it. Called once for each DeviceConnected(), also
+			// for one that returned an error, and also when the view leaves
+			// its window.
 	virtual	void				DeviceDisconnected();
 			// New images: make framebuffers. The GPU is done with the ones
-			// of before. Called once after DeviceConnected(), too.
+			// of before, which go away after this hook. Called once after
+			// DeviceConnected(), too.
 	virtual	status_t			SwapchainChanged(
 									const vulkan_swapchain& swapchain);
 			// Record one frame. The image has nothing in it, layout

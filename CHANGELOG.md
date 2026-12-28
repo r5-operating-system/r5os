@@ -12,11 +12,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
-## 2026-12-28 - Graphics Kit - a proposal for the shared device and the Vulkan view (#6265)
+## 2026-12-28 - Graphics Kit: `BVulkanView` and `BGPUDevice` (#6265)
 
-`docs/design/GRAPHICS-KIT.md` and the headers in `distro/graphics/lib` propose the first two classes of the Graphics Kit: `BGPUDevice`, the Vulkan device that a whole program shares, and `BVulkanView`, a view with the swapchain and the drawing thread in it. Playing video without a copy needs both. There is no code behind the headers and no image has them.
-
-**Tested.** The headers and the example in the document pass the R5 cross compiler with warnings as errors. Nothing ran.
+- **Problem:** WavePebble 3D, Doubles (with Memory and Sudoku) and VulkanTeapot each have their own code to find a GPU, make a device and a swapchain, follow the size of the window and stop. None of them goes on after a lost device. A video player needs one device for the decoder and the window (`docs/design/VIDEO-DECODE.md`).
+- **What changed:** The new library `libr5graphics.so` (MIT, both images) has `BGPUDevice`, the program's shared Vulkan device, and `BVulkanView`, a view with its own drawing thread. A lost device gives a new one, three lost ones in ten seconds give Lavapipe. `VulkanTeapot --window` draws with it and prints the same lines as before. Design: `docs/design/GRAPHICS-KIT.md`; calls: `docs/LIBR5.md`, "Graphics Kit"; R5Book: `graphics-kit.html`.
+- **Limits:** The `vulkanteapot` package is not rebuilt, so the installed VulkanTeapot is still the old one until `scripts/build-vkcube.sh` has run. On the copy path the driver can skip a frame when the window is busy, and a program that draws once can miss it (#6316). The other programs move to the kit later.
+- **Tested:** `scripts/test-vulkan-view.sh` runs the real library on Lavapipe on a Linux host, with stand-ins for `libbe` and the R5 surface: frames, a new size, hidden and minimised, present modes, several views, lost devices, a GPU that cannot present, no Vulkan, errors, semaphores, queues, and 140 windows that close at any moment. It passes with ASan and UBSan, and with TSan. The library and VulkanTeapot compile for R5. Not tested: an image, R5 itself, and a real GPU.
 
 ## 2026-12-28 - Restart: R5 recognises the OVMF of Linux distributions again
 

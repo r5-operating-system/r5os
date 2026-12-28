@@ -25,6 +25,7 @@ The R5Book (`docs/r5book/index.html`) shows each part with a picture, what it is
 | `libr5archive.so` | `<R5Archive.h>` | `distro/archive` | The Archive Kit (`namespace BArchiveKit`): `BArchive` and `BArchiveEntry` (read an archive), `BArchiveWriter` (make one), `BArchiveRoster` (the installed formats and the choices of Settings, Archives), and `r5_archive_mount()` (open an archive as a read-only folder). Formats are add-ons in `add-ons/ArchiveReaders`: zip, and tar (with tar.gz, tar.bz2, tar.xz and tar.zst), 7z, rar and cab on libarchive. R5's own, MIT. Both images. It links `libr5admin.so` for the mount request. See "Archive Kit" below |
 | `libr5storage.so` | `<R5Storage.h>` | `distro/storage` | An account's folders that `find_directory()` has no constant for: `r5_find_documents_directory()`, and since 10 Dec 2026 every standard folder (`r5_find_user_folder()`, `r5_user_folder_name()`). Since 8 Dec 2026 also the disk checks (`namespace BStorageKit`): `BSystemCheck` (the other operating systems on a disk, and whether R5 can go next to them), `r5_is_windows_volume()` and `r5_get_esp_system_folders()`; since 14 Dec 2026 `r5_is_haiku_loader()`; since 17 Dec 2026 `r5_install_file()`. R5's own, MIT. Both images. It links `libbe` only. Writan and the PDF printer use the folders; the Installer, installer-check, mount_server, DriveSetup and the update service the disk checks; Data translations (Settings page and launcher) `r5_install_file()`. See "Storage calls" and "Disk checks" below |
 | `libr5media.so` | `<R5Media.h>` | `distro/media/lib` | Media calls (added 18 Dec 2026, #5679): the audio devices (`r5_media_get_audio_devices()`, the default one, choosing one), virtual surround (read, write through the lock, the value the running mixer started with) and restarting the media services. R5's own, MIT. Both images. It links `libbe`, `libmedia` and `libr5ui.so`. The Sound page of Settings, the Deskbar speaker (desklink) and Media use it. See "Media calls" below |
+| `libr5graphics.so` | `<GraphicsKit.h>`: `<GPUDevice.h>`, `<VulkanView.h>` | `distro/graphics/lib` | The Graphics Kit (`namespace BGraphicsKit`, added 28 Dec 2026): `BGPUDevice` (the program's shared Vulkan device) and `BVulkanView` (a view that a program draws in with Vulkan). R5's own, MIT. Both images. It links only `libbe` and opens `libvulkan.so` itself. See "Graphics Kit" below |
 | `libr5update.so` | `<R5Update.h>` | `distro/update/lib` | The client side of the R5 update service (`update_service`, uid 0): check now, the service's state, and Login's "this start reached Sign in". R5's own, MIT. Both images. It links `libr5admin.so`. See "Update service" below |
 | `libr5networksettings.so` | `<NetworkSettingsAddOn.h>` | `distro/network/settings` | The classes and views the network settings add-ons share (added 24 Dec 2026, #5911). Haiku's code, MIT, moved out of the Network program. Both images. See "Network settings add-ons" below |
 
@@ -1632,6 +1633,38 @@ Added 13 Dec 2026 (`docs/design/GPU-SENSORS.md`, #4716), in the same library, he
 The C calls take the struct's size (the macros pass `sizeof`), so a struct can grow at the end. The numbers of the kinds, engines and throttle flags are the kernel's (`r5_gpu.h`) and never change. The class has a private data pointer and `_reserved[8]`. Users: ActivityMonitor (one temperature line per sensor and the GPU lines), ProcessController (a GPU bar per team), Settings › Information (the GPU temperature in the graphics line).
 
 The kernel side is private: three calls on the GPU interface (`R5_GPU_GET_SENSORS`, `R5_GPU_GET_ACTIVITY`, `R5_GPU_GET_CLIENTS`, `docs/GPU-ARCHITECTURE.md`), answered by the read-only sensor node `/dev/sensors/gpu/<driver>/<n>`. The processor and ACPI temperatures come from the text Haiku's thermal drivers return on `read()`.
+
+## Graphics Kit
+
+`libr5graphics.so`, header `<GraphicsKit.h>` (`headers/os/interface`), source `distro/graphics/lib`, MIT, in both images. Added 28 Dec 2026. The design, and the list of what a program may count on, are in `docs/design/GRAPHICS-KIT.md`; the R5Book page is `docs/r5book/graphics-kit.html`. Everything is in the namespace `BGraphicsKit`.
+
+`BGPUDevice` is an object on the stack, like `BScreen`. All objects that exist at the same time stand for one `VkDevice`.
+
+| Call | What it does |
+|---|---|
+| `BGPUDevice()`, `InitCheck()` | `B_OK`, `B_GPU_DEVICE_LOST`, or why there is no Vulkan (`B_NOT_SUPPORTED` without `libvulkan.so` or a driver with Vulkan 1.3). A lost device stays lost for this object; a new object gets a new device |
+| `Name()`, `IsSoftware()` | The device's name, and whether it is Lavapipe |
+| `Instance()`, `PhysicalDevice()`, `Device()`, `GetProcAddress(name)` | Plain Vulkan. A program that uses `GetProcAddress()` does not link `libvulkan.so` |
+| `Features()`, `HasExtension(name)`, `Extensions(int32*)`, `InstanceExtensions(int32*)` | What the kit turned on: every feature the driver has except `robustBufferAccess` and `bufferDeviceAddressCaptureReplay`, and a fixed list of extensions |
+| `Queue(gpu_queue_type)` | `B_GPU_QUEUE_GRAPHICS`, `_COMPUTE`, `_COPY` or `_VIDEO_DECODE`; `NULL` when the device has none. `gpu_queue` only grows at the end, and a program does not make or copy one |
+| `LockQueue(type)`, `UnlockQueue(type)`, `LockAllQueues()`, `UnlockAllQueues()` | Around every submit, present and wait on a queue. `false`, and nothing locked, for a type that is not there. One lock for each `VkQueue`; a thread may lock it again |
+| `SetLost()` | The program saw `VK_ERROR_DEVICE_LOST` |
+
+`BVulkanView` is a `BView` with a drawing thread. A program derives from it and writes `Render()`.
+
+| Call | What it does |
+|---|---|
+| `BVulkanView(frame, name, resizingMode, flags, options)`, `BVulkanView(name, flags, options)` | Options: `B_VULKAN_SRGB`, `B_VULKAN_TRANSPARENT` |
+| `InitCheck()` | `B_NO_INIT` until there is a device, then `B_OK` or why the view cannot draw |
+| `RequestFrame()`, `RequestFrameAt(when)` | Ask for a frame, from any thread. Several requests give one frame |
+| `SetPresentMode(mode)`, `PresentMode()` | FIFO unless asked. Before there is a device the mode is remembered; one that is not there becomes FIFO |
+| `IsTransparent()` | Whether the window shows through |
+| `DeviceConnected()`, `DeviceLost()`, `DeviceDisconnected()`, `SwapchainChanged(vulkan_swapchain)`, `Render(vulkan_frame)` | Hooks, in the drawing thread, without the window locked. They must not wait for the window. None runs after `DetachedFromWindow()` |
+| `ErrorCallback(status_t)` | Hook, in the window's thread: the view cannot draw any more |
+| `Device()` | Protected; the device, in the hooks of the drawing thread |
+| `AddWait(semaphore, value, stages)`, `AddSignal(semaphore, value, stages)` | Protected, only in `Render()`: semaphores for this frame. `B_NOT_ALLOWED` elsewhere |
+
+A class that overrides `AttachedToWindow()`, `DetachedFromWindow()`, `FrameResized()`, `MessageReceived()`, `Show()` or `Hide()` calls the version of `BVulkanView` as well. Both classes have a private data pointer and reserved room; `BVulkanView` has eight reserved virtual functions. User: VulkanTeapot.
 
 ## Network settings add-ons
 
