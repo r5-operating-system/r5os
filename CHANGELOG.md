@@ -12,6 +12,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-28 - Settings: the list marks Users and accounts
+
+**Problem ([#6356](https://github.com/r5-operating-system/r5os/issues/6356)).** With the page Users and accounts open, the list marked its category Accounts. Both had the id `accounts`, and `BSidebar::SelectId()` takes the first one.
+
+**What changed.** The row of a category has the id `category:<id>` in the list. The ids of the pages and categories themselves stay as they are, so `--page accounts` works as before.
+
+**Tested.** In QEMU, test image b117: opened from Home, from the list and with `--page accounts`. The row Users and accounts is marked each time.
+
 ## 2026-12-28 - Deskbar: a program is not listed twice after a theme change
 
 **Problem ([#6354](https://github.com/r5-operating-system/r5os/issues/6354)).** A program that started right after a theme change could have two items in the Deskbar. After such a change the bar builds its items again from the list of `TBarApp`. That list had the new program already, and the `B_SOME_APP_LAUNCHED` for it was still waiting, so the bar added it once more.
