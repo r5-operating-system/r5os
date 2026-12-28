@@ -14,8 +14,8 @@
 # are in OUT/notes.txt. They come from distro/tests/kernel/haiku_merge_test.cpp.
 # A kernel panic is a failure as well. After about 20 seconds the same program
 # cuts pieces out of memory that is being swapped (#6343, #6347). That fills the
-# memory of the guest, so it needs swap space, and takes a few minutes with a
-# large guest: give it 1 or 2 GB. It says SKIP without enough swap space.
+# memory of the guest, so it needs 256 MB of free swap space, and takes a few
+# minutes: give it 1 or 2 GB. It says SKIP without enough swap space.
 out=/boot/home/users/user/trtest-out
 mkdir -p "$out"
 say() { echo "trtest: $*" > /dev/dprintf 2> /dev/null; }
@@ -25,9 +25,15 @@ chmod +x "$T"
 "$T" > "$out/notes.txt" 2>&1
 failures=$?
 while IFS= read -r line; do say "$line"; done < "$out/notes.txt"
+# the desktop is there and has its memory
+sleep 20
 say "swap starts"
-"$T" swap > "$out/swap.txt" 2>&1 || failures=$((failures + 1))
-while IFS= read -r line; do say "$line"; done < "$out/swap.txt"
+: > "$out/swap.txt"
+"$T" swap 2>&1 | while IFS= read -r line; do
+	say "$line"
+	echo "$line" >> "$out/swap.txt"
+done
+grep -q "^FAIL" "$out/swap.txt" && failures=$((failures + 1))
 if [ $failures -eq 0 ] && grep -q "^0 failure" "$out/notes.txt" \
 	&& grep -q "^0 failure" "$out/swap.txt"; then
 	say "6329 PASS"

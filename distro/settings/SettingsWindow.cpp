@@ -311,6 +311,29 @@ SettingsList::ScrollTo(BPoint where)
 }
 
 
+/*!	The id of a category's row in the list. It is not the bare id of the
+	category: the page Users and accounts and its category are both "accounts".
+*/
+static const char* const kCategoryRow = "category:";
+
+
+static BString
+category_row(const char* categoryId)
+{
+	BString id(kCategoryRow);
+	id << categoryId;
+	return id;
+}
+
+
+static const char*
+category_of(const char* rowId)
+{
+	const size_t length = strlen(kCategoryRow);
+	return strncmp(rowId, kCategoryRow, length) == 0 ? rowId + length : rowId;
+}
+
+
 void
 SettingsList::MouseDown(BPoint where)
 {
@@ -323,7 +346,7 @@ SettingsList::MouseDown(BPoint where)
 		Select(index);
 		ExpandOnly(item);
 		BMessage message(kMsgOpenCategory);
-		message.AddString("category", item->Id());
+		message.AddString("category", category_of(item->Id()));
 		Window()->PostMessage(&message);
 		return;
 	}
@@ -360,7 +383,7 @@ SettingsList::KeyDown(const char* bytes, int32 numBytes)
 			Window()->PostMessage(kMsgOpenHome);
 		else if (item->OutlineLevel() == 0 && CountItemsUnder(item, true) > 0) {
 			BMessage message(kMsgOpenCategory);
-			message.AddString("category", item->Id());
+			message.AddString("category", category_of(item->Id()));
 			Window()->PostMessage(&message);
 		} else {
 			BMessage message(kMsgOpenPage);
@@ -1376,7 +1399,7 @@ SettingsWindow::_BuildSidebar()
 		BAppearanceKit::BSidebarItem* section
 			= new BAppearanceKit::BSidebarItem(
 				B_TRANSLATE_NOCOLLECT(kCategories[c].name),
-				kCategories[c].id, icon);
+				category_row(kCategories[c].id).String(), icon);
 		delete icon;
 		section->SetCount(count);
 		fList->AddItem(section);
@@ -1501,7 +1524,7 @@ SettingsWindow::_ShowCategory(const char* categoryId)
 	_SetHeader(NULL, _CategoryName(categoryId),
 		_CategorySummary(categoryId), icon);
 	delete icon;
-	fList->SelectId(categoryId);
+	fList->SelectId(category_row(categoryId).String());
 	_UpdateActions();
 	_ApplyPageLock();
 	_UpdateTip();
@@ -2313,7 +2336,7 @@ SettingsWindow::_ReloadIcons()
 		}
 		for (uint32 c = 0; c < sizeof(kCategories) / sizeof(kCategories[0]); c++) {
 			BAppearanceKit::BSidebarItem* section
-				= fList->ItemForId(kCategories[c].id);
+				= fList->ItemForId(category_row(kCategories[c].id).String());
 			if (section == NULL)
 				continue;
 			BBitmap* icon = category_icon(kCategories[c],

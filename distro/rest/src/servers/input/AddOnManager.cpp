@@ -887,9 +887,15 @@ AddOnManager::_HandleNotifyDevice(BMessage* message, BMessage* reply)
 	if (message->FindString("name", &deviceName) != B_OK)
 		return B_BAD_VALUE;
 
-	input_device_type deviceType = B_UNDEFINED_DEVICE;
-	if (message->FindInt32("type", deviceType) != B_OK)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// By pointer: with the type itself this is FindInt32(name, index), which
+	// returns the value (#6344).
+	int32 deviceType = B_UNDEFINED_DEVICE;
+	if (message->FindInt32("type", &deviceType) != B_OK)
 		return B_BAD_VALUE;
+// SPDX-SnippetEnd
 
 	BMessage changeMessage(B_INPUT_DEVICES_CHANGED);
 

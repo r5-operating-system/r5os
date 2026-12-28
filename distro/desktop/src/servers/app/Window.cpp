@@ -956,6 +956,14 @@ Window::ReloadDecor()
 		if (window == stack->TopLayerWindow())
 			decorator->SetTopTab(i);
 	}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// AllocateDecorator() gave it the buffer of this window, the first one;
+	// it draws in that of the window on top (#6327).
+	if (stack->TopLayerWindow() != NULL)
+		decorator->SetDrawingEngine(stack->TopLayerWindow()->GetDrawingEngine());
+// SPDX-SnippetEnd
 
 	return true;
 }
@@ -3035,6 +3043,17 @@ Window::AddWindowToStack(Window* window)
 		DesktopSettings settings(fDesktop);
 		decorator->AddTab(settings, window->Title(), window->Look(),
 			window->Flags(), position, &dirty);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// The added window is on top now, and each window has a buffer of its
+		// own: the tabs and the frame have to be drawn in that one (#6327).
+		decorator->SetDrawingEngine(window->GetDrawingEngine());
+		// A decorator tells which tabs are glass by the focus, and the
+		// layers are made below, before SetFocus(): the active tab was glass
+		// until the next click.
+		decorator->SetFocus(window->PositionInStack(), window->IsFocus());
+// SPDX-SnippetEnd
 	}
 
 	window->SetLook(window->Look(), &dirty);

@@ -291,6 +291,11 @@ struct IORequest : IORequestChunk, DoublyLinkedListLinkImpl<IORequest> {
 									{ return fPartialTransfer; }
 			void				SetTransferredBytes(bool partialTransfer,
 									generic_size_t transferredBytes);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			void				Abort(status_t status);
+			// SPDX-SnippetEnd
 
 			void				SetSuppressChildNotifications(bool suppress);
 			bool				SuppressChildNotifications() const

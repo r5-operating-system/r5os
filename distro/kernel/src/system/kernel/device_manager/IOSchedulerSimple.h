@@ -60,6 +60,13 @@ private:
 			// SPDX-SnippetEnd
 
 			void				_Finisher();
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+			// SPDX-License-Identifier: MIT
+			void				_RequestFinished(IORequest* request,
+									RequestOwner* owner);
+			void				_FinishAbortedRequests();
+			// SPDX-SnippetEnd
 			bool				_FinisherWorkPending();
 			off_t				_ComputeRequestOwnerBandwidth(
 									int32 priority) const;

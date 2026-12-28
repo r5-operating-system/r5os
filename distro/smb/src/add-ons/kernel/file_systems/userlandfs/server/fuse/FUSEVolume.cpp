@@ -3405,6 +3405,9 @@ FUSEVolume::_BuildPath(FUSENode* node, char* path, size_t& pathLen)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 /*!	Whether \a node is a file that has been unlinked while it was open, and
 	so has neither a name nor a parent anymore.
 */
@@ -3414,6 +3417,7 @@ FUSEVolume::_IsUnlinked(FUSENode* node)
 	AutoLocker<RecursiveLock> locker(fLock);
 	return node != fRootNode && node->entries.IsEmpty();
 }
+// SPDX-SnippetEnd
 
 
 /*static*/ int
