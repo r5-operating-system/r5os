@@ -253,7 +253,10 @@ The libraries are not a package of their own on a computer. They are in `haiku_d
 - **First version, with a copy.** The graphics card copies the picture into memory that the processor can read quickly (`av_hwframe_transfer_data`). The plugin converts it as it does now, from NV12 or P010. This works for every existing application, because `BMediaTrack::ReadFrames()` does not change.
 - **When something goes wrong during a video,** the plugin opens the software decoder and gives it the packets since the last key frame again, which it keeps for this purpose. The video stands still for a moment and goes on. The amount kept is limited; when it is not enough, the picture stays until the next key frame.
 - It never tries the graphics card again for that file. After a lost device it does not try again in that program.
-- A setting in the Media Kit's own settings file turns hardware decoding off. It is for testing and support. There is no switch in Settings.
+- A setting in the Media Kit's own settings file turns hardware decoding on and off. It is for testing and support. There is no switch in Settings.
+- A video that changes size halfway keeps the size that the application was told. Later pictures are made to fit in it, with black at two sides when their shape is another one.
+
+**Built in step A5** (`HardwareVideo.cpp` and `AVCodecDecoder.cpp` of the plugin, `docs/FFMPEG.md`, "Video on the graphics card"). It is off by default until it has worked on a computer with a video engine. The packets that are kept are at most 64 MiB and at most 2048. An error from the driver counts as a lost device; an error in the stream does not.
 
 ### Without the copy
 
@@ -299,7 +302,7 @@ These are facts for the owner, not legal advice.
 
 AMD is finished before Intel begins. "Compare" always means: the decoded picture before colour conversion, by checksum, against the processor's. These formats prescribe the exact result, so one different bit is an error.
 
-QEMU has no video engine, and Lavapipe cannot decode video. QEMU can only test the software path and the fallback.
+QEMU has no video engine, and Lavapipe has no video decoder. FFmpeg can decode FFV1 with ordinary shaders, though, and Lavapipe runs those. An FFV1 file with the setting `test_any_codec` therefore goes the whole way in QEMU: the Vulkan device, pictures in its memory, the copy back and the switch to the processor. The video engine itself needs hardware.
 
 ### AMD
 
@@ -314,6 +317,8 @@ QEMU has no video engine, and Lavapipe cannot decode video. QEMU can only test t
 | **A6** Hang, sleep, power off when idle | It can be left on | Host test of the hang rules | Stick 3: hang test, sleep during a video, one hour of playing | The desktop has to go on; the log names the engine |
 | **A7** MediaPlayer without the copy | Less power, smooth 4K | The software path must look the same | Stick 4 | Test picture with colour bars, screenshot against the software path |
 | **A8** On by default | Users have it, on supported hardware | | Same stick, if A6 and A7 passed | Battery and processor load against the processor path and Linux |
+
+**Order.** A7 comes right after A5 (28 Dec 2026). WavePebble 3D and the games move to the Graphics Kit after that. The code of A7 is off by default as well, until a computer with a video engine has shown that it works, and A3, A4 and A6 are still needed for that.
 
 ### Intel
 
