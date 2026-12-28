@@ -25,13 +25,13 @@ msgctxt "DeviceModel"
 msgid "Cameras"
 msgstr "Camera's"
 
-msgctxt "MainWindow"
-msgid "Turn on driver"
-msgstr "Stuurprogramma inschakelen"
-
 msgctxt "PropertiesWindow"
 msgid "Not available"
 msgstr "Niet beschikbaar"
+
+msgctxt "MainWindow"
+msgid "Turn on driver"
+msgstr "Stuurprogramma inschakelen"
 
 msgctxt "PropertiesWindow"
 msgid "Driver details"
@@ -53,6 +53,12 @@ msgctxt "PropertiesWindow"
 msgid "Turn on driver"
 msgstr "Stuurprogramma inschakelen"
 
+#, fuzzy
+#| msgid "(your packages)"
+msgctxt "TurnedOffWindow"
+msgid "%package% (your packages)"
+msgstr "(je pakketten)"
+
 msgctxt "MainWindow"
 msgid "The driver is turned off. It stops after a restart.\n\nThe device may then no longer appear in the list. To turn the driver on again, choose Action ▸ Turned-off drivers."
 msgstr "Het stuurprogramma is uitgeschakeld. Het stopt na een herstart.\n\nHet apparaat staat daarna misschien niet meer in de lijst. Kies Actie ▸ Uitgeschakelde stuurprogramma's om het stuurprogramma weer in te schakelen."
@@ -68,6 +74,12 @@ msgstr "Stuurprogramma uitschakelen"
 msgctxt "Report"
 msgid "Properties"
 msgstr "Eigenschappen"
+
+#, fuzzy
+#| msgid "Turned-off drivers…"
+msgctxt "MainWindow"
+msgid "Turned-off drivers"
+msgstr "Uitgeschakelde stuurprogramma's…"
 
 msgctxt "DriverControl"
 msgid "No driver file is known for this device."
@@ -154,6 +166,10 @@ msgid "Device tree.txt"
 msgstr "Apparatenboom.txt"
 
 msgctxt "PropertiesWindow"
+msgid "Close"
+msgstr ""
+
+msgctxt "PropertiesWindow"
 msgid "This driver is needed to start the system."
 msgstr "Dit stuurprogramma is nodig om het systeem te starten."
 
@@ -168,6 +184,10 @@ msgstr "Apparatenboom…"
 msgctxt "PropertiesWindow"
 msgid "Driver"
 msgstr "Stuurprogramma"
+
+msgctxt "MainWindow"
+msgid "The devices could not be read."
+msgstr ""
 
 msgctxt "MainWindow"
 msgid "Sign in must be running to change a driver."
@@ -185,21 +205,9 @@ msgctxt "MainWindow"
 msgid "About Device Manager…"
 msgstr "Over Apparaatbeheer…"
 
-msgctxt "TurnedOffWindow"
-msgid "(your packages)"
-msgstr "(je pakketten)"
-
-msgctxt "MainWindow"
-msgid "Turned-off drivers…"
-msgstr "Uitgeschakelde stuurprogramma's…"
-
 msgctxt "Report"
 msgid "Computer"
 msgstr "Computer"
-
-msgctxt "AboutWindow"
-msgid "© 2026 R5OS Contributors"
-msgstr "© 2026 R5OS Contributors"
 
 #, fuzzy
 msgctxt "MainWindow"
@@ -280,6 +288,12 @@ msgstr "Het systeem meldt niet welk stuurprogramma dit apparaat bedient. Het wer
 msgctxt "DeviceModel"
 msgid "USB bus"
 msgstr "USB-bus"
+
+#, fuzzy
+#| msgid "© 2026 R5OS Contributors"
+msgctxt "AboutWindow"
+msgid "© 2026 R5 Operating System Contributors"
+msgstr "© 2026 R5OS Contributors"
 
 #, fuzzy
 msgctxt "Report"
@@ -492,6 +506,12 @@ msgid "[!] no driver, [off] driver turned off"
 msgstr "[!] geen stuurprogramma, [off] stuurprogramma uitgeschakeld"
 
 #, fuzzy
+#| msgid "PCI bus %s, device %s, function %s"
+msgctxt "DeviceModel"
+msgid "PCI bus %bus%, device %device%, function %function%"
+msgstr "PCI-bus %s, apparaat %s, functie %s"
+
+#, fuzzy
 msgctxt "PropertiesWindow"
 msgid "Device type:"
 msgstr "Apparaattype:"
@@ -510,11 +530,6 @@ msgstr "Stuurprogramma:"
 msgctxt "DeviceModel"
 msgid "Processors"
 msgstr "Processors"
-
-#, fuzzy
-msgctxt "DeviceModel"
-msgid "PCI bus %s, device %s, function %s"
-msgstr "PCI-bus %s, apparaat %s, functie %s"
 
 #, fuzzy
 msgctxt "PropertiesWindow"
@@ -565,3 +580,7 @@ msgstr "Datum"
 msgctxt "AboutWindow"
 msgid "License"
 msgstr "Licentie"
+
+msgctxt "PropertiesWindow"
+msgid "Loading…"
+msgstr ""

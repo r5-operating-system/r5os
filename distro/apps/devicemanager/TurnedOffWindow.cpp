@@ -37,13 +37,17 @@ TurnedOffWindow::TurnedOffWindow(BMessenger mainWindow)
 		true);
 	fTurnOnButton = new BButton("turn-on", B_TRANSLATE("Turn on"),
 		new BMessage(kMsgTurnOnSelected));
+	BStringView* note = new BStringView("note",
+		B_TRANSLATE("A driver you turn on loads after a restart."));
+	note->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
+	float unit = be_plain_font->Size() / 12.0f;
+	scroll->SetExplicitMinSize(BSize(floorf(330 * unit), floorf(110 * unit)));
 	BButton* close = new BButton("close", B_TRANSLATE("Close"),
 		new BMessage(B_QUIT_REQUESTED));
 
 	BLayoutBuilder::Group<>(this, B_VERTICAL, B_USE_DEFAULT_SPACING)
 		.SetInsets(B_USE_WINDOW_SPACING)
-		.Add(new BStringView(NULL, B_TRANSLATE(
-			"A driver you turn on loads after a restart.")))
+		.Add(note)
 		.Add(scroll, 1.0f)
 		.AddGroup(B_HORIZONTAL)
 			.Add(fTurnOnButton)
@@ -51,10 +55,11 @@ TurnedOffWindow::TurnedOffWindow(BMessenger mainWindow)
 			.Add(close)
 		.End();
 
-	SetSizeLimits(360, B_SIZE_UNLIMITED, 220, B_SIZE_UNLIMITED);
-	ResizeTo(459, 299);
+	UpdateSizeLimits();
+	ResizeTo(floorf(459 * unit), floorf(299 * unit));
 	CenterOnScreen();
 	_Refresh();
+	fList->MakeFocus(true);
 }
 
 
@@ -63,8 +68,12 @@ TurnedOffWindow::MessageReceived(BMessage* message)
 {
 	switch (message->what) {
 		case kMsgSelectionChanged:
-			fTurnOnButton->SetEnabled(fList->CurrentSelection() >= 0);
+		{
+			int32 index = fList->CurrentSelection();
+			fTurnOnButton->SetEnabled(index >= 0
+				&& index < (int32)fDrivers.size());
 			break;
+		}
 
 		case kMsgTurnOnSelected:
 		{
@@ -91,19 +100,35 @@ TurnedOffWindow::MessageReceived(BMessage* message)
 void
 TurnedOffWindow::_Refresh()
 {
+	BString selected;
+	int32 index = fList->CurrentSelection();
+	if (index >= 0 && index < (int32)fDrivers.size())
+		selected = fDrivers[index].path;
 	while (BListItem* item = fList->RemoveItem((int32)0))
 		delete item;
 
+	fDrivers.clear();
 	dm_turned_off_drivers(fDrivers);
+	fTurnOnButton->SetEnabled(false);
 	for (size_t i = 0; i < fDrivers.size(); i++) {
 		BPath path(fDrivers[i].path.String());
 		BString label;
-		label << path.Leaf() << "  \xE2\x80\x94  " << fDrivers[i].package;
-		if (!dm_is_system_driver(fDrivers[i].path))
-			label << " " << B_TRANSLATE("(your packages)");
+		label << path.Leaf() << "  \xE2\x80\x94  ";
+		if (dm_is_system_driver(fDrivers[i].path))
+			label << fDrivers[i].package;
+		else {
+			BString package(B_TRANSLATE("%package% (your packages)"));
+			package.ReplaceFirst("%package%", fDrivers[i].package);
+			label << package;
+		}
 		fList->AddItem(new BStringItem(label));
+		if (fDrivers[i].path == selected)
+			fList->Select(i);
 	}
-	if (fDrivers.empty())
-		fList->AddItem(new BStringItem(B_TRANSLATE("No drivers are turned off.")));
-	fTurnOnButton->SetEnabled(false);
+	if (fDrivers.empty()) {
+		BStringItem* none = new BStringItem(
+			B_TRANSLATE("No drivers are turned off."));
+		none->SetEnabled(false);
+		fList->AddItem(none);
+	}
 }
