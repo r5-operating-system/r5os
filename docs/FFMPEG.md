@@ -63,6 +63,28 @@ New are, among others, the decoders for VVC, APV, ProRes RAW and RV60.
 
 `Encoder::Flush()` writes what the codec still holds. `BMediaTrack::Flush()` and `BMediaFile::CloseFile()` call it. A packet can have two times, one for decoding and one for showing; `AVCodecEncoder` gives both to `AVFormatWriter` in `media_encode_info::file_format_data` (`packet_times` in `AVCodecEncoder.h`). `scripts/test-media-encoder.sh` tests saving and reading on the host.
 
+## Video on the graphics card
+
+`AVCodecDecoder` can let FFmpeg decode H.264, H.265, VP9 and AV1 through Vulkan. This is off. A file `Media/video_decoding` in the person's settings folder turns it on:
+
+```
+hardware true
+```
+
+The file is read for every video that is opened. `HardwareVideo.cpp` reads it and keeps the one Vulkan device of the program. The names that start with `test_` are for tests:
+
+| Setting | What it does |
+|---|---|
+| `test_fail_picture 20` | The graphics card fails at picture 20. The video must go on without a difference |
+| `test_pretend true` | The processor stands in for the graphics card, so the switch can be tested without one |
+| `test_any_codec true` | Also the formats that FFmpeg decodes with ordinary shaders, such as FFV1. These need no video engine |
+
+The system log says when the processor takes over, after how many pictures and why. `GetCodecInfo()` adds "(graphics card)" to the long name of the codec while the card decodes.
+
+When the card fails, the decoder opens the software codec and sends the packets since the last key frame again. Every packet has a number that comes back with its picture (`AV_CODEC_FLAG_COPY_OPAQUE`), so pictures that the application already has are left out. `scripts/test-media-encoder.sh` runs `test-media-video.cpp` for this, on the videos that it makes or on files that you name.
+
+FFmpeg 8.1.4 decodes FFV1 with its Golomb coder wrongly with Lavapipe, also without the add-on. Make a test file with `-coder range_def`.
+
 ## Security updates
 
 HaikuPorts no longer does this for us. FFmpeg announces releases on https://ffmpeg.org/ and lists the fixes at https://ffmpeg.org/security.html. Look there at every R5 release, and when an R5 build of Mesa is updated.

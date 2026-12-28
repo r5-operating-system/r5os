@@ -1,0 +1,55 @@
+/*
+ * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ *
+ * The graphics card for the video decoder (docs/design/VIDEO-DECODE.md,
+ * section 7). FFmpeg talks to it through Vulkan. All decoders of a program
+ * share one device.
+ */
+#ifndef HARDWARE_VIDEO_H
+#define HARDWARE_VIDEO_H
+
+
+#include <SupportDefs.h>
+
+extern "C" {
+	#include "avcodec.h"
+	#include "hwcontext.h"
+}
+
+
+// "Media/video_decoding" in the person's settings folder, in the format of
+// the driver settings. It is read for every video that is opened. Without the
+// file the processor decodes. The names that start with "test_" are for tests.
+struct hardware_video_settings {
+	bool	enabled;
+		// hardware: use the graphics card
+	bool	testAnyCodec;
+		// test_any_codec: also a codec that needs no video engine
+	bool	testPretend;
+		// test_pretend: the processor stands in for the graphics card
+	int32	testFailPicture;
+		// test_fail_picture: the graphics card fails at this picture, 1 is
+		// the first one
+};
+
+
+class HardwareVideo {
+public:
+	static	void				GetSettings(hardware_video_settings& settings);
+
+			// FFmpeg's decoder that can use Vulkan for this codec, or NULL.
+	static	const AVCodec*		FindDecoder(AVCodecID codec,
+									const hardware_video_settings& settings);
+
+			// The device of the program, or NULL. Give it back with
+			// PutDevice().
+	static	AVBufferRef*		GetDevice();
+	static	void				PutDevice(AVBufferRef*& device);
+
+			// The device failed: this program does not try it again.
+	static	void				SetBroken();
+};
+
+
+#endif	// HARDWARE_VIDEO_H

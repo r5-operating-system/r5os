@@ -140,6 +140,64 @@ class SnippetCheck(unittest.TestCase):
 		self.upstream_update(["int r5_outside = 7;"])
 		self.assertEqual(len(self.snippet_failures({"upstream-merge"})), 1)
 
+	def two_line_update(self, line):
+		# The copy has little in common with Haiku's file, so only the lines
+		# themselves can show that they are Haiku's.
+		own = [f"int r5_only_{n} = {n};" for n in range(1, 81)]
+		write(self.root, DISTRO_PATH, HEADER + BEGIN + own + END + BODY[:3])
+		commit(self.root, "a copy that is mostly R5's")
+		write(self.root, HAIKU_PATH, HEADER + BODY + ["int haiku_new = 1;"])
+		write(self.root, DISTRO_PATH,
+			HEADER + BEGIN + own + END + BODY[:3] + [line])
+		commit(self.root, "Haiku update")
+
+	def test_upstream_merge_passes_a_line_it_adds_to_haiku(self):
+		self.two_line_update("int haiku_new = 1;")
+		self.assertEqual(self.snippet_failures({"upstream-merge"}), [])
+
+	def test_a_line_it_adds_to_haiku_fails_without_the_label(self):
+		self.two_line_update("int haiku_new = 1;")
+		self.assertEqual(len(self.snippet_failures()), 1)
+
+	def test_upstream_merge_fails_a_line_not_added_to_haiku(self):
+		self.two_line_update("int haiku_new = 2;")
+		self.assertEqual(len(self.snippet_failures({"upstream-merge"})), 1)
+
+	def subject_failures(self, labels=()):
+		old = os.getcwd()
+		os.chdir(self.root)
+		try:
+			report = policy.check("base", "HEAD", set(labels))
+		finally:
+			os.chdir(old)
+		return [finding for finding in report.findings
+			if finding.check == "subject-length" and finding.level == "FAIL"]
+
+	def haiku_commit_merged(self):
+		# Haiku's history has its files at the top and no distro/.
+		git(self.root, "branch", "-M", "trunk")
+		git(self.root, "branch", "base")
+		git(self.root, "checkout", "-q", "--orphan", "upstream")
+		git(self.root, "rm", "-rfq", ".")
+		write(self.root, "src/File.cpp", BODY)
+		commit(self.root, "kernel: " + "a long subject " * 6)
+		git(self.root, "checkout", "-q", "trunk")
+		git(self.root, "-c", "user.name=test", "-c",
+			"user.email=test@example.com", "merge", "-q", "-s", "ours",
+			"--allow-unrelated-histories", "-m", "Merge Haiku", "upstream")
+
+	def test_upstream_merge_passes_a_long_subject_of_haiku(self):
+		self.haiku_commit_merged()
+		self.assertEqual(self.subject_failures({"upstream-merge"}), [])
+		self.assertEqual(len(self.subject_failures()), 1)
+
+	def test_upstream_merge_fails_a_long_subject_of_r5(self):
+		git(self.root, "branch", "base")
+		write(self.root, "distro/new.txt", ["text"])
+		commit(self.root, "Kernel - " + "a long subject " * 6)
+		self.assertEqual(len(self.subject_failures({"upstream-merge"})), 1)
+
+
 R5_FILE = "distro/demo/src/apps/demo/Demo.cpp"
 R5_HEADER = [
 	"/*",
@@ -604,7 +662,7 @@ class CommitChecks(RepoTest):
 		self.commit_message("main side")
 		git(self.root, "checkout", "-q", "side")
 		self.commit_message("side change")
-		git(self.root, "checkout", "-q", "-")
+		git(self.root, "checkout", "-q", "trunk")
 		git(self.root, "-c", "user.name=test", "-c", "user.email=t@example.com",
 			"merge", "-q", "--no-ff", "side", "-m", "Merge " + "y" * 80)
 		self.assertEqual(self.findings("subject-length", base="HEAD~2"), [])
