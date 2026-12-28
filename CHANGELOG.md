@@ -19,6 +19,143 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Where:** `StyledEditWindow.cpp`, and copies of Haiku's `glteapot/TeapotApp.cpp` and `fontdemo/FontDemo.cpp`, in `distro/rest/src/apps`.
 - **Tested:** in QEMU on build 120, theme R5: the three windows start at y 32, with the whole tab on the screen. Not tested with another theme, or with a document that remembers its place.
 
+## 2026-12-28 - Haiku - the fixes of December, up to the 27th
+
+**What changed.** The `haiku/` tree goes from hrev60600 (`91410713bc3`) to Haiku's master of 27 December (`02bdb0f45ae`), 350 commits. Every fix that touches a file R5 keeps a copy of is ported into that copy by hand; without that it would never reach R5. That is 195 files in `distro/`. The list of what Haiku fixed is in #6325.
+
+- **File systems:** BFS checks that an inode is the one that was asked for, keeps a tree node while a folder is read, and can move more than one small attribute out of the way. packagefs removes all nodes of a package that failed to load. The FUSE server (SMB, sshfs) uses plain read/write locks and gives a file system its own open handle back.
+- **Kernel:** fixes in the page writer, the block cache, user timers, signals, the scheduler, file descriptors and forced unmounts.
+- **Drivers:** xHCI, UHCI, USB disks, NVMe, SCSI, HD Audio, ACPI and the network drivers.
+- **Network:** an interface or a tunnel is taken down in the right order, and socket calls check their addresses.
+- **Kits, servers and applications:** see the pull request.
+
+**Where R5 keeps its own code.** Wi-Fi (`openbsd_wlan`, `iaxwifi200`), I2C HID and the GPIO module: Haiku now has its own versions, and choosing between them needs hardware (#6328). Haiku's four GPIO drivers are not in the image. R5 also keeps its rights on `/dev`, its rwlock, its `O_APPEND` and disk check in BFS, and refusing `O_TRUNC` on a read-only FAT file. Files on a share do not go through the file cache, which Haiku turned on again: saving over a file would have left it empty.
+
+**Faults in Haiku's new code that R5 repairs.** Three reviews of the merge found them. Haiku still has them on 27 December.
+
+- **Threads:** a thread that was never resumed has a new state, which signals did not know. A program with such a thread could not exit, and `kill_thread()` did nothing. It counts as suspended again, also in what `get_thread_info()` tells.
+- **Event queues:** closing a queue freed its valid events twice, and an object that went away at the wrong moment led to a NULL pointer, or to a one-shot event that was removed twice.
+- **Swap:** a page that was moved or taken away while it was written led to a NULL pointer, and the size of the swap space went wrong. A failed reservation leaked memory.
+- **Page faults:** the last reference to a cache was given up before its page was looked up again.
+- **Memory that is split while it is swapped** (#6343, #6347): `munmap()` of a piece in the middle moves the pages behind it to a new cache. The page writer told the old cache when it was done, so a program could wait for ever, and nothing kept the new cache while the disk still used the page. The new cache now stays until the write is over, and the page writer goes to the cache where the page is (`VMMovedPage`). Pages that are being read back are waited for before the split. Without that, a program could get a segmentation fault on memory that it has.
+- **runtime_loader:** a loop over the symbol table did not end when all buckets were empty.
+- **Timers:** `alarm(0)` said that a second was left after the alarm had gone off.
+- **First start:** when one package failed, the start counted as complete and the package was not tried again. The other packages are done now, and the next start tries it again.
+- **`BBufferIO::SetSize()`** could write past the end of the buffer, **`BNetBuffer::AppendMessage()`** always failed, **`BMimeType::SetTo()`** kept an old error, and **`BFont::GetStringWidths()`** used a value that was never set when the link to the app_server was broken.
+- **E-mail settings** had a German label in every language, and **PowerStatus** showed the current rate in mWh instead of mW.
+
+Haiku lets only uid 0 change the scheduler mode. R5 does not take that, because nobody at the desktop has uid 0 and ProcessController offers it.
+
+**Compatibility.** Haiku removed the copy constructors of `BSocket`, `BDatagramSocket`, `BSecureSocket` and `BProxySecureSocket`, and R5 follows. A program that copies such an object no longer compiles, and an old binary that does it does not start. Keep a pointer to the socket instead. Nothing in the image was found to use them.
+
+**Mistakes on the way.** The automatic merge gave no conflict in several files and was still wrong: a block marked as read twice, a cache made twice, clean-up code that could never run, a UHCI call done twice. They were found by reading the whole difference.
+
+**Tested.** GitHub compiles it, and the BFS, ext2, FAT and NTFS host tests pass. `scripts/test-kits-merge.sh` tests `BBufferIO`, `BNetBuffer` and `BMimeType`. `scripts/haiku-merge-guest.sh` tests the threads, event queues, timers and splitting of swapped memory in QEMU.
+
+In QEMU, on build 117 (`main` with this and #6332), two processors, no GPU:
+
+- `scripts/haiku-merge-guest.sh`: the threads, event queues and timers pass. In the swap part all 13621 pieces were cut out of memory that was being swapped, with 0 failures. Build 115, without these changes, passes the swap part too. So it does not show #6343 or #6347; those faults and their repair were only read in the code.
+- 6000 files made, half of them deleted and 1000 renamed, an attribute of 300 KB, `mimeset` on three file types, and `checkfs -c` on the running boot volume without errors.
+- A USB mouse and keyboard plugged in and out, HTTP and ping over virtio-net, NVMe with injected errors, and a disk that was forced off while programs waited for it.
+
+The swap part of the test first seemed to hang. That was the test: it counted the cached pages as free twice and asked for all memory and all swap space. It now asks for 64 MB more than is free and has a time limit.
+
+**Not tested.** Real hardware, one processor, a USB disk, sleep, a VPN tunnel and SMB. A lock order in `UserTimer.cpp` can still stop the system (#6351): a test stops build 117 in `TimeWarped()`. The repair is separate.
+
+**Later on 28 December.** Haiku's new size check in `AVCodecDecoder` stops a film whose picture size changes. Git merged it without a conflict. R5 scales such a picture, so the check is left out. On build 120, with the newest `main`, `scripts/haiku-merge-guest.sh` passes again: 11762 of 13633 pieces were cut out before the time was up, with 0 failures.
+
+## 2026-12-28 - Launch daemon - a launch event reaches its jobs after its program restarts (#5873)
+
+**Problem ([#5873](https://github.com/r5-operating-system/r5os/issues/5873)).** When a program that registered a launch event stopped and registered it again, the jobs that wait for the event no longer got it. Haiku has the same fault. Found by reading the code.
+
+**Cause.** `ExternalEvent::Resolve()` answers only the first time, and nothing made the event free again when its source was removed.
+
+**What changed.** Removing a source frees the events that were linked to it, so the next registration finds them. A sticky event that already started its jobs does not start them again: `initial_volumes_mounted` is one, and the jobs of a session must not run twice when the mount server restarts. After the event is reset it works again. The other half of the issue, an event that stayed in the list of its source, was repaired with [#5874](https://github.com/r5-operating-system/r5os/pull/5874).
+
+**A job that waited for ever ([#5844](https://github.com/r5-operating-system/r5os/issues/5844)).** A job that requires a job that is turned off was ignored, or waited for ever, depending on which of the two names comes first in the alphabet. `LaunchDaemon::_InitJobs()` now removes the jobs that are turned off before it looks at the others, so such a job is always ignored.
+
+**Tested.** In QEMU, test image b117, with a test program and test jobs. A job on a plain event runs both times, also after the program went away and came back. A job on a sticky event runs once, and again after the event was reset. A job that requires a job that is turned off is ignored, with both orders of the names; a job that requires an ordinary one runs. The desktop starts as before. Build 115 lost the event.
+
+## 2026-12-28 - Policy check - Haiku's own commits and lines pass in an upstream merge (#6329)
+
+**Problem.** #6329 brings in Haiku's fixes of December, and the policy check refused it on things that are Haiku's: 30 commit subjects of more than 72 characters, and six lines in three files. Those lines are in Haiku's new files word for word. The check did not find them, because it compares a copy in `distro/` with one `haiku/` file, and these copies are too different from it or have more than one file of that name.
+
+**What changed (owner's OK, 28 Dec 2026).** Only with the label `upstream-merge`: `subject-length` skips a commit of Haiku's own history, which is a commit whose tree has no `distro/`. `spdx-snippet` passes a line that the same pull request adds to a `haiku/` file with the same name. R5's own commits and lines are checked as before, also in such a pull request.
+
+**Tested.** `scripts/test-check-pr-policy.py` has five new tests: each of the two passes with the label, fails without it, and still fails for something of R5's own. On #6329 the 30 subjects and the six lines pass. What is left there is one subject of R5's own that is too long.
+
+## 2026-12-28 - Media: video on the graphics card, step A5 (off by default)
+
+The FFmpeg add-on can let the graphics card decode H.264, H.265, VP9 and AV1 through FFmpeg's Vulkan decoder (`docs/design/VIDEO-DECODE.md`, step A5). It is off. The file `Media/video_decoding` in the person's settings folder turns it on, with `hardware true`; `docs/FFMPEG.md` has the test settings. No R5 driver offers video decoding yet, so on a computer it changes nothing today.
+
+- **One Vulkan device per program**, made for the first video that could use it and gone with the last one. The picture is copied to memory of the processor and converted as before, so applications see no difference.
+- **When the card fails**, the software codec gets the packets since the last key frame again and leaves out the pictures that the application already has. At most 64 MiB or 2048 packets are kept. With more than that, the picture stays until the next key frame.
+- **A new size halfway (#6307).** The application made its bitmap for the first size. With a larger picture Haiku's code copied more into that bitmap than fits: the test with the old decoder writes 240 KiB into a buffer of 60 KiB. A damaged or hostile file could use that. Later pictures are now made to fit, with black at two sides when the shape differs.
+- **Interlaced video.** The deinterlace filter gives nothing for the first picture, and its result was not looked at. The picture is now shown as it is.
+- **Tested on the host** with FFmpeg 6.1.5 and 8.1.4, address and undefined behaviour sanitizers on. H.264, H.265 and VP9 files of 1080p, made videos and seeks give the same pictures and times as the processor alone, with a failure at the first, a middle and the last picture. The set of 25 damaged files passes: the same pictures with one thread for the three with wrong bits. With eight threads FFmpeg's own repair of a damaged part differs from run to run. FFV1 through Vulkan on Lavapipe, with 8.1.4, gives the same pictures as the processor, also after a failure and a seek.
+- **A second track in the same decoder** starts without the packets that were kept of the first one. The first version of this change did not do that, and could show pictures of the first track. Chunks that come one by one (`BMediaBufferDecoder`) go on after an end, also after the card has failed. Both have a test that fails without the repair.
+- **Tested in R5** (images b118 and b119, QEMU, no graphics card; those images also had the changes of #6306 and #6359, and MediaPlayer's part of step A7). MediaPlayer plays H.264, H.265 10-bit and VP9 files to the last picture, and seeks. Files that change size halfway and damaged files play, and the window keeps its size. With the pretended failure of the card the syslog says "the processor goes on after 50 pictures" and the film goes on. One H.264 file that was made by hand gave 15 to 17 of its 30 pictures, and films gave 120 of 120. Every IDR picture in that file has the same `idr_pic_id`, which may be the reason; that is not proven.
+- **Not tested:** a video engine, and FFV1 through Vulkan in R5. The add-on compiles and links with the R5 cross compiler against both FFmpegs.
+- **Found on the way:** FFmpeg 8.1.4 decodes FFV1 with its Golomb coder wrongly through Vulkan on Lavapipe, also without the add-on. FFV1 is only used with a test setting.
+
+## 2026-12-28 - Website pictures: more Settings pages, and no computer's name
+
+**Problem.** Information showed the processor of the computer that made the pictures. The picture of Network showed Home, because that page is called `connections` now. Sound, Keyboard, Mouse and Keyboard shortcuts were not in the set. Two files got half a name (`aomi-ligh.png`): the script read a line that the guest was still writing.
+
+**What changed.** `scripts/qemu-screenshots.py` starts QEMU with the processor name "Virtual processor", opens Network by its new id, and makes the four extra pages. It and the five other test scripts with the same loop (`qemu-admin-prompt`, `qemu-deskbar-styles`, `qemu-mount-owner`, `qemu-notifications`, `qemu-theming`) read whole lines only.
+
+**Limits.** The page Touch screen is only there when a touch screen is, so it is not in the set.
+
+**Tested.** The whole set on build 115: 83 pictures, no window warnings. With the reading of whole lines, on image b119, the same set without the installer and recovery: 78 pictures, all with their full name, no window warnings, and I looked at them. The five other test scripts were not run again.
+
+## 2026-12-28 - Drawing - a clipping region is kept in a recorded picture (#5950)
+
+**Problem ([#5950](https://github.com/r5-operating-system/r5os/issues/5950)).** A region that a program sets with `BView::ConstrainClippingRegion()` while it records a `BPicture` did not get into the picture. When the picture was played, nothing was clipped. Haiku has the same fault.
+
+**Cause.** `libbe` sends whether there is a region, and then the region. `ServerWindow::_DispatchPictureMessage()` read a number of rectangles first, so the rest of the message no longer lined up.
+
+**What changed.** It reads the message as the code for drawing on the screen does. When a picture is played, an empty region means that nothing may be drawn; it counted as no region (`CanvasCallbacks::SetClippingRects()`). The protocol, `libbe` and the format of a picture stay the same.
+
+**Tested.** In QEMU, without a GPU: a small program draws the same thing straight and through a picture, and compares every pixel. A region, an empty region, no region, a region that is cleared again and one inside `PushState()`, each also at another place. On image b117, without the change, six of the ten are different. On b118 all are the same. `r5-draw-compare` prints 460 of 508 ok, the number it had before.
+
+## 2026-12-28 - Graphics Kit: `BVulkanView` and `BGPUDevice` (#6265)
+
+- **Problem:** WavePebble 3D, Doubles (with Memory and Sudoku) and VulkanTeapot each have their own code to find a GPU, make a device and a swapchain, follow the size of the window and stop. None of them goes on after a lost device. A video player needs one device for the decoder and the window (`docs/design/VIDEO-DECODE.md`).
+- **What changed:** The new library `libr5graphics.so` (MIT, both images) has `BGPUDevice`, the program's shared Vulkan device, and `BVulkanView`, a view with its own drawing thread. A lost device gives a new one, three lost ones in ten seconds give Lavapipe. `VulkanTeapot --window` draws with it and prints the same lines as before. Design: `docs/design/GRAPHICS-KIT.md`; calls: `docs/LIBR5.md`, "Graphics Kit"; R5Book: `graphics-kit.html`.
+- **Limits:** The `vulkanteapot` package is not rebuilt, so the installed VulkanTeapot is still the old one until `scripts/build-vkcube.sh` has run. On the copy path the driver can skip a frame when the window is busy, and a program that draws once can miss it (#6316). The other programs move to the kit later.
+- **Tested:** `scripts/test-vulkan-view.sh` runs the real library on Lavapipe on a Linux host, with stand-ins for `libbe` and the R5 surface: frames, a new size, hidden and minimised, present modes, several views, lost devices (also when only a hook of one view sees it), a GPU that cannot present, no Vulkan, errors, semaphores, queues, and 140 windows that close at any moment. VulkanTeapot goes on when the device is lost in any of the Vulkan calls it makes. It passes with ASan and UBSan, and with TSan (without what TSan reports inside Lavapipe, which is not built for it). The library and VulkanTeapot compile for R5. In R5 (images b118 and b119, QEMU, no graphics card): the library is in the image, and the rebuilt `VulkanTeapot --window` draws on Lavapipe at 74 pictures a second for 25 seconds, says that no device was lost, and ends. Zoom, hide, show and close while it draws work, and the picture has the new size at once. Those images also had the changes of #6339 and #6359. Not tested: a real graphics card, `gpu_present false` on a stick, and the minimum image.
+
+## 2026-12-28 - BFS - an index keeps the value that an attribute has (#6360)
+
+**Problem ([#6360](https://github.com/r5-operating-system/r5os/issues/6360)).** Found by the review of #6340. An index could have another value than the attribute itself, and stay that way:
+
+- A write changed the data of an attribute that has a file of its own, and then the index refused the new value, for example without memory. BFS takes the transaction back, but the data is not in it. The new data stayed, and the index had the old value.
+- On a volume of an older build, a write behind the start of an attribute did not change the index. `checkfs` saw that and called it valid, and a later write added a second entry for the same file.
+- A number that was made longer lost its entry in the index with the next small change.
+
+**What changed.**
+
+- `Inode::WriteAttribute()` puts the first bytes back when the write ends with an error. The attribute is locked for the transaction after the index now, not before it.
+- `checkfs` compares every entry of an attribute's index with the attribute. With repair it puts the right value in the place of the old one, both in one transaction, after the block bitmap is right. It says how many it found. At most 4096 for each index in one run; it says when there are more.
+- An attribute that is not in the index at all is still no damage: an index only gets what is written after it was made.
+- A longer number stays in the index with its first bytes, which is what `checkfs` and the resize expect.
+
+**Limits.** The bytes behind the first 255 are not put back after an error. Neither is anything when the journal cannot write the whole change to the disk. When the disk fails, putting back can fail too; the syslog says so then. `checkfs` repairs the index in those cases.
+
+**Tested.** On the build computer: "an index refuses the new value of an attribute", "checkfs replaces an old value in an index" and a longer number in "searches after a part of an attribute was written". The first and the last fail without the repair. An independent review found that `checkfs -c`, which may only look, put new values in the index as well; it no longer does, and the test looks twice before it repairs. In QEMU on image b119, a write halfway into an attribute is found by its new value, and `checkfs -c`, `checkfs` and `checkfs -c` again on the system disk find nothing wrong. A damaged index was only tried on the build computer.
+
+## 2026-12-28 - Windows - the tab of a stacked window is drawn at once (#6327)
+
+**Problem ([#6327](https://github.com/r5-operating-system/r5os/issues/6327)).** After stacking a window on another one, the second tab was black, the active tab brown, and black lines ran along the frame. A click on the other tab repaired it.
+
+**Cause.** Stacked windows share one decorator, which draws into the buffer of the window on top. `Window::AddWindowToStack()` put the added window on top, but the decorator kept the buffer of the window below. In Haiku every window draws straight to the screen, so there it makes no difference. In R5 each window has a buffer of its own, and the one that was shown stayed empty where the tabs and the frame are. The brown was the color that shows during the drag where a window will go.
+
+**What changed.** `AddWindowToStack()` gives the decorator the drawing engine of the added window, as `DetachFromWindowStack()` and `MoveToTopStackLayer()` do already.
+
+It also tells the decorator that the tab has the focus before the layers are made. Without that the active tab stayed glass, and pale, until the next click.
+
+**Tested.** In QEMU on images b118 and b119, without a GPU: stacking StyledEdit and CharacterMap, a click on both tabs, closing one of the two and taking the stack apart, in R5, R5 Modern and Classic. The tabs and the frame were drawn each time. On b119 the active tab is yellow at once. **Not tested:** a GPU.
+
 ## 2026-12-28 - bfs_shell: a part of a disk has its own size (#6234)
 
 **Problem ([#6234](https://github.com/r5-operating-system/r5os/issues/6234)).** `bfs_shell` can work on a part of a disk, with `--start-offset` and `--end-offset`. For an image file it knew the size of that part. For a real disk it used the size of the whole disk, so a new volume, or `resizefs`, could go past the end of the part.

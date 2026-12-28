@@ -611,11 +611,11 @@ BlockRunBuffer::AllocateBuffers()
 
 
 status_t
-bfs_inode::InitCheck(Volume* volume) const
+bfs_inode::InitCheck(Volume* volume, ino_t expectedID) const
 {
 	if (Magic1() != INODE_MAGIC1
 		|| !(Flags() & INODE_IN_USE)
-		|| inode_num.Length() != 1
+		|| inode_num != volume->ToBlockRun(expectedID)
 		// matches inode size?
 		|| (uint32)InodeSize() != volume->InodeSize()
 		// parent resides on disk?
@@ -839,7 +839,7 @@ Inode::InitCheck(bool checkNode) const
 
 	// test inode magic and flags
 	if (checkNode) {
-		status_t status = Node().InitCheck(fVolume);
+		status_t status = Node().InitCheck(fVolume, fID);
 		if (status == B_BUSY)
 			return B_BUSY;
 
@@ -1068,27 +1068,28 @@ Inode::_MakeSpaceForSmallData(Transaction& transaction, bfs_inode* node,
 	ASSERT_LOCKED_RECURSIVE(&fSmallDataLock);
 
 	while (bytes > 0) {
-		small_data* item = node->SmallDataStart();
 		small_data* max = NULL;
-		int32 index = 0, maxIndex = 0;
-		for (; !item->IsLast(node); item = item->Next(), index++) {
+		int32 index = 0, maxIndex = 0, removableSize = 0;
+		for (small_data* item = node->SmallDataStart();
+				!item->IsLast(node); item = item->Next(), index++) {
 			// should not remove those
-			if (*item->Name() == FILE_NAME_NAME || !strcmp(name, item->Name()))
+			if (*item->Name() == FILE_NAME_NAME || strcmp(name, item->Name()) == 0)
 				continue;
+
+			removableSize += item->Size();
 
 			if (max == NULL || max->Size() < item->Size()) {
 				maxIndex = index;
 				max = item;
 			}
 
-			// Remove the first one large enough to free the needed amount of
-			// bytes
+			// Remove the first one large enough to free the needed space.
 			if (bytes < (int32)item->Size())
 				break;
 		}
 
-		if (item->IsLast(node) || (int32)item->Size() < bytes || max == NULL)
-			return B_ERROR;
+		if (max == NULL || removableSize < bytes)
+			return B_DEVICE_FULL;
 
 		bytes -= max->Size();
 
@@ -1096,18 +1097,18 @@ Inode::_MakeSpaceForSmallData(Transaction& transaction, bfs_inode* node,
 		// Luckily, this doesn't cause any index updates
 
 		Inode* attribute;
-		status_t status = CreateAttribute(transaction, item->Name(),
-			item->Type(), &attribute);
+		status_t status = CreateAttribute(transaction, max->Name(),
+			max->Type(), &attribute);
 		if (status != B_OK)
 			RETURN_ERROR(status);
 
-		size_t length = item->DataSize();
-		status = attribute->WriteAt(transaction, 0, item->Data(), &length);
+		size_t length = max->DataSize();
+		status = attribute->WriteAt(transaction, 0, max->Data(), &length);
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
 		// The small_data item goes below, so all of it must be in the file.
-		if (status == B_OK && length != item->DataSize())
+		if (status == B_OK && length != max->DataSize())
 			status = B_IO_ERROR;
 		// SPDX-SnippetEnd
 
@@ -1121,7 +1122,7 @@ Inode::_MakeSpaceForSmallData(Transaction& transaction, bfs_inode* node,
 			// SPDX-License-Identifier: MIT
 			// (the one created above, not the one that needs the space)
 			if (vnode.Get(&attributes) < B_OK
-				|| attributes->Remove(transaction, item->Name()) < B_OK) {
+				|| attributes->Remove(transaction, max->Name()) < B_OK) {
 				FATAL(("Could not remove newly created attribute!\n"));
 			}
 			// SPDX-SnippetEnd
@@ -1312,9 +1313,9 @@ Inode::_AddSmallData(Transaction& transaction, NodeGetter& nodeGetter,
 					(uint32)((uint8*)node + fVolume->InodeSize()
 						- (uint8*)last);
 
-				if (_MakeSpaceForSmallData(transaction, node, name, needed)
-						!= B_OK)
-					return B_ERROR;
+				status = _MakeSpaceForSmallData(transaction, node, name, needed);
+				if (status != B_OK)
+					return status;
 
 				// reset our pointers
 				item = node->SmallDataStart();
@@ -1385,8 +1386,9 @@ Inode::_AddSmallData(Transaction& transaction, NodeGetter& nodeGetter,
 			return B_DEVICE_FULL;
 
 		// make room for the new attribute
-		if (_MakeSpaceForSmallData(transaction, node, name, spaceNeeded) < B_OK)
-			return B_ERROR;
+		status = _MakeSpaceForSmallData(transaction, node, name, spaceNeeded);
+		if (status != B_OK)
+			return status;
 
 		// get new last item!
 		item = node->SmallDataStart();
@@ -1423,9 +1425,8 @@ Inode::_AddSmallData(Transaction& transaction, NodeGetter& nodeGetter,
 	// update all current iterators
 	SinglyLinkedList<AttributeIterator>::ConstIterator iterator
 		= fIterators.GetIterator();
-	while (iterator.HasNext()) {
+	while (iterator.HasNext())
 		iterator.Next()->Update(index, 1);
-	}
 
 	return B_OK;
 }
@@ -1739,6 +1740,8 @@ Inode::WriteAttribute(Transaction& transaction, const char* name, int32 type,
 		// whether oldBuffer has the start of what was there
 	bool keepsRest = !replace;
 		// whether what the write does not reach stays
+	bool isWritten = false;
+		// whether the file it had already may have new data
 
 	const status_t attributeStatus = GetAttribute(name, &attribute);
 	if (attributeStatus == B_IO_ERROR || r5_error_passes(attributeStatus)) {
@@ -1899,6 +1902,7 @@ Inode::WriteAttribute(Transaction& transaction, const char* name, int32 type,
 			// SPDX-License-Identifier: MIT
 			if (attribute->Size() > 0)
 				keepsRest = true;
+			isWritten = !wasMoved;
 			// SPDX-SnippetEnd
 			status = attribute->WriteBack(transaction);
 			writeLocker.Unlock();
@@ -1916,9 +1920,6 @@ Inode::WriteAttribute(Transaction& transaction, const char* name, int32 type,
 
 			status = WriteBack(transaction);
 		}
-
-		attribute->WriteLockInTransaction(transaction);
-		ReleaseAttribute(attribute);
 	}
 
 	// SPDX-SnippetBegin
@@ -1938,15 +1939,21 @@ Inode::WriteAttribute(Transaction& transaction, const char* name, int32 type,
 		}
 		// _AddSmallData() already read the buffer
 		if (user_memcpy(indexBuffer + pos, buffer, length) != B_OK)
-			return B_BAD_ADDRESS;
+			status = B_BAD_ADDRESS;
 		length += pos;
 		if (keepsRest && length < oldLength)
 			length = oldLength;
+		const size_t keySize = hasIndex ? index.KeySize() : 0;
+		if (keepsRest && keySize != 0 && length > keySize) {
+			// A number that was made longer is in the index with its first
+			// bytes, see CheckVisitor::_IndexKeyOf().
+			length = keySize;
+		}
 
 		// Update index. Note, Index::Update() may be called even if
 		// initializing the index failed - it will just update the live
 		// queries in this case
-		if (length > 0 || oldLength > 0) {
+		if (status == B_OK && (length > 0 || oldLength > 0)) {
 			status_t indexStatus = index.Update(transaction, name, type,
 				oldData, oldLength, indexBuffer, length, this);
 			if (indexStatus == B_BAD_VALUE) {
@@ -1957,6 +1964,23 @@ Inode::WriteAttribute(Transaction& transaction, const char* name, int32 type,
 			if (is_index_incomplete(indexStatus) && indexStatus != B_BAD_VALUE)
 				status = indexStatus;
 		}
+	}
+
+	if (attribute != NULL) {
+		if (status != B_OK && isWritten && (uint64)pos < (uint64)oldLength) {
+			// The caller takes the transaction back, and with it the index. The
+			// data is not in it: put back what the index has (#6360).
+			size_t length = oldLength - pos;
+			const status_t restoreStatus = attribute->WriteAt(transaction, pos,
+				oldBuffer + pos, &length);
+			if (restoreStatus != B_OK || length < oldLength - pos) {
+				INFORM(("attribute \"%s\" of node %" B_PRIdINO " does not have "
+					"its old value back: %s\n", name, ID(),
+					strerror(restoreStatus)));
+			}
+		}
+		attribute->WriteLockInTransaction(transaction);
+		ReleaseAttribute(attribute);
 	}
 	// SPDX-SnippetEnd
 
@@ -2142,11 +2166,12 @@ Inode::IsEmpty(status_t* _status)
 	char name[MAX_INDEX_KEY_LENGTH + 1];
 	uint16 length;
 	ino_t id;
+	CachedNode cached;
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	status_t status;
-	while ((status = iterator.GetNextEntry(name, &length,
+	while ((status = iterator.GetNextEntry(cached, name, &length,
 			MAX_INDEX_KEY_LENGTH + 1, &id)) == B_OK) {
 		if ((Mode() & (S_ATTR_DIR | S_INDEX_DIR)) != 0)
 			return false;
@@ -4151,8 +4176,14 @@ Inode::Free(Transaction& transaction)
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
 		while (true) {
-			const status_t nextStatus = iterator.GetNext(name, &length, &type,
-				&id);
+			status_t nextStatus;
+			{
+				// Not kept for the next round: the removal below changes and
+				// frees nodes of this tree.
+				CachedNode cached;
+				nextStatus = iterator.GetNext(cached, name, &length, &type,
+					&id);
+			}
 			if (nextStatus == B_ENTRY_NOT_FOUND)
 				break;
 			if (nextStatus != B_OK) {
@@ -5273,19 +5304,19 @@ AttributeIterator::~AttributeIterator()
 
 
 status_t
-AttributeIterator::Rewind()
+AttributeIterator::Rewind(CachedNode& cached)
 {
 	fCurrentSmallData = 0;
 
 	if (fIterator != NULL)
-		fIterator->Rewind();
+		fIterator->Rewind(cached);
 
 	return B_OK;
 }
 
 
 status_t
-AttributeIterator::GetNext(char* name, size_t* _length, uint32* _type,
+AttributeIterator::GetNext(CachedNode& cached, char* name, size_t* _length, uint32* _type,
 	ino_t* _id)
 {
 	// read attributes out of the small data section
@@ -5366,7 +5397,7 @@ AttributeIterator::GetNext(char* name, size_t* _length, uint32* _type,
 
 	uint16 length;
 	ino_t id;
-	status_t status = fIterator->GetNextEntry(name, &length,
+	status_t status = fIterator->GetNextEntry(cached, name, &length,
 		B_FILE_NAME_LENGTH, &id);
 	if (status != B_OK)
 		return status;

@@ -245,10 +245,11 @@ struct Query::QueryPolicy {
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
+		CachedNode cached;
 		status_t status;
 		do {
-			status = iterator->GetNextEntry((uint8*)indexValue, &keyLength,
-				bufferSize, &iterator->offset, &duplicate);
+			status = iterator->GetNextEntry(cached, (uint8*)indexValue,
+				&keyLength, bufferSize, &iterator->offset, &duplicate);
 			_NoteMissed(iterator->context, iterator->attribute, status);
 			// The files with the other values can still be found. There is a
 			// limit: the leaves of a damaged index can run in a circle, and

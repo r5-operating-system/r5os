@@ -35,18 +35,10 @@ Transfer::Transfer(Pipe *pipe)
 Transfer::~Transfer()
 {
 	// we take ownership of the request data
-	if (fRequestData)
-		delete fRequestData;
-
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 atomozero
-	// SPDX-License-Identifier: MIT
-	// and of the isochronous data: IsochronousPipe::QueueIsochronous()
-	// allocates it for every transfer
+	delete fRequestData;
 	delete fIsochronousData;
-	// SPDX-SnippetEnd
 
-	if (fVector && fVector != &fData)
+	if (fVector != NULL && fVector != &fData)
 		delete[] fVector;
 
 	if (fClonedArea >= B_OK)

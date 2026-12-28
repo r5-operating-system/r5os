@@ -4332,26 +4332,24 @@ ServerWindow::_DispatchPictureMessage(int32 code, BPrivate::LinkReceiver& link)
 
 		case AS_VIEW_SET_CLIP_REGION:
 		{
-			int32 rectCount;
-			status_t status = link.Read<int32>(&rectCount);
-				// a negative count means no
-				// region for the current draw state,
-				// but an *empty* region is actually valid!
-				// even if it means no drawing is allowed
-
-			if (status < B_OK)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// The same layout as for drawing on the screen: whether there is
+			// a region, and then the region (#5950). An empty one is valid and
+			// means that nothing may be drawn.
+			bool hasClipRegion;
+			if (link.Read<bool>(&hasClipRegion) != B_OK)
 				break;
 
-			if (rectCount >= 0) {
-				// we are supposed to set the clipping region
+			if (hasClipRegion) {
 				BRegion region;
-				if (rectCount > 0 && link.ReadRegion(&region) < B_OK)
+				if (link.ReadRegion(&region) != B_OK)
 					break;
 				picture->WriteSetClipping(region);
-			} else {
-				// we are supposed to clear the clipping region
+			} else
 				picture->WriteClearClipping();
-			}
+// SPDX-SnippetEnd
 			break;
 		}
 

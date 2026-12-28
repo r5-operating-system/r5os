@@ -1627,7 +1627,7 @@ SearchForSignatureEntryList::Relation(const BMessage* entriesToOpen,
 		// appear to have a mime type
 
 		Model model(&ref, true, true);
-		if (model.InitCheck())
+		if (model.InitCheck() != B_OK)
 			continue;
 		model.SniffMimeIfNeeded();
 
@@ -1668,7 +1668,7 @@ SearchForSignatureEntryList::RelationDescription(const BMessage* entriesToOpen,
 		}
 
 		Model model(&ref, true, true);
-		if (model.InitCheck())
+		if (model.InitCheck() != B_OK)
 			continue;
 		model.SniffMimeIfNeeded();
 
