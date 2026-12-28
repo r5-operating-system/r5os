@@ -111,7 +111,8 @@ void r5_fill_ellipse(BView* view, BPoint center, float xRadius, float yRadius);<
 				file <code class="inline">mimeType</code> as its <code class="inline">BEOS:TYPE</code> before the
 				rename. The file therefore never appears in Tracker without its type, as a just-saved document with
 				the generic icon. <code class="inline">B_BAD_VALUE</code> for a <code class="inline">NULL</code> or
-				empty <code class="inline">mimeType</code>.</p></div>
+				empty <code class="inline">mimeType</code>. A disk that cannot store a type, such as a FAT stick,
+				gets the file without it.</p></div>
 <pre class="code"><span class="k">float</span> side = r5_avatar_icon_side(44);
 BBitmap* people = r5_mime_icon_bitmap(<span class="s">"application/x-vnd.Be-PEPL"</span>, side);
 r5_avatar_draw(<span class="k">this</span>, BRect(0, 0, 43, 43), people, <span class="k">true</span>);</pre>
