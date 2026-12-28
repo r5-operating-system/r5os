@@ -12,6 +12,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-28 - Disks: an NVMe disk reports a read or write error
+
+**Problem ([#6342](https://github.com/r5-operating-system/r5os/issues/6342)).** `nvme_disk_read()` and `nvme_disk_write()` returned `B_OK` with a length of 0 when the disk reported an error, because `nvme_disk_io()` always returns `B_OK`. A program that reads the disk directly saw the end of the disk. Haiku has the same fault.
+
+**What changed.** Both wait for their own request and return its status, like `devfs_read_pages()`. When a part was read or written, they return that part and no error, as POSIX asks.
+
+**Tested.** Not yet in R5. A real disk error cannot be made in QEMU without help.
+
 ## 2026-12-28 - Appsolutely: TowerUp stays at 1.1 for now
 
 **What changed.** TowerUp 1.5 (#6330) is taken out of the store list again, before the server published it. The owner decided on 28 Dec 2026 that 1.5 and 1.6 are not released on their own. TowerUp 1.7 will have everything in them.
