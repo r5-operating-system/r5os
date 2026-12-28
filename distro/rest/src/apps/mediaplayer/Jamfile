@@ -8,9 +8,9 @@ UseLibraryHeaders agg ;
 # SPDX-SnippetBegin
 # SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 # SPDX-License-Identifier: MIT
-# The Vulkan headers of the Graphics Kit, as in Doubles, for what includes
-# VideoView.h.
-ObjectC++Flags Controller.cpp MainWin.cpp VideoView.cpp :
+# The Vulkan headers of the Graphics Kit, as in Doubles. For every file:
+# MainApp.h includes MainWin.h, and that includes VideoView.h.
+SubDirC++Flags
 	-DVK_USE_PLATFORM_VIEW_RFIVE
 	-I$(HOME)/r5os/mesa-build/vulkan-headers-r5/install/include
 	;
