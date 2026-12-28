@@ -13,7 +13,11 @@
 #include "xhci_host.h"
 
 
-static inline bigtime_t system_time() { return 0; }
+static bigtime_t sTime;
+static inline bigtime_t system_time() { return sTime; }
+static const bigtime_t kControllerTimeout = 5000000;
+void snooze(bigtime_t time);
+thread_id find_thread(const char* name);
 
 
 class Pipe {
@@ -96,6 +100,7 @@ public:
 	int32		_TakeTransfers(xhci_endpoint* endpoint, Transfer** transfers);
 	void		_EndTransfers(Transfer** transfers, int32 count,
 					status_t status, bool force = false);
+	void		_WaitForFinished(Pipe* pipe);
 	void		_FreeDescriptors(DoublyLinkedList<xhci_td>& tdList,
 					bool force = false);
 	status_t	_LinkDescriptorForPipe(xhci_td* descriptor,
@@ -138,6 +143,10 @@ public:
 	mutex		fFinishedLock;
 	DoublyLinkedList<xhci_td> fFinishedList;
 	sem_id		fFinishTransfersSem;
+	thread_id	fFinishThread = 2;
+	Pipe*		fFinishingPipe = NULL;
+	int64		fTakenCount = 0;
+	int64		fDoneCount = 0;
 	bool		fStopThreads = false;
 	bool		fDead = false;
 	bigtime_t	fLastTransferErrorLog = 0;
@@ -221,6 +230,9 @@ static const size_t kLarge = 1000 * 1000;
 static Pipe sPipe;
 static xhci_endpoint* sEndpoint;
 static int sFailures;
+static bool sInFinisher;
+static bool sFinisherIsStuck;
+static int sSnoozes;
 // runs once, when the next fragment is about to be queued: another thread
 static void (*sHook)();
 static Request sSmall;
@@ -294,7 +306,28 @@ static void
 finish()
 {
 	sController.fStopThreads = false;
+	sInFinisher = true;
 	sController.FinishTransfers();
+	sInFinisher = false;
+	sController.fStopThreads = false;
+}
+
+
+thread_id find_thread(const char*) { return sInFinisher ? 2 : 1; }
+
+
+/*!	Who sleeps lets the finish thread work. */
+void
+snooze(bigtime_t time)
+{
+	sTime += time;
+	sSnoozes++;
+	if (sInFinisher) {
+		printf("FAIL: the finish thread waits for itself\n");
+		exit(1);
+	}
+	if (!sFinisherIsStuck)
+		finish();
 }
 
 
@@ -329,6 +362,14 @@ submit_small_when_done(void* cookie, status_t status, void* data, size_t length)
 {
 	transfer_done(cookie, status, data, length);
 	submit_small();
+}
+
+
+static void
+cancel_when_done(void* cookie, status_t status, void* data, size_t length)
+{
+	transfer_done(cookie, status, data, length);
+	sController.CancelQueuedTransfers(&sPipe, false);
 }
 
 
@@ -473,6 +514,54 @@ main()
 				&& next.callbacks == 1 && next.status == B_OK
 				&& next.length == kLarge,
 			"the canceled one ends as canceled while that one waits");
+	}
+	{
+		// (#6188) done by the controller, but the callback has not run yet
+		Request first, second;
+		submit(64, first);
+		submit(64, second);
+		complete();
+		sController.CancelQueuedTransfers(&sPipe, false);
+		check(first.callbacks == 1 && first.status == B_OK
+				&& second.callbacks == 1 && second.status == B_CANCELED,
+			"no callback comes after a cancel");
+		run_all();
+	}
+	{
+		Request request;
+		submit(64, request, cancel_when_done);
+		run_all();
+		check(request.callbacks == 1, "a callback can cancel");
+	}
+	{
+		// another endpoint of the same device
+		Request request;
+		submit(64, request);
+		complete();
+		xhci_endpoint& other = device.endpoints[1];
+		mutex_init(&other.lock, "other endpoint");
+		other.device = &device;
+		other.trbs = ring;
+		Pipe otherPipe;
+		otherPipe.fCookie = &other;
+		sSnoozes = 0;
+		sController.CancelQueuedTransfers(&otherPipe, false);
+		check(sSnoozes == 0 && request.callbacks == 0,
+			"a cancel does not wait for another endpoint");
+		run_all();
+	}
+	{
+		Request request;
+		submit(64, request);
+		complete();
+		sFinisherIsStuck = true;
+		const bigtime_t start = sTime;
+		sController.CancelQueuedTransfers(&sPipe, false);
+		sFinisherIsStuck = false;
+		check(sTime - start >= kControllerTimeout
+				&& sTime - start < 2 * kControllerTimeout,
+			"a cancel does not wait forever");
+		run_all();
 	}
 	check(sTransfers == 0 && sEndpoint->td_list.IsEmpty()
 			&& sEndpoint->used == 0,

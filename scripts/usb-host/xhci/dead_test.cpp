@@ -132,6 +132,7 @@ static bool transfer_runs();
 class Transfer {
 public:
 				Transfer(Request* request) : fRequest(request) {}
+	Pipe*		TransferPipe() const { return NULL; }
 	bool		IsFragmented() const { return false; }
 	int64		QueuedAfter() const { return fQueuedAfter; }
 	void		SetQueuedAfter(int64 cancels) { fQueuedAfter = cancels; }
@@ -191,6 +192,7 @@ public:
 	int32		_TakeTransfers(xhci_endpoint* endpoint, Transfer** transfers);
 	void		_EndTransfers(Transfer** transfers, int32 count,
 					status_t status, bool force = false);
+	void		_WaitForFinished(Pipe* pipe);
 	void		_FreeDescriptors(DoublyLinkedList<xhci_td>& tdList,
 					bool force = false);
 	status_t	_WaitForCommand(bigtime_t timeout);
@@ -269,6 +271,13 @@ public:
 	uint8		fCmdEventCcs = 1;
 	bigtime_t	fCommandTime = 0;
 	struct { uint64 baseAddress[256]; }* fDcba;
+	mutex		fFinishedLock = {};
+	DoublyLinkedList<xhci_td> fFinishedList;
+	thread_id	fFinishThread = 2;
+	Pipe*		fFinishingPipe = NULL;
+	int64		fTakenCount = 0;
+	int64		fDoneCount = 0;
+	bool		fStopThreads = false;
 	int			freed = 0;
 	pci_info*	fPCIInfo;
 	pci_device_module_info* fPci;
@@ -685,6 +694,9 @@ snooze(bigtime_t time)
 	while (sNow < end)
 		sIt->RunUntil(end);
 }
+
+
+static thread_id find_thread(const char*) { return 1; }
 
 
 #include "constants.inc"

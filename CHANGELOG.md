@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-28 - USB 3 - no callback comes after a cancel
+
+**Problem (#6188).** On XHCI a driver could cancel its transfers, get its answer and free its data, while the callback of a transfer that had just finished was still running or had yet to start. UHCI, OHCI and EHCI wait for that. Since #6174 the USB stack waits when a device is pulled out, but not when a driver cancels by itself, for example when a program closes the device.
+
+**What changed.** `XHCI::CancelQueuedTransfers()` waits for the callbacks of what the controller had finished on that endpoint before the cancel. It does not wait for transfers that a callback queues after that, nor when the cancel comes from a callback. A finished transfer goes on the list before the endpoint is unlocked, so that a cancel always sees it. After 5 seconds the wait ends with a line in the log.
+
+**Limits.** A driver that cancels with a lock that its own callback needs now waits those 5 seconds, as it would wait forever on the other controllers. In the drivers of R5 there is no such place, by reading them.
+
+**Tested.** On the host with the real functions of `xhci.cpp`: a transfer that was finished before the cancel, a cancel from a callback, another endpoint, and a finish thread that is stuck. The first one fails on the old code.
+
 ## 2026-12-28 - Host tests - the tests side by side no longer hang
 
 **Problem.** One run on GitHub stood still for ten minutes and was stopped (#6278). One BFS test of 107 never gave an answer, and only Python was still running. Since #6282 a `multiprocessing.Pool` starts a process for each test. It does so from a thread of its own, while the main thread prints. A lock that is held at that moment stays locked in the new process. In a small program with the same calls the first new process hung.
