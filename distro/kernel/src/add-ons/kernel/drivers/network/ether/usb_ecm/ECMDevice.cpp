@@ -16,12 +16,6 @@ ECMDevice::ECMDevice(usb_device device)
 		fOpen(false),
 		fRemoved(false),
 		fInsideNotify(0),
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
-		fStopNotify(1),
-		fNotifyAddress(0),
-		// SPDX-SnippetEnd
 		fDevice(device),
 		fControlInterfaceIndex(0),
 		fDataInterfaceIndex(0),
@@ -39,6 +33,13 @@ ECMDevice::ECMDevice(usb_device device)
 		fDownstreamSpeed(0),
 		fUpstreamSpeed(0)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fStopNotify = 1;
+	fNotifyAddress = 0;
+	// SPDX-SnippetEnd
+
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 jmgasper
 	// SPDX-License-Identifier: MIT

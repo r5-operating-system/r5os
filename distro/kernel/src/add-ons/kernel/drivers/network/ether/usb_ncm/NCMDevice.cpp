@@ -26,12 +26,6 @@ NCMDevice::NCMDevice(usb_device device)
 	fOpen(false),
 	fRemoved(false),
 	fInsideNotify(0),
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
-	fStopNotify(1),
-	fNotifyAddress(0),
-	// SPDX-SnippetEnd
 	fDevice(device),
 	fDataInterfaceIndex(0),
 	fMaxSegmentSize(0),
@@ -49,6 +43,13 @@ NCMDevice::NCMDevice(usb_device device)
 	fDownstreamSpeed(0),
 	fInputMaxSize(sizeof(fReadBuffer))
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fStopNotify = 1;
+	fNotifyAddress = 0;
+	// SPDX-SnippetEnd
+
 	const usb_device_descriptor *deviceDescriptor
 		= gUSBModule->get_device_descriptor(device);
 
