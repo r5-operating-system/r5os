@@ -127,6 +127,13 @@ fork_and_use(uint32* words, size_t size, uint32 seed)
 }
 
 
+static int32
+set_rights(void* address, uint32 rights)
+{
+	return set_area_protection(area_for(address), rights) == B_OK ? 0 : 1;
+}
+
+
 /*!	0 when the program cannot make a buffer writable that was given to read. */
 static int32
 take_rights(void* address, size_t size)
@@ -137,7 +144,20 @@ take_rights(void* address, size_t size)
 			== B_OK) {
 		return 2;
 	}
-	return 0;
+	void* clone;
+	if (clone_area("rights", &clone, B_ANY_ADDRESS, B_READ_AREA | B_WRITE_AREA,
+			area_for(address)) >= 0) {
+		return 3;
+	}
+
+	// a second view with the same rights is fine
+	area_id area = clone_area("view", &clone, B_ANY_ADDRESS, B_READ_AREA,
+		area_for(address));
+	if (area < 0)
+		return 4;
+	const bool good = can_use(static_cast<uint32*>(clone), false)
+		&& !can_use(static_cast<uint32*>(clone), true);
+	return delete_area(area) == B_OK && good ? 0 : 5;
 }
 
 
@@ -308,6 +328,10 @@ carry_out(const LayerTestOrder& order)
 			return delete_area(area_for(order.address)) == B_OK ? 0 : 1;
 		case PROGRAM_TAKE_RIGHTS:
 			return take_rights(order.address, order.size);
+		case PROGRAM_READ_ONLY:
+			return set_rights(order.address, B_READ_AREA);
+		case PROGRAM_READ_WRITE:
+			return set_rights(order.address, B_READ_AREA | B_WRITE_AREA);
 		case PROGRAM_HABITS:
 			return use_habits(order.address, order.size);
 		case PROGRAM_CROWD:

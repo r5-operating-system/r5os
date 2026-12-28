@@ -8,6 +8,7 @@
  */
 
 
+#include <lx/haiku.h>
 #include <r5_layer_haiku.h>
 
 #include "test.h"
@@ -393,6 +394,81 @@ test_refusals(struct inode* inode)
 }
 
 
+/* other rights do not change how a page is kept */
+static void
+test_rights(struct inode* inode, pgprot_t type, bool all)
+{
+	static const int kTypes[] = { LX_HAIKU_MAP_WB, LX_HAIKU_MAP_WC,
+		LX_HAIKU_MAP_UC };
+	const int expected = kTypes[pgprot_val(type)];
+	struct buffer* buffer = buffer_create(inode, 0, type, all, false);
+	const size_t size = PAGES * PAGE_SIZE;
+	char* address = show(buffer, 0, PAGES, true);
+	int round, i;
+
+	CHECK(host_page_type(address) == -1);
+	CHECK(host_program(PROGRAM_FILL, address, size, 9) == 0);
+	for (round = 0; round < 3; round++) {
+		CHECK(host_program(round == 1 ? PROGRAM_READ_WRITE : PROGRAM_READ_ONLY,
+			address, size, 0) == 0);
+		/* it may be gone until the program touches it, but not different */
+		for (i = 0; i < PAGES; i++) {
+			int now = host_page_type(address + i * PAGE_SIZE);
+
+			CHECK(now == -1 || now == expected);
+		}
+		CHECK(host_program(PROGRAM_WRITE, address, 4, 0) == (round == 1 ? 0 : 1));
+		CHECK(host_program(PROGRAM_CHECK, address, size, 9) == 0);
+		for (i = 0; i < PAGES; i++)
+			CHECK(host_page_type(address + i * PAGE_SIZE) == expected);
+	}
+	CHECK(host_program(PROGRAM_DELETE, address, size, 0) == 0);
+	buffer_free(buffer);
+}
+
+
+static struct buffer* sMoving;
+
+
+static int
+move_thread(void* unused)
+{
+	while (!kthread_should_stop()) {
+		buffer_move(sMoving);
+		cond_resched();
+	}
+	return 0;
+}
+
+
+/* the last program lets go of it while the driver moves it */
+static void
+test_ends(struct inode* inode, pgprot_t type, bool pool)
+{
+	struct buffer* buffer = buffer_create(inode, 0, type, false, pool);
+	struct task_struct* task;
+	int i;
+
+	sMoving = buffer;
+	task = kthread_run(move_thread, NULL, "mover");
+	BUG_ON(IS_ERR(task));
+	for (i = 0; i < 300; i++) {
+		char* address = show(buffer, 0, PAGES, true);
+		int page;
+
+		for (page = 0; page < PAGES; page += PREFAULT) {
+			CHECK(host_program(PROGRAM_READ, address + page * PAGE_SIZE, 4, 0)
+				== 0);
+		}
+		CHECK(host_program(PROGRAM_DELETE, address, PAGES * PAGE_SIZE, 0)
+			== 0);
+	}
+	kthread_stop(task);
+	CHECK(atomic_read(&buffer->closed) == i);
+	buffer_free(buffer);
+}
+
+
 /* one that moves does not touch the one beside it */
 static void
 test_neighbours(struct inode* inode)
@@ -477,6 +553,12 @@ test_mmap(void)
 	test_show(inode, uncached, false, true);
 	test_refusals(inode);
 	test_neighbours(inode);
+	test_rights(inode, PAGE_KERNEL, false);
+	test_rights(inode, combined, false);
+	test_rights(inode, combined, true);
+	test_rights(inode, uncached, false);
+	test_ends(inode, combined, false);
+	test_ends(inode, combined, true);
 	test_habits(inode, PAGE_KERNEL);
 	test_habits(inode, combined);
 	test_moves(inode, PAGE_KERNEL, false, false);
@@ -491,5 +573,5 @@ test_mmap(void)
 	CHECK(atomic_read(&left->closed) == 1);
 	buffer_free(left);
 	iput(inode);
-	CHECK(atomic_read(&sReleased) == 14 + 2);
+	CHECK(atomic_read(&sReleased) == 14 + 6 + 2);
 }

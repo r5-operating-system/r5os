@@ -48,12 +48,17 @@ enum {
 	PROGRAM_CUT,		/* unmaps this part */
 	PROGRAM_DELETE,
 	PROGRAM_TAKE_RIGHTS,	/* tries to get the right to write */
+	PROGRAM_READ_ONLY,	/* gives up the right to write */
+	PROGRAM_READ_WRITE,	/* takes it again */
 	PROGRAM_HABITS,		/* uses it for files, and as a lock */
 	PROGRAM_CROWD,		/* threads read and write until the next one */
 	PROGRAM_CROWD_END
 };
 long host_program(int what, void* address, unsigned long size,
 	unsigned int seed);
+/* how the program sees that page now: LX_HAIKU_MAP_*, or -1 when it is not
+   there */
+int host_page_type(void* address);
 _Bool host_frame_has_type(unsigned long frame);
 
 /* host_card.c */

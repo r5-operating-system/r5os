@@ -174,6 +174,59 @@ host_program(int what, void* address, unsigned long size, unsigned int seed)
 }
 
 
+/*!	How the processor keeps the page at this address, from the page tables that
+	it uses now: LX_HAIKU_MAP_*, or -1 when nothing is there. The tables stay as
+	long as this processor takes no interrupt, because one that is freed is
+	first announced to all of them.
+*/
+static int
+type_of_page(addr_t address)
+{
+	static const uint64 kPresent = 1 << 0;
+	static const uint64 kCacheBits = 1 << 3 | 1 << 4;
+	static const uint64 kLarge = 1 << 7;
+	static const uint64 kPatSmall = 1 << 7;
+	static const uint64 kPatLarge = 1 << 12;
+	static const uint64 kAddress = 0x000ffffffffff000;
+	const addr_t memory = reinterpret_cast<addr_t>(lx_haiku_physical_map());
+
+	cpu_status state = disable_interrupts();
+	uint64 entry;
+	uint64 cr4;
+	asm volatile("mov %%cr3, %0" : "=r" (entry));
+	asm volatile("mov %%cr4, %0" : "=r" (cr4));
+	int shift = (cr4 & (1 << 12)) != 0 ? 48 : 39;
+	uint64 pat = kPatSmall;
+	for (;; shift -= 9) {
+		const volatile uint64* table = reinterpret_cast<uint64*>(
+			memory + (entry & kAddress));
+		entry = table[address >> shift & 511];
+		if ((entry & kPresent) == 0 || shift == 12)
+			break;
+		if (shift <= 30 && (entry & kLarge) != 0) {
+			pat = kPatLarge;
+			break;
+		}
+	}
+	restore_interrupts(state);
+
+	if ((entry & kPresent) == 0)
+		return -1;
+	// as arch_cpu.cpp sets the table of types: number 4 is write-combining
+	if ((entry & pat) != 0)
+		return LX_HAIKU_MAP_WC;
+	return (entry & kCacheBits) != 0 ? LX_HAIKU_MAP_UC : LX_HAIKU_MAP_WB;
+}
+
+
+/*!	The thread that asks is the program's, so the tables are too. */
+int
+host_page_type(void* address)
+{
+	return type_of_page(reinterpret_cast<addr_t>(address));
+}
+
+
 static int
 team_main(void* /*unused*/)
 {
@@ -320,6 +373,14 @@ WRAPPED(void*, pages_alloc, (unsigned long count,
 
 WRAPPED(void, frames_free, (unsigned long frame, unsigned long count))
 {
+	// The next one that gets the page would have it with two types.
+	const addr_t memory = reinterpret_cast<addr_t>(lx_haiku_physical_map());
+	for (unsigned long i = 0; i < count; i++) {
+		if (type_of_page(memory + (frame + i) * B_PAGE_SIZE)
+				!= LX_HAIKU_MAP_WB) {
+			host_fail("a page is freed with a type of its own");
+		}
+	}
 	__real_lx_haiku_frames_free(frame, count);
 	atomic_add64(&sFramesUsed, -static_cast<int64>(count));
 }

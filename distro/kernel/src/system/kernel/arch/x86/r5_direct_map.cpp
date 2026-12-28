@@ -33,6 +33,8 @@
 #include <arch/cpu.h>
 #include <arch/vm.h>
 #include <arch/x86/arch_kernel.h>
+#include <heap.h>
+#include <r5_oom.h>
 #include <smp.h>
 #include <thread.h>
 #include <util/AutoLock.h>
@@ -167,7 +169,7 @@ r5_ref_unaccount(uint32 pages, uint32 tables)
  *	kernel heap takes that same lock when it grows.
  */
 static status_t
-r5_ensure_refs()
+r5_ensure_refs(uint32 heapFlags)
 {
 	for (;;) {
 		uint32 need = 16;
@@ -193,7 +195,7 @@ r5_ensure_refs()
 			slots <<= 1;
 		}
 
-		r5_ref* grown = (r5_ref*)malloc(sizeof(r5_ref) * slots);
+		r5_ref* grown = (r5_ref*)malloc_etc(sizeof(r5_ref) * slots, heapFlags);
 		if (grown == NULL)
 			return B_NO_MEMORY;
 		memset(grown, 0, sizeof(r5_ref) * slots);
@@ -245,7 +247,7 @@ r5_ensure_refs()
 
 
 static status_t
-r5_ensure_owned()
+r5_ensure_owned(uint32 heapFlags)
 {
 	for (;;) {
 		uint32 need = 0;
@@ -260,7 +262,8 @@ r5_ensure_owned()
 		}
 
 		r5_owned_table* grown
-			= (r5_owned_table*)malloc(sizeof(r5_owned_table) * need);
+			= (r5_owned_table*)malloc_etc(sizeof(r5_owned_table) * need,
+				heapFlags);
 		if (grown == NULL)
 			return B_NO_MEMORY;
 
@@ -781,9 +784,14 @@ r5_direct_promote_batch(X86VMTranslationMap64Bit* kernelMap)
 }
 
 
-extern "C" status_t
-arch_vm_direct_map_prepare(size_t bytes, uint32 tables, void** cookie)
+/*!	With \a mayWait false it does not wait for the heap, and the wait for the
+	tables ends with B_INTERRUPTED when the thread is being killed. For a caller
+	that holds locks: without memory it lets go of them and tries again.
+*/
+static status_t
+r5_direct_prepare(size_t bytes, uint32 tables, bool mayWait, void** cookie)
 {
+	const uint32 heapFlags = mayWait ? 0 : HEAP_DONT_WAIT_FOR_MEMORY;
 	if (cookie == NULL)
 		return B_BAD_VALUE;
 	*cookie = NULL;
@@ -801,12 +809,13 @@ arch_vm_direct_map_prepare(size_t bytes, uint32 tables, void** cookie)
 	// `tables` is the number of 2 MiB direct-map regions the pages fall in.
 	// One split consumes one page-table page. Reserving one page per buffer
 	// page holds back as much RAM as the buffer.
-	void* memory = malloc(sizeof(r5_direct_job));
+	void* memory = malloc_etc(sizeof(r5_direct_job), heapFlags);
 	if (memory == NULL)
 		return B_NO_MEMORY;
 	r5_direct_job* job = new(memory) r5_direct_job();
-	job->pages = (phys_addr_t*)malloc(sizeof(phys_addr_t) * pages);
-	job->created = (uint8*)malloc(pages);
+	job->pages = (phys_addr_t*)malloc_etc(sizeof(phys_addr_t) * pages,
+		heapFlags);
+	job->created = (uint8*)malloc_etc(pages, heapFlags);
 	if (job->pages == NULL || job->created == NULL) {
 		free(job->pages);
 		free(job->created);
@@ -819,7 +828,15 @@ arch_vm_direct_map_prepare(size_t bytes, uint32 tables, void** cookie)
 	job->tables = tables;
 	job->filled = false;
 	job->reservation.count = 0;
-	vm_page_reserve_pages(&job->reservation, tables, VM_PRIORITY_SYSTEM);
+	if (mayWait)
+		vm_page_reserve_pages(&job->reservation, tables, VM_PRIORITY_SYSTEM);
+	else if (r5_vm_page_reserve_pages_killable(&job->reservation, tables,
+			VM_PRIORITY_USER) != B_OK) {
+		free(job->pages);
+		free(job->created);
+		r5_direct_job_free(job);
+		return B_INTERRUPTED;
+	}
 	job->reserved = true;
 
 	status_t status = B_OK;
@@ -830,9 +847,9 @@ arch_vm_direct_map_prepare(size_t bytes, uint32 tables, void** cookie)
 		accounted = status == B_OK;
 	}
 	if (status == B_OK)
-		status = r5_ensure_refs();
+		status = r5_ensure_refs(heapFlags);
 	if (status == B_OK)
-		status = r5_ensure_owned();
+		status = r5_ensure_owned(heapFlags);
 	if (status != B_OK) {
 		if (accounted) {
 			MutexLocker locker(sDirectLock);
@@ -848,6 +865,13 @@ arch_vm_direct_map_prepare(size_t bytes, uint32 tables, void** cookie)
 
 	*cookie = job;
 	return B_OK;
+}
+
+
+extern "C" status_t
+arch_vm_direct_map_prepare(size_t bytes, uint32 tables, void** cookie)
+{
+	return r5_direct_prepare(bytes, tables, true, cookie);
 }
 
 
@@ -1080,6 +1104,8 @@ r5_direct_release_pages(const phys_addr_t* pages, uint32 count)
 	after the last one went, nothing else may map the page. A page that has
 	another special type already is refused with B_BUSY, and then nothing
 	changed. Pages that are no RAM are left out. Taking a user away cannot fail.
+	Drivers call this with their locks held, so adding one does not wait for the
+	heap (B_NO_MEMORY), and ends when the thread is being killed (B_INTERRUPTED).
 */
 extern "C" status_t
 arch_vm_direct_map_set_pages(const phys_addr_t* pages, uint32 count,
@@ -1111,8 +1137,8 @@ arch_vm_direct_map_set_pages(const phys_addr_t* pages, uint32 count,
 		return B_OK;
 
 	void* cookie;
-	status_t status = arch_vm_direct_map_prepare((size_t)ram * B_PAGE_SIZE,
-		tables, &cookie);
+	status_t status = r5_direct_prepare((size_t)ram * B_PAGE_SIZE, tables,
+		false, &cookie);
 	if (status != B_OK)
 		return status;
 

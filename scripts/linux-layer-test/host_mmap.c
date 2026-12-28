@@ -41,6 +41,8 @@ struct view {
 	struct buffer* buffer;
 	unsigned long first, count;	/* pages of the view that are left */
 	unsigned long* frames;
+	int* types;
+	int write;
 };
 
 struct request {
@@ -146,10 +148,13 @@ lx_haiku_mmap(void* file, unsigned long long offset, unsigned long size,
 		if (sViews[i].buffer == NULL)
 			view = &sViews[i];
 	}
-	view->buffer = buffer;
 	view->first = 0;
 	view->count = buffer->count;
 	view->frames = calloc(buffer->count, sizeof(unsigned long));
+	view->types = calloc(buffer->count, sizeof(int));
+	view->write = write;
+	/* from here on the driver finds it */
+	__atomic_store_n(&view->buffer, buffer, __ATOMIC_RELEASE);
 	pthread_rwlock_unlock(&sSpace);
 	*_area = view - sViews;
 	*_address = (void*)(VIEWS_BASE + *_area * VIEW_SIZE);
@@ -180,8 +185,10 @@ lx_haiku_fault_insert(void* fault, unsigned long page,
 			if (error == 0)
 				buffer->held[page + i] = frames[i];
 		}
-		if (error == 0 && request->view->frames[page + i] == 0)
+		if (error == 0 && request->view->frames[page + i] == 0) {
 			request->view->frames[page + i] = frames[i];
+			request->view->types[page + i] = type;
+		}
 	}
 	pthread_mutex_unlock(&buffer->lock);
 	return error;
@@ -240,11 +247,13 @@ view_delete(struct view* view)
 {
 	struct buffer* buffer = view->buffer;
 	unsigned long* frames = view->frames;
+	int* types = view->types;
 
 	pthread_mutex_lock(&buffer->lock);
 	__atomic_store_n(&view->buffer, NULL, __ATOMIC_RELEASE);
 	pthread_mutex_unlock(&buffer->lock);
 	free(frames);
+	free(types);
 	buffer_release(buffer);
 }
 
@@ -296,7 +305,7 @@ use_word(char* address, unsigned int* value, bool write)
 		pthread_rwlock_rdlock(&sSpace);
 		view = view_at((unsigned long)address);
 		if (view == NULL || page >= view->buffer->count
-				|| (write && !view->buffer->write)) {
+				|| (write && !view->write)) {
 			pthread_rwlock_unlock(&sSpace);
 			return false;
 		}
@@ -327,6 +336,37 @@ use_word(char* address, unsigned int* value, bool write)
 		if (error != 0 && error != -EAGAIN)
 			return false;
 	}
+}
+
+
+int
+host_page_type(void* address)
+{
+	unsigned long page = ((unsigned long)address - VIEWS_BASE) % VIEW_SIZE
+		/ PAGE;
+	struct view* view = view_at((unsigned long)address);
+	int type;
+
+	pthread_mutex_lock(&view->buffer->lock);
+	type = view->frames[page] != 0 ? view->types[page] : -1;
+	pthread_mutex_unlock(&view->buffer->lock);
+	return type;
+}
+
+
+/* the pages go and come back with the new rights, as in the kernel */
+static void
+view_set_write(struct view* view, int write)
+{
+	unsigned long i;
+
+	pthread_mutex_lock(&view->buffer->lock);
+	view->write = write;
+	for (i = 0; i < view->buffer->count; i++) {
+		if (view->frames[i] != ~0ul)
+			view->frames[i] = 0;
+	}
+	pthread_mutex_unlock(&view->buffer->lock);
 }
 
 
@@ -410,6 +450,8 @@ fork_program(char* address, unsigned long size, unsigned int seed)
 	__atomic_add_fetch(&parent->buffer->users, 1, __ATOMIC_ACQ_REL);
 	view->count = parent->count;
 	view->frames = calloc(parent->buffer->count, sizeof(unsigned long));
+	view->types = calloc(parent->buffer->count, sizeof(int));
+	view->write = parent->write;
 	__atomic_store_n(&view->buffer, parent->buffer, __ATOMIC_RELEASE);
 	pthread_rwlock_unlock(&sSpace);
 
@@ -437,7 +479,8 @@ host_program(int what, void* address, unsigned long size, unsigned int seed)
 		case PROGRAM_READ:
 			return use_word(address, &value, false) ? 0 : 1;
 		case PROGRAM_WRITE:
-			return use_word(address, &value, true) ? 0 : 1;
+			return use_word(address, &value, false)
+				&& use_word(address, &value, true) ? 0 : 1;
 		case PROGRAM_FORK:
 			return fork_program(address, size, seed);
 		case PROGRAM_CUT:
@@ -450,6 +493,13 @@ host_program(int what, void* address, unsigned long size, unsigned int seed)
 					((unsigned long)address - VIEWS_BASE) % VIEW_SIZE / PAGE,
 					size / PAGE);
 			}
+			pthread_rwlock_unlock(&sSpace);
+			return 0;
+		case PROGRAM_READ_ONLY:
+		case PROGRAM_READ_WRITE:
+			pthread_rwlock_wrlock(&sSpace);
+			view_set_write(view_at((unsigned long)address),
+				what == PROGRAM_READ_WRITE);
 			pthread_rwlock_unlock(&sSpace);
 			return 0;
 		case PROGRAM_CROWD:

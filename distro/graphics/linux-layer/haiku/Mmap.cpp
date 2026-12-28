@@ -64,7 +64,7 @@ public:
 			};
 
 public:
-								BufferCache(page_num_t pageCount);
+								BufferCache(page_num_t pageCount, uint32 rights);
 
 			status_t			Init();
 			int					Open(void* file, unsigned long long offset,
@@ -92,12 +92,15 @@ private:
 									const unsigned long* frames,
 									unsigned long count, uint32 type);
 			void				_ReleaseType(page_num_t page, page_num_t count);
+			bool				_HasExtraRights(const VMArea* area) const;
 			bool				_Range(const VMArea* area, page_num_t page,
 									page_num_t count, page_num_t& _first,
 									page_num_t& _end) const;
 
 private:
 			const page_num_t	fPageCount;
+			const uint32		fRights;
+				// what the driver was told that programs may do
 			void*				fArea;
 				// the layer's vm_area_struct
 			int32				fUsers;
@@ -113,7 +116,7 @@ private:
 	static	BufferCache*		sFirst;
 				// those that are open
 	static	int32				sCount;
-				// all that exist
+				// all that exist; the kernel lowers it
 };
 
 
@@ -146,15 +149,18 @@ linux_error(status_t status)
 			return -kLinuxENOMEM;
 		case B_BUSY:
 			return -kLinuxEBUSY;
+		case B_INTERRUPTED:
+			return -kLinuxEINTR;
 		default:
 			return -kLinuxEINVAL;
 	}
 }
 
 
-BufferCache::BufferCache(page_num_t pageCount)
+BufferCache::BufferCache(page_num_t pageCount, uint32 rights)
 	:
 	fPageCount(pageCount),
+	fRights(rights),
 	fArea(NULL),
 	fUsers(1),
 	fHeld(NULL),
@@ -163,6 +169,7 @@ BufferCache::BufferCache(page_num_t pageCount)
 {
 	mutex_init(&fPagesLock, "linux layer buffer");
 	atomic_add(&sCount, 1);
+	SetLiveCount(&sCount);
 }
 
 
@@ -170,8 +177,13 @@ status_t
 BufferCache::Init()
 {
 	status_t status = VMCache::Init("linux layer buffer", CACHE_TYPE_DEVICE, 0);
+	if (status != B_OK)
+		return status;
 	virtual_end = static_cast<off_t>(fPageCount) * B_PAGE_SIZE;
-	return status;
+
+	// Not when the first page needs it: a fault holds locks then.
+	fHeld = static_cast<phys_addr_t*>(calloc(fPageCount, sizeof(phys_addr_t)));
+	return fHeld != NULL ? B_OK : B_NO_MEMORY;
 }
 
 
@@ -229,7 +241,11 @@ BufferCache::ReleaseStoreRef()
 void
 BufferCache::_Close()
 {
-	_ReleaseType(0, fPageCount);
+	{
+		// A driver's Unmap() may be at the same pages.
+		MutexLocker pagesLocker(fPagesLock);
+		_ReleaseType(0, fPageCount);
+	}
 	if (fArea != NULL) {
 		{
 			MutexLocker locker(sLock);
@@ -249,7 +265,6 @@ BufferCache::DeleteObject()
 	mutex_destroy(&fPagesLock);
 	free(fHeld);
 	delete this;
-	atomic_add(&sCount, -1);
 }
 
 
@@ -259,6 +274,9 @@ BufferCache::Fault(VMAddressSpace* addressSpace, off_t offset)
 {
 	const page_num_t page = offset / B_PAGE_SIZE;
 	if (offset < 0 || page >= fPageCount)
+		return B_BAD_ADDRESS;
+	// The driver may allocate, and the kernel's heap needs this lock to grow.
+	if (addressSpace == VMAddressSpace::Kernel())
 		return B_BAD_ADDRESS;
 
 	// The area stays as long as the address space is locked. The driver may
@@ -287,6 +305,17 @@ BufferCache::Fault(VMAddressSpace* addressSpace, off_t offset)
 		addressSpace->ReadLock();
 	Lock();
 	return status;
+}
+
+
+/*!	Whether the area allows more than the driver was told. The kernel refuses
+	that to programs, but not to itself.
+*/
+bool
+BufferCache::_HasExtraRights(const VMArea* area) const
+{
+	return (area->protection & (B_USER_PROTECTION | B_KERNEL_PROTECTION)
+		& ~fRights) != 0;
 }
 
 
@@ -322,6 +351,7 @@ BufferCache::Insert(const Request& request, page_num_t page,
 	// The areas of the program do not change: its address space is locked.
 	VMTranslationMap* map = request.addressSpace->TranslationMap();
 	size_t tablePages = 0;
+	bool refused = false;
 	Lock();
 	for (VMArea* area = areas.First(); area != NULL;
 			area = areas.GetNext(area)) {
@@ -330,11 +360,15 @@ BufferCache::Insert(const Request& request, page_num_t page,
 			|| !_Range(area, page, count, first, end)) {
 			continue;
 		}
+		// To leave it out is not enough: the program would try forever.
+		refused = refused || _HasExtraRights(area);
 		const addr_t base = area->Base() - area->cache_offset;
 		tablePages += map->MaxPagesNeededToMap(base + first * B_PAGE_SIZE,
 			base + end * B_PAGE_SIZE - 1);
 	}
 	Unlock();
+	if (refused)
+		return -kLinuxEFAULT;
 
 	vm_page_reservation tables;
 	if (r5_vm_page_reserve_pages_killable(&tables, tablePages,
@@ -425,12 +459,6 @@ BufferCache::_HoldType(page_num_t page, const unsigned long* frames,
 		for (; done < count && batch < kBatch; done++) {
 			if (vm_lookup_page(frames[done]) == NULL)
 				continue;
-			if (fHeld == NULL) {
-				fHeld = static_cast<phys_addr_t*>(
-					calloc(fPageCount, sizeof(phys_addr_t)));
-				if (fHeld == NULL)
-					return -kLinuxENOMEM;
-			}
 
 			const phys_addr_t physical
 				= static_cast<phys_addr_t>(frames[done]) * B_PAGE_SIZE;
@@ -456,14 +484,14 @@ BufferCache::_HoldType(page_num_t page, const unsigned long* frames,
 }
 
 
-/*!	No program sees the pages any more. fPagesLock is held, or nobody else is
-	left.
-*/
+/*!	No program sees the pages any more. fPagesLock is held. */
 void
 BufferCache::_ReleaseType(page_num_t page, page_num_t count)
 {
-	if (fHeld == NULL)
+	if (fHeld == NULL) {
+		// the mapping was never made
 		return;
+	}
 
 	phys_addr_t pages[kBatch];
 	uint32 batch = 0;
@@ -522,12 +550,19 @@ lx_haiku_mmap(void* file, unsigned long long offset, unsigned long size,
 		return -kLinuxEINVAL;
 	}
 
-	BufferCache* cache = new(std::nothrow) BufferCache(size / B_PAGE_SIZE);
+	// A fork gives the child the buffer itself (B_SHARED_AREA), not a copy.
+	uint32 rights = B_READ_AREA | B_KERNEL_READ_AREA;
+	if (write != 0)
+		rights |= B_WRITE_AREA | B_KERNEL_WRITE_AREA;
+	const uint32 protection = rights | B_SHARED_AREA;
+
+	BufferCache* cache = new(std::nothrow) BufferCache(size / B_PAGE_SIZE,
+		rights);
 	if (cache == NULL)
 		return -kLinuxENOMEM;
 	status_t status = cache->Init();
 	if (status != B_OK) {
-		cache->Delete();
+		cache->ReleaseUser();
 		return linux_error(status);
 	}
 	int error = cache->Open(file, offset, write);
@@ -536,10 +571,6 @@ lx_haiku_mmap(void* file, unsigned long long offset, unsigned long size,
 		return error;
 	}
 
-	// A fork gives the child the buffer itself (B_SHARED_AREA), not a copy.
-	uint32 protection = B_READ_AREA | B_KERNEL_READ_AREA | B_SHARED_AREA;
-	if (write != 0)
-		protection |= B_WRITE_AREA | B_KERNEL_WRITE_AREA;
 	virtual_address_restrictions restrictions = {};
 	restrictions.address = *_address;
 	restrictions.address_specification
