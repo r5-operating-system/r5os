@@ -30,6 +30,51 @@ The stick starts the recording by itself (`stick-start.sh`) and turns the comput
 
 **Tested.** A dry run of the real script in the unpacked live system of the stick, with the hardware replaced: all seven cases reach the end and save, among them wrong pictures, no video decoder, a driver that does not load and a sleep that fails. The ten test videos were made and decoded again on one thread; the VP9 videos also with a second decoder. The finished stick image started in a virtual machine without a key press, installed its packages and went through the recording; ten cases of a second start were tried apart. Nothing of this ran on a graphics card.
 
+## 2026-12-28 - Windows - a program can use the tab of the theme as a button
+
+**Problem.** The bar at the bottom of TowerUp has a yellow tab. The game drew it itself, square with a dark border, so under Default (R5 Modern) it looked like another system (owner: "dat tabje is R5 gewoon, dus gaat niet mee met thema"). A real tab was not possible: the decorator draws it gray while another window has the focus, a click on it never reaches the program, and that click brings its window to the front.
+
+**What changed.** `set_window_tab_button(window, what)` at the end of `<WindowEffects.h>` in libr5ui (`docs/LIBR5.md`, "Window effects").
+
+- `Window` keeps `what`. Its decorator is told that it has the focus, `Window::IsFocus()` is not. So each decorator draws its own active tab without a change, also after another decorator, look or theme.
+- A click on the tab or its close box sends `what`, at the release, in the same way as the close box works (`DecoratorButtonState`). The other parts of the frame, the secondary button and the window modifier keys do nothing.
+- Stack and tile leaves such a window alone, by the mouse, by its keys and by `BWindowStack`. `Stacking.cpp` and `Tiling.cpp` are copied from Haiku for this.
+- Nothing but the tab shows: `Window::_KeepOnlyTab()` cuts the regions of the window to the title bar. A whole window behind the bar would have had the shadow of the bar on its tab, and its frame would have shown through the glass.
+- The compositor gives it no shadow.
+- `r5-effects-test tab` shows it next to an ordinary active window.
+
+**Tested** in R5 (build 115, QEMU, no GPU) with `r5-effects-test tab` and with TowerUp 1.5. The tab has the shape, the box, the font and the colors of the active window's tab in R5, R5 Modern and Classic (Haiku), light and dark, also when the theme changes while the program runs, and at 150 %. In Classic the yellow differs a little, because that theme gives every title its own tint. One click gives one message; the box does the same; a drag, a double click and the secondary button move nothing. The tab goes along when the window is moved, minimized, shown again, or its workspace is left. Not in Deskbar's list of windows. Ordinary windows move, open and close as before, and two of them stack.
+
+**Not tested.** With a GPU, with high contrast, and dragging another window onto the tab with the Option key: the panel with the tab goes away as soon as another program is active, so there was no way to do it. Found on the way, and older than this change: the tab of a stacked window turns black (#6327).
+
+## 2026-12-28 - Media - a saved file is complete, and a track is read to its end (#6276, #6295, #6296)
+
+**Problem.** A saved sound or video missed its end. A FLAC file was not read to its end on a computer with more than one processor. A track without a usable format could crash a program, or spoil the file for the other tracks.
+
+**What changed.**
+
+- **Saving.** `Encoder` in `EncoderPlugin.h` has a new call, `Flush()`, in the place of the first reserved function. It writes the samples that do not fill a packet and the packets that the codec still holds. `BMediaTrack::Flush()` and `BMediaFile::CloseFile()` use it, and so does a track that is released earlier. A program may go on after `Flush()`: the encoder starts again where it was.
+- **Times.** MPEG-1 and MPEG-2 decode some pictures before they are shown, but the writer got one time for both. It now gets the time of decoding too. In the test with only one time, 32 of 50 chunks of MPEG-2 in Matroska were refused.
+- **29.97 pictures a second** were saved as 29. The rate is now 30000/1001. Rates such as 12.5 and 0.5 work too.
+- **Refused tracks.** A track is tried without the file first, so a refused one leaves nothing in it. A picture or a sound without a rate is refused; as AVI the picture crashed the program.
+- **After `CloseFile()`** a late chunk or a second `CloseFile()` returns an error and leaves the file as it is.
+- **Reading.** `AVCodecDecoder` asks FFmpeg for the last frames of a sound, as it did for pictures. A program that asks for the format again no longer loses the start of the track, and may ask for a larger buffer. `Decode()` returns `B_NO_INIT` when no format was found.
+- The last picture of an MPEG file often has no time. It now follows the one before it, or the place of the last seek.
+- **A chunk after the end.** `BMediaBufferDecoder` gives one chunk and then says that there are no more. The first version of this change then went round for ever. The decoder now starts again when another chunk comes, and a codec that holds nothing back is not told about the end, so AAC and AC-3 keep what they need for the next chunk.
+- **Another track in the same decoder** no longer uses the buffer of the track before, which can be too small.
+- **119.88 and 239.76 pictures a second** in MPEG-4: the codec refused 120000/1001, because it has 16 bits for that number.
+- **Long recordings.** The time of a sound packet was worked out with a float. Hours into a recording two packets could get the same time, and the second was left out. It is now a double, and packets are only left out just after the encoder started again.
+- **MediaConverter** says "Error converting" when the last part of a file cannot be written, for instance on a full disk. That message now stays; before, "Conversion completed" always took its place. When the file cannot be made at all, it says "Error creating" and not "created".
+- An encoder add-on built with the old `EncoderPlugin.h` still loads: `_ReservedEncoder1()` is still exported and does what `Flush()` does without a codec.
+
+**Tested.** On the host only, with FFmpeg 6.1.5 and 8.1.4, and with the address and undefined behaviour checks of the compiler. `scripts/test-media-encoder.sh` has a second test, `test-media-file.cpp`: it saves sound and pictures with the add-on's encoder and writer and reads them back with its decoder, with 1 and with 8 threads. Raw sound and FLAC come back the same to the last sample. Of 50 pictures, 50 come back in order and with the right time, in AVI, Matroska and MPEG, at 25 and 29.97 a second. The test also gives chunks one by one, each with an end after it, puts a second track in one decoder, starts a sound a day into a recording, and seeks in a file without times. With each of these repairs taken out it fails. With Haiku's decoder, without the flush, with 29 for 29.97 or with one time for two, the test fails. The add-on compiles and links with the R5 cross compiler against both versions, and the three files of the Media Kit and MediaConverter compile, with warnings as errors.
+
+**Tested in R5** (build 115, QEMU, four processors, no GPU). A program that uses `BMediaFile` and `BMediaTrack` read a FLAC of 288000 samples three times to its last sample. FLAC to WAV, and FLAC to Matroska to WAV, gave the same file. A film of 300 pictures at 29.97 a second kept all pictures and all sound as AVI (MJPEG, AC-3), MPEG (MPEG-2) and Matroska (MPEG-4 with FLAC, MPEG-2 with PCM). H.264, H.265, VP9 and AV1 each gave 250 of 250 pictures. On a nearly full disk, writing and closing gave an error. MediaPlayer played the FLAC and the film to the end, and went on after a jump. MediaConverter on a full disk was wrong in that build (the message above); the corrected program was tried in the same guest and is right.
+
+**Not tested.** No real computer. An encoder add-on built with the old header was not tried.
+
+**Limits.** AAC and AC-3 fill their last packet with silence, so such a file is up to 0.04 seconds longer than the sound. `Flush()` halfway does the same at that place. A saved FLAC track does not say in its header how long it is. `CreateTrack()` still returns a track when the format is refused; `WriteFrames()` on it returns `B_NO_INIT`.
+
 ## 2026-12-28 - Restart: R5 recognises the OVMF of Linux distributions again
 
 **Problem.** In QEMU a restart could hang on "Restarting…" (#6308). It is the OVMF fault of 22 Nov 2026: OVMF hands out a page as free memory and reads a processor count from it after a restart. R5 keeps that page free, but only when the firmware's vendor was exactly "EDK II". Ubuntu's `ovmf` 2025.11-3ubuntu7.3 says "Ubuntu distribution of EDK II", so R5 did nothing.

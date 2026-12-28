@@ -142,8 +142,14 @@ AVFormatWriter::StreamCookie::Init(media_format* format,
 	// Setup the stream according to the media format...
 	if (format->type == B_MEDIA_RAW_VIDEO) {
 		fStream->codecpar->codec_type = AVMEDIA_TYPE_VIDEO;
-		fStream->time_base.den = (int)format->u.raw_video.field_rate;
-		fStream->time_base.num = 1;
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		AVRational frameRate = video_frame_rate(*format);
+		if (frameRate.num <= 0)
+			return B_MEDIA_BAD_FORMAT;
+		fStream->time_base = av_inv_q(frameRate);
+// SPDX-SnippetEnd
 
 		// video size
 		fStream->codecpar->width = format->u.raw_video.display.line_width;
@@ -328,16 +334,15 @@ AVFormatWriter::StreamCookie::Init(media_format* format,
 	status_t status = encoder.SetUp(format);
 	if (status == B_OK)
 		status = encoder.GetStreamParameters(parameters);
-	if (format->type == B_MEDIA_RAW_AUDIO) {
-		if (status == B_OK
-			&& avcodec_parameters_copy(fStream->codecpar, parameters) < 0) {
-			status = B_NO_MEMORY;
-		}
-		if (status != B_OK) {
-			avcodec_parameters_free(&parameters);
-			return B_MEDIA_BAD_FORMAT;
-		}
-	} else if (status == B_OK && parameters->extradata_size > 0) {
+	if (status == B_OK && format->type == B_MEDIA_RAW_AUDIO
+		&& avcodec_parameters_copy(fStream->codecpar, parameters) < 0) {
+		status = B_NO_MEMORY;
+	}
+	if (status != B_OK) {
+		avcodec_parameters_free(&parameters);
+		return B_MEDIA_BAD_FORMAT;
+	}
+	if (format->type == B_MEDIA_RAW_VIDEO && parameters->extradata_size > 0) {
 		// the rest of the picture's parameters is filled in above
 		fStream->codecpar->extradata = parameters->extradata;
 		fStream->codecpar->extradata_size = parameters->extradata_size;
@@ -385,11 +390,25 @@ AVFormatWriter::StreamCookie::WriteChunk(const void* chunkBuffer,
 	fPacket->size = chunkSize;
 	fPacket->stream_index = fStream->index;
 
-	fPacket->pts = int64_t((double)encodeInfo->start_time
-		* fStream->time_base.den / (1000000.0 * fStream->time_base.num)
-		+ 0.5);
-
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	const AVRational microseconds = av_make_q(1, 1000000);
+	fPacket->pts = av_rescale_q(encodeInfo->start_time, microseconds,
+		fStream->time_base);
 	fPacket->dts = fPacket->pts;
+	fPacket->duration = 0;
+
+	const packet_times* times
+		= static_cast<const packet_times*>(encodeInfo->file_format_data);
+	if (times != NULL && encodeInfo->file_format_data_size == sizeof(packet_times)
+		&& times->magic == packet_times::kMagic) {
+		fPacket->dts = av_rescale_q(times->decode_time, microseconds,
+			fStream->time_base);
+		fPacket->duration = av_rescale_q(times->duration, microseconds,
+			fStream->time_base);
+	}
+// SPDX-SnippetEnd
 
 	fPacket->flags = 0;
 	if ((encodeInfo->flags & B_MEDIA_KEY_FRAME) != 0)
@@ -553,7 +572,18 @@ AVFormatWriter::Flush()
 {
 	TRACE("AVFormatWriter::Flush\n");
 
-	return B_NOT_SUPPORTED;
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	if (fHeaderError != 0)
+		return B_NOT_ALLOWED;
+
+	BAutolock _(fStreamLock);
+
+	int result = av_write_frame(fFormatContext, NULL);
+	avio_flush(fIOContext);
+	return result < 0 || fIOContext->error < 0 ? B_ERROR : B_OK;
+// SPDX-SnippetEnd
 }
 
 
@@ -574,6 +604,12 @@ AVFormatWriter::Close()
 		return B_ERROR;
 
 	int result = av_write_trailer(fFormatContext);
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// The file is complete. A chunk or a second trailer would damage it.
+	fHeaderError = -1;
+// SPDX-SnippetEnd
 	if (result < 0)
 		TRACE("  av_write_trailer(): %d\n", result);
 	return result == 0 ? B_OK : B_ERROR;
@@ -593,6 +629,23 @@ AVFormatWriter::AllocateCookie(void** _cookie, media_format* format,
 
 	if (_cookie == NULL)
 		return B_BAD_VALUE;
+
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// A stream cannot be taken out of the file again, and one that is refused
+	// halfway would spoil the header for the others. So the track is tried
+	// without the file first.
+	AVFormatContext* trialContext = avformat_alloc_context();
+	if (trialContext == NULL)
+		return B_NO_MEMORY;
+	media_format trialFormat = *format;
+	StreamCookie trial(trialContext, &fStreamLock);
+	status_t trialStatus = trial.Init(&trialFormat, codecInfo);
+	avformat_free_context(trialContext);
+	if (trialStatus != B_OK)
+		return trialStatus;
+// SPDX-SnippetEnd
 
 	StreamCookie* cookie = new(std::nothrow) StreamCookie(fFormatContext,
 		&fStreamLock);
