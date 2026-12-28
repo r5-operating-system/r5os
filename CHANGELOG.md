@@ -20,7 +20,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **What changed.** It reads the message as the code for drawing on the screen does. When a picture is played, an empty region means that nothing may be drawn; it counted as no region (`CanvasCallbacks::SetClippingRects()`). The protocol, `libbe` and the format of a picture stay the same.
 
-**Tested.** Not yet in R5.
+**Tested.** In QEMU on image b118, without a GPU: a small program draws the same thing straight and through a picture, and compares every pixel. A region, an empty region, no region, a region that is cleared again and one inside `PushState()`, each also at another place: all are the same. `r5-draw-compare` prints 460 of 508 ok, the number it had before.
 
 ## 2026-12-28 - Media - a saved file is complete, and a track is read to its end (#6276, #6295, #6296)
 
