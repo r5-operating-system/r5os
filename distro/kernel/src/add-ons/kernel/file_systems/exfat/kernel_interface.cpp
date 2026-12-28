@@ -677,6 +677,30 @@ exfat_read_link(fs_volume *_volume, fs_vnode *_node, char *buffer,
 //	#pragma mark - Directory functions
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Several threads, or a program and its child, can read with one descriptor.
+struct dir_cookie {
+	dir_cookie(Inode* inode)
+		:
+		iterator(inode)
+	{
+		mutex_init(&lock, "exfat dir cookie");
+	}
+
+	~dir_cookie()
+	{
+		mutex_destroy(&lock);
+	}
+
+	mutex				lock;
+		// before the lock of the folder
+	DirectoryIterator	iterator;
+};
+// SPDX-SnippetEnd
+
+
 static status_t
 exfat_open_dir(fs_volume* /*_volume*/, fs_vnode* _node, void** _cookie)
 {
@@ -688,13 +712,17 @@ exfat_open_dir(fs_volume* /*_volume*/, fs_vnode* _node, void** _cookie)
 	if (!inode->IsDirectory())
 		return B_NOT_A_DIRECTORY;
 
-	DirectoryIterator* iterator = new(std::nothrow) DirectoryIterator(inode);
-	if (iterator == NULL || iterator->InitCheck() != B_OK) {
-		delete iterator;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	dir_cookie* cookie = new(std::nothrow) dir_cookie(inode);
+	if (cookie == NULL || cookie->iterator.InitCheck() != B_OK) {
+		delete cookie;
 		return B_NO_MEMORY;
 	}
 
-	*_cookie = iterator;
+	*_cookie = cookie;
+	// SPDX-SnippetEnd
 	return B_OK;
 }
 
@@ -704,10 +732,12 @@ exfat_read_dir(fs_volume *_volume, fs_vnode *_node, void *_cookie,
 	struct dirent *dirent, size_t bufferSize, uint32 *_num)
 {
 	TRACE("exfat_read_dir\n");
-	DirectoryIterator* iterator = (DirectoryIterator*)_cookie;
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	dir_cookie* cookie = (dir_cookie*)_cookie;
+	MutexLocker cookieLocker(cookie->lock);
+	DirectoryIterator* iterator = &cookie->iterator;
 	Inode* directory = (Inode*)_node->private_node;
 	// SPDX-SnippetEnd
 	Volume* volume = (Volume*)_volume->private_volume;
@@ -740,6 +770,9 @@ exfat_read_dir(fs_volume *_volume, fs_vnode *_node, void *_cookie,
 		}
 
 		if (status != B_OK) {
+			// The names before it were read. The next call has the error.
+			if (count > 0)
+				break;
 			directory->ReadUnlock();
 			return status;
 		}
@@ -766,9 +799,14 @@ exfat_read_dir(fs_volume *_volume, fs_vnode *_node, void *_cookie,
 static status_t
 exfat_rewind_dir(fs_volume * /*_volume*/, fs_vnode * /*node*/, void *_cookie)
 {
-	DirectoryIterator* iterator = (DirectoryIterator*)_cookie;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	dir_cookie* cookie = (dir_cookie*)_cookie;
+	MutexLocker cookieLocker(cookie->lock);
 
-	return iterator->Rewind();
+	return cookie->iterator.Rewind();
+	// SPDX-SnippetEnd
 }
 
 
@@ -782,7 +820,11 @@ exfat_close_dir(fs_volume * /*_volume*/, fs_vnode * /*node*/, void * /*_cookie*/
 static status_t
 exfat_free_dir_cookie(fs_volume *_volume, fs_vnode *_node, void *_cookie)
 {
-	delete (DirectoryIterator*)_cookie;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	delete (dir_cookie*)_cookie;
+	// SPDX-SnippetEnd
 	return B_OK;
 }
 

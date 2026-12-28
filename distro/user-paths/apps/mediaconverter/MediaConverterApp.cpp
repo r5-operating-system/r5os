@@ -363,6 +363,22 @@ MediaConverterApp::_RunConvert()
 // #pragma mark -
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Puts a track back at its start. A track that was converted before stands at
+	its end, and finding out its format takes the first piece of it. Not every
+	file can go back, so this is allowed to fail.
+*/
+static void
+rewind_track(BMediaTrack* track)
+{
+	bigtime_t time = 0;
+	track->SeekToTime(&time);
+}
+// SPDX-SnippetEnd
+
+
 status_t
 MediaConverterApp::_ConvertFile(BMediaFile* inFile, BMediaFile* outFile,
 	media_codec_info* audioCodec, media_codec_info* videoCodec,
@@ -410,7 +426,14 @@ MediaConverterApp::_ConvertFile(BMediaFile* inFile, BMediaFile* outFile,
 			outAudFormat.Clear();
 			outAudFormat.type = B_MEDIA_RAW_AUDIO;
 			raf = &(outAudFormat.u.raw_audio);
-			inTrack->DecodedFormat(&outAudFormat);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			rewind_track(inTrack);
+			ret = inTrack->DecodedFormat(&outAudFormat);
+			if (ret != B_OK)
+				break;
+// SPDX-SnippetEnd
 
 			audioBuffer = new uint8[raf->buffer_size];
 //			audioFrameSize = (raf->format & media_raw_audio_format::B_AUDIO_SIZE_MASK)
@@ -419,7 +442,15 @@ MediaConverterApp::_ConvertFile(BMediaFile* inFile, BMediaFile* outFile,
 
 			// Negociate the format with the inTrack again in case the codec
 			// made some changes to it...
-			inTrack->DecodedFormat(&outAudFormat);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			rewind_track(inTrack);
+			ret = inTrack->DecodedFormat(&outAudFormat);
+			if (ret != B_OK)
+				break;
+			rewind_track(inTrack);
+// SPDX-SnippetEnd
 
 			if (outAudTrack != NULL) {
 				if (outAudTrack->SetQuality(audioQuality / 100.0f) != B_OK
@@ -452,7 +483,14 @@ MediaConverterApp::_ConvertFile(BMediaFile* inFile, BMediaFile* outFile,
 			rvf->display.line_width = width;
 			rvf->display.line_count = height;
 
-			inVidTrack->DecodedFormat(&outVidFormat);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			rewind_track(inVidTrack);
+			ret = inVidTrack->DecodedFormat(&outVidFormat);
+			if (ret != B_OK)
+				break;
+// SPDX-SnippetEnd
 
 			if (rvf->display.format == B_RGBA32) {
 				printf("fixing color space (B_RGBA32 -> B_RGB32)");
@@ -558,6 +596,11 @@ MediaConverterApp::_ConvertFile(BMediaFile* inFile, BMediaFile* outFile,
 	int64 start;
 	int64 end;
 	int32 stat = 0;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	status_t videoStatus = B_OK;
+// SPDX-SnippetEnd
 
 	// read video from source and write to destination, if necessary
 	if (outVidTrack != NULL) {
@@ -581,6 +624,15 @@ MediaConverterApp::_ConvertFile(BMediaFile* inFile, BMediaFile* outFile,
 		for (int64 i = start; (i < end) && !fCancel; i += framesRead) {
 			if ((ret = inVidTrack->ReadFrames(videoBuffer, &framesRead,
 					&mh)) != B_OK) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+				if (ret == B_LAST_BUFFER_ERROR && i > start) {
+					// The length of a track can be an estimate.
+					ret = B_OK;
+					break;
+				}
+// SPDX-SnippetEnd
 				fprintf(stderr, "Error reading video frame %" B_PRId64 ": %s\n", i, strerror(ret));
 				status.SetToFormat(B_TRANSLATE("Error read video frame %" B_PRId64), i);
 				SetStatusMessage(status.String());
@@ -613,6 +665,11 @@ MediaConverterApp::_ConvertFile(BMediaFile* inFile, BMediaFile* outFile,
 		}
 		outVidTrack->Flush();
 		inFile->ReleaseTrack(inVidTrack);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		videoStatus = ret;
+// SPDX-SnippetEnd
 	}
 
 	// read audio from source and write to destination, if necessary
@@ -638,6 +695,15 @@ MediaConverterApp::_ConvertFile(BMediaFile* inFile, BMediaFile* outFile,
 		for (int64 i = start; (i < end) && !fCancel; i += framesRead) {
 			if ((ret = inAudTrack->ReadFrames(audioBuffer, &framesRead,
 				&mh)) != B_OK) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+				if (ret == B_LAST_BUFFER_ERROR && i > start) {
+					// The length of a track can be an estimate.
+					ret = B_OK;
+					break;
+				}
+// SPDX-SnippetEnd
 				fprintf(stderr, "Error reading audio frames: %s\n", strerror(ret));
 				status.SetToFormat(B_TRANSLATE("Error read audio frame %" B_PRId64), i);
 				SetStatusMessage(status.String());
@@ -678,6 +744,14 @@ MediaConverterApp::_ConvertFile(BMediaFile* inFile, BMediaFile* outFile,
 
 	delete[] videoBuffer;
 	delete[] audioBuffer;
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Sound that went well does not make up for a picture that did not.
+	if (videoStatus != B_OK)
+		return videoStatus;
+// SPDX-SnippetEnd
 
 	return ret;
 }

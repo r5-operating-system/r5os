@@ -332,6 +332,7 @@ private:
 			void				_RepairEndpoint(xhci_endpoint* endpoint);
 			int32				_TakeTransfers(xhci_endpoint* endpoint,
 									Transfer** transfers);
+			void				_WaitForFinished(Pipe* pipe);
 			void				_EndTransfers(Transfer** transfers,
 									int32 count, status_t status,
 									bool force = false);
@@ -606,6 +607,15 @@ private:
 			DoublyLinkedList<xhci_td> fFinishedList;
 			sem_id				fFinishTransfersSem;
 			thread_id			fFinishThread;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// Whose transfer the finish thread has now, how many TDs it took from
+			// the list, and how many of them it is done with. With fFinishedLock.
+			Pipe*				fFinishingPipe;
+			int64				fTakenCount;
+			int64				fDoneCount;
+			// SPDX-SnippetEnd
 
 			// Events
 			sem_id				fEventSem;
