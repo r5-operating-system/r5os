@@ -20,7 +20,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Limits.** Tracker's Find window does not say yet that the answer is not complete. #6257 stays open for that.
 
-**Tested.** @@QEMU@@
+**Tested.** In QEMU searches by size and by name end as before, also one that finds nothing. The error itself was only read in the code: no disk error was made in QEMU.
 
 ## 2026-12-28 - Host tests - the file system tests run side by side
 
