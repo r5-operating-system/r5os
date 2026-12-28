@@ -20,6 +20,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Tested.** `run_bfs_attribute_search` in `scripts/quality/host-tests.py`, on the live volume and after mounting it again: in the middle, over the end, in a file, on the way from the inode to a file, and behind the key. Without the change six of the nine cases fail, and the case for the type. All 365 BFS host tests pass. In QEMU on image b118: after a write halfway, a search finds the new value and not the old one.
 
+## 2026-12-28 - Disks: an NVMe disk reports a read or write error
+
+**Problem ([#6342](https://github.com/r5-operating-system/r5os/issues/6342)).** `nvme_disk_read()` and `nvme_disk_write()` returned `B_OK` with a length of 0 when the disk reported an error, because `nvme_disk_io()` always returns `B_OK`. A program that reads the disk directly saw the end of the disk. Haiku has the same fault.
+
+**What changed.** Both wait for their own request and return its status, like `devfs_read_pages()`. When a part was read or written, they return that part and no error, as POSIX asks.
+
+**Tested.** In QEMU, test image b117, with an NVMe disk that gives errors on chosen blocks. A good file reads. A file with a bad part gives an I/O error after the good 512 KB, and `fsync()` on a bad block fails. Writes elsewhere and a copy are fine. Not tried on a real NVMe disk.
+
 ## 2026-12-28 - Attributes, disks and old messages - four fixes from air/OS and RenkuOS (#6318, #6322, #6323, #6324)
 
 **Problem.** Found while comparing R5 with the recent work in RenkuOS and air/OS. The code comes from Haiku, whose newest version still has all four.
@@ -37,7 +45,74 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - `swap_data()` swaps whole values and leaves the remaining bytes alone. From RenkuOS `1ec0488e86`.
 - `MessageAdapter::Unflatten()` empties the message on every error. From RenkuOS `fab766631d`.
 
-**Tested.** On the build computer. The new BFS test "attributes written in pieces" passes, and fails with the old `Inode.cpp` in 6 of its 11 cases. `scripts/test-message-adapter.sh` passes, and fails with the old code for every length with a rest and for every damaged message. The disk fix has no test: it was only read. Nothing was tried in QEMU or on hardware.
+**Tested.** On the build computer. The new BFS test "attributes written in pieces" passes, and fails with the old `Inode.cpp` in 6 of its 11 cases. `scripts/test-message-adapter.sh` passes, and fails with the old code for every length with a rest and for every damaged message. The disk fix and the index key have no test of their own: they were only read.
+
+In QEMU, on build 117 (`main` with this and #6329), two processors, no GPU: an attribute of 300 KB, 6000 files made, half of them deleted and 1000 renamed, `checkfs -c` on the running boot volume without errors, NVMe with injected errors, and a disk that was forced off while programs waited for it. Nothing was tried on hardware.
+
+## 2026-12-28 - FAT - a hidden folder stays hidden, and three rare leftovers
+
+**Problem ([#6300](https://github.com/r5-operating-system/r5os/issues/6300), [#6301](https://github.com/r5-operating-system/r5os/issues/6301)).** Found by reading, after the repair for #5944. Another system can mark a folder as hidden in the entry of the parent only. R5 wrote that entry again from the node of the folder, which comes from the folder's own "." entry, so a rename made the folder visible.
+
+**What changed.**
+
+- A rename or move of a folder keeps the attributes and dates of its old entry (`r5_set_entry_values()`). R5 writes the dates it sets for a folder to its "." entry only, as before. A rename no longer copies them to the entry in the parent, so another system can keep showing the older ones.
+- `createde()` tells whether it began to write (`R5_CREATE_BEGAN`). `dosfs_rename()` used the damage mark of the whole volume for that, and another thread can set it. The old entry could be lost, or be there twice. `dosfs_mkdir()` uses it too.
+- A damaged folder can have two entries for one folder. A rename from one to the other is refused now. It was taken for a change of capitals, and the first entry stayed.
+- `getblkx()` gives back the memory of a buffer from another list before it points it to the block cache. It lost about 20 KB for each mount on a usual disk.
+
+**Tested.** In QEMU, test image b117, on a FAT disk: a hidden folder stays hidden after a rename and a move, a rename over a folder with files is refused, two entries for one folder are handled, and a new folder on a full disk gives "No space left on device". The disk mounts again without errors. An independent reviewer ran the driver on Linux with FAT12, FAT16 and FAT32: hidden folders keep their mark and dates after a rename, a move and a move over an empty folder.
+
+**Not tested.** Nothing of this ran in R5 yet.
+
+## 2026-12-28 - Windows - the next window is active after an app from the Deskbar menu ends (#6121)
+
+**Problem ([#6121](https://github.com/r5-operating-system/r5os/issues/6121)).** Start an app from the Deskbar menu and quit it: no window was active, and typing went nowhere until a click.
+
+**Cause.** `Desktop::SetFocusWindow()` gives the focus back to the window that had it before, when that is one that cannot come to the front. That is meant for the desktop, and for an alert of such a program. The Deskbar had the focus while its menu was open, so it won from the ordinary window that was next.
+
+**What changed.** Such a window gets the focus back only from a window of its own program. The desktop always gets it back, as before. Otherwise the next ordinary window becomes active. A click on the Deskbar or the desktop does not go through this code.
+
+**Tested.** In QEMU, test image b117: a program started from the Deskbar menu and closed with Alt+Q; what was typed next went into the document window behind it. Alerts and other workspaces were not tried apart.
+
+## 2026-12-28 - Input - a program hears what kind of device was added or stopped (#6344)
+
+**Problem ([#6344](https://github.com/r5-operating-system/r5os/issues/6344)).** A program that watches the input devices gets a message when one is added, removed, started or stopped. `be:device_type` in it always said "undefined". Haiku has the same fault.
+
+**Cause.** The input server called `FindInt32("type", deviceType)`. That is the call that takes an index and returns the value, so the type was never read.
+
+**What changed.** The type is read into the variable. The Settings pages ask for the list of devices again after this message, so they were right before too.
+
+**Tested.** In QEMU, test image b117: a small program listened while a USB mouse and a USB keyboard were plugged in and taken out. The messages say pointing device for the mouse and keyboard for the keyboard. Not tried with a touchpad or a pen tablet.
+
+## 2026-12-28 - Settings: the list marks Users and accounts
+
+**Problem ([#6356](https://github.com/r5-operating-system/r5os/issues/6356)).** With the page Users and accounts open, the list marked its category Accounts. Both had the id `accounts`, and `BSidebar::SelectId()` takes the first one.
+
+**What changed.** The row of a category has the id `category:<id>` in the list. The ids of the pages and categories themselves stay as they are, so `--page accounts` works as before.
+
+**Tested.** In QEMU, test image b117: opened from Home, from the list and with `--page accounts`. The row Users and accounts is marked each time.
+
+## 2026-12-28 - Deskbar: a program is not listed twice after a theme change
+
+**Problem ([#6354](https://github.com/r5-operating-system/r5os/issues/6354)).** A program that started right after a theme change could have two items in the Deskbar. After such a change the bar builds its items again from the list of `TBarApp`. That list had the new program already, and the `B_SOME_APP_LAUNCHED` for it was still waiting, so the bar added it once more.
+
+**What changed.** `TExpandoMenuBar` leaves out a program that has an item already, and frees what came with the message.
+
+**Tested.** In QEMU, test image b117: the same ten changes of the mode with a start of Patience at once. The Deskbar never listed a program twice; build 115 did.
+
+## 2026-12-28 - Media: nothing of the last page stays beside the level meters
+
+**Problem ([#6352](https://github.com/r5-operating-system/r5os/issues/6352)).** In Media, bits of the page Audio Devices stayed on the screen beside the meters of the Mixer, between the numbers of the scale. `PeakView` has a transparent background and did not fill the part with the numbers.
+
+**What changed.** `PeakView::Draw()` fills everything around the bars first. Its background follows the theme while the window is open.
+
+**Tested.** In QEMU without a GPU, test image b117: from Audio Devices to the Mixer and back, in light and dark, and the page Sound of Settings. Nothing of the last page stays beside the meters.
+
+## 2026-12-28 - Appsolutely: TowerUp 1.7
+
+**What changed.** TowerUp 1.7 takes the place of 1.1 (owner, 28 Dec 2026; r5-apps, pull request 15). It has everything of 1.5 and 1.6, which were not released on their own. New in 1.7: builders put up a room, with a scaffold, and with a crane near the top of a building. Until they are done the room is closed and brings in nothing. Undo and Redo are in the wide bar, and Follow is a button. The store has a new picture and a new text, and What's new tells about the game (build 10124). A tower that 1.7 saved does not open in an older version.
+
+**Tested.** In QEMU, build 115, 1920 by 1200 without a GPU: R5, R5 Modern and Classic, light and dark, English, Dutch and German; building at normal speed and at 10 times, the crane, pause, undo, redo, demolish, Follow with the keyboard, and a tower saved and opened again while something is built. The package was downloaded again after the upload and has the same sha256. **Not tested:** the sound of the building in R5, a real GPU, 125 % and 150 % in 1.7, French, high contrast and Alpha 1.
 
 ## 2026-12-28 - A recording of how Linux plays a video, for the video decoder
 
