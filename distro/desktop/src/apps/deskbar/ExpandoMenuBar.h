@@ -122,6 +122,11 @@ private:
 								char* signature);
 			void			AddTeam(team_id team, const char* signature);
 			void			RemoveTeam(team_id team, bool partial);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			bool			_HasTeamOf(const BList& teams) const;
+// SPDX-SnippetEnd
 
 			void			_FinishedDrag(bool invoke = false);
 
