@@ -7379,6 +7379,18 @@ common_fcntl(int fd, int op, size_t argument, bool kernel)
 		case F_DUPFD_CLOFORK:
 		{
 			WriteLocker contextLocker(context->lock);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// Another thread can have closed it since get_fd(): a new slot must
+			// not open it again (#6341).
+			if ((uint32)fd >= context->table_size
+				|| context->fds[fd] != descriptor.Get()
+				|| (descriptor->open_mode & O_DISCONNECTED) != 0) {
+				status = B_FILE_ERROR;
+				break;
+			}
+			// SPDX-SnippetEnd
 			status = new_fd_etc(context, descriptor.Get(), (int)argument);
 			if (status >= 0) {
 				if (op == F_DUPFD_CLOEXEC)

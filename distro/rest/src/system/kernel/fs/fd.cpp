@@ -574,16 +574,20 @@ dup_foreign_fd(team_id fromTeam, int fd, bool kernel)
 
 	fromContextLocker.Unlock();
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	// create a new FD in the target I/O context
+	// The slot gets a reference of its own: with ours alone put_fd() could not
+	// tell who still has the descriptor (#6341).
+	inc_fd_ref_count(descriptor);
 	int result = new_fd(get_current_io_context(kernel), descriptor);
 	close_fd(fromContext, descriptor);
-
-	if (result >= 0) {
-		// the descriptor reference belongs to the slot, now
-		descriptorPutter.Detach();
-	}
+	if (result < 0)
+		put_fd(descriptor);
 
 	return result;
+	// SPDX-SnippetEnd
 }
 
 

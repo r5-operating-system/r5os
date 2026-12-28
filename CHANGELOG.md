@@ -22,6 +22,8 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Closed once.** An independent review of this change found that a forced unmount could now be the last one that has such a descriptor, after every program closed it. `put_fd()` then called the close hook a second time. The open count now decides who closes: `put_fd()` claims it with a compare and swap, and `close_fd()` first gives up its open and only then uses the file. The flags are changed atomically, so `F_SETFL` in one team cannot erase that another team's unmount disconnected the descriptor.
 
+**Two more in the same code.** `fcntl(F_DUPFD)` took the lock of the I/O context after it had the descriptor. When another thread closed the file in between, the new slot had a closed file, and closing that called the hook again; it now looks again in the lock. `dup_foreign_fd()` gave its own reference to the new slot, so for a moment there were more opens than references; the slot now gets its own. The reviewer read the version before these two and found no new fault.
+
 **Tested.** The new test `shared_fd_unmount_test` in QEMU on test image b120: a child process waits for a file with `poll()` and with `wait_for_objects()`, and the disk is unmounted by force. Both are told, three runs on three small BFS disks. That was before the review; the version after it only compiles so far, and the test has a new mode `last` for it. The race in `select_fd()` was only found by reading; nobody has seen that crash. Not tested on real hardware.
 
 ## 2026-12-28 - Apps - a window does not start above the screen (#6370)
