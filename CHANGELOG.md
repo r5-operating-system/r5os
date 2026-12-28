@@ -12,6 +12,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-28 - Launch daemon - a launch event reaches its jobs after its program restarts (#5873)
+
+**Problem ([#5873](https://github.com/r5-operating-system/r5os/issues/5873)).** When a program that registered a launch event stopped and registered it again, the jobs that wait for the event no longer got it. Haiku has the same fault. Found by reading the code.
+
+**Cause.** `ExternalEvent::Resolve()` answers only the first time, and nothing made the event free again when its source was removed.
+
+**What changed.** Removing a source frees the events that were linked to it, so the next registration finds them. A sticky event that already started its jobs does not start them again: `initial_volumes_mounted` is one, and the jobs of a session must not run twice when the mount server restarts. After the event is reset it works again. The other half of the issue, an event that stayed in the list of its source, was repaired with [#5874](https://github.com/r5-operating-system/r5os/pull/5874).
+
+**A job that waited for ever ([#5844](https://github.com/r5-operating-system/r5os/issues/5844)).** A job that requires a job that is turned off was ignored, or waited for ever, depending on which of the two names comes first in the alphabet. `LaunchDaemon::_InitJobs()` now removes the jobs that are turned off before it looks at the others, so such a job is always ignored.
+
+**Tested.** In QEMU, test image b117, with a test program and test jobs. A job on a plain event runs both times, also after the program went away and came back. A job on a sticky event runs once, and again after the event was reset. A job that requires a job that is turned off is ignored, with both orders of the names; a job that requires an ordinary one runs. The desktop starts as before. Build 115 lost the event.
+
 ## 2026-12-28 - Policy check - Haiku's own commits and lines pass in an upstream merge (#6329)
 
 **Problem.** #6329 brings in Haiku's fixes of December, and the policy check refused it on things that are Haiku's: 30 commit subjects of more than 72 characters, and six lines in three files. Those lines are in Haiku's new files word for word. The check did not find them, because it compares a copy in `distro/` with one `haiku/` file, and these copies are too different from it or have more than one file of that name.
