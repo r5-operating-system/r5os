@@ -21,7 +21,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **MediaPlayer** keeps its timing: a frame still travels in a media buffer, and only its pixels do not. Without a supported card, or when the card fails, it goes back to bitmaps and shows the same frame again, also while the film is paused.
 - **MPEG files.** FFmpeg writes MPEG-1 and MPEG-2 files in which a packet has the time of the wrong picture, when the sequence header of a picture ended up in the packet before. That picture and those after it came up to two pictures too early. The decoder now sees that the time goes back and counts on from the last picture. The test found this after the encoder began to name its colours (#6312), because that makes the header longer.
 
-**Limits.** The full-screen controls over the video, and the subtitle on a real screen, still have to be looked at. The present mark still covers the decoder's jobs too, so a picture can appear late while the card decodes ahead (`docs/design/VIDEO-DECODE.md`, section 7).
+**Limits.** The full-screen controls over the video, and the subtitle on a real screen, still have to be looked at. The kernel part of this step, so that a picture does not wait for the decoding of a later one, is a change of its own.
 
 **Tested on the host.** With FFmpeg 6.1.5 and 8.1.4, address and undefined behaviour sanitizers on: 342 kinds of pixels and colours against libswscale (at most 3 of 255 off) and against the BT.709 formula (at most 1), decoding on Lavapipe, a lost device after 0, 1, 2 and 5 frames, MediaPlayer's switch between pictures and bitmaps, and MPEG files of 41 to 86 pictures. The kit test also with the thread sanitizer. MediaPlayer, the add-on and the libraries compile with the R5 cross compiler.
 

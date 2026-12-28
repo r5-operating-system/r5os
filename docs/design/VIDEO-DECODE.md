@@ -276,7 +276,7 @@ The call for step 1 is new, and applications outside R5 can use it too. The owne
 
 In MediaPlayer the frame still goes from the producer to the consumer in a media buffer, so the timing and the dropping of late frames are those of before. The picture itself waits in the node manager under the ID of that buffer, and the buffer stays empty. The view says each moment whether it wants pictures or bitmaps. When that changes, or when there is a new device, the producer reads the current frame again, also while the film is paused.
 
-Written on 28 Dec 2026 and off by default (`docs/FFMPEG.md`, "Showing it without a copy"). The change of the present mark is not made yet. Without it a picture can appear later than it should while the decoder works ahead.
+Written on 28 Dec 2026 and off by default (`docs/FFMPEG.md`, "Showing it without a copy"). The change of the present mark is a pull request of its own.
 
 Showing the video on a plane of its own in the display engine, with the graphics engine asleep, saves the most power in full screen. It depends on Display Core and is not part of this plan.
 
