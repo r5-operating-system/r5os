@@ -13,9 +13,10 @@
 BApplication* be_app = NULL;
 
 static std::mutex sWindowsLock;
-static std::condition_variable sWindowsChanged;
+static std::condition_variable& sWindowsChanged
+	= *new std::condition_variable;
 static std::vector<BWindow*>& sWindows = *new std::vector<BWindow*>;
-	// this and the two below are never destroyed: the thread of a window may
+	// these and the two below are never destroyed: the thread of a window may
 	// outlive main()
 
 

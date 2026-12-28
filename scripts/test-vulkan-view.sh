@@ -30,6 +30,9 @@ cp "$ICD" "$dir/two.json"
 export VK_DRIVER_FILES="$dir/one.json:$dir/two.json"
 # Lavapipe keeps some memory when the program ends.
 export ASAN_OPTIONS=${ASAN_OPTIONS:-detect_leaks=0}
+# Lavapipe is not built for the thread check, which does not see its locks and
+# then reports what two threads do inside it. The kit is checked in full.
+export TSAN_OPTIONS=${TSAN_OPTIONS:-ignore_noninstrumented_modules=1}
 
 flags=(-std=c++17 -g -Wall -Wextra -Wno-unused-parameter -Wno-multichar
 	-Wno-missing-field-initializers -Werror
