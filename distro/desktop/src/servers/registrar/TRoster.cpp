@@ -2854,17 +2854,17 @@ TRoster::_SaveRosterSettings(const char* path)
 	if (!error) {
 		status_t saveError;
 		saveError = fRecentDocuments.Save(file, "Recent documents", "RecentDoc");
-		if (saveError) {
+		if (saveError != B_OK) {
 			D(PRINT("TRoster::_SaveRosterSettings(): recent documents save "
 				"failed with error 0x%" B_PRIx32 "\n", saveError));
 		}
 		saveError = fRecentFolders.Save(file, "Recent folders", "RecentFolder");
-		if (saveError) {
+		if (saveError != B_OK) {
 			D(PRINT("TRoster::_SaveRosterSettings(): recent folders save "
 				"failed with error 0x%" B_PRIx32 "\n", saveError));
 		}
 		saveError = fRecentApps.Save(file);
-		if (saveError) {
+		if (saveError != B_OK) {
 			D(PRINT("TRoster::_SaveRosterSettings(): recent folders save "
 				"failed with error 0x%" B_PRIx32 "\n", saveError));
 		}

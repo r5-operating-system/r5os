@@ -510,9 +510,6 @@ OverlayInode::SetDataModified()
 }
 
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 jmgasper
-// SPDX-License-Identifier: MIT
 void
 OverlayInode::CreateCache()
 {
@@ -535,6 +532,9 @@ OverlayInode::SetParentDir(OverlayInode *parentDir)
 
 
 // The volume entry lock keeps the parent chain stable during a rename.
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 status_t
 OverlayInode::CheckMoveTo(OverlayInode* directory)
 {
@@ -2061,12 +2061,8 @@ OverlayInode::_CreateCommon(const char *name, int type, int perms,
 
 	node->Lock();
 	node->SetDataModified();
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 jmgasper
-	// SPDX-License-Identifier: MIT
 	if (!attribute)
 		node->CreateCache();
-	// SPDX-SnippetEnd
 	node->Unlock();
 
 	if (newInodeNumber != NULL)

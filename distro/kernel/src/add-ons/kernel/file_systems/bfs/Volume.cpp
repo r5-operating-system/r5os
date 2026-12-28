@@ -1601,7 +1601,7 @@ Volume::_SaveKeptSizes()
 		Inode* inode = new(std::nothrow) Inode(this, id);
 		status_t status = B_NO_MEMORY;
 		if (inode != NULL) {
-			status = inode->Node().InitCheck(this);
+			status = inode->Node().InitCheck(this, id);
 			if (status == B_OK)
 				status = inode->SaveSize(true, true);
 			delete inode;
@@ -1630,6 +1630,28 @@ Volume::UpdateLiveQueries(Inode* inode, const char* attribute, int32 type,
 	size_t newLength)
 {
 	MutexLocker _(fQueryLock);
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fQueries.IsEmpty())
+		return;
+
+	// A pattern reads up to the 0 at the end, which an attribute does not need
+	// to have. (The names of files, which can be longer, have it.)
+	uint8 oldString[MAX_INDEX_KEY_LENGTH + 1];
+	uint8 newString[MAX_INDEX_KEY_LENGTH + 1];
+	if (oldKey != NULL && oldLength <= MAX_INDEX_KEY_LENGTH) {
+		memcpy(oldString, oldKey, oldLength);
+		oldString[oldLength] = '\0';
+		oldKey = oldString;
+	}
+	if (newKey != NULL && newLength <= MAX_INDEX_KEY_LENGTH) {
+		memcpy(newString, newKey, newLength);
+		newString[newLength] = '\0';
+		newKey = newString;
+	}
+	// SPDX-SnippetEnd
 
 	DoublyLinkedList<Query>::Iterator iterator = fQueries.GetIterator();
 	while (iterator.HasNext()) {

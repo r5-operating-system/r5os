@@ -14,6 +14,7 @@
 #include "Volume.h"
 
 
+class CachedNode;
 class BPlusTree;
 class TreeIterator;
 class AttributeIterator;
@@ -151,7 +152,7 @@ public:
 
 			status_t			ReadAt(off_t pos, uint8* buffer, size_t* length);
 			status_t			WriteAt(Transaction& transaction, off_t pos,
-									const uint8* buffer, size_t* length);
+									const uint8* buffer, size_t* length, uint32 flags = 0);
 			status_t			FillGapWithZeros(off_t oldSize, off_t newSize);
 
 			status_t			SetFileSize(Transaction& transaction,
@@ -470,9 +471,9 @@ public:
 							AttributeIterator(Inode* inode);
 							~AttributeIterator();
 
-			status_t		Rewind();
-			status_t		GetNext(char* name, size_t* length, uint32* type,
-								ino_t* id);
+			status_t		Rewind(CachedNode& cached);
+			status_t		GetNext(CachedNode& cached, char* name,
+								size_t* length, uint32* type, ino_t* id);
 
 private:
 	friend class Inode;

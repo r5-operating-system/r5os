@@ -1133,6 +1133,14 @@ free_vnode(struct vnode* vnode, bool reenter)
 	}
 	// SPDX-SnippetEnd
 
+	// If the vnode has a VMCache attached, make sure that it won't try to get
+	// another reference via VMVnodeCache::AcquireUnreferencedStoreRef(). As
+	// long as the vnode is busy and in the hash, that won't happen, but as
+	// soon as we've removed it from the hash, it could reload the vnode -- with
+	// a new cache attached!
+	if (vnode->cache != NULL && vnode->cache->type == CACHE_TYPE_VNODE)
+		((VMVnodeCache*)vnode->cache)->VnodeGone();
+
 	// Note: If this vnode has a cache attached, there will still be two
 	// references to that cache at this point. The last one belongs to the vnode
 	// itself (cf. vfs_get_vnode_cache()) and one belongs to the node's file
@@ -1163,14 +1171,6 @@ free_vnode(struct vnode* vnode, bool reenter)
 		else
 			FS_CALL(vnode, put_vnode, reenter);
 	}
-
-	// If the vnode has a VMCache attached, make sure that it won't try to get
-	// another reference via VMVnodeCache::AcquireUnreferencedStoreRef(). As
-	// long as the vnode is busy and in the hash, that won't happen, but as
-	// soon as we've removed it from the hash, it could reload the vnode -- with
-	// a new cache attached!
-	if (vnode->cache != NULL && vnode->cache->type == CACHE_TYPE_VNODE)
-		((VMVnodeCache*)vnode->cache)->VnodeDeleted();
 
 	// The file system has removed the resources of the vnode now, so we can
 	// make it available again (by removing the busy vnode from the hash).
@@ -1207,9 +1207,17 @@ static status_t
 dec_vnode_ref_count(struct vnode* vnode, bool alwaysFree, bool reenter)
 {
 	ReadLocker locker(sVnodeLock);
+
+	// Try to decrement the vnode's reference count without locking.
+	int32 oldRefCount = atomic_get(&vnode->ref_count);
+	if (oldRefCount > 1 && atomic_test_and_set(&vnode->ref_count,
+			oldRefCount - 1, oldRefCount) == oldRefCount) {
+		return B_OK;
+	}
+
 	AutoLocker<Vnode> nodeLocker(vnode);
 
-	const int32 oldRefCount = atomic_add(&vnode->ref_count, -1);
+	oldRefCount = atomic_add(&vnode->ref_count, -1);
 	ASSERT_PRINT(oldRefCount > 0, "vnode %p\n", vnode);
 
 	TRACE(("dec_vnode_ref_count: vnode %p, ref now %" B_PRId32 "\n", vnode,
@@ -1342,18 +1350,20 @@ restart:
 	AutoLocker<Vnode> nodeLocker(vnode);
 
 	if (vnode != NULL && vnode->IsBusy()) {
-		// vnodes in the Removed state (except ones still Unpublished)
-		// which are also Busy will disappear soon, so we do not wait for them.
+		// vnodes in the Removed state (except ones still Unpublished) which
+		// are also Busy will likely be deleted soon, so don't wait for them.
 		const bool doNotWait = vnode->IsRemoved() && !vnode->IsUnpublished();
 
 		nodeLocker.Unlock();
 		rw_lock_read_unlock(&sVnodeLock);
+		if (doNotWait)
+			return B_BUSY;
 		if (!canWait) {
 			dprintf("vnode %" B_PRIdDEV ":%" B_PRIdINO " is busy!\n",
 				mountID, vnodeID);
 			return B_BUSY;
 		}
-		if (doNotWait || !retry_busy_vnode(tries, mountID, vnodeID))
+		if (!retry_busy_vnode(tries, mountID, vnodeID))
 			return B_BUSY;
 
 		rw_lock_read_lock(&sVnodeLock);
@@ -1791,11 +1801,14 @@ free_unused_vnodes()
 
 
 static void
-vnode_low_resource_handler(void* /*data*/, uint32 resources, int32 level)
+vnode_low_resource_handler(void* /*data*/, uint32, int32)
 {
 	TRACE(("vnode_low_resource_handler(level = %" B_PRId32 ")\n", level));
 
-	free_unused_vnodes(level);
+	// In order to not block the low resource manager, we don't free
+	// unused vnodes here, but notify the undertaker to do so.
+	atomic_add(&sFreeUnusedVnodes, 1);
+	sVnodeUndertakerCondition.NotifyAll();
 }
 
 
@@ -2352,10 +2365,10 @@ disconnect_mount_or_vnode_fds(struct fs_mount* mount,
 			struct vnode* vnode = fd_vnode(descriptor);
 			if (vnodeToDisconnect != NULL) {
 				if (vnode == vnodeToDisconnect)
-					disconnect_fd(descriptor);
+					disconnect_fd(context, i);
 			} else if ((vnode != NULL && vnode->mount == mount)
 				|| (vnode == NULL && descriptor->u.mount == mount))
-				disconnect_fd(descriptor);
+				disconnect_fd(context, i);
 
 			put_fd(descriptor);
 		}
@@ -2545,11 +2558,14 @@ static status_t
 lookup_dir_entry(struct vnode* dir, const char* name, struct vnode** _vnode)
 {
 	ino_t id;
-	bool missing;
 
-	if (dir->mount->entry_cache.Lookup(dir->id, name, id, missing)) {
-		return missing ? B_ENTRY_NOT_FOUND
-			: get_vnode(dir->device, id, _vnode, true, false);
+	if (dir->mount->entry_cache.Lookup(dir->id, name, id)) {
+		if (id < 0)
+			return B_ENTRY_NOT_FOUND;
+		if (get_vnode(dir->device, id, _vnode, true, false) == B_OK)
+			return B_OK;
+
+		// If getting the cached node failed, fall back to a regular lookup.
 	}
 
 	status_t status = FS_CALL(dir, lookup, name, &id);
@@ -4864,7 +4880,10 @@ entry_cache_add(dev_t mountID, ino_t dirID, const char* name, ino_t nodeID)
 		return B_BAD_VALUE;
 	locker.Unlock();
 
-	return mount->entry_cache.Add(dirID, name, nodeID, false);
+	// Missing nodes should only be added via add_missing.
+	ASSERT(nodeID >= 0);
+
+	return mount->entry_cache.Add(dirID, name, nodeID);
 }
 
 
@@ -4879,7 +4898,7 @@ entry_cache_add_missing(dev_t mountID, ino_t dirID, const char* name)
 		return B_BAD_VALUE;
 	locker.Unlock();
 
-	return mount->entry_cache.Add(dirID, name, -1, true);
+	return mount->entry_cache.Add(dirID, name, -1);
 }
 
 
@@ -6547,8 +6566,6 @@ file_read(struct file_descriptor* descriptor, off_t pos, void* buffer,
 
 	if (S_ISDIR(vnode->Type()))
 		return B_IS_A_DIRECTORY;
-	if (pos != -1 && descriptor->pos == -1)
-		return ESPIPE;
 
 	return FS_CALL(vnode, read, descriptor->cookie, pos, buffer, length);
 }
@@ -6570,8 +6587,6 @@ file_write(struct file_descriptor* descriptor, off_t pos, const void* buffer,
 	if (S_ISLNK(vnode->Type()))
 		return B_BAD_VALUE;
 	// SPDX-SnippetEnd
-	if (pos != -1 && descriptor->pos == -1)
-		return ESPIPE;
 
 	if (!HAS_FS_CALL(vnode, write))
 		return B_READ_ONLY_DEVICE;
@@ -6585,8 +6600,6 @@ file_vector_io(struct file_descriptor* descriptor, off_t pos,
 	const struct iovec *vecs, int count, bool write)
 {
 	struct vnode* vnode = descriptor->u.vnode;
-	if (pos != -1 && descriptor->pos == -1)
-		return ESPIPE;
 	if (S_ISDIR(vnode->Type()))
 		return B_IS_A_DIRECTORY;
 	// SPDX-SnippetBegin
@@ -7248,6 +7261,7 @@ common_fcntl(int fd, int op, size_t argument, bool kernel)
 		case F_SETFL:
 		{
 			// Set file descriptor open mode
+			WriteLocker contextLocker(context->lock);
 
 			// we only accept changes to certain flags
 			const int32 modifiableFlags = O_APPEND | O_NONBLOCK;
@@ -7266,7 +7280,6 @@ common_fcntl(int fd, int op, size_t argument, bool kernel)
 				descriptor->open_mode = (descriptor->open_mode
 					& ~modifiableFlags) | argument;
 			}
-
 			break;
 		}
 
@@ -7866,9 +7879,11 @@ common_write_stat(struct file_descriptor* descriptor, const struct stat* stat,
 	FUNCTION(("common_write_stat(vnode = %p, stat = %p, statMask = %d)\n",
 		vnode, stat, statMask));
 
-	if ((descriptor->open_mode & O_RWMASK) == O_RDONLY
-		&& (statMask & B_STAT_SIZE) != 0) {
-		return B_BAD_VALUE;
+	if ((statMask & B_STAT_SIZE) != 0) {
+		if ((descriptor->open_mode & O_RWMASK) == O_RDONLY)
+			return B_BAD_VALUE;
+		if (stat->st_size < 0)
+			return B_BAD_VALUE;
 	}
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -7923,6 +7938,9 @@ common_path_write_stat(int fd, char* path, bool traverseLeafLink,
 	if ((statMask & B_STAT_SIZE) != 0 && S_ISLNK(vnode->Type()))
 		return B_BAD_VALUE;
 	// SPDX-SnippetEnd
+
+	if ((statMask & B_STAT_SIZE) != 0 && stat->st_size < 0)
+		return B_BAD_VALUE;
 
 	if (HAS_FS_CALL(vnode, write_stat))
 		status = FS_CALL(vnode.Get(), write_stat, stat, statMask);
@@ -8128,6 +8146,9 @@ attr_read(struct file_descriptor* descriptor, off_t pos, void* buffer,
 	FUNCTION(("attr_read: buf %p, pos %" B_PRIdOFF ", len %p = %ld\n", buffer,
 		pos, length, *length));
 
+	if ((descriptor->open_mode & O_RWMASK) == O_WRONLY)
+		return B_BAD_VALUE;
+
 	if (!HAS_FS_CALL(vnode, read_attr))
 		return B_UNSUPPORTED;
 
@@ -8143,6 +8164,9 @@ attr_write(struct file_descriptor* descriptor, off_t pos, const void* buffer,
 
 	FUNCTION(("attr_write: buf %p, pos %" B_PRIdOFF ", len %p\n", buffer, pos,
 		length));
+
+	if ((descriptor->open_mode & O_RWMASK) == O_RDONLY)
+		return B_BAD_VALUE;
 
 	if (!HAS_FS_CALL(vnode, write_attr))
 		return B_UNSUPPORTED;
@@ -8201,6 +8225,9 @@ attr_read_stat(struct file_descriptor* descriptor, struct stat* stat)
 
 	FUNCTION(("attr_read_stat: stat 0x%p\n", stat));
 
+	if ((descriptor->open_mode & O_RWMASK) == O_WRONLY)
+		return B_BAD_VALUE;
+
 	if (!HAS_FS_CALL(vnode, read_attr_stat))
 		return B_UNSUPPORTED;
 
@@ -8215,6 +8242,13 @@ attr_write_stat(struct file_descriptor* descriptor, const struct stat* stat,
 	struct vnode* vnode = descriptor->u.vnode;
 
 	FUNCTION(("attr_write_stat: stat = %p, statMask %d\n", stat, statMask));
+
+	if ((statMask & B_STAT_SIZE) != 0) {
+		if ((descriptor->open_mode & O_RWMASK) == O_RDONLY)
+			return B_BAD_VALUE;
+		if (stat->st_size < 0)
+			return B_BAD_VALUE;
+	}
 
 	if (!HAS_FS_CALL(vnode, write_attr_stat))
 		return B_READ_ONLY_DEVICE;

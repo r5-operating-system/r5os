@@ -340,6 +340,8 @@ pack_irqs()
 {
 	SCHEDULER_ENTER_FUNCTION();
 
+	ReadSpinLocker coreLocker(gCoreHeapsLock);
+
 	CoreEntry* smallTaskCore = atomic_pointer_get(&sSmallTaskCore);
 	if (smallTaskCore == NULL)
 		return;
@@ -350,10 +352,12 @@ pack_irqs()
 		return;
 
 	// Avoid packing IRQs if it's not really going to change much.
-	if (thisCore->GetLoad() >= smallTaskCore->GetLoad()
-			|| (smallTaskCore->GetLoad() - thisCore->GetLoad()) < kLoadDifference) {
+	if (thisCore->CPUCount() != 0 && (thisCore->GetLoad() >= smallTaskCore->GetLoad()
+			|| (smallTaskCore->GetLoad() - thisCore->GetLoad()) < kLoadDifference)) {
 		return;
 	}
+
+	coreLocker.Unlock();
 
 	SpinLocker locker(cpu->irqs_lock);
 	irq_assignment* irq = cpu->irqs.First();

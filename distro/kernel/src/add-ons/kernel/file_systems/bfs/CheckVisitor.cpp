@@ -53,6 +53,9 @@ struct check_index {
 // SPDX-SnippetBegin
 // SPDX-License-Identifier: MIT
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+struct stale_entry;
+
+
 /*!	An index as the check compares it with the nodes. While the index is
 	visited (the bitmap pass visits the indices before the files), every
 	entry is checked against the node it names; the IDs of the entries that
@@ -74,7 +77,10 @@ struct index_check {
 		idsComplete(false),
 		missing(NULL),
 		missingCount(0),
-		missingCapacity(0)
+		missingCapacity(0),
+		changed(NULL),
+		changedCount(0),
+		changedCapacity(0)
 	{
 	}
 
@@ -82,6 +88,7 @@ struct index_check {
 	{
 		free(ids);
 		free(missing);
+		free(changed);
 	}
 
 	char				name[B_FILE_NAME_LENGTH];
@@ -104,6 +111,10 @@ struct index_check {
 		// the walk
 	int32				missingCount;
 	int32				missingCapacity;
+	stale_entry*		changed;
+		// the entries with an old value of an attribute, to replace then
+	int32				changedCount;
+	int32				changedCapacity;
 };
 
 
@@ -1136,7 +1147,8 @@ CheckVisitor::_HasEntryFor(Inode* folder, ino_t id)
 	char name[B_FILE_NAME_LENGTH];
 	uint16 length;
 	ino_t entryID;
-	while (iterator.GetNextEntry(name, &length, sizeof(name), &entryID)
+	CachedNode cached;
+	while (iterator.GetNextEntry(cached, name, &length, sizeof(name), &entryID)
 			== B_OK) {
 		if (entryID == id)
 			return true;
@@ -1985,7 +1997,9 @@ CheckVisitor::_OpenIndexChecks()
 	char name[B_FILE_NAME_LENGTH];
 	uint16 length;
 	ino_t id;
-	while (iterator.GetNextEntry(name, &length, sizeof(name), &id) == B_OK) {
+	CachedNode cached;
+	while (iterator.GetNextEntry(cached, name, &length, sizeof(name), &id)
+			== B_OK) {
 		if (!strcmp(name, ".") || !strcmp(name, ".."))
 			continue;
 
@@ -2066,9 +2080,9 @@ CheckVisitor::_FindIndexCheck(const char* name)
 	Returns B_ENTRY_NOT_FOUND when the node does not belong in that index, and
 	another error when that cannot be told.
 	For an attribute this is the first MAX_INDEX_KEY_LENGTH bytes of its
-	data. Inode::WriteAttribute() only indexes a write at position 0, with
-	the bytes of that write, so an attribute changed later at another
-	position can hold other bytes than its key: the callers allow for that.
+	data. Before #6340 Inode::WriteAttribute() only indexed a write at
+	position 0, so on an older volume an attribute can hold other bytes than
+	its key: _ReplaceChangedEntries() puts that right.
 */
 status_t
 CheckVisitor::_IndexKeyOf(index_check* check, Inode* inode, uint8* key,
@@ -2126,7 +2140,7 @@ CheckVisitor::_IndexKeyOf(index_check* check, Inode* inode, uint8* key,
 	if (length == 0 || (check->keySize != 0 && length < check->keySize))
 		return B_ENTRY_NOT_FOUND;
 	// A number that was made longer later (a write past its first bytes)
-	// was indexed by the write at position 0: its first keySize bytes.
+	// is in the index with its first keySize bytes.
 	if (check->keySize != 0)
 		length = check->keySize;
 
@@ -2229,7 +2243,7 @@ r5_open_index_inode(Volume* volume, ino_t id, const char* name, Inode** _inode)
 		| S_LONG_LONG_INDEX | S_ULONG_LONG_INDEX | S_FLOAT_INDEX
 		| S_DOUBLE_INDEX);
 	const off_t size = node->data.Size();
-	if (node->InitCheck(volume) != B_OK
+	if (node->InitCheck(volume, id) != B_OK
 		|| volume->ToBlock(node->inode_num) != id || !is_index(node->Mode())
 		|| type == 0 || (type & (type - 1)) != 0
 		|| size < 2 * BPLUSTREE_NODE_SIZE || size % BPLUSTREE_NODE_SIZE != 0) {
@@ -2333,15 +2347,44 @@ struct stale_entry {
 };
 
 static const int32 kMaxStaleEntries = 256;
+static const int32 kMaxChangedEntries = 4096;
+
+
+/*!	Notes an entry for _ReplaceChangedEntries(). The caller counts them, and
+	sees when there was no room.
+*/
+static void
+r5_add_changed_entry(index_check* check, const uint8* key, uint16 length,
+	ino_t id)
+{
+	if (check->changedCount == kMaxChangedEntries)
+		return;
+	if (check->changedCount == check->changedCapacity) {
+		const int32 capacity = check->changedCapacity == 0
+			? 64 : check->changedCapacity * 2;
+		stale_entry* changed = (stale_entry*)realloc(check->changed,
+			capacity * sizeof(stale_entry));
+		if (changed == NULL)
+			return;
+		check->changed = changed;
+		check->changedCapacity = capacity;
+	}
+	stale_entry& entry = check->changed[check->changedCount++];
+	memcpy(entry.key, key, length);
+	entry.length = length;
+	entry.id = id;
+}
 
 
 /*!	Walks the index once. Every entry must name a node that is there, is not
-	deleted, and has the entry's key (for an attribute index: still has the
-	attribute, see _IndexKeyOf()). An entry that does not is reported; with
-	repair it is removed in a transaction of its own, so a crash leaves the
-	index as it was or one entry shorter, never empty. That is the
+	deleted, and has the entry's key (_IndexKeyOf()). An entry that does not is
+	reported; with repair it is removed in a transaction of its own, so a crash
+	leaves the index as it was or one entry shorter, never empty. That is the
 	"inode is already deleted" a query runs into (Haiku #19746). The IDs of
 	the matching entries are kept for _CheckIndexMembership().
+	An entry with another value of an attribute stays for now: nothing would
+	find that the node is missing after a crash. _ReplaceChangedEntries() puts
+	the right one in its place.
 	\a _again is true when more stale entries were found than one walk
 	removes; the caller walks again.
 */
@@ -2363,7 +2406,9 @@ CheckVisitor::_CheckIndexEntries(index_check* check, Inode* indexInode,
 	uint64 staleCount = 0;
 
 	check->idCount = 0;
-	check->idsComplete = !check->attribute;
+	check->idsComplete = true;
+	check->changedCount = 0;
+	uint64 changedCount = 0;
 	bool uncertain = false;
 
 	// The name index holds every file and folder, whether or not a folder
@@ -2384,8 +2429,13 @@ CheckVisitor::_CheckIndexEntries(index_check* check, Inode* indexInode,
 
 		while (true) {
 			uint16 length;
-			status_t status = iterator.GetNextEntry(key, &length, sizeof(key),
-				&id, &duplicate);
+			status_t status;
+			{
+				// (not kept: the index can be repaired below)
+				CachedNode cached;
+				status = iterator.GetNextEntry(cached, key, &length,
+					sizeof(key), &id, &duplicate);
+			}
 			if (status == B_ENTRY_NOT_FOUND)
 				break;
 			if (status != B_OK) {
@@ -2408,6 +2458,7 @@ CheckVisitor::_CheckIndexEntries(index_check* check, Inode* indexInode,
 			Vnode vnode(GetVolume(), id);
 			Inode* inode;
 			bool valid = false;
+			bool hasOtherValue = false;
 			status_t getStatus = vnode.Get(&inode);
 			if (getStatus != B_OK && !r5_node_is_gone(getStatus)) {
 				// Busy, out of memory, a read error: the node may well be
@@ -2449,30 +2500,12 @@ CheckVisitor::_CheckIndexEntries(index_check* check, Inode* indexInode,
 				uint16 nodeKeyLength;
 				if (inode->IsDeleted() || !inode->IsRegularNode()) {
 					// stale
-				} else if (check->attribute) {
-					// An attribute index entry stays valid while the node has
-					// the attribute, not empty: its key is what the last write
-					// at position 0 wrote, and the data may have changed
-					// since, in size too (a number written at position 0 and
-					// then extended).
-					uint8 byte;
-					size_t length = 1;
-					status_t readStatus = inode->ReadAttribute(check->name,
-						B_ANY_TYPE, 0, &byte, &length);
-					if (readStatus == B_OK)
-						valid = length > 0;
-					else if (readStatus != B_ENTRY_NOT_FOUND) {
-						INFORM(("index \"%s\": attribute of node %"
-							B_PRIdOFF " could not be read: %s\n",
-							check->name, id, strerror(readStatus)));
-						uncertain = true;
-						continue;
-					}
 				} else {
 					status = _IndexKeyOf(check, inode, nodeKey, &nodeKeyLength);
 					if (status == B_OK) {
 						valid = QueryParser::compareKeys(check->type, key,
 							keyLength, nodeKey, nodeKeyLength) == 0;
+						hasOtherValue = !valid && check->attribute;
 					} else if (status != B_ENTRY_NOT_FOUND) {
 						INFORM(("index \"%s\": the value of node %" B_PRIdOFF
 							" could not be read: %s\n", check->name, id,
@@ -2484,10 +2517,6 @@ CheckVisitor::_CheckIndexEntries(index_check* check, Inode* indexInode,
 			}
 
 			if (valid) {
-				// Only name, size and last_modified are looked up later
-				// (_CheckIndexMembership()); no list for attribute indices.
-				if (check->attribute)
-					continue;
 				if (check->idsComplete && check->idCount == check->idCapacity) {
 					int32 capacity = check->idCapacity == 0
 						? 1024 : check->idCapacity * 2;
@@ -2505,6 +2534,13 @@ CheckVisitor::_CheckIndexEntries(index_check* check, Inode* indexInode,
 				continue;
 			}
 
+			if (hasOtherValue) {
+				changedCount++;
+				if (repair)
+					r5_add_changed_entry(check, key, keyLength, id);
+				continue;
+			}
+
 			staleCount++;
 			if (staleListed < kMaxStaleEntries) {
 				memcpy(stale[staleListed].key, key, keyLength);
@@ -2517,9 +2553,8 @@ CheckVisitor::_CheckIndexEntries(index_check* check, Inode* indexInode,
 
 	if (check->idsComplete && check->idCount > 1) {
 		qsort(check->ids, check->idCount, sizeof(ino_t), &compare_ids);
-	} else if (!check->idsComplete && !check->attribute) {
-		// An attribute index keeps no list. Here when memory ran out or a
-		// node could not be loaded (logged above).
+	} else if (!check->idsComplete) {
+		// Memory ran out or a node could not be loaded (logged above).
 		INFORM(("index \"%s\": not compared with the files in this run\n",
 			check->name));
 	}
@@ -2528,8 +2563,19 @@ CheckVisitor::_CheckIndexEntries(index_check* check, Inode* indexInode,
 	// another key: adding the right one as well would list it twice.
 	if (uncertain)
 		check->idsComplete = false;
-	if (repair && (uncertain || (!check->idsComplete && !check->attribute)))
+	if (repair && (uncertain || !check->idsComplete))
 		fRepairFailed = true;
+
+	if (changedCount > 0) {
+		FATAL(("index \"%s\": %" B_PRIu64 " entries have an old value of the "
+			"attribute\n", check->name, changedCount));
+		Control().errors |= BFS_INDEX_STALE_ENTRIES;
+		if (repair && (uint64)check->changedCount < changedCount) {
+			FATAL(("index \"%s\": not all of them are replaced in this run: run "
+				"checkfs again\n", check->name));
+			fRepairFailed = true;
+		}
+	}
 
 	if (staleCount == 0)
 		return B_OK;
@@ -2580,9 +2626,8 @@ CheckVisitor::_CheckIndexEntries(index_check* check, Inode* indexInode,
 
 /*!	A node must be in every index it belongs in, under its own key. A missing
 	entry is reported and, with repair, noted for _AddMissingEntries().
-	Only name, size and last_modified are looked at: Inode::WriteAttribute()
-	indexes an attribute only on a write at position 0, so an attribute that
-	was only ever written elsewhere has no entry on a healthy volume.
+	Only name, size and last_modified are looked at: an attribute that was
+	written before its index was made is not in it, and that is no damage.
 */
 status_t
 CheckVisitor::_CheckIndexMembership(Inode* inode)
@@ -2665,7 +2710,8 @@ CheckVisitor::_HasDeferredRepairs()
 		return true;
 
 	for (int32 i = 0; i < fIndexChecks.CountItems(); i++) {
-		if (fIndexChecks.Array()[i]->missingCount > 0)
+		if (fIndexChecks.Array()[i]->missingCount > 0
+			|| fIndexChecks.Array()[i]->changedCount > 0)
 			return true;
 	}
 	return false;
@@ -2692,8 +2738,10 @@ CheckVisitor::_RunDeferredRepairs()
 	}
 	fNameFixes.MakeEmpty();
 
-	for (int32 i = 0; i < fIndexChecks.CountItems(); i++)
+	for (int32 i = 0; i < fIndexChecks.CountItems(); i++) {
 		_AddMissingEntries(fIndexChecks.Array()[i]);
+		_ReplaceChangedEntries(fIndexChecks.Array()[i]);
+	}
 }
 
 
@@ -2827,6 +2875,87 @@ CheckVisitor::_AddMissingEntries(index_check* check)
 		fRepairFailed = true;
 	}
 	check->missingCount = 0;
+}
+
+
+/*!	Puts the value that an attribute has now in the place of an old one, each in
+	a transaction of its own: before #6340 only a write at position 0 changed
+	the index, and before #6360 an error could leave the old value in it.
+	A node that is in the index with the right value as well only loses the
+	other entry, and so does one that lost the attribute, or went away, by
+	another repair of this run.
+*/
+void
+CheckVisitor::_ReplaceChangedEntries(index_check* check)
+{
+	if (check->changedCount == 0 || check->broken || !_RepairAllowed())
+		return;
+	if (!check->idsComplete) {
+		FATAL(("index \"%s\": the old values are not replaced in this run\n",
+			check->name));
+		fRepairFailed = true;
+		return;
+	}
+
+	Inode* indexInode = check->index.Node();
+	int32 failed = 0;
+	status_t firstError = B_OK;
+
+	for (int32 i = 0; i < check->changedCount; i++) {
+		const stale_entry& entry = check->changed[i];
+		ino_t id = entry.id;
+		const bool isIndexed = check->idCount > 0 && bsearch(&id, check->ids,
+			check->idCount, sizeof(ino_t), &compare_ids) != NULL;
+
+		uint8 key[MAX_INDEX_KEY_LENGTH];
+		uint16 keyLength;
+		Vnode vnode(GetVolume(), id);
+		Inode* inode;
+		status_t status = vnode.Get(&inode);
+		if (status == B_OK) {
+			// Inode::Free() only takes out the value that a deleted node has now.
+			status = inode->IsDeleted() ? B_ENTRY_NOT_FOUND
+				: _IndexKeyOf(check, inode, key, &keyLength);
+		} else if (r5_node_is_gone(status))
+			status = B_ENTRY_NOT_FOUND;
+		const bool hasValue = status == B_OK;
+		if (hasValue || status == B_ENTRY_NOT_FOUND) {
+			Transaction transaction(GetVolume(), indexInode->BlockNumber());
+			if (transaction.IsStarted()) {
+				indexInode->WriteLockInTransaction(transaction);
+				status = indexInode->Tree()->Remove(transaction, entry.key,
+					entry.length, id);
+				if (status == B_ENTRY_NOT_FOUND) {
+					// The old entry is gone already.
+					status = B_OK;
+				}
+				if (status == B_OK && hasValue && !isIndexed) {
+					status = indexInode->Tree()->Insert(transaction, key,
+						keyLength, id);
+				}
+			} else
+				status = B_NO_MEMORY;
+			if (status == B_OK)
+				status = transaction.Done();
+		}
+		if (status == B_OK && hasValue && r5_add_id(check, id) != B_OK) {
+			// The node could get a second entry.
+			failed += check->changedCount - i - 1;
+			if (failed > 0)
+				firstError = B_NO_MEMORY;
+			break;
+		}
+
+		if (status != B_OK && failed++ == 0)
+			firstError = status;
+	}
+
+	if (failed > 0) {
+		FATAL(("index \"%s\": %" B_PRId32 " old values could not be replaced: "
+			"%s\n", check->name, failed, strerror(firstError)));
+		fRepairFailed = true;
+	}
+	check->changedCount = 0;
 }
 
 

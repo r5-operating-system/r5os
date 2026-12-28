@@ -419,6 +419,17 @@ CachedNode::Unset()
 }
 
 
+void
+CachedNode::SetTree(BPlusTree* tree)
+{
+	if (fTree == tree)
+		return;
+
+	Unset();
+	fTree = tree;
+}
+
+
 const bplustree_node*
 CachedNode::SetTo(off_t offset, bool check)
 {
@@ -3754,10 +3765,11 @@ TreeIterator::~TreeIterator()
 
 
 status_t
-TreeIterator::Goto(int8 to)
+TreeIterator::Goto(CachedNode& cached, int8 to)
 {
 	if (fTree == NULL || fTree->fStream == NULL)
 		RETURN_ERROR(B_BAD_VALUE);
+	cached.SetTree(fTree);
 
 #if !_BOOT_MODE
 	// lock access to stream
@@ -3765,7 +3777,6 @@ TreeIterator::Goto(int8 to)
 #endif
 
 	off_t nodeOffset = fTree->fHeader.RootNode();
-	CachedNode cached(fTree);
 	const bplustree_node* node;
 
 	// SPDX-SnippetBegin
@@ -3837,7 +3848,7 @@ TreeIterator::Goto(int8 to)
 	at once when they are not relevant to them.
 */
 status_t
-TreeIterator::Traverse(int8 direction, void* key, uint16* keyLength,
+TreeIterator::Traverse(CachedNode& cached, int8 direction, void* key, uint16* keyLength,
 	uint16 maxLength, off_t* value, uint16* duplicate)
 {
 	// SPDX-SnippetBegin
@@ -3847,6 +3858,7 @@ TreeIterator::Traverse(int8 direction, void* key, uint16* keyLength,
 	// SPDX-SnippetEnd
 	if (fTree == NULL)
 		return B_INTERRUPTED;
+	cached.SetTree(fTree);
 
 	bool forward = direction == BPLUSTREE_FORWARD;
 
@@ -3855,7 +3867,7 @@ TreeIterator::Traverse(int8 direction, void* key, uint16* keyLength,
 	// SPDX-License-Identifier: MIT
 	if (fCurrentNodeOffset == BPLUSTREE_NULL) {
 		const status_t status
-			= Goto(forward ? BPLUSTREE_BEGIN : BPLUSTREE_END);
+			= Goto(cached, forward ? BPLUSTREE_BEGIN : BPLUSTREE_END);
 		if (status != B_OK)
 			return status;
 	}
@@ -3886,7 +3898,6 @@ TreeIterator::Traverse(int8 direction, void* key, uint16* keyLength,
 	fIsSaved = false;
 	// SPDX-SnippetEnd
 
-	CachedNode cached(fTree);
 	const bplustree_node* node;
 
 	// SPDX-SnippetBegin
@@ -4373,6 +4384,8 @@ bplustree_header::IsValid() const
 	// SPDX-SnippetEnd
 
 	return Magic() == BPLUSTREE_MAGIC
+		&& NodeSize() > sizeof(bplustree_node)
+		&& MaximumSize() >= NodeSize()
 		&& (RootNode() % NodeSize()) == 0
 		&& IsValidLink(RootNode())
 		&& IsValidLink(FreeNode());

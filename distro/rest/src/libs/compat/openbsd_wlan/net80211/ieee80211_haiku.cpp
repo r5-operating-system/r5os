@@ -276,6 +276,9 @@ wlan_control(void* cookie, uint32 op, void* arg, size_t length)
 	struct ieee80211req ireq;
 	if (user_memcpy(&ireq, arg, sizeof(struct ieee80211req)) != B_OK)
 		return B_BAD_ADDRESS;
+	if (IS_USER_ADDRESS(arg) && ireq.i_data != NULL
+			&& !IS_USER_ADDRESS(ireq.i_data))
+		return B_BAD_ADDRESS;
 
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 Kevin Adams

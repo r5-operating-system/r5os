@@ -16,6 +16,8 @@
 #include <string.h>
 #include <sys/types.h>
 
+#include <map>
+#include <mutex>
 #include <string>
 
 extern "C" {
@@ -30,6 +32,7 @@ typedef uint16_t uint16;
 typedef uint32_t uint32;
 typedef int32 status_t;
 typedef int64 bigtime_t;
+typedef uintptr_t addr_t;
 typedef uint32 color_space;
 
 #define B_PRId32		PRId32
@@ -270,12 +273,59 @@ struct BString : std::string {
 
 struct BLocker {
 	BLocker(const char*) {}
+
+	std::recursive_mutex	mutex;
 };
 
 struct BAutolock {
-	BAutolock(BLocker&) {}
-	BAutolock(BLocker*) {}
+	BAutolock(BLocker& locker) : guard(locker.mutex) {}
+	BAutolock(BLocker* locker) : guard(locker->mutex) {}
+
+	std::lock_guard<std::recursive_mutex>	guard;
 };
+
+
+// The settings file of the video decoder. The test fills this in.
+extern std::map<std::string, std::string> gHostSettings;
+
+enum { B_USER_SETTINGS_DIRECTORY };
+
+struct BPath {
+	const char* Path() const { return ""; }
+	status_t Append(const char*) { return B_OK; }
+};
+
+inline status_t
+find_directory(int, BPath*)
+{
+	return B_OK;
+}
+
+inline void*
+load_driver_settings(const char*)
+{
+	return gHostSettings.empty() ? NULL : &gHostSettings;
+}
+
+inline status_t
+unload_driver_settings(void*)
+{
+	return B_OK;
+}
+
+inline const char*
+get_driver_parameter(void*, const char* name, const char* unknown, const char*)
+{
+	auto found = gHostSettings.find(name);
+	return found == gHostSettings.end() ? unknown : found->second.c_str();
+}
+
+inline bool
+get_driver_boolean_parameter(void*, const char* name, bool unknown, bool)
+{
+	auto found = gHostSettings.find(name);
+	return found == gHostSettings.end() ? unknown : found->second == "true";
+}
 
 
 class BDataIO {

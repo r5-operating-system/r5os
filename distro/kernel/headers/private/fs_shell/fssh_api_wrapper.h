@@ -1031,6 +1031,7 @@ fssh_status_t fssh_change_vnode_id(fssh_fs_volume* volume, fssh_vnode_id oldID,
 
 /* misc */
 #define user_memcpy			fssh_user_memcpy
+#define user_memset			fssh_user_memset
 
 /* primitive kernel debugging facilities */
 #define dprintf				fssh_dprintf

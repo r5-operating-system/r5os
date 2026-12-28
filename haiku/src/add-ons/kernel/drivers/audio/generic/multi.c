@@ -16,11 +16,11 @@ multi_audio_control_generic(cookie_type* cookie, uint32 op, void* arg, size_t le
 		case B_MULTI_GET_DESCRIPTION:
 		{
 			multi_description description;
-			multi_channel_info channels[16];
+			multi_channel_info channels[16] = {};
 			multi_channel_info* originalChannels;
 
 			if (user_memcpy(&description, arg, sizeof(multi_description))
-					!= B_OK)
+					!= B_OK || !IS_USER_ADDRESS(description.channels))
 				return B_BAD_ADDRESS;
 
 			originalChannels = description.channels;
@@ -144,6 +144,8 @@ multi_audio_control_generic(cookie_type* cookie, uint32 op, void* arg, size_t le
 
 			if (user_memcpy(&info, arg, sizeof(multi_mix_value_info)) != B_OK)
 				return B_BAD_ADDRESS;
+			if (info.item_count > UINT16_MAX)
+				return B_BAD_VALUE;
 
 			original_values = info.values;
 			allocSize = sizeof(multi_mix_value) * info.item_count;
@@ -182,6 +184,8 @@ multi_audio_control_generic(cookie_type* cookie, uint32 op, void* arg, size_t le
 
 			if (user_memcpy(&info, arg, sizeof(multi_mix_value_info)) != B_OK)
 				return B_BAD_ADDRESS;
+			if (info.item_count > UINT16_MAX)
+				return B_BAD_VALUE;
 
 			original_values = info.values;
 			allocSize = sizeof(multi_mix_value) * info.item_count;
@@ -216,6 +220,8 @@ multi_audio_control_generic(cookie_type* cookie, uint32 op, void* arg, size_t le
 			multi_buffer_list list;
 			if (user_memcpy(&list, arg, sizeof(multi_buffer_list)) != B_OK)
 				return B_BAD_ADDRESS;
+			if (list.request_playback_buffers > 32 || list.request_record_buffers > 32)
+				return B_BAD_VALUE;
 			{
 				buffer_desc **original_playback_descs = list.playback_buffers;
 				buffer_desc **original_record_descs = list.record_buffers;

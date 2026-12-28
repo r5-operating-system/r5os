@@ -19,6 +19,11 @@
 
 #include <assert.h>
 #include <string.h>
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+#include <syslog.h>
+// SPDX-SnippetEnd
 
 #include <Bitmap.h>
 #include <Debug.h>
@@ -26,6 +31,11 @@
 #include <String.h>
 
 #include "Utilities.h"
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+#include "VideoColors.h"
+// SPDX-SnippetEnd
 
 
 #undef TRACE
@@ -80,6 +90,49 @@ static long profileCounter = 0;
 #endif
 
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// What is kept for the processor when the graphics card fails. 64 MiB is five
+// seconds of video at 100 Mbit/s, and a key frame comes more often than that in
+// most files.
+static const size_t kMaxHeldSize = 64 * 1024 * 1024;
+static const size_t kMaxHeldPackets = 2048;
+
+// After the start or a seek a stream can refer to pictures that are not there.
+// That is not a fault of the graphics card, so this many are passed over.
+static const int32 kMaxErrorsBeforePicture = 16;
+
+
+/*!	Called by FFmpeg with the formats that it can give. The last one is always
+	one of the processor. FFmpeg calls it again without Vulkan when the driver
+	does not have the format or the size.
+*/
+static AVPixelFormat
+choose_hardware_format(AVCodecContext* context, const AVPixelFormat* formats)
+{
+	for (int i = 0; formats[i] != AV_PIX_FMT_NONE; i++) {
+		if (formats[i] == AV_PIX_FMT_VULKAN)
+			return formats[i];
+	}
+	bool* refused = static_cast<bool*>(context->opaque);
+	*refused = true;
+	return AV_PIX_FMT_NONE;
+}
+
+
+static double
+display_aspect(const AVFrame* picture)
+{
+	double aspect = (double)picture->width / picture->height;
+	const AVRational pixel = picture->sample_aspect_ratio;
+	if (pixel.num > 0 && pixel.den > 0)
+		aspect *= av_q2d(pixel);
+	return aspect;
+}
+// SPDX-SnippetEnd
+
+
 AVCodecDecoder::AVCodecDecoder()
 	:
 	fHeader(),
@@ -97,11 +150,7 @@ AVCodecDecoder::AVCodecDecoder()
 
 	fCodecInitDone(false),
 
-#if USE_SWS_FOR_COLOR_SPACE_CONVERSION
 	fSwsContext(NULL),
-#else
-	fFormatConversionFunc(NULL),
-#endif
 
 	fExtraData(NULL),
 	fExtraDataSize(0),
@@ -131,7 +180,24 @@ AVCodecDecoder::AVCodecDecoder()
 // SPDX-SnippetBegin
 // SPDX-License-Identifier: MIT
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	fOutputWidth = 0;
+	fOutputHeight = 0;
+	fOutputAspect = 0;
+	fHardwareSettings = hardware_video_settings();
+	fHardwareDevice = NULL;
+	fHardwarePicture = NULL;
+	fHardware = false;
+	fHardwareRefused = false;
+	fHardwarePictures = 0;
+	fHardwareErrors = 0;
+	fHardwarePicturesSinceSeek = 0;
+	fHeldSize = 0;
+	fNextHeldPacket = 0;
+	fHoldPackets = false;
+	fWaitForKeyFrame = false;
+	fLastPacketNumber = 0;
 	fNextPictureTime = 0;
+	fLastPictureTime = AV_NOPTS_VALUE;
 // SPDX-SnippetEnd
 }
 
@@ -166,10 +232,16 @@ AVCodecDecoder::~AVCodecDecoder()
 	av_frame_free(&fFilterFrame);
 	avfilter_graph_free(&fFilterGraph);
 
-#if USE_SWS_FOR_COLOR_SPACE_CONVERSION
 	if (fSwsContext != NULL)
 		sws_freeContext(fSwsContext);
-#endif
+
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	_ForgetHeldPackets(fHeldPackets.size());
+	av_frame_free(&fHardwarePicture);
+	HardwareVideo::PutDevice(fHardwareDevice);
+// SPDX-SnippetEnd
 
 	delete[] fExtraData;
 
@@ -181,7 +253,12 @@ void
 AVCodecDecoder::GetCodecInfo(media_codec_info* mci)
 {
 	snprintf(mci->short_name, 32, "%s", fCodec->name);
-	snprintf(mci->pretty_name, 96, "%s", fCodec->long_name);
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	snprintf(mci->pretty_name, 96, "%s%s", fCodec->long_name,
+		fHardware && !fHardwareSettings.testPretend ? " (graphics card)" : "");
+// SPDX-SnippetEnd
 	mci->id = 0;
 	mci->sub_id = fCodec->id;
 }
@@ -205,6 +282,12 @@ AVCodecDecoder::Setup(media_format* ioEncodedFormat, const void* infoBuffer,
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// another track: nothing of the last one is of use
 	fCodecInitDone = false;
+	_ForgetHeldPackets(fHeldPackets.size());
+	fHoldPackets = false;
+	fWaitForKeyFrame = false;
+	fLastPacketNumber = 0;
+	fOutputWidth = 0;
+	fOutputHeight = 0;
 	free(fDecodedData);
 	fDecodedData = NULL;
 	fDecodedDataSizeInBytes = 0;
@@ -212,6 +295,7 @@ AVCodecDecoder::Setup(media_format* ioEncodedFormat, const void* infoBuffer,
 	fDecodedDataBufferOffset = 0;
 	fFrame = 0;
 	fNextPictureTime = 0;
+	fLastPictureTime = AV_NOPTS_VALUE;
 // SPDX-SnippetEnd
 
 	fIsAudio = (ioEncodedFormat->type == B_MEDIA_ENCODED_AUDIO);
@@ -270,7 +354,13 @@ AVCodecDecoder::Setup(media_format* ioEncodedFormat, const void* infoBuffer,
 		if (extraData != NULL && fExtraDataSize > 0) {
 			TRACE("AVCodecDecoder: extra data size %ld\n", infoSize);
 			delete[] fExtraData;
-			fExtraData = new(std::nothrow) char[fExtraDataSize];
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// FFmpeg may read a little past the end
+			fExtraData = new(std::nothrow) char[fExtraDataSize
+				+ AV_INPUT_BUFFER_PADDING_SIZE]();
+// SPDX-SnippetEnd
 			if (fExtraData != NULL)
 				memcpy(fExtraData, infoBuffer, fExtraDataSize);
 			else
@@ -306,11 +396,22 @@ AVCodecDecoder::SeekedTo(int64 frame, bigtime_t time)
 	fDecodedDataBufferSize = 0;
 	fDecodedDataSizeInBytes = 0;
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	_ForgetHeldPackets(fHeldPackets.size());
+	fHoldPackets = false;
+	fWaitForKeyFrame = false;
+	fHardwareErrors = 0;
+	fHardwarePicturesSinceSeek = 0;
+// SPDX-SnippetEnd
+
 	fFrame = frame;
 // SPDX-SnippetBegin
 // SPDX-License-Identifier: MIT
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	fNextPictureTime = time;
+	fLastPictureTime = AV_NOPTS_VALUE;
 // SPDX-SnippetEnd
 
 	return ret;
@@ -341,26 +442,13 @@ AVCodecDecoder::NegotiateOutputFormat(media_format* inOutFormat)
 	}
 // SPDX-SnippetEnd
 
-	// close any previous instance
-	if (fCodecContext != NULL) {
-		fCodecContext->extradata = NULL;
-		avcodec_free_context(&fCodecContext);
-	}
-
-	fCodecInitDone = false;
-	fCodecContext = avcodec_alloc_context3(fCodec);
-	if (fCodecContext == NULL)
-		return B_NO_MEMORY;
-
-	// The AVFormatReader hands over pts/dts/duration in microseconds
-	fCodecContext->pkt_timebase = av_make_q(1, 1000000);
-
-	system_info info;
-	get_system_info(&info);
-
-	fCodecContext->err_recognition = AV_EF_CAREFUL;
-	fCodecContext->error_concealment = 3;
-	fCodecContext->thread_count = info.cpu_count;
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	status_t contextStatus = _NewCodecContext();
+	if (contextStatus != B_OK)
+		return contextStatus;
+// SPDX-SnippetEnd
 
 // SPDX-SnippetBegin
 // SPDX-License-Identifier: MIT
@@ -375,6 +463,23 @@ AVCodecDecoder::NegotiateOutputFormat(media_format* inOutFormat)
 	fOutputFormat = *inOutFormat;
 	return status;
 // SPDX-SnippetEnd
+}
+
+
+status_t
+AVCodecDecoder::Decode(void* outBuffer, int64* outFrameCount,
+	media_header* mediaHeader, media_decode_info* info)
+{
+	if (!fCodecInitDone)
+		return B_NO_INIT;
+
+	status_t ret;
+	if (fIsAudio)
+		ret = _DecodeAudio(outBuffer, outFrameCount, mediaHeader, info);
+	else
+		ret = _DecodeVideo(outBuffer, outFrameCount, mediaHeader, info);
+
+	return ret;
 }
 
 
@@ -402,23 +507,6 @@ AVCodecDecoder::_RepeatOutputFormat(media_format* inOutFormat)
 	*inOutFormat = fOutputFormat;
 }
 // SPDX-SnippetEnd
-
-
-status_t
-AVCodecDecoder::Decode(void* outBuffer, int64* outFrameCount,
-	media_header* mediaHeader, media_decode_info* info)
-{
-	if (!fCodecInitDone)
-		return B_NO_INIT;
-
-	status_t ret;
-	if (fIsAudio)
-		ret = _DecodeAudio(outBuffer, outFrameCount, mediaHeader, info);
-	else
-		ret = _DecodeVideo(outBuffer, outFrameCount, mediaHeader, info);
-
-	return ret;
-}
 
 
 // #pragma mark -
@@ -554,39 +642,23 @@ AVCodecDecoder::_NegotiateVideoOutputFormat(media_format* inOutFormat)
 	TRACE("  requested video format 0x%x\n",
 		inOutFormat->u.raw_video.display.format);
 
-	_ApplyEssentialVideoContainerPropertiesToContext();
-		// This makes video formats play that encode the video properties in
-		// the video container (e.g. WMV) and not in the video frames
-		// themself (e.g. MPEG2).
-		// Note: Doing this step unconditionally is OK, because the first call
-		// to _DecodeNextVideoFrame() will update the essential video format
-		// properties accordingly regardless of the settings here.
-
-	if (avcodec_open2(fCodecContext, fCodec, NULL) < 0) {
-		TRACE("avcodec_open() failed to init codec!\n");
-		return B_ERROR;
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// The processor when there is no graphics card for this video.
+	_TryHardware();
+	if (!fHardware) {
+		status_t status = _OpenVideoCodec(fCodec);
+		if (status != B_OK)
+			return status;
 	}
-	fCodecInitDone = true;
+// SPDX-SnippetEnd
 
-#if USE_SWS_FOR_COLOR_SPACE_CONVERSION
 	fOutputColorSpace = B_RGB32;
-#else
-	// Make MediaPlayer happy (if not in rgb32 screen depth and no overlay,
-	// it will only ask for YCbCr, which DrawBitmap doesn't handle, so the
-	// default colordepth is RGB32).
-	if (inOutFormat->u.raw_video.display.format == B_YCbCr422)
-		fOutputColorSpace = B_YCbCr422;
-	else
-		fOutputColorSpace = B_RGB32;
-#endif
 
-#if USE_SWS_FOR_COLOR_SPACE_CONVERSION
 	if (fSwsContext != NULL)
 		sws_freeContext(fSwsContext);
 	fSwsContext = NULL;
-#else
-	fFormatConversionFunc = 0;
-#endif
 
 	free(fChunkBuffer);
 	fChunkBuffer = NULL;
@@ -599,20 +671,6 @@ AVCodecDecoder::_NegotiateVideoOutputFormat(media_format* inOutFormat)
 		TRACE("[v] decoding first video frame failed\n");
 		return B_ERROR;
 	}
-
-	// Note: fSwsContext / fFormatConversionFunc should have been initialized
-	// by first call to _DecodeNextVideoFrame() above.
-#if USE_SWS_FOR_COLOR_SPACE_CONVERSION
-	if (fSwsContext == NULL) {
-		TRACE("No SWS Scale context or decoder has not set the pixel format "
-			"yet!\n");
-	}
-#else
-	if (fFormatConversionFunc == NULL) {
-		TRACE("no pixel format conversion function found or decoder has "
-			"not set the pixel format yet!\n");
-	}
-#endif
 
 	inOutFormat->type = B_MEDIA_RAW_VIDEO;
 	inOutFormat->require_flags = 0;
@@ -1263,23 +1321,29 @@ AVCodecDecoder::_DecodeSomeAudioFramesIntoEmptyDecodedDataBuffer()
 // SPDX-SnippetBegin
 // SPDX-License-Identifier: MIT
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+/*!	A codec that holds nothing back is not told that this is the end. It would
+	then have to start anew when another chunk comes, and AAC and MP3 need what
+	was before that chunk.
+*/
+bool
+AVCodecDecoder::_HoldsFramesBack() const
+{
+	return (fCodecContext->active_thread_type & FF_THREAD_FRAME) != 0
+		|| (fCodec->capabilities & AV_CODEC_CAP_DELAY) != 0;
+}
+
+
 /*!	Gives the next frame that the codec still holds after the last chunk of the
 	track. With more than one thread it holds as many back as it has threads.
 	A frame that cannot be decoded is passed over, as in the rest of the track.
-
-	A codec that holds nothing back is not told that this is the end. It would
-	then have to start anew when another chunk comes, and AAC and MP3 need what
-	was before that chunk.
 
 	\returns false when there are no more.
 */
 bool
 AVCodecDecoder::_ReceiveHeldFrame(AVFrame* frame)
 {
-	if ((fCodecContext->active_thread_type & FF_THREAD_FRAME) != 0
-		|| (fCodec->capabilities & AV_CODEC_CAP_DELAY) != 0) {
+	if (_HoldsFramesBack())
 		avcodec_send_packet(fCodecContext, NULL);
-	}
 
 	int error;
 	do {
@@ -1289,7 +1353,7 @@ AVCodecDecoder::_ReceiveHeldFrame(AVFrame* frame)
 }
 
 
-/*!	The same as _FlushOneVideoFrameFromDecoderBuffer() for sound. The samples
+/*!	Gives the sound that the codec still holds after the last chunk. The samples
 	are in fDecodedDataBuffer when this returns B_OK.
 */
 status_t
@@ -1386,8 +1450,7 @@ AVCodecDecoder::_UpdateMediaHeaderForAudioFrame()
 	and the start time it should be presented isn't established at the moment.
 	Though this	might change in the future.
 
-	On first call the member variables fSwsContext / fFormatConversionFunc	are
-	initialized.
+	On first call the member variable fSwsContext is initialized.
 
 	\returns B_OK when we successfully decoded one video frame
 	\returns B_LAST_BUFFER_ERROR when there are no more video frames available.
@@ -1397,64 +1460,30 @@ AVCodecDecoder::_UpdateMediaHeaderForAudioFrame()
 status_t
 AVCodecDecoder::_DecodeNextVideoFrame()
 {
-	int error;
-	int send_error;
-
 #if DO_PROFILING
 	bigtime_t startTime = system_time();
 #endif
 
-	error = avcodec_receive_frame(fCodecContext, fRawDecodedPicture);
-
 // SPDX-SnippetBegin
 // SPDX-License-Identifier: MIT
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	if (error == AVERROR_EOF) {
-		// as in _DecodeSomeAudioFramesIntoEmptyDecodedDataBuffer()
-		status_t status = _LoadNextChunkIfNeededAndAssignStartTime();
+	int error;
+	while ((error = _ReceivePicture()) != 0) {
+		status_t status = B_OK;
+		if (error == AVERROR_EOF) {
+			// as in _DecodeSomeAudioFramesIntoEmptyDecodedDataBuffer()
+			status = _LoadNextChunkIfNeededAndAssignStartTime();
+			if (status == B_OK)
+				avcodec_flush_buffers(fCodecContext);
+		} else if (error == AVERROR(EAGAIN))
+			status = _SendNextVideoPacket();
+		else if (fHardware)
+			status = _HardwareFailed(error);
+		// Otherwise a picture that cannot be decoded: it is passed over.
 		if (status != B_OK)
 			return status;
-		avcodec_flush_buffers(fCodecContext);
-		error = AVERROR(EAGAIN);
 	}
 // SPDX-SnippetEnd
-
-	if (error == AVERROR(EAGAIN)) {
-		do {
-			status_t loadingChunkStatus
-				= _LoadNextChunkIfNeededAndAssignStartTime();
-			if (loadingChunkStatus == B_LAST_BUFFER_ERROR)
-				return _FlushOneVideoFrameFromDecoderBuffer();
-			if (loadingChunkStatus != B_OK) {
-				TRACE("[v] AVCodecDecoder::_DecodeNextVideoFrame(): error from "
-					"GetNextChunk(): %s\n", strerror(loadingChunkStatus));
-				return loadingChunkStatus;
-			}
-
-			char timestamp[AV_TS_MAX_STRING_SIZE];
-			av_ts_make_time_string(timestamp,
-				fTempPacket->dts, &fCodecContext->time_base);
-			TRACE("[v] Feed %d more bytes (dts %s)\n", fTempPacket->size,
-				timestamp);
-
-			send_error = avcodec_send_packet(fCodecContext, fTempPacket);
-			if (send_error < 0 && send_error != AVERROR(EAGAIN)) {
-				TRACE("[v] AVCodecDecoder: ignoring error in decoding frame %" B_PRId64 ": %d\n",
-					fFrame, error);
-			}
-
-			// Packet is consumed, clear it
-			fTempPacket->data = NULL;
-			fTempPacket->size = 0;
-
-			error = avcodec_receive_frame(fCodecContext, fRawDecodedPicture);
-			if (error != 0 && error != AVERROR(EAGAIN)) {
-				TRACE("[v] frame %" B_PRId64 " decoding error: error code: %d, chunk size: %ld\n",
-					fFrame, error, fChunkBufferSize);
-			}
-
-		} while (error != 0);
-	}
 
 #if DO_PROFILING
 	bigtime_t formatConversionStart = system_time();
@@ -1480,6 +1509,353 @@ AVCodecDecoder::_DecodeNextVideoFrame()
 #endif
 	return error;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+/*!	Makes a context for the track in place of the last one. It is not open yet.
+*/
+status_t
+AVCodecDecoder::_NewCodecContext()
+{
+	// close any previous instance
+	if (fCodecContext != NULL) {
+		fCodecContext->extradata = NULL;
+		avcodec_free_context(&fCodecContext);
+	}
+
+	fCodecInitDone = false;
+	fCodecContext = avcodec_alloc_context3(NULL);
+	if (fCodecContext == NULL)
+		return B_NO_MEMORY;
+
+	// The AVFormatReader hands over pts/dts/duration in microseconds
+	fCodecContext->pkt_timebase = av_make_q(1, 1000000);
+
+	system_info info;
+	get_system_info(&info);
+
+	fCodecContext->err_recognition = AV_EF_CAREFUL;
+	fCodecContext->error_concealment = 3;
+	fCodecContext->thread_count = info.cpu_count;
+	return B_OK;
+}
+
+
+/*!	Opens the video codec with what the container says about the video, which
+	makes formats play that have it only there (e.g. WMV). The first picture
+	sets it again.
+*/
+status_t
+AVCodecDecoder::_OpenVideoCodec(const AVCodec* codec)
+{
+	_ApplyEssentialVideoContainerPropertiesToContext();
+
+	// The picture gets the number of the packet that it was in.
+	fCodecContext->flags |= AV_CODEC_FLAG_COPY_OPAQUE;
+
+	if (avcodec_open2(fCodecContext, codec, NULL) < 0) {
+		TRACE("avcodec_open() failed to init codec!\n");
+		return B_ERROR;
+	}
+	fCodecInitDone = true;
+	return B_OK;
+}
+
+
+/*!	Opens the codec on the graphics card. fHardware says whether it worked. The
+	driver is asked at the first picture, because only then the size and the
+	kind of video are known.
+*/
+void
+AVCodecDecoder::_TryHardware()
+{
+	fHardware = false;
+	fHardwareRefused = false;
+	fHardwarePictures = 0;
+	fHardwareErrors = 0;
+	fHardwarePicturesSinceSeek = 0;
+
+	HardwareVideo::GetSettings(fHardwareSettings);
+	if (!fHardwareSettings.enabled)
+		return;
+
+	const AVCodec* codec = fCodec;
+	if (!fHardwareSettings.testPretend) {
+		codec = HardwareVideo::FindDecoder(fCodec->id, fHardwareSettings);
+		if (codec == NULL)
+			return;
+		if (fHardwareDevice == NULL)
+			fHardwareDevice = HardwareVideo::GetDevice();
+		if (fHardwareDevice == NULL)
+			return;
+		if (fHardwarePicture == NULL)
+			fHardwarePicture = av_frame_alloc();
+		if (fHardwarePicture == NULL)
+			return;
+		fCodecContext->hw_device_ctx = av_buffer_ref(fHardwareDevice);
+		if (fCodecContext->hw_device_ctx == NULL)
+			return;
+		fCodecContext->get_format = &choose_hardware_format;
+		fCodecContext->opaque = &fHardwareRefused;
+	}
+
+	// More threads do not help the graphics card, and each one keeps pictures.
+	fCodecContext->thread_count = 1;
+	// Without this FFmpeg hides some errors of the graphics card.
+	fCodecContext->err_recognition |= AV_EF_EXPLODE;
+
+	if (_OpenVideoCodec(codec) == B_OK)
+		fHardware = true;
+	else if (_NewCodecContext() != B_OK)
+		return;
+}
+
+
+/*!	The graphics card gave an error instead of a picture. Most of the time the
+	processor goes on from here.
+*/
+status_t
+AVCodecDecoder::_HardwareFailed(int error)
+{
+	if (error == AVERROR_INVALIDDATA && !fHardwareRefused
+		&& fHardwarePicturesSinceSeek == 0
+		&& ++fHardwareErrors <= kMaxErrorsBeforePicture) {
+		return B_OK;
+	}
+
+	// A damaged file, or a kind of video that FFmpeg does not know, says nothing
+	// about the next file. This is the error of FFmpeg's Vulkan calls.
+	if (error == AVERROR_EXTERNAL && !fHardwareRefused
+		&& !fHardwareSettings.testPretend
+		&& fHardwareSettings.testFailPicture == 0) {
+		HardwareVideo::SetBroken();
+	}
+	return _SwitchToProcessor(error);
+}
+
+
+/*!	Opens the codec on the processor. It gets the packets since the last key
+	frame again, and the pictures that the program already has are left out.
+*/
+status_t
+AVCodecDecoder::_SwitchToProcessor(int error)
+{
+	syslog(LOG_INFO, "video: %s, the processor goes on after %" B_PRId32
+		" pictures (%s, error %d)\n",
+		fHardwareRefused ? "not a format of the graphics card"
+			: "the graphics card failed",
+		fHardwarePictures, fCodec->name, error);
+
+	fHardware = false;
+	av_frame_unref(fRawDecodedPicture);
+	av_frame_free(&fHardwarePicture);
+
+	status_t status = _NewCodecContext();
+	if (status == B_OK)
+		status = _OpenVideoCodec(fCodec);
+	HardwareVideo::PutDevice(fHardwareDevice);
+
+	// Without the packets since the key frame the last picture stays until the
+	// next key frame.
+	fNextHeldPacket = 0;
+	fWaitForKeyFrame = fHeldPackets.empty();
+	return status;
+}
+
+
+/*!	Gives the next picture that the program does not have yet in
+	fRawDecodedPicture, in memory of the processor.
+
+	\returns 0, AVERROR(EAGAIN) when the codec needs another packet,
+		AVERROR_EOF after the last picture, or another error for a picture that
+		could not be decoded.
+*/
+int
+AVCodecDecoder::_ReceivePicture()
+{
+	while (true) {
+		int error = avcodec_receive_frame(fCodecContext, fRawDecodedPicture);
+		if (error != 0)
+			return error;
+
+		if (fHardware) {
+			fHardwarePictures++;
+			if (fHardwarePictures == fHardwareSettings.testFailPicture) {
+				// nothing is wrong, but the program should not notice
+				return AVERROR_EXTERNAL;
+			}
+			if (fRawDecodedPicture->format == AV_PIX_FMT_VULKAN) {
+				error = _CopyFromHardware();
+				if (error != 0)
+					return error;
+			}
+			fHardwarePicturesSinceSeek++;
+		}
+
+		if (_IsNewPicture((int64)(addr_t)fRawDecodedPicture->opaque))
+			return 0;
+	}
+}
+
+
+int
+AVCodecDecoder::_CopyFromHardware()
+{
+	// This waits for the graphics card.
+	av_frame_unref(fHardwarePicture);
+	int error = av_hwframe_transfer_data(fHardwarePicture, fRawDecodedPicture,
+		0);
+	if (error == 0)
+		error = av_frame_copy_props(fHardwarePicture, fRawDecodedPicture);
+	if (error == 0) {
+		// FFmpeg cuts off only the right and the bottom on the graphics card.
+		error = av_frame_apply_cropping(fHardwarePicture,
+			AV_FRAME_CROP_UNALIGNED);
+	}
+	if (error != 0)
+		return error == AVERROR_INVALIDDATA ? AVERROR_EXTERNAL : error;
+
+	av_frame_unref(fRawDecodedPicture);
+	av_frame_move_ref(fRawDecodedPicture, fHardwarePicture);
+	return 0;
+}
+
+
+/*!	Gives the codec its next packet: one from before the switch to the
+	processor, or the next chunk of the track. After the last one it asks for
+	the pictures that the codec still holds.
+*/
+status_t
+AVCodecDecoder::_SendNextVideoPacket()
+{
+	AVPacket* packet = fTempPacket;
+	if (fNextHeldPacket < fHeldPackets.size())
+		packet = fHeldPackets[fNextHeldPacket++].packet;
+	else {
+		status_t status = _LoadNextChunkIfNeededAndAssignStartTime();
+		if (status == B_LAST_BUFFER_ERROR && _HoldsFramesBack())
+			packet = NULL;
+		else if (status != B_OK) {
+			TRACE("[v] AVCodecDecoder::_SendNextVideoPacket(): error from "
+				"GetNextChunk(): %s\n", strerror(status));
+			return status;
+		} else {
+			if (fWaitForKeyFrame
+				&& (fTempPacket->flags & AV_PKT_FLAG_KEY) == 0) {
+				fTempPacket->size = 0;
+				return B_OK;
+			}
+			fWaitForKeyFrame = false;
+			fTempPacket->opaque = (void*)(addr_t)++fLastPacketNumber;
+			if (fHardware)
+				packet = _HoldPacket();
+		}
+	}
+
+	int error = avcodec_send_packet(fCodecContext, packet);
+
+	// Packet is consumed, clear it
+	fTempPacket->data = NULL;
+	fTempPacket->size = 0;
+
+	if (fHardware && fHardwareRefused)
+		return _SwitchToProcessor(error);
+	if (error < 0 && error != AVERROR(EAGAIN) && error != AVERROR_EOF) {
+		if (fHardware)
+			return _HardwareFailed(error);
+		TRACE("[v] AVCodecDecoder: ignoring error in decoding frame %" B_PRId64
+			": %d\n", fFrame, error);
+	}
+	return B_OK;
+}
+
+
+/*!	Keeps fTempPacket for the processor.
+
+	\returns the packet for the graphics card: the kept one, or fTempPacket when
+		it is not kept.
+*/
+AVPacket*
+AVCodecDecoder::_HoldPacket()
+{
+	const bool key = (fTempPacket->flags & AV_PKT_FLAG_KEY) != 0;
+	if (fHeldSize + fTempPacket->size > kMaxHeldSize
+		|| fHeldPackets.size() >= kMaxHeldPackets) {
+		// Too much. When the card fails now, the video goes on at the next
+		// key frame.
+		_ForgetHeldPackets(fHeldPackets.size());
+		fHoldPackets = false;
+	}
+	// Without the key frame the rest is of no use. The very first packet is
+	// kept as it is, because not every file marks its key frames.
+	if (key || fLastPacketNumber == 1)
+		fHoldPackets = true;
+	if (!fHoldPackets)
+		return fTempPacket;
+
+	AVPacket* packet = av_packet_alloc();
+	if (packet == NULL || av_new_packet(packet, fTempPacket->size) < 0
+		|| av_packet_copy_props(packet, fTempPacket) < 0) {
+		av_packet_free(&packet);
+		_ForgetHeldPackets(fHeldPackets.size());
+		fHoldPackets = false;
+		return fTempPacket;
+	}
+	memcpy(packet->data, fTempPacket->data, fTempPacket->size);
+
+	held_packet held = {packet, fLastPacketNumber, key, false};
+	fHeldPackets.push_back(held);
+	fHeldSize += packet->size;
+	fNextHeldPacket = fHeldPackets.size();
+	return packet;
+}
+
+
+void
+AVCodecDecoder::_ForgetHeldPackets(size_t count)
+{
+	for (size_t i = 0; i < count; i++) {
+		held_packet& held = fHeldPackets.front();
+		fHeldSize -= held.packet->size;
+		av_packet_free(&held.packet);
+		fHeldPackets.pop_front();
+	}
+	fNextHeldPacket -= min_c(fNextHeldPacket, count);
+}
+
+
+/*!	Finds the packet of a picture in the list.
+
+	\returns false when the program already got this picture from the graphics
+		card.
+*/
+bool
+AVCodecDecoder::_IsNewPicture(int64 number)
+{
+	if (fHeldPackets.empty())
+		return true;
+
+	const int64 first = fHeldPackets.front().number;
+	if (number >= first
+		&& number < first + (int64)fHeldPackets.size()) {
+		held_packet& held = fHeldPackets[number - first];
+		if (held.shown)
+			return false;
+		held.shown = true;
+
+		// All pictures before a key frame come out before it, so their
+		// packets are not needed any more.
+		if (held.key)
+			_ForgetHeldPackets(number - first);
+	} else if (!fHardware && number >= first) {
+		// The processor is past the packets of the graphics card.
+		_ForgetHeldPackets(fHeldPackets.size());
+	}
+	return true;
+}
+// SPDX-SnippetEnd
 
 
 /*!	\brief Applies all essential video input properties to fCodecContext that were
@@ -1678,39 +2054,6 @@ AVCodecDecoder::_HandleNewVideoFrameAndUpdateSystemState()
 }
 
 
-/*! \brief Flushes one video frame - if any - still buffered by the decoder.
-
-	Some FFMPEG decoder are buffering video frames. To retrieve those buffered
-	frames the decoder needs to be told so.
-
-	The intended use of this method is to call it, once there are no more data
-	chunks for decoding left. Reframed in other words: Once GetNextChunk()
-	returns with status B_LAST_BUFFER_ERROR it is time to start flushing.
-
-	\returns B_OK Retrieved one video frame, handled it accordingly and updated
-		the system state accordingly.
-		There maybe more video frames left. So it is valid for the client of
-		AVCodecDecoder to call it one more time.
-
-	\returns B_LAST_BUFFER_ERROR No video frame left.
-		The client of the AVCodecDecoder should stop calling it now.
-
-	\returns B_NO_MEMORY No memory left for correct operation.
-*/
-status_t
-AVCodecDecoder::_FlushOneVideoFrameFromDecoderBuffer()
-{
-// SPDX-SnippetBegin
-// SPDX-License-Identifier: MIT
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	if (!_ReceiveHeldFrame(fRawDecodedPicture))
-		return B_LAST_BUFFER_ERROR;
-// SPDX-SnippetEnd
-
-	return _HandleNewVideoFrameAndUpdateSystemState();
-}
-
-
 /*! \brief Updates relevant fields of the class member fHeader with the
 		properties of the most recently decoded video frame.
 
@@ -1738,10 +2081,23 @@ AVCodecDecoder::_UpdateMediaHeaderForVideoFrame()
 // SPDX-SnippetBegin
 // SPDX-License-Identifier: MIT
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// The last picture of an MPEG file often has no time of its own.
 	fHeader.start_time = fRawDecodedPicture->best_effort_timestamp;
-	if (fHeader.start_time == AV_NOPTS_VALUE)
+	// In an MPEG-1 or MPEG-2 file, a packet with a few pictures has the time of
+	// one of them. FFmpeg writes the wrong one when the sequence header of a
+	// picture is still in the packet before. That picture and those after it
+	// are too early then, up to the next packet. No picture comes before the
+	// last one, so that shows it. A time that goes back further is from a film
+	// that was put after another one.
+	const bool isMPEG = fCodecContext->codec_id == AV_CODEC_ID_MPEG1VIDEO
+		|| fCodecContext->codec_id == AV_CODEC_ID_MPEG2VIDEO;
+	const bool goesBack = isMPEG && fHeader.start_time != AV_NOPTS_VALUE
+		&& fLastPictureTime != AV_NOPTS_VALUE
+		&& fHeader.start_time <= fLastPictureTime
+		&& fHeader.start_time > fLastPictureTime - 1000000;
+	// The last picture of an MPEG file often has no time of its own.
+	if (fHeader.start_time == AV_NOPTS_VALUE || goesBack)
 		fHeader.start_time = fNextPictureTime;
+	fLastPictureTime = fHeader.start_time;
 
 	// The slower one of the two rates is right, as in
 	// _NegotiateVideoOutputFormat().
@@ -1754,25 +2110,32 @@ AVCodecDecoder::_UpdateMediaHeaderForVideoFrame()
 	fNextPictureTime = fHeader.start_time;
 	if (rate > 0)
 		fNextPictureTime += (bigtime_t)(1000000 / rate);
-// SPDX-SnippetEnd
+
+	// The program made its bitmap for the first picture. A later one of
+	// another size is made to fit (#6307).
+	if (fOutputWidth == 0) {
+		fOutputWidth = fRawDecodedPicture->width;
+		fOutputHeight = fRawDecodedPicture->height;
+		fOutputAspect = display_aspect(fRawDecodedPicture);
+		ConvertAVCodecContextToVideoAspectWidthAndHeight(*fCodecContext,
+			fHeader.u.raw_video.pixel_width_aspect,
+			fHeader.u.raw_video.pixel_height_aspect);
+	}
 	fHeader.size_used = av_image_get_buffer_size(
-		colorspace_to_pixfmt(fOutputColorSpace), fRawDecodedPicture->width,
-		fRawDecodedPicture->height, 1);
-	fHeader.u.raw_video.display_line_width = fRawDecodedPicture->width;
-	fHeader.u.raw_video.display_line_count = fRawDecodedPicture->height;
+		colorspace_to_pixfmt(fOutputColorSpace), fOutputWidth, fOutputHeight,
+		1);
+	fHeader.u.raw_video.display_line_width = fOutputWidth;
+	fHeader.u.raw_video.display_line_count = fOutputHeight;
 	fHeader.u.raw_video.bytes_per_row
 		= CalculateBytesPerRowWithColorSpaceAndVideoWidth(fOutputColorSpace,
-			fRawDecodedPicture->width);
+			fOutputWidth);
+	fHeader.u.raw_video.line_count = fOutputHeight;
+// SPDX-SnippetEnd
 	fHeader.u.raw_video.field_gamma = 1.0;
 	fHeader.u.raw_video.field_sequence = fFrame;
 	fHeader.u.raw_video.field_number = 0;
 	fHeader.u.raw_video.pulldown_number = 0;
 	fHeader.u.raw_video.first_active_line = 1;
-	fHeader.u.raw_video.line_count = fRawDecodedPicture->height;
-
-	ConvertAVCodecContextToVideoAspectWidthAndHeight(*fCodecContext,
-		fHeader.u.raw_video.pixel_width_aspect,
-		fHeader.u.raw_video.pixel_height_aspect);
 
 	char timestamp[AV_TS_MAX_STRING_SIZE];
 	av_ts_make_time_string(timestamp,
@@ -1806,111 +2169,68 @@ AVCodecDecoder::_UpdateMediaHeaderForVideoFrame()
 status_t
 AVCodecDecoder::_DeinterlaceAndColorConvertVideoFrame()
 {
-	int displayWidth = fRawDecodedPicture->width;
-	int displayHeight = fRawDecodedPicture->height;
-	AVFrame deinterlacedPicture;
-	bool useDeinterlacedPicture = false;
-
-	if (fRawDecodedPicture->flags & AV_FRAME_FLAG_INTERLACED) {
-		AVFrame rawPicture;
-		rawPicture.data[0] = fRawDecodedPicture->data[0];
-		rawPicture.data[1] = fRawDecodedPicture->data[1];
-		rawPicture.data[2] = fRawDecodedPicture->data[2];
-		rawPicture.data[3] = fRawDecodedPicture->data[3];
-		rawPicture.linesize[0] = fRawDecodedPicture->linesize[0];
-		rawPicture.linesize[1] = fRawDecodedPicture->linesize[1];
-		rawPicture.linesize[2] = fRawDecodedPicture->linesize[2];
-		rawPicture.linesize[3] = fRawDecodedPicture->linesize[3];
-
-		if (av_image_alloc(deinterlacedPicture.data,
-				deinterlacedPicture.linesize, displayWidth, displayHeight,
-				fCodecContext->pix_fmt, 1) < 0)
-			return B_NO_MEMORY;
-
-		// deinterlace implemented using avfilter
-		_ProcessFilterGraph(&deinterlacedPicture, &rawPicture,
-			fCodecContext->pix_fmt, displayWidth, displayHeight);
-		useDeinterlacedPicture = true;
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	const AVFrame* picture = fRawDecodedPicture;
+	// deinterlace implemented using avfilter
+	if ((picture->flags & AV_FRAME_FLAG_INTERLACED) != 0
+		&& _ProcessFilterGraph(picture) == B_OK) {
+		picture = fFilterFrame;
 	}
-
-	// Some decoders do not set pix_fmt until they have decoded 1 frame
-#if USE_SWS_FOR_COLOR_SPACE_CONVERSION
-	if (fSwsContext == NULL) {
-		fSwsContext = sws_getContext(displayWidth, displayHeight,
-			fCodecContext->pix_fmt, displayWidth, displayHeight,
-			colorspace_to_pixfmt(fOutputColorSpace),
-			SWS_FAST_BILINEAR, NULL, NULL, NULL);
-	}
-#else
-	if (fFormatConversionFunc == NULL) {
-		fFormatConversionFunc = resolve_colorspace(fOutputColorSpace,
-			fCodecContext->pix_fmt, displayWidth, displayHeight);
-	}
-#endif
-
-	fDecodedDataSizeInBytes = fHeader.size_used;
 
 	if (fDecodedData == NULL) {
 		const size_t kOptimalAlignmentForColorConversion = 64;
-		posix_memalign(reinterpret_cast<void**>(&fDecodedData),
-			kOptimalAlignmentForColorConversion, fDecodedDataSizeInBytes + 63);
-	}
-	if (fDecodedData == NULL) {
-		if (useDeinterlacedPicture)
-			av_freep(&deinterlacedPicture.data[0]);
-		return B_NO_MEMORY;
-	}
-
-	fPostProcessedDecodedPicture->data[0] = fDecodedData;
-	fPostProcessedDecodedPicture->linesize[0]
-		= fHeader.u.raw_video.bytes_per_row;
-
-#if USE_SWS_FOR_COLOR_SPACE_CONVERSION
-	if (fSwsContext != NULL) {
-#else
-	if (fFormatConversionFunc != NULL) {
-#endif
-		if (useDeinterlacedPicture) {
-			AVFrame deinterlacedFrame;
-			deinterlacedFrame.data[0] = deinterlacedPicture.data[0];
-			deinterlacedFrame.data[1] = deinterlacedPicture.data[1];
-			deinterlacedFrame.data[2] = deinterlacedPicture.data[2];
-			deinterlacedFrame.data[3] = deinterlacedPicture.data[3];
-			deinterlacedFrame.linesize[0]
-				= deinterlacedPicture.linesize[0];
-			deinterlacedFrame.linesize[1]
-				= deinterlacedPicture.linesize[1];
-			deinterlacedFrame.linesize[2]
-				= deinterlacedPicture.linesize[2];
-			deinterlacedFrame.linesize[3]
-				= deinterlacedPicture.linesize[3];
-
-#if USE_SWS_FOR_COLOR_SPACE_CONVERSION
-			sws_scale(fSwsContext, deinterlacedFrame.data,
-				deinterlacedFrame.linesize, 0, displayHeight,
-				fPostProcessedDecodedPicture->data,
-				fPostProcessedDecodedPicture->linesize);
-#else
-			(*fFormatConversionFunc)(&deinterlacedFrame,
-				fPostProcessedDecodedPicture, displayWidth, displayHeight);
-#endif
-		} else {
-#if USE_SWS_FOR_COLOR_SPACE_CONVERSION
-			sws_scale(fSwsContext, fRawDecodedPicture->data,
-				fRawDecodedPicture->linesize, 0, displayHeight,
-				fPostProcessedDecodedPicture->data,
-				fPostProcessedDecodedPicture->linesize);
-#else
-			(*fFormatConversionFunc)(fRawDecodedPicture,
-				fPostProcessedDecodedPicture, displayWidth, displayHeight);
-#endif
+		void* data;
+		if (posix_memalign(&data, kOptimalAlignmentForColorConversion,
+				fHeader.size_used + 63) != 0) {
+			return B_NO_MEMORY;
 		}
+		fDecodedData = (uint8_t*)data;
 	}
 
-	if (fRawDecodedPicture->flags & AV_FRAME_FLAG_INTERLACED)
-		av_freep(&deinterlacedPicture.data[0]);
+	// The whole buffer, or a part of it with black at two sides when the video
+	// got another shape halfway.
+	int width = fOutputWidth;
+	int height = fOutputHeight;
+	const double shape = display_aspect(fRawDecodedPicture) / fOutputAspect;
+	if (shape > 1.01)
+		height = max_c(1, (int)(height / shape));
+	else if (shape < 0.99)
+		width = max_c(1, (int)(width * shape));
+	const uint32 bytesPerRow = fHeader.u.raw_video.bytes_per_row;
+	uint8_t* target = fDecodedData;
+	if (width != fOutputWidth || height != fOutputHeight) {
+		memset(fDecodedData, 0, fHeader.size_used);
+		target += (fOutputHeight - height) / 2 * bytesPerRow
+			+ (fOutputWidth - width) / 2 * (bytesPerRow / fOutputWidth);
+	}
 
+	// A new one when the size or the format of the picture is not the last one
+	fSwsContext = sws_getCachedContext(fSwsContext, picture->width,
+		picture->height, (AVPixelFormat)picture->format, width, height,
+		colorspace_to_pixfmt(fOutputColorSpace), SWS_FAST_BILINEAR, NULL, NULL,
+		NULL);
+	if (fSwsContext == NULL)
+		return B_NOT_SUPPORTED;
+
+	// For each picture: the context can be a new one, and the same colors as
+	// before cost nothing.
+	set_video_colors(fSwsContext, video_color_matrix(
+			fRawDecodedPicture->colorspace, fRawDecodedPicture->width,
+			fRawDecodedPicture->height),
+		video_color_range(fRawDecodedPicture->color_range,
+			(AVPixelFormat)fRawDecodedPicture->format));
+
+	fPostProcessedDecodedPicture->data[0] = target;
+	fPostProcessedDecodedPicture->linesize[0] = bytesPerRow;
+	sws_scale(fSwsContext, picture->data, picture->linesize, 0,
+		picture->height, fPostProcessedDecodedPicture->data,
+		fPostProcessedDecodedPicture->linesize);
+
+	fDecodedDataSizeInBytes = fHeader.size_used;
 	return B_OK;
+// SPDX-SnippetEnd
 }
 
 
@@ -1968,43 +2288,36 @@ AVCodecDecoder::_InitFilterGraph(enum AVPixelFormat pixfmt, int32 width,
 }
 
 
-/*! \brief Process an AVPicture with the deinterlace filter graph.
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+/*!	Takes the lines of two moments in one picture apart. The result is in
+	fFilterFrame until the next call.
 
-    We decode exactly one video frame into dst.
-	Equivalent function for avpicture_deinterlace() from version 2.x.
-
-	\returns B_OK video frame successfully deinterlaced.
-	\returns B_BAD_DATA No frame could be output.
-	\returns B_NO_MEMORY Not enough memory available for correct operation.
+	\returns B_OK the picture was deinterlaced.
+	\returns B_BAD_DATA no picture came out, as for the first one: the filter
+		looks at the next one, too.
+	\returns Other errors
 */
 status_t
-AVCodecDecoder::_ProcessFilterGraph(AVFrame *dst, const AVFrame *src,
-	enum AVPixelFormat pixfmt, int32 width, int32 height)
+AVCodecDecoder::_ProcessFilterGraph(const AVFrame* picture)
 {
-	if (fFilterGraph == NULL || width != fLastWidth
-		|| height != fLastHeight || pixfmt != fLastPixfmt) {
-
-		status_t err = _InitFilterGraph(pixfmt, width, height);
-		if (err != B_OK)
-			return err;
+	const AVPixelFormat format = (AVPixelFormat)picture->format;
+	if (fFilterGraph == NULL || picture->width != fLastWidth
+		|| picture->height != fLastHeight || format != fLastPixfmt) {
+		status_t status = _InitFilterGraph(format, picture->width,
+			picture->height);
+		if (status != B_OK)
+			return status;
 	}
 
-	memcpy(fFilterFrame->data, src->data, sizeof(src->data));
-	memcpy(fFilterFrame->linesize, src->linesize, sizeof(src->linesize));
-	fFilterFrame->width = width;
-	fFilterFrame->height = height;
-	fFilterFrame->format = pixfmt;
-
-	int ret = av_buffersrc_add_frame(fBufferSourceContext, fFilterFrame);
-	if (ret < 0)
-		return B_NO_MEMORY;
-
-	ret = av_buffersink_get_frame(fBufferSinkContext, fFilterFrame);
-	if (ret < 0)
-		return B_BAD_DATA;
-
-	av_image_copy(dst->data, dst->linesize, (const uint8**)fFilterFrame->data,
-		fFilterFrame->linesize, pixfmt, width, height);
 	av_frame_unref(fFilterFrame);
+	if (av_buffersrc_add_frame_flags(fBufferSourceContext, (AVFrame*)picture,
+			AV_BUFFERSRC_FLAG_KEEP_REF) < 0) {
+		return B_NO_MEMORY;
+	}
+	if (av_buffersink_get_frame(fBufferSinkContext, fFilterFrame) < 0)
+		return B_BAD_DATA;
 	return B_OK;
 }
+// SPDX-SnippetEnd

@@ -274,7 +274,7 @@ IOBuffer::LockMemory(team_id team, bool forWriteRequest)
 
 	for (uint32 i = 0; i < fVecCount; i++) {
 		status_t status = lock_memory_etc(team, (void*)(addr_t)fVecs[i].base,
-			fVecs[i].length, forWriteRequest ? 0 : B_READ_DEVICE);
+			fVecs[i].length, B_DMA_IO | (forWriteRequest ? 0 : B_READ_DEVICE));
 		if (status != B_OK) {
 			_UnlockMemory(team, i, forWriteRequest);
 			return status;
@@ -291,7 +291,7 @@ IOBuffer::_UnlockMemory(team_id team, size_t count, bool forWriteRequest)
 {
 	for (uint32 i = 0; i < count; i++) {
 		unlock_memory_etc(team, (void*)(addr_t)fVecs[i].base, fVecs[i].length,
-			forWriteRequest ? 0 : B_READ_DEVICE);
+			B_DMA_IO | (forWriteRequest ? 0 : B_READ_DEVICE));
 	}
 }
 
@@ -1222,6 +1222,26 @@ IORequest::SetTransferredBytes(bool partialTransfer,
 	fPartialTransfer = partialTransfer;
 	fTransferSize = transferredBytes;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Ends the request where it is: what it has not advanced over yet is not
+	transferred. It fails with \a status, unless it failed already. The
+	operations that still run finish it; without any it is finished, and the
+	caller has to call NotifyFinished().
+*/
+void
+IORequest::Abort(status_t status)
+{
+	MutexLocker _(fLock);
+
+	fPartialTransfer = true;
+	if (fStatus == 1)
+		fStatus = status < B_OK ? status : B_ERROR;
+}
+// SPDX-SnippetEnd
 
 
 void

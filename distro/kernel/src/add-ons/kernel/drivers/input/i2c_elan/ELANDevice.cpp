@@ -303,7 +303,7 @@ ELANDevice::Control(uint32 op, void *buffer, size_t length)
 
 		case MS_READ_TOUCHPAD:
 		{
-			touchpad_read read;
+			touchpad_read read = {};
 			if (length < sizeof(touchpad_read))
 				return B_BUFFER_OVERFLOW;
 			// SPDX-SnippetBegin

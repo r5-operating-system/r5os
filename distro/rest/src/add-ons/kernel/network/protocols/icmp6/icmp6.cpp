@@ -117,6 +117,8 @@ icmp6_to_net_error(uint8 type, uint8 code)
 				default:
 					break;
 			}
+			break;
+
 		case ICMP6_PARAM_PROB:
 			return B_NET_ERROR_PARAMETER_PROBLEM;
 
@@ -132,6 +134,8 @@ icmp6_to_net_error(uint8 type, uint8 code)
 				default:
 					break;
 			}
+			break;
+
 		default:
 			break;
 	}
@@ -156,6 +160,10 @@ net_error_to_icmp(net_error error, uint8& type, uint8& code)
 		case B_NET_ERROR_UNREACH_PORT:
 			type = ICMP6_DST_UNREACH;
 			code = ICMP6_DST_UNREACH_NOPORT;
+			break;
+		case B_NET_ERROR_MESSAGE_SIZE:
+			type = ICMP6_PACKET_TOO_BIG;
+			code = 0;
 			break;
 		case B_NET_ERROR_UNREACH_NET_PROHIBITED:
 			type = ICMP6_DST_UNREACH;
@@ -497,6 +505,9 @@ icmp6_error_reply(net_protocol* protocol, net_buffer* buffer, net_error error,
 	net_error_to_icmp(error, icmpType, icmpCode);
 
 	TRACE("  icmp type %u, code %u\n", icmpType, icmpCode);
+
+	if (icmpType == 0)
+		return B_BAD_VALUE;
 
 	struct ip6_hdr header;
 	if (gBufferModule->restore_header(buffer, 0, &header, sizeof(header)) != B_OK)

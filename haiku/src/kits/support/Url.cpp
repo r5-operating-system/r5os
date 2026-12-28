@@ -1228,7 +1228,7 @@ BUrl::SetAuthority(const BString& _authority)
 				if (authority_c[offset] == ':') {
 					offset++;
 					int32 end_port = char_offset_until_fn_false(
-						authority_c, length, offset, _IsPortChar);
+						authority_c, length, offset, _IsDigit);
 					SetPort(atoi(&authority_c[offset]));
 					offset = end_port;
 				}
@@ -1267,10 +1267,10 @@ BUrl::_DoUrlEncodeChunk(const BString& chunk, bool strict, bool directory)
 				result << '+';
 					// In non-strict mode, spaces are encoded by a plus sign
 			} else {
-				char hexString[5];
-				snprintf(hexString, 5, "%X", chunk[i]);
+				char hexString[4];
+				snprintf(hexString, 4, "%%%02X", (unsigned char)chunk[i]);
 
-				result << '%' << hexString;
+				result << hexString;
 			}
 		}
 	}
@@ -1360,9 +1360,9 @@ BUrl::_IsProtocolValid() const
 	for (int8 index = 0; index < fProtocol.Length(); index++) {
 		char c = fProtocol[index];
 
-		if (index == 0 && !isalpha(c))
+		if (index == 0 && !_IsAlpha(c))
 			return false;
-		else if (!isalnum(c) && c != '+' && c != '-' && c != '.')
+		else if (!(_IsAlpha(c) || _IsDigit(c)) && c != '+' && c != '-' && c != '.')
 			return false;
 	}
 
@@ -1373,7 +1373,7 @@ BUrl::_IsProtocolValid() const
 bool
 BUrl::_IsUnreserved(char c)
 {
-	return isalnum(c) || c == '-' || c == '.' || c == '_' || c == '~';
+	return _IsAlpha(c) || _IsDigit(c) || c == '-' || c == '.' || c == '_' || c == '~';
 }
 
 
@@ -1417,9 +1417,16 @@ BUrl::_IsHostChar(char c)
 
 
 bool
-BUrl::_IsPortChar(char c)
+BUrl::_IsAlpha(char c)
 {
-	return isdigit(c);
+	return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
+}
+
+
+bool
+BUrl::_IsDigit(char c)
+{
+	return c >= '0' && c <= '9';
 }
 
 

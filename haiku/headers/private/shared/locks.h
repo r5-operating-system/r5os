@@ -37,16 +37,15 @@ void		__mutex_unlock(mutex *lock);
 typedef struct rw_lock {
 	mutex					lock;
 	struct rw_lock_waiter *	waiters;
-	struct rw_lock_waiter *	last_waiter;
+	void*					_unused;
 	thread_id				holder;
-	int32					reader_count;
-	int32					writer_count;
+	int32					count;
 	int32					owner_count;
+	int16					active_readers;
+	int16					pending_readers;
 } rw_lock;
 
 #define RW_LOCK_FLAG_CLONE_NAME			MUTEX_FLAG_CLONE_NAME
-#define RW_LOCK_INITIALIZER(name)		{ MUTEX_INITIALIZER(name), NULL, \
-											NULL, -1, 0, 0, 0 }
 
 #define rw_lock_init(lock, name)   __rw_lock_init(lock, name)
 #define rw_lock_init_etc(lock, name, flags) \
@@ -54,16 +53,20 @@ typedef struct rw_lock {
 #define rw_lock_destroy(lock)      __rw_lock_destroy(lock)
 #define rw_lock_read_lock(lock)    __rw_lock_read_lock(lock)
 #define rw_lock_read_unlock(lock)  __rw_lock_read_unlock(lock)
+#define rw_lock_read_trylock(lock) __rw_lock_read_trylock(lock)
 #define rw_lock_write_lock(lock)   __rw_lock_write_lock(lock)
 #define rw_lock_write_unlock(lock) __rw_lock_write_unlock(lock)
+#define rw_lock_write_trylock(lock) __rw_lock_write_trylock(lock)
 
 void		__rw_lock_init(rw_lock *lock, const char *name);
 void		__rw_lock_init_etc(rw_lock *lock, const char *name, uint32 flags);
 void		__rw_lock_destroy(rw_lock *lock);
 status_t	__rw_lock_read_lock(rw_lock *lock);
 status_t	__rw_lock_read_unlock(rw_lock *lock);
+status_t	__rw_lock_read_trylock(rw_lock *lock);
 status_t	__rw_lock_write_lock(rw_lock *lock);
 status_t	__rw_lock_write_unlock(rw_lock *lock);
+status_t	__rw_lock_write_trylock(rw_lock *lock);
 
 
 typedef struct recursive_lock {
