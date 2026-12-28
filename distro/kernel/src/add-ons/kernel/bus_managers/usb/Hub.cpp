@@ -99,13 +99,14 @@ Hub::Hub(Object *parent, int8 hubAddress, uint8 hubPort,
 	:	Device(parent, hubAddress, hubPort, desc, deviceAddress, devicePort, speed,
 			depth, controllerCookie),
 		fInterruptPipe(NULL),
-		fPortCount(0),
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
-		fPowerOnToPowerGood(0)
-		// SPDX-SnippetEnd
+		fPortCount(0)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fPowerOnToPowerGood = 0;
+	// SPDX-SnippetEnd
+
 	TRACE("creating hub\n");
 
 	// SPDX-SnippetBegin
