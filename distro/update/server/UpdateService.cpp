@@ -197,6 +197,7 @@ private:
 			void				_GoBack(const BString& stateName);
 			void				_RefreshRecovery();
 			void				_ArmAndRestart(const BString& fallbackState);
+			void				_DropInstallRequest();
 			void				_SetReady(const ChannelList* list,
 									const UpdatePlan* plan);
 
@@ -875,6 +876,7 @@ UpdateService::_Check(const ChannelSettings& settings)
 	status_t status = fetch_channel_list(client, settings, list, error);
 	if (status != B_OK) {
 		syslog(LOG_ERR, "update_service: %s", error.String());
+		_DropInstallRequest();
 		_SetState(R5_UPDATE_STATE_FAILED, error.String());
 		return;
 	}
@@ -883,6 +885,7 @@ UpdateService::_Check(const ChannelSettings& settings)
 	// old state, the broken build stays out until the channel has a new one.
 	if (list.buildId == fUpdateState.buildId) {
 		_SetReady(NULL, NULL);
+		_DropInstallRequest();
 		_SetState(R5_UPDATE_STATE_IDLE);
 		return;
 	}
@@ -904,6 +907,7 @@ UpdateService::_Check(const ChannelSettings& settings)
 			" (%s) is not newer than build %" B_PRId32 "; nothing to do",
 			list.build, list.buildId.String(), installedBuild);
 		_SetReady(NULL, NULL);
+		_DropInstallRequest();
 		_SetState(R5_UPDATE_STATE_IDLE);
 		return;
 	}
@@ -915,6 +919,9 @@ UpdateService::_Check(const ChannelSettings& settings)
 	status = plan_update(list, plan, error);
 	if (status != B_OK) {
 		syslog(LOG_ERR, "update_service: %s", error.String());
+		// The build that waited is no longer on the channel.
+		_SetReady(NULL, NULL);
+		_DropInstallRequest();
 		_SetState(R5_UPDATE_STATE_FAILED, error.String());
 		return;
 	}
@@ -938,6 +945,7 @@ UpdateService::_Check(const ChannelSettings& settings)
 		_SaveUpdateState(state);
 		save_installed_list(list);
 		_SetReady(NULL, NULL);
+		_DropInstallRequest();
 		_SetState(R5_UPDATE_STATE_IDLE);
 		return;
 	}
@@ -947,6 +955,7 @@ UpdateService::_Check(const ChannelSettings& settings)
 	status = download_packages(client, list.packagesPath, plan, error);
 	if (status != B_OK) {
 		syslog(LOG_ERR, "update_service: %s", error.String());
+		_DropInstallRequest();
 		_SetState(R5_UPDATE_STATE_FAILED, error.String());
 		return;
 	}
@@ -1095,6 +1104,17 @@ UpdateService::_SetReady(const ChannelList* list, const UpdatePlan* plan)
 		fReadyPackages.AddString("package", package->name);
 		fReadyPackages.AddInt64("package size", package->size);
 	}
+}
+
+
+/*!	A click on "Install and restart" counts for the check it started. When
+	that fails, a later check must not restart the computer by itself.
+*/
+void
+UpdateService::_DropInstallRequest()
+{
+	BAutolock _(fLock);
+	fInstallRequested = false;
 }
 
 

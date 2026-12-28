@@ -108,6 +108,26 @@ active_state_name(BString& name, BString& error)
 
 
 static status_t
+add_active_packages(const BInstallationLocationInfo& info,
+	PackageLinksList& present)
+{
+	BPackageInfoSet::Iterator it
+		= info.LatestActivePackageInfos().GetIterator();
+	while (const BPackageInfo* active = it.Next()) {
+		PackageLinks* links = new(std::nothrow) PackageLinks;
+		if (links == NULL || !present.AddItem(links)) {
+			delete links;
+			return B_NO_MEMORY;
+		}
+		status_t status = links->SetTo(*active);
+		if (status != B_OK)
+			return status;
+	}
+	return B_OK;
+}
+
+
+static status_t
 set_links(const ChannelPackage& package, PackageLinks& links, BString& error)
 {
 	links.name = package.name;
@@ -148,17 +168,8 @@ plan_update(const ChannelList& list, UpdatePlan& plan, BString& error)
 	}
 
 	PackageLinksList present(100);
-	BPackageInfoSet::Iterator presentIterator
-		= info.LatestActivePackageInfos().GetIterator();
-	while (const BPackageInfo* active = presentIterator.Next()) {
-		PackageLinks* links = new(std::nothrow) PackageLinks;
-		if (links == NULL || !present.AddItem(links)) {
-			delete links;
-			return B_NO_MEMORY;
-		}
-		if ((status = links->SetTo(*active)) != B_OK)
-			return status;
-	}
+	if ((status = add_active_packages(info, present)) != B_OK)
+		return status;
 
 	// One per list entry, in the same order.
 	PackageLinksList offered(100);
@@ -791,6 +802,12 @@ commit_go_back(const char* stateName, BString& oldState, int32* _count,
 	BActivationTransaction transaction;
 	BDirectory transactionDirectory;
 	BPath transactionPath;
+	PackageLinksList present(100);
+	PackageLinksList offered(100);
+	BStringList sources;
+	BStringList activeFiles;
+	if ((status = add_active_packages(info, present)) != B_OK)
+		return status;
 	time_t now = time(NULL);
 	struct tm when;
 	localtime_r(&now, &when);
@@ -829,6 +846,13 @@ commit_go_back(const char* stateName, BString& oldState, int32* _count,
 		BPackageInfo packageInfo;
 		if (packageInfo.ReadFromPackageFile(source.Path()) != B_OK)
 			continue;
+		PackageLinks* links = new(std::nothrow) PackageLinks;
+		if (links == NULL || !offered.AddItem(links)) {
+			delete links;
+			return B_NO_MEMORY;
+		}
+		if ((status = links->SetTo(packageInfo)) != B_OK)
+			return status;
 
 		const BPackageInfo* active = NULL;
 		BPackageInfoSet::Iterator it
@@ -839,11 +863,28 @@ commit_go_back(const char* stateName, BString& oldState, int32* _count,
 				break;
 			}
 		}
-		if (active == NULL || active->FileName().IsEmpty()
-			|| active->FileName() == file) {
-			// Removed since (not put back), or the same file.
+		// One that was removed since is put back only when another needs it.
+		BString activeFile;
+		if (active != NULL)
+			activeFile = active->FileName();
+		links->wanted = !activeFile.IsEmpty() && activeFile != file;
+		if (!sources.Add(source.Path()) || !activeFiles.Add(activeFile))
+			return B_NO_MEMORY;
+	}
+	if (status != B_OK)
+		return status;
+
+	// A requirement that cannot be met does not stop it: that state ran.
+	BString missing;
+	want_required_packages(present, offered, missing);
+
+	for (int32 i = 0; i < offered.CountItems(); i++) {
+		if (!offered.ItemAt(i)->wanted)
 			continue;
-		}
+		const BString name = offered.ItemAt(i)->name;
+		const BPath source(sources.StringAt(i).String());
+		const BString file = source.Leaf();
+		const BString activeFile = activeFiles.StringAt(i);
 
 		if (transactionPath.InitCheck() != B_OK) {
 			status = client.CreateTransaction(
@@ -865,10 +906,8 @@ commit_go_back(const char* stateName, BString& oldState, int32* _count,
 		// that of an active package (packagefs refuses a name in use).
 		BString newFile(file);
 		BPath existing(kPackagesDirectory, newFile.String());
-		if (access(existing.Path(), F_OK) == 0) {
-			newFile.SetToFormat("%s-back%s.hpkg",
-				packageInfo.Name().String(), stamp);
-		}
+		if (access(existing.Path(), F_OK) == 0)
+			newFile.SetToFormat("%s-back%s.hpkg", name.String(), stamp);
 		BPath target(transactionPath.Path(), newFile.String());
 		status = copy_package(source.Path(), target.Path());
 		if (status != B_OK) {
@@ -877,7 +916,8 @@ commit_go_back(const char* stateName, BString& oldState, int32* _count,
 			break;
 		}
 		if (!transaction.AddPackageToActivate(newFile)
-			|| !transaction.AddPackageToDeactivate(active->FileName())) {
+			|| (!activeFile.IsEmpty()
+				&& !transaction.AddPackageToDeactivate(activeFile))) {
 			status = B_NO_MEMORY;
 			break;
 		}

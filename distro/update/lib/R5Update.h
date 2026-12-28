@@ -189,7 +189,13 @@ enum {
 	// does, so the target can start its earlier state. Without the flag
 	// they are removed once the new set is active (the recovery partition,
 	// which holds one build).
-	R5_UPDATE_OFFLINE_KEEP_OLD_STATE	= 0x01
+	R5_UPDATE_OFFLINE_KEEP_OLD_STATE	= 0x01,
+
+	// Install the packages that the target does not have too, so that it
+	// holds the same set as the caller's list (the recovery partition; 28 Dec
+	// 2026). Not for a person's own volume: what is missing there was
+	// removed.
+	R5_UPDATE_OFFLINE_ADD_MISSING		= 0x02
 };
 
 

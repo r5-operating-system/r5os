@@ -40,6 +40,15 @@ def read(lines: list[str]) -> dict[str, dict[str, list[str]]]:
     return links
 
 
+def as_text(packages: list[dict]) -> str:
+    """One line per name, provides and requires, for
+    test-update-requirements.sh --list."""
+    return "".join(f"package {package['name']}\n"
+        + "".join(f"provides {line}\n" for line in package["provides"])
+        + "".join(f"requires {line}\n" for line in package["requires"])
+        for package in packages)
+
+
 def name_of(text: str) -> str:
     """The name a provides or requires line is about."""
     return re.split(r"[ =<>!]", text.strip(), maxsplit=1)[0].lower()

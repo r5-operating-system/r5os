@@ -5,10 +5,14 @@
 # Which new packages an update brings along, on the build computer. Needs the
 # host libraries of a Haiku build (libpackage_build.so).
 #
-#   bash scripts/test-update-requirements.sh [HAIKU]
+#   bash scripts/test-update-requirements.sh
+#   bash scripts/test-update-requirements.sh --list < LIST
+#
+# With --list it also checks that the packages of a list (package_links.py,
+# as_text()) have everything they require. R5_HAIKU is the Haiku tree.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-HAIKU="${1:-$HOME/r5os/haiku}"
+HAIKU="${R5_HAIKU:-$HOME/r5os/haiku}"
 LIB="$HAIKU/generated.x86_64/objects/linux/lib"
 [[ -f "$LIB/libpackage_build.so" ]] || { echo "no $LIB/libpackage_build.so" >&2; exit 2; }
 out="$(mktemp -d)"
@@ -25,4 +29,5 @@ g++ -std=gnu++17 -g -Wall -Wno-multichar -Wno-ctor-dtor-privacy \
 	"$ROOT/distro/update/lib/PackageRequirements.cpp" \
 	-o "$out/test" -L"$LIB" -lpackage_build -lbe_build -lroot_build \
 	-Wl,-rpath,"$LIB"
-"$out/test"
+"$out/test" "$@" >"$out/log" || { cat "$out/log" >&2; exit 1; }
+cat "$out/log"

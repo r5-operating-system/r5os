@@ -82,11 +82,54 @@ PackageLinks::AddRequires(const char* text)
 }
 
 
+static BPackageVersion
+without_revision(const BPackageVersion& version)
+{
+	if (version.InitCheck() != B_OK)
+		return version;
+	return BPackageVersion(version.Major(), version.Minor(), version.Micro(),
+		version.PreRelease(), 0);
+}
+
+
+/*!	Whether "provided" is enough for "needed", as the solver of pkgman sees it
+	(libsolv). BPackageResolvableExpression::Matches() is stricter in two
+	ways, and packages in use depend on both:
+	- a provided version without a compatible one is enough when it is newer
+	  ("noto = 20260201" for "noto>=2.7");
+	- a revision counts only when both sides have one ("libarchive = 3.8.11"
+	  for "libarchive==3.8.11-1").
+*/
+static bool
+is_enough(const BPackageResolvable& provided,
+	const BPackageResolvableExpression& needed)
+{
+	if (provided.Name() != needed.Name())
+		return false;
+	BPackageVersion wanted = needed.Version();
+	if (wanted.InitCheck() != B_OK)
+		return true;
+	BPackageVersion version = provided.Version();
+	if (version.InitCheck() != B_OK)
+		return false;
+	BPackageVersion compatible = provided.CompatibleVersion();
+	if (version.Revision() == 0 || wanted.Revision() == 0) {
+		version = without_revision(version);
+		wanted = without_revision(wanted);
+		compatible = without_revision(compatible);
+	}
+	if (compatible.InitCheck() != B_OK)
+		compatible = wanted;
+	return BPackageResolvableExpression(needed.Name(), needed.Operator(),
+		wanted).Matches(version, compatible);
+}
+
+
 bool
 PackageLinks::Provides(const BPackageResolvableExpression& needed) const
 {
 	for (int32 i = 0; i < provides.CountItems(); i++) {
-		if (needed.Matches(*provides.ItemAt(i)))
+		if (is_enough(*provides.ItemAt(i), needed))
 			return true;
 	}
 	return false;
@@ -124,6 +167,29 @@ is_provided(const BPackageResolvableExpression& needed,
 }
 
 
+static bool
+is_provided_by(const BPackageResolvableExpression& needed,
+	const PackageLinksList& packages)
+{
+	for (int32 i = 0; i < packages.CountItems(); i++) {
+		if (packages.ItemAt(i)->Provides(needed))
+			return true;
+	}
+	return false;
+}
+
+
+static bool
+has_package(const PackageLinksList& packages, const BString& name)
+{
+	for (int32 i = 0; i < packages.CountItems(); i++) {
+		if (packages.ItemAt(i)->name == name)
+			return true;
+	}
+	return false;
+}
+
+
 status_t
 want_required_packages(const PackageLinksList& present,
 	PackageLinksList& offered, BString& missing)
@@ -139,13 +205,18 @@ want_required_packages(const PackageLinksList& present,
 		missing.Truncate(0);
 		for (int32 i = 0; i < offered.CountItems(); i++) {
 			const PackageLinks* package = offered.ItemAt(i);
-			if (!package->wanted)
+			// One that is there and does not change keeps what it had.
+			bool kept = !package->wanted
+				&& has_package(present, package->name);
+			if (!package->wanted && !kept)
 				continue;
 			for (int32 j = 0; j < package->requires_.CountItems(); j++) {
 				const BPackageResolvableExpression& needed
 					= *package->requires_.ItemAt(j);
-				if (is_provided(needed, present, offered))
+				if (is_provided(needed, present, offered)
+					|| (kept && !is_provided_by(needed, present))) {
 					continue;
+				}
 
 				bool found = false;
 				for (int32 k = 0; !found && k < offered.CountItems(); k++) {

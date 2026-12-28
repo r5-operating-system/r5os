@@ -359,8 +359,7 @@ def first_builds(build: int) -> dict[str, int]:
                 and {"channel.json", "channel.sig"} <= set(entry["assets"]):
             earlier.append((int(match.group(1)), entry["tag"]))
     if not earlier:
-        say("no earlier release has an update: every package counts as there "
-            "from the start")
+        say("no earlier release has an update: no package counts as new")
         return {}
     old_build, tag = max(earlier)
     with tempfile.TemporaryDirectory() as folder:
@@ -420,13 +419,18 @@ tar -cf {quote(to_wsl(out / PACKAGE_TAR))} --owner=0 --group=0 *.hpkg
         info = links.get(package["file"])
         if not info or not info["provides"]:
             die(f"{package['file']} does not say what it provides")
-        package["since"] = since.get(package["name"], build)
+        # 0: not new, so a computer that lacks it removed it.
+        package["since"] = since.get(package["name"], build) if since else 0
         package.update(info)
     # A computer that lacks a package gets it when another one requires it,
     # so everything that is required has to be in the list.
     unmet = package_links.unmet(packages)
     if unmet:
         die("the update is not complete: " + "; ".join(unmet))
+    # The same with versions, by the code the update service uses.
+    script = to_wsl(ROOT / "scripts" / "test-update-requirements.sh")
+    wsl(f"bash {quote(script)} --list <<'EOF'\n"
+        + package_links.as_text(packages) + "EOF\n")
     if not loader_sha or not HEX64.match(loader_sha):
         die("haiku_loader.efi was not found in the image's system package")
     if not packages:

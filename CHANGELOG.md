@@ -21,7 +21,11 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - `channel.json` says what every package provides and requires, and in which channel build it first appeared (`since`). `scripts/publish-release.py` and `scripts/x1-channel.py` take the first two from the packages; the release script takes `since` from the previous release and stops when a required name is not in the list.
 - `plan_update()` adds the packages that the update requires and the ones that are new since the running build. A package that was there before and is gone was removed by somebody, and stays away. When a requirement cannot be met the check fails before anything is downloaded.
 - `r5_update_install_offline()` does the same with the package files it is given. A requirement that cannot be met does not stop it, because the volume may be damaged.
-- Both use `want_required_packages()` in `distro/update/lib/PackageRequirements.cpp`, with Haiku's own version comparison.
+- Both use `want_required_packages()` in `distro/update/lib/PackageRequirements.cpp`. It compares versions as pkgman's solver does. `BPackageResolvableExpression::Matches()` is stricter and would have refused R5's own packages (`noto>=2.7` with `noto = 20260201`).
+- "Go back" brings back a package that was removed since when another one of that state needs it.
+- The recovery partition gets the whole set of the running R5, also packages that are new and that nothing requires. Without that, Erase would have lost them.
+- A failed check forgets an earlier click on "Install and restart", so a later check does not restart the computer by itself.
+- `scripts/publish-release.py` checks the list with the same code before it signs it. `scripts/test-update-requirements.sh` runs that code on the build computer.
 - **No update from Alpha 1** (owner, 28 Dec 2026): people install the newest version. Alpha 1 looks for updates at `https://r5-operating-system.github.io/r5os/channel.json`. From now on the channel is in `/r5os/updates/`, and `scripts/update-site.py` puts nothing at the old place, so Alpha 1 is never offered an update that its service cannot install.
 
 **Limits.** An installed program that is not part of the update and needs something the update takes away is not looked at, as before.

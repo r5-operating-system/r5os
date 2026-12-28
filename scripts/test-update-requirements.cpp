@@ -80,6 +80,14 @@ test_versions()
 	check(want_required_packages(present, offered, missing) == B_OK
 		&& library->wanted, "a library that is too old is replaced");
 
+	PackageLinksList plain(8);
+	add(plain, "haiku", "haiku = 1", "noto>=2.7", "libarchive==3.8.11-1")
+		->wanted = true;
+	add(plain, "noto", "noto = 20260201");
+	add(plain, "libarchive", "libarchive = 3.8.11 compat >= 3.0");
+	check(want_required_packages(present, plain, missing) == B_OK,
+		"versions are compared as pkgman does");
+
 	PackageLinksList tooOld(8);
 	add(tooOld, "app", "app = 2", "lib:libfoo>=3")->wanted = true;
 	add(tooOld, "libfoo", "lib:libfoo = 2.1 compat >= 2");
@@ -105,10 +113,59 @@ test_replaced_provider()
 }
 
 
-int
-main()
+// A package that does not change must not lose what it requires.
+static void
+test_kept_package()
 {
+	PackageLinksList present(8);
+	add(present, "app", "app = 1", "lib:libfoo", "lib:gone");
+	add(present, "tools", "lib:libfoo = 1");
+	PackageLinksList offered(8);
+	add(offered, "app", "app = 1", "lib:libfoo", "lib:gone");
+	add(offered, "tools", "cmd:tar = 1")->wanted = true;
+	PackageLinks* library = add(offered, "libfoo", "lib:libfoo = 2");
+	BString missing;
+	check(want_required_packages(present, offered, missing) == B_OK
+		&& library->wanted, "a package that stays keeps its library");
+	check(!offered.ItemAt(0)->wanted, "and is not installed again");
+}
+
+
+static void
+check_list()
+{
+	PackageLinksList none(1);
+	PackageLinksList offered(200);
+	char line[1024];
+	while (fgets(line, sizeof(line), stdin) != NULL) {
+		line[strcspn(line, "\n")] = '\0';
+		PackageLinks* last = offered.ItemAt(offered.CountItems() - 1);
+		if (strncmp(line, "package ", 8) == 0) {
+			last = new PackageLinks;
+			last->name = line + 8;
+			last->wanted = true;
+			offered.AddItem(last);
+		} else if (last == NULL
+			|| (strncmp(line, "provides ", 9) == 0
+				? last->AddProvides(line + 9)
+				: last->AddRequires(line + 9)) != B_OK) {
+			check(false, line);
+		}
+	}
+	BString missing;
+	bool complete = want_required_packages(none, offered, missing) == B_OK;
+	printf("%d packages %s\n", (int)offered.CountItems(), missing.String());
+	check(complete && offered.CountItems() > 0, "the list is complete");
+}
+
+
+int
+main(int argc, char** argv)
+{
+	if (argc > 1 && strcmp(argv[1], "--list") == 0)
+		check_list();
 	test_new_library();
+	test_kept_package();
 	test_versions();
 	test_replaced_provider();
 	printf("%s\n", sFailed == 0 ? "ok update requirements" : "FAILED");

@@ -344,7 +344,8 @@ r5_update_install_offline(const char* targetRoot, const char* const* packages,
 		}
 		if ((status = links->SetTo(info)) != B_OK)
 			return status;
-		links->wanted = activeNames.HasString(links->name);
+		links->wanted = (flags & R5_UPDATE_OFFLINE_ADD_MISSING) != 0
+			|| activeNames.HasString(links->name);
 	}
 	BString missing;
 	want_required_packages(present, offered, missing);
