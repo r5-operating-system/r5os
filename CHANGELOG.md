@@ -19,6 +19,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Found:** 94% of the lines of our own Intel recording (`trace-x1-gpu-1`) are writes to the picture memory, with the text of the screen in them. The existing masking does not look there. That recording is not published.
 - **Limits:** A design only. No code, no stick, nothing sent or published.
 - **Tested:** Nothing to run. The counts come from the source and from the recording.
+
 ## 2026-12-28 - Website pictures: more Settings pages, and no computer's name
 
 **Problem.** Information showed the processor of the computer that made the pictures. The picture of Network showed Home, because that page is called `connections` now. Sound, Keyboard, Mouse and Keyboard shortcuts were not in the set. Two files got half a name (`aomi-ligh.png`): the script read a line that the guest was still writing.
