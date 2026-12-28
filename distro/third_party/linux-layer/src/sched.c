@@ -231,15 +231,51 @@ int hung_wait_s = 30;
 module_param(hung_wait_s, int, 0644);
 
 
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+/*	One sleep, that somebody who wakes this thread ends (0). It is also -EINTR
+	or -ETIMEDOUT. A wait without an end is noted once in the log. */
+static int
+lx_sleep(struct task_struct *task, long long timeout_us, int interrupt,
+	unsigned int state)
+{
+	struct lx_task_private *priv = task->lx_private;
+	bool reported = false;
+	int result;
+
+	if (timeout_us >= 0 || hung_wait_s <= 0 || task->lx_idle)
+		return lx_haiku_event_wait_etc(priv->event, timeout_us, interrupt);
+
+	for (;;) {
+		char what[96];
+
+		result = lx_haiku_event_wait_etc(priv->event,
+			(long long)hung_wait_s * 1000000, interrupt);
+		if (result != -ETIMEDOUT)
+			break;
+		if (!reported) {
+			snprintf(what, sizeof(what), "waiting for %d s (state %#x)",
+				hung_wait_s, state);
+			lx_haiku_log_stack(what);
+			reported = true;
+		}
+	}
+	if (reported)
+		pr_info("lx: thread %d: the wait ended\n", task->pid);
+	return result;
+}
+
+
 static long
 lx_schedule_us(long long timeout_us)
 {
 	struct task_struct *task = current;
-	struct lx_task_private *priv = task->lx_private;
 	long long start = lx_haiku_system_time();
-	long long remaining;
+	long long remaining = timeout_us;
 	unsigned int state = READ_ONCE(task->__state);
 	int interrupt;
+	int result;
 
 	if (state == TASK_RUNNING)
 		return 1;
@@ -248,31 +284,23 @@ lx_schedule_us(long long timeout_us)
 	interrupt = (state & TASK_INTERRUPTIBLE) ? LX_HAIKU_WAIT_INTERRUPTIBLE
 		: (state & TASK_WAKEKILL) ? LX_HAIKU_WAIT_KILLABLE
 		: LX_HAIKU_WAIT_UNINTERRUPTIBLE;
-	if (timeout_us < 0 && hung_wait_s > 0 && !task->lx_idle) {
-		/* Linux's hung task detector, per wait: a wait that does not end
-		 * gets its stack logged once */
-		bool reported = false;
-		while (lx_haiku_event_wait_etc(priv->event,
-				(long long)hung_wait_s * 1000000, interrupt) == -ETIMEDOUT) {
-			if (!reported) {
-				char what[96];
-				snprintf(what, sizeof(what), "waiting for %d s (state %#x)",
-					hung_wait_s, state);
-				lx_haiku_log_stack(what);
-				reported = true;
-			}
-		}
-		if (reported)
-			pr_info("lx: thread %d: the wait ended\n", task->pid);
-	} else
-		lx_haiku_event_wait_etc(priv->event, timeout_us, interrupt);
-	WRITE_ONCE(task->__state, TASK_RUNNING);
 
-	if (timeout_us < 0)
-		return 1;
-	remaining = timeout_us - (lx_haiku_system_time() - start);
-	return remaining > 0 ? remaining : 0;
+	/*	Who wakes a thread changes its state first and signals the event after
+		that. A thread that did not sleep yet can be far away by then, and the
+		signal waits for its next sleep. In air/OS that sleep ended at once. The
+		state tells which of the two it is. */
+	do {
+		result = lx_sleep(task, remaining, interrupt, state);
+		if (timeout_us >= 0) {
+			remaining = max_t(long long, 0,
+				timeout_us - (lx_haiku_system_time() - start));
+		}
+	} while (result == 0 && remaining != 0
+		&& READ_ONCE(task->__state) != TASK_RUNNING);
+	WRITE_ONCE(task->__state, TASK_RUNNING);
+	return timeout_us < 0 ? 1 : remaining;
 }
+/* SPDX-SnippetEnd */
 
 
 void

@@ -290,6 +290,7 @@ static int
 waker(void* unused)
 {
 	while (!READ_ONCE(sStop)) {
+		atomic_inc(&sFired);
 		wake_up_all(&sQueue);
 		usleep_range(50, 100);
 	}
@@ -362,17 +363,29 @@ test_time(void)
 	struct restarting restarting;
 	struct delayed_work delayed;
 	struct hrtimer precise;
-	ktime_t start = ktime_get();
+	ktime_t start;
 	long left;
 	int count;
 
 	/* somebody wakes it all the time, and still the time runs out */
+	atomic_set(&sFired, 0);
 	task = kthread_run(waker, NULL, "waker");
+	while (atomic_read(&sFired) == 0)
+		msleep(1);
+	start = ktime_get();
 	CHECK(wait_event_timeout(sQueue, false, 50) == 0);
 	CHECK(ktime_ms_delta(ktime_get(), start) >= 45
 		&& ktime_ms_delta(ktime_get(), start) < 2000);
 	WRITE_ONCE(sStop, true);
 	kthread_stop(task);
+
+	/* woken before it slept: that belongs to this wait, not to the next one */
+	set_current_state(TASK_UNINTERRUPTIBLE);
+	wake_up_process(current);
+	start = ktime_get();
+	set_current_state(TASK_UNINTERRUPTIBLE);
+	CHECK(schedule_timeout(30) == 0);
+	CHECK(ktime_ms_delta(ktime_get(), start) >= 25);
 
 	left = woken_early(kLong);
 	CHECK(left < kLong && left > kLong - 5000);

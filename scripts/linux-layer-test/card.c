@@ -586,7 +586,7 @@ keep_interrupting(void* data)
 
 	while (!READ_ONCE(sState.stop)) {
 		if (host_card_interrupt())
-			(*sent)++;
+			WRITE_ONCE(*sent, *sent + 1);
 		cond_resched();
 	}
 	return 0;
@@ -695,6 +695,9 @@ test_interrupts(void)
 		free_irq(irq, &sState);
 		WRITE_ONCE(sState.alive, 0);
 	}
+	/* its thread may not have had a processor yet */
+	for (i = 0; READ_ONCE(sent) == 0 && i < 5000; i++)
+		msleep(1);
 	WRITE_ONCE(sState.stop, true);
 	kthread_stop(task);
 	CHECK(sent > 0 && sState.inside == 0);

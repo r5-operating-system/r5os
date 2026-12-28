@@ -153,7 +153,8 @@ test_pages(void)
 	CHECK(host_frames_used() == 0);
 
 	/*	A page can have two mappings of one special type. A third type for it is
-		refused in R5's kernel, and the first two stay as they are. */
+		refused in R5's kernel, and the first two stay as they are. The refusal
+		writes "no mapping" with "busy" in the log once; that belongs here. */
 	few[0] = alloc_page(GFP_KERNEL);
 	mapped = vmap(few, 1, VM_MAP, pgprot_writecombine(PAGE_KERNEL));
 	again = vmap(few, 1, VM_MAP, pgprot_writecombine(PAGE_KERNEL));
@@ -771,43 +772,80 @@ struct thing {
 	struct rcu_head rcu;
 };
 
+struct reader {
+	struct task_struct* task;
+	struct completion started;
+	/* seen by both ways to look something up */
+	unsigned long loaded;
+	unsigned long found;
+	/* of these, what was not at its own place, and the last such place */
+	unsigned long wrong;
+	unsigned long wrong_index;
+};
+
 static DEFINE_XARRAY(sThings);
 static int sWriterDone;
 
 
-static int
-read_things(void* number)
+static void
+look_at(struct reader* reader, unsigned long* count, struct thing* thing,
+	unsigned long index)
 {
-	unsigned long found = 0;
-	unsigned long index = (long)number;
-	int bad = 0;
+	if (thing == NULL)
+		return;
+	WRITE_ONCE(*count, *count + 1);
+	if (READ_ONCE(thing->index) != index) {
+		reader->wrong++;
+		reader->wrong_index = index;
+	}
+}
 
+
+static int
+read_things(void* _reader)
+{
+	struct reader* reader = _reader;
+	unsigned long random = (unsigned long)reader;
+
+	complete(&reader->started);
 	while (!READ_ONCE(sWriterDone)) {
+		unsigned long index;
 		struct thing* thing;
 
+		random = random * 6364136223846793005ul + 1442695040888963407ul;
+		index = (random >> 33) % 5000;
 		rcu_read_lock();
-		index = (index * 31 + 7) % 5000;
-		thing = xa_load(&sThings, index);
-		if (thing != NULL) {
-			found++;
-			bad += READ_ONCE(thing->index) != index;
-		}
+		look_at(reader, &reader->loaded, xa_load(&sThings, index), index);
 		thing = xa_find(&sThings, &index, ULONG_MAX, XA_PRESENT);
-		if (thing != NULL)
-			bad += READ_ONCE(thing->index) != index;
+		look_at(reader, &reader->found, thing, index);
 		rcu_read_unlock();
-		index %= 5000;
 	}
-	return bad != 0 || found == 0;
+	return 0;
+}
+
+
+/* whether each of them has found enough while the table changed */
+static bool
+have_read(struct reader readers[4], const unsigned long before[4])
+{
+	int i;
+
+	for (i = 0; i < 4; i++) {
+		if (READ_ONCE(readers[i].loaded) < before[i] + 1000)
+			return false;
+	}
+	return true;
 }
 
 
 void
 test_xarray_readers(void)
 {
-	struct task_struct* readers[4];
+	struct reader readers[4] = { };
+	unsigned long before[4];
 	unsigned long index;
 	struct thing* thing;
+	ktime_t end;
 	int i, step;
 
 	for (index = 0; index < 5000; index += 2) {
@@ -815,10 +853,21 @@ test_xarray_readers(void)
 		thing->index = index;
 		xa_store(&sThings, index, thing, GFP_KERNEL);
 	}
-	for (i = 0; i < 4; i++)
-		readers[i] = kthread_run(read_things, (void*)(long)i, "reader");
-	msleep(20);
-	for (step = 0; step < 30000; step++) {
+	for (i = 0; i < 4; i++) {
+		init_completion(&readers[i].started);
+		readers[i].task = kthread_run(read_things, &readers[i], "reader");
+		BUG_ON(IS_ERR(readers[i].task));
+	}
+	/* a thread that is stopped before it began never runs */
+	for (i = 0; i < 4; i++) {
+		wait_for_completion(&readers[i].started);
+		before[i] = READ_ONCE(readers[i].loaded);
+	}
+	/*	How many steps that takes is up to the scheduler: a reader can wait for a
+		processor while all of the first 30000 are done. */
+	end = ktime_add_ms(ktime_get(), 10000);
+	for (step = 0; step < 30000 || (!have_read(readers, before)
+			&& ktime_before(ktime_get(), end)); step++) {
 		index = step % 100 == 0 ? 1ul << (13 + step / 100 % 50)
 			: random_below(5000);
 		thing = xa_erase(&sThings, index);
@@ -830,9 +879,17 @@ test_xarray_readers(void)
 			xa_store(&sThings, index, thing, GFP_KERNEL);
 		}
 	}
+	CHECK(have_read(readers, before));
 	WRITE_ONCE(sWriterDone, 1);
-	for (i = 0; i < 4; i++)
-		CHECK(kthread_stop(readers[i]) == 0);
+	for (i = 0; i < 4; i++) {
+		CHECK(kthread_stop(readers[i].task) == 0);
+		pr_info("reader %d: %lu loaded, %lu before the writer, %lu found, "
+			"%lu wrong, the last at %lu; %d steps\n", i, readers[i].loaded,
+			before[i], readers[i].found, readers[i].wrong,
+			readers[i].wrong_index, step);
+		CHECK(readers[i].wrong == 0);
+		CHECK(readers[i].loaded > 0 && readers[i].found > 0);
+	}
 	xa_for_each(&sThings, index, thing) {
 		xa_erase(&sThings, index);
 		kfree_rcu(thing, rcu);

@@ -359,7 +359,8 @@ lx_haiku_vmap(const unsigned long long* physical, unsigned long count,
 			type == LX_HAIKU_MAP_WC ? B_WRITE_COMBINING_MEMORY
 				: B_UNCACHED_MEMORY);
 		if (status != B_OK) {
-			dprintf("linux layer: no mapping of type %d: %s\n", type,
+			dprintf("linux layer: no %s mapping: %s\n",
+				type == LX_HAIKU_MAP_WC ? "write-combined" : "uncached",
 				strerror(status));
 			delete_area(area);
 			return NULL;
@@ -383,9 +384,10 @@ lx_haiku_vunmap(void* address)
 
 	if (strcmp(info.name, kMappedTypeName) == 0) {
 		// The kernel's own map gets the usual type back. Deleting the area
-		// does not do that when its memory is not its own.
-		status_t status = vm_set_area_page_memory_type(area,
-			B_WRITE_BACK_MEMORY);
+		// does not do that when its memory is not its own. 0 is that type, too,
+		// and says that the area has none of its own. With B_WRITE_BACK_MEMORY
+		// delete_area() looks for an MTRR that it never had.
+		status_t status = vm_set_area_page_memory_type(area, 0);
 		if (status != B_OK) {
 			dprintf("linux layer: %p keeps its type of memory: %s\n", address,
 				strerror(status));

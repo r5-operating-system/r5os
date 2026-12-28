@@ -94,6 +94,7 @@ Only for x86_64, where the kernel sees all memory at one place. A card is looked
 - **An array could be done without its error.** Who asked an array whether it was done, just before its own work ran, saw no error. That was in R5's own change.
 - **Work.** One item could run on two threads at once, and waiting for or stopping an item that queues itself again could last for ever. R5 wrote this part itself. An item runs once at a time on all queues together, and while somebody stops it, it cannot be queued.
 - **Time.** A wait of more than 71 minutes ended at once, because its length was kept in 32 bits. A timer set to "as late as possible" went off immediately. `timer_shutdown()` did not keep a timer from starting again.
+- **A sleep could end at once**, although nobody woke the thread. A wake-up that came just before the thread went on without sleeping stayed behind, and ended the next sleep. A sleep now looks whether it was really woken.
 - **Counting semaphores** could leave one of two waiters asleep although there was one for each.
 - **`downgrade_write()`** let another writer in between, and a writer could also take its own lock for reading by `down_read_trylock()`, which Linux refuses.
 - **`kfree_rcu()` without memory** waited for the readers, also when it was called by one. It needs no memory now.
@@ -113,7 +114,7 @@ The trees and tables do thousands of random steps next to a plain array that mus
 
 `scripts/check-linux-layer-haiku.sh` compiles the layer with Haiku's compiler and headers and links it against the kernel, as an add-on. It stops at a call that the kernel does not have and at a name that both have. It also stops at a function that takes more than 1.5 KiB of the 16 KiB of stack that a thread of the kernel has.
 
-With `-o <folder>` it makes two more things: a driver with the same tests, and a program that starts them. They run in R5's own kernel, on Haiku's side of the layer. `kernel.cpp` counts what the layer takes and gives back, `run.cpp` is the program whose memory is read and that gets a signal, and `qemu_card.c` drives the `edu` card of QEMU: registers, 200 interrupts, and copies to and from memory of all three types. `scripts/linux-layer-root.sh` says how to start it in QEMU. **It has been built, but not run yet**, so Haiku's side has still run nowhere: not in QEMU and not on a card.
+With `-o <folder>` it makes two more things: a driver with the same tests, and a program that starts them. They run in R5's own kernel, on Haiku's side of the layer. `kernel.cpp` counts what the layer takes and gives back, `run.cpp` is the program whose memory is read and that gets a signal, and `qemu_card.c` drives the `edu` card of QEMU: registers, 200 interrupts, and copies to and from memory of all three types. `scripts/linux-layer-root.sh` says how to start it in QEMU. It ran once in QEMU, without an IOMMU, to the end and without a panic. One check failed, in a test that counted on a thread getting a processor in time; that test is repaired and has not run there again. The layer has not run on a card.
 
 ## Still to come
 
