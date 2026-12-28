@@ -1426,9 +1426,17 @@ nvme_disk_read(void* cookie, off_t pos, void* buffer, size_t* length)
 	if (status != B_OK)
 		return status;
 
-	status = nvme_disk_io(handle, &request);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// nvme_disk_io() always returns B_OK; the request has the result (#6342).
+	nvme_disk_io(handle, &request);
+	status = request.Wait(0, 0);
 	*length = request.TransferredBytes();
+	if (*length > 0)
+		return B_OK;
 	return status;
+	// SPDX-SnippetEnd
 }
 
 
@@ -1449,9 +1457,17 @@ nvme_disk_write(void* cookie, off_t pos, const void* buffer, size_t* length)
 	if (status != B_OK)
 		return status;
 
-	status = nvme_disk_io(handle, &request);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// nvme_disk_io() always returns B_OK; the request has the result (#6342).
+	nvme_disk_io(handle, &request);
+	status = request.Wait(0, 0);
 	*length = request.TransferredBytes();
+	if (*length > 0)
+		return B_OK;
 	return status;
+	// SPDX-SnippetEnd
 }
 
 

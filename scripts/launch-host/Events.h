@@ -5,6 +5,9 @@
 /* Host stand-in for scripts/test-launch-log.cpp: only what Log.cpp uses. */
 #pragma once
 
+// The guard of the real Events.h. It lies next to Log.cpp, which would take it.
+#define EVENTS_H
+
 #include <String.h>
 
 

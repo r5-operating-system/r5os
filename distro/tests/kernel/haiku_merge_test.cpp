@@ -271,6 +271,8 @@ static const size_t kChunkPages = 32;
 static const size_t kChunkSize = kChunkPages * B_PAGE_SIZE;
 static const size_t kCutPage = 8;
 	// this one is given back, and the pages behind it move to a new cache
+static const uint64 kSwappedPages = 64 * 1024 * 1024 / B_PAGE_SIZE;
+static const bigtime_t kSwapTime = 90000000;
 
 static uint8** sChunks;
 static size_t sChunkCount;
@@ -359,11 +361,16 @@ test_swap()
 		return;
 	}
 
-	// what is free, and 128 to 256 MB more
-	uint64 pages = info.max_pages - info.used_pages + info.cached_pages;
-	pages += info.free_swap_pages / 2 < 65536
-		? info.free_swap_pages / 2 : 65536;
+	// What is free, and 64 MB more. The rest of the swap space is for the
+	// desktop: with memory and swap space both full nothing goes on (#4948).
+	// used_pages is without the cached ones.
+	uint64 pages = info.max_pages - info.used_pages + kSwappedPages;
 	sChunkCount = pages / kChunkPages;
+	printf("info: %" B_PRIu64 " pages, %" B_PRIu64 " used, %" B_PRIu64
+		" cached, %" B_PRIu64 " of %" B_PRIu64 " swap pages free; asks for %"
+		B_PRIu64 "\n", info.max_pages, info.used_pages, info.cached_pages,
+		info.free_swap_pages, info.max_swap_pages, pages);
+	fflush(stdout);
 	sChunks = (uint8**)calloc(sChunkCount, sizeof(uint8*));
 	for (size_t i = 0; i < sChunkCount; i++) {
 		sChunks[i] = (uint8*)mmap(NULL, kChunkSize, PROT_READ | PROT_WRITE,
@@ -374,6 +381,10 @@ test_swap()
 		}
 		for (size_t page = 0; page < kChunkPages; page++)
 			*(uint64*)(sChunks[i] + page * B_PAGE_SIZE) = page_value(i, page);
+		if (i % (sChunkCount / 10) == 0) {
+			printf("info: filled %zu of %zu\n", i, sChunkCount);
+			fflush(stdout);
+		}
 	}
 	get_system_info(&info);
 	printf("info: %zu MB used, %llu MB of it swapped or more\n",
@@ -389,10 +400,15 @@ test_swap()
 			"swap reader", B_NORMAL_PRIORITY, (void*)(addr_t)(i + 1));
 		resume_thread(readers[i]);
 	}
-	for (size_t i = 0; i < sChunkCount; i++) {
+	// Everything is swapped in and out all the time here. On a slow disk the
+	// whole of it would take hours.
+	const bigtime_t end = system_time() + kSwapTime;
+	size_t cut = 0;
+	for (size_t i = 0; i < sChunkCount && system_time() < end; i++) {
 		atomic_set(&sNextChunk, i);
 		if (munmap(sChunks[i] + kCutPage * B_PAGE_SIZE, B_PAGE_SIZE) != 0)
 			sFailedCuts++;
+		cut++;
 		if (i % 4 == 0)
 			check_chunk(i, true);
 	}
@@ -401,8 +417,10 @@ test_swap()
 		status_t result;
 		wait_for_thread(readers[i], &result);
 	}
+	printf("info: %zu of %zu pieces cut out\n", cut, sChunkCount);
+	fflush(stdout);
 	for (size_t i = 0; i < sChunkCount; i++)
-		check_chunk(i, true);
+		check_chunk(i, i < cut);
 	for (size_t i = 0; i < sChunkCount; i++)
 		munmap(sChunks[i], kChunkSize);
 	free(sChunks);

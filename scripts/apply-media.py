@@ -55,11 +55,16 @@ FILES = (
     # (#6295, #6296)
     "src/add-ons/media/plugins/ffmpeg/AVCodecDecoder.cpp",
     "src/add-ons/media/plugins/ffmpeg/AVCodecDecoder.h",
+    # R5: video on the graphics card, off by default
+    "src/add-ons/media/plugins/ffmpeg/HardwareVideo.cpp",
+    "src/add-ons/media/plugins/ffmpeg/HardwareVideo.h",
+    "src/add-ons/media/plugins/ffmpeg/Jamfile",
     # R5: builds with FFmpeg 8.1 and with FFmpeg 6 (docs/FFMPEG.md)
     "src/add-ons/media/plugins/ffmpeg/AVCodecEncoder.cpp",
     "src/add-ons/media/plugins/ffmpeg/AVCodecEncoder.h",
     "src/add-ons/media/plugins/ffmpeg/AVFormatWriter.cpp",
     "src/add-ons/media/plugins/ffmpeg/AVFormatWriter.h",
+    "src/add-ons/media/plugins/ffmpeg/VideoColors.h",
     "src/add-ons/media/media-add-ons/mixer/AudioMixer.cpp",
     "src/add-ons/media/media-add-ons/mixer/Interpolate.cpp",
     "src/add-ons/media/media-add-ons/mixer/Interpolate.h",
