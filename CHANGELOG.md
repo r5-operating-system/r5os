@@ -12,7 +12,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
-## 2026-12-28 - Timers - setting the clock no longer hangs the system (#6351)
+## 2026-12-28 - Timers - setting the clock no longer hangs the system (#6351, #6364)
 
 **Problem ([#6351](https://github.com/r5-operating-system/r5os/issues/6351)).** When the clock was set while a timer with an absolute time on that clock was set or went off on another processor, the two could wait for each other for ever, with interrupts off. Haiku has the same fault.
 
@@ -22,6 +22,10 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 - `TimeWarped()` does not wait for a timer that is in use. The list is given free, and the walk starts again; what was done already is left alone.
 - A timer that goes off no longer needs the list. It stays in it until it is set again, cancelled or deleted. This is needed as well, because `cancel_timer()` waits for whatever timer goes off on the other processor.
+
+- `Schedule()` takes the lock of the list before it reads the clock. A timer that was set at the moment that the clock changed could keep the old time. The review found that.
+
+**A second fault ([#6364](https://github.com/r5-operating-system/r5os/issues/6364)).** With that repair the same test stopped image b118 again, now in `PendingSignals::AddSignal()`. The signal of a timer could be in the queue twice, and then the list has no end. `TeamSignalEvent::DoDPC()` and `ThreadSignalEvent::DoDPC()` looked whether the signal was in the queue after they had given the lock free. A thread that had just taken it out was not ready with it yet, but it was marked as unused, and could be queued again. They look before the lock is free now. Haiku has this fault too.
 
 **Tested.** Not yet in R5 with the repair.
 
