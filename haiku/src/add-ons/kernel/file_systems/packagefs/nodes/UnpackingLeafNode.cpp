@@ -201,6 +201,9 @@ UnpackingLeafNode::WillBeFirstPackageNode(PackageNode* packageNode) const
 void
 UnpackingLeafNode::PrepareForRemoval()
 {
+	ASSERT((fFlags & NODE_FLAG_PREPARED_FOR_REMOVAL) == 0);
+	fFlags |= NODE_FLAG_PREPARED_FOR_REMOVAL;
+
 	ASSERT(fFinalPackageNode == NULL);
 
 	fFinalPackageNode = fPackageNodes.Head();
@@ -225,6 +228,8 @@ UnpackingLeafNode::CloneTransferPackageNodes(ino_t id, UnpackingNode*& _newNode)
 		delete clone;
 		return error;
 	}
+
+	fFlags |= NODE_FLAG_PREPARED_FOR_REMOVAL;
 
 	// We keep the old head as fFinalPackageNode, which will make us to behave
 	// exactly as before with respect to FS operations.
