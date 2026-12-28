@@ -1,0 +1,59 @@
+Own names for the symbol versions, so that a process can have this FFmpeg
+and another one, and each part finds its own functions (docs/FFMPEG.md).
+
+--- a/libavcodec/libavcodec.v
++++ b/libavcodec/libavcodec.v
+@@ -1,4 +1,4 @@
+-LIBAVCODEC_MAJOR {
++LIBAVCODEC_R5_MAJOR {
+     global:
+         av_*;
+         avcodec_*;
+--- a/libavdevice/libavdevice.v
++++ b/libavdevice/libavdevice.v
+@@ -1,4 +1,4 @@
+-LIBAVDEVICE_MAJOR {
++LIBAVDEVICE_R5_MAJOR {
+     global:
+         avdevice_*;
+         av_*;
+--- a/libavfilter/libavfilter.v
++++ b/libavfilter/libavfilter.v
+@@ -1,4 +1,4 @@
+-LIBAVFILTER_MAJOR {
++LIBAVFILTER_R5_MAJOR {
+     global:
+         avfilter_*;
+         av_*;
+--- a/libavformat/libavformat.v
++++ b/libavformat/libavformat.v
+@@ -1,4 +1,4 @@
+-LIBAVFORMAT_MAJOR {
++LIBAVFORMAT_R5_MAJOR {
+     global:
+         av*;
+     local:
+--- a/libavutil/libavutil.v
++++ b/libavutil/libavutil.v
+@@ -1,4 +1,4 @@
+-LIBAVUTIL_MAJOR {
++LIBAVUTIL_R5_MAJOR {
+     global:
+         av*;
+     local:
+--- a/libswresample/libswresample.v
++++ b/libswresample/libswresample.v
+@@ -1,4 +1,4 @@
+-LIBSWRESAMPLE_MAJOR {
++LIBSWRESAMPLE_R5_MAJOR {
+     global:
+         swr_*;
+         swresample_*;
+--- a/libswscale/libswscale.v
++++ b/libswscale/libswscale.v
+@@ -1,4 +1,4 @@
+-LIBSWSCALE_MAJOR {
++LIBSWSCALE_R5_MAJOR {
+     global:
+         swscale_*;
+         sws_*;

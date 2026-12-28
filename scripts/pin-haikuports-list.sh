@@ -198,6 +198,12 @@ for pkg, ver in (
     # R5 coreutils (distro/coreutils, #5448): HaikuPorts' 9.11-2 with
     # uname -o = R5. Replaces HaikuPorts' coreutils-9.11-2 in the image.
     ("coreutils", "9.11.r5.1-1"),
+    # R5 FFmpeg (distro/ffmpeg, #6265): the build takes the libraries and the
+    # headers of the Media Kit's FFmpeg add-on from these two. They are not
+    # installed. The ffmpeg6 lines stay in the list: without these two
+    # lines the add-on is built with ffmpeg6 (docs/FFMPEG.md, "Way back").
+    ("r5_ffmpeg", "8.1.4-1"),
+    ("r5_ffmpeg_devel", "8.1.4-1"),
 ):
     text = re.sub(r"\t%s-[0-9][^\n]*\n" % pkg, "\t%s-%s\n" % (pkg, ver), text)
     if "\t%s-%s\n" % (pkg, ver) not in text:

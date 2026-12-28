@@ -62,6 +62,7 @@ FIXED_FIRST = ["R5 Operating System", "R5 artwork", "Haiku"]
 SECTIONS = {
     "SDL3 and sdl2-compat": ["SDL3 and sdl2-compat"],
     "libarchive (Archive Kit)": ["libarchive"],
+    "FFmpeg (Media Kit)": ["FFmpeg"],
     "vkQuake2": ["vkQuake2"],
     "Servo (libr5servo.so)": ["Servo", "Servo bundled C libraries",
                               "FreeType (bundled in Servo)"],

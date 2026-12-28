@@ -101,6 +101,12 @@ License: GPL-2.0-or-later
 Source: https://packages.debian.org/source/sid/epson-inkjet-printer-escpr
 Source code: https://github.com/r5-operating-system/r5os/tree/main/distro/print/escpr
 
+# FFmpeg
+Plays and saves sound and video for the Media Kit. FFmpeg 8.1.4, copyright 2000-2026 Fabrice Bellard and the FFmpeg developers, with parts by the authors named in its files. This software is based in part on the work of the Independent JPEG Group. All notices are in /boot/system/documentation/packages/r5_ffmpeg.
+
+License: LGPL-2.1-or-later, MIT, ISC, BSD-2-Clause, BSD-3-Clause, Zlib, LibJPEG
+Source: https://ffmpeg.org
+
 # FreeType (bundled in Servo)
 Font rendering inside libr5servo.so. Portions of this software are copyright 2025 The FreeType Project (www.freetype.org). All rights reserved.
 
