@@ -98,6 +98,19 @@ The layer does lean on the inside of the kernel: air/OS's `Haiku.cpp` uses `VMCa
 
 The files are pinned to one Linux version and fetched by a script, as `fetch-dc.sh` does for Display Core. The changes R5 needs are a **numbered list of small patches**, each with its reason. The build fails when a patch no longer applies. The list as far as this study found it is in section 10; how the pin moves is in section 16.
 
+### How native
+
+The owner, 28 Dec 2026: R5 has to do this better than air/OS, so more native. air/OS shows that the way works on Haiku's kernel, but it gives programs Linux's own node (`/dev/dri`) and Linux's calls.
+
+| Step | What | |
+|---|---|---|
+| 1 | Everything outside the driver is R5's: the node, the calls, the settings, the names, the log. The tables above | **Required** |
+| 2 | The layer is Haiku code. Waiting, memory, timers and interrupts use what Haiku's kernel has. It holds only what the core calls, has no GPL file and has its own tests (section 17) | **Required** |
+| 3 | Sharing out memory and jobs moves from the core to R5's own code | Later, and only if a measurement shows a gain: it cuts into the core, and every update has to be fitted to it |
+| 4 | The core is written again as a Haiku driver | No: that is a driver per family again |
+
+Code from air/OS may be used in the layer where it is MIT and meets step 2. Its driver as a whole is under the GPL and does not become part of R5.
+
 ## 4. What the screen side is today
 
 | | Intel | AMD |
