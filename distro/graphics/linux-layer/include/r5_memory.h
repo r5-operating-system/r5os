@@ -1,0 +1,339 @@
+/*
+ * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ *
+ * Memory for a Linux driver: kmalloc(), caches, pages and shrinkers.
+ *
+ * Every frame of RAM has a struct page in one long table, so the pages of
+ * neighbouring frames are neighbours too, as drivers expect. The table is
+ * reserved address space; a part of it gets memory when a frame in it is
+ * first used. An allocation of several pages is one object: get_page() and
+ * put_page() of any of its pages count on the first one.
+ */
+#ifndef R5_MEMORY_H
+#define R5_MEMORY_H
+
+
+/* #pragma mark - flags */
+
+#define __GFP_ZERO		0x0001u
+#define __GFP_DMA32		0x0002u
+#define __GFP_IO		0x0004u
+#define __GFP_FS		0x0008u
+#define __GFP_DIRECT_RECLAIM	0x0010u
+#define __GFP_KSWAPD_RECLAIM	0x0020u
+#define __GFP_NOWARN		0x0040u
+#define __GFP_NORETRY		0x0080u
+#define __GFP_RETRY_MAYFAIL	0x0100u
+#define __GFP_NOFAIL		0x0200u
+/* these say nothing to Haiku */
+#define __GFP_HIGHMEM		0u
+#define __GFP_MOVABLE		0u
+#define __GFP_RECLAIMABLE	0u
+#define __GFP_COMP		0u
+#define __GFP_ACCOUNT		0u
+#define __GFP_NOMEMALLOC	0u
+#define __GFP_HIGH		0u
+
+#define __GFP_RECLAIM	(__GFP_DIRECT_RECLAIM | __GFP_KSWAPD_RECLAIM)
+#define GFP_KERNEL	(__GFP_RECLAIM | __GFP_IO | __GFP_FS)
+#define GFP_USER	GFP_KERNEL
+#define GFP_HIGHUSER	GFP_KERNEL
+#define GFP_NOFS	(__GFP_RECLAIM | __GFP_IO)
+#define GFP_NOIO	__GFP_RECLAIM
+#define GFP_ATOMIC	__GFP_KSWAPD_RECLAIM
+#define GFP_NOWAIT	(__GFP_KSWAPD_RECLAIM | __GFP_NOWARN)
+#define GFP_DMA32	__GFP_DMA32
+
+#define gfpflags_allow_blocking(flags)	(((flags) & __GFP_DIRECT_RECLAIM) != 0)
+
+
+/* #pragma mark - small memory */
+
+/* what an allocation of no bytes gives; kfree() takes it */
+#define ZERO_SIZE_PTR		((void*)16)
+#define ZERO_OR_NULL_PTR(p)	((unsigned long)(p) <= 16)
+
+void* kmalloc(size_t size, gfp_t flags);
+void* krealloc(const void* pointer, size_t size, gfp_t flags);
+void kfree(const void* pointer);
+size_t ksize(const void* pointer);
+void* __vmalloc(size_t size, gfp_t flags);
+void vfree(const void* pointer);
+void kvfree(const void* pointer);
+bool is_vmalloc_addr(const void* pointer);
+
+#define kzalloc(size, flags)	kmalloc(size, (flags) | __GFP_ZERO)
+#define kmalloc_array(count, size, flags)	kmalloc(size_mul(count, size), flags)
+#define kcalloc(count, size, flags) \
+	kmalloc(size_mul(count, size), (flags) | __GFP_ZERO)
+#define krealloc_array(p, count, size, flags) \
+	krealloc(p, size_mul(count, size), flags)
+#define kvmalloc(size, flags)	kmalloc(size, flags)
+#define kvzalloc(size, flags)	kzalloc(size, flags)
+#define kvmalloc_array(count, size, flags)	kmalloc_array(count, size, flags)
+#define kvcalloc(count, size, flags)	kcalloc(count, size, flags)
+#define vmalloc(size)		__vmalloc(size, GFP_KERNEL)
+#define vzalloc(size)		__vmalloc(size, GFP_KERNEL | __GFP_ZERO)
+#define kmalloc_size_roundup(size)	(size)
+
+/* 7.x allocates by type; the flags may be left out */
+#define __r5_gfp(unused, flags, ...)	(flags)
+#define r5_gfp(...)	__r5_gfp(, ##__VA_ARGS__, GFP_KERNEL)
+#define kmalloc_obj(o, ...) \
+	((__typeof__(o)*)kmalloc(sizeof(__typeof__(o)), r5_gfp(__VA_ARGS__)))
+#define kzalloc_obj(o, ...) \
+	((__typeof__(o)*)kzalloc(sizeof(__typeof__(o)), r5_gfp(__VA_ARGS__)))
+#define kmalloc_objs(o, count, ...) \
+	((__typeof__(o)*)kmalloc_array(count, sizeof(__typeof__(o)), \
+		r5_gfp(__VA_ARGS__)))
+#define kzalloc_objs(o, count, ...) \
+	((__typeof__(o)*)kcalloc(count, sizeof(__typeof__(o)), \
+		r5_gfp(__VA_ARGS__)))
+#define kvmalloc_objs(o, count, ...)	kmalloc_objs(o, count, ##__VA_ARGS__)
+#define kvzalloc_objs(o, count, ...)	kzalloc_objs(o, count, ##__VA_ARGS__)
+#define kmalloc_flex(o, member, count, ...) \
+	((__typeof__(o)*)kmalloc(struct_size((__typeof__(o)*)NULL, member, count), \
+		r5_gfp(__VA_ARGS__)))
+#define kzalloc_flex(o, member, count, ...) \
+	((__typeof__(o)*)kzalloc(struct_size((__typeof__(o)*)NULL, member, count), \
+		r5_gfp(__VA_ARGS__)))
+
+
+/* objects of one size */
+struct kmem_cache {
+	size_t size;
+	size_t align;
+	unsigned int flags;
+	void (*construct)(void* object);
+	long live;
+};
+
+#define SLAB_HWCACHE_ALIGN	0x01u
+#define SLAB_TYPESAFE_BY_RCU	0x02u
+#define SLAB_RECLAIM_ACCOUNT	0u
+#define SLAB_PANIC		0u
+
+struct kmem_cache* kmem_cache_create(const char* name, unsigned int size,
+	unsigned int align, unsigned int flags, void (*construct)(void*));
+void kmem_cache_destroy(struct kmem_cache* cache);
+void* kmem_cache_alloc(struct kmem_cache* cache, gfp_t flags);
+void kmem_cache_free(struct kmem_cache* cache, void* object);
+
+#define kmem_cache_zalloc(cache, flags) \
+	kmem_cache_alloc(cache, (flags) | __GFP_ZERO)
+#define KMEM_CACHE(type, flags) \
+	kmem_cache_create(#type, sizeof(struct type), \
+		__alignof__(struct type), flags, NULL)
+
+
+/* #pragma mark - pages */
+
+#define PAGE_SHIFT	12
+#define PAGE_SIZE	(1ul << PAGE_SHIFT)
+#define PAGE_MASK	(~(PAGE_SIZE - 1))
+#define PAGE_ALIGN(x)	ALIGN(x, PAGE_SIZE)
+#define PAGE_ALIGNED(x)	IS_ALIGNED((unsigned long)(x), PAGE_SIZE)
+#define PFN_UP(x)	(((x) + PAGE_SIZE - 1) >> PAGE_SHIFT)
+#define PFN_DOWN(x)	((x) >> PAGE_SHIFT)
+#define PFN_PHYS(x)	((phys_addr_t)(x) << PAGE_SHIFT)
+#define PHYS_PFN(x)	((unsigned long)((x) >> PAGE_SHIFT))
+#define offset_in_page(x)	((unsigned long)(x) & ~PAGE_MASK)
+#define MAX_PAGE_ORDER	10
+#define NUMA_NO_NODE	(-1)
+
+struct address_space;
+
+struct page {
+	unsigned long flags;
+	unsigned long private;
+	struct address_space* mapping;
+	unsigned long index;
+	struct list_head lru;
+	atomic_t _refcount;
+	/* how many pages after the first one of its allocation */
+	u32 lx_distance;
+	/* of the allocation, in its first page */
+	u8 lx_order;
+};
+
+/* a folio is an allocation, seen through its first page */
+struct folio {
+	struct page page;
+};
+
+extern struct page* lx_page_table;
+extern char* lx_physical_map;
+
+int lx_memory_init(void);
+void lx_memory_exit(void);
+
+struct page* alloc_pages(gfp_t flags, unsigned int order);
+void __free_pages(struct page* page, unsigned int order);
+void put_page(struct page* page);
+void split_page(struct page* page, unsigned int order);
+struct page* pfn_to_page(unsigned long pfn);
+void* vmap(struct page** pages, unsigned int count, unsigned long flags,
+	pgprot_t protection);
+void* vmap_pfn(unsigned long* pfns, unsigned int count, pgprot_t protection);
+void vunmap(const void* address);
+unsigned long totalram_pages(void);
+
+
+static inline unsigned long
+page_to_pfn(const struct page* page)
+{
+	return page - lx_page_table;
+}
+
+
+static inline phys_addr_t
+page_to_phys(const struct page* page)
+{
+	return PFN_PHYS(page_to_pfn(page));
+}
+
+
+static inline void*
+page_address(const struct page* page)
+{
+	return lx_physical_map + page_to_phys(page);
+}
+
+
+static inline struct page*
+compound_head(struct page* page)
+{
+	return page - READ_ONCE(page->lx_distance);
+}
+
+
+static inline void
+get_page(struct page* page)
+{
+	atomic_inc(&compound_head(page)->_refcount);
+}
+
+
+static inline int
+page_count(struct page* page)
+{
+	return atomic_read(&compound_head(page)->_refcount);
+}
+
+
+#define alloc_page(flags)	alloc_pages(flags, 0)
+#define alloc_pages_node(node, flags, order)	alloc_pages(flags, order)
+#define __free_page(page)	__free_pages(page, 0)
+#define compound_order(page)	((page)->lx_order)
+#define phys_to_page(address)	pfn_to_page(PHYS_PFN(address))
+#define phys_to_virt(address)	((void*)(lx_physical_map + (address)))
+#define nth_page(page, n)	((page) + (n))
+#define page_private(page)	((page)->private)
+#define set_page_private(page, value)	((page)->private = (value))
+#define clear_page(address)	memset(address, 0, PAGE_SIZE)
+#define clear_highpage(page)	clear_page(page_address(page))
+#define copy_highpage(to, from) \
+	memcpy(page_address(to), page_address(from), PAGE_SIZE)
+
+#define page_folio(page)	((struct folio*)compound_head(page))
+#define folio_page(folio, n)	(&(folio)->page + (n))
+#define folio_pfn(folio)	page_to_pfn(&(folio)->page)
+#define folio_order(folio)	((unsigned int)(folio)->page.lx_order)
+#define folio_nr_pages(folio)	(1l << folio_order(folio))
+#define folio_size(folio)	(PAGE_SIZE << folio_order(folio))
+#define folio_get(folio)	get_page(&(folio)->page)
+#define folio_put(folio)	put_page(&(folio)->page)
+
+/* all RAM has an address in the kernel, so nothing has to be mapped */
+#define kmap(page)		page_address(page)
+#define kunmap(page)		((void)(page))
+#define kmap_atomic(page)	page_address(page)
+#define kunmap_atomic(address)	((void)(address))
+#define kmap_local_page(page)	page_address(page)
+#define kunmap_local(address)	((void)(address))
+
+/* how a mapping is cached; the numbers are the layer's own */
+#define __pgprot(x)		((pgprot_t) { (x) })
+#define pgprot_val(x)		((x).pgprot)
+#define PAGE_KERNEL		__pgprot(0)
+#define PAGE_KERNEL_IO		PAGE_KERNEL
+#define pgprot_writecombine(x)	__pgprot(1)
+#define pgprot_noncached(x)	__pgprot(2)
+
+#define VM_MAP			0x1ul
+/* vfree() of the mapping also puts the pages and frees the array */
+#define VM_MAP_PUT_PAGES	0x2ul
+
+
+static inline int
+get_order(unsigned long size)
+{
+	return size <= PAGE_SIZE ? 0 : ilog2((size - 1) >> PAGE_SHIFT) + 1;
+}
+
+
+static inline unsigned long
+__get_free_pages(gfp_t flags, unsigned int order)
+{
+	struct page* page = alloc_pages(flags, order);
+	return page != NULL ? (unsigned long)page_address(page) : 0;
+}
+
+
+#define __get_free_page(flags)	__get_free_pages(flags, 0)
+
+
+/* only for what page_address() gave */
+static inline struct page*
+virt_to_page(const void* address)
+{
+	return pfn_to_page(PHYS_PFN((const char*)address - lx_physical_map));
+}
+
+
+static inline void
+free_pages(unsigned long address, unsigned int order)
+{
+	if (address != 0)
+		__free_pages(virt_to_page((void*)address), order);
+}
+
+
+#define free_page(address)	free_pages(address, 0)
+
+
+/* #pragma mark - shrinkers */
+
+/*	A driver that holds memory it can miss says how much, and gives some back
+	when asked. The layer asks when Haiku runs low, and when an allocation
+	that may wait fails. */
+
+struct shrink_control {
+	gfp_t gfp_mask;
+	int nid;
+	unsigned long nr_to_scan;
+	unsigned long nr_scanned;
+};
+
+struct shrinker {
+	unsigned long (*count_objects)(struct shrinker* shrinker,
+		struct shrink_control* control);
+	unsigned long (*scan_objects)(struct shrinker* shrinker,
+		struct shrink_control* control);
+	long batch;
+	int seeks;
+	void* private_data;
+	struct list_head lx_link;
+};
+
+#define SHRINK_STOP	(~0ul)
+#define SHRINK_EMPTY	(~0ul - 1)
+#define DEFAULT_SEEKS	2
+
+struct shrinker* shrinker_alloc(unsigned int flags, const char* name, ...)
+	__printf(2, 3);
+void shrinker_register(struct shrinker* shrinker);
+void shrinker_free(struct shrinker* shrinker);
+
+#endif	/* R5_MEMORY_H */

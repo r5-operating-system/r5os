@@ -1,0 +1,590 @@
+/*
+ * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ *
+ * The memory of r5_memory.h, on lx/haiku.h and r5_layer_haiku.h.
+ */
+
+#include <lx/haiku.h>
+#include <r5_layer_haiku.h>
+
+
+/* #pragma mark - small memory */
+
+/* In front of every block: where Haiku's block starts, and the size. */
+struct block {
+	void* base;
+	size_t size;
+};
+
+
+void*
+kmalloc(size_t size, gfp_t flags)
+{
+	struct block* block;
+	size_t align = 16;
+	char* base;
+
+	if (size == 0)
+		return ZERO_SIZE_PTR;
+	/* also what size_mul() gives for a product that does not fit */
+	if (size > LONG_MAX - 2 * PAGE_SIZE)
+		return NULL;
+	/* Linux promises this, and drivers give such blocks to hardware */
+	if (size > align && size <= PAGE_SIZE && is_power_of_2(size))
+		align = size;
+	base = lx_haiku_malloc(size + sizeof(*block) + align);
+	if (base == NULL)
+		return NULL;
+	block = (struct block*)ALIGN((unsigned long)base + sizeof(*block), align) - 1;
+	block->base = base;
+	block->size = size;
+	if ((flags & __GFP_ZERO) != 0)
+		memset(block + 1, 0, size);
+	return block + 1;
+}
+
+
+void
+kfree(const void* pointer)
+{
+	if (!ZERO_OR_NULL_PTR(pointer) && !IS_ERR(pointer))
+		lx_haiku_free(((struct block*)pointer - 1)->base);
+}
+
+
+size_t
+ksize(const void* pointer)
+{
+	return ZERO_OR_NULL_PTR(pointer) ? 0 : ((struct block*)pointer - 1)->size;
+}
+
+
+void*
+krealloc(const void* pointer, size_t size, gfp_t flags)
+{
+	size_t old = ksize(pointer);
+	void* result;
+
+	if (size == 0) {
+		kfree(pointer);
+		return ZERO_SIZE_PTR;
+	}
+	result = kmalloc(size, flags & ~__GFP_ZERO);
+	if (result == NULL)
+		return NULL;
+	if (old != 0)
+		memcpy(result, pointer, min(old, size));
+	if ((flags & __GFP_ZERO) != 0 && size > old)
+		memset((char*)result + old, 0, size - old);
+	kfree(pointer);
+	return result;
+}
+
+
+void*
+__vmalloc(size_t size, gfp_t flags)
+{
+	if (size == 0 || size > LONG_MAX)
+		return NULL;
+	return lx_haiku_area_alloc(size, (flags & __GFP_ZERO) != 0);
+}
+
+
+bool
+is_vmalloc_addr(const void* pointer)
+{
+	return lx_haiku_is_area_alloc(pointer) != 0;
+}
+
+
+void
+kvfree(const void* pointer)
+{
+	/* only memory of vmalloc() starts at a page and has no struct block */
+	if (PAGE_ALIGNED(pointer) && is_vmalloc_addr(pointer))
+		vfree(pointer);
+	else
+		kfree(pointer);
+}
+
+
+struct kmem_cache*
+kmem_cache_create(const char* name, unsigned int size, unsigned int align,
+	unsigned int flags, void (*construct)(void*))
+{
+	struct kmem_cache* cache = kzalloc_obj(*cache);
+
+	if (cache == NULL)
+		return NULL;
+	if ((flags & SLAB_HWCACHE_ALIGN) != 0)
+		align = max(align, 64u);
+	cache->align = max_t(size_t, align, sizeof(void*));
+	/* struct cache_tail goes behind the object */
+	cache->size = ALIGN(size, sizeof(void*));
+	cache->flags = flags;
+	cache->construct = construct;
+	return cache;
+}
+
+
+void
+kmem_cache_destroy(struct kmem_cache* cache)
+{
+	if (cache == NULL)
+		return;
+	/* objects on their way through call_rcu() come back first */
+	if ((cache->flags & SLAB_TYPESAFE_BY_RCU) != 0)
+		rcu_barrier();
+	WARN_ON(__atomic_load_n(&cache->live, __ATOMIC_SEQ_CST) != 0);
+	kfree(cache);
+}
+
+
+struct cache_tail {
+	void* block;
+	struct rcu_head rcu;
+};
+
+
+static void
+free_cache_block(struct rcu_head* head)
+{
+	kfree(container_of(head, struct cache_tail, rcu)->block);
+}
+
+
+void*
+kmem_cache_alloc(struct kmem_cache* cache, gfp_t flags)
+{
+	struct cache_tail* tail;
+	char* block = kmalloc(cache->size + sizeof(*tail) + cache->align,
+		flags & ~__GFP_ZERO);
+	void* object;
+
+	if (block == NULL)
+		return NULL;
+	object = (void*)ALIGN((unsigned long)block, cache->align);
+	tail = (struct cache_tail*)((char*)object + cache->size);
+	tail->block = block;
+	if ((flags & __GFP_ZERO) != 0)
+		memset(object, 0, cache->size);
+	if (cache->construct != NULL)
+		cache->construct(object);
+	__atomic_add_fetch(&cache->live, 1, __ATOMIC_SEQ_CST);
+	return object;
+}
+
+
+void
+kmem_cache_free(struct kmem_cache* cache, void* object)
+{
+	struct cache_tail* tail;
+
+	if (object == NULL)
+		return;
+	tail = (struct cache_tail*)((char*)object + cache->size);
+	__atomic_sub_fetch(&cache->live, 1, __ATOMIC_SEQ_CST);
+	/* a reader under RCU may still look at the object */
+	if ((cache->flags & SLAB_TYPESAFE_BY_RCU) != 0)
+		call_rcu(&tail->rcu, free_cache_block);
+	else
+		kfree(tail->block);
+}
+
+
+/* #pragma mark - the page table */
+
+/* gets memory in parts of this many bytes */
+#define PART_SIZE	(16 * PAGE_SIZE)
+
+struct page* lx_page_table;
+char* lx_physical_map;
+
+static unsigned long sFrames;
+static unsigned long* sParts;
+static DEFINE_MUTEX(sPartsLock);
+static LIST_HEAD(sShrinkers);
+static void shrink_work(struct work_struct* work);
+static DECLARE_WORK(sShrinkWork, shrink_work);
+static int sLowLevel;
+
+
+/* the entries of these frames can be used after this */
+static int
+back_frames(unsigned long pfn, unsigned long count)
+{
+	unsigned long part = pfn * sizeof(struct page) / PART_SIZE;
+	unsigned long last = ((pfn + count) * sizeof(struct page) - 1) / PART_SIZE;
+
+	for (; part <= last; part++) {
+		int error = 0;
+
+		if ((__atomic_load_n(&sParts[BIT_WORD(part)], __ATOMIC_ACQUIRE)
+				& BIT_MASK(part)) != 0) {
+			continue;
+		}
+		mutex_lock(&sPartsLock);
+		if (!test_bit(part, sParts)) {
+			error = lx_haiku_reserve_back(lx_page_table, part * PART_SIZE,
+				PART_SIZE);
+			if (error == 0)
+				set_bit(part, sParts);
+		}
+		mutex_unlock(&sPartsLock);
+		if (error != 0)
+			return error;
+	}
+	return 0;
+}
+
+
+static void
+low_memory(int level)
+{
+	/* Haiku's thread that says so must not wait for a GPU */
+	WRITE_ONCE(sLowLevel, level);
+	schedule_work(&sShrinkWork);
+}
+
+
+int
+lx_memory_init(void)
+{
+	unsigned long parts;
+
+	sFrames = lx_haiku_ram_frames();
+	parts = DIV_ROUND_UP(sFrames * sizeof(struct page), PART_SIZE);
+	sParts = kcalloc(BITS_TO_LONGS(parts), sizeof(long), GFP_KERNEL);
+	lx_page_table = lx_haiku_reserve(parts * PART_SIZE);
+	lx_physical_map = lx_haiku_physical_map();
+	if (sParts == NULL || lx_page_table == NULL) {
+		if (lx_page_table != NULL)
+			lx_haiku_reserve_free(lx_page_table);
+		lx_page_table = NULL;
+		kfree(sParts);
+		return -ENOMEM;
+	}
+	lx_haiku_low_memory_hook(low_memory);
+	return 0;
+}
+
+
+/* after the last page is freed, before the work queues stop */
+void
+lx_memory_exit(void)
+{
+	lx_haiku_low_memory_hook(NULL);
+	cancel_work_sync(&sShrinkWork);
+	WARN_ON(!list_empty(&sShrinkers));
+	lx_haiku_reserve_free(lx_page_table);
+	kfree(sParts);
+	lx_page_table = NULL;
+}
+
+
+struct page*
+pfn_to_page(unsigned long pfn)
+{
+	/* the memory of a card is not RAM and has no struct page */
+	if (WARN_ON_ONCE(pfn >= sFrames) || back_frames(pfn, 1) != 0)
+		return NULL;
+	return lx_page_table + pfn;
+}
+
+
+/* #pragma mark - pages */
+
+
+static void
+describe(struct page* page, unsigned int order)
+{
+	unsigned long i;
+
+	for (i = 0; i < 1ul << order; i++) {
+		memset(&page[i], 0, sizeof(*page));
+		page[i].lx_distance = i;
+		INIT_LIST_HEAD(&page[i].lru);
+	}
+	page->lx_order = order;
+	atomic_set(&page->_refcount, 1);
+}
+
+
+static bool shrink(gfp_t flags, int shift);
+
+
+struct page*
+alloc_pages(gfp_t flags, unsigned int order)
+{
+	unsigned long long physical;
+	unsigned long count = 1ul << order;
+	bool again = gfpflags_allow_blocking(flags) && (flags & __GFP_NORETRY) == 0;
+
+	if (WARN_ON_ONCE(order > MAX_PAGE_ORDER))
+		return NULL;
+	while (lx_haiku_pages_alloc(count,
+			(flags & __GFP_DMA32) != 0 ? 1ull << 32 : 0,
+			(flags & __GFP_ZERO) != 0, &physical) == NULL) {
+		bool freed = again && shrink(flags, 0);
+
+		if ((flags & __GFP_NOFAIL) != 0)
+			msleep(1);
+		else if (!freed)
+			return NULL;
+		else
+			again = false;
+	}
+	if (back_frames(PHYS_PFN(physical), count) != 0) {
+		lx_haiku_frames_free(PHYS_PFN(physical), count);
+		return NULL;
+	}
+	describe(lx_page_table + PHYS_PFN(physical), order);
+	return lx_page_table + PHYS_PFN(physical);
+}
+
+
+void
+put_page(struct page* page)
+{
+	page = compound_head(page);
+	if (WARN_ON(atomic_read(&page->_refcount) <= 0))
+		return;
+	if (atomic_dec_and_test(&page->_refcount))
+		lx_haiku_frames_free(page_to_pfn(page), 1ul << page->lx_order);
+}
+
+
+void
+__free_pages(struct page* page, unsigned int order)
+{
+	if (page == NULL || WARN_ON(page->lx_distance != 0
+			|| page->lx_order != order)) {
+		return;
+	}
+	put_page(page);
+}
+
+
+/* every page becomes an allocation of its own */
+void
+split_page(struct page* page, unsigned int order)
+{
+	unsigned long i;
+
+	if (WARN_ON(page->lx_order != order || page_count(page) != 1))
+		return;
+	for (i = 0; i < 1ul << order; i++)
+		describe(page + i, 0);
+}
+
+
+unsigned long
+totalram_pages(void)
+{
+	return lx_haiku_total_pages();
+}
+
+
+/* #pragma mark - mappings */
+
+struct mapping {
+	struct list_head link;
+	void* address;
+	struct page** pages;
+	unsigned int count;
+};
+
+static LIST_HEAD(sMappings);
+static DEFINE_MUTEX(sMappingsLock);
+
+
+static void*
+map_frames(unsigned long long* physical, unsigned int count,
+	pgprot_t protection)
+{
+	static const int kTypes[] = { LX_HAIKU_MAP_WB, LX_HAIKU_MAP_WC,
+		LX_HAIKU_MAP_UC };
+	return lx_haiku_vmap(physical, count, kTypes[pgprot_val(protection)]);
+}
+
+
+void*
+vmap(struct page** pages, unsigned int count, unsigned long flags,
+	pgprot_t protection)
+{
+	unsigned long long* physical = kmalloc_array(count, sizeof(*physical),
+		GFP_KERNEL);
+	struct mapping* mapping = NULL;
+	void* address = NULL;
+	unsigned int i;
+
+	if (count == 0 || physical == NULL)
+		goto out;
+	if ((flags & VM_MAP_PUT_PAGES) != 0) {
+		mapping = kmalloc_obj(*mapping);
+		if (mapping == NULL)
+			goto out;
+	}
+	for (i = 0; i < count; i++)
+		physical[i] = page_to_phys(pages[i]);
+	address = map_frames(physical, count, protection);
+	if (address == NULL) {
+		kfree(mapping);
+	} else if (mapping != NULL) {
+		mapping->address = address;
+		mapping->pages = pages;
+		mapping->count = count;
+		mutex_lock(&sMappingsLock);
+		list_add(&mapping->link, &sMappings);
+		mutex_unlock(&sMappingsLock);
+	}
+out:
+	kfree(physical);
+	return address;
+}
+
+
+/* the numbers may be of a card's memory */
+void*
+vmap_pfn(unsigned long* pfns, unsigned int count, pgprot_t protection)
+{
+	unsigned long long* physical = kmalloc_array(count, sizeof(*physical),
+		GFP_KERNEL);
+	void* address = NULL;
+	unsigned int i;
+
+	if (count != 0 && physical != NULL) {
+		for (i = 0; i < count; i++)
+			physical[i] = PFN_PHYS(pfns[i]);
+		address = map_frames(physical, count, protection);
+	}
+	kfree(physical);
+	return address;
+}
+
+
+void
+vunmap(const void* address)
+{
+	if (address != NULL)
+		lx_haiku_vunmap((void*)address);
+}
+
+
+void
+vfree(const void* pointer)
+{
+	struct mapping* mapping;
+	struct mapping* found = NULL;
+	unsigned int i;
+
+	if (pointer == NULL || lx_haiku_area_free((void*)pointer) == 0)
+		return;
+	mutex_lock(&sMappingsLock);
+	list_for_each_entry(mapping, &sMappings, link) {
+		if (mapping->address == pointer) {
+			found = mapping;
+			list_del(&found->link);
+			break;
+		}
+	}
+	mutex_unlock(&sMappingsLock);
+	if (WARN_ON(found == NULL))
+		return;
+	vunmap(pointer);
+	for (i = 0; i < found->count; i++)
+		put_page(found->pages[i]);
+	kvfree(found->pages);
+	kfree(found);
+}
+
+
+/* #pragma mark - shrinkers */
+
+static DECLARE_RWSEM(sShrinkersLock);
+
+
+struct shrinker*
+shrinker_alloc(unsigned int flags, const char* name, ...)
+{
+	struct shrinker* shrinker = kzalloc_obj(*shrinker);
+
+	if (shrinker != NULL) {
+		shrinker->seeks = DEFAULT_SEEKS;
+		INIT_LIST_HEAD(&shrinker->lx_link);
+	}
+	return shrinker;
+}
+
+
+void
+shrinker_register(struct shrinker* shrinker)
+{
+	down_write(&sShrinkersLock);
+	list_add_tail(&shrinker->lx_link, &sShrinkers);
+	up_write(&sShrinkersLock);
+}
+
+
+/* waits until nobody is inside its functions */
+void
+shrinker_free(struct shrinker* shrinker)
+{
+	if (shrinker == NULL)
+		return;
+	down_write(&sShrinkersLock);
+	list_del(&shrinker->lx_link);
+	up_write(&sShrinkersLock);
+	kfree(shrinker);
+}
+
+
+/*	Asks every shrinker for its objects, all of them divided by 1 << shift.
+	Returns whether anything came back. */
+static bool
+shrink(gfp_t flags, int shift)
+{
+	struct shrinker* shrinker;
+	unsigned long freed = 0;
+
+	/*	An allocation of a shrinker does not shrink again. And this waits for
+		nobody: the caller may hold what a shrinker elsewhere waits for. */
+	if ((current->flags & PF_MEMALLOC) != 0
+			|| !down_read_trylock(&sShrinkersLock)) {
+		return false;
+	}
+	current->flags |= PF_MEMALLOC;
+	list_for_each_entry(shrinker, &sShrinkers, lx_link) {
+		struct shrink_control control = { .gfp_mask = flags };
+		unsigned long batch = shrinker->batch != 0 ? shrinker->batch : 128;
+		unsigned long total = shrinker->count_objects(shrinker, &control);
+
+		if (total == SHRINK_EMPTY)
+			continue;
+		total = DIV_ROUND_UP(total, 1ul << shift);
+		while (total != 0) {
+			unsigned long result;
+
+			control.nr_to_scan = min(batch, total);
+			control.nr_scanned = control.nr_to_scan;
+			result = shrinker->scan_objects(shrinker, &control);
+			if (result == SHRINK_STOP)
+				break;
+			freed += result;
+			/* a driver may look at more than it was asked to */
+			total -= min(total, max(control.nr_scanned, 1ul));
+		}
+	}
+	current->flags &= ~PF_MEMALLOC;
+	up_read(&sShrinkersLock);
+	return freed != 0;
+}
+
+
+static void
+shrink_work(struct work_struct* work)
+{
+	/* Haiku's levels: 1 note, 2 warning, 3 critical */
+	shrink(GFP_KERNEL, 3 - clamp(READ_ONCE(sLowLevel), 1, 3));
+}

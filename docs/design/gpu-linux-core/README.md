@@ -80,5 +80,7 @@ air/OS's column counts only files that carry their own licence text. Of its 285 
 ## What is left of L1
 
 - **Done on 28 Dec 2026: the base of the layer,** in `distro/graphics/linux-layer/` and `distro/third_party/linux-layer/`. Small headers, locks, waiting, threads, timers, work queues, RCU and the fences, with tests on a PC. Not built for Haiku yet.
-- The rest of the layer: memory and pages, PCI, interrupts, files, sharing buffers, and the side that calls Haiku's kernel.
+- **Done on 28 Dec 2026: memory,** with pages, mappings, giving memory back, scatter lists, ordered trees, trees of ranges, and the tables behind xarray, IDR, IDA and radix trees. Linux 7.3's own `drm_mm.c` builds on it unchanged and gives the right answers. On a PC only.
+- **Addresses for a card go through Haiku's `<DMA.h>`.** air/OS gives a card the plain address in RAM, which stops working when the IOMMU is on. R5 wants that on by default later.
+- The rest of the layer: PCI, interrupts, files, sharing buffers, and the side that calls Haiku's kernel.
 - R5's file that answers for the missing screen.

@@ -17,10 +17,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <time.h>
 #include <unistd.h>
 
 #include <lx/haiku.h>
+#include <r5_layer_haiku.h>
 
 #include "test.h"
 
@@ -50,6 +52,7 @@ static __thread int tThread;
 static pthread_mutex_t sThreadLock = PTHREAD_MUTEX_INITIALIZER;
 static void (*sExitHook)(void*);
 static long sAllocations;
+static int sWarnings;
 
 
 static void
@@ -84,10 +87,23 @@ lx_haiku_panic(const char* text)
 }
 
 
+/* the next warnings are part of the test; 0: they must have come by now */
+void
+host_expect_warnings(int count)
+{
+	if (count == 0 && sWarnings != 0)
+		host_fail("a warning did not come");
+	sWarnings = count;
+}
+
+
 void
 lx_haiku_dump_stack(void)
 {
-	host_fail("a warning of the layer");
+	if (sWarnings > 0)
+		sWarnings--;
+	else
+		host_fail("a warning of the layer");
 }
 
 
@@ -504,6 +520,287 @@ lx_haiku_free(void* memory)
 }
 
 
+/* #pragma mark - pages */
+
+/*	RAM is a file in memory: mapped once as a whole, and again in pieces for
+	lx_haiku_vmap(). Its frame numbers start high, as a PC's can. A free
+	frame is full of kFree, and must still be when it is given out again. */
+
+#define PAGE		4096ul
+#define FIRST_FRAME	0x140000ul
+#define FRAMES		16384ul
+
+static const unsigned char kFree = 0xdd;
+static int sRam;
+static char* sRamBase;
+static unsigned char sUsed[FRAMES];
+static unsigned long sFramesUsed;
+static unsigned long sFramesAllowed = FRAMES;
+static pthread_mutex_t sRamLock = PTHREAD_MUTEX_INITIALIZER;
+static void (*sLowMemory)(int);
+
+struct region {
+	void* address;
+	unsigned long size;
+	int kind;
+};
+
+static struct region sRegions[256];
+
+
+static void
+ram_init(void)
+{
+	sRam = memfd_create("ram", 0);
+	if (sRam < 0 || ftruncate(sRam, FRAMES * PAGE) != 0)
+		check(errno, "memfd");
+	sRamBase = mmap(NULL, FRAMES * PAGE, PROT_READ | PROT_WRITE, MAP_SHARED,
+		sRam, 0);
+	if (sRamBase == MAP_FAILED)
+		check(errno, "mmap");
+	memset(sRamBase, kFree, FRAMES * PAGE);
+}
+
+
+unsigned long
+host_frames_used(void)
+{
+	return __atomic_load_n(&sFramesUsed, __ATOMIC_SEQ_CST);
+}
+
+
+/* no more than this many frames can be in use */
+void
+host_allow_frames(unsigned long count)
+{
+	__atomic_store_n(&sFramesAllowed, count, __ATOMIC_SEQ_CST);
+}
+
+
+void
+host_low_memory(int level)
+{
+	if (sLowMemory != NULL)
+		sLowMemory(level);
+}
+
+
+void
+lx_haiku_low_memory_hook(void (*hook)(int))
+{
+	sLowMemory = hook;
+}
+
+
+unsigned long long
+lx_haiku_ram_frames(void)
+{
+	return FIRST_FRAME + FRAMES;
+}
+
+
+unsigned long long
+lx_haiku_total_pages(void)
+{
+	return FRAMES;
+}
+
+
+void*
+lx_haiku_physical_map(void)
+{
+	return sRamBase - FIRST_FRAME * PAGE;
+}
+
+
+void*
+lx_haiku_pages_alloc(unsigned long count, unsigned long long max_address,
+	int clear, unsigned long long* physical)
+{
+	unsigned long first, i;
+
+	/* all of it is above 4 GiB */
+	if (max_address != 0)
+		return NULL;
+	pthread_mutex_lock(&sRamLock);
+	if (sFramesUsed + count > __atomic_load_n(&sFramesAllowed, __ATOMIC_SEQ_CST))
+		goto none;
+	for (first = 0; first + count <= FRAMES; first += i + 1) {
+		for (i = 0; i < count && !sUsed[first + i]; i++)
+			;
+		if (i == count)
+			goto found;
+	}
+none:
+	pthread_mutex_unlock(&sRamLock);
+	return NULL;
+
+found:
+	memset(sUsed + first, 1, count);
+	sFramesUsed += count;
+	pthread_mutex_unlock(&sRamLock);
+	for (i = 0; i < count * PAGE; i++) {
+		if ((unsigned char)sRamBase[first * PAGE + i] != kFree) {
+			host_fail("a free page was written to");
+			break;
+		}
+	}
+	memset(sRamBase + first * PAGE, clear ? 0 : 0xcc, count * PAGE);
+	*physical = (FIRST_FRAME + first) * PAGE;
+	return sUsed + first;
+}
+
+
+void
+lx_haiku_frames_free(unsigned long frame, unsigned long count)
+{
+	unsigned long i;
+
+	frame -= FIRST_FRAME;
+	memset(sRamBase + frame * PAGE, kFree, count * PAGE);
+	pthread_mutex_lock(&sRamLock);
+	for (i = 0; i < count; i++) {
+		if (!sUsed[frame + i])
+			host_fail("a page is freed twice");
+		sUsed[frame + i] = 0;
+	}
+	sFramesUsed -= count;
+	pthread_mutex_unlock(&sRamLock);
+}
+
+
+/* #pragma mark - address space */
+
+
+static void*
+region_add(void* address, unsigned long size, int kind)
+{
+	int i;
+
+	if (address == MAP_FAILED)
+		return NULL;
+	pthread_mutex_lock(&sRamLock);
+	for (i = 0; sRegions[i].address != NULL; i++)
+		;
+	sRegions[i] = (struct region){ address, size, kind };
+	pthread_mutex_unlock(&sRamLock);
+	return address;
+}
+
+
+static int
+region_find(const void* address, int kind, int remove)
+{
+	int found = 0;
+	int i;
+
+	pthread_mutex_lock(&sRamLock);
+	for (i = 0; i < 256 && !found; i++) {
+		if (sRegions[i].address != address || address == NULL
+				|| sRegions[i].kind != kind) {
+			continue;
+		}
+		found = 1;
+		if (remove) {
+			munmap(sRegions[i].address, sRegions[i].size);
+			sRegions[i].address = NULL;
+		}
+	}
+	pthread_mutex_unlock(&sRamLock);
+	return found;
+}
+
+
+int
+host_regions(void)
+{
+	int count = 0;
+	int i;
+
+	for (i = 0; i < 256; i++)
+		count += sRegions[i].address != NULL;
+	return count;
+}
+
+
+void*
+lx_haiku_reserve(unsigned long size)
+{
+	return region_add(mmap(NULL, size, PROT_NONE,
+		MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0), size, 'r');
+}
+
+
+int
+lx_haiku_reserve_back(void* base, unsigned long offset, unsigned long size)
+{
+	return mprotect((char*)base + offset, size, PROT_READ | PROT_WRITE) == 0
+		? 0 : -ENOMEM;
+}
+
+
+void
+lx_haiku_reserve_free(void* base)
+{
+	if (!region_find(base, 'r', 1))
+		host_fail("reserve_free of something else");
+}
+
+
+void*
+lx_haiku_area_alloc(unsigned long size, int clear)
+{
+	void* address;
+
+	size = (size + PAGE - 1) & ~(PAGE - 1);
+	address = region_add(mmap(NULL, size, PROT_READ | PROT_WRITE,
+		MAP_PRIVATE | MAP_ANONYMOUS, -1, 0), size, 'a');
+	if (address != NULL && !clear)
+		memset(address, 0xcc, size);
+	return address;
+}
+
+
+int
+lx_haiku_area_free(void* address)
+{
+	return region_find(address, 'a', 1) ? 0 : -EINVAL;
+}
+
+
+int
+lx_haiku_is_area_alloc(const void* address)
+{
+	return region_find(address, 'a', 0);
+}
+
+
+void*
+lx_haiku_vmap(const unsigned long long* physical, unsigned long count, int type)
+{
+	char* base = mmap(NULL, count * PAGE, PROT_NONE,
+		MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	unsigned long i;
+
+	for (i = 0; i < count; i++) {
+		if (mmap(base + i * PAGE, PAGE, PROT_READ | PROT_WRITE,
+				MAP_SHARED | MAP_FIXED, sRam, physical[i] - FIRST_FRAME * PAGE)
+				== MAP_FAILED) {
+			check(errno, "vmap");
+		}
+	}
+	return region_add(base, count * PAGE, 'v');
+}
+
+
+void
+lx_haiku_vunmap(void* address)
+{
+	if (!region_find(address, 'v', 1))
+		host_fail("vunmap of something else");
+}
+
+
 /* #pragma mark - the test */
 
 
@@ -522,6 +819,7 @@ int
 main(int argc, char** argv)
 {
 	strcpy(sThreads[MAX_THREADS - 1].name, "main");
+	ram_init();
 	layer_test(argc > 1 ? atoi(argv[1]) : 5);
 	if (sExitHook != NULL && sThreads[MAX_THREADS - 1].task != NULL)
 		sExitHook(sThreads[MAX_THREADS - 1].task);
@@ -529,6 +827,8 @@ main(int argc, char** argv)
 		fprintf(stderr, "%ld blocks not freed\n", host_allocations());
 		host_fail("memory left");
 	}
+	if (host_frames_used() != 0 || host_regions() != 0)
+		host_fail("pages or mappings left");
 	printf("linux layer: %s\n", sFailed == 0 ? "passed" : "FAILED");
 	return sFailed != 0;
 }

@@ -77,6 +77,8 @@
 
 #define BUILD_BUG_ON(condition) \
 	_Static_assert(!(condition), "not true: " #condition)
+/* checks that it is C, and does nothing */
+#define BUILD_BUG_ON_INVALID(e)	((void)(sizeof((long)(e))))
 #define BUILD_BUG_ON_ZERO(e)	((int)sizeof(struct { int : -!!(e); }))
 
 
@@ -103,6 +105,7 @@ typedef _Bool bool;
 typedef unsigned int gfp_t;
 typedef u64 phys_addr_t, dma_addr_t, resource_size_t;
 typedef s64 ktime_t, time64_t;
+typedef struct { unsigned long pgprot; } pgprot_t;
 
 enum { false = 0, true = 1 };
 
@@ -177,6 +180,9 @@ struct rcu_head {
 #define IS_ALIGNED(x, a)	(((x) & ((__typeof__(x))(a) - 1)) == 0)
 #define round_up(x, a)		ALIGN(x, a)
 #define round_down(x, a)	ALIGN_DOWN(x, a)
+/* to a multiple of any number, not only of a power of two */
+#define roundup(x, a)	({ __typeof__(a) __to = (a); (((x) + __to - 1) / __to) * __to; })
+#define rounddown(x, a)	({ __typeof__(x) __x = (x); __x - __x % (a); })
 #define lower_32_bits(n)	((u32)((n) & 0xffffffffu))
 #define upper_32_bits(n)	((u32)(((u64)(n)) >> 32))
 #define div_u64(n, d)		((u64)(n) / (u32)(d))
@@ -185,6 +191,22 @@ struct rcu_head {
 #define check_add_overflow(a, b, d)	__builtin_add_overflow(a, b, d)
 #define check_sub_overflow(a, b, d)	__builtin_sub_overflow(a, b, d)
 #define check_mul_overflow(a, b, d)	__builtin_mul_overflow(a, b, d)
+
+
+static inline u64
+div64_u64_rem(u64 number, u64 divisor, u64* _rest)
+{
+	*_rest = number % divisor;
+	return number / divisor;
+}
+
+
+#define SZ_4K		0x1000
+#define SZ_64K		0x10000
+#define SZ_1M		0x100000
+#define SZ_2M		0x200000
+#define SZ_1G		0x40000000
+#define SZ_4G		0x100000000ull
 
 
 /* a size that no allocation can satisfy, instead of one that wrapped */
@@ -255,6 +277,25 @@ test_and_clear_bit(long bit, volatile unsigned long* words)
 {
 	return (__atomic_fetch_and(&words[BIT_WORD(bit)], ~BIT_MASK(bit),
 		__ATOMIC_SEQ_CST) & BIT_MASK(bit)) != 0;
+}
+
+
+/* for who gives a lock back with a bit */
+#define clear_bit_unlock(bit, words)	clear_bit(bit, words)
+
+
+/* these two only for words that nobody else changes at the same time */
+static __always_inline void
+__set_bit(long bit, volatile unsigned long* words)
+{
+	WRITE_ONCE(words[BIT_WORD(bit)], words[BIT_WORD(bit)] | BIT_MASK(bit));
+}
+
+
+static __always_inline void
+__clear_bit(long bit, volatile unsigned long* words)
+{
+	WRITE_ONCE(words[BIT_WORD(bit)], words[BIT_WORD(bit)] & ~BIT_MASK(bit));
 }
 
 
@@ -367,6 +408,19 @@ void lx_warn(const char* file, int line, const char* function,
 	} \
 	unlikely(__warn); \
 })
+/* with a message of its own */
+#define WARN(c, format, ...) ({ \
+	bool __told = WARN_ON(c); \
+	if (__told) \
+		_printk(format, ##__VA_ARGS__); \
+	__told; \
+})
+#define WARN_ONCE(c, format, ...) ({ \
+	bool __told = WARN_ON_ONCE(c); \
+	if (__told) \
+		pr_debug(format, ##__VA_ARGS__); \
+	__told; \
+})
 #define might_sleep()		do { } while (0)
 #define cant_sleep()		do { } while (0)
 
@@ -384,22 +438,6 @@ int snprintf(char* buffer, size_t size, const char* format, ...) __printf(3, 4);
 int vsnprintf(char* buffer, size_t size, const char* format, va_list args)
 	__printf(3, 0);
 ssize_t strscpy(char* to, const char* from, size_t size);
-
-
-/* #pragma mark - memory */
-
-#define __GFP_ZERO	0x01u
-#define GFP_KERNEL	0x10u
-#define GFP_ATOMIC	0x20u
-#define GFP_NOWAIT	0x40u
-
-void* kmalloc(size_t size, gfp_t flags);
-void kfree(const void* pointer);
-
-#define kzalloc(size, flags)	kmalloc(size, (flags) | __GFP_ZERO)
-#define kmalloc_array(count, size, flags)	kmalloc(size_mul(count, size), flags)
-#define kcalloc(count, size, flags) \
-	kmalloc(size_mul(count, size), (flags) | __GFP_ZERO)
 
 
 /* #pragma mark - lists */
@@ -467,6 +505,10 @@ list_del(struct list_head* entry)
 	entry->next = LIST_POISON1;
 	entry->prev = LIST_POISON2;
 }
+
+
+/* the entry still points at its neighbours, for who puts it back */
+#define __list_del_entry(entry)	__r5_list_unlink(entry)
 
 
 static inline void
@@ -551,6 +593,8 @@ list_splice_init(struct list_head* list, struct list_head* head)
 	(list_empty(head) ? NULL : list_first_entry(head, type, member))
 #define list_next_entry(at, member) \
 	list_entry((at)->member.next, __typeof__(*(at)), member)
+#define list_prev_entry(at, member) \
+	list_entry((at)->member.prev, __typeof__(*(at)), member)
 #define list_for_each_entry(at, head, member) \
 	for (at = list_first_entry(head, __typeof__(*at), member); \
 		&at->member != (head); at = list_next_entry(at, member))
@@ -562,7 +606,7 @@ list_splice_init(struct list_head* list, struct list_head* head)
 		at = after, after = list_next_entry(after, member))
 
 
-/* a list with one link, for owners that chain their own work */
+/* a list with one link; the rest is in r5_tree.h */
 struct llist_node {
 	struct llist_node* next;
 };
@@ -679,6 +723,9 @@ kref_put(struct kref* kref, void (*release)(struct kref* kref))
 #include <lx/lock.h>
 #include <lx/time.h>
 #include <lx/sched.h>
+#include <r5_memory.h>
+#include <r5_tree.h>
+#include <r5_xarray.h>
 
 
 /* one per team that calls the driver; lx/sched.h only names it */

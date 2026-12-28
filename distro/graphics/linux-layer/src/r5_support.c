@@ -2,7 +2,7 @@
  * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
  * SPDX-License-Identifier: MIT
  *
- * Messages and small memory of the layer, on lx/haiku.h.
+ * Messages of the layer, on lx/haiku.h.
  */
 
 #include <lx/haiku.h>
@@ -68,27 +68,4 @@ strscpy(char* to, const char* from, size_t size)
 		to[length] = from[length];
 	to[length] = '\0';
 	return from[length] == '\0' ? (ssize_t)length : -E2BIG;
-}
-
-
-void*
-kmalloc(size_t size, gfp_t flags)
-{
-	void* memory;
-
-	/* what size_mul() and size_add() give for a sum that does not fit */
-	if (size == SIZE_MAX)
-		return NULL;
-	memory = lx_haiku_malloc(size);
-	if (memory != NULL && (flags & __GFP_ZERO) != 0)
-		memset(memory, 0, size);
-	return memory;
-}
-
-
-void
-kfree(const void* pointer)
-{
-	if (!IS_ERR_OR_NULL(pointer))
-		lx_haiku_free((void*)pointer);
 }

@@ -3,10 +3,12 @@
 # SPDX-License-Identifier: MIT
 #
 # Builds the layer of docs/design/GPU-LINUX-CORE.md for this PC and tests it
-# without a card: locks, waiting, timers, threads and fences. The same C files
-# run in the kernel; scripts/linux-layer-test/host.c stands in for Haiku.
+# without a card: locks, threads, fences, memory, trees and tables. The same C
+# files run in the kernel; scripts/linux-layer-test/host.c stands in for Haiku.
 # Runs in WSL or Linux, in a folder of its own.
 #   scripts/test-linux-layer.sh [seconds of the crowded test, default 5]
+# With LINUX_SRC=<Linux's source> it also builds one unchanged file of Linux
+# on the layer, drivers/gpu/drm/drm_mm.c (MIT), and uses it.
 set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 LAYER="$ROOT/distro/graphics/linux-layer"
@@ -19,9 +21,26 @@ trap 'rm -rf "$OUT"' EXIT
 mkdir -p "$OUT/names/linux" "$OUT/names/sys"
 for name in $(sed -n 's/^#include <\(\(linux\|sys\)\/[^>]*\)>.*/\1/p' \
 		"$LAYER"/src/*.c "$LAYER"/include/*.h "$PORTED"/src/*.c \
-		"$PORTED"/include/*/*.h "$ROOT"/scripts/linux-layer-test/test.c | sort -u); do
+		"$PORTED"/include/*/*.h "$ROOT"/scripts/linux-layer-test/{test,memory}.c \
+		| sort -u); do
 	[ -e "$PORTED/include/$name" ] || : > "$OUT/names/$name"
 done
+
+TESTS=("$ROOT"/scripts/linux-layer-test/{test,memory}.c)
+WITH=()
+if [ -n "${LINUX_SRC:-}" ]; then
+	mkdir -p "$OUT/names/drm"
+	cp "$LINUX_SRC/include/drm/drm_mm.h" "$OUT/names/drm/"
+	echo 'struct drm_printer; void drm_printf(struct drm_printer*, const char*, ...);' \
+		> "$OUT/names/drm/drm_print.h"
+	for name in $(sed -n 's/^#include <\(linux\/[^>]*\)>.*/\1/p' \
+			"$LINUX_SRC/drivers/gpu/drm/drm_mm.c" "$OUT/names/drm/drm_mm.h"); do
+		[ -e "$PORTED/include/$name" ] || : > "$OUT/names/$name"
+	done
+	TESTS+=("$ROOT/scripts/linux-layer-test/linux.c"
+		"$LINUX_SRC/drivers/gpu/drm/drm_mm.c")
+	WITH=(-DR5_WITH_LINUX)
+fi
 
 build()
 {
@@ -34,11 +53,12 @@ build()
 		-I"$LAYER/include" -I"$PORTED/include" -I"$OUT/names" -include r5_linux.h)
 	local file
 	for file in "$LAYER"/src/*.c "$PORTED"/src/*.c \
-			"$ROOT/scripts/linux-layer-test/test.c"; do
-		gcc "${flags[@]}" -Werror "${inc[@]}" -ffreestanding -c "$file" \
+			"${TESTS[@]}"; do
+		gcc "${flags[@]}" "${WITH[@]}" -Werror "${inc[@]}" -ffreestanding -c "$file" \
 			-o "$out/$(basename "$file" .c).o" &
 	done
-	gcc "${flags[@]}" -Werror -I"$PORTED/include" -c \
+	gcc "${flags[@]}" -Werror -I"$PORTED/include" \
+		-I"$LAYER/include" -c \
 		"$ROOT/scripts/linux-layer-test/host.c" -o "$out/host.o" &
 	local job
 	for job in $(jobs -p); do
@@ -52,7 +72,8 @@ address=$!
 build races -fsanitize=thread
 wait "$address"
 python3 "$ROOT/scripts/linux-core.py" deps "$OUT/plain" \
-	--toolchain /usr/lib/gcc --toolchain /usr/include --toolchain "$OUT/names"
+	--toolchain /usr/lib/gcc --toolchain /usr/include --toolchain "$OUT/names" \
+	${LINUX_SRC:+--toolchain "$LINUX_SRC"}
 
 # At the same time: one watches the memory, the other the races.
 SECONDS_LONG="${1:-5}"

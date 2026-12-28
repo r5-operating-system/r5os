@@ -12,9 +12,6 @@
 
 #include "test.h"
 
-#define CHECK(c) \
-	do { if (!(c)) host_fail(__stringify(__LINE__) ": " #c); } while (0)
-
 int lx_workqueue_init(void);
 void lx_workqueue_exit(void);
 void lx_timer_exit(void);
@@ -593,6 +590,15 @@ test_fence(void)
 	dma_fence_put(fence);
 	dma_fence_put(later);
 
+	/* gone without a signal: who waits is told, and it says so in the log */
+	fence = new_fence(context, 3);
+	atomic_set(&sCallbacks, 0);
+	CHECK(dma_fence_add_callback(fence, &callback, count_callback) == 0);
+	host_expect_warnings(1);
+	dma_fence_put(fence);
+	host_expect_warnings(0);
+	CHECK(atomic_read(&sCallbacks) == 1);
+
 	fence = dma_fence_get_stub();
 	CHECK(dma_fence_is_signaled(fence));
 	dma_fence_put(fence);
@@ -655,6 +661,32 @@ test_fence_groups(void)
 	CHECK(!dma_fence_is_signaled(merged));
 	dma_fence_signal(c);
 	CHECK(dma_fence_wait_timeout(merged, true, 5 * HZ) > 0);
+
+	/* an error of one is the error of the array, however it is asked */
+	{
+		struct dma_fence* bad = new_fence(context + 2, 1);
+		struct dma_fence* good = new_fence(context + 2, 2);
+		struct dma_fence* asked = new_array(good, bad, false);
+		struct dma_fence* waited = new_array(good, bad, false);
+		struct dma_fence* late;
+
+		CHECK(dma_fence_wait_timeout(waited, false, 1) == 0);
+		dma_fence_set_error(bad, -EIO);
+		dma_fence_signal(bad);
+		dma_fence_signal(good);
+		CHECK(dma_fence_is_signaled(asked)
+			&& dma_fence_get_status(asked) == -EIO);
+		CHECK(dma_fence_wait_timeout(waited, false, 5 * HZ) > 0
+			&& dma_fence_get_status(waited) == -EIO);
+		late = new_array(good, bad, false);
+		CHECK(dma_fence_wait_timeout(late, false, 5 * HZ) > 0
+			&& dma_fence_get_status(late) == -EIO);
+		dma_fence_put(late);
+		dma_fence_put(asked);
+		dma_fence_put(waited);
+		dma_fence_put(good);
+		dma_fence_put(bad);
+	}
 
 	dma_fence_put(merged);
 	dma_fence_put(&second->base);
@@ -756,15 +788,24 @@ layer_test(int seconds)
 		void (*run)(void);
 	} kTests[] = {
 		{ "small headers", test_base },
+		{ "memory and pages", test_memory },
+		{ "scatter lists", test_scatterlist },
+		{ "trees", test_tree },
+		{ "tables", test_xarray },
+#ifdef R5_WITH_LINUX
+		{ "Linux's own drm_mm.c", test_linux },
+#endif
 		{ "locks", test_locks },
 		{ "waiting", test_waiting },
 		{ "timers and work", test_timers_and_work },
 		{ "RCU", test_rcu },
+		{ "tables with readers", test_xarray_readers },
 		{ "fences", test_fence },
 		{ "groups of fences", test_fence_groups },
 	};
 
 	CHECK(lx_workqueue_init() == 0);
+	CHECK(lx_memory_init() == 0);
 	for (i = 0; i < ARRAY_SIZE(kTests); i++) {
 		pr_info("%s\n", kTests[i].name);
 		kTests[i].run();
@@ -772,6 +813,8 @@ layer_test(int seconds)
 	pr_info("all at once\n");
 	test_crowd(seconds);
 
+	rcu_barrier();
+	lx_memory_exit();
 	lx_rcu_exit();
 	lx_workqueue_exit();
 	lx_timer_exit();

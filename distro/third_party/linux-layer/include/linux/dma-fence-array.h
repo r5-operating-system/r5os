@@ -42,6 +42,11 @@ struct dma_fence_array {
 	atomic_t num_pending;
 	struct dma_fence **fences;
 	struct irq_work work;
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+	int lx_error;	/* the first error of a fence in it */
+/* SPDX-SnippetEnd */
 	struct dma_fence_array_cb callbacks[] __counted_by(num_fences);
 };
 

@@ -1,0 +1,273 @@
+/*
+ * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ *
+ * The balance of r5_tree.h: a red-black tree. The root is black, a red node
+ * has no red child, and every way down has as many black nodes. New nodes are
+ * red, and NULL counts as black.
+ */
+
+#define BLACK	1ul
+
+
+static inline bool
+is_red(const struct rb_node* node)
+{
+	return node != NULL && (node->lx_parent & BLACK) == 0;
+}
+
+
+static inline void
+set_parent(struct rb_node* node, struct rb_node* parent)
+{
+	node->lx_parent = (node->lx_parent & BLACK) | (unsigned long)parent;
+}
+
+
+/* "node" takes the place of "old" under its parent */
+static void
+change_child(struct rb_node* old, struct rb_node* node, struct rb_node* parent,
+	struct rb_root* root)
+{
+	if (parent == NULL)
+		WRITE_ONCE(root->rb_node, node);
+	else if (parent->rb_left == old)
+		WRITE_ONCE(parent->rb_left, node);
+	else
+		WRITE_ONCE(parent->rb_right, node);
+}
+
+
+/* the right child of "node" comes above it, or the left one */
+static void
+rotate(struct rb_node* node, bool left, struct rb_root* root,
+	const struct rb_augment_callbacks* augment)
+{
+	struct rb_node* up = left ? node->rb_right : node->rb_left;
+	struct rb_node* moved = left ? up->rb_left : up->rb_right;
+
+	change_child(node, up, rb_parent(node), root);
+	set_parent(up, rb_parent(node));
+	set_parent(node, up);
+	if (moved != NULL)
+		set_parent(moved, node);
+	if (left) {
+		WRITE_ONCE(node->rb_right, moved);
+		WRITE_ONCE(up->rb_left, node);
+	} else {
+		WRITE_ONCE(node->rb_left, moved);
+		WRITE_ONCE(up->rb_right, node);
+	}
+	if (augment != NULL)
+		augment->rotate(node, up);
+}
+
+
+void
+rb_insert_augmented(struct rb_node* node, struct rb_root* root,
+	const struct rb_augment_callbacks* augment)
+{
+	struct rb_node* parent;
+
+	/* only this can be wrong now: the node and its parent are both red */
+	while (is_red(parent = rb_parent(node))) {
+		struct rb_node* above = rb_parent(parent);
+		bool left = above->rb_left == parent;
+		struct rb_node* uncle = left ? above->rb_right : above->rb_left;
+
+		if (is_red(uncle)) {
+			parent->lx_parent |= BLACK;
+			uncle->lx_parent |= BLACK;
+			above->lx_parent &= ~BLACK;
+			node = above;
+			continue;
+		}
+		if (node == (left ? parent->rb_right : parent->rb_left)) {
+			rotate(parent, left, root, augment);
+			parent = node;
+		}
+		parent->lx_parent |= BLACK;
+		above->lx_parent &= ~BLACK;
+		rotate(above, !left, root, augment);
+		break;
+	}
+	root->rb_node->lx_parent |= BLACK;
+}
+
+
+void
+rb_erase_augmented(struct rb_node* node, struct rb_root* root,
+	const struct rb_augment_callbacks* augment)
+{
+	struct rb_node* child;	/* takes the place that comes free */
+	struct rb_node* parent;	/* of that place */
+	bool black;		/* the place loses a black node */
+
+	if (node->rb_left != NULL && node->rb_right != NULL) {
+		/* the next node takes this one's place and colour */
+		struct rb_node* next = node->rb_right;
+
+		while (next->rb_left != NULL)
+			next = next->rb_left;
+		child = next->rb_right;
+		parent = rb_parent(next);
+		black = !is_red(next);
+		if (parent == node)
+			parent = next;
+		else {
+			WRITE_ONCE(parent->rb_left, child);
+			if (child != NULL)
+				set_parent(child, parent);
+			WRITE_ONCE(next->rb_right, node->rb_right);
+			set_parent(next->rb_right, next);
+		}
+		WRITE_ONCE(next->rb_left, node->rb_left);
+		set_parent(next->rb_left, next);
+		next->lx_parent = node->lx_parent;
+		change_child(node, next, rb_parent(node), root);
+		if (augment != NULL) {
+			augment->copy(node, next);
+			/* it stops where nothing changes, which can be below "next" */
+			augment->propagate(parent, next);
+			augment->propagate(next, NULL);
+		}
+	} else {
+		child = node->rb_left != NULL ? node->rb_left : node->rb_right;
+		parent = rb_parent(node);
+		black = !is_red(node);
+		change_child(node, child, parent, root);
+		if (child != NULL)
+			set_parent(child, parent);
+		if (augment != NULL)
+			augment->propagate(parent, NULL);
+	}
+
+	/* the ways through "child" have a black node too few */
+	while (black && parent != NULL && !is_red(child)) {
+		bool left = parent->rb_left == child;
+		struct rb_node* other = left ? parent->rb_right : parent->rb_left;
+		struct rb_node* near;
+		struct rb_node* far;
+
+		if (is_red(other)) {
+			other->lx_parent |= BLACK;
+			parent->lx_parent &= ~BLACK;
+			rotate(parent, left, root, augment);
+			other = left ? parent->rb_right : parent->rb_left;
+		}
+		near = left ? other->rb_left : other->rb_right;
+		far = left ? other->rb_right : other->rb_left;
+		if (!is_red(near) && !is_red(far)) {
+			other->lx_parent &= ~BLACK;
+			child = parent;
+			parent = rb_parent(child);
+			continue;
+		}
+		if (!is_red(far)) {
+			near->lx_parent |= BLACK;
+			other->lx_parent &= ~BLACK;
+			rotate(other, !left, root, augment);
+			far = other;
+			other = near;
+		}
+		other->lx_parent = (other->lx_parent & ~BLACK)
+			| (parent->lx_parent & BLACK);
+		parent->lx_parent |= BLACK;
+		far->lx_parent |= BLACK;
+		rotate(parent, left, root, augment);
+		return;
+	}
+	if (child != NULL && black)
+		child->lx_parent |= BLACK;
+}
+
+
+/* #pragma mark - walking */
+
+
+struct rb_node*
+rb_first(const struct rb_root* root)
+{
+	struct rb_node* node = root->rb_node;
+
+	while (node != NULL && node->rb_left != NULL)
+		node = node->rb_left;
+	return node;
+}
+
+
+struct rb_node*
+rb_last(const struct rb_root* root)
+{
+	struct rb_node* node = root->rb_node;
+
+	while (node != NULL && node->rb_right != NULL)
+		node = node->rb_right;
+	return node;
+}
+
+
+struct rb_node*
+rb_next(const struct rb_node* node)
+{
+	struct rb_node* parent;
+
+	if (RB_EMPTY_NODE(node))
+		return NULL;
+	if (node->rb_right != NULL)
+		return rb_first(&(struct rb_root) { node->rb_right });
+	while ((parent = rb_parent(node)) != NULL && parent->rb_right == node)
+		node = parent;
+	return parent;
+}
+
+
+struct rb_node*
+rb_prev(const struct rb_node* node)
+{
+	struct rb_node* parent;
+
+	if (RB_EMPTY_NODE(node))
+		return NULL;
+	if (node->rb_left != NULL)
+		return rb_last(&(struct rb_root) { node->rb_left });
+	while ((parent = rb_parent(node)) != NULL && parent->rb_left == node)
+		node = parent;
+	return parent;
+}
+
+
+/* children before their parent */
+struct rb_node*
+rb_first_postorder(const struct rb_root* root)
+{
+	struct rb_node* node = root->rb_node;
+
+	while (node != NULL && (node->rb_left != NULL || node->rb_right != NULL))
+		node = node->rb_left != NULL ? node->rb_left : node->rb_right;
+	return node;
+}
+
+
+struct rb_node*
+rb_next_postorder(const struct rb_node* node)
+{
+	struct rb_node* parent = rb_parent(node);
+
+	if (parent != NULL && parent->rb_left == node && parent->rb_right != NULL)
+		return rb_first_postorder(&(struct rb_root) { parent->rb_right });
+	return parent;
+}
+
+
+void
+rb_replace_node(struct rb_node* old, struct rb_node* node,
+	struct rb_root* root)
+{
+	*node = *old;
+	if (node->rb_left != NULL)
+		set_parent(node->rb_left, node);
+	if (node->rb_right != NULL)
+		set_parent(node->rb_right, node);
+	change_child(old, node, rb_parent(old), root);
+}

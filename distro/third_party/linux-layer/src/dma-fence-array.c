@@ -42,6 +42,32 @@ dma_fence_array_get_timeline_name(struct dma_fence *fence)
 	return ("unbound");
 }
 
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+/* a fence of the array is done; its error becomes the array's */
+static void
+dma_fence_array_note(struct dma_fence_array *array, struct dma_fence *fence)
+{
+	int none = 0;
+	int error = READ_ONCE(fence->error);
+
+	if (error != 0)
+		__atomic_compare_exchange_n(&array->lx_error, &none, error, false,
+		    __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
+}
+
+/* right before the array is signalled */
+static void
+dma_fence_array_pass_error(struct dma_fence_array *array)
+{
+	int error = READ_ONCE(array->lx_error);
+
+	if (error != 0)
+		WRITE_ONCE(array->base.error, error);
+}
+/* SPDX-SnippetEnd */
+
 static void
 irq_dma_fence_array_work(struct irq_work *work)
 {
@@ -49,6 +75,11 @@ irq_dma_fence_array_work(struct irq_work *work)
 
 	array = container_of(work, typeof(*array), work);
 
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+	dma_fence_array_pass_error(array);
+/* SPDX-SnippetEnd */
 	dma_fence_signal(&array->base);
 	dma_fence_put(&array->base);
 }
@@ -59,6 +90,11 @@ dma_fence_array_cb_func(struct dma_fence *f, struct dma_fence_cb *cb)
 	struct dma_fence_array_cb *array_cb;
 
 	array_cb = container_of(cb, struct dma_fence_array_cb, cb);
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+	dma_fence_array_note(array_cb->array, f);
+/* SPDX-SnippetEnd */
 	if (atomic_dec_and_test(&array_cb->array->num_pending))
 		irq_work_queue(&array_cb->array->work);
 	else
@@ -83,8 +119,16 @@ dma_fence_array_enable_signaling(struct dma_fence *fence)
 		if (dma_fence_add_callback(array->fences[i], &cb[i].cb,
 		    dma_fence_array_cb_func)) {
 			dma_fence_put(&array->base);
-			if (atomic_dec_and_test(&array->num_pending))
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+			/* it was done before it could tell us */
+			dma_fence_array_note(array, array->fences[i]);
+			if (atomic_dec_and_test(&array->num_pending)) {
+				dma_fence_array_pass_error(array);
 				return (false);
+			}
+/* SPDX-SnippetEnd */
 		}
 	}
 
@@ -108,8 +152,17 @@ dma_fence_array_signaled(struct dma_fence *fence)
 		return (num_pending <= 0);
 
 	for (i = 0; i < array->num_fences; ++i) {
-		if (dma_fence_is_signaled(array->fences[i]) && !--num_pending)
-			return (true);
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+		if (dma_fence_is_signaled(array->fences[i])) {
+			dma_fence_array_note(array, array->fences[i]);
+			if (--num_pending == 0) {
+				dma_fence_array_pass_error(array);
+				return (true);
+			}
+		}
+/* SPDX-SnippetEnd */
 	}
 
 	return (false);

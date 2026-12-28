@@ -209,6 +209,16 @@ dma_fence_release(struct kref *kref)
 	struct dma_fence *fence;
 
 	fence = container_of(kref, struct dma_fence, refcount);
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+	/* nobody can signal it any more, so who waits for it gets an error */
+	if (WARN_ON(!test_bit(DMA_FENCE_FLAG_SIGNALED_BIT, &fence->flags)
+		&& !list_empty(&fence->cb_list))) {
+		dma_fence_set_error(fence, -EDEADLK);
+		dma_fence_signal(fence);
+	}
+/* SPDX-SnippetEnd */
 	if (fence->ops && fence->ops->release)
 		fence->ops->release(fence);
 	else
