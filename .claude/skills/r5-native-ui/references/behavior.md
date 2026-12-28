@@ -43,7 +43,8 @@ program's own menus, Help. Leave out what does not apply.
   there, with Cancel on Escape: `SetShortcut(index, B_ESCAPE)`. An answer that
   destroys something is never the default. Several older alerts in R5 have Cancel
   first and the destructive answer last; do not copy those.
-- Use `Go(new BInvoker(...))`. `Go()` without an invoker blocks its thread.
+- Use `Go(BInvoker*)`. `Go()` without an invoker blocks its thread. The alert
+  does not delete the invoker: make it a member of the window.
 - No alert for success or for information, none at launch, and never two at once.
   Show it in the window, or send a `BNotification` when the window may be hidden.
 
@@ -82,6 +83,9 @@ After the save the window gets `B_QUIT_REQUESTED` again.
 - Settings go in `find_directory(B_USER_SETTINGS_DIRECTORY)`, written with
   `r5_replace_file()` so that a crash leaves no half file. Never hardcode a home
   folder.
+- A file the person saves can go to a USB stick with FAT, which has no
+  attributes. Use `r5_replace_file_typed()`, and treat a failure of any other
+  attribute as no error.
 - Restore the window's frame, and bring the window onto the screen that is there
   now with `MoveOnScreen(B_MOVE_IF_PARTIALLY_OFFSCREEN)`, also for a window placed
   beside another.
@@ -94,7 +98,7 @@ After the save the window gets `B_QUIT_REQUESTED` again.
 | --- | --- |
 | `B_COLORS_UPDATED` | make colored glyphs again, also with `r5_button_set_glyph()`; ask the corner radius again |
 | `B_FONTS_UPDATED` | set again every size you computed from the font |
-| `B_SCREEN_CHANGED` | make kept icons again: the scale may be another |
+| `B_SCREEN_CHANGED` | make kept icons again: the scale may be another. A window gets this through its hook `ScreenChanged()`, not in `MessageReceived()` |
 
 `ui_color()` in `Draw()` and `SetViewUIColor()` follow by themselves.
 
@@ -114,6 +118,9 @@ in `distro/desktop/src/kits/interface`.
 - **`SetSizeLimits()` does not last** in a window with `B_AUTO_UPDATE_SIZE_LIMITS`:
   each layout sets the limits again from the views. Give the view that matters an
   explicit minimum size, from the font.
+- **An explicit minimum replaces what the contents ask for.** Too small a number
+  cuts them off without a warning, for example in another language. Ask
+  `MinSize()` first and take the larger of the two.
 - **A `BTextView` without word wrap is as wide as its longest line, at least.** A
   `BScrollView` passes that on, and in a `BTabView` it makes every tab too wide:
   buttons and scroll bars at the right fall outside the window. Give the scroll

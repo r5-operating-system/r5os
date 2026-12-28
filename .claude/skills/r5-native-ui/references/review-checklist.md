@@ -63,6 +63,7 @@ log line. Name what was not looked at.
 - [ ] The smallest size, a large size, and small again. Every tab, with the longest
       real data: the right edge of each box and list shows.
 - [ ] Dutch, German and French: nothing cut off.
+- [ ] A program that saves files: save on a FAT stick, twice under one name.
 - [ ] The accent button and the button beside it are equally high. Zoom in.
 - [ ] At a display scale above 100 %: icons sharp, nothing cut off.
 - [ ] Settings: the page fits 1030 by 610 at font size 12, Revert and Defaults
