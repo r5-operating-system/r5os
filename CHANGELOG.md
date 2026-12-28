@@ -12,6 +12,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-28 - Media - Routing shows every cable once (#6361)
+
+**Problem ([#6361](https://github.com/r5-operating-system/r5os/issues/6361)).** With the Routing page of Media open, a program that started to play could get two outputs and two cables to the Audio Mixer, while there was one.
+
+**What changed.** A program that starts to play gives two messages, a new node and a new connection. When the node manager had seen both before the page handled the first, `_addMissingWires()` added the cable and the second message added it again. `MediaRoutingView::_addWireFor()` now looks whether the page has the cable.
+
+**Tested.** Not yet in R5.
+
 ## 2026-12-28 - Appsolutely: TowerUp 1.7
 
 **What changed.** TowerUp 1.7 takes the place of 1.1 (owner, 28 Dec 2026; r5-apps, pull request 15). It has everything of 1.5 and 1.6, which were not released on their own. New in 1.7: builders put up a room, with a scaffold, and with a crane near the top of a building. Until they are done the room is closed and brings in nothing. Undo and Redo are in the wide bar, and Follow is a button. The store has a new picture and a new text, and What's new tells about the game (build 10124). A tower that 1.7 saved does not open in an older version.
