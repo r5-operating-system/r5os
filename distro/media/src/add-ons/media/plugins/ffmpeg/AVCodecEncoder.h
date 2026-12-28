@@ -124,6 +124,9 @@ private:
 			SwrContext*			fResampleContext;
 
 			bigtime_t			fLastDecodeTime;
+			bigtime_t			fRestartTime;
+									// all up to here was written before the
+									// codec started again
 			bool				fDrained;
 				// Flush() took the last packet of the codec
 // SPDX-SnippetEnd

@@ -38,7 +38,8 @@ const EncoderDescription gEncoderTable[] = {
 	{{"", "pcm", 0, 0}, 1},
 	{{"", "mjpeg", 0, AV_CODEC_ID_MJPEG}, 5},
 	{{"", "mpeg1video", 0, AV_CODEC_ID_MPEG1VIDEO}, 10},
-	{{"", "mpeg2video", 0, AV_CODEC_ID_MPEG2VIDEO}, 15}
+	{{"", "mpeg2video", 0, AV_CODEC_ID_MPEG2VIDEO}, 15},
+	{{"", "mpeg4", 0, AV_CODEC_ID_MPEG4}, 10}
 };
 const size_t gEncoderCount = sizeof(gEncoderTable) / sizeof(gEncoderTable[0]);
 
@@ -136,6 +137,7 @@ public:
 	Writer*	writer = NULL;
 	void*	cookie = NULL;
 	int		lost = 0;
+	int		chunks = 0;
 };
 
 
@@ -143,6 +145,9 @@ status_t
 Encoder::WriteChunk(const void* chunk, size_t size, media_encode_info* info)
 {
 	SavingEncoder* encoder = static_cast<SavingEncoder*>(this);
+	encoder->chunks++;
+	if (encoder->writer == NULL)
+		return B_OK;
 	status_t status = encoder->writer->WriteChunk(encoder->cookie, chunk, size, info);
 	encoder->lost += status != B_OK;
 	return status;
@@ -340,6 +345,11 @@ public:
 	AVPacket*			packet = av_packet_alloc();
 	media_format		format;
 	bool				empty = false;
+	bool				oneByOne = false;
+		// one chunk and then the end, as BMediaBufferDecoder
+	bool				given = false;
+	bool				ended = false;
+	bool				withoutTimes = false;
 };
 
 
@@ -350,8 +360,13 @@ Decoder::GetNextChunk(const void** _chunk, size_t* _size, media_header* header)
 	ReadingDecoder* decoder = static_cast<ReadingDecoder*>(this);
 	AVPacket* packet = decoder->packet;
 	av_packet_unref(packet);
-	if (decoder->empty || av_read_frame(decoder->context, packet) < 0)
+	if (decoder->oneByOne && decoder->given)
 		return B_LAST_BUFFER_ERROR;
+	decoder->given = true;
+	if (decoder->empty || av_read_frame(decoder->context, packet) < 0) {
+		decoder->ended = true;
+		return B_LAST_BUFFER_ERROR;
+	}
 
 	const AVRational microseconds = av_make_q(1, 1000000);
 	*header = {};
@@ -361,6 +376,8 @@ Decoder::GetNextChunk(const void** _chunk, size_t* _size, media_header* header)
 		: av_rescale_q(packet->pts, decoder->stream->time_base, microseconds);
 	data->dts = packet->dts == AV_NOPTS_VALUE ? AV_NOPTS_VALUE
 		: av_rescale_q(packet->dts, decoder->stream->time_base, microseconds);
+	if (decoder->withoutTimes)
+		data->pts = data->dts = AV_NOPTS_VALUE;
 	data->flags = packet->flags;
 	header->start_time = data->pts;
 	*_chunk = packet->data;
@@ -468,7 +485,8 @@ test_pictures(const char* container, const char* codec, float rate, bool pause)
 		media_format format = {};
 		check(decoder.NegotiateOutputFormat(&format) == B_OK, now + ": the format");
 		check(decoder.NegotiateOutputFormat(&format) == B_OK, now + ": the format, again");
-		check(fabs(format.u.raw_video.field_rate - rate) < 0.01, now + ": the rate is "
+		// FFmpeg guesses 120 for a file with 119.88
+		check(fabs(format.u.raw_video.field_rate - rate) < (rate > 100 ? 0.3 : 0.01), now + ": the rate is "
 			+ std::to_string(format.u.raw_video.field_rate));
 
 		std::vector<uint8> picture(format.u.raw_video.display.bytes_per_row * kHeight);
@@ -491,6 +509,143 @@ test_pictures(const char* container, const char* codec, float rate, bool pause)
 		printf("%s: %d of %d pictures, %d wrong, %d with a wrong time\n", now.c_str(), count,
 			kPictures, wrong, late);
 		check(count == kPictures && wrong == 0 && late == 0, now);
+	}
+}
+
+
+/*!	Chunks that come one by one, each with an end after it, as
+	BMediaBufferDecoder gives them. A program must get the same as from a track.
+*/
+static void
+test_one_by_one(const char* container, const char* codec, media_format input)
+{
+	const bool isSound = input.type == B_MEDIA_RAW_AUDIO;
+	std::string name = std::string("one by one, ") + codec;
+	MemoryFile file;
+	save(file, container, codec, input, isSound ? 96777 : kPictures, false, name);
+	for (int threads : {1, 8}) {
+		gHostThreads = threads;
+		std::vector<uint8> result[2];
+		for (bool oneByOne : {false, true}) {
+			ReadingDecoder decoder(file);
+			decoder.oneByOne = oneByOne;
+			media_format format = {};
+			while (decoder.NegotiateOutputFormat(&format) != B_OK) {
+				if (!oneByOne || decoder.ended) {
+					check(false, name + ": the format");
+					return;
+				}
+				decoder.given = false;
+			}
+			const size_t frameSize = isSound ? kChannels * (format.u.raw_audio.format
+					& media_raw_audio_format::B_AUDIO_SIZE_MASK) : kWidth * kHeight * 4;
+			std::vector<uint8> buffer(isSound ? format.u.raw_audio.buffer_size : frameSize);
+			while (true) {
+				int64 count = 0;
+				media_header header = {};
+				if (decoder.Decode(buffer.data(), &count, &header, NULL) == B_OK) {
+					result[oneByOne].insert(result[oneByOne].end(), buffer.begin(),
+						buffer.begin() + count * frameSize);
+					continue;
+				}
+				// the next DecodeBuffer(), until the file has no more
+				if (!oneByOne || decoder.ended)
+					break;
+				decoder.given = false;
+			}
+		}
+		printf("%s, %d threads: %zu of %zu bytes\n", name.c_str(), threads, result[1].size(),
+			result[0].size());
+		check(result[0] == result[1], name + ": not the same as from a track");
+	}
+}
+
+
+/*!	A track after another one, of a larger format. */
+static void
+test_other_track()
+{
+	MemoryFile file;
+	save(file, "matroska", "mjpeg", picture_format(25), 10, false, "small track");
+	ReadingDecoder decoder(file);
+	media_format format = {};
+	check(decoder.NegotiateOutputFormat(&format) == B_OK, "small track: the format");
+
+	media_format large = picture_format(25);
+	large.u.raw_video.display = {B_RGB32, 4 * kWidth, 4 * kHeight, 16 * kWidth};
+	SavingEncoder encoder(encoder_named("mjpeg"));
+	MemoryFile second;
+	AVFormatWriter writer;
+	writer.fTarget = &second;
+	media_file_format fileFormat = {};
+	strcpy(fileFormat.short_name, "matroska");
+	writer.Init(&fileFormat);
+	encoder.writer = &writer;
+	writer.AllocateCookie(&encoder.cookie, &large, &encoder_named("mjpeg").codec_info);
+	encoder.SetUp(&large);
+	writer.CommitHeader();
+	std::vector<uint8> picture(16 * kWidth * 4 * kHeight, 100);
+	media_encode_info info;
+	encoder.Encode(picture.data(), 1, &info);
+	encoder.Flush();
+	writer.Close();
+	writer.FreeCookie(encoder.cookie);
+
+	ReadingDecoder other(second);
+	std::swap(decoder.context, other.context);
+	std::swap(decoder.stream, other.stream);
+	check(decoder.Setup(&other.format, NULL, 0) == B_OK, "large track: Setup()");
+	check(decoder.NegotiateOutputFormat(&format) == B_OK, "large track: the format");
+	int64 count = 0;
+	media_header header = {};
+	check(decoder.Decode(picture.data(), &count, &header, NULL) == B_OK
+		&& header.size_used == picture.size() && abs(picture[picture.size() / 2] - 100) < 4,
+		"large track: the picture");
+}
+
+
+/*!	Hours into a recording the time still tells two packets apart. */
+static void
+test_long_recording(float rate, int frames)
+{
+	SavingEncoder encoder(encoder_named("pcm"));
+	media_format format = sound_format(rate, kShort);
+	check(encoder.SetUp(&format) == B_OK, "long recording: the encoder");
+	encoder.fFramesWritten = (int64)rate * 3600 * 24;
+	std::vector<uint8> sound = make_sound(format, 0, frames);
+	for (int i = 0; i < 1000; i++) {
+		media_encode_info info;
+		check(encoder.Encode(sound.data(), frames, &info) == B_OK, "long recording: Encode()");
+	}
+	printf("a day at %g: %d of 1000 packets\n", rate, encoder.chunks);
+	check(encoder.chunks == 1000, "long recording: packets are missing");
+}
+
+
+/*!	After a seek, pictures without a time go on from where the seek went. */
+static void
+test_seek_without_times()
+{
+	MemoryFile file;
+	save(file, "matroska", "mjpeg", picture_format(25), kPictures, false, "without times");
+	ReadingDecoder decoder(file);
+	decoder.withoutTimes = true;
+	media_format format = {};
+	check(decoder.NegotiateOutputFormat(&format) == B_OK, "without times: the format");
+	std::vector<uint8> picture(kWidth * kHeight * 4);
+	for (bigtime_t start : {0, 800000, 200000}) {
+		if (start > 0) {
+			av_seek_frame(decoder.context, 0, start / 1000, AVSEEK_FLAG_BACKWARD);
+			decoder.SeekedTo(start / 40000, start);
+		}
+		for (int i = 0; i < 3; i++) {
+			int64 count;
+			media_header header = {};
+			check(decoder.Decode(picture.data(), &count, &header, NULL) == B_OK
+				&& header.start_time == start + i * 40000, "without times: picture "
+				+ std::to_string(i) + " after " + std::to_string(start) + " has "
+				+ std::to_string(header.start_time));
+		}
 	}
 }
 
@@ -535,6 +690,7 @@ main()
 			test_pictures("avi", "mjpeg", rate, pause);
 			test_pictures("matroska", "mjpeg", rate, pause);
 			test_pictures("matroska", "mpeg1video", rate, pause);
+			test_pictures("matroska", "mpeg4", rate, pause);
 			test_pictures("matroska", "mpeg2video", rate, pause);
 			test_pictures("mpeg", "mpeg2video", rate, pause);
 			test_pictures("mpeg", "mpeg1video", rate, pause);
@@ -542,6 +698,18 @@ main()
 	}
 	test_pictures("avi", "mjpeg", 0.5f, false);
 	test_pictures("avi", "mjpeg", 12.5f, false);
+	test_pictures("avi", "mpeg4", 119.88f, false);
+	test_pictures("avi", "mpeg4", 239.76f, false);
+	test_pictures("avi", "mpeg4", 59.94f, false);
+	test_one_by_one("wav", "pcm", sound_format(44100, kFloat));
+	test_one_by_one("matroska", "flac", sound_format(48000, kShort));
+	test_one_by_one("matroska", "aac", sound_format(44100, kFloat));
+	test_one_by_one("matroska", "ac3", sound_format(48000, kFloat));
+	test_one_by_one("matroska", "mjpeg", picture_format(25));
+	test_other_track();
+	test_long_recording(44100, 1);
+	test_long_recording(48000, 16);
+	test_seek_without_times();
 	test_empty("matroska", "flac", sound_format(48000, kShort));
 	test_empty("matroska", "mjpeg", picture_format(25));
 

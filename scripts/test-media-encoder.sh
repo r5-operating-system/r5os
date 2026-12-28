@@ -5,9 +5,10 @@
 # The FFmpeg add-on of the Media Kit on the host: the encoder with a buffer of
 # 3 MiB in one call (test-media-encoder.cpp), files that are saved and read
 # back (test-media-file.cpp), and video on the graphics card that goes on with
-# the processor (test-media-video.cpp; arguments are for this one). It needs an FFmpeg for the host, version 6 or 8,
-# with the encoders aac, ac3, flac, pcm_f32le, pcm_s16le, mjpeg, mpeg1video and
-# mpeg2video. FFMPEG names the folder it is installed in; without it pkg-config
+# the processor (test-media-video.cpp; arguments are for this one). It needs an
+# FFmpeg for the host, version 6 or 8, with the encoders aac, ac3, flac,
+# pcm_f32le, pcm_s16le, mjpeg, mpeg1video, mpeg2video and mpeg4. FFMPEG names
+# the folder it is installed in; without it pkg-config
 # finds the one of the computer. HAIKU names a Haiku tree, for Utilities.h.
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -41,7 +42,8 @@ build() {
 	local test=$1
 	shift
 	# shellcheck disable=SC2086
-	g++ -std=c++17 -g -Wall -Wno-multichar -Werror -D__STDC_CONSTANT_MACROS \
+	# the tests start a counter high and look at what is private
+	g++ -std=c++17 -g -fno-access-control -Wall -Wno-multichar -Werror -D__STDC_CONSTANT_MACROS \
 		-fsanitize=address,undefined "${flags[@]}" -o "$dir/$test" \
 		"$ROOT/scripts/$test.cpp" "$@" $libs
 }

@@ -60,6 +60,7 @@ AVCodecEncoder::AVCodecEncoder(uint32 codecID, int bitRateScale)
 	fInputSampleFormat = AV_SAMPLE_FMT_NONE;
 	fResampleContext = NULL;
 	fLastDecodeTime = INT64_MIN;
+	fRestartTime = INT64_MIN;
 	fDrained = false;
 // SPDX-SnippetEnd
 
@@ -165,6 +166,7 @@ AVCodecEncoder::SetUp(const media_format* inputFormat)
 // SPDX-License-Identifier: MIT
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	fLastDecodeTime = INT64_MIN;
+	fRestartTime = INT64_MIN;
 // SPDX-SnippetEnd
 
 	return _Setup();
@@ -267,6 +269,7 @@ AVCodecEncoder::Encode(const void* buffer, int64 frameCount,
 			return status;
 		fCodecInitStatus = CODEC_INIT_NEEDED;
 		fDrained = false;
+		fRestartTime = fLastDecodeTime;
 	}
 // SPDX-SnippetEnd
 
@@ -345,8 +348,11 @@ video_frame_rate(const media_format& format)
 	const int whole = (int)ceil(rate - 0.0001);
 	if (fabs(rate - whole) < 0.0001)
 		return av_make_q(whole, 1);
-	if (fabs(rate - whole * 1000.0 / 1001) < 0.005)
+	// MPEG-4 has 16 bits for the first number, so not for 119.88
+	if (whole * 1000 <= UINT16_MAX
+		&& fabs(rate - whole * 1000.0 / 1001) < 0.005) {
 		return av_make_q(whole * 1000, 1001);
+	}
 	return av_d2q(rate, UINT16_MAX);
 }
 
@@ -497,7 +503,7 @@ AVCodecEncoder::_WritePackets(media_encode_info* info)
 		// A codec that starts again after Flush() repeats a little sound to
 		// warm up. The file has that already.
 		bool repeated = fInputFormat.type == B_MEDIA_RAW_AUDIO
-			&& decodeTime <= fLastDecodeTime;
+			&& decodeTime <= fRestartTime;
 		if (packet->size > 0 && !repeated) {
 			info->start_time = av_rescale_q(packet->pts, fCodecContext->time_base,
 				microseconds);
@@ -927,8 +933,13 @@ AVCodecEncoder::_EncodeAudio(const uint8* buffer, size_t bufferSize,
 		}
 
 		/* Set the presentation time of the frame */
-		fFrame->pts = (bigtime_t)(fFramesWritten * 1000000LL
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// A float has too few digits for more than a few minutes.
+		fFrame->pts = (bigtime_t)(fFramesWritten * 1000000.0
 			/ fInputFormat.u.raw_audio.frame_rate);
+// SPDX-SnippetEnd
 		fFramesWritten += fFrame->nb_samples;
 	}
 

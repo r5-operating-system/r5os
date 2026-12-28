@@ -97,7 +97,7 @@ Window::Window(const BRect& frame, const char *name,
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 	fDrawableWarned(false),
-	fCornerRadius(0.0f),
+	fCornerRadii(),
 	fShadowKind(0),
 	fEdgeColor(make_color(0, 0, 0)),
 	fEdgeWidth(0.0f),
@@ -2495,9 +2495,9 @@ Window::_UpdateContentRegion()
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 /*!	The round outline of the window (WindowOutline.h). The decorator's comes
-	first (decorator ABI 2); without one, the radius the program asked for
-	with set_window_corner_radius() rounds the four corners of the window's
-	border rectangle. \a blended: the GPU mode, where the compositor blends
+	first (decorator ABI 2); without one, the radii the program asked for
+	with set_window_corner_radii() round the corners of the window's border
+	rectangle. \a blended: the GPU mode, where the compositor blends
 	the arc; otherwise the arc is stepped.
 */
 void
@@ -2580,36 +2580,70 @@ Window::_OutlineRects(window_outline_rect* rects)
 	::Decorator* decorator = Decorator();
 	if (decorator != NULL)
 		count = decorator->GetOutline(rects, R5_WINDOW_OUTLINE_MAX_RECTS);
-	if (count <= 0 && fCornerRadius > 0.0f) {
+	const float* radii = fCornerRadii;
+	if (count <= 0 && (radii[0] > 0.0f || radii[1] > 0.0f || radii[2] > 0.0f
+			|| radii[3] > 0.0f)) {
 		// the border rectangle, not the footprint's bounding box: a tab
 		// beside it would leave the frame's own corner square (review)
 		BRect frame = fFrame;
 		if (decorator != NULL && decorator->BorderRect().IsValid())
 			frame = decorator->BorderRect();
 		rects[0].rect = frame;
-		rects[0].leftTop = rects[0].rightTop = fCornerRadius;
-		rects[0].leftBottom = rects[0].rightBottom = fCornerRadius;
+		rects[0].leftTop = radii[0];
+		rects[0].rightTop = radii[1];
+		rects[0].leftBottom = radii[2];
+		rects[0].rightBottom = radii[3];
 		count = 1;
 	}
 	return count < 0 ? 0 : count;
 }
 
 
-/*!	A program's own radius for its window (set_window_corner_radius()). The
-	caller has all windows locked and rebuilds the clipping.
+/*!	A program's own radii for its window (set_window_corner_radii()), in the
+	order of window_corner::kind. The caller has all windows locked and
+	rebuilds the clipping.
 */
 void
-Window::SetCornerRadius(float radius)
+Window::SetCornerRadii(const float* radii)
 {
-	if (radius < 0.0f)
-		radius = 0.0f;
-	if (radius > R5_WINDOW_CORNER_MAX_RADIUS)
-		radius = R5_WINDOW_CORNER_MAX_RADIUS;
-	fCornerRadius = radius;
+	for (int32 kind = 0; kind < 4; kind++) {
+		fCornerRadii[kind] = max_c(0.0f,
+			min_c(radii[kind], (float)R5_WINDOW_CORNER_MAX_RADIUS));
+	}
 	// the regions and the views' screen clipping, cut to the old outline,
 	// are made again (external review, 23 Nov 2026: the specks after round
 	// to square, the round top corners of Classic in Safe mode)
 	_DecoratorShapeChanged();
+}
+
+
+/*!	The four corners of the frame that the decorator draws round this window,
+	as large as they are drawn, in the order of window_corner::kind: 0 without
+	a decorator or with a square one. What the program asked for its own
+	window does not count. The caller has the windows locked for reading.
+*/
+void
+Window::GetFrameRadii(float* radii)
+{
+	for (int32 kind = 0; kind < 4; kind++)
+		radii[kind] = 0.0f;
+	::Decorator* decorator = Decorator();
+	if (decorator == NULL)
+		return;
+	window_outline_rect rects[R5_WINDOW_OUTLINE_MAX_RECTS];
+	if (decorator->GetOutline(rects, R5_WINDOW_OUTLINE_MAX_RECTS) <= 0
+		|| !rects[0].rect.IsValid()) {
+		return;
+	}
+	// the frame is the first rectangle; its tabs come after it
+	const float asked[4] = { rects[0].leftTop, rects[0].rightTop,
+		rects[0].leftBottom, rects[0].rightBottom };
+	clipping_rect frame = window_outline_clipping_rect(rects[0].rect);
+	for (int32 kind = 0; kind < 4; kind++) {
+		window_corner corner;
+		if (window_outline_corner(frame, kind, asked[kind], corner))
+			radii[kind] = corner.radius;
+	}
 }
 
 

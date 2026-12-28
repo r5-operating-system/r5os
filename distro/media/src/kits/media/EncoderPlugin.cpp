@@ -10,6 +10,11 @@
 #include <string.h>
 
 #include <MediaFormats.h>
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+#include <binary_compatibility/Global.h>
+// SPDX-SnippetEnd
 
 
 Encoder::Encoder()
@@ -117,7 +122,15 @@ Encoder::Flush()
 }
 
 
+// An encoder built before Flush() has this name in its table.
+extern "C" status_t
+B_IF_GCC_2(_ReservedEncoder1__Q38BPrivate5media7Encoder,
+	_ZN8BPrivate5media7Encoder17_ReservedEncoder1Ev)(Encoder* encoder)
+{
+	return encoder->Encoder::Flush();
+}
 // SPDX-SnippetEnd
+
 
 void Encoder::_ReservedEncoder2() {}
 void Encoder::_ReservedEncoder3() {}

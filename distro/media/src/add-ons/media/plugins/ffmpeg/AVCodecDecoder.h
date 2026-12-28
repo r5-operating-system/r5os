@@ -78,6 +78,7 @@ private:
 // SPDX-License-Identifier: MIT
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			void		_RepeatOutputFormat(media_format* inOutFormat);
+			bool		_HoldsFramesBack() const;
 			bool		_ReceiveHeldFrame(AVFrame* frame);
 			status_t	_FlushOneAudioFrameFromDecoderBuffer();
 
@@ -145,6 +146,8 @@ private:
 			double				fOutputAspect;
 									// of the first picture; the others are
 									// made to fit
+			bigtime_t			fNextPictureTime;
+									// for a picture without a time of its own
 // SPDX-SnippetEnd
 
 			int64				fFrame;

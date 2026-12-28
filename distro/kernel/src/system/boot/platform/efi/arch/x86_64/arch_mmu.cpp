@@ -78,13 +78,19 @@ is_edk2_firmware()
 	if (kSystemTable == NULL || kSystemTable->FirmwareVendor == NULL)
 		return false;
 
-	static const char16_t kEdk2Vendor[] = u"EDK II";
+	// The name can stand anywhere: Linux distributions put their own before it
+	// ("Ubuntu distribution of EDK II").
+	static const char16_t kEdk2Name[] = u"EDK II";
+	static const size_t kNameLength = sizeof(kEdk2Name) / sizeof(kEdk2Name[0]) - 1;
 	const char16_t* vendor = kSystemTable->FirmwareVendor;
-	for (size_t i = 0; i < sizeof(kEdk2Vendor) / sizeof(kEdk2Vendor[0]); i++) {
-		if (vendor[i] != kEdk2Vendor[i])
-			return false;
+	for (; *vendor != 0; vendor++) {
+		size_t i = 0;
+		while (i < kNameLength && vendor[i] == kEdk2Name[i])
+			i++;
+		if (i == kNameLength)
+			return true;
 	}
-	return true;
+	return false;
 }
 
 
