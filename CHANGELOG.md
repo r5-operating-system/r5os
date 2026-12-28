@@ -44,6 +44,22 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Tested on the host** with the real `r5_gpu_core.cpp`: the mark names the drawing and not a video job after it, a file that only decodes has no mark, and app_server's reader needs one wait. The file compiles with the R5 cross compiler. **Not tested:** in R5 or on a graphics card.
 
+## 2026-12-28 - Settings: the list marks Users and accounts
+
+**Problem ([#6356](https://github.com/r5-operating-system/r5os/issues/6356)).** With the page Users and accounts open, the list marked its category Accounts. Both had the id `accounts`, and `BSidebar::SelectId()` takes the first one.
+
+**What changed.** The row of a category has the id `category:<id>` in the list. The ids of the pages and categories themselves stay as they are, so `--page accounts` works as before.
+
+**Tested.** In QEMU, test image b117: opened from Home, from the list and with `--page accounts`. The row Users and accounts is marked each time.
+
+## 2026-12-28 - Deskbar: a program is not listed twice after a theme change
+
+**Problem ([#6354](https://github.com/r5-operating-system/r5os/issues/6354)).** A program that started right after a theme change could have two items in the Deskbar. After such a change the bar builds its items again from the list of `TBarApp`. That list had the new program already, and the `B_SOME_APP_LAUNCHED` for it was still waiting, so the bar added it once more.
+
+**What changed.** `TExpandoMenuBar` leaves out a program that has an item already, and frees what came with the message.
+
+**Tested.** In QEMU, test image b117: the same ten changes of the mode with a start of Patience at once. The Deskbar never listed a program twice; build 115 did.
+
 ## 2026-12-28 - Media: nothing of the last page stays beside the level meters
 
 **Problem ([#6352](https://github.com/r5-operating-system/r5os/issues/6352)).** In Media, bits of the page Audio Devices stayed on the screen beside the meters of the Mixer, between the numbers of the scale. `PeakView` has a transparent background and did not fill the part with the numbers.
