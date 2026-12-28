@@ -158,6 +158,7 @@ private:
 			void				_RunDeferredRepairs();
 			status_t			_FixName(const name_fix& fix);
 			void				_AddMissingEntries(index_check* check);
+			void				_ReplaceChangedEntries(index_check* check);
 			status_t			_MarkIndexForRebuild(const char* name,
 									block_run run, bool unusable = false);
 			bool				_VisitUnusableIndex(ino_t id,
