@@ -412,49 +412,44 @@ Volume::ClusterToBlock(cluster_t cluster, fsblock_t &block)
 }
 
 
-cluster_t
-Volume::NextCluster(cluster_t _cluster)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// The checks of the FAT length and of the next cluster are from RenkuOS
+// 35f5845182.
+/*!	\a _next is a cluster of this volume, or EXFAT_CLUSTER_END. B_BAD_DATA is a
+	damaged chain; another error only says that the FAT cannot be read now.
+*/
+status_t
+Volume::NextCluster(cluster_t _cluster, cluster_t& _next)
 {
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-	// SPDX-License-Identifier: MIT
 	if (_cluster < EXFAT_FIRST_DATA_CLUSTER
 		|| (_cluster - EXFAT_FIRST_DATA_CLUSTER) >= SuperBlock().ClusterCount())
-		return 0;
-	// SPDX-SnippetEnd
+		return B_BAD_DATA;
 	uint32 clusterPerBlock = fBlockSize / sizeof(cluster_t);
 	CachedBlock block(this);
 	fsblock_t blockNum = SuperBlock().FirstFatBlock()
 		+ _cluster / clusterPerBlock;
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
-	// SPDX-License-Identifier: MIT
-	// Ported from RenkuOS 35f5845182.
 	if (blockNum >= (uint64)SuperBlock().FirstFatBlock() + SuperBlock().FatLength())
-		return 0;
-	// SPDX-SnippetEnd
+		return B_BAD_DATA;
 	cluster_t *cluster = (cluster_t *)block.SetTo(blockNum);
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-	// SPDX-License-Identifier: MIT
 	if (cluster == NULL)
-		return 0;
-	// SPDX-SnippetEnd
+		return block.Status();
 	cluster += _cluster % clusterPerBlock;
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
-	// SPDX-License-Identifier: MIT
-	// Ported from RenkuOS 35f5845182.
 	cluster_t next = B_LENDIAN_TO_HOST_INT32(*cluster);
 	TRACE("Volume::NextCluster() cluster %" B_PRIu32 " next %" B_PRIu32 "\n",
 		_cluster, next);
-	if (next != EXFAT_CLUSTER_END
-		&& (next < EXFAT_FIRST_DATA_CLUSTER
-			|| (next - EXFAT_FIRST_DATA_CLUSTER) >= SuperBlock().ClusterCount()))
-		return 0;
-	return next;
-	// SPDX-SnippetEnd
+	if (next >= EXFAT_CLUSTER_RESERVED)
+		next = EXFAT_CLUSTER_END;
+	else if (next < EXFAT_FIRST_DATA_CLUSTER
+		|| (next - EXFAT_FIRST_DATA_CLUSTER) >= SuperBlock().ClusterCount())
+		return B_BAD_DATA;
+	_next = next;
+	return B_OK;
 }
+// SPDX-SnippetEnd
 
 
 Inode*
@@ -592,10 +587,11 @@ exfat_store_read(void* cookie, uint64 block, void* buffer, uint32 blocks)
 		return B_BAD_DATA;
 	uint8* out = (uint8*)buffer;
 	for (uint32 index = 0; index < blocks; index++) {
-		const void* data = block_cache_get(volume->BlockCache(),
-			(off_t)(block + index));
-		if (data == NULL)
-			return B_IO_ERROR;
+		const void* data;
+		status_t status = exfat_block_status(block_cache_get_etc(
+			volume->BlockCache(), (off_t)(block + index), &data));
+		if (status != B_OK)
+			return status;
 		memcpy(out, data, volume->BlockSize());
 		block_cache_put(volume->BlockCache(), (off_t)(block + index));
 		out += volume->BlockSize();
@@ -614,10 +610,11 @@ exfat_store_write(void* cookie, uint64 block, const void* buffer, uint32 blocks)
 		return B_BAD_DATA;
 	const uint8* in = (const uint8*)buffer;
 	for (uint32 index = 0; index < blocks; index++) {
-		void* data = block_cache_get_writable(volume->BlockCache(),
-			(off_t)(block + index), -1);
-		if (data == NULL)
-			return B_IO_ERROR;
+		void* data;
+		status_t status = exfat_block_status(block_cache_get_writable_etc(
+			volume->BlockCache(), (off_t)(block + index), -1, &data));
+		if (status != B_OK)
+			return status;
 		memcpy(data, in, volume->BlockSize());
 		block_cache_set_dirty(volume->BlockCache(), (off_t)(block + index),
 			true, -1);
@@ -932,22 +929,43 @@ Volume::MarkReadOnly()
 }
 
 
-uint64
-Volume::ChainBytes(cluster_t start)
+/*!	For damage that was found on the disk. The disk itself still works, so what
+	was changed before goes to it first: an unmount drops what a read-only volume
+	has in the block cache.
+*/
+void
+Volume::StopWriting()
 {
-	uint64 bytes = 0;
+	if (!IsReadOnly() && fDisk.can_write)
+		block_cache_sync(fBlockCache);
+	MarkReadOnly();
+}
+
+
+/*!	The length of the root folder, which has no entry of its own. When its chain
+	is damaged or cannot be read, the part before that is still shown, but the
+	volume is read-only: a new file at that end would cut off the rest.
+*/
+status_t
+Volume::ChainBytes(cluster_t start, uint64& _bytes)
+{
+	_bytes = 0;
 	cluster_t cluster = start;
-	uint32 guard = SuperBlock().ClusterCount() + 2;
-	while (guard > 0) {
-		guard--;
-		if (cluster < 2 || cluster >= 0xfffffff8)
+	status_t status = B_BAD_DATA;
+	for (uint32 count = 0; count < SuperBlock().ClusterCount(); count++) {
+		_bytes += ClusterSize();
+		status = NextCluster(cluster, cluster);
+		if (status != B_OK || cluster == EXFAT_CLUSTER_END)
 			break;
-		bytes += ClusterSize();
-		cluster_t next = NextCluster(cluster);
-		if (next < 2 || next >= 0xfffffff8 || next == cluster)
-			break;
-		cluster = next;
+		status = B_BAD_DATA;
 	}
-	return bytes;
+	if (status == B_NO_MEMORY)
+		return status;
+	if (status != B_OK && !IsReadOnly()) {
+		dprintf("exfat: the root folder has no end (%s), read-only\n",
+			strerror(status));
+		MarkReadOnly();
+	}
+	return B_OK;
 }
 // SPDX-SnippetEnd
