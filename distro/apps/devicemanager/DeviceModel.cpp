@@ -796,9 +796,13 @@ DeviceModel::_Classify(DeviceRecord* record)
 	// Location, in words.
 	BString pciBus = record->RawValue(B_PCI_DEVICE_BUS);
 	if (dynamic_cast<DevicePCI*>(device) != NULL && !pciBus.IsEmpty()) {
-		record->location.SetToFormat(B_TRANSLATE("PCI bus %s, device %s, function %s"),
-			pciBus.String(), record->RawValue(B_PCI_DEVICE_DEVICE).String(),
-			record->RawValue(B_PCI_DEVICE_FUNCTION).String());
+		record->location = B_TRANSLATE(
+			"PCI bus %bus%, device %device%, function %function%");
+		record->location.ReplaceFirst("%bus%", pciBus);
+		record->location.ReplaceFirst("%device%",
+			record->RawValue(B_PCI_DEVICE_DEVICE));
+		record->location.ReplaceFirst("%function%",
+			record->RawValue(B_PCI_DEVICE_FUNCTION));
 	} else if (!record->RawValue("acpi/path").IsEmpty()) {
 		record->location = record->RawValue("acpi/path");
 	} else if (record->parent != NULL) {

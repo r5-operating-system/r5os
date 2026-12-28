@@ -13,23 +13,26 @@
 #include <Bitmap.h>
 #include <Button.h>
 #include <Catalog.h>
+#include <DataIO.h>
 #include <File.h>
 #include <FilePanel.h>
 #include <FindDirectory.h>
+#include <Invoker.h>
 #include <LayoutBuilder.h>
 #include <Menu.h>
 #include <MenuBar.h>
 #include <MenuItem.h>
 #include <MessageRunner.h>
-#include <NodeInfo.h>
 #include <NodeMonitor.h>
 #include <OutlineListView.h>
 #include <Path.h>
 #include <R5Icons.h>
-#include <Screen.h>
+#include <R5UI.h>
+#include <ScrollBar.h>
 #include <ScrollView.h>
 #include <SeparatorView.h>
 
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
@@ -47,7 +50,6 @@
 
 
 static const char* kSettingsName = "DeviceManager";
-static const float kIconSide = 16;
 
 
 static BString
@@ -77,8 +79,10 @@ MainWindow::MainWindow()
 	BWindow(BRect(0, 0, 719, 539), B_TRANSLATE_SYSTEM_NAME("Device Manager"),
 		B_DOCUMENT_WINDOW, B_AUTO_UPDATE_SIZE_LIMITS),
 	fTree(NULL),
+	fTreeScroll(NULL),
 	fByConnection(false),
 	fShowHidden(false),
+	fSharpScale(r5_sharp_scale()),
 	fSavePanel(NULL),
 	fReloadRunner(NULL),
 	fPollRunner(NULL),
@@ -117,8 +121,7 @@ MainWindow::MainWindow()
 	action->AddItem(new BMenuItem(B_TRANSLATE("Scan for hardware changes"),
 		new BMessage(kMsgScan), 'R'));
 	action->AddSeparatorItem();
-	action->AddItem(new BMenuItem(
-		B_TRANSLATE("Turned-off drivers" B_UTF8_ELLIPSIS),
+	action->AddItem(new BMenuItem(B_TRANSLATE("Turned-off drivers"),
 		new BMessage(kMsgTurnedOffWindow)));
 	menuBar->AddItem(action);
 
@@ -154,8 +157,9 @@ MainWindow::MainWindow()
 	fTree = new BOutlineListView("devices", B_SINGLE_SELECTION_LIST);
 	fTree->SetSelectionMessage(new BMessage(kMsgSelectionChanged));
 	fTree->SetInvocationMessage(new BMessage(kMsgProperties));
-	BScrollView* scroll = new BScrollView("devices-scroll", fTree, 0, false,
-		true, B_NO_BORDER);
+	fTreeScroll = new BScrollView("devices-scroll", fTree, 0, false, true,
+		B_NO_BORDER);
+	_FitList();
 
 	BLayoutBuilder::Group<>(this, B_VERTICAL, 0)
 		.Add(menuBar)
@@ -167,13 +171,13 @@ MainWindow::MainWindow()
 			.AddGlue()
 		.End()
 		.Add(new BSeparatorView(B_HORIZONTAL))
-		.Add(scroll);
+		.Add(fTreeScroll);
 
-	SetSizeLimits(480, B_SIZE_UNLIMITED, 360, B_SIZE_UNLIMITED);
+	UpdateSizeLimits();
 	MoveTo(frame.LeftTop());
 	ResizeTo(frame.Width(), frame.Height());
-	if (!BScreen(this).Frame().Contains(Frame().LeftTop()))
-		CenterOnScreen();
+	MoveOnScreen(B_MOVE_IF_PARTIALLY_OFFSCREEN);
+	fTree->MakeFocus(true);
 
 	// The device manager sends no notifications, and devfs does not report
 	// every plug-in. Compare the node ids every two seconds instead.
@@ -202,6 +206,16 @@ MainWindow::QuitRequested()
 	_SaveSettings();
 	be_app->PostMessage(B_QUIT_REQUESTED);
 	return true;
+}
+
+
+void
+MainWindow::ScreenChanged(BRect frame, color_space mode)
+{
+	// The icons hold a sharp picture for the scale they were made at.
+	if (r5_sharp_scale() != fSharpScale)
+		_RemakeIcons();
+	BWindow::ScreenChanged(frame, mode);
 }
 
 
@@ -264,6 +278,16 @@ MainWindow::MessageReceived(BMessage* message)
 			break;
 		}
 
+		case kMsgTurnOffAnswered:
+		{
+			const char* path = NULL;
+			if (message->GetInt32("which", -1) == 0
+				&& message->FindString("path", &path) == B_OK) {
+				_ToggleDriver(path, false);
+			}
+			break;
+		}
+
 		case kMsgAdminLockChanged:
 			if (fHasPending) {
 				fHasPending = false;
@@ -295,12 +319,12 @@ MainWindow::MessageReceived(BMessage* message)
 		case kMsgViewByType:
 		case kMsgViewByConnection:
 			fByConnection = message->what == kMsgViewByConnection;
-			_Rebuild();
+			_Rebuild(true);
 			break;
 
 		case kMsgShowHidden:
 			fShowHidden = !fShowHidden;
-			_Rebuild();
+			_Rebuild(true);
 			break;
 
 		case kMsgTurnedOffWindow:
@@ -313,6 +337,18 @@ MainWindow::MessageReceived(BMessage* message)
 
 		case B_SAVE_REQUESTED:
 			_SaveReport(message);
+			break;
+
+		case B_COLORS_UPDATED:
+			r5_button_set_glyph(fScanButton, R5_GLYPH_RESTART);
+			BWindow::MessageReceived(message);
+			break;
+
+		case B_FONTS_UPDATED:
+			r5_button_set_glyph(fScanButton, R5_GLYPH_RESTART);
+			_FitList();
+			_RemakeIcons();
+			BWindow::MessageReceived(message);
 			break;
 
 		default:
@@ -377,14 +413,24 @@ MainWindow::_NewItem(const DeviceRecord* record)
 }
 
 
+// showSelection scrolls to the selected row, after the person chose another
+// view. Without it the list stays where it is.
 void
-MainWindow::_Rebuild()
+MainWindow::_Rebuild(bool showSelection)
 {
 	fByTypeItem->SetMarked(!fByConnection);
 	fByConnectionItem->SetMarked(fByConnection);
 	fShowHiddenItem->SetMarked(fShowHidden);
 
-	// Remember what was open and selected.
+	// Remember what was open and selected, and the row at the top.
+	float value = fTree->Bounds().top;
+	BString topKey;
+	float topOffset = 0;
+	int32 topIndex = fTree->IndexOf(BPoint(0, value));
+	if (DeviceItem* item = dynamic_cast<DeviceItem*>(fTree->ItemAt(topIndex))) {
+		topKey = expand_key(item);
+		topOffset = value - fTree->ItemFrame(topIndex).top;
+	}
 	uint32 selectedCookie = 0;
 	int32 selectedGroup = -1;
 	int32 selected = fTree->CurrentSelection();
@@ -408,8 +454,14 @@ MainWindow::_Rebuild()
 		delete (BListItem*)old.ItemAt(i);
 
 	DeviceRecord* root = fModel.Root();
-	if (root == NULL)
+	if (root == NULL) {
+		BStringItem* empty = new BStringItem(
+			B_TRANSLATE("The devices could not be read."));
+		empty->SetEnabled(false);
+		fTree->AddItem(empty);
+		_UpdateActions();
 		return;
+	}
 
 	DeviceItem* top = new DeviceItem(computer_name(), _Icon(DM_GROUP_COMPUTER),
 		false, DM_GROUP_COMPUTER, root->cookie, DM_STATUS_WORKING, false);
@@ -466,11 +518,59 @@ MainWindow::_Rebuild()
 			|| (!item->IsGroup() && selectedCookie != 0
 				&& item->Cookie() == selectedCookie)) {
 			fTree->Select(i);
-			fTree->ScrollToSelection();
 			break;
 		}
 	}
+	if (showSelection)
+		fTree->ScrollToSelection();
+	else
+		_RestorePlace(topKey, topOffset, value);
 	_UpdateActions();
+}
+
+
+// Scrolls back to the row that was at the top, or to the same height when
+// that row is gone.
+void
+MainWindow::_RestorePlace(const BString& topKey, float offset, float value)
+{
+	BScrollBar* bar = fTree->ScrollBar(B_VERTICAL);
+	if (bar == NULL || value <= 0)
+		return;
+	for (int32 i = 0; i < fTree->CountItems(); i++) {
+		DeviceItem* item = dynamic_cast<DeviceItem*>(fTree->ItemAt(i));
+		if (item != NULL && expand_key(item) == topKey) {
+			value = fTree->ItemFrame(i).top + offset;
+			break;
+		}
+	}
+	bar->SetValue(value);
+}
+
+
+// The icons for another font size or another scale of the desktop. The rows
+// use the old ones until they are made again.
+void
+MainWindow::_RemakeIcons()
+{
+	std::map<int32, BBitmap*> old;
+	old.swap(fIcons);
+	fSharpScale = r5_sharp_scale();
+	_Rebuild();
+	for (std::map<int32, BBitmap*>::iterator it = old.begin(); it != old.end();
+			++it) {
+		delete it->second;
+	}
+}
+
+
+// The smallest size of the list. The window takes its limits from it.
+void
+MainWindow::_FitList()
+{
+	float unit = be_plain_font->Size() / 12.0f;
+	fTreeScroll->SetExplicitMinSize(BSize(floorf(480 * unit),
+		floorf(270 * unit)));
 }
 
 
@@ -542,6 +642,7 @@ MainWindow::_OpenProperties(uint32 cookie)
 	BRect frame = Frame();
 	window->MoveTo(frame.left + 40 + 20 * (fPropertiesWindows.size() % 8),
 		frame.top + 40 + 20 * (fPropertiesWindows.size() % 8));
+	window->MoveOnScreen(B_MOVE_IF_PARTIALLY_OFFSCREEN);
 	fPropertiesWindows[cookie] = BMessenger(window);
 	window->Show();
 }
@@ -573,13 +674,21 @@ MainWindow::_RequestToggle(const BString& driverPath, bool enable)
 		BAlert* confirm = new BAlert(B_TRANSLATE("Turn off driver"),
 			B_TRANSLATE("Turning off this driver turns off all devices that "
 				"use it. The change takes effect after a restart."),
-			B_TRANSLATE("Cancel"), B_TRANSLATE("Turn off"), NULL,
+			B_TRANSLATE("Turn off"), B_TRANSLATE("Cancel"), NULL,
 			B_WIDTH_AS_USUAL, B_WARNING_ALERT);
-		confirm->SetShortcut(0, B_ESCAPE);
-		if (confirm->Go() != 1)
-			return;
+		confirm->SetShortcut(1, B_ESCAPE);
+		BMessage* answer = new BMessage(kMsgTurnOffAnswered);
+		answer->AddString("path", driverPath);
+		confirm->Go(new BInvoker(answer, this));
+		return;
 	}
+	_ToggleDriver(driverPath, true);
+}
 
+
+void
+MainWindow::_ToggleDriver(const BString& driverPath, bool enable)
+{
 	if (dm_is_system_driver(driverPath)) {
 		bool administrator = false;
 		bool unlocked = false;
@@ -679,14 +788,8 @@ MainWindow::_SaveReport(BMessage* message)
 
 	BPath path(&directory);
 	path.Append(name);
-	BFile file(path.Path(), B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
-	status_t status = file.InitCheck();
-	if (status == B_OK) {
-		ssize_t written = file.Write(text.String(), text.Length());
-		if (written != text.Length())
-			status = written < 0 ? (status_t)written : B_IO_ERROR;
-		BNodeInfo(&file).SetType("text/plain");
-	}
+	status_t status = r5_replace_file_typed(path.Path(), text.String(),
+		text.Length(), "text/plain");
 	if (status != B_OK) {
 		BString error(B_TRANSLATE("The report could not be saved: %error%"));
 		error.ReplaceFirst("%error%", strerror(status));
@@ -703,9 +806,9 @@ MainWindow::_Icon(int32 group)
 	if (it != fIcons.end())
 		return it->second;
 	BBitmap* icon = r5_mime_icon_bitmap(DeviceModel::GroupIconSignature(group),
-		kIconSide);
+		DeviceItem::IconSide());
 	if (icon == NULL)
-		icon = r5_mime_icon_bitmap(kAppSignature, kIconSide);
+		icon = r5_mime_icon_bitmap(kAppSignature, DeviceItem::IconSide());
 	fIcons[group] = icon;
 	return icon;
 }
@@ -727,10 +830,8 @@ MainWindow::_LoadSettings(BRect& frame)
 		return;
 
 	BRect saved;
-	if (settings.FindRect("frame", &saved) == B_OK && saved.IsValid()
-		&& saved.Width() >= 479 && saved.Height() >= 359) {
+	if (settings.FindRect("frame", &saved) == B_OK && saved.IsValid())
 		frame = saved;
-	}
 	fByConnection = settings.GetBool("by connection", false);
 	fShowHidden = settings.GetBool("show hidden", false);
 }
@@ -748,7 +849,7 @@ MainWindow::_SaveSettings()
 	settings.AddRect("frame", Frame());
 	settings.AddBool("by connection", fByConnection);
 	settings.AddBool("show hidden", fShowHidden);
-	BFile file(path.Path(), B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
-	if (file.InitCheck() == B_OK)
-		settings.Flatten(&file);
+	BMallocIO data;
+	if (settings.Flatten(&data) == B_OK)
+		r5_replace_file(path.Path(), data.Buffer(), data.BufferLength());
 }
