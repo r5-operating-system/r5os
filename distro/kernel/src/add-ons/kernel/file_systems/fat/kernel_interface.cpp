@@ -2284,7 +2284,7 @@ dosfs_rename(fs_volume* volume, fs_vnode* fromDir, const char* fromName, fs_vnod
 
 	// We prefer to write the new entry before removing the old one. If only the case changes, the
 	// old one goes first, or the lookup below would find it instead of room for the new one.
-	direntry oldEntry;
+	direntry oldEntry = {};
 	if (caseChange) {
 		status = r5_read_entry(fromDirFatNode, oldDirOffset, &oldEntry);
 		if (status != B_OK)
