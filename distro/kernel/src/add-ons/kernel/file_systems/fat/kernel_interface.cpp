@@ -1901,6 +1901,21 @@ r5_read_entry(denode* folder, u_long offset, direntry* _entry)
 }
 
 
+/*! Give \a node the attributes and dates of \a entry, but not its name, size or cluster.
+*/
+static void
+r5_set_entry_values(denode* node, const direntry& entry)
+{
+	node->de_Attributes = entry.deAttributes;
+	node->de_CHun = entry.deCHundredth;
+	node->de_CTime = getushort(entry.deCTime);
+	node->de_CDate = getushort(entry.deCDate);
+	node->de_ADate = getushort(entry.deADate);
+	node->de_MTime = getushort(entry.deMTime);
+	node->de_MDate = getushort(entry.deMDate);
+}
+
+
 /*! Choose which of two folders a rename locks first, so that a folder is never locked after one
 	that is below it. pm_checkpath_lock must be held, and neither of the two folders.
 */
@@ -2096,6 +2111,8 @@ dosfs_rename(fs_volume* volume, fs_vnode* fromDir, const char* fromName, fs_vnod
 		fromBsdName.Data(), &fromCluster, &fromOffset, fromStoredName, sizeof(fromStoredName)));
 	if (status == B_FROM_POSIX_ERROR(EJUSTRETURN))
 		status = B_ENTRY_NOT_FOUND;
+	const u_long fromDirOffset = reinterpret_cast<denode*>(fromDirBsdNode->v_data)->de_fndoffset;
+		// of the old entry, until the next lookup
 	// SPDX-SnippetEnd
 	if (status != B_OK) {
 		INFORM("dosfs_rename:  file no longer present\n");
@@ -2120,8 +2137,9 @@ dosfs_rename(fs_volume* volume, fs_vnode* fromDir, const char* fromName, fs_vnod
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	if (fromBsdNode == toBsdNode && twoFolders) {
-		// Only a damaged volume has one folder in two places.
+	if (fromBsdNode == toBsdNode && (twoFolders
+			|| reinterpret_cast<denode*>(toDirBsdNode->v_data)->de_fndoffset != fromDirOffset)) {
+		// Only a damaged volume has one folder in two places, or two entries for it in one place.
 		put_vnode(volume, reinterpret_cast<denode*>(toBsdNode->v_data)->de_inode);
 		RETURN_ERROR(B_FILE_EXISTS);
 	}
@@ -2228,6 +2246,14 @@ dosfs_rename(fs_volume* volume, fs_vnode* fromDir, const char* fromName, fs_vnod
 	// r5_is_folder_above() has already refused a folder above the target.
 	if (doingDirectory && newParent && status != B_OK)
 		RETURN_ERROR(status);
+
+	// Before the target is removed: an error here must not cost that.
+	direntry oldEntry = {};
+	if (caseChange || doingDirectory) {
+		status = r5_read_entry(fromDirFatNode, fromDirOffset, &oldEntry);
+		if (status != B_OK)
+			RETURN_ERROR(status);
+	}
 	// SPDX-SnippetEnd
 
 	if (toFatNode != NULL) {
@@ -2297,11 +2323,7 @@ dosfs_rename(fs_volume* volume, fs_vnode* fromDir, const char* fromName, fs_vnod
 
 	// We prefer to write the new entry before removing the old one. If only the case changes, the
 	// old one goes first, or the lookup below would find it instead of room for the new one.
-	direntry oldEntry = {};
 	if (caseChange) {
-		status = r5_read_entry(fromDirFatNode, oldDirOffset, &oldEntry);
-		if (status != B_OK)
-			RETURN_ERROR(status);
 		status = B_FROM_POSIX_ERROR(removede(fromDirFatNode, fromFatNode));
 		if (status != B_OK) {
 			INFORM("rename removede error:  %" B_PRIu64 "/%" B_PRIu64 ": %s\n",
@@ -2309,6 +2331,14 @@ dosfs_rename(fs_volume* volume, fs_vnode* fromDir, const char* fromName, fs_vnod
 			msdosfs_integrity_error(fatVolume);
 			RETURN_ERROR(status);
 		}
+	}
+
+	// The attributes and dates in the node of a folder are those of its "." entry as well. The new
+	// entry gets the ones of the old entry: another system can have marked only that as hidden.
+	direntry nodeValues = {};
+	if (doingDirectory) {
+		DE_EXTERNALIZE(&nodeValues, fromFatNode);
+		r5_set_entry_values(fromFatNode, oldEntry);
 	}
 
 	bool shortNameOnly = false;
@@ -2333,10 +2363,9 @@ dosfs_rename(fs_volume* volume, fs_vnode* fromDir, const char* fromName, fs_vnod
 			toDirOffset = toDirFatNode->de_fndoffset;
 			// the FAT will be updated if the directory needs to be extended to hold another dirent
 			WriteLocker fatLocker(fatVolume->pm_fatlock.haikuRW);
-			const bool soundBefore = bsdVolume->mnt_integrity_error == 0;
+			toBsdName.Data()->cn_flags &= ~R5_CREATE_BEGAN;
 			status = createde(fromFatNode, toDirFatNode, NULL, toBsdName.Data());
-			// createde() reports damage only once it has begun to write
-			newEntryWritten = status != 0 && soundBefore && bsdVolume->mnt_integrity_error != 0;
+			newEntryWritten = (toBsdName.Data()->cn_flags & R5_CREATE_BEGAN) != 0;
 			if (status != 0 && replaced && !newEntryWritten) {
 				// The folder cannot grow, and the file that was replaced is gone already. Its
 				// place has room for the short name.
@@ -2370,12 +2399,15 @@ dosfs_rename(fs_volume* volume, fs_vnode* fromDir, const char* fromName, fs_vnod
 		}
 		memcpy(fromFatNode->de_Name, oldShortNameArray, SHORTNAME_LENGTH);
 		fromFatNode->de_LowerCase = oldLowerCase;
+		if (doingDirectory)
+			r5_set_entry_values(fromFatNode, nodeValues);
 		RETURN_ERROR(B_FROM_POSIX_ERROR(status));
 	}
 
 	if (doingDirectory) {
 		memcpy(fromFatNode->de_Name, oldShortNameArray, SHORTNAME_LENGTH);
 		fromFatNode->de_LowerCase = oldLowerCase;
+		r5_set_entry_values(fromFatNode, nodeValues);
 	}
 	fromFatNode->de_refcnt++;
 		// offset the decrement that will occur in removede, or did if only the case changes
@@ -3651,8 +3683,9 @@ dosfs_mkdir(fs_volume* volume, fs_vnode* parent, const char* name, int perms)
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	if (status != B_OK) {
-		// After damage, the new entry can be on the disk, and it points to the cluster.
-		if (bsdVolume->mnt_integrity_error == 0) {
+		// Once createde() has begun, the new entry can be on the disk, and
+		// it points to the cluster.
+		if ((bsdName.Data()->cn_flags & R5_CREATE_BEGAN) == 0) {
 			rw_lock_write_lock(&fatVolume->pm_fatlock.haikuRW);
 			clusterfree(fatVolume, newCluster);
 			rw_lock_write_unlock(&fatVolume->pm_fatlock.haikuRW);
