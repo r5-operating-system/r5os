@@ -32,6 +32,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Limits.** An installed program that is not part of the update and needs something the update takes away is not looked at, as before.
 
+## 2026-12-28 - Restart: R5 recognises the OVMF of Linux distributions again
+
+**Problem.** In QEMU a restart could hang on "Restarting…" (#6308). It is the OVMF fault of 22 Nov 2026: OVMF hands out a page as free memory and reads a processor count from it after a restart. R5 keeps that page free, but only when the firmware's vendor was exactly "EDK II". Ubuntu's `ovmf` 2025.11-3ubuntu7.3 says "Ubuntu distribution of EDK II", so R5 did nothing.
+
+**What changed.** `is_edk2_firmware()` in the EFI loader finds "EDK II" anywhere in the vendor. The check on OVMF's memory layout stays, so real computers with an EDK II firmware are not affected.
+
+**Tested.** In QEMU with that OVMF: three resets during the start and one restart from R5, all went on. With the memory filled with random data, the eleven free pages below `0x00814000` were still all zeros, and other low pages were not. The loader's line "efi: reserved ..." cannot be seen: the serial port is off at that moment, and the syslog does not have it either.
+
 ## 2026-12-28 - FAT - no more lost files and hangs when files are saved and renamed
 
 **Problem.** Faults in the FAT driver that lose files on USB sticks and memory cards, or stop everything that uses the disk. All of them are in Haiku's code as well.
