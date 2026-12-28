@@ -12,6 +12,39 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-28 - FAT - no more lost files and hangs when files are saved and renamed
+
+**Problem.** Faults in the FAT driver that lose files on USB sticks and memory cards, or stop everything that uses the disk. All of them are in Haiku's code as well.
+
+- **It could hang ([#5944](https://github.com/r5-operating-system/r5os/issues/5944)).** A rename took the lock of the volume and then waited for a folder. A lookup had the folder and waited for the volume, to read a file that was not in memory yet. After that everything on the disk hung, and the programs could not be stopped.
+- **It could remove another file.** An entry with only a short name, such as `NOTES.TXT`, takes one slot in the folder. Renaming it to `Notes.txt`, or saving another file over it, needs a second slot for the long name. The place of the new entry came from one lookup and the number of slots from another, so the long name was written over the entry before it. In QEMU `PHOTO.JPG` was gone. As the first file in a folder, it took the `..` entry.
+- **A folder lost its name.** The node of a folder has `.` as its short name. When only the case changed, that name was written into the folder above. `bar` renamed to `BAR` could not be found any more. With `foo` renamed to `Foo`, the folder above counted as empty and could be removed with everything in it.
+- **Two programs could undo each other's work in one folder ([#6298](https://github.com/r5-operating-system/r5os/issues/6298)).** The driver changes a copy of a whole cluster of the folder and writes all of it back. When a file was saved while another file in that folder was made, removed or renamed, the last one to write put the old entry of the other file back. In QEMU removed files came back, and one entry pointed to a cluster that was free already.
+- **A wrong error.** Renaming a file that was gone already gave "Unknown Application Error", because an answer meant for the driver itself (`EJUSTRETURN`) came out.
+
+**What changed.**
+
+- One rename runs at a time, with `pm_checkpath_lock` instead of the lock of the volume. It locks the folders from the top of the tree down, as everyone else does. `r5_is_folder_above()` reads the order from the `..` entries on the disk. It replaces `doscheckpath()`, which locked the folders on the way up.
+- `_bwrite()` compares the copy with what was read, and `r5_copy_changes()` copies only the entries that the caller changed. A buffer is twice as large for that.
+- A folder that leaves memory no longer throws its blocks out of the block cache. The entry of an open file could be in there, just written. `mkdir` holds the lock of the FAT when it gives a cluster back.
+- A move of a folder into itself, and a move over a folder that contains the source, are refused before that folder is locked.
+- The new entry goes to the place that the last lookup found, which has room for the long name.
+- A folder gets its real short name in the folder above, and keeps `.` in its own node. `r5_read_entry()` keeps the old entry until the new one is written. If the new one does not fit, the old entry goes back in its own place and the file can still be saved.
+- A rename into a folder that was just removed is refused. The file was lost before.
+- `.` and `..` no longer change which folder a node believes it is in.
+- `unlink`, `rmdir` and the ioctl for the long name let go of the lock before the node.
+
+**Limits.** When the `..` entries above both folders are damaged, a move between them is refused. In a FAT12 or FAT16 root folder that is full, a file saved over one with only a short name keeps that short name, in capitals, because there is no room for the long one. A folder that is renamed can lose its "hidden" flag ([#6300](https://github.com/r5-operating-system/r5os/issues/6300)). Three rare leftovers are in [#6301](https://github.com/r5-operating-system/r5os/issues/6301).
+
+**Tested.** In QEMU (AMD64) on a USB disk of 256 MB, with the old and the new build. Each disk was also read afterwards by a separate checker.
+
+- Nine threads that rename files and folders up, down and into each other, while others look files up, make and remove folders, and sync. Old: all nine stood still at once and could not be stopped. New: 40 seconds on FAT16 and on FAT32, no hang, every file still there, no faults and no lost clusters.
+- Three threads that save files and three that rename, make and remove others in the same folder, 25 seconds. Old: removed files came back, and one file pointed to a free cluster. New: 18,256 saves and 59,010 rounds on FAT16, 8,851 and 141,490 on FAT32, nothing lost and no faults.
+- `NOTES.TXT` to `Notes.txt`, and a file saved over it: `PHOTO.JPG` and `..` stay. `foo` to `Foo` and `bar` to `BAR`: both folders are there after a new mount, with their contents, and the folder above cannot be removed.
+- A full FAT16 root folder: a save over a file works, a change of case that does not fit is refused, and that file can still be saved.
+
+Three independent reviews. Not tested: a FAT12 disk, a real USB stick, and the error paths for a damaged disk.
+
 ## 2026-12-28 - MediaConverter - the start of the sound is no longer missing
 
 **Problem.** Found while testing FFmpeg 8.1 in QEMU, but older: it is Haiku's code.

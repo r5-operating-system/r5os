@@ -102,6 +102,30 @@ bread(struct vnode* vp, daddr_t blkno, int size, struct ucred* cred, struct buf*
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*! Copy into a cached block only what the driver changed in its copy of it.
+	A cluster of a folder holds the entries of many files. Whoever writes the entry of a file has
+	the lock of that file, and not that of the folder. So another thread can have changed another
+	entry since this copy was made, and that change must stay.
+	@param data The copy as the driver left it.
+	@param original The copy as it was read, see allocate_data().
+*/
+static void
+r5_copy_changes(caddr_t block, const caddr_t data, const caddr_t original, size_t size)
+{
+	const size_t kEntrySize = 32;
+		// of a directory entry; each belongs to one file, so it has one owner
+	size_t offset;
+	for (offset = 0; offset < size; offset += kEntrySize) {
+		if (memcmp(data + offset, original + offset, kEntrySize) != 0)
+			memcpy(block + offset, data + offset, kEntrySize);
+	}
+}
+// SPDX-SnippetEnd
+
+
 /*! Added for the Haiku port:  common initial steps for bdwrite, bawrite, and bwrite.
 
 */
@@ -146,7 +170,13 @@ _bwrite(struct buf* buf)
 		uint32 cBlockCount = buf->b_bufsize / cBlockSize;
 		uint32 i;
 		for (i = 0; i < cBlockCount && buf->b_bcpointers[i] != NULL; ++i) {
-			memcpy((caddr_t)buf->b_bcpointers[i], buf->b_data + (i * cBlockSize), cBlockSize);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			const caddr_t data = buf->b_data + i * cBlockSize;
+			r5_copy_changes((caddr_t)buf->b_bcpointers[i], data, data + buf->b_bufsize,
+				cBlockSize);
+			// SPDX-SnippetEnd
 			block_cache_put(blockCache, cachedBlock + i);
 			buf->b_bcpointers[i] = NULL;
 		}
@@ -475,6 +505,12 @@ getblkx(struct vnode* vp, daddr_t blkno, daddr_t dblkno, int size, int slpflag, 
 			memcpy(newBuf->b_data + (i * cBlockSize), (caddr_t)newBuf->b_bcpointers[i],
 				cBlockSize);
 		}
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// what _bwrite() compares with
+		memcpy(newBuf->b_data + newBuf->b_bufsize, newBuf->b_data, newBuf->b_bufsize);
+		// SPDX-SnippetEnd
 	}
 
 	newBuf->b_resid -= size;
@@ -560,7 +596,12 @@ allocate_data(struct buf* buf, int size)
 	if (buf->b_data == NULL) {
 		// Either this is a newly created buf, or we are recycling a buf that
 		// has no memory allocated for b_data.
-		buf->b_data = (caddr_t)calloc(size, sizeof(char));
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// the second half is for the original, see r5_copy_changes()
+		buf->b_data = (caddr_t)calloc(size, 2);
+		// SPDX-SnippetEnd
 		if (buf->b_data == NULL)
 			return B_NO_MEMORY;
 		buf->b_bufsize = size;
@@ -570,7 +611,11 @@ allocate_data(struct buf* buf, int size)
 			bzero(buf->b_data, buf->b_bufsize);
 		} else {
 			free(buf->b_data, 0);
-			buf->b_data = (caddr_t)calloc(size, sizeof(char));
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			buf->b_data = (caddr_t)calloc(size, 2);
+			// SPDX-SnippetEnd
 			if (buf->b_data == NULL)
 				return B_NO_MEMORY;
 			buf->b_bufsize = size;
