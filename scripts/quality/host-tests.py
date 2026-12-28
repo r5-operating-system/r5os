@@ -46,8 +46,10 @@ import functools
 import itertools
 import json
 import multiprocessing
+import multiprocessing.connection
 import os
 import pathlib
+import pickle
 import re
 import resource
 import select
@@ -312,8 +314,6 @@ BFS_SESSIONS = [
 ]
 # A bfs_shell command or step that takes longer than this has hung.
 BFS_TIMEOUT = 300
-# What run_part() needs: the parts, the volume to copy and the environment.
-PARTS: dict = {}
 
 
 class Result:
@@ -2066,21 +2066,30 @@ def check(label: str, test, hint: str):
     return label, run
 
 
-def run_part(job: tuple[int, pathlib.Path]) -> tuple[int, Result]:
-    """One part, in a process of its own (PARTS came along with the fork)."""
-    number, folder = job
-    name, run = PARTS["parts"][number]
+def run_part(name: str, run, folder: pathlib.Path, volume: pathlib.Path,
+        env: dict) -> None:
+    """One part, in a process of its own. The result is in result.pickle."""
     result = Result()
     output = os.open(folder / "output.txt", os.O_WRONLY | os.O_CREAT)
     os.dup2(output, 1)
     os.dup2(output, 2)
     try:
-        shutil.copy2(PARTS["volume"], folder / "volume.img")
-        run(folder, dict(PARTS["env"]), result)
+        shutil.copy2(volume, folder / "volume.img")
+        run(folder, dict(env), result)
     except Exception:
         result.fail(f"{name}: " + traceback.format_exc(), "see the line above")
     sys.stdout.flush()
-    return number, result
+    (folder / "result.pickle").write_bytes(pickle.dumps(result))
+
+
+def part_result(name: str, work: pathlib.Path, exit_code: int) -> Result:
+    try:
+        return pickle.loads((work / "result.pickle").read_bytes())
+    except (OSError, EOFError, pickle.UnpicklingError):
+        said = Result()
+        said.fail(f"{name}: the test itself stopped, exit code {exit_code}",
+            "see the output above")
+        return said
 
 
 def run_side_by_side(parts: list, volume: pathlib.Path, folder: pathlib.Path,
@@ -2089,29 +2098,43 @@ def run_side_by_side(parts: list, volume: pathlib.Path, folder: pathlib.Path,
     and each has a folder of its own with a copy of the volume. The output of a
     part is printed in one piece, and its folder stays when something failed."""
     clean(folder)
-    jobs = []
-    for number, (name, _) in enumerate(parts):
+    waiting = []
+    for number, (name, run) in enumerate(parts):
         words = re.sub(r"\W+", "-", name).strip("-")
         work = folder / f"{number:03}-{words[:60]}"
         work.mkdir(parents=True)
-        jobs.append((number, work))
-    PARTS.update(parts=parts, volume=volume, env=env)
+        waiting.append((number, name, run, work))
     results = {}
-    sys.stdout.flush()
-    # A process per part: a test can change what is global in its module.
-    with multiprocessing.get_context("fork").Pool(workers,
-            maxtasksperchild=1) as pool:
-        for number, said in pool.imap_unordered(run_part, jobs, 1):
+    running = {}
+    # A process per part: a test can change what is global in its module. Only
+    # this thread starts them, while no other thread runs. A Pool starts them
+    # from a thread of its own; a lock that was held at that moment stays
+    # locked in the new process, which then waits for ever.
+    context = multiprocessing.get_context("fork")
+    waiting.reverse()
+    while waiting or running:
+        while waiting and len(running) < workers:
+            number, name, run, work = waiting.pop()
+            sys.stdout.flush()
+            process = context.Process(target=run_part,
+                args=(name, run, work, volume, env))
+            process.start()
+            running[process.sentinel] = (process, number, name, work)
+        for sentinel in multiprocessing.connection.wait(list(running)):
+            process, number, name, work = running.pop(sentinel)
+            process.join()
+            said = part_result(name, work, process.exitcode)
+            process.close()
             results[number] = said
-            work = jobs[number][1]
-            print((work / "output.txt").read_text(errors="replace").rstrip(),
-                flush=True)
+            output = work / "output.txt"
+            if output.exists():
+                print(output.read_text(errors="replace").rstrip(), flush=True)
             if said.failures:
                 said.failures = [f"{failure}\n    -> the files are in {work}"
                     for failure in said.failures]
             else:
                 clean(work)
-    for number, _ in jobs:
+    for number in sorted(results):
         result.passed += results[number].passed
         result.failures += results[number].failures
         result.commands += results[number].commands
