@@ -12,6 +12,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-28 - Restart: R5 recognises the OVMF of Linux distributions again
+
+**Problem.** In QEMU a restart could hang on "Restarting…" (#6308). It is the OVMF fault of 22 Nov 2026: OVMF hands out a page as free memory and reads a processor count from it after a restart. R5 keeps that page free, but only when the firmware's vendor was exactly "EDK II". Ubuntu's `ovmf` 2025.11-3ubuntu7.3 says "Ubuntu distribution of EDK II", so R5 did nothing.
+
+**What changed.** `is_edk2_firmware()` in the EFI loader finds "EDK II" anywhere in the vendor. The check on OVMF's memory layout stays, so real computers with an EDK II firmware are not affected.
+
+**Tested.** In QEMU with that OVMF: three resets during the start and one restart from R5, all went on. With the memory filled with random data, the eleven free pages below `0x00814000` were still all zeros, and other low pages were not. The loader's line "efi: reserved ..." cannot be seen: the serial port is off at that moment, and the syslog does not have it either.
+
 ## 2026-12-28 - Updates - a package that is new comes along when another one needs it
 
 **Problem.** The update service skipped every package that the computer did not have yet. Mesa 26 needs `llvm23_runtime`, which Alpha 1 does not have. An update from Alpha 1 would have brought the new Mesa without that library, and OpenGL and Vulkan would not have started, also not on the processor. Restore R5 and the copy to the recovery partition (`r5_update_install_offline()`) skipped such packages too. Found by reading the code (#6287); no update has been published.
