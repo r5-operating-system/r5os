@@ -20,7 +20,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Found by** the work on TowerUp 1.5.
 
-**Tested.** @@QEMU@@
+**Tested.** In QEMU, with TowerUp in full screen and "Move at the edge" on. The pointer lies still in the middle and a panel opens. Before: the game is told that the pointer is at 0, 0, and the view moves to the sky. After: the view stays, and it still moves when the pointer is really at the edge.
 
 ## 2026-12-28 - Host tests - the file system tests run side by side
 
