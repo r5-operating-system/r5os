@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-28 - Kernel - a folder with a disk on it is not removed
+
+**Problem ([#6299](https://github.com/r5-operating-system/r5os/issues/6299)).** When a disk is mounted on a folder of a FAT disk, `rmdir` of that folder said "busy" and removed it all the same. A rename of another folder over it did so without an error. The disk that was mounted there could not be reached or unmounted by its path any more, and the cluster of the folder was lost. `dosfs_rmdir()` removes the entry first, and `remove_vnode()` refuses only after that. The code is Haiku's. BFS did it right.
+
+**What changed.** The VFS asks before it calls the file system. `dir_remove()` and `common_rename()` give `B_BUSY` when something is mounted on the entry that would go (`r5_is_mount_point()`). So this holds for every file system. A folder with a disk on it can still be renamed itself, also when only the case of its name changes.
+
+**Limits.** A disk that is mounted between the question and the call can still slip through. The check in `remove_vnode()` stays for that.
+
+**Tested.** In QEMU (AMD64), a FAT image mounted on a folder of a BFS and of a FAT disk, with the old and the new build. Old, on FAT: `rmdir` said "busy", the folder was gone, and one cluster was lost. New, on both: `rmdir` and a rename over it give "busy", and the mounted disk can still be read. A rename of the folder itself, a change of case on FAT, and removing it after unmounting work. A separate checker finds no fault on the FAT disk. Not tested: two programs that mount and remove at the same moment.
+
 ## 2026-12-28 - MediaConverter - the start of the sound is no longer missing
 
 **Problem.** Found while testing FFmpeg 8.1 in QEMU, but older: it is Haiku's code.
