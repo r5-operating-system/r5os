@@ -5030,6 +5030,64 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+		case AS_R5_SET_WINDOW_TAB_BUTTON:
+		{
+			// The tab of one of this team's own windows is a button of the
+			// program (libr5ui, set_window_tab_button()); 0: an ordinary
+			// tab again.
+			int32 token = -1;
+			uint32 what = 0;
+			link.Read<int32>(&token);
+			status_t status = link.Read<uint32>(&what);
+			if (status == B_OK && !fDesktop->LockAllWindows())
+				status = B_ERROR;
+			if (status == B_OK) {
+				Window* found = NULL;
+				for (Window* window = fDesktop->AllWindows().FirstWindow();
+						window != NULL;
+						window = window->NextWindow(kAllWindowList)) {
+					if (window->ServerWindow()->App() == this
+						&& window->ServerWindow()->ClientToken() == token) {
+						found = window;
+						break;
+					}
+				}
+				if (found == NULL)
+					status = B_BAD_VALUE;
+				else if ((found->TabButton() != 0) == (what != 0))
+					found->SetTabButton(what);
+				else {
+					// what it covered before and what it covers now
+					BRegion dirty;
+					found->GetFullRegion(&dirty);
+					found->SetTabButton(what);
+					BRegion after;
+					found->GetFullRegion(&after);
+					dirty.Include(&after);
+					fDesktop->RebuildAndRedrawAfterWindowChange(found, dirty);
+					found->ProcessDirtyRegion(after);
+					// out of its stack and tile group
+					if (what != 0)
+						fDesktop->NotifyWindowLookChanged(found, found->Look());
+					// its shadow goes or comes back
+					Compositor* compositor = fDesktop->GetCompositor();
+					if (compositor != NULL && compositor->IsActive()) {
+						BRegion full;
+						found->GetFullRegion(&full);
+						BRect reach = full.Frame();
+						// the largest step's shadow reaches less than this
+						reach.InsetBy(-64, -64);
+						compositor->ClippingChanged();
+						compositor->DamageLogical(BRegion(reach));
+					}
+				}
+				fDesktop->UnlockAllWindows();
+			}
+			fLink.StartMessage(status);
+			fLink.Flush();
+			break;
+		}
+
 		case AS_R5_GET_WINDOW_FRAME_RADII:
 		{
 			// The corners of the frame round one of this team's own windows
