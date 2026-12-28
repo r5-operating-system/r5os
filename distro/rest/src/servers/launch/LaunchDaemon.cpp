@@ -2293,6 +2293,29 @@ LaunchDaemon::_AddJob(Target* target, bool service, BMessage& message)
 void
 LaunchDaemon::_InitJobs(Target* target)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// First remove the jobs that are turned off, or whose condition never
+	// holds (#5844). A job that requires one of them does not find it below
+	// and is ignored too, whatever their names are. Before, one that came
+	// first in the alphabet waited for it for ever.
+	for (JobMap::iterator iterator = fJobs.begin(); iterator != fJobs.end();) {
+		JobMap::iterator remove = iterator++;
+		Job* job = remove->second;
+
+		if (job->Target() != target || (job->IsEnabled()
+				&& (job->Condition() == NULL
+					|| !job->Condition()->IsConstant(*this)
+					|| job->Condition()->Test(*this)))) {
+			continue;
+		}
+
+		fLog.JobIgnored(job, B_NO_INIT);
+		_RemoveJob(remove);
+	}
+// SPDX-SnippetEnd
+
 	for (JobMap::iterator iterator = fJobs.begin(); iterator != fJobs.end();) {
 		Job* job = iterator->second;
 		JobMap::iterator remove = iterator++;

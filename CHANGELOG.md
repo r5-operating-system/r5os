@@ -20,7 +20,9 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **What changed.** Removing a source frees the events that were linked to it, so the next registration finds them. A sticky event that already started its jobs does not start them again: `initial_volumes_mounted` is one, and the jobs of a session must not run twice when the mount server restarts. After the event is reset it works again. The other half of the issue, an event that stayed in the list of its source, was repaired with [#5874](https://github.com/r5-operating-system/r5os/pull/5874).
 
-**Tested.** Not yet in R5.
+**A job that waited for ever ([#5844](https://github.com/r5-operating-system/r5os/issues/5844)).** A job that requires a job that is turned off was ignored, or waited for ever, depending on which of the two names comes first in the alphabet. `LaunchDaemon::_InitJobs()` now removes the jobs that are turned off before it looks at the others, so such a job is always ignored.
+
+**Tested.** In build 115 the event was lost: after the program registered it again, a waiting job did not start. The change itself has not been tried in R5 yet.
 
 ## 2026-12-28 - Windows - a program can use the tab of the theme as a button
 
