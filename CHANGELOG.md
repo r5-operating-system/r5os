@@ -18,11 +18,11 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Cause.** ANV, the Intel driver of Mesa, puts small allocations together in buffers of 2 MB. It only does so when the kernel can map a part of a buffer, which it asks with `I915_PARAM_MMAP_GTT_VERSION`: 5 or more means yes. The R5 DRM library answered 4, with the comment "no partial maps". So every descriptor pool, batch and small allocation became a kernel buffer of its own. Mapping a part has worked since the R5 patch `haiku-anv-bo-cpu-map.patch`: the whole buffer is mapped once, and the driver adds the offset.
 
-**What changed.** The library answers 5 (libdrm 2.4.134-13). A batch now often starts inside a larger buffer; the library and the kernel already took `batch_start_offset`. The limit of 4096 stays. When a window gets no memory, app_server now logs its size, the window memory in use and the budget, because the old log does not say why the restart failed.
+**What changed.** The library answers 5 (libdrm 2.4.134-13). A batch now often starts inside a larger buffer; the library and the kernel already took `batch_start_offset`. The limit of 4096 stays. When a window gets no memory, app_server now logs its size, the window memory in use and the budget, because the old log does not say why the restart failed. The kernel logs when a file comes to hold 128, 256, 512 and more buffers, on AMD too ([#6385](https://github.com/r5-operating-system/r5os/issues/6385)).
 
 **Cost.** ANV gives no length for a batch, so the kernel checks every page up to the end of the 2 MB buffer, at most 512 for each submit, where it was a few.
 
-**Tested.** `scripts/test-r5-i915.sh`: the new answer, and a batch at an offset with and without a length. Not run on an Intel GPU yet; QEMU has none.
+**Tested.** `scripts/test-r5-i915.sh`: the new answer, and a batch at an offset with and without a length. Test build 126 starts in QEMU with the new library, where Lavapipe draws. Not run on an Intel GPU yet; QEMU has none.
 
 ## 2026-12-28 - Kernel: waiting for a file while its disk is forced off
 

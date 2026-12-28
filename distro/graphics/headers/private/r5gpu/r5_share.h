@@ -289,8 +289,9 @@ r5_share_size_ok(uint32_t width, uint32_t height, uint32_t pitch,
 
 /* Intel boot i7 (14 Dec 2026): the buffer limits per vendor. The counts
  * above are AMD's: RADV keeps few kernel buffers, because it places most
- * of its small objects inside larger ones. ANV makes one kernel buffer
- * for most objects, as on Linux, where i915 has no buffer count per file
+ * of its small objects inside larger ones. ANV made one kernel buffer
+ * for most objects until libdrm 2.4.134-13 (#6383). Linux i915 has no
+ * buffer count per file
  * (handles are an idr) and no size cap below the memory region. The
  * vendor driver gives its own limits (r5_gpu_backend_ops.buffer_limits);
  * a driver that gives none keeps AMD's. The app_server reserve stays.
