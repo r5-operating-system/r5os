@@ -575,7 +575,6 @@ CommitTransactionHandler::CommitTransactionHandler(Volume* volume,
 	fOldStateDirectoryName(),
 	fTransactionDirectoryRef(),
 	fFirstBootProcessing(false),
-	fFirstBootError(B_TRANSACTION_OK),
 	fWritableFilesDirectory(),
 	fAddedGroups(),
 	fAddedUsers(),
@@ -587,6 +586,11 @@ CommitTransactionHandler::CommitTransactionHandler(Volume* volume,
 	// SPDX-SnippetCopyrightText: 2026 Ian Dumych (RenkuOS)
 	// SPDX-License-Identifier: MIT
 	fOldStateDirectoryOperation = -1;
+	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fFirstBootError = B_TRANSACTION_OK;
 	// SPDX-SnippetEnd
 }
 

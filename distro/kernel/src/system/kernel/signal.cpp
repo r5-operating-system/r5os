@@ -1805,10 +1805,10 @@ send_signal_to_team_locked(Team* team, uint32 signalNumber, Signal* signal,
 				if (thread->IsSuspended()) {
 					scheduler_enqueue_in_run_queue(thread);
 				} else if ((SIGNAL_TO_MASK(SIGCONT) & ~thread->sig_block_mask)
-				// SPDX-SnippetEnd
 						!= 0) {
 					thread_interrupt(thread, false);
 				}
+				// SPDX-SnippetEnd
 
 				// remove any pending stop signals
 				thread->RemovePendingSignals(STOP_SIGNALS);
