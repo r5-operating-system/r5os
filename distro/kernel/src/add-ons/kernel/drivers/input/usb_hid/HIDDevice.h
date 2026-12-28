@@ -63,7 +63,14 @@ public:
 			void				Removed();
 			bool				IsRemoved() const { return fRemoved; }
 
-			status_t			MaybeScheduleTransfer(HIDReport*);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// The last three are for a driver that waits in here.
+			status_t			MaybeScheduleTransfer(HIDReport*,
+									int32* value = NULL, int32 mask = 0,
+									int32 expected = 0);
+			// SPDX-SnippetEnd
 
 			status_t			SendReport(HIDReport *report);
 

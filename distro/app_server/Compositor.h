@@ -461,8 +461,10 @@ private:
 			Share*				_ShareFind(team_id team, int32 viewToken,
 									int32 shareId);
 			status_t			_ShareCheck(Share* share, uint32 index);
-			bool				_ShareReady(uint64 sequence,
-									bigtime_t* _budget = NULL);
+			bool				_ShareWait(uint64 sequence,
+									bigtime_t* _budget);
+			int					_ShareReady(uint32 importId,
+									bigtime_t* _budget, uint64* _sequence);
 			void				_ShareGive(Share* share, uint32 index);
 			void				_ShareSizeSignal(Share* share);
 			bool				_ShareHeld(Share* share, uint32 index);

@@ -35,6 +35,64 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Limits.** The end of a saved sound is missing, about a tenth of a second at most at 44.1 kHz (#6276). The update from Alpha 1 is followed in the code (`docs/FFMPEG.md`), not tried. The rules that fill the package ran with stand-ins, not in a build of R5.
 
+## 2026-12-28 - Host tests - the file system tests run side by side
+
+**Problem ([#6258](https://github.com/r5-operating-system/r5os/issues/6258)).** `scripts/quality/host-tests.py` ran the BFS and ext2 tests one after another, about 20 minutes on a computer with 12 threads.
+
+**Change.**
+
+- The BFS tests are a list of parts now (`bfs_parts()`). Each part runs in a process of its own, with a folder and a volume of its own, one per processor. Its output is printed in one piece. The folder of a part that failed stays in `generated/quality/bfs/parts`, and the report names it.
+- The ext2 cases run in processes instead of threads, because the checksums in Python made the threads wait for each other. The table for those checksums is made once.
+- `--part WORD` runs only the BFS tests with that word in their name.
+
+**Tested** with 10 processes on 12 threads: BFS and ext2 together took 8 and a half minutes, while other work ran on the same computer. The list of passed tests has every test that the old script passed. One BFS part alone takes 22 seconds, building included.
+
+## 2026-12-27 - Input - closing a device ends every wait, and loses no key
+
+**Problem ([#6238](https://github.com/r5-operating-system/r5os/issues/6238), [#6237](https://github.com/r5-operating-system/r5os/issues/6237)).** A program can wait for a report from an input device in one thread, and close the device in another. With a touch screen or touchpad on I2C, and with the mouse of Hyper-V, nothing woke the thread that waited. It stayed until the next touch or movement. On I2C one thread watches the interrupt line for all programs that use the device. When that thread was interrupted, for instance because its program was stopped, the others were not told and waited for nobody.
+
+With a Bluetooth keyboard it was the other way round. Each close put "canceled" over the last report, also when another program had just been told about that report. Its key was then lost.
+
+**What changed.** `bluetooth_hid`, `i2c_hid` and `hyperv/hid` do what `usb_hid` does since #6230. A close first marks the handle, and wakes the readers only when a thread uses that handle. The last report stays as it is. `MaybeScheduleTransfer()` gets the value that `HIDReport::WaitForReport()` looks at, so the thread at the interrupt line of `i2c_hid` sees the close as well. When it leaves, also after a report that could not be read, it wakes the others and one of them takes over.
+
+A report could also be lost without a close. While a key is held, the driver stops waiting at each repeat, and what came in before the next wait went to nobody. When that report said that the key was let go, the key went on repeating until the next one. The same could happen when a keyboard and a mouse share one input. Keyboards, mice, game controllers and tablets now keep the last 32 reports, as touch screens did already (`HIDReport::KeepReports()`), and at most 64 KB. When two handlers read the same report nothing is kept, because one would take it from the other. Two programs that read the same mouse directly now share its reports; `input_server` is the only one that does so in R5.
+
+**Tested.** On the host, with sanitizers: `scripts/test-touch-hid.cpp` now also has a keyboard and a mouse on one input, with reports that come in while nobody reads. The four drivers compile. In QEMU a USB keyboard, mouse and tablet work: 73 letters typed in a second and a half all arrive in order, a key that is held repeats and stops when it is let go, and a window can be dragged. **Not tested:** I2C, Bluetooth and Hyper-V devices; QEMU has none of them.
+
+## 2026-12-28 - Wi-Fi - the driver for MT7601U adapters cleans up after itself
+
+**Problem ([#6236](https://github.com/r5-operating-system/r5os/issues/6236)).** `if_mtw.c`, the driver for USB Wi-Fi adapters with a MediaTek MT7601U, did not free its USB transfers when the adapter was unplugged. Reading the rest of its start and stop showed more:
+
+- When the driver could not start the chip, it returned with its lock held and freed nothing. When it could not set up its transfers, it unlocked a lock that it did not hold.
+- `mtw_parent()` could return with the lock held, and the next user of the driver then waited forever. That happened when the interface already ran, for example when a program turned promiscuous mode on. That mode was also never set, because the same condition stood there twice.
+- Packets that waited to be sent were only freed when the interface was still up.
+
+**Change.** The driver now does what `if_run.c`, its older relative, does in the same places: `usbd_transfer_unsetup()` at detach, one way out of a failed start, and an unlock on every way out of `mtw_parent()`. The file is now in `distro/kernel`.
+
+**Tested:** it compiles. Not tested with an adapter: there is none here.
+
+## 2026-12-27 - ramfs - a write into shared memory is no longer lost
+
+**Problem ([#6273](https://github.com/r5-operating-system/r5os/issues/6273)).** ramfs keeps the shared memory of programs. When a program wrote to a part of a file that had no memory yet, while another thread read the same part through a mapping, the write could disappear without an error. The write filled a page of its own and put it in the cache afterwards. In the meantime the page fault of the other thread had put an empty page at that place. The second page was refused without a message, so the data was gone and the page was never given back.
+
+**What changed.** `cache_get_pages()` puts a new page in the cache before it is filled, marked busy. A page fault then waits for the data. `cache_put_pages()` only has to take the mark off. After a write that failed halfway the new pages stay, and are zero where nothing was written, as an empty part is. The RAM disk uses the same two functions and is repaired with it.
+
+**Tested.** In QEMU. A test writes 256 KB to a new file while a second thread reads the same pages through a mapping, 3000 times. The version before this change lost data in 2784 of them, the new version in none. A write from a mapping of the same new pages, and one with a buffer of which half does not exist, do what they should. All parts of the ramfs test of the entry below still pass. On a RAM disk: raw writes across pages, BFS with four writers at a time, `fstrim`, and a flush to its file. After that the RAM disk was made again from the file, and all files were the same.
+
+## 2026-12-27 - DVD - attributes that are open, removed or moved stay safe
+
+**Problem ([#6260](https://github.com/r5-operating-system/r5os/issues/6260)).** When R5 runs from a DVD, a layer in the kernel (`attribute_overlay`) keeps the attributes of files. An attribute that was open and then removed was used after its memory had been given back. The same happened to an attribute that moved to another file. There was no lock, so two programs could move the same buffer at the same time. There was no limit on the size, and a read behind the end gave an error.
+
+Reading the rest of the layer showed more. The entries of the attribute file on the disk were trusted, so a damaged disk could make the kernel read outside the buffer. The step from one entry to the next was one byte too short, compared with what `generate_attribute_stores` writes. So only the first attribute of each file on such a disk was right. After an error the layer could go on with half a list. A program that removed attributes while it listed them missed every second one, and a move that failed could lose the attribute.
+
+**What changed.** An attribute has a reference for the list and one for each program that has it open. One lock per volume protects the attributes; it is not held while the disk is read. `IsValid()` checks each entry before it is used. A move changes nothing until everything that can fail is done. An attribute can be 1 MB. A write past that gives `E2BIG`. An open list moves along when an entry before it goes away.
+
+The independent review found three older faults. A program that asked for a list of attributes with a very small buffer made the kernel write past that buffer. Each time the attributes of a file were read, three nodes stayed in memory. The size of the attribute file came from the disk and had no limit; it is 16 MB now.
+
+**Limits.** Only the layer for a DVD. Attributes that a program writes there are only in memory. They are gone after a restart, and earlier when the kernel lets go of a file that nobody uses.
+
+**Tested.** The host test has the entries of a disk, cut off at each length, the limit and reads at and behind the end. It passes with the address sanitizer. In QEMU with an ISO made for this, mounted as `iso9660:attribute_overlay`: the three attributes of a file are right, eight threads read 200 files at once, and six damaged attribute files give no attributes and take new ones. An open attribute can still be read and written after it was removed. A list with a buffer of 1 to 59 bytes stays inside it. Six threads that write, move and remove while four others list did 37,000 rounds without a wrong byte, and the disc can be unmounted afterwards. With `write_overlay` in between, attributes on the disc itself are not seen ([#6280](https://github.com/r5-operating-system/r5os/issues/6280)); that was so before. Not started from a DVD.
+
 ## 2026-12-27 - ramfs - a search stays right while files come and go
 
 **Problem ([#6269](https://github.com/r5-operating-system/r5os/issues/6269), [#6261](https://github.com/r5-operating-system/r5os/issues/6261), [#6259](https://github.com/r5-operating-system/r5os/issues/6259)).** A search on a ramfs volume keeps its place in an index between two results. When the file at that place was deleted, the next result was read from memory that had been given back. ramfs has `Suspend()` and `Resume()` for this, but nothing called them. Calling them would not have been enough: the iterator of the tree also remembers the node after the current one, a removal skipped or repeated a file, and the volume walked a list of listeners that changed under it.
@@ -46,6 +104,34 @@ Other faults were near it, all of them older. An attribute that was written only
 **Limits.** A file that is renamed, or changes its size, date or attribute, during a search can still be found twice or not at all, depending on where it goes in the index. The paths for too little memory were read and not run.
 
 **Tested.** In QEMU, on a ramfs volume, with a test that deletes, renames, resizes and changes files while five kinds of searches are open, also from four threads. The version before this change stopped the whole kernel in the search test and with an attribute that is not a number, and it hung with the attribute that grows. Of the files with one exact size it missed up to 65 of 66. The new version passes every part, and the two debug calls are refused. The searches with two conditions and the index test of the entry below still pass on BFS and ramfs. The zeros from memory that is not there yet were found by reading: writing 60 mapped files is right with the new version, and was also right with the old one in this test.
+
+## 2026-12-27 - Buttons - the blue button is also as high at 125 percent
+
+**The problem.** At a text size of 15 points (125 percent) the blue main button was 2 pixels lower than the plain button beside it. At 12 points they were equal since [#6063](https://github.com/r5-operating-system/r5os/pull/6063). Seen in TowerUp's New tower page, measured in a screenshot: 36 pixels for the plain button, 34 for the blue one.
+
+**What changed.** `BAccentButton::_FaceFrame()` took the frame insets of the control look and left one pixel for the edge. Those insets grow with the text (2 becomes 3 at 15 points), but the control looks draw the face one pixel inside the frame at every size. The blue face now does the same.
+
+**Limits.** With the text size of 12 points nothing changes.
+
+**Tested.** Measured in QEMU on TowerUp's New tower page at 15 points, in R5 and in R5 Modern: both buttons go from line 678 to line 713.
+
+## 2026-12-27 - GPU: the interface can use more than one ring (no driver offers one yet)
+
+**Problem ([#6265](https://github.com/r5-operating-system/r5os/issues/6265)).** The part of a graphics card that decodes video takes its work through a ring of its own. The R5 GPU interface, the common core and the R5 DRM library only knew ring 0, the graphics ring, and each file had one queue. A long video job would have held back the window that shows the video.
+
+**What changed.** This is step A2 of `docs/design/VIDEO-DECODE.md`. `docs/GPU-ARCHITECTURE.md`, "More than one ring", has the details.
+
+- `GET_INFO` ends with a table of the rings and the video formats. It stands after the vendor block, so nothing in front of it moves and the published libdrm package keeps working.
+- Each file has a queue per ring. Each ring next to ring 0 has 16 of the 64 job places, and ring 0 has the rest. Without such a ring, ring 0 has all 64, as before.
+- The fence page's `retired` stops before the oldest job of the file that still runs, on whichever ring. The present mark and the buffer fences remember the last job for each ring.
+- The watchdog, the busy time and the list of clients count per ring. Before a reset after a hang, and before the GPU goes off, the driver must stop the engines of the other rings. If one does not stop, the reset is not tried, the GPU stays off, and no memory that a job may use is given back until the restart. A fatal error of the graphics engine is blamed on a job of the graphics ring.
+- app_server reads a present mark again after each wait, until every job on the image is done. With jobs on two rings the later one can finish first, and the image could have been shown, or given back, while its copy still ran. The thread that gives overtaken images back now goes on to the next one after a wait that succeeded, also with ring 0 alone; before, it left that to the next refresh. Each wait has its full second, and it stops at the first one that times out.
+- A driver that has another ring fills eight new entries at the end of `r5_gpu_backend.h`. The entries of ring 0 are the same, and so are the GFX9 sequences.
+- The R5 DRM library sends a video job to the ring that the table names, and refuses it when there is none. `r5gpuinfo` prints the table.
+
+**Limits.** No driver offers another ring, so nothing about videos changes yet, and every other ring number is refused as before. Intel's driver does not give the table. The reset of one engine alone comes later (step A6). The R5 DRM library in the image is a package; the new library code is used after the next build of that package.
+
+**Tested.** On the host only: `scripts/test-r5-rings.cpp` (new) runs the real core with a driver that has a second ring; it fails for each of 22 rules that was broken on purpose, one at a time. A review of the first version found seven mistakes; each has a test now. `scripts/test-r5-sched.cpp`, `scripts/test-r5-libdrm.c` (without the table, with ring 0 only, and with a video ring), the fence page and Intel library tests, and the other host tests in `scripts/` pass. The three kernel files and `CompositorShare.cpp` pass a syntax check with the R5 compiler. Started in QEMU with the desktop drawn by the processor: the desktop, WavePebble 3D and GLTeapot side by side, and two WavePebble 3D without v-sync work as before, with no fence timeout in the syslog. QEMU has no supported GPU, so the kernel part has not run on hardware yet.
 
 ## 2026-12-27 - Searches - a search for a name and a size finds its files
 

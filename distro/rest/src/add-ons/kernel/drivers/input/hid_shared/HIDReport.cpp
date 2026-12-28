@@ -27,6 +27,13 @@
 // SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static const size_t kMaxKeptSize = 64 * 1024;
+// SPDX-SnippetEnd
+
+
 HIDReport::HIDReport(HIDParser *parser, uint8 type, uint8 id)
 	:	fParser(parser),
 		fType(type),
@@ -46,6 +53,7 @@ HIDReport::HIDReport(HIDParser *parser, uint8 type, uint8 id)
 	fKeptSize = 0;
 	fKeptFirst = 0;
 	fKeptCount = 0;
+	fKeepers = 0;
 	// SPDX-SnippetEnd
 #endif
 }
@@ -364,7 +372,17 @@ HIDReport::WaitForReport(bigtime_t timeout, int32* value, int32 mask,
 		return B_CANCELED;
 	// SPDX-SnippetEnd
 
-	status_t result = fParser->Device()->MaybeScheduleTransfer(this);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// What is there already does not wait for the next report: with i2c_hid
+	// that comes before MaybeScheduleTransfer() returns.
+	if (_TakeReport())
+		return B_OK;
+
+	status_t result = fParser->Device()->MaybeScheduleTransfer(this, value,
+		mask, expected);
+	// SPDX-SnippetEnd
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
@@ -416,12 +434,23 @@ HIDReport::DoneProcessing()
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+/*!	Only for the handler of the report, before anybody can read. A report that
+	is kept goes to one reader. When a second handler wants to read the same
+	one, nothing is kept, and both see what comes in while they wait.
+*/
 status_t
 HIDReport::KeepReports(uint32 count)
 {
 	size_t size = ReportSize();
-	if (fKept != NULL || count == 0 || size == 0)
+	if (fKeepers++ > 0) {
+		free(fKept);
+		fKept = NULL;
+		return B_BUSY;
+	}
+	if (count == 0 || size == 0)
 		return B_BAD_VALUE;
+	// (a device says itself how large its reports are)
+	count = min_c(count, max_c(kMaxKeptSize / size, (size_t)1));
 
 	uint8* kept = (uint8*)malloc(size * (count + 1));
 	if (kept == NULL)
