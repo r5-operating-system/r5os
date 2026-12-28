@@ -223,7 +223,10 @@ int32		r5_admin_signed_in_sessions(BStringList& logins);
 // caller's) and, when "mimeType" is not NULL, that BEOS:TYPE; then fsync()
 // and rename() onto "path". On any error the temporary file is removed and
 // "path" is left as it was. "data" may be NULL only when "size" is 0.
-// libr5ui's r5_replace_file() is built on it.
+// libr5ui's r5_replace_file() is built on it. A disk that cannot store the
+// type (FAT, exFAT, NTFS, ext2) gets the file without it. One that cannot
+// store "mode" (NTFS) gets the file only when "uid" is (uid_t)-1 and "mode"
+// lets everyone read it; a private file is refused there.
 status_t	r5_admin_replace_file(const char* path, const void* data,
 				size_t size, mode_t mode, uid_t uid = (uid_t)-1,
 				gid_t gid = (gid_t)-1, const char* mimeType = NULL);

@@ -22,8 +22,6 @@
 #include <MenuBar.h>
 #include <MenuItem.h>
 #include <MessageRunner.h>
-#include <Node.h>
-#include <NodeInfo.h>
 #include <NodeMonitor.h>
 #include <OutlineListView.h>
 #include <Path.h>
@@ -792,13 +790,8 @@ MainWindow::_SaveReport(BMessage* message)
 
 	BPath path(&directory);
 	path.Append(name);
-	status_t status = r5_replace_file(path.Path(), text.String(),
-		text.Length());
-	if (status == B_OK) {
-		// A disk without attributes, such as a FAT stick, has no place for it.
-		BNode node(path.Path());
-		BNodeInfo(&node).SetType("text/plain");
-	}
+	status_t status = r5_replace_file_typed(path.Path(), text.String(),
+		text.Length(), "text/plain");
 	if (status != B_OK) {
 		BString error(B_TRANSLATE("The report could not be saved: %error%"));
 		error.ReplaceFirst("%error%", strerror(status));
