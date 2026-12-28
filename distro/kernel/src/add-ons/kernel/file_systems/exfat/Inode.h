@@ -103,6 +103,10 @@ public:
 							uint64& from);
 			void		RememberChain(uint64 index, cluster_t cluster);
 			status_t	CheckChain();
+			// Its length on the disk is damaged. It can be read, as far as
+			// there is something, but not changed or removed: the clusters
+			// it seems to have can be of other files.
+			bool		IsDamaged() const { return fDamaged; }
 			bool		IsDeleted() const { return fDeleted; }
 			void		SetDeleted() { fDeleted = true; }
 			void		SetParent(ino_t parent) { fParent = parent; }
@@ -211,6 +215,7 @@ private:
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 			// SPDX-License-Identifier: MIT
+			bool		fDamaged;
 			bool		fDeleted;
 			bool		fDataDirty;
 			bool		fTimeKept;

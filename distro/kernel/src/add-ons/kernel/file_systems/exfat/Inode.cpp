@@ -195,6 +195,7 @@ Inode::UpdateNodeFromDisk()
 		// off_t cannot have this length. It is damaged.
 		return B_BAD_DATA;
 	}
+	fDamaged = !exfat_length_ok(fVolume->Disk(), &found);
 	memcpy(&fFileEntry, found.primary, 32);
 	fFileInfoEntry.file_info.SetStartCluster(found.first_cluster);
 	fFileInfoEntry.file_info.SetFlag(found.flags);
@@ -328,7 +329,13 @@ Inode::CheckChain()
 			dprintf("exfat: ino %" B_PRIdINO " has a FAT chain that loops\n",
 				ID());
 		}
-		fVolume->StopWriting();
+		// Not in the middle of what another thread changes on the disk. It
+		// can wait for this one, so without the lock nothing more is written.
+		MutexTryLocker allocation(fVolume->AllocLock());
+		if (allocation.IsLocked())
+			fVolume->StopWriting();
+		else
+			fVolume->MarkReadOnly();
 	}
 	atomic_set(&fChainState, loops ? -1 : 1);
 	return loops ? B_BAD_DATA : B_OK;
@@ -382,6 +389,12 @@ Inode::CheckPermissions(int accessMode) const
 	// you never have write access to a read-only volume
 	if ((accessMode & W_OK) != 0 && fVolume->IsReadOnly())
 		return B_READ_ONLY_DEVICE;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if ((accessMode & W_OK) != 0 && IsDamaged())
+		return B_BAD_DATA;
+	// SPDX-SnippetEnd
 
 	return check_access_permissions(accessMode, Mode(), (gid_t)GroupID(),
 		(uid_t)UserID());
@@ -450,6 +463,7 @@ Inode::_Init()
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 	// SPDX-License-Identifier: MIT
+	fDamaged = false;
 	fDeleted = false;
 	fDataDirty = false;
 	fTimeKept = false;

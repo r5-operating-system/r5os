@@ -162,6 +162,9 @@ enum {
 [[noreturn]] void test_panic(const char* what);
 
 thread_id find_thread(const char* name);
+void* test_malloc(size_t size);
+#define malloc(size) test_malloc(size)
+
 void test_unlocked(const char* name);
 	// the mutex of that name was given back: others can run now
 	// ("rw_lock read": nobody reads any more; "get_vnode" and
@@ -181,6 +184,13 @@ inline void mutex_lock(mutex* lock)
 	if (lock->held)
 		test_panic("mutex: deadlock");
 	lock->held = true;
+}
+inline status_t mutex_trylock(mutex* lock)
+{
+	if (lock->held)
+		return EWOULDBLOCK;
+	lock->held = true;
+	return B_OK;
 }
 inline void mutex_unlock(mutex* lock)
 {
@@ -234,9 +244,16 @@ public:
 	~MutexLocker() { Unlock(); }
 	void Lock() { if (!fLocked) mutex_lock(fLock); fLocked = true; }
 	void Unlock() { if (fLocked) mutex_unlock(fLock); fLocked = false; }
-private:
+	bool IsLocked() const { return fLocked; }
+protected:
+	MutexLocker(mutex* lock, bool locked) : fLock(lock), fLocked(locked) {}
 	mutex*	fLock;
 	bool	fLocked;
+};
+
+class MutexTryLocker : public MutexLocker {
+public:
+	MutexTryLocker(mutex* lock) : MutexLocker(lock, mutex_trylock(lock) == B_OK) {}
 };
 
 template<typename T> class ObjectDeleter {

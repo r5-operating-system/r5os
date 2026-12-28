@@ -95,6 +95,36 @@ user_memcpy(void* to, const void* from, size_t size)
 }
 
 
+static int sMallocs = INT_MAX;
+	// so many times there is still memory
+
+
+void*
+test_malloc(size_t size)
+{
+	if (sMallocs <= 0)
+		return NULL;
+	if (sMallocs != INT_MAX)
+		sMallocs--;
+	return (malloc)(size);
+}
+
+
+void*
+operator new(size_t size, const std::nothrow_t&) noexcept
+{
+	if (sMallocs <= 0)
+		return NULL;
+	if (sMallocs != INT_MAX)
+		sMallocs--;
+	return ::operator new(size);
+}
+
+
+static std::string sDiskCalls;
+	// "w" for each write, "f" for each flush of the drive
+
+
 static status_t
 disk_io(off_t at, void* buffer, size_t length, bool write)
 {
@@ -113,6 +143,7 @@ disk_io(off_t at, void* buffer, size_t length, bool write)
 		&& *bad < (off_t)(at + length + 511) / 512)
 		return B_IO_ERROR;
 	if (write) {
+		sDiskCalls += 'w';
 		memcpy(sDisk.data() + at, buffer, length);
 		sBytesWritten += length;
 	} else
@@ -175,8 +206,10 @@ test_read_pos(int, off_t pos, void* buffer, size_t length)
 int
 test_ioctl(int, uint32)
 {
-	if (!sPulled)
+	if (!sPulled) {
+		sDiskCalls += 'f';
 		return 0;
+	}
 	errno = B_DEV_NOT_READY;
 	return -1;
 }
@@ -219,6 +252,8 @@ static bool sOnlyNewBlocksFail = false;
 	// but one that was changed before can be changed again
 static status_t sBlockStatus = B_IO_ERROR;
 	// what they fail with
+static std::set<off_t> sChangedBlocks;
+	// since the mount. They are still in the cache, and need no memory.
 static int sBlockReads = INT_MAX;
 	// so many blocks can still be read, the next ones find no memory
 
@@ -261,12 +296,15 @@ static void*
 block_cache_get_writable(void* cache, off_t block, int32)
 {
 	const auto found = sBlocks.find(block);
-	const bool changed = found != sBlocks.end() && found->second.dirty;
+	const bool changed = sBlockStatus == B_NO_MEMORY
+		? sChangedBlocks.count(block) != 0
+		: found != sBlocks.end() && found->second.dirty;
 	if (!sOnlyNewBlocksFail || !changed) {
 		if (sBlockWrites <= 0)
 			return NULL;
 		sBlockWrites--;
 	}
+	sChangedBlocks.insert(block);
 	return (void*)block_cache_get(cache, block);
 }
 
@@ -334,6 +372,7 @@ block_cache_delete(void* cache, bool allowWrites)
 	if (allowWrites)
 		block_cache_sync(cache);
 	sBlocks.clear();
+	sChangedBlocks.clear();
 }
 
 
@@ -3149,6 +3188,9 @@ test_lookup_race()
 }
 
 
+static int count_used_entries(const Folder& folder, int* _end = NULL);
+
+
 // The disk fails in the middle of a change, and the volume is unmounted before
 // the block cache has written anything.
 static void
@@ -3158,9 +3200,15 @@ test_error_unmount()
 	const std::string capitals(200, 'N');
 	{
 		Folder root;
+		for (int i = 0; count_used_entries(root) * 32 % sBlockSize
+				<= sBlockSize - 16 * 32 && sBlockSize > 512; i++)
+			root.MakeFile("p" + std::to_string(i));
 		check(root.MakeFile(name, "text") == B_OK, "make a file");
 		// so that the new file has an entry in another sector
 		check(root.MakeFile(std::string(200, 'z')) == B_OK, "another one");
+		for (int i = 0; sBlockSize > 512
+				&& count_used_entries(root) * 32 <= 2 * sBlockSize; i++)
+			root.MakeFile("q" + std::to_string(i));
 	}
 	check(unmount_disk() == B_OK, "unmount");
 	const std::vector<uint8> disk = sDisk;
@@ -3204,7 +3252,7 @@ test_error_unmount()
 
 
 static int
-count_used_entries(const Folder& folder, int* _end = NULL)
+count_used_entries(const Folder& folder, int* _end)
 {
 	int used = 0;
 	int end = 0;
@@ -3821,36 +3869,125 @@ test_damaged_length()
 	const uint64 lengths[] = { (kWrap + 1) * size, (kWrap - first + 5) * size,
 		(kWrap - 1) * size, 100000 * size, (uint64)1 << 62, ~(uint64)0 };
 	for (uint64 length : lengths) {
-		for (int kind = 0; kind < 4; kind++) {
+		for (int kind = 0; kind < 7; kind++) {
 			sDisk = disk;
 			set_length_on_disk('a', length);
 			mount_disk();
 			const std::vector<uint8> bitmap = bitmap_now();
-			Folder().MakeFile("n");
-				// not on the disk yet
-			status_t status = B_BAD_DATA;
-			if (kind == 0) {
-				Folder().Unlink("a");
-			} else {
-				File file("a");
+			status_t status;
+			if (kind == 0)
+				status = Folder().Unlink("a");
+			else if (kind == 1)
+				status = Folder().Rename("z", Folder(), "a");
+			else {
+				// (with ~0 it cannot be opened to read, either)
+				File file("a", kind < 5 ? O_RDONLY : O_RDWR);
 				status = file.Status();
-				if (status == B_OK) {
-					status = kind == 1 ? file.SetSize(100)
-						: kind == 2 ? file.SetSize(0) : file.SetTime(1700000000);
+				if (kind < 5 && length >> 63 == 0) {
+					check(status == B_OK, "it can be read");
+					std::string now(text.size(), 0);
+					check(file.Read(0, &now[0], now.size()) == (ssize_t)now.size()
+						&& now == text, "the data");
+					status = kind == 2 ? file.SetSize(100)
+						: kind == 3 ? file.SetSize(0)
+						: file.SetTime(1700000000);
+				} else if (status == B_OK) {
+					// in the clusters of "z"
+					file.Write(text.size(), std::string(size, 'X'));
 				}
 			}
-			check(kind == 3 || status == B_BAD_DATA, "it is refused");
+			check(status == B_BAD_DATA, "it is refused");
 			check(bitmap_now() == bitmap, "nothing becomes free");
-			check(length >> 63 != 0 || kind == 3 || volume()->IsReadOnly(),
-				"nothing more is written");
-			check(read_file("k") == text && read_file("z") == text,
-				"the other files");
-			cut_power();
-			check(Folder().Has("n"), "what was made before is on the disk");
-			check(read_file("k") == text && read_file("z") == text,
-				"the other files on the disk");
+			check(!volume()->IsReadOnly(), "the others can be written");
+			check(Folder().MakeFile("n", text) == B_OK, "make another file");
+			remount();
+			for (const char* name : { "k", "z", "n" })
+				check(read_file(name) == text, "the other files");
 			unmount_disk();
 		}
+	}
+	sDisk = disk;
+	mount_disk();
+}
+
+
+// The same for a folder.
+static void
+test_damaged_folder()
+{
+	const std::string text(3 * B_PAGE_SIZE, 't');
+	{
+		Folder root;
+		root.MakeFolder("a");
+		root.MakeFile("z", text);
+		Folder folder(root, "a");
+		folder.MakeFile("in", "text");
+		folder.MakeFolder("sub");
+	}
+	check(unmount_disk() == B_OK, "unmount");
+	set_length_on_disk('a', (uint64)100000 * 4096);
+	mount_disk();
+	{
+		Folder root;
+		Folder folder(root, "a");
+		check(folder.Has("in"), "the names in it");
+		check(folder.MakeFile("new") == B_BAD_DATA, "make a file");
+		check(folder.MakeFolder("new") == B_BAD_DATA, "make a folder");
+		check(folder.Unlink("in") == B_BAD_DATA, "remove a file");
+		check(folder.RemoveFolder("sub") == B_BAD_DATA, "remove a folder");
+		check(root.Rename("z", folder, "z") == B_BAD_DATA, "move into it");
+		check(folder.Rename("in", root, "in") == B_BAD_DATA, "move out of it");
+		check(root.RemoveFolder("a") == B_BAD_DATA, "remove it");
+		check(root.MakeFile("new", text) == B_OK, "make a file next to it");
+	}
+	check(!volume()->IsReadOnly(), "the rest can be written");
+	remount();
+	check(read_file("z") == text && read_file("new") == text, "the files");
+	set_length_on_disk('a', volume()->ClusterSize());
+}
+
+
+// A chain that loops is found while the volume can be written.
+static void
+test_loop_later()
+{
+	const uint32 size = volume()->ClusterSize();
+	uint32 first;
+	{
+		File file("a", O_RDWR | O_CREAT);
+		File between("b", O_RDWR | O_CREAT);
+		for (int i = 0; i < 4; i++) {
+			file.Write(i * size, std::string(size, 'a'));
+			between.Write(i * size, std::string(size, 'b'));
+		}
+		first = file.Private()->StartCluster();
+	}
+	check(unmount_disk() == B_OK, "unmount");
+	const std::vector<uint8> disk = sDisk;
+	set_disk32(fat_at(disk32(fat_at(first))), first);
+	for (bool busy : { false, true }) {
+		const std::vector<uint8> damaged = sDisk;
+		mount_disk();
+		check(Folder().MakeFile("n") == B_OK, "make a file");
+		mutex* lock = volume()->AllocLock();
+		{
+			File file("a");
+			// (another thread is in the middle of something)
+			lock->held = busy;
+			off_t at;
+			check(file.Private()->FindBlock(3 * size, at) == B_BAD_DATA,
+				"it is found");
+			lock->held = false;
+		}
+		check(volume()->IsReadOnly(), "nothing more is written");
+		std::vector<uint8> now = sDisk;
+		unmount_disk();
+		check(sDisk == now, "also not at the end");
+		mark_clean();
+		mount_disk();
+		check(Folder().Has("n") != busy, "what was made before is there");
+		unmount_disk();
+		sDisk = damaged;
 	}
 	sDisk = disk;
 	mount_disk();
@@ -3925,6 +4062,54 @@ test_bad_clusters()
 
 	// so that the image that is checked afterwards is a usual one
 	unmount_disk();
+	sDisk = disk;
+	mount_disk();
+}
+
+
+// A part of the FAT cannot be read. There is room enough elsewhere.
+static void
+test_fat_unreadable()
+{
+	const uint32 perBlock = sBlockSize / 4;
+	const uint32 hint = volume()->Disk()->hint;
+	const uint32 free = volume()->Disk()->free_clusters;
+	check(unmount_disk() == B_OK, "unmount");
+	const std::vector<uint8> disk = sDisk;
+	const off_t at = fat_at((hint / perBlock + 1) * perBlock) / 512;
+	for (uint32 blocks : { 1, 20 }) {
+		sDisk = disk;
+		mount_disk();
+		const uint32 sectors = blocks * sBlockSize / 512;
+		if ((uint64)(blocks + 4) * perBlock > free) {
+			unmount_disk();
+			continue;
+		}
+		for (uint32 i = 0; i < sectors; i++)
+			sUnreadable.insert(at + i);
+		int failed = 0;
+		{
+			Folder root;
+			for (int i = 0; i < 300; i++) {
+				failed += root.MakeFile("f" + std::to_string(i), "text")
+					!= B_OK;
+			}
+			File first("first", O_RDWR | O_CREAT);
+			File second("second", O_RDWR | O_CREAT);
+			for (int i = 0; i < 100; i++) {
+				const off_t pos = (off_t)i * volume()->ClusterSize();
+				failed += first.Write(pos, "1") != 1;
+				failed += second.Write(pos, "2") != 1;
+			}
+		}
+		// Only a search that finds nothing else ends.
+		check(failed <= (blocks > 16 ? 2 : 0), "there is room");
+		check(!volume()->IsReadOnly(), "it can still be written");
+		sUnreadable.clear();
+		check_chain("first");
+		check_chain("second");
+		unmount_disk();
+	}
 	sDisk = disk;
 	mount_disk();
 }
@@ -4191,6 +4376,114 @@ test_names()
 }
 
 
+/*!	There is no memory from some time on, for the driver itself or for a block
+	that is changed. A change that can be undone does not end the writing.
+*/
+static void
+test_no_memory()
+{
+	const std::string name(200, 'n');
+	const std::string capitals(200, 'N');
+	const std::string text(6 * B_PAGE_SIZE, 't');
+	{
+		Folder root;
+		root.MakeFile("a", text);
+		root.MakeFile(name, text);
+		root.MakeFolder("d");
+	}
+	check(unmount_disk() == B_OK, "unmount");
+	const std::vector<uint8> disk = sDisk;
+	int limit = 0;
+	int* counter = NULL;
+	// the memory ends when the file is open
+	auto opened = [&](const std::function<status_t(File&)>& change) {
+		*counter = INT_MAX;
+		File file(name.c_str());
+		*counter = limit;
+		return change(file);
+	};
+	const std::function<status_t()> kOperations[] = {
+		[&] { return Folder().MakeFile("new"); },
+		[&] { return Folder().MakeFolder("new"); },
+		[&] { return Folder().Unlink("a"); },
+		[&] { return Folder().Unlink(name.c_str()); },
+		[&] { return Folder().Rename(name.c_str(), Folder(),
+			capitals.c_str()); },
+		[&] { return opened([](File& file) {
+			return file.SetTime(1700000000); }); },
+		[&] { return opened([](File& file) {
+			return file.SetSize(20 * B_PAGE_SIZE); }); },
+		[&] { return opened([](File& file) { return file.SetSize(100); }); },
+	};
+	sBlockStatus = B_NO_MEMORY;
+	sOnlyNewBlocksFail = true;
+	for (int* what : { &sMallocs, &sBlockWrites }) {
+		counter = what;
+		int failed = 0;
+		for (const auto& operation : kOperations) {
+			for (limit = 0;; limit++) {
+				if (limit > 500)
+					test_panic("it does not end");
+				sDisk = disk;
+				mount_disk();
+				*counter = limit;
+				const status_t status = operation();
+				const bool ended = *counter > 0;
+				*counter = INT_MAX;
+				check(status == B_OK || status == B_NO_MEMORY, "the error");
+				failed += status != B_OK;
+				check(!volume()->IsReadOnly(), "it can still be written");
+				Folder().MakeFile("later", text);
+				remount();
+				check(read_file("later") == text, "a file made later");
+				check(Folder().Has("d"), "the folder");
+				if (&operation == &kOperations[3]) {
+					check(Folder().Has(name.c_str()) == (status != B_OK), "removed or not");
+				} else {
+					const std::string now = read_file(name.c_str());
+					const size_t length = std::min(now.size(), text.size());
+					check(length >= 100
+						&& now.substr(0, length) == text.substr(0, length),
+						"the file with the long name");
+				}
+				unmount_disk();
+				if (ended)
+					break;
+			}
+		}
+		check(failed > 5, "some did fail");
+	}
+	sBlockStatus = B_IO_ERROR;
+	sOnlyNewBlocksFail = false;
+	sDisk = disk;
+	mount_disk();
+}
+
+
+// The entry that says how long the data is comes after the data.
+static void
+test_fsync_order()
+{
+	{
+		File file("a", O_RDWR | O_CREAT);
+		file.Write(0, std::string(3 * B_PAGE_SIZE, 't'));
+	}
+	{
+		// close() has changed the entry in the block cache.
+		File file("a");
+		sDiskCalls.clear();
+		check(file.Sync() == B_OK, "fsync");
+		check(sDiskCalls[0] == 'f' && sDiskCalls.find('w') != std::string::npos
+			&& sDiskCalls.back() == 'f', "flush, write, flush");
+	}
+	check(sync_disk() == B_OK, "sync");
+	File file("a");
+	sDiskCalls.clear();
+	check(file.Sync() == B_OK, "fsync");
+	check(sDiskCalls.size() <= 2, "nothing to do");
+}
+
+
 static const struct {
 	const char*	name;
 	void		(*function)();
@@ -4247,12 +4540,17 @@ static const struct {
 	{ "wrong-count", test_wrong_count },
 	{ "random-cuts", test_random_cuts },
 	{ "damaged-length", test_damaged_length },
+	{ "damaged-folder", test_damaged_folder },
+	{ "loop-later", test_loop_later },
 	{ "bad-clusters", test_bad_clusters },
+	{ "fat-unreadable", test_fat_unreadable },
 	{ "grow-fails", test_grow_fails },
 	{ "grow-no-memory", test_grow_no_memory },
 	{ "low-memory", test_low_memory },
 	{ "root-chain", test_root_chain },
 	{ "names", test_names },
+	{ "no-memory", test_no_memory },
+	{ "fsync-order", test_fsync_order },
 };
 
 
