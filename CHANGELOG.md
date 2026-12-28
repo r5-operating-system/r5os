@@ -33,6 +33,28 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 In QEMU, on build 117 (`main` with this and #6329), two processors, no GPU: an attribute of 300 KB, 6000 files made, half of them deleted and 1000 renamed, `checkfs -c` on the running boot volume without errors, NVMe with injected errors, and a disk that was forced off while programs waited for it. Nothing was tried on hardware.
 
+## 2026-12-28 - Deskbar: a program is not listed twice after a theme change
+
+**Problem ([#6354](https://github.com/r5-operating-system/r5os/issues/6354)).** A program that started right after a theme change could have two items in the Deskbar. After such a change the bar builds its items again from the list of `TBarApp`. That list had the new program already, and the `B_SOME_APP_LAUNCHED` for it was still waiting, so the bar added it once more.
+
+**What changed.** `TExpandoMenuBar` leaves out a program that has an item already, and frees what came with the message.
+
+**Tested.** In QEMU, test image b117: the same ten changes of the mode with a start of Patience at once. The Deskbar never listed a program twice; build 115 did.
+
+## 2026-12-28 - Media: nothing of the last page stays beside the level meters
+
+**Problem ([#6352](https://github.com/r5-operating-system/r5os/issues/6352)).** In Media, bits of the page Audio Devices stayed on the screen beside the meters of the Mixer, between the numbers of the scale. `PeakView` has a transparent background and did not fill the part with the numbers.
+
+**What changed.** `PeakView::Draw()` fills everything around the bars first. Its background follows the theme while the window is open.
+
+**Tested.** In QEMU without a GPU, test image b117: from Audio Devices to the Mixer and back, in light and dark, and the page Sound of Settings. Nothing of the last page stays beside the meters.
+
+## 2026-12-28 - Appsolutely: TowerUp 1.7
+
+**What changed.** TowerUp 1.7 takes the place of 1.1 (owner, 28 Dec 2026; r5-apps, pull request 15). It has everything of 1.5 and 1.6, which were not released on their own. New in 1.7: builders put up a room, with a scaffold, and with a crane near the top of a building. Until they are done the room is closed and brings in nothing. Undo and Redo are in the wide bar, and Follow is a button. The store has a new picture and a new text, and What's new tells about the game (build 10124). A tower that 1.7 saved does not open in an older version.
+
+**Tested.** In QEMU, build 115, 1920 by 1200 without a GPU: R5, R5 Modern and Classic, light and dark, English, Dutch and German; building at normal speed and at 10 times, the crane, pause, undo, redo, demolish, Follow with the keyboard, and a tower saved and opened again while something is built. The package was downloaded again after the upload and has the same sha256. **Not tested:** the sound of the building in R5, a real GPU, 125 % and 150 % in 1.7, French, high contrast and Alpha 1.
+
 ## 2026-12-28 - A recording of how Linux plays a video, for the video decoder
 
 **Problem ([#6265](https://github.com/r5-operating-system/r5os/issues/6265)).** Before R5 can use the video engine of the graphics card, we have to see what Linux does with it on the same computer. The recordings that exist have no video in them.
