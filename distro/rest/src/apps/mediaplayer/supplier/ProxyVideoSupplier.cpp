@@ -120,8 +120,7 @@ ProxyVideoSupplier::_Fill(int64 startFrame, void* buffer,
 
 
 status_t
-ProxyVideoSupplier::_Read(// SPDX-SnippetEnd
-void* buffer, const media_raw_video_format* format,
+ProxyVideoSupplier::_Read(void* buffer, const media_raw_video_format* format,
 	BGraphicsKit::BVideoPicture* picture, bool& wasCached)
 {
 	bigtime_t performanceTime = 0;

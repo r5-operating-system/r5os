@@ -56,7 +56,7 @@ BVideoPicture::operator=(const BVideoPicture& other)
 		if (fPrivate != NULL)
 			atomic_add(&fPrivate->references, 1);
 	}
-	return *this;
+	return (*this);
 }
 
 
