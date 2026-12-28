@@ -12,6 +12,37 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-28 - exFAT - damaged lengths, bad clusters and low memory no longer harm a disk
+
+**Problem ([#6310](https://github.com/r5-operating-system/r5os/issues/6310)).** Faults in R5's own exFAT write code, found by reading it next to a review of the same code in RenkuOS. None of them was seen on a real stick.
+
+- **A damaged length freed the wrong clusters.** The number of clusters was cut to 32 bits, and first cluster plus count could wrap around. Removing or shortening such a file could free clusters of other files, and writing in it could write over them.
+- **Low memory made a disk read-only.** Every block that the cache did not give counted as an error of the disk.
+- **Bad clusters were used.** Only the search for one single cluster looked at the marks in the FAT. The usual search, for a run, did not.
+- **A file that could not grow kept a pointer to free clusters.** When its entry could not be written, the new clusters became free while the old last cluster still pointed to them.
+- **A root folder with a damaged chain counted as shorter.** A new file at that end would cut off the files behind it.
+
+**What changed.**
+
+- A file or folder with a length that does not fit on the volume can be read, but not written, resized or removed (`Inode::IsDamaged()`, "Bad data"). A file with such a length can still get another name. The same is true for what is in such a folder: it can be the file of another folder. A length of 2^63 bytes or more cannot be opened at all. The rest of the disk stays writable.
+- When other damage makes the volume read-only, what was changed before that goes to the disk first. An unmount used to drop it.
+- `block_cache_get_etc()` and `block_cache_get_writable_etc()` give the real error. Without memory, the one operation fails and the volume can still be written, also when the entry of a file is in two blocks. Only a change that can be neither finished nor undone still makes it read-only. The test found one: a rename over another file, after that file was removed. A mount without memory fails, and no longer gives a read-only volume.
+- `take_run()` looks in the FAT before it takes a run. A bad cluster is marked as taken in the bitmap and stays bad. A part of the FAT that cannot be read is passed over, up to 16 blocks in one search. Before, each next file failed on the same place.
+- `give_back()` ends the chain at the old last cluster before a new cluster becomes free. After an error the rest stays taken. That space is lost until the disk is repaired, but no two files can get it.
+- A root folder with a damaged chain is mounted read-only.
+- Looking up a name with `*` or `:` gives "not found". Such a name still cannot be made.
+- When the up-case table is damaged, files with letters such as `ü` can be opened. The volume is read-only then, as before.
+- Finding room in a folder, and checking whether it is empty, no longer start at the front of the FAT chain for each entry.
+- `fsync` flushes the drive first only when something on the volume has changed since the last sync.
+
+The point about a stick that is pulled out needed no change: a failed sync at the unmount already makes the volume read-only, so the cache does not write to it again.
+
+**Tested.** On the host, with the driver itself and stand-ins for the kernel. There are thirteen new tests, 64 in all, and all pass with sectors of 512 and of 4096 bytes. They let each write and each block that needs memory fail in turn, and read the disk again after a power cut. With the old code put back, one part at a time, a new test fails each time. An independent review in two rounds found eight more points, which are part of this change. The driver compiles with the kernel headers.
+
+**Limits.** Only a length that is larger than the volume is recognised. A file with a damaged length has to be repaired or removed with another system.
+
+**Not tested.** Nothing of this ran in R5 yet, in QEMU or on a stick. `fsck.exfat` was not available, so no other program checked the images.
+
 ## 2026-12-28 - Restart: R5 recognises the OVMF of Linux distributions again
 
 **Problem.** In QEMU a restart could hang on "Restarting…" (#6308). It is the OVMF fault of 22 Nov 2026: OVMF hands out a page as free memory and reads a processor count from it after a restart. R5 keeps that page free, but only when the firmware's vendor was exactly "EDK II". Ubuntu's `ovmf` 2025.11-3ubuntu7.3 says "Ubuntu distribution of EDK II", so R5 did nothing.
