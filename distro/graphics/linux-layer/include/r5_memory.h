@@ -345,4 +345,58 @@ struct shrinker* shrinker_alloc(unsigned int flags, const char* name, ...)
 void shrinker_register(struct shrinker* shrinker);
 void shrinker_free(struct shrinker* shrinker);
 
+
+/* #pragma mark - lists of what may be given back (linux/list_lru.h) */
+
+/* one list; Linux has one per memory node */
+struct list_lru_one {
+	struct list_head list;
+	long nr_items;
+};
+
+struct list_lru {
+	spinlock_t lx_lock;
+	struct list_lru_one lx_one;
+};
+
+enum lru_status {
+	LRU_REMOVED,		/* the caller took it off */
+	LRU_REMOVED_RETRY,	/* that, and it let go of the lock */
+	LRU_ROTATE,		/* used again: to the end */
+	LRU_SKIP,
+	LRU_RETRY,		/* it let go of the lock */
+	LRU_STOP
+};
+
+struct mem_cgroup;
+typedef enum lru_status (*list_lru_walk_cb)(struct list_head* item,
+	struct list_lru_one* list, void* data);
+
+int list_lru_init(struct list_lru* lru);
+void list_lru_destroy(struct list_lru* lru);
+/* false when it was on a list already, or was on none */
+bool list_lru_add(struct list_lru* lru, struct list_head* item, int node,
+	struct mem_cgroup* group);
+bool list_lru_del(struct list_lru* lru, struct list_head* item, int node,
+	struct mem_cgroup* group);
+/* for the function that a walk calls */
+void list_lru_isolate(struct list_lru_one* list, struct list_head* item);
+void list_lru_isolate_move(struct list_lru_one* list, struct list_head* item,
+	struct list_head* to);
+/* how many were removed; at most *_count are looked at */
+unsigned long list_lru_walk_node(struct list_lru* lru, int node,
+	list_lru_walk_cb function, void* data, unsigned long* _count);
+unsigned long list_lru_count_node(struct list_lru* lru, int node);
+
+#define list_lru_count(lru)	list_lru_count_node(lru, 0)
+
+
+static inline unsigned long
+list_lru_walk(struct list_lru* lru, list_lru_walk_cb function, void* data,
+	unsigned long count)
+{
+	return list_lru_walk_node(lru, 0, function, data, &count);
+}
+
+
 #endif	/* R5_MEMORY_H */

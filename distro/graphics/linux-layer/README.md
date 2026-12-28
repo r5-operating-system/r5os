@@ -24,6 +24,9 @@ R5's own files are here. What comes from others, with its own notices and style,
 | `include/r5_io.h`, `src/r5_io.c` | Registers: reading, writing, mapping, waiting for one | R5, MIT |
 | `include/r5_dma.h`, `src/r5_dma.c` | Addresses of memory for a card | R5, MIT |
 | `include/r5_irq.h`, `src/r5_irq.c` | Interrupts | R5, MIT |
+| `include/r5_user.h`, `src/r5_user.c` | Copies from and to the memory of the program that calls | R5, MIT |
+| `include/r5_file.h`, `src/r5_file.c` | Files as drivers know them, their pages, numbers for them, firmware | R5, MIT |
+| `include/linux/dma-buf.h`, `sync_file.h`, `src/dma-buf.c`, `sync_file.c` | Sharing a buffer or a fence | FreeBSD, BSD-2-Clause, changed |
 | `include/r5_layer_haiku.h` | What the memory and the addresses for a card need from Haiku, on top of `lx/haiku.h` | R5, MIT |
 | `src/r5_support.c` | Messages and text | R5, MIT |
 
@@ -42,7 +45,19 @@ R5's own, because air/OS's works differently from Linux in three places that a d
 - **Addresses for a card** come from Haiku's DMA module (`<DMA.h>`). air/OS gives the card the address of the memory itself, which is wrong as soon as an IOMMU translates. Without an IOMMU that translates it is still that address, and nothing is called. With one, the card reaches only what is mapped, and a list of which one piece fails is undone. Memory that the card cannot reach is refused; Linux would copy it.
 - **An interrupt** counts and wakes a thread, and the driver's handler runs there. That works only for an interrupt that the card sends as a message (MSI). One over a line keeps coming until the handler has run, so it is refused with a line in the log.
 - **A card is never switched off** to save power. Who uses it is counted, because drivers ask, and a use that is given back twice is reported.
-- **Left out of air/OS's files**, because neither AMD's nor Intel's core needs it: MSI-X, firmware files (they come with the files part), module parameters, VGA arbitration.
+- **Left out of air/OS's files**, because neither AMD's nor Intel's core needs it: MSI-X, module parameters, VGA arbitration.
+
+## Files and sharing
+
+A "file" of these drivers is an object with a count and a release function. **None of them is a file of Haiku, and no program gets one.**
+
+- **A program gets a token of R5's.** The drivers themselves pass files on by number. So the layer has numbers, for its own use: R5's shell calls the driver, takes the file from the number and gives a token for it. A number belongs to one team, and all of a team's numbers go when the team goes. This way the drivers' own code for sharing stays as it is. The shell is step L3.
+- **The release of a file runs on another thread**, as on Linux, because drivers let go of a file while they hold a lock that its release takes.
+- **The pages of a file** come when they are asked for and are given back when the driver says so or the file goes. There is no swap: what a card may use stays in RAM. A driver that has to give memory back can empty a file while another thread asks for a page of it.
+- **A program's memory** is checked over the whole length, always. An address of the kernel is refused and there is no switch for it. A copy that fails leaves zeros and not what was there. The copies that may not wait for a page copy nothing; the drivers then take their other way.
+- **Sharing a buffer** stands on Linux's own `dma-resv.c`, which is MIT and comes with the core, so it is not copied here. A driver that is told when a buffer moves does not hold it in place; one that is not told does, and waits until the other driver's copies are done.
+- **Firmware** comes from `data/firmware`, first from `non-packaged`, then from the system.
+- **Not offered:** a program's own memory as a buffer of the card (#5281). It stays off through the drivers' own build options, and they answer that they cannot.
 
 ## What R5 repaired
 
@@ -55,17 +70,20 @@ R5's own, because air/OS's works differently from Linux in three places that a d
 - **Giving back a closed group of a device's things** also gave back what was added after it.
 - **The state of a card over a reset** was not kept. It is saved and put back now: the addresses before the bit that switches them on, and the message of the interrupt that is in use.
 - **Small ones:** a parent stays until its last child is gone; the names of objects are freed; the list of buses and cards is freed at the end.
+- **Sharing a buffer.** In FreeBSD's file an attach that failed halfway stayed in the list, and a driver that is told about moves held the buffer in place all the same.
+- **An array of fences** had an argument more than Linux 7.3 gives. Linux's `dma-resv.c` would not build; that is how it was found.
+- **An array could be done without its error.** Who asked an array whether it was done, just before its own work ran, saw no error. That was in R5's own change.
 - `time64_to_tm()` used a value of which only half was set. No caller; left out.
 
 ## Tests
 
-`scripts/test-linux-layer.sh` builds the files on a PC, twice, and runs them without a card: once with a check of the memory, once with a check for threads that get in each other's way. It also reads which headers the compiler opened and refuses a GPL one. `host.c` in `scripts/linux-layer-test/` stands in for Haiku, and `host_card.c` for a card: a PCI bus, registers, an interrupt and an IOMMU that knows only what was mapped.
+`scripts/test-linux-layer.sh` builds the files on a PC, twice, and runs them without a card: once with a check of the memory, once with a check for threads that get in each other's way. It also reads which headers the compiler opened and refuses a GPL one. `host.c` in `scripts/linux-layer-test/` stands in for Haiku, `host_card.c` for a card (a PCI bus, registers, an interrupt and an IOMMU that knows only what was mapped), and `host_user.c` for a program's memory and the firmware files.
 
-The trees and tables do thousands of random steps next to a plain array that must give the same answers. With `LINUX_SRC=<Linux's source>` the script also builds one unchanged file of Linux 7.3 on the layer, `drm_mm.c` (MIT), which gives out a card's addresses for Intel and AMD, and compares its answers in the same way. That file is not in this repository.
+The trees and tables do thousands of random steps next to a plain array that must give the same answers. With `LINUX_SRC=<Linux's source>` the script also builds two unchanged files of Linux 7.3 on the layer, both MIT. `drm_mm.c` gives out a card's addresses for Intel and AMD, and its answers are compared in the same way. `dma-resv.c` keeps the lock and the fences of a buffer; two made-up drivers share one on it. **Sharing a buffer is only tested with `LINUX_SRC`.** These files are not in this repository.
 
 ## Still to come
 
-`lx_haiku_*()` on Haiku's kernel, files, sharing buffers, and the rest of the names in `docs/design/gpu-linux-core/i915-7.3.11-names.tsv`.
+`lx_haiku_*()` on Haiku's kernel, showing a buffer in a program's memory (`mmap`), R5's own `drm_device.h` and `drm_managed.c`, and the rest of the names in `docs/design/gpu-linux-core/i915-7.3.11-names.tsv`.
 
 Known and open:
 

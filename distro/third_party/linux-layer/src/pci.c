@@ -247,6 +247,7 @@ lx_pci_find_locked(int bus, unsigned int devfn)
 
 	list_for_each_entry(entry, &lx_pci_devices, entry) {
 		if (entry->pdev.bus->number == bus && entry->pdev.devfn == devfn)
+			// cppcheck-suppress uninitvar ; the loop sets "entry"
 			return &entry->pdev;
 	}
 	for (index = 0; lx_haiku_pci_get_nth(index, &info) == 0; index++) {
@@ -285,6 +286,7 @@ lx_pci_get_bus(int number)
 
 	list_for_each_entry(entry, &lx_pci_buses, entry) {
 		if (entry->bus.number == number)
+			// cppcheck-suppress uninitvar ; the loop sets "entry"
 			return &entry->bus;
 	}
 	entry = kzalloc(sizeof(*entry), GFP_KERNEL);

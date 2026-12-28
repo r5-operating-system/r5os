@@ -50,6 +50,7 @@ static struct thread sThreads[MAX_THREADS];
 static int sThreadCount = 1;
 static __thread int tThread;
 __thread int gHostInterrupt;
+static __thread int tTeam = LX_HAIKU_KERNEL_TEAM;
 static pthread_mutex_t sThreadLock = PTHREAD_MUTEX_INITIALIZER;
 static void (*sExitHook)(void*);
 static long sAllocations;
@@ -430,14 +431,42 @@ lx_haiku_current_thread(void)
 lx_thread_id
 lx_haiku_current_team(void)
 {
-	return LX_HAIKU_KERNEL_TEAM;
+	return tTeam;
+}
+
+
+struct team_call {
+	int team;
+	void (*entry)(void);
+};
+
+
+static int
+team_main(void* _call)
+{
+	struct team_call* call = _call;
+	tTeam = call->team;
+	call->entry();
+	return 0;
+}
+
+
+/* calls entry() on a new thread of that team, and waits for it */
+void
+host_in_team(int team, void (*entry)(void))
+{
+	struct team_call call = { team, entry };
+	lx_thread_id thread = lx_haiku_spawn(team_main, "program", 10, &call);
+
+	lx_haiku_resume(thread);
+	lx_haiku_wait_for_thread(thread);
 }
 
 
 void
 lx_haiku_team_name(lx_thread_id team, char* buffer, unsigned long size)
 {
-	snprintf(buffer, size, "kernel");
+	snprintf(buffer, size, team == LX_HAIKU_KERNEL_TEAM ? "kernel" : "team");
 }
 
 

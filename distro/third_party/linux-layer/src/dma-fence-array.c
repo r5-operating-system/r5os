@@ -57,14 +57,17 @@ dma_fence_array_note(struct dma_fence_array *array, struct dma_fence *fence)
 		    __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
 }
 
-/* right before the array is signalled */
+/*	Right before the array is signalled, by its work or by who asks for it. The
+	second of the two finds the error there and leaves it. */
 static void
 dma_fence_array_pass_error(struct dma_fence_array *array)
 {
+	int none = 0;
 	int error = READ_ONCE(array->lx_error);
 
 	if (error != 0)
-		WRITE_ONCE(array->base.error, error);
+		__atomic_compare_exchange_n(&array->base.error, &none, error, false,
+			__ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
 }
 /* SPDX-SnippetEnd */
 
@@ -152,8 +155,17 @@ dma_fence_array_signaled(struct dma_fence *fence)
 
 	num_pending = atomic_read_acquire(&array->num_pending);
 
-	if (test_bit(DMA_FENCE_FLAG_ENABLE_SIGNAL_BIT, &array->base.flags))
-		return (num_pending <= 0);
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+	if (test_bit(DMA_FENCE_FLAG_ENABLE_SIGNAL_BIT, &array->base.flags)) {
+		if (num_pending > 0)
+			return (false);
+		/* the work that signals may still have to run */
+		dma_fence_array_pass_error(array);
+		return (true);
+	}
+/* SPDX-SnippetEnd */
 
 	for (i = 0; i < array->num_fences; ++i) {
 /* SPDX-SnippetBegin
@@ -282,15 +294,14 @@ dma_fence_array_alloc(int num_fences)
 void
 dma_fence_array_init(struct dma_fence_array *array,
     int num_fences, struct dma_fence **fences,
-    u64 context, unsigned seqno,
-    bool signal_on_any)
+    u64 context, unsigned seqno)
 {
 	array->num_fences = num_fences;
 	spin_lock_init(&array->lock);
 	dma_fence_init(&array->base, &dma_fence_array_ops,
 	  &array->lock, context, seqno);
 	init_irq_work(&array->work, irq_dma_fence_array_work);
-	atomic_set(&array->num_pending, signal_on_any ? 1 : num_fences);
+	atomic_set(&array->num_pending, num_fences);
 	array->fences = fences;
 }
 
@@ -300,8 +311,7 @@ dma_fence_array_init(struct dma_fence_array *array,
 struct dma_fence_array *
 dma_fence_array_create(int num_fences,
     struct dma_fence **fences,
-    u64 context, unsigned seqno,
-    bool signal_on_any)
+    u64 context, unsigned seqno)
 {
 	struct dma_fence_array *array;
 
@@ -309,8 +319,7 @@ dma_fence_array_create(int num_fences,
 	if (!array)
 		return (NULL);
 
-	dma_fence_array_init(array, num_fences, fences, context, seqno,
-	    signal_on_any);
+	dma_fence_array_init(array, num_fences, fences, context, seqno);
 
 	return (array);
 }

@@ -4,12 +4,14 @@
 #
 # Builds the layer of docs/design/GPU-LINUX-CORE.md for this PC and tests it
 # without a card: locks, threads, fences, memory, trees, tables, and the calls
-# that reach a card. The same C files run in the kernel; host.c and host_card.c
-# in scripts/linux-layer-test stand in for Haiku and for a card.
+# that reach a card, files and sharing. The same C files run in the kernel;
+# host.c, host_card.c and host_user.c in scripts/linux-layer-test stand in for
+# Haiku, a card and a program.
 # Runs in WSL or Linux, in a folder of its own.
 #   scripts/test-linux-layer.sh [seconds of the crowded test, default 5]
-# With LINUX_SRC=<Linux's source> it also builds one unchanged file of Linux
-# on the layer, drivers/gpu/drm/drm_mm.c (MIT), and uses it.
+# With LINUX_SRC=<Linux's source> it also builds two unchanged files of Linux
+# on the layer, both MIT: drivers/gpu/drm/drm_mm.c and drivers/dma-buf/dma-resv.c.
+# The second is what sharing a buffer stands on, so only then that is tested.
 set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 LAYER="$ROOT/distro/graphics/linux-layer"
@@ -19,27 +21,33 @@ trap 'rm -rf "$OUT"' EXIT
 
 # Every Linux header name that a file asks for and the layer does not have
 # is an empty file: r5_linux.h comes first and has it all.
-mkdir -p "$OUT/names/linux" "$OUT/names/sys"
+mkdir -p "$OUT/names/linux/sched" "$OUT/names/sys"
 for name in $(sed -n 's/^#include <\(\(linux\|sys\)\/[^>]*\)>.*/\1/p' \
 		"$LAYER"/src/*.c "$LAYER"/include/*.h "$PORTED"/src/*.c \
-		"$PORTED"/include/*/*.h "$ROOT"/scripts/linux-layer-test/{test,memory,card}.c \
+		"$PORTED"/include/*/*.h "$ROOT"/scripts/linux-layer-test/{test,memory,card,files,share}.c \
 		| sort -u); do
 	[ -e "$PORTED/include/$name" ] || : > "$OUT/names/$name"
 done
 
-TESTS=("$ROOT"/scripts/linux-layer-test/{test,memory,card}.c)
+TESTS=("$ROOT"/scripts/linux-layer-test/{test,memory,card,files}.c)
+# stands on Linux's dma-resv.c, which has a free licence and is not copied here
+SHARING="$PORTED/src/dma-buf.c"
 WITH=()
 if [ -n "${LINUX_SRC:-}" ]; then
 	mkdir -p "$OUT/names/drm"
 	cp "$LINUX_SRC/include/drm/drm_mm.h" "$OUT/names/drm/"
+	cp "$LINUX_SRC/include/linux/dma-resv.h" "$OUT/names/linux/"
 	echo 'struct drm_printer; void drm_printf(struct drm_printer*, const char*, ...);' \
 		> "$OUT/names/drm/drm_print.h"
 	for name in $(sed -n 's/^#include <\(linux\/[^>]*\)>.*/\1/p' \
-			"$LINUX_SRC/drivers/gpu/drm/drm_mm.c" "$OUT/names/drm/drm_mm.h"); do
-		[ -e "$PORTED/include/$name" ] || : > "$OUT/names/$name"
+			"$LINUX_SRC/drivers/gpu/drm/drm_mm.c" "$OUT/names/drm/drm_mm.h" \
+			"$LINUX_SRC/drivers/dma-buf/dma-resv.c" "$LINUX_SRC/include/linux/dma-resv.h"); do
+		[ -e "$PORTED/include/$name" ] || [ -s "$OUT/names/$name" ] || : > "$OUT/names/$name"
 	done
 	TESTS+=("$ROOT/scripts/linux-layer-test/linux.c"
-		"$LINUX_SRC/drivers/gpu/drm/drm_mm.c")
+		"$LINUX_SRC/drivers/gpu/drm/drm_mm.c"
+		"$ROOT/scripts/linux-layer-test/share.c" "$SHARING"
+		"$LINUX_SRC/drivers/dma-buf/dma-resv.c")
 	WITH=(-DR5_WITH_LINUX)
 fi
 
@@ -55,10 +63,11 @@ build()
 	local file
 	for file in "$LAYER"/src/*.c "$PORTED"/src/*.c \
 			"${TESTS[@]}"; do
+		[ "$file" != "$SHARING" ] || [ -n "${LINUX_SRC:-}" ] || continue
 		gcc "${flags[@]}" "${WITH[@]}" -Werror "${inc[@]}" -ffreestanding -c "$file" \
 			-o "$out/$(basename "$file" .c).o" &
 	done
-	for file in host host_card; do
+	for file in host host_card host_user; do
 		gcc "${flags[@]}" -Werror -I"$PORTED/include" -I"$LAYER/include" -c \
 			"$ROOT/scripts/linux-layer-test/$file.c" -o "$out/$file.o" &
 	done

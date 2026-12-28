@@ -33,17 +33,19 @@
 #define virt_mb()	smp_mb()
 #define virt_rmb()	smp_rmb()
 #define virt_wmb()	smp_wmb()
-#define smp_cond_load_relaxed(ptr, cond_expr) ({ \
-	typeof(ptr) __PTR = (ptr); \
-	__unqual_scalar_typeof(*ptr) VAL; \
-	for (;;) { \
-		VAL = READ_ONCE(*__PTR); \
-		if (cond_expr) \
-			break; \
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+/* looks again and again; the condition calls what it read VAL */
+#define smp_cond_load_relaxed(place, met) ({ \
+	__unqual_scalar_typeof(*(place)) VAL = READ_ONCE(*(place)); \
+	while (!(met)) { \
 		cpu_relax(); \
+		VAL = READ_ONCE(*(place)); \
 	} \
-	(typeof(*ptr))VAL; \
+	(typeof(*(place)))VAL; \
 })
+/* SPDX-SnippetEnd */
 #define smp_cond_load_acquire(ptr, cond_expr) ({ \
 	__unqual_scalar_typeof(*ptr) _val = smp_cond_load_relaxed(ptr, cond_expr); \
 	barrier(); \

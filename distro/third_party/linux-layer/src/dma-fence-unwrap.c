@@ -30,37 +30,49 @@
 #include <linux/slab.h>
 #include <linux/export.h>
 
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ */
+/*	R5's own; FreeBSD's text is not used. The first fence of the link where the
+	walk is, or of the next link that has one. */
 static struct dma_fence *
-__dma_fence_unwrap_array(struct dma_fence_unwrap *cursor)
+unwrap_link(struct dma_fence_unwrap *cursor)
 {
+	for (; cursor->chain != NULL;
+			cursor->chain = dma_fence_chain_walk(cursor->chain)) {
+		struct dma_fence *found;
 
-	cursor->array = dma_fence_chain_contained(cursor->chain);
-	cursor->index = 0;
-	return dma_fence_array_first(cursor->array);
+		cursor->index = 0;
+		cursor->array = dma_fence_chain_contained(cursor->chain);
+		found = dma_fence_array_first(cursor->array);
+		if (found != NULL)
+			return found;
+	}
+	cursor->array = NULL;
+	return NULL;
 }
 
 struct dma_fence *
-dma_fence_unwrap_first(struct dma_fence *head,
-    struct dma_fence_unwrap *cursor)
+dma_fence_unwrap_first(struct dma_fence *head, struct dma_fence_unwrap *cursor)
 {
-
 	cursor->chain = dma_fence_get(head);
-	return __dma_fence_unwrap_array(cursor);
+	return unwrap_link(cursor);
 }
 
 struct dma_fence *
 dma_fence_unwrap_next(struct dma_fence_unwrap *cursor)
 {
-	struct dma_fence *tmp;
+	struct dma_fence *found
+		= dma_fence_array_next(cursor->array, ++cursor->index);
 
-	++cursor->index;
-	tmp = dma_fence_array_next(cursor->array, cursor->index);
-	if (tmp)
-		return tmp;
-
-	cursor->chain = dma_fence_chain_walk(cursor->chain);
-	return __dma_fence_unwrap_array(cursor);
+	if (found == NULL && cursor->chain != NULL) {
+		cursor->chain = dma_fence_chain_walk(cursor->chain);
+		found = unwrap_link(cursor);
+	}
+	return found;
 }
+/* SPDX-SnippetEnd */
 
 /*
  * Order by context, and for one context the latest fence first, so that the
@@ -183,7 +195,7 @@ __dma_fence_unwrap_merge(unsigned int num_fences, struct dma_fence **fences,
 
 	/* The array takes over the references and the vector. */
 	array = dma_fence_array_create(set.n, set.v,
-	    dma_fence_context_alloc(1), 1, false);
+	    dma_fence_context_alloc(1), 1);
 	if (array == NULL) {
 		fence_set_release(&set);
 		return (NULL);

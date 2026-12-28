@@ -165,7 +165,7 @@ runner_main(void* _runner)
 
 
 /* starts them all, waits for them all; what they return is added up */
-static int
+int
 run_threads(int count, int (*entry)(void*))
 {
 	struct task_struct* tasks[16];
@@ -609,13 +609,13 @@ test_fence(void)
 
 
 static struct dma_fence*
-new_array(struct dma_fence* a, struct dma_fence* b, bool any)
+new_array(struct dma_fence* a, struct dma_fence* b)
 {
 	struct dma_fence** fences = kmalloc_array(2, sizeof(*fences), GFP_KERNEL);
 	fences[0] = dma_fence_get(a);
 	fences[1] = dma_fence_get(b);
-	return &dma_fence_array_create(2, fences, dma_fence_context_alloc(1), 1,
-		any)->base;
+	return &dma_fence_array_create(2, fences, dma_fence_context_alloc(1),
+		1)->base;
 }
 
 
@@ -626,8 +626,7 @@ test_fence_groups(void)
 	struct dma_fence* a = new_fence(context, 1);
 	struct dma_fence* b = new_fence(context + 1, 1);
 	struct dma_fence* c = new_fence(context, 2);
-	struct dma_fence* all = new_array(a, b, false);
-	struct dma_fence* any = new_array(a, b, true);
+	struct dma_fence* all = new_array(a, b);
 	struct dma_fence* merged = dma_fence_unwrap_merge(all, c);
 	struct dma_fence_chain* first = dma_fence_chain_alloc();
 	struct dma_fence_chain* second = dma_fence_chain_alloc();
@@ -649,10 +648,8 @@ test_fence_groups(void)
 	CHECK(dma_fence_chain_find_seqno(&found, 10) == -EINVAL);
 	dma_fence_put(found);
 
-	CHECK(dma_fence_wait_timeout(any, false, 1) == 0);
 	CHECK(dma_fence_wait_timeout(&second->base, false, 1) == 0);
 	dma_fence_signal(a);
-	CHECK(dma_fence_wait_timeout(any, false, 5 * HZ) > 0);
 	CHECK(dma_fence_wait_timeout(all, false, 1) == 0);
 	CHECK(dma_fence_wait_timeout(&second->base, false, 1) == 0);
 	dma_fence_signal(b);
@@ -662,12 +659,88 @@ test_fence_groups(void)
 	dma_fence_signal(c);
 	CHECK(dma_fence_wait_timeout(merged, true, 5 * HZ) > 0);
 
+	/* a long chain goes without a stack per link */
+	{
+		struct dma_fence* last = NULL;
+		struct dma_fence_unwrap cursor;
+		struct dma_fence* one;
+		int seen = 0;
+
+		for (int i = 0; i < 100000; i++) {
+			struct dma_fence_chain* link = dma_fence_chain_alloc();
+			dma_fence_chain_init(link, last, dma_fence_get(b), i + 1);
+			last = &link->base;
+		}
+		/* b is signalled: only the newest link is left in the walk */
+		dma_fence_unwrap_for_each(one, &cursor, last) {
+			CHECK(one == b);
+			seen++;
+		}
+		CHECK(seen == 1 && cursor.chain == NULL);
+		dma_fence_put(last);
+
+		last = NULL;
+		for (int i = 0; i < 100000; i++) {
+			struct dma_fence_chain* link = dma_fence_chain_alloc();
+			dma_fence_chain_init(link, last, dma_fence_get(b), i + 1);
+			last = &link->base;
+		}
+		dma_fence_put(last);
+	}
+
+	/* all links of a chain are walked, also when the newest link is gone */
+	{
+		struct dma_fence* open[3];
+		struct dma_fence* links[3];
+		struct dma_fence_unwrap cursor;
+		struct dma_fence* one;
+		int seen = 0;
+
+		for (int i = 0; i < 3; i++) {
+			struct dma_fence_chain* link = dma_fence_chain_alloc();
+			open[i] = new_fence(context + 2, 20 + i);
+			dma_fence_chain_init(link, i > 0 ? dma_fence_get(links[i - 1]) : NULL,
+				dma_fence_get(open[i]), i + 1);
+			links[i] = &link->base;
+		}
+		dma_fence_unwrap_for_each(one, &cursor, links[2])
+			CHECK(one == open[2 - seen++]);
+		CHECK(seen == 3);
+		dma_fence_put(links[2]);
+		dma_fence_unwrap_for_each(one, &cursor, links[1])
+			seen++;
+		CHECK(seen == 5);
+		dma_fence_put(links[1]);
+		dma_fence_put(links[0]);
+		for (int i = 0; i < 3; i++) {
+			dma_fence_signal(open[i]);
+			dma_fence_put(open[i]);
+		}
+	}
+
+	/* no time: only a look; and the place of the one that is done */
+	{
+		struct dma_fence* open = new_fence(context + 2, 5);
+		struct dma_fence* two[2] = { open, b };
+		uint32_t which = 9;
+
+		CHECK(dma_fence_wait_any_timeout(two, 1, false, 0, &which) == 0
+			&& which == 9);
+		CHECK(dma_fence_wait_any_timeout(two, 1, false, 1, &which) == 0
+			&& which == 9 && list_empty(&open->cb_list));
+		CHECK(dma_fence_wait_any_timeout(two, 2, false, 0, &which) == 1
+			&& which == 1);
+		CHECK(dma_fence_wait_timeout(b, false, 0) == 1);
+		dma_fence_signal(open);
+		dma_fence_put(open);
+	}
+
 	/* an error of one is the error of the array, however it is asked */
 	{
 		struct dma_fence* bad = new_fence(context + 2, 1);
 		struct dma_fence* good = new_fence(context + 2, 2);
-		struct dma_fence* asked = new_array(good, bad, false);
-		struct dma_fence* waited = new_array(good, bad, false);
+		struct dma_fence* asked = new_array(good, bad);
+		struct dma_fence* waited = new_array(good, bad);
 		struct dma_fence* late;
 
 		CHECK(dma_fence_wait_timeout(waited, false, 1) == 0);
@@ -678,7 +751,20 @@ test_fence_groups(void)
 			&& dma_fence_get_status(asked) == -EIO);
 		CHECK(dma_fence_wait_timeout(waited, false, 5 * HZ) > 0
 			&& dma_fence_get_status(waited) == -EIO);
-		late = new_array(good, bad, false);
+		/* also right after the last one is done, before the array's own work */
+		for (int i = 0; i < 200; i++) {
+			struct dma_fence* failed = new_fence(context + 2, 10 + i);
+			struct dma_fence* group = new_array(good, failed);
+
+			dma_fence_enable_sw_signaling(group);
+			dma_fence_set_error(failed, -EIO);
+			dma_fence_signal(failed);
+			CHECK(dma_fence_is_signaled(group)
+				&& dma_fence_get_status(group) == -EIO);
+			dma_fence_put(group);
+			dma_fence_put(failed);
+		}
+		late = new_array(good, bad);
 		CHECK(dma_fence_wait_timeout(late, false, 5 * HZ) > 0
 			&& dma_fence_get_status(late) == -EIO);
 		dma_fence_put(late);
@@ -691,7 +777,6 @@ test_fence_groups(void)
 	dma_fence_put(merged);
 	dma_fence_put(&second->base);
 	dma_fence_put(&first->base);
-	dma_fence_put(any);
 	dma_fence_put(all);
 	dma_fence_put(c);
 	dma_fence_put(b);
@@ -772,13 +857,6 @@ test_crowd(int seconds)
 }
 
 
-/* the layer has no files yet; only dma_fence_describe() asks for this */
-void
-seq_printf(struct seq_file* file, const char* format, ...)
-{
-}
-
-
 void
 layer_test(int seconds)
 {
@@ -803,10 +881,21 @@ layer_test(int seconds)
 		{ "fences", test_fence },
 		{ "groups of fences", test_fence_groups },
 		{ "a card", test_card },
+		{ "a program's memory", test_user_memory },
+		{ "files", test_files },
+		{ "numbers for files", test_file_numbers },
+		{ "pages of files", test_file_pages },
+		{ "pages of files, many threads", test_file_pages_crowd },
+		{ "firmware", test_firmware },
+		{ "lists of what may go", test_lru },
+#ifdef R5_WITH_LINUX
+		{ "sharing, on Linux's own dma-resv.c", test_share },
+#endif
 	};
 
 	CHECK(lx_workqueue_init() == 0);
 	CHECK(lx_memory_init() == 0);
+	CHECK(lx_files_init() == 0);
 	for (i = 0; i < ARRAY_SIZE(kTests); i++) {
 		pr_info("%s\n", kTests[i].name);
 		kTests[i].run();
@@ -814,6 +903,7 @@ layer_test(int seconds)
 	pr_info("all at once\n");
 	test_crowd(seconds);
 
+	lx_files_exit();
 	rcu_barrier();
 	lx_memory_exit();
 	lx_rcu_exit();

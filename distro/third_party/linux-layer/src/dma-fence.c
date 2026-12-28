@@ -330,149 +330,100 @@ dma_fence_remove_callback(struct dma_fence *fence, struct dma_fence_cb *cb)
 }
 
 
-struct default_wait_cb {
-	struct dma_fence_cb base;
-	struct task_struct *task;
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ */
+/*	Waiting is R5's own; FreeBSD's text of it is not used. One sleeper hangs
+	a note on every fence, and the first fence that is done wakes it. */
+struct sleeper_note {
+	struct dma_fence_cb callback;
+	struct completion *done;
 };
 
 static void
-dma_fence_default_wait_cb(struct dma_fence *fence, struct dma_fence_cb *cb)
+wake_sleeper(struct dma_fence *fence, struct dma_fence_cb *callback)
 {
-	struct default_wait_cb *wait =
-		container_of(cb, struct default_wait_cb, base);
-
-	wake_up_state(wait->task, TASK_NORMAL);
+	complete(container_of(callback, struct sleeper_note, callback)->done);
 }
 
-/*
- * default sleep until the fence gets signaled or until timeout elapses
- */
+/* the place of the first fence that is done, or -1 */
+static long
+find_signaled(struct dma_fence **fences, uint32_t count)
+{
+	for (uint32_t place = 0; place < count; place++) {
+		if (dma_fence_is_signaled(fences[place]))
+			return place;
+	}
+	return -1;
+}
+
+/*	The time that is left (at least 1), 0 when the time is over, or an error.
+	A fence that is done counts, also when the time is over or a signal came. */
+static long
+sleep_on_fences(struct dma_fence **fences, uint32_t count,
+	struct sleeper_note *notes, bool intr, long timeout, uint32_t *which)
+{
+	struct completion done;
+	uint32_t hung = 0;
+	long left = timeout;
+	long found = find_signaled(fences, count);
+
+	if (found < 0 && timeout > 0) {
+		init_completion(&done);
+		while (hung < count) {
+			notes[hung].done = &done;
+			if (dma_fence_add_callback(fences[hung], &notes[hung].callback,
+					wake_sleeper) != 0)
+				break;
+			hung++;
+		}
+		/* all have a note: none was done yet */
+		if (hung == count) {
+			if (intr)
+				left = wait_for_completion_interruptible_timeout(&done, timeout);
+			else
+				left = wait_for_completion_timeout(&done, timeout);
+		}
+		/* after this no fence knows the completion any more */
+		while (hung > 0) {
+			hung--;
+			dma_fence_remove_callback(fences[hung], &notes[hung].callback);
+		}
+		found = find_signaled(fences, count);
+	}
+	if (found < 0)
+		return left;
+	if (which != NULL)
+		*which = found;
+	return left > 0 ? left : 1;
+}
+
 signed long
 dma_fence_default_wait(struct dma_fence *fence, bool intr, signed long timeout)
 {
-	struct default_wait_cb cb;
-	signed long rv = timeout ? timeout : 1;
+	struct sleeper_note note;
 
-	spin_lock(fence->lock);
-
-	if (test_bit(DMA_FENCE_FLAG_SIGNALED_BIT, &fence->flags))
-		goto out;
-
-	if (timeout == 0) {
-		rv = 0;
-		goto out;
-	}
-
-	cb.base.func = dma_fence_default_wait_cb;
-	cb.task = current;
-	list_add(&cb.base.node, &fence->cb_list);
-
-	while (!test_bit(DMA_FENCE_FLAG_SIGNALED_BIT, &fence->flags) && rv > 0) {
-		if (intr)
-			__set_current_state(TASK_INTERRUPTIBLE);
-		else
-			__set_current_state(TASK_UNINTERRUPTIBLE);
-		spin_unlock(fence->lock);
-
-		rv = schedule_timeout(rv);
-
-		spin_lock(fence->lock);
-		if (rv > 0 && intr && signal_pending(current))
-			rv = -ERESTARTSYS;
-	}
-
-	if (!list_empty(&cb.base.node))
-		list_del(&cb.base.node);
-	__set_current_state(TASK_RUNNING);
-out:
-	spin_unlock(fence->lock);
-	return (rv);
+	return sleep_on_fences(&fence, 1, &note, intr, timeout, NULL);
 }
 
-static bool
-dma_fence_test_signaled_any(struct dma_fence **fences, uint32_t count,
-    uint32_t *idx)
-{
-	int i;
-
-	for (i = 0; i < count; ++i) {
-		struct dma_fence *fence = fences[i];
-		if (test_bit(DMA_FENCE_FLAG_SIGNALED_BIT, &fence->flags)) {
-			if (idx)
-				*idx = i;
-			return true;
-		}
-	}
-	return false;
-}
-
-/*
- * sleep until any fence gets signaled or until timeout elapses
- */
 signed long
 dma_fence_wait_any_timeout(struct dma_fence **fences, uint32_t count,
-			   bool intr, signed long timeout, uint32_t *idx)
+	bool intr, signed long timeout, uint32_t *idx)
 {
-	struct default_wait_cb *cb;
-	long rv = timeout;
-	int i;
+	struct sleeper_note *notes = NULL;
+	long left;
 
-	if (timeout == 0) {
-		for (i = 0; i < count; i++) {
-			if (dma_fence_is_signaled(fences[i])) {
-				if (idx)
-					*idx = i;
-				return (1);
-			}
-		}
-		return (0);
+	if (timeout > 0) {
+		notes = kcalloc(count, sizeof(*notes), GFP_KERNEL);
+		if (notes == NULL)
+			return -ENOMEM;
 	}
-
-/* SPDX-SnippetBegin
- * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
- * SPDX-License-Identifier: MIT */
-	cb = kcalloc(count, sizeof(*cb), GFP_KERNEL);
-	if (cb == NULL)
-		return (-ENOMEM);
-/* SPDX-SnippetEnd */
-	for (i = 0; i < count; i++) {
-		struct dma_fence *fence = fences[i];
-		cb[i].task = current;
-		if (dma_fence_add_callback(fence, &cb[i].base,
-		    dma_fence_default_wait_cb)) {
-			if (idx)
-				*idx = i;
-			goto cb_cleanup;
-		}
-	}
-
-	while (rv > 0) {
-		if (intr)
-			set_current_state(TASK_INTERRUPTIBLE);
-		else
-			set_current_state(TASK_UNINTERRUPTIBLE);
-
-		if (dma_fence_test_signaled_any(fences, count, idx))
-			break;
-
-		rv = schedule_timeout(rv);
-
-		if (rv > 0 && intr && signal_pending(current))
-			rv = -ERESTARTSYS;
-	}
-
-	__set_current_state(TASK_RUNNING);
-
-cb_cleanup:
-	while (i-- > 0)
-		dma_fence_remove_callback(fences[i], &cb[i].base);
-/* SPDX-SnippetBegin
- * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
- * SPDX-License-Identifier: MIT */
-	kfree(cb);
-/* SPDX-SnippetEnd */
-	return (rv);
+	left = sleep_on_fences(fences, count, notes, intr, timeout, idx);
+	kfree(notes);
+	return left;
 }
+/* SPDX-SnippetEnd */
 
 void
 dma_fence_set_deadline(struct dma_fence *fence, ktime_t deadline)
@@ -662,10 +613,17 @@ dma_fence_get_status_locked(struct dma_fence *fence)
 {
 
 	assert_spin_locked(fence->lock);
-	if (dma_fence_is_signaled_locked(fence))
-		return (fence->error ?: 1);
-	else
-		return (0);
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+	if (dma_fence_is_signaled_locked(fence)) {
+		/* the work of an array may look at the error at the same time */
+		int error = READ_ONCE(fence->error);
+
+		return (error != 0 ? error : 1);
+	}
+	return (0);
+/* SPDX-SnippetEnd */
 }
 
 /*

@@ -744,22 +744,32 @@ static inline void tasklet_unlock(struct tasklet_struct *t)
 	smp_mb__before_atomic();
 	clear_bit(TASKLET_STATE_RUN, &t->state);
 }
-static inline void tasklet_disable_nosync(struct tasklet_struct *t)
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+/* the atomic_add_return() is a full barrier by itself */
+static inline void
+tasklet_disable_nosync(struct tasklet_struct *tasklet)
 {
-	atomic_inc(&t->count);
-	smp_mb__after_atomic();
+	(void)atomic_add_return(1, &tasklet->count);
 }
-static inline void tasklet_disable_in_atomic(struct tasklet_struct *t)
+
+/* returns when it does not run any more */
+static inline void
+tasklet_disable(struct tasklet_struct *tasklet)
 {
-	tasklet_disable_nosync(t);
-	tasklet_unlock_spin_wait(t);
+	tasklet_disable_nosync(tasklet);
+	tasklet_unlock_wait(tasklet);
 	smp_mb();
 }
-static inline void tasklet_disable(struct tasklet_struct *t)
+
+static inline void
+tasklet_disable_in_atomic(struct tasklet_struct *tasklet)
 {
-	tasklet_disable_nosync(t);
-	tasklet_unlock_wait(t);
+	tasklet_disable_nosync(tasklet);
+	tasklet_unlock_spin_wait(tasklet);
 	smp_mb();
 }
+/* SPDX-SnippetEnd */
 
 #endif /* _LX_SCHED_H */

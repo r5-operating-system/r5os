@@ -600,3 +600,116 @@ shrink_work(struct work_struct* work)
 	/* Haiku's levels: 1 note, 2 warning, 3 critical */
 	shrink(GFP_KERNEL, 3 - clamp(READ_ONCE(sLowLevel), 1, 3));
 }
+
+
+/* #pragma mark - lists of what may be given back */
+
+
+int
+list_lru_init(struct list_lru* lru)
+{
+	spin_lock_init(&lru->lx_lock);
+	INIT_LIST_HEAD(&lru->lx_one.list);
+	lru->lx_one.nr_items = 0;
+	return 0;
+}
+
+
+void
+list_lru_destroy(struct list_lru* lru)
+{
+	WARN_ON(lru->lx_one.nr_items != 0);
+}
+
+
+bool
+list_lru_add(struct list_lru* lru, struct list_head* item, int node,
+	struct mem_cgroup* group)
+{
+	bool added = false;
+
+	spin_lock(&lru->lx_lock);
+	if (list_empty(item)) {
+		list_add_tail(item, &lru->lx_one.list);
+		lru->lx_one.nr_items++;
+		added = true;
+	}
+	spin_unlock(&lru->lx_lock);
+	return added;
+}
+
+
+bool
+list_lru_del(struct list_lru* lru, struct list_head* item, int node,
+	struct mem_cgroup* group)
+{
+	bool removed = false;
+
+	spin_lock(&lru->lx_lock);
+	if (!list_empty(item)) {
+		list_lru_isolate(&lru->lx_one, item);
+		removed = true;
+	}
+	spin_unlock(&lru->lx_lock);
+	return removed;
+}
+
+
+void
+list_lru_isolate(struct list_lru_one* list, struct list_head* item)
+{
+	list_del_init(item);
+	list->nr_items--;
+}
+
+
+void
+list_lru_isolate_move(struct list_lru_one* list, struct list_head* item,
+	struct list_head* to)
+{
+	list_move(item, to);
+	list->nr_items--;
+}
+
+
+unsigned long
+list_lru_walk_node(struct list_lru* lru, int node, list_lru_walk_cb function,
+	void* data, unsigned long* _count)
+{
+	struct list_lru_one* list = &lru->lx_one;
+	struct list_head* item;
+	struct list_head* next;
+	unsigned long removed = 0;
+
+	spin_lock(&lru->lx_lock);
+	for (item = list->list.next; item != &list->list && *_count > 0;
+			item = next) {
+		enum lru_status status;
+
+		(*_count)--;
+		next = item->next;
+		status = function(item, list, data);
+		if (status == LRU_STOP)
+			break;
+		if (status == LRU_REMOVED || status == LRU_REMOVED_RETRY)
+			removed++;
+		else if (status == LRU_ROTATE)
+			list_move_tail(item, &list->list);
+
+		/*	Without the lock, "next" may have gone. What was looked at counts,
+			so this ends. */
+		if (status == LRU_REMOVED_RETRY || status == LRU_RETRY) {
+			spin_lock(&lru->lx_lock);
+			next = list->list.next;
+		}
+	}
+	spin_unlock(&lru->lx_lock);
+	return removed;
+}
+
+
+unsigned long
+list_lru_count_node(struct list_lru* lru, int node)
+{
+	return READ_ONCE(lru->lx_one.nr_items);
+}

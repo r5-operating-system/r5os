@@ -53,6 +53,19 @@
 #define EXPORT_SYMBOL_GPL(x)
 #define MODULE_LICENSE(x)
 #define module_param(name, type, perm)
+#define THIS_MODULE	((struct module*)NULL)
+/* the build of a driver says its name */
+#ifndef KBUILD_MODNAME
+#	define KBUILD_MODNAME	"driver"
+#endif
+
+/*	1 when the option is defined as 1, and 0 when it is not defined: an option
+	that is 1 makes two arguments of the one, and moves the 1 to second place */
+#define IS_ENABLED(option)	__r5_enabled(option)
+#define __r5_enabled(value)	__r5_enabled_value(__r5_shift_##value)
+#define __r5_enabled_value(shift)	__r5_second(shift 1, 0)
+#define __r5_second(first, second, ...)	second
+#define __r5_shift_1	0,
 
 #define likely(x)	__builtin_expect(!!(x), 1)
 #define unlikely(x)	__builtin_expect(!!(x), 0)
@@ -127,6 +140,7 @@ struct rcu_head {
 #define S16_MAX		0x7fff
 #define U16_MAX		0xffff
 #define INT_MAX		0x7fffffff
+#define LLONG_MAX	0x7fffffffffffffffll
 #define INT_MIN		(-INT_MAX - 1)
 #define UINT_MAX	0xffffffffu
 #define S32_MAX		INT_MAX
@@ -304,6 +318,7 @@ __clear_bit(long bit, volatile unsigned long* words)
 
 /* the index of the highest set bit; the value may not be 0 */
 #define ilog2(n)		(63 - __builtin_clzll((u64)(n)))
+#define roundup_pow_of_two(n)	((n) <= 1 ? 1ul : 2ul << ilog2((n) - 1))
 #define is_power_of_2(n)	((n) != 0 && ((n) & ((n) - 1)) == 0)
 
 
@@ -333,7 +348,9 @@ hash_ptr(const void* pointer, unsigned int bits)
 #define EEXIST		17
 #define ENODEV		19
 #define EINVAL		22
+#define EFBIG		27
 #define ENOSPC		28
+#define EROFS		30
 #define EDEADLK		35
 #define ENOSYS		38
 #define ETIME		62
@@ -446,6 +463,7 @@ void* memset(void* to, int value, size_t size);
 int memcmp(const void* a, const void* b, size_t size);
 size_t strlen(const char* string);
 int strcmp(const char* a, const char* b);
+char* strstr(const char* text, const char* part);
 void qsort(void* base, size_t count, size_t size,
 	int (*compare)(const void*, const void*));
 int snprintf(char* buffer, size_t size, const char* format, ...) __printf(3, 4);
@@ -588,6 +606,14 @@ list_replace_init(struct list_head* old, struct list_head* head)
 
 
 static inline void
+list_move(struct list_head* entry, struct list_head* head)
+{
+	__r5_list_unlink(entry);
+	list_add(entry, head);
+}
+
+
+static inline void
 list_move_tail(struct list_head* entry, struct list_head* head)
 {
 	__r5_list_unlink(entry);
@@ -669,6 +695,18 @@ struct llist_node {
 	static inline void \
 	class_##name##_destructor(class_##name##_t* _T) \
 	{ if (_T->lock) { _unlock; } }
+/*	CLASS(name, variable)(arguments) is a variable that is given back by itself;
+	_T is the variable in "leave" */
+#define DEFINE_CLASS(name, type, leave, enter, arguments...) \
+	typedef type class_##name##_t; \
+	static inline class_##name##_t \
+	class_##name##_constructor(arguments) { type t = enter; return t; } \
+	static inline void \
+	class_##name##_destructor(class_##name##_t* p) \
+	{ class_##name##_t _T = *p; leave; }
+#define CLASS(name, variable) \
+	class_##name##_t variable __cleanup(class_##name##_destructor) \
+		= class_##name##_constructor
 #define DEFINE_FREE(...)	/* no caller yet */
 #define guard(name) \
 	class_##name##_t __UNIQUE_ID(guard) \
@@ -774,7 +812,7 @@ struct mm_struct {
 
 void mmdrop(struct mm_struct* mm);
 
-struct seq_file;
-void seq_printf(struct seq_file* file, const char* format, ...) __printf(2, 3);
+#include <r5_user.h>
+#include <r5_file.h>
 
 #endif	/* R5_LINUX_H */

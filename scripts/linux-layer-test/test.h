@@ -17,6 +17,15 @@ int host_regions(void);
 /* this thread is an interrupt: it may not wait */
 extern __thread int gHostInterrupt;
 
+void host_in_team(int team, void (*entry)(void));
+
+/* host_user.c: a program's memory of four pages. The third cannot be written
+   to and the fourth is not there. */
+#define USER_BASE	0x10000000ul
+#define USER_PAGES	4
+/* where the test finds what the program has at that place */
+char* host_user(unsigned long offset);
+
 /* host_card.c */
 void host_card_plug(void);
 void host_card_reset(void);
@@ -32,11 +41,23 @@ char* host_card_sees(unsigned long long address, _Bool write);
 /* test.c */
 void layer_test(int seconds);
 
+int run_threads(int count, int (*entry)(void*));
+
 /* card.c */
 void test_card(void);
 
-/* linux.c */
+/* files.c */
+void test_user_memory(void);
+void test_files(void);
+void test_file_numbers(void);
+void test_file_pages(void);
+void test_file_pages_crowd(void);
+void test_firmware(void);
+void test_lru(void);
+
+/* linux.c and share.c */
 void test_linux(void);
+void test_share(void);
 
 /* memory.c */
 void test_memory(void);

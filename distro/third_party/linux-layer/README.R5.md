@@ -7,11 +7,25 @@ What it is, what R5 changed and how it is tested: `distro/graphics/linux-layer/R
 | `include/lx/`, `src/lock.c`, `sched.c`, `wait.c`, `timer.c`, `workqueue.c` | air/OS, https://github.com/airos-works/linux-drm, `haiku/compat`, commit `c3868fd`. MIT, Copyright 2026, air/OS |
 | `include/linux/dma-fence*.h`, `src/dma-fence*.c` | FreeBSD, https://github.com/freebsd/drm-kmod, commit `649a5d179fe95a31154ca7390785cb65cd14265a`. BSD-2-Clause, Copyright (c) 2022 and 2026 Beckhoff Automation GmbH & Co. KG |
 | `include/linux/scatterlist.h` | FreeBSD, https://github.com/freebsd/freebsd-src, `sys/compat/linuxkpi/common/include/linux/scatterlist.h`, commit `a6b40d746b4b727b308f2437b41f8032b921a8e5`. BSD-2-Clause, copyright in the file |
+| `include/linux/dma-buf.h`, `sync_file.h`, `src/dma-buf.c`, `sync_file.c` | FreeBSD, `drm-kmod`, the same commit: `drivers/dma-buf/` and `linuxkpi/bsd/include/linux/`. BSD-2-Clause. `dma-buf.c` is Copyright (c) 2016 Matt Macy, the others Copyright (c) 2022 Beckhoff Automation GmbH & Co. KG |
 | R5's changes | In SPDX snippets, MIT |
 
 From `scatterlist.h` R5 took out what is for FreeBSD's kernel or an older Linux: its includes, `dma_map`, the choice between versions of Linux, the older page iterator and the copies to and from a buffer, which are wrong for a piece of more than one page. The length for the card is always a field of its own.
 
-The MIT text is `LICENSES/MIT.txt`. The text of the FreeBSD files:
+From `dma-buf.c` and `sync_file.c` R5 took out the calls for programs, because no program has one of these files, and changed what the head of each file says. **Some of FreeBSD's functions are not used, because they stand almost word for word in Linux's files, which are GPL-2.0-only.** A script compared the files on 28 Dec 2026. R5 wrote its own for these:
+
+- `dma-buf.c`: `dma_buf_vmap()`, `dma_buf_vunmap()`
+- `dma-fence.c`: `dma_fence_default_wait()`, `dma_fence_wait_any_timeout()` and what they call
+- `dma-fence-chain.c`: `dma_fence_chain_release()`
+- `dma-fence-unwrap.c`: `dma_fence_unwrap_first()`, `dma_fence_unwrap_next()`
+
+The same for three small ones in air/OS's headers: `smp_cond_load_relaxed()`, `tasklet_disable()` with its two variants, and `ktime_set()`. All files of the layer were compared with the 14,814 source files of Linux 7.3.11, for six lines in a row.
+
+Whoever wrote them had read FreeBSD's or air/OS's version, not Linux's file. What is still the same is the names, fields and numbers that a driver uses, tables of functions, the macros for waiting, and pieces of at most six lines that the names leave little choice in.
+
+`dma_fence_array_create()` and `dma_fence_array_init()` have four and five arguments, as Linux 7.3's MIT files call them; "signals when any of them does" no longer exists.
+
+The MIT text is `LICENSES/MIT.txt`. The text of the FreeBSD files, each with its own copyright line. Matt Macy's asks for the notice "unmodified, this list of conditions, and the following disclaimer" in point 1, and names the author alone where the text below has "author and contributors":
 
 ```
 Copyright (c) 2022 Beckhoff Automation GmbH & Co. KG

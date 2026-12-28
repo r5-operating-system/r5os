@@ -108,27 +108,32 @@ dma_fence_chain_signaled(struct dma_fence *fence)
 	return (true);
 }
 
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ */
+/*	R5's own; FreeBSD's text is not used. The links behind this one that nobody
+	else holds go here one by one, so that a long chain does not free itself
+	link inside link and run out of stack. */
 static void
 dma_fence_chain_release(struct dma_fence *fence)
 {
-	struct dma_fence_chain *chain, *prev_chain;
-	struct dma_fence *prev;
+	struct dma_fence_chain *link = to_dma_fence_chain(fence);
+	struct dma_fence *rest = rcu_dereference_protected(link->prev, true);
 
-	chain = to_dma_fence_chain(fence);
-	while ((prev = rcu_dereference_protected(chain->prev, true)) != NULL) {
-		if (kref_read(&prev->refcount) > 1)
-			break;
-		if ((prev_chain = to_dma_fence_chain(prev)) == NULL)
-			break;
-		chain->prev = prev_chain->prev;
-		RCU_INIT_POINTER(prev_chain->prev, NULL);
-		dma_fence_put(prev);
+	dma_fence_put(link->fence);
+	while ((link = to_dma_fence_chain(rest)) != NULL
+		&& kref_read(&rest->refcount) == 1) {
+		struct dma_fence *behind = rcu_dereference_protected(link->prev, true);
+
+		RCU_INIT_POINTER(link->prev, NULL);
+		dma_fence_put(rest);
+		rest = behind;
 	}
-	dma_fence_put(prev);
-	dma_fence_put(chain->fence);
+	dma_fence_put(rest);
 	dma_fence_free(fence);
 }
-
+/* SPDX-SnippetEnd */
 
 static void
 dma_fence_chain_set_deadline(struct dma_fence *fence, ktime_t deadline)

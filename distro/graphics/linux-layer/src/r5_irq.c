@@ -96,6 +96,7 @@ get_interrupt(unsigned int irq, void* data, bool remove)
 
 	mutex_lock(&sInterruptsLock);
 	list_for_each_entry(interrupt, &sInterrupts, link) {
+		// cppcheck-suppress uninitvar ; the loop sets "interrupt"
 		if (interrupt->irq == irq
 				&& (data == NULL || interrupt->data == data)) {
 			found = interrupt;

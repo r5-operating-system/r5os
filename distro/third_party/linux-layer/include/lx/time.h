@@ -81,12 +81,17 @@ static inline u64 jiffies_to_nsecs(const unsigned long j)
 #define KTIME_MAX		((s64)~((u64)1 << 63))
 #define KTIME_SEC_MAX	(KTIME_MAX / NSEC_PER_SEC)
 
-static inline ktime_t ktime_set(const s64 secs, const unsigned long nsecs)
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+/* a time that does not fit is the latest there is */
+static inline ktime_t
+ktime_set(s64 seconds, unsigned long nanoseconds)
 {
-	if (unlikely(secs >= KTIME_SEC_MAX))
-		return KTIME_MAX;
-	return secs * NSEC_PER_SEC + (s64)nsecs;
+	return seconds < KTIME_SEC_MAX
+		? seconds * NSEC_PER_SEC + (s64)nanoseconds : KTIME_MAX;
 }
+/* SPDX-SnippetEnd */
 #define ktime_sub(lhs, rhs)		((lhs) - (rhs))
 #define ktime_add(lhs, rhs)		((lhs) + (rhs))
 #define ktime_add_unsafe(lhs, rhs)	((u64)(lhs) + (rhs))

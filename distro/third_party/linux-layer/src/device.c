@@ -79,6 +79,7 @@ find_dr(struct device *dev, dr_release_t release, dr_match_t match,
 {
 	struct devres *dr;
 	list_for_each_entry_reverse(dr, &dev->devres_head, entry) {
+		// cppcheck-suppress uninitvar ; the loop sets "dr"
 		if (dr->release != release)
 			continue;
 		if (match && !match(dev, dr->data, match_data))
@@ -211,6 +212,7 @@ find_group(struct device *dev, void *id)
 {
 	struct devres *dr;
 	list_for_each_entry_reverse(dr, &dev->devres_head, entry) {
+		// cppcheck-suppress uninitvar ; the loop sets "dr"
 		if (dr->release == NULL && dr->group != NULL
 			&& (id == NULL ? dr->group_open : dr->group == id))
 			return dr;
