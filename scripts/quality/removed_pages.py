@@ -71,6 +71,8 @@ SYNC = [("fsync", 0), ("sync", 0)]
 GAP = [("gap", 5000), ("gapcut", 5000)]
 # Writes and zeros that fail or stop early.
 APPEND = [(how, 10) for how in ("append", "half", "zeros", "zeroswrite")]
+# Several threads that write at the end.
+BOTH = ("both", 10)
 DISK = {"fat": [("disk", 0), ("disksize", 0), ("diskgrow", 10)],
     "ext2": [("diskkept", 0), ("disksizekept", 0), ("diskgrow", 10)]}
 
@@ -329,6 +331,7 @@ def run(host, build: pathlib.Path, name: str, cc: str, cxx: str, workers: int,
         # NTFS keeps how far a file is written, and writes no zeros here.
         cases += [("-", *gap) for gap in GAP]
         cases += [("-", *append) for append in APPEND]
+    cases.append(("-", *BOTH))
     cases += [("-", *disk) for disk in DISK.get(name, [])]
     if name == "bfs":
         cases += [("R5:data", *cut) for cut in [("open", 0), ("create", 0),
@@ -352,6 +355,8 @@ def run(host, build: pathlib.Path, name: str, cc: str, cxx: str, workers: int,
             if not said:
                 print(output.rstrip())
             result.fail(f"{label}: " + "; ".join(said or problems[:4]),
+                "a write at the end takes its place with the lock that keeps "
+                "the size (Inode::WriteAt() of BFS)" if how == "both" else
                 "after a file got shorter, wait for its old pages without "
                 "a lock that writing a page needs, and let nobody make it "
                 "longer before that (docs/KERNEL.md, \"Writes that "
