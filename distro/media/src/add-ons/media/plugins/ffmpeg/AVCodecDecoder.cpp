@@ -276,6 +276,10 @@ AVCodecDecoder::Setup(media_format* ioEncodedFormat, const void* infoBuffer,
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// another track: nothing of the last one is of use
 	fCodecInitDone = false;
+	_ForgetHeldPackets(fHeldPackets.size());
+	fHoldPackets = false;
+	fWaitForKeyFrame = false;
+	fLastPacketNumber = 0;
 	fOutputWidth = 0;
 	fOutputHeight = 0;
 	free(fDecodedData);
