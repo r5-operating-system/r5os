@@ -2409,6 +2409,14 @@ Compositor::ClippingChanged()
 			window != NULL; window = window->NextWindow(workspace)) {
 		if (window->IsHidden() || window->IsOffscreenWindow())
 			continue;
+		// Stacked windows lie exactly behind the one on top, and only that
+		// one has the tabs and the frame in its buffer. What the others have
+		// there is not drawn: black, seen through the glass of the tabs
+		// (#6327). They take part again when they come on top.
+		Window* top = window->TopLayerStackWindow();
+		if (top != NULL && top != window && !top->IsHidden()
+			&& top->InWorkspace(workspace))
+			continue;
 		Entry* entry = _FindEntry(window);
 		if (entry == NULL)
 			continue;
