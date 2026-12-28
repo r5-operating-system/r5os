@@ -31,6 +31,11 @@
 #include <String.h>
 
 #include "Utilities.h"
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+#include "VideoColors.h"
+// SPDX-SnippetEnd
 
 
 #undef TRACE
@@ -2197,6 +2202,14 @@ AVCodecDecoder::_DeinterlaceAndColorConvertVideoFrame()
 		NULL);
 	if (fSwsContext == NULL)
 		return B_NOT_SUPPORTED;
+
+	// For each picture: the context can be a new one, and the same colors as
+	// before cost nothing.
+	set_video_colors(fSwsContext, video_color_matrix(
+			fRawDecodedPicture->colorspace, fRawDecodedPicture->width,
+			fRawDecodedPicture->height),
+		video_color_range(fRawDecodedPicture->color_range,
+			(AVPixelFormat)fRawDecodedPicture->format));
 
 	fPostProcessedDecodedPicture->data[0] = target;
 	fPostProcessedDecodedPicture->linesize[0] = bytesPerRow;

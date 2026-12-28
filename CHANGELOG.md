@@ -44,6 +44,16 @@ The FFmpeg add-on can let the graphics card decode H.264, H.265, VP9 and AV1 thr
 
 **Tested.** In QEMU, build 115: R5, R5 Modern and Classic (Haiku), light and dark, full screen, 150 %, English and Dutch, 18 points in a narrow window, and People with the keyboard. On build 114, which does not have the new call, the game starts and shows its own tab. The package was downloaded again after the upload and has the same sha256. **Not tested:** high contrast, a real GPU, and Alpha 1.
 
+## 2026-12-28 - Media - HD video has the right colours (#6312)
+
+**Problem ([#6312](https://github.com/r5-operating-system/r5os/issues/6312)).** Video was converted with the colour matrix of SD video (BT.601), whatever the file said. HD video is normally BT.709 and many 4K files are BT.2020, so reds and greens were a little off. Haiku has the same fault. Saving had it too: an HD video was written with BT.601 and the file did not say so, and other players show such a file with the wrong colours.
+
+**What changed.** The FFmpeg plug-in takes the matrix and the range from each decoded picture. When the file names no matrix, a video of 1280 pixels wide or more, or higher than 576 lines, is BT.709, and a smaller one BT.601. Saving uses the same rule and names the matrix in the file when the format can. Motion JPEG stays BT.601, as JPEG prescribes. Both sides use `VideoColors.h`.
+
+**Limits.** An HD video that R5 saved before this change, in a format that does not name its colours, now looks a little different in R5. It already did in other players. HDR (PQ and HLG) is still shown without its own tone curve.
+
+**Tested.** Not yet in R5.
+
 ## 2026-12-28 - exFAT - damaged lengths, bad clusters and low memory no longer harm a disk
 
 **Problem ([#6310](https://github.com/r5-operating-system/r5os/issues/6310)).** Faults in R5's own exFAT write code, found by reading it next to a review of the same code in RenkuOS. None of them was seen on a real stick.
