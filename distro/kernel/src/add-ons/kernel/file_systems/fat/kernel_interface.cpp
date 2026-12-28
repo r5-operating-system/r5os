@@ -1057,13 +1057,17 @@ dosfs_release_vnode(fs_volume* volume, fs_vnode* vnode, bool reenter)
 			_dosfs_fsync(bsdNode);
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The blocks of a folder stay in the block cache. It is not removed, and the entry of an open
+	// file in it can be written at any time, without this node.
 	if (bsdNode->v_type == VREG) {
 		status = file_cache_sync(bsdNode->v_cache);
 		file_cache_delete(bsdNode->v_cache);
 		file_map_delete(bsdNode->v_file_map);
-	} else {
-		status = discard_clusters(bsdNode, 0);
 	}
+	// SPDX-SnippetEnd
 
 	vcache_set_constructed(bsdVolume, fatNode->de_inode, false);
 
@@ -3564,7 +3568,13 @@ dosfs_mkdir(fs_volume* volume, fs_vnode* parent, const char* name, int perms)
 	off_t startBlock = cntobn(fatVolume, newCluster);
 	buf* newData = getblk(fatVolume->pm_devvp, startBlock, fatVolume->pm_bpcluster, 0, 0, 0);
 	if (newData == NULL) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		rw_lock_write_lock(&fatVolume->pm_fatlock.haikuRW);
 		clusterfree(fatVolume, newCluster);
+		rw_lock_write_unlock(&fatVolume->pm_fatlock.haikuRW);
+		// SPDX-SnippetEnd
 		RETURN_ERROR(B_ERROR);
 	}
 	// clear out rest of cluster to keep scandisk happy
@@ -3598,7 +3608,13 @@ dosfs_mkdir(fs_volume* volume, fs_vnode* parent, const char* name, int perms)
 	if (DOINGASYNC(bsdParent) == true) {
 		bdwrite(newData);
 	} else if ((status = B_FROM_POSIX_ERROR(bwrite(newData))) != B_OK) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		rw_lock_write_lock(&fatVolume->pm_fatlock.haikuRW);
 		clusterfree(fatVolume, newCluster);
+		rw_lock_write_unlock(&fatVolume->pm_fatlock.haikuRW);
+		// SPDX-SnippetEnd
 		RETURN_ERROR(status);
 	}
 
@@ -3608,7 +3624,13 @@ dosfs_mkdir(fs_volume* volume, fs_vnode* parent, const char* name, int perms)
 	if (status == B_OK && is_shortname_legal(newEntry.de_Name) == false)
 		status = B_UNSUPPORTED;
 	if (status != B_OK) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		rw_lock_write_lock(&fatVolume->pm_fatlock.haikuRW);
 		clusterfree(fatVolume, newCluster);
+		rw_lock_write_unlock(&fatVolume->pm_fatlock.haikuRW);
+		// SPDX-SnippetEnd
 		RETURN_ERROR(status);
 	}
 
@@ -3630,8 +3652,11 @@ dosfs_mkdir(fs_volume* volume, fs_vnode* parent, const char* name, int perms)
 	// SPDX-License-Identifier: MIT
 	if (status != B_OK) {
 		// After damage, the new entry can be on the disk, and it points to the cluster.
-		if (bsdVolume->mnt_integrity_error == 0)
+		if (bsdVolume->mnt_integrity_error == 0) {
+			rw_lock_write_lock(&fatVolume->pm_fatlock.haikuRW);
 			clusterfree(fatVolume, newCluster);
+			rw_lock_write_unlock(&fatVolume->pm_fatlock.haikuRW);
+		}
 		RETURN_ERROR(status);
 	}
 	// SPDX-SnippetEnd
