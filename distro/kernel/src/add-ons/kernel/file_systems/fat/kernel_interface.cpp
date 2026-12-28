@@ -1872,6 +1872,31 @@ r5_is_folder_above(msdosfsmount* fatVolume, const denode* ancestor, const denode
 }
 
 
+
+/*! Read the entry at \a offset of \a folder, which must be locked.
+*/
+static status_t
+r5_read_entry(denode* folder, u_long offset, direntry* _entry)
+{
+	msdosfsmount* fatVolume = folder->de_pmp;
+	daddr_t block;
+	int size;
+	status_t status = B_FROM_POSIX_ERROR(
+		pcbmap(folder, de_cluster(fatVolume, offset), &block, NULL, &size));
+	if (status != B_OK)
+		return status;
+
+	buf* buffer = NULL;
+	status = B_FROM_POSIX_ERROR(bread(fatVolume->pm_devvp, block, size, NOCRED, &buffer));
+	if (status != B_OK)
+		return status;
+
+	memcpy(_entry, buffer->b_data + (offset & fatVolume->pm_crbomask), sizeof(direntry));
+	brelse(buffer);
+	return B_OK;
+}
+
+
 /*! Choose which of two folders a rename locks first, so that a folder is never locked after one
 	that is below it. pm_checkpath_lock must be held, and neither of the two folders.
 */
@@ -2079,6 +2104,16 @@ dosfs_rename(fs_volume* volume, fs_vnode* fromDir, const char* fromName, fs_vnod
 			RETURN_ERROR(status);
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fromBsdNode == toBsdNode && twoFolders) {
+		// Only a damaged volume has one folder in two places.
+		put_vnode(volume, reinterpret_cast<denode*>(toBsdNode->v_data)->de_inode);
+		RETURN_ERROR(B_FILE_EXISTS);
+	}
+	// SPDX-SnippetEnd
+
 	// Is toName equivalent to fromName in the FAT filesystem?
 	bool caseChange = false;
 	if (fromBsdNode == toBsdNode) {
@@ -2144,6 +2179,12 @@ dosfs_rename(fs_volume* volume, fs_vnode* fromDir, const char* fromName, fs_vnod
 		toDirFatNode->de_inode, toName);
 
 	u_long toDirOffset = toDirFatNode->de_fndoffset;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	const u_long oldDirOffset = toDirOffset;
+	const bool replaced = toFatNode != NULL;
+	// SPDX-SnippetEnd
 
 	// Is fromName a directory?
 	bool doingDirectory = false;
@@ -2232,29 +2273,22 @@ dosfs_rename(fs_volume* volume, fs_vnode* fromDir, const char* fromName, fs_vnod
 		toFatNode = NULL;
 	}
 
-	// Convert the filename in toBsdName into a dos filename. We copy this into the denode and
-	// directory entry for the destination file/directory.
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The short name in the node of a folder is that of its own "." entry. createde() needs the one
+	// for the folder it is in, so it is changed for that call only.
 	u_char toShortName[SHORTNAME_CSTRING], oldShortNameArray[SHORTNAME_LENGTH];
-	if (caseChange == false) {
-		status = B_FROM_POSIX_ERROR(uniqdosname(toDirFatNode, toBsdName.Data(), toShortName));
+	const u_char oldLowerCase = fromFatNode->de_LowerCase;
+	memcpy(oldShortNameArray, fromFatNode->de_Name, SHORTNAME_LENGTH);
+
+	// We prefer to write the new entry before removing the old one. If only the case changes, the
+	// old one goes first, or the lookup below would find it instead of room for the new one.
+	direntry oldEntry;
+	if (caseChange) {
+		status = r5_read_entry(fromDirFatNode, oldDirOffset, &oldEntry);
 		if (status != B_OK)
 			RETURN_ERROR(status);
-		if (is_shortname_legal(toShortName) == false)
-			return B_NOT_ALLOWED;
-	}
-	// if only changing case, the dos filename (always all-caps) will remain the same
-
-	// First write a new entry in the destination directory and mark the entry in the source
-	// directory as deleted. If we moved a directory, then update its .. entry to point to
-	// the new parent directory.
-	if (caseChange == false) {
-		memcpy(oldShortNameArray, fromFatNode->de_Name, SHORTNAME_LENGTH);
-		memcpy(fromFatNode->de_Name, toShortName, SHORTNAME_LENGTH); // update denode
-	} else {
-		// We prefer to create the new dir entry before removing the old one, but if only
-		// changing case, we remove the old dir entry first, so that msdosfs_lookup_ino call below
-		// won't see it as a match for the to-name when it does its case-insensitive search,
-		// which would cause it to return before it has found empty slots for the new dir entry.
 		status = B_FROM_POSIX_ERROR(removede(fromDirFatNode, fromFatNode));
 		if (status != B_OK) {
 			INFORM("rename removede error:  %" B_PRIu64 "/%" B_PRIu64 ": %s\n",
@@ -2264,69 +2298,70 @@ dosfs_rename(fs_volume* volume, fs_vnode* fromDir, const char* fromName, fs_vnod
 		}
 	}
 
-	daddr_t createCluster;
-	u_long createOffset;
-	status
-		= msdosfs_lookup_ino(toDirBsdNode, NULL, toBsdName.Data(), &createCluster, &createOffset);
-	rw_lock_write_lock(&fatVolume->pm_fatlock.haikuRW);
-		// the FAT will be updated if the directory needs to be extended to hold another dirent
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
-	const u_long oldDirOffset = toDirOffset;
-	if (status == EJUSTRETURN) {
-		// The place and the number of slots for the long name belong together, and both come from
-		// this lookup. The place of a removed entry with only a short name has no room for a long
-		// name: createde() would write that over the entry before it.
-		toDirOffset = toDirFatNode->de_fndoffset;
-		status = createde(fromFatNode, toDirFatNode, NULL, toBsdName.Data());
-	} else if (status == B_OK) {
-		// Another entry with this name, which only a damaged folder has. Without a new entry the
-		// old one must stay.
-		status = EEXIST;
+	bool shortNameOnly = false;
+	status = uniqdosname(toDirFatNode, toBsdName.Data(), toShortName);
+	if (status == 0 && !is_shortname_legal(toShortName))
+		status = EPERM;
+	if (status == 0) {
+		memcpy(fromFatNode->de_Name, toShortName, SHORTNAME_LENGTH);
+		fromFatNode->de_LowerCase = 0;
+			// these flags belong to the old name
+
+		daddr_t createCluster;
+		u_long createOffset;
+		status = msdosfs_lookup_ino(toDirBsdNode, NULL, toBsdName.Data(), &createCluster,
+			&createOffset);
+		if (status == EJUSTRETURN) {
+			// The place and the number of slots for the long name belong together, and both come
+			// from this lookup. The place of a removed entry with only a short name has no room
+			// for a long name: createde() would write that over the entry before it.
+			toDirOffset = toDirFatNode->de_fndoffset;
+			// the FAT will be updated if the directory needs to be extended to hold another dirent
+			WriteLocker fatLocker(fatVolume->pm_fatlock.haikuRW);
+			status = createde(fromFatNode, toDirFatNode, NULL, toBsdName.Data());
+			if (status != 0 && replaced && bsdVolume->mnt_integrity_error == 0) {
+				// The folder cannot grow, and the file that was replaced is gone already. Its
+				// place has room for the short name.
+				toDirOffset = oldDirOffset;
+				toDirFatNode->de_fndoffset = oldDirOffset;
+				toDirFatNode->de_fndcnt = 0;
+				shortNameOnly = true;
+				status = createde(fromFatNode, toDirFatNode, NULL, toBsdName.Data());
+			}
+		} else if (status == 0) {
+			// Another entry with this name, which only a damaged folder has. Without a new entry
+			// the old one must stay.
+			status = EEXIST;
+		}
 	}
-	// SPDX-SnippetEnd
-	rw_lock_write_unlock(&fatVolume->pm_fatlock.haikuRW);
-	if (status != B_OK) {
-		if (caseChange == true) {
-			// We failed to create the new dir entry, and the old dir entry is already gone.
-			// Try to restore the old entry.  Since the old name is a case variant of the new name
-			// in the same directory, creating an entry with the old name will probably fail too.
-			// Use the dos name instead of the long name, to simplify entry creation and try to
-			// avoid the same mode of failure.
-			ComponentName restoreName(ISLASTCN, NOCRED, CREATE, 0,
-				reinterpret_cast<char*>(fromFatNode->de_Name));
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
-			// the place of the old entry, which is free now, without a long name
+	if (status != 0) {
+		if (caseChange && bsdVolume->mnt_integrity_error == 0) {
+			// Put the old entry back in its place, with only its short name. The slots of the long
+			// name are free, but the name itself was not kept.
+			memcpy(fromFatNode->de_Name, oldEntry.deName, SHORTNAME_LENGTH);
+			fromFatNode->de_LowerCase = oldEntry.deLowerCase;
 			fromDirFatNode->de_fndoffset = oldDirOffset;
 			fromDirFatNode->de_fndcnt = 0;
-			// SPDX-SnippetEnd
-			createde(fromFatNode, fromDirFatNode, NULL, restoreName.Data());
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
-			// the long name is gone; only the short name is left
+			if (createde(fromFatNode, fromDirFatNode, NULL, toBsdName.Data()) == 0)
+				fromFatNode->de_refcnt++;
+					// removede() took one off; without it, no change is written any more
+			else
+				msdosfs_integrity_error(fatVolume);
 			dosfs_entry_cache_forget(volume->id, fromDirFatNode->de_inode, fromName,
 				fromStoredName);
-			// SPDX-SnippetEnd
-		} else {
-			// we haven't removed the old dir entry yet
-			memcpy(fromFatNode->de_Name, oldShortNameArray, SHORTNAME_LENGTH);
 		}
+		memcpy(fromFatNode->de_Name, oldShortNameArray, SHORTNAME_LENGTH);
+		fromFatNode->de_LowerCase = oldLowerCase;
 		RETURN_ERROR(B_FROM_POSIX_ERROR(status));
 	}
 
-	// If fromFatNode is for a directory, then its name should always be "." since it is for the
-	// directory entry in the directory itself (msdosfs_lookup() always translates to the "."
-	// entry so as to get a unique denode, except for the root directory there are different
-	// complications). However, we just corrupted its name to pass the correct name to
-	// createde(). Undo this.
-	if ((fromFatNode->de_Attributes & ATTR_DIRECTORY) != 0)
+	if (doingDirectory) {
 		memcpy(fromFatNode->de_Name, oldShortNameArray, SHORTNAME_LENGTH);
+		fromFatNode->de_LowerCase = oldLowerCase;
+	}
 	fromFatNode->de_refcnt++;
-		// offset the decrement that will occur in removede
+		// offset the decrement that will occur in removede, or did if only the case changes
+	// SPDX-SnippetEnd
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
@@ -2346,6 +2381,7 @@ dosfs_rename(fs_volume* volume, fs_vnode* fromDir, const char* fromName, fs_vnod
 			msdosfs_integrity_error(fatVolume);
 			fromFatNode->de_refcnt--;
 			memcpy(fromFatNode->de_Name, oldShortNameArray, SHORTNAME_LENGTH);
+			fromFatNode->de_LowerCase = oldLowerCase;
 			RETURN_ERROR(status);
 		}
 	}
@@ -2419,7 +2455,7 @@ dosfs_rename(fs_volume* volume, fs_vnode* fromDir, const char* fromName, fs_vnod
 	// was stored as given (#4950). A recycled miscoded name was changed before it was written.
 	dosfs_entry_cache_forget(volume->id, fromDirFatNode->de_inode, fromName, fromStoredName);
 	status = B_OK;
-	if (permissiveRecycling == false && dosfs_name_is_stored_as_given(toName)) {
+	if (permissiveRecycling == false && !shortNameOnly && dosfs_name_is_stored_as_given(toName)) {
 		status = entry_cache_add(volume->id, toDirFatNode->de_inode, toName,
 			fromFatNode->de_inode);
 		if (status != B_OK)
