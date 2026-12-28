@@ -813,12 +813,8 @@ PageWriterRun::Finish(PageWriteResult& result)
 
 	ASSERT(wrapperIndex == fWrapperCount);
 
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
 	for (uint32 i = 0; i < fWrapperCount; i++)
 		fWrappers[i].ReleaseMovedCaches();
-	// SPDX-SnippetEnd
 
 	for (uint32 i = 0; fHoldsReferences && i < fTransferCount; i++) {
 		PageWriteTransfer& transfer = fTransfers[i];
