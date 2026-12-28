@@ -32,6 +32,21 @@ The number of the first packet after a stall (the data toggle) has to start at 0
 
 **Tested.** On the host. New: `scripts/test-usb-net.sh` runs the real files of the three drivers against a stand-in for the USB stack: a stall, a refusal, a request that cannot be sent, and an adapter that is removed while its answer is still out or never comes. `scripts/test-usb-stack.sh` has a new test for the packet number, which fails without the change, and `scripts/test-usb-fragments.sh` passes. Not tested with a real adapter that stalls; none is known.
 
+## 2026-12-28 - exFAT - a folder is listed to the end after a power cut, and new files show up
+
+**Problem (#6288).** Older faults, found by three reviews. A program that had read a folder to the end, and then read on after a file was made there, got an error and did not see the file. A new file can need entries in two blocks of the folder, and after a power cut the disk can have only one of them:
+
+- Only the second one: it stayed behind the end of the folder. A later file could bring it back. Listing the folder then stopped there, or an old file came back whose space could be of another file by now.
+- Only the first one: files made later opened by name but were not listed, and the folder could not be removed. At the end of the folder, the next new file made the whole disk read-only.
+
+`readdir()` asks for many names at a time. After a read error halfway, the names before it were lost to the program. Two threads that read one open folder could also use the same block at the same time and read outside it.
+
+**What changed.** `DirectoryIterator` stays at the end of the folder and reads that place again. It skips a set of entries that is damaged or not complete, and lists the files behind it. After a read error it starts again at the file it could not read, and `exfat_read_dir()` first gives the names it has. A folder without a cluster, as other systems make it, is empty and not damaged. `set_extent()` in `exfat_update.cpp` finds where a set that was cut off really ends; opening a file, making one and removing a folder use it, and a new file takes the place of such a set. `find_slot()` clears what is behind the end before a new set goes there, and flushes that first, again when the flush failed the last time. An open folder has a lock of its own.
+
+**Limits.** A damaged set in the middle of a folder is skipped, not repaired. The listing does not check the checksum of a set, so it can show a name that cannot be opened. A folder with such a set in two blocks cannot be removed: it can be a file with a new size of which only a part reached the disk. That can happen when a removed file and a new one use the same place and the power goes in between.
+
+**Tested.** On the host with blocks of 512 and 4096 bytes: 400 files made while the folder is listed, sets without their first, middle or last entries, a set with only its first block in the middle and at the end of a folder, an old file behind the end with a power cut before each flush (only with blocks of 512 bytes), a flush that fails, a read error in the middle of a set and in the middle of a large `readdir()`, a wrong count in a first entry, a folder without a cluster, and 40 rounds of random files with a random half of the blocks on the disk. These tests fail on the old code. The lock of an open folder has no test of its own.
+
 ## 2026-12-28 - Host tests - the tests side by side no longer hang
 
 **Problem.** One run on GitHub stood still for ten minutes and was stopped (#6278). One BFS test of 107 never gave an answer, and only Python was still running. Since #6282 a `multiprocessing.Pool` starts a process for each test. It does so from a thread of its own, while the main thread prints. A lock that is held at that moment stays locked in the new process. In a small program with the same calls the first new process hung.

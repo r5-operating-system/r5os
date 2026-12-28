@@ -1309,6 +1309,9 @@ struct block_store {
 	std::vector<uint8>				bytes;
 	std::map<uint64, std::vector<uint8> >	waiting;
 		// written, but not on the disk until a flush
+	std::vector<std::pair<std::vector<uint8>,
+		std::map<uint64, std::vector<uint8> > > >	flushes;
+		// how it was before each one
 };
 
 
@@ -1346,6 +1349,7 @@ static status_t
 block_flush(void* cookie, uint64, uint32)
 {
 	block_store* store = (block_store*)cookie;
+	store->flushes.push_back(std::make_pair(store->bytes, store->waiting));
 	std::map<uint64, std::vector<uint8> >::iterator next;
 	for (next = store->waiting.begin(); next != store->waiting.end(); next++)
 		memcpy(&store->bytes[next->first * 512], &next->second[0], 512);
@@ -1445,6 +1449,100 @@ size_and_cut()
 }
 
 
+/*!	Entries that a power cut left behind the end of a folder: a whole file that
+	is in the second block. New files fill the first block up to its end, and
+	then it must not come back, also when only one block gets to the disk.
+*/
+static int
+behind_the_end()
+{
+	block_store state;
+	state.bytes.assign(64 * 512, 0);
+	exfat_store store;
+	memset(&store, 0, sizeof(store));
+	store.cookie = &state;
+	store.read = block_read;
+	store.write = block_write;
+	store.flush = block_flush;
+
+	uint8 bitmap[2] = { 0x03, 0 };
+	uint32 bitmapCluster = 2;
+	exfat_disk disk;
+	memset(&disk, 0, sizeof(disk));
+	disk.block_size = 512;
+	disk.blocks_per_cluster_shift = 1;
+	disk.cluster_count = 16;
+	disk.fat_block = 4;
+	disk.data_block = 8;
+	disk.root_cluster = 3;
+	disk.can_write = true;
+	disk.dirty = true;
+	disk.bitmap_bytes = 2;
+	disk.bitmap = bitmap;
+	disk.bitmap_clusters = &bitmapCluster;
+	disk.bitmap_cluster_count = 1;
+	disk.free_clusters = 14;
+	disk.hint = 4;
+
+	exfat_node dir;
+	memset(&dir, 0, sizeof(dir));
+	dir.root = true;
+	dir.is_dir = true;
+	dir.first_cluster = 3;
+	dir.data_length = 1024;
+	dir.valid_length = 1024;
+	dir.flags = 0x03;
+
+	exfat_time time = now_time();
+	exfat_node node;
+	status_t status = exfat_create(&store, &disk, NULL, &dir, "ghost", false, 0,
+		&time, &node);
+	if (status != B_OK)
+		return fail("behind the end: create", status);
+	block_flush(&state, 0, 0);
+	// The first block of the folder is lost, and the second one is there.
+	uint8* folder = &state.bytes[(8 + 2) * 512];
+	memcpy(folder + 512, folder, 3 * 32);
+	memset(folder, 0, 512);
+
+	for (int i = 0; i < 5; i++) {
+		state.flushes.clear();
+		// 4 entries each: the fourth ends where the first block ends
+		const std::string name = "a name of 20 units " + std::to_string(i);
+		status = exfat_create(&store, &disk, NULL, &dir, name.c_str(), false, 0,
+			&time, &node);
+		if (status != B_OK)
+			return fail("behind the end: new file", status);
+		// The power can go before every flush, and before the next one.
+		block_flush(&state, 0, 0);
+		const std::vector<uint8> written = state.bytes;
+		const std::vector<std::pair<std::vector<uint8>,
+			std::map<uint64, std::vector<uint8> > > > cuts = state.flushes;
+		for (size_t cut = 0; cut < cuts.size(); cut++) {
+			std::map<uint64, std::vector<uint8> >::const_iterator one;
+			for (one = cuts[cut].second.begin();
+					one != cuts[cut].second.end(); one++) {
+				state.bytes = cuts[cut].first;
+				state.waiting.clear();
+				state.waiting[one->first] = one->second;
+				block_flush(&state, 0, 0);
+				status = exfat_lookup(&store, &disk, &dir, "ghost", &node);
+				if (status != B_ENTRY_NOT_FOUND)
+					return fail("an old file came back after a cut", status);
+			}
+		}
+		state.bytes = written;
+		status = exfat_lookup(&store, &disk, &dir, "ghost", &node);
+		if (status != B_ENTRY_NOT_FOUND)
+			return fail("an old file came back", status);
+		status = exfat_lookup(&store, &disk, &dir, name.c_str(), &node);
+		if (status != B_OK)
+			return fail("behind the end: the new file", status);
+	}
+	return 0;
+}
+
+
 int
 main(int argc, char** argv)
 {
@@ -1468,6 +1566,8 @@ main(int argc, char** argv)
 	if (test_unknown_critical_secondary() != 0)
 		return 1;
 	if (test_chain_loops() != 0)
+		return 1;
+	if (behind_the_end() != 0)
 		return 1;
 	if (size_and_cut() != 0)
 		return 1;

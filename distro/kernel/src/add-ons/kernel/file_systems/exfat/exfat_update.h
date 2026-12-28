@@ -67,6 +67,8 @@ struct exfat_disk {
 
 	bool		can_write;
 	bool		dirty;
+	bool		clear_unwritten;
+		// clear_behind_end() changed entries that are not on the disk yet
 	char		read_only_reason[160];
 };
 
