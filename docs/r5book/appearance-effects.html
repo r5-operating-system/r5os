@@ -210,6 +210,29 @@ GameWindow::RoundBar()
 		std::max(0.0f, right - border));
 }</pre>
 
+			<div class="member"><div class="sig">status_t set_window_tab_button(BWindow* window, uint32 what);</div>
+				<p>Makes the tab of the program's own window a button. The decorator the user chose draws it as the
+				tab of the active window, and a click on it sends a message with <code class="inline">what</code> to
+				the window. The focus stays where it is. Nothing but the tab shows, so it can stand on the edge of
+				another window of the program. The width of the window is the most the tab can have.</p>
+				<p>A click counts when the button is released in the same part of the tab, as for the close box. The
+				close box sends the same message and no <code class="inline">B_QUIT_REQUESTED</code>. The user cannot
+				move, resize or activate such a window by its frame, or stack it with others, and it has no shadow.
+				A <code class="inline">what</code> of 0 gives the ordinary window back.</p>
+				<p>Use it when a panel without a frame needs a tab in the style of the theme: put a small titled
+				window in front of it, with its frame just inside the panel's upper edge. Give it
+				<code class="inline">B_AVOID_FOCUS</code>, so that it never gets the keyboard.</p></div>
+
+<pre class="code">BWindow* tab = <span class="k">new</span> BWindow(BRect(0, 0, 200, 20), <span class="s">"Tower"</span>, B_TITLED_WINDOW_LOOK,
+	B_FLOATING_SUBSET_WINDOW_FEEL, B_AVOID_FOCUS | B_NOT_MOVABLE | B_NOT_RESIZABLE
+		| B_NOT_ZOOMABLE | B_NOT_MINIMIZABLE);
+tab-&gt;AddToSubset(<span class="k">this</span>);
+BAppearanceKit::set_window_tab_button(tab, kMsgOpenTower);
+<span class="k">float</span> border = tab-&gt;Frame().left - tab-&gt;DecoratorFrame().left;
+tab-&gt;MoveTo(fBar-&gt;Frame().LeftTop() + BPoint(border, border));
+fBar-&gt;Show();
+tab-&gt;Show();</pre>
+
 			<div class="member"><div class="sig">status_t set_window_shadow(BWindow* window, enum window_shadow_kind kind);</div>
 				<p>Chooses the shadow of the program's own window. Shadows only show with the GPU.
 				<code class="inline">B_WINDOW_SHADOW_DEFAULT</code>, the default, leaves it to the decorator.
