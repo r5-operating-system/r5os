@@ -66,7 +66,7 @@ Letting an AI rewrite a GPL file in other words does not make it free. It is sti
 
 ## D. A native driver that someone else already made
 
-Added on 28 Dec 2026, at the owner's question about RenkuOS. When a native MIT driver for a family exists and has drawn on real hardware, R5 puts it behind its own GPU core. `docs/design/GPU-GFX8.md` works this out for GFX8: one chip today, 4 to 7 AI sessions, no change of R5's rules, and a computer is needed to test it. It is the cheapest way where such a driver exists, and no way at all for the other cards.
+Added on 28 Dec 2026, at the owner's question about RenkuOS. When a native MIT driver for a family exists and has drawn on real hardware, R5 puts it behind its own GPU core. `docs/design/GPU-GFX8.md` works this out for GFX8: one chip today, 4 to 7 AI sessions, no change of R5's rules, and a computer is needed to test it. There is none (owner, 28 Dec 2026), so it waits. It is the cheapest way where such a driver exists, and no way at all for the other cards.
 
 ## What changes in R5
 

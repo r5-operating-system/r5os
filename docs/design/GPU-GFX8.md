@@ -11,7 +11,7 @@ It is the third way, next to the two in `docs/design/GPU-DRIVER-CHOICE.md`: not 
 - **Yes, it fits.** It replaces R5's AMD backend for that chip and nothing above it. R5's core has almost no GFX9 left in it. No rule in `AGENTS.md` has to change for it, and nothing of Linux becomes visible.
 - **It covers one chip today:** Stoney Ridge, `1002:98e4`. Carrizo is close. Polaris is a different amount of work.
 - **The part above the kernel is small:** R5's Mesa build already has RADV with GFX8. R5's DRM library refuses the registers that RADV reads on this family.
-- **It needs a computer.** R5 has none as far as the project's documents say; the owner was asked. Without one it can be prepared and must stay off.
+- **It needs a computer.** There is none: the owner has no such computer and knows nobody who has (28 Dec 2026). So **this waits**, and G1 is not started until somebody with one comes forward.
 - **As a trial for the kit** it is good for one half, "a driver author plugs in a backend", and says nothing about the other half, "a recording becomes a table row".
 
 ## Source, authors and licence
@@ -183,7 +183,7 @@ G0 touches the AMD code that works today, so it needs a test on the AMD test com
 
 ## Not established
 
-- Whether anyone in the project has a computer with Stoney, Carrizo or Polaris.
+- Whether somebody outside has a computer with Stoney and wants to test. For Carrizo and Polaris nobody was asked.
 - Whether RADV on R5 asks for something on GFX8 that this reading missed. It was read, not run.
 - What Mesa's timestamp and memory-usage questions are on GFX8.
 - Whether 128 MB of video memory is enough for R5's desktop with its page tables and shared windows.
