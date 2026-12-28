@@ -6,6 +6,8 @@ On the Ryzen 5 5625U the USB boots at 17:38 and 18:11 Europe/Amsterdam on 3 Nov 
 
 ## What the daily image has
 
+R5 has Mesa 26.3.2 with LLVM 23 since 11 Dec 2026. Where this document names Mesa 25.3.6 or LLVM 21, it describes the build of that time.
+
 Build 10018. OpenGL on that disk is libglvnd 1.7.0 plus Mesa 25.3.6. Jam compiles OpenGL apps against that devel package. Mesa 22 is not the pin and is not on the image.
 
 | Piece | Role here |
