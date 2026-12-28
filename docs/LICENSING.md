@@ -216,6 +216,20 @@ Issue #5254: R5 takes ideas and small pieces of code from the IPP Everywhere pri
 8. **What a binary release must ship.** The MIT notice: `THIRD_PARTY_NOTICES.md` and Settings › About R5 › License info. No source offer.
 9. **Lawyer.** Not needed as far as this report can tell; this is not a legal review.
 
+### Linux graphics core, Intel (GPU Driver Kit), report of 28 Dec 2026
+
+Step L1 of `docs/design/GPU-LINUX-CORE.md`. **Nothing of it is in the repository or in an image.** This report comes before the first file does.
+
+1. **Project and source.** Linux 7.3.11, https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.11.tar.xz, sha256 `8113b22d40f3b971283e134e5c666b3ad7f3874d9c1e9bbc0356ca3ff6cfc65e`. For the replacements: FreeBSD `drm-kmod` `649a5d179fe9`, FreeBSD `linuxkpi` `48c2de450fcd`, OpenBSD `sys/dev/pci/drm` `755ec73e95b0`, and air/OS `linux-drm` `c3868fd` (only the directory `haiku/`).
+2. **Licences**, read per file by `scripts/linux-core.py`; the lists are in `docs/design/gpu-linux-core/`. Linux: only files under MIT, X11, ISC or BSD, or with one of those by choice next to the GPL. No GPL-only file, and no file without a licence text. The `drm-kmod` fence files are BSD-2-Clause, OpenBSD's `drm_managed.c` is in the public domain, air/OS's layer is MIT except `linux/string.h` (GPL-2.0, not used).
+3. **Copyright holders**, as the files name them: Intel Corporation in most; Red Hat, Advanced Micro Devices, VMware, VA Linux Systems, Precision Insight, Tungsten Graphics, Code Aurora Forum, Valve Corporation, Canonical, Collabora, Keith Packard, Dave Airlie, David Herrmann, Daniel Vetter and others in the shared files. `drm-kmod`: Beckhoff Automation GmbH & Co. KG and Matt Macy. air/OS: "Copyright 2026, air/OS".
+4. **Dependencies.** None outside the list. The kernel calls come from R5's layer.
+5. **Integration.** Built into one R5 kernel driver, off by default and not in a released image, under the temporary exception in `AGENTS.md`. The source is fetched by hash when it is built.
+6. **Compatibility.** All of it is permissive, so the driver has no GPL part. The build runs `linux-core.py deps`, which reads what the compiler read and stops at a GPL file or one without a licence text.
+7. **Patents, firmware, trademarks.** No patent search was made. The Intel test computer's chip needs no firmware for drawing. Newer chips do; Intel's firmware licence is looked at before the first of them. "Intel" and "Linux" are named only to say what something is.
+8. **What a binary release must ship.** The copyright and licence texts of the files in it. No source offer.
+9. **Lawyer.** Worth asking once before such a driver is in a release, about one question: a driver whose files are all permissive, but which copies the way Linux's kernel calls look. This report is not a legal review.
+
 ### EasyList and EasyPrivacy (Aomi's content blocker), report of 13 Dec 2026
 
 Issue #4690: Aomi blocks ads and trackers with the EasyList and EasyPrivacy filter lists. The owner chose these two lists on 13 Dec 2026, on by default, after this check.

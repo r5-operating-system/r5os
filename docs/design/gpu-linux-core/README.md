@@ -1,0 +1,80 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors -->
+# Step L1: what the Intel core needs
+
+28 Dec 2026, for `docs/design/GPU-LINUX-CORE.md`. Everything here is read or counted. Nothing is compiled, so the lists are by name; the build in L2 decides whether they are complete.
+
+| File | What it is |
+|---|---|
+| `i915-7.3.11.tsv` | Every file of Linux 7.3.11 that `i915` needs without its screen code, with its licence: take it, or replace it |
+| `i915-7.3.11-screen.tsv` | The same with the screen code |
+| `i915-7.3.11-names.tsv` | The kernel names those files call, and whether air/OS, FreeBSD or OpenBSD has a free version. Written by a script that is not kept |
+
+`scripts/linux-core.py list` writes the first two. `check` refuses a file that is not free. `deps` does the same for every file the compiler really read, and `selftest` shows that a planted GPL file fails. A file without a licence text is refused too, because Linux's `COPYING` puts it under GPL-2.0.
+
+## The size
+
+| | Without the screen | With the screen |
+|---|---|---|
+| Own files of `i915` | 159, 112,398 lines | 306, 287,665 lines |
+| Shared source files | 22, 18,531 lines | 57, 76,181 lines |
+| Headers taken as they are | 361 | 547 |
+| **GPL source files to replace** | **6** | **11** |
+| Headers the layer answers for | 181 | 228 |
+
+## The screen: left out first, then taken along
+
+More than half of `i915` is screen code. The rest of `i915` uses 90 of its functions. The shared files without the screen are held to the screen half by one exported function (`drm_mode_config_reset()`), five names in `drm_file.c`, 24 in `drm_drv.c` and the table of calls in `drm_ioctl.c`, which the shell does not use.
+
+**First the core without screen code.** `intel_extreme` keeps the screen. A small file of R5's own answers the names above with "there is no screen". This replaces patch P1, which kept the code in and led it to its `no_display` road. Code that is not built cannot write a screen register, and that was an open question. The layer is also smaller for the first start.
+
+**Then the screen code, as a step of its own after L4.** It is not left out for good, because R5's Intel driver is weakest there:
+
+- R5's extended desktop needs Display Core, which is AMD's. On Intel nothing in R5 offers a second screen, and an external screen on the Intel test computer has not been tried (#5263).
+- Linux's code has HDMI, DisplayPort, docks with several screens and USB-C for every chip that `i915` knows. Writing that again is the work per card that this design wants to avoid.
+- The trial of 28 Dec 2026 showed the built-in screen through this code. It did not try an external one.
+- R5 took the same road on AMD: Display Core is AMD's own screen code, behind `R5Display.h`.
+
+The price is five more GPL files and the DRM screen half in the layer. Only one of the two may drive the screen at a time, so `intel_extreme` steps aside for that card, and the driver falls back to it when the start fails.
+
+## The GPL files and what takes their place
+
+| Linux file | Lines | Replacement | Licence |
+|---|---|---|---|
+| `dma-fence.c` | 1,230 | FreeBSD `drm-kmod`, 675 lines | BSD-2-Clause |
+| `dma-fence-array.c` | 332 | FreeBSD, 276 | BSD-2-Clause |
+| `dma-fence-chain.c` | 288 | FreeBSD, 270 | BSD-2-Clause |
+| `dma-fence-unwrap.c` (called by `drm_syncobj.c` through a macro, so not in the list) | | FreeBSD, 194 | BSD-2-Clause |
+| `sync_file.c` | 407 | FreeBSD, 340, or two functions of R5's own, because R5 shares by tokens | BSD-2-Clause or MIT |
+| `dma-buf.c` | 1,876 | Nine functions are called. FreeBSD, 790 | BSD-2-Clause |
+| `drm_managed.c` | 321 | OpenBSD's own version | Public domain. FreeBSD's file has no licence text and is not used |
+| With the screen: `drm_gem_atomic_helper.c`, `intel_acpi.c` | 456, 363 | FreeBSD's and OpenBSD's versions, 33 and 12 lines. They do less, so they are checked against what `i915` calls | Public domain |
+| With the screen: `drm_sysfs.c` | 623 | R5's hotplug message; FreeBSD has one of 402 lines | MIT, or BSD-2-Clause |
+| With the screen: `drm_hdcp_helper.c`, `drm_writeback.c` | 421, 599 | **None free.** Both are left out: copy protection of films, and writing the picture back to memory. Their callers get "not supported" | MIT |
+
+Seven names of `dma-fence.h` are in none of the free versions and are written by R5: `dma_fence_enable_signaling()`, `dma_fence_driver_name()`, `dma_fence_timeline_name()`, `dma_fence_lock_irqsave()`, `dma_fence_unlock_irqrestore()`, `dma_fence_spinlock()` and `dma_fence_assert_held()`. Section 17 of the design named three, of which two are not called here.
+
+`dma_buf_fd_install()` is new in 7.3 as well. `include/drm/drm_device.h` has no licence text, so R5 writes its own from what the MIT files use. The first 30 lines of Linux's file were opened during this step, to look for a licence; whoever writes the new one does not open it.
+
+`i915_trace.h` and `intel_uncore_trace.h` become empty macros. The two Linux tests in them are not built.
+
+## The kernel names
+
+The files call **1,114 names** that Linux defines in headers the layer answers for.
+
+| | Names |
+|---|---|
+| A free version exists (air/OS's layer, FreeBSD's `linuxkpi`, OpenBSD) | 1,010 |
+| None found | 104 |
+
+The 104 are smaller than they look. Some are plain C (`memcpy()`, `va_start()`) or types that the script took for a function. Real work are `list_lru` (8), pages and `vm_area` (about 10), `debugobjects` (8, empty in a normal build), the auxiliary bus (5, for a security chip that R5 leaves alone) and the fence names above.
+
+**A name is not proof.** A free version can have the same name and do something else, or miss an argument that 7.3 added. air/OS's version is for 6.18. That is compared per function when the layer is written, and tested (section 17 of the design).
+
+air/OS's column counts only files that carry their own licence text. Of its 285 layer files 241 do not; its `COPYING` puts them under MIT, except `linux/string.h`, which is GPL-2.0 and is not used.
+
+## What is left of L1
+
+- The layer itself, on Linux 7.3: the kernel names above, as Haiku code, with tests that need no card.
+- The replacements in the table, put into it.
+- R5's file that answers for the missing screen.

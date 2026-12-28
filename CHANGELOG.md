@@ -26,6 +26,23 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Third review:** seven findings. `docs/design/GPU-NVIDIA.md` was read for the first time: R5's interface needs four additions for Mesa's NVK, not one field, and NVK needs small Haiku patches as RADV and ANV do. The separate kernel stack that NVIDIA's code mentions is not used by its open driver, so step N1 measures R5's own stack. Step L1 is 3 to 5 sessions. Source read only; nothing built.
 - **Studied:** `docs/design/GPU-GFX8.md`, whether the native GFX8 driver of RenkuOS (MIT, author Ian, `idumych`; pull requests 739 to 749, 1542 and 2308) fits behind R5's GPU core. It does, for one chip (`1002:98e4`). R5's DRM library refuses the registers RADV reads on that family, and the AMD backend describes GC 9.3 only. No code taken. It waits: the owner has no such computer to test on.
 - **Later on 28 Dec:** the design says how native the driver has to be (the layer is Haiku code without GPL files), and describes a trial with air/OS's published live image on the Intel test computer. R5 ships nothing of it. Run once by the owner, under ten minutes: picture, `i915_drm` loaded, GLTeapot at 60 frames per second (its own limit), clean power off. No log, and no long run.
+- **Step L1 begun:** `scripts/linux-core.py` lists which files of Linux 7.3.11 the Intel core needs and refuses a file that is not under a free licence, also by what the compiler read. Six GPL source files need a replacement, and each has a free one. The screen code of `i915` is left out first and comes along in a later step (L4b), for external screens. Lists: `docs/design/gpu-linux-core/`; licence report: `docs/LICENSING.md`. Tested: its selftest, and a run on the Linux source. Nothing is compiled.
+
+## 2026-12-28 - Appsolutely - the button stays whole while an app installs (#6379)
+
+**Problem.** While an app installed from the list with screenshots, the screenshots covered the left end of its button, which then read "nstalling…". The owner saw it on a real computer.
+
+**Cause.** The button's column was always 90 wide. The button is as wide as its label: "Get" and "Open" fit in 90, "Installing…" does not. The tables (a category, Installed, Updates, "Now also from R5" and the versions of an app) had a fixed width too.
+
+**What changed.**
+
+- `AppListView::ActionsWidth()` gives the width of that column for the rows, the titles above them and the room for the text. It is as wide as the widest label the button can have in the current language and font, "Waiting…", "Installing…", "Updating…" and "Removing…" included, and never less than the old fixed width. It is worked out once, before there are rows, so nothing moves when an install starts.
+- The four labels are in one place, `StoreCatalog::BusyText()`.
+- In Installed, the version in "Update to …" gets as much room as the Version column has. A longer one ends in "…" there too, where it could run over the date before.
+
+**Limits.** Some of the tables' button columns can be a little wider than before, and their name column narrower. Appsolutely has no translations in this repository yet, so it is in English in every language. The versions of an app do not show that an install runs; that is as it was.
+
+**Tested.** In QEMU on test build 122, theme R5, 1280 by 800, in English: installs from the search list and from a category, an update from Updates and one from Installed. The labels were whole and the screenshots stayed clear of the button, also with the smallest window. Not seen: "Waiting…" and "Removing…", the versions of an app, "Now also from R5", R5 Modern, and a real computer.
 
 ## 2026-12-28 - Timers - setting the clock no longer hangs the system (#6351, #6364, #6365)
 

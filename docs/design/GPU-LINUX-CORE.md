@@ -345,7 +345,7 @@ The proof runs the same programs with both drivers on the same computer, three t
 
 | # | Core | What | Why |
 |---|---|---|---|
-| P1 | `i915` | Take the `no_display` road when the shell says so | The screen is `intel_extreme`'s |
+| P1 | `i915` | The screen code is not built; a file of R5's own answers "no screen" (L1, `gpu-linux-core/README.md`). Before L1 this was: take the `no_display` road | The screen is `intel_extreme`'s |
 | P2 | `i915` | No OpRegion, no `SOUTH_CHICKEN1` at sleep, no `aperture_remove_conflicting_pci_devices()`, no entry in the VGA list (`intel_vga_register()`) | These do not ask for a display |
 | P3 | `i915` | Reserve the screen's range in the GGTT; no CPU-visible window for the core | Two users of one table |
 | P4 | `i915` | No stolen memory | It holds the first picture |
@@ -390,9 +390,12 @@ It replaces steps L1 to L4 of `GPU-DRIVER-CHOICE.md`. The numbers are guesses, i
 | L3 | The shell, on a PC first, with a made-up card under it | Today's host tests of the R5 calls pass unchanged; the boundary tests of section 3 pass | 2 to 3 |
 | L4 | On the Intel test computer, off by default | The picture stays; Vulkan draws; two programs are kept apart; a hang is repaired; app_server can restart; the computer refuses to sleep and says why, as today; the limits of section 9 | 2 to 3, and a few starts by the owner |
 | | **The owner chooses:** go on, or stop | | |
+| L4b | Intel: Linux's screen code comes along, behind `R5Display.h`, for external screens too (`gpu-linux-core/README.md`) | The built-in and an external screen, pulling the cable, app_server restart, falling back to `intel_extreme` | Estimated after L4 |
 | L5 | AMD: the display choice of section 6, then the same steps on the AMD test computer | The same | Estimated after L4 |
 
 It stops when L2 cannot be built without GPL code, when the screen cannot be kept apart in L4, or when the speed limit cannot be met. R5's own drivers then stay as they are, and L0 stays useful.
+
+**L1 began on 28 Dec 2026.** The list of files, the replacements and the check are in `docs/design/gpu-linux-core/README.md`; the licence report is in `docs/LICENSING.md`. The layer itself is still to be written.
 
 ### The trial before it
 
@@ -453,11 +456,11 @@ Decision 4 of `docs/GPU-ARCHITECTURE.md` and the GPU part of `AGENTS.md` say tha
 
 - Whether the free replacements of the GPL files behave as Linux 7.3 expects, and how many sessions it takes to bring air/OS's layer from 6.18 to 7.3.
 - Whether Meteor Lake still gets its deepest sleep state without stolen memory.
-- Whether something in the core still writes a display register without a display. Section 5 is reading, not a trace. L4 records all writes and compares them with a list of the screen's registers.
+- Whether something in the core still writes a display register without a display. Since L1 the screen code is not built, so only the rest of `i915` can. L4 records all writes and compares them with a list of the screen's registers.
 - What the reset at the start does to a lit screen on the AMD test computer.
 - How many buffers a real program has mapped at the moment of a job.
 - The firmware of newer Intel chips and its licence.
-- How much of the core is never used by R5 and can be left out of the build.
+- How much more of the core is never used by R5 and can be left out of the build. The screen code is out (L1).
 
 ## 15. The review of 28 Dec 2026
 
