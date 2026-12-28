@@ -19,6 +19,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Limits:** The `vulkanteapot` package is not rebuilt, so the installed VulkanTeapot is still the old one until `scripts/build-vkcube.sh` has run. On the copy path the driver can skip a frame when the window is busy, and a program that draws once can miss it (#6316). The other programs move to the kit later.
 - **Tested:** `scripts/test-vulkan-view.sh` runs the real library on Lavapipe on a Linux host, with stand-ins for `libbe` and the R5 surface: frames, a new size, hidden and minimised, present modes, several views, lost devices (also when only a hook of one view sees it), a GPU that cannot present, no Vulkan, errors, semaphores, queues, and 140 windows that close at any moment. VulkanTeapot goes on when the device is lost in any of the Vulkan calls it makes. It passes with ASan and UBSan, and with TSan (without what TSan reports inside Lavapipe, which is not built for it). The library and VulkanTeapot compile for R5. Not tested: an image, R5 itself, and a real GPU.
 
+## 2026-12-28 - Appsolutely: TowerUp stays at 1.1 for now
+
+**What changed.** TowerUp 1.5 (#6330) is taken out of the store list again, before the server published it. The owner decided on 28 Dec 2026 that 1.5 and 1.6 are not released on their own. TowerUp 1.7 will have everything in them.
+
+**Tested.** The package list, the store list and the picture are the same as before #6330.
+
 ## 2026-12-28 - Appsolutely: TowerUp 1.5
 
 **What changed.** TowerUp 1.5 takes the place of 1.1 (owner, 28 Dec 2026). It has 56 new rooms, an island and the desert to build on, settings, statistics, and assignments (r5-apps, pull request 11). The bar at the bottom follows the round corners of the window, its figures stand in columns, and the tab on it is the theme's own when R5 has `set_window_tab_button()` (r5-apps, pull request 12; #6313). A tower that 1.5 saved does not open in an older version. The store has a new picture.
