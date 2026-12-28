@@ -46,6 +46,20 @@ Location: the build recipe `distro/libarchive/build-libarchive.sh` (MIT, R5 Oper
 
 The `libarchive` package carries libarchive's `COPYING` and lz4's `lib/LICENSE` in `/boot/system/data/licenses` (`libarchive`, `lz4`), and in `/boot/system/documentation/packages/libarchive/` a `NOTICES.txt` with every copyright and licence comment of the compiled source files, unmodified, and a `SOURCE.txt` with the source URLs and hashes. The HaikuPorts packages carry their own licence files. No crypto library, iconv, libxml2, expat, libb2 or lzo2 is linked. The rar readers are libarchive's own code; no unRAR code is in libarchive or anywhere in R5. All parts are permissive; no source offer is required.
 
+### FFmpeg (Media Kit)
+
+Location: the build recipe `distro/ffmpeg` (`build-ffmpeg.sh`, `pins.sh`, `notices.py`, MIT, R5 Operating System Contributors) with one patch, `distro/ffmpeg/patches/r5-symbol-versions.patch`, that gives the symbol versions names of their own. The release archive is not stored in git; the recipe fetches it by sha256. The six libraries `libavcodec_r5.so.62`, `libavfilter_r5.so.11`, `libavformat_r5.so.62`, `libavutil_r5.so.60`, `libswresample_r5.so.6` and `libswscale_r5.so.9` are in the package `haiku_datatranslators`, in `/boot/system/lib`, on the regular image. The minimum image has no media plugins and no FFmpeg. The full report is `docs/FFMPEG-LICENSE-REPORT.md`.
+
+| Piece | Project | License |
+|---|---|---|
+| The six libraries | [FFmpeg](https://ffmpeg.org) 8.1.4. Copyright 2000-2026 Fabrice Bellard and the FFmpeg developers. Built without `--enable-gpl`, `--enable-version3` and `--enable-nonfree`; the recipe stops when a file under the GPL is compiled in. Text: `LICENSES/LGPL-2.1.txt` | LGPL-2.1-or-later |
+| `jfdctfst.c`, `jfdctint_template.c`, `jrevdct.c` | Thomas G. Lane, 1991-1996. This software is based in part on the work of the Independent JPEG Group | IJG |
+| Parts of the sources with a notice of their own, such as `x86inc.asm` (x264 project), `ilbcdec.c` (the WebRTC project), `speexdec.c` and `af_arnndn.c` (Xiph.Org Foundation and others), `oggdec.c` (Michael Ahlberg, Måns Rullgård), `avsscanf.c` (Rich Felker) and `adler32.c` (Mark Adler) | The holders that each file names | MIT, ISC, BSD-2-Clause, BSD-3-Clause, Zlib |
+
+The libraries are linked with bzip2, dav1d, game_music_emu, libiconv, liblzma, libopenmpt, libtheora, libxml2, OpenSSL and zlib. Those are separate files from HaikuPorts packages, which carry their own licences.
+
+`haiku_datatranslators` has in `/boot/system/documentation/packages/r5_ffmpeg/` the LGPL text (`COPYING.LGPLv2.1`), FFmpeg's `LICENSE.md` and `CREDITS`, a `NOTICES.txt` with every notice of the compiled source files that have a licence of their own, unmodified, and a `SOURCE.txt` with the source, its hash and the `configure` line. The source itself (archive, patch and recipe) is `r5_ffmpeg-8.1.4-1-source.tar.xz` on the release page of the build input `r5_ffmpeg`.
+
 ### vkQuake2
 
 Location: the fork [r5-operating-system/vkQuake2](https://github.com/r5-operating-system/vkQuake2) (branch `r5`, forked from `https://github.com/kondrak/vkQuake2`, containing the engine fixes, the MIT R5 platform layer in `r5/`, and `r5/Makefile`), pinned by commit hash in `distro/vkquake2/vkquake2.ref`. This repository holds only the R5 packaging recipe (`distro/vkquake2/build-vkquake2.sh`), the R5-only First-Start window (`distro/vkquake2/r5_first_start.cpp`, `r5_first_start.h`), and the application resource/icon (`distro/vkquake2/vkQuake2.rdef`). The full engine source is not stored in the R5 repository; the license text is `LICENSES/GPL-2.0-or-later.txt` and `vkquake2-1.5.10-1-x86_64.hpkg` is installed in `/boot/system/apps/vkQuake2/` with its Deskbar entry in `Applications`.
