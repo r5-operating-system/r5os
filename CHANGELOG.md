@@ -54,7 +54,7 @@ A report could also be lost without a close. While a key is held, the driver sto
 
 **What changed.** `find_slot()` no longer puts a set where its first two entries are in different blocks (`ends_block()`). What is behind those two only changes with the name, and a rename already gives such a set a new place (#6211). At most one entry of 32 bytes per block stays empty for this.
 
-**Limits.** A file that another system put on such a place keeps the old risk until it gets another name. A first version moved those files at the next change. The review showed that a program that listed the folder at that moment could miss files or see one twice, so that part is out. #6215 stays open for it.
+**Limits.** A file that another system put on such a place keeps the old risk until it gets another name. A first version moved those files at the next change. The review showed that a program that listed the folder at that moment could miss files or see one twice, so that part is out. #6215 stays open for it. Because of the entry that stays empty, a new file with a long name can now and then need one more cluster for its folder.
 
 **Tested.** On the host. `exfat_host` changes the size of ten files in a folder of two blocks, and gives the disk each single block that was written, and all but that one. Every file is found every time; the version before this change loses one. The whole driver on a disk in memory (`vfs_test`), `driver_test` and `bounds_test` pass. `fsck.exfat` did not check the results this time. @@QEMU@@
 

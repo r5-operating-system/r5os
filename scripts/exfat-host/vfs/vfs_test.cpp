@@ -3209,30 +3209,32 @@ test_lookup_write_race()
 {
 	const std::string name(200, 'n');
 	// The first entry of the file, with the checksum, is the last one of a
-	// sector. R5 does not make those, but other systems do.
+	// block. R5 does not make those, but other systems do.
+	const int last = sBlockSize / 32 - 1;
+	const int count = 2 + (name.length() + 14) / 15;
 	{
 		Folder root;
 		int end;
 		count_used_entries(root, &end);
-		while (end < 15) {
+		while (end < last) {
 			// a short name takes three entries, a longer one four
-			const bool longer = (15 - end) % 3 != 0;
-			check(root.MakeFile(std::string(longer ? 18 : 8, (char)('a' + end)))
-				== B_OK, "make a file before it");
+			const bool longer = (last - end) % 3 != 0;
+			check(root.MakeFile(std::string(longer ? 15 : 5, 'a')
+				+ std::to_string(1000 + end)) == B_OK, "make a file before it");
 			end += longer ? 4 : 3;
 		}
 		count_used_entries(root, &end);
-		check(end == 15, "one entry is left in the sector");
+		check(end == last, "one entry is left in the block");
 		check(root.MakeFile(name) == B_OK, "make the file");
 	}
 	remount();
 	Volume* volume = (Volume*)sVolume.private_volume;
 	Folder root;
-	check(entry_at(root, 15)[0] == 0x05 && entry_at(root, 16)[0] == 0x85,
-		"it begins in the next sector");
-	for (int i = 15; i < 31; i++)
+	check(entry_at(root, last)[0] == 0x05
+		&& entry_at(root, last + 1)[0] == 0x85, "it begins in the next block");
+	for (int i = last; i < last + count; i++)
 		memcpy(entry_at(root, i), entry_at(root, i + 1), 32);
-	entry_at(root, 31)[0] = 0x05;
+	entry_at(root, last + count)[0] = 0x05;
 	File file(name.c_str(), O_RDWR | O_CREAT);
 	for (int step = 1; step <= 60; step++) {
 		bool found = false;
