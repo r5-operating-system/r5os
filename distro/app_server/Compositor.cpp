@@ -1877,9 +1877,10 @@ Compositor::_FillLayer(Layer* layer, Window* window, const r5_scale_map& map,
 	bool menu = window->Feel() == kMenuWindowFeel;
 	// Deskbar styles (set_window_shadow()): 1 the full shadow whatever
 	// the focus, 2 the same without the offset; also for a window
-	// without a decorator
+	// without a decorator. None at all when the tab is a button
+	// (set_window_tab_button()).
 	int32 shadowKind = window->ShadowKind();
-	if ((effects & kWindowEffectShadow) != 0
+	if ((effects & kWindowEffectShadow) != 0 && window->TabButton() == 0
 		&& (decorator != NULL || menu || shadowKind != 0)) {
 		layer->shadowSmall = shadowKind == 0
 			&& (!window->IsFocus() || menu);
