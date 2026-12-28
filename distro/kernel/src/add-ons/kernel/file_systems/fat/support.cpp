@@ -1127,7 +1127,13 @@ walk_private(mount* bsdVolume, vnode* bsdDir, const char* name, ino_t* _id, vnod
 	denode* fatResult = reinterpret_cast<denode*>((*bsdResult)->v_data);
 
 	// dosfs_read_vnode does not set this because it does not know the parent inode
-	(*bsdResult)->v_parent = fatDir->de_inode;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// "." and ".." do not lead to a node inside this folder.
+	if (strcmp(name, ".") != 0 && strcmp(name, "..") != 0)
+		(*bsdResult)->v_parent = fatDir->de_inode;
+	// SPDX-SnippetEnd
 
 	*_id = fatResult->de_inode;
 
@@ -1347,7 +1353,12 @@ slist_insert_buf(vnode* deviceNode, size_t size)
 	if (newBuf == NULL)
 		return B_NO_MEMORY;
 	if (size != 0) {
-		newBuf->b_data = reinterpret_cast<caddr_t>(calloc(size, sizeof(char)));
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// twice the size, as in allocate_data()
+		newBuf->b_data = reinterpret_cast<caddr_t>(calloc(size, 2));
+		// SPDX-SnippetEnd
 		if (newBuf->b_data == NULL) {
 			free(newBuf);
 			return B_NO_MEMORY;
