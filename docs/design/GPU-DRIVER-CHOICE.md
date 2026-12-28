@@ -64,6 +64,10 @@ Letting an AI rewrite a GPL file in other words does not make it free. It is sti
 
 **NVIDIA.** Not `nouveau`: 54 files have no licence text, and no free system has ported it. NVIDIA's own open kernel driver is MIT "except where noted otherwise", for Turing (2018) and later. `X547/nvidia-haiku` (MIT) already runs it on Haiku with Mesa's NVK. That is the road to look at for #4596, in a round of its own. The question about its firmware licence stays open (`GPU-DRIVER-KIT.md`, "Licences").
 
+## D. A native driver that someone else already made
+
+Added on 28 Dec 2026, at the owner's question about RenkuOS. When a native MIT driver for a family exists and has drawn on real hardware, R5 puts it behind its own GPU core. `docs/design/GPU-GFX8.md` works this out for GFX8: one chip today, 4 to 7 AI sessions, no change of R5's rules, and a computer is needed to test it. It is the cheapest way where such a driver exists, and no way at all for the other cards.
+
 ## What changes in R5
 
 - **Programs notice nothing, if the R5 DRM library does its work.** Mesa already goes through it. It translates Linux's calls to R5's. The new driver answers R5's calls too, so nothing of Linux is visible outside it (owner, 28 Dec 2026).

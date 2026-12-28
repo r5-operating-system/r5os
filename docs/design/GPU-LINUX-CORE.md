@@ -295,6 +295,8 @@ The owner asked for this next to it. R5 writes the driver and takes over MIT tab
 
 They do not exclude each other: both answer the same R5 calls, so a card can move from one to the other later without a change for programs.
 
+A third way, taking over a native MIT driver that already works, is in `docs/design/GPU-GFX8.md`. It comes first where such a driver exists.
+
 **Advice:** the core for cards that R5 does not have, a driver of R5's own where it exists or where the project really wants to know the hardware. Rewriting all of the core as Haiku code is not advised: the card gets the same commands, but every repair in Linux would have to be translated by hand again.
 
 ## 12. The proof

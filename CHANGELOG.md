@@ -21,6 +21,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Tested:** Nothing to run. The counts come from the source and from the recording.
 - **Compared:** R5's own drivers with Linux's MIT files (`docs/design/GPU-DRIVER-CHOICE.md`). OpenBSD ships AMD's and Intel's drivers without a GPL file, and air/OS has a layer for this kernel under MIT. The advice is a proof on the two test computers first. No choice is made. Counted by a script; nothing was built.
 - **Designed:** `docs/design/GPU-LINUX-CORE.md`, how a Linux graphics core can sit inside an R5 driver with nothing of Linux visible outside. By the source, Intel's can leave the screen to `intel_extreme`. For new AMD cards the screen code belongs with the core. app_server recognises a card by the driver's name; that has to become the vendor. Read only, waiting for an outside review.
+- **Studied:** `docs/design/GPU-GFX8.md`, whether the native GFX8 driver of RenkuOS (MIT, author Ian, `idumych`; pull requests 739 to 749, 1542 and 2308) fits behind R5's GPU core. It does, for one chip (`1002:98e4`). R5's DRM library refuses the registers RADV reads on that family, and the AMD backend describes GC 9.3 only. No code taken; no such computer is known in the project.
 
 ## 2026-12-28 - Launch daemon - a launch event reaches its jobs after its program restarts (#5873)
 
