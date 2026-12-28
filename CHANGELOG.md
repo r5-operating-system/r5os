@@ -22,7 +22,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 It also tells the decorator that the tab has the focus before the layers are made. Without that the active tab stayed glass, and pale, until the next click.
 
-**Tested.** In QEMU on image b118, without a GPU: stacking StyledEdit on the Terminal, a click on both tabs, a change to R5 and R5 Modern, light and dark, and taking the stack apart. The tabs and the frame were drawn each time. The pale active tab was found there; its repair is not in R5 yet. **Not tested:** a GPU, Classic, and closing a window that is in a stack.
+**Tested.** In QEMU on images b118 and b119, without a GPU: stacking StyledEdit and CharacterMap, a click on both tabs, closing one of the two and taking the stack apart, in R5, R5 Modern and Classic. The tabs and the frame were drawn each time. On b119 the active tab is yellow at once. **Not tested:** a GPU.
 
 ## 2026-12-28 - Media - a saved file is complete, and a track is read to its end (#6276, #6295, #6296)
 
