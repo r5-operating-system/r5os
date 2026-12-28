@@ -25,7 +25,9 @@ Checks:
 	                upstream/master when that ref exists) is Haiku's and
 	                passes, so a Haiku line can move out of a snippet.
 	                With the label upstream-merge the haiku/ file at HEAD
-	                counts too, so Haiku's own new lines pass.
+	                counts too, so Haiku's own new lines pass, also a
+	                line that the pull request adds to a haiku/ file with
+	                the same name.
 	haiku-tree      nothing under haiku/ changes. The label upstream-merge
 	                allows it.
 	line-endings    no file is mostly a CRLF/LF rewrite, and
@@ -99,7 +101,9 @@ Checks:
 	                a commit message with Ported-from: also has
 	                Ported-from-license:, and the other way round.
 	subject-length  a commit subject has at most 72 characters; merge
-	                commits are exempt.
+	                commits are exempt. With the label upstream-merge
+	                Haiku's own commits are exempt too: those whose tree
+	                has no distro/.
 	tested-section  the pull request body (environment variable PR_BODY)
 	                has a section headed "How this was tested", as a
 	                heading or a bold line. Without PR_BODY it is skipped.
@@ -648,6 +652,25 @@ def unchanged_lines(origin_spec: str, head_spec: str, total: int) -> set[int]:
 	return set(range(1, total + 1)) - added
 
 
+def lines_from_haiku(haiku: "HaikuTree", path: str, data: bytes,
+		head: str) -> set[int]:
+	"""Line numbers of the lines this pull request also adds to haiku/.
+
+	Only haiku/ files with the same name count. A line that says nothing, such
+	as a lone brace, does not.
+	"""
+	brought: set[str] = set()
+	for name in haiku.by_name.get(path.rsplit("/", 1)[-1], []):
+		new = haiku.blobs.get(head, name)
+		old = haiku.blobs.get(haiku.merge_base, name)
+		if new is None or old is None or new == old:
+			continue
+		brought |= {line.rstrip("\r") for line in split_lines(decode(new))} \
+			- {line.rstrip("\r") for line in split_lines(decode(old))}
+	return {number for number, line in enumerate(split_lines(decode(data)), 1)
+		if line.rstrip("\r") in brought and re.search(r"\w", line)}
+
+
 def haiku_identical(haiku: "HaikuTree", path: str, data: bytes,
 		head_spec: str, total: int, head: str = "",
 		upstream_merge: bool = False) -> set[int]:
@@ -664,7 +687,15 @@ def haiku_identical(haiku: "HaikuTree", path: str, data: bytes,
 	only haiku/ file with the same name is taken; either way the copy must
 	share most of its lines with it. A line still passes only when git diff keeps it
 	byte-identical.
+
+	With the label a line also passes when the pull request adds that same
+	line to a haiku/ file with the same name (owner, 28 Dec 2026). The copy
+	can be too different from Haiku's file for the comparison above, or can
+	have been compared with another file of that name.
 	"""
+	brought = set()
+	if upstream_merge and head:
+		brought = lines_from_haiku(haiku, path, data, head)
 	origin = haiku.origin(path, data)
 	if origin is None and upstream_merge:
 		names = haiku.by_name.get(path.rsplit("/", 1)[-1], [])
@@ -679,8 +710,9 @@ def haiku_identical(haiku: "HaikuTree", path: str, data: bytes,
 				origin = name
 				break
 	if origin is None:
-		return set()
-	same = unchanged_lines(f"{haiku.merge_base}:{origin}", head_spec, total)
+		return brought
+	same = brought | unchanged_lines(f"{haiku.merge_base}:{origin}",
+		head_spec, total)
 	upstream = f"upstream/master:{origin[len('haiku/'):]}"
 	if subprocess.run(["git", "cat-file", "-e", upstream],
 			stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
@@ -1685,12 +1717,19 @@ def pr_commits(merge_base: str, head: str) -> list[tuple[str, int, str]]:
 	return commits
 
 
-def check_commits(report: Report, merge_base: str, head: str) -> None:
+def haiku_commit(sha: str) -> bool:
+	"""A commit of Haiku's own history: its tree has no distro/."""
+	return not git("ls-tree", "--full-tree", sha, "distro")
+
+
+def check_commits(report: Report, merge_base: str, head: str,
+		labels: set[str]) -> None:
 	for sha, parents, message in pr_commits(merge_base, head):
 		short = sha[:12]
 		subject = message.split("\n", 1)[0]
 		report.count("subject-length")
-		if parents < 2 and len(subject) > SUBJECT_MAX:
+		if parents < 2 and len(subject) > SUBJECT_MAX \
+				and not (LABEL_UPSTREAM in labels and haiku_commit(sha)):
 			report.add("FAIL", "subject-length", f"commit {short}", 0,
 				f"the subject has {len(subject)} characters, at most "
 				f"{SUBJECT_MAX}: {subject!r}")
@@ -2467,7 +2506,7 @@ def check(base: str, head: str, labels: set[str],
 		check_gpu_core(report, blobs, head)
 		check_smap(report, blobs, head)
 	check_snippet_placement(report, blobs, merge_base, head, changes)
-	check_commits(report, merge_base, head)
+	check_commits(report, merge_base, head, labels)
 	check_tested_section(report, body)
 	check_pr_shape(report, merge_base, head, body, title, labels)
 	blobs.close()
