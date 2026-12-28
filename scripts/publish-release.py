@@ -428,9 +428,13 @@ tar -cf {quote(to_wsl(out / PACKAGE_TAR))} --owner=0 --group=0 *.hpkg
     if unmet:
         die("the update is not complete: " + "; ".join(unmet))
     # The same with versions, by the code the update service uses.
-    script = to_wsl(ROOT / "scripts" / "test-update-requirements.sh")
-    wsl(f"bash {quote(script)} --list <<'EOF'\n"
-        + package_links.as_text(packages) + "EOF\n")
+    # Through a file: a command line of Windows is too short for the list.
+    check = to_wsl(ROOT / "scripts" / "test-update-requirements.sh")
+    with tempfile.TemporaryDirectory() as folder:
+        links_file = Path(folder) / "links.txt"
+        links_file.write_text(package_links.as_text(packages),
+            encoding="utf-8", newline="\n")
+        wsl(f"bash {quote(check)} --list < {quote(to_wsl(links_file))}")
     if not loader_sha or not HEX64.match(loader_sha):
         die("haiku_loader.efi was not found in the image's system package")
     if not packages:
