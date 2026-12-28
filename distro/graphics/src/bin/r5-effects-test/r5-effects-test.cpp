@@ -27,6 +27,14 @@
  * and one with glass. The radius is in pixels; without one, 18 scaled with
  * the font size. Radius 0 opens the same windows square, for the compare.
  *
+ *   r5-effects-test corners [seconds]
+ *
+ * corners (28 Dec 2026) opens a titled window with a bar on glass along its
+ * bottom, a window of its own as TowerUp's. Its lower corners follow the
+ * frame of the titled window (get_window_frame_radii(),
+ * set_window_corner_radii()), its upper corners stay square. The radii are
+ * printed when they change: choose another decorator while it runs.
+ *
  *   r5-effects-test round-move [radius] [seconds]
  *   r5-effects-test zoom [autohide]
  *   r5-effects-test deskbar-add <path>
@@ -266,6 +274,74 @@ private:
 };
 
 
+// A titled window with a bar on glass along its bottom; the bar is a window
+// of its own and has the lower corners of the frame.
+class CornersWindow : public BWindow {
+public:
+	CornersWindow(BRect frame)
+		:
+		BWindow(frame, "Corners", B_TITLED_WINDOW, B_QUIT_ON_WINDOW_CLOSE
+			| B_ASYNCHRONOUS_CONTROLS),
+		fBar(new BWindow(BRect(0, 0, 100, 60), "Bar",
+			B_NO_BORDER_WINDOW_LOOK, B_FLOATING_SUBSET_WINDOW_FEEL,
+			B_AVOID_FOCUS | B_NOT_CLOSABLE))
+	{
+		for (int32 i = 0; i < 4; i++)
+			fShown[i] = -1;
+		AddChild(new EdgeView(Bounds()));
+		fBar->AddToSubset(this);
+		set_window_glass(fBar, true);
+		_Place();
+		fBar->Show();
+		SetPulseRate(200000);
+		BView* pulse = new BView(BRect(0, 0, 1, 1), "pulse", B_FOLLOW_NONE,
+			B_PULSE_NEEDED);
+		AddChild(pulse);
+	}
+
+	virtual void FrameMoved(BPoint where)
+	{
+		_Place();
+	}
+
+	virtual void FrameResized(float width, float height)
+	{
+		_Place();
+	}
+
+	virtual void DispatchMessage(BMessage* message, BHandler* handler)
+	{
+		BWindow::DispatchMessage(message, handler);
+		if (message->what == B_PULSE)
+			_Place();
+	}
+
+private:
+	void _Place()
+	{
+		BRect inside = Frame();
+		fBar->MoveTo(inside.left, inside.bottom - 60);
+		fBar->ResizeTo(inside.Width(), 60);
+		float radii[4] = { 0, 0, 0, 0 };
+		status_t status = get_window_frame_radii(this, &radii[0], &radii[1],
+			&radii[2], &radii[3]);
+		if (memcmp(radii, fShown, sizeof(radii)) == 0)
+			return;
+		memcpy(fShown, radii, sizeof(radii));
+		float border = inside.left - DecoratorFrame().left;
+		status_t set = set_window_corner_radii(fBar, 0, 0,
+			max_c(0.0f, radii[2] - border), max_c(0.0f, radii[3] - border));
+		printf("r5-effects-test: frame %g %g %g %g (%s), border %g, bar"
+			" (%s)\n", radii[0], radii[1], radii[2], radii[3],
+			strerror(status), border, strerror(set));
+		fflush(stdout);
+	}
+
+	BWindow*	fBar;
+	float		fShown[4];
+};
+
+
 /*!	A bordered window that moves itself sideways every 16 ms, the way a drag
 	moves it, and grows and shrinks every second, the way a resize does.
 */
@@ -390,6 +466,8 @@ private:
 			return _Soft(value);
 		if (strcmp(what, "round") == 0)
 			return _Round(value, fArgc > 3 ? fArgv[3] : NULL);
+		if (strcmp(what, "corners") == 0)
+			return _Corners(value);
 		if (strcmp(what, "round-move") == 0)
 			return _RoundMove(value, fArgc > 3 ? fArgv[3] : NULL);
 		if (strcmp(what, "zoom") == 0)
@@ -551,6 +629,18 @@ private:
 		printf("r5-effects-test: soft, %" B_PRId32 " s\n", fWindowSeconds);
 		SetPulseRate(fWindowSeconds * 1000000LL);
 		return result;
+	}
+
+	int _Corners(const char* secondsArg)
+	{
+		fWindowSeconds = secondsArg != NULL ? atoi(secondsArg) : 60;
+		if (fWindowSeconds <= 0)
+			fWindowSeconds = 60;
+		(new CornersWindow(BRect(200, 160, 800, 560)))->Show();
+		printf("r5-effects-test: corners, %" B_PRId32 " s\n",
+			fWindowSeconds);
+		SetPulseRate(fWindowSeconds * 1000000LL);
+		return 0;
 	}
 
 	int _RoundMove(const char* radiusArg, const char* secondsArg)
@@ -884,6 +974,7 @@ private:
 			"       r5-effects-test workspace <index>\n"
 			"       r5-effects-test glass|plain|full|tick|slide [seconds]\n"
 			"       r5-effects-test round [radius] [seconds]\n"
+			"       r5-effects-test corners [seconds]\n"
 			"       r5-effects-test round-move [radius] [seconds]\n"
 			"       r5-effects-test zoom [autohide]\n"
 			"       r5-effects-test deskbar-add <path>\n"

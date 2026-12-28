@@ -13,6 +13,10 @@ SubDir HAIKU_TOP src servers r5update ;
 # r5_os_version.h (R5_OS_BUILD) is in the system private headers.
 UsePrivateHeaders app libroot netservices package shared storage system ;
 
+# PackageRequirements.cpp is libr5update's too; it is not one of its calls.
+UseHeaders [ FDirName $(HAIKU_TOP) src libs r5update ] ;
+SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src libs r5update ] ;
+
 # Channel.cpp prints the pinned certificate with the same OpenSSL call as
 # BCertificate::String().
 UseBuildFeatureHeaders openssl ;
@@ -24,6 +28,7 @@ Application update_service :
 	Install.cpp
 	Loader.cpp
 	LogUpload.cpp
+	PackageRequirements.cpp
 	Recovery.cpp
 	UpdateService.cpp
 	: be package bnetapi libr5admin.so libr5security.so libr5archive.so

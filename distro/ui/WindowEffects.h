@@ -134,6 +134,25 @@ status_t	set_window_transition(BWindow* window,
 				enum window_slide_edge edge, float distance,
 				bigtime_t showDuration, bigtime_t hideDuration);
 
+// 28 Dec 2026, for a window that lies against the edge of another one of
+// the program, as a bar on glass along the bottom of a game.
+
+// As set_window_corner_radius(), each corner with a radius of its own: 0
+// leaves that one square.
+status_t	set_window_corner_radii(BWindow* window, float leftTop,
+				float rightTop, float leftBottom, float rightBottom);
+
+// The corners of the frame that the window decorator draws round \a window
+// now, as set_window_corner_radii() takes them (what the program set for its
+// own window does not count): 0 for a square frame, and without one, as
+// B_NO_BORDER_WINDOW_LOOK. A radius belongs to the outside of the frame; the
+// arc of what lies inside it is smaller by the border (DecoratorFrame()).
+// Ask again on B_THEME_CHANGED, B_COLORS_UPDATED and B_FONTS_UPDATED, after
+// SetLook(), and when the window is activated: Appearance can change the
+// decorator alone. A pointer may be NULL. Without B_OK nothing is written.
+status_t	get_window_frame_radii(BWindow* window, float* leftTop,
+				float* rightTop, float* leftBottom, float* rightBottom);
+
 
 }	// namespace BAppearanceKit
 
