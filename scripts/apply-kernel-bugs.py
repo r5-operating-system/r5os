@@ -277,6 +277,8 @@ def install_kernel_sources() -> None:
         # driver and wpa_supplicant need (THIRD_PARTY_NOTICES.md)
         "src/add-ons/kernel/drivers/network/wlan/realtekwifi8187/dev/usb/wlan/"
             "if_urtw.c",
+        "src/add-ons/kernel/drivers/network/wlan/ralinkwifi/dev/usb/wlan/"
+            "if_mtw.c",
         "src/libs/compat/freebsd_network/compat/net/if_media.h",
         "src/libs/compat/freebsd_wlan/net80211/ieee80211_ioctl.h",
         "src/libs/compat/freebsd_network/bus.cpp",
