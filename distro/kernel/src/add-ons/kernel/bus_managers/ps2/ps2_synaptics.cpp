@@ -1009,6 +1009,7 @@ err4:
 err3:
 	delete_packet_buffer(cookie->synaptics_ring_buffer);
 err2:
+	dev->cookie = NULL;
 	free(cookie);
 err1:
 	atomic_and(&dev->flags, ~PS2_FLAG_OPEN);
@@ -1024,15 +1025,15 @@ synaptics_close(void *_cookie)
 	status_t status;
 	synaptics_cookie *cookie = (synaptics_cookie*)_cookie;
 
+	atomic_and(&cookie->dev->flags, ~PS2_FLAG_OPEN);
+	atomic_and(&cookie->dev->flags, ~PS2_FLAG_ENABLED);
+
 	ps2_dev_command_timeout(cookie->dev, PS2_CMD_DISABLE, NULL, 0, NULL, 0,
 		150000);
 
 	delete_packet_buffer(cookie->synaptics_ring_buffer);
 	cookie->synaptics_ring_buffer = NULL;
 	delete_sem(cookie->synaptics_sem);
-
-	atomic_and(&cookie->dev->flags, ~PS2_FLAG_OPEN);
-	atomic_and(&cookie->dev->flags, ~PS2_FLAG_ENABLED);
 
 	// Reset the touchpad so it generate standard ps2 packets instead of
 	// extended ones. If not, BeOS is confused with such packets when rebooting
@@ -1079,7 +1080,7 @@ status_t
 synaptics_ioctl(void *_cookie, uint32 op, void *buffer, size_t length)
 {
 	synaptics_cookie *cookie = (synaptics_cookie*)_cookie;
-	touchpad_read read;
+	touchpad_read read = {};
 	status_t status;
 
 	switch (op) {

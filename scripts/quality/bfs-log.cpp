@@ -252,11 +252,13 @@ static int
 count_names(Inode* index)
 {
 	TreeIterator iterator(index->Tree());
+	CachedNode cached;
 	char name[B_FILE_NAME_LENGTH];
 	uint16 length;
 	off_t id;
 	int count = 0;
-	while (iterator.GetNextEntry(name, &length, sizeof(name), &id) == B_OK)
+	while (iterator.GetNextEntry(cached, name, &length, sizeof(name), &id)
+			== B_OK)
 		count++;
 	return count;
 }
@@ -295,8 +297,10 @@ struct Search {
 		fDirection(direction),
 		fStart(read)
 	{
-		if (direction == BPLUSTREE_BACKWARD)
-			fIterator.Goto(BPLUSTREE_END);
+		if (direction == BPLUSTREE_BACKWARD) {
+			CachedNode cached;
+			fIterator.Goto(cached, BPLUSTREE_END);
+		}
 		while (read-- > 0 && _Next())
 			;
 	}
@@ -320,8 +324,9 @@ private:
 		char name[B_FILE_NAME_LENGTH];
 		uint16 length;
 		off_t id;
-		if (fIterator.Traverse(fDirection, name, &length, sizeof(name), &id)
-				!= B_OK)
+		CachedNode cached;
+		if (fIterator.Traverse(cached, fDirection, name, &length,
+				sizeof(name), &id) != B_OK)
 			return false;
 		fRead++;
 		fNames.insert(std::string(name, length) + "/" + std::to_string(id));
@@ -373,14 +378,16 @@ skip_duplicates(Volume* volume, Inode* index,
 		return status;
 	{
 		TreeIterator iterator(tree);
+		CachedNode cached;
 		char name[B_FILE_NAME_LENGTH];
 		uint16 length;
 		uint16 duplicate = 0;
 		off_t id;
 		while (status == B_OK && duplicate == 0) {
-			status = iterator.GetNextEntry(name, &length, sizeof(name), &id,
-				&duplicate);
+			status = iterator.GetNextEntry(cached, name, &length,
+				sizeof(name), &id, &duplicate);
 		}
+		cached.Unset();
 		if (status == B_OK) {
 			Transaction transaction(volume, index->BlockNumber());
 			index->WriteLockInTransaction(transaction);
@@ -389,8 +396,8 @@ skip_duplicates(Volume* volume, Inode* index,
 			iterator.SkipDuplicates();
 			transaction.Abort();
 		}
-		if (status == B_OK && iterator.GetNextEntry(name, &length, sizeof(name),
-				&id, &duplicate) == B_OK && duplicate != 0) {
+		if (status == B_OK && iterator.GetNextEntry(cached, name, &length,
+				sizeof(name), &id, &duplicate) == B_OK && duplicate != 0) {
 			printf("r5takenew: %d of the %d files with one name came back\n",
 				(int)count - duplicate + 1, (int)count);
 			sIsWrong = true;
@@ -429,10 +436,12 @@ take_back_new(fs_volume* _volume, fs_vnode* node, void** _cookie)
 	std::vector<std::pair<std::string, off_t>> names;
 	{
 		TreeIterator iterator(index.Node()->Tree());
+		CachedNode cached;
 		char name[B_FILE_NAME_LENGTH];
 		uint16 length;
 		off_t id;
-		while (iterator.GetNextEntry(name, &length, sizeof(name), &id) == B_OK)
+		while (iterator.GetNextEntry(cached, name, &length, sizeof(name), &id)
+				== B_OK)
 			names.emplace_back(std::string(name, length), id);
 	}
 	searches = start_searches(index.Node());

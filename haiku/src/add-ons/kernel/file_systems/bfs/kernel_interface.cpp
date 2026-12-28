@@ -304,7 +304,7 @@ bfs_get_vnode(fs_volume* _volume, ino_t id, fs_vnode* _node, int* _type,
 	}
 	bfs_inode* node = (bfs_inode*)cached.Block();
 
-	status = node->InitCheck(volume);
+	status = node->InitCheck(volume, id);
 	if (status != B_OK) {
 		if ((node->Flags() & INODE_DELETED) != 0) {
 			INFORM(("inode at %" B_PRIdINO " is already deleted!\n", id));
@@ -367,6 +367,10 @@ bfs_remove_vnode(fs_volume* _volume, fs_vnode* _node, bool reenter)
 	Volume* volume = (Volume*)_volume->private_volume;
 	Inode* inode = (Inode*)_node->private_node;
 
+	// Shrink the file cache before acquiring the journal lock to release
+	// its pages (especially modifed pages that weren't written.)
+	file_cache_set_size(inode->FileCache(), 0);
+
 	// If the inode isn't in use anymore, we were called before
 	// bfs_unlink() returns - in this case, we can just use the
 	// transaction which has already deleted the inode.
@@ -377,6 +381,8 @@ bfs_remove_vnode(fs_volume* _volume, fs_vnode* _node, bool reenter)
 	// situations where this does not cause any harm as the block bitmap will
 	// get fixed anyway in this case).
 	if ((inode->Flags() & INODE_DONT_FREE_SPACE) != 0) {
+		if ((inode->Flags() & INODE_DELETED) != 0)
+			volume->RemovedInodes().Remove(inode);
 		delete inode;
 		return B_OK;
 	}
@@ -696,16 +702,19 @@ bfs_ioctl(fs_volume* _volume, fs_vnode* _node, void* _cookie, uint32 cmd,
 
 			if (user_memcpy(&checker->Control(), buffer,
 					sizeof(check_control)) != B_OK) {
+				volume->DeleteCheckVisitor();
 				return B_BAD_ADDRESS;
 			}
 
 			status = checker->StartBitmapPass();
-			if (status == B_OK) {
-				file_cookie* cookie = (file_cookie*)_cookie;
-				cookie->open_mode |= BFS_OPEN_MODE_CHECKING;
+			if (status != B_OK) {
+				volume->DeleteCheckVisitor();
+				return status;
 			}
 
-			return status;
+			file_cookie* cookie = (file_cookie*)_cookie;
+			cookie->open_mode |= BFS_OPEN_MODE_CHECKING;
+			return B_OK;
 		}
 		case BFS_IOCTL_STOP_CHECKING:
 		{
@@ -1027,10 +1036,10 @@ bfs_create(fs_volume* _volume, fs_vnode* _directory, const char* name,
 		status = file_cache_disable(inode->FileCache());
 	}
 
-	entry_cache_add(volume->ID(), directory->ID(), name, *_vnodeID);
-
-	if (status == B_OK)
+	if (status == B_OK) {
+		entry_cache_add(volume->ID(), directory->ID(), name, *_vnodeID);
 		status = transaction.Done();
+	}
 
 	if (status == B_OK) {
 		// register the cookie
@@ -1088,9 +1097,14 @@ bfs_create_symlink(fs_volume* _volume, fs_vnode* _directory, const char* name,
 		link->SetFileCache(file_cache_create(volume->ID(), link->ID(), 0));
 		link->SetMap(file_map_create(volume->ID(), link->ID(), 0));
 
-		// The following call will have to write the inode back, so
-		// we don't have to do that here...
-		status = link->WriteAt(transaction, 0, (const uint8*)path, &length);
+		if (link->FileCache() == NULL || link->Map() == NULL)
+			status = B_NO_MEMORY;
+
+		if (status == B_OK) {
+			// The following call will have to write the inode back, so
+			// we don't have to do that here...
+			status = link->WriteAt(transaction, 0, (const uint8*)path, &length);
+		}
 	}
 
 	if (status == B_OK)
@@ -1440,16 +1454,13 @@ bfs_write(fs_volume* _volume, fs_vnode* _node, void* _cookie, off_t pos,
 
 	file_cookie* cookie = (file_cookie*)_cookie;
 
-	if (cookie->open_mode & O_APPEND)
-		pos = inode->Size();
-
 	Transaction transaction;
 		// We are not starting the transaction here, since
 		// it might not be needed at all (the contents of
 		// regular files aren't logged)
 
 	status_t status = inode->WriteAt(transaction, pos, (const uint8*)buffer,
-		_length);
+		_length, cookie->open_mode & O_APPEND);
 	if (status == B_OK)
 		status = transaction.Done();
 	if (status == B_OK) {
@@ -1489,11 +1500,10 @@ bfs_free_cookie(fs_volume* _volume, fs_vnode* _node, void* _cookie)
 	Inode* inode = (Inode*)_node->private_node;
 
 	Transaction transaction;
-	bool needsTrimming = false;
 
 	if (!volume->IsReadOnly() && !volume->IsCheckingThread()) {
 		InodeReadLocker locker(inode);
-		needsTrimming = inode->NeedsTrimming();
+		bool needsTrimming = inode->NeedsTrimming();
 
 		if ((cookie->open_mode & O_RWMASK) != 0
 			&& !inode->IsDeleted()
@@ -1509,16 +1519,21 @@ bfs_free_cookie(fs_volume* _volume, fs_vnode* _node, void* _cookie)
 	}
 
 	status_t status = transaction.IsStarted() ? B_OK : B_ERROR;
-
 	if (status == B_OK) {
 		inode->WriteLockInTransaction(transaction);
 
+		// the situation could've changed before we acquired the lock
+		if (inode->IsDeleted())
+			status = B_ERROR;
+	}
+
+	if (status == B_OK) {
 		// trim the preallocated blocks and update the size,
 		// and last_modified indices if needed
 		bool changedSize = false, changedTime = false;
 		Index index(volume);
 
-		if (needsTrimming) {
+		if (inode->NeedsTrimming()) {
 			status = inode->TrimPreallocation(transaction);
 			if (status < B_OK) {
 				FATAL(("Could not trim preallocated blocks: inode %" B_PRIdINO
@@ -1685,7 +1700,7 @@ bfs_remove_dir(fs_volume* _volume, fs_vnode* _directory, const char* name)
 			notify_entry_removed(volume->ID(), directory->ID(), name, id);
 		else {
 			entry_cache_add(volume->ID(), directory->ID(), name, id);
-			entry_cache_add(volume->ID(), id, "..", id);
+			entry_cache_add(volume->ID(), id, "..", directory->ID());
 		}
 	}
 
@@ -1730,8 +1745,9 @@ bfs_read_dir(fs_volume* _volume, fs_vnode* _node, void* _cookie,
 {
 	FUNCTION();
 
-	TreeIterator* iterator = (TreeIterator*)_cookie;
 	Volume* volume = (Volume*)_volume->private_volume;
+	TreeIterator* iterator = (TreeIterator*)_cookie;
+	CachedNode cached;
 
 	uint32 maxCount = *_num;
 	uint32 count = 0;
@@ -1741,8 +1757,8 @@ bfs_read_dir(fs_volume* _volume, fs_vnode* _node, void* _cookie,
 		uint16 length;
 		size_t nameBufferSize = bufferSize - offsetof(struct dirent, d_name);
 
-		status_t status = iterator->GetNextEntry(dirent->d_name, &length,
-			nameBufferSize, &id);
+		status_t status = iterator->GetNextEntry(cached,
+			dirent->d_name, &length, nameBufferSize, &id);
 
 		if (status == B_ENTRY_NOT_FOUND)
 			break;
@@ -1776,7 +1792,8 @@ bfs_rewind_dir(fs_volume* /*_volume*/, fs_vnode* /*node*/, void* _cookie)
 	FUNCTION();
 	TreeIterator* iterator = (TreeIterator*)_cookie;
 
-	return iterator->Rewind();
+	CachedNode cached;
+	return iterator->Rewind(cached);
 }
 
 
@@ -1840,7 +1857,8 @@ bfs_rewind_attr_dir(fs_volume* _volume, fs_vnode* _node, void* _cookie)
 	FUNCTION();
 
 	AttributeIterator* iterator = (AttributeIterator*)_cookie;
-	RETURN_ERROR(iterator->Rewind());
+	CachedNode cached;
+	RETURN_ERROR(iterator->Rewind(cached));
 }
 
 
@@ -1850,10 +1868,11 @@ bfs_read_attr_dir(fs_volume* _volume, fs_vnode* node, void* _cookie,
 {
 	FUNCTION();
 	AttributeIterator* iterator = (AttributeIterator*)_cookie;
+	CachedNode cached;
 
 	uint32 type;
 	size_t length;
-	status_t status = iterator->GetNext(dirent->d_name, &length, &type,
+	status_t status = iterator->GetNext(cached, dirent->d_name, &length, &type,
 		&dirent->d_ino);
 	if (status == B_ENTRY_NOT_FOUND) {
 		*_num = 0;

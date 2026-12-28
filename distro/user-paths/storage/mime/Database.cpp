@@ -180,8 +180,12 @@ Database::Delete(const char *type)
 		// We need to remove all files in this directory
 		BDirectory directory(&entry);
 		if (directory.InitCheck() == B_OK) {
-			size_t length = strlen(type);
 			char subType[B_PATH_NAME_LENGTH];
+
+			size_t length = strlen(type);
+			if (length > B_FILE_NAME_LENGTH)
+				return B_NAME_TOO_LONG;
+
 			memcpy(subType, type, length);
 			subType[length++] = '/';
 
@@ -1528,7 +1532,7 @@ Database::_SendMonitorUpdate(BMessage &msg)
 	std::set<BMessenger>::const_iterator i;
 	for (i = fMonitorMessengers.begin(); i != fMonitorMessengers.end(); i++) {
 		status_t err = fNotificationListener->Notify(&msg, *i);
-		if (err) {
+		if (err != B_OK) {
 			DBG(OUT("Database::_SendMonitorUpdate(BMessage&): DeliverMessage failed, 0x%lx\n", err));
 		}
 	}

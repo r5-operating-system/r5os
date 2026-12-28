@@ -73,6 +73,48 @@ struct VMCache::PageEventWaiter {
 };
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	A page that went to another cache while the page writer had it. The writer
+	has references to the cache that it took the page from only. So the new
+	cache gets one here, until the write is over: the page, its swap slot and
+	the cache's list of removed pages stay as long.
+	An entry is added with the locks of both caches held, and the page's writer
+	alone removes it. The newest one says where the page is, or was removed.
+	When the page goes back to where it came from, the entry only says so: that
+	needs no memory, and its reference stays for a writer that has just read it.
+	The cache it came from has a reference of the writer or of an older entry.
+*/
+struct VMMovedPage {
+	VMMovedPage*	next;
+	vm_page*		page;
+	VMCache*		cache;
+	VMCache*		oldCache;
+	bool			isBack;
+
+	VMCache* CurrentCache() const
+		{ return isBack ? oldCache : cache; }
+};
+
+
+static mutex sMovedPagesLock = MUTEX_INITIALIZER("vm moved pages");
+static VMMovedPage* sMovedPages;
+
+
+/*!	The newest entry of the page, or NULL. sMovedPagesLock must be held.
+*/
+static VMMovedPage*
+find_moved_page(vm_page* page)
+{
+	VMMovedPage* entry = sMovedPages;
+	while (entry != NULL && entry->page != page)
+		entry = entry->next;
+	return entry;
+}
+// SPDX-SnippetEnd
+
+
 #if VM_CACHE_TRACING
 
 namespace VMCacheTracing {
@@ -623,7 +665,7 @@ VMCache::VMCache()
 
 VMCache::~VMCache()
 {
-	ASSERT(fRefCount == 0 && page_count == 0);
+	ASSERT(fRefCount == 0 && page_count == 0 && fRemovedBusyPages.IsEmpty());
 
 	object_cache_delete(gCacheRefObjectCache, fCacheRef);
 }
@@ -866,14 +908,13 @@ void
 VMCache::RemovePage(vm_page* page)
 {
 	TRACE(("VMCache::RemovePage(): cache %p, page %p\n", this, page));
+	T2(RemovePage(this, page));
 	AssertLocked();
 
 	if (page->Cache() != this) {
 		panic("remove page %p from cache %p: page cache is set to %p\n", page,
 			this, page->Cache());
 	}
-
-	T2(RemovePage(this, page));
 
 	if (page->State() == PAGE_STATE_MODIFIED) {
 		// pages can't be in MODIFIED state unless inside a cache
@@ -888,6 +929,12 @@ VMCache::RemovePage(vm_page* page)
 
 	if (page->WiredCount() > 0)
 		DecrementWiredPagesCount();
+
+	if (page->busy) {
+		// The page is still busy, but anyone looking for it
+		// in this cache won't find it here anymore.
+		NotifyPageEvents(page, PAGE_EVENT_NOT_BUSY);
+	}
 }
 
 
@@ -923,6 +970,9 @@ VMCache::MovePage(vm_page* page, off_t offset)
 	}
 
 	T2(InsertPage(this, page, page->cache_offset << PAGE_SHIFT));
+
+	if (page->busy)
+		oldCache->NotifyPageEvents(page, PAGE_EVENT_NOT_BUSY);
 }
 
 /*!	Moves the given page from its current cache inserts it into this cache.
@@ -1265,10 +1315,6 @@ VMCache::_FreePageRange(VMCachePagesTree::Iterator it,
 			// removing the current node is safe.
 
 		if (page->busy) {
-			// As the page has been "removed" from this cache,
-			// we can wake up anyone waiting on it.
-			NotifyPageEvents(page, PAGE_EVENT_NOT_BUSY);
-
 			fRemovedBusyPages.Add(page);
 			DEBUG_PAGE_ACCESS_END(page);
 		} else {
@@ -1376,6 +1422,71 @@ VMCache::Rebase(off_t newBase, int priority)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Locks the cache that \a page went to while it was written, and returns it.
+	Returns NULL when it did not move. Only the one who writes the page may call
+	this. \a lockedCache is the cache the page was in when the write started. The
+	caller has locked it, so the page cannot leave it meanwhile; when the page
+	came back to it, it is returned as it is.
+	\a _entries goes to vm_cache_release_moved_page() when no cache is locked
+	anymore.
+*/
+VMCache*
+vm_cache_lock_moved_page(vm_page* page, VMCache* lockedCache,
+	VMMovedPage*& _entries)
+{
+	_entries = NULL;
+	VMCache* cache = lockedCache;
+
+	while (true) {
+		MutexLocker locker(sMovedPagesLock);
+
+		VMMovedPage* entry = find_moved_page(page);
+		if (entry == NULL)
+			return NULL;
+
+		if (entry->CurrentCache() == cache) {
+			// It has to be locked to move the page on.
+			VMMovedPage** link = &sMovedPages;
+			while (VMMovedPage* moved = *link) {
+				if (moved->page != page) {
+					link = &moved->next;
+					continue;
+				}
+				*link = moved->next;
+				moved->next = _entries;
+				_entries = moved;
+			}
+			return cache;
+		}
+
+		// The references of the entries and of the writer keep it.
+		VMCache* newCache = entry->CurrentCache();
+		locker.Unlock();
+
+		if (cache != lockedCache)
+			cache->Unlock();
+		cache = newCache;
+		if (cache != lockedCache)
+			cache->Lock();
+	}
+}
+
+
+void
+vm_cache_release_moved_page(VMMovedPage* entries)
+{
+	while (VMMovedPage* entry = entries) {
+		entries = entry->next;
+		entry->cache->ReleaseRef();
+		delete entry;
+	}
+}
+// SPDX-SnippetEnd
+
+
 /*!	Moves pages in the given range from the source cache into this cache. Both
 	caches must be locked.
 */
@@ -1386,13 +1497,79 @@ VMCache::Adopt(VMCache* source, off_t offset, off_t size, off_t newOffset)
 	page_num_t endPage = (offset + size + B_PAGE_SIZE - 1) >> PAGE_SHIFT;
 	off_t offsetChange = newOffset - offset;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// First all that can fail.
+	VMMovedPage* entries = NULL;
 	VMCachePagesTree::Iterator it = source->pages.GetIterator(startPage, true,
 		true);
 	for (vm_page* page = it.Next();
 				page != NULL && page->cache_offset < endPage;
 				page = it.Next()) {
+		if (!page->busy_io)
+			continue;
+
+		MutexLocker locker(sMovedPagesLock);
+		VMMovedPage* entry = find_moved_page(page);
+		if (entry != NULL && entry->CurrentCache() == source
+			&& entry->oldCache == this) {
+			// It goes back, see below.
+			continue;
+		}
+		locker.Unlock();
+
+		// Both caches are locked, so don't wait for memory: it may take the
+		// page writer to free some.
+		entry = new(malloc_flags(HEAP_DONT_WAIT_FOR_MEMORY
+			| HEAP_DONT_LOCK_KERNEL_SPACE)) VMMovedPage;
+		if (entry == NULL) {
+			while ((entry = entries) != NULL) {
+				entries = entry->next;
+				delete entry;
+			}
+			return B_NO_MEMORY;
+		}
+		entry->page = page;
+		entry->cache = this;
+		entry->oldCache = source;
+		entry->isBack = false;
+		entry->next = entries;
+		entries = entry;
+	}
+
+	it = source->pages.GetIterator(startPage, true, true);
+	for (vm_page* page = it.Next();
+				page != NULL && page->cache_offset < endPage;
+				page = it.Next()) {
+		if (!page->busy_io)
+			continue;
+
+		// (the new entries are not in the list yet)
+		MutexLocker locker(sMovedPagesLock);
+		VMMovedPage* entry = find_moved_page(page);
+		if (entry != NULL && entry->CurrentCache() == source
+			&& entry->oldCache == this) {
+			entry->isBack = true;
+		}
+	}
+
+	while (VMMovedPage* entry = entries) {
+		entries = entry->next;
+		AcquireRefLocked();
+
+		MutexLocker locker(sMovedPagesLock);
+		entry->next = sMovedPages;
+		sMovedPages = entry;
+	}
+
+	it = source->pages.GetIterator(startPage, true, true);
+	for (vm_page* page = it.Next();
+				page != NULL && page->cache_offset < endPage;
+				page = it.Next()) {
 		MovePage(page, (page->cache_offset << PAGE_SHIFT) + offsetChange);
 	}
+	// SPDX-SnippetEnd
 
 	return B_OK;
 }
@@ -1686,6 +1863,8 @@ VMCache::Dump(bool showPages) const
 void
 VMCache::_NotifyPageEvents(vm_page* page, uint32 events)
 {
+	AssertLocked();
+
 	PageEventWaiter** it = &fPageEventWaiters;
 	while (PageEventWaiter* waiter = *it) {
 		if (waiter->page == page && (waiter->events & events) != 0) {

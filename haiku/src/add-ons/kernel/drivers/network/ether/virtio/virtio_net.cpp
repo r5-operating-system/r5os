@@ -818,6 +818,9 @@ virtio_net_ioctl(void* cookie, uint32 op, void* buffer, size_t length)
 
 		case ETHER_SETPROMISC:
 		{
+			if (IS_USER_ADDRESS(buffer) && geteuid() != 0)
+				return B_NOT_ALLOWED;
+
 			TRACE("ioctl: set promisc\n");
 			int32 value;
 			if (length != sizeof(value))
@@ -831,6 +834,9 @@ virtio_net_ioctl(void* cookie, uint32 op, void* buffer, size_t length)
 		}
 		case ETHER_NONBLOCK:
 		{
+			if (IS_USER_ADDRESS(buffer) && geteuid() != 0)
+				return B_NOT_ALLOWED;
+
 			TRACE("ioctl: non blocking ? %s\n",
 				info->nonblocking ? "yes" : "no");
 			int32 value;
@@ -843,6 +849,9 @@ virtio_net_ioctl(void* cookie, uint32 op, void* buffer, size_t length)
 		}
 		case ETHER_ADDMULTI:
 		{
+			if (IS_USER_ADDRESS(buffer))
+				return B_NOT_ALLOWED;
+
 			uint32 i, multiCount = info->multiCount;
 			TRACE("ioctl: add multicast\n");
 
@@ -872,6 +881,9 @@ virtio_net_ioctl(void* cookie, uint32 op, void* buffer, size_t length)
 		}
 		case ETHER_REMMULTI:
 		{
+			if (IS_USER_ADDRESS(buffer))
+				return B_NOT_ALLOWED;
+
 			uint32 i, multiCount = info->multiCount;
 			TRACE("ioctl: remove multicast\n");
 
@@ -955,7 +967,7 @@ virtio_net_supports_device(device_node* parent)
 	uint16 deviceType;
 
 	// make sure parent is really the Virtio bus manager
-	if (sDeviceManager->get_attr_string(parent, B_DEVICE_BUS, &bus, false))
+	if (sDeviceManager->get_attr_string(parent, B_DEVICE_BUS, &bus, false) != B_OK)
 		return -1;
 
 	if (strcmp(bus, "virtio"))

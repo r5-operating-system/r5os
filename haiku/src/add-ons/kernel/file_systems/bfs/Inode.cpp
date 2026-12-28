@@ -464,11 +464,11 @@ BlockRunBuffer::AllocateBuffers()
 
 
 status_t
-bfs_inode::InitCheck(Volume* volume) const
+bfs_inode::InitCheck(Volume* volume, ino_t expectedID) const
 {
 	if (Magic1() != INODE_MAGIC1
 		|| !(Flags() & INODE_IN_USE)
-		|| inode_num.Length() != 1
+		|| inode_num != volume->ToBlockRun(expectedID)
 		// matches inode size?
 		|| (uint32)InodeSize() != volume->InodeSize()
 		// parent resides on disk?
@@ -592,7 +592,7 @@ Inode::InitCheck(bool checkNode) const
 {
 	// test inode magic and flags
 	if (checkNode) {
-		status_t status = Node().InitCheck(fVolume);
+		status_t status = Node().InitCheck(fVolume, fID);
 		if (status == B_BUSY)
 			return B_BUSY;
 
@@ -741,27 +741,28 @@ Inode::_MakeSpaceForSmallData(Transaction& transaction, bfs_inode* node,
 	ASSERT_LOCKED_RECURSIVE(&fSmallDataLock);
 
 	while (bytes > 0) {
-		small_data* item = node->SmallDataStart();
 		small_data* max = NULL;
-		int32 index = 0, maxIndex = 0;
-		for (; !item->IsLast(node); item = item->Next(), index++) {
+		int32 index = 0, maxIndex = 0, removableSize = 0;
+		for (small_data* item = node->SmallDataStart();
+				!item->IsLast(node); item = item->Next(), index++) {
 			// should not remove those
-			if (*item->Name() == FILE_NAME_NAME || !strcmp(name, item->Name()))
+			if (*item->Name() == FILE_NAME_NAME || strcmp(name, item->Name()) == 0)
 				continue;
+
+			removableSize += item->Size();
 
 			if (max == NULL || max->Size() < item->Size()) {
 				maxIndex = index;
 				max = item;
 			}
 
-			// Remove the first one large enough to free the needed amount of
-			// bytes
+			// Remove the first one large enough to free the needed space.
 			if (bytes < (int32)item->Size())
 				break;
 		}
 
-		if (item->IsLast(node) || (int32)item->Size() < bytes || max == NULL)
-			return B_ERROR;
+		if (max == NULL || removableSize < bytes)
+			return B_DEVICE_FULL;
 
 		bytes -= max->Size();
 
@@ -769,13 +770,13 @@ Inode::_MakeSpaceForSmallData(Transaction& transaction, bfs_inode* node,
 		// Luckily, this doesn't cause any index updates
 
 		Inode* attribute;
-		status_t status = CreateAttribute(transaction, item->Name(),
-			item->Type(), &attribute);
+		status_t status = CreateAttribute(transaction, max->Name(),
+			max->Type(), &attribute);
 		if (status != B_OK)
 			RETURN_ERROR(status);
 
-		size_t length = item->DataSize();
-		status = attribute->WriteAt(transaction, 0, item->Data(), &length);
+		size_t length = max->DataSize();
+		status = attribute->WriteAt(transaction, 0, max->Data(), &length);
 
 		ReleaseAttribute(attribute);
 
@@ -783,7 +784,7 @@ Inode::_MakeSpaceForSmallData(Transaction& transaction, bfs_inode* node,
 			Vnode vnode(fVolume, Attributes());
 			Inode* attributes;
 			if (vnode.Get(&attributes) < B_OK
-				|| attributes->Remove(transaction, name) < B_OK) {
+				|| attributes->Remove(transaction, max->Name()) < B_OK) {
 				FATAL(("Could not remove newly created attribute!\n"));
 			}
 
@@ -940,9 +941,9 @@ Inode::_AddSmallData(Transaction& transaction, NodeGetter& nodeGetter,
 					(uint32)((uint8*)node + fVolume->InodeSize()
 						- (uint8*)last);
 
-				if (_MakeSpaceForSmallData(transaction, node, name, needed)
-						!= B_OK)
-					return B_ERROR;
+				status = _MakeSpaceForSmallData(transaction, node, name, needed);
+				if (status != B_OK)
+					return status;
 
 				// reset our pointers
 				item = node->SmallDataStart();
@@ -1005,8 +1006,9 @@ Inode::_AddSmallData(Transaction& transaction, NodeGetter& nodeGetter,
 			return B_DEVICE_FULL;
 
 		// make room for the new attribute
-		if (_MakeSpaceForSmallData(transaction, node, name, spaceNeeded) < B_OK)
-			return B_ERROR;
+		status = _MakeSpaceForSmallData(transaction, node, name, spaceNeeded);
+		if (status != B_OK)
+			return status;
 
 		// get new last item!
 		item = node->SmallDataStart();
@@ -1033,9 +1035,8 @@ Inode::_AddSmallData(Transaction& transaction, NodeGetter& nodeGetter,
 	// update all current iterators
 	SinglyLinkedList<AttributeIterator>::ConstIterator iterator
 		= fIterators.GetIterator();
-	while (iterator.HasNext()) {
+	while (iterator.HasNext())
 		iterator.Next()->Update(index, 1);
-	}
 
 	return B_OK;
 }
@@ -1571,7 +1572,8 @@ Inode::IsEmpty()
 	char name[MAX_INDEX_KEY_LENGTH + 1];
 	uint16 length;
 	ino_t id;
-	while (iterator.GetNextEntry(name, &length, MAX_INDEX_KEY_LENGTH + 1,
+	CachedNode cached;
+	while (iterator.GetNextEntry(cached, name, &length, MAX_INDEX_KEY_LENGTH + 1,
 			&id) == B_OK) {
 		if ((Mode() & (S_ATTR_DIR | S_INDEX_DIR)) != 0)
 			return false;
@@ -1763,7 +1765,7 @@ Inode::ReadAt(off_t pos, uint8* buffer, size_t* _length)
 
 status_t
 Inode::WriteAt(Transaction& transaction, off_t pos, const uint8* buffer,
-	size_t* _length)
+	size_t* _length, uint32 flags)
 {
 	InodeReadLocker locker(this);
 
@@ -1778,6 +1780,11 @@ Inode::WriteAt(Transaction& transaction, off_t pos, const uint8* buffer,
 	size_t length = *_length;
 	bool changeSize = (uint64)pos + (uint64)length > (uint64)Size();
 
+	if ((flags & O_APPEND) != 0) {
+		pos = 0;
+		changeSize = true;
+	}
+
 	// set/check boundaries for pos/length
 	if (pos < 0)
 		return B_BAD_VALUE;
@@ -1789,6 +1796,9 @@ Inode::WriteAt(Transaction& transaction, off_t pos, const uint8* buffer,
 		transaction.Start(fVolume, BlockNumber());
 
 	WriteLocker writeLocker(fLock);
+
+	if ((flags & O_APPEND) != 0)
+		pos = Size();
 
 	// Work around possible race condition: Someone might have shrunken the file
 	// while we had no lock.
@@ -2606,9 +2616,9 @@ Inode::Free(Transaction& transaction)
 		uint32 type;
 		size_t length;
 		ino_t id;
-		while (iterator.GetNext(name, &length, &type, &id) == B_OK) {
+		CachedNode cached;
+		while (iterator.GetNext(cached, name, &length, &type, &id) == B_OK)
 			RemoveAttribute(transaction, name);
-		}
 	}
 
 	if (WriteBack(transaction) < B_OK)
@@ -3502,19 +3512,19 @@ AttributeIterator::~AttributeIterator()
 
 
 status_t
-AttributeIterator::Rewind()
+AttributeIterator::Rewind(CachedNode& cached)
 {
 	fCurrentSmallData = 0;
 
 	if (fIterator != NULL)
-		fIterator->Rewind();
+		fIterator->Rewind(cached);
 
 	return B_OK;
 }
 
 
 status_t
-AttributeIterator::GetNext(char* name, size_t* _length, uint32* _type,
+AttributeIterator::GetNext(CachedNode& cached, char* name, size_t* _length, uint32* _type,
 	ino_t* _id)
 {
 	// read attributes out of the small data section
@@ -3581,7 +3591,7 @@ AttributeIterator::GetNext(char* name, size_t* _length, uint32* _type,
 
 	uint16 length;
 	ino_t id;
-	status_t status = fIterator->GetNextEntry(name, &length,
+	status_t status = fIterator->GetNextEntry(cached, name, &length,
 		B_FILE_NAME_LENGTH, &id);
 	if (status != B_OK)
 		return status;

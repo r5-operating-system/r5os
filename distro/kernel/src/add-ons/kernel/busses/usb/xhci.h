@@ -263,7 +263,7 @@ public:
 	// SPDX-SnippetEnd
 
 	virtual	Device *			AllocateDevice(Hub *parent,
-									int8 hubAddress, uint8 hubPort,
+									int8 hubAddress, uint8 hubPort, uint8 devicePort,
 									usb_speed speed);
 	virtual	void				FreeDevice(Device *device);
 

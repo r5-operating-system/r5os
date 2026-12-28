@@ -48,11 +48,7 @@ public:
 	{
 	}
 
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 jmgasper
-	// SPDX-License-Identifier: MIT
 	LastModifiedIndexPrimaryKey(int64 modified)
-	// SPDX-SnippetEnd
 		:
 		node(NULL),
 		modified(modified)
@@ -60,11 +56,7 @@ public:
 	}
 
 	Node*	node;
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 jmgasper
-	// SPDX-License-Identifier: MIT
 	int64	modified;
-	// SPDX-SnippetEnd
 };
 
 
@@ -124,11 +116,7 @@ class LastModifiedIndex::IteratorList : public SinglyLinkedList<Iterator> {};
 
 struct LastModifiedIndex::IteratorPolicy {
 	typedef LastModifiedIndex								Index;
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 jmgasper
-	// SPDX-License-Identifier: MIT
 	typedef int64											Value;
-	// SPDX-SnippetEnd
 	typedef LastModifiedIndex::NodeTree						NodeTree;
 	typedef GenericIndexIteratorTreePolicy<IteratorPolicy>	TreePolicy;
 
@@ -139,12 +127,8 @@ struct LastModifiedIndex::IteratorPolicy {
 
 	static void GetNodeValue(Node* node, void* buffer, size_t* _keyLength)
 	{
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 jmgasper
-		// SPDX-License-Identifier: MIT
 		*(int64*)buffer = node->ModifiedTime().tv_sec;
 		*_keyLength = sizeof(int64);
-		// SPDX-SnippetEnd
 	}
 };
 
@@ -188,12 +172,8 @@ LastModifiedIndex::~LastModifiedIndex()
 status_t
 LastModifiedIndex::Init(Volume* volume)
 {
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 jmgasper
-	// SPDX-License-Identifier: MIT
 	status_t error = Index::Init(volume, "last_modified", B_INT64_TYPE, true,
 		sizeof(int64));
-	// SPDX-SnippetEnd
 	if (error != B_OK)
 		return error;
 
@@ -356,15 +336,11 @@ LastModifiedIndex::InternalGetIterator()
 AbstractIndexIterator*
 LastModifiedIndex::InternalFind(const void* key, size_t length)
 {
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 jmgasper
-	// SPDX-License-Identifier: MIT
 	if (length != sizeof(int64))
 		return NULL;
 	Iterator* iterator = new(std::nothrow) Iterator;
 	if (iterator != NULL) {
 		if (!iterator->SetTo(this, *(const int64*)key)) {
-	// SPDX-SnippetEnd
 			delete iterator;
 			iterator = NULL;
 		}

@@ -132,7 +132,7 @@ static status_t
 get_alps_movment(alps_cookie *cookie, touchpad_read *_read)
 {
 	status_t status;
-	touchpad_movement event;
+	touchpad_movement event = {};
 	uint8 event_buffer[PS2_PACKET_ALPS];
 
 	status = acquire_sem_etc(cookie->sem, 1, B_CAN_INTERRUPT | B_RELATIVE_TIMEOUT,
@@ -178,7 +178,7 @@ get_alps_movment(alps_cookie *cookie, touchpad_read *_read)
 
 	// check for trackpoint even (z pressure 127)
 	if (sFoundModel->flags & ALPS_DUALPOINT && event.zPressure == 127) {
-		mouse_movement movement;
+		mouse_movement movement = {};
 		movement.xdelta = event.xPosition > 383 ? event.xPosition - 768
 			: event.xPosition;
 		movement.ydelta = event.yPosition > 255
@@ -409,14 +409,14 @@ alps_close(void *_cookie)
 {
 	alps_cookie *cookie = (alps_cookie*)_cookie;
 
+	atomic_and(&cookie->dev->flags, ~PS2_FLAG_OPEN);
+	atomic_and(&cookie->dev->flags, ~PS2_FLAG_ENABLED);
+
 	ps2_dev_command_timeout(cookie->dev, PS2_CMD_DISABLE, NULL, 0, NULL, 0,
 		150000);
 
 	delete_packet_buffer(cookie->ring_buffer);
 	delete_sem(cookie->sem);
-
-	atomic_and(&cookie->dev->flags, ~PS2_FLAG_OPEN);
-	atomic_and(&cookie->dev->flags, ~PS2_FLAG_ENABLED);
 
 	// Reset the touchpad so it generate standard ps2 packets instead of
 	// extended ones. If not, BeOS is confused with such packets when rebooting
@@ -444,7 +444,7 @@ status_t
 alps_ioctl(void *_cookie, uint32 op, void *buffer, size_t length)
 {
 	alps_cookie *cookie = (alps_cookie*)_cookie;
-	touchpad_read read;
+	touchpad_read read = {};
 	status_t status;
 
 	switch (op) {
