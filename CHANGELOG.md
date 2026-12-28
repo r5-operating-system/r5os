@@ -29,7 +29,9 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - `swap_data()` swaps whole values and leaves the remaining bytes alone. From RenkuOS `1ec0488e86`.
 - `MessageAdapter::Unflatten()` empties the message on every error. From RenkuOS `fab766631d`.
 
-**Tested.** On the build computer. The new BFS test "attributes written in pieces" passes, and fails with the old `Inode.cpp` in 6 of its 11 cases. `scripts/test-message-adapter.sh` passes, and fails with the old code for every length with a rest and for every damaged message. The disk fix has no test: it was only read. Nothing was tried in QEMU or on hardware.
+**Tested.** On the build computer. The new BFS test "attributes written in pieces" passes, and fails with the old `Inode.cpp` in 6 of its 11 cases. `scripts/test-message-adapter.sh` passes, and fails with the old code for every length with a rest and for every damaged message. The disk fix and the index key have no test of their own: they were only read.
+
+In QEMU, on build 117 (`main` with this and #6329), two processors, no GPU: an attribute of 300 KB, 6000 files made, half of them deleted and 1000 renamed, `checkfs -c` on the running boot volume without errors, NVMe with injected errors, and a disk that was forced off while programs waited for it. Nothing was tried on hardware.
 
 ## 2026-12-28 - A recording of how Linux plays a video, for the video decoder
 
