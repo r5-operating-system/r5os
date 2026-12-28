@@ -18,7 +18,8 @@
 
 	The data is <letter>. An attribute "-" is the file itself, and "-cut" is the
 	file, which is cut to nothing when it is opened. "-cut:name" and "-new:name"
-	do that with an attribute, by opening and by creating it. <how> is one of:
+	do that with an attribute, by opening and by creating it. "R5:typed" is a
+	string, the others have no type. <how> is one of:
 
 		all		nothing stops
 		short	the data stops after <bytes>, and that is not an error
@@ -125,7 +126,8 @@ open_stream(const char* path, const char* attribute, int openMode)
 			openMode & ~FSSH_O_CREAT);
 		if (attributeFD < 0) {
 			attributeFD = FSShell::_kern_create_attr(fd, attribute,
-				FSSH_B_RAW_TYPE, openMode);
+				strcmp(attribute, "R5:typed") == 0
+					? FSSH_B_STRING_TYPE : FSSH_B_RAW_TYPE, openMode);
 		}
 	} else
 		attributeFD = FSShell::_kern_open_attr(fd, attribute, openMode);
