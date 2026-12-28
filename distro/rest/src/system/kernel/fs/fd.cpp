@@ -192,6 +192,9 @@ put_fd(struct file_descriptor* descriptor)
 	TRACE(("put_fd(descriptor = %p [ref = %" B_PRId32 ", cookie = %p])\n",
 		descriptor, descriptor->ref_count, descriptor->cookie));
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if ((descriptor->open_mode & O_DISCONNECTED) != 0
 			&& descriptor->ops != NULL) {
 		// The descriptor has been disconnected, but not yet closed.
@@ -201,8 +204,35 @@ put_fd(struct file_descriptor* descriptor)
 		// decrement its reference using test_and_set.
 		while (true) {
 			int32 oldCount = atomic_get(&descriptor->ref_count);
-			if (descriptor->open_count == (oldCount - 1)) {
-				// It's now up to us to close the descriptor.
+			int32 openCount = atomic_get(&descriptor->open_count);
+			if (openCount <= 0) {
+				// close_fd() has closed it, or another put_fd(). What is left
+				// is to free it with the last reference (#6341).
+				break;
+			}
+
+			if (openCount == oldCount - 1) {
+				// It's up to us to close the descriptor, unless a close_fd()
+				// was first. A negative count tells every later one that this
+				// has been done.
+				if (atomic_test_and_set(&descriptor->open_count,
+						INT16_MIN + openCount, openCount) != openCount) {
+					continue;
+				}
+
+				fd_ops* ops = atomic_pointer_get_and_set(&descriptor->ops,
+					(fd_ops*)NULL);
+				if (ops != NULL) {
+					if (ops->fd_close != NULL)
+						ops->fd_close(descriptor);
+					if (ops->fd_free != NULL)
+						ops->fd_free(descriptor);
+
+					descriptor->u.vnode = NULL;
+
+					// the file descriptor is kept intact, so that it's not
+					// reused until someone explicitly closes it
+				}
 				break;
 			}
 
@@ -210,21 +240,8 @@ put_fd(struct file_descriptor* descriptor)
 					oldCount) == oldCount)
 				return;
 		}
-
-		// We could still race with other threads, so clear the ops atomically.
-		fd_ops* ops = atomic_pointer_get_and_set(&descriptor->ops, (fd_ops*)NULL);
-		if (ops != NULL) {
-			if (ops->fd_close != NULL)
-				ops->fd_close(descriptor);
-			if (ops->fd_free != NULL)
-				ops->fd_free(descriptor);
-
-			descriptor->u.vnode = NULL;
-
-			// the file descriptor is kept intact, so that it's not
-			// reused until someone explicitly closes it
-		}
 	}
+	// SPDX-SnippetEnd
 
 	// free the descriptor if we don't need it anymore
 	if (atomic_add(&descriptor->ref_count, -1) == 1) {
@@ -254,32 +271,32 @@ status_t
 close_fd(struct io_context* context, struct file_descriptor* descriptor)
 // SPDX-SnippetEnd
 {
-	ASSERT(descriptor->open_count > 0);
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	status_t status = B_OK;
-	// SPDX-SnippetEnd
+
+	// A program that still has the descriptor counts as open until here, and
+	// put_fd() can close a disconnected one for it. From here on our reference
+	// keeps put_fd() from that, so the object is ours to use (#6341).
+	const int32 openCount = atomic_add(&descriptor->open_count, -1);
+	if (openCount <= 0)
+		return B_OK;
 
 	// POSIX advisory locks need to be released when any file descriptor closes
 	if (fd_is_file(descriptor))
 		vfs_release_posix_lock(context, descriptor);
 
-	if (atomic_add(&descriptor->open_count, -1) == 1) {
-		ASSERT(atomic_test_and_set(&descriptor->open_count, INT16_MIN, 0) == 0);
-
+	if (openCount == 1) {
 		vfs_unlock_vnode_if_locked(descriptor);
 
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
 		if (descriptor->ops != NULL && descriptor->ops->fd_close != NULL) {
 			status = descriptor->ops->fd_close(descriptor);
 			if (!fd_is_file(descriptor))
 				status = B_OK;
 		}
-		// SPDX-SnippetEnd
 	}
+	// SPDX-SnippetEnd
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
@@ -324,7 +341,12 @@ disconnect_fd(struct io_context* context, int fd)
 	ASSERT_WRITE_LOCKED_RW_LOCK(&context->lock);
 
 	struct file_descriptor* descriptor = context->fds[fd];
-	descriptor->open_mode |= O_DISCONNECTED;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// in the lock of one team, while another can have the descriptor too
+	atomic_or(&descriptor->open_mode, O_DISCONNECTED);
+	// SPDX-SnippetEnd
 
 	select_info* selectInfos = context->select_infos[fd];
 	context->select_infos[fd] = NULL;

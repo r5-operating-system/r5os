@@ -20,7 +20,9 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **A file that programs share.** After a `fork()` or a `dup()` one descriptor is in more than one slot, and each slot has its own list of waiting programs. A forced unmount only did the first slot it found; the others were passed over because the descriptor was marked as disconnected by then. Those programs were never told. `disconnect_shared_fd()` now does every slot of every team, before the descriptor loses its hooks.
 
-**Tested.** The new test `shared_fd_unmount_test` in QEMU on test image b120: a child process waits for a file with `poll()` and with `wait_for_objects()`, and the disk is unmounted by force. Both are told, three runs on three small BFS disks. The race in `select_fd()` was only found by reading; nobody has seen that crash. Not tested on real hardware.
+**Closed once.** An independent review of this change found that a forced unmount could now be the last one that has such a descriptor, after every program closed it. `put_fd()` then called the close hook a second time. The open count now decides who closes: `put_fd()` claims it with a compare and swap, and `close_fd()` first gives up its open and only then uses the file. The flags are changed atomically, so `F_SETFL` in one team cannot erase that another team's unmount disconnected the descriptor.
+
+**Tested.** The new test `shared_fd_unmount_test` in QEMU on test image b120: a child process waits for a file with `poll()` and with `wait_for_objects()`, and the disk is unmounted by force. Both are told, three runs on three small BFS disks. That was before the review; the version after it only compiles so far, and the test has a new mode `last` for it. The race in `select_fd()` was only found by reading; nobody has seen that crash. Not tested on real hardware.
 
 ## 2026-12-28 - Apps - a window does not start above the screen (#6370)
 

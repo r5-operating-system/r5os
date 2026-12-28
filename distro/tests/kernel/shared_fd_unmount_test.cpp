@@ -9,7 +9,9 @@
 	file system is unmounted by force. Both have to hear that (#6341).
 
 	Run as root, with a mounted file system that can be lost:
-		shared_fd_unmount_test /mount/point
+		shared_fd_unmount_test /mount/point [last]
+	With "last" every program closes the file around the moment of the unmount,
+	so that the unmount can be the last one that has it.
 */
 
 
@@ -59,8 +61,8 @@ wait_for_end(const char* who, int fd, bool useObjects)
 int
 main(int argc, char** argv)
 {
-	if (argc != 2) {
-		fprintf(stderr, "usage: %s <mount point>\n", argv[0]);
+	if (argc < 2 || argc > 3 || (argc == 3 && strcmp(argv[2], "last") != 0)) {
+		fprintf(stderr, "usage: %s <mount point> [last]\n", argv[0]);
 		return 1;
 	}
 
@@ -88,6 +90,8 @@ main(int argc, char** argv)
 		if (children[i] == 0) {
 			if (i == 2) {
 				dup(fd);
+				if (argc == 3)
+					_exit(0);
 				snooze(1000000);
 				_exit(0);
 			}
@@ -97,6 +101,10 @@ main(int argc, char** argv)
 	}
 
 	snooze(1000000);
+	// The waiters close the file as soon as they are told, so the unmount can
+	// be the last one that has it.
+	if (argc == 3)
+		close(fd);
 	status_t status = fs_unmount_volume(argv[1], B_FORCE_UNMOUNT);
 	printf("%s unmount: %s\n", status == B_OK ? "PASS" : "FAIL",
 		strerror(status));
@@ -108,7 +116,8 @@ main(int argc, char** argv)
 		if (!WIFEXITED(result) || WEXITSTATUS(result) != 0)
 			failures++;
 	}
-	close(fd);
+	if (argc == 2)
+		close(fd);
 	printf("%d failure%s\n", failures, failures == 1 ? "" : "s");
 	return failures == 0 ? 0 : 1;
 }

@@ -7357,8 +7357,14 @@ common_fcntl(int fd, int op, size_t argument, bool kernel)
 
 			if (status == B_OK) {
 				// update this descriptor's open_mode field
-				descriptor->open_mode = (descriptor->open_mode
-					& ~modifiableFlags) | argument;
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				// Another team can disconnect a shared descriptor meanwhile: that
+				// flag must stay (#6341).
+				atomic_and(&descriptor->open_mode, ~modifiableFlags | argument);
+				atomic_or(&descriptor->open_mode, argument);
+				// SPDX-SnippetEnd
 			}
 			break;
 		}
