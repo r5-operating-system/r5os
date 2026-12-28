@@ -12,6 +12,20 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-28 - Updates - a package that is new comes along when another one needs it
+
+**Problem.** The update service skipped every package that the computer did not have yet. Mesa 26 needs `llvm23_runtime`, which Alpha 1 does not have. An update from Alpha 1 would have brought the new Mesa without that library, and OpenGL and Vulkan would not have started, also not on the processor. Restore R5 and the copy to the recovery partition (`r5_update_install_offline()`) skipped such packages too. Found by reading the code (#6287); no update has been published.
+
+**What changed.**
+
+- `channel.json` says what every package provides and requires, and in which channel build it first appeared (`since`). `scripts/publish-release.py` and `scripts/x1-channel.py` take the first two from the packages; the release script takes `since` from the previous release and stops when a required name is not in the list.
+- `plan_update()` adds the packages that the update requires and the ones that are new since the running build. A package that was there before and is gone was removed by somebody, and stays away. When a requirement cannot be met the check fails before anything is downloaded.
+- `r5_update_install_offline()` does the same with the package files it is given. A requirement that cannot be met does not stop it, because the volume may be damaged.
+- Both use `want_required_packages()` in `distro/update/lib/PackageRequirements.cpp`, with Haiku's own version comparison.
+- **No update from Alpha 1** (owner, 28 Dec 2026): people install the newest version. Alpha 1 looks for updates at `https://r5-operating-system.github.io/r5os/channel.json`. From now on the channel is in `/r5os/updates/`, and `scripts/update-site.py` puts nothing at the old place, so Alpha 1 is never offered an update that its service cannot install.
+
+**Limits.** An installed program that is not part of the update and needs something the update takes away is not looked at, as before.
+
 ## 2026-12-28 - FAT - no more lost files and hangs when files are saved and renamed
 
 **Problem.** Faults in the FAT driver that lose files on USB sticks and memory cards, or stop everything that uses the disk. All of them are in Haiku's code as well.

@@ -5,7 +5,8 @@
 distro/update into the Haiku tree, its Jam SubIncludes, the image lists and
 the launch job. Copy only, no string patch of Haiku C++.
 
-- distro/update/lib (Jamfile, OfflineInstall.cpp, R5Update.*) -> src/libs/r5update, and
+- distro/update/lib (Jamfile, OfflineInstall.cpp, PackageRequirements.*,
+  R5Update.*) -> src/libs/r5update, and
   R5Update.h in headers/os/app: libr5update.so, both images
 - distro/update/server (Jamfile, *.cpp, *.h, log-files.inc) ->
   src/servers/r5update: update_service in SYSTEM_SERVERS, r5update in
@@ -23,7 +24,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 HAIKU = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else ROOT / "haiku")
 SRC = ROOT / "distro" / "update"
 
-LIB_FILES = ("Jamfile", "OfflineInstall.cpp", "R5Update.cpp", "R5Update.h")
+LIB_FILES = ("Jamfile", "OfflineInstall.cpp", "PackageRequirements.cpp",
+    "PackageRequirements.h", "R5Update.cpp", "R5Update.h")
 SERVER_FILES = ("Jamfile", "Channel.cpp", "Channel.h", "Install.cpp",
     "Install.h", "Loader.cpp", "Loader.h", "LogUpload.cpp", "LogUpload.h",
     "Recovery.cpp", "Recovery.h", "UpdateService.cpp", "log-files.inc", "r5update.cpp")

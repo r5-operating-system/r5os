@@ -238,7 +238,8 @@ status_t	r5_update_refresh_recovery(void);
 // docs/design/X1-TEST-UPDATER.md section 1): "targetRoot" is that volume's
 // mount point, with system/packages on it. Each file of "packages" replaces
 // the active package of the same package name there (read from the
-// package's own info); a package the target does not have is skipped, and
+// package's own info); a package the target does not have is skipped, unless
+// one that is installed requires it and nothing on the target provides it;
 // one that is already the same file (size and sha256) is left alone. The
 // order is the one package_daemon keeps: the new files go in under names of
 // their own, then the old activation file is kept in a new state folder,
@@ -248,7 +249,7 @@ status_t	r5_update_refresh_recovery(void);
 // Runs as uid 0; the boot volume is refused (that is package_daemon's).
 // "oldState" (may be NULL) gets the state folder's name; empty when nothing
 // changed or without R5_UPDATE_OFFLINE_KEEP_OLD_STATE. "_replaced" (may be
-// NULL) gets the number of packages replaced. B_DEVICE_FULL when the target
+// NULL) gets the number of packages replaced or added. B_DEVICE_FULL when the target
 // lacks the room.
 status_t	r5_update_install_offline(const char* targetRoot,
 				const char* const* packages, int32 count, uint32 flags,

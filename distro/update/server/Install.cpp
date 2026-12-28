@@ -42,6 +42,9 @@
 
 #include <R5Admin.h>
 
+#include "PackageRequirements.h"
+#include "r5_os_version.h"
+
 
 using namespace BPackageKit;
 using BPackageKit::BPrivate::BActivationTransaction;
@@ -104,6 +107,27 @@ active_state_name(BString& name, BString& error)
 }
 
 
+static status_t
+set_links(const ChannelPackage& package, PackageLinks& links, BString& error)
+{
+	links.name = package.name;
+	status_t status = B_OK;
+	for (int32 i = 0; status == B_OK && i < package.provides.CountStrings();
+			i++) {
+		status = links.AddProvides(package.provides.StringAt(i).String());
+	}
+	for (int32 i = 0; status == B_OK && i < package.requires_.CountStrings();
+			i++) {
+		status = links.AddRequires(package.requires_.StringAt(i).String());
+	}
+	if (status != B_OK) {
+		error.SetToFormat("channel.json: what %s provides or requires cannot "
+			"be read.", package.name.String());
+	}
+	return status;
+}
+
+
 status_t
 plan_update(const ChannelList& list, UpdatePlan& plan, BString& error)
 {
@@ -123,8 +147,33 @@ plan_update(const ChannelList& list, UpdatePlan& plan, BString& error)
 		return status;
 	}
 
+	PackageLinksList present(100);
+	BPackageInfoSet::Iterator presentIterator
+		= info.LatestActivePackageInfos().GetIterator();
+	while (const BPackageInfo* active = presentIterator.Next()) {
+		PackageLinks* links = new(std::nothrow) PackageLinks;
+		if (links == NULL || !present.AddItem(links)) {
+			delete links;
+			return B_NO_MEMORY;
+		}
+		if ((status = links->SetTo(*active)) != B_OK)
+			return status;
+	}
+
+	// One per list entry, in the same order.
+	PackageLinksList offered(100);
+	BStringList activeFiles;
+
 	for (int32 i = 0; i < list.packages.CountItems(); i++) {
 		ChannelPackage* package = list.packages.ItemAt(i);
+		PackageLinks* links = new(std::nothrow) PackageLinks;
+		if (links == NULL || !offered.AddItem(links)) {
+			delete links;
+			return B_NO_MEMORY;
+		}
+		status = set_links(*package, *links, error);
+		if (status != B_OK)
+			return status;
 
 		const BPackageInfo* active = NULL;
 		BPackageInfoSet::Iterator it
@@ -136,11 +185,15 @@ plan_update(const ChannelList& list, UpdatePlan& plan, BString& error)
 			}
 		}
 		if (active == NULL || active->FileName().IsEmpty()) {
-			// Only R5 packages this computer has are updated; the list
-			// names every package the build made.
-			plan.notInstalled++;
+			// The list names every package the build made. One that an
+			// earlier build had too was removed here.
+			links->wanted = package->since > R5_OS_BUILD;
+			if (!activeFiles.Add(""))
+				return B_NO_MEMORY;
 			continue;
 		}
+		if (!activeFiles.Add(active->FileName()))
+			return B_NO_MEMORY;
 
 		BPath path(kPackagesDirectory, active->FileName());
 		uint8 digest[kSHA256Size];
@@ -152,8 +205,33 @@ plan_update(const ChannelList& list, UpdatePlan& plan, BString& error)
 			continue;
 		}
 
+		links->wanted = true;
+	}
+
+	if (list.hasRequirements) {
+		BString missing;
+		status = want_required_packages(present, offered, missing);
+		if (status != B_OK) {
+			error.SetToFormat("The update is not complete: %s. Nothing was "
+				"installed.", missing.String());
+			return status;
+		}
+	}
+
+	for (int32 i = 0; i < offered.CountItems(); i++) {
+		const BString installedFile = activeFiles.StringAt(i);
+		if (!offered.ItemAt(i)->wanted) {
+			if (installedFile.IsEmpty())
+				plan.notInstalled++;
+			continue;
+		}
+		ChannelPackage* package = list.packages.ItemAt(i);
+		if (installedFile.IsEmpty()) {
+			syslog(LOG_INFO, "update_service: %s comes new with build %s",
+				package->name.String(), list.buildId.String());
+		}
 		if (!plan.packages.AddItem(package)
-			|| !plan.replaces.Add(active->FileName())) {
+			|| !plan.replaces.Add(installedFile)) {
 			return B_NO_MEMORY;
 		}
 	}
@@ -278,7 +356,9 @@ commit_update(const UpdatePlan& plan, BString& oldState, BString& error)
 		// next update still read as package <name>.
 		const BString installedFile = plan.replaces.StringAt(i);
 		BString newFile = package->file;
-		if (newFile == installedFile) {
+		if (newFile == installedFile || (installedFile.IsEmpty()
+				&& access(BPath(kPackagesDirectory, newFile.String()).Path(),
+					F_OK) == 0)) {
 			newFile.SetToFormat("%s-%s.hpkg", package->name.String(),
 				plan.buildId.String());
 		}
@@ -314,7 +394,8 @@ commit_update(const UpdatePlan& plan, BString& oldState, BString& error)
 		BPackageKit::BPrivate::PackageSource::SetToR5(target.Path());
 
 		if (!transaction.AddPackageToActivate(newFile)
-			|| !transaction.AddPackageToDeactivate(installedFile)) {
+			|| (!installedFile.IsEmpty()
+				&& !transaction.AddPackageToDeactivate(installedFile))) {
 			BRemoveEngine().RemoveEntry(
 				BRemoveEngine::Entry(transactionPath.Path()));
 			return B_NO_MEMORY;

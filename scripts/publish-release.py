@@ -47,7 +47,10 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
+
+import package_links
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -72,6 +75,8 @@ HEX64 = re.compile(r"^[0-9a-f]{64}$")
 PACKAGE_NAME = re.compile(r"^[A-Za-z0-9_~+][A-Za-z0-9_.~+]{0,199}$")
 PACKAGE_FILE = re.compile(r"^[A-Za-z0-9_.~+\-]{1,250}\.hpkg$")
 PACKAGE_TAR = "r5-update-packages.tar"
+# kMaxListSize in distro/update/server/Channel.h.
+MAX_LIST = 1024 * 1024
 # The host tools of the shared WSL tree, as scripts/check-pre-stick.py uses
 # them, and where BFS starts in the anyboot image.
 WSL_TOOLS = ("/home/nickr/r5os/haiku/generated.x86_64/objects/linux/x86_64"
@@ -312,6 +317,11 @@ def sign(data: Path, signature: Path) -> None:
     if len(raw) != 64:
         die("OpenSSL gave no Ed25519 signature")
     signature.write_bytes(raw)
+    verify(data, signature)
+
+
+def verify(data: Path, signature: Path) -> None:
+    """Check a signature with the release key in git."""
     check = subprocess.run(["wsl", "-e", "openssl", "pkeyutl", "-verify",
         "-pubin", "-inkey", to_wsl(PUBLIC_KEY), "-rawin",
         "-in", to_wsl(data), "-sigfile", to_wsl(signature)],
@@ -333,6 +343,35 @@ def package_name(file: str) -> str:
     if not PACKAGE_NAME.match(name):
         die(f"{file} has no valid package name")
     return name
+
+
+def first_builds(build: int) -> dict[str, int]:
+    """Package name -> the first channel build that had it, from the newest
+    release before this one that carries an update. Empty for the first."""
+    raw = gh("api", "--paginate", f"repos/{REPO}/releases?per_page=100",
+        "--jq", ".[] | select(.draft == false) | "
+        "{tag: .tag_name, assets: [.assets[].name]}")
+    earlier = []
+    for line in raw.splitlines():
+        entry = json.loads(line)
+        match = TAG.match(entry["tag"])
+        if match and int(match.group(1)) < build \
+                and {"channel.json", "channel.sig"} <= set(entry["assets"]):
+            earlier.append((int(match.group(1)), entry["tag"]))
+    if not earlier:
+        say("no earlier release has an update: every package counts as there "
+            "from the start")
+        return {}
+    old_build, tag = max(earlier)
+    with tempfile.TemporaryDirectory() as folder:
+        gh("release", "download", tag, "--repo", REPO, "--pattern",
+            "channel.json", "--pattern", "channel.sig", "--dir", folder)
+        listing = Path(folder) / "channel.json"
+        verify(listing, Path(folder) / "channel.sig")
+        old = json.loads(listing.read_text("utf-8"))
+    say(f"new packages are counted from {tag}")
+    return {p["name"]: int(p.get("since", old_build))
+        for p in old["packages"]}
 
 
 def make_update(image: Path, out: Path, version: str, build: int, tag: str,
@@ -359,6 +398,7 @@ loader=$(find {work_wsl}/haiku -name haiku_loader.efi -type f)
 test "$(printf '%s\\n' "$loader" | wc -l)" = 1 && test -n "$loader"
 echo "loader $(sha256sum < "$loader" | cut -d' ' -f1)"
 for f in *.hpkg; do echo "pkg $(stat -c %s "$f") $(sha256sum "$f")"; done
+{package_links.script(PACKAGE_TOOL)}
 tar -cf {quote(to_wsl(out / PACKAGE_TAR))} --owner=0 --group=0 *.hpkg
 """).decode().splitlines()
     loader_sha = None
@@ -374,6 +414,19 @@ tar -cf {quote(to_wsl(out / PACKAGE_TAR))} --owner=0 --group=0 *.hpkg
                 die(f"the image has two files for the package {name}")
             packages.append({"name": name, "file": file, "size": int(size),
                 "sha256": digest})
+    links = package_links.read(lines)
+    since = first_builds(build)
+    for package in packages:
+        info = links.get(package["file"])
+        if not info or not info["provides"]:
+            die(f"{package['file']} does not say what it provides")
+        package["since"] = since.get(package["name"], build)
+        package.update(info)
+    # A computer that lacks a package gets it when another one requires it,
+    # so everything that is required has to be in the list.
+    unmet = package_links.unmet(packages)
+    if unmet:
+        die("the update is not complete: " + "; ".join(unmet))
     if not loader_sha or not HEX64.match(loader_sha):
         die("haiku_loader.efi was not found in the image's system package")
     if not packages:
@@ -395,6 +448,8 @@ tar -cf {quote(to_wsl(out / PACKAGE_TAR))} --owner=0 --group=0 *.hpkg
     }
     (out / "channel.json").write_text(json.dumps(listing, indent=2) + "\n",
         encoding="utf-8", newline="\n")
+    if (out / "channel.json").stat().st_size > MAX_LIST:
+        die("channel.json is larger than the update service reads")
     sign(out / "channel.json", out / "channel.sig")
     wsl(f"rm -rf {work_wsl}")
     size = (out / PACKAGE_TAR).stat().st_size
