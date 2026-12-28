@@ -23,51 +23,26 @@ using std::nothrow;
 
 class CachedBlock {
 public:
-								CachedBlock(Volume& volume);
-								CachedBlock(Volume& volume, block_run run);
-								~CachedBlock();
-
-			uint8*				SetTo(block_run run);
-			uint8*				SetTo(off_t offset);
+			uint8*				SetTo(Volume& volume, block_run run);
+			uint8*				SetTo(Volume& volume, off_t offset);
 
 			void				Unset();
+			void				Free();
 
 			uint8*				Block() const { return fBlock; }
 			off_t				BlockNumber() const { return fBlockNumber; }
-			uint32				BlockSize() const { return fVolume.BlockSize(); }
+			uint32				BlockSize() const { return fVolume->BlockSize(); }
 			uint32				BlockShift() const
-									{ return fVolume.BlockShift(); }
+									{ return fVolume->BlockShift(); }
 
 private:
-			Volume&				fVolume;
+			Volume*				fVolume;
 			off_t				fBlockNumber;
 			uint8*				fBlock;
 };
 
-
-CachedBlock::CachedBlock(Volume& volume)
-	:
-	fVolume(volume),
-	fBlockNumber(-1LL),
-	fBlock(NULL)
-{
-}
-
-
-CachedBlock::CachedBlock(Volume &volume, block_run run)
-	:
-	fVolume(volume),
-	fBlockNumber(-1LL),
-	fBlock(NULL)
-{
-	SetTo(run);
-}
-
-
-CachedBlock::~CachedBlock()
-{
-	free(fBlock);
-}
+static CachedBlock sCachedRunBlock;
+static CachedBlock sCachedDataBlock;
 
 
 inline void
@@ -77,19 +52,33 @@ CachedBlock::Unset()
 }
 
 
-inline uint8*
-CachedBlock::SetTo(off_t block)
+inline void
+CachedBlock::Free()
 {
-	if (block == fBlockNumber)
-		return fBlock;
+	Unset();
+	free(fBlock);
+	fBlock = NULL;
+}
+
+
+inline uint8*
+CachedBlock::SetTo(Volume& volume, off_t block)
+{
+	if (&volume != fVolume) {
+		Free();
+		fVolume = &volume;
+	}
 	if (fBlock == NULL) {
 		fBlock = (uint8*)malloc(BlockSize());
 		if (fBlock == NULL)
 			return NULL;
+		fBlockNumber = -1;
 	}
+	if (block == fBlockNumber)
+		return fBlock;
 
 	fBlockNumber = block;
-	if (read_pos(fVolume.Device(), block << BlockShift(), fBlock, BlockSize())
+	if (read_pos(fVolume->Device(), block << BlockShift(), fBlock, BlockSize())
 			< (ssize_t)BlockSize())
 		return NULL;
 
@@ -98,9 +87,9 @@ CachedBlock::SetTo(off_t block)
 
 
 inline uint8*
-CachedBlock::SetTo(block_run run)
+CachedBlock::SetTo(Volume& volume, block_run run)
 {
-	return SetTo(fVolume.ToBlock(run));
+	return SetTo(volume, volume.ToBlock(run));
 }
 
 
@@ -109,7 +98,8 @@ CachedBlock::SetTo(block_run run)
 
 Stream::Stream(Volume& volume, block_run run)
 	:
-	fVolume(volume)
+	fVolume(volume),
+	fID(fVolume.ToVnode(run))
 {
 	if (read_pos(volume.Device(), volume.ToOffset(run), this, sizeof(bfs_inode))
 			!= sizeof(bfs_inode))
@@ -119,7 +109,8 @@ Stream::Stream(Volume& volume, block_run run)
 
 Stream::Stream(Volume& volume, off_t id)
 	:
-	fVolume(volume)
+	fVolume(volume),
+	fID(id)
 {
 	if (read_pos(volume.Device(), volume.ToOffset(id), this, sizeof(bfs_inode))
 			!= sizeof(bfs_inode))
@@ -129,13 +120,15 @@ Stream::Stream(Volume& volume, off_t id)
 
 Stream::~Stream()
 {
+	sCachedRunBlock.Free();
+	sCachedDataBlock.Free();
 }
 
 
 status_t
 Stream::InitCheck()
 {
-	return bfs_inode::InitCheck(&fVolume);
+	return bfs_inode::InitCheck(&fVolume, fID);
 }
 
 
@@ -204,18 +197,16 @@ Stream::FindBlockRun(off_t pos, block_run& run, off_t& offset)
 			&& pos >= data.MaxIndirectRange()) {
 			// access to double indirect blocks
 
-			CachedBlock cached(fVolume);
-
 			int32 runsPerBlock;
 			int32 directSize;
 			int32 indirectSize;
 			get_double_indirect_sizes(data.double_indirect.Length(),
-				cached.BlockSize(), runsPerBlock, directSize, indirectSize);
+				fVolume.BlockSize(), runsPerBlock, directSize, indirectSize);
 
 			off_t start = pos - data.MaxIndirectRange();
 			int32 index = start / indirectSize;
 
-			block_run* indirect = (block_run*)cached.SetTo(
+			block_run* indirect = (block_run*)sCachedRunBlock.SetTo(fVolume,
 				fVolume.ToBlock(data.double_indirect) + index / runsPerBlock);
 			if (indirect == NULL)
 				return B_ERROR;
@@ -225,8 +216,9 @@ Stream::FindBlockRun(off_t pos, block_run& run, off_t& offset)
 
 			int32 current = (start % indirectSize) / directSize;
 
-			indirect = (block_run*)cached.SetTo(fVolume.ToBlock(indirect[
-					index % runsPerBlock]) + current / runsPerBlock);
+			indirect = (block_run*)sCachedRunBlock.SetTo(fVolume,
+				fVolume.ToBlock(indirect[index % runsPerBlock])
+					+ current / runsPerBlock);
 			if (indirect == NULL)
 				return B_ERROR;
 
@@ -240,11 +232,10 @@ Stream::FindBlockRun(off_t pos, block_run& run, off_t& offset)
 			int32 runsPerBlock = fVolume.BlockSize() / sizeof(block_run);
 			off_t runBlockEnd = data.MaxDirectRange();
 
-			CachedBlock cached(fVolume);
 			off_t block = fVolume.ToBlock(data.indirect);
 
 			for (int32 i = 0; i < data.indirect.Length(); i++) {
-				block_run* indirect = (block_run *)cached.SetTo(block + i);
+				block_run* indirect = (block_run *)sCachedRunBlock.SetTo(fVolume, block + i);
 				if (indirect == NULL)
 					return B_IO_ERROR;
 
@@ -254,11 +245,11 @@ Stream::FindBlockRun(off_t pos, block_run& run, off_t& offset)
 						break;
 
 					runBlockEnd
-						+= (uint32)indirect[current].Length() << cached.BlockShift();
+						+= (uint32)indirect[current].Length() << sCachedRunBlock.BlockShift();
 					if (runBlockEnd > pos) {
 						run = indirect[current];
 						offset = runBlockEnd
-							- ((uint32)run.Length() << cached.BlockShift());
+							- ((uint32)run.Length() << sCachedRunBlock.BlockShift());
 						//printf("reading from indirect block: %ld,%d\n",fRun.allocation_group,fRun.start);
 						//printf("### indirect-run[%ld] = (%ld,%d,%d), offset = %lld\n",fCurrent,fRun.allocation_group,fRun.start,fRun.length,fRunFileOffset);
 						return fVolume.ValidateBlockRun(run);
@@ -331,8 +322,8 @@ Stream::ReadAt(off_t pos, uint8* buffer, size_t* _length)
 		run.length = HOST_ENDIAN_TO_BFS_INT16(run.Length()
 			- ((pos - offset) >> blockShift));
 
-		CachedBlock cached(fVolume, run);
-		if ((block = cached.Block()) == NULL) {
+		sCachedDataBlock.SetTo(fVolume, run);
+		if ((block = sCachedDataBlock.Block()) == NULL) {
 			*_length = 0;
 			return B_BAD_VALUE;
 		}
@@ -371,8 +362,8 @@ Stream::ReadAt(off_t pos, uint8* buffer, size_t* _length)
 
 		if (uint32(run.Length() << blockShift) > length) {
 			if (length < blockSize) {
-				CachedBlock cached(fVolume, run);
-				if ((block = cached.Block()) == NULL) {
+				sCachedDataBlock.SetTo(fVolume, run);
+				if ((block = sCachedDataBlock.Block()) == NULL) {
 					*_length = bytesRead;
 					return B_BAD_VALUE;
 				}
@@ -436,7 +427,7 @@ Stream::NodeFactory(Volume& volume, off_t id)
 
 
 status_t
-bfs_inode::InitCheck(Volume* volume) const
+bfs_inode::InitCheck(Volume* volume, ino_t expectedID) const
 {
 	if ((Flags() & INODE_NOT_READY) != 0) {
 		// the other fields may not yet contain valid values
@@ -445,7 +436,7 @@ bfs_inode::InitCheck(Volume* volume) const
 
 	if (Magic1() != INODE_MAGIC1
 		|| !(Flags() & INODE_IN_USE)
-		|| inode_num.Length() != 1
+		|| inode_num != volume->ToBlockRun(expectedID)
 		// matches inode size?
 		|| (uint32)InodeSize() != volume->InodeSize()
 		// parent resides on disk?
