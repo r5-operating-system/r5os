@@ -8447,14 +8447,13 @@ _user_set_memory_protection(void* _address, size_t size, uint32 protection)
 			size_t rangeSize = min_c(area->Size() - offset, sizeLeft);
 
 			AreaCacheLocker cacheLocker(area);
-			VMCache* cache = cacheLocker.Get();
-
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
 			if (r5_is_driver_paged(area))
 				return B_NOT_ALLOWED;
 			// SPDX-SnippetEnd
+			VMCache* cache = cacheLocker.Get();
 
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 jmgasper
