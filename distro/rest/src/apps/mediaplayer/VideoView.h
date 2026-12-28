@@ -45,7 +45,7 @@ public:
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	virtual	bool				WantsPictures() const;
+	virtual	int32				WantsPictures() const;
 	virtual	void				SetPicture(
 									const BGraphicsKit::BVideoPicture& picture);
 
@@ -120,7 +120,9 @@ private:
 			bool				fUseCard;
 			bool				fUseSoftware;
 	mutable	int32				fOnCard;
-									// it does so now; atomic
+									// it does so now, with this device: 1 for
+									// the first one, or 0; atomic
+			int32				fDeviceCount;
 			BLocker				fSubtitleLock;
 									// The controller sets the text, the window
 									// the size.

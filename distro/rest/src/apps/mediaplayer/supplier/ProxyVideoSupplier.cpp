@@ -29,7 +29,7 @@ ProxyVideoSupplier::ProxyVideoSupplier()
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	fHasPictures = true;
-	fGavePicture = false;
+	fHasLastFrame = false;
 	// SPDX-SnippetEnd
 }
 
@@ -93,11 +93,8 @@ ProxyVideoSupplier::_Fill(int64 startFrame, void* buffer,
 	// SPDX-License-Identifier: MIT
 	if (picture != NULL && !fHasPictures)
 		return B_NOT_SUPPORTED;
-	// The view has the last frame already, but not when it asks for the other
-	// kind now: then the frame is read again.
-	const bool sameKind = (picture != NULL) == fGavePicture;
 	// SPDX-SnippetEnd
-	if (sameKind && fSupplier->CurrentFrame() == startFrame + 1) {
+	if (fHasLastFrame && fSupplier->CurrentFrame() == startFrame + 1) {
 		wasCached = true;
 		return B_OK;
 	}
@@ -149,7 +146,7 @@ ProxyVideoSupplier::_Read(void* buffer, const media_raw_video_format* format,
 			wasCached);
 	}
 	if (status == B_OK)
-		fGavePicture = picture != NULL;
+		fHasLastFrame = true;
 	return status;
 }
 // SPDX-SnippetEnd
@@ -158,6 +155,13 @@ ProxyVideoSupplier::_Read(void* buffer, const media_raw_video_format* format,
 void
 ProxyVideoSupplier::DeleteCaches()
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The view lost the last frame. Reading it once more is all there is to do.
+	BAutolock _(fSupplierLock);
+	fHasLastFrame = false;
+	// SPDX-SnippetEnd
 }
 
 
@@ -171,7 +175,7 @@ ProxyVideoSupplier::SetSupplier(VideoTrackSupplier* supplier)
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	fHasPictures = true;
-	fGavePicture = false;
+	fHasLastFrame = false;
 	// SPDX-SnippetEnd
 }
 

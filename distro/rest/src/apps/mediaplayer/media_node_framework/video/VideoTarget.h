@@ -42,10 +42,11 @@ class VideoTarget {
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
-			// While this is true, the consumer calls SetPicture() instead
+			// While this is not 0, the consumer calls SetPicture() instead
 			// of SetBitmap() for each frame of which the decoder gives a
-			// picture.
-	virtual	bool				WantsPictures() const;
+			// picture. When the number changes, the target has lost the
+			// frame that it showed and needs it again.
+	virtual	int32				WantsPictures() const;
 	virtual	void				SetPicture(
 									const BGraphicsKit::BVideoPicture& picture);
 			// SPDX-SnippetEnd

@@ -97,7 +97,7 @@ public:
 			// A frame goes from the producer to the consumer in a buffer.
 			// When there is a picture for it, that waits here under the ID
 			// of the buffer, and nothing is in the buffer.
-			bool				WantsPictures() const;
+			int32				WantsPictures() const;
 			void				PutPicture(int32 buffer,
 									const BGraphicsKit::BVideoPicture& picture);
 			BGraphicsKit::BVideoPicture TakePicture(int32 buffer);

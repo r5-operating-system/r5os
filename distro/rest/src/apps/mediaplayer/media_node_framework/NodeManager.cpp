@@ -318,11 +318,11 @@ NodeManager::GetVideoTarget() const
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-bool
+int32
 NodeManager::WantsPictures() const
 {
 	BAutolock _(fPictureLock);
-	return fVideoTarget != NULL && fVideoTarget->WantsPictures();
+	return fVideoTarget != NULL ? fVideoTarget->WantsPictures() : 0;
 }
 
 

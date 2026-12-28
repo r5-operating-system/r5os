@@ -99,6 +99,7 @@ VideoView::VideoView(BRect frame, const char* name, uint32 resizeMask)
 	// SPDX-License-Identifier: MIT
 	get_card_settings(fUseCard, fUseSoftware);
 	fOnCard = 0;
+	fDeviceCount = 0;
 	BVideoView::SetVideoFrame(fVideoFrame);
 	// SPDX-SnippetEnd
 
@@ -130,7 +131,7 @@ VideoView::Draw(BRect updateRect)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	if (WantsPictures())
+	if (WantsPictures() != 0)
 		return;
 
 	// SPDX-SnippetEnd
@@ -235,7 +236,7 @@ VideoView::SetBitmap(const BBitmap* bitmap)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	if (WantsPictures()) {
+	if (WantsPictures() != 0) {
 		// Cover art, or a decoder that has no pictures. Without a bitmap the
 		// view is black, and the decoder gets its memory back.
 		BVideoPicture picture;
@@ -318,10 +319,10 @@ VideoView::SetBitmap(const BBitmap* bitmap)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-bool
+int32
 VideoView::WantsPictures() const
 {
-	return atomic_get(&fOnCard) != 0;
+	return atomic_get(&fOnCard);
 }
 
 
@@ -330,7 +331,7 @@ void
 VideoView::SetPicture(const BVideoPicture& picture)
 {
 	BAutolock _(fBitmapLock);
-	if (!WantsPictures())
+	if (WantsPictures() == 0)
 		return;
 	// The bitmap of before is not drawn again.
 	VideoTarget::SetBitmap(NULL);
@@ -350,7 +351,7 @@ VideoView::AttachedToWindow()
 
 
 /*!	The drawing thread has a device. From now on the producer asks the decoder
-	for pictures.
+	for pictures. After a lost device the new one gets the frame again.
 */
 status_t
 VideoView::DeviceConnected()
@@ -359,7 +360,7 @@ VideoView::DeviceConnected()
 		return B_NOT_SUPPORTED;
 	status_t status = BVideoView::DeviceConnected();
 	if (status == B_OK)
-		atomic_set(&fOnCard, 1);
+		atomic_set(&fOnCard, ++fDeviceCount);
 	return status;
 }
 

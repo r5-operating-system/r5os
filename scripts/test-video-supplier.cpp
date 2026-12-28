@@ -155,11 +155,15 @@ main()
 		check(fill(proxy, 15, first, true) == -1 && track.seeks == 0,
 			"the same frame again is read again");
 		bool isPicture;
+		proxy.DeleteCaches();
 		check(fill(proxy, 15, !first, true, &isPicture) == 15 && isPicture == !first,
 			"the same frame as the other kind");
 		check(track.seeks == 1 && track.next == 16, "that needs one seek");
 		check(fill(proxy, 15, !first, true) == -1, "and is known then");
-		check(fill(proxy, 16, !first, false) == 16 && track.seeks == 1, "the next frame");
+		// a new device, the same kind
+		proxy.DeleteCaches();
+		check(fill(proxy, 15, !first, true) == 15 && track.seeks == 2, "after a lost device");
+		check(fill(proxy, 16, !first, false) == 16 && track.seeks == 2, "the next frame");
 	}
 
 	{

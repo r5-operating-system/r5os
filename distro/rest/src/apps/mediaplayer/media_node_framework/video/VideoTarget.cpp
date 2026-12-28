@@ -50,10 +50,10 @@ VideoTarget::GetBitmap() const
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-bool
+int32
 VideoTarget::WantsPictures() const
 {
-	return false;
+	return 0;
 }
 
 

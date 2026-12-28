@@ -56,8 +56,8 @@ private:
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
 			bool				fHasPictures;
-			bool				fGavePicture;
-									// and not a buffer, the last time
+			bool				fHasLastFrame;
+									// the view does, see DeleteCaches()
 			// SPDX-SnippetEnd
 };
 
