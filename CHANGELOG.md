@@ -18,7 +18,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **What changed.** A program that starts to play gives two messages, a new node and a new connection. When the node manager had seen both before the page handled the first, `_addMissingWires()` added the cable and the second message added it again. `MediaRoutingView::_addWireFor()` now looks whether the page has the cable.
 
-**Tested.** Not yet in R5.
+**Tested.** In QEMU on image b118 with the Routing page open: two MediaPlayers together gave two cards with one cable each, MediaPlayer started and stopped three times left nothing behind, and after the last one its card and its cable were gone.
 
 ## 2026-12-28 - Appsolutely: TowerUp 1.7
 
