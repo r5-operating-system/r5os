@@ -17,7 +17,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Problem:** StyledEdit opened its first window with the top of the tab above the edge of the screen. The place comes from Haiku (y 26), where the tab is lower. The tab of the theme R5 is 32 pixels high. GLTeapot (y 25) and FontDemo (y 30) did the same.
 - **What changed:** the three call `BWindow::MoveOnScreen()` before they show the window, as CharacterMap, ActivityMonitor and Terminal do. It asks for the size of the tab, so it is right in every theme. In StyledEdit this also counts for the place that a document remembers.
 - **Where:** `StyledEditWindow.cpp`, and copies of Haiku's `glteapot/TeapotApp.cpp` and `fontdemo/FontDemo.cpp`, in `distro/rest/src/apps`.
-- **Tested:** not yet.
+- **Tested:** in QEMU on build 120, theme R5: the three windows start at y 32, with the whole tab on the screen. Not tested with another theme, or with a document that remembers its place.
 
 ## 2026-12-28 - bfs_shell: a part of a disk has its own size (#6234)
 
