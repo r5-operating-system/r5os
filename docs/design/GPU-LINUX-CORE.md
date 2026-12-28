@@ -545,4 +545,4 @@ Every card will stand on this layer, so it gets tests of its own that need no ca
 2. The screen then goes into the core as well, behind `R5Display.h`. So the split with `intel_extreme` (P1 to P5, L2b) is for the time between. It is still worth its work: the picture is safe while the new driver is being tried.
 3. Only then R5's own code for that card goes. Software drawing always stays.
 
-It is less work per card, not none: every family is started once on a real computer. Newer Intel cards use another Linux driver, `xe`, which this study did not look at. NVIDIA is a road of its own.
+It is less work per card, not none: every family is started once on a real computer. Newer Intel cards use another Linux driver, `xe`, which this study did not look at. NVIDIA is a road of its own (`docs/design/GPU-NVIDIA.md`).

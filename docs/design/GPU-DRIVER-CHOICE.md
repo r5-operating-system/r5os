@@ -62,7 +62,7 @@ Letting an AI rewrite a GPL file in other words does not make it free. It is sti
 
 **AMD.** One driver from the oldest GCN cards to the newest, which finds out by itself which parts a chip has. This is where B wins most: a new generation is 12 to 14 files of 15,700 to 18,200 lines in Linux, and those files call 127 to 156 functions of the driver's shared part. Taking only those files into R5's own driver would mean writing that shared part again, so **the driver is taken whole or not at all.**
 
-**NVIDIA.** Not `nouveau`: 54 files have no licence text, and no free system has ported it. NVIDIA's own open kernel driver is MIT "except where noted otherwise", for Turing (2018) and later. `X547/nvidia-haiku` (MIT) already runs it on Haiku with Mesa's NVK. That is the road to look at for #4596, in a round of its own. The question about its firmware licence stays open (`GPU-DRIVER-KIT.md`, "Licences").
+**NVIDIA.** Not `nouveau`: 54 files have no licence text, and no free system has ported it. NVIDIA's own open kernel driver is MIT "except where noted otherwise", for Turing (2018) and later. `X547/nvidia-haiku` (MIT) already runs it on Haiku with Mesa's NVK. That is the road for #4596; `docs/design/GPU-NVIDIA.md` works it out. AMD and Intel have no such driver apart from Linux: `amdgpu` and `i915` are the makers' own open drivers, and AMD's ROCm package is a copy of `amdgpu`. The question about its firmware licence stays open (`GPU-DRIVER-KIT.md`, "Licences").
 
 ## D. A native driver that someone else already made
 
