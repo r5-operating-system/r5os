@@ -18,6 +18,9 @@
 namespace BGraphicsKit {
 
 
+class SharedDevice;
+
+
 // Options for the constructor.
 enum {
 	B_VULKAN_SRGB				= 0x01,
@@ -164,6 +167,15 @@ protected:
 									VkPipelineStageFlags2 stages);
 
 private:
+	friend class BVideoView;
+
+			// Only in Render(): calls the hook once, right after the kit
+			// submitted this frame, or when it did not.
+			void				_CallAfterSubmit(
+									void (*hook)(void* data, bool submitted),
+									void* data);
+			SharedDevice*		_Shared() const;
+
 	virtual	void				_ReservedVulkanView1();
 	virtual	void				_ReservedVulkanView2();
 	virtual	void				_ReservedVulkanView3();

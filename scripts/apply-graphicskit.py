@@ -6,7 +6,7 @@ Idempotent copy of distro/graphics/lib into the Haiku tree, its Jam
 SubInclude and the image lists. Copy only, no string patch of Haiku C++.
 
 - distro/graphics/lib (Jamfile, sources, headers) -> src/libs/r5graphics
-- GPUDevice.h, VulkanView.h, GraphicsKit.h -> headers/os/interface
+- the headers in HEADERS -> headers/os/interface
 - libr5graphics.so: both images
 
 Runs after apply-r5media.py, whose lines it follows.
@@ -19,9 +19,11 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 HAIKU = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else ROOT / "haiku")
 SRC = ROOT / "distro" / "graphics" / "lib"
-HEADERS = ("GPUDevice.h", "VulkanView.h", "GraphicsKit.h")
+HEADERS = ("GPUDevice.h", "VulkanView.h", "VideoPicture.h", "VideoView.h",
+    "GraphicsKit.h")
 SOURCES = ("Jamfile", "GPUDevice.cpp", "SharedDevice.cpp", "SharedDevice.h",
-    "VulkanView.cpp") + HEADERS
+    "VideoPicture.cpp", "VideoPicturePrivate.h", "VideoView.cpp",
+    "VulkanView.cpp", "video_spv.h") + HEADERS
 
 
 def copy_file(source: pathlib.Path, target: pathlib.Path) -> bool:

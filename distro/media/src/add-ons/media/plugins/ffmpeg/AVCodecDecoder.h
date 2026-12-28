@@ -39,6 +39,11 @@ extern "C" {
 #include "ReaderPlugin.h"
 
 #include "CodecTable.h"
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+#include "DecoderPicture.h"
+// SPDX-SnippetEnd
 #include "gfx_util.h"
 // SPDX-SnippetBegin
 // SPDX-License-Identifier: MIT
@@ -65,6 +70,12 @@ public:
 							media_decode_info* info);
 
 	virtual	status_t	SeekedTo(int64 trame, bigtime_t time);
+
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	virtual	status_t	Perform(perform_code code, void* data);
+// SPDX-SnippetEnd
 
 
 private:
@@ -94,6 +105,14 @@ private:
 			AVPacket*	_HoldPacket();
 			void		_ForgetHeldPackets(size_t count);
 			bool		_IsNewPicture(int64 number);
+
+			// pictures for BGraphicsKit::BVideoPicture
+			status_t	_ReceiveNextVideoFrame();
+			const AVFrame* _Deinterlace();
+			status_t	_ConvertPicture(const AVFrame* picture,
+							uint8_t* target, int bytesPerRow, int width,
+							int height, AVPixelFormat format);
+			status_t	_ReadPicture(decoder_picture_request* request);
 // SPDX-SnippetEnd
 
 			status_t	_DecodeAudio(void* outBuffer, int64* outFrameCount,
@@ -217,6 +236,11 @@ private:
 			AVFrame*			fHardwarePicture;
 			bool				fHardware;
 									// fCodecContext is on the graphics card
+			bool				fKeepOnCard;
+									// the program can use a picture of the
+									// graphics card as it is
+			const AVFrame*		fFinishedPicture;
+									// the last one, before its conversion
 			bool				fHardwareRefused;
 									// it cannot do this kind of video
 			int32				fHardwarePictures;

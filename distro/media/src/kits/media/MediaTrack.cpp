@@ -20,6 +20,7 @@
 
 #include <Roster.h>
 
+#include "DecoderPicture.h"
 #include "MediaExtractor.h"
 #include "MediaWriter.h"
 #include "PluginManager.h"
@@ -837,11 +838,65 @@ BMediaTrack::SetEncodeParameters(encode_parameters* parameters)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+static void
+put_add_on(void* plugin)
+{
+	gPluginManager.PutPlugin((MediaPlugin*)plugin);
+}
+
+
+/*!	As ReadFrames(), for one picture of a video that stays where the decoder
+	put it.
+*/
+static status_t
+read_picture(Decoder* decoder, decoder_picture_request* request)
+{
+	if (request == NULL || request->size < sizeof(decoder_picture_request))
+		return B_BAD_VALUE;
+
+	// The picture can live longer than the track.
+	MediaPlugin* plugin = gPluginManager.HoldPlugin(decoder);
+	if (plugin == NULL)
+		return request->status = B_NOT_SUPPORTED;
+
+	request->status = B_NOT_SUPPORTED;
+	memset(&request->header, 0, sizeof(media_header));
+	status_t status = decoder->Perform(B_DECODER_READ_PICTURE, request);
+	if (status == B_OK)
+		status = request->status;
+	if (status != B_OK) {
+		gPluginManager.PutPlugin(plugin);
+		return request->status = status;
+	}
+	request->picture.put_add_on = &put_add_on;
+	request->picture.add_on = plugin;
+	return B_OK;
+}
+
+
 status_t
 BMediaTrack::Perform(int32 selector, void* data)
 {
-	return B_OK;
+	if (selector != B_DECODER_READ_PICTURE)
+		return B_OK;
+	if (fDecoder == NULL)
+		return B_NO_INIT;
+	if (fRawDecoder != NULL)
+		return B_NOT_SUPPORTED;
+
+	decoder_picture_request* request = (decoder_picture_request*)data;
+	status_t status = read_picture(fDecoder, request);
+	if (status == B_OK) {
+		fCurrentFrame++;
+		fCurrentTime = request->header.start_time
+			+ (_FrameRate() > 0 ? (bigtime_t)(1000000 / _FrameRate()) : 0);
+	}
+	return status;
 }
+// SPDX-SnippetEnd
 
 // #pragma mark - private
 
