@@ -9,6 +9,11 @@
 
 #include <new>
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+#include <math.h>
+// SPDX-SnippetEnd
 #include <stdio.h>
 #include <string.h>
 
@@ -54,6 +59,9 @@ AVCodecEncoder::AVCodecEncoder(uint32 codecID, int bitRateScale)
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	fInputSampleFormat = AV_SAMPLE_FMT_NONE;
 	fResampleContext = NULL;
+	fLastDecodeTime = INT64_MIN;
+	fRestartTime = INT64_MIN;
+	fDrained = false;
 // SPDX-SnippetEnd
 
 	TRACE("AVCodecEncoder::AVCodecEncoder()\n");
@@ -154,6 +162,12 @@ AVCodecEncoder::SetUp(const media_format* inputFormat)
 
 	fInputFormat = *inputFormat;
 	fFramesWritten = 0;
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	fLastDecodeTime = INT64_MIN;
+	fRestartTime = INT64_MIN;
+// SPDX-SnippetEnd
 
 	return _Setup();
 }
@@ -244,6 +258,21 @@ AVCodecEncoder::Encode(const void* buffer, int64 frameCount,
 {
 	TRACE("AVCodecEncoder::Encode(%p, %" B_PRId64 ", %p)\n", buffer, frameCount, info);
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	if (fDrained) {
+		// A codec that gave its last packet takes nothing more. A new one goes
+		// on where it stopped.
+		status_t status = _Setup();
+		if (status != B_OK)
+			return status;
+		fCodecInitStatus = CODEC_INIT_NEEDED;
+		fDrained = false;
+		fRestartTime = fLastDecodeTime;
+	}
+// SPDX-SnippetEnd
+
 	if (!_OpenCodecIfNeeded())
 		return B_NO_INIT;
 
@@ -254,6 +283,27 @@ AVCodecEncoder::Encode(const void* buffer, int64 frameCount,
 	else
 		return B_NO_INIT;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+/*!	Writes what is still held back: the samples that do not fill a frame of
+	the codec, and the packets that the codec keeps until it has seen more.
+*/
+status_t
+AVCodecEncoder::Flush()
+{
+	if (fCodecInitStatus != CODEC_INIT_DONE || fDrained)
+		return B_OK;
+
+	media_encode_info info;
+	status_t status = fInputFormat.type == B_MEDIA_RAW_AUDIO
+		? _FlushAudio(&info) : _EncodeVideoFrame(NULL, &info);
+	fDrained = true;
+	return status;
+}
+// SPDX-SnippetEnd
 
 
 // #pragma mark -
@@ -284,6 +334,29 @@ set_channel_count(AVCodecContext* context, int count)
 // SPDX-SnippetBegin
 // SPDX-License-Identifier: MIT
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+/*!	The number of pictures in a second as a fraction, 0 when the format does
+	not say. 29.97 is 30000/1001 to a codec, and 29 or 30 would give a wrong
+	time.
+*/
+AVRational
+video_frame_rate(const media_format& format)
+{
+	const double rate = format.u.raw_video.field_rate;
+	if (!(rate > 0 && rate < INT16_MAX))
+		return av_make_q(0, 1);
+
+	const int whole = (int)ceil(rate - 0.0001);
+	if (fabs(rate - whole) < 0.0001)
+		return av_make_q(whole, 1);
+	// MPEG-4 has 16 bits for the first number, so not for 119.88
+	if (whole * 1000 <= UINT16_MAX
+		&& fabs(rate - whole * 1000.0 / 1001) < 0.005) {
+		return av_make_q(whole * 1000, 1001);
+	}
+	return av_d2q(rate, UINT16_MAX);
+}
+
+
 /*!	The picture formats that the encoder takes, NULL when it does not say.
 	The list ends with AV_PIX_FMT_NONE. FFmpeg 8 has a call for this, and drops
 	the field that FFmpeg 6 has.
@@ -373,6 +446,93 @@ AVCodecEncoder::_SetupSampleFormat()
 	fCodecContext->time_base = av_make_q(1, 1000000);
 	return B_OK;
 }
+
+
+/*!	The end of the sound. A codec takes one short frame, as its last. */
+status_t
+AVCodecEncoder::_FlushAudio(media_encode_info* info)
+{
+#if LIBAVCODEC_VERSION_MAJOR >= 60
+	size_t size = av_fifo_can_read(fAudioFifo);
+#else
+	size_t size = av_fifo_size(fAudioFifo);
+#endif
+	if (size > 0) {
+		uint8* buffer = new(std::nothrow) uint8[size];
+		if (buffer == NULL)
+			return B_NO_MEMORY;
+#if LIBAVCODEC_VERSION_MAJOR >= 60
+		av_fifo_read(fAudioFifo, buffer, size);
+#else
+		av_fifo_generic_read(fAudioFifo, buffer, size, NULL);
+#endif
+		size_t frameSize = fInputFormat.u.raw_audio.channel_count
+			* (fInputFormat.u.raw_audio.format & media_raw_audio_format::B_AUDIO_SIZE_MASK);
+		status_t status = _EncodeAudio(buffer, size, size / frameSize, info);
+		delete[] buffer;
+		if (status != B_OK)
+			return status;
+	}
+	return _EncodeAudio(NULL, 0, 0, info);
+}
+
+
+/*!	Writes all packets that the codec has ready. */
+status_t
+AVCodecEncoder::_WritePackets(media_encode_info* info)
+{
+	AVPacket* packet = av_packet_alloc();
+	if (packet == NULL)
+		return B_NO_MEMORY;
+
+	void* programData = info->file_format_data;
+	size_t programDataSize = info->file_format_data_size;
+
+	status_t status = B_OK;
+	int result = 0;
+	while (status == B_OK) {
+		result = avcodec_receive_packet(fCodecContext, packet);
+		if (result < 0)
+			break;
+
+		// FLAC ends with a packet without data, only for the header.
+		const AVRational microseconds = av_make_q(1, 1000000);
+		bigtime_t decodeTime = av_rescale_q(packet->dts, fCodecContext->time_base,
+			microseconds);
+
+		// A codec that starts again after Flush() repeats a little sound to
+		// warm up. The file has that already.
+		bool repeated = fInputFormat.type == B_MEDIA_RAW_AUDIO
+			&& decodeTime <= fRestartTime;
+		if (packet->size > 0 && !repeated) {
+			info->start_time = av_rescale_q(packet->pts, fCodecContext->time_base,
+				microseconds);
+			info->flags = (packet->flags & AV_PKT_FLAG_KEY) != 0 ? B_MEDIA_KEY_FRAME : 0;
+
+			packet_times times;
+			times.magic = packet_times::kMagic;
+			times.decode_time = decodeTime;
+			times.duration = av_rescale_q(packet->duration, fCodecContext->time_base,
+				microseconds);
+			info->file_format_data = &times;
+			info->file_format_data_size = sizeof(times);
+
+			status = WriteChunk(packet->data, packet->size, info);
+			fLastDecodeTime = decodeTime;
+		}
+		av_packet_unref(packet);
+	}
+
+	info->file_format_data = programData;
+	info->file_format_data_size = programDataSize;
+	av_packet_free(&packet);
+
+	if (status != B_OK) {
+		TRACE("  error writing chunk: %s\n", strerror(status));
+		return status;
+	}
+	return result == AVERROR(EAGAIN) || result == AVERROR_EOF ? B_OK : B_ERROR;
+}
 // SPDX-SnippetEnd
 
 
@@ -409,9 +569,15 @@ AVCodecEncoder::_Setup()
 		}
 
 		// frame rate
-		fCodecContext->time_base = (AVRational){1, (int)fInputFormat.u.raw_video.field_rate};
-		fCodecContext->framerate = (AVRational){(int)fInputFormat.u.raw_video.field_rate, 1};
-		
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		fCodecContext->framerate = video_frame_rate(fInputFormat);
+		if (fCodecContext->framerate.num <= 0)
+			return B_MEDIA_BAD_FORMAT;
+		fCodecContext->time_base = av_inv_q(fCodecContext->framerate);
+// SPDX-SnippetEnd
+
 		// video size
 		fCodecContext->width = fInputFormat.u.raw_video.display.line_width;
 		fCodecContext->height = fInputFormat.u.raw_video.display.line_count;
@@ -458,7 +624,12 @@ AVCodecEncoder::_Setup()
 				= fCodecContext->width * 4;
 		}
 
-		fFrame->pts = 0;
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// not 0 when the program goes on after Flush()
+		fFrame->pts = fFramesWritten;
+// SPDX-SnippetEnd
 
 		fSwsContext = sws_getContext(fCodecContext->width,
 			fCodecContext->height, pixFmt,
@@ -467,6 +638,14 @@ AVCodecEncoder::_Setup()
 
 	} else if (fInputFormat.type == B_MEDIA_RAW_AUDIO) {
 		TRACE("  B_MEDIA_RAW_AUDIO\n");
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		if (!(fInputFormat.u.raw_audio.frame_rate >= 1)
+			|| fInputFormat.u.raw_audio.channel_count == 0) {
+			return B_MEDIA_BAD_FORMAT;
+		}
+// SPDX-SnippetEnd
 		// frame rate
 		fCodecContext->sample_rate = (int)fInputFormat.u.raw_audio.frame_rate;
 		// channels
@@ -614,6 +793,13 @@ AVCodecEncoder::_OpenCodecIfNeeded()
 	fCodecContext->strict_std_compliance = FF_COMPLIANCE_EXPERIMENTAL;
 
 	// Some codecs need this to be set before open
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	int64_t pts = fFrame->pts;
+	av_frame_unref(fFrame);
+	fFrame->pts = pts;
+// SPDX-SnippetEnd
 	fFrame->format = fCodecContext->pix_fmt;
 	fFrame->width = fCodecContext->width;
 	fFrame->height = fCodecContext->height;
@@ -721,17 +907,6 @@ AVCodecEncoder::_EncodeAudio(const uint8* buffer, size_t bufferSize,
 	int64 frameCount, media_encode_info* info)
 {
 	// Encode one audio chunk/frame.
-	AVPacket* packet = av_packet_alloc();
-	if (packet == NULL)
-		return B_NO_MEMORY;
-
-	// By leaving these NULL, we let the encoder allocate memory as it needs.
-	// This way we don't risk iving a too small buffer.
-	packet->data = NULL;
-	packet->size = 0;
-
-	int gotPacket = 0;
-	int result;
 	if (buffer != NULL) {
 // SPDX-SnippetBegin
 // SPDX-License-Identifier: MIT
@@ -754,50 +929,31 @@ AVCodecEncoder::_EncodeAudio(const uint8* buffer, size_t bufferSize,
 
 		if (count < 0) {
 			TRACE("  avcodec_encode_audio() failed filling data: %d\n", count);
-			av_packet_free(&packet);
 			return B_ERROR;
 		}
 
 		/* Set the presentation time of the frame */
-		fFrame->pts = (bigtime_t)(fFramesWritten * 1000000LL
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// A float has too few digits for more than a few minutes.
+		fFrame->pts = (bigtime_t)(fFramesWritten * 1000000.0
 			/ fInputFormat.u.raw_audio.frame_rate);
+// SPDX-SnippetEnd
 		fFramesWritten += fFrame->nb_samples;
-
-		result = avcodec_send_frame(fCodecContext, fFrame);
-		gotPacket = avcodec_receive_packet(fCodecContext, packet) == 0;
-	} else {
-		// If called with NULL, ask the encoder to flush any buffers it may
-		// have pending.
-		result = avcodec_receive_packet(fCodecContext, packet);
-		gotPacket = (result == 0);
 	}
 
-	if (result != 0) {
-		TRACE("  avcodec_encode_audio() failed: %d\n", result);
-		av_packet_free(&packet);
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// Without a frame the codec gives all that it still has.
+	int result = avcodec_send_frame(fCodecContext, buffer != NULL ? fFrame : NULL);
+	if (result < 0) {
+		TRACE("  avcodec_send_frame() failed: %d\n", result);
 		return B_ERROR;
 	}
-
-	if (gotPacket) {
-		// Setup media_encode_info, most important is the time stamp.
-		info->start_time = packet->pts;
-
-		if (packet->flags & AV_PKT_FLAG_KEY)
-			info->flags = B_MEDIA_KEY_FRAME;
-		else
-			info->flags = 0;
-
-		// We got a packet out of the encoder, write it to the output stream
-		status_t status = WriteChunk(packet->data, packet->size, info);
-		if (status != B_OK) {
-			TRACE("  error writing chunk: %s\n", strerror(status));
-			av_packet_free(&packet);
-			return status;
-		}
-	}
-
-	av_packet_free(&packet);
-	return B_OK;
+	return _WritePackets(info);
+// SPDX-SnippetEnd
 }
 
 
@@ -811,14 +967,21 @@ AVCodecEncoder::_EncodeVideo(const void* buffer, int64 frameCount,
 	if (fChunkBuffer == NULL)
 		return B_NO_MEMORY;
 
-	AVPacket* pkt = av_packet_alloc();
-	if (pkt == NULL)
-		return B_NO_MEMORY;
-
 	status_t encodeStatus = B_OK;
 	while (frameCount > 0) {
 		int bpr = fInputFormat.u.raw_video.display.bytes_per_row;
 		size_t bufferSize = fInputFormat.u.raw_video.display.line_count * bpr;
+
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// The codec may still hold the picture before this one, in the same
+		// memory.
+		if (av_frame_make_writable(fFrame) < 0) {
+			encodeStatus = B_NO_MEMORY;
+			break;
+		}
+// SPDX-SnippetEnd
 
 		// Run the pixel format conversion
 		const uint8_t* buf8 = (const uint8_t*)buffer;
@@ -826,7 +989,11 @@ AVCodecEncoder::_EncodeVideo(const void* buffer, int64 frameCount,
 			fInputFormat.u.raw_video.display.line_count, fFrame->data,
 			fFrame->linesize);
 
-		encodeStatus = _EncodeVideoFrame(fFrame, pkt, info);
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		encodeStatus = _EncodeVideoFrame(fFrame, info);
+// SPDX-SnippetEnd
 		if (encodeStatus != B_OK)
 			break;
 
@@ -837,20 +1004,16 @@ AVCodecEncoder::_EncodeVideo(const void* buffer, int64 frameCount,
 		buffer = (const void*)((const uint8*)buffer + bufferSize);
 	}
 
-	// TODO: we should pass a NULL AVFrame and enter "draining" mode, then flush buffers
-	// when we have finished and there is no more data. We cannot do that here, though, since
-	// 1. It's not efficient
-	// 2. It's incorrect, since many codecs need the "next" frame to be able to do optimization.
-	// if we drain the codec, they cannot work with the "next" frame.
-	//_EncodeVideoFrame(NULL, pkt, info);
-	//avcodec_flush_buffers(fCodecContext);
-	av_packet_free(&pkt);
 	return encodeStatus;
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+/*!	Without a frame the codec gives all pictures that it still holds. */
 status_t
-AVCodecEncoder::_EncodeVideoFrame(AVFrame* frame, AVPacket* pkt, media_encode_info* info)
+AVCodecEncoder::_EncodeVideoFrame(AVFrame* frame, media_encode_info* info)
 {
 	// Encode one video chunk/frame.
 	int result = avcodec_send_frame(fCodecContext, frame);
@@ -862,49 +1025,7 @@ AVCodecEncoder::_EncodeVideoFrame(AVFrame* frame, AVPacket* pkt, media_encode_in
 	// Increase the frame pts as in the ffmpeg sample code
 	if (frame != NULL)
 		frame->pts++;
-	
-	status_t status = B_OK;
-	while (result == 0) {
-		result = avcodec_receive_packet(fCodecContext, pkt);
-		if (result == 0) {
-			TRACE("  avcodec_receive_packet: received one packet\n");
-			// Maybe we need to use this PTS to calculate start_time:
-			if (pkt->pts != AV_NOPTS_VALUE) {
-				TRACE("  codec frame PTS: %" B_PRId64 " (codec time_base: %d/%d)\n",
-					pkt->pts, fCodecContext->time_base.num,
-					fCodecContext->time_base.den);
-			} else {
-				TRACE("  codec frame PTS: N/A (codec time_base: %d/%d)\n",
-					fCodecContext->time_base.num, fCodecContext->time_base.den);
-			}
-	
-			// Setup media_encode_info, most important is the time stamp.
-			info->start_time = (bigtime_t)(fFramesWritten * 1000000LL
-				/ fInputFormat.u.raw_video.field_rate);
-	
-			info->flags = 0;
-			if (pkt->flags & AV_PKT_FLAG_KEY)
-				info->flags |= B_MEDIA_KEY_FRAME;
-	
-			// Write the chunk
-			status = WriteChunk(pkt->data, pkt->size, info);
-			if (status != B_OK) {
-				TRACE("  error writing chunk: %s\n", strerror(status));
-				break;
-			}
-		}	
-		av_packet_unref(pkt);
-	}
 
-	TRACE("   _EncodeVideoFrame(): returning...\n");
-
-	if (status != B_OK)
-		return status;
-
-	// decoder wants more input
-	if (result == AVERROR(EAGAIN))
-		return B_OK;
-
-	return B_ERROR;
+	return _WritePackets(info);
 }
-
+// SPDX-SnippetEnd

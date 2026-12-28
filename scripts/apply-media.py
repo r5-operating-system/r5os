@@ -46,6 +46,15 @@ FILES = (
     "src/servers/media_addon/MediaAddonServer.cpp",
     "src/servers/media_addon/MediaFilePlayer.cpp",
     "src/servers/media_addon/MediaFilePlayer.h",
+    # R5: a saved file has its end (#6276)
+    "headers/private/media/EncoderPlugin.h",
+    "src/kits/media/EncoderPlugin.cpp",
+    "src/kits/media/MediaFile.cpp",
+    "src/kits/media/MediaTrack.cpp",
+    # R5: the end and the start of a track, and a track without a format
+    # (#6295, #6296)
+    "src/add-ons/media/plugins/ffmpeg/AVCodecDecoder.cpp",
+    "src/add-ons/media/plugins/ffmpeg/AVCodecDecoder.h",
     # R5: builds with FFmpeg 8.1 and with FFmpeg 6 (docs/FFMPEG.md)
     "src/add-ons/media/plugins/ffmpeg/AVCodecEncoder.cpp",
     "src/add-ons/media/plugins/ffmpeg/AVCodecEncoder.h",
