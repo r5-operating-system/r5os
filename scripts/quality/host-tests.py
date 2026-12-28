@@ -1130,7 +1130,8 @@ def run_bfs_attribute_pieces(binary: pathlib.Path, work: pathlib.Path,
         env: dict, result: Result) -> None:
     """An attribute that is written in pieces keeps what it had (#6318): in the
     inode, when it moves to a file of its own, and in that file. A small
-    attribute behind it in the inode stays as it is."""
+    attribute behind it in the inode stays as it is, also when a piece is so far
+    behind the start that there is no space for it."""
     name = "attributes written in pieces"
     print(f"== bfs: {name}")
     image = "pieces.img"
@@ -1175,6 +1176,26 @@ def run_bfs_attribute_pieces(binary: pathlib.Path, work: pathlib.Path,
                 target.append((f"r5read {path} R5:{attribute} {back}", False))
                 checks.append((f"{label}, {attribute}, {step}", work / back,
                     contents))
+    # Behind 4 GiB there is no space, and the inode is not the place for it:
+    # the position must not lose its high bits.
+    far = 1 << 32
+    for index, before in enumerate((b"", b"o" * 100)):
+        path = f"/myfs/far{index}"
+        commands.append((f"r5write {path} R5:next N 0 40 all 0", False))
+        if before:
+            commands.append((f"r5write {path} R5:data o 0 {len(before)} all 0",
+                False))
+        for pos in (far, far + 50, (1 << 63) - 200):
+            commands.append((f"r5write {path} R5:data x {pos} 10 all 0", True))
+        for step, target in (("now", commands), ("again", again)):
+            for attribute, contents in (("data", before), ("next", b"N" * 40)):
+                if not contents:
+                    continue
+                back = f"pieces-far{index}-{attribute}-{step}.bin"
+                (work / back).unlink(missing_ok=True)
+                target.append((f"r5read {path} R5:{attribute} {back}", False))
+                checks.append((f"behind 4 GiB, {attribute}, {step}",
+                    work / back, contents))
     end = [("sync", False), ("checkfs", False), ("quit", False)]
     problems, output = fssh_session(binary, work, env, "pieces",
         commands + end, image)

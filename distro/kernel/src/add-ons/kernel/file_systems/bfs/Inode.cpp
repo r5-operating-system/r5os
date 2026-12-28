@@ -1254,6 +1254,13 @@ Inode::_AddSmallData(Transaction& transaction, NodeGetter& nodeGetter,
 
 	// reject any requests that can't fit into the small_data section
 	uint32 nameLength = strlen(name);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// (each by itself first: the sum below has 32 bits only)
+	if (pos > (off_t)fVolume->InodeSize() || length > fVolume->InodeSize())
+		return B_DEVICE_FULL;
+	// SPDX-SnippetEnd
 	uint32 spaceNeeded = sizeof(small_data) + nameLength + 3 + pos + length + 1;
 	if (spaceNeeded > fVolume->InodeSize() - sizeof(bfs_inode))
 		return B_DEVICE_FULL;
@@ -1726,6 +1733,8 @@ Inode::WriteAttribute(Transaction& transaction, const char* name, int32 type,
 	// A write at the start replaces the attribute, others only change a part of
 	// it, and what is there already has to stay.
 	const bool replace = pos == 0;
+	bool wasMoved = false;
+		// whether it got its file just now, with what it had in the inode
 
 	const status_t attributeStatus = GetAttribute(name, &attribute);
 	if (attributeStatus == B_IO_ERROR || r5_error_passes(attributeStatus)) {
@@ -1798,6 +1807,7 @@ Inode::WriteAttribute(Transaction& transaction, const char* name, int32 type,
 					ReleaseAttribute(attribute);
 					RETURN_ERROR(status);
 				}
+				wasMoved = true;
 			}
 		} else if (status == B_OK) {
 			// Update status time on attribute write
@@ -1812,7 +1822,14 @@ Inode::WriteAttribute(Transaction& transaction, const char* name, int32 type,
 	if (attribute != NULL) {
 		WriteLocker writeLocker(attribute->fLock);
 
-		if (hasIndex || fVolume->CheckForLiveQuery(name)) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// An attribute that was moved here has its old data already. Reading it
+		// could wait for a page that the page writer has, which waits for this
+		// inode, and this transaction holds that.
+		if (!wasMoved
+			&& (hasIndex || fVolume->CheckForLiveQuery(name))) {
 			// Save the old attribute data (if this fails, oldLength will
 			// reflect it)
 			while (attribute->Size() > 0) {
@@ -1820,9 +1837,6 @@ Inode::WriteAttribute(Transaction& transaction, const char* name, int32 type,
 				writeLocker.Unlock();
 
 				oldLength = MAX_INDEX_KEY_LENGTH;
-				// SPDX-SnippetBegin
-				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-				// SPDX-License-Identifier: MIT
 				const status_t readStatus = attribute->ReadAt(0, oldBuffer,
 					&oldLength);
 				if (readStatus != B_OK) {
@@ -1831,7 +1845,6 @@ Inode::WriteAttribute(Transaction& transaction, const char* name, int32 type,
 					return readStatus;
 				}
 				oldData = oldBuffer;
-				// SPDX-SnippetEnd
 
 				writeLocker.Lock();
 
@@ -1842,6 +1855,7 @@ Inode::WriteAttribute(Transaction& transaction, const char* name, int32 type,
 				oldLength = 0;
 			}
 		}
+		// SPDX-SnippetEnd
 
 		// check if the data fits into the small_data section again
 		NodeGetter node(fVolume);
@@ -1900,9 +1914,11 @@ Inode::WriteAttribute(Transaction& transaction, const char* name, int32 type,
 	//	must be copied to the start of the new one for a comparison)
 	if (status == B_OK && pos == 0) {
 		// Index only the first MAX_INDEX_KEY_LENGTH bytes
-		uint16 length = *_length;
-		if (length > MAX_INDEX_KEY_LENGTH)
-			length = MAX_INDEX_KEY_LENGTH;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		const uint16 length = min_c(*_length, (size_t)MAX_INDEX_KEY_LENGTH);
+		// SPDX-SnippetEnd
 
 		uint8 indexBuffer[MAX_INDEX_KEY_LENGTH];
 		// _AddSmallData() already read the buffer
@@ -3863,6 +3879,9 @@ Inode::SetFileSize(Transaction& transaction, off_t size)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	// The number of its blocks is rounded up below.
+	if (size > INT64_MAX - (off_t)fVolume->BlockSize())
+		return B_FILE_TOO_LARGE;
 	// It has its target where a file has its data stream, so what looks like
 	// block runs and a size is text.
 	if (IsSymLink() && (Flags() & INODE_LONG_SYMLINK) == 0)
