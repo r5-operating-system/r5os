@@ -18,7 +18,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **What changed.** `Inode::WriteAttribute()` puts the new part into the first 255 bytes that were there and gives that to the index and to open searches. A write behind those bytes changes nothing in the index. A program that opened an attribute and wrote to it also gave it a type by chance, because `Attribute::Open()` left that empty: it keeps its own type now. And an open search with a pattern read past the end of the value.
 
-**Tested.** `run_bfs_attribute_search` in `scripts/quality/host-tests.py`, on the live volume and after mounting it again: in the middle, over the end, in a file, on the way from the inode to a file, and behind the key. Without the change six of the nine cases fail, and the case for the type. All 365 BFS host tests pass. Not yet in R5.
+**Tested.** `run_bfs_attribute_search` in `scripts/quality/host-tests.py`, on the live volume and after mounting it again: in the middle, over the end, in a file, on the way from the inode to a file, and behind the key. Without the change six of the nine cases fail, and the case for the type. All 365 BFS host tests pass. In QEMU on image b118: after a write halfway, a search finds the new value and not the old one.
 
 ## 2026-12-28 - Attributes, disks and old messages - four fixes from air/OS and RenkuOS (#6318, #6322, #6323, #6324)
 
