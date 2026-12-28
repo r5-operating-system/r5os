@@ -43,7 +43,17 @@ Haiku lets only uid 0 change the scheduler mode. R5 does not take that, because 
 
 **Mistakes on the way.** The automatic merge gave no conflict in several files and was still wrong: a block marked as read twice, a cache made twice, clean-up code that could never run, a UHCI call done twice. They were found by reading the whole difference.
 
-**Tested.** GitHub compiles it, and the BFS, ext2, FAT and NTFS host tests pass. `scripts/test-kits-merge.sh` tests `BBufferIO`, `BNetBuffer` and `BMimeType`. `scripts/haiku-merge-guest.sh` tests the threads, event queues, timers and splitting of swapped memory in QEMU, and has not run yet. No image was built, nothing was booted, and nothing was tried on hardware.
+**Tested.** GitHub compiles it, and the BFS, ext2, FAT and NTFS host tests pass. `scripts/test-kits-merge.sh` tests `BBufferIO`, `BNetBuffer` and `BMimeType`. `scripts/haiku-merge-guest.sh` tests the threads, event queues, timers and splitting of swapped memory in QEMU.
+
+In QEMU, on build 117 (`main` with this and #6332), two processors, no GPU:
+
+- `scripts/haiku-merge-guest.sh`: the threads, event queues and timers pass. In the swap part all 13621 pieces were cut out of memory that was being swapped, with 0 failures. Build 115, without these changes, passes the swap part too. So it does not show #6343 or #6347; those faults and their repair were only read in the code.
+- 6000 files made, half of them deleted and 1000 renamed, an attribute of 300 KB, `mimeset` on three file types, and `checkfs -c` on the running boot volume without errors.
+- A USB mouse and keyboard plugged in and out, HTTP and ping over virtio-net, NVMe with injected errors, and a disk that was forced off while programs waited for it.
+
+The swap part of the test first seemed to hang. That was the test: it counted the cached pages as free twice and asked for all memory and all swap space. It now asks for 64 MB more than is free and has a time limit.
+
+**Not tested.** Real hardware, sleep, a VPN tunnel and SMB. A lock order in `UserTimer.cpp` can still stop the system (#6351): a test stops build 117 in `TimeWarped()`. The repair is separate.
 
 ## 2026-12-28 - Appsolutely: TowerUp 1.7
 

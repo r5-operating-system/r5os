@@ -270,9 +270,9 @@ test_timers()
 static const size_t kChunkPages = 32;
 static const size_t kChunkSize = kChunkPages * B_PAGE_SIZE;
 static const size_t kCutPage = 8;
+	// this one is given back, and the pages behind it move to a new cache
 static const uint64 kSwappedPages = 64 * 1024 * 1024 / B_PAGE_SIZE;
 static const bigtime_t kSwapTime = 90000000;
-	// this one is given back, and the pages behind it move to a new cache
 
 static uint8** sChunks;
 static size_t sChunkCount;

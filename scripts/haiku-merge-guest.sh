@@ -28,6 +28,7 @@ while IFS= read -r line; do say "$line"; done < "$out/notes.txt"
 # the desktop is there and has its memory
 sleep 20
 say "swap starts"
+: > "$out/swap.txt"
 "$T" swap 2>&1 | while IFS= read -r line; do
 	say "$line"
 	echo "$line" >> "$out/swap.txt"
