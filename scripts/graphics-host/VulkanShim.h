@@ -36,6 +36,8 @@ struct shim_settings {
 		// the same, for each device of the pretended GPU
 	std::atomic<int>	surfaceLost{0};
 		// so many presents have lost their surface
+	std::atomic<int>	outOfDate{0};
+		// so many times there have to be new images, without a new size
 };
 
 extern shim_settings gShim;

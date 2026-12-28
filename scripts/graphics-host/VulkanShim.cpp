@@ -519,6 +519,10 @@ shim_AcquireNextImageKHR(VkDevice device, VkSwapchainKHR chain,
 		return VK_ERROR_DEVICE_LOST;
 	{
 		LOCKED;
+		if (gShim.outOfDate > 0) {
+			gShim.outOfDate--;
+			sChains[chain].outOfDate = true;
+		}
 		if (sChains[chain].outOfDate)
 			return VK_ERROR_OUT_OF_DATE_KHR;
 	}

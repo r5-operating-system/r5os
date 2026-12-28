@@ -5,7 +5,8 @@
 # The Graphics Kit (distro/graphics/lib) on the host, on Lavapipe: the real
 # library with a small libbe (graphics-host/GraphicsHostKit.h) and a layer
 # that gives VK_RFIVE_view_surface and makes a device go wrong
-# (graphics-host/VulkanShim.cpp). After that VulkanTeapot --window.
+# (graphics-host/VulkanShim.cpp). After that VulkanTeapot --window, also with
+# a device that goes away at each Vulkan call it makes (TeapotLost.cpp).
 #
 # VULKAN_HEADERS is a folder with vulkan/vulkan.h (1.4.367) and vulkan_r5.h.
 # LVP_ICD is the ICD file of Lavapipe. Arguments are the names of tests.
@@ -70,6 +71,33 @@ if [ $# -eq 0 ]; then
 		grep -q '^device lost no' "$dir/out" || failed=1
 		if grep -q FAIL "$dir/out"; then failed=1; fi
 	done
+
+	# Only the calls that VulkanWindow.cpp makes itself get another name.
+	calls=$(sed -n 's/^LOSE(\(vk[A-Za-z]*\),.*/\1/p' "$HOST/TeapotLost.cpp")
+	calls="$calls vkCreateFramebuffer"
+	rename=()
+	for call in $calls vkCmdDrawIndexed; do
+		rename+=(--redefine-sym "$call=lose_$call")
+	done
+	g++ "${flags[@]}" -I "$TEA" -c -o "$dir/window.o" "$TEA/VulkanWindow.cpp"
+	objcopy "${rename[@]}" "$dir/window.o"
+	g++ "${flags[@]}" -o "$dir/teapot-lost" "$HOST/TeapotLost.cpp" \
+		"$dir/window.o" "$dir/teapot.o" "$dir/pixels.o" "${sources[@]}" \
+		"$dir/shared.o" "$VULKAN" -pthread
+	lose_one() {
+		out=$dir/lost-$1
+		TEAPOT_LOSE=$1 timeout 60 "$dir/teapot-lost" --window --seconds 1 \
+			> "$out" 2>&1 && grep -q '^window fps .* frames [1-9]' "$out" \
+			&& grep -q '^device lost yes' "$out" && ! grep -q FAIL "$out" \
+			&& echo "teapot, lost in $1: ok" && return
+		echo "FAILED teapot, lost in $1"
+		cat "$out"
+		return 1
+	}
+	export dir
+	export -f lose_one
+	printf '%s\n' $calls size submit \
+		| xargs -P 4 -I {} bash -c 'lose_one "$1"' _ {} || failed=1
 fi
 [ $failed -eq 0 ] && echo ok || echo FAILED
 exit $failed
