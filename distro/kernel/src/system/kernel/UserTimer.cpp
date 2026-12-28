@@ -477,6 +477,13 @@ RealTimeUserTimer::Schedule(bigtime_t nextTime, bigtime_t interval,
 	fAbsolute = (flags & B_RELATIVE_TIMEOUT) == 0;
 
 	if (fAbsolute) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// Locked before the offset is read: when the clock is set in between,
+		// user_timer_real_time_clock_changed() would not see this timer.
+		SpinLocker globalListLocker(sAbsoluteRealTimeTimersLock);
+		// SPDX-SnippetEnd
 		fRealTimeOffset = rtc_boot_time();
 		fNextTime -= fRealTimeOffset;
 
@@ -485,7 +492,6 @@ RealTimeUserTimer::Schedule(bigtime_t nextTime, bigtime_t interval,
 			CheckPeriodicOverrun(now);
 
 		// add the absolute timer to the global list
-		SpinLocker globalListLocker(sAbsoluteRealTimeTimersLock);
 		sAbsoluteRealTimeTimers.Insert(this);
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors

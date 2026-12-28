@@ -155,7 +155,9 @@ main(int argc, char** argv)
 	sStop = true;
 	for (int i = 0; i < kTimerThreads; i++) {
 		status_t result;
-		wait_for_thread(threads[i], &result);
+		while (wait_for_thread(threads[i], &result) == B_INTERRUPTED) {
+			// by a signal of a timer
+		}
 	}
 	set_real_time_clock(startClock + (system_time() - start) / 1000000);
 
