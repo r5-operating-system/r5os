@@ -2324,7 +2324,7 @@ replace_vnode_if_disconnected(struct fs_mount* mount,
 // SPDX-License-Identifier: MIT
 static void disconnect_shared_fd(struct file_descriptor* descriptor);
 static struct file_descriptor* disconnect_team_fds(Team* team,
-	struct fs_mount* mount, struct vnode* vnodeToDisconnect, uint32& _index);
+	struct fs_mount* mount, struct vnode* vnodeToDisconnect);
 // SPDX-SnippetEnd
 
 
@@ -2351,9 +2351,8 @@ disconnect_mount_or_vnode_fds(struct fs_mount* mount,
 	while (Team* team = teamIterator.Next()) {
 		BReference<Team> teamReference(team, true);
 
-		uint32 index = 0;
 		while (struct file_descriptor* descriptor = disconnect_team_fds(team,
-				mount, vnodeToDisconnect, index)) {
+				mount, vnodeToDisconnect)) {
 			disconnect_shared_fd(descriptor);
 			put_fd(descriptor);
 		}
@@ -2439,12 +2438,13 @@ disconnect_shared_fd(struct file_descriptor* descriptor)
 
 
 /*!	Disconnects the descriptors of \a team that belong to the vnode or the
-	mount, from the slot \a _index on. Returns a descriptor that has other slots
-	too, with a reference, or NULL when the team is done.
+	mount. Returns a descriptor that has other slots too, with a reference, or
+	NULL when the team is done. The next call looks at every slot again: the
+	table was unlocked, and a dup2() can have moved a descriptor to a lower one.
 */
 static struct file_descriptor*
 disconnect_team_fds(Team* team, struct fs_mount* mount,
-	struct vnode* vnodeToDisconnect, uint32& _index)
+	struct vnode* vnodeToDisconnect)
 {
 	TeamLocker teamLocker(team);
 
@@ -2461,23 +2461,28 @@ disconnect_team_fds(Team* team, struct fs_mount* mount,
 	replace_vnode_if_disconnected(mount, vnodeToDisconnect, context->cwd,
 		sRoot, false);
 
-	for (; _index < context->table_size; _index++) {
-		struct file_descriptor* descriptor = context->fds[_index];
-		if (descriptor == NULL || (descriptor->open_mode & O_DISCONNECTED) != 0)
+	for (uint32 i = 0; i < context->table_size; i++) {
+		struct file_descriptor* descriptor = context->fds[i];
+		if (descriptor == NULL)
 			continue;
 
 		inc_fd_ref_count(descriptor);
+
+		if ((descriptor->open_mode & O_DISCONNECTED) != 0) {
+			// A put_fd() that read the mode just before this was set does not
+			// close it. This one does, when nobody uses it anymore.
+			put_fd(descriptor);
+			continue;
+		}
 
 		// if this descriptor points at this mount, we
 		// need to disconnect it to be able to unmount
 		if (is_fd_of(descriptor, mount, vnodeToDisconnect)) {
 			// Here first: the team may not be in the list of teams anymore, and
 			// a fork() must not hand the descriptor on.
-			disconnect_fd(context, _index);
-			if (atomic_get(&descriptor->open_count) > 1) {
-				_index++;
+			disconnect_fd(context, i);
+			if (atomic_get(&descriptor->open_count) > 1)
 				return descriptor;
-			}
 		}
 
 		put_fd(descriptor);
@@ -9355,6 +9360,13 @@ fs_unmount(char* path, dev_t mountID, uint32 flags, bool kernel)
 			snooze(100000);
 			// TODO: if there is some kind of bug that prevents the ref counts
 			// from getting back to zero, this will fall into an endless loop...
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// Look again: a descriptor can have come from another team after
+			// this one was done, or have missed its close (#6341).
+			disconnect_mount_or_vnode_fds(mount, NULL);
+			// SPDX-SnippetEnd
 			vnodesWriteLocker.Lock();
 			continue;
 		}

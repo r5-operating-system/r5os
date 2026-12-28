@@ -273,7 +273,9 @@ mkdir -p "$OUT"
 	-I"$HAIKU/headers/private/interface" \
 	"$WIN/distro/tests/interface/spinner_click_test.cpp" \
 	-L"$LIBS/kits" -lbe
-"$CXX" -O2 -Wall -o "$OUT/shared_fd_unmount_test" \
+"$CXX" -O2 -Wall -I"$HAIKU/headers/private/system" \
+	-I"$HAIKU/headers/private/system/arch/x86_64" \
+	-o "$OUT/shared_fd_unmount_test" \
 	"$WIN/distro/tests/kernel/shared_fd_unmount_test.cpp" -lbe
 "$CXX" -O2 -Wall -o "$OUT/touch_view_test" \
 	-I"$WIN/distro/rest/headers/os/interface" \

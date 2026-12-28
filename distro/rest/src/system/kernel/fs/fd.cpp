@@ -205,6 +205,10 @@ put_fd(struct file_descriptor* descriptor)
 		while (true) {
 			int32 oldCount = atomic_get(&descriptor->ref_count);
 			int32 openCount = atomic_get(&descriptor->open_count);
+			if (atomic_get(&descriptor->ref_count) != oldCount) {
+				// a dup() came in between: the two do not belong together
+				continue;
+			}
 			if (openCount <= 0) {
 				// close_fd() has closed it, or another put_fd(). What is left
 				// is to free it with the last reference (#6341).
@@ -858,9 +862,20 @@ deselect_fd(int32 fd, struct select_info* info, bool kernel)
 		// see select_fd()
 	// SPDX-SnippetEnd
 
-	descriptor.SetTo(get_fd_locked(context, fd));
-	if (!descriptor.IsSet())
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Not get_fd_locked(): a forced unmount can have disconnected the
+	// descriptor through another team, and not have come to our list yet. The
+	// info has to leave the list then too, the caller frees it after this
+	// (#6341).
+	if (fd < 0 || (uint32)fd >= context->table_size
+		|| context->fds[fd] == NULL) {
 		return B_FILE_ERROR;
+	}
+	inc_fd_ref_count(context->fds[fd]);
+	descriptor.SetTo(context->fds[fd]);
+	// SPDX-SnippetEnd
 
 	// remove the info from the IO context
 
