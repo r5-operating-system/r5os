@@ -53,7 +53,7 @@ In QEMU, on build 117 (`main` with this and #6332), two processors, no GPU:
 
 The swap part of the test first seemed to hang. That was the test: it counted the cached pages as free twice and asked for all memory and all swap space. It now asks for 64 MB more than is free and has a time limit.
 
-**Not tested.** Real hardware, sleep, a VPN tunnel and SMB. A lock order in `UserTimer.cpp` can still stop the system (#6351): a test stops build 117 in `TimeWarped()`. The repair is separate.
+**Not tested.** Real hardware, one processor, a USB disk, sleep, a VPN tunnel and SMB. A lock order in `UserTimer.cpp` can still stop the system (#6351): a test stops build 117 in `TimeWarped()`. The repair is separate.
 
 ## 2026-12-28 - Input - a program hears what kind of device was added or stopped (#6344)
 
