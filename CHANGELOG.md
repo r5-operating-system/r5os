@@ -12,6 +12,25 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-28 - Kernel: waiting for a file while its disk is forced off
+
+**Problem ([#6341](https://github.com/r5-operating-system/r5os/issues/6341)).** `select_fd()` releases the lock of the I/O context while it calls the select hook of the file. A forced unmount in that moment disconnects the descriptor and takes its list of waiting programs away. The new one was added to the list after that, and removing it later could use the hooks of the file after they were gone. Haiku has the same fault.
+
+**What changed.** After it has the lock again, `select_fd()` also looks whether the descriptor was disconnected. If so it does what it does for a file that was closed in between: it undoes the select and returns `B_FILE_ERROR`.
+
+**A file that programs share.** After a `fork()` or a `dup()` one descriptor is in more than one slot, and each slot has its own list of waiting programs. A forced unmount only did the first slot it found; the others were passed over because the descriptor was marked as disconnected by then. Those programs were never told. `disconnect_shared_fd()` now does every slot of every team, before the descriptor loses its hooks.
+
+**Closed once.** An independent review of this change found that a forced unmount could now be the last one that has such a descriptor, after every program closed it. `put_fd()` then called the close hook a second time. The open count now decides who closes: `put_fd()` claims it with a compare and swap, and `close_fd()` first gives up its open and only then uses the file. The flags are changed atomically, so `F_SETFL` in one team cannot erase that another team's unmount disconnected the descriptor.
+
+**Two more in the same code.** `fcntl(F_DUPFD)` took the lock of the I/O context after it had the descriptor. When another thread closed the file in between, the new slot had a closed file, and closing that called the hook again; it now looks again in the lock. `dup_foreign_fd()` gave its own reference to the new slot, so for a moment there were more opens than references; the slot now gets its own. A second independent review found four more, two of them in this change:
+
+- The search of a forced unmount went on from the slot where it stopped, after it had unlocked the table. A `dup2()` can move a file to a lower slot in that moment, and the unmount then waited until the program closed it. It now starts again at the first slot, and looks again each time it has waited.
+- `deselect_fd()` did nothing for a disconnected descriptor. An event queue then freed an entry that was still on the list of a second program that shares the file. It now always leaves the list. Haiku has this fault too.
+- A `put_fd()` that read the mode just before the unmount changed it did not close the descriptor, and nobody else did. The next search does that now.
+- `put_fd()` read its two counters one after the other, so a `dup()` in between could make it close too early. It now reads the first one again.
+
+**Tested.** The new test `shared_fd_unmount_test` in QEMU on test build 124, on small BFS disks that are unmounted by force. Three runs where programs wait for a file with `poll()` and `wait_for_objects()`, five where the unmount can be the last one that has the file, and twenty where programs copy, move and queue their files meanwhile. All 28 passed and the kernel log has no panic. The version before the second review also passed them, so the test does not show those four faults; they were found and checked by reading. The reviewer read the last version of the kernel code and found nothing new. Nobody has seen the crash of #6341. Not tested on real hardware.
+
 ## 2026-12-28 - Appsolutely - the button stays whole while an app installs (#6379)
 
 **Problem.** While an app installed from the list with screenshots, the screenshots covered the left end of its button, which then read "nstalling…". The owner saw it on a real computer.
