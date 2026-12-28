@@ -656,37 +656,55 @@ AVCodecEncoder::_EncodeAudio(const void* _buffer, int64 frameCount,
 	if (fCodecContext->frame_size > 1) {
 		// Encoded audio. Things work differently from raw audio. We need
 		// the fAudioFifo to pipe data.
-#if LIBAVCODEC_VERSION_MAJOR >= 60
-		av_fifo_write(fAudioFifo, const_cast<uint8*>(buffer), bufferSize);
-#else
-		if (av_fifo_realloc2(fAudioFifo, av_fifo_size(fAudioFifo) + bufferSize) < 0) {
-			TRACE("  av_fifo_realloc2() failed\n");
-			return B_NO_MEMORY;
-		}
-		av_fifo_generic_write(fAudioFifo, const_cast<uint8*>(buffer), bufferSize, NULL);
-#endif
-
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		size_t frameBytes = fCodecContext->frame_size * inputFrameSize;
 		uint8* tempBuffer = new(std::nothrow) uint8[frameBytes];
 		if (tempBuffer == NULL)
 			return B_NO_MEMORY;
 
-		// Encode as many chunks as can be read from the FIFO.
+		// The FIFO holds one frame of the codec at most, however much the
+		// program gives in one call. FFmpeg refuses to let it grow above
+		// 1 MiB, and then takes nothing of what was to be written.
+		while (bufferSize > 0) {
 #if LIBAVCODEC_VERSION_MAJOR >= 60
-		while (av_fifo_can_read(fAudioFifo) >= frameBytes) {
+			size_t part = min_c(bufferSize, frameBytes - av_fifo_can_read(fAudioFifo));
+			int result = av_fifo_write(fAudioFifo, buffer, part);
+#else
+			size_t part = min_c(bufferSize, frameBytes - av_fifo_size(fAudioFifo));
+			int result = av_fifo_realloc2(fAudioFifo, frameBytes);
+			if (result >= 0) {
+				result = av_fifo_generic_write(fAudioFifo, const_cast<uint8*>(buffer), part,
+					NULL);
+			}
+#endif
+			if (result < 0) {
+				TRACE("  writing to the FIFO failed: %d\n", result);
+				ret = B_NO_MEMORY;
+				break;
+			}
+			buffer += part;
+			bufferSize -= part;
+
+			// What does not fill a frame waits for the next call.
+#if LIBAVCODEC_VERSION_MAJOR >= 60
+			if (av_fifo_can_read(fAudioFifo) < frameBytes)
+				break;
 			av_fifo_read(fAudioFifo, tempBuffer, frameBytes);
 #else
-		while (av_fifo_size(fAudioFifo) >= (int32)frameBytes) {
+			if (av_fifo_size(fAudioFifo) < (int32)frameBytes)
+				break;
 			av_fifo_generic_read(fAudioFifo, tempBuffer, frameBytes, NULL);
 #endif
 
-			ret = _EncodeAudio(tempBuffer, frameBytes, fCodecContext->frame_size,
-				info);
+			ret = _EncodeAudio(tempBuffer, frameBytes, fCodecContext->frame_size, info);
 			if (ret != B_OK)
 				break;
 		}
 
 		delete[] tempBuffer;
+// SPDX-SnippetEnd
 	} else {
 		// Raw audio. The number of bytes returned from avcodec_encode_audio()
 		// is always the same as the number of input bytes.
