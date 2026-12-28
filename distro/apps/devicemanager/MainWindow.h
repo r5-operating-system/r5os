@@ -7,6 +7,7 @@
 #define DM_MAIN_WINDOW_H
 
 
+#include <Invoker.h>
 #include <Messenger.h>
 #include <String.h>
 #include <Window.h>
@@ -90,6 +91,8 @@ private:
 			BMessageRunner*		fReloadRunner;
 			BMessageRunner*		fPollRunner;
 			uint32				fSignature;
+
+			BInvoker			fTurnOffInvoker;
 
 			bool				fHasPending;
 			BString				fPendingPath;

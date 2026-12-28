@@ -23,7 +23,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - The scroll view on Events has a smallest size of its own. The tab view asks its tabs what they need before it gets its smallest size, so a long text in another language makes the window wider instead of cutting it off.
 - Properties and Turned-off drivers can be made wider. A lone line of text above the list kept them as narrow as that line; Turned-off drivers opened about 240 wide instead of 460.
 - The main window keeps a usable list at its smallest size. `SetSizeLimits()` did not last, because the window takes its limits from the views at every layout.
-- Return on the question about turning a driver off now answers Cancel. The question no longer blocks the main window.
+- Return on the question about turning a driver off now answers Cancel. The main window goes on with its work while the question is open.
 - "No drivers are turned off." can no longer be selected.
 - The list has the focus when the main window or Turned-off drivers opens. Tab reaches the texts on General and Events.
 - Command+C copies from the view with the focus. It always took the value chosen on Details.
