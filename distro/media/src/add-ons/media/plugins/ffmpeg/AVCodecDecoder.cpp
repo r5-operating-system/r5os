@@ -127,6 +127,12 @@ AVCodecDecoder::AVCodecDecoder()
 	fFilterFrame(NULL)
 {
 	TRACE("AVCodecDecoder::AVCodecDecoder()\n");
+
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	fNextPictureTime = 0;
+// SPDX-SnippetEnd
 }
 
 
@@ -199,6 +205,13 @@ AVCodecDecoder::Setup(media_format* ioEncodedFormat, const void* infoBuffer,
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// another track: nothing of the last one is of use
 	fCodecInitDone = false;
+	free(fDecodedData);
+	fDecodedData = NULL;
+	fDecodedDataSizeInBytes = 0;
+	fDecodedDataBufferSize = 0;
+	fDecodedDataBufferOffset = 0;
+	fFrame = 0;
+	fNextPictureTime = 0;
 // SPDX-SnippetEnd
 
 	fIsAudio = (ioEncodedFormat->type == B_MEDIA_ENCODED_AUDIO);
@@ -294,6 +307,11 @@ AVCodecDecoder::SeekedTo(int64 frame, bigtime_t time)
 	fDecodedDataSizeInBytes = 0;
 
 	fFrame = frame;
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	fNextPictureTime = time;
+// SPDX-SnippetEnd
 
 	return ret;
 }
@@ -1207,8 +1225,16 @@ AVCodecDecoder::_DecodeSomeAudioFramesIntoEmptyDecodedDataBuffer()
 	fDecodedDataBufferOffset = 0;
 
 	int error = avcodec_receive_frame(fCodecContext, fDecodedDataBuffer);
-	if (error == AVERROR_EOF)
-		return B_LAST_BUFFER_ERROR;
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	if (error == AVERROR_EOF) {
+		// There is a chunk after the end after all: BMediaBufferDecoder gives
+		// them one by one.
+		avcodec_flush_buffers(fCodecContext);
+		error = AVERROR(EAGAIN);
+	}
+// SPDX-SnippetEnd
 
 	if (error == AVERROR(EAGAIN)) {
 		// We need to feed more data into the decoder
@@ -1241,14 +1267,19 @@ AVCodecDecoder::_DecodeSomeAudioFramesIntoEmptyDecodedDataBuffer()
 	track. With more than one thread it holds as many back as it has threads.
 	A frame that cannot be decoded is passed over, as in the rest of the track.
 
-	\returns false when there are no more. SeekedTo() makes the codec take
-		chunks again.
+	A codec that holds nothing back is not told that this is the end. It would
+	then have to start anew when another chunk comes, and AAC and MP3 need what
+	was before that chunk.
+
+	\returns false when there are no more.
 */
 bool
 AVCodecDecoder::_ReceiveHeldFrame(AVFrame* frame)
 {
-	// Tell the decoder there is nothing to send anymore
-	avcodec_send_packet(fCodecContext, NULL);
+	if ((fCodecContext->active_thread_type & FF_THREAD_FRAME) != 0
+		|| (fCodec->capabilities & AV_CODEC_CAP_DELAY) != 0) {
+		avcodec_send_packet(fCodecContext, NULL);
+	}
 
 	int error;
 	do {
@@ -1375,8 +1406,18 @@ AVCodecDecoder::_DecodeNextVideoFrame()
 
 	error = avcodec_receive_frame(fCodecContext, fRawDecodedPicture);
 
-	if (error == AVERROR_EOF)
-		return B_LAST_BUFFER_ERROR;
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	if (error == AVERROR_EOF) {
+		// as in _DecodeSomeAudioFramesIntoEmptyDecodedDataBuffer()
+		status_t status = _LoadNextChunkIfNeededAndAssignStartTime();
+		if (status != B_OK)
+			return status;
+		avcodec_flush_buffers(fCodecContext);
+		error = AVERROR(EAGAIN);
+	}
+// SPDX-SnippetEnd
 
 	if (error == AVERROR(EAGAIN)) {
 		do {
@@ -1509,6 +1550,12 @@ AVCodecDecoder::_LoadNextChunkIfNeededAndAssignStartTime()
 		// In the case that GetNextChunk() returns an error fChunkBufferSize
 		// should be left untouched.
 	media_header chunkMediaHeader;
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// BMediaBufferDecoder leaves it as it is
+	memset(&chunkMediaHeader, 0, sizeof(chunkMediaHeader));
+// SPDX-SnippetEnd
 
 	status_t getNextChunkStatus = GetNextChunk(&chunkBuffer, &chunkBufferSize,
 		&chunkMediaHeader);
@@ -1691,22 +1738,22 @@ AVCodecDecoder::_UpdateMediaHeaderForVideoFrame()
 // SPDX-SnippetBegin
 // SPDX-License-Identifier: MIT
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	bigtime_t time = fRawDecodedPicture->best_effort_timestamp;
-	if (time == AV_NOPTS_VALUE) {
-		// The last picture of an MPEG file often has no time of its own. The
-		// slower one of the two rates is right, as in
-		// _NegotiateVideoOutputFormat().
-		double rate = fInputFormat.u.encoded_video.output.field_rate;
-		const AVRational codecRate = fCodecContext->framerate;
-		if (codecRate.num > 0 && codecRate.den > 0
-			&& (rate <= 0 || av_q2d(codecRate) < rate)) {
-			rate = av_q2d(codecRate);
-		}
-		time = fFrame > 0 ? fHeader.start_time : 0;
-		if (fFrame > 0 && rate > 0)
-			time += (bigtime_t)(1000000 / rate);
+	// The last picture of an MPEG file often has no time of its own.
+	fHeader.start_time = fRawDecodedPicture->best_effort_timestamp;
+	if (fHeader.start_time == AV_NOPTS_VALUE)
+		fHeader.start_time = fNextPictureTime;
+
+	// The slower one of the two rates is right, as in
+	// _NegotiateVideoOutputFormat().
+	double rate = fInputFormat.u.encoded_video.output.field_rate;
+	const AVRational codecRate = fCodecContext->framerate;
+	if (codecRate.num > 0 && codecRate.den > 0
+		&& (rate <= 0 || av_q2d(codecRate) < rate)) {
+		rate = av_q2d(codecRate);
 	}
-	fHeader.start_time = time;
+	fNextPictureTime = fHeader.start_time;
+	if (rate > 0)
+		fNextPictureTime += (bigtime_t)(1000000 / rate);
 // SPDX-SnippetEnd
 	fHeader.size_used = av_image_get_buffer_size(
 		colorspace_to_pixfmt(fOutputColorSpace), fRawDecodedPicture->width,

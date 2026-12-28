@@ -125,6 +125,8 @@ private:
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			media_format		fOutputFormat;
 									// what the program was told
+			bigtime_t			fNextPictureTime;
+									// for a picture without a time of its own
 // SPDX-SnippetEnd
 
 			int64				fFrame;

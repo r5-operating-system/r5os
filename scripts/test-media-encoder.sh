@@ -39,7 +39,8 @@ build() {
 	local test=$1
 	shift
 	# shellcheck disable=SC2086
-	g++ -std=c++17 -g -Wall -Wno-multichar -Werror -D__STDC_CONSTANT_MACROS \
+	# the tests start a counter high and look at what is private
+	g++ -std=c++17 -g -fno-access-control -Wall -Wno-multichar -Werror -D__STDC_CONSTANT_MACROS \
 		-fsanitize=address,undefined "${flags[@]}" -o "$dir/$test" \
 		"$ROOT/scripts/$test.cpp" "$@" $libs
 }

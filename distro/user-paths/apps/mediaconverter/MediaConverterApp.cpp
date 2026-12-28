@@ -663,7 +663,14 @@ MediaConverterApp::_ConvertFile(BMediaFile* inFile, BMediaFile* outFile,
 				SetStatusMessage(status.String());
 			}
 		}
-		outVidTrack->Flush();
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// The encoder writes its last pictures here.
+		status_t flushStatus = outVidTrack->Flush();
+		if (ret == B_OK)
+			ret = flushStatus;
+// SPDX-SnippetEnd
 		inFile->ReleaseTrack(inVidTrack);
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -734,12 +741,22 @@ MediaConverterApp::_ConvertFile(BMediaFile* inFile, BMediaFile* outFile,
 				SetStatusMessage(status.String());
 			}
 		}
-		outAudTrack->Flush();
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		status_t flushStatus = outAudTrack->Flush();
+		if (ret == B_OK)
+			ret = flushStatus;
+// SPDX-SnippetEnd
 		inFile->ReleaseTrack(inAudTrack);
 
 	}
 
-	outFile->CloseFile();
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	status_t closeStatus = outFile->CloseFile();
+// SPDX-SnippetEnd
 	delete outFile;
 
 	delete[] videoBuffer;
@@ -751,6 +768,8 @@ MediaConverterApp::_ConvertFile(BMediaFile* inFile, BMediaFile* outFile,
 	// Sound that went well does not make up for a picture that did not.
 	if (videoStatus != B_OK)
 		return videoStatus;
+	if (ret == B_OK)
+		ret = closeStatus;
 // SPDX-SnippetEnd
 
 	return ret;
