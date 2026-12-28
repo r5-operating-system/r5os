@@ -388,6 +388,11 @@ fssh_read(int fd, void *buffer, fssh_size_t count)
 		fssh_off_t pos = -1;
 		if (FSShell::restricted_file_restrict_io(fd, pos, count) < 0)
 			return -1;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		count = FSShell::r5_restricted_file_limit_size(fd, pos, count);
+		// SPDX-SnippetEnd
 		return read(fd, buffer, count);
 	#else
 		fssh_ssize_t bytesRead = _kern_read(fd, fssh_lseek(fd, 0, FSSH_SEEK_CUR),
@@ -404,6 +409,11 @@ fssh_read_pos(int fd, fssh_off_t pos, void *buffer, fssh_size_t count)
 {
 	if (FSShell::restricted_file_restrict_io(fd, pos, count) < 0)
 		return -1;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	count = FSShell::r5_restricted_file_limit_size(fd, pos, count);
+	// SPDX-SnippetEnd
 #if defined(__HAIKU__)
 	return read_pos(fd, pos, buffer, count);
 #else
@@ -419,6 +429,11 @@ fssh_write(int fd, const void *buffer, fssh_size_t count)
 		fssh_off_t pos = -1;
 		if (FSShell::restricted_file_restrict_io(fd, pos, count) < 0)
 			return -1;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		count = FSShell::r5_restricted_file_limit_size(fd, pos, count);
+		// SPDX-SnippetEnd
 		return write(fd, buffer, count);
 	#else
 		fssh_ssize_t written = write_pos(fd, fssh_lseek(fd, 0, FSSH_SEEK_CUR),
@@ -435,6 +450,11 @@ fssh_write_pos(int fd, fssh_off_t pos, const void *buffer, fssh_size_t count)
 {
 	if (FSShell::restricted_file_restrict_io(fd, pos, count) < 0)
 		return -1;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	count = FSShell::r5_restricted_file_limit_size(fd, pos, count);
+	// SPDX-SnippetEnd
 #if defined(__HAIKU__)
 	return write_pos(fd, pos, buffer, count);
 #else

@@ -13,10 +13,14 @@
 #include <list>
 
 #include "fssh_errno.h"
-#include "fssh_fcntl.h"
 #include "fssh_stat.h"
 #include "fssh_unistd.h"
 #include "stat_priv.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "fssh_fcntl.h"
+// SPDX-SnippetEnd
 
 
 using namespace FSShell;
@@ -130,7 +134,7 @@ add_file_restriction(const char* fileName, fssh_off_t startOffset,
 		if (fd >= 0)
 			fssh_close(fd);
 	}
-	
+
 	if (endOffset < 0 || (size > 0 && endOffset > size))
 		endOffset = size;
 	// SPDX-SnippetEnd
@@ -168,7 +172,7 @@ restricted_file_closed(int fd)
 
 
 int
-restricted_file_restrict_io(int fd, fssh_off_t& pos, fssh_size_t& size)
+restricted_file_restrict_io(int fd, fssh_off_t& pos, fssh_off_t size)
 {
 	FileRestriction* restriction = find_file_restriction(fd);
 	if (!restriction)
@@ -186,13 +190,9 @@ restricted_file_restrict_io(int fd, fssh_off_t& pos, fssh_size_t& size)
 		return -1;
 	}
 
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
-	const fssh_off_t maxSize = restriction->endOffset - pos;
-	if ((fssh_off_t)size > maxSize)
+	fssh_off_t maxSize = restriction->endOffset - pos;
+	if (size > maxSize)
 		size = maxSize;
-	// SPDX-SnippetEnd
 
 	return 0;
 }
@@ -201,6 +201,21 @@ restricted_file_restrict_io(int fd, fssh_off_t& pos, fssh_size_t& size)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+/*!	What of \a size is left up to the end of the part of the disk. \a pos is the
+	one that restricted_file_restrict_io() gave back.
+*/
+fssh_size_t
+r5_restricted_file_limit_size(int fd, fssh_off_t pos, fssh_size_t size)
+{
+	FileRestriction* restriction = find_file_restriction(fd);
+	if (restriction == NULL)
+		return size;
+
+	const fssh_off_t left = restriction->endOffset - pos;
+	return (fssh_off_t)size > left ? (fssh_size_t)left : size;
+}
+
+
 /*!	A disk of which only a part is used has the size of that part, as an image
 	file has in restricted_file_restrict_stat().
 */

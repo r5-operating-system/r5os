@@ -16,8 +16,12 @@
 #include <errno.h>
 #include <sys/uio.h>
 
-#include "fssh_errno.h"
 #include "partition_support.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "fssh_errno.h"
+// SPDX-SnippetEnd
 
 #if (!defined(__BEOS__) && !defined(__HAIKU__))
 	// Defined in libroot_build.so.
@@ -63,10 +67,9 @@ r5_restrict_vector_io(int fd, fssh_off_t& pos, const struct iovec* vecs,
 	for (int i = 0; i < count; i++)
 		length += vecs[i].iov_len;
 
-	const fssh_size_t wanted = length;
 	if (FSShell::restricted_file_restrict_io(fd, pos, length) < 0)
 		return false;
-	if (length != wanted) {
+	if (FSShell::r5_restricted_file_limit_size(fd, pos, length) != length) {
 		fssh_set_errno(B_BAD_VALUE);
 		return false;
 	}
