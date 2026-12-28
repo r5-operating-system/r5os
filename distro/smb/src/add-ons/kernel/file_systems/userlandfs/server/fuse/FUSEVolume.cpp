@@ -1866,6 +1866,16 @@ FUSEVolume::Open(void* _node, int openMode, void** _cookie)
 	if (_FileSystem()->GetFUSEConfig().direct_io)
 		cookie->direct_io = 1;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Haiku turned this on again (c5bffb7b72). It stays off in R5, because
+	// nothing here tells the file cache about a new size: a file that is opened
+	// with O_TRUNC has a cache of size 0, which takes a write, reports success
+	// and writes nothing, so saving over a file on a share left it empty. Write
+	// errors would also come after close(), and O_APPEND would not reach the
+	// file system.
+#if 0
 	if (S_ISREG(node->type)) {
 		if (cookie->direct_io) {
 			if (node->cacheCount > 0) {
@@ -1885,11 +1895,20 @@ FUSEVolume::Open(void* _node, int openMode, void** _cookie)
 				} else {
 					fuseError = fuse_fs_getattr(fFS, path, &st);
 				}
-				if (fuseError != 0) {
-					RETURN_ERROR(fuseError);
+				status_t error = fuseError;
+				if (error == B_OK) {
+					error = UserlandFS::KernelEmu::file_cache_create(GetID(),
+						node->id, st.st_size);
 				}
-				status_t error = UserlandFS::KernelEmu::file_cache_create(GetID(), node->id, st.st_size);
 				if (error != B_OK) {
+					// the file system has opened the file already
+					if (fOps != NULL) {
+						fuse_ll_flush(fOps, node->id, cookie);
+						fuse_ll_release(fOps, node->id, cookie);
+					} else {
+						fuse_fs_flush(fFS, path, cookie);
+						fuse_fs_release(fFS, path, cookie);
+					}
 					RETURN_ERROR(error);
 				}
 			}
@@ -1898,6 +1917,8 @@ FUSEVolume::Open(void* _node, int openMode, void** _cookie)
 			node->cacheCount += 1 + cookie->keep_cache;
 		}
 	}
+#endif
+// SPDX-SnippetEnd
 
 	cookieDeleter.Detach();
 	*_cookie = cookie;
