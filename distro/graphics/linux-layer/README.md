@@ -29,6 +29,8 @@ R5's own files are here. What comes from others, with its own notices and style,
 | `include/linux/dma-buf.h`, `sync_file.h`, `src/dma-buf.c`, `sync_file.c` | Sharing a buffer or a fence | FreeBSD, BSD-2-Clause, changed |
 | `include/r5_layer_haiku.h` | What the memory and the addresses for a card need from Haiku, on top of `lx/haiku.h` | R5, MIT |
 | `src/r5_support.c` | Messages and text | R5, MIT |
+| `haiku/Haiku.cpp`, `Pci.cpp` in `distro/third_party/linux-layer/` | `lx/haiku.h` on Haiku's kernel: locks, waiting, threads, PCI, interrupts, firmware | air/OS, MIT, with repairs |
+| `haiku/Memory.cpp`, `haiku/Dma.cpp` | The same: pages, mappings, addresses for a card, start and end | R5, MIT |
 
 A Linux "spinlock" is a Haiku mutex here, because no code of the core runs inside an interrupt: the interrupt wakes a thread.
 
@@ -59,6 +61,20 @@ A "file" of these drivers is an object with a count and a release function. **No
 - **Firmware** comes from `data/firmware`, first from `non-packaged`, then from the system.
 - **Not offered:** a program's own memory as a buffer of the card (#5281). It stays off through the drivers' own build options, and they answer that they cannot.
 
+## Haiku's side
+
+The C files know nothing of Haiku. They call `lx_haiku_*()`, and only the four C++ files in the two `haiku/` folders know its kernel. A driver calls `lx_haiku_init()` first and `lx_haiku_exit()` last. Five things are not as in air/OS:
+
+- **An allocation does not wait for pages.** Haiku's call for a run of pages waits until there are enough. The layer wants to hear "no", because it then asks the drivers to give memory back. So it first asks whether the pages are there. If others take them in between, it still waits.
+- **Pages count as memory in use.** Without that Haiku promises programs memory that a card already has.
+- **Mapped pages get the type that was asked for.** Haiku refuses a list of loose pages with any type but the usual one, and air/OS then maps them with the usual one without saying so. A card would read old data. R5 reserves the addresses and puts the pages in itself, after it has emptied the processor's cache for them.
+- **A copy between two addresses of the kernel is refused** here too, and not only in the C files. In air/OS it is a plain copy.
+- **Trying a read/write lock for writing never waits.**
+
+**A name that Haiku's kernel also has goes wrong without a word.** An add-on that calls it gets the kernel's function, also when it has its own. The layer had two, `add_timer()` and `close_fd()`; they have another name now. `scripts/check-linux-layer-haiku.sh` looks for such names, and the core of a driver needs that look as well (step L2).
+
+Only for x86_64, where the kernel sees all memory at one place. A card is looked for in PCI domain 0 only.
+
 ## What R5 repaired
 
 - **RCU could wait for ever.** air/OS counts all readers together and waits for zero, which never comes while readers overlap. R5 has two counters.
@@ -81,9 +97,11 @@ A "file" of these drivers is an object with a count and a release function. **No
 
 The trees and tables do thousands of random steps next to a plain array that must give the same answers. With `LINUX_SRC=<Linux's source>` the script also builds two unchanged files of Linux 7.3 on the layer, both MIT. `drm_mm.c` gives out a card's addresses for Intel and AMD, and its answers are compared in the same way. `dma-resv.c` keeps the lock and the fences of a buffer; two made-up drivers share one on it. **Sharing a buffer is only tested with `LINUX_SRC`.** These files are not in this repository.
 
+`scripts/check-linux-layer-haiku.sh` compiles the layer with Haiku's compiler and headers and links it against the kernel, as an add-on. It stops at a call that the kernel does not have and at a name that both have. It runs nothing: **Haiku's side has not run yet**, not in QEMU and not on a card.
+
 ## Still to come
 
-`lx_haiku_*()` on Haiku's kernel, showing a buffer in a program's memory (`mmap`), R5's own `drm_device.h` and `drm_managed.c`, and the rest of the names in `docs/design/gpu-linux-core/i915-7.3.11-names.tsv`.
+Showing a buffer in a program's memory (`mmap`), R5's own `drm_device.h` and `drm_managed.c`, and the rest of the names in `docs/design/gpu-linux-core/i915-7.3.11-names.tsv`.
 
 Known and open:
 

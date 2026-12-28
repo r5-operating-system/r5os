@@ -477,6 +477,7 @@ lx_files_team_gone(int team)
 	xa_for_each(&sNumbers, number, entry) {
 		/*	Nobody else removes it: the calls above are for the threads of
 			the team, and it has none left. */
+		// cppcheck-suppress uninitvar ; xa_for_each() sets "entry"
 		if (entry->team != team)
 			continue;
 		xa_erase(&sNumbers, number);

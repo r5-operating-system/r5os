@@ -1,0 +1,104 @@
+#!/bin/bash
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+#
+# Compiles the layer of docs/design/GPU-LINUX-CORE.md with Haiku's own compiler
+# and headers, the way a kernel add-on is compiled, and links it against the
+# kernel. A name that the kernel does not have stops it. It runs nothing: what
+# the layer does is tested by scripts/test-linux-layer.sh.
+#   scripts/check-linux-layer-haiku.sh [Haiku tree that was built once]
+# It only reads that tree; everything it makes is in a folder of its own.
+# With LINUX_SRC=<Linux's source> the sharing of buffers is in it too.
+set -eu
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+LAYER="$ROOT/distro/graphics/linux-layer"
+PORTED="$ROOT/distro/third_party/linux-layer"
+HAIKU="${1:-$HOME/r5os/haiku}"
+BUILT="$HAIKU/generated.x86_64"
+OBJECTS="$BUILT/objects/haiku/x86_64/release/system"
+CC="$BUILT/cross-tools-x86_64/bin/x86_64-unknown-haiku-gcc"
+KERNEL="$OBJECTS/kernel/kernel.so"
+for file in "$CC" "$KERNEL" "$OBJECTS/glue/haiku_version_glue.o"; do
+	[ -e "$file" ] || { echo "not there: $file" >&2; exit 2; }
+done
+OUT="$(mktemp -d)"
+trap 'rm -rf "$OUT"' EXIT
+
+C=("$LAYER"/src/*.c)
+for file in "$PORTED"/src/*.c; do
+	# stands on Linux's dma-resv.c
+	[ "$(basename "$file")" != dma-buf.c ] || [ -n "${LINUX_SRC:-}" ] || continue
+	C+=("$file")
+done
+mkdir -p "$OUT/names/linux/sched" "$OUT/names/sys"
+if [ -n "${LINUX_SRC:-}" ]; then
+	cp "$LINUX_SRC/include/linux/dma-resv.h" "$OUT/names/linux/"
+	C+=("$LINUX_SRC/drivers/dma-buf/dma-resv.c")
+fi
+# the names of Linux's headers, as in scripts/test-linux-layer.sh
+for name in $(sed -n 's/^#include <\(\(linux\|sys\)\/[^>]*\)>.*/\1/p' \
+		"${C[@]}" "$LAYER"/include/*.h "$PORTED"/include/*/*.h \
+		$(find "$OUT/names" -type f) | sort -u); do
+	[ -e "$PORTED/include/$name" ] || [ -s "$OUT/names/$name" ] \
+		|| : > "$OUT/names/$name"
+done
+
+# HAIKU_KERNEL_CCFLAGS of build/jam/ArchitectureRules
+KERNEL_FLAGS=(-O2 -MMD -Wall -Werror -ffreestanding -finline
+	-fno-semantic-interposition -fno-tree-vectorize -fno-strict-aliasing
+	-mno-red-zone -fno-omit-frame-pointer -D_KERNEL_MODE)
+LAYER_HEADERS=(-I"$LAYER/include" -I"$PORTED/include")
+HAIKU_HEADERS=(-I"$HAIKU/build/config_headers")
+for folder in private/kernel private/libroot private/shared private/system \
+		private/system/arch/x86_64 private/kernel/arch/x86 \
+		private/kernel/boot/platform/bios_ia32 private/kernel/util private; do
+	HAIKU_HEADERS+=(-I"$HAIKU/headers/$folder")
+done
+for folder in "" add-ons device drivers kernel storage support; do
+	HAIKU_HEADERS+=(-isystem "$HAIKU/headers/os/$folder")
+done
+HAIKU_HEADERS+=(-isystem "$HAIKU/headers/posix" -isystem "$HAIKU/headers")
+
+jobs=()
+for file in "${C[@]}"; do
+	"$CC" -std=gnu11 "${KERNEL_FLAGS[@]}" -Wno-unused-function -nostdinc \
+		-isystem "$("$CC" -print-file-name=include)" "${LAYER_HEADERS[@]}" \
+		-I"$OUT/names" -include r5_linux.h -c "$file" \
+		-o "$OUT/$(basename "$file" .c).o" &
+	jobs+=($!)
+done
+for file in "$LAYER"/haiku/*.cpp "$PORTED"/haiku/*.cpp; do
+	"$CC" "${KERNEL_FLAGS[@]}" -fno-exceptions -fno-use-cxa-atexit \
+		-Wno-multichar -Wmissing-declarations "${LAYER_HEADERS[@]}" "${HAIKU_HEADERS[@]}" -c "$file" \
+		-o "$OUT/$(basename "$file" .cpp).o" &
+	jobs+=($!)
+done
+failed=0
+for job in "${jobs[@]}"; do
+	wait "$job" || failed=1
+done
+[ "$failed" = 0 ] || exit 1
+
+# Linux and Haiku use some names for different things, such as add_timer().
+# For a name that both have, the kernel gives an add-on its own and says nothing
+# (elf_resolve_symbol()), so no file here may define a name of the kernel.
+NM="${CC%gcc}nm"
+"$NM" --defined-only -g "$OUT"/*.o | awk 'NF == 3 { print $3 }' | sort -u \
+	> "$OUT/ours.txt"
+"$NM" -D --defined-only "$KERNEL" | awk 'NF == 3 { sub("@.*", "", $3); print $3 }' \
+	| sort -u > "$OUT/kernel.txt"
+grep -qx mutex_init "$OUT/kernel.txt" || { echo "cannot read the kernel's names" >&2; exit 2; }
+both="$(comm -12 "$OUT/ours.txt" "$OUT/kernel.txt")"
+if [ -n "$both" ]; then
+	echo "names that the kernel has too:" $both >&2
+	exit 1
+fi
+
+# as the rule KernelAddon
+"$CC" -shared -nostdlib -Xlinker --no-undefined -Xlinker -soname=linux_layer \
+	-Bsymbolic-functions -Wl,--hash-style=sysv -z max-page-size=0x1000 \
+	"$("$CC" -print-file-name=crtbeginS.o)" "$OBJECTS/glue/haiku_version_glue.o" \
+	"$OUT"/*.o "$KERNEL" "$("$CC" -print-file-name=crtendS.o)" \
+	-o "$OUT/linux_layer"
+echo "the layer links against Haiku's kernel: ${#jobs[@]} files," \
+	"$(size "$OUT/linux_layer" | awk 'NR == 2 { print $1 }') bytes of code"

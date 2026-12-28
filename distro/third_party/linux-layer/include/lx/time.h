@@ -195,6 +195,13 @@ void timer_setup(struct timer_list *timer, void (*func)(struct timer_list *),
 #define timer_container_of(var, callback_timer, timer_fieldname) \
 	container_of(callback_timer, typeof(*var), timer_fieldname)
 int mod_timer(struct timer_list *timer, unsigned long expires);
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ */
+/* Haiku's kernel has an add_timer() too, and an add-on gets the kernel's */
+#define add_timer	lx_add_timer
+/* SPDX-SnippetEnd */
 void add_timer(struct timer_list *timer);
 int timer_delete(struct timer_list *timer);
 int timer_delete_sync(struct timer_list *timer);

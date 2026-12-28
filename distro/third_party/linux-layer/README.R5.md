@@ -4,11 +4,13 @@ What it is, what R5 changed and how it is tested: `distro/graphics/linux-layer/R
 
 | | |
 |---|---|
-| `include/lx/`, `src/lock.c`, `sched.c`, `wait.c`, `timer.c`, `workqueue.c` | air/OS, https://github.com/airos-works/linux-drm, `haiku/compat`, commit `c3868fd`. MIT, Copyright 2026, air/OS |
+| `include/lx/`, `src/lock.c`, `sched.c`, `wait.c`, `timer.c`, `workqueue.c`, `device.c`, `pci.c`, `haiku/Haiku.cpp`, `haiku/Pci.cpp` | air/OS, https://github.com/airos-works/linux-drm, `haiku/compat`, commit `c3868fd`. MIT, Copyright 2026, air/OS |
 | `include/linux/dma-fence*.h`, `src/dma-fence*.c` | FreeBSD, https://github.com/freebsd/drm-kmod, commit `649a5d179fe95a31154ca7390785cb65cd14265a`. BSD-2-Clause, Copyright (c) 2022 and 2026 Beckhoff Automation GmbH & Co. KG |
 | `include/linux/scatterlist.h` | FreeBSD, https://github.com/freebsd/freebsd-src, `sys/compat/linuxkpi/common/include/linux/scatterlist.h`, commit `a6b40d746b4b727b308f2437b41f8032b921a8e5`. BSD-2-Clause, copyright in the file |
 | `include/linux/dma-buf.h`, `sync_file.h`, `src/dma-buf.c`, `sync_file.c` | FreeBSD, `drm-kmod`, the same commit: `drivers/dma-buf/` and `linuxkpi/bsd/include/linux/`. BSD-2-Clause. `dma-buf.c` is Copyright (c) 2016 Matt Macy, the others Copyright (c) 2022 Beckhoff Automation GmbH & Co. KG |
 | R5's changes | In SPDX snippets, MIT |
+
+From `lx/haiku.h`, `Haiku.cpp` and `Pci.cpp` R5 took out what the layer does not call: the log in a file, the console of the kernel debugger, the pool of pages, MSI-X, ACPI, the wiring of a program's memory and the self-tests. Pages, mappings of pages and addresses for a card are R5's own, in `distro/graphics/linux-layer/haiku/`.
 
 From `scatterlist.h` R5 took out what is for FreeBSD's kernel or an older Linux: its includes, `dma_map`, the choice between versions of Linux, the older page iterator and the copies to and from a buffer, which are wrong for a piece of more than one page. The length for the card is always a field of its own.
 

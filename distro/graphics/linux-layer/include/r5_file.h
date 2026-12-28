@@ -165,6 +165,8 @@ void put_unused_fd(unsigned int number);
 /* the number now has the caller's reference */
 void fd_install(unsigned int number, struct file* file);
 struct file* fget(unsigned int number);
+/*	Haiku's kernel has a close_fd() too, and an add-on gets the kernel's. */
+#define close_fd	lx_close_fd
 int close_fd(unsigned int number);
 /* the team is gone, and so are its numbers */
 void lx_files_team_gone(int team);

@@ -13,6 +13,18 @@
 extern "C" {
 #endif
 
+/* Before anything else of the layer, and after everything else of it. "driver"
+ * is the name that the kernel's settings use for the IOMMU */
+int lx_haiku_init(const char* driver);
+void lx_haiku_exit(void);
+
+/* the steps of those two */
+int lx_haiku_pci_init(void);
+void lx_haiku_pci_exit(void);
+int lx_haiku_dma_init(const char* driver);
+void lx_haiku_dma_exit(void);
+int lx_haiku_tasks_free(void);
+
 /* where the kernel sees physical address 0 */
 void* lx_haiku_physical_map(void);
 

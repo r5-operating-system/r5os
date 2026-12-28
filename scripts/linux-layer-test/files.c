@@ -246,6 +246,7 @@ test_files(void)
 	seq_printf(&seq, "%d,", 12);
 	seq_puts(&seq, "abc");
 	seq_putc(&seq, 'd');
+	// cppcheck-suppress uninitvar ; "seq" writes in "text"
 	CHECK(seq.count == 7 && memcmp(text, "12,abcd", 7) == 0);
 	CHECK(!seq_has_overflowed(&seq));
 	seq_printf(&seq, "%s", "too long for it");
