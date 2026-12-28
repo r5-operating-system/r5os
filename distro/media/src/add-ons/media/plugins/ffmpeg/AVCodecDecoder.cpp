@@ -1857,12 +1857,10 @@ AVCodecDecoder::_DeinterlaceAndColorConvertVideoFrame()
 	const AVColorSpace matrix = video_color_matrix(
 		fRawDecodedPicture->colorspace, displayWidth, displayHeight);
 	const AVColorRange range = fRawDecodedPicture->color_range;
-	if (fSwsContext != NULL
-		&& (matrix != fSwsMatrix || range != fSwsRange)) {
+	if (fSwsContext != NULL && (matrix != fSwsMatrix || range != fSwsRange))
 		set_video_colors(fSwsContext, matrix, range);
-		fSwsMatrix = matrix;
-		fSwsRange = range;
-	}
+	fSwsMatrix = matrix;
+	fSwsRange = range;
 // SPDX-SnippetEnd
 #else
 	if (fFormatConversionFunc == NULL) {
