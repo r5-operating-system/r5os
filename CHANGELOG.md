@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-28 - Input: the log says what a touchpad does with several fingers
+
+**Why.** On a laptop with an I2C touchpad (06cb:cd8c) two fingers do not scroll (#5266), and nobody knows why yet. The log only had the first 20 reports, all with one finger.
+
+**What changed.** Nothing in how a touchpad works. The i2c_hid driver now logs a change in the number of fingers: how many the touchpad told about and how many it trusts to be fingers, at most 60 lines. input_server logs the first 40 gestures: a pinch, or how many steps were scrolled.
+
+**What we know so far.** The driver reads one to five made-up fingers correctly on a PC, with this touchpad's size and an assumed report layout. The code that turns them into scrolling gives normal steps from 20 mm/s up. At 8 mm/s, with fingers that drift 5 mm apart, it is a pinch. So the cause is still open.
+
+**Tested.** Both changed files compile with the cross compiler, and the driver passes the test with made-up fingers. Not run on a real touchpad yet.
+
 ## 2026-12-28 - Timers - setting the clock no longer hangs the system (#6351, #6364, #6365)
 
 **Problem ([#6351](https://github.com/r5-operating-system/r5os/issues/6351)).** When the clock was set while a timer with an absolute time on that clock was set or went off on another processor, the two could wait for each other for ever, with interrupts off. Haiku has the same fault.

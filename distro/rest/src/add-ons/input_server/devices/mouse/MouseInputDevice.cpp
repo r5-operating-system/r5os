@@ -18,6 +18,11 @@
 #include <new>
 #include <stdio.h>
 #include <stdlib.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <syslog.h>
+// SPDX-SnippetEnd
 #include <unistd.h>
 
 #include <Autolock.h>
@@ -453,6 +458,12 @@ MouseDevice::_ControlThread()
 
 	// touchpads only
 	touchpad_movement lastTouchpadMovement;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	int32 loggedGestures = 0;
+	int32 gestureSteps = 0;
+	// SPDX-SnippetEnd
 	bigtime_t touchpadEventTimeout = B_INFINITE_TIMEOUT;
 
 	while (fActive) {
@@ -620,6 +631,27 @@ MouseDevice::_ControlThread()
 		if (!fIsTouchpad)
 			_ApplyWheelSettings(movements);
 // SPDX-SnippetEnd
+
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The first gestures go to the syslog: when nothing scrolls, it tells
+		// whether the touchpad or the window is the cause.
+		if (fIsTouchpad && loggedGestures < 40) {
+			gestureSteps += abs(movements.wheel_xdelta)
+				+ abs(movements.wheel_ydelta);
+			if (fTouchpadMovementMaker.pinch_phase == B_WHEEL_PHASE_BEGAN) {
+				syslog(LOG_INFO, "input_server: touchpad: pinch\n");
+				loggedGestures++;
+			}
+			if (scroll.phase == B_WHEEL_PHASE_ENDED) {
+				syslog(LOG_INFO, "input_server: touchpad: scrolled %d steps\n",
+					(int)gestureSteps);
+				gestureSteps = 0;
+				loggedGestures++;
+			}
+		}
+		// SPDX-SnippetEnd
 
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
