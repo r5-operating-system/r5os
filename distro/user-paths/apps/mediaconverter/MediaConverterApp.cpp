@@ -277,6 +277,11 @@ MediaConverterApp::_RunConvert()
 	}
 
 	int32 srcIndex = 0;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	int32 failed = 0;
+// SPDX-SnippetEnd
 
 	BMediaFile *inFile(NULL), *outFile(NULL);
 	BEntry outEntry;
@@ -308,8 +313,14 @@ MediaConverterApp::_RunConvert()
 					outEntry.GetRef(&outRef);
 					outFile = new BMediaFile(&outRef, fileFormat);
 
-					BString tmp(
-						B_TRANSLATE("Output file '%filename' created"));
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+					// On a full disk there is no file.
+					BString tmp(outEntry.Exists()
+						? B_TRANSLATE("Output file '%filename' created")
+						: B_TRANSLATE("Error creating '%filename'"));
+// SPDX-SnippetEnd
 					tmp.ReplaceAll("%filename", name);
 					name = tmp;
 				} else {
@@ -335,6 +346,11 @@ MediaConverterApp::_RunConvert()
 						fWin->RemoveSourceFile(srcIndex);
 					} else {
 						srcIndex++;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+						failed++;
+// SPDX-SnippetEnd
 						BString error(
 							B_TRANSLATE("Error converting '%filename'"));
 						error.ReplaceAll("%filename", inRef.name);
@@ -343,11 +359,11 @@ MediaConverterApp::_RunConvert()
 					fWin->Unlock();
 				}
 			} else {
-				srcIndex++;
-				BString error(
-					B_TRANSLATE("Error converting '%filename'"));
-				error.ReplaceAll("%filename", inRef.name);
-				fWin->SetStatusMessage(error.String());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+				// the end of the list
+// SPDX-SnippetEnd
 				fWin->Unlock();
 				break;
 			}
@@ -356,7 +372,13 @@ MediaConverterApp::_RunConvert()
 		}
 	}
 
-	BMessenger(this).SendMessage(CONVERSION_DONE_MESSAGE);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	BMessage done(CONVERSION_DONE_MESSAGE);
+	done.AddInt32("failed", failed);
+	BMessenger(this).SendMessage(&done);
+// SPDX-SnippetEnd
 }
 
 
