@@ -7090,6 +7090,41 @@ dir_rewind(struct file_descriptor* descriptor)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Whether something is mounted on the entry \a name of \a directory.
+	remove_vnode() refuses such a folder, but a file system calls that when the
+	entry is gone already. So the VFS has to ask first.
+	With \a from and \a fromName, the entry that will be renamed to it, it is no
+	obstacle when both are the same node: then only the case of the name changes.
+*/
+static bool
+r5_is_mount_point(struct vnode* directory, const char* name,
+	struct vnode* from = NULL, const char* fromName = NULL)
+{
+	if (!HAS_FS_CALL(directory, lookup))
+		return false;
+
+	struct vnode* vnode;
+	if (lookup_dir_entry(directory, name, &vnode) != B_OK)
+		return false;
+	VnodePutter putter(vnode);
+
+	if (!vnode->IsCovered())
+		return false;
+	if (from == NULL)
+		return true;
+
+	struct vnode* fromVnode;
+	if (lookup_dir_entry(from, fromName, &fromVnode) != B_OK)
+		return true;
+	VnodePutter fromPutter(fromVnode);
+	return fromVnode != vnode;
+}
+// SPDX-SnippetEnd
+
+
 static status_t
 dir_remove(int fd, char* path, bool kernel)
 {
@@ -7125,6 +7160,13 @@ dir_remove(int fd, char* path, bool kernel)
 	status = fd_and_path_to_dir_vnode(fd, path, directory, name, kernel);
 	if (status != B_OK)
 		return status;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (r5_is_mount_point(directory.Get(), name))
+		return B_BUSY;
+	// SPDX-SnippetEnd
 
 	if (HAS_FS_CALL(directory, remove_dir))
 		status = FS_CALL(directory.Get(), remove_dir, name);
@@ -7781,6 +7823,13 @@ common_rename(int fd, char* path, int newFD, char* newPath, bool kernel)
 		|| !strcmp(toName, ".") || !strcmp(toName, "..")) {
 		return B_BAD_VALUE;
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (r5_is_mount_point(toVnode.Get(), toName, fromVnode.Get(), fromName))
+		return B_BUSY;
+	// SPDX-SnippetEnd
 
 	if (HAS_FS_CALL(fromVnode, rename))
 		status = FS_CALL(fromVnode.Get(), rename, fromName, toVnode.Get(), toName);
