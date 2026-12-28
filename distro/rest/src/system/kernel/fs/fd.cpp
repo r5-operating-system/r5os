@@ -727,7 +727,16 @@ select_fd(int32 fd, struct select_info* info, bool kernel)
 	// team's other threads behind each poll() (airos-works/haiku#227).
 	readLocker.Lock();
 	// SPDX-SnippetEnd
-	if (context->fds[fd] != descriptor.Get()) {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A forced unmount may have disconnected the descriptor in the meantime. It
+	// keeps its index, but its list of infos is gone already, and nothing would
+	// deselect this one before the descriptor loses its ops (#6341).
+	const bool isGone = context->fds[fd] != descriptor.Get()
+		|| (descriptor->open_mode & O_DISCONNECTED) != 0;
+	// SPDX-SnippetEnd
+	if (isGone) {
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 jmgasper
 		// SPDX-License-Identifier: MIT
