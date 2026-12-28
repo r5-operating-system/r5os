@@ -29,7 +29,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - A `put_fd()` that read the mode just before the unmount changed it did not close the descriptor, and nobody else did. The next search does that now.
 - `put_fd()` read its two counters one after the other, so a `dup()` in between could make it close too early. It now reads the first one again.
 
-**Tested.** The new test `shared_fd_unmount_test` in QEMU on test image b120: a child process waits for a file with `poll()` and with `wait_for_objects()`, and the disk is unmounted by force. Both are told, three runs on three small BFS disks. That was before the review; the version after it only compiles so far, and the test has a new mode `last` for it. The race in `select_fd()` was only found by reading; nobody has seen that crash. Not tested on real hardware.
+**Tested.** The new test `shared_fd_unmount_test` in QEMU on test build 124, on small BFS disks that are unmounted by force. Three runs where programs wait for a file with `poll()` and `wait_for_objects()`, five where the unmount can be the last one that has the file, and twenty where programs copy, move and queue their files meanwhile. All 28 passed and the kernel log has no panic. The version before the second review also passed them, so the test does not show those four faults; they were found and checked by reading. The reviewer read the last version of the kernel code and found nothing new. Nobody has seen the crash of #6341. Not tested on real hardware.
 
 ## 2026-12-28 - Apps - a window does not start above the screen (#6370)
 

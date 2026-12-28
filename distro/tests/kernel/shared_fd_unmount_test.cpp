@@ -21,6 +21,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -81,12 +82,18 @@ keep_queueing(int fd)
 }
 
 
-//!	Moves a file of its own between a low and a high slot, until it is gone.
+/*!	Moves a file of its own between a low and a high slot, until it is gone.
+	Another file has two slots below those, so that the search stops there and
+	unlocks the table while the first one moves.
+*/
 static void
 keep_moving(const char* path)
 {
 	const int kLow = 30;
 	const int kHigh = 60;
+	int twice = open(path, O_RDWR);
+	if (twice < 0 || dup(twice) < 0)
+		_exit(2);
 	int own = open(path, O_RDWR);
 	if (own < 0 || dup2(own, kHigh) < 0)
 		_exit(2);
@@ -124,6 +131,8 @@ test_busy(const char* mountPoint, const char* path, int fd)
 		children[i] = fork();
 		if (children[i] < 0) {
 			fprintf(stderr, "fork: %s\n", strerror(errno));
+			while (--i >= 0)
+				kill(children[i], SIGKILL);
 			return 1;
 		}
 		if (children[i] == 0) {
@@ -137,8 +146,22 @@ test_busy(const char* mountPoint, const char* path, int fd)
 	}
 
 	snooze(300000);
+	// An unmount that never ends is a failure too. It cannot be stopped, so
+	// another program says it.
+	pid_t watcher = fork();
+	if (watcher == 0) {
+		snooze(10 * 1000000LL);
+		printf("FAIL unmount: not done after 10 s\n");
+		fflush(stdout);
+		_exit(1);
+	}
+
 	const bigtime_t start = system_time();
 	status_t status = fs_unmount_volume(mountPoint, B_FORCE_UNMOUNT);
+	if (watcher > 0) {
+		kill(watcher, SIGKILL);
+		waitpid(watcher, NULL, 0);
+	}
 	int failures = status == B_OK ? 0 : 1;
 	printf("%s unmount: %s after %d ms\n", status == B_OK ? "PASS" : "FAIL",
 		strerror(status), (int)((system_time() - start) / 1000));
