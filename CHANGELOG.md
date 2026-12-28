@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-28 - Vulkan: a picture is not lost when the window is busy (#6316)
+
+**Problem ([#6316](https://github.com/r5-operating-system/r5os/issues/6316)).** Without a shared GPU image the Vulkan window code copies a picture into a bitmap and shows it under the window's lock. When the window was busy for longer than one refresh, it dropped the picture and still returned `VK_SUCCESS`. A program that draws once, such as a paused film, then kept the old picture. This was read in the code and not seen on a screen.
+
+**What changed.** The picture waits, and a thread of the swapchain shows it when the window is free (`distro/mesa/wsi/r5_late_picture.h`). A newer picture takes its place. When both images are in use, an acquire gets the waiting one back, so a program never waits for its own window. The thread is made the first time that a window is busy. A shared picture no longer needs the window either: it goes to app_server without the wait for the retrace that one time. The window code now also checks that the view still exists before it touches it.
+
+**Limits.** The Mesa packages are not rebuilt and keep their version, so the installed drivers still have the old behaviour.
+
+**Tested on the host.** `scripts/test-r5-late-picture.cpp` runs the header with real threads and locks, with address, undefined behaviour and thread sanitizers: a program that draws once, newer pictures, two images that are both in use, the end of a swapchain with the window locked, a new swapchain, a window that goes away, a picture that is taken back at the moment that it would be shown, and 24 random runs. The first test fails with the old behaviour. `wsi_common_haiku.cpp` compiles for R5 in Lavapipe, RADV and ANV. **Not tested:** the drivers themselves, in R5 or on a graphics card.
+
 ## 2026-12-28 - Drawing - a clipping region is kept in a recorded picture (#5950)
 
 **Problem ([#5950](https://github.com/r5-operating-system/r5os/issues/5950)).** A region that a program sets with `BView::ConstrainClippingRegion()` while it records a `BPicture` did not get into the picture. When the picture was played, nothing was clipped. Haiku has the same fault.
