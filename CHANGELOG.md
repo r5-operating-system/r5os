@@ -25,7 +25,9 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - The compositor gives it no shadow.
 - `r5-effects-test tab` shows it next to an ordinary active window.
 
-**Tested.** The changed files compile for AMD64 without warnings. Not tested in R5 yet.
+**Tested** in R5 (build 115, QEMU, no GPU) with `r5-effects-test tab` and with TowerUp 1.5. The tab has the shape, the box, the font and the colors of the active window's tab in R5, R5 Modern and Classic (Haiku), light and dark, also when the theme changes while the program runs, and at 150 %. In Classic the yellow differs a little, because that theme gives every title its own tint. One click gives one message; the box does the same; a drag, a double click and the secondary button move nothing. The tab goes along when the window is moved, minimized, shown again, or its workspace is left. Not in Deskbar's list of windows. Ordinary windows move, open and close as before, and two of them stack.
+
+**Not tested.** With a GPU, with high contrast, and dragging another window onto the tab with the Option key: the panel with the tab goes away as soon as another program is active, so there was no way to do it. Found on the way, and older than this change: the tab of a stacked window turns black (#6327).
 
 ## 2026-12-28 - Restart: R5 recognises the OVMF of Linux distributions again
 

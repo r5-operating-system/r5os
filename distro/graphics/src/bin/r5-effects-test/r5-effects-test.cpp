@@ -343,6 +343,9 @@ public:
 
 	virtual bool QuitRequested()
 	{
+		// Without a message the program itself asks, because its time is over.
+		if (CurrentMessage() == NULL)
+			return true;
 		printf("r5-effects-test: B_QUIT_REQUESTED\n");
 		fflush(stdout);
 		return false;
