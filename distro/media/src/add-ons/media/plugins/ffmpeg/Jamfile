@@ -41,7 +41,9 @@ local sources =
 # SPDX-License-Identifier: MIT
 # SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 # The Vulkan headers of the Graphics Kit; FFmpeg's hwcontext_vulkan.h needs them.
-ObjectC++Flags DecodedPicture.cpp HardwareVideo.cpp :
+# (For every file: ObjectC++Flags does not reach the objects of a MultiArch
+# add-on.)
+SubDirC++Flags
 	-DVK_USE_PLATFORM_VIEW_RFIVE
 	-I$(HOME)/r5os/mesa-build/vulkan-headers-r5/install/include
 	;
