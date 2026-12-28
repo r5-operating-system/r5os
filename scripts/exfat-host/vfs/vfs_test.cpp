@@ -2183,6 +2183,7 @@ fill_folder(const Folder& folder)
 	int entries = size / 32;
 	const uint8 kUsed = 0x80;
 	// what is left, by looking at the disk
+	int sets = 0;
 	int free = 0;
 	for (int i = 0; i < entries; i++) {
 		off_t at;
@@ -2190,10 +2191,17 @@ fill_folder(const Folder& folder)
 			test_panic("a folder without blocks");
 		const uint8* block = (const uint8*)block_cache_get(NULL,
 			at / sBlockSize);
-		if ((block[at % sBlockSize] & kUsed) == 0)
+		if ((block[at % sBlockSize] & kUsed) != 0)
+			free = 0;
+		else if (free != 0 || (at + 32) % sBlockSize != 0)
 			free++;
+			// (no set starts with the last entry of a block)
+		if (free == 3) {
+			sets++;
+			free = 0;
+		}
 	}
-	for (; free >= 3; free -= 3, files++) {
+	for (; sets > 0; sets--, files++) {
 		check(folder.MakeFile("g" + std::to_string(1000 + files)) == B_OK,
 			"fill the rest");
 	}
@@ -3183,26 +3191,48 @@ count_used_entries(const Folder& folder, int* _end = NULL)
 }
 
 
+static uint8*
+entry_at(const Folder& folder, int index)
+{
+	off_t at;
+	if (folder.Private()->FindBlock((off_t)index * 32, at) != B_OK)
+		test_panic("a folder without blocks");
+	uint8* block = (uint8*)block_cache_get_writable(NULL, at / sBlockSize, -1);
+	block_cache_set_dirty(NULL, at / sBlockSize, true, -1);
+	return block + at % sBlockSize;
+}
+
+
 // A name is looked up while another thread changes the entry of the file.
 static void
 test_lookup_write_race()
 {
 	const std::string name(200, 'n');
+	// The first entry of the file, with the checksum, is the last one of a
+	// sector. R5 does not make those, but other systems do.
+	{
+		Folder root;
+		int end;
+		count_used_entries(root, &end);
+		while (end < 15) {
+			// a short name takes three entries, a longer one four
+			const bool longer = (15 - end) % 3 != 0;
+			check(root.MakeFile(std::string(longer ? 18 : 8, (char)('a' + end)))
+				== B_OK, "make a file before it");
+			end += longer ? 4 : 3;
+		}
+		count_used_entries(root, &end);
+		check(end == 15, "one entry is left in the sector");
+		check(root.MakeFile(name) == B_OK, "make the file");
+	}
+	remount();
 	Volume* volume = (Volume*)sVolume.private_volume;
 	Folder root;
-	// The first entry of the file, with the checksum, is the last one of a
-	// sector.
-	int end;
-	count_used_entries(root, &end);
-	while (end < 15) {
-		// a short name takes three entries, a longer one four
-		const bool longer = (15 - end) % 3 != 0;
-		check(root.MakeFile(std::string(longer ? 18 : 8, (char)('a' + end)))
-			== B_OK, "make a file before it");
-		end += longer ? 4 : 3;
-	}
-	count_used_entries(root, &end);
-	check(end == 15, "one entry is left in the sector");
+	check(entry_at(root, 15)[0] == 0x05 && entry_at(root, 16)[0] == 0x85,
+		"it begins in the next sector");
+	for (int i = 15; i < 31; i++)
+		memcpy(entry_at(root, i), entry_at(root, i + 1), 32);
+	entry_at(root, 31)[0] = 0x05;
 	File file(name.c_str(), O_RDWR | O_CREAT);
 	for (int step = 1; step <= 60; step++) {
 		bool found = false;

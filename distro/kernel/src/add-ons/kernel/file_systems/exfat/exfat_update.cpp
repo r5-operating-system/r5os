@@ -50,8 +50,6 @@ struct work {
 	uint8*			block;
 	bool			new_name;
 		// A set in two blocks is not written over the old one.
-	bool			may_move;
-		// The caller learns the new place of the set (see place_set()).
 };
 
 
@@ -130,7 +128,6 @@ work_open(exfat_store* store, exfat_disk* disk, work* out)
 	out->store = store;
 	out->disk = disk;
 	out->new_name = false;
-	out->may_move = false;
 	// Never on the stack: a kernel stack is small, and a disk that is an image
 	// file runs another file system on top of these frames.
 	out->block = (uint8*)malloc(disk->block_size);
@@ -1006,12 +1003,9 @@ static status_t
 shrink_allocation(work* job, exfat_node* parent, exfat_node* node,
 	uint64 dataLength, uint64 validLength, const exfat_time* now, bool stamp);
 
-/*!	Finds room for a set of \a need entries. Without \a grow, B_DEVICE_FULL says
-	that the folder has none.
-*/
 static status_t
 find_slot(work* job, exfat_node* parent, exfat_node* directory, uint32 need,
-	uint32 avoidIndex, uint32 avoidCount, bool grow, uint32* slot)
+	uint32 avoidIndex, uint32 avoidCount, uint32* slot)
 {
 	uint32 capacity = (uint32)(directory->data_length / 32);
 	uint32 index = 0;
@@ -1024,8 +1018,6 @@ find_slot(work* job, exfat_node* parent, exfat_node* directory, uint32 need,
 		if (type == 0) {
 			const uint32 skipped = ends_block(job->disk, index) ? 1 : 0;
 			if (capacity - index < need + skipped) {
-				if (!grow)
-					return B_DEVICE_FULL;
 				status = grow_directory(job, parent, directory);
 				if (status != B_OK)
 					return status;
@@ -1075,13 +1067,10 @@ find_slot(work* job, exfat_node* parent, exfat_node* directory, uint32 need,
 		}
 		index += entries;
 	}
-	if (!grow)
-		return B_DEVICE_FULL;
 	status_t status = grow_directory(job, parent, directory);
 	if (status != B_OK)
 		return status;
-	return find_slot(job, parent, directory, need, avoidIndex, avoidCount, grow,
-		slot);
+	return find_slot(job, parent, directory, need, avoidIndex, avoidCount, slot);
 }
 
 
@@ -1198,9 +1187,7 @@ place_set(work* job, exfat_node* parent, exfat_node* directory, uint32* index,
 	*relocated = false;
 	// Only for this set: a folder that has to grow for it is placed as always.
 	const bool newName = job->new_name;
-	const bool mayMove = job->may_move;
 	job->new_name = false;
-	job->may_move = false;
 	uint64 offset = (uint64)(*index) * 32;
 	if (oldEntries == entries && *index != ~(uint32)0
 		&& offset + entries * 32 <= directory->data_length) {
@@ -1212,12 +1199,9 @@ place_set(work* job, exfat_node* parent, exfat_node* directory, uint32* index,
 		}
 		// The disk could get one of the two blocks only, and with half of the
 		// new name the file is found under neither.
-		// The same goes for a set that starts at the end of a block (see
-		// ends_block()). Other systems make those. It gets another place, once.
-		if (!newName && (!mayMove || !ends_block(job->disk, *index)))
+		if (!newName)
 			return replace_set(job, directory, *index, bytes, entries);
 	}
-	const bool grow = newName || *index == ~(uint32)0 || entries > oldEntries;
 	uint32 avoidIndex = *index;
 	uint32 avoidCount = oldEntries;
 	if (*index == ~(uint32)0) {
@@ -1226,11 +1210,7 @@ place_set(work* job, exfat_node* parent, exfat_node* directory, uint32* index,
 	}
 	uint32 slot = 0;
 	status_t status = find_slot(job, parent, directory, entries, avoidIndex,
-		avoidCount, grow, &slot);
-	if (status == B_DEVICE_FULL && !grow) {
-		// The caller would not learn that the folder has grown.
-		return replace_set(job, directory, *index, bytes, entries);
-	}
+		avoidCount, &slot);
 	if (status != B_OK)
 		return status;
 	status = write_set(job, directory, slot, bytes, entries);
@@ -2358,7 +2338,6 @@ exfat_set_size(exfat_store* store, exfat_disk* disk, exfat_node* parent,
 	if (!node->is_dir && dataLength != oldData)
 		node->attributes = (uint16)(node->attributes | kAttrArchive);
 	uint32 timeWhich = stamp ? (EXFAT_TIME_MODIFY | EXFAT_TIME_ACCESS) : 0;
-	job.may_move = true;
 	if (!node->root && !node->detached)
 		status = write_node_entry(&job, parent, node, now, timeWhich, false,
 			NULL, 0);
@@ -2559,7 +2538,6 @@ shrink_allocation(work* job, exfat_node* parent, exfat_node* node,
 		node->flags = kFlagAlloc;
 	}
 	status_t status = B_OK;
-	job->may_move = true;
 	if (!node->root && !node->detached) {
 		status = write_node_entry(job, parent, node, now,
 			stamp ? (EXFAT_TIME_MODIFY | EXFAT_TIME_ACCESS) : 0, false, NULL, 0);
@@ -2883,7 +2861,6 @@ exfat_set_times(exfat_store* store, exfat_disk* disk, const exfat_node* parent,
 	if (status != B_OK)
 		return status;
 	status = mark_dirty(&job);
-	job.may_move = true;
 	if (status == B_OK) {
 		status = write_node_entry(&job, (exfat_node*)parent, node, time, which,
 			false, NULL, 0);

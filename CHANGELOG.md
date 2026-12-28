@@ -12,17 +12,15 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
-## 2026-12-28 - exFAT - a new size or time cannot lose the file
+## 2026-12-28 - exFAT - a new size or time cannot lose a new file
 
 **Problem ([#6215](https://github.com/r5-operating-system/r5os/issues/6215)).** On exFAT the name, size and place of a file are a set of entries with a checksum. The checksum is in the first entry, the size and the place are in the second. When the first entry was the last one of a block, a new size or time changed two blocks. The disk writes those in any order. With the stick pulled out in between, the checksum was wrong and the file could not be found any more.
 
-**What changed.** `find_slot()` no longer puts a set where its first two entries are in different blocks (`ends_block()`). What is behind those two only changes with the name, and a rename already gives such a set a new place (#6211). Other systems do make sets on such a place. At the first change of the size, the time or the attributes that set moves to a free place in the same folder: the new one goes to the disk before the old one is removed. This happens once per file. When the folder has no room it is written over the old one as before, so the folder does not grow for it.
+**What changed.** `find_slot()` no longer puts a set where its first two entries are in different blocks (`ends_block()`). What is behind those two only changes with the name, and a rename already gives such a set a new place (#6211). At most one entry of 32 bytes per block stays empty for this.
 
-When one call changes several times and a later one fails, `exfat_write_stat()` still takes over the new place of the entry.
+**Limits.** A file that another system put on such a place keeps the old risk until it gets another name. A first version moved those files at the next change. The review showed that a program that listed the folder at that moment could miss files or see one twice, so that part is out. #6215 stays open for it.
 
-**Limits.** In a full folder a file from another system keeps its place, and with it the old risk.
-
-**Tested.** `exfat_host` makes a folder with such a file, changes its size, and gives the disk each single block that was written, and all but that one. The file is found every time. The version before this change puts a new file on the wrong place in the same test. @@QEMU@@
+**Tested.** On the host. `exfat_host` changes the size of ten files in a folder of two blocks, and gives the disk each single block that was written, and all but that one. Every file is found every time; the version before this change loses one. The whole driver on a disk in memory (`vfs_test`), `driver_test` and `bounds_test` pass. `fsck.exfat` did not check the results this time. @@QEMU@@
 
 ## 2026-12-27 - ramfs - a write into shared memory is no longer lost
 

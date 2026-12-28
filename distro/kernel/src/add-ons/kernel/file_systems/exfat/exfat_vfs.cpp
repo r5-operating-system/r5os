@@ -1094,12 +1094,6 @@ exfat_write_stat(fs_volume* _volume, fs_vnode* _node, const struct stat* stat,
 				parent.held ? &parent.node : NULL, &node, EXFAT_TIME_CREATE,
 				&createTime);
 		note_disk(volume, status);
-		if (status != B_OK && inode->ID() != 1
-			&& node.entry_index != inode->Offset()) {
-			// One of the changes before the one that failed has moved the entry.
-			adopt(inode, &node, parent.held ? parent.inode
-				: volume->RootNode());
-		}
 		if (status == B_OK) {
 			// A copy sets the time on the open file, after the last write. The
 			// commit at close must not replace it with the current time.
