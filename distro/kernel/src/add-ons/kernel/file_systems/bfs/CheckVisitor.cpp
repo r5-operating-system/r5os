@@ -1136,7 +1136,8 @@ CheckVisitor::_HasEntryFor(Inode* folder, ino_t id)
 	char name[B_FILE_NAME_LENGTH];
 	uint16 length;
 	ino_t entryID;
-	while (iterator.GetNextEntry(name, &length, sizeof(name), &entryID)
+	CachedNode cached;
+	while (iterator.GetNextEntry(cached, name, &length, sizeof(name), &entryID)
 			== B_OK) {
 		if (entryID == id)
 			return true;
@@ -1985,7 +1986,9 @@ CheckVisitor::_OpenIndexChecks()
 	char name[B_FILE_NAME_LENGTH];
 	uint16 length;
 	ino_t id;
-	while (iterator.GetNextEntry(name, &length, sizeof(name), &id) == B_OK) {
+	CachedNode cached;
+	while (iterator.GetNextEntry(cached, name, &length, sizeof(name), &id)
+			== B_OK) {
 		if (!strcmp(name, ".") || !strcmp(name, ".."))
 			continue;
 
@@ -2229,7 +2232,7 @@ r5_open_index_inode(Volume* volume, ino_t id, const char* name, Inode** _inode)
 		| S_LONG_LONG_INDEX | S_ULONG_LONG_INDEX | S_FLOAT_INDEX
 		| S_DOUBLE_INDEX);
 	const off_t size = node->data.Size();
-	if (node->InitCheck(volume) != B_OK
+	if (node->InitCheck(volume, id) != B_OK
 		|| volume->ToBlock(node->inode_num) != id || !is_index(node->Mode())
 		|| type == 0 || (type & (type - 1)) != 0
 		|| size < 2 * BPLUSTREE_NODE_SIZE || size % BPLUSTREE_NODE_SIZE != 0) {
@@ -2384,8 +2387,13 @@ CheckVisitor::_CheckIndexEntries(index_check* check, Inode* indexInode,
 
 		while (true) {
 			uint16 length;
-			status_t status = iterator.GetNextEntry(key, &length, sizeof(key),
-				&id, &duplicate);
+			status_t status;
+			{
+				// (not kept: the index can be repaired below)
+				CachedNode cached;
+				status = iterator.GetNextEntry(cached, key, &length,
+					sizeof(key), &id, &duplicate);
+			}
 			if (status == B_ENTRY_NOT_FOUND)
 				break;
 			if (status != B_OK) {
