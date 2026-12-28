@@ -28,6 +28,8 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - `scripts/publish-release.py` checks the list with the same code before it signs it. `scripts/test-update-requirements.sh` runs that code on the build computer.
 - **No update from Alpha 1** (owner, 28 Dec 2026): people install the newest version. Alpha 1 looks for updates at `https://r5-operating-system.github.io/r5os/channel.json`. From now on the channel is in `/r5os/updates/`, and `scripts/update-site.py` puts nothing at the old place, so Alpha 1 is never offered an update that its service cannot install.
 
+**Tested.** On the build computer: the rules, and the real list of 127 packages (complete with `llvm23_runtime`, refused without it). In QEMU with OVMF and a local test channel, on an image with Mesa 25.3.6 and LLVM 21 as in Alpha 1: an update with Mesa 26 but without LLVM 23 was refused and changed nothing; the complete one brought LLVM 23 along; after the restart GLTeapot ran and `vulkaninfo` named llvmpipe with LLVM 23.1.6; the recovery partition got the four packages; after LLVM 21 was uninstalled, going back brought it back with Mesa 25.3.6. One of the two restarts hung in QEMU's firmware, a fault of its own (#6308). Not tested: `since`, which only a product channel has; the change for the "Install and restart" click; a real release.
+
 **Limits.** An installed program that is not part of the update and needs something the update takes away is not looked at, as before.
 
 ## 2026-12-28 - FAT - no more lost files and hangs when files are saved and renamed
