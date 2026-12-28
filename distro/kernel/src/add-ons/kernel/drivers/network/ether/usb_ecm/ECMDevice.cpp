@@ -3,10 +3,13 @@
 	Copyright (C) 2008 Michael Lotz <mmlr@mlotz.ch>
 	Distributed under the terms of the MIT license.
 */
-#include <ether_driver.h>
-#include <net/if_media.h>
+
 #include <string.h>
 #include <stdlib.h>
+
+#include <ether_driver.h>
+#include <net/if_media.h>
+#include <kernel.h>
 
 #include "ECMDevice.h"
 #include "Driver.h"
@@ -317,11 +320,7 @@ ECMDevice::Control(uint32 op, void *buffer, size_t length)
 		// both; a plain load or store faults on a user page under SMAP.
 		// SPDX-SnippetEnd
 		case ETHER_GETADDR:
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
 			return user_memcpy(buffer, &fMACAddress, sizeof(fMACAddress));
-			// SPDX-SnippetEnd
 
 		case ETHER_GETFRAMESIZE:
 		// SPDX-SnippetBegin
@@ -340,13 +339,12 @@ ECMDevice::Control(uint32 op, void *buffer, size_t length)
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
 		{
-			sem_id semaphore;
-			if (length < sizeof(semaphore))
+			if (length < sizeof(sem_id))
 				return B_BAD_VALUE;
-			if (user_memcpy(&semaphore, buffer, sizeof(semaphore)) != B_OK)
-				return B_BAD_ADDRESS;
-			fLinkStateChangeSem = semaphore;
 		// SPDX-SnippetEnd
+			if (IS_USER_ADDRESS(buffer))
+				return B_NOT_ALLOWED;
+			fLinkStateChangeSem = *(sem_id *)buffer;
 			return B_OK;
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -359,7 +357,7 @@ ECMDevice::Control(uint32 op, void *buffer, size_t length)
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
-			ether_link_state state;
+			ether_link_state state = {};
 			if (length < sizeof(state))
 				return B_BAD_VALUE;
 			state.media = IFM_ETHER | IFM_FULL_DUPLEX

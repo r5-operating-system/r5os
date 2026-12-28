@@ -2,11 +2,13 @@
  * Stefano Ceccherini <stefano.ceccherini@gmail.com>. All rights reserved.
  * This file is released under the MIT license
  */
+
 #include <KernelExport.h>
 #include <Errors.h>
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
+#include <kernel.h>
 
 #include <net/if_media.h>
 
@@ -294,6 +296,9 @@ wb840_control (void* cookie, uint32 op, void* arg, size_t len)
 			// SPDX-SnippetEnd
 
 		case ETHER_NONBLOCK:
+			if (IS_USER_ADDRESS(arg))
+				return B_NOT_ALLOWED;
+
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT

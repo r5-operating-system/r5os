@@ -14,6 +14,8 @@
 #include "DavicomDevice.h"
 
 #include <stdio.h>
+#include <kernel.h>
+
 #include <net/if_media.h>
 
 #include "Driver.h"
@@ -409,11 +411,7 @@ DavicomDevice::Control(uint32 op, void *buffer, size_t length)
 		// The flags keep the old one-byte read, as before.
 		// SPDX-SnippetEnd
 		case ETHER_GETADDR:
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
 			return user_memcpy(buffer, &fMACAddress, sizeof(fMACAddress));
-			// SPDX-SnippetEnd
 
 		case ETHER_GETFRAMESIZE:
 		// SPDX-SnippetBegin
@@ -428,6 +426,9 @@ DavicomDevice::Control(uint32 op, void *buffer, size_t length)
 		// SPDX-SnippetEnd
 
 		case ETHER_NONBLOCK:
+			if (IS_USER_ADDRESS(buffer))
+				return B_NOT_ALLOWED;
+
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
@@ -452,6 +453,9 @@ DavicomDevice::Control(uint32 op, void *buffer, size_t length)
 		// SPDX-SnippetEnd
 
 		case ETHER_SETPROMISC:
+			if (IS_USER_ADDRESS(buffer))
+				return B_NOT_ALLOWED;
+
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
@@ -478,12 +482,12 @@ DavicomDevice::Control(uint32 op, void *buffer, size_t length)
 		{
 			TRACE("%s\n", op == ETHER_ADDMULTI
 				? "ETHER_ADDMULTI" : "ETHER_REMMULTI");
-			ether_address_t group;
-			if (length < sizeof(group))
+			if (length < sizeof(ether_address_t))
 				return B_BAD_VALUE;
-			if (user_memcpy(&group, buffer, sizeof(group)) != B_OK)
-				return B_BAD_ADDRESS;
-			return _ModifyMulticastTable(op == ETHER_ADDMULTI, &group);
+			if (IS_USER_ADDRESS(buffer))
+				return B_NOT_ALLOWED;
+			return _ModifyMulticastTable(op == ETHER_ADDMULTI,
+				(ether_address_t*)buffer);
 		}
 		// SPDX-SnippetEnd
 
@@ -492,13 +496,13 @@ DavicomDevice::Control(uint32 op, void *buffer, size_t length)
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
 		{
-			sem_id semaphore;
-			if (length < sizeof(semaphore))
+			if (length < sizeof(sem_id))
 				return B_BAD_VALUE;
-			if (user_memcpy(&semaphore, buffer, sizeof(semaphore)) != B_OK)
-				return B_BAD_ADDRESS;
-			fLinkStateChangeSem = semaphore;
 		// SPDX-SnippetEnd
+			if (IS_USER_ADDRESS(buffer))
+				return B_NOT_ALLOWED;
+
+			fLinkStateChangeSem = *(sem_id *)buffer;
 			return B_OK;
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors

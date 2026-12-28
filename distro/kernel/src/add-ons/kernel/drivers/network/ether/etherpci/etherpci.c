@@ -12,6 +12,7 @@
 #include <KernelExport.h>
 #include <Drivers.h>
 #include <PCI.h>
+#include <kernel.h>
 
 #include <stdlib.h>
 #include <stdio.h>
@@ -1711,15 +1712,12 @@ control_hook(void *_data, uint32 msg, void *buf, size_t len)
 				return B_ERROR;
 
 			ETHER_DEBUG(FUNCTION, data->debug, kDevName ": control: GET_ADDR \n");
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
-			// The buffer is a user address when a program calls the ioctl;
-			// user_memcpy() also takes the kernel address the stack passes.
 			return user_memcpy(buf, &data->myaddr, sizeof(data->myaddr));
-			// SPDX-SnippetEnd
 
 		case ETHER_NONBLOCK:
+			if (IS_USER_ADDRESS(buf))
+				return B_NOT_ALLOWED;
+
 			if (data == NULL)
 				return B_ERROR;
 
@@ -1736,6 +1734,9 @@ control_hook(void *_data, uint32 msg, void *buf, size_t len)
 			return B_OK;
 
 		case ETHER_ADDMULTI:
+			if (IS_USER_ADDRESS(buf))
+				return B_NOT_ALLOWED;
+
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT

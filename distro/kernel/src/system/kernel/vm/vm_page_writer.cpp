@@ -997,6 +997,12 @@ ModifiedPageQueue::_PageWriter()
 			// (But first see how the last run ended: programs may wait for it,
 			// and it may have written something.)
 			finishPendingRun();
+			// SPDX-SnippetEnd
+			if (!IsOverQuota())
+				sUnderQuotaCondition.NotifyAll();
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			if (pagesSinceLastSuccessfulWrite > 0)
 				snooze(500000);
 			// SPDX-SnippetEnd
@@ -1080,6 +1086,12 @@ ModifiedPageQueue::_PageWriter()
 			if (page->busy || page->State() != PAGE_STATE_MODIFIED)
 				continue;
 
+			ModifiedPageQueue* pageQueue = cache->ModifiedQueue();
+			if (pageQueue == NULL)
+				pageQueue = vm_page_default_modified_queue();
+			if (pageQueue != this)
+				continue;
+
 			DEBUG_PAGE_ACCESS_START(page);
 
 			// Don't write back wired (locked) pages.
@@ -1110,10 +1122,12 @@ ModifiedPageQueue::_PageWriter()
 
 			// We need our own reference to the store, as it might currently be
 			// destroyed.
-			if (cache->AcquireUnreferencedStoreRef() != B_OK) {
+			status_t status = cache->AcquireUnreferencedStoreRef();
+			if (status != B_OK) {
 				DEBUG_PAGE_ACCESS_END(page);
 				cacheLocker.Unlock();
-				thread_yield();
+				if (status == B_BUSY)
+					thread_yield();
 				continue;
 			}
 

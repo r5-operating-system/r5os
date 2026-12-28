@@ -404,8 +404,12 @@ read_pages_and_clear_partial(file_cache_ref* ref, off_t offset,
 
 	generic_size_t bytesEnd = *_numBytes;
 
-	if (offset + (off_t)bytesEnd > ref->cache->virtual_end)
-		bytesEnd = ref->cache->virtual_end - offset;
+	// The cache could've been resized during the read.
+	const generic_size_t cacheSize = ref->cache->virtual_end;
+	if (offset >= (off_t)cacheSize)
+		bytesEnd = 0;
+	else if ((offset + bytesEnd) > cacheSize)
+		bytesEnd = cacheSize - offset;
 
 	if (status == B_OK && bytesEnd < bytesUntouched) {
 		// Clear out any leftovers that were not touched by the above read.
@@ -621,6 +625,9 @@ write_to_cache(file_cache_ref* ref, off_t offset,
 
 		status = vfs_read_pages(ref->vnode, NULL, offset, &readVec, 1,
 			B_PHYSICAL_IO_REQUEST, &bytesRead);
+
+		if (status == B_OK && bytesRead < B_PAGE_SIZE)
+			vm_memset_physical(vecs[0].base + bytesRead, 0, B_PAGE_SIZE - bytesRead);
 	}
 
 	size_t lastPageOffset = (pageOffset + bufferSize) % B_PAGE_SIZE;
@@ -862,8 +869,14 @@ do_cache_io(void* _cacheRef, off_t offset, addr_t buffer,
 
 	auto partial = [&](status_t error) -> status_t {
 		if (lastOffset > startOffset) {
-			// don't return the error, but treat this as a partial read/write
 			*_size = lastOffset - startOffset;
+
+			if (error == B_BUSY || error == B_BAD_ADDRESS) {
+				// cache_io may be able to retry after locking
+				return error;
+			}
+
+			// don't return the error, but treat this as a partial read/write
 			return B_OK;
 		}
 
@@ -1182,6 +1195,8 @@ cache_io(void* ref, off_t offset, addr_t buffer,
 		const uint32 lockFlags = doWrite ? 0 : B_READ_DEVICE;
 		const size_t lockSize = retrySize;
 		status = lock_memory((void*)retryBuffer, lockSize, lockFlags);
+		if (status == B_PERMISSION_DENIED)
+			status = B_BAD_ADDRESS;
 
 		if (status == B_OK) {
 			thread_get_current_thread()->page_fault_waits_allowed--;
@@ -1191,13 +1206,11 @@ cache_io(void* ref, off_t offset, addr_t buffer,
 			unlock_memory((void*)retryBuffer, lockSize, lockFlags);
 		}
 
-		if (status != B_OK) {
-			if (*_size != 0)
-				return B_OK;
-			return status;
-		}
+		if (status == B_OK || retrySize != lockSize)
+			*_size += retrySize;
 
-		*_size += retrySize;
+		if (status != B_OK && *_size != 0)
+			return B_OK;
 	}
 
 	return status;

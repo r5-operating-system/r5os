@@ -273,7 +273,7 @@ virtual	status_t						InitCheck();
 
 virtual	Device *						AllocateDevice(Hub *parent,
 											int8 hubAddress, uint8 hubPort,
-											usb_speed speed);
+											uint8 devicePort, usb_speed speed);
 virtual void							FreeDevice(Device *device);
 
 virtual	status_t						Start();
@@ -648,7 +648,7 @@ public:
 										Device(Object *parent, int8 hubAddress,
 											uint8 hubPort,
 											usb_device_descriptor &desc,
-											int8 deviceAddress,
+											int8 deviceAddress, uint8 devicePort,
 											usb_speed speed, uint8 depth,
 											void *controllerCookie = NULL);
 virtual									~Device();
@@ -672,6 +672,8 @@ virtual	status_t						GetDescriptor(uint8 descriptorType,
 
 		int8							DeviceAddress() const
 											{ return fDeviceAddress; }
+		int8							DevicePort() const
+											{ return fDevicePort; }
 		const usb_device_descriptor *	DeviceDescriptor() const;
 		usb_speed						Speed() const { return fSpeed; }
 		uint8							Depth() const { return fDepth; }
@@ -757,6 +759,7 @@ private:
 		usb_configuration_info *		fCurrentConfiguration;
 		usb_speed						fSpeed;
 		int8							fDeviceAddress;
+		uint8							fDevicePort;
 		int8							fHubAddress;
 		uint8							fHubPort;
 		ControlPipe *					fDefaultPipe;
@@ -783,7 +786,7 @@ public:
 										Hub(Object *parent, int8 hubAddress,
 											uint8 hubPort,
 											usb_device_descriptor &desc,
-											int8 deviceAddress,
+											int8 deviceAddress, uint8 devicePort,
 											usb_speed speed, uint8 depth,
 											void *controllerCookie = NULL);
 virtual									~Hub();
@@ -806,8 +809,6 @@ virtual	status_t						GetDescriptor(uint8 descriptorType,
 		// SPDX-SnippetCopyrightText: 2026 jmgasper
 		// SPDX-License-Identifier: MIT
 		uint8							PortOf(const Device* child) const;
-		uint8							EnumeratingPort() const
-											{ return fEnumeratingPort; }
 		// SPDX-SnippetEnd
 
 		// SPDX-SnippetBegin
@@ -876,8 +877,6 @@ private:
 		// SPDX-License-Identifier: MIT
 		bigtime_t						fNextWarmReset[USB_MAX_PORT_COUNT];
 		uint8							fWarmResets[USB_MAX_PORT_COUNT];
-		// the port (1-based) whose device AllocateDevice() is setting up
-		uint8							fEnumeratingPort;
 		uint8							fPlatformResets[USB_MAX_PORT_COUNT];
 		// SPDX-SnippetEnd
 		// SPDX-SnippetBegin

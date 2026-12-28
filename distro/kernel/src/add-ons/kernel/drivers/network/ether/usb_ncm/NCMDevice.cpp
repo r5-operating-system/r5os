@@ -3,13 +3,16 @@
 	Copyright (C) 2022 Adrien Destugues <pulkomandy@pulkomandy.tk>
 	Distributed under the terms of the MIT license.
 */
+
 #include "NCMDevice.h"
+
+#include <stdlib.h>
+#include <string.h>
 
 #include <ether_driver.h>
 #include <net/if_media.h>
 #include <sys/sockio.h>
-#include <stdlib.h>
-#include <string.h>
+#include <kernel.h>
 
 #include "Driver.h"
 
@@ -471,11 +474,7 @@ NCMDevice::Control(uint32 op, void *buffer, size_t length)
 		// both; a plain load or store faults on a user page under SMAP.
 		// SPDX-SnippetEnd
 		case ETHER_GETADDR:
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
 			return user_memcpy(buffer, &fMACAddress, sizeof(fMACAddress));
-			// SPDX-SnippetEnd
 
 		case ETHER_GETFRAMESIZE:
 		// SPDX-SnippetBegin
@@ -494,13 +493,12 @@ NCMDevice::Control(uint32 op, void *buffer, size_t length)
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
 		{
-			sem_id semaphore;
-			if (length < sizeof(semaphore))
+			if (length < sizeof(sem_id))
 				return B_BAD_VALUE;
-			if (user_memcpy(&semaphore, buffer, sizeof(semaphore)) != B_OK)
-				return B_BAD_ADDRESS;
-			fLinkStateChangeSem = semaphore;
 		// SPDX-SnippetEnd
+			if (IS_USER_ADDRESS(buffer))
+				return B_NOT_ALLOWED;
+			fLinkStateChangeSem = *(sem_id *)buffer;
 			return B_OK;
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -510,28 +508,20 @@ NCMDevice::Control(uint32 op, void *buffer, size_t length)
 
 		case ETHER_GET_LINK_STATE:
 		{
+			ether_link_state state = {};
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
-			ether_link_state state;
 			if (length < sizeof(state))
 				return B_BAD_VALUE;
 			// SPDX-SnippetEnd
 			// FIXME get media duplex state from OID_GEN_LINK_STATE if supported
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
 			state.media = IFM_ETHER | IFM_FULL_DUPLEX;
-			// SPDX-SnippetEnd
 			if (fMediaConnectState != MEDIA_STATE_DISCONNECTED)
-				// SPDX-SnippetBegin
-				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-				// SPDX-License-Identifier: MIT
 				state.media |= IFM_ACTIVE;
 			state.quality = 1000;
 			state.speed = fDownstreamSpeed * 100;
-			return user_memcpy(buffer, &state, sizeof(state));
-				// SPDX-SnippetEnd
+			return user_memcpy(buffer, &state, sizeof(ether_link_state));
 		}
 
 		case ETHER_SEND_NET_BUFFER:
