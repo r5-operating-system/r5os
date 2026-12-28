@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-28 - USB network adapters - an adapter that stalls no longer holds up its controller
+
+**Problem ([#6194](https://github.com/r5-operating-system/r5os/issues/6194)).** The drivers `usb_ecm`, `usb_ncm` and `usb_rndis` get notifications from the adapter, such as "the cable is in". When one ended with a stall, the driver cleared the stall with `clear_feature()` in the callback, and that waits for the answer. The callback runs on the thread that has to finish that same request. So nothing else on that controller was finished until the request timed out, five seconds later. Found by reading.
+
+**Change.** The callback sends the request with `queue_request()` and goes on. The next notification is queued when the answer is there. When the adapter refuses, notifications stop, with a line in the log, because another try would stall again at once. `_StopNotifications()` waits for a request that is still out when the adapter is closed or removed, and cancels it after five seconds. The RNDIS driver also stops its notifications now when opening the adapter fails.
+
+The number of the first packet after a stall (the data toggle) has to start at 0. Only `clear_feature()` took care of that. `Transfer::Finished()` does it now at the stall itself, which also helps `usb_hid`, that clears a stall in the same way.
+
+**Tested.** On the host. New: `scripts/test-usb-net.sh` runs the real files of the three drivers against a stand-in for the USB stack: a stall, a refusal, a request that cannot be sent, and an adapter that is removed while its answer is still out or never comes. `scripts/test-usb-stack.sh` has a new test for the packet number, which fails without the change, and `scripts/test-usb-fragments.sh` passes. Not tested with a real adapter that stalls; none is known.
+
 ## 2026-12-28 - Host tests - the tests side by side no longer hang
 
 **Problem.** One run on GitHub stood still for ten minutes and was stopped (#6278). One BFS test of 107 never gave an answer, and only Python was still running. Since #6282 a `multiprocessing.Pool` starts a process for each test. It does so from a thread of its own, while the main thread prints. A lock that is held at that moment stays locked in the new process. In a small program with the same calls the first new process hung.
