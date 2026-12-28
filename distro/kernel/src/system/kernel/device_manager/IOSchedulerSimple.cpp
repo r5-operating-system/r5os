@@ -336,12 +336,7 @@ IOSchedulerSimple::AbortRequest(IORequest* request, status_t status)
 {
 	ASSERT_LOCKED_MUTEX(&fLock);
 
-	if (status >= B_OK)
-		status = B_ERROR;
-
-	request->SetTransferredBytes(true, request->TransferredBytes());
-	if (request->Status() == 1)
-		request->SetStatus(status);
+	request->Abort(status);
 }
 // SPDX-SnippetEnd
 

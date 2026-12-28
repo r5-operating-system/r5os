@@ -24,7 +24,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 **What changed.**
 
 - BFS: only a write at the start replaces an attribute, as `fs_write_attr()` says. Every other write keeps the rest, also when the attribute moves to a file of its own. Such a move is now reported as a change, not as a new attribute. From air/OS `73e2afb`. R5 adds that a short write during the move is an error.
-- Disks: the request fails with the error. When some of its operations are still running, the last of them finishes it. From RenkuOS' draft #2178, which was closed there and not merged; R5 already gave the DMA buffer back after such an error.
+- Disks: the request fails with the error. When some of its operations are still running, the last of them finishes it. From RenkuOS' draft #2178, which was closed there and not merged. It did not compile: the scheduler may not set the status of a request. R5 has `IORequest::Abort()` for that, which takes the lock of the request. R5 already gave the DMA buffer back after such an error.
 - `swap_data()` swaps whole values and leaves the remaining bytes alone. From RenkuOS `1ec0488e86`.
 - `MessageAdapter::Unflatten()` empties the message on every error. From RenkuOS `fab766631d`.
 
