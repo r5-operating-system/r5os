@@ -209,6 +209,11 @@ if [ -d build-radv ] && [ "$(cat "$stamp" 2>/dev/null)" != "$want" ]; then
 	echo "haiku-cross.txt or native.ini changed: build-radv is made again"
 	rm -rf build-radv
 fi
+# Video decoding (docs/design/VIDEO-DECODE.md): the free formats, which is
+# Mesa's default, and the decoders of H.264 and H.265 (the owner's choice,
+# 27 Dec 2026). No encoder of those two and no VC-1. The driver only offers a
+# format when the kernel driver has a video engine that runs.
+VIDEO_CODECS=all_free,h264dec,h265dec
 setup="python3 /home/nickr/r5os/mesa-build/meson-1.7.0/meson.py setup build-radv"
 if [ -f build-radv/build.ninja ]; then
 	setup="$setup --reconfigure"
@@ -219,6 +224,7 @@ $setup \
 	-Degl=enabled -Dglvnd=enabled -Dglx=disabled -Dplatforms=haiku \
 	-Dgallium-rusticl=false -Dgallium-drivers=llvmpipe,zink \
 	-Dvulkan-drivers=amd,intel,swrast -Dmesa-clc=system -Dllvm=enabled \
+	-Dvideo-codecs=$VIDEO_CODECS \
 	-Dprefix=/home/nickr/r5os/mesa-build/sysroot -Dlibdir=lib \
 	-Dbuildtype=release -Db_ndebug=true
 # An existing build directory keeps its old c_args. Put the platform
@@ -230,6 +236,7 @@ python3 /home/nickr/r5os/mesa-build/meson-1.7.0/meson.py setup --reconfigure bui
 	-Degl=enabled -Dglvnd=enabled -Dglx=disabled -Dplatforms=haiku \
 	-Dgallium-rusticl=false -Dgallium-drivers=llvmpipe,zink \
 	-Dvulkan-drivers=amd,intel,swrast -Dmesa-clc=system -Dllvm=enabled \
+	-Dvideo-codecs=$VIDEO_CODECS \
 	-Dprefix=/home/nickr/r5os/mesa-build/sysroot -Dlibdir=lib \
 	-Dbuildtype=release -Db_ndebug=true
 echo "$want" > "$stamp"

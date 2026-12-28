@@ -1095,26 +1095,37 @@ Volume::MarkDamagedIndices()
 	if (IsReadOnly() || !HasDamagedIndex())
 		return;
 
-	Stack<ino_t> ids;
+	// Memory is allocated without the lock, as in AddIndexRetry().
+	int32 count = 0;
 	{
 		MutexLocker _(fDamagedIndicesLock);
 		for (damaged_index* index = fDamagedIndices; index != NULL;
 				index = index->next) {
+			count++;
+		}
+	}
+	ino_t* ids = new(std::nothrow) ino_t[count];
+	if (ids == NULL)
+		return;
+	int32 found = 0;
+	{
+		MutexLocker _(fDamagedIndicesLock);
+		// (one that was added meanwhile is for the next time)
+		for (damaged_index* index = fDamagedIndices;
+				index != NULL && found < count; index = index->next) {
 			if (index->nextTry == INT64_MAX)
 				continue;
-			// (without memory for all of them, the others are for the next time)
-			if (ids.Push(index->id) != B_OK)
-				break;
+			ids[found++] = index->id;
 			if (!index->cannotBeOpened)
 				index->nextTry = 0;
 		}
 	}
 
-	ino_t id;
-	while (ids.Pop(&id)) {
+	while (found > 0) {
+		const ino_t id = ids[--found];
 		Transaction transaction(this, id);
 		if (!transaction.IsStarted())
-			return;
+			break;
 		// (checkfs can have made it again by now)
 		if (!IsDamagedIndex(id))
 			continue;
@@ -1135,6 +1146,7 @@ Volume::MarkDamagedIndices()
 		if (status != B_OK)
 			_NotMarked(id, status);
 	}
+	delete[] ids;
 }
 
 
