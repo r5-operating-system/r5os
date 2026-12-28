@@ -20,6 +20,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Limits:** A design only. No code, no stick, nothing sent or published.
 - **Tested:** Nothing to run. The counts come from the source and from the recording.
 - **Compared:** R5's own drivers with Linux's MIT files (`docs/design/GPU-DRIVER-CHOICE.md`). OpenBSD ships AMD's and Intel's drivers without a GPL file, and air/OS has a layer for this kernel under MIT. The advice is a proof on the two test computers first. No choice is made. Counted by a script; nothing was built.
+- **Designed:** `docs/design/GPU-LINUX-CORE.md`, how a Linux graphics core can sit inside an R5 driver with nothing of Linux visible outside. By the source, Intel's can leave the screen to `intel_extreme`. For new AMD cards the screen code belongs with the core. app_server recognises a card by the driver's name; that has to become the vendor. Read only, waiting for an outside review.
 
 ## 2026-12-28 - Policy check - Haiku's own commits and lines pass in an upstream merge (#6329)
 

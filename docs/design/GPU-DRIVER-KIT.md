@@ -278,7 +278,7 @@ Arch or Debian is decided in step R1. Arch is what all recordings used, and its 
 
 ## Own drivers or Linux's (decision 7)
 
-The comparison is in `docs/design/GPU-DRIVER-CHOICE.md`. Its advice: Linux's MIT files for cards that R5 has no driver for, R5's own drivers where they work, and first a proof on the two test computers. The owner has not chosen yet.
+The comparison is in `docs/design/GPU-DRIVER-CHOICE.md`. Its advice: Linux's MIT files for cards that R5 has no driver for, R5's own drivers where they work, and first a proof on the two test computers. The technical design is `docs/design/GPU-LINUX-CORE.md`. The owner has not chosen yet.
 
 If that way is chosen, the R5 test stick (T1) and the conformance tool (K3) move forward, import and replay (B1) wait, and the contracts and the template (K1, K2) are for outside authors only. Until then the steps below assume R5's own drivers.
 

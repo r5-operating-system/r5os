@@ -66,10 +66,9 @@ Letting an AI rewrite a GPL file in other words does not make it free. It is sti
 
 ## What changes in R5
 
-- **Programs notice nothing, if the R5 DRM library does its work.** Mesa already goes through it. For R5's drivers it translates Linux's calls to R5's; for a Linux driver it hands them on.
+- **Programs notice nothing, if the R5 DRM library does its work.** Mesa already goes through it. It translates Linux's calls to R5's. The new driver answers R5's calls too, so nothing of Linux is visible outside it (owner, 28 Dec 2026).
 - **It does not fit behind `r5_gpu_backend.h`.** That interface leaves memory, address spaces and fences to R5's core, and Linux's drivers do all of that themselves. The driver gets its own device under `/dev/gpu`.
-- **A few parts call the R5 interface directly:** the compositor and its shared buffers, the GPU copy, the sensors, two Mesa patches and the test programs. Either they go through the library, or the new driver answers those calls. This is the largest unknown on R5's side.
-- **The screen.** Linux's drivers drive the screen in the kernel. R5 does that beside app_server. air/OS wrote an accelerant for it. Both cannot hold the same card.
+- **The parts that call the R5 interface directly, and the screen,** are worked out in `docs/design/GPU-LINUX-CORE.md`: on Intel `intel_extreme` keeps the screen; for new AMD cards the screen code belongs inside the driver, behind R5's own display interface.
 - **One driver per card.** R5's own drivers keep the cards they have; a Linux driver takes only cards that R5's do not.
 - **The rules change.** `docs/GPU-ARCHITECTURE.md`, decision 4, and `AGENTS.md` say that Linux's drivers are not ported. Only the owner can change that.
 
@@ -106,13 +105,11 @@ The two test computers have cards that both R5's drivers and Linux's know. So B 
 | L4 | `amdgpu` the same way, on the AMD test computer | 2 to 4 |
 | L5 | The first card from outside, by a volunteer with the test stick | 1 |
 
-Intel goes first because its driver has less than half the code of AMD's. L1 and L2 show whether it really builds without GPL, before anyone starts a computer. If L2 or L3 fails, R5 still has its own drivers, and the kit goes on as designed.
+`GPU-LINUX-CORE.md`, section 12, has the steps in detail and replaces this table. Intel goes first because its driver has less than half the code of AMD's. L1 and L2 show whether it really builds without GPL, before anyone starts a computer. If L2 or L3 fails, R5 still has its own drivers, and the kit goes on as designed.
 
 These numbers are guesses: nobody here has built this. The layer is the largest uncertainty.
 
 ## Not established
 
 - Whether the free replacements are complete enough for Linux 6.18. OpenBSD follows Linux closely, FreeBSD's layer was not compared by version.
-- Whether `i915` can leave the screen alone, so that only drawing is tested at first.
-- How the calls that go to the R5 interface directly are best answered.
 - The files without a licence text in OpenBSD that are not empty, among them AMD's `dcn_4_1_0_sh_mask.h`.
