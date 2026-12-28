@@ -1353,7 +1353,12 @@ slist_insert_buf(vnode* deviceNode, size_t size)
 	if (newBuf == NULL)
 		return B_NO_MEMORY;
 	if (size != 0) {
-		newBuf->b_data = reinterpret_cast<caddr_t>(calloc(size, sizeof(char)));
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// twice the size, as in allocate_data()
+		newBuf->b_data = reinterpret_cast<caddr_t>(calloc(size, 2));
+		// SPDX-SnippetEnd
 		if (newBuf->b_data == NULL) {
 			free(newBuf);
 			return B_NO_MEMORY;
