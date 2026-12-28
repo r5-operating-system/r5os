@@ -109,11 +109,22 @@ kvfree(const void* pointer)
 }
 
 
+void*
+kmemdup(const void* from, size_t size, gfp_t flags)
+{
+	void* to = kmalloc(size, flags);
+
+	if (to != NULL)
+		memcpy(to, from, size);
+	return to;
+}
+
+
 struct kmem_cache*
 kmem_cache_create(const char* name, unsigned int size, unsigned int align,
 	unsigned int flags, void (*construct)(void*))
 {
-	struct kmem_cache* cache = kzalloc_obj(*cache);
+	struct kmem_cache* cache = kzalloc(sizeof(struct kmem_cache), GFP_KERNEL);
 
 	if (cache == NULL)
 		return NULL;
@@ -483,6 +494,7 @@ vfree(const void* pointer)
 		return;
 	mutex_lock(&sMappingsLock);
 	list_for_each_entry(mapping, &sMappings, link) {
+		// cppcheck-suppress uninitvar ; the loop sets "mapping"
 		if (mapping->address == pointer) {
 			found = mapping;
 			list_del(&found->link);
@@ -508,7 +520,7 @@ static DECLARE_RWSEM(sShrinkersLock);
 struct shrinker*
 shrinker_alloc(unsigned int flags, const char* name, ...)
 {
-	struct shrinker* shrinker = kzalloc_obj(*shrinker);
+	struct shrinker* shrinker = kzalloc(sizeof(struct shrinker), GFP_KERNEL);
 
 	if (shrinker != NULL) {
 		shrinker->seeks = DEFAULT_SEEKS;

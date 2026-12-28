@@ -64,6 +64,7 @@ void kvfree(const void* pointer);
 bool is_vmalloc_addr(const void* pointer);
 
 #define kzalloc(size, flags)	kmalloc(size, (flags) | __GFP_ZERO)
+void* kmemdup(const void* from, size_t size, gfp_t flags);
 #define kmalloc_array(count, size, flags)	kmalloc(size_mul(count, size), flags)
 #define kcalloc(count, size, flags) \
 	kmalloc(size_mul(count, size), (flags) | __GFP_ZERO)
@@ -289,6 +290,14 @@ static inline struct page*
 virt_to_page(const void* address)
 {
 	return pfn_to_page(PHYS_PFN((const char*)address - lx_physical_map));
+}
+
+
+/* only for memory that a card may use: of the allocator, not of vmalloc() */
+static inline phys_addr_t
+virt_to_phys(const void* address)
+{
+	return page_to_phys(virt_to_page(address)) + offset_in_page(address);
 }
 
 

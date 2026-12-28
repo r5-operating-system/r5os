@@ -14,9 +14,26 @@ unsigned long host_frames_used(void);
 void host_allow_frames(unsigned long count);
 void host_low_memory(int level);
 int host_regions(void);
+/* this thread is an interrupt: it may not wait */
+extern __thread int gHostInterrupt;
+
+/* host_card.c */
+void host_card_plug(void);
+void host_card_reset(void);
+void host_card_busy(_Bool busy);
+_Bool host_card_interrupt(void);
+int host_map_type(const void* address);
+int host_maps(void);
+void host_dma_mode(int mode);
+void host_dma_allow(int count);
+int host_dma_left(void);
+char* host_card_sees(unsigned long long address, _Bool write);
 
 /* test.c */
 void layer_test(int seconds);
+
+/* card.c */
+void test_card(void);
 
 /* linux.c */
 void test_linux(void);

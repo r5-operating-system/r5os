@@ -49,6 +49,7 @@ struct thread {
 static struct thread sThreads[MAX_THREADS];
 static int sThreadCount = 1;
 static __thread int tThread;
+__thread int gHostInterrupt;
 static pthread_mutex_t sThreadLock = PTHREAD_MUTEX_INITIALIZER;
 static void (*sExitHook)(void*);
 static long sAllocations;
@@ -193,6 +194,8 @@ lx_haiku_mutex_destroy(void* mutex)
 void
 lx_haiku_mutex_lock(void* mutex)
 {
+	if (gHostInterrupt)
+		host_fail("a lock in an interrupt");
 	check(pthread_mutex_lock(mutex), "mutex_lock");
 }
 
@@ -502,6 +505,8 @@ void*
 lx_haiku_malloc(unsigned long size)
 {
 	void* memory = malloc(size);
+	if (gHostInterrupt)
+		host_fail("memory asked in an interrupt");
 	if (memory != NULL) {
 		/* what nobody set must not look like zero */
 		memset(memory, 0xcc, size);

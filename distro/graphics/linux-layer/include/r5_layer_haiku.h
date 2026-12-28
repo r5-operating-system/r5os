@@ -25,6 +25,20 @@ void lx_haiku_reserve_free(void* base);
 /* gives back frames of lx_haiku_pages_alloc(), all of a run or some of it */
 void lx_haiku_frames_free(unsigned long frame, unsigned long count);
 
+/* Addresses for a card, of Haiku's DMA module (<DMA.h>). With "translated" the
+ * card reaches only what is mapped; otherwise the address is the physical one
+ * and map and unmap are not called. The status is 0 when there is no IOMMU. */
+#define LX_HAIKU_DMA_NO_IOMMU		0
+#define LX_HAIKU_DMA_PASS_THROUGH	1
+#define LX_HAIKU_DMA_TRANSLATED		2
+int lx_haiku_dma_open(int bus, int device, int function, void** _handle,
+	int* _mode);
+void lx_haiku_dma_close(void* handle);
+int lx_haiku_dma_map(void* handle, unsigned long long physical,
+	unsigned long size, int device_writes, unsigned long long* _address);
+void lx_haiku_dma_unmap(void* handle, unsigned long long address,
+	unsigned long size);
+
 #ifdef __cplusplus
 }
 #endif

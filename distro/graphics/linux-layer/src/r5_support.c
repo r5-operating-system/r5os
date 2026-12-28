@@ -69,3 +69,86 @@ strscpy(char* to, const char* from, size_t size)
 	to[length] = '\0';
 	return from[length] == '\0' ? (ssize_t)length : -E2BIG;
 }
+
+
+int
+vscnprintf(char* buffer, size_t size, const char* format, va_list args)
+{
+	int length = vsnprintf(buffer, size, format, args);
+
+	if (size == 0)
+		return 0;
+	return length < (int)size ? length : (int)size - 1;
+}
+
+
+int
+scnprintf(char* buffer, size_t size, const char* format, ...)
+{
+	va_list args;
+	int length;
+
+	va_start(args, format);
+	length = vscnprintf(buffer, size, format, args);
+	va_end(args);
+	return length;
+}
+
+
+char*
+kvasprintf(gfp_t gfp, const char* format, va_list args)
+{
+	va_list again;
+	int length;
+	char* text;
+
+	va_copy(again, args);
+	length = vsnprintf(NULL, 0, format, again);
+	va_end(again);
+	text = kmalloc(length + 1, gfp);
+	if (text != NULL)
+		vsnprintf(text, length + 1, format, args);
+	return text;
+}
+
+
+char*
+kasprintf(gfp_t gfp, const char* format, ...)
+{
+	va_list args;
+	char* text;
+
+	va_start(args, format);
+	text = kvasprintf(gfp, format, args);
+	va_end(args);
+	return text;
+}
+
+
+/* one page, as the files of Linux's sysfs have */
+int
+sysfs_emit(char* page, const char* format, ...)
+{
+	va_list args;
+	int length;
+
+	va_start(args, format);
+	length = vscnprintf(page, PAGE_SIZE, format, args);
+	va_end(args);
+	return length;
+}
+
+
+int
+sysfs_emit_at(char* page, int at, const char* format, ...)
+{
+	va_list args;
+	int length;
+
+	if (WARN_ON(at < 0 || at >= (int)PAGE_SIZE))
+		return 0;
+	va_start(args, format);
+	length = vscnprintf(page + at, PAGE_SIZE - at, format, args);
+	va_end(args);
+	return length;
+}

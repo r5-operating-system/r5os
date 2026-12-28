@@ -802,6 +802,7 @@ layer_test(int seconds)
 		{ "tables with readers", test_xarray_readers },
 		{ "fences", test_fence },
 		{ "groups of fences", test_fence_groups },
+		{ "a card", test_card },
 	};
 
 	CHECK(lx_workqueue_init() == 0);

@@ -31,6 +31,7 @@
 #define __used		__attribute__((__used__))
 #define __noreturn	__attribute__((__noreturn__))
 #define __pure		__attribute__((__pure__))
+#define __malloc	__attribute__((__malloc__))
 #define __section(s)	__attribute__((__section__(s)))
 #define __cleanup(f)	__attribute__((__cleanup__(f)))
 #define fallthrough	__attribute__((__fallthrough__))
@@ -106,6 +107,8 @@ typedef unsigned int gfp_t;
 typedef u64 phys_addr_t, dma_addr_t, resource_size_t;
 typedef s64 ktime_t, time64_t;
 typedef struct { unsigned long pgprot; } pgprot_t;
+typedef unsigned short umode_t;
+typedef u32 dev_t;
 
 enum { false = 0, true = 1 };
 
@@ -380,6 +383,16 @@ IS_ERR_OR_NULL(const void* pointer)
 
 /* #pragma mark - messages */
 
+/* the level, which _printk() skips */
+#define KERN_EMERG	"\0010"
+#define KERN_ALERT	"\0011"
+#define KERN_CRIT	"\0012"
+#define KERN_ERR	"\0013"
+#define KERN_WARNING	"\0014"
+#define KERN_NOTICE	"\0015"
+#define KERN_INFO	"\0016"
+#define KERN_DEBUG	"\0017"
+
 int _printk(const char* format, ...) __printf(1, 2);
 void lx_panic(const char* format, ...) __printf(1, 2) __noreturn;
 void lx_warn(const char* file, int line, const char* function,
@@ -416,9 +429,10 @@ void lx_warn(const char* file, int line, const char* function,
 	__told; \
 })
 #define WARN_ONCE(c, format, ...) ({ \
-	bool __told = WARN_ON_ONCE(c); \
-	if (__told) \
-		pr_debug(format, ##__VA_ARGS__); \
+	static bool __once; \
+	bool __told = !!(c); \
+	if (__told && !__atomic_exchange_n(&__once, true, __ATOMIC_RELAXED)) \
+		WARN(1, format, ##__VA_ARGS__); \
 	__told; \
 })
 #define might_sleep()		do { } while (0)
@@ -438,6 +452,14 @@ int snprintf(char* buffer, size_t size, const char* format, ...) __printf(3, 4);
 int vsnprintf(char* buffer, size_t size, const char* format, va_list args)
 	__printf(3, 0);
 ssize_t strscpy(char* to, const char* from, size_t size);
+/* these two give the number of characters that fitted */
+int vscnprintf(char* buffer, size_t size, const char* format, va_list args)
+	__printf(3, 0);
+int scnprintf(char* buffer, size_t size, const char* format, ...)
+	__printf(3, 4);
+/* in new memory */
+char* kvasprintf(gfp_t gfp, const char* format, va_list args) __printf(2, 0);
+char* kasprintf(gfp_t gfp, const char* format, ...) __printf(2, 3);
 
 
 /* #pragma mark - lists */
@@ -591,10 +613,15 @@ list_splice_init(struct list_head* list, struct list_head* head)
 	list_entry((head)->next, type, member)
 #define list_first_entry_or_null(head, type, member) \
 	(list_empty(head) ? NULL : list_first_entry(head, type, member))
+#define list_last_entry(head, type, member) \
+	list_entry((head)->prev, type, member)
 #define list_next_entry(at, member) \
 	list_entry((at)->member.next, __typeof__(*(at)), member)
 #define list_prev_entry(at, member) \
 	list_entry((at)->member.prev, __typeof__(*(at)), member)
+#define list_for_each_entry_reverse(at, head, member) \
+	for (at = list_last_entry(head, __typeof__(*at), member); \
+		&at->member != (head); at = list_prev_entry(at, member))
 #define list_for_each_entry(at, head, member) \
 	for (at = list_first_entry(head, __typeof__(*at), member); \
 		&at->member != (head); at = list_next_entry(at, member))
@@ -726,6 +753,14 @@ kref_put(struct kref* kref, void (*release)(struct kref* kref))
 #include <r5_memory.h>
 #include <r5_tree.h>
 #include <r5_xarray.h>
+#include <r5_io.h>
+
+struct vm_area_struct;
+
+#include <lx/device.h>
+#include <r5_dma.h>
+#include <r5_irq.h>
+#include <lx/pci.h>
 
 
 /* one per team that calls the driver; lx/sched.h only names it */

@@ -3,8 +3,9 @@
 # SPDX-License-Identifier: MIT
 #
 # Builds the layer of docs/design/GPU-LINUX-CORE.md for this PC and tests it
-# without a card: locks, threads, fences, memory, trees and tables. The same C
-# files run in the kernel; scripts/linux-layer-test/host.c stands in for Haiku.
+# without a card: locks, threads, fences, memory, trees, tables, and the calls
+# that reach a card. The same C files run in the kernel; host.c and host_card.c
+# in scripts/linux-layer-test stand in for Haiku and for a card.
 # Runs in WSL or Linux, in a folder of its own.
 #   scripts/test-linux-layer.sh [seconds of the crowded test, default 5]
 # With LINUX_SRC=<Linux's source> it also builds one unchanged file of Linux
@@ -21,12 +22,12 @@ trap 'rm -rf "$OUT"' EXIT
 mkdir -p "$OUT/names/linux" "$OUT/names/sys"
 for name in $(sed -n 's/^#include <\(\(linux\|sys\)\/[^>]*\)>.*/\1/p' \
 		"$LAYER"/src/*.c "$LAYER"/include/*.h "$PORTED"/src/*.c \
-		"$PORTED"/include/*/*.h "$ROOT"/scripts/linux-layer-test/{test,memory}.c \
+		"$PORTED"/include/*/*.h "$ROOT"/scripts/linux-layer-test/{test,memory,card}.c \
 		| sort -u); do
 	[ -e "$PORTED/include/$name" ] || : > "$OUT/names/$name"
 done
 
-TESTS=("$ROOT"/scripts/linux-layer-test/{test,memory}.c)
+TESTS=("$ROOT"/scripts/linux-layer-test/{test,memory,card}.c)
 WITH=()
 if [ -n "${LINUX_SRC:-}" ]; then
 	mkdir -p "$OUT/names/drm"
@@ -57,9 +58,10 @@ build()
 		gcc "${flags[@]}" "${WITH[@]}" -Werror "${inc[@]}" -ffreestanding -c "$file" \
 			-o "$out/$(basename "$file" .c).o" &
 	done
-	gcc "${flags[@]}" -Werror -I"$PORTED/include" \
-		-I"$LAYER/include" -c \
-		"$ROOT/scripts/linux-layer-test/host.c" -o "$out/host.o" &
+	for file in host host_card; do
+		gcc "${flags[@]}" -Werror -I"$PORTED/include" -I"$LAYER/include" -c \
+			"$ROOT/scripts/linux-layer-test/$file.c" -o "$out/$file.o" &
+	done
 	local job
 	for job in $(jobs -p); do
 		wait "$job"
