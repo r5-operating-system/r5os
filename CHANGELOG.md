@@ -18,12 +18,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **What changed.**
 
-- A rename or move of a folder keeps the attributes and dates of its old entry (`r5_set_entry_values()`).
+- A rename or move of a folder keeps the attributes and dates of its old entry (`r5_set_entry_values()`). Dates that R5 sets for a folder go to its "." entry only, as before, so another system can keep showing the older ones.
 - `createde()` tells whether it began to write (`R5_CREATE_BEGAN`). `dosfs_rename()` used the damage mark of the whole volume for that, and another thread can set it. The old entry could be lost, or be there twice.
 - A damaged folder can have two entries for one folder. A rename from one to the other is refused now. It was taken for a change of capitals, and the first entry stayed.
-- `getblkx()` gives back the memory of a buffer from another list before it points it to the block cache. It lost at most about 20 KB for each mount.
+- `getblkx()` gives back the memory of a buffer from another list before it points it to the block cache. It lost about 20 KB for each mount on a usual disk.
 
-**Tested.** The four files compile for AMD64 with the kernel flags, without warnings.
+**Tested.** The changed files compile for AMD64 with the kernel flags, without warnings. An independent reviewer ran the driver on Linux with FAT12, FAT16 and FAT32: hidden folders keep their mark and dates after a rename, a move and a move over an empty folder, and a rename between two entries for one folder is refused.
 
 **Not tested.** Nothing of this ran in R5 yet.
 

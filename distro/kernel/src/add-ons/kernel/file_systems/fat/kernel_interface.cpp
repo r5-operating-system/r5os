@@ -2246,6 +2246,14 @@ dosfs_rename(fs_volume* volume, fs_vnode* fromDir, const char* fromName, fs_vnod
 	// r5_is_folder_above() has already refused a folder above the target.
 	if (doingDirectory && newParent && status != B_OK)
 		RETURN_ERROR(status);
+
+	// Before the target is removed: an error here must not cost that.
+	direntry oldEntry = {};
+	if (caseChange || doingDirectory) {
+		status = r5_read_entry(fromDirFatNode, fromDirOffset, &oldEntry);
+		if (status != B_OK)
+			RETURN_ERROR(status);
+	}
 	// SPDX-SnippetEnd
 
 	if (toFatNode != NULL) {
@@ -2315,12 +2323,6 @@ dosfs_rename(fs_volume* volume, fs_vnode* fromDir, const char* fromName, fs_vnod
 
 	// We prefer to write the new entry before removing the old one. If only the case changes, the
 	// old one goes first, or the lookup below would find it instead of room for the new one.
-	direntry oldEntry = {};
-	if (caseChange || doingDirectory) {
-		status = r5_read_entry(fromDirFatNode, fromDirOffset, &oldEntry);
-		if (status != B_OK)
-			RETURN_ERROR(status);
-	}
 	if (caseChange) {
 		status = B_FROM_POSIX_ERROR(removede(fromDirFatNode, fromFatNode));
 		if (status != B_OK) {
@@ -3681,8 +3683,8 @@ dosfs_mkdir(fs_volume* volume, fs_vnode* parent, const char* name, int perms)
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	if (status != B_OK) {
-		// After damage, the new entry can be on the disk, and it points to the cluster.
-		if (bsdVolume->mnt_integrity_error == 0) {
+		// Once createde() has begun, the new entry can be on the disk, and it points to the cluster.
+		if ((bsdName.Data()->cn_flags & R5_CREATE_BEGAN) == 0) {
 			rw_lock_write_lock(&fatVolume->pm_fatlock.haikuRW);
 			clusterfree(fatVolume, newCluster);
 			rw_lock_write_unlock(&fatVolume->pm_fatlock.haikuRW);
