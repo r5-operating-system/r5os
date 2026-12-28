@@ -28,6 +28,32 @@ video_color_matrix(AVColorSpace matrix, int width, int height)
 }
 
 
+/*!	The range of a video that does not name it: the full one only for the
+	pixel formats that mean that, as in libswscale, and else the limited one.
+*/
+static inline AVColorRange
+video_color_range(AVColorRange range, AVPixelFormat format)
+{
+	if (range != AVCOL_RANGE_UNSPECIFIED)
+		return range;
+	switch (format) {
+		case AV_PIX_FMT_YUVJ411P:
+		case AV_PIX_FMT_YUVJ420P:
+		case AV_PIX_FMT_YUVJ422P:
+		case AV_PIX_FMT_YUVJ440P:
+		case AV_PIX_FMT_YUVJ444P:
+			return AVCOL_RANGE_JPEG;
+		default:
+		{
+			// grey, with or without alpha
+			const AVPixFmtDescriptor* info = av_pix_fmt_desc_get(format);
+			return info != NULL && info->nb_components <= 2
+				? AVCOL_RANGE_JPEG : AVCOL_RANGE_MPEG;
+		}
+	}
+}
+
+
 /*!	Tells libswscale the matrix, and the range of the source when it is known.
 	Without this it takes every video for BT.601. The range that belongs to a
 	pixel format stays.
