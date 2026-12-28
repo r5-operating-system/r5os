@@ -271,6 +271,14 @@ StackAndTile::MouseDown(Window* window, BMessage* message, const BPoint& where)
 	if (!satWindow || !satWindow->GetDecorator())
 		return;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Its tab is a button (set_window_tab_button()).
+	if (window->TabButton() != 0)
+		return;
+// SPDX-SnippetEnd
+
 	// fCurrentSATWindow is not zero if e.g. the secondary and the primary
 	// mouse button are pressed at the same time
 	if ((message->FindInt32("buttons") & B_PRIMARY_MOUSE_BUTTON) == 0 ||
@@ -477,6 +485,20 @@ StackAndTile::WindowLookChanged(Window* window, window_look look)
 	SATWindow* satWindow = GetSATWindow(window);
 	if (!satWindow)
 		return;
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// ServerApp calls this too when a tab becomes a button
+	// (set_window_tab_button()): that window leaves its group.
+	if (window->TabButton() != 0) {
+		SATGroup* group = satWindow->GetGroup();
+		if (group != NULL && group->CountItems() > 1)
+			group->RemoveWindow(satWindow, false);
+		return;
+	}
+// SPDX-SnippetEnd
+
 	satWindow->WindowLookChanged(look);
 }
 
@@ -553,6 +575,13 @@ StackAndTile::FindSATWindow(uint64 id)
 	for (SATWindowMap::const_iterator it = fSATWindowMap.begin();
 		it != fSATWindowMap.end(); it++) {
 		SATWindow* window = it->second;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// not back into a group (kRestoreGroup)
+		if (window->GetWindow()->TabButton() != 0)
+			continue;
+// SPDX-SnippetEnd
 		if (window->Id() == id)
 			return window;
 	}
@@ -756,6 +785,12 @@ GroupIterator::NextGroup()
 			|| strcmp(window->Title(), "Desktop") == 0) {
 			continue;
 		}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		if (window->TabButton() != 0)
+			continue;
+// SPDX-SnippetEnd
 
 		SATWindow* satWindow = fStackAndTile->GetSATWindow(window);
 		group = satWindow->GetGroup();
