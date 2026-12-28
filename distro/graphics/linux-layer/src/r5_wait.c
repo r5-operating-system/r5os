@@ -248,7 +248,7 @@ lx_var_waitqueue(void* address)
 		}
 		mutex_unlock(&sQueuesLock);
 	}
-	return &sQueues[hash_ptr(address, QUEUE_BITS)];
+	return sQueues + hash_ptr(address, QUEUE_BITS);
 }
 
 
