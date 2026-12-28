@@ -247,8 +247,8 @@ NOT_RUN = [
         "WSL build (drm.h, amdgpu.h)"),
     ("scripts/test-r5-video-test.cpp", "run by test-r5-video-test.sh, which "
         "needs the Vulkan headers of the WSL build"),
-    ("scripts/test-media-encoder.cpp", "run by test-media-encoder.sh, which "
-        "needs an FFmpeg for the host"),
+    ("scripts/test-media-encoder.cpp, test-media-file.cpp", "run by "
+        "test-media-encoder.sh, which needs an FFmpeg for the host"),
     ("scripts/test-r5-string-p1.c", "run by run-test-string-p1.sh with "
         "-march=x86-64-v2 and renamed symbols; not wired up yet"),
 ]
