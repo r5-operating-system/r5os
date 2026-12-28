@@ -12,6 +12,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-28 - Policy check - Haiku's own commits and lines pass in an upstream merge (#6329)
+
+**Problem.** #6329 brings in Haiku's fixes of December, and the policy check refused it on things that are Haiku's: 30 commit subjects of more than 72 characters, and six lines in three files. Those lines are in Haiku's new files word for word. The check did not find them, because it compares a copy in `distro/` with one `haiku/` file, and these copies are too different from it or have more than one file of that name.
+
+**What changed (owner's OK, 28 Dec 2026).** Only with the label `upstream-merge`: `subject-length` skips a commit of Haiku's own history, which is a commit whose tree has no `distro/`. `spdx-snippet` passes a line that the same pull request adds to a `haiku/` file with the same name. R5's own commits and lines are checked as before, also in such a pull request.
+
+**Tested.** `scripts/test-check-pr-policy.py` has five new tests: each of the two passes with the label, fails without it, and still fails for something of R5's own. On #6329 the 30 subjects and the six lines pass. What is left there is one subject of R5's own that is too long.
+
 ## 2026-12-28 - Drawing - a clipping region is kept in a recorded picture (#5950)
 
 **Problem ([#5950](https://github.com/r5-operating-system/r5os/issues/5950)).** A region that a program sets with `BView::ConstrainClippingRegion()` while it records a `BPicture` did not get into the picture. When the picture was played, nothing was clipped. Haiku has the same fault.
