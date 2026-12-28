@@ -94,11 +94,10 @@ without_revision(const BPackageVersion& version)
 
 /*!	Whether "provided" is enough for "needed", as the solver of pkgman sees it
 	(libsolv). BPackageResolvableExpression::Matches() is stricter in two
-	ways, and packages in use depend on both:
-	- a provided version without a compatible one is enough when it is newer
-	  ("noto = 20260201" for "noto>=2.7");
-	- a revision counts only when both sides have one ("libarchive = 3.8.11"
-	  for "libarchive==3.8.11-1").
+	ways, and packages in use depend on both. A provided version without a
+	compatible one is enough when it is newer ("noto = 20260201" for
+	"noto>=2.7"). A revision counts only when both sides have one
+	("libarchive = 3.8.11" for "libarchive==3.8.11-1").
 */
 static bool
 is_enough(const BPackageResolvable& provided,
