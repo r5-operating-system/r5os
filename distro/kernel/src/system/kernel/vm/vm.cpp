@@ -715,10 +715,10 @@ compute_area_page_commitment(VMArea* area)
 
 	if (area->page_protections == NULL) {
 		if ((area->protection & commitProtection) != 0)
-			return area->Size();
+			return area->Size() / B_PAGE_SIZE;
 
 		// TODO: We should also include pages in the store here!
-		return area->cache->page_count * B_PAGE_SIZE;
+		return area->cache->page_count;
 	}
 
 	const size_t bytes = area_page_protections_size(area->Size());
@@ -854,7 +854,7 @@ map_page(VMArea* area, vm_page* page, addr_t address, uint32 protection,
 
 
 /*!	The caller must hold the lock of the page's cache. */
-static inline bool
+static inline status_t
 unmap_page(VMArea* area, addr_t virtualAddress)
 {
 	// SPDX-SnippetBegin
@@ -1426,7 +1426,8 @@ discard_area_range(VMArea* area, addr_t address, addr_t size, bool kernel)
 	if (!intersect_area(area, address, size, offset))
 		return B_OK;
 
-	if (!kernel && (area->protection_max & B_WRITE_AREA) == 0)
+	if (!kernel && area->protection_max != 0
+			&& (area->protection_max & B_WRITE_AREA) == 0)
 		return B_NOT_ALLOWED;
 
 	VMCache* cache = vm_area_get_locked_cache(area);
@@ -1437,20 +1438,22 @@ discard_area_range(VMArea* area, addr_t address, addr_t size, bool kernel)
 		return B_NOT_ALLOWED;
 	ASSERT(cache->temporary);
 
-	// TODO: If there are other consumers of the cache, we'd need to unmap those
-	// pages too.
-	if (cache->areas.First() != area || VMArea::CacheList::GetNext(area) != NULL
-		|| !cache->consumers.IsEmpty()) {
-		return B_NOT_SUPPORTED;
-	}
+	// If the cache's pages are still wired, we can't proceed, as we hold
+	// the address space's lock, so waiting for the pages to become unwired
+	// could deadlock, e.g. if they're wired elsewhere in our address space.
+	if (cache->WiredPagesCount() != 0)
+		return B_BUSY;
 
 	cacheChainLocker.LockAllSourceCaches();
 
+	// Unmap this area's pages now. If there are other mappings of them,
+	// VMCache::Discard() will take care of unmapping those.
 	unmap_pages(area, address, size);
 
 	ssize_t commitmentChange = 0;
-	if (!cache->CanOvercommit() && area->page_protections != NULL) {
-		// See if the commitment can be shrunken after the pages are discarded.
+	if (area->page_protections != NULL && !cache->CanOvercommit()
+			&& is_area_only_cache_user(area)) {
+		// See if the commitment should be shrunken after the pages are discarded.
 		const off_t areaCacheBase = area->Base() - area->cache_offset;
 		const off_t endAddress = address + size;
 		for (off_t pageAddress = address; pageAddress < endAddress; pageAddress += B_PAGE_SIZE) {
@@ -5595,7 +5598,14 @@ fault_get_page(PageFaultContext& context)
 			status_t status = cache->Read(context.cacheOffset, &vec, 1,
 				B_PHYSICAL_IO_REQUEST, &bytesRead);
 
-			cache->Lock();
+			if (cache->type != CACHE_TYPE_VNODE) {
+				// The page could've been moved to another cache while
+				// we were reading it in. Re-acquire the page's cache.
+				cache->ReleaseRef();
+				cache = vm_cache_acquire_locked_page_cache(page, false);
+			} else {
+				cache->Lock();
+			}
 			DEBUG_PAGE_ACCESS_START(page);
 
 			if (status < B_OK) {
@@ -5606,6 +5616,13 @@ fault_get_page(PageFaultContext& context)
 				cache->NotifyPageEvents(page, PAGE_EVENT_NOT_BUSY);
 				cache->RemovePage(page);
 				vm_page_free_etc(cache, page, &context.reservation);
+
+				if (!cache->StoreHasPage(context.cacheOffset)) {
+					// The failure could just be due to the page being
+					// removed from the store. Ignore the error and retry.
+					context.restart = true;
+					status = B_OK;
+				}
 
 				cache->ReleaseRefAndUnlock();
 				return status;
@@ -5894,10 +5911,14 @@ r5_soft_fault(VMAddressSpace* addressSpace, addr_t originalAddress,
 			// Yep there's already a page. If it's ours, we can simply adjust
 			// its protection. Otherwise we have to unmap it.
 			if (mappedPage == context.page) {
-				context.map->ProtectPage(area, address, newProtection);
-					// Note: We assume that ProtectPage() is atomic (i.e.
-					// the page isn't temporarily unmapped), otherwise we'd have
+				// If the page already has the protections we want (because
+				// another thread took care of it already), don't re-protect.
+				if ((flags & newProtection) != newProtection) {
+					// Note: We assume that ProtectPage() is atomic (i.e. the
+					// page isn't temporarily unmapped), otherwise we'd have
 					// to make sure it isn't wired.
+					context.map->ProtectPage(area, address, newProtection);
+				}
 				mapPage = false;
 			} else
 				unmapPage = true;
@@ -7305,11 +7326,11 @@ lock_memory_etc(team_id team, void* address, size_t numBytes, uint32 flags)
 		// iterate through the pages and wire them
 		for (; nextAddress != areaEnd; nextAddress += B_PAGE_SIZE) {
 			phys_addr_t physicalAddress;
-			uint32 flags;
+			uint32 pageFlags;
 
 			vm_page* page;
-			if (map->Query(nextAddress, &physicalAddress, &flags) == B_OK
-				&& (flags & requiredProtection) == requiredProtection
+			if (map->Query(nextAddress, &physicalAddress, &pageFlags) == B_OK
+				&& (pageFlags & requiredProtection) == requiredProtection
 				&& (page = vm_lookup_page(physicalAddress / B_PAGE_SIZE))
 					!= NULL) {
 				// Already mapped with the correct permissions -- just increment
@@ -7504,14 +7525,14 @@ unlock_memory_etc(team_id team, void* address, size_t numBytes, uint32 flags)
 		// iterate through the pages and unwire them
 		for (; nextAddress != areaEnd; nextAddress += B_PAGE_SIZE) {
 			phys_addr_t physicalAddress;
-			uint32 flags;
+			uint32 pageFlags;
 
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 jmgasper
 			// SPDX-License-Identifier: MIT
 			vm_page* page = NULL;
-			if (map->Query(nextAddress, &physicalAddress, &flags) == B_OK
-				&& (flags & PAGE_PRESENT) != 0) {
+			if (map->Query(nextAddress, &physicalAddress, &pageFlags) == B_OK
+				&& (pageFlags & PAGE_PRESENT) != 0) {
 				page = vm_lookup_page(physicalAddress / B_PAGE_SIZE);
 			} else {
 				// No longer mapped, although it is wired. cut_area() was the
@@ -7528,6 +7549,12 @@ unlock_memory_etc(team_id team, void* address, size_t numBytes, uint32 flags)
 					nextAddress);
 				error = B_BAD_VALUE;
 				break;
+			}
+
+			if (writable && (flags & B_DMA_IO) != 0) {
+				// DMA writes to physical memory likely won't have marked
+				// pages as modified, so we need to do that here.
+				page->modified = true;
 			}
 		}
 
@@ -8222,8 +8249,8 @@ _user_set_memory_protection(void* _address, size_t size, uint32 protection)
 {
 	// the flags allowed for this call
 	const uint32 userProtectionMask = B_READ_AREA | B_WRITE_AREA | B_EXECUTE_AREA;
-	const uint32 protectionMask
-		= userProtectionMask | B_KERNEL_READ_AREA | B_KERNEL_WRITE_AREA | B_KERNEL_EXECUTE_AREA;
+	const uint32 protectionMask = userProtectionMask
+		| B_KERNEL_READ_AREA | B_KERNEL_WRITE_AREA | B_KERNEL_EXECUTE_AREA;
 
 	// check address range
 	addr_t address = (addr_t)_address;
