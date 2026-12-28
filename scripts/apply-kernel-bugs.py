@@ -59,6 +59,7 @@ def install_kernel_sources() -> None:
         "src/system/kernel/UserEvent.cpp",
         "src/system/kernel/UserTimer.cpp",
         "headers/private/kernel/UserTimer.h",
+        "src/system/kernel/timer.cpp",
         "src/system/kernel/vm/vm.cpp",
         "headers/private/kernel/vm/vm.h",
         # R5: out-of-memory handling (docs/KERNEL.md, "Out of memory")

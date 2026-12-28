@@ -12,7 +12,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
-## 2026-12-28 - Timers - setting the clock no longer hangs the system (#6351, #6364)
+## 2026-12-28 - Timers - setting the clock no longer hangs the system (#6351, #6364, #6365)
 
 **Problem ([#6351](https://github.com/r5-operating-system/r5os/issues/6351)).** When the clock was set while a timer with an absolute time on that clock was set or went off on another processor, the two could wait for each other for ever, with interrupts off. Haiku has the same fault.
 
@@ -26,6 +26,8 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - `Schedule()` takes the lock of the list before it reads the clock. A timer that was set at the moment that the clock changed could keep the old time. The review found that.
 
 **A second fault ([#6364](https://github.com/r5-operating-system/r5os/issues/6364)).** With that repair the same test stopped image b118 again, now in `PendingSignals::AddSignal()`. The signal of a timer could be in the queue twice, and then the list has no end. `TeamSignalEvent::DoDPC()` and `ThreadSignalEvent::DoDPC()` looked whether the signal was in the queue after they had given the lock free. A thread that had just taken it out was not ready with it yet, but it was marked as unused, and could be queued again. They look before the lock is free now. Haiku has this fault too.
+
+**A third fault ([#6365](https://github.com/r5-operating-system/r5os/issues/6365)).** Found by the review, by reading. A timer that repeats adds itself again while it goes off. When another processor cancelled it at that moment, `cancel_timer()` only waited and left it in the list. After that it was added to a second list, or freed. It is taken out of the list now, before and after the wait. Haiku has this fault too.
 
 **Tested.** Not yet in R5 with the repair.
 
