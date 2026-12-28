@@ -1455,7 +1455,9 @@ nvme_disk_read(void* cookie, off_t pos, void* buffer, size_t* length)
 	nvme_disk_io(handle, &request);
 	status = request.Wait(0, 0);
 	*length = request.TransferredBytes();
-	return *length > 0 ? B_OK : status;
+	if (*length > 0)
+		return B_OK;
+	return status;
 	// SPDX-SnippetEnd
 }
 
@@ -1484,7 +1486,9 @@ nvme_disk_write(void* cookie, off_t pos, const void* buffer, size_t* length)
 	nvme_disk_io(handle, &request);
 	status = request.Wait(0, 0);
 	*length = request.TransferredBytes();
-	return *length > 0 ? B_OK : status;
+	if (*length > 0)
+		return B_OK;
+	return status;
 	// SPDX-SnippetEnd
 }
 
