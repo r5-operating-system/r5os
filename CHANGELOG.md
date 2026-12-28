@@ -20,6 +20,8 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Limits.** An HD video that R5 saved before this change, in a format that does not name its colours, now looks a little different in R5. It already did in other players. HDR (PQ and HLG) is still shown without its own tone curve.
 
+**The time of pictures in an MPEG-2 file.** With the names of the colours the sequence header is longer. FFmpeg's MPEG writer then gives a packet the time of the wrong picture when that header is still in the packet before, and a picture came up to two pictures too early. In MPEG-1 and MPEG-2 the decoder no longer takes a time that is not after the last picture, and counts on by itself. `scripts/test-media-file.cpp` failed with the names of the colours alone and passes now, with FFmpeg 6.1.5 and 8.1.4. With files of 41 to 86 pictures (8.1.4), 24 of 736 results were wrong before and none after. Tested on the host only.
+
 **Tested.** Not yet in R5.
 
 ## 2026-12-28 - exFAT - damaged lengths, bad clusters and low memory no longer harm a disk
