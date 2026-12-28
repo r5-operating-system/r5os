@@ -26,6 +26,16 @@ The FFmpeg add-on can let the graphics card decode H.264, H.265, VP9 and AV1 thr
 - **Not tested:** a video engine, and FFV1 through Vulkan in R5. The add-on compiles and links with the R5 cross compiler against both FFmpegs.
 - **Found on the way:** FFmpeg 8.1.4 decodes FFV1 with its Golomb coder wrongly through Vulkan on Lavapipe, also without the add-on. FFV1 is only used with a test setting.
 
+## 2026-12-28 - Drawing - a clipping region is kept in a recorded picture (#5950)
+
+**Problem ([#5950](https://github.com/r5-operating-system/r5os/issues/5950)).** A region that a program sets with `BView::ConstrainClippingRegion()` while it records a `BPicture` did not get into the picture. When the picture was played, nothing was clipped. Haiku has the same fault.
+
+**Cause.** `libbe` sends whether there is a region, and then the region. `ServerWindow::_DispatchPictureMessage()` read a number of rectangles first, so the rest of the message no longer lined up.
+
+**What changed.** It reads the message as the code for drawing on the screen does. When a picture is played, an empty region means that nothing may be drawn; it counted as no region (`CanvasCallbacks::SetClippingRects()`). The protocol, `libbe` and the format of a picture stay the same.
+
+**Tested.** In QEMU, without a GPU: a small program draws the same thing straight and through a picture, and compares every pixel. A region, an empty region, no region, a region that is cleared again and one inside `PushState()`, each also at another place. On image b117, without the change, six of the ten are different. On b118 all are the same. `r5-draw-compare` prints 460 of 508 ok, the number it had before.
+
 ## 2026-12-28 - Graphics Kit: `BVulkanView` and `BGPUDevice` (#6265)
 
 - **Problem:** WavePebble 3D, Doubles (with Memory and Sudoku) and VulkanTeapot each have their own code to find a GPU, make a device and a swapchain, follow the size of the window and stop. None of them goes on after a lost device. A video player needs one device for the decoder and the window (`docs/design/VIDEO-DECODE.md`).
