@@ -3291,6 +3291,38 @@ test_folder_rights()
 }
 
 
+static void
+test_made_while_listing()
+{
+	Folder root;
+	void* cookie;
+	fs_vnode* node = ::root();
+	check(node->ops->open_dir(&sVolume, node, &cookie) == B_OK, "opendir()");
+	auto next = [&]() -> std::string {
+		uint64 buffer[128];
+		struct dirent* entry = (struct dirent*)buffer;
+		uint32 count = 1;
+		const status_t status = node->ops->read_dir(&sVolume, node, cookie,
+			entry, sizeof(buffer), &count);
+		return status != B_OK ? "error" : count == 0 ? "" : entry->d_name;
+	};
+	std::string name;
+	do {
+		name = next();
+	} while (!name.empty() && name != "error");
+	check(name.empty(), "the end of the folder");
+	// Enough for more clusters.
+	for (int i = 0; i < 400; i++) {
+		const std::string made = "made" + std::to_string(i)
+			+ std::string(i % 60, 'x');
+		check(root.MakeFile(made.c_str(), "x") == B_OK, "make a file");
+		check(next() == made, "a file made while listing");
+		check(next().empty(), "and then the end again");
+	}
+	node->ops->free_dir_cookie(&sVolume, node, cookie);
+}
+
+
 static const struct {
 	const char*	name;
 	void		(*function)();
@@ -3339,6 +3371,7 @@ static const struct {
 	{ "error-unmount", test_error_unmount },
 	{ "lookup-write-race", test_lookup_write_race },
 	{ "create-error", test_create_error },
+	{ "made-while-listing", test_made_while_listing },
 };
 
 

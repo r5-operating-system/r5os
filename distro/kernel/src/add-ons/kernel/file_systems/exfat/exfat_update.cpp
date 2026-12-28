@@ -1003,6 +1003,36 @@ static status_t
 shrink_allocation(work* job, exfat_node* parent, exfat_node* node,
 	uint64 dataLength, uint64 validLength, const exfat_time* now, bool stamp);
 
+/*!	Clears \a count entries behind the end of a folder, at \a index. They must
+	be empty, but after a power cut the disk can have the second block of a new
+	set and not the first one. Without this, a new file at the end of the folder
+	would bring them back, with clusters that can be of another file by now.
+	They are cleared on the disk before the end moves.
+*/
+static status_t
+clear_behind_end(work* job, const exfat_node* directory, uint32 index,
+	uint32 count)
+{
+	static const uint8 kEmpty[32] = {};
+	bool cleared = false;
+	for (uint32 end = index + count; index < end; index++) {
+		uint8 entry[32];
+		status_t status = read_set(job, directory, index, entry, 1);
+		if (status == B_OK && entry[0] != 0) {
+			status = mark_dirty(job);
+			if (status == B_OK) {
+				status = dir_transfer(job, directory, (uint64)index * 32, NULL,
+					kEmpty, 32, false);
+			}
+			cleared = true;
+		}
+		if (status != B_OK)
+			return status;
+	}
+	return cleared ? flush_blocks(job, 0, 0) : B_OK;
+}
+
+
 static status_t
 find_slot(work* job, exfat_node* parent, exfat_node* directory, uint32 need,
 	uint32 avoidIndex, uint32 avoidCount, uint32* slot)
@@ -1024,6 +1054,13 @@ find_slot(work* job, exfat_node* parent, exfat_node* directory, uint32 need,
 				capacity = (uint32)(directory->data_length / 32);
 				continue;
 			}
+			// The new set, and the entry behind it: that is the new end.
+			uint32 behind = need + skipped;
+			if (behind > capacity - index - 1)
+				behind = capacity - index - 1;
+			status = clear_behind_end(job, directory, index + 1, behind);
+			if (status != B_OK)
+				return status;
 			if (skipped != 0) {
 				// A 0 here would be the end of the folder: make it an entry
 				// that is not in use.

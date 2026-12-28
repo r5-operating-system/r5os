@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-28 - exFAT - a folder is listed to the end after a power cut, and new files show up
+
+**Problem.** Two older faults, found by a review (#6288). A program that had read a folder to the end, and then read on after a file was made there, got an error and did not see the file. After a power cut the disk could have the second block of a new file's entries and not the first one. Those entries stayed behind the end of the folder. A later file could bring them back: listing the folder then stopped there, or an old file came back whose space could be of another file by now.
+
+**What changed.** `DirectoryIterator` stays at the end of the folder and reads that place again. It skips a set of entries that is damaged or not complete, with a line in the log, and lists the files behind it; opening a file by its name already did that. `find_slot()` clears what is behind the end before a new set goes there, and flushes that first.
+
+**Limits.** A damaged set is skipped, not repaired. The listing does not check the checksum of a set, so it can show a name that cannot be opened.
+
+**Tested.** On the host with blocks of 512 and 4096 bytes: 400 files made while the folder is listed, sets without their first, middle or last entries, and an old file behind the end with every single block of a change reaching the disk alone. These tests fail on the old code.
+
 ## 2026-12-28 - Host tests - the file system tests run side by side
 
 **Problem ([#6258](https://github.com/r5-operating-system/r5os/issues/6258)).** `scripts/quality/host-tests.py` ran the BFS and ext2 tests one after another, about 20 minutes on a computer with 12 threads.
