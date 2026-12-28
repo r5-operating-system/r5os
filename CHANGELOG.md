@@ -12,6 +12,26 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-28 - BFS - programs that append to one file no longer overwrite each other
+
+**Problem.** Two programs that write to the end of the same file at the same moment (`O_APPEND`, for example a log file) could get the same place in it. The second one then wrote over what the first had written. `bfs_write()` took the size of the file as the place before it had a lock. Fixes [#5927](https://github.com/r5-operating-system/r5os/issues/5927); Haiku has the same code.
+
+**What changed.** `Inode::WriteAt()` has a parameter for it, and takes the place when it has the locks that keep the size as it is (`fGapLock` and `fLock`). On a live DVD (write_overlay), `fcntl(F_SETFL, O_APPEND)` turned appending off where it had to turn it on.
+
+**Tested.** New part of the host tests: four threads write 60 pieces each to the end of one file, with real locks. On the old code 26742 of 82170 bytes were left. Now every piece is there once and in one part. FAT, ext2 and NTFS pass the same test without a change. All other BFS host tests pass. The independent review found no fault in it. It cut the file while the four threads were writing: before, that left zeros in the file 15 times out of 15, now never. The change for write_overlay was only read and compiled.
+
+**Limits.** Older, and in every file system: `writev()` writes its parts one by one, so parts of two programs can be mixed, and the position of the descriptor after an append can be behind what another program wrote ([#6290](https://github.com/r5-operating-system/r5os/issues/6290)).
+
+## 2026-12-28 - USB network adapters - an adapter that stalls no longer holds up its controller
+
+**Problem ([#6194](https://github.com/r5-operating-system/r5os/issues/6194)).** The drivers `usb_ecm`, `usb_ncm` and `usb_rndis` get notifications from the adapter, such as "the cable is in". When one ended with a stall, the driver cleared the stall with `clear_feature()` in the callback, and that waits for the answer. The callback runs on the thread that has to finish that same request. So nothing else on that controller was finished until the request timed out, five seconds later. Found by reading.
+
+**Change.** The callback sends the request with `queue_request()` and goes on. The next notification is queued when the answer is there. When the adapter refuses, notifications stop, with a line in the log, because another try would stall again at once. `_StopNotifications()` waits for a request that is still out when the adapter is closed or removed, and cancels it after five seconds. The RNDIS driver also stops its notifications now when opening the adapter fails.
+
+The number of the first packet after a stall (the data toggle) has to start at 0. Only `clear_feature()` took care of that. `Transfer::Finished()` does it now at the stall itself, which also helps `usb_hid`, that clears a stall in the same way.
+
+**Tested.** On the host. New: `scripts/test-usb-net.sh` runs the real files of the three drivers against a stand-in for the USB stack: a stall, a refusal, a request that cannot be sent, and an adapter that is removed while its answer is still out or never comes. `scripts/test-usb-stack.sh` has a new test for the packet number, which fails without the change, and `scripts/test-usb-fragments.sh` passes. Not tested with a real adapter that stalls; none is known.
+
 ## 2026-12-28 - exFAT - a folder is listed to the end after a power cut, and new files show up
 
 **Problem (#6288).** Older faults, found by three reviews. A program that had read a folder to the end, and then read on after a file was made there, got an error and did not see the file. A new file can need entries in two blocks of the folder, and after a power cut the disk can have only one of them:

@@ -43,6 +43,13 @@ NCMDevice::NCMDevice(usb_device device)
 	fDownstreamSpeed(0),
 	fInputMaxSize(sizeof(fReadBuffer))
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fStopNotify = 1;
+	fNotifyAddress = 0;
+	// SPDX-SnippetEnd
+
 	const usb_device_descriptor *deviceDescriptor
 		= gUSBModule->get_device_descriptor(device);
 
@@ -125,6 +132,11 @@ NCMDevice::Open()
 		return B_ERROR;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	atomic_set(&fStopNotify, 0);
+	// SPDX-SnippetEnd
 	if (gUSBModule->queue_interrupt(fNotifyEndpoint, &fNotifyBuffer,
 		sizeof(fNotifyBuffer), _NotifyCallback, this) != B_OK) {
 		TRACE_ALWAYS("failed to setup notification interrupt\n");
@@ -168,7 +180,11 @@ NCMDevice::Close()
 
 	// TODO tell the device to disconnect?
 
-	gUSBModule->cancel_queued_transfers(fNotifyEndpoint);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	_StopNotifications();
+	// SPDX-SnippetEnd
 	gUSBModule->cancel_queued_transfers(fReadEndpoint);
 	gUSBModule->cancel_queued_transfers(fWriteEndpoint);
 
@@ -551,10 +567,11 @@ NCMDevice::Removed()
 	// case) - so we must ensure that we are not inside the notify hook anymore
 	// before returning, as we would otherwise violate the promise not to use
 	// any of the pipes after returning from the removed hook
-	while (atomic_add(&fInsideNotify, 0) != 0)
-		snooze(100);
-
-	gUSBModule->cancel_queued_transfers(fNotifyEndpoint);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	_StopNotifications();
+	// SPDX-SnippetEnd
 	gUSBModule->cancel_queued_transfers(fReadEndpoint);
 	gUSBModule->cancel_queued_transfers(fWriteEndpoint);
 
@@ -728,6 +745,11 @@ NCMDevice::_SetupDevice()
 	// buffer needs to be enlarged to accomodate for this. Otherwise, the notify events will stall
 	// and bad things will happen (complete loss of USB communications on all devices in my case).
 	fNotifyEndpoint = interface->endpoint[0].handle;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fNotifyAddress = interface->endpoint[0].descr->endpoint_address;
+	// SPDX-SnippetEnd
 	if (interface->endpoint[0].descr->max_packet_size > sizeof(fNotifyBuffer)) {
 		TRACE_ALWAYS("Notify buffer is too small, need at least %d bytes\n",
 			interface->endpoint[0].descr->max_packet_size);
@@ -820,23 +842,92 @@ NCMDevice::_WriteCallback(void *cookie, int32 status, void *data,
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+NCMDevice::_ClearHaltCallback(void* cookie, int32 status, void* data,
+	size_t actualLength)
+{
+	NCMDevice* device = (NCMDevice*)cookie;
+	const bool stop = atomic_get(&device->fStopNotify) != 0;
+	if (status == B_OK && !stop) {
+		device->_NextNotification();
+		return;
+	}
+
+	// Another try would end in the same error at once, again and again.
+	if (!stop)
+		TRACE_ALWAYS("no more notifications: 0x%08" B_PRIx32 "\n", status);
+	atomic_add(&device->fInsideNotify, -1);
+}
+
+
+//!	The last step of a callback, which counts itself in fInsideNotify.
+void
+NCMDevice::_NextNotification()
+{
+	const status_t status = gUSBModule->queue_interrupt(fNotifyEndpoint,
+		fNotifyBuffer, sizeof(fNotifyBuffer), _NotifyCallback, this);
+	if (status != B_OK && atomic_get(&fStopNotify) == 0)
+		TRACE_ALWAYS("no more notifications: 0x%08" B_PRIx32 "\n", status);
+	atomic_add(&fInsideNotify, -1);
+}
+
+
+/*!	After this no callback queues a notification or uses this device. Not from
+	a callback.
+*/
+void
+NCMDevice::_StopNotifications()
+{
+	atomic_set(&fStopNotify, 1);
+	// A device that does not answer a request would keep us here.
+	const bigtime_t patience = system_time() + 5000000;
+	bool canceled = false;
+	while (atomic_get(&fInsideNotify) != 0) {
+		if (!canceled && system_time() > patience) {
+			gUSBModule->cancel_queued_requests(fDevice);
+			canceled = true;
+		}
+		snooze(100);
+	}
+	gUSBModule->cancel_queued_transfers(fNotifyEndpoint);
+}
+// SPDX-SnippetEnd
+
+
 void
 NCMDevice::_NotifyCallback(void *cookie, int32 status, void *_data,
 	size_t actualLength)
 {
 	NCMDevice *device = (NCMDevice *)cookie;
 	atomic_add(&device->fInsideNotify, 1);
-	if (status == B_CANCELED || device->fRemoved) {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (status == B_CANCELED || atomic_get(&device->fStopNotify) != 0) {
 		atomic_add(&device->fInsideNotify, -1);
 		return;
 	}
+	// SPDX-SnippetEnd
 
 	if (status != B_OK) {
 		TRACE_ALWAYS("device notify status error: %s\n", strerror(status));
 
-		if (gUSBModule->clear_feature(device->fNotifyEndpoint,
-			USB_FEATURE_ENDPOINT_HALT) != B_OK)
-			TRACE_ALWAYS("failed to clear halt state in notify hook\n");
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// This is the thread that finishes every transfer of the controller. It
+		// must not wait for the answer.
+		status = gUSBModule->queue_request(device->fDevice,
+			USB_REQTYPE_STANDARD | USB_REQTYPE_ENDPOINT_OUT,
+			USB_REQUEST_CLEAR_FEATURE, USB_FEATURE_ENDPOINT_HALT,
+			device->fNotifyAddress, 0, NULL, _ClearHaltCallback, device);
+		if (status != B_OK)
+			_ClearHaltCallback(device, status, NULL, 0);
+		return;
+		// SPDX-SnippetEnd
 	} else if (actualLength < 8) {
 		TRACE_ALWAYS("Received notification with unexpected number of bytes %" B_PRIuSIZE "\n",
 			actualLength);
@@ -874,8 +965,9 @@ NCMDevice::_NotifyCallback(void *cookie, int32 status, void *_data,
 		}
 	}
 
-	// schedule next notification buffer
-	gUSBModule->queue_interrupt(device->fNotifyEndpoint, device->fNotifyBuffer,
-		sizeof(device->fNotifyBuffer), _NotifyCallback, device);
-	atomic_add(&device->fInsideNotify, -1);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	device->_NextNotification();
+	// SPDX-SnippetEnd
 }
