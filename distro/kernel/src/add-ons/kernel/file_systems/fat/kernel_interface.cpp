@@ -2361,8 +2361,9 @@ dosfs_rename(fs_volume* volume, fs_vnode* fromDir, const char* fromName, fs_vnod
 			toDirOffset = toDirFatNode->de_fndoffset;
 			// the FAT will be updated if the directory needs to be extended to hold another dirent
 			WriteLocker fatLocker(fatVolume->pm_fatlock.haikuRW);
-			status = r5_createde(fromFatNode, toDirFatNode, NULL, toBsdName.Data(),
-				&newEntryWritten);
+			toBsdName.Data()->cn_flags &= ~R5_CREATE_BEGAN;
+			status = createde(fromFatNode, toDirFatNode, NULL, toBsdName.Data());
+			newEntryWritten = (toBsdName.Data()->cn_flags & R5_CREATE_BEGAN) != 0;
 			if (status != 0 && replaced && !newEntryWritten) {
 				// The folder cannot grow, and the file that was replaced is gone already. Its
 				// place has room for the short name.

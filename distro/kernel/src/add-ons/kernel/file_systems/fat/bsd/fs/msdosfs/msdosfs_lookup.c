@@ -766,26 +766,6 @@ int
 createde(struct denode *dep, struct denode *ddep, struct denode **depp,
     struct componentname *cnp)
 {
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
-	bool began;
-
-	return r5_createde(dep, ddep, depp, cnp, &began);
-}
-
-
-/*
- * createde() that tells whether it began to write. After an error with *began
- * true, a part of the new entry can be on the disk.
- */
-int
-r5_createde(struct denode *dep, struct denode *ddep, struct denode **depp,
-    struct componentname *cnp, bool *began)
-{
-	*began = false;
-	// SPDX-SnippetEnd
-
 	int error;
 	u_long dirclust, diroffset;
 	struct direntry *ndep;
@@ -853,7 +833,7 @@ r5_createde(struct denode *dep, struct denode *ddep, struct denode **depp,
 	 * then, and the old entry of a renamed file points to it as well. So each
 	 * error below is damage.
 	 */
-	*began = true;
+	cnp->cn_flags |= R5_CREATE_BEGAN;
 	// SPDX-SnippetEnd
 
 	/*

@@ -19,7 +19,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 **What changed.**
 
 - A rename or move of a folder keeps the attributes and dates of its old entry (`r5_set_entry_values()`).
-- `r5_createde()` tells whether it began to write. `dosfs_rename()` used the damage mark of the whole volume for that, and another thread can set it. The old entry could be lost, or be there twice.
+- `createde()` tells whether it began to write (`R5_CREATE_BEGAN`). `dosfs_rename()` used the damage mark of the whole volume for that, and another thread can set it. The old entry could be lost, or be there twice.
 - A damaged folder can have two entries for one folder. A rename from one to the other is refused now. It was taken for a change of capitals, and the first entry stayed.
 - `getblkx()` gives back the memory of a buffer from another list before it points it to the block cache. It lost at most about 20 KB for each mount.
 
