@@ -895,8 +895,12 @@ fi
 # Nobody has to do anything. The driver is loaded here under mmiotrace, so this
 # step has a start of its own. Every part saves before the next one begins, and
 # a part that fails is named in video/parts.txt and does not stop the others.
-# AMD: pg_mask leaves out one kind of power saving of the video engine (DPG,
-# bit 15). With it the start would go through the PSP and not through registers.
+# AMD: the driver is loaded as Linux does it, with DPG. The PSP then writes the
+# registers of the start, from a table that the driver fills through the memory
+# window, so mmiotrace sees the table. Without DPG (pg_mask=0xffff7fff) the
+# engine did not start on GC 9.3, and the driver gave up (28 Dec 2026). The last
+# part tries it with static power gating off as well (bits 14 and 15): then
+# Linux powers all ten parts of the engine, and not two.
 # Intel: enable_guc=2 loads the HuC firmware and keeps the jobs as they are.
 
 vlog() { echo "$*" | tee -a "$V/parts.txt"; }
@@ -1017,14 +1021,49 @@ vevents_off() {
 }
 
 VLOADED=no
+# modprobe also succeeds when the driver gives up on the graphics card.
+valive() {
+	grep -qs "$GPU" /sys/kernel/debug/dri/*/name
+}
+
+vtrace_on() {
+	echo 0 > $T/tracing_on
+	echo > $T/trace
+	echo 1024 > $T/buffer_size_kb
+	echo 262144 > $T/per_cpu/cpu0/buffer_size_kb
+	echo mmiotrace > $T/current_tracer
+	gpu_reader_start "$1"
+	echo 1 > $T/tracing_on
+	echo "R5MARK video $1" > $T/trace_marker
+}
+
+vtrace_off() {
+	local i
+	echo 0 > $T/tracing_on
+	gpu_reader_stop
+	for i in 1 2 3 4 5; do
+		echo nop > $T/current_tracer 2>/dev/null && break
+		sleep 1
+	done
+	echo 1024 > $T/per_cpu/cpu0/buffer_size_kb
+	echo 1 > $T/tracing_on
+	rm -f "$RAW/gpu.fifo"
+	vlog "CPUs online again: $(cat /sys/devices/system/cpu/online)"
+}
+
 vload() {
 	if [ "$M" = amd ]; then
-		modprobe amdgpu pg_mask=0xffff7fff
+		modprobe amdgpu "$@"
 	else
 		modprobe i915 enable_guc=2
 	fi && VLOADED=yes
 	[ $VLOADED = yes ] || vlog "modprobe $GPU failed"
 	sleep 25
+	if [ $VLOADED = yes ] && ! valive; then
+		vlog "$GPU did not start: $(grep -a '\*ERROR\*\|Fatal error' "$RAW/kmsg.txt" \
+			| tail -1 | cut -d';' -f2-)"
+		VLOADED=no
+	fi
 	vevents_on
 	for i in /sys/module/$GPU/parameters/{pg_mask,enable_guc}; do
 		[ -r "$i" ] && vlog "$(basename "$i"): $(cat "$i")"
@@ -1080,14 +1119,7 @@ else
 		vlog "trace: no mmiotrace in this kernel"
 		vload
 	else
-		echo 0 > $T/tracing_on
-		echo > $T/trace
-		echo 1024 > $T/buffer_size_kb
-		echo 262144 > $T/per_cpu/cpu0/buffer_size_kb
-		echo mmiotrace > $T/current_tracer
-		gpu_reader_start 1-load
-		echo 1 > $T/tracing_on
-		echo "R5MARK video 1-load" > $T/trace_marker
+		vtrace_on 1-load
 		vload
 		vstate 1-load
 		if [ $VLOADED = yes ]; then
@@ -1113,17 +1145,8 @@ else
 				vstate 4-after-sleep
 			fi
 		fi
-		echo 0 > $T/tracing_on
-		gpu_reader_stop
-		for i in 1 2 3 4 5; do
-			echo nop > $T/current_tracer 2>/dev/null && break
-			sleep 1
-		done
+		vtrace_off
 		used_tracer="${used_tracer:+$used_tracer and }video"
-		echo 1024 > $T/per_cpu/cpu0/buffer_size_kb
-		echo 1 > $T/tracing_on
-		rm -f "$RAW/gpu.fifo"
-		vlog "CPUs online again: $(cat /sys/devices/system/cpu/online)"
 	fi
 	echo 0 > /sys/module/drm/parameters/debug
 	save "video trace"
@@ -1219,6 +1242,38 @@ else
 		vstate playsleep
 		snap "$V/playsleep/after"
 		dump_trace "$V/playsleep/events.txt"
+	fi
+
+	# 5. AMD: the start of the engine by registers alone. The driver has to go
+	# first, and the text on the screen with it.
+	if [ "$M" = amd ] && [ $VLOADED = yes ] && vpart direct; then
+		vevents_off
+		save "video, before direct"
+		mark "video direct"
+		echo ">>> The last part. The screen can stay dark for two minutes."
+		for i in /sys/class/vtconsole/vtcon*; do
+			grep -qs 'frame buffer' "$i/name" && echo 0 > "$i/bind"
+		done
+		modprobe -r amdgpu
+		if lsmod | grep -q '^amdgpu '; then
+			vlog "direct: the driver could not be taken out"
+		else
+			grep -qw mmiotrace $T/available_tracers && vtrace_on 5-direct
+			VLOADED=no
+			vload pg_mask=0xffff3fff
+			mkdir -p "$V/5-direct"
+			if [ $VLOADED = yes ]; then
+				vcompare 5-direct "$FIRST"
+				sleep 8
+				vstate 5-direct
+			else
+				vlog "direct: the engine did not start this way"
+			fi
+			[ -e "$RAW/gpu.fifo" ] && vtrace_off
+			for i in /sys/class/vtconsole/vtcon*; do
+				grep -qs 'frame buffer' "$i/name" && echo 1 > "$i/bind"
+			done
+		fi
 	fi
 	vevents_off
 	unset ANV_DEBUG

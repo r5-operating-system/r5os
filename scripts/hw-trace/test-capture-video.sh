@@ -47,7 +47,6 @@ run() {
 	echo 0-7 > "$C/sys/devices/system/cpu/online"
 	echo "mmiotrace nop" > "$C/sys/kernel/tracing/available_tracers"
 	mkfifo "$C/sys/kernel/tracing/trace_pipe"
-	echo amdgpu > "$C/sys/kernel/debug/dri/1/name"
 	head -c 4096 /dev/urandom > "$C/sys/kernel/debug/dri/1/amdgpu_ring_vcn_dec"
 	for e in amdgpu/amdgpu_iv amdgpu/amdgpu_device_wreg i915/i915_request_add; do
 		mkdir -p "$C/sys/kernel/tracing/instances/r5lap/events/$e"
@@ -61,7 +60,10 @@ run() {
 	stub mountpoint '[ "$2" = /mnt ] || [ "$2" = /sys/kernel/debug ] || [ "$2" = /sys/kernel/tracing ]'
 	stub lsmod 'cat /tmp/case/modules 2>/dev/null; true'
 	stub modprobe 'echo "modprobe $*" >> /tmp/case/calls.txt
-case "$1" in amdgpu|i915) [ "$CASE" = no-driver ] && exit 1; echo "$1 1 0" >> /tmp/case/modules
+N=/sys/kernel/debug/dri/1/name
+case "$1" in -r) : > /tmp/case/modules; rm -f $N ;;
+	amdgpu|i915) [ "$CASE" = no-driver ] && exit 1; echo "$1 1 0" >> /tmp/case/modules
+	[ "$CASE" = dead-driver ] || [ "$CASE$2" = no-directpg_mask=0xffff3fff ] || echo "$1" > $N
 	echo "0.0: write 0x3bcc" > /sys/kernel/tracing/trace_pipe & esac; true'
 	stub rtcwake 'echo "rtcwake $*" >> /tmp/case/calls.txt; [ "$CASE" != no-sleep ]'
 	stub pacman '[ "$1" = -Q ] && exec /usr/bin/pacman "$@"; echo "pacman $*" >> /tmp/case/calls.txt'
@@ -119,13 +121,15 @@ done_all() {
 	expect "reaches the end" "Done. Type: poweroff" "$C/screen.txt"
 	absent "no error of the shell" "unbound variable\|syntax error\|command not found\|unexpected" "$C/screen.txt"
 	expect "short list saved" . "$OUTDIR/video/parts.txt"
-	expect "log saved" "saving (end)" "$OUTDIR/run.txt"
+	expect "log saved" "^end$" "$OUTDIR/last-save.txt"
 }
 
 echo "== normal"
 run normal AuthenticAMD only video
 done_all
-expect "driver without DPG" "modprobe amdgpu pg_mask=0xffff7fff" "$C/calls.txt"
+expect "driver as Linux loads it" "^modprobe amdgpu$" "$C/calls.txt"
+expect "direct start" "modprobe amdgpu pg_mask=0xffff3fff" "$C/calls.txt"
+expect "video after it" "5-direct h264-8bit-1080p.mp4: 120 of 120" "$OUTDIR/video/parts.txt"
 expect "all pictures the same" "files h264-8bit-1080p.mp4: 120 of 120" "$OUTDIR/video/parts.txt"
 expect "10 bit too" "files vp9-10bit-1080p.webm: 120 of 120" "$OUTDIR/video/parts.txt"
 expect "after the sleep" "4-after-sleep h264-8bit-1080p.mp4: 120 of 120" "$OUTDIR/video/parts.txt"
@@ -134,7 +138,7 @@ expect "ring contents as text" "^000000 " "$OUTDIR/video/2-first/amdgpu_ring_vcn
 expect "system calls" "ioctl\|mmap" "$OUTDIR/video/streams/h264-8bit-1080p.mp4.strace.txt"
 expect "speed" "bench: utime" "$OUTDIR/video/speed/h264-8bit-2160p.mp4.gpu-fast.txt"
 expect "two sleeps" "rtcwake" "$C/calls.txt"
-for part in 1-load 2-first 3-sleep 4-after-sleep; do
+for part in 1-load 2-first 3-sleep 4-after-sleep 5-direct; do
 	[ -s "$OUTDIR/video/$part.mmio.zst" ] && echo "  ok   register file $part" \
 		|| { echo "  FAIL register file $part"; bad=1; }
 done
@@ -159,6 +163,18 @@ echo "== the driver does not load"
 run no-driver AuthenticAMD only video
 done_all
 expect "failure is named" "modprobe amdgpu failed" "$OUTDIR/video/parts.txt"
+
+echo "== the driver gives up"
+run dead-driver AuthenticAMD only video
+done_all
+expect "failure is named" "amdgpu did not start:" "$OUTDIR/video/parts.txt"
+absent "does not go on" "rtcwake\|modprobe -r" "$C/calls.txt"
+
+echo "== no direct start"
+run no-direct AuthenticAMD only video
+done_all
+expect "failure is named" "direct: the engine did not start" "$OUTDIR/video/parts.txt"
+expect "the rest is there" "playsleep h264-8bit-1080p.mp4: 120 of 120" "$OUTDIR/video/parts.txt"
 
 echo "== the sleep fails"
 run no-sleep AuthenticAMD only video

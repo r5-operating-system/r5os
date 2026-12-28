@@ -20,7 +20,9 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 The stick starts the recording by itself (`stick-start.sh`) and turns the computer off afterwards. After a start that hung, the next one leaves out the part where it hung. Package names with a ":" are changed for the stick, because FAT does not take them; the first try to make the stick stopped there.
 
-**Limits.** Not run on a computer yet. The step cannot run after the `gpu` step in the same start, because each loads the graphics driver itself.
+**First runs (28 Dec 2026).** Intel is complete: all ten videos give the same pictures as the processor. On AMD the driver gave up while it loaded, because of our own setting `pg_mask=0xffff7fff`: the video engine did not leave its reset. The script went on behind a dark screen, which looked like a computer that does not wake up. It now loads the driver as Linux does, stops when the driver gives up, and tries the start by registers as its last part.
+
+**Limits.** The AMD recording has to be made again. The step cannot run after the `gpu` step in the same start, because each loads the graphics driver itself.
 
 **Tested.** A dry run of the real script in the unpacked live system of the stick, with the hardware replaced: all seven cases reach the end and save, among them wrong pictures, no video decoder, a driver that does not load and a sleep that fails. The ten test videos were made and decoded again on one thread; the VP9 videos also with a second decoder. The finished stick image started in a virtual machine without a key press, installed its packages and went through the recording; ten cases of a second start were tried apart. Nothing of this ran on a graphics card.
 

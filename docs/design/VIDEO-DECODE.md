@@ -78,8 +78,10 @@ Read in Linux 7.2.11: `vcn_v2_0.c`, `amdgpu_vcn.c`, `soc15.c`, `amdgpu_ucode.c`,
 
 Linux can start the engine in two ways:
 
-1. **With dynamic power gating (DPG),** the default on this chip (`soc15.c`, GC 9.3.0). The register values go into a buffer, and the PSP writes them (firmware type 49, `VCN0_RAM`). A register recording does not show those values.
+1. **With dynamic power gating (DPG),** the default on this chip (`soc15.c`, GC 9.3.0). The register values go into a buffer, and the PSP writes them (firmware type 49, `VCN0_RAM`). A recording shows them all the same: the driver fills the buffer through the memory window (`docs/design/VIDEO-LINUX-CAPTURE.md`, "The first try on AMD").
 2. **Without it,** `vcn_v2_0_start()`. The driver writes every register itself.
+
+**Open since 28 Dec 2026: Linux itself did not start the engine the second way on this chip.** The choice below is made again after the next recording.
 
 **R5 uses the second way.** It needs no extra kind of PSP command, every value can be compared with the recording, and it is Linux's own path when DPG is off. Between videos R5 turns the engine off completely with the SMU message `PowerDownVcn`, as Linux also does. What DPG would save on top of that during playback is not known yet. Step A8 can compare the two on Linux.
 
@@ -182,7 +184,7 @@ One start per computer, with a new step `video` in `scripts/hw-trace/capture-lap
 6. `vulkaninfo`, and `vainfo` for comparison.
 7. The interrupt counters and `dmesg` with driver messages on.
 
-**Extra on AMD:** the kernel line gets `amdgpu.pg_mask=0xffff7fff`. That turns off DPG alone (`AMD_PG_SUPPORT_VCN_DPG`, bit 15), so that all register writes are visible. Also save the discovery table, the firmware versions from debugfs, all SMU messages (the probe exists in the sleep step), and the PSP commands with their type, size and result, by a probe on the PSP submit function.
+**Extra on AMD (did not work, the driver gave up; the recording now uses Linux's own setting):** the kernel line gets `amdgpu.pg_mask=0xffff7fff`. That turns off DPG alone (`AMD_PG_SUPPORT_VCN_DPG`, bit 15), so that all register writes are visible. Also save the discovery table, the firmware versions from debugfs, all SMU messages (the probe exists in the sleep step), and the PSP commands with their type, size and result, by a probe on the PSP submit function.
 
 **Extra on Intel:** the kernel line gets `i915.enable_guc=2`. Save `gt/uc/*` from debugfs, the WOPCM registers, and the workaround and engine lists.
 

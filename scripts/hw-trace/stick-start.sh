@@ -50,7 +50,10 @@ word_for() {
 		*'before 4-after-sleep)'*) echo nosuspend ;;
 		*'(video trace)'*|*'(video files,'*) echo notrace nofiles ;;
 		*'(video speed)'*|*'(video streams,'*) echo notrace nofiles nostreams ;;
-		*'(video streams)'*|*'(video, before the sleep'*|*'(video)'*) echo all ;;
+		*'(video streams)'*|*'(video, before the sleep'*)
+			# On AMD one part comes after this sleep.
+			[ $M = amd ] && echo notrace nofiles nostreams noplaysleep || echo all ;;
+		*'(video, before direct)'*|*'(video)'*) echo all ;;
 		*) echo unknown ;;
 	esac
 }
@@ -117,6 +120,15 @@ mountpoint -q "$MNT" || mount -L R5TRACE "$MNT"
 if [ $status -ne 0 ] \
 		|| ! grep -qx end "$MNT/out-laptop-$M-$n/last-save.txt"; then
 	stay "The recording stopped before the end. What was saved is on the stick."
+fi
+if [ "${2:-}" = video ] && grep -aqs 'did not start:\|^modprobe .* failed' \
+		"$MNT/out-laptop-$M-$n/video/parts.txt" \
+		&& ! grep -aqs '^direct:' "$MNT/out-laptop-$M-$n/video/parts.txt"; then
+	# There is no picture any more to say it on.
+	echo "failed: the graphics driver did not start" >> "$LOG"
+	sync
+	umount "$MNT"
+	off 30
 fi
 echo "done $(date -u)" >> "$LOG"
 sync
