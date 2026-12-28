@@ -1763,8 +1763,18 @@ gpu_slot_take(gpu_client* client, int* reason)
 		&& gpu_caller_is_app_server() ? 1 : 0;
 	*reason = r5_share_slot_check_in(&sBufferLimits, live,
 		client->handleCount + client->handlesPending, appServer);
-	if (*reason == R5_SHARE_OK && slot >= 0)
+	if (*reason == R5_SHARE_OK && slot >= 0) {
+		/* #6383, #6385: how many buffers a file came to hold, at 128, 256,
+		 * 512 and so on, so the log of a normal run shows the margin. */
+		uint32 holds = client->handleCount + client->handlesPending + 1;
+		if (holds >= 128u << client->countSteps) {
+			client->countSteps++;
+			gpu_dprintf("buffers: a file of team %ld holds %lu of %lu\n",
+				(long)team_get_current_team_id(), (unsigned long)holds,
+				(unsigned long)sBufferLimits.max_file_bo);
+		}
 		return slot;
+	}
 	if (*reason == R5_SHARE_OK)
 		*reason = R5_SHARE_SYSTEM;
 	if (!client->limitLogged) {
