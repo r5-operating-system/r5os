@@ -217,9 +217,13 @@ static int sBlockWrites = INT_MAX;
 	// so many blocks can still be changed, the next ones fail
 static bool sOnlyNewBlocksFail = false;
 	// but one that was changed before can be changed again
+static status_t sBlockStatus = B_IO_ERROR;
+	// what they fail with
+static int sBlockReads = INT_MAX;
+	// so many blocks can still be read, the next ones find no memory
 
 
-const void*
+static const void*
 block_cache_get(void*, off_t block)
 {
 	test_unlocked("block_cache_get");
@@ -237,7 +241,23 @@ block_cache_get(void*, off_t block)
 }
 
 
-void*
+status_t
+block_cache_get_etc(void* cache, off_t block, const void** _data)
+{
+	// (one that is in the cache needs none)
+	if (sBlocks.count(block) == 0) {
+		if (sBlockReads <= 0)
+			return B_NO_MEMORY;
+		if (sBlockReads != INT_MAX)
+			sBlockReads--;
+	}
+	*_data = block_cache_get(cache, block);
+	return *_data != NULL ? B_OK : B_DEV_NOT_READY;
+		// the driver can give any error
+}
+
+
+static void*
 block_cache_get_writable(void* cache, off_t block, int32)
 {
 	const auto found = sBlocks.find(block);
@@ -248,6 +268,15 @@ block_cache_get_writable(void* cache, off_t block, int32)
 		sBlockWrites--;
 	}
 	return (void*)block_cache_get(cache, block);
+}
+
+
+status_t
+block_cache_get_writable_etc(void* cache, off_t block, int32 transaction,
+	void** _data)
+{
+	*_data = block_cache_get_writable(cache, block, transaction);
+	return *_data != NULL ? (status_t)B_OK : sBlockStatus;
 }
 
 
@@ -3672,6 +3701,496 @@ test_random_cuts()
 }
 
 
+//	#pragma mark - damaged disks, low memory, bad clusters
+
+
+static Volume*
+volume()
+{
+	return (Volume*)sVolume.private_volume;
+}
+
+
+static uint32
+disk32(size_t at)
+{
+	uint32 value;
+	memcpy(&value, &sDisk[at], 4);
+	return value;
+}
+
+
+// Where the FAT entry of a cluster is on the disk.
+static size_t
+fat_at(uint32 cluster)
+{
+	return ((size_t)disk32(80) << sDisk[108]) + (size_t)cluster * 4;
+}
+
+
+static void
+set_disk32(size_t at, uint32 value)
+{
+	memcpy(&sDisk[at], &value, 4);
+}
+
+
+// Changes the length of a file on the disk. The name has one entry.
+static void
+set_length_on_disk(char name, uint64 length)
+{
+	const uint8 entry[] = { 0xc1, 0, (uint8)name, 0, 0, 0 };
+	for (size_t at = 64; at + 32 <= sDisk.size(); at += 32) {
+		uint8* set = &sDisk[at - 64];
+		if (memcmp(&sDisk[at], entry, sizeof(entry)) != 0 || set[0] != 0x85)
+			continue;
+		memcpy(set + 40, &length, 8);
+		memcpy(set + 56, &length, 8);
+		uint16 sum = 0;
+		for (int i = 0; i < 96; i++) {
+			if (i != 2 && i != 3)
+				sum = (uint16)((sum << 15) | (sum >> 1)) + set[i];
+		}
+		memcpy(set + 2, &sum, 2);
+		return;
+	}
+	test_panic("file not found");
+}
+
+
+static std::vector<uint8>
+bitmap_now()
+{
+	const exfat_disk* disk = volume()->Disk();
+	return std::vector<uint8>(disk->bitmap, disk->bitmap + disk->bitmap_bytes);
+}
+
+
+// No cluster that a file is in may be free, and no chain may go on into free
+// clusters: another file could get them.
+static void
+check_chain(const char* name)
+{
+	File file(name);
+	if (file.Status() != B_OK)
+		return;
+	Inode* inode = file.Private();
+	const uint32 size = volume()->ClusterSize();
+	const uint32 count = (inode->Size() + size - 1) / size;
+	cluster_t cluster = inode->StartCluster();
+	const std::vector<uint8> bitmap = bitmap_now();
+	for (uint32 i = 0; i < count; i++) {
+		const bool taken = cluster >= 2
+			&& (bitmap[(cluster - 2) / 8] & (1 << ((cluster - 2) % 8))) != 0;
+		check(taken, "a cluster of the file is free");
+		cluster_t next;
+		if (inode->IsContiguous())
+			next = cluster + 1;
+		else if (volume()->NextCluster(cluster, next) != B_OK) {
+			check(false, "the chain is broken");
+			return;
+		}
+		if (i + 1 == count && !inode->IsContiguous()
+			&& next != EXFAT_CLUSTER_END) {
+			check((bitmap[(next - 2) / 8] & (1 << ((next - 2) % 8))) != 0,
+				"the chain goes on into a free cluster");
+		}
+		cluster = next;
+	}
+}
+
+
+// A length that is far beyond the volume, and gives a small number of clusters
+// in 32 bits.
+static void
+test_damaged_length()
+{
+	const std::string text(3 * B_PAGE_SIZE, 't');
+	const uint64 size = volume()->ClusterSize();
+	uint32 first;
+	{
+		Folder root;
+		root.MakeFile("k", text);
+		root.MakeFile("a", text);
+		root.MakeFile("z", text);
+		first = File("a").Private()->StartCluster();
+	}
+	check(unmount_disk() == B_OK, "unmount");
+	const std::vector<uint8> disk = sDisk;
+	const uint64 kWrap = (uint64)1 << 32;
+	const uint64 lengths[] = { (kWrap + 1) * size, (kWrap - first + 5) * size,
+		(kWrap - 1) * size, 100000 * size, (uint64)1 << 62, ~(uint64)0 };
+	for (uint64 length : lengths) {
+		for (int kind = 0; kind < 4; kind++) {
+			sDisk = disk;
+			set_length_on_disk('a', length);
+			mount_disk();
+			const std::vector<uint8> bitmap = bitmap_now();
+			Folder().MakeFile("n");
+				// not on the disk yet
+			status_t status = B_BAD_DATA;
+			if (kind == 0) {
+				Folder().Unlink("a");
+			} else {
+				File file("a");
+				status = file.Status();
+				if (status == B_OK) {
+					status = kind == 1 ? file.SetSize(100)
+						: kind == 2 ? file.SetSize(0) : file.SetTime(1700000000);
+				}
+			}
+			check(kind == 3 || status == B_BAD_DATA, "it is refused");
+			check(bitmap_now() == bitmap, "nothing becomes free");
+			check(length >> 63 != 0 || kind == 3 || volume()->IsReadOnly(),
+				"nothing more is written");
+			check(read_file("k") == text && read_file("z") == text,
+				"the other files");
+			cut_power();
+			check(Folder().Has("n"), "what was made before is on the disk");
+			check(read_file("k") == text && read_file("z") == text,
+				"the other files on the disk");
+			unmount_disk();
+		}
+	}
+	sDisk = disk;
+	mount_disk();
+}
+
+
+// The FAT says that some clusters are bad, and the bitmap that they are free.
+static void
+test_bad_clusters()
+{
+	const std::vector<uint8> bitmap = bitmap_now();
+	const uint32 size = volume()->ClusterSize();
+	check(unmount_disk() == B_OK, "unmount");
+	const std::vector<uint8> disk = sDisk;
+	std::set<uint32> bad;
+	int free = 0;
+	for (uint32 cluster = 2; bad.size() < 40; cluster++) {
+		if ((bitmap[(cluster - 2) / 8] & (1 << ((cluster - 2) % 8))) == 0
+			&& ++free % 7 == 0) {
+			bad.insert(cluster);
+			set_disk32(fat_at(cluster), EXFAT_CLUSTER_BAD);
+		}
+	}
+	const uint32 beyond = *bad.rbegin() + 1;
+	mount_disk();
+
+	// small ones, one that grows, a large one and folders
+	const std::string text(20 * size, 'x');
+	{
+		Folder root;
+		for (int i = 0; i < 9; i++) {
+			check(root.MakeFile("s" + std::to_string(i), text.substr(0, 3 * size))
+				== B_OK, "make a file");
+		}
+		File grows("grows", O_RDWR | O_CREAT);
+		for (int i = 0; i < 20; i++)
+			check(grows.Write(i * size, text.substr(0, size)) == size, "grow");
+		check(root.MakeFile("large", text) == B_OK, "a large file");
+		check(root.MakeFolder("d") == B_OK, "a folder");
+		Folder folder(root, "d");
+		for (int i = 0; i < 300; i++)
+			check(folder.MakeFile("f" + std::to_string(i)) == B_OK, "fill it");
+	}
+	check(sync_disk() == B_OK, "sync");
+	remount();
+	std::set<uint32> used;
+	auto collect = [&](Inode* inode) {
+		for (off_t pos = 0; pos < inode->Size(); pos += size) {
+			off_t at;
+			check(inode->FindBlock(pos, at) == B_OK, "find a cluster");
+			used.insert((at / sBlockSize - volume()->Disk()->data_block)
+				/ (size / sBlockSize) + 2);
+		}
+	};
+	for (const char* name : { "s0", "s1", "s2", "s3", "s4", "s5", "s6", "s7",
+			"s8", "grows", "large" }) {
+		const std::string now = read_file(name);
+		check(now == text.substr(0, now.size()) && now.size() >= 3 * size,
+			"the data");
+		collect(File(name).Private());
+		check_chain(name);
+	}
+	{
+		Folder root;
+		collect(Folder(root, "d").Private());
+	}
+	for (uint32 cluster : used)
+		check(bad.count(cluster) == 0, "a bad cluster is used");
+	check(*used.begin() < beyond, "the clusters between them are used");
+	for (uint32 cluster : bad)
+		check(disk32(fat_at(cluster)) == EXFAT_CLUSTER_BAD, "it stays bad");
+
+	// so that the image that is checked afterwards is a usual one
+	unmount_disk();
+	sDisk = disk;
+	mount_disk();
+}
+
+
+// A file gets longer, and its entry or the FAT cannot be written.
+static void
+grow_fails(status_t error)
+{
+	sBlockStatus = error;
+	const uint32 size = volume()->ClusterSize();
+	const std::string text(3 * size, 't');
+	for (bool chained : { false, true }) {
+		{
+			// (a name in two sectors has more ways to fail)
+			File file("a", O_RDWR | O_CREAT);
+			File between("b", O_RDWR | O_CREAT);
+			for (int i = 0; i < 3; i++) {
+				file.Write(i * size, text.substr(0, size));
+				if (chained || i == 2)
+					between.Write(i * size, text.substr(0, size));
+			}
+			check(file.Private()->IsContiguous() != chained,
+				"in one piece or not");
+		}
+		for (off_t more : { 1, 5, 60 }) {
+			std::vector<uint8> disk;
+			check(sync_disk() == B_OK, "sync");
+			disk = sDisk;
+			uint32 before = 0;
+			each_write_fails([&] {
+				before = volume()->Disk()->free_clusters;
+				return File("a").SetSize((3 + more) * size);
+			}, [&](bool done, bool readOnly) {
+				check(error != B_NO_MEMORY || !readOnly,
+					"no memory: it can still be written");
+				if (readOnly)
+					return;
+				check(done || volume()->Disk()->free_clusters <= before,
+					"not more is free than before");
+				check_chain("a");
+				check_chain("b");
+				check(Folder().MakeFile("other", std::string(9 * size, 'o'))
+					== B_OK, "write another file");
+				check(read_file("a").substr(0, text.size()) == text,
+					"the data");
+			}, [&](bool, bool readOnly) {
+				check_chain("a");
+				check_chain("b");
+				check(read_file("a").substr(0, text.size()) == text,
+					"the data on the disk");
+				if (!readOnly) {
+					check(read_file("other") == std::string(9 * size, 'o'),
+						"the other file");
+				}
+			});
+			unmount_disk();
+			sDisk = disk;
+			mark_clean();
+			mount_disk();
+		}
+		Folder().Unlink("a");
+		Folder().Unlink("b");
+	}
+	sBlockStatus = B_IO_ERROR;
+}
+
+
+static void
+test_grow_fails()
+{
+	grow_fails(B_IO_ERROR);
+}
+
+
+static void
+test_grow_no_memory()
+{
+	grow_fails(B_NO_MEMORY);
+}
+
+
+// There is no memory for a block at some time. That is not the disk's fault.
+static void
+test_low_memory()
+{
+	const std::string text(6 * B_PAGE_SIZE, 't');
+	{
+		Folder root;
+		root.MakeFolder("d");
+		Folder folder(root, "d");
+		folder.MakeFile("a", text);
+		for (int i = 0; i < 60; i++)
+			folder.MakeFile("f" + std::to_string(i));
+	}
+	check(unmount_disk() == B_OK, "unmount");
+	const std::vector<uint8> disk = sDisk;
+	const std::function<status_t()> kOperations[] = {
+		[] { ino_t id;
+			status_t status = root()->ops->lookup(&sVolume, root(), "d", &id);
+			if (status == B_OK)
+				put_vnode(&sVolume, id);
+			return status; },
+		[] { status_t status;
+			list_root(&status);
+			return status; },
+		[] { return Folder().MakeFile("new"); },
+		[] { return Folder().MakeFolder("new"); },
+		[] { return Folder().Rename("d", Folder(), "e"); },
+	};
+	int failed = 0;
+	for (const auto& operation : kOperations) {
+		for (int reads = 0;; reads++) {
+			if (reads > 5000)
+				test_panic("it does not end");
+			sDisk = disk;
+			mount_disk();
+			sBlocks.clear();
+			sBlockReads = reads;
+			const status_t status = operation();
+			const bool ended = sBlockReads > 0;
+			sBlockReads = INT_MAX;
+			check(status == B_OK || status == B_NO_MEMORY,
+				"the error is that of the memory");
+			if (status != B_OK)
+				failed++;
+			check(!volume()->IsReadOnly(), "it can still be written");
+			{
+				Folder root;
+				Folder folder(root, root.Has("d") ? "d" : "e");
+				check(folder.ReadFile("a") == text, "the file");
+				check(folder.MakeFile("later") == B_OK, "make another one");
+			}
+			check(unmount_disk() == B_OK, "unmount");
+			if (ended)
+				break;
+		}
+	}
+	check(failed > 3, "some did fail");
+
+	// the mount itself
+	for (int reads = 0;; reads++) {
+		sDisk = disk;
+		memset(&sVolume, 0, sizeof(sVolume));
+		sVolume.id = 5;
+		ino_t rootID;
+		sBlockReads = reads;
+		const status_t status = ((file_system_module_info*)modules[0])->mount(
+			&sVolume, "disk", 0, NULL, &rootID);
+		const bool ended = sBlockReads > 0;
+		sBlockReads = INT_MAX;
+		if (status == B_OK) {
+			check(!volume()->IsReadOnly(), "it is not mounted read-only");
+			unmount_disk();
+		} else {
+			check(!ended, "a mount with memory");
+			sBlocks.clear();
+			sNodes.clear();
+		}
+		if (ended)
+			break;
+	}
+	sDisk = disk;
+	mount_disk();
+}
+
+
+// The FAT has no end for the chain of the root folder.
+static void
+test_root_chain()
+{
+	const std::string text = "text";
+	{
+		Folder root;
+		for (int i = 0; root.Private()->Size()
+				< 3 * (off_t)volume()->ClusterSize(); i++) {
+			check(root.MakeFile("f" + std::to_string(1000 + i), text) == B_OK,
+				"fill the root folder");
+		}
+	}
+	const uint32 first = volume()->Disk()->root_cluster;
+	check(unmount_disk() == B_OK, "unmount");
+	const std::vector<uint8> disk = sDisk;
+	const uint32 second = disk32(fat_at(first));
+	for (int kind = 0; kind < 3; kind++) {
+		sDisk = disk;
+		if (kind == 0)
+			set_disk32(fat_at(second), 0);
+		else if (kind == 1)
+			set_disk32(fat_at(second), first);
+		else
+			set_disk32(fat_at(second), 0xf0000000);
+		const std::vector<uint8> damaged = sDisk;
+		mount_disk();
+		check(volume()->IsReadOnly(), "it is read-only");
+		check(kind == 1 || read_file("f1000") == text, "the files are there");
+		check(Folder().MakeFile("new") == B_READ_ONLY_DEVICE,
+			"no new file cuts off the rest");
+		unmount_disk();
+		check(sDisk == damaged, "nothing is written");
+	}
+	sDisk = disk;
+	mount_disk();
+}
+
+
+// The entry of the up-case table in the root folder.
+static uint8*
+upcase_entry()
+{
+	const size_t root = ((size_t)disk32(88)
+		+ ((size_t)(disk32(96) - 2) << sDisk[109])) << sDisk[108];
+	for (size_t at = root; sDisk[at] != 0; at += 32) {
+		if (sDisk[at] == 0x82)
+			return &sDisk[at];
+	}
+	test_panic("no up-case table");
+	return NULL;
+}
+
+
+static void
+test_names()
+{
+	const char* kName = "\xc3\xbc" "ber";
+	check(unmount_disk() == B_OK, "unmount");
+	{
+		// The table of the test image only knows "a" to "z". It is not packed.
+		uint8* entry = upcase_entry();
+		uint32 cluster;
+		memcpy(&cluster, entry + 20, 4);
+		uint8* table = &sDisk[((size_t)disk32(88)
+			+ ((size_t)(cluster - 2) << sDisk[109])) << sDisk[108]];
+		table[0xfc * 2] = 0xdc;
+		uint32 sum = 0;
+		for (int i = 0; i < 65536 * 2; i++)
+			sum = (sum << 31) + (sum >> 1) + table[i];
+		memcpy(entry + 4, &sum, 4);
+	}
+	mount_disk();
+	check(!volume()->IsReadOnly(), "the table is right");
+	{
+		Folder root;
+		ino_t id;
+		for (const char* name : { "a*b", "a:b", "what?", "\xff\xfe" }) {
+			check(root.Node()->ops->lookup(&sVolume, root.Node(), name, &id)
+				== B_ENTRY_NOT_FOUND, "such a file is not there");
+			check(root.MakeFile(name) == B_BAD_VALUE, "and cannot be made");
+		}
+		check(root.MakeFile(kName, "text") == B_OK, "a name with an umlaut");
+		check(root.Rename(kName, root, "a|b") == B_BAD_VALUE, "rename");
+		check(root.Rename("a|b", root, "ab") == B_ENTRY_NOT_FOUND, "rename");
+	}
+	check(unmount_disk() == B_OK, "unmount");
+	const std::vector<uint8> disk = sDisk;
+	upcase_entry()[4] ^= 1;
+		// its checksum
+	mount_disk();
+	check(volume()->IsReadOnly(), "without the table it is read-only");
+	check(read_file(kName) == "text", "and the file opens");
+	unmount_disk();
+	sDisk = disk;
+	mount_disk();
+}
+
+
 static const struct {
 	const char*	name;
 	void		(*function)();
@@ -3727,6 +4246,13 @@ static const struct {
 	{ "read-many", test_read_many },
 	{ "wrong-count", test_wrong_count },
 	{ "random-cuts", test_random_cuts },
+	{ "damaged-length", test_damaged_length },
+	{ "bad-clusters", test_bad_clusters },
+	{ "grow-fails", test_grow_fails },
+	{ "grow-no-memory", test_grow_no_memory },
+	{ "low-memory", test_low_memory },
+	{ "root-chain", test_root_chain },
+	{ "names", test_names },
 };
 
 

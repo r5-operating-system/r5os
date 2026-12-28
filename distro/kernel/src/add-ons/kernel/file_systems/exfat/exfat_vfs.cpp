@@ -104,7 +104,7 @@ static void
 note_disk(Volume* volume, status_t status)
 {
 	if (status == B_BAD_DATA || !volume->Disk()->can_write)
-		volume->MarkReadOnly();
+		volume->StopWriting();
 }
 
 
@@ -358,7 +358,7 @@ create_entry(Volume* volume, Inode* directory, const char* name,
 			&dir, created.entry_index, (uint32)created.secondary_count + 1);
 		if (removed != B_OK) {
 			// The entry can still be there, with these clusters.
-			volume->MarkReadOnly();
+			volume->StopWriting();
 		} else if (created.first_cluster >= 2) {
 			exfat_free_allocation(volume->Store(), volume->Disk(),
 				created.first_cluster, created.data_length, created.flags);
@@ -526,7 +526,7 @@ exfat_remove_vnode(fs_volume* _volume, fs_vnode* _node, bool /*reenter*/)
 		status_t freed = exfat_free_allocation(volume->Store(), volume->Disk(),
 			inode->StartCluster(), (uint64)inode->Size(), inode->StreamFlags());
 		if (freed == B_BAD_DATA)
-			volume->MarkReadOnly();
+			volume->StopWriting();
 	}
 	delete inode;
 	return B_OK;
@@ -1793,10 +1793,13 @@ exfat_fsync(fs_volume* _volume, fs_vnode* _node, bool /*dataOnly*/)
 		}
 		return status;
 	}
-	if (status == B_OK)
+	if (status == B_OK && inode->NeedsCommit()) {
+		// The data has to be on the disk before the entry that says so. Without
+		// a new entry, the flush at the end is enough.
 		status = volume->FlushDrive();
-	if (status == B_OK && inode->NeedsCommit())
-		status = commit_entry(inode, valid);
+		if (status == B_OK)
+			status = commit_entry(inode, valid);
+	}
 	inode->WriteUnlock();
 	if (status == B_OK)
 		status = block_cache_sync(volume->BlockCache());

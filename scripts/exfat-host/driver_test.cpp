@@ -34,12 +34,12 @@ check(bool ok, const char* what)
 //	#pragma mark - kernel stand-ins
 
 
-const void*
-block_cache_get(void*, off_t block)
+status_t
+block_cache_get_etc(void*, off_t block, const void** _data)
 {
-	if (sDirty.count(block) != 0)
-		return sDirty[block].data();
-	return sDisk + block * 512;
+	*_data = sDirty.count(block) != 0 ? sDirty[block].data()
+		: sDisk + block * 512;
+	return B_OK;
 }
 
 

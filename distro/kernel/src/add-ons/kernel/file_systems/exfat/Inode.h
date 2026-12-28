@@ -41,7 +41,11 @@ public:
 							{ return fFileInfoEntry.file_info.StartCluster(); }
 			bool		IsContiguous() const
 							{ return fFileInfoEntry.file_info.IsContiguous(); }
-			cluster_t	NextCluster(cluster_t cluster) const;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status_t	NextCluster(cluster_t cluster, cluster_t& _next) const;
+			// SPDX-SnippetEnd
 
 			rw_lock*	Lock() { return &fLock; }
 			// SPDX-SnippetBegin

@@ -473,8 +473,9 @@ status_t write_file_io_vec_pages(int fd, const file_io_vec* fileVecs,
 	size_t fileVecCount, const iovec* vecs, size_t vecCount, uint32* _vecIndex,
 	size_t* _vecOffset, size_t* _bytes);
 
-const void* block_cache_get(void* cache, off_t block);
-void* block_cache_get_writable(void* cache, off_t block, int32 transaction);
+status_t block_cache_get_etc(void* cache, off_t block, const void** _data);
+status_t block_cache_get_writable_etc(void* cache, off_t block,
+	int32 transaction, void** _data);
 status_t block_cache_set_dirty(void* cache, off_t block, bool dirty,
 	int32 transaction);
 void block_cache_put(void* cache, off_t block);
