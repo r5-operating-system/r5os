@@ -499,16 +499,25 @@ EventQueue::_DequeueEvents(event_wait_info* infos, int numInfos)
 
 		eventsLocker.Lock();
 
-		// Check if the event was requeued.
-		if ((atomic_and(&event->events, ~B_EVENT_QUEUED) & B_EVENT_QUEUED) != 0)
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// Check if the event was requeued, and if its object went away since the
+		// lock was released: _Notify() has removed it from the tree then.
+		const int32 newEvents = atomic_and(&event->events, ~B_EVENT_QUEUED);
+		if ((newEvents & B_EVENT_QUEUED) != 0)
 			fEventList.Remove(event);
+		if ((newEvents & B_EVENT_INVALID) != 0) {
+			events |= B_EVENT_INVALID;
+			infos[count - 1].events |= B_EVENT_INVALID;
+		}
+		// SPDX-SnippetEnd
 
 		if ((events & B_EVENT_INVALID) != 0) {
 			// The event will already have been removed from the tree.
 			eventsLocker.Unlock();
 			delete event;
 		} else if ((event->behavior & B_EVENT_ONE_SHOT) != 0) {
-			// We already checked B_EVENT_INVALID above, so we don't need to again.
 			fEventTree.Remove(event);
 			atomic_set(&event->events, B_EVENT_DELETING);
 

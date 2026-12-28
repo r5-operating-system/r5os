@@ -7,7 +7,11 @@
 /*!	Faults in Haiku's kernel changes of December 2026 that R5 does not take over
 	(pull request #6329): threads that were never resumed, event queues that are
 	closed, and timers that are over. A fault in an event queue shows as a kernel
-	panic. Run by scripts/haiku-merge-guest.sh.
+	panic.
+	With the argument "swap" it cuts pieces out of memory while that is written to
+	the swap space and read back. It needs more memory than is free, so run it in
+	a virtual machine only.
+	Run by scripts/haiku-merge-guest.sh.
 */
 
 
@@ -16,6 +20,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <sys/time.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -184,6 +189,48 @@ test_vanishing_objects()
 }
 
 
+static status_t
+queue_waiter(void* data)
+{
+	const int queue = *(int*)data;
+	for (int i = 0; i < 100; i++) {
+		event_wait_info info = {};
+		if (_kern_event_queue_wait(queue, &info, 1, B_RELATIVE_TIMEOUT, 10000)
+				== 1)
+			return B_OK;
+	}
+	return B_TIMED_OUT;
+}
+
+
+static void
+test_one_shot_events()
+{
+	// The semaphore goes away while another thread takes its one-shot event.
+	bool seen = true;
+	for (int i = 0; i < 2000; i++) {
+		int queue = _kern_event_queue_create(0);
+		sem_id sem = create_sem(0, "event queue test");
+		select_object(queue, sem, B_OBJECT_TYPE_SEMAPHORE,
+			B_EVENT_ACQUIRE_SEMAPHORE | B_EVENT_ONE_SHOT);
+		thread_id thread = spawn_thread(queue_waiter, "waiter",
+			B_NORMAL_PRIORITY, &queue);
+		resume_thread(thread);
+		if (i % 2 == 0)
+			snooze(100);
+		release_sem(sem);
+		if (i % 3 == 0)
+			snooze(i % 20);
+		delete_sem(sem);
+		status_t result = B_ERROR;
+		wait_for_thread(thread, &result);
+		seen &= result == B_OK;
+		close(queue);
+	}
+	check(seen, "a one-shot event is seen when its object goes away");
+}
+
+
 static volatile sig_atomic_t sAlarms = 0;
 
 
@@ -220,12 +267,136 @@ test_timers()
 }
 
 
-int
-main()
+static const size_t kChunkPages = 32;
+static const size_t kChunkSize = kChunkPages * B_PAGE_SIZE;
+static const size_t kCutPage = 8;
+	// this one is given back, and the pages behind it move to a new cache
+
+static uint8** sChunks;
+static size_t sChunkCount;
+static int32 sNextChunk;
+static int32 sWrongPages = 0;
+static int32 sFailedCuts = 0;
+static volatile bool sStop = false;
+
+
+static uint64
+page_value(size_t chunk, size_t page)
 {
+	return (chunk * kChunkPages + page) * 0x9e3779b97f4a7c15ULL + 1;
+}
+
+
+static void
+check_chunk(size_t chunk, bool isCut)
+{
+	for (size_t page = 0; page < kChunkPages; page++) {
+		if (isCut && page == kCutPage)
+			continue;
+		if (*(volatile uint64*)(sChunks[chunk] + page * B_PAGE_SIZE)
+				!= page_value(chunk, page))
+			atomic_add(&sWrongPages, 1);
+	}
+}
+
+
+/*!	Reads pages behind the piece, so that they come back from the swap space
+	while the other thread cuts.
+*/
+static status_t
+swap_reader(void* data)
+{
+	unsigned int seed = (unsigned int)(addr_t)data;
+	while (!sStop) {
+		// mostly where it cuts next
+		size_t chunk = atomic_get(&sNextChunk) + rand_r(&seed) % 8;
+		if (chunk >= sChunkCount)
+			chunk = rand_r(&seed) % sChunkCount;
+		const size_t page = kCutPage + 1
+			+ rand_r(&seed) % (kChunkPages - kCutPage - 1);
+		if (*(volatile uint64*)(sChunks[chunk] + page * B_PAGE_SIZE)
+				!= page_value(chunk, page))
+			atomic_add(&sWrongPages, 1);
+	}
+	return B_OK;
+}
+
+
+static void
+test_swap()
+{
+	system_info info;
+	get_system_info(&info);
+	if (info.free_swap_pages < 65536) {
+		printf("SKIP: less than 256 MB of swap space is free\n");
+		return;
+	}
+
+	// what is free, and 128 to 256 MB more
+	uint64 pages = info.max_pages - info.used_pages + info.cached_pages;
+	pages += info.free_swap_pages / 2 < 65536
+		? info.free_swap_pages / 2 : 65536;
+	sChunkCount = pages / kChunkPages;
+	sChunks = (uint8**)calloc(sChunkCount, sizeof(uint8*));
+	for (size_t i = 0; i < sChunkCount; i++) {
+		sChunks[i] = (uint8*)mmap(NULL, kChunkSize, PROT_READ | PROT_WRITE,
+			MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+		if (sChunks[i] == MAP_FAILED) {
+			sChunkCount = i;
+			break;
+		}
+		for (size_t page = 0; page < kChunkPages; page++)
+			*(uint64*)(sChunks[i] + page * B_PAGE_SIZE) = page_value(i, page);
+	}
+	get_system_info(&info);
+	printf("info: %zu MB used, %llu MB of it swapped or more\n",
+		sChunkCount * kChunkSize / (1024 * 1024),
+		(unsigned long long)(info.max_swap_pages - info.free_swap_pages)
+			* B_PAGE_SIZE / (1024 * 1024));
+	fflush(stdout);
+
+	thread_id readers[4];
+	for (int i = 0; i < 4; i++) {
+		readers[i] = spawn_thread(swap_reader, "swap reader",
+			B_NORMAL_PRIORITY, (void*)(addr_t)(i + 1));
+		resume_thread(readers[i]);
+	}
+	for (size_t i = 0; i < sChunkCount; i++) {
+		atomic_set(&sNextChunk, i);
+		if (munmap(sChunks[i] + kCutPage * B_PAGE_SIZE, B_PAGE_SIZE) != 0)
+			sFailedCuts++;
+		if (i % 4 == 0)
+			check_chunk(i, true);
+	}
+	sStop = true;
+	for (int i = 0; i < 4; i++) {
+		status_t result;
+		wait_for_thread(readers[i], &result);
+	}
+	for (size_t i = 0; i < sChunkCount; i++)
+		check_chunk(i, true);
+	for (size_t i = 0; i < sChunkCount; i++)
+		munmap(sChunks[i], kChunkSize);
+	free(sChunks);
+
+	check(sFailedCuts == 0, "pieces can be cut out of swapped memory");
+	check(sWrongPages == 0, "the memory around them keeps its contents");
+}
+
+
+int
+main(int argc, char** argv)
+{
+	if (argc > 1 && strcmp(argv[1], "swap") == 0) {
+		test_swap();
+		printf("%d failure%s\n", sFailures, sFailures == 1 ? "" : "s");
+		return sFailures == 0 ? 0 : 1;
+	}
+
 	test_threads();
 	test_event_queues();
 	test_vanishing_objects();
+	test_one_shot_events();
 	test_timers();
 	printf("%d failure%s\n", sFailures, sFailures == 1 ? "" : "s");
 	return sFailures == 0 ? 0 : 1;

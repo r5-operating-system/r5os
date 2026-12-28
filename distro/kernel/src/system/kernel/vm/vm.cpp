@@ -768,6 +768,28 @@ is_area_only_cache_user(VMArea* area)
 
 
 // SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The first page of the range that is busy, and not because it is written.
+	The cache must be locked.
+*/
+static vm_page*
+find_page_being_read(VMCache* cache, page_num_t firstPage, page_num_t endPage)
+{
+	VMCachePagesTree::Iterator it = cache->pages.GetIterator(firstPage, true,
+		true);
+	while (vm_page* page = it.Next()) {
+		if (page->cache_offset >= endPage)
+			break;
+		if (page->busy && !page->busy_io)
+			return page;
+	}
+	return NULL;
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 jmgasper
 // SPDX-License-Identifier: MIT
 /*!	Whether \a area has to move onto a cache of its own before it becomes
@@ -1138,6 +1160,33 @@ cut_area(VMAddressSpace* addressSpace, VMArea* area, addr_t address,
 
 		return B_OK;
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (onlyCacheUser) {
+		// The pages behind the piece move to a new cache below. Wait for those
+		// that a page fault is reading from the swap space: it works with this
+		// cache until it is done. Resize() and Rebase() above wait for such
+		// pages in the same way. The fault does not need the address space for
+		// the rest, and there are no new ones, since that is write-locked.
+		// Don't wait for pages that are being written: the page writer has them
+		// together with pages of file systems, and those can wait for a program
+		// that needs this address space. See VMMovedPage for them.
+		const off_t secondOffset = area->cache_offset + offset + size;
+		const page_num_t firstPage = secondOffset >> PAGE_SHIFT;
+		const page_num_t endPage
+			= (area->cache_offset + oldSize) >> PAGE_SHIFT;
+		while (vm_page* page = find_page_being_read(cache, firstPage, endPage)) {
+			// The lock is dropped, so the lower ones have to go first.
+			cacheChainLocker.Unlock(cache);
+			cacheChainLocker.SetTo(cache);
+			cache->WaitForPageEvents(page, PAGE_EVENT_NOT_BUSY, true);
+		}
+		cacheChainLocker.LockAllSourceCaches();
+		ASSERT(is_area_only_cache_user(area));
+	}
+	// SPDX-SnippetEnd
 
 	// The tough part -- cut a piece out of the middle of the area.
 	// We do that by shrinking the area to the begin section and creating a

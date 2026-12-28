@@ -430,7 +430,11 @@ tunnel_uninit(net_device* _device)
 	delete_sem(device->send_queue.notify);
 	device->send_queue.notify = -1;
 	delete_sem(device->receive_queue.notify);
-	device->send_queue.notify = -1;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	device->receive_queue.notify = -1;
+	// SPDX-SnippetEnd
 
 	// The device has been unpublished and FDs disconnected; we just need
 	// to wait for any remaining readers or writers to return.

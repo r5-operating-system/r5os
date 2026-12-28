@@ -73,6 +73,28 @@ struct VMCache::PageEventWaiter {
 };
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	A page that went to another cache while the page writer had it. The writer
+	has references to the cache that it took the page from only. So the new
+	cache gets one here, until the write is over: the page, its swap slot and
+	the cache's list of removed pages stay as long.
+	An entry is added with the locks of both caches held, and the page's writer
+	alone removes it. The newest one says where the page is, or was removed.
+*/
+struct VMMovedPage {
+	VMMovedPage*	next;
+	vm_page*		page;
+	VMCache*		cache;
+};
+
+
+static mutex sMovedPagesLock = MUTEX_INITIALIZER("vm moved pages");
+static VMMovedPage* sMovedPages;
+// SPDX-SnippetEnd
+
+
 #if VM_CACHE_TRACING
 
 namespace VMCacheTracing {
@@ -1380,6 +1402,73 @@ VMCache::Rebase(off_t newBase, int priority)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Locks the cache that \a page went to while it was written, and returns it.
+	Returns NULL when it did not move. Only the one who writes the page may call
+	this. \a lockedCache is the cache the page was in when the write started. The
+	caller has locked it, so the page cannot leave it meanwhile; when the page
+	came back to it, it is returned as it is.
+	\a _entries goes to vm_cache_release_moved_page() when no cache is locked
+	anymore.
+*/
+VMCache*
+vm_cache_lock_moved_page(vm_page* page, VMCache* lockedCache,
+	VMMovedPage*& _entries)
+{
+	_entries = NULL;
+	VMCache* cache = lockedCache;
+
+	while (true) {
+		MutexLocker locker(sMovedPagesLock);
+
+		VMMovedPage* entry = sMovedPages;
+		while (entry != NULL && entry->page != page)
+			entry = entry->next;
+		if (entry == NULL)
+			return NULL;
+
+		if (entry->cache == cache) {
+			// It has to be locked to move the page on.
+			VMMovedPage** link = &sMovedPages;
+			while (VMMovedPage* moved = *link) {
+				if (moved->page != page) {
+					link = &moved->next;
+					continue;
+				}
+				*link = moved->next;
+				moved->next = _entries;
+				_entries = moved;
+			}
+			return cache;
+		}
+
+		// The reference of the entry keeps it.
+		VMCache* newCache = entry->cache;
+		locker.Unlock();
+
+		if (cache != lockedCache)
+			cache->Unlock();
+		cache = newCache;
+		if (cache != lockedCache)
+			cache->Lock();
+	}
+}
+
+
+void
+vm_cache_release_moved_page(VMMovedPage* entries)
+{
+	while (VMMovedPage* entry = entries) {
+		entries = entry->next;
+		entry->cache->ReleaseRef();
+		delete entry;
+	}
+}
+// SPDX-SnippetEnd
+
+
 /*!	Moves pages in the given range from the source cache into this cache. Both
 	caches must be locked.
 */
@@ -1390,13 +1479,49 @@ VMCache::Adopt(VMCache* source, off_t offset, off_t size, off_t newOffset)
 	page_num_t endPage = (offset + size + B_PAGE_SIZE - 1) >> PAGE_SHIFT;
 	off_t offsetChange = newOffset - offset;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// First all that can fail.
+	VMMovedPage* entries = NULL;
 	VMCachePagesTree::Iterator it = source->pages.GetIterator(startPage, true,
 		true);
 	for (vm_page* page = it.Next();
 				page != NULL && page->cache_offset < endPage;
 				page = it.Next()) {
+		if (!page->busy_io)
+			continue;
+
+		VMMovedPage* entry = new(std::nothrow) VMMovedPage;
+		if (entry == NULL) {
+			while ((entry = entries) != NULL) {
+				entries = entry->next;
+				delete entry;
+			}
+			return B_NO_MEMORY;
+		}
+		entry->page = page;
+		entry->cache = this;
+		entry->next = entries;
+		entries = entry;
+	}
+
+	while (VMMovedPage* entry = entries) {
+		entries = entry->next;
+		AcquireRefLocked();
+
+		MutexLocker locker(sMovedPagesLock);
+		entry->next = sMovedPages;
+		sMovedPages = entry;
+	}
+
+	it = source->pages.GetIterator(startPage, true, true);
+	for (vm_page* page = it.Next();
+				page != NULL && page->cache_offset < endPage;
+				page = it.Next()) {
 		MovePage(page, (page->cache_offset << PAGE_SHIFT) + offsetChange);
 	}
+	// SPDX-SnippetEnd
 
 	return B_OK;
 }
