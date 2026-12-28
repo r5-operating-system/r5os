@@ -3899,29 +3899,25 @@ TreeIterator::Traverse(int8 direction, void* key, uint16* keyLength,
 		&& (!fIsFragment || fDuplicate < fNumDuplicates)) {
 		// When a part of the chain cannot be had, the error is told once, and
 		// the next call goes on with the next key.
-		status_t status = B_OK;
-		node = cached.SetTo(bplustree_node::FragmentOffset(fDuplicateNode),
-			false);
-		if (node == NULL)
-			status = cached.Status();
-
+		status_t status = cached.SetTo(
+			bplustree_node::FragmentOffset(fDuplicateNode), &node, false);
 		if (status == B_OK && !fIsFragment && fDuplicate >= fNumDuplicates) {
 			// If the node is out of duplicates, we go directly to the next one
 			fDuplicateNode = node->RightLink();
 			if (fDuplicateNode != BPLUSTREE_NULL) {
-				node = cached.SetTo(fDuplicateNode, false);
+				status = cached.SetTo(fDuplicateNode, &node, false);
 				// One duplicate chain cannot pass more nodes than the tree
 				// has (twice that, as the chain may grow meanwhile), or it
 				// runs in a circle; a count past the array reads behind
 				// the node. The count starts with each chain.
-				if (node == NULL)
-					status = cached.Status();
-				else if (++fNodesPassed > 2 * (fTree->fHeader.MaximumSize()
+				if (status == B_OK
+					&& (++fNodesPassed > 2 * (fTree->fHeader.MaximumSize()
 							/ fTree->fNodeSize) + 1
 						|| r5_duplicate_count(node, fDuplicateNode,
-							fTree->fNodeSize) < 0) {
+							fTree->fNodeSize) < 0)) {
 					status = B_BAD_DATA;
-				} else {
+				}
+				if (status == B_OK) {
 					fNumDuplicates = node->CountDuplicates(fDuplicateNode,
 						false);
 					fDuplicate = 0;
