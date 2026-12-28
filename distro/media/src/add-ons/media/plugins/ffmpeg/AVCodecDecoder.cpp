@@ -26,6 +26,11 @@
 #include <String.h>
 
 #include "Utilities.h"
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+#include "VideoColors.h"
+// SPDX-SnippetEnd
 
 
 #undef TRACE
@@ -1840,7 +1845,25 @@ AVCodecDecoder::_DeinterlaceAndColorConvertVideoFrame()
 			fCodecContext->pix_fmt, displayWidth, displayHeight,
 			colorspace_to_pixfmt(fOutputColorSpace),
 			SWS_FAST_BILINEAR, NULL, NULL, NULL);
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		fSwsMatrix = AVCOL_SPC_UNSPECIFIED;
+// SPDX-SnippetEnd
 	}
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	const AVColorSpace matrix = video_color_matrix(
+		fRawDecodedPicture->colorspace, displayWidth, displayHeight);
+	const AVColorRange range = fRawDecodedPicture->color_range;
+	if (fSwsContext != NULL
+		&& (matrix != fSwsMatrix || range != fSwsRange)) {
+		set_video_colors(fSwsContext, matrix, range);
+		fSwsMatrix = matrix;
+		fSwsRange = range;
+	}
+// SPDX-SnippetEnd
 #else
 	if (fFormatConversionFunc == NULL) {
 		fFormatConversionFunc = resolve_colorspace(fOutputColorSpace,

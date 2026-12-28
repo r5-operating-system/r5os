@@ -147,6 +147,12 @@ private:
 			gfx_convert_func	fFormatConversionFunc;
 #if USE_SWS_FOR_COLOR_SPACE_CONVERSION
 			SwsContext*			fSwsContext;
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			AVColorSpace		fSwsMatrix;
+			AVColorRange		fSwsRange;
+// SPDX-SnippetEnd
 #endif
 
 			char*				fExtraData;
