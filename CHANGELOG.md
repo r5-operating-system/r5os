@@ -12,6 +12,22 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-28 - bfs_shell: a part of a disk has its own size (#6234)
+
+**Problem ([#6234](https://github.com/r5-operating-system/r5os/issues/6234)).** `bfs_shell` can work on a part of a disk, with `--start-offset` and `--end-offset`. For an image file it knew the size of that part. For a real disk it used the size of the whole disk, so a new volume, or `resizefs`, could go past the end of the part.
+
+Three more faults came out of the test:
+
+- With only `--start-offset`, nothing on a real disk could be read or written: the end was taken from the stat data, and a disk has no size there.
+- A read or write that crossed the end of the part was not cut off. The code did that in a copy of the number.
+- On a computer with 64 bits, the size of a disk above 2 TB lost its upper part.
+
+**What changed.** The four files of `fs_shell` are copies in `distro/` now. The size that the shell gives to BFS is that of the part, or of the disk when the limit is behind its end. A read or write stops at the end; one with more than one buffer is refused. The 2 TB limit is read in the code, not tested.
+
+**Limits.** Only the host tool. R5 itself does not use this code.
+
+**Tested.** On the build computer: `run_bfs_part_of_disk` makes an image look like a disk of 96 MiB with an `ioctl()` of its own. It makes a volume in a part of it, writes a file, asks for a larger size, which has to fail, and compares every byte around the part. With both limits, with only the start, and with an end behind the disk. Without the change no volume can be made. Not tested with a real disk, or on FreeBSD and macOS.
+
 ## 2026-12-28 - Disks: an NVMe disk reports a read or write error
 
 **Problem ([#6342](https://github.com/r5-operating-system/r5os/issues/6342)).** `nvme_disk_read()` and `nvme_disk_write()` returned `B_OK` with a length of 0 when the disk reported an error, because `nvme_disk_io()` always returns `B_OK`. A program that reads the disk directly saw the end of the disk. Haiku has the same fault.

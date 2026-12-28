@@ -1062,6 +1062,11 @@ def install_airos_storage() -> None:
         "src/tools/fs_shell/fuse.cpp",
         # R5: removing an entry while walking the table lost others (#5847)
         "src/tools/fs_shell/hash.cpp",
+        # R5: a part of a disk has its own size, and an end (#6234)
+        "src/tools/fs_shell/partition_support.cpp",
+        "src/tools/fs_shell/partition_support.h",
+        "src/tools/fs_shell/uio.cpp",
+        "src/tools/fs_shell/unistd.cpp",
         "src/add-ons/kernel/file_systems/packagefs/indices/LastModifiedIndex.cpp",
         "src/add-ons/kernel/file_systems/packagefs/kernel_interface.cpp",
         "src/add-ons/kernel/file_systems/packagefs/util/TwoKeyAVLTree.h",
