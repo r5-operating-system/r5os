@@ -22,7 +22,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **The log.** The i2c_hid driver logs a change in the number of fingers, at most 60 lines: how many the touchpad told about and how many it trusts to be fingers. input_server logs the first 40 gestures: a pinch, or how many steps were scrolled.
 
-**Tested.** @@TESTED@@
+**Tested.** In QEMU with a made-up touchpad, a small kernel driver that sends the same reports over and over: one finger moves, two fingers sweep, one finger taps. Before the fix (build of the stick) one finger moved the pointer and input_server logged no gesture. With the fix it logs `scrolled 11 steps` for each sweep, a long text in Terminal moves 33 lines, and a tap opens the Deskbar menu and brings a window to the front, all without a settings file. The Touchpad page was compiled and not opened. Not run on the laptop with the fix yet.
 
 ## 2026-12-28 - Kernel: waiting for a file while its disk is forced off
 
