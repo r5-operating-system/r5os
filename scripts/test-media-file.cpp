@@ -29,6 +29,7 @@ static const int kPictures = 50;
 static const int kChannels = 2;
 
 int32 gHostThreads = 1;
+std::map<std::string, std::string> gHostSettings;
 
 const EncoderDescription gEncoderTable[] = {
 	{{"", "aac", 0, AV_CODEC_ID_AAC}, 10},

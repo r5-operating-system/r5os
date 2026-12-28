@@ -20,6 +20,30 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Tested.** `scripts/test-check-pr-policy.py` has five new tests: each of the two passes with the label, fails without it, and still fails for something of R5's own. On #6329 the 30 subjects and the six lines pass. What is left there is one subject of R5's own that is too long.
 
+## 2026-12-28 - Media: video on the graphics card, step A5 (off by default)
+
+The FFmpeg add-on can let the graphics card decode H.264, H.265, VP9 and AV1 through FFmpeg's Vulkan decoder (`docs/design/VIDEO-DECODE.md`, step A5). It is off. The file `Media/video_decoding` in the person's settings folder turns it on, with `hardware true`; `docs/FFMPEG.md` has the test settings. No R5 driver offers video decoding yet, so on a computer it changes nothing today.
+
+- **One Vulkan device per program**, made for the first video that could use it and gone with the last one. The picture is copied to memory of the processor and converted as before, so applications see no difference.
+- **When the card fails**, the software codec gets the packets since the last key frame again and leaves out the pictures that the application already has. At most 64 MiB or 2048 packets are kept. With more than that, the picture stays until the next key frame.
+- **A new size halfway (#6307).** The application made its bitmap for the first size. With a larger picture Haiku's code copied more into that bitmap than fits: the test with the old decoder writes 240 KiB into a buffer of 60 KiB. A damaged or hostile file could use that. Later pictures are now made to fit, with black at two sides when the shape differs.
+- **Interlaced video.** The deinterlace filter gives nothing for the first picture, and its result was not looked at. The picture is now shown as it is.
+- **Tested on the host** with FFmpeg 6.1.5 and 8.1.4, address and undefined behaviour sanitizers on. H.264, H.265 and VP9 files of 1080p, made videos and seeks give the same pictures and times as the processor alone, with a failure at the first, a middle and the last picture. The set of 25 damaged files passes: the same pictures with one thread for the three with wrong bits. With eight threads FFmpeg's own repair of a damaged part differs from run to run. FFV1 through Vulkan on Lavapipe, with 8.1.4, gives the same pictures as the processor, also after a failure and a seek.
+- **A second track in the same decoder** starts without the packets that were kept of the first one. The first version of this change did not do that, and could show pictures of the first track. Chunks that come one by one (`BMediaBufferDecoder`) go on after an end, also after the card has failed. Both have a test that fails without the repair.
+- **Tested in R5** (images b118 and b119, QEMU, no graphics card; those images also had the changes of #6306 and #6359, and MediaPlayer's part of step A7). MediaPlayer plays H.264, H.265 10-bit and VP9 files to the last picture, and seeks. Files that change size halfway and damaged files play, and the window keeps its size. With the pretended failure of the card the syslog says "the processor goes on after 50 pictures" and the film goes on. One H.264 file that was made by hand gave 15 to 17 of its 30 pictures, and films gave 120 of 120. Every IDR picture in that file has the same `idr_pic_id`, which may be the reason; that is not proven.
+- **Not tested:** a video engine, and FFV1 through Vulkan in R5. The add-on compiles and links with the R5 cross compiler against both FFmpegs.
+- **Found on the way:** FFmpeg 8.1.4 decodes FFV1 with its Golomb coder wrongly through Vulkan on Lavapipe, also without the add-on. FFV1 is only used with a test setting.
+
+## 2026-12-28 - Website pictures: more Settings pages, and no computer's name
+
+**Problem.** Information showed the processor of the computer that made the pictures. The picture of Network showed Home, because that page is called `connections` now. Sound, Keyboard, Mouse and Keyboard shortcuts were not in the set. Two files got half a name (`aomi-ligh.png`): the script read a line that the guest was still writing.
+
+**What changed.** `scripts/qemu-screenshots.py` starts QEMU with the processor name "Virtual processor", opens Network by its new id, and makes the four extra pages. It and the five other test scripts with the same loop (`qemu-admin-prompt`, `qemu-deskbar-styles`, `qemu-mount-owner`, `qemu-notifications`, `qemu-theming`) read whole lines only.
+
+**Limits.** The page Touch screen is only there when a touch screen is, so it is not in the set.
+
+**Tested.** The whole set on build 115: 83 pictures, no window warnings. With the reading of whole lines, on image b119, the same set without the installer and recovery: 78 pictures, all with their full name, no window warnings, and I looked at them. The five other test scripts were not run again.
+
 ## 2026-12-28 - Drawing - a clipping region is kept in a recorded picture (#5950)
 
 **Problem ([#5950](https://github.com/r5-operating-system/r5os/issues/5950)).** A region that a program sets with `BView::ConstrainClippingRegion()` while it records a `BPicture` did not get into the picture. When the picture was played, nothing was clipped. Haiku has the same fault.
