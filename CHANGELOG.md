@@ -12,6 +12,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-28 - Graphics Kit - a proposal for the shared device and the Vulkan view (#6265)
+
+`docs/design/GRAPHICS-KIT.md` and the headers in `distro/graphics/lib` propose the first two classes of the Graphics Kit: `BGPUDevice`, the Vulkan device that a whole program shares, and `BVulkanView`, a view with the swapchain and the drawing thread in it. Playing video without a copy needs both. There is no code behind the headers and no image has them.
+
+**Tested.** The headers and the example in the document pass the R5 cross compiler with warnings as errors. Nothing ran.
+
 ## 2026-12-28 - FAT - no more lost files and hangs when files are saved and renamed
 
 **Problem.** Faults in the FAT driver that lose files on USB sticks and memory cards, or stop everything that uses the disk. All of them are in Haiku's code as well.
