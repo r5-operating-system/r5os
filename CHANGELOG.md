@@ -12,6 +12,25 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-28 - BFS - an index keeps the value that an attribute has (#6360)
+
+**Problem ([#6360](https://github.com/r5-operating-system/r5os/issues/6360)).** Found by the review of #6340. An index could have another value than the attribute itself, and stay that way:
+
+- A write changed the data of an attribute that has a file of its own, and then the index refused the new value, for example without memory. BFS takes the transaction back, but the data is not in it. The new data stayed, and the index had the old value.
+- On a volume of an older build, a write behind the start of an attribute did not change the index. `checkfs` saw that and called it valid, and a later write added a second entry for the same file.
+- A number that was made longer lost its entry in the index with the next small change.
+
+**What changed.**
+
+- `Inode::WriteAttribute()` puts the first bytes back when the write ends with an error. The attribute is locked for the transaction after the index now, not before it.
+- `checkfs` compares every entry of an attribute's index with the attribute. With repair it puts the right value in the place of the old one, both in one transaction, after the block bitmap is right. It says how many it found. At most 4096 for each index in one run; it says when there are more.
+- An attribute that is not in the index at all is still no damage: an index only gets what is written after it was made.
+- A longer number stays in the index with its first bytes, which is what `checkfs` and the resize expect.
+
+**Limits.** The bytes behind the first 255 are not put back after an error. Neither is anything when the journal cannot write the whole change to the disk. When the disk fails, putting back can fail too; the syslog says so then. `checkfs` repairs the index in those cases.
+
+**Tested.** On the build computer: "an index refuses the new value of an attribute", "checkfs replaces an old value in an index" and a longer number in "searches after a part of an attribute was written". The first and the last fail without the repair. An independent review found that `checkfs -c`, which may only look, put new values in the index as well; it no longer does, and the test looks twice before it repairs. In QEMU on image b119, a write halfway into an attribute is found by its new value, and `checkfs -c`, `checkfs` and `checkfs -c` again on the system disk find nothing wrong. A damaged index was only tried on the build computer.
+
 ## 2026-12-28 - Windows - the tab of a stacked window is drawn at once (#6327)
 
 **Problem ([#6327](https://github.com/r5-operating-system/r5os/issues/6327)).** After stacking a window on another one, the second tab was black, the active tab brown, and black lines ran along the frame. A click on the other tab repaired it.
