@@ -3817,7 +3817,11 @@ TreeIterator::Goto(int8 to)
 	}
 	FATAL(("%s fails\n", __FUNCTION__));
 
-	RETURN_ERROR(B_ERROR);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	RETURN_ERROR(node == NULL ? cached.Status() : B_ERROR);
+	// SPDX-SnippetEnd
 }
 
 
@@ -3836,14 +3840,26 @@ status_t
 TreeIterator::Traverse(int8 direction, void* key, uint16* keyLength,
 	uint16 maxLength, off_t* value, uint16* duplicate)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fIsPastDamage = false;
+	// SPDX-SnippetEnd
 	if (fTree == NULL)
 		return B_INTERRUPTED;
 
 	bool forward = direction == BPLUSTREE_FORWARD;
 
-	if (fCurrentNodeOffset == BPLUSTREE_NULL
-		&& Goto(forward ? BPLUSTREE_BEGIN : BPLUSTREE_END) != B_OK)
-		RETURN_ERROR(B_ERROR);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fCurrentNodeOffset == BPLUSTREE_NULL) {
+		const status_t status
+			= Goto(forward ? BPLUSTREE_BEGIN : BPLUSTREE_END);
+		if (status != B_OK)
+			return status;
+	}
+	// SPDX-SnippetEnd
 
 	// if the tree was emptied since the last call
 	if (fCurrentNodeOffset == BPLUSTREE_FREE)
@@ -3873,60 +3889,67 @@ TreeIterator::Traverse(int8 direction, void* key, uint16* keyLength,
 	CachedNode cached(fTree);
 	const bplustree_node* node;
 
-	if (fDuplicateNode != BPLUSTREE_NULL) {
-		// regardless of traverse direction the duplicates are always presented
-		// in the same order; since they are all considered as equal, this
-		// shouldn't cause any problems
-
-		if (!fIsFragment || fDuplicate < fNumDuplicates) {
-			node = cached.SetTo(bplustree_node::FragmentOffset(fDuplicateNode),
-				false);
-		} else
-			node = NULL;
-
-		if (node != NULL) {
-			if (!fIsFragment && fDuplicate >= fNumDuplicates) {
-				// If the node is out of duplicates, we go directly to the next
-				// one
-				fDuplicateNode = node->RightLink();
-				if (fDuplicateNode != BPLUSTREE_NULL
-					&& (node = cached.SetTo(fDuplicateNode, false)) != NULL) {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// regardless of traverse direction the duplicates are always presented
+	// in the same order; since they are all considered as equal, this
+	// shouldn't cause any problems
+	if (fDuplicateNode != BPLUSTREE_NULL
+		&& (!fIsFragment || fDuplicate < fNumDuplicates)) {
+		// When a part of the chain cannot be had, the error is told once, and
+		// the next call goes on with the next key.
+		status_t status = cached.SetTo(
+			bplustree_node::FragmentOffset(fDuplicateNode), &node, false);
+		if (status == B_OK && !fIsFragment && fDuplicate >= fNumDuplicates) {
+			// If the node is out of duplicates, we go directly to the next one
+			fDuplicateNode = node->RightLink();
+			if (fDuplicateNode != BPLUSTREE_NULL) {
+				status = cached.SetTo(fDuplicateNode, &node, false);
+				// One duplicate chain cannot pass more nodes than the tree
+				// has (twice that, as the chain may grow meanwhile), or it
+				// runs in a circle; a count past the array reads behind
+				// the node. The count starts with each chain.
+				if (status == B_OK
+					&& (++fNodesPassed > 2 * (fTree->fHeader.MaximumSize()
+							/ fTree->fNodeSize) + 1
+						|| r5_duplicate_count(node, fDuplicateNode,
+							fTree->fNodeSize) < 0)) {
+					status = B_BAD_DATA;
+				}
+				if (status == B_OK) {
 					fNumDuplicates = node->CountDuplicates(fDuplicateNode,
 						false);
 					fDuplicate = 0;
-					// SPDX-SnippetBegin
-					// SPDX-License-Identifier: MIT
-					// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-					// One duplicate chain cannot pass more nodes than the tree
-					// has (twice that, as the chain may grow meanwhile), or it
-					// runs in a circle; a count past the array reads behind
-					// the node. The count starts with each chain.
-					if (++fNodesPassed > 2 * (fTree->fHeader.MaximumSize()
-							/ fTree->fNodeSize) + 1
-						|| r5_duplicate_count(node, fDuplicateNode,
-							fTree->fNodeSize) < 0) {
-						fDuplicateNode = BPLUSTREE_NULL;
-						RETURN_ERROR(B_BAD_DATA);
-					}
-					// SPDX-SnippetEnd
 				}
 			}
-			if (fDuplicate < fNumDuplicates) {
-				*value = node->DuplicateAt(fDuplicateNode, fIsFragment,
-					fDuplicate++);
-				if (duplicate)
-					*duplicate = 2;
-				return B_OK;
-			}
 		}
-		fDuplicateNode = BPLUSTREE_NULL;
+		if (status != B_OK) {
+			fDuplicateNode = BPLUSTREE_NULL;
+			fIsPastDamage = true;
+			RETURN_ERROR(status);
+		}
+		if (fDuplicate < fNumDuplicates) {
+			*value = node->DuplicateAt(fDuplicateNode, fIsFragment,
+				fDuplicate++);
+			if (duplicate)
+				*duplicate = 2;
+			return B_OK;
+		}
 	}
+	fDuplicateNode = BPLUSTREE_NULL;
+	// SPDX-SnippetEnd
 
 	off_t savedNodeOffset = fCurrentNodeOffset;
 	int32 savedKey = fCurrentKey;
 
-	if ((node = cached.SetTo(fCurrentNodeOffset)) == NULL)
-		RETURN_ERROR(B_ERROR);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	node = cached.SetTo(fCurrentNodeOffset);
+	if (node == NULL)
+		RETURN_ERROR(cached.Status());
+	// SPDX-SnippetEnd
 
 	if (duplicate)
 		*duplicate = 0;
@@ -3966,11 +3989,14 @@ TreeIterator::Traverse(int8 direction, void* key, uint16* keyLength,
 		// are there any more nodes?
 		if (fCurrentNodeOffset != BPLUSTREE_NULL) {
 			node = cached.SetTo(fCurrentNodeOffset);
-			if (!node)
-				RETURN_ERROR(B_ERROR);
 			// SPDX-SnippetBegin
 			// SPDX-License-Identifier: MIT
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			if (node == NULL) {
+				fCurrentNodeOffset = savedNodeOffset;
+				fCurrentKey = savedKey;
+				RETURN_ERROR(cached.Status());
+			}
 			bool r5OutOfOrder = false;
 			if (r5BoundLength > 0 && node->IsLeaf() && node->NumKeys() > 0) {
 				uint16 length = 0;
@@ -4066,8 +4092,15 @@ TreeIterator::Traverse(int8 direction, void* key, uint16* keyLength,
 
 		node = cached.SetTo(bplustree_node::FragmentOffset(fDuplicateNode),
 			false);
-		if (node == NULL)
-			RETURN_ERROR(B_ERROR);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (node == NULL) {
+			fDuplicateNode = BPLUSTREE_NULL;
+			fIsPastDamage = true;
+			RETURN_ERROR(cached.Status());
+		}
+		// SPDX-SnippetEnd
 
 		fIsFragment = type == BPLUSTREE_DUPLICATE_FRAGMENT;
 
@@ -4078,6 +4111,7 @@ TreeIterator::Traverse(int8 direction, void* key, uint16* keyLength,
 		// query, checkfs) gets B_BAD_DATA, and checkfs can still repair it.
 		if (r5_duplicate_count(node, offset, fTree->fNodeSize) < 0) {
 			fDuplicateNode = BPLUSTREE_NULL;
+			fIsPastDamage = true;
 			RETURN_ERROR(B_BAD_DATA);
 		}
 		fNodesPassed = 0;
