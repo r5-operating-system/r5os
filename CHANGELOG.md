@@ -12,15 +12,52 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
-## 2026-12-28 - Input: the log says what a touchpad does with several fingers
+## 2026-12-28 - Input: a touchpad scrolls and taps without a settings file (#5266)
 
-**Why.** On a laptop with an I2C touchpad (06cb:cd8c) two fingers do not scroll (#5266), and nobody knows why yet. The log only had the first 20 reports, all with one finger.
+**Problem.** Two fingers did not scroll on a laptop with an I2C touchpad (06cb:cd8c). Nothing was wrong with the touchpad: its log shows two fingers told and two used, twenty times, and input_server never began to scroll.
 
-**What changed.** Nothing in how a touchpad works. The i2c_hid driver now logs a change in the number of fingers: how many the touchpad told about and how many it trusts to be fingers, at most 60 lines. input_server logs the first 40 gestures: a pinch, or how many steps were scrolled.
+**Cause.** `BMessage::FindBool()` and its kin first clear the value and then look for the field. `MouseDevice::_UpdateTouchpadSettings()` starts with the defaults and calls them for each field, as Haiku does. Somebody who never changed a touchpad setting has no file, so the message is empty (since #5194) and every setting became 0 or false: no scrolling, and a tap sensitivity of 0, which means no tapping. This holds for every touchpad, not only this one. Changing anything on the Touchpad page wrote a file with all fields, which hid it.
 
-**What we know so far.** The driver reads one to five made-up fingers correctly on a PC, with this touchpad's size and an assumed report layout. The code that turns them into scrolling gives normal steps from 20 mm/s up. At 8 mm/s, with fingers that drift 5 mm apart, it is a pinch. So the cause is still open.
+**What changed.** Both readers of the settings now use `GetBool()`, `GetInt16()` and so on, with the default as the answer for a missing field: the mouse add-on of input_server, and the Touchpad page in Settings, which had the same fault for a file without all fields.
 
-**Tested.** Both changed files compile with the cross compiler, and the driver passes the test with made-up fingers. Not run on a real touchpad yet.
+**The log.** The i2c_hid driver logs a change in the number of fingers, at most 60 lines: how many the touchpad told about and how many it trusts to be fingers. input_server logs the first 40 gestures: a pinch, or how many steps were scrolled.
+
+**Tested.** @@TESTED@@
+
+## 2026-12-28 - Kernel: waiting for a file while its disk is forced off
+
+**Problem ([#6341](https://github.com/r5-operating-system/r5os/issues/6341)).** `select_fd()` releases the lock of the I/O context while it calls the select hook of the file. A forced unmount in that moment disconnects the descriptor and takes its list of waiting programs away. The new one was added to the list after that, and removing it later could use the hooks of the file after they were gone. Haiku has the same fault.
+
+**What changed.** After it has the lock again, `select_fd()` also looks whether the descriptor was disconnected. If so it does what it does for a file that was closed in between: it undoes the select and returns `B_FILE_ERROR`.
+
+**A file that programs share.** After a `fork()` or a `dup()` one descriptor is in more than one slot, and each slot has its own list of waiting programs. A forced unmount only did the first slot it found; the others were passed over because the descriptor was marked as disconnected by then. Those programs were never told. `disconnect_shared_fd()` now does every slot of every team, before the descriptor loses its hooks.
+
+**Closed once.** An independent review of this change found that a forced unmount could now be the last one that has such a descriptor, after every program closed it. `put_fd()` then called the close hook a second time. The open count now decides who closes: `put_fd()` claims it with a compare and swap, and `close_fd()` first gives up its open and only then uses the file. The flags are changed atomically, so `F_SETFL` in one team cannot erase that another team's unmount disconnected the descriptor.
+
+**Two more in the same code.** `fcntl(F_DUPFD)` took the lock of the I/O context after it had the descriptor. When another thread closed the file in between, the new slot had a closed file, and closing that called the hook again; it now looks again in the lock. `dup_foreign_fd()` gave its own reference to the new slot, so for a moment there were more opens than references; the slot now gets its own. A second independent review found four more, two of them in this change:
+
+- The search of a forced unmount went on from the slot where it stopped, after it had unlocked the table. A `dup2()` can move a file to a lower slot in that moment, and the unmount then waited until the program closed it. It now starts again at the first slot, and looks again each time it has waited.
+- `deselect_fd()` did nothing for a disconnected descriptor. An event queue then freed an entry that was still on the list of a second program that shares the file. It now always leaves the list. Haiku has this fault too.
+- A `put_fd()` that read the mode just before the unmount changed it did not close the descriptor, and nobody else did. The next search does that now.
+- `put_fd()` read its two counters one after the other, so a `dup()` in between could make it close too early. It now reads the first one again.
+
+**Tested.** The new test `shared_fd_unmount_test` in QEMU on test build 124, on small BFS disks that are unmounted by force. Three runs where programs wait for a file with `poll()` and `wait_for_objects()`, five where the unmount can be the last one that has the file, and twenty where programs copy, move and queue their files meanwhile. All 28 passed and the kernel log has no panic. The version before the second review also passed them, so the test does not show those four faults; they were found and checked by reading. The reviewer read the last version of the kernel code and found nothing new. Nobody has seen the crash of #6341. Not tested on real hardware.
+
+## 2026-12-28 - Appsolutely - the button stays whole while an app installs (#6379)
+
+**Problem.** While an app installed from the list with screenshots, the screenshots covered the left end of its button, which then read "nstalling…". The owner saw it on a real computer.
+
+**Cause.** The button's column was always 90 wide. The button is as wide as its label: "Get" and "Open" fit in 90, "Installing…" does not. The tables (a category, Installed, Updates, "Now also from R5" and the versions of an app) had a fixed width too.
+
+**What changed.**
+
+- `AppListView::ActionsWidth()` gives the width of that column for the rows, the titles above them and the room for the text. It is as wide as the widest label the button can have in the current language and font, "Waiting…", "Installing…", "Updating…" and "Removing…" included, and never less than the old fixed width. It is worked out once, before there are rows, so nothing moves when an install starts.
+- The four labels are in one place, `StoreCatalog::BusyText()`.
+- In Installed, the version in "Update to …" gets as much room as the Version column has. A longer one ends in "…" there too, where it could run over the date before.
+
+**Limits.** Some of the tables' button columns can be a little wider than before, and their name column narrower. Appsolutely has no translations in this repository yet, so it is in English in every language. The versions of an app do not show that an install runs; that is as it was.
+
+**Tested.** In QEMU on test build 122, theme R5, 1280 by 800, in English: installs from the search list and from a category, an update from Updates and one from Installed. The labels were whole and the screenshots stayed clear of the button, also with the smallest window. Not seen: "Waiting…" and "Removing…", the versions of an app, "Now also from R5", R5 Modern, and a real computer.
 
 ## 2026-12-28 - Timers - setting the clock no longer hangs the system (#6351, #6364, #6365)
 

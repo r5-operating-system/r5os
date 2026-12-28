@@ -71,6 +71,16 @@ struct StoreApp {
 */
 class StoreCatalog {
 public:
+	// what an app's install, update or removal does (BusyText())
+	enum busy_state {
+		BUSY_WAITING		= 0,
+		BUSY_INSTALLING		= 1,
+		BUSY_UPDATING		= 2,
+		BUSY_REMOVING		= 3,
+
+		BUSY_STATE_COUNT	= 4
+	};
+
 								StoreCatalog();
 
 			void				Rebuild(Model& model);
@@ -135,6 +145,9 @@ public:
 			// buttons are gray then. Empty clears it. Window thread only.
 			void				SetBusy(const BString& name, const BString& label);
 			BString				BusyLabel(const BString& name) const;
+			// The label of each state; the lists keep room for the widest
+			// (AppListView::ReserveActions()).
+	static	const char*			BusyText(busy_state state);
 
 			// What an app requires (InstallPlanner), kept by name; a new
 			// plan takes the place of the old one. Window thread only.

@@ -50,6 +50,8 @@
 #                                  queries and node monitors (two standard
 #                                  accounts and root; docs/MULTIUSER.md,
 #                                  "Folders by reference")
+#   shared_fd_unmount_test MOUNT   a file that programs share, while its file
+#                                  system is forced off (GitHub #6341; root)
 #   fcntl_lock_test                POSIX record locks: downgrade, upgrade
 #                                  and an unlock in the middle (GitHub
 #                                  #3898, scripts/fcntl-lock-guest.sh)
@@ -276,6 +278,10 @@ mkdir -p "$OUT"
 	-I"$HAIKU/headers/private/interface" \
 	"$WIN/distro/tests/interface/spinner_click_test.cpp" \
 	-L"$LIBS/kits" -lbe
+"$CXX" -O2 -Wall -I"$HAIKU/headers/private/system" \
+	-I"$HAIKU/headers/private/system/arch/x86_64" \
+	-o "$OUT/shared_fd_unmount_test" \
+	"$WIN/distro/tests/kernel/shared_fd_unmount_test.cpp" -lbe
 "$CXX" -O2 -Wall -o "$OUT/touch_view_test" \
 	-I"$WIN/distro/rest/headers/os/interface" \
 	"$WIN/distro/tests/interface/touch_view_test.cpp" \
