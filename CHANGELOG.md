@@ -44,7 +44,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Limits.** No message tells a program that another decorator was chosen in Appearance. It has to ask again, for example in `WindowActivated()`. A new theme does send one.
 
-**Tested.** `ServerApp.cpp`, `Window.cpp`, `Desktop.cpp`, `WindowEffects.cpp` and `r5-effects-test.cpp` compile for AMD64 without warnings. Not built into an image and not seen on a screen yet.
+**Tested.** `ServerApp.cpp`, `Window.cpp`, `Desktop.cpp`, `WindowEffects.cpp` and `r5-effects-test.cpp` compile for AMD64 without warnings. In QEMU (software drawing) with TowerUp 1.5, whose bar uses both calls: round lower corners under R5 Modern and square ones under R5, light and dark, after a change of the theme while the program runs, after a resize and in full screen. `r5-effects-test corners` ran under R5. Not tested: a real GPU, Safe mode, and another decorator chosen in Appearance.
 
 ## 2026-12-28 - FAT - no more lost files and hangs when files are saved and renamed
 
