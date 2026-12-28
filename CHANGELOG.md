@@ -132,6 +132,30 @@ The number of the first packet after a stall (the data toggle) has to start at 0
 
 **Tested.** On the host with the real functions of `xhci.cpp`: a transfer that was finished before the cancel, a cancel from a callback, another endpoint, and a finish thread that is stuck. The first one fails on the old code.
 
+## 2026-12-27 - Media - the FFmpeg add-on builds with FFmpeg 8.1 (#6265)
+
+**Problem.** Decoding video on the graphics card needs an FFmpeg with Vulkan. HaikuPorts has none, and the Media Kit add-on did not compile with FFmpeg 8.
+
+**What changed.**
+
+- `distro/ffmpeg` builds FFmpeg 8.1.4 for R5, LGPL-2.1-or-later, with library names and symbol versions of its own. The build takes `r5_ffmpeg` and `r5_ffmpeg_devel` by sha256.
+- The six libraries go into `haiku_datatranslators`, next to the add-on, with FFmpeg's licence and notices. The update service never brings a package that a computer does not have, so a package of its own would not arrive.
+- License info, About R5 and `THIRD_PARTY_NOTICES.md` name FFmpeg 8.1.4.
+- **Saving sound works.** No program could save sound, with `ffmpeg6` either. FFmpeg refuses a frame of sound without a format and a channel layout, and the add-on gave neither. FLAC had no header data either, and AAC and AC-3 were refused before the start, because they want each channel by itself. The add-on now gives the format, converts the samples, and puts the header data in the file.
+- **A large buffer of sound is saved whole.** FFmpeg's FIFO refuses more than 1 MiB, and the add-on did not look at its answer: a program that gave more in one `WriteFrames()` lost all of it without an error. The add-on now fills one frame of the codec at a time and returns an error when that fails. `scripts/test-media-encoder.sh` gives 3 MiB in one call to AAC, AC-3 and raw sound, and 1.5 MiB to FLAC.
+- The changed files of the add-on are in `distro/media`. They no longer use `avcodec_close()` and the format lists that FFmpeg 8 drops. The same files build with FFmpeg 6.
+- `BuildFeatures` takes `r5_ffmpeg_devel` when it is in the package list, and `ffmpeg6_devel` otherwise. The `ffmpeg6` lines stay in the list for the way back.
+- The `haiku` package asks for `libvorbisfile` and `libharfbuzz`. `libmidi` and FreeType use them, but only `ffmpeg6` brought them to the image.
+- `scripts/ffmpeg-formats.py` compares what two builds of FFmpeg can do. Nothing that the add-on can reach is gone (`docs/FFMPEG.md`).
+
+**Tested.** On the host only. FFmpeg and the add-on compile and link with the R5 cross compiler, the add-on against both versions, with warnings as errors. The test with two FFmpegs in one process compiles, and each of its files asks for its own symbol versions. The add-on's own encoder and writer ran on the host with FFmpeg 6.1.5 and 8.1.4 and small stand-ins for the Media Kit. Before the repair every sound failed with both. After it, raw sound, FLAC, AAC and AC-3 in WAV, Matroska, AVI and Ogg play back with the right level, and MJPEG, MPEG-4, MPEG-1 and MPEG-2 do as before. With the large buffer, AAC, AC-3 and FLAC now give the same bytes as with small buffers, on both versions; before, nothing came out.
+
+**Not tested.** No image, no QEMU, no playing or saving on R5. The test program has not run.
+
+**Mistakes, fixed.** The first build of our FFmpeg had code under the GPL in it, although FFmpeg called it LGPL: the filters `perlin` and `codecview` use such files and `configure` does not check that. Both are out, and the recipe now reads the header of every compiled file. The same build used `libiconv` without naming it, because `configure` with `--disable-autodetect` looks for iconv in the C library only and goes on when it is not there. The recipe names the library, and a function without a library now stops the build. That build was never published. The two packages first had the vendor "R5 Operating System". `package_repo` takes only "R5OS" in the repository of the image and stopped the first build of R5 with them.
+
+**Limits.** The end of a saved sound is missing, about a tenth of a second at most at 44.1 kHz (#6276). The update from Alpha 1 is followed in the code (`docs/FFMPEG.md`), not tried. The rules that fill the package ran with stand-ins, not in a build of R5.
+
 ## 2026-12-28 - Host tests - the tests side by side no longer hang
 
 **Problem.** One run on GitHub stood still for ten minutes and was stopped (#6278). One BFS test of 107 never gave an answer, and only Python was still running. Since #6282 a `multiprocessing.Pool` starts a process for each test. It does so from a thread of its own, while the main thread prints. A lock that is held at that moment stays locked in the new process. In a small program with the same calls the first new process hung.
