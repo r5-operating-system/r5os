@@ -1739,6 +1739,8 @@ Inode::WriteAttribute(Transaction& transaction, const char* name, int32 type,
 		// whether oldBuffer has the start of what was there
 	bool keepsRest = !replace;
 		// whether what the write does not reach stays
+	bool isWritten = false;
+		// whether the file it had already may have new data
 
 	const status_t attributeStatus = GetAttribute(name, &attribute);
 	if (attributeStatus == B_IO_ERROR || r5_error_passes(attributeStatus)) {
@@ -1899,6 +1901,7 @@ Inode::WriteAttribute(Transaction& transaction, const char* name, int32 type,
 			// SPDX-License-Identifier: MIT
 			if (attribute->Size() > 0)
 				keepsRest = true;
+			isWritten = !wasMoved;
 			// SPDX-SnippetEnd
 			status = attribute->WriteBack(transaction);
 			writeLocker.Unlock();
@@ -1916,9 +1919,6 @@ Inode::WriteAttribute(Transaction& transaction, const char* name, int32 type,
 
 			status = WriteBack(transaction);
 		}
-
-		attribute->WriteLockInTransaction(transaction);
-		ReleaseAttribute(attribute);
 	}
 
 	// SPDX-SnippetBegin
@@ -1938,15 +1938,21 @@ Inode::WriteAttribute(Transaction& transaction, const char* name, int32 type,
 		}
 		// _AddSmallData() already read the buffer
 		if (user_memcpy(indexBuffer + pos, buffer, length) != B_OK)
-			return B_BAD_ADDRESS;
+			status = B_BAD_ADDRESS;
 		length += pos;
 		if (keepsRest && length < oldLength)
 			length = oldLength;
+		const size_t keySize = hasIndex ? index.KeySize() : 0;
+		if (keepsRest && keySize != 0 && length > keySize) {
+			// A number that was made longer is in the index with its first
+			// bytes, see CheckVisitor::_IndexKeyOf().
+			length = keySize;
+		}
 
 		// Update index. Note, Index::Update() may be called even if
 		// initializing the index failed - it will just update the live
 		// queries in this case
-		if (length > 0 || oldLength > 0) {
+		if (status == B_OK && (length > 0 || oldLength > 0)) {
 			status_t indexStatus = index.Update(transaction, name, type,
 				oldData, oldLength, indexBuffer, length, this);
 			if (indexStatus == B_BAD_VALUE) {
@@ -1957,6 +1963,23 @@ Inode::WriteAttribute(Transaction& transaction, const char* name, int32 type,
 			if (is_index_incomplete(indexStatus) && indexStatus != B_BAD_VALUE)
 				status = indexStatus;
 		}
+	}
+
+	if (attribute != NULL) {
+		if (status != B_OK && isWritten && (uint64)pos < (uint64)oldLength) {
+			// The caller takes the transaction back, and with it the index. The
+			// data is not in it: put back what the index has (#6360).
+			size_t length = oldLength - pos;
+			const status_t restoreStatus = attribute->WriteAt(transaction, pos,
+				oldBuffer + pos, &length);
+			if (restoreStatus != B_OK || length < oldLength - pos) {
+				INFORM(("attribute \"%s\" of node %" B_PRIdINO " does not have "
+					"its old value back: %s\n", name, ID(),
+					strerror(restoreStatus)));
+			}
+		}
+		attribute->WriteLockInTransaction(transaction);
+		ReleaseAttribute(attribute);
 	}
 	// SPDX-SnippetEnd
 
