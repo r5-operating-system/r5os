@@ -31,6 +31,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Tested.** On the build computer: "an index refuses the new value of an attribute", "checkfs replaces an old value in an index" and a longer number in "searches after a part of an attribute was written". The first and the last fail without the repair. An independent review found that `checkfs -c`, which may only look, put new values in the index as well; it no longer does, and the test looks twice before it repairs. In QEMU on image b119, a write halfway into an attribute is found by its new value, and `checkfs -c`, `checkfs` and `checkfs -c` again on the system disk find nothing wrong. A damaged index was only tried on the build computer.
 
+## 2026-12-28 - Windows - the tab of a stacked window is drawn at once (#6327)
+
+**Problem ([#6327](https://github.com/r5-operating-system/r5os/issues/6327)).** After stacking a window on another one, the second tab was black, the active tab brown, and black lines ran along the frame. A click on the other tab repaired it.
+
+**Cause.** Stacked windows share one decorator, which draws into the buffer of the window on top. `Window::AddWindowToStack()` put the added window on top, but the decorator kept the buffer of the window below. In Haiku every window draws straight to the screen, so there it makes no difference. In R5 each window has a buffer of its own, and the one that was shown stayed empty where the tabs and the frame are. The brown was the color that shows during the drag where a window will go.
+
+**What changed.** `AddWindowToStack()` gives the decorator the drawing engine of the added window, as `DetachFromWindowStack()` and `MoveToTopStackLayer()` do already.
+
+It also tells the decorator that the tab has the focus before the layers are made. Without that the active tab stayed glass, and pale, until the next click.
+
+**Tested.** In QEMU on images b118 and b119, without a GPU: stacking StyledEdit and CharacterMap, a click on both tabs, closing one of the two and taking the stack apart, in R5, R5 Modern and Classic. The tabs and the frame were drawn each time. On b119 the active tab is yellow at once. **Not tested:** a GPU.
+
 ## 2026-12-28 - bfs_shell: a part of a disk has its own size (#6234)
 
 **Problem ([#6234](https://github.com/r5-operating-system/r5os/issues/6234)).** `bfs_shell` can work on a part of a disk, with `--start-offset` and `--end-offset`. For an image file it knew the size of that part. For a real disk it used the size of the whole disk, so a new volume, or `resizefs`, could go past the end of the part.
