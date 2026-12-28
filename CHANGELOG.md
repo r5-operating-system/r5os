@@ -12,6 +12,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+<<<<<<< HEAD
 ## 2026-12-28 - Website pictures: more Settings pages, and no computer's name
 
 **Problem.** Information showed the processor of the computer that made the pictures. The picture of Network showed Home, because that page is called `connections` now. Sound, Keyboard, Mouse and Keyboard shortcuts were not in the set. Two files got half a name (`aomi-ligh.png`): the script read a line that the guest was still writing.
@@ -21,6 +22,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 **Limits.** The page Touch screen is only there when a touch screen is, so it is not in the set.
 
 **Tested.** The whole set on build 115: 83 pictures, no window warnings. The reading of whole lines came after that run; the scripts compile, and the next run will show it.
+=======
+## 2026-12-28 - Appsolutely: TowerUp 1.7
+
+**What changed.** TowerUp 1.7 takes the place of 1.1 (owner, 28 Dec 2026; r5-apps, pull request 15). It has everything of 1.5 and 1.6, which were not released on their own. New in 1.7: builders put up a room, with a scaffold, and with a crane near the top of a building. Until they are done the room is closed and brings in nothing. Undo and Redo are in the wide bar, and Follow is a button. The store has a new picture and a new text, and What's new tells about the game (build 10124). A tower that 1.7 saved does not open in an older version.
+
+**Tested.** In QEMU, build 115, 1920 by 1200 without a GPU: R5, R5 Modern and Classic, light and dark, English, Dutch and German; building at normal speed and at 10 times, the crane, pause, undo, redo, demolish, Follow with the keyboard, and a tower saved and opened again while something is built. The package was downloaded again after the upload and has the same sha256. **Not tested:** the sound of the building in R5, a real GPU, 125 % and 150 % in 1.7, French, high contrast and Alpha 1.
+>>>>>>> origin/main
 
 ## 2026-12-28 - A recording of how Linux plays a video, for the video decoder
 
