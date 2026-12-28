@@ -1392,7 +1392,11 @@ BFont::GetStringWidths(const char* stringArray[], const int32 lengthArray[],
 	for (int32 i = 0; i < numStrings; i++)
 		link.AttachString(stringArray[i], lengthArray[i]);
 
-	status_t status;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	status_t status = B_ERROR;
+	// SPDX-SnippetEnd
 	if (link.FlushWithReply(status) == B_OK && status == B_OK)
 		status = link.Read(widthArray, sizeof(float) * numStrings);
 
