@@ -187,6 +187,12 @@ Attribute::Open(const char* name, int openMode, attr_cookie** _cookie)
 	strlcpy(cookie->name, fName, B_ATTR_NAME_LENGTH);
 	cookie->open_mode = openMode;
 	cookie->create = false;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A write gives the attribute the type of the cookie: it keeps its own.
+	cookie->type = fSmall != NULL ? fSmall->Type() : fAttribute->Type();
+	// SPDX-SnippetEnd
 
 	// Should we truncate the attribute?
 	// SPDX-SnippetBegin
