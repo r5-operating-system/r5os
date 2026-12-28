@@ -197,7 +197,8 @@ private:
 			void				_GoBack(const BString& stateName);
 			void				_RefreshRecovery();
 			void				_ArmAndRestart(const BString& fallbackState);
-			void					void				_SetReady(const ChannelList* list,
+			bool				_TakeInstallRequest();
+			void				_SetReady(const ChannelList* list,
 									const UpdatePlan* plan);
 
 			void				_SetState(const char* state,
