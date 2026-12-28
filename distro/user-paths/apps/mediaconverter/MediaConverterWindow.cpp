@@ -357,8 +357,15 @@ MediaConverterWindow::MessageReceived(BMessage* message)
 
 		case CONVERSION_DONE_MESSAGE:
 		{
-			SetStatusMessage(fCancelling ? B_TRANSLATE("Conversion cancelled")
-				: B_TRANSLATE("Conversion completed"));
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// After an error its message stays.
+			if (fCancelling)
+				SetStatusMessage(B_TRANSLATE("Conversion cancelled"));
+			else if (message->GetInt32("failed", 0) == 0)
+				SetStatusMessage(B_TRANSLATE("Conversion completed"));
+// SPDX-SnippetEnd
 			fConverting = false;
 			fCancelling = false;
 			bool enable = CountSourceFiles() > 0;
