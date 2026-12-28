@@ -109,7 +109,7 @@ The two test computers have cards that both R5's drivers and Linux's know. So B 
 | L4 | `amdgpu` the same way, on the AMD test computer | 2 to 4 |
 | L5 | The first card from outside, by a volunteer with the test stick | 1 |
 
-`GPU-LINUX-CORE.md`, section 12, has the steps in detail and replaces this table. Intel goes first because its driver has less than half the code of AMD's. L1 and L2 show whether it really builds without GPL, before anyone starts a computer. If L2 or L3 fails, R5 still has its own drivers, and the kit goes on as designed.
+`GPU-LINUX-CORE.md`, section 12, has the steps in detail and replaces this table; after the review of 28 Dec 2026 it counts more sessions for L1 and has a step for `intel_extreme`. Intel goes first because its driver has less than half the code of AMD's. L1 and L2 show whether it really builds without GPL, before anyone starts a computer. If L2 or L3 fails, R5 still has its own drivers, and the kit goes on as designed.
 
 These numbers are guesses: nobody here has built this. The layer is the largest uncertainty.
 

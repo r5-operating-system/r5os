@@ -2,9 +2,9 @@
 <!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors -->
 # A Linux graphics core inside an R5 driver
 
-Technical design, 28 Dec 2026. It answers the two questions that `docs/design/GPU-DRIVER-CHOICE.md` left open: who drives the screen, and how R5's own parts talk to such a driver. Nothing in it is built or started. "Read" means read in the source; "not established" means that nobody has checked it.
+Technical design, 28 Dec 2026. It answers the two questions that `docs/design/GPU-DRIVER-CHOICE.md` left open: who drives the screen, and how R5's own parts talk to such a driver. An outside review of 28 Dec 2026 was checked in the source and worked in; section 15 says what was taken over and what was not. Nothing in it is built or started. "Read" means read in the source; "not established" means that nobody has checked it.
 
-Sources: Linux 6.18.52 as in `airos-works/linux-drm` (`c3868fd`), and R5 at the commit of this document. Paths without a prefix are R5's; `i915/` and `amdgpu/` stand for `drivers/gpu/drm/i915/` and `drivers/gpu/drm/amd/amdgpu/`.
+Sources: Linux 6.18.52 as in `airos-works/linux-drm` (`c3868fd`), and R5 at the commit of this document. Paths without a prefix are R5's, and where R5 has its own version of a Haiku file in `distro/`, that version counts; `i915/` and `amdgpu/` stand for `drivers/gpu/drm/i915/` and `drivers/gpu/drm/amd/amdgpu/`.
 
 ## 1. What was asked
 
@@ -25,7 +25,7 @@ The last two are requirements here, not wishes. The word used below:
 
 | Question | Answer |
 |---|---|
-| Can `i915` leave the screen alone? | **Yes, by its source.** It has a state "this chip has no display", and then skips its display code. Four things are still shared with R5's screen driver and need a rule each (section 5). |
+| Can `i915` leave the screen alone? | **Yes, by its source.** It has a state "this chip has no display", and then skips its display code. Four things are still shared with R5's screen driver and need a rule each, and `intel_extreme` itself has to change first: today it lets go of the card when app_server closes it (section 5). |
 | Can `amdgpu` leave the screen alone? | **It can be built without its display part,** but R5's screen code then needs services that only the owner of the card can give, and R5's screen code knows one AMD display generation. For new AMD cards that is the wrong split (section 6). |
 | Can the compositor and the sensors stay as they are? | **Almost.** The shell answers R5's own calls. Three places in R5 recognise a card by the driver's name and must ask for the vendor instead (section 8). |
 | Does anything of Linux come out of the driver? | No. An earlier idea, that the R5 DRM library hands Linux's calls on, is dropped. |
@@ -63,6 +63,14 @@ One kernel add-on per vendor, with core, layer and shell in it. The two add-ons 
 
 Register names inside the core are the card's own, from its maker. R5's drivers use the same registers.
 
+The layer does lean on the inside of the kernel: air/OS's `Haiku.cpp` uses `VMCache`, `vm_page_allocate_page_run()`, `gCPU` and more from Haiku's private headers. So the add-on is built with R5's own kernel headers, by Jam, in the same build as the kernel, never apart from it. air/OS's hooks for shutdown and sleep are weak symbols that R5's kernel does not have; on R5 they would silently do nothing. They are replaced by R5's `r5_register_shutdown_hook()` and `r5_register_sleep_hook()`.
+
+**AMD64 only.** The cards, the layer and its floating point are written for it. ARM64 and RISC-V keep software drawing, or a driver of their own.
+
+### Firmware
+
+`request_firmware()` in the layer looks in one place, R5's firmware directory, and gives the core a file only when its SHA-256 is in a table made at build time, as `r5_gfx9_firmware.h` is today. No match means: no file, a line in the log, and the check "firmware" of `r5_gpu_checks.h` fails, so R5 draws in software. A file whose licence does not allow passing it on does not go into the image.
+
 ### Changes to the core
 
 The files are pinned to one Linux version and fetched by a script, as `fetch-dc.sh` does for Display Core. The changes R5 needs are a **numbered list of small patches**, each with its reason. The build fails when a patch no longer applies. The list as far as this study found it is in section 10.
@@ -72,7 +80,7 @@ The files are pinned to one Linux version and fetched by a script, as `fetch-dc.
 | | Intel | AMD |
 |---|---|---|
 | Kernel | `intel_extreme`: PCI, registers, the global page table (through `agp_gart` and `intel_gart`), the interrupt | `radeon_hd`: PCI, registers, video memory, the PSP firmware start, the interrupt ring |
-| Setting the picture | The accelerant, beside app_server, for 153 device rows up to Alder Lake | Display Core beside the accelerant (`docs/DISPLAY-CORE.md`), built for DCN 2.1 only; older cards through Haiku's code |
+| Setting the picture | The accelerant, beside app_server, for 147 active device rows (144 PCI IDs) up to Alder Lake | Display Core beside the accelerant (`docs/DISPLAY-CORE.md`), built for DCN 2.1 only; older cards through Haiku's code |
 | How the composed picture gets there | A copy by the processor. Buffers for the display are refused (`scanout: NULL`, #5649) | The GPU copies or flips between buffers in video memory |
 | Waiting for the screen | Vertical blank interrupt in `intel_extreme` | A thread that reads the position; hot plug is polled every 500 ms |
 
@@ -99,7 +107,8 @@ Read in `i915/display/intel_display_device.c`: `intel_display_device_probe()` ju
 
 - Good: on Gen 8 and later the core's `clear_range` for this table is empty (`nop_clear_range`), at the start and at a wake-up. It writes only what it hands out itself, the error-capture pages (which it wants at address 0) and one guard page at the end.
 - Rule: `intel_extreme` tells the core which range belongs to the screen. The core reserves it before it hands out anything, at the place where Linux does the same for a guest in a virtual machine (`intel_vgt_balloon()`, called before the error-capture page is chosen). Patch P3.
-- Simple split: **the whole CPU aperture stays R5's, the core gets the rest.** The core then has no CPU-visible window. Error capture has a path for that; mapping through the aperture is refused, and R5 has no call for it.
+- Simple split: **the whole CPU aperture stays R5's, the core gets the rest.** P3 sets the core's CPU-visible window to zero (`mappable_end`), so it does not map that memory a second time (`ggtt_init_hw()` asks for it). Error capture has a path for that; mapping through the aperture is refused, and R5 has no call for it.
+- This fits what `intel_gart` does in R5: on Gen 8 and later it writes scratch entries inside the aperture only (`intel_create_aperture()`), not in the core's part.
 - A GPU whose table is not larger than the aperture cannot be split this way. The shell refuses it.
 
 **2. Stolen memory.** The firmware's memory for graphics holds R5's first frame buffer. The core would use it for its own rings. Linux turns it off for a guest (`i915_gem_init_stolen()`); P4 does the same. The cost: `intel_rc6.c` reads this memory on Broxton, Gemini Lake and Meteor Lake, so the first two lose the deepest sleep state of the GPU (RC6). Other chips of Gen 9 and later do not need it for that.
@@ -107,14 +116,29 @@ Read in `i915/display/intel_display_device.c`: `intel_display_device_probe()` ju
 **3. The interrupt.** There is one interrupt with one master register for drawing and screen. Two handlers that both turn the master off and on would lose events. R5's `gen8_interrupt_handler()` already splits it: the bits of the GT go to R5's drawing side, the rest to the screen.
 
 - Rule: `intel_extreme` keeps the only handler and calls the core's `gen8_gt_irq_handler(gt, master)` for those bits. `gen11_gt_irq_handler()` is the same for Gen 11 and later, where R5's handler needs that split added.
-- P5: the core does not install a handler and does not write the master register.
+- P5: the core does not install a handler, and `intel_irq_reset()` and `intel_irq_postinstall()` are left out as a whole. They also write the master register, the PCU bank and, from Gen 11, the `GU_MISC` bank, which `intel_extreme` uses. The shell calls only the GT's own reset and start (`gen8_gt_irq_reset()`, `gen11_gt_irq_reset()` and their `_postinstall()`).
+- Chips from graphics version 12.10 on have another master register (`DG1_MSTR_TILE_INTR`). `intel_extreme` knows none of them, so they are outside this split.
 
 **4. Sleep, reset and power.**
 
-- A GPU reset leaves the screen alone from Gen 5 on. Only the tables for Gen 2, 3 and 4 have `gpu_reset_clobbers_display`. These old chips are not supported here.
-- `intel_extreme` stays the owner of the PCI device. It turns the device on, and tells the core before sleep and after a wake-up: screen off, core asleep; core awake, screen on.
-- The mailbox to the power controller (PCODE) is used by the core. R5's screen code does not write it (searched in `distro/` and Haiku's accelerant).
+- A GPU reset leaves the screen alone from Gen 5 on. Only the tables for Gen 2, 3 and 4 have `gpu_reset_clobbers_display`. **This split is for Gen 8 up to 12.0.** Older chips are refused: their page table and their start work differently.
+- `intel_extreme` stays the owner of the PCI device and turns it on.
+- **Sleep.** R5's kernel has a hook for old-style drivers, `r5_register_sleep_hook()`, and `radeon_hd` uses it. `intel_extreme` has none, and then the kernel refuses to sleep and says why (`PCI::_CheckSleep()`). That is safe, and it stays so until `intel_extreme` can bring its own screen back. Only then does the order matter: screen off, core asleep; core awake, screen on.
+- **Shutdown.** The core stops in `r5_register_shutdown_hook()`, before the screen driver.
+- The mailbox to the power controller (PCODE) is used by the core. `intel_extreme` writes it on mobile Sandy Bridge and Ivy Bridge only (`intel_en_downclock()`), which are older than Gen 8.
 - Runtime power-off of the whole device stays off, because the core does not know that a screen is lit.
+
+**5. The render engine.** Unless `intel_ring` is on, `intel_extreme` reserves the old ring (`info.legacy_ring = !renderRing`), and the accelerant then starts it (`setup_ring_buffer()`). That is the engine the core drives. When the core is chosen for a card, `legacy_ring` is false; the accelerant already leaves the engine alone then. This is settled when the driver starts, before app_server opens the screen.
+
+### What `intel_extreme` must change first
+
+Today it takes the card in the first `device_open()` (`intel_extreme_init()`: aperture, registers, interrupt) and lets go of everything in the last `device_free()` (`intel_extreme_uninit()`). So before app_server there is nothing to share, and when app_server stops, the registers and the interrupt would vanish under a running core.
+
+- What the card needs goes under one counter, which `device_open()` and `acquire()` both raise. The last one to leave turns it off.
+- What belongs to the screen alone, such as its frame buffer and the accelerant's data, stays with `device_open()`.
+- A second start of app_server must not clear page-table entries or the interrupt settings of the GT.
+
+This changes a driver that works today, so it is a step of its own (L2b), tested on the Intel test computer with R5's own drawing side first.
 
 ### The module between them
 
@@ -122,10 +146,10 @@ Read in `i915/display/intel_display_device.c`: `intel_display_device_probe()` ju
 
 | Call | Meaning |
 |---|---|
-| `acquire(index, &info)` | PCI address, mapped registers, the reserved GGTT range, the interrupt vector. Refused when R5's own drawing side runs on that card |
+| `acquire(index, &info)` | Raises the counter, and takes the card when nobody has yet. PCI address, mapped registers, the reserved GGTT range, the interrupt vector. Refused when R5's own drawing side runs on that card |
 | `set_interrupt_hook(index, hook, cookie)` | The function for the GT bits |
-| `set_power_hook(index, hook, cookie)` | Sleep and wake-up, in the order above |
-| `release(index)` | Hook gone, no handler still running |
+| `set_power_hook(index, hook, cookie)` | Sleep and wake-up, in the order above, once `intel_extreme` has a sleep hook |
+| `release(index)` | Hook gone, no handler still running, counter down |
 
 So the screen works when the core is missing, refuses the card or fails to start.
 
@@ -162,7 +186,7 @@ R5 builds 199 files of Display Core, for DCN 2.1. Linux has 452 source files in 
 - app_server, the accelerant, Settings and the multi-monitor code do not change.
 - The new calls are R5's (`R5_DISPLAY_*`, private, only for app_server's accelerant), not Linux's mode-setting calls.
 - One owner of the card: memory, firmware, clocks, reset and sleep stay together, as AMD tests them.
-- **It moves the screen code of these cards into the kernel.** Display Core uses floating point, which needs care there. air/OS does it; R5 has not.
+- **It moves the screen code of these cards into the kernel.** Display Core uses floating point there, and **air/OS's way cannot be copied**: its `kernel_fpu_begin()` is empty, with the note that Haiku saves the state at every entry into the kernel. That is true for interrupts, not for a system call. `x86_64_syscall_entry` in R5's `interrupts.S` saves nothing, and only clears registers on the way out. Display Core would then calculate with the rounding and the error settings (MXCSR, x87 control word) of whatever program called, and leave its own behind. R5 needs a real pair: save, set the defaults, calculate without sleeping, put back. Or one kernel thread of its own for this work.
 - The AMD computer that works today keeps `radeon_hd` and its Display Core.
 
 This differs from the wish to keep the screen in R5's hands. What stays in R5's hands is the interface and everything above it. **The choice is not needed now:** it comes after the Intel proof.
@@ -198,16 +222,18 @@ The shell does not go under `r5_gpu_core.cpp`. That core keeps the buffers, page
 
 **1. Addresses on `i915`.** R5 maps a buffer at an address once and it stays. `i915` has no call for that; Linux's header for it does not contain `VM_BIND`. There, every job brings the list of all its buffers with their addresses. The shell keeps the file's table of mappings and builds the list for each job.
 
-- The list has to name every mapped buffer of the file, because the kernel does not know which ones a job uses.
-- The work grows with the number of buffers. This is the first thing to measure. The list can be kept between jobs and changed only when a mapping changes.
-- Today's translation goes the other way: the R5 DRM library turns ANV's list into `VA_MAP` calls. Passing the list along as a new R5 call is the alternative, if the measurement asks for it.
+- Without help, the list has to name every mapped buffer of the file, because the kernel does not know which ones a job uses. Keeping the list between jobs saves little: the core looks up, locks and marks every buffer in it for each job (`eb_lookup_vmas()` and the loops after it).
+- ANV does hand over a list per job. The R5 DRM library turns it into `VA_MAP` calls and drops it (`r5_i915_execbuffer2()`).
+- **So `CS_SUBMIT` gets an optional list of buffers,** which the library fills on Intel. It holds R5's own handles and says nothing about Linux. A driver that does not need it ignores it. A buffer that a program leaves out can only make that program's own job fail. The measurement of section 9 is done with and without it.
 - `VA_PRT` (memory without contents) is refused.
 
-**2. Nested pointers.** The core reads parts of a job from the program's memory (`copy_from_user()` in `i915_gem_execbuffer.c` and `amdgpu_cs.c`). The shell has already copied and checked them and has them in kernel memory. A general switch "accept kernel addresses now" is unsafe and is not made. Instead the patches add an entry behind the copy: `i915_gem_do_execbuffer()` already takes the list of buffers from kernel memory, but reads its fences from the program (P6), and `amdgpu_cs.c` needs the same for its chunks (P7).
+**2. Nested pointers.** The core reads parts of a job from the program's memory (`copy_from_user()` in `i915_gem_execbuffer.c` and `amdgpu_cs.c`). The shell has already copied and checked them and has them in kernel memory. A general switch "accept kernel addresses now" is unsafe and is not made. Instead the patches add an entry behind the copy. `i915_gem_do_execbuffer()` already takes the list of buffers from kernel memory, with room behind it for its own notes. Its fences it finds by handle, in Linux's sync objects or a file, and it gives none back. P6 lets it take the fences themselves and return the fence of the job, and `amdgpu_cs.c` needs the same for its chunks (P7).
 
 **3. Job numbers.** R5 gives every job of the device a number, and app_server waits for numbers of other programs. Linux gives a fence per job. The shell counts, keeps number and fence together, and drops the pair when the fence is done. A program may wait only for a number that was handed out. `retired` in the fence page is the highest number of that file with nothing older still running, as `r5_gpu.h` says.
 
-**4. Sync objects.** R5's rules differ from Linux's in details: a binary object follows the latest job, and a wait can be for "submitted" or for "done". The shell keeps R5's objects and uses Linux's fences only underneath. The host tests of today's calls run against the shell without change; they decide whether the rules are the same.
+**4. Sync objects.** R5's rules differ from Linux's in details: a binary object follows the latest job, and a wait can be for "submitted" or for "done". The shell keeps R5's objects and uses Linux's fences only underneath.
+
+R5 also accepts a job that waits for a point nobody has submitted yet (`CS_SUBMIT` keeps it as `waitAt`). The core refuses that (`add_timeline_fence_array()`). So the shell has a queue of its own: a job goes to the core when everything it waits for has been submitted, in the order of its context. The rules are those of `r5_sched.h`. The host tests of today's calls run against the shell without change; they decide whether the rules are the same.
 
 ### What the interface lacks for new cards
 
@@ -234,7 +260,19 @@ Searched in `distro/` for every use of an R5 GPU call outside the drivers and th
 | Sensors, `SensorRoster.cpp` | `/dev/sensors/gpu/…`, three calls | Unchanged |
 | Test programs | `r5-gpu-selftest`, `r5-gpu-isolation` choose commands by vendor or name | Ask for the vendor; stages of R5's own rings are skipped |
 
-**The three places that go by name** are `GPUNode::IsAmd()` and `IsIntel()`, the boot check, and the test programs. They get the vendor from `GET_INFO`. This is right without this plan too, and is a small pull request of its own. For the GPU copy the vendor alone is not enough: it needs "R5's own AMD driver", so that rule stays a rule on the driver.
+**The places that go by name:**
+
+| Place | What it needs |
+|---|---|
+| `GPUNode::IsAmd()`, `IsIntel()`; the boot check; `r5-gpu-selftest`, `r5-gpu-isolation` | The vendor, from `GET_INFO` |
+| `GPUCopy.cpp:177`, which asks `GPUNode::IsAmd()` | **The driver, `radeon_hd`, in the same pull request.** Otherwise the change above switches the copy on for every AMD card, with packets made for GC 9.3 |
+| `AccountAdmin.cpp:3619`, the drivers whose settings an administrator may write | The new driver's name, when there is one |
+| `R5OutputHWInterface.cpp`, `DisplayScreens.cpp`, `DriverSettingsAdmin.cpp`: the places of several screens are stored under `radeon_hd` | Only when the new AMD driver drives screens (L5) |
+| `user_boundary_test.cpp`; the word list of `r5_pstate_log.cpp` | The new name, when there is one |
+
+The first two rows are right without this plan too, and are a small pull request of their own.
+
+**A computer with two GPUs:** `r5_gpu_node.h` takes `radeon_hd` first and then the order of the directory, which is not a choice. Before such a computer is supported it needs a rule, for example the GPU whose screen is lit. That is not part of this plan.
 
 **Two nodes for one card must never exist.** `r5_gpu_node.h` takes `radeon_hd` first and then the first other driver it finds. `acquire()` refuses a card on which R5's own drawing side runs, and that side does not start on a card that is taken.
 
@@ -243,11 +281,11 @@ Searched in `distro/` for every use of an R5 GPU call outside the drivers and th
 | R5's value | `i915` | `amdgpu` |
 |---|---|---|
 | Temperature, clocks, load | Clock from the core. No temperature today on Intel either | `AMDGPU_PP_SENSOR_*`: temperature, clocks, load, power |
-| Activity per engine | `intel_engine_get_busy_time()` | From the jobs' fences, as R5's core does |
+| Activity per engine | `intel_engine_get_busy_time()`, only for an engine with `intel_engine_supports_stats()`; otherwise from the fences | From the jobs' fences, as R5's core does |
 | Per program | The shell counts per open file: time from fences, memory from its own buffers | The same |
 | Reason for slowing down | Left out at first | The core's throttle status |
 
-A value the card does not give is left out. That is already the rule of the interface. Reading a sensor must not wake a sleeping card.
+A value the card does not give is left out. That is already the rule of the interface. Reading a sensor must not wake a sleeping card, and `amdgpu_dpm_read_sensor()` does not look at that itself. So the shell keeps the state "awake", set by the sleep hooks, and answers "not now" without calling the core.
 
 ## 9. Speed
 
@@ -268,11 +306,11 @@ The proof runs the same programs with both drivers on the same computer, three t
 | # | Core | What | Why |
 |---|---|---|---|
 | P1 | `i915` | Take the `no_display` road when the shell says so | The screen is `intel_extreme`'s |
-| P2 | `i915` | No OpRegion, no `SOUTH_CHICKEN1` at sleep, no removal of the boot frame buffer | These do not ask for a display |
-| P3 | `i915` | Reserve the screen's range in the GGTT | Two users of one table |
+| P2 | `i915` | No OpRegion, no `SOUTH_CHICKEN1` at sleep, no `aperture_remove_conflicting_pci_devices()`, no entry in the VGA list (`intel_vga_register()`) | These do not ask for a display |
+| P3 | `i915` | Reserve the screen's range in the GGTT; no CPU-visible window for the core | Two users of one table |
 | P4 | `i915` | No stolen memory | It holds the first picture |
-| P5 | `i915` | No own interrupt handler, no writes to the master register | One interrupt, one owner |
-| P6 | `i915` | An entry for a job with its list in kernel memory, which returns the fence | No user pointers from the shell |
+| P5 | `i915` | No own interrupt handler, and only the GT's part of reset and start | One interrupt, one owner |
+| P6 | `i915` | An entry for a job with its list in kernel memory, which takes fences and returns one | No user pointers from the shell |
 | P7 | `amdgpu` | The same for its chunks | The same |
 
 Patches P1 to P5 all say one thing: "you are not alone on this card". Linux has that idea for guests in a virtual machine, so most of the places exist.
@@ -305,15 +343,30 @@ It replaces steps L1 to L4 of `GPU-DRIVER-CHOICE.md`. The numbers are guesses, i
 
 | Step | What | Passed when | Sessions |
 |---|---|---|---|
-| L0 | R5 recognises a card by vendor (section 8) | Nothing changes on the two test computers | 1 |
-| L1 | The layer read file by file; a free replacement for each GPL file; a check that refuses one | The list is complete and the check fails on a planted GPL file | 1 |
+| L0 | R5 recognises a card by vendor, and the GPU copy asks for `radeon_hd` (section 8) | Nothing changes on the two test computers | 1 |
+| L1 | The layer read file by file; a free replacement for each GPL file, by name; the report with nine points that `docs/LICENSING.md` asks before a component comes in; a check that refuses a GPL file | The list is complete, the report is there and the check fails on a planted GPL file | 2 to 3 |
 | L2 | `i915` and the layer build for R5, with P1 to P6 | No GPL file and no unknown symbol | 2 to 3 |
+| L2b | `intel_extreme` shares the card (section 5) | With R5's own drawing side: app_server stops and starts, the picture and the drawing stay | 1 |
 | L3 | The shell, on a PC first, with a made-up card under it | Today's host tests of the R5 calls pass unchanged; the boundary tests of section 3 pass | 2 to 3 |
-| L4 | On the Intel test computer, off by default | The picture stays; Vulkan draws; two programs are kept apart; a hang is repaired; sleep and wake-up work; the limits of section 9 | 2 to 3, and a few starts by the owner |
+| L4 | On the Intel test computer, off by default | The picture stays; Vulkan draws; two programs are kept apart; a hang is repaired; app_server can restart; the computer refuses to sleep and says why, as today; the limits of section 9 | 2 to 3, and a few starts by the owner |
 | | **The owner chooses:** go on, or stop | | |
 | L5 | AMD: the display choice of section 6, then the same steps on the AMD test computer | The same | Estimated after L4 |
 
 It stops when L2 cannot be built without GPL code, when the screen cannot be kept apart in L4, or when the speed limit cannot be met. R5's own drivers then stay as they are, and L0 stays useful.
+
+### The files under the GPL that every job needs
+
+In `drivers/dma-buf/` six files are GPL-2.0-only; `dma-resv.c` is MIT. OpenBSD has its own functions for them, read by name only:
+
+| Linux | OpenBSD |
+|---|---|
+| `dma-fence.c`, `dma-fence-array.c`, `dma-fence-chain.c` | `drm_linux.c`, ISC |
+| `dma-buf.c`, `sync_file.c` | `drm_linux.c`, small versions for its own files. R5 shares by tokens and needs little of them |
+| `dma-fence-unwrap.c` | No function in `drm_linux.c`. What its header does is for L1 |
+
+Whether they behave as Linux 6.18 expects is the main question of L1.
+
+Sleep on Intel is not in the table. It needs a sleep hook and a returning screen in `intel_extreme`, with or without this plan.
 
 Before L2, decision 4 of `docs/GPU-ARCHITECTURE.md` and the GPU part of `AGENTS.md` need the owner's change: they say that Linux's drivers are not ported.
 
@@ -331,7 +384,23 @@ Before L2, decision 4 of `docs/GPU-ARCHITECTURE.md` and the GPU part of `AGENTS.
 - Whether Meteor Lake still gets its deepest sleep state without stolen memory.
 - Whether something in the core still writes a display register without a display. Section 5 is reading, not a trace. L4 records all writes and compares them with a list of the screen's registers.
 - What the reset at the start does to a lit screen on the AMD test computer.
-- Whether a job may be handed to the core while what it waits for has not been submitted yet, as R5's calls allow in some cases.
 - How many buffers a real program has mapped at the moment of a job.
 - The firmware of newer Intel chips and its licence.
 - How much of the core is never used by R5 and can be left out of the build.
+
+## 15. The review of 28 Dec 2026
+
+An outside reviewer read commit `7bf4e91bb6`. Each finding was checked in the source before anything was changed.
+
+| # | Finding | Checked | What was done |
+|---|---|---|---|
+| 1 | `intel_extreme` takes and frees the card with app_server; no sleep hooks | **Right**, with two exceptions. R5's kernel does have a sleep hook (`r5_sleep.h`). And R5's own `intel_gart.cpp` clears only the aperture on Gen 8 and later, so the core's entries stay | One counter for the card, step L2b; sleep out of L4 |
+| 2 | air/OS's empty `kernel_fpu_begin()` is unsafe | **Right**, also in R5's own `interrupts.S` | Section 6 |
+| 3 | The old ring is started; PCODE is written | **Right.** PCODE only on two chip families that this split refuses | Section 5, point 5; the statement corrected |
+| 4 | Cost per job; fences; waiting for what is not submitted | **Right** | A list with the job, P6, a queue in the shell |
+| 5 | Interrupts, start without display, old and new generations | **Partly.** `GU_MISC`, version 12.10 and the missing lower limit: right. `intel_bios_init()` leaves by itself without a display, and `intel_vga_register()` only enters a list | P2, P3 and P5 sharper; Gen 8 up to 12.0 |
+| 6 | The layer uses private kernel parts | **Right.** It does not break the rule of section 3, which is about changes to the kernel | Built with the kernel; R5's hooks |
+| 7 | Sensors without a guard | **Right for AMD.** On Gen 8 and later both ways of handing in work set the function, so Intel's call is safe there; the guard costs nothing | Section 8 |
+| 8 | More places go by the driver's name | **Right.** The rule for the GPU copy was here, but not in L0 | Table in section 8, L0 |
+| 9 | Licence plan | **Right.** `linux/string.h` was already named in `GPU-DRIVER-CHOICE.md` | L1 larger, table in section 12 |
+| 10 | Firmware, AMD64, two GPUs, the number of rows | **Right** | Sections 3, 4 and 8 |
