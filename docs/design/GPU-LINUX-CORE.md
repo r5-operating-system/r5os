@@ -394,6 +394,29 @@ It replaces steps L1 to L4 of `GPU-DRIVER-CHOICE.md`. The numbers are guesses, i
 
 It stops when L2 cannot be built without GPL code, when the screen cannot be kept apart in L4, or when the speed limit cannot be met. R5's own drivers then stay as they are, and L0 stays useful.
 
+### The trial before it
+
+The owner, 28 Dec 2026: only a trial of this way, not one of a driver outside the kernel. It answers one thing: does Linux's `i915` run on Haiku's kernel on the Intel test computer? That computer has a Comet Lake graphics chip (`8086:9b41`). air/OS takes it by default because a Kaby Lake iMac worked; no report of a run on Comet Lake was found.
+
+| Part | What | Passed when |
+|---|---|---|
+| T1 | air/OS's own published live image of 27 Dec 2026 (`linux-drm` `c3868fd`, Linux 6.18.52), started from a USB stick. R5 builds and changes nothing, and nothing is installed | The driver has the card, the desktop is on it, a 3D program runs for an hour, starting and closing it many times works, and the computer switches off |
+| T2 | The same driver built against R5's kernel, on the Intel test computer only | The same. Asked for separately, only after T1, and only if T1 leaves a question that needs R5's kernel |
+
+Limits: files under the GPL are run on the test computer only. They do not come into the repository, an R5 image or a download.
+
+**One cause must be kept out of T1.** R5 froze on this computer under load because the processor's own speed control (HWP) was switched on without telling the firmware (#5614). R5 repaired that (#5626). In air/OS of 27 Dec 2026 `intel_pstates` switches it on in the same way, and no `_OSC` or `_PDC` call was found in its `intel_pstates`, `x86_acpi_cstates`, `BusManager.cpp` or `arch_cpu.cpp`. So `intel_pstates` is switched off in the boot menu ("Disable system components"). A freeze with it on says nothing about the graphics driver.
+
+What T2 meets, read and not built:
+
+- air/OS changed the kernel's area table, address space, cache and page headers. The published driver file does not fit R5's kernel; it has to be built against R5's headers.
+- R5's shutdown hook is `r5_register_shutdown_hook()`. air/OS's driver looks for `register_shutdown_hook()` and does without it when it is missing, so the card would not be brought to rest at power off. Its power hook is missing in the same way.
+- Its settings and its start marker are in `/boot/home/config/settings/kernel/drivers`, a place where R5 has no driver settings.
+- `intel_extreme` must leave the card alone. air/OS's own version steps aside by itself; R5's does not.
+- The desktop needs air/OS's accelerant `amdgpu_kms`. 3D programs need air/OS's Mesa, because R5's speaks R5's calls.
+
+T1 says nothing about R5's own layer, which has no GPL file and starts on Linux 7.3. L4 tests that.
+
 ### The files under the GPL that every job needs
 
 In `drivers/dma-buf/` six files are GPL-2.0-only; `dma-resv.c` is MIT. Two free systems have their own version. Licences read in the files, functions by name only:
