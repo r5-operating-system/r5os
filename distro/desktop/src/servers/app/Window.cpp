@@ -949,6 +949,14 @@ Window::ReloadDecor()
 		if (window == stack->TopLayerWindow())
 			decorator->SetTopTab(i);
 	}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// AllocateDecorator() gave it the buffer of this window, the first one;
+	// it draws in that of the window on top (#6327).
+	if (stack->TopLayerWindow() != NULL)
+		decorator->SetDrawingEngine(stack->TopLayerWindow()->GetDrawingEngine());
+// SPDX-SnippetEnd
 
 	return true;
 }
