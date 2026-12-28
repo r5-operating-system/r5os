@@ -770,13 +770,24 @@ is_area_only_cache_user(VMArea* area)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-/*!	The first page of the cache that is busy, and not because it is written.
-	The cache must be locked.
+/*!	The first page of the cache before \a keepFrom, or from \a keepEnd on, that
+	is busy, and not because it is written. The cache must be locked.
 */
 static vm_page*
-find_page_being_read(VMCache* cache)
+find_page_being_read(VMCache* cache, off_t keepFrom, off_t keepEnd)
 {
+	const page_num_t keepFirstPage = keepFrom >> PAGE_SHIFT;
+	const page_num_t keepEndPage = keepEnd >> PAGE_SHIFT;
+
 	VMCachePagesTree::Iterator it = cache->pages.GetIterator();
+	while (vm_page* page = it.Next()) {
+		if (page->cache_offset >= keepFirstPage)
+			break;
+		if (page->busy && !page->busy_io)
+			return page;
+	}
+
+	it = cache->pages.GetIterator(keepEndPage, true, true);
 	while (vm_page* page = it.Next()) {
 		if (page->busy && !page->busy_io)
 			return page;
@@ -1170,11 +1181,13 @@ cut_area(VMAddressSpace* addressSpace, VMArea* area, addr_t address,
 		// The pages in the piece count as well: Rebase() and Resize() below
 		// would wait for them with the new cache locked. The page writer can
 		// have the lock of this cache and want that one, and the fault needs
-		// this one.
+		// this one. Neither of them removes a page of the part before the piece,
+		// so that part is skipped: it can be large.
 		// Don't wait for pages that are being written: the page writer has them
 		// together with pages of file systems, and those can wait for a program
 		// that needs this address space. See VMMovedPage for them.
-		while (vm_page* page = find_page_being_read(cache)) {
+		while (vm_page* page = find_page_being_read(cache, area->cache_offset,
+				area->cache_offset + offset)) {
 			// The lock is dropped, so the lower ones have to go first.
 			cacheChainLocker.Unlock(cache);
 			cacheChainLocker.SetTo(cache);
