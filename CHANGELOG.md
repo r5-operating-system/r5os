@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-28 - Windows - the next window is active after an app from the Deskbar menu ends (#6121)
+
+**Problem ([#6121](https://github.com/r5-operating-system/r5os/issues/6121)).** Start an app from the Deskbar menu and quit it: no window was active, and typing went nowhere until a click.
+
+**Cause.** `Desktop::SetFocusWindow()` gives the focus back to the window that had it before, when that is one that cannot come to the front. That is meant for the desktop, and for an alert of such a program. The Deskbar had the focus while its menu was open, so it won from the ordinary window that was next.
+
+**What changed.** Such a window gets the focus back only from a window of its own program. The desktop always gets it back, as before. Otherwise the next ordinary window becomes active. A click on the Deskbar or the desktop does not go through this code.
+
+**Tested.** In QEMU, test image b117: a program started from the Deskbar menu and closed with Alt+Q; what was typed next went into the document window behind it. Alerts and other workspaces were not tried apart.
+
 ## 2026-12-28 - Input - a program hears what kind of device was added or stopped (#6344)
 
 **Problem ([#6344](https://github.com/r5-operating-system/r5os/issues/6344)).** A program that watches the input devices gets a message when one is added, removed, started or stopped. `be:device_type` in it always said "undefined". Haiku has the same fault.
