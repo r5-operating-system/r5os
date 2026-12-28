@@ -1005,7 +1005,13 @@ dosfs_walk(fs_volume* volume, fs_vnode* dir, const char* name, ino_t* _id)
 	denode* fatResult = reinterpret_cast<denode*>(bsdResult->v_data);
 
 	// dosfs_read_vnode does not set this because it does not know the parent inode
-	bsdResult->v_parent = fatDir->de_inode;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// "." and ".." do not lead to a node inside this folder.
+	if (strcmp(name, ".") != 0 && strcmp(name, "..") != 0)
+		bsdResult->v_parent = fatDir->de_inode;
+	// SPDX-SnippetEnd
 
 	*_id = fatResult->de_inode;
 
@@ -1749,8 +1755,13 @@ dosfs_unlink(fs_volume* volume, fs_vnode* dir, const char* name)
 	status = assign_inode_and_get(bsdVolume, cluster, offset, &bsdNode);
 	if (status != B_OK)
 		RETURN_ERROR(status);
-	WriteLocker nodeLocker(bsdNode->v_vnlock->haikuRW);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The putter comes first: the lock is in the node.
 	NodePutter nodePutter(bsdNode);
+	WriteLocker nodeLocker(bsdNode->v_vnlock->haikuRW);
+	// SPDX-SnippetEnd
 	fatNode = reinterpret_cast<denode*>(bsdNode->v_data);
 
 	if (bsdNode->v_type == VDIR)
@@ -1804,6 +1815,59 @@ dosfs_unlink(fs_volume* volume, fs_vnode* dir, const char* name)
 
 	RETURN_ERROR(status);
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*! Find out whether \a ancestor is \a folder itself or one of the folders above it. This reads the
+	".." entries on the disk, so it needs no lock of a node. \a folder must be locked (reading is
+	enough), or it could be removed meanwhile; then the folders above it stay too, because they are
+	not empty. pm_checkpath_lock must be held, so that no folder is moved.
+*/
+static status_t
+r5_is_folder_above(msdosfsmount* fatVolume, const denode* ancestor, const denode* folder,
+	bool* _above)
+{
+	const u_long root = root_start_cluster(fatVolume);
+	u_long cluster = folder->de_StartCluster;
+	*_above = false;
+
+	for (uint32 depth = 0; cluster != ancestor->de_StartCluster; depth++) {
+		if (cluster == root)
+			return B_OK;
+
+		// The clusters come from the disk. On a damaged volume they can form a circle.
+		if (!IS_DATA_CLUSTER(cluster) || depth > MAX_DIRECTORY_CLUSTERS) {
+			msdosfs_integrity_error(fatVolume);
+			return B_IO_ERROR;
+		}
+
+		buf* buffer = NULL;
+		status_t status = B_FROM_POSIX_ERROR(bread(fatVolume->pm_devvp,
+			cntobn(fatVolume, cluster), fatVolume->pm_bpcluster, NOCRED, &buffer));
+		if (status != B_OK)
+			return status;
+
+		const direntry* dotDot = reinterpret_cast<const direntry*>(buffer->b_data) + 1;
+		bool valid = (dotDot->deAttributes & ATTR_DIRECTORY) != 0
+			&& memcmp(dotDot->deName, "..         ", SHORTNAME_LENGTH) == 0;
+		cluster = getushort(dotDot->deStartCluster);
+		if (FAT32(fatVolume) == true)
+			cluster |= static_cast<u_long>(getushort(dotDot->deHighClust)) << 16;
+		brelse(buffer);
+		if (!valid)
+			return B_NOT_A_DIRECTORY;
+
+		if (cluster == MSDOSFSROOT)
+			cluster = root;
+				// ".." has 0 for the root folder, also on FAT32
+	}
+
+	*_above = true;
+	return B_OK;
+}
+// SPDX-SnippetEnd
 
 
 /*!
@@ -1880,15 +1944,47 @@ dosfs_rename(fs_volume* volume, fs_vnode* fromDir, const char* fromName, fs_vnod
 			REPORT_ERROR(status);
 	}
 
-	// Eliminate the possibility that two move operations could deadlock, if they are
-	// locking the same two directories in the reverse order.
-	MutexLocker volumeLocker(bsdVolume->mnt_mtx.haikuMutex);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Everyone else locks a folder and then something in it. Only a rename locks two folders, so
+	// only one runs at a time, and it locks from the top of the tree down: a folder never after
+	// one that is below it. mnt_mtx must not be held here: with a folder locked, get_vnode() may
+	// need it in dosfs_read_vnode().
+	WriteLocker renameLocker(fatVolume->pm_checkpath_lock.haikuRW);
 
-	WriteLocker fromDirLocker(fromDirBsdNode->v_vnlock->haikuRW);
+	const bool twoFolders = fromDirBsdNode != toDirBsdNode;
+	bool fromDirAbove = true;
+	if (twoFolders) {
+		ReadLocker orderLocker(toDirBsdNode->v_vnlock->haikuRW);
+		bool gone = false;
+		if (get_vnode_removed(volume, reinterpret_cast<denode*>(toDirBsdNode->v_data)->de_inode,
+				&gone) == B_OK && gone) {
+			RETURN_ERROR(B_ENTRY_NOT_FOUND);
+		}
+		status_t orderStatus = r5_is_folder_above(fatVolume,
+			reinterpret_cast<denode*>(fromDirBsdNode->v_data),
+			reinterpret_cast<denode*>(toDirBsdNode->v_data), &fromDirAbove);
+		if (orderStatus != B_OK)
+			RETURN_ERROR(orderStatus);
+	}
+
+	WriteLocker fromDirLocker;
 	WriteLocker toDirLocker;
-	if (fromDirBsdNode != toDirBsdNode)
+	if (fromDirAbove)
+		fromDirLocker.SetTo(fromDirBsdNode->v_vnlock->haikuRW, false);
+	if (twoFolders)
 		toDirLocker.SetTo(toDirBsdNode->v_vnlock->haikuRW, false);
-	volumeLocker.Unlock();
+	if (!fromDirAbove)
+		fromDirLocker.SetTo(fromDirBsdNode->v_vnlock->haikuRW, false);
+
+	// The folder can be removed until it is locked. A new entry in it would be lost.
+	bool removed = false;
+	if (get_vnode_removed(volume, reinterpret_cast<denode*>(toDirBsdNode->v_data)->de_inode,
+			&removed) == B_OK && removed) {
+		RETURN_ERROR(B_ENTRY_NOT_FOUND);
+	}
+	// SPDX-SnippetEnd
 
 	status_t status = _dosfs_access(bsdVolume, fromDirBsdNode, W_OK);
 	if (status == B_OK && fromDirBsdNode != toDirBsdNode)
@@ -1908,6 +2004,21 @@ dosfs_rename(fs_volume* volume, fs_vnode* fromDir, const char* fromName, fs_vnod
 	if (status != B_OK)
 		RETURN_ERROR(status);
 	NodePutter fromPutter(fromBsdNode);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A folder cannot be moved into itself or into a folder below it. This has to be known before
+	// the node is locked, because then it is above a folder that is locked already.
+	if (twoFolders && fromBsdNode->v_type == VDIR) {
+		bool intoItself;
+		status = r5_is_folder_above(fatVolume, reinterpret_cast<denode*>(fromBsdNode->v_data),
+			reinterpret_cast<denode*>(toDirBsdNode->v_data), &intoItself);
+		if (status == B_OK && intoItself)
+			status = B_BAD_VALUE;
+		if (status != B_OK)
+			RETURN_ERROR(status);
+	}
+	// SPDX-SnippetEnd
 	WriteLocker fromLocker(fromBsdNode->v_vnlock->haikuRW);
 
 	// make sure the from entry wasn't deleted before we locked it
@@ -1949,6 +2060,23 @@ dosfs_rename(fs_volume* volume, fs_vnode* fromDir, const char* fromName, fs_vnod
 		toBsdNode = NULL;
 		caseChange = true;
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The same for a target that is above the folder the node comes from. It is not empty.
+	if (toBsdNode != NULL && twoFolders && toBsdNode->v_type == VDIR) {
+		bool notEmpty;
+		status = r5_is_folder_above(fatVolume, reinterpret_cast<denode*>(toBsdNode->v_data),
+			reinterpret_cast<denode*>(fromDirBsdNode->v_data), &notEmpty);
+		if (status == B_OK && notEmpty)
+			status = B_DIRECTORY_NOT_EMPTY;
+		if (status != B_OK) {
+			put_vnode(volume, reinterpret_cast<denode*>(toBsdNode->v_data)->de_inode);
+			RETURN_ERROR(status);
+		}
+	}
+	// SPDX-SnippetEnd
 
 	NodePutter toPutter;
 	WriteLocker toLocker;
@@ -2012,29 +2140,13 @@ dosfs_rename(fs_volume* volume, fs_vnode* fromDir, const char* fromName, fs_vnod
 	// orphan everything below the source directory. Also the user must have write
 	// permission in the source so as to be able to change "..".
 	status = _dosfs_access(bsdVolume, fromBsdNode, W_OK);
-	if (doingDirectory && newParent) {
-		if (status != B_OK) // write access check above
-			RETURN_ERROR(status);
-
-		rw_lock_write_lock(&fatVolume->pm_checkpath_lock.haikuRW);
-
-		// The BSD function doscheckpath requires a third argument to return the location of
-		// any child directory of fromFatNode that is locked by another thread. In the port we
-		// don't use make use of this information, we just wait for that node to be unlocked.
-		daddr_t dummy;
-		// Switch the 'to' directory from the WriteLocker to a simple lock. This is a workaround
-		// for problems that occur when doscheckpath() works with the node lock, while that lock
-		// is held by a WriteLocker.
-		rw_lock_write_lock(&toDirBsdNode->v_vnlock->haikuRW);
-		toDirLocker.Unlock();
-		status = B_FROM_POSIX_ERROR(doscheckpath(fromFatNode, toDirFatNode, &dummy));
-		toDirLocker.Lock();
-		rw_lock_write_unlock(&toDirBsdNode->v_vnlock->haikuRW);
-
-		rw_lock_write_unlock(&fatVolume->pm_checkpath_lock.haikuRW);
-		if (status != B_OK)
-			RETURN_ERROR(status);
-	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// r5_is_folder_above() has already refused a folder above the target.
+	if (doingDirectory && newParent && status != B_OK)
+		RETURN_ERROR(status);
+	// SPDX-SnippetEnd
 
 	if (toFatNode != NULL) {
 		// Target must be empty if a directory and have no links to it. Also, ensure source and
@@ -3510,8 +3622,13 @@ dosfs_rmdir(fs_volume* volume, fs_vnode* parent, const char* name)
 	status = assign_inode_and_get(bsdVolume, cluster, offset, &bsdTarget);
 	if (status != B_OK)
 		RETURN_ERROR(status);
-	WriteLocker targetLocker(bsdTarget->v_vnlock->haikuRW);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The putter comes first: the lock is in the node.
 	NodePutter targetPutter(bsdTarget);
+	WriteLocker targetLocker(bsdTarget->v_vnlock->haikuRW);
+	// SPDX-SnippetEnd
 	denode* fatTarget = reinterpret_cast<denode*>(bsdTarget->v_data);
 
 	if (bsdTarget->v_type != VDIR)
