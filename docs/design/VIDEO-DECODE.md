@@ -81,7 +81,7 @@ Linux can start the engine in two ways:
 1. **With dynamic power gating (DPG),** the default on this chip (`soc15.c`, GC 9.3.0). The register values go into a buffer, and the PSP writes them (firmware type 49, `VCN0_RAM`). A recording shows them all the same: the driver fills the buffer through the memory window (`docs/design/VIDEO-LINUX-CAPTURE.md`, "The first try on AMD").
 2. **Without it,** `vcn_v2_0_start()`. The driver writes every register itself.
 
-**Open since 28 Dec 2026: Linux itself did not start the engine the second way on this chip.** The choice below is made again after the next recording.
+**Open since 28 Dec 2026: Linux itself did not start the engine the second way on this chip.** The second recording of that day has the whole table of the first way, at load and after a sleep, so the first way is now the better documented one. The choice below still has to be made again.
 
 **R5 uses the second way.** It needs no extra kind of PSP command, every value can be compared with the recording, and it is Linux's own path when DPG is off. Between videos R5 turns the engine off completely with the SMU message `PowerDownVcn`, as Linux also does. What DPG would save on top of that during playback is not known yet. Step A8 can compare the two on Linux.
 

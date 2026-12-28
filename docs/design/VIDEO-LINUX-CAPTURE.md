@@ -72,6 +72,10 @@ The script saves to the stick after each part, and in `files` and `streams` afte
 
 A driver that gives up now ends the recording at once, and the computer turns itself off.
 
+**The second try on AMD (28 Dec 2026).** With Linux's own settings the engine starts. The recording has the start at load, the first video, a sleep and the start after it, with no lines lost. The table for the PSP is in it twice, at 84.2036 s (`1-load`) and 149.6030 s (`3-sleep`). Nine of the ten videos give the same pictures as the processor. `h265-10bit-1080p.mp4` did not start, because the kernel could not make a thread for ffmpeg (a warning in `vmap_small_pages_range_noflush`); the cause was not looked into. Its command stream was recorded later in the same run.
+
+The recording stopped in `playsleep`, the sleep while a video plays. Nothing after that was saved, so it is not known where it stopped, and `direct` did not run.
+
 ## Limits
 
 - mmiotrace turns the other processors off. In the first four parts the order of the registers is right and the times are not. The parts after that run with all processors.
