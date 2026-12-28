@@ -61,6 +61,7 @@ struct task_struct {
 	int lx_rcu_nesting;
 	int lx_rcu_index;			/* R5: the counter it is in */
 	refcount_t lx_usage;		/* R5: one for the thread itself */
+	struct lx_fault *lx_fault;	/* R5: the page of a program it looks for */
 };
 
 struct task_struct *lx_get_current(void);

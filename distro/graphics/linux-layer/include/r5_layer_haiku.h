@@ -38,6 +38,36 @@ void lx_haiku_reserve_free(void* base);
 /* gives back frames of lx_haiku_pages_alloc(), all of a run or some of it */
 void lx_haiku_frames_free(unsigned long frame, unsigned long count);
 
+/* The kernel's own view of these frames gets that type (LX_HAIKU_MAP_*), once
+ * more for each call. LX_HAIKU_MAP_WB takes one call back. A frame that has
+ * another type already is refused, and then nothing changed */
+int lx_haiku_frames_type(const unsigned long long* physical,
+	unsigned long count, int type);
+
+/* Shows "size" bytes of a file of the driver from "offset" on to the calling
+ * program. The driver's handler gives the pages when they are touched. An
+ * address that is not NULL is the only one that will do. Afterwards the area is
+ * the program's: it can delete it like any other. */
+int lx_haiku_mmap(void* file, unsigned long long offset, unsigned long size,
+	int write, void** _address, int* _area);
+/* deletes what is left of all those, in every program */
+void lx_haiku_unmap_files(void);
+
+/* The rest of that. The first three are the layer's own and Haiku's side calls
+ * them; "buffer" is what Haiku's side knows a mapping by, "area" the layer. */
+int lx_mmap(void* file, unsigned long long offset, unsigned long size,
+	int write, void* buffer, void** _area);
+void lx_mmap_end(void* area);
+int lx_mmap_fault(void* area, unsigned long page, void* fault);
+/* inside lx_mmap_fault(): shows frames, from that page of the mapping on */
+int lx_haiku_fault_insert(void* fault, unsigned long page,
+	const unsigned long* frames, unsigned long count, int type);
+/* inside it: the program's memory may change now; nothing can be shown then */
+void lx_haiku_fault_unlock(void* fault);
+/* takes pages away wherever they are seen */
+void lx_haiku_buffer_unmap(void* buffer, unsigned long page,
+	unsigned long count);
+
 /* Addresses for a card, of Haiku's DMA module (<DMA.h>). With "translated" the
  * card reaches only what is mapped; otherwise the address is the physical one
  * and map and unmap are not called. The status is 0 when there is no IOMMU. */

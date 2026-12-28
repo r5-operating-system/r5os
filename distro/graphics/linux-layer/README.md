@@ -26,13 +26,14 @@ R5's own files are here. What comes from others, with its own notices and style,
 | `include/r5_irq.h`, `src/r5_irq.c` | Interrupts | R5, MIT |
 | `include/r5_user.h`, `src/r5_user.c` | Copies from and to the memory of the program that calls | R5, MIT |
 | `include/r5_file.h`, `src/r5_file.c` | Files as drivers know them, their pages, numbers for them, firmware | R5, MIT |
+| `include/r5_mmap.h`, `src/r5_mmap.c` | Buffers in a program's memory | R5, MIT |
 | `include/linux/dma-buf.h`, `sync_file.h`, `src/dma-buf.c`, `sync_file.c` | Sharing a buffer or a fence | FreeBSD, BSD-2-Clause, changed |
 | `include/r5_layer_haiku.h` | What the memory and the addresses for a card need from Haiku, on top of `lx/haiku.h` | R5, MIT |
 | `src/r5_wait.c` | Wait queues, completions | R5, MIT |
 | `src/r5_work.c` | Work queues, delayed work, workers with one thread | R5, MIT |
 | `src/r5_support.c`, `r5_format.c` | Messages and text, and the formats that only Linux writes (`%pe`, `%pV`, `%*ph`) | R5, MIT |
 | `haiku/Haiku.cpp`, `Pci.cpp` in `distro/third_party/linux-layer/` | `lx/haiku.h` on Haiku's kernel: locks, waiting, threads, PCI, interrupts, firmware | air/OS, MIT, with repairs |
-| `haiku/Memory.cpp`, `haiku/Dma.cpp` | The same: pages, mappings, addresses for a card, start and end | R5, MIT |
+| `haiku/Memory.cpp`, `Dma.cpp`, `Mmap.cpp` | The same: pages, mappings, addresses for a card, start and end, buffers in a program's memory | R5, MIT |
 
 A Linux "spinlock" is a Haiku mutex here, because no code of the core runs inside an interrupt: the interrupt wakes a thread.
 
@@ -64,9 +65,21 @@ A "file" of these drivers is an object with a count and a release function. **No
 - **Firmware** comes from `data/firmware`, first from `non-packaged`, then from the system.
 - **Not offered:** a program's own memory as a buffer of the card (#5281). It stays off through the drivers' own build options, and they answer that they cannot.
 
+## A buffer in a program's memory
+
+A program that maps a buffer gets an ordinary area of Haiku. It is empty at first. When the program touches a page, the kernel calls the layer, and the driver's own handler puts pages there.
+
+- **The driver holds the lock of the buffer while it does that.** To move a buffer it takes the same lock, and first takes the pages away in every program (`unmap_mapping_range()`). So no program sees a page that the driver gave back. The pages are not put there later, after the handler, as that would leave a moment in between.
+- **One mapping can have more areas**, after a fork or when a program unmaps a part in the middle. To the driver it stays one, until the last area is gone.
+- **The type of memory** goes with the page. The place where the kernel sees all memory follows as long as a program sees the page, so no page has two types. A driver that keeps pages of one type in a pool (`set_pages_array_wc()`) uses the same count.
+- **A handler that has to wait** lets go of the program's memory first, so that other threads go on, and the program then tries again.
+- **When the driver goes**, `lx_haiku_unmap_files()` deletes all these areas in all programs first. R5's shell calls it before it stops the driver (step L3).
+- **Refused:** a lock between programs in such a buffer, uncached disk access to it, a debugger's look at it, and other rights for a part of it. Those need a page that stays where it is. A program that touches a page that the driver does not have gets `SIGSEGV`, not `SIGBUS`. A driver that maps everything when the program asks, without a handler, is refused with a warning; AMD's and Intel's do not.
+- **Not checked:** whether a page that is shown with the usual type has another type elsewhere.
+
 ## Haiku's side
 
-The C files know nothing of Haiku. They call `lx_haiku_*()`, and only the four C++ files in the two `haiku/` folders know its kernel. A driver calls `lx_haiku_init()` first and `lx_haiku_exit()` last. Five things are not as in air/OS:
+The C files know nothing of Haiku. They call `lx_haiku_*()`, and only the five C++ files in the two `haiku/` folders know its kernel. A driver calls `lx_haiku_init()` first and `lx_haiku_exit()` last. Five things are not as in air/OS:
 
 - **An allocation does not wait for pages.** Haiku's call for a run of pages waits until there are enough. The layer wants to hear "no", because it then asks the drivers to give memory back. So it first asks whether the pages are there. If others take them in between, it still waits.
 - **Pages count as memory in use.** Without that Haiku promises programs memory that a card already has.
@@ -106,7 +119,7 @@ Only for x86_64, where the kernel sees all memory at one place. A card is looked
 
 ## Tests
 
-`scripts/test-linux-layer.sh` builds the files on a PC, twice, and runs them without a card: once with a check of the memory, once with a check for threads that get in each other's way. It also reads which headers the compiler opened and refuses a GPL one. `host.c` in `scripts/linux-layer-test/` stands in for Haiku, `host_card.c` for a card (a PCI bus, registers, an interrupt and an IOMMU that knows only what was mapped), and `host_user.c` for a program's memory and the firmware files.
+`scripts/test-linux-layer.sh` builds the files on a PC, twice, and runs them without a card: once with a check of the memory, once with a check for threads that get in each other's way. It also reads which headers the compiler opened and refuses a GPL one. `host.c` in `scripts/linux-layer-test/` stands in for Haiku, `host_card.c` for a card (a PCI bus, registers, an interrupt and an IOMMU that knows only what was mapped), `host_user.c` for a program's memory and the firmware files, and `host_mmap.c` for a program that uses buffers of the driver.
 
 The trees and tables do thousands of random steps next to a plain array that must give the same answers. With `LINUX_SRC=<Linux's source>` the script also builds two unchanged files of Linux 7.3 on the layer, both MIT. `drm_mm.c` gives out a card's addresses for Intel and AMD, and its answers are compared in the same way. `dma-resv.c` keeps the lock and the fences of a buffer; two made-up drivers share one on it. **Sharing a buffer is only tested with `LINUX_SRC`.** These files are not in this repository.
 
@@ -114,11 +127,11 @@ The trees and tables do thousands of random steps next to a plain array that mus
 
 `scripts/check-linux-layer-haiku.sh` compiles the layer with Haiku's compiler and headers and links it against the kernel, as an add-on. It stops at a call that the kernel does not have and at a name that both have. It also stops at a function that takes more than 1.5 KiB of the 16 KiB of stack that a thread of the kernel has.
 
-With `-o <folder>` it makes two more things: a driver with the same tests, and a program that starts them. They run in R5's own kernel, on Haiku's side of the layer. `kernel.cpp` counts what the layer takes and gives back, `run.cpp` is the program whose memory is read and that gets a signal, and `qemu_card.c` drives the `edu` card of QEMU: registers, 200 interrupts, and copies to and from memory of all three types. `scripts/linux-layer-root.sh` says how to start it in QEMU. It ran once in QEMU, without an IOMMU, to the end and without a panic. One check failed, in a test that counted on a thread getting a processor in time; that test is repaired and has not run there again. The layer has not run on a card.
+With `-o <folder>` it makes two more things: a driver with the same tests, and a program that starts them. They run in R5's own kernel, on Haiku's side of the layer. The kernel has to be of this branch or later. `kernel.cpp` counts what the layer takes and gives back, `run.cpp` is the program whose memory is read, that gets a signal and that uses the buffers, and `qemu_card.c` drives the `edu` card of QEMU: registers, 200 interrupts, and copies to and from memory of all three types. `scripts/linux-layer-root.sh` says how to start it in QEMU. On 28 Dec 2026 all tests of that day passed there, once without an IOMMU and once with an AMD IOMMU that translates the card. The part for buffers in a program's memory came later and has not run there yet. Intel's IOMMU and a real card have not been tried.
 
 ## Still to come
 
-Showing a buffer in a program's memory (`mmap`), R5's own `drm_device.h` and `drm_managed.c`, and the rest of the names in `docs/design/gpu-linux-core/i915-7.3.11-names.tsv`.
+R5's own `drm_device.h` and `drm_managed.c`, and the rest of the names in `docs/design/gpu-linux-core/i915-7.3.11-names.tsv`.
 
 Known and open:
 

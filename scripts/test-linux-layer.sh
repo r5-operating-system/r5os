@@ -5,8 +5,8 @@
 # Builds the layer of docs/design/GPU-LINUX-CORE.md for this PC and tests it
 # without a card: locks, threads, fences, memory, trees, tables, and the calls
 # that reach a card, files and sharing. The same C files run in the kernel;
-# host.c, host_card.c and host_user.c in scripts/linux-layer-test stand in for
-# Haiku, a card and a program.
+# the files host*.c in scripts/linux-layer-test stand in for Haiku, a card and a
+# program.
 # Runs in WSL or Linux, in a folder of its own.
 #   scripts/test-linux-layer.sh [seconds of the crowded test, default 5]
 # With LINUX_SRC=<Linux's source> it also builds two unchanged files of Linux
@@ -24,12 +24,12 @@ trap 'rm -rf "$OUT"' EXIT
 mkdir -p "$OUT/names/linux/sched" "$OUT/names/sys"
 for name in $(sed -n 's/^#include <\(\(linux\|sys\)\/[^>]*\)>.*/\1/p' \
 		"$LAYER"/src/*.c "$LAYER"/include/*.h "$PORTED"/src/*.c \
-		"$PORTED"/include/*/*.h "$ROOT"/scripts/linux-layer-test/{test,promises,memory,card,files,share}.c \
+		"$PORTED"/include/*/*.h "$ROOT"/scripts/linux-layer-test/{test,promises,memory,card,files,mmap,share}.c \
 		| sort -u); do
 	[ -e "$PORTED/include/$name" ] || : > "$OUT/names/$name"
 done
 
-TESTS=("$ROOT"/scripts/linux-layer-test/{test,promises,memory,card,files}.c)
+TESTS=("$ROOT"/scripts/linux-layer-test/{test,promises,memory,card,files,mmap}.c)
 # stands on Linux's dma-resv.c, which has a free licence and is not copied here
 SHARING="$PORTED/src/dma-buf.c"
 WITH=()
@@ -67,7 +67,7 @@ build()
 		gcc "${flags[@]}" "${WITH[@]}" -Werror "${inc[@]}" -ffreestanding -c "$file" \
 			-o "$out/$(basename "$file" .c).o" &
 	done
-	for file in host host_card host_user; do
+	for file in host host_card host_user host_mmap; do
 		gcc "${flags[@]}" -Werror -I"$PORTED/include" -I"$LAYER/include" -c \
 			"$ROOT/scripts/linux-layer-test/$file.c" -o "$out/$file.o" &
 	done

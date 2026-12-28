@@ -7,6 +7,7 @@
 
 
 #include <lx/haiku.h>
+#include <r5_layer_haiku.h>
 
 /* a number that is taken, and maybe its file */
 struct number {
@@ -38,6 +39,8 @@ inode_init(struct inode* inode, loff_t size)
 	mapping->lx_gfp = GFP_KERNEL;
 	mutex_init(&mapping->lx_lock);
 	xa_init(&mapping->lx_pages);
+	init_rwsem(&mapping->lx_areas_lock);
+	mapping->lx_areas = RB_ROOT_CACHED;
 }
 
 
@@ -61,6 +64,7 @@ drop_pages(struct address_space* mapping, unsigned long first,
 static void
 inode_uninit(struct inode* inode)
 {
+	WARN_ON(!RB_EMPTY_ROOT(&inode->i_data.lx_areas.rb_root));
 	drop_pages(&inode->i_data, 0, ULONG_MAX);
 	xa_destroy(&inode->i_data.lx_pages);
 	mutex_destroy(&inode->i_data.lx_lock);
@@ -634,6 +638,8 @@ lx_files_exit(void)
 	struct number* entry;
 	unsigned long number;
 
+	/* what programs still see holds its file */
+	lx_haiku_unmap_files();
 	xa_for_each(&sNumbers, number, entry) {
 		pr_warn("team %d left a file\n", entry->team);
 		lx_files_team_gone(entry->team);

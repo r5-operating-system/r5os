@@ -49,6 +49,9 @@ struct address_space {
 	gfp_t lx_gfp;
 	struct mutex lx_lock;		/* only for a page that is not there yet */
 	struct xarray lx_pages;
+	/* where programs see it; r5_mmap.c */
+	struct rw_semaphore lx_areas_lock;
+	struct rb_root_cached lx_areas;
 };
 
 struct inode {

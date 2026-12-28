@@ -808,6 +808,8 @@ lx_haiku_frames_free(unsigned long frame, unsigned long count)
 	for (i = 0; i < count; i++) {
 		if (!sUsed[frame + i])
 			host_fail("a page is freed twice");
+		if (host_frame_has_type(frame + i))
+			host_fail("a page is freed with a type of its own");
 		sUsed[frame + i] = 0;
 	}
 	sFramesUsed -= count;

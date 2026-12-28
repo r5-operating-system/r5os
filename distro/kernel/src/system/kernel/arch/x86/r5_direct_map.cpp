@@ -941,19 +941,10 @@ arch_vm_direct_map_drain(void)
 }
 
 
-extern "C" status_t
-arch_vm_direct_map_apply(VMArea* area, uint32 type, uint32 oldType, void* cookie)
+static status_t
+r5_direct_apply(r5_direct_job* job, uint32 type, uint32 oldType)
 {
-	r5_direct_job* job = (r5_direct_job*)cookie;
-	if (job == NULL || area == NULL)
-		return B_OK;
-
 	status_t status = B_OK;
-	if (!job->filled) {
-		status = arch_vm_direct_map_note(area, cookie);
-		if (status != B_OK)
-			return status;
-	}
 	uint32 count = job->count;
 
 	bool adding = type != 0 && type != B_WRITE_BACK_MEMORY;
@@ -1027,6 +1018,119 @@ arch_vm_direct_map_apply(VMArea* area, uint32 type, uint32 oldType, void* cookie
 }
 
 
+extern "C" status_t
+arch_vm_direct_map_apply(VMArea* area, uint32 type, uint32 oldType, void* cookie)
+{
+	r5_direct_job* job = (r5_direct_job*)cookie;
+	if (job == NULL || area == NULL)
+		return B_OK;
+
+	if (!job->filled) {
+		status_t status = arch_vm_direct_map_note(area, cookie);
+		if (status != B_OK)
+			return status;
+	}
+	return r5_direct_apply(job, type, oldType);
+}
+
+
+/*!	Takes one user of its type from each page. Needs no memory. Nothing maps the
+	pages with that type any more, and every CPU has drained its
+	write-combining buffers.
+*/
+static void
+r5_direct_release_pages(const phys_addr_t* pages, uint32 count)
+{
+	static int32 sReleaseFail = 0;
+
+	MutexLocker locker(sDirectLock);
+	X86VMTranslationMap64Bit* kernelMap
+		= static_cast<X86VMTranslationMap64Bit*>(
+			VMAddressSpace::Kernel()->TranslationMap());
+	int32 shootdowns = sShootdowns;
+	bool changed = false;
+	kernelMap->Lock();
+	{
+		ThreadCPUPinner pinner(thread_get_current_thread());
+		for (uint32 i = 0; i < count; i++) {
+			bool created = false;
+			status_t status = r5_direct_drop(kernelMap, pages[i],
+				&created, &changed);
+			if (status != B_OK && atomic_add(&sReleaseFail, 1) < 4) {
+				dprintf("R5 VM: wc direct map release failed %#"
+					B_PRIxPHYSADDR " status 0x%" B_PRIx32 "\n",
+					pages[i], (uint32)status);
+			}
+		}
+		memory_write_barrier();
+	}
+	kernelMap->Unlock();
+	// Step 4 of a release: one shootdown for the write-back stores.
+	if (changed)
+		r5_direct_shootdown();
+	// Step 5: promote, one shootdown, then free.
+	r5_direct_promote_batch(kernelMap);
+	r5_direct_trace("release", count, shootdowns);
+}
+
+
+/*!	For pages that are in no area. With a type that is not write-back each page
+	gets one more user of that type; with write-back, or 0, one user goes. The
+	last one gives the page its usual type back. Before the first user comes and
+	after the last one went, nothing else may map the page. A page that has
+	another special type already is refused with B_BUSY, and then nothing
+	changed. Pages that are no RAM are left out. Taking a user away cannot fail.
+*/
+extern "C" status_t
+arch_vm_direct_map_set_pages(const phys_addr_t* pages, uint32 count,
+	uint32 type)
+{
+	if (type == 0 || type == B_WRITE_BACK_MEMORY) {
+		arch_vm_direct_map_drain();
+		r5_direct_release_pages(pages, count);
+		return B_OK;
+	}
+	if (!arch_vm_page_memory_type_supported(type))
+		return B_NOT_SUPPORTED;
+
+	// The 2 MiB regions, or more of them when the pages are out of order.
+	const phys_addr_t kRegionSize = 2 * 1024 * 1024;
+	uint32 ram = 0;
+	uint32 tables = 0;
+	phys_addr_t lastRegion = ~(phys_addr_t)0;
+	for (uint32 i = 0; i < count; i++) {
+		if (!r5_direct_ram(pages[i]))
+			continue;
+		ram++;
+		if (pages[i] / kRegionSize != lastRegion) {
+			lastRegion = pages[i] / kRegionSize;
+			tables++;
+		}
+	}
+	if (ram == 0)
+		return B_OK;
+
+	void* cookie;
+	status_t status = arch_vm_direct_map_prepare((size_t)ram * B_PAGE_SIZE,
+		tables, &cookie);
+	if (status != B_OK)
+		return status;
+
+	r5_direct_job* job = (r5_direct_job*)cookie;
+	for (uint32 i = 0; i < count; i++) {
+		if (r5_direct_ram(pages[i]))
+			job->pages[job->count++] = pages[i];
+	}
+	job->filled = true;
+
+	status = r5_direct_apply(job, type, B_WRITE_BACK_MEMORY);
+	if (status == B_OK)
+		arch_vm_direct_map_flush(cookie);
+	arch_vm_direct_map_finish(cookie);
+	return status;
+}
+
+
 extern "C" void
 arch_vm_direct_map_release_range(VMArea* area, addr_t base, size_t size)
 {
@@ -1045,7 +1149,6 @@ arch_vm_direct_map_release_range(VMArea* area, addr_t base, size_t size)
 
 	VMTranslationMap* map = area->address_space->TranslationMap();
 	addr_t end = base + size;
-	static int32 sReleaseFail = 0;
 	// Static 1024-page (4 MiB) scratch buffer avoids heap allocation while the
 	// address-space lock is held and collapses a 4 MiB WC release from 96
 	// global SMP IPIs (32-page batches) down to 1 unmap + 1 drain + 1 shootdown.
@@ -1083,35 +1186,7 @@ arch_vm_direct_map_release_range(VMArea* area, addr_t base, size_t size)
 		// twice.
 		map->UnmapPages(area, firstVa, (lastVa + B_PAGE_SIZE) - firstVa, true);
 		arch_vm_direct_map_drain();
-
-		MutexLocker locker(sDirectLock);
-		X86VMTranslationMap64Bit* kernelMap
-			= static_cast<X86VMTranslationMap64Bit*>(
-				VMAddressSpace::Kernel()->TranslationMap());
-		int32 shootdowns = sShootdowns;
-		bool changed = false;
-		kernelMap->Lock();
-		{
-			ThreadCPUPinner pinner(thread_get_current_thread());
-			for (uint32 i = 0; i < count; i++) {
-				bool created = false;
-				status_t status = r5_direct_drop(kernelMap, sReleaseBatch[i],
-					&created, &changed);
-				if (status != B_OK && atomic_add(&sReleaseFail, 1) < 4) {
-					dprintf("R5 VM: wc direct map release failed %#"
-						B_PRIxPHYSADDR " status 0x%" B_PRIx32 "\n",
-						sReleaseBatch[i], (uint32)status);
-				}
-			}
-			memory_write_barrier();
-		}
-		kernelMap->Unlock();
-		// Step 4 of a release: one shootdown for the write-back stores.
-		if (changed)
-			r5_direct_shootdown();
-		// Step 5: promote, one shootdown, then free.
-		r5_direct_promote_batch(kernelMap);
-		r5_direct_trace("release", count, shootdowns);
+		r5_direct_release_pages(sReleaseBatch, count);
 	}
 }
 

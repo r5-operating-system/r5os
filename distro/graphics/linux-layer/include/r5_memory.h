@@ -184,6 +184,13 @@ void* vmap_pfn(unsigned long* pfns, unsigned int count, pgprot_t protection);
 void vunmap(const void* address);
 unsigned long totalram_pages(void);
 
+/*	How the kernel's own view of these pages is kept. A driver asks before it
+	maps them in the same way, and takes it back before it frees them. */
+int set_pages_array_wc(struct page** pages, int count);
+int set_pages_array_uc(struct page** pages, int count);
+int set_pages_array_wb(struct page** pages, int count);
+int set_pages_wb(struct page* page, int count);
+
 
 static inline unsigned long
 page_to_pfn(const struct page* page)

@@ -517,6 +517,63 @@ vmap_pfn(unsigned long* pfns, unsigned int count, pgprot_t protection)
 }
 
 
+/*	A driver gives pages back in other groups than it asked for them, so this
+	keeps nothing: Haiku's kernel counts for every page. The pages are the ones
+	in the list, or a run from "first" on. */
+static int
+set_pages_type(struct page** pages, struct page* first, int count, int type)
+{
+	unsigned long long physical[32];
+	int done = 0;
+
+	while (done < count) {
+		int part = min(count - done, (int)ARRAY_SIZE(physical));
+		int error, i;
+
+		for (i = 0; i < part; i++) {
+			physical[i] = page_to_phys(pages != NULL ? pages[done + i]
+				: first + done + i);
+		}
+		error = lx_haiku_frames_type(physical, part, type);
+		if (error != 0) {
+			if (type != LX_HAIKU_MAP_WB)
+				set_pages_type(pages, first, done, LX_HAIKU_MAP_WB);
+			return error;
+		}
+		done += part;
+	}
+	return 0;
+}
+
+
+int
+set_pages_array_wc(struct page** pages, int count)
+{
+	return set_pages_type(pages, NULL, count, LX_HAIKU_MAP_WC);
+}
+
+
+int
+set_pages_array_uc(struct page** pages, int count)
+{
+	return set_pages_type(pages, NULL, count, LX_HAIKU_MAP_UC);
+}
+
+
+int
+set_pages_array_wb(struct page** pages, int count)
+{
+	return set_pages_type(pages, NULL, count, LX_HAIKU_MAP_WB);
+}
+
+
+int
+set_pages_wb(struct page* page, int count)
+{
+	return set_pages_type(NULL, page, count, LX_HAIKU_MAP_WB);
+}
+
+
 void
 vunmap(const void* address)
 {

@@ -36,6 +36,26 @@ void host_in_team(int team, void (*entry)(void));
 /* where the test finds what the program has at that place */
 char* host_user(unsigned long offset);
 
+/* host_mmap.c: a program does this with a buffer it sees, and the answer is how
+   often it went wrong */
+enum {
+	PROGRAM_FILL = 1,	/* writes words that count up from the seed */
+	PROGRAM_CHECK,		/* expects those */
+	PROGRAM_CHECK_ZERO,
+	PROGRAM_READ,		/* one word; 1 when it gets a signal */
+	PROGRAM_WRITE,
+	PROGRAM_FORK,		/* the child checks, and fills with the seed + 1 */
+	PROGRAM_CUT,		/* unmaps this part */
+	PROGRAM_DELETE,
+	PROGRAM_TAKE_RIGHTS,	/* tries to get the right to write */
+	PROGRAM_HABITS,		/* uses it for files, and as a lock */
+	PROGRAM_CROWD,		/* threads read and write until the next one */
+	PROGRAM_CROWD_END
+};
+long host_program(int what, void* address, unsigned long size,
+	unsigned int seed);
+_Bool host_frame_has_type(unsigned long frame);
+
 /* host_card.c */
 void host_card_plug(void);
 void host_card_reset(void);
@@ -75,6 +95,9 @@ void test_file_pages(void);
 void test_file_pages_crowd(void);
 void test_firmware(void);
 void test_lru(void);
+
+/* mmap.c */
+void test_mmap(void);
 
 /* linux.c and share.c */
 void test_linux(void);

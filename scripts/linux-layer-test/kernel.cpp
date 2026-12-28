@@ -69,6 +69,8 @@ static int64 sFramesUsed;
 static int64 sFramesAllowed = INT64_MAX;
 static void (*sLowMemory)(int);
 static char* sUser;
+static LayerTestOrder* sOrder;
+static bool sProgramGone;
 static TeamCall sTeamCall = { -1, 0, NULL };
 
 
@@ -146,6 +148,29 @@ char*
 host_user(unsigned long offset)
 {
 	return sUser + offset;
+}
+
+
+/*!	A thread of the program does it, because the kernel cannot touch the
+	program's memory as a program does.
+*/
+long
+host_program(int what, void* address, unsigned long size, unsigned int seed)
+{
+	if (sProgramGone)
+		return -1;
+	sOrder->what = what;
+	sOrder->address = address;
+	sOrder->size = size;
+	sOrder->seed = seed;
+	if (release_sem(sOrder->request) != B_OK
+		|| acquire_sem_etc(sOrder->done, 1, B_RELATIVE_TIMEOUT, 120000000)
+			!= B_OK) {
+		host_fail("the program does not answer");
+		sProgramGone = true;
+		return -1;
+	}
+	return sOrder->result;
 }
 
 
@@ -369,28 +394,46 @@ WRAPPED(void, reserve_free, (void* base))
 // #pragma mark - the run
 
 
+static area_id
+clone_user_area(addr_t base, void** _address)
+{
+	area_id area = vm_clone_area(VMAddressSpace::KernelID(),
+		"linux layer test", _address, B_ANY_KERNEL_ADDRESS,
+		B_KERNEL_READ_AREA | B_KERNEL_WRITE_AREA, REGION_NO_PRIVATE_MAP,
+		area_for(reinterpret_cast<void*>(base)), true);
+	if (area < 0)
+		host_fail("the memory of the program is not there");
+	return area;
+}
+
+
 static status_t
 run_tests(int32 seconds)
 {
 	void* user = NULL;
-	area_id area = vm_clone_area(VMAddressSpace::KernelID(),
-		"linux layer test", &user, B_ANY_KERNEL_ADDRESS,
-		B_KERNEL_READ_AREA | B_KERNEL_WRITE_AREA, REGION_NO_PRIVATE_MAP,
-		area_for(reinterpret_cast<void*>(TEST_USER_BASE)), true);
-	if (area < 0) {
-		host_fail("the memory of the program is not there");
+	area_id area = clone_user_area(TEST_USER_BASE, &user);
+	if (area < 0)
 		return area;
-	}
 	sUser = static_cast<char*>(user);
+
+	void* order = NULL;
+	area_id orderArea = clone_user_area(LINUX_LAYER_TEST_ORDERS, &order);
+	if (orderArea < 0) {
+		delete_area(area);
+		return orderArea;
+	}
+	sOrder = static_cast<LayerTestOrder*>(order);
 
 	int error = lx_haiku_init("linux_layer_test");
 	if (error != 0) {
 		host_fail("the layer does not start");
+		delete_area(orderArea);
 		delete_area(area);
 		return B_ERROR;
 	}
 	layer_test(seconds);
 	lx_haiku_exit();
+	delete_area(orderArea);
 	delete_area(area);
 
 	if (sAllocations != 0 || sFramesUsed != 0 || sRegions != 0) {

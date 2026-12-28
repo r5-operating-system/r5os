@@ -928,6 +928,7 @@ layer_test(int seconds)
 		{ "pages of files", test_file_pages },
 		{ "pages of files, many threads", test_file_pages_crowd },
 		{ "firmware", test_firmware },
+		{ "buffers in a program's memory", test_mmap },
 		{ "lists of what may go", test_lru },
 #ifdef R5_WITH_LINUX
 		{ "sharing, on Linux's own dma-resv.c", test_share },

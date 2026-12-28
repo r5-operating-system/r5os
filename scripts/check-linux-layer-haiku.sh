@@ -10,6 +10,9 @@
 # It only reads that tree; everything it makes is in a folder of its own.
 # With -o it also makes the driver and the program that run the tests of the
 # layer on R5 itself, for scripts/linux-layer-root.sh.
+# The kernel's headers come from distro/ first, as they are in the next build. A
+# function that is new in distro/kernel is not in the kernel that was built:
+# KERNEL_NEW="name ..." allows it, and says so.
 # With LINUX_SRC=<Linux's source> the sharing of buffers is in it too.
 set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -56,7 +59,8 @@ KERNEL_FLAGS=(-O2 -MMD -Wall -Werror -Wframe-larger-than=1536 -ffreestanding -fi
 	-fno-semantic-interposition -fno-tree-vectorize -fno-strict-aliasing
 	-mno-red-zone -fno-omit-frame-pointer -D_KERNEL_MODE)
 LAYER_HEADERS=(-I"$LAYER/include" -I"$PORTED/include")
-HAIKU_HEADERS=(-I"$HAIKU/build/config_headers")
+HAIKU_HEADERS=(-I"$ROOT/distro/kernel/headers/private/kernel"
+	-I"$HAIKU/build/config_headers")
 for folder in private/kernel private/libroot private/shared private/system \
 		private/system/arch/x86_64 private/kernel/arch/x86 \
 		private/kernel/boot/platform/bios_ia32 private/kernel/util private; do
@@ -90,11 +94,20 @@ link()
 {
 	local name="$1"
 	shift
-	"$CC" -shared -nostdlib -Xlinker --no-undefined -Xlinker -soname="$name" \
+	"$CC" -shared -nostdlib -Xlinker -soname="$name" \
 		-Bsymbolic-functions -Wl,--hash-style=sysv -z max-page-size=0x1000 \
 		"$("$CC" -print-file-name=crtbeginS.o)" \
 		"$OBJECTS/glue/haiku_version_glue.o" "$@" "$KERNEL" \
 		"$("$CC" -print-file-name=crtendS.o)" -o "$OUT/$name"
+	local missing
+	missing="$("$NM" -D --undefined-only "$OUT/$name" \
+		| awk '$1 == "U" { sub("@.*", "", $2); print $2 }' | sort -u \
+		| comm -23 - "$OUT/kernel.txt" \
+		| grep -vxF -f <(printf '%s\n' ${KERNEL_NEW:-} "") || true)"
+	if [ -n "$missing" ]; then
+		echo "names that the kernel does not have:" $missing >&2
+		exit 1
+	fi
 }
 
 jobs=()
@@ -116,7 +129,9 @@ done
 # For a name that both have, the kernel gives an add-on its own and says nothing
 # (elf_resolve_symbol()), so no file here may define a name of the kernel.
 NM="${CC%gcc}nm"
-"$NM" --defined-only -g "$OUT"/*.o | awk 'NF == 3 { print $3 }' | sort -u \
+# An inline function of Haiku's C++ headers (weak, _Z...) is the same in both.
+"$NM" --defined-only -g "$OUT"/*.o \
+	| awk 'NF == 3 && !($2 == "W" && $3 ~ /^_Z/) { print $3 }' | sort -u \
 	> "$OUT/ours.txt"
 "$NM" -D --defined-only "$KERNEL" | awk 'NF == 3 { sub("@.*", "", $3); print $3 }' \
 	| sort -u > "$OUT/kernel.txt"
@@ -130,13 +145,14 @@ fi
 link linux_layer "$OUT"/*.o
 echo "the layer links against Haiku's kernel: ${#jobs[@]} files," \
 	"$(size "$OUT/linux_layer" | awk 'NR == 2 { print $1 }') bytes of code"
+[ -z "${KERNEL_NEW:-}" ] || echo "not in the kernel that was built, allowed: $KERNEL_NEW"
 [ -n "$TESTS" ] || exit 0
 
 # The tests of the PC, with kernel.cpp in the place of host*.c. What it counts
 # and limits goes through it.
 FROM="$ROOT/scripts/linux-layer-test"
 mkdir -p "$OUT/test" "$TESTS"
-FILES=("$FROM"/{test,promises,memory,card,files,qemu_card}.c)
+FILES=("$FROM"/{test,promises,memory,card,files,mmap,qemu_card}.c)
 FLAGS=(-DTEST_IN_KERNEL)
 if [ -n "${LINUX_SRC:-}" ]; then
 	mkdir -p "$OUT/names/drm"

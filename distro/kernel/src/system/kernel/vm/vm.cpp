@@ -5801,6 +5801,24 @@ fault_get_page(PageFaultContext& context)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Whether the area shows pages that a driver puts there when they are touched
+	(VMCache::Fault()) and may take away or replace at any time, as Linux's
+	PFN mappings do. Nobody can hold such a page in its place, so wiring one is
+	refused, and so is a protection per page, which the driver would not see.
+	Every other device area is mapped completely from the start (B_FULL_LOCK).
+	The area's cache must be locked.
+*/
+static inline bool
+r5_is_driver_paged(const VMArea* area)
+{
+	return area->cache->type == CACHE_TYPE_DEVICE && area->wiring == B_NO_LOCK;
+}
+// SPDX-SnippetEnd
+
+
 /*!	Makes sure the address in the given address space is mapped.
 
 	\param addressSpace The address space.
@@ -5951,6 +5969,13 @@ r5_soft_fault(VMAddressSpace* addressSpace, addr_t originalAddress,
 			// the fault handler could be called more than once for the same
 			// reason -- the store must take this into account.
 			status = context.topCache->Fault(addressSpace, context.cacheOffset);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// It mapped the page itself, and nobody holds that page.
+			if (status == B_OK && wirePage != NULL)
+				status = B_BAD_ADDRESS;
+			// SPDX-SnippetEnd
 			if (status != B_BAD_HANDLER)
 				break;
 		}
@@ -6661,6 +6686,17 @@ arch_vm_direct_map_finish(void* cookie)
 }
 
 
+extern "C" __attribute__((weak, noinline)) status_t
+arch_vm_direct_map_set_pages(const phys_addr_t* pages, uint32 count,
+	uint32 type)
+{
+	(void)pages;
+	(void)count;
+	(void)type;
+	return B_OK;
+}
+
+
 extern "C" __attribute__((weak, noinline)) void
 arch_vm_direct_map_release(struct VMArea* area)
 {
@@ -7197,6 +7233,17 @@ vm_wire_page(team_id team, addr_t address, bool writable,
 	// Lock the area's top cache. This is a requirement for VMArea::Wire().
 	VMCacheChainLocker cacheChainLocker(vm_area_get_locked_cache(area));
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (r5_is_driver_paged(area)) {
+		cacheChainLocker.Unlock();
+		addressSpaceLocker.Unlock();
+		addressSpace->Put();
+		return B_BAD_ADDRESS;
+	}
+	// SPDX-SnippetEnd
+
 	// mark the area range wired
 	area->Wire(&info->range);
 
@@ -7384,6 +7431,18 @@ lock_memory_etc(team_id team, void* address, size_t numBytes, uint32 flags)
 
 		// Lock the area's top cache. This is a requirement for VMArea::Wire().
 		VMCacheChainLocker cacheChainLocker(vm_area_get_locked_cache(area));
+
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (r5_is_driver_paged(area)) {
+			cacheChainLocker.Unlock();
+			range->~VMAreaWiredRange();
+			free_etc(range, mallocFlags);
+			error = B_BAD_ADDRESS;
+			break;
+		}
+		// SPDX-SnippetEnd
 
 		// mark the area range wired
 		area->Wire(range);
@@ -8389,6 +8448,13 @@ _user_set_memory_protection(void* _address, size_t size, uint32 protection)
 
 			AreaCacheLocker cacheLocker(area);
 			VMCache* cache = cacheLocker.Get();
+
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (r5_is_driver_paged(area))
+				return B_NOT_ALLOWED;
+			// SPDX-SnippetEnd
 
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 jmgasper

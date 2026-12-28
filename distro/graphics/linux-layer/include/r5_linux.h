@@ -830,6 +830,7 @@ void mmdrop(struct mm_struct* mm);
 
 #include <r5_user.h>
 #include <r5_file.h>
+#include <r5_mmap.h>
 
 
 #endif	/* R5_LINUX_H */
