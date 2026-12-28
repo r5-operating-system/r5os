@@ -842,6 +842,61 @@ NCMDevice::_WriteCallback(void *cookie, int32 status, void *data,
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+NCMDevice::_ClearHaltCallback(void* cookie, int32 status, void* data,
+	size_t actualLength)
+{
+	NCMDevice* device = (NCMDevice*)cookie;
+	const bool stop = atomic_get(&device->fStopNotify) != 0;
+	if (status == B_OK && !stop) {
+		device->_NextNotification();
+		return;
+	}
+
+	// Another try would end in the same error at once, again and again.
+	if (!stop)
+		TRACE_ALWAYS("no more notifications: 0x%08" B_PRIx32 "\n", status);
+	atomic_add(&device->fInsideNotify, -1);
+}
+
+
+//!	The last step of a callback, which counts itself in fInsideNotify.
+void
+NCMDevice::_NextNotification()
+{
+	const status_t status = gUSBModule->queue_interrupt(fNotifyEndpoint,
+		fNotifyBuffer, sizeof(fNotifyBuffer), _NotifyCallback, this);
+	if (status != B_OK && atomic_get(&fStopNotify) == 0)
+		TRACE_ALWAYS("no more notifications: 0x%08" B_PRIx32 "\n", status);
+	atomic_add(&fInsideNotify, -1);
+}
+
+
+/*!	After this no callback queues a notification or uses this device. Not from
+	a callback.
+*/
+void
+NCMDevice::_StopNotifications()
+{
+	atomic_set(&fStopNotify, 1);
+	// A device that does not answer a request would keep us here.
+	const bigtime_t patience = system_time() + 5000000;
+	bool canceled = false;
+	while (atomic_get(&fInsideNotify) != 0) {
+		if (!canceled && system_time() > patience) {
+			gUSBModule->cancel_queued_requests(fDevice);
+			canceled = true;
+		}
+		snooze(100);
+	}
+	gUSBModule->cancel_queued_transfers(fNotifyEndpoint);
+}
+// SPDX-SnippetEnd
+
+
 void
 NCMDevice::_NotifyCallback(void *cookie, int32 status, void *_data,
 	size_t actualLength)
@@ -916,58 +971,3 @@ NCMDevice::_NotifyCallback(void *cookie, int32 status, void *_data,
 	device->_NextNotification();
 	// SPDX-SnippetEnd
 }
-
-
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-void
-NCMDevice::_ClearHaltCallback(void *cookie, int32 status, void *data,
-	size_t actualLength)
-{
-	NCMDevice* device = (NCMDevice*)cookie;
-	const bool stop = atomic_get(&device->fStopNotify) != 0;
-	if (status == B_OK && !stop) {
-		device->_NextNotification();
-		return;
-	}
-
-	// Another try would end in the same error at once, again and again.
-	if (!stop)
-		TRACE_ALWAYS("no more notifications: 0x%08" B_PRIx32 "\n", status);
-	atomic_add(&device->fInsideNotify, -1);
-}
-
-
-//!	The last step of a callback, which counts itself in fInsideNotify.
-void
-NCMDevice::_NextNotification()
-{
-	const status_t status = gUSBModule->queue_interrupt(fNotifyEndpoint,
-		fNotifyBuffer, sizeof(fNotifyBuffer), _NotifyCallback, this);
-	if (status != B_OK && atomic_get(&fStopNotify) == 0)
-		TRACE_ALWAYS("no more notifications: 0x%08" B_PRIx32 "\n", status);
-	atomic_add(&fInsideNotify, -1);
-}
-
-
-/*!	After this no callback queues a notification or uses this device. Not from
-	a callback.
-*/
-void
-NCMDevice::_StopNotifications()
-{
-	atomic_set(&fStopNotify, 1);
-	// A device that does not answer a request would keep us here.
-	const bigtime_t patience = system_time() + 5000000;
-	bool canceled = false;
-	while (atomic_get(&fInsideNotify) != 0) {
-		if (!canceled && system_time() > patience) {
-			gUSBModule->cancel_queued_requests(fDevice);
-			canceled = true;
-		}
-		snooze(100);
-	}
-	gUSBModule->cancel_queued_transfers(fNotifyEndpoint);
-}
-// SPDX-SnippetEnd
