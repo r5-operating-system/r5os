@@ -400,7 +400,7 @@ The owner, 28 Dec 2026: only a trial of this way, not one of a driver outside th
 
 | Part | What | Passed when |
 |---|---|---|
-| T1 | air/OS's own published live image of 27 Dec 2026 (`linux-drm` `c3868fd`, Linux 6.18.52), started from a USB stick. R5 builds and changes nothing, and nothing is installed | The driver has the card, the desktop is on it, a 3D program runs for an hour, starting and closing it many times works, and the computer switches off |
+| T1 | air/OS's own published live image of 27 Dec 2026 (`linux-drm` `c3868fd`, Linux 6.18.52), started from a USB stick. R5 builds and changes nothing, and nothing is installed | The driver has the card, the desktop is on it, a 3D program runs, and the computer switches off |
 | T2 | The same driver built against R5's kernel, on the Intel test computer only | The same. Asked for separately, only after T1, and only if T1 leaves a question that needs R5's kernel |
 
 Limits: files under the GPL are run on the test computer only. They do not come into the repository, an R5 image or a download.
@@ -414,6 +414,12 @@ What T2 meets, read and not built:
 - Its settings and its start marker are in `/boot/home/config/settings/kernel/drivers`, a place where R5 has no driver settings.
 - `intel_extreme` must leave the card alone. air/OS's own version steps aside by itself; R5's does not.
 - The desktop needs air/OS's accelerant `amdgpu_kms`. 3D programs need air/OS's Mesa, because R5's speaks R5's calls.
+
+**Result of T1, 28 Dec 2026: passed, a short run.** Reported by the owner, with `intel_pstates` switched off: the desktop came up with a good picture, `i915_drm_…` was in `/dev/graphics`, GLTeapot showed 60 frames per second, nothing froze and the computer switched off by itself. So Linux 6.18's `i915` takes a Comet Lake card on a kernel that comes from Haiku.
+
+What it does not show: long use (the run was under ten minutes, and the owner leaves out the test of an hour), and how fast it is. GLTeapot holds itself to the screen's rate unless that is switched off, so 60 is a limit and not a measurement. Nobody read which renderer drew it. No log was kept, because the live image writes only to memory. Long use is tested by a script in L4, on R5's own version.
+
+T2 is left out: T1 leaves no question that needs it, and L4 runs on R5's kernel.
 
 T1 says nothing about R5's own layer, which has no GPL file and starts on Linux 7.3. L4 tests that.
 
