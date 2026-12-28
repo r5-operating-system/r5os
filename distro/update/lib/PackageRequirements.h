@@ -47,15 +47,15 @@ struct PackageLinks {
 typedef BObjectList<PackageLinks, true> PackageLinksList;
 
 
-// "present" are the packages that are active on the computer, "offered" those
-// of the update. An offered package that is wanted is installed; it replaces
-// the present one of the same name. This makes every other offered package
-// wanted that a wanted one requires and that nothing on the computer provides
-// after the update.
-//
-// B_OK when every requirement of the wanted packages is met. Otherwise
-// B_NAME_NOT_FOUND, with one of them in "missing" ("mesa needs ..."); the
-// rest is still worked out.
+/*!	"present" are the packages that are active on the computer, "offered" those
+	of the update. An offered package that is wanted is installed; it replaces
+	the present one of the same name. This makes every other offered package
+	wanted that a wanted one requires and that nothing on the computer provides
+	after the update.
+	B_OK when every requirement of the wanted packages is met. Otherwise
+	B_NAME_NOT_FOUND, with one of them in "missing" ("mesa needs ..."); the
+	rest is still worked out.
+*/
 status_t	want_required_packages(const PackageLinksList& present,
 				PackageLinksList& offered, BString& missing);
 
