@@ -64,6 +64,8 @@
 		zeros	the zeros for a larger size cannot be written: the file has to
 			keep its size
 		zeroswrite	the same, for a write behind the end of the file
+		both	four threads write pieces at the end (O_APPEND): every piece has
+			to be in the file once, and not mixed with another
 		append	a write of 100 bytes at the end of a small file fails: the file
 			has to have its old size, and zeros behind that when it grows
 		disk	open(O_TRUNC), while no block of metadata can be changed
@@ -1417,6 +1419,68 @@ check_append(int fd, const std::string& how, fssh_off_t oldSize)
 
 
 static fssh_status_t
+check_both(int fd, fssh_off_t oldSize)
+{
+	const int kThreads = 4, kPieces = 60;
+	auto length = [](int thread, int piece) {
+		return (fssh_size_t)(1 + (piece * 137 + thread * 61) % 700);
+	};
+	std::atomic<fssh_status_t> threadStatus(FSSH_B_OK);
+	run_or_stop([&] {
+		std::vector<std::thread> threads;
+		for (int thread = 0; thread < kThreads; thread++) {
+			threads.emplace_back([&, thread] {
+				int end = open_stream(FSSH_O_WRONLY | FSSH_O_APPEND);
+				fssh_status_t status = end < 0 ? end : FSSH_B_OK;
+				for (int i = 0; status == FSSH_B_OK && i < kPieces; i++) {
+					status = write_stream(end, 'a' + thread, 0,
+						length(thread, i));
+				}
+				if (end >= 0)
+					FSShell::_kern_close(end);
+				if (status != FSSH_B_OK)
+					threadStatus = status;
+			});
+		}
+		for (std::thread& thread : threads)
+			thread.join();
+	}, "the threads that append did not end");
+	if (threadStatus != FSSH_B_OK)
+		return threadStatus;
+
+	fssh_size_t total = oldSize;
+	for (int thread = 0; thread < kThreads; thread++) {
+		for (int i = 0; i < kPieces; i++)
+			total += length(thread, i);
+	}
+	std::vector<char> data(total + 1);
+	fssh_ssize_t bytes = FSShell::_kern_read(fd, 0, data.data(), data.size());
+	if (bytes != (fssh_ssize_t)total) {
+		printf("r5cut: %lld bytes in the file, not %lld\n", (long long)bytes,
+			(long long)total);
+		return FSSH_B_BAD_DATA;
+	}
+	// A thread writes its pieces in order, so the next one is known.
+	int next[kThreads] = {};
+	for (fssh_size_t at = oldSize; at < total;) {
+		const int thread = data[at] - 'a';
+		if (thread < 0 || thread >= kThreads || next[thread] == kPieces) {
+			printf("r5cut: no piece starts at %lld\n", (long long)at);
+			return FSSH_B_BAD_DATA;
+		}
+		const fssh_size_t end = at + length(thread, next[thread]++);
+		for (; at < end; at++) {
+			if (at >= total || data[at] != 'a' + thread) {
+				printf("r5cut: a piece is cut at %lld\n", (long long)at);
+				return FSSH_B_BAD_DATA;
+			}
+		}
+	}
+	return FSSH_B_OK;
+}
+
+
+static fssh_status_t
 check_disk(int fd, const std::string& how, fssh_off_t size)
 {
 	const bool isKept = how == "diskkept" || how == "disksizekept";
@@ -1886,7 +1950,7 @@ command_cut(int argc, const char* const* argv)
 			how == "undo" || how == "behind" || how == "after"
 				|| how == "gap" || how == "gapcut" || how == "append"
 				|| how == "half" || how == "zeros" || how == "zeroswrite"
-				|| how == "diskgrow" ? newSize : (fssh_off_t)kFileSize);
+				|| how == "both" || how == "diskgrow" ? newSize : (fssh_off_t)kFileSize);
 	}
 	if (status == FSSH_B_OK) {
 		if (isAborted)
@@ -1912,6 +1976,8 @@ command_cut(int argc, const char* const* argv)
 		else if (how == "append" || how == "half" || how == "zeros"
 			|| how == "zeroswrite")
 			status = check_append(fd, how, newSize);
+		else if (how == "both")
+			status = check_both(fd, newSize);
 		else if (how.compare(0, 4, "disk") == 0)
 			status = check_disk(fd, how, newSize);
 		else
