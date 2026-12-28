@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-28 - Searches - a program sees that a search failed
+
+**Problem ([#6257](https://github.com/r5-operating-system/r5os/issues/6257)).** When a disk error stops a search halfway, BFS returns the error since #6249. `BQuery::GetNextRef()` and `GetNextEntry()` turned it into `B_ENTRY_NOT_FOUND`, which is also the normal end. A program could not know that files were missing. The POP3 part of Mail is one that asks: it keeps a message on the server when it is not sure that it knows all mail on the computer.
+
+**What changed.** `GetNextRef()` returns the error of `GetNextDirents()` when that is below 0. `B_ENTRY_NOT_FOUND` still means the end. All file systems with searches give 0 at the end and an error otherwise; that was checked in the code of BFS, ramfs and packagefs. No program in R5 goes on asking until it gets `B_ENTRY_NOT_FOUND`, so none can stay in a loop.
+
+**Limits.** Tracker's Find window does not say yet that the answer is not complete. #6257 stays open for that.
+
+**Tested.** @@QEMU@@
+
 ## 2026-12-28 - Host tests - the file system tests run side by side
 
 **Problem ([#6258](https://github.com/r5-operating-system/r5os/issues/6258)).** `scripts/quality/host-tests.py` ran the BFS and ext2 tests one after another, about 20 minutes on a computer with 12 threads.
