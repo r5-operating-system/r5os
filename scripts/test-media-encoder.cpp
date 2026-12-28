@@ -11,8 +11,6 @@
  * test-media-encoder.sh builds and runs it with an FFmpeg for the host.
  */
 #include "AVCodecEncoder.h"
-#include "EncoderTable.h"
-#include "gfx_util.h"
 
 #include <math.h>
 #include <stdio.h>
