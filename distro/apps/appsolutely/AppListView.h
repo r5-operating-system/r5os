@@ -28,7 +28,8 @@ class StoreCatalog;
 
 	In a table (AppListView::SetTable()) the columns sit left-aligned at
 	the widths given, under a BSummaryTitleView with the same widths, and
-	the buttons in a part of their own at the right (the mockup's .vtab).
+	the buttons in a part of their own at the right (the mockup's .vtab),
+	as wide as AppListView::ActionsWidth().
 	With screenshots (AppListView::SetShowsScreenshots()) a row shows the
 	app's first two screenshots and one button (the mockup's search).
 */
@@ -91,6 +92,10 @@ public:
 			int32				ActionAt(BView* owner, BPoint where,
 									BRect frame) const;
 			uint32				ActionWhat(int32 index) const;
+			// The room the buttons need, in pixels, with the space at both
+			// sides; with \a busy also for every label the last one can
+			// have while the app is busy.
+			float				ActionsWidth(bool busy) const;
 
 	virtual	void				DrawItem(BView* owner, BRect frame,
 									bool complete = false);
@@ -109,6 +114,7 @@ private:
 		action_style	style;
 	};
 
+	static	float				_LabelWidth(const char* label, action_style style);
 			float				_ActionWidth(BView* owner, int32 index) const;
 			BString				_BusyLabel(BView* owner) const;
 			BString				_ActionLabel(BView* owner, int32 index) const;
@@ -171,9 +177,19 @@ public:
 			void				SetOpensApp(bool opens);
 
 			// The table look: the columns left-aligned at their widths and
-			// the buttons in \a actionsWidth (pixels at 12 points) at the
-			// right; 0 is the plain list.
+			// the buttons in at least \a actionsWidth (pixels at 12 points)
+			// at the right; 0 is the plain list.
 			void				SetTable(float actionsWidth);
+			// Keeps room for the buttons of a row like \a row, also while its
+			// app is busy, so the buttons' part is as wide before an install
+			// as during it. Called for each kind of row, after
+			// SetBusySource() and before the width is asked for. \a extra is
+			// the room, in pixels, for a text that differs per row.
+			void				ReserveActions(const AppRowItem& row,
+									float extra = 0);
+			// The buttons' part in pixels, for the rows and the titles over
+			// them: the width of SetTable(), or 90 at 12 points with
+			// screenshots, and more when the reserved buttons need it.
 			float				ActionsWidth() const;
 			bool				IsTable() const;
 			void				SetIconsShown(bool shown);
@@ -233,6 +249,7 @@ private:
 			bool				fContextMenu;
 			bool				fOpensApp;
 			float				fActionsWidth;
+			float				fReservedActions;
 			bool				fIconsShown;
 			bool				fQuietColumns;
 			float				fIconSide;

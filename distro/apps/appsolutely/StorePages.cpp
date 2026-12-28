@@ -172,6 +172,21 @@ app_row(const StoreApp& app)
 }
 
 
+/*!	Keeps room in \a list for a row's one button: \a install (the accent)
+	for an app that is not here, Open for one that is.
+*/
+static void
+reserve_install_or_open(AppListView* list, const char* install)
+{
+	AppRowItem installRow("", "", "");
+	installRow.AddAction(install, MSG_STORE_INSTALL, true);
+	list->ReserveActions(installRow);
+	AppRowItem openRow("", "", "");
+	openRow.AddAction(B_TRANSLATE("Open"), MSG_STORE_OPEN);
+	list->ReserveActions(openRow);
+}
+
+
 /*!	The card at the top of Categories, Installed and Updates (the mockup's
 	.ph): libr5ui's BPageHeader with its eyebrow, title and subtitle; the
 	page's own controls (\a right) at its right end.
@@ -207,7 +222,8 @@ page_header(const char* eyebrow, const char* title, BView* right = NULL)
 
 /*!	A table on a card (the mockup's .vtab, padding 6 16 12): the plain
 	column titles over the list, at the same widths (pixels at 12 points),
-	the buttons' part at the right. The list scrolls inside the card.
+	the buttons' part at the right, at least \a actionsWidth and as wide as
+	the buttons \a list has reserved. The list scrolls inside the card.
 */
 static BCard*
 table_card(AppListView* list, const char* const* titles, const float* widths,
@@ -227,7 +243,7 @@ table_card(AppListView* list, const char* const* titles, const float* widths,
 		for (int32 i = 0; i < count; i++)
 			head->AddTitle(titles[i], widths[i] > 0 ? roundf(widths[i] * u) : 0);
 		// the buttons' part, and the list's scroll bar under the titles
-		head->AddTitle("", roundf(actionsWidth * u) + B_V_SCROLL_BAR_WIDTH);
+		head->AddTitle("", list->ActionsWidth() + B_V_SCROLL_BAR_WIDTH);
 		static_cast<BGroupLayout*>(card->GetLayout())->AddView(head);
 	}
 	static_cast<BGroupLayout*>(card->GetLayout())->AddView(scroll, 1.0f);
@@ -915,6 +931,7 @@ CategoryPage::CategoryPage(Model* model, StoreCatalog* catalog)
 	fList->SetIconSide(40);
 	fList->SetWrapsLines(true);
 	fList->SetRowInset(10);
+	reserve_install_or_open(fList, B_TRANSLATE("Install"));
 	const char* titles[] = { B_TRANSLATE("Name"), B_TRANSLATE("Rating"),
 		B_TRANSLATE("Size") };
 	const float widths[] = { 0, kCategoryRating, kCategorySize };
@@ -1172,13 +1189,14 @@ SearchPage::SearchPage(Model* model, StoreCatalog* catalog)
 	fList = new AppListView("results", model);
 	fList->SetBusySource(catalog);
 	fList->SetShowsScreenshots(catalog);
+	reserve_install_or_open(fList, B_TRANSLATE("Get"));
 	BScrollView* scroll = new BScrollView("results scroll", fList, 0, false, true,
 		B_NO_BORDER);
 	BSummaryTitleView* head = new BSummaryTitleView("results head");
 	head->SetPlain(true);
 	head->AddTitle(B_TRANSLATE("Name"));
 	head->AddTitle(B_TRANSLATE("Screenshots"), roundf(250 * u));
-	head->AddTitle("", roundf(90 * u) + B_V_SCROLL_BAR_WIDTH);
+	head->AddTitle("", fList->ActionsWidth() + B_V_SCROLL_BAR_WIDTH);
 	fFound = new BStringView("found", "");
 	fFound->SetHighUIColor(B_DOCUMENT_TEXT_COLOR, B_LIGHTEN_1_TINT);
 	fFound->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
@@ -1393,6 +1411,27 @@ static const float kInstalledDate = 120;
 static const float kInstalledActions = 260;
 
 
+/*!	The room for the version in "Update to %version%", in pixels: what the
+	Version column has for its text.
+*/
+static float
+update_version_room()
+{
+	return roundf(kInstalledVersion * unit()) - roundf(16 * unit());
+}
+
+
+static BString
+update_label(const BString& version)
+{
+	BString shown(version);
+	be_bold_font->TruncateString(&shown, B_TRUNCATE_END, update_version_room());
+	BString label(B_TRANSLATE("Update to %version%"));
+	label.ReplaceAll("%version%", shown.String());
+	return label;
+}
+
+
 InstalledPage::InstalledPage(Model* model, StoreCatalog* catalog)
 	:
 	BGroupView("installed page", B_VERTICAL, 0),
@@ -1428,6 +1467,10 @@ InstalledPage::InstalledPage(Model* model, StoreCatalog* catalog)
 	fList = new AppListView("installed", model);
 	fList->SetBusySource(catalog);
 	fList->SetContextMenuEnabled(true);
+	AppRowItem row("", "", "");
+	row.AddAction(update_label("").String(), MSG_STORE_UPDATE, AppRowItem::ACTION_LINK);
+	row.AddAction(B_TRANSLATE("Uninstall"), MSG_STORE_REMOVE);
+	fList->ReserveActions(row, update_version_room());
 	const char* titles[] = { B_TRANSLATE("Name"), B_TRANSLATE("Version"),
 		B_TRANSLATE("Size"), B_TRANSLATE("Installed") };
 	const float widths[] = { 0, kInstalledVersion, kInstalledSize, kInstalledDate };
@@ -1531,9 +1574,8 @@ InstalledPage::_FillList()
 
 		if (app.update.IsSet()) {
 			// .iupd: a link in the accent colour before Uninstall
-			BString label(B_TRANSLATE("Update to %version%"));
-			label.ReplaceAll("%version%", StoreCatalog::VersionText(app.update).String());
-			item->AddAction(label.String(), MSG_STORE_UPDATE, AppRowItem::ACTION_LINK);
+			item->AddAction(update_label(StoreCatalog::VersionText(app.update)).String(),
+				MSG_STORE_UPDATE, AppRowItem::ACTION_LINK);
 		}
 		PackageLocalInfoRef localInfo = app.package->LocalInfo();
 		bool system = localInfo.IsSet()
@@ -1605,6 +1647,9 @@ UpdatesPage::UpdatesPage(Model* model, StoreCatalog* catalog)
 	fList = new AppListView("updates", model);
 	fList->SetBusySource(catalog);
 	fList->SetQuietColumns(true);
+	AppRowItem updateRow("", "", "");
+	updateRow.AddAction(B_TRANSLATE("Update"), MSG_STORE_UPDATE);
+	fList->ReserveActions(updateRow);
 	const char* titles[] = { B_TRANSLATE("Name"), B_TRANSLATE("Version"),
 		B_TRANSLATE("Download") };
 	const float widths[] = { 0, kUpdateVersion, kUpdateDownload };
@@ -1614,6 +1659,10 @@ UpdatesPage::UpdatesPage(Model* model, StoreCatalog* catalog)
 	fAlsoList = new AppListView("also from R5", model);
 	fAlsoList->SetBusySource(catalog);
 	fAlsoList->SetQuietColumns(true);
+	AppRowItem switchRow("", "", "");
+	switchRow.AddAction(B_TRANSLATE("Not now"), MSG_STORE_NOT_NOW);
+	switchRow.AddAction(B_TRANSLATE("Switch to R5"), MSG_STORE_SWITCH_TO_R5);
+	fAlsoList->ReserveActions(switchRow);
 	BCard* alsoCard = table_card(fAlsoList, NULL, NULL, 0, kAlsoActions, false);
 	alsoCard->SetExplicitMinSize(BSize(B_SIZE_UNSET, roundf(80 * u)));
 	alsoCard->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, roundf(200 * u)));

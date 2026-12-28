@@ -488,6 +488,24 @@ StoreCatalog::BusyLabel(const BString& name) const
 }
 
 
+/*static*/ const char*
+StoreCatalog::BusyText(busy_state state)
+{
+	switch (state) {
+		case BUSY_WAITING:
+			return B_TRANSLATE("Waiting…");
+		case BUSY_INSTALLING:
+			return B_TRANSLATE("Installing…");
+		case BUSY_UPDATING:
+			return B_TRANSLATE("Updating…");
+		case BUSY_REMOVING:
+			return B_TRANSLATE("Removing…");
+		default:
+			return "";
+	}
+}
+
+
 void
 StoreCatalog::MarkPictureMissing(const ScreenshotCoordinate& coordinate)
 {
