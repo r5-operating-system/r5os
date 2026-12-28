@@ -29,7 +29,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Limits.** The bytes behind the first 255 are not put back after an error. Neither is anything when the journal cannot write the whole change to the disk. When the disk fails, putting back can fail too; the syslog says so then. `checkfs` repairs the index in those cases.
 
-**Tested.** On the build computer: "an index refuses the new value of an attribute", "checkfs replaces an old value in an index" and a longer number in "searches after a part of an attribute was written". The first and the last fail without the repair. An independent review found that `checkfs -c`, which may only look, put new values in the index as well; it no longer does, and the test looks twice before it repairs. Not yet in R5.
+**Tested.** On the build computer: "an index refuses the new value of an attribute", "checkfs replaces an old value in an index" and a longer number in "searches after a part of an attribute was written". The first and the last fail without the repair. An independent review found that `checkfs -c`, which may only look, put new values in the index as well; it no longer does, and the test looks twice before it repairs. In QEMU on image b119, a write halfway into an attribute is found by its new value, and `checkfs -c`, `checkfs` and `checkfs -c` again on the system disk find nothing wrong. A damaged index was only tried on the build computer.
 
 ## 2026-12-28 - BFS: a search finds an attribute that was changed halfway
 
