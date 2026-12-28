@@ -2254,9 +2254,16 @@ Inode::ReadAt(off_t pos, uint8* buffer, size_t* _length)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	With \a append, the data goes to the end of the file, and \a pos is not
+	used.
+*/
 status_t
 Inode::WriteAt(Transaction& transaction, off_t pos, const uint8* buffer,
-	size_t* _length)
+	size_t* _length, bool append)
+// SPDX-SnippetEnd
 {
 	InodeReadLocker locker(this);
 
@@ -2267,6 +2274,8 @@ Inode::WriteAt(Transaction& transaction, off_t pos, const uint8* buffer,
 		*_length = 0;
 		return B_ENTRY_NOT_FOUND;
 	}
+	if (append)
+		pos = Size();
 	// SPDX-SnippetEnd
 
 	// update the last modification time in memory, it will be written
@@ -2310,7 +2319,7 @@ Inode::WriteAt(Transaction& transaction, off_t pos, const uint8* buffer,
 	// writers, like QEMU's I/O threads on a growing disk image, lost data
 	// that way). fGapLock keeps them apart: exclusive for a growing write,
 	// shared for the others, and always taken before fLock.
-	bool gapLockedExclusively = changeSize || behindContents;
+	bool gapLockedExclusively = changeSize || behindContents || append;
 	if (gapLockedExclusively)
 		rw_lock_write_lock(&fGapLock);
 	else
@@ -2326,6 +2335,12 @@ Inode::WriteAt(Transaction& transaction, off_t pos, const uint8* buffer,
 	}
 
 	WriteLocker writeLocker(fLock, locked);
+
+	if (append) {
+		// Another program can have written there while this one waited. With
+		// fGapLock the end stays where it is.
+		pos = Size();
+	}
 
 	// Work around possible race condition: Someone might have shrunken the file
 	// while we had no lock.
