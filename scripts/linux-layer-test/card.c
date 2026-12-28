@@ -604,7 +604,7 @@ test_interrupts(void)
 	CHECK(pci_dev_msi_enabled(card));
 	CHECK(request_irq(irq, NULL, 0, "none", &sState) == -EINVAL);
 	CHECK(request_irq(irq, handle, 0, "card", &sState) == 0);
-	CHECK(request_irq(irq, handle, 0, "twice", &sent) == -EBUSY);
+	CHECK(request_irq(irq, handle, 0, "twice", &sState) == -EBUSY);
 
 	/* what came before the call has been handled after it */
 	for (i = 0; i < 300; i++) {

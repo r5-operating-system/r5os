@@ -168,7 +168,10 @@ request_threaded_irq(unsigned int irq, irq_handler_t handler,
 	interrupt->hook = lx_haiku_install_interrupt(irq, interrupt_arrived,
 		interrupt);
 	if (interrupt->hook == NULL) {
-		get_interrupt(irq, data, true);
+		/* this one, and not another with the same number and data */
+		mutex_lock(&sInterruptsLock);
+		list_del(&interrupt->link);
+		mutex_unlock(&sInterruptsLock);
 		stop_interrupt(interrupt);
 		return -EBUSY;
 	}
