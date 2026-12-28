@@ -23,9 +23,139 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - A damaged folder can have two entries for one folder. A rename from one to the other is refused now. It was taken for a change of capitals, and the first entry stayed.
 - `getblkx()` gives back the memory of a buffer from another list before it points it to the block cache. It lost about 20 KB for each mount on a usual disk.
 
-**Tested.** The changed files compile for AMD64 with the kernel flags, without warnings. An independent reviewer ran the driver on Linux with FAT12, FAT16 and FAT32: hidden folders keep their mark and dates after a rename, a move and a move over an empty folder, and a rename between two entries for one folder is refused.
+**Tested.** In QEMU, test image b117, on a FAT disk: a hidden folder stays hidden after a rename and a move, a rename over a folder with files is refused, two entries for one folder are handled, and a new folder on a full disk gives "No space left on device". The disk mounts again without errors. An independent reviewer ran the driver on Linux with FAT12, FAT16 and FAT32: hidden folders keep their mark and dates after a rename, a move and a move over an empty folder.
 
 **Not tested.** Nothing of this ran in R5 yet.
+
+## 2026-12-28 - Windows - the next window is active after an app from the Deskbar menu ends (#6121)
+
+**Problem ([#6121](https://github.com/r5-operating-system/r5os/issues/6121)).** Start an app from the Deskbar menu and quit it: no window was active, and typing went nowhere until a click.
+
+**Cause.** `Desktop::SetFocusWindow()` gives the focus back to the window that had it before, when that is one that cannot come to the front. That is meant for the desktop, and for an alert of such a program. The Deskbar had the focus while its menu was open, so it won from the ordinary window that was next.
+
+**What changed.** Such a window gets the focus back only from a window of its own program. The desktop always gets it back, as before. Otherwise the next ordinary window becomes active. A click on the Deskbar or the desktop does not go through this code.
+
+**Tested.** In QEMU, test image b117: a program started from the Deskbar menu and closed with Alt+Q; what was typed next went into the document window behind it. Alerts and other workspaces were not tried apart.
+
+## 2026-12-28 - Input - a program hears what kind of device was added or stopped (#6344)
+
+**Problem ([#6344](https://github.com/r5-operating-system/r5os/issues/6344)).** A program that watches the input devices gets a message when one is added, removed, started or stopped. `be:device_type` in it always said "undefined". Haiku has the same fault.
+
+**Cause.** The input server called `FindInt32("type", deviceType)`. That is the call that takes an index and returns the value, so the type was never read.
+
+**What changed.** The type is read into the variable. The Settings pages ask for the list of devices again after this message, so they were right before too.
+
+**Tested.** In QEMU, test image b117: a small program listened while a USB mouse and a USB keyboard were plugged in and taken out. The messages say pointing device for the mouse and keyboard for the keyboard. Not tried with a touchpad or a pen tablet.
+
+## 2026-12-28 - Settings: the list marks Users and accounts
+
+**Problem ([#6356](https://github.com/r5-operating-system/r5os/issues/6356)).** With the page Users and accounts open, the list marked its category Accounts. Both had the id `accounts`, and `BSidebar::SelectId()` takes the first one.
+
+**What changed.** The row of a category has the id `category:<id>` in the list. The ids of the pages and categories themselves stay as they are, so `--page accounts` works as before.
+
+**Tested.** In QEMU, test image b117: opened from Home, from the list and with `--page accounts`. The row Users and accounts is marked each time.
+
+## 2026-12-28 - Deskbar: a program is not listed twice after a theme change
+
+**Problem ([#6354](https://github.com/r5-operating-system/r5os/issues/6354)).** A program that started right after a theme change could have two items in the Deskbar. After such a change the bar builds its items again from the list of `TBarApp`. That list had the new program already, and the `B_SOME_APP_LAUNCHED` for it was still waiting, so the bar added it once more.
+
+**What changed.** `TExpandoMenuBar` leaves out a program that has an item already, and frees what came with the message.
+
+**Tested.** In QEMU, test image b117: the same ten changes of the mode with a start of Patience at once. The Deskbar never listed a program twice; build 115 did.
+
+## 2026-12-28 - Media: nothing of the last page stays beside the level meters
+
+**Problem ([#6352](https://github.com/r5-operating-system/r5os/issues/6352)).** In Media, bits of the page Audio Devices stayed on the screen beside the meters of the Mixer, between the numbers of the scale. `PeakView` has a transparent background and did not fill the part with the numbers.
+
+**What changed.** `PeakView::Draw()` fills everything around the bars first. Its background follows the theme while the window is open.
+
+**Tested.** In QEMU without a GPU, test image b117: from Audio Devices to the Mixer and back, in light and dark, and the page Sound of Settings. Nothing of the last page stays beside the meters.
+
+## 2026-12-28 - Appsolutely: TowerUp 1.7
+
+**What changed.** TowerUp 1.7 takes the place of 1.1 (owner, 28 Dec 2026; r5-apps, pull request 15). It has everything of 1.5 and 1.6, which were not released on their own. New in 1.7: builders put up a room, with a scaffold, and with a crane near the top of a building. Until they are done the room is closed and brings in nothing. Undo and Redo are in the wide bar, and Follow is a button. The store has a new picture and a new text, and What's new tells about the game (build 10124). A tower that 1.7 saved does not open in an older version.
+
+**Tested.** In QEMU, build 115, 1920 by 1200 without a GPU: R5, R5 Modern and Classic, light and dark, English, Dutch and German; building at normal speed and at 10 times, the crane, pause, undo, redo, demolish, Follow with the keyboard, and a tower saved and opened again while something is built. The package was downloaded again after the upload and has the same sha256. **Not tested:** the sound of the building in R5, a real GPU, 125 % and 150 % in 1.7, French, high contrast and Alpha 1.
+
+## 2026-12-28 - A recording of how Linux plays a video, for the video decoder
+
+**Problem ([#6265](https://github.com/r5-operating-system/r5os/issues/6265)).** Before R5 can use the video engine of the graphics card, we have to see what Linux does with it on the same computer. The recordings that exist have no video in them.
+
+**What changed.** `scripts/hw-trace/capture-laptop.sh` has a step `video` with a start of its own ("only video"). It records the registers, firmware commands and power messages from the load of the driver until the engine is off again, and around a sleep. Then it compares ten test videos picture for picture with the processor, measures speed and power, and saves the commands for the engine. It saves after each part, and a part that fails does not stop the others. `make-video-tests.sh` makes the test videos with the checksum of every picture. `make-laptop-stick.sh` puts them on the stick with FFmpeg and the drivers. The card is in `docs/design/VIDEO-LINUX-CAPTURE.md`. The live system keeps new programs in 256 MB of memory, which is too little for FFmpeg; the script now makes that 3 GB before it installs them.
+
+The stick starts the recording by itself (`stick-start.sh`) and turns the computer off afterwards. After a start that hung, the next one leaves out the part where it hung. Package names with a ":" are changed for the stick, because FAT does not take them; the first try to make the stick stopped there.
+
+**First runs (28 Dec 2026).** Intel is complete: all ten videos give the same pictures as the processor. On AMD the driver gave up while it loaded, because of our own setting `pg_mask=0xffff7fff`: the video engine did not leave its reset. The script went on behind a dark screen, which looked like a computer that does not wake up. It now loads the driver as Linux does, stops when the driver gives up, and tries the start by registers as its last part.
+
+**Second AMD run (28 Dec 2026).** With the settings of Linux the recording has the load, playback, a sleep and the start after it. Nine of ten videos give the same pictures; one H.265 10-bit file did not start in Linux itself.
+
+**What R5 will do.** The design first had R5 start the AMD video engine by registers alone. It now follows the way that worked in the recording: the driver makes a table and the PSP puts it in the engine (`docs/design/VIDEO-DECODE.md`, section 3). Nothing of it is built yet.
+
+**Limits.** The AMD computer did not get through the sleep while a video plays, so that part and the start by registers alone are not recorded. The step cannot run after the `gpu` step in the same start, because each loads the graphics driver itself.
+
+**Tested.** A dry run of the real script in the unpacked live system of the stick, with the hardware replaced: all seven cases reach the end and save, among them wrong pictures, no video decoder, a driver that does not load and a sleep that fails. The ten test videos were made and decoded again on one thread; the VP9 videos also with a second decoder. The finished stick image started in a virtual machine without a key press, installed its packages and went through the recording; ten cases of a second start were tried apart. Nothing of this ran on a graphics card.
+
+## 2026-12-28 - Appsolutely: TowerUp stays at 1.1 for now
+
+**What changed.** TowerUp 1.5 (#6330) is taken out of the store list again, before the server published it. The owner decided on 28 Dec 2026 that 1.5 and 1.6 are not released on their own. TowerUp 1.7 will have everything in them.
+
+**Tested.** The package list, the store list and the picture are the same as before #6330.
+
+## 2026-12-28 - Appsolutely: TowerUp 1.5
+
+**What changed.** TowerUp 1.5 takes the place of 1.1 (owner, 28 Dec 2026). It has 56 new rooms, an island and the desert to build on, settings, statistics, and assignments (r5-apps, pull request 11). The bar at the bottom follows the round corners of the window, its figures stand in columns, and the tab on it is the theme's own when R5 has `set_window_tab_button()` (r5-apps, pull request 12; #6313). A tower that 1.5 saved does not open in an older version. The store has a new picture.
+
+**Tested.** In QEMU, build 115: R5, R5 Modern and Classic (Haiku), light and dark, full screen, 150 %, English and Dutch, 18 points in a narrow window, and People with the keyboard. On build 114, which does not have the new call, the game starts and shows its own tab. The package was downloaded again after the upload and has the same sha256. **Not tested:** high contrast, a real GPU, and Alpha 1.
+
+## 2026-12-28 - exFAT - damaged lengths, bad clusters and low memory no longer harm a disk
+
+**Problem ([#6310](https://github.com/r5-operating-system/r5os/issues/6310)).** Faults in R5's own exFAT write code, found by reading it next to a review of the same code in RenkuOS. None of them was seen on a real stick.
+
+- **A damaged length freed the wrong clusters.** The number of clusters was cut to 32 bits, and first cluster plus count could wrap around. Removing or shortening such a file could free clusters of other files, and writing in it could write over them.
+- **Low memory made a disk read-only.** Every block that the cache did not give counted as an error of the disk.
+- **Bad clusters were used.** Only the search for one single cluster looked at the marks in the FAT. The usual search, for a run, did not.
+- **A file that could not grow kept a pointer to free clusters.** When its entry could not be written, the new clusters became free while the old last cluster still pointed to them.
+- **A root folder with a damaged chain counted as shorter.** A new file at that end would cut off the files behind it.
+
+**What changed.**
+
+- A file or folder with a length that does not fit on the volume can be read, but not written, resized or removed (`Inode::IsDamaged()`, "Bad data"). It can still get another name. What is in such a folder cannot be written, removed or renamed either, because it can be the file of another folder. A length of 2^63 bytes or more cannot be opened at all. The rest of the disk stays writable.
+- When other damage makes the volume read-only, what was changed before that goes to the disk first. An unmount used to drop it.
+- `block_cache_get_etc()` and `block_cache_get_writable_etc()` give the real error. Without memory, the one operation fails and the volume can still be written, also when the entry of a file is in two blocks. Almost only a change that can be neither finished nor undone still makes it read-only. The test found one: a rename over another file, after that file was removed. A mount without memory fails, and no longer gives a read-only volume.
+- `take_run()` looks in the FAT before it takes a run. A bad cluster is marked as taken in the bitmap and stays bad. A part of the FAT that cannot be read is passed over, up to 16 blocks in one search. Before, each next file failed on the same place.
+- `give_back()` ends the chain at the old last cluster before a new cluster becomes free. After an error the rest stays taken. That space is lost until the disk is repaired, but no two files can get it.
+- A root folder with a damaged chain is mounted read-only.
+- Looking up a name with `*` or `:` gives "not found". Such a name still cannot be made.
+- When the up-case table is damaged, files with letters such as `ü` can be opened. The volume is read-only then, as before.
+- Finding room in a folder, and checking whether it is empty, no longer start at the front of the FAT chain for each entry.
+- `fsync` flushes the drive first only when something on the volume has changed since the last sync.
+
+The point about a stick that is pulled out needed no change: a failed sync at the unmount already makes the volume read-only, so the cache does not write to it again.
+
+**Tested.** On the host, with the driver itself and stand-ins for the kernel. There are thirteen new tests, 64 in all, and all pass with sectors of 512 and of 4096 bytes. They let each write and each block that needs memory fail in turn, and read the disk again after a power cut. With the old code put back, one part at a time, a new test fails each time. An independent review in two rounds found eight more points, which are part of this change. The driver compiles with the kernel headers.
+
+**Limits.** Only a length that is larger than the volume is recognised. A file with a damaged length has to be repaired or removed with another system.
+
+**Tested in R5** (build 115, QEMU, two USB disks made for the test). On a healthy disk, programs wrote, renamed and removed files at the same time; after mounting it again the checker found no fault and no lost cluster. On a disk with a damaged file, removing, writing and adding to that file gave "Bad data", renaming it worked, and the rest of the disk stayed writable: 643 files, no fault, no lost cluster. On build 114 removing the damaged file made the whole disk read-only and lost clusters.
+
+**Not tested.** No real USB stick. `fsck.exfat` was not available; my own checker, not made from the driver, looked at the images.
+
+## 2026-12-28 - Windows - a program can use the tab of the theme as a button
+
+**Problem.** The bar at the bottom of TowerUp has a yellow tab. The game drew it itself, square with a dark border, so under Default (R5 Modern) it looked like another system (owner: "dat tabje is R5 gewoon, dus gaat niet mee met thema"). A real tab was not possible: the decorator draws it gray while another window has the focus, a click on it never reaches the program, and that click brings its window to the front.
+
+**What changed.** `set_window_tab_button(window, what)` at the end of `<WindowEffects.h>` in libr5ui (`docs/LIBR5.md`, "Window effects").
+
+- `Window` keeps `what`. Its decorator is told that it has the focus, `Window::IsFocus()` is not. So each decorator draws its own active tab without a change, also after another decorator, look or theme.
+- A click on the tab or its close box sends `what`, at the release, in the same way as the close box works (`DecoratorButtonState`). The other parts of the frame, the secondary button and the window modifier keys do nothing.
+- Stack and tile leaves such a window alone, by the mouse, by its keys and by `BWindowStack`. `Stacking.cpp` and `Tiling.cpp` are copied from Haiku for this.
+- Nothing but the tab shows: `Window::_KeepOnlyTab()` cuts the regions of the window to the title bar. A whole window behind the bar would have had the shadow of the bar on its tab, and its frame would have shown through the glass.
+- The compositor gives it no shadow.
+- `r5-effects-test tab` shows it next to an ordinary active window.
+
+**Tested** in R5 (build 115, QEMU, no GPU) with `r5-effects-test tab` and with TowerUp 1.5. The tab has the shape, the box, the font and the colors of the active window's tab in R5, R5 Modern and Classic (Haiku), light and dark, also when the theme changes while the program runs, and at 150 %. In Classic the yellow differs a little, because that theme gives every title its own tint. One click gives one message; the box does the same; a drag, a double click and the secondary button move nothing. The tab goes along when the window is moved, minimized, shown again, or its workspace is left. Not in Deskbar's list of windows. Ordinary windows move, open and close as before, and two of them stack.
+
+**Not tested.** With a GPU, with high contrast, and dragging another window onto the tab with the Option key: the panel with the tab goes away as soon as another program is active, so there was no way to do it. Found on the way, and older than this change: the tab of a stacked window turns black (#6327).
 
 ## 2026-12-28 - Media - a saved file is complete, and a track is read to its end (#6276, #6295, #6296)
 
