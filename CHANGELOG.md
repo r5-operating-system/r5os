@@ -24,6 +24,8 @@ The stick starts the recording by itself (`stick-start.sh`) and turns the comput
 
 **Second AMD run (28 Dec 2026).** With the settings of Linux the recording has the load, playback, a sleep and the start after it. Nine of ten videos give the same pictures; one H.265 10-bit file did not start in Linux itself.
 
+**What R5 will do.** The design first had R5 start the AMD video engine by registers alone. It now follows the way that worked in the recording: the driver makes a table and the PSP puts it in the engine (`docs/design/VIDEO-DECODE.md`, section 3). Nothing of it is built yet.
+
 **Limits.** The AMD computer did not get through the sleep while a video plays, so that part and the start by registers alone are not recorded. The step cannot run after the `gpu` step in the same start, because each loads the graphics driver itself.
 
 **Tested.** A dry run of the real script in the unpacked live system of the stick, with the hardware replaced: all seven cases reach the end and save, among them wrong pictures, no video decoder, a driver that does not load and a sleep that fails. The ten test videos were made and decoded again on one thread; the VP9 videos also with a second decoder. The finished stick image started in a virtual machine without a key press, installed its packages and went through the recording; ten cases of a second start were tried apart. Nothing of this ran on a graphics card.
