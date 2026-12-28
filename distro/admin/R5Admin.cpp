@@ -1051,6 +1051,34 @@ r5_admin_signed_in_sessions(BStringList& logins)
 // #pragma mark - replace a file (7 Dec 2026)
 
 
+/*!	The type of a new file, when it has one. FAT, exFAT, NTFS and ext2 cannot
+	store it; the file is worth more than its type, so that is no error.
+*/
+static void
+set_file_type(int fd, const char* mimeType)
+{
+	if (mimeType != NULL) {
+		fs_write_attr(fd, "BEOS:TYPE", B_MIME_STRING_TYPE, 0, mimeType,
+			strlen(mimeType) + 1);
+	}
+}
+
+
+/*!	r5_admin_set_owner() for the new file of r5_admin_replace_file(). NTFS
+	refuses to change a mode. That is no error for a file that everyone may
+	read and that belongs to the caller. A private file, or one for a named
+	owner, is not written to a disk that cannot keep it so.
+*/
+static status_t
+set_new_file_owner(int fd, uid_t uid, gid_t gid, mode_t mode)
+{
+	status_t status = r5_admin_set_owner(fd, uid, gid, mode);
+	if (status != B_OK && uid == (uid_t)-1 && (mode & S_IROTH) != 0)
+		return B_OK;
+	return status;
+}
+
+
 status_t
 r5_admin_replace_file(const char* path, const void* data, size_t size,
 	mode_t mode, uid_t uid, gid_t gid, const char* mimeType)
@@ -1086,14 +1114,10 @@ r5_admin_replace_file(const char* path, const void* data, size_t size,
 	}
 	// owner and mode on the open file: the umask does not count
 	if (status == B_OK)
-		status = r5_admin_set_owner(fd, uid, gid, mode);
+		status = set_new_file_owner(fd, uid, gid, mode);
 	// the type before the name: the file never shows up without it
-	if (status == B_OK && mimeType != NULL) {
-		ssize_t bytes = fs_write_attr(fd, "BEOS:TYPE", B_MIME_STRING_TYPE, 0,
-			mimeType, strlen(mimeType) + 1);
-		if (bytes < 0)
-			status = bytes;
-	}
+	if (status == B_OK)
+		set_file_type(fd, mimeType);
 	if (status == B_OK && fsync(fd) != 0)
 		status = errno;
 	if (close(fd) != 0 && status == B_OK)
@@ -1717,12 +1741,8 @@ r5_admin_replace_home_file(const char* home, const char* relative,
 	}
 	if (status == B_OK)
 		status = r5_admin_set_owner(fd, uid, gid, mode & 0777);
-	if (status == B_OK && mimeType != NULL) {
-		ssize_t bytes = fs_write_attr(fd, "BEOS:TYPE", B_MIME_STRING_TYPE, 0,
-			mimeType, strlen(mimeType) + 1);
-		if (bytes < 0)
-			status = bytes;
-	}
+	if (status == B_OK)
+		set_file_type(fd, mimeType);
 	if (status == B_OK && fsync(fd) != 0)
 		status = errno;
 	if (close(fd) != 0 && status == B_OK)
