@@ -1,3 +1,7 @@
+R5 2026.1-alpha1 Build 10126 - Save on a USB stick
+
+Writan couldn't save a document on most USB sticks, because they're made for Windows too. Now it can.
+
 R5 2026.1-alpha1 Build 10125 - Scroll with two fingers
 
 On some laptops the touchpad ignored two fingers, and tapping did nothing, until you changed something on the Touchpad page in Settings. Now you can scroll and tap from the start.

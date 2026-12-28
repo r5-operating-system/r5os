@@ -12,6 +12,23 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-28 - Libraries: a file can be saved on a disk without attributes (#6390)
+
+**Problem.** Writan could not save a document on a USB stick with FAT: "General system error", and no file.
+
+**Cause.** `r5_admin_replace_file()` in libr5admin sets the file type (`BEOS:TYPE`) on the new file before it gets its name, and counted a failure as a failed save. FAT, exFAT, NTFS and ext2 have no call to write an attribute. It also returned the -1 of `fs_write_attr()` as the error. On NTFS the step before it fails too: that driver shows every file as 0666 and refuses to change a mode, so `r5_replace_file()` without a type could not save there either.
+
+**What changed.**
+
+- A type that cannot be stored no longer stops the save, here and in `r5_admin_replace_home_file()`.
+- A mode that cannot be stored no longer stops it when the file belongs to the caller and everyone may read it (0644, what `r5_replace_file()` uses). A private file, or one for a named owner, is still refused on such a disk.
+- Device Manager calls `r5_replace_file_typed()` again for an exported report; #6389 had worked around this.
+- What's new has a section, build 10126.
+
+**Limits.** On NTFS the saved file is readable and writable for everyone, as every file there.
+
+**Tested.** In QEMU, with the new library beside a build of 28 December. Before: Writan and Device Manager both failed on a FAT stick. After: Writan saved a document on FAT, saved it again over the first, and saved it on NTFS; the files unpack without errors and no temporary file stays behind. Device Manager exported to FAT and to the home folder, where the file has the type `text/plain`. Not tested: exFAT, ext2, a whole image with this change, and a real stick.
+
 ## 2026-12-28 - Device Manager: the Properties window is whole again (#6387)
 
 **Problem.** Properties of a device with lines in the system log was cut off at the right. "Turn off driver" on the Driver tab, the scroll bars on Details and Events and the arrow of the Property menu fell outside the window. A review with the new interface skill found this and the points below.
