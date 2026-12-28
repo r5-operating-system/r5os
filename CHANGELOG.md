@@ -44,6 +44,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Tested on the host** with the real `r5_gpu_core.cpp`: the mark names the drawing and not a video job after it, a file that only decodes has no mark, and app_server's reader needs one wait. The file compiles with the R5 cross compiler. **Not tested:** in R5 or on a graphics card.
 
+## 2026-12-28 - Media: nothing of the last page stays beside the level meters
+
+**Problem ([#6352](https://github.com/r5-operating-system/r5os/issues/6352)).** In Media, bits of the page Audio Devices stayed on the screen beside the meters of the Mixer, between the numbers of the scale. `PeakView` has a transparent background and did not fill the part with the numbers.
+
+**What changed.** `PeakView::Draw()` fills everything around the bars first. Its background follows the theme while the window is open.
+
+**Tested.** In QEMU without a GPU, test image b117: from Audio Devices to the Mixer and back, in light and dark, and the page Sound of Settings. Nothing of the last page stays beside the meters.
+
 ## 2026-12-28 - Appsolutely: TowerUp 1.7
 
 **What changed.** TowerUp 1.7 takes the place of 1.1 (owner, 28 Dec 2026; r5-apps, pull request 15). It has everything of 1.5 and 1.6, which were not released on their own. New in 1.7: builders put up a room, with a scaffold, and with a crane near the top of a building. Until they are done the room is closed and brings in nothing. Undo and Redo are in the wide bar, and Follow is a button. The store has a new picture and a new text, and What's new tells about the game (build 10124). A tower that 1.7 saved does not open in an older version.
