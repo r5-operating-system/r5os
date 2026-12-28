@@ -155,7 +155,12 @@ public:
 									fsblock_t &block);
 			Inode *				FindInode(ino_t id);
 			Inode *				FindInode(cluster_t cluster);
-			cluster_t			NextCluster(cluster_t cluster);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status_t			NextCluster(cluster_t cluster,
+									cluster_t& _next);
+			// SPDX-SnippetEnd
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
@@ -179,7 +184,8 @@ public:
 									uint32 offset, ino_t parent);
 			void				ForgetIno(ino_t ino);
 			void				MarkReadOnly();
-			uint64				ChainBytes(cluster_t start);
+			void				StopWriting();
+			status_t			ChainBytes(cluster_t start, uint64& _bytes);
 			status_t			FinishMount();
 			status_t			SyncDisk(bool unmounting = false);
 			status_t			SyncOpenInodes();
