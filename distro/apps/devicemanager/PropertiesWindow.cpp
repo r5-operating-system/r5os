@@ -22,6 +22,7 @@
 #include <ListView.h>
 #include <MenuField.h>
 #include <MenuItem.h>
+#include <OS.h>
 #include <Path.h>
 #include <PopUpMenu.h>
 #include <R5IconView.h>
@@ -36,9 +37,11 @@
 
 #include <package/PackageInfo.h>
 
+#include <math.h>
 #include <stdio.h>
 #include <time.h>
 
+#include <algorithm>
 #include <vector>
 
 #include "DeviceModel.h"
@@ -76,10 +79,21 @@ label_view(const char* text)
 }
 
 
+// A line above a list. It may be wider than its text, or it would keep the
+// whole window from growing.
+static BStringView*
+heading_view(const char* text)
+{
+	BStringView* view = new BStringView(NULL, text);
+	view->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
+	return view;
+}
+
+
 static BTextView*
 read_only_text(const char* name)
 {
-	BTextView* text = new BTextView(name);
+	BTextView* text = new BTextView(name, B_WILL_DRAW | B_NAVIGABLE);
 	text->MakeEditable(false);
 	text->SetWordWrap(true);
 	text->SetStylable(false);
@@ -95,6 +109,104 @@ size_text(off_t size)
 }
 
 
+// What the reader thread needs. It owns this.
+struct ReadJob {
+	BMessenger			window;
+	int32				request;
+	BString				driver;
+	std::vector<BString> needles;
+};
+
+
+// The driver file and the package it comes from.
+static void
+read_driver(const BString& path, BMessage& out)
+{
+	if (path.IsEmpty())
+		return;
+	BEntry entry(path.String(), true);
+	off_t bytes = 0;
+	if (entry.GetSize(&bytes) == B_OK)
+		out.AddInt64("size", bytes);
+	time_t modified = 0;
+	if (entry.GetModificationTime(&modified) == B_OK)
+		out.AddInt64("modified", modified);
+
+	char packagePath[B_PATH_NAME_LENGTH];
+	if (find_path_for_path(path.String(), B_FIND_PATH_PACKAGE_PATH, NULL,
+			packagePath, sizeof(packagePath)) != B_OK) {
+		return;
+	}
+	BPackageKit::BPackageInfo info;
+	if (info.ReadFromPackageFile(packagePath) != B_OK)
+		return;
+	out.AddString("package", info.Name());
+	out.AddString("version", info.Version().ToString());
+	const BStringList& licenses = info.LicenseList();
+	if (!licenses.IsEmpty())
+		out.AddString("license", licenses.Join(", "));
+}
+
+
+// The last lines of the system log that name one of the needles, newest
+// first. No "events" in the answer: the log could not be read.
+static void
+read_events(const std::vector<BString>& needles, BMessage& out)
+{
+	BPath log;
+	if (find_directory(B_SYSTEM_LOG_DIRECTORY, &log) != B_OK)
+		return;
+	log.Append("syslog");
+	BFile file(log.Path(), B_READ_ONLY);
+	off_t size = 0;
+	if (file.InitCheck() != B_OK || file.GetSize(&size) != B_OK)
+		return;
+
+	BString events;
+	if (!needles.empty()) {
+		off_t offset = size > kSyslogTail ? size - kSyslogTail : 0;
+		BString text;
+		char* buffer = text.LockBuffer(size - offset + 1);
+		if (buffer == NULL)
+			return;
+		ssize_t read = file.ReadAt(offset, buffer, size - offset);
+		text.UnlockBuffer(read > 0 ? read : 0);
+
+		int32 found = 0;
+		int32 end = text.Length();
+		while (end > 0 && found < kEventLines) {
+			int32 lineStart = text.FindLast('\n', end - 1);
+			lineStart = lineStart < 0 ? 0 : lineStart + 1;
+			BString line;
+			text.CopyInto(line, lineStart, end - lineStart);
+			for (size_t i = 0; i < needles.size(); i++) {
+				if (line.FindFirst(needles[i]) >= 0) {
+					events << line << "\n";
+					found++;
+					break;
+				}
+			}
+			end = lineStart - 1;
+		}
+	}
+	out.AddString("events", events);
+}
+
+
+static status_t
+read_thread(void* data)
+{
+	ReadJob* job = static_cast<ReadJob*>(data);
+	BMessage read(kMsgDriverRead);
+	read.AddInt32("request", job->request);
+	read_driver(job->driver, read);
+	read_events(job->needles, read);
+	job->window.SendMessage(&read);
+	delete job;
+	return B_OK;
+}
+
+
 PropertiesWindow::PropertiesWindow(BMessenger mainWindow, const BMessage& device)
 	:
 	BWindow(BRect(0, 0, 439, 499), "", B_TITLED_WINDOW,
@@ -103,40 +215,38 @@ PropertiesWindow::PropertiesWindow(BMessenger mainWindow, const BMessage& device
 	fMainWindow(mainWindow),
 	fCookie(0),
 	fGone(false),
+	fReadRequest(0),
 	fIcon(NULL),
+	fSharpScale(0),
 	fShownProperty(0)
 {
-	BTabView* tabs = new BTabView("tabs", B_WIDTH_FROM_LABEL);
-	tabs->SetBorder(B_NO_BORDER);
-	// 440 by 500 at a 12 point font, as Windows' Properties window.
-	float unit = be_plain_font->Size() / 12.0f;
-	tabs->SetExplicitMinSize(BSize(floorf(410 * unit), floorf(420 * unit)));
+	fTabs = new BTabView("tabs", B_WIDTH_FROM_LABEL);
+	fTabs->SetBorder(B_NO_BORDER);
 
 	BView* general = _GeneralTab();
 	general->SetName(B_TRANSLATE("General"));
-	tabs->AddTab(general);
+	fTabs->AddTab(general);
 	BView* driver = _DriverTab();
 	driver->SetName(B_TRANSLATE("Driver"));
-	tabs->AddTab(driver);
+	fTabs->AddTab(driver);
 	BView* details = _DetailsTab();
 	details->SetName(B_TRANSLATE("Details"));
-	tabs->AddTab(details);
+	fTabs->AddTab(details);
 	BView* events = _EventsTab();
 	events->SetName(B_TRANSLATE("Events"));
-	tabs->AddTab(events);
+	fTabs->AddTab(events);
 
-	BButton* ok = new BButton("ok", B_TRANSLATE("OK"),
+	BButton* close = new BButton("close", B_TRANSLATE("Close"),
 		new BMessage(B_QUIT_REQUESTED));
 
 	BLayoutBuilder::Group<>(this, B_VERTICAL, B_USE_DEFAULT_SPACING)
 		.SetInsets(B_USE_WINDOW_SPACING)
-		.Add(tabs)
+		.Add(fTabs)
 		.AddGroup(B_HORIZONTAL)
 			.AddGlue()
-			.Add(ok)
+			.Add(close)
 		.End();
-	SetDefaultButton(ok);
-	AddShortcut('C', B_COMMAND_KEY, new BMessage(B_COPY));
+	SetDefaultButton(close);
 
 	_SetDevice(device);
 }
@@ -159,6 +269,16 @@ PropertiesWindow::QuitRequested()
 
 
 void
+PropertiesWindow::ScreenChanged(BRect frame, color_space mode)
+{
+	// The icon holds a sharp picture for the scale it was made at.
+	if (r5_sharp_scale() != fSharpScale)
+		_SetIcon();
+	BWindow::ScreenChanged(frame, mode);
+}
+
+
+void
 PropertiesWindow::MessageReceived(BMessage* message)
 {
 	switch (message->what) {
@@ -171,6 +291,11 @@ PropertiesWindow::MessageReceived(BMessage* message)
 		}
 		case kMsgDeviceGone:
 			_SetGone();
+			break;
+
+		case kMsgDriverRead:
+			if (message->GetInt32("request", 0) == fReadRequest)
+				_ShowRead(*message);
 			break;
 
 		case kMsgPropertyChosen:
@@ -204,7 +329,15 @@ PropertiesWindow::MessageReceived(BMessage* message)
 		}
 
 		case B_COPY:
-			_CopySelection();
+			// A text view copies its own selection. A list hands it on.
+			if (fValues->IsFocus())
+				_CopySelection();
+			break;
+
+		case B_FONTS_UPDATED:
+			_SetIcon();
+			_FitTabs();
+			BWindow::MessageReceived(message);
 			break;
 
 		default:
@@ -242,19 +375,14 @@ PropertiesWindow::_GeneralTab()
 	fLocation = value_view("location");
 
 	fStatus = read_only_text("status");
-	BScrollView* statusScroll = new BScrollView("status-scroll", fStatus, 0,
+	fStatusScroll = new BScrollView("status-scroll", fStatus, 0,
 		false, false);
-	font_height height;
-	be_plain_font->GetHeight(&height);
-	float line = ceilf(height.ascent + height.descent + height.leading);
-	statusScroll->SetExplicitMinSize(BSize(B_SIZE_UNSET, line * 4));
-	statusScroll->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, line * 4));
 	BBox* box = new BBox("status-box");
 	box->SetLabel(B_TRANSLATE("Device status"));
 	BLayoutBuilder::Group<>(box, B_VERTICAL)
 		.SetInsets(B_USE_DEFAULT_SPACING, B_USE_BIG_SPACING,
 			B_USE_DEFAULT_SPACING, B_USE_DEFAULT_SPACING)
-		.Add(statusScroll);
+		.Add(fStatusScroll);
 
 	BGroupView* view = new BGroupView(B_VERTICAL, B_USE_DEFAULT_SPACING);
 	BLayoutBuilder::Group<>(view)
@@ -341,7 +469,7 @@ PropertiesWindow::_DetailsTab()
 	BLayoutBuilder::Group<>(view)
 		.SetInsets(B_USE_DEFAULT_SPACING)
 		.Add(fPropertyField)
-		.Add(new BStringView(NULL, B_TRANSLATE("Value:")))
+		.Add(heading_view(B_TRANSLATE("Value:")))
 		.Add(scroll, 1.0f);
 	return view;
 }
@@ -354,13 +482,17 @@ PropertiesWindow::_EventsTab()
 	BFont fixed(be_fixed_font);
 	fEvents->SetFontAndColor(&fixed);
 	fEvents->SetWordWrap(false);
+	fEvents->SetText(B_TRANSLATE("Loading" B_UTF8_ELLIPSIS));
 	BScrollView* scroll = new BScrollView("events-scroll", fEvents, 0, true,
 		true);
+	// Without word wrap the longest line is the smallest width of the text,
+	// and so of every tab.
+	scroll->SetExplicitMinSize(BSize(100, 100));
 
 	BGroupView* view = new BGroupView(B_VERTICAL, B_USE_DEFAULT_SPACING);
 	BLayoutBuilder::Group<>(view)
 		.SetInsets(B_USE_DEFAULT_SPACING)
-		.Add(new BStringView(NULL,
+		.Add(heading_view(
 			B_TRANSLATE("Recent system log lines about this device:")))
 		.Add(scroll, 1.0f);
 	return view;
@@ -370,21 +502,18 @@ PropertiesWindow::_EventsTab()
 void
 PropertiesWindow::_SetDevice(const BMessage& device)
 {
+	if (!fGone && !fDevice.IsEmpty() && fDevice.HasSameData(device)) {
+		// Nothing changed here, but the log may have new lines.
+		_StartReading();
+		return;
+	}
 	fDevice = device;
 	fGone = false;
 	fCookie = device.GetUInt32("cookie", 0);
 	BString name = device.GetString("name", "");
 	SetTitle(name);
 
-	delete fIcon;
-	BString signature = DeviceModel::GroupIconSignature(device.GetInt32("group",
-		DM_GROUP_OTHER));
-	float side = ceilf(be_plain_font->Size() * 32.0f / 12.0f);
-	fIcon = r5_mime_icon_bitmap(signature, side);
-	if (fIcon == NULL)
-		fIcon = r5_mime_icon_bitmap(kAppSignature, side);
-	fGeneralIcon->SetIcon(fIcon);
-	fDriverIcon->SetIcon(fIcon);
+	_SetIcon();
 
 	fGeneralName->SetText(name);
 	fDriverDeviceName->SetText(name);
@@ -399,7 +528,45 @@ PropertiesWindow::_SetDevice(const BMessage& device)
 
 	_FillDriver();
 	_FillProperties();
-	_FillEvents();
+	_FitTabs();
+	_StartReading();
+}
+
+
+void
+PropertiesWindow::_SetIcon()
+{
+	BString signature = DeviceModel::GroupIconSignature(fDevice.GetInt32("group",
+		DM_GROUP_OTHER));
+	float side = roundf(be_plain_font->Size() * 32.0f / 12.0f);
+	BBitmap* icon = r5_mime_icon_bitmap(signature, side);
+	if (icon == NULL)
+		icon = r5_mime_icon_bitmap(kAppSignature, side);
+	fGeneralIcon->SetIcon(icon);
+	fDriverIcon->SetIcon(icon);
+	delete fIcon;
+	fIcon = icon;
+	fSharpScale = r5_sharp_scale();
+}
+
+
+// The window is 440 by 500 at a 12 point font, as Windows' Properties
+// window, and larger when a tab needs it. An explicit minimum replaces what
+// the tabs ask for, so ask them first.
+void
+PropertiesWindow::_FitTabs()
+{
+	font_height height;
+	be_plain_font->GetHeight(&height);
+	float line = ceilf(height.ascent + height.descent + height.leading);
+	fStatusScroll->SetExplicitMinSize(BSize(B_SIZE_UNSET, line * 4));
+	fStatusScroll->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, line * 4));
+
+	float unit = be_plain_font->Size() / 12.0f;
+	fTabs->SetExplicitMinSize(BSize(B_SIZE_UNSET, B_SIZE_UNSET));
+	BSize needed = fTabs->MinSize();
+	fTabs->SetExplicitMinSize(BSize(std::max(needed.width, floorf(410 * unit)),
+		std::max(needed.height, floorf(420 * unit))));
 }
 
 
@@ -427,45 +594,6 @@ PropertiesWindow::_FillDriver()
 	}
 	fDriverName->SetText(driverName);
 	fDriverFile->SetText(path.IsEmpty() ? unknown : path.String());
-
-	BString size = unknown;
-	BString date = unknown;
-	BString package = unknown;
-	BString version = unknown;
-	BString license = unknown;
-	if (!path.IsEmpty()) {
-		BEntry entry(path.String(), true);
-		off_t bytes = 0;
-		if (entry.GetSize(&bytes) == B_OK)
-			size = size_text(bytes);
-		time_t modified = 0;
-		if (entry.GetModificationTime(&modified) == B_OK) {
-			// As Locale shows a date and a time, 12- or 24-hour (#5221).
-			BString text;
-			BDateTimeFormat format;
-			if (format.Format(text, modified, B_SHORT_DATE_FORMAT,
-					B_SHORT_TIME_FORMAT) == B_OK && text.Length() > 0) {
-				date = text;
-			}
-		}
-		char packagePath[B_PATH_NAME_LENGTH];
-		if (find_path_for_path(path.String(), B_FIND_PATH_PACKAGE_PATH, NULL,
-				packagePath, sizeof(packagePath)) == B_OK) {
-			BPackageKit::BPackageInfo info;
-			if (info.ReadFromPackageFile(packagePath) == B_OK) {
-				package = info.Name();
-				version = info.Version().ToString();
-				const BStringList& licenses = info.LicenseList();
-				if (!licenses.IsEmpty())
-					license = licenses.Join(", ");
-			}
-		}
-	}
-	fDriverSize->SetText(size);
-	fDriverDate->SetText(date);
-	fDriverPackage->SetText(package);
-	fDriverVersion->SetText(version);
-	fDriverLicense->SetText(license);
 
 	bool off = fDevice.GetInt32("status", DM_STATUS_WORKING)
 		== DM_STATUS_OFF_AFTER_RESTART;
@@ -534,91 +662,84 @@ PropertiesWindow::_ShowProperty(int32 index)
 }
 
 
+// Reads the driver file, its package and the system log in a thread. The
+// window shows the answer to its last request (kMsgDriverRead).
 void
-PropertiesWindow::_FillEvents()
+PropertiesWindow::_StartReading()
 {
-	std::vector<BString> needles;
+	ReadJob* job = new ReadJob;
+	job->window = BMessenger(this);
+	job->request = ++fReadRequest;
+	job->driver = fDevice.GetString("driver path", "");
+
 	BString driverName = fDevice.GetString("driver name", "");
 	if (driverName.Length() >= 3)
-		needles.push_back(driverName);
-	BString paths = fDevice.GetString("device paths", "");
-	int32 start = 0;
-	while (start < paths.Length()) {
-		int32 comma = paths.FindFirst(", ", start);
-		BString part;
-		paths.CopyInto(part, start, (comma < 0 ? paths.Length() : comma) - start);
-		if (part.Length() >= 3)
-			needles.push_back(part);
-		if (comma < 0)
-			break;
-		start = comma + 2;
+		job->needles.push_back(driverName);
+	BStringList paths;
+	BString(fDevice.GetString("device paths", "")).Split(", ", true, paths);
+	for (int32 i = 0; i < paths.CountStrings(); i++) {
+		if (paths.StringAt(i).Length() >= 3)
+			job->needles.push_back(paths.StringAt(i));
 	}
 
-	BPath log;
-	BFile file;
-	if (find_directory(B_SYSTEM_LOG_DIRECTORY, &log) == B_OK) {
-		log.Append("syslog");
-		file.SetTo(log.Path(), B_READ_ONLY);
+	thread_id thread = spawn_thread(&read_thread, "read driver",
+		B_LOW_PRIORITY, job);
+	if (thread < 0 || resume_thread(thread) != B_OK) {
+		if (thread >= 0)
+			kill_thread(thread);
+		delete job;
+		_ShowRead(BMessage());
 	}
-	if (needles.empty() || file.InitCheck() != B_OK) {
-		fEvents->SetText(file.InitCheck() != B_OK
-			? B_TRANSLATE("Events are not available.")
-			: B_TRANSLATE("No events for this device."));
-		return;
-	}
+}
 
-	off_t size = 0;
-	file.GetSize(&size);
-	off_t offset = size > kSyslogTail ? size - kSyslogTail : 0;
-	BString text;
-	char* buffer = text.LockBuffer(size - offset + 1);
-	ssize_t read = file.ReadAt(offset, buffer, size - offset);
-	text.UnlockBuffer(read > 0 ? read : 0);
 
-	std::vector<BString> found;
-	int32 end = text.Length();
-	while (end > 0 && (int32)found.size() < kEventLines) {
-		int32 lineStart = text.FindLast('\n', end - 1);
-		lineStart = lineStart < 0 ? 0 : lineStart + 1;
-		BString line;
-		text.CopyInto(line, lineStart, end - lineStart);
-		for (size_t i = 0; i < needles.size(); i++) {
-			if (line.FindFirst(needles[i]) >= 0) {
-				found.push_back(line);
-				break;
-			}
+void
+PropertiesWindow::_ShowRead(const BMessage& read)
+{
+	const char* unknown = B_TRANSLATE("Not available");
+
+	BString size = unknown;
+	int64 bytes = 0;
+	if (read.FindInt64("size", &bytes) == B_OK)
+		size = size_text(bytes);
+	fDriverSize->SetText(size);
+
+	BString date = unknown;
+	int64 modified = 0;
+	if (read.FindInt64("modified", &modified) == B_OK) {
+		// As Locale shows a date and a time, 12- or 24-hour (#5221).
+		BString text;
+		BDateTimeFormat format;
+		if (format.Format(text, modified, B_SHORT_DATE_FORMAT,
+				B_SHORT_TIME_FORMAT) == B_OK && text.Length() > 0) {
+			date = text;
 		}
-		end = lineStart - 1;
 	}
+	fDriverDate->SetText(date);
+
+	fDriverPackage->SetText(read.GetString("package", unknown));
+	fDriverVersion->SetText(read.GetString("version", unknown));
+	fDriverLicense->SetText(read.GetString("license", unknown));
 
 	BString events;
-	for (size_t i = 0; i < found.size(); i++)
-		events << found[i] << "\n";
-	if (events.IsEmpty())
+	if (read.FindString("events", &events) != B_OK)
+		events = B_TRANSLATE("Events are not available.");
+	else if (events.IsEmpty())
 		events = B_TRANSLATE("No events for this device.");
-	fEvents->SetText(events);
+	// The same lines again would take the selection and the place away.
+	if (events != fEvents->Text())
+		fEvents->SetText(events);
 }
 
 
 void
 PropertiesWindow::_CopySelection()
 {
-	BString text;
-	if (BStringItem* item = dynamic_cast<BStringItem*>(
-			fValues->ItemAt(fValues->CurrentSelection()))) {
-		text = item->Text();
-	} else {
-		int32 from;
-		int32 to;
-		fEvents->GetSelection(&from, &to);
-		if (to > from) {
-			char* buffer = text.LockBuffer(to - from + 1);
-			fEvents->GetText(from, to - from, buffer);
-			text.UnlockBuffer(to - from);
-		}
-	}
-	if (text.IsEmpty() || !be_clipboard->Lock())
+	BStringItem* item = dynamic_cast<BStringItem*>(
+		fValues->ItemAt(fValues->CurrentSelection()));
+	if (item == NULL || !be_clipboard->Lock())
 		return;
+	BString text(item->Text());
 	be_clipboard->Clear();
 	BMessage* clip = be_clipboard->Data();
 	clip->AddData("text/plain", B_MIME_TYPE, text.String(), text.Length());

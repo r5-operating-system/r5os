@@ -1,21 +1,23 @@
-1	english	x-vnd.R5-DeviceManager	905347225
+1	english	x-vnd.R5-DeviceManager	2241344470
 Device Manager	MainWindow		Device Manager
 Value:	PropertiesWindow		Value:
 Events are not available.	PropertiesWindow		Events are not available.
 Events	PropertiesWindow		Events
 Turned-off drivers	TurnedOffWindow		Turned-off drivers
 Cameras	DeviceModel		Cameras
-Turn on driver	MainWindow		Turn on driver
 Not available	PropertiesWindow		Not available
+Turn on driver	MainWindow		Turn on driver
 Driver details	PropertiesWindow		Driver details
 Status	Report		Status
 Computer	DeviceModel		Computer
 Human interface devices	DeviceModel		Human interface devices
 Turn on driver	PropertiesWindow		Turn on driver
+%package% (your packages)	TurnedOffWindow		%package% (your packages)
 The driver is turned off. It stops after a restart.\n\nThe device may then no longer appear in the list. To turn the driver on again, choose Action ▸ Turned-off drivers.	MainWindow		The driver is turned off. It stops after a restart.\n\nThe device may then no longer appear in the list. To turn the driver on again, choose Action ▸ Turned-off drivers.
 Property:	PropertiesWindow		Property:
 Turn off driver	MainWindow		Turn off driver
 Properties	Report		Properties
+Turned-off drivers	MainWindow		Turned-off drivers
 No driver file is known for this device.	DriverControl		No driver file is known for this device.
 The report could not be saved: %error%	MainWindow		The report could not be saved: %error%
 OK	PropertiesWindow		OK
@@ -37,18 +39,17 @@ No driver is installed for this device. If you turned its driver off, Action ▸
 The driver is turned on. It loads after a restart.	MainWindow		The driver is turned on. It loads after a restart.
 Unknown	PropertiesWindow		Unknown
 Device tree.txt	MainWindow		Device tree.txt
+Close	PropertiesWindow		Close
 This driver is needed to start the system.	PropertiesWindow		This driver is needed to start the system.
 Help	MainWindow		Help
 Device tree…	MainWindow		Device tree…
 Driver	PropertiesWindow		Driver
+The devices could not be read.	MainWindow		The devices could not be read.
 Sign in must be running to change a driver.	MainWindow		Sign in must be running to change a driver.
 ISA bus	DeviceModel		ISA bus
 Property	PropertiesWindow		Property
 About Device Manager…	MainWindow		About Device Manager…
-(your packages)	TurnedOffWindow		(your packages)
-Turned-off drivers…	MainWindow		Turned-off drivers…
 Computer	Report		Computer
-© 2026 R5OS Contributors	AboutWindow		© 2026 R5OS Contributors
 Devices by connection	MainWindow		Devices by connection
 Device status	PropertiesWindow		Device status
 Full details…	MainWindow		Full details…
@@ -65,6 +66,7 @@ Quit	MainWindow		Quit
 The change was not saved.	DriverControl		The change was not saved.
 The system does not report which driver serves this device. It may still work.	DeviceModel		The system does not report which driver serves this device. It may still work.
 USB bus	DeviceModel		USB bus
+© 2026 R5 Operating System Contributors	AboutWindow		© 2026 R5 Operating System Contributors
 Driver	Report		Driver
 A part of the system serves this device.	PropertiesWindow		A part of the system serves this device.
 Action	MainWindow		Action
@@ -107,11 +109,11 @@ File size:	PropertiesWindow		File size:
 This device is no longer connected.	PropertiesWindow		This device is no longer connected.
 Export device tree	MainWindow		Export device tree
 [!] no driver, [off] driver turned off	Report		[!] no driver, [off] driver turned off
+PCI bus %bus%, device %device%, function %function%	DeviceModel		PCI bus %bus%, device %device%, function %function%
 Device type:	PropertiesWindow		Device type:
 Device paths	Report		Device paths
 Driver:	PropertiesWindow		Driver:
 Processors	DeviceModel		Processors
-PCI bus %s, device %s, function %s	DeviceModel		PCI bus %s, device %s, function %s
 Turn off driver	PropertiesWindow		Turn off driver
 Driver details…	PropertiesWindow		Driver details…
 Hardware names	AboutWindow		Hardware names
@@ -122,3 +124,4 @@ The settings file could not be written.	DriverControl		The settings file could n
 Storage controllers	DeviceModel		Storage controllers
 Date	Report		Date
 License	AboutWindow		License
+Loading…	PropertiesWindow		Loading…

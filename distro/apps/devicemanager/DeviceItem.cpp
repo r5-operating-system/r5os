@@ -12,12 +12,12 @@
 #include <R5UI.h>
 #include <View.h>
 
+#include <math.h>
 #include <string.h>
 
+#include <algorithm>
+
 #include "DeviceModel.h"
-
-
-static const float kIconSize = 16;
 
 
 DeviceItem::DeviceItem(const char* text, const BBitmap* icon, bool isGroup,
@@ -42,7 +42,7 @@ DeviceItem::Update(BView* owner, const BFont* font)
 	font_height height;
 	font->GetHeight(&height);
 	float text = ceilf(height.ascent + height.descent + height.leading);
-	SetHeight(std::max(text, kIconSize) + 4);
+	SetHeight(std::max(text, IconSide()) + 4);
 }
 
 
@@ -62,12 +62,11 @@ DeviceItem::DrawItem(BView* owner, BRect frame, bool complete)
 	} else
 		owner->SetLowColor(low);
 
-	BRect icon(frame.left + 2, 0, frame.left + 2 + kIconSize - 1, kIconSize - 1);
-	icon.OffsetTo(icon.left, frame.top + floorf((frame.Height() - kIconSize) / 2));
+	float side = IconSide();
+	BRect icon(frame.left + 2, 0, frame.left + 2 + side - 1, side - 1);
+	icon.OffsetTo(icon.left, frame.top + floorf((frame.Height() - side) / 2));
 	if (fIcon != NULL) {
-		owner->SetDrawingMode(B_OP_ALPHA);
-		owner->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
-		owner->DrawBitmap(fIcon, fIcon->Bounds(), icon);
+		r5_draw_bitmap_1to1(owner, fIcon, icon);
 		owner->SetDrawingMode(B_OP_COPY);
 	}
 	_DrawBadge(owner, icon);
@@ -109,6 +108,13 @@ DeviceItem::_DrawBadge(BView* owner, BRect icon)
 			BPoint(badge.right - 2, badge.top + 3),
 			BPoint(badge.left + 4, badge.bottom - 2));
 	}
+}
+
+
+/*static*/ float
+DeviceItem::IconSide()
+{
+	return roundf(be_plain_font->Size() * 16.0f / 12.0f);
 }
 
 
