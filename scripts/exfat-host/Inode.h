@@ -26,10 +26,11 @@ public:
 	// The kernel checks once that the chain does not loop.
 	status_t	CheckChain() { return B_OK; }
 
-	cluster_t	NextCluster(cluster_t cluster)
+	status_t	NextCluster(cluster_t cluster, cluster_t& _next)
 				{
-					return chain.count(cluster) != 0
+					_next = chain.count(cluster) != 0
 						? chain[cluster] : EXFAT_CLUSTER_END;
+					return B_OK;
 				}
 
 	status_t	FindBlock(off_t pos, off_t& physical, off_t* _length,
