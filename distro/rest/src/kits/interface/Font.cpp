@@ -1393,15 +1393,16 @@ BFont::GetStringWidths(const char* stringArray[], const int32 lengthArray[],
 		link.AttachString(stringArray[i], lengthArray[i]);
 
 	status_t status;
-	if (link.FlushWithReply(status) != B_OK || status != B_OK)
-		return;
+	if (link.FlushWithReply(status) == B_OK && status == B_OK)
+		status = link.Read(widthArray, sizeof(float) * numStrings);
 
-	link.Read(widthArray, sizeof(float) * numStrings);
+	if (status != B_OK)
+		memset(widthArray, 0, sizeof(float) * numStrings);
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-	if (!useCache)
+	if (!useCache || status != B_OK)
 		return;
 
 	pthread_mutex_lock(&sFontCacheLock);

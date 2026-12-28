@@ -282,7 +282,7 @@ BMailSettings::CheckOnlyIfPPPUp()
 void
 BMailSettings::SetCheckOnlyIfPPPUp(bool yes)
 {
-	if (fData.ReplaceBool("CheckOnlyIfPPPUp", yes))
+	if (fData.ReplaceBool("CheckOnlyIfPPPUp", yes) != B_OK)
 		fData.AddBool("CheckOnlyIfPPPUp", yes);
 }
 
@@ -297,7 +297,7 @@ BMailSettings::SendOnlyIfPPPUp()
 void
 BMailSettings::SetSendOnlyIfPPPUp(bool yes)
 {
-	if (fData.ReplaceBool("SendOnlyIfPPPUp", yes))
+	if (fData.ReplaceBool("SendOnlyIfPPPUp", yes) != B_OK)
 		fData.AddBool("SendOnlyIfPPPUp", yes);
 }
 
