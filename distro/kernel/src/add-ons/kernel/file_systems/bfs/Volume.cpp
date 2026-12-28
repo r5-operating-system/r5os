@@ -1601,7 +1601,7 @@ Volume::_SaveKeptSizes()
 		Inode* inode = new(std::nothrow) Inode(this, id);
 		status_t status = B_NO_MEMORY;
 		if (inode != NULL) {
-			status = inode->Node().InitCheck(this);
+			status = inode->Node().InitCheck(this, id);
 			if (status == B_OK)
 				status = inode->SaveSize(true, true);
 			delete inode;
