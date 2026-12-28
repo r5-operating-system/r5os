@@ -113,7 +113,7 @@ The independent review found three older faults. A program that asked for a list
 
 **Limits.** The Mesa and libdrm packages have not been rebuilt or uploaded, so an image does not have these changes in Vulkan yet. `r5-video-test` does not decode; that needs R5's own FFmpeg.
 
-**Tested.** The library on a stand-in kernel, four times: a driver without the table, with only ring 0, with a video ring, and with a video ring that is off. `r5-video-test` on a stand-in Vulkan loader, six cases, and cross-compiled for R5. RADV, ANV, Lavapipe and EGL compile with the new option in a folder of their own. FFmpeg on Linux decodes all damaged videos without a crash or a hang. Not tested: an image, QEMU, and real hardware.
+**Tested.** The library on a stand-in kernel, four times: a driver without the table, with only ring 0, with a video ring, and with a video ring that is off. `r5-video-test` on a stand-in Vulkan loader, six cases, and cross-compiled for R5. RADV, ANV, Lavapipe and EGL compile with the new option in a folder of their own. FFmpeg on Linux decodes all damaged videos without a crash or a hang. In QEMU R5 starts, GLTeapot runs, and `r5-video-test` says that there is no video engine and stops with 2. Not tested: real hardware.
 
 ## 2026-12-27 - ramfs - a search stays right while files come and go
 
