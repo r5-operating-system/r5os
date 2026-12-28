@@ -2050,6 +2050,13 @@ dosfs_rename(fs_volume* volume, fs_vnode* fromDir, const char* fromName, fs_vnod
 	u_long fromOffset;
 	status = B_FROM_POSIX_ERROR(
 		msdosfs_lookup_ino(fromDirBsdNode, NULL, fromBsdName.Data(), &fromCluster, &fromOffset));
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// for a rename, the lookup answers "not there, but there is room for it"
+	if (status == B_FROM_POSIX_ERROR(EJUSTRETURN))
+		status = B_ENTRY_NOT_FOUND;
+	// SPDX-SnippetEnd
 	if (status != B_OK)
 		RETURN_ERROR(status);
 	vnode* fromBsdNode;
@@ -2083,6 +2090,8 @@ dosfs_rename(fs_volume* volume, fs_vnode* fromDir, const char* fromName, fs_vnod
 	toStoredName[0] = '\0';
 	status = B_FROM_POSIX_ERROR(r5_msdosfs_lookup_ino_stored(fromDirBsdNode, NULL,
 		fromBsdName.Data(), &fromCluster, &fromOffset, fromStoredName, sizeof(fromStoredName)));
+	if (status == B_FROM_POSIX_ERROR(EJUSTRETURN))
+		status = B_ENTRY_NOT_FOUND;
 	// SPDX-SnippetEnd
 	if (status != B_OK) {
 		INFORM("dosfs_rename:  file no longer present\n");
