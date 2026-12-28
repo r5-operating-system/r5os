@@ -1512,7 +1512,12 @@ dosfs_ioctl(fs_volume* volume, fs_vnode* vnode, void* cookie, uint32 op, void* b
 			if (status != B_OK)
 				RETURN_ERROR(status);
 			NodePutter nodePutter(parentBsdNode);
-			locker.SetTo(parentBsdNode->v_vnlock->haikuRW, false);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// Unlocked before the putter lets go: the lock is in the node.
+			WriteLocker parentLocker(parentBsdNode->v_vnlock->haikuRW);
+			// SPDX-SnippetEnd
 
 			status = _dosfs_access(bsdVolume, parentBsdNode, R_OK | X_OK);
 			if (status != B_OK)
@@ -1566,7 +1571,7 @@ dosfs_ioctl(fs_volume* volume, fs_vnode* vnode, void* cookie, uint32 op, void* b
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
 			status = read_longname(parentBsdNode, direntryOffset, nameBuffer, nameUnits);
-			locker.Unlock();
+			parentLocker.Unlock();
 			if (status == B_OK && user_memcpy(buffer, nameBuffer, nameUnits * 2) != B_OK)
 				status = B_BAD_ADDRESS;
 			// SPDX-SnippetEnd
@@ -1838,10 +1843,8 @@ r5_is_folder_above(msdosfsmount* fatVolume, const denode* ancestor, const denode
 			return B_OK;
 
 		// The clusters come from the disk. On a damaged volume they can form a circle.
-		if (!IS_DATA_CLUSTER(cluster) || depth > MAX_DIRECTORY_CLUSTERS) {
-			msdosfs_integrity_error(fatVolume);
+		if (!IS_DATA_CLUSTER(cluster) || depth > MAX_DIRECTORY_CLUSTERS)
 			return B_IO_ERROR;
-		}
 
 		buf* buffer = NULL;
 		status_t status = B_FROM_POSIX_ERROR(bread(fatVolume->pm_devvp,
@@ -1866,6 +1869,39 @@ r5_is_folder_above(msdosfsmount* fatVolume, const denode* ancestor, const denode
 
 	*_above = true;
 	return B_OK;
+}
+
+
+/*! Choose which of two folders a rename locks first, so that a folder is never locked after one
+	that is below it. pm_checkpath_lock must be held, and neither of the two folders.
+*/
+static status_t
+r5_lock_first(fs_volume* volume, vnode* fromDir, vnode* toDir, bool* _fromDirFirst)
+{
+	mount* bsdVolume = reinterpret_cast<mount*>(volume->private_volume);
+	msdosfsmount* fatVolume = reinterpret_cast<msdosfsmount*>(bsdVolume->mnt_data);
+	const denode* fromFatDir = reinterpret_cast<denode*>(fromDir->v_data);
+	const denode* toFatDir = reinterpret_cast<denode*>(toDir->v_data);
+	bool removed = false;
+	bool above;
+
+	ReadLocker locker(toDir->v_vnlock->haikuRW);
+	if (get_vnode_removed(volume, toFatDir->de_inode, &removed) == B_OK && removed)
+		return B_ENTRY_NOT_FOUND;
+	if (r5_is_folder_above(fatVolume, fromFatDir, toFatDir, &above) == B_OK) {
+		*_fromDirFirst = above;
+		return B_OK;
+	}
+
+	// A ".." above the target is damaged. The other way round gives the answer as well, so that a
+	// file can still be moved out of a sound folder.
+	locker.SetTo(fromDir->v_vnlock->haikuRW, false);
+	if (get_vnode_removed(volume, fromFatDir->de_inode, &removed) == B_OK && removed)
+		return B_ENTRY_NOT_FOUND;
+	status_t status = r5_is_folder_above(fatVolume, toFatDir, fromFatDir, &above);
+	if (status == B_OK)
+		*_fromDirFirst = !above;
+	return status;
 }
 // SPDX-SnippetEnd
 
@@ -1954,28 +1990,20 @@ dosfs_rename(fs_volume* volume, fs_vnode* fromDir, const char* fromName, fs_vnod
 	WriteLocker renameLocker(fatVolume->pm_checkpath_lock.haikuRW);
 
 	const bool twoFolders = fromDirBsdNode != toDirBsdNode;
-	bool fromDirAbove = true;
+	bool fromDirFirst = true;
 	if (twoFolders) {
-		ReadLocker orderLocker(toDirBsdNode->v_vnlock->haikuRW);
-		bool gone = false;
-		if (get_vnode_removed(volume, reinterpret_cast<denode*>(toDirBsdNode->v_data)->de_inode,
-				&gone) == B_OK && gone) {
-			RETURN_ERROR(B_ENTRY_NOT_FOUND);
-		}
-		status_t orderStatus = r5_is_folder_above(fatVolume,
-			reinterpret_cast<denode*>(fromDirBsdNode->v_data),
-			reinterpret_cast<denode*>(toDirBsdNode->v_data), &fromDirAbove);
+		status_t orderStatus = r5_lock_first(volume, fromDirBsdNode, toDirBsdNode, &fromDirFirst);
 		if (orderStatus != B_OK)
 			RETURN_ERROR(orderStatus);
 	}
 
 	WriteLocker fromDirLocker;
 	WriteLocker toDirLocker;
-	if (fromDirAbove)
+	if (fromDirFirst)
 		fromDirLocker.SetTo(fromDirBsdNode->v_vnlock->haikuRW, false);
 	if (twoFolders)
 		toDirLocker.SetTo(toDirBsdNode->v_vnlock->haikuRW, false);
-	if (!fromDirAbove)
+	if (!fromDirFirst)
 		fromDirLocker.SetTo(fromDirBsdNode->v_vnlock->haikuRW, false);
 
 	// The folder can be removed until it is locked. A new entry in it would be lost.
@@ -2242,12 +2270,22 @@ dosfs_rename(fs_volume* volume, fs_vnode* fromDir, const char* fromName, fs_vnod
 		= msdosfs_lookup_ino(toDirBsdNode, NULL, toBsdName.Data(), &createCluster, &createOffset);
 	rw_lock_write_lock(&fatVolume->pm_fatlock.haikuRW);
 		// the FAT will be updated if the directory needs to be extended to hold another dirent
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	const u_long oldDirOffset = toDirOffset;
 	if (status == EJUSTRETURN) {
-		toDirFatNode->de_fndoffset = toDirOffset;
-			// if the to-name already existed, ensure that creatde will write the new
-			// direntry to the space previously occupied by the (removed) to-name entry
+		// The place and the number of slots for the long name belong together, and both come from
+		// this lookup. The place of a removed entry with only a short name has no room for a long
+		// name: createde() would write that over the entry before it.
+		toDirOffset = toDirFatNode->de_fndoffset;
 		status = createde(fromFatNode, toDirFatNode, NULL, toBsdName.Data());
+	} else if (status == B_OK) {
+		// Another entry with this name, which only a damaged folder has. Without a new entry the
+		// old one must stay.
+		status = EEXIST;
 	}
+	// SPDX-SnippetEnd
 	rw_lock_write_unlock(&fatVolume->pm_fatlock.haikuRW);
 	if (status != B_OK) {
 		if (caseChange == true) {
@@ -2258,6 +2296,13 @@ dosfs_rename(fs_volume* volume, fs_vnode* fromDir, const char* fromName, fs_vnod
 			// avoid the same mode of failure.
 			ComponentName restoreName(ISLASTCN, NOCRED, CREATE, 0,
 				reinterpret_cast<char*>(fromFatNode->de_Name));
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// the place of the old entry, which is free now, without a long name
+			fromDirFatNode->de_fndoffset = oldDirOffset;
+			fromDirFatNode->de_fndcnt = 0;
+			// SPDX-SnippetEnd
 			createde(fromFatNode, fromDirFatNode, NULL, restoreName.Data());
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
