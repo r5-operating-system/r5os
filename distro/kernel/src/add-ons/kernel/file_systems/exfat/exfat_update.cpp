@@ -883,6 +883,19 @@ one_block(const exfat_disk* disk, uint64 offset, uint32 bytes)
 }
 
 
+/*!	Whether an entry is the last one in its block. A set that starts there has its
+	checksum in one block, and the size and the first cluster, which are in the
+	second entry, in the next one. The disk can get only one of the two, and then
+	the file cannot be found any more. No set is placed there. All that is behind
+	the second entry only changes with the name.
+*/
+static bool
+ends_block(const exfat_disk* disk, uint32 index)
+{
+	return (index + 1) % (disk->block_size / 32) == 0;
+}
+
+
 static status_t
 read_set(work* job, const exfat_node* directory, uint32 index, uint8* bytes,
 	uint32 entries)
@@ -1003,14 +1016,25 @@ find_slot(work* job, exfat_node* parent, exfat_node* directory, uint32 need,
 			return status;
 		uint8 type = primary[0];
 		if (type == 0) {
-			if (capacity - index < need) {
+			const uint32 skipped = ends_block(job->disk, index) ? 1 : 0;
+			if (capacity - index < need + skipped) {
 				status = grow_directory(job, parent, directory);
 				if (status != B_OK)
 					return status;
 				capacity = (uint32)(directory->data_length / 32);
 				continue;
 			}
-			*slot = index;
+			if (skipped != 0) {
+				// A 0 here would be the end of the folder: make it an entry
+				// that is not in use.
+				primary[0] = EXFAT_ENTRY_TYPE_FILE
+					& (uint8)~EXFAT_ENTRY_TYPE_IN_USE;
+				status = dir_transfer(job, directory, (uint64)index * 32, NULL,
+					primary, 32, false);
+				if (status != B_OK)
+					return status;
+			}
+			*slot = index + skipped;
 			return B_OK;
 		}
 		uint32 entries = set_entries_of(primary);
@@ -1028,10 +1052,10 @@ find_slot(work* job, exfat_node* parent, exfat_node* directory, uint32 need,
 					break;
 				bool overlaps = !(index + 1 <= avoidIndex
 					|| index >= avoidIndex + avoidCount);
-				if (!overlaps)
-					run++;
-				else
+				if (overlaps)
 					run = 0;
+				else if (run != 0 || !ends_block(job->disk, index))
+					run++;
 				index++;
 				if (run == need) {
 					*slot = index - need;
