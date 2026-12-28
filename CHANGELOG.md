@@ -12,6 +12,20 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-28 - MediaConverter - the start of the sound is no longer missing
+
+**Problem.** Found while testing FFmpeg 8.1 in QEMU, but older: it is Haiku's code.
+
+- MediaConverter asks a track of sound for its format twice, and each time the decoder takes the first piece of the track to find out. Those pieces were not in the new file. At the end the converter still wanted them, got "Last buffer", called that an error, and left the file in its list although the new file was made.
+- Converting a file from that list again crashed MediaConverter. The track still stood at its end, so asking for the format failed. Nobody looked at the answer, and the decoder was read all the same.
+- A picture that failed halfway was reported as done when the sound after it went well.
+
+**What changed.** `MediaConverterApp::_ConvertFile()` goes back to the start of a track before it asks for the format, and once more before it reads the sound. It stops with an error when there is no format. "Last buffer" after at least one piece is the end of the track, because the length of a track can be an estimate. A failed picture is reported.
+
+**Limits.** A file that cannot go back to its start still loses the first pieces. `AVCodecDecoder` still crashes when another program reads a track without a format; that gets a check with the next change of the decoder.
+
+**Tested.** In QEMU, with FFmpeg 8.1. A video with H.264 and AAC was saved as AVI with AC-3 and MJPEG: the file left the list, and the new one plays with picture and sound. A FLAC in which every sample has its own number was saved as raw WAV: before this change the first 19200 samples were missing, now the file starts at sample 0. The last 14400 samples are still missing, because the decoder does not give its last blocks ([#6296](https://github.com/r5-operating-system/r5os/issues/6296)). A WAV with the same samples comes out complete.
+
 ## 2026-12-28 - BFS - programs that append to one file no longer overwrite each other
 
 **Problem.** Two programs that write to the end of the same file at the same moment (`O_APPEND`, for example a log file) could get the same place in it. The second one then wrote over what the first had written. `bfs_write()` took the size of the file as the place before it had a lock. Fixes [#5927](https://github.com/r5-operating-system/r5os/issues/5927); Haiku has the same code.
@@ -46,6 +60,16 @@ The number of the first packet after a stall (the data toggle) has to start at 0
 **Limits.** A damaged set in the middle of a folder is skipped, not repaired. The listing does not check the checksum of a set, so it can show a name that cannot be opened. A folder with such a set in two blocks cannot be removed: it can be a file with a new size of which only a part reached the disk. That can happen when a removed file and a new one use the same place and the power goes in between.
 
 **Tested.** On the host with blocks of 512 and 4096 bytes: 400 files made while the folder is listed, sets without their first, middle or last entries, a set with only its first block in the middle and at the end of a folder, an old file behind the end with a power cut before each flush (only with blocks of 512 bytes), a flush that fails, a read error in the middle of a set and in the middle of a large `readdir()`, a wrong count in a first entry, a folder without a cluster, and 40 rounds of random files with a random half of the blocks on the disk. These tests fail on the old code. The lock of an open folder has no test of its own.
+
+## 2026-12-28 - USB 3 - no callback comes after a cancel
+
+**Problem (#6188).** On XHCI a driver could cancel its transfers, get its answer and free its data, while the callback of a transfer that had just finished was still running or had yet to start. UHCI, OHCI and EHCI wait for that. Since #6174 the USB stack waits when a device is pulled out, but not when a driver cancels by itself, for example when a program closes the device.
+
+**What changed.** `XHCI::CancelQueuedTransfers()` waits for the callbacks of what the controller had finished on that endpoint before the cancel. It does not wait for transfers that a callback queues after that, nor when the cancel comes from a callback. A finished transfer goes on the list before the endpoint is unlocked, so that a cancel always sees it. After 5 seconds the wait ends with a line in the log.
+
+**Limits.** A driver that cancels with a lock that its own callback needs now waits those 5 seconds, as it would wait forever on the other controllers. In the drivers of R5 there is no such place, by reading them.
+
+**Tested.** On the host with the real functions of `xhci.cpp`: a transfer that was finished before the cancel, a cancel from a callback, another endpoint, and a finish thread that is stuck. The first one fails on the old code.
 
 ## 2026-12-28 - Host tests - the tests side by side no longer hang
 

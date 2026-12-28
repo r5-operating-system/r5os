@@ -42,7 +42,8 @@ functions()
 }
 
 functions xhci_error_string xhci_error_status XHCI::_TakeTransfers \
-	XHCI::_EndTransfers XHCI::_FreeDescriptors XHCI::CancelQueuedTransfers \
+	XHCI::_EndTransfers XHCI::_FreeDescriptors XHCI::_WaitForFinished \
+	XHCI::CancelQueuedTransfers \
 	XHCI::_LinkDescriptorLocked XHCI::_LinkDescriptorForPipe \
 	XHCI::_UnlinkDescriptorForPipe XHCI::HandleTransferComplete \
 	XHCI::FinishTransfers
@@ -54,7 +55,7 @@ echo "-- a controller that does not answer"
 tr -d '\r' < "$sources/xhci.cpp" \
 	| grep -E '^static const (bigtime_t|int32) k(Command|Controller|Abort|Endpoint)' > "$out/constants.inc"
 functions xhci_error_string XHCI::_TakeTransfers XHCI::_EndTransfers \
-	XHCI::_FreeDescriptors XHCI::CancelQueuedTransfers \
+	XHCI::_FreeDescriptors XHCI::_WaitForFinished XHCI::CancelQueuedTransfers \
 	XHCI::_LinkDescriptorLocked XHCI::_LinkDescriptorForPipe \
 	XHCI::_UnlinkDescriptorForPipe XHCI::_WriteRingEntries \
 	XHCI::_RebuildRingLocked XHCI::_IsRingUnknown XHCI::_RingIfAllowed \

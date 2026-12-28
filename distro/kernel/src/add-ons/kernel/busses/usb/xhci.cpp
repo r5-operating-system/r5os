@@ -497,6 +497,13 @@ XHCI::XHCI(pci_info* info, pci_device_module_info* pci, pci_device* device,
 	// SPDX-SnippetEnd
 	B_INITIALIZE_SPINLOCK(&fSpinlock);
 	mutex_init(&fFinishedLock, "XHCI finished transfers");
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fFinishingPipe = NULL;
+	fTakenCount = 0;
+	fDoneCount = 0;
+	// SPDX-SnippetEnd
 	mutex_init(&fEventLock, "XHCI event handler");
 
 	if (BusManager::InitCheck() < B_OK) {
@@ -2951,6 +2958,44 @@ XHCI::SubmitNormalRequest(Transfer* transfer)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Returns when the callbacks of the transfers that the controller had finished
+	for \a pipe before this call are done. Whoever cancels may free what they
+	use. Must be called without a lock that such a callback needs. A callback
+	that cancels runs on the thread itself, and has nothing to wait for.
+*/
+void
+XHCI::_WaitForFinished(Pipe* pipe)
+{
+	if (find_thread(NULL) == fFinishThread)
+		return;
+
+	MutexLocker locker(fFinishedLock);
+	int64 last = fFinishingPipe == pipe ? fTakenCount : 0;
+	int64 number = fTakenCount;
+	for (xhci_td* td = fFinishedList.Head(); td != NULL;
+			td = fFinishedList.GetNext(td)) {
+		number++;
+		if (td->transfer != NULL && td->transfer->TransferPipe() == pipe)
+			last = number;
+	}
+
+	const bigtime_t end = system_time() + kControllerTimeout;
+	while (fDoneCount < last && !fStopThreads) {
+		locker.Unlock();
+		if (system_time() >= end) {
+			TRACE_ERROR("a callback does not end, pipe %p\n", pipe);
+			return;
+		}
+		snooze(1000);
+		locker.Lock();
+	}
+}
+// SPDX-SnippetEnd
+
+
 status_t
 XHCI::CancelQueuedTransfers(Pipe* pipe, bool force)
 {
@@ -3058,6 +3103,7 @@ XHCI::CancelQueuedTransfers(Pipe* pipe, bool force)
 	_EndTransfers(transfers, transfersCount, B_CANCELED, force);
 	_EndTransfers(lateTransfers, lateTransfersCount, B_CANCELED, force);
 	_FreeDescriptors(tdList, force);
+	_WaitForFinished(pipe);
 	// SPDX-SnippetEnd
 
 	return B_OK;
@@ -3128,6 +3174,11 @@ XHCI::CheckDebugTransfer(Transfer* transfer)
 
 		// We've found it!
 		fFinishedList.Remove(td);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		fDoneCount = ++fTakenCount;
+		// SPDX-SnippetEnd
 
 		bool directionIn = (transfer->TransferPipe()->Direction() != Pipe::Out);
 		status_t status = (td->trb_completion_code == COMP_SUCCESS
@@ -5503,7 +5554,6 @@ XHCI::HandleTransferComplete(xhci_trb* trb)
 			_ClearRingEntries(endpoint, td->ring_link, 1);
 			_ClearRingEntries(endpoint, td->ring_event_data, 1);
 			// SPDX-SnippetEnd
-			endpointLocker.Unlock();
 
 			td->trb_completion_code = completionCode;
 			td->td_transferred = transferred;
@@ -5514,6 +5564,12 @@ XHCI::HandleTransferComplete(xhci_trb* trb)
 				mutex_lock(&fFinishedLock);
 			fFinishedList.Add(td);
 			mutex_unlock(&fFinishedLock);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// Not before it is on that list, or a cancel would not see it.
+			endpointLocker.Unlock();
+			// SPDX-SnippetEnd
 
 			release_sem_etc(fFinishTransfersSem, 1, B_DO_NOT_RESCHEDULE);
 			TRACE("HandleTransferComplete td %p done\n", td);
@@ -6322,6 +6378,14 @@ XHCI::FinishTransfers()
 		TRACE("finishing transfers\n");
 		while (!fFinishedList.IsEmpty()) {
 			xhci_td* td = fFinishedList.RemoveHead();
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// for _WaitForFinished()
+			fTakenCount++;
+			fFinishingPipe = td->transfer != NULL
+				? td->transfer->TransferPipe() : NULL;
+			// SPDX-SnippetEnd
 			mutex_unlock(&fFinishedLock);
 
 			TRACE("finishing transfer td %p\n", td);
@@ -6331,6 +6395,11 @@ XHCI::FinishTransfers()
 				// No transfer? Quick way out.
 				FreeDescriptor(td);
 				mutex_lock(&fFinishedLock);
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				fDoneCount = fTakenCount;
+				// SPDX-SnippetEnd
 				continue;
 			}
 
@@ -6472,6 +6541,12 @@ XHCI::FinishTransfers()
 			}
 
 			mutex_lock(&fFinishedLock);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			fDoneCount = fTakenCount;
+			fFinishingPipe = NULL;
+			// SPDX-SnippetEnd
 		}
 		mutex_unlock(&fFinishedLock);
 	}
