@@ -857,9 +857,14 @@ CanvasCallbacks::SetClippingRects(size_t numRects, const clipping_rect rects[])
 // SPDX-License-Identifier: MIT
 	// Without a region there are no rects either; an empty region has a
 	// pointer to none, and then nothing may be drawn (#5950).
-	const bool clear = rects == NULL;
+	if (numRects == 0 && rects != NULL) {
+		BRegion nothing;
+		fCanvas->SetUserClipping(&nothing);
+		fCanvas->UpdateCurrentDrawingRegion();
+		return;
+	}
 // SPDX-SnippetEnd
-	if (clear)
+	if (numRects == 0)
 		fCanvas->SetUserClipping(NULL);
 	else {
 		// TODO: This might be too slow, we should copy the rects
