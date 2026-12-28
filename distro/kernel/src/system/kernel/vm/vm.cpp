@@ -5598,14 +5598,27 @@ fault_get_page(PageFaultContext& context)
 			status_t status = cache->Read(context.cacheOffset, &vec, 1,
 				B_PHYSICAL_IO_REQUEST, &bytesRead);
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			VMCache* readCache = NULL;
 			if (cache->type != CACHE_TYPE_VNODE) {
 				// The page could've been moved to another cache while
 				// we were reading it in. Re-acquire the page's cache.
-				cache->ReleaseRef();
+				// Our reference to the old one goes last: the page would be
+				// freed with the cache if it was the only one left.
+				readCache = cache;
 				cache = vm_cache_acquire_locked_page_cache(page, false);
+				if (cache == NULL) {
+					// The page is gone, together with where it was needed.
+					readCache->ReleaseRef();
+					context.restart = true;
+					return B_OK;
+				}
 			} else {
 				cache->Lock();
 			}
+			// SPDX-SnippetEnd
 			DEBUG_PAGE_ACCESS_START(page);
 
 			if (status < B_OK) {
@@ -5625,6 +5638,12 @@ fault_get_page(PageFaultContext& context)
 				}
 
 				cache->ReleaseRefAndUnlock();
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				if (readCache != NULL)
+					readCache->ReleaseRef();
+				// SPDX-SnippetEnd
 				return status;
 			}
 
@@ -5642,6 +5661,12 @@ fault_get_page(PageFaultContext& context)
 			// situation might have changed. So we need to restart the whole
 			// process.
 			cache->ReleaseRefAndUnlock();
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (readCache != NULL)
+				readCache->ReleaseRef();
+			// SPDX-SnippetEnd
 			context.restart = true;
 			return B_OK;
 		}

@@ -1506,10 +1506,14 @@ send_signal_to_thread_locked(Thread* thread, uint32 signalNumber,
 				update_thread_signals_flag(mainThread);
 
 				SpinLocker locker(mainThread->scheduler_lock);
-				if (mainThread->state == B_THREAD_SUSPENDED)
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				if (mainThread->IsSuspended())
 					scheduler_enqueue_in_run_queue(mainThread);
 				else
 					signal_interrupt_thread(mainThread, true, true);
+				// SPDX-SnippetEnd
 			}
 
 			// supposed to fall through
@@ -1520,10 +1524,14 @@ send_signal_to_thread_locked(Thread* thread, uint32 signalNumber,
 			thread->going_to_suspend = false;
 
 			SpinLocker locker(thread->scheduler_lock);
-			if (thread->state == B_THREAD_SUSPENDED)
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (thread->IsSuspended())
 				scheduler_enqueue_in_run_queue(thread);
 			else
 				signal_interrupt_thread(thread, true, true);
+			// SPDX-SnippetEnd
 
 			break;
 		}
@@ -1533,10 +1541,14 @@ send_signal_to_thread_locked(Thread* thread, uint32 signalNumber,
 			thread->going_to_suspend = false;
 
 			SpinLocker locker(thread->scheduler_lock);
-			if (thread->state == B_THREAD_SUSPENDED)
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (thread->IsSuspended())
 				scheduler_enqueue_in_run_queue(thread);
 			else
 				signal_interrupt_thread(thread, false, true);
+			// SPDX-SnippetEnd
 
 			break;
 		}
@@ -1546,8 +1558,12 @@ send_signal_to_thread_locked(Thread* thread, uint32 signalNumber,
 			thread->going_to_suspend = false;
 
 			SpinLocker locker(thread->scheduler_lock);
-			if (thread->state == B_THREAD_SUSPENDED)
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (thread->IsSuspended())
 				scheduler_enqueue_in_run_queue(thread);
+			// SPDX-SnippetEnd
 
 			atomic_or(&thread->flags, THREAD_FLAGS_DONT_RESTART_SYSCALL);
 			break;
@@ -1559,10 +1575,14 @@ send_signal_to_thread_locked(Thread* thread, uint32 signalNumber,
 			thread->going_to_suspend = false;
 
 			SpinLocker locker(thread->scheduler_lock);
-			if (thread->state == B_THREAD_SUSPENDED)
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (thread->IsSuspended())
 				scheduler_enqueue_in_run_queue(thread);
 			else if ((SIGNAL_TO_MASK(SIGCONT) & ~thread->sig_block_mask) != 0)
 				thread_interrupt(thread, false);
+			// SPDX-SnippetEnd
 
 			// remove any pending stop signals
 			thread->RemovePendingSignals(STOP_SIGNALS);
@@ -1759,10 +1779,14 @@ send_signal_to_team_locked(Team* team, uint32 signalNumber, Signal* signal,
 				mainThread->going_to_suspend = false;
 
 				SpinLocker locker(mainThread->scheduler_lock);
-				if (mainThread->state == B_THREAD_SUSPENDED)
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				if (mainThread->IsSuspended())
 					scheduler_enqueue_in_run_queue(mainThread);
 				else
 					signal_interrupt_thread(mainThread, true, true);
+				// SPDX-SnippetEnd
 			}
 			break;
 		}
@@ -1775,9 +1799,13 @@ send_signal_to_team_locked(Team* team, uint32 signalNumber, Signal* signal,
 				thread->going_to_suspend = false;
 
 				SpinLocker _(thread->scheduler_lock);
-				if (thread->state == B_THREAD_SUSPENDED) {
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				if (thread->IsSuspended()) {
 					scheduler_enqueue_in_run_queue(thread);
 				} else if ((SIGNAL_TO_MASK(SIGCONT) & ~thread->sig_block_mask)
+				// SPDX-SnippetEnd
 						!= 0) {
 					thread_interrupt(thread, false);
 				}

@@ -378,6 +378,14 @@ SystemTimeUserTimer::_HandleTimerLocked()
 		UpdatePeriodicStartTime();
 		ScheduleKernelTimer(system_time(), true);
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fInterval <= 0) {
+		// It is over, and has no time left: GetInfo() and Schedule().
+		fNextTime = B_INFINITE_TIMEOUT;
+	}
+	// SPDX-SnippetEnd
 }
 
 
