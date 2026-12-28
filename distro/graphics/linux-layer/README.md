@@ -67,7 +67,7 @@ The C files know nothing of Haiku. They call `lx_haiku_*()`, and only the four C
 
 - **An allocation does not wait for pages.** Haiku's call for a run of pages waits until there are enough. The layer wants to hear "no", because it then asks the drivers to give memory back. So it first asks whether the pages are there. If others take them in between, it still waits.
 - **Pages count as memory in use.** Without that Haiku promises programs memory that a card already has.
-- **Mapped pages get the type that was asked for.** Haiku refuses a list of loose pages with any type but the usual one, and air/OS then maps them with the usual one without saying so. A card would read old data. R5 reserves the addresses and puts the pages in itself, after it has emptied the processor's cache for them.
+- **Mapped pages get the type that was asked for.** Haiku refuses a list of loose pages with any type but the usual one, and air/OS then maps them with the usual one without saying so. A card would read old data. R5 changes the type afterwards with the kernel's own `vm_set_area_page_memory_type()`. That also changes the place where the kernel sees all memory, so no page has two types at once (`docs/KERNEL.md`), and puts it back when the mapping goes.
 - **A copy between two addresses of the kernel is refused** here too, and not only in the C files. In air/OS it is a plain copy.
 - **Trying a read/write lock for writing never waits.**
 
@@ -97,7 +97,9 @@ Only for x86_64, where the kernel sees all memory at one place. A card is looked
 
 The trees and tables do thousands of random steps next to a plain array that must give the same answers. With `LINUX_SRC=<Linux's source>` the script also builds two unchanged files of Linux 7.3 on the layer, both MIT. `drm_mm.c` gives out a card's addresses for Intel and AMD, and its answers are compared in the same way. `dma-resv.c` keeps the lock and the fences of a buffer; two made-up drivers share one on it. **Sharing a buffer is only tested with `LINUX_SRC`.** These files are not in this repository.
 
-`scripts/check-linux-layer-haiku.sh` compiles the layer with Haiku's compiler and headers and links it against the kernel, as an add-on. It stops at a call that the kernel does not have and at a name that both have. It runs nothing: **Haiku's side has not run yet**, not in QEMU and not on a card.
+`scripts/check-linux-layer-haiku.sh` compiles the layer with Haiku's compiler and headers and links it against the kernel, as an add-on. It stops at a call that the kernel does not have and at a name that both have. It also stops at a function that takes more than 1.5 KiB of the 16 KiB of stack that a thread of the kernel has.
+
+With `-o <folder>` it makes two more things: a driver with the same tests, and a program that starts them. They run in R5's own kernel, on Haiku's side of the layer. `kernel.cpp` counts what the layer takes and gives back, `run.cpp` is the program whose memory is read and that gets a signal, and `qemu_card.c` drives the `edu` card of QEMU: registers, 200 interrupts, and copies to and from memory of all three types. `scripts/linux-layer-root.sh` says how to start it in QEMU. **It has been built, but not run yet**, so Haiku's side has still run nowhere: not in QEMU and not on a card.
 
 ## Still to come
 
