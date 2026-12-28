@@ -1254,6 +1254,13 @@ Inode::_AddSmallData(Transaction& transaction, NodeGetter& nodeGetter,
 
 	// reject any requests that can't fit into the small_data section
 	uint32 nameLength = strlen(name);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// (each by itself first: the sum below has 32 bits only)
+	if (pos > (off_t)fVolume->InodeSize() || length > fVolume->InodeSize())
+		return B_DEVICE_FULL;
+	// SPDX-SnippetEnd
 	uint32 spaceNeeded = sizeof(small_data) + nameLength + 3 + pos + length + 1;
 	if (spaceNeeded > fVolume->InodeSize() - sizeof(bfs_inode))
 		return B_DEVICE_FULL;
@@ -1279,6 +1286,16 @@ Inode::_AddSmallData(Transaction& transaction, NodeGetter& nodeGetter,
 		small_data* last = item;
 		while (!last->IsLast(node))
 			last = last->Next();
+
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		// A write at the start replaces the attribute, others only change a
+		// part of it.
+		size_t newDataSize = pos + length;
+		if (pos > 0 && newDataSize < item->DataSize())
+			newDataSize = item->DataSize();
+		// SPDX-SnippetEnd
 
 		// try to change the attributes value
 		if (item->data_size > pos + length
@@ -1316,7 +1333,10 @@ Inode::_AddSmallData(Transaction& transaction, NodeGetter& nodeGetter,
 
 			// Normally, we can just overwrite the attribute data as the size
 			// is specified by the type and does not change that often
-			if (pos + length != item->DataSize()) {
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
+			if (newDataSize != item->DataSize()) {
 				// move the attributes after the current one
 				small_data* next = item->Next();
 				if (!next->IsLast(node)) {
@@ -1333,8 +1353,9 @@ Inode::_AddSmallData(Transaction& transaction, NodeGetter& nodeGetter,
 						- (uint8*)last);
 				}
 
-				item->data_size = HOST_ENDIAN_TO_BFS_INT16(pos + length);
+				item->data_size = HOST_ENDIAN_TO_BFS_INT16(newDataSize);
 			}
+			// SPDX-SnippetEnd
 
 			item->type = HOST_ENDIAN_TO_BFS_INT32(type);
 
@@ -1344,7 +1365,11 @@ Inode::_AddSmallData(Transaction& transaction, NodeGetter& nodeGetter,
 			}
 			if (user_memcpy(item->Data() + pos, data, length) < B_OK)
 				return B_BAD_ADDRESS;
-			item->Data()[pos + length] = '\0';
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
+			item->Data()[newDataSize] = '\0';
+			// SPDX-SnippetEnd
 
 			return B_OK;
 		}
@@ -1375,7 +1400,11 @@ Inode::_AddSmallData(Transaction& transaction, NodeGetter& nodeGetter,
 	memset(item, 0, spaceNeeded);
 	item->type = HOST_ENDIAN_TO_BFS_INT32(type);
 	item->name_size = HOST_ENDIAN_TO_BFS_INT16(nameLength);
-	item->data_size = HOST_ENDIAN_TO_BFS_INT16(length);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	item->data_size = HOST_ENDIAN_TO_BFS_INT16(pos + length);
+	// SPDX-SnippetEnd
 	strcpy(item->Name(), name);
 	if (user_memcpy(item->Data() + pos, data, length) < B_OK)
 		return B_BAD_ADDRESS;
@@ -1699,7 +1728,14 @@ Inode::WriteAttribute(Transaction& transaction, const char* name, int32 type,
 
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
 	// SPDX-License-Identifier: MIT
+	// A write at the start replaces the attribute, others only change a part of
+	// it, and what is there already has to stay.
+	const bool replace = pos == 0;
+	bool wasMoved = false;
+		// whether it got its file just now, with what it had in the inode
+
 	const status_t attributeStatus = GetAttribute(name, &attribute);
 	if (attributeStatus == B_IO_ERROR || r5_error_passes(attributeStatus)) {
 		// There may be one, and then the attribute would be there twice.
@@ -1714,11 +1750,24 @@ Inode::WriteAttribute(Transaction& transaction, const char* name, int32 type,
 		if (status != B_OK)
 			RETURN_ERROR(status);
 
+		uint8* keptData = NULL;
+		size_t keptLength = 0;
+
 		recursive_lock_lock(&fSmallDataLock);
 
 		small_data* smallData = FindSmallData(node.Node(), name);
 		if (smallData != NULL) {
 			oldLength = smallData->DataSize();
+			if (!replace && oldLength > 0) {
+				// needed if it gets a file below
+				keptLength = oldLength;
+				keptData = (uint8*)malloc(keptLength);
+				if (keptData == NULL) {
+					recursive_lock_unlock(&fSmallDataLock);
+					return B_NO_MEMORY;
+				}
+				memcpy(keptData, smallData->Data(), keptLength);
+			}
 			if (oldLength > 0) {
 				if (oldLength > MAX_INDEX_KEY_LENGTH)
 					oldLength = MAX_INDEX_KEY_LENGTH;
@@ -1728,6 +1777,8 @@ Inode::WriteAttribute(Transaction& transaction, const char* name, int32 type,
 			created = true;
 
 		recursive_lock_unlock(&fSmallDataLock);
+
+		MemoryDeleter keptDataDeleter(keptData);
 
 		// if the attribute doesn't exist yet (as a file), try to put it in the
 		// small_data section first - if that fails (due to insufficent space),
@@ -1747,7 +1798,17 @@ Inode::WriteAttribute(Transaction& transaction, const char* name, int32 type,
 			if (status != B_OK)
 				RETURN_ERROR(status);
 
-			created = true;
+			if (keptLength > 0) {
+				size_t length = keptLength;
+				status = attribute->WriteAt(transaction, 0, keptData, &length);
+				if (status == B_OK && length < keptLength)
+					status = B_IO_ERROR;
+				if (status != B_OK) {
+					ReleaseAttribute(attribute);
+					RETURN_ERROR(status);
+				}
+				wasMoved = true;
+			}
 		} else if (status == B_OK) {
 			// Update status time on attribute write
 			Node().status_change_time = HOST_ENDIAN_TO_BFS_INT64(
@@ -1761,7 +1822,14 @@ Inode::WriteAttribute(Transaction& transaction, const char* name, int32 type,
 	if (attribute != NULL) {
 		WriteLocker writeLocker(attribute->fLock);
 
-		if (hasIndex || fVolume->CheckForLiveQuery(name)) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// An attribute that was moved here has its old data already. Reading it
+		// could wait for a page that the page writer has, which waits for this
+		// inode, and this transaction holds that.
+		if (!wasMoved
+			&& (hasIndex || fVolume->CheckForLiveQuery(name))) {
 			// Save the old attribute data (if this fails, oldLength will
 			// reflect it)
 			while (attribute->Size() > 0) {
@@ -1769,9 +1837,6 @@ Inode::WriteAttribute(Transaction& transaction, const char* name, int32 type,
 				writeLocker.Unlock();
 
 				oldLength = MAX_INDEX_KEY_LENGTH;
-				// SPDX-SnippetBegin
-				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-				// SPDX-License-Identifier: MIT
 				const status_t readStatus = attribute->ReadAt(0, oldBuffer,
 					&oldLength);
 				if (readStatus != B_OK) {
@@ -1780,7 +1845,6 @@ Inode::WriteAttribute(Transaction& transaction, const char* name, int32 type,
 					return readStatus;
 				}
 				oldData = oldBuffer;
-				// SPDX-SnippetEnd
 
 				writeLocker.Lock();
 
@@ -1791,6 +1855,7 @@ Inode::WriteAttribute(Transaction& transaction, const char* name, int32 type,
 				oldLength = 0;
 			}
 		}
+		// SPDX-SnippetEnd
 
 		// check if the data fits into the small_data section again
 		NodeGetter node(fVolume);
@@ -1806,8 +1871,15 @@ Inode::WriteAttribute(Transaction& transaction, const char* name, int32 type,
 		}
 		// SPDX-SnippetEnd
 
-		status = _AddSmallData(transaction, node, name, type, pos, buffer,
-			*_length);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		status = B_DEVICE_FULL;
+		if (replace) {
+			status = _AddSmallData(transaction, node, name, type, pos, buffer,
+				*_length);
+		}
+		// SPDX-SnippetEnd
 
 		if (status == B_OK) {
 			// it does - remove its file
@@ -1842,9 +1914,11 @@ Inode::WriteAttribute(Transaction& transaction, const char* name, int32 type,
 	//	must be copied to the start of the new one for a comparison)
 	if (status == B_OK && pos == 0) {
 		// Index only the first MAX_INDEX_KEY_LENGTH bytes
-		uint16 length = *_length;
-		if (length > MAX_INDEX_KEY_LENGTH)
-			length = MAX_INDEX_KEY_LENGTH;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		const uint16 length = min_c(*_length, (size_t)MAX_INDEX_KEY_LENGTH);
+		// SPDX-SnippetEnd
 
 		uint8 indexBuffer[MAX_INDEX_KEY_LENGTH];
 		// _AddSmallData() already read the buffer
@@ -3805,6 +3879,9 @@ Inode::SetFileSize(Transaction& transaction, off_t size)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	// The number of its blocks is rounded up below.
+	if (size > INT64_MAX - (off_t)fVolume->BlockSize())
+		return B_FILE_TOO_LARGE;
 	// It has its target where a file has its data stream, so what looks like
 	// block runs and a size is text.
 	if (IsSymLink() && (Flags() & INODE_LONG_SYMLINK) == 0)
