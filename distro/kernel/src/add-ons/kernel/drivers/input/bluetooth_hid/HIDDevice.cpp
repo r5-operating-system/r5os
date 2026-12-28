@@ -150,14 +150,25 @@ HIDDevice::Open(ProtocolHandler* handler, uint32 flags)
 status_t
 HIDDevice::Close(ProtocolHandler* handler)
 {
-	atomic_add(&fOpenCount, -1);
-
-	// Wake the readers, like usb_hid cancelling its transfer; the handlers
-	// decide whether to retry or to close.
-	MutexLocker locker(fLock);
-	fTransferScheduled = false;
-	fParser.SetReport(B_CANCELED, NULL, 0);
+	// Only for the last one, as in usb_hid: another reader can have been told
+	// about a report that it did not read yet (#6237). Who opens the device at
+	// this moment is woken, and asks for its report again.
+	if (atomic_add(&fOpenCount, -1) == 1) {
+		MutexLocker locker(fLock);
+		fTransferScheduled = false;
+		fParser.SetReport(B_CANCELED, NULL, 0);
+	}
 	return B_OK;
+}
+
+
+/*!	Lets the listeners look whether they were closed. The last report stays. */
+void
+HIDDevice::WakeListeners()
+{
+	const uint8 count = fParser.CountReports(HID_REPORT_TYPE_INPUT);
+	for (uint8 i = 0; i < count; i++)
+		fParser.ReportAt(HID_REPORT_TYPE_INPUT, i)->WakeListeners();
 }
 
 
@@ -173,7 +184,7 @@ HIDDevice::Removed()
 
 
 status_t
-HIDDevice::MaybeScheduleTransfer(HIDReport*)
+HIDDevice::MaybeScheduleTransfer(HIDReport*, int32*, int32, int32)
 {
 	MutexLocker locker(fLock);
 	if (fRemoved)
