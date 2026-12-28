@@ -122,6 +122,12 @@ Location: `distro/desktop/src/servers/registrar` (`TRoster.cpp`, `TRoster.h`) an
 
 The files stay Haiku's, MIT, copyright the authors named in each file. Ported from RenkuOS (RenkuOS/Source, MIT) commit `602a10be67`, copyright 2026 Ian Dumych. The test is new in that commit and keeps its header, MIT. The other lines are in SPDX snippets with that copyright, MIT.
 
+### Damaged data and failed disk requests, from RenkuOS
+
+Location: `distro/desktop/src/kits/support/ByteOrder.cpp`; `distro/rest/src/kits/app/MessageAdapter.cpp`; `distro/kernel/src/system/kernel/device_manager/` (`IOSchedulerSimple.cpp`, `IOSchedulerSimple.h`); `scripts/message-host/message_adapter_test.cpp`.
+
+The files stay Haiku's, MIT, copyright the authors named in each file. Ported from RenkuOS (RenkuOS/Source, MIT), copyright 2026 Ian Dumych (idumych), marked `2026 idumych` in SPDX snippets: `1ec0488e86` (`swap_data()` swaps whole values only), `fab766631d` (a damaged message in an old format is left empty), and the draft pull request #2178, which was closed and not merged there (a disk request that cannot be carried out fails). The test has the cases of the tests in the first two.
+
 ### USB, input and Bluetooth fixes from air/OS
 
 Location: `distro/kernel/src/add-ons/kernel/bus_managers/usb/Hub.cpp` and `usb_private.h`, `distro/rest/src/add-ons/kernel/bus_managers/usb/usbspec_private.h`; `distro/rest/src/add-ons/kernel/drivers/input/hid_shared/` (`HIDCollection.cpp`, `HIDParser.cpp`, `HIDParser.h`, `HIDReport.cpp`, `HIDReport.h`, `HIDReportItem.cpp`); `distro/kernel/src/add-ons/kernel/drivers/input/usb_hid/HIDDevice.cpp`; `distro/kernel/src/add-ons/kernel/drivers/network/ether/usb_ecm/ECMDevice.cpp` and `distro/rest/.../usb_ecm/ECMDevice.h`; `distro/media/src/add-ons/kernel/drivers/audio/usb/AudioControlInterface.cpp` and `.h`; `distro/kernel/src/add-ons/kernel/network/protocols/bluetooth/l2cap/L2capEndpoint.cpp`; `distro/rest/src/add-ons/kernel/drivers/bluetooth/h2/h2generic/snet_buffer.cpp`; `distro/bluetooth/server/HCITransportAccessor.cpp`.
@@ -382,6 +388,7 @@ The files are Haiku's (MIT, and NewOS where the file says so), the FreeBSD msdos
 - write_overlay: `3a70ae73`, `7370643c`, `578e05e4`, `4a2d4590`, `6e0ef5aa`, `d8b2337d`, `99239866`, `69d33fc6`, `392c68fa`, `8ffd3262`, `961d4002`, `972498ff`, `87332384`. The file is air/OS's as of `87332384`; its added lines were put in Haiku's pointer style for R5's style check.
 - BFS, journal, block cache, FAT, GPT, vfs: `993fd54`, `82f2306`, `a9d9b25` (not its ISO9660 part: R5 has those checks from RenkuOS `c9d97b1520`), `aa04414`, `27e3f6a`, `cff4bc8`, `c594dc6`, `909f62e`, `1ec2a36`, `36b09c0`, `eff77cb`.
 - packagefs and ramfs queries: `2711eb8`, `11316e5`, `2ad3e27`, `8d1ca6e`.
+- BFS attributes written in pieces: `73e2afb`. R5 has a test of its own for it.
 - I/O scheduler: `75517b5`, `419f9a7`, `a81afd5`.
 - disk images: `1d1d536`.
 - USB disk: `35b3615`, `dc5e9be`, `9b16cc6`.
