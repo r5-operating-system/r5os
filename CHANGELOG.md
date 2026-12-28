@@ -18,7 +18,15 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **What changed.** `TExpandoMenuBar` leaves out a program that has an item already, and frees what came with the message.
 
-**Tested.** Not yet in R5. The fault was made in QEMU, build 115: change the mode and start Patience at once, ten times.
+**Tested.** In QEMU, test image b117: the same ten changes of the mode with a start of Patience at once. The Deskbar never listed a program twice; build 115 did.
+
+## 2026-12-28 - Media: nothing of the last page stays beside the level meters
+
+**Problem ([#6352](https://github.com/r5-operating-system/r5os/issues/6352)).** In Media, bits of the page Audio Devices stayed on the screen beside the meters of the Mixer, between the numbers of the scale. `PeakView` has a transparent background and did not fill the part with the numbers.
+
+**What changed.** `PeakView::Draw()` fills everything around the bars first. Its background follows the theme while the window is open.
+
+**Tested.** In QEMU without a GPU, test image b117: from Audio Devices to the Mixer and back, in light and dark, and the page Sound of Settings. Nothing of the last page stays beside the meters.
 
 ## 2026-12-28 - Appsolutely: TowerUp 1.7
 
