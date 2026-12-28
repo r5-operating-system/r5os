@@ -61,7 +61,7 @@ New are, among others, the decoders for VVC, APV, ProRes RAW and RV60.
 
 `AVCodecEncoder` gets the samples of all channels next to each other, as the Media Kit has them. AAC and AC-3 want each channel by itself, so it converts them with libswresample; the type of the samples stays the same. When a track is made, `AVFormatWriter` opens an encoder for a moment to read the setup data that FLAC and AAC have in the header of the file.
 
-The last samples that do not fill a packet are lost, about a tenth of a second at most at 44.1 kHz ([#6276](https://github.com/r5-operating-system/r5os/issues/6276)).
+`Encoder::Flush()` writes what the codec still holds. `BMediaTrack::Flush()` and `BMediaFile::CloseFile()` call it. A packet can have two times, one for decoding and one for showing; `AVCodecEncoder` gives both to `AVFormatWriter` in `media_encode_info::file_format_data` (`packet_times` in `AVCodecEncoder.h`). `scripts/test-media-encoder.sh` tests saving and reading on the host.
 
 ## Security updates
 
