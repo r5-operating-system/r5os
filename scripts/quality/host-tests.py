@@ -1291,6 +1291,92 @@ def run_bfs_attribute_search(binary: pathlib.Path, work: pathlib.Path,
         result.passed.append(f"bfs: {name}")
 
 
+def run_bfs_attribute_index_errors(binary: pathlib.Path, work: pathlib.Path,
+        env: dict, result: Result) -> None:
+    """The index of an attribute that has a file of its own (#6360): after an
+    index that refused a new value, and after an old BFS that did not tell the
+    index about it."""
+    def finish(name: str, problems: list[str], where: str) -> None:
+        if problems:
+            print("   " + "\n   ".join(problems))
+            result.fail(f"bfs: {name}: " + "; ".join(problems[:8]), where)
+        else:
+            result.passed.append(f"bfs: {name}")
+
+    # These fill the inode, so that a short attribute gets a file, too.
+    def fill(path: str) -> list:
+        return [(f"r5write {path} R5:fill{size} f 0 {size} all 0", False)
+            for size in (1700, 40, 30, 20, 10, 5, 2, 1)]
+
+    name = "an index refuses the new value of an attribute"
+    print(f"== bfs: {name}")
+    image = "attribute-index.img"
+    shutil.copy2(work / "volume.img", work / image)
+    kept = work / "attribute-index.bin"
+    problems: list[str] = []
+    for pos, length in ((0, 8), (4, 4), (2, 1)):
+        path = f"/myfs/refused{pos}"
+        kept.unlink(missing_ok=True)
+        commands = ([("mkindex -t int64 R5:number", False)] if pos == 0
+            else []) + fill(path)
+        more, output = fssh_session(binary, work, env, f"refused-{pos}",
+            commands + [(f"r5write {path} R5:number a 0 8 all 0", False),
+            ("sync", False), ("r5fail insert 1", False),
+            (f"r5write {path} R5:number b {pos} {length} all 0", True),
+            ("r5fail used", False),
+            (f"r5read {path} R5:number {kept.name}", False),
+            ("checkfs", False), ("quit", False)], image)
+        problems += more + checkfs_damage(output, 1)
+        if not kept.exists() or kept.read_bytes() != b"a" * 8:
+            problems.append(f"at {pos}: the attribute is "
+                f"{kept.read_bytes() if kept.exists() else None}")
+    finish(name, problems, "look at the end of Inode::WriteAttribute() in "
+        "bfs/Inode.cpp; the logs start with refused")
+
+    name = "checkfs replaces an old value in an index"
+    print(f"== bfs: {name}")
+    shutil.copy2(work / "volume.img", work / image)
+    paths = [f"/myfs/old{number}" for number in range(3)]
+    problems, output = fssh_session(binary, work, env, "old-value-prepare",
+        [("mkindex -t string R5:searched", False)]
+        + [(f"r5write {path} R5:searched {letter} 0 9000 all 0", False)
+            for path, letter in zip(paths, "qrs")]
+        + [("sync", False), ("quit", False)], image)
+    # The data of the first two changes on the disk, the index does not.
+    data = (work / image).read_bytes()
+    for old, new in ((b"q", b"y"), (b"r", b"z")):
+        at = [at for at in range(0, len(data), 2048)
+            if data[at:at + 2048] == old * 2048]
+        if len(at) != 4:
+            problems.append(f"{len(at)} full blocks with {old!r}, not 4")
+            continue
+        data = data[:at[0]] + new * 4 + data[at[0] + 4:]
+    (work / image).write_bytes(data)
+    statuses: dict = {}
+    more, output = fssh_session(binary, work, env, "old-value-repair",
+        [("checkfs", None), ("quit", False)], image, statuses)
+    problems += more
+    if "2 entries have an old value of the attribute" not in output:
+        problems.append("the first check does not name them")
+    asks = [("checkfs", False)]
+    values = ("yyyyq", "qqqqq", "zzzzr", "rrrrr", "sssss")
+    for value in values:
+        asks += [(f"r5say case {value}.", False),
+            (f"query R5:searched=={value}*", False)]
+    more, output = fssh_session(binary, work, env, "old-value-after",
+        asks + [("r5say case end.", False), ("quit", False)], image)
+    problems += more + checkfs_damage(output, 1)
+    if "old value" in output:
+        problems.append("the second check still finds old values")
+    for value, path in zip(values, (paths[0], None, paths[1], None, paths[2])):
+        answer = output.partition(f"case {value}.\n")[2].partition("case ")[0]
+        files = re.findall(r"^\s*(/myfs/\S+)\s*$", answer, re.M)
+        if files != ([path] if path else []):
+            problems.append(f"{value}* finds {files}")
+    finish(name, problems, "look at CheckVisitor::_ReplaceChangedEntries(); the "
+        "logs start with old-value")
+
+
 def run_bfs_short_writes(binary: pathlib.Path, work: pathlib.Path,
         env: dict, result: Result) -> None:
     """A write that stops early keeps what the file had, and nothing more: no
@@ -2317,7 +2403,7 @@ def bfs_parts(binary: pathlib.Path, build: pathlib.Path, cc: str, cxx: str,
     parts += [(test.__name__, functools.partial(test, binary)) for test in (
         run_bfs_repairs, run_bfs_write_faults, run_bfs_removed_inodes,
         run_bfs_short_writes, run_bfs_attribute_pieces,
-        run_bfs_attribute_search,
+        run_bfs_attribute_search, run_bfs_attribute_index_errors,
         run_bfs_cut_and_stopped, run_bfs_no_memory,
         run_bfs_two_conditions, run_bfs_two_names, run_bfs_no_block,
         run_bfs_links, run_bfs_reserved_blocks, run_bfs_index_taken_back,
