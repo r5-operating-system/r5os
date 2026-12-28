@@ -14,6 +14,7 @@ from __future__ import annotations
 import concurrent.futures
 import errno
 import functools
+import multiprocessing
 import os
 import pathlib
 import re
@@ -703,6 +704,7 @@ def debugfs(image: pathlib.Path, requests: list[str], write: bool = False,
 
 
 @functools.cache
+@functools.lru_cache(None)
 def crc32c_table() -> list[int]:
     table = []
     for value in range(256):
@@ -1576,6 +1578,11 @@ def run_case(binary: pathlib.Path, work: pathlib.Path, env: dict, volume: str,
     return problems
 
 
+def run_one(binary: pathlib.Path, work: pathlib.Path, env: dict,
+        case: tuple[str, str]) -> list[str]:
+    return run_case(binary, work, env, *case)
+
+
 def run(binary: pathlib.Path, work: pathlib.Path, env: dict,
         workers: int) -> tuple[int, list[str]]:
     """Returns (cases run, problems)."""
@@ -1585,14 +1592,16 @@ def run(binary: pathlib.Path, work: pathlib.Path, env: dict,
     make_files(work / "base")
     (work / "large").write_text(LARGE)
     (work / "long").write_text(LONG)
-    workers = min(workers, 8)
-    with concurrent.futures.ThreadPoolExecutor(workers) as pool:
+    with concurrent.futures.ThreadPoolExecutor(min(workers, 8)) as pool:
         list(pool.map(lambda volume: make_volume(work, volume),
             VOLUMES | LARGE_VOLUMES))
-        cases = [(volume, name) for name in CASES
-            for volume in ONLY_ON.get(name, VOLUMES)]
-        results = pool.map(lambda case: run_case(binary, work, env, *case),
-            cases)
+    cases = [(volume, name) for name in CASES
+        for volume in ONLY_ON.get(name, VOLUMES)]
+    crc32c_table()
+    # Processes: threads wait for each other in the checksums made here.
+    with concurrent.futures.ProcessPoolExecutor(workers,
+            multiprocessing.get_context("fork")) as pool:
+        results = pool.map(functools.partial(run_one, binary, work, env), cases)
         problems = [f"{name} on {volume}: " + "; ".join(found)
             for (volume, name), found in zip(cases, results) if found]
     return len(cases), problems

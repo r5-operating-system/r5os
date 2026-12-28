@@ -26,6 +26,38 @@
 #define B_DEVICE_OP_CODES_END	9999
 #define B_GET_DEVICE_NAME	1
 
+#define B_TIMED_OUT			ETIMEDOUT
+#define B_COUNT_OF(array)	(sizeof(array) / sizeof(array[0]))
+
+// (the numbers do not matter here)
+enum {
+	B_CAPS_LOCK_KEY = 1000,
+	B_SCROLL_KEY,
+	B_PAUSE_KEY,
+	B_NUMPAD_EQUAL_KEY
+};
+
+
+static inline int32
+atomic_or(int32* value, int32 bits)
+{
+	return __atomic_fetch_or(value, bits, __ATOMIC_SEQ_CST);
+}
+
+
+static inline int32
+atomic_and(int32* value, int32 bits)
+{
+	return __atomic_fetch_and(value, bits, __ATOMIC_SEQ_CST);
+}
+
+
+static inline bool
+debug_emergency_key_pressed(char)
+{
+	return false;
+}
+
 
 inline status_t
 user_memcpy(void* to, const void* from, size_t size)

@@ -1149,20 +1149,12 @@ TESTS = (("changes go on", changes), ("each change", first),
     ("the blocks of a file", shared))
 
 
-def run(host, binary: pathlib.Path, work: pathlib.Path, env: dict,
-        result) -> None:
-    work = work / "damaged-index"
-    host.clean(work)
-    work.mkdir()
-    volume = Volume(host, binary, work, env, 2048)
-    for name, test in TESTS:
-        name = f"a damaged index, {name}"
-        print(f"== bfs: {name}")
-        problems = volume.problems + test(volume)
-        if problems:
-            print("   " + "\n   ".join(problems))
-            result.fail(f"bfs: {name}: " + "; ".join(problems[:8]),
-                "look at Index::Update() in bfs; the logs are in "
-                "generated/quality/bfs/run/damaged-index")
-        else:
-            result.passed.append(f"bfs: {name}")
+def parts(host, binary: pathlib.Path) -> list:
+    def one(test):
+        def run(work: pathlib.Path, env: dict) -> list[str]:
+            volume = Volume(host, binary, work, env, 2048)
+            return volume.problems + test(volume)
+        return run
+    return [host.check(f"bfs: a damaged index, {name}", one(test),
+            "look at Index::Update() in bfs")
+        for name, test in TESTS]
