@@ -2299,9 +2299,11 @@ dosfs_rename(fs_volume* volume, fs_vnode* fromDir, const char* fromName, fs_vnod
 	}
 
 	bool shortNameOnly = false;
+	bool newEntryWritten = false;
 	status = uniqdosname(toDirFatNode, toBsdName.Data(), toShortName);
-	if (status == 0 && !is_shortname_legal(toShortName))
+	if (status == 0 && !caseChange && !is_shortname_legal(toShortName))
 		status = EPERM;
+			// if only the case changes, the file has such a name already
 	if (status == 0) {
 		memcpy(fromFatNode->de_Name, toShortName, SHORTNAME_LENGTH);
 		fromFatNode->de_LowerCase = 0;
@@ -2318,8 +2320,11 @@ dosfs_rename(fs_volume* volume, fs_vnode* fromDir, const char* fromName, fs_vnod
 			toDirOffset = toDirFatNode->de_fndoffset;
 			// the FAT will be updated if the directory needs to be extended to hold another dirent
 			WriteLocker fatLocker(fatVolume->pm_fatlock.haikuRW);
+			const bool soundBefore = bsdVolume->mnt_integrity_error == 0;
 			status = createde(fromFatNode, toDirFatNode, NULL, toBsdName.Data());
-			if (status != 0 && replaced && bsdVolume->mnt_integrity_error == 0) {
+			// createde() reports damage only once it has begun to write
+			newEntryWritten = status != 0 && soundBefore && bsdVolume->mnt_integrity_error != 0;
+			if (status != 0 && replaced && !newEntryWritten) {
 				// The folder cannot grow, and the file that was replaced is gone already. Its
 				// place has room for the short name.
 				toDirOffset = oldDirOffset;
@@ -2335,7 +2340,7 @@ dosfs_rename(fs_volume* volume, fs_vnode* fromDir, const char* fromName, fs_vnod
 		}
 	}
 	if (status != 0) {
-		if (caseChange && bsdVolume->mnt_integrity_error == 0) {
+		if (caseChange && !newEntryWritten) {
 			// Put the old entry back in its place, with only its short name. The slots of the long
 			// name are free, but the name itself was not kept.
 			memcpy(fromFatNode->de_Name, oldEntry.deName, SHORTNAME_LENGTH);
