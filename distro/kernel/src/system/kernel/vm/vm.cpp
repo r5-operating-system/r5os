@@ -7540,7 +7540,6 @@ unlock_memory_etc(team_id team, void* address, size_t numBytes, uint32 flags)
 				// is in the cache still.
 				page = lookup_wired_cache_page(area, nextAddress);
 			}
-			// SPDX-SnippetEnd
 			if (page != NULL) {
 				decrement_page_wired_count(page);
 			} else {
@@ -7550,6 +7549,7 @@ unlock_memory_etc(team_id team, void* address, size_t numBytes, uint32 flags)
 				error = B_BAD_VALUE;
 				break;
 			}
+			// SPDX-SnippetEnd
 
 			if (writable && (flags & B_DMA_IO) != 0) {
 				// DMA writes to physical memory likely won't have marked
