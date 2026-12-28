@@ -26,6 +26,11 @@ extern "C" {
 
 #include "EncoderTable.h"
 #include "gfx_util.h"
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+#include "VideoColors.h"
+// SPDX-SnippetEnd
 
 
 #undef TRACE
@@ -635,6 +640,24 @@ AVCodecEncoder::_Setup()
 			fCodecContext->height, pixFmt,
 			fCodecContext->width, fCodecContext->height,
 			fCodecContext->pix_fmt, SWS_FAST_BILINEAR, NULL, NULL, NULL);
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// The colors a player expects for this size, and named in the file
+		// when its format can. A JPEG picture is always BT.601.
+		const AVPixFmtDescriptor* target
+			= av_pix_fmt_desc_get(fCodecContext->pix_fmt);
+		if (fSwsContext != NULL && target != NULL
+			&& (target->flags & AV_PIX_FMT_FLAG_RGB) == 0
+			&& target->nb_components >= 3) {
+			fCodecContext->colorspace = video_color_matrix(
+				fCodecContext->codec_id == AV_CODEC_ID_MJPEG
+					? AVCOL_SPC_BT470BG : AVCOL_SPC_UNSPECIFIED,
+				fCodecContext->width, fCodecContext->height);
+			set_video_colors(fSwsContext, fCodecContext->colorspace,
+				AVCOL_RANGE_UNSPECIFIED);
+		}
+// SPDX-SnippetEnd
 
 	} else if (fInputFormat.type == B_MEDIA_RAW_AUDIO) {
 		TRACE("  B_MEDIA_RAW_AUDIO\n");
@@ -803,6 +826,11 @@ AVCodecEncoder::_OpenCodecIfNeeded()
 	fFrame->format = fCodecContext->pix_fmt;
 	fFrame->width = fCodecContext->width;
 	fFrame->height = fCodecContext->height;
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	fFrame->colorspace = fCodecContext->colorspace;
+// SPDX-SnippetEnd
 	av_frame_get_buffer(fFrame, 0);
 
 	// Open the codec

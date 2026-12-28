@@ -8,7 +8,8 @@
 
 		r5fail insert <count> [<skip>]
 			<skip> numbers go into an index, and the next <count> are refused with
-			B_NO_MEMORY, after the old number was removed
+			B_NO_MEMORY, after the old number was removed; "insert32" does that
+			with numbers of 32 bits, the others with those of 64 bits
 		r5fail start <skip>
 		r5fail done <skip>
 			<skip> transactions start (or end) as usual, the next one fails
@@ -49,6 +50,7 @@
 
 
 static int sFailInserts = 0;
+static uint16_t sFailKeyLength = sizeof(int64_t);
 static int sSkipInserts = 0;
 static int sRefusedInserts = 0;
 static int sFailStart = -1;
@@ -68,7 +70,7 @@ extern "C" fssh_status_t
 __wrap__ZN9BPlusTree6InsertER11TransactionPKhtl(void* tree, void* transaction,
 	const uint8_t* key, uint16_t keyLength, long value)
 {
-	if (sFailInserts > 0 && keyLength == sizeof(int64_t)) {
+	if (sFailInserts > 0 && keyLength == sFailKeyLength) {
 		if (sSkipInserts > 0)
 			sSkipInserts--;
 		else {
@@ -200,7 +202,10 @@ command_remove_index(int argc, const char* const* argv)
 static fssh_status_t
 command_fail(int argc, const char* const* argv)
 {
-	if (argc >= 3 && strcmp(argv[1], "insert") == 0) {
+	if (argc >= 3 && (strcmp(argv[1], "insert") == 0
+			|| strcmp(argv[1], "insert32") == 0)) {
+		sFailKeyLength = strcmp(argv[1], "insert") == 0
+			? sizeof(int64_t) : sizeof(int32_t);
 		sFailInserts = atoi(argv[2]);
 		sSkipInserts = argc > 3 ? atoi(argv[3]) : 0;
 		sRefusedInserts = 0;

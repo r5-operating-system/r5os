@@ -1224,6 +1224,26 @@ IORequest::SetTransferredBytes(bool partialTransfer,
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Ends the request where it is: what it has not advanced over yet is not
+	transferred. It fails with \a status, unless it failed already. The
+	operations that still run finish it; without any it is finished, and the
+	caller has to call NotifyFinished().
+*/
+void
+IORequest::Abort(status_t status)
+{
+	MutexLocker _(fLock);
+
+	fPartialTransfer = true;
+	if (fStatus == 1)
+		fStatus = status < B_OK ? status : B_ERROR;
+}
+// SPDX-SnippetEnd
+
+
 void
 IORequest::SetSuppressChildNotifications(bool suppress)
 {
