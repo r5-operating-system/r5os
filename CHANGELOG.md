@@ -12,6 +12,25 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-28 - BFS - an index keeps the value that an attribute has (#6360)
+
+**Problem ([#6360](https://github.com/r5-operating-system/r5os/issues/6360)).** Found by the review of #6340. An index could have another value than the attribute itself, and stay that way:
+
+- A write changed the data of an attribute that has a file of its own, and then the index refused the new value, for example without memory. BFS takes the transaction back, but the data is not in it. The new data stayed, and the index had the old value.
+- On a volume of an older build, a write behind the start of an attribute did not change the index. `checkfs` saw that and called it valid, and a later write added a second entry for the same file.
+- A number that was made longer lost its entry in the index with the next small change.
+
+**What changed.**
+
+- `Inode::WriteAttribute()` puts the first bytes back when the write ends with an error. The attribute is locked for the transaction after the index now, not before it.
+- `checkfs` compares every entry of an attribute's index with the attribute. With repair it puts the right value in the place of the old one, both in one transaction, after the block bitmap is right. It says how many it found. At most 4096 for each index in one run; it says when there are more.
+- An attribute that is not in the index at all is still no damage: an index only gets what is written after it was made.
+- A longer number stays in the index with its first bytes, which is what `checkfs` and the resize expect.
+
+**Limits.** The bytes behind the first 255 are not put back after an error. When the disk fails, putting back can fail too; the syslog says so then.
+
+**Tested.** On the build computer: "an index refuses the new value of an attribute", "checkfs replaces an old value in an index" and a longer number in "searches after a part of an attribute was written". The first and the last fail without the repair. Not yet in R5.
+
 ## 2026-12-28 - BFS: a search finds an attribute that was changed halfway
 
 **Problem.** BFS changed the index of an attribute only for a write at its start. After a write from a later position the index kept the old value, so a search found the file by what it had before and not by what it has now ([#6340](https://github.com/r5-operating-system/r5os/issues/6340)). The same happened when the start of a long attribute was written and the rest stayed. Haiku has this fault too.

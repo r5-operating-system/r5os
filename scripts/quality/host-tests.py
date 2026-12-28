@@ -1266,6 +1266,14 @@ def run_bfs_attribute_search(binary: pathlib.Path, work: pathlib.Path,
     questions += [("the type stays", path,
         f'((name=="typed")&&(R5:typed=="{value}"))', found)
         for value, found in (("aaba", True), ("aaaa", False))]
+    # A number that was made longer is in the index with its first bytes.
+    path = "/myfs/number"
+    commands += [("mkindex -t int32 R5:longer", False)]
+    commands += [(f"r5write {path} R5:longer {letter} {pos} {length} all 0",
+        False) for letter, pos, length in (("a", 0, 4), ("a", 4, 4),
+            ("b", 1, 1))]
+    questions += [("a longer number", path, f"R5:longer=={value}", found)
+        for value, found in ((0x61616261, True), (0x61616161, False))]
     asks = []
     for number, (_, _, query, _) in enumerate(questions):
         asks += [(f"r5say case {number}.", False), (f"query {query}", False)]
@@ -1314,20 +1322,20 @@ def run_bfs_attribute_index_errors(binary: pathlib.Path, work: pathlib.Path,
     shutil.copy2(work / "volume.img", work / image)
     kept = work / "attribute-index.bin"
     problems: list[str] = []
-    for pos, length in ((0, 8), (4, 4), (2, 1)):
+    for pos, length in ((0, 4), (2, 2), (1, 1)):
         path = f"/myfs/refused{pos}"
         kept.unlink(missing_ok=True)
-        commands = ([("mkindex -t int64 R5:number", False)] if pos == 0
+        commands = ([("mkindex -t int32 R5:number", False)] if pos == 0
             else []) + fill(path)
         more, output = fssh_session(binary, work, env, f"refused-{pos}",
-            commands + [(f"r5write {path} R5:number a 0 8 all 0", False),
-            ("sync", False), ("r5fail insert 1", False),
+            commands + [(f"r5write {path} R5:number a 0 4 all 0", False),
+            ("sync", False), ("r5fail insert32 1", False),
             (f"r5write {path} R5:number b {pos} {length} all 0", True),
-            ("r5fail used", False),
+            ("r5fail left", False),
             (f"r5read {path} R5:number {kept.name}", False),
             ("checkfs", False), ("quit", False)], image)
         problems += more + checkfs_damage(output, 1)
-        if not kept.exists() or kept.read_bytes() != b"a" * 8:
+        if not kept.exists() or kept.read_bytes() != b"a" * 4:
             problems.append(f"at {pos}: the attribute is "
                 f"{kept.read_bytes() if kept.exists() else None}")
     finish(name, problems, "look at the end of Inode::WriteAttribute() in "

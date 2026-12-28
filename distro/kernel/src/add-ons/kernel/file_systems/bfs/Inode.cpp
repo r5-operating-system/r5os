@@ -1942,6 +1942,12 @@ Inode::WriteAttribute(Transaction& transaction, const char* name, int32 type,
 		length += pos;
 		if (keepsRest && length < oldLength)
 			length = oldLength;
+		const size_t keySize = hasIndex ? index.KeySize() : 0;
+		if (keepsRest && keySize != 0 && length > keySize) {
+			// A number that was made longer is in the index with its first
+			// bytes, see CheckVisitor::_IndexKeyOf().
+			length = keySize;
+		}
 
 		// Update index. Note, Index::Update() may be called even if
 		// initializing the index failed - it will just update the live
