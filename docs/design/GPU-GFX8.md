@@ -117,7 +117,7 @@ R5 lights Stoney through Haiku's display code, which places the picture at the s
 | Command buffers per job | The library tells RADV 8 (`AMDGPU_INFO_MAX_IBS`). R5's own submission takes 8, so that stays |
 | Largest buffer | The library says 64 MB (`AMDGPU_INFO_MEMORY`), which is older than the kernel's limit of today. No use of that number was found in the RADV files read, so it is a wrong answer without a known effect |
 
-The compositor starts on it only when the settings say so or the family is `release-supported`. The GPU copy runs only on a `release-supported` GPU. It recognises AMD by the driver's name, and its commands were tested on GFX9 only, so it needs its own check before GFX8 gets that level.
+The compositor starts on it only when the settings say so or the family is `release-supported`. The GPU copy runs only on a `release-supported` GPU. It recognises AMD by the driver's name, and its commands were tested on GFX9 only, so it needs its own check before GFX8 gets that level. Step L0 of `GPU-LINUX-CORE.md` makes it ask for GC 9.3 instead of the driver's name.
 
 ## 3. More chips
 

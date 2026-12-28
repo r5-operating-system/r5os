@@ -371,7 +371,7 @@ It replaces steps L1 to L4 of `GPU-DRIVER-CHOICE.md`. The numbers are guesses, i
 | Step | What | Passed when | Sessions |
 |---|---|---|---|
 | L0 | R5 recognises a card by vendor, and the GPU copy asks for GC 9.3 (section 8) | Nothing changes on the two test computers | 1 |
-| L1 | The layer read file by file and brought to Linux 7.3 (section 17); a free replacement for each GPL file, by name; the report with nine points that `docs/LICENSING.md` asks before a component comes in; a check that refuses a GPL file | The list is complete, the report is there and the check fails on a planted GPL file | 2 to 3 |
+| L1 | The layer read file by file and brought to Linux 7.3 (section 17); a free replacement for each GPL file, by name; the report with nine points that `docs/LICENSING.md` asks before a component comes in; a check that refuses a GPL file | The list is complete, the report is there and the check fails on a planted GPL file | 3 to 5 |
 | L2 | `i915` and the layer build for R5, with P1 to P6 | No GPL file and no unknown symbol | 2 to 3 |
 | L2b | `intel_extreme` shares the card (section 5) | With R5's own drawing side: app_server stops and starts, the picture and the drawing stay | 1 |
 | L3 | The shell, on a PC first, with a made-up card under it | Today's host tests of the R5 calls pass unchanged; the boundary tests of section 3 pass | 2 to 3 |
@@ -448,6 +448,17 @@ It read commit `0fd9716409`, R5's own code first. Checked in the same way. It fo
 
 Findings 1, 3, 5 and 9 are about `docs/design/GPU-GFX8.md`, which says there what changed.
 
+### The third review
+
+It read commit `b0ea7d7ba3`, and found that this design meets the owner's four requirements. About this document:
+
+| # | Finding | Checked | What was done |
+|---|---|---|---|
+| 5 | L1 asks more since the choice for 7.3; the licence of `drm_ras_nl.c` | **Both right** | L1 is 3 to 5 sessions; section 17 |
+| 6 | `GU_MISC` and the 64 MiB limit in the R5 DRM library are not repaired | **Right.** This pull request changes no driver | `GU_MISC` has to be repaired before or in L2b |
+
+Findings 1 to 4 are about `docs/design/GPU-NVIDIA.md`, finding 7 about `docs/design/GPU-GFX8.md`.
+
 ## 16. Updates, and a repository of its own
 
 Added on 28 Dec 2026, at the owner's question. Nothing of it exists yet.
@@ -507,7 +518,7 @@ Decided by the owner on 28 Dec 2026.
 | Chips of `i915` | | Almost the same table: 8 lines differ |
 | Free code made for it | air/OS's layer; OpenBSD (6.18.16) | None found. FreeBSD's newest long-term branch is 6.12 |
 
-Starting on 7.3 saves a move later. The price: a new layer and a new core are tried at the same time, so a fault can be in either. The host tests of the layer (below) are there to tell them apart.
+Starting on 7.3 saves a move later. The price: a new layer and a new core are tried at the same time, so a fault can be in either. The host tests of the layer (below) are there to tell them apart. If L2 still gets stuck on the layer, the same step is done once on 6.18, where air/OS's layer is known to work. That shows on which side the fault is; 7.3 stays the goal.
 
 ### What 7.3 asks more of the layer
 
@@ -523,7 +534,7 @@ Counted by a script over `i915`, `amd`, `ttm` and `scheduler` in 6.18.71 and 7.3
 | `dma_fence_dedup_array()` | Called only by `amdgpu`'s user queues, which R5 does not use |
 
 - **New helpers in the header** for the lock of a fence, such as `dma_fence_lock_irqsave()`. They have to be written.
-- **New GPL files:** `drm_ras_nl.c` and `drm_ras_nl.h` (error reports over a Linux socket) and `dma-buf-mapping.c`. R5 has no use for the first two and leaves them out. The third is looked at in L1.
+- **One new GPL file:** `dma-buf-mapping.c`, looked at in L1. `drm_ras_nl.c` and `drm_ras_nl.h` (error reports over a Linux socket) are also new, under the GPL or BSD-3-Clause by choice. R5 has no use for them and leaves them out.
 - **The same names may work differently.** Between the two versions many lines changed in the memory manager, the job queue and the fences. The count above says nothing about that; L1 and the tests do.
 
 ### Whose code, and how it is changed

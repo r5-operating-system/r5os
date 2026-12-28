@@ -48,7 +48,7 @@ By X512, MIT. It builds NVIDIA's core 570.86.16 with a layer of 4,376 lines, plu
 | What | Why |
 |---|---|
 | Programs call NVIDIA's own interface through the driver's node | Against "native" and against decision 4: programs use `r5_gpu.h` only |
-| Mesa has an extra part for that interface, on a development version of 25.3 | R5 leaves Mesa unchanged |
+| Mesa has an extra part for that interface, on a development version of 25.3 | R5 takes NVK as Mesa ships it, with only the small Haiku patches that RADV and ANV have too |
 | Functions that are not written yet stop the whole computer (`panic()` in `stubs.c`) | In R5 they return an error |
 | Timers for repair, sleep, and the program's identity are marked "TODO" | Needed for what R5 promises: a hang is repaired, two programs are kept apart |
 | The card starts at the first open and stops at the last close | app_server closes and opens it; the same matter as with `intel_extreme` |
@@ -60,7 +60,7 @@ So R5 takes the layer as a start, with its notice, and writes the rest.
 
 ```
 Applications       Vulkan, OpenGL, BView           unchanged
-                   Mesa: NVK, and Zink on it       unchanged
+                   Mesa: NVK, and Zink on it       Mesa's, small Haiku patches
                    R5 DRM library, NVIDIA part     R5, MIT, new
 ------------------ R5 GPU interface (r5_gpu.h) ---- /dev/gpu/<R5 name>/0
 Shell              node, calls, sharing, limits    R5, MIT
@@ -81,17 +81,27 @@ Firmware           on the card's own processor     NVIDIA's, unchanged
 | Fences, `SYNCOBJ_*` | A semaphore at the end of the job, and the interrupt |
 | `GET_SENSORS` and the like | The core's control calls. Not worked out |
 
-**What R5's interface lacks.** On NVIDIA a buffer has a memory layout, the "kind", that goes into its page table entry. `r5_gpu_bo` and `r5_gpu_va` have no place for it. That is one new field, before the first release candidate.
+**What R5's interface lacks.** All of it has to be in before the first release candidate.
 
-**The R5 DRM library** gets a third part beside AMD's (3,420 lines) and Intel's (2,274). NVK in Mesa 26.3.2 uses these calls of Linux: `GETPARAM`, `GEM_NEW`, `GEM_INFO`, `GEM_CPU_PREP`, `CHANNEL_ALLOC`, `CHANNEL_FREE`, `VM_INIT`, `VM_BIND`, `EXEC`, `NVIF` for objects and the device's description, and the sync objects R5 already has. Sparse memory maps to `R5_GPU_VA_PRT`. R5 takes at most 8 buffers per job; the library tells NVK through `EXEC_PUSH_MAX`. Whether NVK works well with 8 is not established.
+| What NVK asks | In R5 now | Proposal |
+|---|---|---|
+| The memory layout of a buffer, the "kind", which goes into its page table entry | No place in `r5_gpu_bo` or `r5_gpu_va` | One new field |
+| `tile_mode` beside it, in `GEM_NEW` | No place | The library can keep it. Whether the kernel needs it on Turing and later is not established |
+| `NO_PREFETCH` on a piece of a job, for indirect draws | `r5_gpu_ib.flags` exists, without this meaning | One new flag, which the shell puts in the channel's ring |
+| The time on the card (`PTIMER_TIME`) | Intel reads it through `READ_REG`; no common call | `READ_REG` in the same way |
+| Memory mappings that wait for sync objects (`VM_BIND` with `RUN_ASYNC`), for sparse memory | `VA_MAP` works at once and takes no sync objects | At first the library waits and then maps, as it does for AMD now (`r5_gem_va()`, at most 5 seconds). It can block the caller, so it is measured in N4 |
 
-**Mesa.** NVK's shader compiler is written in Rust. R5's recipe builds `amd,intel,swrast` and has no Rust. The toolchain has to come in, with its licence report.
+Waiting in the library does not lock a program up by itself: with these sync objects Mesa hands a job to the driver only when everything it waits for has been submitted, if needed from a thread of its own (`vk_queue.c`).
+
+**The R5 DRM library** gets a third part beside AMD's (3,420 lines) and Intel's (2,274). NVK in Mesa 26.3.2 uses these calls of Linux: `GETPARAM`, `GEM_NEW`, `GEM_INFO`, `GEM_CPU_PREP`, `CHANNEL_ALLOC`, `CHANNEL_FREE`, `VM_INIT`, `VM_BIND`, `EXEC`, `NVIF` for objects and the device's description, and the sync objects R5 already has. Sparse memory maps to `R5_GPU_VA_PRT`. R5 takes at most 8 buffers per job; the library tells NVK through `EXEC_PUSH_MAX`. That is enough: NVK splits longer lists, and in 26.3.2 at most two pieces have to stay together (`nvk_cmd_buffer_push_indirect()`). What the splitting costs in speed is not established.
+
+**Mesa.** NVK's shader compiler is written in Rust. R5's recipe builds `amd,intel,swrast` and has no Rust. The toolchain has to come in, with its licence report. NVK also needs small Haiku patches, as RADV and ANV have in `distro/mesa/patches`: finding the card, the processor's view of a buffer, and windows. They are looked at again at every Mesa update.
 
 **The screen.** With NVIDIA's part for the screen behind `R5Display.h`. On many laptops the picture comes from the Intel or AMD chip and the NVIDIA card only draws. That needs a picture that goes from one card to the other, which R5 does not have. **First goal: a desktop computer with the screen on the NVIDIA card.** Laptops with two cards come later.
 
 **Points for the review of the layer**
 
-- NVIDIA's Linux part gives the core a stack of its own of 12 KB. R5's kernel stack is 16 KB in all, and `nvidia-haiku` passes none. To be measured.
+- **The stack.** R5's kernel stack is 16 KB, and an interrupt uses the stack of the thread it stops, with room for the processor's state (`interrupts.S`). NVIDIA's code has a separate stack of 12 KB, but the open driver does not use it: it is there only with `__use_altstack__`, which the Makefile of `src/nvidia` does not set, and then Linux passes none either. So handing one over changes nothing. **N1 measures it:** NVIDIA's build can warn for functions with a large stack (`STACK_USAGE_WARNING`), and the tests fill the stack with a pattern and look how deep it went. If less than 4 KB stays free, the deep calls go to a stack of R5's own.
 - The core is built without the processor's floating point, so the matter of `kernel_fpu_begin()` does not exist here.
 - The rules for names, log, settings and what a person sees are those of `GPU-LINUX-CORE.md`, section 3.
 
@@ -111,6 +121,7 @@ The owner, 28 Dec 2026: the firmware is not in the image. R5 sees the card, says
 
 - **The question** is in R5's words: the name of the card, that NVIDIA's firmware is needed for fast graphics, the size, and a link to the licence. No is a good answer: R5 keeps drawing in software and does not ask again at every start.
 - **Proposed source: `linux-firmware` itself,** at a fixed commit. Then the person gets the file from there, and R5 passes nothing on. That leans on 2.1.1 (use by the one who downloads it), not only on 2.1.2.
+- **Two files:** `nvidia/tu102/gsp/gsp-570.144.bin` is NVIDIA's `gsp_tu10x.bin`, and `nvidia/ga102/gsp/gsp-570.144.bin` is `gsp_ga10x.bin`. `WHENCE` gives NVIDIA's own package 570.144 as their origin. The layer translates the names. The small files beside them (`booter_load` and so on) are made for `nouveau`; NVIDIA's core has its own copy of the booter in its source. Before it starts a file, the core compares the version written in it (`.fwversion`) with its own. N1 looks inside both files once.
 - **The check:** the SHA-256 is in the driver's table (`GPU-LINUX-CORE.md`, section 3, "Firmware"). A file that does not match is thrown away.
 - The licence text is stored beside the file, and is in License info.
 - Without a network the card stays on software drawing. Bringing the file on a stick is for later.
@@ -133,8 +144,8 @@ Guesses, in AI sessions. Nobody here has built this.
 | Step | What | Passed when | Sessions | Needs a card |
 |---|---|---|---|---|
 | N0 | The report of `docs/LICENSING.md` for NVIDIA's files, the firmware and Rust | The owner has seen it | 1 | No |
-| N1 | Core and layer build for R5; nothing left that stops the computer because it is not written | No GPL file, no unknown symbol, the layer's tests pass | 2 to 3 | No |
-| N2 | NVIDIA's part of the R5 DRM library, and NVK in the Mesa recipe | Host tests with recorded calls | 2 to 3 | No |
+| N1 | Core and layer build for R5; nothing left that stops the computer because it is not written; the use of the stack and the two firmware files looked at | No GPL file, no unknown symbol, the layer's tests pass, the stack stays within its limit | 2 to 3 | No |
+| N2 | NVIDIA's part of the R5 DRM library, the additions to R5's interface, and NVK with its Haiku patches in the Mesa recipe | Host tests with recorded calls | 2 to 3 | No |
 | N3 | The card starts, one fence, then the shell | The self test; two programs kept apart; a hang repaired | 3 to 4 | **Yes** |
 | N4 | Vulkan, OpenGL, the screen | As with R5's drivers | 3 to 4 | **Yes** |
 
@@ -153,3 +164,14 @@ The temporary exception in `AGENTS.md` is for Linux's `i915` and `amdgpu`. It do
 - How fast jobs are that go through the kernel. NVIDIA's own way and `nvidia-haiku` let the program ring the doorbell itself.
 - Sleep. The core has a call for it (`rm_power_management()`); nobody tried it here.
 - Whether the add-on, with the size of this core, is a problem for R5's memory or start.
+
+## 10. The review of 28 Dec 2026
+
+An outside reviewer read commit `b0ea7d7ba3`. Each finding was checked in the source.
+
+| # | Finding | Checked | What was done |
+|---|---|---|---|
+| 1 | R5's interface lacks more than one field for NVK | **Right:** `NO_PREFETCH`, the card's time, `tile_mode` and mappings that wait. **Not right:** that 8 pieces per job can stop NVK, and that waiting in the library locks a program up | Table in section 4 |
+| 2 | NVK is not "unchanged" | **Right** | Sections 3 and 4 |
+| 3 | The core must get the separate stack of 12 KB | **The worry is right, the repair is not:** the open driver does not use that stack, also on Linux. Our own text had this wrong too | Section 4: measured in N1, with a limit |
+| 4 | The names and form of the firmware files are not checked | **Right for the names. The origin is known:** `WHENCE` names NVIDIA's package 570.144 | Section 5, N1 |
