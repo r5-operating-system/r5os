@@ -104,18 +104,31 @@ protected:
 
 
 struct RealTimeUserTimer : public SystemTimeUserTimer {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+								RealTimeUserTimer();
+	// SPDX-SnippetEnd
+
 	virtual	void				Schedule(bigtime_t nextTime, bigtime_t interval,
 									uint32 flags, bigtime_t& _oldRemainingTime,
 									bigtime_t& _oldInterval);
 
-			void				TimeWarped();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+			bool				TimeWarped();
+	// SPDX-SnippetEnd
 
 private:
 			bigtime_t			fRealTimeOffset;
 			bool				fAbsolute;
-
-protected:
-	virtual	void				HandleTimer();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+			bool				fIsInList;
+										// protected by fLock
+	// SPDX-SnippetEnd
 
 public:
 			// conceptually package private
