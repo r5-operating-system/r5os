@@ -12,6 +12,21 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-28 - FAT - a hidden folder stays hidden, and three rare leftovers
+
+**Problem ([#6300](https://github.com/r5-operating-system/r5os/issues/6300), [#6301](https://github.com/r5-operating-system/r5os/issues/6301)).** Found by reading, after the repair for #5944. Another system can mark a folder as hidden in the entry of the parent only. R5 wrote that entry again from the node of the folder, which comes from the folder's own "." entry, so a rename made the folder visible.
+
+**What changed.**
+
+- A rename or move of a folder keeps the attributes and dates of its old entry (`r5_set_entry_values()`).
+- `r5_createde()` tells whether it began to write. `dosfs_rename()` used the damage mark of the whole volume for that, and another thread can set it. The old entry could be lost, or be there twice.
+- A damaged folder can have two entries for one folder. A rename from one to the other is refused now. It was taken for a change of capitals, and the first entry stayed.
+- `getblkx()` gives back the memory of a buffer from another list before it points it to the block cache. It lost at most about 20 KB for each mount.
+
+**Tested.** The four files compile for AMD64 with the kernel flags, without warnings.
+
+**Not tested.** Nothing of this ran in R5 yet.
+
 ## 2026-12-28 - Restart: R5 recognises the OVMF of Linux distributions again
 
 **Problem.** In QEMU a restart could hang on "Restarting…" (#6308). It is the OVMF fault of 22 Nov 2026: OVMF hands out a page as free memory and reads a processor count from it after a restart. R5 keeps that page free, but only when the firmware's vendor was exactly "EDK II". Ubuntu's `ovmf` 2025.11-3ubuntu7.3 says "Ubuntu distribution of EDK II", so R5 did nothing.

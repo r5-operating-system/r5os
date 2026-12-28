@@ -766,6 +766,27 @@ int
 createde(struct denode *dep, struct denode *ddep, struct denode **depp,
     struct componentname *cnp)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	bool began;
+
+	return r5_createde(dep, ddep, depp, cnp, &began);
+	// SPDX-SnippetEnd
+}
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*
+ * createde() that tells whether it began to write. After an error with *began
+ * true, a part of the new entry can be on the disk.
+ */
+// SPDX-SnippetEnd
+int
+r5_createde(struct denode *dep, struct denode *ddep, struct denode **depp,
+    struct componentname *cnp, bool *began)
+{
 	int error;
 	u_long dirclust, diroffset;
 	struct direntry *ndep;
@@ -778,6 +799,12 @@ createde(struct denode *dep, struct denode *ddep, struct denode **depp,
 	printf("createde(dep %p, ddep %p, depp %p, cnp %p)\n",
 	    dep, ddep, depp, cnp);
 #endif
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	*began = false;
+	// SPDX-SnippetEnd
 
 	/*
 	 * If no space left in the directory then allocate another cluster
@@ -833,6 +860,7 @@ createde(struct denode *dep, struct denode *ddep, struct denode **depp,
 	 * then, and the old entry of a renamed file points to it as well. So each
 	 * error below is damage.
 	 */
+	*began = true;
 	// SPDX-SnippetEnd
 
 	/*

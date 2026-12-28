@@ -181,6 +181,8 @@ struct componentname;
 int	r5_msdosfs_lookup_ino_stored(struct vnode *vdp, struct vnode **vpp,
 	    struct componentname *cnp, daddr_t *scnp, u_long *blkoffp,
 	    char *stored, size_t storedSize);
+int	r5_createde(struct denode *dep, struct denode *ddep, struct denode **depp,
+	    struct componentname *cnp, bool *began);
 // SPDX-SnippetEnd
 
 uint8_t winChksum(uint8_t *name);
