@@ -3000,6 +3000,10 @@ Window::AddWindowToStack(Window* window)
 		// The added window is on top now, and each window has a buffer of its
 		// own: the tabs and the frame have to be drawn in that one (#6327).
 		decorator->SetDrawingEngine(window->GetDrawingEngine());
+		// A decorator tells which tabs are glass by the focus, and the
+		// layers are made below, before SetFocus(): the active tab was glass
+		// until the next click.
+		decorator->SetFocus(window->PositionInStack(), window->IsFocus());
 // SPDX-SnippetEnd
 	}
 
