@@ -41,7 +41,9 @@ The point about a stick that is pulled out needed no change: a failed sync at th
 
 **Limits.** Only a length that is larger than the volume is recognised. A file with a damaged length has to be repaired or removed with another system.
 
-**Not tested.** Nothing of this ran in R5 yet, in QEMU or on a stick. `fsck.exfat` was not available, so no other program checked the images.
+**Tested in R5** (build 115, QEMU, two USB disks made for the test). On a healthy disk, programs wrote, renamed and removed files at the same time; after mounting it again the checker found no fault and no lost cluster. On a disk with a damaged file, removing, writing and adding to that file gave "Bad data", renaming it worked, and the rest of the disk stayed writable: 643 files, no fault, no lost cluster. On build 114 removing the damaged file made the whole disk read-only and lost clusters.
+
+**Not tested.** No real USB stick. `fsck.exfat` was not available; my own checker, not made from the driver, looked at the images.
 
 ## 2026-12-28 - Restart: R5 recognises the OVMF of Linux distributions again
 
