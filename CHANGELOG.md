@@ -44,8 +44,9 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - The smallest size of the main window. A long list, scrolled, kept its place after a scan and while a USB keyboard was plugged in and out.
 - From font size 12 to 14 with both windows open, and Properties opened with the main window in the lower right corner.
 - Command+Q in Properties: the next start had the same size and view.
+- Export of the full details to a USB stick with FAT and to the home folder, where the file has the type `text/plain`. An earlier build of this change failed on the stick, because it set the type before the file had its name and FAT has no attributes; an independent review found that.
 
-Not tested: other languages, another scale of the desktop, a restart with the driver off, an export, a device tree that cannot be read, and a real computer.
+Not tested: other languages, another scale of the desktop, a restart with the driver off, a device tree that cannot be read, and a real computer.
 
 ## 2026-12-28 - Input: a touchpad scrolls and taps without a settings file (#5266)
 
