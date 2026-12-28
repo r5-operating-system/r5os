@@ -3683,7 +3683,8 @@ dosfs_mkdir(fs_volume* volume, fs_vnode* parent, const char* name, int perms)
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	if (status != B_OK) {
-		// Once createde() has begun, the new entry can be on the disk, and it points to the cluster.
+		// Once createde() has begun, the new entry can be on the disk, and
+		// it points to the cluster.
 		if ((bsdName.Data()->cn_flags & R5_CREATE_BEGAN) == 0) {
 			rw_lock_write_lock(&fatVolume->pm_fatlock.haikuRW);
 			clusterfree(fatVolume, newCluster);

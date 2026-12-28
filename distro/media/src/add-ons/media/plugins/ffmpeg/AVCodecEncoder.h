@@ -51,13 +51,11 @@ public:
 // SPDX-SnippetBegin
 // SPDX-License-Identifier: MIT
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	virtual	status_t			Flush();
+
 			status_t			GetStreamParameters(
 									AVCodecParameters* parameters);
 // SPDX-SnippetEnd
-
-	// TODO: Turns out we need Flush() after all. We buffer encoded audio
-	// in a FIFO, since the user suggested buffer size may not fit the
-	// codec buffer size.
 
 private:
 			void				_Init();
@@ -68,6 +66,8 @@ private:
 // SPDX-License-Identifier: MIT
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			status_t			_SetupSampleFormat();
+			status_t			_FlushAudio(media_encode_info* info);
+			status_t			_WritePackets(media_encode_info* info);
 // SPDX-SnippetEnd
 
 			status_t			_EncodeAudio(const void* buffer,
@@ -80,9 +80,12 @@ private:
 			status_t			_EncodeVideo(const void* buffer,
 									int64 frameCount,
 									media_encode_info* info);
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			status_t			_EncodeVideoFrame(AVFrame* frame,
-									AVPacket* pkt,
 									media_encode_info* info);
+// SPDX-SnippetEnd
 
 private:
 			media_format		fInputFormat;
@@ -119,6 +122,13 @@ private:
 			// From the format of the program to that of the encoder
 			AVSampleFormat		fInputSampleFormat;
 			SwrContext*			fResampleContext;
+
+			bigtime_t			fLastDecodeTime;
+			bigtime_t			fRestartTime;
+									// all up to here was written before the
+									// codec started again
+			bool				fDrained;
+				// Flush() took the last packet of the codec
 // SPDX-SnippetEnd
 
 			int64				fFramesWritten;
@@ -129,7 +139,21 @@ private:
 // SPDX-SnippetBegin
 // SPDX-License-Identifier: MIT
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+/*!	What the writer needs to know of a packet and media_encode_info has no
+	field for. AVCodecEncoder gives it to AVFormatWriter as the file format
+	data; the times are in microseconds. A picture that others are built from
+	is decoded before it is shown, so it has two times.
+*/
+struct packet_times {
+	static const uint32		kMagic = 'r5pt';
+
+	uint32					magic;
+	bigtime_t				decode_time;
+	bigtime_t				duration;
+};
+
 const AVSampleFormat* encoder_sample_formats(const AVCodec* codec);
+AVRational video_frame_rate(const media_format& format);
 // SPDX-SnippetEnd
 
 #endif // AVCODEC_ENCODER_H

@@ -18,14 +18,42 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **What changed.**
 
-- A rename or move of a folder keeps the attributes and dates of its old entry (`r5_set_entry_values()`). Dates that R5 sets for a folder go to its "." entry only, as before, so another system can keep showing the older ones.
-- `createde()` tells whether it began to write (`R5_CREATE_BEGAN`). `dosfs_rename()` used the damage mark of the whole volume for that, and another thread can set it. The old entry could be lost, or be there twice.
+- A rename or move of a folder keeps the attributes and dates of its old entry (`r5_set_entry_values()`). R5 writes the dates it sets for a folder to its "." entry only, as before. A rename no longer copies them to the entry in the parent, so another system can keep showing the older ones.
+- `createde()` tells whether it began to write (`R5_CREATE_BEGAN`). `dosfs_rename()` used the damage mark of the whole volume for that, and another thread can set it. The old entry could be lost, or be there twice. `dosfs_mkdir()` uses it too.
 - A damaged folder can have two entries for one folder. A rename from one to the other is refused now. It was taken for a change of capitals, and the first entry stayed.
 - `getblkx()` gives back the memory of a buffer from another list before it points it to the block cache. It lost about 20 KB for each mount on a usual disk.
 
 **Tested.** The changed files compile for AMD64 with the kernel flags, without warnings. An independent reviewer ran the driver on Linux with FAT12, FAT16 and FAT32: hidden folders keep their mark and dates after a rename, a move and a move over an empty folder, and a rename between two entries for one folder is refused.
 
 **Not tested.** Nothing of this ran in R5 yet.
+
+## 2026-12-28 - Media - a saved file is complete, and a track is read to its end (#6276, #6295, #6296)
+
+**Problem.** A saved sound or video missed its end. A FLAC file was not read to its end on a computer with more than one processor. A track without a usable format could crash a program, or spoil the file for the other tracks.
+
+**What changed.**
+
+- **Saving.** `Encoder` in `EncoderPlugin.h` has a new call, `Flush()`, in the place of the first reserved function. It writes the samples that do not fill a packet and the packets that the codec still holds. `BMediaTrack::Flush()` and `BMediaFile::CloseFile()` use it, and so does a track that is released earlier. A program may go on after `Flush()`: the encoder starts again where it was.
+- **Times.** MPEG-1 and MPEG-2 decode some pictures before they are shown, but the writer got one time for both. It now gets the time of decoding too. In the test with only one time, 32 of 50 chunks of MPEG-2 in Matroska were refused.
+- **29.97 pictures a second** were saved as 29. The rate is now 30000/1001. Rates such as 12.5 and 0.5 work too.
+- **Refused tracks.** A track is tried without the file first, so a refused one leaves nothing in it. A picture or a sound without a rate is refused; as AVI the picture crashed the program.
+- **After `CloseFile()`** a late chunk or a second `CloseFile()` returns an error and leaves the file as it is.
+- **Reading.** `AVCodecDecoder` asks FFmpeg for the last frames of a sound, as it did for pictures. A program that asks for the format again no longer loses the start of the track, and may ask for a larger buffer. `Decode()` returns `B_NO_INIT` when no format was found.
+- The last picture of an MPEG file often has no time. It now follows the one before it, or the place of the last seek.
+- **A chunk after the end.** `BMediaBufferDecoder` gives one chunk and then says that there are no more. The first version of this change then went round for ever. The decoder now starts again when another chunk comes, and a codec that holds nothing back is not told about the end, so AAC and AC-3 keep what they need for the next chunk.
+- **Another track in the same decoder** no longer uses the buffer of the track before, which can be too small.
+- **119.88 and 239.76 pictures a second** in MPEG-4: the codec refused 120000/1001, because it has 16 bits for that number.
+- **Long recordings.** The time of a sound packet was worked out with a float. Hours into a recording two packets could get the same time, and the second was left out. It is now a double, and packets are only left out just after the encoder started again.
+- **MediaConverter** says "Error converting" when the last part of a file cannot be written, for instance on a full disk. That message now stays; before, "Conversion completed" always took its place. When the file cannot be made at all, it says "Error creating" and not "created".
+- An encoder add-on built with the old `EncoderPlugin.h` still loads: `_ReservedEncoder1()` is still exported and does what `Flush()` does without a codec.
+
+**Tested.** On the host only, with FFmpeg 6.1.5 and 8.1.4, and with the address and undefined behaviour checks of the compiler. `scripts/test-media-encoder.sh` has a second test, `test-media-file.cpp`: it saves sound and pictures with the add-on's encoder and writer and reads them back with its decoder, with 1 and with 8 threads. Raw sound and FLAC come back the same to the last sample. Of 50 pictures, 50 come back in order and with the right time, in AVI, Matroska and MPEG, at 25 and 29.97 a second. The test also gives chunks one by one, each with an end after it, puts a second track in one decoder, starts a sound a day into a recording, and seeks in a file without times. With each of these repairs taken out it fails. With Haiku's decoder, without the flush, with 29 for 29.97 or with one time for two, the test fails. The add-on compiles and links with the R5 cross compiler against both versions, and the three files of the Media Kit and MediaConverter compile, with warnings as errors.
+
+**Tested in R5** (build 115, QEMU, four processors, no GPU). A program that uses `BMediaFile` and `BMediaTrack` read a FLAC of 288000 samples three times to its last sample. FLAC to WAV, and FLAC to Matroska to WAV, gave the same file. A film of 300 pictures at 29.97 a second kept all pictures and all sound as AVI (MJPEG, AC-3), MPEG (MPEG-2) and Matroska (MPEG-4 with FLAC, MPEG-2 with PCM). H.264, H.265, VP9 and AV1 each gave 250 of 250 pictures. On a nearly full disk, writing and closing gave an error. MediaPlayer played the FLAC and the film to the end, and went on after a jump. MediaConverter on a full disk was wrong in that build (the message above); the corrected program was tried in the same guest and is right.
+
+**Not tested.** No real computer. An encoder add-on built with the old header was not tried.
+
+**Limits.** AAC and AC-3 fill their last packet with silence, so such a file is up to 0.04 seconds longer than the sound. `Flush()` halfway does the same at that place. A saved FLAC track does not say in its header how long it is. `CreateTrack()` still returns a track when the format is refused; `WriteFrames()` on it returns `B_NO_INIT`.
 
 ## 2026-12-28 - Restart: R5 recognises the OVMF of Linux distributions again
 
