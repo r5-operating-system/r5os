@@ -12,6 +12,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-28 - Windows - the tab of a stacked window is drawn at once (#6327)
+
+**Problem ([#6327](https://github.com/r5-operating-system/r5os/issues/6327)).** After stacking a window on another one, the second tab was black, the active tab brown, and black lines ran along the frame. A click on the other tab repaired it.
+
+**Cause.** Stacked windows share one decorator, which draws into the buffer of the window on top. `Window::AddWindowToStack()` put the added window on top, but the decorator kept the buffer of the window below. In Haiku every window draws straight to the screen, so there it makes no difference. In R5 each window has a buffer of its own, and the one that was shown stayed empty where the tabs and the frame are. The brown was the color that shows during the drag where a window will go.
+
+**What changed.** `AddWindowToStack()` gives the decorator the drawing engine of the added window, as `DetachFromWindowStack()` and `MoveToTopStackLayer()` do already.
+
+It also tells the decorator that the tab has the focus before the layers are made. Without that the active tab stayed glass, and pale, until the next click.
+
+**Tested.** In QEMU on images b118 and b119, without a GPU: stacking StyledEdit and CharacterMap, a click on both tabs, closing one of the two and taking the stack apart, in R5, R5 Modern and Classic. The tabs and the frame were drawn each time. On b119 the active tab is yellow at once. **Not tested:** a GPU.
+
 ## 2026-12-28 - bfs_shell: a part of a disk has its own size (#6234)
 
 **Problem ([#6234](https://github.com/r5-operating-system/r5os/issues/6234)).** `bfs_shell` can work on a part of a disk, with `--start-offset` and `--end-offset`. For an image file it knew the size of that part. For a real disk it used the size of the whole disk, so a new volume, or `resizefs`, could go past the end of the part.
