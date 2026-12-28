@@ -322,6 +322,33 @@ swap_reader(void* data)
 }
 
 
+/*!	Lets the kernel read the page that is cut out next. When it is gone already,
+	that is an error and not a crash. Other memory can be there by then, so
+	what it reads does not matter.
+*/
+static status_t
+swap_cut_page_reader(void* data)
+{
+	unsigned int seed = (unsigned int)(addr_t)data;
+	int fds[2];
+	if (pipe(fds) != 0)
+		return errno;
+	while (!sStop) {
+		const size_t chunk = atomic_get(&sNextChunk) + rand_r(&seed) % 4;
+		if (chunk >= sChunkCount)
+			continue;
+		uint64 value;
+		ssize_t written = write(fds[1], sChunks[chunk] + kCutPage * B_PAGE_SIZE,
+			sizeof(value));
+		if (written > 0)
+			read(fds[0], &value, written);
+	}
+	close(fds[0]);
+	close(fds[1]);
+	return B_OK;
+}
+
+
 static void
 test_swap()
 {
@@ -355,10 +382,11 @@ test_swap()
 			* B_PAGE_SIZE / (1024 * 1024));
 	fflush(stdout);
 
-	thread_id readers[4];
-	for (int i = 0; i < 4; i++) {
-		readers[i] = spawn_thread(swap_reader, "swap reader",
-			B_NORMAL_PRIORITY, (void*)(addr_t)(i + 1));
+	const int kReaderCount = 6;
+	thread_id readers[kReaderCount];
+	for (int i = 0; i < kReaderCount; i++) {
+		readers[i] = spawn_thread(i < 4 ? swap_reader : swap_cut_page_reader,
+			"swap reader", B_NORMAL_PRIORITY, (void*)(addr_t)(i + 1));
 		resume_thread(readers[i]);
 	}
 	for (size_t i = 0; i < sChunkCount; i++) {
@@ -369,7 +397,7 @@ test_swap()
 			check_chunk(i, true);
 	}
 	sStop = true;
-	for (int i = 0; i < 4; i++) {
+	for (int i = 0; i < kReaderCount; i++) {
 		status_t result;
 		wait_for_thread(readers[i], &result);
 	}
