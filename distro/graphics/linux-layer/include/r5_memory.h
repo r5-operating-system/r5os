@@ -26,6 +26,8 @@
 #define __GFP_NORETRY		0x0080u
 #define __GFP_RETRY_MAYFAIL	0x0100u
 #define __GFP_NOFAIL		0x0200u
+/* the layer's own, for the task of a thread: wait at once, ask no driver */
+#define __GFP_R5_WAIT		0x0400u
 /* these say nothing to Haiku */
 #define __GFP_HIGHMEM		0u
 #define __GFP_MOVABLE		0u
@@ -170,6 +172,8 @@ int lx_memory_init(void);
 void lx_memory_exit(void);
 
 struct page* alloc_pages(gfp_t flags, unsigned int order);
+/* the same for more than Linux gives at once */
+struct page* lx_alloc_run(gfp_t flags, unsigned int order);
 void __free_pages(struct page* page, unsigned int order);
 void put_page(struct page* page);
 void split_page(struct page* page, unsigned int order);
@@ -285,7 +289,7 @@ __get_free_pages(gfp_t flags, unsigned int order)
 #define __get_free_page(flags)	__get_free_pages(flags, 0)
 
 
-/* only for what page_address() gave */
+/* only for what page_address() gave; for other memory a warning and NULL */
 static inline struct page*
 virt_to_page(const void* address)
 {
@@ -293,11 +297,17 @@ virt_to_page(const void* address)
 }
 
 
-/* only for memory that a card may use: of the allocator, not of vmalloc() */
+/*	Only for memory that a card may use: alloc_pages() and dma_alloc_coherent().
+	Memory of kmalloc() is somewhere else here, and gives an address that no card
+	has. */
 static inline phys_addr_t
 virt_to_phys(const void* address)
 {
-	return page_to_phys(virt_to_page(address)) + offset_in_page(address);
+	struct page* page = virt_to_page(address);
+
+	if (page == NULL)
+		return ~(phys_addr_t)0;
+	return page_to_phys(page) + offset_in_page(address);
 }
 
 

@@ -149,9 +149,16 @@ struct mutex {
 #define mutex_lock_nested(mutex, sub) lx_lock_lock(&(mutex)->l)
 #define mutex_lock_nest_lock(mutex, nest) lx_lock_lock(&(mutex)->l)
 #define mutex_lock_io(mutex)		lx_lock_lock(&(mutex)->l)
-#define mutex_lock_interruptible(mutex)	({ lx_lock_lock(&(mutex)->l); 0; })
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+/* 0, or -EINTR when a signal came first (any one, or only one that ends the
+ * program) */
+int lx_lock_lock_signal(struct lx_lock *lock, bool fatal_only);
+#define mutex_lock_interruptible(mutex)	lx_lock_lock_signal(&(mutex)->l, false)
+#define mutex_lock_killable(mutex)		lx_lock_lock_signal(&(mutex)->l, true)
+/* SPDX-SnippetEnd */
 #define mutex_lock_interruptible_nested(mutex, sub) mutex_lock_interruptible(mutex)
-#define mutex_lock_killable(mutex)	({ lx_lock_lock(&(mutex)->l); 0; })
 #define mutex_lock_killable_nested(mutex, sub) mutex_lock_killable(mutex)
 #define mutex_trylock(mutex)		lx_lock_trylock(&(mutex)->l)
 #define mutex_unlock(mutex)			lx_lock_unlock(&(mutex)->l)
@@ -220,8 +227,6 @@ DEFINE_GUARD(rwsem_write, struct rw_semaphore *, down_write(_T), up_write(_T))
 struct semaphore {
 	struct lx_lock l;		/* protects count */
 	unsigned int count;
-	void *lx_waiters;		/* Haiku condition variable */
-	u64 haiku[4];
 };
 #define __SEMAPHORE_INITIALIZER(name, n)	{ .l = __LX_LOCK_INITIALIZER(name), .count = (n) }
 #define DEFINE_SEMAPHORE(name, n)	struct semaphore name = __SEMAPHORE_INITIALIZER(name, n)
@@ -231,7 +236,11 @@ static inline void sema_init(struct semaphore *sem, int val)
 }
 void down(struct semaphore *sem);
 int down_interruptible(struct semaphore *sem);
-#define down_killable(sem)	down_interruptible(sem)
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+int down_killable(struct semaphore *sem);
+/* SPDX-SnippetEnd */
 int down_trylock(struct semaphore *sem);
 int down_timeout(struct semaphore *sem, long jiffies);
 void up(struct semaphore *sem);
@@ -338,7 +347,8 @@ static inline void ww_acquire_fini(struct ww_acquire_ctx *ctx) { }
 int ww_mutex_lock(struct ww_mutex *lock, struct ww_acquire_ctx *ctx);
 int ww_mutex_lock_interruptible(struct ww_mutex *lock, struct ww_acquire_ctx *ctx);
 #define ww_mutex_lock_slow(lock, ctx)	((void)ww_mutex_lock(lock, ctx))
-#define ww_mutex_lock_slow_interruptible(lock, ctx) ww_mutex_lock(lock, ctx)
+#define ww_mutex_lock_slow_interruptible(lock, ctx) \
+	ww_mutex_lock_interruptible(lock, ctx)
 int ww_mutex_trylock(struct ww_mutex *lock, struct ww_acquire_ctx *ctx);
 void ww_mutex_unlock(struct ww_mutex *lock);
 #define ww_mutex_destroy(lock)		mutex_destroy(&(lock)->base)
@@ -363,14 +373,23 @@ typedef seqcount_t seqcount_rwlock_t;
 #define seqcount_mutex_init(s, lock)		seqcount_init(s)
 #define seqcount_ww_mutex_init(s, lock)		seqcount_init(s)
 
-static inline unsigned read_seqcount_begin(const seqcount_t *s)
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+/* a writer can lose the processor to the reader, so the wait also sleeps */
+void lx_seqcount_wait(const seqcount_t *s);
+
+static inline unsigned
+read_seqcount_begin(const seqcount_t *s)
 {
 	unsigned seq;
-	while ((seq = READ_ONCE(s->sequence)) & 1)
-		cpu_relax();
+
+	while (unlikely((seq = READ_ONCE(s->sequence)) & 1))
+		lx_seqcount_wait(s);
 	smp_rmb();
 	return seq;
 }
+/* SPDX-SnippetEnd */
 #define raw_read_seqcount_begin(s)	read_seqcount_begin(s)
 #define __read_seqcount_begin(s)	read_seqcount_begin(s)
 static inline unsigned raw_read_seqcount(const seqcount_t *s)
@@ -385,20 +404,36 @@ static inline int read_seqcount_retry(const seqcount_t *s, unsigned start)
 	return unlikely(READ_ONCE(s->sequence) != start);
 }
 #define __read_seqcount_retry(s, start)	read_seqcount_retry(s, start)
-static inline void write_seqcount_begin(seqcount_t *s)
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+/* readers look without the lock, so the number is written in one go */
+static inline void
+write_seqcount_begin(seqcount_t *s)
 {
-	s->sequence++;
+	WRITE_ONCE(s->sequence, s->sequence + 1);
 	smp_wmb();
 }
-static inline void write_seqcount_end(seqcount_t *s)
+
+static inline void
+write_seqcount_end(seqcount_t *s)
 {
 	smp_wmb();
-	s->sequence++;
+	WRITE_ONCE(s->sequence, s->sequence + 1);
 }
+
+static inline void
+write_seqcount_invalidate(seqcount_t *s)
+{
+	smp_wmb();
+	WRITE_ONCE(s->sequence, s->sequence + 2);
+}
+
 #define raw_write_seqcount_begin(s)	write_seqcount_begin(s)
 #define raw_write_seqcount_end(s)	write_seqcount_end(s)
-#define write_seqcount_invalidate(s) do { smp_wmb(); (s)->sequence += 2; } while (0)
-#define raw_seqcount_begin(s)		(READ_ONCE((s)->sequence) & ~1)
+/* odd while somebody writes: then the retry always fails */
+#define raw_seqcount_begin(s)		(raw_read_seqcount(s) & ~1)
+/* SPDX-SnippetEnd */
 
 typedef struct {
 	seqcount_t seqcount;
@@ -495,11 +530,19 @@ DEFINE_LOCK_GUARD_0(rcu, rcu_read_lock(), rcu_read_unlock())
 	in synchronize_rcu(). Each srcu_struct counts its own readers, in two
 	counters: synchronize_srcu() sends new readers to the other one and
 	waits for the old one to empty, twice, so that it cannot be starved. */
-struct srcu_struct { long readers[2]; unsigned long index; };
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+struct srcu_struct {
+	long readers[2];
+	unsigned long index;
+	struct mutex lx_sync;		/* one waits for the readers at a time */
+};
+/* SPDX-SnippetEnd */
 #define DEFINE_SRCU(name)			struct srcu_struct name
 #define DEFINE_STATIC_SRCU(name)	static struct srcu_struct name
 #define init_srcu_struct(s)			({ memset((s), 0, sizeof(*(s))); 0; })
-#define cleanup_srcu_struct(s)		do { } while (0)
+#define cleanup_srcu_struct(s)		mutex_destroy(&(s)->lx_sync)
 int lx_srcu_read_lock(struct srcu_struct *srcu);
 void lx_srcu_read_unlock(struct srcu_struct *srcu, int index);
 void lx_synchronize_srcu(struct srcu_struct *srcu);

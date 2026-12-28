@@ -56,6 +56,7 @@ static pthread_mutex_t sThreadLock = PTHREAD_MUTEX_INITIALIZER;
 static void (*sExitHook)(void*);
 static long sAllocations;
 static int sWarnings;
+static int sRefusals;
 
 
 static void
@@ -172,7 +173,6 @@ deadline(clockid_t clock, long long us)
 
 
 _Static_assert(sizeof(pthread_mutex_t) <= LX_HAIKU_MUTEX_SIZE, "mutex");
-_Static_assert(sizeof(pthread_rwlock_t) <= LX_HAIKU_RWLOCK_SIZE, "rw_lock");
 
 
 void
@@ -228,52 +228,131 @@ lx_haiku_mutex_unlock(void* mutex)
 }
 
 
+/*	Not on pthread_rwlock_t: a writer of Haiku can go on as a reader. As in Haiku
+	new readers wait behind a writer that waits. */
+struct rwlock {
+	int readers;
+	int waiting_writers;
+	/* the thread and one more, 0 when nobody writes */
+	int writer;
+};
+
+static pthread_mutex_t sRwLock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t sRwChanged = PTHREAD_COND_INITIALIZER;
+
+
 void
-lx_haiku_rwlock_init(void* lock, const char* name)
+lx_haiku_rwlock_init(void* _lock, const char* name)
 {
-	pthread_rwlock_init(lock, NULL);
+	memset(_lock, 0, sizeof(struct rwlock));
 }
 
 
 void
-lx_haiku_rwlock_read_lock(void* lock)
+lx_haiku_rwlock_read_lock(void* _lock)
 {
-	check(pthread_rwlock_rdlock(lock), "read_lock");
+	struct rwlock* lock = _lock;
+
+	pthread_mutex_lock(&sRwLock);
+	if (lock->writer == tThread + 1)
+		check(EDEADLK, "read_lock");
+	while (lock->writer != 0 || lock->waiting_writers != 0)
+		pthread_cond_wait(&sRwChanged, &sRwLock);
+	lock->readers++;
+	pthread_mutex_unlock(&sRwLock);
+}
+
+
+/* a writer gets it, as in Haiku */
+int
+lx_haiku_rwlock_read_trylock(void* _lock)
+{
+	struct rwlock* lock = _lock;
+	int locked;
+
+	pthread_mutex_lock(&sRwLock);
+	locked = lock->writer == tThread + 1
+		|| (lock->writer == 0 && lock->waiting_writers == 0);
+	if (locked)
+		lock->readers++;
+	pthread_mutex_unlock(&sRwLock);
+	return locked;
+}
+
+
+void
+lx_haiku_rwlock_read_unlock(void* _lock)
+{
+	struct rwlock* lock = _lock;
+
+	pthread_mutex_lock(&sRwLock);
+	if (lock->readers == 0)
+		check(EPERM, "read_unlock");
+	lock->readers--;
+	pthread_cond_broadcast(&sRwChanged);
+	pthread_mutex_unlock(&sRwLock);
+}
+
+
+void
+lx_haiku_rwlock_write_lock(void* _lock)
+{
+	struct rwlock* lock = _lock;
+
+	pthread_mutex_lock(&sRwLock);
+	if (lock->writer == tThread + 1)
+		check(EDEADLK, "write_lock");
+	lock->waiting_writers++;
+	while (lock->writer != 0 || lock->readers != 0)
+		pthread_cond_wait(&sRwChanged, &sRwLock);
+	lock->waiting_writers--;
+	lock->writer = tThread + 1;
+	pthread_mutex_unlock(&sRwLock);
 }
 
 
 int
-lx_haiku_rwlock_read_trylock(void* lock)
+lx_haiku_rwlock_write_trylock(void* _lock)
 {
-	return pthread_rwlock_tryrdlock(lock) == 0;
+	struct rwlock* lock = _lock;
+	int locked;
+
+	pthread_mutex_lock(&sRwLock);
+	locked = lock->writer == 0 && lock->readers == 0
+		&& lock->waiting_writers == 0;
+	if (locked)
+		lock->writer = tThread + 1;
+	pthread_mutex_unlock(&sRwLock);
+	return locked;
 }
 
 
 void
-lx_haiku_rwlock_read_unlock(void* lock)
+lx_haiku_rwlock_write_unlock(void* _lock)
 {
-	check(pthread_rwlock_unlock(lock), "read_unlock");
+	struct rwlock* lock = _lock;
+
+	pthread_mutex_lock(&sRwLock);
+	if (lock->writer != tThread + 1)
+		check(EPERM, "write_unlock");
+	lock->writer = 0;
+	pthread_cond_broadcast(&sRwChanged);
+	pthread_mutex_unlock(&sRwLock);
 }
 
 
 void
-lx_haiku_rwlock_write_lock(void* lock)
+lx_haiku_rwlock_downgrade(void* _lock)
 {
-	check(pthread_rwlock_wrlock(lock), "write_lock");
-}
+	struct rwlock* lock = _lock;
 
-
-int
-lx_haiku_rwlock_write_trylock(void* lock)
-{
-	return pthread_rwlock_trywrlock(lock) == 0;
-}
-
-
-void
-lx_haiku_rwlock_write_unlock(void* lock)
-{
-	check(pthread_rwlock_unlock(lock), "write_unlock");
+	pthread_mutex_lock(&sRwLock);
+	if (lock->writer != tThread + 1)
+		check(EPERM, "downgrade");
+	lock->writer = 0;
+	lock->readers++;
+	pthread_cond_broadcast(&sRwChanged);
+	pthread_mutex_unlock(&sRwLock);
 }
 
 
@@ -528,20 +607,44 @@ lx_haiku_task_unregister(lx_thread_id thread)
 }
 
 
-void
+int
 lx_haiku_set_task_exit_hook(void (*hook)(void*))
 {
 	sExitHook = hook;
+	return 0;
 }
 
 
 /* #pragma mark - memory */
 
 
-void*
-lx_haiku_malloc(unsigned long size)
+/* so many times there is no memory for who does not wait */
+void
+host_refuse_memory(int count)
 {
-	void* memory = malloc(size);
+	__atomic_store_n(&sRefusals, count, __ATOMIC_SEQ_CST);
+}
+
+
+static bool
+refused(int wait)
+{
+	int left = __atomic_load_n(&sRefusals, __ATOMIC_SEQ_CST);
+
+	while (!wait && left > 0) {
+		if (__atomic_compare_exchange_n(&sRefusals, &left, left - 1, false,
+				__ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+
+void*
+lx_haiku_malloc(unsigned long size, int wait)
+{
+	void* memory = refused(wait) ? NULL : malloc(size);
 	if (gHostInterrupt)
 		host_fail("memory asked in an interrupt");
 	if (memory != NULL) {
@@ -627,10 +730,11 @@ host_low_memory(int level)
 }
 
 
-void
+int
 lx_haiku_low_memory_hook(void (*hook)(int))
 {
 	sLowMemory = hook;
+	return 0;
 }
 
 
@@ -790,16 +894,13 @@ lx_haiku_reserve_free(void* base)
 
 
 void*
-lx_haiku_area_alloc(unsigned long size, int clear)
+lx_haiku_area_alloc(unsigned long size, int wait)
 {
-	void* address;
-
 	size = (size + PAGE - 1) & ~(PAGE - 1);
-	address = region_add(mmap(NULL, size, PROT_READ | PROT_WRITE,
+	if (refused(wait))
+		return NULL;
+	return region_add(mmap(NULL, size, PROT_READ | PROT_WRITE,
 		MAP_PRIVATE | MAP_ANONYMOUS, -1, 0), size, 'a');
-	if (address != NULL && !clear)
-		memset(address, 0xcc, size);
-	return address;
 }
 
 
@@ -813,7 +914,19 @@ lx_haiku_area_free(void* address)
 int
 lx_haiku_is_area_alloc(const void* address)
 {
-	return region_find(address, 'a', 0);
+	const char* at = address;
+	int found = 0;
+	int i;
+
+	pthread_mutex_lock(&sRamLock);
+	for (i = 0; i < 256 && !found; i++) {
+		const char* start = sRegions[i].address;
+
+		found = start != NULL && at >= start && at < start + sRegions[i].size
+			&& (sRegions[i].kind == 'a' || sRegions[i].kind == 'v');
+	}
+	pthread_mutex_unlock(&sRamLock);
+	return found;
 }
 
 

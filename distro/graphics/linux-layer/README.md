@@ -12,7 +12,7 @@ R5's own files are here. What comes from others, with its own notices and style,
 |---|---|---|
 | `include/r5_linux.h` | Types, bits, lists, errors: what the small Linux headers have. Included first, so those header names can be empty files | R5, MIT |
 | `include/lx/haiku.h` | The few functions that the rest needs from Haiku | air/OS, MIT |
-| `include/lx/`, `src/lock.c`, `sched.c`, `wait.c`, `timer.c`, `workqueue.c` | Locks, threads, waiting, timers, work | air/OS, MIT, with repairs |
+| `include/lx/`, `src/lock.c`, `sched.c`, `wait.c`, `timer.c`, `workqueue.c` | Locks, threads, waiting, timers, tasklets | air/OS, MIT, with repairs |
 | `include/linux/dma-fence*.h`, `src/dma-fence*.c` | Fences | FreeBSD, BSD-2-Clause, with the names Linux 7.3 added |
 | `include/linux/scatterlist.h` | Lists of pieces of memory for a card | FreeBSD, BSD-2-Clause |
 | `include/r5_memory.h`, `src/r5_memory.c` | Small memory, caches, pages, mappings, giving memory back | R5, MIT |
@@ -28,7 +28,8 @@ R5's own files are here. What comes from others, with its own notices and style,
 | `include/r5_file.h`, `src/r5_file.c` | Files as drivers know them, their pages, numbers for them, firmware | R5, MIT |
 | `include/linux/dma-buf.h`, `sync_file.h`, `src/dma-buf.c`, `sync_file.c` | Sharing a buffer or a fence | FreeBSD, BSD-2-Clause, changed |
 | `include/r5_layer_haiku.h` | What the memory and the addresses for a card need from Haiku, on top of `lx/haiku.h` | R5, MIT |
-| `src/r5_support.c` | Messages and text | R5, MIT |
+| `src/r5_work.c` | Work queues, delayed work, workers with one thread | R5, MIT |
+| `src/r5_support.c`, `r5_format.c` | Messages and text, and the formats that only Linux writes (`%pe`, `%pV`, `%*ph`) | R5, MIT |
 | `haiku/Haiku.cpp`, `Pci.cpp` in `distro/third_party/linux-layer/` | `lx/haiku.h` on Haiku's kernel: locks, waiting, threads, PCI, interrupts, firmware | air/OS, MIT, with repairs |
 | `haiku/Memory.cpp`, `haiku/Dma.cpp` | The same: pages, mappings, addresses for a card, start and end | R5, MIT |
 
@@ -39,7 +40,8 @@ A Linux "spinlock" is a Haiku mutex here, because no code of the core runs insid
 R5's own, because air/OS's works differently from Linux in three places that a driver leans on:
 
 - **Pages next to each other.** Linux has one table with an entry for every page of RAM, so `page + 1` is the next page, also when that came from another allocation. R5 has that table too. Only the parts in use take memory. air/OS makes the entries per allocation.
-- **Giving memory back.** A driver keeps memory it can miss and says how to take it. R5 asks for it when an allocation fails and when Haiku says that memory is low. air/OS never asks. An allocation that waits for memory does not wait for a lock, and one inside such a request does not start another.
+- **Giving memory back.** A driver keeps memory it can miss and says how to take it. R5 asks for it when an allocation fails and when Haiku says that memory is low. air/OS never asks. An allocation that waits for memory does not wait for a lock, and one inside such a request does not start another. Small memory goes the same way: first without waiting, then the drivers are asked, and only then it waits. Who says that it cannot wait gets "no" at once.
+- **Memory of `kmalloc()` is not for a card.** On Linux a driver may ask for its physical address. Here only pages and `dma_alloc_coherent()` have one; for other memory there is a warning and no address.
 - **Tables from numbers to pointers** are a tree with 64 places per node. air/OS has one sorted row and moves all that comes after it at every change.
 
 ## The card
@@ -67,7 +69,7 @@ The C files know nothing of Haiku. They call `lx_haiku_*()`, and only the four C
 
 - **An allocation does not wait for pages.** Haiku's call for a run of pages waits until there are enough. The layer wants to hear "no", because it then asks the drivers to give memory back. So it first asks whether the pages are there. If others take them in between, it still waits.
 - **Pages count as memory in use.** Without that Haiku promises programs memory that a card already has.
-- **Mapped pages get the type that was asked for.** Haiku refuses a list of loose pages with any type but the usual one, and air/OS then maps them with the usual one without saying so. A card would read old data. R5 changes the type afterwards with the kernel's own `vm_set_area_page_memory_type()`. That also changes the place where the kernel sees all memory, so no page has two types at once (`docs/KERNEL.md`), and puts it back when the mapping goes.
+- **Mapped pages get the type that was asked for.** Haiku refuses a list of loose pages with any type but the usual one, and air/OS then maps them with the usual one without saying so. A card would read old data. R5 changes the type afterwards with the kernel's own `vm_set_area_page_memory_type()`. That also changes the place where the kernel sees all memory, so no page has two types at once (`docs/KERNEL.md`), and puts it back when the mapping goes. One page can have more mappings of one type. A mapping of a third type is refused, with the reason in the log.
 - **A copy between two addresses of the kernel is refused** here too, and not only in the C files. In air/OS it is a plain copy.
 - **Trying a read/write lock for writing never waits.**
 
@@ -89,6 +91,15 @@ Only for x86_64, where the kernel sees all memory at one place. A card is looked
 - **Sharing a buffer.** In FreeBSD's file an attach that failed halfway stayed in the list, and a driver that is told about moves held the buffer in place all the same.
 - **An array of fences** had an argument more than Linux 7.3 gives. Linux's `dma-resv.c` would not build; that is how it was found.
 - **An array could be done without its error.** Who asked an array whether it was done, just before its own work ran, saw no error. That was in R5's own change.
+- **Work.** One item could run on two threads at once, and waiting for or stopping an item that queues itself again could last for ever. R5 wrote this part itself. An item runs once at a time on all queues together, and while somebody stops it, it cannot be queued.
+- **Time.** A wait of more than 71 minutes ended at once, because its length was kept in 32 bits. A timer set to "as late as possible" went off immediately. `timer_shutdown()` did not keep a timer from starting again.
+- **Counting semaphores** could leave one of two waiters asleep although there was one for each.
+- **`downgrade_write()`** let another writer in between, and a writer could also take its own lock for reading by `down_read_trylock()`, which Linux refuses.
+- **`kfree_rcu()` without memory** waited for the readers, also when it was called by one. It needs no memory now.
+- **Waiting without sleep.** A reader of a sequence counter and the wait for a tasklet kept the processor busy until the other thread was done, which may need that processor. They sleep after a moment.
+- **A task** stays as long as somebody holds it, and parking a thread twice in a row works.
+- **The end.** Haiku could still ask for memory while the layer went away, and an RCU callback that queued another one was forgotten. Both are waited for.
+- **Finding cards by their base class** compared the wrong bits.
 - `time64_to_tm()` used a value of which only half was set. No caller; left out.
 
 ## Tests
@@ -96,6 +107,8 @@ Only for x86_64, where the kernel sees all memory at one place. A card is looked
 `scripts/test-linux-layer.sh` builds the files on a PC, twice, and runs them without a card: once with a check of the memory, once with a check for threads that get in each other's way. It also reads which headers the compiler opened and refuses a GPL one. `host.c` in `scripts/linux-layer-test/` stands in for Haiku, `host_card.c` for a card (a PCI bus, registers, an interrupt and an IOMMU that knows only what was mapped), and `host_user.c` for a program's memory and the firmware files.
 
 The trees and tables do thousands of random steps next to a plain array that must give the same answers. With `LINUX_SRC=<Linux's source>` the script also builds two unchanged files of Linux 7.3 on the layer, both MIT. `drm_mm.c` gives out a card's addresses for Intel and AMD, and its answers are compared in the same way. `dma-resv.c` keeps the lock and the fences of a buffer; two made-up drivers share one on it. **Sharing a buffer is only tested with `LINUX_SRC`.** These files are not in this repository.
+
+`promises.c` tests what a driver counts on without a word about it: that something has really stopped, that a wait ends in time, that nothing runs twice at once. Eleven of the repairs were taken out again one by one, and the tests failed each time.
 
 `scripts/check-linux-layer-haiku.sh` compiles the layer with Haiku's compiler and headers and links it against the kernel, as an add-on. It stops at a call that the kernel does not have and at a name that both have. It also stops at a function that takes more than 1.5 KiB of the 16 KiB of stack that a thread of the kernel has.
 
@@ -107,8 +120,9 @@ Showing a buffer in a program's memory (`mmap`), R5's own `drm_device.h` and `dr
 
 Known and open:
 
-- RCU's work is not done if its thread cannot start.
-- `mutex_lock_interruptible()` does not end at a signal.
+- `down_read_interruptible()`, `down_read_killable()` and `down_write_killable()` do not end at a signal.
+- The bitmap formats `%pb` and `%pbl` write only the address.
+- Firmware is read without comparing its SHA-256 with a table. The design asks for that; the table comes with the core (step L2).
 - A work queue has at most four threads.
 - With an IOMMU that translates, a card has 2 GiB of addresses, so a driver that maps all its memory at once can run out. That is a limit of R5's IOMMU code.
 - A graphics card cannot be reset through PCI (`pci_reset_function()`), and the size of its window cannot be changed (resizable BAR). Drivers go on without both.

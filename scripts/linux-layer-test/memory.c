@@ -103,6 +103,8 @@ test_pages(void)
 	struct page* few[3];
 	struct page** array;
 	char* mapped;
+	char* again;
+	char* refused;
 	int i;
 
 	CHECK(run != NULL && host_frames_used() == 8);
@@ -141,6 +143,35 @@ test_pages(void)
 	mapped = vmap(array, 3, VM_MAP | VM_MAP_PUT_PAGES, PAGE_KERNEL);
 	vfree(mapped);
 	CHECK(host_frames_used() == 0);
+
+	/* kvfree() knows such a mapping, too */
+	array = kmalloc_objs(*array, 1);
+	array[0] = alloc_page(GFP_KERNEL);
+	mapped = vmap(array, 1, VM_MAP | VM_MAP_PUT_PAGES, PAGE_KERNEL);
+	CHECK(is_vmalloc_addr(mapped) && is_vmalloc_addr(mapped + 100));
+	kvfree(mapped);
+	CHECK(host_frames_used() == 0);
+
+	/*	A page can have two mappings of one special type. A third type for it is
+		refused in R5's kernel, and the first two stay as they are. */
+	few[0] = alloc_page(GFP_KERNEL);
+	mapped = vmap(few, 1, VM_MAP, pgprot_writecombine(PAGE_KERNEL));
+	again = vmap(few, 1, VM_MAP, pgprot_writecombine(PAGE_KERNEL));
+	refused = vmap(few, 1, VM_MAP, pgprot_noncached(PAGE_KERNEL));
+	CHECK(mapped != NULL && again != NULL);
+	if (refused != NULL)
+		vunmap(refused);
+	WRITE_ONCE(mapped[5], 'z');
+	CHECK(READ_ONCE(again[5]) == 'z');
+	vunmap(mapped);
+	WRITE_ONCE(again[6], 'q');
+	vunmap(again);
+	CHECK(((char*)page_address(few[0]))[5] == 'z'
+		&& ((char*)page_address(few[0]))[6] == 'q');
+	mapped = vmap(few, 1, VM_MAP, pgprot_noncached(PAGE_KERNEL));
+	CHECK(mapped != NULL && READ_ONCE(mapped[5]) == 'z');
+	vunmap(mapped);
+	__free_page(few[0]);
 
 	run = alloc_page(GFP_KERNEL | __GFP_DMA32);
 	CHECK((run != NULL) == host_has_low_memory());
@@ -212,6 +243,7 @@ test_shrinking(void)
 {
 	struct shrinker* shrinker = shrinker_alloc(0, "test %d", 1);
 	struct page* page;
+	void* memory;
 	int i;
 
 	shrinker->count_objects = count_kept;
@@ -235,6 +267,27 @@ test_shrinking(void)
 	__free_page(page);
 
 	host_allow_frames(~0ul);
+
+	/* small memory asks the drivers as well, unless its caller cannot wait */
+	page = alloc_page(GFP_KERNEL);
+	list_add(&page->lru, &sKept);
+	sKeptCount++;
+	host_refuse_memory(1000000);
+	CHECK(kmalloc(100, GFP_NOWAIT) == NULL && sKeptCount == 1);
+	CHECK(__vmalloc(100, GFP_ATOMIC) == NULL && sKeptCount == 1);
+	CHECK(kmalloc(100, GFP_KERNEL | __GFP_NORETRY) == NULL && sKeptCount == 0);
+	memory = kmalloc(100, GFP_KERNEL);
+	CHECK(memory != NULL);
+	kfree(memory);
+	memory = vmalloc(100);
+	CHECK(memory != NULL && is_vmalloc_addr(memory));
+	vfree(memory);
+	host_refuse_memory(4);
+	memory = kmalloc(100, GFP_NOWAIT | __GFP_NOFAIL);
+	CHECK(memory != NULL);
+	kfree(memory);
+	host_refuse_memory(0);
+
 	for (i = 0; i < 64; i++) {
 		page = alloc_page(GFP_KERNEL);
 		mutex_lock(&sKeptLock);

@@ -12,7 +12,7 @@
 int
 _printk(const char* format, ...)
 {
-	char line[256];
+	char line[512];
 	va_list args;
 	int length;
 
@@ -22,6 +22,9 @@ _printk(const char* format, ...)
 	va_start(args, format);
 	length = vsnprintf(line, sizeof(line), format, args);
 	va_end(args);
+	/* also when the end did not fit */
+	if (length >= (int)sizeof(line))
+		line[sizeof(line) - 2] = '\n';
 	lx_haiku_log(line);
 	return length;
 }

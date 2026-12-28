@@ -42,6 +42,12 @@ void lx_haiku_rwlock_read_unlock(void *lock);
 void lx_haiku_rwlock_write_lock(void *lock);
 int lx_haiku_rwlock_write_trylock(void *lock);
 void lx_haiku_rwlock_write_unlock(void *lock);
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+/* the writer goes on as a reader, and no writer gets in between */
+void lx_haiku_rwlock_downgrade(void *lock);
+/* SPDX-SnippetEnd */
 
 /* binary events: signal() sets the event, wait() takes it or blocks */
 void *lx_haiku_event_create(void);
@@ -83,15 +89,16 @@ int lx_haiku_task_register(lx_thread_id thread, void *task);
  * registered and calls no hook) */
 int lx_haiku_task_register_owned(lx_thread_id thread, void *task);
 void lx_haiku_task_unregister(lx_thread_id thread);
-void lx_haiku_set_task_exit_hook(void (*hook)(void *task));
+int lx_haiku_set_task_exit_hook(void (*hook)(void *task));
 
-/* kernel heap */
-void *lx_haiku_malloc(unsigned long size);
+/* kernel heap; "wait": until other memory is freed, instead of NULL */
+void *lx_haiku_malloc(unsigned long size, int wait);
 void lx_haiku_free(void *pointer);
 
-/* locked, virtually contiguous kernel memory */
-void *lx_haiku_area_alloc(unsigned long size, int clear);
+/* locked, virtually contiguous kernel memory, cleared */
+void *lx_haiku_area_alloc(unsigned long size, int wait);
 int lx_haiku_area_free(void *address);			/* 0 if it was one */
+/* anywhere in such memory, or in a lx_haiku_vmap() */
 int lx_haiku_is_area_alloc(const void *address);
 
 /* physical pages: a run of "count" contiguous pages below max_address
@@ -100,8 +107,9 @@ void *lx_haiku_pages_alloc(unsigned long count, unsigned long long max_address,
 	int clear, unsigned long long *physical);
 unsigned long long lx_haiku_total_pages(void);
 unsigned long long lx_haiku_ram_frames(void);	/* frame numbers below end of RAM */
-/* \a hook is called when Haiku runs low on pages or memory (NULL: no more) */
-void lx_haiku_low_memory_hook(void (*hook)(int level));
+/* \a hook is called when Haiku runs low on pages or memory. NULL: no more, and
+   after that none runs */
+int lx_haiku_low_memory_hook(void (*hook)(int level));
 
 /* physical memory in the kernel address space */
 #define LX_HAIKU_MAP_UC	0
@@ -114,6 +122,7 @@ void lx_haiku_unmap_physical(void *address);
 void *lx_haiku_vmap(const unsigned long long *physical, unsigned long count,
 	int type);
 void lx_haiku_vunmap(void *address);
+#define LX_HAIKU_VMAP_NAME	"linux vmap"	/* how Haiku's area begins */
 #define LX_HAIKU_PMAP_BASE	0xffffff0000000000UL
 
 /* team memory */

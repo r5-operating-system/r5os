@@ -62,6 +62,7 @@ static const char* sDevices[] = { LINUX_LAYER_TEST_DEVICE, NULL };
 static int32 sStarted;
 static int32 sFailed;
 static int32 sWarnings;
+static int32 sRefusals;
 static int64 sAllocations;
 static int64 sRegions;
 static int64 sFramesUsed;
@@ -117,6 +118,13 @@ host_low_memory(int level)
 {
 	if (sLowMemory != NULL)
 		sLowMemory(level);
+}
+
+
+void
+host_refuse_memory(int count)
+{
+	atomic_set(&sRefusals, count);
 }
 
 
@@ -194,16 +202,30 @@ WRAPPED(lx_thread_id, current_team, (void))
 }
 
 
-WRAPPED(void, low_memory_hook, (void (*hook)(int level)))
+WRAPPED(int, low_memory_hook, (void (*hook)(int level)))
 {
 	sLowMemory = hook;
-	__real_lx_haiku_low_memory_hook(hook);
+	return __real_lx_haiku_low_memory_hook(hook);
 }
 
 
-WRAPPED(void*, malloc, (unsigned long size))
+/*!	Whether a request for memory that may not wait has to fail. */
+static bool
+refused(int wait)
 {
-	void* memory = __real_lx_haiku_malloc(size);
+	if (wait != 0 || atomic_get(&sRefusals) <= 0)
+		return false;
+	if (atomic_add(&sRefusals, -1) > 0)
+		return true;
+	atomic_add(&sRefusals, 1);
+	return false;
+}
+
+
+WRAPPED(void*, malloc, (unsigned long size, int wait))
+{
+	void* memory = refused(wait) ? NULL
+		: __real_lx_haiku_malloc(size, wait);
 	if (memory != NULL)
 		atomic_add64(&sAllocations, 1);
 	return memory;
@@ -287,9 +309,10 @@ count_region(void* address)
 }
 
 
-WRAPPED(void*, area_alloc, (unsigned long size, int clear))
+WRAPPED(void*, area_alloc, (unsigned long size, int wait))
 {
-	return count_region(__real_lx_haiku_area_alloc(size, clear));
+	return refused(wait) ? NULL
+		: count_region(__real_lx_haiku_area_alloc(size, wait));
 }
 
 

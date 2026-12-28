@@ -117,6 +117,31 @@ lx_lock_lock(struct lx_lock *lock)
 }
 
 
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+/*	Haiku's mutex cannot be left at a signal, so this looks for one now and
+	then. The locks of a driver are held for a short time. */
+int
+lx_lock_lock_signal(struct lx_lock *lock, bool fatal_only)
+{
+	unsigned int state = fatal_only ? TASK_KILLABLE : TASK_INTERRUPTIBLE;
+
+	if (lx_lock_trylock(lock))
+		return 0;
+	for (;;) {
+		if (signal_pending_state(state, current))
+			return -EINTR;
+		if (lx_haiku_mutex_lock_timeout(lock->haiku, 20000) == 0)
+			break;
+	}
+	WRITE_ONCE(lock->owner, lx_haiku_current_thread());
+	WRITE_ONCE(lock->owner_site, __builtin_return_address(0));
+	return 0;
+}
+/* SPDX-SnippetEnd */
+
+
 int
 lx_lock_trylock(struct lx_lock *lock)
 {
@@ -200,6 +225,13 @@ int
 down_read_trylock(struct rw_semaphore *sem)
 {
 	rwsem_ensure(sem);
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+	/* Haiku gives a writer the lock for reading, too; Linux does not */
+	if (READ_ONCE(sem->writer) == lx_haiku_current_thread())
+		return 0;
+/* SPDX-SnippetEnd */
 	return lx_haiku_rwlock_read_trylock(sem->haiku);
 }
 
@@ -242,9 +274,13 @@ up_write(struct rw_semaphore *sem)
 void
 downgrade_write(struct rw_semaphore *sem)
 {
-	/* not atomic on Haiku: another writer may get in between */
-	up_write(sem);
-	down_read(sem);
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+	/* no other writer gets in between */
+	WRITE_ONCE(sem->writer, 0);
+	lx_haiku_rwlock_downgrade(sem->haiku);
+/* SPDX-SnippetEnd */
 }
 
 
@@ -264,62 +300,19 @@ rwsem_is_locked(struct rw_semaphore *sem)
 /* #pragma mark - counting semaphores */
 
 
-static void
-sema_ensure(struct semaphore *sem)
-{
-	if (READ_ONCE(sem->lx_waiters) != NULL)
-		return;
-	void *event = lx_haiku_event_create();
-	void *expected = NULL;
-	if (!__atomic_compare_exchange_n(&sem->lx_waiters, &expected, event,
-			false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
-		lx_haiku_event_delete(event);
-}
-
-
-static int
-__down_timeout_us(struct semaphore *sem, long long timeout_us)
-{
-	long long deadline = timeout_us < 0 ? -1
-		: lx_haiku_system_time() + timeout_us;
-	sema_ensure(sem);
-	for (;;) {
-		lx_lock_lock(&sem->l);
-		if (sem->count > 0) {
-			sem->count--;
-			lx_lock_unlock(&sem->l);
-			return 0;
-		}
-		lx_lock_unlock(&sem->l);
-		long long wait = -1;
-		if (deadline >= 0) {
-			wait = deadline - lx_haiku_system_time();
-			if (wait <= 0)
-				return -ETIME;
-		}
-		lx_haiku_event_wait(sem->lx_waiters, wait);
-	}
-}
-
-
-void
-down(struct semaphore *sem)
-{
-	__down_timeout_us(sem, -1);
-}
-
-
-int
-down_interruptible(struct semaphore *sem)
-{
-	return __down_timeout_us(sem, -1);
-}
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+/*	air/OS gave each one an event that is on or off. Of two waiters one could
+	take the signals of two up() calls, and the other then slept although the
+	count was not zero. */
 
 
 int
 down_trylock(struct semaphore *sem)
 {
 	int result = 1;
+
 	lx_lock_lock(&sem->l);
 	if (sem->count > 0) {
 		sem->count--;
@@ -330,23 +323,66 @@ down_trylock(struct semaphore *sem)
 }
 
 
+void
+down(struct semaphore *sem)
+{
+	wait_event(*lx_var_waitqueue(sem), down_trylock(sem) == 0);
+}
+
+
+int
+down_interruptible(struct semaphore *sem)
+{
+	return wait_event_interruptible(*lx_var_waitqueue(sem),
+		down_trylock(sem) == 0) == 0 ? 0 : -EINTR;
+}
+
+
+int
+down_killable(struct semaphore *sem)
+{
+	return wait_event_killable(*lx_var_waitqueue(sem),
+		down_trylock(sem) == 0) == 0 ? 0 : -EINTR;
+}
+
+
 int
 down_timeout(struct semaphore *sem, long timeout)
 {
-	return __down_timeout_us(sem, (long long)jiffies_to_usecs(timeout));
+	return wait_event_timeout(*lx_var_waitqueue(sem),
+		down_trylock(sem) == 0, timeout) > 0 ? 0 : -ETIME;
 }
 
 
 void
 up(struct semaphore *sem)
 {
-	sema_ensure(sem);
+	/* who takes it may free it, so it is not touched after the unlock */
+	struct wait_queue_head *queue = lx_var_waitqueue(sem);
+
 	lx_lock_lock(&sem->l);
 	sem->count++;
 	lx_lock_unlock(&sem->l);
-	/* the event is binary: waiters loop and re-check the count */
-	lx_haiku_event_signal(sem->lx_waiters);
+	wake_up_all(queue);
 }
+
+
+/* #pragma mark - sequence counters */
+
+
+void
+lx_seqcount_wait(const seqcount_t *s)
+{
+	int spins = 0;
+
+	while ((READ_ONCE(s->sequence) & 1) != 0) {
+		if (++spins < 100)
+			cpu_relax();
+		else
+			lx_haiku_snooze(20);
+	}
+}
+/* SPDX-SnippetEnd */
 
 
 /* #pragma mark - wound/wait mutexes */
@@ -549,14 +585,12 @@ lx_srcu_read_unlock(struct srcu_struct *srcu, int index)
 }
 
 
-static DEFINE_MUTEX(srcu_sync_lock);
-
 void
 lx_synchronize_srcu(struct srcu_struct *srcu)
 {
 	int pass;
 
-	mutex_lock(&srcu_sync_lock);
+	mutex_lock(&srcu->lx_sync);	/* R5: one per structure */
 	for (pass = 0; pass < 2; pass++) {
 		unsigned long old = __atomic_fetch_add(&srcu->index, 1,
 			__ATOMIC_SEQ_CST) & 1;
@@ -568,7 +602,7 @@ lx_synchronize_srcu(struct srcu_struct *srcu)
 				lx_haiku_snooze(spins < 1000 ? 20 : 1000);
 		}
 	}
-	mutex_unlock(&srcu_sync_lock);
+	mutex_unlock(&srcu->lx_sync);
 }
 
 
@@ -580,10 +614,32 @@ static DECLARE_WAIT_QUEUE_HEAD(rcu_done_wait);
 static struct task_struct *rcu_thread;
 static DECLARE_WAIT_QUEUE_HEAD(rcu_thread_wait);
 
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+/*	kfree_rcu() gives no function but how far the head is into the object. Then
+	it needs no memory, and it is also called when there is none left. air/OS
+	waited for the readers in that case, and for ever if it was one itself. */
+#define RCU_LARGEST_OFFSET	4096ul
+
+
+static void
+rcu_run_callback(struct rcu_head *head)
+{
+	unsigned long offset = (unsigned long)head->func;
+
+	if (offset < RCU_LARGEST_OFFSET)
+		kvfree((char *)head - offset);
+	else
+		head->func(head);
+}
+
+
+/*	Ends only when nothing is queued any more, also not by the last callback. */
 static int
 rcu_thread_main(void *unused)
 {
-	while (!kthread_should_stop()) {
+	for (;;) {
 		struct rcu_head *batch;
 		unsigned long count = 0;
 
@@ -592,20 +648,19 @@ rcu_thread_main(void *unused)
 
 		spin_lock(&rcu_lock);
 		batch = rcu_queue;
-/* SPDX-SnippetBegin
- * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
- * SPDX-License-Identifier: MIT */
 		WRITE_ONCE(rcu_queue, NULL);
-/* SPDX-SnippetEnd */
 		rcu_queue_tail = &rcu_queue;
 		spin_unlock(&rcu_lock);
-		if (batch == NULL)
+		if (batch == NULL) {
+			if (kthread_should_stop())
+				return 0;
 			continue;
+		}
 
 		synchronize_rcu();
 		while (batch != NULL) {
 			struct rcu_head *next = batch->next;
-			batch->func(batch);
+			rcu_run_callback(batch);
 			batch = next;
 			count++;
 		}
@@ -615,31 +670,28 @@ rcu_thread_main(void *unused)
 		spin_unlock(&rcu_lock);
 		wake_up_all(&rcu_done_wait);
 	}
+}
+
+
+int lx_rcu_init(void);
+
+int
+lx_rcu_init(void)
+{
+	struct task_struct *thread = kthread_run(rcu_thread_main, NULL, "linux rcu");
+
+	if (IS_ERR(thread))
+		return PTR_ERR(thread);
+	rcu_thread = thread;
 	return 0;
 }
-
-
-static void
-rcu_start_thread(void)
-{
-	static DEFINE_MUTEX(start_lock);
-	mutex_lock(&start_lock);
-	if (rcu_thread == NULL) {
-		struct task_struct *thread = kthread_run(rcu_thread_main, NULL,
-			"linux rcu");
-		if (!IS_ERR(thread))
-			rcu_thread = thread;
-	}
-	mutex_unlock(&start_lock);
-}
+/* SPDX-SnippetEnd */
 
 
 void
 call_rcu(struct rcu_head *head, rcu_callback_t func)
 {
-	if (unlikely(READ_ONCE(rcu_thread) == NULL))
-		rcu_start_thread();
-
+	WARN_ON_ONCE(READ_ONCE(rcu_thread) == NULL);	/* R5: started by lx_rcu_init() */
 	head->func = func;
 	head->next = NULL;
 	spin_lock(&rcu_lock);
@@ -687,11 +739,6 @@ rcu_barrier(void)
 }
 
 
-struct lx_kfree_rcu_entry {
-	struct rcu_head head;
-	void *object;
-};
-
 void lx_rcu_exit(void);
 
 void
@@ -706,31 +753,17 @@ lx_rcu_exit(void)
 }
 
 
-static void
-lx_kfree_rcu_callback(struct rcu_head *head)
-{
-	struct lx_kfree_rcu_entry *entry
-		= container_of(head, struct lx_kfree_rcu_entry, head);
-	kfree(entry->object);
-	kfree(entry);
-}
-
-
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
 void
 lx_kfree_rcu(void *object, struct rcu_head *head)
 {
-	/*	The object's own rcu_head may not be the first member, and Linux
-		frees the object, not the head; keep both in a small record. If that
-		allocation fails, wait for a grace period here instead. */
-	struct lx_kfree_rcu_entry *entry;
+	unsigned long offset = (char *)head - (char *)object;
+
 	if (object == NULL)
 		return;
-	entry = kmalloc(sizeof(*entry), GFP_NOWAIT);
-	if (entry == NULL) {
-		synchronize_rcu();
-		kfree(object);
-		return;
-	}
-	entry->object = object;
-	call_rcu(&entry->head, lx_kfree_rcu_callback);
+	BUG_ON(offset >= RCU_LARGEST_OFFSET);
+	call_rcu(head, (rcu_callback_t)offset);
 }
+/* SPDX-SnippetEnd */

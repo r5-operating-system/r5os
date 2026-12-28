@@ -127,9 +127,7 @@ init_wait_entry(struct wait_queue_entry *wq_entry, int flags)
 /*	As on Linux, a signal ends an interruptible (or, a fatal one, a killable)
 	wait_event*() here, before the next sleep: the sleep itself returns at
 	once while a signal is pending, so without this the wait went round
-	until its condition came true or its time ran out - and its time does
-	not run out, since schedule_timeout() rounds what is left up to whole
-	jiffies. A thread killed in DRM_HAIKU_IOCTL_WAIT_HOTPLUG (app_server's
+	until its condition came true or its time ran out. A thread killed in DRM_HAIKU_IOCTL_WAIT_HOTPLUG (app_server's
 	hot plug thread) spun in the kernel for good, and its team never died
 	(haiku#134). */
 long

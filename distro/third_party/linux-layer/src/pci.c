@@ -372,7 +372,7 @@ static bool
 match_base_class(const struct lx_haiku_pci_info *info, unsigned int class,
 	unsigned int unused)
 {
-	return info->class_base == (class >> 8);
+	return info->class_base == class;	/* R5: it is the base class alone */
 }
 
 

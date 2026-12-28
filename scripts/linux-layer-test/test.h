@@ -19,6 +19,8 @@ long host_allocations(void);
 unsigned long host_frames_used(void);
 void host_allow_frames(unsigned long count);
 void host_low_memory(int level);
+/* so many requests for memory that may not wait fail */
+void host_refuse_memory(int count);
 int host_regions(void);
 /* whether it has memory below 4 GiB to give */
 _Bool host_has_low_memory(void);
@@ -48,6 +50,12 @@ char* host_card_sees(unsigned long long address, _Bool write);
 
 /* test.c */
 void layer_test(int seconds);
+
+/* promises.c */
+void test_promises(void);
+void test_signal_and_locks(void);
+void start_rcu_row(void);
+void check_rcu_row(void);
 
 int run_threads(int count, int (*entry)(void*));
 

@@ -12,7 +12,8 @@
 bool
 lx_access_ok(const void __user* address, unsigned long size)
 {
-	return lx_haiku_is_user_address(address, size) != 0;
+	/* nothing is allowed everywhere, also at NULL */
+	return size == 0 || lx_haiku_is_user_address(address, size) != 0;
 }
 
 

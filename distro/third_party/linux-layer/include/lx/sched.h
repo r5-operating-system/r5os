@@ -60,6 +60,7 @@ struct task_struct {
 	int lx_idle;				/* waits for work: not a hung wait */
 	int lx_rcu_nesting;
 	int lx_rcu_index;			/* R5: the counter it is in */
+	refcount_t lx_usage;		/* R5: one for the thread itself */
 };
 
 struct task_struct *lx_get_current(void);
@@ -120,8 +121,13 @@ static inline int signal_pending_state(unsigned int state, struct task_struct *p
 #define get_task_comm(buf, tsk) ({ strscpy(buf, (tsk)->comm, sizeof(buf)); buf; })
 #define __get_task_comm(buf, len, tsk) ({ strscpy(buf, (tsk)->comm, len); buf; })
 #define set_task_comm(tsk, name)	strscpy((tsk)->comm, name, TASK_COMM_LEN)
-#define get_task_struct(tsk)	(tsk)
-#define put_task_struct(tsk)	do { } while (0)
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+/* what is kept stays readable after its thread has ended */
+struct task_struct *get_task_struct(struct task_struct *task);
+void put_task_struct(struct task_struct *task);
+/* SPDX-SnippetEnd */
 #define task_nice(tsk)		0
 #define set_user_nice(tsk, nice)	do { } while (0)
 #define rt_task(tsk)		0
@@ -497,6 +503,7 @@ struct kthread_work {
 	kthread_work_func_t func;
 	struct kthread_worker *worker;
 	int canceling;
+	u64 lx_number;				/* R5: src/r5_work.c */
 };
 struct kthread_delayed_work {
 	struct kthread_work work;
@@ -510,6 +517,8 @@ struct kthread_worker {
 	struct task_struct *task;
 	struct kthread_work *current_work;
 	struct wait_queue_head idle;
+	u64 lx_number;				/* R5: the last one given out */
+	u64 lx_current_number;		/* R5: of current_work */
 };
 #define kthread_init_work(work, fn) \
 	do { \
@@ -538,6 +547,8 @@ struct work_struct {
 	struct list_head entry;
 	work_func_t func;
 	struct workqueue_struct *wq;
+	u64 lx_number;				/* R5: src/r5_work.c */
+	int lx_disabled;			/* R5: how many forbid to queue it */
 };
 
 struct delayed_work {
@@ -576,6 +587,8 @@ void lx_delayed_work_timer_fn(struct timer_list *t);
 		INIT_LIST_HEAD(&(_work)->entry); \
 		(_work)->func = (_func); \
 		(_work)->wq = NULL; \
+		(_work)->lx_number = 0; \
+		(_work)->lx_disabled = 0; \
 	} while (0)
 #define INIT_WORK_ONSTACK(_work, _func)	INIT_WORK(_work, _func)
 #define INIT_DELAYED_WORK(_work, _func) \
@@ -651,10 +664,17 @@ bool cancel_work_sync(struct work_struct *work);
 bool flush_delayed_work(struct delayed_work *dwork);
 bool cancel_delayed_work(struct delayed_work *dwork);
 bool cancel_delayed_work_sync(struct delayed_work *dwork);
-#define disable_work_sync(w)		cancel_work_sync(w)
-#define disable_delayed_work_sync(w)	cancel_delayed_work_sync(w)
-#define enable_work(w)			true
-#define enable_delayed_work(w)	true
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+/* cannot be queued until enable_work(), as often as it was disabled */
+bool disable_work(struct work_struct *work);
+bool disable_work_sync(struct work_struct *work);
+bool disable_delayed_work(struct delayed_work *delayed);
+bool disable_delayed_work_sync(struct delayed_work *delayed);
+bool enable_work(struct work_struct *work);
+#define enable_delayed_work(delayed)	enable_work(&(delayed)->work)
+/* SPDX-SnippetEnd */
 bool flush_rcu_work(struct rcu_work *rwork);
 struct work_struct *current_work(void);
 #define current_is_workqueue_rescuer()	false

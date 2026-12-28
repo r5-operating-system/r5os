@@ -185,9 +185,13 @@ dma_alloc_attrs(struct device* device, size_t size, dma_addr_t* _address,
 	u64 mask = device->coherent_dma_mask;
 	int low;
 
+	/* more than there is, or nonsense */
+	if (size == 0 || PHYS_PFN(size) >= totalram_pages())
+		return NULL;
+
 	/* any memory first, then below 4 GiB for a card that cannot reach it */
 	for (low = 0; low < 2; low++) {
-		struct page* pages = alloc_pages(gfp | __GFP_ZERO
+		struct page* pages = lx_alloc_run(gfp | __GFP_ZERO
 			| (low != 0 ? __GFP_DMA32 : 0), order);
 
 		if (pages == NULL)

@@ -58,8 +58,8 @@ static const int kLinuxENOMEM = 12;
 static const int kLinuxEINVAL = 22;
 
 static const uint32 kProtection = B_KERNEL_READ_AREA | B_KERNEL_WRITE_AREA;
-static const char* const kMappedName = "linux vmap";
-static const char* const kMappedTypeName = "linux vmap, own type";
+static const char* const kMappedName = LX_HAIKU_VMAP_NAME;
+static const char* const kMappedTypeName = LX_HAIKU_VMAP_NAME ", own type";
 
 // The layer has one, for its table of pages.
 static Reservation* sReservations;
@@ -300,7 +300,8 @@ lx_haiku_reserve_free(void* base)
 /*!	Gives an area of vm_map_physical_memory_vecs() another type of memory. That
 	call takes only the usual type. vm_set_area_page_memory_type() also changes
 	the kernel's own map of these pages, so that no page has two types
-	(docs/KERNEL.md), but it leaves the area empty: it knows only the pages of
+	(docs/KERNEL.md). It therefore refuses a page that has a third type somewhere
+	else already. It leaves the area empty: it knows only the pages of
 	an area with memory of its own.
 */
 static status_t

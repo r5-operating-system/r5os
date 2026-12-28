@@ -99,7 +99,7 @@ lx_haiku_read_file(const char* path, void** data, unsigned long* size)
 		if (kFiles[i].error != 0)
 			return kFiles[i].error;
 		*size = strlen(kFiles[i].text);
-		*data = lx_haiku_malloc(*size + 1);
+		*data = lx_haiku_malloc(*size + 1, 1);
 		if (*data == NULL)
 			return -ENOMEM;
 		memcpy(*data, kFiles[i].text, *size + 1);

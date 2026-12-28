@@ -88,6 +88,10 @@ test_user_memory(void)
 	kfree(copy);
 	CHECK(memdup_user(USER(END_OF_READ - 1), 2) == ERR_PTR(-EFAULT));
 	CHECK(memdup_user(buffer, 2) == ERR_PTR(-EFAULT));
+	/* nothing, from nowhere: a program that passes an empty list */
+	copy = memdup_user(NULL, 0);
+	CHECK(!IS_ERR(copy));
+	kfree(copy);
 	/* the product does not fit in 64 bits */
 	CHECK(memdup_array_user(USER(0), 1ul << 62, 8) == ERR_PTR(-ENOMEM));
 

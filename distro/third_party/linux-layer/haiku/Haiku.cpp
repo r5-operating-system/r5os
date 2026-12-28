@@ -27,6 +27,7 @@
 
 #include <condition_variable.h>
 #include <debug.h>
+#include <heap.h>
 #include <kernel.h>
 #include <lock.h>
 #include <low_resource_manager.h>
@@ -34,7 +35,9 @@
 #include <smp.h>
 #include <team.h>
 #include <thread.h>
+#include <util/atomic.h>
 #include <util/AutoLock.h>
+#include <vm/vm.h>
 #include <arch/debug.h>
 
 #include <lx/haiku.h>
@@ -227,6 +230,20 @@ lx_haiku_rwlock_write_trylock(void* storage)
 	lock->holder = thread_get_current_thread_id();
 	lock->owner_count = RW_LOCK_WRITER_COUNT_BASE;
 	return 1;
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*	The writer may also take the lock for reading, and keeps that when it is no
+	longer the writer. */
+extern "C" void
+lx_haiku_rwlock_downgrade(void* storage)
+{
+	rw_lock_read_lock((rw_lock*)storage);
+	rw_lock_write_unlock((rw_lock*)storage);
 }
 // SPDX-SnippetEnd
 
@@ -609,7 +626,7 @@ static TaskExitListener* sTaskExitListener = NULL;
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-extern "C" void
+extern "C" int
 lx_haiku_set_task_exit_hook(void (*hook)(void*))
 {
 	if (hook != NULL && sTaskExitListener == NULL) {
@@ -618,8 +635,9 @@ lx_haiku_set_task_exit_hook(void (*hook)(void*))
 		if (listener == NULL || NotificationManager::Manager().AddListener(
 				"threads", THREAD_REMOVED, *listener) != B_OK) {
 			delete listener;
+			sTaskExitHook = NULL;
 			dprintf("linux layer: nobody tells when a thread ends\n");
-			return;
+			return -kLinuxENOMEM;
 		}
 		sTaskExitListener = listener;
 	} else if (hook == NULL && sTaskExitListener != NULL) {
@@ -628,6 +646,7 @@ lx_haiku_set_task_exit_hook(void (*hook)(void*))
 		delete sTaskExitListener;
 		sTaskExitListener = NULL;
 	}
+	return 0;
 }
 
 
@@ -664,11 +683,15 @@ lx_haiku_tasks_free(void)
 // #pragma mark - kernel heap and areas
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 extern "C" void*
-lx_haiku_malloc(unsigned long size)
+lx_haiku_malloc(unsigned long size, int wait)
 {
-	return malloc(size);
+	return malloc_etc(size, wait != 0 ? 0 : HEAP_DONT_WAIT_FOR_MEMORY);
 }
+// SPDX-SnippetEnd
 
 
 extern "C" void
@@ -689,16 +712,21 @@ static const char* kRegistersName = "linux ioremap";
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-/*	Haiku clears the pages of an area, so "clear" has nothing left to do. */
+/*	Haiku clears the pages of an area. */
 extern "C" void*
-lx_haiku_area_alloc(unsigned long size, int /*clear*/)
+lx_haiku_area_alloc(unsigned long size, int wait)
 {
 	void* address = NULL;
 	if (size == 0 || size > ~0ul - B_PAGE_SIZE)
 		return NULL;
-	area_id area = create_area(kAreaName, &address, B_ANY_KERNEL_ADDRESS,
+	virtual_address_restrictions virtualRestrictions = {};
+	virtualRestrictions.address_specification = B_ANY_KERNEL_ADDRESS;
+	physical_address_restrictions physicalRestrictions = {};
+	area_id area = create_area_etc(B_SYSTEM_TEAM, kAreaName,
 		ROUNDUP(size, B_PAGE_SIZE), B_FULL_LOCK,
-		B_KERNEL_READ_AREA | B_KERNEL_WRITE_AREA);
+		B_KERNEL_READ_AREA | B_KERNEL_WRITE_AREA,
+		wait != 0 ? 0 : CREATE_AREA_DONT_WAIT, 0, &virtualRestrictions,
+		&physicalRestrictions, &address);
 	return area < 0 ? NULL : address;
 }
 
@@ -720,7 +748,11 @@ own_area(const void* address, const char* name)
 extern "C" int
 lx_haiku_is_area_alloc(const void* address)
 {
-	return own_area(address, kAreaName) >= 0;
+	area_info info;
+	return get_area_info(area_for((void*)address), &info) == B_OK
+		&& (strcmp(info.name, kAreaName) == 0
+			|| strncmp(info.name, LX_HAIKU_VMAP_NAME,
+				strlen(LX_HAIKU_VMAP_NAME)) == 0);
 }
 
 
@@ -736,31 +768,59 @@ lx_haiku_area_free(void* address)
 // SPDX-SnippetEnd
 
 
-static void (*sLowMemoryHook)(int level);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+typedef void low_memory_hook(int level);
+
+static low_memory_hook* sLowMemoryHook;
 
 
 static void
 low_memory_handler(void* /*data*/, uint32 /*resources*/, int32 level)
 {
-	void (*hook)(int) = sLowMemoryHook;
+	low_memory_hook* hook = atomic_pointer_get(&sLowMemoryHook);
 	if (hook != NULL && level != B_NO_LOW_RESOURCE)
 		hook(level);
 }
 
 
-extern "C" void
+/*!	Haiku calls the handlers without a lock, and it does not wait for one that
+	runs when it is taken away. Its thread can also be on its way to the handler
+	or back, in the code of a driver that is about to be unloaded. All of that is
+	over once that thread waits for its semaphore; the handler waits for none.
+*/
+static void
+wait_for_low_memory_handler()
+{
+	thread_id manager = find_thread("low resource manager");
+	thread_info info;
+	while (get_thread_info(manager, &info) == B_OK
+		&& (info.state != B_THREAD_WAITING || info.sem < 0)) {
+		snooze(1000);
+	}
+}
+
+
+extern "C" int
 lx_haiku_low_memory_hook(void (*hook)(int level))
 {
 	if (hook != NULL) {
-		sLowMemoryHook = hook;
-		register_low_resource_handler(low_memory_handler, NULL,
-			B_KERNEL_RESOURCE_PAGES | B_KERNEL_RESOURCE_MEMORY, 0);
+		atomic_pointer_set<low_memory_hook>(&sLowMemoryHook, hook);
+		status_t status = register_low_resource_handler(low_memory_handler,
+			NULL, B_KERNEL_RESOURCE_PAGES | B_KERNEL_RESOURCE_MEMORY, 0);
+		if (status != B_OK) {
+			sLowMemoryHook = NULL;
+			return -kLinuxENOMEM;
+		}
 	} else if (sLowMemoryHook != NULL) {
-		// returns once no call of the handler is running
+		atomic_pointer_set<low_memory_hook>(&sLowMemoryHook, NULL);
 		unregister_low_resource_handler(low_memory_handler, NULL);
-		sLowMemoryHook = NULL;
+		wait_for_low_memory_handler();
 	}
+	return 0;
 }
+// SPDX-SnippetEnd
 
 
 // #pragma mark - registers of a card

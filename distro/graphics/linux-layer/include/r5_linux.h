@@ -470,6 +470,21 @@ void qsort(void* base, size_t count, size_t size,
 int snprintf(char* buffer, size_t size, const char* format, ...) __printf(3, 4);
 int vsnprintf(char* buffer, size_t size, const char* format, va_list args)
 	__printf(3, 0);
+
+/* these also know what only Linux writes: src/r5_format.c */
+int lx_snprintf(char* buffer, size_t size, const char* format, ...)
+	__printf(3, 4);
+int lx_vsnprintf(char* buffer, size_t size, const char* format, va_list args)
+	__printf(3, 0);
+#define snprintf	lx_snprintf
+#define vsnprintf	lx_vsnprintf
+
+/* a message with its values, for %pV */
+struct va_format {
+	const char* fmt;
+	va_list* va;
+};
+
 ssize_t strscpy(char* to, const char* from, size_t size);
 /* these two give the number of characters that fitted */
 int vscnprintf(char* buffer, size_t size, const char* format, va_list args)

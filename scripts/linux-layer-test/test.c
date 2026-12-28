@@ -912,6 +912,7 @@ layer_test(int seconds)
 		{ "waiting", test_waiting },
 		{ "timers and work", test_timers_and_work },
 		{ "RCU", test_rcu },
+		{ "what a driver counts on", test_promises },
 		{ "tables with readers", test_xarray_readers },
 		{ "fences", test_fence },
 		{ "groups of fences", test_fence_groups },
@@ -944,11 +945,14 @@ layer_test(int seconds)
 	test_crowd(seconds);
 	pr_info("a signal\n");
 	test_signal();
+	test_signal_and_locks();
 
 	lx_files_exit();
 	rcu_barrier();
 	lx_memory_exit();
+	start_rcu_row();
 	lx_rcu_exit();
+	check_rcu_row();
 	lx_workqueue_exit();
 	lx_timer_exit();
 }

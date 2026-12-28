@@ -195,6 +195,10 @@ test_find(void)
 	old = at;
 	CHECK(pci_match_id(kCards, old) == NULL);
 	CHECK(pci_get_class(PCI_CLASS_DISPLAY_VGA << 8, at) == NULL);
+	at = pci_get_base_class(PCI_CLASS_DISPLAY_VGA >> 8, NULL);
+	CHECK(at == card);
+	pci_dev_put(at);
+	CHECK(pci_get_base_class(PCI_CLASS_DISPLAY_VGA, NULL) == NULL);
 	CHECK(pci_get_domain_bus_and_slot(1, 1, 0) == NULL);
 	CHECK(pci_get_domain_bus_and_slot(0, 9, 0) == NULL);
 
@@ -463,6 +467,12 @@ test_dma_mode(int mode)
 		CHECK(host_card_sees(address, false) == NULL);
 	dma_unmap_single(device, second, PAGE_SIZE, DMA_FROM_DEVICE);
 	__free_page(page);
+
+	/* more than alloc_pages() gives at once */
+	memory = dma_alloc_coherent(device, 8 * SZ_1M, &address, GFP_KERNEL);
+	CHECK(memory != NULL && memory[8 * SZ_1M - 1] == 0);
+	dma_free_coherent(device, 8 * SZ_1M, memory, address);
+	CHECK(dma_alloc_coherent(device, ~0ul, &address, GFP_KERNEL) == NULL);
 
 	/* a list of pieces, and one that stops halfway */
 	CHECK(sg_alloc_table(&table, 200, GFP_KERNEL) == 0);

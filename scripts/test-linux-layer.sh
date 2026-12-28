@@ -24,12 +24,12 @@ trap 'rm -rf "$OUT"' EXIT
 mkdir -p "$OUT/names/linux/sched" "$OUT/names/sys"
 for name in $(sed -n 's/^#include <\(\(linux\|sys\)\/[^>]*\)>.*/\1/p' \
 		"$LAYER"/src/*.c "$LAYER"/include/*.h "$PORTED"/src/*.c \
-		"$PORTED"/include/*/*.h "$ROOT"/scripts/linux-layer-test/{test,memory,card,files,share}.c \
+		"$PORTED"/include/*/*.h "$ROOT"/scripts/linux-layer-test/{test,promises,memory,card,files,share}.c \
 		| sort -u); do
 	[ -e "$PORTED/include/$name" ] || : > "$OUT/names/$name"
 done
 
-TESTS=("$ROOT"/scripts/linux-layer-test/{test,memory,card,files}.c)
+TESTS=("$ROOT"/scripts/linux-layer-test/{test,promises,memory,card,files}.c)
 # stands on Linux's dma-resv.c, which has a free licence and is not copied here
 SHARING="$PORTED/src/dma-buf.c"
 WITH=()

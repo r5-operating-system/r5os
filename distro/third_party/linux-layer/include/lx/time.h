@@ -180,6 +180,7 @@ struct timer_list {
 	void (*function)(struct timer_list *);
 	u32 flags;
 	int queued;
+	s64 lx_deadline;			/* R5: in nanoseconds */
 };
 
 #define TIMER_DEFERRABLE	0x00080000
@@ -207,8 +208,13 @@ int timer_delete(struct timer_list *timer);
 int timer_delete_sync(struct timer_list *timer);
 #define del_timer(t)		timer_delete(t)
 #define del_timer_sync(t)	timer_delete_sync(t)
-#define timer_shutdown_sync(t)	timer_delete_sync(t)
-#define timer_shutdown(t)	timer_delete(t)
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+/* after these the timer cannot be started again, also not by its function */
+int timer_shutdown(struct timer_list *timer);
+int timer_shutdown_sync(struct timer_list *timer);
+/* SPDX-SnippetEnd */
 static inline int timer_pending(const struct timer_list *timer)
 {
 	return READ_ONCE(timer->queued);

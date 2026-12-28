@@ -3,7 +3,7 @@
  * Distributed under the terms of the MIT License.
  */
 
-/*	Tasks, sleeping and waking, kernel threads and kthread workers.
+/*	Tasks, sleeping and waking, kernel threads.
 
 	Each task has a binary event. A sleeping task sets its state, then
 	schedule() waits on the event unless a waker has already set the state
@@ -26,6 +26,7 @@ struct kthread {
 	struct completion parked;
 	int result;
 	lx_thread_id thread;
+	spinlock_t park_lock;	/* R5: for the two bits and "parked" */
 };
 
 #define KTHREAD_SHOULD_STOP	0
@@ -65,7 +66,7 @@ lx_team_mm_get(int team)
 	if (mm != NULL)
 		return mm;
 
-	mm = kzalloc(sizeof(*mm), GFP_KERNEL);
+	mm = kzalloc(sizeof(*mm), GFP_KERNEL | __GFP_R5_WAIT);
 	if (mm == NULL)
 		return NULL;
 	init_rwsem(&mm->mmap_lock);
@@ -103,13 +104,24 @@ mmdrop(struct mm_struct *mm)
 /* #pragma mark - tasks */
 
 
-static void
-lx_task_free(void *_task)
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+struct task_struct *
+get_task_struct(struct task_struct *task)
 {
-	struct task_struct *task = _task;
+	refcount_inc(&task->lx_usage);
+	return task;
+}
+
+
+void
+put_task_struct(struct task_struct *task)
+{
 	struct lx_task_private *priv = task->lx_private;
-	if (task->lx_kthread != NULL)
-		return;		/* kthread_stop() frees it */
+
+	if (!refcount_dec_and_test(&task->lx_usage))
+		return;
 	if (task->mm != NULL)
 		mmdrop(task->mm);
 	if (priv != NULL) {
@@ -122,11 +134,24 @@ lx_task_free(void *_task)
 }
 
 
+/* the thread has ended */
+static void
+lx_task_free(void *_task)
+{
+	struct task_struct *task = _task;
+
+	/* the task of a kthread goes in kthread_stop() */
+	if (task->lx_kthread == NULL)
+		put_task_struct(task);
+}
+/* SPDX-SnippetEnd */
+
+
 static struct task_struct *
 lx_task_create(lx_thread_id thread, bool kernel_thread)
 {
-	struct task_struct *task = kzalloc(sizeof(*task), GFP_KERNEL);
-	struct lx_task_private *priv = kzalloc(sizeof(*priv), GFP_KERNEL);
+	struct task_struct *task = kzalloc(sizeof(*task), GFP_KERNEL | __GFP_R5_WAIT);
+	struct lx_task_private *priv = kzalloc(sizeof(*priv), GFP_KERNEL | __GFP_R5_WAIT);
 	if (task == NULL || priv == NULL)
 		goto fail;
 	priv->event = lx_haiku_event_create();
@@ -135,6 +160,7 @@ lx_task_create(lx_thread_id thread, bool kernel_thread)
 	priv->thread = thread;
 	task->lx_private = priv;
 	task->__state = TASK_RUNNING;
+	refcount_set(&task->lx_usage, 1);
 	task->pid = thread;
 	task->group_leader = task;
 	if (kernel_thread) {
@@ -142,7 +168,7 @@ lx_task_create(lx_thread_id thread, bool kernel_thread)
 		task->tgid = 0;
 		task->thread_pid = &lx_kernel_pid;
 	} else {
-		struct pid *pid = kzalloc(sizeof(*pid), GFP_KERNEL);
+		struct pid *pid = kzalloc(sizeof(*pid), GFP_KERNEL | __GFP_R5_WAIT);
 		task->tgid = lx_haiku_current_team();
 		if (pid != NULL) {
 			refcount_set(&pid->count, 1);
@@ -167,19 +193,26 @@ fail:
 }
 
 
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+int lx_sched_init(void);
+
+int
+lx_sched_init(void)
+{
+	return lx_haiku_set_task_exit_hook(lx_task_free);
+}
+/* SPDX-SnippetEnd */
+
+
 struct task_struct *
 lx_get_current(void)
 {
-	static bool hook_installed;
 	lx_thread_id thread = lx_haiku_current_thread();
 	struct task_struct *task = lx_haiku_task_lookup(thread);
 	if (likely(task != NULL))
 		return task;
-
-	if (!READ_ONCE(hook_installed)) {
-		WRITE_ONCE(hook_installed, true);
-		lx_haiku_set_task_exit_hook(lx_task_free);
-	}
 
 	task = lx_task_create(thread, false);
 	if (task == NULL)
@@ -249,19 +282,31 @@ schedule(void)
 }
 
 
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+/*	What is left is counted in whole jiffies, as on Linux. air/OS rounded it up,
+	so a wait that was woken more than once per jiffy never ran out of time. */
 long
 schedule_timeout(long timeout)
 {
-	long long remaining_us;
+	/* longer than any computer runs, and far from what 64 bits can hold */
+	static const long kLongest = 1l << 50;
+	unsigned long end;
+	long left;
+
 	if (timeout == MAX_SCHEDULE_TIMEOUT || timeout < 0) {
 		schedule();
 		return MAX_SCHEDULE_TIMEOUT;
 	}
 	if (READ_ONCE(current->__state) == TASK_RUNNING)
 		return timeout;
-	remaining_us = lx_schedule_us((long long)jiffies_to_usecs(timeout));
-	return remaining_us > 0 ? (long)usecs_to_jiffies(remaining_us) : 0;
+	end = jiffies + timeout;
+	lx_schedule_us((long long)min(timeout, kLongest) * (USEC_PER_SEC / HZ));
+	left = (long)(end - jiffies);
+	return left > 0 ? left : 0;
 }
+/* SPDX-SnippetEnd */
 
 
 long
@@ -455,6 +500,7 @@ kthread_create_on_node(int (*threadfn)(void *data), void *data, int node,
 	kthread->data = data;
 	init_completion(&kthread->exited);
 	init_completion(&kthread->parked);
+	spin_lock_init(&kthread->park_lock);
 
 	/* the task exists before the thread, so that wake_up_process() works */
 	task = lx_task_create(0, true);
@@ -519,23 +565,33 @@ kthread_should_park(void)
 }
 
 
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+/*	Both bits change together, with a lock. In air/OS a thread that was let go
+	and parked again before it had run still counted as parked, said nothing,
+	and who parked it waited for ever. */
 void
 kthread_parkme(void)
 {
 	struct kthread *kthread = to_kthread(current);
+	bool park;
+
 	if (kthread == NULL)
 		return;
 	for (;;) {
 		set_current_state(TASK_PARKED);
-		if (!test_bit(KTHREAD_SHOULD_PARK, &kthread->flags))
-			break;
-		if (!test_and_set_bit(KTHREAD_IS_PARKED, &kthread->flags))
+		spin_lock(&kthread->park_lock);
+		park = test_bit(KTHREAD_SHOULD_PARK, &kthread->flags);
+		if (park && !test_and_set_bit(KTHREAD_IS_PARKED, &kthread->flags))
 			complete(&kthread->parked);
+		spin_unlock(&kthread->park_lock);
+		if (!park)
+			break;
 		current->lx_idle = 1;
 		schedule();
 		current->lx_idle = 0;
 	}
-	clear_bit(KTHREAD_IS_PARKED, &kthread->flags);
 	__set_current_state(TASK_RUNNING);
 }
 
@@ -544,13 +600,16 @@ int
 kthread_park(struct task_struct *task)
 {
 	struct kthread *kthread = to_kthread(task);
+	bool parked;
+
 	if (kthread == NULL)
 		return -ENOSYS;
-	if (!test_and_set_bit(KTHREAD_SHOULD_PARK, &kthread->flags)) {
-		if (task != current) {
-			wake_up_process(task);
-			wait_for_completion(&kthread->parked);
-		}
+	spin_lock(&kthread->park_lock);
+	parked = test_and_set_bit(KTHREAD_SHOULD_PARK, &kthread->flags);
+	spin_unlock(&kthread->park_lock);
+	if (!parked && task != current) {
+		wake_up_process(task);
+		wait_for_completion(&kthread->parked);
 	}
 	return 0;
 }
@@ -560,19 +619,23 @@ void
 kthread_unpark(struct task_struct *task)
 {
 	struct kthread *kthread = to_kthread(task);
+
 	if (kthread == NULL)
 		return;
+	spin_lock(&kthread->park_lock);
 	clear_bit(KTHREAD_SHOULD_PARK, &kthread->flags);
+	clear_bit(KTHREAD_IS_PARKED, &kthread->flags);
 	reinit_completion(&kthread->parked);
+	spin_unlock(&kthread->park_lock);
 	wake_up_state(task, TASK_PARKED);
 }
+/* SPDX-SnippetEnd */
 
 
 int
 kthread_stop(struct task_struct *task)
 {
 	struct kthread *kthread = to_kthread(task);
-	struct lx_task_private *priv = task->lx_private;
 	int result;
 
 	if (kthread == NULL)
@@ -589,9 +652,7 @@ kthread_stop(struct task_struct *task)
 	lx_haiku_task_unregister(kthread->thread);
 	task->lx_kthread = NULL;
 	kfree(kthread);
-	lx_haiku_event_delete(priv->event);
-	kfree(priv);
-	kfree(task);
+	put_task_struct(task);
 	return result;
 }
 
@@ -599,164 +660,7 @@ kthread_stop(struct task_struct *task)
 int
 kthread_stop_put(struct task_struct *task)
 {
-	return kthread_stop(task);
-}
-
-
-/* #pragma mark - kthread workers */
-
-
-static int
-kthread_worker_main(void *data)
-{
-	struct kthread_worker *worker = data;
-
-	for (;;) {
-		struct kthread_work *work = NULL;
-
-		set_current_state(TASK_INTERRUPTIBLE);
-		if (kthread_should_stop()) {
-			__set_current_state(TASK_RUNNING);
-			break;
-		}
-
-		spin_lock(&worker->lock);
-		if (!list_empty(&worker->work_list)) {
-			work = list_first_entry(&worker->work_list, struct kthread_work,
-				node);
-			list_del_init(&work->node);
-		}
-		worker->current_work = work;
-		spin_unlock(&worker->lock);
-
-		if (work != NULL) {
-			__set_current_state(TASK_RUNNING);
-			work->func(work);
-			spin_lock(&worker->lock);
-			worker->current_work = NULL;
-			spin_unlock(&worker->lock);
-			wake_up_all(&worker->idle);
-		} else {
-			current->lx_idle = 1;
-			schedule();
-			current->lx_idle = 0;
-		}
-	}
-	return 0;
-}
-
-
-struct kthread_worker *
-kthread_create_worker(unsigned int flags, const char namefmt[], ...)
-{
-	struct kthread_worker *worker;
-	struct task_struct *task;
-	char name[32];
-	va_list args;
-
-	va_start(args, namefmt);
-	vsnprintf(name, sizeof(name), namefmt, args);
-	va_end(args);
-
-	worker = kzalloc(sizeof(*worker), GFP_KERNEL);
-	if (worker == NULL)
-		return ERR_PTR(-ENOMEM);
-	spin_lock_init(&worker->lock);
-	INIT_LIST_HEAD(&worker->work_list);
-	INIT_LIST_HEAD(&worker->delayed_work_list);
-	init_waitqueue_head(&worker->idle);
-	worker->flags = flags;
-
-	task = kthread_create(kthread_worker_main, worker, "%s", name);
-	if (IS_ERR(task)) {
-		kfree(worker);
-		return ERR_CAST(task);
-	}
-	worker->task = task;
-	wake_up_process(task);
-	return worker;
-}
-
-
-bool
-kthread_queue_work(struct kthread_worker *worker, struct kthread_work *work)
-{
-	bool queued = false;
-	spin_lock(&worker->lock);
-	if (list_empty(&work->node) && worker->current_work != work) {
-		work->worker = worker;
-		list_add_tail(&work->node, &worker->work_list);
-		queued = true;
-	} else if (list_empty(&work->node)) {
-		/* running now: queue it again behind itself */
-		work->worker = worker;
-		list_add_tail(&work->node, &worker->work_list);
-		queued = true;
-	}
-	spin_unlock(&worker->lock);
-	if (queued)
-		wake_up_process(worker->task);
-	return queued;
-}
-
-
-static bool
-kthread_work_busy(struct kthread_worker *worker, struct kthread_work *work)
-{
-	bool busy;
-	spin_lock(&worker->lock);
-	busy = !list_empty(&work->node) || worker->current_work == work;
-	spin_unlock(&worker->lock);
-	return busy;
-}
-
-
-void
-kthread_flush_work(struct kthread_work *work)
-{
-	struct kthread_worker *worker = READ_ONCE(work->worker);
-	if (worker == NULL)
-		return;
-	wait_event(worker->idle, !kthread_work_busy(worker, work));
-}
-
-
-void
-kthread_flush_worker(struct kthread_worker *worker)
-{
-	wait_event(worker->idle, ({
-		bool empty;
-		spin_lock(&worker->lock);
-		empty = list_empty(&worker->work_list) && worker->current_work == NULL;
-		spin_unlock(&worker->lock);
-		// cppcheck-suppress constStatement ; the value of the ({ })
-		empty;
-	}));
-}
-
-
-bool
-kthread_cancel_work_sync(struct kthread_work *work)
-{
-	struct kthread_worker *worker = READ_ONCE(work->worker);
-	bool pending = false;
-	if (worker == NULL)
-		return false;
-	spin_lock(&worker->lock);
-	if (!list_empty(&work->node)) {
-		list_del_init(&work->node);
-		pending = true;
-	}
-	spin_unlock(&worker->lock);
-	kthread_flush_work(work);
-	return pending;
-}
-
-
-void
-kthread_destroy_worker(struct kthread_worker *worker)
-{
-	kthread_flush_worker(worker);
-	kthread_stop(worker->task);
-	kfree(worker);
+	int result = kthread_stop(task);
+	put_task_struct(task);	/* R5: that of who calls */
+	return result;
 }

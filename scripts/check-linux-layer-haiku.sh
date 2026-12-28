@@ -136,7 +136,7 @@ echo "the layer links against Haiku's kernel: ${#jobs[@]} files," \
 # and limits goes through it.
 FROM="$ROOT/scripts/linux-layer-test"
 mkdir -p "$OUT/test" "$TESTS"
-FILES=("$FROM"/{test,memory,card,files,qemu_card}.c)
+FILES=("$FROM"/{test,promises,memory,card,files,qemu_card}.c)
 FLAGS=(-DTEST_IN_KERNEL)
 if [ -n "${LINUX_SRC:-}" ]; then
 	mkdir -p "$OUT/names/drm"

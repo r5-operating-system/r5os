@@ -48,7 +48,6 @@ lx_sleep_us(u64 us)
 static DEFINE_SPINLOCK(timer_lock);
 static LIST_HEAD(timer_list_head);		/* struct timer_list, by expires */
 static LIST_HEAD(hrtimer_list_head);	/* struct hrtimer, by expires */
-static s64 *timer_deadlines;			/* unused */
 static struct task_struct *timer_thread;
 static void *timer_event;
 static DECLARE_WAIT_QUEUE_HEAD(timer_callback_done);
@@ -58,7 +57,7 @@ static struct hrtimer *running_hrtimer;
 static s64
 timer_list_deadline(const struct timer_list *timer)
 {
-	return (s64)timer->expires * (NSEC_PER_SEC / HZ);
+	return timer->lx_deadline;
 }
 
 
@@ -70,6 +69,7 @@ timer_thread_main(void *unused)
 	while (!READ_ONCE(timer_thread_stop)) {
 		struct timer_list *timer = NULL;
 		struct hrtimer *hrtimer = NULL;
+		void (*function)(struct timer_list *) = NULL;
 		s64 now = lx_system_time_ns();
 		s64 next = S64_MAX;
 
@@ -93,6 +93,7 @@ timer_thread_main(void *unused)
 		if (timer != NULL) {
 			list_del_init(&timer->entry);
 			timer->queued = 0;
+			function = timer->function;
 			WRITE_ONCE(running_timer, timer);
 		} else if (hrtimer != NULL) {
 			list_del_init(&hrtimer->entry);
@@ -102,7 +103,7 @@ timer_thread_main(void *unused)
 		spin_unlock(&timer_lock);
 
 		if (timer != NULL) {
-			timer->function(timer);
+			function(timer);
 			spin_lock(&timer_lock);
 			WRITE_ONCE(running_timer, NULL);
 			spin_unlock(&timer_lock);
@@ -136,24 +137,31 @@ timer_thread_main(void *unused)
 }
 
 
-static void
-timer_start_thread(void)
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+int lx_timer_init(void);
+
+int
+lx_timer_init(void)
 {
-	static DEFINE_MUTEX(start_lock);
-	mutex_lock(&start_lock);
-	if (timer_thread == NULL) {
-		struct task_struct *thread;
-		timer_event = lx_haiku_event_create();
-		thread = kthread_create(timer_thread_main, NULL, "linux timers");
-		if (!IS_ERR(thread)) {
-			lx_haiku_set_priority(thread->pid, LX_HAIKU_PRIORITY_URGENT);
-			wake_up_process(thread);
-			smp_store_release(&timer_thread, thread);
-		}
+	struct task_struct *thread;
+
+	timer_event = lx_haiku_event_create();
+	if (timer_event == NULL)
+		return -ENOMEM;
+	thread = kthread_create(timer_thread_main, NULL, "linux timers");
+	if (IS_ERR(thread)) {
+		lx_haiku_event_delete(timer_event);
+		timer_event = NULL;
+		return PTR_ERR(thread);
 	}
-	mutex_unlock(&start_lock);
-	(void)timer_deadlines;
+	lx_haiku_set_priority(thread->pid, LX_HAIKU_PRIORITY_URGENT);
+	wake_up_process(thread);
+	smp_store_release(&timer_thread, thread);
+	return 0;
 }
+/* SPDX-SnippetEnd */
 
 
 void lx_timer_exit(void);
@@ -174,13 +182,17 @@ lx_timer_exit(void)
 }
 
 
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
 static inline void
 timer_kick(void)
 {
-	if (unlikely(smp_load_acquire(&timer_thread) == NULL))
-		timer_start_thread();
+	if (WARN_ON_ONCE(smp_load_acquire(&timer_thread) == NULL))
+		return;
 	lx_haiku_event_signal(timer_event);
 }
+/* SPDX-SnippetEnd */
 
 
 /* #pragma mark - timer_list */
@@ -203,7 +215,7 @@ timer_enqueue_locked(struct timer_list *timer)
 {
 	struct timer_list *pos;
 	list_for_each_entry(pos, &timer_list_head, entry) {
-		if (time_after(pos->expires, timer->expires))
+		if (pos->lx_deadline > timer->lx_deadline)
 			break;
 	}
 	list_add_tail(&timer->entry, &pos->entry);
@@ -211,26 +223,37 @@ timer_enqueue_locked(struct timer_list *timer)
 }
 
 
-int
-mod_timer(struct timer_list *timer, unsigned long expires)
-{
-	int was_pending;
 /* SPDX-SnippetBegin
  * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
  * SPDX-License-Identifier: MIT */
+int
+mod_timer(struct timer_list *timer, unsigned long expires)
+{
+	/* what is further away than this comes never; times 1000000 it fits */
+	static const long kFurthest = 1l << 42;
+	unsigned long now = jiffies;
+	long distance = clamp((long)(expires - now), 0l, kFurthest);
+	int was_pending;
+
 	spin_lock(&timer_lock);
 	if (timer->entry.next == NULL)
-		INIT_LIST_HEAD(&timer->entry);	/* R5: with the lock */
-/* SPDX-SnippetEnd */
+		INIT_LIST_HEAD(&timer->entry);
 	was_pending = timer->queued;
+	if (timer->function == NULL) {
+		/* timer_shutdown() */
+		spin_unlock(&timer_lock);
+		return 0;
+	}
 	if (was_pending)
 		list_del_init(&timer->entry);
 	timer->expires = expires;
+	timer->lx_deadline = (s64)(now + distance) * (NSEC_PER_SEC / HZ);
 	timer_enqueue_locked(timer);
 	spin_unlock(&timer_lock);
 	timer_kick();
 	return was_pending;
 }
+/* SPDX-SnippetEnd */
 
 
 void
@@ -240,29 +263,62 @@ add_timer(struct timer_list *timer)
 }
 
 
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+static int
+timer_stop(struct timer_list *timer, bool wait, bool shutdown)
+{
+	int was_pending = 0;
+
+	for (;;) {
+		bool running;
+
+		spin_lock(&timer_lock);
+		if (timer->queued) {
+			list_del_init(&timer->entry);
+			timer->queued = 0;
+			was_pending = 1;
+		}
+		if (shutdown)
+			timer->function = NULL;
+		running = running_timer == timer;
+		spin_unlock(&timer_lock);
+		if (!wait || !running || current == timer_thread)
+			return was_pending;
+		/* its function may start it again, so look again after that */
+		wait_event(timer_callback_done, READ_ONCE(running_timer) != timer);
+	}
+}
+
+
 int
 timer_delete(struct timer_list *timer)
 {
-	int was_pending;
-	spin_lock(&timer_lock);
-	was_pending = timer->queued;
-	if (was_pending) {
-		list_del_init(&timer->entry);
-		timer->queued = 0;
-	}
-	spin_unlock(&timer_lock);
-	return was_pending;
+	return timer_stop(timer, false, false);
 }
 
 
 int
 timer_delete_sync(struct timer_list *timer)
 {
-	int was_pending = timer_delete(timer);
-	if (READ_ONCE(timer_thread) != NULL && current != timer_thread)
-		wait_event(timer_callback_done, READ_ONCE(running_timer) != timer);
-	return was_pending;
+	return timer_stop(timer, true, false);
 }
+
+
+int
+timer_shutdown(struct timer_list *timer)
+{
+	return timer_stop(timer, false, true);
+}
+
+
+int
+timer_shutdown_sync(struct timer_list *timer)
+{
+	return timer_stop(timer, true, true);
+}
+/* SPDX-SnippetEnd */
 
 
 /* #pragma mark - hrtimer */
@@ -285,12 +341,13 @@ hrtimer_start_range_ns(struct hrtimer *timer, ktime_t tim, u64 range_ns,
 	const enum hrtimer_mode mode)
 {
 	struct hrtimer *pos;
+	ktime_t now = ktime_get();
 	if (timer->entry.next == NULL)
 		INIT_LIST_HEAD(&timer->entry);
 	if (mode & HRTIMER_MODE_REL)
-		tim = ktime_add(ktime_get(), tim);
+		tim = tim < KTIME_MAX - now ? now + tim : KTIME_MAX;	/* R5: "never" */
 	else if (timer->clock == CLOCK_REALTIME)
-		tim = tim - lx_real_time_ns() + ktime_get();
+		tim = tim - lx_real_time_ns() + now;
 
 	spin_lock(&timer_lock);
 	if (timer->queued)

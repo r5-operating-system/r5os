@@ -19,6 +19,38 @@ struct block {
 };
 
 
+static bool shrink(gfp_t flags, int shift);
+
+
+/*	First without waiting. If there is none, the drivers give some back, and only
+	then this waits for others. What the caller forbids is left out. */
+static void*
+get_memory(size_t size, gfp_t flags, void* (*get)(unsigned long size, int wait))
+{
+	bool last = (flags & __GFP_NOFAIL) != 0;
+	void* memory;
+
+	if ((flags & __GFP_R5_WAIT) != 0)
+		return get(size, 1);
+	memory = get(size, 0);
+	if (memory != NULL)
+		return memory;
+	if (gfpflags_allow_blocking(flags)) {
+		/* nobody waits for memory while giving some back */
+		bool wait = (current->flags & PF_MEMALLOC) == 0
+			&& (flags & __GFP_NORETRY) == 0;
+
+		shrink(flags, 0);
+		memory = get(size, wait);
+	}
+	while (memory == NULL && last) {
+		msleep(1);
+		memory = get(size, 0);
+	}
+	return memory;
+}
+
+
 void*
 kmalloc(size_t size, gfp_t flags)
 {
@@ -31,10 +63,10 @@ kmalloc(size_t size, gfp_t flags)
 	/* also what size_mul() gives for a product that does not fit */
 	if (size > LONG_MAX - 2 * PAGE_SIZE)
 		return NULL;
-	/* Linux promises this, and drivers give such blocks to hardware */
+	/* Linux promises this */
 	if (size > align && size <= PAGE_SIZE && is_power_of_2(size))
 		align = size;
-	base = lx_haiku_malloc(size + sizeof(*block) + align);
+	base = get_memory(size + sizeof(*block) + align, flags, lx_haiku_malloc);
 	if (base == NULL)
 		return NULL;
 	block = (struct block*)ALIGN((unsigned long)base + sizeof(*block), align) - 1;
@@ -88,7 +120,8 @@ __vmalloc(size_t size, gfp_t flags)
 {
 	if (size == 0 || size > LONG_MAX)
 		return NULL;
-	return lx_haiku_area_alloc(size, (flags & __GFP_ZERO) != 0);
+	/* it is always cleared */
+	return get_memory(size, flags, lx_haiku_area_alloc);
 }
 
 
@@ -102,7 +135,7 @@ is_vmalloc_addr(const void* pointer)
 void
 kvfree(const void* pointer)
 {
-	/* only memory of vmalloc() starts at a page and has no struct block */
+	/* a block of kmalloc() can start at a page, too */
 	if (PAGE_ALIGNED(pointer) && is_vmalloc_addr(pointer))
 		vfree(pointer);
 	else
@@ -277,7 +310,12 @@ lx_memory_init(void)
 		kfree(sParts);
 		return -ENOMEM;
 	}
-	lx_haiku_low_memory_hook(low_memory);
+	if (lx_haiku_low_memory_hook(low_memory) != 0) {
+		lx_haiku_reserve_free(lx_page_table);
+		lx_page_table = NULL;
+		kfree(sParts);
+		return -ENOMEM;
+	}
 	return 0;
 }
 
@@ -323,18 +361,13 @@ describe(struct page* page, unsigned int order)
 }
 
 
-static bool shrink(gfp_t flags, int shift);
-
-
 struct page*
-alloc_pages(gfp_t flags, unsigned int order)
+lx_alloc_run(gfp_t flags, unsigned int order)
 {
 	unsigned long long physical;
 	unsigned long count = 1ul << order;
 	bool again = gfpflags_allow_blocking(flags) && (flags & __GFP_NORETRY) == 0;
 
-	if (WARN_ON_ONCE(order > MAX_PAGE_ORDER))
-		return NULL;
 	while (lx_haiku_pages_alloc(count,
 			(flags & __GFP_DMA32) != 0 ? 1ull << 32 : 0,
 			(flags & __GFP_ZERO) != 0, &physical) == NULL) {
@@ -353,6 +386,14 @@ alloc_pages(gfp_t flags, unsigned int order)
 	}
 	describe(lx_page_table + PHYS_PFN(physical), order);
 	return lx_page_table + PHYS_PFN(physical);
+}
+
+
+struct page*
+alloc_pages(gfp_t flags, unsigned int order)
+{
+	return WARN_ON_ONCE(order > MAX_PAGE_ORDER) ? NULL
+		: lx_alloc_run(flags, order);
 }
 
 
