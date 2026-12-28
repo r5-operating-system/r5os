@@ -796,6 +796,9 @@ DeviceModel::_Classify(DeviceRecord* record)
 	// Location, in words.
 	BString pciBus = record->RawValue(B_PCI_DEVICE_BUS);
 	if (dynamic_cast<DevicePCI*>(device) != NULL && !pciBus.IsEmpty()) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		record->location = B_TRANSLATE(
 			"PCI bus %bus%, device %device%, function %function%");
 		record->location.ReplaceFirst("%bus%", pciBus);
@@ -803,6 +806,7 @@ DeviceModel::_Classify(DeviceRecord* record)
 			record->RawValue(B_PCI_DEVICE_DEVICE));
 		record->location.ReplaceFirst("%function%",
 			record->RawValue(B_PCI_DEVICE_FUNCTION));
+		// SPDX-SnippetEnd
 	} else if (!record->RawValue("acpi/path").IsEmpty()) {
 		record->location = record->RawValue("acpi/path");
 	} else if (record->parent != NULL) {
