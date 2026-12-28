@@ -12,7 +12,7 @@ R5's own files are here. What comes from others, with its own notices and style,
 |---|---|---|
 | `include/r5_linux.h` | Types, bits, lists, errors: what the small Linux headers have. Included first, so those header names can be empty files | R5, MIT |
 | `include/lx/haiku.h` | The few functions that the rest needs from Haiku | air/OS, MIT |
-| `include/lx/`, `src/lock.c`, `sched.c`, `wait.c`, `timer.c`, `workqueue.c` | Locks, threads, waiting, timers, tasklets | air/OS, MIT, with repairs |
+| `include/lx/`, `src/lock.c`, `sched.c`, `timer.c`, `workqueue.c` | Locks, threads, timers, tasklets | air/OS, MIT, with repairs |
 | `include/linux/dma-fence*.h`, `src/dma-fence*.c` | Fences | FreeBSD, BSD-2-Clause, with the names Linux 7.3 added |
 | `include/linux/scatterlist.h` | Lists of pieces of memory for a card | FreeBSD, BSD-2-Clause |
 | `include/r5_memory.h`, `src/r5_memory.c` | Small memory, caches, pages, mappings, giving memory back | R5, MIT |
@@ -28,6 +28,7 @@ R5's own files are here. What comes from others, with its own notices and style,
 | `include/r5_file.h`, `src/r5_file.c` | Files as drivers know them, their pages, numbers for them, firmware | R5, MIT |
 | `include/linux/dma-buf.h`, `sync_file.h`, `src/dma-buf.c`, `sync_file.c` | Sharing a buffer or a fence | FreeBSD, BSD-2-Clause, changed |
 | `include/r5_layer_haiku.h` | What the memory and the addresses for a card need from Haiku, on top of `lx/haiku.h` | R5, MIT |
+| `src/r5_wait.c` | Wait queues, completions | R5, MIT |
 | `src/r5_work.c` | Work queues, delayed work, workers with one thread | R5, MIT |
 | `src/r5_support.c`, `r5_format.c` | Messages and text, and the formats that only Linux writes (`%pe`, `%pV`, `%*ph`) | R5, MIT |
 | `haiku/Haiku.cpp`, `Pci.cpp` in `distro/third_party/linux-layer/` | `lx/haiku.h` on Haiku's kernel: locks, waiting, threads, PCI, interrupts, firmware | air/OS, MIT, with repairs |

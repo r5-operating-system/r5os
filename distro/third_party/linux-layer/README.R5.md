@@ -4,7 +4,7 @@ What it is, what R5 changed and how it is tested: `distro/graphics/linux-layer/R
 
 | | |
 |---|---|
-| `include/lx/`, `src/lock.c`, `sched.c`, `wait.c`, `timer.c`, `workqueue.c`, `device.c`, `pci.c`, `haiku/Haiku.cpp`, `haiku/Pci.cpp` | air/OS, https://github.com/airos-works/linux-drm, `haiku/compat`, commit `c3868fd`. MIT, Copyright 2026, air/OS |
+| `include/lx/`, `src/lock.c`, `sched.c`, `timer.c`, `workqueue.c`, `device.c`, `pci.c`, `haiku/Haiku.cpp`, `haiku/Pci.cpp` | air/OS, https://github.com/airos-works/linux-drm, `haiku/compat`, commit `c3868fd`. MIT, Copyright 2026, air/OS |
 | `include/linux/dma-fence*.h`, `src/dma-fence*.c` | FreeBSD, https://github.com/freebsd/drm-kmod, commit `649a5d179fe95a31154ca7390785cb65cd14265a`. BSD-2-Clause, Copyright (c) 2022 and 2026 Beckhoff Automation GmbH & Co. KG |
 | `include/linux/scatterlist.h` | FreeBSD, https://github.com/freebsd/freebsd-src, `sys/compat/linuxkpi/common/include/linux/scatterlist.h`, commit `a6b40d746b4b727b308f2437b41f8032b921a8e5`. BSD-2-Clause, copyright in the file |
 | `include/linux/dma-buf.h`, `sync_file.h`, `src/dma-buf.c`, `sync_file.c` | FreeBSD, `drm-kmod`, the same commit: `drivers/dma-buf/` and `linuxkpi/bsd/include/linux/`. BSD-2-Clause. `dma-buf.c` is Copyright (c) 2016 Matt Macy, the others Copyright (c) 2022 Beckhoff Automation GmbH & Co. KG |
@@ -21,7 +21,11 @@ From `dma-buf.c` and `sync_file.c` R5 took out the calls for programs, because n
 - `dma-fence-chain.c`: `dma_fence_chain_release()`
 - `dma-fence-unwrap.c`: `dma_fence_unwrap_first()`, `dma_fence_unwrap_next()`
 
-The same for three small ones in air/OS's headers: `smp_cond_load_relaxed()`, `tasklet_disable()` with its two variants, and `ktime_set()`. All files of the layer were compared with the 14,814 source files of Linux 7.3.11, for six lines in a row.
+- `scatterlist.h`: `sg_alloc_table()`, `sg_free_table()`
+
+The same for some in air/OS's files: `smp_cond_load_relaxed()`, `tasklet_disable()` with its two variants, `tasklet_setup()`, `tasklet_init()`, `ktime_set()`, `atomic_dec_and_mutex_lock()`, and all wait queues and completions (`wait.c`, now `r5_wait.c` in `distro/graphics/linux-layer/`). Work queues are R5's own too, because they did not work well enough.
+
+All files of the layer were compared with the source of Linux 7.3.11, for six lines in a row: 14,814 files, and later 1,603 more. **The first comparison missed the folders `kernel/`, `lib/` and `mm/`;** the scatter lists, the wait queues, the tasklets and `atomic_dec_and_mutex_lock()` were found in the second. In those three folders nothing is the same any more.
 
 Whoever wrote them had read FreeBSD's or air/OS's version, not Linux's file. What is still the same is the names, fields and numbers that a driver uses, tables of functions, the macros for waiting, and pieces of at most six lines that the names leave little choice in.
 

@@ -7,6 +7,8 @@
  */
 
 
+#include <linux/scatterlist.h>
+
 #include "test.h"
 
 
@@ -629,6 +631,55 @@ test_threads(void)
 }
 
 
+/* #pragma mark - lists in pieces */
+
+
+static void
+test_lists_in_pieces(void)
+{
+	static const unsigned int kPiece = SG_MAX_SINGLE_ALLOC;
+	const unsigned int counts[] = { 1, 2, kPiece - 1, kPiece, kPiece + 1,
+		2 * kPiece - 2, 2 * kPiece - 1, 2 * kPiece, 5 * kPiece + 3 };
+	struct scatterlist* entry;
+	struct sg_table table;
+	struct mutex mutex;
+	atomic_t uses;
+	int i;
+	int at;
+
+	for (i = 0; i < ARRAY_SIZE(counts); i++) {
+		unsigned int seen = 0;
+
+		CHECK(sg_alloc_table(&table, counts[i], GFP_KERNEL) == 0);
+		CHECK(table.nents == counts[i] && table.orig_nents == counts[i]);
+		for_each_sg(table.sgl, entry, counts[i], at) {
+			CHECK((sg_is_last(entry) != 0) == (at == counts[i] - 1));
+			seen++;
+		}
+		CHECK(seen == counts[i] && sg_nents(table.sgl) == counts[i]);
+		sg_free_table(&table);
+		CHECK(table.sgl == NULL);
+	}
+	CHECK(sg_alloc_table(&table, 0, GFP_KERNEL) == -EINVAL);
+
+	/* there is no memory for one of the pieces: what it had is given back */
+	host_refuse_memory(1);
+	CHECK(sg_alloc_table(&table, 1, GFP_NOWAIT) == -ENOMEM);
+	host_refuse_memory(0);
+	CHECK(table.sgl == NULL);
+
+	mutex_init(&mutex);
+	atomic_set(&uses, 3);
+	CHECK(atomic_dec_and_mutex_lock(&uses, &mutex) == 0);
+	CHECK(atomic_dec_and_mutex_lock(&uses, &mutex) == 0);
+	CHECK(!mutex_is_locked(&mutex) && atomic_read(&uses) == 1);
+	CHECK(atomic_dec_and_mutex_lock(&uses, &mutex) == 1);
+	CHECK(mutex_is_locked(&mutex) && atomic_read(&uses) == 0);
+	mutex_unlock(&mutex);
+	mutex_destroy(&mutex);
+}
+
+
 /* #pragma mark - RCU */
 
 
@@ -773,6 +824,7 @@ test_promises(void)
 	test_time();
 	test_locks_again();
 	test_threads();
+	test_lists_in_pieces();
 	test_readers();
 	test_format();
 }

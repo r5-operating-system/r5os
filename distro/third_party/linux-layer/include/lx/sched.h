@@ -173,11 +173,8 @@ int default_wake_function(struct wait_queue_entry *wq_entry, unsigned mode,
 	int flags, void *key);
 int autoremove_wake_function(struct wait_queue_entry *wq_entry, unsigned mode,
 	int sync, void *key);
-int woken_wake_function(struct wait_queue_entry *wq_entry, unsigned mode,
-	int sync, void *key);
 
 #define WQ_FLAG_EXCLUSIVE	0x01
-#define WQ_FLAG_WOKEN		0x02
 #define WQ_FLAG_CUSTOM		0x04
 #define WQ_FLAG_DONE		0x08
 #define WQ_FLAG_PRIORITY	0x10
@@ -292,7 +289,6 @@ bool prepare_to_wait_exclusive(struct wait_queue_head *wq_head,
 	struct wait_queue_entry *wq_entry, int state);
 void finish_wait(struct wait_queue_head *wq_head,
 	struct wait_queue_entry *wq_entry);
-long wait_woken(struct wait_queue_entry *wq_entry, unsigned mode, long timeout);
 
 #define DEFINE_WAIT_FUNC(name, function) \
 	struct wait_queue_entry name = { \

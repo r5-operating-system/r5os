@@ -62,17 +62,24 @@ tasklet_work(struct work_struct *work)
 /* SPDX-SnippetEnd */
 
 
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+static void
+clear_tasklet(struct tasklet_struct *t)
+{
+	memset(t, 0, sizeof(*t));
+	INIT_WORK(&t->lx_work, tasklet_work);
+}
+
+
 void
 tasklet_setup(struct tasklet_struct *t,
 	void (*callback)(struct tasklet_struct *))
 {
-	t->next = NULL;
-	t->state = 0;
-	atomic_set(&t->count, 0);
-	t->callback = callback;
+	clear_tasklet(t);
 	t->use_callback = true;
-	t->data = 0;
-	INIT_WORK(&t->lx_work, tasklet_work);
+	t->callback = callback;
 }
 
 
@@ -80,14 +87,11 @@ void
 tasklet_init(struct tasklet_struct *t, void (*func)(unsigned long),
 	unsigned long data)
 {
-	t->next = NULL;
-	t->state = 0;
-	atomic_set(&t->count, 0);
+	clear_tasklet(t);
 	t->func = func;
-	t->use_callback = false;
 	t->data = data;
-	INIT_WORK(&t->lx_work, tasklet_work);
 }
+/* SPDX-SnippetEnd */
 
 
 void

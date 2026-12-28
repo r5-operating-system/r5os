@@ -179,18 +179,31 @@ lx_lock_held_by_current(const struct lx_lock *lock)
 }
 
 
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+/*	The lock is only taken when this is the last one. */
 int
-atomic_dec_and_mutex_lock(atomic_t *cnt, struct mutex *lock)
+atomic_dec_and_mutex_lock(atomic_t *count, struct mutex *lock)
 {
-	if (atomic_add_unless(cnt, -1, 1))
-		return 0;
-	mutex_lock(lock);
-	if (!atomic_dec_and_test(cnt)) {
-		mutex_unlock(lock);
-		return 0;
+	int now = atomic_read(count);
+
+	while (now != 1) {
+		int found = atomic_cmpxchg(count, now, now - 1);
+
+		if (found == now)
+			return 0;
+		now = found;
 	}
-	return 1;
+
+	/* somebody can add one until the lock is there */
+	mutex_lock(lock);
+	if (atomic_dec_return(count) == 0)
+		return 1;
+	mutex_unlock(lock);
+	return 0;
 }
+/* SPDX-SnippetEnd */
 
 
 /* #pragma mark - read/write semaphores */
