@@ -917,6 +917,12 @@ Location: `distro/security/monocypher/monocypher.c`, `monocypher.h`, and the opt
 
 All four files are unmodified upstream sources. sha256: `monocypher.c` `02174117935699d418443c75a558a287deb06ef8cf7c1adced61d9047d2f323d`, `monocypher.h` `fcaf6ed771358bb4f40fba016f6518ae86ec02b1b877d2cc35ad92d3a26fd7b3`, `monocypher-ed25519.c` `97d581639dfa72be08a6d57deb7d79b736be001cb416819cab196d22559d242b`, `monocypher-ed25519.h` `3a3035181f991a158d0e1c7567258f0bae8ba0f1f23c5512b4a1db1b3c9730ce`. Source and version record: `distro/security/monocypher/SOURCE.md`. Credited here and in About R5 although CC0-1.0 does not require attribution. The R5 C++ Security Kit wrapper (`distro/security/*.cpp`, `*.h`) is MIT, copyright 2026 R5OS Contributors.
 
+### Base of the Linux graphics layer, from air/OS and FreeBSD
+
+Location: `distro/third_party/linux-layer/`. Nothing builds it into an image yet.
+
+`include/lx/` and `src/lock.c`, `sched.c`, `wait.c`, `timer.c` and `workqueue.c` are from air/OS (airos-works/linux-drm, `haiku/compat`), commit `c3868fd`, copyright 2026 air/OS, MIT. `include/linux/dma-fence*.h` and `src/dma-fence*.c` are from FreeBSD's drm-kmod, commit `649a5d179fe9`, copyright Beckhoff Automation GmbH & Co. KG, BSD-2-Clause. The headers stay. R5's changes are in SPDX snippets, MIT; `distro/graphics/linux-layer/README.md` lists them. The files in `distro/graphics/linux-layer/` are R5's, MIT.
+
 ## Not included
 
 The Linux `amdgpu` driver is not imported. The clear-state table above is the only file taken from that tree.

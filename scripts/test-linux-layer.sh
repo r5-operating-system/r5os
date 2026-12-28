@@ -1,0 +1,68 @@
+#!/bin/bash
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+#
+# Builds the layer of docs/design/GPU-LINUX-CORE.md for this PC and tests it
+# without a card: locks, waiting, timers, threads and fences. The same C files
+# run in the kernel; scripts/linux-layer-test/host.c stands in for Haiku.
+# Runs in WSL or Linux, in a folder of its own.
+#   scripts/test-linux-layer.sh [seconds of the crowded test, default 5]
+set -eu
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+LAYER="$ROOT/distro/graphics/linux-layer"
+PORTED="$ROOT/distro/third_party/linux-layer"
+OUT="$(mktemp -d)"
+trap 'rm -rf "$OUT"' EXIT
+
+# Every Linux header name that a file asks for and the layer does not have
+# is an empty file: r5_linux.h comes first and has it all.
+mkdir -p "$OUT/names/linux" "$OUT/names/sys"
+for name in $(sed -n 's/^#include <\(\(linux\|sys\)\/[^>]*\)>.*/\1/p' \
+		"$LAYER"/src/*.c "$LAYER"/include/*.h "$PORTED"/src/*.c \
+		"$PORTED"/include/*/*.h "$ROOT"/scripts/linux-layer-test/test.c | sort -u); do
+	[ -e "$PORTED/include/$name" ] || : > "$OUT/names/$name"
+done
+
+build()
+{
+	local out="$OUT/$1"
+	shift
+	mkdir -p "$out"
+	local flags=(-std=gnu11 -g -O1 -MMD -Wall -Wno-unused-function
+		-fno-strict-aliasing -fno-omit-frame-pointer "$@")
+	local inc=(-nostdinc -isystem "$(gcc -print-file-name=include)"
+		-I"$LAYER/include" -I"$PORTED/include" -I"$OUT/names" -include r5_linux.h)
+	local file
+	for file in "$LAYER"/src/*.c "$PORTED"/src/*.c \
+			"$ROOT/scripts/linux-layer-test/test.c"; do
+		gcc "${flags[@]}" -Werror "${inc[@]}" -ffreestanding -c "$file" \
+			-o "$out/$(basename "$file" .c).o" &
+	done
+	gcc "${flags[@]}" -Werror -I"$PORTED/include" -c \
+		"$ROOT/scripts/linux-layer-test/host.c" -o "$out/host.o" &
+	local job
+	for job in $(jobs -p); do
+		wait "$job"
+	done
+	gcc "$@" "$out"/*.o -lpthread -o "$out/test"
+}
+
+build plain -fsanitize=address,undefined &
+address=$!
+build races -fsanitize=thread
+wait "$address"
+python3 "$ROOT/scripts/linux-core.py" deps "$OUT/plain" \
+	--toolchain /usr/lib/gcc --toolchain /usr/include --toolchain "$OUT/names"
+
+# At the same time: one watches the memory, the other the races.
+SECONDS_LONG="${1:-5}"
+timeout $((SECONDS_LONG + 40)) "$OUT/plain/test" "$SECONDS_LONG" \
+	> "$OUT/plain.txt" 2>&1 &
+memory=$!
+result=0
+timeout $((SECONDS_LONG + 40)) "$OUT/races/test" "$SECONDS_LONG" \
+	> "$OUT/races.txt" 2>&1 || result=1
+wait "$memory" || result=1
+echo "== memory"; cat "$OUT/plain.txt"
+echo "== races"; cat "$OUT/races.txt"
+exit "$result"

@@ -28,7 +28,7 @@ More than half of `i915` is screen code. The rest of `i915` uses 90 of its funct
 
 **First the core without screen code.** `intel_extreme` keeps the screen. A small file of R5's own answers the names above with "there is no screen". This replaces patch P1, which kept the code in and led it to its `no_display` road. Code that is not built cannot write a screen register, and that was an open question. The layer is also smaller for the first start.
 
-**Then the screen code, as a step of its own after L4.** It is not left out for good, because R5's Intel driver is weakest there:
+**Then the screen code, as a step of its own after L4 (owner, 28 Dec 2026).** It is not left out for good, because R5's Intel driver is weakest there:
 
 - R5's extended desktop needs Display Core, which is AMD's. On Intel nothing in R5 offers a second screen, and an external screen on the Intel test computer has not been tried (#5263).
 - Linux's code has HDMI, DisplayPort, docks with several screens and USB-C for every chip that `i915` knows. Writing that again is the work per card that this design wants to avoid.
@@ -71,10 +71,14 @@ The 104 are smaller than they look. Some are plain C (`memcpy()`, `va_start()`) 
 
 **A name is not proof.** A free version can have the same name and do something else, or miss an argument that 7.3 added. air/OS's version is for 6.18. That is compared per function when the layer is written, and tested (section 17 of the design).
 
+**air/OS's layer could not be taken as it is.** Its own files are MIT, but when it is built it reads 171 headers of Linux, and 170 of those are GPL or have no licence text (measured on 28 Dec 2026 with the compiler's `-M` for five of its files, on Linux 7.3.11). R5's base reads none.
+
+**The layer is for AMD too.** By a rough count of names, `amdgpu` with its scheduler, without its screen code, calls 1,034 kernel names. 550 of them are in the Intel list.
+
 air/OS's column counts only files that carry their own licence text. Of its 285 layer files 241 do not; its `COPYING` puts them under MIT, except `linux/string.h`, which is GPL-2.0 and is not used.
 
 ## What is left of L1
 
-- The layer itself, on Linux 7.3: the kernel names above, as Haiku code, with tests that need no card.
-- The replacements in the table, put into it.
+- **Done on 28 Dec 2026: the base of the layer,** in `distro/graphics/linux-layer/` and `distro/third_party/linux-layer/`. Small headers, locks, waiting, threads, timers, work queues, RCU and the fences, with tests on a PC. Not built for Haiku yet.
+- The rest of the layer: memory and pages, PCI, interrupts, files, sharing buffers, and the side that calls Haiku's kernel.
 - R5's file that answers for the missing screen.
