@@ -200,6 +200,7 @@ AVCodecDecoder::AVCodecDecoder()
 	fWaitForKeyFrame = false;
 	fLastPacketNumber = 0;
 	fNextPictureTime = 0;
+	fLastPictureTime = AV_NOPTS_VALUE;
 // SPDX-SnippetEnd
 }
 
@@ -297,6 +298,7 @@ AVCodecDecoder::Setup(media_format* ioEncodedFormat, const void* infoBuffer,
 	fDecodedDataBufferOffset = 0;
 	fFrame = 0;
 	fNextPictureTime = 0;
+	fLastPictureTime = AV_NOPTS_VALUE;
 // SPDX-SnippetEnd
 
 	fIsAudio = (ioEncodedFormat->type == B_MEDIA_ENCODED_AUDIO);
@@ -412,6 +414,7 @@ AVCodecDecoder::SeekedTo(int64 frame, bigtime_t time)
 // SPDX-License-Identifier: MIT
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	fNextPictureTime = time;
+	fLastPictureTime = AV_NOPTS_VALUE;
 // SPDX-SnippetEnd
 
 	return ret;
@@ -2169,10 +2172,23 @@ AVCodecDecoder::_UpdateMediaHeaderForVideoFrame()
 // SPDX-SnippetBegin
 // SPDX-License-Identifier: MIT
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// The last picture of an MPEG file often has no time of its own.
 	fHeader.start_time = fRawDecodedPicture->best_effort_timestamp;
-	if (fHeader.start_time == AV_NOPTS_VALUE)
+	// In an MPEG-1 or MPEG-2 file, a packet with a few pictures has the time of
+	// one of them. FFmpeg writes the wrong one when the sequence header of a
+	// picture is still in the packet before. That picture and those after it
+	// are too early then, up to the next packet. No picture comes before the
+	// last one, so that shows it. A time that goes back further is from a film
+	// that was put after another one.
+	const bool isMPEG = fCodecContext->codec_id == AV_CODEC_ID_MPEG1VIDEO
+		|| fCodecContext->codec_id == AV_CODEC_ID_MPEG2VIDEO;
+	const bool goesBack = isMPEG && fHeader.start_time != AV_NOPTS_VALUE
+		&& fLastPictureTime != AV_NOPTS_VALUE
+		&& fHeader.start_time <= fLastPictureTime
+		&& fHeader.start_time > fLastPictureTime - 1000000;
+	// The last picture of an MPEG file often has no time of its own.
+	if (fHeader.start_time == AV_NOPTS_VALUE || goesBack)
 		fHeader.start_time = fNextPictureTime;
+	fLastPictureTime = fHeader.start_time;
 
 	// The slower one of the two rates is right, as in
 	// _NegotiateVideoOutputFormat().
