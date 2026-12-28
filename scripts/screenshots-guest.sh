@@ -685,9 +685,14 @@ fi
 # --- Settings pages -------------------------------------------------------
 if want settings; then
 	expect "$ST"
-	for id in information display power gamecontrollers notifications \
-			network wifi bluetooth accounts wallpaper deskbar whatsnew; do
-		page $id
+	for id in information display power sound keyboard mouse touchscreen \
+			shortcuts gamecontrollers notifications network wifi bluetooth \
+			accounts wallpaper deskbar whatsnew; do
+		case $id in
+			# The page Network has its old name as its id.
+			network) page connections;;
+			*) page $id;;
+		esac
 		both "settings-$id"
 		quit $ST
 	done

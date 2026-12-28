@@ -421,7 +421,10 @@ def run_boot(image, out, png_dir, report, mode, extra_drives=()):
                    % (drive, index)]
     qemu = subprocess.Popen([
         "qemu-system-x86_64", "-name", "R5-screenshots-" + mode,
-        "-machine", "pc,accel=kvm", "-cpu", "host", "-m", "4096",
+        "-machine", "pc,accel=kvm",
+        # Information shows the processor's name: never the one of the
+        # computer that makes the pictures.
+        "-cpu", "host,model_id=Virtual processor", "-m", "4096",
         "-smp", "4", "-display", "none"] + drives + [
         # The screen's preferred mode (EDID) is 1920 x 1080: R5 starts in
         # it, as on a real screen. Try R5 may not change the mode itself.
@@ -448,7 +451,7 @@ def run_boot(image, out, png_dir, report, mode, extra_drives=()):
         boot_time = time.time()
         next_enter = 0
         next_nudge = 0
-        deadline = time.time() + (5400 if mode == "installer" else 900)
+        deadline = time.time() + (5400 if mode == "installer" else 1500)
         while time.time() < deadline and qemu.poll() is None:
             time.sleep(0.3)
             try:
