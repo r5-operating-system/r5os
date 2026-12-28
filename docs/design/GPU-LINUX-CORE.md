@@ -18,7 +18,7 @@ The owner, 28 Dec 2026:
 - **A person who uses R5, and every program, sees one R5 driver.** Nothing shows that something is translated (section 3, "What a person sees").
 - In the end every card goes this way (section 17).
 - **Haiku compatible.** Haiku applications run unchanged; its APIs and, on the same processor, its ABI stay. Haiku's own graphics drivers keep working for the cards that use them.
-- **No Linux kernel.** R5 runs on its own kernel, from Haiku. No Linux kernel runs in it, under it or beside it, also not in a virtual machine. What this design takes from Linux is the MIT driver files, built into an R5 driver.
+- **No Linux kernel.** R5 runs on its own kernel, from Haiku. No Linux kernel runs in it, under it or beside it, also not in a virtual machine. What this design takes from Linux is the MIT driver files, built into an R5 driver. The owner confirmed on 28 Dec 2026 that this is allowed.
 - Little work for a new card: mostly data and a test.
 
 The native points are requirements here, not wishes. The word used below:
