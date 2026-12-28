@@ -1280,6 +1280,16 @@ Inode::_AddSmallData(Transaction& transaction, NodeGetter& nodeGetter,
 		while (!last->IsLast(node))
 			last = last->Next();
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		// A write at the start replaces the attribute, others only change a
+		// part of it.
+		size_t newDataSize = pos + length;
+		if (pos > 0 && newDataSize < item->DataSize())
+			newDataSize = item->DataSize();
+		// SPDX-SnippetEnd
+
 		// try to change the attributes value
 		if (item->data_size > pos + length
 			|| force
@@ -1316,7 +1326,10 @@ Inode::_AddSmallData(Transaction& transaction, NodeGetter& nodeGetter,
 
 			// Normally, we can just overwrite the attribute data as the size
 			// is specified by the type and does not change that often
-			if (pos + length != item->DataSize()) {
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
+			if (newDataSize != item->DataSize()) {
 				// move the attributes after the current one
 				small_data* next = item->Next();
 				if (!next->IsLast(node)) {
@@ -1333,8 +1346,9 @@ Inode::_AddSmallData(Transaction& transaction, NodeGetter& nodeGetter,
 						- (uint8*)last);
 				}
 
-				item->data_size = HOST_ENDIAN_TO_BFS_INT16(pos + length);
+				item->data_size = HOST_ENDIAN_TO_BFS_INT16(newDataSize);
 			}
+			// SPDX-SnippetEnd
 
 			item->type = HOST_ENDIAN_TO_BFS_INT32(type);
 
@@ -1344,7 +1358,11 @@ Inode::_AddSmallData(Transaction& transaction, NodeGetter& nodeGetter,
 			}
 			if (user_memcpy(item->Data() + pos, data, length) < B_OK)
 				return B_BAD_ADDRESS;
-			item->Data()[pos + length] = '\0';
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
+			item->Data()[newDataSize] = '\0';
+			// SPDX-SnippetEnd
 
 			return B_OK;
 		}
@@ -1375,7 +1393,11 @@ Inode::_AddSmallData(Transaction& transaction, NodeGetter& nodeGetter,
 	memset(item, 0, spaceNeeded);
 	item->type = HOST_ENDIAN_TO_BFS_INT32(type);
 	item->name_size = HOST_ENDIAN_TO_BFS_INT16(nameLength);
-	item->data_size = HOST_ENDIAN_TO_BFS_INT16(length);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	item->data_size = HOST_ENDIAN_TO_BFS_INT16(pos + length);
+	// SPDX-SnippetEnd
 	strcpy(item->Name(), name);
 	if (user_memcpy(item->Data() + pos, data, length) < B_OK)
 		return B_BAD_ADDRESS;
@@ -1699,7 +1721,12 @@ Inode::WriteAttribute(Transaction& transaction, const char* name, int32 type,
 
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
 	// SPDX-License-Identifier: MIT
+	// A write at the start replaces the attribute, others only change a part of
+	// it, and what is there already has to stay.
+	const bool replace = pos == 0;
+
 	const status_t attributeStatus = GetAttribute(name, &attribute);
 	if (attributeStatus == B_IO_ERROR || r5_error_passes(attributeStatus)) {
 		// There may be one, and then the attribute would be there twice.
@@ -1714,11 +1741,24 @@ Inode::WriteAttribute(Transaction& transaction, const char* name, int32 type,
 		if (status != B_OK)
 			RETURN_ERROR(status);
 
+		uint8* keptData = NULL;
+		size_t keptLength = 0;
+
 		recursive_lock_lock(&fSmallDataLock);
 
 		small_data* smallData = FindSmallData(node.Node(), name);
 		if (smallData != NULL) {
 			oldLength = smallData->DataSize();
+			if (!replace && oldLength > 0) {
+				// needed if it gets a file below
+				keptLength = oldLength;
+				keptData = (uint8*)malloc(keptLength);
+				if (keptData == NULL) {
+					recursive_lock_unlock(&fSmallDataLock);
+					return B_NO_MEMORY;
+				}
+				memcpy(keptData, smallData->Data(), keptLength);
+			}
 			if (oldLength > 0) {
 				if (oldLength > MAX_INDEX_KEY_LENGTH)
 					oldLength = MAX_INDEX_KEY_LENGTH;
@@ -1728,6 +1768,8 @@ Inode::WriteAttribute(Transaction& transaction, const char* name, int32 type,
 			created = true;
 
 		recursive_lock_unlock(&fSmallDataLock);
+
+		MemoryDeleter keptDataDeleter(keptData);
 
 		// if the attribute doesn't exist yet (as a file), try to put it in the
 		// small_data section first - if that fails (due to insufficent space),
@@ -1747,7 +1789,16 @@ Inode::WriteAttribute(Transaction& transaction, const char* name, int32 type,
 			if (status != B_OK)
 				RETURN_ERROR(status);
 
-			created = true;
+			if (keptLength > 0) {
+				size_t length = keptLength;
+				status = attribute->WriteAt(transaction, 0, keptData, &length);
+				if (status == B_OK && length < keptLength)
+					status = B_IO_ERROR;
+				if (status != B_OK) {
+					ReleaseAttribute(attribute);
+					RETURN_ERROR(status);
+				}
+			}
 		} else if (status == B_OK) {
 			// Update status time on attribute write
 			Node().status_change_time = HOST_ENDIAN_TO_BFS_INT64(
@@ -1806,8 +1857,15 @@ Inode::WriteAttribute(Transaction& transaction, const char* name, int32 type,
 		}
 		// SPDX-SnippetEnd
 
-		status = _AddSmallData(transaction, node, name, type, pos, buffer,
-			*_length);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		status = B_DEVICE_FULL;
+		if (replace) {
+			status = _AddSmallData(transaction, node, name, type, pos, buffer,
+				*_length);
+		}
+		// SPDX-SnippetEnd
 
 		if (status == B_OK) {
 			// it does - remove its file

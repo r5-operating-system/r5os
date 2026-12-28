@@ -1126,6 +1126,80 @@ def run_bfs_initialize_small(binary: pathlib.Path, work: pathlib.Path,
             result.passed.append(f"bfs: {name}")
 
 
+def run_bfs_attribute_pieces(binary: pathlib.Path, work: pathlib.Path,
+        env: dict, result: Result) -> None:
+    """An attribute that is written in pieces keeps what it had (#6318): in the
+    inode, when it moves to a file of its own, and in that file. A small
+    attribute behind it in the inode stays as it is."""
+    name = "attributes written in pieces"
+    print(f"== bfs: {name}")
+    image = "pieces.img"
+    shutil.copy2(work / "volume.img", work / image)
+    # (name, the pieces as position and length). An inode has 2048 bytes.
+    cases = [
+        ("appended by 100", [(i * 100, 100) for i in range(30)]),
+        ("appended by 5000", [(i * 5000, 5000) for i in range(6)]),
+        ("in the middle, inode", [(0, 300), (100, 20)]),
+        ("in the middle, file", [(0, 9000), (100, 20), (8000, 10)]),
+        ("grows out of the inode", [(0, 1000), (900, 3000)]),
+        ("gap in the inode", [(0, 50), (200, 50)]),
+        ("gap to a file", [(0, 100), (13000, 100)]),
+        ("first piece at 50", [(50, 100), (150, 100)]),
+        ("first piece at 3000", [(3000, 100), (3100, 100)]),
+        ("replaced by less", [(0, 300), (0, 20)]),
+        ("replaced by less, from a file", [(0, 9000), (0, 20)]),
+    ]
+    commands = []
+    again = []
+    checks = []
+    for index, (label, pieces) in enumerate(cases):
+        path = f"/myfs/pieces{index}"
+        want = b""
+        for number, (pos, length) in enumerate(pieces):
+            letter = chr(ord("a") + number % 26)
+            commands.append((f"r5write {path} R5:data {letter} {pos} {length} "
+                "all 0", False))
+            piece = letter.encode() * length
+            if pos == 0:
+                # A write at the start replaces the attribute.
+                want = piece
+            else:
+                want = want[:pos] + bytes(max(0, pos - len(want))) + piece \
+                    + want[pos + length:]
+            if number == 0:
+                commands.append((f"r5write {path} R5:next N 0 40 all 0", False))
+        for step, target in (("now", commands), ("again", again)):
+            for attribute, contents in (("data", want), ("next", b"N" * 40)):
+                back = f"pieces-{index}-{attribute}-{step}.bin"
+                (work / back).unlink(missing_ok=True)
+                target.append((f"r5read {path} R5:{attribute} {back}", False))
+                checks.append((f"{label}, {attribute}, {step}", work / back,
+                    contents))
+    end = [("sync", False), ("checkfs", False), ("quit", False)]
+    problems, output = fssh_session(binary, work, env, "pieces",
+        commands + end, image)
+    more, output2 = fssh_session(binary, work, env, "pieces-again",
+        again + end, image)
+    problems += more
+    for label, path, want in checks:
+        got = path.read_bytes() if path.is_file() else None
+        if got is None:
+            problems.append(f"{label}: cannot be read")
+        elif got != want:
+            wrong = next((i for i, (a, b) in enumerate(zip(got, want))
+                if a != b), min(len(got), len(want)))
+            problems.append(f"{label}: {len(got)} bytes of {len(want)}, wrong "
+                f"from {wrong} on")
+    problems += checkfs_damage(output + output2, 2)
+    if problems:
+        print("   " + "\n   ".join(problems))
+        result.fail(f"bfs: {name}: " + "; ".join(problems[:8]),
+            "look at Inode::WriteAttribute() and Inode::_AddSmallData() in "
+            "bfs/Inode.cpp; the files and logs start with pieces")
+    else:
+        result.passed.append(f"bfs: {name}")
+
+
 def run_bfs_short_writes(binary: pathlib.Path, work: pathlib.Path,
         env: dict, result: Result) -> None:
     """A write that stops early keeps what the file had, and nothing more: no
@@ -2151,7 +2225,8 @@ def bfs_parts(binary: pathlib.Path, build: pathlib.Path, cc: str, cxx: str,
     parts = removed_pages.parts(host, build, cc, cxx, max(workers // 4, 2))
     parts += [(test.__name__, functools.partial(test, binary)) for test in (
         run_bfs_repairs, run_bfs_write_faults, run_bfs_removed_inodes,
-        run_bfs_short_writes, run_bfs_cut_and_stopped, run_bfs_no_memory,
+        run_bfs_short_writes, run_bfs_attribute_pieces,
+        run_bfs_cut_and_stopped, run_bfs_no_memory,
         run_bfs_two_conditions, run_bfs_two_names, run_bfs_no_block,
         run_bfs_links, run_bfs_reserved_blocks, run_bfs_index_taken_back,
         run_bfs_index_errors, run_bfs_initialize_error,
