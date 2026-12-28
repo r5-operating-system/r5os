@@ -996,6 +996,97 @@ set_entries_of(const uint8* primary)
 }
 
 
+struct dir_cursor {
+	uint32		cluster;
+	uint32		cluster_index;
+	uint64		cached_block;
+	bool		has_block;
+};
+
+
+static status_t
+dir_read_entry_seq(work* job, const exfat_node* directory, dir_cursor* cur,
+	uint32 index, uint8 out[32])
+{
+	uint64 byteOffset = (uint64)index * 32;
+	if (byteOffset + 32 > directory->data_length)
+		return B_BAD_VALUE;
+	uint32 csize = cluster_size(job->disk);
+	uint32 targetClusterIdx = (uint32)(byteOffset / csize);
+	if (targetClusterIdx >= job->disk->cluster_count)
+		return B_BAD_DATA;
+	uint32 withinCluster = (uint32)(byteOffset % csize);
+	if (!cur->has_block || targetClusterIdx < cur->cluster_index) {
+		cur->cluster = directory->first_cluster;
+		cur->cluster_index = 0;
+		cur->has_block = false;
+	}
+	if ((directory->flags & kFlagNoFat) != 0) {
+		cur->cluster = directory->first_cluster + targetClusterIdx;
+		cur->cluster_index = targetClusterIdx;
+	} else {
+		while (cur->cluster_index < targetClusterIdx) {
+			uint32 next;
+			status_t status = next_cluster(job, directory->first_cluster,
+				directory->data_length, directory->flags, cur->cluster,
+				cur->cluster_index, &next);
+			if (status != B_OK)
+				return status;
+			cur->cluster = next;
+			cur->cluster_index++;
+			cur->has_block = false;
+		}
+	}
+	uint64 block = cluster_block(job->disk, cur->cluster)
+		+ withinCluster / job->disk->block_size;
+	if (!cur->has_block || cur->cached_block != block) {
+		status_t status = read_block(job, block);
+		if (status != B_OK)
+			return status;
+		cur->cached_block = block;
+		cur->has_block = true;
+	}
+	memcpy(out, job->block + (withinCluster % job->disk->block_size), 32);
+	return B_OK;
+}
+
+
+/*!	How many entries the set at \a index really has. After a power cut the disk
+	can have its first block and not the next one. Then it is no file, and it ends
+	where something else starts, as in DirectoryIterator. \a cursor may be NULL.
+*/
+static status_t
+set_extent(work* job, const exfat_node* directory, dir_cursor* cursor,
+	uint32 index, const uint8* primary, uint32* _entries, bool* _whole)
+{
+	const uint8 kSecondary
+		= EXFAT_ENTRY_TYPE_IN_USE | EXFAT_ENTRY_TYPE_CATEGORY_SECONDARY;
+	const uint32 capacity = (uint32)(directory->data_length / 32);
+	const uint32 count = set_entries_of(primary);
+	*_entries = count;
+	*_whole = true;
+	if (index + count <= capacity
+		&& one_block(job->disk, (uint64)index * 32, count * 32))
+		return B_OK;
+	for (uint32 entry = 1; entry < count; entry++) {
+		uint8 bytes[32] = {};
+		if (index + entry < capacity) {
+			const status_t status = cursor != NULL
+				? dir_read_entry_seq(job, directory, cursor, index + entry, bytes)
+				: read_set(job, directory, index + entry, bytes, 1);
+			if (status != B_OK)
+				return status;
+		}
+		if ((bytes[0] & kSecondary) != kSecondary) {
+			*_entries = entry;
+			*_whole = false;
+			return B_OK;
+		}
+	}
+	return B_OK;
+}
+
+
 static status_t
 grow_directory(work* job, exfat_node* parent, exfat_node* directory);
 
@@ -1007,14 +1098,14 @@ shrink_allocation(work* job, exfat_node* parent, exfat_node* node,
 	be empty, but after a power cut the disk can have the second block of a new
 	set and not the first one. Without this, a new file at the end of the folder
 	would bring them back, with clusters that can be of another file by now.
-	They are cleared on the disk before the end moves.
+	They are cleared on the disk before the end moves, also when that failed the
+	last time.
 */
 static status_t
 clear_behind_end(work* job, const exfat_node* directory, uint32 index,
 	uint32 count)
 {
 	static const uint8 kEmpty[32] = {};
-	bool cleared = false;
 	for (uint32 end = index + count; index < end; index++) {
 		uint8 entry[32];
 		status_t status = read_set(job, directory, index, entry, 1);
@@ -1024,12 +1115,17 @@ clear_behind_end(work* job, const exfat_node* directory, uint32 index,
 				status = dir_transfer(job, directory, (uint64)index * 32, NULL,
 					kEmpty, 32, false);
 			}
-			cleared = true;
+			job->disk->clear_unwritten = true;
 		}
 		if (status != B_OK)
 			return status;
 	}
-	return cleared ? flush_blocks(job, 0, 0) : B_OK;
+	if (!job->disk->clear_unwritten)
+		return B_OK;
+	const status_t status = flush_blocks(job, 0, 0);
+	if (status == B_OK)
+		job->disk->clear_unwritten = false;
+	return status;
 }
 
 
@@ -1074,9 +1170,21 @@ find_slot(work* job, exfat_node* parent, exfat_node* directory, uint32 need,
 			*slot = index + skipped;
 			return B_OK;
 		}
-		uint32 entries = set_entries_of(primary);
-		if (index + entries > capacity)
-			return B_BAD_DATA;
+		uint32 entries;
+		bool whole;
+		status = set_extent(job, directory, NULL, index, primary, &entries,
+			&whole);
+		if (status != B_OK)
+			return status;
+		if (!whole && type == kTypeFile) {
+			// Nobody can open it. Its place is free.
+			status = mark_dirty(job);
+			if (status == B_OK)
+				status = deactivate_set(job, directory, index, entries);
+			if (status != B_OK)
+				return status;
+			continue;
+		}
 		bool unused = type < EXFAT_ENTRY_TYPE_IN_USE;
 		if (unused) {
 			uint32 run = 0;
@@ -1636,61 +1744,6 @@ entry_cluster(work* job, const exfat_node* directory, uint32 index,
 }
 
 
-struct dir_cursor {
-	uint32		cluster;
-	uint32		cluster_index;
-	uint64		cached_block;
-	bool		has_block;
-};
-
-
-static status_t
-dir_read_entry_seq(work* job, const exfat_node* directory, dir_cursor* cur,
-	uint32 index, uint8 out[32])
-{
-	uint64 byteOffset = (uint64)index * 32;
-	if (byteOffset + 32 > directory->data_length)
-		return B_BAD_VALUE;
-	uint32 csize = cluster_size(job->disk);
-	uint32 targetClusterIdx = (uint32)(byteOffset / csize);
-	if (targetClusterIdx >= job->disk->cluster_count)
-		return B_BAD_DATA;
-	uint32 withinCluster = (uint32)(byteOffset % csize);
-	if (!cur->has_block || targetClusterIdx < cur->cluster_index) {
-		cur->cluster = directory->first_cluster;
-		cur->cluster_index = 0;
-		cur->has_block = false;
-	}
-	if ((directory->flags & kFlagNoFat) != 0) {
-		cur->cluster = directory->first_cluster + targetClusterIdx;
-		cur->cluster_index = targetClusterIdx;
-	} else {
-		while (cur->cluster_index < targetClusterIdx) {
-			uint32 next;
-			status_t status = next_cluster(job, directory->first_cluster,
-				directory->data_length, directory->flags, cur->cluster,
-				cur->cluster_index, &next);
-			if (status != B_OK)
-				return status;
-			cur->cluster = next;
-			cur->cluster_index++;
-			cur->has_block = false;
-		}
-	}
-	uint64 block = cluster_block(job->disk, cur->cluster)
-		+ withinCluster / job->disk->block_size;
-	if (!cur->has_block || cur->cached_block != block) {
-		status_t status = read_block(job, block);
-		if (status != B_OK)
-			return status;
-		cur->cached_block = block;
-		cur->has_block = true;
-	}
-	memcpy(out, job->block + (withinCluster % job->disk->block_size), 32);
-	return B_OK;
-}
-
-
 /*!	Other systems allow a name with half a surrogate pair. UTF-8 has no
 	spelling for that, so R5 lists it with the replacement character, and
 	lookup_units() finds it by that name.
@@ -1744,8 +1797,18 @@ lookup_units(work* job, const exfat_node* directory, const uint16* name,
 			return status;
 		if (primary[0] == 0)
 			return B_ENTRY_NOT_FOUND;
-		uint32 entries = set_entries_of(primary);
-		if (primary[0] == kTypeFile && entries >= 3 && index + entries <= capacity) {
+		uint32 entries;
+		bool whole;
+		dir_cursor ahead = cur;
+		status = set_extent(job, directory, &ahead, index, primary, &entries,
+			&whole);
+		if (status != B_OK)
+			return status;
+		if (ahead.cached_block != cur.cached_block) {
+			// job->block has another one now, but the cluster is still known.
+			cur.cached_block = ~(uint64)0;
+		}
+		if (primary[0] == kTypeFile && whole && entries >= 3) {
 			uint32 entryCluster = cur.cluster;
 			uint8 stream[32];
 			status = dir_read_entry_seq(job, directory, &cur, index + 1, stream);
@@ -2692,11 +2755,15 @@ directory_occupied(work* job, const exfat_node* directory)
 			return status;
 		if (primary[0] == 0)
 			return B_OK;
-		if (primary[0] == kTypeFile)
+		uint32 entries;
+		bool whole;
+		status = set_extent(job, directory, NULL, index, primary, &entries,
+			&whole);
+		if (status != B_OK)
+			return status;
+		if (whole && primary[0] == kTypeFile)
 			return B_DIRECTORY_NOT_EMPTY;
-		uint32 skip = set_entries_of(primary);
-		if (skip > 1)
-			index += skip - 1;
+		index += entries - 1;
 	}
 	return B_OK;
 }

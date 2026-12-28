@@ -3323,6 +3323,265 @@ test_made_while_listing()
 }
 
 
+// The names in a folder without "." and "..", or "error".
+static std::vector<std::string>
+list_folder(const Folder& folder)
+{
+	std::vector<std::string> names;
+	void* cookie;
+	fs_vnode* node = folder.Node();
+	node->ops->open_dir(&sVolume, node, &cookie);
+	while (true) {
+		uint64 buffer[128];
+		struct dirent* entry = (struct dirent*)buffer;
+		uint32 count = 1;
+		if (node->ops->read_dir(&sVolume, node, cookie, entry, sizeof(buffer),
+				&count) != B_OK) {
+			names.push_back("error");
+			break;
+		}
+		if (count == 0)
+			break;
+		const std::string name = entry->d_name;
+		if (name != "." && name != "..")
+			names.push_back(name);
+	}
+	node->ops->free_dir_cookie(&sVolume, node, cookie);
+	return names;
+}
+
+
+static void
+fill_folder(const Folder& folder, int entries)
+{
+	for (int at = 0, i = 0; at < entries; i++) {
+		// 3 or 4 entries
+		const bool isLong = (entries - at) % 3 != 0;
+		check(folder.MakeFile(("s" + std::to_string(i)
+			+ std::string(isLong ? 16 : 0, 'y')).c_str()) == B_OK, "fill");
+		at += isLong ? 4 : 3;
+	}
+}
+
+
+static off_t
+folder_block(const Folder& folder, int entry)
+{
+	off_t at;
+	if (folder.Private()->FindBlock((off_t)entry * 32, at) != B_OK)
+		test_panic("folder_block");
+	return at / sBlockSize;
+}
+
+
+// The power goes. Of all that was written since \a before, only these blocks
+// are on the disk.
+static void
+cut_power(const std::vector<uint8>& before, const std::vector<off_t>& blocks)
+{
+	block_cache_sync(NULL);
+	std::vector<uint8> disk = before;
+	for (off_t block : blocks) {
+		memcpy(&disk[block * sBlockSize], &sDisk[block * sBlockSize],
+			sBlockSize);
+	}
+	unmount_disk();
+	sDisk = disk;
+	mark_clean();
+	mount_disk();
+}
+
+
+// Only the first block of a new set is on the disk, in the middle of a folder
+// and at its end.
+static void
+test_first_half()
+{
+	for (int atEnd = 0; atEnd < 2; atEnd++) {
+		int entries = sBlockSize / 32;
+		{
+			Folder root;
+			root.MakeFolder("d");
+			Folder folder(root, "d");
+			if (atEnd != 0)
+				entries = folder.Private()->Size() / 32;
+			fill_folder(folder, entries - 2);
+		}
+		check(sync_disk() == B_OK, "sync");
+		const std::vector<uint8> before = sDisk;
+		off_t block;
+		{
+			Folder root;
+			Folder folder(root, "d");
+			check(folder.MakeFile(std::string(40, 'L').c_str()) == B_OK,
+				"make a file in two blocks");
+			block = folder_block(folder, entries - 1);
+		}
+		cut_power(before, { block });
+		Folder root;
+		{
+			Folder folder(root, "d");
+			std::vector<std::string> names = list_folder(folder);
+			check(folder.MakeFile("new", "text") == B_OK, "a new file");
+			names.push_back("new");
+			std::vector<std::string> now = list_folder(folder);
+			std::sort(names.begin(), names.end());
+			std::sort(now.begin(), now.end());
+			check(now == names, "the new file is listed");
+			check(folder.ReadFile("new") == "text", "read the new file");
+			for (const std::string& name : names)
+				check(folder.Unlink(name.c_str()) == B_OK, "unlink");
+			check(list_folder(folder).empty(), "the folder is empty");
+		}
+		check(root.RemoveFolder("d") == B_OK, "remove the folder");
+	}
+}
+
+
+// A folder that has only half of a set can be removed.
+static void
+test_only_half()
+{
+	{
+		Folder root;
+		root.MakeFolder("d");
+		Folder folder(root, "d");
+		fill_folder(folder, sBlockSize / 32 - 2);
+	}
+	check(sync_disk() == B_OK, "sync");
+	const std::vector<uint8> before = sDisk;
+	off_t block;
+	{
+		Folder root;
+		Folder folder(root, "d");
+		folder.MakeFile(std::string(40, 'L').c_str());
+		block = folder_block(folder, 0);
+	}
+	cut_power(before, { block });
+	Folder root;
+	{
+		Folder folder(root, "d");
+		for (const std::string& name : list_folder(folder))
+			check(folder.Unlink(name.c_str()) == B_OK, "unlink");
+	}
+	check(root.RemoveFolder("d") == B_OK, "remove the folder");
+}
+
+
+// The entries behind the end could not be cleared on the disk the first time.
+static void
+test_clear_error()
+{
+	const int perBlock = sBlockSize / 32;
+	{
+		Folder root;
+		root.MakeFolder("d");
+		Folder folder(root, "d");
+		if (folder.Private()->Size() <= (off_t)sBlockSize) {
+			// A new cluster is cleared before it is part of the folder.
+			return;
+		}
+		fill_folder(folder, perBlock - 3);
+	}
+	check(sync_disk() == B_OK, "sync");
+	std::vector<uint8> before = sDisk;
+	off_t first, second;
+	{
+		Folder root;
+		Folder folder(root, "d");
+		folder.MakeFile("lost");
+		folder.MakeFile("ghost");
+		first = folder_block(folder, 0);
+		second = folder_block(folder, perBlock);
+	}
+	cut_power(before, { second });
+	{
+		Folder root;
+		Folder folder(root, "d");
+		check(!folder.Has("ghost"), "behind the end");
+		sBadSectors.insert(second * sBlockSize / 512);
+		check(folder.MakeFile("new") != B_OK, "the disk has an error");
+		sBadSectors.clear();
+		check(folder.MakeFile("new") == B_OK, "and now it has not");
+		before = sDisk;
+	}
+	cut_power(before, { first });
+	Folder root;
+	Folder folder(root, "d");
+	check(folder.Has("new") && !folder.Has("ghost"), "no old file came back");
+}
+
+
+// Files come and go, and the power goes with any of the blocks on the disk.
+static void
+test_random_cuts()
+{
+	const std::vector<uint8> start = sDisk;
+	for (int seed = 0; seed < 40; seed++) {
+		srand(seed);
+		cut_power(start, {});
+		std::set<std::string> files;
+		auto newName = [&] {
+			return std::to_string(rand() % 100000)
+				+ std::string(rand() % 70, 'q');
+		};
+		auto compare = [&](const Folder& folder) {
+			const std::vector<std::string> names = list_folder(folder);
+			const std::set<std::string> listed(names.begin(), names.end());
+			check(listed.size() == names.size(), "no name twice");
+			for (const std::string& name : files) {
+				check(listed.count(name) != 0 && folder.Has(name.c_str()),
+					"a file is there and is listed");
+			}
+			for (const std::string& name : listed) {
+				if (folder.Has(name.c_str()))
+					files.insert(name);
+			}
+		};
+		{
+			Folder root;
+			root.MakeFolder("d");
+		}
+		for (int round = 0; round < 4; round++) {
+			{
+				Folder root;
+				Folder folder(root, "d");
+				for (int i = rand() % 14; i > 0; i--) {
+					const std::string name = newName();
+					const status_t status = folder.MakeFile(name.c_str());
+					check(status == B_OK || status == B_FILE_EXISTS, "make");
+					if (status == B_OK)
+						files.insert(name);
+				}
+				while (files.size() > 3 && rand() % 3 != 0) {
+					const std::string name = *files.begin();
+					check(folder.Unlink(name.c_str()) == B_OK, "unlink");
+					files.erase(name);
+				}
+				compare(folder);
+			}
+			check(sync_disk() == B_OK, "sync");
+			const std::vector<uint8> synced = sDisk;
+			{
+				Folder root;
+				Folder folder(root, "d");
+				for (int i = rand() % 8; i > 0; i--)
+					folder.MakeFile(newName().c_str());
+			}
+			std::vector<off_t> blocks;
+			for (const auto& entry : sBlocks) {
+				if (entry.second.dirty && rand() % 2 != 0)
+					blocks.push_back(entry.first);
+			}
+			cut_power(synced, blocks);
+			Folder root;
+			Folder folder(root, "d");
+			compare(folder);
+		}
+	}
+}
+
+
 static const struct {
 	const char*	name;
 	void		(*function)();
@@ -3372,6 +3631,10 @@ static const struct {
 	{ "lookup-write-race", test_lookup_write_race },
 	{ "create-error", test_create_error },
 	{ "made-while-listing", test_made_while_listing },
+	{ "first-half", test_first_half },
+	{ "only-half", test_only_half },
+	{ "clear-error", test_clear_error },
+	{ "random-cuts", test_random_cuts },
 };
 
 

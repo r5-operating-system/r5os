@@ -308,6 +308,54 @@ test_made_while_listing()
 }
 
 
+// A block that cannot be read once: the file is listed when it can be again.
+static void
+test_read_error()
+{
+	std::vector<std::string> expected = { "..", "." };
+	memset(sDisk, 0, sizeof(sDisk));
+	sEntries = 0;
+	for (int i = 0; i < 12; i++) {
+		const std::string name = "e" + std::to_string(i) + std::string(20, 'x');
+		add_name(units(name));
+		expected.push_back(name);
+	}
+	Volume volume;
+	memset(&volume.superBlock, 0, sizeof(volume.superBlock));
+	volume.superBlock.cluster_count = 250;
+	for (int bad = 1; bad < 4; bad++) {
+		Inode directory;
+		directory.volume = &volume;
+		directory.first = kFirstCluster;
+		directory.size = 4 * 512;
+		for (int i = 0; i < 3; i++)
+			directory.chain[kFirstCluster + i] = kFirstCluster + i + 1;
+		DirectoryIterator iterator(&directory);
+		// The chain is broken there: the same error as a bad block.
+		const cluster_t next = directory.chain[kFirstCluster + bad - 1];
+		directory.chain[kFirstCluster + bad - 1] = 1000;
+		std::vector<std::string> names;
+		bool failed = false;
+		while (names.size() < 100) {
+			char name[256];
+			size_t length = sizeof(name);
+			ino_t id;
+			const status_t status = iterator.GetNext(name, &length, &id);
+			if (status == B_ENTRY_NOT_FOUND)
+				break;
+			if (status == B_OK) {
+				names.push_back(name);
+				continue;
+			}
+			check(!failed, "one error");
+			failed = true;
+			directory.chain[kFirstCluster + bad - 1] = next;
+		}
+		check(failed && names == expected, "all files after a read error");
+	}
+}
+
+
 // What a power cut can leave: a set without its first or its last entries.
 static void
 test_cut_sets()
@@ -428,6 +476,7 @@ main()
 	test_directory();
 	test_made_while_listing();
 	test_cut_sets();
+	test_read_error();
 	test_transfer();
 	if (sFailures != 0) {
 		fprintf(stderr, "exfat driver test: %d failures\n", sFailures);

@@ -14,13 +14,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 ## 2026-12-28 - exFAT - a folder is listed to the end after a power cut, and new files show up
 
-**Problem.** Two older faults, found by a review (#6288). A program that had read a folder to the end, and then read on after a file was made there, got an error and did not see the file. After a power cut the disk could have the second block of a new file's entries and not the first one. Those entries stayed behind the end of the folder. A later file could bring them back: listing the folder then stopped there, or an old file came back whose space could be of another file by now.
+**Problem (#6288).** Older faults, found by two reviews. A program that had read a folder to the end, and then read on after a file was made there, got an error and did not see the file. A new file can need entries in two blocks of the folder, and after a power cut the disk can have only one of them:
 
-**What changed.** `DirectoryIterator` stays at the end of the folder and reads that place again. It skips a set of entries that is damaged or not complete, with a line in the log, and lists the files behind it; opening a file by its name already did that. `find_slot()` clears what is behind the end before a new set goes there, and flushes that first.
+- Only the second one: it stayed behind the end of the folder. A later file could bring it back. Listing the folder then stopped there, or an old file came back whose space could be of another file by now.
+- Only the first one: files made later opened by name but were not listed, and the folder could not be removed. At the end of the folder, the next new file made the whole disk read-only.
 
-**Limits.** A damaged set is skipped, not repaired. The listing does not check the checksum of a set, so it can show a name that cannot be opened.
+Two threads that read one open folder could also use the same block at the same time and read outside it.
 
-**Tested.** On the host with blocks of 512 and 4096 bytes: 400 files made while the folder is listed, sets without their first, middle or last entries, and an old file behind the end with every single block of a change reaching the disk alone. These tests fail on the old code.
+**What changed.** `DirectoryIterator` stays at the end of the folder and reads that place again. It skips a set of entries that is damaged or not complete, and lists the files behind it. After a read error it starts again at the file it could not read. `set_extent()` in `exfat_update.cpp` finds where a set that was cut off really ends; opening a file, making one and removing a folder use it, and a new file takes the place of such a set. `find_slot()` clears what is behind the end before a new set goes there, and flushes that first, again when the flush failed the last time. An open folder has a lock of its own.
+
+**Limits.** A damaged set in the middle of a folder is skipped, not repaired. The listing does not check the checksum of a set, so it can show a name that cannot be opened.
+
+**Tested.** On the host with blocks of 512 and 4096 bytes: 400 files made while the folder is listed, sets without their first, middle or last entries, a set with only its first block in the middle and at the end of a folder, an old file behind the end with a power cut before each flush, a flush that fails, a read error in the middle of a set, and 40 rounds of random files with a random half of the blocks on the disk. These tests fail on the old code. The lock of an open folder has no test of its own.
 
 ## 2026-12-28 - Host tests - the file system tests run side by side
 

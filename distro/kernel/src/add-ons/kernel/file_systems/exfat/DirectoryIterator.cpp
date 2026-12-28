@@ -102,12 +102,18 @@ DirectoryIterator::GetNext(char* name, size_t* _nameLength, ino_t* _id,
 		int64 offset = fOffset;
 		cluster_t cluster = fCluster;
 		uint32 chainCount = fClusterChainCount;
-		off_t block = fCurrent != NULL ? fBlock.BlockNumber() : -1;
 
 		size_t utf16CodeUnitCount
 			= EXFAT_FILENAME_MAX_LENGTH / sizeof(uint16);
 		uint16 utf16Name[EXFAT_FILENAME_MAX_LENGTH / sizeof(uint16)];
 		status = _GetNext(utf16Name, &utf16CodeUnitCount, _id, visitor);
+		if (status != B_OK && status != B_ENTRY_NOT_FOUND) {
+			// Read all of this file again the next time.
+			fOffset = offset;
+			fCluster = cluster;
+			fClusterChainCount = chainCount;
+			fCurrent = NULL;
+		}
 		if (status != B_OK || utf16CodeUnitCount == 0)
 			break;
 
@@ -131,13 +137,6 @@ DirectoryIterator::GetNext(char* name, size_t* _nameLength, ino_t* _id,
 		fCluster = cluster;
 		fClusterChainCount = chainCount;
 		fCurrent = NULL;
-		if (block >= 0) {
-			const uint8* data = fBlock.SetTo(block);
-			if (data == NULL)
-				return B_IO_ERROR;
-			fCurrent = (struct exfat_entry*)data
-				+ (offset - 1) % fInode->GetVolume()->EntriesPerBlock();
-		}
 		return B_BUFFER_OVERFLOW;
 	}
 	// SPDX-SnippetEnd
@@ -207,7 +206,7 @@ DirectoryIterator::LookupEntry(EntryVisitor* visitor)
 	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 	// SPDX-License-Identifier: MIT
 	// Ported from RenkuOS 35f5845182.
-	fClusterChainCount = 0;
+	fClusterChainCount = fOffset / fInode->GetVolume()->EntriesPerCluster();
 	// SPDX-SnippetEnd
 
 	size_t utf16CodeUnitCount = EXFAT_FILENAME_MAX_LENGTH / sizeof(uint16);
@@ -441,70 +440,40 @@ DirectoryIterator::_NextEntry()
 		&& (uint64)fOffset * 32 >= (uint64)fInode->Size())
 		return B_ENTRY_NOT_FOUND;
 	// SPDX-SnippetEnd
-	if (fCurrent == NULL) {
-		fsblock_t block;
-		if (fInode->GetVolume()->ClusterToBlock(fCluster, block) != B_OK)
-			return B_BAD_DATA;
-		block += (fOffset / fInode->GetVolume()->EntriesPerBlock())
-			% (1 << fInode->GetVolume()->SuperBlock().BlocksPerClusterShift());
-		TRACE("DirectoryIterator::_NextEntry() init to block %" B_PRIu64 "\n",
-			block);
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-		// SPDX-License-Identifier: MIT
-		const uint8* blockData = fBlock.SetTo(block);
-		if (blockData == NULL)
-			return B_IO_ERROR;
-		fCurrent = (struct exfat_entry*)blockData
-			+ fOffset % fInode->GetVolume()->EntriesPerBlock();
-		// SPDX-SnippetEnd
-	} else if ((fOffset % fInode->GetVolume()->EntriesPerBlock()) == 0) {
-		fsblock_t block;
-		if ((fOffset % fInode->GetVolume()->EntriesPerCluster()) == 0) {
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	Volume* volume = fInode->GetVolume();
+	const uint32 perBlock = volume->EntriesPerBlock();
+	if (fCurrent == NULL || fOffset % perBlock == 0) {
+		// The last entry stays valid only when all of this works.
+		fCurrent = NULL;
+		if (fOffset / volume->EntriesPerCluster() > fClusterChainCount) {
 			if (fInode->CheckChain() != B_OK)
 				return B_BAD_DATA;
-			// SPDX-SnippetEnd
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
-			// SPDX-License-Identifier: MIT
-			// Ported from RenkuOS 35f5845182.
-			if (fClusterChainCount
-					>= fInode->GetVolume()->SuperBlock().ClusterCount())
+			if (fClusterChainCount >= volume->SuperBlock().ClusterCount())
 				return B_BAD_DATA;
-			// SPDX-SnippetEnd
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
 			// The folder can get longer after its end was read.
 			const cluster_t next = fInode->NextCluster(fCluster);
 			if (next < 2 || next >= EXFAT_CLUSTER_RESERVED)
 				return B_ENTRY_NOT_FOUND;
 			fCluster = next;
 			fClusterChainCount++;
-			// SPDX-SnippetEnd
-
-			if (fInode->GetVolume()->ClusterToBlock(fCluster, block) != B_OK)
-				return B_BAD_DATA;
-		} else
-			block = fBlock.BlockNumber() + 1;
-
-		TRACE("DirectoryIterator::_NextEntry() block %" B_PRIu64 "\n", block);
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-		// SPDX-License-Identifier: MIT
-		const uint8* blockData = fBlock.SetTo(block);
-		if (blockData == NULL) {
-			// The next call tries this block again.
-			fCurrent = NULL;
-			return B_IO_ERROR;
 		}
-		fCurrent = (struct exfat_entry*)blockData;
-		// SPDX-SnippetEnd
+
+		fsblock_t block;
+		if (volume->ClusterToBlock(fCluster, block) != B_OK)
+			return B_BAD_DATA;
+		block += (fOffset / perBlock)
+			% (1 << volume->SuperBlock().BlocksPerClusterShift());
+		TRACE("DirectoryIterator::_NextEntry() block %" B_PRIu64 "\n", block);
+		const uint8* blockData = fBlock.SetTo(block);
+		if (blockData == NULL)
+			return B_IO_ERROR;
+		fCurrent = (struct exfat_entry*)blockData + fOffset % perBlock;
 	} else
 		fCurrent++;
+	// SPDX-SnippetEnd
 
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors

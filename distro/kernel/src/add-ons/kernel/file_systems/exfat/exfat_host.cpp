@@ -1309,6 +1309,9 @@ struct block_store {
 	std::vector<uint8>				bytes;
 	std::map<uint64, std::vector<uint8> >	waiting;
 		// written, but not on the disk until a flush
+	std::vector<std::pair<std::vector<uint8>,
+		std::map<uint64, std::vector<uint8> > > >	flushes;
+		// how it was before each one
 };
 
 
@@ -1346,6 +1349,7 @@ static status_t
 block_flush(void* cookie, uint64, uint32)
 {
 	block_store* store = (block_store*)cookie;
+	store->flushes.push_back(std::make_pair(store->bytes, store->waiting));
 	std::map<uint64, std::vector<uint8> >::iterator next;
 	for (next = store->waiting.begin(); next != store->waiting.end(); next++)
 		memcpy(&store->bytes[next->first * 512], &next->second[0], 512);
@@ -1502,28 +1506,32 @@ behind_the_end()
 	memset(folder, 0, 512);
 
 	for (int i = 0; i < 5; i++) {
-		const std::vector<uint8> before = state.bytes;
+		state.flushes.clear();
 		// 4 entries each: the fourth ends where the first block ends
 		const std::string name = "a name of 20 units " + std::to_string(i);
 		status = exfat_create(&store, &disk, NULL, &dir, name.c_str(), false, 0,
 			&time, &node);
 		if (status != B_OK)
 			return fail("behind the end: new file", status);
-		const std::map<uint64, std::vector<uint8> > late = state.waiting;
-		const std::vector<uint8> flushed = state.bytes;
-		std::map<uint64, std::vector<uint8> >::const_iterator one;
-		for (one = late.begin(); one != late.end(); one++) {
-			state.bytes = flushed;
-			state.waiting.clear();
-			state.waiting[one->first] = one->second;
-			block_flush(&state, 0, 0);
-			status = exfat_lookup(&store, &disk, &dir, "ghost", &node);
-			if (status != B_ENTRY_NOT_FOUND)
-				return fail("an old file came back after a cut", status);
-		}
-		state.bytes = flushed;
-		state.waiting = late;
+		// The power can go before every flush, and before the next one.
 		block_flush(&state, 0, 0);
+		const std::vector<uint8> written = state.bytes;
+		const std::vector<std::pair<std::vector<uint8>,
+			std::map<uint64, std::vector<uint8> > > > cuts = state.flushes;
+		for (size_t cut = 0; cut < cuts.size(); cut++) {
+			std::map<uint64, std::vector<uint8> >::const_iterator one;
+			for (one = cuts[cut].second.begin();
+					one != cuts[cut].second.end(); one++) {
+				state.bytes = cuts[cut].first;
+				state.waiting.clear();
+				state.waiting[one->first] = one->second;
+				block_flush(&state, 0, 0);
+				status = exfat_lookup(&store, &disk, &dir, "ghost", &node);
+				if (status != B_ENTRY_NOT_FOUND)
+					return fail("an old file came back after a cut", status);
+			}
+		}
+		state.bytes = written;
 		status = exfat_lookup(&store, &disk, &dir, "ghost", &node);
 		if (status != B_ENTRY_NOT_FOUND)
 			return fail("an old file came back", status);
