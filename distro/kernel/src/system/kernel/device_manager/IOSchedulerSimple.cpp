@@ -379,6 +379,76 @@ IOSchedulerSimple::Dump() const
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 idumych
+// SPDX-License-Identifier: MIT
+/*!	Notifies \a request, which is finished and no longer in a list of its
+	\a owner, and lets the owner go if it has nothing left.
+	Called with fLock held. The request and, if it is let go, the owner may be
+	gone when this returns.
+*/
+void
+IOSchedulerSimple::_RequestFinished(IORequest* request, RequestOwner* owner)
+{
+	ASSERT_LOCKED_MUTEX(&fLock);
+
+	request->SetOwner(NULL);
+
+	if (!owner->IsActive()) {
+		fActiveRequestOwners.Remove(owner);
+		if (owner->thread != -1) {
+			fRequestOwners->Remove(owner);
+			object_cache_free(sRequestOwnerCache, owner, 0);
+		}
+	}
+
+	if (request->HasCallbacks()) {
+		// The request has callbacks that may take some time to
+		// perform, so we hand it over to the request notifier.
+		fFinishedRequests.Add(request);
+		fFinishedRequestCondition.NotifyAll();
+	} else {
+		// No callbacks -- finish the request right now.
+		IOSchedulerRoster::Default()->Notify(
+			IO_SCHEDULER_REQUEST_FINISHED, this, request);
+		request->NotifyFinished();
+	}
+}
+
+
+/*!	Finishes the requests that AbortRequest() ended with none of their
+	operations in flight. They wait in their owners' completed lists, which
+	keeps an owner with several of them until the last one is done.
+	(A request there that is not aborted always has operations in flight:
+	_Finisher() takes it out after its last one.)
+	Called by the scheduler thread with fLock held.
+*/
+void
+IOSchedulerSimple::_FinishAbortedRequests()
+{
+	ASSERT_LOCKED_MUTEX(&fLock);
+
+	RequestOwner* owner = fActiveRequestOwners.Head();
+	while (owner != NULL) {
+		RequestOwner* nextOwner = fActiveRequestOwners.GetNext(owner);
+
+		IORequest* request = owner->completed_requests.Head();
+		while (request != NULL) {
+			IORequest* next = owner->completed_requests.GetNext(request);
+			if (request->IsFinished()) {
+				owner->completed_requests.Remove(request);
+				// lets the owner go only with nothing left in its lists
+				_RequestFinished(request, owner);
+			}
+			request = next;
+		}
+
+		owner = nextOwner;
+	}
+}
+// SPDX-SnippetEnd
+
+
 /*!	Must not be called with the fLock held. */
 void
 IOSchedulerSimple::_Finisher()
@@ -449,76 +519,6 @@ IOSchedulerSimple::_Finisher()
 		}
 	}
 }
-
-
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 idumych
-// SPDX-License-Identifier: MIT
-/*!	Notifies \a request, which is finished and no longer in a list of its
-	\a owner, and lets the owner go if it has nothing left.
-	Called with fLock held. The request and, if it is let go, the owner may be
-	gone when this returns.
-*/
-void
-IOSchedulerSimple::_RequestFinished(IORequest* request, RequestOwner* owner)
-{
-	ASSERT_LOCKED_MUTEX(&fLock);
-
-	request->SetOwner(NULL);
-
-	if (!owner->IsActive()) {
-		fActiveRequestOwners.Remove(owner);
-		if (owner->thread != -1) {
-			fRequestOwners->Remove(owner);
-			object_cache_free(sRequestOwnerCache, owner, 0);
-		}
-	}
-
-	if (request->HasCallbacks()) {
-		// The request has callbacks that may take some time to
-		// perform, so we hand it over to the request notifier.
-		fFinishedRequests.Add(request);
-		fFinishedRequestCondition.NotifyAll();
-	} else {
-		// No callbacks -- finish the request right now.
-		IOSchedulerRoster::Default()->Notify(
-			IO_SCHEDULER_REQUEST_FINISHED, this, request);
-		request->NotifyFinished();
-	}
-}
-
-
-/*!	Finishes the requests that AbortRequest() ended with none of their
-	operations in flight. They wait in their owners' completed lists, which
-	keeps an owner with several of them until the last one is done.
-	(A request there that is not aborted always has operations in flight:
-	_Finisher() takes it out after its last one.)
-	Called by the scheduler thread with fLock held.
-*/
-void
-IOSchedulerSimple::_FinishAbortedRequests()
-{
-	ASSERT_LOCKED_MUTEX(&fLock);
-
-	RequestOwner* owner = fActiveRequestOwners.Head();
-	while (owner != NULL) {
-		RequestOwner* nextOwner = fActiveRequestOwners.GetNext(owner);
-
-		IORequest* request = owner->completed_requests.Head();
-		while (request != NULL) {
-			IORequest* next = owner->completed_requests.GetNext(request);
-			if (request->IsFinished()) {
-				owner->completed_requests.Remove(request);
-				// lets the owner go only with nothing left in its lists
-				_RequestFinished(request, owner);
-			}
-			request = next;
-		}
-
-		owner = nextOwner;
-	}
-}
-// SPDX-SnippetEnd
 
 
 /*!	Called with \c fFinisherLock held.

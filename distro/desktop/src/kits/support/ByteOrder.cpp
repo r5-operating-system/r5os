@@ -42,7 +42,7 @@ swap_data(type_code type, void *_data, size_t length, swap_action action)
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 idumych
 			// SPDX-License-Identifier: MIT
-			uint16 *end = data + length / sizeof(uint16);
+			uint16* end = data + length / sizeof(uint16);
 			// SPDX-SnippetEnd
 
 			while (data < end) {
@@ -69,7 +69,7 @@ swap_data(type_code type, void *_data, size_t length, swap_action action)
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 idumych
 			// SPDX-License-Identifier: MIT
-			uint32 *end = data + length / sizeof(uint32);
+			uint32* end = data + length / sizeof(uint32);
 			// SPDX-SnippetEnd
 
 			while (data < end) {
@@ -94,7 +94,7 @@ swap_data(type_code type, void *_data, size_t length, swap_action action)
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 idumych
 			// SPDX-License-Identifier: MIT
-			uint64 *end = data + length / sizeof(uint64);
+			uint64* end = data + length / sizeof(uint64);
 			// SPDX-SnippetEnd
 
 			while (data < end) {
@@ -111,7 +111,7 @@ swap_data(type_code type, void *_data, size_t length, swap_action action)
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 idumych
 			// SPDX-License-Identifier: MIT
-			BMessenger *end = messenger + length / sizeof(BMessenger);
+			BMessenger* end = messenger + length / sizeof(BMessenger);
 			// SPDX-SnippetEnd
 
 			while (messenger < end) {
