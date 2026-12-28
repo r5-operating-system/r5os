@@ -524,7 +524,7 @@ def build_bfs(build: pathlib.Path, cc: str, cxx: str, workers: int,
             "-o", str(objects / f"fs_{source.stem}.o")], tree,
             path_map(str(source))))
     for name in ("bfs-write-faults", "bfs-short-writes", "bfs-no-memory",
-            "bfs-stopped", "bfs-no-block", "bfs-held-contents"):
+            "bfs-stopped", "bfs-no-block", "bfs-held-contents", "bfs-disk-part"):
         source = QUALITY / f"{name}.cpp"
         jobs.append((base + ["-std=gnu++11", *fs_defines, *defines,
             *flags_for(source), *fs_includes, str(source),
@@ -600,6 +600,7 @@ def build_bfs(build: pathlib.Path, cc: str, cxx: str, workers: int,
             "-Wl,--wrap=fssh_block_cache_get_writable",
             "-Wl,--wrap=fssh_block_cache_get_writable_etc",
             "-Wl,--wrap=fssh_block_cache_make_writable",
+            "-Wl,--wrap=_ZN7FSShell17unrestricted_statEPKcP9fssh_stat",
             "-o", str(target), "-lpthread"], tree)
         if status != 0:
             print(output)
@@ -619,7 +620,8 @@ SANITIZER_MARKERS = ("ERROR: AddressSanitizer", "ERROR: LeakSanitizer",
 
 def fssh_session(binary: pathlib.Path, work: pathlib.Path, env: dict,
         name: str, commands: list, image: str = "volume.img",
-        statuses: dict | None = None) -> tuple[list[str], str]:
+        statuses: dict | None = None,
+        options: tuple = ()) -> tuple[list[str], str]:
     """Run commands in bfs_shell -n. bfs_shell reads a command from fd 3 and
     writes its status to fd 4 (haiku/src/tools/fs_shell/
     external_commands_unix.cpp). A command that may do either has None for
@@ -632,7 +634,7 @@ def fssh_session(binary: pathlib.Path, work: pathlib.Path, env: dict,
     with open(log_path, "w") as log:
         process = subprocess.Popen(["bash", "-c",
             f'exec "$@" 3<&{command_read} 4>&{reply_write}', "bash",
-            str(binary), "-n", image], cwd=work, env=env,
+            str(binary), "-n", *options, image], cwd=work, env=env,
             stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
             pass_fds=(command_read, reply_write))
         os.close(command_read)
@@ -1388,6 +1390,61 @@ def run_bfs_attribute_index_errors(binary: pathlib.Path, work: pathlib.Path,
             problems.append(f"{value}* finds {files}")
     finish(name, problems, "look at CheckVisitor::_ReplaceChangedEntries(); the "
         "logs start with old-value")
+
+
+def run_bfs_part_of_disk(binary: pathlib.Path, work: pathlib.Path,
+        env: dict, result: Result) -> None:
+    """bfs_shell on a part of a disk (--start-offset, --end-offset): the volume
+    gets the size of that part, resizefs does not make it larger, and what is
+    around the part stays as it was (#6234)."""
+    name = "a part of a disk"
+    print(f"== bfs: {name}")
+    mebibyte = 1024 * 1024
+    image = "disk-part.img"
+    disk, start, end = 96 * mebibyte, 8 * mebibyte, 56 * mebibyte
+    env = {**env, "R5_DISK_SIZE": str(disk)}
+    (work / "part.bin").write_bytes(b"p" * 3 * mebibyte)
+    problems: list[str] = []
+    for label, options, last in (
+            ("both limits", ("--start-offset", str(start), "--end-offset",
+                str(end)), end),
+            ("only the start", ("--start-offset", str(start)), disk),
+            ("an end behind the disk", ("--start-offset", str(start),
+                "--end-offset", str(2 * disk)), disk)):
+        (work / image).write_bytes(b"d" * disk)
+        process = subprocess.run([str(binary), "--initialize", *options, image,
+            "Part", "block_size 2048"], cwd=work, env=env, capture_output=True,
+            text=True, timeout=BFS_TIMEOUT)
+        if process.returncode != 0:
+            problems.append(f"{label}: initialize failed: "
+                + (process.stdout + process.stderr)[-200:])
+            continue
+        log = "disk-part-" + label.replace(" ", "-")
+        more, output = fssh_session(binary, work, env, log,
+            [("cp :part.bin /myfs/part.bin", False), ("sync", False),
+            (f"resizefs {last - start + mebibyte}", True),
+            ("checkfs", False), ("quit", False)], image, options=options)
+        problems += [f"{label}: {problem}" for problem in more
+            + checkfs_damage(output, 1)]
+        data = (work / image).read_bytes()
+        if data[:start] != b"d" * start:
+            problems.append(f"{label}: something changed before the part")
+        if data[last:] != b"d" * (disk - last):
+            problems.append(f"{label}: something changed behind the part")
+        # num_blocks in the super block, which is 512 bytes into the volume
+        blocks = int.from_bytes(data[start + 512 + 48:start + 512 + 56],
+            "little")
+        if blocks != (last - start) // 2048:
+            problems.append(f"{label}: the volume has {blocks} blocks, not "
+                f"{(last - start) // 2048}")
+    (work / image).unlink(missing_ok=True)
+    if problems:
+        print("   " + "\n   ".join(problems))
+        result.fail(f"bfs: {name}: " + "; ".join(problems[:8]),
+            "look at partition_support.cpp and fssh_ioctl() in fs_shell; the "
+            "logs start with disk-part")
+    else:
+        result.passed.append(f"bfs: {name}")
 
 
 def run_bfs_short_writes(binary: pathlib.Path, work: pathlib.Path,
@@ -2417,7 +2474,7 @@ def bfs_parts(binary: pathlib.Path, build: pathlib.Path, cc: str, cxx: str,
         run_bfs_repairs, run_bfs_write_faults, run_bfs_removed_inodes,
         run_bfs_short_writes, run_bfs_attribute_pieces,
         run_bfs_attribute_search, run_bfs_attribute_index_errors,
-        run_bfs_cut_and_stopped, run_bfs_no_memory,
+        run_bfs_part_of_disk, run_bfs_cut_and_stopped, run_bfs_no_memory,
         run_bfs_two_conditions, run_bfs_two_names, run_bfs_no_block,
         run_bfs_links, run_bfs_reserved_blocks, run_bfs_index_taken_back,
         run_bfs_index_errors, run_bfs_initialize_error,
