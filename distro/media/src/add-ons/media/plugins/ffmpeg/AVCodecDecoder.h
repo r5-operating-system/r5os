@@ -127,6 +127,7 @@ private:
 									// what the program was told
 			bigtime_t			fNextPictureTime;
 									// for a picture without a time of its own
+			bigtime_t			fLastPictureTime;
 // SPDX-SnippetEnd
 
 			int64				fFrame;
