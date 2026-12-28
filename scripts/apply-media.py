@@ -64,6 +64,7 @@ FILES = (
     "src/add-ons/media/plugins/ffmpeg/AVCodecEncoder.h",
     "src/add-ons/media/plugins/ffmpeg/AVFormatWriter.cpp",
     "src/add-ons/media/plugins/ffmpeg/AVFormatWriter.h",
+    "src/add-ons/media/plugins/ffmpeg/VideoColors.h",
     "src/add-ons/media/media-add-ons/mixer/AudioMixer.cpp",
     "src/add-ons/media/media-add-ons/mixer/Interpolate.cpp",
     "src/add-ons/media/media-add-ons/mixer/Interpolate.h",

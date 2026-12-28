@@ -833,6 +833,7 @@ createde(struct denode *dep, struct denode *ddep, struct denode **depp,
 	 * then, and the old entry of a renamed file points to it as well. So each
 	 * error below is damage.
 	 */
+	cnp->cn_flags |= R5_CREATE_BEGAN;
 	// SPDX-SnippetEnd
 
 	/*
