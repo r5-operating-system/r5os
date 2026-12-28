@@ -20,7 +20,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Limits.** The page Touch screen is only there when a touch screen is, so it is not in the set.
 
-**Tested.** The whole set on build 115: 83 pictures, no window warnings. The reading of whole lines came after that run; the scripts compile, and the next run will show it.
+**Tested.** The whole set on build 115: 83 pictures, no window warnings. With the reading of whole lines, on image b119, the same set without the installer and recovery: 78 pictures, all with their full name, no window warnings, and I looked at them. The five other test scripts were not run again.
 
 ## 2026-12-28 - Appsolutely: TowerUp 1.7
 
