@@ -18,7 +18,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **What changed.** `PeakView::Draw()` fills everything around the bars first. Its background follows the theme while the window is open.
 
-**Tested.** Not yet in R5. The fault was seen in QEMU, build 115.
+**Tested.** In QEMU without a GPU, test image b117: from Audio Devices to the Mixer and back, in light and dark, and the page Sound of Settings. Nothing of the last page stays beside the meters.
 
 ## 2026-12-28 - Appsolutely: TowerUp 1.7
 
