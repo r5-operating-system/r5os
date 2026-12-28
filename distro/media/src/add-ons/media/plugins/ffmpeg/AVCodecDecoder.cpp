@@ -1507,12 +1507,7 @@ AVCodecDecoder::_DecodeNextVideoFrame()
 		profileCounter = 0;
 	}
 #endif
-
-// SPDX-SnippetBegin
-// SPDX-License-Identifier: MIT
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	return B_OK;
-// SPDX-SnippetEnd
+	return error;
 }
 
 
