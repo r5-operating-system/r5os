@@ -73,7 +73,7 @@ The layer does lean on the inside of the kernel: air/OS's `Haiku.cpp` uses `VMCa
 
 ### Changes to the core
 
-The files are pinned to one Linux version and fetched by a script, as `fetch-dc.sh` does for Display Core. The changes R5 needs are a **numbered list of small patches**, each with its reason. The build fails when a patch no longer applies. The list as far as this study found it is in section 10.
+The files are pinned to one Linux version and fetched by a script, as `fetch-dc.sh` does for Display Core. The changes R5 needs are a **numbered list of small patches**, each with its reason. The build fails when a patch no longer applies. The list as far as this study found it is in section 10; how the pin moves is in section 16.
 
 ## 4. What the screen side is today
 
@@ -375,7 +375,7 @@ Before L2, decision 4 of `docs/GPU-ARCHITECTURE.md` and the GPU part of `AGENTS.
 - **A fault in the core stops the computer.** It runs in the kernel. R5's safe mode and "one failed start, then without it" must hold before anyone outside tries it.
 - **The layer promises Linux's behaviour,** also for locks, memory pressure and threads that end. Faults there are rare and hard to find. air/OS's log shows several of that kind.
 - **Security.** More kernel code reads what programs send. The shell checks sizes, handles and addresses before the core sees them, and one open file has one address space.
-- **Updates.** A new Linux version means: patches again, licence check again, both test computers again.
+- **Updates.** A new Linux version means: patches again, licence check again, both test computers again. Section 16 says what a machine can do of that.
 - **Two ways to maintain** as long as R5's own drivers stay.
 
 ## 14. Not established
@@ -404,3 +404,49 @@ An outside reviewer read commit `7bf4e91bb6`. Each finding was checked in the so
 | 8 | More places go by the driver's name | **Right.** The rule for the GPU copy was here, but not in L0 | Table in section 8, L0 |
 | 9 | Licence plan | **Right.** `linux/string.h` was already named in `GPU-DRIVER-CHOICE.md` | L1 larger, table in section 12 |
 | 10 | Firmware, AMD64, two GPUs, the number of rows | **Right** | Sections 3, 4 and 8 |
+
+## 16. Updates, and a repository of its own
+
+Added on 28 Dec 2026, at the owner's question. Nothing of it exists yet.
+
+### How often
+
+The pin follows one Linux series with long support. This design was read with 6.18.52; on 28 Dec 2026 that series was at 6.18.71. Since 1 Nov 2026 it got 40 changes under `drivers/gpu/drm/i915` and at least 100 under `drivers/gpu/drm/amd`.
+
+- **Proposed: one update a month,** and at once for a security fault that R5 can be reached by.
+- A move to another series is a project of its own, with the audit of L1 again for what changed.
+
+### What a machine does
+
+| Step | By itself? |
+|---|---|
+| See a new version of the series, fetch it, check the signed tag and the commit | Yes |
+| Licence check: a GPL file, or a file without a licence text, stops the update | Yes. Somebody looks at a doubtful file |
+| Put P1 to P7 on it | Yes, while they apply. When one does not, it stops there and the patch is made again by hand, or in an AI session |
+| Build, the check for unknown symbols, the host tests and the boundary tests of section 3 | Yes |
+| Open a pull request with the list of changes for the cards R5 supports | Yes, as a draft |
+| **Start both test computers, with the tests of L4** | **No.** Somebody has to do that |
+| **Merge and release** | **No.** The owner decides |
+
+A change that only touches cards or parts that R5 does not build is listed, and needs no start on hardware by itself.
+
+### Where it lives
+
+| A repository of its own | The R5 repository |
+|---|---|
+| The pin (tag and commit) and the script that fetches it | The shell and `r5_gpu.h` |
+| The patches, numbered, each with its reason | `intel_extreme` and its module |
+| The layer, with its notices | One reference to a fixed commit of the other repository |
+| The licence check, the table of free replacements and the monthly job | The firmware table, the settings, the tests on hardware |
+
+The core's files are fetched, not copied, as `distro/display/amd/fetch-dc.sh` does for Display Core. `docs/AOMI.md` describes the same shape for the browser engine: a repository of its own and a reference to one state of it.
+
+**The driver is still built with R5, not apart from it.** The layer uses the inside of the kernel (section 3), so a driver from one build does not belong in another. People get a new driver with an R5 update. When a computer does not start well after it, the earlier state is in the boot menu.
+
+### R5's own drivers
+
+`radeon_hd` and `intel_extreme` stay in the R5 repository. The monthly job can also list Linux's repairs for the chips they drive. Taking one over stays work per repair, with the Linux trace first (`docs/HARDWARE-BRINGUP.md`).
+
+### When
+
+The repository is made when the owner starts the proof, at L1. Not earlier: the proof may fail.
