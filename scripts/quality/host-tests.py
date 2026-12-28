@@ -1256,11 +1256,19 @@ def run_bfs_attribute_search(binary: pathlib.Path, work: pathlib.Path,
                 False) for size in (1700, 40, 30, 20, 10, 5, 2, 1)]
         commands += [(f"r5write {path} R5:searched {letter} {pos} {length} "
             "all 0", False) for letter, pos, length in pieces]
-        questions += [(label, path, finds, True), (label, path, misses, False)]
+        questions += [(label, path, f"R5:searched=={finds}", True),
+            (label, path, f"R5:searched=={misses}", False)]
+    # Without an index the type counts, and a program that opened the attribute
+    # does not name it.
+    path = "/myfs/typed"
+    commands += [(f"r5write {path} R5:typed a 0 4 all 0", False),
+        (f"r5write {path} R5:typed b 2 1 all 0", False)]
+    questions += [("the type stays", path,
+        f'((name=="typed")&&(R5:typed=="{value}"))', found)
+        for value, found in (("aaba", True), ("aaaa", False))]
     asks = []
-    for number, (_, _, value, _) in enumerate(questions):
-        asks += [(f"r5say case {number}.", False),
-            (f"query R5:searched=={value}", False)]
+    for number, (_, _, query, _) in enumerate(questions):
+        asks += [(f"r5say case {number}.", False), (f"query {query}", False)]
     end = [("r5say case end.", False), ("checkfs", False), ("quit", False)]
     problems = []
     # From the live volume, and after mounting it again.
@@ -1268,12 +1276,12 @@ def run_bfs_attribute_search(binary: pathlib.Path, work: pathlib.Path,
         more, output = fssh_session(binary, work, env, f"searched-{step}",
             first + asks + end, image)
         problems += more + checkfs_damage(output, 1)
-        for number, (label, path, value, found) in enumerate(questions):
+        for number, (label, path, query, found) in enumerate(questions):
             answer = output.partition(f"case {number}.\n")[2]
             answer = answer.partition("case ")[0]
             files = re.findall(r"^\s*(/myfs/\S+)\s*$", answer, re.M)
             if (path in files) != found:
-                problems.append(f"{label}, {step}: {value} finds {files}")
+                problems.append(f"{label}, {step}: {query} finds {files}")
     if problems:
         print("   " + "\n   ".join(problems))
         result.fail(f"bfs: {name}: " + "; ".join(problems[:8]),
