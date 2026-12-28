@@ -31,7 +31,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Not tested.** No image, no QEMU, no playing or saving on R5. The test program has not run.
 
-**Mistakes, fixed.** The first build of our FFmpeg had code under the GPL in it, although FFmpeg called it LGPL: the filters `perlin` and `codecview` use such files and `configure` does not check that. Both are out, and the recipe now reads the header of every compiled file. The same build used `libiconv` without naming it, because `configure` with `--disable-autodetect` looks for iconv in the C library only and goes on when it is not there. The recipe names the library, and a function without a library now stops the build. That build was never published.
+**Mistakes, fixed.** The first build of our FFmpeg had code under the GPL in it, although FFmpeg called it LGPL: the filters `perlin` and `codecview` use such files and `configure` does not check that. Both are out, and the recipe now reads the header of every compiled file. The same build used `libiconv` without naming it, because `configure` with `--disable-autodetect` looks for iconv in the C library only and goes on when it is not there. The recipe names the library, and a function without a library now stops the build. That build was never published. The two packages first had the vendor "R5 Operating System". `package_repo` takes only "R5OS" in the repository of the image and stopped the first build of R5 with them.
 
 **Limits.** The end of a saved sound is missing, about a tenth of a second at most at 44.1 kHz (#6276). The update from Alpha 1 is followed in the code (`docs/FFMPEG.md`), not tried. The rules that fill the package ran with stand-ins, not in a build of R5.
 

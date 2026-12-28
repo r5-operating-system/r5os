@@ -249,8 +249,8 @@ version			$VER-$REV
 architecture		x86_64
 summary			"$2"
 description		"$3"
-packager		"R5 Operating System <r5os@localhost>"
-vendor			"R5 Operating System"
+packager		"R5OS <r5os@localhost>"
+vendor			"R5OS"
 copyrights {
 	"2000-2026 Fabrice Bellard and the FFmpeg developers"
 }
