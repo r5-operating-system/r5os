@@ -307,10 +307,21 @@ OffscreenCanvas::ResyncDrawState()
 void
 OffscreenCanvas::UpdateCurrentDrawingRegion()
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// As LayerCanvas does: without clipping all of it can be drawn again, also
+	// after a state that had some (#5950), and never more than there is.
+	BRegion bounds;
+	bounds.Set((clipping_rect)fBounds);
 	if (fDrawState->HasClipping()) {
 		fDrawState->GetCombinedClippingRegion(&fCurrentDrawingRegion);
-		fDrawingEngine->ConstrainClippingRegion(&fCurrentDrawingRegion);
-	}
+		fCurrentDrawingRegion.IntersectWith(&bounds);
+	} else
+		fCurrentDrawingRegion = bounds;
+
+	fDrawingEngine->ConstrainClippingRegion(&fCurrentDrawingRegion);
+// SPDX-SnippetEnd
 }
 
 
