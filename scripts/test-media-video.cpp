@@ -185,10 +185,18 @@ read_video(Video& video, const char* path)
 
 class TestDecoder : public AVCodecDecoder {
 public:
-	TestDecoder(const Video& video)
+	TestDecoder(const Video& first)
 		:
-		video(video)
+		video(first)
 	{
+		SetTo(first);
+	}
+
+	/*!	Another track in the same decoder, as in BMediaTrack. */
+	void SetTo(const Video& video)
+	{
+		packets = &video.packets;
+		next = 0;
 		media_format format = {};
 		format.codec = video.parameters->codec_id;
 		format.type = B_MEDIA_ENCODED_VIDEO;
@@ -200,7 +208,11 @@ public:
 	}
 
 	const Video&	video;
+	const std::vector<AVPacket*>*	packets;
 	size_t			next = 0;
+	bool			oneByOne = false;
+		// one chunk and then the end, as BMediaBufferDecoder
+	bool			given = false;
 };
 
 
@@ -208,9 +220,12 @@ status_t
 Decoder::GetNextChunk(const void** _chunk, size_t* _size, media_header* header)
 {
 	TestDecoder* decoder = static_cast<TestDecoder*>(this);
-	if (decoder->next >= decoder->video.packets.size())
+	if (decoder->next >= decoder->packets->size()
+		|| (decoder->oneByOne && decoder->given)) {
 		return B_LAST_BUFFER_ERROR;
-	const AVPacket* packet = decoder->video.packets[decoder->next++];
+	}
+	decoder->given = true;
+	const AVPacket* packet = (*decoder->packets)[decoder->next++];
 
 	// as AVFormatReader does it
 	*header = {};
@@ -280,12 +295,8 @@ struct Settings {
 };
 
 
-/*!	All pictures, or with a seek some from the start and then all from that key
-	frame on.
-*/
-static Pictures
-decode(const Video& video, const Settings& settings, int seekAfter = 0, size_t seekTo = 0,
-	std::string* _codecName = NULL)
+static void
+use_settings(const Settings& settings)
 {
 	gHostSettings.clear();
 	if (settings.hardware) {
@@ -295,7 +306,17 @@ decode(const Video& video, const Settings& settings, int seekAfter = 0, size_t s
 	if (settings.pretend)
 		gHostSettings["test_pretend"] = "true";
 	gHostSettings["test_fail_picture"] = std::to_string(settings.fail);
+}
 
+
+/*!	All pictures, or with a seek some from the start and then all from that key
+	frame on.
+*/
+static Pictures
+decode(const Video& video, const Settings& settings, int seekAfter = 0, size_t seekTo = 0,
+	std::string* _codecName = NULL)
+{
+	use_settings(settings);
 	Pictures pictures;
 	TestDecoder decoder(video);
 	media_format format = {};
@@ -472,6 +493,74 @@ test_long()
 }
 
 
+/*!	A second track in a decoder that still has packets of the first one. */
+static void
+test_other_track()
+{
+	Video first;
+	make_video(first, AV_CODEC_ID_MPEG2VIDEO, AV_PIX_FMT_YUV420P, 160, 96, 30, 2);
+	Video second;
+	make_video(second, AV_CODEC_ID_MPEG2VIDEO, AV_PIX_FMT_YUV420P, 160, 96, 30, 0, 100);
+	second.name += ", second track";
+	const Pictures expected = decode(second, {"processor", false, false, 0});
+	for (int fail : {0, 1, 5, 14, 30}) {
+		// the first track fails later than the test reads, or not at all
+		use_settings({"pretend", true, true, fail});
+		for (size_t before : {1, 10, 29}) {
+			TestDecoder decoder(first);
+			media_format format = {};
+			check(decoder.NegotiateOutputFormat(&format) == B_OK, "first track: the format");
+			Pictures pictures;
+			read_pictures(decoder, format, pictures, before);
+			decoder.SetTo(second);
+			format = {};
+			check(decoder.NegotiateOutputFormat(&format) == B_OK, "second track: the format");
+			pictures.clear();
+			read_pictures(decoder, format, pictures, SIZE_MAX);
+			compare(second, expected, pictures, "after " + std::to_string(before)
+				+ " pictures of another, fails at " + std::to_string(fail));
+		}
+	}
+	printf("%s: %zu pictures\n", second.name.c_str(), expected.size());
+}
+
+
+/*!	Chunks that come one by one, each with an end after it. A codec that holds
+	pictures back starts anew after an end, so its pictures are only the same
+	when each is a key frame.
+*/
+static void
+test_one_by_one(Video& video, bool sameAsTrack)
+{
+	video.name += ", one by one";
+	const Pictures expected = decode(video, {"processor", false, false, 0});
+	for (int fail : {-1, 0, 1, 2, 7, 30}) {
+		use_settings({"", fail >= 0, true, std::max(fail, 0)});
+		TestDecoder decoder(video);
+		decoder.oneByOne = true;
+		media_format format = {};
+		while (decoder.NegotiateOutputFormat(&format) != B_OK
+			&& decoder.next < video.packets.size()) {
+			decoder.given = false;
+		}
+		Pictures pictures;
+		read_pictures(decoder, format, pictures, SIZE_MAX);
+		while (decoder.next < video.packets.size()) {
+			decoder.given = false;
+			read_pictures(decoder, format, pictures, SIZE_MAX);
+		}
+		if (sameAsTrack)
+			compare(video, expected, pictures, "fails at " + std::to_string(fail));
+		else {
+			check(pictures.size() > 0 && pictures.size() <= expected.size(), video.name + ": "
+				+ std::to_string(pictures.size()) + " pictures, fails at "
+				+ std::to_string(fail));
+		}
+	}
+	printf("%s: %zu pictures\n", video.name.c_str(), expected.size());
+}
+
+
 int
 main(int argc, char** argv)
 {
@@ -484,6 +573,9 @@ main(int argc, char** argv)
 		Video video;
 		read_video(video, argv[i]);
 		test_video(video);
+		// with one thread VP9 holds nothing back
+		if (video.parameters->codec_id == AV_CODEC_ID_VP9 && gHostThreads == 1)
+			test_one_by_one(video, true);
 	}
 	if (argc == 1) {
 		for (int bFrames : {0, 2}) {
@@ -504,6 +596,11 @@ main(int argc, char** argv)
 			test_video(ffv1);
 		}
 		test_long();
+		test_other_track();
+		test_one_by_one(intra, true);
+		Video bFrames;
+		make_video(bFrames, AV_CODEC_ID_MPEG2VIDEO, AV_PIX_FMT_YUV420P, 160, 96, 30, 2);
+		test_one_by_one(bFrames, false);
 		test_size(160, 96, 0, 0);
 		test_size(320, 192, 0, 0);
 		test_size(96, 96, 32, 0);

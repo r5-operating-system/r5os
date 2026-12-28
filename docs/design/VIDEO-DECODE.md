@@ -318,6 +318,8 @@ QEMU has no video engine, and Lavapipe has no video decoder. FFmpeg can decode F
 | **A7** MediaPlayer without the copy | Less power, smooth 4K | The software path must look the same | Stick 4 | Test picture with colour bars, screenshot against the software path |
 | **A8** On by default | Users have it, on supported hardware | | Same stick, if A6 and A7 passed | Battery and processor load against the processor path and Linux |
 
+**Order.** A7 comes right after A5 (28 Dec 2026). WavePebble 3D and the games move to the Graphics Kit after that. The code of A7 is off by default as well, until a computer with a video engine has shown that it works, and A3, A4 and A6 are still needed for that.
+
 ### Intel
 
 | Step | What it gives | In QEMU | Stick | How a mistake shows |
