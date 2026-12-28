@@ -2,7 +2,7 @@
 <!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors -->
 # A Linux graphics core inside an R5 driver
 
-Technical design, 28 Dec 2026. It answers the two questions that `docs/design/GPU-DRIVER-CHOICE.md` left open: who drives the screen, and how R5's own parts talk to such a driver. An outside review of 28 Dec 2026 was checked in the source and worked in; section 15 says what was taken over and what was not. Nothing in it is built or started. "Read" means read in the source; "not established" means that nobody has checked it.
+Technical design, 28 Dec 2026. It answers the two questions that `docs/design/GPU-DRIVER-CHOICE.md` left open: who drives the screen, and how R5's own parts talk to such a driver. Two outside reviews of 28 Dec 2026 were checked in the source and worked in; section 15 says what was taken over and what was not. Nothing in it is built or started. "Read" means read in the source; "not established" means that nobody has checked it.
 
 Sources: Linux 6.18.52 as in `airos-works/linux-drm` (`c3868fd`), and R5 at the commit of this document. Paths without a prefix are R5's, and where R5 has its own version of a Haiku file in `distro/`, that version counts; `i915/` and `amdgpu/` stand for `drivers/gpu/drm/i915/` and `drivers/gpu/drm/amd/amdgpu/`.
 
@@ -116,7 +116,7 @@ Read in `i915/display/intel_display_device.c`: `intel_display_device_probe()` ju
 **3. The interrupt.** There is one interrupt with one master register for drawing and screen. Two handlers that both turn the master off and on would lose events. R5's `gen8_interrupt_handler()` already splits it: the bits of the GT go to R5's drawing side, the rest to the screen.
 
 - Rule: `intel_extreme` keeps the only handler and calls the core's `gen8_gt_irq_handler(gt, master)` for those bits. `gen11_gt_irq_handler()` is the same for Gen 11 and later, where R5's handler needs that split added.
-- P5: the core does not install a handler, and `intel_irq_reset()` and `intel_irq_postinstall()` are left out as a whole. They also write the master register, the PCU bank and, from Gen 11, the `GU_MISC` bank, which `intel_extreme` uses. The shell calls only the GT's own reset and start (`gen8_gt_irq_reset()`, `gen11_gt_irq_reset()` and their `_postinstall()`).
+- P5: the core does not install a handler, and `intel_irq_reset()` and `intel_irq_postinstall()` are left out as a whole. They also write the master register, the PCU bank and, from Gen 11, the `GU_MISC` bank, which `intel_extreme` uses. In their place stand the GT's own reset and start (`gen8_gt_irq_reset()`, `gen11_gt_irq_reset()` and their `_postinstall()`), for every caller: `intel_irq_install()`, `_uninstall()`, `_suspend()` and `_resume()`. Those four still set `irqs_enabled`, which the rest of the core asks for, and leave out `request_irq()` and `free_irq()`.
 - Chips from graphics version 12.10 on have another master register (`DG1_MSTR_TILE_INTR`). `intel_extreme` knows none of them, so they are outside this split.
 
 **4. Sleep, reset and power.**
@@ -129,6 +129,10 @@ Read in `i915/display/intel_display_device.c`: `intel_display_device_probe()` ju
 - Runtime power-off of the whole device stays off, because the core does not know that a screen is lit.
 
 **5. The render engine.** Unless `intel_ring` is on, `intel_extreme` reserves the old ring (`info.legacy_ring = !renderRing`), and the accelerant then starts it (`setup_ring_buffer()`). That is the engine the core drives. When the core is chosen for a card, `legacy_ring` is false; the accelerant already leaves the engine alone then. This is settled when the driver starts, before app_server opens the screen.
+
+### A fault in `intel_extreme` itself
+
+From Gen 11, `init_interrupt_handler()` switches the `GU_MISC` interrupt on (`GEN11_GU_MISC_GSE`), and `gen11_interrupt_handler()` never clears it. When it comes, the master register keeps reporting it. Haiku has the same code. The second review found it by reading; it has not been seen on a computer. R5 has no use for this interrupt, so it stays masked. That repair is right without this plan.
 
 ### What `intel_extreme` must change first
 
@@ -224,7 +228,7 @@ The shell does not go under `r5_gpu_core.cpp`. That core keeps the buffers, page
 
 - Without help, the list has to name every mapped buffer of the file, because the kernel does not know which ones a job uses. Keeping the list between jobs saves little: the core looks up, locks and marks every buffer in it for each job (`eb_lookup_vmas()` and the loops after it).
 - ANV does hand over a list per job. The R5 DRM library turns it into `VA_MAP` calls and drops it (`r5_i915_execbuffer2()`).
-- **So `CS_SUBMIT` gets an optional list of buffers,** which the library fills on Intel. It holds R5's own handles and says nothing about Linux. A driver that does not need it ignores it. A buffer that a program leaves out can only make that program's own job fail. The measurement of section 9 is done with and without it.
+- **So `CS_SUBMIT` gets an optional list of buffers,** which the library fills on Intel. It holds R5's own handles and says nothing about Linux. A driver that does not need it ignores it. The two fields come into `r5_gpu_cs` itself, zero buffers meaning "no list", with every caller and `docs/GPU-ARCHITECTURE.md` in the same pull request, as `AGENTS.md` says for the time before the first release candidate. The kernel takes only the exact size of a call (`gpu_copy_in()`), so kernel and library change together. A buffer that a program leaves out can only make that program's own job fail. The measurement of section 9 is done with and without it.
 - `VA_PRT` (memory without contents) is refused.
 
 **2. Nested pointers.** The core reads parts of a job from the program's memory (`copy_from_user()` in `i915_gem_execbuffer.c` and `amdgpu_cs.c`). The shell has already copied and checked them and has them in kernel memory. A general switch "accept kernel addresses now" is unsafe and is not made. Instead the patches add an entry behind the copy. `i915_gem_do_execbuffer()` already takes the list of buffers from kernel memory, with room behind it for its own notes. Its fences it finds by handle, in Linux's sync objects or a file, and it gives none back. P6 lets it take the fences themselves and return the fence of the job, and `amdgpu_cs.c` needs the same for its chunks (P7).
@@ -252,7 +256,7 @@ Searched in `distro/` for every use of an R5 GPU call outside the drivers and th
 |---|---|---|
 | Compositor, `Compositor.cpp` | `GET_INFO`: version, "available", "lost" | Unchanged |
 | Shared windows, `CompositorShare.cpp` | Tokens, job numbers, `FENCE_WAIT` | Unchanged. The import goes through the R5 DRM library |
-| GPU copy, `GPUCopy.cpp` | Buffers, addresses, jobs, `SCANOUT_BO`, with a packet of AMD's | **Off on a card that is not `radeon_hd`'s;** the processor copies, as on Intel today. The packet must not run on another AMD generation |
+| GPU copy, `GPUCopy.cpp` | Buffers, addresses, jobs, `SCANOUT_BO`, with a packet of AMD's | **Only on GC 9.3,** where it was tested; elsewhere the processor copies, as on Intel today |
 | Page flip, `CompositorScanout.cpp` | Buffers of the GPU copy | Off, as on Intel today |
 | Which Vulkan driver, `GPUNode.cpp` | **The driver's name:** `radeon_hd` is AMD, `intel_extreme` Intel | **Must change** |
 | Mesa: EGL, Zink, windows | The node by `r5_gpu_node.h`; `GET_INFO`'s "available" | Unchanged |
@@ -265,7 +269,7 @@ Searched in `distro/` for every use of an R5 GPU call outside the drivers and th
 | Place | What it needs |
 |---|---|
 | `GPUNode::IsAmd()`, `IsIntel()`; the boot check; `r5-gpu-selftest`, `r5-gpu-isolation` | The vendor, from `GET_INFO` |
-| `GPUCopy.cpp:177`, which asks `GPUNode::IsAmd()` | **The driver, `radeon_hd`, in the same pull request.** Otherwise the change above switches the copy on for every AMD card, with packets made for GC 9.3 |
+| `GPUCopy.cpp:177`, which asks `GPUNode::IsAmd()` | **The generation, in the same pull request:** graphics version 9.3 in the AMD block of `GET_INFO` (`hw_ip`). The vendor alone would switch the copy on for every AMD card. The driver's name is not enough either: `radeon_hd` may drive GFX8 one day (`GPU-GFX8.md`) |
 | `AccountAdmin.cpp:3619`, the drivers whose settings an administrator may write | The new driver's name, when there is one |
 | `R5OutputHWInterface.cpp`, `DisplayScreens.cpp`, `DriverSettingsAdmin.cpp`: the places of several screens are stored under `radeon_hd` | Only when the new AMD driver drives screens (L5) |
 | `user_boundary_test.cpp`; the word list of `r5_pstate_log.cpp` | The new name, when there is one |
@@ -309,7 +313,7 @@ The proof runs the same programs with both drivers on the same computer, three t
 | P2 | `i915` | No OpRegion, no `SOUTH_CHICKEN1` at sleep, no `aperture_remove_conflicting_pci_devices()`, no entry in the VGA list (`intel_vga_register()`) | These do not ask for a display |
 | P3 | `i915` | Reserve the screen's range in the GGTT; no CPU-visible window for the core | Two users of one table |
 | P4 | `i915` | No stolen memory | It holds the first picture |
-| P5 | `i915` | No own interrupt handler, and only the GT's part of reset and start | One interrupt, one owner |
+| P5 | `i915` | No own interrupt handler; only the GT's part of reset and start, also at stop, sleep and wake-up | One interrupt, one owner |
 | P6 | `i915` | An entry for a job with its list in kernel memory, which takes fences and returns one | No user pointers from the shell |
 | P7 | `amdgpu` | The same for its chunks | The same |
 
@@ -343,7 +347,7 @@ It replaces steps L1 to L4 of `GPU-DRIVER-CHOICE.md`. The numbers are guesses, i
 
 | Step | What | Passed when | Sessions |
 |---|---|---|---|
-| L0 | R5 recognises a card by vendor, and the GPU copy asks for `radeon_hd` (section 8) | Nothing changes on the two test computers | 1 |
+| L0 | R5 recognises a card by vendor, and the GPU copy asks for GC 9.3 (section 8) | Nothing changes on the two test computers | 1 |
 | L1 | The layer read file by file; a free replacement for each GPL file, by name; the report with nine points that `docs/LICENSING.md` asks before a component comes in; a check that refuses a GPL file | The list is complete, the report is there and the check fails on a planted GPL file | 2 to 3 |
 | L2 | `i915` and the layer build for R5, with P1 to P6 | No GPL file and no unknown symbol | 2 to 3 |
 | L2b | `intel_extreme` shares the card (section 5) | With R5's own drawing side: app_server stops and starts, the picture and the drawing stay | 1 |
@@ -356,13 +360,15 @@ It stops when L2 cannot be built without GPL code, when the screen cannot be kep
 
 ### The files under the GPL that every job needs
 
-In `drivers/dma-buf/` six files are GPL-2.0-only; `dma-resv.c` is MIT. OpenBSD has its own functions for them, read by name only:
+In `drivers/dma-buf/` six files are GPL-2.0-only; `dma-resv.c` is MIT. Two free systems have their own version. Licences read in the files, functions by name only:
 
-| Linux | OpenBSD |
-|---|---|
-| `dma-fence.c`, `dma-fence-array.c`, `dma-fence-chain.c` | `drm_linux.c`, ISC |
-| `dma-buf.c`, `sync_file.c` | `drm_linux.c`, small versions for its own files. R5 shares by tokens and needs little of them |
-| `dma-fence-unwrap.c` | No function in `drm_linux.c`. What its header does is for L1 |
+| Linux | FreeBSD, `drm-kmod` | OpenBSD, `drm_linux.c` |
+|---|---|---|
+| `dma-fence.c`, `dma-fence-array.c`, `dma-fence-chain.c` | Files of the same names, BSD | ISC |
+| `dma-buf.c`, `sync_file.c` | The same | ISC, small versions for its own files. R5 shares by tokens and needs little of them |
+| `dma-fence-unwrap.c` | The same, with first, next and merge | **Nothing:** an empty structure in a header. `drm_syncobj.c` calls the merge |
+
+**FreeBSD is the first choice,** because it has all six and they belong together.
 
 Whether they behave as Linux 6.18 expects is the main question of L1.
 
@@ -404,6 +410,20 @@ An outside reviewer read commit `7bf4e91bb6`. Each finding was checked in the so
 | 8 | More places go by the driver's name | **Right.** The rule for the GPU copy was here, but not in L0 | Table in section 8, L0 |
 | 9 | Licence plan | **Right.** `linux/string.h` was already named in `GPU-DRIVER-CHOICE.md` | L1 larger, table in section 12 |
 | 10 | Firmware, AMD64, two GPUs, the number of rows | **Right** | Sections 3, 4 and 8 |
+
+### The second review
+
+It read commit `0fd9716409`, R5's own code first. Checked in the same way. It found the first corrections right. Its points about this document:
+
+| # | Finding | Checked | What was done |
+|---|---|---|---|
+| 2 | The GPU copy must ask for the generation, not the driver's name | **Right** | Section 8, L0 |
+| 4 | `GU_MISC` is switched on and never cleared | **Right** by the source, also in Haiku | Section 5; a repair of its own |
+| 6 | P5 forgot stop, sleep, wake-up and `irqs_enabled` | **Right** | Section 5, P5 |
+| 7 | OpenBSD has nothing for `dma-fence-unwrap.c` | **Right.** FreeBSD has all six files under BSD | Table in section 12 |
+| 8 | How the buffer list comes into the call | **Right** | Section 7 |
+
+Findings 1, 3, 5 and 9 are about `docs/design/GPU-GFX8.md`, which says there what changed.
 
 ## 16. Updates, and a repository of its own
 

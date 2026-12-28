@@ -2,7 +2,7 @@
 <!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors -->
 # A native driver that already exists: GFX8 from RenkuOS
 
-Study on paper, 28 Dec 2026, for the GPU Driver Kit (#4597). Nothing is built, and no line of this code is in R5. The owner asked whether the GFX8 driver of RenkuOS can go behind R5's own GPU core, as one more family.
+Study on paper, 28 Dec 2026, for the GPU Driver Kit (#4597). Nothing is built, and no line of this code is in R5. An outside review of the same day was checked in the source and worked in: R5 writes its own submission (section 1), more of `radeon_hd` reads GFX9 registers than was listed here, and the library's answers were made complete (section 2). The owner asked whether the GFX8 driver of RenkuOS can go behind R5's own GPU core, as one more family.
 
 It is the third way, next to the two in `docs/design/GPU-DRIVER-CHOICE.md`: not our own driver from nothing, not Linux's driver with a layer, but **a native MIT driver that someone else already made work.** Below it is called way D.
 
@@ -45,9 +45,9 @@ What it has proved, by its author's own reports: on one Chromebook with an A4-91
 | `encode_pte` | `GpuVm.cpp`, the PTE bits | Address of 40 bits, no memory type as on GFX9. Video memory is `MC_VM_FB_OFFSET << 22` plus the offset; GFX9 shifts by 24 |
 | `vram_phys` | `Gmc::Init()` | The same shift |
 | `vm_map`, `vm_lookup`, `file_vm_create`, `file_vm_destroy`, `vm_pages`, `vm_capacity` | `GpuVm` | Two levels instead of four. `Map()` takes a range; R5 gives one page and a ready PTE, so its inner loop has to be split out |
-| `user_submit`, `commit_dwords`, `user_room` | `Engine::Submit()`, `GfxRing.cpp` | It waits for ring room itself. R5's core asks first and never waits there. At most 4 command buffers per job; R5 allows 8 |
+| `commit_dwords`, `user_room` | `GfxRing.cpp`, `ring_alloc()` and the ring's pointers | R5's core asks for room first and never waits there |
 | `user_seen` | `Engine::LastSignalled64()` | |
-| `vm_flush` | `Engine::FlushVm()` | |
+| `vm_flush` | `Gmc`, as `Engine::FlushVm()` does | |
 | `fault_take`, `fault_status` | `IhRing`, `Gmc::ReadFault()` | It keeps only the last fault, and names the VMID. R5 wants the file; the adapter knows which file had that VMID |
 | `irq_counts`, `ih_counts` | `IhRing::GetStats()` | |
 | `dump`, `log_state` | `dump_state()` | |
@@ -66,7 +66,8 @@ What it has proved, by its author's own reports: on one Chromebook with an A4-91
 
 | Calls | Why |
 |---|---|
-| `va_fits`, and the range in `get_info` | GFX9's range is 47 bits with a high half (`r5_vm.h`). RenkuOS gives 4 GB, Linux 64 GB at first and 40 bits at most (`gmc_v8_0.c:1112`). There is no high half, so the high range is reported as 0 |
+| `user_submit` | **`Engine::Submit()` cannot be wrapped.** It works only for a VMID that `BindVm()` gave to one client for good, with two pages of the kernel in that client's address space, and it takes 4 command buffers. R5 lends a VMID per job and has no such pages. So R5 writes its own, from the packets of `GfxRing.cpp`: `emit_pipeline_sync()`, `emit_vm_flush()`, `emit_indirect_buffer()` up to 8 times, `emit_ring_fence()`. The fence that a program's own page gets falls away |
+| `va_fits`, and the range in `get_info` | GFX9's range is 47 bits with a high half (`accelerants/radeon_hd/common/r5_vm.h`). RenkuOS gives 4 GB, Linux 64 GB at first and 40 bits at most (`gmc_v8_0.c:1112`). There is no high half, so the high range is reported as 0 |
 | `get_info` | Family, revision, shader engines, firmware: `r5_passport.cpp` fills in the values of GC 9.3 only |
 | `read_reg` | Today it allows exactly one register |
 | `selftest`, `restart`, `reset_mode2`, `hang_job`, `hang_release` | See "After a hang" |
@@ -87,7 +88,9 @@ In the **core** (`r5_gpu_core.cpp`) hardly anywhere: one log line says `gfx9 cu`
 | `radeon_hd/gfx9_k12.cpp:2695` | The start returns for every chip but three. GFX8 needs its own start next to it. The GFX9 sequences are not touched |
 | `radeon_hd/r5_passport.cpp:118-135` | The description of the card is GC 9.3's |
 | `r5_gpu.h`, `r5_amd_external_rev()` | Knows Renoir and Cezanne. Stoney is the revision plus `0x61`, Carrizo plus `0x1` (`vi.c`) |
-| `r5_gpu.cpp:371-373` | Reports GFX 9.3 when nothing else is set |
+| `r5_gpu.cpp:366-369` | Reports GFX 9.3 when nothing else is set |
+| `r5_gpu.cpp:179-229`: `gpu_strap_rev()`, `gpu_active_cus()`, `gpu_rb()` | They read GFX9's registers for the revision, the shader units and the render back ends |
+| `r5_gpu.cpp:279-285`, `359-365` | The address range with its high half, twice, and the page fragment of 2 MB. RenkuOS's page tables have no fragments |
 | `r5_gpu_checks.h` | The words and the order of the checks fit; the comment speaks of GFX9 |
 | Shutdown and sleep | The hook at shutdown and the wake-up are GFX9's. RenkuOS's `StopGfx()` is a start; sleep is not in it |
 
@@ -107,10 +110,12 @@ R5 lights Stoney through Haiku's display code, which places the picture at the s
 |---|---|
 | RADV | **No change found.** R5 builds the AMD driver of Mesa 26.3.2 without leaving a generation out, and it offers Vulkan's current version from GFX8 on (`radv_physical_device.c:1819`). RenkuOS's own back end inside Mesa is not needed |
 | Registers | For a family before GFX9, Mesa reads the tables of picture layouts and the setup of the render back ends at start, and gives up when one is refused (`ac_linux_drm.c:705-748`): `0x2644` (32), `0x2664` (16), `0x9d8`, and per shader engine `0x263d`, `0xa0d4`, `0xa0d5` |
-| | R5's library refuses all but one register (`r5_translate.c:691-695`), and `R5_GPU_READ_REG` has no field for the shader engine. Stoney has one engine, so it works without; Polaris needs the field. RenkuOS reads these values once at the start; the answers can come from there |
+| | R5's library refuses all but one register, and more than one at a time (`r5_translate.c:691-695`). Mesa asks for 32 and 16 in one call, so the library loops. And `R5_GPU_READ_REG` has no field for the shader engine. Stoney has one engine, so it works without; Polaris needs the field. RenkuOS reads these values once at the start; the answers can come from there |
 | Addresses | The range from `GET_INFO` is passed on. With 4 GB, `libdrm` falls back to its 32-bit range for everything (`amdgpu_vamgr.c:275-279`). Larger is better, and costs page-table memory |
 | Shared windows | R5 shares linear pictures without layout data, so the older layouts of GFX8 do not matter there |
-| Timestamps | Pull request 2308 adds them in the kernel. What Mesa asks for on GFX8, and through which call of R5, is not worked out |
+| Timestamps | Pull request 2308 adds them in the kernel. RADV asks with `AMDGPU_INFO_TIMESTAMP`. R5's library does not know that question on any AMD card (`ENOSYS`), so this is a gap of today, not of GFX8 |
+| Command buffers per job | The library tells RADV 8 (`AMDGPU_INFO_MAX_IBS`). R5's own submission takes 8, so that stays |
+| Largest buffer | The library says 64 MB (`AMDGPU_INFO_MEMORY`), which is older than the kernel's limit of today. No use of that number was found in the RADV files read, so it is a wrong answer without a known effect |
 
 The compositor starts on it only when the settings say so or the family is `release-supported`. The GPU copy runs only on a `release-supported` GPU. It recognises AMD by the driver's name, and its commands were tested on GFX9 only, so it needs its own check before GFX8 gets that level.
 
@@ -119,7 +124,7 @@ The compositor starts on it only when the settings say so or the family is `rele
 | | Stoney | Carrizo (and Bristol Ridge) | Polaris 10, 11, 12 |
 |---|---|---|---|
 | In R5's device table | 1 ID | 5 IDs | 30 IDs |
-| Firmware start | SMU 8 | SMU 8, with a second copy engine and a second MEC table (`smu8_smumgr.c`, the `CHIP_STONEY` branches) | SMU 7: another protocol, and the SMU's own firmware is loaded first (`smu7_smumgr.c`, `polaris10_smumgr.c`, 3,313 lines) |
+| Firmware start | SMU 8 | SMU 8, with a second copy engine and a second MEC table (`smu8_smumgr.c`, the `CHIP_STONEY` branches) | SMU 7: another protocol, and the SMU's own firmware is loaded first (`smu7_smumgr.c`, `polaris10_smumgr.c`, 3,313 lines together) |
 | Tables | present | Its own golden registers and picture layouts, about 280 lines | Its own, and shader counts from the video BIOS |
 | Extra step | none | A shader that clears the register files, which Linux runs on Carrizo only (`gfx_v8_0_do_edc_gpr_workarounds()`) | Memory controller firmware (`gmc_v8_0_polaris_mc_load_microcode()`) |
 | Interrupt ring | `cz_ih.c` | the same | `tonga_ih.c` |
@@ -146,7 +151,7 @@ Guesses in AI sessions:
 
 | Step | What | Sessions |
 |---|---|---|
-| G0 | A second family can be chosen; the description of the card, the register list and the address range come from the family; the video memory allocator gets its own file. Nothing changes on today's cards | 1 to 2 |
+| G0 | A second family can be chosen; the description of the card, its revision, shader units and render back ends, the register list, the address ranges and the page fragment come from the family; the video memory allocator gets its own file. Nothing changes on today's cards | 1 to 2 |
 | G1 | The GFX8 files with their notices, the adapter, the start, the rule for the screen's memory, tests on a PC, off by default | 2 to 3 |
 | G2 | On a Stoney computer, until section 4 passes | 1 to 2, and a few starts by whoever has it |
 | | **Stoney together** | **4 to 7** |
@@ -185,7 +190,6 @@ G0 touches the AMD code that works today, so it needs a test on the AMD test com
 
 - Whether somebody outside has a computer with Stoney and wants to test. For Carrizo and Polaris nobody was asked.
 - Whether RADV on R5 asks for something on GFX8 that this reading missed. It was read, not run.
-- What Mesa's timestamp and memory-usage questions are on GFX8.
 - Whether 128 MB of video memory is enough for R5's desktop with its page tables and shared windows.
 - Whether the clocks that the firmware leaves are good enough. RenkuOS reports 0 for them.
 - Whether sleep works on such a computer.
