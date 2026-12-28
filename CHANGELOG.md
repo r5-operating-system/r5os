@@ -12,6 +12,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-28 - GPU Driver Kit: the design (#4597)
+
+- **Problem:** The website announces the GPU Driver Kit, but there was only a short plan. The owner wants a card to need as little work as possible, without borrowing laptops: a Linux stick, its data, the driver, and it works.
+- **What changed:** `docs/design/GPU-DRIVER-KIT.md`, with the owner's seven answers of 28 Dec 2026. A volunteer records with a Linux stick that makes one small result file; it goes to R5 through a GitHub issue. R5 replays the recording against its driver on a PC, and the volunteer tests with an R5 stick. The work is split into ten pull requests. Whether R5 keeps its own drivers or uses Linux's is compared in a round of its own.
+- **Found:** 94% of the lines of our own Intel recording (`trace-x1-gpu-1`) are writes to the picture memory, with the text of the screen in them. The existing masking does not look there. That recording is not published.
+- **Limits:** A design only. No code, no stick, nothing sent or published.
+- **Tested:** Nothing to run. The counts come from the source and from the recording.
+
 ## 2026-12-28 - Drawing - a clipping region is kept in a recorded picture (#5950)
 
 **Problem ([#5950](https://github.com/r5-operating-system/r5os/issues/5950)).** A region that a program sets with `BView::ConstrainClippingRegion()` while it records a `BPicture` did not get into the picture. When the picture was played, nothing was clipped. Haiku has the same fault.
