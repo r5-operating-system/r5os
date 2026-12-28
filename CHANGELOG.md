@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-28 - Website pictures: more Settings pages, and no computer's name
+
+**Problem.** Information showed the processor of the computer that made the pictures. The picture of Network showed Home, because that page is called `connections` now. Sound, Keyboard, Mouse and Keyboard shortcuts were not in the set. Two files got half a name (`aomi-ligh.png`): the script read a line that the guest was still writing.
+
+**What changed.** `scripts/qemu-screenshots.py` starts QEMU with the processor name "Virtual processor", opens Network by its new id, and makes the four extra pages. It and the five other test scripts with the same loop (`qemu-admin-prompt`, `qemu-deskbar-styles`, `qemu-mount-owner`, `qemu-notifications`, `qemu-theming`) read whole lines only.
+
+**Limits.** The page Touch screen is only there when a touch screen is, so it is not in the set.
+
+**Tested.** The whole set on build 115: 83 pictures, no window warnings. With the reading of whole lines, on image b119, the same set without the installer and recovery: 78 pictures, all with their full name, no window warnings, and I looked at them. The five other test scripts were not run again.
+
 ## 2026-12-28 - Drawing - a clipping region is kept in a recorded picture (#5950)
 
 **Problem ([#5950](https://github.com/r5-operating-system/r5os/issues/5950)).** A region that a program sets with `BView::ConstrainClippingRegion()` while it records a `BPicture` did not get into the picture. When the picture was played, nothing was clipped. Haiku has the same fault.

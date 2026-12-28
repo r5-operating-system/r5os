@@ -238,7 +238,8 @@ def main():
             time.sleep(0.3)
             try:
                 with open(serial, errors="replace") as f:
-                    lines = [l.strip() for l in f if "thtest:" in l]
+                    lines = [l.strip() for l in f
+                             if "thtest:" in l and l.endswith("\n")]
             except OSError:
                 lines = []
             if not started and time.time() >= next_enter:
