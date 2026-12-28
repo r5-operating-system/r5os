@@ -12,6 +12,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-28 - Media - Routing shows every cable once (#6361)
+
+**Problem ([#6361](https://github.com/r5-operating-system/r5os/issues/6361)).** With the Routing page of Media open, a program that started to play could get two outputs and two cables to the Audio Mixer, while there was one.
+
+**What changed.** A program that starts to play gives two messages, a new node and a new connection. When the node manager had seen both before the page handled the first, `_addMissingWires()` added the cable and the second message added it again. `MediaRoutingView::_addWireFor()` now looks whether the page has the cable.
+
+**Tested.** In QEMU on image b118 with the Routing page open: two MediaPlayers together gave two cards with one cable each, MediaPlayer started and stopped three times left nothing behind, and after the last one its card and its cable were gone.
+
 ## 2026-12-28 - Disks: an NVMe disk reports a read or write error
 
 **Problem ([#6342](https://github.com/r5-operating-system/r5os/issues/6342)).** `nvme_disk_read()` and `nvme_disk_write()` returned `B_OK` with a length of 0 when the disk reported an error, because `nvme_disk_io()` always returns `B_OK`. A program that reads the disk directly saw the end of the disk. Haiku has the same fault.
