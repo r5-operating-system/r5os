@@ -24,11 +24,25 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Where R5 keeps its own code.** Wi-Fi (`openbsd_wlan`, `iaxwifi200`), I2C HID and the GPIO module: Haiku now has its own versions, and choosing between them needs hardware (#6328). Haiku's four GPIO drivers are not in the image. R5 also keeps its rights on `/dev`, its rwlock, its `O_APPEND` and disk check in BFS, and refusing `O_TRUNC` on a read-only FAT file. Files on a share do not go through the file cache, which Haiku turned on again: saving over a file would have left it empty.
 
+**Faults in Haiku's new code that R5 repairs.** Three reviews of the merge found them. Haiku still has them on 27 December.
+
+- **Threads:** a thread that was never resumed has a new state, which signals did not know. A program with such a thread could not exit, and `kill_thread()` did nothing. It counts as suspended again, also in what `get_thread_info()` tells.
+- **Event queues:** closing a queue freed its valid events twice, and an object that went away at the wrong moment led to a NULL pointer.
+- **Swap:** a page that was moved or taken away while it was written led to a NULL pointer, and the size of the swap space went wrong. A failed reservation leaked memory.
+- **Page faults:** the last reference to a cache was given up before its page was looked up again.
+- **runtime_loader:** a loop over the symbol table did not end when all buckets were empty.
+- **Timers:** `alarm(0)` said that a second was left after the alarm had gone off.
+- **First start:** when one package failed, the start counted as complete and the package was not tried again. The other packages are done now, and the next start tries it again.
+- **`BBufferIO::SetSize()`** could write past the end of the buffer, **`BNetBuffer::AppendMessage()`** always failed, **`BMimeType::SetTo()`** kept an old error, and **`BFont::GetStringWidths()`** used a value that was never set when the link to the app_server was broken.
+- **E-mail settings** had a German label in every language, and **PowerStatus** showed the current rate in mWh instead of mW.
+
+Haiku lets only uid 0 change the scheduler mode. R5 does not take that, because nobody at the desktop has uid 0 and ProcessController offers it. Pages that move while they are swapped still have two rare faults, see #6347.
+
 **Compatibility.** Haiku removed the copy constructors of `BSocket`, `BDatagramSocket`, `BSecureSocket` and `BProxySecureSocket`, and R5 follows. A program that copies such an object no longer compiles, and an old binary that does it does not start. Keep a pointer to the socket instead. Nothing in the image was found to use them.
 
 **Mistakes on the way.** The automatic merge gave no conflict in several files and was still wrong: a block marked as read twice, a cache made twice, clean-up code that could never run, a UHCI call done twice. They were found by reading the whole difference.
 
-**Tested.** Only the policy check and reading. Not compiled into an image, not booted, not tried on hardware.
+**Tested.** GitHub compiles it, and the BFS, ext2, FAT and NTFS host tests pass. `scripts/test-kits-merge.sh` tests `BBufferIO`, `BNetBuffer` and `BMimeType`. `scripts/haiku-merge-guest.sh` tests the threads, event queues and timers in QEMU, and has not run yet. No image was built, nothing was booted, and nothing was tried on hardware.
 
 ## 2026-12-28 - Appsolutely: TowerUp 1.5
 
