@@ -232,7 +232,7 @@ The changes are the same for both vendors, MIT, and may still change until the f
 | `GET_INFO`, Intel block | The state of the HuC, and the video engine in the engine table that is already there |
 | `CS_SUBMIT` | `ring` may be any usable ring of the table. All IBs of one job go to that ring |
 | `FENCE_WAIT`, sync objects, fence page | **No new field.** Since interface 2 every number in user space is a scheduler number of the device, not a place in a ring |
-| `BO_PRESENT_MARK` | No new field in A2. It records the file's last number for each ring, and gives the highest one that is not done. app_server reads it again after each wait. A7 adds the ring (section 7) |
+| `BO_PRESENT_MARK` | No new field. It records the file's last number on ring 0 (section 7) |
 | Activity | Video time is counted under `R5_GPU_ENGINE_VIDEO_DEC`. ActivityMonitor can then show it (decision 14 of `docs/design/GPU-SENSORS.md`) |
 
 The tables stand after the vendor block, not in the common part as this design first said. The R5 DRM library is a prebuilt package, and a longer common part would move the vendor block for a library that is older than the kernel.
@@ -296,7 +296,7 @@ MediaPlayer gets a second way to show video:
 2. It converts colours, scales and draws the subtitles in one shader, on the graphics card.
 3. It shows the result through `VK_RFIVE_view_surface`. app_server already takes such pictures without a copy, also under glass, shadows and rounded corners.
 
-**A finished picture must not wait for a later decode job.** The present mark records the last job of the file on every ring. MediaPlayer decodes ahead, so the mark of a finished picture would also name a decode job of a later one, and app_server would show the picture too late. In step A7 the window system part of Mesa (WSI) names the ring of its own copy when it sets the mark, ring 0, and the kernel records only that ring. That is enough: the copy waits for its own decode job through a semaphore, so when the copy is done, the decoding of that picture is done too. The program still cannot give a number of its own. `R5_GPU_BO_PRESENT_MARK` gets a field for the ring in that step.
+**A finished picture must not wait for a later decode job.** The present mark recorded the last job of the file on every ring. MediaPlayer decodes ahead, so the mark of a finished picture also named a decode job of a later one, and app_server would show the picture too late. Since step A7 the kernel records only the last job on ring 0. Every image that is shown is drawn there, by RADV, ANV and Zink. That is enough: the drawing waits for its own decode job, so when the drawing is done, the decoding of that picture is done too. The program still cannot give a number of its own. An earlier version of this design gave the call a field for the ring, set by Mesa. That is not needed, because the answer is always ring 0, and Mesa and the R5 DRM library stay as they are.
 
 app_server does not change for this. The colours must match those of the software path for BT.601, BT.709 and BT.2020, in full and limited range.
 

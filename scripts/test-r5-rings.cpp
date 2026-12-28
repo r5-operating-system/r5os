@@ -637,21 +637,29 @@ test_marks()
 	uint64 gfx = 0;
 	CHECK("video", submit(client, kVideo, &video) == B_OK);
 	CHECK("gfx", submit(client, 0, &gfx) == B_OK);
-	CHECK("set", mark(client, R5_GPU_MARK_SET) != ~0ull);
-	CHECK("highest", mark(client, R5_GPU_MARK_GET) == gfx);
+	CHECK("ring 0's", mark(client, R5_GPU_MARK_SET) == gfx);
+	CHECK("read", mark(client, R5_GPU_MARK_GET) == gfx);
 	gSeen[0] = gWritten[0];
 	retire_pass();
-	CHECK("the one that still runs", mark(client, R5_GPU_MARK_GET) == video);
+	CHECK("not the video job", mark(client, R5_GPU_MARK_GET) == gfx
+		&& fence_wait(client, gfx) == B_OK
+		&& fence_wait(client, video) != B_OK);
 	finish_all();
-	CHECK("all done", fence_wait(client,
-		mark(client, R5_GPU_MARK_GET)) == B_OK);
+	close_file(client);
+
+	/* A file that only decodes has drawn nothing. */
+	client = open_file();
+	CHECK("open again", client != NULL);
+	CHECK("only video", submit(client, kVideo, &video) == B_OK);
+	CHECK("no mark", mark(client, R5_GPU_MARK_SET) == 0);
+	finish_all();
 	close_file(client);
 	return 0;
 }
 
 
-/* app_server's reading of a mark (r5_mark_wait) on the real core: copy 10 on
- * ring 0, then a later video job 11, which ends first. */
+/* app_server's reading of a mark (r5_mark_wait) on the real core: a copy on
+ * ring 0, and a video job after it for the next picture. */
 static uint64 gLastWaited;
 
 
@@ -673,15 +681,12 @@ image_state(gpu_client* client, bigtime_t* budget)
 }
 
 
-/* The video job ends, then the copy, each 100 us after a wait began. */
+/* The copy ends 100 us after a wait began. The video job goes on. */
 static void
-video_then_copy(bigtime_t)
+copy_ends(bigtime_t)
 {
 	gHostNow += 100;
-	if (gSeen[1] < gWritten[1])
-		gSeen[1] = gWritten[1];
-	else
-		gSeen[0] = gWritten[0];
+	gSeen[0] = gWritten[0];
 	retire_pass();
 }
 
@@ -697,25 +702,21 @@ test_mark_order()
 	uint64 video = 0;
 	CHECK("copy", submit(client, 0, &copy) == B_OK);
 	CHECK("video", submit(client, kVideo, &video) == B_OK && video > copy);
-	CHECK("set", mark(client, R5_GPU_MARK_SET) == video);
+	CHECK("set", mark(client, R5_GPU_MARK_SET) == copy);
 	CHECK("both run", image_state(client, &none) == R5_MARK_WAITING
-		&& gLastWaited == video);
-	gSeen[1] = gWritten[1];
-	retire_pass();
-	CHECK("the copy still runs", image_state(client, &none) == R5_MARK_WAITING
 		&& gLastWaited == copy);
 	gSeen[0] = gWritten[0];
 	retire_pass();
-	CHECK("both done", image_state(client, &none) == R5_MARK_PASSED);
+	CHECK("only the video job runs", fence_wait(client, video) != B_OK
+		&& image_state(client, &none) == R5_MARK_PASSED);
 
-	/* One budget for both waits. */
 	CHECK("again", submit(client, 0, &copy) == B_OK
 		&& submit(client, kVideo, &video) == B_OK
-		&& mark(client, R5_GPU_MARK_SET) == video);
-	gHostWait = video_then_copy;
+		&& mark(client, R5_GPU_MARK_SET) == copy);
+	gHostWait = copy_ends;
 	bigtime_t budget = 1000;
-	CHECK("two waits", image_state(client, &budget) == R5_MARK_PASSED
-		&& budget == 800);
+	CHECK("one wait", image_state(client, &budget) == R5_MARK_PASSED
+		&& budget == 900);
 	gHostWait = NULL;
 	finish_all();
 	uint64 number = 0;
