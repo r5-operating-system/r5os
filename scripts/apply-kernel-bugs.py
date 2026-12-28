@@ -683,7 +683,9 @@ def install_usb_stability() -> None:
         "src/add-ons/kernel/drivers/network/ether/usb_ecm/ECMDevice.cpp",
         # R5: ethernet ioctl buffers through user_memcpy (SMAP)
         "src/add-ons/kernel/drivers/network/ether/usb_ncm/NCMDevice.cpp",
+        "src/add-ons/kernel/drivers/network/ether/usb_ncm/NCMDevice.h",
         "src/add-ons/kernel/drivers/network/ether/usb_rndis/RNDISDevice.cpp",
+        "src/add-ons/kernel/drivers/network/ether/usb_rndis/RNDISDevice.h",
         "src/add-ons/kernel/drivers/network/ether/usb_davicom/DavicomDevice.cpp",
         "src/add-ons/kernel/drivers/network/ether/intel22x/dev/igc/if_igc.c",
         "src/add-ons/kernel/drivers/network/ether/ipro1000/dev/e1000/if_em.c",
