@@ -19,6 +19,23 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Limits:** The `vulkanteapot` package is not rebuilt, so the installed VulkanTeapot is still the old one until `scripts/build-vkcube.sh` has run. On the copy path the driver can skip a frame when the window is busy, and a program that draws once can miss it (#6316). The other programs move to the kit later.
 - **Tested:** `scripts/test-vulkan-view.sh` runs the real library on Lavapipe on a Linux host, with stand-ins for `libbe` and the R5 surface: frames, a new size, hidden and minimised, present modes, several views, lost devices, a GPU that cannot present, no Vulkan, errors, semaphores, queues, and 140 windows that close at any moment. It passes with ASan and UBSan, and with TSan (without what TSan reports inside Lavapipe, which is not built for it). The library and VulkanTeapot compile for R5. Not tested: an image, R5 itself, and a real GPU.
 
+## 2026-12-28 - Windows - a program can use the tab of the theme as a button
+
+**Problem.** The bar at the bottom of TowerUp has a yellow tab. The game drew it itself, square with a dark border, so under Default (R5 Modern) it looked like another system (owner: "dat tabje is R5 gewoon, dus gaat niet mee met thema"). A real tab was not possible: the decorator draws it gray while another window has the focus, a click on it never reaches the program, and that click brings its window to the front.
+
+**What changed.** `set_window_tab_button(window, what)` at the end of `<WindowEffects.h>` in libr5ui (`docs/LIBR5.md`, "Window effects").
+
+- `Window` keeps `what`. Its decorator is told that it has the focus, `Window::IsFocus()` is not. So each decorator draws its own active tab without a change, also after another decorator, look or theme.
+- A click on the tab or its close box sends `what`, at the release, in the same way as the close box works (`DecoratorButtonState`). The other parts of the frame, the secondary button and the window modifier keys do nothing.
+- Stack and tile leaves such a window alone, by the mouse, by its keys and by `BWindowStack`. `Stacking.cpp` and `Tiling.cpp` are copied from Haiku for this.
+- Nothing but the tab shows: `Window::_KeepOnlyTab()` cuts the regions of the window to the title bar. A whole window behind the bar would have had the shadow of the bar on its tab, and its frame would have shown through the glass.
+- The compositor gives it no shadow.
+- `r5-effects-test tab` shows it next to an ordinary active window.
+
+**Tested** in R5 (build 115, QEMU, no GPU) with `r5-effects-test tab` and with TowerUp 1.5. The tab has the shape, the box, the font and the colors of the active window's tab in R5, R5 Modern and Classic (Haiku), light and dark, also when the theme changes while the program runs, and at 150 %. In Classic the yellow differs a little, because that theme gives every title its own tint. One click gives one message; the box does the same; a drag, a double click and the secondary button move nothing. The tab goes along when the window is moved, minimized, shown again, or its workspace is left. Not in Deskbar's list of windows. Ordinary windows move, open and close as before, and two of them stack.
+
+**Not tested.** With a GPU, with high contrast, and dragging another window onto the tab with the Option key: the panel with the tab goes away as soon as another program is active, so there was no way to do it. Found on the way, and older than this change: the tab of a stacked window turns black (#6327).
+
 ## 2026-12-28 - Media - a saved file is complete, and a track is read to its end (#6276, #6295, #6296)
 
 **Problem.** A saved sound or video missed its end. A FLAC file was not read to its end on a computer with more than one processor. A track without a usable format could crash a program, or spoil the file for the other tracks.
