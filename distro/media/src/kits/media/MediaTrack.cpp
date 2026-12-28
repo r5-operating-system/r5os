@@ -84,6 +84,14 @@ BMediaTrack::~BMediaTrack()
 {
 	CALLED();
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// The file may go on after BMediaFile::ReleaseTrack().
+	if (fEncoder != NULL)
+		fEncoder->Flush();
+// SPDX-SnippetEnd
+
 	gPluginManager.DestroyDecoder(fRawDecoder);
 	gPluginManager.DestroyDecoder(fDecoder);
 	gPluginManager.DestroyEncoder(fEncoder);
@@ -688,7 +696,13 @@ BMediaTrack::Flush()
 	if (fWriter == NULL)
 		return B_NO_INIT;
 
-	return fWriter->Flush();
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	status_t encoderStatus = fEncoder != NULL ? fEncoder->Flush() : B_OK;
+	status_t status = fWriter->Flush();
+	return encoderStatus != B_OK ? encoderStatus : status;
+// SPDX-SnippetEnd
 }
 
 

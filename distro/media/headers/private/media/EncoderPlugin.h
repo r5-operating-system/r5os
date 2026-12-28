@@ -81,6 +81,16 @@ public:
 
 	virtual status_t			Perform(perform_code code, void* data);
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// Writes all that the encoder still holds. Called after the last
+	// Encode(), by BMediaTrack::Flush() and BMediaFile::CloseFile(). A program
+	// may still go on with Encode() after it.
+	// In the place of _ReservedEncoder1() in the table of virtual functions.
+	virtual	status_t			Flush();
+// SPDX-SnippetEnd
+
 private:
 			ChunkWriter*		fChunkWriter;
 
@@ -92,7 +102,6 @@ private:
 	// FBC padding
 			uint32				fReserved[20];
 
-	virtual void				_ReservedEncoder1();
 	virtual void				_ReservedEncoder2();
 	virtual void				_ReservedEncoder3();
 	virtual void				_ReservedEncoder4();

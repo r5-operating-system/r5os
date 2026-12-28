@@ -107,7 +107,18 @@ Encoder::Perform(perform_code code, void* data)
 }
 
 
-void Encoder::_ReservedEncoder1() {}
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+status_t
+Encoder::Flush()
+{
+	return B_OK;
+}
+
+
+// SPDX-SnippetEnd
+
 void Encoder::_ReservedEncoder2() {}
 void Encoder::_ReservedEncoder3() {}
 void Encoder::_ReservedEncoder4() {}

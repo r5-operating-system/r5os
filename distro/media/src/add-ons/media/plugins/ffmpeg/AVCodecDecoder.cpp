@@ -194,6 +194,13 @@ AVCodecDecoder::Setup(media_format* ioEncodedFormat, const void* infoBuffer,
 			|| fRawDecodedAudio == NULL || fDecodedDataBuffer == NULL)
 	return B_NO_MEMORY;
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// another track: nothing of the last one is of use
+	fCodecInitDone = false;
+// SPDX-SnippetEnd
+
 	fIsAudio = (ioEncodedFormat->type == B_MEDIA_ENCODED_AUDIO);
 	TRACE("[%c] AVCodecDecoder::Setup()\n", fIsAudio ? 'a' : 'v');
 
@@ -304,6 +311,18 @@ AVCodecDecoder::NegotiateOutputFormat(media_format* inOutFormat)
 	TRACE("  [%c]  requested format = %s\n", fIsAudio ? 'a' : 'v', buffer);
 #endif
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// The format does not depend on what the program asks for, except for the
+	// size of a buffer. When it is known already the decoder stays as it is: a
+	// new one would lose what was decoded to find the format.
+	if (fCodecInitDone) {
+		_RepeatOutputFormat(inOutFormat);
+		return B_OK;
+	}
+// SPDX-SnippetEnd
+
 	// close any previous instance
 	if (fCodecContext != NULL) {
 		fCodecContext->extradata = NULL;
@@ -325,11 +344,46 @@ AVCodecDecoder::NegotiateOutputFormat(media_format* inOutFormat)
 	fCodecContext->error_concealment = 3;
 	fCodecContext->thread_count = info.cpu_count;
 
-	if (fIsAudio)
-		return _NegotiateAudioOutputFormat(inOutFormat);
-	else
-		return _NegotiateVideoOutputFormat(inOutFormat);
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	status_t status = fIsAudio ? _NegotiateAudioOutputFormat(inOutFormat)
+		: _NegotiateVideoOutputFormat(inOutFormat);
+
+	// Without a format there is nothing to decode into. Decode() then returns
+	// B_NO_INIT.
+	if (status != B_OK)
+		fCodecInitDone = false;
+	fOutputFormat = *inOutFormat;
+	return status;
+// SPDX-SnippetEnd
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+/*!	The answer to a program that asks for the format again. For sound it can ask
+	for another size of buffer.
+*/
+void
+AVCodecDecoder::_RepeatOutputFormat(media_format* inOutFormat)
+{
+	if (fIsAudio) {
+		size_t bufferSize = inOutFormat->u.raw_audio.buffer_size;
+		if (bufferSize == 0)
+			bufferSize = 512 * fOutputFrameSize;
+		fOutputFormat.u.raw_audio.buffer_size = bufferSize;
+		fOutputFrameCount = bufferSize / fOutputFrameSize;
+
+		// _ResetRawDecodedAudio() makes one of the new size
+		free(fDecodedData);
+		fDecodedData = NULL;
+		fDecodedDataSizeInBytes = 0;
+	}
+	*inOutFormat = fOutputFormat;
+}
+// SPDX-SnippetEnd
 
 
 status_t
@@ -1074,6 +1128,12 @@ AVCodecDecoder::_DecodeNextAudioFrameChunk()
 	while (fDecodedDataBufferSize == 0) {
 		status_t loadingChunkStatus
 			= _LoadNextChunkIfNeededAndAssignStartTime();
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		if (loadingChunkStatus == B_LAST_BUFFER_ERROR)
+			return _FlushOneAudioFrameFromDecoderBuffer();
+// SPDX-SnippetEnd
 		if (loadingChunkStatus != B_OK)
 			return loadingChunkStatus;
 
@@ -1172,6 +1232,51 @@ AVCodecDecoder::_DecodeSomeAudioFramesIntoEmptyDecodedDataBuffer()
 	else
 		return B_ERROR;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+/*!	Gives the next frame that the codec still holds after the last chunk of the
+	track. With more than one thread it holds as many back as it has threads.
+	A frame that cannot be decoded is passed over, as in the rest of the track.
+
+	\returns false when there are no more. SeekedTo() makes the codec take
+		chunks again.
+*/
+bool
+AVCodecDecoder::_ReceiveHeldFrame(AVFrame* frame)
+{
+	// Tell the decoder there is nothing to send anymore
+	avcodec_send_packet(fCodecContext, NULL);
+
+	int error;
+	do {
+		error = avcodec_receive_frame(fCodecContext, frame);
+	} while (error != 0 && error != AVERROR_EOF && error != AVERROR(EAGAIN));
+	return error == 0;
+}
+
+
+/*!	The same as _FlushOneVideoFrameFromDecoderBuffer() for sound. The samples
+	are in fDecodedDataBuffer when this returns B_OK.
+*/
+status_t
+AVCodecDecoder::_FlushOneAudioFrameFromDecoderBuffer()
+{
+	fDecodedDataBufferOffset = 0;
+	do {
+		av_frame_unref(fDecodedDataBuffer);
+		if (!_ReceiveHeldFrame(fDecodedDataBuffer))
+			return B_LAST_BUFFER_ERROR;
+	} while (fDecodedDataBuffer->nb_samples <= 0);
+
+	fDecodedDataBufferSize = fDecodedDataBuffer->nb_samples;
+	if (fDecodedDataBuffer->pkt_dts == AV_NOPTS_VALUE)
+		fDecodedDataBuffer->pkt_dts = fTempPacket->dts;
+	return B_OK;
+}
+// SPDX-SnippetEnd
 
 
 /*! \brief Updates relevant fields of the class member fHeader with the
@@ -1548,17 +1653,12 @@ AVCodecDecoder::_HandleNewVideoFrameAndUpdateSystemState()
 status_t
 AVCodecDecoder::_FlushOneVideoFrameFromDecoderBuffer()
 {
-	// Tell the decoder there is nothing to send anymore
-	avcodec_send_packet(fCodecContext, NULL);
-
-	// Get any remaining frame
-	int error = avcodec_receive_frame(fCodecContext, fRawDecodedPicture);
-
-	if (error != 0 && error != AVERROR(EAGAIN)) {
-		// video buffer is flushed successfully
-		// (or there is an error, not much we can do about it)
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	if (!_ReceiveHeldFrame(fRawDecodedPicture))
 		return B_LAST_BUFFER_ERROR;
-	}
+// SPDX-SnippetEnd
 
 	return _HandleNewVideoFrameAndUpdateSystemState();
 }
@@ -1588,7 +1688,26 @@ AVCodecDecoder::_UpdateMediaHeaderForVideoFrame()
 	fHeader.type = B_MEDIA_RAW_VIDEO;
 	fHeader.file_pos = 0;
 	fHeader.orig_size = 0;
-	fHeader.start_time = fRawDecodedPicture->best_effort_timestamp;
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	bigtime_t time = fRawDecodedPicture->best_effort_timestamp;
+	if (time == AV_NOPTS_VALUE) {
+		// The last picture of an MPEG file often has no time of its own. The
+		// slower one of the two rates is right, as in
+		// _NegotiateVideoOutputFormat().
+		double rate = fInputFormat.u.encoded_video.output.field_rate;
+		const AVRational codecRate = fCodecContext->framerate;
+		if (codecRate.num > 0 && codecRate.den > 0
+			&& (rate <= 0 || av_q2d(codecRate) < rate)) {
+			rate = av_q2d(codecRate);
+		}
+		time = fFrame > 0 ? fHeader.start_time : 0;
+		if (fFrame > 0 && rate > 0)
+			time += (bigtime_t)(1000000 / rate);
+	}
+	fHeader.start_time = time;
+// SPDX-SnippetEnd
 	fHeader.size_used = av_image_get_buffer_size(
 		colorspace_to_pixfmt(fOutputColorSpace), fRawDecodedPicture->width,
 		fRawDecodedPicture->height, 1);

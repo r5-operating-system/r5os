@@ -17,6 +17,11 @@
 
 #include "MediaDebug.h"
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+#include "EncoderPlugin.h"
+// SPDX-SnippetEnd
 #include "MediaExtractor.h"
 #include "MediaStreamer.h"
 #include "MediaWriter.h"
@@ -376,7 +381,23 @@ BMediaFile::CloseFile()
 	if (fWriter == NULL)
 		return B_NO_INIT;
 
-	return fWriter->Close();
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// The encoders still hold the last sound and pictures.
+	status_t flushStatus = B_OK;
+	for (int32 i = 0; i < fTrackNum; i++) {
+		BMediaTrack* track = fTrackList[i];
+		if (track == NULL || track->fEncoder == NULL)
+			continue;
+		status_t status = track->fEncoder->Flush();
+		if (flushStatus == B_OK)
+			flushStatus = status;
+	}
+
+	status_t status = fWriter->Close();
+	return status != B_OK ? status : flushStatus;
+// SPDX-SnippetEnd
 }
 
 // This is for controlling file format parameters

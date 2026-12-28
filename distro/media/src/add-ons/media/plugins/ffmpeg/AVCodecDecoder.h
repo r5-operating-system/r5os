@@ -73,6 +73,14 @@ private:
 
 			status_t	_NegotiateVideoOutputFormat(media_format* inOutFormat);
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			void		_RepeatOutputFormat(media_format* inOutFormat);
+			bool		_ReceiveHeldFrame(AVFrame* frame);
+			status_t	_FlushOneAudioFrameFromDecoderBuffer();
+// SPDX-SnippetEnd
+
 			status_t	_DecodeAudio(void* outBuffer, int64* outFrameCount,
 							media_header* mediaHeader,
 							media_decode_info* info);
@@ -112,6 +120,12 @@ private:
 									// decoded audio / video frame
 
 			media_format		fInputFormat;
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			media_format		fOutputFormat;
+									// what the program was told
+// SPDX-SnippetEnd
 
 			int64				fFrame;
 			bool				fIsAudio;
