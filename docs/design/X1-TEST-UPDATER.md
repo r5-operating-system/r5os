@@ -76,7 +76,7 @@ What follows from that choice:
 
 ## 3. What travels and how it is applied
 
-**The list** (`channel.json` plus `channel.sig`): build number, a build id (unique per test build, because test builds share a version string), and for each R5 package its file name, size and sha256, plus whether the EFI loader changed. For the product the same list also names the What's new lines of the release (`docs/design/INSTALL-UPDATE.md`, "Shown per change"). The Haiku repository files (`repo`, `repo.info`) can be published next to it later; the service installs the exact set in the list and does not ask the solver, because every change in an update is installed together (`INSTALL-UPDATE.md`, "Choosing changes") and test builds keep the same version (`haiku-r1~beta6_r5_2026.1_dev-1`).
+**The list** (`channel.json` plus `channel.sig`): build number, a build id (unique per test build, because test builds share a version string), and for each R5 package its file name, size and sha256, plus whether the EFI loader changed. For the product the same list also names the What's new lines of the release (`docs/design/INSTALL-UPDATE.md`, "Shown per change"). The Haiku repository files (`repo`, `repo.info`) can be published next to it later; the service installs the set in the list, with the packages it requires (28 Dec 2026, `docs/LIBR5.md`), and does not ask the solver, because every change in an update is installed together (`INSTALL-UPDATE.md`, "Choosing changes") and test builds keep the same version (`haiku-r1~beta6_r5_2026.1_dev-1`).
 
 **On the X1, every 30 seconds while the test channel is on:**
 

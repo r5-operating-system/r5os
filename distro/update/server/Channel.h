@@ -12,6 +12,7 @@
 
 #include <ObjectList.h>
 #include <String.h>
+#include <StringList.h>
 #include <SupportDefs.h>
 
 
@@ -49,6 +50,12 @@ struct ChannelPackage {
 			BString				file;
 			off_t				size;
 			uint8				sha256[kSHA256Size];
+			int32				since;
+				// the first channel build that has this package; 0 when
+				// the list does not say
+			BStringList			provides;
+			BStringList			requires_;
+				// the lines of the package's own info
 };
 
 
@@ -67,6 +74,9 @@ struct ChannelList {
 			uint8				loaderSha256[kSHA256Size];
 				// the EFI loader haiku_loader.efi of this build (step 3);
 				// absent in lists from before 8 Dec 2026
+			bool				hasRequirements;
+				// every package says what it provides and requires; not in
+				// lists from before 28 Dec 2026
 			BObjectList<ChannelPackage, true> packages;
 };
 
