@@ -559,11 +559,72 @@ r5_ring_of(int fd, uint32_t ipType)
 }
 
 
+/* The row of the ring that decodes video, when it takes jobs now. NULL: there
+ * is no such ring, or its engine is off. RADV then offers no video. */
+static const r5_gpu_ring *
+r5_video_ring(const r5_gpu_engine_table *engines)
+{
+	uint32_t i;
+	for (i = 0; i < engines->ring_count; i++) {
+		if (engines->ring[i].engine == R5_GPU_ENGINE_VIDEO_DEC
+			&& (engines->ring[i].flags & R5_GPU_RING_USABLE) != 0)
+			return &engines->ring[i];
+	}
+	return NULL;
+}
+
+
+/* VIDEO_CAPS from the driver's table of formats. Linux has the same numbers
+ * per chip (soc15.c, codec_info_build()): the largest picture is the largest
+ * width times the largest height. */
+static void
+r5_video_caps(const r5_gpu_engine_table *engines,
+	struct drm_amdgpu_info_video_caps *caps)
+{
+	uint32_t i;
+	memset(caps, 0, sizeof(*caps));
+	if (r5_video_ring(engines) == NULL)
+		return;
+	for (i = 0; i < engines->format_count; i++) {
+		const r5_gpu_video_format *format = &engines->format[i];
+		struct drm_amdgpu_info_video_codec_info *codec;
+		if (format->engine != R5_GPU_ENGINE_VIDEO_DEC)
+			continue;
+		switch (format->codec) {
+			case R5_GPU_VIDEO_H264:
+				codec = &caps->codec_info[
+					AMDGPU_INFO_VIDEO_CAPS_CODEC_IDX_MPEG4_AVC];
+				break;
+			case R5_GPU_VIDEO_H265:
+				codec = &caps->codec_info[
+					AMDGPU_INFO_VIDEO_CAPS_CODEC_IDX_HEVC];
+				break;
+			case R5_GPU_VIDEO_VP9:
+				codec = &caps->codec_info[
+					AMDGPU_INFO_VIDEO_CAPS_CODEC_IDX_VP9];
+				break;
+			case R5_GPU_VIDEO_AV1:
+				codec = &caps->codec_info[
+					AMDGPU_INFO_VIDEO_CAPS_CODEC_IDX_AV1];
+				break;
+			default:
+				continue;
+		}
+		codec->valid = 1;
+		codec->max_width = format->max_width;
+		codec->max_height = format->max_height;
+		codec->max_pixels_per_frame = format->max_width * format->max_height;
+		codec->max_level = format->max_level;
+	}
+}
+
+
 static int
 r5_amdgpu_info(int fd, struct drm_amdgpu_info *query)
 {
 	r5_gpu_info info;
 	r5_gpu_amd_info amd;
+	r5_gpu_engine_table engines;
 	void *out;
 	int isStatic = (query->query == AMDGPU_INFO_DEV_INFO
 		|| query->query == AMDGPU_INFO_FW_VERSION
@@ -571,8 +632,14 @@ r5_amdgpu_info(int fd, struct drm_amdgpu_info *query)
 		|| query->query == AMDGPU_INFO_HW_IP_INFO);
 	memset(&info, 0, sizeof(info));
 	memset(&amd, 0, sizeof(amd));
+	memset(&engines, 0, sizeof(engines));
+	/* Whether the video engine runs can change, so not from the cache. */
+	if ((query->query == AMDGPU_INFO_HW_IP_COUNT
+			|| query->query == AMDGPU_INFO_HW_IP_INFO)
+		&& query->query_hw_ip.type == AMDGPU_HW_IP_VCN_DEC)
+		isStatic = 0;
 	if (isStatic ? r5_info_static(fd, &info, &amd) != 0
-			: r5_info(fd, &info, &amd) != 0)
+			: r5_info_all(fd, &info, &amd, &engines) != 0)
 		return -1;
 	if (query->query == AMDGPU_INFO_SENSOR || query->query == AMDGPU_INFO_VIDEO_CAPS)
 		R5_DETAIL("query %#x type %#x",
@@ -597,13 +664,27 @@ r5_amdgpu_info(int fd, struct drm_amdgpu_info *query)
 		uint32_t type = query->query_hw_ip.type;
 		if (type >= R5_AMDGPU_HW_IP_COUNT)
 			return r5_fail(EINVAL);
+		if (type == AMDGPU_HW_IP_VCN_DEC) {
+			/* The driver gives the version of the engine in its vendor
+			 * block, the table says whether there is a ring. */
+			const r5_gpu_ring *ring = r5_video_ring(&engines);
+			if (ring == NULL)
+				memset(&amd.hw_ip[type], 0, sizeof(amd.hw_ip[type]));
+			else {
+				amd.hw_ip[type].available_rings = 1;
+				amd.hw_ip[type].ib_start_alignment = ring->address_align;
+				amd.hw_ip[type].ib_size_alignment = ring->size_align;
+			}
+		}
 		return r5_copy_out(out, query->return_size, &amd.hw_ip[type],
 			sizeof(amd.hw_ip[type]));
 	}
 	if (query->query == AMDGPU_INFO_HW_IP_COUNT) {
 		uint32_t count = 0;
 		if (query->query_hw_ip.type == AMDGPU_HW_IP_GFX
-			|| query->query_hw_ip.type == AMDGPU_HW_IP_COMPUTE)
+			|| query->query_hw_ip.type == AMDGPU_HW_IP_COMPUTE
+			|| (query->query_hw_ip.type == AMDGPU_HW_IP_VCN_DEC
+				&& r5_video_ring(&engines) != NULL))
 			count = 1;
 		return r5_copy_out(out, query->return_size, &count, sizeof(count));
 	}
@@ -643,17 +724,22 @@ r5_amdgpu_info(int fd, struct drm_amdgpu_info *query)
 		uint32_t maxibs[AMDGPU_HW_IP_NUM];
 		memset(maxibs, 0, sizeof(maxibs));
 		maxibs[AMDGPU_HW_IP_GFX] = 8;
+		if (r5_video_ring(&engines) != NULL)
+			maxibs[AMDGPU_HW_IP_VCN_DEC] = 8;
 		return r5_copy_out(out, query->return_size, maxibs, sizeof(maxibs));
 	}
 	if (query->query == AMDGPU_INFO_VIDEO_CAPS) {
-		/* No video block. Linux returns a zeroed codec table for a
-		 * chip without that codec, for both decode and encode. */
+		/* Linux returns zeros for a codec that the chip does not have.
+		 * R5 has no encoder, so that table is all zeros. */
 		uint32_t type = query->video_cap.type;
 		struct drm_amdgpu_info_video_caps caps;
 		if (type != AMDGPU_INFO_VIDEO_CAPS_DECODE
 			&& type != AMDGPU_INFO_VIDEO_CAPS_ENCODE)
 			return r5_fail(EINVAL);
-		memset(&caps, 0, sizeof(caps));
+		if (type == AMDGPU_INFO_VIDEO_CAPS_DECODE)
+			r5_video_caps(&engines, &caps);
+		else
+			memset(&caps, 0, sizeof(caps));
 		return r5_copy_out(out, query->return_size, &caps, sizeof(caps));
 	}
 	if (query->query == AMDGPU_INFO_MEMORY) {
