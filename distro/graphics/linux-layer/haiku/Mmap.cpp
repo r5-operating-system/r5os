@@ -22,6 +22,7 @@
 #include <arch/vm.h>
 #include <lock.h>
 #include <r5_oom.h>
+#include <thread.h>
 #include <util/AutoLock.h>
 #include <vm/VMAddressSpace.h>
 #include <vm/VMArea.h>
@@ -45,6 +46,9 @@ static const int kLinuxEINVAL = 22;
 // how many pages go in one round, on the stack
 static const unsigned long kBatch = 64;
 
+// how long a copy of the kernel tries when the heap refuses
+static const bigtime_t kMaxRefused = 10000000;
+
 
 /*!	One mapping of a file of the driver. It has no pages of its own. After a
 	fork, or when a program unmaps a part in the middle, more than one area
@@ -60,13 +64,20 @@ public:
 			struct Request {
 				BufferCache*	cache;
 				VMAddressSpace*	addressSpace;
+				page_num_t		page;
+					// the one that was touched
 				bool			unlocked;
+				bool			shown;
+					// that page is there now
+				bool			refused;
+					// the kernel's heap had nothing at once
 			};
 
 public:
 								BufferCache(page_num_t pageCount, uint32 rights);
 
 			status_t			Init();
+			status_t			InitPages();
 			int					Open(void* file, unsigned long long offset,
 									int write);
 			void				ReleaseUser();
@@ -76,7 +87,7 @@ public:
 	virtual	void				AcquireStoreRef();
 	virtual	void				ReleaseStoreRef();
 
-			int					Insert(const Request& request, page_num_t page,
+			int					Insert(Request& request, page_num_t page,
 									const unsigned long* frames,
 									unsigned long count, uint32 type);
 			void				Unmap(page_num_t page, page_num_t count);
@@ -180,10 +191,25 @@ BufferCache::Init()
 	if (status != B_OK)
 		return status;
 	virtual_end = static_cast<off_t>(fPageCount) * B_PAGE_SIZE;
+	return B_OK;
+}
 
-	// Not when the first page needs it: a fault holds locks then.
-	fHeld = static_cast<phys_addr_t*>(calloc(fPageCount, sizeof(phys_addr_t)));
-	return fHeld != NULL ? B_OK : B_NO_MEMORY;
+
+/*!	Called when the driver agreed, because the size comes from a program. And not
+	as late as when the first page needs it: a fault holds locks then.
+*/
+status_t
+BufferCache::InitPages()
+{
+	phys_addr_t* held = static_cast<phys_addr_t*>(
+		calloc(fPageCount, sizeof(phys_addr_t)));
+	if (held == NULL)
+		return B_NO_MEMORY;
+
+	// The driver can call Unmap() already.
+	MutexLocker pagesLocker(fPagesLock);
+	fHeld = held;
+	return B_OK;
 }
 
 
@@ -284,11 +310,43 @@ BufferCache::Fault(VMAddressSpace* addressSpace, off_t offset)
 	atomic_add(&fUsers, 1);
 	Unlock();
 
-	Request request = { this, addressSpace, false };
+	Request request = { this, addressSpace, page };
 	int error = lx_mmap_fault(fArea, page, &request);
 
+	// The heap does not wait inside the driver, so it can refuse while there is
+	// memory enough. B_NO_MEMORY would make the kernel close a program.
+	const bigtime_t deadline = system_time() + kMaxRefused;
 	status_t status = B_OK;
-	if (error == -kLinuxEAGAIN || error == -kLinuxEINTR) {
+	bool refused = request.refused && !request.shown;
+	while (refused) {
+		if (!request.unlocked)
+			addressSpace->ReadUnlock();
+		if (!lx_haiku_signal_pending(1)) {
+			lx_haiku_pages_wait(kBatch);
+			snooze(10000);
+		}
+		addressSpace->ReadLock();
+		request.unlocked = false;
+
+		// A program touches the page again by itself. When the kernel copies,
+		// nobody would count how often.
+		if (lx_haiku_signal_pending(1))
+			status = B_INTERRUPTED;
+		else if (thread_get_current_thread()->fault_handler != NULL) {
+			if (system_time() < deadline) {
+				request = { this, addressSpace, page };
+				error = lx_mmap_fault(fArea, page, &request);
+				refused = request.refused && !request.shown;
+				continue;
+			}
+			status = B_NO_MEMORY;
+		}
+		break;
+	}
+
+	if (refused) {
+		// status says it
+	} else if (error == -kLinuxEAGAIN || error == -kLinuxEINTR) {
 		// A signal kept the driver from waiting. A program gets it after this;
 		// a call of the kernel that copies does not end before it has copied.
 		if (lx_haiku_signal_pending(1))
@@ -335,7 +393,7 @@ BufferCache::_Range(const VMArea* area, page_num_t page, page_num_t count,
 	buffer, so they stay the buffer's until this is done.
 */
 int
-BufferCache::Insert(const Request& request, page_num_t page,
+BufferCache::Insert(Request& request, page_num_t page,
 	const unsigned long* frames, unsigned long count, uint32 type)
 {
 	if (request.unlocked || page >= fPageCount || count > fPageCount - page)
@@ -344,8 +402,10 @@ BufferCache::Insert(const Request& request, page_num_t page,
 	MutexLocker pagesLocker(fPagesLock);
 	if (type != B_WRITE_BACK_MEMORY) {
 		int error = _HoldType(page, frames, count, type);
-		if (error != 0)
+		if (error != 0) {
+			request.refused = request.refused || error == -kLinuxENOMEM;
 			return error;
+		}
 	}
 
 	// The areas of the program do not change: its address space is locked.
@@ -410,6 +470,8 @@ BufferCache::Insert(const Request& request, page_num_t page,
 	map->Unlock();
 	Unlock();
 	vm_page_unreserve_pages(&tables);
+	if (request.page >= page && request.page - page < count)
+		request.shown = true;
 	return 0;
 }
 
@@ -569,6 +631,11 @@ lx_haiku_mmap(void* file, unsigned long long offset, unsigned long size,
 	if (error != 0) {
 		cache->ReleaseUser();
 		return error;
+	}
+	status = cache->InitPages();
+	if (status != B_OK) {
+		cache->ReleaseUser();
+		return linux_error(status);
 	}
 
 	virtual_address_restrictions restrictions = {};

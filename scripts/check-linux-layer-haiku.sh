@@ -184,6 +184,9 @@ WRAP=()
 for name in $(sed -n 's/^WRAPPED([^,]*, \([a-z_]*\),.*/\1/p' "$FROM/kernel.cpp"); do
 	WRAP+=("-Wl,--wrap=lx_haiku_$name")
 done
+for name in $(sed -n 's/^WRAPPED_KERNEL([^,]*, \([a-z_]*\),.*/\1/p' "$FROM/kernel.cpp"); do
+	WRAP+=("-Wl,--wrap=$name")
+done
 link linux_layer_test "${WRAP[@]}" "$OUT"/*.o "$OUT"/test/*.o
 cp "$OUT/linux_layer_test" "$TESTS/"
 echo "the tests for R5 are in $TESTS (${#WRAP[@]} calls counted)"

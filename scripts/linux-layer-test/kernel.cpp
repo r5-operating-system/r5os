@@ -28,7 +28,10 @@
 #include <kernel.h>
 #include <team.h>
 #include <thread.h>
+#include <arch/vm.h>
 #include <vm/VMAddressSpace.h>
+#include <vm/VMArea.h>
+#include <vm/VMCache.h>
 #include <vm/vm.h>
 
 #include <lx/haiku.h>
@@ -44,6 +47,12 @@ extern "C" {
 	extern "C" result __real_lx_haiku_##name arguments; \
 	extern "C" result __wrap_lx_haiku_##name arguments; \
 	result __wrap_lx_haiku_##name arguments
+
+// the same for a call of the kernel
+#define WRAPPED_KERNEL(result, name, arguments) \
+	extern "C" result __real_##name arguments; \
+	extern "C" result __wrap_##name arguments; \
+	result __wrap_##name arguments
 
 
 struct TeamCall {
@@ -63,6 +72,9 @@ static int32 sStarted;
 static int32 sFailed;
 static int32 sWarnings;
 static int32 sRefusals;
+static int32 sTypeRefusals;
+static int32 sFramesCome;
+static int64 sLargestBooks;
 static int64 sAllocations;
 static int64 sRegions;
 static int64 sFramesUsed;
@@ -105,6 +117,13 @@ void
 host_allow_frames(unsigned long count)
 {
 	atomic_set64(&sFramesAllowed, count > INT64_MAX ? INT64_MAX : count);
+}
+
+
+void
+host_frames_come(void)
+{
+	atomic_set(&sFramesCome, 1);
 }
 
 
@@ -224,6 +243,52 @@ int
 host_page_type(void* address)
 {
 	return type_of_page(reinterpret_cast<addr_t>(address));
+}
+
+
+int
+host_refuse_types(int count)
+{
+	return atomic_get_and_set(&sTypeRefusals, count);
+}
+
+
+unsigned long
+host_largest_books(void)
+{
+	return atomic_get_and_set64(&sLargestBooks, 0);
+}
+
+
+/*!	What the kernel does when the program touches it (r5_soft_fault()), but the
+	answer comes here. An answer of B_NO_MEMORY there makes the kernel ask for a
+	program to be closed.
+*/
+int
+host_fault(void* _address)
+{
+	const addr_t address = reinterpret_cast<addr_t>(_address);
+	VMAddressSpace* addressSpace = VMAddressSpace::GetCurrent();
+	addressSpace->ReadLock();
+	status_t status = B_BAD_ADDRESS;
+	VMArea* area = addressSpace->LookupArea(address);
+	if (area != NULL) {
+		VMCache* cache = vm_area_get_locked_cache(area);
+		status = cache->Fault(addressSpace,
+			address - area->Base() + area->cache_offset);
+		cache->ReleaseRefAndUnlock();
+	}
+	addressSpace->ReadUnlock();
+	addressSpace->Put();
+	return status;
+}
+
+
+int
+host_copy(void* address)
+{
+	uint32 word;
+	return user_memcpy(&word, address, sizeof(word)) == B_OK ? 0 : 1;
 }
 
 
@@ -368,6 +433,34 @@ WRAPPED(void*, pages_alloc, (unsigned long count,
 	if (page == NULL)
 		atomic_add64(&sFramesUsed, -pages);
 	return page;
+}
+
+
+WRAPPED(int, pages_wait, (unsigned long count))
+{
+	if (atomic_get_and_set(&sFramesCome, 0) != 0)
+		host_allow_frames(~0ul);
+	return __real_lx_haiku_pages_wait(count);
+}
+
+
+WRAPPED_KERNEL(status_t, arch_vm_direct_map_set_pages,
+	(const phys_addr_t* pages, uint32 count, uint32 type))
+{
+	if (type != B_WRITE_BACK_MEMORY && atomic_get(&sTypeRefusals) > 0) {
+		if (atomic_add(&sTypeRefusals, -1) > 0)
+			return B_NO_MEMORY;
+		atomic_add(&sTypeRefusals, 1);
+	}
+	return __real_arch_vm_direct_map_set_pages(pages, count, type);
+}
+
+
+/*!	In this add-on only the books of a mapping come from here. */
+WRAPPED_KERNEL(void*, calloc, (size_t count, size_t size))
+{
+	atomic_set64(&sLargestBooks, count * size);
+	return __real_calloc(count, size);
 }
 
 

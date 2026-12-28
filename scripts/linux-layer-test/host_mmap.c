@@ -13,6 +13,7 @@
 #include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include <lx/haiku.h>
 #include <r5_layer_haiku.h>
@@ -48,13 +49,16 @@ struct view {
 struct request {
 	struct buffer* buffer;
 	struct view* view;
-	bool unlocked;
+	unsigned long page;
+	bool unlocked, shown, refused;
 };
 
 static struct view sViews[VIEWS];
 /* the program's address space: to read is to use it, to write to change it */
 static pthread_rwlock_t sSpace = PTHREAD_RWLOCK_INITIALIZER;
 static pthread_mutex_t sTypesLock = PTHREAD_MUTEX_INITIALIZER;
+static int sTypesRefused;
+static unsigned long sLargestBooks;
 static struct { int type, count; } sTypes[FRAMES];
 static struct { char* address; unsigned long size; int stop, wrong;
 	lx_thread_id threads[CROWD]; int next; } sCrowd;
@@ -71,6 +75,10 @@ lx_haiku_frames_type(const unsigned long long* physical, unsigned long count,
 	int error = 0;
 
 	pthread_mutex_lock(&sTypesLock);
+	if (type != LX_HAIKU_MAP_WB && sTypesRefused > 0) {
+		sTypesRefused--;
+		error = -ENOMEM;
+	}
 	for (i = 0; i < count && type != LX_HAIKU_MAP_WB; i++) {
 		unsigned long frame = physical[i] / PAGE % FRAMES;
 
@@ -88,6 +96,26 @@ lx_haiku_frames_type(const unsigned long long* physical, unsigned long count,
 	}
 	pthread_mutex_unlock(&sTypesLock);
 	return error;
+}
+
+
+int
+host_refuse_types(int count)
+{
+	int left;
+
+	pthread_mutex_lock(&sTypesLock);
+	left = sTypesRefused;
+	sTypesRefused = count;
+	pthread_mutex_unlock(&sTypesLock);
+	return left;
+}
+
+
+unsigned long
+host_largest_books(void)
+{
+	return __atomic_exchange_n(&sLargestBooks, 0, __ATOMIC_SEQ_CST);
 }
 
 
@@ -128,13 +156,12 @@ lx_haiku_mmap(void* file, unsigned long long offset, unsigned long size,
 	struct view* view = NULL;
 	int error, i;
 
-	if (size == 0 || size % PAGE != 0 || size > VIEW_SIZE)
+	if (size == 0 || size % PAGE != 0)
 		return -EINVAL;
 	buffer = calloc(1, sizeof(*buffer));
 	buffer->count = size / PAGE;
 	buffer->write = write;
 	buffer->users = 1;
-	buffer->held = calloc(buffer->count, sizeof(unsigned long));
 	pthread_mutex_init(&buffer->lock, NULL);
 	error = lx_mmap(file, offset, size, write, buffer, &buffer->area);
 	if (error != 0) {
@@ -142,6 +169,12 @@ lx_haiku_mmap(void* file, unsigned long long offset, unsigned long size,
 		buffer_release(buffer);
 		return error;
 	}
+	if (size > VIEW_SIZE)
+		host_fail("the driver shows more than there is room for");
+	sLargestBooks = buffer->count * sizeof(unsigned long);
+	pthread_mutex_lock(&buffer->lock);
+	buffer->held = calloc(buffer->count, sizeof(unsigned long));
+	pthread_mutex_unlock(&buffer->lock);
 
 	pthread_rwlock_wrlock(&sSpace);
 	for (i = 0; i < VIEWS && view == NULL; i++) {
@@ -184,11 +217,15 @@ lx_haiku_fault_insert(void* fault, unsigned long page,
 				: lx_haiku_frames_type(&physical, 1, type);
 			if (error == 0)
 				buffer->held[page + i] = frames[i];
+			if (error == -ENOMEM)
+				request->refused = true;
 		}
 		if (error == 0 && request->view->frames[page + i] == 0) {
 			request->view->frames[page + i] = frames[i];
 			request->view->types[page + i] = type;
 		}
+		if (error == 0 && page + i == request->page)
+			request->shown = true;
 	}
 	pthread_mutex_unlock(&buffer->lock);
 	return error;
@@ -211,7 +248,9 @@ lx_haiku_buffer_unmap(void* _buffer, unsigned long page, unsigned long count)
 	int view;
 
 	pthread_mutex_lock(&buffer->lock);
-	for (i = page; i < page + count && i < buffer->count; i++) {
+	/* without books no program saw it, and the size may be anything */
+	for (i = page; buffer->held != NULL && i < page + count
+			&& i < buffer->count; i++) {
 		for (view = 0; view < VIEWS; view++) {
 			if (__atomic_load_n(&sViews[view].buffer, __ATOMIC_ACQUIRE)
 					== buffer) {
@@ -311,6 +350,7 @@ use_word(char* address, unsigned int* value, bool write)
 		}
 		request.buffer = view->buffer;
 		request.view = view;
+		request.page = page;
 		pthread_mutex_lock(&request.buffer->lock);
 		frame = view->frames[page];
 		if (frame != 0 && frame != ~0ul) {
@@ -333,9 +373,39 @@ use_word(char* address, unsigned int* value, bool write)
 		buffer_release(request.buffer);
 		if (!request.unlocked)
 			pthread_rwlock_unlock(&sSpace);
-		if (error != 0 && error != -EAGAIN)
+		if (request.refused && !request.shown)
+			usleep(1000);
+		else if (error != 0 && error != -EAGAIN)
 			return false;
 	}
+}
+
+
+int
+host_copy(void* address)
+{
+	unsigned int value;
+
+	return use_word(address, &value, false) ? 0 : 1;
+}
+
+
+int
+host_fault(void* address)
+{
+	struct request request = { 0 };
+	int error;
+
+	pthread_rwlock_rdlock(&sSpace);
+	request.view = view_at((unsigned long)address);
+	request.buffer = request.view->buffer;
+	request.page = ((unsigned long)address - VIEWS_BASE) % VIEW_SIZE / PAGE;
+	__atomic_add_fetch(&request.buffer->users, 1, __ATOMIC_ACQ_REL);
+	error = lx_mmap_fault(request.buffer->area, request.page, &request);
+	buffer_release(request.buffer);
+	if (!request.unlocked)
+		pthread_rwlock_unlock(&sSpace);
+	return request.refused && !request.shown ? 0 : error;
 }
 
 

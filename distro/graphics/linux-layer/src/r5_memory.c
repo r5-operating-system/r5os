@@ -367,18 +367,24 @@ lx_alloc_run(gfp_t flags, unsigned int order)
 	unsigned long long physical;
 	unsigned long count = 1ul << order;
 	bool again = gfpflags_allow_blocking(flags) && (flags & __GFP_NORETRY) == 0;
+	/* nobody waits for memory while giving some back */
+	bool wait = again && (current->flags & PF_MEMALLOC) == 0;
 
 	while (lx_haiku_pages_alloc(count,
 			(flags & __GFP_DMA32) != 0 ? 1ull << 32 : 0,
 			(flags & __GFP_ZERO) != 0, &physical) == NULL) {
 		bool freed = again && shrink(flags, 0);
 
-		if ((flags & __GFP_NOFAIL) != 0)
+		if ((flags & __GFP_NOFAIL) != 0) {
 			msleep(1);
-		else if (!freed)
+			continue;
+		}
+		again = false;
+		if (freed)
+			continue;
+		if (!wait || !lx_haiku_pages_wait(count))
 			return NULL;
-		else
-			again = false;
+		wait = false;
 	}
 	if (back_frames(PHYS_PFN(physical), count) != 0) {
 		lx_haiku_frames_free(PHYS_PFN(physical), count);

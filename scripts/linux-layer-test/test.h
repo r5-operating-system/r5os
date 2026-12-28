@@ -18,6 +18,8 @@ _Bool host_signal(int thread);
 long host_allocations(void);
 unsigned long host_frames_used(void);
 void host_allow_frames(unsigned long count);
+/* who waits for frames gets them */
+void host_frames_come(void);
 void host_low_memory(int level);
 /* so many requests for memory that may not wait fail */
 void host_refuse_memory(int count);
@@ -60,6 +62,15 @@ long host_program(int what, void* address, unsigned long size,
    there */
 int host_page_type(void* address);
 _Bool host_frame_has_type(unsigned long frame);
+/* so many times there is no memory to give frames a type; the answer is how many
+   were left of the last time */
+int host_refuse_types(int count);
+/* touches the page once, as the program would: 0 when it may go on */
+int host_fault(void* address);
+/* the kernel reads a word of the program there: 0 when it could */
+int host_copy(void* address);
+/* the largest that a mapping asked for its books since the last call */
+unsigned long host_largest_books(void);
 
 /* host_card.c */
 void host_card_plug(void);

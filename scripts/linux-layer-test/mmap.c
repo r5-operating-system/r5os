@@ -27,6 +27,7 @@ struct buffer {
 	struct page* pages[PAGES];
 	pgprot_t type;
 	bool all;			/* shows all at once */
+	bool scarce;		/* it may fail for lack of memory */
 	bool pool;			/* its pages have the type all the time */
 	vm_fault_t answer;		/* gives only this, when not 0 */
 	atomic_t opened, closed, faults, retries;
@@ -98,6 +99,8 @@ show_all(struct buffer* buffer, struct vm_fault* fault)
 		area->vm_end - area->vm_start,
 		pgprot_val(buffer->type) == 1 ? show_page_combined : show_page, &next);
 
+	if (error == -ENOMEM && buffer->scarce)
+		return VM_FAULT_OOM;
 	CHECK(error == 0);
 	return error == 0 ? VM_FAULT_NOPAGE : VM_FAULT_SIGBUS;
 }
@@ -133,6 +136,8 @@ buffer_fault(struct vm_fault* fault)
 	for (i = 0; i < PREFAULT && !buffer->all && address < area->vm_end; i++) {
 		result = vmf_insert_pfn_prot(area, address,
 			page_to_pfn(buffer->pages[page + i]), buffer->type);
+		if (result == VM_FAULT_OOM && buffer->scarce)
+			break;
 		CHECK(result == VM_FAULT_NOPAGE);
 		address += PAGE_SIZE;
 	}
@@ -360,6 +365,11 @@ test_refusals(struct inode* inode)
 
 	CHECK(lx_haiku_mmap(buffer->file, start + PAGE_SIZE, size, 1, &address,
 		&area) == -EINVAL);
+	/* far more than there is; nothing is made for that size */
+	host_largest_books();
+	CHECK(lx_haiku_mmap(buffer->file, start, 1ul << 40, 1, &address, &area)
+		== -EINVAL);
+	CHECK(host_largest_books() < PAGE_SIZE);
 	CHECK(lx_haiku_mmap(buffer->file, start + 1, size, 1, &address, &area)
 		== -EINVAL);
 	CHECK(lx_haiku_mmap(buffer->file, start, 0, 1, &address, &area)
@@ -422,6 +432,43 @@ test_rights(struct inode* inode, pgprot_t type, bool all)
 		for (i = 0; i < PAGES; i++)
 			CHECK(host_page_type(address + i * PAGE_SIZE) == expected);
 	}
+	CHECK(host_program(PROGRAM_DELETE, address, size, 0) == 0);
+	buffer_free(buffer);
+}
+
+
+/* The kernel has no memory at once for what it keeps about a page. That is no
+   reason to stop the program, or to close another one. */
+static void
+test_scarce(struct inode* inode, bool all)
+{
+	struct buffer* buffer = buffer_create(inode, 0,
+		pgprot_writecombine(PAGE_KERNEL), all, false);
+	const size_t size = PAGES * PAGE_SIZE;
+	char* address = show(buffer, 0, PAGES, true);
+
+	buffer->scarce = true;
+	host_refuse_types(3);
+	CHECK(host_fault(address) == 0);
+	CHECK(host_page_type(address) == -1);
+	CHECK(host_program(PROGRAM_WRITE, address, 4, 0) == 0);
+	CHECK(host_refuse_types(0) == 0);
+	CHECK(host_program(PROGRAM_FILL, address, size, 5) == 0);
+	CHECK(wrong_words(buffer, 0, PAGES, 5) == 0);
+
+	/* the same when the kernel copies from it */
+	host_refuse_types(3);
+	CHECK(host_copy(address) == 0);
+	CHECK(host_refuse_types(0) == 0);
+	CHECK(host_program(PROGRAM_CHECK, address, size, 5) == 0);
+
+	/* the driver itself has none: that is said */
+	CHECK(wrong_words(buffer, 0, PAGES, 5) == 0);
+	buffer->answer = VM_FAULT_OOM;
+	CHECK(host_fault(address) != 0);
+	buffer->answer = 0;
+	CHECK(host_fault(address) == 0);
+	CHECK(host_page_type(address) == LX_HAIKU_MAP_WC);
 	CHECK(host_program(PROGRAM_DELETE, address, size, 0) == 0);
 	buffer_free(buffer);
 }
@@ -557,6 +604,8 @@ test_mmap(void)
 	test_rights(inode, combined, false);
 	test_rights(inode, combined, true);
 	test_rights(inode, uncached, false);
+	test_scarce(inode, false);
+	test_scarce(inode, true);
 	test_ends(inode, combined, false);
 	test_ends(inode, combined, true);
 	test_habits(inode, PAGE_KERNEL);
@@ -573,5 +622,5 @@ test_mmap(void)
 	CHECK(atomic_read(&left->closed) == 1);
 	buffer_free(left);
 	iput(inode);
-	CHECK(atomic_read(&sReleased) == 14 + 6 + 2);
+	CHECK(atomic_read(&sReleased) == 14 + 6 + 2 + 2);
 }

@@ -57,6 +57,7 @@ static void (*sExitHook)(void*);
 static long sAllocations;
 static int sWarnings;
 static int sRefusals;
+static bool sFramesCome;
 
 
 static void
@@ -756,6 +757,23 @@ void*
 lx_haiku_physical_map(void)
 {
 	return sRamBase - FIRST_FRAME * PAGE;
+}
+
+
+void
+host_frames_come(void)
+{
+	__atomic_store_n(&sFramesCome, true, __ATOMIC_SEQ_CST);
+}
+
+
+int
+lx_haiku_pages_wait(unsigned long count)
+{
+	if (!__atomic_exchange_n(&sFramesCome, false, __ATOMIC_SEQ_CST))
+		return 0;
+	host_allow_frames(~0ul);
+	return 1;
 }
 
 

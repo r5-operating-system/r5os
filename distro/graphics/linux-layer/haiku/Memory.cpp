@@ -18,6 +18,7 @@
 #include <arch_kernel.h>
 #include <debug.h>
 #include <lock.h>
+#include <low_resource_manager.h>
 #include <util/AutoLock.h>
 #include <util/iovec_support.h>
 #include <vm/VMAddressSpace.h>
@@ -145,6 +146,29 @@ lx_haiku_pages_alloc(unsigned long count, unsigned long long maxAddress,
 		DEBUG_PAGE_ACCESS_END(&page[i]);
 	*_physical = static_cast<uint64>(page->physical_page_number) * B_PAGE_SIZE;
 	return page;
+}
+
+
+/*!	Few free pages are nothing special while a program copies a large file: the
+	page daemon takes them back from the file cache. It looks at least once a
+	second.
+*/
+int
+lx_haiku_pages_wait(unsigned long count)
+{
+	if (count == 0 || count > vm_page_num_pages())
+		return 0;
+
+	const bigtime_t deadline = system_time() + 2000000;
+	vm_page_reservation reservation;
+	while (!vm_page_try_reserve_pages(&reservation, count, VM_PRIORITY_USER)) {
+		if (system_time() >= deadline)
+			return 0;
+		low_resource(B_KERNEL_RESOURCE_PAGES, count, B_RELATIVE_TIMEOUT, 50000);
+		snooze(5000);
+	}
+	vm_page_unreserve_pages(&reservation);
+	return 1;
 }
 
 

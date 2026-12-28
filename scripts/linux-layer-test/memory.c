@@ -267,6 +267,16 @@ test_shrinking(void)
 	CHECK(page != NULL && sKeptCount == 0);
 	__free_page(page);
 
+	/* nothing to give back, but others do */
+	host_allow_frames(host_frames_used());
+	host_frames_come();
+	CHECK(alloc_page(GFP_NOWAIT) == NULL);
+	CHECK(alloc_page(GFP_KERNEL | __GFP_NORETRY) == NULL);
+	page = alloc_page(GFP_KERNEL);
+	CHECK(page != NULL);
+	if (page != NULL)
+		__free_page(page);
+
 	host_allow_frames(~0ul);
 
 	/* small memory asks the drivers as well, unless its caller cannot wait */
