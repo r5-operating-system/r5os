@@ -2905,11 +2905,9 @@ CheckVisitor::_ReplaceChangedEntries(index_check* check)
 		Inode* inode;
 		status_t status = vnode.Get(&inode);
 		if (status == B_OK) {
-			if (inode->IsDeleted()) {
-				// Its entries go when the last user closes it.
-				continue;
-			}
-			status = _IndexKeyOf(check, inode, key, &keyLength);
+			// Inode::Free() only takes out the value that a deleted node has now.
+			status = inode->IsDeleted() ? B_ENTRY_NOT_FOUND
+				: _IndexKeyOf(check, inode, key, &keyLength);
 		} else if (r5_node_is_gone(status))
 			status = B_ENTRY_NOT_FOUND;
 		const bool hasValue = status == B_OK;
@@ -2919,12 +2917,13 @@ CheckVisitor::_ReplaceChangedEntries(index_check* check)
 				indexInode->WriteLockInTransaction(transaction);
 				status = indexInode->Tree()->Remove(transaction, entry.key,
 					entry.length, id);
+				if (status == B_ENTRY_NOT_FOUND) {
+					// The old entry is gone already.
+					status = B_OK;
+				}
 				if (status == B_OK && hasValue && !isIndexed) {
 					status = indexInode->Tree()->Insert(transaction, key,
 						keyLength, id);
-				} else if (status == B_ENTRY_NOT_FOUND) {
-					// The old entry is gone already.
-					status = B_OK;
 				}
 			} else
 				status = B_NO_MEMORY;
