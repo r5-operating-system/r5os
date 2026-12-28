@@ -12,6 +12,94 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-28 - BFS - a search and a removed file no longer hide an error
+
+Fixes part of [#6262](https://github.com/r5-operating-system/r5os/issues/6262).
+
+**Problem.** Some errors of a disk block that could not be read, or of too little memory, were taken for the end of a list.
+
+- `Inode::IsEmpty()` took a folder that could not be read for an empty one. `rmdir()` then removed it, and the files in it were lost.
+- `rmdir()` and `unlink()` removed the entry of a file or folder when a block of it could not be read. A folder was lost with all files in it.
+- A search stopped without an error in the middle of files with the same value, and gave a part of them.
+- When the attributes of a removed file could not be read, its inode was freed, and an index could still name it. After that a search could find another file that got the same number.
+- `resizefs` could change a part of an index and say that all was well.
+
+**Change.**
+
+- A folder is empty only when its tree was read to the end.
+- `TreeIterator::Traverse()` returns the real error when a part of a list of equal values cannot be read, and then goes on with the next value. A query notes the error, gives what it can find, and returns the error at the end. It passes at most 64 damaged lists, because the leaves of a damaged index can run in a circle. `Goto()` returns the real error as well.
+- `rmdir()` and `unlink()` return the real error when they cannot read the folder or the file, and it stays.
+- BFS knows every error of a disk driver as a read error. Before, a USB disk that answered too late (`B_TIMED_OUT`) looked like a damaged file or folder, and the entry of it could be removed.
+- `Inode::Free()` stops when an attribute cannot be read or removed. The removed file keeps its blocks and its number until `checkfs` frees them, as it did already with too little memory.
+- `AttributeIterator::GetNext()` and `ResizeVisitor::_UpdateIndexReferences()` return errors instead of "no more entries". `Index::SetTo()` returns `B_BUSY` when an index is there but cannot be opened, because the volume is being unmounted by force. It said before that there was no such index, and a value could stay in it.
+- `Volume::MarkDamagedIndices()` no longer allocates memory while it holds its lock.
+
+**Limits.**
+
+- One read error still marks an index as damaged until `checkfs` runs. That is on purpose: BFS cannot tell a passing read error from a damaged disk.
+- When the inode of a folder or the start of its list of files is damaged, and not only unreadable, `rmdir()` still removes the folder. The files in it cannot be reached then, and their blocks stay in use until `checkfs` runs.
+- A file on a block that can never be read again can no longer be removed, nor can the folders above it.
+
+**Tested** on the host with the BFS code in `bfs_shell`, with blocks of 2048 bytes: files with the same value, a file that is removed while each block in turn cannot be read or gets no memory, and `rmdir` of a folder while each of its blocks cannot be read, with the error of a bad block and with that of a slow USB disk. All BFS host tests pass. In QEMU R5 starts from BFS, 300 files are made and removed again, a folder with files in it is refused by `rmdir`, and `checkfs` finds nothing. A forced unmount and an index that runs in a circle were not tested.
+
+## 2026-12-28 - Host tests - the file system tests run side by side
+
+**Problem ([#6258](https://github.com/r5-operating-system/r5os/issues/6258)).** `scripts/quality/host-tests.py` ran the BFS and ext2 tests one after another, about 20 minutes on a computer with 12 threads.
+
+**Change.**
+
+- The BFS tests are a list of parts now (`bfs_parts()`). Each part runs in a process of its own, with a folder and a volume of its own, one per processor. Its output is printed in one piece. The folder of a part that failed stays in `generated/quality/bfs/parts`, and the report names it.
+- The ext2 cases run in processes instead of threads, because the checksums in Python made the threads wait for each other. The table for those checksums is made once.
+- `--part WORD` runs only the BFS tests with that word in their name.
+
+**Tested** with 10 processes on 12 threads: BFS and ext2 together took 8 and a half minutes, while other work ran on the same computer. The list of passed tests has every test that the old script passed. One BFS part alone takes 22 seconds, building included.
+
+## 2026-12-27 - Input - closing a device ends every wait, and loses no key
+
+**Problem ([#6238](https://github.com/r5-operating-system/r5os/issues/6238), [#6237](https://github.com/r5-operating-system/r5os/issues/6237)).** A program can wait for a report from an input device in one thread, and close the device in another. With a touch screen or touchpad on I2C, and with the mouse of Hyper-V, nothing woke the thread that waited. It stayed until the next touch or movement. On I2C one thread watches the interrupt line for all programs that use the device. When that thread was interrupted, for instance because its program was stopped, the others were not told and waited for nobody.
+
+With a Bluetooth keyboard it was the other way round. Each close put "canceled" over the last report, also when another program had just been told about that report. Its key was then lost.
+
+**What changed.** `bluetooth_hid`, `i2c_hid` and `hyperv/hid` do what `usb_hid` does since #6230. A close first marks the handle, and wakes the readers only when a thread uses that handle. The last report stays as it is. `MaybeScheduleTransfer()` gets the value that `HIDReport::WaitForReport()` looks at, so the thread at the interrupt line of `i2c_hid` sees the close as well. When it leaves, also after a report that could not be read, it wakes the others and one of them takes over.
+
+A report could also be lost without a close. While a key is held, the driver stops waiting at each repeat, and what came in before the next wait went to nobody. When that report said that the key was let go, the key went on repeating until the next one. The same could happen when a keyboard and a mouse share one input. Keyboards, mice, game controllers and tablets now keep the last 32 reports, as touch screens did already (`HIDReport::KeepReports()`), and at most 64 KB. When two handlers read the same report nothing is kept, because one would take it from the other. Two programs that read the same mouse directly now share its reports; `input_server` is the only one that does so in R5.
+
+**Tested.** On the host, with sanitizers: `scripts/test-touch-hid.cpp` now also has a keyboard and a mouse on one input, with reports that come in while nobody reads. The four drivers compile. In QEMU a USB keyboard, mouse and tablet work: 73 letters typed in a second and a half all arrive in order, a key that is held repeats and stops when it is let go, and a window can be dragged. **Not tested:** I2C, Bluetooth and Hyper-V devices; QEMU has none of them.
+
+## 2026-12-28 - Wi-Fi - the driver for MT7601U adapters cleans up after itself
+
+**Problem ([#6236](https://github.com/r5-operating-system/r5os/issues/6236)).** `if_mtw.c`, the driver for USB Wi-Fi adapters with a MediaTek MT7601U, did not free its USB transfers when the adapter was unplugged. Reading the rest of its start and stop showed more:
+
+- When the driver could not start the chip, it returned with its lock held and freed nothing. When it could not set up its transfers, it unlocked a lock that it did not hold.
+- `mtw_parent()` could return with the lock held, and the next user of the driver then waited forever. That happened when the interface already ran, for example when a program turned promiscuous mode on. That mode was also never set, because the same condition stood there twice.
+- Packets that waited to be sent were only freed when the interface was still up.
+
+**Change.** The driver now does what `if_run.c`, its older relative, does in the same places: `usbd_transfer_unsetup()` at detach, one way out of a failed start, and an unlock on every way out of `mtw_parent()`. The file is now in `distro/kernel`.
+
+**Tested:** it compiles. Not tested with an adapter: there is none here.
+
+## 2026-12-27 - ramfs - a write into shared memory is no longer lost
+
+**Problem ([#6273](https://github.com/r5-operating-system/r5os/issues/6273)).** ramfs keeps the shared memory of programs. When a program wrote to a part of a file that had no memory yet, while another thread read the same part through a mapping, the write could disappear without an error. The write filled a page of its own and put it in the cache afterwards. In the meantime the page fault of the other thread had put an empty page at that place. The second page was refused without a message, so the data was gone and the page was never given back.
+
+**What changed.** `cache_get_pages()` puts a new page in the cache before it is filled, marked busy. A page fault then waits for the data. `cache_put_pages()` only has to take the mark off. After a write that failed halfway the new pages stay, and are zero where nothing was written, as an empty part is. The RAM disk uses the same two functions and is repaired with it.
+
+**Tested.** In QEMU. A test writes 256 KB to a new file while a second thread reads the same pages through a mapping, 3000 times. The version before this change lost data in 2784 of them, the new version in none. A write from a mapping of the same new pages, and one with a buffer of which half does not exist, do what they should. All parts of the ramfs test of the entry below still pass. On a RAM disk: raw writes across pages, BFS with four writers at a time, `fstrim`, and a flush to its file. After that the RAM disk was made again from the file, and all files were the same.
+
+## 2026-12-27 - DVD - attributes that are open, removed or moved stay safe
+
+**Problem ([#6260](https://github.com/r5-operating-system/r5os/issues/6260)).** When R5 runs from a DVD, a layer in the kernel (`attribute_overlay`) keeps the attributes of files. An attribute that was open and then removed was used after its memory had been given back. The same happened to an attribute that moved to another file. There was no lock, so two programs could move the same buffer at the same time. There was no limit on the size, and a read behind the end gave an error.
+
+Reading the rest of the layer showed more. The entries of the attribute file on the disk were trusted, so a damaged disk could make the kernel read outside the buffer. The step from one entry to the next was one byte too short, compared with what `generate_attribute_stores` writes. So only the first attribute of each file on such a disk was right. After an error the layer could go on with half a list. A program that removed attributes while it listed them missed every second one, and a move that failed could lose the attribute.
+
+**What changed.** An attribute has a reference for the list and one for each program that has it open. One lock per volume protects the attributes; it is not held while the disk is read. `IsValid()` checks each entry before it is used. A move changes nothing until everything that can fail is done. An attribute can be 1 MB. A write past that gives `E2BIG`. An open list moves along when an entry before it goes away.
+
+The independent review found three older faults. A program that asked for a list of attributes with a very small buffer made the kernel write past that buffer. Each time the attributes of a file were read, three nodes stayed in memory. The size of the attribute file came from the disk and had no limit; it is 16 MB now.
+
+**Limits.** Only the layer for a DVD. Attributes that a program writes there are only in memory. They are gone after a restart, and earlier when the kernel lets go of a file that nobody uses.
+
+**Tested.** The host test has the entries of a disk, cut off at each length, the limit and reads at and behind the end. It passes with the address sanitizer. In QEMU with an ISO made for this, mounted as `iso9660:attribute_overlay`: the three attributes of a file are right, eight threads read 200 files at once, and six damaged attribute files give no attributes and take new ones. An open attribute can still be read and written after it was removed. A list with a buffer of 1 to 59 bytes stays inside it. Six threads that write, move and remove while four others list did 37,000 rounds without a wrong byte, and the disc can be unmounted afterwards. With `write_overlay` in between, attributes on the disc itself are not seen ([#6280](https://github.com/r5-operating-system/r5os/issues/6280)); that was so before. Not started from a DVD.
+
 ## 2026-12-27 - GPU: RADV can see a video decoder, and r5-video-test (no driver has one yet)
 
 **Problem ([#6265](https://github.com/r5-operating-system/r5os/issues/6265)).** RADV asks the kernel which videos the graphics card decodes. The R5 DRM library always answered "none", and R5's Mesa was built without H.264 and H.265.

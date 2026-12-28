@@ -6,6 +6,7 @@ takes the change back, and the index is kept."""
 
 from __future__ import annotations
 
+import itertools
 import pathlib
 import re
 import struct
@@ -967,6 +968,148 @@ def query_ends(volume: Volume) -> list[str]:
     return problems + more
 
 
+def duplicate_nodes(volume: Volume, contents: bytes, index: str) \
+        -> list[tuple[int, int]]:
+    """The first two nodes with the files of each value that has more files
+    than fit in one."""
+    found = []
+    for leaf in volume.leaves(index):
+        count, length = struct.unpack_from("<HH", contents, leaf + 24)
+        values = leaf + (28 + length + 7) // 8 * 8 + 2 * count
+        for value in struct.unpack_from(f"<{count}q", contents, values):
+            if value >> 62 & 3 != 2:
+                continue
+            first = volume.nodes[index][(value & ((1 << 62) - 1)) // NODE]
+            right = struct.unpack_from("<q", contents, first + 8)[0]
+            if right != -1:
+                found.append((first, volume.nodes[index][right // NODE]))
+    return found
+
+
+def same_value(volume: Volume) -> list[str]:
+    """Many files have the same value, and a part of that list is damaged. The
+    search says that files are missing, and still finds the other values."""
+    volume.restore()
+    problems, _ = volume.session("many of one size", [
+        ("r5batch /myfs/t s 200", False), ("r5batch /myfs/t s 400 200", False),
+        ("r5write /myfs/t/big - n 0 9000 all 0", False), ("sync", False)])
+    contents = volume.image.read_bytes()
+    before, volume.data = volume.data, contents
+    volume.find_nodes()
+    lists = duplicate_nodes(volume, contents, "size")
+    volume.data = before
+    volume.find_nodes()
+    if not lists:
+        return [*problems, "no list has two nodes: the test does not work"]
+    first, second = lists[0]
+    query = ("query size>=0", False)
+    bad_link = struct.pack("<q", 12345)
+    for name, damage, bad_block in (
+            ("a wrong link", (first + 8, bad_link), None),
+            ("the first is not read", None, first),
+            ("the second is not read", None, second),
+            ("too many files", (second + 16, struct.pack("<q", 999)), None)):
+        volume.image.write_bytes(contents)
+        if damage is not None:
+            volume.damage(*damage)
+        more, output = volume.session(name, [query] if bad_block is None else
+            [("ls /myfs", False),
+            (f"r5noread at {bad_block // volume.block_size}", False), query,
+            ("r5noread used", False)])
+        if output.count("reading query failed") != 1:
+            more.append("it looks like all of it")
+        if output.count("Files can be missing from the answer") != 1:
+            more.append("the log does not say it once")
+        if not re.search(r"^  /myfs/t/big$", output, re.M):
+            more.append("a file with another size is not found")
+        problems += [f"{name}: {p}" for p in more]
+    return problems
+
+
+def remove_unread(volume: Volume) -> list[str]:
+    """A file is removed while a block cannot be read, or without memory. It
+    goes with all that is in the indices, or it stays. When it is gone already
+    and its blocks could not be freed, an index can still name it: they stay in
+    use until checkfs then."""
+    volume.restore()
+    # (both are too large for the inode)
+    problems, _ = volume.session("a file with attributes", [
+        ("touch /myfs/t/gone", False),
+        ("r5write /myfs/t/gone R5:data q 0 3000 all 0", False),
+        ("r5write /myfs/t/gone R5:more q 0 3000 all 0", False),
+        ("sync", False)])
+    contents = volume.image.read_bytes()
+    before, volume.data = volume.data, contents
+    inode = volume.inode("gone") // volume.block_size
+    volume.data = before
+    for memory in (" memory", ""):
+        for skip in range(200):
+            volume.image.write_bytes(contents)
+            name = f"remove{memory}, {skip}"
+            statuses = {}
+            more, output = volume.session(name, [
+                (f"r5noread {skip}{memory}", False), ("rm /myfs/t/gone", None),
+                ("r5noread used", None), ("sync", False)], statuses=statuses)
+            if statuses["r5noread used"] != 0:
+                if skip < 10:
+                    problems.append(f"{name}: the test does not work")
+                break
+            in_use = volume.read(volume.block_size + inode // 8, 1)[0] \
+                >> inode % 8 & 1
+            again, later = volume.session(f"{name}, after", [
+                ("query R5:data==q*", False), ("query R5:more==q*", False),
+                ("query name==gone", False), ("checkfs", False)])
+            more += again
+            told = DAMAGED.search(output)
+            if memory and told:
+                more.append("without memory, an index is left alone")
+            if not told and WRONG.search(later):
+                if not in_use:
+                    more.append("an index has a file that is gone")
+                again, later = volume.session(f"{name}, repaired",
+                    [("checkfs", False)])
+                more += again
+                if WRONG.search(later) or not re.search(
+                        r"\b0 blocks could be freed", later):
+                    more.append("checkfs did not repair it")
+            problems += [f"{name}: {p}" for p in more]
+        else:
+            problems.append(f"remove{memory}: there was no end")
+    return problems
+
+
+def folder_not_read(volume: Volume) -> list[str]:
+    """A folder that cannot be read is not an empty one: it is not removed."""
+    volume.restore()
+    contents = volume.image.read_bytes()
+    # (its tree has more than one node)
+    runs = (volume.run_at(volume.inode("t") + 72 + 8 * i) for i in range(12))
+    blocks = [(at + first) // volume.block_size for at, length in runs
+        for first in range(0, length, volume.block_size)]
+    inode = volume.inode("t") // volume.block_size
+    problems = []
+    refused = set()
+    for block, error in itertools.product((inode, *blocks), ("", " timeout")):
+        volume.image.write_bytes(contents)
+        statuses = {}
+        more, output = volume.session(f"block {block} of a folder", [
+            (f"r5noread at {block}{error}", False), ("r5rmdir /myfs/t", True),
+            ("r5noread used", None), ("sync", False)], statuses=statuses)
+        if statuses["r5noread used"] == 0:
+            refused.add(block)
+            if "not empty" in output.lower():
+                more.append("the reason was not told")
+        again, output = volume.session(f"block {block} of a folder, after", [
+            ("ls /myfs/t/f1", False), ("checkfs", False)])
+        more += again
+        if WRONG.search(output):
+            more.append("there is damage")
+        problems += [f"block {block}{error}: {p}" for p in more]
+    if inode not in refused or len(refused) == 1:
+        problems.append("the blocks were not asked for: the test does not work")
+    return problems
+
+
 def not_opened_again(volume: Volume) -> list[str]:
     """checkfs cannot repair an index that cannot be opened: no change tries to
     open it again."""
@@ -998,25 +1141,20 @@ TESTS = (("changes go on", changes), ("each change", first),
     ("checkfs is stopped", half_filled), ("another type", wrong_type),
     ("its inode is gone", entry_gone), ("a search ends at it", query_ends),
     ("not opened again", not_opened_again),
+    ("files with the same value", same_value),
+    ("a file is removed, and a block is not read", remove_unread),
+    ("a folder that is not read", folder_not_read),
     ("a bad block in the folder of the indices", folder_unreadable),
     ("the blocks of a folder", folder_blocks),
     ("the blocks of a file", shared))
 
 
-def run(host, binary: pathlib.Path, work: pathlib.Path, env: dict,
-        result) -> None:
-    work = work / "damaged-index"
-    host.clean(work)
-    work.mkdir()
-    volume = Volume(host, binary, work, env, 2048)
-    for name, test in TESTS:
-        name = f"a damaged index, {name}"
-        print(f"== bfs: {name}")
-        problems = volume.problems + test(volume)
-        if problems:
-            print("   " + "\n   ".join(problems))
-            result.fail(f"bfs: {name}: " + "; ".join(problems[:8]),
-                "look at Index::Update() in bfs; the logs are in "
-                "generated/quality/bfs/run/damaged-index")
-        else:
-            result.passed.append(f"bfs: {name}")
+def parts(host, binary: pathlib.Path) -> list:
+    def one(test):
+        def run(work: pathlib.Path, env: dict) -> list[str]:
+            volume = Volume(host, binary, work, env, 2048)
+            return volume.problems + test(volume)
+        return run
+    return [host.check(f"bfs: a damaged index, {name}", one(test),
+            "look at Index::Update() in bfs")
+        for name, test in TESTS]

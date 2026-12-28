@@ -122,6 +122,15 @@ TabletProtocolHandler::TabletProtocolHandler(HIDReport &report,
 		fXTilt == NULL && fYTilt == NULL ? "no " : "");
 
 	TRACE("report id: %u\n", report.ID());
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A pen and the fingers take turns on one input: without this a report
+	// for one is lost while only the other waits, and a lost "lifted" leaves
+	// the finger down.
+	report.KeepReports(kKeptReports);
+	// SPDX-SnippetEnd
 }
 
 
@@ -137,11 +146,6 @@ TabletProtocolHandler::_SetOnDisplay(HIDCollection& collection, uint32 flags)
 	fSpecs.flags = flags;
 	if (fInRange != NULL)
 		fSpecs.flags |= B_TABLET_IN_RANGE;
-
-	// A pen and the fingers take turns on one input: without this a report
-	// for one is lost while only the other waits, and a lost "lifted" leaves
-	// the finger down.
-	fReport.KeepReports(kKeptReports);
 
 	if ((flags & B_TABLET_TOUCH_SCREEN) == 0)
 		return;

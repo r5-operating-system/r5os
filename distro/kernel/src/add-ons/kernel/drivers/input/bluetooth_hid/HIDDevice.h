@@ -40,6 +40,7 @@ public:
 			status_t			Open(ProtocolHandler* handler, uint32 flags);
 			status_t			Close(ProtocolHandler* handler);
 			int32				OpenCount() const { return fOpenCount; }
+			void				WakeListeners();
 
 			// Open file handles of its handlers, counted from open to free
 			// under the driver lock: the device is deleted only at zero.
@@ -51,7 +52,11 @@ public:
 			bool				IsRemoved() const { return fRemoved; }
 
 			// Called by hid_shared.
-			status_t			MaybeScheduleTransfer(HIDReport* report);
+			status_t			MaybeScheduleTransfer(HIDReport* report,
+									int32* value = NULL, int32 mask = 0,
+									int32 expected = 0);
+										// the last three are for a driver
+										// that waits in here
 			status_t			SendReport(HIDReport* report);
 
 			// From the control node: one input report, already in kernel

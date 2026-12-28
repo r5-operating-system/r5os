@@ -470,6 +470,13 @@ public:
 			void				SkipDuplicates();
 
 			BPlusTree*			Tree() const { return fTree; }
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// The last error was in the files of one key: the next call goes
+			// on with the next key.
+			bool				IsPastDamage() const { return fIsPastDamage; }
+			// SPDX-SnippetEnd
 
 #ifdef DEBUG
 			void				Dump();
@@ -510,6 +517,7 @@ private:
 			bool				fBetweenKeys;
 									// a merge put the iterator between two
 									// keys: fCurrentKey is the one before
+			bool				fIsPastDamage = false;
 
 			// Where it was before the open transaction moved it
 			struct {
