@@ -12,6 +12,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-28 - BFS: a search finds an attribute that was changed halfway
+
+**Problem.** BFS changed the index of an attribute only for a write at its start. After a write from a later position the index kept the old value, so a search found the file by what it had before and not by what it has now ([#6340](https://github.com/r5-operating-system/r5os/issues/6340)). The same happened when the start of a long attribute was written and the rest stayed. Haiku has this fault too.
+
+**What changed.** `Inode::WriteAttribute()` puts the new part into the first 256 bytes that were there and gives that to the index and to open searches. A write behind those bytes changes nothing in the index.
+
+**Tested.** `run_bfs_attribute_search` in `scripts/quality/host-tests.py`, on the live volume and after mounting it again: in the middle, over the end, in a file, on the way from the inode to a file, and behind the key. Without the change six of the nine cases fail. All 365 BFS host tests pass. Not yet in R5.
+
 ## 2026-12-28 - Attributes, disks and old messages - four fixes from air/OS and RenkuOS (#6318, #6322, #6323, #6324)
 
 **Problem.** Found while comparing R5 with the recent work in RenkuOS and air/OS. The code comes from Haiku, whose newest version still has all four.

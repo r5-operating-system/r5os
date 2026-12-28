@@ -1221,6 +1221,68 @@ def run_bfs_attribute_pieces(binary: pathlib.Path, work: pathlib.Path,
         result.passed.append(f"bfs: {name}")
 
 
+def run_bfs_attribute_search(binary: pathlib.Path, work: pathlib.Path,
+        env: dict, result: Result) -> None:
+    """A search finds a file by what an attribute has after a part of it was
+    written, and not by what it had before (#6340)."""
+    name = "searches after a part of an attribute was written"
+    print(f"== bfs: {name}")
+    image = "attribute-search.img"
+    shutil.copy2(work / "volume.img", work / image)
+    # (name, the pieces as letter, position and length, whether the inode is
+    # full, what finds the file, what does not)
+    cases = [
+        ("in the middle", [("a", 0, 4), ("b", 2, 1)], False, "aaba", "aaaa"),
+        ("longer", [("a", 0, 4), ("b", 4, 2)], False, "aaaabb", "aaaa"),
+        ("over the end", [("a", 0, 4), ("b", 3, 3)], False, "aaabbb", "aaaa"),
+        ("in a file", [("a", 0, 9000), ("b", 3, 1)], False, "aaaba*", "aaaa*"),
+        ("moves to a file", [("a", 0, 1000), ("b", 3, 3000)], False, "aaabb*",
+            "aaaa*"),
+        ("behind the key", [("a", 0, 9000), ("b", 300, 1)], False, "aaaa*",
+            "*b*"),
+        ("replaced by less", [("a", 0, 9), ("b", 0, 3)], False, "bbb", "a*"),
+        ("replaced by less, from a file", [("a", 0, 9000), ("b", 0, 3)], False,
+            "bbb", "a*"),
+        # It stays in its file, and so does what is behind the new part.
+        ("the start of a file", [("a", 0, 40), ("b", 0, 30)], True,
+            "b" * 30 + "a" * 10, "a*"),
+    ]
+    commands = [("mkindex -t string R5:searched", False)]
+    questions = []
+    for index, (label, pieces, full, finds, misses) in enumerate(cases):
+        path = f"/myfs/searched{index}"
+        if full:
+            commands += [(f"r5write {path} R5:fill{size} f 0 {size} all 0",
+                False) for size in (1700, 40, 30, 20, 10, 5, 2, 1)]
+        commands += [(f"r5write {path} R5:searched {letter} {pos} {length} "
+            "all 0", False) for letter, pos, length in pieces]
+        questions += [(label, path, finds, True), (label, path, misses, False)]
+    asks = []
+    for number, (_, _, value, _) in enumerate(questions):
+        asks += [(f"r5say case {number}.", False),
+            (f"query R5:searched=={value}", False)]
+    end = [("r5say case end.", False), ("checkfs", False), ("quit", False)]
+    problems = []
+    # From the live volume, and after mounting it again.
+    for step, first in (("now", commands), ("again", [])):
+        more, output = fssh_session(binary, work, env, f"searched-{step}",
+            first + asks + end, image)
+        problems += more + checkfs_damage(output, 1)
+        for number, (label, path, value, found) in enumerate(questions):
+            answer = output.partition(f"case {number}.\n")[2]
+            answer = answer.partition("case ")[0]
+            files = re.findall(r"^\s*(/myfs/\S+)\s*$", answer, re.M)
+            if (path in files) != found:
+                problems.append(f"{label}, {step}: {value} finds {files}")
+    if problems:
+        print("   " + "\n   ".join(problems))
+        result.fail(f"bfs: {name}: " + "; ".join(problems[:8]),
+            "look at the end of Inode::WriteAttribute() in bfs/Inode.cpp; the "
+            "logs start with searched")
+    else:
+        result.passed.append(f"bfs: {name}")
+
+
 def run_bfs_short_writes(binary: pathlib.Path, work: pathlib.Path,
         env: dict, result: Result) -> None:
     """A write that stops early keeps what the file had, and nothing more: no
@@ -2247,6 +2309,7 @@ def bfs_parts(binary: pathlib.Path, build: pathlib.Path, cc: str, cxx: str,
     parts += [(test.__name__, functools.partial(test, binary)) for test in (
         run_bfs_repairs, run_bfs_write_faults, run_bfs_removed_inodes,
         run_bfs_short_writes, run_bfs_attribute_pieces,
+        run_bfs_attribute_search,
         run_bfs_cut_and_stopped, run_bfs_no_memory,
         run_bfs_two_conditions, run_bfs_two_names, run_bfs_no_block,
         run_bfs_links, run_bfs_reserved_blocks, run_bfs_index_taken_back,
