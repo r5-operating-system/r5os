@@ -19,6 +19,22 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Limits:** The `vulkanteapot` package is not rebuilt, so the installed VulkanTeapot is still the old one until `scripts/build-vkcube.sh` has run. On the copy path the driver can skip a frame when the window is busy, and a program that draws once can miss it (#6316). The other programs move to the kit later.
 - **Tested:** `scripts/test-vulkan-view.sh` runs the real library on Lavapipe on a Linux host, with stand-ins for `libbe` and the R5 surface: frames, a new size, hidden and minimised, present modes, several views, lost devices (also when only a hook of one view sees it), a GPU that cannot present, no Vulkan, errors, semaphores, queues, and 140 windows that close at any moment. VulkanTeapot goes on when the device is lost in any of the Vulkan calls it makes. It passes with ASan and UBSan, and with TSan (without what TSan reports inside Lavapipe, which is not built for it). The library and VulkanTeapot compile for R5. In R5 (images b118 and b119, QEMU, no graphics card): the library is in the image, and the rebuilt `VulkanTeapot --window` draws on Lavapipe at 74 pictures a second for 25 seconds, says that no device was lost, and ends. Zoom, hide, show and close while it draws work, and the picture has the new size at once. Those images also had the changes of #6339 and #6359. Not tested: a real graphics card, `gpu_present false` on a stick, and the minimum image.
 
+## 2026-12-28 - bfs_shell: a part of a disk has its own size (#6234)
+
+**Problem ([#6234](https://github.com/r5-operating-system/r5os/issues/6234)).** `bfs_shell` can work on a part of a disk, with `--start-offset` and `--end-offset`. For an image file it knew the size of that part. For a real disk it used the size of the whole disk, so a new volume, or `resizefs`, could go past the end of the part.
+
+Three more faults came out of the test:
+
+- With only `--start-offset`, nothing on a real disk could be read or written: the end was taken from the stat data, and a disk has no size there.
+- A read or write that crossed the end of the part was not cut off. The code did that in a copy of the number.
+- On a computer with 64 bits, the size of a disk above 2 TB lost its upper part.
+
+**What changed.** The four files of `fs_shell` are copies in `distro/` now. The size that the shell gives to BFS is that of the part, or of the disk when the limit is behind its end. A read or write stops at the end; one with more than one buffer is refused. The 2 TB limit is read in the code, not tested.
+
+**Limits.** Only the host tool. R5 itself does not use this code.
+
+**Tested.** On the build computer: `run_bfs_part_of_disk` makes an image look like a disk of 96 MiB with an `ioctl()` of its own. It makes a volume in a part of it, writes a file, asks for a larger size, which has to fail, and compares every byte around the part. With both limits, with only the start, and with an end behind the disk. Without the change no volume can be made. Not tested with a real disk, or on FreeBSD and macOS.
+
 ## 2026-12-28 - BFS: a search finds an attribute that was changed halfway
 
 **Problem.** BFS changed the index of an attribute only for a write at its start. After a write from a later position the index kept the old value, so a search found the file by what it had before and not by what it has now ([#6340](https://github.com/r5-operating-system/r5os/issues/6340)). The same happened when the start of a long attribute was written and the rest stayed. Haiku has this fault too.
