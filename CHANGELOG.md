@@ -12,6 +12,24 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-28 - Haiku - the fixes of December, up to the 27th
+
+**What changed.** The `haiku/` tree goes from hrev60600 (`91410713bc3`) to Haiku's master of 27 December (`02bdb0f45ae`), 350 commits. Every fix that touches a file R5 keeps a copy of is ported into that copy by hand; without that it would never reach R5. That is 195 files in `distro/`. The list of what Haiku fixed is in #6325.
+
+- **File systems:** BFS checks that an inode is the one that was asked for, keeps a tree node while a folder is read, and can move more than one small attribute out of the way. packagefs removes all nodes of a package that failed to load. The FUSE server (SMB, sshfs) uses plain read/write locks and gives a file system its own open handle back.
+- **Kernel:** fixes in the page writer, the block cache, user timers, signals, the scheduler, file descriptors and forced unmounts.
+- **Drivers:** xHCI, UHCI, USB disks, NVMe, SCSI, HD Audio, ACPI and the network drivers.
+- **Network:** an interface or a tunnel is taken down in the right order, and socket calls check their addresses.
+- **Kits, servers and applications:** see the pull request.
+
+**Where R5 keeps its own code.** Wi-Fi (`openbsd_wlan`, `iaxwifi200`), I2C HID and the GPIO module: Haiku now has its own versions, and choosing between them needs hardware (#6328). Haiku's four GPIO drivers are not in the image. R5 also keeps its rights on `/dev`, its rwlock, its `O_APPEND` and disk check in BFS, and refusing `O_TRUNC` on a read-only FAT file.
+
+**Compatibility.** Haiku removed the copy constructors of `BSocket`, `BDatagramSocket`, `BSecureSocket` and `BProxySecureSocket`, and R5 follows. A program that copies such an object no longer compiles, and an old binary that does it does not start. Keep a pointer to the socket instead. Nothing in the image was found to use them.
+
+**Mistakes on the way.** The automatic merge gave no conflict in several files and was still wrong: a block marked as read twice, a cache made twice, clean-up code that could never run, a UHCI call done twice. They were found by reading the whole difference.
+
+**Tested.** Only the policy check and reading. Not compiled into an image, not booted, not tried on hardware.
+
 ## 2026-12-28 - Restart: R5 recognises the OVMF of Linux distributions again
 
 **Problem.** In QEMU a restart could hang on "Restarting…" (#6308). It is the OVMF fault of 22 Nov 2026: OVMF hands out a page as free memory and reads a processor count from it after a restart. R5 keeps that page free, but only when the firmware's vendor was exactly "EDK II". Ubuntu's `ovmf` 2025.11-3ubuntu7.3 says "Ubuntu distribution of EDK II", so R5 did nothing.
