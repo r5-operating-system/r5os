@@ -2319,6 +2319,15 @@ replace_vnode_if_disconnected(struct fs_mount* mount,
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static void disconnect_shared_fd(struct file_descriptor* descriptor);
+static struct file_descriptor* disconnect_team_fds(Team* team,
+	struct fs_mount* mount, struct vnode* vnodeToDisconnect, uint32& _index);
+// SPDX-SnippetEnd
+
+
 /*!	Disconnects all file descriptors that are associated with the
 	\a vnodeToDisconnect, or if this is NULL, all vnodes of the specified
 	\a mount object.
@@ -2334,45 +2343,22 @@ static void
 disconnect_mount_or_vnode_fds(struct fs_mount* mount,
 	struct vnode* vnodeToDisconnect)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	// iterate over all teams and peek into their file descriptors
 	TeamListIterator teamIterator;
 	while (Team* team = teamIterator.Next()) {
 		BReference<Team> teamReference(team, true);
-		TeamLocker teamLocker(team);
 
-		// lock the I/O context
-		io_context* context = team->io_context;
-		if (context == NULL)
-			continue;
-		WriteLocker contextLocker(context->lock);
-
-		teamLocker.Unlock();
-
-		replace_vnode_if_disconnected(mount, vnodeToDisconnect, context->root,
-			sRoot, true);
-		replace_vnode_if_disconnected(mount, vnodeToDisconnect, context->cwd,
-			sRoot, false);
-
-		for (uint32 i = 0; i < context->table_size; i++) {
-			struct file_descriptor* descriptor = context->fds[i];
-			if (descriptor == NULL || (descriptor->open_mode & O_DISCONNECTED) != 0)
-				continue;
-
-			inc_fd_ref_count(descriptor);
-
-			// if this descriptor points at this mount, we
-			// need to disconnect it to be able to unmount
-			struct vnode* vnode = fd_vnode(descriptor);
-			if (vnodeToDisconnect != NULL) {
-				if (vnode == vnodeToDisconnect)
-					disconnect_fd(context, i);
-			} else if ((vnode != NULL && vnode->mount == mount)
-				|| (vnode == NULL && descriptor->u.mount == mount))
-				disconnect_fd(context, i);
-
+		uint32 index = 0;
+		while (struct file_descriptor* descriptor = disconnect_team_fds(team,
+				mount, vnodeToDisconnect, index)) {
+			disconnect_shared_fd(descriptor);
 			put_fd(descriptor);
 		}
 	}
+	// SPDX-SnippetEnd
 }
 
 
@@ -2406,6 +2392,100 @@ get_root_vnode(bool kernel)
 	inc_vnode_ref_count(sRoot);
 	return sRoot;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static bool
+is_fd_of(struct file_descriptor* descriptor, struct fs_mount* mount,
+	struct vnode* vnodeToDisconnect)
+{
+	struct vnode* vnode = fd_vnode(descriptor);
+	if (vnodeToDisconnect != NULL)
+		return vnode == vnodeToDisconnect;
+	if (vnode != NULL)
+		return vnode->mount == mount;
+	return descriptor->u.mount == mount;
+}
+
+
+/*!	Disconnects \a descriptor in every slot of every team that has it, after a
+	fork() or a dup(). Each slot has its own list of those who wait for it. The
+	caller has a reference to the descriptor and must not have an I/O context
+	locked. That reference keeps the descriptor's ops until all lists are empty.
+*/
+static void
+disconnect_shared_fd(struct file_descriptor* descriptor)
+{
+	TeamListIterator teamIterator;
+	while (Team* team = teamIterator.Next()) {
+		BReference<Team> teamReference(team, true);
+		TeamLocker teamLocker(team);
+
+		io_context* context = team->io_context;
+		if (context == NULL)
+			continue;
+		WriteLocker contextLocker(context->lock);
+
+		teamLocker.Unlock();
+
+		for (uint32 i = 0; i < context->table_size; i++) {
+			if (context->fds[i] == descriptor)
+				disconnect_fd(context, i);
+		}
+	}
+}
+
+
+/*!	Disconnects the descriptors of \a team that belong to the vnode or the
+	mount, from the slot \a _index on. Returns a descriptor that has other slots
+	too, with a reference, or NULL when the team is done.
+*/
+static struct file_descriptor*
+disconnect_team_fds(Team* team, struct fs_mount* mount,
+	struct vnode* vnodeToDisconnect, uint32& _index)
+{
+	TeamLocker teamLocker(team);
+
+	// lock the I/O context
+	io_context* context = team->io_context;
+	if (context == NULL)
+		return NULL;
+	WriteLocker contextLocker(context->lock);
+
+	teamLocker.Unlock();
+
+	replace_vnode_if_disconnected(mount, vnodeToDisconnect, context->root,
+		sRoot, true);
+	replace_vnode_if_disconnected(mount, vnodeToDisconnect, context->cwd,
+		sRoot, false);
+
+	for (; _index < context->table_size; _index++) {
+		struct file_descriptor* descriptor = context->fds[_index];
+		if (descriptor == NULL || (descriptor->open_mode & O_DISCONNECTED) != 0)
+			continue;
+
+		inc_fd_ref_count(descriptor);
+
+		// if this descriptor points at this mount, we
+		// need to disconnect it to be able to unmount
+		if (is_fd_of(descriptor, mount, vnodeToDisconnect)) {
+			// Here first: the team may not be in the list of teams anymore, and
+			// a fork() must not hand the descriptor on.
+			disconnect_fd(context, _index);
+			if (atomic_get(&descriptor->open_count) > 1) {
+				_index++;
+				return descriptor;
+			}
+		}
+
+		put_fd(descriptor);
+	}
+
+	return NULL;
+}
+// SPDX-SnippetEnd
 
 
 /*!	\brief Gets the directory path and leaf name for a given path.

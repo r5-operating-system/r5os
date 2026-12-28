@@ -18,7 +18,9 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **What changed.** After it has the lock again, `select_fd()` also looks whether the descriptor was disconnected. If so it does what it does for a file that was closed in between: it undoes the select and returns `B_FILE_ERROR`.
 
-**Tested.** Not yet in R5. Read in the code; nobody has seen the crash.
+**A file that programs share.** After a `fork()` or a `dup()` one descriptor is in more than one slot, and each slot has its own list of waiting programs. A forced unmount only did the first slot it found; the others were passed over because the descriptor was marked as disconnected by then. Those programs were never told. `disconnect_shared_fd()` now does every slot of every team, before the descriptor loses its hooks.
+
+**Tested.** The new test `shared_fd_unmount_test` in QEMU on test image b120: a child process waits for a file with `poll()` and with `wait_for_objects()`, and the disk is unmounted by force. Both are told, three runs on three small BFS disks. The race in `select_fd()` was only found by reading; nobody has seen that crash. Not tested on real hardware.
 
 ## 2026-12-28 - Apps - a window does not start above the screen (#6370)
 

@@ -759,10 +759,16 @@ select_fd(int32 fd, struct select_info* info, bool kernel)
 	// A forced unmount may have disconnected the descriptor in the meantime. It
 	// keeps its index, but its list of infos is gone already, and nothing would
 	// deselect this one before the descriptor loses its ops (#6341).
-	const bool isGone = context->fds[fd] != descriptor.Get()
-		|| (descriptor->open_mode & O_DISCONNECTED) != 0;
+	if ((descriptor->open_mode & O_DISCONNECTED) != 0) {
+		readLocker.Unlock();
+		info->next = NULL;
+		deselect_select_infos(descriptor.Get(), info, false);
+		close_fd(context, descriptor.Get());
+		put_fd(descriptor.Get());
+		return B_FILE_ERROR;
+	}
 	// SPDX-SnippetEnd
-	if (isGone) {
+	if (context->fds[fd] != descriptor.Get()) {
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 jmgasper
 		// SPDX-License-Identifier: MIT
