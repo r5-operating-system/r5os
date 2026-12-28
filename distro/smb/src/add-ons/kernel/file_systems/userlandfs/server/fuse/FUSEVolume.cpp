@@ -3411,7 +3411,7 @@ FUSEVolume::_BuildPath(FUSENode* node, char* path, size_t& pathLen)
 bool
 FUSEVolume::_IsUnlinked(FUSENode* node)
 {
-	AutoLocker<Locker> locker(fLock);
+	AutoLocker<RecursiveLock> locker(fLock);
 	return node != fRootNode && node->entries.IsEmpty();
 }
 
