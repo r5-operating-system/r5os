@@ -6,6 +6,7 @@
  * thousands of random steps next to a plain array that does the same.
  */
 
+
 #include <linux/scatterlist.h>
 
 #include "test.h"
@@ -141,7 +142,12 @@ test_pages(void)
 	vfree(mapped);
 	CHECK(host_frames_used() == 0);
 
-	CHECK(alloc_page(GFP_KERNEL | __GFP_DMA32) == NULL);
+	run = alloc_page(GFP_KERNEL | __GFP_DMA32);
+	CHECK((run != NULL) == host_has_low_memory());
+	if (run != NULL) {
+		CHECK(page_to_phys(run) + PAGE_SIZE <= 1ull << 32);
+		__free_page(run);
+	}
 	CHECK(get_order(1) == 0 && get_order(PAGE_SIZE) == 0
 		&& get_order(PAGE_SIZE + 1) == 1 && get_order(3 * PAGE_SIZE) == 2
 		&& get_order(4 * PAGE_SIZE) == 2 && get_order(4 * PAGE_SIZE + 1) == 3);

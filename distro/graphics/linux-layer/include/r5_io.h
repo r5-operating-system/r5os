@@ -9,6 +9,7 @@
 #ifndef R5_IO_H
 #define R5_IO_H
 
+
 /*	One access of exactly this size. x86 keeps uncached accesses in order; the
 	compiler must keep them in order with memory as well. */
 #define __R5_REGISTER(suffix, type) \

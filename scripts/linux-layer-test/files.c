@@ -5,11 +5,12 @@
  * The tests of files, of their pages and of a program's memory.
  */
 
+
 #include <linux/sync_file.h>
 
 #include "test.h"
 
-#define USER(offset)	((void __user*)(USER_BASE + (offset)))
+#define USER(offset)	((void __user*)(TEST_USER_BASE + (offset)))
 /* the last byte that can be read, and written */
 #define END_OF_READ	(3 * PAGE_SIZE)
 #define END_OF_WRITE	(2 * PAGE_SIZE)

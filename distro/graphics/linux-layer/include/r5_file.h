@@ -12,6 +12,7 @@
 #ifndef R5_FILE_H
 #define R5_FILE_H
 
+
 struct inode;
 struct file;
 struct vm_area_struct;
@@ -380,5 +381,6 @@ int firmware_request_nowarn(const struct firmware** _firmware,
 	const char* name, struct device* device);
 #define request_firmware_direct(firmware, name, device) \
 	firmware_request_nowarn(firmware, name, device)
+
 
 #endif	/* R5_FILE_H */

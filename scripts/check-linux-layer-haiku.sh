@@ -6,13 +6,20 @@
 # and headers, the way a kernel add-on is compiled, and links it against the
 # kernel. A name that the kernel does not have stops it. It runs nothing: what
 # the layer does is tested by scripts/test-linux-layer.sh.
-#   scripts/check-linux-layer-haiku.sh [Haiku tree that was built once]
+#   scripts/check-linux-layer-haiku.sh [-o folder] [Haiku tree that was built once]
 # It only reads that tree; everything it makes is in a folder of its own.
+# With -o it also makes the driver and the program that run the tests of the
+# layer on R5 itself, for scripts/linux-layer-root.sh.
 # With LINUX_SRC=<Linux's source> the sharing of buffers is in it too.
 set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 LAYER="$ROOT/distro/graphics/linux-layer"
 PORTED="$ROOT/distro/third_party/linux-layer"
+TESTS=
+if [ "${1:-}" = -o ]; then
+	TESTS="$2"
+	shift 2
+fi
 HAIKU="${1:-$HOME/r5os/haiku}"
 BUILT="$HAIKU/generated.x86_64"
 OBJECTS="$BUILT/objects/haiku/x86_64/release/system"
@@ -44,7 +51,8 @@ for name in $(sed -n 's/^#include <\(\(linux\|sys\)\/[^>]*\)>.*/\1/p' \
 done
 
 # HAIKU_KERNEL_CCFLAGS of build/jam/ArchitectureRules
-KERNEL_FLAGS=(-O2 -MMD -Wall -Werror -ffreestanding -finline
+# A thread of the kernel has 16 KiB of stack, so no function takes much of it.
+KERNEL_FLAGS=(-O2 -MMD -Wall -Werror -Wframe-larger-than=1536 -ffreestanding -finline
 	-fno-semantic-interposition -fno-tree-vectorize -fno-strict-aliasing
 	-mno-red-zone -fno-omit-frame-pointer -D_KERNEL_MODE)
 LAYER_HEADERS=(-I"$LAYER/include" -I"$PORTED/include")
@@ -59,18 +67,43 @@ for folder in "" add-ons device drivers kernel storage support; do
 done
 HAIKU_HEADERS+=(-isystem "$HAIKU/headers/posix" -isystem "$HAIKU/headers")
 
-jobs=()
-for file in "${C[@]}"; do
+# compile_c <file> <object> [flags]
+compile_c()
+{
+	local file="$1" object="$2"
+	shift 2
 	"$CC" -std=gnu11 "${KERNEL_FLAGS[@]}" -Wno-unused-function -nostdinc \
 		-isystem "$("$CC" -print-file-name=include)" "${LAYER_HEADERS[@]}" \
-		-I"$OUT/names" -include r5_linux.h -c "$file" \
-		-o "$OUT/$(basename "$file" .c).o" &
+		-I"$OUT/names" -include r5_linux.h "$@" -c "$file" -o "$object"
+}
+
+# compile_cpp <file> <object>
+compile_cpp()
+{
+	"$CC" "${KERNEL_FLAGS[@]}" -fno-exceptions -fno-use-cxa-atexit \
+		-Wno-multichar -Wmissing-declarations "${LAYER_HEADERS[@]}" \
+		"${HAIKU_HEADERS[@]}" -c "$1" -o "$2"
+}
+
+# link <name> <objects and flags>, as the rule KernelAddon
+link()
+{
+	local name="$1"
+	shift
+	"$CC" -shared -nostdlib -Xlinker --no-undefined -Xlinker -soname="$name" \
+		-Bsymbolic-functions -Wl,--hash-style=sysv -z max-page-size=0x1000 \
+		"$("$CC" -print-file-name=crtbeginS.o)" \
+		"$OBJECTS/glue/haiku_version_glue.o" "$@" "$KERNEL" \
+		"$("$CC" -print-file-name=crtendS.o)" -o "$OUT/$name"
+}
+
+jobs=()
+for file in "${C[@]}"; do
+	compile_c "$file" "$OUT/$(basename "$file" .c).o" &
 	jobs+=($!)
 done
 for file in "$LAYER"/haiku/*.cpp "$PORTED"/haiku/*.cpp; do
-	"$CC" "${KERNEL_FLAGS[@]}" -fno-exceptions -fno-use-cxa-atexit \
-		-Wno-multichar -Wmissing-declarations "${LAYER_HEADERS[@]}" "${HAIKU_HEADERS[@]}" -c "$file" \
-		-o "$OUT/$(basename "$file" .cpp).o" &
+	compile_cpp "$file" "$OUT/$(basename "$file" .cpp).o" &
 	jobs+=($!)
 done
 failed=0
@@ -94,11 +127,47 @@ if [ -n "$both" ]; then
 	exit 1
 fi
 
-# as the rule KernelAddon
-"$CC" -shared -nostdlib -Xlinker --no-undefined -Xlinker -soname=linux_layer \
-	-Bsymbolic-functions -Wl,--hash-style=sysv -z max-page-size=0x1000 \
-	"$("$CC" -print-file-name=crtbeginS.o)" "$OBJECTS/glue/haiku_version_glue.o" \
-	"$OUT"/*.o "$KERNEL" "$("$CC" -print-file-name=crtendS.o)" \
-	-o "$OUT/linux_layer"
+link linux_layer "$OUT"/*.o
 echo "the layer links against Haiku's kernel: ${#jobs[@]} files," \
 	"$(size "$OUT/linux_layer" | awk 'NR == 2 { print $1 }') bytes of code"
+[ -n "$TESTS" ] || exit 0
+
+# The tests of the PC, with kernel.cpp in the place of host*.c. What it counts
+# and limits goes through it.
+FROM="$ROOT/scripts/linux-layer-test"
+mkdir -p "$OUT/test" "$TESTS"
+FILES=("$FROM"/{test,memory,card,files,qemu_card}.c)
+FLAGS=(-DTEST_IN_KERNEL)
+if [ -n "${LINUX_SRC:-}" ]; then
+	mkdir -p "$OUT/names/drm"
+	cp "$LINUX_SRC/include/drm/drm_mm.h" "$OUT/names/drm/"
+	echo 'struct drm_printer; void drm_printf(struct drm_printer*, const char*, ...);' \
+		> "$OUT/names/drm/drm_print.h"
+	FILES+=("$FROM"/{linux,share}.c "$LINUX_SRC/drivers/gpu/drm/drm_mm.c")
+	FLAGS+=(-DR5_WITH_LINUX)
+fi
+for name in $(sed -n 's/^#include <\(linux\/[^>]*\)>.*/\1/p' "${FILES[@]}" \
+		$(find "$OUT/names/drm" -type f 2>/dev/null) | sort -u); do
+	[ -e "$PORTED/include/$name" ] || [ -s "$OUT/names/$name" ] \
+		|| : > "$OUT/names/$name"
+done
+jobs=()
+for file in "${FILES[@]}"; do
+	compile_c "$file" "$OUT/test/$(basename "$file" .c).o" "${FLAGS[@]}" &
+	jobs+=($!)
+done
+compile_cpp "$FROM/kernel.cpp" "$OUT/test/kernel.o" &
+jobs+=($!)
+"${CC%gcc}g++" -O2 -Wall -Werror "$FROM/run.cpp" -o "$TESTS/linux_layer_run" &
+jobs+=($!)
+for job in "${jobs[@]}"; do
+	wait "$job" || failed=1
+done
+[ "$failed" = 0 ] || exit 1
+WRAP=()
+for name in $(sed -n 's/^WRAPPED([^,]*, \([a-z_]*\),.*/\1/p' "$FROM/kernel.cpp"); do
+	WRAP+=("-Wl,--wrap=lx_haiku_$name")
+done
+link linux_layer_test "${WRAP[@]}" "$OUT"/*.o "$OUT"/test/*.o
+cp "$OUT/linux_layer_test" "$TESTS/"
+echo "the tests for R5 are in $TESTS (${#WRAP[@]} calls counted)"

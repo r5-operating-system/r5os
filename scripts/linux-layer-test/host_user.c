@@ -6,6 +6,7 @@
  * does for lx_haiku_user_memcpy() and lx_haiku_read_file().
  */
 
+
 #include <errno.h>
 #include <string.h>
 
@@ -14,11 +15,11 @@
 #include "test.h"
 
 #define PAGE		4096ul
-#define USER_END	(USER_BASE + USER_PAGES * PAGE)
+#define USER_END	(TEST_USER_BASE + TEST_USER_PAGES * PAGE)
 /* addresses below this are programs', there or not; nothing of the test is */
 #define PROGRAMS_END	0x100000000ul
 
-static char sUser[USER_PAGES * PAGE];
+static char sUser[TEST_USER_PAGES * PAGE];
 
 
 char*
@@ -60,16 +61,16 @@ lx_haiku_user_memcpy(void* to, const void* from, unsigned long size)
 		return -EFAULT;
 	}
 	for (i = 0; i < size; i++) {
-		unsigned long page = (user + i - USER_BASE) / PAGE;
+		unsigned long page = (user + i - TEST_USER_BASE) / PAGE;
 
-		if (user + i < USER_BASE || user + i >= USER_END || page == 3
+		if (user + i < TEST_USER_BASE || user + i >= USER_END || page == 3
 				|| (write && page == 2)) {
 			return -EFAULT;
 		}
 		if (write)
-			sUser[user + i - USER_BASE] = ((const char*)from)[i];
+			sUser[user + i - TEST_USER_BASE] = ((const char*)from)[i];
 		else
-			((char*)to)[i] = sUser[user + i - USER_BASE];
+			((char*)to)[i] = sUser[user + i - TEST_USER_BASE];
 	}
 	return 0;
 }

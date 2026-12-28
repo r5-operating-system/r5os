@@ -5,6 +5,7 @@
  * The tests of the Linux layer. They call it as a Linux driver does.
  */
 
+
 #include <linux/dma-fence.h>
 #include <linux/dma-fence-array.h>
 #include <linux/dma-fence-chain.h>
@@ -169,10 +170,11 @@ int
 run_threads(int count, int (*entry)(void*))
 {
 	struct task_struct* tasks[16];
-	struct runner runners[16];
+	/* not on the stack: in Haiku's kernel that has 16 KiB */
+	struct runner* runners = kcalloc(count, sizeof(*runners), GFP_KERNEL);
 	int i, result = 0;
 
-	BUG_ON(count > ARRAY_SIZE(tasks));
+	BUG_ON(count > ARRAY_SIZE(tasks) || runners == NULL);
 	for (i = 0; i < count; i++) {
 		runners[i].entry = entry;
 		runners[i].index = i;
@@ -185,6 +187,7 @@ run_threads(int count, int (*entry)(void*))
 		wait_for_completion(&runners[i].started);
 	for (i = 0; i < count; i++)
 		result += kthread_stop(tasks[i]);
+	kfree(runners);
 	return result;
 }
 
@@ -269,9 +272,41 @@ test_waiting(void)
 
 	task = kthread_run(interrupted_thread, NULL, "interrupted");
 	wait_until_asleep(task);
-	host_signal(task->pid);
-	CHECK(kthread_stop(task) == -ERESTARTSYS);
+	if (host_signal(task->pid)) {
+		CHECK(kthread_stop(task) == -ERESTARTSYS);
+	} else {
+		WRITE_ONCE(sReady, 77);
+		wake_up_all(&sQueue);
+		CHECK(kthread_stop(task) == 0);
+	}
 	CHECK(!waitqueue_active(&sQueue));
+}
+
+
+static int
+signal_thread(void* task)
+{
+	msleep(20);
+	CHECK(host_signal(((struct task_struct*)task)->pid));
+	return 0;
+}
+
+
+/* the thread of the program gets a signal; it stays pending, so this is last */
+static void
+test_signal(void)
+{
+	struct task_struct* sender;
+
+	CHECK(!signal_pending(current));
+	sender = kthread_run(signal_thread, current, "signal");
+	CHECK(wait_event_interruptible_timeout(sQueue, READ_ONCE(sReady) == 78,
+		5 * HZ) == -ERESTARTSYS);
+	kthread_stop(sender);
+	CHECK(signal_pending(current) && !fatal_signal_pending(current));
+	/* only a signal that ends the program ends this one */
+	CHECK(wait_event_killable_timeout(sQueue, READ_ONCE(sReady) == 78,
+		msecs_to_jiffies(30)) == 0);
 }
 
 
@@ -880,7 +915,12 @@ layer_test(int seconds)
 		{ "tables with readers", test_xarray_readers },
 		{ "fences", test_fence },
 		{ "groups of fences", test_fence_groups },
+#ifdef TEST_IN_KERNEL
+		{ "devices", test_devices },
+		{ "the card of QEMU", test_qemu_card },
+#else
 		{ "a card", test_card },
+#endif
 		{ "a program's memory", test_user_memory },
 		{ "files", test_files },
 		{ "numbers for files", test_file_numbers },
@@ -902,6 +942,8 @@ layer_test(int seconds)
 	}
 	pr_info("all at once\n");
 	test_crowd(seconds);
+	pr_info("a signal\n");
+	test_signal();
 
 	lx_files_exit();
 	rcu_barrier();

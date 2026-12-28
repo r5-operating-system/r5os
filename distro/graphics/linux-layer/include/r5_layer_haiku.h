@@ -9,6 +9,7 @@
 #ifndef R5_LAYER_HAIKU_H
 #define R5_LAYER_HAIKU_H
 
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -55,4 +56,5 @@ void lx_haiku_dma_unmap(void* handle, unsigned long long address,
 }
 #endif
 
-#endif	/* R5_LAYER_HAIKU_H */
+
+#endif	// R5_LAYER_HAIKU_H

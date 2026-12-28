@@ -11,6 +11,7 @@
 #ifndef R5_IRQ_H
 #define R5_IRQ_H
 
+
 typedef enum irqreturn {
 	IRQ_NONE = 0,
 	IRQ_HANDLED = 1,
@@ -37,5 +38,6 @@ void enable_irq(unsigned int irq);
 #define request_irq(irq, handler, flags, name, data) \
 	request_threaded_irq(irq, handler, NULL, flags, name, data)
 #define synchronize_hardirq(irq)	(synchronize_irq(irq), true)
+
 
 #endif	/* R5_IRQ_H */

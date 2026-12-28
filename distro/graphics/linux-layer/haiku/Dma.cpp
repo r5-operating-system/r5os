@@ -1,9 +1,11 @@
 /*
  * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
  * SPDX-License-Identifier: MIT
- *
- * Addresses of memory for a card, from Haiku's DMA module (<DMA.h>).
  */
+
+
+/*!	Addresses of memory for a card, from Haiku's DMA module (<DMA.h>). */
+
 
 #include <string.h>
 
@@ -14,9 +16,10 @@
 #include <r5_layer_haiku.h>
 
 
-static_assert(LX_HAIKU_DMA_NO_IOMMU == (int)B_DMA_NO_IOMMU
-	&& LX_HAIKU_DMA_PASS_THROUGH == (int)B_DMA_PASS_THROUGH
-	&& LX_HAIKU_DMA_TRANSLATED == (int)B_DMA_TRANSLATED, "modes of <DMA.h>");
+static_assert(LX_HAIKU_DMA_NO_IOMMU == static_cast<int>(B_DMA_NO_IOMMU)
+	&& LX_HAIKU_DMA_PASS_THROUGH == static_cast<int>(B_DMA_PASS_THROUGH)
+	&& LX_HAIKU_DMA_TRANSLATED == static_cast<int>(B_DMA_TRANSLATED),
+	"modes of <DMA.h>");
 
 
 static const int kLinuxENODEV = 19;
@@ -30,7 +33,7 @@ int
 lx_haiku_dma_init(const char* driver)
 {
 	strlcpy(sDriver, driver, sizeof(sDriver));
-	return get_module(B_DMA_MODULE_NAME, (module_info**)&sDMA) == B_OK
+	return get_module(B_DMA_MODULE_NAME, reinterpret_cast<module_info**>(&sDMA)) == B_OK
 		? 0 : -kLinuxENODEV;
 }
 
@@ -44,8 +47,9 @@ lx_haiku_dma_exit(void)
 }
 
 
-/*	The layer maps all memory of a card through this module, so the IOMMU may
-	translate the card when the kernel's settings name the driver. */
+/*!	The layer maps all memory of a card through this module, so the IOMMU may
+	translate the card when the kernel's settings name the driver.
+*/
 int
 lx_haiku_dma_open(int bus, int device, int function, void** _handle,
 	int* _mode)
@@ -75,7 +79,7 @@ void
 lx_haiku_dma_close(void* handle)
 {
 	if (sDMA != NULL && handle != NULL)
-		sDMA->put_device((dma_device)handle);
+		sDMA->put_device(static_cast<dma_device>(handle));
 }
 
 
@@ -84,8 +88,8 @@ lx_haiku_dma_map(void* handle, unsigned long long physical,
 	unsigned long size, int deviceWrites, unsigned long long* _address)
 {
 	generic_addr_t address;
-	if (sDMA->map_physical((dma_device)handle, physical, size,
-			deviceWrites ? B_READ_DEVICE : 0, &address) != B_OK) {
+	if (sDMA->map_physical(static_cast<dma_device>(handle), physical, size,
+			deviceWrites != 0 ? B_READ_DEVICE : 0, &address) != B_OK) {
 		return -kLinuxENOMEM;
 	}
 	*_address = address;
@@ -97,7 +101,8 @@ void
 lx_haiku_dma_unmap(void* handle, unsigned long long address,
 	unsigned long size)
 {
-	status_t status = sDMA->unmap_physical((dma_device)handle, address, size);
+	status_t status = sDMA->unmap_physical(static_cast<dma_device>(handle),
+		address, size);
 	if (status != B_OK) {
 		dprintf("linux layer: %#llx, %lu bytes, stays mapped for the card: "
 			"%s\n", address, size, strerror(status));

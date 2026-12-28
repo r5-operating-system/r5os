@@ -859,9 +859,9 @@ lx_haiku_read_file(const char* path, void** _data, unsigned long* _size)
 	int error = -kLinuxEIO;
 	uint8* data = NULL;
 	struct stat st;
-	if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_size > 0
+	if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode)
 		&& st.st_size <= kLargest) {
-		data = (uint8*)malloc(st.st_size);
+		data = (uint8*)malloc(st.st_size + 1);
 		error = data != NULL ? 0 : -kLinuxENOMEM;
 		for (off_t done = 0; error == 0 && done < st.st_size;) {
 			ssize_t bytes = read(fd, data + done, st.st_size - done);

@@ -6,6 +6,7 @@
  * the made-up card of host_card.c.
  */
 
+
 #include <linux/scatterlist.h>
 
 #include <r5_layer_haiku.h>
@@ -694,12 +695,20 @@ test_interrupts(void)
 
 
 void
+test_devices(void)
+{
+	test_objects();
+	test_managed();
+}
+
+
+#ifndef TEST_IN_KERNEL
+void
 test_card(void)
 {
 	host_card_plug();
 	host_dma_mode(LX_HAIKU_DMA_NO_IOMMU);
-	test_objects();
-	test_managed();
+	test_devices();
 	test_find();
 	test_in_use();
 	test_config();
@@ -713,3 +722,4 @@ test_card(void)
 	lx_pci_exit();
 	CHECK(host_maps() == 0 && host_dma_left() == 0);
 }
+#endif	/* TEST_IN_KERNEL */

@@ -11,6 +11,7 @@
 #ifndef R5_DMA_H
 #define R5_DMA_H
 
+
 enum dma_data_direction {
 	DMA_BIDIRECTIONAL = 0,
 	DMA_TO_DEVICE = 1,
@@ -112,5 +113,6 @@ dma_map_sg_attrs(struct device* device, struct scatterlist* list, int count,
 	do { } while (0)
 #define dma_sync_sgtable_for_device(device, table, direction) \
 	do { } while (0)
+
 
 #endif	/* R5_DMA_H */

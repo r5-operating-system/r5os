@@ -12,6 +12,7 @@
 #ifndef R5_USER_H
 #define R5_USER_H
 
+
 bool lx_access_ok(const void __user* address, unsigned long size);
 /* these give how many bytes were not copied: all or none */
 unsigned long copy_from_user(void* to, const void __user* from,
@@ -87,5 +88,6 @@ char* strndup_user(const char __user* from, long size);
 /*	The memory of a program as a buffer of the card needs CONFIG_MMU_NOTIFIER
 	and CONFIG_HMM_MIRROR, and the layer sets neither: Haiku does not tell a
 	driver when a mapping goes. The drivers then answer that they cannot. */
+
 
 #endif	/* R5_USER_H */

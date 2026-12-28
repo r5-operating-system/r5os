@@ -5,15 +5,23 @@
 #ifndef LINUX_LAYER_TEST_H
 #define LINUX_LAYER_TEST_H
 
+
+#ifdef __cplusplus
+#define _Bool bool
+#endif
+
 /* host.c: seen by both sides, so only plain C types */
 void host_fail(const char* what);
 void host_expect_warnings(int count);
-void host_signal(int thread);
+/* false: this thread takes no signals, as in Haiku's kernel */
+_Bool host_signal(int thread);
 long host_allocations(void);
 unsigned long host_frames_used(void);
 void host_allow_frames(unsigned long count);
 void host_low_memory(int level);
 int host_regions(void);
+/* whether it has memory below 4 GiB to give */
+_Bool host_has_low_memory(void);
 /* this thread is an interrupt: it may not wait */
 extern __thread int gHostInterrupt;
 
@@ -21,8 +29,8 @@ void host_in_team(int team, void (*entry)(void));
 
 /* host_user.c: a program's memory of four pages. The third cannot be written
    to and the fourth is not there. */
-#define USER_BASE	0x10000000ul
-#define USER_PAGES	4
+#define TEST_USER_BASE	0x10000000ul
+#define TEST_USER_PAGES	4
 /* where the test finds what the program has at that place */
 char* host_user(unsigned long offset);
 
@@ -45,6 +53,11 @@ int run_threads(int count, int (*entry)(void*));
 
 /* card.c */
 void test_card(void);
+/* what of it needs no made-up card */
+void test_devices(void);
+
+/* qemu_card.c */
+void test_qemu_card(void);
 
 /* files.c */
 void test_user_memory(void);
@@ -74,5 +87,6 @@ void test_xarray_readers(void);
 			host_fail(__FILE_NAME__ ":" __stringify(__LINE__) ": " #c); \
 	} while (0)
 #endif
+
 
 #endif	/* LINUX_LAYER_TEST_H */

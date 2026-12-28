@@ -13,6 +13,7 @@
 #ifndef R5_LINUX_H
 #define R5_LINUX_H
 
+
 #include <stdarg.h>
 #include <stddef.h>
 
@@ -814,5 +815,6 @@ void mmdrop(struct mm_struct* mm);
 
 #include <r5_user.h>
 #include <r5_file.h>
+
 
 #endif	/* R5_LINUX_H */

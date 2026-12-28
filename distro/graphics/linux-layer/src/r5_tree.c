@@ -7,6 +7,7 @@
  * red, and NULL counts as black.
  */
 
+
 #define BLACK	1ul
 
 
@@ -104,7 +105,7 @@ rb_erase_augmented(struct rb_node* node, struct rb_root* root,
 	bool black;		/* the place loses a black node */
 
 	if (node->rb_left != NULL && node->rb_right != NULL) {
-		/* the next node takes this one's place and colour */
+		/* the next node takes this one's place and color */
 		struct rb_node* next = node->rb_right;
 
 		while (next->rb_left != NULL)

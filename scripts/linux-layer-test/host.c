@@ -7,6 +7,7 @@
  * a wrong unlock or a second lock by the same thread stops the test.
  */
 
+
 #define _GNU_SOURCE
 #include <errno.h>
 #include <execinfo.h>
@@ -347,17 +348,25 @@ lx_haiku_event_wait(void* event, long long timeout)
 }
 
 
-void
+bool
+host_has_low_memory(void)
+{
+	return false;
+}
+
+
+bool
 host_signal(int thread)
 {
 	struct event* event;
 	__atomic_store_n(&sThreads[thread].signal, true, __ATOMIC_SEQ_CST);
 	event = __atomic_load_n(&sThreads[thread].waits, __ATOMIC_SEQ_CST);
 	if (event == NULL)
-		return;
+		return true;
 	pthread_mutex_lock(&event->lock);
 	pthread_cond_broadcast(&event->changed);
 	pthread_mutex_unlock(&event->lock);
+	return true;
 }
 
 
@@ -423,8 +432,7 @@ lx_haiku_wait_for_thread(lx_thread_id thread)
 lx_thread_id
 lx_haiku_current_thread(void)
 {
-	/* 0 is "nobody" in a lock, so the first thread is the last number */
-	return tThread != 0 ? tThread : MAX_THREADS - 1;
+	return tThread;
 }
 
 
@@ -852,7 +860,9 @@ host_fail(const char* what)
 int
 main(int argc, char** argv)
 {
-	strcpy(sThreads[MAX_THREADS - 1].name, "main");
+	/* 0 is "nobody" in a lock, so the first thread is the last number */
+	tThread = MAX_THREADS - 1;
+	strcpy(sThreads[tThread].name, "main");
 	ram_init();
 	layer_test(argc > 1 ? atoi(argv[1]) : 5);
 	if (sExitHook != NULL && sThreads[MAX_THREADS - 1].task != NULL)

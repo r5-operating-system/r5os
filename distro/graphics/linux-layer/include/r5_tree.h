@@ -9,6 +9,7 @@
 #ifndef R5_TREE_H
 #define R5_TREE_H
 
+
 struct rb_node {
 	/* the parent, with 1 in the lowest bit when this node is black */
 	unsigned long lx_parent;
@@ -411,5 +412,6 @@ llist_add_batch(struct llist_node* first, struct llist_node* last,
 		at != NULL && ({ after = rb_entry_safe(at->member.next, \
 			__typeof__(*at), member); 1; }); \
 		at = after)
+
 
 #endif	/* R5_TREE_H */

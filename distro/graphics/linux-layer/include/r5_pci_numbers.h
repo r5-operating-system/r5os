@@ -9,6 +9,7 @@
 #ifndef R5_PCI_NUMBERS_H
 #define R5_PCI_NUMBERS_H
 
+
 /* one line of a driver's list of cards; a line of zeros ends it */
 struct pci_device_id {
 	u32 vendor;
@@ -125,5 +126,6 @@ typedef unsigned long kernel_ulong_t;
 #define PCI_VENDOR_ID_DELL	0x1028
 #define PCI_VENDOR_ID_APPLE	0x106b
 #define PCI_VENDOR_ID_INTEL	0x8086
+
 
 #endif	/* R5_PCI_NUMBERS_H */

@@ -14,6 +14,7 @@
 #ifndef R5_XARRAY_H
 #define R5_XARRAY_H
 
+
 typedef unsigned int xa_mark_t;
 
 #define XA_MARK_0	0u
@@ -199,5 +200,6 @@ void** lx_radix_tree_next(struct radix_tree_root* root,
 #define radix_tree_for_each_slot(slot, root, iterator, start) \
 	for ((iterator)->next_index = (start); \
 		(slot = lx_radix_tree_next(root, iterator)) != NULL;)
+
 
 #endif	/* R5_XARRAY_H */
