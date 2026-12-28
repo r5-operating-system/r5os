@@ -153,6 +153,23 @@ status_t	set_window_corner_radii(BWindow* window, float leftTop,
 status_t	get_window_frame_radii(BWindow* window, float* leftTop,
 				float* rightTop, float* leftBottom, float* rightBottom);
 
+// The tab of the program's own window becomes a button of the program: the
+// decorator the user chose always draws it as the tab of the active window,
+// and a click on it sends BMessage(what) to \a window. The focus itself does
+// not change. Nothing but the tab shows, no border, content or shadow, so it
+// can stand on the edge of another window of the program. The width of the
+// window is the most the tab can have.
+// As for the close box, the click counts at the release of the primary
+// button, where the press was: both on the tab, or both on the box (which
+// then does not send B_QUIT_REQUESTED). A double click is two clicks.
+// Nothing is sent while a modal window waits for an answer. The mouse and
+// the window modifier keys do not move, resize, slide or activate the window,
+// and it cannot be stacked or tiled. MoveTo(), ResizeTo() and Activate()
+// work as before; B_AVOID_FOCUS keeps the keyboard away from it.
+// 0 for \a what gives the ordinary window back. Without a tab, as with
+// B_NO_BORDER_WINDOW_LOOK, it counts from the next SetLook() on.
+status_t	set_window_tab_button(BWindow* window, uint32 what);
+
 
 }	// namespace BAppearanceKit
 

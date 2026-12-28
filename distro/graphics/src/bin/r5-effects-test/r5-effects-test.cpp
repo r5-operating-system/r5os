@@ -35,6 +35,14 @@
  * set_window_corner_radii()), its upper corners stay square. The radii are
  * printed when they change: choose another decorator while it runs.
  *
+ *   r5-effects-test tab [seconds]
+ *
+ * tab (28 Dec 2026) opens a titled window with a bar over its bottom, and
+ * on the bar a window of which only the tab shows
+ * (set_window_tab_button()). That tab must look as the one of the active
+ * window under every decorator and theme. The right half of the bar gives
+ * the ordinary tab back and takes it again; each click is printed.
+ *
  *   r5-effects-test round-move [radius] [seconds]
  *   r5-effects-test zoom [autohide]
  *   r5-effects-test deskbar-add <path>
@@ -274,6 +282,141 @@ private:
 };
 
 
+// A bar over the bottom of TabWindow. A press in it tells that window which
+// half it was.
+class TabBarView : public BView {
+public:
+	TabBarView(BRect frame, BWindow* over)
+		:
+		BView(frame, "bar", B_FOLLOW_ALL, B_WILL_DRAW),
+		fOver(over)
+	{
+		SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
+	}
+
+	virtual void MouseDown(BPoint where)
+	{
+		if (where.x > Bounds().Width() / 2)
+			fOver->PostMessage('swch');
+	}
+
+private:
+	BWindow*	fOver;
+};
+
+
+// The window on the bar: only its tab shows.
+class TabButtonWindow : public BWindow {
+public:
+	TabButtonWindow(BWindow* over)
+		:
+		BWindow(BRect(0, 0, 300, 20), "Tab", B_TITLED_WINDOW_LOOK,
+			B_FLOATING_SUBSET_WINDOW_FEEL, B_AVOID_FOCUS | B_NOT_MOVABLE
+				| B_NOT_RESIZABLE | B_NOT_ZOOMABLE | B_NOT_MINIMIZABLE),
+		fClicks(0),
+		fOn(true)
+	{
+		AddToSubset(over);
+		status_t status = set_window_tab_button(this, 'tabb');
+		printf("r5-effects-test: tab button: %s\n", strerror(status));
+		fflush(stdout);
+	}
+
+	virtual void MessageReceived(BMessage* message)
+	{
+		switch (message->what) {
+			case 'tabb':
+				printf("r5-effects-test: click %" B_PRId32 "\n", ++fClicks);
+				fflush(stdout);
+				break;
+			case 'swch':
+				fOn = !fOn;
+				printf("r5-effects-test: tab button %s: %s\n",
+					fOn ? "on" : "off",
+					strerror(set_window_tab_button(this, fOn ? 'tabb' : 0)));
+				fflush(stdout);
+				break;
+			default:
+				BWindow::MessageReceived(message);
+		}
+	}
+
+	virtual bool QuitRequested()
+	{
+		// Without a message the program itself asks, because its time is over.
+		if (CurrentMessage() == NULL)
+			return true;
+		printf("r5-effects-test: B_QUIT_REQUESTED\n");
+		fflush(stdout);
+		return false;
+	}
+
+	virtual void WindowActivated(bool active)
+	{
+		printf("r5-effects-test: the tab's window %s active\n",
+			active ? "is" : "is not");
+		fflush(stdout);
+	}
+
+private:
+	int32	fClicks;
+	bool	fOn;
+};
+
+
+class TabWindow : public BWindow {
+public:
+	TabWindow(BRect frame)
+		:
+		BWindow(frame, "Active window", B_TITLED_WINDOW,
+			B_QUIT_ON_WINDOW_CLOSE | B_ASYNCHRONOUS_CONTROLS),
+		fTab(new TabButtonWindow(this)),
+		fBar(new BWindow(BRect(0, 0, 100, 60), "Bar",
+			B_NO_BORDER_WINDOW_LOOK, B_FLOATING_SUBSET_WINDOW_FEEL,
+			B_AVOID_FOCUS | B_NOT_CLOSABLE | B_WILL_ACCEPT_FIRST_CLICK))
+	{
+		AddChild(new EdgeView(Bounds()));
+		fBar->AddToSubset(this);
+		fBar->AddChild(new TabBarView(fBar->Bounds(), this));
+		_Place();
+		// the tab last, so the shadow of the bar does not fall on it
+		fBar->Show();
+		fTab->Show();
+	}
+
+	virtual void FrameMoved(BPoint where)
+	{
+		_Place();
+	}
+
+	virtual void FrameResized(float width, float height)
+	{
+		_Place();
+	}
+
+	virtual void MessageReceived(BMessage* message)
+	{
+		if (message->what == 'swch')
+			fTab->PostMessage(message);
+		else
+			BWindow::MessageReceived(message);
+	}
+
+private:
+	void _Place()
+	{
+		BRect inside = Frame();
+		fBar->MoveTo(inside.left, inside.bottom - 60);
+		fBar->ResizeTo(inside.Width(), 60);
+		float border = fTab->Frame().left - fTab->DecoratorFrame().left;
+		fTab->MoveTo(inside.left + border, inside.bottom - 60 + border);
+	}
+
+	BWindow*	fTab;
+	BWindow*	fBar;
+};
+
+
 // A titled window with a bar on glass along its bottom; the bar is a window
 // of its own and has the lower corners of the frame.
 class CornersWindow : public BWindow {
@@ -468,6 +611,8 @@ private:
 			return _Round(value, fArgc > 3 ? fArgv[3] : NULL);
 		if (strcmp(what, "corners") == 0)
 			return _Corners(value);
+		if (strcmp(what, "tab") == 0)
+			return _Tab(value);
 		if (strcmp(what, "round-move") == 0)
 			return _RoundMove(value, fArgc > 3 ? fArgv[3] : NULL);
 		if (strcmp(what, "zoom") == 0)
@@ -639,6 +784,17 @@ private:
 		(new CornersWindow(BRect(200, 160, 800, 560)))->Show();
 		printf("r5-effects-test: corners, %" B_PRId32 " s\n",
 			fWindowSeconds);
+		SetPulseRate(fWindowSeconds * 1000000LL);
+		return 0;
+	}
+
+	int _Tab(const char* secondsArg)
+	{
+		fWindowSeconds = secondsArg != NULL ? atoi(secondsArg) : 60;
+		if (fWindowSeconds <= 0)
+			fWindowSeconds = 60;
+		(new TabWindow(BRect(200, 160, 800, 560)))->Show();
+		printf("r5-effects-test: tab, %" B_PRId32 " s\n", fWindowSeconds);
 		SetPulseRate(fWindowSeconds * 1000000LL);
 		return 0;
 	}
@@ -975,6 +1131,7 @@ private:
 			"       r5-effects-test glass|plain|full|tick|slide [seconds]\n"
 			"       r5-effects-test round [radius] [seconds]\n"
 			"       r5-effects-test corners [seconds]\n"
+			"       r5-effects-test tab [seconds]\n"
 			"       r5-effects-test round-move [radius] [seconds]\n"
 			"       r5-effects-test zoom [autohide]\n"
 			"       r5-effects-test deskbar-add <path>\n"

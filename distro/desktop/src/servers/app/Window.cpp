@@ -99,6 +99,7 @@ Window::Window(const BRect& frame, const char *name,
 	fDrawableWarned(false),
 	fCornerRadii(),
 	fShadowKind(0),
+	fTabButton(0),
 	fEdgeColor(make_color(0, 0, 0)),
 	fEdgeWidth(0.0f),
 	fTransitionEdge(0),
@@ -302,6 +303,7 @@ Window::GetFullRegion(BRegion* region)
 // SPDX-License-Identifier: MIT
 	// The round outline: its cut corners are not the window's.
 	_ExcludeOutlineCut(region);
+	_KeepOnlyTab(region);
 // SPDX-SnippetEnd
 }
 
@@ -326,6 +328,7 @@ Window::GetBorderRegion(BRegion* region)
 	const window_outline* rim = _SteppedRim(&color);
 	if (rim != NULL)
 		region->Include(&rim->rim);
+	_KeepOnlyTab(region);
 // SPDX-SnippetEnd
 }
 
@@ -944,11 +947,23 @@ Window::ReloadDecor()
 	// set the correct focus and top layer tab
 	for (int32 i = 0; i < stack->CountWindows(); i++) {
 		Window* window = stack->WindowAt(i);
-		if (window->IsFocus())
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		if (window->IsFocus() || window->TabButton() != 0)
 			decorator->SetFocus(i, true);
+// SPDX-SnippetEnd
 		if (window == stack->TopLayerWindow())
 			decorator->SetTopTab(i);
 	}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// AllocateDecorator() gave it the buffer of this window, the first one;
+	// it draws in that of the window on top (#6327).
+	if (stack->TopLayerWindow() != NULL)
+		decorator->SetDrawingEngine(stack->TopLayerWindow()->GetDrawingEngine());
+// SPDX-SnippetEnd
 
 	return true;
 }
@@ -1476,7 +1491,11 @@ Window::SetFocus(bool focus)
 	fIsFocus = focus;
 	if (decorator) {
 		int32 index = PositionInStack();
-		decorator->SetFocus(index, focus);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		decorator->SetFocus(index, focus || fTabButton != 0);
+// SPDX-SnippetEnd
 	}
 
 	Activated(focus);
@@ -1714,8 +1733,12 @@ Window::SetLook(window_look look, BRegion* updateRegion)
 		// we need a new decorator
 		decorator = gDecorManager.AllocateDecorator(this);
 		fCurrentStack->SetDecorator(decorator);
-		if (IsFocus())
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		if (IsFocus() || fTabButton != 0)
 			decorator->SetFocus(stackPosition, true);
+// SPDX-SnippetEnd
 	}
 
 	if (decorator != NULL) {
@@ -2485,6 +2508,7 @@ Window::_UpdateContentRegion()
 	const window_outline* rim = _SteppedRim(&rimColor);
 	if (rim != NULL)
 		fContentRegion.Exclude(&rim->rim);
+	_KeepOnlyTab(&fContentRegion);
 // SPDX-SnippetEnd
 
 	fContentRegionValid = true;
@@ -2614,6 +2638,39 @@ Window::SetCornerRadii(const float* radii)
 	// are made again (external review, 23 Nov 2026: the specks after round
 	// to square, the round top corners of Classic in Safe mode)
 	_DecoratorShapeChanged();
+}
+
+
+/*!	The tab is a button of the program (set_window_tab_button()). Only the
+	decorator is told that it has the focus, so each one draws its own active
+	tab; IsFocus() stays.
+*/
+void
+Window::SetTabButton(uint32 what)
+{
+	bool changes = (what != 0) != (fTabButton != 0);
+	fTabButton = what;
+	if (!changes)
+		return;
+	::Decorator* decorator = Decorator();
+	if (decorator != NULL)
+		decorator->SetFocus(PositionInStack(), IsFocus() || what != 0);
+	_DecoratorShapeChanged();
+}
+
+
+/*!	Of a window whose tab is a button nothing but the tab shows. Its frame
+	and its content are in none of its regions, so they are not drawn and get
+	no clicks.
+*/
+void
+Window::_KeepOnlyTab(BRegion* region)
+{
+	::Decorator* decorator = fTabButton != 0 ? Decorator() : NULL;
+	if (decorator == NULL)
+		return;
+	BRegion tab(decorator->TitleBarRect());
+	region->IntersectWith(&tab);
 }
 
 
@@ -2986,6 +3043,17 @@ Window::AddWindowToStack(Window* window)
 		DesktopSettings settings(fDesktop);
 		decorator->AddTab(settings, window->Title(), window->Look(),
 			window->Flags(), position, &dirty);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// The added window is on top now, and each window has a buffer of its
+		// own: the tabs and the frame have to be drawn in that one (#6327).
+		decorator->SetDrawingEngine(window->GetDrawingEngine());
+		// A decorator tells which tabs are glass by the focus, and the
+		// layers are made below, before SetFocus(): the active tab was glass
+		// until the next click.
+		decorator->SetFocus(window->PositionInStack(), window->IsFocus());
+// SPDX-SnippetEnd
 	}
 
 	window->SetLook(window->Look(), &dirty);

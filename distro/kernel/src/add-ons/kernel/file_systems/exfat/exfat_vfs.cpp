@@ -104,7 +104,7 @@ static void
 note_disk(Volume* volume, status_t status)
 {
 	if (status == B_BAD_DATA || !volume->Disk()->can_write)
-		volume->MarkReadOnly();
+		volume->StopWriting();
 }
 
 
@@ -356,9 +356,11 @@ create_entry(Volume* volume, Inode* directory, const char* name,
 		MutexLocker again(volume->AllocLock());
 		status_t removed = exfat_deactivate(volume->Store(), volume->Disk(),
 			&dir, created.entry_index, (uint32)created.secondary_count + 1);
-		if (removed != B_OK) {
+		if (removed == B_NO_MEMORY && volume->Disk()->can_write) {
+			// It stays, as an empty file or folder that the next lookup finds.
+		} else if (removed != B_OK) {
 			// The entry can still be there, with these clusters.
-			volume->MarkReadOnly();
+			volume->StopWriting();
 		} else if (created.first_cluster >= 2) {
 			exfat_free_allocation(volume->Store(), volume->Disk(),
 				created.first_cluster, created.data_length, created.flags);
@@ -461,6 +463,11 @@ unlink_name(Volume* volume, Inode* directory, const char* name, bool directoryOn
 		release_parent(volume, &grand);
 		return status;
 	}
+	if (inode->IsDamaged()) {
+		release_parent(volume, &grand);
+		put_vnode(volume->FSVolume(), id);
+		return B_BAD_DATA;
+	}
 	allocation.Lock();
 	if (grand.held)
 		fill_node(grand.inode, &grand.node, NULL);
@@ -526,7 +533,7 @@ exfat_remove_vnode(fs_volume* _volume, fs_vnode* _node, bool /*reenter*/)
 		status_t freed = exfat_free_allocation(volume->Store(), volume->Disk(),
 			inode->StartCluster(), (uint64)inode->Size(), inode->StreamFlags());
 		if (freed == B_BAD_DATA)
-			volume->MarkReadOnly();
+			volume->StopWriting();
 	}
 	delete inode;
 	return B_OK;
@@ -693,6 +700,8 @@ exfat_rename_vnode(fs_volume* _volume, fs_vnode* _fromDir, const char* fromName,
 		status = get_vnode(volume->FSVolume(), destID, (void**)&replaced);
 		if (status != B_OK)
 			replaced = NULL;
+		else if (replaced->IsDamaged())
+			status = B_BAD_DATA;
 	}
 	// Whoever changes the size or the entry of a node holds MetaLock() and
 	// AllocLock(). MetaLock() is kept until the inode has its new entry: nobody
@@ -870,6 +879,8 @@ set_file_size(Inode* inode, off_t size, bool writeBack)
 	Volume* volume = inode->GetVolume();
 	if (volume->IsReadOnly())
 		return B_READ_ONLY_DEVICE;
+	if (inode->IsDamaged())
+		return B_BAD_DATA;
 	if (inode->IsDirectory())
 		return B_IS_A_DIRECTORY;
 	if (size < 0)
@@ -1013,6 +1024,8 @@ exfat_write_stat(fs_volume* _volume, fs_vnode* _node, const struct stat* stat,
 	}
 	if (volume->IsReadOnly())
 		return B_READ_ONLY_DEVICE;
+	if (inode->IsDamaged())
+		return B_BAD_DATA;
 	status_t allowed = check_write_stat_permissions(inode->GroupID(),
 		inode->UserID(), inode->Mode(), stat_changes(inode, stat, mask), stat);
 	if (allowed != B_OK)
@@ -1793,7 +1806,10 @@ exfat_fsync(fs_volume* _volume, fs_vnode* _node, bool /*dataOnly*/)
 		}
 		return status;
 	}
-	if (status == B_OK)
+	// The data has to be on the disk before the entry that says so. That entry
+	// can be in the block cache already, from a close(). When nothing changed
+	// since the last sync, the flush at the end is enough.
+	if (status == B_OK && (inode->NeedsCommit() || volume->Disk()->dirty))
 		status = volume->FlushDrive();
 	if (status == B_OK && inode->NeedsCommit())
 		status = commit_entry(inode, valid);
