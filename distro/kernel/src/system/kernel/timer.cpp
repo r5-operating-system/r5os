@@ -469,6 +469,7 @@ cancel_timer(timer* event)
 
 			// It was added during the wait, and goes off already.
 			cpuData.current_event = NULL;
+			r5_remove_event_from_list(event, &cpuData.events);
 		}
 		r5_remove_event_from_list(event, &cpuData.events);
 	}
