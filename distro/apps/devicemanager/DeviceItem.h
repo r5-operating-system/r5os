@@ -33,6 +33,9 @@ public:
 			uint32				Cookie() const { return fCookie; }
 			int32				Status() const { return fStatus; }
 
+	// The side of a row's icon, from the size of the plain font.
+	static	float				IconSide();
+
 	static	int					Compare(const BListItem* a,
 									const BListItem* b);
 

@@ -12,6 +12,59 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-28 - Libraries: a file can be saved on a disk without attributes (#6390)
+
+**Problem.** Writan could not save a document on a USB stick with FAT: "General system error", and no file.
+
+**Cause.** `r5_admin_replace_file()` in libr5admin sets the file type (`BEOS:TYPE`) on the new file before it gets its name, and counted a failure as a failed save. FAT, exFAT, NTFS and ext2 have no call to write an attribute. It also returned the -1 of `fs_write_attr()` as the error. On NTFS the step before it fails too: that driver shows every file as 0666 and refuses to change a mode, so `r5_replace_file()` without a type could not save there either.
+
+**What changed.**
+
+- A type that cannot be stored no longer stops the save, here and in `r5_admin_replace_home_file()`.
+- A mode that cannot be stored no longer stops it when the file belongs to the caller and everyone may read it (0644, what `r5_replace_file()` uses). A private file, or one for a named owner, is still refused on such a disk.
+- Device Manager calls `r5_replace_file_typed()` again for an exported report; #6389 had worked around this.
+- What's new has a section, build 10126.
+
+**Limits.** On NTFS the saved file is readable and writable for everyone, as every file there.
+
+**Tested.** In QEMU, with the new library beside a build of 28 December. Before: Writan and Device Manager both failed on a FAT stick. After: Writan saved a document on FAT, saved it again over the first, and saved it on NTFS; the files unpack without errors and no temporary file stays behind. Device Manager exported to FAT and to the home folder, where the file has the type `text/plain`. Not tested: exFAT, ext2, a whole image with this change, and a real stick.
+
+## 2026-12-28 - Device Manager: the Properties window is whole again (#6387)
+
+**Problem.** Properties of a device with lines in the system log was cut off at the right. "Turn off driver" on the Driver tab, the scroll bars on Details and Events and the arrow of the Property menu fell outside the window. A review with the new interface skill found this and the points below.
+
+**Cause.** The text on Events does not wrap, and a `BTextView` without word wrap asks for the width of its longest line as its smallest width. The scroll view and the tab view pass that on, and a tab view gives all tabs one width. The explicit smallest size of the tab view then hid that from the window, so the tabs were wider than the window.
+
+**What changed.**
+
+- The scroll view on Events has a smallest size of its own. The tab view asks its tabs what they need before it gets its smallest size, so a long text in another language makes the window wider instead of cutting it off.
+- Properties and Turned-off drivers can be made wider. A lone line of text above the list kept them as narrow as that line; Turned-off drivers opened about 240 wide instead of 460.
+- The main window keeps a usable list at its smallest size. `SetSizeLimits()` did not last, because the window takes its limits from the views at every layout.
+- Return on the question about turning a driver off now answers Cancel. The main window goes on with its work while the question is open.
+- "No drivers are turned off." can no longer be selected.
+- The list has the focus when the main window or Turned-off drivers opens. Tab reaches the texts on General and Events.
+- Command+C copies from the view with the focus. It always took the value chosen on Details.
+- The list stays where it is when a device comes or goes.
+- A thread reads the driver file, its package and up to 2 MB of the log. The main window did that before Properties opened.
+- The icons follow the font size and the scale of the desktop, and the arrow on "Scan for hardware changes" follows the colors.
+- Command+Q in every window saves the place of the main window. Windows open inside the screen.
+- The settings and an exported report are written beside the old file first (`r5_replace_file()`).
+- Properties has "Close" instead of "OK", and About names the R5 Operating System Contributors.
+
+**Limits.** Toolbar buttons as in Sendan, right-aligned labels, the badges in the list and the message after turning a driver off are design questions and stay as they were. The devices are still read in the main window's thread.
+
+**Tested.** In QEMU on a build of this change, 1280 by 800, in English, themes R5 light and R5 Modern dark:
+
+- All four tabs of the network card, at the first size and wider.
+- Tab to Events, then select all and copy while a value was selected on Details: the log lines were on the clipboard.
+- The question answered with Return, then with Turn off. The driver was listed under Turned-off drivers and was turned on again there. The empty list could not be selected.
+- The smallest size of the main window. A long list, scrolled, kept its place after a scan and while a USB keyboard was plugged in and out.
+- From font size 12 to 14 with both windows open, and Properties opened with the main window in the lower right corner.
+- Command+Q in Properties: the next start had the same size and view.
+- Export of the full details to a USB stick with FAT and to the home folder, where the file has the type `text/plain`. An earlier build of this change failed on the stick, because it set the type before the file had its name and FAT has no attributes; an independent review found that.
+
+Not tested: other languages, another scale of the desktop, a restart with the driver off, a device tree that cannot be read, and a real computer.
+
 ## 2026-12-28 - GPU Driver Kit: the design (#4597)
 
 - **Problem:** The website announces the GPU Driver Kit, but there was only a short plan. The owner wants a card to need as little work as possible, without borrowing laptops: a Linux stick, its data, the driver, and it works.
