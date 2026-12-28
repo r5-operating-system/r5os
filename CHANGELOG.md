@@ -44,6 +44,12 @@ Haiku lets only uid 0 change the scheduler mode. R5 does not take that, because 
 
 **Tested.** GitHub compiles it, and the BFS, ext2, FAT and NTFS host tests pass. `scripts/test-kits-merge.sh` tests `BBufferIO`, `BNetBuffer` and `BMimeType`. `scripts/haiku-merge-guest.sh` tests the threads, event queues and timers in QEMU, and has not run yet. No image was built, nothing was booted, and nothing was tried on hardware.
 
+## 2026-12-28 - Appsolutely: TowerUp stays at 1.1 for now
+
+**What changed.** TowerUp 1.5 (#6330) is taken out of the store list again, before the server published it. The owner decided on 28 Dec 2026 that 1.5 and 1.6 are not released on their own. TowerUp 1.7 will have everything in them.
+
+**Tested.** The package list, the store list and the picture are the same as before #6330.
+
 ## 2026-12-28 - Appsolutely: TowerUp 1.5
 
 **What changed.** TowerUp 1.5 takes the place of 1.1 (owner, 28 Dec 2026). It has 56 new rooms, an island and the desert to build on, settings, statistics, and assignments (r5-apps, pull request 11). The bar at the bottom follows the round corners of the window, its figures stand in columns, and the tab on it is the theme's own when R5 has `set_window_tab_button()` (r5-apps, pull request 12; #6313). A tower that 1.5 saved does not open in an older version. The store has a new picture.
