@@ -456,7 +456,10 @@ def run_boot(image, out, png_dir, report, mode, extra_drives=()):
             time.sleep(0.3)
             try:
                 with open(serial, errors="replace") as f:
-                    lines = [l.strip() for l in f if TAG in l]
+                    # Only whole lines: the guest may still be writing the
+                    # last one, and half a name is a wrong name.
+                    lines = [l.strip() for l in f
+                             if TAG in l and l.endswith("\n")]
             except OSError:
                 lines = []
             # Without the root job (an image that does not start it) the

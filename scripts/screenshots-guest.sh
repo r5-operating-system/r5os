@@ -685,7 +685,7 @@ fi
 # --- Settings pages -------------------------------------------------------
 if want settings; then
 	expect "$ST"
-	for id in information display power sound keyboard mouse touchscreen \
+	for id in information display power sound keyboard mouse \
 			shortcuts gamecontrollers notifications network wifi bluetooth \
 			accounts wallpaper deskbar whatsnew; do
 		case $id in

@@ -43,7 +43,7 @@ scripts/qemu-screenshots.py <copy of r5-os.image> generated/shots-<build> [welco
 | `vkquake2-first-start` | vkQuake II's first start, which offers the demo |
 | `vkquake2` | vkQuake II in its first level, after the demo was downloaded |
 | `about` | About R5 |
-| `settings-<page>` | Information, Display, Power, Sound, Keyboard, Mouse, Touch screen, Shortcuts, Game controllers, Notifications, Network, Wi-Fi, Bluetooth, Accounts, Wallpaper, Desktop and Deskbar, What's new |
+| `settings-<page>` | Information, Display, Power, Sound, Keyboard, Mouse, Shortcuts, Game controllers, Notifications, Network, Wi-Fi, Bluetooth, Accounts, Wallpaper, Desktop and Deskbar, What's new |
 | `writan`, `writan-review` | Writan with the letter, and with the newsletter's tracked changes and comment |
 | `tracker`, `tracker-archive` | The Documents folder, and the photo archive "Holiday photos.tar" browsed in Tracker as a read-only folder |
 | `aomi`, `devicemanager`, `midimonitor` | Aomi with the R5 website, Device Manager, MIDI Monitor |
