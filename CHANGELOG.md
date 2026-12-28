@@ -12,6 +12,27 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-28 - Attributes, disks and old messages - four fixes from air/OS and RenkuOS (#6318, #6322, #6323, #6324)
+
+**Problem.** Found while comparing R5 with the recent work in RenkuOS and air/OS. The code comes from Haiku, whose newest version still has all four.
+
+- **BFS (#6318):** an attribute that a program writes in several pieces could lose what it already had. When it became too large for the inode, only the new piece was put in its own file and the rest became zeros. A small write into a large attribute threw the rest away. A write into the middle of a small one cut off its end.
+- **Disks (#6322):** `IOSchedulerSimple::AbortRequest()` was empty. A request that could not be prepared was tried again and again with the scheduler's lock held, and every other request for that disk waited.
+- **`swap_data()` (#6323):** with a length that is not a multiple of the type's size it swapped one value too many, up to 7 bytes past the end. The length can come from a resource file or an old BeOS message.
+- **Old BeOS messages (#6324):** a damaged message left the fields that were read before the damage in the `BMessage`.
+
+**What changed.**
+
+- BFS: only a write at the start replaces an attribute, as `fs_write_attr()` says. Every other write keeps the rest, also when the attribute moves to a file of its own. Such a move is now reported as a change, not as a new attribute. From air/OS `73e2afb`. R5 adds that a short write during the move is an error.
+- BFS, found in the review of this fix: a write at 4 GiB or behind it lost the high bits of its position, passed the check for the inode and wrote outside the block. Any program could do that. A size so close to the largest number that its blocks cannot be counted is refused with `B_FILE_TOO_LARGE`. An attribute of 65536 bytes or more got a wrong key in its index, because its length was cut to 16 bits.
+- Disks: the request fails with the error. When some of its operations are still running, the last of them finishes it. From RenkuOS' draft #2178, which was closed there and not merged. It did not compile in R5: the scheduler may not set the status of a request. R5 has `IORequest::Abort()` for that, which takes the lock of the request. R5 already gave the DMA buffer back after such an error.
+- `swap_data()` swaps whole values and leaves the remaining bytes alone. From RenkuOS `1ec0488e86`.
+- `MessageAdapter::Unflatten()` empties the message on every error. From RenkuOS `fab766631d`.
+
+**Tested.** On the build computer. The new BFS test "attributes written in pieces" passes, and fails with the old `Inode.cpp` in 6 of its 11 cases. `scripts/test-message-adapter.sh` passes, and fails with the old code for every length with a rest and for every damaged message. The disk fix and the index key have no test of their own: they were only read.
+
+In QEMU, on build 117 (`main` with this and #6329), two processors, no GPU: an attribute of 300 KB, 6000 files made, half of them deleted and 1000 renamed, `checkfs -c` on the running boot volume without errors, NVMe with injected errors, and a disk that was forced off while programs waited for it. Nothing was tried on hardware.
+
 ## 2026-12-28 - FAT - a hidden folder stays hidden, and three rare leftovers
 
 **Problem ([#6300](https://github.com/r5-operating-system/r5os/issues/6300), [#6301](https://github.com/r5-operating-system/r5os/issues/6301)).** Found by reading, after the repair for #5944. Another system can mark a folder as hidden in the entry of the parent only. R5 wrote that entry again from the node of the folder, which comes from the folder's own "." entry, so a rename made the folder visible.
