@@ -25,6 +25,7 @@
 #include "gt/intel_gpu_commands.h"
 #include "gt/intel_gt.h"
 #include "gt/intel_reset.h"
+#include "gt/intel_rps.h"
 #include "i915_drv.h"
 #include "i915_file_private.h"
 #include "i915_params.h"
@@ -531,6 +532,24 @@ i915_enter(struct r5_core_card* card)
 }
 
 
+/*	The clock, and 0 while the engines sleep, as Linux says it. i915 reads a
+	temperature on separate cards only (DG1, DG2); graphics inside the processor
+	have the processor's. */
+static void
+i915_read_sensors(struct r5_core_card* card, r5_gpu_sensors* sensors)
+{
+	r5_gpu_sensor* sensor;
+
+	if (READ_ONCE(card->resting) || sensors->count >= R5_GPU_SENSOR_MAX)
+		return;
+	sensor = &sensors->sensor[sensors->count++];
+	sensor->kind = R5_GPU_SENSOR_CLOCK_GFX;
+	sensor->flags = 0;
+	sensor->value = (s64)intel_rps_read_actual_frequency(
+		&to_gt(card->i915)->rps) * 1000;
+}
+
+
 const struct r5_core_ops kI915Core = {
 	.name = "i915",
 	.facts = i915_facts,
@@ -548,6 +567,7 @@ const struct r5_core_ops kI915Core = {
 	.fence_hook = i915_fence_hook,
 	.fence_put = i915_fence_put,
 	.read_reg = i915_read_reg,
+	.read_sensors = i915_read_sensors,
 };
 
 

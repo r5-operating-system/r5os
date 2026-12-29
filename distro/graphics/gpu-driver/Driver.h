@@ -54,6 +54,7 @@ struct gpu_driver_maker {
 	const char*			sensor_node;
 	// the folder with the maker's firmware, in data/firmware
 	const char*			firmware;
+	uint16				vendor;
 	const r5_core_ops*	ops;
 
 	status_t			(*take)(gpu_driver_card* _card);
@@ -87,8 +88,7 @@ status_t gpu_driver_run(status_t (*function)(void* data), void* data,
 */
 void gpu_driver_start_is_good();
 
-// Tested.cpp: the cards where the core is on when no setting says otherwise.
-bool gpu_driver_is_default(uint16 vendor, uint16 device);
+// Tested.cpp
 bool gpu_driver_has_default_card();
 
 

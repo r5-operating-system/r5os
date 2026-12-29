@@ -347,7 +347,7 @@ The first row is right without this plan too, and is a small pull request of its
 
 | R5's value | `i915` | `amdgpu` |
 |---|---|---|
-| Temperature, clocks, load | Clock from the core. No temperature today on Intel either | `AMDGPU_PP_SENSOR_*`: temperature, clocks, load, power |
+| Temperature, clocks, load | The clock (`intel_rps_read_actual_frequency()`). `i915` reads a temperature on DG1 and DG2 only (`i915_hwmon.c`); graphics inside the processor have the processor's sensor, so R5 shows no second line for them | `AMDGPU_PP_SENSOR_*`: temperature, clocks, load, power |
 | Activity per engine | `intel_engine_get_busy_time()`, only for an engine with `intel_engine_supports_stats()`; otherwise from the fences | From the jobs' fences, as R5's core does |
 | Per program | The shell counts per open file: time from fences, memory from its own buffers | The same |
 | Reason for slowing down | Left out at first | The core's throttle status |
@@ -456,7 +456,7 @@ It stops when L2 cannot be built without GPL code, when the screen cannot be kep
 
 **Video on the same card, 29 Dec 2026.** With `gpu_maker_video true` the video engine decoded ten test films: H.264 with 8 bits, and H.265 and VP9 with 8 and 10 bits, each in 1920x1080 and 3840x2160. All 120 pictures of every film were the same as the processor's, while the card also drew the desktop. It is off by default, and MediaPlayer has not used it yet. What is left is in `VIDEO-DECODE.md`, section 9, "What is left before MediaPlayer uses it by itself".
 
-**On by default.** The owner, 29 Dec 2026: Intel's own driver does not have to wait for sleep. The switch is per card (`distro/graphics/gpu-driver/Tested.cpp`) and no card is on. A test stick with hangs, a restart and a power off comes first (`distro/graphics/gpu-driver/README.md`).
+**On by default.** The owner, 29 Dec 2026: Intel's own driver does not have to wait for sleep. The switch is per card (`r5_gpu_maker.h`, section 16) and no card is on. A test stick with hangs, a restart and a power off comes first (`distro/graphics/gpu-driver/README.md`).
 
 | Asked of L4 | State | The smallest way to show it |
 |---|---|---|
@@ -691,10 +691,12 @@ The core's files are fetched, not copied, as `distro/display/amd/fetch-dc.sh` do
 **Chosen (owner, 29 Dec 2026): when the makers' drivers work, R5 goes on with those only.** R5's own drivers are phased out and kept, so that this way stays open.
 
 - **Per card, not all at once.** The old driver of a card goes when the new one meets the conditions in section 17 on the same computer. Until then the old one is the default.
-- **One release in between.** In the first release with the new driver as the default, a setting still turns the old one on.
+- **Never both, and no setting to go back** (owner, 29 Dec 2026). The table in `r5_gpu_maker.h` says per card whether the maker's driver is the default. From that moment R5's own drawing driver is off for that card. When the maker's driver does not start or stops, the processor draws, and the log and Settings, Display say why. `gpu false` turns all use of the card off.
+- **Then the old drawing driver of that card leaves R5,** in a change of its own right after, and goes to the archive. There is no release in between. First the archive, then the removal.
+- **On Intel that is one step.** R5's own drawing side knows one Intel card, Comet Lake `9b41` (`intel_gpu_device.cpp`). When that card goes over, the old way of drawing on Intel is off everywhere.
 - **No new functions** in `radeon_hd`, `intel_extreme` and `r5gpu` from now on, only repairs. The memory limit of the shell also goes into them, after it has worked on a computer. The monthly job can list Linux's repairs for the chips they drive. Taking one over stays work per repair, with the Linux trace first (`docs/HARDWARE-BRINGUP.md`).
 - **What is kept,** in an archive of its own on GitHub: the last version that works, the image in which it was tested, and the documentation with its measurements. With it stands which R5 build and which version of `r5_gpu.h` it belongs to. Nobody builds an archive, so going back takes work.
-- **What must not go with them:** the screen code of `intel_extreme` as long as the new driver leaves the screen to it, and the test that compares the shell with R5's own core, until that test has something else to compare with.
+- **What must not go with them:** the screen code of `intel_extreme` as long as the new driver leaves the screen to it, what `r5gpu` has that `radeon_hd` needs, and the test that compares the shell with R5's own core, until that test has something else to compare with.
 - **Software drawing stays** in every case.
 
 ### When
@@ -751,8 +753,8 @@ Every card will stand on this layer, so it gets tests of its own that need no ca
 
 **The goal is every AMD and Intel card, old and new** (owner, 29 Dec 2026; [#6398](https://github.com/r5-operating-system/r5os/issues/6398) and [#6400](https://github.com/r5-operating-system/r5os/issues/6400)). In the end they all use this way, so that nobody writes a driver per card. L4 and L5 begin with one card each, L6 and L7 bring the others; section 12 has the list. It is reached per card, under these conditions:
 
-1. On the same computer the new driver is as good as R5's own: speed (section 9), sleep, repair of a hang, the picture, and the GPU copy and page flip that `radeon_hd` has.
+1. On the same computer the new driver works as R5's own does: repair of a hang, the picture, and a start and a stop without a fault. Speed (section 9), sleep, and the GPU copy and page flip that `radeon_hd` has, come after that (owner, 29 Dec 2026: first that it works, then speed; Intel's does not wait for sleep). Until a card can sleep with it, the computer refuses to sleep and says why.
 2. The screen then goes into the core as well, behind `R5Display.h`. So the split with `intel_extreme` (P1 to P5, L2b) is for the time between. It is still worth its work: the picture is safe while the new driver is being tried.
-3. Only then R5's own code for that card goes, to the archive (section 16, "R5's own drivers"). Software drawing always stays.
+3. R5's own drawing code for a card goes to the archive as soon as the maker's driver is the default there (section 16, "R5's own drivers"); its screen code goes after step 2. Software drawing always stays.
 
 It is less work per card, not none: every family is started once on a real computer. Two Linux drivers have not been studied yet: `xe` for the newest Intel cards (step L6) and `radeon` for the AMD cards before GCN (step L7). NVIDIA is a road of its own (`docs/design/GPU-NVIDIA.md`).
