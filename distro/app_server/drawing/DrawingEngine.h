@@ -226,9 +226,18 @@ public:
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 	// Display scaling: from the units of the drawing calls to pixels.
-	// Painter draws at 100 % only. The last virtual function, so the ones
-	// above keep their places.
+	// Painter draws at 100 % only. After the other virtual functions, so
+	// they keep their places.
 	virtual	r5_scale_map	R5Map() const { return r5_scale_map(); }
+	// #6460, lines of one width at a scale that is not whole
+	// (R5ThinLines.h), under LockParallelAccess(). After
+	// ConstrainClippingRegion(): the view that draws and what stands for its
+	// clipping without what has to be drawn again.
+	virtual	void			R5SetClipping(const void* view, uint64 clipping)
+								{}
+	// before an update, or the border of a window, is drawn from its
+	// background; dirty is in the units of the drawing calls
+	virtual	void			R5StartDrawing(const BRegion& dirty) {}
 // SPDX-SnippetEnd
 
 // SPDX-SnippetBegin
