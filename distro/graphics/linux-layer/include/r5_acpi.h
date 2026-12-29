@@ -74,6 +74,7 @@ struct acpi_buffer {
 };
 #define ACPI_ALLOCATE_BUFFER	((acpi_size)-1)
 
+#define ACPI_COMPANION(device)	((void)(device), (struct acpi_device*)NULL)
 #define ACPI_HANDLE(device)	((void)(device), (acpi_handle)NULL)
 #define acpi_get_handle(parent, path, _handle) \
 	((void)(parent), *(_handle) = NULL, (acpi_status)AE_NOT_FOUND)

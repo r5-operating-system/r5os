@@ -895,8 +895,9 @@ r5_gpu_counters_match(const r5_gpu_counters* before,
  * repeated here.
  *
  * The engines are those the kernel submits to. An engine's ring is the
- * CS_SUBMIT ring field for it. In phase 1 that is the render engine only,
- * ring 0. */
+ * CS_SUBMIT ring field for it. The render engine is ring 0. R5's own driver
+ * has only that one. Intel's driver as a core also gives the video engines,
+ * from ring 1 on, when the settings say "gpu_maker_video true". */
 #define R5_GPU_VENDOR_INTEL 0x8086u
 #define R5_GPU_INTEL_INFO_VERSION 1u
 
@@ -917,6 +918,19 @@ r5_gpu_counters_match(const r5_gpu_counters* before,
 /* platform: the kernel's device table row. 0 is a device the table does
  * not name. */
 #define R5_GPU_INTEL_PLATFORM_COMETLAKE 1u
+#define R5_GPU_INTEL_PLATFORM_BROADWELL 2u
+#define R5_GPU_INTEL_PLATFORM_SKYLAKE 3u
+#define R5_GPU_INTEL_PLATFORM_BROXTON 4u
+#define R5_GPU_INTEL_PLATFORM_KABYLAKE 5u
+#define R5_GPU_INTEL_PLATFORM_GEMINILAKE 6u
+#define R5_GPU_INTEL_PLATFORM_COFFEELAKE 7u
+#define R5_GPU_INTEL_PLATFORM_ICELAKE 8u
+#define R5_GPU_INTEL_PLATFORM_ELKHARTLAKE 9u
+#define R5_GPU_INTEL_PLATFORM_JASPERLAKE 10u
+#define R5_GPU_INTEL_PLATFORM_TIGERLAKE 11u
+#define R5_GPU_INTEL_PLATFORM_ROCKETLAKE 12u
+#define R5_GPU_INTEL_PLATFORM_ALDERLAKE_S 13u	/* and Raptor Lake S */
+#define R5_GPU_INTEL_PLATFORM_ALDERLAKE_P 14u	/* and Raptor Lake P and U */
 
 /* flags */
 #define R5_GPU_INTEL_HAS_LLC 1u		/* the GPU shares the CPU's last-level cache */
@@ -925,6 +939,16 @@ r5_gpu_counters_match(const r5_gpu_counters* before,
  * batch. 1 is i915's skl_mocs_table for every Gen 9 big core, unused
  * places filled with entry 1 (step T of the plan). */
 #define R5_GPU_INTEL_MOCS_GEN9 1u
+/* The other tables of i915 (get_mocs_settings()). 0: the chip has none. */
+#define R5_GPU_INTEL_MOCS_GEN9_LP 2u	/* Broxton, Gemini Lake */
+#define R5_GPU_INTEL_MOCS_GEN11 3u
+#define R5_GPU_INTEL_MOCS_TIGERLAKE 4u	/* and Rocket Lake */
+#define R5_GPU_INTEL_MOCS_GEN12 5u
+
+/* huc: the small processor for video. H.265 needs it. */
+#define R5_GPU_INTEL_HUC_OFF 0u		/* the driver did not ask for it */
+#define R5_GPU_INTEL_HUC_RUNS 1u
+#define R5_GPU_INTEL_HUC_FAILED 2u	/* no firmware, or it does not start */
 
 typedef struct {
 	uint16_t	engine_class;		/* R5_GPU_INTEL_ENGINE_* */
@@ -950,12 +974,12 @@ typedef struct {
 	uint32_t	slice_mask;
 	uint32_t	subslice_mask[R5_GPU_INTEL_MAX_SLICES];
 	uint16_t	eu_mask[R5_GPU_INTEL_MAX_SLICES][R5_GPU_INTEL_MAX_SUBSLICES];
-	/* The per-file address space (full 48-bit PPGTT: 1 << 48) and the
-	 * global GTT (i915's GET_APERTURE). */
+	/* The per-file address space (1 << 48; 1 << 36 on Elkhart Lake and
+	 * Jasper Lake) and the global GTT (i915's GET_APERTURE). */
 	uint64_t	ppgtt_bytes;
 	uint64_t	ggtt_bytes;
 	uint32_t	engine_count;
-	uint32_t	_pad;
+	uint32_t	huc;			/* R5_GPU_INTEL_HUC_* */
 	r5_gpu_intel_engine	engine[R5_GPU_INTEL_MAX_ENGINES];
 } r5_gpu_intel_info;
 
@@ -1048,7 +1072,9 @@ typedef struct {
 	uint64_t	shared_total;	/* out: GART the GPU may use, bytes */
 	uint64_t	shared_used;
 	char		name[64];	/* out: the card, from the device table */
-	uint8_t		_reserved[32];
+	/* out: the maker's driver that draws, "i915" or "amdgpu"; empty when
+	 * R5's own driver draws. Since 29 Dec 2026; reserved and 0 before. */
+	char		driver[32];
 	r5_gpu_engine_activity	engine[R5_GPU_ENGINE_MAX];
 } r5_gpu_activity;
 

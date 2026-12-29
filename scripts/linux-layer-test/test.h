@@ -180,6 +180,14 @@ void test_memory(void);
 void test_scatterlist(void);
 void test_tree(void);
 void test_names(void);
+/* calculate.c */
+void test_calculating(void);
+/* what amd_clocks() gives in a program that starts */
+unsigned long long host_clocks(void);
+/* The program of host_in_program() rounds down, and wants a signal when
+   something is divided by zero */
+#define TEST_PROGRAM_MXCSR		0x3d80
+#define TEST_PROGRAM_CONTROL	0x067f
 /* amd.c */
 void test_amd_names(void);
 void test_xarray(void);

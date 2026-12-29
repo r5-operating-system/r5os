@@ -26,6 +26,9 @@ struct r5_i915_host {
 		pages. i915 leaves it as it is. */
 	uint64_t	screen_start;
 	uint64_t	screen_bytes;
+	/*	Also the engines for video, with the firmware that they need, and the
+		cards that came with that. 0: only the engine for 3D. */
+	int			video;
 	/*	On: from now on r5_i915_interrupt() may be called. Off: it is not, and no
 		call of it runs any more when this returns. */
 	void		(*take_interrupts)(void* cookie, int on);

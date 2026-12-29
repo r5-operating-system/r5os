@@ -294,6 +294,21 @@ struct kmsg_dumper {
 /* the names in the computer's own table of parts (SMBIOS); not read */
 #define DMI_BIOS_VERSION	1
 #define dmi_get_system_info(which)	((void)(which), (const char*)NULL)
+/*	A list of computers that need something else. No computer is known by its
+	name here, so none is in the list. */
+struct dmi_system_id {
+	int (*callback)(const struct dmi_system_id* entry);
+	const char* ident;
+	struct dmi_strmatch {
+		int field;
+		const char* text;
+	} matches[4];
+	void* driver_data;
+};
+#define DMI_SYS_VENDOR		4
+#define DMI_PRODUCT_NAME	5
+#define DMI_MATCH(which, name)	{ which, name }
+#define dmi_check_system(list)	((void)(list), 0)
 struct dmi_header {
 	u8 type;
 	u8 length;

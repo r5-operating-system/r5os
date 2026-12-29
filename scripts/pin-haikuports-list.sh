@@ -198,6 +198,9 @@ for pkg, ver in (
     # R5 coreutils (distro/coreutils, #5448): HaikuPorts' 9.11-2 with
     # uname -o = R5. Replaces HaikuPorts' coreutils-9.11-2 in the image.
     ("coreutils", "9.11.r5.1-1"),
+    # Firmware for graphics cards (distro/gpu-firmware, #6265), in the image.
+    ("r5_amd_gpu_firmware", "20261224-2"),
+    ("r5_intel_gpu_firmware", "20261224-2"),
     # R5 FFmpeg (distro/ffmpeg, #6265): the build takes the libraries and the
     # headers of the Media Kit's FFmpeg add-on from these two. They are not
     # installed. The ffmpeg6 lines stay in the list: without these two

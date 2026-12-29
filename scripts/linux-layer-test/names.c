@@ -885,9 +885,56 @@ check_the_rest(void)
 }
 
 
+/* what only the code of a screen asks for */
+static void
+check_screen_names(void)
+{
+	char text[8];
+	char* end;
+	guid_t name, other;
+	u8 bytes[UUID_SIZE] = {};
+	__le16 little = cpu_to_le16(0x01ff);
+	DECLARE_SEQ_BUF(words, 8);
+
+	CHECK(simple_strtol("-12:3", &end, 10) == -12 && *end == ':');
+	CHECK(simple_strtol("1fG", &end, 16) == 0x1f && *end == 'G');
+	CHECK(str_has_prefix("card0-eDP", "card") == 4);
+	CHECK(str_has_prefix("car", "card") == 0);
+	CHECK(strnchr("abc", 2, 'c') == NULL && *strnchr("abc", 3, 'c') == 'c');
+
+	memset(text, 'x', sizeof(text));
+	CHECK(strscpy_pad(text, "abc") == 3);
+	CHECK(mem_is_zero(text + 3, 5) && !mem_is_zero(text, 8));
+	CHECK(strscpy_pad(text, "abcdefgh") == -E2BIG && text[7] == 0);
+	strtomem_pad(text, "ab", ' ');
+	CHECK(memcmp(text, "ab      ", 8) == 0);
+
+	import_guid(&name, bytes);
+	CHECK(guid_is_null(&name));
+	guid_gen(&name);
+	CHECK(!guid_is_null(&name) && name.b[7] >> 4 == 4 && name.b[8] >> 6 == 2);
+	guid_copy(&other, &name);
+	export_guid(bytes, &other);
+	CHECK(guid_equal(&name, &other) && memcmp(bytes, &name, 16) == 0);
+
+	le16_add_cpu(&little, 1);
+	CHECK(le16_to_cpu(little) == 0x0200);
+	CHECK(be16_to_cpu(cpu_to_be16(0x1234)) == 0x1234);
+	CHECK(div_s64(-7, 2) == -3 && DIV64_U64_ROUND_UP(7, 2) == 4);
+	CHECK(MAX_T(int, -1, 1) == 1 && clamp_val(9, 1, 5) == 5);
+
+	seq_buf_printf(&words, "%s", "1234");
+	CHECK(!seq_buf_has_overflowed(&words));
+	seq_buf_printf(&words, "%s", "5678");
+	CHECK(seq_buf_has_overflowed(&words));
+	CHECK(strcmp(seq_buf_str(&words), "1234567") == 0);
+}
+
+
 void
 test_names(void)
 {
+	check_screen_names();
 	check_bits();
 	check_maps();
 	check_numbers();

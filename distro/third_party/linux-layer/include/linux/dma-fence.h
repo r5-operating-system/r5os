@@ -40,7 +40,15 @@
 struct dma_fence_ops;
 
 struct dma_fence {
-	spinlock_t *lock;
+	/* SPDX-SnippetBegin
+	 * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	 * SPDX-License-Identifier: MIT
+	 * extern_lock is its name in Linux 7.3 */
+	union {
+		spinlock_t *lock;
+		spinlock_t *extern_lock;
+	};
+	/* SPDX-SnippetEnd */
 	const struct dma_fence_ops *ops;
 	union {
 		struct list_head cb_list;
