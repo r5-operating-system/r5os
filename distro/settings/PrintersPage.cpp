@@ -332,6 +332,17 @@ PrinterInfo::Model() const
 //	#pragma mark - PrintersPage
 
 
+static BBitmap*
+default_star()
+{
+	// as high as the capitals of the printer's name, beside it
+	font_height nameHeight;
+	r5_settings_bold_font()->GetHeight(&nameHeight);
+	return r5_vector_icon_bitmap(kDefaultStarIcon, sizeof(kDefaultStarIcon),
+		roundf(nameHeight.ascent * 1.1f));
+}
+
+
 PrintersPage::PrintersPage(SettingsContext* context)
 	:
 	BGroupView("printers page", B_VERTICAL, 0),
@@ -354,11 +365,7 @@ PrintersPage::PrintersPage(SettingsContext* context)
 	fName->SetFont(r5_settings_bold_font());
 	// "Default" beside the name, after HaikuDepot's blue star: the same
 	// star as on the card's picture.
-	font_height nameHeight;
-	r5_settings_bold_font()->GetHeight(&nameHeight);
-	// As high as the capitals of the name, beside it.
-	BBitmap* star = r5_vector_icon_bitmap(kDefaultStarIcon,
-		sizeof(kDefaultStarIcon), roundf(nameHeight.ascent * 1.1f));
+	BBitmap* star = default_star();
 	BAppearanceKit::BIconView* starIcon
 		= new BAppearanceKit::BIconView("default star", star);
 	delete star;
@@ -547,6 +554,28 @@ PrintersPage::AllAttached()
 	fWatchRunner = new BMessageRunner(self, &tick, 30000000);
 	MessageReceived(&tick);
 	_SyncLock();
+}
+
+
+void
+PrintersPage::SaveOpened(BMessage* state) const
+{
+	state->AddString("selected", fSelectedName);
+	if (fHaveRevert)
+		state->AddMessage("opened", &fRevertChoice);
+}
+
+
+void
+PrintersPage::RestoreOpened(const BMessage& state)
+{
+	BMessage opened;
+	if (state.FindMessage("opened", &opened) == B_OK) {
+		fRevertChoice = opened;
+		fHaveRevert = true;
+	}
+	fSelectedName = state.GetString("selected", "");
+	_Reload();
 }
 
 
@@ -1307,6 +1336,23 @@ PrintersPage::MessageReceived(BMessage* message)
 		case kMsgReload:
 			_Reload();
 			return;
+
+		case B_SCREEN_CHANGED:
+		{
+			// the pictures, sharp for the scale the desktop has now
+			int32 selected = fCards->CurrentSelection();
+			_FillCards();
+			fCards->Select(selected);
+			BAppearanceKit::BIconView* star
+				= dynamic_cast<BAppearanceKit::BIconView*>(
+					FindView("default star"));
+			if (star != NULL) {
+				BBitmap* icon = default_star();
+				star->SetIcon(icon);
+				delete icon;
+			}
+			break;
+		}
 	}
 	BGroupView::MessageReceived(message);
 }

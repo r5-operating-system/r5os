@@ -13,5 +13,6 @@ KernelAddon wmi :
 	WMIAsus.cpp
 	WMIHP.cpp
 	WMIDevice.cpp
+	WMIQC71.cpp
 	;
 # SPDX-SnippetEnd

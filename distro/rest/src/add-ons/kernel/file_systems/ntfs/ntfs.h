@@ -84,11 +84,31 @@ typedef struct vnode {
 		// Held by whoever changes the size, until the pages that the file
 		// cache lost are written (SizeLocker). Taken before volume::lock,
 		// and not needed to read or write a page.
+	int32		open_count = 0;
+		// how many programs have the file open
 	// SPDX-SnippetEnd
 } vnode;
 
 
 typedef struct file_cookie {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	~file_cookie()
+	{
+		if (node != NULL)
+			atomic_add(&node->open_count, -1);
+	}
+
+	void SetNode(vnode* _node)
+	{
+		node = _node;
+		atomic_add(&node->open_count, 1);
+	}
+
+	vnode*		node = NULL;
+	// SPDX-SnippetEnd
+
 	int			open_mode;
 
 	s64			last_size = 0;

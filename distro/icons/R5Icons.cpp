@@ -32,6 +32,7 @@
 #include "R5Icons.h"
 
 #include <Bitmap.h>
+#include <BitmapPrivate.h>
 #include <Button.h>
 #include <ControlLook.h>
 #include <Font.h>
@@ -1107,8 +1108,18 @@ glyph_render(r5_glyph which, BRect paint, BRect bounds, rgb_color color)
 		factor = 1;
 
 	BBitmap* large = glyph_paint_bitmap(which, paint, bounds, color, factor);
-	if (large == NULL || factor == 1)
-		return large;
+	if (large == NULL)
+		return NULL;
+	if (factor == 1) {
+		// without the view: a bitmap that takes views has no sharp picture
+		BBitmap* plain = new(std::nothrow) BBitmap(*large, (uint32)0);
+		delete large;
+		if (plain != NULL && plain->InitCheck() != B_OK) {
+			delete plain;
+			return NULL;
+		}
+		return plain;
+	}
 
 	BBitmap* bitmap = new(std::nothrow) BBitmap(bounds, 0, B_RGBA32);
 	if (bitmap == NULL || bitmap->InitCheck() != B_OK) {
@@ -1148,6 +1159,31 @@ glyph_render(r5_glyph which, BRect paint, BRect bounds, rgb_color color)
 }
 
 
+// glyph_render(), with the sharp picture for a scaled desktop: the lines are
+// put on the pixels of the screen, not enlarged.
+static BBitmap*
+glyph_bitmap(r5_glyph which, BRect paint, BRect bounds, rgb_color color)
+{
+	BBitmap* bitmap = glyph_render(which, paint, bounds, color);
+	float scale = r5_sharp_scale();
+	if (bitmap == NULL || scale == 1.0f)
+		return bitmap;
+
+	float width = bounds.IntegerWidth() + 1;
+	float height = bounds.IntegerHeight() + 1;
+	BRect sharpBounds(0, 0, floorf(width * scale) - 1,
+		floorf(height * scale) - 1);
+	float byX = (sharpBounds.Width() + 1) / width;
+	float byY = (sharpBounds.Height() + 1) / height;
+	BBitmap* sharp = glyph_render(which, BRect(paint.left * byX,
+		paint.top * byY, paint.right * byX, paint.bottom * byY), sharpBounds,
+		color);
+	if (sharp != NULL)
+		r5_bitmap_set_sharp(bitmap, sharp);
+	return bitmap;
+}
+
+
 void
 r5_glyph_draw(BView* view, r5_glyph which, BRect frame, rgb_color color)
 {
@@ -1163,7 +1199,7 @@ r5_glyph_draw(BView* view, r5_glyph which, BRect frame, rgb_color color)
 	BPoint origin(floorf(frame.left), floorf(frame.top));
 	BRect bounds(0, 0, ceilf(frame.right) - origin.x,
 		ceilf(frame.bottom) - origin.y);
-	BBitmap* bitmap = glyph_render(which,
+	BBitmap* bitmap = glyph_bitmap(which,
 		frame.OffsetByCopy(-origin.x, -origin.y), bounds, color);
 	if (bitmap != NULL) {
 		view->PushState();
@@ -1191,7 +1227,7 @@ r5_glyph_bitmap(r5_glyph which, float side, rgb_color color)
 	if (pixels < 1)
 		return NULL;
 
-	return glyph_render(which, BRect(0, 0, pixels, pixels),
+	return glyph_bitmap(which, BRect(0, 0, pixels, pixels),
 		BRect(0, 0, pixels - 1, pixels - 1), color);
 }
 
@@ -1414,19 +1450,16 @@ r5_icon_apply_overlay(BBitmap* icon, const uint8* data, size_t size,
 }
 
 
-status_t
-r5_icon_apply_overlay_at(BBitmap* icon, const uint8* data, size_t size,
-	float fraction, r5_icon_corner corner)
+static status_t
+blend_overlay(BBitmap* icon, const uint8* data, size_t size, float fraction,
+	r5_icon_corner corner)
 {
-	if (icon == NULL || icon->ColorSpace() != B_RGBA32 || data == NULL
-		|| size == 0 || fraction <= 0 || fraction > 1) {
-		return B_BAD_VALUE;
-	}
 	int32 width = icon->Bounds().IntegerWidth() + 1;
 	int32 height = icon->Bounds().IntegerHeight() + 1;
 	int32 side = std::max((int32)1,
 		(int32)roundf(std::min(width, height) * fraction));
-	BBitmap overlay(BRect(0, 0, side - 1, side - 1), B_RGBA32);
+	BBitmap overlay(BRect(0, 0, side - 1, side - 1), B_BITMAP_NO_SERVER_LINK,
+		B_RGBA32);
 	status_t status = overlay.InitCheck();
 	if (status != B_OK)
 		return status;
@@ -1470,4 +1503,140 @@ r5_icon_apply_overlay_at(BBitmap* icon, const uint8* data, size_t size,
 		srcRow += overlay.BytesPerRow();
 	}
 	return B_OK;
+}
+
+
+status_t
+r5_icon_apply_overlay_at(BBitmap* icon, const uint8* data, size_t size,
+	float fraction, r5_icon_corner corner)
+{
+	if (icon == NULL || icon->ColorSpace() != B_RGBA32 || data == NULL
+		|| size == 0 || fraction <= 0 || fraction > 1) {
+		return B_BAD_VALUE;
+	}
+
+	// The sharp picture of the icon gets the overlay too. It is asked for
+	// before the icon changes: after that it is no longer the icon's.
+	const BBitmap* sharp = r5_bitmap_sharp(icon);
+	BBitmap* newSharp = sharp != NULL
+		? new(std::nothrow) BBitmap(*sharp) : NULL;
+	status_t status = blend_overlay(icon, data, size, fraction, corner);
+	if (newSharp == NULL)
+		return status;
+	if (status != B_OK || newSharp->InitCheck() != B_OK
+		|| blend_overlay(newSharp, data, size, fraction, corner) != B_OK) {
+		delete newSharp;
+		return status;
+	}
+	r5_bitmap_set_sharp(icon, newSharp);
+	return status;
+}
+
+
+// #pragma mark - sharp pictures
+
+
+float
+r5_sharp_scale()
+{
+	return BBitmap::Private::SharpScale();
+}
+
+
+status_t
+r5_bitmap_set_sharp(BBitmap* bitmap, BBitmap* sharp)
+{
+	if (bitmap == NULL || !bitmap->IsValid()) {
+		delete sharp;
+		return B_BAD_VALUE;
+	}
+	return BBitmap::Private(bitmap).SetSharp(sharp);
+}
+
+
+const BBitmap*
+r5_bitmap_sharp(const BBitmap* bitmap)
+{
+	if (bitmap == NULL || !bitmap->IsValid())
+		return NULL;
+	return BBitmap::Private(const_cast<BBitmap*>(bitmap)).Sharp();
+}
+
+
+status_t
+r5_bitmap_copy_sharp(const BBitmap* from, BBitmap* to)
+{
+	if (from == NULL || to == NULL || !from->IsValid() || !to->IsValid()
+		|| from->ColorSpace() != to->ColorSpace()
+		|| from->BytesPerRow() != to->BytesPerRow()
+		|| from->BitsLength() != to->BitsLength()
+		|| memcmp(from->Bits(), to->Bits(), from->BitsLength()) != 0)
+		return B_BAD_VALUE;
+
+	const BBitmap* sharp = r5_bitmap_sharp(from);
+	BBitmap* copy = NULL;
+	if (sharp != NULL) {
+		copy = new(std::nothrow) BBitmap(*sharp);
+		if (copy == NULL)
+			return B_NO_MEMORY;
+	}
+	return r5_bitmap_set_sharp(to, copy);
+}
+
+
+BBitmap*
+r5_bitmap_copy(const BBitmap* bitmap)
+{
+	if (bitmap == NULL || !bitmap->IsValid())
+		return NULL;
+	// without views: the pixels are what a copy is for
+	BBitmap* copy = new(std::nothrow) BBitmap(*bitmap,
+		bitmap->Flags() & ~B_BITMAP_ACCEPTS_VIEWS);
+	if (copy == NULL || copy->InitCheck() != B_OK) {
+		delete copy;
+		return NULL;
+	}
+	if (r5_sharp_scale() != 1.0f)
+		r5_bitmap_copy_sharp(bitmap, copy);
+	return copy;
+}
+
+
+static BBitmap*
+copy_changed(const BBitmap* bitmap, void (*change)(uint8*, void*), void* data)
+{
+	BBitmap* copy = new(std::nothrow) BBitmap(*bitmap,
+		bitmap->Flags() & ~B_BITMAP_ACCEPTS_VIEWS);
+	if (copy == NULL || copy->InitCheck() != B_OK) {
+		delete copy;
+		return NULL;
+	}
+	int32 width = copy->Bounds().IntegerWidth() + 1;
+	int32 height = copy->Bounds().IntegerHeight() + 1;
+	for (int32 y = 0; y < height; y++) {
+		uint8* pixel = (uint8*)copy->Bits() + y * copy->BytesPerRow();
+		for (int32 x = 0; x < width; x++, pixel += 4)
+			change(pixel, data);
+	}
+	return copy;
+}
+
+
+BBitmap*
+r5_bitmap_copy_changed(const BBitmap* bitmap,
+	void (*change)(uint8* pixel, void* data), void* data)
+{
+	if (bitmap == NULL || change == NULL || !bitmap->IsValid()
+		|| bitmap->ColorSpace() != B_RGBA32)
+		return NULL;
+	BBitmap* copy = copy_changed(bitmap, change, data);
+	if (copy == NULL || r5_sharp_scale() == 1.0f)
+		return copy;
+	const BBitmap* sharp = r5_bitmap_sharp(bitmap);
+	if (sharp != NULL) {
+		BBitmap* sharpCopy = copy_changed(sharp, change, data);
+		if (sharpCopy != NULL)
+			r5_bitmap_set_sharp(copy, sharpCopy);
+	}
+	return copy;
 }

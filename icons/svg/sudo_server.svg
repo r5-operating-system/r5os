@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors -->
+<!-- SPDX-License-Identifier: MIT -->
+<!-- R5 icon sudo_server, written by scripts/export-icons.py from icons/hvif/sudo_server.hvif -->
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" fill-rule="nonzero">
+<defs><linearGradient id="g4" gradientUnits="userSpaceOnUse" x1="-64" y1="0" x2="64" y2="0" gradientTransform="matrix(0 0.261 -0.261 0 29.318 36.779)"><stop offset="0" stop-color="#878c96"/><stop offset="1" stop-color="#4f5766"/></linearGradient><linearGradient id="g8" gradientUnits="userSpaceOnUse" x1="-64" y1="0" x2="64" y2="0" gradientTransform="matrix(0 0.261 -0.261 0 29.318 28.541)"><stop offset="0" stop-color="#878c96"/><stop offset="1" stop-color="#4f5766"/></linearGradient><linearGradient id="g12" gradientUnits="userSpaceOnUse" x1="-64" y1="0" x2="64" y2="0" gradientTransform="matrix(0 0.261 -0.261 0 29.318 20.303)"><stop offset="0" stop-color="#878c96"/><stop offset="1" stop-color="#4f5766"/></linearGradient><linearGradient id="g18" gradientUnits="userSpaceOnUse" x1="-64" y1="0" x2="64" y2="0" gradientTransform="matrix(0 0.249 -0.249 0 29.318 38.656)"><stop offset="0" stop-color="#94baf4"/><stop offset="1" stop-color="#3c82eb"/></linearGradient></defs>
+<g opacity="0.408"><path d="M5.024 43.896L21.889 27.041L28.393 24.002L61.36 40.485L44.494 57.351L37.99 60.39L5.024 43.896Z" fill="#000000"/></g>
+<path d="M2.632 35.968L21.411 17.2L57.236 35.107L57.236 44.502L38.447 63.291L2.632 45.373L2.632 35.968Z" fill="#000000"/>
+<path d="M37.99 60.39L5.024 43.896L5.024 36.956L37.99 53.45L37.99 60.39Z" fill="#3e4553"/>
+<path d="M37.99 60.39L54.856 43.514L54.856 36.585L37.99 53.45L37.99 60.39Z" fill="#262b34"/>
+<path d="M37.99 53.45L5.024 36.956L21.889 20.101L54.856 36.585L37.99 53.45Z" fill="url(#g4)"/>
+<path d="M2.632 27.732L21.411 8.964L57.236 26.871L57.236 36.266L38.447 55.055L2.632 37.137L2.632 27.732Z" fill="#000000"/>
+<path d="M37.99 52.143L5.024 35.66L5.024 28.72L37.99 45.214L37.99 52.143Z" fill="#3e4553"/>
+<path d="M37.99 52.143L54.856 35.277L54.856 28.338L37.99 45.214L37.99 52.143Z" fill="#262b34"/>
+<path d="M37.99 45.214L5.024 28.72L21.889 11.865L54.856 28.338L37.99 45.214Z" fill="url(#g8)"/>
+<path d="M2.632 19.496L21.411 0.717L57.236 18.624L57.236 28.029L38.447 46.808L2.632 28.89L2.632 19.496Z" fill="#000000"/>
+<path d="M37.99 43.907L5.024 27.424L5.024 20.484L37.99 36.967L37.99 43.907Z" fill="#3e4553"/>
+<path d="M37.99 43.907L54.856 27.041L54.856 20.101L37.99 36.967L37.99 43.907Z" fill="#262b34"/>
+<path d="M37.99 36.967L5.024 20.484L21.889 3.629L54.856 20.101L37.99 36.967Z" fill="url(#g12)"/>
+<path d="M9.87 44.162L12.293 45.373L12.293 42.77L9.87 41.558L9.87 44.162Z" fill="#5ae66e"/>
+<path d="M9.87 35.915L12.293 37.137L12.293 34.533L9.87 33.322L9.87 35.915Z" fill="#5ae66e"/>
+<path d="M9.87 27.679L12.293 28.89L12.293 26.297L9.87 25.075L9.87 27.679Z" fill="#5ae66e"/>
+<path d="M20.136 21.834L24.132 17.838L37.48 19.538L50.339 30.782L50.339 44.364L45.971 50.73L42.879 53.833L33.144 57.117L24.281 45.267L20.136 35.086L20.136 21.834Z" fill="#000000"/>
+<path d="M22.304 22.737L24.908 20.123L36.545 21.61L48.171 31.77L48.171 43.694L44.303 49.337L41.688 51.941L33.941 54.566L26.183 44.194L22.304 34.661L22.304 22.737Z" fill="#275499"/>
+<path d="M33.941 24.214L45.578 34.374L45.578 46.298L41.688 51.941L33.941 54.566L26.183 44.194L22.304 34.661L22.304 22.737L33.941 24.214Z" fill="url(#g18)"/>
+<path d="M33.941 24.214L45.578 34.374L45.578 46.298L41.688 51.941L33.941 54.566L33.941 24.214Z" fill="#3470ca"/>
+<path d="M26.523 37.413L32.687 45.969L41.146 36.999L41.146 36.999L41.423 36.595L41.561 36.138L41.593 35.66L41.497 35.192L41.284 34.757L40.955 34.406L40.551 34.14L40.094 33.991L39.627 33.96L39.148 34.055L38.723 34.268L38.351 34.597L38.351 34.597L32.464 42.291L29.711 35.554L29.711 35.554L29.424 35.171L29.031 34.873L28.585 34.703L28.106 34.64L27.628 34.703L27.193 34.884L26.81 35.182L26.512 35.575L26.342 36.021L26.279 36.489L26.342 36.967L26.523 37.413L26.523 37.413Z" fill="#ffffff"/>
+</svg>

@@ -159,6 +159,18 @@ DeskbarReplicant::MessageReceived(BMessage* msg)
 			_QuitBluetoothServer();
 			break;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		case B_SCREEN_CHANGED:
+			// sharp for the scale the desktop has now
+			delete fIcon;
+			_Init();
+			Invalidate();
+			BView::MessageReceived(msg);
+			break;
+
+// SPDX-SnippetEnd
 		default:
 			BView::MessageReceived(msg);
 	}

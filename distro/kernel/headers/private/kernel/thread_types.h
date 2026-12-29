@@ -50,8 +50,8 @@
 
 
 enum additional_thread_state {
-	THREAD_STATE_FREE_ON_RESCHED = 7, // free the thread structure upon reschedule
-//	THREAD_STATE_BIRTH	// thread is being created
+	THREAD_STATE_BIRTH = 7,			// thread is being created
+	THREAD_STATE_FREE_ON_RESCHED,	// free the thread structure upon reschedule
 };
 
 #define THREAD_MIN_SET_PRIORITY				B_LOWEST_ACTIVE_PRIORITY
@@ -296,6 +296,15 @@ struct Thread : TeamThreadIteratorEntry<thread_id>, KernelReferenceable {
 	int32			priority;		// protected by scheduler lock
 	int32			io_priority;	// protected by fLock
 	int32			state;			// protected by scheduler lock
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A thread that was never resumed counts as suspended, as it did before it
+	// got a state of its own. Call with the scheduler lock held.
+	bool			IsSuspended() const
+						{ return state == B_THREAD_SUSPENDED
+							|| state == THREAD_STATE_BIRTH; }
+	// SPDX-SnippetEnd
 	struct cpu_ent	*cpu;			// protected by scheduler lock
 	struct cpu_ent	*previous_cpu;	// protected by scheduler lock
 	CPUSet			cpumask;		// protected by scheduler lock
@@ -360,6 +369,13 @@ struct Thread : TeamThreadIteratorEntry<thread_id>, KernelReferenceable {
 	jmp_buf			fault_handler_state;
 	int16			page_faults_allowed;
 	int16			page_fault_waits_allowed;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	int16			io_finished_hooks;
+						// > 0: in the finished hook of a file system, see
+						// put_vnode(). Only accessed by this thread.
+	// SPDX-SnippetEnd
 
 	BKernel::Team	*team;	// protected by team lock, thread lock, scheduler
 							// lock, team_lock
@@ -430,8 +446,6 @@ public:
 	static	Thread*				GetAndLock(thread_id id);
 	static	Thread*				GetDebug(thread_id id);
 									// in kernel debugger only
-
-	static	bool				IsAlive(thread_id id);
 
 			void*				operator new(size_t size);
 			void*				operator new(size_t, void* pointer);

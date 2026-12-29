@@ -26,12 +26,14 @@ class ChannelClient;
 
 struct UpdatePlan {
 	// For every package of the list that differs from the active one: the
-	// list entry, and the file name of the active package it replaces.
+	// list entry, and the file name of the active package it replaces. A
+	// package that comes new has an empty name there.
 			BObjectList<ChannelPackage> packages;
 			BStringList			replaces;
 			int32				unchanged;
 			int32				notInstalled;
-				// list entries whose package is not active here: skipped
+				// list entries whose package is not active here and that
+				// nothing asks for: skipped
 			BString				buildId;
 				// the list's build id, for a file name of its own
 };
@@ -44,7 +46,11 @@ status_t	sha256_file(const char* path, uint8* digest, off_t* _size = NULL);
 // name of an old state folder ("state_...") that the loader started.
 status_t	active_state_name(BString& name, BString& error);
 
-// Compares the list with the active system packages.
+// Compares the list with the active system packages. A package that is not
+// active here comes along when it is new since the build that runs, or when a
+// package of the update requires it; one that was there before was removed by
+// somebody and stays away. B_NAME_NOT_FOUND when a requirement of the update
+// cannot be met: installing it would leave programs that do not start.
 status_t	plan_update(const ChannelList& list, UpdatePlan& plan,
 				BString& error);
 

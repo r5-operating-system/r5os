@@ -35,6 +35,8 @@
 #include <LayoutUtils.h>
 #include <Message.h>
 #include <Picture.h>
+#include <R5Icons.h>
+#include <Region.h>
 #include <String.h>
 #include <Window.h>
 
@@ -276,8 +278,6 @@ BActionCard::Draw(BRect updateRect)
 		base = mix_color(r5ui_card_face(), accent, 23);
 		SetLowColor(base);
 	}
-	if ((flags & BControlLook::B_FOCUSED) != 0)
-		border = ui_color(B_KEYBOARD_NAVIGATION_COLOR);
 	// The border and the ring are filled, so their arcs match the sides.
 	if ((flags & (BControlLook::B_HOVER | BControlLook::B_ACTIVATED)) != 0) {
 		r5ui_fill_round_rect(this, Bounds(), radius, border);
@@ -285,6 +285,11 @@ BActionCard::Draw(BRect updateRect)
 			std::max(radius - 1, 0.0f), mix_color(base, accent, 70), base);
 	} else
 		r5ui_fill_framed(this, Bounds(), radius, border, base);
+	// The keyboard focus: the ring inside the card, as BChoiceCard (#5810).
+	bool focused = (flags & BControlLook::B_FOCUSED) != 0;
+	BRect focusInside;
+	if (focused)
+		focusInside = r5ui_draw_card_focus(this, Bounds(), radius, base);
 
 	// Padding is u*10 by u*14. The icon is roundf(u*44), then a gap of u*12.
 	float u = unit();
@@ -301,16 +306,24 @@ BActionCard::Draw(BRect updateRect)
 		// title, one line and the tags beside it.
 		BRect bounds = Bounds();
 		BRect frame = picture_frame(bounds);
+		// With the focus the picture keeps its place and size, and is cut
+		// off inside the ring.
+		BRect shown = focused ? frame & focusInside : frame;
+		float shownRadius = focused ? r5ui_card_focus_radius(radius)
+			: radius - 1;
 		PushState();
-		if (radius > 1) {
+		if (shownRadius > 0) {
 			// R5 Modern: the top corners follow the card's
 			BPicture clip;
 			BeginPicture(&clip);
 			SetHighColor(0, 0, 0, 255);
-			FillRoundRect(BRect(frame.left, frame.top, frame.right,
-				frame.bottom + radius), radius - 1, radius - 1);
+			FillRoundRect(BRect(shown.left, shown.top, shown.right,
+				shown.bottom + radius), shownRadius, shownRadius);
 			EndPicture();
 			ClipToPicture(&clip);
+		} else if (focused) {
+			BRegion visible(shown);
+			ConstrainClippingRegion(&visible);
 		}
 		// a quiet face while the picture loads
 		SetHighColor(mix_color(base, ui_color(B_STATUS_BAR_COLOR), 45));
@@ -323,8 +336,8 @@ BActionCard::Draw(BRect updateRect)
 		}
 		PopState();
 		SetHighColor(tint_color(panel, B_DARKEN_2_TINT));
-		StrokeLine(BPoint(frame.left, frame.bottom + 1),
-			BPoint(frame.right, frame.bottom + 1));
+		StrokeLine(BPoint(shown.left, frame.bottom + 1),
+			BPoint(shown.right, frame.bottom + 1));
 		SetDrawingMode(B_OP_OVER);
 		padX = u * 10.0f;
 		padY = picture_text_top();
@@ -405,8 +418,7 @@ BActionCard::Draw(BRect updateRect)
 	tagFont.GetHeight(&tagHeight);
 	BFont faintFont(tagFont);
 	faintFont.SetFace(B_REGULAR_FACE);
-	// round pills when the theme rounds its controls
-	bool modern = theme_corner_radius(B_THEME_CORNER_CONTROL) > 0;
+	// tags and dots are round in every theme (owner, 25 Dec 2026)
 	for (int32 i = 0; i < fTagFrames.CountItems(); i++) {
 		BRect* frame = (BRect*)fTagFrames.ItemAt(i);
 		BString* label = (BString*)fTags.ItemAt(i);
@@ -418,22 +430,17 @@ BActionCard::Draw(BRect updateRect)
 			faintTag = true;
 		}
 		if (!faintTag) {
-			// round under R5 Modern, square under R5 and Classic (Haiku)
 			r5ui_draw_tag(this, *frame, label->String(), tagFont, u * 8.0f,
-				tagFill, tagText, modern);
+				tagFill, tagText);
 			continue;
 		}
-		// a dot in the tag colour, then gray text: no fill; the dot is
-		// square where the controls are
+		// a dot in the tag colour, then gray text: no fill
 		SetFont(&faintFont);
 		float dot = roundf(u * 6.0f);
 		float middle = floorf((frame->top + frame->bottom) / 2);
 		BRect dotFrame(frame->left, middle - floorf(dot / 2),
 			frame->left + dot - 1, middle - floorf(dot / 2) + dot - 1);
-		if (modern)
-			r5ui_fill_ellipse(this, dotFrame, dotColor);
-		else
-			r5ui_fill_round_rect(this, dotFrame, 0, dotColor);
+		r5ui_fill_ellipse(this, dotFrame, dotColor);
 		SetHighColor(mix_color(base, ui_color(B_DOCUMENT_TEXT_COLOR), 150));
 		DrawString(label->String(), BPoint(frame->left + dot + roundf(u * 5.0f),
 			floorf(middle + (tagHeight.ascent - tagHeight.descent) / 2)));
@@ -717,14 +724,7 @@ BActionCard::SetPicture(const BBitmap* picture)
 	if (fData == NULL)
 		return;
 	delete fData->picture;
-	fData->picture = NULL;
-	if (picture != NULL && picture->IsValid()) {
-		fData->picture = new(std::nothrow) BBitmap(*picture, (uint32)0);
-		if (fData->picture != NULL && !fData->picture->IsValid()) {
-			delete fData->picture;
-			fData->picture = NULL;
-		}
-	}
+	fData->picture = r5_bitmap_copy(picture);
 	InvalidateLayout();
 	Invalidate();
 }
@@ -857,16 +857,7 @@ BActionCard::_TagAt(BPoint where) const
 BBitmap*
 BActionCard::_Copy(const BBitmap* icon) const
 {
-	if (icon == NULL)
-		return NULL;
-	BBitmap* copy = new(std::nothrow) BBitmap(icon->Bounds(),
-		0, icon->ColorSpace());
-	if (copy == NULL || !copy->IsValid()) {
-		delete copy;
-		return NULL;
-	}
-	memcpy(copy->Bits(), icon->Bits(), icon->BitsLength());
-	return copy;
+	return r5_bitmap_copy(icon);
 }
 
 

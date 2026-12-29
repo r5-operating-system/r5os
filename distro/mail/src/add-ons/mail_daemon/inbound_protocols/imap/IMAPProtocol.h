@@ -44,13 +44,14 @@ public:
 									IMAP::Protocol& protocol, bool idle);
 			void				WorkerQuit(IMAPConnectionWorker* worker);
 
-			void				MessageStored(IMAPFolder& folder,
-									entry_ref& ref, BFile& stream,
-									uint32 fetchFlags, BMessage& attributes);
-
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+			// What the rules of the person did with the message.
+			BMailFilterAction	MessageStored(IMAPFolder& folder,
+									entry_ref& ref, BFile& stream,
+									uint32 fetchFlags, BMessage& attributes);
+
 			// The folder of a mailbox, or NULL. For a worker, which must
 			// not take the worker lock under its own.
 			IMAPFolder*			FolderNamed(const BString& mailbox);
@@ -82,6 +83,8 @@ private:
 // SPDX-License-Identifier: MIT
 			void				_HandleNodeMonitor(BMessage* message);
 			bool				_IsTrash(dev_t device, ino_t directory) const;
+			bool				_MayBeOnOtherDisk(IMAPFolder& folder, uint32 uid,
+									const char* name) const;
 			status_t			_EnqueueMove(IMAPFolder& folder, uint32 uid,
 									const entry_ref* movedRef, IMAPFolder* target);
 // SPDX-SnippetEnd

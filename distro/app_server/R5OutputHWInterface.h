@@ -84,6 +84,7 @@ public:
 									uint32 index);
 	virtual	bool				R5IsConnected() const;
 	virtual	void				R5MonitorKey(char* key, size_t size) const;
+	virtual	int32				R5BuiltIn() const;
 	// #5609: for the hardware pointer's place on this screen
 	virtual	int32				R5HeadIndex() const
 									{ return fHardware ? (int32)fIndex : -1; }

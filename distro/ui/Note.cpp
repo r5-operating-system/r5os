@@ -18,6 +18,8 @@
 #include <Locker.h>
 #include <Message.h>
 
+#include <R5Icons.h>
+
 #include <math.h>
 #include <new>
 
@@ -73,11 +75,14 @@ static const BBitmap*
 note_error_icon(float side)
 {
 	static BLocker sLock("BNote error icon");
-	static const int32 kSizes = 8;
+	static const int32 kSizes = 32;
 	static BBitmap* sIcons[kSizes];
+	static float sScales[kSizes];
 	BAutolock _(sLock);
+	float scale = r5_sharp_scale();
 	for (int32 i = 0; i < kSizes; i++) {
-		if (sIcons[i] != NULL && sIcons[i]->Bounds().Width() + 1 == side)
+		if (sIcons[i] != NULL && sScales[i] == scale
+			&& sIcons[i]->Bounds().Width() + 1 == side)
 			return sIcons[i];
 	}
 	for (int32 i = 0; i < kSizes; i++) {
@@ -91,6 +96,7 @@ note_error_icon(float side)
 			return NULL;
 		}
 		sIcons[i] = icon;
+		sScales[i] = scale;
 		return icon;
 	}
 	return NULL;

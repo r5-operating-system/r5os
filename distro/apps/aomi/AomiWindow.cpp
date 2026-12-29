@@ -744,7 +744,7 @@ shortcut_tiles(std::vector<ShortcutTile>* tiles)
 		const char*	url;
 		uint8		r, g, b;
 	} kDefaults[] = {
-		{ "R5", "https://r5-operating-system.github.io/", 0, 132, 255 },
+		{ "R5", "https://www.r5os.org/", 0, 132, 255 },
 		{ "Servo", "https://servo.org/", 28, 34, 44 },
 		{ "Wikipedia", "https://www.wikipedia.org/", 24, 148, 66 },
 		{ "DuckDuckGo", "https://duckduckgo.com/", 222, 88, 51 },
@@ -820,6 +820,7 @@ public:
 		fPrivate(privat),
 		fPebble(NULL),
 		fPebbleSize(0),
+		fPebbleScale(1),
 		fInput(new NewTabSearchInput())
 	{
 		SetViewColor(B_TRANSPARENT_COLOR);
@@ -1028,11 +1029,13 @@ private:
 		int32 want = (int32)sc(72);
 		if (want < 32)
 			want = 32;
-		if (fPebble != NULL && fPebbleSize == want)
+		float scale = r5_sharp_scale();
+		if (fPebble != NULL && fPebbleSize == want && fPebbleScale == scale)
 			return;
 		delete fPebble;
 		fPebble = r5_pebble_bitmap(want);
 		fPebbleSize = want;
+		fPebbleScale = scale;
 	}
 
 	BRect _SearchRect() const
@@ -1059,6 +1062,7 @@ private:
 	bool				fPrivate;
 	BBitmap*			fPebble;
 	int32				fPebbleSize;
+	float				fPebbleScale;
 	NewTabSearchInput*	fInput;
 	BRect				fTiles[6];
 	std::vector<ShortcutTile> fShortcuts;

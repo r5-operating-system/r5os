@@ -24,6 +24,7 @@ static const char* const kKeyScreenshotCoordinates = "screenshot_coordinates";
 // SPDX-License-Identifier: MIT
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 static const char* const kKeyDepotName = "depot_name";
+static const char* const kKeyApprovedRemovals = "approved_removals";
 // SPDX-SnippetEnd
 
 
@@ -162,6 +163,7 @@ InstallPackageAction::InstallPackageAction(const BMessage* from)
 	// Optional: without it the store's pick is installed.
 	if (from->FindString(kKeyDepotName, &fDepotName) != B_OK)
 		fDepotName.Truncate(0);
+	from->FindStrings(kKeyApprovedRemovals, &fApprovedRemovals);
 }
 
 
@@ -178,7 +180,23 @@ InstallPackageAction::Archive(BMessage* into, bool deep) const
 	status_t result = PackageAction::Archive(into, deep);
 	if (result == B_OK && !fDepotName.IsEmpty())
 		result = into->AddString(kKeyDepotName, fDepotName);
+	if (result == B_OK && !fApprovedRemovals.IsEmpty())
+		result = into->AddStrings(kKeyApprovedRemovals, fApprovedRemovals);
 	return result;
+}
+
+
+void
+InstallPackageAction::SetApprovedRemovals(const BStringList& names)
+{
+	fApprovedRemovals = names;
+}
+
+
+const BStringList&
+InstallPackageAction::ApprovedRemovals() const
+{
+	return fApprovedRemovals;
 }
 // SPDX-SnippetEnd
 

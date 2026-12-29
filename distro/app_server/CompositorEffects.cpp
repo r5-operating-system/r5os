@@ -207,13 +207,13 @@ Compositor::_EnsureShadowMask(Layer* layer)
 {
 	Entry* entry = layer->entry.Get();
 	int32 strength = fStrength;
-	BRegion local(layer->shape);
+	BRegion local(layer->Whole());
 	local.OffsetBy(-layer->left, -layer->top);
 	bool same = entry->mask.IsSet() && entry->mask->Generation() == fGeneration
 		&& entry->maskSmall == layer->shadowSmall
 		&& entry->maskStrength == strength
 		&& entry->maskReach == window_shadow_for(strength,
-			layer->shadowSmall, fScale).reach;
+			layer->shadowSmall, layer->scale).reach;
 	bool changed = !same || !(entry->maskShape == local);
 	// M13 step 4: a footprint that changes again within kShadowSettle of its
 	// last change (a resize) gets the mask before it, stretched; it is
@@ -229,7 +229,7 @@ Compositor::_EnsureShadowMask(Layer* layer)
 	}
 
 	window_shadow_geometry shadow = window_shadow_for(strength,
-		layer->shadowSmall, fScale);
+		layer->shadowSmall, layer->scale);
 	clipping_rect frame = local.FrameInt();
 	int32 width = frame.right + 1 + 2 * shadow.reach;
 	int32 height = frame.bottom + 1 + 2 * shadow.reach;
@@ -342,7 +342,7 @@ Compositor::_StretchShadowMask(Layer* layer, const BRegion& local)
 {
 	Entry* entry = layer->entry.Get();
 	window_shadow_geometry shadow = window_shadow_for(entry->maskStrength,
-		entry->maskSmall, fScale);
+		entry->maskSmall, layer->scale);
 	if (local.CountRects() == 0 || shadow.reach != entry->maskReach
 		|| entry->mask->Bits() == NULL)
 		return false;
@@ -502,7 +502,7 @@ Compositor::_EnsureGlassCache(Layer* layer, const BRegion& glass)
 	entry->glassLeft = layer->left;
 	entry->glassTop = layer->top;
 	entry->glassStrength = fStrength;
-	entry->glassScale = fScale;
+	entry->glassScale = layer->scale;
 	entry->glassBelow = layer->belowHash;
 	entry->glassValid = true;
 	return true;
@@ -557,7 +557,6 @@ Compositor::_PrepareEffects(BRegion& damage, const LayerList& layers,
 	BRegion screen(BRect(0, 0, (float)fFrameWidth - 1,
 		(float)fFrameHeight - 1));
 	int32 strength = fStrength;
-	window_glass_geometry glassGeometry = window_glass_for(strength, fScale);
 
 	// M13 (owner, 17 Nov 2026): the blur is made only for the glass that
 	// shows; what the windows above cover with their plain pixels is left
@@ -604,8 +603,8 @@ Compositor::_PrepareEffects(BRegion& damage, const LayerList& layers,
 		// its shadow from the shader; on hardware only (on Lavapipe the
 		// shader runs on the CPU every frame, the mask once per shape)
 		layer->shadowAnalytic = layer->shadow && shadow_analytic()
-			&& !fOnLavapipe && layer->shape.CountRects() > 0
-			&& layer->shape.CountRects() <= 4;
+			&& !fOnLavapipe && layer->Whole().CountRects() > 0
+			&& layer->Whole().CountRects() <= 4;
 		if (layer->shadowAnalytic) {
 			// a frame in flight holds its own reference to the mask
 			entry->mask.Unset();
@@ -620,6 +619,8 @@ Compositor::_PrepareEffects(BRegion& damage, const LayerList& layers,
 				fShadowDue = due;
 		}
 
+		window_glass_geometry glassGeometry = window_glass_for(strength,
+			layer->scale);
 		BRegion glass(layer->glassFixed);
 		glass.Include(&layer->glassAlpha);
 		glass.IntersectWith(&screen);
@@ -630,7 +631,7 @@ Compositor::_PrepareEffects(BRegion& damage, const LayerList& layers,
 				&& entry->glassLeft == layer->left
 				&& entry->glassTop == layer->top
 				&& entry->glassStrength == strength
-				&& entry->glassScale == fScale
+				&& entry->glassScale == layer->scale
 				&& entry->glassBelow == belowHash;
 			if (!valid) {
 				if (_EnsureGlassCache(layer, glass))
@@ -703,7 +704,7 @@ Compositor::_RecordBlur(Layer* layer, uint64 frame, uint32 frameStride)
 	CompositorVulkan* vk = fVulkan;
 	Entry* entry = layer->entry.Get();
 	window_glass_geometry geometry = window_glass_for(entry->glassStrength,
-		fScale);
+		entry->glassScale);
 	VkBuffer frameBuffer = (VkBuffer)frame;
 	VkBuffer cache = (VkBuffer)entry->glass->VulkanBuffer();
 	vk->vkCmdBindPipeline(vk->commands, VK_PIPELINE_BIND_POINT_COMPUTE,
@@ -899,7 +900,7 @@ Compositor::_RecordBlurBatched(Layer* layer, uint64 frame, uint32 frameStride)
 	CompositorVulkan* vk = fVulkan;
 	Entry* entry = layer->entry.Get();
 	window_glass_geometry geometry = window_glass_for(entry->glassStrength,
-		fScale);
+		entry->glassScale);
 	int32 levels = geometry.levels;
 	VkBuffer frameBuffer = (VkBuffer)frame;
 	VkBuffer cache = (VkBuffer)entry->glass->VulkanBuffer();
@@ -1163,7 +1164,7 @@ Compositor::_RecordShadow(Layer* layer, const BRegion& damage, uint64 frame,
 		return;
 	sShadowMask++;
 	window_shadow_geometry shadow = window_shadow_for(entry->maskStrength,
-		entry->maskSmall, fScale);
+		entry->maskSmall, layer->scale);
 	// Deskbar styles: a window against a screen edge, no offset
 	if (layer->shadowFlat)
 		shadow.offset = 0;
@@ -1210,10 +1211,11 @@ Compositor::_RecordShadowAnalytic(Layer* layer, const BRegion& part,
 {
 	CompositorVulkan* vk = fVulkan;
 	window_shadow_geometry shadow = window_shadow_for(fStrength,
-		layer->shadowSmall, fScale);
+		layer->shadowSmall, layer->scale);
 	if (layer->shadowFlat)
 		shadow.offset = 0;
-	int32 count = layer->shape.CountRects();
+	const BRegion& footprint = layer->Whole();
+	int32 count = footprint.CountRects();
 	if (count <= 0 || count > 4)
 		return;
 	sShadowAnalytic++;
@@ -1231,7 +1233,7 @@ Compositor::_RecordShadowAnalytic(Layer* layer, const BRegion& part,
 	effect.offset = (float)(2 * shadow.radius + 1);
 	effect.auxStride = count;
 	for (int32 i = 0; i < count; i++) {
-		clipping_rect r = layer->shape.RectAtInt(i);
+		clipping_rect r = footprint.RectAtInt(i);
 		effect.shape[i * 4 + 0] = r.left;
 		effect.shape[i * 4 + 1] = r.top + shadow.offset;
 		effect.shape[i * 4 + 2] = r.right;
@@ -1313,7 +1315,7 @@ Compositor::_RecordGlass(Layer* layer, const BRegion& damage, uint64 frame,
 	if (!entry->glass.IsSet())
 		return;
 	window_glass_geometry geometry = window_glass_for(entry->glassStrength,
-		fScale);
+		entry->glassScale);
 	// Dark glass (a theme's dark colours) shows a third of the blur through
 	// the view colour (both fixed glass like inactive tabs and alpha glass
 	// like the Deskbar): over a light wallpaper the dark surface stays a deep
@@ -1598,6 +1600,7 @@ Compositor::_DropEffects()
 		entry->maskSpare.Unset();
 		entry->glass.Unset();
 		entry->glassValid = false;
+		entry->parts.clear();
 	}
 	BAutolock animLock(fAnimLock);
 	for (int32 i = 0; i < fEntries.CountItems(); i++)

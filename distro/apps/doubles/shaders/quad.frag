@@ -34,7 +34,9 @@ void main()
 		// Light over the upper half, and a thin light edge just inside.
 		float top = clamp(-vLocal.y / vHalf.y, 0.0, 1.0);
 		rgb = mix(rgb, vec3(1.0), 0.22 * top * top);
-		float edge = clamp(1.0 - abs(d + 0.75), 0.0, 1.0);
+		// One unit wide: vUV.x is the display scale, 0 at 1.
+		float line = max(vUV.x, 1.0);
+		float edge = clamp(0.5 + 0.5 * line - abs(d + 0.75 * line), 0.0, 1.0);
 		rgb = mix(rgb, vec3(1.0), 0.35 * edge * vShape.w);
 		a = vColor.a * inside;
 	} else if (kind == KIND_SHADOW) {

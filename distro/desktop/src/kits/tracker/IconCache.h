@@ -185,6 +185,12 @@ public:
 		//
 		// This could fail if we retire a lot of icons (10 * 1024)
 		// while we are drawing them, shouldn't be a practical problem
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	void DeleteIcons();
+		// they are made again at the next draw
+// SPDX-SnippetEnd
 
 protected:
 	BBitmap* IconForMode(IconDrawMode mode, BSize size) const;
@@ -284,6 +290,11 @@ public:
 	IconCacheEntry* ResolveIfAlias(IconCacheEntry* entry) const;
 
 	void RemoveAliasesTo(SharedCacheEntry* alias);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	void DeleteIcons();
+// SPDX-SnippetEnd
 
 private:
 	typedef BOpenHashTable<SelfHashing<SharedCacheEntry> > EntryHashTable;
@@ -352,6 +363,11 @@ public:
 	void IconChanged(const Model*);
 
 	void RemoveAliasesTo(SharedCacheEntry* alias);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	void DeleteIcons();
+// SPDX-SnippetEnd
 
 private:
 	typedef BOpenHashTable<SelfHashing<NodeCacheEntry> > EntryHashTable;
@@ -407,6 +423,15 @@ public:
 	// the next draw
 	void IconChanged(Model*);
 	void IconChanged(const char* mimeType, const char* appSignature);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	void CheckScale();
+		// Display scaling: when the desktop got another scale, all icons
+		// are made again for it at the next draw. Called without a cache
+		// lock, before a cache is looked in; one comparison when nothing
+		// changed.
+// SPDX-SnippetEnd
 
 	bool IsIconFrom(const Model*, const char* mimeType,
 		const char* appSignature) const;
@@ -492,6 +517,12 @@ private:
 	int32 fHighlightTable[kColorTransformTableSize];
 	bool fInitHighlightTable;
 		// whether or not we need to initialize the highlight table
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	float fScale;
+		// the scale the bitmaps were made for, under both cache locks
+// SPDX-SnippetEnd
 
 	friend class BPrivate::GenerateThumbnailJob;
 };

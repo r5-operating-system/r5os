@@ -13,10 +13,11 @@ SubDir HAIKU_TOP src libs r5update ;
 # checksum` uses): the offline install checks every file it copies.
 # PackageSource.h: it marks them as R5's own.
 UsePrivateSystemHeaders ;
-UsePrivateHeaders libroot package ;
+UsePrivateHeaders libroot package shared ;
 
 SharedLibrary [ MultiArchDefaultGristFiles libr5update.so ] :
 	OfflineInstall.cpp
+	PackageRequirements.cpp
 	R5Update.cpp
 	: be package libr5admin.so [ TargetLibstdc++ ]
 	;

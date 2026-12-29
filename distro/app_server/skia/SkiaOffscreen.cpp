@@ -561,9 +561,9 @@ skia_gpu_drawing()
 }
 
 
-DrawingEngine*
-skia_offscreen_engine(HWInterface* lockInterface, ServerBitmap* bitmap,
-	const IntRect& origin, bool track)
+static SkiaDrawingEngine*
+make_offscreen_engine(HWInterface* lockInterface, ServerBitmap* bitmap,
+	const IntRect& origin, bool track, bool onCpu)
 {
 	SkiaGpu* gpu = SkiaGpu::Current();
 	if (gpu == NULL || gpu->IsShutDown() || bitmap == NULL
@@ -580,7 +580,7 @@ skia_offscreen_engine(HWInterface* lockInterface, ServerBitmap* bitmap,
 	// 7 Dec 2026 (audit 1.15): so does a bitmap in a converted colour
 	// space on the GPU, whose pixels are its converted memory: a window
 	// that draws it reads that memory without waiting for a GPU run.
-	bool raster = (gpu->OnCpu() && SkiaDrawingEngine::Raster())
+	bool raster = onCpu || (gpu->OnCpu() && SkiaDrawingEngine::Raster())
 		|| !SkiaGpu::ImageFits(bitmap->Width(), bitmap->Height())
 		|| converted_space(bitmap->ColorSpace());
 	MemoryTarget* target = new(std::nothrow) MemoryTarget(gpu, bitmap,
@@ -614,6 +614,28 @@ skia_offscreen_engine(HWInterface* lockInterface, ServerBitmap* bitmap,
 		sTracked[bitmap] = engine;
 		atomic_set(&sTrackedCount, (int32)sTracked.size());
 		engine->SetTrackedBitmap(bitmap);
+	}
+	return engine;
+}
+
+
+DrawingEngine*
+skia_offscreen_engine(HWInterface* lockInterface, ServerBitmap* bitmap,
+	const IntRect& origin, bool track)
+{
+	return make_offscreen_engine(lockInterface, bitmap, origin, track, false);
+}
+
+
+DrawingEngine*
+skia_screen_engine(HWInterface* lockInterface, ServerBitmap* bitmap,
+	const IntRect& origin, const r5_scale_map& map)
+{
+	SkiaDrawingEngine* engine = make_offscreen_engine(lockInterface, bitmap,
+		origin, false, true);
+	if (engine != NULL) {
+		engine->SetOpaque(true);
+		engine->SetMap(map);
 	}
 	return engine;
 }

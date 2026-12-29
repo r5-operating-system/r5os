@@ -62,6 +62,7 @@ private:
 			void				_EnableControls(bool enable);
 			void				_ApplyColors();
 			void				_ApplyGlyphs();
+			void				_RenewIcons();
 			void				_SetVisible(BView* view, bool visible);
 			void				_UpdateSetup();
 			void				_FocusField();

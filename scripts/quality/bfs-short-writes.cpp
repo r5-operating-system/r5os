@@ -17,7 +17,9 @@
 		r5read <file> <attribute> <host file>
 
 	The data is <letter>. An attribute "-" is the file itself, and "-cut" is the
-	file, which is cut to nothing when it is opened. <how> is one of:
+	file, which is cut to nothing when it is opened. "-cut:name" and "-new:name"
+	do that with an attribute, by opening and by creating it. "R5:typed" is a
+	string, the others have no type. <how> is one of:
 
 		all		nothing stops
 		short	the data stops after <bytes>, and that is not an error
@@ -51,8 +53,9 @@
 #include <vector>
 
 
-extern "C" fssh_status_t __real_fssh_file_cache_write(void* cacheRef,
-	fssh_off_t offset, const void* buffer, fssh_size_t* _size);
+fssh_status_t held_file_cache_write(void* cacheRef, fssh_off_t offset,
+	const void* buffer, fssh_size_t* _size);
+	// bfs-held-contents.cpp: the file cache of bfs_shell, or that one
 
 
 static std::string sHow = "all";
@@ -74,13 +77,13 @@ __wrap_fssh_file_cache_write(void* cacheRef, fssh_off_t offset,
 	if (sHow == "all" || isGap != (sHow == "gap") || *_size <= sBytesLeft) {
 		if (sHow != "all" && isGap == (sHow == "gap"))
 			sBytesLeft -= *_size;
-		return __real_fssh_file_cache_write(cacheRef, offset, buffer, _size);
+		return held_file_cache_write(cacheRef, offset, buffer, _size);
 	}
 
 	fssh_size_t written = sBytesLeft;
 	sBytesLeft = 0;
 	if (written > 0) {
-		fssh_status_t status = __real_fssh_file_cache_write(cacheRef, offset,
+		fssh_status_t status = held_file_cache_write(cacheRef, offset,
 			buffer, &written);
 		if (status != FSSH_B_OK)
 			return status;
@@ -101,17 +104,30 @@ open_stream(const char* path, const char* attribute, int openMode)
 		openMode |= FSSH_O_TRUNC;
 		attribute = "-";
 	}
+	const bool cut = strncmp(attribute, "-cut:", 5) == 0;
+	const bool isNew = strncmp(attribute, "-new:", 5) == 0;
+	if (cut || isNew) {
+		// (the file is there, and making it would be a transaction)
+		openMode &= ~FSSH_O_CREAT;
+	}
 	int fd = FSShell::_kern_open(-1, path, openMode, 0644);
 	if (fd < 0 || strcmp(attribute, "-") == 0)
 		return fd;
 
 	int attributeFD = -1;
-	if ((openMode & FSSH_O_CREAT) != 0) {
+	if (cut) {
+		attributeFD = FSShell::_kern_open_attr(fd, attribute + 5,
+			openMode | FSSH_O_TRUNC);
+	} else if (isNew) {
+		attributeFD = FSShell::_kern_create_attr(fd, attribute + 5,
+			FSSH_B_RAW_TYPE, openMode | FSSH_O_TRUNC);
+	} else if ((openMode & FSSH_O_CREAT) != 0) {
 		attributeFD = FSShell::_kern_open_attr(fd, attribute,
 			openMode & ~FSSH_O_CREAT);
 		if (attributeFD < 0) {
 			attributeFD = FSShell::_kern_create_attr(fd, attribute,
-				FSSH_B_RAW_TYPE, openMode);
+				strcmp(attribute, "R5:typed") == 0
+					? FSSH_B_STRING_TYPE : FSSH_B_RAW_TYPE, openMode);
 		}
 	} else
 		attributeFD = FSShell::_kern_open_attr(fd, attribute, openMode);
@@ -130,11 +146,13 @@ command_write(int argc, const char* const* argv)
 	if (fd < 0)
 		return fd;
 
-	std::vector<char> data(atoll(argv[5]), argv[3][0]);
+	const size_t size = atoll(argv[5]);
+	std::vector<char> data(size + 1, argv[3][0]);
+		// (also an address for nothing)
 	sHow = argv[6];
 	sBytesLeft = atoll(argv[7]);
 	fssh_ssize_t written = FSShell::_kern_write(fd, atoll(argv[4]),
-		data.data(), data.size());
+		data.data(), size);
 	sHow = "all";
 	printf("r5write returned %lld\n", (long long)written);
 	fssh_status_t status = FSShell::_kern_close(fd);
@@ -205,6 +223,33 @@ command_read(int argc, const char* const* argv)
 }
 
 
+/*!	A file is open twice, for writing and for reading, when the volume fails.
+	Only the first may say so when it is closed.
+*/
+static fssh_status_t
+command_close(int argc, const char* const* argv)
+{
+	if (argc != 2)
+		return FSSH_B_BAD_VALUE;
+
+	int writer = open_stream(argv[1], "-", FSSH_O_RDWR | FSSH_O_CREAT);
+	int reader = open_stream(argv[1], "-", FSSH_O_RDONLY);
+	if (writer < 0 || reader < 0)
+		return FSSH_B_ERROR;
+
+	fssh_size_t written = 1;
+	fssh_status_t status = FSShell::_kern_write(writer, 0, "x", written);
+	fssh_status_t synced = status < 0 ? status : FSShell::_kern_sync();
+	fssh_status_t readerClosed = FSShell::_kern_close(reader);
+	fssh_status_t writerClosed = FSShell::_kern_close(writer);
+	printf("r5close: sync: %s, reader: %s, writer: %s\n",
+		synced == FSSH_B_OK ? "ok" : "error",
+		readerClosed == FSSH_B_OK ? "ok" : "error",
+		writerClosed == FSSH_B_OK ? "ok" : "error");
+	return FSSH_B_OK;
+}
+
+
 static struct RegisterCommands {
 	RegisterCommands()
 	{
@@ -213,6 +258,7 @@ static struct RegisterCommands {
 			command_size, "r5size", "set the size, and stop early",
 			command_rename, "r5rename", "rename, and stop early",
 			command_read, "r5read", "copy a file or an attribute out",
+			command_close, "r5close", "close a file, and show the errors",
 			NULL);
 	}
 } sRegisterCommands;

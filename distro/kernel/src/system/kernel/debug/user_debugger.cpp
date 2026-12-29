@@ -2021,11 +2021,15 @@ debug_nub_thread(void *)
 
 					BReference<Thread> threadReference(thread, true);
 					ThreadLocker threadLocker(thread, true);
-					if (thread->state == B_THREAD_SUSPENDED) {
+					// SPDX-SnippetBegin
+					// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+					// SPDX-License-Identifier: MIT
+					if (thread->IsSuspended()) {
 						threadLocker.Unlock();
 						resume_thread(threadID);
 						break;
 					}
+					// SPDX-SnippetEnd
 				}
 
 				break;

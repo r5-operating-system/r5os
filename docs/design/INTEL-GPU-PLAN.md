@@ -679,7 +679,7 @@ The bottleneck is the boots, not the code. With the X1 updater (`docs/design/X1-
 8. **The X1's display work (#5263)** touches the same driver. I1a is the shared base; the display work and the render work do not edit the same files in parallel.
 9. **Thunderbolt Assist (#5274).** If a stick boot on the X1 needs Assist off, that stays the setting for these boots.
 10. **Open: user pointers** (`VK_EXT_external_memory_host`) wait until after phase 1, with their own issue.
-11. **Open: the video and blitter engines** (video decode, a transfer queue) are not in this plan. ANV on Gen 9 needs only the render engine for graphics and compute.
+11. **Open: the video and blitter engines** (video decode, a transfer queue) are not in this plan. Video decode has its own: `docs/design/VIDEO-DECODE.md`. ANV on Gen 9 needs only the render engine for graphics and compute.
 
 ## Follow-up issues (opened 11 Dec 2026, after the owner's yes)
 

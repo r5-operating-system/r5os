@@ -1284,8 +1284,16 @@ hda_audio_group_check_sense(hda_audio_group* audioGroup, bool disable)
 
 		corb_t verb = MAKE_VERB(audioGroup->codec->addr, widget.node_id,
 			VID_GET_PINSENSE, 0);
-		uint32 response;
-		hda_send_verbs(audioGroup->codec, &verb, &response, 1);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		uint32 response = 0;
+		if (hda_send_verbs(audioGroup->codec, &verb, &response, 1)
+				== B_DEV_NOT_READY) {
+			// The computer sleeps. The jacks are looked at after the wake.
+			return;
+		}
+		// SPDX-SnippetEnd
 		disable = response & PIN_SENSE_PRESENCE_DETECT;
 		TRACE("sensed pin widget %" B_PRIu32 ", %d\n", widget.node_id, disable);
 		/* SPDX-SnippetBegin
@@ -1352,6 +1360,17 @@ hda_codec_switch_handler(hda_codec* codec)
 	}
 	return B_OK;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+hda_codec_check_jacks(hda_codec* codec)
+{
+	hda_audio_group_check_sense(codec->audio_groups[0], false);
+}
+// SPDX-SnippetEnd
 
 
 static void
@@ -1595,6 +1614,11 @@ hda_codec_delete(hda_codec* codec)
 	 */
 	hda_amp_put();
 	/* SPDX-SnippetEnd */
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	codec->settings.Free();
+	// SPDX-SnippetEnd
 	free(codec);
 }
 

@@ -30,8 +30,10 @@ class PackageNode;
 // SPDX-SnippetCopyrightText: 2026 jmgasper
 // SPDX-License-Identifier: MIT
 enum {
-	NODE_FLAG_KNOWN_TO_VFS		= 0x01,
-	NODE_FLAG_VFS_INIT_ERROR	= 0x02,
+	NODE_FLAG_KNOWN_TO_VFS		= (1 << 0),
+
+	NODE_FLAG_VFS_INIT_ERROR	= (1 << 1),
+	NODE_FLAG_PREPARED_FOR_REMOVAL = (1 << 5),
 		// used by subclasses
 	NODE_FLAG_INDEXED			= 0x04,
 		// the indices hold the node (Volume::_NotifyNodeAdded())

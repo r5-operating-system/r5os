@@ -68,7 +68,8 @@ public:
 			// Copies the font; NULL goes back to the view font in bold.
 			void				SetChosenFont(const BFont* font);
 			// Every segment as wide as the widest, so the control can fill
-			// a column (the tabs of a side panel).
+			// a column (the tabs of a side panel). An explicit size wider
+			// than the segments need is shared among them only with this on.
 			void				SetEqualWidths(bool equal);
 			// The chosen segment filled with the accent, its glyph and
 			// label white, the segments divided by a line, in a box 28
@@ -90,6 +91,7 @@ public:
 private:
 			struct Data;
 
+			BSize				_OwnSize() const;
 			float				_SegmentWidth(int32 index) const;
 			BRect				_SegmentFrame(int32 index) const;
 			void				_Choose(int32 index);

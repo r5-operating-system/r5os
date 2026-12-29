@@ -36,6 +36,7 @@ Application Memory :
 	GameClock.cpp
 	GameSettings.cpp
 	GlassBoardView.cpp
+	GlassQuad.cpp
 	GlassTiles.cpp
 	ScoreView.cpp
 	VulkanRenderer.cpp
@@ -54,7 +55,7 @@ ObjectC++Flags VulkanRenderer.cpp :
 	;
 
 DoCatalogs Memory :
-	application/x-vnd.R5-Memory
+	x-vnd.R5-Memory
 	:
 	$(sources)
 	;

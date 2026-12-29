@@ -31,6 +31,7 @@
 #include <Font.h>
 #include <InterfaceDefs.h>
 #include <Message.h>
+#include <R5Icons.h>
 #include <Window.h>
 
 #include <algorithm>
@@ -103,22 +104,6 @@ baseline(const BFont& font, float top, float bottom)
 }
 
 
-static BBitmap*
-copy_bitmap(const BBitmap* bitmap)
-{
-	if (bitmap == NULL || !bitmap->IsValid())
-		return NULL;
-	BBitmap* copy = new(std::nothrow) BBitmap(bitmap->Bounds(), 0,
-		bitmap->ColorSpace());
-	if (copy == NULL || !copy->IsValid()) {
-		delete copy;
-		return NULL;
-	}
-	memcpy(copy->Bits(), bitmap->Bits(), bitmap->BitsLength());
-	return copy;
-}
-
-
 // #pragma mark - BSourceListItem
 
 
@@ -128,7 +113,7 @@ BSourceListItem::BSourceListItem(const char* label, const char* id,
 	BListItem(),
 	fLabel(label),
 	fId(id),
-	fIcon(copy_bitmap(icon)),
+	fIcon(r5_bitmap_copy(icon)),
 	fCount(-1),
 	fKind(kind),
 	fEmphasized(false),
@@ -426,7 +411,7 @@ void
 BSourceListItem::SetIcon(const BBitmap* icon)
 {
 	delete fIcon;
-	fIcon = copy_bitmap(icon);
+	fIcon = r5_bitmap_copy(icon);
 	_Changed();
 }
 
@@ -498,7 +483,9 @@ void BSourceListItem::_ReservedSourceListItem4() {}
 BSourceListView::BSourceListView(const char* name)
 	:
 	BOutlineListView(name, B_SINGLE_SELECTION_LIST,
-		B_WILL_DRAW | B_FRAME_EVENTS | B_NAVIGABLE)
+		B_WILL_DRAW | B_FRAME_EVENTS | B_NAVIGABLE
+			| B_FULL_UPDATE_ON_RESIZE)
+		// the counts stand at the right edge
 {
 	for (int32 index = 0; index < 4; index++)
 		_reserved[index] = 0;

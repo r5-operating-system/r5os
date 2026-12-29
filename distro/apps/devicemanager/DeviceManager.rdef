@@ -19,7 +19,7 @@ resource app_version
 	internal = 0,
 
 	short_info = "Device Manager",
-	long_info  = "Device Manager ©2026 R5OS Contributors. MIT license."
+	long_info  = "Device Manager ©2026 R5 Operating System Contributors. MIT license."
 };
 
 resource app_flags B_SINGLE_LAUNCH;

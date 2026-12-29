@@ -164,8 +164,8 @@ DirectBuffer::_Update()
 	any = false;
 	fWindowsChanged = false;
 	fRound++;
-	// at a scale of 1 the programs write to the screen
-	if (fDesktop->VirtualScreen().R5Scale() != 1.0f && fBits != NULL) {
+	// with every screen at 100 % the programs write to the screen
+	if (fDesktop->VirtualScreen().R5IsScaled() && fBits != NULL) {
 		WindowList& windows = fDesktop->AllWindows();
 		for (Window* window = windows.FirstWindow(); window != NULL;
 				window = window->NextWindow(kAllWindowList)) {
@@ -195,7 +195,7 @@ DirectBuffer::_Look(bool& _any)
 {
 	if (fWindowsChanged)
 		return true;
-	if (fDesktop->VirtualScreen().R5Scale() == 1.0f || fBits == NULL)
+	if (!fDesktop->VirtualScreen().R5IsScaled() || fBits == NULL)
 		return !fShown.empty();
 
 	bool draw = false;

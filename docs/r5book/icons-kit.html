@@ -33,6 +33,7 @@
 			<h3>What is in this page</h3>
 			<ul>
 				<li><a href="#icon-bitmaps">Icon bitmaps</a> &mdash; <code class="inline">r5_icon_bitmap()</code>, vector, file, and MIME bitmaps.</li>
+				<li><a href="#sharp-pictures">Sharp pictures</a> &mdash; Icons on a desktop that is drawn larger.</li>
 				<li><a href="#icon-buttons">Icon buttons</a> &mdash; <code class="inline">r5_button_set_icon()</code> and <code class="inline">r5_button_set_lock()</code>.</li>
 				<li><a href="#r5_icon_apply_overlay">r5_icon_apply_overlay</a> &mdash; A small icon over the corner of another.</li>
 				<li><a href="#r5_file_thumbnail_bitmap">r5_file_thumbnail_bitmap</a> &mdash; The picture of a file's contents, stored once for every program.</li>
@@ -89,6 +90,67 @@ BBitmap* people = r5_mime_icon_bitmap(<span class="s">"application/x-vnd.Be-PEPL
 <span class="c">// ... draw them pixel for pixel, then:</span>
 <span class="k">delete</span> home;
 <span class="k">delete</span> people;</pre>
+		</section>
+
+		<!-- sharp pictures -->
+		<section class="entry" id="sharp-pictures">
+			<div class="entry-header"><h2 class="plain">Sharp pictures</h2><span class="kind">functions</span></div>
+			<p>A person can have the desktop drawn larger, with Scale in Settings. An icon of 32 pixels is then
+			shown on 48 or 64 pixels of the screen. To keep it sharp, the bitmap has a second picture with more
+			pixels, and <code class="inline">app_server</code> draws that one. The bitmap keeps its size, so your
+			layout and your <code class="inline">DrawBitmap()</code> stay as they are.</p>
+			<p>Every call on this page that makes an icon or a glyph does this for you, and so does
+			<code class="inline">BIconUtils::GetVectorIcon()</code>. There is one thing to do: when the scale
+			changes, every view gets <code class="inline">B_SCREEN_CHANGED</code>. Make your icons again then.
+			Until you do, they are resized.</p>
+
+<pre class="code"><span class="k">void</span>
+MyView::MessageReceived(BMessage* message)
+{
+	<span class="k">if</span> (message-&gt;what == B_SCREEN_CHANGED) {
+		<span class="k">delete</span> fIcon;
+		fIcon = r5_mime_icon_bitmap(kMyType, 32);
+		Invalidate();
+	}
+	BView::MessageReceived(message);
+}</pre>
+
+			<p>You may write into the bitmap afterwards. The new pixels are shown, enlarged, because the second
+			picture no longer matches. A copy made with <code class="inline">new BBitmap(bitmap)</code> has no
+			second picture either. Use <code class="inline">r5_bitmap_copy()</code> for that.</p>
+
+			<div class="member"><div class="sig">BBitmap* r5_bitmap_copy(const BBitmap* bitmap);
+BBitmap* r5_bitmap_copy_changed(const BBitmap* bitmap,
+	void (*change)(uint8* pixel, void* data), void* data);</div>
+				<p>Returns a copy, with its sharp picture, that you delete. The second call runs
+				<code class="inline">change</code> on every pixel of both pictures. A pixel is four bytes: blue,
+				green, red, alpha. Use it for a grey or a faded icon. It takes
+				<code class="inline">B_RGBA32</code> only and returns <code class="inline">NULL</code> for
+				another colour space.</p></div>
+			<div class="member"><div class="sig">float r5_sharp_scale();</div>
+				<p>Returns how much larger a sharp picture is made. It is 1 at 100 % and in a program without
+				<code class="inline">app_server</code>. The call is cheap. If you keep icons in a cache, keep this
+				number with them and make an icon again when it differs.</p></div>
+			<div class="member"><div class="sig">status_t r5_bitmap_set_sharp(BBitmap* bitmap, BBitmap* sharp);
+const BBitmap* r5_bitmap_sharp(const BBitmap* bitmap);</div>
+				<p>For a picture you draw yourself. Draw <code class="inline">bitmap</code>, draw
+				<code class="inline">sharp</code> in the same colour space at
+				<code class="inline">floorf(width * r5_sharp_scale())</code> by
+				<code class="inline">floorf(height * r5_sharp_scale())</code> pixels, and then attach it. The
+				bitmap owns it from then on, also when the call fails. A bitmap with
+				<code class="inline">B_BITMAP_ACCEPTS_VIEWS</code> cannot have one or be one. The second call
+				returns the sharp picture, or <code class="inline">NULL</code> when there is none or the bitmap
+				was changed.</p></div>
+			<div class="member"><div class="sig">status_t r5_bitmap_copy_sharp(const BBitmap* from, BBitmap* to);</div>
+				<p>Gives <code class="inline">to</code> a copy of the sharp picture of
+				<code class="inline">from</code>, for instance after
+				<code class="inline">ImportBits()</code>. The pixels of the two bitmaps have to be the same.
+				Otherwise you get <code class="inline">B_BAD_VALUE</code> and nothing changes.</p></div>
+			<p>Added 24 Dec 2026.</p>
+			<div class="see-also">
+				<strong>See also</strong>
+				<a href="appearance-effects.html#scaling">Scaling</a>
+			</div>
 		</section>
 
 		<!-- buttons -->

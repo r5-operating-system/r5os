@@ -48,7 +48,7 @@ for engineDir in $(engineDirs) {
 	SEARCH_SOURCE += [ FDirName $(SUBDIR) haikudepot $(engineDir) ] ;
 }
 
-# ProblemWindow and ResultWindow, as in HaikuDepot.
+# ProblemWindow, as in HaikuDepot.
 SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src servers package ] ;
 
 SEARCH_SOURCE += $(genServerRepositoryGenDirectory) ;
@@ -59,6 +59,7 @@ local faceSources =
 	AppListView.cpp
 	AppPage.cpp
 	AppsolutelyApp.cpp
+	InstallPlanner.cpp
 	StoreCatalog.cpp
 	StorePages.cpp
 	StoreViews.cpp
@@ -179,7 +180,6 @@ local engineSources =
 
 	# package_daemon
 	ProblemWindow.cpp
-	ResultWindow.cpp
 ;
 
 local genServerRepositoryGenFiles =

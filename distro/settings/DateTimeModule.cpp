@@ -478,6 +478,8 @@ public:
 	virtual	void				MessageReceived(BMessage* message);
 
 			void				ShowState();
+			// a date or time is being typed
+			bool				IsEditing() const;
 			void				ShowClockOptions();
 			void				ShowSynchronizing(bool running);
 			void				ShowSyncResult(status_t status,
@@ -532,7 +534,8 @@ private:
 // #pragma mark - DateTimeModule
 
 
-class DateTimeModule : public SettingsModule {
+class DateTimeModule : public SettingsModule,
+	public SettingsRemadePage {
 public:
 								DateTimeModule();
 	virtual						~DateTimeModule();
@@ -561,6 +564,8 @@ public:
 	virtual	bool				IsModified() const;
 	virtual	bool				CanApplyDefaults() const;
 	virtual	status_t			ApplyDefaults(SettingsContext* context);
+
+	virtual	bool				CanRemakePage(BView* page) const;
 
 			bool				Allowed() const;
 			Settings*			Network() const { return fNetwork; }
@@ -1136,6 +1141,13 @@ DateTimeView::ShowClockOptions()
 }
 
 
+bool
+DateTimeView::IsEditing() const
+{
+	return fDateEdit->IsFocus() || fTimeEdit->IsFocus();
+}
+
+
 void
 DateTimeView::ShowSynchronizing(bool running)
 {
@@ -1370,6 +1382,14 @@ DateTimeModule::CreateView(SettingsContext* context, BRect frame)
 	fContext = context;
 	fView = new DateTimeView(this, context);
 	return fView;
+}
+
+
+bool
+DateTimeModule::CanRemakePage(BView* page) const
+{
+	(void)page;
+	return !Synchronizing() && (fView == NULL || !fView->IsEditing());
 }
 
 

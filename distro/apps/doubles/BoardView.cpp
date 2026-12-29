@@ -34,6 +34,8 @@ BoardView::BoardView()
 	fWheelY(0),
 	fWheelUsed(false)
 {
+	// a swipe with a finger is the drag of the mouse
+	SetFlags(Flags() | B_TOUCH_DRAGS);
 }
 
 
@@ -399,27 +401,9 @@ BoardView::MaxSize()
 BSize
 BoardView::PreferredSize()
 {
+	// Square, but not as height for width: BLayoutItem::AlignInFrame() keeps
+	// such a view at the smallest height it names. The scene draws the board
+	// square in the middle of the room it gets.
 	float side = roundf(be_plain_font->Size() / 12 * 440) - 1;
 	return BSize(side, side);
-}
-
-
-bool
-BoardView::HasHeightForWidth()
-{
-	return true;
-}
-
-
-void
-BoardView::GetHeightForWidth(float width, float* min, float* max,
-	float* preferred)
-{
-	// The board stays square.
-	if (min != NULL)
-		*min = width;
-	if (max != NULL)
-		*max = width;
-	if (preferred != NULL)
-		*preferred = width;
 }

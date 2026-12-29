@@ -172,18 +172,12 @@ void
 VMAddressSpace::Put()
 {
 	team_id id = fID;
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 Haiku, Inc.
-// SPDX-License-Identifier: MIT
-	// An address space without an ID (NVMM's) is not in the address space
-	// table, so it is deleted here directly (Haiku 8f96442cb9).
 	if (atomic_add(&fRefCount, -1) == 1) {
 		if (id >= 0)
 			_DeleteIfUnreferenced(id);
 		else
 			delete this;
 	}
-// SPDX-SnippetEnd
 }
 
 

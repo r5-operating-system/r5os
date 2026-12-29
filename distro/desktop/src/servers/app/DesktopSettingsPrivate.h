@@ -116,6 +116,14 @@ public:
 			status_t			SetWindowEffectStrength(int32 strength);
 			int32				WindowEffectStrength() const;
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// Display scaling: the person's choice for a monitor
+			// (r5_screen_key()), in percent; 0 is no choice.
+			status_t			SetScreenScale(const char* key, int32 percent);
+			int32				ScreenScale(const char* key) const;
+// SPDX-SnippetEnd
 
 private:
 			void				_SetDefaults();
@@ -164,6 +172,8 @@ private:
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 			BString				fSettingsHome;
+			// "scale": one BMessage per monitor, "monitor" and "percent"
+			BMessage			fScreenScales;
 // SPDX-SnippetEnd
 
 			server_read_only_memory& fShared;

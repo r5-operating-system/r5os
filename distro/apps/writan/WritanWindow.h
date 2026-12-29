@@ -125,6 +125,7 @@ private:
 			void				_Recount();
 			void				_ShowLost(const BMessage* lost);
 			void				_SizeLost();
+			BRect				_PaperOf(int32 page) const;
 			void				_Print(bool pdf);
 
 			void				_Face(uint16 face, uint32 mask,

@@ -30,7 +30,7 @@ Two separate timers decide that the person is away:
 |---|---|---|
 | Screen saver | input_server, the screen saver filter (`ScreenSaverFilter.cpp`) | Counts from the last input event. At the person's blank time it asks input_server, which asks the input agent of the person on screen (`IS_R5_START_SCREEN_SAVER`) to start `screen_blanker` as that person. Never on Sign in, the lock screen or the administrator prompt. |
 | Display off | power service (`power_daemon`, `PowerPolicy::Tick()`, every 5 s) | Reads `idle_time()` from app_server. After "Turn off the display after" (Power page) it calls `BScreen::SetDPMS(B_DPMS_OFF)`; the next input turns it on. |
-| Computer sleep | power service | Not yet: sleep is step 4 of `docs/POWER.md`. The setting is gray. |
+| Computer sleep | power service | "Put the computer to sleep after", since 25 Dec 2026 and off by default (`docs/POWER.md`, section 6, "When it sleeps by itself"). |
 
 The power service already has the Power Kit (`libr5power.so`,
 `BPowerRoster`), an admin port where the kernel names the sender's team and
@@ -60,7 +60,10 @@ A hold never stops the person:
   normal timer.
 - **Only the person on screen counts.** A hold of a hidden desktop (fast user
   switching) or of the guest behind the lock is kept but has no effect until
-  that person is on screen again.
+  that person is on screen again. Since 25 Dec 2026 (owner) this is so for the
+  display only. A hold that keeps the computer awake counts for as long as its
+  program runs, also behind the lock and also of a person who is not on screen:
+  a copy, an update, sound that plays.
 - **It ends by itself.** When the object is deleted, or the program quits or
   crashes, the hold is gone. The service checks every hold's team on its timer
   (`get_team_info()`, at most 5 s late). Team numbers are not reused soon on

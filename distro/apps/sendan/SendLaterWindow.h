@@ -28,15 +28,7 @@
 #include <Window.h>
 
 
-class BStringView;
-
-namespace BPrivate {
-	class BCalendarView;
-}
-
-namespace BAppearanceKit {
-	class BTextField;
-}
+class DateTimeView;
 
 
 // "Choose a time…" of Send later (docs/design/MAIL.md, decision 28): a
@@ -50,13 +42,8 @@ public:
 	virtual	void				MessageReceived(BMessage* message);
 
 private:
-			void				_UpdateMonth();
-			bool				_ChosenTime(time_t* when);
-
 			BMessenger			fTarget;
-			BPrivate::BCalendarView* fCalendar;
-			BStringView*		fMonth;
-			BAppearanceKit::BTextField* fTime;
+			DateTimeView*		fWhen;
 };
 
 

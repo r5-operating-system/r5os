@@ -62,6 +62,7 @@ FILES = (
     "src/add-ons/kernel/drivers/graphics/radeon_hd/r5_gpu.cpp",
     "src/add-ons/kernel/drivers/graphics/radeon_hd/r5_passport.cpp",
     "src/add-ons/kernel/drivers/graphics/radeon_hd/r5_passport.h",
+    "src/add-ons/kernel/drivers/graphics/radeon_hd/r5_s0ix_regs.h",
     "src/add-ons/kernel/drivers/graphics/radeon_hd/r5_smu12.cpp",
     "src/add-ons/kernel/drivers/graphics/r5gpu/r5_gpu_core.cpp",
     "src/add-ons/kernel/drivers/graphics/r5gpu/r5_gpu_backend.h",
@@ -112,6 +113,9 @@ FILES = (
     # M12 step 5: offscreen BBitmap views and Sync().
     "src/bin/r5-offscreen-test/Jamfile",
     "src/bin/r5-offscreen-test/r5-offscreen-test.cpp",
+    # Step A4 of docs/design/VIDEO-DECODE.md: which videos the GPU decodes.
+    "src/bin/r5-video-test/Jamfile",
+    "src/bin/r5-video-test/r5-video-test.cpp",
 )
 
 
@@ -304,6 +308,24 @@ def hook_gfxinfo(haiku: pathlib.Path) -> None:
             raise SystemExit("offscreen-test anchor missing in regular image")
         regular.write_text(text.replace(anchor, anchor + line, 1), encoding="utf-8")
         print("patched regular image offscreen-test")
+
+    jam = haiku / "src" / "bin" / "Jamfile"
+    text = jam.read_text(encoding="utf-8")
+    line = "SubInclude HAIKU_TOP src bin r5-video-test ;\n"
+    if line not in text:
+        anchor = "SubInclude HAIKU_TOP src bin r5-offscreen-test ;\n"
+        if anchor not in text:
+            raise SystemExit("video-test anchor missing in src/bin/Jamfile")
+        jam.write_text(text.replace(anchor, anchor + line, 1), encoding="utf-8")
+        print("patched src/bin/Jamfile video-test")
+    text = regular.read_text(encoding="utf-8")
+    line = "SYSTEM_BIN += r5-video-test ;\n"
+    if line not in text:
+        anchor = "SYSTEM_BIN += r5-offscreen-test ;\n"
+        if anchor not in text:
+            raise SystemExit("video-test anchor missing in regular image")
+        regular.write_text(text.replace(anchor, anchor + line, 1), encoding="utf-8")
+        print("patched regular image video-test")
 
     launch = haiku / "data" / "launch" / "user"
     text = launch.read_text(encoding="utf-8")

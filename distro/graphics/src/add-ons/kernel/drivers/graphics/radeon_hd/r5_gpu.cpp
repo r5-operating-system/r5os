@@ -17,6 +17,7 @@
 #include "r5_log.h"
 #include "r5_vm.h"
 #include "r5_vmid.h"
+#include "r5_sched.h"
 #include "r5_wait.h"
 #include "r5_hang.h"
 #include "r5_hang_ib.h"
@@ -29,6 +30,7 @@
 /* radeon_hd has its own lock.h (guard LOCK_H); the VM headers need the
  * kernel's (mutex, rw_lock), so it is named by its path. */
 #include <kernel/lock.h>
+#include <r5_sleep.h>
 #include <vm/VMAddressSpace.h>
 #include <vm/VMArea.h>
 #include <vm/VMCache.h>
@@ -372,7 +374,7 @@ gpu_get_info(gpu_client* client, void* buffer, size_t length)
 	amd.hw_ip[R5_AMDGPU_HW_IP_COMPUTE].available_rings = 0;
 	if (user_memcpy((uint8*)buffer + sizeof(out), &amd, sizeof(amd)) != B_OK)
 		return B_BAD_ADDRESS;
-	return B_OK;
+	return gpu_engine_info_out(buffer, length, sizeof(out) + sizeof(amd));
 }
 
 
@@ -903,9 +905,10 @@ gpu_stage_pace_wait(radeon_info* info, int slot, uint64 sequence,
 		 * retire may have freed this slot and a client's job (app_server's
 		 * compose) taken it. Clearing it then dropped that job: its sync
 		 * points were never signaled and the compositor waited for good.
-		 * Only this job's own sequence is cleared. */
-		if (slot >= 0 && slot < (int)kMaxJob && sJobs[slot].live
-			&& sJobs[slot].sequence == sequence)
+		 * Only this job itself is cleared; another ring's job can have
+		 * the same sequence. */
+		if (slot >= 0 && slot < (int)kMaxJob
+			&& r5_sched_kernel_job(sJobs[slot], sequence))
 			sJobs[slot].live = false;
 	} else if (slot >= 0) {
 		bigtime_t deadline = system_time() + 2000000;
@@ -2841,7 +2844,7 @@ amd_read_sensors(void* info, void* buffer)
 	 * mailbox can still overlap the start of a reset, as on main (the reset
 	 * path never waits for a sensor read). */
 	mutex_lock(&gLock);
-	bool resetting = sResetting;
+	bool resetting = sResetting || sSleeping;
 	bool open = !sAmdDetached && device->open_count > 0
 		&& device->init_status == B_OK && device->registers != 0
 		&& device->registers_area >= 0;
@@ -2964,6 +2967,12 @@ amd_read_activity(void* info, void* buffer)
 			out->engine[i].percent_x100 = gfx;
 			out->engine[i].flags |= R5_GPU_ACTIVITY_FIRMWARE;
 		}
+		/* The core lists the engine itself once it has a ring for it. */
+		if (out->engine[i].engine == R5_GPU_ENGINE_VIDEO_DEC && video >= 0) {
+			out->engine[i].percent_x100 = video;
+			out->engine[i].flags |= R5_GPU_ACTIVITY_FIRMWARE;
+			video = -1;
+		}
 	}
 	if (video >= 0 && out->engine_count < R5_GPU_ENGINE_MAX) {
 		r5_gpu_engine_activity* engine = &out->engine[out->engine_count++];
@@ -2973,6 +2982,106 @@ amd_read_activity(void* info, void* buffer)
 		engine->percent_x100 = video;
 	}
 	return B_OK;
+}
+
+
+/* The GPU around S0ix (docs/GRAPHICS.md, "The GPU around S0ix"). The programs
+ * are stopped while the hook runs, the retire thread is not. */
+extern "C" void r5_smu12_forget_table();
+status_t r5_gfx9_sleep_off();
+bool r5_gfx9_sleep_on(bool* _interrupts);
+bool r5_gfx9_display_answers();
+
+static bool sSleepRegistered = false;
+static radeon_info* sSleepInfo = NULL;
+
+
+/* From S3 nothing of the GPU comes back without its whole start. The words are
+ * those of the PCI bus manager (PCI::_CheckSleep()), which SleepReason.h of
+ * Deskbar knows. */
+static status_t
+amd_sleep_check(void* cookie, char* reason, size_t size)
+{
+	radeon_info* info = (radeon_info*)cookie;
+	const char* why = NULL;
+	if (!r5_sleep_uses_s0ix())
+		why = " from S3";
+	else if (sAmdDetached || !r5_gfx9_started())
+		why = ": it is not started";
+	else if (sGpuOff)
+		why = ": it is off until the next start";
+	if (why == NULL)
+		return B_OK;
+	r5_sleep_refuse(reason, size, "the graphics card %04x:%04x has no driver "
+		"that can sleep%s", info->pci->vendor_id, info->pci->device_id, why);
+	return B_NOT_SUPPORTED;
+}
+
+
+static status_t
+amd_sleep_hook(void* cookie, bool resume)
+{
+	(void)cookie;
+	if (!resume) {
+		status_t status = r5_gpu_sleep();
+		if (status != B_OK) {
+			dprintf("radeon_hd: sleep: the GPU is not idle: %s\n",
+				strerror(status));
+			return status;
+		}
+		/* gLock: a sensor read that talks to the SMU is over, and the next
+		 * one sees sSleeping. */
+		mutex_lock(&gLock);
+		status = r5_gfx9_sleep_off();
+		mutex_unlock(&gLock);
+		if (status != B_OK)
+			r5_gpu_sleep_cancel();
+		return status;
+	}
+
+	bool interrupts;
+	mutex_lock(&gLock);
+	bool answers = r5_gfx9_sleep_on(&interrupts);
+	mutex_unlock(&gLock);
+	r5_smu12_forget_table();
+	status_t status = r5_gpu_wake(answers, interrupts);
+	if (status != B_OK && !r5_gfx9_display_answers())
+		r5_sleep_restart("the graphics card and the screens did not come back");
+	return status;
+}
+
+
+/* Once, when the GPU has passed its checks. It stays registered when the
+ * device is closed: the hook then says that it cannot sleep. */
+extern "C" void
+r5_gpu_sleep_register(radeon_info* info)
+{
+	if (sSleepRegistered)
+		return;
+	r5_sleep_pci_device device = { info->pci->bus, info->pci->device,
+		info->pci->function };
+	status_t status = r5_register_sleep_check(amd_sleep_check, info);
+	if (status == B_OK) {
+		status = r5_register_sleep_hook("radeon_hd", &device, amd_sleep_hook,
+			info);
+		if (status != B_OK)
+			r5_unregister_sleep_check(amd_sleep_check, info);
+	}
+	if (status != B_OK)
+		dprintf("radeon_hd: sleep: no hook: %s\n", strerror(status));
+	sSleepRegistered = status == B_OK;
+	sSleepInfo = info;
+}
+
+
+extern "C" void
+r5_gpu_sleep_unregister()
+{
+	if (!sSleepRegistered)
+		return;
+	r5_unregister_sleep_hook(amd_sleep_hook, sSleepInfo);
+	r5_unregister_sleep_check(amd_sleep_check, sSleepInfo);
+	sSleepRegistered = false;
 }
 
 

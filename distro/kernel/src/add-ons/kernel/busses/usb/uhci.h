@@ -70,6 +70,12 @@ typedef struct transfer_data {
 	uhci_td *		data_descriptor;
 	bool			incoming;
 	bool			canceled;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	bool			waiting;
+		// for another transfer of the same pipe, and not linked yet
+	// SPDX-SnippetEnd
 	uint16			free_after_frame;
 	transfer_data *	link;
 } transfer_data;
@@ -115,12 +121,8 @@ virtual	status_t					CancelQueuedTransfers(Pipe *pipe, bool force);
 		status_t					SubmitRequest(Transfer *transfer);
 		status_t					SubmitIsochronous(Transfer *transfer);
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: Haiku, Inc. (Haiku commit 6f922c8209, ported 2026)
-// SPDX-License-Identifier: MIT
 virtual	status_t					NotifyPipeChange(Pipe *pipe,
 										usb_change change);
-// SPDX-SnippetEnd
 
 		// Port operations
 		status_t					GetPortStatus(uint8 index, usb_port_status *status);
@@ -152,6 +154,15 @@ static	int32						InterruptHandler(void *data);
 										uhci_td *firstDescriptor,
 										uhci_td *dataDescriptor,
 										bool directionIn);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		void						StartTransfer(transfer_data* data);
+		void						StartWaitingTransfer(Pipe* pipe);
+		bool						IsBeingCanceled(Pipe* pipe);
+		void						WaitForNextFrame();
+		void						StoreDataToggle(transfer_data* data);
+		// SPDX-SnippetEnd
 		status_t					AddPendingIsochronousTransfer(
 										Transfer *transfer,
 										uhci_td **isoRequest,
@@ -176,7 +187,11 @@ static	int32						CleanupThread(void *data);
 		// Isochronous transfer functions
 static int32						FinishIsochronousThread(void *data);
 		void						FinishIsochronousTransfers();
-		isochronous_transfer_data *	FindIsochronousTransfer(uhci_td *descriptor);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		isochronous_transfer_data*	TakeIsochronousTransfer(uhci_td* descriptor);
+		// SPDX-SnippetEnd
 
 		status_t					LinkIsochronousDescriptor(
 										uhci_td *descriptor,
@@ -281,6 +296,13 @@ inline	uint32						ReadReg32(uint32 reg);
 		thread_id					fFinishThread;
 		bool						fStopThreads;
 		Pipe *						fProcessingPipe;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// A fragmented transfer that is being finished. It is not on the list,
+		// but its next fragment can still follow.
+		Transfer*					fProcessingFragmented = NULL;
+		// SPDX-SnippetEnd
 
 		transfer_data *				fFreeList;
 		thread_id					fCleanupThread;

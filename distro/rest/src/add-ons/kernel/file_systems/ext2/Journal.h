@@ -233,6 +233,11 @@ public:
 	virtual	status_t			Recover();
 	virtual	status_t			StartLog();
 			status_t			RestartLog();
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status_t			StartLogFlusher();
+			// SPDX-SnippetEnd
 
 	virtual	status_t			Lock(Transaction* owner,
 									bool separateSubTransactions);
@@ -282,6 +287,12 @@ protected:
 			uint32				fVersion;
 			
 			bool				fIsStarted;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			void*				fBlockContents;
+				// of the block that goes to the log next
+// SPDX-SnippetEnd
 			uint32				fLogStart;
 			uint32				fLogEnd;
 			uint32				fFreeBlocks;
@@ -300,6 +311,16 @@ protected:
 			bool				fChecksumV3Enabled;
 			bool				fFeature64bits;
 			uint32				fChecksumSeed;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			sem_id				fLogFlusherSem;
+			thread_id			fLogFlusher;
+			int32				fIdleFlushRequested;
+			int32				fEntriesFinished;
+			uint32				fFlushedLogStart;
+				// the log start that is on the disk for sure
+			// SPDX-SnippetEnd
 
 private:
 			status_t			_CheckFeatures(JournalSuperBlock* superblock);
@@ -317,7 +338,17 @@ private:
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
-			status_t			_MarkLogClean();
+			status_t			_MoveLogStart(bool markClean);
+			status_t			_MakeSpaceInLog(size_t length);
+			status_t			_FlushDriveCache();
+			status_t			_EndTransaction(bool detached,
+									LogEntry* logEntry);
+			uint32				_FreeLogBlocks(uint32 logStart) const;
+			uint32				_TagsPerDescriptor() const;
+			size_t				_LogEntryLength(size_t size) const;
+			void				_StopLogFlusher();
+			void				_LetGoOfCache();
+	static	status_t			_LogFlusher(void* _journal);
 			// SPDX-SnippetEnd
 
 	inline	uint32				_WrapAroundLog(uint32 block);

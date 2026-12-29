@@ -137,7 +137,7 @@ UserTimer::UserTimer()
 	:
 	fID(-1),
 	fEvent(NULL),
-	fNextTime(0),
+	fNextTime(B_INFINITE_TIMEOUT),
 	fInterval(0),
 	fOverrunCount(0),
 	fScheduled(false)
@@ -303,16 +303,19 @@ SystemTimeUserTimer::Schedule(bigtime_t nextTime, bigtime_t interval,
 	// get the current time
 	bigtime_t now = system_time();
 
-	// Cancel the old timer, if still scheduled, and get the previous values.
-	if (fScheduled) {
-		fScheduled = false;
-		cancel_timer(&fTimer);
-
+	// Get the previous values.
+	if (fNextTime != B_INFINITE_TIMEOUT) {
 		_oldRemainingTime = fNextTime - now;
 		_oldInterval = fInterval;
 	} else {
 		_oldRemainingTime = B_INFINITE_TIMEOUT;
 		_oldInterval = 0;
+	}
+
+	// Cancel the old timer, if still scheduled
+	if (fScheduled) {
+		fScheduled = false;
+		cancel_timer(&fTimer);
 	}
 
 	// schedule the new timer
@@ -338,7 +341,7 @@ SystemTimeUserTimer::GetInfo(bigtime_t& _remainingTime, bigtime_t& _interval,
 	do {
 		count = acquire_read_seqlock(&fLock);
 
-		if (fScheduled) {
+		if (fNextTime != B_INFINITE_TIMEOUT) {
 			_remainingTime = fNextTime - system_time();
 			_interval = fInterval;
 		} else {
@@ -375,6 +378,14 @@ SystemTimeUserTimer::_HandleTimerLocked()
 		UpdatePeriodicStartTime();
 		ScheduleKernelTimer(system_time(), true);
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fInterval <= 0) {
+		// It is over, and has no time left: GetInfo() and Schedule().
+		fNextTime = B_INFINITE_TIMEOUT;
+	}
+	// SPDX-SnippetEnd
 }
 
 
@@ -408,6 +419,19 @@ SystemTimeUserTimer::ScheduleKernelTimer(bigtime_t now,
 // #pragma mark - RealTimeUserTimer
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+RealTimeUserTimer::RealTimeUserTimer()
+	:
+	fRealTimeOffset(0),
+	fAbsolute(false),
+	fIsInList(false)
+{
+}
+// SPDX-SnippetEnd
+
+
 void
 RealTimeUserTimer::Schedule(bigtime_t nextTime, bigtime_t interval,
 	uint32 flags, bigtime_t& _oldRemainingTime, bigtime_t& _oldInterval)
@@ -417,22 +441,30 @@ RealTimeUserTimer::Schedule(bigtime_t nextTime, bigtime_t interval,
 	// get the current time
 	bigtime_t now = system_time();
 
-	// Cancel the old timer, if still scheduled, and get the previous values.
-	if (fScheduled) {
-		fScheduled = false;
-		cancel_timer(&fTimer);
-
+	// Get the previous values.
+	if (fNextTime != B_INFINITE_TIMEOUT) {
 		_oldRemainingTime = fNextTime - now;
 		_oldInterval = fInterval;
-
-		if (fAbsolute) {
-			SpinLocker globalListLocker(sAbsoluteRealTimeTimersLock);
-			sAbsoluteRealTimeTimers.Remove(this);
-		}
 	} else {
 		_oldRemainingTime = B_INFINITE_TIMEOUT;
 		_oldInterval = 0;
 	}
+
+	// Cancel the old timer, if still scheduled
+	if (fScheduled) {
+		fScheduled = false;
+		cancel_timer(&fTimer);
+	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fIsInList) {
+		// also when it went off already (#6351)
+		SpinLocker globalListLocker(sAbsoluteRealTimeTimersLock);
+		sAbsoluteRealTimeTimers.Remove(this);
+		fIsInList = false;
+	}
+	// SPDX-SnippetEnd
 
 	// schedule the new timer
 	fNextTime = nextTime;
@@ -445,6 +477,13 @@ RealTimeUserTimer::Schedule(bigtime_t nextTime, bigtime_t interval,
 	fAbsolute = (flags & B_RELATIVE_TIMEOUT) == 0;
 
 	if (fAbsolute) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// Locked before the offset is read: when the clock is set in between,
+		// user_timer_real_time_clock_changed() would not see this timer.
+		SpinLocker globalListLocker(sAbsoluteRealTimeTimersLock);
+		// SPDX-SnippetEnd
 		fRealTimeOffset = rtc_boot_time();
 		fNextTime -= fRealTimeOffset;
 
@@ -453,8 +492,12 @@ RealTimeUserTimer::Schedule(bigtime_t nextTime, bigtime_t interval,
 			CheckPeriodicOverrun(now);
 
 		// add the absolute timer to the global list
-		SpinLocker globalListLocker(sAbsoluteRealTimeTimersLock);
 		sAbsoluteRealTimeTimers.Insert(this);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		fIsInList = true;
+		// SPDX-SnippetEnd
 	} else
 		fNextTime += now;
 
@@ -462,22 +505,36 @@ RealTimeUserTimer::Schedule(bigtime_t nextTime, bigtime_t interval,
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 /*!	Called when the real-time clock has been changed.
 
-	The caller may hold \c sAbsoluteRealTimeTimersLock.
+	The caller holds \c sAbsoluteRealTimeTimersLock, with interrupts disabled.
+	Schedule() has \c fLock when it takes that lock, so this must not wait for
+	\c fLock (#6351). HandleTimer() must not take the list lock at all: here
+	cancel_timer() waits for the timer that goes off on the other CPU, and that
+	can be another one. So a timer that went off stays in the list until
+	Schedule() is called again; Cancel() and deleting it do that.
+
+	\return \c false, if someone else holds \c fLock. The caller has to give
+		the list lock free then, and try again.
 */
-void
+bool
 RealTimeUserTimer::TimeWarped()
 {
-	ASSERT(fScheduled && fAbsolute);
+	if (!try_acquire_write_seqlock(&fLock))
+		return false;
+	WriteSequentialLocker locker(fLock, true);
 
-	InterruptsWriteSequentialLocker locker(fLock);
+	if (!fScheduled)
+		return true;
 
 	// get the new real-time offset
 	bigtime_t oldRealTimeOffset = fRealTimeOffset;
 	fRealTimeOffset = rtc_boot_time();
 	if (fRealTimeOffset == oldRealTimeOffset)
-		return;
+		return true;
 
 	// cancel the kernel timer and reschedule it
 	fScheduled = false;
@@ -486,27 +543,9 @@ RealTimeUserTimer::TimeWarped()
 	fNextTime += oldRealTimeOffset - fRealTimeOffset;
 
 	ScheduleKernelTimer(system_time(), fInterval > 0);
+	return true;
 }
-
-
-void
-RealTimeUserTimer::HandleTimer()
-{
-	while (!try_acquire_write_seqlock(&fLock)) {
-		if (!fScheduled)
-			return;
-		cpu_pause();
-	}
-	WriteSequentialLocker locker(fLock, true);
-
-	SystemTimeUserTimer::_HandleTimerLocked();
-
-	// remove from global list, if no longer scheduled
-	if (!fScheduled && fAbsolute) {
-		SpinLocker globalListLocker(sAbsoluteRealTimeTimersLock);
-		sAbsoluteRealTimeTimers.Remove(this);
-	}
-}
+// SPDX-SnippetEnd
 
 
 // #pragma mark - TeamTimeUserTimer
@@ -549,7 +588,16 @@ TeamTimeUserTimer::Schedule(bigtime_t nextTime, bigtime_t interval,
 
 	bigtime_t now = fTeam->CPUTime(false);
 
-	// Cancel the old timer, if still scheduled, and get the previous values.
+	// Get the previous values.
+	if (fNextTime != B_INFINITE_TIMEOUT) {
+		_oldRemainingTime = fNextTime - now;
+		_oldInterval = fInterval;
+	} else {
+		_oldRemainingTime = B_INFINITE_TIMEOUT;
+		_oldInterval = 0;
+	}
+
+	// Cancel the old timer, if still scheduled
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
@@ -560,14 +608,8 @@ TeamTimeUserTimer::Schedule(bigtime_t nextTime, bigtime_t interval,
 		}
 		fTeam->UserTimerDeactivated(this);
 		fActive = false;
-	// SPDX-SnippetEnd
-
-		_oldRemainingTime = fNextTime - now;
-		_oldInterval = fInterval;
-	} else {
-		_oldRemainingTime = B_INFINITE_TIMEOUT;
-		_oldInterval = 0;
 	}
+	// SPDX-SnippetEnd
 
 	// schedule the new timer
 	fNextTime = nextTime;
@@ -610,14 +652,16 @@ TeamTimeUserTimer::GetInfo(bigtime_t& _remainingTime, bigtime_t& _interval,
 {
 	if (fTeam != NULL) {
 		InterruptsSpinLocker timeLocker(fTeam->time_lock);
-		_remainingTime = fNextTime - fTeam->CPUTime(false);
-		_interval = fInterval;
-		_overrunCount = fOverrunCount;
-	} else {
-		_remainingTime = B_INFINITE_TIMEOUT;
-		_interval = 0;
-		_overrunCount = fOverrunCount;
+		if (fNextTime != B_INFINITE_TIMEOUT) {
+			_remainingTime = fNextTime - fTeam->CPUTime(false);
+			_interval = fInterval;
+			_overrunCount = fOverrunCount;
+			return;
+		}
 	}
+	_remainingTime = B_INFINITE_TIMEOUT;
+	_interval = 0;
+	_overrunCount = fOverrunCount;
 }
 
 
@@ -679,7 +723,7 @@ TeamTimeUserTimer::Update(Thread* unscheduledThread, Thread* lockedThread)
 void
 TeamTimeUserTimer::TimeWarped(bigtime_t changedBy)
 {
-	if (fTeam == NULL || changedBy == 0)
+	if (fTeam == NULL || changedBy == 0 || fNextTime == B_INFINITE_TIMEOUT)
 		return;
 
 	// If this is a relative timer, adjust fNextTime by the value the clock has
@@ -712,6 +756,7 @@ TeamTimeUserTimer::HandleTimer()
 	if (fInterval == 0) {
 		fTeam->UserTimerDeactivated(this);
 		fActive = false;
+		fNextTime = B_INFINITE_TIMEOUT;
 		return;
 	}
 
@@ -825,17 +870,20 @@ TeamUserTimeUserTimer::Schedule(bigtime_t nextTime, bigtime_t interval,
 
 	bigtime_t now = fTeam->UserCPUTime();
 
-	// Cancel the old timer, if still active, and get the previous values.
-	if (fScheduled) {
-		fScheduled = false;
-		cancel_timer(&fTimer);
-		fTeam->UserTimerDeactivated(this);
-
+	// Get the previous values.
+	if (fNextTime != B_INFINITE_TIMEOUT) {
 		_oldRemainingTime = fNextTime - now;
 		_oldInterval = fInterval;
 	} else {
 		_oldRemainingTime = B_INFINITE_TIMEOUT;
 		_oldInterval = 0;
+	}
+
+	// Cancel the old timer, if still active
+	if (fScheduled) {
+		fScheduled = false;
+		cancel_timer(&fTimer);
+		fTeam->UserTimerDeactivated(this);
 	}
 
 	// schedule the new timer
@@ -877,14 +925,16 @@ TeamUserTimeUserTimer::GetInfo(bigtime_t& _remainingTime, bigtime_t& _interval,
 {
 	if (fTeam != NULL) {
 		InterruptsSpinLocker timeLocker(fTeam->time_lock);
-		_remainingTime = fNextTime - fTeam->UserCPUTime();
-		_interval = fInterval;
-		_overrunCount = fOverrunCount;
-	} else {
-		_remainingTime = B_INFINITE_TIMEOUT;
-		_interval = 0;
-		_overrunCount = fOverrunCount;
+		if (fNextTime != B_INFINITE_TIMEOUT) {
+			_remainingTime = fNextTime - fTeam->UserCPUTime();
+			_interval = fInterval;
+			_overrunCount = fOverrunCount;
+			return;
+		}
 	}
+	_remainingTime = B_INFINITE_TIMEOUT;
+	_interval = 0;
+	_overrunCount = fOverrunCount;
 }
 
 
@@ -926,6 +976,7 @@ TeamUserTimeUserTimer::Check()
 	// the event time.
 	if (fInterval == 0) {
 		fTeam->UserTimerDeactivated(this);
+		fNextTime = B_INFINITE_TIMEOUT;
 		return;
 	}
 
@@ -984,6 +1035,14 @@ ThreadTimeUserTimer::Schedule(bigtime_t nextTime, bigtime_t interval,
 	bigtime_t now = fThread->CPUTime(false);
 
 	// Cancel the old timer, if still scheduled, and get the previous values.
+	if (fNextTime != B_INFINITE_TIMEOUT) {
+		_oldRemainingTime = fNextTime - now;
+		_oldInterval = fInterval;
+	} else {
+		_oldRemainingTime = B_INFINITE_TIMEOUT;
+		_oldInterval = 0;
+	}
+
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
@@ -994,14 +1053,8 @@ ThreadTimeUserTimer::Schedule(bigtime_t nextTime, bigtime_t interval,
 		}
 		fThread->UserTimerDeactivated(this);
 		fActive = false;
-	// SPDX-SnippetEnd
-
-		_oldRemainingTime = fNextTime - now;
-		_oldInterval = fInterval;
-	} else {
-		_oldRemainingTime = B_INFINITE_TIMEOUT;
-		_oldInterval = 0;
 	}
+	// SPDX-SnippetEnd
 
 	// schedule the new timer
 	fNextTime = nextTime;
@@ -1044,14 +1097,16 @@ ThreadTimeUserTimer::GetInfo(bigtime_t& _remainingTime, bigtime_t& _interval,
 {
 	if (fThread != NULL) {
 		InterruptsSpinLocker timeLocker(fThread->time_lock);
-		_remainingTime = fNextTime - fThread->CPUTime(false);
-		_interval = fInterval;
-		_overrunCount = fOverrunCount;
-	} else {
-		_remainingTime = B_INFINITE_TIMEOUT;
-		_interval = 0;
-		_overrunCount = fOverrunCount;
+		if (fNextTime != B_INFINITE_TIMEOUT) {
+			_remainingTime = fNextTime - fThread->CPUTime(false);
+			_interval = fInterval;
+			_overrunCount = fOverrunCount;
+			return;
+		}
 	}
+	_remainingTime = B_INFINITE_TIMEOUT;
+	_interval = 0;
+	_overrunCount = fOverrunCount;
 }
 
 
@@ -1167,7 +1222,7 @@ ThreadTimeUserTimer::Stop()
 void
 ThreadTimeUserTimer::TimeWarped(bigtime_t changedBy)
 {
-	if (fThread == NULL || changedBy == 0)
+	if (fThread == NULL || changedBy == 0 || fNextTime == B_INFINITE_TIMEOUT)
 		return;
 
 	// If this is a relative timer, adjust fNextTime by the value the clock has
@@ -1203,6 +1258,7 @@ ThreadTimeUserTimer::HandleTimer()
 	if (fInterval == 0) {
 		fThread->UserTimerDeactivated(this);
 		fActive = false;
+		fNextTime = B_INFINITE_TIMEOUT;
 		return;
 	}
 
@@ -1642,14 +1698,30 @@ user_timer_get_clock(clockid_t clockID, bigtime_t& _time)
 void
 user_timer_real_time_clock_changed()
 {
-	// we need to update all absolute real-time timers
-	InterruptsSpinLocker globalListLocker(sAbsoluteRealTimeTimersLock);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// We need to update all absolute real-time timers. When one is in use, its
+	// Schedule() may wait for the list lock: give that free, and start again.
+	// The timers that were done already have the new offset, and are left alone.
+	bool done;
+	do {
+		InterruptsSpinLocker globalListLocker(sAbsoluteRealTimeTimersLock);
 
-	for (RealTimeUserTimerList::Iterator it
-				= sAbsoluteRealTimeTimers.GetIterator();
-			RealTimeUserTimer* timer = it.Next();) {
-		timer->TimeWarped();
-	}
+		done = true;
+		RealTimeUserTimerList::Iterator it = sAbsoluteRealTimeTimers.GetIterator();
+		while (RealTimeUserTimer* timer = it.Next()) {
+			if (!timer->TimeWarped()) {
+				done = false;
+				break;
+			}
+		}
+
+		globalListLocker.Unlock();
+		if (!done)
+			cpu_pause();
+	} while (!done);
+	// SPDX-SnippetEnd
 }
 
 

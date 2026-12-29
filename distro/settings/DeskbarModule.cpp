@@ -491,7 +491,8 @@ private:
 };
 
 
-class DeskbarModule : public SettingsModule {
+class DeskbarModule : public SettingsModule,
+	public SettingsRemadePage {
 public:
 								DeskbarModule();
 	virtual						~DeskbarModule();

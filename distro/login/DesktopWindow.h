@@ -16,7 +16,20 @@ class DesktopWindow : public BWindow {
 		bool		QuitRequested();
 		void		DispatchMessage(BMessage *message, BHandler *handler);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		void		ScreenChanged(BRect frame, color_space space);
+// SPDX-SnippetEnd
+
 	private:
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		void		_Layout();
+
+		BView*		fBackground;
+// SPDX-SnippetEnd
 		bool		fEditShelfMode;
 
 		//TODO:

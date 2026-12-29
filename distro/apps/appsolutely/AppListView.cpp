@@ -32,6 +32,11 @@
 #define B_TRANSLATION_CONTEXT "AppListView"
 
 
+static const float kScreenshotActions = 90;
+	// the least width of the button's part beside the screenshots (pixels
+	// at 12 points)
+
+
 static float
 unit()
 {
@@ -305,22 +310,53 @@ AppRowItem::SetDimmed(bool dimmed)
 }
 
 
+/*static*/ float
+AppRowItem::_LabelWidth(const char* label, action_style style)
+{
+	// .btn.sm: 14 at each side, 12 high text; .acc: 22; a link: its text
+	BFont font(be_plain_font);
+	if (style == ACTION_LINK) {
+		font.SetFace(B_BOLD_FACE);
+		return ceilf(font.StringWidth(label));
+	}
+	if (style == ACTION_ACCENT)
+		font.SetFace(B_BOLD_FACE);
+	float padding = style == ACTION_ACCENT ? 22 : 14;
+	return ceilf(font.StringWidth(label) + 2 * padding * unit());
+}
+
+
 float
 AppRowItem::_ActionWidth(BView* owner, int32 index) const
 {
-	// .btn.sm: 14 at each side, 12 high text; .acc: 22; a link: its text
-	const Action& action = fActions[index];
-	BString label = _ActionLabel(owner, index);
+	return _LabelWidth(_ActionLabel(owner, index).String(), fActions[index].style);
+}
+
+
+/*!	The buttons as _ActionFrame() places them, 12 from the right end, and 8
+	before the first.
+*/
+float
+AppRowItem::ActionsWidth(bool busy) const
+{
+	if (fActions.empty())
+		return 0;
+
 	float u = unit();
-	BFont font(be_plain_font);
-	if (action.style == ACTION_LINK) {
-		font.SetFace(B_BOLD_FACE);
-		return ceilf(font.StringWidth(label.String()));
+	float width = roundf(12 * u) + roundf(8 * u);
+	for (size_t i = 0; i + 1 < fActions.size(); i++) {
+		width += _LabelWidth(fActions[i].label.String(), fActions[i].style)
+			+ roundf((fActions[i].style == ACTION_LINK ? 12 : 6) * u);
 	}
-	if (action.style == ACTION_ACCENT)
-		font.SetFace(B_BOLD_FACE);
-	float padding = action.style == ACTION_ACCENT ? 22 : 14;
-	return ceilf(font.StringWidth(label.String()) + 2 * padding * u);
+
+	const Action& last = fActions.back();
+	float widest = _LabelWidth(last.label.String(), last.style);
+	for (int32 i = 0; busy && i < StoreCatalog::BUSY_STATE_COUNT; i++) {
+		const char* label
+			= StoreCatalog::BusyText(static_cast<StoreCatalog::busy_state>(i));
+		widest = std::max(widest, _LabelWidth(label, last.style));
+	}
+	return width + widest;
 }
 
 
@@ -425,7 +461,7 @@ AppRowItem::_TextWidth(BView* owner) const
 	if (list == NULL)
 		return 0;
 	BRect bounds = owner->Bounds();
-	float right = bounds.right - roundf(list->ActionsWidth() * u);
+	float right = bounds.right - list->ActionsWidth();
 	for (size_t i = 0; i < fColumns.size(); i++)
 		right -= roundf(fColumns[i].width * u);
 	float left = bounds.left + roundf(8 * u);
@@ -602,8 +638,12 @@ AppRowItem::_DrawColumn(BView* owner, const Column& column, float left, BRect he
 	float x = left + roundf(8 * u);
 	float room = std::max(0.0f, width - roundf(16 * u));
 
+	BString note(column.note);
+	if (column.style == COLUMN_DOWNLOAD && list != NULL && list->BusySource() != NULL)
+		note = list->BusySource()->RequiresNote(fPackageName);
+
 	float baseline;
-	if (column.note.IsEmpty()) {
+	if (note.IsEmpty()) {
 		font_height height;
 		font.GetHeight(&height);
 		baseline = roundf((head.top + head.bottom + height.ascent - height.descent) / 2);
@@ -633,8 +673,7 @@ AppRowItem::_DrawColumn(BView* owner, const Column& column, float left, BRect he
 	owner->SetHighColor(quiet ? sub : text);
 	owner->DrawString(columnText.String(), BPoint(x, baseline));
 
-	if (!column.note.IsEmpty()) {
-		BString note(column.note);
+	if (!note.IsEmpty()) {
 		owner->SetFont(&small);
 		owner->TruncateString(&note, B_TRUNCATE_END, std::max(0.0f, width - roundf(16 * u)));
 		owner->SetHighColor(sub);
@@ -756,10 +795,8 @@ AppRowItem::DrawItem(BView* owner, BRect frame, bool complete)
 
 	// the buttons at the right
 	float right = frame.right - roundf(10 * u);
-	if (table)
-		right = frame.right - roundf(list->ActionsWidth() * u);
-	else if (shots)
-		right = frame.right - roundf(90 * u);
+	if (table || shots)
+		right = frame.right - list->ActionsWidth();
 	else if (!fActions.empty())
 		right = _ActionFrame(owner, frame, 0).left - roundf(12 * u);
 	_DrawActions(owner, frame, base);
@@ -939,6 +976,7 @@ AppListView::AppListView(const char* name, Model* model)
 	fContextMenu(false),
 	fOpensApp(true),
 	fActionsWidth(0),
+	fReservedActions(0),
 	fIconsShown(true),
 	fQuietColumns(false),
 	fIconSide(0),
@@ -958,10 +996,19 @@ AppListView::SetTable(float actionsWidth)
 }
 
 
+void
+AppListView::ReserveActions(const AppRowItem& row, float extra)
+{
+	fReservedActions = std::max(fReservedActions,
+		row.ActionsWidth(fBusySource != NULL) + extra);
+}
+
+
 float
 AppListView::ActionsWidth() const
 {
-	return fActionsWidth;
+	float least = IsTable() ? fActionsWidth : (fCatalog != NULL ? kScreenshotActions : 0);
+	return std::max(roundf(least * unit()), fReservedActions);
 }
 
 
@@ -1118,12 +1165,17 @@ AppListView::SetOpensApp(bool opens)
 }
 
 
-/*!	A double click or Enter (BListView) opens the chosen row's app page. */
+/*!	A double click or Enter (BListView) opens the chosen row's app page.
+	BListView calls this for a new selection too, as a notification: that
+	opens nothing (the arrow keys, a list that is filled again).
+*/
 status_t
 AppListView::Invoke(BMessage* message)
 {
+	bool notify = false;
+	InvokeKind(&notify);
 	AppRowItem* item = dynamic_cast<AppRowItem*>(ItemAt(CurrentSelection()));
-	if (!fOpensApp || item == NULL)
+	if (notify || !fOpensApp || item == NULL)
 		return BListView::Invoke(message);
 	_SendAction(item, MSG_STORE_SHOW_APP);
 	return B_OK;
@@ -1303,4 +1355,35 @@ AppListView::_SendAction(AppRowItem* item, uint32 what)
 	message.AddString(STORE_KEY_DEPOT, item->Depot());
 	// on the window's thread: never wait on a full port
 	Messenger().SendMessage(&message, static_cast<BHandler*>(NULL), 0);
+}
+
+
+// #pragma mark - AppListPlace
+
+
+AppListPlace::AppListPlace(AppListView* list)
+	:
+	fList(list),
+	fTop(list->Bounds().LeftTop())
+{
+	AppRowItem* item = dynamic_cast<AppRowItem*>(list->ItemAt(list->CurrentSelection()));
+	if (item != NULL) {
+		fPackageName = item->PackageName();
+		fDepot = item->Depot();
+	}
+}
+
+
+AppListPlace::~AppListPlace()
+{
+	for (int32 i = 0; !fPackageName.IsEmpty() && i < fList->CountItems(); i++) {
+		AppRowItem* item = dynamic_cast<AppRowItem*>(fList->ItemAt(i));
+		if (item != NULL && fPackageName == item->PackageName() && fDepot == item->Depot()) {
+			fList->Select(i);
+			break;
+		}
+	}
+	// after Select(), which makes a row with a detail higher; a list that
+	// became shorter stops at its end
+	fList->ScrollTo(fTop);
 }

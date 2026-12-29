@@ -24,6 +24,7 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include "R5ScaleBits.h"
+#include <R5TouchEvents.h>
 // SPDX-SnippetEnd
 #include "ServerBitmap.h"
 
@@ -303,6 +304,13 @@ EventDispatcher::EventDispatcher()
 	fHWInterface(NULL),
 	fDesktop(NULL)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fR5DragScale = 1.0f;
+	fR5FingerView = B_NULL_TOKEN;
+// SPDX-SnippetEnd
+
 }
 
 
@@ -683,6 +691,33 @@ EventDispatcher::SetHWInterface(HWInterface* interface)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Display scaling: the picture of the drag is a program's bitmap, enlarged
+	as its pointer (Desktop::_R5CursorFor()) for the screen the pointer is on.
+*/
+void
+EventDispatcher::_R5ShowDragBitmap(float scale)
+{
+	ServerBitmap* bitmap = fR5DragBitmap.Get();
+	fR5DragScale = scale;
+	BReference<UtilityBitmap> scaled;
+	if (scale != 1.0f && bitmap != NULL) {
+		scaled.SetTo(r5_scaled_bitmap(bitmap,
+			max_c((int32)(bitmap->Width() * scale + 0.5f), 1),
+			max_c((int32)(bitmap->Height() * scale + 0.5f), 1)), true);
+	}
+	if (scaled.IsSet()) {
+		fHWInterface->SetDragBitmap(scaled.Get(),
+			BPoint(floorf(fDragOffset.x * scale + 0.5f),
+				floorf(fDragOffset.y * scale + 0.5f)));
+	} else
+		fHWInterface->SetDragBitmap(bitmap, fDragOffset);
+}
+// SPDX-SnippetEnd
+
+
 void
 EventDispatcher::SetDragMessage(BMessage& message,
 	ServerBitmap* bitmap, const BPoint& offsetFromCursor)
@@ -699,26 +734,18 @@ EventDispatcher::SetDragMessage(BMessage& message,
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-	// Display scaling: the picture of the drag is a program's bitmap,
-	// enlarged as its pointer (Desktop::_R5CursorFor()).
-	float scale = fDesktop != NULL ? fDesktop->VirtualScreen().R5Scale() : 1.0f;
-	BReference<UtilityBitmap> scaled;
-	if (scale != 1.0f && bitmap != NULL) {
-		scaled.SetTo(r5_scaled_bitmap(bitmap,
-			max_c((int32)(bitmap->Width() * scale + 0.5f), 1),
-			max_c((int32)(bitmap->Height() * scale + 0.5f), 1)), true);
-	}
-	if (scaled.IsSet()) {
-		fHWInterface->SetDragBitmap(scaled.Get(),
-			BPoint(floorf(offsetFromCursor.x * scale + 0.5f),
-				floorf(offsetFromCursor.y * scale + 0.5f)));
-	} else
-		fHWInterface->SetDragBitmap(bitmap, offsetFromCursor);
+	fR5DragBitmap.SetTo(bitmap, false);
 // SPDX-SnippetEnd
 
 	fDragMessage = message;
 	fDraggingMessage = true;
 	fDragOffset = offsetFromCursor;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	_R5ShowDragBitmap(fDesktop != NULL
+		? fDesktop->VirtualScreen().R5ScaleAt(fLastCursorPosition) : 1.0f);
+// SPDX-SnippetEnd
 }
 
 
@@ -849,6 +876,11 @@ EventDispatcher::_DeliverDragMessage()
 	fDraggingMessage = false;
 
 	fHWInterface->SetDragBitmap(NULL, B_ORIGIN);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fR5DragBitmap.Unset();
+// SPDX-SnippetEnd
 }
 
 
@@ -871,7 +903,13 @@ EventDispatcher::_EventLoop()
 		BPoint realWhere;
 		if (event->what == B_MOUSE_MOVED || event->what == B_MOUSE_DOWN
 			|| event->what == B_MOUSE_UP
-			|| event->what == B_MOUSE_WHEEL_CHANGED) {
+			|| event->what == B_MOUSE_WHEEL_CHANGED
+			|| event->what == B_R5_TOUCH_POINTER) {
+			// The arrow is back with the first event of another device.
+			if (event->what != B_R5_TOUCH_POINTER && fDesktop != NULL
+				&& !event->HasInt32(R5_TOUCH_FIELD))
+				fDesktop->R5LeaveTouch();
+
 			BPoint clientWhere;
 			if (event->FindPoint("where", &clientWhere) == B_OK) {
 				BPoint where = r5_from_input(fDesktop, clientWhere);
@@ -898,6 +936,17 @@ EventDispatcher::_EventLoop()
 			case kFakeMouseMoved:
 				_SendFakeMouseMoved(event);
 				break;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			case B_R5_TOUCH_POINTER:
+				_R5TouchPointer(event, realWhere);
+				break;
+			case B_PINCH_CHANGED:
+			case B_TOUCH_CHANGED:
+				_R5FingersChanged(event);
+				break;
+			// SPDX-SnippetEnd
 			case B_MOUSE_MOVED:
 			{
 				BPoint where;
@@ -906,6 +955,17 @@ EventDispatcher::_EventLoop()
 
 				if (fDraggingMessage)
 					event->AddMessage("be:drag_message", &fDragMessage);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+				if (fDraggingMessage && fR5DragBitmap.IsSet()
+					&& fDesktop != NULL) {
+					float scale = fDesktop->VirtualScreen().R5ScaleAt(
+						fLastCursorPosition);
+					if (scale != fR5DragScale)
+						_R5ShowDragBitmap(scale);
+				}
+// SPDX-SnippetEnd
 
 				if (!HasCursorThread()) {
 					// There is no cursor thread, we need to move the cursor
@@ -946,6 +1006,18 @@ EventDispatcher::_EventLoop()
 					printf("mouse up/down event, previous target = %p\n", fPreviousMouseTarget);
 #endif
 				pointerEvent = true;
+
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 idumych
+				// SPDX-License-Identifier: MIT
+				// A press or a release has its own place: with a tablet or a
+				// touch screen no move need come before it, and "screen_where"
+				// was that of the last move.
+				// B_MOUSE_IDLE has no place, and FindPoint() then gives (0, 0).
+				BPoint pressed;
+				if (event->FindPoint("where", &pressed) == B_OK)
+					fLastCursorPosition = pressed;
+				// SPDX-SnippetEnd
 
 				if (!fMouseFilter.IsSet())
 					break;
@@ -1133,6 +1205,72 @@ EventDispatcher::_EventLoop()
 	if (fDesktop)
 		fDesktop->PostMessage(AS_EVENT_STREAM_CLOSED);
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	A finger on a touch screen, from input_server's touch filter: the circle
+	around it, and what is under it.
+*/
+void
+EventDispatcher::_R5TouchPointer(const BMessage* event, BPoint realWhere)
+{
+	if (fDesktop == NULL)
+		return;
+
+	int32 state = event->GetInt32("state", R5_TOUCH_UP);
+	if (state == R5_TOUCH_MOVED) {
+		BAutolock _(fCursorLock);
+		if (fHWInterface != NULL)
+			fHWInterface->MoveCursorTo(realWhere.x, realWhere.y);
+		return;
+	}
+
+	BPoint where = event->GetPoint("where", BPoint());
+	fDesktop->R5Touch(state, where, realWhere,
+		event->GetBool("circle", true));
+	if (state == R5_TOUCH_DOWN) {
+		fStream->R5TouchTarget(event->GetInt32("serial", 0),
+			fDesktop->R5TouchTarget(where, true, fR5FingerWindow,
+				fR5FingerView));
+	}
+}
+
+
+/*!	A pinch, or the fingers themselves, for the view that asked for them. */
+void
+EventDispatcher::_R5FingersChanged(BMessage* event)
+{
+	if (fDesktop == NULL)
+		return;
+
+	bool touchScreen = event->HasInt32(R5_TOUCH_FIELD);
+	if (!touchScreen) {
+		// two fingers on a touchpad: what is under the pointer
+		fDesktop->R5LeaveTouch();
+		if (event->GetInt32("be:pinch_phase", 0) == B_WHEEL_PHASE_BEGAN) {
+			fDesktop->R5TouchTarget(fLastCursorPosition, false,
+				fR5FingerWindow, fR5FingerView);
+		}
+		event->AddPoint("where", fLastCursorPosition);
+	}
+	if (fR5FingerView == B_NULL_TOKEN)
+		return;
+
+	BPoint where;
+	for (int32 i = 0; event->FindPoint("where", i, &where) == B_OK; i++) {
+		if (touchScreen)
+			where = r5_from_input(fDesktop, where);
+		event->AddPoint("screen_where", r5_to_client(fDesktop, where));
+	}
+	event->RemoveName("where");
+	event->RemoveName(R5_TOUCH_FIELD);
+	event->AddInt32("_view_token", fR5FingerView);
+	if (!_SendMessage(fR5FingerWindow, event, kStandardImportance))
+		fR5FingerView = B_NULL_TOKEN;
+}
+// SPDX-SnippetEnd
 
 
 void

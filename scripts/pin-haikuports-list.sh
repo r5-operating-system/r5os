@@ -151,14 +151,14 @@ text = text.replace("\tvulkanteapot-1.0.0-8\n", "\tvulkanteapot-1.0.0-9\n")
 if "\tvulkan_loader-1.4.367-5\n" not in text:
     sys.exit("vulkan loader pin missing")
 # Any older r5servo revision becomes the pinned one (distro/servo/r5servo.sha256).
-text = re.sub(r"\tr5servo-[0-9]+\.[0-9]+\.[0-9]+-[0-9]+\n", "\tr5servo-0.9.0-5\n", text)
-if "\tr5servo-0.9.0-5\n" not in text:
+text = re.sub(r"\tr5servo-[0-9]+\.[0-9]+\.[0-9]+-[0-9]+\n", "\tr5servo-0.9.0-6\n", text)
+if "\tr5servo-0.9.0-6\n" not in text:
     text = text.replace(
         "\tvulkanteapot-1.0.0-9\n",
-        "\tvulkanteapot-1.0.0-9\n\tr5servo-0.9.0-5\n",
+        "\tvulkanteapot-1.0.0-9\n\tr5servo-0.9.0-6\n",
         1,
     )
-if "\tr5servo-0.9.0-5\n" not in text:
+if "\tr5servo-0.9.0-6\n" not in text:
     sys.exit("r5servo pin missing")
 # Any older vkquake2 revision becomes this one (1.5.10-3: error dialog, frame skip, glass status).
 text = re.sub(r"\tvkquake2-1\.5\.10-[0-9]+\n", "\tvkquake2-1.5.10-3\n", text)
@@ -198,6 +198,12 @@ for pkg, ver in (
     # R5 coreutils (distro/coreutils, #5448): HaikuPorts' 9.11-2 with
     # uname -o = R5. Replaces HaikuPorts' coreutils-9.11-2 in the image.
     ("coreutils", "9.11.r5.1-1"),
+    # R5 FFmpeg (distro/ffmpeg, #6265): the build takes the libraries and the
+    # headers of the Media Kit's FFmpeg add-on from these two. They are not
+    # installed. The ffmpeg6 lines stay in the list: without these two
+    # lines the add-on is built with ffmpeg6 (docs/FFMPEG.md, "Way back").
+    ("r5_ffmpeg", "8.1.4-1"),
+    ("r5_ffmpeg_devel", "8.1.4-1"),
 ):
     text = re.sub(r"\t%s-[0-9][^\n]*\n" % pkg, "\t%s-%s\n" % (pkg, ver), text)
     if "\t%s-%s\n" % (pkg, ver) not in text:

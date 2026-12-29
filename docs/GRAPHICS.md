@@ -6,6 +6,8 @@ On the Ryzen 5 5625U the USB boots at 17:38 and 18:11 Europe/Amsterdam on 3 Nov 
 
 ## What the daily image has
 
+R5 has Mesa 26.3.2 with LLVM 23 since 11 Dec 2026. Where this document names Mesa 25.3.6 or LLVM 21, it describes the build of that time.
+
 Build 10018. OpenGL on that disk is libglvnd 1.7.0 plus Mesa 25.3.6. Jam compiles OpenGL apps against that devel package. Mesa 22 is not the pin and is not on the image.
 
 | Piece | Role here |
@@ -193,6 +195,51 @@ Owner-approved change (21 Nov 2026, PR #4488, pending 5625U stick verification w
 
 Recorded on the stick (round 5). Boot 2 (`gpu_hang_test 1`): `gpu hang ring gfx seq 53661 after 10001 ms`, `reset psp ring stop ok 80030000`, `reset mode2 before 00000001 after 00000001`, `reset mode2 memsize ok after 0 steps`, `gpu reset mode2 ok`, then the restart with the second `GFX9 scratch 0xdeadbeef`, `fence landed` and `k2 ok gart`, `gpu selftest after reset ok`, and r5-gl-test (Zink on RADV) and VulkanTeapot (RADV) `pixels ok max 2` after the reset. Boot 3 (`gpu_hang_test 2`): two hang lines and `gpu off until reboot: second hang`; afterwards `egl: opengl llvmpipe: gpu not available`, r5-gl-test `pixels ok llvmpipe only`, VulkanTeapot `pixels ok lavapipe only`. Rounds 1 and 2, without the PSP ring stop, had `PSP ring init 0x80020115`, `k0 fail fence` and `gpu off until reboot: reset failed` after the same reset. Combined stick (13 Nov, image `d0856ac3bf`, syslog with time stamps), a hang in the middle of a session (the isolation test as standard account): `[125.799] gpu hang ring gfx seq 1662 after 10004 ms`, `[125.824] reset psp ring stop ok 80030000`, `[125.825] gpu reset mode2 ok`, `[125.944] gpu selftest after reset ok`: 0.15 s from the hang line to a working GPU, after the 10 s watchdog.
 
+## The GPU around S0ix
+
+**Built 26 Dec 2026, not tested on a computer (#4669).** Only for S0ix, which is off by default (`docs/POWER.md`, section 6), and only on GC 9.3 with the kernel stage, the interrupt and the GART on. From S3 the graphics card still says no. What Linux does comes from a register trace of a whole sleep on an AMD computer (25 Dec 2026, Linux 7.3.6).
+
+The function stays in D0. **No register of the graphics engine is touched for the sleep itself**, as in Linux: no CP or RLC halt, no PSP command, no change of the ring, of its fence or of the GFXHUB. The fixed sequences above are unchanged. GFXOFF is not sent; whether the processor gets to S0i3 without it is what the first test has to show.
+
+**Going to sleep** (`amd_sleep_hook()`, `r5_gpu_sleep()`, `r5_gfx9_sleep_off()`):
+
+1. Wait until every job on the ring has ended, with the watchdog's limit of 10 s. A job in a queue that waits for a stopped program stays in the queue. Then `sSleeping` keeps every path away from the chip, as `sResetting` does in a reset.
+2. The MMHUB answers, and no screen is drawn any more (`OTG_CONTROL` of the four timing generators). The screens go off before the programs stop, in app_server. Without that part the computer stays awake here.
+3. Keep the PCI header, the MSI capability and 169 registers: NBIO, HDP, MMHUB, interrupt ring, SDMA.
+4. SDMA off, interrupt ring off with its pointers at 0, the 16 contexts of the MMHUB off, its L1 and L2 off, doorbells off.
+
+An error in 1 or 2 changes nothing in the hardware: the GPU goes on, the computer stays awake, and the notification names the driver. The syslog has the reason.
+
+**Waking** (`r5_gfx9_sleep_on()`, `r5_gpu_wake()`):
+
+1. PCI values that are different go back. Then it waits until the MMHUB answers, at most 1 second, as long as the reset waits for the chip. When it does not answer, nothing is written to the chip and no reset is tried: the GPU is off until the next start, and step 5 decides.
+2. The registers go back with the values from before, in the order of Linux: NBIO and HDP, MMHUB, interrupt ring (empty, from 0), SDMA. The syslog says how many registers the sleep had lost, and how many are not back.
+3. One job of the kernel, the self-test that also runs after a reset. It has to end, and its interrupt has to come within 200 ms.
+4. When it does not, the hang policy decides, as for a job that never ends: the reset above, once for each start of the computer, or else the GPU off until the next start.
+5. When the GPU is off after that *and* the display engine does not answer (every read of DMCUB and of the timing generators is `0xffffffff`), the computer restarts as soon as the disks are awake. After the start sleep is off until an administrator turns it on again, as after any wake that failed. The mark on the disk has the reason, so the next start prints it, also when the syslog did not reach the disk before the restart. When the display engine does answer, drawing goes on without the GPU.
+
+### Compared with Linux
+
+`r5_s0ix_regs.h` has the registers. `scripts/test-r5-s0ix-regs.cpp` ran on registers with the values of the trace, and its writes were compared with those of Linux from the moment that SDMA goes off. **R5 writes no register that Linux does not write, and the first write to each comes in the same order.** Of the 171 registers that both write on the way back, the last value is the same in all.
+
+| Difference | Why |
+|---|---|
+| The contexts of the MMHUB: Linux writes `0x1` and `0x555487`, and `0x2aaa01` and `0x7ffe87` when the picture is back. R5 writes the last value at once | The bits in between report page faults. R5 has only one value, the one from before |
+| `VM_L2_CNTL2`: R5 writes it a second time | Its two bits empty the caches. The second time is after every other value of the hub |
+| The contexts off, on the way in: Linux writes 0 twice | The same value |
+| The page table of the GART, written again in memory | R5's table is in memory that the sleep keeps, and nothing changes it |
+| MSI-X vector | R5 uses MSI, which is in the PCI configuration space. It goes back when it is different |
+| SMU: address of the driver's table (`0x1a`, `0x1b`) | R5 sends it before the next sensor read |
+| SMU: messages for the video blocks, `0x3c`, `0x1c`, `0x15`, `0x2c`, `0x2d` | R5 does not use the video blocks and never sent one of these messages, so there is nothing to undo |
+| SMU: display clocks, and everything of the display engine (`0x000` to `0x6ff`, `0x14000` to `0x25fff`, VGA) | Display Core in app_server, not the kernel |
+| PSP: one command before the sleep, three after | The trace does not show which. R5 sends none: the PSP and its memory keep their power, and the ring does not change |
+| Clock gating of NBIO, HDP, OSS and the MMHUB off before the sleep and on after it (`0x38`/`0x3c`, `0x30a8`, `0x3fd0`, `0x45ec`, `0x586e8`, `0x6818c`, `0x6838c`, `0x69928`) | Linux turned these on at its start and takes them back for the change. R5 never turned them on |
+| `SDMA0_F32_CNTL`: Linux reads 0 and writes 0 | Nothing changes |
+| `0x3bcc`, the doorbells of the video blocks | Not used, and the read before the write gave the same value |
+| `0x3fc4`, empty the read cache of HDP | R5 does this before each read of the sensor table, the only thing it reads through it |
+
+Not known: whether the values of R5 differ from those of Linux where it matters for the sleep, because R5 leaves the MMHUB as the firmware set it up. They go back as they were in any case.
+
 ## GFX9 stop at shutdown on GC 9.3 (draft)
 
 An addition after the reset; it changes no step above. Haiku's `system_shutdown()` calls no driver: after `sync()` it restarts or powers off at once. The command processor, the PSP ring and the interrupts then ran on into the firmware's start (the 5625U's caps lock blinked after a restart from R5). Linux stops them in `amdgpu_pci_shutdown()` (`amdgpu_device_ip_suspend`).
@@ -214,6 +261,43 @@ An addition after the reset; it changes no step above. Haiku's `system_shutdown(
   A second line follows: `radeon_hd: shutdown rlc quiet|busy, tmr destroy ok|failed <hex>, gart off`. The reset after a hang is unchanged: it still sends no DESTROY_TMR.
 
 Not yet booted on the 5625U (17 Nov 2026). Proof: a restart and a power off from R5 without the caps lock blinking, and the next start's `GFX9 scratch 0xdeadbeef`.
+
+## GPU and display around S0ix (design)
+
+**The design (26 Dec 2026, #4669). Steps 1 and 2 are built in pull requests of their own, #6160 and #6161, and not tested on a computer. Step 3 waits for the owner's go, step 4 for a recording (#6162). Nothing of the fixed sequences above changes.** What Linux does comes from the recording of 25 Dec 2026 on the AMD computer (Linux 7.3.6, register trace of a whole sleep). The rest of the sleep is in `docs/POWER.md`, section 6.
+
+**Until this is built the computer stays awake.** `radeon_hd` and `intel_extreme` have no sleep hook, so the check before a sleep names the graphics card, nothing is turned off, and the person gets the notification with the reason. That is on purpose: a GPU that loses its registers without anybody setting them up again gives a black screen after the wake.
+
+### What Linux does
+
+- **No register of the graphics engine (GC) is read or written**, not on the way in and not on the way out. During the start there are 789 such accesses, so the trace does see them. Linux turns GFXOFF on during its start (message 7 to the SMU): the engine is then switched off by the firmware whenever it has nothing to do, and the firmware saves and restores it.
+- **Going to sleep, in order:** cursor and planes to a black pattern, planes off, power of HUBP and DPP off, backlight off (through DMUB), DisplayPort stream off, the panel to its sleep state over AUX, panel power off, PHY off, OTG off, watermarks, "no display" to the SMU, hot plug interrupts off. Then SDMA off, the interrupt ring off with its pointers at 0, all contexts of the MMHUB off, its TLB and L2 off, doorbells off.
+- **Waking, in order:** the MSI-X vector, HDP and doorbells, the whole MMHUB (149 writes), the interrupt ring, the messages of the SMU that give it its table and turn the video blocks on and off, SDMA (without new firmware), the display engine with its power domains, backlight, hot plug, clocks, PHY, link training over AUX, planes. The picture is back 0.65 s after the first write. DMUB goes on where it was: it kept its memory.
+- **PSP** gets one command before and three after the sleep. A register trace does not say which. Not known.
+
+### What R5 does then
+
+One sleep hook for the whole driver, in the order of Linux, that only runs for S0ix. S3 is another design: there everything is lost, also the firmware in the PSP and the TMR.
+
+1. **No new work.** The compositor and every program are stopped by then (step "programs"), so no new submission comes. The hook closes the render node's gate (`R5SleepGate`), waits for the last fence of each ring with the limit that the hang policy has, and stays awake when one does not come. It never resets a ring to be able to sleep.
+2. **Display off** with Display Core's own calls for a sleep, asked by the power service through app_server before the programs stop. The mode, the scale and the place of every screen stay in memory. (An earlier version of this text named the path of the lid and the timer. That path does nothing on these chips: `radeon_dpms_set()` only remembers it.)
+3. **SDMA, interrupt ring, MMHUB off,** each with what the driver has now for its stop, and their settings kept.
+4. **The graphics engine is left alone**, as in Linux: no CP halt, no RLC halt, no PSP command, no change of the ring. The stop at shutdown (above) is *not* used for a sleep: it takes the TMR and the PSP ring away, and the only way back from that is the whole start.
+5. **PCI:** the function stays in D0. Linux does not put it in D3hot in S0ix either. The core of `docs/POWER.md` leaves display devices alone for that reason.
+6. **Wake:** MMHUB, interrupt ring, SDMA, display engine, link training, planes; then the gate opens. The first frame is the lock screen, because Login locked before the sleep.
+7. **Is it still alive?** The first thing after the MMHUB is one fence on the graphics ring, with the limit of the hang policy. When it does not land, the existing reset (`GFX9 reset on GC 9.3`) runs. When that fails too, drawing goes on without the GPU, as after a failed reset.
+
+### Decisions for the owner
+
+1. **GFXOFF.** Linux counts on it, and R5 never sends that message (`gfx9_start.cpp`). Whether the processor reaches S0i3 with the graphics engine on is not known. Proposal: first measure without it, with steps 1 to 7. The log of the power controller shows whether the processor got there (#6158). Only then add GFXOFF, sent right before the sleep and taken back right after it, so that nothing changes while the computer is on. It needs its own go and boots on the test computer, because it touches the fixed GFX9 path.
+2. **What to do when the picture does not come back.** Proposal: restart the computer when neither the fence nor the reset works *and* the display engine does not answer, because a computer without a picture cannot be used. Open files were written before the sleep.
+
+### Order of the work
+
+1. Display off and on around a sleep, with the engine idle. No GFX9 code. Test: `r5sleep --wake 30`, the picture is back, the log says what the deepest state was.
+2. MMHUB, SDMA and the interrupt ring.
+3. GFXOFF, only after decision 1 and only when step 2 shows that it is needed.
+4. Intel: display off and on through the same path of Display Core or `intel_extreme`, then the render engine. Linux lets the engine go by itself (RC6) there. A register recording of a sleep on the Intel computer does not exist yet, and has to come first.
 
 ## GFX9 user address space (draft)
 
@@ -363,6 +447,29 @@ Step I2b of `docs/design/INTEL-GPU-PLAN.md`: the R5 GPU interface on the Intel r
 - **Stage P on Intel.** With `gpu_selftest true`: p1 a store through the PPGTT, p2 a copy, p3 an unmapped read (0 from the scratch page), p4 the same address in a second space, p5 two spaces at once. `r5-gpu-selftest` uses the Intel node when there is no radeon_hd node: render node, bo (`r5-gpu-isolation store`), P, and with `gpu_isolation_test true` isolation, kill and pair.
 - **Hang.** The core's watchdog (10 s) and hang policy: `reset_mode2` is the GT reset of I1b, `restart` the I1b start again with every context image rebuilt (page tables kept), `selftest` the I1b fence. Every file with a context at that moment is lost, as on AMD. The dump before the reset (`rcs0 state`) also has `ACTHD` and `BBADDR` with their upper halves, `BBSTATE`, `DMA_FADD`, `INSTPS`, `RING_MODE`, `HWS_PGA`, `PDP0`, `EMR`, `ERROR_GEN6`, `DONE_REG`, `SC_INSTDONE` and the fault TLB data, then the space's fence and started words and, for `BBADDR` and `ACTHD`, the four page-table entries the GPU walks and the first eight dwords there (or "scratch: reads zeros"), so a dump tells a missing mapping from a batch that runs (Intel A).
 - **Stop.** `intel_extreme_uninit()` stops the interface before the fence backend: the files are lost, the engine is reset, then the context memory is freed. The core stays lost until the next start of the driver.
+
+## Ice Lake in intel_extreme (not tested on one)
+
+Haiku has the six Ice Lake chips (`0x8a51` to `0x8a5c`) in its table as Coffee Lake, so they got the interrupt registers of graphics version 9. `intel_device_model()` in `intel_extreme.h` gives them `INTEL_GROUP_ICL`, version 11, in `intel_extreme` and in `intel_gart`; Haiku's rows stay as they are. No Ice Lake computer was available. The register facts are from Linux 6.18's i915 (the MIT files).
+
+- **Interrupts.** The master is `0x190010`, and `0x44200` is the display's own, as on Jasper Lake and Tiger Lake. Before the handler comes, `EDP_PSR_IMR` (`0x64834`) is masked and `EDP_PSR_IIR` (`0x64838`) cleared, as `gen11_display_irq_reset()` does: the handler acknowledges the panel self refresh bit of `DE_MISC`, not what is behind it.
+- **DisplayPort link rate.** `_SetPortLinkGen8()` needs it for the M and N values. Ports A and B read it back from the PLL that the firmware set (`IceLakePLL.h`: `0x164280` for the PLL, `0x46010`/`0x46014` for whether it is on, `0x164000`/`04` and `0x164080`/`84` for its values). Ports C to F have another kind of PLL, and there the firmware's M and N stay, as they do when the rate is not one that DisplayPort has. The values go to the transcoder of the pipe; a laptop panel on port A runs on the eDP transcoder, whose values (`0x6f030`) the driver never writes.
+- **Not done.** `ConfigureClocksSKL()` uses the PLL registers of Skylake on versions 9 to 11. Ice Lake and Jasper Lake do not have those, so an HDMI mode other than the firmware's does not get its own clock. The AUX channel gets power for channel A only.
+
+## Sharing an Intel card (draft)
+
+Step L2b of `docs/design/GPU-LINUX-CORE.md`. `intel_extreme` keeps the screen while another kernel driver has the drawing engines of the same card. Nothing in R5 uses this yet, and without a second driver the screen side works as before.
+
+- **The way in.** `intel_extreme` has a private kernel module, `drivers/bin/intel_extreme/share/v1` (`intel_extreme_share.h`): `acquire()`, `set_interrupt_hook()`, `interrupt_done()` and `release()`. The version is in the name; there is no power call. It is the same image as the driver, so it shares the driver's lock and its cards. Whichever comes first, the driver or the module, finds the cards; the last one to go forgets them.
+- **One counter.** The aperture, the register mapping and the interrupt belong to the card. Opening the screen and `acquire()` each take one count, and the last one out turns the card off. So a second start of app_server maps no aperture (which would write every entry of the page table) and does not touch the GT interrupt registers. The shared area, the cursor, the overlay, the blank semaphore and all aperture memory of the screen go when the screen closes. The driver keeps a list of that memory, because unmapping the aperture used to free what the accelerant left behind.
+- **Refused.** `acquire()` gives `B_NOT_SUPPORTED` for graphics versions outside 8 to 12.0, for Cherryview (another encoding of the table size), and when the page table reaches no further than the aperture. It gives `B_BUSY` when another driver has the card, when R5's own drawing side runs or its switches are on, and when the screen is open with the old ring.
+- **The old ring.** `legacy_ring` is false when the card is taken at the moment the screen opens. The accelerant then leaves the ring registers alone.
+- **The interrupt.** `intel_extreme` has the only handler. It gives the GT bits of the master register to the hook: 0 to 6 of `0x44200` before Gen 11, 0 and 1 of `0x190010` from Gen 11 on. The master register stays off after the hook until `interrupt_done()`, because i915 clears its registers in a thread; from Gen 11 on that is `0x190010`, not the display's `0x44200`. Screen interrupts wait for it too; how long that takes on a card is not measured. An interrupt that was on its way sees to its screen part and leaves the hook and the master alone. GT bits without a hook are cleared. `acquire()` masks and clears the GT interrupts before the handler can meet one, and so does the screen on Gen 8 and 9 when nobody has the card. Without MSI, an interrupt that comes while the master is held and has nothing for the screen is "unhandled", so that another device on the same line gets its turn. Taking the hook away returns only when no handler runs in it any more, and ends an interrupt whose `interrupt_done()` is missing. The hook goes first and the thread that calls `interrupt_done()` stops after it: a late call is harmless while there is no hook. That thread must have stopped before another hook is set or the card is released.
+- **How long it is held.** `release()` logs the longest time since `acquire()` in microseconds. While the card is in use, a time of 1 ms or more is logged each time the longest one doubles.
+- **Put away without `release()`.** The hook goes, the GT interrupts are masked and the log says so, but the card stays taken until a restart. Giving it back needs two locks that other threads hold while they wait for the lock of the modules, which the kernel holds at that moment. The kernel keeps the driver's image in memory. The screen goes on.
+- **A new driver file while the card is taken.** When the file of `intel_extreme` is replaced (an update) and app_server then stops, the kernel loads the new file next to the old one, which still has the card. `intel_gart` has one aperture and refuses a second (`the aperture is in use already` in the log), so the new driver cannot open the screen and the other drawing driver goes on undisturbed. app_server then looks for another graphics driver, at the end the plain frame buffer of the start-up. That one does not set the screen mode, so expect a frozen or black screen until the computer is restarted. This follows from the code; it was not tried.
+- **`GU_MISC` and pipe D.** Pipe D (Gen 12) stays masked: the driver does not use it and would not clear it. `GU_MISC` stays masked from Gen 11 on. Haiku switched on its `GSE` event, which no code cleared, so the first one would have come back without end.
+- **Test.** `scripts/test-intel-share.cpp` runs the driver's own sources on a model of the card. `scripts/test-intel-gart.cpp` does it for `agp_gart` and `intel_gart`: the refused second aperture, and what freeing memory leaves alone.
 
 ## Kernel access to mapped VRAM and the aperture (SMAP)
 

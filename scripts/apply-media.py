@@ -18,6 +18,8 @@ FILES = (
     "src/kits/media/Controllable.cpp",
     "src/kits/media/BufferProducer.cpp",
     "src/kits/media/BufferConsumer.cpp",
+    # R5: the sound goes on where it was after a sleep (#5942)
+    "src/kits/media/SoundPlayNode.cpp",
     "headers/private/media/R5MediaSender.h",
     # R5: a person's own VST plug-ins in the list (issue #5157)
     "headers/private/media/R5VSTPlugins.h",
@@ -44,11 +46,31 @@ FILES = (
     "src/servers/media_addon/MediaAddonServer.cpp",
     "src/servers/media_addon/MediaFilePlayer.cpp",
     "src/servers/media_addon/MediaFilePlayer.h",
+    # R5: a saved file has its end (#6276)
+    "headers/private/media/EncoderPlugin.h",
+    "src/kits/media/EncoderPlugin.cpp",
+    "src/kits/media/MediaFile.cpp",
+    "src/kits/media/MediaTrack.cpp",
+    # R5: the end and the start of a track, and a track without a format
+    # (#6295, #6296)
+    "src/add-ons/media/plugins/ffmpeg/AVCodecDecoder.cpp",
+    "src/add-ons/media/plugins/ffmpeg/AVCodecDecoder.h",
+    # R5: video on the graphics card, off by default
+    "src/add-ons/media/plugins/ffmpeg/HardwareVideo.cpp",
+    "src/add-ons/media/plugins/ffmpeg/HardwareVideo.h",
+    "src/add-ons/media/plugins/ffmpeg/Jamfile",
+    # R5: builds with FFmpeg 8.1 and with FFmpeg 6 (docs/FFMPEG.md)
+    "src/add-ons/media/plugins/ffmpeg/AVCodecEncoder.cpp",
+    "src/add-ons/media/plugins/ffmpeg/AVCodecEncoder.h",
+    "src/add-ons/media/plugins/ffmpeg/AVFormatWriter.cpp",
+    "src/add-ons/media/plugins/ffmpeg/AVFormatWriter.h",
+    "src/add-ons/media/plugins/ffmpeg/VideoColors.h",
     "src/add-ons/media/media-add-ons/mixer/AudioMixer.cpp",
     "src/add-ons/media/media-add-ons/mixer/Interpolate.cpp",
     "src/add-ons/media/media-add-ons/mixer/Interpolate.h",
     "src/add-ons/media/media-add-ons/mixer/MixerCore.cpp",
     "src/add-ons/media/media-add-ons/mixer/MixerCore.h",
+    "src/add-ons/media/media-add-ons/mixer/MixerClock.h",
     "src/add-ons/media/media-add-ons/mixer/MixerInput.cpp",
     "src/add-ons/media/media-add-ons/mixer/MixerInput.h",
     "src/add-ons/media/media-add-ons/mixer/MixerSettings.cpp",
@@ -67,6 +89,9 @@ FILES = (
     "src/add-ons/media/media-add-ons/multi_audio/MultiAudioDevice.cpp",
     "src/add-ons/media/media-add-ons/multi_audio/MultiAudioNode.cpp",
     "src/add-ons/media/media-add-ons/multi_audio/Resampler.cpp",
+    # R5: the time goes on when a device starts again (#5942)
+    "src/add-ons/media/media-add-ons/multi_audio/TimeComputer.cpp",
+    "src/add-ons/media/media-add-ons/multi_audio/TimeComputer.h",
     "src/add-ons/kernel/drivers/audio/usb/Stream.cpp",
     "src/add-ons/kernel/drivers/audio/usb/Stream.h",
     "src/add-ons/kernel/drivers/audio/usb/UsbAudioFormat.h",
@@ -77,12 +102,19 @@ FILES = (
     "src/add-ons/kernel/drivers/audio/usb/AudioStreamingInterface.h",
     "src/add-ons/kernel/drivers/audio/usb/Device.cpp",
     "src/add-ons/kernel/drivers/audio/usb/Device.h",
+    # R5: a device that comes back after a sleep (#5942)
+    "src/add-ons/kernel/drivers/audio/usb/Driver.cpp",
     "src/add-ons/kernel/drivers/audio/hda/hda_codec.cpp",
     "src/add-ons/kernel/drivers/audio/hda/hda_codec_defs.h",
     "src/add-ons/kernel/drivers/audio/hda/hda_controller.cpp",
     "src/add-ons/kernel/drivers/audio/hda/hda_multi_audio.cpp",
     # R5: device addresses from the DMA layer (IOMMU round 3)
     "src/add-ons/kernel/drivers/audio/hda/driver.h",
+    # R5: sleep and wake (#5942)
+    "src/add-ons/kernel/drivers/audio/hda/driver.cpp",
+    "src/add-ons/kernel/drivers/audio/hda/device.cpp",
+    "src/add-ons/kernel/drivers/audio/hda/r5_hda_settings.h",
+    "src/add-ons/kernel/drivers/audio/hda/r5_hda_commands.h",
     "headers/os/drivers/AudioAmp.h",
     "src/add-ons/kernel/generic/audio_amp/Jamfile",
     "src/add-ons/kernel/generic/audio_amp/audio_amp.cpp",

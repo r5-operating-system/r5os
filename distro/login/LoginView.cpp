@@ -586,7 +586,8 @@ LoginView::LoginView()
 
 	fLoginButton = new BAccentButton("signin", B_TRANSLATE("Sign in"),
 		login_local_message(kAttemptLogin));
-	fLoginButton->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
+	fLoginButton->SetExplicitMinSize(BSize(B_SIZE_UNSET, px_side(32) - 1));
+	fLoginButton->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, px_side(32) - 1));
 
 	fInfoView = make_label("info", "", font_px(be_plain_font, 12.5f),
 		document);
@@ -843,6 +844,10 @@ LoginView::MessageReceived(BMessage* message)
 		case B_COLORS_UPDATED:
 			_ApplyColors();
 			_ApplyGlyphs();
+			BView::MessageReceived(message);
+			break;
+		case B_SCREEN_CHANGED:
+			_RenewIcons();
 			BView::MessageReceived(message);
 			break;
 		default:
@@ -1262,6 +1267,34 @@ LoginView::_ApplyGlyphs()
 	delete clock;
 	r5_button_set_glyph(fRebootButton, R5_GLYPH_RESTART);
 	r5_button_set_glyph(fHaltButton, R5_GLYPH_POWER);
+}
+
+
+void
+LoginView::_RenewIcons()
+{
+	delete fCardAvatar;
+	delete fListAvatar;
+	delete fBannerIcon;
+	fCardAvatar = person_icon(r5_avatar_icon_side(px_side(38)));
+	fListAvatar = person_icon(r5_avatar_icon_side(px_side(32)));
+	fBannerIcon = person_icon(r5_avatar_icon_side(px_side(44)));
+	fBannerAvatar->Invalidate();
+	for (int32 i = 0; i < fUserCardsGrid->CountChildren(); i++) {
+		BUserCard* card = dynamic_cast<BUserCard*>(
+			fUserCardsGrid->ChildAt(i));
+		if (card != NULL)
+			card->SetAvatar(fCardAvatar);
+	}
+	for (int32 i = 0; i < fUserList->CountItems(); i++) {
+		BUserListItem* item = dynamic_cast<BUserListItem*>(
+			fUserList->ItemAt(i));
+		if (item != NULL)
+			item->SetAvatar(fListAvatar);
+	}
+	fUserList->Invalidate();
+	renew_logo(FindView("logo"));
+	_ApplyGlyphs();
 }
 
 

@@ -19,6 +19,12 @@
 #include <debug.h>
 #include <debugger_keymaps.h>
 #include <lock.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <r5_sleep.h>
+#include <r5_sleep_idle.h>
+// SPDX-SnippetEnd
 #include <ATKeymap.h>
 #include <util/AutoLock.h>
 
@@ -200,6 +206,14 @@ keyboard_handle_int(ps2_dev *dev)
 	} else
 		keyInfo.is_keydown = true;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// (not when a key is let go: that can be the one that asked for the sleep)
+	if (keyInfo.is_keydown)
+		r5_sleep_note_wake(R5_WAKE_KEYBOARD);
+	// SPDX-SnippetEnd
+
 	//	TRACE("scancode: %x\n", scancode);
 
 	// Handle braindead "pause" key special case
@@ -253,6 +267,15 @@ keyboard_handle_int(ps2_dev *dev)
 
 		return B_HANDLED_INTERRUPT;
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A computer in a bag: what is pressed there is not typed after the wake.
+	// Letting go counts, for a key that was down when the sleep began.
+	if (keyInfo.is_keydown && r5_sleep_ignores(R5_WAKE_KEYBOARD))
+		return B_HANDLED_INTERRUPT;
+	// SPDX-SnippetEnd
 
 	keyInfo.timestamp = dev->history[0].time;
 	keyInfo.keycode = kATKeycodeMap[scancode - 1];

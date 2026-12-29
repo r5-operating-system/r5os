@@ -1,0 +1,34 @@
+<!-- Haiku icon, unchanged: haiku/data/artwork/icons/File_Image_1, written as SVG for this mockup -->
+<svg width="64" height="64" viewBox="0 0 6528 6528" xmlns="http://www.w3.org/2000/svg">
+<path id="image-shape_0" d="M 2754 5814 C 2754 5814 2958 6018 2958 6018 C 2958 6018 3277 5694 3277 5694 C 3277 5694 3774 6018 3774 6018 C 3774 6018 4630 4849 4630 4849 C 4630 4849 6528 3876 6528 3876 C 6528 3876 6018 3570 6018 3570 C 6018 3570 6222 3774 6222 3774 C 6222 3774 3672 4998 3672 4998 C 3672 4998 2754 5814 2754 5814 Z M 5916 3468 C 5916 3468 6324 3162 6324 3162 C 6324 3162 5916 2958 5916 2958 C 5916 2958 5610 3264 5610 3264 C 5610 3264 5916 3468 5916 3468 Z " style="fill:#010101;stroke:none;fill-opacity:0.57;" />
+<path id="image-shape_1" d="M 637 3060 C 637 3060 1211 3672 1721 4335 C 2231 4998 2677 5686 2677 5686 C 2677 5686 6030 3761 6030 3761 C 6030 3761 3264 1530 3264 1530 C 3264 1530 637 3060 637 3060 Z " style="stroke-width:408;stroke-linejoin:miter;stroke-linecap:butt;stroke:#010101;fill:none;" />
+<g>
+<defs>
+<radialGradient id="image-id1" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0.571426,0,0,0.333332,2652,3570)" cx="0" cy="0" r="6528">
+<stop offset="48.63%" stop-color="#896eff" />
+<stop offset="100%" stop-color="#c0d5ff" />
+</radialGradient>
+</defs>
+<path id="image-shape_2" d="M 637 3060 C 637 3060 1211 3672 1721 4335 C 2231 4998 2677 5686 2677 5686 C 2677 5686 6030 3761 6030 3761 C 6030 3761 3264 1530 3264 1530 C 3264 1530 637 3060 637 3060 Z " style="fill:url(#image-id1);stroke:none;" />
+</g>
+<path id="image-shape_3" d="M 267 3149 C 267 3149 1117 3699 1938 4271 C 2799 4871 3646 5380 3646 5380 C 3646 5380 5928 2690 5928 2690 C 5928 2690 4635 2112 3608 1568 C 3079 1288 2652 956 2652 956 C 2652 956 267 3149 267 3149 Z " style="stroke-width:408;stroke-linejoin:miter;stroke-linecap:butt;stroke:#010101;fill:none;" />
+<g>
+<defs>
+<linearGradient id="image-id2" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0.113044,0.451191,-0.877632,0.219888,5764.99,1991.5)" x1="-6528" x2="6528" y1="-6528" y2="-6528">
+<stop offset="0%" stop-color="#a5b1ff" />
+<stop offset="73.73%" stop-color="#eaf1ff" />
+<stop offset="100%" stop-color="#b3b8ff" />
+</linearGradient>
+</defs>
+<path id="image-shape_4" d="M 267 3149 C 267 3149 1117 3699 1938 4271 C 2799 4871 3646 5380 3646 5380 C 3646 5380 5928 2690 5928 2690 C 5928 2690 4635 2112 3608 1568 C 3079 1288 2652 956 2652 956 C 2652 956 267 3149 267 3149 Z " style="fill:url(#image-id2);stroke:none;" />
+</g>
+<g>
+<defs>
+<linearGradient id="image-id3" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0.028411,-0.224066,0.992054,0.125789,322.99,3752.93)" x1="-6528" x2="6528" y1="-6528" y2="-6528">
+<stop offset="0%" stop-color="#c70585" />
+<stop offset="96.08%" stop-color="#ee068f" />
+</linearGradient>
+</defs>
+<path id="image-shape_5" d="M 2078 2180 C 2078 2180 1667 2353 1415 2613 C 1148 2888 965 3363 1287 3404 C 1593 3442 1976 3633 2741 3468 C 3349 3336 3552 3271 3774 3187 C 4041 3085 4577 3225 4437 2996 C 4383 2908 4296 2843 4653 2779 C 5010 2715 4980 2345 4284 2269 C 3582 2193 3174 2550 2690 2754 C 2205 2958 1891 2928 1746 2894 C 1428 2817 2078 2180 2078 2180 Z M 4080 3366 C 3863 3378 3774 3582 4131 3633 C 4488 3684 4296 3353 4080 3366 Z M 4959 2932 C 4845 2945 4806 3034 4947 3085 C 5087 3136 5074 2919 4959 2932 Z " style="fill:url(#image-id3);stroke:none;" />
+</g>
+</svg>

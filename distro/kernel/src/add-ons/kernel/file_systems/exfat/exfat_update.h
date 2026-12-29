@@ -67,6 +67,8 @@ struct exfat_disk {
 
 	bool		can_write;
 	bool		dirty;
+	bool		clear_unwritten;
+		// clear_behind_end() changed entries that are not on the disk yet
 	char		read_only_reason[160];
 };
 
@@ -139,6 +141,10 @@ status_t	exfat_rename(exfat_store* store, exfat_disk* disk,
 				const char* from_name, exfat_node* to_parent,
 				exfat_node* to_dir, const char* to_name,
 				const exfat_time* now, exfat_node* moved);
+
+// False when the volume cannot have the clusters of this node: its length on
+// the disk is damaged. What it seems to have can be of other files.
+bool		exfat_length_ok(const exfat_disk* disk, const exfat_node* node);
 
 status_t	exfat_set_size(exfat_store* store, exfat_disk* disk,
 				exfat_node* parent, exfat_node* node, uint64 data_length,

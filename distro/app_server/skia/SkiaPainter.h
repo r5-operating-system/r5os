@@ -175,6 +175,11 @@ public:
 	// destination (owner, 15 Nov 2026). Set without the lock.
 			void				SetOpaque(bool opaque) { fOpaque = opaque; }
 			bool				IsOpaque() const { return fOpaque; }
+	// A window with glass views (#6146): an edge drawn with B_OP_COPY or
+	// B_OP_OVER on a pixel with alpha below 255 keeps that see-through. Not
+	// for bitmaps: Haiku programs expect alpha 255 there.
+			void				SetGlass(bool glass) { fGlass = glass; }
+			bool				IsGlass() const { return fGlass; }
 
 			int32				Left() const { return fLeft; }
 			int32				Top() const { return fTop; }
@@ -336,6 +341,7 @@ protected:
 			uint32				fUploads = 0;
 	// SPDX-SnippetEnd
 	volatile bool				fOpaque;
+	volatile bool				fGlass = false;
 			// 7 Dec 2026 (Skia CPU)
 			bool				fRaster;
 			const uint8*		fRasterBits;
@@ -549,6 +555,10 @@ public:
 			BRect				DrawBitmap(const ServerBitmap* bitmap,
 									BRect bitmapRect, BRect viewRect,
 									uint32 options);
+			// the same, with the place in pixels known
+			BRect				R5DrawBitmap(const ServerBitmap* bitmap,
+									BRect bitmapRect, BRect viewRect,
+									const BRect& realRect, uint32 options);
 			BRect				FillRegion(const BRegion* region,
 									const BGradient* gradient);
 			BRect				InvertRect(const BRect& r);
@@ -712,6 +722,8 @@ private:
 			SkiaTarget*			fTarget;
 			r5_scale_map		fMap;
 			bool				fScaled;
+			// the place in pixels, during R5DrawBitmap()
+			const BRect*		fBitmapPlace;
 
 			bool				fSubpixelPrecise;
 			bool				fIdentityTransform;

@@ -12,6 +12,3651 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-29 - Intel graphics: Ice Lake is driven as graphics version 11
+
+- **Problem:** the six Ice Lake chips stand in Haiku's device table as Coffee Lake (Haiku `7f2dcab0e6`, which gives no reason). So `intel_extreme` used the interrupt registers of graphics version 9 and never turned on the master interrupt of version 11 (`0x190010`). Without it the screen's blank interrupts should not arrive. That is read in the code; nobody has seen it on a computer.
+- **What changed:** Ice Lake has its own group, `INTEL_GROUP_ICL`, version 11, in `intel_extreme` and `intel_gart` (`intel_device_model()`; Haiku's rows stay as they are). The interrupt of panel self refresh is masked and cleared before the handler comes. Another drawing driver can now share the card (#6399 refused Ice Lake because of this table).
+- **DisplayPort:** the table alone was not enough. As version 9 the driver read the link rate from registers of Skylake, which Linux does not use on Ice Lake; as version 11 it would have assumed 2.7 Gbit/s. An external screen that works today could have gone dark. On ports A and B the driver now reads the rate from the PLL that the firmware set. On ports C to F (USB-C) it leaves the firmware's values alone.
+- **Mistake on the way:** the first report on this said that a laptop's own panel could go dark. It runs on the eDP transcoder, and the driver does not write the link values there.
+- **Limits:** an HDMI mode other than the firmware's still does not get its own clock on Ice Lake and Jasper Lake. Jasper Lake did not change. `docs/GRAPHICS.md`, "Ice Lake in intel_extreme".
+- **Tested:** no Ice Lake computer was available, so none of this has run on one. On a PC: `scripts/test-intel-share.cpp` runs every case on a model of an Ice Lake too, `scripts/test-intel-gart.cpp` starts with each of the six, and the new `scripts/test-intel-icelake-pll.cpp` reads back every DisplayPort rate from the register values in Linux's tables. Twelve faults put in on purpose were all found. The changed files pass a syntax check with R5's compiler. Nothing was linked and no image was built.
+
+## 2026-12-29 - Postan: design for a Mastodon client of R5's own
+
+- **What changed:** design only, no code. `docs/design/mastodon-mockup/` has a page and pictures of signing in, the timeline, a conversation, writing, notifications, a profile, the menus, and the empty, loading and offline states. In R5, R5 Modern and Classic, light and dark, with glass and without a GPU, in English, Dutch and German. Its `README.md` has the owner's choices, the facts about Mastodon's API, what R5 already has and what is missing.
+- **License:** the labels are Mastodon's own, AGPL-3.0-or-later. `words.js` keeps that license. Nothing of it is in the image.
+- **Mistake:** the first pictures had line drawings for icons and a heading above the timeline. The owner asked for Haiku's icons and no heading.
+- **Limits:** nothing is built, and no Mastodon server was contacted.
+
+## 2026-12-29 - Postan: its icon and the icons of its sign-in windows (#6409)
+
+- **Problem:** The design of Postan, the Mastodon client, had Haiku's chat icon in place of an icon of its own, in all four sign-in windows too.
+- **What changed:** Five icons in Haiku's perspective, chosen by the owner: two speech balloons for the program, a server with a balloon for Login, a browser window with a globe, a code with a key, and a server with a warning sign for a server that is not found. `scripts/generate-postan-icons.py` writes them; they are in `icons/` as HVIF and SVG, which now has 143 icons.
+- **Limits:** Postan itself is not built, so nothing in R5 shows them yet.
+- **Tested:** Drawn with R5's icon reader on a PC at 48, 32, 20 and 16 pixels, on light and dark. The outline at 32 pixels is 91 to 100 % (the rule is 90 %). Not looked at in R5.
+
+## 2026-12-29 - Tracker: a tidier window
+
+**Problem.** A folder window had many lines and bevels, a tight list, long dates and scroll bars that stood there without need. The names did not stand out. The owner chose a new layout from pictures (#6405).
+
+**What changed.**
+
+- List view: quiet column names with one line under them, a selected row as a band in a light tint of the accent, lighter text beside the name, and a Kind column in a folder without saved columns. Rows are 30 high at font size 12. Settings > Personalization > Tracker has Row height: Compact (18), Normal (24) and Spacious.
+- The Name column takes the room the others leave, never under 145. A width the person sets stays, and a folder with saved columns keeps them. Long names end in "…"; on the desktop they are still cut in the middle.
+- Dates are short: "Today, 9:12 AM", "Yesterday, 6:05 PM", "Dec 4", "Aug 16, 2025". Get info shows the full date. The new call `r5_recent_date_string()` in `libr5ui.so` makes them; an open list changes them after midnight.
+- Icon view: a chosen name has a plate in the same tint instead of inverted colors.
+- The count became a status line over the whole width: the number of items at the left, the selection and its size at the right. The scroll bars stand beside the list and are gone when everything fits.
+- No line between the menu and the path bar. `BMenuBar::SetBorders()` without `B_BOTTOM_BORDER` now leaves that line out; it was always drawn. The theme Classic keeps all of Haiku's lines.
+- With glass on, the menu, path bar, column names and status line of a folder window are glass. The list never is.
+- The same holds for the Open and Save panels, without the glass. The desktop keeps its names as they are.
+- `DraggableContainerIcon`, `QueryContainerWindow` and `VirtualDirectoryWindow` are now in `distro/`, copied from Haiku with the changes marked.
+- The sizes and colors have one place, `TrackerLook.h`. `docs/LOOK.md`, "Tracker", describes them.
+
+**After the first look (QEMU, build `ac8bd8e45f`).**
+
+- Each column beside the name was lighter than the one before it: `SetHighColor()` makes a view forget its UI color, so the next column mixed from the color the last one had set. `BTextWidget::Draw()` now puts the view's color back.
+- The arrow after the number of items is the same flat triangle as in the column names (`tracker_draw_arrow()`).
+- An Open or Save panel that has no saved size opens wide enough for its columns, never wider than the screen. A panel whose size was saved keeps it.
+- Settings, Tracker: "Show navigator" and "Show shared volumes on Desktop" stood in the middle of the box; they are one step in again.
+- Second look: a selected long name in icon view covers the short name under it; its first letter and last dot stuck out.
+- A folder without a saved size opens at 640 by 388 at font size 12, so that its four columns fit. It was 463 by 228, with a scroll bar under the list.
+
+**Removed.** The off-screen drawing of the column names and of a column that is resized (`ColumnRedraw()`): both are drawn by a normal update now.
+
+**Limits.**
+
+- A file panel of another program that is open takes a new theme or row height only as far as that program hears of it; glass is for folder windows alone.
+- The page Tracker in Settings has no translations yet, so Row height is English there too. "3 selected" in French is a draft and shows in English until someone checks it.
+- Whether a program from elsewhere counts on the fixed place of the scroll bars in a file panel is not known. Nothing in this repository does.
+
+**Tested.** The changed files and all other files of Tracker compile with the cross compiler, without warnings. The date text passed 25 checks on a PC: seven languages, midnight, a clock change and new year. The English texts for the translations were taken from the code with the build's own tool. In QEMU the lead session looked at list view in R5, R5 Modern and Classic, dragging a column, scrolling, compact rows, the Settings page and an Open panel. A second image showed the first four repairs, icon view, a cut row, type-ahead, Trash, and the Open and Save panels; a third one the two repairs of the second look. Not looked at: the results of a query and moving columns.
+
+## 2026-12-28 - GPU Driver Kit: the design (#4597)
+
+- **Problem:** The website announces the GPU Driver Kit, but there was only a short plan. The owner wants a card to need as little work as possible, without borrowing laptops: a Linux stick, its data, the driver, and it works.
+- **What changed:** `docs/design/GPU-DRIVER-KIT.md`, with the owner's seven answers of 28 Dec 2026. A volunteer records with a Linux stick that makes one small result file; it goes to R5 through a GitHub issue. R5 replays the recording against its driver on a PC, and the volunteer tests with an R5 stick. The work is split into ten pull requests. Whether R5 keeps its own drivers or uses Linux's is compared in a round of its own.
+- **Found:** 94% of the lines of our own Intel recording (`trace-x1-gpu-1`) are writes to the picture memory, with the text of the screen in them. The existing masking does not look there. That recording is not published.
+- **Limits:** A design only. No code, no stick, nothing sent or published.
+- **Tested:** Nothing to run. The counts come from the source and from the recording.
+- **Compared:** R5's own drivers with Linux's MIT files (`docs/design/GPU-DRIVER-CHOICE.md`). OpenBSD ships AMD's and Intel's drivers without a GPL file, and air/OS has a layer for this kernel under MIT. The advice is a proof on the two test computers first. No choice is made. Counted by a script; nothing was built.
+- **Designed:** `docs/design/GPU-LINUX-CORE.md`, how a Linux graphics core can sit inside an R5 driver with nothing of Linux visible outside. By the source, Intel's can leave the screen to `intel_extreme`. For new AMD cards the screen code belongs with the core. app_server recognises a card by the driver's name; that has to become the vendor. Read only. An outside review found ten points; each was checked in the source and the design was corrected (its section 15). The largest: `intel_extreme` lets go of the card when app_server stops, and air/OS's floating point in the kernel is not safe on R5. A second review found nine more, five of them in this design: the GPU copy must ask for the graphics generation, and `intel_extreme` never clears the `GU_MISC` interrupt it switches on from Gen 11 (read, not seen; to be repaired apart). Section 16 is the plan for updates: one a month, mostly by a script, from a repository of its own; starts on hardware and the merge stay with people.
+- **Decided (owner):** the proof starts on Linux 7.3 at once, and this way is the goal for every AMD and Intel card when the proof succeeds. A person or a program must not see that anything is translated. `AGENTS.md` and `docs/GPU-ARCHITECTURE.md` have a temporary exception for the proof, with its limits; it ends with the owner's choice after step L4. By name, FreeBSD and OpenBSD miss three of the 30 functions that 7.3's drivers call from Linux's GPL fence files (section 17).
+- **Designed:** `docs/design/GPU-NVIDIA.md` (#4596). NVIDIA's own open kernel driver, without its Linux part, inside an R5 driver, for Turing and later. By a script, no GPL text in the three folders R5 would build. The version is 570.144, because `linux-firmware` has the firmware for it. The owner decided that the firmware is not in the image: R5 fetches it after a yes. Open: Rust for the Mesa build, and a computer to test on. Nothing built.
+- **Third review:** seven findings. `docs/design/GPU-NVIDIA.md` was read for the first time: R5's interface needs four additions for Mesa's NVK, not one field, and NVK needs small Haiku patches as RADV and ANV do. The separate kernel stack that NVIDIA's code mentions is not used by its open driver, so step N1 measures R5's own stack. Step L1 is 3 to 5 sessions. Source read only; nothing built.
+- **Studied:** `docs/design/GPU-GFX8.md`, whether the native GFX8 driver of RenkuOS (MIT, author Ian, `idumych`; pull requests 739 to 749, 1542 and 2308) fits behind R5's GPU core. It does, for one chip (`1002:98e4`). R5's DRM library refuses the registers RADV reads on that family, and the AMD backend describes GC 9.3 only. No code taken. It waits: the owner has no such computer to test on.
+- **Later on 28 Dec:** the design says how native the driver has to be (the layer is Haiku code without GPL files), and describes a trial with air/OS's published live image on the Intel test computer. R5 ships nothing of it. Run once by the owner, under ten minutes: picture, `i915_drm` loaded, GLTeapot at 60 frames per second (its own limit), clean power off. No log, and no long run.
+- **Step L1 begun:** `scripts/linux-core.py` lists which files of Linux 7.3.11 the Intel core needs and refuses a file that is not under a free licence, also by what the compiler read. Six GPL source files need a replacement, and each has a free one. The screen code of `i915` is left out first and comes along in a later step (L4b), for external screens. Lists: `docs/design/gpu-linux-core/`; licence report: `docs/LICENSING.md`. Tested: its selftest, and a run on the Linux source. Nothing is compiled.
+- **The base of the layer:** `distro/graphics/linux-layer/` and `distro/third_party/linux-layer/` have small headers, locks, waiting, threads, timers, work queues, RCU and fences, for AMD and Intel alike, without a GPL file. From air/OS (MIT) and FreeBSD (BSD-2-Clause), with R5's own headers. Two faults of air/OS are repaired: waiting for readers could last for ever, and a lock read the stack of another thread. Tested on a PC with `scripts/test-linux-layer.sh`, also 20 seconds with 16 threads; with air/OS's way put back, both faults show. **Mistake:** the first form of the test stopped threads before they began and so tested less than it said; it waits for them now. Not built for Haiku, not in an image, and no driver uses it.
+- **The memory of the layer:** small memory, caches, pages, mappings, scatter lists, ordered trees and the tables behind xarray and IDR. R5's own code, except the scatter lists (FreeBSD, BSD-2-Clause). Unlike air/OS's, neighbouring pages are neighbours, and a driver is asked to give memory back when it runs short. An array of fences now passes on an error, and a fence that goes away unsignalled wakes who waits. Tested on a PC with `scripts/test-linux-layer.sh`, against plain arrays and with eight faults put in on purpose: seven were found, the eighth only makes a search slower. Linux 7.3's own `drm_mm.c` runs on it unchanged. **Mistake:** the first test of giving memory back did not notice a driver that asked itself; it does now. Not built for Haiku, not in an image, and no driver uses it.
+- **The part that reaches a card:** devices, PCI, registers, addresses of memory for the card and interrupts. Devices and PCI are from air/OS (MIT); the rest is R5's own code. The addresses go through Haiku's DMA module, so the layer is ready for an IOMMU that translates. Repaired in air/OS's files: a wait for an interrupt could end before that interrupt was handled, a group of a device's things took later ones with it, and the state of a card was not kept over a reset. Tested on a PC with `scripts/test-linux-layer.sh` on a made-up card, with and without an IOMMU; sixteen faults put in on purpose were all found. No real card was used. Only interrupts that a card sends as a message (MSI) work. Not built for Haiku, not in an image, and no driver uses it.
+- **Files and sharing in the layer:** a program's memory, files and their pages, firmware (R5's own code), and sharing a buffer or a fence (FreeBSD, BSD-2-Clause, changed). No program gets a file: it gets a token, and the drivers' own code for sharing stays as it is. Linux's own `dma-resv.c` (MIT, not in this repository) runs unchanged on the layer; it showed that our array of fences had an argument more than Linux 7.3 gives. Mistake found and repaired: some functions in FreeBSD's files stand almost word for word in Linux's, which is GPL, also in the fence files of the first part, already in this pull request. A script compared all of them; R5 wrote its own for mapping a buffer, waiting for fences, letting a chain go and walking a group. An array of fences could also be done without its error. Tested on a PC only. Of 26 faults put in on purpose, 22 were found at once, three after the test was made stricter, and one only shows now and then. Showing a buffer in a program's memory (`mmap`) is still to come.
+- **The layer on Haiku's kernel:** `lx_haiku_*()` in C++. Locks, waiting, threads, PCI and interrupts are from air/OS (MIT, commit `c3868fd`), with repairs; pages, mappings and addresses for a card are R5's own. An allocation says "no" where Haiku would wait, except for a moment when others take the pages in between; pages count as memory in use; mapped pages get the type of memory that was asked for, where air/OS uses the usual type without saying so; a copy between two kernel addresses is refused. Mistake found and repaired: the layer had an `add_timer()` and a `close_fd()`, and so has Haiku's kernel, which gives an add-on its own function (`elf_resolve_symbol()`), so our timers would have called Haiku's. The first version of the check for this compared the names wrongly and found nothing. New: `scripts/check-linux-layer-haiku.sh`, which compiles the layer with Haiku's compiler, links it against the kernel and looks for such names; it stopped at both faults put in on purpose. **Not run yet:** compiled and linked only, not in QEMU and not on a card.
+- **A test of the layer in R5's own kernel:** `scripts/check-linux-layer-haiku.sh -o <folder>` makes a driver with the tests of the PC and a program that starts them; `scripts/linux-layer-root.sh` runs both in QEMU, with QEMU's `edu` card as a real card on the bus. `scripts/qemu-stability-tests.py` can plant a driver, set the kernel's settings and add a device for it. Mistake found while writing it: a mapping with another type of memory left the kernel's own map of those pages as it was, so a page had two types; that is the fault `docs/KERNEL.md` warns for. The layer now uses the kernel's own call for it. Also checked against Haiku's coding guidelines. **Not run yet:** built only.
+- **Two independent reviews of the layer** found 41 points, some of them the same. The worst: one item of work could run on two threads at once, stopping an item that queues itself again could last for ever, a wait of more than 71 minutes ended at once, and small memory waited instead of asking the drivers to give some back. The part for work queues is R5's own now (`r5_work.c`), and so are the formats that only Linux writes (`r5_format.c`). Every point is repaired, except what the README lists as open: read/write locks that end at a signal, the bitmap formats, and the SHA-256 table for firmware, which comes with the core. **Mistake:** the first repair could lose a delayed item when its timer was started again at the moment somebody waited for it; the new test found that. Tested on a PC only, with `scripts/test-linux-layer.sh`, also 25 seconds with many threads. Eleven repairs were taken out again one by one, and the tests failed each time. **Second mistake:** the comparison with Linux's GPL files had missed the folders `kernel/`, `lib/` and `mm/`. Four pieces from air/OS and FreeBSD stood there almost word for word, already in this pull request; R5 wrote its own (`r5_wait.c`, the scatter lists, tasklets, one lock function). It compiles and links for R5's kernel; not run there.
+- **First run in R5's own kernel (QEMU, no IOMMU):** no panic, and one check failed: a reader in "tables with readers". The log does not say whether it saw something wrong or found nothing. The test was wrong in any case: on the table as it begins, one of the four readers never finds anything (0 in a million rounds), so it needed a processor while the writer was busy. The readers now look at random places, the writer goes on until each has found enough, and both numbers are printed. Two more tests counted on a thread starting in time; they wait for it now. Freeing a mapping of another type also wrote `no range known` in the log, because it asked for the usual type by name instead of for none. **Found while testing this:** a sleep could end at once although nobody woke the thread, when an earlier wake-up came too late for the wait it was meant for. That was in air/OS's code; a new test shows it every time without the repair. Tested on a PC, twelve runs at the same time; it compiles for R5's kernel and has not run there again.
+- **Passed in R5's own kernel (QEMU, 28 Dec 2026, commit `b6b7b12f66`):** twice, with every check. On the `pc` machine with a 32-bit `edu` card: 21,146,305 rounds in 20 seconds, and the four readers found 6,578, 17,174, 17,470 and 6,850 entries, none of them wrong. On `q35` with OVMF and an AMD IOMMU that translates the test's card (`iommu_translate linux_layer_test`): 20,180,169 rounds, nothing wrong. The line `no range known` is gone. Not run: Intel's IOMMU, and a real card.
+- **A buffer in a program's memory (`mmap`):** `r5_mmap.c` and `haiku/Mmap.cpp`, R5's own code. The driver puts pages there when the program touches them, while it holds the lock of the buffer, and takes them away in every program before it moves the buffer. The area is an ordinary one of the program: it can delete it, unmap a part, and share it with a child after a fork. When the driver goes, its areas go first. Four changes in the kernel go with it. `arch_vm_direct_map_set_pages()` gives loose pages a type of memory (`docs/KERNEL.md`). A page that a driver may take away at any time cannot be locked in its place any more, and its rights cannot be changed for a part of the area; no driver of today has such pages. A large read or write of a file that uses such memory goes through the file cache, where it would have failed. **Limits:** a lock between programs in such a buffer, uncached disk access to it and a debugger's look at it are refused, and a page that is not there gives `SIGSEGV`, not `SIGBUS`. Tested on a PC with `scripts/test-linux-layer.sh`: moves while three threads use the buffer, a fork, a hole in the middle, all types of memory. Ten faults were put in on purpose; the tests found eight, and the other two after the test was made stricter. The test for R5 also has files, locks and rights. **Not run yet:** the kernel's side and the changes in the kernel compile, but have not run.
+- **A review of the kernel side of that part** (29 Dec 2026) found five points, all repaired before it ran anywhere. **Mistakes:** `set_area_protection()` gave write-combined and uncached pages the usual type again, so a page could have two types. The pages now go, and come back with the new rights and their own type; the calls that set one type for an area refuse such an area. Closing the last mapping gave types back without the lock that a driver's move of the buffer holds. A program could get a writable view of a read-only buffer with `clone_area()`; the kernel refuses that for these buffers now, and the layer remembers the rights. A fault asked for memory while it held locks and could not be ended; it now fails at once, lets go of the locks and tries again, and it ends when the thread is killed. The count of what still exists went down while code of the driver still ran; the kernel lowers it now, afterwards (`VMCache::SetLiveCount()`). Found with it: after `transfer_area()` a fork would have given the child an empty copy instead of the buffer. **Visible to programs:** a read or write of a file with a bad buffer and 64 KiB or more to go now makes a second pass through the file cache before it fails, and can return the part that did work. New tests: the type of every page after its rights changed, 300 mappings that end while the buffer moves, a writable clone that must be refused, and in R5 a look at the type of every page that is freed. The tests pass on a PC, where a stand-in plays the kernel; the kernel's own part compiles and has not run yet.
+- **A second review** (29 Dec 2026) found two faults in those repairs. **Mistakes:** when the kernel's heap had nothing at once while a program touched a buffer, the fault said `B_NO_MEMORY`, and after a second the out-of-memory killer could close the largest program although there was memory enough. The layer now lets go of all locks, waits a moment and lets the program touch the page again. It ends when the thread is killed, and a copy by the kernel gives up after 10 seconds; only then it says `B_NO_MEMORY`. A driver that has no memory itself still says so. The table of a mapping was made before the driver had checked the size, so a program that asked for 1 TiB made the kernel try 2 GiB; it is made afterwards now. Found with it: a driver that asked for a page while few were free, as during a large file copy, got none, and in a fault that had the same result. The layer now waits up to two seconds for the page daemon, unless the driver said that it cannot wait. New tests for all three. They pass on a PC, and the kernel's side links; it has not run yet, and the end after 10 seconds has no test.
+- **First run of that part in R5** (29 Dec 2026, by the lead, QEMU, commit 572ef1198f, so without the repairs of the second review): passed on pc without an IOMMU and on q35 with an AMD IOMMU that translates. Free memory was 35 and 54 MiB lower afterwards, and 15 MiB higher in the run before this part existed. **The cause is not known yet.** Reading the paths that give memory back showed no leak: the test counts its blocks, pages and mappings, and waits until every buffer is gone. To find out, the test now runs its parts in three rounds in one boot, and logs free, cached and needed memory after each part, before the start and after the program is gone. On a PC the layer keeps nothing more after the second round than after the first.
+- **Three rounds of that test in R5** (29 Dec 2026, by the lead, QEMU, commit ba888419ef on the kernel of 572ef1198f): passed on pc without an IOMMU and on q35 with an AMD IOMMU that translates, with the repairs of the second review. Round 1 cost about 60 MiB, 23 MiB of it file cache; rounds 2 and 3 cost 3 to 4 MiB each. The 252 semaphores and 36 threads more, and those 23 MiB, all came in one part of round 1, and the log of both machines shows Tracker, Deskbar and the first-login script starting in that same part. So they most likely belong to the desktop and not to the layer; the next run has to confirm it. **Mistakes in the measuring:** the test waited for a Deskbar, which was there before the desktop was ready, and "needed" was always 0. The heap also keeps empty blocks and gives them back slowly, so a round could look like a leak. The test now waits until no program starts any more, and lists each program's threads and semaphores before, between and after. It then runs every part again on its own in three equal stretches, and has the heap give back what it can before each number. `scripts/linux-layer-memory.py` shows which part grows every time. On a PC no part leaves blocks or pages behind; the fence groups seemed to, until the test waited for work that they do afterwards. **Not run in R5 yet,** so whether the 3 to 4 MiB is a leak is still open.
+- **A third review** (29 Dec 2026) of 572ef1198f to ba888419ef found nothing that is not given back, and three faults. **Mistakes:** the refusal of the kernel's heap still reached a driver that gives its pages their type itself, as TTM does while a program touches a buffer (`ttm_bo_vm.c`, `ttm_pool.c`), and the program would have crashed. `set_pages_array_wc()` and `set_pages_array_uc()` now try again for about two seconds, but not for who gives memory back or is being killed. `get_pid_task()` gave a task without a reference, so the caller's `put_task_struct()` could free one in use; `pid_task()` and `get_pid_task()` are two functions now. Found with it: both named the calling program whatever was asked, so a hang could get the wrong program's name; for another program they now say that it is gone. The wait for free pages went on for up to two seconds after a kill; it stops now, and a fault that failed for that reason no longer asks the kernel for memory. Written down: the kernel's table of pages with a special type does not shrink (12 MiB after 1 GiB at once), and the shell has to tell the layer when a program ends (`docs/design/GPU-LINUX-CORE.md`, section 7). New tests for the three faults. They pass on a PC and the kernel's side links; the end of the wait for pages can only be tested in R5, and that has not run yet.
+- **All of it in R5 again** (29 Dec 2026, by the lead, QEMU, commit 8c090ba3b9): passed on pc without an IOMMU and on q35 with an AMD IOMMU that translates, now with Linux's own `dma-buf.c`, `dma-resv.c` and `drm_mm.c`. The kernel's heap and the stacks do not grow from round to round. Only the part with buffers in a program's memory lowers "free" each time, by about 3 MiB. **What it probably is, not measured yet:** page tables. Haiku gives every new area an address of its own, far from the last, a page table covers 2 MB of addresses, and `X86VMTranslationMap64Bit::Unmap()` does not free one; the kernel does that when the program ends. That part makes some 650 areas a run, so about 2.6 MiB. `linux_layer_buffers` is a short run that measures it: with areas of the program alone, without the layer, then with the layer in one program and in ten programs, with "free" after each has gone. The repeat of all parts takes 17 minutes and is now behind `linux_layer_repeat`.
+- **R5's own `drm_device.h` and `drm_managed.c`** (29 Dec 2026): the description of a graphics card that DRM and its drivers share, and what goes away together with it. Linux's first has no free licence and its second is GPL-2.0, so nobody opened them for this; the fields come from what the MIT files use. One header serves `i915` and `amdgpu`, with and without the screen. Linux's own `drm_vma_manager.c`, which says which program may show a buffer, runs on the layer unchanged and is tested. The tests now take Linux's real headers from the checked list (`linux-core.py headers`), and refuse one that is not free. **Mistake:** until now the check of licences skipped everything in the folder of Linux's source. Limits: the other shared files and `i915` do not build yet, because ordinary kernel names are still missing. The new tests pass on a PC, and eight planted faults were all found. The driver for R5 builds and links; it has not run there yet.
+- **The many small names** (29 Dec 2026): of the 1,114 kernel names that `i915` and the shared files call, 300 had no place in the layer; at most 137 are left. New are bits and maps of bits, fields of a register, text and numbers, sorting and lists that are read without the lock, variables that end by themselves, limits on messages, and the numbers of calls. All 22 shared files of Linux 7.3 (DRM and TTM) now compile on the layer; they are not linked or run yet, except for the three that are tested. `capable()` asks Haiku whether the calling program is root. What Linux has only to find faults (debugfs, reference tracking) is empty, and nothing of it is visible. Limits: `i915` itself does not build yet. What is left are mostly the options of its build, power and processor questions, and the parts of Intel's cards that are devices of their own. The tests pass on a PC and found all twelve planted faults; the driver for R5 builds and links, and has not run there yet.
+- **Two results from R5** (29 Dec 2026, by the lead, QEMU, commit 1c04e750a0 on the kernel of 572ef1198f). First: R5's own `drm_device.h` and `r5_drm_managed.c`, and Linux's own `drm_vma_manager.c`, passed three rounds in R5's kernel, on pc without an IOMMU and on q35 with an AMD IOMMU that translates. Second: the 3 MiB that buffers in a program's memory cost each time are page tables, not memory of the layer. The short run on pc made 20,000 areas a step without the layer. At one address they cost 12 KiB, each 2 MiB further 80,160 KiB, which is 4 KiB an area, and at random addresses 67,028 KiB. 147,528 KiB came back when the program was gone. Ten rounds of buffers in one program gave 29,252 KiB back at its end; after each of ten programs one after the other, "free" stayed between 3,685,396 and 3,685,468 KiB. The heap went from 62,660 to 63,076 KiB over the whole run. One program can let its page tables grow this way for as long as it runs; that is in Haiku's kernel and is [#6393](https://github.com/r5-operating-system/r5os/issues/6393). **Limits:** QEMU only; no real card and no Intel IOMMU.
+- **"There is no screen", and the rest of the names** (29 Dec 2026): two files answer for the screen code that is not built, one for every DRM driver and one for `i915`. Nothing in them can write a register. Linux 7.3's own DRM core now runs on the layer on a PC: a made-up card comes, programs open it, make and share buffers and fences, and the card goes while they use it. TTM builds and links, and is not tested. The layer also knows the processor, and what is not there. By hand, with a PC's compiler, 158 files of `i915`, the 25 shared files and the layer linked into one piece, with only functions of Haiku open; **nothing of `i915` has run**. The list of files missed three (`buddy.c`, `ttm_module.c`, `ttm_sys_manager.c`), because the script only knew exported names. Repaired. **A mistake:** the session that writes the layer opened 70 lines of Linux's `i915_trace.h` and two lines of its three `Kconfig` files, all GPL. Nothing was taken from them, and somebody else writes the replacement of `i915_trace.h`. **Tested:** on a PC, with checks for memory and races; 13 of 14 planted faults were found. The fourteenth leaves out a check of `pci_iomap_range()` that the next function makes too. Builds and links for R5; has not run there yet.
+- **`i915` builds from this repository, and TTM is tested** (29 Dec 2026): `check-linux-layer-haiku.sh` compiles the 158 files of `i915` with Haiku's compiler and links them against Haiku's kernel; **nothing of `i915` has run**. The session that leads this work wrote the replacement of the GPL header `i915_trace.h`, from the calls in the MIT files. TTM, which decides where a card's buffers are, runs on the layer on a PC: buffers move, make room, go to files and come back, while programs use them. **Found and repaired:** the layer did not say that it is for x86. Linux's files built, but left out what only that processor needs: memory of another type was not kept for later, and caches would not have been emptied. The last bit of the number 0, which TTM asks for, had no fixed answer. Haiku's kernel and `i915` both have a `cancel_timer()`. And the test script only printed a mistake in arithmetic; now it fails. **Tested:** on a PC, with checks for memory and races, two rounds of every part, and planted faults. Builds and links for R5; these tests have not run there yet.
+- **A review, and the first run of a driver on Linux's DRM in R5** (29 Dec 2026): it failed there without an IOMMU, because of the test. The part in which two programs share a buffer ran in a thread of the kernel, which has no program's memory; the stand-in for Haiku on a PC hid that. It now runs in a second program with memory and numbers of its own, and the stand-in refuses such a thread. With an IOMMU R5 did not reach its desktop (#5986), so there is no result; the script now says FAIL then and runs no tests. An independent review found six points, all repaired. The one that mattered: rounding 0 to the nearest (`DIV_ROUND_CLOSEST`) gave 1431655765 for a number without a sign, which `i915` uses for its clock speeds. The layer now asks Haiku's kernel for the processor, its clock, random numbers, `bsearch()` and clearing a program's memory, instead of doing it itself. **Tested:** on a PC, with checks for memory and races, and five faults put in on purpose were all found. Builds and links for R5; not run there yet.
+- **The shell** (29 Dec 2026): `distro/graphics/gpu-shell/` answers R5's GPU calls on top of a core that is not R5's own: contexts, buffers and their addresses, jobs, waiting, sync objects, the fence page, sharing with app_server, sensors. It asks the core through `r5_core.h`, which names nothing of Linux. `scripts/test-r5-shell.cpp` gives the same random calls to R5's own core and to the shell: 40 series of 48,000 steps give the same answers. The README lists where the two differ on purpose. In a second test six programs with real threads use a card made with the layer, about half of them end in the middle of their work, and nothing of them is left. **Mistakes found by these tests or while reading for them, repaired:** a buffer kept a pointer to the program that made it after that had closed; an object of a closed file could still be signalled by another file's job; a job for a ring that had stopped still went to the core; the program was not told on its fence page that its last job was done, when that came by another file's job; a program could lose its file because the ring was full for 100 ms, although the card worked; the fence page did not show a new job that had waited for a place; and when two jobs ended while the shell looked for them, the later one could be reported first, so that the next chain of the program ran out of order and its result was wrong. That last one showed only with several copies of the test at once. **A limit found, not repaired:** jobs that wait in the queue take the places of their ring, so one program can keep ring 1 from all others for 15 seconds. R5's own core has the same rule; the test with threads keeps away from it. **Planted faults:** of 61 in the shell the first test finds 60, some only after it got special cases; the last one changes nothing that can be seen. Of 14 more, for the test with threads, one of the two tests finds 13, and the last one changes nothing either. `scripts/check-pr-policy.py` has a new check, `layer-inside`. The shell compiles with Haiku's compiler and links against the kernel. **It has not run in R5,** no real core is under it yet, and the list of buffers with a job is left out because it changes `r5_gpu.h`.
+- **AMD's core on the same layer** (29 Dec 2026): `amdgpu` of Linux 7.3.11, without its screen code, compiles with Haiku's compiler and links against Haiku's kernel, 370 files with 4.7 MB of code, no GPL file among the 1,428 that the compiler read. Of these, 363 are Linux's own files of `amdgpu`. `scripts/linux-core.py` knows two drivers now, and the list is `docs/design/gpu-linux-core/amdgpu-7.3.11.tsv`. New in the layer, all R5's own: a row of bytes between threads, the slow bus on a card, tables of the firmware through Haiku's ACPI module, addresses in a row for TTM (Linux's file for that is GPL), and "there is no screen" for `amdgpu`. `docs/design/gpu-linux-core/README.md` says what is left out and what is missing: among others, nobody tells the core about wall power, and a card that is much too hot only gives a line in the log. A comparison by script with 20,496 files of Linux showed one loop in our new code that was too much like Linux's (`rb_add_cached()`); it is written again. **Tested:** on a PC, with checks for memory and races; of 47 faults put in on purpose the tests find 44, seven of them only after we made the tests stricter. **Nothing of `amdgpu` has run,** on a card or in R5, and the kernel did not change. The display choice for AMD is still open.
+- **The run in R5, and a second review** (29 Dec 2026): the tests of commit `79e845d308`, with the driver on Linux's DRM and the one on TTM, passed in R5 in QEMU, three rounds each, once without an IOMMU and once with an AMD IOMMU that translates. What the layer holds is the same after every round. An independent review found no crash, leak or fault with locks in the layer, and three weak places in its tests, all repaired. `scripts/check-linux-layer-haiku.sh` checked the licences only of what the cores read; now also of the layer, "there is no screen" and the tests. A signal that ended the second program at the wrong moment looked like a test that had passed. And the tests of TTM went on after a failure with a pointer that was not there, which in R5 stops the computer instead of writing FAIL. **Tested:** a GPL header planted in the layer, in "there is no screen" and in a test stops the build each time. On a PC 53 calls that were made to fail each gave a line FAIL and no crash. The repair for the signal compiles; it has not been tried with a signal. The new tests and the shell have not run in R5.
+- **A review of the shell** (29 Dec 2026): six faults, none of them seen happening. Four are in R5's own core as well; that repair is its own change (#6396, #6397). In the shell only: a job that hung after its context was destroyed took the file, and with it the next context, or left a file that could make no context any more until it was closed. And a program could open the card again while the core was still forgetting it; a failed open, and a child that uses a file of its parent, were not counted. That mattered for no core yet. `team_gone()` in `r5_core.h` now promises that the program has nothing and cannot come back before it returns. The rule who is app_server is in one place for both cores, `r5_share.h`. The README names the calls that answer differently and was wrong about one: a lost file does not always say so in `SYNCOBJ_WAIT_LIST`. **Tested:** on a PC. The comparison of the two cores has a case for each repair and gives equal answers. It has more random rounds now, and those found one fault more, in both cores: the number on the fence page stayed behind when a job ended in the queue. Our test had allowed that difference. The earlier state of this branch also failed in 15 of 301 random rounds. The cases we looked at were faults of the test: it stopped the ring or moved the clock at a moment when the two cores may differ, as the README says. With those repaired, 1,500 of 1,500 random rounds pass. Of 30 faults planted in the new code and in the old places it touches, 29 give a failure; without the last one a page is only given back a little later. The race between closing and opening shows in the test with threads, after we repaired that test: at first it looked at the wrong program and saw nothing. The shell has not run in R5.
+- **The repaired tests in R5** (29 Dec 2026): the tests of the layer, built from commit `1e804c5176`, passed in R5 in QEMU, on the image of `572ef1198f`: a pc without an IOMMU and a q35 with an AMD IOMMU that translates, three rounds each. The new parts for AMD's core ran too ("names for amdgpu"). What the layer holds was the same after every round, and no reader saw a wrong value. The kernel's heap after rounds 1, 2 and 3 was 72,384, 73,372 and 73,464 KiB on the pc, and 49,112, 52,524 and 49,704 KiB on the q35. **Not covered:** a signal that ends the second program, and the shell.
+- **Intel's driver under the shell** (29 Dec 2026): Linux 7.3's `i915`, with its files unchanged, starts under R5's shell on a PC, on a made-up card with graphics version 9 (`scripts/linux-layer-test/intel_card.c`). `scripts/test-linux-i915.sh` runs it, once with a check of the memory and once with a check for threads that get in each other's way. Opening, buffers and their addresses, jobs and their fences, a job that hangs, and closing while a job runs all go through `i915`'s own code. **What `i915` cannot do is refused at once:** a part of a buffer, a second address for one buffer, and more than one piece of commands in a job get `B_NOT_SUPPORTED` in the call that asks for it, and the file still works. `r5_core.h` has two facts for that, `whole_buffers` and `max_ibs`. A job that hangs ends after 10 seconds, or after 3 when it lets no other job go first. **Known fault:** `i915` also counts the time that a job waits for the engine, so a job behind more than 10 seconds of other work is ended too, and its program is told that it was its own fault. Running it showed faults of the layer that our tests had missed: `kfree()` of an object of a cache, a bit that got lost when two threads set bits in one word, a folder in `/sys` that was missing so that `i915` gave its own object back twice, and timers that were read without their lock and without a mark. **Three more came out when many copies of the test ran at once.** What an interrupt handler asks for could begin before the handler was done, and the next event was lost then (seen in 2 of about 630 starts). A tasklet that was asked for while it was off never ran again after a reset, so closing the card waited for ever. And memory could be freed while the code that had just marked a fence was still using it: on Linux the holder of a spinlock, an interrupt handler, a tasklet and a timer count as RCU readers, and here they did not. One cause was in the made-up card itself: its copy engine never sent an interrupt. **Not tested:** R5's kernel, a real card, graphics versions 11 and 12, power, speed, and one card together with `intel_extreme`. It is not in an image, and R5's own Intel driver has not changed.
+- **A review of the layer** (29 Dec 2026): fifteen faults, all read in the code; nobody has seen them happen. The layer: the event of an interrupt went away while another thread could still use it; `flush_delayed_work()` took work out of the queue that somebody else waited for; tables asked for memory with their lock, which a driver that gives memory back may need; pages waited for memory where the caller may not wait; registers that do not begin at a page stayed mapped; the pages of a scatter list ended with a crash after an IOMMU had joined entries; `FIELD_FIT()` accepted a number that is too large; `wait_event_interruptible_locked()` looked at its condition without the lock; `msleep_interruptible()` did not end at a signal; and a few small ones. 79 names that nobody used and that did nothing are gone. The shell and R5's own core: `VA_CLEAR` of a part of an area without contents did not give that part back (#6397). The new test found one more itself, a list link that was written in two steps. **Tested:** on a PC, 29 faults were put into the layer on purpose, and the tests find them all. Of 32 in the connection with `i915` they find 30; the other two change nothing on the made-up card. Several of the tests were made stricter for that. After the last repairs, twelve copies of the test with programs ran at once, three rounds each, without a fault. The layer, the shell, `i915` and `amdgpu` compile and link with Haiku's compiler. The changed layer has not run in R5.
+- **The test tools, and all cards in the plan** (29 Dec 2026): a review of the tests found seven faults, all repaired; none was in code that R5 runs. **Mistake:** the first repair of the licence check was too strict. It refused `lx/atomic.h`, which has Haiku's line "Distributed under the terms of the MIT License.", and the build of the tests stopped there. The check now takes that line in the opening comment and nothing looser. **Planned (owner):** the goal is every AMD and Intel card, old and new. The design has two more steps, L6 for Intel with Linux's `xe` (#6398) and L7 for AMD with `radeon` (#6400), and a table of all families with what is missing for each. Both steps begin with finding out what is needed; nothing of them is built. **Tested on a PC:** the tests of the layer, of `i915` with its made-up card, and of the shell. Nothing ran in R5.
+- **The largest files split** (29 Dec 2026): R5's own files in the layer and the shell that were about more than one subject are now a file per subject; the tables in both README files name them. Code was only moved. By a comparison of all lines before and after, what differs is the head of each new file and the names that two files now share, which are in private headers. What the compiler gets from `r5_linux.h` is the same as before. Whole on purpose, because each is about one thing: `r5_xarray.c`, `r5_work.c`, `r5_file.c`, `haiku/Mmap.cpp`, `Sync.cpp`, `Card.cpp`, `Buffers.cpp`, `r5_i915.c`, `r5_i915_no_screen.c`, `r5_linux.h` and `r5_memory.h`, all between 500 and 750 lines. **Tested on a PC:** the same tests as above.
+- **The driver that loads Intel's core** (29 Dec 2026): `distro/graphics/gpu-driver/` builds the kernel add-on `intel_gpu`. It takes the drawing side of the card from `intel_extreme`, which keeps the screen and the interrupt (#6399), starts `i915` on the layer, and gives programs the same nodes as R5's own drawing side. Off, until the settings of `intel_extreme` say `gpu_maker_core true`. The messages of Linux's code come out only with `gpu_debug true`. While it runs the computer refuses to sleep. With it: a thread that is new to the layer when there is no memory gets `B_NO_MEMORY` instead of stopping the computer, and a card that cannot be used is refused by its number, before `i915` touches it. **Tested on a PC,** on the made-up card: `i915` under the shell, both refusals, and closing a file while there is no memory. The add-on itself is only compiled and linked against Haiku's kernel. **It has not run in R5's kernel or on a card.** What waits until after that is in #6402.
+- **A driver that could not be loaded:** the first `intel_gpu` was linked against a kernel without `arch_vm_direct_map_set_pages()`, which `KERNEL_NEW` allows. R5 refused it ("wrong type"). `check-linux-layer-haiku.sh` no longer makes a driver or the tests for R5 that way. Linked against the kernel of this branch it loads in QEMU, finds no Intel card and says so, and the desktop comes up.
+- **Intel's core draws the desktop on a real card** (29 Dec 2026): `intel_gpu` with `gpu_maker_core true` on the Intel test computer (Comet Lake, 8086:9b41), one start of about five and a half minutes, at the first try, with a normal shutdown. `i915` was up 5 ms after it got the card. The compositor and Skia ran on ANV, VulkanTeapot showed 1,399 frames a second in its title, and Zink started twice. The log has no hang, reset or panic. **Found, not repaired yet:** the driver does not pass on its limits for buffers, so the shell keeps those of AMD: 64 MB for one buffer, 512 buffers for one program and 1,024 in all. R5's own Intel driver has a quarter of the memory, 4,096 and 8,192. Six buffers were refused as too large or empty. They fit the block of 128,593,920 bytes that Skia asks for first (W51, boot i7); the log does not name the size. Drawing went on. The limit of 512 was not reached in this start, but R5's own driver did reach it once within two minutes, and then drawing failed. **Slow first pipelines:** the warm-up took 22.4 s and the slowest pipeline 18.2 s, all of it processor time and 19% of that in the kernel. R5's own driver took 28.6 s, and up to 10 s for one pipeline with 15 to 25% in the kernel. These may be different pipelines, so this does not say which driver is slower. **Not shown yet:** repair after a hang, app_server that starts again, the refusal to sleep, two programs kept apart, and the speed against R5's own driver.
+- **Decided (owner, 29 Dec 2026):** after that start R5 goes on this way, for AMD too. On new AMD cards AMD's own driver will run the screen as well, behind R5's `R5Display.h` (`docs/design/GPU-LINUX-CORE.md`, section 6). The AMD computer that works today keeps `radeon_hd` as the default.
+
+## 2026-12-29 - Tracker: design for a tidier window
+
+- **What changed:** design only, no code. `docs/design/tracker-window-mockup/` has a page and pictures of the window today beside the new one: quiet headings, rows of 30 (18 and 24 as choices), the selection as a band, a Kind column, short dates, names cut at the end, a status line, and scroll bars that come only when needed. In R5, R5 Modern and Classic, light and dark, with glass and without a GPU. Its `README.md` has the owner's choices and the class each part is in.
+- **Mistake:** the first pictures showed names with their extension. Tracker hides it by default.
+- **Limits:** nothing is built or tested. Not found out yet: whether other programs count on the fixed place of Tracker's scroll bars.
+
+## 2026-12-29 - Intel graphics: the screen can share the card with another drawing driver
+
+- **Problem:** step L2b of `docs/design/GPU-LINUX-CORE.md` needs a second kernel driver on the Intel card. `intel_extreme` took the whole card when the screen opened and turned it off when it closed: a restart of app_server would have cleared the other driver's page table entries and its interrupt.
+- **What changed:** the aperture, the registers and the interrupt have one counter, raised by the open screen and by the new private module `drivers/bin/intel_extreme/share/v1`. The one interrupt handler passes the GT bits on to a hook, also from Gen 11 on. The master interrupt then stays off until the other driver calls `interrupt_done()`. With the card taken, the screen opens without the old ring. `docs/GRAPHICS.md`, "Sharing an Intel card", has the rules and the refusals.
+- **Also changed for the screen alone:** from Gen 11 on `GU_MISC` stays masked; Haiku switched on an event there that nothing cleared. So does pipe D on Gen 12. On Gen 8 and 9 the interrupts of the drawing engines are masked when the screen opens; one that the firmware left on would have come back without end. An interrupt that cannot be installed gives its MSI back. The blank semaphore is deleted at the last close, and the driver frees the PCI record of each card when it unloads. The clock gating is now set before the ring memory is reserved, not after.
+- **After review:** `acquire()` masks and clears the GT interrupts before the handler is on. A shared interrupt line is passed on while the master is held. `intel_gart` refuses a second aperture; a driver file replaced while the card was taken would have written over the page table. A module put away without `release()` loses its hook and keeps the card until a restart. The longest time the interrupt was held is logged. Two older Haiku faults: freeing aperture memory that begins in the reserved part also cleared the page table entries of what lies after it, and `find_cards()` lost a PCI record when memory ran out.
+- **Limits:** nothing uses the module yet. Ice Lake, Cherryview, and chips outside graphics versions 8 to 12.0 are refused. The module does not read `gpu false`; the driver that calls it must.
+- **Tested:** `scripts/test-intel-share.cpp` on a PC, with the driver's own sources on a model of the card: every order of six steps, several threads, a hook taken away while it runs, an `interrupt_done()` from a thread, early, twice or never, each refusal, a start that fails halfway. It also has what the firmware may leave on, a line without MSI that another device shares, and a module put away without `release()`. `scripts/test-intel-gart.cpp` runs `agp_gart` and `intel_gart` on a page table in memory. Faults put in on purpose, 36 in the first version and 27 for the review below, were all caught. An image with it starts in QEMU, which has no Intel card, so the changed code did not run there. Not run on an Intel card.
+
+## 2026-12-29 - Graphics: small faults in the GPU calls for fences and sync objects (#6396)
+
+**Problem.** A review of the shell of the GPU Driver Kit (#6374) found three faults that R5's own GPU core has too. The repair came to a fourth. A second review found the one of `VA_CLEAR`. All were read in the code; nobody has seen them happen.
+
+**What changed.**
+
+- `SYNCOBJ_FENCE` with GET answers 0, "signalled now", for a job that is done and that the retire thread has not taken off the list yet. It answered `B_BAD_VALUE`, which `r5_gpu.h` keeps for a point that nobody submitted, so exporting a sync file could fail now and then.
+- The fence page of a program stays while the program lives. Its entry and its pages went when its last file closed, and the old mapping stayed in the program, so a program that opened the card often used more memory each time. When the table (32 programs) is full, the entry of a program without an open file still goes.
+- A job has 16 places for sync objects instead of 8: 8 for those of its submit and 8 for those that join it later. A place whose object is gone is used again. Objects of other files never get the last four.
+- A job that fails in the queue after the last context of its file was destroyed no longer loses the file. Before, a new context on that file was lost for a job of the old one, and without a new context the file could not make one any more until it was closed. The number on the fence page up to which all jobs are done now counts a job that ended in the queue.
+- `CS_SUBMIT` can wait for a place for its job. When another thread destroys the context during that wait, the call now answers `B_BAD_VALUE`, also when a new context came in its place. The job went in the queue without a context, and if it failed there, the file could not be used again until it was closed.
+- After `exec()` the new program gets fence pages of its own, unless a file from before is still open. A child of the old program can still read the old pages. The number that tells one file on a page from the next (`generation`) now counts for all programs together, so an old file cannot pass for a new one when a program gets other pages.
+- The path of app_server is now compared in one place, `r5_share_app_server_path()` in `r5_share.h`. The rule is the same.
+- `VA_CLEAR` of a part of an area without contents (`VA_PRT`) gives that part back. The page tables were emptied, but the area stayed in the list as a whole, so a new `VA_MAP` there was refused as an overlap. Clearing the middle of an area needs one more of the 32 places in that list; without one the call answers `B_NO_MEMORY` and changes nothing. All programs share those 32 places, so a `VA_CLEAR` that always worked can now be refused when they are full.
+
+**Limits.** The GPU interface did not change. After a reset of the GPU every file with a context is still lost, also when the job was of an older context. In a file with two contexts the GPU core does not know which one a job belongs to, so a job that fails in the queue still loses that file while the other context is there.
+
+**Tested.** On a PC only: `scripts/test-r5-rings.cpp`, `test-r5-sched.cpp` and `test-r5-share.cpp` have a case for each, and the faults planted in the new code are all found: twelve at first, and ten for what a second review of this change found. The case for `VA_CLEAR` fails with the code of before. The core and the two drivers compile with R5's compiler. An image with the first three commits starts in QEMU, which has no such card, so this code did not run there. Not on a graphics card.
+
+## 2026-12-29 - Kernel: the processor's clock speed is known on more processors
+
+- **Problem:** the kernel can take the speed of the time stamp counter from an MSR (AMD families 0x17 and 0x19) or from CPUID leaf 0x15 (Intel) instead of measuring it. The first way did not set `gCPUClockSpeed` at all, the second only when leaf 0x16 exists, and then to the base frequency. `get_cpu_info()` and `get_cpu_topology_info()` then give 0 as the clock speed, and the deadline timer of the APIC is not used, or counts with the base frequency.
+- **What changed:** both ways in `arch_timer.cpp` set `gCPUClockSpeed` to the speed of the counter that they found.
+- **Found by** an independent review of the GPU Driver Kit (#6374), which reads the same variable.
+- **Tested:** the kernel compiles, and an image with it started in QEMU: desktop, network, the right clock speed. QEMU does not take these two ways, and the logs that we have of real computers show a measured speed, so the repair has not been seen at work.
+
+## 2026-12-29 - Tests: a start in QEMU that stands still says what it waits for (#5986)
+
+- **Problem:** on 29 Dec 2026 a guest stood still on the boot screen, the second time after 25 Dec (#5986). Both times nothing was recorded, so the cause is not known.
+- **What changed:** when no session comes up, `scripts/qemu-stability-tests.py` stops the kernel in the kernel debugger and writes the threads, and the stacks of app_server, launch_daemon, the registrar, Login and FirstBootPrompt, to `kdl-no-session.log`. `STAB_SESSION` sets how long it waits (400 s, as before). The debugger code comes from `scripts/bfs-phase0-test.py` and is now in `scripts/r5_kdl.py`, for both.
+- **Limits:** this does not repair the hang. `scripts/writan-hostile-qemu.py` keeps its own shorter version.
+- **Tested:** QEMU, pc machine, with `STAB_SESSION=9`, so that the limit came during a normal start: the log has 20 threads with their stacks and function names. `scripts/bfs-phase0-test.py` was only compiled.
+
+## 2026-12-28 - Libraries: a file can be saved on a disk without attributes (#6390)
+
+**Problem.** Writan could not save a document on a USB stick with FAT: "General system error", and no file.
+
+**Cause.** `r5_admin_replace_file()` in libr5admin sets the file type (`BEOS:TYPE`) on the new file before it gets its name, and counted a failure as a failed save. FAT, exFAT, NTFS and ext2 have no call to write an attribute. It also returned the -1 of `fs_write_attr()` as the error. On NTFS the step before it fails too: that driver shows every file as 0666 and refuses to change a mode, so `r5_replace_file()` without a type could not save there either.
+
+**What changed.**
+
+- A type that cannot be stored no longer stops the save, here and in `r5_admin_replace_home_file()`.
+- A mode that cannot be stored no longer stops it when the file belongs to the caller and everyone may read it (0644, what `r5_replace_file()` uses). A private file, or one for a named owner, is still refused on such a disk.
+- Device Manager calls `r5_replace_file_typed()` again for an exported report; #6389 had worked around this.
+- What's new has a section, build 10126.
+
+**Limits.** On NTFS the saved file is readable and writable for everyone, as every file there.
+
+**Tested.** In QEMU, with the new library beside a build of 28 December. Before: Writan and Device Manager both failed on a FAT stick. After: Writan saved a document on FAT, saved it again over the first, and saved it on NTFS; the files unpack without errors and no temporary file stays behind. Device Manager exported to FAT and to the home folder, where the file has the type `text/plain`. Not tested: exFAT, ext2, a whole image with this change, and a real stick.
+
+## 2026-12-28 - Device Manager: the Properties window is whole again (#6387)
+
+**Problem.** Properties of a device with lines in the system log was cut off at the right. "Turn off driver" on the Driver tab, the scroll bars on Details and Events and the arrow of the Property menu fell outside the window. A review with the new interface skill found this and the points below.
+
+**Cause.** The text on Events does not wrap, and a `BTextView` without word wrap asks for the width of its longest line as its smallest width. The scroll view and the tab view pass that on, and a tab view gives all tabs one width. The explicit smallest size of the tab view then hid that from the window, so the tabs were wider than the window.
+
+**What changed.**
+
+- The scroll view on Events has a smallest size of its own. The tab view asks its tabs what they need before it gets its smallest size, so a long text in another language makes the window wider instead of cutting it off.
+- Properties and Turned-off drivers can be made wider. A lone line of text above the list kept them as narrow as that line; Turned-off drivers opened about 240 wide instead of 460.
+- The main window keeps a usable list at its smallest size. `SetSizeLimits()` did not last, because the window takes its limits from the views at every layout.
+- Return on the question about turning a driver off now answers Cancel. The main window goes on with its work while the question is open.
+- "No drivers are turned off." can no longer be selected.
+- The list has the focus when the main window or Turned-off drivers opens. Tab reaches the texts on General and Events.
+- Command+C copies from the view with the focus. It always took the value chosen on Details.
+- The list stays where it is when a device comes or goes.
+- A thread reads the driver file, its package and up to 2 MB of the log. The main window did that before Properties opened.
+- The icons follow the font size and the scale of the desktop, and the arrow on "Scan for hardware changes" follows the colors.
+- Command+Q in every window saves the place of the main window. Windows open inside the screen.
+- The settings and an exported report are written beside the old file first (`r5_replace_file()`).
+- Properties has "Close" instead of "OK", and About names the R5 Operating System Contributors.
+
+**Limits.** Toolbar buttons as in Sendan, right-aligned labels, the badges in the list and the message after turning a driver off are design questions and stay as they were. The devices are still read in the main window's thread.
+
+**Tested.** In QEMU on a build of this change, 1280 by 800, in English, themes R5 light and R5 Modern dark:
+
+- All four tabs of the network card, at the first size and wider.
+- Tab to Events, then select all and copy while a value was selected on Details: the log lines were on the clipboard.
+- The question answered with Return, then with Turn off. The driver was listed under Turned-off drivers and was turned on again there. The empty list could not be selected.
+- The smallest size of the main window. A long list, scrolled, kept its place after a scan and while a USB keyboard was plugged in and out.
+- From font size 12 to 14 with both windows open, and Properties opened with the main window in the lower right corner.
+- Command+Q in Properties: the next start had the same size and view.
+- Export of the full details to a USB stick with FAT and to the home folder, where the file has the type `text/plain`. An earlier build of this change failed on the stick, because it set the type before the file had its name and FAT has no attributes; an independent review found that.
+
+Not tested: other languages, another scale of the desktop, a restart with the driver off, a device tree that cannot be read, and a real computer.
+
+## 2026-12-28 - Input: a touchpad scrolls and taps without a settings file (#5266)
+
+**Problem.** Two fingers did not scroll on a laptop with an I2C touchpad (06cb:cd8c). Nothing was wrong with the touchpad: its log shows two fingers told and two used, twenty times, and input_server never began to scroll.
+
+**Cause.** `BMessage::FindBool()` and its kin first clear the value and then look for the field. `MouseDevice::_UpdateTouchpadSettings()` starts with the defaults and calls them for each field, as Haiku does. Somebody who never changed a touchpad setting has no file, so the message is empty (since #5194) and every setting became 0 or false: no scrolling, and a tap sensitivity of 0, which means no tapping. This holds for every touchpad, not only this one. Changing anything on the Touchpad page wrote a file with all fields, which hid it.
+
+**What changed.** Both readers of the settings now use `GetBool()`, `GetInt16()` and so on, with the default as the answer for a missing field: the mouse add-on of input_server, and the Touchpad page in Settings, which had the same fault for a file without all fields.
+
+**The log.** The i2c_hid driver logs a change in the number of fingers, at most 60 lines: how many the touchpad told about and how many it trusts to be fingers. input_server logs the first 40 gestures: a pinch, or how many steps were scrolled.
+
+**Tested.** In QEMU with a made-up touchpad, a small kernel driver that sends the same reports over and over: one finger moves, two fingers sweep, one finger taps. Before the fix (build of the stick) one finger moved the pointer and input_server logged no gesture. With the fix it logs `scrolled 11 steps` for each sweep, a long text in Terminal moves 33 lines, and a tap opens the Deskbar menu and brings a window to the front, all without a settings file. The Touchpad page was compiled and not opened. Not run on the laptop with the fix yet.
+
+## 2026-12-28 - Kernel: waiting for a file while its disk is forced off
+
+**Problem ([#6341](https://github.com/r5-operating-system/r5os/issues/6341)).** `select_fd()` releases the lock of the I/O context while it calls the select hook of the file. A forced unmount in that moment disconnects the descriptor and takes its list of waiting programs away. The new one was added to the list after that, and removing it later could use the hooks of the file after they were gone. Haiku has the same fault.
+
+**What changed.** After it has the lock again, `select_fd()` also looks whether the descriptor was disconnected. If so it does what it does for a file that was closed in between: it undoes the select and returns `B_FILE_ERROR`.
+
+**A file that programs share.** After a `fork()` or a `dup()` one descriptor is in more than one slot, and each slot has its own list of waiting programs. A forced unmount only did the first slot it found; the others were passed over because the descriptor was marked as disconnected by then. Those programs were never told. `disconnect_shared_fd()` now does every slot of every team, before the descriptor loses its hooks.
+
+**Closed once.** An independent review of this change found that a forced unmount could now be the last one that has such a descriptor, after every program closed it. `put_fd()` then called the close hook a second time. The open count now decides who closes: `put_fd()` claims it with a compare and swap, and `close_fd()` first gives up its open and only then uses the file. The flags are changed atomically, so `F_SETFL` in one team cannot erase that another team's unmount disconnected the descriptor.
+
+**Two more in the same code.** `fcntl(F_DUPFD)` took the lock of the I/O context after it had the descriptor. When another thread closed the file in between, the new slot had a closed file, and closing that called the hook again; it now looks again in the lock. `dup_foreign_fd()` gave its own reference to the new slot, so for a moment there were more opens than references; the slot now gets its own. A second independent review found four more, two of them in this change:
+
+- The search of a forced unmount went on from the slot where it stopped, after it had unlocked the table. A `dup2()` can move a file to a lower slot in that moment, and the unmount then waited until the program closed it. It now starts again at the first slot, and looks again each time it has waited.
+- `deselect_fd()` did nothing for a disconnected descriptor. An event queue then freed an entry that was still on the list of a second program that shares the file. It now always leaves the list. Haiku has this fault too.
+- A `put_fd()` that read the mode just before the unmount changed it did not close the descriptor, and nobody else did. The next search does that now.
+- `put_fd()` read its two counters one after the other, so a `dup()` in between could make it close too early. It now reads the first one again.
+
+**Tested.** The new test `shared_fd_unmount_test` in QEMU on test build 124, on small BFS disks that are unmounted by force. Three runs where programs wait for a file with `poll()` and `wait_for_objects()`, five where the unmount can be the last one that has the file, and twenty where programs copy, move and queue their files meanwhile. All 28 passed and the kernel log has no panic. The version before the second review also passed them, so the test does not show those four faults; they were found and checked by reading. The reviewer read the last version of the kernel code and found nothing new. Nobody has seen the crash of #6341. Not tested on real hardware.
+
+## 2026-12-28 - Appsolutely - the button stays whole while an app installs (#6379)
+
+**Problem.** While an app installed from the list with screenshots, the screenshots covered the left end of its button, which then read "nstalling…". The owner saw it on a real computer.
+
+**Cause.** The button's column was always 90 wide. The button is as wide as its label: "Get" and "Open" fit in 90, "Installing…" does not. The tables (a category, Installed, Updates, "Now also from R5" and the versions of an app) had a fixed width too.
+
+**What changed.**
+
+- `AppListView::ActionsWidth()` gives the width of that column for the rows, the titles above them and the room for the text. It is as wide as the widest label the button can have in the current language and font, "Waiting…", "Installing…", "Updating…" and "Removing…" included, and never less than the old fixed width. It is worked out once, before there are rows, so nothing moves when an install starts.
+- The four labels are in one place, `StoreCatalog::BusyText()`.
+- In Installed, the version in "Update to …" gets as much room as the Version column has. A longer one ends in "…" there too, where it could run over the date before.
+
+**Limits.** Some of the tables' button columns can be a little wider than before, and their name column narrower. Appsolutely has no translations in this repository yet, so it is in English in every language. The versions of an app do not show that an install runs; that is as it was.
+
+**Tested.** In QEMU on test build 122, theme R5, 1280 by 800, in English: installs from the search list and from a category, an update from Updates and one from Installed. The labels were whole and the screenshots stayed clear of the button, also with the smallest window. Not seen: "Waiting…" and "Removing…", the versions of an app, "Now also from R5", R5 Modern, and a real computer.
+
+## 2026-12-28 - Timers - setting the clock no longer hangs the system (#6351, #6364, #6365)
+
+**Problem ([#6351](https://github.com/r5-operating-system/r5os/issues/6351)).** When the clock was set while a timer with an absolute time on that clock was set or went off on another processor, the two could wait for each other for ever, with interrupts off. Haiku has the same fault.
+
+**Seen.** The new test `timer_clock_test` sets the clock all the time while four threads set such timers. On test image b117 the kernel stopped within half a minute: `acquire_spinlock(): Failed to acquire spinlock`, in `RealTimeUserTimer::TimeWarped()`.
+
+**What changed.** Setting the clock holds the list of these timers and then needs each timer. A timer that was set or went off had itself, and then needed the list. Now:
+
+- `TimeWarped()` does not wait for a timer that is in use. The list is given free, and the walk starts again; what was done already is left alone.
+- A timer that goes off no longer needs the list. It stays in it until it is set again, cancelled or deleted. This is needed as well, because `cancel_timer()` waits for whatever timer goes off on the other processor.
+
+- `Schedule()` takes the lock of the list before it reads the clock. A timer that was set at the moment that the clock changed could keep the old time. The review found that.
+
+**A second fault ([#6364](https://github.com/r5-operating-system/r5os/issues/6364)).** With that repair the same test stopped image b118 again, now in `PendingSignals::AddSignal()`. The signal of a timer could be in the queue twice, and then the list has no end. `TeamSignalEvent::DoDPC()` and `ThreadSignalEvent::DoDPC()` looked whether the signal was in the queue after they had given the lock free. A thread that had just taken it out was not ready with it yet, but it was marked as unused, and could be queued again. They look before the lock is free now. Haiku has this fault too.
+
+**A third fault ([#6365](https://github.com/r5-operating-system/r5os/issues/6365)).** Found by the review, by reading. A timer that repeats adds itself again while it goes off. When another processor cancelled it at that moment, `cancel_timer()` only waited and left it in the list. After that it was added to a second list, or freed. It is taken out of the list now, before and after the wait. Haiku has this fault too.
+
+**Tested.** `timer_clock_test` in QEMU with four processors, on test images. It stopped the kernel on b117 and, with only the first repair, on b118. With all repairs it passed four times on b119 and four times on b120, with about 950 to 1600 clock changes and 200000 to 260000 timers in each run. The third fault was only found by reading. Not tested on real hardware or with one processor.
+
+## 2026-12-28 - Apps - a window does not start above the screen (#6370)
+
+- **Problem:** StyledEdit opened its first window with the top of the tab above the edge of the screen. The place comes from Haiku (y 26), where the tab is lower. The tab of the theme R5 is 32 pixels high. GLTeapot (y 25) and FontDemo (y 30) did the same.
+- **What changed:** the three call `BWindow::MoveOnScreen()` before they show the window, as CharacterMap, ActivityMonitor and Terminal do. It asks for the size of the tab, so it is right in every theme. In StyledEdit this also counts for the place that a document remembers.
+- **Where:** `StyledEditWindow.cpp`, and copies of Haiku's `glteapot/TeapotApp.cpp` and `fontdemo/FontDemo.cpp`, in `distro/rest/src/apps`.
+- **Tested:** in QEMU on build 120, theme R5: the three windows start at y 32, with the whole tab on the screen. Not tested with another theme, or with a document that remembers its place.
+
+## 2026-12-28 - Haiku - the fixes of December, up to the 27th
+
+**What changed.** The `haiku/` tree goes from hrev60600 (`91410713bc3`) to Haiku's master of 27 December (`02bdb0f45ae`), 350 commits. Every fix that touches a file R5 keeps a copy of is ported into that copy by hand; without that it would never reach R5. That is 195 files in `distro/`. The list of what Haiku fixed is in #6325.
+
+- **File systems:** BFS checks that an inode is the one that was asked for, keeps a tree node while a folder is read, and can move more than one small attribute out of the way. packagefs removes all nodes of a package that failed to load. The FUSE server (SMB, sshfs) uses plain read/write locks and gives a file system its own open handle back.
+- **Kernel:** fixes in the page writer, the block cache, user timers, signals, the scheduler, file descriptors and forced unmounts.
+- **Drivers:** xHCI, UHCI, USB disks, NVMe, SCSI, HD Audio, ACPI and the network drivers.
+- **Network:** an interface or a tunnel is taken down in the right order, and socket calls check their addresses.
+- **Kits, servers and applications:** see the pull request.
+
+**Where R5 keeps its own code.** Wi-Fi (`openbsd_wlan`, `iaxwifi200`), I2C HID and the GPIO module: Haiku now has its own versions, and choosing between them needs hardware (#6328). Haiku's four GPIO drivers are not in the image. R5 also keeps its rights on `/dev`, its rwlock, its `O_APPEND` and disk check in BFS, and refusing `O_TRUNC` on a read-only FAT file. Files on a share do not go through the file cache, which Haiku turned on again: saving over a file would have left it empty.
+
+**Faults in Haiku's new code that R5 repairs.** Three reviews of the merge found them. Haiku still has them on 27 December.
+
+- **Threads:** a thread that was never resumed has a new state, which signals did not know. A program with such a thread could not exit, and `kill_thread()` did nothing. It counts as suspended again, also in what `get_thread_info()` tells.
+- **Event queues:** closing a queue freed its valid events twice, and an object that went away at the wrong moment led to a NULL pointer, or to a one-shot event that was removed twice.
+- **Swap:** a page that was moved or taken away while it was written led to a NULL pointer, and the size of the swap space went wrong. A failed reservation leaked memory.
+- **Page faults:** the last reference to a cache was given up before its page was looked up again.
+- **Memory that is split while it is swapped** (#6343, #6347): `munmap()` of a piece in the middle moves the pages behind it to a new cache. The page writer told the old cache when it was done, so a program could wait for ever, and nothing kept the new cache while the disk still used the page. The new cache now stays until the write is over, and the page writer goes to the cache where the page is (`VMMovedPage`). Pages that are being read back are waited for before the split. Without that, a program could get a segmentation fault on memory that it has.
+- **runtime_loader:** a loop over the symbol table did not end when all buckets were empty.
+- **Timers:** `alarm(0)` said that a second was left after the alarm had gone off.
+- **First start:** when one package failed, the start counted as complete and the package was not tried again. The other packages are done now, and the next start tries it again.
+- **`BBufferIO::SetSize()`** could write past the end of the buffer, **`BNetBuffer::AppendMessage()`** always failed, **`BMimeType::SetTo()`** kept an old error, and **`BFont::GetStringWidths()`** used a value that was never set when the link to the app_server was broken.
+- **E-mail settings** had a German label in every language, and **PowerStatus** showed the current rate in mWh instead of mW.
+
+Haiku lets only uid 0 change the scheduler mode. R5 does not take that, because nobody at the desktop has uid 0 and ProcessController offers it.
+
+**Compatibility.** Haiku removed the copy constructors of `BSocket`, `BDatagramSocket`, `BSecureSocket` and `BProxySecureSocket`, and R5 follows. A program that copies such an object no longer compiles, and an old binary that does it does not start. Keep a pointer to the socket instead. Nothing in the image was found to use them.
+
+**Mistakes on the way.** The automatic merge gave no conflict in several files and was still wrong: a block marked as read twice, a cache made twice, clean-up code that could never run, a UHCI call done twice. They were found by reading the whole difference.
+
+**Tested.** GitHub compiles it, and the BFS, ext2, FAT and NTFS host tests pass. `scripts/test-kits-merge.sh` tests `BBufferIO`, `BNetBuffer` and `BMimeType`. `scripts/haiku-merge-guest.sh` tests the threads, event queues, timers and splitting of swapped memory in QEMU.
+
+In QEMU, on build 117 (`main` with this and #6332), two processors, no GPU:
+
+- `scripts/haiku-merge-guest.sh`: the threads, event queues and timers pass. In the swap part all 13621 pieces were cut out of memory that was being swapped, with 0 failures. Build 115, without these changes, passes the swap part too. So it does not show #6343 or #6347; those faults and their repair were only read in the code.
+- 6000 files made, half of them deleted and 1000 renamed, an attribute of 300 KB, `mimeset` on three file types, and `checkfs -c` on the running boot volume without errors.
+- A USB mouse and keyboard plugged in and out, HTTP and ping over virtio-net, NVMe with injected errors, and a disk that was forced off while programs waited for it.
+
+The swap part of the test first seemed to hang. That was the test: it counted the cached pages as free twice and asked for all memory and all swap space. It now asks for 64 MB more than is free and has a time limit.
+
+**Not tested.** Real hardware, one processor, a USB disk, sleep, a VPN tunnel and SMB. A lock order in `UserTimer.cpp` can still stop the system (#6351): a test stops build 117 in `TimeWarped()`. The repair is separate.
+
+**Later on 28 December.** Haiku's new size check in `AVCodecDecoder` stops a film whose picture size changes. Git merged it without a conflict. R5 scales such a picture, so the check is left out. On build 120, with the newest `main`, `scripts/haiku-merge-guest.sh` passes again: 11762 of 13633 pieces were cut out before the time was up, with 0 failures.
+
+## 2026-12-28 - Launch daemon - a launch event reaches its jobs after its program restarts (#5873)
+
+**Problem ([#5873](https://github.com/r5-operating-system/r5os/issues/5873)).** When a program that registered a launch event stopped and registered it again, the jobs that wait for the event no longer got it. Haiku has the same fault. Found by reading the code.
+
+**Cause.** `ExternalEvent::Resolve()` answers only the first time, and nothing made the event free again when its source was removed.
+
+**What changed.** Removing a source frees the events that were linked to it, so the next registration finds them. A sticky event that already started its jobs does not start them again: `initial_volumes_mounted` is one, and the jobs of a session must not run twice when the mount server restarts. After the event is reset it works again. The other half of the issue, an event that stayed in the list of its source, was repaired with [#5874](https://github.com/r5-operating-system/r5os/pull/5874).
+
+**A job that waited for ever ([#5844](https://github.com/r5-operating-system/r5os/issues/5844)).** A job that requires a job that is turned off was ignored, or waited for ever, depending on which of the two names comes first in the alphabet. `LaunchDaemon::_InitJobs()` now removes the jobs that are turned off before it looks at the others, so such a job is always ignored.
+
+**Tested.** In QEMU, test image b117, with a test program and test jobs. A job on a plain event runs both times, also after the program went away and came back. A job on a sticky event runs once, and again after the event was reset. A job that requires a job that is turned off is ignored, with both orders of the names; a job that requires an ordinary one runs. The desktop starts as before. Build 115 lost the event.
+
+## 2026-12-28 - Policy check - Haiku's own commits and lines pass in an upstream merge (#6329)
+
+**Problem.** #6329 brings in Haiku's fixes of December, and the policy check refused it on things that are Haiku's: 30 commit subjects of more than 72 characters, and six lines in three files. Those lines are in Haiku's new files word for word. The check did not find them, because it compares a copy in `distro/` with one `haiku/` file, and these copies are too different from it or have more than one file of that name.
+
+**What changed (owner's OK, 28 Dec 2026).** Only with the label `upstream-merge`: `subject-length` skips a commit of Haiku's own history, which is a commit whose tree has no `distro/`. `spdx-snippet` passes a line that the same pull request adds to a `haiku/` file with the same name. R5's own commits and lines are checked as before, also in such a pull request.
+
+**Tested.** `scripts/test-check-pr-policy.py` has five new tests: each of the two passes with the label, fails without it, and still fails for something of R5's own. On #6329 the 30 subjects and the six lines pass. What is left there is one subject of R5's own that is too long.
+
+## 2026-12-28 - Media: video on the graphics card, step A5 (off by default)
+
+The FFmpeg add-on can let the graphics card decode H.264, H.265, VP9 and AV1 through FFmpeg's Vulkan decoder (`docs/design/VIDEO-DECODE.md`, step A5). It is off. The file `Media/video_decoding` in the person's settings folder turns it on, with `hardware true`; `docs/FFMPEG.md` has the test settings. No R5 driver offers video decoding yet, so on a computer it changes nothing today.
+
+- **One Vulkan device per program**, made for the first video that could use it and gone with the last one. The picture is copied to memory of the processor and converted as before, so applications see no difference.
+- **When the card fails**, the software codec gets the packets since the last key frame again and leaves out the pictures that the application already has. At most 64 MiB or 2048 packets are kept. With more than that, the picture stays until the next key frame.
+- **A new size halfway (#6307).** The application made its bitmap for the first size. With a larger picture Haiku's code copied more into that bitmap than fits: the test with the old decoder writes 240 KiB into a buffer of 60 KiB. A damaged or hostile file could use that. Later pictures are now made to fit, with black at two sides when the shape differs.
+- **Interlaced video.** The deinterlace filter gives nothing for the first picture, and its result was not looked at. The picture is now shown as it is.
+- **Tested on the host** with FFmpeg 6.1.5 and 8.1.4, address and undefined behaviour sanitizers on. H.264, H.265 and VP9 files of 1080p, made videos and seeks give the same pictures and times as the processor alone, with a failure at the first, a middle and the last picture. The set of 25 damaged files passes: the same pictures with one thread for the three with wrong bits. With eight threads FFmpeg's own repair of a damaged part differs from run to run. FFV1 through Vulkan on Lavapipe, with 8.1.4, gives the same pictures as the processor, also after a failure and a seek.
+- **A second track in the same decoder** starts without the packets that were kept of the first one. The first version of this change did not do that, and could show pictures of the first track. Chunks that come one by one (`BMediaBufferDecoder`) go on after an end, also after the card has failed. Both have a test that fails without the repair.
+- **Tested in R5** (images b118 and b119, QEMU, no graphics card; those images also had the changes of #6306 and #6359, and MediaPlayer's part of step A7). MediaPlayer plays H.264, H.265 10-bit and VP9 files to the last picture, and seeks. Files that change size halfway and damaged files play, and the window keeps its size. With the pretended failure of the card the syslog says "the processor goes on after 50 pictures" and the film goes on. One H.264 file that was made by hand gave 15 to 17 of its 30 pictures, and films gave 120 of 120. Every IDR picture in that file has the same `idr_pic_id`, which may be the reason; that is not proven.
+- **Not tested:** a video engine, and FFV1 through Vulkan in R5. The add-on compiles and links with the R5 cross compiler against both FFmpegs.
+- **Found on the way:** FFmpeg 8.1.4 decodes FFV1 with its Golomb coder wrongly through Vulkan on Lavapipe, also without the add-on. FFV1 is only used with a test setting.
+
+## 2026-12-28 - Website pictures: more Settings pages, and no computer's name
+
+**Problem.** Information showed the processor of the computer that made the pictures. The picture of Network showed Home, because that page is called `connections` now. Sound, Keyboard, Mouse and Keyboard shortcuts were not in the set. Two files got half a name (`aomi-ligh.png`): the script read a line that the guest was still writing.
+
+**What changed.** `scripts/qemu-screenshots.py` starts QEMU with the processor name "Virtual processor", opens Network by its new id, and makes the four extra pages. It and the five other test scripts with the same loop (`qemu-admin-prompt`, `qemu-deskbar-styles`, `qemu-mount-owner`, `qemu-notifications`, `qemu-theming`) read whole lines only.
+
+**Limits.** The page Touch screen is only there when a touch screen is, so it is not in the set.
+
+**Tested.** The whole set on build 115: 83 pictures, no window warnings. With the reading of whole lines, on image b119, the same set without the installer and recovery: 78 pictures, all with their full name, no window warnings, and I looked at them. The five other test scripts were not run again.
+
+## 2026-12-28 - Drawing - a clipping region is kept in a recorded picture (#5950)
+
+**Problem ([#5950](https://github.com/r5-operating-system/r5os/issues/5950)).** A region that a program sets with `BView::ConstrainClippingRegion()` while it records a `BPicture` did not get into the picture. When the picture was played, nothing was clipped. Haiku has the same fault.
+
+**Cause.** `libbe` sends whether there is a region, and then the region. `ServerWindow::_DispatchPictureMessage()` read a number of rectangles first, so the rest of the message no longer lined up.
+
+**What changed.** It reads the message as the code for drawing on the screen does. When a picture is played, an empty region means that nothing may be drawn; it counted as no region (`CanvasCallbacks::SetClippingRects()`). The protocol, `libbe` and the format of a picture stay the same.
+
+**Tested.** In QEMU, without a GPU: a small program draws the same thing straight and through a picture, and compares every pixel. A region, an empty region, no region, a region that is cleared again and one inside `PushState()`, each also at another place. On image b117, without the change, six of the ten are different. On b118 all are the same. `r5-draw-compare` prints 460 of 508 ok, the number it had before.
+
+## 2026-12-28 - Graphics Kit: `BVulkanView` and `BGPUDevice` (#6265)
+
+- **Problem:** WavePebble 3D, Doubles (with Memory and Sudoku) and VulkanTeapot each have their own code to find a GPU, make a device and a swapchain, follow the size of the window and stop. None of them goes on after a lost device. A video player needs one device for the decoder and the window (`docs/design/VIDEO-DECODE.md`).
+- **What changed:** The new library `libr5graphics.so` (MIT, both images) has `BGPUDevice`, the program's shared Vulkan device, and `BVulkanView`, a view with its own drawing thread. A lost device gives a new one, three lost ones in ten seconds give Lavapipe. `VulkanTeapot --window` draws with it and prints the same lines as before. Design: `docs/design/GRAPHICS-KIT.md`; calls: `docs/LIBR5.md`, "Graphics Kit"; R5Book: `graphics-kit.html`.
+- **Limits:** The `vulkanteapot` package is not rebuilt, so the installed VulkanTeapot is still the old one until `scripts/build-vkcube.sh` has run. On the copy path the driver can skip a frame when the window is busy, and a program that draws once can miss it (#6316). The other programs move to the kit later.
+- **Tested:** `scripts/test-vulkan-view.sh` runs the real library on Lavapipe on a Linux host, with stand-ins for `libbe` and the R5 surface: frames, a new size, hidden and minimised, present modes, several views, lost devices (also when only a hook of one view sees it), a GPU that cannot present, no Vulkan, errors, semaphores, queues, and 140 windows that close at any moment. VulkanTeapot goes on when the device is lost in any of the Vulkan calls it makes. It passes with ASan and UBSan, and with TSan (without what TSan reports inside Lavapipe, which is not built for it). The library and VulkanTeapot compile for R5. In R5 (images b118 and b119, QEMU, no graphics card): the library is in the image, and the rebuilt `VulkanTeapot --window` draws on Lavapipe at 74 pictures a second for 25 seconds, says that no device was lost, and ends. Zoom, hide, show and close while it draws work, and the picture has the new size at once. Those images also had the changes of #6339 and #6359. Not tested: a real graphics card, `gpu_present false` on a stick, and the minimum image.
+
+## 2026-12-28 - BFS - an index keeps the value that an attribute has (#6360)
+
+**Problem ([#6360](https://github.com/r5-operating-system/r5os/issues/6360)).** Found by the review of #6340. An index could have another value than the attribute itself, and stay that way:
+
+- A write changed the data of an attribute that has a file of its own, and then the index refused the new value, for example without memory. BFS takes the transaction back, but the data is not in it. The new data stayed, and the index had the old value.
+- On a volume of an older build, a write behind the start of an attribute did not change the index. `checkfs` saw that and called it valid, and a later write added a second entry for the same file.
+- A number that was made longer lost its entry in the index with the next small change.
+
+**What changed.**
+
+- `Inode::WriteAttribute()` puts the first bytes back when the write ends with an error. The attribute is locked for the transaction after the index now, not before it.
+- `checkfs` compares every entry of an attribute's index with the attribute. With repair it puts the right value in the place of the old one, both in one transaction, after the block bitmap is right. It says how many it found. At most 4096 for each index in one run; it says when there are more.
+- An attribute that is not in the index at all is still no damage: an index only gets what is written after it was made.
+- A longer number stays in the index with its first bytes, which is what `checkfs` and the resize expect.
+
+**Limits.** The bytes behind the first 255 are not put back after an error. Neither is anything when the journal cannot write the whole change to the disk. When the disk fails, putting back can fail too; the syslog says so then. `checkfs` repairs the index in those cases.
+
+**Tested.** On the build computer: "an index refuses the new value of an attribute", "checkfs replaces an old value in an index" and a longer number in "searches after a part of an attribute was written". The first and the last fail without the repair. An independent review found that `checkfs -c`, which may only look, put new values in the index as well; it no longer does, and the test looks twice before it repairs. In QEMU on image b119, a write halfway into an attribute is found by its new value, and `checkfs -c`, `checkfs` and `checkfs -c` again on the system disk find nothing wrong. A damaged index was only tried on the build computer.
+
+## 2026-12-28 - Windows - the tab of a stacked window is drawn at once (#6327)
+
+**Problem ([#6327](https://github.com/r5-operating-system/r5os/issues/6327)).** After stacking a window on another one, the second tab was black, the active tab brown, and black lines ran along the frame. A click on the other tab repaired it.
+
+**Cause.** Stacked windows share one decorator, which draws into the buffer of the window on top. `Window::AddWindowToStack()` put the added window on top, but the decorator kept the buffer of the window below. In Haiku every window draws straight to the screen, so there it makes no difference. In R5 each window has a buffer of its own, and the one that was shown stayed empty where the tabs and the frame are. The brown was the color that shows during the drag where a window will go.
+
+**What changed.** `AddWindowToStack()` gives the decorator the drawing engine of the added window, as `DetachFromWindowStack()` and `MoveToTopStackLayer()` do already.
+
+It also tells the decorator that the tab has the focus before the layers are made. Without that the active tab stayed glass, and pale, until the next click.
+
+**Tested.** In QEMU on images b118 and b119, without a GPU: stacking StyledEdit and CharacterMap, a click on both tabs, closing one of the two and taking the stack apart, in R5, R5 Modern and Classic. The tabs and the frame were drawn each time. On b119 the active tab is yellow at once. **Not tested:** a GPU.
+
+## 2026-12-28 - bfs_shell: a part of a disk has its own size (#6234)
+
+**Problem ([#6234](https://github.com/r5-operating-system/r5os/issues/6234)).** `bfs_shell` can work on a part of a disk, with `--start-offset` and `--end-offset`. For an image file it knew the size of that part. For a real disk it used the size of the whole disk, so a new volume, or `resizefs`, could go past the end of the part.
+
+Three more faults came out of the test:
+
+- With only `--start-offset`, nothing on a real disk could be read or written: the end was taken from the stat data, and a disk has no size there.
+- A read or write that crossed the end of the part was not cut off. The code did that in a copy of the number.
+- On a computer with 64 bits, the size of a disk above 2 TB lost its upper part.
+
+**What changed.** The four files of `fs_shell` are copies in `distro/` now. The size that the shell gives to BFS is that of the part, or of the disk when the limit is behind its end. A read or write stops at the end; one with more than one buffer is refused. The 2 TB limit is read in the code, not tested.
+
+**Limits.** Only the host tool. R5 itself does not use this code.
+
+**Tested.** On the build computer: `run_bfs_part_of_disk` makes an image look like a disk of 96 MiB with an `ioctl()` of its own. It makes a volume in a part of it, writes a file, asks for a larger size, which has to fail, and compares every byte around the part. With both limits, with only the start, and with an end behind the disk. Without the change no volume can be made. Not tested with a real disk, or on FreeBSD and macOS.
+
+## 2026-12-28 - BFS: a search finds an attribute that was changed halfway
+
+**Problem.** BFS changed the index of an attribute only for a write at its start. After a write from a later position the index kept the old value, so a search found the file by what it had before and not by what it has now ([#6340](https://github.com/r5-operating-system/r5os/issues/6340)). The same happened when the start of a long attribute was written and the rest stayed. Haiku has this fault too.
+
+**What changed.** `Inode::WriteAttribute()` puts the new part into the first 255 bytes that were there and gives that to the index and to open searches. A write behind those bytes changes nothing in the index. A program that opened an attribute and wrote to it also gave it a type by chance, because `Attribute::Open()` left that empty: it keeps its own type now. And an open search with a pattern read past the end of the value.
+
+**Tested.** `run_bfs_attribute_search` in `scripts/quality/host-tests.py`, on the live volume and after mounting it again: in the middle, over the end, in a file, on the way from the inode to a file, and behind the key. Without the change six of the nine cases fail, and the case for the type. All 365 BFS host tests pass. In QEMU on image b118: after a write halfway, a search finds the new value and not the old one.
+
+## 2026-12-28 - Media - HD video has the right colours (#6312)
+
+**Problem ([#6312](https://github.com/r5-operating-system/r5os/issues/6312)).** Video was converted with the colour matrix of SD video (BT.601), whatever the file said. HD video is normally BT.709 and many 4K files are BT.2020, so reds and greens were a little off. Haiku has the same fault. Saving had it too: an HD video was written with BT.601 and the file did not say so, and other players show such a file with the wrong colours.
+
+**What changed.** The FFmpeg plug-in takes the matrix and the range from each decoded picture. When the file names no matrix, a video of 1280 pixels wide or more, or higher than 576 lines, is BT.709, and a smaller one BT.601. Saving uses the same rule and names the matrix in the file when the format can. Motion JPEG stays BT.601, as JPEG prescribes. Both sides use `VideoColors.h`.
+
+**Limits.** An HD video that R5 saved before this change, in a format that does not name its colours, now looks a little different in R5. It already did in other players. HDR (PQ and HLG) is still shown without its own tone curve.
+
+**The time of pictures in an MPEG-2 file.** With the names of the colours the sequence header is longer. FFmpeg's MPEG writer then gives a packet the time of the wrong picture when that header is still in the packet before, and a picture came up to two pictures too early. In MPEG-1 and MPEG-2 the decoder no longer takes a time that is not after the last picture, and counts on by itself. `scripts/test-media-file.cpp` failed with the names of the colours alone and passes now, with FFmpeg 6.1.5 and 8.1.4. With files of 41 to 86 pictures (8.1.4), 24 of 736 results were wrong before and none after. Tested on the host only.
+
+**Tested.** In QEMU on images b117 and b118, without a GPU, with videos of eight pure colours: SD, HD, HD in the full range, and files that name BT.601, BT.709 or BT.2020. Every colour is within 4 of 255. After saving as MPEG-4, Motion JPEG and MPEG-1 it is the same. On build 115 the HD video was wrong. H.264, H.265 and VP9 files of 120 pictures gave all 120. Saving as VP8 or VP9 is not possible in this image. **Not tested in R5:** the time of the pictures in an MPEG file.
+
+## 2026-12-28 - Media - Routing shows every cable once (#6361)
+
+**Problem ([#6361](https://github.com/r5-operating-system/r5os/issues/6361)).** With the Routing page of Media open, a program that started to play could get two outputs and two cables to the Audio Mixer, while there was one.
+
+**What changed.** A program that starts to play gives two messages, a new node and a new connection. When the node manager had seen both before the page handled the first, `_addMissingWires()` added the cable and the second message added it again. `MediaRoutingView::_addWireFor()` now looks whether the page has the cable.
+
+**Tested.** In QEMU on image b118 with the Routing page open: two MediaPlayers together gave two cards with one cable each, MediaPlayer started and stopped three times left nothing behind, and after the last one its card and its cable were gone.
+
+## 2026-12-28 - Disks: an NVMe disk reports a read or write error
+
+**Problem ([#6342](https://github.com/r5-operating-system/r5os/issues/6342)).** `nvme_disk_read()` and `nvme_disk_write()` returned `B_OK` with a length of 0 when the disk reported an error, because `nvme_disk_io()` always returns `B_OK`. A program that reads the disk directly saw the end of the disk. Haiku has the same fault.
+
+**What changed.** Both wait for their own request and return its status, like `devfs_read_pages()`. When a part was read or written, they return that part and no error, as POSIX asks.
+
+**Tested.** In QEMU, test image b117, with an NVMe disk that gives errors on chosen blocks. A good file reads. A file with a bad part gives an I/O error after the good 512 KB, and `fsync()` on a bad block fails. Writes elsewhere and a copy are fine. Not tried on a real NVMe disk.
+
+## 2026-12-28 - Attributes, disks and old messages - four fixes from air/OS and RenkuOS (#6318, #6322, #6323, #6324)
+
+**Problem.** Found while comparing R5 with the recent work in RenkuOS and air/OS. The code comes from Haiku, whose newest version still has all four.
+
+- **BFS (#6318):** an attribute that a program writes in several pieces could lose what it already had. When it became too large for the inode, only the new piece was put in its own file and the rest became zeros. A small write into a large attribute threw the rest away. A write into the middle of a small one cut off its end.
+- **Disks (#6322):** `IOSchedulerSimple::AbortRequest()` was empty. A request that could not be prepared was tried again and again with the scheduler's lock held, and every other request for that disk waited.
+- **`swap_data()` (#6323):** with a length that is not a multiple of the type's size it swapped one value too many, up to 7 bytes past the end. The length can come from a resource file or an old BeOS message.
+- **Old BeOS messages (#6324):** a damaged message left the fields that were read before the damage in the `BMessage`.
+
+**What changed.**
+
+- BFS: only a write at the start replaces an attribute, as `fs_write_attr()` says. Every other write keeps the rest, also when the attribute moves to a file of its own. Such a move is now reported as a change, not as a new attribute. From air/OS `73e2afb`. R5 adds that a short write during the move is an error.
+- BFS, found in the review of this fix: a write at 4 GiB or behind it lost the high bits of its position, passed the check for the inode and wrote outside the block. Any program could do that. A size so close to the largest number that its blocks cannot be counted is refused with `B_FILE_TOO_LARGE`. An attribute of 65536 bytes or more got a wrong key in its index, because its length was cut to 16 bits.
+- Disks: the request fails with the error. When some of its operations are still running, the last of them finishes it. From RenkuOS' draft #2178, which was closed there and not merged. It did not compile in R5: the scheduler may not set the status of a request. R5 has `IORequest::Abort()` for that, which takes the lock of the request. R5 already gave the DMA buffer back after such an error.
+- `swap_data()` swaps whole values and leaves the remaining bytes alone. From RenkuOS `1ec0488e86`.
+- `MessageAdapter::Unflatten()` empties the message on every error. From RenkuOS `fab766631d`.
+
+**Tested.** On the build computer. The new BFS test "attributes written in pieces" passes, and fails with the old `Inode.cpp` in 6 of its 11 cases. `scripts/test-message-adapter.sh` passes, and fails with the old code for every length with a rest and for every damaged message. The disk fix and the index key have no test of their own: they were only read.
+
+In QEMU, on build 117 (`main` with this and #6329), two processors, no GPU: an attribute of 300 KB, 6000 files made, half of them deleted and 1000 renamed, `checkfs -c` on the running boot volume without errors, NVMe with injected errors, and a disk that was forced off while programs waited for it. Nothing was tried on hardware.
+
+## 2026-12-28 - FAT - a hidden folder stays hidden, and three rare leftovers
+
+**Problem ([#6300](https://github.com/r5-operating-system/r5os/issues/6300), [#6301](https://github.com/r5-operating-system/r5os/issues/6301)).** Found by reading, after the repair for #5944. Another system can mark a folder as hidden in the entry of the parent only. R5 wrote that entry again from the node of the folder, which comes from the folder's own "." entry, so a rename made the folder visible.
+
+**What changed.**
+
+- A rename or move of a folder keeps the attributes and dates of its old entry (`r5_set_entry_values()`). R5 writes the dates it sets for a folder to its "." entry only, as before. A rename no longer copies them to the entry in the parent, so another system can keep showing the older ones.
+- `createde()` tells whether it began to write (`R5_CREATE_BEGAN`). `dosfs_rename()` used the damage mark of the whole volume for that, and another thread can set it. The old entry could be lost, or be there twice. `dosfs_mkdir()` uses it too.
+- A damaged folder can have two entries for one folder. A rename from one to the other is refused now. It was taken for a change of capitals, and the first entry stayed.
+- `getblkx()` gives back the memory of a buffer from another list before it points it to the block cache. It lost about 20 KB for each mount on a usual disk.
+
+**Tested.** In QEMU, test image b117, on a FAT disk: a hidden folder stays hidden after a rename and a move, a rename over a folder with files is refused, two entries for one folder are handled, and a new folder on a full disk gives "No space left on device". The disk mounts again without errors. An independent reviewer ran the driver on Linux with FAT12, FAT16 and FAT32: hidden folders keep their mark and dates after a rename, a move and a move over an empty folder.
+
+**Not tested.** Nothing of this ran in R5 yet.
+
+## 2026-12-28 - Windows - the next window is active after an app from the Deskbar menu ends (#6121)
+
+**Problem ([#6121](https://github.com/r5-operating-system/r5os/issues/6121)).** Start an app from the Deskbar menu and quit it: no window was active, and typing went nowhere until a click.
+
+**Cause.** `Desktop::SetFocusWindow()` gives the focus back to the window that had it before, when that is one that cannot come to the front. That is meant for the desktop, and for an alert of such a program. The Deskbar had the focus while its menu was open, so it won from the ordinary window that was next.
+
+**What changed.** Such a window gets the focus back only from a window of its own program. The desktop always gets it back, as before. Otherwise the next ordinary window becomes active. A click on the Deskbar or the desktop does not go through this code.
+
+**Tested.** In QEMU, test image b117: a program started from the Deskbar menu and closed with Alt+Q; what was typed next went into the document window behind it. Alerts and other workspaces were not tried apart.
+
+## 2026-12-28 - Input - a program hears what kind of device was added or stopped (#6344)
+
+**Problem ([#6344](https://github.com/r5-operating-system/r5os/issues/6344)).** A program that watches the input devices gets a message when one is added, removed, started or stopped. `be:device_type` in it always said "undefined". Haiku has the same fault.
+
+**Cause.** The input server called `FindInt32("type", deviceType)`. That is the call that takes an index and returns the value, so the type was never read.
+
+**What changed.** The type is read into the variable. The Settings pages ask for the list of devices again after this message, so they were right before too.
+
+**Tested.** In QEMU, test image b117: a small program listened while a USB mouse and a USB keyboard were plugged in and taken out. The messages say pointing device for the mouse and keyboard for the keyboard. Not tried with a touchpad or a pen tablet.
+
+## 2026-12-28 - Settings: the list marks Users and accounts
+
+**Problem ([#6356](https://github.com/r5-operating-system/r5os/issues/6356)).** With the page Users and accounts open, the list marked its category Accounts. Both had the id `accounts`, and `BSidebar::SelectId()` takes the first one.
+
+**What changed.** The row of a category has the id `category:<id>` in the list. The ids of the pages and categories themselves stay as they are, so `--page accounts` works as before.
+
+**Tested.** In QEMU, test image b117: opened from Home, from the list and with `--page accounts`. The row Users and accounts is marked each time.
+
+## 2026-12-28 - Deskbar: a program is not listed twice after a theme change
+
+**Problem ([#6354](https://github.com/r5-operating-system/r5os/issues/6354)).** A program that started right after a theme change could have two items in the Deskbar. After such a change the bar builds its items again from the list of `TBarApp`. That list had the new program already, and the `B_SOME_APP_LAUNCHED` for it was still waiting, so the bar added it once more.
+
+**What changed.** `TExpandoMenuBar` leaves out a program that has an item already, and frees what came with the message.
+
+**Tested.** In QEMU, test image b117: the same ten changes of the mode with a start of Patience at once. The Deskbar never listed a program twice; build 115 did.
+
+## 2026-12-28 - Media: nothing of the last page stays beside the level meters
+
+**Problem ([#6352](https://github.com/r5-operating-system/r5os/issues/6352)).** In Media, bits of the page Audio Devices stayed on the screen beside the meters of the Mixer, between the numbers of the scale. `PeakView` has a transparent background and did not fill the part with the numbers.
+
+**What changed.** `PeakView::Draw()` fills everything around the bars first. Its background follows the theme while the window is open.
+
+**Tested.** In QEMU without a GPU, test image b117: from Audio Devices to the Mixer and back, in light and dark, and the page Sound of Settings. Nothing of the last page stays beside the meters.
+
+## 2026-12-28 - Appsolutely: TowerUp 1.7
+
+**What changed.** TowerUp 1.7 takes the place of 1.1 (owner, 28 Dec 2026; r5-apps, pull request 15). It has everything of 1.5 and 1.6, which were not released on their own. New in 1.7: builders put up a room, with a scaffold, and with a crane near the top of a building. Until they are done the room is closed and brings in nothing. Undo and Redo are in the wide bar, and Follow is a button. The store has a new picture and a new text, and What's new tells about the game (build 10124). A tower that 1.7 saved does not open in an older version.
+
+**Tested.** In QEMU, build 115, 1920 by 1200 without a GPU: R5, R5 Modern and Classic, light and dark, English, Dutch and German; building at normal speed and at 10 times, the crane, pause, undo, redo, demolish, Follow with the keyboard, and a tower saved and opened again while something is built. The package was downloaded again after the upload and has the same sha256. **Not tested:** the sound of the building in R5, a real GPU, 125 % and 150 % in 1.7, French, high contrast and Alpha 1.
+
+## 2026-12-28 - A recording of how Linux plays a video, for the video decoder
+
+**Problem ([#6265](https://github.com/r5-operating-system/r5os/issues/6265)).** Before R5 can use the video engine of the graphics card, we have to see what Linux does with it on the same computer. The recordings that exist have no video in them.
+
+**What changed.** `scripts/hw-trace/capture-laptop.sh` has a step `video` with a start of its own ("only video"). It records the registers, firmware commands and power messages from the load of the driver until the engine is off again, and around a sleep. Then it compares ten test videos picture for picture with the processor, measures speed and power, and saves the commands for the engine. It saves after each part, and a part that fails does not stop the others. `make-video-tests.sh` makes the test videos with the checksum of every picture. `make-laptop-stick.sh` puts them on the stick with FFmpeg and the drivers. The card is in `docs/design/VIDEO-LINUX-CAPTURE.md`. The live system keeps new programs in 256 MB of memory, which is too little for FFmpeg; the script now makes that 3 GB before it installs them.
+
+The stick starts the recording by itself (`stick-start.sh`) and turns the computer off afterwards. After a start that hung, the next one leaves out the part where it hung. Package names with a ":" are changed for the stick, because FAT does not take them; the first try to make the stick stopped there.
+
+**First runs (28 Dec 2026).** Intel is complete: all ten videos give the same pictures as the processor. On AMD the driver gave up while it loaded, because of our own setting `pg_mask=0xffff7fff`: the video engine did not leave its reset. The script went on behind a dark screen, which looked like a computer that does not wake up. It now loads the driver as Linux does, stops when the driver gives up, and tries the start by registers as its last part.
+
+**Second AMD run (28 Dec 2026).** With the settings of Linux the recording has the load, playback, a sleep and the start after it. Nine of ten videos give the same pictures; one H.265 10-bit file did not start in Linux itself.
+
+**What R5 will do.** The design first had R5 start the AMD video engine by registers alone. It now follows the way that worked in the recording: the driver makes a table and the PSP puts it in the engine (`docs/design/VIDEO-DECODE.md`, section 3). Nothing of it is built yet.
+
+**Limits.** The AMD computer did not get through the sleep while a video plays, so that part and the start by registers alone are not recorded. The step cannot run after the `gpu` step in the same start, because each loads the graphics driver itself.
+
+**Tested.** A dry run of the real script in the unpacked live system of the stick, with the hardware replaced: all seven cases reach the end and save, among them wrong pictures, no video decoder, a driver that does not load and a sleep that fails. The ten test videos were made and decoded again on one thread; the VP9 videos also with a second decoder. The finished stick image started in a virtual machine without a key press, installed its packages and went through the recording; ten cases of a second start were tried apart. Nothing of this ran on a graphics card.
+
+## 2026-12-28 - Appsolutely: TowerUp stays at 1.1 for now
+
+**What changed.** TowerUp 1.5 (#6330) is taken out of the store list again, before the server published it. The owner decided on 28 Dec 2026 that 1.5 and 1.6 are not released on their own. TowerUp 1.7 will have everything in them.
+
+**Tested.** The package list, the store list and the picture are the same as before #6330.
+
+## 2026-12-28 - Appsolutely: TowerUp 1.5
+
+**What changed.** TowerUp 1.5 takes the place of 1.1 (owner, 28 Dec 2026). It has 56 new rooms, an island and the desert to build on, settings, statistics, and assignments (r5-apps, pull request 11). The bar at the bottom follows the round corners of the window, its figures stand in columns, and the tab on it is the theme's own when R5 has `set_window_tab_button()` (r5-apps, pull request 12; #6313). A tower that 1.5 saved does not open in an older version. The store has a new picture.
+
+**Tested.** In QEMU, build 115: R5, R5 Modern and Classic (Haiku), light and dark, full screen, 150 %, English and Dutch, 18 points in a narrow window, and People with the keyboard. On build 114, which does not have the new call, the game starts and shows its own tab. The package was downloaded again after the upload and has the same sha256. **Not tested:** high contrast, a real GPU, and Alpha 1.
+
+## 2026-12-28 - exFAT - damaged lengths, bad clusters and low memory no longer harm a disk
+
+**Problem ([#6310](https://github.com/r5-operating-system/r5os/issues/6310)).** Faults in R5's own exFAT write code, found by reading it next to a review of the same code in RenkuOS. None of them was seen on a real stick.
+
+- **A damaged length freed the wrong clusters.** The number of clusters was cut to 32 bits, and first cluster plus count could wrap around. Removing or shortening such a file could free clusters of other files, and writing in it could write over them.
+- **Low memory made a disk read-only.** Every block that the cache did not give counted as an error of the disk.
+- **Bad clusters were used.** Only the search for one single cluster looked at the marks in the FAT. The usual search, for a run, did not.
+- **A file that could not grow kept a pointer to free clusters.** When its entry could not be written, the new clusters became free while the old last cluster still pointed to them.
+- **A root folder with a damaged chain counted as shorter.** A new file at that end would cut off the files behind it.
+
+**What changed.**
+
+- A file or folder with a length that does not fit on the volume can be read, but not written, resized or removed (`Inode::IsDamaged()`, "Bad data"). It can still get another name. What is in such a folder cannot be written, removed or renamed either, because it can be the file of another folder. A length of 2^63 bytes or more cannot be opened at all. The rest of the disk stays writable.
+- When other damage makes the volume read-only, what was changed before that goes to the disk first. An unmount used to drop it.
+- `block_cache_get_etc()` and `block_cache_get_writable_etc()` give the real error. Without memory, the one operation fails and the volume can still be written, also when the entry of a file is in two blocks. Almost only a change that can be neither finished nor undone still makes it read-only. The test found one: a rename over another file, after that file was removed. A mount without memory fails, and no longer gives a read-only volume.
+- `take_run()` looks in the FAT before it takes a run. A bad cluster is marked as taken in the bitmap and stays bad. A part of the FAT that cannot be read is passed over, up to 16 blocks in one search. Before, each next file failed on the same place.
+- `give_back()` ends the chain at the old last cluster before a new cluster becomes free. After an error the rest stays taken. That space is lost until the disk is repaired, but no two files can get it.
+- A root folder with a damaged chain is mounted read-only.
+- Looking up a name with `*` or `:` gives "not found". Such a name still cannot be made.
+- When the up-case table is damaged, files with letters such as `ü` can be opened. The volume is read-only then, as before.
+- Finding room in a folder, and checking whether it is empty, no longer start at the front of the FAT chain for each entry.
+- `fsync` flushes the drive first only when something on the volume has changed since the last sync.
+
+The point about a stick that is pulled out needed no change: a failed sync at the unmount already makes the volume read-only, so the cache does not write to it again.
+
+**Tested.** On the host, with the driver itself and stand-ins for the kernel. There are thirteen new tests, 64 in all, and all pass with sectors of 512 and of 4096 bytes. They let each write and each block that needs memory fail in turn, and read the disk again after a power cut. With the old code put back, one part at a time, a new test fails each time. An independent review in two rounds found eight more points, which are part of this change. The driver compiles with the kernel headers.
+
+**Limits.** Only a length that is larger than the volume is recognised. A file with a damaged length has to be repaired or removed with another system.
+
+**Tested in R5** (build 115, QEMU, two USB disks made for the test). On a healthy disk, programs wrote, renamed and removed files at the same time; after mounting it again the checker found no fault and no lost cluster. On a disk with a damaged file, removing, writing and adding to that file gave "Bad data", renaming it worked, and the rest of the disk stayed writable: 643 files, no fault, no lost cluster. On build 114 removing the damaged file made the whole disk read-only and lost clusters.
+
+**Not tested.** No real USB stick. `fsck.exfat` was not available; my own checker, not made from the driver, looked at the images.
+
+## 2026-12-28 - Windows - a program can use the tab of the theme as a button
+
+**Problem.** The bar at the bottom of TowerUp has a yellow tab. The game drew it itself, square with a dark border, so under Default (R5 Modern) it looked like another system (owner: "dat tabje is R5 gewoon, dus gaat niet mee met thema"). A real tab was not possible: the decorator draws it gray while another window has the focus, a click on it never reaches the program, and that click brings its window to the front.
+
+**What changed.** `set_window_tab_button(window, what)` at the end of `<WindowEffects.h>` in libr5ui (`docs/LIBR5.md`, "Window effects").
+
+- `Window` keeps `what`. Its decorator is told that it has the focus, `Window::IsFocus()` is not. So each decorator draws its own active tab without a change, also after another decorator, look or theme.
+- A click on the tab or its close box sends `what`, at the release, in the same way as the close box works (`DecoratorButtonState`). The other parts of the frame, the secondary button and the window modifier keys do nothing.
+- Stack and tile leaves such a window alone, by the mouse, by its keys and by `BWindowStack`. `Stacking.cpp` and `Tiling.cpp` are copied from Haiku for this.
+- Nothing but the tab shows: `Window::_KeepOnlyTab()` cuts the regions of the window to the title bar. A whole window behind the bar would have had the shadow of the bar on its tab, and its frame would have shown through the glass.
+- The compositor gives it no shadow.
+- `r5-effects-test tab` shows it next to an ordinary active window.
+
+**Tested** in R5 (build 115, QEMU, no GPU) with `r5-effects-test tab` and with TowerUp 1.5. The tab has the shape, the box, the font and the colors of the active window's tab in R5, R5 Modern and Classic (Haiku), light and dark, also when the theme changes while the program runs, and at 150 %. In Classic the yellow differs a little, because that theme gives every title its own tint. One click gives one message; the box does the same; a drag, a double click and the secondary button move nothing. The tab goes along when the window is moved, minimized, shown again, or its workspace is left. Not in Deskbar's list of windows. Ordinary windows move, open and close as before, and two of them stack.
+
+**Not tested.** With a GPU, with high contrast, and dragging another window onto the tab with the Option key: the panel with the tab goes away as soon as another program is active, so there was no way to do it. Found on the way, and older than this change: the tab of a stacked window turns black (#6327).
+
+## 2026-12-28 - Media - a saved file is complete, and a track is read to its end (#6276, #6295, #6296)
+
+**Problem.** A saved sound or video missed its end. A FLAC file was not read to its end on a computer with more than one processor. A track without a usable format could crash a program, or spoil the file for the other tracks.
+
+**What changed.**
+
+- **Saving.** `Encoder` in `EncoderPlugin.h` has a new call, `Flush()`, in the place of the first reserved function. It writes the samples that do not fill a packet and the packets that the codec still holds. `BMediaTrack::Flush()` and `BMediaFile::CloseFile()` use it, and so does a track that is released earlier. A program may go on after `Flush()`: the encoder starts again where it was.
+- **Times.** MPEG-1 and MPEG-2 decode some pictures before they are shown, but the writer got one time for both. It now gets the time of decoding too. In the test with only one time, 32 of 50 chunks of MPEG-2 in Matroska were refused.
+- **29.97 pictures a second** were saved as 29. The rate is now 30000/1001. Rates such as 12.5 and 0.5 work too.
+- **Refused tracks.** A track is tried without the file first, so a refused one leaves nothing in it. A picture or a sound without a rate is refused; as AVI the picture crashed the program.
+- **After `CloseFile()`** a late chunk or a second `CloseFile()` returns an error and leaves the file as it is.
+- **Reading.** `AVCodecDecoder` asks FFmpeg for the last frames of a sound, as it did for pictures. A program that asks for the format again no longer loses the start of the track, and may ask for a larger buffer. `Decode()` returns `B_NO_INIT` when no format was found.
+- The last picture of an MPEG file often has no time. It now follows the one before it, or the place of the last seek.
+- **A chunk after the end.** `BMediaBufferDecoder` gives one chunk and then says that there are no more. The first version of this change then went round for ever. The decoder now starts again when another chunk comes, and a codec that holds nothing back is not told about the end, so AAC and AC-3 keep what they need for the next chunk.
+- **Another track in the same decoder** no longer uses the buffer of the track before, which can be too small.
+- **119.88 and 239.76 pictures a second** in MPEG-4: the codec refused 120000/1001, because it has 16 bits for that number.
+- **Long recordings.** The time of a sound packet was worked out with a float. Hours into a recording two packets could get the same time, and the second was left out. It is now a double, and packets are only left out just after the encoder started again.
+- **MediaConverter** says "Error converting" when the last part of a file cannot be written, for instance on a full disk. That message now stays; before, "Conversion completed" always took its place. When the file cannot be made at all, it says "Error creating" and not "created".
+- An encoder add-on built with the old `EncoderPlugin.h` still loads: `_ReservedEncoder1()` is still exported and does what `Flush()` does without a codec.
+
+**Tested.** On the host only, with FFmpeg 6.1.5 and 8.1.4, and with the address and undefined behaviour checks of the compiler. `scripts/test-media-encoder.sh` has a second test, `test-media-file.cpp`: it saves sound and pictures with the add-on's encoder and writer and reads them back with its decoder, with 1 and with 8 threads. Raw sound and FLAC come back the same to the last sample. Of 50 pictures, 50 come back in order and with the right time, in AVI, Matroska and MPEG, at 25 and 29.97 a second. The test also gives chunks one by one, each with an end after it, puts a second track in one decoder, starts a sound a day into a recording, and seeks in a file without times. With each of these repairs taken out it fails. With Haiku's decoder, without the flush, with 29 for 29.97 or with one time for two, the test fails. The add-on compiles and links with the R5 cross compiler against both versions, and the three files of the Media Kit and MediaConverter compile, with warnings as errors.
+
+**Tested in R5** (build 115, QEMU, four processors, no GPU). A program that uses `BMediaFile` and `BMediaTrack` read a FLAC of 288000 samples three times to its last sample. FLAC to WAV, and FLAC to Matroska to WAV, gave the same file. A film of 300 pictures at 29.97 a second kept all pictures and all sound as AVI (MJPEG, AC-3), MPEG (MPEG-2) and Matroska (MPEG-4 with FLAC, MPEG-2 with PCM). H.264, H.265, VP9 and AV1 each gave 250 of 250 pictures. On a nearly full disk, writing and closing gave an error. MediaPlayer played the FLAC and the film to the end, and went on after a jump. MediaConverter on a full disk was wrong in that build (the message above); the corrected program was tried in the same guest and is right.
+
+**Not tested.** No real computer. An encoder add-on built with the old header was not tried.
+
+**Limits.** AAC and AC-3 fill their last packet with silence, so such a file is up to 0.04 seconds longer than the sound. `Flush()` halfway does the same at that place. A saved FLAC track does not say in its header how long it is. `CreateTrack()` still returns a track when the format is refused; `WriteFrames()` on it returns `B_NO_INIT`.
+
+## 2026-12-28 - Restart: R5 recognises the OVMF of Linux distributions again
+
+**Problem.** In QEMU a restart could hang on "Restarting…" (#6308). It is the OVMF fault of 22 Nov 2026: OVMF hands out a page as free memory and reads a processor count from it after a restart. R5 keeps that page free, but only when the firmware's vendor was exactly "EDK II". Ubuntu's `ovmf` 2025.11-3ubuntu7.3 says "Ubuntu distribution of EDK II", so R5 did nothing.
+
+**What changed.** `is_edk2_firmware()` in the EFI loader finds "EDK II" anywhere in the vendor. The check on OVMF's memory layout stays, so real computers with an EDK II firmware are not affected.
+
+**Tested.** In QEMU with that OVMF: three resets during the start and one restart from R5, all went on. With the memory filled with random data, the eleven free pages below `0x00814000` were still all zeros, and other low pages were not. The loader's line "efi: reserved ..." cannot be seen: the serial port is off at that moment, and the syslog does not have it either.
+
+## 2026-12-28 - Updates - a package that is new comes along when another one needs it
+
+**Problem.** The update service skipped every package that the computer did not have yet. Mesa 26 needs `llvm23_runtime`, which Alpha 1 does not have. An update from Alpha 1 would have brought the new Mesa without that library, and OpenGL and Vulkan would not have started, also not on the processor. Restore R5 and the copy to the recovery partition (`r5_update_install_offline()`) skipped such packages too. Found by reading the code (#6287); no update has been published.
+
+**What changed.**
+
+- `channel.json` says what every package provides and requires, and in which channel build it first appeared (`since`). `scripts/publish-release.py` and `scripts/x1-channel.py` take the first two from the packages; the release script takes `since` from the previous release and stops when a required name is not in the list.
+- `plan_update()` adds the packages that the update requires and the ones that are new since the running build. A package that was there before and is gone was removed by somebody, and stays away. When a requirement cannot be met the check fails before anything is downloaded.
+- `r5_update_install_offline()` does the same with the package files it is given. A requirement that cannot be met does not stop it, because the volume may be damaged.
+- Both use `want_required_packages()` in `distro/update/lib/PackageRequirements.cpp`. It compares versions as pkgman's solver does. `BPackageResolvableExpression::Matches()` is stricter and would have refused R5's own packages (`noto>=2.7` with `noto = 20260201`).
+- "Go back" brings back a package that was removed since when another one of that state needs it.
+- The recovery partition gets the whole set of the running R5, also packages that are new and that nothing requires. Without that, Erase would have lost them.
+- A failed check forgets an earlier click on "Install and restart", so a later check does not restart the computer by itself.
+- `scripts/publish-release.py` checks the list with the same code before it signs it. `scripts/test-update-requirements.sh` runs that code on the build computer.
+- **No update from Alpha 1** (owner, 28 Dec 2026): people install the newest version. Alpha 1 looks for updates at `https://r5-operating-system.github.io/r5os/channel.json`. From now on the channel is in `/r5os/updates/`, and `scripts/update-site.py` puts nothing at the old place, so Alpha 1 is never offered an update that its service cannot install.
+
+**Tested.** On the build computer: the rules, and the real list of 127 packages (complete with `llvm23_runtime`, refused without it). In QEMU with OVMF and a local test channel, on an image with Mesa 25.3.6 and LLVM 21 as in Alpha 1: an update with Mesa 26 but without LLVM 23 was refused and changed nothing; the complete one brought LLVM 23 along; after the restart GLTeapot ran and `vulkaninfo` named llvmpipe with LLVM 23.1.6; the recovery partition got the four packages; after LLVM 21 was uninstalled, going back brought it back with Mesa 25.3.6. One of the two restarts hung in QEMU's firmware, a fault of its own (#6308). Not tested: `since`, which only a product channel has; the change for the "Install and restart" click; a real release.
+
+**Limits.** An installed program that is not part of the update and needs something the update takes away is not looked at, as before.
+
+## 2026-12-28 - Windows - a program can round each corner of its window by itself
+
+**Problem.** The bar at the bottom of TowerUp is a window of its own, because of the glass. Under Default (R5 Modern) it stuck out square over the round lower corners of the game's window. A program could not do better: `set_window_corner_radius()` rounds all four corners alike, and the radius of the frame was known only to the decorator.
+
+**What changed.** Two calls at the end of `<WindowEffects.h>` in libr5ui (`docs/LIBR5.md`, "Window effects"):
+
+- `set_window_corner_radii()` takes a radius for each corner. `Window` keeps four radii where it kept one. The regions, the clicks, the glass, the shadow, the edge line and the animations already came from one outline with a radius per corner, so nothing changes there, with or without the GPU. `set_window_corner_radius()` now is this call with the same radius four times. The old message `AS_R5_SET_WINDOW_CORNER_RADIUS` stays, for menus.
+- `get_window_frame_radii()` gives the corners of the frame round a window, from the decorator's own outline. The radius stays in the decorator.
+- `r5-effects-test corners` shows both: a titled window with a bar on glass that follows its lower corners.
+
+**Limits.** No message tells a program that another decorator was chosen in Appearance. It has to ask again, for example in `WindowActivated()`. A new theme does send one.
+
+**Tested.** `ServerApp.cpp`, `Window.cpp`, `Desktop.cpp`, `WindowEffects.cpp` and `r5-effects-test.cpp` compile for AMD64 without warnings. In QEMU (software drawing) with TowerUp 1.5, whose bar uses both calls: round lower corners under R5 Modern and square ones under R5, light and dark, after a change of the theme while the program runs, after a resize and in full screen. `r5-effects-test corners` ran under R5. Not tested: a real GPU, Safe mode, and another decorator chosen in Appearance.
+
+## 2026-12-28 - FAT - no more lost files and hangs when files are saved and renamed
+
+**Problem.** Faults in the FAT driver that lose files on USB sticks and memory cards, or stop everything that uses the disk. All of them are in Haiku's code as well.
+
+- **It could hang ([#5944](https://github.com/r5-operating-system/r5os/issues/5944)).** A rename took the lock of the volume and then waited for a folder. A lookup had the folder and waited for the volume, to read a file that was not in memory yet. After that everything on the disk hung, and the programs could not be stopped.
+- **It could remove another file.** An entry with only a short name, such as `NOTES.TXT`, takes one slot in the folder. Renaming it to `Notes.txt`, or saving another file over it, needs a second slot for the long name. The place of the new entry came from one lookup and the number of slots from another, so the long name was written over the entry before it. In QEMU `PHOTO.JPG` was gone. As the first file in a folder, it took the `..` entry.
+- **A folder lost its name.** The node of a folder has `.` as its short name. When only the case changed, that name was written into the folder above. `bar` renamed to `BAR` could not be found any more. With `foo` renamed to `Foo`, the folder above counted as empty and could be removed with everything in it.
+- **Two programs could undo each other's work in one folder ([#6298](https://github.com/r5-operating-system/r5os/issues/6298)).** The driver changes a copy of a whole cluster of the folder and writes all of it back. When a file was saved while another file in that folder was made, removed or renamed, the last one to write put the old entry of the other file back. In QEMU removed files came back, and one entry pointed to a cluster that was free already.
+- **A wrong error.** Renaming a file that was gone already gave "Unknown Application Error", because an answer meant for the driver itself (`EJUSTRETURN`) came out.
+
+**What changed.**
+
+- One rename runs at a time, with `pm_checkpath_lock` instead of the lock of the volume. It locks the folders from the top of the tree down, as everyone else does. `r5_is_folder_above()` reads the order from the `..` entries on the disk. It replaces `doscheckpath()`, which locked the folders on the way up.
+- `_bwrite()` compares the copy with what was read, and `r5_copy_changes()` copies only the entries that the caller changed. A buffer is twice as large for that.
+- A folder that leaves memory no longer throws its blocks out of the block cache. The entry of an open file could be in there, just written. `mkdir` holds the lock of the FAT when it gives a cluster back.
+- A move of a folder into itself, and a move over a folder that contains the source, are refused before that folder is locked.
+- The new entry goes to the place that the last lookup found, which has room for the long name.
+- A folder gets its real short name in the folder above, and keeps `.` in its own node. `r5_read_entry()` keeps the old entry until the new one is written. If the new one does not fit, the old entry goes back in its own place and the file can still be saved.
+- A rename into a folder that was just removed is refused. The file was lost before.
+- `.` and `..` no longer change which folder a node believes it is in.
+- `unlink`, `rmdir` and the ioctl for the long name let go of the lock before the node.
+
+**Limits.** When the `..` entries above both folders are damaged, a move between them is refused. In a FAT12 or FAT16 root folder that is full, a file saved over one with only a short name keeps that short name, in capitals, because there is no room for the long one. A folder that is renamed can lose its "hidden" flag ([#6300](https://github.com/r5-operating-system/r5os/issues/6300)). Three rare leftovers are in [#6301](https://github.com/r5-operating-system/r5os/issues/6301).
+
+**Tested.** In QEMU (AMD64) on a USB disk of 256 MB, with the old and the new build. Each disk was also read afterwards by a separate checker.
+
+- Nine threads that rename files and folders up, down and into each other, while others look files up, make and remove folders, and sync. Old: all nine stood still at once and could not be stopped. New: 40 seconds on FAT16 and on FAT32, no hang, every file still there, no faults and no lost clusters.
+- Three threads that save files and three that rename, make and remove others in the same folder, 25 seconds. Old: removed files came back, and one file pointed to a free cluster. New: 18,256 saves and 59,010 rounds on FAT16, 8,851 and 141,490 on FAT32, nothing lost and no faults.
+- `NOTES.TXT` to `Notes.txt`, and a file saved over it: `PHOTO.JPG` and `..` stay. `foo` to `Foo` and `bar` to `BAR`: both folders are there after a new mount, with their contents, and the folder above cannot be removed.
+- A full FAT16 root folder: a save over a file works, a change of case that does not fit is refused, and that file can still be saved.
+
+Three independent reviews. Not tested: a FAT12 disk, a real USB stick, and the error paths for a damaged disk.
+
+## 2026-12-28 - Kernel - a folder with a disk on it is not removed
+
+**Problem ([#6299](https://github.com/r5-operating-system/r5os/issues/6299)).** When a disk is mounted on a folder of a FAT disk, `rmdir` of that folder said "busy" and removed it all the same. A rename of another folder over it did so without an error. The disk that was mounted there could not be reached or unmounted by its path any more, and the cluster of the folder was lost. `dosfs_rmdir()` removes the entry first, and `remove_vnode()` refuses only after that. The code is Haiku's. BFS did it right.
+
+**What changed.** The VFS asks before it calls the file system. `dir_remove()` and `common_rename()` give `B_BUSY` when something is mounted on the entry that would go (`r5_is_mount_point()`). So this holds for every file system. A folder with a disk on it can still be renamed itself, also when only the case of its name changes.
+
+**Limits.** A disk that is mounted between the question and the call can still slip through. The check in `remove_vnode()` stays for that.
+
+**Tested.** In QEMU (AMD64), a FAT image mounted on a folder of a BFS and of a FAT disk, with the old and the new build. Old, on FAT: `rmdir` said "busy", the folder was gone, and one cluster was lost. New, on both: `rmdir` and a rename over it give "busy", and the mounted disk can still be read. A rename of the folder itself, a change of case on FAT, and removing it after unmounting work. A separate checker finds no fault on the FAT disk. Not tested: two programs that mount and remove at the same moment.
+
+## 2026-12-28 - MediaConverter - the start of the sound is no longer missing
+
+**Problem.** Found while testing FFmpeg 8.1 in QEMU, but older: it is Haiku's code.
+
+- MediaConverter asks a track of sound for its format twice, and each time the decoder takes the first piece of the track to find out. Those pieces were not in the new file. At the end the converter still wanted them, got "Last buffer", called that an error, and left the file in its list although the new file was made.
+- Converting a file from that list again crashed MediaConverter. The track still stood at its end, so asking for the format failed. Nobody looked at the answer, and the decoder was read all the same.
+- A picture that failed halfway was reported as done when the sound after it went well.
+
+**What changed.** `MediaConverterApp::_ConvertFile()` goes back to the start of a track before it asks for the format, and once more before it reads the sound. It stops with an error when there is no format. "Last buffer" after at least one piece is the end of the track, because the length of a track can be an estimate. A failed picture is reported.
+
+**Limits.** A file that cannot go back to its start still loses the first pieces. `AVCodecDecoder` still crashes when another program reads a track without a format; that gets a check with the next change of the decoder.
+
+**Tested.** In QEMU, with FFmpeg 8.1. A video with H.264 and AAC was saved as AVI with AC-3 and MJPEG: the file left the list, and the new one plays with picture and sound. A FLAC in which every sample has its own number was saved as raw WAV: before this change the first 19200 samples were missing, now the file starts at sample 0. The last 14400 samples are still missing, because the decoder does not give its last blocks ([#6296](https://github.com/r5-operating-system/r5os/issues/6296)). A WAV with the same samples comes out complete.
+
+## 2026-12-28 - BFS - programs that append to one file no longer overwrite each other
+
+**Problem.** Two programs that write to the end of the same file at the same moment (`O_APPEND`, for example a log file) could get the same place in it. The second one then wrote over what the first had written. `bfs_write()` took the size of the file as the place before it had a lock. Fixes [#5927](https://github.com/r5-operating-system/r5os/issues/5927); Haiku has the same code.
+
+**What changed.** `Inode::WriteAt()` has a parameter for it, and takes the place when it has the locks that keep the size as it is (`fGapLock` and `fLock`). On a live DVD (write_overlay), `fcntl(F_SETFL, O_APPEND)` turned appending off where it had to turn it on.
+
+**Tested.** New part of the host tests: four threads write 60 pieces each to the end of one file, with real locks. On the old code 26742 of 82170 bytes were left. Now every piece is there once and in one part. FAT, ext2 and NTFS pass the same test without a change. All other BFS host tests pass. The independent review found no fault in it. It cut the file while the four threads were writing: before, that left zeros in the file 15 times out of 15, now never. The change for write_overlay was only read and compiled.
+
+**Limits.** Older, and in every file system: `writev()` writes its parts one by one, so parts of two programs can be mixed, and the position of the descriptor after an append can be behind what another program wrote ([#6290](https://github.com/r5-operating-system/r5os/issues/6290)).
+
+## 2026-12-28 - USB network adapters - an adapter that stalls no longer holds up its controller
+
+**Problem ([#6194](https://github.com/r5-operating-system/r5os/issues/6194)).** The drivers `usb_ecm`, `usb_ncm` and `usb_rndis` get notifications from the adapter, such as "the cable is in". When one ended with a stall, the driver cleared the stall with `clear_feature()` in the callback, and that waits for the answer. The callback runs on the thread that has to finish that same request. So nothing else on that controller was finished until the request timed out, five seconds later. Found by reading.
+
+**Change.** The callback sends the request with `queue_request()` and goes on. The next notification is queued when the answer is there. When the adapter refuses, notifications stop, with a line in the log, because another try would stall again at once. `_StopNotifications()` waits for a request that is still out when the adapter is closed or removed, and cancels it after five seconds. The RNDIS driver also stops its notifications now when opening the adapter fails.
+
+The number of the first packet after a stall (the data toggle) has to start at 0. Only `clear_feature()` took care of that. `Transfer::Finished()` does it now at the stall itself, which also helps `usb_hid`, that clears a stall in the same way.
+
+**Tested.** On the host. New: `scripts/test-usb-net.sh` runs the real files of the three drivers against a stand-in for the USB stack: a stall, a refusal, a request that cannot be sent, and an adapter that is removed while its answer is still out or never comes. `scripts/test-usb-stack.sh` has a new test for the packet number, which fails without the change, and `scripts/test-usb-fragments.sh` passes. Not tested with a real adapter that stalls; none is known.
+
+## 2026-12-28 - exFAT - a folder is listed to the end after a power cut, and new files show up
+
+**Problem (#6288).** Older faults, found by three reviews. A program that had read a folder to the end, and then read on after a file was made there, got an error and did not see the file. A new file can need entries in two blocks of the folder, and after a power cut the disk can have only one of them:
+
+- Only the second one: it stayed behind the end of the folder. A later file could bring it back. Listing the folder then stopped there, or an old file came back whose space could be of another file by now.
+- Only the first one: files made later opened by name but were not listed, and the folder could not be removed. At the end of the folder, the next new file made the whole disk read-only.
+
+`readdir()` asks for many names at a time. After a read error halfway, the names before it were lost to the program. Two threads that read one open folder could also use the same block at the same time and read outside it.
+
+**What changed.** `DirectoryIterator` stays at the end of the folder and reads that place again. It skips a set of entries that is damaged or not complete, and lists the files behind it. After a read error it starts again at the file it could not read, and `exfat_read_dir()` first gives the names it has. A folder without a cluster, as other systems make it, is empty and not damaged. `set_extent()` in `exfat_update.cpp` finds where a set that was cut off really ends; opening a file, making one and removing a folder use it, and a new file takes the place of such a set. `find_slot()` clears what is behind the end before a new set goes there, and flushes that first, again when the flush failed the last time. An open folder has a lock of its own.
+
+**Limits.** A damaged set in the middle of a folder is skipped, not repaired. The listing does not check the checksum of a set, so it can show a name that cannot be opened. A folder with such a set in two blocks cannot be removed: it can be a file with a new size of which only a part reached the disk. That can happen when a removed file and a new one use the same place and the power goes in between.
+
+**Tested.** On the host with blocks of 512 and 4096 bytes: 400 files made while the folder is listed, sets without their first, middle or last entries, a set with only its first block in the middle and at the end of a folder, an old file behind the end with a power cut before each flush (only with blocks of 512 bytes), a flush that fails, a read error in the middle of a set and in the middle of a large `readdir()`, a wrong count in a first entry, a folder without a cluster, and 40 rounds of random files with a random half of the blocks on the disk. These tests fail on the old code. The lock of an open folder has no test of its own.
+
+## 2026-12-28 - USB 3 - no callback comes after a cancel
+
+**Problem (#6188).** On XHCI a driver could cancel its transfers, get its answer and free its data, while the callback of a transfer that had just finished was still running or had yet to start. UHCI, OHCI and EHCI wait for that. Since #6174 the USB stack waits when a device is pulled out, but not when a driver cancels by itself, for example when a program closes the device.
+
+**What changed.** `XHCI::CancelQueuedTransfers()` waits for the callbacks of what the controller had finished on that endpoint before the cancel. It does not wait for transfers that a callback queues after that, nor when the cancel comes from a callback. A finished transfer goes on the list before the endpoint is unlocked, so that a cancel always sees it. After 5 seconds the wait ends with a line in the log.
+
+**Limits.** A driver that cancels with a lock that its own callback needs now waits those 5 seconds, as it would wait forever on the other controllers. In the drivers of R5 there is no such place, by reading them.
+
+**Tested.** On the host with the real functions of `xhci.cpp`: a transfer that was finished before the cancel, a cancel from a callback, another endpoint, and a finish thread that is stuck. The first one fails on the old code.
+
+## 2026-12-27 - Media - the FFmpeg add-on builds with FFmpeg 8.1 (#6265)
+
+**Problem.** Decoding video on the graphics card needs an FFmpeg with Vulkan. HaikuPorts has none, and the Media Kit add-on did not compile with FFmpeg 8.
+
+**What changed.**
+
+- `distro/ffmpeg` builds FFmpeg 8.1.4 for R5, LGPL-2.1-or-later, with library names and symbol versions of its own. The build takes `r5_ffmpeg` and `r5_ffmpeg_devel` by sha256.
+- The six libraries go into `haiku_datatranslators`, next to the add-on, with FFmpeg's licence and notices. The update service never brings a package that a computer does not have, so a package of its own would not arrive.
+- License info, About R5 and `THIRD_PARTY_NOTICES.md` name FFmpeg 8.1.4.
+- **Saving sound works.** No program could save sound, with `ffmpeg6` either. FFmpeg refuses a frame of sound without a format and a channel layout, and the add-on gave neither. FLAC had no header data either, and AAC and AC-3 were refused before the start, because they want each channel by itself. The add-on now gives the format, converts the samples, and puts the header data in the file.
+- **A large buffer of sound is saved whole.** FFmpeg's FIFO refuses more than 1 MiB, and the add-on did not look at its answer: a program that gave more in one `WriteFrames()` lost all of it without an error. The add-on now fills one frame of the codec at a time and returns an error when that fails. `scripts/test-media-encoder.sh` gives 3 MiB in one call to AAC, AC-3 and raw sound, and 1.5 MiB to FLAC.
+- The changed files of the add-on are in `distro/media`. They no longer use `avcodec_close()` and the format lists that FFmpeg 8 drops. The same files build with FFmpeg 6.
+- `BuildFeatures` takes `r5_ffmpeg_devel` when it is in the package list, and `ffmpeg6_devel` otherwise. The `ffmpeg6` lines stay in the list for the way back.
+- The `haiku` package asks for `libvorbisfile` and `libharfbuzz`. `libmidi` and FreeType use them, but only `ffmpeg6` brought them to the image.
+- `scripts/ffmpeg-formats.py` compares what two builds of FFmpeg can do. Nothing that the add-on can reach is gone (`docs/FFMPEG.md`).
+
+**Tested.** On the host only. FFmpeg and the add-on compile and link with the R5 cross compiler, the add-on against both versions, with warnings as errors. The test with two FFmpegs in one process compiles, and each of its files asks for its own symbol versions. The add-on's own encoder and writer ran on the host with FFmpeg 6.1.5 and 8.1.4 and small stand-ins for the Media Kit. Before the repair every sound failed with both. After it, raw sound, FLAC, AAC and AC-3 in WAV, Matroska, AVI and Ogg play back with the right level, and MJPEG, MPEG-4, MPEG-1 and MPEG-2 do as before. With the large buffer, AAC, AC-3 and FLAC now give the same bytes as with small buffers, on both versions; before, nothing came out.
+
+**Not tested.** No image, no QEMU, no playing or saving on R5. The test program has not run.
+
+**Mistakes, fixed.** The first build of our FFmpeg had code under the GPL in it, although FFmpeg called it LGPL: the filters `perlin` and `codecview` use such files and `configure` does not check that. Both are out, and the recipe now reads the header of every compiled file. The same build used `libiconv` without naming it, because `configure` with `--disable-autodetect` looks for iconv in the C library only and goes on when it is not there. The recipe names the library, and a function without a library now stops the build. That build was never published. The two packages first had the vendor "R5 Operating System". `package_repo` takes only "R5OS" in the repository of the image and stopped the first build of R5 with them.
+
+**Limits.** The end of a saved sound is missing, about a tenth of a second at most at 44.1 kHz (#6276). The update from Alpha 1 is followed in the code (`docs/FFMPEG.md`), not tried. The rules that fill the package ran with stand-ins, not in a build of R5.
+
+## 2026-12-28 - Host tests - the tests side by side no longer hang
+
+**Problem.** One run on GitHub stood still for ten minutes and was stopped (#6278). One BFS test of 107 never gave an answer, and only Python was still running. Since #6282 a `multiprocessing.Pool` starts a process for each test. It does so from a thread of its own, while the main thread prints. A lock that is held at that moment stays locked in the new process. In a small program with the same calls the first new process hung.
+
+**What changed.** `run_side_by_side()` starts the processes itself, from the only thread there is. A test leaves its result in a file. A test that stops without one is now reported as a failure with its exit code.
+
+**Tested.** All BFS host tests pass: 359, in 6 minutes with ten at a time. 3000 small parts run without standing still, and a part that raises an error, reports one or stops is reported.
+
+## 2026-12-28 - BFS - a search and a removed file no longer hide an error
+
+Fixes part of [#6262](https://github.com/r5-operating-system/r5os/issues/6262).
+
+**Problem.** Some errors of a disk block that could not be read, or of too little memory, were taken for the end of a list.
+
+- `Inode::IsEmpty()` took a folder that could not be read for an empty one. `rmdir()` then removed it, and the files in it were lost.
+- `rmdir()` and `unlink()` removed the entry of a file or folder when a block of it could not be read. A folder was lost with all files in it.
+- A search stopped without an error in the middle of files with the same value, and gave a part of them.
+- When the attributes of a removed file could not be read, its inode was freed, and an index could still name it. After that a search could find another file that got the same number.
+- `resizefs` could change a part of an index and say that all was well.
+
+**Change.**
+
+- A folder is empty only when its tree was read to the end.
+- `TreeIterator::Traverse()` returns the real error when a part of a list of equal values cannot be read, and then goes on with the next value. A query notes the error, gives what it can find, and returns the error at the end. It passes at most 64 damaged lists, because the leaves of a damaged index can run in a circle. `Goto()` returns the real error as well.
+- `rmdir()` and `unlink()` return the real error when they cannot read the folder or the file, and it stays.
+- BFS knows every error of a disk driver as a read error. Before, a USB disk that answered too late (`B_TIMED_OUT`) looked like a damaged file or folder, and the entry of it could be removed.
+- `Inode::Free()` stops when an attribute cannot be read or removed. The removed file keeps its blocks and its number until `checkfs` frees them, as it did already with too little memory.
+- `AttributeIterator::GetNext()` and `ResizeVisitor::_UpdateIndexReferences()` return errors instead of "no more entries". `Index::SetTo()` returns `B_BUSY` when an index is there but cannot be opened, because the volume is being unmounted by force. It said before that there was no such index, and a value could stay in it.
+- `Volume::MarkDamagedIndices()` no longer allocates memory while it holds its lock.
+
+**Limits.**
+
+- One read error still marks an index as damaged until `checkfs` runs. That is on purpose: BFS cannot tell a passing read error from a damaged disk.
+- When the inode of a folder or the start of its list of files is damaged, and not only unreadable, `rmdir()` still removes the folder. The files in it cannot be reached then, and their blocks stay in use until `checkfs` runs.
+- A file on a block that can never be read again can no longer be removed, nor can the folders above it.
+
+**Tested** on the host with the BFS code in `bfs_shell`, with blocks of 2048 bytes: files with the same value, a file that is removed while each block in turn cannot be read or gets no memory, and `rmdir` of a folder while each of its blocks cannot be read, with the error of a bad block and with that of a slow USB disk. All BFS host tests pass. In QEMU R5 starts from BFS, 300 files are made and removed again, a folder with files in it is refused by `rmdir`, and `checkfs` finds nothing. A forced unmount and an index that runs in a circle were not tested.
+
+## 2026-12-27 - GPU: RADV can see a video decoder, and r5-video-test (no driver has one yet)
+
+**Problem ([#6265](https://github.com/r5-operating-system/r5os/issues/6265)).** RADV asks the kernel which videos the graphics card decodes. The R5 DRM library always answered "none", and R5's Mesa was built without H.264 and H.265.
+
+**What changed.** This is the part of step A4 of `docs/design/VIDEO-DECODE.md` that needs no hardware.
+
+- The R5 DRM library answers RADV's questions about the decoder from the table that the driver gives. It does so only while the video ring takes jobs. R5's drivers have no such ring, so the answers are the same as before.
+- `distro/mesa/build-radv.sh` builds Mesa with `-Dvideo-codecs=all_free,h264dec,h265dec`. Mesa's encoders for H.264 and H.265 and its VC-1 decoder stay out. On Intel nothing changes: ANV only offers video with its own debug switch.
+- New program `r5-video-test`. It prints which formats and sizes Vulkan offers. Without a video engine it says "no video engine" and stops with exit code 2.
+- `scripts/hw-trace/make-video-tests.sh` makes the ten test videos with the checksum of every picture. `make-damaged-videos.sh` makes 25 damaged ones from them (cut off, wrong bytes, lost packets, no first key frame, another size halfway) for the fallback of step A5.
+
+**Limits.** The Mesa and libdrm packages have not been rebuilt or uploaded, so an image does not have these changes in Vulkan yet. `r5-video-test` does not decode; that needs R5's own FFmpeg.
+
+**Tested.** The library on a stand-in kernel, four times: a driver without the table, with only ring 0, with a video ring, and with a video ring that is off. `r5-video-test` on a stand-in Vulkan loader, six cases, and cross-compiled for R5. RADV, ANV, Lavapipe and EGL compile with the new option in a folder of their own. FFmpeg on Linux decodes all damaged videos without a crash or a hang. In QEMU R5 starts, GLTeapot runs, and `r5-video-test` says that there is no video engine and stops with 2. Not tested: real hardware.
+
+## 2026-12-28 - Mouse - R5 no longer forgets where a mouse that lies still is
+
+**Problem.** When the mouse has not moved for a moment, app_server sends `B_MOUSE_IDLE`. That message has no place in it. Since #6009 `EventDispatcher::_EventLoop()` read a place from it all the same, and `FindPoint()` sets the point to (0, 0) when there is none. app_server then had the pointer in the top left corner until the next move. When a window opened or closed in that time, the program under the pointer got a mouse move to that corner. The town in TowerUp jumped away in full screen for this reason.
+
+**What changed.** The place is only taken over when the message has one.
+
+**Found by** the work on TowerUp 1.5.
+
+**Tested.** In QEMU, with TowerUp in full screen and "Move at the edge" on. The pointer lies still in the middle and a panel opens. Before: the game is told that the pointer is at 0, 0, and the view moves to the sky. After: the view stays, and it still moves when the pointer is really at the edge.
+
+## 2026-12-28 - exFAT - a new size or time cannot lose a new file
+
+**Problem ([#6215](https://github.com/r5-operating-system/r5os/issues/6215)).** On exFAT the name, size and place of a file are a set of entries with a checksum. The checksum is in the first entry, the size and the place are in the second. When the first entry was the last one of a block, a new size or time changed two blocks. The disk writes those in any order. With the stick pulled out in between, the checksum was wrong and the file could not be found any more.
+
+**What changed.** `find_slot()` no longer puts a set where its first two entries are in different blocks (`ends_block()`). What is behind those two only changes with the name, and a rename already gives such a set a new place (#6211). At most one entry of 32 bytes per block stays empty for this.
+
+**Limits.** A file that another system put on such a place keeps the old risk until it gets another name. A first version moved those files at the next change. The review showed that a program that listed the folder at that moment could miss files or see one twice, so that part is out. #6215 stays open for it. Because of the entry that stays empty, a new file with a long name can now and then need one more cluster for its folder.
+
+**Tested.** On the host. `exfat_host` changes the size of ten files in a folder of two blocks, and gives the disk each single block that was written, and all but that one. Every file is found every time; the version before this change loses one. The whole driver on a disk in memory (`vfs_test`), `driver_test` and `bounds_test` pass. `fsck.exfat` did not check the results this time. In QEMU, on a USB disk with blocks of 512 bytes and on one of 4096: 300 files with short and long names are made, all get another size and date, 50 are removed and one gets a longer name. After unmounting and mounting again every file is there with the same contents.
+
+## 2026-12-28 - Searches - a program sees that a search failed
+
+**Problem ([#6257](https://github.com/r5-operating-system/r5os/issues/6257)).** When a disk error stops a search halfway, BFS returns the error since #6249. `BQuery::GetNextRef()` and `GetNextEntry()` turned it into `B_ENTRY_NOT_FOUND`, which is also the normal end. A program could not know that files were missing. The POP3 part of Mail is one that asks: it keeps a message on the server when it is not sure that it knows all mail on the computer.
+
+**What changed.** `GetNextRef()` returns the error of `GetNextDirents()` when that is below 0. `B_ENTRY_NOT_FOUND` still means the end. All file systems with searches give 0 at the end and an error otherwise; that was checked in the code of BFS, ramfs and packagefs. No program in R5 goes on asking until it gets `B_ENTRY_NOT_FOUND`, so none can stay in a loop.
+
+**Limits.** Tracker's Find window does not say yet that the answer is not complete. #6257 stays open for that.
+
+**Tested.** In QEMU searches by size and by name end as before, also one that finds nothing. The error itself was only read in the code: no disk error was made in QEMU.
+
+## 2026-12-28 - Host tests - the file system tests run side by side
+
+**Problem ([#6258](https://github.com/r5-operating-system/r5os/issues/6258)).** `scripts/quality/host-tests.py` ran the BFS and ext2 tests one after another, about 20 minutes on a computer with 12 threads.
+
+**Change.**
+
+- The BFS tests are a list of parts now (`bfs_parts()`). Each part runs in a process of its own, with a folder and a volume of its own, one per processor. Its output is printed in one piece. The folder of a part that failed stays in `generated/quality/bfs/parts`, and the report names it.
+- The ext2 cases run in processes instead of threads, because the checksums in Python made the threads wait for each other. The table for those checksums is made once.
+- `--part WORD` runs only the BFS tests with that word in their name.
+
+**Tested** with 10 processes on 12 threads: BFS and ext2 together took 8 and a half minutes, while other work ran on the same computer. The list of passed tests has every test that the old script passed. One BFS part alone takes 22 seconds, building included.
+
+## 2026-12-27 - Input - closing a device ends every wait, and loses no key
+
+**Problem ([#6238](https://github.com/r5-operating-system/r5os/issues/6238), [#6237](https://github.com/r5-operating-system/r5os/issues/6237)).** A program can wait for a report from an input device in one thread, and close the device in another. With a touch screen or touchpad on I2C, and with the mouse of Hyper-V, nothing woke the thread that waited. It stayed until the next touch or movement. On I2C one thread watches the interrupt line for all programs that use the device. When that thread was interrupted, for instance because its program was stopped, the others were not told and waited for nobody.
+
+With a Bluetooth keyboard it was the other way round. Each close put "canceled" over the last report, also when another program had just been told about that report. Its key was then lost.
+
+**What changed.** `bluetooth_hid`, `i2c_hid` and `hyperv/hid` do what `usb_hid` does since #6230. A close first marks the handle, and wakes the readers only when a thread uses that handle. The last report stays as it is. `MaybeScheduleTransfer()` gets the value that `HIDReport::WaitForReport()` looks at, so the thread at the interrupt line of `i2c_hid` sees the close as well. When it leaves, also after a report that could not be read, it wakes the others and one of them takes over.
+
+A report could also be lost without a close. While a key is held, the driver stops waiting at each repeat, and what came in before the next wait went to nobody. When that report said that the key was let go, the key went on repeating until the next one. The same could happen when a keyboard and a mouse share one input. Keyboards, mice, game controllers and tablets now keep the last 32 reports, as touch screens did already (`HIDReport::KeepReports()`), and at most 64 KB. When two handlers read the same report nothing is kept, because one would take it from the other. Two programs that read the same mouse directly now share its reports; `input_server` is the only one that does so in R5.
+
+**Tested.** On the host, with sanitizers: `scripts/test-touch-hid.cpp` now also has a keyboard and a mouse on one input, with reports that come in while nobody reads. The four drivers compile. In QEMU a USB keyboard, mouse and tablet work: 73 letters typed in a second and a half all arrive in order, a key that is held repeats and stops when it is let go, and a window can be dragged. **Not tested:** I2C, Bluetooth and Hyper-V devices; QEMU has none of them.
+
+## 2026-12-28 - Wi-Fi - the driver for MT7601U adapters cleans up after itself
+
+**Problem ([#6236](https://github.com/r5-operating-system/r5os/issues/6236)).** `if_mtw.c`, the driver for USB Wi-Fi adapters with a MediaTek MT7601U, did not free its USB transfers when the adapter was unplugged. Reading the rest of its start and stop showed more:
+
+- When the driver could not start the chip, it returned with its lock held and freed nothing. When it could not set up its transfers, it unlocked a lock that it did not hold.
+- `mtw_parent()` could return with the lock held, and the next user of the driver then waited forever. That happened when the interface already ran, for example when a program turned promiscuous mode on. That mode was also never set, because the same condition stood there twice.
+- Packets that waited to be sent were only freed when the interface was still up.
+
+**Change.** The driver now does what `if_run.c`, its older relative, does in the same places: `usbd_transfer_unsetup()` at detach, one way out of a failed start, and an unlock on every way out of `mtw_parent()`. The file is now in `distro/kernel`.
+
+**Tested:** it compiles. Not tested with an adapter: there is none here.
+
+## 2026-12-27 - ramfs - a write into shared memory is no longer lost
+
+**Problem ([#6273](https://github.com/r5-operating-system/r5os/issues/6273)).** ramfs keeps the shared memory of programs. When a program wrote to a part of a file that had no memory yet, while another thread read the same part through a mapping, the write could disappear without an error. The write filled a page of its own and put it in the cache afterwards. In the meantime the page fault of the other thread had put an empty page at that place. The second page was refused without a message, so the data was gone and the page was never given back.
+
+**What changed.** `cache_get_pages()` puts a new page in the cache before it is filled, marked busy. A page fault then waits for the data. `cache_put_pages()` only has to take the mark off. After a write that failed halfway the new pages stay, and are zero where nothing was written, as an empty part is. The RAM disk uses the same two functions and is repaired with it.
+
+**Tested.** In QEMU. A test writes 256 KB to a new file while a second thread reads the same pages through a mapping, 3000 times. The version before this change lost data in 2784 of them, the new version in none. A write from a mapping of the same new pages, and one with a buffer of which half does not exist, do what they should. All parts of the ramfs test of the entry below still pass. On a RAM disk: raw writes across pages, BFS with four writers at a time, `fstrim`, and a flush to its file. After that the RAM disk was made again from the file, and all files were the same.
+
+## 2026-12-27 - DVD - attributes that are open, removed or moved stay safe
+
+**Problem ([#6260](https://github.com/r5-operating-system/r5os/issues/6260)).** When R5 runs from a DVD, a layer in the kernel (`attribute_overlay`) keeps the attributes of files. An attribute that was open and then removed was used after its memory had been given back. The same happened to an attribute that moved to another file. There was no lock, so two programs could move the same buffer at the same time. There was no limit on the size, and a read behind the end gave an error.
+
+Reading the rest of the layer showed more. The entries of the attribute file on the disk were trusted, so a damaged disk could make the kernel read outside the buffer. The step from one entry to the next was one byte too short, compared with what `generate_attribute_stores` writes. So only the first attribute of each file on such a disk was right. After an error the layer could go on with half a list. A program that removed attributes while it listed them missed every second one, and a move that failed could lose the attribute.
+
+**What changed.** An attribute has a reference for the list and one for each program that has it open. One lock per volume protects the attributes; it is not held while the disk is read. `IsValid()` checks each entry before it is used. A move changes nothing until everything that can fail is done. An attribute can be 1 MB. A write past that gives `E2BIG`. An open list moves along when an entry before it goes away.
+
+The independent review found three older faults. A program that asked for a list of attributes with a very small buffer made the kernel write past that buffer. Each time the attributes of a file were read, three nodes stayed in memory. The size of the attribute file came from the disk and had no limit; it is 16 MB now.
+
+**Limits.** Only the layer for a DVD. Attributes that a program writes there are only in memory. They are gone after a restart, and earlier when the kernel lets go of a file that nobody uses.
+
+**Tested.** The host test has the entries of a disk, cut off at each length, the limit and reads at and behind the end. It passes with the address sanitizer. In QEMU with an ISO made for this, mounted as `iso9660:attribute_overlay`: the three attributes of a file are right, eight threads read 200 files at once, and six damaged attribute files give no attributes and take new ones. An open attribute can still be read and written after it was removed. A list with a buffer of 1 to 59 bytes stays inside it. Six threads that write, move and remove while four others list did 37,000 rounds without a wrong byte, and the disc can be unmounted afterwards. With `write_overlay` in between, attributes on the disc itself are not seen ([#6280](https://github.com/r5-operating-system/r5os/issues/6280)); that was so before. Not started from a DVD.
+
+## 2026-12-27 - ramfs - a search stays right while files come and go
+
+**Problem ([#6269](https://github.com/r5-operating-system/r5os/issues/6269), [#6261](https://github.com/r5-operating-system/r5os/issues/6261), [#6259](https://github.com/r5-operating-system/r5os/issues/6259)).** A search on a ramfs volume keeps its place in an index between two results. When the file at that place was deleted, the next result was read from memory that had been given back. ramfs has `Suspend()` and `Resume()` for this, but nothing called them. Calling them would not have been enough: the iterator of the tree also remembers the node after the current one, a removal skipped or repeated a file, and the volume walked a list of listeners that changed under it.
+
+Other faults were near it, all of them older. An attribute that was written only in part did not tell its index. An attribute that grew past 1024 bytes in a second write made the whole volume hang: `_SwitchToCacheMode()` held the lock of the cache while it called a function that takes the same lock. When memory was short, the kernel used a NULL pointer. A search for one exact value could miss files with that value, because `FindFirst()` stopped looking below a file with another value. A float attribute that is not a number could break the order of its index. When the data that a program writes was not in memory yet, for example a mapped file, ramfs put zeros in the program's memory and wrote those. And two debug calls used the address of a program without checking it, so any program could stop the kernel.
+
+**What changed.** Each index now knows every search that is open on it, and moves it on before a file, a link or an attribute goes away or changes its place (`_MoveIterators()`, `EntryUnlinked()`). No memory is needed for that, so it cannot fail. The iterator looks up the next node again when it moves. The listeners per file and per name are no longer used, and `Suspend()` and `Resume()` of the index iterators are gone. `ramfs_read_query()` takes the write lock, as packagefs does. `Attribute::WriteAt()` tells the index after a write that failed halfway. `DataContainer` stays with the small buffer when it cannot make a cache, and a new file that gets no cache is not made. It moves its data without the lock of the cache. `_DoCacheIO()` brings the memory of the program in and keeps it there before it tries again, as the file cache of the kernel does, and a write starts again from its beginning. `FindFirst()` and `FindLast()` go on to the bottom of the tree. A value that is not a number has one fixed place, after all numbers. A node that could not be added to its folder is given back through the VFS when the VFS knows it, and a rename that fails puts the file back in its old folder instead of the new one. The two memory caches of the kernel set what their destructor uses before they can fail. The two debug calls are removed; nothing used them.
+
+**Limits.** A file that is renamed, or changes its size, date or attribute, during a search can still be found twice or not at all, depending on where it goes in the index. The paths for too little memory were read and not run.
+
+**Tested.** In QEMU, on a ramfs volume, with a test that deletes, renames, resizes and changes files while five kinds of searches are open, also from four threads. The version before this change stopped the whole kernel in the search test and with an attribute that is not a number, and it hung with the attribute that grows. Of the files with one exact size it missed up to 65 of 66. The new version passes every part, and the two debug calls are refused. The searches with two conditions and the index test of the entry below still pass on BFS and ramfs. The zeros from memory that is not there yet were found by reading: writing 60 mapped files is right with the new version, and was also right with the old one in this test.
+
+## 2026-12-27 - Buttons - the blue button is also as high at 125 percent
+
+**The problem.** At a text size of 15 points (125 percent) the blue main button was 2 pixels lower than the plain button beside it. At 12 points they were equal since [#6063](https://github.com/r5-operating-system/r5os/pull/6063). Seen in TowerUp's New tower page, measured in a screenshot: 36 pixels for the plain button, 34 for the blue one.
+
+**What changed.** `BAccentButton::_FaceFrame()` took the frame insets of the control look and left one pixel for the edge. Those insets grow with the text (2 becomes 3 at 15 points), but the control looks draw the face one pixel inside the frame at every size. The blue face now does the same.
+
+**Limits.** With the text size of 12 points nothing changes.
+
+**Tested.** Measured in QEMU on TowerUp's New tower page at 15 points, in R5 and in R5 Modern: both buttons go from line 678 to line 713.
+
+## 2026-12-27 - GPU: the interface can use more than one ring (no driver offers one yet)
+
+**Problem ([#6265](https://github.com/r5-operating-system/r5os/issues/6265)).** The part of a graphics card that decodes video takes its work through a ring of its own. The R5 GPU interface, the common core and the R5 DRM library only knew ring 0, the graphics ring, and each file had one queue. A long video job would have held back the window that shows the video.
+
+**What changed.** This is step A2 of `docs/design/VIDEO-DECODE.md`. `docs/GPU-ARCHITECTURE.md`, "More than one ring", has the details.
+
+- `GET_INFO` ends with a table of the rings and the video formats. It stands after the vendor block, so nothing in front of it moves and the published libdrm package keeps working.
+- Each file has a queue per ring. Each ring next to ring 0 has 16 of the 64 job places, and ring 0 has the rest. Without such a ring, ring 0 has all 64, as before.
+- The fence page's `retired` stops before the oldest job of the file that still runs, on whichever ring. The present mark and the buffer fences remember the last job for each ring.
+- The watchdog, the busy time and the list of clients count per ring. Before a reset after a hang, and before the GPU goes off, the driver must stop the engines of the other rings. If one does not stop, the reset is not tried, the GPU stays off, and no memory that a job may use is given back until the restart. A fatal error of the graphics engine is blamed on a job of the graphics ring.
+- app_server reads a present mark again after each wait, until every job on the image is done. With jobs on two rings the later one can finish first, and the image could have been shown, or given back, while its copy still ran. The thread that gives overtaken images back now goes on to the next one after a wait that succeeded, also with ring 0 alone; before, it left that to the next refresh. Each wait has its full second, and it stops at the first one that times out.
+- A driver that has another ring fills eight new entries at the end of `r5_gpu_backend.h`. The entries of ring 0 are the same, and so are the GFX9 sequences.
+- The R5 DRM library sends a video job to the ring that the table names, and refuses it when there is none. `r5gpuinfo` prints the table.
+
+**Limits.** No driver offers another ring, so nothing about videos changes yet, and every other ring number is refused as before. Intel's driver does not give the table. The reset of one engine alone comes later (step A6). The R5 DRM library in the image is a package; the new library code is used after the next build of that package.
+
+**Tested.** On the host only: `scripts/test-r5-rings.cpp` (new) runs the real core with a driver that has a second ring; it fails for each of 22 rules that was broken on purpose, one at a time. A review of the first version found seven mistakes; each has a test now. `scripts/test-r5-sched.cpp`, `scripts/test-r5-libdrm.c` (without the table, with ring 0 only, and with a video ring), the fence page and Intel library tests, and the other host tests in `scripts/` pass. The three kernel files and `CompositorShare.cpp` pass a syntax check with the R5 compiler. Started in QEMU with the desktop drawn by the processor: the desktop, WavePebble 3D and GLTeapot side by side, and two WavePebble 3D without v-sync work as before, with no fence timeout in the syslog. QEMU has no supported GPU, so the kernel part has not run on hardware yet.
+
+## 2026-12-27 - Searches - a search for a name and a size finds its files
+
+**The problem.** A search with two conditions could find nothing when one of them was the size or the date of a file, although the file was there ([#6264](https://github.com/r5-operating-system/r5os/issues/6264)). `((name=="a")&&(size==0))` found nothing, and `((size==0)&&(name=="a"))` found the file. The first one happens when the search goes through the names and compares the size with each file. There the parser did not say how long the size is, so every size looked smaller than what was asked: `==`, `>` and `>=` found nothing, and `<` found every file.
+
+A search that was closed before its end also lost a small piece of kernel memory each time, on the volumes of packages and in ramfs ([#6244](https://github.com/r5-operating-system/r5os/issues/6244)). BFS had a repair of its own for that since #6249.
+
+**What changed.** `QueryParser.h`, which BFS, packagefs and ramfs share, is now in `distro/kernel`. `Equation::Match()` sets the length for `size` and `last_modified`, and the destructor of the query gives its place in the index back. The two workarounds in `Query.cpp` of BFS are gone: the `Rewind()` in the destructor, and the rule that a damaged index of sizes or dates counted for a search that does not go through it.
+
+Removing an index of ramfs had two faults that go with this. Only the first of the open searches heard that the index was gone, so with the new destructor another one would have used freed memory when it closed. And the loop over the attributes in the index never went on to the next one: with one file in the index it did not end. Only the administrator can remove an index. Both are repaired, also in the two built-in indices that had the first loop. Two older faults showed once removing an index ended. An index for numbers also has attributes of another size, for example a new one that is still empty, and those were not told that the index was gone. The next write to such an attribute used freed memory. The index now knows every attribute that points to it. The memory of the tree with the entries was also never given back.
+
+**Limits.** A search on ramfs can still read memory of a file that is deleted at the same moment ([#6269](https://github.com/r5-operating-system/r5os/issues/6269)). That is older and has nothing to do with this change.
+
+**Tested.** On the host, in `bfs_shell`: twenty new questions, each condition first and second. With the old file eleven of them get the wrong answer, with the new one none. The other BFS host tests pass, and those that end a search early no longer report lost memory. In QEMU (AMD64), 27 Dec 2026, on BFS and on ramfs, with this change and without it: seven searches with two conditions, and an index removed while three searches use it, then writes to the attributes, then 300 times making, filling, searching and removing an index. With the change all of it passes on both. Without it, a search for a name and an old date gives a file it should not on BFS, and on ramfs the test never comes back. packagefs was only read. An independent review found the faults in the index of ramfs, and a last round found no others.
+
+## 2026-12-27 - A plan for playing videos with the graphics card
+
+**Problem ([#6265](https://github.com/r5-operating-system/r5os/issues/6265), [#5282](https://github.com/r5-operating-system/r5os/issues/5282)).** The processor decodes every video in R5. The video engines of the AMD and Intel graphics are not used.
+
+**What changed.** Only documents. `docs/design/VIDEO-DECODE.md` describes the whole way of a picture, from the file to the screen: what there is, what each chip can decode, the kernel drivers, the R5 GPU interface, the Media Kit, licences, steps and risks. AMD comes first, then Intel. The owner chose on 27 Dec 2026: H.264 and H.265 are built into Mesa next to the free formats; R5 builds its own FFmpeg 8.1 with Vulkan; the firmware and the stop of AMD's video engine may be added around the fixed GFX9 sequences, without changing an existing step; Intel gets the GuC and HuC firmware from the start, for H.265.
+
+**Limits.** Nothing is built or measured. The Linux recordings that must come before the code are described in the document and have not been made. Neither chip can decode AV1.
+
+**Tested.** Nothing to test. The facts come from the sources of Linux, Mesa and FFmpeg that the document names, and from the headers of the firmware files.
+
+## 2026-12-27 - Appearance Kit: a segmented control takes the size a program asks for
+
+**Problem ([#6252](https://github.com/r5-operating-system/r5os/issues/6252)).** `BSegmentedControl` always gave its own size to the layout. `SetExplicitMinSize()`, `SetExplicitPreferredSize()` and `SetExplicitMaxSize()` did nothing, while every Haiku control looks at them. TowerUp asked for 152 pixels for its speed buttons and got 99.
+
+**What changed.** The three size calls go through `BLayoutUtils::ComposeSize()`, as in `BAccentButton`. With `SetEqualWidths(true)` a wider size is shared among the segments. Without it, the segments keep their own width and the rest of the well stays empty; the header says so.
+
+**Who notices.** In this repository only the tabs on the page of an app in Appsolutely ask for a size of their own. They can only get wider in a narrow window. No other control changes.
+
+**Tested.** A small program that asks a control for its sizes ran in QEMU on the build before and on the build with this change. With a minimum of 300, a preferred width of 320 and a maximum of 340 the control said 93 before, and says 300, 320 and 340 now; without a size of its own it says 93 in both. The page of an app in Appsolutely looks the same in both at the normal window size, because the tabs already get 347 pixels there and ask for at least 300. A narrower window was not looked at, and no other screen with this control was opened.
+
+## 2026-12-27 - BFS: after a power cut a file no longer shows old contents of the disk
+
+**Problem ([#6124](https://github.com/r5-operating-system/r5os/issues/6124), [#6248](https://github.com/r5-operating-system/r5os/issues/6248)).** What a program writes stays in memory for a while. The size of the file could be on the disk before its contents. After a power cut in between, the file had its new size, and the new part showed whatever those blocks held before: parts of deleted files, possibly of another person.
+
+**What changed.** The disk gets the size of a file only when the contents up to there are on the disk.
+
+- **A file that gets longer** keeps its old size on the disk until its contents are written. That happens after about 3 seconds, and at once with `fsync()`, a sync, or an unmount. A file that is written all the time is saved again every 3 seconds. After a power cut the file is shorter, and what it has is right. This goes for large attributes and long links too.
+- **A file that takes the name of another one**, the way most programs save, is written before it gets that name, and so are its large attributes. That is also done when only a part was changed after its size was saved, like the header of a zip file or a picture. After a power cut there is the whole old file or the whole new one.
+- **A file that is emptied and written again** is saved as soon as it is closed. A power cut in the short time before that leaves a part of the new contents, or an empty file.
+- **Reading a file while another program makes it longer** gives zeros or the new contents, and no longer what the blocks held before.
+- **The size and the date of a file go to the disk together with the indices.** Before, a file could have a new size and date on the disk while the indices had the old ones. When that file was deleted after the next start, its old entry stayed in the indices for good. That also goes for a file that a program opens and empties, before anything is written to it. It happened at a normal shutdown too: the kernel writes a small file (`r5-shutdown-trail`) after the last sync, and deletes it at the next start.
+- **Deleting a file that was new at a power cut** gives back all of its blocks. Such a file has the size 0 and can have blocks already.
+- **A large attribute that is opened and emptied** leaves the index with its old value. That value stayed in the index for good, also without a power cut.
+- **After a change that failed**, a file does not say any more that it is longer than what the disk will have.
+- **A disk that takes no writes any more** does not stop a sync or an unmount: each file is tried once, and after 8 failures in a row the rest is not tried. The sync returns the error. The syslog says how many files are shorter on the disk than programs made them. A rename goes on, and the syslog names the file.
+
+The disk format is the same: older versions of R5 and Haiku read these volumes as before.
+
+**Limits.**
+
+- After a restart the log can still be replayed. That is harmless: `fsync()` puts a change in the log first, and the boot volume is not unmounted at a shutdown.
+- After a power cut a file that was open can have an older date.
+- A search by size finds the new size of a file a few seconds later than before.
+- Saving a file over an old one takes about 1 millisecond more, because the contents are written first: in QEMU 1000 times took 1.1 seconds instead of 0.2. Copying 5000 or 15,000 small files, copying 300 MB, and saving with `fsync()` take as long as before. Saving the sizes of 15,000 files while 15,000 others are made takes 9.0 seconds in the test shell. It was 18.7 seconds before the list was changed.
+- A large attribute with an index can differ from that index after a power cut, as before ([#6263](https://github.com/r5-operating-system/r5os/issues/6263)).
+- Changing a file in place, without giving it the name of another one, is as it was: after a power cut a part can be new and a part old.
+
+**Tested.** With the host tests of BFS and ext2 (`host-tests.py --only bfs,ext2`): 352 passed, none failed. The new tests write on a volume that is full of one letter, stop the disk after each write, start again, and look for that letter in the files. They do this for a file that gets longer, that is cut, and that replaces another. Others have a page that cannot be written, a disk that is gone, too little memory, and a program that reads while another writes. Each of 45 parts of the change was changed or left out once. A test failed 44 times. The other one is what `checkfs` puts in the size index when it has no memory for its list, and that has no test. The test shell has no threads, so two more parts have no test: waiting for the lock of a file without holding the journal, and an attribute that another program replaces while it is emptied. The tests found two mistakes in this change before it was done. After a transaction that failed, the size index did not get the new size. And a program that watches a file did not hear at its close that it was longer. The files compile for R5. In QEMU, against the build before: QEMU was stopped three times while a program saved files on a disk full of old text. Before, the saved document had old disk contents in 2 of 3 tries. Now in none of 3, and `checkfs` found nothing. After two restarts with thousands of new, renamed and deleted files, `checkfs` found nothing either. When a USB disk was pulled out during a copy, the volume was unmounted, and the syslog had the number of files. Not tested: a real disk, or one that keeps writes in its own cache.
+## 2026-12-27 - checkfs: only an administrator can start it, and change the boot block
+
+**Problem ([#6254](https://github.com/r5-operating-system/r5os/issues/6254)).** Any program that could open a folder on a BFS volume could start `checkfs` on it, with repairs. That also locks the volume for everybody until the check ends. It could write next to the superblock as well, where the code is that starts the computer. BFS did not ask who did it. `checkfs` talks to BFS itself, not through the system call for repairs, which did ask.
+
+**What changed.** BFS does these four calls for root only: start a check, check the next file, stop a check, and change the boot block. That includes a check that repairs nothing. `checkfs` without `sudo` now says "Only an administrator can check or repair a volume. Use "sudo checkfs"."
+
+**Limits.** A standard account cannot run `checkfs -c` any more, also not on its own USB stick. The installer runs `makebootable` as root and is not affected. DriveSetup does not use these calls. `fstrim` is still open to everybody: it only tells the disk which blocks are free.
+
+**Tested.** On a host, in `bfs_shell`: another user gets "not allowed" for each of the four, before and during a check of root, and nothing on the volume changes. Root can still do all four. Each of the four was left out of the change once, and the test failed each time. BFS and `checkfs` compile with the cross compiler. In QEMU: `checkfs -c /boot` as a standard user gives the text and the status 1, and as root it works. Not tested: a real disk.
+
+## 2026-12-27 - Attributes in memory no longer show old kernel memory
+
+**Problem ([#6253](https://github.com/r5-operating-system/r5os/issues/6253)).** Some file systems keep attributes in kernel memory. A program that wrote behind the end of such an attribute could read back what was in that memory before. This was so on ramfs (up to 1 KB; `/var/shared_memory` is one, and everybody can write there) and on the layer that holds attributes when R5 runs from a DVD. On a music CD it needed a write that fails. BFS does this right already, and so do the files on ramfs. A write to an attribute on ramfs close to the largest possible position went outside its buffer, which in the kernel is a crash. And somebody who made a file there almost as long as the largest number took all free memory from everybody, until the file was gone. Haiku has all of this too.
+
+**What changed.** ramfs, `attribute_overlay` and `cdda` fill the whole new part of an attribute with zeros. ramfs refuses a write or a size that goes past the largest number, and a negative size. The kernel refuses to set aside more memory than the sums can hold (`vm.cpp`).
+
+**Tested.** On a host, with the code of the three file systems and a `malloc()` that never gives empty memory: writes behind the end, two holes, longer again after a cut, and a write from a buffer that is not there. Each of the seven parts of the change was left out once, and the test failed each time. All three compile with the cross compiler. In QEMU, with a file in `/var/shared_memory`: 200 attributes with a gap showed no old memory. A file of the largest possible size is refused; before, it was given, and the desktop stopped for lack of memory. Not tested: a DVD or a music CD.
+
+## 2026-12-27 - BFS: a damaged index no longer stops you from saving, renaming or deleting files
+
+**Problem ([#6093](https://github.com/r5-operating-system/r5os/issues/6093), point 1).** An index is the list that searches use, for example of all names or sizes. When a block of one was damaged, every change that had to go into it failed: with a damaged `name` index no file could be made, renamed or deleted on the whole volume.
+
+**What changed.** The owner's choice: go on working until `checkfs` makes the index again, and accept that searches can miss files until then.
+
+- The first change that finds the damage is taken back as a whole and made again without that index. From then on the index is left alone, so there is never half a change in it. That is also written on the disk, in the header of the index, together with that change. So the next start and `checkfs` know it, also after a power cut. An older R5 or Haiku sees an index that it cannot open. The syslog says it once for each index: `The index "size" of volume "Data" is damaged (...). It is not changed any more, and queries can miss files. Run checkfs to make it again.`
+- This goes for making, deleting and renaming files, folders and links, for writing and removing attributes, and for the size and date of a file.
+- `checkfs` always makes such an index again, also when its blocks can be read again by then.
+- **A search can miss files, but gives no wrong ones.** On an index that is left alone it looks at each file whether it still has the value from the index, also after a new start. When a search comes to damage, the program gets an error at the end of the answer, and the syslog says that files can be missing. There is no error when another part of the search already gives all files.
+- **Too little memory or a full disk is not damage.** The change is taken back, the program gets the error, and the index stays in use. The same goes for too little memory while an index or an attribute is looked up: that no longer counts as "there is none". When an index cannot be opened, or the folder of the indices cannot be read, that is tried a second time. One failed read inside an index does mark it.
+- An index with the name `size`, `name` or `last_modified` but with another type no longer stops the work. Files are left out of it. (An unsigned 64-bit `size` or `last_modified` index is kept up to date, as before.)
+- When `checkfs` is stopped halfway, an index that it had not finished stays marked. The next `checkfs` makes it again.
+- `resizefs` refuses while an index is damaged, and says to run `checkfs` first.
+- Live queries hear of a change when it is made, and no longer of one that is taken back.
+- When `checkfs` cannot put a file in an index, the syslog has the name and the number of that file, so that a person can replace it.
+- After a repair the volume reads the folder of the indices again. It kept an older copy of it in memory.
+
+**Also fixed, found by the new tests.** With too little memory while a deleted file was cleaned up, half of that was kept: its attributes could stay in an index while its blocks were given to another file. Now all of it is taken back, and `checkfs` cleans it up. A failed write to a large attribute kept that attribute in use, so the volume could not be unmounted. A search that stopped before its end lost a little kernel memory (for `packagefs` and `ramfs`: [#6244](https://github.com/r5-operating-system/r5os/issues/6244)), and so did unmounting a volume after a transaction that changed nothing. When the block of a file could not be read, BFS went on with what happened to be in memory at that place. When that happened just after a change was taken back, a file or attribute could be deleted that was still in its folder. When the old value of an indexed attribute cannot be read, writing it fails now, and removing it marks the index: the old value used to stay in the index without a word.
+
+**Limits.** The mark needs one block that can be read and written. When that fails, it is tried again with a later change and at each `sync`, and the syslog says that `checkfs` has to run before the next start. If the power goes before it works, the index looks whole while it is behind. When a block of the folder of the indices cannot be read, twice in a row, the work goes on without the indices in it. There is no mark then, because BFS does not know where they are. The syslog says once to run `checkfs`. When the block can be read again later, `checkfs` finds a new file that is not in an index, but not an attribute that has another value by now. Nothing is written in an index when `checkfs` found that a file uses the same blocks, or when its blocks have the header of a folder. Programs that use `BQuery` still see the error of a search as a normal end ([#6257](https://github.com/r5-operating-system/r5os/issues/6257)). When a file with several attributes is deleted and one of their indices turns out to be damaged at that moment, a live query can hear twice that the file is gone.
+
+
+**Tested.** With the host tests of BFS and ext2 (`host-tests.py --only bfs,ext2`): 329 passed, none failed. The new tests damage each index in several ways, and then make every kind of change, with each change once as the one that finds the damage. They also take away the memory at every step, and fill the disk. Each part of the change was left out once, and a test failed each time, except for four: the special files that the test shell cannot make, one that only saves an extra try, one that only gives another message, and too little memory at the moment that `checkfs` stops halfway. A test also stops the disk after each write, and compares the index with the files. The files compile for R5. In QEMU, on a USB disk: the root block of the indices `size` and `last_modified` was overwritten, and in a second run that of `name`. 300 files were made, 300 renamed, 300 deleted and 300 made longer without one error, also after a new mount. `checkfs` made the indices again, the searches were whole after it, and a second `checkfs` found nothing. Not tested: a real disk with a bad block.
+
+## 2026-12-27 - Text on glass: no light rim around the letters (#6146)
+
+**Problem ([#6146](https://github.com/r5-operating-system/r5os/issues/6146)).** Letters, stars and other smoothed shapes on a glass panel had a light rim when something dark was behind the glass (owner, seen in TowerUp 1.1). With `B_OP_COPY` and `B_OP_OVER` the edge of a letter was mixed with the color stored in the pixel, which on glass is the light tint, and written with alpha 255.
+
+**What changed.** app_server knows which windows have glass views. In those windows an edge on a pixel with an alpha below 255 now keeps the color of the letter and gets its coverage as alpha, as `B_ALPHA_COMPOSITE` already did, and the compositor mixes it with what is behind. This is in the shader (`over()` in `SkiaShaders.h`) and in the drawing on the CPU (`SkiaRasterBlend.cpp`), so every program gets it without a change. Windows without glass and bitmaps are drawn as before.
+
+**Tested.** On a host, the old and the new CPU code side by side with 60,000 random drawings: without glass, and on opaque pixels of a window with glass, no byte differs. On glass every edge pixel has the color of the letter and its coverage. In QEMU with TowerUp 1.1, in R5 and R5 Modern, light and dark, next to the build before: the rim around letters and stars is gone, and a line that changes all the time (the clock at 10x) is drawn clean. **Limits.** The shader was not run on a real GPU.
+
+## 2026-12-27 - A file that a program makes longer no longer shows what was on the disk before
+
+**Problem.** `BFile::SetSize()` asked the file system to make a file longer without filling the new part with zeros. On BFS, ext2/3/4 and FAT a program could then read what was in deleted files at that place on the disk, also those of another person. This was found by reading the code. `ftruncate()` did not have this problem.
+
+**What changed.** The system call that programs use drops that request (`B_STAT_SIZE_INSECURE`), so the new part reads as zeros on BFS, ext2/3/4 and FAT too. The program gets no error. On ramfs a file is safe; an attribute can still show old kernel memory when it is made longer ([#6253](https://github.com/r5-operating-system/r5os/issues/6253)). The kernel can still ask for it, for the swap file. `libbe` and its interface are unchanged.
+
+**Limits.** Making a file much longer with `SetSize()` takes more time, because the zeros have to be written: for 500 MB in QEMU 3.4 seconds instead of 45 ms, with the `sync` after it. On ext2/3/4 other changes on that volume wait for it. When the power goes before the zeros are on the disk, BFS can still show old contents ([#6124](https://github.com/r5-operating-system/r5os/issues/6124)).
+
+**Tested.** The file was checked with the cross compiler. In QEMU, on a disk that was filled with files of one letter which were then deleted: a new file of 500 MB showed 389 MB of those old letters before this change, and only zeros after it. The call and the `sync` after it took 45 milliseconds before and 3.4 seconds now. The swap file was still made at start. **Not tested:** FAT and ext2 in QEMU, and a real disk.
+
+## 2026-12-27 - checkfs: an index with a damaged first block is made again
+
+**Problem ([#6197](https://github.com/r5-operating-system/r5os/issues/6197)).** When the first block of an index was damaged, for example the one of `size`, `checkfs` left the index alone, as it does with a damaged folder. That also stopped every other repair in that run, and in every run after it. The files could be used, but a search by size found nothing.
+
+**What changed.** Everything in an index can be read back from the files. So `checkfs` now gives such an index a new, empty tree and fills it again, as it already did when a block further on was damaged. The same goes for a damaged root node, and for a header in which only the size of the tree, the number of levels, the size of a node or, for `name`, `size` and `last_modified`, the type is wrong. The index itself is not touched before the walk through all files has succeeded.
+
+- **A repair that stops halfway is seen.** The files go into the index in many transactions. After Ctrl-C or a power cut in between, the index looked whole, and for an index of an attribute (`MAIL:subject`) the next `checkfs` found nothing wrong, while searches missed files. This could already happen with damage further on. Now the header has no magic number from the first write until all files are in, so the next run makes the index again. Haiku and older versions of R5 see an index that cannot be opened, as with other damage.
+- **A large index on a small volume** can be repaired. It was emptied in steps of 1 MB, which is more than the log of such a volume holds.
+- **One index that cannot be repaired no longer stops the others**, also when it only refuses one file.
+- **A file whose value cannot be read at that moment is not left out in silence.** The index stays marked as damaged, and `checkfs` says so. In the comparison of `name` with the files, such a file was seen as a wrong entry; now it is left as it is.
+- **A file with two entries in a folder** goes into a new index once, not twice.
+- **Blocks that something else uses are left alone.** `checkfs` wrote over them when it made the index again, and the file lost its contents. It now looks at all blocks of the index, also those with its block runs and those it keeps for later, and says why it leaves an index.
+- **With the name index damaged, blocks that nothing leads to stay in use** in that run, because only that index may have known the file. That also goes when its inode is damaged.
+- An index that programs made is left alone when its inode has another type than its tree. It no longer stops the other repairs.
+
+**Limits.** An index of which the inode itself is damaged is not repaired. It is left alone, or it is removed when the inode cannot be recognised at all; both are as before ([#6240](https://github.com/r5-operating-system/r5os/issues/6240)). A damaged name index together with a folder entry that leads to nothing is not repaired, and the blocks that were kept are freed by the next run ([#6232](https://github.com/r5-operating-system/r5os/issues/6232)).
+
+**Tested.** New host tests (`bfs_index.py`), with blocks of 1024 and 2048 bytes, mostly on an index of an attribute: eight kinds of damage in the first two blocks, `checkfs` stopped in the middle, a power cut during the repair, two indices of which one fails, a file that uses the same blocks, another type in the inode or in the header, a value that cannot be read, a folder with a wrong number of levels, and a file with two entries. After the repair searches find all files, and the next run finds nothing. The tests from before damage the indices of `size`, `name` and `last_modified`. Not run in QEMU or on a real disk.
+
+## 2026-12-27 - BFS: resizefs can make a volume larger
+
+**Problem ([#6102](https://github.com/r5-operating-system/r5os/issues/6102)).** `resizefs` in `bfs_shell` could only make a volume larger as long as the block bitmap and the log kept their size. Otherwise it stopped with "MoveLog: Could not allocate space to move log area!". The files had been moved out of the way of the new log, and to keep that place free, the allocator refused every block in it. That included the log itself, for which it was meant. Haiku has this as well.
+
+With that fixed, the test found more:
+
+- When the bitmap grew by more than the length of the old log, the blocks between the old and the new log were left out. They were free in the bitmap, so a file could get them while the bitmap was there.
+- The volume keeps an inode of its own for the folder of the indices. When that folder moved, this one still led to the old blocks. New files were left out of the indices without a word, and moved files kept their old number there.
+- An indexed attribute of 256 bytes or more was looked up with one byte too many. So a file with such an attribute, when it moved, was lost from that index. The same code moves files when a volume is made smaller.
+- Nothing looked at the size of the disk. The volume could become larger than its disk, and the next mount refused it.
+
+A review of this and the tests that it asked for found the rest. These are older and also count when a volume is made smaller:
+
+- A stop at the wrong moment, while the root folder or the folder of the indices moved, left a volume on which searches found nothing. The superblock got the new place in a later write than the folder itself.
+- `resizefs`, also a dry run, gave back spare blocks of the folder of the indices. The volume did not know that and could write the folder to them later, over the contents of something else.
+- A volume that was mounted read-only because its log could not be replayed was resized all the same, and that log was lost.
+- An indexed attribute without contents stopped the resize.
+- A large file could not be moved when the number of its blocks was a multiple of 65,536, and a file in very many pieces stopped the resize with "No space left on device".
+- `bfs_shell` could work with an old copy of the folder of the indices, when indices were made after something had looked at that folder. `resizefs` and `checkfs` then stopped with an error, on a healthy volume.
+- With groups of more than one bitmap block, the allocator could put something behind the new end.
+
+**What changed.** All of that is fixed, in `ResizeVisitor.cpp`, `Inode.cpp`, `Journal.cpp`, `BlockAllocator.cpp` and the new `Volume::IndicesMoved()`. The new place of such a folder now goes into the superblock with the write that makes its log entry count. When the log cannot be moved, the blocks for the new one are given back. The format of the disk stays the same.
+
+**Limits.** Only in `bfs_shell`. In R5 itself BFS still refuses to resize a volume (#6132). A volume cannot get so large that the bitmap and the log no longer fit in the first allocation group; that was refused before, too. With `--start-offset` and `--end-offset` on a real disk, `bfs_shell` still sees the size of the whole disk ([#6234](https://github.com/r5-operating-system/r5os/issues/6234)). After a stop halfway, run `checkfs` before the next try, and also before a computer starts from that volume: the root folder can be in the log only, which the boot loader does not read.
+
+**Tested.** New host tests make seven volumes larger, with blocks of 1024 to 8192 bytes: one where nothing has to move, one with a second bitmap block, one with a larger log, one with many more bitmap blocks, one of 20 MB that becomes 5000 MB, and two with large blocks. After that the files have their contents, searches find them, also a new one, and `checkfs` finds nothing. On a disk that is too small nothing changes, and a dry run changes nothing. Then growing is stopped at many writes, the superblock is refused at every write, and every transaction is refused once: the files stay, searches find them, the volume can still be used after a stop, and the next try works. A read-only volume is not touched. A volume of 4 GB with large groups is made smaller, and one with only small holes. Indices are made before and after `checkfs` and `resizefs`, and none is lost. The tests fail without each part of the change, except one that only ends a failed resize a step earlier. Not run in QEMU or on a real disk.
+
+## 2026-12-27 - BFS: a search no longer misses everything while a change is taken back
+
+**Problem ([#6206](https://github.com/r5-operating-system/r5os/issues/6206)).** When BFS takes back a change, for example because a disk gives an error, it told every part of that change that it was over, and unlocked it at once. The inode of an index came before its B+tree. So a search that waited for the index could start while the tree in memory still had the root of the change that was taken back. If the root had just moved, the search found nothing at all.
+
+A search that was already halfway had a second problem. It has a position in the tree, and that moves along when names come in or go away. When the change was taken back, the position stayed moved. The search then missed a name, found one twice, or ended early. A program that lists a folder reads it in the same way.
+
+Nothing wrong was written. Found by reading; Haiku has both as well.
+
+**What changed.** `Transaction::NotifyListeners()` first puts everything back, and unlocks after that. A search keeps the position that it had before the open transaction moved it, and `Inode::TransactionDone()` gives that back. The same loop in ext2 was looked at: nothing there depends on the lock of another part, so it stays.
+
+**Limits.** A list of the attributes of a file has the same problem with its position, and needs another solution ([#6239](https://github.com/r5-operating-system/r5os/issues/6239)).
+
+**Tested.** A new host test takes back the making of each of 150 files once, and reads the name index as soon as its lock is free. Without the change it finds 0 of 63 names. Before each of those, and before many names are removed and put back, searches start in both directions and stop at different places. After it they go on, and each finds every name once. When a query leaves out the other files with a key that does not match, a take-back does not bring them back. The test fails without each part of the change. Not run in QEMU or on a real disk.
+
+## 2026-12-27 - USB: a controller that stops answering is stopped (#6123)
+
+**Problem ([#6123](https://github.com/r5-operating-system/r5os/issues/6123)).** When a request to a USB disk takes too long, the xHCI driver tells the controller to stop, and gives the memory back. It also did that when the controller gave no answer. If the controller then went on with the old request after all, it could write over memory that something else was using by then, or put wrong data on the disk. Found by reading, never seen happening.
+
+**What changed.** In the xHCI driver, by two decisions of the owner (27 Dec 2026):
+
+- When the controller does not answer for 5 seconds to "stop this endpoint" or "go on here", it is stopped as a whole. It also loses its access to memory (PCI bus mastering), in case it does not halt. Only after that the requests end.
+- The same happens when the controller answers, but an endpoint goes on running, and a transfer on it uses the memory of the caller (`usb_disk` does that). It gets 0.1 seconds and about ten more tries, and no more than about 2 seconds when the controller is slow with its answers. One refusal alone is never enough: there are always at least two. An endpoint that is stopped, halted, in error or disabled does not run, so the controller goes on. If it refuses the new start of such an endpoint, that endpoint stays silent until the start is accepted. The next transfer on it tries that again, briefly. It is no refusal either when the controller does not know the slot or the endpoint. With a buffer of the driver, that buffer is kept, as before. The syslog has one line with the completion code and the state of the endpoint.
+- When two threads cancel at the same time, a transfer that uses the memory of the caller does not end while the other thread is still busy with the controller.
+- **Every USB device on that controller is gone until the computer restarts**, also a USB disk that R5 runs from, or the only keyboard. The syslog says "the controller does not answer any more" and "controller stopped. All USB devices on it are gone until the computer restarts". For the rest of the system the devices are unplugged.
+- Another command that gets no answer in 0.8 seconds is taken back, as the specification describes (xHCI 1.2, 4.6.1.2). It used to stay in front of all later commands. A controller that works can be stuck like that when a device never accepts its address, and then a stop would have waited behind it. If the controller does not take it back within 5 seconds either, it is stopped too.
+- An answer without an interrupt is seen within 50 ms, also when the thread that handles the events is busy. Before, there was one extra look.
+- An answer that comes too late is never taken for the answer to the next command. That includes the answers to the empty commands that fill up the ring after a command is taken back, and old ones that the event thread has not processed yet.
+- When the controller does not disable the slot of a device, the driver keeps the memory of that slot and logs it. The controller may still use it. It used to free it.
+- A device whose port says "empty" is always taken away, on every USB hub. If it was unplugged while its port was settling, the stack could miss that, and the device stayed for ever. The same happened when it was swapped quickly for a device that did not come up.
+- The 5 seconds are counted in short waits. Time in which the whole computer stood still, such as a paused virtual machine, does not count. The stack now counts its own waits like that too: it could stop the system after such a pause. The driver does the same when it waits for a register. After a long pause it could report a time-out although the register was right, and after a sleep that would now cost all devices on the controller.
+- After a sleep, a controller that does not start again is treated the same way.
+- The stack waits longer before it reports an endpoint as still in use (27 seconds, was 5) or stops the system (30 seconds, was 10), because a cancel can take longer now: 20 seconds when a controller takes almost 5 seconds for every answer, and 6 more when another command has to be taken back first.
+
+**Other systems.** Linux does not stop a controller that refuses: it tries a refused stop again for 0.1 seconds, and then ends the transfers. Linux stops the whole controller after 5 seconds without an answer to a stop, and also when a command cannot be taken back in 5 seconds (`xhci-ring.c`, `xhci_handle_command_timeout()`). FreeBSD takes the command back, and otherwise resets the controller (`xhci.c`, `xhci_do_command()`). No code was taken from either.
+
+**Other controllers.** UHCI, OHCI and EHCI need no change. Their drivers copy the data, so the controller never has the address of the caller's memory.
+
+**Limits.** The controller is not started again. QEMU always starts the command ring with cycle bit 1 again (reported in the review, from `hw/usb/hcd-xhci.c`), so after a command is taken back there, a working controller could be stopped. QEMU answers a command at once, so no normal way to get there is known. If the event ring fills up while the event thread waits for an endpoint, a working controller cannot answer either. No case of that is known.
+
+**Tested.** In QEMU with UHCI, OHCI, EHCI and XHCI: disks written, read back and compared, also behind a hub; a disk pulled out while it was written and read, and put back; a disk, a keyboard and a disk again in one port within seconds; typing on a USB keyboard that was pulled out and put back four times; and the sleep test with 1 and 4 processors. No controller was stopped, which is right, because all of them answered. A controller that really hangs was only played on the host. `scripts/test-xhci-fragments.sh` has 80 new checks with the real functions and a model of the controller: silent, an answer after 4.9 seconds, one just after 5, no interrupt, one that does not halt, a stuck command, a slot that is not disabled, and the refusals: 25 cases in which the controller must go on, before those in which it must stop, and what happens after a refusal. `scripts/test-usb-stack.sh` has four more: a device that is lost without a change of its port, one that is swapped for a device that does not come up, and two with a computer that stands still. With one part of the change taken out, the check for that part fails. Not tested: QEMU, real hardware, sleep. No controller here is known to do this.
+
+## 2026-12-27 - Buttons on glass: no light rim or corners (#6246)
+
+**Problem ([#6246](https://github.com/r5-operating-system/r5os/issues/6246)).** A button on a glass panel had a light rim of one pixel in R5, and light square corners in R5 Modern (owner, seen in TowerUp 1.1). The control look painted the parent's color over the whole rectangle of the button before it drew the face. That is meant for a button on a card, whose color is not the button's own. On glass app_server has erased the view at alpha 0, and the fill covered the blur.
+
+**What changed.** `R5ModernControlLook` (the R5 look is built from the same source) no longer paints that color when the parent has the same color as the button's own view: it is there already. On a card nothing changes. `_DrawFace()` draws with `B_ALPHA_COMPOSITE`, so the round corners also blend on glass.
+
+A text field and a menu field drew the same line around themselves (`_DrawField()`); they follow the same rule now.
+
+**Tested.** In QEMU with TowerUp 1.1, in R5 and R5 Modern, light and dark: plain, blue and gray buttons, a pop-up button and a text field with the focus on glass, and a Terminal window as a plain one. The rim and the corners are gone. A button on a card was not looked at again.
+
+## 2026-12-27 - Appsolutely: TowerUp 1.1
+
+**What changed.** TowerUp 1.1 takes the place of 1.0.1 (owner, 27 Dec 2026). It has undo, elevators that can be made shorter, names for rooms and icons of its own (r5-apps, pull request 6). Version 1.0.2 was not released by itself: 1.1 has its repairs, such as the one for a saved tower that 1.0.1 could not open again (r5-apps, pull request 5). A tower that 1.1 saved does not open in an older version.
+
+**Tested.** In QEMU at 1280x800: two damaged towers of 1.0.1 open and are repaired, undo, a shorter elevator, names, four languages, R5 light, R5 Modern dark and 125 %. The package was downloaded again after the upload and has the same sha256. **Not tested:** 150 and 175 %, a real GPU.
+
+## 2026-12-27 - USB: a keyboard keeps working when another program opens and closes it (#6233)
+
+**Problem ([#6233](https://github.com/r5-operating-system/r5os/issues/6233)).** Each time a program closed a USB keyboard, the driver canceled the transfer that the other programs waited for, input_server among them. On UHCI that cancel could fail without a sign. It cleared the "active" bit of a descriptor that was still in the schedule. If the controller had just read that descriptor, it wrote the old status back, and the descriptor was active again. The transfer stayed in front of the new one and took the next key, for a program that was no longer there. Each cancel that went wrong this way cost one report. After many of them the keyboard was silent, or the last key went on repeating because "key up" was lost. Unplugging helped, because the old transfers then ended with an error. Haiku has the same code.
+
+On EHCI a packet that came in right after a cancel could still go to the canceled transfer. And UHCI, EHCI and OHCI did not store the number (data toggle) of the packets that went through before a cancel, so the device and the driver could disagree about the next one, which was then dropped. QEMU does not check those numbers.
+
+**What changed.**
+
+- UHCI and EHCI first take a canceled transfer out of the schedule and wait until the controller is done with it: until the next frame, or for the asynchronous list of EHCI until it answers the doorbell. Until then the endpoint counts as busy, and a new transfer waits. What the controller writes into a canceled transfer no longer matters.
+- UHCI, EHCI and OHCI store the number of the next packet after a cancel, and UHCI also when it recovers from a halt.
+- `usb_hid` cancels its transfer only when the last program closes the device. A thread that still reads through the closed handle is woken without a cancel. A thread that is about to wait looks once more whether its handle was closed.
+- `usb_hid` counts the handles until they are freed, and deletes a device that was unplugged only when none is left ([#6228](https://github.com/r5-operating-system/r5os/issues/6228)). It counted until they were closed, so a thread that was still on its way out could use memory that was freed.
+- Closing a joystick wakes its update thread. `hid_shared` does that now, because the driver no longer cancels when the device is open elsewhere.
+- When an EHCI controller does not answer the doorbell, the driver tries again to free the memory of old transfers, and a cancel writes one line to the syslog.
+
+XHCI stops the endpoint and starts its ring again, and the controller keeps the number itself. I found no fault there, by reading only.
+
+**Limits.** A cancel takes a frame (about 1 ms) longer on UHCI and EHCI. A doorbell that is not answered is given up after 0.1 seconds. A report that comes in at the moment that a closed handle with a waiting thread is woken can still be missed by another reader.
+
+**Tested.** On the host, with the real drivers against a model of the controller. The UHCI model now writes the status back as the real one does: on the old driver 20 cancels lose the next 20 keys, on the new one none. `scripts/test-usb-fragments.sh` has checks for this, for the number after a cancel and after a halt, for a read that is queued during a cancel, and for one that waits behind a stall. `scripts/test-usb-stack.sh` opens and closes a mouse 50 times while another reader waits. It also runs the whole `usb_hid` driver: a device is unplugged, or another handle freed, while a thread still reads through a closed one; a handle is closed just before its reader waits; a joystick is opened and closed 8 times. Each of these fails without its fix. The keyboard handler is only compiled. Not run in QEMU or on hardware.
+
+## 2026-12-27 - USB: two transfers at once on one endpoint, on UHCI and EHCI too (#6223)
+
+**Problem ([#6223](https://github.com/r5-operating-system/r5os/issues/6223)).** USB numbers the packets of a bulk or interrupt endpoint 0, 1, 0, 1, so that the other side can tell a repeated packet from a new one. A driver may queue a second transfer while the first one still runs. Bluetooth, Ralink Wi-Fi, Xbox controllers and USB floppy drives do that in normal use. In UHCI and EHCI the second one got its numbers when it was queued, before it was known where the first one would end. With an odd number of packets in the first one they were wrong, and the other side takes a packet with the wrong number for a repeated one and drops it. Both transfers were also in the schedule at the same time, so nothing kept their packets in order. In OHCI this was fixed with #6207.
+
+**What changed.** UHCI and EHCI give the controller one transfer at a time for each endpoint. The next one waits in the driver. When the first one ends, its last number is stored and the next one gets its numbers from that and starts, before the callback of the first one is called. This is also done after an error; UHCI did not store the number then. After a stall nothing is stored, because clearing the stall starts at 0 again; the next one starts after the callback, which can clear it.
+
+**Limits.** Between two transfers on one endpoint there is now an interrupt and a run of the finisher thread, so a driver that queues several small ones can get a little less through. That is not measured.
+
+**Tested.** On the host, with the real drivers against a model of the controller that checks the number of each packet: `scripts/test-usb-fragments.sh` queues three writes at once, two reads at once with short answers, a large write behind a small one, two reads after a cancel, and a write behind one that fails. UHCI and EHCI from before this change fail these. `scripts/test-uhci-transfers.sh` and `scripts/test-usb-stack.sh` pass as well. Not run in QEMU or on hardware.
+
+## 2026-12-27 - Wi-Fi: Ralink and ZyDAS USB adapters use the endpoint that the driver asks for (#6229)
+
+**Problem ([#6229](https://github.com/r5-operating-system/r5os/issues/6229)).** A Ralink USB adapter has a bulk endpoint for each priority, and the driver from FreeBSD says with `ep_index` which one a transfer is for. `usbd_transfer_setup()` in the FreeBSD layer did not read that field and took the first endpoint of the right type, so all priorities went to one. The ZyDAS driver uses the same field for its commands, and these went to the endpoint for frames. Haiku has the same fault. An endpoint that was not there stopped the whole system with a panic, also where the driver says that it may be missing.
+
+**What changed.** The layer counts the endpoints of the interface as FreeBSD does (`usb_device.c`, `usbd_get_endpoint()`). It only looks at the interface that the driver asks for. An endpoint that may be missing leaves that transfer out. When another one is missing the driver gets an error, and the adapter is not used. The direction and the type also count when a driver gives a fixed address, as the Realtek 8187 driver does. The list of endpoints of a device has room for 32; one that says it has more no longer writes past the end. When the Realtek 8187 driver cannot set up its transfers it also frees its lock.
+
+**Limits.** A Ralink adapter with fewer than four bulk endpoints for sending is now refused, as in FreeBSD. Before, everything went to its first one. The newer Ralink driver (`if_mtw.c`) asks for the first endpoint in all its transfers, so nothing changes there.
+
+**Tested.** On the host, with the real `usb.cpp` and the transfer tables of `if_run.c` and `if_zyd.c`: `scripts/test-wlan-endpoints.sh`. The code from before this change fails it. Not tested with a Ralink, ZyDAS or Realtek adapter.
+
+## 2026-12-27 - USB: EHCI no longer takes back memory of a keyboard or mouse transfer too early (#6204)
+
+**Problem ([#6204](https://github.com/r5-operating-system/r5os/issues/6204)).** EHCI has two lists: the periodic one for keyboards, mice and other interrupt endpoints, and the asynchronous one for the rest. When a transfer was taken out of the periodic list, two things were only right for the other list. A controller that was reading it at that moment went on in the asynchronous list, in the middle of its periodic work. And its memory was freed after a sign that says nothing about the periodic list. Haiku has the same code. Found by reading; not seen in use.
+
+**What changed.** A transfer that is taken out of the periodic list keeps its link to the rest of that list. Its memory is freed 1.125 ms later, when the controller has started a new frame. That is the time Linux waits (`ehci-timer.c`). The kernel debugger's own transfers do the same.
+
+**Tested.** On the host, with the real driver against a model of the controller: `scripts/test-usb-fragments.sh` has 4 new checks for EHCI, and the driver before this change fails 2 of them. The path of the kernel debugger is only checked by reading. Not run in QEMU or on hardware. QEMU goes through the whole periodic list in one go, so it would not show the old fault.
+
+## 2026-12-27 - USB: a short answer ends a large read on OHCI (#6207)
+
+**Problem ([#6207](https://github.com/r5-operating-system/r5os/issues/6207)).** The OHCI driver cuts a transfer into parts of 8 KB. A device may answer a read with less than was asked for. When that happened in a part that was not the last one, the controller went on asking for the rest, and the read waited until it was canceled. Haiku has the same code. Found by reading; not seen in use.
+
+**What changed.** Only the last part may be short without the controller stopping, as in Linux (`ohci-q.c`). When it stops at a short part, the driver ends the read with the bytes that came in and lets the endpoint go on with the next transfer. That one goes on with the number (data toggle) that the device expects; before, it had the number of when it was queued, and its first packet could be lost. This is the OHCI part of [#6223](https://github.com/r5-operating-system/r5os/issues/6223). For a request on the control pipe the last stage is still done after that, so an error there is no longer missed either. A cancel now waits until the endpoint has been put right.
+
+**Limits.** QEMU does not tell how many bytes came in when its controller stops at a short part (`hcd-ohci.c`, `ohci_service_td()`), so there such a read ends with 0 bytes of that part. Linux does read that number from the controller in this case. This needs a device on a real OHCI controller.
+
+**Tested.** On the host, with the real driver against a model of the controller: `scripts/test-usb-fragments.sh` has 19 new checks for OHCI, and the driver before this change fails 16 of them. Two of the new checks run for UHCI and EHCI as well, and pass there. Not run in QEMU or on hardware.
+
+## 2026-12-27 - USB: the last faults of #5893, in UHCI, EHCI and the HID driver
+
+**Problem ([#5893](https://github.com/r5-operating-system/r5os/issues/5893)).** Found by reading; none of it was seen in use.
+
+- When a transfer of a keyboard, mouse or game controller could not be queued once, for example for lack of memory, the device stayed dead until it was plugged in again.
+- A cancel in UHCI and EHCI needed memory. Without it the callback did not come, and whoever waited for the transfer waited for ever.
+- UHCI and EHCI asked for the next part of a large read (over 384 KB) after the device had ended it with a short packet.
+- In UHCI and EHCI a transfer of another thread could come between two parts of a large one.
+
+**What changed.** The HID driver tries again every 0.1 seconds. It writes one line to the syslog and not one for each attempt; UHCI and EHCI still write their own lines each time that they have no memory. Other readers that wait for the same device are woken, so that they queue a transfer too. A lock keeps that wake-up from replacing a report that comes in at the same moment. UHCI and EHCI now do the other three as OHCI does since #6208. All three drivers now end a transfer with an error when the kernel cannot reach its buffer. Before, UHCI went on with a wrong address in that case, and so did OHCI after a read.
+
+**Limits.** XHCI still lets another transfer in between two parts of a large one ([#6220](https://github.com/r5-operating-system/r5os/issues/6220)). A device that answers every transfer with an error is still asked again without a pause.
+
+**Tested.** On the host, with the real drivers against models of the controllers. `scripts/test-usb-fragments.sh` takes the place of `test-ohci-transfers.sh` and runs the same 14 checks for UHCI, OHCI and EHCI, also of the number that each packet has: all pass. Before this change 7 fail on UHCI and 1 on OHCI, and on EHCI the test fails and then crashes. `scripts/test-usb-stack.sh` has a new test in which no transfer of a mouse can be queued for half a second: 6 attempts, and the mouse goes on. Before, it made 1 attempt and stayed dead. In another new test the reader that tries it gets a signal, and the other reader takes over. The two older USB tests pass. What two CPUs do at the same time is only checked by reading. Not run in QEMU or on hardware.
+
+## 2026-12-27 - USB: nothing comes in between two parts of a large transfer on XHCI (#6220)
+
+**Problem ([#6220](https://github.com/r5-operating-system/r5os/issues/6220)).** A transfer of more than 384 KB goes out in fragments. While the XHCI driver finished one fragment, that transfer was not on the list of its endpoint. A transfer of another thread on the same pipe was then accepted, and its data went in between two fragments. Found by reading; no program is known that ran into it.
+
+**What changed.** The endpoint remembers the large transfer that is being finished. Others are refused until its next fragment is queued, with the same error as when that fragment is on the list. After a cancel the transfer does not come back, so the pipe is free at once. UHCI, OHCI and EHCI already work this way.
+
+**Tested.** On the host: the new `scripts/test-xhci-fragments.sh` runs the functions of the driver that queue, finish and cancel a transfer, without the ring and the commands. All 11 checks pass, and the driver before this change fails 3 of them. What two CPUs do at the same time is only checked by reading. Not run in QEMU or on hardware.
+
+## 2026-12-26 - Icons: all icons R5 drew are in icons/
+
+**Problem.** `icons/` had 22 icons, those of 19 and 20 December. The icons R5 made after that could only be taken from the source of each program.
+
+**What changed.** The folder now has 138 icons, each as HVIF and as SVG: 116 more programs, settings, disks, servers and daemons, file types, store apps, and the 37 icons for TowerUp. `scripts/export-icons.py` has them in its table, and `--apps <checkout of r5-apps>` reads the icons of the store apps. `icons/overview.png` shows all of them. `icons/LICENSE` now names every icon that has a part of a Haiku icon in it.
+
+**Limits.** Everything with the pebble stays out, because the pebble is GPL-3.0-or-later. The System, Downloads, Videos and Shared folders stay out too, because their folder has the Open Tracker license. Nothing in R5 itself changes.
+
+**Tested.** `scripts/export-icons.py --check` passes, with and without `--apps`. All 138 SVG files were drawn in a browser at 96 pixels and compared with the HVIF files: at most 2 % of the pixels of an icon differ clearly. Not built, because no program changes.
+
+## 2026-12-26 - Sleep: a driver that is loaded at that moment is no reason to stay awake
+
+**Problem ([#6166](https://github.com/r5-operating-system/r5os/issues/6166)).** When a program opened a device for the first time just as the computer went to sleep, the sleep was refused after 20 seconds: "the thread ... did not stop". The driver registers its sleep hook while it is loaded, and waited there for a lock that the sleep held from the first step to the last. So the program could not stop, and the sleep waited for the program. Seen in QEMU with `nvmm`.
+
+**What changed.** The sleep takes the lock on the list of hooks (`sSleepLock`) only when all programs stand still, right before the first device sleeps, and lets go of it when the last device is awake. The checks run again at that moment, as before, so the new driver counts. A lock of its own (`sRunLock`) keeps a second sleep or the restart after a failed wake away for the whole time.
+
+**Limits.** A driver that is loaded by a thread of the kernel while the devices already sleep still waits until they are awake.
+
+**Tested.** `scripts/test-sleep-order.sh` passes; it does not have this lock. The file was checked with the cross compiler. **Not tested:** no build, not in QEMU.
+
+## 2026-12-26 - fsync() now empties the cache of the drive on FAT, NTFS, SMB and disks (#6145, #6150, #6151, #6152)
+
+**Problem.** `fsync()` promises that data is safe when the power goes. In four places it said so too early.
+
+- FAT and NTFS wrote everything to the drive, but never told it to empty its own write cache.
+- `fsync()` on a disk itself (`/dev/disk/.../raw`), as `dd conv=fsync` does, was empty.
+- On an SMB share the file was opened for reading to do the sync. The server only takes the request for a file that is open for writing, so `smbfs` did not send it.
+
+**What changed.**
+
+- FAT and NTFS send `B_FLUSH_DRIVE_CACHE` at the end of `fsync()`, and return the error of the drive. A drive without the command gives no error. Nothing is sent for a disk that is mounted read-only.
+- `fsync()`, `fdatasync()` and writes with `O_SYNC` or `O_DSYNC` to a device do the same. That is in the VFS: the file system of the devices does not get to know there who asks, and each open file has to hear of a lost write once. A device that is not a disk answers as before.
+- The FUSE layer opens a file for writing to sync it, also for `sync()`. When that is not allowed it opens it for reading, as before.
+- An NTFS disk that was pulled out is always closed at the unmount. An error of the last flush would have left it open.
+- The kernel calls the same function of a file system for every file that it no longer keeps in memory. FAT and NTFS then do not tell the drive anything, as that would cost a flush for each file. They count the programs that have a file open for that.
+- The first run in QEMU stopped in the kernel debugger when an NTFS disk was unmounted: the root folder was let go after the device was closed. Now it goes first, as on every other file system.
+
+**Limits.** An SMB file that was made read-only after it was written still cannot be flushed on the server.
+
+## 2026-12-26 - BFS: the first change on a damaged volume cannot hang it
+
+**Problem ([#6125](https://github.com/r5-operating-system/r5os/issues/6125)).** After a mount a thread reads the block bitmap, and keeps the allocator locked for that. When the bitmap said that a part of the log was free, that thread repaired it, and waited for the journal. Everybody else locks the journal first and then the allocator, so a program that changed a file at that moment could wait for the thread, and the thread for the program, for good. The unmount had the same order the other way: it kept the allocator locked while it waited for the log flusher, which needs that lock when a write of the log fails. Found by reading. Haiku has the first one as well.
+
+**What changed.** The mount looks at those bits itself, before the thread starts and before anybody can use the volume, and writes the repair to the disk (`BlockAllocator::_ReserveSystemBlocks()`). It waits until that is really there, because the thread reads the bitmap from the disk and not from the block cache. That costs reading one block of the bitmap on most volumes. The count of free space includes the repair now. The unmount only waits until the thread is done, and lets go of the lock.
+
+**Tested.** The host tests of BFS now stop as soon as anybody locks the journal while they have the allocator, in every test. Without the changes that happens at the first unmount, and with only the unmount changed at the mount of a volume with a hole in the bitmap. A new test makes such a hole, and checks that no file gets those blocks and that the repair is on the disk. The hang itself needs two threads and was not reproduced. Not run in QEMU or on a real disk.
+
+## 2026-12-27 - ext4: three small faults, and the host test mounts again
+
+**Problem ([#5980](https://github.com/r5-operating-system/r5os/issues/5980)).** Making a file went on after a read error in the folder, so a name could end up in it twice. A new block with extents kept what the disk had behind its entries, so a bit of an old file stayed readable on the raw disk. And the number of the block with attributes was read without its high 16 bits, which gives the wrong block on a volume of more than 2^32 blocks.
+
+The host test of ext2 also failed in all cases since [#6213](https://github.com/r5-operating-system/r5os/pull/6213), which I only noticed now. That change starts a thread at the mount, and `fs_shell` has no threads. The checks on GitHub skip this test, and I had run other tests for that pull request.
+
+**What changed.** The error of the search is returned, new extent blocks are cleared, and `Inode::AttributesBlock()` gives the whole number for reading and for removing. A number behind the end of the volume is not read. For the test, the thread calls are stand-ins in `ext2_host.h`: the log is then written when it is full, by `sync()` and at the unmount.
+
+**Tested.** The host tests pass: 732 cases of renaming, removing and making files, with `e2fsck` after each. None of them looks at the three faults themselves. Not in QEMU.
+
+## 2026-12-26 - Display: "Turn off the display" works, by the timer and the lid
+
+**Problem ([#6163](https://github.com/r5-operating-system/r5os/issues/6163)).** Two mistakes, one behind the other.
+
+- **On AMD graphics with Display Core nothing went off.** The driver only remembered that the display was off, and said that it had worked.
+- **The power service talked to the wrong desktop, on every computer.** It starts before anybody signs in, so it got the desktop of Sign in, and that one is hidden once somebody works. "Off" then had no screen to turn off (`turning the display off failed: Operation not supported`), and the time without use counted from the sign-in. A log of the X1 of 17 Dec 2026 shows both: signed in at 13:39:41, "idle, turning the display off" at 13:49:41, in the middle of the work. The time before the computer sleeps by itself (off by default) counted the same way.
+
+The first one alone would have turned the display off while somebody works.
+
+**What changed.**
+
+- `radeon_hd`: `B_SET_DPMS_MODE` turns every screen off, the backlight and the power of the panel too, and on again as they were. Linux does it the same way: a commit without screens. Where Display Core does not run on such a card, the driver now says that it cannot.
+- The power service asks app_server over the admin port for the time since the last input on any desktop, for the number of screens on the desktop in use, and to turn the display off or on.
+- When the display does not come on, the next key or mouse movement tries it again.
+- A display that was off before a sleep that was refused, or before a wake with the lid closed, goes off again.
+
+**Limits.** All screens go off together. Sound over HDMI stops with the picture. Built on the sleep change below, which it needs.
+
+**Tested.** On a host: Display Core on a made-up chip, off and on again with the panel and with an HDMI monitor. Afterwards the registers are what they were. What it writes on the way off is also what Linux writes when it starts a sleep; the recording of Linux with only the display off has no registers, only its log (`docs/DISPLAY-CORE.md`, "Only the screens off"). Not built, not in QEMU, not on a computer.
+
+## 2026-12-26 - BFS: a file stays findable by size and date when the index cannot be changed
+
+**Problem ([#6149](https://github.com/r5-operating-system/r5os/issues/6149), point 3 of [#5929](https://github.com/r5-operating-system/r5os/issues/5929)).** Closing a file, and setting its size or times, puts the new numbers in the indices of BFS. That takes the old number out first. When the new one did not get in, because the disk was full or a block could not be read, BFS wrote that half all the same. A query by size or date then missed the file. A node of the index could also be split without its parent knowing. Programs were told about the change before it was certain. Haiku has this as well.
+
+**What changed.** `bfs_free_cookie()` and `bfs_write_stat()` take such a change back and make it again without the indices. The file gets its size and time, and the index keeps the old number. BFS tries the index again when the file is closed the next time, and at every `sync`, which also comes before an unmount. The old number is only known in memory, so BFS keeps it when the file itself leaves memory. The same happens when there is no transaction for the indices, or when it fails at its end. A damaged index can refuse every file, so a `sync` stops after eight failures in a row, and the next one goes on behind them. The syslog gets one line with the number of files that are left. An inode also remembers the numbers and dates from when its transaction began, and gets those back when the transaction is taken back. A failed write of the inode at the close is no longer ignored. The node monitor hears about a change after the transaction is done, and a live query once the indices have both numbers.
+
+**Limits.** Until the index takes the number, a query finds the file by its old size or date. When the volume is unmounted before that, or the computer stops, the old number stays until `checkfs` repairs it. Making, removing and renaming files and changing attributes still write a half change of an index ([#6093](https://github.com/r5-operating-system/r5os/issues/6093)).
+
+**Tested.** New host tests in `scripts/quality/host-tests.py --only bfs` (`bfs-stopped.cpp`): the index refuses the size or the time, for `ftruncate()` and for a write, and then takes it at the next close or at `sync`, also after the file left memory. The same for a close whose transaction does not start or fails, and for an index that refuses twenty files. They fail without the change. A `resizefs` that moves such a file was tried by hand, together with [#6172](https://github.com/r5-operating-system/r5os/pull/6172). A failed write that is taken back, what a live query hears, and the time of a file while the change is taken back, are only checked by reading. Not run in QEMU or on a real disk.
+
+## 2026-12-26 - BFS: a folder without a root node is not made
+
+**Problem ([#5909](https://github.com/r5-operating-system/r5os/issues/5909)).** When the second block of a new folder or index could not be had, by a read error or without memory, `BPlusTree::SetTo()` returned an error that nobody looked at. The folder was made all the same, with whatever that block had on the disk before. Old Haiku code.
+
+**What changed.** The tree remembers the error, so making the folder or index fails and is taken back. The transaction forgets the tree first: it would use it after it was deleted.
+
+**Tested.** A new host test, `bfs-no-block.cpp`, refuses every block that `mkdir` (14) and `mkindex` (9) change, one at a time, and checks the volume after each. It fails without the change, and also with only the error and not the second part. Not run in QEMU or on a real disk.
+
+## 2026-12-26 - Host tests: a file system test no longer stops for no reason
+
+**Problem.** One of about 5000 sessions of `bfs_shell` in a full run stopped at its first command, and the test called that a damaged volume. The log of the session says "Failed to open command output". The tests run in many threads. When another thread closed a file at the right moment, the pipe for the answers had the number 3, and `bash` replaced it before it was used.
+
+**What changed.** The pipes get numbers from 10 up (`scripts/quality/shell_pipe.py`), for BFS and ext2.
+
+**Tested.** With the number forced to 3, a session stops with the same message, and works with the change. Only the tests changed, nothing in R5.
+
+## 2026-12-27 - Disks: a sync waits for blocks that are being written at that moment
+
+**Problem.** `block_cache_sync()` and `block_cache_sync_etc()` write the changed blocks of a disk. A block that another thread was writing just then was left out, and the call said that all was well. It was not on the disk yet, and that write could still fail. All file systems that use the block cache rely on these calls, for `sync()` and to have one block on the disk before another. Haiku has this as well.
+
+**What changed.** Both calls first wait for the blocks in their range that are being written. What changed since that write began, or could not be written, goes along with the rest, so the error reaches the caller.
+
+**Tested** with the group `bfs` of `scripts/quality/host-tests.py`, which uses this block cache: 226 checks passed. There is no test yet that has two threads at it. Found in the review of [#6211](https://github.com/r5-operating-system/r5os/pull/6211).
+
+## 2026-12-27 - Build: stop when a kernel file is not installed
+
+`scripts/apply-kernel-bugs.py` copies the files of `distro/kernel` with a list. When a new file was not in that list, the build went on with Haiku's own file and said nothing. That happened to four files in three pull requests of this week (#6168, #6180 and #6182, corrected there before they were merged), and to `PackageFileHeapAccessorBase.cpp`. That last one has the cache for unpacked parts of packages of 26 November, which this changelog called done, but no image has ever had it ([#6212](https://github.com/r5-operating-system/r5os/issues/6212)).
+
+`scripts/check-applied.py` now runs after all apply scripts and compares each file with the tree that is built. The build stops when one is missing. Three files are exceptions, with the reason next to them.
+
+**Tested** on the shared tree while it was being built: 10 seconds, and it named exactly the two files that are left out on purpose.
+
+## 2026-12-26 - Virtual disks: "busy" from virtio SCSI is no longer taken for success (#6108)
+
+**Problem.** A virtio SCSI disk can refuse a request and only give a status with it, for example "busy". The driver passed that on as done. A program could be told that its data was on the disk when it was not.
+
+**What changed.** Such a request now ends with an error and the status of the disk, so the SCSI layer tries again when the disk is busy, and reports the rest. "Queue full" counts as busy. A request that could not be sent at all, for example because there was no memory for it, was also reported as done; that is an error now. The other half of #6108, AHCI, was already fixed in #6101.
+
+**Limits.** Only for a computer that runs in a virtual machine with such a disk. Found by reading: QEMU does not send this answer by itself.
+
+## 2026-12-26 - USB: pulling out a device that is still being used
+
+**Problem ([#6167](https://github.com/r5-operating-system/r5os/issues/6167)).** When a USB device goes away, the USB stack removes its endpoints and waits half a second until nobody uses them. If somebody still does, the system stops with "USB object did not become idle!". Seen once in QEMU with a USB network adapter. The endpoints were cancelled, but nothing kept a thread from queueing the next transfer right after that. Such a transfer never ended, because the device was gone. Haiku has this as well.
+
+The same gap had other results:
+
+- A transfer that came after the driver had cancelled was dropped without a callback. A thread that waited for it without a time limit waited for ever.
+- That also happened to a transfer that was waiting while a driver chose another configuration or alternate setting.
+- `clear_feature()`, `set_feature()` and `get_status()` held on to the endpoint during the whole request, up to 5 seconds.
+- Nothing kept a driver from changing the endpoints while the device was being removed.
+- After about 1000 USB objects, ID 0 was handed out. Zero also means "no endpoint", so another object could be deleted.
+- UHCI and EHCI send a large transfer in fragments. After the first fragment a cancel could wait for ever, and on all three controllers a transfer between two fragments could be missed by a cancel.
+
+**What changed.** Nearly all of the fix is in the stack.
+
+- An endpoint can be closed (`Pipe::Close()`). After that it takes no transfers, and threads that were just queueing one are done. All transfers go through one function, `Pipe::SubmitTransfer()`.
+- When a device is gone, all its endpoints are closed and what is queued is cancelled, with the callbacks, before any driver is told. A waiting thread goes on, and gets `B_DEV_INVALID_PIPE` when it tries again. The same happens to endpoints that a new configuration or alternate setting replaces.
+- A callback that was just about to run comes before the driver is told, too: the stack waits for it, at most 2 seconds.
+- A lock in `Device` covers changing the endpoints and removing them.
+- Requests about an endpoint keep the device, and let go of the endpoint.
+- ID 0 is not handed out.
+- UHCI and EHCI wait for the fragment that is being finished before they look for transfers to cancel. XHCI refuses the next fragment of a transfer that was cancelled in between. UHCI also frees a transfer whose next fragment is refused. OHCI does not send fragments this way and is unchanged. EHCI reports an error when it cannot send the next fragment; it reported success.
+- UHCI ends an isochronous transfer (sound, cameras) as soon as it is cancelled, with the callback. There was no callback, and the list was read without its lock.
+- `usb_hid` wakes its readers when the device is gone. They were woken by the cancel before that, and asked for the next report while the driver did not know yet. A review found that they would then sleep for ever.
+- The FreeBSD network drivers get "cancelled" for a transfer that is refused because the device is gone. After any other error they start it again, without end.
+
+`Pipe.cpp` is a new copy of the Haiku file in `distro/`.
+
+**Limits.** With a controller that does not answer at all, closing gives up after 5 seconds for the whole device and writes a line in the log. Not solved here: a callback after a driver's own cancel on XHCI ([#6188](https://github.com/r5-operating-system/r5os/issues/6188)), a request from a callback in the USB network drivers ([#6194](https://github.com/r5-operating-system/r5os/issues/6194)), and the lock when a device wakes up ([#6195](https://github.com/r5-operating-system/r5os/issues/6195)).
+
+**Tested.** On the host. `scripts/test-usb-stack.sh` runs the real files of the stack with a stand-in controller and real threads, and the real `usb_hid`: 17 of 17 cases pass. Of the first 14, 10 fail with the code from before, 5 with this panic; the 3 others fail without the changes after the review. `scripts/test-uhci-transfers.sh` has fragments and isochronous transfers now, and fails before the change. **Not tested:** the EHCI and XHCI part of the fragments, the FreeBSD drivers, QEMU, real hardware.
+
+## 2026-12-26 - USB: a device that sends less than was asked for
+
+**Problem ([#5947](https://github.com/r5-operating-system/r5os/issues/5947)).** On an xHCI controller a control request that succeeded always returned the length that was asked for, also when the device sent less. A string descriptor of 20 bytes, asked for with 255, came back as 255 bytes, and the last 235 were old content of the driver's buffer. UHCI, OHCI and EHCI return the real length. Haiku has this as well.
+
+**Cause.** The stages of a control transfer are separate for the controller. The event at the end is about the status stage, which has no data, so the driver could not know the length and took the one that was asked for.
+
+**What changed.**
+
+- The data stage of a request that reads now reports a short packet, as in Linux (`xhci-ring.c`, `xhci_queue_ctrl_tx()` and `process_ctrl_td()`). The driver keeps the length from that event, and the transfer still ends with the status stage.
+- A request that fails before the data stage returns length 0. It was the length asked for, and `AllocateDevice()` looked at nothing else. It checks the error now.
+- Only what the device sent is copied to the caller, for control, bulk and interrupt transfers. Before, old content of the buffer came along.
+- A hub whose descriptor has 8 bytes is still accepted, as `Hub` does. The check in xHCI wanted 9, and never failed because the length was always 9.
+
+**Limits.** A driver that checks the length can now refuse a device that sends too little, as it already did on the other controllers. Reading the drivers that check it showed none that relied on the wrong length. The kernel debugger still copies the whole buffer.
+
+**Tested.** Read only, also against the xHCI controller of QEMU, which sends the short packet event before the one of the status stage. Not tested: QEMU, real hardware.
+
+## 2026-12-26 - USB: a controller that does not answer no longer stops R5
+
+**Problem ([#6122](https://github.com/r5-operating-system/r5os/issues/6122)).** When a USB device goes away, the stack waits until nobody uses it. After half a second it stopped the system with "USB object did not become idle!". One command to an xHCI controller that does not answer takes up to 0.8 seconds, and a cancel sends two. So a cancel in another thread could stop the system, although it would have ended by itself.
+
+**What changed.** `Object::WaitForIdle()` waits up to 10 seconds. That covers a request to a device (5 seconds) with its cancel, and a few cancels after each other. After half a second there is a line in the log. The wait ends as soon as the object is free, so nothing takes longer than before.
+
+**Limits.** The panic is still there for an object that is never let go. It only comes later. A note in the code said not to use a wait of 2 seconds, without a reason. The changelog of week 46 only says that it was not taken.
+
+**Tested.** On the host, with the stack test of #6174 and a controller thread that holds a transfer for 7 seconds while the device is pulled out. With #6174 alone that ends in the panic, with this change it does not. Not tested: QEMU, real hardware.
+
+## 2026-12-26 - USB 2: a keyboard no longer misses keys
+
+**Problem ([#5894](https://github.com/r5-operating-system/r5os/issues/5894)).** In QEMU a USB keyboard on a USB 2.0 controller (EHCI) lost key presses and releases with fast typing. A lost release of Shift gave capitals after it, and a lost release of a letter repeated that letter.
+
+**Cause.** A high speed device gives its interval as a power of 2 in micro frames of 1/8 ms. `EHCI::LinkInterruptQueueHead()` took it as a power of 2 in frames of 1 ms, so it asked 8 times too rarely. QEMU's keyboard wants to be asked every 8 ms and was asked every 64 ms, about 16 times a second. Each press and each release is a report of its own, so 15 keys a second need at least 30. QEMU keeps 16 key events and throws away what comes after that. A keyboard on UHCI and OHCI runs at full speed, where the interval is in milliseconds, and that was right.
+
+**What changed.** The interval is converted, and the endpoint is asked once in each interval. Before, it was asked 8 times in one frame and then not for a long time. The load on the bus stays the same. An interval of less than 1 ms is asked in every micro frame, as in Linux.
+
+**Limits.** This is for all high speed interrupt endpoints, also those of hubs and network adapters. Keyboards and mice at low or full speed are not affected: most real ones are. Found on the way and not changed: a finished interrupt transfer is freed too early ([#6204](https://github.com/r5-operating-system/r5os/issues/6204)).
+
+**Tested.** By calculation from the sources of R5 and QEMU only. Not tested: QEMU, real hardware.
+
+## 2026-12-27 - USB: large transfers on OHCI controllers are complete
+
+**Problem (part of [#5893](https://github.com/r5-operating-system/r5os/issues/5893)).** Found by reading. A transfer of more than 384 KB is sent in fragments. The OHCI driver sent the first one, dropped the rest and reported success. R5's USB disk driver keeps its transfers below that size, so files on a USB disk were not hit by this. The driver also read its list of transfers without the lock that protects it, and a cancel without free memory lost the callback, so whoever waited for the transfer waited for ever.
+
+**What changed.** The next fragment is sent when the one before it is done, and a short packet ends the transfer. A fragment that cannot be sent gives an error. No other transfer of the same pipe can come in between two fragments. The list is only read under its lock. A cancel links the transfers themselves and needs no memory. The endpoint is started again under that lock too, so that it cannot run while a cancel changes it.
+
+**Limits.** The same cancel fault in UHCI and EHCI and the fault in the HID driver are still open in #5893. A short answer in an earlier part of a large read still hangs ([#6207](https://github.com/r5-operating-system/r5os/issues/6207)).
+
+**Not a fault of R5.** "command status wrapper is not valid: 0x3000680", seen in QEMU with OHCI. QEMU 10.2.1 has one buffer for all packets of the controller (`hw/usb/hcd-ohci.c`). While the answer of the disk is on its way, a control request to another device is copied into that buffer first. The number is the start of such a request, "get string 0", which R5 sends to a keyboard that is plugged in. This follows from the source of QEMU; it was not traced in a run.
+
+**Tested.** `scripts/test-ohci-transfers.sh` runs the real driver on the host against a model of the controller: all 10 checks pass, and 7 of them fail on the driver before this change. It is one thread, so the locks are only checked by reading. Not run in QEMU or on hardware.
+
+## 2026-12-26 - BFS: a volume can be unmounted after resizefs moved files
+
+**Problem ([#6132](https://github.com/r5-operating-system/r5os/issues/6132)).** The number of a BFS file is its place on the disk. When `resizefs` in `bfs_shell` makes a volume smaller, files behind the new end move and get another number. The rest of `bfs_shell` still knew them under the old one, so BFS could not let them go, and the volume could not be unmounted. Haiku has this as well: the call that was meant for it was never written.
+
+**What changed.** The VFS of `bfs_shell` has that call now, `fssh_change_vnode_id()`. A file that is open during the resize keeps working under its new number. The kernel of R5 cannot do this yet, and `resizefs` never worked there. It now refuses `BFS_IOCTL_RESIZE`, which nothing in R5 uses, before anything is changed. The question whether a resize is possible is refused as well, because it limited for a moment where other programs could write.
+
+A file that was written and is still open has its old size and time in the indices. The resize looked for the new ones, did not find them, and left entries with the old number behind. That is fixed too.
+
+**Tested.** The host test for a smaller volume no longer accepts that the unmount fails. It also moves a folder, an attribute with its own inode, and a file that is open and gets data before and after the move. It fails without the change. In R5 itself nothing was run.
+
+## 2026-12-26 - Block cache: one bad block no longer stops the good ones next to it
+
+**Problem ([#5877](https://github.com/r5-operating-system/r5os/issues/5877)).** The block cache writes metadata blocks that lie next to each other in one go, up to 1024 of them. When one was on a bad part of the disk, none of them was written, and every next try did the same. The start of the log cannot pass a block that is not written, so the log filled up and the volume became read-only sooner than needed.
+
+**What changed.** After a write of several blocks fails, `BlockWriter::Write()` writes them one by one. When eight in a row fail it stops doing that, so a disk that is gone costs a few more tries and not one for each block. The bad block itself stays in memory and in the log, as before.
+
+**Limit.** A bad area of more than eight blocks still keeps the blocks behind it in the same write from the disk.
+
+**Tested.** The host tests of BFS with the block cache of the kernel: 40 inodes next to each other, with one on a bad place. 39 get to the disk, and none without the change. When no block can be written there are 30 tries in three rounds, and 122 without the limit. Not run in QEMU or on a real disk.
+
+## 2026-12-26 - Sleep: the screens go off and come back (S0ix, AMD)
+
+**Problem ([#4669](https://github.com/r5-operating-system/r5os/issues/4669)).** In S0ix no firmware turns the graphics card off. R5 had nothing that turned the screens off for a sleep and set the display engine up again after it.
+
+**What changed.** Right before a sleep in S0ix the power service asks app_server to turn all screens off, and to turn them on again after it, with the same modes and pictures. Display Core does the work with its own calls for it. When the screens do not turn off, they come back on, the computer stays awake, and the notification says why. With sleep off, or with S3, nothing of this runs.
+
+- **No picture afterwards.** The driver tries it twice, and then with the main screen alone, so that a second screen that fails does not matter. app_server starts that one once more, or goes on without it. When the main screen stays dark too, the computer restarts by itself, because nobody can use it any more (owner, 26 Dec 2026). That is also so when the computer did not sleep in the end, for example because a driver refused. The kernel only does this for the power service that turned the screens off, or for the next one when that one is gone, once, and within 90 seconds. After the start sleep is off until an administrator turns it on again. The mark on the disk has the reason: the syslog prints it, and the notification "Sleep is off" says that the picture did not come back.
+- **The power service starts again during a sleep:** it asks for the screens once.
+- **Desktops:** app_server no longer holds the lock of the desktop list while the screens go off and on, so a program that starts does not wait for it.
+
+**Found on the way.** "Turn off the display", by the timer or the lid, does nothing on these AMD cards: `radeon_dpms_set()` only remembers it. The design in `docs/GRAPHICS.md` took it for a path that worked. Not changed here: [#6163](https://github.com/r5-operating-system/r5os/issues/6163). On HDMI R5 sends colours in the full range where the monitor expects the limited one, also without a sleep: [#6164](https://github.com/r5-operating-system/r5os/issues/6164).
+
+**Limits.** It needs the sleep hook of the graphics card in the kernel (`radeon_hd`, a change of its own); without it the kernel refuses to sleep. AMD with Display Core only. Not Intel. When app_server does not answer at all, the computer does not restart: the screens may be on.
+
+**Tested.** On a host: Display Core on a made-up chip, with the values that Linux found after a real sleep. Once with the panel, once with the panel and an HDMI monitor, and once with a second screen that fails. The registers and the values that differ are explained in `docs/DISPLAY-CORE.md`, "Around a sleep". `scripts/test-sleep-order.sh` has the order of the calls, also when something fails, the rule for the restart, and the reason in the mark. **Not tested:** no build, not in QEMU, not on a computer.
+
+## 2026-12-26 - Sleep: the graphics chip sleeps and wakes in S0ix (AMD)
+
+**Problem ([#4669](https://github.com/r5-operating-system/r5os/issues/4669)).** `radeon_hd` had no sleep hook, so a computer with an AMD graphics chip always stayed awake.
+
+**What changed.** Only with S0ix on, which is off by default. From S3 the graphics card still says no.
+
+- Before the sleep the driver waits until the GPU has done all its work, and turns off SDMA, the interrupt ring, the MMHUB and the doorbells. After it the same values go back. The graphics engine, its ring and the PSP are not touched.
+- After the wake one job shows whether the GPU works and whether its interrupt comes. If not, the reset that already exists runs. The driver waits up to a second until the chip answers. A chip that does not is left alone: no reset, and the GPU stays off until the next start.
+- When that does not help either and the display engine does not answer, the computer restarts by itself. After that sleep is off until an administrator turns it on again. A resume hook asks for this with the new `r5_sleep_restart()`. The reason goes into the mark on the disk, so the next start prints it.
+- When something is wrong on the way in, for example a job that does not end or a screen that is still on, everything goes on and the computer stays awake.
+
+Every write was compared with a register trace of a sleep in Linux: `docs/GRAPHICS.md`, "The GPU around S0ix".
+
+**Limits.** GC 9.3 only (Renoir, Cezanne, Barcelo). The computer stays awake as long as the screens are not turned off first. app_server does that, in a change of its own (Display Core, `docs/POWER.md`, "The screens"). GFXOFF is not sent; whether the processor gets to its deepest state without it is not known.
+
+**How/where tested.** `scripts/test-r5-s0ix-regs.cpp`: 54 checks, also of a chip that answers late or not at all. `scripts/test-sleep-order.sh` still passes. The changed files were checked with the cross compiler. Not built, not in QEMU, not on a computer.
+
+## 2026-12-27 - FUSE and SMB: close() reports a lost connection
+
+**Problem ([#6107](https://github.com/r5-operating-system/r5os/issues/6107)).** When the program behind a FUSE or SMB volume was gone, `close()` still said that all was well for a file that was written. Also, two `ioctl()` paths in the kernel part read and wrote the buffer of the program directly. On a processor with SMAP that stops the kernel.
+
+**What changed.** `Volume::Close()` returns `B_IO_ERROR` when the connection is gone. The VFS passes that on only for a file that was open for writing. `Volume::IOCtl()` works on a copy of the buffer, and refuses an address in the kernel. A symlink with a target of more than 1023 characters now gives "Name too long" on such a volume, as on others; it could lead to another file before ([#5985](https://github.com/r5-operating-system/r5os/issues/5985)). And a program with the low-level interface of FUSE can show symlinks at all. `smbfs_flush()` still returns 0: `write()` on SMB ends only when the server has the data, so nothing is waiting at `close()`.
+
+**Limits.** Not tested with a FUSE file system that keeps data itself; that one reports its own error in `flush()`.
+
+## 2026-12-26 - MediaPlayer and games: go on after a sleep where they were
+
+**Problem ([#5984](https://github.com/r5-operating-system/r5os/issues/5984)).** After a sleep, a film or a song in MediaPlayer jumped ahead by the time that the programs had stood still, 2 to 3 seconds for a normal sleep. The sound of a game did the same. Programs that use `BSoundPlayer` were fixed in #5964, but MediaPlayer and the Game Kit have code of their own.
+
+**What changed.** A buffer of sound that is more than 500 ms late now moves all that follows by that much, as in `SoundPlayNode`.
+
+- In MediaPlayer the sound decides, and the video and the position in the window follow. So sound and picture stay together. A film without sound decides for itself, but only when one frame is suddenly that late. A computer that is too slow for a film still drops frames.
+- MediaPlayer's position no longer goes back for a moment when this happens.
+- In the Game Kit, `GameProducer` does the same.
+
+It also helps when a program stood still for another reason, such as a computer that is very busy.
+
+**Limits.** `BMediaClientNode`, an unfinished part of the Media Kit, still jumps ahead. Only the test program `media_client` uses it. When a sound card's own clock stood still, nothing is moved, as in #5964.
+
+**Tested.** The changed files pass a syntax check with the cross compiler. Not built, and not tried with a sleep.
+
+## 2026-12-26 - Block cache: a block is no longer taken from somebody who just started to use it (#6140, #6112)
+
+**Problem.** On a disk without a log (FAT, exFAT), a block that nobody uses can still have changes. When memory is low, the cache wrote those and then used the block for something else. It let go of its lock during the write, and did not look again after it. Another thread could have started to use that block. When the write failed, the block was dropped all the same, with the changes in it.
+
+**What changed.** When memory is low, the cache only drops blocks without changes. The others are written by the block writer within seconds, and can go after that. Only when memory for a new block was refused, the cache writes one old block itself, and keeps the lock for it. A block that cannot be written stays in memory.
+
+**FAT.** Making a file larger can fail before the disk gave it any space. The driver then took off space that was never added, and wrote to the disk for it, also when that was already found to be damaged. It does not do that any more. The other half of #6112, space that stayed in use, was already fixed with #6085.
+
+**Limits.** Found by reading the code. Neither has been seen to go wrong.
+
+## 2026-12-26 - Deskbar: search finds a program by its English name in every language (#6110)
+
+**Problem.** With another language, the search in the Deskbar menu only knew the translated name of a program. In Lithuanian, "StyledEdit" gave no results.
+
+**What changed.** The search looks at both: the name that is shown and the name of the file. The result shows the translated name, as before.
+
+## 2026-12-27 - Games, About windows and gray fields: three small layout faults
+
+- **Memory and Doubles** ([#6020](https://github.com/r5-operating-system/r5os/issues/6020)). The board asked for a height equal to its width as the smallest height, so a zoomed window on a wide screen was higher than the screen. The board no longer ties its height to its width; the scene already keeps it square in the middle of the room it gets. (The first version named a lower smallest height instead. `BLayoutItem::AlignInFrame()` uses that as the height of the view, so the board was 240 pixels in every window; seen in QEMU.) The first size of the window is now counted by `place_new_game_window()`, for both games: a vertical layout in Haiku prefers the smallest height of its items, so `ResizeToPreferred()` opened a window that was too low.
+- **About windows** ([#6024](https://github.com/r5-operating-system/r5os/issues/6024)). In `BAboutPanel` a cell with one line next to a cell with more lines was stretched, with the label far above its value. The spare height now goes below the text. The icon no longer takes half of the spare width.
+- **A gray text field** ([#5921](https://github.com/r5-operating-system/r5os/issues/5921), first point). A click in a disabled `BTextControl` selected its text, black on black, and a selection stayed when the field was disabled. The text of a disabled field can no longer be selected. That also means it can no longer be copied from there, in any program.
+
+## 2026-12-27 - Power: shorter words in Dutch, German and French
+
+[#5997](https://github.com/r5-operating-system/r5os/issues/5997). "Put the computer to sleep after" made the Power page of a computer with a battery wider than the Settings window in the three draft translations: 798 to 868 pixels, where the page has 783. It is now "Naar slaapstand na", "Ruhezustand nach" and "Mettre en veille après", all shorter than the English line, which fits.
+
+Calculated from the length of the texts. The drafts are still not used in R5, so nobody has seen this on a screen.
+
+## 2026-12-27 - Tools: `unmount` works when the server of a share is gone
+
+**Problem.** `unmount` looked at the path first. The root of an SMB share whose server is gone answers that with an error, so `unmount` said that the path is not accessible, also with `-f`, and the share stayed.
+
+**What changed.** `unmount` leaves the path to the kernel, which finds the volume without the server. A path that is not there still gives an error, now the one of the kernel.
+
+**Tested.** In QEMU with an SMB server that was stopped while a file on the share was open.
+
+## 2026-12-26 - Temperature sensors: the drivers no longer write straight into a program (#6159)
+
+**Problem.** The `ioctl()` of `pch_thermal` and `acpi_thermal` that gives the temperatures wrote its answer through the pointer of the program. On a processor with SMAP that faults in the kernel, and a wrong pointer was not caught.
+
+**What changed.** Both fill a structure in the kernel and copy it with `user_memcpy()`, as `amd_thermal` does since #6154. A length that is given and too small is refused with `B_BAD_VALUE`. A length of 0 is still accepted: programs call these without one. The two drivers moved to `distro/`.
+
+**Limits.** Read in the code, not tried on a computer: QEMU has neither sensor.
+
+## 2026-12-26 - Two threads that write to one open file no longer lose data (#6156)
+
+**Problem.** `write()` without a position read the position of the file, wrote, and moved the position after that. Two threads, or a program and its child, that used the same descriptor could take the same position. One wrote over the other. `read()` could give both the same part.
+
+**What changed.** For a regular file, `read()`, `readv()`, `write()`, `writev()` and `lseek()` on one descriptor now come one after the other. The descriptor has a lock for its position. With `O_SYNC`, the next one does not wait for the disk. Calls with a position (`pread()`, `pwrite()`), pipes, sockets and devices are as before: one call on a pipe can wait for ever, and must not hold up the others. A thread that waits for its turn can be killed.
+
+**Limits.** Two programs that open the same file themselves each have their own position, and still have to use `O_APPEND` or a lock.
+
+## 2026-12-26 - Disk images: a new image with the name of a deleted one works (#6105)
+
+**Problem.** After an image was mounted, its virtual disk stays. When the file was deleted and a new one was made with the same name, `mkfs` got the old virtual disk, because it was looked up by the path only. That disk still had the deleted file open, so the new file stayed empty and `mkfs` said "invalid superblock". `mount` then removed the old disk, so the next time it worked.
+
+**What changed.** A virtual disk remembers which file it was made for. Another file with the same path gets a disk of its own, and the old one is removed. If a volume on the old one is still mounted, both stay: the mounted volume works on the old file.
+
+**Limits.** That is only so when the new file is there at once. The kernel looks every second whether the file of a virtual disk is still at its path. When it is not, a volume on it is unmounted, also when it is in use. That was so before.
+
+## 2026-12-26 - ext2, ext3 and ext4: a folder can be listed while it changes (#6130)
+
+**Problem.** Listing a folder could stop with "bad data" when another program removed a file from it at the same moment. The driver kept its place as a position in a block. When a name goes away, the entry before it takes the space, and that position could then be in the middle of an entry.
+
+**What changed.** Each time the listing goes on, the driver walks through the block to the first name at or after its place, as Linux does. It also sees blocks that the folder got since. When the first name of a block is removed, the second one stays where it is: it was moved to the front, and a listing that was already there skipped it.
+
+**Limits.** In a folder with an index, a block that is full is split, and half of its names move to a new block. A listing that had passed them gives them a second time. The other half is sorted, so a name that the listing had not seen yet can end up before its place, and is left out. Both were so before, and #6130 stays open for them.
+
+## 2026-12-27 - NTFS: a file that could not be made leaves nothing behind
+
+**Problem ([#5978](https://github.com/r5-operating-system/r5os/issues/5978)).** When memory ran out while a file was made on an NTFS disk, three things could go wrong: the driver deleted a node that the kernel still used, a reference was never given back, and the file stayed on the disk although the program got an error.
+
+**What changed.** `fs_create()` makes its cookie before the file, so nothing can fail after it. When `fs_generic_create()` cannot publish the new node or give it a file cache, it removes the file from the disk again and gives the node back to the kernel with `remove_vnode()` and `put_vnode()`.
+
+**Limits.** Found and fixed by reading. These errors only happen when memory is nearly gone, and were not provoked.
+
+## 2026-12-27 - Files: the target of a very long symlink is read right
+
+**Problem ([#5981](https://github.com/r5-operating-system/r5os/issues/5981)).** The kernel read at most 1024 characters of the target of a symlink, but told the program the length of the whole target. A program with a larger buffer, such as `cp`, then took what happened to be in the rest of its buffer for a part of the target.
+
+**What changed.** `_user_read_link()` reads up to 4096 characters, as much as Linux allows, and never says that it filled in more than it did.
+
+**Limits.** R5 itself cannot follow a target of more than 1023 characters, and still gives "Name too long" for it.
+
+## 2026-12-27 - NFS: close() reports lost data, and rights and locks are right
+
+**Problem.** Five faults, all found by reading the code.
+
+- `close()` said nothing when the last data could not be stored on the server ([#6107](https://github.com/r5-operating-system/r5os/issues/6107)).
+- A share with `..` in its path could not be mounted ([#6111](https://github.com/r5-operating-system/r5os/issues/6111)).
+- When a server still knew an old lock owner, one refused lock could block opening files on the whole volume ([#6137](https://github.com/r5-operating-system/r5os/issues/6137)).
+- After a restart of the server a file was asked back as the user who opened it first, also when that user can only read it ([#6138](https://github.com/r5-operating-system/r5os/issues/6138)).
+- Opening a file that somebody else had open used an answer about rights of up to a minute ago. And a kernel thread looked up a file again as user 0 ([#6139](https://github.com/r5-operating-system/r5os/issues/6139)).
+
+**What changed.** The close hook writes back and commits, and returns the error; the free cookie hook does that again only after a success. `FileSystem::_NormalizePath()` takes `.` and `..` out of the path before it is used. Every lock owner has a number of its own in its name, and the open owner's sequence number goes back when correcting it did not help. `OpenState` keeps the user who opened with more rights, behind a lock. `Inode::Open()` asks the server for the rights. `HandleErrors()` gets the user of the request, for looking up the file again.
+
+**Limits.** With a write delegation the data stays in the cache at `close()`, as before, so an error comes later. Opening a file that is already open costs one more request.
+
+## 2026-12-27 - Windows: glass and the mouse wheel follow a view that moves
+
+**Problem.** When a view with glass moved or changed size inside its window, the compositor kept the glass where the view was, until something else rebuilt the clipping ([#6055](https://github.com/r5-operating-system/r5os/issues/6055)). And after a change between light and dark, the compositor learned about it last and drew nothing again, so a part of a window could keep the old glass ([#6044](https://github.com/r5-operating-system/r5os/issues/6044)). And the mouse wheel went on scrolling a view that was hidden, until the mouse moved ([#6007](https://github.com/r5-operating-system/r5os/issues/6007)).
+
+**What changed.** After a batch of messages that moved, resized, scrolled, showed, hid or removed a view, `ServerWindow` asks `Compositor::GlassAreaMoved()` whether the glass of the window is somewhere else. Only then all windows are locked and `ClippingChanged()` runs, once for the batch. At the same moment `Desktop::R5OtherViewUnderMouse()` looks whether another view is under the pointer; if so the window gets the fake mouse move that Haiku already sends after a window opens or moves. Not while a button is down. `Desktop::_FlushPendingColors()` sets the dark glass before the programs hear about the new colours, and the compositor draws the screen again when it changes.
+
+**Limits.** The opaque edge of #6044 was seen once and not again, so it is not proven that this was its cause.
+
+## 2026-12-27 - Packages: no error for a source that was not fetched yet
+
+**Problem ([#6047](https://github.com/r5-operating-system/r5os/issues/6047)).** On a fresh system the first `pkgman install` printed "Failed to open repository file" for a source that was simply new, and then went on as it should.
+
+**What changed.** `BRepositoryCache::SetTo()` returns `B_ENTRY_NOT_FOUND` when the file does not exist, without starting the reader that prints the error. A file that is there but broken is still reported. A misplaced bracket in the same function gave its callers 1 instead of the error; that is right now too.
+
+## 2026-12-27 - ext4: a slow disk no longer holds up the others, and a disk that fails stops the volume
+
+[#6109](https://github.com/r5-operating-system/r5os/issues/6109). Two things that BFS got with #6052, now in the ext2 driver (ext2, ext3 and ext4).
+
+- **The log.** When the blocks of a transaction are in their place, the block cache tells the driver, with its lock for the caches of all volumes held. The driver emptied the cache of the drive and wrote the superblock of the log right there, so a slow drive stopped every volume, and an ext4 image on another ext4 disk could wait for itself. The callback now only marks the entry (`Journal::_TransactionWritten()`). A thread of the volume does the work (`_LogFlusher()`, `_MoveLogStart()`), and so does whoever needs the space in the log. The same goes for the notice that a transaction is idle.
+- **Errors of the drive.** `Volume::FlushDriveCache()` returned nothing. When the drive could not write its cache, the log went on over blocks that may never have reached the disk. Now the volume stops (`Volume::Fail()`): it is read-only, `sync()` and `fsync()` return an error every time, the unmount says so too, and nothing more is written. A drive that does not know the command works as before; the rule is the one of BFS. A superblock of the log that could not be written stopped the whole system, and now stops the volume.
+
+- **A full log.** When a block of an older change could not be written and the log got full, the whole system stopped. Now the volume does, and the program gets an error. What was made before that stays. Errors of the block cache while a change goes to the log or is finished also stop the volume; they were ignored, so half a change could count as written.
+- **Space in the log.** The check whether a change fits did not count the extra blocks that go with it, so a change could just run over the oldest part. The start of the log also has to be on the disk itself, and not only in the cache of the drive, before the space in front of it is used again. That includes the first change after the log of another system was replayed.
+- **The thread** starts at the mount of a volume that can be written to, so making the first file can no longer fail for want of it.
+
+`fsync()` has one flush less when there is a journal.
+
+**Tested** with `scripts/quality/host-tests.py` on Linux. In every test the callback may not touch the disk any more, and two new cases let one flush of the drive fail, and fill the log while one block cannot be written. The tests have a thread for the log now, which the shell for file systems cannot start by itself. Not in QEMU yet.
+
+**Limits.** What R5 writes to the log is still not replayed after a power cut ([#5946](https://github.com/r5-operating-system/r5os/issues/5946)).
+
+## 2026-12-27 - exFAT: moving or renaming a file is safer when the stick is pulled out
+
+**Problem ([#6082](https://github.com/r5-operating-system/r5os/issues/6082)).** R5 writes the new name first and then removes the old one, but all of that happened in the block cache, which writes to the stick in any order. When the stick was pulled out halfway, or could not write the block with the new name, the old name could be gone while the new one was not there. Found by reading, never seen on a real stick.
+
+**What changed.** Everything that leads to the new name goes to the stick before the old name is removed (`flush_before_removal()` in `exfat_update.cpp`): the name, and also a folder that is new or got longer. The same goes for a file that is replaced, and for a name that has to move because it got longer. When that write fails, the rename gives an error and the file keeps its old name. In a small folder both names are often in one block, and then nothing extra is written. When a file replaces another one, the replaced one also goes from the stick before the old name does. A change of only capital letters no longer writes over a name that is in two blocks.
+
+**Tested** with `scripts/exfat-write-test.sh` on Linux: the order of the writes, a write that fails, and a power cut in the worst order during a move to a new folder, to a folder that got longer, and over another file. With only the block of the new name written, the file was gone in that test. Not on a real stick.
+
+**Limits.** The driver does not empty the cache of the stick itself, which could still change the order. Moving many files to another folder is slower, as each file waits for the stick; how much has not been measured yet. Other changes of a name in two blocks, such as a new size, still go over the old one.
+
+## 2026-12-26 - checkfs: two faults in one folder no longer keep each other in place
+
+**Problem ([#6040](https://github.com/r5-operating-system/r5os/issues/6040), point 1).** `checkfs` keeps an entry that leads to nothing when a file says that it has that name, because the file may need it. It did that too when the file was in the same folder under another name. The run was then incomplete, so the name of the file was not repaired either, and every next run ended the same way.
+
+**What changed.** Only a file that no entry in the folder leads to keeps the broken entry (`CheckVisitor::_HasEntryFor()`). In the other case the entry goes, and the file gets the name that the folder has.
+
+**Tested.** Two new host tests make this damage. In the first, one run of `checkfs` repairs all of it and a second finds nothing; without the change both runs leave it. In the second the file is in no folder, and the entry has to stay. Not run in QEMU or on a real disk.
+
+## 2026-12-26 - Host tests: three kinds of damage that checkfs cannot repair at once
+
+Part of [#6040](https://github.com/r5-operating-system/r5os/issues/6040), point 4. Only tests changed.
+
+- An index with 4200 wrong entries. One run removes 4096 of them and says that there are more, the second does the rest, and the third finds nothing.
+- An index whose first block is damaged. `checkfs` says that it leaves it alone, and files can still be made and removed. The test also showed that no later run repairs it: [#6197](https://github.com/r5-operating-system/r5os/issues/6197).
+- A disk that refuses the log during the repair. The volume becomes read-only and `checkfs` fails. The next run on a good disk repairs all.
+
+Still without a test: the right link before a node without keys, and a check that cannot start.
+
+## 2026-12-26 - Display: the right blacks and whites over HDMI (AMD)
+
+**Problem ([#6164](https://github.com/r5-operating-system/r5os/issues/6164)).** R5 always sent colours from 0 to 255 over HDMI. In the formats of a television, such as 1920x1080 at 60 Hz, a monitor expects 16 to 235, unless it is told otherwise. R5 did not tell it. Dark greys could turn black, and light greys white.
+
+**What changed.** R5 looks at the mode and at the EDID of the monitor. In a format of a television it sends 16 to 235. When the monitor says that the range can be chosen, R5 sends 0 to 255 and says so. In other modes, and on DisplayPort and the built-in screen, nothing changes. R5 now also knows the other television formats (720p, 1080p at 24, 25, 30, 50 and 120 Hz, 4K), and names them to the monitor. `docs/DISPLAY-CORE.md`, "The range of the colours on HDMI".
+
+**Limits.** AMD with Display Core only. A monitor that says one thing in its EDID and does another shows wrong greys; there is no setting for that.
+
+**Tested.** On a host: Display Core on a made-up chip with the EDID of the monitor from the Linux recording. It writes the same colour matrix as Linux. With a video capability block added to that EDID, it sends full range and the infoframe says so. `scripts/test-display-edid.c`: 18 modes. Not built for R5, not on a monitor.
+
+## 2026-12-26 - BFS: without memory a command fails, and the system goes on
+
+**Problem ([#6040](https://github.com/r5-operating-system/r5os/issues/6040), point 3).** Every change on a BFS volume is a transaction. When there is no memory to start one, most callers did not look, and the next line stopped the whole system in the kernel debugger ("Transaction is not running!"). That was so for making, removing and renaming files, folders, links, attributes and indices, for opening a file to write it anew, for a write that makes a file larger, and in `resizefs`. This comes from Haiku.
+
+**What changed.** All of these look first, and return "no memory" with nothing changed. Two calls cannot fail, because the file is out of use by then: preallocated blocks of a folder, and the blocks of a removed file, stay in use until the next `checkfs`. An error when an attribute is made empty is no longer ignored: opening it fails, and the old value stays. Changing the size, owner or times of a file, and closing one, are in the pull request for #6149.
+
+**Tested.** A new host test, `bfs-no-memory.cpp`, lets the transaction of twelve commands not start. Each fails, changes nothing, and the volume works on. Without the change `bfs_shell` stops at ten of them, and the two that empty an attribute leave the end of the old value behind the new one. The paths of `resizefs`, other changes of attributes, removed files and new volumes were only read. Not run in QEMU or on a real disk.
+
+## 2026-12-26 - Files: O_SYNC and O_DSYNC work
+
+**Problem ([#6075](https://github.com/r5-operating-system/r5os/issues/6075)).** A program can open a file with `O_SYNC` or `O_DSYNC`, so that every write is on the disk when `write()` returns. R5 took these flags and did nothing with them. A program that relied on them instead of `fsync()` could lose what it had written when the computer stopped. Haiku has this as well.
+
+**What changed.** After a write to a regular file with one of these flags, the kernel does the same as `fsync()`, or `fdatasync()` for `O_DSYNC`, once for each call. This goes for `write()`, `pwrite()`, `writev()` and `writev_pos()`. When it fails, the write returns the error and the position in the file goes back to where it was, unless another thread moved it since. So a program that tries again writes to the same place. The data can be in the file then, but maybe not on the disk. The kernel itself waits only for the pages of the write, and for the zeros in front of it when it lies behind the end of the file. A signal does not end the wait, unless it ends the thread. The change and the test `bfs_fdatasync_test` come from air/OS (`0ec682feb9` and `e97157b617`, by jmgasper). R5 uses its own way to write the pages, which also waits for pages that the page writer has at that moment.
+
+**Limits.** It is as good as `fsync()` is on that file system. That is not enough yet on SMB, where the server is not asked to write the data to its disk ([#6150](https://github.com/r5-operating-system/r5os/issues/6150)), and on FAT and NTFS, where the cache of the drive is not emptied ([#6151](https://github.com/r5-operating-system/r5os/issues/6151), [#6152](https://github.com/r5-operating-system/r5os/issues/6152)). The `fsync()` of the file system still goes through all pages of the file in memory and writes what is modified, so small writes to a large file are slow ([#6153](https://github.com/r5-operating-system/r5os/issues/6153)). Two threads that write to one descriptor without `O_APPEND` can still overwrite each other, as before ([#6156](https://github.com/r5-operating-system/r5os/issues/6156)). Such writes now take as long as the disk needs. The flags do nothing for attributes, and nothing for a disk that is opened directly. `fcntl()` cannot turn them on for a file that is open already, as in Linux. `O_RSYNC` is still accepted and does nothing.
+
+**Tested.** `scripts/bfs-sync-write-guest.sh` in QEMU: all 24 rounds passed. On the build without this change 13 of the 24 failed, and files written with these flags had 0 bytes after the crash. Of the 100 records of two threads on one descriptor, 8 were lost without the change and none with it, in one run. Not tested: the position after an error, a signal during the wait, a real disk.
+
+## 2026-12-26 - Windows: a menu field no longer makes a window ignore clicks
+
+**Problem.** Found by reading the code for [#6104](https://github.com/r5-operating-system/r5os/issues/6104). A click on the label of a menu field makes the window skip mouse clicks, until the field gets the release of the button. The field does not always get that release. After a short click the thread of the menu can take it out of the window's queue, or it goes to the menu that has just opened. The window then skips every click until it is closed. Haiku has this as well.
+
+**What changed.** The window only skips clicks while the menu of that field is open. When the release got lost, clicks work again as soon as the menu closes.
+
+**Limits.** This is not what happened in the runs of #6104. Those clicked the button part of the field, and that does not make the window skip anything. The cause of #6104 is not known yet.
+
+**Tested.** In QEMU: 56 short clicks on the label of Display language and 8 on that of Fixed font, each with a choice by keyboard and a click elsewhere right after it, and the window took every click. The build without this change passed the same 56, so the fault itself was not seen, only read.
+
+## 2026-12-26 - Sleep: the AMD part of S0ix, and how deep the sleep was (#4669)
+
+**Problem.** S0ix refused every computer with an AMD processor. An AMD processor only goes into its deepest state when its power controller hears that the system is ready, and R5 did not tell it. On no computer could you see whether the deepest state was reached.
+
+**What changed.** All of it only with `s0ix true` in the settings of the sleep, which is off by default; only the changes in the temperature driver are always there. S3 is the same as before.
+
+- First a comparison of everything Linux does with everything R5 does, on the same two computers: `docs/design/SLEEP-S0IX-DIFF.md`, more than 40 lines. The code follows from that.
+- The firmware calls of AMD, next to those of Intel and Microsoft, in the order that was recorded. Some firmware forgets to count function 0 when it says what it has; R5 sees that from the answer, without a list of computers.
+- The message to AMD's power controller, before the rest and after it, with the alarm of the clock. `r5_s0ix_vendor.cpp` and `r5_amd_pmc.h`. The registers and the messages are those of FreeBSD's `amdsmu` (BSD-2-Clause) and of our recording. A controller that answers too late still hears after the wake that the computer is on again.
+- The counters: on Intel the two of the firmware's LPIT table. On AMD the log of that controller, as numbers.
+- What kept the computer out: the PCI devices of the firmware's own list that are more awake than it wants. In the one line of the syslog after a wake.
+- The temperature driver of AMD (`amd_thermal`) and S0ix read through the same two registers, so they now take one lock. Without it, S0ix could have taken a temperature for an address. An address in the computer's memory is refused as well. That driver also wrote straight into the memory of the program that asks for the temperature by `ioctl()`, which the processor does not allow the kernel (SMAP); it uses `user_memcpy()` now.
+- The interrupt of AMD's GPIO controller is heard in every such sleep, also without an alarm: firmware can report a wake by USB there.
+- `docs/GRAPHICS.md` has the design for the GPU and the display around such a sleep. No code.
+
+**A mistake that was corrected before the build.** The first version took the layout of the controller's log, the names of its blocks, the times of the chipset, a pause of 2.5 seconds and one more processor from air/OS. That file is MIT, but it says itself that Linux (GPL) is where they come from. They are out: what is left has a source that R5 can use (`docs/design/SLEEP-S0IX-DIFF.md`, the last table), and the rest is in #6157 and #6158.
+
+**Limits.** A computer with an AMD or Intel GPU still stays awake: the graphics driver cannot sleep yet, and says so. So do some smaller drivers (`docs/POWER.md`, section 6), and R5 that was started from a USB disk. The controller of one kind of AMD processor was recorded by us; the values of the others come from FreeBSD. On AMD the syslog does not say yet how long the processor was in its deepest state, only the numbers from which that can be found (#6158). For Intel, which blocks kept the chipset awake is not shown: that is only known from Linux, which is GPL. Why Linux did not wake once on the AMD computer (step 5-keyboard of the recording) is not known.
+
+**Tested.** On a host: `scripts/test-sleep-order.sh`, with a power controller that is played (also one that answers too late or not at all), and the numbers and tables of the recordings. The kernel files were checked with the cross compiler. In QEMU: S3 with one and with four processors, and S0ix (`s0ix test`), with ten sleeps in a row while disks, network and sound work. **Not tested:** no computer. QEMU has no AMD firmware for S0ix, no counters and no power controller.
+
+## 2026-12-26 - BFS: a search does not find files that do not match
+
+**Problem ([#6071](https://github.com/r5-operating-system/r5os/issues/6071)).** BFS keeps the size and the time of every file in an index, and queries use those. Closing a file that was written to brings the indices up to date. BFS looked whether the file was removed before it had the lock on it. When another program removed the file just in between, the close put it back in the indices. Nobody took it out again, and a query found whatever file got its place later. Haiku has this as well.
+
+**What changed.** `bfs_free_cookie()` looks again when it has the lock. If the file is gone by then, or was never really made, the indices are left alone. The fix and the test `bfs_index_race_test` come from air/OS (`10de4a1287`, by jmgasper). The other places in BFS that write to these indices were read as well, and check it under the lock already.
+
+**Limits.** Wrong entries from before stay until `checkfs` is run on the volume, which finds and removes them. The race itself is only checked by reading. `scripts/bfs-index-race-guest.sh` runs the test in QEMU; it was not run yet.
+
+## 2026-12-26 - Appsolutely: TowerUp 1.0.1
+
+**What changed.** TowerUp 1.0.1 takes the place of 1.0 (owner, 26 Dec 2026). The names and messages are clearer, the bar has six groups, a new tower first asks for a lobby, and an empty tower is no longer saved (r5-apps, pull request 4). The store text says "condos", as the game does. PecoBeat has a new picture, because a corner of Deskbar was in the old one.
+
+**Tested.** In QEMU: an update from 1.0 with a saved tower, the names in English, Dutch, German and French, light and dark. The package was downloaded again after the upload and has the same sha256. **Not tested:** a real GPU, larger text.
+
+## 2026-12-26 - Sleep: devices go to their lowest power, and a USB keyboard wakes S0ix (#4669)
+
+**Problem.** In S0ix R5 stopped the devices but left them on (D0). The firmware lists devices that have to be in D3 before the chipset or the processor goes into its deepest state. And a USB keyboard or mouse could not wake the computer.
+
+**What changed.** The devices only go to a lower power state with `s0ix true`, which is off by default. With sleep off, two things are new: the USB driver notes that there is a keyboard or mouse that could wake the computer, without asking the firmware, and the ACPI module has a lock around its lists of wake devices. S3 does the same steps as before, but the kernel now takes the ACPI module before the devices stop, and keeps it.
+
+- The PCI bus manager puts the devices into D3hot after their drivers have stopped them, and the firmware does its part (`_PR3`, `_PS3`, `_PR0`). Which ones stay on follows from their class and from what is behind a bridge (`r5_sleep_power.h`). No list of devices, and never D3cold.
+- An NVMe disk is shut down when the firmware says that it loses its power (`StorageD3Enable`). Otherwise its cache is written after the last write, it goes into its own deepest power state and stays in D0. The recordings of Linux show one laptop of each kind.
+- USB keyboards and mice wake the computer from S0ix when the Power page allows it. The wake signal is the PME bit of the controller.
+- The firmware is asked whether a controller may wake the computer when S0ix is on and somebody wants to know, once for each. The Power page has no choice for a USB keyboard while sleep is off.
+- A device that forgets its settings in D3hot also gets those of PCI Express back: LTR, ACS, the masks of AER, and the L1 substates of both ends of a link. The syslog says what was lost.
+- A message of the firmware that a device woke counts as a wake, when the firmware has a method for that event. Without one ACPICA sends the message itself for every signal on the event, and then the PME bit of the controller decides.
+- While the controller is in D3hot, its interrupt handler leaves its registers alone. They then read as all ones, which would have looked like an interrupt of its own.
+- Settings: `s0ix_devices false` leaves the devices in D0. With `s0ix test`, the test in QEMU, they stay there unless `s0ix_devices true` is set.
+
+**Limits.** A computer with an AMD or Intel GPU still stays awake: the graphics driver cannot sleep yet. So do some smaller drivers, and R5 that was started from a USB disk. Only USB keyboards and mice with the boot protocol count, on an xHCI controller; Bluetooth ones do not. In S3 USB does not wake the computer. How the wake signal of the AMD laptop arrives is not known: its firmware has a GPE and a GPIO for it, so R5 looks after every event. PCI domains other than the first stay in D0.
+
+**Mistakes on the way, found in review.** The first version asked the firmware at every start and every time a USB keyboard was plugged in, also with sleep off, and two threads could change the same list. It wrote the cache of an NVMe disk before the last write could be in it. And on the way back it could wait for a lock that another thread held while it waited for the disk that was still asleep. The second version took every signal on an event without a method for the USB keyboard.
+
+**Tested.** On a host: `scripts/test-sleep-order.sh`, with the new `sleep_power_test.cpp`. The kernel files were checked with the cross compiler. In QEMU, 26 Dec 2026: the new `scripts/test-sleep-devices.sh` slept six times, with the network card and the NVMe disk in D3hot each time, and stopped four times as asked, without a panic. Sleep to memory and `s0ix test` still work with it. **Not tested:** not on a computer.
+
+## 2026-12-26 - NFS: a mapped file can be read after it is closed (#6128)
+
+**Problem.** Three faults in the nfs4 file system.
+
+- A program can map a file with `mmap()` and then close it. A page that was not in memory yet could not be loaded any more, and the program crashed.
+- Reading for the cache went out as user 0, because a kernel thread sends these requests. A server that does not trust user 0 (`root_squash`) can refuse that for a private file. Writing went out as the right user, but without the extra groups.
+- After a rename over a file whose data was still on its way, the log got about 60 lines "Stream GetInt != op!", and the error was "Invalid argument" instead of "No such file or directory".
+
+**What changed.**
+
+- `ReadDirect()` and `ReadFile()` go on without an open file, with the anonymous state ID, as writing does since #6117. The same happens when the file is open for writing only by now and the server refuses the READ for that reason. When another program has the file locked, the read fails at once instead of waiting for ever.
+- `RPC::Credentials` holds a user, a group and up to 16 extra groups. The open file, the delegation, the cookie and the node keep one, and every request that is sent for somebody else uses it. Before, the extra groups were those of the thread that sent the request.
+- Reading for the cache goes out as the user who opened the file for reading last. When the server refuses, it is tried as the user of the open file, and then as the user who opened it for writing last. For a file that is open for writing only, the user of the open file is first. Writing tries the user who opened the file for writing, when the first user is refused.
+- `ReplyInterpreter` keeps the first error of a reply. The server stops at the operation that fails, so there are no answers after it. That repairs all callers that did not look at the result of `PutFH()`, not only `WriteFile()`.
+- `scripts/nfs-test-server.py` has `--check-users`: it checks the user, the group and the extra groups at ACCESS, OPEN, READ and WRITE, and shows them. The command `owner` gives a file to a user and a group.
+
+**Limits.** A server can refuse the anonymous state ID; then the read still fails. When the server dropped the open file while a program still has it open, reading fails until the file is opened again, as before. A user with more than 16 extra groups sends the first 16, as before. With three users on one file, the writer who still has the right may not be among those that are tried; the data then stays in the cache. `fsync()` can report an error although the write went through, because COMMIT is not tried again as another user. Still open: the wait for each file at an unmount without a server (#6136), a wrong sequence number after a lock (#6137), and the user after a restart of the server (#6138).
+
+**Mistake.** The first version of this change also let some requests fail at once when the server did not answer. The review found that this could leave locks and open files behind on the server. It was taken out, see #6136.
+
+**Tested.** In QEMU (AMD64), 26 Dec 2026, with NFS-Ganesha and with `nfs-test-server.py`: a file was mapped and closed after a new mount, and all its pages were right. With `--check-users`, a user with the extra group could read a private file, also through the cache, and a user without it could not. 15 renames over a file that was just written gave the right file on both servers, and no "Stream GetInt != op!" in the log. Copying, moving, links, small files and four copies at once passed as before. **Not tested:** a Linux server or a NAS.
+
+## 2026-12-26 - Pulling out a FAT stick while it is written (#6127)
+
+**Problem.** Two faults, both seen in QEMU with a FAT32 stick that was removed during a write.
+
+1. `updatefats()` copies a FAT block to the other copies of the FAT. It said "getblk() never fails" and used the result without a check. In R5, `getblk()` reads the block, and gives nothing when the disk is gone. The system stopped in the kernel debugger.
+2. `unmount -f` never ended. `fs_unmount()` kept saying that the root folder had one reference too many.
+
+**Who kept that reference.** Another `fs_unmount()`. When a disk goes away, the disk device manager unmounts its volumes itself. That thread holds `sMountOpLock` and waits until nobody uses the volume. A program that calls `unmount` with a path takes a reference to the root folder, and kept it while it waited for `sMountOpLock`. Each waited for the other. This was found by reading the code. The two threads were not looked at in the debugger.
+
+There was a second way to the same end. `fs_mount()` and `fs_unmount()` take `sMountOpLock` first and then the lock of the disk device. The disk device manager held the lock of the device, and that of the manager for a partition, and then called `vfs_unmount()`.
+
+**What changed.**
+
+- `fs_unmount()` only keeps the number of the volume while it waits. When somebody else has unmounted the volume meanwhile, a call with a path waits until that is really done, and then returns without an error: the file system of the other thread can still be writing. Before, that was a panic. A path that is not a mount point is refused before the volume is synced.
+- `KDiskDeviceManager` unmounts the volumes of a disk before it removes the disk, one at a time and without holding the device: for a disk that is pulled out, for a card that is taken out of a reader, and for a disk image. When one volume of a disk cannot be unmounted, the others still are. `KDiskDeviceManager.cpp` is now in `distro/`.
+- An image file that got its own disk device for a mount: the device is unlocked before it is deleted. Before, a second mounted partition of the same image could lock up.
+- A partition that is mounted can no longer be deleted. Uninitializing a mounted partition was refused already, but left it busy for ever.
+- FAT, `updatefats()`: a copy that cannot be read is skipped, with a line in the syslog. The other copies are written. When the link to new clusters could not be written, all of them are given back, not only the first.
+- FAT, `extendfile()`: two more `getblk()` calls without a check, and a panic when the FAT could not be read. They return an error now, and the caller takes the new clusters off the file again.
+- FAT, `getblkx()`: when one block of a cluster could not be read, the blocks before it stayed in use for ever, and the next user of the buffer found old pointers. `malloc()` was not checked. `bdwrite()` lost the buffer after an error. `vfs_bio.c` is now in `distro/`.
+- FAT, `deget()`: when the FAT could not be read, a folder got size 0 and looked empty. A new file could then make FAT free the clusters of that folder. After a read error, opening the folder is an error now. When its chain leads out of the volume, the folder shows the part before that, and the volume is read-only, so that the files can still be copied. The memory of a node that could not be read is freed.
+- FAT, `dosfs_release_vnode()`: after an error it stopped half way. The file cache stayed, and the file could not be opened again until the next mount.
+- FAT, `removede()`: after a failed delete, the size of the file was not written any more. Once the entry of the file is gone, an error further on (the rest of a long name) no longer makes the whole delete fail, which left the file half deleted in memory.
+- FAT, rename: the result of two lookups was not looked at. After a read error, the wrong entry could be removed. A read error also no longer counts as "the target does not exist".
+- FAT: a volume that was dirty at mount stays marked as dirty, and so does one where a FAT copy was skipped, an entry could not be written, or the root folder could not be read. Before, an unmount in R5 marked it as clean, and no other system offered a check.
+- FAT: a rename could keep a reference to the target, `readdir` with a small buffer kept a block, and a mount that failed on the volume label kept the block cache.
+- Block cache: when a block could not be read, it stayed counted as "being read". The unmount then waited for it for ever, with every file system. This was found in QEMU with the first build of these repairs: the stack of the hanging thread showed `block_cache_delete()`. Haiku has it as well.
+- Block cache, found in the review of that: a thread that waits for a block no longer looks at it when the read failed, because it is freed then. A block that is read ahead can no longer be used for something else, or freed, while the disk still writes into it.
+
+All other calls of `getblk()` and `bread()` in FAT were read. They check the result.
+
+**Limits.** Data that was not on the stick yet is lost, and the stick has to be checked afterwards. With a bad block in the second FAT, that copy is older than the first. A FAT32 volume whose root folder cannot be read is no longer mounted. A folder whose chain runs in a circle still looks empty. A delete that cannot be written to the disk at once reports no error; the syslog has a line. R5 cannot check a FAT volume itself, so a dirty stick stays dirty until another system or `fsck.fat` checked it. Between the moment a card leaves its reader and the end of the unmount by the system, `unmount` can say that the volume is busy.
+
+**Tested.** In QEMU (AMD64), 26 Dec 2026. A FAT32 stick was pulled out four times while files were copied to it: no panic, and `unmount -f` was done in at most 10 seconds. The stick was mounted again each time, and the files from before could be read. After more than one pull its FAT was damaged; the volume then became read-only by itself, as it should. Two unmounts at the same moment: one works, the other can say that the volume is busy, and nothing is lost. Also 300 long names, a rename, and a disk image that is mounted, written, unmounted and compared. **Not tested:** a real stick, a card reader, and a bad block in a FAT.
+
+## 2026-12-26 - Disks: a read, a write or a flush that failed is reported
+
+**Problem.** Found by reading the code, in a review of #6052. Haiku has all of it.
+
+- **SATA.** When a disk refused a command or could not carry it out, the driver passed that on without a reason, and the SCSI layer took it for a command that worked. A bad sector gave a program the wrong contents instead of an error, and a failed write or flush counted as saved.
+- **SCSI.** A drive can say afterwards that an earlier write failed. It does not carry out the request that gets this answer. R5 took that answer for "fine", so two writes were lost and nobody heard of it.
+- **USB.** After five failed flushes in a row, or one refused one, a USB disk counted as a disk without a cache, also when it had flushed before.
+
+**What changed.** The SATA driver says what went wrong, with the same codes as the driver for older ATA disks. A request that the bus calls failed is never fine anymore. After "an earlier write failed" the request is sent again, and the next flush gives an error. A USB disk that did one flush keeps its errors, and the disks in one card reader no longer decide for each other.
+
+- **No flush is no error.** A SATA disk that does not have the command is not asked, and a disk that refuses it counts as one without a cache.
+- **A lost write is told to everybody.** A drive may say only once that it could not write its cache. When `sync()`, another volume or the `close()` of a program got that answer, the next flush worked, and BFS went on as if its log was on the disk. devfs now counts the failed flushes of a disk, and every open file of that disk and its partitions hears of each one once. `sync()` returns the error too.
+- **A flush is tried again** after a reset or "becoming ready", and it can take a minute, as in Linux; it was 20 seconds for SATA and 10 for USB and other SCSI disks. A disk that stays silent is not asked again, because everything that uses it waits, and the shutdown too. A USB disk that never did a flush gets 20 seconds, as before. When something was written since the last flush and the drive says that it was reset, the flush works and still gives an error, because the cache of the drive can be empty.
+- **An error of the SATA link** without a word of the disk no longer counts as success: the command is sent again. An error from a moment when the port had nothing to do no longer counts for the next command.
+- **Another card in a reader** does not get the error of the old one. A volume that was on the old card hears that it is gone.
+- **A USB disk that is "becoming ready"** stays in use. The driver took that answer for "no disk", and refused every read and write after it.
+
+**Tests.** `scripts/test-disk-errors.cpp` is new. It compiles the SATA and SCSI sources as they are and gives them the answers of a disk. With the old code 30 of its checks failed in the first version. What the USB driver and devfs decide after a flush is in headers of their own, and the test runs those too. With one fix at a time taken out it fails every time. The drivers around it are compiled with the compiler of R5, and only checked by reading.
+
+**Limits.** All flushes at the end of `sync()` use one open file per disk, so of two FAT volumes on it only the first one reports the error. A drive that was reset and did keep its cache stops a BFS volume without need. A slow USB disk whose very first flush takes longer than 20 seconds gives an error. A disk with bad sectors can now show errors that were hidden before. Not tried with a real disk that fails.
+
+## 2026-12-26 - close() and sync() tell when data can be lost
+
+**Problem.** Found while reading the code for the BFS round. When a volume stops after a disk error, `close()` of a file on it still said that all was well. The kernel threw away what the file system returned, for every file system. Haiku does the same. The kernel call behind `sync()` also returned no error. When the close hook of a file system failed, the locks that a program had on the file stayed.
+
+**What changed.** `close()` returns the error for a regular file that was open for writing. BFS and ext2 now report a volume that has stopped; exFAT already returned its errors, but nobody saw them. FUSE errors have the right sign, and a FUSE file system that has no flush gives no error. Everything else, such as devices and sockets, answers as before, because several drivers return an error for a `close()` that went well. `sync()` in the kernel tries every volume and returns the first error. Locks are always released. See `docs/KERNEL.md`.
+
+**Tests.** The host tests stop a BFS volume while a file is open twice: `sync` and the writer get the error, the reader does not. A test of ext2 failed now and then with "Invalid argument" (#6051). That was `fs_shell`, the program that runs the tests: a new file gets the number of a removed one, and somebody else can still be looking at the old file. The kernel waits then, but `fs_shell` did not. Now it does. With 12 of these tests at once, 23 of 60 failed on `main`; now one does, for another reason (#6130).
+
+**Limits.** `close()` writes nothing extra, so a program that must be sure still calls `fsync()`. Only the last `close()` of a file that is open more than once through `dup()` or `fork()` gives the error, and after a forced unmount none does. A BFS volume that stops because its data is damaged says so together with #6052. The C function `sync()` cannot return an error, so the `sync` command does not show one. The change in the kernel itself, ext2 and the locks are only checked by reading. Not run in QEMU yet.
+
+## 2026-12-26 - Appsolutely: TowerUp, ClipUp, Randomizer, PecoBeat and R5 ToDo
+
+**What changed.** The five are in the source R5 apps (owner, 26 Dec 2026). They are built from the r5-apps repository and released here as `pkg-*`, with their lines in `distro/packages/packages.sha256`, and texts, icons and screenshots in `distro/appsolutely`. All five are MIT. The shapes of the people in TowerUp come from MakeHuman (CC0).
+
+**Tested.** In QEMU: the five packages install together, start and work. Each package was downloaded again after the upload and has the same sha256. `appsolutely-pages.py` makes the pages for 25 apps. **Not tested:** a real GPU, larger text, TowerUp in French.
+
+## 2026-12-26 - BFS: a deleted file does not come back with the contents of another
+
+**Problem.** Found by reading the code (#5863), and Haiku has it as well. BFS gave the blocks of a deleted file to a new file at once, while the delete was still waiting in memory or in the log. After a crash at that moment, two things could happen:
+
+- the deleted file was back, with the contents of the new one. A program that saves with "write a new file, rename it over the old one" could lose both.
+- the log still had an old inode or a part of a folder for such a block. The next mount wrote that over the contents of the new file, also when it was saved with `fsync()`.
+
+**What changed.** A freed block waits until the log on the disk does not need it anymore. When the disk is nearly full and only such blocks are left, BFS writes its log first and then goes on. TRIM leaves these blocks alone as well; it writes the log first, so that what was just deleted is trimmed too. Making a volume smaller with `resizefs` crashed, because it released a lock that it had never taken; that works now. If it fails while the new size or the new place of the log is written, or after that, the volume becomes read-only. A file whose preallocated blocks cannot be given back at the close keeps them all; before, a part could be gone while the file still counted on it. The disk format is the same. How it works is in `docs/KERNEL.md`, "What a crash can lose".
+
+**Tests.** Two new cases in `scripts/quality/bfs_log.py`, both on a nearly full volume and with both block caches. With blocks free at once, 178 of 187 disks had a deleted file with the contents of another one, and 13 or 14 of 191 a damaged file after `fsync()`. With this change none has. A change that runs out of space after the log was written in its middle is taken back completely, and the free space is the same as before. A link and an attribute are made while only freed blocks are left. The volume is also made smaller, and read back, also when files have to move, when another program fills it in the meantime, and when any write of the superblock fails.
+
+**Limits.** Space that was just freed can take a moment to be usable, and on a nearly full disk that costs a write of the log. TRIM and everything with two threads are only checked by reading: `bfs_shell` has no TRIM. A new file that was not saved with `fsync()` can still show old contents of the deleted file after a crash, because its size goes to the disk before its contents. When a computer stops while a file is being deleted, its blocks can stay in use until the next `checkfs`; it was like that before. Making a volume larger fails, as before (#6102), and a volume where `resizefs` moved files cannot be unmounted (#6132). Not built into an image yet, and not run in QEMU.
+
+## 2026-12-26 - BFS: a crash leaves whole changes, and fsync() writes the log
+
+**Problem.** Found by reading the code (#5862, #5864, #5983). Haiku has them as well.
+
+- BFS writes finished changes to its log in batches. When the last change did not fit, the batch was split, but the log also got a part of that unfinished change. After a crash at that moment 50 of 500 changed files had the new permissions, or the volume could not be checked anymore. The block cache also counted new blocks more than once, so a large change after a split failed, and it lost new blocks of that change. A block that was freed around a split could be written over the file that had it by then.
+- `fsync()` wrote the contents of a file, but not its size, its blocks or its name. After a crash a new file was gone.
+- After a change that failed, the free space of the volume was wrong until the next mount.
+- A drive writes its own cache in any order. BFS flushed that cache after the superblock, but not between the log and the superblock, and not before the superblock let go of the log. After a power cut the log could then have a hole, or blocks that were only in the log could be gone.
+
+**What changed.** The log gets the contents that belong to the finished changes, and the block cache moves the rest to a new transaction in one piece. `fsync()` and `fdatasync()` write the log when the file or its folder has a change in it. The free space is put back when a change is taken back. Two threads could write the superblock at the same time; there is a lock now. The cache of the drive is flushed around every write of the superblock. When the drive cannot write its cache, the volume becomes read-only and `fsync()` gives the error. Once a flush worked on a volume every error counts, also a time-out; a drive that never knew the command works as before. The same happens when BFS finds that a volume is damaged: nothing is written after that, and `fsync()` gives an error. A time-out is not tried again, because a drive that was reset would say that all is well without what it lost. An unmount shows the error of its last flush, and a change of almost exactly the size of the log is refused at once; before, it was accepted and then nothing after it could be written. ext2 had the same mistake with an unfinished change in the log, and that is fixed too. The disk format is the same. How it works is in `docs/KERNEL.md`, "What a crash can lose".
+
+**Tests.** `scripts/quality/bfs_log.py` is new. It writes down every write of `bfs_shell`, stops after each block (at most about 90 places per test), also with a part of the writes since the last flush left out, mounts what is on the disk then, runs `checkfs` and reads the files back. All of it also runs with the block cache of the kernel, which is compiled for the host. The tests fail with the code of before.
+
+**A mistake on the way.** The first version flushed the drive in a callback of the block cache, with a lock held that is for all volumes. A slow drive would have stopped every volume, and a BFS image in a file on a BFS disk could wait for itself. The log flusher does it now, and a test fails when a flush or a write is done with that lock held.
+
+**Limits.** After a crash a freed block that a file has by now can still get its old contents back from the log (#5863), also after an `fsync()` of that file. The next pull request is about that. An `fsync()` costs one write of the log now, and a write of the log two or three flushes instead of one. What that costs is not measured yet; `scripts/bfs-speed-guest.sh` does it in QEMU. Two threads that write the superblock at once are only checked by reading. A flush by `sync()` or another volume on the same disk can still take an error away from BFS; the pull request about disk errors (#6101) solves that for all of them. The virtio disk driver has no flush, so a virtual machine with such a disk keeps the old risk. Not built into an image yet, and not run in QEMU.
+
+## 2026-12-26 - No needless USB errors after a wake (#6129)
+
+**Problem.** After a sleep, some USB devices are added again as new ones, for example a sound device. The old one is removed first, and what was queued on it is cancelled. After that cancel, the driver told the controller where to go on in the ring. The controller had been reset and did not know the endpoint, so the syslog showed "Endpoint not enabled" and "could not restart the ring", eight times for one sound device. The device itself worked.
+
+**Cause.** The contexts in memory still said "stopped", from before the sleep. Only a device that is set up again got new ones. For the others, the driver believed that the controller still had their endpoints.
+
+**What changed.** In the xHCI driver:
+
+- `Resume()` clears the contexts of all devices after the reset of the controller, so every endpoint counts as disabled until it is set up again.
+- Stopping or resetting a disabled endpoint sends no command.
+- When something is cancelled on an endpoint that sleeps, only the ring in memory is written anew. The controller starts at the beginning of the ring after the wake, or the device is added as a new one. This also holds for a cancel during the sleep itself.
+- Removing an endpoint that the controller does not have sends no command.
+
+**Limits.** Real errors are still logged.
+
+**Tested.** In QEMU (AMD64), 26 Dec 2026: a sound device behind a hub, a USB disk, a keyboard and a tablet through a sleep (S3). None of the errors came back, and all four worked after the wake: a file copied to the disk was the same, and sound was recorded. The sound device was also unplugged and plugged in again after the wake.
+
+## 2026-12-26 - NFS: one slow server no longer stops the others (#6103, #6113)
+
+**Problem.** One thread did the reading and writing for all NFS volumes, and one gave back all delegations. When a server kept answering "try again later", both waited, and every other NFS volume waited too. There was no limit to that. The count of open files of a volume was always 0, so when a volume moved to another server, the new one did not start to renew the lease. Mounting the same server many times in a row sometimes failed with "Name not found".
+
+**What changed.** In `distro/rest/src/add-ons/kernel/file_systems/nfs4`:
+
+- Every volume has both queues, `FileSystem::IOQueue()` and `RecallQueue()`, with a thread for each. The global ones are gone.
+- A volume that is mounted "soft" (the default) stops asking a server that wants more time after `(retrans + 1) * timeo`, 6 minutes for each request by default. That is as long as it waits for a server that does not answer. "hard" still waits without end.
+- `fOpenCount` counts the open files. `fUsageLock` keeps that count and the count of the server the same while a volume moves. The new server also gets the client ID that the files were opened with, unless R5 has one for that server already.
+- `Connection::Connect()` tries another port when `connect()` says that the address is in use. After a failure it no longer closes the same socket number twice.
+- `ServerManager::Acquire()` returns the error of the connection when there is no other address.
+- Removing one server from the list of servers no longer forgets the others (#6118).
+- `ServerManager` connects to a server, and deletes one, without holding its lock. Before, one server that did not answer could stop every mount and unmount. When the last volume of a server is gone, its open requests end at once (`RequestManager::Close()`), so nobody waits for a lease that is being renewed.
+- Unmounting first stops the queue that can move the volume to another server. A move at that moment left freed memory in the list of the new server.
+- Moving a volume no longer waits for the move of another one (`fMigrateLock`).
+- A volume that moves keeps the old server until it is unmounted (`fFormerServers`). Before, a request that was still waiting there could use freed memory.
+- `~Server()` first stops the thread that renews the lease, and then deletes the callback and the locks that thread uses.
+- A request is finished under the lock of its list, so a thread that stops waiting cannot delete it meanwhile, and an answer that comes just before the wait is no longer missed.
+- `retrans` is at most 1000. A very large number made a "soft" volume give up at once.
+- The debugger shows both queues of a volume.
+- The mount option `timeo` counts in seconds, as described. It was used as microseconds (#6119).
+
+**Limits.** The 6 minutes are for each request, so a file with several of them can take longer. When a "soft" volume gives up while a file is closed, the data stays in memory and a normal unmount fails. A forced unmount loses it. Unmounting the last volume of a server that is gone can still wait until a connection attempt ends. A file that has to wait still holds up the other files on the same volume. When R5 used the new server already, open files of a volume that moves there keep the old client ID, and its lease is not renewed.
+
+**Tested.** In QEMU (AMD64), 26 Dec 2026, together with #6117: 40 mounts and unmounts in a row; one server that kept asking for more time did not hold up a second one (a copy of 3 MB in under 1 s); with `timeo=5 retrans=1` a request to a stopped server gives an error after about 10 s, and the data is stored when the server is back; an unmount with the server stopped fails, and works after it is back; delegations that the server asks back; the 21 steps of the general NFS test on two servers. A copy in Python of the new way to remove a server kept the right servers in 20,000 random runs. A move to another server was only read. An unmount without a server took 56 s with 8 small files and `timeo=3 retrans=1`, as each file waits.
+## 2026-12-26 - NFS keeps what a server has not stored yet (#6115)
+
+**Problem.** R5 sends most data with an unstable WRITE, which the server may keep in memory until a COMMIT. Both answers have a write verifier that changes when the server restarts (RFC 7530, 16.3 and 16.36). R5 read that number and threw it away. After a restart between the two, the data was gone, the cache counted it as written, and `fsync()` reported success. A COMMIT that ran at the same time as a WRITE could also clear the mark that something had to be committed.
+
+**What changed.** In `distro/rest/src/add-ons/kernel/file_systems/nfs4`:
+
+- `Inode` keeps a copy of every unstable WRITE, with its verifier, until a COMMIT with the same verifier. The page in the cache is no help: it counts as clean and can be gone. With another verifier, `_ResendWrites()` sends the copy again, and asks the server to store it at once.
+- The list of copies takes the place of `fWriteDirty`. A WRITE is in it only after its answer, so a COMMIT covers just what came before it.
+- A newer WRITE to the same place also changes the older copy, so sending again never brings old data back. Making the file shorter shortens the copies.
+- One COMMIT at a time for a file. Before, `fsync()` could return while the COMMIT of another thread was still on its way.
+- From 4 MB of copies in one file, R5 sends a COMMIT itself. When that is not possible, above 32 MB for all files, or when memory is low, the server has to store the data at once, and no copy is needed.
+- Reading and writing with `O_NOCACHE`, and attributes, used `memcpy()` on the memory of the program. With SMAP that stops the kernel. They go through a kernel buffer and `user_memcpy()` now (#6116), outside the locks, because that memory can be a mapped file of the same volume.
+- `ReadDirect()` puts the copies over what the server answers, also when the file is shorter there. Without that, a page that had left the cache came back with the old contents after a restart. A change of a few bytes in it then wrote the old data over the good copy, and `fsync()` reported success.
+- A new size is set with `fWriteLock` write-locked, so no WRITE is on its way. A WRITE that has to be tried again looks at the size first. Before, a file that was made shorter while the server answered DELAY could become long again. `fsync()` now returns `B_BUSY` when it had to leave out a part, instead of success.
+- Copies of a closed file are sent again too, with the anonymous state ID. If the server refuses that, they are stored when the file is opened for writing. When the node leaves memory, the copies stay (`UnstableFile`) and go back to it when it is loaded again.
+- Data that was still in the cache when a file was closed can be written now. `WriteDirect()` always needed an open file, so after a refused WRITE and a `close()` it returned `B_FILE_ERROR` for ever, and a normal unmount failed until the file was opened for writing again. When the file is not open, or only for reading, `_GetWriteState()` lets it use the anonymous state ID, as the user who had it open for writing last. The same goes for a file that the server dropped, for example after a restart, once no program has it open for writing. Until then the program that writes still gets the error, because its locks are gone too.
+- A delegation for reading that is in the way of such data is given back.
+- The volume has a `sync` hook that stores the copies of all files. A normal unmount fails while something is left, as it does for dirty pages. With `unmount -f` and at shutdown it goes on, and the syslog names the files.
+- Copies of a file that was deleted on the server are dropped, with a line in the syslog. R5 asks for the root of the volume in the same request, because a server that has just started can say that every file is gone. Saving by renaming a new file over the old one does this too.
+- After an error that is not about the file itself, `sync` and unmount do not try the other files. With a dead server each one took minutes.
+- Renaming an attribute on an NFS volume used a null pointer (`Inode::Rename()`).
+- A failed `close()` is logged with the node and the error, as nobody gets its result.
+- `EndAIOOp()` took `fAIOLock` and `fStateLock` in another order than `ReleaseOpenState()`, and gave back only one of several references. Both are repaired, because the `sync` hook uses it too.
+
+`restart` in `scripts/nfs-test-server.py` now also loses what was not committed.
+
+**Limits.** With a write delegation the thread that writes does not send a COMMIT itself, because the server can be waiting for that delegation. A large file is then written with stable WRITEs after the first 4 MB, which can be slower. Copies win over what another client wrote to the same place meanwhile, as dirty pages do. A server that gives a file another handle after a restart (volatile handles) does not get the copies of a file that had left memory. The volume can then only be unmounted with `-f`. When memory gets low, no new copies are made, but those of open files stay until the next `fsync()`, `sync` or `close()`. When they add up to 32 MB, every NFS volume writes stable, which is slower.
+
+**Tested.** In QEMU (AMD64), 26 Dec 2026, together with #6120, against `scripts/nfs-test-server.py` and nfs-ganesha. The server refused every WRITE while a file was closed, and took the data after that: `sync`, a normal unmount, and the same file after a new mount, also with a reader and with a delegation. A restart between WRITE and COMMIT, inside and outside the grace period, with the file open and closed: the same file. A file replaced by a rename while it had unsaved data, attributes, `O_NOCACHE`, making a file shorter: good. The 21 steps of the general NFS test pass on both servers. The first test found the data that stayed in the cache after `close()`; that repair is in this change. While a replaced file still has data on its way, the log gets lines such as "Stream GetInt != op!". They are harmless.
+
+**Mistake.** The first version did not look at the copies when it read, and lost them without an error when a closed file left memory. Found in an independent review, before it was built.
+
+## 2026-12-26 - USB: an endpoint stays stopped while its transfers are cancelled (#6098)
+
+**Problem.** To cancel transfers, the xHCI driver stops the endpoint and unlocks it while it waits. A transfer that another thread queued in that time rang the doorbell, and that starts a stopped endpoint again (xHCI 1.2, 4.6.9). The driver then cleared the ring and freed descriptors that the controller could still be using. It did not look at the result of the command that moves the controller to the new start of the ring.
+
+**What changed.** In `distro/kernel/src/add-ons/kernel/busses/usb/xhci.cpp` and `xhci.h`:
+
+- Whoever clears a ring holds the doorbell (`doorbell_holds`). Transfers can still be queued, and the endpoint starts when the ring is ready. It is a count, because two threads can cancel at the same time.
+- The doorbell is rung with the endpoint locked. Before, a thread could check that it was allowed, and ring after another thread had stopped the endpoint.
+- While the driver waits for the controller, the ring stays as it is. Transfers that are queued then get their place on it after the command has succeeded. The controller goes on at the first free place, not at the start.
+- When the controller refuses that, the driver stops the endpoint, resets it if it is halted, and tries once more. If that fails too, the descriptors are not freed, and the transfers that were queued get an error. The next transfer tries the restart again first (`_RepairEndpoint()`). Without that, the default pipe of a device could refuse everything until the device was plugged in again, because nobody cancels there. A cancel that cannot stop the endpoint leaves it to the next transfer in the same way. Before, transfers could wait for ever.
+- The reset of a halted isochronous endpoint had the same fault. It uses the same code now.
+- Removing an endpoint frees its descriptors after the controller has let go of the endpoint. If the controller refuses, they are kept until the slot is disabled.
+- A descriptor knows for which ring it was made (`ring_clears`). The recovery of a stalled endpoint no longer sends the controller to a place from before a cancel. If the recovery fails, what is queued gets an error.
+- When the computer sleeps and wakes while the driver waits for the controller, the queued transfers get their place on the new ring only after the controller has its new start. They are carried out, and not ended with an error.
+- The kernel debugger does not start a transfer on an endpoint that is held. It would wait for ever.
+
+**Mistake.** The first version of this change cleared the ring before the command, and wrote new transfers on it during the command. An independent review found that such a transfer could be reported as done without being carried out. It was never built.
+
+**Tested.** In QEMU (AMD64, xHCI), 26 Dec 2026, in a full build with #6117 and #6120: 300 MB to a USB stick and back, the same, also after S3; the stick unplugged seven times while the raw device was written and read; a tone over USB sound ten times after the wake, as much sound as without this change. After the wake eight needless errors about the old sound device are in the log (#6129). Unplugging a stick with FAT while it is written still goes wrong (#6127), also without this change.
+
+**Limits.** Found by reading, not reproduced. Not tested on a real computer, nor with a controller that refuses the new start.
+
+## 2026-12-26 - A small NFS server to test with
+
+**Why.** The repairs for #6074 are about answers that a normal NFS server gives only at rare moments, such as an expired open file or a server that has just restarted.
+
+**What changed.** `scripts/nfs-test-server.py` is a small NFSv4.0 server in Python. It keeps its files in memory. Typed commands make it refuse the next request with a chosen error, forget all clients as after a restart, or ask for a file back. It listens on this computer only, unless `--listen` says otherwise.
+
+**Limits.** TCP only, no permissions, and no NFS 4.1. It is a test tool, not a server for files.
+
+**Tested.** On Windows with a small client script: open, read, write, lock, close, list and remove, a refused READ, OPEN and GETFH, a sequence number that is wrong, and a restart. R5 itself has not been connected to it yet.
+## 2026-12-26 - NFS checks what a server sends before it is used
+
+**Problem.** The NFSv4 file system trusted the sizes, counts and attributes in an answer. An answer that was cut short, or that left out an attribute R5 had asked for, could crash the system or keep it busy for ever. Found while reading the code for #6074.
+
+**What changed.** In `distro/rest/src/add-ons/kernel/file_systems/nfs4`:
+
+- Reading a number, a text or a list stops at the end of the message (`XDR.cpp`, `ReplyInterpreter.cpp`, `RequestInterpreter.cpp`). A read never returns more than was asked for. A message has a largest size: 4 MB of data plus 64 KB, or 64 KB for a request from the server.
+- Every attribute is checked with `sHasAttribute()` before its value is used.
+- A directory leaves out names that R5 cannot use: empty, too long, with a slash, or "." and "..".
+- The port on which a server can reach R5 accepts only computers of which a folder is mounted, and a request only for a mount of that same computer. Before, it accepted every connection.
+- Plain mistakes found on the way: a read larger than the buffer in `WorkQueue.cpp` never ended, a message that was sent in parts continued at the wrong place, group names were always looked up as user names, and the two parts of `fs_locations` were read in the wrong order (RFC 7531).
+- A mount that fails for lack of memory no longer takes the volume out of a list that it is not in, which could crash.
+
+**Limits.** A server that calls back from another address than the mounted one is no longer heard. It then stops giving out delegations, and everything else keeps working.
+
+**Tested.** Read only. Not built, not started, and no NFS server was used.
+
+## 2026-12-26 - NFS: an error from the server no longer crashes the system (#6074)
+
+**Problem.** `NFS4Object::HandleErrors()` and its callers trusted what the server sent.
+
+- `NFS4ERR_BAD_SEQID` led to `(*sequence)++`. Most operations pass no sequence, so that wrote to a null pointer.
+- `NFS4ERR_OPENMODE` read `state->fDelegation`, also when there was no state. With a delegation it returned "try again" every time, without a limit.
+- `NFS4ERR_BAD_STATEID` and four other errors were asserted never to come. R5 builds with `KDEBUG_LEVEL` 0, where `ASSERT()` does nothing, so only a debug kernel stopped there. In a normal build the read or write failed, although `NFS4ERR_BAD_STATEID` is normal just after a delegation was recalled.
+- After an error on OPEN_CONFIRM the file counted as open already. Deleting its state then used a null pointer. A restarted server at that moment made the thread wait for a lock it held itself.
+- Data that the server refused stays in the cache. Written again after the file was closed, it used the open state that was gone: a null pointer.
+- An expired lease, a restarted server that gave no file back, an expired file handle and a failed move to another server were tried again for ever.
+- While a delegation was recalled, reading and writing released a lock that they did not hold.
+- `fsync()` hid a failed write. Truncating a file changed the local size and dropped the cached data before the server had agreed. Creating an attribute set the cached size of the file itself to 0.
+- Sequence numbers of lock owners went on after errors that must not count (RFC 7530, 9.1.7).
+
+**What changed.** From RenkuOS `dddc0d8918` and `6d88a5fbb4`: `NFS4ERR_BAD_SEQID` is retried only when there is a sequence. The asserts are gone. Reading, writing and changing attributes try once more without the delegation after `NFS4ERR_OPENMODE` or `NFS4ERR_BAD_STATEID`, and then return the error.
+
+R5's own, after an independent review:
+
+- A file counts as open only after a confirm that succeeded. Without an open state, reading and writing return an error.
+- A repair (new client ID, file handle or server) is tried at most 8 times, in about 13 seconds, with growing pauses. Waiting for a busy server or a lock still has no limit.
+- A file whose lease expired, or that a restarted server does not give back, returns errors until a program opens it again. It is not reclaimed, because somebody else can have changed it.
+- A delegation that is reclaimed gets its new state ID everywhere. One that the server does not give again is dropped, after what is in the cache was written, and the cache is then checked for changes. It is queued for its recall only once.
+- `fsync()` writes to the server also under a write delegation. `fsync()` and opening with `O_TRUNC` return the server's error. The local size changes after the server agreed.
+- Moving to another server no longer gives back a reference it did not take, and takes only one new server. Reclaiming a file no longer waits for a lock that its own thread holds.
+- Giving a delegation back has a thread of its own. It finds the file again by its number instead of keeping a pointer to a delegation that can be deleted meanwhile, writes the cache first, and only then returns the delegation. Before, a server that asked for all delegations could get them while changed data of a closed file was still only in the cache, and that data was lost. When the server refuses the data, that is in the syslog. A job that cannot be queued for lack of memory can be queued again later.
+- The locks of the server, the open files, the open owner and the lock owners are always taken in the same order. A move that the renewal thread notices is done by the other thread.
+- While a truncate waits for the server, a program that appends uses the real size of the file.
+- Killing a program ends the pauses before a new try.
+
+**Limits.** Found by reading. Nothing was built or started yet, and no NFS server was used. `close()` reports no write error in R5, on any file system: a program that must know calls `fsync()`. When a server refuses the data of a file that is already closed, no program hears of it: there is no place that keeps such an error, and only the syslog has it. An unmount can say that the volume is busy while a delegation is being given back; a second try works. One thread does the reading and writing of all NFS volumes, so a server that keeps answering "try later" stops the others too, and changes that were not written yet can be lost (#6103). A move to another server does not carry over the count of open files, with the same risk (#6103). Data from the server that is not checked for its size is a separate change. RenkuOS reports that nfs4 can hang under heavy parallel use, with and without these changes. That is not fixed here.
+
+## 2026-12-26 - exFAT: moving and renaming files and folders
+
+**Problem.** Found in the review of #5703 after it was merged, and in two reviews of this change. All but the volume label are older than #5703. Nobody has reported them.
+
+- A file moved to the folder above it could disappear, when that folder had to grow for it (#6060). `exfat_rename_vnode()` had two copies of that folder, and put the one with the old size back last. No second program was needed.
+- A rename gave the lock of the volume back in the middle. When another thread changed the size of the file at that moment, and only the capitals of the name changed, the old size came back. The file then used clusters that were free again. A folder could lose files that were made in it (#6057).
+- With a new name, or when the file was deleted, a `write()`, `fsync()` or change of the time in that moment failed.
+- A file made in an empty folder that was being replaced was lost.
+- Two renames at once could wait for each other for ever, or put two folders inside each other.
+- A file or folder could be made in, or moved into, a folder that was just removed. A temporary file that was deleted, and whose folder was removed too, could not be written any more.
+- An error of the disk half way could leave a file with two entries, or hide it behind the file it replaced, and the volume stayed writable.
+- The same when a file was made shorter: its free clusters could go to another file while the first could still write to them. An entry in two sectors could be left half written, and then the file was gone at the next mount. This can also happen without a new name, when the size or the time changes.
+- A `write()`, `fsync()` or `ftruncate()` failed when the file moved to another folder at that moment and its old folder was removed, or when it moved more than twice.
+- `open()` could say that a name does not exist while another file took that name.
+- A volume label with half a surrogate pair was repaired in the block cache, so the next new file could write the changed label to the disk (new in #5703). A damaged entry of a contiguous file could let a transfer run past the last cluster (#6058).
+
+
+- `Volume::RenameLock()` is new: one rename at a time on a volume. The order is that lock, the locks of the two folders, `MetaLock()` of what is renamed, `AllocLock()`.
+- `exfat_rename_vnode()` gets all inodes first. From reading the folders to the new entry in the inode it keeps `AllocLock()`. It does not touch the folders one level up any more.
+- `exfat_rename()` removes the entry of a replaced file itself, before that of the source: whatever error the driver gets during the rename, the file is found under one of its names. When an old entry cannot be removed, the volume becomes read-only. It does not see an error that comes later, when the block cache writes a block, and the cache can write these blocks in any order: then, or when the stick is pulled out, the file can still be lost (#6082).
+- A new entry in a deleted folder is refused with `B_ENTRY_NOT_FOUND`. `hold_parent()` does not need the folder of a deleted file. `unlink_name()` marks the file as deleted before it gives `AllocLock()` back.
+- When something fails after a folder has grown, the inode of the folder gets its new size too.
+- `replace_set()` puts the old entry back when it cannot write all of the new one. The volume becomes read-only then, and also when an entry is only half removed, when the new place of an entry is not known, and when clusters cannot all be freed after a file became shorter. Before that the block cache is written once: an unmount throws away what a read-only volume still has there, also of files that were closed earlier.
+- `write_set()` gives its entries free again when it cannot write all of them. They stayed in use for ever. When the disk refuses that as well, they still do; no file or cluster is affected.
+- `exfat_lookup_id()` reads the disk with `AllocLock()`. `open()` could fail with `B_BAD_DATA` while another thread changed the entry of the file.
+- `hold_parent()` and `rehold_parent()` look for the folder again as long as a rename has changed it.
+- `exfat_lookup()` gets the vnode before it gives back the lock of the folder.
+- Making, removing and renaming ask `CheckPermissions(W_OK)` of the folder, as BFS and FAT do. Every folder on a writable exFAT volume has mode 0777, so nobody is refused who was not before.
+- What cannot be loaded is not renamed or replaced any more.
+- `get_volume_name()` repairs a copy. `DataStream::FindBlock()` ends a contiguous run at the last cluster, and reads the start of the file once.
+
+**Correction.** The entry of 24 Dec about #5703 says that a stick pulled out half way never shows old data. That only holds for a file after `fsync()`. After `close()` or `sync()` it can still happen; #5922 is open for that.
+
+**Tested.** Twenty-two new tests in `scripts/exfat-host/vfs/vfs_test.cpp`, with AddressSanitizer and UBSan. Twenty-one fail without the fix they belong to. `unlink-stat-race` passes without it too, because the simulated thread cannot come between the check and the lock. All 44 tests pass. The tests with errors let the disk fail at the first block that is changed, then at the second, and so on. The other thread runs where a lock is given back or a vnode is looked for; these are not real threads. mkfs.exfat was not at hand: the disk came from a small script, and another one checked the results (checksums, chains, shared clusters, bitmap).
+
+**Not tested.** `scripts/exfat-guest.c` has new steps `rename-race`, `move-up` and `two-renames` with real threads, and `ro-folder` now makes its file as a person who is not root; `exfat_host pull` checks the attribute of that folder. These have only been checked for syntax. `fsck.exfat`, an image, QEMU and a real stick were not tried.
+
+## 2026-12-26 - CD drives and raw disk commands: no kernel memory for a program
+
+**Problem.** Found in the review of #6087, in Haiku code that R5 had unchanged. `raw_command()` (`scsi_periph/io.cpp`) copied its whole buffer back to the program, also when the command had failed or the device had sent less. The rest of that buffer was old kernel memory. `scsi_cd` did the same with the table of contents, the position and the volume. Two faults next to it are worse:
+
+- `B_SCSI_INQUIRY` copied the answer over the kernel stack instead of into the buffer of the program.
+- `B_SCSI_READ_CD` did not check the address the program gave, and the drive writes straight to it.
+
+Disks are `0600` root in R5, so only uid 0 can open those. A built-in (SATA or IDE) CD, DVD or Blu-ray drive belongs to the account whose desktop is shown (`docs/MULTIUSER.md`, "Devices"), so that account could reach all of this on a computer with such a drive.
+
+**What changed.** The buffers are cleared before they are used. A raw command that is refused reports that nothing was transferred, and no sense data, instead of values from an earlier command. The inquiry goes to the program's buffer. `B_SCSI_READ_CD` refuses a buffer that is not entirely the program's own; the kernel's own audio CD file system may still pass one of its own. `usb_raw` was read too: it copies back only the length that was transferred.
+
+The independent review found more in the same path, all from Haiku. `copy_sg_data()` (`scsi/emulation.cpp`) followed a list that is not there for a command without data, and could copy up to 4 bytes past the end of a piece of the buffer. `MODE SENSE(6)` reported 4 bytes too many, because it took the size of two pointers instead of the two headers. `play_track_index()` used track numbers from the disc without a check. A USB CD drive goes through `usb_disk` and has none of these calls.
+
+**Limits.** After a DMA transfer, the ATA driver says that all data arrived, also when the drive sent less: the IDE controllers do not report the length. The cleared buffer makes the rest zeros. Found by reading. Nothing was built or started yet, and none of it was tried in R5.
+## 2026-12-26 - FAT: a damaged USB stick no longer stops the system (#6066)
+
+**Problem.** When the FAT driver found damage on a volume, `msdosfs_integrity_error()` called `panic()`. Deleting a file on a damaged stick could be enough. After the panic it started a thread that unmounted the volume by force and mounted it read-only, without a reference to the volume.
+
+**What changed.** The volume stays mounted and refuses new changes, as in RenkuOS `0771f9c27d`.
+
+- Files can still be read. What was accepted before is still written, and an operation that has started is finished.
+- The clusters of deleted files are not freed any more, because another file may use them.
+- The volume reports itself as read-only, and stays marked as dirty after the unmount, so that other systems offer to check it. FAT12, on very small volumes, has no such mark.
+- Opening a file with `O_TRUNC` on a read-only volume, or a read-only file, is refused. It was opened for reading and still cut to zero.
+- An operation that was already running when the damage was found does not free clusters any more either (`freeclusterchain()`). Those clusters stay in use until a disk check.
+- `dosfs_mkdir()` freed the cluster of a new folder when an error came after its entry was written. The entry then pointed to a cluster that another file could get. It keeps the cluster now.
+- `dosfs_create()` refuses to empty an existing read-only file, like `dosfs_open()`. R5's kernel never asks it to do that; only the file system tools on the build computer can.
+- Giving the volume to the person who signs in (R5's change of the owner of the root folder) still works on a damaged volume. It is only kept in memory.
+
+An independent review found four more points:
+
+- Sleep skipped a volume that says it is read-only, and an unmount went on after a failed write on one. A damaged FAT volume says so while accepted data still waits. It now also sets `R5_FS_STILL_WRITES_BACK` (`vfs.h`, only for the kernel), and is treated as a writable volume there: it is written before the sleep, and the sleep or the unmount is refused when that fails. A volume that is really read-only is skipped as before.
+- When `createde()` failed after it had placed the short entry, that entry could still get to the disk. `dosfs_mkdir()` freed its cluster, and after a rename two entries could point to one file. Such an error now counts as damage, and the cluster is kept.
+- A folder whose clusters run in a circle hung `fsync()`, the release of the folder and the unmount. The search for a name, for a free short name and for an empty folder, the walk up along the `..` entries and `FAT_IOCTL_GET_UTF16_LONGNAME` had the same fault. All stop now, after 65535 clusters or levels at most.
+- `unlink()` on a damaged volume returns `B_READ_ONLY_DEVICE`, like `rmdir()`. When the kernel cannot take a new file or folder (`publish_vnode()`), the driver lets go of it, so that it can be opened later. For a file, `dosfs_create()` did not look at that error at all.
+
+A second review found two more:
+
+- Adding to a large file lost the new data while the program was told that it was saved. `extendfile()` looked for the last cluster at position 65535, and took a cluster that it found there for success without adding any. A file has more clusters than that from 256 MB on, with clusters of 4 KB. It happened when the driver did not know the end of the file yet, such as after a new mount. It now looks past the last cluster the volume can have. The fault is from FreeBSD and is also in Haiku. A file that was damaged by it keeps its wrong size. Adding to it now returns an error when that needs new clusters. A write that needs none, within the last cluster or in the part that is missing, does not go through this check. Two older faults that the review found are in #6112.
+- When the kernel cannot take a new folder, its first cluster is written before the driver lets go of it. It was dropped from the cache, so the folder could show old data later.
+
+Finding the end reads the FAT entries of the whole file, 4 bytes for each cluster on FAT32: 2 MB for a file of 2 GB with clusters of 4 KB. This happens once, at the first change that makes the file longer after it is opened, as long as the file stays in memory.
+
+**The fault before the fix (QEMU, build 10123 without this change, 26 Dec 2026, by the lead).** FAT32, 2 GB, clusters of 4 KB: a file of 300 MB, a new mount, then 50 MB added. The command ended without an error and the size was right, but nothing was allocated. Reading the file and the unmount then gave "I/O error".
+
+`msdosfs_vfsops.c`, `sys/mount.h` and `dosfs.h` are new in `distro/`; `scripts/apply-kernel-bugs.py` copies them.
+
+**Limits.** Nothing on the screen says why the stick is read-only, only the syslog. Nothing was built or started yet, and no damaged stick was tried. On a large folder that runs in a circle, a search can take some seconds.
+## 2026-12-26 - A program that is started twice at once no longer hangs (#6079)
+
+**Problem.** The registrar held back its answer to `IsAppRegistered()` while another launcher was starting the same program, and did not always give it later. A program started from Terminal while Tracker was starting the same file waited under its own team ID, and nobody ever answered that: it hung in the constructor of `BApplication`. When the other launch failed, whoever waited for it got no answer either.
+
+**What changed.** From RenkuOS `602a10be67`. A program that asks about itself gets the answer "not registered" at once: a team that a launcher made only runs after the registrar knows it, so a team it does not know was not made by that launcher. Requests that wait for a launch are answered when it succeeds, fails, is taken back, or expires after 60 seconds.
+
+R5's checks on the user in these functions stay as they were. The branch that went away only decided who had to wait; it gave no information about another person's program.
+
+The test `is_app_registered_test` comes with it, in `distro/desktop/src/tests/servers/registrar`.
+
+**Limits.** Not built or started yet. The hang was not reproduced in R5, and the test did not run.
+## 2026-12-26 - Unplugging a busy USB device: one way to lose a transfer is gone (#6080)
+
+**Problem.** `XHCI::CancelQueuedTransfers()` takes the transfers of an endpoint, unlocks it for the stop command, and then takes all descriptors off it. A transfer that another thread queued in between was never finished and never deleted. Its pipe kept waiting for it, and unplugging the device could end in "USB object did not become idle!". RenkuOS saw that about once in 100 attempts in QEMU.
+
+**What changed.** After the endpoint is locked again, the transfers that came in meanwhile are collected and cancelled like the others. The idea is RenkuOS `79c7f0dfd9`. That fix looks at the descriptors it is about to free, so it misses the case where the endpoint could not be stopped and the descriptors stay on it. R5 covers that too, since an unplugged device is just when stopping fails.
+
+The part of that commit about recovering an endpoint is not needed: R5's `RecoverHaltedEndpoint()` collects the transfers and takes the descriptors under one lock.
+
+**Limits.** This closes one cause, not every one. A transfer can still be added after the cancel has finished, by a thread that already had the pipe, or as the next part of a large transfer. A transfer queued during the cancel also starts the endpoint again (#6098). Not built or started yet, and the panic was not reproduced in R5.
+## 2026-12-26 - Language and time settings survive an interrupted save (#6078)
+
+**Problem.** The Locale Kit emptied "Locale settings" and "Time settings" and then wrote the new contents. With a full disk, or when the power went in between, the file was left empty or cut short. Applications then start in US English and GMT.
+
+**What changed.** `write_settings_file()` in `LocaleRosterData.cpp` writes a new file beside the old one, syncs it and renames it over the old one. If that fails, the old settings stay as they were. From RenkuOS `8ed3ee1e94`, with two changes: the name of the new file has the team ID, so that two programs that save at the same time do not touch each other's file, and "Time settings" creates the settings folder too, as "Locale settings" did already.
+
+`DefaultCatalog::WriteToFile()` erased a catalog before it had the new contents. It works the same way now; RenkuOS only makes the contents first. `DefaultCatalog.cpp` is new in `distro/desktop`.
+
+**Limits.** Not built or started yet, and nobody pulled the plug during a save. Many other programs still erase their settings before they write them.
+## 2026-12-26 - Packages: a failed update never deletes the last copy of a package (#6073)
+
+**Problem.** When a change to the packages failed, `CommitTransactionHandler::Revert()` moved the old packages from the old state directory back to `packages/`. A move that failed was only logged. After that `FSTransaction::RollBack()` undid the creation of the old state directory. The issue left open what that does with a directory that is not empty. It calls `BRemoveEngine::RemoveEntry()`, and `_RemoveEntry()` empties a directory before it removes it. So the package that could not be moved back was deleted, and it was the only copy.
+
+**What changed.** From RenkuOS `3d56d16814`: the moves are part of the `FSTransaction` and name the creation of the old state directory as the operation they modify. A move that cannot be undone keeps the directory. Undoing a move no longer overwrites a file that took the old place.
+
+R5's own part: `FSTransaction::RemoveOperationAt()` read one element past the end of its list after removing an operation.
+
+**Limits.** Found by reading. Nothing was built or started yet, and the loss was not reproduced in R5.
+## 2026-12-26 - Kernel: files in many pieces no longer hang the disk (#6072)
+
+**Problem.** `do_iterative_fd_io()` sent a transfer of a file in more than eight pieces in groups of eight. The next group was sent from the iteration callback, on the thread that reports finished transfers (the I/O scheduler's notifier for SATA, USB and IDE disks). Followed through in R5, that thread can wait there for a transfer it has to report itself:
+
+- For a file in a mounted disk image, sending a part runs `bfs_io()` of the image file, which locks its inode for reading until the transfer is done. A write to the image file that waits for that lock keeps the reporting thread out.
+- `get_vecs()` takes the lock of the file's map, and can read a block of the extent list from the same disk.
+- `_vm_map_file()` started its read-ahead with the address space locked for writing. The reporting thread needs that address space to unlock the buffer of a read past the file cache.
+- The finished hook of a file system puts the vnode. If that was the last reference to a deleted file, the reporting thread removed the file, and waited for the journal.
+
+**What changed.** From air/OS `bd9b4e9f04`, `0a02beee8b` and `4db9671882`:
+
+- The thread that asks for the transfer sends all parts, up to 64 at once (16 for the page writer), and waits between rounds. The iteration callback only wakes it up. Only the first eight parts of a round may wait for memory.
+- `do_iterative_fd_io()` no longer returns an error when the request already has it.
+- `mmap()` unlocks the address space before the read-ahead. R5 still reads ahead up to 10 MiB.
+- `put_vnode()` in a finished hook leaves the removal of a file to the vnode undertaker.
+- Tests: `fragmented_read_test`, `fragmented_image_test`, `fragmented_mmap_test`.
+
+R5's own part: the condition variable the sending thread waits for is in the cookie of the request, not on that thread's stack. The cookie stays until the callback has returned, because `NotifyFinished()` does not finish a request while its iteration callback runs.
+
+**Limits.** Found by reading. Nothing was built or started yet, the tests did not run, and the hang was not reproduced in R5.
+
+On a disk that uses the I/O scheduler (SATA, USB, IDE, SD, virtio), `mmap()` of a file in very many pieces can now wait for almost the whole read-ahead of 10 MiB: at 4 KiB a piece that is 2560 parts in 40 rounds, and it returns after sending the last one. Before, it returned after the first eight parts. A file in at most 64 parts does not wait.
+## 2026-12-26 - SATA: a read or write that does not fit its buffer is refused (#6076)
+
+**Problem.** `AHCIPort::ScsiReadWrite()` only had an `ASSERT` that the buffer is as long as the transfer, which checks nothing in a normal build. A raw SCSI command that asked for more sectors than its buffer holds still went to the drive. A position too large for the drive's commands reached a `panic()` in every build.
+
+**What changed.** Such a request now ends with `SCSI_REQ_INVALID` before anything is sent: a buffer that is too small, no sectors or too many for one command, or a position or an end past the last sector that the commands can address. The size of a sector is the one the drive reports, not always 512 bytes. From RenkuOS `511e7b2c8f`, which took it from air/OS `9287b70490`; the check of the end is R5's. A buffer that is larger than the transfer is still accepted, and `data_resid` tells what is left. Every request now starts with `data_resid` at its full length, so one that is refused no longer reports an old value.
+
+**Limits.** Found by reading, not seen in R5. Nothing was built or started yet. The IDE driver does not check this up front either; without DMA it stops at the end of the buffer. It was not changed.
+
+## 2026-12-26 - SATA: a command that was just started is not taken for finished (#6070)
+
+**Problem.** `AHCIPort::Interrupt()` read the register with the running commands before it took the lock. If another CPU started a command in between, the handler thought it was done. The driver then resets the port and reports the command as failed.
+
+**What changed.** The register is read with the lock held (air/OS `10e693cdd3`). R5 sends one command at a time, so this takes an interrupt that has nothing to report, and is rarer than in air/OS.
+
+**Limits.** Found by reading, not seen in R5. Nothing was built or started yet.
+## 2026-12-26 - Kernel: three rare faults while memory is written, waited for or short (#6067, #6068, #6069)
+
+
+- A thread that waits with a condition variable can run again while the thread that woke it still holds the spinlock of that variable. The page writer then started its next run with the same variable, or `vm_page_write_modified_page_range()` freed it (#6067). A thread that waited for a wired area returned, and the variable was on its stack (#6068). Releasing the spinlock then wrote into memory that was in use for something else.
+- `low_resource()` took its time limit as 32 bits. The memory reservation passes a time since the start, in microseconds. After 71.6 minutes the limit was in the past, and nobody waited for the caches to make room (#6069).
+
+
+- New `ConditionVariable::WaitForNotifications()` waits until the notifier has released the lock (air/OS `12c3b12979`). `PageWriterRun::Finish()` calls it. RenkuOS `3bfe317f07`, named in #6067, initializes the variable once for each page writer; that does not cover R5's runs that are freed after the last write.
+- The three places in `vm.cpp` that wait for a wired area call it too (air/OS `c2dd932ed2`).
+- `low_resource()` takes a `bigtime_t` (air/OS `7463e507af`), and R5's own call in the out-of-memory wait lost its cast.
+- Found while looking for the same mistake elsewhere: `DPCQueue::Cancel()` waited with a condition variable on its stack that was never initialized, and returned in the same way. Both are fixed. The other condition variables on a stack in the kernel are safe: the thread that waited takes the lock the notifier holds, or the notifier owns the variable.
+- The Hyper-V bus driver (`VMBus.cpp`) had it with a request on the heap. It let go of the lock of its request list before it notified the request, and the thread that waited could free the request meanwhile. It could also do that before the notification began, when its 20 seconds ran out just as the response came. `WaitForNotifications()` covers only the first case, so the driver now notifies with that lock held, and the waiting thread takes the lock before the request is freed.
+
+**Limits.** All found by reading; none was seen in R5. Nothing was built or started yet.
+## 2026-12-26 - Disks: deleting the file of a mounted disk image no longer crashes the system (#6065)
+
+**Problem.** When the file of a mounted image is deleted, the media check unmounts the volume within a second. If `mount` had registered the image itself, the unmount also removes the file's disk device, and that uninitializes the same partition. Back in the first call the disk system was `NULL`, and the kernel used it.
+
+**What changed.** `KPartition::UninitializeContents()` returns after the unmount when the disk system is gone; there is nothing left to do then (air/OS `1d1d53625e`). The partition object stays valid, because the media check holds a reference to it.
+## 2026-12-26 - Kernel: refused program arguments no longer crash the system (#6064)
+
+**Problem.** When the kernel refused the arguments of `exec()`, it freed a pointer that was never set. An ordinary program could crash the system that way.
+
+**What changed.** In `distro/kernel/src/system/kernel/team.cpp`:
+
+- `_user_exec()` starts with `flatArgs` at `NULL`, so there is nothing to free when the arguments are refused (air/OS `67c9b507cb`). `_user_load_image()` returns before its `free()` and did not have this fault.
+- `copy_user_process_args()` adds the number of arguments and environment variables as 64-bit numbers. As `int32` the sum could wrap around and pass the size check (air/OS `d677354d82`).
+- The same function took the start of the strings as a few bytes into the array of pointers, not behind it. A string that pointed into that array was accepted, and could show kernel addresses to the new program. It is refused now. libroot always puts the strings behind the array.
+- The up to seven bytes of padding behind the arguments are cleared before they go to the new program.
+
+**Limits.** Found by reading. The crash was not reproduced, and nothing was built or started yet.
+
+## 2026-12-26 - The website's address is www.r5os.org
+
+**Why.** The website has its own name since today (owner). `www.r5os.org` shows the GitHub Pages site through R5's own server, `r5os.org` redirects to it, and `r5-operating-system.github.io` stays reachable.
+
+**What changed.** Links to the website say `https://www.r5os.org/`: the home page and first tile of Aomi, the start page and two bookmarks of WebPositive, `welcome`, `userguide`, `quicktour`, PoorMan, the README on the boot volume, the page of the update site, the brand kit and the documents. A home page that a person already saved stays as it is.
+
+**Not changed, on purpose.** The update channel (`distro/update/product-channel.json`): the update service refuses a redirect and Alpha 1 has that address built in. The identifier of the source "R5 apps", which is a fixed name and not a link. Older changelog entries. `distro/appsolutely/apps.json`, which moves to r5-apps in #6050.
+
+**Limits.** The new address needs both R5's server and GitHub Pages.
+
+**Tested.** The addresses used here answer 200. In QEMU (26 Dec 2026) a new account opens WebPositive on https://www.r5os.org/, the first tile of Aomi opens that address, and both bookmarks have it. The other links were not opened there.
+
+## 2026-12-26 - The blue button is as high as the button beside it
+
+**Problem.** The owner saw it in Randomizer and in the games: the blue button was higher than the plain button next to it (34 and 29 pixels). On 7 Dec 2026 the owner had already asked for the same height. That change measured the height with the label font of the blue button, which is one step larger, so the button stayed 5 pixels higher.
+
+**What changed.** `BAppearanceKit::BAccentButton` (`distro/ui/AccentButton.cpp`) takes its height from a plain `BButton`. This changes every program that uses it, also those from the store, without a new package. On Sign in and on the lock screen the blue button now has the 32 pixels of the other buttons there.
+
+**Tested (QEMU, 26 Dec 2026).** In Randomizer, Copy and New password are both 29 pixels high and start on the same row. Sign in and the lock screen look right, and the lock screen opens with Unlock. Theme R5, light, 100 percent. Not looked at: R5 Modern, larger text, the installer.
+
+## 2026-12-26 - Seven small games in Appsolutely
+
+**What changed.** Flood, HexVexed, Nonogram, Peggy, Rockfall, Snake and Untangle are in the source R5 apps (owner, 26 Dec 2026). They are built from https://github.com/r5-operating-system/r5-apps, commit 0ce08a8, and released here. Their texts, icons, screenshots and checksums are in `distro/appsolutely/apps.json` and `distro/packages/packages.sha256`. The source's web address in that file is now www.r5os.org.
+
+**Tested.** Every package was downloaded again and has the same sha256. In QEMU on build 10123 plus #6053 and #6054, the same packages installed together and all seven started and were played; a Nonogram was solved to the end. Not tested: a solved puzzle in the other games, a game controller, a finger, a real GPU.
+
+## 2026-12-26 - The store apps have a repository of their own
+
+**Why.** The owner wants the apps that people install from Appsolutely, but that are not part of R5, in their own repository with their licences.
+
+**What changed.** The ten apps and seven small games of `distro/ports`, and `distro/apps/redrocks`, are in https://github.com/r5-operating-system/r5-apps, with their mockups, tests, licence reports and notices. Their old folders have a README with the new address and the last commit that has the files, because `SOURCE.txt` of the published packages names those folders. The code that the apps share with R5's own programs stays here, and so does the test of Sendan's text filter, now in `distro/apps/sendan/tests`. The packages, their pins and the store's data stay here too. No package changes.
+
+**Tested.** `check-license-info.py` and the host test of the text filter. Nothing was built: no program of the image changes.
+
+## 2026-12-26 - Glass windows: no opaque edge any more
+
+**Problem.** A window with glass sometimes opened with an opaque edge around its glass parts, and kept it until it was closed. Seen with Snake, Peggy and Lights Off.
+
+**Cause.** `set_window_glass()` marks the window's top view as glass. That view is made on the window's own link, but the request goes over the application's link. When the request came first, app_server did not know the view and answered `B_BAD_VALUE`, which no program looks at.
+
+**What changed.** `set_window_glass()` in `distro/ui/WindowEffects.cpp` waits for app_server first with `BWindow::Sync()`, as `set_view_glass()` already did.
+
+**Tested.** On build 10123 in QEMU, with a test program that makes 300 windows: without the `Sync()` 35 requests were refused, and 245 with two busy programs beside it. With the changed library in an image none were refused in either case, and the first start of the seven small games and Lights Off had glass up to the edge.
+
+## 2026-12-26 - Seven small games for the store
+
+**Problem.** The owner asked for more small games in R5's look for the store, with an MIT licence.
+
+**What changed.** `distro/ports/games` has seven games, each a package of its own: Snake, Rockfall, Peggy, HexVexed, Nonogram, Flood and Untangle. The programs are written for R5. The code of Simon Tatham's puzzle collection makes the puzzles of the last three. Peggy and HexVexed keep the name, the signature and the icon of the originals.
+
+- One window for all seven (`GameWindow`, `GameField`): the numbers at the top, buttons under the field, Help, About, best results, a game that is still there the next time, keyboard, finger and game controller. The renderer and the rest are the code that R5's own games share.
+- Snake and Rockfall wait with a "Ready?" sign, and pause when another window comes in front.
+- In HexVexed, fewer numbers in the tiles make an easier puzzle. Every size and every set of numbers has its own list of best times.
+- Dutch, German and French.
+- Lights Off uses the same card, numbers at the top and Help window from there. Nothing in it looks or works differently, so its package stays as it is.
+- `scripts/generate-store-game-icons.py` writes the icons of the five games that have none of their own.
+
+**Mistakes on the way.** A rock that broke at the edge could give pieces outside the field; the test found it. The ship of Rockfall was not in the middle when the window had another shape; everything on the field now keeps its part of the width.
+
+**Limits.** No sounds: the games they come from have none. Flood, Nonogram and Untangle keep no list of best results.
+
+**Tested.** The rules of all seven pass on the build computer with AddressSanitizer and UBSan, and so do those of Lights Off. All eight packages build. The fields were drawn on the build computer by the real drawing code with stand-ins for the Haiku classes, in a normal and a small window. In QEMU on build 10123, in light and dark and in the themes R5 and R5 Modern: all seven installed together, started and were played. Checked were moving, pausing and the pause when another window comes in front (Snake), shooting, a lost game, a high score with a name (Rockfall), a turn with Check (Peggy), dragging a tile (HexVexed), full squares and crosses (Nonogram), running out of moves and trying again (Flood), dragging a point (Untangle), Help, About, and an unfinished puzzle after a new start. Not tested: a solved puzzle, larger sizes, an egg in Snake, a game controller, a finger, a real GPU.
+
+## 2026-12-26 - The checks can also read the repository r5-apps
+
+**Why.** The apps that people install from Appsolutely get a repository of their own, `r5-operating-system/r5-apps` (owner, 26 Dec 2026). It uses the checks of this repository instead of copies.
+
+**What changed.** `check-pr-policy.py`, `check-format.py`, `quality/static-check.py` and `quality/host-tests.py` take `--apps`: the current folder is a checkout of r5-apps, and all its code is R5's. The checks of the pebble, License info, the GPU core and SMAP are left out there, because their files are only here. `host-tests.py --apps` reads its tests from `host-tests.json` in that repository. `appsolutely-pages.py` takes `--apps DIR` and icons written as `r5-apps:<path>`. Building haiku-format moved from the format workflow to `scripts/ci/build-haiku-format.sh`, so that r5-apps can use it too; the version and the cache stay the same. Without the new options nothing changes. No app has moved yet.
+
+**Tested.** `scripts/test-check-pr-policy.py`, with three new tests for `--apps`. Nothing was built: no program of the image changes.
+
+## 2026-12-26 - Red Rocks 1.1.0: written again, clean room
+
+**Problem.** The first version of Red Rocks was not written clean room, and the owner chose a new one.
+
+**What changed.** Version 1.0 is removed and `distro/apps/redrocks` is a new program (MIT), written from a document with facts only. How that was done is in `docs/LICENSING.md`, "Clean room: Red Rocks". The design, and the choices the author made where a fact was missing, are in `docs/design/RED-ROCKS.md`.
+
+- The program file is unpacked by reading its data directly, without a model of a processor. Every length and index is checked.
+- The story, the help and the ending come from the person's own files. Creatures sleep until they come near the picture, the view follows him near its edges as in the original, and doors sink.
+- Buttons for fingers on a touch screen, next to the keyboard and a game controller.
+- `scripts/quality/host-tests.py` can compile a test from more than one source file, and runs the two tests of Red Rocks.
+- `distro/ports/bemines/make-catalogs.py` also makes the catalogs of Red Rocks.
+
+**Limits.** Only version 1.34 of the first episode. The cheats, the demo and the previews of the other episodes are left out. Saved games of version 1.0 are not read. The package requires build 10123, but `BFirstStartWindow` came after that number was set, so an older image with the same number cannot start it.
+
+**Tested.** The host tests of the engine pass with AddressSanitizer and UBSan, on files that the tests make, also with 600 rounds of random keys. The R5 side was only checked for syntax with the cross compiler. The package was not built, and the game was not played with real files.
+## 2026-12-26 - Deskbar menu: Enter right after typing starts what you typed
+
+A name typed in the search field of the Deskbar menu, with Enter right after it, could start another program. The field tells of a change with a message, and Enter was handled before that message, with the rows of the older text. Enter and the arrow keys now bring the rows up to date first (`TMenuPanelView::_Search()`).
+
+**Tested** in QEMU: a name typed in the menu with Enter right after it starts that program, three programs in a row.
+
+## 2026-12-26 - Controls: text that is only read takes the color of its card
+
+On the dark theme a wrapped line of text on a card stood on a darker band (the title of an appointment in A-Book, a telephone number in Mr. Peeps). `BCard` gives its labels the color of the card, but left every `BTextView` alone, because the text of a field must keep its own. It now leaves alone only a text view to type in, or one in a scroll view.
+
+`BFirstStartWindow`, the first window of a game that needs its own files, stayed light in the dark theme. It set its layout without the colors of the system, which `BLayoutBuilder` adds by itself for other windows.
+
+**Tested** in QEMU, R5 and R5 Modern: the cards of A-Book and Mr. Peeps, opened in the dark theme and through a change of theme, the page of an app in Appsolutely, and the first window of Red Rocks. The administrator prompt has the same kind of text and was not looked at.
+
+## 2026-12-25 - PhotoGrabber: the photos of your memory card, day by day
+
+**Problem.** PhotoGrabber 2.3.4 (HaikuPorts' `photograbber-2.3.4-2`) copies photos to the fixed folder `/boot/home/Pictures/PhotoGrabber`. In R5 that folder belongs to the system, so nothing could be copied. A part of its code has a GPL licence or no clear origin.
+
+**What changed.** `distro/ports/photograbber` builds the package `photograbber-2.3.4.r5.1-1`. The program is written again for R5, and copies from a memory card or another disk with photos in a folder `DCIM`.
+
+The window has the layout the owner chose: the photos of each day, the new ones selected, and the ones that were copied before lighter. Photos go to `Pictures` in your own home, in a folder for each day. Dutch, German and French are included.
+
+A photo only gets its name when all of it is on the disk. An existing file is never replaced.
+
+**Limits.**
+
+- A camera on USB cannot be read yet. `usb_raw` allows transfers only to root, since the audit of the installer, and nobody works as root in R5. The code for it (PTP) is in the program, and waits for a change in the system.
+- Small pictures are not turned when the camera was held upright.
+
+**Tested.** `distro/ports/photograbber/tests/run.sh`: the protocol against a camera made in the test (15 sizes around the packet limits, with and without the empty packet at the end, and nonsense), names, times and small pictures, with the address and undefined-behaviour sanitizers. The package builds without warnings. In QEMU it reads a disk with a `DCIM` folder, copies to the days and asks before it deletes. A card that was mounted while the window was open did not appear, and a film was counted as a photo; both are right now. No real camera was used. The package is not published.
+
+## 2026-12-25 - A-Book: your month, and a reminder in time
+
+**Problem.** A-Book 1.1 (HaikuPorts' `a_book-1.1-5`) uses the fixed files `/boot/home/config/settings/dates.a-book` and `a-book.settings`. In R5 that folder belongs to the system, so no appointment could be saved.
+
+**What changed.** `distro/ports/abook` builds the package `a_book-1.1.r5.1-1`. The programs are written again for R5, not patched.
+
+The window has the layout the owner chose: the month with the appointments in it, and the chosen day at the right. An appointment can take the whole day, repeat every week, month or year, and have a color and its own reminder. Reminders are notifications. The files are in your own settings folder and have the fields of A-Book 1.1, so an old file can be used. Dutch, German and French are included.
+
+**Faults of 1.1 that are gone.**
+
+- Appointments were only written when the program was closed. After a crash the new ones were gone.
+- Reminders only came while A-Book was running, and only in the exact minute. Now a small item in the Deskbar looks at the clock, and a reminder that was missed while the computer was off comes later.
+- A year that can be divided by 400 did not have 29 February, and only the years 2000 to 2100 could be shown.
+
+**Limits.** The sound of a reminder is that of the notifications; A-Book has no choice of its own. There is no exchange with calendars on the internet.
+
+**Tested.** `distro/ports/abook/tests/run.sh`: days, months, repeats and reminders, with the address and undefined-behaviour sanitizers. The package builds without warnings. In QEMU the month, a new appointment and a reminder work. The cards of a day had their lines beside each other; that is right now. Their title stands on a darker band in the dark theme, which is a fault of the shared card (#6042). The package is not published.
+
+## 2026-12-25 - Mr. Peeps: a card for everyone you know
+
+**Problem.** Mr. Peeps! 1.2 (HaikuPorts' `mrpeeps-1.2-4`) uses the fixed folder `/boot/home/people`. In R5 that folder belongs to the system, so nobody could be saved. Its settings and its Trash had fixed folders too.
+
+**What changed.** `distro/ports/mrpeeps` builds the package `mrpeeps-1.2.r5.1-1`. The program is written again for R5, not patched.
+
+The window has the layout the owner chose: groups at the left, people in the middle, and a card at the right with only what is filled in. Edit shows all fields. There is a search field, a picture for each person, and saving as vCard. The files are those of Haiku's People and Sendan, in `people` in your own home. Dutch, German and French are included.
+
+**Faults of 1.2 that are gone.**
+
+- An e-mail or web address went into a shell command as it was. An address in a file that somebody sent you could run a program. Addresses now go to the mail program or the browser as data, and only `http`, `https` and plain mail addresses do.
+- It started `/boot/beos/apps/BeMail` and `NetPositive`, which do not exist.
+- A mobile number of Haiku's People was not shown, because the two programs use another name for it.
+- Phone numbers and dates were changed to the American way of writing.
+
+**In Sendan and Pogger too:** the numbers in the list at the left (`BSourceListView` in libr5ui) are drawn again when the list becomes wider or narrower. The old number stayed beside the new one.
+
+**Limits.** Reading a vCard is not there. Tracker has no columns for the fields that only Mr. Peeps knows, such as the birthday. A picture of more than 512 pixels is made smaller.
+
+**Tested.** `distro/ports/mrpeeps/tests/run.sh`: groups, names, addresses, the card and the vCard, with the address and undefined-behaviour sanitizers. The package builds without warnings. In QEMU the lines of a card stood beside each other, the columns moved with every person, the numbers were drawn twice after a resize and the Deskbar said "MrPeeps". All four are right now. The text on a card stands on a darker band in the dark theme, which is a fault of the shared card (#6042). A picture and vCard files on a phone were not tried. The package is not published.
+
+## 2026-12-25 - Pogger: read your feeds in one window
+
+**Problem.** Pogger 0.0.1 (HaikuPorts' `pogger-0.0.1~git-3`) saves articles in the fixed folder `/boot/home/feeds`. In R5 that folder belongs to the system, so nothing could be saved. Reading meant Tracker plus a web browser.
+
+**What changed.** `distro/ports/pogger` builds the package `pogger-0.0.1.r5.1-1`. The program is written again for R5, not patched. The name, the idea and the icons are Pogger's.
+
+The window has the layout the owner chose: feeds at the left with All and Unread, articles in the middle, the text at the right. There is a search field, and the address of a website is enough to add its feed. An article is still a file with attributes, so Tracker shows it too, now in `feeds` in your own home. Old feeds, articles and settings keep working. Dutch, German and French are included.
+
+The part that uses the network is a program of its own, `PoggerUpdater`, which only runs while it has work. The item in the Deskbar starts it when it is time. That item is a small file of its own, so Deskbar does not load the network and TLS code.
+
+**Faults of 0.0.1 that are gone.**
+
+- Feeds went from one thread to another as the raw memory of C++ objects.
+- An article with "/" in its title could not be saved, and one with the title of another wrote over it.
+- A feed without a link, a date or a title could crash the reader.
+- Time zones in dates were ignored.
+- New articles were found by date only. One with an old date was missed, and one without a date never came.
+- A download that took too long was ended by killing its thread.
+- A feed could name any kind of address to open. Now only `http` and `https` open.
+
+**A feed made to keep the reader busy** cannot do that. Megabytes of "<a" without ">" or of "&" without ";" are read in one pass. A thousand articles with the same title do not stop a feed either: from there on a part of the article's key is in the file name.
+
+**In Sendan too:** text after a list starts on a new line. Pogger and Sendan share the filter that makes text of HTML, and it put a paragraph right behind the last item. The same goes for a list of words with their meaning and for a block of code.
+
+**Limits.** The text is shown without pictures and without the layout of the page. A feed that needs a password does not work. The list of feeds cannot be imported or exported (OPML); 0.0.1 could not do that either.
+
+**Tested.** `distro/ports/pogger/tests/run.sh`: RSS, RSS 1.0, Atom, dates, addresses, file names, broken feeds and feeds of megabytes without an end, and the text of an article, with the address and undefined-behaviour sanitizers. The package builds without warnings. In QEMU the feeds, the Deskbar item and the notification work; a paragraph after a list now starts on its own line. The package is not published.
+
+## 2026-12-25 - LibreSprite: an R5 version that finds its own data
+
+**Problem.** LibreSprite did not find its skins, menus and palettes in R5. HaikuPorts' package copies them to `/boot/home/config/settings` with an install script. In R5 that is not a person's folder. The cause is in the program: it asks `/proc/self/exe` where it is, and Haiku has no such file.
+
+**What changed.** `distro/ports/libresprite` builds the package `libresprite-1.1.r5.1-1`, in place of HaikuPorts' 1.1~git-7. It is LibreSprite with a patch, because it draws its own windows and works well as it is.
+
+- The program asks the system where it is and reads the data beside it. The install script is gone. Settings and a person's own skins, palettes and scripts are in their own settings folder.
+- Copy and paste use the system's clipboard, for text and for pictures with transparency. Before, it was the clipboard of X11. The package no longer needs X11.
+- Opening a file, a folder or a web page no longer goes through a shell. A quote in a file name could run a command.
+- It has its own icon in Tracker and the Deskbar, and is offered in "Open with" for PNG, GIF, JPEG, BMP, PCX and TGA.
+
+**Licences.** LibreSprite's default skin, "Neutral Dark", is under the GPL version 3 and the program under version 2 only. The package leaves that skin out and starts with the classic, light one. One point is open: curl uses OpenSSL. See `docs/LICENSING.md`.
+
+**Limits.** `.ase` files have no file type of their own yet, so a double click does not open them. Open them from the File menu. SDL2_image, pixman and tinyxml2 come from HaikuPorts. HaikuPorts drops a version when a newer one is there, and then the list in `libresprite.ref` has to follow.
+
+**Tested.** The package builds in WSL; the script checks the libraries it links and that no fixed home folder or path of the build computer is in it. In QEMU it starts, draws, saves a PNG file and asks about unsaved changes when it quits. The first package did not start: it was linked with a static `libgcc`, and then every C++ exception ended the program. The package is not published.
+
+## 2026-12-25 - TakeNotes: an R5 version that saves by itself and rings on time
+
+**Problem.** TakeNotes 1.5 (HaikuPorts' `takenotes-1.0.1~git-2`) keeps its settings in the fixed file `/boot/home/config/settings/TakeNotes/config`. In R5 that folder belongs to the system, so a person's choices and links to programs were not kept. The program itself also lost text and missed alarms.
+
+**What changed.** `distro/ports/takenotes` builds the package `takenotes-1.5.0.r5.1-1`. The program is written again for R5, not patched. The name, the idea and the icons are TakeNotes'.
+
+A note is now a sticky note, the layout the owner chose: coloured paper without a menu bar, and a bar at the bottom with a new note, six colours, bold, the alarm, and a menu for the rest. The alarm and the tags are labels on the note. A note is saved while you type, in the folder Notes in your own Documents, under the name of its first line. "Save as" puts it anywhere else. Notes on the desktop, notes that belong to a program, tags, links, fonts and the item in the Deskbar are still there. Dutch, German and French are included.
+
+Old notes open, and old settings are taken over. A note gets the new file format when it changes, and TakeNotes 1.5 cannot read that one.
+
+**Faults of 1.5 that are gone.**
+
+- Closing a window threw away text that was not saved, without a question.
+- An alarm was only in memory and only rang while the note was open. An alarm at hour 0 or minute 0 was refused.
+- "Insert date and time" wrote 22 bytes into a space of 2.
+- "Open link" gave the selected text to a shell, so a selected command was run. Now only a web or e-mail address opens, and no shell is used.
+- Saving wrote over the settings file and lost the links to programs. A path with ":" in it broke that file.
+- Files named on the command line used memory that was gone.
+- Dragging a note to the desktop wrote the file as a side effect.
+
+**Shared code.** The calendar with the time of Sendan's "Send later" is now a view of its own, `distro/apps/sendan/DateTimeView`, and TakeNotes uses it. Nothing should look different in Sendan.
+
+**The package has a post-install script**, the first one in `distro/ports`. It makes three disk indexes for the tags with `mkindex`, because Tracker cannot search for a tag without one and only root can make it. The script names the start disk (`-d /boot`): without that, `mkindex` takes the disk of the folder it is started in.
+
+**A tag changed in Tracker while the note is open** is taken over, and so is the alarm when another program changes it. A tag that was changed in the note and is not saved yet wins. The note compares the file with what it last read or wrote, also just before it saves, so its own writes are not seen as a change.
+
+**Limits.** Alarms need the item in the Deskbar; setting one puts it there, and removing it warns. A tag from before the package was installed is found only after the tags are set again.
+
+**Tested.** `distro/ports/takenotes/tests/run.sh`: the names, the addresses, the old settings file and which side of a changed tag wins, with the address and undefined-behaviour sanitizers. The package builds without warnings, and Sendan's two changed files compile. In QEMU a note saves itself, an alarm opens the note in time while TakeNotes is closed, and an alarm for tomorrow opens on tomorrow. A full disk, notes of TakeNotes 1.5 and Sendan's "Send later" window were not tried. The package is not published.
+## 2026-12-26 - Controls: the size a program asks for, the calendar's day, the tool tip after a press
+
+Three faults in shared controls that the tests of the app versions for old programs showed.
+
+- **BTextField** answered `MinSize()`, `MaxSize()` and `PreferredSize()` with its own sizes only, so an address field that asked for 340 stayed 140 wide. It now combines them with the explicit sizes, like the controls of `libbe`. Read for this: every program in `distro/` with a `BTextField`; none of the sizes they ask for makes a field smaller than it was meant to be.
+- **BCalendarView** kept today as the selected day when `SetDate()` came before the window was shown. An alarm for tomorrow then opened on today, and a click on the day that looked selected chose another one. Without a window the new day is now stored at once. The same is in Haiku's file.
+- **BToolButton** showed its tool tip over the menu that a press had just opened. After a press there is no tip until the pointer has left the button.
+
+**Tested** in QEMU: the address fields of Pogger and A-Book, an alarm for tomorrow in TakeNotes (the calendar shows tomorrow when it opens again), and its menu button. `BCalendarView` is in the static `libshared.a`: a package outside the image has the fix after its next build. Sendan's "Send later" uses the same calendar and was not opened.
+## 2026-12-26 - File system: BFS survives broken directories, checkfs checks indices, rename a volume (BFS NeXTgen phase 0, round A)
+
+- **Problem:** a broken BFS directory or index could hang or crash the system (Haiku #11399, a page fault in `BPlusTree::Find`; loops in a B+tree walk had no bound). Queries could run into "inode at ... is already deleted!" (#19746): an index entry for a file that is gone, which `checkfs` neither found nor repaired, because it did not look at indices or at the attributes kept in an inode (#15609). A B+tree never gave back nearly empty leaves after many deletes. An unmounted BFS volume could not be renamed (#20390).
+- **What changed:** BFS files copied to `distro/kernel` with their Haiku headers, R5 parts in SPDX snippets. B+tree: every walk down the tree (`_SeekDown()`, `Find()`, `Replace()`, the iterator's `Goto()` and `Find()`) stops after the tree's own level count plus two, and never after more nodes than the tree has, so a damaged level count cannot let a circle run on; `Replace()`, which a move of a folder uses for its `..` entry, had no limit and hung with the folder locked; one step along the leaves must land on a leaf whose keys come after the ones it left, and one call passes at most twice the tree's nodes; a duplicate chain is bounded the same way, also in `_InsertDuplicate()`/`_RemoveDuplicate()`, which now read the 64-bit count, also of the neighbour a freed duplicate node is unlinked from, and check both neighbours before anything changes: each must hold at least one value and link back (`Inode::RemoveAttribute()` ignores index errors and would commit a half-changed chain); all of these stop with `B_BAD_DATA`, without `Panic()`, and so does a key that runs past its node on the read paths (`_FindKey()`, `Traverse()`; Haiku made the volume read-only there); a search, insert or replace that meets such a key stops there, writes nothing into that node and follows none of its links; and before an insert, a delete or a merge changes a node, all its key lengths are checked against the node (no length going down, the last one not past the node's key length; a shorter last end, which BeOS or an older Haiku may have written, is still allowed for inserts and deletes, but such a leaf is never merged, because the merge copies the whole key length and would put junk in front of the next key), also the parent a merge takes a key out of, so a damaged node is never moved around in memory; float and double trees keep only the step limit, not the order check, because a NaN key has no order; duplicate arrays read from disk are checked (fragment index below `MaxFragments`, count at most 7 or 125) on the read and write paths; a free list whose first node does not carry Haiku's free mark (-2) is never used: it is dropped with a log line and the tree grows instead (a read that fails for memory or I/O keeps the list and returns the error), because such a node may be a live duplicate node, which no search by key finds (an earlier version only asked the tree's search, which misses those); `_RemoveKey()` refuses an index past the last key. After a delete, a leaf that is less than a quarter full is merged with a neighbour under the same parent when both fit in half a node (`_MergeLeaf()`): first the leaf after it, then the one before it. Every block the merge and the parent's update write is made writable before anything changes; a merge that cannot get them is skipped and the delete still succeeds. The parent's key is removed inside the merge through the block it already holds, and iterators are moved last; an iterator that lands between two keys waits for its next call to know which way it goes. Inodes: an attribute in the inode that runs past the inode ends the list (`small_data::IsLast()`), older leftovers are cleared, and the parent, attribute and `get_vnode` bounds are no longer off by one. `checkfs` compares every index with the files: an entry whose file is gone or has another value (`BFS_INDEX_STALE_ENTRIES`) and a file missing from an index it belongs in (`BFS_INDEX_ENTRY_MISSING`) are reported and repaired one entry at a time, each in its own transaction; checkfs holds the journal for the whole check (as in Haiku), so those transactions reach the disk together when the check ends or the log fills, and a crash before that leaves the index as it was; a whole index is rebuilt only when its tree is broken, as in Haiku, and never on a read-only volume (the repair flags are now cleared before the check starts there). Files are looked up in a sorted list of the index's IDs, so 20000 equal keys stay fast. Attribute indices follow Haiku's rule that only a write at position 0 is indexed: an entry is right while the file has the attribute (also a number made longer later), and a file is not reported missing from an attribute index. In the index check, a node that cannot be loaded for a passing reason (busy, memory, a read error) removes no index entry; only a place that holds no inode makes an entry stale. (What happens to a folder entry whose node cannot be opened changed after the eighth review, see below.) A folder whose tree header the block cache cannot read passes `B_IO_ERROR` on instead of looking broken; a folder whose stream is too short or whose blocks cannot be found is still damaged. An index with such a passing error gets no added entries in that run either, so no file is listed twice. Fixing a file name also updates the name index, as a rename does (no name index is no error), and the file is not added a second time afterwards. An attribute in an inode that runs past the inode is reported (`BFS_INVALID_SMALL_DATA`) and the rest is cleared; one whose name has no null byte is removed alone, like any other attribute (`BFS_FIX_SMALL_DATA`); the file name item is found by its size and is left alone. The BFS disk system renames an unmounted volume (`set_content_name`), and DriveSetup has "Rename volume..." in the Partition menu and the context menu, with its existing parameters panel (`RenameVolumePanel`). DriveSetup's check cuts a long name at a whole UTF-8 character; the kernel refuses a name that is empty, does not fit or is not UTF-8 (overlong forms, UTF-16 surrogates and code points past U+10FFFF included), and gives the partition its new name itself, as the GPT add-on does (a rescan would keep the old name). Nothing else is told: no kernel listener reads a content name, DriveSetup sees the new one because it compares names, and counting the change would also change the parent's counter and make a later job in the same commit fail. The partition stays busy for the whole rename, so a mount cannot run in between. New test: `scripts/bfs-phase0-test.py` with `bfs-phase0-guest.sh`, `bfs-phase0-rename.cpp` and `bfs-phase0-tool.cpp`: fill, attribute writes Haiku does not index, 20000 duplicates with a write during checkfs, a six-level folder with readers while it shrinks, rename edge cases, two broken copies (read-only checkfs, loops, free list), a rebuilt index, stale size and last_modified entries, a NaN float index, a rename without validation, and QEMU killed during a repair and during churn (each crash must leave every tree whole). Haiku's own bfs_shell (`HAIKU_STOCK_BFS_SHELL`) must read the disks, also disk A after its repair. Further cases: the kernel's own refusal of six bad names (empty, 32 bytes, 42 bytes of UTF-8, a cut sequence, an overlong '/', a surrogate); moving a folder whose tree leads back to its root (fails at once); a free list that starts at a live duplicate node (dropped, the node unchanged); a duplicate node next to one with the count 0x100000001 or 0 (refused, both chains unchanged); a move into a folder whose parent fields lead in a circle (fails at once); checkfs while a deleted file with an indexed attribute is still open (no false stale entry, gone after the close); a key length that runs past its node, with a new file in that folder refused while the volume stays writable, and listing it ending with an error (as in Haiku, rather than a short list that looks complete); float values in mixed order; a volume made without indices whose file name is fixed; a name fix where the name index entry was stale; a folder whose stream is cut to nothing during the index check; a rename straight to the kernel on a mounted volume and on one that was not cleanly unmounted; and deletes under a folder root whose key length is damaged: merges under it are skipped, a delete that would empty a leaf and so change that root is refused, and the root must be unchanged on disk afterwards. The repair crash is now timed on the kernel's own message that the removals start, and the check after it counts the stale entries of that boot only; any count from none to all of them is a whole result, because the removals reach the disk together.
+- **What changed after the seventh review:** `checkfs` can no longer make a volume worse. It repairs the block bitmap first and only then does the work that may need new blocks: fixing a file's name, adding a missing index entry and rebuilding an index. Before, an index that had to grow during the walk could get blocks that were in use, and its new blocks were marked free at the end. This replaces "in its own transaction during the check" above for added entries and names; wrong entries are still removed during the walk, as that needs no new blocks. The allocator now reads the bitmap again after checkfs wrote it. Every file or folder that stays but could not be looked at makes the run incomplete, also one with a damaged tree or an invalid block run; after such a run the block bitmap, the names and the missing index entries stay as they are. An entry is no longer removed from its folder for a read error. `checkfs` says when a run was incomplete or a repair failed, and in repair mode it then ends with an error (`BFS_CHECK_INCOMPLETE`, `BFS_REPAIR_FAILED`). Deleting the last name in a leaf, or splitting a full one, first makes sure that the nodes above it can be changed too. The walk keeps a folder in memory until its error is handled, and reports a folder it has no memory to remember. Two copies of the `Stack` class no longer write past their array after a push that failed.
+- **What changed after the eighth review:** `checkfs` keeps a folder it cannot open, says "left alone so that no file is lost" (`BFS_ENTRY_KEPT`), and counts the run as incomplete. Before, it removed the folder and freed the blocks of the files in it. An entry whose block holds no inode is only removed when the name index was read in full and no file in it belongs to that entry. Entries that lead outside the volume or to a deleted node are removed, as they would stop the repair in every run. A bad list of free nodes in a folder no longer counts as unseen files when the tree itself is whole. A repair now also ends with an error after too many wrong entries in one index (16 rounds of 256), for an index that cannot be read, for attributes in an inode that stay damaged, and when the journal was aborted. A file whose wrong entry stays in an index is not added a second time. The right link in front of a tree node without keys is checked too. A node that cannot be opened is reported under its own name, no longer that of the next one. A check that cannot start no longer leaves the volume busy.
+- **Files in no folder:** a file or folder that an index leads to, but no folder, keeps its blocks. `checkfs` reports it as left alone and the run counts as incomplete, every time, as there is no way yet to put such a file back in a folder or delete it. An index entry whose file is deleted keeps nothing.
+- **Damaged list of free nodes:** a repair now drops that list when the tree of the folder is whole without it. Nothing is freed: the nodes stay part of the folder and are only not used again. The next run is clean. A good list stays, also when an entry of the folder leads outside the volume: such an entry no longer makes the whole folder count as damaged, so one repair is enough.
+- **Limits of this round:** a folder with a damaged tree is not repaired (#5566), so the block bitmap of such a volume is not repaired either until that folder is gone. On a full disk, a split that has to add several nodes can still stop halfway.
+- **Tested, this round:** built into an AMD64 image; `scripts/bfs-phase0-test.py` passed in QEMU on 26 Dec 2026, with QEMU killed once during a repair and three times during writing. Unmodified Haiku's `bfs_shell` read and checked the disk after the first boot and after the crashes. Not tested on real hardware. The first run stopped in the set-up: every file size on the test disk was shared, and the test needs one that is not; the disk now has such a file. The script has a new boot with more disks: one where the name index must grow by more than 64 KB in a repair while blocks in use are marked free, and one where a folder's leaves end too early and the bitmap must stay the same. After the eighth review: a third disk with folders that cannot be opened and files in them, entries that lead nowhere (disk D), and cases in the host's `bfs_shell` (a free list in a circle, deletes under a damaged node of the name index, and files in no folder). The first two now fail, instead of a warning, when the disk has no node to test with. The host code that prepares the first and the third disk ran on a small made-up volume; the rest did not run.
+- **Limits:** only leaves are merged; inner nodes and the tree height are not, and a merge needs a neighbour under the same parent. A directory tree whose links are broken is still not repaired by `checkfs` (as in Haiku); it now returns an error instead of hanging. The cause of #19746 is not proven; checkfs now finds and repairs its result. DriveSetup's new strings are not translated yet. No new public API (`BPartition::SetContentName()` existed).
+- **Mistake:** the first version rebuilt a whole index for one wrong entry (not crash-safe), walked all duplicates of a key for every file, and could change a leaf before a later step of the merge failed; found by two reviews and fixed as above. The second review found that the first rename did not reach the system (the rescan keeps the old name), that a failed optional merge made a delete fail, and that a passing load error removed index entries; fixed as above. The third review found that, once `Panic()` was gone, a search could still follow and write into a node with a broken key, because only `Remove()` checked the error; fixed in every caller. Round 5 allowed a last key end below the node's key length (for BeOS and older Haiku folders), which is memory-safe but would have let a merge put junk in front of the next key; found by the sixth review, and such a leaf is now never merged. A Gemini review found that `Replace()` had no step limit, that the free-list check missed duplicate nodes, that one duplicate count was still read cut to 32 bits, that the UTF-8 check let overlong forms and surrogates through, that the test's raw rename never reached the kernel's checks and that the merge test never made a merge due; fixed as above. A Haiku loop was found as well: `bfs_rename()` walks up the new folder's parents to refuse a move into a folder's own child, and two folders whose parent fields name each other made it spin forever; it now finds such a circle (Brent's method, no extra reads) and refuses the move with `B_BAD_DATA`. checkfs no longer logs "no memory to compare" for every attribute index (the line now says the index was not compared in this run), and DriveSetup's rename window frees its unused type menu.
+- **After that run:** the host test "checkfs removes a file" stopped with AddressSanitizer. `BlockAllocator::CheckBlocks()` read one entry past the list of allocation groups when it checked the last blocks of a disk (Haiku has the same order). It now looks at the length first. All 193 host tests pass; the QEMU run was not repeated for this.
+- **Tested, earlier rounds:** the first QEMU run stopped after 5 seconds because the harness took Haiku's boot banner "Welcome to kernel debugger output!" (printed at every boot) for the kernel debugger; it now stops only on a panic, "Welcome to Kernel Debugging Land" or the `kdebug>` prompt, keeps QEMU's own messages in `qemu-<boot>.log`, notices when QEMU exits, and says why a boot did not finish. The second run showed more harness mistakes: every `xargs` step ended with 127 (the guest now sets its own PATH and logs where its tools are), four queries lacked `-v` and so searched the boot volume, the rename lines held the disk job's own output, and the host looked for the index key `t0` while a string attribute keeps its null byte (`t0\0`); a set-up step that cannot find what it expects now prints `BROKEN` with the failures before it, and the disks are kept when the test fails. The third run's fill disk showed that the merge only ever paired a leaf with the leaf after it: when files go away in key order, that one is still full, so after deleting 9 of 10 files `big` kept 40 leaves of 3 to 8 keys although all 39 neighbouring pairs fit in half a node; the leaf before it is now tried as well. The host also read a duplicate node as a key node (it holds a duplicate array, not keys); it now reads only its links, and a node whose keys do not fit is reported as BROKEN. The fourth run looked like a hang on disk B after the first report of badkey's broken key. It was not one: the kernel debugger dump of the fifth run (Alt+SysRq+D, which the harness now sends) showed no thread of the guest left. The file system refused the new file in badkey, as it should, and that refusal ended the guest script, because `/bin/sh` is a POSIX shell and a failed redirection on the special builtin `:` ends it. The guest now creates files with `true >`, says `exit` when it ends early, and the harness stops waiting at once with that reason. A `bfs_shell` built from this branch also refuses the create on a copy of that disk. The guest now names every step of the broken run before it starts, and when the guest hangs while the kernel still runs, the harness stops it in the kernel debugger (Alt+SysRq+D) and saves the thread list and the backtraces of the threads that wait for a lock, the lock holders and the running threads to `kdl-<run>.log`. The sixth run finished both guest boots and then stopped in the host script: a loop over the planted nodes reused the name of checkfs's report (`before`), so the report was compared as bytes. Worse, the step lines added for the hang sat between a command and the line that prints its `$?`, so that line printed the step line's status (always 0): b-rename-dirty and b-rename-mounted showed exit 0 next to their error, and b-badkey-create 0 and b-badkey-ls 0 of that run say nothing. Both are fixed, and the whole host part, crash rounds included, was run against that run's kept disks and logs with QEMU left out. Every checkfs run in the test now says whether the kernel reported "CheckVisitor didn't run through", and the check of disk B fails when it did: the sixth run's check stopped at the first folder whose tree it could not walk to the end, as Haiku's `CheckVisitor::TreeIterationFailed()` does, so the broken folders badkey and big were never looked at. checkfs no longer stops at the first folder whose tree cannot be read to its end (Haiku's `CheckVisitor::TreeIterationFailed()` ended the whole run there, so one broken folder hid every other error): in the bitmap pass the folder is reported as an invalid B+tree, the rest of it is skipped and the walk goes on. Such a run has not seen every file, so it writes no block bitmap (that would free the blocks of the files behind the damage) and rebuilds no index (that would drop them), and says so; the index pass itself still stops as before. On a copy of the sixth run's disk B, a `bfs_shell` built from this branch ran through, reported badkey, big and thin, and left the bitmap and the used-block count byte for byte the same after a repair run. The guest now also repairs disk B and compares its bitmap before and after. How such a folder gets repaired is #5566. `scripts/build-stock-bfs-shell.sh` builds the unmodified Haiku `bfs_shell` the test reads back with, from the shared tree's upstream base (91410713bc31) in its own folder, without root and without changing the shared tree. Round 4 was compiled (`bfs`, the disk system add-on, `bfs_shell`, DriveSetup and the test helpers); later rounds and the boot loader were checked by reading only. Not covered by the test: backward iteration (`TreeIterator::GetPreviousEntry()` has no caller in BFS, so no program can reach it). Iterator positions moved by a merge are not put back when the transaction is aborted later (Haiku's `_UpdateIterators()` has the same gap for every insert and remove).
+
+## 2026-12-25 - BeShare: the list keeps its columns
+
+**Problem.** From the second start on, the list of files had no columns, so a search showed empty rows. The same happened when a column was turned off and on in the Attributes menu. `BColumnListView::RemoveColumn()` hides the column before it takes it out, and `AddColumn()` leaves it hidden. BeShare takes the columns out and puts the saved ones back when it starts.
+
+**What changed.** `ShareResultsView::AddShareColumn()` shows the column after it is added. The package is `beshare-3.04.r5.1-3`; the store gets it with this change.
+
+**Mistake.** The check of 25 Dec looked at a second copy of BeShare on a home folder where no column list had been saved yet, and so missed this.
+
+**Tested.** In QEMU, build 10123: with revision 2 the second and third start have no columns; with revision 3 and the same settings file they are there, and a search between two copies on a local server lists all seven files. Not tested: turning a column off and on in the menu.
+
+## 2026-12-25 - Appsolutely: real data for R5's own apps
+
+**Problem.** The source "R5 apps" has real packages since today, but the store showed them with the names of their packages ("bemines"), without texts, icons or screenshots. The data online were test data for eight apps with made-up versions and ratings.
+
+**What changed.** `distro/appsolutely/apps.json` describes the apps that are really there: Godot, its export templates, BeShare, BeMines and FilWip, with their own screenshots. `scripts/appsolutely-pages.py` (from #5733, which had the test data) turns it into the files the store fetches. It takes version and size from the package, after checking its sha256, and stops when the list differs from the `app` lines of `packages.sha256`. There are no ratings, because nobody has rated them. The export templates are not listed as an app to open. Red Rocks is not in the store.
+
+**Limits.** English only. The icons of BeShare, BeMines and FilWip come from their upstream archives, which are not in git, so the script needs a folder with them.
+
+**Tested.** In QEMU, build 10123, with a copy of Appsolutely that reads the data from a local server: the banner, the row "Enhanced for R5 Operating System", the pages of Godot, BeShare and FilWip, and the list behind "See all". BeMines was installed with "Get" from the real package source and opened with "Open".
+
+## 2026-12-25 - Aomi: two fingers enlarge a page (r5servo 0.9.0-6)
+
+**What changed.** R5 now ships r5servo 0.9.0-6 (servo-haiku `7f1bf54`, PR 6 there). It has `r5_servo_pinch()`, which Aomi already asks for: two fingers apart enlarge the page around the point between them, together make it smaller again. A finger that scrolls moves the page exactly as far as the finger.
+
+**Mistake.** The first build stopped at once, because Rust is only on the path through `EXTRA_PATH` (`distro/servo/BUILD.md`), and the pack script then packed the library of 0.9.0-5 as 0.9.0-6. That package was thrown away before anything was published. The published library has `r5_servo_pinch`.
+
+**Tested.** In QEMU with a made-up touch screen (virtio-multitouch), build 10123 with this package installed: on the R5 website, two fingers apart, two fingers up on the enlarged page, two fingers together back to the normal size, and two fingers up again. The published package was downloaded again and has the same sha256. Not tested: a real touch screen or touchpad.
+
+## 2026-12-25 - The source of R5's apps is called "R5 apps"
+
+**Why.** Repositories in Settings listed "R5 Operating System" (updates of the system) and "R5" (apps) under each other. The owner chose the name "R5 apps".
+
+**What changed.** The image's repository file is now `R5 apps`; the name of a repository is the name of its file. Appsolutely uses the same name when the source is turned off and it only lists the apps. The identifier, which programs compare, stays the same. The server's `repo.info` gets the name too, for who adds the source by hand.
+
+**Limits.** A computer that already has the source as `R5` keeps that name. It works the same.
+
+**Tested.** In QEMU: the image has `HaikuPorts` and `R5 apps` in `package-repositories`; `pkgman refresh` reads the source; Settings lists it with that name; Appsolutely gives "R5 apps" as the source of an app, also with the source dropped. The address in the guest was that of a test copy of the source on the build computer.
+
+## 2026-12-25 - The four apps get the vendor of the store's source
+
+**Problem.** The store's server could not make its source with BeShare, BeMines, FilWip and Red Rocks. Their packages said vendor `R5OS`, the source says `R5 Operating System`, and `package_repo` takes one vendor per source (`RepositoryWriterImpl.cpp`). Godot stayed installable.
+
+**Mistake.** The packages were installed from a file before they were published, never from a source, so the test could not show this.
+
+**What changed.** Vendor and packager are right in the four build scripts, and the revision is 2: `beshare-3.04.r5.1-2`, `bemines-1.2.1.r5.1-2`, `filwip-2.0.0.r5.1-2` and `redrocks-1.0.0-2`. `distro/packages/README.md` names the rule.
+
+**Tested.** `package_repo create` takes the four together with Godot. The content is the same as before, except for the package information and MUSCLE's compile time in BeShare. In QEMU, from Appsolutely: BeShare, BeMines and FilWip install, and BeMines and FilWip open.
+
+**Red Rocks waits.** It is out of `packages.sha256` for now: the owner asked for a clean-room version beside it. The release `pkg-redrocks-1.0.0-1` is still on GitHub.
+
+## 2026-12-25 - Appsolutely: BeShare, BeMines, FilWip and Red Rocks are published
+
+**What changed.** The four packages are GitHub Releases of this repository and have the role `app` in `distro/packages/packages.sha256`: `beshare-3.04.r5.1-1`, `bemines-1.2.1.r5.1-1`, `filwip-2.0.0.r5.1-1` and `redrocks-1.0.0-1`. The store's server reads that list from `main` and takes the packages over by itself, as it did with Godot. None of them is on the image.
+
+**Checked.** All four were built again from `main` and compared with the packages that were tested. BeMines, FilWip and Red Rocks have the same files. BeShare differs in six bytes, the time it was compiled, which MUSCLE puts in a text. The tested packages are the ones published. After the upload each was downloaded again and its sha256 is right.
+
+**Limits.** BeShare, BeMines and FilWip need build 10121 or later, and Red Rocks build 10123.
+
+## 2026-12-25 - Red Rocks: play the first Commander Keen episode with your own files
+
+**Why.** The owner asked for a game that plays the files a person already has. R5 ships none of them.
+
+**What changed.**
+
+- New game Red Rocks (`distro/apps/redrocks`, MIT). The owner chose the store as its place: it is a package, built by `distro/apps/redrocks/build-redrocks.sh`, and not on the image. When installed it is in Games in the Deskbar menu. The first start asks for the folder with the game files and says which ones are missing or damaged. The files are read where they are, and nothing of them is copied. The design is in `docs/design/RED-ROCKS.md`.
+- The map, all sixteen levels, sound, five saved games, high scores, pause, full screen, keyboard and game controller. The picture is always a whole number of times its size, so it is sharp at every Scale.
+- The readers do not trust the files: every length and index is checked, and the unpacker of the program file runs in a small machine of its own with a limit on its steps.
+- `BFirstStartWindow` is new in libr5ui (`docs/LIBR5.md`): the first window of vkQuake2, now shared by vkQuake2 and Red Rocks. vkQuake2 gets it when its package is built again.
+- The code is new but not clean room. `docs/LICENSING.md` says what was read before.
+- The settings, controller and high scores are the shared pieces of Doubles, and About is `BAboutPanel`. Dutch, German and French are included.
+
+- Fixed after the first build: the title of a card showed the game's picture behind it, because a transparent card is drawn over the picture and a label paints no background; the text of a card had a darker band on the dark theme; and the window opened too low, so the picture came out at its own small size.
+- Fixed after the lead's test at Scale 125 %: the window opened larger than the picture, with a black border on all sides. The first size now fits a whole number of times the picture in the pixels of the screen (`GameView::SizeFor()`). At 175 % less than one pixel is left over. A remembered size stays.
+
+**Limits.** Walking, ice, the pogo stick and all creatures use guessed speeds, so it feels close and not the same. A short press does not make a lower jump. The story, the help pages and the pictures of the ending are not there. Only the first episode works, in one version.
+
+**Tested.** `scripts/test-redrocks.sh`: the readers and the rules on made-up files, with the address and undefined-behaviour sanitizers, including cut off and damaged files. On R5 in QEMU, with the owner's own files: the first window with a wrong and with the right folder (read from a disk that is mounted read-only), the map, level 1, points, losing a life, game over, a high score, pause, full screen, saving and opening. At Scale 125 % the first window fits the picture exactly, and a folder dropped on the window works. The package on a clean image of this branch: it installs, is in Games and in the search of the Deskbar menu, plays, and after removing it nothing is left in `/boot/system`; a game goes on after installing it again. R5 light in English, and R5 Modern dark in Dutch, About included. **Not tested:** a finished level, shooting, the pogo stick, sound and the controller on R5, German and French, and installing from Appsolutely, because the package is not published yet.
+
+
+
+## 2026-12-25 - Lights Off: an R5 version, with the look of R5's games
+
+**Problem.** Lights Off 1.1 keeps its settings in the fixed file `/boot/home/config/settings/LightsOff`. In R5 that folder belongs to the system, so nobody's place in a puzzle pack was kept. The owner chose R5 versions for apps like this; Lights Off is the fourth, after BeShare, BeMines and FilWip.
+
+**What changed.** `distro/ports/lightsoff` builds the package `lightsoff-1.1.r5.1-1`, in place of HaikuPorts' 1.1-1. The program is written again for R5, not patched. The puzzles, the sounds and the names of the settings come from Lights Off 1.1, the icon from a later commit of its makers.
+
+The window has the frame of Patience, Sudoku and Doubles, and the field is drawn by the board those games share (`GlassBoardView`): with Vulkan the lights glow, without it the same field is drawn flat. A level is chosen from small boxes. A solved puzzle shows a card on the field. The keyboard, a finger and a game controller work. A puzzle that is not finished comes back.
+
+BeMines' sound class is now `GameSounds` in `distro/apps/doubles`, used by both.
+
+**Faults of 1.1 that are gone.**
+
+- After the last level of a pack it went on to one that is not there, and used memory outside the pack and the menu.
+- 36 of the 100 puzzles with seven moves were in the pack twice. A calculation of all 1050 puzzles found it; all can be solved in the number of moves they promise. The second ones are new puzzles.
+- The number of every message that the field did not know was cut down to eight bits and used as a light, so another message could press one.
+- The whole window waited while a new puzzle was shown.
+- Sounds were not found when the game was started with a double click (upstream issue 51).
+- The settings were only saved at quit, and were used unchecked.
+
+**Changed keys.** The arrow keys move the ring. In 1.1 left and right were undo and redo; those are now Backspace (or Alt+Z) and Alt+Shift+Z. Home and End still go to the start and to the last move.
+
+**Licences.** MIT. The origin of the puzzles and of the sounds is less certain than that sounds; report: `docs/LICENSING.md`, "Lights Off".
+
+**Tested.** `tests/run.sh` checks the rules on the build computer, with AddressSanitizer and UBSan: every puzzle of every pack for its fewest moves and for doubles, random puzzles of every side and level, undo and redo, and damaged saved games. The package builds without warnings, links only the expected libraries and has no fixed home folder in it. BeMines builds again with the shared sound class. In QEMU the game and its levels work. There the glow of the lights went past the round corners of the board and ended in a square; it now ends at the edge of the board, in light and dark. A change from light to dark with Help open once left the outer edge of the window opaque (cause unknown). The sounds and a real controller are unproven.
+
+**Known fault.** After a change from light to dark while the game and its Help are open, the outer edge of the window is opaque until the next start. The cause has not been found; the window asks for its glass as Doubles does.
+
+**Upstream.** Nothing was sent to HaikuArchives, HaikuPorts or the authors.
+
+## 2026-12-25 - FilWip: an R5 version that only erases what is yours
+
+**Problem.** FilWip 2.0.0 is a cleaning tool with fixed paths under `/boot/home`. In R5 people live in `/boot/home/users/<name>`, so it found nothing of theirs, and its list of folders that may never be cleaned was the old home. HaikuPorts' package also has an install script that copies its plugins to root's settings. The owner chose R5 versions for apps like this.
+
+**What changed.** `distro/ports/filwip` builds the package `filwip-2.0.0.r5.1-1`, in place of HaikuPorts' 2.0.0-3. The program is written again for R5, because erasing had too many faults to patch. From FilWip come the name, the icon and the manual.
+
+The window is a list in plain words: the Trash (also of other BFS and FAT disks), the queries in `~/queries`, the cache of the app store, WebPositive's cookies and website data, history and session, NetSurf when it is there, the Terminal history and MediaPlayer's last playlist. Every row says what it is or what happens, with the size at the right. Every place comes from `find_directory()`. System logs, older system versions and the system's temporary files are no longer on the list, by the owner's choice.
+
+**What it leaves alone.** A folder itself, what a link points to, files of another person (a FAT stick belongs to one person as a whole), another disk inside a folder, and the files of a program that is open. On another disk every step to the Trash has to be a real folder of that disk. `distro/ports/filwip/README.md` has the whole list.
+
+**Faults of 2.0.0 that are gone.**
+
+- A file that could not be erased was counted as erased, and the report said that all was well.
+- The protected folders were compared letter by letter and links were not followed up, so another spelling of the same folder was not protected.
+- Texts from the plugin files were copied into memory that was one byte too short, and long lines were cut off.
+- The table of counted files used memory after it was freed, and lost entries when one was removed.
+- The type of a file was used without checking that it could be read, so a file could be erased by chance in the folder of the queries.
+- Closing the window stopped the erasing thread wherever it was.
+- Only the Trash of the start disk was emptied (upstream issue 36).
+- `-silent` erased without a question.
+- Settings were written at the very end, over the old file.
+
+**Not in this version.** Plugins, preferences, preset files that open from Tracker, and `-silent`. Presets are kept, in the window.
+
+**Corrected after a review, before the first build.** The first version counted another person's FAT stick, from the wrong idea that FAT has no owner. It looked for website data in `WebPositive`, while WebKit 1.10.0 keeps it in `config/settings/WebKit/LocalStorage` and `IndexedDB`, so it said that all went well while the data stayed. A folder that could not be read, and a Trash with only folders in it, were shown as empty. Enter in the question erased; now it cancels, and the files are counted again just before the question.
+
+**Corrected after a second review.** Only what was counted before the question is erased; the first version asked for the places again, so a disk connected in between went too. The question names the disks, because the first account of every R5 computer has the same number and a friend's disk can look like your own. A Trash that is not yours is no longer shown as empty. WebPositive's cache is off the list: no source was found that makes that folder.
+
+**Licences.** FilWip has the "Somebody Public License". It allows changed versions, but only free of charge, and not bundled with a system without the author's permission. So the package must never go into the image. Report: `docs/LICENSING.md`, "FilWip".
+
+**Tested.** `tests/run.sh` checks the erasing part on the build computer, with AddressSanitizer and UBSan: links to files, folders and nothing, another owner, a folder that cannot be written, stopping halfway, folders and lists of names that cannot be read, a Trash with only folders, and for another disk its owner, its device and links in every step. It also gives one entry another owner, device or number, and puts new files in a folder after counting; without each of these checks in `Eraser.cpp` the test fails. The package builds without warnings, links only the expected libraries and has no fixed home folder in it. In QEMU, in R5 light at 100 % and Modern dark at 125 %: a Trash with a link to the desktop, an empty folder and folders 420 deep went, and the desktop stayed; a text file in `~/queries` stayed; a file that came into the Trash while the question was open stayed; Enter cancels; the Trash of a FAT stick is counted, named in the question and emptied; a folder that may not be read is shown as such; closing the window while 20,000 files go stops at once. The files of WebPositive are where the program looks, after a visit to a website. Fixed after that: the first window showed two rows (a group layout takes the smallest height), About was wider than a small screen, and Stop was narrower than Clean up. **Not tested:** a disk of another person, two disks with one name, and the files of NetSurf and of the Terminal history.
+
+**Upstream.** Nothing was sent to HaikuArchives, HaikuPorts or the author.
+
+## 2026-12-25 - pkgman search works again for a normal account
+
+**Problem.** `pkgman search godot` stopped with "failed to add home packages repository". Every home still has an empty `config/packages` folder, but since 9 Dec no package file system is mounted there. The package manager found the folder and gave up when it could not read the packages in it.
+
+**What changed.** `BPackageManager::Init()` skips the home packages when they cannot be read, and goes on with those of the system. `_NextSpecificInstallationLocation()` already did the same.
+
+**Tested.** In QEMU at a Terminal of the signed-in account: the image without this change fails as above, the next image with it lists Godot. The empty folder stays in the homes; it does no harm now.
+
+## 2026-12-25 - BeMines: an R5 version, with the look of R5's games
+
+**Problem.** BeMines 1.2.1 keeps its settings in the fixed file `/boot/home/config/settings/BeMines`. In R5 that folder belongs to the system, so nobody's best times or level were kept. The owner chose R5 versions for apps like this; BeMines is the second after BeShare.
+
+**What changed.** `distro/ports/bemines` builds the package `bemines-1.2.1.r5.1-1`, in place of HaikuPorts' 1.2.1-1. The program is written again for R5, not patched. The four picture sets, the sounds, the icon, the achievements, the help texts and the translations come from the BeMines archive (by sha256).
+
+The window has the frame of Patience, Sudoku and Doubles, with the code those games share: `ScoreView`, `GameClock`, `BestTimesCard`, `GlassTiles`, `ControllerInput`, `GameSettings`. The field grows with the window. A new set of tiles is drawn in code. The first tile is never a mine, a game that is not finished comes back, and the keyboard, a finger and a game controller work. Settings are in the person's own `~/config/settings/BeMines`; old best times are taken over. A game with the sonar no longer counts for best times and achievements, because the sonar could win every game (upstream issue 49).
+
+**Faults of 1.2.1 that are gone.**
+
+- The sonar wrote outside the field on the bottom row, and skipped the row below on the top row. Several checks of the field's edge were one too wide.
+- With as many mines as tiles, a new game never started. Moving a mine away from the first click could also go on forever.
+- The first click could still hit a mine, with both buttons or with Alt.
+- Opening an empty area used recursion for every tile, and went on after a mine was hit.
+- The name of the best intermediate time was written under one key and read under another.
+- Settings were only saved at quit, and a damaged level, size or number of mines was used unchecked.
+- The sounds of Be, Classic, Gray and Gnome were links to a folder on the maker's computer, so those sets had no sound.
+- A picture set with a missing picture crashed the program. Every change of set lost its sound players.
+- Losing stopped the whole window while the mines were shown.
+- The third figure of the counters was in the wrong place.
+- The windows had fixed sizes and colours, so large text did not fit and dark mode was not followed.
+
+**Licences.** The three sounds are CC-BY-3.0, which HaikuPorts' package does not say. The R5 package has that text and names the makers. The picture set Gnome is left out, because its origin is not known. Report: `docs/LICENSING.md`, "BeMines".
+
+**Tested.** The rules with `tests/run.sh` on the build computer, with AddressSanitizer and UBSan. The package builds without warnings, links only the expected libraries and has no fixed home folder in it. The program was played in QEMU, in R5 light at 100 % and Modern dark at 125 %: a game won (the best time asks for a name, two achievements in a notification), a game lost, flags, a field of 12 by 8, Expert, every set of tiles, a game that comes back after quitting, the pause in another window, and Help, Achievements and About. Fixed after that: the face was not in the middle, Help and Achievements were higher than a small screen, and the title of the best times was cut off (now drawn smaller in `BHighScoreView`, for every game). Not run: listening to the sounds, a controller, a finger, and taking over old best times.
+
+**Upstream.** Nothing was sent to HaikuArchives or HaikuPorts.
+
+## 2026-12-25 - Appsolutely: R5's own server and package source
+
+**Why.** Appsolutely listed R5's apps but could not install them: no computer had a package source with them. The store's data came from GitHub Pages, which cannot run the review server.
+
+**What changed.** R5 has its own server, `apps.r5os.org`. Appsolutely reads what it shows there. `r5_late_image` adds the package source `R5` to the image, before the copy that Defaults in Settings uses, so Repositories lists it and Defaults brings it back. The source holds the packages with the role `app` in `distro/packages/packages.sha256`, now Godot and its templates. The server copies new releases from GitHub every hour and checks their SHA-256.
+
+**Limits.** An R5 that is already installed does not get the source by itself; `sudo pkgman add-repo https://apps.r5os.org/appsolutely-packages/x86_64` adds it. The minimum image does not have it. Versions, sizes and ratings in the store's data are still made up (#5733). When the server is down the other sources keep working, and Appsolutely says that `R5` could not be refreshed. Alpha 1 has the GitHub address built in, so GitHub Pages stays. Reviews are not open yet (#5822).
+
+**Tested.** From Windows: every file of the store is the same size on both addresses, except the list with the server's own address in it, and Godot's package has the pinned SHA-256. In QEMU, build 10121, by hand and with the server's earlier address: `pkgman add-repo` and `pkgman install godot`, and Godot starts. In QEMU with a new image: `pkgman list-repos` has the source, Appsolutely finds and installs Godot from it, and without a network the store gives a clear alert. In Settings the source is in the list; turned off, Defaults brings it back. Not run: starting Godot from this image.
+
+**Also fixed.** With two sources, Defaults and Revert in Repositories did not work: only the first file was kept (a `BMessage` field of a fixed size refuses a second item of another size), and a source that was on was listed twice (`BUrl` compared with a temporary compares addresses in memory). Both are fixed in `RepositoriesTab.cpp`. The window of Appsolutely also moves inside a small or scaled screen when it opens.
+
+## 2026-12-25 - Settings: a page for the touch screen
+
+**Why.** Nothing about a touch screen could be chosen, and the Mouse page listed it as a mouse. Step 4 of `docs/design/TOUCH.md` ([#5671](https://github.com/r5-operating-system/r5os/issues/5671)).
+
+**What the page does.** Settings > Devices > Touch screen, only on a computer with a touch screen or a pen for its display. Fingers: use the touch screen, which screen it belongs to, how long to press and hold, and the circle where you touch. Pen, only with a pen: ignore fingers while it is near, and what its button does. "Try it" names what a finger did. Everything is per person and works at once, without the lock.
+
+**The screen of a USB touch screen.** R5 finds it by its size, as before. The page can choose another one, kept by the monitor key that Display uses. When that monitor is not connected, R5 finds a screen by itself. The touch screen of a laptop always belongs to its own screen.
+
+**Turning it off without a mouse.** The page then asks, and the touch screen works again after 12 seconds without an answer. Closing Settings counts as no answer.
+
+**How.** `touchscreen_settings.h` holds the values and reads and writes them. The page writes `Touchscreen_settings` and sends the values to input_server (`IS_R5_SET_TOUCHSCREEN_SETTINGS`), which reads the file when another person comes on screen and uses the defaults on Sign in. A touch screen and the pen of a display are no longer on the Mouse page. The icon is the flat screen with a hand, without the wrench (the owner's choice), from `scripts/generate-screen-icons.py`.
+
+**Limits.** The boxes for a folded computer, turning the screen and the on-screen keyboard come with those steps. A monitor that does not say what it is cannot be chosen. A touch screen that is plugged in while Settings is open shows the page the next time Settings starts, as with a touchpad. The translations (nl, de, fr) wait for a check in Weblate.
+
+**Tested.** On the host, with sanitizers: `scripts/test-touch-gestures.cpp` now covers the settings (values out of range, the choice of a screen, two touch screens of one size, a missing monitor). The changed files compile with the cross compiler, without warnings. In QEMU with a virtual touch screen, `scripts/touch-guest.sh` passes, with its new part for the page, at 100 and 125 %. The page was compared with the approved mockup in light R5 and dark Modern, at 1030 by 610 without a scroll bar; the two columns got the same width there. Turned off without a mouse it asks, and comes back after 12 seconds. QEMU has no pen and its screens have no monitor key, so the Pen box and the choice of a screen need real hardware.
+
+## 2026-12-25 - Doubles, Memory and Sudoku fill their window above 100 %
+
+**Problem.** At a scale of 125 % the boards of Doubles, Memory and Sudoku were drawn at their old size in the left top of the window (seen in QEMU, Lavapipe, build 10122). Since Mesa 26.3.2-13 the images of a Vulkan view have the pixels of the screen, and `GlassBoardView` still gave its scene the size of the view in units. The clicks went by units, so they did not match the picture either. Without Vulkan the board had the right size, but it was an enlarged picture.
+
+**What changed.** One fix in the code the three games share.
+
+- The scenes and their hit tests keep counting in units. `GlassBoardView` turns the finished quads into pixels (`board_scale()` and `scale_quads()` in the new `GlassQuad.h`), corners, shadows, rings and light included.
+- The atlas makes text, icons and the pebble at the pixels of the screen. An upright picture at its own size goes on whole pixels.
+- The scale is read from the size of the swapchain. When that size changes, the next frame is drawn at once, also when nothing moves. The board hears `B_SCREEN_CHANGED`, which also comes when the window goes to a screen with another scale.
+- Without Vulkan the board is drawn into a bitmap with the pixels of the screen and shown 1:1. Patience did that already; both now use `GlassTiles::draw_frame()`.
+- The thin light edge of a tile is as wide as the scale. That is a small change in the fragment shader; at 100 % the sum is the same.
+
+**WavePebble 3D** filled its window, but it read the pointer in units against a picture in pixels, so above 100 % it grabbed a pebble beside the pointer. Its counter also became smaller. Both are fixed in the source; the image gets them with package `wavepebble3d-1.0.0-3`, which is not built yet.
+
+**Not fixed.** vkQuake2 has the same fault, SDL reports the window size in units, and Godot probably has it too. They need new packages ([#6014](https://github.com/r5-operating-system/r5os/issues/6014)).
+
+**Tested.** The host tests of the three games now also run at the seven steps from 100 to 300 %: the scale that is read from the images, the size of every quad, pictures on whole pixels, a click on every card, square and digit, and the icons of a whole Memory board in the atlas. At 100 % the list of quads is the same, byte for byte. The changed files pass a syntax check with the cross compiler. Seen in QEMU with Lavapipe: Doubles at 100 % is as before; Doubles, Memory, Sudoku and Patience fill their window at 125 %, and Doubles, Memory and Sudoku at 200 %, with clicks on the corner cards of Memory and on a square and a digit in Sudoku. A game that is open follows a new scale at once, and Memory follows a resize at 200 %. Not run: without Vulkan above 100 %, two screens with different scales, and a real GPU. Found and not changed: the zoom button makes Memory and Doubles higher than a wide screen, also at 100 % (#6020).
+
+## 2026-12-25 - Games, Aomi, Sendan and Writan use their translations
+
+**Why.** With Dutch, German or French chosen, Doubles, Memory, Patience, Aomi, Sendan and Writan stayed in English, although their translations are in the image. Seen while testing Red Rocks, which had copied the mistake.
+
+**Cause.** `DoCatalogs` in their Jamfiles had `application/x-vnd.R5-...`. The build uses that text as the folder, so the catalogs went to `locale/catalogs/application/x-vnd.R5-...`. The Locale Kit takes `application/` off (`DefaultCatalog.cpp`) and looks in `locale/catalogs/x-vnd.R5-...`.
+
+**What changed.** The six Jamfiles have the signature without `application/`, as every other program. `scripts/catalogs.py apply`, which every build runs, stops with a message when a Jamfile under `distro/` has it again.
+
+**Limits.** Writan's menus and toolbar are still English: 763 of its texts are not translated yet.
+
+**Tested.** In QEMU, build 10122, with Dutch chosen: the menus of Patience, Memory and Doubles and the first page of Aomi are in Dutch. The new check stops on a Jamfile with the old line and passes without it. German, French and Sendan were not looked at.
+
+## 2026-12-25 - Touch screen: two fingers scroll and pinch, on the touchpad too
+
+**Why.** Only one finger did something, and nothing in R5 or Haiku could say "make this larger" with two fingers. Step 3 of `docs/design/TOUCH.md` (#5813), and #5342 for Aomi.
+
+**What two fingers do now.** The same way: they scroll. Apart or together: a pinch, in a view that can do something with it. Resting or tapping they click nothing. When one is lifted it is over, and the other one does nothing until it is lifted as well. The same pinch comes from the touchpad, to the view under the pointer.
+
+**For programs.** A view asks with `SetEventMask(B_PINCH_EVENTS)` and gets `B_PINCH_CHANGED`: the scale, the point between the fingers, and began, changed or ended. `B_TOUCH_EVENTS` gives every finger with its number and phase, and then no mouse and no scrolling for them. Both are additions to `View.h` and `Input.h`; `BView` keeps its size. Views that do not ask see no difference. R5Book describes both.
+
+**Aomi.** A pinch enlarges the page around the point between the fingers. This needs r5servo 0.9.0-6, which has the new call `r5_servo_pinch()`; with an older engine Aomi does not ask for pinches and the fingers scroll. With the new engine a page also follows a finger exactly instead of by wheel steps.
+
+**Palms.** A contact that the touch controller calls a palm does nothing, and a finger that turns out to be one clicks nothing. Not every controller says so. While a pen is near the glass, fingers do nothing.
+
+**Pen.** With its button held, the tip gives a secondary click. A pen does not go through the gestures: it draws, selects and drags at once.
+
+**How.** The touch screen driver gives all fingers of a report at once (`MS_READ_CONTACTS`), up to ten. The filter in input_server decides between scrolling and a pinch once, when the fingers moved more than 3 mm. app_server says what the view under them asked for. The touchpad drivers for I2C and Elan add how far apart the fingers are.
+
+**Faults repaired on the way.**
+
+- A pen or a button that was held for a long time and then tapped counted as a double click: the time of the last click was set again by every report. The same fault was in the USB mouse driver. It is set when the tip or the button goes down.
+- A PS/2 touchpad from Alps passed on a structure that was only partly filled in.
+
+**Limits.** WebPositive does not pinch; two fingers scroll there. PS/2 touchpads do not pinch, their drivers do not say how far apart the fingers are. The Settings page with a choice for palms and the pen button is step 4 (#5671).
+
+**Tested.** On the host, with sanitizers: `scripts/test-touch-hid.cpp` (the real parser and driver with made-up reports: all fingers, palms, the pen, double clicks), `scripts/test-touch-gestures.cpp` (two fingers, every finger, palms, a pen that comes near) and the new `scripts/test-touchpad-pinch.cpp` (the real touchpad code). Each fails on copies of the code with one part broken. All changed files compile with the cross compiler; the engine's new call was checked by the Rust compiler against the built Servo. In R5 in QEMU, build 10121, all parts of `scripts/touch-guest.sh` pass: two fingers scroll StyledEdit 160 of 200 pixels, a pinch gives 2.20 around the point between the fingers, two fingers in the same view scroll 77 of 100, a view that asks for every finger gets each of them, and the parts for one finger, the administrator prompt and 125 % as before. In the first run only the second finger moved: QEMU sends a place without its slot, and `scripts/qemu-multiscreen.py` now names the finger first. **Not tested:** QEMU cannot play palms or a pen on a screen, and no real touch screen, touchpad or pen was tried.
+
+## 2026-12-25 - BeShare: an R5 version, with its files in your own folder
+
+**Problem.** HaikuPorts' BeShare package has an install script that makes links in `/boot/home`. In R5 that folder belongs to the system, and every person lives in `/boot/home/users/<name>`. The owner chose R5 versions for apps like this, and BeShare is the first.
+
+**What changed.** `distro/ports/beshare` builds the package `beshare-3.04.r5.1-1` from Jeremy Friesner's source (by sha256), one patch and a few files of our own. It takes the place of HaikuPorts' 3.04-3. The program already looked for its folders in the home of the person who runs it, so the install script is gone.
+
+The window is R5's: `BChromeMenuBar` and `BChromeView` bars that are glass with a GPU, `BColumnListView` for the files, `BSummaryListView` for the people, `BSplitView` between the parts, a status line, and `BSettingsWindow` for all settings. It follows the theme; the colour window and `/color` are gone. About says "Enhanced for R5 Operating System" and names the people who made BeShare. For that `BAboutPanel` has a new call, `SetVersionNote()` (`docs/LIBR5.md`). Santa's Gift Bag, the old list library, is no longer in it. An older settings file still works. Only the places of the dividers and custom colours are not taken over.
+
+**Bugs fixed on the way.** The last five were found in QEMU, the others by reading the source.
+
+- A file name from the other side could be a path, so a file could land outside the downloads folder. Such a name is refused now. Sizes and offsets from the other side are checked too.
+- Long server names, ban texts and translated texts could overrun fixed buffers.
+- A file that could not be read stopped all uploads after it. It is skipped now.
+- Removing a transfer that was already gone could crash the program.
+- Settings are written beside the old file and then put in its place, so a full disk no longer leaves half a file.
+- The status is remembered. Before, it was read at the start but never saved.
+- `/onlogin` and `/onidle` keep the capitals of the command.
+- Auto-away used 32 bits for its time and went wrong from 36 minutes on.
+- The server list was asked for with HTTP lines that a strict server refuses.
+- Halt and Restart in the transfers menu looked only at the last selected transfer.
+- The window comes back on the screen when that has become smaller.
+- Sharing a screenshot used the picture after it was freed.
+- Enter in the search field, and the Search button after a change, started the search twice.
+- When the connection went away during the scan of the shared folder, the chat said that the folder was not there. The report of a scan that was stopped is now ignored. That report could also end the next scan halfway.
+- A new person kept a server in the Server field that the server list had just removed. The first server that is left takes its place, until the person chooses one.
+- The File Size column was too narrow for "9999 bytes". File Size and Modification Time now start as wide as their longest text.
+- A download that could not connect had no time limit, because only uploads were checked. After 60 seconds it now stops with "Couldn't connect", and it can be started again or cleared. Starting it again uses the session that the other person has now. A download that waits for a call back from someone behind a firewall still has no limit, because that person may have a queue.
+- "There are 1 transfers in progress" is now right for one.
+
+**Licences.** MUSCLE in BeShare is BSD-3-Clause and zlib has its own licence; HaikuPorts' package names neither. The R5 package has both texts. Report: `docs/LICENSING.md`, "BeShare".
+
+**Tested.** Used in QEMU with a local server: two people, sharing 85 files, search, four downloads, chat, the settings pages, About, and the themes R5 light and Modern dark. That run found the last five bugs of the list. A second run on build 10121, with the package linked to that build's own libr5ui, showed the fixes: the first server that is left is filled in, the sizes fit, a connection that cannot be made ends after a minute, and no wrong message about the shared folder when the server goes away. The waiting download went on by itself after both had connected again. Private chat works and a changed setting is still there after a restart. The words "Couldn't connect" on the row were put right after that run and have not been seen. The package is not published and not in the image.
+
+## 2026-12-25 - A driver for the motion sensor of AMD convertibles (#5818)
+
+**Why.** To turn the picture by itself, R5 has to know how the screen is held. On convertibles with an AMD processor that sensor is behind the AMD Sensor Fusion Hub (PCI `1022:15e4`), for which R5 had no driver.
+
+**What changed.**
+
+- `amd_sfh` publishes the accelerometer as `/dev/sensor/accelerometer/<n>`, with the interface of air/OS (`accelerometer.h`, MIT). It is written clean room: from `docs/specs/AMD-SFH-SPEC.md`, without a look at Linux's GPL driver (`docs/LICENSING.md`).
+- The sensor only runs while a program has it open. At the start of the computer the driver reads one register and waits for nothing.
+- The hub writes into memory by itself. That page is never freed while the hub may still use it, and the hub is stopped at the last close, before a sleep and at a shutdown.
+- `r5accel` in the Terminal shows the values and which edge of the screen is down; `r5accel --watch` keeps going.
+- The driver is found when the input server looks for input devices: that search covers PCI devices of this class too.
+- The person whose desktop is shown can open the accelerometer (`kR5DeviceModes` in devfs), like a joystick. Other accounts cannot.
+
+**Limits.** Nothing uses the sensor yet: the picture does not turn. One accelerometer cannot say that the computer is folded. Whether 1 g is 9,807 or 10,000 in the numbers of the hub is not known; the driver takes 9,807, and `r5accel` shows the raw numbers. The older protocol of the hub (V1) has never been tested and is off, unless a driver setting turns it on. Chromebooks and the HP ProBook x360 435 G7 are not supported. `docs/design/TOUCH.md`, 4.4, has the details.
+
+**Tested.** `scripts/test-amd-sfh.sh` on the host: the commands and answers, starting and stopping with a hub that is played (no answer, an old answer, a signal, a hub that is gone), the values, and all positions of the facts. The changed files compile with the cross compiler. In QEMU, which has no such sensor, build 10121 starts as before and `r5accel` says that the computer has no accelerometer that R5 knows. Not run on a computer with this sensor.
+
+## 2026-12-25 - Scale: open windows follow the new size of the text
+
+**Problem.** On a screen above 1920x1080, a change between 100 % and a larger scale also changes the default font size. Settings pages that were opened before the change kept their old sizes until Settings was opened again. So did an open Info window and an open progress window in Tracker. A font size chosen on Fonts did the same. [#5977](https://github.com/r5-operating-system/r5os/issues/5977).
+
+**What changed.**
+
+- Settings makes such a page again: at once when it is shown, else the next time it is shown. The tab, "More", the chosen row and what Revert puts back stay. While the page is in use it waits: somebody types, holds the mouse button, has a menu or another window of Settings open, or the page is busy (a search, a sign-in, a test sound, joining a network, pairing a device). A page also gets sharp pictures for a new scale this way.
+- The Fonts page follows as it stands, because the font changes while its own size field is clicked.
+- Tracker: the Info window places its first tab and header again and makes Permissions and Attributes again. The progress window gets the width and height the new font needs. The icon in an open Find window is sharp again after a change of the scale.
+- For other pages: a second base class, `SettingsRemadePage` (`distro/settings/ModuleAPI.md`). `WiFiView::IsJoining()` and `BluetoothView::IsPairing()` are new.
+
+**Limits.** A list that is filled later (networks, devices) or that has columns (Keyboard shortcuts, Repositories) starts without its chosen row, and folded rows are as on a page that was just opened. The Info window keeps its size, so with a larger font the lower lines may need a larger window. An item that a program put in the Deskbar tray itself keeps its size until the program adds it again: the Deskbar has only a copy of it. No program of R5 does that. A program that works out its sizes once does so again when it is started again.
+
+**Tested.** In QEMU at 2560x1440 the scale went from 100 to 150, 125 and 175 % with Settings and a Tracker Info window open: the pages, Fonts and the Info window follow, and Revert on Theme brings back the theme from before. Two faults came out and are fixed: a gap under Scale on Display in a large window, and remains of round corners in R5 Modern after a box had grown. Not run: Connections with a half-typed address, a progress window and a Find window during a change, and a real screen.
+
+## 2026-12-25 - Appsolutely: an app's page says what it requires, and installing asks less
+
+**Why.** The window "Package changes" came up for most installs and for every update. The owner wants to see it as little as possible: say beforehand which packages an app requires, and install them.
+
+**Cause of the many windows.** `PackageManager::ConfirmChanges()` left only one solver package out of the list of "other changes". With an update that was the installed one, so the new version counted as another change, and the window came for every update. Update all runs one job per app, so it came once for each.
+
+**What changed.**
+
+- The app's page has a card "This app requires the following packages", with names and sizes. With more than fifteen there is "Show all". The line under Install says "Requires 13 packages, 18 MB". A category's list has "+13 packages" under the size, and that column is 110 wide instead of 80.
+- These packages are installed without a question, and so are newer versions of packages that are there already. An older version, or one from another source, is marked on the card.
+- There is a question only when another package goes away, also when others require the app that is being uninstalled. It is a `BAlert` with the names. Update all asks once for all apps.
+- `InstallPlanner` (new) works this out on a low priority thread, with the solver of the Package Kit and the repository files on the disk. `ResultWindow` is no longer in Appsolutely. The package daemon keeps it, and the window for real conflicts and the administrator prompt stay.
+
+**Measured.** On the build computer, with the list of HaikuPorts of today and the packages of the R5 image as installed: 9814 packages, one plan 0.2 ms in the middle and 10.6 ms at most. 9687 could be solved, 4624 of them require other packages. None removed another package or went back to an older version. In R5 in QEMU, reading the packages and building the pool took about 350 ms together (21 Dec 2026).
+
+**Limits.** Sizes come from the depot server; when one is not known, only the number is shown. "Install other version…" does not show what that version requires. The question is translated with the rest of Appsolutely later.
+
+**Tested.** In QEMU on build 10121: Koder names 3 packages and C-Dogs SDL 16, with "Show all 16"; Chex Quest was installed with 17 packages and Koder with 3, with only the administrator prompt; uninstalling `fluidsynth2` names the three apps that need it; "Update all" ran 30 updates without a question or an error. That last run first failed on updates that an earlier one had already brought along; those are skipped now. Without a network the store opens as usual. Build 10121 also showed the first page wrong for a few seconds: a narrow page while loading, the Get button over the text, and half a hint in the search field. That is fixed. The card was seen in R5 and R5 Modern, light and dark. Not run: a real computer.
+
+## 2026-12-25 - Tools: the Linux recording of the sleeps gets a start of its own
+
+**Problem.** The first full recording on an AMD laptop stopped in the third sleep of the `sleep` step: the laptop did not come back. The recording also had gaps: the lists of events ended halfway, one register file was empty, and two sleeps seemed not to reach the deepest state.
+
+**Cause.**
+
+- The event lists: `grep` stops at the first byte that is not text, and the trace has such bytes.
+- The empty file: `mask-capture.py` puts a new file in the place of each text file, and took a file that was still empty for text. `zstd` went on writing to the old one.
+- The two sleeps: mmiotrace of Linux 7.3.6 puts old page table entries back when it stops. After that the PMC driver's counters came from other memory. Whether those sleeps reached the deepest state is not known.
+- The laptop that did not come back: not known. The same fault of mmiotrace is a possible cause.
+- The check of the firmware's list of device states was never on. The script looked for it in the module `acpi`; it is in `acpi_x86`.
+
+**What changed** (`scripts/hw-trace/capture-laptop.sh`, `mask-capture.py`). The four mistakes are fixed. The `sleep` and `long` steps no longer run in a start in which `fold` or `gpu` used mmiotrace; the script says what to type for the second start. It saves right before each sleep, before the countdown. The keyboard test is left out where the kernel does not let the keyboard wake the computer.
+
+**Limits.** Each laptop now needs two starts instead of one.
+
+**Tested.** On a PC with stand-ins for the tracer, `zstd` and the sleep: a trace with bytes that are not text is saved whole, a save right after the reader's start keeps the file, each sleep is saved once before it starts, and the steps are refused after the tracer. The new version has not run on a laptop yet.
+
+## 2026-12-25 - Tools: the Linux recording also wakes the laptop with the touchpad
+
+**Problem.** The Power page has a choice for waking with the mouse or touchpad, which does not reach the kernel yet ([#5991](https://github.com/r5-operating-system/r5os/issues/5991)). The recording of what Linux does (`scripts/hw-trace/capture-laptop.sh`) had sleeps that end with the clock, the lid, the power button, a key and the charger, and none that ends with the touchpad.
+
+**What changed.** After the keyboard test the script turns on waking for every I2C touchpad and touch screen, sleeps, asks the person to stroke the touchpad, and puts the old settings back. It saves the setting before and after, and which interrupt woke the computer. Without such a device it writes a note and goes on. A person is needed for about 2 minutes more (`docs/design/SLEEP-LINUX-CAPTURE.md`).
+
+**Limits.** A mouse on USB and a touchpad on PS/2 are not tested. On a laptop whose touch screen uses I2C and whose touchpad does not, only the touch screen can end this sleep, although the script asks for the touchpad.
+
+**Tested.** `bash -n`, and saving and restoring the settings with stand-in files. Not run on a laptop yet.
+
+## 2026-12-25 - Apps: which HaikuPorts apps use the old folders, and how they get an R5 version (list and design)
+
+**Problem.** People live in `/boot/home/users/<name>`, but some HaikuPorts apps still use `/boot/home`, or put a person's files in root's folder with an install script. BeShare is the case that was seen in R5.
+
+**What changed.** Only a document: `docs/design/APPS-R5-VERSIONS.md`. It has the list of apps with what goes wrong, the licence and the smallest fix, the design for R5's own versions, the alternative of running scripts for each account, and the four apps to do first.
+
+**Correction.** An inventory quoted in the changelog of week 50 estimated "0 to 5 packages" without searching HaikuPorts. There are far more: 101 of the 286 unpacked packages contain `/boot/home`. Part of those are harmless.
+
+**Limits.** All recipes and patches were searched, but only 286 of 4478 packages were unpacked. What goes wrong is read from code; none of the apps was started in R5 for this. R5's online package repository, which these versions need, does not exist yet.
+
+**Tested.** Nothing was built or run.
+
+## 2026-12-25 - Touch screen: a finger scrolls, and press and hold opens the menu
+
+**Why.** A finger was a mouse with the button held down. A tap was a click, but moving over a list selected or dragged, and there was no way to the menu of the secondary button. Steps 1 and 2 of `docs/design/TOUCH.md` (#5812).
+
+**What a finger does now.** A tap clicks and two taps are a double click. Sliding scrolls, and a flick glides on until it stops or is touched. A finger held for half a second gets a larger circle, and the menu opens when it is lifted; moved after that, it drags. On a tab or an edge of a window, a scroll bar or a slider it drags at once. The mouse arrow goes away at the first touch and comes back with the mouse or the touchpad. Programs do not have to change.
+
+**How.** A new filter in input_server, `filters/touch`, holds a press back until it is clear what the finger does. It asks app_server what is under the finger. A view that wants a drag at once has the new flag `B_TOUCH_DRAGS`; Haiku's own controls have it, and so do the R5 programs and pages where something is drawn or dragged. A page follows the finger exactly through the new fields `be:wheel_pixel_delta_x` and `_y`, which `BScrollBar` reads. The gestures are after air/OS and Renku Mobile (MIT, `THIRD_PARTY_NOTICES.md`). The distances are in millimetres when the glass says how large it is.
+
+**The right screen.** A finger on the built-in panel lands on the built-in panel, also when another monitor is the main screen, and does nothing while the panel is off. A touch screen on USB belongs to the screen of its size, or else to the main one. It works with a different scale for each screen.
+
+**Faults repaired on the way.**
+
+- The touch screen driver (`TabletProtocolHandler`) gave a tap click count 0, sent the press before the move, and wrote past an array with more than five tip switches in one report. The first seven writes past it did no harm, so this probably does not explain #2576.
+- app_server told a window the place of the last move for a press, not that of the press itself (fix from RenkuOS).
+- A report that came in while nobody waited for it was lost. When that was "lifted", the button stayed down. Touch screens, pens and the I2C touchpad keep them now. The mouse and keyboard handlers wait in the same way and were left alone; a mouse says in each report which buttons are down.
+- `virtio_input` read a touch screen as nothing at all. It is a touch screen now, so all of this can be tested in QEMU.
+- A page that hands the wheel to its scroll bar scrolled twice for each step (a missing `break` in `BScrollBar`). Settings pages, the strip of cards and Game controllers did their own wheel; they use the scroll bar now. One step on the Game controllers page is 60 units, as on the other pages, and no longer 40.
+- A touch screen is no longer in the list on the Mouse page.
+
+**Limits.** One finger. The other fingers, pinch, palms and the pen button are step 3 (#5813), the Settings page is step 4 (#5671). A program that knows only whole wheel steps, such as WebPositive, scrolls in steps. Text is selected with press and hold, then moving; there are no handles yet.
+
+**Tested.** On the host, with sanitizers: `scripts/test-touch-hid.cpp` (the real parser and driver with made-up reports: five fingers in one, eight in two, a pen in between, more reports than are kept, a palm) and `scripts/test-touch-gestures.cpp` (every gesture against a clock, the messages of a touch, the choice of the screen). The driver test fails on a copy of the driver without the bounds, without the kept reports and with a second finger taking over. All changed files compile with the cross compiler, without warnings. In QEMU `scripts/touch-guest.sh` passes: tap, double tap, slide, flick, hold and drag, moving a window by its tab, press and hold with its menu, the Deskbar menu, a mouse after a finger, and the same at 125 %. The tap on Yes in the administrator prompt failed once in that run, because the script on the host read half a line (fixed); run alone it works. The first run showed the circle in the wrong colour: its pixels were not multiplied by their alpha. Not run: a real touch screen.
+
+## 2026-12-25 - Scale: four more pictures are sharp
+
+**Problem.** Above 100 % a few pictures were still enlarged ([#5960](https://github.com/r5-operating-system/r5os/issues/5960)): the cards of Patience, the icons of Settings pages in the search of the Deskbar menu, the picture of a game controller, and the icons in the window that ends the programs at shutdown.
+
+**What changed.** They are drawn with the pixels of the screen. How each one works is in `docs/design/SCALING.md`, "The last pictures". The index of Settings pages has a new number, the scale its icons were made for, so it is written again after a change of scale. The registrar links `libr5icons.so` for the shutdown window. At 100 % the pictures are made as before.
+
+**Limits.** Web pages in WebPositive are still enlarged. They are drawn inside the WebKit package, which R5 takes ready made. The pictures of the cards are 240 pixels wide, so a very large card is still enlarged.
+
+**Tested.** In QEMU at 2560x1440 and 150 %: the cards of Patience are sharp and a click lands on the right card, the icons in the Deskbar menu's search are sharp, and so is the icon in the shutdown window while its colour changes. **Not seen:** a change of scale with Patience open, and the example of Game controllers.
+
+## 2026-12-25 - Power: the choices under Wake work ([#5991](https://github.com/r5-operating-system/r5os/issues/5991), off by default like sleep itself)
+
+**Problem.** The Power page has three check boxes under Wake: the lid, the keyboard, and the mouse or touchpad. The power service saved them, and the kernel never heard of them. The lid and a PS/2 keyboard always woke the computer from S0ix, and a mouse never did.
+
+**What changed.**
+
+- The power service gives the three choices with every sleep, in a new parameter of the private call `_kern_r5_sleep()`. The power button, the sleep button and the clock always wake the computer.
+- S0ix: the kernel ignores what a source that is off reports. A key that is pressed then is not typed after the wake either. A mouse, touchpad or pointing stick on PS/2 now reports itself.
+- S3: the lid, the keyboard and the mouse are prepared for the wake only when they may do it, and are told not to otherwise. A PS/2 keyboard or mouse was never prepared before.
+- The page shows a check box only when the computer has that source and R5 can turn it off. `BPowerRoster::WakeSources()` says which (`docs/LIBR5.md`). So on a computer without any, the Wake box has only the kind of sleep and the password.
+- In the driver interface of ACPI, `enable_wake_devices()` has one more parameter, and `get_wake_sources()` is new at the end.
+
+**Limits.** USB, and touchpads and touch screens on I2C, do not wake the computer yet: the first needs the wake signals of PCI, and there is no driver support for a sleep of the second. From S3, some firmware lets the keyboard wake the computer without telling the system; R5 cannot turn that off and shows no line for it.
+
+**Tested.** The host test (`scripts/test-sleep-order.sh`) passes, with new tests for what may wake the computer, which devices the IDs stand for, and what the power service gives the kernel. The changed files of the kernel, the ACPI and PS/2 bus managers, the lid driver, the power service, the Power Kit and the Power page compile for AMD64. In QEMU with `s3 true`: the power menu has Sleep, the computer sleeps and wakes in about a second, every device wakes without an error and the screen is locked; the Wake box has the password choice and no lines for the keyboard and mouse. On a computer that cannot sleep, the menu has no Sleep. **Not run:** the keyboard and mouse choices with `s0ix test`, and a real computer.
+
+## 2026-12-25 - Appsolutely: a back button on an app's page
+
+**Problem.** An app's page had no visible way back; only Escape went back. From a card under "More like this", Escape skipped the app in between and went to the page before both. Found by the owner on a laptop.
+
+**What changed.**
+
+- The app page has the back button of the category page, at the same place. It names where it goes: Discover, Categories, the category, Search, Installed, Updates, or the app before this one. It stays in sight when the page scrolls. Escape does the same.
+- The store remembers every app opened from another app's page, with its tab, its large screenshot and how far it was scrolled. An app that is gone meanwhile is skipped.
+- **Fix:** the category page, Search, Installed, Updates and the Versions of an app went back to the top, without the chosen row, whenever a package changed. Opening an app from HaikuPorts was enough, because its reviews change it. Those lists now keep the chosen row and their place. A new search, filter or sort order still starts at the top.
+- An app that is opened from a list starts at About. The last app shown used to open at the tab it was left at.
+
+**Tested.** In QEMU, in R5 light and R5 Modern dark: from a category, scrolled down, to an app, from there to an app under "More like this", and back twice with Escape. Each page was where it was left, with the row still chosen in the list. Installing from the page works. **Not tested:** the arrow after a change of theme with the page open, and hardware.
+
+## 2026-12-25 - Labels are round again in every theme
+
+**Problem.** Under the R5 and Classic looks the labels in Appsolutely were square: "Made for R5", "Editor's pick", the tags on the cards, the count on Updates and the small dots. My mistake of 21 Dec 2026: the rule that controls are square there was used for labels too, as it was for the tabs, which were put back the same day. The owner saw it on a laptop.
+
+**What changed.** Tags, count badges and dots are round in every theme. That is in the shared code of libr5ui (`BActionCard`, `BChoiceCard`, `BToolButton`), so it counts for every program with these cards, and in Appsolutely's own labels. Buttons, fields, cards and pictures still follow the theme. The rule is in `docs/LIBR5.md`, "Following the controls".
+
+**Tested.** Not seen on a screen yet. Under R5 Modern the labels were already drawn this way.
+
+## 2026-12-25 - Scale: a smaller recommended step
+
+**Why.** Display marked 175 % as "(recommended)" on a 14 inch screen of 1920x1080. The owner tried it and found it far too large: 125 % is more than enough.
+
+**What changed.** The recommended step is the one nearest to 123 logical pixels per inch, and no longer to 96. It is still one rule for all screens. 1920x1080 on 13.3, 14 or 15.6 inch gets 125 %, on 17.3 and 24 inch 100 %. 27 inch gets 100 % with 2560x1440 and 125 % with 3840x2160. The table is in `docs/design/SCALING.md`, "The recommended step".
+
+It is only the mark in the menu. Everyone still starts at 100 %, and a chosen scale does not change.
+
+**Tested.** `scripts/test-r5-scale.cpp` on the host, with fifteen monitors. In QEMU (lead, 25 Dec 2026) it was built and Display opens; the mark itself was not checked there, because the screens of QEMU have another size.
+
+## 2026-12-25 - Scale: the desktop is behind the administrator prompt again
+
+**Problem.** With the desktop at 150 % the administrator prompt had a black background instead of the dimmed desktop. The syslog said "Login: administrator prompt: no picture of the screen (Invalid Argument)". The lead session found it in QEMU.
+
+**Cause.** Sign in reads the desktop in strips, in the units of its own hidden desktop, which is at 100 %. `AppServer::R5ReadShownScreen()` took them as units of the person's desktop. 1920x1200 at 150 % has only 800 rows of units, so the strips below that were on no screen and the read failed.
+
+**What changed.** The place that is asked for goes through the pixels: from the reader's units to its pixels, and from there to the main screen that is shown. It works for any two scales, both ways.
+
+**The same mistake without scaling.** Sign in's hidden desktop can also have another resolution than the person's, or another main screen. Then the read failed too, or gave only a part of the desktop. Now the picture is always the whole main screen. By reading the code; it was not seen.
+
+**Searched.** `AS_READ_BITMAP` from Sign in's hidden desktop is the only way to this read, and the prompt is its only user in R5. The cover, the question, the lock screen and Sign in's background take their size from the desktop they are on. The pointer guard sends no place. The fade is app_server's own.
+
+**Tested.** `scripts/test-r5-scale.cpp` on the host: the strips of four screen sizes, at every step from 100 to 300 %, are together exactly the shown screen, also when it is right of another one. The changed files pass a syntax check with the cross compiler. Seen in QEMU with commit 95d67848f0a (lead, 25 Dec 2026), with two screens at 150 and 125 %, the main one on the left and on the right, and at 100 %. `scripts/qemu-admin-prompt.py` has a step at 125 % now and fails when the prompt has no picture; that script did not run.
+
+## 2026-12-25 - Scale: the wallpaper is sharp on every screen
+
+**Problem.** With two screens at different scales, the wallpaper on the second one was a little soft. On a screen whose size the scale does not divide, such as 2560x1440 at 150 %, it was soft on every screen, the main one too.
+
+**Cause.** Two things. Tracker has one desktop window over all screens, and it is drawn in the pixels of the main screen; the compositor resampled that picture for the other screen. And Tracker gives the place of the picture in whole units: 2560x1440 at 150 % is 1707 by 960 units, so the picture became half a pixel too wide, and with Fill one unit too high.
+
+**What changed.**
+
+- app_server draws the wallpaper of a screen with another scale from the original picture, in the pixels of that screen.
+- On every scaled screen it works out Fill, Fit, Stretch and Span in pixels. A picture made for the screen is shown 1:1. The installer's background does the same.
+- The desktop window is on the main screen's own grid. With a scaled screen left of or above the main one it could be a pixel off, with the icons.
+- Icons, drag and drop and replicants work as before, and so do Center and Tile. At 100 % on every screen nothing changes.
+
+The options that were compared are in `docs/design/SCALING.md`, "The wallpaper on the other screens".
+
+**Mistake.** The first version only solved the resampling. It was sharp at 1920x1080 and soft at 2560x1440 at 150 % (QEMU, by the lead session). The QEMU test could not see that either: the guest may not read the test screen's picture, `hey` sends `_RRC` without its specifiers so the pattern was never set, and the run ended with exit 0. It has a root job now, sends the picture with `let ... do load`, checks each step and ends with 1 when one had no effect.
+
+**Limits.** The rest of a window that hangs over two scales is still resampled. The wallpaper of another screen is drawn on the CPU, once for each change; how long that takes was not measured. Two screens with the same scale can need one more buffer, the size of the second screen.
+
+**Tested.** `scripts/test-r5-scale.cpp` on the host: a picture with the pixels of the screen is placed 1:1 for 2560x1440, 1920x1200, 1366x768, 3840x2160 and 2880x1800 at every step from 100 to 300 %. The changed files pass a syntax check with the cross compiler. In QEMU with commit 5798c1be8e2 (lead, 25 Dec 2026) `scripts/scaling-wallpaper-check.py` found every pixel right on a second screen of 1920x1080 and of 2560x1440, at 100, 150 and 125 % and back. Span was compared by eye with the picture on the Wallpaper page.
+
+## 2026-12-25 - Documents: how a program deals with a larger desktop (phase 5 of scaling)
+
+**What changed.** The R5Book says what a program counts in units and what in pixels, and that it should not multiply its sizes by the scale. The page on Vulkan gave the size of the view as the size in pixels, which is only right at 100 %; it now says to take `currentExtent`. `docs/LOOK.md` says how a decorator and a control look count their lengths. `docs/design/SCALING.md` has the list of checks that are still open.
+
+**Tested.** Documents only. Each line was compared with the code. The checks at every scale and with two screens were not done yet.
+
+## 2026-12-25 - Display: the page fits in the smallest Settings window
+
+**Problem.** In the smallest Settings window (910 by 560) the Display page was a little wider than its room. The right edge of the boxes and the end of "Every screen follows the same workspace." were cut off beside the scroll bar (QEMU, by the lead session).
+
+**Cause.** That line in the Workspaces box could not wrap, so the box was never narrower than the whole line. Worked out from the font, the two boxes needed 676 and there was room for 659.
+
+**What changed.** The line wraps, like the hint under Scale on the same page. In a wider window the Workspaces box is narrower than before for the same reason.
+
+**Also seen in QEMU** (25 Dec 2026, by the lead session): in an open Tracker window the folder icon in the list was sharp after a change from 100 to 200 %. The size of the folder icon in the menu bar, which was fixed on the same day, was not looked at on its own.
+
+**Tested.** A syntax check with the cross compiler, and the widths worked out from the font. Seen in QEMU by the lead: the page fits.
+
+## 2026-12-25 - Settings, Display: choose a screen without the lock
+
+**Problem.** Found by the lead session in QEMU with two screens. While the page was locked, a click on the second screen asked for an administrator, so a standard account could not reach the scale of that screen, which is a personal choice. With the lock open, Revert became active after a click on another screen, although nothing had changed.
+
+**Cause.** The window grayed the whole picture of the screens. And `BScreenArrangement` reported every click as a move of zero units; Display then wrote the places to the radeon_hd settings again and called the page changed. main did the same.
+
+**What changed.** A screen can be chosen while the lock is closed. A screen that is dragged then goes back, and the administrator prompt opens. A click that moves less than 3 units is no drag, in every program with a `BScreenArrangement`. When a resolution was chosen but not applied and another screen is clicked, Revert goes off again.
+
+**Tested.** A syntax check with the cross compiler. Not built or started yet.
+
+## 2026-12-25 - Settings: Scale can differ for each screen (phase 4 of scaling)
+
+**Problem.** With more than one screen, Scale was the same for all of them. A small sharp screen beside a large one was then either too small or too large.
+
+**What changed** (`docs/design/SCALING.md`, "Phase 4 as built").
+
+- Scale on Display is the scale of the selected screen, with the steps that screen has room for. Each tile shows its own. Revert puts back every screen, Defaults forgets the choice of every screen.
+- A window has the scale of the screen with most of it. While it is dragged it keeps its scale, and it changes when the button is released. It then gets `B_SCREEN_CHANGED`.
+- The part of a window that hangs over a screen with another scale is resized by the compositor, with the shadow, glass and corners of that screen.
+- The pointer comes in on the next screen at the height where a window would, and has its own size on each screen.
+- The places of the screens stay stored in pixels. The first design had them in units, but the file belongs to the computer and the scale to the person.
+- When another screen became the main one, Revert put back the mode of the wrong screen, because the screen numbers had changed. It follows the monitor now.
+- The recommended scale by itself (V8) is prepared as one switch, `kR5ScaleUseRecommended`, and is off.
+
+**Mistake found by the test.** The first version of `r5_scale_edge_offset()` lined up both the tops and the bottoms of two screens. When the higher screen in pixels is the lower one in units, the order of the two turns around: a screen moved down would have jumped up, and its place was not the same after a change to pixels. Only the tops line up then.
+
+**Limits.** The wallpaper on a screen with another scale than the main one is resampled (solved on the same day, see "the wallpaper is sharp on every screen"). A `BDirectWindow` uses its own memory on every screen as soon as one is scaled.
+
+**Tested.** `scripts/test-r5-scale.cpp` on the host with ASan and UBSan: the second screen at every place around the first, and the pointer over the edge and back, for all 49 pairs of steps. The changed files, and the files of app_server that include the changed headers, pass a syntax check with the cross compiler. The shaders were compiled. Seen in QEMU with two screens by the lead (24 and 25 Dec 2026): a window over the edge, menus, dragging, another main screen, Revert, Defaults, the lock screen, log out and a restart. Not tried: snap and the shadow at the edge between two scales, app_server restarting while scaled, and two real screens.
+
+## 2026-12-25 - Power: Sleep in the Deskbar menu, a reason when it is refused, and the password after sleep (off by default)
+
+**Problem.** Sleep by itself (round 5) had no place in the Deskbar menu. Only the syslog said why the computer stayed awake. After a wake the desktop was open to whoever was there. A copy stopped counting when its owner locked the screen. After a wake that failed, only the command `r5sleep --allow` turned sleep on again.
+
+**What changed** (the owner's choices of 25 Dec 2026).
+
+- The Deskbar menu has "Sleep" under Restart when the computer can sleep. Everyone may use it.
+- When the computer stays awake although it should have slept, a notification says why, in the person's language. After a time without use it waits until somebody uses the computer again, so a night of refusals gives one notification.
+- "Require password after sleep" on the Power page, on by default. The lock screen comes before the sleep.
+- A program that keeps the computer awake now counts behind the lock and for people who are not on screen. A program that keeps the display on still counts only for the person on screen.
+- After a wake that failed the Power page says so, with "Turn on again" behind the lock, and each person gets a notification after signing in.
+- `BPowerRoster::WakeFailed()`, and two new changes for `StartWatching()` (`docs/LIBR5.md`).
+- **Fix:** a program that watched the power service heard nothing any more after that service was started again.
+- **Fix, also without sleep:** a tooltip of the Deskbar menu panel could appear after the panel had closed, and stayed until the mouse moved, also through a sleep. The mouse had rested on the button when its pop-up menu opened. The panel handles no messages while that menu is open, so the request for the tip was carried out after the choice. The panel now shows no tip while it closes, or when the pointer is no longer on that button, and a click takes away a tip that is there.
+- The tooltip of the power button in the Deskbar menu panel is "Power" (before: "Shut down…"), because the button opens a menu.
+- Clearer texts on the Power page, chosen by the owner: the three profiles, the check boxes for the keyboard, the mouse and the external display, the kind of sleep ("Sleep type: S3 (suspend to RAM)"), and the line for a processor whose speed R5 cannot change.
+- "Stay awake when an external display is connected" (before: "Keep working with an external display") is hidden on a computer without a lid, like "When the lid is closed".
+
+**Choosing it.** As in round 5: `automatic true` in the settings file of the sleep. Without it only the line and the notification after a failed wake can appear.
+
+**Limits.** When a device stops the sleep at the last moment, the screen is already locked. When Login does not lock within 2 seconds, the computer sleeps without the lock and locks after the wake. `r5sleep` locks, too.
+
+**Tested.** The host test (`scripts/test-sleep-order.sh`) passes with the address, undefined and thread sanitizers, with new tests for when the notification comes and for the kernel's reasons. The changed files of the power service, the Power Kit, the Power page and Deskbar compile for AMD64. In QEMU (lead, 25 Dec 2026, commit 86d1ab892d1): Sleep in the menu, the lock before the sleep, the notification for a refusal, one notification after a failed wake, the click to the Power page, and "Turn on again" work. That run also found some faults: "Sleep is off: the last wake failed." was cut short, the notifications had Deskbar's icon and a fixed time of 5 seconds, the tooltip above, and the external display check box without a lid. The notifications now have the battery and stay for the time chosen in Notifications. Seen working in QEMU with commit 9d4332f1aea (lead, 25 Dec 2026): the new texts, the "Power" tooltip, the battery icon, no tooltip left after Sleep, and the whole line about the failed wake. That run found one new fault: with the shorter texts the Performance box had lost its bottom line. The explanation of the profile got room for two lines of 17 pixels, while a `BTextView` makes them 18 high, so the content of the box was 2 pixels too high and covered the line. The room is now measured with the text view itself, for all three explanations in the language in use. Seen working in QEMU with commit 6d1d1d39980, in English at font size 12, with one and with two lines. Not run: the other two profiles (the processor of QEMU has no speed to change) and a real computer. What to click is in `docs/POWER.md`, "What to click in QEMU".
+
+## 2026-12-25 - Power: sleep after a time without use, with the lid and the power button (round 5, off by default)
+
+**Problem.** R5 could only sleep when an administrator started `r5sleep`. The Power page has settings for the time, the lid and the power button, and the power service saved them without using them for a sleep.
+
+**What changed.**
+
+- The power service puts the computer to sleep after the time on the Power page, when the lid closes, and with the power button or a sleep button. What it decides is in one file without system calls (`sleep_decision.h`), so the host test can play a whole day.
+- Sound that plays, a copy in Tracker and the installation of software keep the computer awake, and so does every program that asks for it with `BPowerHold`. The lid and the buttons work anyway.
+- Sound counts a second or two after it starts, and until a minute after it stops. (In the first version, in build b52, a sound of 8 seconds never counted and the minute did not exist: the thread that looks lived only as long as the mixer ran, and first waited 10 seconds.)
+- Somebody who touches the computer in the 5 seconds before a sleep stops it, unless the sleep was asked for.
+- A computer that wakes with its lid closed, for example in a bag, sleeps again after 30 seconds.
+- **Fix, also without sleep:** the first time that the lid closed after a start did nothing. The ACPI lid driver said "closed" until the first message of the firmware. It now asks at the start.
+- **Fix, also without sleep:** the lid was closed on an external display, that display was pulled out, and the built-in display stayed on under the closed lid. The lid now does what the Power page says at that moment. When a display is connected again, the picture comes back.
+- **Fix:** the power service read its settings before it knew whether the computer can sleep, so the defaults for a computer that can were never used.
+
+**Choosing it.** The line `automatic true` in the settings file of the sleep, next to `s3 true` or `s0ix true`, and a restart. Without it nothing changes except the two lid fixes.
+
+**Limits.** The choices under Wake on the Power page do not reach the kernel yet. Why a sleep was refused is only in the syslog. The Deskbar has no Sleep item.
+
+**Tested.** The host test (`scripts/test-sleep-order.sh`) passes with the address, undefined and thread sanitizers: the time, holds, the plug, the lid with and without an external display, a display that is pulled out and connected again, a lid that closes while a sleep is prepared, a wake in a bag, a refusal, and a change of mind. Every changed file compiles for AMD64. It also has the sound of the test in QEMU, with the real times of the mixer. **In QEMU** (25 Dec 2026, by the lead session, build b53 with #5989 and #5992, S3 and S0ix): all four boots of `scripts/sleep-auto-guest.sh` pass. The computer went to sleep by itself 305 and 306 seconds after the hold of an 8 second sound ended, sound and a program with a hold kept it awake, the power button put it to sleep, and without `automatic true` nothing happened. Nine runs of `scripts/sleep-root.sh` on the same build pass too. **Not tried:** a real lid, a file copy or an installation that holds a sleep back, and any real computer.
+
+## 2026-12-25 - Power: a program that starts or ends no longer keeps the computer awake
+
+**Problem.** One sleep of the test with build b52 (S0ix, four processors, round 10 of 10) stopped at "programs" after 20 seconds. Two threads still ran, a shell and a `cat` it had just started. Both waited for a semaphore, in a way that nothing ends. As soon as the programs ran again, both went on.
+
+**Cause, from reading the code.** The kernel tells the registrar about every program that starts or ends, and shares a lock with it for that. The registrar had been stopped while it held that lock. The sleep knows that case and lets the registrar go on for a moment, but only looked at it when all other programs stood still. Here a program itself waited for the lock, so that moment never came. This has been there since the first round of sleep.
+
+**Not proven.** The log has only the numbers of the semaphores. Of all the places in the kernel where a shell or `cat` can wait like this, two fit: this lock, and the end of another thread. That the shell waited for the end of a child is likely, but the log has no line about that child, and the reason is not known.
+
+**What changed.**
+
+- When a thread still runs after five passes (about 50 ms), the sleep looks whether the registrar has the lock, and lets it go on.
+- "still runs" names the semaphore, its team and who took it last. When a thread waits for the end of another one, that one gets a line too. A last line says whether the lock of the messages is taken.
+
+**Tested.** The changed file compiles. **Tested in QEMU** (25 Dec 2026, build b53 with #5989, #5990 and #5992, by the lead session): nine runs of the sleep test pass, four with S3 and five with S0ix, with one and four processors, on BIOS and UEFI. In none of them a thread kept running. In one S3 run the registrar had the lock and was let go, and that sleep went on; the log does not say whether it was the old case or the new one. The fault came once in about twenty runs before, so this does not prove that it is gone. **Not tested:** a computer. The host tests do not run this file.
+
+## 2026-12-25 - HD Audio: a reset no longer leaves the sound card silent in QEMU
+
+**Problem.** In one run of the sleep test (S3, four processors, build with #5987) the sound card did not answer after any wake: "hda: codec 0: 11 settings after the sleep: Operation timed out", seven times, until the end of the session.
+
+**What the code shows.** The driver reset the controller without clearing the report of an answer that was not handled yet. QEMU 10.2.1 counts the answers until that report is cleared (`rirb_count` in `hw/audio/intel-hda.c`). A reset clears the report but not the count, so the controller waits for ever for something that cannot come, and reads no command any more. S3 and the next resets do not change that. This fits the log: the first command of every wake got no answer.
+
+**Not known:** why a report was still open at the first sleep of that run. The driver did not log a command without an answer, so the log does not show it.
+
+**What changed.**
+
+- Before every reset the driver stops both rings and then clears their reports (`r5_hda_commands.h`), as Linux does.
+- An answer that comes after its time limit is thrown away before the next command. It would have counted as the answer to that one.
+- A command without an answer gives a line in the syslog with the state of both rings, at most four after each reset. It shows whether the controller stands still or its interrupt did not come.
+- The line "the sound runs again after the sleep" now always comes after the wake. A buffer that was ready while the driver was stopping the sound wrote it too early, and the sleep test then missed it (twice in the runs of build b52). The streams had started again after those wakes.
+- `fs_unmount()` says which volume is still in use, whether it is about its root folder, and how many references there are.
+- The sleep test tries an unmount again for 10 seconds. In one run the outer archive was busy right after the inner one was unmounted. A call of `fs_stat_dev()` holds the root folder of a volume until its file system answers, and Tracker makes that call for every volume when one is unmounted. The log does not show who it was. A reference that a sleep leaves behind would stay, and still fails the test.
+
+**Tested.** The changed files compile. `scripts/test-sleep-order.sh` has a played controller with the count of QEMU: without the change it is silent after a reset, with it it answers. **Tested in QEMU** (25 Dec 2026, build b53 with #5989, #5990 and #5992, by the lead session): nine runs of the sleep test pass, four with S3 and five with S0ix, with one and four processors, on BIOS and UEFI. No command to the sound card stayed without an answer, and no volume was busy. The fault came in one of seven S3 runs before, so this does not prove that it is gone. **Not tested:** a computer.
+
+## 2026-12-25 - ext2, ext3 and ext4: long symlinks work, and a damaged disk no longer stops the computer
+
+**Problem.** A review of the ext2 code found faults that are older than the changes below. All of it is Haiku code.
+
+- A symlink with a target of 60 characters or more stopped the system in a panic, on a healthy disk. Its target needs a file cache, and that needs a node the kernel knows already.
+- The same panic came when making a file, folder or symlink failed late, for example on a full disk.
+- A new file could get the extended attributes and access list of a removed file. Only the first part of its place on the disk was written.
+- A damaged list of blocks (extents) could cause a panic, reading behind a block, or a loop that never ended. Damaged block numbers did the same when a file was read or removed.
+- A symlink of exactly 60 characters was read as if its target was in the node.
+
+The tests for these showed more:
+
+- A file that starts with a hole and has more than seven pieces: its first piece read as zeros.
+- The first new file in an unused group could make the count of unused nodes wrap around. The count of free ones went down even when marking the node had failed. The end of a new node bitmap was not filled in.
+- Removing something from a group that the disk calls unused was a panic.
+- A hole of 2^32 blocks had length 0 in the file map, which then never got past it.
+- When a file could not be published, its memory was lost. `create()` kept a reference to the file after a late error.
+
+An independent review of this change found more, also from before it:
+
+- Looking for a name did not lock the folder. Another program could find a file that was just being made. Then making it failed with "Invalid argument" on a healthy disk, or the name stayed known after a failure and could later open another file.
+- With checksums for block groups (`uninit_bg`), using one file while another was removed could give "Bad data" on a healthy disk.
+- A file with one bad piece could not be read just before that piece either.
+- Opening a folder whose first block cannot be found gave no error, and reading it used a random block number.
+- Removing a file left its block of extended attributes in use, or did not lower the count when files share one.
+
+A second review found these:
+
+- A thread that had looked up a file could still have its number after the file was removed. When a new file got that number, the thread could open it half made. Making the file then failed, and the thread kept a file that is not on the disk and could write over it.
+- The checksums of the block groups were only checked with `uninit_bg`, and not with `metadata_csum`, which `mke2fs` turns on for ext4 today.
+- Looking for a file that was just being removed could give "Device/File/Resource busy".
+- Giving the volume a name while something was written could stop both for good.
+
+A test in QEMU found one more. The driver wrote only the bytes of a file, and what the disk held before stayed behind them in the last block. After a symlink of 60 characters or more, `e2fsck` said "Symlink is invalid" and wanted to remove it. `e2fsck` does not mind it for an ordinary file, but there the old data of another file could be read on another system. The host tests missed it, because `mke2fs` had made all free blocks zero. A comment in them even said that the kernel clears that part, which was wrong.
+
+A third review looked at the way a new file is published, and found these:
+
+- A thread with the number of a removed file could open the new file before it had a file cache, and reading it was then a panic. When the cache could not be made, that stayed so.
+- In the same way it could look for ".." in a new folder that was still empty. The entry cache then kept that there is none, and paths through that folder failed.
+- When the bitmap of a damaged volume says that the number of a file is free, a new file got it and overwrote the old one. This is older than the change.
+- Opening a folder with `O_NOCACHE` was a panic, on a healthy disk. This is older as well.
+
+A review after that found three more:
+
+- The driver could take the target of a short symlink for block numbers and damage the volume, when a program tried to cut the link itself. This is older. [#5988](https://github.com/r5-operating-system/r5os/pull/5988) refuses that for every file system; the driver now refuses it too.
+- When making a file failed while somebody still had its number, the next file got the number after it. The first one then no longer counted as never used, but the disk could still have old contents there. Later the driver could refuse to make files on that healthy volume. The node is cleared on the disk now.
+- A group can be marked as having no used nodes while its count of unused nodes is 0. Linux then ignores the count. The driver did not, and could refuse to make a file there.
+
+**What changed.** `Inode`, `ExtentStream`, `BlockAllocator` and a new copy of `InodeAllocator.cpp` in `distro/rest/.../ext2/`, and `kernel_interface.cpp` in `distro/kernel/`. A new node is published first, and marked as removed when its transaction is aborted. The first write of a new node clears all of it. The header, depth and checksum of every block of extents are checked before its entries are used, and block numbers before they are read or freed. What is wrong gives "Bad data". Lookup and reading a folder lock it for reading, and only lookup fills the entry cache. The checksum of a block group is checked when it comes from the disk. A new node is published before anything of it is written. When its transaction is aborted, whoever still has it cannot change the disk with it, and its number is not used again until it is closed. The node is locked before it is published, until the transaction is over, and opening it waits for that. The target of a long symlink is written and read through the block cache, as folders are, so a symlink has no file cache any more. A target that does not fit in one block is "File name too long", as on Linux. A number whose node still has links is refused: folders in that group get no new files until `e2fsck` has repaired the volume. A new name for the volume takes the journal before the lock of the volume. `docs/KERNEL.md` describes the rules.
+
+**Tested.** On the host with AddressSanitizer and UBSan: all 732 cases of the group `ext2` pass, and all 186 checks of the group `bfs`. Of the first 97 new cases, 94 fail with the drivers from before this change; the other three are an index that leads outside the volume, which was caught already. 24 parts of the change were taken back one at a time. For 23 of them a case fails; the other is the check of the end of a range that is freed, where a second check catches the same damage. `free-far` first tested nothing, because its volume was mounted read-only; the test now reports that.
+
+For what the review found there are 15 more cases, and three tests with several threads (`r5lookup`, `r5names`, `r5group` in `scripts/quality/ext2-sync.cpp`). One thread makes a file, folder or symlink, which succeeds or is made to fail at a chosen call, while others look for it, list the folder and read it. The entry cache is a copy in the test, because fs_shell has none. The tests with threads fail with the change as it was before the review, and so do 12 of the 15 cases; the other three open a folder with a bad first block, where reading it gave an error before. Eight parts of the locking and the checksum were taken back one at a time, and each time a test fails.
+
+For the second review: `r5number` and `r5label` in the same file, and the case `group-checksum`. They run on volumes with and without `metadata_csum`, and with descriptors of 32 and 64 bytes. All cases also run on two more volumes made by `mke2fs`: one with blocks of 2 KB and everything `mke2fs` turns on by itself, `orphan_file` included, and one with `metadata_csum` and descriptors of 32 bytes. Seven parts of this were taken back one at a time, and each time a test fails.
+
+The changed files compile with the cross compiler.
+
+For the last block: the free blocks of the test volumes hold a pattern now, and after every case the end of the last block of every file and long symlink is read from the disk. The case `last-block` writes small, longer and large files, and whole pages as the page writer does. Without the fix, the cases `symlinks` and `last-block` fail on all eight volumes, with the same words of `e2fsck` as in QEMU. The fix has two parts, for pages and for writes without the file cache. Without either of them a case fails.
+
+For the last review: links on all eight volumes, one with a target that is the number of a block in use, are cut, written and resized, through the VFS and directly in the driver. Every call has to fail, the block has to stay in use and the links have to stay whole. `r5never` makes a file fail on a table that was never cleared while somebody has its number. A new case has a group with the mark and the count 0. The checks in `ext2_open()`, `Inode::Create()` and `Inode::Resize()`, the clearing and the mark were taken back, and each time a test fails. The check in `Resize()` only shows without the one in `ext2_open()`. `write()` already failed before this, because a symlink has no file cache.
+
+For the third review: `r5number` also lets the other thread go on right after the vnode is published, reads the new file, and looks for ".." in a new folder. There are four new cases in the group `ext2`. Nine parts of this were taken back one at a time, and each time a test fails. Without the wait and the check for a file cache, the test program stops at the same place as the kernel would.
+
+**Tested in QEMU** (25 Dec 2026, by the lead session), before the fix of the last block: all 75 checks of `scripts/ext2-rename-guest.sh` pass on ext4 with blocks of 4, 2 and 1 KB and on ext3, but `e2fsck` was not clean afterwards. A volume of 24 MB was filled until it refused more files, folders and symlinks: nothing was half made, and `e2fsck` was clean. After all fixes, with the symlink checks of the VFS: the same 75 checks pass and `e2fsck` is clean on all four volumes and on the full one. A link of 1023 characters is followed; 1024 and 4023 give "File name too long". **Not tested:** a real disk, and attributes that are read while the file is being made.
+
+**Not changed.** Linux can ask for more than 32 extra bytes in a node (`s_want_extra_isize`); the driver only knows 32. The panics of the journal, when the disk refuses the log, are still there. A damaged file that points to a bitmap, a table of nodes, the descriptors or the log is not refused, because only the limits of the volume are checked. The driver writes no revoke records in the log, so after a power failure the replay can put an old block, now also that of a long symlink, over a newer file ([#5872](https://github.com/r5-operating-system/r5os/issues/5872)). It does not use `orphan_file`: an empty one is left alone, and a volume that Linux did not unmount cleanly can only be mounted read-only.
+
+## 2026-12-25 - Nobody can change a symlink by writing to it
+
+**Problem.** The VFS did not stop a program that tried to cut or write a symlink itself, and the permissions of a link do not protect it. All of it is Haiku code. A review of the ext2 fixes found it.
+
+- **ext2, ext3 and ext4** keep a target of up to 59 characters in the node, where a file has its block numbers. The driver could take the text for block numbers and damage the volume. The driver itself is repaired in [#5971](https://github.com/r5-operating-system/r5os/pull/5971).
+- **BFS** could lose or change the target of a long link. A short one is in the inode as well, but its text can never be a valid block run, so the link and the volume stayed whole.
+- `ramfs` could make the target shorter. NTFS refused all of this already. FAT and exFAT have no symlinks in R5.
+
+**What changed.** The VFS refuses `O_TRUNC`, `write()`, `writev()` and a new size for a symlink with "Invalid argument", for every file system. `mmap()` refuses a shared mapping of a symlink that is open for writing. `preallocate()` refused it already. The VFS of fs_shell does the same. BFS checks `O_TRUNC` itself too, in `bfs_open()` and `Inode::Create()`, and `Inode::SetFileSize()` refuses a link that has its target in the inode. The attributes of a link can still be written and cut.
+
+**Tested.** New in the group `bfs` of `scripts/quality/host-tests.py`: links with targets of 5, 135, 136, 137, 143, 144 and 1000 characters. Each is opened with `O_TRUNC`, written and given a new size, through the VFS and directly in BFS. Every call has to fail, the target has to stay the same, and `checkfs` has to find nothing. An attribute of the link is written and cut. Without all of the checks for `O_TRUNC` five of the seven links fail: the calls succeed, and the target of the two long ones is gone. The three checks in BFS were also taken back one at a time, and each time a link fails. All 163 checks of the group `bfs` and all 410 cases of the group `ext2` pass. The checks for `write()` and a new size in the VFS are not proven by this, because BFS refuses those itself. The kernel's `vfs.cpp` and `vm.cpp` and all of BFS compile with the cross compiler. In QEMU (25 Dec 2026, by the lead session) a program in R5 tried `O_TRUNC`, `write()`, `writev()`, `ftruncate()` and a shared `mmap()` on symlinks with targets of 3 to 1000 characters, nine lengths, on BFS and on ext4. Every call was refused and every target stayed whole. On BFS the link still took an attribute. The tests for writing, cutting and attributes on NTFS, FAT, ext4 and BFS passed too, and 48 more rounds on BFS in three guests. **Not tested:** ramfs. The tests for ext2 are in #5971.
+
+## 2026-12-25 - Power: suspend to idle (S0ix), the first part (round 3, off by default)
+
+**Problem.** Newer laptops have no S3. They sleep while they stay on (S0ix, "Modern Standby"): everything rests, and the firmware is told so. R5 could not do that.
+
+**What changed.**
+
+- The generic path (`r5_s2idle.cpp`), based on air/OS's `arch_s2idle.cpp`. The programs, disks and devices stop as for S3. Then every processor rests in its deepest idle state without a timer, until something wakes it. This uses the idle loop, `x86_acpi_cstates`, `x86_cstates` and the scheduler that were there.
+- The firmware calls of Intel and Microsoft (`_DSM` of the LPS0 device), in the order that Linux 7.3 used on a computer with an Intel processor.
+- The power button, the sleep button, opening the lid, a key on a PS/2 keyboard and the clock wake the computer. Anything else, such as a message about the battery, lets it sleep on.
+- After every wake the syslog says how long it rested, what woke it, and how often something else came by.
+- **Fix for S3:** preparing the lid and the buttons for the wake turned off their events for as long as the computer runs, when the firmware has a method for them. After the first sleep a lid or button could then have been silent. Found by reading ACPICA; it does not show in QEMU.
+
+**Choosing it.** The line `s0ix true` in the settings file of the sleep, next to `s3 true`. Without it nothing changes. The firmware has to offer S0ix, and the processor has to be from Intel.
+
+**Limits.** The AMD part, the low power states of PCI devices and disks, and the counters that show whether the deepest state was reached are not built. A USB keyboard does not wake the computer yet. `system_time()` goes on during S0ix, unlike in S3. A computer whose graphics card or another device cannot sleep still stays awake and says why.
+
+**Tested.** The changed files compile. `scripts/test-sleep-order.sh` tests which state is chosen, the order of the firmware calls against the Linux recording, and the line in the syslog. The made-up firmware device for QEMU was built with `iasl` and tried in `acpiexec`. In QEMU (25 Dec 2026, `STAB_SLEEP_SETTINGS="s0ix test"`): 1 processor, 4 processors, and 4 processors with UEFI, 17 sleeps each. The power button, a key and the clock woke the computer; a mouse movement and a new PCI device did not. The firmware got its calls in the right order every time, and disks, network, USB and sound worked after each wake. S3 with 1 and 4 processors and with UEFI passed too. Two faults showed up once. With S0ix and 4 processors a mounted archive could not be unmounted at the end; two more runs did not show it. In an extra S3 run the sound card did not answer after any wake; that code was in R5 before this change. The cause of both is not known yet. **Not tested:** a real computer, a lid, and whether a processor reaches its deepest state.
+
+## 2026-12-24 - Tools: the Linux stick records what sleep needs on real computers
+
+- **Problem:** S0ix, its AMD and Intel parts and the graphics chip need a Linux reference before they are written (`docs/HARDWARE-BRINGUP.md`). The recordings of 14 Dec have no registers of the graphics chip and the power controller, not the firmware methods that run, and for the AMD laptop no kernel log after the first "suspend entry".
+- **What changed:** `scripts/hw-trace/capture-laptop.sh`, with the other tools of [#5470](https://github.com/r5-operating-system/r5os/pull/5470), which was not merged. New: a step that loads the graphics driver and the power controller's driver under mmiotrace and records start, display off and on, S0ix, S3 where there is one, and S0ix with a monitor, one file per phase; probes on every firmware method, `_DSM` call, ACPI port, SMN register, PCI write and MSR write during a sleep; sleeps woken by a key, with the charger out and in, without the deepest idle state, and of ten minutes on the battery; idle state counters, the whole PCI configuration space, GPIO, clocks and battery before and after each sleep. The list and the reason for each line: `docs/design/SLEEP-LINUX-CAPTURE.md`.
+- **Folding, for `docs/design/TOUCH.md`:** the same start now records what a convertible does when it is folded: the tablet switch, the lid, the keyboard, the touchpad, the touch screen, what the firmware of HP says, and the sensors, in ten named positions; then the registers of the sensor hub from its start through one fold. The steps for a person come first, each with a line that says what to do and a countdown. About 35 minutes on the AMD laptop, 21 of them with a person; not timed yet.
+- **Privacy:** the serial number in the PCI configuration space, often made from a network address, is not written. Lines about the CS35L41 amplifier are dropped before the first save (clean room). Of the keys pressed while folding only the letter A, which the step asks for, keeps its number.
+- **Tested:** `bash -n`; the recording and the countdown with pipes instead of input devices; the PCI part of `laptop-tools.py` on made-up data. The function names and arguments of the probes were compared with the source of Linux 7.3.6, and the kernel options with the configuration of Arch. In QEMU (25 Dec 2026) a stick image with these scripts starts Linux 7.3.6, and `laptop.sh only inventory` runs to the end and saves its files on the stick. Every probe was set, for the AMD laptop and, with a changed `/proc/cpuinfo`, for the Intel one. No other step has run, and none on a computer.
+
+## 2026-12-25 - Symlinks with a very long target give an error
+
+**Problem.** A path in R5 has at most 1023 characters. Linux allows a symlink of 4095, so a healthy disk can hold one that does not fit. To follow it, the VFS reads the target into a buffer of 1024 bytes. BFS, ext2 and most others then return the length of the whole target, and the VFS did not end the string: it went on reading behind the buffer. XFS returns the length it copied, and there the path was cut off, which can be the name of another file. All of it is Haiku code. A review of the ext2 fixes found it.
+
+`readlink()` on an open symlink, as `BSymLink::ReadLink()` does, did not limit the size to the buffer of the kernel. With a larger buffer in the program, a long target was written behind it.
+
+An independent review of the first version found more. NTFS could say that it had read a target when it had not, so an old path was followed. NTFS and UFS2 end a target that they cut, and UFS2 does not return a length, so the VFS could still follow a part of a path. The program that loads libraries (`runtime_loader`) used the length of the whole target in a buffer of 1024 bytes, so a library that is a symlink with a longer target made it write behind that buffer. `BEntry` had the same fault, and so had `ls`, `cp` and the FUSE program of fs_shell.
+
+**What changed.** `read_link_target()` in the VFS reads the target for both places that follow a symlink. One of 1024 characters or more is `B_NAME_TOO_LONG`, also when the file system ended the string. For that every file system has to return the length: UFS2 does now, and it also reads a target that is not in the node. The driver of NTFS returns the errors of its own functions, and no longer `errno`, which they do not always set. `runtime_loader`, `BEntry` and fs_shell refuse a target that does not fit. `_user_read_link()` limits the size with and without a path. What `readlink()` returns has not changed: the whole length, also when less was copied. That can mislead a program, see [#5981](https://github.com/r5-operating-system/r5os/issues/5981). On a FUSE file system a long target can still lead to another file ([#5985](https://github.com/r5-operating-system/r5os/issues/5985)).
+
+**Tested.** The new case `link-long` of the group `ext2` in `scripts/quality/host-tests.py` runs the fs_shell code with targets of 1023, 1024 and 4023 characters. Without the fix AddressSanitizer reports a read behind the buffer. `ntfs_links.py` does the same on NTFS, with symlinks as Interix makes them, and also with `ls` and `cp` and with a file that only seems to be a link. The rule of the VFS, the error of NTFS, `ls` and `cp` were taken back one at a time, and each time it fails. All 410 cases of the group `ext2` and all 156 checks of the group `bfs` pass. The changed files for R5 compile with the cross compiler. In QEMU (25 Dec 2026, one image together with #5971) R5 starts and Tracker works. On an ext4 volume `cat` follows a link of 1023 characters. Links of 1024 and 4023 characters give "File name too long", also when the shell runs one. **Not tested:** NTFS in QEMU, a library that is a link with a long target, the error of `BEntry`, the changes in UFS2 and `_user_read_link()`, and the FUSE program of fs_shell, which has not been compiled either.
+
+## 2026-12-25 - Power: sleep with a mounted network share or archive (round 2, off by default)
+
+**Problem.** The computer stayed awake while a network share or an archive was mounted ([#5939](https://github.com/r5-operating-system/r5os/issues/5939)). Their file system is a program. When it stopped together with the others, a program that read from it could not be stopped.
+
+**What changed.** The programs of these file systems stop last, when nobody waits for an answer from them. The newest stops first, because an archive can be on a network share. `userlandfs` registers each of them with `r5_register_sleep_file_server()`. The network share connection needed no change: `smbfs` already connects again when the server ended the session, and gives an error when it cannot.
+
+The computer now also stays awake when the virtual memory is on a USB disk, and says so. Until now that was not checked ([#5941](https://github.com/r5-operating-system/r5os/issues/5941)): when such a disk did not come back, the programs whose memory was there stopped. Sleep with R5 itself on a USB disk is still open in that ticket.
+
+**Limits.** Sleep is still off by default. When a server on the network does not answer within 20 seconds, the computer stays awake and names the program.
+
+When programs do not stop within 20 seconds, the syslog now names each thread that still runs, the command line of its program, and what it waits for.
+
+**Tested.** The changed files compile. The sleep test (`scripts/sleep-root.sh`) reads from an archive inside another archive during its ten rounds. **Lead's QEMU runs (builds b45 and b46, one and four processors, UEFI, and SeaBIOS with `acpi_nvs true`, ten rounds each):** the computer slept with both archives mounted, and they were read again after every wake. In one round of b45 with four processors the computer stayed awake, because "the thread dd (4715) did not stop" in 20 seconds. It is one of the programs that keep the disks busy. It did not come back in the 40 rounds of b46. The cause is not known; the new lines in the syslog are for that. Build b48 ran the same 40 rounds, and every program stopped in time. **Not tested:** those new lines, because nothing made them appear. A network share needs a server and was not tried.
+
+## 2026-12-25 - Power: sleep with Wi-Fi cards (round 2, off by default)
+
+**Problem.** Every Wi-Fi card kept the computer awake ([#5942](https://github.com/r5-operating-system/r5os/issues/5942)): after a sleep its firmware is gone and the network has to be joined again.
+
+**What changed.**
+
+- The sleep hook of the FreeBSD layer now does Wi-Fi cards on PCI, too. The interface goes down, and the hook waits until the stack has left the network and stopped the card. After the wake it goes up again, which loads the firmware. The network is then joined as after any lost connection.
+- `mt7922wifi` has a suspend and a resume method. It uses the memory of its rings again, so the wake allocates nothing for them.
+- The OpenBSD drivers (`iwm`, `iwx`, `wpi`) have no such methods and do not need them. What they did beside starting the card, turning off "PCI retry timeout", is in the layer.
+- A radio that was switched off during the sleep is not counted as a failed wake.
+- The interrupt handler of a network card is not called from the end of its suspend to the start of its resume, Wi-Fi or wired. Its line can be shared, and another device on it may wake while this card has no power, or its memory is still off. In `mt7922wifi` the handler is removed for the whole sleep and set up again last, as at its start, because a read before the registers belong to the driver does not return. Until now its glue code passes no interrupt on (the card is polled), so this fault could not happen yet.
+
+**Limits.** Sleep is still off by default. USB Wi-Fi and the USB network cards of this layer still keep the computer awake. The FreeBSD stack does not say why a card did not start, so for those drivers the syslog has a line and the wake does not count as failed.
+
+**Tested.** The changed files compile. In QEMU (build b48) the wired cards still sleep and wake, ten rounds on four computers. **Not tested:** any Wi-Fi card, with or without sleep. QEMU has none, so it needs a computer.
+
+## 2026-12-25 - Power: sleep with the built-in sound card (HD Audio, round 2, off by default)
+
+**Problem.** The HD Audio driver could not sleep, so nearly every computer stayed awake ([#5942](https://github.com/r5-operating-system/r5os/issues/5942)).
+
+**What changed.**
+
+- The driver sleeps and wakes. It keeps the last value of every setting that it sends to a codec, and sends them again after the wake, as Linux does. So the volume, the chosen outputs and the format are the same as before. Then it looks whether headphones were plugged in or out.
+- The program that plays waited for a buffer that would never come. It is let go after the wake, and its next call starts the sound again.
+- `driver.cpp` and `device.cpp` of the driver are now in `distro/media`.
+- **The media server goes on after the wake.** A sound card gives the media server its clock: how much it has played, and when. After a sleep HD Audio counts from 0 again, and nothing was played for a few seconds. The media server computed a time that jumped back and a speed of 0 or less, and its output thread stopped in the debugger. From then on the card repeated its last two buffers, and after the next sleep there was no sound at all. `TimeComputer` now sees a count that did not go on, or one that differs more than 100 ms from the clock, and goes on from the time that the programs already had. It works for every sound driver, because the drivers for ice1712, Echo, SoundBlaster Live and AC97 cards start from 0 again, too. `TimeComputer.cpp` and `TimeComputer.h` are now in `distro/media`.
+- **Sound within a moment after the wake.** It was silent for about as long as the programs had stood still: 2 seconds after a normal sleep, more than 18 after a device that was late. The mixer made every buffer of the time that was over, and the sound card takes them no faster than it plays them. Meanwhile the mixer kept its lock while it waited, so what the programs sent came even later. When it is more than 500 ms late, the mixer now goes on with the buffer whose time it is.
+- A program that plays through `BSoundPlayer` goes on where it was. Before, it hurried through what it had missed, so a song jumped ahead. `SoundPlayNode.cpp` is now in `distro/media`. MediaPlayer and games have code of their own for this and still jump ahead ([#5984](https://github.com/r5-operating-system/r5os/issues/5984)).
+
+**Mistakes found in the driver.**
+
+- Two threads could send commands to a codec at the same time and take each other's answers: the one that watches the headphone jack and the one that sets the volume. Now one at a time does.
+- After closing a card, its list still named codecs that were gone.
+
+**Limits.** Sleep is still off by default. A computer whose speakers have an amplifier of their own that is in use (`cs35l41`) stays awake: that driver has no sleep. Wi-Fi cards still keep a computer awake.
+
+**Tested.** The driver compiles without warnings. The list of settings is tested on a host (`scripts/test-sleep-order.sh`). **Lead's QEMU runs (build b44, one and four processors):** the card slept and woke without an error in each round, and got its 11 settings back. The test still failed in each round, on "no sound after the wake". That was a mistake in the test. It took for granted that the media server always plays, silence too. The lead read the card's registers: its stream stands still until a program plays something. The test now plays a sound, and listens to what QEMU writes to a file for the card: the sound has to go on after each wake, and one that starts after a sleep without any sound has to be heard. **Build b45, one and four processors,** ran that test. A sound that started after the wake was heard with four processors, and one that was playing went on after the first wake with one processor. Then the media server stopped as described above, in both runs in the second round. The test passed that round all the same: it took the two repeated buffers for a sound. It now fails when the sound only repeats, and when any program enters the debugger. With one processor the first sound took longer than the 10 s that the test waited; it now waits for the card to start. The clock has a host test (`scripts/sleep-host/time_computer_test.cpp`): a count that starts again, a gap, both, and 2000 random runs. The old code fails it with a speed down to -12 and a time that jumps back 14 s, the new code passes. **Build b46 (one and four processors, UEFI, and SeaBIOS with `acpi_nvs true`, ten rounds each):** the sound played after all ten wakes on all four, and no program entered the debugger. With one processor everything passed. On the other three one check failed: no sound for more than 18 seconds after the sleep that a late device stopped. That is the silence described above. A model of the mixer (`scripts/sleep-host/mixer_clock_test.cpp`) gives 22 seconds of silence after a stop of 22 seconds without the change, and less than half a second with it. **A mistake of mine:** a first change to `AudioMixer::LateNoticeReceived()` is taken back, because the sound card never sends the mixer that notice. **Build b48, the same four computers:** every sleep check passed, also the sound after the late device. The recordings with UEFI and SeaBIOS (over five minutes each) have one silence of half a second or more: 1.5 seconds, with UEFI. The other two recordings were not measured. One start in QEMU, after the power went away during sleep, stood still on the boot screen. It did not come back in 335 starts of the same disk, and the cause is not known (#5986). **Not tested:** nothing of this has run on a computer.
+
+## 2026-12-25 - BFS: a large attribute that cannot be written no longer stops the computer
+
+**Problem ([#5970](https://github.com/r5-operating-system/r5os/issues/5970)).** The kernel stopped with "vnode already exists" in a test that writes attributes in a loop, once, in round 48. The dump and the code show how:
+
+- The test writes a new attribute of 1 MB of zeros, and then data from an address that does not exist. That fails, so everything is undone: the attribute never existed, and its block is free again.
+- The page writer was already busy with 53 of the pages, and holds a reference to the vnode for each. So the vnode stayed. The next attribute got the same block. In BFS that is also the number of the vnode, and the kernel panics when a number is in use.
+
+The flags of the old inode in the dump (in use, "don't free space", not deleted) are only set where BFS undoes the creation of an inode.
+
+**A second fault, point 5 of [#5929](https://github.com/r5-operating-system/r5os/issues/5929).** The first attribute of a file locks the file and the new attribute until the transaction ends. When too much data waits for the disk, copying the attribute's data waits for the page writer, without a limit. The page writer can need one of these two locks, and then both wait forever, with the journal of the volume locked. The same goes for a rename that moves a small attribute to a file of its own, also through the file that the rename replaces. This fits an earlier test run that did not end, but there are no stacks of that run, so it is not certain.
+
+The two have different causes. Both show up when BFS copies data in the transaction that makes the attribute.
+
+**What changed.** The volume keeps a list of inodes that were undone and still have a vnode, and no new inode gets such a block. The block can be used again when the last reference is gone. The list of blocks of such an inode is emptied before anyone else can get them. While data is copied, a transaction lets go of the locks that writing pages needs. Found on the way: when the VFS refused a new inode, `Inode::Create()` freed it and still returned it as if all was well. It returns the error now.
+
+**After a review**, more was fixed:
+
+- Another program can open a new file just before its transaction fails. It could then write to it. The first write failed, but left the blocks in the inode, and the second write went to blocks that can belong to another file. Closing the file changed the disk as well. Such an inode now refuses writes, a new size and trimming, and closing it changes nothing.
+- A failed look for an attribute kept a lock of the file.
+- When the VFS cannot make a FIFO, it removes the vnode itself. BFS put it once more, for a folder even twice, which is a panic in a debug kernel.
+- A long symbolic link without memory for its file cache used a NULL pointer ([#5979](https://github.com/r5-operating-system/r5os/issues/5979)).
+- When a file could not be made, `bfs_create()` still put its name in the entry cache, with a number that was never set.
+
+**Not fixed here:** BFS does not take its number of used blocks back when a transaction is aborted, so the free space is wrong until the next mount ([#5983](https://github.com/r5-operating-system/r5os/issues/5983)). The bitmap is right.
+
+**Tested.** On the host with AddressSanitizer and UBSan, BFS runs in fs_shell with a stand-in for the page writer. Six new cases: the first attribute whose data or inode cannot be written, a long symbolic link that fails, a file that the VFS refuses, and the page writer at work during a first attribute and during a rename over another file. With the BFS of `main` all six fail: three with the same panic, one with a crash and two because the page writer cannot go on. Two more cases came after the review: a second user of a file whose transaction fails, and the link without memory. `checkfs` now runs after every case. All 155 checks of the group `bfs` pass now, and all 409 cases of the group `ext2`. With one part of the fix taken back at a time a case fails, with four exceptions. The tests cannot reach the check that keeps an undone inode from reading or writing its old block. The checks in `bfs_write_stat()` and when closing, and the second emptying of the inode, are a second line of defence: the refused writes already stop what they are for. The BFS files compile with the cross compiler.
+
+**Tested in QEMU** (25 Dec 2026, one image with other changes in it): `truncate_sync_test` writes, makes attributes twice and changes times on a fresh BFS volume, over and over. 70 rounds in each of two guests with four processors, and 30 rounds with 1 GB of memory and a disk of 15 MB/s. No panic, no hang and no error in 170 rounds; the panic came in round 48 before. `scripts/truncate-sync-guest.sh` passes on NTFS, FAT, ext4 and BFS. `checkfs` finds no block that is missing or used twice. It says that 600 blocks could be freed, which is the count of #5983. **Not tested:** a real disk, a debug kernel, and whether the write quota was really reached in the slow guest.
+
+## 2026-12-25 - Scale: Settings and Tracker's folder icon take the new size in an open window
+
+**Problem.** Three things kept the size from before in a window that was open while the scale changed between 100 % and 150 % (2560x1600, QEMU, by the lead session). The bottom row of Settings stayed too tall, so the Display page got a scroll bar. The folder icon at the right of Tracker's menu bar hung over the edge. Back at 100 % the screen on the Display page was drawn small, with its name cut off.
+
+**Cause.** Settings worked out the heights of the lock, Revert, Defaults and Search, and the room between them, once, when the window was made. Tracker gives the folder icon its size when it is made. The picture of the screens was placed when the new font arrived, before the view had its new size.
+
+**What changed.**
+
+- Settings sets those sizes again for a new font, and also the room between the cards on Home and the icons on the category pages. Its own fonts follow, so a page that is opened later has the new size too.
+- Tracker makes the folder icon again.
+- `BScreenArrangement` places its screens again when its size changed.
+
+**Limits.** A Settings page other than Display that was opened before the change keeps its heights until Settings is opened again. So does the icon in an open Find window of Tracker.
+
+**Tested in QEMU** (25 Dec 2026), from 200 to 100 % with Settings open on Display. Tracker's folder icon was not looked at again after this fix.
+
+## 2026-12-25 - Settings: the window fits the screen at a large Scale
+
+**Problem.** At 200 % on 1920x1200 the desktop is 960 by 600 units and Settings opened at 1030 by 610, so its right side and the row with the lock were off the screen (QEMU, by the lead session). An open window had the same after a change to 200 %.
+
+**What changed.** The window is no larger than the room beside the Deskbar, and no smaller than 910 by 560. An open window follows a change of the scale and gets its size back afterwards. Where 1030 by 610 fits nothing changes.
+
+**Limits.** At the smallest size the window can lie under the Deskbar, because there is no more room.
+
+**Tested in QEMU** (25 Dec 2026) at 200 % on 1920x1200, and back at 100 %.
+
+## 2026-12-24 - Scale: clicks in Aomi and text sizes after a change
+
+**Problem.** Two faults in the first image of phase 3 (2560x1600, QEMU, by the lead session). At 200 % a click in a web page landed in the wrong place. After 100 % to 200 % with windows open, menu bars and menu fields kept font 18, Tracker's column titles and count line kept their size, and the tray in the Deskbar got an empty strip under it.
+
+**Cause.** Servo takes the place from the event itself, in units of the view, not in pixels. The amounts of the wheel were wrong in the same way. On a screen above 1920x1080 the default font goes from 18 to 12 with the scale; nobody told the menus, and Tracker and the Deskbar kept sizes they had made from the font once. The Deskbar's largest tray item stayed 30 or more high, which made a second row.
+
+**What changed.**
+
+- Aomi gives Servo a copy of the event with the place and the wheel in pixels.
+- app_server changes the default fonts wherever the scale changes, also for another first screen or the GPU mode, and sends `B_MENU_INFO_UPDATED` as well as `B_FONTS_UPDATED`.
+- libbe: menu margins, menus with a system font and menus that were closed follow the fonts.
+- Tracker, its file panel and the Deskbar with its tray and the Twitcher make what they keep again. This also helps after a change on Appearance, Fonts.
+
+**Limits.** An open Info or progress window of Tracker keeps its sizes until it is opened again, and a tray item a program added keeps its size until that program adds it again. Other programs that compute sizes from the font once need a restart, as before. A mode change that stays at 100 % does not change the fonts of running programs, as before.
+
+**Tested in QEMU** (25 Dec 2026): menus, Tracker, the Deskbar and its tray from 100 to 150 % and back on 2560x1600, and clicks, a list and typing in Aomi at 200 %.
+
+## 2026-12-24 - Icons are sharp on a larger desktop (phase 3 of scaling)
+
+**Problem.** With Scale above 100 %, icons and the pebble were the pictures for 100 %, enlarged.
+
+**What changed** (`docs/design/SCALING.md`, "Phase 3 as built").
+
+- A bitmap can have a second picture with more pixels, the sharp picture. app_server draws it in the bitmap's place while the desktop is scaled. The bitmap keeps its size, so programs do not change. This differs from the first design, which made the bitmap itself larger; the document says why.
+- `BIconUtils::GetVectorIcon()` makes the sharp picture, so the icons of Haiku programs have it too. `libr5icons` and `BIcon` carry it along where they copy or change a bitmap.
+- When a program writes into the bitmap, its own pixels are shown. app_server compares all pixels with the copy it took, at every drawing above 100 %. At 100 % nothing is made or compared.
+- After a change of the scale Tracker, the Deskbar and its tray, Settings, Sign in, the lock screen, the administrator question, the installer and `BSettingsWindow` make their icons again. Other programs show resized icons until they make them again.
+- Aomi draws web pages with the pixels of the screen. Servo gets the scale together with the font size.
+- Six calls at the end of `<R5Icons.h>`: `r5_sharp_scale()`, `r5_bitmap_set_sharp()`, `r5_bitmap_sharp()`, `r5_bitmap_copy_sharp()`, `r5_bitmap_copy()` and `r5_bitmap_copy_changed()`. libbe has no new public call.
+
+**Limits.** Still enlarged: page icons in the Deskbar menu's search, web pages in WebPositive, the cards of Patience, the picture of a game controller, and the icons in the shutdown window (#5960). An icon of 32 takes 24 KB at 200 % instead of 4.
+
+**Tested in QEMU** (25 Dec 2026) on 2560x1600. At 100 % a desktop with Tracker, Settings and the Deskbar is the same per pixel as before, apart from dates and meters. At 200 % the icons there are sharp. **Not tested:** the installer at another scale, a restart of app_server while the desktop is scaled, and a real screen. Time and memory were not measured.
+
+## 2026-12-25 - Sign in: the background fills the main screen when that is the right one
+
+**Problem.** With two screens and the main screen on the right, the background of Sign in covered only the left part of the main screen (#5972). Older than the scale per screen.
+
+**Cause.** app_server keeps every desktop window at the top left of the whole desktop, so that Tracker can put a wallpaper on each screen. Sign in's window has that type too, but it kept the size of the main screen, so it began on the left screen.
+
+**What changed.** The window covers all screens, as Tracker's desktop and the installer's backdrop do. The background is on the main screen, the other screens keep the plain desktop colour, and it follows when screens come, go or move.
+
+**Also checked.** The covers of the lock screen and the administrator question are not desktop windows. app_server puts them where they ask, on the main screen, and the frame in `B_SCREEN_CHANGED` is already relative to the main screen. They need no change by reading the code.
+
+**Tested in QEMU** (25 Dec 2026): a main screen of 1920x1200 on the right and one of 2560x1440 on the left, after a restart, and the administrator question there; one screen of 2560x1600. **Not tested:** the main screen above or below the other one, Sign in after a log out, the lock screen, and real screens.
+
+## 2026-12-24 - Mail: a message that was only moved is no longer deleted on the server
+
+**Problem ([#5878](https://github.com/r5-operating-system/r5os/issues/5878)).** `mail_daemon` took every message whose file was gone for deleted, and moved it to the Trash on the server. A file is also gone when it was moved to another folder while `mail_daemon` did not run, or when it has a new name that `mail_daemon` was not told about yet. POP3 had the same fault, and a POP3 server removes a message for good.
+
+**Owner's choice (24 Dec 2026).** While the mail service is off, only a message in R5's Trash counts as deleted. Every other missing one is downloaded again. This replaces the choice of 9 December for that case. What happens while the service runs stays as it was.
+
+**What changed for IMAP**, by the cases of the issue:
+
+- **1, moved while the service was off.** For the stored messages without a file, the add-on looks in R5's Trash. Only a file there with the same UID, UIDVALIDITY, folder and account sends the message to the server's Trash. That it was deleted is written down at once, so emptying the Trash after that does not bring it back.
+- **2, the same number in another folder or account.** The folder's name was compared already. The account is now too, because two accounts can both have an Inbox with the same UIDVALIDITY. Files of an account that was removed and added again get the number of the new one.
+- **3, renamed at the wrong moment.** When one file was removed, the add-on looked at all files of the folder, and took one whose rename was still to come for removed as well. Now only the file that the node monitor names is looked at, by its name and its node. A program that saves a message as a new file no longer deletes it.
+- **4, put in the Trash and restored while the service was off.** The add-on keeps the UID that a message got in the server's Trash (`IMAP:trashed`). A restored message is found by it, also without a Message-ID. A move to the Trash that was not sent yet is called off when the message is restored.
+
+**Also changed:**
+
+- Moved to another disk while the service runs is a copy and a removal. When the message is found on another disk, the server keeps it.
+- A move to the server's Trash that failed is remembered as such, also after a restart.
+- A new message whose file is gone right after it came in only counts as deleted when a rule deleted it.
+- **POP3** deletes a message on the server only after it was seen in R5's Trash, and is gone from there and from every disk. When a disk or a file cannot be read, nothing is deleted.
+
+**Limits.** A message removed without the Trash, or whose Trash was emptied, while the service was off comes back. With POP3 also one that was removed without the Trash, or put in it and emptied between two checks, stays on the server; it is not downloaded again. A message moved to another folder while the service was off stays there as a file on this computer, and comes back in its old folder too. One in a folder that was put in the Trash comes back. A disk without attributes, such as FAT, does not show that a message was moved to it. When the server says no new UID and the message has no Message-ID, a restored message is sent again and its old copy stays in the server's Trash.
+
+**Not proven:** why the old copy of case 4 stayed in the server's Trash in QEMU on 23 December. The likely cause is a message without a Message-ID, which could not be found there.
+
+**Tested** on the host. `scripts/test-imap-deleted.cpp` runs the real `IMAPFolder.cpp` on a disk in memory, 62 checks named after the cases, and they fail when a fix is taken out. `scripts/test-pop3-deleted.cpp` has 10 checks. Both run on every pull request. The changed files pass the cross compiler's syntax check. **Tested in QEMU** (25 Dec 2026), IMAP against `scripts/imap-test-server.py` and POP3 against a small test server: the four cases, a move to another disk, a normal delete, move and restore, and an image with mail from the version before. After each step the server had the messages it should have. **Not tested:** a real mail server, and the same steps in Tracker instead of with `mv`, `trash` and `rm`.
+
+## 2026-12-25 - Power: sleep with USB hubs, Bluetooth, sound and other USB devices (round 2, off by default)
+
+**Problem.** A computer with a disk behind a USB hub, a Bluetooth radio, a camera, a USB sound card, a serial adapter or most USB network adapters stayed awake ([#5942](https://github.com/r5-operating-system/r5os/issues/5942)). Nearly every laptop has a camera and Bluetooth inside, on USB.
+
+**What changed.**
+
+- After a wake the xHCI driver sets up hubs again, and then the devices behind them, hub by hub. A disk behind a hub stays the same disk. Before this, only devices on a port of the computer itself came back.
+- Devices whose driver would have to set them up again are taken away and found again after the wake: Bluetooth, cameras, sound, serial ports and network adapters with the drivers `usb_ncm`, `usb_rndis`, `usb_davicom` and others. Linux does the same for a driver without a function for this. They no longer keep the computer awake. MIDI and ECM network adapters go on without that.
+- A USB device that is a disk and something else in one still keeps the computer awake when the other part has a driver that cannot sleep.
+
+**Mistakes found in the drivers, fixed for a sound card or adapter that is plugged in again, too.**
+
+- `usb_audio`: a second sound card of the same kind was taken for the first one. A card that came back got its streams and controls a second time, and lost its volume. A card that was pulled out while a program used it was never freed. With a gap in the list of cards, a card could not be opened.
+- `usb_davicom`: another adapter was taken for the one that was there when only the maker or only the product was the same.
+- Bluetooth (`h2generic`): a radio that was pulled out while nothing used it was never freed.
+
+**Limits.** Sleep is still off by default. USB network and Wi-Fi adapters with a FreeBSD driver still keep the computer awake. A program that has a serial port open has to open it again after the wake.
+
+**Tested.** The changed files compile without warnings, and the host test `scripts/test-sleep-order.sh` passes. The QEMU sleep test now has two hubs with a disk, a network card, a sound card and a serial port behind them. **Lead's QEMU runs (build b43, six runs of 10 sleeps):** one processor, UEFI, SeaBIOS with `acpi_nvs true`, and three times four processors. The disk behind the hub was written and read back after every wake, and the network card, the sound card and the serial port behind the hubs were back. **Not tested:** nothing of this has run on a computer. Bluetooth and cameras cannot be tested in QEMU. The sound card was there again, but nobody listened to it.
+
+## 2026-12-24 - Kernel: sleep and wake (S3), round 2, what the firmware can lose
+
+**Problem.** The review of round 1 compared S3 with Linux and found three steps missing ([#5940](https://github.com/r5-operating-system/r5os/issues/5940)). QEMU does not need them, some computers do. And no test had a sleep that is stopped halfway.
+
+**What changed.** Sleep stays off by default.
+
+- **ACPI NVS memory.** Both boot loaders note where it is. For firmware from before 2012 the kernel copies it before S3 and puts it back after it. The year is the rule of Linux. Its list of computers that are an exception is not taken over; `acpi_nvs true` or `acpi_nvs false` in the settings of the sleep is for those.
+- **PCI interrupt links** are set again after the wake (`_SRS`), from what was kept at the start.
+- **Power resources** of the lid and the buttons (`_PRW`) are on during the sleep. Resources that the firmware leaves off after a wake are switched on again.
+- **The order around `_WAK`** is that of Linux now: events off, wake devices disarmed, `_WAK`, power resources. Round 1 disarmed them after `_WAK`, and an event could be handled before it.
+- **Test.** A driver for the QEMU test only, `r5_sleep_test`, stops a sleep at four places.
+- **A network card that stopped receiving** (`ipro1000`, `intel22x`). In one of 40 sleeps the e1000e card of QEMU got its address after the wake and then received nothing until the next sleep. When a multicast address is added, the driver turns its interrupts off and on. The receive task turns on the interrupt of its own queue, without the lock, and could do so in between. An interrupt that came right then was never cleared, and the card does not send the next one while it is set. The driver now clears these bits before it turns the interrupts on. This is not a fault of the sleep: it can happen whenever a program joins a multicast group while packets come in, on a computer with more than one processor. After a wake several programs do that at the moment the first packets arrive. `multicast_ping_test` does it 200 times on each card, without a sleep.
+
+**Limits.** The AMD IOMMU driver still has no resume, and five-level page tables are still refused: the computer stays awake and says so.
+
+**Tested.** The changed files compile without a warning, the two boot loaders too. `scripts/test-sleep-order.sh` passes, with new tests for the list of ranges, the year of the firmware and the order of the power resources. **Lead's QEMU runs (build b41, 10 sleeps each):** one processor, four processors, UEFI, and SeaBIOS with `acpi_nvs true`. The disks, USB, the clock and the firmware memory were good in all of them, and 5 PCI interrupt links were set again. They found the network fault above, and a mistake in the test: it compared the counters of `r5_sleep_test` with fixed numbers, while the driver counts from the start. **The network fix, without a sleep** (`multicast_ping_test`, four processors, two runs on the old build b41): the e1000e card did not answer after any of the first 5 multicast changes, where the test stops, and answered again after one more change. On build b43 with the fix it did 200 changes on each card, and every one was answered, in all six runs. **Build b43** (with the USB part of round 2) then did the whole sleep test: one processor, UEFI, and SeaBIOS with `acpi_nvs true` once each, four processors three times, 10 sleeps each. Everything was good except the counters of part 4 in the first four runs. That was a second mistake in the test, two uses of the name `want`; with that fixed, all parts were good in the last two runs. The firmware's memory was copied and put back only in the UEFI run. The syslog of the SeaBIOS run has no line about it, which means that SeaBIOS reported no such memory. **Not tested:** `igb` and `intel22x` have the same fix and were only compiled. `main` has the same network code as b41, but an image of `main` was not tried. Nothing of this has run on a computer.
+
+## 2026-12-24 - Cards: the keyboard focus has its own thin ring
+
+**Problem.** On "Choose a disk" in the installer, a card that was only reached with the Tab key looked the same as the chosen card, while Next stayed gray ([#5810](https://github.com/r5-operating-system/r5os/issues/5810)). `BChoiceCard` drew one ring for both. A chosen card did not show that it had the focus at all.
+
+**What changed.** The owner chose a thin ring on the inside of the card. The border now only says whether the card is chosen. The ring is drawn by one routine in `libr5ui` (`r5ui_draw_card_focus()`), for the choice cards, the action cards, the card strip and the account cards, so it is the same in the installer, Recovery, Settings, Appsolutely and Sign in. It is square in R5 and Classic and round in R5 Modern. In dark mode the ring is lighter, because the default dark blue does not show on a dark card. While a card with a screenshot across its top has the focus, the screenshot is cut off inside the ring.
+
+**Limits.** A click gives a choice card the focus, as before, so the ring also shows after a click. The empty "Save log" button of #5810 still has no proven cause.
+
+**Tested in QEMU** (25 Dec 2026, one image with other changes in it), with Tab, the arrow keys and clicks: Settings > Theme in R5, in R5 Modern and in dark mode, Settings > Wallpaper, Settings > Home, and Appsolutely, where the screenshot stops inside the ring. **Not tested:** "Choose a disk" in the installer itself, which uses the same card as Theme, the account cards in Sign in, Recovery, and a computer.
+
+## 2026-12-24 - ext4: files in many pieces, with holes or with reserved blocks keep their data
+
+**Problem.** A second reader of the ext2 code found older faults that lose data. All of it is old Haiku code, and each was seen on the host first:
+
+- A file on ext4 in more than about 336 pieces (blocks of 1 KB) lost everything added after that at the next mount. The list of its blocks was changed in memory only. Adding to the file later stopped in the panic "sparse write attempt", the one of [#1053](https://github.com/r5-operating-system/r5os/issues/1053). Above 7,056 pieces, memory in front of an array was overwritten.
+- Removing a file did not free its blocks in the last block group, if they ended exactly where the group ends (blocks of 1 or 2 KB).
+- On a volume of more than 2^32 blocks (8 TB with blocks of 2 KB), new files were written over blocks at the wrong place.
+- Blocks that `fallocate` on Linux reserved were read with old data of other files in them. What R5 wrote there read as zeros on Linux.
+- An empty file with such reserved blocks did not free them when it was removed.
+- A write into a hole ended in a panic. With blocks smaller than a page, so did a write next to a hole: the file cache writes whole pages.
+
+**What changed.** `ExtentStream.cpp`, `BlockAllocator.cpp` and `Inode.cpp` in `distro/rest/.../ext2/`, and `kernel_interface.cpp` in `distro/kernel/`. Reserved blocks read as zeros. A write into a hole or into reserved blocks, or next to one in the same page, gives "Operation not supported" and changes nothing. Making that work is [#5886](https://github.com/r5-operating-system/r5os/issues/5886). Other faults that this change first repaired itself are fixed in `main` by #5937, with its code: holes at the end of a part of the list, reserved blocks behind the end of a file, a file cut in the middle of a block, the size after a failed change, and the block count above 2 TB.
+
+**Tested.** On the host with AddressSanitizer and UBSan, on top of #5937 and #5841: all 409 cases of the group `ext2` pass, and all 147 checks of the group `bfs`. Of the 24 cases that are new here, 18 fail without this change. With one fix taken back at a time a case fails, except for two small ones: the first block number in the list of a file that starts with a hole, and an answer about blocks that stops at the end of the file. The volume of more than 2^32 blocks was tried by hand before the merge with #5937 (8.2 TB, sparse): a file at its end reads back in Linux; with the old line its blocks are 2^32 too low. The changed files compile with the cross compiler. **Tested in QEMU** (25 Dec 2026, one image with both ext2 changes): `scripts/ext2-rename-guest.sh` on three volumes of 1 GB, ext4, ext3 and ext4 with blocks of 1 KB. All 24 steps pass on each, and `e2fsck -fn` finds nothing. `scripts/truncate-sync-guest.sh` passes on ext4, FAT and NTFS. Its BFS part stopped at the attributes, the older hang of [#5929](https://github.com/r5-operating-system/r5os/issues/5929); this change does not touch BFS. **Not tested:** a real disk, changing a hole through `mmap()`, and in QEMU a file with reserved blocks or in thousands of pieces.
+
+## 2026-12-24 - ext2, ext3 and ext4: moving or removing a folder no longer loses files
+
+**Problem ([#5748](https://github.com/r5-operating-system/r5os/issues/5748)).** On an ext2, ext3 or ext4 disk, a folder moved over another folder replaced it even when that one still had files. Nothing led to those files any more. All rename cases were then compared with Linux and BFS, which showed more. All of it is old Haiku code:
+
+- `rmdir` and `unlink` did not look either: a full folder was removed, and its files were lost.
+- A folder could be moved directly into itself, and was gone. Only its subfolders were checked.
+- After a folder replaced an empty one, the link count of the parent was one too high.
+- ext4 with checksums: moving a large (indexed) folder to another folder wrote the wrong checksum over the one of its index. Emptying a block of a large folder left an old checksum. Linux then reports a damaged folder.
+- A parent with more than 65,000 folders has link count 1, which means "many". Removing one of them removed the parent.
+- After a move that failed halfway, the replaced folder counted as removed until the next start.
+- A named pipe, socket or device became "file" in its folder when it was moved.
+- Two names of the same file: a rename from one to the other gave an error. POSIX and Linux keep both and report success.
+- Parent folders in a loop on a damaged disk: the move never ended.
+- At unmount the root folder was read after it had been freed, and new files used an uninitialised field when they set their times.
+
+A review of the first version, and the tests made for it, found more in the code a move uses to add, find and remove names. Old Haiku code too:
+
+- Linux leaves an unused entry at the start of a folder block when its file is removed. Adding a name there wrote past the space it had.
+- The check for an empty folder skipped what it could not read. A damaged block now counts as damage, not as empty.
+- Making a large folder grow lost the note that two blocks share a hash. A name could then not be found, or be added twice. The first split of a folder could write entries over each other, or never end.
+- A folder whose index is full caused a panic. It now gives "No space left on device". Splitting the index is [#3638](https://github.com/r5-operating-system/r5os/issues/3638).
+- When a file or folder on ext4 with checksums got a new extent, its generation number was overwritten, and with it all its folder checksums were wrong.
+- Folder times did not change when a name was added or removed.
+
+A second review and its tests found two more, with large files:
+
+- On ext4, a file that grew by more than 32,768 blocks at once (128 MB with 4 KB blocks) got one part that is longer than ext4 can write down. That part of the file was lost.
+- A block group without a bitmap was set up wrong. If it starts with a copy of the super block, as on some volumes, new files were written over that copy. A request for a whole empty group failed with "Invalid argument".
+
+**What changed.** `ext2_rename()`, `ext2_remove_dir()` and `ext2_unlink()` check first: `B_DIRECTORY_NOT_EMPTY`, `B_IS_A_DIRECTORY`, `B_NOT_A_DIRECTORY`, `B_BAD_VALUE` for a folder into itself, `EMLINK` for a full parent, before anything is allocated. Moving a folder to another parent needs write permission on that folder, as on Linux. A folder that cannot be read as a whole is not removed. Link counts follow Linux's `ext4_rename()`. An error now undoes the whole move, and other programs hear about it only when it is done. The files are the R5 copies in `distro/kernel` and `distro/rest`. The first version of this change also had its own fixes for holes, block counts, reused blocks and failed transactions. Those are gone: the ones of #5937 are in `main` ("old data no longer comes back in a file that was emptied and written again", further down).
+
+**Test.** `scripts/quality/host-tests.py` has a new group `ext2`: the file system runs inside fs_shell on Linux, 67 cases on six kinds of volume and two large ones, and `e2fsck` judges each volume. It is skipped on GitHub until the workflow checks out `haiku/src/add-ons/kernel/file_systems/ext2`.
+
+**Tested.** On the host with AddressSanitizer and UBSan, on top of #5937: all 385 pass, and so do the 147 checks of the group `bfs`. The drivers of `main` fail 262 of the 385. For that count the fault at unmount and the uninitialised field were repaired first, because every case trips over them. The changed source files compile with the cross compiler; the only warnings are old ones in `DataStream.cpp` about a packed structure. **Tested in QEMU** together with the entry above. **Not tested:** a real disk.
+
+**Not changed.** After a power failure during a removal the space of the removed file stays in use until `e2fsck` runs ([#5855](https://github.com/r5-operating-system/r5os/issues/5855)). Writing into a hole does not work yet ([#5886](https://github.com/r5-operating-system/r5os/issues/5886)). The journal still has no revoke records ([#5872](https://github.com/r5-operating-system/r5os/issues/5872)). Smaller finds are in [#5856](https://github.com/r5-operating-system/r5os/issues/5856). Three spots of undefined behaviour in other ext2 files ([#5839](https://github.com/r5-operating-system/r5os/issues/5839)). btrfs has no check in `rmdir` either, but R5 only mounts it read-only.
+
+## 2026-12-24 - Writan: Save as PDF keeps the paper size of the document
+
+**Problem.** An A4 document became a Letter PDF. The text stayed at its A4 places, so the margins at the right and the bottom were wrong and the last lines of a full page could be lost ([#5890](https://github.com/r5-operating-system/r5os/issues/5890)). The size came from the settings of the "Save as PDF" printer, and the dialog of Save as PDF has no choice for it.
+
+**What changed.** Save as PDF takes the paper from the document (owner, 24 Dec 2026). Every page gets the size of its own section, so a document with upright and landscape pages has both in the PDF. The PDF driver takes one `paper_rect` for each page for that; other programs send one for all pages, which works as before. The print window says "As in the document" next to Paper setup. Printing on paper still follows the printer settings, also when a real printer is chosen in the window of Save as PDF.
+
+**Tested in QEMU:** a document with upright and landscape A4 sections: four pages, each with its own size, and all text in place. Page 3 alone gives one landscape page. The print window says "As in the document". A PDF from StyledEdit still has the paper of the printer settings. **Not tested:** another printer chosen in that window, as the image has only the PDF printer.
+
+## 2026-12-24 - Settings: Scale on Display makes the whole desktop larger (phase 2 of scaling)
+
+**What this is.** Phase 2 of `docs/design/SCALING.md`: the setting and the calls for the scale that phase 1 can draw. Without a choice R5 stays at 100 %.
+
+**What changed.**
+
+- Display has a Scale row under Refresh rate: 100, 125, 150, 175, 200, 250 and 300 %, as far as the screen has room for the smallest Settings window. 1280x800 goes to 125 %, 1920x1080 to 175 %. One step is marked "(recommended)". Every tile shows the scale under its name.
+- A choice is used at once, without Apply, and works while the lock is closed. It belongs to the person and the monitor of the main screen, and holds for every screen. Revert puts it back, also with the lock closed. Defaults goes back to 100 %.
+- app_server keeps the choice with the person's other settings. In a mode with too little room it uses the largest step that fits and remembers the choice.
+- Windows that were on the screen are moved back onto it when a larger scale leaves less room. The larger default font for screens above 1920x1080 is only used at 100 %.
+- New calls in `libr5ui.so`: `r5_screen_scale()`, `r5_window_scale()`, `r5_screen_recommended_scale()`, `r5_screen_scale_steps()`, `r5_screen_chosen_scale()`, `r5_set_screen_scale()` and `BScreenArrangement::SetScreenCaption()`. `B_SCREEN_CHANGED` has the scale in `float "r5:scale"`. R5Book has a section about it.
+- A Settings page can have a part that does not wait for the lock (`SettingsPersonalPart`).
+- Display stores the places of the screens in pixels. They were in the units of the moment, which was wrong at another scale than 100 %.
+- The test setting `gpu_scale` of phase 1 is gone.
+
+**Limits.** Icons and other bitmaps are enlarged and not sharp yet (phase 3). The recommended step is only a mark in the menu; it comes by itself after phase 3 and a test on hardware. A scale per screen is phase 4. A window larger than the screen is moved but not made smaller.
+
+**Tested.** `scripts/test-r5-scale.cpp` on the host, with ASan and UBSan: the steps for twelve screen sizes and the recommended step for eleven monitors, next to the checks of phase 1. The changed files of app_server, libr5ui and Settings pass a syntax check with the cross compiler.
+
+**Tested in QEMU** (24 Dec 2026, an image of `0227e1760f` with `main` and #5952): Scale with the lock closed and open, 125 % at once with windows open, Revert, Defaults, the scale under the tile, the free strip beside the Deskbar at 125 %, 1440x900 at 125 % after a restart and signing in, and 100 % as before. That run found two mistakes, fixed after it:
+
+- The Display page was too high for its window, so it had a scroll bar and Apply was cut off. The rows stand closer now, as in the mockup, and the arrangement is a little lower.
+- With a second screen at the right, the Deskbar jumped to it when the scale went up. The main screen has fewer units then, and the Deskbar lay on what was now the second screen. A window goes back onto its own screen before it gets a new one. By reading, a smaller resolution on the main screen had the same mistake, and tabs stacked in one window on a screen that moved went too far, once for each tab.
+
+**Tested in QEMU again** (25 Dec 2026, an image of `fd96d44dcf`): the page has no scroll bar at 100 % and 125 %, with one and with two screens. With two screens the Deskbar stays on the main screen when the scale goes up and down, and with a smaller resolution there. Keep, Undo by itself after 12 seconds and Revert work with two screens. Safe mode draws at 100 % with 125 % stored, and the page says so. That run found one more mistake: after a change to 1024x768, Revert did not put 125 % back and said "Invalid Argument", because the scale went back before the resolution. It is tried again after the resolution now, and that works.
+
+**Not tested:** windows on another workspace with two screens, and hardware.
+
 ## 2026-12-29 - R5 Setup for Windows: fixes after an outside review
 
 **Problem.** An outside review of #5501 named one blocker, nine serious points and a list of smaller ones. Each was checked against the code. Most were right, and those are fixed here.
@@ -112,7 +3757,7 @@ Which lock is held during the wait, and why that is safe, is in `docs/KERNEL.md`
 
 - nfs4, as above.
 - BFS: an older hang with attributes stays. The first attribute of a file locks the file until the transaction ends, and copying the data can wait for the page writer, which may need that file ([#5929](https://github.com/r5-operating-system/r5os/issues/5929)).
-- ext2: a rename, a removal, a new link or attribute, and a change in a folder do not set the change time yet. After a power cut, what is in the log but not in its place yet does not come back ([#5946](https://github.com/r5-operating-system/r5os/issues/5946), found by reading). A file whose block count was stored wrong keeps that count until `e2fsck` repairs it. Writing into a hole still does not work ([#5886](https://github.com/r5-operating-system/r5os/issues/5886)). Blocks that Linux reserved inside a file (`fallocate`) read as what the disk held before, and an empty file with reserved blocks loses them when it is removed, until `e2fsck` runs; [#5892](https://github.com/r5-operating-system/r5os/pull/5892) has the fix for these. The log has no revoke records ([#5872](https://github.com/r5-operating-system/r5os/issues/5872)). The new flushes make `fsync()` slower on a drive with a large cache; how much was not measured.
+- ext2: a new attribute, and removing one of several names of a file, do not set the change time of that file yet. After a power cut, what is in the log but not in its place yet does not come back ([#5946](https://github.com/r5-operating-system/r5os/issues/5946), found by reading). A file whose block count was stored wrong keeps that count until `e2fsck` repairs it. Writing into a hole still does not work ([#5886](https://github.com/r5-operating-system/r5os/issues/5886)). The log has no revoke records ([#5872](https://github.com/r5-operating-system/r5os/issues/5872)). The new flushes make `fsync()` slower on a drive with a large cache; how much was not measured.
 - FAT can still hang when a file is renamed while another one in that folder is looked up ([#5944](https://github.com/r5-operating-system/r5os/issues/5944), found by reading).
 
 **Tested.** New part of `scripts/quality/host-tests.py --only bfs`: the real BFS, FAT, ext2 and NTFS code (with libntfs) in fs_shell, with real threads and a stand-in for the page writer that writes the old pages as late as it can, in one run with pages of other files. 75 cases: `open()` and `create()` with `O_TRUNC` (3 of the cases, `create()` of a file on BFS, FAT and ext2, cannot happen outside fs_shell), a smaller size, a size set without the right to write or on a symbolic link, the times after that, a write that fails or stops early, also with another write at the same time, zeros that cannot be written, a larger size while another thread writes to the file or empties it, a disk that refuses metadata (FAT and ext2), `fsync()` and `sync()` while another thread sets the size, and BFS attributes. The new code passes all 75. The code from before this change fails 45 of the first 62, most of them with old data in the file. The test also fails when the wait holds a lock that writing a page needs, and when the file can grow before the wait is over; both were tried with code broken on purpose. All files of the five file systems compile with the cross compiler for x86_64. For ext2, 24 more cases (`ext2_sync.py`) on ext4, on ext3 without extents and on ext4 without a journal: changes after a `sync()`, `fsync()`, files cut while another thread calls `sync()`, freed extent blocks and the change time, each with an unmount or without one. `e2fsck` has to find nothing, and a new mount has to find every file. The new code passes all 24, the old code fails 23. Another 23 cases are for the faults that the review found: a full volume, sizes at the end of an indirect block, files with holes from Linux tools, `fdatasync()`, the order of writes and flushes, two threads that append, and the number of indirect blocks against a plain count for blocks of 1, 2 and 4 KB. All pass; 20 of them fail on the state from before the review. Four more are for the start of the log, reserved blocks in many pieces, and an error while the log is written. Of all 126 cases, the state before this last round (447a08e51e) fails 7. The upper bits of a block count, the read-only volume, the size in the file map and a FAT entry that the disk refuses have no test; the first needs a file of 2 TB. `scripts/truncate-sync-guest.sh` is a new test for QEMU: three threads cut and fill files on NTFS, FAT, ext4 and BFS while a fourth calls `sync()`. On an earlier state of this change NTFS and BFS passed, FAT hung and ext4 lost files. In the last run in QEMU (24 Dec 2026, one image with main, 4 disks of 1 GB) all four pass, also after a new mount, and `e2fsck -fn` finds nothing on the ext4 disk. **Not tested:** very little memory, a power cut, hardware, and the nfs4 change (it only compiles). ARM64 and RISC-V were not compiled.

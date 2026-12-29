@@ -127,6 +127,15 @@ cstates_idle(void)
 	subState *= sCStates[state].fSubStatesCount;
 	subState /= timeStep;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (cpu_wants_deepest_idle()) {
+		state = sCStateCount - 1;
+		subState = sCStates[state].fSubStatesCount - 1;
+	}
+	// SPDX-SnippetEnd
+
 	ASSERT(subState >= 0 && subState < sCStates[state].fSubStatesCount);
 
 	InterruptsLocker locker;
@@ -322,14 +331,7 @@ init_cstates()
 					", C%" B_PRId32, i);
 		}
 
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-		// SPDX-License-Identifier: MIT
-		// EAX[7:4] is the C-state minus 1 (Intel SDM, MWAIT: 0 is C1).
-		// i is the CPUID nibble (1 = C1). Haiku's original uses the packed
-		// table index, sCStateCount * 0x10; that is the same class of bug.
-		sCStates[sCStateCount].fCode = (uint32)(i - 1) << 4;
-		// SPDX-SnippetEnd
+		sCStates[sCStateCount].fCode = (i - 1) * 0x10;
 		sCStates[sCStateCount].fSubStatesCount = subStates;
 		sCStateCount++;
 	}

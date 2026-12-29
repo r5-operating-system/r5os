@@ -13,6 +13,7 @@
 
 #include <string.h>
 
+#include <boot/r5_acpi_nvs.h>
 #include <boot/r5_efi_runtime.h>
 #include <boot/platform.h>
 #include <boot/stage2.h>
@@ -45,6 +46,7 @@ static const efi_guid kRtPropertiesTableGuid = { 0xeb66918a, 0x7eef, 0x402a,
 
 
 static r5_efi_runtime_args* sArgs = NULL;
+static r5_acpi_nvs_args* sNVS = NULL;
 static efi_status sSetVirtualStatus = EFI_UNSUPPORTED;
 static bool sSetVirtualCalled = false;
 
@@ -75,9 +77,43 @@ copy_attributes_table(const efi_memory_attributes_table* table)
 }
 
 
+/*!	For the way back from S3 (docs/POWER.md, section 6). The ranges are only
+	known for sure in the final memory map, so nvs_handoff() fills them in.
+*/
+static void
+nvs_init()
+{
+	sNVS = (r5_acpi_nvs_args*)kernel_args_malloc(sizeof(r5_acpi_nvs_args), 8);
+	if (sNVS == NULL)
+		return;
+	memset(sNVS, 0, sizeof(r5_acpi_nvs_args));
+	gBootParams.SetInt64(R5_ACPI_NVS_ADDRESS_KEY, (addr_t)sNVS);
+}
+
+
+static void
+nvs_handoff(const efi_memory_descriptor* memoryMap, size_t memoryMapSize,
+	size_t descriptorSize)
+{
+	if (sNVS == NULL)
+		return;
+	for (size_t i = 0; i < memoryMapSize / descriptorSize; i++) {
+		const efi_memory_descriptor* entry = (const efi_memory_descriptor*)
+			((addr_t)memoryMap + i * descriptorSize);
+		if (entry->Type == EfiACPIMemoryNVS) {
+			r5_acpi_nvs_add(sNVS, entry->PhysicalStart,
+				entry->NumberOfPages * 4096);
+		}
+	}
+	sNVS->magic = R5_ACPI_NVS_MAGIC;
+}
+
+
 void
 r5_efi_runtime_init()
 {
+	nvs_init();
+
 	if (kRuntimeServices == NULL
 		|| kRuntimeServices->Hdr.Signature != EFI_RUNTIME_SERVICES_SIGNATURE) {
 		dprintf("efi runtime: no runtime services table\n");
@@ -137,7 +173,10 @@ r5_efi_runtime_handoff(const efi_memory_descriptor* memoryMap,
 	size_t memoryMapSize, size_t descriptorSize, uint32 descriptorVersion)
 {
 	// Runs after ExitBootServices: no allocation, no firmware console.
-	if (sArgs == NULL || descriptorSize < sizeof(efi_memory_descriptor))
+	if (descriptorSize < sizeof(efi_memory_descriptor))
+		return;
+	nvs_handoff(memoryMap, memoryMapSize, descriptorSize);
+	if (sArgs == NULL)
 		return;
 
 	sArgs->set_virtual_status = sSetVirtualStatus;

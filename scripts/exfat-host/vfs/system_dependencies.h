@@ -162,8 +162,13 @@ enum {
 [[noreturn]] void test_panic(const char* what);
 
 thread_id find_thread(const char* name);
+void* test_malloc(size_t size);
+#define malloc(size) test_malloc(size)
+
 void test_unlocked(const char* name);
 	// the mutex of that name was given back: others can run now
+	// ("rw_lock read": nobody reads any more; "get_vnode" and
+	// "block_cache_get": before those look)
 
 struct mutex { bool held; const char* name; };
 struct rw_lock { int readers; int writers; thread_id writer; };
@@ -179,6 +184,13 @@ inline void mutex_lock(mutex* lock)
 	if (lock->held)
 		test_panic("mutex: deadlock");
 	lock->held = true;
+}
+inline status_t mutex_trylock(mutex* lock)
+{
+	if (lock->held)
+		return EWOULDBLOCK;
+	lock->held = true;
+	return B_OK;
 }
 inline void mutex_unlock(mutex* lock)
 {
@@ -207,6 +219,8 @@ inline void rw_lock_read_unlock(rw_lock* lock)
 {
 	if (lock->readers-- == 0)
 		test_panic("rw_lock: not read locked");
+	if (lock->readers == 0)
+		test_unlocked("rw_lock read");
 }
 inline void rw_lock_write_lock(rw_lock* lock)
 {
@@ -230,9 +244,16 @@ public:
 	~MutexLocker() { Unlock(); }
 	void Lock() { if (!fLocked) mutex_lock(fLock); fLocked = true; }
 	void Unlock() { if (fLocked) mutex_unlock(fLock); fLocked = false; }
-private:
+	bool IsLocked() const { return fLocked; }
+protected:
+	MutexLocker(mutex* lock, bool locked) : fLock(lock), fLocked(locked) {}
 	mutex*	fLock;
 	bool	fLocked;
+};
+
+class MutexTryLocker : public MutexLocker {
+public:
+	MutexTryLocker(mutex* lock) : MutexLocker(lock, mutex_trylock(lock) == B_OK) {}
 };
 
 template<typename T> class ObjectDeleter {
@@ -469,8 +490,9 @@ status_t write_file_io_vec_pages(int fd, const file_io_vec* fileVecs,
 	size_t fileVecCount, const iovec* vecs, size_t vecCount, uint32* _vecIndex,
 	size_t* _vecOffset, size_t* _bytes);
 
-const void* block_cache_get(void* cache, off_t block);
-void* block_cache_get_writable(void* cache, off_t block, int32 transaction);
+status_t block_cache_get_etc(void* cache, off_t block, const void** _data);
+status_t block_cache_get_writable_etc(void* cache, off_t block,
+	int32 transaction, void** _data);
 status_t block_cache_set_dirty(void* cache, off_t block, bool dirty,
 	int32 transaction);
 void block_cache_put(void* cache, off_t block);

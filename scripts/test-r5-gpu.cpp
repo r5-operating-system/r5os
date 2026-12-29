@@ -354,8 +354,14 @@ waiter_fence()
 			"distro/graphics/src/add-ons/kernel/drivers/graphics/r5gpu/r5_gpu_core.cpp",
 			"r5_gpu_eop()\n{", "gpu_counter(", text, sizeof(text)) != 0)
 		return 1;
-	if (strstr(text, "gpu_hw_seen()") == NULL)
+	if (strstr(text, "seen = gpu_hw_rings_seen()") == NULL)
 		return fail("retire fence");
+	if (snippet(
+			"distro/graphics/src/add-ons/kernel/drivers/graphics/r5gpu/r5_gpu_core.cpp",
+			"gpu_hw_rings_seen()\n{", "\n}\n", text, sizeof(text)) != 0)
+		return 1;
+	if (strstr(text, "seen.ring[0] = gpu_hw_seen()") == NULL)
+		return fail("retire fence of ring 0");
 	if (snippet(
 			"distro/graphics/src/add-ons/kernel/drivers/graphics/r5gpu/r5_gpu_core.cpp",
 			"gpu_counter(volatile uint64* value, uint64 target)", "gpu_wait_value(", text,
@@ -817,11 +823,43 @@ main()
 			"gR5GpuOps.user_room(dwords)",
 			"gpu_ibs_mapped(client, job->ibs, job->ibCount, 0)",
 			"if (status != B_OK)\n\t\treturn status;",
-			"gpu_flush_lines(cpu, bytes)",
+			"gpu_job_flush(job, true)",
 			"gR5GpuOps.user_submit("
 		};
 		if (text_order(jobWrite, ibAgain, 6) != 0)
 			return fail("ib looked up again");
+		/* The flush itself: every line of a buffer, the buffers it chains
+		 * to, then the fence. */
+		if (snippet(
+				"distro/graphics/src/add-ons/kernel/drivers/graphics/"
+				"r5gpu/r5_gpu_core.cpp",
+				"gpu_job_flush(gpu_job* job, bool chains)\n{", "\n}\n",
+				jobWrite, sizeof(jobWrite)) != 0)
+			return 1;
+		const char* flush[] = {
+			"gpu_flush_lines(cpu, bytes)",
+			"gpu_flush_chain(client, cpu, job->ibs[i].dwords)",
+			"asm volatile("
+		};
+		if (text_order(jobWrite, flush, 3) != 0)
+			return fail("ib flush");
+		/* The same for a ring other than ring 0. */
+		if (snippet(
+				"distro/graphics/src/add-ons/kernel/drivers/graphics/"
+				"r5gpu/r5_gpu_core.cpp",
+				"gpu_job_write_ring(gpu_job* job, bigtime_t now, "
+				"const char** why)\n{", "\n}\n",
+				jobWrite, sizeof(jobWrite)) != 0)
+			return 1;
+		const char* ringAgain[] = {
+			"gR5GpuOps.ring_room(job->ring, job->ibCount)",
+			"gpu_ibs_mapped(client, job->ibs, job->ibCount,",
+			"if (status != B_OK)\n\t\t\treturn status;",
+			"gpu_job_flush(job, false)",
+			"gR5GpuOps.ring_submit("
+		};
+		if (text_order(jobWrite, ringAgain, 5) != 0)
+			return fail("ib looked up again, other ring");
 		char body[12000];
 		if (snippet(
 				"distro/graphics/src/add-ons/kernel/drivers/graphics/"

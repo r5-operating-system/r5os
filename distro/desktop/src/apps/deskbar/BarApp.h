@@ -89,6 +89,12 @@ const int32 kWindowIconCacheCount = (kMaximumFontSize - kMinimumFontSize)
 
 // update preferences message constant
 const uint32 kUpdatePreferences = 'Pref';
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// TBarWindow to TBarApp: the system fonts changed
+const uint32 kFontsChanged = 'FtCh';
+// SPDX-SnippetEnd
 
 // realign replicants message constant
 const uint32 kRealignReplicants = 'Algn';
@@ -183,6 +189,11 @@ public:
 			BBitmap*				FetchTeamIcon(team_id team, int32 size);
 			BBitmap*				FetchWindowIcon(bool local = true,
 										bool minimized = false);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			void					RenewIcons();
+// SPDX-SnippetEnd
 
 private:
 			void					AddTeam(team_id team, uint32 flags,
@@ -196,6 +207,13 @@ private:
 			void					QuitPreferencesWindow();
 
 			void					ResizeTeamIcons();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			void					_InitMetrics();
+			void					_FontsChanged();
+			void					_QuitSwitcher();
+// SPDX-SnippetEnd
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT

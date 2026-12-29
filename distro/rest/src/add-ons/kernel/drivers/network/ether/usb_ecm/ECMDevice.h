@@ -37,6 +37,14 @@ static	void				_WriteCallback(void *cookie, int32 status,
 								void *data, size_t actualLength);
 static	void				_NotifyCallback(void *cookie, int32 status,
 								void *data, size_t actualLength);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static	void				_ClearHaltCallback(void* cookie, int32 status,
+								void* data, size_t actualLength);
+		void				_NextNotification();
+		void				_StopNotifications();
+// SPDX-SnippetEnd
 
 		status_t			_SetupDevice();
 		status_t			_ReadMACAddress(usb_device device, uint8 *buffer);
@@ -46,6 +54,12 @@ static	void				_NotifyCallback(void *cookie, int32 status,
 		bool				fOpen;
 		bool				fRemoved;
 		int32				fInsideNotify;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		int32				fStopNotify;
+		uint8				fNotifyAddress;
+		// SPDX-SnippetEnd
 		usb_device			fDevice;
 		uint16				fVendorID;
 		uint16				fProductID;

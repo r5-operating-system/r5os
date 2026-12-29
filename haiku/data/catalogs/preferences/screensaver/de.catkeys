@@ -1,10 +1,11 @@
-1	german	x-vnd.Haiku-ScreenSaver	377530480
+1	german	x-vnd.Haiku-ScreenSaver	354778901
+Show password	ScreenSaver		Passwort zeigen
 Display Power Management Signaling not available	ScreenSaver		Stromsparfunktionen nicht verfügbar
 Blackness	ScreenSaver		Schwarzer Bildschirm
 Fade now when mouse is here	ScreenSaver		Sofort starten, wenn Maus in diesem Eck
 Screensavers	ScreenSaver		Bildschirmschoner
-Enable screensaver	ScreenSaver		Bildschirmschoner aktivieren
 Passwords don't match. Please try again.	ScreenSaver		Die Passwörter stimmen nicht überein. Bitte nochmal versuchen.
+Enable screensaver	ScreenSaver		Bildschirmschoner aktivieren
 30 seconds	ScreenSaver		30 Sekunden
 No options available	ScreenSaver		Keine Optionen verfügbar
 ScreenSaver	System name		Bildschirmschoner
@@ -12,6 +13,7 @@ Don't fade when mouse is here	ScreenSaver		Nicht starten, wenn Maus in diesem Ec
 Cancel	ScreenSaver		Abbrechen
 Password:	ScreenSaver		Passwort:
 Screensaver settings	ScreenSaver		Bildschirmschoner-Einstellungen
+Hide password	ScreenSaver		Passwort verbergen
 Password Window	ScreenSaver		Passwort-Fenster
 Use system password	ScreenSaver		System-Passwort
 Test	ScreenSaver		Test

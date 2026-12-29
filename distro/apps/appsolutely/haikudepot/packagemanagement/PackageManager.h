@@ -16,6 +16,13 @@
 #include <package/DaemonClient.h>
 #include <package/manager/PackageManager.h>
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+#include <set>
+#include <vector>
+// SPDX-SnippetEnd
+
 #include "Collector.h"
 #include "DecisionProvider.h"
 #include "DeskbarLink.h"
@@ -29,9 +36,14 @@ namespace BPackageKit {
 	class BSolverPackage;
 }
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+class BAlert;
+class Model;
+// SPDX-SnippetEnd
 class PackageManager;
 class ProblemWindow;
-class ResultWindow;
 
 
 using BPackageKit::BCommitTransactionResult;
@@ -69,6 +81,38 @@ public:
 			BPackageKit::BSolverPackage*
 								RemoteSolverPackage(PackageInfoRef package,
 									const BString& depotName);
+
+			enum question_kind {
+				QUESTION_INSTALL	= 0,
+				QUESTION_UPDATE		= 1,
+				QUESTION_UNINSTALL	= 2
+			};
+
+			// What this job is about, for the question before another
+			// package is removed. The titles come from \a model.
+			void				SetQuestion(Model* model, const PackageInfoRef& package,
+									question_kind kind);
+			// Packages that may go without a question: the person has
+			// agreed to it (Update all asks once for all).
+			void				SetApprovedRemovals(const std::set<BString>& names);
+			// Uses the repository files on the disk and never downloads
+			// one, for working out what an install would do.
+			void				SetCacheOnly(bool cacheOnly);
+
+			// Whether the file of \a package is the one that is installed.
+			bool				IsInstalled(BPackageKit::BSolverPackage* package);
+
+			// The names of the packages that go away: in \a deactivate and
+			// not in \a activate, so an update is no removal, without
+			// \a exceptName, the one that was asked for.
+	static	void				CollectRemovedPackages(const PackageList& activate,
+									const PackageList& deactivate,
+									const BString& exceptName,
+									std::vector<BString>& _removed);
+	static	BAlert*				RemovalAlert(Model* model, const BString& title,
+									const BString& question,
+									const std::vector<BString>& removed,
+									const BString& button);
 // SPDX-SnippetEnd
 
 	virtual	status_t			RefreshRepository(
@@ -121,10 +165,11 @@ private:
 			void				_CollectPackageActionsForActivatedOrInstalled(
 									PackageInfoRef package,
 									Collector<PackageActionRef>& actionList);
-			bool				_AddResults(
-									BPackageManager::InstalledRepository&
-										repository,
-									ResultWindow* window);
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			bool				_ConfirmRemovals(const std::vector<BString>& removed);
+// SPDX-SnippetEnd
 			void				_NotifyChangesConfirmed();
 
 			BPackageKit::BSolverPackage*
@@ -149,6 +194,11 @@ private:
 			// Warnings of one job, shown in one alert when it ends,
 			// not one alert per source that could not be refreshed.
 			BString				fWarnings;
+			Model*				fModel;
+			PackageInfoRef		fQuestionPackage;
+			question_kind		fQuestionKind;
+			bool				fCacheOnly;
+			std::set<BString>	fApprovedRemovals;
 // SPDX-SnippetEnd
 };
 

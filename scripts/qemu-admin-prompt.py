@@ -170,7 +170,8 @@ def main():
             time.sleep(0.3)
             try:
                 with open(serial, errors="replace") as f:
-                    lines = [l.strip() for l in f if "aptest:" in l]
+                    lines = [l.strip() for l in f
+                             if "aptest:" in l and l.endswith("\n")]
             except OSError:
                 lines = []
             if not started and time.time() >= next_enter:
@@ -220,8 +221,14 @@ def main():
                 if ("Login:" in line or "crash" in line
                         or "debugger" in line or "password" in line.lower()):
                     print("syslog:", line.rstrip())
+                # the desktop behind the prompt (read_screen_picture())
+                if ("no picture of the screen" in line
+                        or "picture of the screen is black" in line):
+                    print("FAIL the prompt has no picture of the desktop")
+                    result = 1
     except OSError:
         print("no syslog")
+        result = 1
     return result
 
 

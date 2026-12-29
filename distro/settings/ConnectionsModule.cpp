@@ -1100,7 +1100,8 @@ DnsWindow::_ShowHint(const char* text, bool problem)
 class ConnectionsView;
 
 
-class ConnectionsModule : public SettingsModule {
+class ConnectionsModule : public SettingsModule,
+	public SettingsRemadePage {
 public:
 								ConnectionsModule();
 
@@ -1126,6 +1127,8 @@ public:
 	virtual	bool				IsModified() const;
 	virtual	bool				CanApplyDefaults() const;
 	virtual	status_t			ApplyDefaults(SettingsContext* context);
+
+	virtual	bool				CanRemakePage(BView* page) const;
 
 			void				ClearView() { fView = NULL; }
 			SettingsContext*	Context() const { return fContext; }
@@ -1181,6 +1184,8 @@ public:
 			void				SyncList();
 			// One line under DNS; empty clears it.
 			void				ShowProblem(const char* text);
+			// An address was typed and waits for Apply.
+			bool				HasTypedAddress() const;
 
 private:
 			BBox*				_Box(const char* name, const char* title,
@@ -1197,7 +1202,8 @@ private:
 			void				_ShowLive();
 			void				_UpdateEnabled();
 			void				_ShowManualRows(const InterfaceSetup& setup);
-			void				_ReadFields(int family, AddressSetup& setup);
+			void				_ReadFields(int family,
+									AddressSetup& setup) const;
 			void				_FillManual6(const char* name);
 			const InterfaceSetup* _Selected() const;
 
@@ -1886,7 +1892,7 @@ ConnectionsView::_FillManual6(const char* name)
 
 
 void
-ConnectionsView::_ReadFields(int family, AddressSetup& setup)
+ConnectionsView::_ReadFields(int family, AddressSetup& setup) const
 {
 	if (family == AF_INET) {
 		setup.address = fAddress4->Text();
@@ -1900,6 +1906,23 @@ ConnectionsView::_ReadFields(int family, AddressSetup& setup)
 	setup.address.Trim();
 	setup.mask.Trim();
 	setup.router.Trim();
+}
+
+
+bool
+ConnectionsView::HasTypedAddress() const
+{
+	const InterfaceSetup* setup = _Selected();
+	if (setup == NULL)
+		return false;
+	// the addresses are compared for kModeManual only
+	AddressSetup typed = setup->ipv4;
+	_ReadFields(AF_INET, typed);
+	if (!(typed == setup->ipv4))
+		return true;
+	typed = setup->ipv6;
+	_ReadFields(AF_INET6, typed);
+	return !(typed == setup->ipv6);
 }
 
 
@@ -2218,6 +2241,14 @@ ConnectionsModule::_Changed()
 {
 	if (fContext != NULL)
 		fContext->NotifyChanged(Identifier());
+}
+
+
+bool
+ConnectionsModule::CanRemakePage(BView* page) const
+{
+	(void)page;
+	return fView == NULL || !fView->HasTypedAddress();
 }
 
 

@@ -61,7 +61,24 @@ Added 4 Dec 2026 (Tracker 2027, `docs/design/TRACKER-2027.md`, section 4). One s
 1. Compute the target size as a whole number first (`roundf(u * N)`).
 2. Render the `B_RGBA32` bitmap at that exact size with `r5_vector_icon_bitmap()` / `r5_mime_icon_bitmap()` / `r5_icon_bitmap()`.
 3. Draw it 1:1 at a whole-pixel origin with `r5_draw_bitmap_1to1()` (`<R5UI.h>`) or `DrawBitmap(bitmap, BPoint(floorf(x), floorf(y)))` with `B_OP_ALPHA` and `B_PIXEL_ALPHA` / `B_ALPHA_OVERLAY` — never pass a destination `BRect` of another size (a Haiku `BRect` of width `W` covers `W + 1` pixels).
-4. Re-render the bitmap on `B_FONTS_UPDATED` rather than scaling the previous bitmap.
+4. Re-render the bitmap on `B_FONTS_UPDATED`, and on `B_SCREEN_CHANGED` for another scale of the desktop, rather than scaling the previous bitmap.
+
+The size stays the size in the program's own units. On a larger desktop (Scale in Settings, Display) the bitmap has a sharp picture beside it, so do not multiply `side` by the scale.
+
+## Sharp pictures
+
+Added 24 Dec 2026, at the end of `<R5Icons.h>` (`docs/design/SCALING.md`, "Phase 3 as built"). A sharp picture is the same picture with more pixels. It belongs to a bitmap, and app_server draws it in the bitmap's place while the desktop is larger than 100 %. Every call here that makes an icon or a glyph gives the bitmap one, `r5_pebble_bitmap()` and `BIconUtils::GetVectorIcon()` too. Most programs need none of these calls.
+
+| Call | What it does |
+|---|---|
+| `float r5_sharp_scale()` | How much larger a sharp picture is made: the largest scale of the screens in use. 1 at 100 % and without app_server. It reads shared memory, so it can be asked for every icon. A cache of icons keeps it beside the size. |
+| `status_t r5_bitmap_set_sharp(BBitmap* bitmap, BBitmap* sharp)` | Gives a picture you drew yourself its sharp one, after both were drawn. The same colour space, `floorf(width * r5_sharp_scale())` wide, the height likewise, and neither with `B_BITMAP_ACCEPTS_VIEWS`. It takes `sharp` over, also when it fails. `NULL` takes the sharp picture away. |
+| `const BBitmap* r5_bitmap_sharp(const BBitmap* bitmap)` | The sharp picture, or `NULL` when there is none or the bitmap was changed since. It belongs to the bitmap. |
+| `status_t r5_bitmap_copy_sharp(const BBitmap* from, BBitmap* to)` | Gives `to` a copy of the sharp picture of `from`. The pixels of both must be the same, else `B_BAD_VALUE`. For after an `ImportBits()`, and for a bitmap that has to stay where it is because other threads draw it. |
+| `BBitmap* r5_bitmap_copy(const BBitmap* bitmap)` | A copy with its sharp picture. `new BBitmap(bitmap)` copies without it. |
+| `BBitmap* r5_bitmap_copy_changed(const BBitmap* bitmap, void (*change)(uint8* pixel, void* data), void* data)` | A copy with every pixel changed, also in the sharp picture: a grey or a faded icon. `B_RGBA32` only. |
+
+A program may still write into the bitmap. app_server compares the pixels at each drawing and shows what the program wrote, enlarged.
 
 ## Predefined icons
 
@@ -346,7 +363,9 @@ The Screen program's icon is a flat screen on a stand (owner, 20 Dec 2026; `docs
 
 The Personalization category of Settings has its own icon, F4: the same screen with a window with a yellow tab and colour swatches, in place of Haiku's Appearance glasses (`kPersonalizationIcon` in `distro/settings/personalization_icon.inc`, through the `icon` field of `kCategories` in `SettingsWindow.cpp`). The Appearance program keeps its own icon. Like the other category icons, it gets the wrench on the Home card and the category header.
 
-`scripts/generate-screen-icons.py` writes both with `scripts/floor_icon.py`; `--check` compares. The stand is moved along u so it looks centred under the screen, as the perspective would otherwise put it to the right.
+The Touch screen page of Settings has an icon of its own too (owner, 25 Dec 2026, #5671): the same screen with a white hand, one finger on a ring on the glass (`kTouchscreenIcon` in `distro/settings/touchscreen_icon.inc`, drawn by `module_page_icon()` in `SettingsWindow.cpp`). It gets **no** wrench on the page, the card and the list row, like Online accounts.
+
+`scripts/generate-screen-icons.py` writes them with `scripts/floor_icon.py`; `--check` compares. The stand is moved along u so it looks centred under the screen, as the perspective would otherwise put it to the right.
 
 
 ## The old CRT monitors
@@ -430,6 +449,10 @@ The icon of a USB floppy drive is a dark drive with a blue disk in it, in place 
 
 Both are drawn on Haiku's floor axes with the black line and the shadow straight to the right (owner, 20 Dec 2026; `docs/design/ICON-PERSPECTIVE.md`, sections 12 and 13), with the helpers in `scripts/floor_icon.py`. Patience: a deck of R5 blue backs with the ace of hearts lying on it, written by `scripts/generate-patience-cards.py` (`--icon` writes only the icon). Doubles: a 4 tile lying on a 2 tile in the game's colours, the 4 from Manrope Bold, written by `scripts/generate-doubles-icon.py`. Both have `--check`. Do not edit the bytes by hand.
 
+## The Red Rocks program icon
+
+It moved with the program to https://github.com/r5-operating-system/r5-apps: `redrocks/docs/RED-ROCKS.md`, "The icon". Its generator there uses `scripts/floor_icon.py` of this repository.
+
 ## The Login program icon
 
 Login's program icon is an R5 sign-in card lying on the floor with Haiku's closed padlock in front (owner, 20 Dec 2026; `docs/design/ICON-PERSPECTIVE.md`, section 14). The card is drawn with `scripts/floor_icon.py`; the padlock is the `R5_ICON_LOCKED` picture (`Action_Logout`, `distro/icons/lock_icons.inc`), scaled and placed, with its black line widened so that it is as wide as the card's (owner, 22 Dec 2026). `scripts/generate-login-icon.py` writes it into `distro/login/Login.rdef`; `--check` compares. It replaces Haiku's Login icon (the dog with a card).
@@ -460,9 +483,23 @@ Writan's program icon is a thick writing pad of white sheets on Haiku's floor ax
 
 Sendan's program icon is an open envelope lying on Haiku's floor axes (owner, 20 Dec 2026): the front a V from the two back corners, with a thin line of 1.2 units along the opening, a letter with lines sticking out above the V, the flap open behind it as a triangle, and no stamp. The black Haiku outline goes round each part and one shadow falls on the floor straight to the right. `scripts/generate-sendan-icon.py` writes it into `Sendan.rdef` and `distro/artwork/sendan-icon.hvif` as plain HVIF; `--check` fails when either differs. Do not edit the bytes by hand. The design rounds are in `docs/design/ICON-PERSPECTIVE.md`, section 18. `distro/artwork/sendan-icon.svg` is the earlier tile (`docs/design/MAIL.md`, decision 25), kept for the mail mockups.
 
+## The Postan icons
+
+Postan, the Mastodon client (`docs/design/mastodon-mockup`, pull request r5os#6409), has five icons, chosen by the owner on 29 Dec 2026:
+
+| File in `icons/hvif/` | Used for | Picture |
+| --- | --- | --- |
+| `postan` | The program | Two speech balloons, green behind yellow, the colours of Haiku's chat icon |
+| `postan-login` | Login, type your server | A server with the yellow balloon |
+| `postan-browser` | Continue in your browser | A browser window with Haiku's globe |
+| `postan-code` | Enter the code | A plate with a code, and a key |
+| `postan-not-found` | Login, when no server has that name | A server with a warning sign |
+
+`scripts/generate-postan-icons.py` writes them, with the server of the server icons; `--check` fails when one differs. Do not edit the bytes by hand. They have nothing of Mastodon's own logo or mammoth: its trademark policy does not allow that. The owner did not choose an orange balloon, a white post, a megaphone, a notice board or a stack of posts for the program.
+
 ## The icon set in icons/
 
-The program icons above (Settings to Sendan, without the pebble) and the two Appsolutely icons are also in `icons/` at the top of the repository, for use outside R5 (owner, 21 Dec 2026): `icons/hvif/<name>.hvif`, the same icon as SVG in `icons/svg/<name>.svg`, `icons/overview.png` with all of them, and `icons/LICENSE` (MIT). `scripts/export-icons.py` copies them from their sources and writes the SVG; `--check` fails when one differs, `--overview` writes the overview again. After a change to one of these icons, run it. The Appsolutely files in `icons/hvif/` are their own source until Appsolutely is built.
+The icons R5 drew or changed are also in `icons/` at the top of the repository, for use outside R5 (owner, 21 and 26 Dec 2026): `icons/hvif/<name>.hvif`, the same icon as SVG in `icons/svg/<name>.svg`, `icons/overview.png` with all of them, and `icons/LICENSE` (MIT), which names every icon with a Haiku part. There are 143: programs, settings, disks, the servers and daemons, file types, the apps and games of the repository r5-apps, Postan with its sign-in windows, and the 37 icons in TowerUp. Not in it: everything with the pebble, and the System, Downloads, Videos and Shared folders, whose folder has the Open Tracker license. `scripts/export-icons.py` copies the icons from their sources and writes the SVG; `--check` fails when one differs, `--overview` writes the overview again, `--apps <checkout of r5-apps>` also reads the store apps. After a change to one of these icons, run it; a new icon gets a line in its `ICONS` table, in `icons/README.md` and, with a Haiku part, in `icons/LICENSE`. `appsolutely-installed` and the `towerup-` files in `icons/hvif/` are their own source.
 
 ## Standard folder icons
 

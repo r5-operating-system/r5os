@@ -421,10 +421,11 @@ link_control(net_protocol* _protocol, int level, int option, void* value,
 				return B_BAD_ADDRESS;
 			// SPDX-SnippetEnd
 
-			status_t result = list_device_interfaces(config.ifc_buf,
-				(size_t*)&config.ifc_len);
+			size_t length = config.ifc_len;
+			status_t result = list_device_interfaces(config.ifc_buf, &length);
 			if (result != B_OK)
 				return result;
+			config.ifc_len = length;
 
 			return user_memcpy(value, &config, sizeof(struct ifconf));
 		}
