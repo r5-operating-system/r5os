@@ -12,6 +12,19 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-29 - Intel: Mesa offers video when the kernel has a video engine (not built yet)
+
+**Problem.** Mesa's Intel driver hides its video decoder behind `ANV_DEBUG=video-decode`. `r5-video-test` sets that for itself, so the ten films ran. MediaPlayer does not, and would never see the decoder.
+
+**What changed.**
+- `distro/mesa/patches/haiku-anv-video-engine.patch`: ANV offers video when the kernel names a video engine. R5's kernel does that only with `gpu_maker_video true`. The flag still works.
+- VP9 is offered only with the HuC firmware, because its decoder uses commands of the HuC. H.265 already was. The video queue names the same formats as the extensions.
+- The recipe is Mesa -15.
+
+**Tested.** The patch applies to the full recipe and the two changed files compile. How it behaves is not tested yet.
+
+**Limits.** No package is built or published, so the image still has -14 and nothing changes for anyone yet. Not tried on a real card.
+
 ## 2026-12-29 - Graphics packages: libdrm 2.4.134-13 and Mesa 26.3.2-14
 
 **Problem.** On a test computer with Intel graphics and the maker's driver, app_server stopped twice, after 49 and 66 seconds. The kernel refused a new buffer (`buffer limit 512 reached`). ANV, the Intel driver of Mesa, sets an error on the command buffer then, but gives its own code the address NULL, and `mi_builder` writes there.
