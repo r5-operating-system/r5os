@@ -668,7 +668,14 @@ The core's files are fetched, not copied, as `distro/display/amd/fetch-dc.sh` do
 
 ### R5's own drivers
 
-`radeon_hd` and `intel_extreme` stay in the R5 repository. The monthly job can also list Linux's repairs for the chips they drive. Taking one over stays work per repair, with the Linux trace first (`docs/HARDWARE-BRINGUP.md`).
+**Chosen (owner, 29 Dec 2026): when the makers' drivers work, R5 goes on with those only.** R5's own drivers are phased out and kept, so that this way stays open.
+
+- **Per card, not all at once.** The old driver of a card goes when the new one meets the conditions in section 17 on the same computer. Until then the old one is the default.
+- **One release in between.** In the first release with the new driver as the default, a setting still turns the old one on.
+- **No new functions** in `radeon_hd`, `intel_extreme` and `r5gpu` from now on, only repairs. The memory limit of the shell also goes into them, after it has worked on a computer. The monthly job can list Linux's repairs for the chips they drive. Taking one over stays work per repair, with the Linux trace first (`docs/HARDWARE-BRINGUP.md`).
+- **What is kept,** in an archive of its own on GitHub: the last version that works, the image in which it was tested, and the documentation with its measurements. With it stands which R5 build and which version of `r5_gpu.h` it belongs to. Nobody builds an archive, so going back takes work.
+- **What must not go with them:** the screen code of `intel_extreme` as long as the new driver leaves the screen to it, and the test that compares the shell with R5's own core, until that test has something else to compare with.
+- **Software drawing stays** in every case.
 
 ### When
 
@@ -726,6 +733,6 @@ Every card will stand on this layer, so it gets tests of its own that need no ca
 
 1. On the same computer the new driver is as good as R5's own: speed (section 9), sleep, repair of a hang, the picture, and the GPU copy and page flip that `radeon_hd` has.
 2. The screen then goes into the core as well, behind `R5Display.h`. So the split with `intel_extreme` (P1 to P5, L2b) is for the time between. It is still worth its work: the picture is safe while the new driver is being tried.
-3. Only then R5's own code for that card goes. Software drawing always stays.
+3. Only then R5's own code for that card goes, to the archive (section 16, "R5's own drivers"). Software drawing always stays.
 
 It is less work per card, not none: every family is started once on a real computer. Two Linux drivers have not been studied yet: `xe` for the newest Intel cards (step L6) and `radeon` for the AMD cards before GCN (step L7). NVIDIA is a road of its own (`docs/design/GPU-NVIDIA.md`).
