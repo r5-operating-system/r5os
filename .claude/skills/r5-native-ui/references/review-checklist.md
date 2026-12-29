@@ -38,6 +38,9 @@ general checklist for code is `docs/REVIEW-RULES.md`.
       `SetSizeLimits()` with automatic limits, a text view without word wrap.
 - [ ] A glyph or icon that is not made again after a change of colors, font or
       scale.
+- [ ] A list with boxed column headings, inverted text for the selection, a scroll
+      bar without need, or a line between the menu and the bar under it, except
+      under Classic (`behavior.md`, "Lists, and the lines of a window").
 - [ ] A list that loses its place when data arrives, or a window that can open
       outside the screen.
 - [ ] A second accent button, or a height set by hand on a button.
