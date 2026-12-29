@@ -433,16 +433,10 @@ test_rings()
 	jobs[0].live = false;
 	CHECK(r5_sched_retired(jobs, 4, &a, 4) == 0, "rings 1 and 3 run");
 	CHECK(r5_sched_retired(jobs, 4, &b, 4) == 4, "rings other file's own");
-	uint64_t last[2] = { 4, 3 };
-	CHECK(r5_sched_last(jobs, 4, last, 2, 4) == 3, "rings last is not done");
 	jobs[3].live = false;
 	CHECK(r5_sched_retired(jobs, 4, &a, 4) == 2, "rings up to the live one");
 	jobs[1].live = false;
 	CHECK(r5_sched_retired(jobs, 4, &a, 4) == 4, "rings all");
-	CHECK(r5_sched_last(jobs, 4, last, 2, 4) == 4, "rings last of all");
-	last[0] = 0;
-	last[1] = 0;
-	CHECK(r5_sched_last(jobs, 4, last, 2, 4) == 0, "rings no last");
 
 	/* The kernel's own job on ring 0, and what may look like it. */
 	Job kernel = jobs[0];

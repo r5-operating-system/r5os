@@ -65,7 +65,7 @@ So the engine very likely ran already in the start of 29 December: `i915` does n
 | [#6306](https://github.com/r5-operating-system/r5os/pull/6306) | The Graphics Kit | Fits, no change |
 | [#6337](https://github.com/r5-operating-system/r5os/pull/6337) | The recordings of Linux | Still useful, for another purpose: not to copy a start from, but to compare with when a start fails (section 5) |
 | [#6375](https://github.com/r5-operating-system/r5os/pull/6375), draft | MediaPlayer without the copy | Fits, no change. Section 9 says when to merge |
-| [#6359](https://github.com/r5-operating-system/r5os/pull/6359), draft | A finished picture does not wait for a later decode job | The rule is right for both cores. **The shell needs it too**, and does not build without it (section 6) |
+| [#6359](https://github.com/r5-operating-system/r5os/pull/6359), draft | A finished picture does not wait for a later decode job | The rule is right for both cores. The shell has it too |
 
 ## 2. Formats per generation
 
@@ -201,7 +201,7 @@ The interface has what video needs since step A2, and both cores use it: a table
 | Intel block | The state of the HuC, as a new field at the end. The engine table is there already |
 | `r5_translate_i915.c` | `HUC_STATUS` from that field, instead of always "no" |
 | `r5_translate.c` | Two more names for the same ring. `UVD` for cards up to Vega; `VCN_ENC` for VCN 4 and 5, where one ring does both and RADV asks for it by that name (`vcn_dec_caps()`: `ip_type`). The version of the engine says which. `HW_IP_COUNT`, `HW_IP_INFO`, `MAX_IBS`, `r5_ring_of()` and `FW_UVD` go with it |
-| `BO_PRESENT_MARK` | Only the last job on ring 0 (#6359, section 7). In R5's core that is done. In the shell `Card::_Mark()` still keeps a number for every ring (`Shell.h`: `ready[R5_GPU_RING_MAX]`) and calls `r5_sched_last()`, which #6359 takes away. The same change is needed in `Buffers.cpp`, and `scripts/test-r5-shell.cpp` must compare the two again |
+| `BO_PRESENT_MARK` | Nothing any more. It records the file's last job on ring 0 only (section 7), in R5's core and in the shell |
 | Activity | Nothing. Time on the video ring is counted under `R5_GPU_ENGINE_VIDEO_DEC` in both cores |
 
 **Buffers.** Video needs no new kind of buffer. ANV and RADV make ordinary ones for the stream, the pictures and the engine's own memory. The shared page and the stack of the engine belong to the kernel driver. The marks "put this in an error report" and "protected" are not needed: ANV leaves protected contents out of its video queue (`anv_physical_device.c` 2962), R5's library refuses it, and the layer builds `i915` without it (`r5_i915_config.h`). Films with copy protection stay out of reach.
@@ -254,7 +254,7 @@ MediaPlayer gets a second way to show video:
 2. It converts colours, scales and draws the subtitles in one shader, on the graphics card.
 3. It shows the result through `VK_RFIVE_view_surface`. app_server already takes such pictures without a copy, also under glass, shadows and rounded corners.
 
-**A finished picture must not wait for a later decode job.** The present mark records the last job of the file on every ring. MediaPlayer decodes ahead, so the mark of a finished picture would also name a decode job of a later one, and app_server would show the picture too late. In step A7 the window system part of Mesa (WSI) names the ring of its own copy when it sets the mark, ring 0, and the kernel records only that ring. That is enough: the copy waits for its own decode job through a semaphore, so when the copy is done, the decoding of that picture is done too. The program still cannot give a number of its own. `R5_GPU_BO_PRESENT_MARK` gets a field for the ring in that step.
+**A finished picture must not wait for a later decode job.** The present mark recorded the last job of the file on every ring. MediaPlayer decodes ahead, so the mark of a finished picture also named a decode job of a later one, and app_server would show the picture too late. Since step A7 the kernel records only the last job on ring 0. Every image that is shown is drawn there, by RADV, ANV and Zink. That is enough: the drawing waits for its own decode job, so when the drawing is done, the decoding of that picture is done too. The program still cannot give a number of its own. An earlier version of this design gave the call a field for the ring, set by Mesa. That is not needed, because the answer is always ring 0, and Mesa and the R5 DRM library stay as they are.
 
 app_server does not change for this. The colours must match those of the software path for BT.601, BT.709 and BT.2020, in full and limited range.
 
@@ -406,13 +406,13 @@ Decision 7. The test computers prove the code; they do not limit it.
 ### The two open pull requests
 
 - **#6375, MediaPlayer without the copy: finish and merge it now, off by default.** It asks the Graphics Kit for a device and knows no driver, so nothing of this change touches it. Waiting only makes it grow away from `main`. It needs `main` merged in; only `CHANGELOG.md` conflicts.
-- **#6359, the mark: keep it, add the shell, then merge it, before V1.** The rule is right for both cores. On `main` of today it would break the build of the shell, because it takes away a function that the shell calls. As long as no driver has a second ring it changes nothing that a person can see, so it does not have to hurry. The change in `gpu-shell` is in files of the Driver Kit, so that session does it or agrees to it.
+- **#6359, the mark: done for both cores.** As long as no driver has a second ring it changes nothing that a person can see. It has to be in before V1.
 
 ### What the Driver Kit is asked for
 
 A work list, smallest first. None of it is in this pull request.
 
-1. `Buffers.cpp`, `Shell.h`: the mark on ring 0 only, together with #6359.
+1. `Buffers.cpp`, `Shell.h`: the mark on ring 0 only. Done in #6359, by the video work.
 2. The limits for buffers of `i915` (on its list already).
 Items 3, 4, 5, 7 and 9 are written by the video work (29 Dec 2026, step V1).
 
