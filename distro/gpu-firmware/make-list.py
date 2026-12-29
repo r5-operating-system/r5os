@@ -12,7 +12,7 @@ pack-gpu-firmware.sh makes one. Every file of the four folders is taken, also
 the older versions and the cards that no R5 driver knows yet: the owner asked for
 all of them (29 Dec 2026). Do not make a selection here. A licence that is not
 one of LICENCES stops the script, so that a person reads it first. The one file
-under SKIP_LICENCES waits for the owner's answer.
+under SKIP_LICENCES is left out by the owner's choice.
 """
 
 import hashlib
@@ -32,7 +32,7 @@ LICENCES = {
 }
 
 # A licence with conditions of its own, for the camera part of one chip
-# (isp_4_1_1.bin). The owner decides about it.
+# (isp_4_1_1.bin). The owner chose to leave it out (29 Dec 2026).
 SKIP_LICENCES = {"LicenseRef-LICENSE.amdisp"}
 
 PACKAGES = {"amdgpu": "amd", "radeon": "amd", "i915": "intel", "xe": "intel"}
