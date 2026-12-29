@@ -18,8 +18,15 @@
  */
 #include "AVCodecDecoder.h"
 #include "Utilities.h"
+
+#include <sys/ioctl.h>
+
+// The kernel's answer about the rings of a card.
+extern "C" int test_ioctl(int fd, unsigned long what, ...);
+#define ioctl test_ioctl
 // for what is static in it
 #include "HardwareVideo.cpp"
+#undef ioctl
 #include "VideoCheck.cpp"
 
 #include <math.h>
@@ -578,6 +585,152 @@ test_one_by_one(Video& video, bool sameAsTrack)
 #if LIBAVUTIL_VERSION_MAJOR >= 60
 
 
+static r5_gpu_engine_table sEngines;
+static uint32 sVendorBlock = sizeof(r5_gpu_intel_info);
+static int sAsked;
+
+
+int
+test_ioctl(int, unsigned long what, ...)
+{
+	va_list arguments;
+	va_start(arguments, what);
+	uint8* answer = va_arg(arguments, uint8*);
+	const size_t size = va_arg(arguments, size_t);
+	va_end(arguments);
+	sAsked++;
+	r5_gpu_info info;
+	memcpy(&info, answer, sizeof(info));
+	check(what == R5_GPU_GET_INFO && info.size == sizeof(info), "the question to the kernel");
+	info.vendor_block_size = sVendorBlock;
+	memcpy(answer, &info, sizeof(info));
+	const size_t offset = sizeof(info) + (size_t)sVendorBlock;
+	if (offset < size) {
+		memcpy(answer + offset, &sEngines, std::min(size - offset, sizeof(sEngines)));
+	}
+	return 0;
+}
+
+
+/*!	Who uses the graphics card without a line in the person's file, and that a
+	computer without a video engine does not even load Vulkan.
+*/
+static void
+test_default(const char* folder)
+{
+	check(chdir(folder) == 0, "the folder");
+	struct {
+		const char*	signature;
+		const char*	line;
+		bool		enabled;
+	} const kCases[] = {
+		{"application/x-vnd.Haiku-MediaPlayer", NULL, true},
+		{"application/x-vnd.Haiku-MediaPlayer", "true", true},
+		{"application/x-vnd.Haiku-MediaPlayer", "false", false},
+		{"application/x-vnd.R5-Thumbnailer", NULL, false},
+		{"application/x-vnd.R5-Thumbnailer", "true", true}
+	};
+	hardware_video_settings settings;
+	for (const auto& test : kCases) {
+		for (bool file : {false, true}) {
+			if (!file && test.line != NULL)
+				continue;
+			gHostSettings.clear();
+			if (file)
+				gHostSettings["show"] = "true";
+			if (test.line != NULL)
+				gHostSettings["hardware"] = test.line;
+			BApplication app(test.signature);
+			HardwareVideo::GetSettings(settings);
+			check(settings.enabled == test.enabled, std::string("the default of ")
+				+ test.signature + (test.line != NULL ? test.line : ""));
+		}
+	}
+	gHostSettings.clear();
+	HardwareVideo::GetSettings(settings);
+	check(!settings.enabled, "the default without an application");
+
+	// R5's own film of H.264, long enough to see that no picture is lost
+	const video_check_film& film = kVideoCheckFilms[0];
+	check(film.codec == AV_CODEC_ID_H264, "the film of H.264");
+	Video video;
+	video.name = "h264";
+	video.parameters->codec_type = AVMEDIA_TYPE_VIDEO;
+	video.parameters->codec_id = film.codec;
+	video.parameters->width = film.width;
+	video.parameters->height = film.height;
+	video.parameters->extradata = (uint8_t*)av_mallocz(film.headerSize
+		+ AV_INPUT_BUFFER_PADDING_SIZE);
+	if (film.headerSize > 0)
+		memcpy(video.parameters->extradata, film.header, film.headerSize);
+	video.parameters->extradata_size = film.headerSize;
+	const uint8* data = film.packets;
+	for (int32 i = 0; i < film.packetCount; i++) {
+		AVPacket* packet = av_packet_alloc();
+		av_new_packet(packet, film.packetSizes[i]);
+		memcpy(packet->data, data, packet->size);
+		data += packet->size;
+		packet->pts = packet->dts = i * 40000;
+		if (i == 0)
+			packet->flags |= AV_PKT_FLAG_KEY;
+		video.packets.push_back(packet);
+	}
+	const Settings none = {"no line", false, false, 0};
+	const Pictures expected = decode(video, none);
+	check((int32)expected.size() == film.pictureCount, "the pictures of H.264: "
+		+ std::to_string(expected.size()));
+
+	// Without Vulkan a decoder that asks for it leaves sBroken behind.
+	BApplication app(kPlayer);
+	const r5_gpu_ring drawing = {R5_GPU_ENGINE_3D, 0, R5_GPU_RING_USABLE, 4, 4, 0};
+	const r5_gpu_ring engine = {R5_GPU_ENGINE_VIDEO_DEC, 1, R5_GPU_RING_USABLE, 4, 4, 0};
+	auto asks = [&](const std::string& what, bool vulkan) {
+		sBroken = false;
+		gShim.noVulkan = true;
+		compare(video, expected, decode(video, none), what);
+		check(sBroken == vulkan, what + (vulkan ? ": Vulkan is not tried" : ": Vulkan is tried"));
+		gShim.noVulkan = false;
+		sBroken = false;
+	};
+	asks("no GPU at all", false);
+	check(sAsked == 0, "a node that is not there");
+	mkdir(R5_GPU_NODE_DIR, 0755);
+	asks("a folder without a driver", false);
+	mkdir(R5_GPU_NODE_DIR "/radeon_hd", 0755);
+	std::ofstream(R5_GPU_NODE_DIR "/radeon_hd/0") << "";
+	asks("a driver without a table", false);
+	check(sAsked == 1, "the kernel is asked " + std::to_string(sAsked) + " times");
+	sEngines.size = sizeof(sEngines);
+	sEngines.ring_count = 1;
+	sEngines.ring[0] = drawing;
+	asks("only a 3D engine", false);
+	sEngines.ring_count = 2;
+	sEngines.ring[1] = engine;
+	sEngines.ring[1].flags = 0;
+	asks("a video engine that takes no work", false);
+	sEngines.ring[1] = engine;
+	asks("a video engine", true);
+	sVendorBlock = sizeof(r5_gpu_amd_info);
+	asks("a video engine of AMD", true);
+	sVendorBlock = 0xffffffff;
+	asks("a block that is too large", false);
+	sVendorBlock = sizeof(r5_gpu_intel_info);
+	sEngines.ring_count = R5_GPU_RING_MAX + 1;
+	asks("too many rings", false);
+	sEngines.ring_count = 2;
+
+	// a card that says it has the engine, and a driver that has no H.264
+	compare(video, expected, decode(video, none), "a driver without H.264");
+	check(!sBroken, "a driver without H.264 counts as broken");
+
+	const bigtime_t start = system_time();
+	for (int i = 0; i < 1000; i++)
+		HardwareVideo::HasEngine();
+	printf("asking for a video engine: %d us\n", (int)((system_time() - start) / 1000));
+	unlink(R5_GPU_NODE_DIR "/radeon_hd/0");
+}
+
+
 /*!	The checksums of R5's own films, from the decoders of this FFmpeg. */
 static void
 test_films()
@@ -668,6 +821,7 @@ test_check(const char* folder)
 		mkdir((gHostFolder + part).c_str(), 0755);
 	}
 	test_films();
+	test_default(folder);
 
 	Video video;
 	make_video(video, AV_CODEC_ID_FFV1, AV_PIX_FMT_YUV420P, 320, 192, 12, 0);
@@ -793,6 +947,15 @@ test_check(const char* folder)
 
 
 #endif	// LIBAVUTIL_VERSION_MAJOR >= 60
+
+
+#if LIBAVUTIL_VERSION_MAJOR < 60
+int
+test_ioctl(int, unsigned long, ...)
+{
+	return -1;
+}
+#endif
 
 
 int
