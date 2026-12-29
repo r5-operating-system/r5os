@@ -292,6 +292,8 @@ struct intel_info {
 	size_t		aperture_entries;
 		// GTT entries that belong to the aperture: the only ones this
 		// module binds (Gen 8 and later)
+	bool		in_use;
+		// there is an aperture; agp_gart's lock guards it
 // SPDX-SnippetEnd
 };
 
@@ -899,6 +901,19 @@ intel_create_aperture(uint8 bus, uint8 device, uint8 function, size_t size,
 			|| function != sInfo.display.function))
 		return B_BAD_VALUE;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// There is one sInfo. A second aperture would write over it and over the
+	// page table of whoever has the first: a new image of a graphics driver,
+	// while the old one still holds the card.
+	if (sInfo.in_use) {
+		ERROR("the aperture is in use already, maybe by the graphics "
+			"driver from before an update. Restart the computer\n");
+		return B_BUSY;
+	}
+// SPDX-SnippetEnd
+
 	sInfo.aperture_size = size;
 
 	if (intel_map(sInfo) < B_OK)
@@ -928,6 +943,7 @@ intel_create_aperture(uint8 bus, uint8 device, uint8 function, size_t size,
 			" entries of 8 bytes, aperture %" B_PRIuSIZE " entries\n",
 			sInfo.gtt_physical_base, sInfo.gtt_entries,
 			sInfo.aperture_entries);
+		sInfo.in_use = true;
 		*_aperture = NULL;
 		return B_OK;
 	}
@@ -946,6 +962,11 @@ intel_create_aperture(uint8 bus, uint8 device, uint8 function, size_t size,
 
 	asm("wbinvd;");
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	sInfo.in_use = true;
+// SPDX-SnippetEnd
 	*_aperture = NULL;
 	return B_OK;
 }
@@ -955,6 +976,11 @@ void
 intel_delete_aperture(void* aperture)
 {
 	intel_unmap(sInfo);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	sInfo.in_use = false;
+// SPDX-SnippetEnd
 }
 
 
