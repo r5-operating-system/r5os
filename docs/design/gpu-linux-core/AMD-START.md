@@ -1,6 +1,6 @@
 # What amdgpu needs to start on the AMD test computer
 
-For step L5 of `docs/design/GPU-LINUX-CORE.md`. Read on 29 Dec 2026 in Linux 7.3.11, in files with a free licence only. **Nothing here has run.** Paths are below `drivers/gpu/drm/amd/amdgpu/` unless they say otherwise. The chip is Renoir's family: graphics 9.3.0, `0x15e7`, `0x1636`, `0x1638` and `0x164c` (`amdgpu_drv.c`).
+For step L5 of `docs/design/GPU-LINUX-CORE.md`. Read on 29 Dec 2026 in Linux 7.3.11, in files with a free licence only. The first start on a card was on 29 Dec 2026, and its screen stayed black ("The black screen" below). Paths are below `drivers/gpu/drm/amd/amdgpu/` unless they say otherwise. The chip is Renoir's family: graphics 9.3.0, `0x15e7`, `0x1636`, `0x1638` and `0x164c` (`amdgpu_drv.c`).
 
 ## State of the build
 
@@ -14,9 +14,9 @@ On 29 Dec 2026 `amdgpu`, with its screen code, compiles with Haiku's compiler: 9
 |---|---|---|---|
 | `ce`, `pfp`, `me`, `mec`, `rlc` | Drawing and calculating | `gfx_v9_0.c` | Yes |
 | `mec2` | Not asked for on 9.3.0 | `gfx_v9_0_load_mec2_fw_bin_support()` | Yes |
-| `asd`, `ta` | The security processor | `psp_v12_0_init_microcode()` | **No** |
-| `sdma` | The copy engine | `sdma_v4_0.c`, `amdgpu_sdma.c` | **No** |
-| `vcn` | Video | `amdgpu_vcn_early_init()` | **No** |
+| `asd`, `ta` | The security processor | `psp_v12_0_init_microcode()` | In the package |
+| `sdma` | The copy engine | `sdma_v4_0.c`, `amdgpu_sdma.c` | In the package |
+| `vcn` | Video | `amdgpu_vcn_early_init()` | In the package |
 | `dmcub` | The screen, only with the screen code | Display Core | Yes |
 
 A missing file stops the whole start: `amdgpu_ucode_request()` answers `-ENODEV`, and only `-ENOENT` lets the start go on without that part (`amdgpu_device.c`, the loop over `early_init`). So the four are needed. The video part can be left out with `ip_block_mask`, but then its power is not managed either; that has not been looked at.
@@ -90,7 +90,7 @@ One, preferably MSI (`amdgpu_irq_init()` in `amdgpu_irq.c`). One ring for all me
 
 ## What R5 still has to write
 
-The connection to the shell, the add-on that takes the card instead of `radeon_hd`, and the first picture through `R5Display.h` are written (29 Dec 2026). None of it has run on a card. Left:
+The connection to the shell, the add-on that takes the card instead of `radeon_hd`, and the first picture through `R5Display.h` are written (29 Dec 2026). Whether it shows a picture on a card is not known yet. Left:
 
 1. **Flips and the pointer.** Until then app_server copies every picture with the processor and draws the pointer itself.
 2. **More than one screen, and a cable that comes or goes.**
@@ -122,6 +122,81 @@ One start answers these, from the log and from looking:
 - The built-in panel shows a picture at its own size and is lit (step 1). Its brightness changes (step 4).
 - An external screen comes when the cable goes in, and goes when it comes out.
 - After a normal shutdown `radeon_hd` starts as before, with the setting off.
+
+## The black screen
+
+On 29 Dec 2026 the driver ran on a card for the first time. R5's boot screen came, then the screen went black and the computer answered to nothing. The log ends before the first line of the driver, so it does not say where it stopped.
+
+**What was wrong, found without a card.** `scripts/test-linux-amdgpu.sh` starts AMD's driver, unchanged and with R5's layer, on a made-up card in a program on a PC. It uses a video BIOS and the firmware of this chip. There every start with the screens failed at the same place:
+
+1. The layer answered "no such device" when `amdgpu` put itself on the list for the sound of a screen (`component_add()`). In Linux that goes well without a sound driver too. `amdgpu` ends the start of its screens after an error there, and by then the picture of the firmware is gone.
+2. The way out then turned the screens off through a Display Core that was gone already, and read address 0. In R5's kernel that stops the computer.
+
+That fits what was seen. **A card has not confirmed it yet.**
+
+| Repaired | Where |
+|---|---|
+| `component_add()` answers as Linux does | `include/r5_absent.h` |
+| A start that fails leaves the screens alone when there is no Display Core | `include/r5_amdgpu_device.h` |
+| An object that lives inside its parent goes before it, and a set of objects counts for its parent | `distro/third_party/linux-layer/src/device.c` |
+| The list of parts is given back after a start that fails | `amdgpu/r5_amdgpu.c` |
+| A panel does not show its own copy of the picture: it would not see what app_server draws | `amdgpu/r5_amdgpu.c` |
+
+The other answers "not here" in `r5_absent.h` and `r5_screen.h` were read one by one, at each place where `amdgpu` uses them. In those places it goes on.
+
+**What the made-up card shows:** all parts start, with the screen's own firmware; each engine does the test jobs of `amdgpu`; the driver stops, rests as at a shutdown, and gives up cleanly when a part does not answer. Its thread needed 5.3 KB of the 16 KB of stack. **What it does not show:** a picture. It has no screen, its firmware is not really run, and it only answers what it was taught.
+
+**The steps of a start are on the disk now.** With `gpu_debug true`, `StartTrail.cpp` writes each step to `/boot/system/var/log/r5-gpu/start.txt` before it begins, and the start waits for the disk. The last line is the step that did not end. The start before it is in `start-before.txt`.
+
+## The stick
+
+The first one gave the black screen above. The owner decides when there is another.
+
+**To make it,** after an image from this repository (the regular one, which has the package `r5_amd_gpu_firmware`):
+
+1. `LINUX_SRC=<Linux 7.3.11> CORES=amdgpu scripts/check-linux-layer-haiku.sh -d FOLDER`
+2. `AMD_GPU=FOLDER/amd_gpu scripts/plant-m10-stick.sh amd`, then `write-stick.py` as always.
+
+The image must be from the same tree: app_server needs `r5_screen.accelerant`. The mode puts these things on the stick:
+
+- `amd_gpu`, in `non-packaged`;
+- in the settings of `radeon_hd`: `gpu_maker_core true` and `gpu_debug true`, and `gpu_present`, `gpu_opengl` and `gpu_compositor` off, so that the desktop is drawn by the processor and only the screen is new;
+- the line that hides `radeon_hd`;
+- the command `amd-next`;
+- an empty `start.txt` at its full length, so that the steps of the first start are safe.
+
+**The first start:**
+
+1. Start the computer from the stick. The panel goes black for a moment and then shows the desktop at its own size.
+2. Type `amd-next`. It says which driver runs and keeps the log.
+3. When it says that AMD's own driver runs: `r5-gpu-isolation`, then VulkanTeapot for a minute, then `amd-next` again. These are the first jobs for the card.
+4. Restart once. The picture has to come again.
+5. `amd-next r5`, answer Yes, restart. The desktop has to come up with `radeon_hd` as before. Shut down normally.
+
+**When the screen stays black:**
+
+1. Wait a minute. Each step of the start is on the stick already; the rest of the log follows once a second.
+2. Press the power button shortly, and wait half a minute. R5 may still run and shut down by itself.
+3. When it stays on, hold the power button until the computer is off.
+4. Start again. AMD's driver stays off now, and the picture is that of the firmware. Type `amd-next` once: it says the last step, and keeps the steps. Then `amd-next r5`, and restart.
+
+When that start shows nothing either: hold Shift at the start, open the safe mode options, and turn on "Disable user add-ons". That leaves `amd_gpu` out.
+
+**In the log,** in this order. Where it stops says what is wrong.
+
+| Line | Says |
+|---|---|
+| `detected ip block number` | The table of the parts could be read from video memory |
+| `Fetched VBIOS from VFCT` | The video BIOS is there |
+| `Detected VRAM RAM=`, `of GTT memory ready` | The memory is set up |
+| `for PSP TMR`, `SMU is initialized successfully!` | The security processor and the power firmware answer |
+| `uses VM inv eng` | The engines are being set up |
+| `radeon_hd: programs may hold` | R5's shell runs on top |
+| `radeon_hd: the maker's core draws on` | The core is complete |
+| `radeon_hd: the maker's core has the screens` | app_server can take the screen |
+| `radeon_hd: screen: …` | The table under "What the first picture writes in the log" |
+
+These must not be there: `Fatal error during GPU init`, `test failed`, `the maker's core does not run`, `IT STANDS STILL`, `TOO LITTLE`, `the card is off until the next start`.
 
 ## Not established
 

@@ -38,7 +38,7 @@
 # "Turn off driver" in Device Manager does it, and app_server draws in software.
 set -eu
 HAIKU=/home/nickr/r5os/haiku
-IMG="$HAIKU/generated.x86_64/r5-os-anyboot.iso"
+IMG="${IMG:-$HAIKU/generated.x86_64/r5-os-anyboot.iso}"
 BFS="$HAIKU/generated.x86_64/objects/linux/x86_64/release/tools/bfs_shell/bfs_shell"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 STAGE=/tmp/m10-plant
@@ -157,6 +157,11 @@ amd)
 	[ -f "${AMD_GPU:-}" ] || { echo "plant FAIL: AMD_GPU is no file" >&2; exit 1; }
 	printf '%s\n' gpu_maker_core\ true gpu_debug\ true gpu_present\ false \
 		gpu_opengl\ false gpu_compositor\ false > "$STAGE/radeon_hd"
+	tr -d '\r' < "$ROOT/distro/graphics/boot/amd-next" > "$STAGE/amd-next"
+	chmod 755 "$STAGE/amd-next"
+	# The file of the start's steps (StartTrail.cpp), at its full length already: a
+	# file that a start makes can be gone when the power is cut.
+	head -c 262144 /dev/zero | tr '\0' '\n' > "$STAGE/start.txt"
 	printf 'Package haiku {\n\tBlockedEntries {\n\t\t%s\n\t}\n}\n' \
 		add-ons/kernel/drivers/bin/radeon_hd > "$STAGE/packages"
 	cp "$AMD_GPU" "$STAGE/amd_gpu"
@@ -230,9 +235,22 @@ if [ -f "$STAGE/packages" ]; then
 rm myfs/system/settings/packages
 cp :$STAGE/packages myfs/system/settings/packages
 cp myfs/system/settings/packages :$STAGE/packages.back
+mkdir myfs/system/non-packaged/bin
+rm myfs/system/non-packaged/bin/amd-next
+cp :$STAGE/amd-next myfs/system/non-packaged/bin/amd-next
+cp myfs/system/non-packaged/bin/amd-next :$STAGE/amd-next.back
+mkdir myfs/system/var
+mkdir myfs/system/var/log
+mkdir myfs/system/var/log/r5-gpu
+rm myfs/system/var/log/r5-gpu/start.txt
+cp :$STAGE/start.txt myfs/system/var/log/r5-gpu/start.txt
+cp myfs/system/var/log/r5-gpu/start.txt :$STAGE/start.txt.back
 quit
 EOT
-	cmp "$STAGE/packages" "$STAGE/packages.back" || { echo "plant FAIL: packages differs" >&2; exit 1; }
+	for name in packages amd-next start.txt; do
+		cmp "$STAGE/$name" "$STAGE/$name.back" \
+			|| { echo "plant FAIL: $name differs" >&2; exit 1; }
+	done
 fi
 if [ "${1:-}" = video ] && [ -n "${FILMS:-}" ]; then
 	N=myfs/system/non-packaged

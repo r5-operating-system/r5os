@@ -35,6 +35,7 @@
 
 #include "Driver.h"
 #include "Shell.h"
+#include "StartTrail.h"
 #include "VideoStart.h"
 
 #include <r5_firmware_list.h>
@@ -56,7 +57,15 @@ static bool sScreen;
 static const char* sScreenNode;
 // while a start with the screens has not shown a picture
 static VideoStart* sScreenStart;
+static bool sTrail;
 static const char* sDevices[4];
+
+// what the first start with the screens leaves behind (keep_log())
+static const char* const kLog = "/boot/system/var/log/syslog";
+static const int32 kLogTurns = 60;
+static const bigtime_t kLogPause = 1000000;
+static thread_id sLogKeeper = -1;
+static sem_id sLogKept = -1;
 
 static const char* const kFolders[] = R5_FIRMWARE_FOLDERS;
 static char sVideoMark[B_PATH_NAME_LENGTH];
@@ -111,6 +120,58 @@ read_settings(R5Shell::Settings& settings)
 		"gpu_maker_screen", true, false);
 	if (handle != NULL)
 		unload_driver_settings(handle);
+}
+
+
+// #pragma mark - the log of a start without a picture
+
+
+/*!	With the screen black somebody turns the power off, and the lines that say why
+	are then still in memory. So the log goes to the disk once a second, until there
+	is a picture, a minute at most.
+*/
+static status_t
+keep_log(void* /*data*/)
+{
+	status_t status = B_TIMED_OUT;
+	for (int32 i = 0; i < kLogTurns && status == B_TIMED_OUT; i++) {
+		status = acquire_sem_etc(sLogKept, 1, B_RELATIVE_TIMEOUT, kLogPause);
+		// The file is a new one when the log was full.
+		int file = open(kLog, O_RDONLY | O_CLOEXEC);
+		if (file >= 0) {
+			fsync(file);
+			close(file);
+		}
+	}
+	return B_OK;
+}
+
+
+static void
+start_keeping_log()
+{
+	sLogKept = create_sem(0, "gpu log kept");
+	if (sLogKept < 0)
+		return;
+	sLogKeeper = spawn_kernel_thread(keep_log, "gpu log keeper",
+		B_NORMAL_PRIORITY, NULL);
+	if (sLogKeeper >= 0)
+		resume_thread(sLogKeeper);
+}
+
+
+static void
+stop_keeping_log()
+{
+	if (sLogKept < 0)
+		return;
+	delete_sem(sLogKept);
+	status_t status;
+	while (sLogKeeper >= 0
+		&& wait_for_thread(sLogKeeper, &status) == B_INTERRUPTED)
+		;
+	sLogKeeper = -1;
+	sLogKept = -1;
 }
 
 
@@ -181,6 +242,9 @@ start_thread(void* /*data*/)
 {
 	if (!begin_with_screen())
 		return B_NOT_ALLOWED;
+	// Only now: a start that does not happen leaves the steps of the last one alone.
+	if (sTrail)
+		start_trail_begin(kMaker.name);
 	if (lx_layer_start() != 0) {
 		gpu_driver_start_is_good();
 		return B_NO_MEMORY;
@@ -195,6 +259,8 @@ start_thread(void* /*data*/)
 	int answer = kMaker.start(videoStart.Begin(sVideo), sScreen, &sCore);
 	dprintf("%s: %lu bytes of the stack left after the start of the core\n",
 		kMaker.name, lx_haiku_stack_untouched());
+	start_trail_add(answer == R5_CORE_OK ? "R5: the core has started\n"
+		: "R5: the core did not start\n");
 	// A core that starts has waited for a job on each engine. One that refuses a
 	// card has not touched it.
 	if (answer == R5_CORE_OK || answer == R5_CORE_NOT_SUPPORTED)
@@ -214,6 +280,8 @@ gpu_driver_start_is_good()
 {
 	if (sScreenStart != NULL)
 		sScreenStart->Done();
+	if (sLogKept >= 0)
+		release_sem(sLogKept);
 }
 
 
@@ -265,6 +333,9 @@ start_card()
 	R5Shell::Settings settings;
 	read_settings(settings);
 	lx_layer_log(settings.debug);
+	sTrail = settings.debug;
+	if (sScreen && settings.debug)
+		start_keeping_log();
 
 	status_t status = gpu_driver_run(start_thread, NULL, "gpu core starts");
 	if (status != B_OK)
@@ -276,6 +347,7 @@ start_card()
 		status = sCard != NULL ? sCard->Init() : B_NO_MEMORY;
 		if (status == B_OK) {
 			sSensors = settings.sensors;
+			start_trail_add("R5: programs can use the card\n");
 			if (sScreen)
 				sScreenNode = kMaker.screen->start(sFound, sCore);
 			return B_OK;
@@ -308,6 +380,8 @@ init_driver()
 				lx_haiku_exit();
 		}
 		if (status != B_OK) {
+			start_trail_end();
+			stop_keeping_log();
 			delete sScreenStart;
 			sScreenStart = NULL;
 			kMaker.give_back();
@@ -350,6 +424,8 @@ uninit_driver()
 	sCard = NULL;
 	sScreenNode = NULL;
 	stop_core();
+	start_trail_end();
+	stop_keeping_log();
 	delete sScreenStart;
 	sScreenStart = NULL;
 	lx_haiku_exit();
