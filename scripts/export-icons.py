@@ -199,6 +199,13 @@ ICONS = [
 	("snake", "r5-apps:games/snake/Snake.rdef", "vector_icon", None),
 	("towerup", "r5-apps:games/towerup/TowerUp.rdef", "vector_icon", None),
 	("untangle", "r5-apps:games/untangle/Untangle.rdef", "vector_icon", None),
+	# Postan and its sign-in windows (generate-postan-icons.py)
+	("postan", "icons/hvif/postan.hvif", None, None),
+	("postan-login", "icons/hvif/postan-login.hvif", None, None),
+	("postan-browser", "icons/hvif/postan-browser.hvif", None,
+		"the globe (net_server)"),
+	("postan-code", "icons/hvif/postan-code.hvif", None, None),
+	("postan-not-found", "icons/hvif/postan-not-found.hvif", None, None),
 	# the icons in TowerUp, drawn for it here
 	("towerup-lobby", "icons/hvif/towerup-lobby.hvif", None, None),
 	("towerup-offices", "icons/hvif/towerup-offices.hvif", None, None),
