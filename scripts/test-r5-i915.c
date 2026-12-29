@@ -186,6 +186,9 @@ fake_map_overlap(int fd, uint64_t va, uint64_t bytes)
 }
 
 
+static uint32_t gHuc;
+
+
 static void
 fake_intel_info(r5_gpu_intel_info *intel)
 {
@@ -197,6 +200,7 @@ fake_intel_info(r5_gpu_intel_info *intel)
 	intel->version = R5_GPU_INTEL_INFO_VERSION;
 	intel->device_id = 0x9b41;
 	intel->revision = 2;
+	intel->huc = gHuc;
 	intel->graphics_ver = 90;
 	intel->platform = R5_GPU_INTEL_PLATFORM_COMETLAKE;
 	intel->flags = R5_GPU_INTEL_HAS_LLC;
@@ -1669,6 +1673,24 @@ open_fake(uint32_t vendor)
 }
 
 
+/* The state of the processor for video, as the kernel gives it. The library asks
+ * once for each file. */
+static void
+test_huc(void)
+{
+	static const uint32_t kStates[] = { R5_GPU_INTEL_HUC_RUNS,
+		R5_GPU_INTEL_HUC_FAILED };
+	for (int i = 0; i < 2; i++) {
+		int fd = open_fake(R5_GPU_VENDOR_INTEL);
+		int value = -1;
+		gHuc = kStates[i];
+		CHECK(getparam(fd, I915_PARAM_HUC_STATUS, &value) == 0
+			&& value == (i == 0));
+	}
+	gHuc = R5_GPU_INTEL_HUC_OFF;
+}
+
+
 int
 main(void)
 {
@@ -1687,6 +1709,7 @@ main(void)
 	test_shared(open_fake(R5_GPU_VENDOR_INTEL),
 		open_fake(R5_GPU_VENDOR_INTEL));
 	test_api_version(open_fake(R5_GPU_VENDOR_INTEL));
+	test_huc();
 	printf("PASS %d checks\n", gChecks);
 	return 0;
 }

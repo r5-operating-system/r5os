@@ -17,7 +17,7 @@ Today the processor decodes every video in R5. Graphics cards have a separate pa
 
 **What people will notice, and when.** Nothing yet. The maker's drivers are off by default and in no released image, and video will be off inside them until the pictures have been compared on a real computer. After that: less work for the processor during a video, so probably less noise and a longer battery life, and 4K that plays smoothly where it does not now. None of that has been measured in R5.
 
-**What it asks of the owner.** Three sticks at most, and two of them can be the ones that the Driver Kit needs anyway. The old plan had six. The order and the firmware were decided on 29 Dec 2026 (decisions 5 to 7). A new Mesa package still needs a yes, and so does publishing a package with the firmware.
+**What it asks of the owner.** Three sticks at most, and two of them can be the ones that the Driver Kit needs anyway. The old plan had six. The order and the firmware were decided on 29 Dec 2026 (decisions 5 to 7). A new Mesa package still needs a yes, and so does publishing a new version of the firmware.
 
 "Not looked into yet" and "not known yet" in this document mean what they say: there is no source or measurement for it here.
 
@@ -32,6 +32,7 @@ Today the processor decodes every video in R5. Graphics cards have a separate pa
 | 5 | **Order** (29 Dec 2026). Intel first, then AMD | Section 9 |
 | 6 | **Firmware** (29 Dec 2026). The four files for Comet Lake may be in R5: `kbl_guc_70.1.1`, `kbl_huc_4.0.0`, `cml_guc_70.1.1` and `cml_huc_4.0.0`. For the AMD test computer: `green_sardine_vcn`, and the three others without which AMD's core does not start, `green_sardine_asd`, `green_sardine_ta` and `green_sardine_sdma` | Not added yet |
 | 7 | **All cards** (29 Dec 2026). Video has to work in general, not only on the chips of the two test computers. That brings more firmware | "One code for all chips" in section 9, and "How the firmware gets into R5" in section 8 |
+| 8 | **The firmware for all cards goes into the image** (29 Dec 2026), in packages of their own, and is not fetched later. Publishing the packages is a separate yes | "How the firmware gets into R5" in section 8 |
 
 ## 1. What there is
 
@@ -150,6 +151,8 @@ What it asks of us:
 
 ### The engine
 
+**Written on 29 Dec 2026, for all cards that the glue takes; it ran on a made-up card only** (step V1, section 9). Points 1 to 3 below say why it is as it is. Point 4 is still open.
+
 1. **Name it.** `fill_block()` and `i915_facts()` take the engines from `i915`'s own list, `VCS0` first.
 2. **Send the job there.** `i915_submit()` takes the engine from `job->ring`: `I915_EXEC_BSD`, with `I915_EXEC_BSD_RING1` for the first one when there are two. On version 9 only the first can do H.265 (`anv_physical_device.c` 2952), so R5 names only that one there.
 3. **One line of jobs per engine.** The glue makes one context for a program, with `I915_CONTEXT_CREATE_FLAGS_SINGLE_TIMELINE`: every job waits for the one before it, on whatever engine. The pictures would be right, but the window would wait for films that are decoded ahead, and a long decode would hold up drawing. It needs a context for each engine, with the same addresses, and `wait_fence()` may then only skip waits of the same context.
@@ -159,7 +162,7 @@ What it asks of us:
 
 - The HuC is a small processor beside the engine, and the GuC checks its signature. On version 9 and 11, and on Tiger Lake and Rocket Lake, `i915` leaves both off by itself (`intel_uc.c`, `uc_expand_default_options()`). R5 has to set `enable_guc` to 2, "HuC load", before `i915` starts. Nothing sets it today. Jobs still go the same way as now: only the value 1 gives them to the GuC.
 - With that value the start asks for two files. For Comet Lake they are `cml_guc_70.1.1.bin` and `cml_huc_4.0.0.bin` from revision 5 on, and the `kbl` files of the same versions before that (`intel_uc_fw.c` 105-128). The recording names `kbl` for the Intel test computer.
-- **A missing file is safe:** `i915` writes "GuC is uninitialized" and goes on, without H.265 (for VP9 see section 10, point 4). **A file that does not start is not safe:** `i915` then gives up the whole card (`__uc_init_hw()` answers `-EIO`, and `i915_gem_init()` declares it "wedged"), and R5 draws in software. That is why video has a setting of its own, off by default.
+- **A missing file is safe:** `i915` writes "GuC is uninitialized" and goes on, without H.265 (for VP9 see section 10, point 4). **A file that does not start is not safe:** `i915` then gives up the whole card (`__uc_init_hw()` answers `-EIO`, and `i915_gem_init()` declares it "wedged"), and R5 draws in software. That is why video has a setting of its own, off by default. **It cannot start again without video in the same session:** once a firmware was tried, its place in the card's memory is locked until the computer starts again, and `i915` then refuses to go on without it, because the card could hang (`__uc_check_hw()`). So R5 writes down that a start with video began (`gpu-driver/VideoStart.cpp`, #6427). When the last one did not end well, the next start is without video, until R5 or the firmware has a new version.
 - After a reset of the whole card `i915` loads both again (`intel_uc_init_hw()`, called when the GT starts again).
 - The glue has to report the state (`intel_huc_check_status()`), and the DRM library has to pass it on as `HUC_STATUS`.
 - **The place of the firmware.** `i915` keeps the top 18 MB of the card's address table for it (`ggtt_reserve_guc_top()`), and R5 has taken out the part of the screen (`intel_vgt_balloon()`). These two may not overlap. On the Intel test computer that has to be read from the log.
@@ -177,7 +180,7 @@ So the flag means "nobody at Mesa has said that it is finished". R5 needs a smal
 
 ### Which chips the glue takes
 
-`is_known()` in `r5_i915.c` takes versions 8 to 12 with a shared cache and four levels of page tables. Broxton, Gemini Lake, Elkhart Lake and Jasper Lake do not meet that and are refused, while the table in `GPU-LINUX-CORE.md` has most of them under L4. That has nothing to do with video, but those cards get no video either until it is settled.
+`is_known_id()` in `r5_i915.c` takes versions 8 to 12 with a shared cache and four levels of page tables. With `gpu_maker_video true` it also takes Broxton and Gemini Lake, which have no shared cache but can look into the processor's, and Elkhart Lake and Jasper Lake, which have shorter addresses. Without that setting they are refused as before. Broxton is always refused behind an IOMMU, because `i915` stops all processors there and the layer cannot. Meteor Lake, Cherryview and separate cards are refused.
 
 ## 5. The recording of Linux
 
@@ -270,7 +273,7 @@ Nothing changes in the Haiku API or ABI. An application that reads frames gets t
 
 ## 8. Licences and patents
 
-These are facts for the owner, not legal advice. **No firmware was downloaded for this rewrite, and none comes in without the owner's yes.** Decisions 6 and 7 are that yes for the cards that R5 drives. None has been added yet.
+These are facts for the owner, not legal advice. **No firmware comes in without the owner's yes.** Decisions 6 to 8 are that yes for the cards that R5 drives. The packages are published and in the list of the image (29 Dec 2026).
 
 ### Firmware
 
@@ -297,7 +300,18 @@ The names are from Linux 7.3.11 (`intel_uc_fw.c`, `amdgpu_vcn.c`, `amdgpu_uvd.c`
 
 ### How the firmware gets into R5
 
-The sizes are of linux-firmware of 4 Dec 2026, not compressed, read from the list of files of a mirror.
+**Chosen by the owner on 29 Dec 2026: all in the image** (decision 8). `distro/gpu-firmware/pack-gpu-firmware.sh` makes the packages, from linux-firmware 20261224:
+
+| Package | Cards | Files | Unpacked | The package |
+|---|---|---|---|---|
+| `r5_amd_gpu_firmware` | `amdgpu`, and `radeon` for the cards before GCN | 985 and 4 links | 128.0 MB | 43.6 MB |
+| `r5_intel_gpu_firmware` | `i915` and `xe` | 140 and 4 links | 36.5 MB | 16.6 MB |
+
+Together 60.2 MB. The image of 29 Dec 2026 is a volume of 2147 MB with 871 MB in use, so the packages fit without making it larger. The download of the image grows by about their size, because they are compressed already.
+
+The packages have every file of the four folders, also for compute cards and in older versions. One file is not in them: `isp_4_1_1.bin`, for a camera, is under `LICENSE.amdisp`, which allows it for one series of chips only, and which AMD can end. The owner chose to leave it out (29 Dec 2026). Linux 7.3.11 also names 38 files that linux-firmware does not have.
+
+The rest of this section is how the choice was made. The sizes in it are of linux-firmware of 4 Dec 2026, not compressed, read from the list of files of a mirror.
 
 | Files | Number | Size |
 |---|---|---|
@@ -306,7 +320,7 @@ The sizes are of linux-firmware of 4 Dec 2026, not compressed, read from the lis
 | Everything of `amdgpu`, also for drawing, for cards that R5 leaves out, and older versions | 739 | 125 MB |
 | Everything of `xe` and of `radeon` | 261 | 15 MB |
 
-So all of it together is at most about 150 MB, next to an image of Alpha 1 that is a download of 816 MB. How small it gets when it is packed was not measured.
+So all of it together is at most about 150 MB, next to an image of Alpha 1 that is a download of 816 MB.
 
 | Choice | For | Against |
 |---|---|---|
@@ -314,11 +328,11 @@ So all of it together is at most about 150 MB, next to an image of Alpha 1 that 
 | Fetch what the card needs after the first start | A small image | The first start is without the card, it needs a network, and it needs a service that knows which card wants which files |
 | In the image what most people have, the rest fetched | Something between | Both kinds of work |
 
-With the advice nothing has to be fetched on a person's computer. The build does the fetching:
+With this choice nothing has to be fetched on a person's computer:
 
-1. A list in the repository names every file, its SHA-256 and its licence. It is made from the names in Linux's own code, so that a new Linux version shows what is missing.
-2. A script takes exactly those files from one fixed version of linux-firmware, checks them and makes the packages, one for AMD and one for Intel. The files do not go into git.
-3. The packages go the way of every R5 package (`distro/packages/README.md`): a GitHub Release with a SHA-256 in `packages.sha256`. Publishing needs the owner's yes.
+1. **Done.** `distro/gpu-firmware/firmware.tsv` names every file, its size, its SHA-256 and its licence. `make-list.py` writes it from `WHENCE` and stops at a licence that nobody has read. It makes no selection, and stops at a file that `WHENCE` does not name.
+2. **Done.** `pack-gpu-firmware.sh` takes those files from one fixed commit of linux-firmware, compares each with the list and makes the packages. The files do not go into git.
+3. **Done**, with the owner's yes of 29 Dec 2026. The packages go the way of every R5 package (`distro/packages/README.md`): a GitHub Release with a SHA-256 in `packages.sha256`. A new version needs a new yes. `distro/UserBuildConfig` installs them.
 4. The same list makes the table that the layer checks before it gives a file to a driver.
 
 **The very first start, and no internet.** With the advice these need nothing special: the files are on the stick, in the installed system and in the recovery partition. It is also the reason not to fetch: Wi-Fi may not work yet on a new computer, and people start R5 from a stick to see whether it runs.
@@ -386,7 +400,7 @@ This says what is no longer needed if the maker's core works. For Intel a real c
 
 | Step | What it gives | On a PC or in QEMU | Stick | How a mistake shows |
 |---|---|---|---|---|
-| **V1** Intel, first pictures | `gpu_maker_video true` in the settings of the screen's driver. With it the glue sets `enable_guc` to 2 and names the engine. Without it all stays as it is | The made-up card of `scripts/linux-layer-test` has a video engine: a job on each ring, order between them, a missing firmware file, a refused one | **Stick 1, the one with the open checks of L4** | One start without video and one with it. The log names the HuC. `r5-video-test`, then the ten films compared; the number of the first picture that differs, and which plane |
+| **V1** Intel, first pictures | `gpu_maker_video true` in the settings of the screen's driver. With it the glue sets `enable_guc` to 2 and names the engine. Without it all stays as it is | The made-up card of `scripts/linux-layer-test` has a video engine: a job on each ring, order between them, a missing firmware file, a refused one | **Stick 1, the one with the open checks of L4** | **The code and the first check are done; the stick is not.** One start without video and one with it. The log names the HuC. `r5-video-test`, then the ten films compared; the number of the first picture that differs, and which plane |
 | **V2** Intel, it can stay on | MediaPlayer without the copy, a hang while a film plays, two players, an hour of playing, power against the processor | The fallback with `test_fail_picture`, the look with colour bars, and the card's own check with a wrong checksum | **Stick 2.** Free for L4b too, if that is ready | The desktop has to go on; the film goes on with the processor |
 | **V3** AMD | The same for the AMD test computer: glue, firmware, the list of registers, both checks above | As V1, with a made-up AMD card, when the Driver Kit has one | **Stick 3, one of those of L5**, after the card draws | As V1 and V2. The recording is there for a start that fails |
 | **V4** More cards, on by default | Per family, when L6 and L7 bring it: UVD and VCN 1 by a patch in RADV, with the card's own check to decide; GCN 1 and 2; Arc; `xe` | | With the sticks of those steps | The same ten films on each |
@@ -416,10 +430,12 @@ A work list, smallest first. None of it is in this pull request.
 
 1. `Buffers.cpp`, `Shell.h`: the mark on ring 0 only. Done in #6359, by the video work.
 2. The limits for buffers of `i915` (on its list already).
+Items 3, 4, 5, 7 and 9 are written by the video work (29 Dec 2026, step V1).
+
 3. Intel, in `r5_i915.c`: the engines in `fill_block()` and `i915_facts()`, `ring_usable()`, and the state of the HuC.
 4. Intel, in `r5_i915_jobs.c`: the engine from `job->ring`, and a context per engine.
 5. Intel: `enable_guc` set to 2 before `i915` starts, only with `gpu_maker_video true`.
-6. The list of firmware, the packages and the table of SHA-256 (section 8), for all cards.
+6. The table of SHA-256 in the layer (section 8). The list of firmware and the packages are made, in `distro/gpu-firmware`.
 7. Two engines on the made-up card of the test, with a program that uses both.
 8. AMD's glue, when it is written: the first video ring with its version, firmware version and formats, and jobs through `amdgpu_cs.c`.
 9. Intel, all chips: `platform` and `mocs_version` for more than Comet Lake and version 9, and Broxton, Gemini Lake, Elkhart Lake and Jasper Lake, which `is_known()` refuses (section 4).

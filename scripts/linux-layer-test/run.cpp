@@ -29,6 +29,7 @@
 
 extern "C" {
 #include "test.h"
+#include "amd_clocks.h"
 }
 #include "test_device.h"
 
@@ -512,7 +513,8 @@ make_memory()
 
 
 /*!	The program that shares buffers with the first one. The driver does the work
-	in this thread.
+	in this thread, and calculates in it too: this program has settings of its own
+	for that, finds them back, and finds nothing of what the kernel calculated.
 */
 static int
 be_second_program()
@@ -520,9 +522,44 @@ be_second_program()
 	if (!make_memory())
 		return 1;
 	int device = open("/dev/" LINUX_LAYER_TEST_DEVICE, O_RDWR);
-	if (device < 0 || ioctl(device, LINUX_LAYER_TEST_SECOND, NULL, 0) != 0) {
+
+	uint32 mxcsr = TEST_PROGRAM_MXCSR;
+	uint16 control = TEST_PROGRAM_CONTROL;
+	uint64 registers[32] __attribute__((aligned(16)));
+	asm volatile("ldmxcsr %0" : : "m" (mxcsr));
+	asm volatile("fldcw %0" : : "m" (control));
+	const int result = ioctl(device, LINUX_LAYER_TEST_SECOND, NULL, 0);
+	asm volatile(
+		"movaps %%xmm0, 0(%0); movaps %%xmm1, 16(%0);"
+		"movaps %%xmm2, 32(%0); movaps %%xmm3, 48(%0);"
+		"movaps %%xmm4, 64(%0); movaps %%xmm5, 80(%0);"
+		"movaps %%xmm6, 96(%0); movaps %%xmm7, 112(%0);"
+		"movaps %%xmm8, 128(%0); movaps %%xmm9, 144(%0);"
+		"movaps %%xmm10, 160(%0); movaps %%xmm11, 176(%0);"
+		"movaps %%xmm12, 192(%0); movaps %%xmm13, 208(%0);"
+		"movaps %%xmm14, 224(%0); movaps %%xmm15, 240(%0);"
+		: : "r" (registers) : "memory");
+	asm volatile("stmxcsr %0" : "=m" (mxcsr));
+	asm volatile("fnstcw %0" : "=m" (control));
+	const uint32 start = 0x1f80;
+	asm volatile("ldmxcsr %0" : : "m" (start));
+	asm volatile("fninit");
+
+	if (device < 0 || result != 0) {
 		fprintf(stderr, "FAIL the second program: %s\n", strerror(errno));
 		return 1;
+	}
+	if (mxcsr != TEST_PROGRAM_MXCSR || control != TEST_PROGRAM_CONTROL) {
+		fprintf(stderr, "FAIL settings of the second program: %#" B_PRIx32
+			" %#x\n", mxcsr, control);
+		return 1;
+	}
+	for (int i = 0; i < 32; i++) {
+		if (registers[i] != 0) {
+			fprintf(stderr, "FAIL xmm%d of the kernel: %#" B_PRIx64 "\n", i / 2,
+				registers[i]);
+			return 1;
+		}
 	}
 	close(device);
 	return 0;
@@ -564,8 +601,18 @@ run_tests(int argc, char** argv, bool buffers)
 	} else {
 		LayerTestRun run = {
 			argc > 1 ? atoi(argv[1]) : 20,
-			argc > 2 ? atoi(argv[2]) : 0
+			argc > 2 ? atoi(argv[2]) : 0,
+			0
 		};
+#ifdef R5_WITH_LINUX
+		void* memory = malloc(amd_clocks_size());
+		if (memory == NULL) {
+			fprintf(stderr, "FAIL no memory\n");
+			return 1;
+		}
+		run.clocks = amd_clocks(memory);
+		free(memory);
+#endif
 		result = ioctl(device, LINUX_LAYER_TEST_RUN, &run, sizeof(run));
 	}
 	int error = errno;

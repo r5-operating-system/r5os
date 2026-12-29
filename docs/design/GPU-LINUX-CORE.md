@@ -218,7 +218,7 @@ Display Core in R5 asks its host for registers, memory in video memory, firmware
 | Firmware of the display (DMCUB) | Loaded by the PSP, one firmware processor with one command ring | The shell must load it through the core. Without the display part the core does not load it itself |
 | Clocks for the display | The SMU. Linux's display part uses 19 different calls for it (`amdgpu_dpm_*` in `amdgpu_dm`) | Each needed call goes through the shell |
 | Hot plug, vertical blank | The one interrupt ring | R5 polls today, so not at first |
-| Reset and sleep | The core resets the whole chip. For the family of our test computer it does that **at every start** (`soc15_need_reset_on_init()` is true for Renoir) | The screen side must stop before and set its picture again after. What the reset does to a lit screen is not established |
+| Reset and sleep | The core resets the whole chip after a hang. In Linux 7.3 the family of our test computer is also reset when the driver is unloaded, no longer at every start (`gpu-linux-core/AMD-START.md`) | The screen side must stop before and set its picture again after. What the reset does to a lit screen is not established |
 
 ### And it would show a picture on one generation only
 
@@ -233,10 +233,10 @@ R5 builds 199 files of Display Core, for DCN 2.1. Linux has 452 source files in 
 - app_server, the accelerant, Settings and the multi-monitor code do not change.
 - The new calls are R5's (`R5_DISPLAY_*`, private, only for app_server's accelerant), not Linux's mode-setting calls.
 - One owner of the card: memory, firmware, clocks, reset and sleep stay together, as AMD tests them.
-- **It moves the screen code of these cards into the kernel.** Display Core uses floating point there, and **air/OS's way cannot be copied**: its `kernel_fpu_begin()` is empty, with the note that Haiku saves the state at every entry into the kernel. That is true for interrupts, not for a system call. `x86_64_syscall_entry` in R5's `interrupts.S` saves nothing, and only clears registers on the way out. Display Core would then calculate with the rounding and the error settings (MXCSR, x87 control word) of whatever program called, and leave its own behind. R5 needs a real pair: save, set the defaults, calculate without sleeping, put back. Or one kernel thread of its own for this work.
-- The AMD computer that works today keeps `radeon_hd` and its Display Core as the default. There the new way is off, unless a setting asks for it.
+- **It moves the screen code of these cards into the kernel.** Display Core uses floating point there, and **air/OS's way cannot be copied**: its `kernel_fpu_begin()` is empty, with the note that Haiku saves the state at every entry into the kernel. That is true for interrupts, not for a system call. `x86_64_syscall_entry` in R5's `interrupts.S` saves nothing, and only clears registers on the way out. Display Core would then calculate with the rounding and the error settings (MXCSR, x87 control word) of whatever program called, and leave its own behind. The layer has a real pair since the work for Intel: keep the settings of the caller, set the start values, put them back. With one file of AMD replaced, that is enough, and R5's kernel does not have to change: `gpu-linux-core/KERNEL-FLOAT.md`.
+- The AMD computer that works today keeps `radeon_hd` and its Display Core as the default. There the new way is off, unless a setting asks for it. What `amdgpu` needs to start on it: `gpu-linux-core/AMD-START.md`.
 
-This differs from the wish to keep the screen in R5's hands. What stays in R5's hands is the interface and everything above it. The floating point is work in R5's kernel, so its design is reviewed before it is written.
+This differs from the wish to keep the screen in R5's hands. What stays in R5's hands is the interface and everything above it. The design of the floating point (`gpu-linux-core/KERNEL-FLOAT.md`) is reviewed before it is written.
 
 | | Split as on Intel | Display part inside the core |
 |---|---|---|
@@ -428,7 +428,7 @@ It replaces steps L1 to L4 of `GPU-DRIVER-CHOICE.md`. The numbers are guesses, i
 5. What the AMD block of `r5_gpu.h` and Mesa need per generation, also for cards with memory of their own.
 6. Which real computers can test it.
 
-**L5, a part of it early (29 Dec 2026).** `amdgpu` without its screen code compiles and links on the same layer (`gpu-linux-core/README.md`, "AMD's core"). It has not run.
+**L5 on 29 Dec 2026.** `amdgpu` compiles and links on the same layer, with its screen code (`gpu-linux-core/README.md`, "AMD's core"). It has not run. What a first start asks, and what R5 still has to write for it, is in `gpu-linux-core/AMD-START.md`.
 
 It stops when L2 cannot be built without GPL code, when the screen cannot be kept apart in L4, or when the speed limit cannot be met. R5's own drivers then stay as they are, and L0 stays useful.
 
@@ -448,6 +448,16 @@ It stops when L2 cannot be built without GPL code, when the screen cannot be kep
 | A hang is repaired | Open. `gpu_hang_test` is only in R5's own core | A program that sends a job without an end; after it a normal job has to finish and the desktop has to go on |
 | app_server can start again | Open | Stop app_server from outside, as the last test; the desktop has to come back on the card |
 | No register of the screen is written by the core | Open (section 14) | A list of the writes, compared on a PC |
+
+**One start for the open rows,** in this order, so that a failure costs as little as possible. The image is a normal one with `gpu_maker_core true`.
+
+1. Use the desktop, then run `r5-gpu-isolation` and `r5-gpu-isolation pair`. Both have to say that they passed.
+2. Choose Sleep once. The computer stays on and says why.
+3. Note the speed of GLTeapot without its limit and of one Vulkan program. Do the same in a second start with `gpu_maker_core false`.
+4. Run the program with a job without an end. The desktop has to go on, and a job after it has to finish. **This program does not exist yet.**
+5. Stop app_server from outside. The desktop has to come back on the card. Then shut down normally.
+
+The log must have no "BO_CREATE refused" and no panic. The writes to registers of the screen are compared on a PC and need no start.
 
 ### All cards, old and new
 

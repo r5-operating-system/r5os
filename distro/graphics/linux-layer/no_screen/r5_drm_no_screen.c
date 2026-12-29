@@ -6,8 +6,6 @@
  * screen half of DRM is not built; this answers the names that the other half
  * calls (drm_drv.c, drm_file.c, drm_ioctl.c). intel_extreme or radeon_hd keeps
  * the screen (docs/design/gpu-linux-core/README.md).
- * It also has the entry of a card in Linux's /sys, of which drm_drv.c needs the
- * device itself: drivers print its name and hang things on it.
  *
  * Built with Linux's own headers, so the compiler compares every declaration.
  */
@@ -16,7 +14,6 @@
 #include <drm/drm_drv.h>
 #include <drm/drm_file.h>
 #include <drm/drm_mode_config.h>
-#include <video/nomodeset.h>
 
 #include "drm_crtc_internal.h"
 #include "drm_internal.h"
@@ -72,14 +69,6 @@ NO_SCREEN(drm_wait_vblank_ioctl)
 /* #pragma mark - from the start of a card to its end */
 
 
-bool
-video_firmware_drivers_only(void)
-{
-	/* Linux's "nomodeset"; whether R5 uses a card is settled before this */
-	return false;
-}
-
-
 void
 drm_connector_ida_init(void)
 {
@@ -131,54 +120,4 @@ void
 drm_property_destroy_user_blobs(struct drm_device* device,
 	struct drm_file* file)
 {
-}
-
-
-/* #pragma mark - the entry of a card */
-
-
-static void
-release_entry(struct device* entry)
-{
-	kfree(entry);
-}
-
-
-int
-drm_sysfs_init(void)
-{
-	return 0;
-}
-
-
-void
-drm_sysfs_destroy(void)
-{
-}
-
-
-/*	The device of one way into a card. drm_drv.c adds it, removes it and gives it
-	back, and then release_entry() is called. */
-struct device*
-drm_sysfs_minor_alloc(struct drm_minor* minor)
-{
-	const char* name = minor->type == DRM_MINOR_RENDER ? "renderD%d"
-		: minor->type == DRM_MINOR_PRIMARY ? "card%d" : "accel%d";
-	struct device* entry = kzalloc_obj(struct device);
-	int status;
-
-	if (entry == NULL)
-		return ERR_PTR(-ENOMEM);
-
-	device_initialize(entry);
-	entry->release = release_entry;
-	entry->parent = minor->dev->dev;
-	dev_set_drvdata(entry, minor);
-
-	status = dev_set_name(entry, name, minor->index);
-	if (status != 0) {
-		put_device(entry);
-		return ERR_PTR(status);
-	}
-	return entry;
 }

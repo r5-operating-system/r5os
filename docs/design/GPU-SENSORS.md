@@ -315,7 +315,7 @@ typedef struct {
 	uint64_t	shared_total;	/* GART the GPU may use */
 	uint64_t	shared_used;
 	char		name[64];	/* the card's name, from the device table */
-	uint8_t		_reserved[32];
+	char		driver[32];	/* the maker's driver that draws, or empty */
 	r5_gpu_engine_activity	engine[R5_GPU_ENGINE_MAX];
 } r5_gpu_activity;
 

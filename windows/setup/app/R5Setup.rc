@@ -1,0 +1,49 @@
+// SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+//
+// R5 Setup's resources. The pebble comes only from the generator's output
+// (scripts/generate-r5-artwork.py, distro/artwork/brand-kit), never a copy:
+// the PNGs are embedded as they are, and the icon is packed from them at
+// build time (tools/make_icon.py), without scaling.
+
+#include <windows.h>
+#include "Resources.h"
+
+1 RT_MANIFEST "R5Setup.manifest"
+
+IDI_R5SETUP ICON "R5Setup.ico"
+
+IDP_PEBBLE_16 RCDATA "r5-symbol-16.png"
+IDP_PEBBLE_22 RCDATA "r5-symbol-22.png"
+IDP_PEBBLE_32 RCDATA "r5-symbol-32.png"
+IDP_PEBBLE_64 RCDATA "r5-symbol-64.png"
+IDP_PEBBLE_128 RCDATA "r5-symbol-128.png"
+IDP_PEBBLE_256 RCDATA "r5-symbol-256.png"
+
+// The key SHA256SUMS.sig is checked with (WINDOWS-SETUP.md, section 4).
+IDR_RELEASE_KEY RCDATA "r5-release-key.pem"
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION 0,1,0,0
+PRODUCTVERSION 0,1,0,0
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+BEGIN
+	BLOCK "StringFileInfo"
+	BEGIN
+		BLOCK "040904b0"
+		BEGIN
+			VALUE "CompanyName", "R5 Operating System"
+			VALUE "FileDescription", "R5 Setup"
+			VALUE "FileVersion", "0.1"
+			VALUE "LegalCopyright", "R5 Operating System Contributors, MIT"
+			VALUE "OriginalFilename", "R5Setup.exe"
+			VALUE "ProductName", "R5 Operating System"
+			VALUE "ProductVersion", "0.1"
+		END
+	END
+	BLOCK "VarFileInfo"
+	BEGIN
+		VALUE "Translation", 0x409, 1200
+	END
+END

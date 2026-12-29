@@ -125,6 +125,11 @@ int lx_haiku_cpu(void);
 void lx_haiku_on_each_cpu(void (*function)(void*), void* data);
 /* every processor writes back and forgets all of its caches */
 void lx_haiku_flush_caches(void);
+/*	To measure how much of its stack a thread uses: fills what is free of it, and
+	later says how many bytes of that nobody touched. An interrupt in between
+	counts too. */
+void lx_haiku_stack_fill(void);
+unsigned long lx_haiku_stack_untouched(void);
 
 /* Addresses for a card, of Haiku's DMA module (<DMA.h>). With "translated" the
  * card reaches only what is mapped; otherwise the address is the physical one

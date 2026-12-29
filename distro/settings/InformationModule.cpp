@@ -7,6 +7,7 @@
 
 
 
+#include "GraphicsCardName.h"
 #include "HostName.h"
 #include "RenameWindow.h"
 #include "SettingsFont.h"
@@ -340,13 +341,8 @@ storage_numbers(BString& name, uint64& capacity, uint64& used)
 static BString
 graphics_name()
 {
-	accelerant_device_info device;
-	memset(&device, 0, sizeof(device));
-	BScreen screen;
-	if (!screen.IsValid() || screen.GetDeviceInfo(&device) != B_OK
-		|| device.name[0] == '\0')
-		return BString(B_TRANSLATE("Unknown"));
-	return BString(device.name);
+	BString name = graphics_card_name();
+	return name.IsEmpty() ? BString(B_TRANSLATE("Unknown")) : name;
 }
 
 
