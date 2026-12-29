@@ -253,12 +253,12 @@ intel_card_files_read(void)
 }
 
 
-/* The files are made here, so they cannot be on R5's list. host_user.c tests the
- * list itself. */
+/* The files are made here, so they cannot be on R5's list. This is the answer that
+ * it would give; host_user.c tests the list itself. */
 int
 r5_firmware_is_known(const char* name, const void* data, unsigned long size)
 {
-	return 1;
+	return data == NULL || ((const uint32_t*)data)[HEAD_WORDS] == 0;
 }
 
 
@@ -292,6 +292,9 @@ intel_card_read_file(const char* path, void** data, unsigned long* size)
 	word[16] = major << 16 | minor << 8 | patch;
 	word[30] = 4096;
 	word[HEAD_WORDS + CODE_WORDS] = good ? GOOD_MARK : 0xbad;
+	if (sFiles == INTEL_FILES_ALL_DAMAGED
+			|| (sFiles == INTEL_FILES_VIDEO_DAMAGED && video != NULL))
+		word[HEAD_WORDS] ^= 1 << 7;
 	*data = word;
 	return 0;
 }
