@@ -1,0 +1,47 @@
+/*
+ * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ *
+ * A made-up card of Intel's newest kind for the program on a PC
+ * (test-linux-xe.sh).
+ */
+#ifndef XE_CARD_H
+#define XE_CARD_H
+
+
+/* what does not answer (BROKEN in the environment) */
+enum {
+	XE_CARD_WHOLE,
+	XE_CARD_NO_START,		/* its own processor never says that it runs */
+	XE_CARD_NO_ANSWER,		/* it runs, and answers no letter */
+	XE_CARD_NO_ENGINE,		/* the engines take work and do nothing */
+	XE_CARD_KINDS
+};
+
+struct xe_card_counts {
+	unsigned int interrupts;
+	unsigned int letters;		/* to the card's own processor */
+	unsigned int batches;
+	unsigned int contexts;		/* that it knew at one time */
+	unsigned int faults;		/* addresses that a program did not have */
+	unsigned int resets;
+};
+
+/* FIRMWARE of the environment is the folder with Intel's files; CARD=b is the one
+   with memory of its own */
+void xe_card_plug(void);
+void xe_card_unplug(void);
+int xe_card_has_memory(void);
+int xe_card_broken(void);
+/* REST=1: the driver only brings the card to rest, as when the computer goes off */
+int xe_card_only_rests(void);
+/* the end of the program, with what went wrong */
+void host_goes_off(void);
+/* a program is going to use addresses that it does not have */
+void xe_card_expect_faults(int yes);
+void xe_card_count(struct xe_card_counts* counts);
+/* what the card was asked to do, one line */
+void xe_card_show(void);
+
+
+#endif /* XE_CARD_H */
