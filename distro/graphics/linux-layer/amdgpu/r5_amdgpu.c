@@ -545,6 +545,7 @@ amdgpu_core_read_activity(struct r5_core_card* card, r5_gpu_activity* activity)
 
 
 const struct r5_core_ops kAmdgpuCore = {
+	.name = "amdgpu",
 	.facts = amdgpu_core_facts,
 	.lost = amdgpu_core_lost,
 	.enter = amdgpu_core_enter,
