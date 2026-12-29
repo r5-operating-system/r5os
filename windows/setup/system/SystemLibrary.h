@@ -26,10 +26,8 @@
 */
 void*	r5_system_call(const wchar_t* library, const char* name);
 
-/*!	The first call of the program: what Windows' own DLLs load later comes
-	from System32 too.
-*/
-void	r5_system_libraries_only();
+// A program with this file in it also has its later DLLs loaded from System32
+// only, from before main() (SystemLibrary.cpp).
 
 
 #endif	// R5_SYSTEM_LIBRARY_H
