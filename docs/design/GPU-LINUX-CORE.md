@@ -224,7 +224,9 @@ Display Core in R5 asks its host for registers, memory in video memory, firmware
 
 R5 builds 199 files of Display Core, for DCN 2.1. Linux has 452 source files in `dc` and `dmub`, with separate files for DCN 2.0, 2.01, 3.0, 3.01, 3.02, 3.03, 3.1, 3.14, 3.15, 3.16, 3.2, 3.21, 3.5, 3.51, 3.6 and 4.01. A new AMD card needs its own generation there, plus the part around it that R5 wrote for 2.1 and that Linux has in `amdgpu_dm` (some 30,000 lines). So "the drawing works" would still mean "no picture" for most new cards, and each generation would be new work. That is what the owner wants to avoid.
 
-### The proposal for AMD
+### What was chosen for AMD
+
+**Chosen (owner, 29 Dec 2026): on new AMD cards AMD's own driver runs the screen as well.** The way below was the proposal and is now the plan of step L5.
 
 **The core keeps its display part, and R5 keeps the interface to it.** `R5Display.h` already separates the two: an engine answers `probe`, `detect`, `commit`, `flip`, `cursor`, `hpd`, `power`. Today the engine is Display Core beside the accelerant. A second engine behind the same functions passes them to the shell, and the shell passes them to the core.
 
@@ -232,9 +234,9 @@ R5 builds 199 files of Display Core, for DCN 2.1. Linux has 452 source files in 
 - The new calls are R5's (`R5_DISPLAY_*`, private, only for app_server's accelerant), not Linux's mode-setting calls.
 - One owner of the card: memory, firmware, clocks, reset and sleep stay together, as AMD tests them.
 - **It moves the screen code of these cards into the kernel.** Display Core uses floating point there, and **air/OS's way cannot be copied**: its `kernel_fpu_begin()` is empty, with the note that Haiku saves the state at every entry into the kernel. That is true for interrupts, not for a system call. `x86_64_syscall_entry` in R5's `interrupts.S` saves nothing, and only clears registers on the way out. Display Core would then calculate with the rounding and the error settings (MXCSR, x87 control word) of whatever program called, and leave its own behind. R5 needs a real pair: save, set the defaults, calculate without sleeping, put back. Or one kernel thread of its own for this work.
-- The AMD computer that works today keeps `radeon_hd` and its Display Core.
+- The AMD computer that works today keeps `radeon_hd` and its Display Core as the default. There the new way is off, unless a setting asks for it.
 
-This differs from the wish to keep the screen in R5's hands. What stays in R5's hands is the interface and everything above it. **The choice is not needed now:** it comes after the Intel proof.
+This differs from the wish to keep the screen in R5's hands. What stays in R5's hands is the interface and everything above it. The floating point is work in R5's kernel, so its design is reviewed before it is written.
 
 | | Split as on Intel | Display part inside the core |
 |---|---|---|
@@ -400,9 +402,9 @@ It replaces steps L1 to L4 of `GPU-DRIVER-CHOICE.md`. The numbers are guesses, i
 | L2b | `intel_extreme` shares the card (section 5) | With R5's own drawing side: app_server stops and starts, the picture and the drawing stay | 1 |
 | L3 | The shell, on a PC first, with a made-up card under it | The same random calls get the same answers from R5's own core and from the shell; the boundary tests of section 3 pass; a program that ends or crashes leaves no file open (section 7) | 2 to 3 |
 | L4 | On the Intel test computer, off by default | The picture stays; Vulkan draws; two programs are kept apart; a hang is repaired; app_server can restart; the computer refuses to sleep and says why, as today; the limits of section 9 | 2 to 3, and a few starts by the owner |
-| | **The owner chooses:** go on, or stop | | |
+| | **The owner chose on 29 Dec 2026, after the first start of L4:** go on, for AMD too | | |
 | L4b | Intel: Linux's screen code comes along, behind `R5Display.h`, for external screens too (`gpu-linux-core/README.md`) | The built-in and an external screen, pulling the cable, app_server restart, falling back to `intel_extreme` | Estimated after L4 |
-| L5 | AMD: the display choice of section 6, then the same steps on the AMD test computer | The same | Estimated after L4 |
+| L5 | AMD, with the screen in the core (section 6): the core without its screen code built on the layer of today; what a start needs, from the source; the floating point in the kernel; the screen part behind `R5Display.h`; then the AMD test computer. Off by default | As L4, and the picture: the built-in and an external screen, and back to `radeon_hd` with one setting | Not estimated yet |
 | L6 | Intel, the other cards ([#6398](https://github.com/r5-operating-system/r5os/issues/6398)), after L4. First find out what Linux's `xe` needs, for Lunar Lake, the Arc B series and later; and what `i915` needs for the cards that the first step leaves out, new (Meteor Lake, Arrow Lake, the first Arc cards) and old. Then build it, in that order | The eight questions below are answered and the steps are written here; then each family starts on a real computer | Not known: nobody has looked at `xe` as a whole |
 | L7 | AMD, the other cards ([#6400](https://github.com/r5-operating-system/r5os/issues/6400)), after L5. The other families of `amdgpu`, old and new; and first find out what Linux's `radeon` needs, for the cards before GCN | Each family starts on a real computer. The cards before GCN have a way of their own, or it says here why not | Not known: nobody has looked at `radeon` for R5 |
 
@@ -426,7 +428,7 @@ It replaces steps L1 to L4 of `GPU-DRIVER-CHOICE.md`. The numbers are guesses, i
 5. What the AMD block of `r5_gpu.h` and Mesa need per generation, also for cards with memory of their own.
 6. Which real computers can test it.
 
-**L5, a part of it early (29 Dec 2026).** `amdgpu` without its screen code compiles and links on the same layer (`gpu-linux-core/README.md`, "AMD's core"). It has not run, and the display choice is still the owner's, after L4.
+**L5, a part of it early (29 Dec 2026).** `amdgpu` without its screen code compiles and links on the same layer (`gpu-linux-core/README.md`, "AMD's core"). It has not run.
 
 It stops when L2 cannot be built without GPL code, when the screen cannot be kept apart in L4, or when the speed limit cannot be met. R5's own drivers then stay as they are, and L0 stays useful.
 
@@ -506,7 +508,7 @@ The goal is every AMD and Intel card (section 17). These tables say which driver
 | Graphics 11.7 and 12.1 | `amdgpu` | DCN 4.2 and 6.0 are the newest there; which one has which is not looked up yet | L7 | `radv` has both | Not looked up yet | None |
 
 - For GCN 1 and 2 both drivers know the card. Linux 7.3 takes `amdgpu` unless it is told otherwise.
-- The picture depends on the choice in section 6. When `amdgpu` keeps its display part, every row from GCN 1 on has its screen code there. `radeon_hd` has rows for older and newer cards too and stays the driver until then.
+- `amdgpu` keeps its display part (section 6), and every row from GCN 1 on has its screen code there. `radeon_hd` has rows for older and newer cards too and stays the driver until then.
 - The compute cards without a screen (Arcturus, Aldebaran and later MI cards) are left out of the table. `amdgpu` knows them.
 
 ### The trial before it

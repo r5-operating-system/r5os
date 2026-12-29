@@ -86,7 +86,7 @@ air/OS's column counts only files that carry their own licence text. Of its 285 
 
 ## AMD's core
 
-Built on 29 Dec 2026, before step L4, to see whether the same layer carries it. It compiles with Haiku's compiler and links against Haiku's kernel. **Nothing of it has run**, and the display choice of section 6 of the design is still open.
+Built on 29 Dec 2026, before step L4, to see whether the same layer carries it. It compiles with Haiku's compiler and links against Haiku's kernel. **Nothing of it has run.** On new cards AMD's driver runs the screen as well (owner, 29 Dec 2026; section 6 of the design). That part is not in this build yet.
 
 | | Without the screen |
 |---|---|
@@ -102,7 +102,7 @@ Two more GPL files are missing from the table because the script leaves them out
 
 | Part | Reason |
 |---|---|
-| Display Core, and the screen code of before it | Section 6 of the design. A block with the name "no_screen" takes its place, so that the core still finds one |
+| Display Core, and the screen code of before it | Comes in step L5 (section 6 of the design). Until then a block with the name "no_screen" takes its place, so that the core still finds one |
 | `amdkfd` | Programs that calculate through `/dev/kfd`. R5 has no such call |
 | `amdgpu_pm.c` | Only files in sysfs. The clocks themselves are in `pm/` and are built |
 | The cards from before 2015 (SI, CIK) | Off in Linux's own build too, unless one asks |
