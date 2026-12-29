@@ -303,7 +303,7 @@ The names are from Linux 7.3.11 (`intel_uc_fw.c`, `amdgpu_vcn.c`, `amdgpu_uvd.c`
 
 Together 60.2 MB. The image of 29 Dec 2026 is a volume of 2147 MB with 871 MB in use, so the packages fit without making it larger. The download of the image grows by about their size, because they are compressed already.
 
-The packages have every file of the four folders, also for compute cards and in older versions. One file is not in them: `isp_4_1_1.bin`, for a camera, is under `LICENSE.amdisp`, which has conditions of its own. The owner decides about it. Linux 7.3.11 also names 38 files that linux-firmware does not have.
+The packages have every file of the four folders, also for compute cards and in older versions. One file is not in them: `isp_4_1_1.bin`, for a camera, is under `LICENSE.amdisp`, which allows it for one series of chips only, and which AMD can end. The owner chose to leave it out (29 Dec 2026). Linux 7.3.11 also names 38 files that linux-firmware does not have.
 
 The rest of this section is how the choice was made. The sizes in it are of linux-firmware of 4 Dec 2026, not compressed, read from the list of files of a mirror.
 
