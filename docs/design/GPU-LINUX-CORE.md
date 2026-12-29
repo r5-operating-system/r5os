@@ -2,7 +2,7 @@
 <!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors -->
 # A Linux graphics core inside an R5 driver
 
-Technical design, 28 Dec 2026. It answers the two questions that `docs/design/GPU-DRIVER-CHOICE.md` left open: who drives the screen, and how R5's own parts talk to such a driver. Two outside reviews of 28 Dec 2026 were checked in the source and worked in; section 15 says what was taken over and what was not. Nothing in it is built or started. "Read" means read in the source; "not established" means that nobody has checked it.
+Technical design, 28 Dec 2026. It answers the two questions that `docs/design/GPU-DRIVER-CHOICE.md` left open: who drives the screen, and how R5's own parts talk to such a driver. Two outside reviews of 28 Dec 2026 were checked in the source and worked in; section 15 says what was taken over and what was not. What has been built since is in section 12. "Read" means read in the source; "not established" means that nobody has checked it.
 
 Sources: Linux 6.18.52 as in `airos-works/linux-drm` (`c3868fd`), and R5 at the commit of this document. **R5 starts on Linux 7.3** (owner, 28 Dec 2026; section 17). The file and line facts below were read in 6.18.52; section 17 says which of them were read again in 7.3.11. Paths without a prefix are R5's, and where R5 has its own version of a Haiku file in `distro/`, that version counts; `i915/` and `amdgpu/` stand for `drivers/gpu/drm/i915/` and `drivers/gpu/drm/amd/amdgpu/`.
 
@@ -188,15 +188,19 @@ This changes a driver that works today, so it is a step of its own (L2b), tested
 | Call | Meaning |
 |---|---|
 | `acquire(index, &info)` | Raises the counter, and takes the card when nobody has yet. PCI address, mapped registers, the reserved GGTT range, the interrupt vector. Refused when R5's own drawing side runs on that card |
-| `set_interrupt_hook(index, hook, cookie)` | The function for the GT bits |
-| `set_power_hook(index, hook, cookie)` | Sleep and wake-up, in the order above, once `intel_extreme` has a sleep hook |
+| `set_interrupt_hook(index, hook, cookie)` | The function for the GT bits. It is called with the master interrupt off, and the master stays off until `interrupt_done()` |
+| `interrupt_done(index)` | The core's thread has cleared the interrupt registers of the GT; the master may go on. Once for each call of the hook, from any thread |
 | `release(index)` | Hook gone, no handler still running, counter down |
+
+**As built (step L2b, 29 Dec 2026):** `intel_extreme_share.h` has the exact contract. Version 1 has no `set_power_hook()`: that comes when `intel_extreme` has a sleep hook. `acquire()` also refuses three things that were not foreseen here: Ice Lake, which the device table drives as a chip of version 9; Cherryview, whose page table gives its size in other bits; and a screen that is already open with the old ring.
 
 So the screen works when the core is missing, refuses the card or fails to start.
 
 ### Which cards that gives
 
 Cards that `i915` knows and whose screen `intel_extreme` drives. R5's own drawing side knows one of them today, `9b41`. Tiger Lake and older need no GuC firmware (`uc_expand_default_options()`); newer chips such as Alder Lake-P do. The screen code of `intel_extreme` has been tested by R5 on one computer; for the others Haiku's experience counts.
+
+This first step leaves out everything before graphics version 8, Cherryview, Ice Lake, the chips that `intel_extreme` has no row for, and everything from version 12.10 on: DG1, the first Arc cards, Meteor Lake, Arrow Lake, and all that needs `xe`. They come back in step L6 (section 12, "All cards, old and new").
 
 ## 6. AMD: why the same split is wrong for new cards
 
@@ -397,6 +401,28 @@ It replaces steps L1 to L4 of `GPU-DRIVER-CHOICE.md`. The numbers are guesses, i
 | | **The owner chooses:** go on, or stop | | |
 | L4b | Intel: Linux's screen code comes along, behind `R5Display.h`, for external screens too (`gpu-linux-core/README.md`) | The built-in and an external screen, pulling the cable, app_server restart, falling back to `intel_extreme` | Estimated after L4 |
 | L5 | AMD: the display choice of section 6, then the same steps on the AMD test computer | The same | Estimated after L4 |
+| L6 | Intel, the other cards ([#6398](https://github.com/r5-operating-system/r5os/issues/6398)), after L4. First find out what Linux's `xe` needs, for Lunar Lake, the Arc B series and later; and what `i915` needs for the cards that the first step leaves out, new (Meteor Lake, Arrow Lake, the first Arc cards) and old. Then build it, in that order | The eight questions below are answered and the steps are written here; then each family starts on a real computer | Not known: nobody has looked at `xe` as a whole |
+| L7 | AMD, the other cards ([#6400](https://github.com/r5-operating-system/r5os/issues/6400)), after L5. The other families of `amdgpu`, old and new; and first find out what Linux's `radeon` needs, for the cards before GCN | Each family starts on a real computer. The cards before GCN have a way of their own, or it says here why not | Not known: nobody has looked at `radeon` for R5 |
+
+**What L6 finds out first:**
+
+1. Which cards `xe` drives in Linux 7.3, and where it overlaps with `i915`. The first answer is in the table below.
+2. The licence of every file that `xe` needs. The files looked at carry the MIT text; nobody has gone through all of them.
+3. What `xe` asks of the layer that `i915` and `amdgpu` do not.
+4. How the picture works. `intel_extreme` has no rows for these cards, so the split of section 5 may not fit; the way of section 6 may.
+5. Which firmware the cards need, its licence, and how it gets into the image.
+6. What the Intel block of `r5_gpu.h` and Mesa need for these generations, also for cards with memory of their own.
+7. Which real computers can test it.
+8. For the older chips: what the drawing and the picture need, and which Mesa driver covers them.
+
+**What L7 finds out first:**
+
+1. All AMD families, their driver, display generation and step. The first answer is in the table below.
+2. What `radeon` needs: the licence of every file, what it asks of the layer, and which Mesa driver covers those cards.
+3. For GCN 1 and 2, which driver suits R5 best, since both know those cards.
+4. Which firmware each family needs, its licence, and how it gets into the image.
+5. What the AMD block of `r5_gpu.h` and Mesa need per generation, also for cards with memory of their own.
+6. Which real computers can test it.
 
 **L5, a part of it early (29 Dec 2026).** `amdgpu` without its screen code compiles and links on the same layer (`gpu-linux-core/README.md`, "AMD's core"). It has not run, and the display choice is still the owner's, after L4.
 
@@ -404,7 +430,69 @@ It stops when L2 cannot be built without GPL code, when the screen cannot be kep
 
 **L1 began on 28 Dec 2026.** The list of files, the replacements and the check are in `docs/design/gpu-linux-core/README.md`; the licence report is in `docs/LICENSING.md`. The base of the layer, its memory part, the part that reaches a card, files and sharing are in `distro/graphics/linux-layer/`, tested on a PC only. The part that calls Haiku's kernel is there too; it compiles and links against the kernel and has not run yet. The rest is still to be written. For L2: no file of the core may define a name that Haiku's kernel has, because an add-on then gets the kernel's (`scripts/check-linux-layer-haiku.sh` looks for them in the layer).
 
-**L3 on 29 Dec 2026.** The shell is in `distro/graphics/gpu-shell/`; its README says how it differs from R5's own core and what it leaves out. On a PC, with a made-up card, the row above passes, but for one part. Of section 3, two tests are there: a call of Linux is refused, and `scripts/check-pr-policy.py` refuses a program that includes a header of the layer (`layer-inside`). The rest needs a driver, so it comes with step L4. The shell compiles with Haiku's compiler and links against the kernel. It has not run in R5. The optional list of buffers in `CS_SUBMIT` (section 7) is not in it yet, because that changes the interface.
+**L3 on 29 Dec 2026.** The shell is in `distro/graphics/gpu-shell/`; its README says how it differs from R5's own core and what it leaves out. On a PC, with a made-up card, the row above passes, but for one part. Of section 3, two tests are there: a call of Linux is refused, and `scripts/check-pr-policy.py` refuses a program that includes a header of the layer (`layer-inside`). The rest needs a driver, so it comes with step L4. The shell compiles with Haiku's compiler and links against the kernel. It has not run in R5. Since 29 Dec 2026 Linux's own `i915` runs under the shell on a PC too, with a made-up card. The part that loads it in R5 is not written yet. The optional list of buffers in `CS_SUBMIT` (section 7) is not in it yet, because that changes the interface.
+
+### All cards, old and new
+
+The goal is every AMD and Intel card (section 17). These tables say which driver knows a family, in which step it comes, and what is missing. They were read on 29 Dec 2026 in Linux 7.3.11 (`i915_pci.c`, `intel_uc_fw.c`, `xe_pci.c`, `radeon_family.h`, `amdgpu_drv.c`, `amdgpu_discovery.c`, `dc_resource.c`), in Mesa 26.3.2, in the device table of `intel_extreme`, and in its check for sharing a card (step L2b). A family counts as supported only after it has started on a real computer. "Not looked up yet" means just that.
+
+**Mesa** in the tables is what exists. R5 builds only `anv` (Intel), `radv` (AMD), and OpenGL on top of those with Zink. Every other driver named there still has to be built and connected to R5's calls. What that takes is not looked up yet.
+
+**Intel** ([#6398](https://github.com/r5-operating-system/r5os/issues/6398))
+
+| Family | Graphics version | Driver | Step | Picture | Mesa | Firmware | Test computer |
+|---|---|---|---|---|---|---|---|
+| i830 to i865 | 2 | `i915` | L6 | `intel_extreme` has rows | None: `i915g` begins at version 3 | None in `i915`'s table | None |
+| i915 to G33, Pineview | 3 | `i915` | L6 | `intel_extreme` has rows | `i915g`, OpenGL only | None in the table | None |
+| i965 to GM45 | 4 | `i915` | L6 | `intel_extreme` has rows | `crocus`, OpenGL only | None in the table | None |
+| Ironlake, Sandy Bridge | 5, 6 | `i915` | L6 | `intel_extreme` has rows | `crocus`, OpenGL only | None in the table | None |
+| Ivy Bridge, Valleyview, Haswell | 7 | `i915` | L6 | `intel_extreme` has rows | `hasvk`, Vulkan | None in the table | None |
+| Broadwell | 8 | `i915` | L4, when a computer is there | `intel_extreme` has rows | `hasvk` | None in the table | None |
+| Cherryview | 8 | `i915` | L6 | One row. Sharing is refused: its page table gives its size in other bits | `hasvk` | None in the table | None |
+| Skylake, Broxton, Gemini Lake, Kaby Lake, Coffee Lake | 9 | `i915` | L4, when a computer is there | `intel_extreme` has rows | `anv` | GuC and HuC exist; `i915` starts without GuC | None |
+| **Comet Lake** | 9 | `i915` | **L4** | `intel_extreme`, tested by R5 | `anv` | The same | **Yes** |
+| Ice Lake | 11 | `i915` | L6 | `intel_extreme` treats it as version 9. Sharing is refused: it would never see the interrupt of the drawing side | `anv` | GuC and HuC exist; starts without GuC | None |
+| Jasper Lake | 11 | `i915` | L4, when a computer is there | `intel_extreme` has rows | `anv` | The same | None |
+| Elkhart Lake | 11 | `i915` | L6 | No row | `anv` | The same | None |
+| Tiger Lake | 12.0 | `i915` | L4, when a computer is there | `intel_extreme` has rows | `anv` | The same | None |
+| Rocket Lake | 12.0 | `i915` | L6 | No row | `anv` | The same | None |
+| Alder Lake-S, Raptor Lake-S | 12.0 | `i915` | L6 | No row | `anv` | Raptor Lake-S needs GuC. Alder Lake-S loads it only for HuC | None |
+| Alder Lake-P and -N, Raptor Lake-P | 12.0 | `i915` | L4 for three models, when a computer is there; the others L6 | Three rows | `anv` | Needs GuC | None |
+| DG1 | 12.10 | `i915` | L6 | No row | `anv` | Needs GuC | None |
+| Arc A series (DG2) | 12.55 | `i915` | L6 | No row | `anv` | Needs GuC | None |
+| Meteor Lake, Arrow Lake | 12.70 to 12.74 | `i915` | L6 | No row | `anv` | Needs GuC; a GSC file exists | None |
+| Lunar Lake | 20 | `xe` | L6 | No row | `anv` | Not looked up yet | None |
+| Arc B series (Battlemage) | 20 | `xe` | L6 | No row | `anv` | Not looked up yet | None |
+| Panther Lake, Wildcat Lake | 30 | `xe` | L6 | No row | `anv` | Not looked up yet | None |
+| Nova Lake | 35 | `xe` | L6 | No row | `anv` refuses above version 30 | Not looked up yet | None |
+
+- `xe` also has rows for Tiger Lake up to Arrow Lake, but takes those only when it is told to. So `i915` is the driver for them.
+- Data-centre cards without a screen are left out of the table. `xe` knows them.
+- "L4, when a computer is there": the split of section 5 fits the family, so what is left is a start on a real computer and what that shows.
+
+**AMD** ([#6400](https://github.com/r5-operating-system/r5os/issues/6400))
+
+| Family | Driver | Display generation in Linux | Step | Mesa | Firmware | Test computer |
+|---|---|---|---|---|---|---|
+| R100 to R200 | `radeon` | Not looked up yet | L7 | None in Mesa 26.3.2 | Not looked up yet | None |
+| R300 to R500 | `radeon` | Not looked up yet | L7 | `r300`, OpenGL only | Not looked up yet | None |
+| R600, R700, Evergreen, Northern Islands | `radeon` | Not looked up yet | L7 | `r600`, OpenGL only | Not looked up yet | None |
+| GCN 1: Tahiti, Pitcairn, Verde, Oland, Hainan | `amdgpu`; `radeon` knows them too | DCE 6; Hainan has no screen | L7 | `radv` | Not looked up yet | None |
+| GCN 2: Bonaire, Hawaii, Kaveri, Kabini, Mullins | `amdgpu`; `radeon` knows them too | DCE 8 | L7 | `radv` | Not looked up yet | None |
+| GCN 3 and 4: Topaz, Tonga, Fiji, Carrizo, Stoney, Polaris | `amdgpu` | DCE 10 and 11; Topaz has no screen | L7 | `radv` | Not looked up yet | None |
+| Vega 10, 12 and 20 | `amdgpu` | DCE 12 | L7 | `radv` | Not looked up yet | None |
+| Raven, Raven 2 | `amdgpu` | DCN 1.0, 1.01 | L7 | `radv` | Not looked up yet | None |
+| **Renoir and the chips like it** (graphics 9.3) | `amdgpu` | DCN 2.1, which R5 has | **L5** | `radv` | In R5 today for its own driver. What `amdgpu` asks is not looked up yet | **Yes** |
+| RDNA 1: Navi 10, 12, 14 | `amdgpu` | DCN 2.0 | L7 | `radv` | Not looked up yet | None |
+| RDNA 2: Navi 21 to 24, Van Gogh, Rembrandt, Raphael, Mendocino | `amdgpu` | DCN 3.0 to 3.03, 3.1, 3.15, 3.16 | L7 | `radv` | Not looked up yet | None |
+| RDNA 3: Navi 31 to 33, Phoenix | `amdgpu` | DCN 3.14, 3.2, 3.21 | L7 | `radv` | Not looked up yet | None |
+| RDNA 3.5: Strix, Strix Halo, Krackan | `amdgpu` | DCN 3.5, 3.51, 3.6 | L7 | `radv` | Not looked up yet | None |
+| RDNA 4 | `amdgpu` | DCN 4.01 | L7 | `radv` | Not looked up yet | None |
+| Graphics 11.7 and 12.1 | `amdgpu` | DCN 4.2 and 6.0 are the newest there; which one has which is not looked up yet | L7 | `radv` has both | Not looked up yet | None |
+
+- For GCN 1 and 2 both drivers know the card. Linux 7.3 takes `amdgpu` unless it is told otherwise.
+- The picture depends on the choice in section 6. When `amdgpu` keeps its display part, every row from GCN 1 on has its screen code there. `radeon_hd` has rows for older and newer cards too and stays the driver until then.
+- The compute cards without a screen (Arcturus, Aldebaran and later MI cards) are left out of the table. `amdgpu` knows them.
 
 ### The trial before it
 
@@ -607,10 +695,10 @@ Every card will stand on this layer, so it gets tests of its own that need no ca
 
 ### The goal
 
-**In the end every AMD and Intel card uses this way,** so that nobody writes a driver per card. It is reached per card, under these conditions:
+**The goal is every AMD and Intel card, old and new** (owner, 29 Dec 2026; [#6398](https://github.com/r5-operating-system/r5os/issues/6398) and [#6400](https://github.com/r5-operating-system/r5os/issues/6400)). In the end they all use this way, so that nobody writes a driver per card. L4 and L5 begin with one card each, L6 and L7 bring the others; section 12 has the list. It is reached per card, under these conditions:
 
 1. On the same computer the new driver is as good as R5's own: speed (section 9), sleep, repair of a hang, the picture, and the GPU copy and page flip that `radeon_hd` has.
 2. The screen then goes into the core as well, behind `R5Display.h`. So the split with `intel_extreme` (P1 to P5, L2b) is for the time between. It is still worth its work: the picture is safe while the new driver is being tried.
 3. Only then R5's own code for that card goes. Software drawing always stays.
 
-It is less work per card, not none: every family is started once on a real computer. Newer Intel cards use another Linux driver, `xe`, which this study did not look at. NVIDIA is a road of its own (`docs/design/GPU-NVIDIA.md`).
+It is less work per card, not none: every family is started once on a real computer. Two Linux drivers have not been studied yet: `xe` for the newest Intel cards (step L6) and `radeon` for the AMD cards before GCN (step L7). NVIDIA is a road of its own (`docs/design/GPU-NVIDIA.md`).
