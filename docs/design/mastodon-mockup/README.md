@@ -1,8 +1,8 @@
 <!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors -->
 <!-- SPDX-License-Identifier: MIT -->
-# A Mastodon client for R5
+# Postan, a Mastodon client for R5
 
-Design only, 29 Dec 2026. Nothing is built, and no Mastodon server was contacted. "Social" is a working name. The people, posts and servers in the pictures are invented.
+Design only, 29 Dec 2026. Nothing is built, and no Mastodon server was contacted. The people, posts and servers in the pictures are invented.
 
 Open `mastodon.html` in a browser: every picture, in R5 Modern, R5 and Classic, light and dark, with glass and without a GPU, in English, Dutch and German. The PNG files are the same page at 1:1.
 
@@ -19,17 +19,13 @@ Open `mastodon.html` in a browser: every picture, in R5 Modern, R5 and Classic, 
 
 Used most: reading, writing, replying and following notifications.
 
-## Still to choose
+- When the side opens, the window grows to the right and the timeline stays as wide. Without room on the screen, the two share the width.
+- Version 1 is everything in the pictures and menus. Later: making polls, scheduled posts, managing custom feeds.
+- The name is Postan, next to Sendan and Writan. Only a short web search was done, no trademark search.
+- It comes in Appsolutely, with the code in `r5-apps`. It is not in the image.
+- Mastodon's translations come along as separate files under their own license, see "Words and languages".
 
-| Question | Proposal |
-| --- | --- |
-| The window when the side opens | It grows to the right and the timeline stays as wide. Without room on the screen, the two share the width |
-| Version 1 | Everything in the pictures and menus. Later: making polls, scheduled posts, managing custom feeds |
-| Name | Postan, next to Sendan and Writan. Other ideas: Herdan, Social. Only a short web search was done, no trademark search |
-| Where people get it | Appsolutely, with the code in `r5-apps` |
-| Mastodon's translations (AGPL) | Ship them as separate files under their own license, see "Words and languages" |
-
-The short alternative is to offer Tokodon (KDE, GPL-3.0, 26.12.0 in HaikuPorts). Its package is 3.7 MB, and the Qt and KDE packages it needs are at least 55 MB more (not every dependency was counted). It does not look like R5. Tuba (GPL-3.0, 0.11.1) is 1.9 MB plus GTK 4 and libadwaita, about 26 MB.
+The short alternative was to offer Tokodon (KDE, GPL-3.0, 26.12.0 in HaikuPorts). Its package is 3.7 MB, and the Qt and KDE packages it needs are at least 55 MB more (not every dependency was counted). It does not look like R5. Tuba (GPL-3.0, 0.11.1) is 1.9 MB plus GTK 4 and libadwaita, about 26 MB.
 
 ## Menus
 
@@ -47,7 +43,7 @@ The labels are those of Mastodon 5.0.4 (18 Dec 2026), from `app/javascript/masto
 - 33 of the 106 language files, English included, have all 38 labels that were counted. Among them are nl, de, fr, es, it, pl, ru, tr, ja and Chinese. Others have a part; a missing label falls back to English.
 - Texts that only this program has (the menu names, signing in, the status line) come from R5's own catalogs, in nl, de and fr.
 - Plurals in those files are ICU messages. Haiku's `BStringFormat` reads that form, but the names of the values have to become numbers.
-- **License:** Mastodon, translations included, is AGPL-3.0-or-later. R5's code is MIT. So they cannot be pasted into the code or R5's catalogs. The proposal is one data file per language, with Mastodon's license and credit, in the program's own package. The other way is to write our own translations; then there are three languages.
+- **License:** Mastodon, translations included, is AGPL-3.0-or-later. R5's code is MIT. So they cannot be pasted into the code or R5's catalogs. The owner chose one data file per language, with Mastodon's license and credit, in the program's own package. The other way is to write our own translations; then there are three languages.
 - `words.js` in this folder has the labels of three languages, for these pictures, under that license.
 - Names of places stay as people wrote them. Text from right to left (Arabic, Hebrew, Persian) is not looked into.
 
@@ -97,6 +93,8 @@ A video opens in MediaPlayer. A moving picture is shown still.
 ## Icons in the pictures
 
 `icons/` has them as SVG. The first line of each names its source: `haiku/data/artwork/icons` (MIT), or `icons/svg` of this repository for Notifications, Check and the warning. The cross and the dots are line glyphs. The program would draw the vector icon at 16 or 20 pixels, not these files.
+
+The program's own icon is still to be drawn. Haiku's chat icon stands in for it.
 
 ## Not found out yet
 

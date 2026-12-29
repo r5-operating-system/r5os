@@ -81,7 +81,7 @@ A tidier Tracker window (29 Dec 2026): quiet headings, higher rows, the selectio
 
 ## `mastodon-mockup/`
 
-A Mastodon client in R5's own look (29 Dec 2026): the list with the timeline, the side that opens on a click, writing, notifications, the menus, and Mastodon's own words in three languages. Its `README.md` has the owner's choices, what is still open, the facts about the API and what R5 already has. Not built yet.
+Postan, a Mastodon client in R5's own look (29 Dec 2026): the list with the timeline, the side that opens on a click, writing, notifications, the menus, and Mastodon's own words in three languages. Its `README.md` has the owner's choices, the facts about the API and what R5 already has. Not built yet.
 
 ## `SNAP.md` and `snap-mockup/`
 

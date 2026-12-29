@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 // Opens without a server. #<scene>-<mo|r5|cl>-<l|d>-<glass|flat>, for example #home-mo-l-glass; ",shot" hides the bar.
 // Every person, server and post here is made up. ".example" names cannot exist (RFC 2606).
-const NAME = "Social"; // working name
+const NAME = "Postan";
 // Mastodon's own labels (words.js), then the words only this program has
 const t = (k, o = {}) => (WORDS[O.lang][k] || WORDS.en[k]).replace(/\{(\w+)\}/g, (m, x) => o[x] ?? m);
 const OWN = {
