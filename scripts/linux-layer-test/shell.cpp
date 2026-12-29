@@ -1,0 +1,663 @@
+/*
+ * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ *
+ * R5's shell (distro/graphics/gpu-shell) between programs and a card made with
+ * the layer, each on threads of its own. Every program gives chains of jobs on
+ * two rings, often a job before the one it waits for, and knows what its buffer
+ * must hold after them. Some end in the middle of that. At the end nothing may
+ * be left of any of them.
+ */
+
+
+#define HOST_KERNEL_AREAS
+#define HOST_KERNEL_THREADS
+#include "host_kernel.h"
+
+#include "Buffers.cpp"
+#include "Card.cpp"
+#include "FencePage.cpp"
+#include "Info.cpp"
+#include "Jobs.cpp"
+#include "Sync.cpp"
+
+#include "shell_card.h"
+
+extern "C" {
+#include "test.h"
+}
+
+#define CHECK(c) \
+	do { \
+		if (!(c)) { \
+			snprintf(tWhat, sizeof(tWhat), "shell.cpp:%d: %s", __LINE__, #c); \
+			host_fail(tWhat); \
+		} \
+	} while (0)
+
+using R5Shell::Card;
+using R5Shell::File;
+
+static const int kPrograms = 6;
+static const uint32 kChain = 24;		/* jobs of one program */
+static const uint32 kShares = 32;
+
+/* What a program tells app_server about a buffer. */
+struct Share {
+	bool	full;
+	uint32	token[4];
+	team_id	team;
+	uint32	expected;
+};
+
+static __thread char tWhat[200];
+static __thread uint32 tRandom;
+static Card* gCard;
+static team_id gNextTeam;
+static bigtime_t gUntil;
+static bool gLose;
+static Share gShares[kShares];
+static pthread_mutex_t gShareLock = PTHREAD_MUTEX_INITIALIZER;
+static int32 gChains, gKilled, gHangs, gShared, gLeft;
+
+
+team_id
+host_current_team()
+{
+	return tHostTeam;
+}
+
+
+void
+dprintf(const char*, ...)
+{
+	// what the shell says of files that are lost
+}
+
+
+extern "C" unsigned int
+secure_random_value(void)
+{
+	static int32 value = 0x1234;
+	return (uint32)atomic_add(&value, 7919) * 1664525u;
+}
+
+
+static bool
+card_goes()
+{
+	return __atomic_load_n(&gLose, __ATOMIC_SEQ_CST);
+}
+
+
+static uint32
+random_below(uint32 below)
+{
+	tRandom = tRandom * 1664525 + 1013904223;
+	return (uint32)(((uint64)(tRandom >> 4) * below) >> 28);
+}
+
+
+// #pragma mark - memory of the card
+
+
+int
+shell_new_memory(uint64_t bytes, void** _memory)
+{
+	return create_area("bo", _memory, B_ANY_KERNEL_ADDRESS, bytes, B_FULL_LOCK,
+		0);
+}
+
+
+int
+shell_show_memory(int area)
+{
+	void* address;
+	return vm_clone_area(tHostTeam, "bo", &address, B_ANY_ADDRESS, 0, 0, area,
+		true);
+}
+
+
+void
+shell_free_memory(int area)
+{
+	CHECK(delete_area(area) == B_OK);
+}
+
+
+// #pragma mark - a program
+
+
+template<typename Type>
+static Type
+make()
+{
+	Type in;
+	memset(&in, 0, sizeof(in));
+	in.size = sizeof(in);
+	return in;
+}
+
+
+struct Program {
+	File*				file;
+	team_id				team;
+	uint32				commands;		// buffers
+	uint32				data;
+	card_command*		command;
+	uint32*				word;
+	r5_gpu_fence_page*	page;
+	uint64				last;			// number of its last job
+	int32				helper;
+	uint32				given;			// buffers that it gave away
+
+	status_t
+	Call(uint32 op, void* in, size_t bytes)
+	{
+		return gCard->Control(file, op, in, bytes);
+	}
+
+	void*				Buffer(uint32 pages, uint64 va, uint32* _handle);
+	bool				Start();
+	void				Stop();
+	status_t			Sync(uint32 op, uint32 handle, uint64 point,
+							uint64 timeout = 0);
+	uint64				FreeAddress();
+	status_t			Submit(uint32 ring, uint32 slot, uint64 wait,
+							uint64 signal);
+	bool				Chain(bool hang);
+	void				GiveAway(uint32 expected);
+	void				Renew();
+};
+
+
+/* Where a buffer that is given away goes. The one before may still be there:
+ * its address is free once all jobs have ended that were there with it, also
+ * those of other programs. */
+uint64
+Program::FreeAddress()
+{
+	return CARD_VA + (8 + given++ % 8) * B_PAGE_SIZE;
+}
+
+
+/* An address in the program where it sees the area. */
+static void*
+seen(area_id area, team_id team)
+{
+	area_info info = { -1, NULL, 0 };
+	CHECK(get_area_info(area, &info) == B_OK && info.team == team);
+	return info.address;
+}
+
+
+void*
+Program::Buffer(uint32 pages, uint64 va, uint32* _handle)
+{
+	r5_gpu_bo bo = make<r5_gpu_bo>();
+	bo.domain = R5_GPU_DOMAIN_GTT;
+	bo.bytes = pages * B_PAGE_SIZE;
+	CHECK(Call(R5_GPU_BO_CREATE, &bo, sizeof(bo)) == B_OK);
+	r5_gpu_va in = make<r5_gpu_va>();
+	in.context = 1;
+	in.handle = bo.handle;
+	in.gpu_va = va;
+	in.map_bytes = bo.bytes;
+	bigtime_t start = system_time();
+	while (Call(R5_GPU_VA_MAP, &in, sizeof(in)) != B_OK) {
+		CHECK(system_time() - start < 20000000);
+		usleep(100);
+	}
+	CHECK(Call(R5_GPU_BO_MAP, &bo, sizeof(bo)) == B_OK);
+	*_handle = bo.handle;
+	return seen(bo.area, team);
+}
+
+
+/* Waits for a point that never comes, until the program ends. */
+static int
+helper_main(void* _program)
+{
+	Program* program = (Program*)_program;
+	tHostTeam = program->team;
+	status_t status = program->Sync(R5_GPU_SYNCOBJ_WAIT, 3, 1, UINT64_MAX);
+	CHECK(status == B_INTERRUPTED || status == ECANCELED || status == B_OK);
+	return 0;
+}
+
+
+/* False: the card is gone. */
+bool
+Program::Start()
+{
+	team = tHostTeam;
+	CHECK(gCard->Open(&file) == B_OK);
+	r5_gpu_ctx context = make<r5_gpu_ctx>();
+	status_t status = Call(R5_GPU_CTX_CREATE, &context, sizeof(context));
+	if (status != B_OK) {
+		CHECK(status == ECANCELED && card_goes());
+		gCard->Free(file);
+		return false;
+	}
+	command = (card_command*)Buffer(1, CARD_VA, &commands);
+	word = (uint32*)Buffer(2, CARD_VA + 2 * B_PAGE_SIZE, &data);
+	for (uint32 i = 1; i <= 3; i++)
+		CHECK(Sync(R5_GPU_SYNCOBJ_CREATE, 0, 0) == B_OK);
+	r5_gpu_fence_page_map map = make<r5_gpu_fence_page_map>();
+	CHECK(Call(R5_GPU_FENCE_PAGE, &map, sizeof(map)) == B_OK);
+	page = (r5_gpu_fence_page*)((uint8*)seen(map.area, team) + map.offset);
+	helper = lx_haiku_spawn(helper_main, "helper", 10, this);
+	lx_haiku_resume(helper);
+	return true;
+}
+
+
+void
+Program::Stop()
+{
+	CHECK(Sync(R5_GPU_SYNCOBJ_SIGNAL, 3, 1) == B_OK);
+	lx_haiku_wait_for_thread(helper);
+	gCard->Free(file);
+}
+
+
+status_t
+Program::Sync(uint32 op, uint32 handle, uint64 point, uint64 timeout)
+{
+	r5_gpu_syncobj in = make<r5_gpu_syncobj>();
+	in.handle = handle;
+	in.point = point;
+	in.timeout_us = timeout;
+	return Call(op, &in, sizeof(in));
+}
+
+
+/* The command in this slot, after point "wait" of object 1. */
+status_t
+Program::Submit(uint32 ring, uint32 slot, uint64 wait, uint64 signal)
+{
+	r5_gpu_ib ib;
+	memset(&ib, 0, sizeof(ib));
+	ib.gpu_va = CARD_VA + slot * sizeof(card_command);
+	ib.dwords = sizeof(card_command) / 4;
+	r5_gpu_cs_sync waits = { 1, 0, wait };
+	r5_gpu_cs_sync signals = { 1, 0, signal };
+	r5_gpu_cs cs = make<r5_gpu_cs>();
+	cs.version = R5_GPU_SEQUENCE_VERSION;
+	cs.context = 1;
+	cs.ring = ring;
+	cs.ib_count = 1;
+	cs.ibs = (uint64)(addr_t)&ib;
+	cs.wait_count = 1;
+	cs.waits = (uint64)(addr_t)&waits;
+	cs.signal_count = 1;
+	cs.signals = (uint64)(addr_t)&signals;
+	status_t status = Call(R5_GPU_CS_SUBMIT, &cs, sizeof(cs));
+	if (status == B_OK)
+		last = max_c(last, cs.sequence);
+	return status;
+}
+
+
+/* What the page says, read as a program must. */
+static uint64
+page_point(const r5_gpu_fence_page* page, uint32 handle, uint32* _flags)
+{
+	while (true) {
+		uint32 seq = __atomic_load_n(&page->seq, __ATOMIC_ACQUIRE);
+		uint64 point = __atomic_load_n(&page->slot[handle - 1].point,
+			__ATOMIC_ACQUIRE);
+		*_flags = __atomic_load_n(&page->flags, __ATOMIC_ACQUIRE);
+		if ((seq & 1) == 0
+			&& __atomic_load_n(&page->seq, __ATOMIC_ACQUIRE) == seq)
+			return point;
+	}
+}
+
+
+/* Jobs that each wait for the one before. False: the file was lost. */
+bool
+Program::Chain(bool hang)
+{
+	uint64 first = 0;
+	CHECK(Sync(R5_GPU_SYNCOBJ_RESET, 1, 0) == B_OK);
+	CHECK(Sync(R5_GPU_SYNCOBJ_SIGNAL, 1, 1) == B_OK);
+	first = 1;
+	uint32 expected = random_below(1000);
+	*word = expected;
+	const uint32 bad = hang ? random_below(kChain) : kChain;
+	for (uint32 i = 0; i < kChain; i++) {
+		command[i].what = i == bad ? CARD_HANG : CARD_COUNT;
+		command[i].number = random_below(1000);
+		command[i].target = CARD_VA + 2 * B_PAGE_SIZE;
+		command[i].sleep = random_below(4) == 0 ? random_below(300) : 0;
+		expected = expected * 3 + command[i].number;
+	}
+	for (uint32 i = 0; i < kChain; i++) {
+		// on two rings the later one can go first
+		bool swap = i + 1 < kChain && random_below(3) == 0;
+		uint32 ring = random_below(2);
+		status_t status = B_OK;
+		if (swap)
+			status = Submit(1 - ring, i + 1, first + i + 1, first + i + 2);
+		if (status == B_OK)
+			status = Submit(ring, i, first + i, first + i + 1);
+		if (status != B_OK) {
+			CHECK(status == ECANCELED && (hang || card_goes()));
+			return false;
+		}
+		if (swap)
+			i++;
+	}
+
+	status_t status;
+	switch (random_below(3)) {
+		case 0:
+			status = Sync(R5_GPU_SYNCOBJ_WAIT, 1, first + kChain, 20000000);
+			break;
+		case 1:
+		{
+			r5_gpu_fence in = make<r5_gpu_fence>();
+			in.version = R5_GPU_SEQUENCE_VERSION;
+			in.sequence = last;
+			in.timeout_us = 20000000;
+			status = Call(R5_GPU_FENCE_WAIT, &in, sizeof(in));
+			if (status == B_OK) {
+				status = Sync(R5_GPU_SYNCOBJ_WAIT, 1, first + kChain,
+					20000000);
+			}
+			break;
+		}
+		default:
+		{
+			// without a call
+			bigtime_t start = system_time();
+			uint32 flags;
+			while (page_point(page, 1, &flags) < first + kChain
+				&& (flags & R5_GPU_FENCE_GONE) == 0) {
+				CHECK(system_time() - start < 20000000);
+				usleep(50);
+			}
+			status = (flags & R5_GPU_FENCE_GONE) != 0 ? ECANCELED : B_OK;
+			// The thread sanitizer does not know the order that the page
+			// gives; it knows locks.
+			if (status == B_OK)
+				Sync(R5_GPU_SYNCOBJ_QUERY, 1, 0);
+		}
+	}
+	if (status != B_OK) {
+		CHECK(status == ECANCELED && (hang || card_goes()));
+		return false;
+	}
+	CHECK(!hang);
+	CHECK(*word == expected);
+	atomic_add(&gChains, 1);
+	if (random_below(3) == 0)
+		GiveAway(expected);
+	return true;
+}
+
+
+/* One more job writes a buffer of its own. The program frees that at once, and
+ * app_server looks into it. */
+void
+Program::GiveAway(uint32 expected)
+{
+	uint32 handle;
+	const uint64 va = FreeAddress();
+	uint32* place = (uint32*)Buffer(1, va, &handle);
+	*place = 0;
+	command[0].what = CARD_COUNT;
+	command[0].number = expected;
+	command[0].target = va;
+	command[0].sleep = random_below(2) * 200;
+	status_t status = Submit(random_below(2), 0, 1, kChain + 10);
+	Share share;
+	memset(&share, 0, sizeof(share));
+	if (status == B_OK) {
+		r5_gpu_bo_export in = make<r5_gpu_bo_export>();
+		in.version = 1;
+		in.handle = handle;
+		in.target = R5_GPU_SHARE_COMPOSITOR;
+		status = Call(R5_GPU_BO_EXPORT, &in, sizeof(in));
+		// the last ones may still be there
+		CHECK(status == B_OK || status == B_NO_MEMORY);
+		static_assert(sizeof(share.token) == sizeof(in.token), "a token");
+		memcpy(share.token, in.token, sizeof(share.token));
+	} else
+		CHECK(status == ECANCELED && card_goes());
+	r5_gpu_bo bo = make<r5_gpu_bo>();
+	bo.handle = handle;
+	CHECK(Call(R5_GPU_BO_FREE, &bo, sizeof(bo)) == B_OK);
+	if (status == B_OK) {
+		share.full = true;
+		share.team = team;
+		share.expected = expected;
+		pthread_mutex_lock(&gShareLock);
+		for (uint32 i = 0; i < kShares; i++) {
+			if (!gShares[i].full) {
+				gShares[i] = share;
+				break;
+			}
+		}
+		pthread_mutex_unlock(&gShareLock);
+	}
+	status = Sync(R5_GPU_SYNCOBJ_WAIT, 1, kChain + 10, 20000000);
+	CHECK(status == B_OK || (status == ECANCELED && card_goes()));
+}
+
+
+/* A lost file works again with a new context, once its jobs have ended. */
+void
+Program::Renew()
+{
+	r5_gpu_ctx context = make<r5_gpu_ctx>();
+	context.context = 1;
+	CHECK(Call(R5_GPU_CTX_DESTROY, &context, sizeof(context)) == B_OK);
+	r5_gpu_fence in = make<r5_gpu_fence>();
+	in.version = R5_GPU_SEQUENCE_VERSION;
+	in.sequence = last;
+	in.timeout_us = 20000000;
+	status_t status = Call(R5_GPU_FENCE_WAIT, &in, sizeof(in));
+	CHECK(status == B_OK || status == ECANCELED);
+	// a job that ended after that may have lost it once more
+	if (status == B_OK)
+		status = Call(R5_GPU_CTX_CREATE, &context, sizeof(context));
+	if (status == ECANCELED)
+		return;
+	CHECK(status == B_OK);
+	atomic_add(&gHangs, 1);
+}
+
+
+/* What waits in a queue takes a place on the ring, also when it never runs, and
+ * two programs that end like this could take all 16 of ring 1. Then every other
+ * program waits until the time of such a job is over (15 s). So: one at a time,
+ * with fewer jobs. */
+static pthread_mutex_t gKillLock = PTHREAD_MUTEX_INITIALIZER;
+static const uint32 kLastJobs = 11;
+
+
+/* The program ends in the middle: its waits do, its areas go, and only then the
+ * kernel closes the file. */
+static void
+kill(Program* program)
+{
+	pthread_mutex_lock(&gKillLock);
+	uint32 jobs = random_below(kLastJobs + 1);
+	// Its jobs of before may still run, so with others and other words.
+	for (uint32 i = 0; i < jobs; i++) {
+		card_command& command = program->command[kChain + i];
+		command.what = CARD_COUNT;
+		command.target = CARD_VA + 2 * B_PAGE_SIZE + (1 + i) * 4;
+		command.sleep = random_below(500);
+	}
+	program->Sync(R5_GPU_SYNCOBJ_RESET, 1, 0);
+	for (uint32 i = 0; i < jobs; i++) {
+		// every fifth waits for what never comes
+		uint64 wait = i % 5 == 4 ? 1000 : i;
+		status_t status = program->Submit(random_below(2), kChain + i, wait,
+			i + 1);
+		CHECK(status == B_OK || status == ECANCELED);
+	}
+	bigtime_t start = system_time();
+	host_interrupt(tHostTeam, true);
+	status_t status = program->Sync(R5_GPU_SYNCOBJ_WAIT, 1, 900, 20000000);
+	CHECK(status == B_INTERRUPTED || status == ECANCELED);
+	lx_haiku_wait_for_thread(program->helper);
+	CHECK(system_time() - start < 5000000);
+	host_team_ends(tHostTeam);
+	gCard->Free(program->file);
+	pthread_mutex_unlock(&gKillLock);
+	atomic_add(&gKilled, 1);
+}
+
+
+static int
+program_main(void* _index)
+{
+	tRandom = (uint32)(addr_t)_index * 7919 + 13;
+	while (system_time() < __atomic_load_n(&gUntil, __ATOMIC_RELAXED)) {
+		tHostTeam = atomic_add(&gNextTeam, 1);
+		if (tHostTeam >= 250)
+			break;
+		Program program;
+		memset(&program, 0, sizeof(program));
+		if (!program.Start()) {
+			atomic_add(&gLeft, 1);
+			break;
+		}
+		bool lost = false;
+		for (int i = random_below(10) + 1; i > 0 && !lost; i--) {
+			if (program.Chain(random_below(8) == 0))
+				continue;
+			if (card_goes())
+				lost = true;
+			else
+				program.Renew();
+			// The helper may have been told, too.
+			break;
+		}
+		if (!lost && random_below(2) == 0)
+			kill(&program);
+		else {
+			program.Stop();
+			host_team_ends(tHostTeam);
+			atomic_add(&gLeft, 1);
+		}
+	}
+	return 0;
+}
+
+
+/* Takes the buffers that programs give away, also of those that have ended. */
+static int
+app_server_main(void*)
+{
+	tHostTeam = 9;
+	tHostUser = 0;
+	tHostArgs = "/boot/system/servers/app_server";
+	Program self;
+	memset(&self, 0, sizeof(self));
+	self.team = tHostTeam;
+	CHECK(gCard->Open(&self.file) == B_OK);
+	while (system_time() < __atomic_load_n(&gUntil, __ATOMIC_RELAXED)) {
+		Share share;
+		memset(&share, 0, sizeof(share));
+		pthread_mutex_lock(&gShareLock);
+		for (uint32 i = 0; i < kShares && !share.full; i++) {
+			share = gShares[i];
+			gShares[i].full = false;
+		}
+		pthread_mutex_unlock(&gShareLock);
+		if (!share.full) {
+			usleep(200);
+			continue;
+		}
+		r5_gpu_bo_import in = make<r5_gpu_bo_import>();
+		in.version = 1;
+		in.client_team = share.team;
+		memcpy(in.token, share.token, sizeof(in.token));
+		if (self.Call(R5_GPU_BO_IMPORT, &in, sizeof(in)) != B_OK)
+			continue;		// that program is gone, or its file was lost
+		r5_gpu_bo_fence busy = make<r5_gpu_bo_fence>();
+		busy.version = 1;
+		busy.op = R5_GPU_BO_FENCE_GET;
+		busy.count = 1;
+		busy.handles[0] = in.handle;
+		CHECK(self.Call(R5_GPU_BO_FENCE, &busy, sizeof(busy)) == B_OK);
+		r5_gpu_fence wait = make<r5_gpu_fence>();
+		wait.version = R5_GPU_SEQUENCE_VERSION;
+		wait.sequence = busy.sequence;
+		wait.timeout_us = 20000000;
+		status_t status = self.Call(R5_GPU_FENCE_WAIT, &wait, sizeof(wait));
+		CHECK(status == B_OK || (status == ECANCELED && card_goes()));
+		r5_gpu_bo bo = make<r5_gpu_bo>();
+		bo.handle = in.handle;
+		CHECK(self.Call(R5_GPU_BO_MAP, &bo, sizeof(bo)) == B_OK);
+		if (status == B_OK) {
+			uint32 found = *(uint32*)seen(bo.area, self.team);
+			// 0: its program ended, or was lost, before the job began
+			CHECK(found == share.expected || found == 0);
+			if (found != 0)
+				atomic_add(&gShared, 1);
+		}
+		CHECK(self.Call(R5_GPU_BO_FREE, &bo, sizeof(bo)) == B_OK);
+	}
+	gCard->Free(self.file);
+	return 0;
+}
+
+
+/* Programs for so long. "lose": the card goes in the middle of it. */
+static void
+run_programs(bigtime_t time, bool lose)
+{
+	gNextTeam = 10;
+	memset(gHostTeamGone, 0, sizeof(gHostTeamGone));
+	memset(gHostKilled, 0, sizeof(gHostKilled));
+	memset(gShares, 0, sizeof(gShares));
+	gChains = gKilled = gHangs = gShared = gLeft = 0;
+	gLose = false;
+	gUntil = system_time() + time;
+
+	R5Shell::Settings settings = { "made up", true, false, false, true, false };
+	r5_core_card* core = shell_card_start();
+	gCard = new Card(core, &kShellCard, settings);
+	CHECK(gCard->Init() == B_OK);
+
+	int32 threads[kPrograms + 1];
+	for (int i = 0; i <= kPrograms; i++) {
+		threads[i] = lx_haiku_spawn(
+			i == kPrograms ? app_server_main : program_main, "program", 10,
+			(void*)(addr_t)i);
+		lx_haiku_resume(threads[i]);
+	}
+	if (lose) {
+		usleep(time / 2);
+		__atomic_store_n(&gLose, true, __ATOMIC_SEQ_CST);
+		shell_card_lose();
+	}
+	for (int i = 0; i <= kPrograms; i++)
+		lx_haiku_wait_for_thread(threads[i]);
+
+	delete gCard;
+	gCard = NULL;
+	int ended = shell_card_end();
+	CHECK(host_areas_left() == 0);
+	CHECK(ended == gKilled + gLeft + 1);
+	printf("shell: %d chains, %d hangs, %d buffers given away, %d programs of "
+		"which %d ended in the middle\n", gChains, gHangs, gShared,
+		gLeft + gKilled, gKilled);
+	if (!lose)
+		CHECK(gChains > 20 && gHangs > 0 && gShared > 0 && gKilled > 3);
+}
+
+
+void
+test_shell(void)
+{
+	run_programs(2000000, false);
+	for (int i = 0; i < 5; i++)
+		run_programs(100000 + i * 20000, true);
+}

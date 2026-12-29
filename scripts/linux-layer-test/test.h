@@ -125,6 +125,9 @@ void test_card(void);
 /* what of it needs no made-up card */
 void test_devices(void);
 
+/* shell.cpp, only on a PC */
+void test_shell(void);
+
 /* qemu_card.c */
 void test_qemu_card(void);
 

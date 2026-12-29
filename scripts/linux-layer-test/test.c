@@ -1021,6 +1021,7 @@ layer_test(int seconds, int rounds, int repeats)
 		{ "the card of QEMU", test_qemu_card },
 #else
 		{ "a card", test_card },
+		{ "R5's shell and its programs", test_shell },
 #endif
 		{ "a program's memory", test_user_memory },
 		{ "files", test_files },

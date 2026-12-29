@@ -2,7 +2,8 @@
 # SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
 # SPDX-License-Identifier: MIT
 """Tests for the spdx-snippet, snippet-placement, haiku-style, indent-tabs,
-product-name, ported-from-pair, subject-length and tested-section checks of
+product-name, layer-inside, ported-from-pair, subject-length and
+tested-section checks of
 scripts/check-pr-policy.py, and of the review rules (docs/REVIEW-RULES.md).
 
 Run: python3 scripts/test-check-pr-policy.py
@@ -1218,6 +1219,45 @@ class AppsRepository(unittest.TestCase):
 		commit(self.root, "add a demo")
 		status, output = self.run_policy("--apps")
 		self.assertEqual(status, 0, output)
+
+
+class LayerInsideCheck(unittest.TestCase):
+	def setUp(self):
+		self.tmp = tempfile.TemporaryDirectory()
+		self.root = self.tmp.name
+		git(self.root, "init", "-q")
+		layer = "distro/graphics/linux-layer/"
+		write(self.root, layer + "include/r5_dma.h", ["int r5;"])
+		write(self.root, layer + "include/linux/pci.h", ["int name;"])
+		write(self.root, layer + "src/r5_dma.c", ['#include "r5_dma.h"'])
+		write(self.root, "distro/graphics/gpu-shell/Card.cpp",
+			['#include "r5_core.h"'])
+		commit(self.root, "base")
+
+	def tearDown(self):
+		self.tmp.cleanup()
+
+	def failures(self, includes):
+		write(self.root, "distro/apps/demo/Demo.cpp", includes)
+		commit(self.root, "a program")
+		old = os.getcwd()
+		os.chdir(self.root)
+		try:
+			report = policy.check("HEAD~1", "HEAD", set())
+		finally:
+			os.chdir(old)
+		return [(finding.path, finding.line) for finding in report.findings
+			if finding.check == "layer-inside"]
+
+	def test_layer_shell_and_other_headers_pass(self):
+		self.assertEqual(self.failures(["#include <r5_gpu.h>",
+			"#include <linux/pci.h>", "// #include <r5_dma.h>"]), [])
+
+	def test_header_of_the_layer_or_the_core_fails(self):
+		path = "distro/apps/demo/Demo.cpp"
+		self.assertEqual(self.failures(["#include <r5_gpu.h>",
+			"#include <r5_dma.h>", ' # include "r5_core.h"']),
+			[(path, 2), (path, 3)])
 
 
 if __name__ == "__main__":

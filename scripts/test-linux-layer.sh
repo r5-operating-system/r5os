@@ -23,7 +23,10 @@ PORTED="$ROOT/distro/third_party/linux-layer"
 OUT="$(mktemp -d)"
 trap 'rm -rf "$OUT"' EXIT
 
-TESTS=("$ROOT"/scripts/linux-layer-test/{test,names,promises,memory,card,files,mmap}.c)
+TESTS=("$ROOT"/scripts/linux-layer-test/{test,names,promises,memory,card,files,mmap,shell_card}.c)
+# R5's shell, between the calls of a program and the core of a driver
+SHELL_INC=(-I"$ROOT/scripts/gpu-host" -I"$ROOT/distro/graphics/gpu-shell"
+	-I"$ROOT/distro/graphics/headers/private/r5gpu")
 # these two stand on files of Linux with a free licence that are not copied here
 SHARING="$PORTED/src/dma-buf.c"
 MANAGED="$LAYER/src/r5_drm_managed.c"
@@ -59,6 +62,7 @@ build()
 		-fno-strict-aliasing -fno-omit-frame-pointer "$@")
 	local inc=(-nostdinc -isystem "$(gcc -print-file-name=include)"
 		-I"$LAYER/include" -I"$PORTED/include" -I"$OUT/linux" -I"$OUT/linux/uapi" -I"$OUT/names"
+		"${SHELL_INC[@]:1}"
 		-include r5_linux.h)
 	local file
 	for file in "$LAYER"/src/*.c "$PORTED"/src/*.c \
@@ -70,6 +74,10 @@ build()
 			$([ -z "${LINUX_SRC:-}" ] || linux_flags "$file") -c "$file" \
 			-o "$out/$(basename "$file" .c).o" &
 	done
+	g++ -std=c++17 -g -O1 -Wall -Wextra -Werror -Wno-unused-function \
+		-Wno-tsan \
+		-fno-omit-frame-pointer "$@" "${SHELL_INC[@]}" -c \
+		"$ROOT/scripts/linux-layer-test/shell.cpp" -o "$out/shell.o" &
 	for file in host host_card host_user host_mmap; do
 		gcc "${flags[@]}" -Werror -I"$PORTED/include" -I"$LAYER/include" -c \
 			"$ROOT/scripts/linux-layer-test/$file.c" -o "$out/$file.o" &
@@ -78,7 +86,7 @@ build()
 	for job in $(jobs -p); do
 		wait "$job"
 	done
-	gcc "$@" "$out"/*.o -lpthread -o "$out/test"
+	g++ "$@" "$out"/*.o -lpthread -o "$out/test"
 }
 
 build plain -fsanitize=address,undefined -fno-sanitize-recover=undefined &
@@ -98,6 +106,9 @@ memory=$!
 # TTM copies a whole buffer object and then empties the part that another thread
 # may be changing at that moment (drm_vma_node_reset()).
 echo race:ttm_buffer_object_transfer > "$OUT/known"
+# A program reads its fence page while the shell writes it, and reads it again
+# when the number on it changed.
+echo race:page_point >> "$OUT/known"
 result=0
 TSAN_OPTIONS="suppressions=$OUT/known" timeout "$LIMIT" "$OUT/races/test" "$SECONDS_LONG" "$REPEATS" \
 	> "$OUT/races.txt" 2>&1 || result=1

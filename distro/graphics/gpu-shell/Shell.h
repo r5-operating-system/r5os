@@ -1,0 +1,426 @@
+/*
+ * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ *
+ * The outside of a graphics driver whose inside is another project's code: the
+ * R5 GPU interface (r5_gpu.h) and nothing else (docs/design/GPU-LINUX-CORE.md,
+ * section 7). It answers as r5_gpu_core.cpp does; scripts/test-r5-shell.cpp asks
+ * both the same.
+ */
+#ifndef R5_SHELL_H
+#define R5_SHELL_H
+
+
+#include <condition_variable.h>
+#include <lock.h>
+#include <OS.h>
+
+#include "r5_core.h"
+#include "r5_gpu.h"
+#include "r5_gpu_book.h"
+#include "r5_sched.h"
+#include "r5_share.h"
+#include "r5_span.h"
+
+
+namespace R5Shell {
+
+
+class File;
+
+
+// The same limits as r5_gpu_internal.h.
+static const uint32 kMaxSync = R5_GPU_FENCE_SLOTS;
+static const uint32 kMaxJobs = 64;
+static const uint32 kMaxList = 8;
+static const uint32 kMaxRanges = 8;		// per buffer
+static const uint32 kMaxEmptyRanges = 32;	// per file, without a buffer
+static const uint32 kMaxQueued = 16;		// per file and ring
+static const uint32 kMaxTeamFiles = 16;
+static const uint32 kMaxUserFiles = 64;
+static const uint32 kMaxUses = 32;
+// next to R5_GPU_WAIT_*: until the point itself is there, whatever still runs
+static const uint32 kWaitForPoint = 1u << 31;
+static const bigtime_t kFreeWait = 15000000;
+static const bigtime_t kRoomWait = 100000;
+
+
+struct Settings {
+	const char*	driver;			// R5's name of it, for the log
+	bool		render;
+	bool		available;		// R5_GPU_CAP_AVAILABLE
+	bool		release;		// R5_GPU_CAP_RELEASE
+	bool		sensors;
+	bool		debug;			// every refusal in the log
+};
+
+
+struct SyncObject {
+	bool		live;
+	uint64		point;
+	uint64		submitted;
+	File*		owner;
+};
+
+
+// The memory of a buffer. A handle, a parked handle and an export not taken yet
+// each have one reference.
+struct Memory {
+	Memory*		next;			// of all
+	Memory**	link;			// to this one
+	uint32		refs;
+	r5_core_bo*	bo;
+	uint32		domain;
+	uint32		flags;
+	uint64		bytes;
+	uint64		ready[R5_GPU_RING_MAX];		// BO_PRESENT_MARK
+	uint64		exported[R5_GPU_RING_MAX];	// the exporter's last jobs then
+	File*		creator;					// NULL when that is closed
+};
+
+
+struct Handle {
+	Handle*		next;			// of the parked ones
+	File*		file;			// NULL when that is closed
+	Memory*		memory;
+	uint32		ranges;			// where it is mapped
+	area_id		area;
+	team_id		areaTeam;
+	uint64		parkedFor;		// a job
+};
+
+
+struct Job {
+	bool			live;
+	bool			written;		// the core has it
+	bool			ended;			// _RetireJobs() found it done
+	uint32			ring;
+	uint64			sched;
+	File*			owner;			// NULL when that is closed
+	r5_core_fence*	fence;
+	bigtime_t		queued;
+	bigtime_t		roomSince;
+	bigtime_t		submitted;
+
+	uint32			signalCount;
+	SyncObject*		signals[kMaxList];
+	uint64			points[kMaxList];
+
+	uint32			ibCount;
+	r5_gpu_ib		ibs[kMaxList];
+
+	uint32			waitCount;
+	struct {
+		SyncObject*	sync;		// NULL when it was destroyed
+		uint64		point;		// then: the job it stood for, or 0
+		bool		binary;
+	} waits[kMaxList];
+
+	uint32			useCount;	// BO_FENCE
+	bool			usesAny;
+	const Memory*	uses[kMaxUses];
+};
+
+
+// A call that waits: for a job, or for sync objects.
+struct Waiter {
+	ConditionVariable	condition;
+	Waiter*				next;
+	File*				file;
+	uint32				count;		// 0: for the job "sequence"
+	uint64				sequence;
+	uint32				flags;		// R5_GPU_WAIT_*, kWaitForPoint
+	SyncObject**		syncs;
+	const uint64*		points;
+};
+
+
+struct FenceTeam {
+	bool		live;
+	team_id		team;
+	area_id		kernelArea;
+	area_id		userArea;
+	uint8*		pages;
+	uint32		used;
+};
+
+
+class Card {
+public:
+								Card(r5_core_card* core, const r5_core_ops* ops,
+									const Settings& settings);
+	// All files are closed by then.
+								~Card();
+
+			status_t			Init();
+
+	// The hooks of /dev/gpu/<driver>/<n>
+			status_t			Open(File** _file);
+			void				Free(File* file);
+			status_t			Control(File* file, uint32 op, void* buffer,
+									size_t length);
+	// The same without a file, for /dev/sensors/gpu/<driver>/<n>
+			status_t			SensorControl(uint32 op, void* buffer,
+									size_t length);
+
+	// Looks at all jobs. Answers after how much time it has to again; before
+	// that the core says so. The card's own thread does this.
+			bigtime_t			Retire();
+
+private:
+			void				_Lock();
+			void				_Unlock();
+			void				_Wake();
+	static	void				_FenceHook(void* cookie);
+	static	status_t			_RetireThread(void* data);
+			status_t			_Refuse(const char* call, const char* why,
+									status_t status);
+			bool				_Gone(const File* file) const;
+			bool				_OldVersion(File* file, const char* call,
+									uint32 version);
+			status_t			_Dispatch(File* file, uint32 op, void* buffer,
+									size_t length);
+			void				_Remove(File* file);
+			status_t			_CreateContext(File* file, void* buffer,
+									size_t length);
+			status_t			_DestroyContext(File* file, void* buffer,
+									size_t length);
+
+	// Buffers.cpp: buffers and addresses
+			status_t			_CreateBuffer(File* file, void* buffer,
+									size_t length);
+			status_t			_FreeBuffer(File* file, void* buffer,
+									size_t length);
+			status_t			_CheckRoom(File* file, uint32 domain,
+									uint64 bytes);
+			status_t			_CheckHandles(File* file, const char* call);
+			status_t			_AddHandle(File* file, Memory* memory,
+									uint32* _number);
+			void				_RemoveHandle(File* file, uint32 number);
+			void				_ReleaseHandle(Handle* handle);
+			void				_ReleaseParked();
+			void				_PutMemory(Memory* memory);
+			status_t			_MapBuffer(File* file, void* buffer,
+									size_t length);
+			bool				_AddressFits(uint64 va, uint64 bytes) const;
+			status_t			_MapAddress(File* file, const r5_gpu_va& in,
+									const char* call, bool replaces);
+			status_t			_MapEmpty(File* file, const r5_gpu_va& in,
+									const char* call);
+			status_t			_MapCall(File* file, void* buffer,
+									size_t length);
+			status_t			_ReplaceCall(File* file, void* buffer,
+									size_t length, bool clearOnly);
+			status_t			_UnmapCall(File* file, void* buffer,
+									size_t length);
+			void				_RemoveMapping(File* file, uint32 index);
+
+	// Buffers.cpp: sharing them
+			void				_RemoveExport(File* file, uint32 index);
+			bool				_PurgeExports(bigtime_t now);
+			status_t			_Export(File* file, void* buffer, size_t length);
+			status_t			_Import(File* file, void* buffer, size_t length);
+			status_t			_Mark(File* file, void* buffer, size_t length);
+			status_t			_BufferFence(File* file, void* buffer,
+									size_t length);
+
+	// Jobs.cpp
+			status_t			_Submit(File* file, void* buffer, size_t length);
+			status_t			_CheckJob(File* file, uint32 ring,
+									const r5_gpu_ib* ibs, uint32 ibCount);
+			status_t			_WaitForPlace(File* file, uint32 ring,
+									Job** _job);
+			const r5_gpu_ring*	_Ring(uint32 ring) const;
+			bool				_RingUsable(uint32 ring) const;
+			bool				_RingWorks(uint32 ring) const;
+			bool				_WaitMet(const Job* job, uint32 index,
+									r5_core_fence** fences, uint32* _count) const;
+			status_t			_WriteJob(Job* job, const char** _why);
+			uint32				_Pump();
+			void				_FindEnded();
+			void				_RetireJobs();
+			void				_CountBusy(uint32 ring);
+			uint64				_BusyNow(uint32 ring, bigtime_t now) const;
+			void				_SetPoints(Job* job);
+			void				_EndJob(Job* job);
+			void				_LoseFile(File* file, bool guilty,
+									const char* why);
+			void				_LoseCard();
+			bool				_JobDone(const Job* job) const;
+			bool				_Done(uint64 sequence) const;
+			Job*				_JobOf(uint64 sequence);
+			void				_Engines(r5_gpu_engine_table* table) const;
+
+	// Sync.cpp: sync objects
+			bool				_Blocked(const SyncObject* sync, uint64 target,
+									bool binary) const;
+			bool				_Reached(const SyncObject* sync,
+									uint64 target) const;
+			bool				_WaitReady(const SyncObject* sync, uint64 target,
+									uint32 flags) const;
+			status_t			_WaiterState(const Waiter* waiter,
+									uint32* _first) const;
+			void				_WakeWaiters();
+			status_t			_WaitFor(Waiter* waiter, uint64 timeout,
+									uint32 waitFlags, uint32* _first);
+			void				_Hurry(const Waiter* waiter);
+			void				_SetPoint(SyncObject* sync, uint64 point);
+			void				_SetNow(SyncObject* sync);
+			status_t			_Follow(Job* job, SyncObject* sync,
+									uint64 point);
+			void				_ForgetSync(SyncObject* sync);
+			status_t			_WaitFence(File* file, void* buffer,
+									size_t length);
+			status_t			_SyncCall(File* file, uint32 op, void* buffer,
+									size_t length);
+			status_t			_WaitList(File* file, void* buffer,
+									size_t length);
+			status_t			_SyncBatch(File* file, void* buffer,
+									size_t length);
+			status_t			_Transfer(File* file, void* buffer,
+									size_t length);
+			status_t			_SyncFence(File* file, void* buffer,
+									size_t length);
+
+	// FencePage.cpp
+			status_t			_FencePage(File* file, void* buffer,
+									size_t length);
+			status_t			_AttachPage(File* file, team_id team);
+			status_t			_ShowPages(FenceTeam* team);
+			void				_PublishPage(File* file);
+			void				_ClosePage(File* file);
+			void				_ReapPages();
+
+	// Info.cpp: what it says about itself
+			status_t			_Info(File* file, void* buffer, size_t length);
+			status_t			_Counters(File* file, void* buffer, size_t length);
+			status_t			_RingFill(void* buffer, size_t length);
+			status_t			_InterruptCounts(void* buffer, size_t length);
+			status_t			_ReadRegister(void* buffer, size_t length);
+			status_t			_Sensors(void* buffer, size_t length);
+			status_t			_Activity(void* buffer, size_t length);
+			status_t			_Clients(void* buffer, size_t length);
+
+private:
+	static	const uint32		kFenceTeams = 32;
+	static	const uint32		kFenceBlocks = 4;
+
+			r5_core_card*		fCore;
+			const r5_core_ops*	fOps;
+			Settings			fSettings;
+			r5_core_facts		fFacts;
+			r5_share_limits		fLimits;
+
+			mutex				fLock;
+			sem_id				fWakeUp;
+			int32				fAwake;
+			int32				fWakes;
+			thread_id			fThread;
+			int32				fQuit;
+			bool				fLost;
+
+			File*				fFiles;
+			Handle*				fParked;
+			uint32				fHandles;		// with the parked ones
+			Memory*				fAllMemory;
+			uint32				fMemories;
+			uint64				fUsed[R5_GPU_DOMAIN_GTT + 1];
+			uint64				fTokens;
+
+			Job					fJobs[kMaxJobs];
+			uint64				fHighest;
+			ConditionVariable	fRoom;			// a place for a job came free
+			Waiter*				fWaiters;
+			uint64				fBusy[R5_GPU_RING_MAX];
+			bigtime_t			fBusyEdge[R5_GPU_RING_MAX];
+
+			FenceTeam			fFenceTeams[kFenceTeams];
+			bool				fAllDirty;
+			r5_gpu_fence_slot	fSlots[kMaxSync];
+};
+
+
+// What one open file of a program has.
+class File {
+public:
+								File(team_id team, uid_t uid);
+								~File();
+
+			status_t			Init(uint32 maxHandles);
+
+			Handle*				HandleFor(uint32 number) const;
+			SyncObject*			SyncFor(uint32 number);
+
+	// The buffers in the address space, in the order of their addresses. The
+	// first one that ends after an address, or their number:
+			uint32				FirstAfter(uint64 va) const;
+			bool				Overlaps(uint64 va, uint64 bytes) const;
+	// whether one is only partly between these addresses
+			bool				Cuts(uint64 va, uint64 bytes) const;
+	// whether there is a buffer everywhere
+			bool				Covers(uint64 va, uint64 bytes) const;
+			status_t			Insert(const r5_core_mapping& mapping);
+			void				Remove(uint32 index);
+	// The same for memory without contents
+			bool				OverlapsEmpty(uint64 va, uint64 bytes) const;
+			status_t			AddEmpty(uint64 va, uint64 bytes);
+			void				RemoveEmpty(uint64 va, uint64 bytes);
+
+public:
+			File*				fNext;
+			r5_core_file*		fCore;
+			team_id				fTeam;
+			uid_t				fUid;
+			int32				fContexts;
+			bool				fLost;
+			bool				fGuilty;
+			bool				fLimitLogged;
+			bool				fVersionLogged;
+
+			Handle**			fHandles;		// by number, from 1 on
+			uint32				fMaxHandles;
+			uint32				fHandleCount;
+			uint32				fFreeNumber;	// none below this one is free
+			uint32				fPending;		// buffers being made
+			uint64				fHeld[R5_GPU_DOMAIN_GTT + 1];
+			uint64				fMade[R5_GPU_DOMAIN_GTT + 1];
+			r5_share_export		fExports[R5_SHARE_EXPORTS_PER_FILE];
+			Memory*				fExported[R5_SHARE_EXPORTS_PER_FILE];
+
+			r5_core_mapping*	fMappings;
+			uint32				fMappingCount;
+			uint32				fMappingRoom;
+			struct {
+				uint64			va;
+				uint64			bytes;
+			} fEmpty[kMaxEmptyRanges];
+
+			SyncObject			fSyncs[kMaxSync];
+			uint64				fLast;			// its last job
+			uint64				fLastOnRing[R5_GPU_RING_MAX];
+			uint64				fFinished;
+			uint64				fRetired;
+			uint64				fBusy[R5_GPU_RING_MAX];
+
+			FenceTeam*			fFenceTeam;
+			uint32				fFenceBlock;
+			bool				fDirty;			// its fence page is old
+};
+
+
+// Copies a call from the program and checks its size, and copies it back.
+status_t copy_in(void* buffer, size_t length, void* local, size_t bytes);
+status_t copy_out(void* buffer, size_t length, const void* local, size_t bytes);
+// The same for an array that a call points at.
+status_t copy_list_in(void* local, uint64 address, size_t bytes);
+status_t copy_list_out(uint64 address, const void* local, size_t bytes);
+status_t to_status(int answer);
+bool caller_is_app_server();
+// all the memory of the computer that one file may lock, or 0
+uint64 file_memory_limit();
+
+
+}	// namespace R5Shell
+
+
+#endif	// R5_SHELL_H

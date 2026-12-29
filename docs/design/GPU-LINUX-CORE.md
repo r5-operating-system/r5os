@@ -275,7 +275,7 @@ The shell does not go under `r5_gpu_core.cpp`. That core keeps the buffers, page
 
 **4. Sync objects.** R5's rules differ from Linux's in details: a binary object follows the latest job, and a wait can be for "submitted" or for "done". The shell keeps R5's objects and uses Linux's fences only underneath.
 
-R5 also accepts a job that waits for a point nobody has submitted yet (`CS_SUBMIT` keeps it as `waitAt`). The core refuses that (`add_timeline_fence_array()`). So the shell has a queue of its own: a job goes to the core when everything it waits for has been submitted, in the order of its context. The rules are those of `r5_sched.h`. The host tests of today's calls run against the shell without change; they decide whether the rules are the same.
+R5 also accepts a job that waits for a point nobody has submitted yet (`CS_SUBMIT` keeps it as `waitAt`). The core refuses that (`add_timeline_fence_array()`). So the shell has a queue of its own: a job goes to the core when everything it waits for has been submitted, in the order of its context. The rules are those of `r5_sched.h`. One test gives the same random calls to R5's own core and to the shell and compares the answers (`scripts/test-r5-shell.cpp`); it decides whether the rules are the same. Today's test of the rings cannot run against the shell, because it looks inside R5's own core.
 
 ### What the interface lacks for new cards
 
@@ -389,7 +389,7 @@ It replaces steps L1 to L4 of `GPU-DRIVER-CHOICE.md`. The numbers are guesses, i
 | L1 | The layer read file by file and brought to Linux 7.3 (section 17); a free replacement for each GPL file, by name; the report with nine points that `docs/LICENSING.md` asks before a component comes in; a check that refuses a GPL file | The list is complete, the report is there and the check fails on a planted GPL file | 3 to 5 |
 | L2 | `i915` and the layer build for R5, with P1 to P6 | No GPL file and no unknown symbol | 2 to 3 |
 | L2b | `intel_extreme` shares the card (section 5) | With R5's own drawing side: app_server stops and starts, the picture and the drawing stay | 1 |
-| L3 | The shell, on a PC first, with a made-up card under it | Today's host tests of the R5 calls pass unchanged; the boundary tests of section 3 pass; a program that ends or crashes leaves no file open (section 7) | 2 to 3 |
+| L3 | The shell, on a PC first, with a made-up card under it | The same random calls get the same answers from R5's own core and from the shell; the boundary tests of section 3 pass; a program that ends or crashes leaves no file open (section 7) | 2 to 3 |
 | L4 | On the Intel test computer, off by default | The picture stays; Vulkan draws; two programs are kept apart; a hang is repaired; app_server can restart; the computer refuses to sleep and says why, as today; the limits of section 9 | 2 to 3, and a few starts by the owner |
 | | **The owner chooses:** go on, or stop | | |
 | L4b | Intel: Linux's screen code comes along, behind `R5Display.h`, for external screens too (`gpu-linux-core/README.md`) | The built-in and an external screen, pulling the cable, app_server restart, falling back to `intel_extreme` | Estimated after L4 |
@@ -398,6 +398,8 @@ It replaces steps L1 to L4 of `GPU-DRIVER-CHOICE.md`. The numbers are guesses, i
 It stops when L2 cannot be built without GPL code, when the screen cannot be kept apart in L4, or when the speed limit cannot be met. R5's own drivers then stay as they are, and L0 stays useful.
 
 **L1 began on 28 Dec 2026.** The list of files, the replacements and the check are in `docs/design/gpu-linux-core/README.md`; the licence report is in `docs/LICENSING.md`. The base of the layer, its memory part, the part that reaches a card, files and sharing are in `distro/graphics/linux-layer/`, tested on a PC only. The part that calls Haiku's kernel is there too; it compiles and links against the kernel and has not run yet. The rest is still to be written. For L2: no file of the core may define a name that Haiku's kernel has, because an add-on then gets the kernel's (`scripts/check-linux-layer-haiku.sh` looks for them in the layer).
+
+**L3 on 29 Dec 2026.** The shell is in `distro/graphics/gpu-shell/`; its README says how it differs from R5's own core and what it leaves out. On a PC, with a made-up card, the row above passes, but for one part. Of section 3, two tests are there: a call of Linux is refused, and `scripts/check-pr-policy.py` refuses a program that includes a header of the layer (`layer-inside`). The rest needs a driver, so it comes with step L4. The shell compiles with Haiku's compiler and links against the kernel. It has not run in R5. The optional list of buffers in `CS_SUBMIT` (section 7) is not in it yet, because that changes the interface.
 
 ### The trial before it
 

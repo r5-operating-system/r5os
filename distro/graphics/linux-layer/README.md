@@ -156,6 +156,8 @@ With `-o <folder>` it makes two more things: a driver with the same tests, and a
 
 Buffers in a program's memory lower the free memory by about 3 MiB a round. That is not the layer: it is page tables of the program. Haiku gives each new area an address of its own, a table of 4 KiB covers 2 MiB of addresses, and the kernel frees a table only when the program ends. The short run in QEMU on 29 Dec 2026 showed it with areas that the layer had nothing to do with, and all of it came back when the program was gone. The numbers are in `CHANGELOG.md`; the kernel's side is [#6393](https://github.com/r5-operating-system/r5os/issues/6393).
 
+`shell.cpp` and `shell_card.c` test R5's shell on the layer; `distro/graphics/gpu-shell/README.md` describes them.
+
 ## Still to come
 
 The rest of step L2: `i915` as a driver that R5 can load. `check-linux-layer-haiku.sh` compiles and links it against Haiku's kernel, 158 files with 1.4 MB of code. **Nothing of `i915` has run.** Two things were found by building it with Haiku's own compiler and headers: Haiku's kernel has a `cancel_timer()` too, so `i915`'s own is called `i915_cancel_timer()` in the build; and the layer did not say that it is for x86, so files of Linux left out what only that processor needs.

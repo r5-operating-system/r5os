@@ -19,6 +19,7 @@ set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 LAYER="$ROOT/distro/graphics/linux-layer"
 PORTED="$ROOT/distro/third_party/linux-layer"
+SHELL_FILES="$ROOT/distro/graphics/gpu-shell"
 TESTS=
 if [ "${1:-}" = -o ]; then
 	TESTS="$2"
@@ -97,12 +98,14 @@ compile_c()
 		$([ -z "${LINUX_SRC:-}" ] || linux_flags "$file") -c "$file" -o "$object"
 }
 
-# compile_cpp <file> <object>
+# compile_cpp <file> <object> [flags]
 compile_cpp()
 {
+	local file="$1" object="$2"
+	shift 2
 	"$CC" "${KERNEL_FLAGS[@]}" -fno-exceptions -fno-use-cxa-atexit \
 		-Wno-multichar -Wmissing-declarations "${LAYER_HEADERS[@]}" \
-		"${HAIKU_HEADERS[@]}" -c "$1" -o "$2"
+		"${HAIKU_HEADERS[@]}" "$@" -c "$file" -o "$object"
 }
 
 # link <name> <objects and flags>, as the rule KernelAddon
@@ -135,6 +138,14 @@ for file in "$LAYER"/haiku/*.cpp "$PORTED"/haiku/*.cpp; do
 	compile_cpp "$file" "$OUT/$(basename "$file" .cpp).o" &
 	jobs+=($!)
 done
+# R5's shell, between the calls of a program and the core of a driver. It knows
+# nothing of the layer.
+mkdir "$OUT/shell"
+for file in "$SHELL_FILES"/*.cpp; do
+	compile_cpp "$file" "$OUT/shell/$(basename "$file" .cpp).o" \
+		-I"$ROOT/distro/graphics/headers/private/r5gpu" &
+	jobs+=($!)
+done
 failed=0
 for job in "${jobs[@]}"; do
 	wait "$job" || failed=1
@@ -160,7 +171,10 @@ no_name_of_the_kernel()
 		exit 1
 	fi
 }
-no_name_of_the_kernel "$OUT"/*.o
+no_name_of_the_kernel "$OUT"/*.o "$OUT"/shell/*.o
+link gpu_shell "$OUT"/shell/*.o
+echo "the shell links against Haiku's kernel:" \
+	"$(size "$OUT/gpu_shell" | awk 'NR == 2 { print $1 }') bytes of code"
 
 link linux_layer "$OUT"/*.o
 echo "the layer links against Haiku's kernel: ${#jobs[@]} files," \
@@ -187,7 +201,7 @@ if [ -n "${LINUX_SRC:-}" ]; then
 		--toolchain "$(dirname "$("$CC" -print-file-name=include)")" \
 		--toolchain "$OUT/names"
 	no_name_of_the_kernel "$OUT"/i915/*.o
-	link linux_i915 "$OUT"/*.o "$OUT"/i915/*.o
+	link linux_i915 "$OUT"/*.o "$OUT"/shell/*.o "$OUT"/i915/*.o
 	echo "i915 links against Haiku's kernel: ${#jobs[@]} files," \
 		"$(size "$OUT/linux_i915" | awk 'NR == 2 { print $1 }') bytes of code"
 fi

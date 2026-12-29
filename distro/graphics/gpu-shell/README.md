@@ -1,0 +1,50 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors -->
+# The shell: R5's GPU calls on top of another core
+
+For the proof in `docs/design/GPU-LINUX-CORE.md`, section 7 (step L3). No driver uses it yet and it is not in an image.
+
+A program talks to a graphics card with the calls in `r5_gpu.h`. In R5's own drivers `r5_gpu_core.cpp` answers them, and does the work itself: page tables, queues, fences. A core that comes from a card's maker does that work too, so the shell only does what is R5's: it checks what a program sends, keeps R5's numbers and sync objects, shares buffers with app_server, and clears up after a program.
+
+| File | What |
+|---|---|
+| `r5_core.h` | What the shell asks of a core, in plain C. It names nothing of Linux and nothing of Haiku |
+| `Shell.h` | The classes: `Card`, `File` (one time that a program opened it), `Job`, `Memory`, `SyncObject` |
+| `Card.cpp` | Opening, closing, contexts, the thread that looks after what is done |
+| `Buffers.cpp` | Buffers, their addresses, and sharing |
+| `Jobs.cpp` | The queue in front of the core |
+| `Sync.cpp` | Waiting and sync objects |
+| `FencePage.cpp` | The page where a program reads how far its jobs are, without a call |
+| `Info.cpp` | What the card is and how busy it is |
+
+A driver makes a `Card` with its core's `r5_core_ops`, calls `Init()`, and passes on open, free and control.
+
+## The queue
+
+A program may give a job that waits for something nobody has given yet. A core cannot keep such a job, so it stays in the shell, with everything that the file gives for the same ring after it. A job goes to the core as soon as all it waits for has gone there; the core waits for the rest. R5's own core gives a job to the ring only when all it waits for is done.
+
+## What is different from R5's own core
+
+The same calls get the same answers, except here:
+
+- A buffer that was given away and that nobody took goes after five seconds. R5's own core looks only at the next time that something is given away or taken.
+- A program may destroy a sync object while a job in the queue still waits for it. The wait then stands for the job that it meant. In R5's own core the file is lost.
+- A wait on a file that is lost meanwhile always says so (`ECANCELED`).
+- `FENCE_WAIT` and `SYNCOBJ_WAIT` end when the program is killed.
+- The 32 areas without contents (`VA_PRT`) are counted per file.
+- The core finds out that the card hangs, not the shell.
+- A ring that stays full loses the file after 100 ms, but only when nothing on that ring runs. A core from a card's maker takes fewer jobs at once than R5's own.
+
+**One limit is the same, and it is a weak one.** A job that waits in the queue takes one of the places of its ring: 16 on ring 1, 48 on ring 0 when there are two rings. A file may have 16 waiting on each. So a program that gives 16 jobs that wait for something that never comes keeps ring 1 from every other program, until the oldest has waited 15 seconds and the file is lost. Three such files do it to ring 0. The test with threads ran into it. Another rule here would have to go into R5's own core as well.
+
+Left out for now: sleeping and waking up, the picture on the screen (`SCANOUT_BO`), and the list of buffers with a job that the design wants for `i915`. That list changes `r5_gpu.h`, so it comes with the driver.
+
+## Tests
+
+`scripts/test-r5-shell.cpp` gives the same random calls to R5's own core and to the shell, each on a made-up card, and compares every answer, every fence page and every counter. After that it tries by itself what the two do differently, and what happens at a hang, when the card is gone, with addresses that are not the program's, and at the limits. It runs with the other host tests.
+
+`scripts/linux-layer-test/shell.cpp` has six programs with threads of their own and an app_server, on a card made with the layer. They give chains of jobs on two rings and know what their buffer must hold afterwards. About half of them end in the middle of it, some jobs hang, and in the last rounds the card goes. At the end no file, buffer, fence or area may be left. It runs with `scripts/test-linux-layer.sh`, once with a check of the memory and once with a check for races.
+
+`scripts/check-linux-layer-haiku.sh` compiles the shell with Haiku's compiler and links it against the kernel.
+
+**All of this is on a PC.** The shell has not run in R5's kernel, and there is no real core under it.

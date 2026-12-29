@@ -60,6 +60,12 @@ Checks:
 	                includes, includes a header whose name is a file of a
 	                vendor driver (radeon_hd, intel_extreme); the vendor
 	                driver fills r5_gpu_backend_ops instead.
+	layer-inside    no program, library or other driver sees the layer under
+	                a graphics core that comes from Linux, or that core
+	                (docs/design/GPU-LINUX-CORE.md, section 3): only the
+	                files of the layer, of the shell and of their tests
+	                include a header of the layer that R5 or air/OS named
+	                (r5_*.h, lx/*), or the shell's r5_core.h.
 	smap            kernel code in distro/ does not read or write user
 	                memory directly: not through an area with user access
 	                (the #5293 crash), not through an ioctl buffer or a
@@ -167,8 +173,8 @@ With --apps the current folder is a checkout of r5-apps, the repository of
 the apps that people install from Appsolutely. All its code is R5's, so what
 is said above about distro/ holds for the whole repository, and the checks
 that read other parts of this repository (pebble-one-source, license-info,
-gpu-core-neutral, smap) are left out. Its own exceptions for product-name are
-in its scripts/check-product-name-allow.tsv.
+gpu-core-neutral, layer-inside, smap) are left out. Its own exceptions for
+product-name are in its scripts/check-product-name-allow.tsv.
 
 Exit status: 0 when nothing failed, 1 when a check failed, 2 on a usage or
 git error.
@@ -240,7 +246,7 @@ THIRD_PARTY_DIRS = ("distro/third_party/", "distro/fonts/")
 code_root = "distro/"
 # They read files that only this repository has.
 R5OS_ONLY_CHECKS = ("pebble-one-source", "license-info", "gpu-core-neutral",
-	"smap")
+	"layer-inside", "smap")
 
 
 @dataclass
@@ -1039,6 +1045,38 @@ def check_gpu_core(report: Report, blobs: Blobs, head: str) -> None:
 				if header not in seen:
 					seen.add(header)
 					todo.append(header)
+
+
+GPU_LAYERS = ("distro/graphics/linux-layer/",
+	"distro/third_party/linux-layer/")
+GPU_SHELL = "distro/graphics/gpu-shell/"
+GPU_LAYER_HEADER = re.compile(r"^include/((?:lx/|r5_)[^/]*\.h)$")
+
+
+def check_layer_inside(report: Report, blobs: Blobs, head: str) -> None:
+	name = "layer-inside"
+	files = decode(git("ls-tree", "-r", "--name-only", head, "--",
+		"distro")).splitlines()
+	hidden = {"r5_core.h"}
+	for path in files:
+		for layer in GPU_LAYERS:
+			if path.startswith(layer):
+				match = GPU_LAYER_HEADER.match(path[len(layer):])
+				if match:
+					hidden.add(match.group(1))
+	# git grep reads all of distro/ in a second; the files one by one do not
+	found = decode(git("grep", "-nE", r'^[[:space:]]*#[[:space:]]*include',
+		head, "--", "distro", check=False)).splitlines()
+	for entry in found:
+		path, line, text = entry[len(head) + 1:].split(":", 2)
+		if path.startswith(GPU_LAYERS + (GPU_SHELL,)):
+			continue
+		match = GPU_INCLUDE.match(text)
+		if match and match.group(1) in hidden:
+			report.add("FAIL", name, path, int(line), "includes "
+				f"{match.group(1)}, which is inside the layer or the shell of "
+				"a graphics driver; use r5_gpu.h")
+	report.count(name)
 
 
 def check_license_info(report: Report, blobs: Blobs, head: str) -> None:
@@ -2504,6 +2542,7 @@ def check(base: str, head: str, labels: set[str],
 		check_pebble(report, blobs, head)
 		check_license_info(report, blobs, head)
 		check_gpu_core(report, blobs, head)
+		check_layer_inside(report, blobs, head)
 		check_smap(report, blobs, head)
 	check_snippet_placement(report, blobs, merge_base, head, changes)
 	check_commits(report, merge_base, head, labels)
@@ -2574,7 +2613,8 @@ def main() -> int:
 
 	failed = False
 	for name in ("spdx-new-file", "spdx-snippet", "haiku-tree", "line-endings",
-			"pebble-one-source", "license-info", "gpu-core-neutral", "smap",
+			"pebble-one-source", "license-info", "gpu-core-neutral",
+			"layer-inside", "smap",
 			"snippet-placement", "haiku-style", "indent-tabs", "product-name",
 			"ported-from-pair",
 			"subject-length", "tested-section") + REVIEW_CHECKS:
