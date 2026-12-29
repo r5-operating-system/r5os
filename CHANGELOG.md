@@ -12,6 +12,34 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-29 - R5 Setup for Windows: fixes after an outside review
+
+**Problem.** An outside review of #5501 named one blocker, nine serious points and a list of smaller ones. Each was checked against the code. Most were right, and those are fixed here.
+
+**Not right.** The blocker: a cut-off download was said to make the unpacker run forever. XZ Embedded returns `XZ_BUF_ERROR` when it gets no further, so it stopped, but it called a read error damage. Also not right: files that FirstBootPrompt leaves as root's (Login gives the whole home to the person at the first Sign in; read, not run).
+
+**What changed.**
+
+- **BitLocker:** when Windows gives no answer about encryption, or none about its own volume, R5 Setup stops. It went on before. Only a Windows without BitLocker goes on.
+- **Disk questions:** an error halfway a list from Windows is an error, not a shorter list. The undo keeps its journal when Windows doesn't say which partitions there are.
+- **Uninstall:** the R5 and Recovery partitions are only a pair when nothing is between them. The start entry is also found when the firmware wrote a longer path in it, by the partition's GUID and the file. The lists (BootOrder, BootNext) change before the entry goes, and the loader stays while an entry still starts it.
+- **Writes outside R5's partition:** a very large size could get past the check, and a copied file handle could be left without one. Neither happened in R5 Setup.
+- **A file you already have:** it is hashed and unpacked from one open handle. An `.iso` is copied to R5 Setup's own folder while it is hashed, so nobody can change it in between. That needs room for one more image. R5 Setup no longer deletes your own file when it is wrong.
+- **R5 Setup's folder:** it is used only when it belongs to the administrators and nobody else has rights on it. A download folder that others can write in is emptied and made again.
+- **After a failed undo:** the window no longer says that all changes were undone, and "Try again" undoes first. A second install could write over the journal and forget how big Windows was; found while checking the review.
+- **One at a time:** a second R5 Setup shows the first one's window.
+- **Keyboard:** when Windows doesn't say which keyboard it has, R5 gets US-International. The install failed before.
+- **Start entry:** a write that fails is put back, and when that fails too the journal remembers it. Start entries larger than 4 KB are read whole. The loader is on the disk before it gets its name.
+- **Download:** the answer to a continued download is checked, and a short one is not taken for a whole one.
+- **Window:** Enter presses the button with the focus. Screen readers know the tick boxes and the slider. "Minimum 5 GB" is 4 GB when 4 GB is enough.
+- **Smaller:** copies of the password are cleared in more places, Windows hears why it has to wait before somebody shuts down, a Windows that waits for a restart after servicing is noticed, and a PC with an ARM processor gets its own message.
+
+**Limits.** The same exact match of the start entry is in `sudo_server` (`distro/sudo/EfiBootEntry.cpp`); that is for #5502. Whether a firmware really rewrites the path was not seen here.
+
+**Tested** in the `windows setup` workflow on GitHub's Windows (29 Dec 2026, `9f0440ce19`), with virtual disks. New there: a wrong `.xz` and `.iso` of your own are refused and stay, a right `.iso` is copied and has the release's checksum; a download folder open to everyone is emptied, a link in its place is not followed, and a journal's folder open to everyone is refused; an earlier journal is not written over; a start entry with a longer path and other capitals is removed, and the one of another disk's R5 stays. The install, the undo and the uninstall on the test disk still pass, with Windows' files unchanged. The screen shots show the tick boxes and "Minimum 4 GB". The first run stopped in the new test itself: it used `cmp`, which is not installed there.
+
+**Not tested:** the failure paths of BitLocker, WMI, the firmware and the download (read only), a failed undo in the window, a second R5 Setup, the keyboard, a screen reader, the shutdown message, ARM, and a real PC.
+
 ## 2026-12-24 - Settings: Keep on the Display page keeps the resolution
 
 **Problem.** After Apply and Keep the new resolution was on the screen, but it was not stored. The next administrator prompt, lock or switch to another person put the old one back, and so did a restart. The Deskbar then stood partly or wholly beside the screen ([#5951](https://github.com/r5-operating-system/r5os/issues/5951)).
