@@ -1171,6 +1171,20 @@ intel_card_ignore_resets(int ignore)
 }
 
 
+int
+intel_card_idle(void)
+{
+	int busy = 0;
+	int i;
+
+	pthread_mutex_lock(&sLock);
+	for (i = 0; i < INTEL_ENGINES; i++)
+		busy += sEngines[i].running || sEngines[i].waiting;
+	pthread_mutex_unlock(&sLock);
+	return busy == 0;
+}
+
+
 void
 intel_card_count(struct intel_card_counts* counts)
 {

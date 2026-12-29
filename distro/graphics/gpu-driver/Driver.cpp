@@ -4,8 +4,9 @@
  */
 
 
-/*!	Starts a maker's core under R5's shell and gives programs its node. Off, until
-	the settings of the screen's driver say "gpu_maker_core true". The engines for
+/*!	Starts a maker's core under R5's shell and gives programs its node. The settings
+	of the screen's driver decide: "gpu_maker_core true" or "false". Without that line
+	it is on for the cards of Tested.cpp that say so; today that is none. The engines for
 	video stay off until they also say "gpu_maker_video true", and after a start with
 	them that did not end well (VideoStart.h).
 
@@ -83,19 +84,46 @@ is_safe_mode()
 }
 
 
+/*!	What the settings say about the core.
+*/
+enum Choice {
+	kOff,
+	kOn,
+	kByCard		// nothing: Tested.cpp knows
+};
+
+
+static Choice
+read_choice()
+{
+	if (is_safe_mode())
+		return kOff;
+	void* settings = load_driver_settings(kMaker.name);
+	if (settings == NULL)
+		return kByCard;
+	Choice choice = kByCard;
+	if (!get_driver_boolean_parameter(settings, "gpu", true, true))
+		choice = kOff;
+	else {
+		// Named when the two possible defaults give the same answer.
+		bool ifOff = get_driver_boolean_parameter(settings, "gpu_maker_core",
+			false, false);
+		bool ifOn = get_driver_boolean_parameter(settings, "gpu_maker_core",
+			true, false);
+		if (ifOff == ifOn)
+			choice = ifOn ? kOn : kOff;
+	}
+	unload_driver_settings(settings);
+	return choice;
+}
+
+
 static bool
 is_wanted()
 {
-	if (kMaker.screen != NULL && is_safe_mode())
-		return false;
-	void* settings = load_driver_settings(kMaker.name);
-	if (settings == NULL)
-		return false;
-	bool wanted = get_driver_boolean_parameter(settings, "gpu", true, true)
-		&& get_driver_boolean_parameter(settings, "gpu_maker_core", false,
-			false);
-	unload_driver_settings(settings);
-	return wanted;
+	Choice choice = read_choice();
+	return choice == kOn
+		|| (choice == kByCard && gpu_driver_has_default_card());
 }
 
 
@@ -106,8 +134,7 @@ read_settings(R5Shell::Settings& settings)
 	settings.driver = kMaker.name;
 	settings.render = true;
 	settings.available = true;
-	// no card with such a core passed the tests for a release
-	settings.release = false;
+	settings.release = gpu_driver_is_default(sFound.vendor, sFound.device);
 	settings.sensors = get_driver_boolean_parameter(handle, "gpu_sensors", true,
 		true);
 	settings.debug = get_driver_boolean_parameter(handle, "gpu_debug", false,
@@ -316,7 +343,12 @@ sleep_check(void* /*cookie*/, char* reason, size_t size)
 static void
 shutdown_hook(bool /*reboot*/, void* /*cookie*/)
 {
+	bigtime_t start = system_time();
 	kMaker.rest(sCore);
+	char step[64];
+	snprintf(step, sizeof(step), "gpu at rest in %" B_PRId64 " ms",
+		(system_time() - start) / 1000);
+	r5_shutdown_trail(step, false);
 }
 
 
@@ -363,6 +395,12 @@ status_t
 init_driver()
 {
 	status_t status = kMaker.take(&sFound);
+	if (status == B_OK && read_choice() != kOn
+		&& !gpu_driver_is_default(sFound.vendor, sFound.device)) {
+		// another card of this computer is the one that is on
+		kMaker.give_back();
+		status = B_NOT_ALLOWED;
+	}
 	if (status == B_OK) {
 		status = lx_haiku_init(kMaker.name) == 0 ? B_OK : B_NO_MEMORY;
 		if (status == B_OK) {

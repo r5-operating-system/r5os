@@ -116,7 +116,7 @@ const gpu_driver_maker kMaker = {
 	intel_give_back,
 	intel_start,
 	r5_i915_stop,
-	NULL,
+	r5_i915_rest,
 	NULL,
 	NULL,
 	NULL
