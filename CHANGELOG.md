@@ -12,6 +12,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-29 - Appsolutely: Postan 1.0 and TowerUp 1.8
+
+- **What changed:** Postan, R5's own program for Mastodon, is in the store. TowerUp 1.8 takes the place of 1.7: remodeling, places under the ground, dogs and cats, and window cleaners. Both have a new picture, and What's new has a section (build 10129). Postan needs build 10128 or newer.
+- **Repaired before it went out:** pictures in Postan were invisible (r5-apps pull request 21). `DrawBitmap()` with `B_OP_COPY` and `B_FILTER_BITMAP_BILINEAR` into a smaller off-screen bitmap leaves alpha 0 in software drawing. Postan now composites with `B_OP_ALPHA`. The fault in the drawing code itself is still there.
+- **Tested:** in QEMU with software drawing. Postan with a made-up server: sign in, read, write, change and delete a post, a conversation, notifications, and pictures. TowerUp: a tower of 1.7 opens, remodeling of one room and of all rooms, a bank vault and the sale of its gold, and the page of a dog, in R5 Modern dark and R5 light. **Not tested:** a real Mastodon server, two accounts at once, sending a picture, high contrast, and a real graphics card.
+
 ## 2026-12-29 - Web fonts: no wrong letters, and no crash when programs open fonts at once
 
 - **Problem:** two faults in app_server with fonts that a program brings itself, such as the web fonts of WebPositive. Every program has its own list of fonts, but they open them in one FreeType library, and nothing locked that: programs that start or end at the same moment could break its list and crash app_server, and with it the desktop. And the store of drawn letters told fonts apart by numbers that start over in every program, so one program's text could be drawn and measured with the letters of another's font, or read memory that was given back.
