@@ -97,7 +97,8 @@ stand_in_for(struct dma_fence* real)
 
 /*	One fence for all that the job waits for. NULL when there is no memory. */
 static struct dma_fence*
-wait_fence(struct r5_core_file* file, const struct r5_core_job* job)
+wait_fence(const struct i915_gem_context* context,
+	const struct r5_core_job* job)
 {
 	struct dma_fence_array* all;
 	struct dma_fence** fences;
@@ -114,7 +115,7 @@ wait_fence(struct r5_core_file* file, const struct r5_core_job* job)
 		struct r5_core_fence* wait = job->waits[i];
 
 		/* the jobs of one context come one after the other already */
-		if (wait->context == file->context)
+		if (wait->context == context)
 			continue;
 		fences[count] = stand_in_for(wait->fence);
 		if (fences[count] == NULL)
@@ -189,26 +190,31 @@ i915_submit(struct r5_core_file* file, const struct r5_core_job* job,
 	struct r5_core_fence** _fence)
 {
 	struct r5_core_card* card = file->card;
+	struct i915_gem_context* context;
 	struct drm_i915_gem_execbuffer2 exec = {
 		.buffer_count = job->mapping_count,
-		.flags = I915_EXEC_RENDER | I915_EXEC_NO_RELOC | I915_EXEC_BATCH_FIRST,
-		.rsvd1 = file->contextNumber,
+		.flags = I915_EXEC_NO_RELOC | I915_EXEC_BATCH_FIRST,
 	};
 	struct drm_i915_gem_exec_object2* list;
 	struct r5_core_fence* fence;
 	struct dma_fence* wait;
 	int status;
 
-	/* the shell refused this already (max_ibs) */
+	/* the shell refused these already (max_ibs, and its list of rings) */
 	if (job->ib_count != 1)
 		return R5_CORE_NOT_SUPPORTED;
+	if (job->ring >= card->ringCount)
+		return R5_CORE_BAD_VALUE;
+	context = file->ring[job->ring].context;
+	exec.rsvd1 = file->ring[job->ring].number;
+	exec.flags |= card->ring[job->ring].flags;
 	exec.batch_len = job->ibs[0].dwords * 4;
 	if (intel_gt_is_wedged(to_gt(card->i915)))
 		return R5_CORE_LOST;
 
 	fence = kzalloc_obj(*fence);
 	list = kvcalloc(job->mapping_count + 1, sizeof(*list), GFP_KERNEL);
-	wait = wait_fence(file, job);
+	wait = wait_fence(context, job);
 	status = -ENOMEM;
 	if (fence == NULL || list == NULL || wait == NULL)
 		goto out;
@@ -220,14 +226,14 @@ i915_submit(struct r5_core_file* file, const struct r5_core_job* job,
 
 	/*	A context with one line of jobs has an object with the fence of the last
 		one. The next job waits for what is in it, and puts its own there. */
-	drm_syncobj_replace_fence(file->context->syncobj, wait);
+	drm_syncobj_replace_fence(context->syncobj, wait);
 	do {
 		status = r5_i915_execbuffer(&card->i915->drm, file->drm, &exec, list);
 	} while (try_again(status));
 	if (status != 0)
 		goto out;
-	fence->fence = drm_syncobj_fence_get(file->context->syncobj);
-	fence->context = i915_gem_context_get(file->context);
+	fence->fence = drm_syncobj_fence_get(context->syncobj);
+	fence->context = i915_gem_context_get(context);
 	*_fence = fence;
 	fence = NULL;
 

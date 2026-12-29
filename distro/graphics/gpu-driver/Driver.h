@@ -36,8 +36,8 @@ struct gpu_driver_maker {
 
 	status_t			(*take)(gpu_driver_card* _card);
 	void				(*give_back)();
-	// R5_CORE_*
-	int					(*start)(r5_core_card** _core);
+	// R5_CORE_*. With "video" also the engines for video, where the card has them.
+	int					(*start)(bool video, r5_core_card** _core);
 	void				(*stop)(r5_core_card* core);
 };
 
