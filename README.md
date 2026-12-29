@@ -2,251 +2,56 @@
 
 **Same soul. Fresh pixels.**
 
-R5 is a desktop operating system that starts fast, stays out of your way
-and looks good doing it. Everyone gets their own account,
-and your graphics chip finally gets to work. It's built on [Haiku](https://www.haiku-os.org/),
-so your Haiku apps come along.
+R5 is an independent desktop operating system built on [Haiku](https://www.haiku-os.org/).
+It's fast, it's simple, and the yellow tabs are still there. Your Haiku apps run on it as they are.
 
-<p align="center"><img src="docs/screenshots/settings-game-controllers.png" alt="The R5 desktop with Settings open on Game controllers" width="800"></p>
+<p align="center"><a href="https://www.r5os.org/"><img src="docs/screenshots/desktop-light.png" alt="The R5 desktop with Settings and a Tracker window" width="800"></a></p>
 
-## Try it first
+**[Take the tour on r5os.org](https://www.r5os.org/)** · [Screenshots](https://www.r5os.org/screenshots/) · [What's new](https://www.r5os.org/whats-new/) · [Download](https://www.r5os.org/download/)
 
-Put R5 on a USB stick and start from it. The welcome screen asks one
-question: try it, or install it. Trying changes nothing on your
-computer, so look around as long as you like.
+## What you can do with it
 
-When you're ready, install it, on its own or next to Windows.
+- **Make it yours.** Light or dark, your own accent colour, square or round corners, and a Deskbar that can float. If everything looks too small, make it larger.
+- **Find every setting in one window.** A change works right away, and you can always go back.
+- **Share the computer.** Everyone has their own account and files, and visitors use the Guest account. An app has to ask before it changes the computer.
+- **Write.** Writan, our own word processor, opens and saves Word and OpenDocument files, checks your spelling and does equations.
+- **Look inside files.** Press Space for a quick look, and open a zip or 7z file like a folder.
+- **Go online.** Wi-Fi with WPA3, Windows shared folders, and network printers without installing a driver. Our web browser, Aomi, is still experimental.
+- **Play.** There are games in the Deskbar, and PlayStation, Xbox, Nintendo and 8BitDo controllers work over USB and Bluetooth.
+- **Make music.** Mix every app on its own channel, connect devices with cables on the screen, and plug in a MIDI keyboard.
+- **Get apps.** Appsolutely is our app store, with Godot, games and older apps that we updated.
 
-## Yellow tabs. Modern everything.
+The graphics chip draws the desktop and runs Vulkan and OpenGL games On Selected Hardware. That's
+AMD for now, and Intel is on its way. On other computers the processor does that work.
 
-The yellow tab is still there. Around it, windows now have soft shadows
-and frosted glass, and they fade in and out, all drawn by the graphics
-chip. Too much glass for your taste? There's a slider for that.
+## Try it
 
-Go light or dark, and pick your own accent colour. The Deskbar can
-float as a glass bar, or stay exactly the way you know it.
+R5 2026.1 Alpha 1 is for 64-bit AMD and Intel PCs. Start it from a USB stick and look around
+without changing anything on your computer, or install it. Some of the things above are newer than
+Alpha 1, such as the app store and most of the games. They come with the next alpha.
 
-Second monitor? Works!
+It's an early version, so expect rough edges, and back up your files before you install it.
 
-The graphics chip and the second monitor work On Selected Hardware for
-now. Everywhere else you get the same desktop, drawn by the processor.
+## Join in
 
-## One Settings window
+- Something broken? [Tell us](https://github.com/r5-operating-system/r5os/issues). It helps if you name the computer you use.
+- Speak another language? [Translate R5](https://hosted.weblate.org/projects/r5/) in your browser.
+- Want to change the code? Start with [`CONTRIBUTING.md`](CONTRIBUTING.md), then [how to build R5](docs/BUILDING.md).
+- Writing an app? The [R5Book](docs/r5book/) is the developer guide.
 
-We got tired of hunting for the right preferences program, so Settings
-is now one window with everything in it. Change something and you see
-it straight away. Don't like it? Revert.
-
-## A computer for the whole house
-
-Everyone signs in securely to their own account, with their own files. Switch
-people without closing anything, and give visitors the Guest account:
-whatever they do is gone when they log out.
-
-You're the administrator, but not root. When a program wants to change
-something for everyone, R5 asks first. In Terminal there's `sudo`, just
-like on a Mac or on Linux.
-
-## Writan
-
-We wanted a word processor that feels at home on R5, so we wrote one.
-Writan opens and saves Word files and checks your spelling as you
-type. It even does equations. Type a/b, press Space, and there's your
-fraction.
-
-## Your files
-
-Tracker had its biggest update in years. Icons stay tidy on a grid,
-documents show a preview of their first page, and pressing Space gives
-you a quick look at any file without opening it.
-
-Archives open like a folder. Pull out the one file you need and leave
-the rest. USB sticks and SD cards are
-yours to write to.
-
-## Online
-
-Wi-Fi is in Settings. R5 finds the printers and other computers on your
-network, and printing works without installing a driver.
-
-Aomi is our own web browser, built on Servo. It's Experimental, so
-WebPositive is still the default for now.
-
-## Games and sound
-
-Plug in your game controller. Settings shows a picture of your controller, and the buttons
-light up as you press them. A DualSense rumbles, and its triggers push
-back. We may have spent a little too long on that one.
-
-Games that use Vulkan or OpenGL run on the graphics chip On Selected
-Hardware, with no Linux kernel underneath.
-
-Making music? Switch to low-latency audio, plug in a MIDI 2.0 keyboard,
-and watch every note it sends in MIDI Monitor.
-
-## Under the hood
-
-R5 is tuned for modern AMD and Intel processors. You'll probably never
-notice, and that's how it should be.
-
-You need at least an Intel Nehalem or an AMD Bulldozer. R5 also runs in
-VirtualBox and QEMU.
-
-## Your Haiku apps still run
-
-R5 keeps Haiku's programming interfaces, so your Haiku programs run as
-they are. Developers will find R5's own kits next to them, explained in
-the [R5Book](docs/r5book/).
-
-## What's next
-
-We're working on sharp text for high-resolution screens, recovery mode, update services and more graphics chips. 
-
-## Status
-
-R5 2026.1 Alpha 1 came out on 11 December 2026, for 64-bit AMD and
-Intel PCs. You can [download it here](https://github.com/r5-operating-system/r5os/releases/latest). It's an
-early version, so expect rough edges, and back up your files before you
-install it.
+Everyone who takes part follows our [code of conduct](CODE_OF_CONDUCT.md).
 
 ## R5 and Haiku
 
-R5 is built on Haiku, but it's an independent project. It is not an
-official Haiku distribution, and the Haiku Project does not endorse it.
-See [`distro/DISCLAIMER.txt`](distro/DISCLAIMER.txt).
+R5 is not an official Haiku distribution, and the Haiku Project does not endorse it. The name is a
+nod to BeOS R5, but R5 is not BeOS. Haiku and BeOS names and logos belong to their owners. See
+[`distro/DISCLAIMER.txt`](distro/DISCLAIMER.txt).
 
-The name is a nod to BeOS R5. R5 is not BeOS, and it isn't a Haiku
-release. Haiku and BeOS names and logos belong to their owners.
+R5 is built with the help of AI tools. The Haiku Project doesn't accept contributions made that way,
+so R5's own changes stay in R5.
 
-We bring in fixes from Haiku's source code all the time. R5 is built
-with the help of AI tools, and the Haiku Project doesn't accept
-contributions made that way, so R5's own changes stay in R5.
+## License
 
-## Everything in R5 so far
-
-- A welcome screen on the USB stick: try R5, or install it on a disk or next to Windows
-- The desktop drawn on the graphics chip, with soft shadows, frosted glass and animations
-- Themes: light or dark, your own accent colour, round or square corners
-- A Deskbar that floats, or stays Classic
-- Multi-monitor, with a wallpaper per screen or one across all of them
-- Settings in one window, with About R5 and What's new inside
-- Pages for Display, Theme, Appearance, Wallpaper, Desktop and Deskbar, Power, Wi-Fi, Network, Bluetooth, Printers, Notifications, Game controllers and more
-- User accounts, a sign-in screen, screen lock and private home folders
-- Fast user switching, a Guest account and a Shared folder
-- The administrator is not root, `sudo` in Terminal, and a password reset in Safe mode
-- Writan, our word processor, for Word and OpenDocument files
-- Track changes, comments, spelling in English, Dutch and French, and equations in Writan
-- A new Tracker with a grid, previews and a quick look on Space
-- Archives that open like a folder
-- USB sticks and exFAT cards you can write to, and Realtek SD card readers
-- Aomi, our own web browser on Servo (Experimental)
-- Wi-Fi with WPA3, and Wi-Fi 6 on MediaTek cards
-- IPv6, your own DNS servers, and finding computers and printers on your network
-- Shared folders on Windows computers
-- AirPrint and IPP printing without a driver, and Save as PDF
-- Music on AirPlay 1 speakers
-- PlayStation, Xbox, Nintendo and 8BitDo controllers over USB and Bluetooth, with rumble
-- Vulkan and OpenGL on the graphics chip, and Vulkan for SDL games
-- Steadier USB audio, HDMI and surround sound, and low-latency modes
-- MIDI 2.0 and MIDI Monitor
-- Device Manager, showing every device and its driver
-- Notifications on a new card that follows your theme
-- Tuning for modern AMD and Intel processors, and microcode updates at every start
-- VirtualBox Guest Additions built in
-
-## For developers
-
-Everything below is for people who build R5 or work on it. If you want to
-send a change, read [`CONTRIBUTING.md`](CONTRIBUTING.md) first. Everyone who
-takes part follows our [code of conduct](CODE_OF_CONDUCT.md).
-
-### Trying it
-
-The [latest release](https://github.com/r5-operating-system/r5os/releases/latest) has a ready-made USB image. If you build R5 yourself (see below), you can:
-
-- **Run it in VirtualBox.** Use [`scripts/run-vbox-r5.ps1`](scripts/run-vbox-r5.ps1) on Windows, and see [`docs/vbox.md`](docs/vbox.md). With a bridged network adapter this is the way to test real home-network features such as IPv6 and printer discovery.
-- **Run it in QEMU.** Use [`scripts/run-qemu-r5.sh`](scripts/run-qemu-r5.sh). QEMU's default user-mode network is not a real home network.
-- **Boot it from USB.** Build the `r5-anyboot` image and write it to a USB stick. Check the target disk twice before writing.
-
-### Building
-
-Haiku does not build natively on Windows. Use Linux, or WSL with Ubuntu on Windows. Keep the checkout on the Linux file system (for example `~/Projects/R5OS`), not under `/mnt/c`: the Windows file system is case-insensitive and slow for this.
-
-Install the build tools:
-
-```bash
-sudo apt update
-sudo apt install git nasm autoconf automake texinfo flex bison gawk \
-  build-essential unzip wget zip xorriso mtools python3 \
-  zlib1g-dev libzstd-dev
-```
-
-The full list of what Haiku needs is in [`haiku/ReadMe.Compiling.md`](haiku/ReadMe.Compiling.md).
-
-Get the sources and Haiku's build tools, and install `jam`:
-
-```bash
-git clone https://github.com/r5-operating-system/r5os.git ~/Projects/R5OS
-cd ~/Projects/R5OS
-git clone https://review.haiku-os.org/buildtools
-make -C buildtools/jam
-(cd buildtools/jam && ./jam0 -sBINDIR="$HOME/bin" install)
-export PATH="$HOME/bin:$PATH"
-```
-
-Build an image:
-
-```bash
-./scripts/build-image.sh r5-raw
-```
-
-`build-image.sh` copies the R5 Operating System changes from `distro/` into the Haiku tree, configures the build on the first run, and runs `jam`. The result lands in `haiku/generated.x86_64/`.
-
-| Profile | Use it for |
-|---|---|
-| `r5-raw` | A disk image for QEMU, or for converting to a VirtualBox disk |
-| `r5-anyboot` | A bootable ISO or USB stick |
-| `r5-vmware` | VMware |
-
-### How the repository is organized
-
-| Path | What it holds |
-|---|---|
-| `distro/` | Everything R5 Operating System adds or changes: version, What's new, artwork, apps, drivers and system components. These files are copied into the Haiku tree at build time. |
-| `haiku/` | The Haiku source tree that R5 Operating System builds on. |
-| `docs/r5book/` | The R5Book, a developer guide in the style of the Be Book. |
-| `docs/` | Design notes and contracts: [roadmap](docs/ROADMAP.md), [graphics](docs/GRAPHICS.md), [multi-user](docs/MULTIUSER.md), [Settings](docs/SETTINGS.md), [icons](docs/ICONS.md), [shared libraries](docs/LIBR5.md), [licensing](docs/LICENSING.md), and more. |
-| `scripts/` | Build, image, virtual-machine and tracker scripts. |
-| `tracker/` | Which open Haiku tickets R5 Operating System has fixed. The overview is [`tracker/STATUS.md`](tracker/STATUS.md). |
-| `tools/r5-befs/` | A small read-only BeFS reader for Windows. |
-| `LICENSES/` | The unmodified license texts. |
-
-### Licensing
-
-R5 Operating System is **multi-license**:
-
-- Files that come from Haiku keep their original license and copyright, mostly MIT.
-- New files that R5 owns are MIT, so other Haiku-based systems can use them (since 12 Nov 2026). The R5 artwork and brand files stay GPL-3.0-or-later.
-- Libraries and public headers that applications link or include are MIT, so any program can use them: the R5 libraries (`libr5icons`, `libr5ui`, `libr5admin`, `libr5wifi`, `libr5bt`, `libr5game`, `libr5power`, `libr5doc`, `libr5spell`, `libr5security`, `libr5archive` and `libr5storage`, listed in [`docs/LIBR5.md`](docs/LIBR5.md)), the R5 GPU interface header and the R5 DRM library.
-- Third-party components keep their own licenses. They are listed in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md). Examples are the VirtualBox Guest Additions (GPL-3.0-only), the AMD firmware, Mesa and Skia (BSD-3-Clause).
-
-The full policy is in [`docs/LICENSING.md`](docs/LICENSING.md). About R5 shows the licenses and credits on the system itself.
-
-### Contributing
-
-AI-assisted work is welcome here. It is held to the same bar as any other change: it has to build, boot and be tested before it counts as done. Before you start, read [`AGENTS.md`](AGENTS.md). It covers the development loop, the fixed parts of the system, versioning, and how to record changes.
-
-- Pull requests target `main`.
-- Everyone who takes part, in issues, pull requests, reviews or translations, follows the [code of conduct](CODE_OF_CONDUCT.md).
-- User-visible changes get a What's new entry in plain language. Technical details go in `CHANGELOG.md`.
-- Use the name **R5 Operating System**, short **R5** (see "Name" in `AGENTS.md`). Do not use Haiku or BeOS names or logos on the image.
-
-### Translations
-
-R5's own programs are translated on [Weblate](https://hosted.weblate.org/projects/r5/). You can help there in your browser, without Git. Translations come back to this repository as pull requests. How the files work: [`docs/TRANSLATIONS.md`](docs/TRANSLATIONS.md).
-
-### Versions
-
-Releases are called **R5 Operating System 2026.1**, **2026.2**, and so on; a new year starts again at `.1`. An alpha has its number in the version, such as `2026.1-alpha1`, and other development versions carry `-dev`. About R5 shows the version together with an increasing build number. The sources for those are [`distro/VERSION`](distro/VERSION) and [`distro/BUILD`](distro/BUILD).
-
-Haiku's own rules for R5 work: do not open pull requests against Haiku, and do not push to Haiku's servers. Haiku does not accept AI-generated or AI-modified contributions. Open Haiku bugs are tracked in [`tracker/`](tracker/) and as GitHub issues with the `haiku` label.
+New R5 code is MIT. Files from Haiku and other projects keep their own licenses, and the R5 artwork is
+GPL-3.0-or-later. The details are in [`docs/LICENSING.md`](docs/LICENSING.md) and
+[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
