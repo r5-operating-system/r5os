@@ -454,6 +454,8 @@ It stops when L2 cannot be built without GPL code, when the screen cannot be kep
 
 **L4, the first start on a real card, 29 Dec 2026.** Intel's core drew the desktop on Comet Lake (8086:9b41), at the first try, while `intel_extreme` kept the screen: about five and a half minutes, with the compositor, Skia, VulkanTeapot and Zink, and a normal shutdown. The log has no hang, reset or panic. `CHANGELOG.md` has the numbers.
 
+**Video on the same card, 29 Dec 2026.** With `gpu_maker_video true` the video engine decoded ten test films: H.264 with 8 bits, and H.265 and VP9 with 8 and 10 bits, each in 1920x1080 and 3840x2160. All 120 pictures of every film were the same as the processor's, while the card also drew the desktop. It is off by default, and MediaPlayer has not used it yet. What is left is in `VIDEO-DECODE.md`, section 9, "What is left before MediaPlayer uses it by itself".
+
 | Asked of L4 | State | The smallest way to show it |
 |---|---|---|
 | The picture stays, Vulkan draws | Seen | |
