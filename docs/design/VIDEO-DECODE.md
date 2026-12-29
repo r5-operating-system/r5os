@@ -440,13 +440,19 @@ What this does not show:
 
 | # | What | Who | State |
 |---|---|---|---|
-| 1 | **Mesa has to offer video without a switch.** ANV hides it behind `ANV_DEBUG=video-decode`. The test program sets that for itself; MediaPlayer does not. A patch in ANV: on when the kernel names a video engine. It needs a new Mesa package, and publishing that needs the owner's yes | Video | Not written |
-| 2 | **The card's own check** ("One code for all chips" below), so that a chip that nobody tested cannot show wrong pictures without R5 noticing | Video | Not written |
-| 3 | **Playing in MediaPlayer on this card,** first with the copy and then without: jumping, a change of size, two players at once, an hour of playing, damaged files, and the power it takes against the processor | Video, stick 2 | The code is there, and never met a real card |
+| 1 | **Mesa has to offer video without a switch.** ANV hides it behind `ANV_DEBUG=video-decode`. The test program sets that for itself; MediaPlayer does not. A patch in ANV: on when the kernel names a video engine. It needs a new Mesa package, and publishing that needs the owner's yes | Video | Written ([#6462](https://github.com/r5-operating-system/r5os/pull/6462)); no package yet |
+| 2 | **The card's own check** ("One code for all chips" below), so that a chip that nobody tested cannot show wrong pictures without R5 noticing | Video | Written ([#6463](https://github.com/r5-operating-system/r5os/pull/6463)); not on a real card |
+| 3 | **Playing in MediaPlayer on this card,** first with the copy and then without: jumping, a change of size, two players at once, an hour of playing, damaged files, and the power it takes against the processor | Video, stick 2 | The code is there, and never met a real card. `play-test` does most of this on the stick |
 | 4 | **A hang while a film plays.** The desktop has to go on and the processor has to finish the film. That a hang is repaired at all is still open for drawing too (`GPU-LINUX-CORE.md`, step L4) | Driver Kit, then stick 2 | Open |
 | 5 | **Turning it on.** Three lines are off by default: `gpu_maker_core` and `gpu_maker_video` in the settings of the screen's driver, and `hardware` in `Media/video_decoding`. Showing the picture without the copy has a fourth, `show`; the film also plays without it | The owner | After 1 to 4 |
 
 Points 1 and 2 are code and need no stick. Points 3 and 4 fit on one stick.
+
+**The stick.** `plant-m10-stick.sh` puts `play-test` on it when `PLAY` names the folder with the two films of `scripts/make-play-films.sh`. That one command plays in MediaPlayer, for about ten minutes: one film, one film without the copy, two films at once, a film whose card stops after 300 pictures, a film while `r5-gpu-hang` hangs the engine for video, and the same film from the processor. After that one film plays for an hour. It looks in the log whether the graphics card really did it, writes down the memory and the sensors, and puts the person's settings back. The answers are in `~/m10/video`. The stick needs Mesa -15, because without it MediaPlayer has no decoder.
+
+Not in it: jumping through a film, a change of size and damaged files. The first two are done by hand while a film plays. Damaged files are tested on the host only.
+
+**The switch for point 5.** `hardware` has its default in one place, `kEnabledByDefault` in `HardwareVideo.cpp`. The two lines of the screen's driver belong to the Driver Kit. A person who has `hardware false` in the file keeps the processor.
 
 **One limit that stays.** ANV says that it does H.264 up to level 5.1 (`anv_video.c` 376), and FFmpeg refuses a film above that. 4K at 60 pictures per second is level 5.2 in H.264, so the processor plays those films. H.265 is not limited in this way. ANV gives VP9 a level too, 3.0, which is too low for 4K. It does no harm here, because FFmpeg 8.1.4 does not read a level from a VP9 film.
 
@@ -458,7 +464,7 @@ Decision 7. The test computers prove the code; they do not limit it.
 
 - **Nothing in our code names one chip.** The glue takes the engines, the versions and the formats from the maker's driver, which knows them for each chip. Two places in Intel's glue do name one now: `block->platform` knows only Comet Lake and `block->mocs_version` only version 9 (`fill_block()`). Drawing needs those for the other chips as well, so they are on the list of the Driver Kit below.
 - **The setting is the same on every card.** `gpu_maker_video` does not ask which chip it is. A chip for which the driver names no engine gets no video, and the processor plays the film.
-- **R5 checks the card itself.** Nobody can bring a computer with every chip. So the first time a card is used for a format, the plugin lets it decode a very short film that is in R5, and compares each picture with the known checksums. When they are the same, the card is used for that format from then on. When not, the processor does it, and the log says so. The result is kept with the chip and the versions of the driver, Mesa and the firmware, and the check is done again when one of those changes. That check is new work in V2. It finds wrong pictures, not every fault: a film with other features can still go wrong.
+- **R5 checks the card itself.** Nobody can bring a computer with every chip. So the first time a card is used for a format, the plugin lets it decode a very short film that is in R5, and compares each picture with the known checksums. When they are the same, the card is used for that format from then on. When not, the processor does it, and the log says so. The result is kept with the chip and the versions of the driver, Mesa and the firmware, and the check is done again when one of those changes. The code is `VideoCheck.cpp` in the FFmpeg add-on (`docs/FFMPEG.md`, "Video on the graphics card"); it did not meet a real card yet. It finds wrong pictures, not every fault: a film with other features can still go wrong.
 - **We say what was tested.** A card that no one has tried is "not tested" in our texts, also when the code is there for it.
 - **What this cannot do:** chips without a Vulkan video driver (section 2) and cards that the makers' drivers do not drive in R5 yet (steps L6 and L7).
 

@@ -30,6 +30,33 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Tested on the host.** `scripts/test-r5-thin-lines.cpp` at all seven steps, and with address and undefined behaviour sanitizers at the four uneven ones. It fails when the old way of drawing is put back. R5's compiler read the changed files of app_server, the decorators and the control looks for errors. **Not tested:** a build, QEMU, a real screen, and the speed.
 
+## 2026-12-29 - Test stick: MediaPlayer with films from the graphics card
+
+**Problem.** The ten films were compared by a test program. MediaPlayer itself never played one from a graphics card, not for long, not two at once, and not while the card hangs.
+
+**What changed.**
+- `play-test` on the test stick does this with one command, and keeps the answers in `~/m10/video`. `plant-m10-stick.sh` puts it on a stick with `PLAY` set, and `scripts/make-play-films.sh` makes its two films of ten minutes.
+- The log says when the graphics card decodes a film, and how many pictures it gave when the film is closed.
+- Whether video on the graphics card is on by default is one line in `HardwareVideo.cpp`. It is off.
+
+**Tested.** `play-test` ran on the host with made-up programs: all good, a MediaPlayer that stops, and a card that gives no pictures. It said each time what was wrong, and put the settings back. The host tests of the add-on pass with FFmpeg 8.1.4, and it compiles with R5's compiler for FFmpeg 8 and 6.
+
+**Limits.** Not run in R5 yet. The stick needs Mesa -15, which is not built, and `r5-gpu-hang` of the Driver Kit.
+
+## 2026-12-29 - Video: R5 checks a graphics card before it uses it (off by default)
+
+**Problem.** The video decoder has to work on all cards, and nobody can test every one. A card that decodes wrongly would show a broken film without any error.
+
+**What changed.**
+- The first time a card is used for a format, the FFmpeg add-on lets it decode a film of 12 small pictures and compares each with a known checksum. There are seven: H.264, H.265, VP9 and AV1 with 8 bits, and the last three with 10 bits.
+- When something is wrong the processor decodes that format. The person sees nothing of it, and the log has one line with the reason.
+- The answer is kept per person. The check is done again when R5, Mesa, the card or its firmware changes. A check that never ended, because the computer stopped, counts as failed.
+- `scripts/make-video-check.sh` makes the films, from FFmpeg's own test pictures.
+
+**Tested.** On the host with `scripts/test-media-encoder.sh`, with FFmpeg 8.1.4 and 6.1.5. FFV1 on Lavapipe stands in for a card there: a good card, a wrong picture, a missing picture, a damaged film, a lost device, a check that did not end, another R5, another program that is busy and a folder that is not there. With a card that fails, the program gets every picture from the processor. FFmpeg's own decoders give the checksums of the films of H.264, H.265 and VP9. The add-on compiles with R5's compiler for both versions of FFmpeg.
+
+**Limits.** Not tried on a real card. The two films of AV1 were decoded only by the library that made them. A film of one kind cannot show every fault. Kinds without a film, such as 4:4:4, go to the processor. Video on the graphics card is still off by default.
+
 ## 2026-12-29 - Intel: Mesa offers video when the kernel has a video engine (not built yet)
 
 **Problem.** Mesa's Intel driver hides its video decoder behind `ANV_DEBUG=video-decode`. `r5-video-test` sets that for itself, so the ten films ran. MediaPlayer does not, and would never see the decoder.
