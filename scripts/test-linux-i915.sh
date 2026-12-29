@@ -16,7 +16,8 @@ LAYER="$ROOT/distro/graphics/linux-layer"
 PORTED="$ROOT/distro/third_party/linux-layer"
 FROM="$ROOT/scripts/linux-layer-test"
 SHELL_INC=(-I"$ROOT/scripts/gpu-host" -I"$ROOT/distro/graphics/gpu-shell"
-	-I"$ROOT/distro/graphics/headers/private/r5gpu")
+	-I"$ROOT/distro/graphics/headers/private/r5gpu"
+	-I"$ROOT/distro/graphics/gpu-driver")
 : "${LINUX_SRC:?}"
 OUT="$(mktemp -d)"
 trap 'rm -rf "$OUT"' EXIT

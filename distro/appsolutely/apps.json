@@ -11,7 +11,7 @@
 		"baseUrl": "https://apps.r5os.org/appsolutely-packages/x86_64",
 		"architectureCode": "x86_64"
 	},
-	"timestamp": "2026-12-28T11:51:00Z",
+	"timestamp": "2026-12-29T16:45:00Z",
 	"apps": [
 		{
 			"name": "godot",
@@ -336,7 +336,7 @@
 			"name": "towerup",
 			"title": "TowerUp",
 			"summary": "Build a tower in the city and watch it live",
-			"description": "Start with a lobby and build up: condos, offices, shops, restaurants, hotel rooms and a cinema. Builders put up each room, and near the top a crane helps them. Then people move in, go to work, eat out and wait for the elevator. Look after them, earn stars and make the tower higher.\n\nBuild in the city, by the sea, in the mountains, on an island or in the desert.\n\nTowerUp is made for R5. It has its own music and sounds, and it saves your tower by itself.",
+			"description": "Start with a lobby and build up: condos, offices, shops, restaurants, hotel rooms and a cinema. Builders put up each room, and near the top a crane helps them. Then people move in, go to work, eat out and wait for the elevator. Look after them, earn stars and make the tower higher.\n\nTired of a room? Remodel it in another style, or make it a luxury one. Dig deep, because the builders may find an old bank vault or a cave. And some people bring a dog or a cat.\n\nBuild in the city, by the sea, in the mountains, on an island or in the desert.\n\nTowerUp is made for R5. It has its own music and sounds, and it saves your tower by itself.",
 			"categories": [
 				"games"
 			],
@@ -346,7 +346,7 @@
 			],
 			"desktop": true,
 			"prominence": 480,
-			"released": "2026-12-28"
+			"released": "2026-12-29"
 		},
 		{
 			"name": "clipup",
@@ -363,6 +363,22 @@
 			"desktop": true,
 			"prominence": 490,
 			"released": "2026-12-26"
+		},
+		{
+			"name": "postan",
+			"title": "Postan",
+			"summary": "Read and write on Mastodon",
+			"description": "Sign in with your Mastodon account and read what the people you follow write. Reply, like and share, and see a whole conversation next to your timeline. Write a post with pictures, and change it later if you made a mistake.\n\nYour messages, notifications and hashtags are in the list on the left. You can use more than one account.\n\nPostan is made for R5.",
+			"categories": [
+				"internetandnetwork"
+			],
+			"icon": "r5-apps:postan/src/Postan.icons.rdef",
+			"screenshots": [
+				"distro/appsolutely/screenshots/postan-1.png"
+			],
+			"desktop": true,
+			"prominence": 495,
+			"released": "2026-12-29"
 		},
 		{
 			"name": "randomizer",

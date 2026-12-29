@@ -745,4 +745,5 @@ i915_programs(int seconds)
 }
 
 
+#include "VideoStart.cpp"
 #include "i915_video.cpp"

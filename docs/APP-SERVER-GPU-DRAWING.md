@@ -181,7 +181,7 @@ Every R5 blender writes alpha 255, except `B_OP_ALPHA` with a `B_ALPHA_COMPOSITE
 | `B_OP_SELECT` | a pixel equal to the high colour becomes the low colour and the reverse; others stay | `select`, exact comparison of the 8-bit values | no |
 | `B_OP_ALPHA` with `B_ALPHA_OVERLAY` | over by the source alpha (`B_PIXEL_ALPHA`) or the high colour's alpha (`B_CONSTANT_ALPHA`); alpha 255 | `alpha_overlay` | close to `kSrcOver` on an opaque target only |
 | `B_OP_ALPHA` with `B_ALPHA_COMPOSITE` (`_SOURCE_OVER`) | straight-alpha composite that writes alpha (`BLEND_COMPOSITE`) | `composite_over` | `kSrcOver`, but on premultiplied colour |
-| `B_ALPHA_COMPOSITE_SOURCE_IN`, `_SOURCE_OUT`, `_SOURCE_ATOP`, `_DESTINATION_OVER`, `_DESTINATION_IN`, `_DESTINATION_OUT`, `_DESTINATION_ATOP`, `_XOR`, `_CLEAR`, `_DIFFERENCE`, `_LIGHTEN`, `_DARKEN` | AGG's comp-op formulas through `AggCompOpAdapter.h` | one R5 blender each, on straight values, with AGG's formulas | the Porter-Duff forms exist in `SkBlendMode`, on premultiplied colour |
+| `B_ALPHA_COMPOSITE_SOURCE_IN`, `_SOURCE_OUT`, `_SOURCE_ATOP`, `_DESTINATION_OVER`, `_DESTINATION_IN`, `_DESTINATION_OUT`, `_DESTINATION_ATOP`, `_XOR`, `_CLEAR`, `_DIFFERENCE`, `_LIGHTEN`, `_DARKEN` | `comp_op()` of `drawing/comp_op.h` through `AggCompOpAdapter.h`: the Porter-Duff formulas on straight colours. Until 29 Dec 2026 these were AGG's formulas, which want premultiplied colours (#6416) | one R5 blender each, the same formulas | the Porter-Duff forms exist in `SkBlendMode`, on premultiplied colour |
 
 Every mode also has a `SUBPIX` form (`*SUBPIX.h`) with three coverages; in the two-pass way the coverage image then has three channels (below).
 

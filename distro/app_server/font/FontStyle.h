@@ -112,6 +112,18 @@ class FontStyle : public BReferenceable {
 							{ return fFamily; }
 		uint16			ID() const
 							{ return fID; }
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 DruSatori
+// SPDX-License-Identifier: MIT
+/*!
+	\fn int64 FontStyle::UniqueID(void)
+	\brief Identifies this object for as long as the server runs
+	\return An ID that, unlike family and style IDs, is never used again
+*/
+		int64			UniqueID() const
+							{ return fUniqueID; }
+// SPDX-SnippetEnd
 		uint32			Flags() const;
 
 		uint16			Face() const
@@ -162,6 +174,11 @@ class FontStyle : public BReferenceable {
 		BReference<FontFamily>
 						fFamily;
 		uint16			fID;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 DruSatori
+		// SPDX-License-Identifier: MIT
+		int64			fUniqueID;
+		// SPDX-SnippetEnd
 
 		BRect			fBounds;
 
