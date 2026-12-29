@@ -206,6 +206,11 @@ DownloadProgressView::DownloadProgressView(const BMessage* archive)
 bool
 DownloadProgressView::Init(BMessage* archive)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fStarted = false;
+	// SPDX-SnippetEnd
 	fCurrentSize = 0;
 	fExpectedSize = 0;
 	fLastUpdateTime = 0;
@@ -391,6 +396,11 @@ DownloadProgressView::MessageReceived(BMessage* message)
 			BString path;
 			if (message->FindString("path", &path) != B_OK)
 				break;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			fStarted = true;
+			// SPDX-SnippetEnd
 			fPath.SetTo(path);
 			BEntry entry(fPath.Path());
 			fIconView->SetTo(entry);
@@ -635,6 +645,16 @@ void
 DownloadProgressView::DownloadFinished()
 {
 	fDownload = NULL;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// WebKit says the same for a download that is done and for one that broke
+	// off. Only the sizes tell. A server that sends no size can't be checked.
+	if (!fStarted || (fExpectedSize > 0 && fCurrentSize < fExpectedSize)) {
+		_ShowStopped(true);
+		return;
+	}
+	// SPDX-SnippetEnd
 	if (fExpectedSize <= 0) {
 		if (fStatusBar->IsHidden()) {
 			fStatusBar->Show();
@@ -666,47 +686,24 @@ DownloadProgressView::DownloadFinished()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 void
 DownloadProgressView::CancelDownload()
 {
 	// Show the cancel notification, and set the progress bar red, only if the
 	// download was still running. In cases where the file is deleted after
 	// the download was finished, we don't want these things to happen.
-	if (fDownload) {
-		// Also cancel the download
+	bool running = fDownload != NULL;
+	if (running)
 		fDownload->Cancel();
 
-		if (fStatusBar->IsHidden()) {
-			fStatusBar->Show();
-			fFileNameView->Hide();
-			fBarberPole->Hide();
-			fBarberPole->Stop();
-			fStatusBar->SetTo(100.0);
-		}
-
-		BNotification success(B_ERROR_NOTIFICATION);
-		success.SetGroup(B_TRANSLATE_SYSTEM_NAME("WebPositive"));
-		success.SetTitle(B_TRANSLATE("Download aborted"));
-		success.SetContent(fPath.Leaf());
-		// Don't make a click on the notification open the file: it is not
-		// complete
-		success.SetIcon(fIconView->Bitmap());
-		success.Send();
-
-		fStatusBar->SetBarColor(ui_color(B_FAILURE_COLOR));
-	}
-
 	fDownload = NULL;
-	fTopButton->SetLabel(B_TRANSLATE("Restart"));
-	fTopButton->SetMessage(new BMessage(RESTART_DOWNLOAD));
-	fTopButton->SetEnabled(true);
-	fBottomButton->SetLabel(B_TRANSLATE("Remove"));
-	fBottomButton->SetMessage(new BMessage(REMOVE_DOWNLOAD));
-	fBottomButton->SetEnabled(true);
-	fInfoView->SetText("");
-
+	_ShowStopped(running);
 	fPath.Unset();
 }
+// SPDX-SnippetEnd
 
 
 /*static*/ void
@@ -728,6 +725,44 @@ DownloadProgressView::SpeedVersusEstimatedFinishTogglePulse()
 
 
 // #pragma mark - private
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+DownloadProgressView::_ShowStopped(bool aborted)
+{
+	if (aborted) {
+		if (fStatusBar->IsHidden()) {
+			fStatusBar->Show();
+			fFileNameView->Hide();
+			fBarberPole->Hide();
+			fBarberPole->Stop();
+			fStatusBar->SetTo(100.0);
+		}
+
+		BNotification notification(B_ERROR_NOTIFICATION);
+		notification.SetGroup(B_TRANSLATE_SYSTEM_NAME("WebPositive"));
+		notification.SetTitle(B_TRANSLATE("Download aborted"));
+		notification.SetContent(fPath.Leaf());
+		// Don't make a click on the notification open the file: it is not
+		// complete
+		notification.SetIcon(fIconView->Bitmap());
+		notification.Send();
+
+		fStatusBar->SetBarColor(ui_color(B_FAILURE_COLOR));
+	}
+
+	fTopButton->SetLabel(B_TRANSLATE("Restart"));
+	fTopButton->SetMessage(new BMessage(RESTART_DOWNLOAD));
+	fTopButton->SetEnabled(true);
+	fBottomButton->SetLabel(B_TRANSLATE("Remove"));
+	fBottomButton->SetMessage(new BMessage(REMOVE_DOWNLOAD));
+	fBottomButton->SetEnabled(true);
+	fInfoView->SetText("");
+}
+// SPDX-SnippetEnd
 
 
 void

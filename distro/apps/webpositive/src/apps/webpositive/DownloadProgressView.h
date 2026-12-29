@@ -60,6 +60,11 @@ private:
 			void				_UpdateStatusText();
 			void				_StartNodeMonitor(const BEntry& entry);
 			void				_StopNodeMonitor();
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			void				_ShowStopped(bool aborted);
+			// SPDX-SnippetEnd
 
 private:
 			IconView*			fIconView;
@@ -72,6 +77,12 @@ private:
 			BWebDownload*		fDownload;
 			BString				fURL;
 			BPath				fPath;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			bool				fStarted;
+				// the server answered: B_DOWNLOAD_STARTED arrived
+			// SPDX-SnippetEnd
 
 			off_t				fCurrentSize;
 			off_t				fExpectedSize;
