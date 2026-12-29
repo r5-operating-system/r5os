@@ -60,6 +60,11 @@ class JsonToMessageTest : public CppUnit::TestFixture {
 	CPPUNIT_TEST_SUITE(JsonToMessageTest);
 	CPPUNIT_TEST(TestHaikuDepotFetchBatch);
 	CPPUNIT_TEST(TestUnterminatedArray);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	CPPUNIT_TEST(TestTooDeep);
+	// SPDX-SnippetEnd
 	CPPUNIT_TEST(TestUnterminatedObject);
 	CPPUNIT_TEST(TestObjectC);
 	CPPUNIT_TEST(TestObjectB);
@@ -211,6 +216,25 @@ public:
 
 		CPPUNIT_ASSERT_EQUAL(expectedModifyTimestampDouble, modifyTimestampDouble);
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	//!	A text that would use up the stack of the thread is refused.
+	void TestTooDeep()
+	{
+		BMessage message;
+		BString input;
+		input.SetTo('[', 200);
+		BString end;
+		end.SetTo(']', 200);
+		input << end;
+		CPPUNIT_ASSERT_EQUAL(B_OK, BJson::Parse(input, message));
+
+		input.SetTo('[', 1000000);
+		CPPUNIT_ASSERT(BJson::Parse(input, message) != B_OK);
+	}
+	// SPDX-SnippetEnd
 
 	void TestUnterminatedArray()
 	{
