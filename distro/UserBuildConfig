@@ -67,6 +67,10 @@ switch $(HAIKU_BUILD_PROFILE) {
 			# distro/ntfsresize: the installer's "Install next to Windows"
 			# runs it as a separate program.
 			ntfsresize
+			# Firmware for all AMD and Intel graphics cards, from
+			# distro/gpu-firmware; the makers' drivers read it.
+			r5_amd_gpu_firmware
+			r5_intel_gpu_firmware
 			libglvnd
 			libdrm
 			mesa
