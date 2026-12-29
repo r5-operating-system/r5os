@@ -103,7 +103,7 @@ for file in "${FILES[@]}"; do
 		$(linux_flags "$file") "${extra[@]}"
 done
 for file in host host_user host_mmap amd_card amd_kinds amd_bios amd_bios_old \
-		amd_polaris amd_navi21 amd_navi31 amd_navi48; do
+		amd_bonaire amd_polaris amd_navi21 amd_navi31 amd_navi48; do
 	compile "$FROM/$file.c" "$OBJECTS/$file.o" gcc "${flags[@]}" \
 		-I"$PORTED/include" -I"$LAYER/include" \
 		-idirafter "$OUT/core/drivers/gpu/drm/amd/include"
@@ -128,6 +128,7 @@ leak:drm_sched_init
 leak:smu_early_init
 leak:amdgpu_cgs_create_device
 leak:smu_v14_0_init_smc_tables
+leak:smu7_register_irq_handlers
 END
 run() {
 	env $2 LSAN_OPTIONS="suppressions=$OUT/known" timeout "${LIMIT:-60}" "$OUT/test" > "$OUT/$1.txt" 2>&1
@@ -142,9 +143,12 @@ wait
 run navi21-rest "KIND=navi21 REST=1" & run navi31-rest "KIND=navi31 REST=1" &
 run navi48-rest "KIND=navi48 REST=1" & run raven-rest "KIND=raven REST=1" &
 wait
+run bonaire KIND=bonaire & run bonaire-rest "KIND=bonaire REST=1" &
+run polaris KIND=polaris & run polaris-rest "KIND=polaris REST=1" &
+wait
 failed=0
 for kind in all no-screen rest broken raven navi21 navi31 navi48 raven-rest navi21-rest \
-		navi31-rest navi48-rest; do
+		navi31-rest navi48-rest bonaire bonaire-rest polaris polaris-rest; do
 	echo "===== $kind"
 	cat "$OUT/$kind.txt"
 	tail -1 "$OUT/$kind.txt" | grep -q "^exit 0$" || failed=1

@@ -70,7 +70,7 @@ amd_bios_fit(void* table, uint32_t size, uint32_t room, const struct amd_kind* k
 		*(uint32_t*)(image + 24) = BIOS_SIZE;
 		bios[2] = BIOS_SIZE / 512;
 		*(uint32_t*)((uint8_t*)table + 4) = bios + BIOS_SIZE - (uint8_t*)table;
-		amd_bios_old(bios);
+		amd_bios_old(bios, kind);
 		return;
 	}
 

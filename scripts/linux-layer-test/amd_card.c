@@ -64,6 +64,7 @@ enum { BRIDGE, CARD, DEVICES };
 
 struct queue {
 	const char* name;
+	uint32_t write;				/* a register in place of a doorbell */
 	bool active;
 	uint64_t base;
 	uint32_t words;
@@ -412,7 +413,7 @@ read_register(uint32_t index)
 	}
 	/* registers far away, by a second way */
 	if (sKind->old && index == sKind->far_window + 1
-		&& sRegisters[sKind->far_window] == 0x3f000)
+		&& sRegisters[sKind->far_window] == sKind->power_runs)
 		return 1;						/* the older power firmware runs */
 	if (index == sKind->far_window + 1 && index != 1)
 		return *far_register(sRegisters[sKind->far_window]);
@@ -698,7 +699,8 @@ interrupt(uint32_t client, uint32_t source, uint32_t ring)
 	uint32_t at = sRegisters[sKind->ih_write];
 	uint64_t report = (uint64_t)sRegisters[sKind->ih_report_high] << 32
 		| sRegisters[sKind->ih_report_low];
-	bool computer = sKind->old || (control >> 28 & 7) == 1;
+	bool computer = sKind->old
+		? !sKind->calls_inside : (control >> 28 & 7) == 1;
 	uint32_t* place;
 	uint32_t* end;
 
@@ -875,7 +877,7 @@ copy_packet(struct queue* queue, uint64_t base, uint32_t size, uint64_t at)
 			return 4 + count;
 		case 4:
 			run(queue, address & ~31ull, WORD(3), 0, WORD(3));
-			return 6;
+			return sKind->short_copies ? 4 : 6;
 		case 5:
 			put(address, WORD(3));
 			return 4;
@@ -885,7 +887,7 @@ copy_packet(struct queue* queue, uint64_t base, uint32_t size, uint64_t at)
 				sKind->old ? queue->number
 					: sKind->copy_clients[1] == sKind->copy_clients[0]
 					? queue->number << 4 : 0);
-			return 2;
+			return sKind->short_copies ? 1 : 2;
 		case 8:
 			/* a flush of addresses, or a wait */
 			return (header >> 8 & 0xff) == 4 ? 4 : 6;
@@ -1066,6 +1068,8 @@ look_at_queue(struct queue* queue)
 		__ATOMIC_ACQUIRE);
 	if (sKind->old)
 		end &= 0xffffffff;
+	if (queue->write != 0)
+		end = sRegisters[queue->write];
 	if (queue->copies)
 		end /= 4;
 	/* before Vega the driver's place in the ring goes back to 0 */
@@ -1096,13 +1100,15 @@ look_at_rings(void)
 	int i;
 
 	if (sKind->draw_control != 0 && !draw->active
-		&& (sRegisters[sKind->draw_doorbell] >> 30 & 1) != 0) {
+		&& (sKind->draw_write != 0 ? sRegisters[sKind->draw_base] != 0
+			: (sRegisters[sKind->draw_doorbell] >> 30 & 1) != 0)) {
 		control = sRegisters[sKind->draw_control];
 		draw->name = "ring that draws";
 		draw->base = ((uint64_t)sRegisters[sKind->draw_base_high] << 32
 			| sRegisters[sKind->draw_base]) << 8;
 		draw->words = 2u << (control & 0x3f);
 		draw->doorbell = sRegisters[sKind->draw_doorbell] >> 2 & 0x3ffffff;
+		draw->write = sKind->draw_write;
 		draw->at = 0;
 		draw->active = draw->base != 0;
 	}
@@ -1114,6 +1120,7 @@ look_at_rings(void)
 		copy = sCopies[i] = &sQueues[QUEUES - 1 - i];
 		copy->name = "ring that copies";
 		copy->copies = true;
+		copy->write = copier->write;
 		copy->number = i;
 		copy->base = ((uint64_t)sRegisters[copier->base + 1] << 32
 			| sRegisters[copier->base]) << 8;

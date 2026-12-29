@@ -611,6 +611,24 @@ const struct r5_core_ops kAmdgpuCore = {
 /* #pragma mark - start and stop */
 
 
+/*	amdgpu tries every ring after a start, and says that the card works when one of
+	them does not. Without the ring that draws it does nothing useful, and without a
+	ring that copies its first program makes the kernel stop. */
+static bool
+rings_work(const struct amdgpu_device* amd)
+{
+	unsigned int i;
+
+	if (!amd->accel_working)
+		return false;
+	for (i = 0; i < amd->vm_manager.vm_pte_num_scheds; i++) {
+		if (amd->vm_manager.vm_pte_scheds[i]->ready)
+			return true;
+	}
+	return false;
+}
+
+
 static int
 start_card(struct r5_core_card* card)
 {
@@ -636,7 +654,7 @@ start_card(struct r5_core_card* card)
 	}
 	card->amd = drm_to_adev(pci_get_drvdata(card->pci));
 
-	status = amdgpu_core_lost(card) ? -EIO : 0;
+	status = amdgpu_core_lost(card) || !rings_work(card->amd) ? -EIO : 0;
 	if (status == 0) {
 		card->viewer = r5_drm_open(adev_to_drm(card->amd));
 		status = PTR_ERR_OR_ZERO(card->viewer);

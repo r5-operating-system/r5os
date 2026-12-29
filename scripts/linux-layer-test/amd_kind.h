@@ -31,6 +31,7 @@ struct amd_hub {
 
 struct amd_copier {
 	uint32_t control, base, report_high, report_low, doorbell;
+	uint32_t write;					/* or a register in place of a doorbell */
 };
 
 struct amd_mes_command {
@@ -46,6 +47,8 @@ struct amd_kind {
 	uint32_t id, revision;
 	bool own_memory;				/* or the part of a processor */
 	bool old;						/* before Vega */
+	bool calls_inside;				/* its interrupts go through its own table */
+	bool short_copies;				/* the first kind of copy engine */
 	uint64_t memory_size, window_size;
 	uint32_t registers_size;
 	const struct amd_part* parts;	/* ends with part 0; NULL: Linux knows them */
@@ -53,13 +56,16 @@ struct amd_kind {
 	bool video;						/* the card plays the part of the video engine */
 	int warnings;					/* of the driver at a start */
 	int leaves;						/* blocks that the driver never frees */
+	uint16_t wires[2], pins;		/* for the names of the screens, and their plugs */
+	uint32_t power_runs;			/* where the older power firmware says that it runs */
 	bool no_clocks;					/* the driver leaves the clocks as they are */
 	unsigned int leave_out;			/* blocks of the driver that do not start */
 
 	/* registers, in words from the start */
 	uint32_t select;				/* whose registers are seen */
 	uint32_t queue;					/* the first of a queue */
-	uint32_t draw_control, draw_base, draw_base_high, draw_doorbell;
+	uint32_t draw_control, draw_base, draw_base_high, draw_doorbell,
+		draw_write;
 	uint32_t safe_mode;
 	uint32_t clock;
 	uint32_t far_window;			/* another way to registers far away, or 0 */
@@ -87,7 +93,7 @@ struct amd_kind {
 	bool (*mes)(const void* frame, struct amd_mes_command* command);
 };
 
-extern struct amd_kind kAmdRenoir, kAmdRaven, kAmdPolaris, kAmdNavi21, kAmdNavi31,
+extern struct amd_kind kAmdRenoir, kAmdRaven, kAmdBonaire, kAmdPolaris, kAmdNavi21, kAmdNavi31,
 	kAmdNavi48;
 
 /* fills in the registers of the kind that KIND= in the environment names */
@@ -95,7 +101,7 @@ struct amd_kind* amd_kind_get(void);
 /* makes the video BIOS in an ACPI table one of this kind of card (amd_bios.c) */
 void amd_bios_fit(void* table, uint32_t size, uint32_t room, const struct amd_kind* kind);
 /* the older tables in its place (amd_bios_old.c) */
-void amd_bios_old(uint8_t* bios);
+void amd_bios_old(uint8_t* bios, const struct amd_kind* kind);
 void amd_navi21_registers(struct amd_kind* kind);
 void amd_navi31_registers(struct amd_kind* kind);
 void amd_navi48_registers(struct amd_kind* kind);
@@ -172,6 +178,49 @@ enum {
 	(kind)->readers[1] = AT(PART_DMU, P##HUBP1_DCHUBP_CNTL); \
 	(kind)->readers[2] = AT(PART_DMU, P##HUBP2_DCHUBP_CNTL); \
 	(kind)->readers[3] = AT(PART_DMU, P##HUBP3_DCHUBP_CNTL)
+
+
+/* what the kinds before Vega share: registers with the same names in AMD's lists.
+   NOWHERE is where nothing is, for what they do not have */
+#define NOWHERE		0xff00
+#define OLD_KIND \
+	.own_memory = true, \
+	.old = true, \
+	.memory_size = 4ull << 30, \
+	.window_size = 256ull << 20, \
+	.registers_size = 512 << 10, \
+	/* without video (UVD, VCE) */ \
+	.leave_out = 1 << 7 | 1 << 8, \
+	.no_clocks = true, \
+	.copy_source = 224, \
+	.security = 0x16040, \
+	.power = 0x16240, \
+	.select = mmSRBM_GFX_CNTL, \
+	.queue = mmCP_HQD_ACTIVE - 7, \
+	.queue_calls = mmCPC_INT_STATUS, \
+	.draw_control = mmCP_RB0_CNTL, \
+	.draw_base = mmCP_RB0_BASE, \
+	.draw_base_high = mmCP_RB0_BASE_HI, \
+	.clock = mmRLC_GPU_CLOCK_COUNT_LSB, \
+	/* a flush is asked in one place, and nobody waits for it there */ \
+	.graphics = { NOWHERE, NOWHERE + 5, mmVM_CONTEXT0_PAGE_TABLE_BASE_ADDR, \
+		mmVM_CONTEXT0_PAGE_TABLE_START_ADDR, mmVM_CONTEXT0_PAGE_TABLE_END_ADDR, \
+		NOWHERE + 0x10, NOWHERE + 0x10, NOWHERE + 0x10 }, \
+	.memory = { NOWHERE, NOWHERE + 5, NOWHERE + 6, NOWHERE + 6, NOWHERE + 6, \
+		NOWHERE + 0x10, NOWHERE + 0x10, NOWHERE + 0x10 }, \
+	.ih_control = mmIH_RB_CNTL, \
+	.ih_base = mmIH_RB_BASE, \
+	.ih_base_high = NOWHERE + 6, \
+	.ih_write = mmIH_RB_WPTR, \
+	.ih_report_high = mmIH_RB_WPTR_ADDR_HI, \
+	.ih_report_low = mmIH_RB_WPTR_ADDR_LO, \
+	.first = { \
+		{ mmCONFIG_MEMSIZE, 4096 }, \
+		{ mmBIOS_SCRATCH_7, 0x200 }, \
+		{ mmMC_VM_FB_LOCATION, 0x80ff8000 }, \
+		/* no window to the computer's memory without a table */ \
+		{ NOWHERE + 3, 1 } \
+	}
 
 
 #endif /* AMD_KIND_H */

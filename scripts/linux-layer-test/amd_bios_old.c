@@ -16,7 +16,6 @@
 #define __counted_by(count)
 #include <atom-types.h>
 #include <atombios.h>
-#include <asic_reg/dce/dce_11_2_d.h>
 
 #include "amd_kind.h"
 
@@ -26,10 +25,6 @@ enum {
 	LISTS = 0xf000, FIRMWARE = 0xf200, WIRES = 0xf300, PINS = 0xf4f0, PLUGS = 0xf500,
 	SHADERS = 0xf800
 };
-
-/* which wires a plug has for the name of its screen */
-static const uint16_t kFirstWire[2] = { mmDC_GPIO_DDC1_MASK, mmDC_GPIO_DDC2_MASK };
-
 
 static void
 head(ATOM_COMMON_TABLE_HEADER* header, uint16_t size, int kind, int version)
@@ -85,7 +80,7 @@ objects(uint8_t* table, uint16_t place, const uint16_t* ids, const uint16_t* oth
 
 
 void
-amd_bios_old(uint8_t* bios)
+amd_bios_old(uint8_t* bios, const struct amd_kind* kind)
 {
 	static const uint16_t kPlugs[2] = { 0x3113, 0x310c }, kFeeds[2] = { 0x211e, 0x221e };
 	ATOM_ROM_HEADER* rom = (void*)(bios + *(uint16_t*)(bios + 0x48));
@@ -136,10 +131,10 @@ amd_bios_old(uint8_t* bios)
 	head(&wires->sHeader, sizeof(*wires), 1, 1);
 	for (i = 0; i < 2; i++) {
 		ATOM_GPIO_I2C_ASSIGMENT* wire = &wires->asGPIO_Info[i];
-		wire->usClkMaskRegisterIndex = wire->usDataMaskRegisterIndex = kFirstWire[i];
-		wire->usClkA_RegisterIndex = wire->usDataA_RegisterIndex = kFirstWire[i] + 1;
-		wire->usClkEnRegisterIndex = wire->usDataEnRegisterIndex = kFirstWire[i] + 2;
-		wire->usClkY_RegisterIndex = wire->usDataY_RegisterIndex = kFirstWire[i] + 3;
+		wire->usClkMaskRegisterIndex = wire->usDataMaskRegisterIndex = kind->wires[i];
+		wire->usClkA_RegisterIndex = wire->usDataA_RegisterIndex = kind->wires[i] + 1;
+		wire->usClkEnRegisterIndex = wire->usDataEnRegisterIndex = kind->wires[i] + 2;
+		wire->usClkY_RegisterIndex = wire->usDataY_RegisterIndex = kind->wires[i] + 3;
 		wire->sucI2cId.ucAccess = 0x90 | i;
 		wire->ucDataMaskShift = wire->ucDataA_Shift = 8;
 		wire->ucDataEnShift = wire->ucDataY_Shift = 8;
@@ -147,7 +142,7 @@ amd_bios_old(uint8_t* bios)
 
 	head(&pins->sHeader, sizeof(pins->sHeader) + 3 * sizeof(pins->asGPIO_Pin[0]), 1, 1);
 	for (i = 0; i < 2; i++) {
-		pins->asGPIO_Pin[i].usGpioPin_AIndex = mmDC_GPIO_HPD_A;
+		pins->asGPIO_Pin[i].usGpioPin_AIndex = kind->pins;
 		pins->asGPIO_Pin[i].ucGpioPinBitShift = i * 8;
 		pins->asGPIO_Pin[i].ucGPIO_ID = i + 1;
 	}
