@@ -19,7 +19,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **For programs:** `r5_gpu_activity_info` has a new field `driver` and `libr5power.so` a call `r5_gpu_maker_name()` (`docs/LIBR5.md`). The answer of the kernel, `r5_gpu_activity`, grew by 32 bytes; every caller is in this repository and changed with it.
 - **Also:** Information and Display take the card's name from one function. The basic drivers `vesa`, `framebuffer` and `virtio` report their own name in that place, so there the name now comes from the video BIOS, or is "Unknown".
 - **Mistake and fix:** in the first test image the Workspaces box had lost its lower border, because the text in it wraps to a second line that a `BBox` does not count. The text now asks for two lines. This image also showed "VESA driver" as the card.
-- **Tested:** `scripts/test-r5-shell.sh` on Linux. In R5 in QEMU, test image b140: the box fits at 1030 by 610 without a scrollbar, and Device Manager shows the provider.
+- **Tested:** `scripts/test-r5-shell.cpp` on Linux. In R5 in QEMU, test image b140: the box fits at 1030 by 610 without a scrollbar, and Device Manager shows the provider.
 - **Limits:** the texts are English until the drafts in Dutch, German and French are approved. The two repairs under "Mistake and fix" were seen in code only until the next image. No maker's driver has shown its name on a real card yet.
 
 ## 2026-12-29 - Video on the graphics card: a new plan on the makers' own drivers (#6265, #5282)
