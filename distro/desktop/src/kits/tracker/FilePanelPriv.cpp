@@ -37,6 +37,12 @@ All rights reserved.
 
 #include <string.h>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <algorithm>
+// SPDX-SnippetEnd
+
 #include <Alert.h>
 #include <Application.h>
 #include <Button.h>
@@ -55,6 +61,11 @@ All rights reserved.
 #include <NodeMonitor.h>
 #include <Path.h>
 #include <Roster.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <Screen.h>
+// SPDX-SnippetEnd
 #include <SymLink.h>
 #include <ScrollView.h>
 #include <String.h>
@@ -256,13 +267,9 @@ TFilePanel::TFilePanel(file_panel_mode mode, BMessenger* target, const BEntry* s
 
 	fBorderedView = new BorderedView;
 	CreatePoseView(model);
-	fBorderedView->GroupLayout()->SetInsets(1);
 
 	fPoseContainer = new BGridView(0.0, 0.0);
 	fPoseContainer->GridLayout()->AddView(fBorderedView, 0, 1);
-
-	fCountContainer = new BGroupView(B_HORIZONTAL, 0);
-	fPoseContainer->GridLayout()->AddView(fCountContainer, 0, 2);
 
 	fPoseView->SetRefFilter(filter);
 	if (!fIsSavePanel)
@@ -918,13 +925,19 @@ TFilePanel::AddFavoritesMenu(BMenu* menu)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 void
 TFilePanel::RestoreState()
 {
+	bool frameRestored = false;
 	BNode defaultingNode;
 	if (DefaultStateSourceNode(kDefaultFilePanelTemplate, &defaultingNode,
 			false)) {
 		AttributeStreamFileNode streamNodeSource(&defaultingNode);
+		frameRestored
+			= streamNodeSource.Contains(kAttrWindowFrame, B_RECT_TYPE) > 0;
 		RestoreWindowState(&streamNodeSource);
 		PoseView()->Init(&streamNodeSource);
 		fDefaultStateRestored = true;
@@ -936,7 +949,25 @@ TFilePanel::RestoreState()
 
 	// Finish UI creation now that the PoseView is initialized
 	InitLayout();
+
+	if (!frameRestored && PoseView()->ViewMode() == kListMode) {
+		// The first time: as wide as the columns and a scroll bar ask, but
+		// on the screen. The parts follow the window.
+		const float spacing
+			= be_control_look->ComposeSpacing(B_USE_SMALL_SPACING);
+		const float width = PoseView()->NaturalExtent().right
+			+ PoseView()->ScrollBarSizes().width + 2 * spacing + 1;
+			// 1: the two lines round the list, minus the pixel that
+			// Width() does not count
+		const float room = BScreen(this).Frame().Width() - 2 * spacing;
+		if (width > Bounds().Width()) {
+			ResizeTo(std::max(Bounds().Width(), std::min(width, room)),
+				Bounds().Height());
+			MoveOnScreen();
+		}
+	}
 }
+// SPDX-SnippetEnd
 
 
 void
@@ -1832,6 +1863,7 @@ BFilePanelPoseView::StartWatching()
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 	BHandler::StartWatching(tracker, kShowFileExtensionsChanged);
+	BHandler::StartWatching(tracker, kListRowHeightChanged);
 // SPDX-SnippetEnd
 
 	_inherited::StartWatching();
@@ -1854,6 +1886,7 @@ BFilePanelPoseView::StopWatching()
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 	BHandler::StopWatching(tracker, kShowFileExtensionsChanged);
+	BHandler::StopWatching(tracker, kListRowHeightChanged);
 // SPDX-SnippetEnd
 
 	_inherited::StopWatching();

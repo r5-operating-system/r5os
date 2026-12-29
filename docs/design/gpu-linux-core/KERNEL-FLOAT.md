@@ -97,6 +97,8 @@ Only in R5's kernel:
 - A second program rounds down and asks for a signal at a division by zero. The kernel divides by zero in its system call. The program then finds its settings back, and nothing of the kernel in its registers.
 - The calculation leaves at least 4 KiB of the stack untouched.
 
+**Passed in R5's kernel on 29 Dec 2026** (QEMU, by the lead): three rounds, with 70, 68 and 98 moves halfway, and 13,096 bytes of the stack left.
+
 On a real computer only together with the first start of `amdgpu`, after the owner's yes.
 
 ## Not established
