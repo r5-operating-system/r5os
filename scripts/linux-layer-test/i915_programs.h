@@ -10,6 +10,7 @@
 #define I915_PROGRAMS_H
 
 
+#include "intel_card.h"
 #include "r5_core.h"
 
 extern "C" {
@@ -19,6 +20,8 @@ extern const struct r5_core_ops kI915Core;
 /* i915.c */
 struct r5_core_card* shell_card_start(void);
 void shell_card_lose(void);
+void shell_card_refuses_firmware(void);
+void shell_card_video(int video, unsigned short device, int files);
 int shell_card_end(void);
 
 /* i915_look.c */
@@ -27,6 +30,7 @@ int i915_may_drop(uint64_t bytes);
 /* i915_shell.cpp */
 void i915_programs(int seconds);
 void i915_one_by_one(void);
+void i915_video(int seconds);
 int i915_teams_gone(void);
 }
 
@@ -38,7 +42,9 @@ int i915_teams_gone(void);
 #define CARD_OPS		(&gI915Ops)
 #define LOST_BY_HANG	true
 
-static const uint32 kRings = 1;
+/* 2 with the engine for video */
+static uint32 gRings = 1;
+#define kRings gRings
 static const int kOpens = 40;
 static const uint32 kCommandPages = 3;
 static const uint32 kCommandBytes = 256;

@@ -14,11 +14,20 @@
 #include "r5_i915.h"
 
 
+/* what a ring of the shell is for i915 */
+struct ring {
+	u64 flags;				/* of a job: which engine */
+	u16 engineClass;		/* R5_GPU_INTEL_ENGINE_* */
+	u16 instance;
+};
+
 struct r5_core_card {
 	struct pci_dev* pci;
 	struct drm_i915_private* i915;
 	const struct pci_driver* driver;
 	r5_gpu_intel_info block;
+	struct ring ring[R5_GPU_RING_MAX];
+	u32 ringCount;
 	/*	The numbers of buffers: open, close and new buffers come without the lock
 		of the shell. */
 	struct mutex lock;
@@ -27,13 +36,19 @@ struct r5_core_card {
 	u64 submitted;			/* under the shell's lock */
 };
 
+/* The jobs of one ring come one after the other; those of two rings do not wait
+ * for each other, so each ring has a context of its own. */
+struct ring_context {
+	struct i915_gem_context* context;
+	u32 number;				/* i915's number of it in the file */
+};
+
 struct r5_core_file {
 	struct r5_core_card* card;
 	struct file* file;
 	struct drm_file* drm;
 	u32 addresses;			/* i915's number of the address space */
-	u32 contextNumber;
-	struct i915_gem_context* context;
+	struct ring_context ring[R5_GPU_RING_MAX];
 	struct list_head names;	/* of buffers, under the card's lock */
 };
 

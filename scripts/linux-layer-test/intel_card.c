@@ -171,6 +171,12 @@ wrong(const char* what, const struct engine* engine, uint64_t value)
 }
 
 
+static char* own_place(const struct engine* engine, uint64_t address);
+static uint32_t load(const struct engine* engine, uint64_t address, bool own);
+static void store(const struct engine* engine, uint64_t address, bool own,
+	uint32_t value);
+
+
 /* #pragma mark - registers; the caller has the lock */
 
 
@@ -198,6 +204,9 @@ set_masked(unsigned int offset, uint32_t value)
 }
 
 
+#include "intel_card_small.c"
+
+
 static uint32_t
 master_level(void)
 {
@@ -211,6 +220,9 @@ master_level(void)
 				!= 0)
 			level |= sEngines[i].master;
 	}
+	i = BANKS + SMALL_BANK * 0x10;
+	if ((get(i + 8) & get(i + 12) & SMALL_IRQ) != 0)
+		level |= SMALL_MASTER;
 	return level;
 }
 
@@ -341,6 +353,8 @@ register_written(unsigned int offset, uint32_t value)
 		set(offset, 0);
 		return;
 	}
+	if (small_written(offset, value))
+		return;
 	switch (offset) {
 		case MASTER_IRQ:
 			set(offset, value & MASTER_ENABLE);
@@ -353,10 +367,10 @@ register_written(unsigned int offset, uint32_t value)
 			set(offset, value);
 			if (sIgnoreResets)
 				return;
-			if ((value & 1) != 0) {
+			if ((value & 1) != 0)
 				sCounts.fullResets++;
-				set(SMALL_STATUS, SMALL_IN_RESET);
-			}
+			if ((value & (1 | SMALL_DOMAIN)) != 0)
+				small_reset();
 			for (i = 0; i < INTEL_ENGINES; i++) {
 				if ((value & (1 | sEngines[i].domain)) == 0)
 					continue;
@@ -1071,7 +1085,7 @@ intel_card_plug(unsigned long start, unsigned long bytes)
 		reset_engine(&sEngines[i]);
 	/* one slice with three parts of eight units */
 	set(FUSE_CONTROL, 1 << 25 | 1 << 23);
-	set(SMALL_STATUS, SMALL_IN_RESET);
+	small_reset();
 	/* 24 MHz, halved */
 	set(CLOCK_MODE, 2 << 1);
 	for (i = 0; i < 4; i++)
