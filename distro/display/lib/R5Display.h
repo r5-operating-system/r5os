@@ -126,6 +126,12 @@ struct r5_display_device {
 	uint64_t agpEnd;
 	uint32_t memoryWidth;	/* bits */
 	bool scanoutFromSystemMemory;	/* AMD: "S/G display", GPU VM for scanout */
+
+	/*
+	 * The open node of a driver that runs the screens in the kernel
+	 * (R5DisplayKernel.h). Only that engine looks at it.
+	 */
+	int kernelNode;
 };
 
 /* --- Modes, buffers and outputs ------------------------------------------ */
