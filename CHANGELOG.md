@@ -21,12 +21,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - `SYNCOBJ_FENCE` with GET answers 0, "signalled now", for a job that is done and that the retire thread has not taken off the list yet. It answered `B_BAD_VALUE`, which `r5_gpu.h` keeps for a point that nobody submitted, so exporting a sync file could fail now and then.
 - The fence page of a program stays while the program lives. Its entry and its pages went when its last file closed, and the old mapping stayed in the program, so a program that opened the card often used more memory each time. When the table (32 programs) is full, the entry of a program without an open file still goes.
 - A job has 16 places for sync objects instead of 8: 8 for those of its submit and 8 for those that join it later. A place whose object is gone is used again. Objects of other files never get the last four.
-- A job that fails in the queue after its context was destroyed no longer loses the file. Before, a new context on that file was lost for a job of the old one, and without a new context the file could not make one any more until it was closed.
+- A job that fails in the queue after its context was destroyed no longer loses the file. Before, a new context on that file was lost for a job of the old one, and without a new context the file could not make one any more until it was closed. The number on the fence page up to which all jobs are done now counts a job that ended in the queue.
 - The path of app_server is now compared in one place, `r5_share_app_server_path()` in `r5_share.h`. The rule is the same.
 
 **Limits.** The GPU interface did not change. After a reset of the GPU every file with a context is still lost, also when the job was of an older context.
 
-**Tested.** On a PC only: `scripts/test-r5-rings.cpp`, `test-r5-sched.cpp` and `test-r5-share.cpp` have a case for each, and eleven faults planted in the new code are all found. The core and the two drivers compile with R5's compiler. Not built into an image, not in QEMU, and not on a graphics card.
+**Tested.** On a PC only: `scripts/test-r5-rings.cpp`, `test-r5-sched.cpp` and `test-r5-share.cpp` have a case for each, and twelve faults planted in the new code are all found. The core and the two drivers compile with R5's compiler. Not built into an image, not in QEMU, and not on a graphics card.
 
 ## 2026-12-29 - Tests: a start in QEMU that stands still says what it waits for (#5986)
 

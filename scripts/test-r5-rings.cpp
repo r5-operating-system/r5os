@@ -1253,8 +1253,9 @@ test_old_context()
 		gpu_client* client = open_file();
 		CHECK("open", client != NULL);
 		gFull = true;
+		uint64 last = 0;
 		CHECK("two wait", submit(client, kVideo, NULL) == B_OK
-			&& submit(client, kVideo, NULL) == B_OK && live_jobs() == 2);
+			&& submit(client, kVideo, &last) == B_OK && live_jobs() == 2);
 		CHECK("without a context",
 			context(client, R5_GPU_CTX_DESTROY) == B_OK);
 		uint64 job = 0;
@@ -1270,6 +1271,7 @@ test_old_context()
 		gFails = false;
 		CHECK("both ended", live_jobs() == (renewed ? 1u : 0u));
 		CHECK("the file works", !client->lost);
+		CHECK("they count as done", client->retired == last);
 		if (!renewed)
 			CHECK("a new one", context(client, R5_GPU_CTX_CREATE) == B_OK);
 		CHECK("and its jobs", submit(client, 0, NULL) == B_OK);
