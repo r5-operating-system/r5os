@@ -31,6 +31,7 @@
 #include "Shell.h"
 #include "VideoStart.h"
 
+#include <r5_firmware_list.h>
 #include <r5_layer_haiku.h>
 
 
@@ -119,11 +120,7 @@ start_thread(void* _result)
 		return B_OK;
 	}
 
-	// the folders of r5_firmware.c in the layer
-	static const char* const kFolders[] = {
-		"/boot/system/non-packaged/data/firmware/",
-		"/boot/system/data/firmware/"
-	};
+	static const char* const kFolders[] = R5_FIRMWARE_FOLDERS;
 	char mark[B_PATH_NAME_LENGTH];
 	snprintf(mark, sizeof(mark),
 		"/boot/system/settings/kernel/drivers/%s_video_start", kMaker.name);
