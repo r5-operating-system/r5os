@@ -86,6 +86,15 @@ bool	r5_efi_build_load_option(
 bool	r5_efi_option_path_list(const R5Bytes& option, size_t& offset,
 			size_t& size);
 
+/*!	Whether \a option starts \a loaderPath on the partition of \a node. The
+	firmware may keep a longer form of the path that was written, with the
+	controller in front of the hard drive node: the partition's GUID and the
+	file decide, not the bytes. Case does not matter in the file, as on FAT.
+*/
+bool	r5_efi_option_starts(const R5Bytes& option,
+			const uint8_t node[R5_EFI_HARD_DRIVE_NODE_SIZE],
+			const char* loaderPath);
+
 /*!	Whether two load options have the same description. */
 bool	r5_efi_same_description(const R5Bytes& a, const R5Bytes& b);
 

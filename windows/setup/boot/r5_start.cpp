@@ -30,6 +30,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -57,6 +58,7 @@ static const char* kBootMenuName = "R5BootMenu";
 // The numbers searched for R5's entries besides those in BootOrder:
 // r5-start and the installer take the lowest free number.
 static const uint32_t kOptionSearchEnd = 0x100;
+static const size_t kMaxVariable = 65536;
 static const DWORD kBootVariableAttributes = 0x7;
 	// non-volatile, boot service, runtime
 
@@ -134,10 +136,28 @@ write_journal(const char* path, const Journal& journal)
 		journal.orderExisted, to_hex(journal.oldOrder).c_str(),
 		to_hex(journal.newOrder).c_str(), journal.bootNextExisted,
 		to_hex(journal.oldBootNext).c_str());
-	bool ok = fflush(file) == 0
+	bool ok = fflush(file) == 0 && ferror(file) == 0
 		&& FlushFileBuffers((HANDLE)_get_osfhandle(_fileno(file)));
 	ok = fclose(file) == 0 && ok;
 	return ok && r5_replace_file(temporary, path);
+}
+
+
+/*!	One line without its end, of any length: a start entry's bytes are in
+	the journal as one. */
+static bool
+read_line(FILE* file, std::string& line)
+{
+	line.clear();
+	char part[4096];
+	while (fgets(part, sizeof(part), file) != NULL) {
+		line += part;
+		if (line[line.size() - 1] == '\n') {
+			line.erase(line.find_last_not_of("\r\n") + 1);
+			return true;
+		}
+	}
+	return !line.empty();
 }
 
 
@@ -147,14 +167,13 @@ read_journal(const char* path, Journal& journal)
 	FILE* file = fopen(path, "r");
 	if (file == NULL)
 		return false;
-	char line[16384];
-	while (fgets(line, sizeof(line), file) != NULL) {
-		line[strcspn(line, "\r\n")] = '\0';
-		char* value = strchr(line, '=');
-		if (value == NULL)
+	std::string line;
+	while (read_line(file, line)) {
+		size_t equals = line.find('=');
+		if (equals == std::string::npos)
 			continue;
-		*value++ = '\0';
-		std::string key(line);
+		std::string key = line.substr(0, equals);
+		const char* value = line.c_str() + equals + 1;
 		if (key == "esp_volume")
 			journal.espVolume = value;
 		else if (key == "loader_written")
@@ -182,8 +201,9 @@ read_journal(const char* path, Journal& journal)
 		else if (key == "old_boot_next")
 			journal.oldBootNext = from_hex(value);
 	}
+	bool ok = !ferror(file);
 	fclose(file);
-	return true;
+	return ok;
 }
 
 
@@ -214,23 +234,34 @@ public:
 			if (file == NULL)
 				return 1;
 			uint8_t buffer[R5_EFI_MAX_OPTION];
-			size_t size = fread(buffer, 1, sizeof(buffer), file);
+			size_t size;
+			while ((size = fread(buffer, 1, sizeof(buffer), file)) > 0)
+				value.insert(value.end(), buffer, buffer + size);
+			bool ok = !ferror(file);
 			fclose(file);
-			value.assign(buffer, buffer + size);
-			return 0;
+			return ok ? 0 : -1;
 		}
-		uint8_t buffer[R5_EFI_MAX_OPTION];
 		std::wstring wideName(name.begin(), name.end());
-		DWORD size = GetFirmwareEnvironmentVariableExW(wideName.c_str(),
-			guid != NULL ? guid : kGlobalGuid, buffer, sizeof(buffer), NULL);
-		if (size == 0) {
+		R5Bytes buffer(R5_EFI_MAX_OPTION);
+		while (true) {
+			DWORD size = GetFirmwareEnvironmentVariableExW(wideName.c_str(),
+				guid != NULL ? guid : kGlobalGuid, &buffer[0],
+				(DWORD)buffer.size(), NULL);
+			if (size != 0) {
+				value.assign(buffer.begin(), buffer.begin() + size);
+				return 0;
+			}
 			DWORD error = GetLastError();
+			if (error == ERROR_INSUFFICIENT_BUFFER
+				&& buffer.size() < kMaxVariable) {
+				// Another system's entry can be longer than R5's.
+				buffer.resize(buffer.size() * 2);
+				continue;
+			}
 			if (_error != NULL)
 				*_error = error;
 			return error == ERROR_ENVVAR_NOT_FOUND ? 1 : -1;
 		}
-		value.assign(buffer, buffer + size);
-		return 0;
 	}
 
 	//! \a value NULL deletes.
@@ -710,8 +741,13 @@ write_loader(StorageSession& storage, const char* image, char letter,
 		FILE* file = fopen(temporary.c_str(), "wb");
 		ok = file != NULL
 			&& fwrite(&loader[0], 1, loader.size(), file) == loader.size();
-		if (file != NULL)
+		if (file != NULL) {
+			// On the disk before it gets the loader's name: a power cut may
+			// not leave that name on an empty file.
+			ok = ok && fflush(file) == 0
+				&& FlushFileBuffers((HANDLE)_get_osfhandle(_fileno(file)));
 			ok = fclose(file) == 0 && ok;
+		}
 	}
 	if (ok && journal.oldLoaderKept) {
 		ok = MoveFileExA(target.c_str(), previous.c_str(),
@@ -735,6 +771,18 @@ write_loader(StorageSession& storage, const char* image, char letter,
 	printf("Wrote %s (%zu bytes, read back the same)\n", target.c_str(),
 		check.size());
 	return 0;
+}
+
+
+/*!	Whether the start entry \a value is R5's: R5's description, and R5's
+	loader on the partition of \a node. \a option is the one R5 writes.
+*/
+static bool
+is_r5_entry(const R5Bytes& value, const R5Bytes& option,
+	const uint8_t node[R5_EFI_HARD_DRIVE_NODE_SIZE])
+{
+	return r5_efi_same_description(value, option)
+		&& r5_efi_option_starts(value, node, R5_EFI_LOADER_PATH_X64);
 }
 
 
@@ -767,10 +815,6 @@ write_entry(StorageSession& storage, char letter, const char* journalPath,
 		fprintf(stderr, "the start entry cannot be made\n");
 		return 1;
 	}
-	size_t ourOffset;
-	size_t ourSize;
-	r5_efi_option_path_list(option, ourOffset, ourSize);
-
 	R5Bytes orderBytes;
 	DWORD error = 0;
 	int status = variables.Get("BootOrder", orderBytes, &error);
@@ -795,11 +839,7 @@ write_entry(StorageSession& storage, char letter, const char* journalPath,
 		R5Bytes value;
 		if (variables.Get(r5_efi_option_name(order[i]), value) != 0)
 			continue;
-		size_t offset;
-		size_t size;
-		if (r5_efi_option_path_list(value, offset, size) && size == ourSize
-			&& memcmp(&value[offset], &option[ourOffset], size) == 0
-			&& r5_efi_same_description(value, option)) {
+		if (is_r5_entry(value, option, node)) {
 			found = true;
 			number = order[i];
 			existing = value;
@@ -840,7 +880,12 @@ write_entry(StorageSession& storage, char letter, const char* journalPath,
 		return 1;
 	}
 	R5Bytes bootNext;
-	journal.bootNextExisted = variables.Get("BootNext", bootNext) == 0;
+	int bootNextStatus = variables.Get("BootNext", bootNext);
+	if (bootNextStatus < 0) {
+		fprintf(stderr, "the firmware's BootNext cannot be read\n");
+		return 1;
+	}
+	journal.bootNextExisted = bootNextStatus == 0;
 	journal.oldBootNext = bootNext;
 	journal.entryWritten = true;
 	journal.entryNumber = number;
@@ -859,7 +904,8 @@ write_entry(StorageSession& storage, char letter, const char* journalPath,
 	R5Bytes check;
 	if (!found || existing != option) {
 		if (!variables.Set(optionName, &option)
-			|| variables.Get(optionName, check) != 0 || check != option) {
+			|| variables.Get(optionName, check) != 0
+			|| (check != option && !is_r5_entry(check, option, node))) {
 			failed = optionName.c_str();
 		}
 		wroteOption = true;
@@ -880,14 +926,17 @@ write_entry(StorageSession& storage, char letter, const char* journalPath,
 	if (failed != NULL) {
 		fprintf(stderr, "writing %s failed (%lu); putting the variables "
 			"back\n", failed, GetLastError());
-		if (journal.bootNextExisted)
-			variables.Set("BootNext", &journal.oldBootNext);
-		else
-			variables.Set("BootNext", NULL);
-		if (journal.orderExisted)
-			variables.Set("BootOrder", &orderBytes);
+		bool back = variables.Set("BootNext",
+			journal.bootNextExisted ? &journal.oldBootNext : NULL);
+		back = variables.Set("BootOrder",
+			journal.orderExisted ? &orderBytes : NULL) && back;
 		if (wroteOption)
-			variables.Set(optionName, found ? &existing : NULL);
+			back = variables.Set(optionName, found ? &existing : NULL) && back;
+		if (!back) {
+			// The journal still names the entry, for the undo.
+			fprintf(stderr, "not every variable could be put back\n");
+			return 1;
+		}
 		journal.entryWritten = false;
 		write_journal(journalPath, journal);
 		return 1;
@@ -926,7 +975,10 @@ undo(const char* journalPath, Variables& variables)
 		std::string optionName = r5_efi_option_name(journal.entryNumber);
 		R5Bytes value;
 		// BootNext only when it still points at R5.
-		if (variables.Get("BootNext", value) == 0 && value.size() == 2
+		int status = variables.Get("BootNext", value);
+		if (status < 0)
+			result = 1;
+		if (status == 0 && value.size() == 2
 			&& (value[0] | (value[1] << 8)) == journal.entryNumber) {
 			bool ok = journal.bootNextExisted
 				? variables.Set("BootNext", &journal.oldBootNext)
@@ -937,23 +989,34 @@ undo(const char* journalPath, Variables& variables)
 		// The order as it was when nothing else changed it; otherwise only
 		// R5's number taken out.
 		R5Bytes orderBytes;
-		if (variables.Get("BootOrder", orderBytes) == 0) {
+		status = variables.Get("BootOrder", orderBytes);
+		if (status < 0)
+			result = 1;
+		if (status == 0) {
 			R5Bytes restored;
 			if (orderBytes == journal.newOrder)
 				restored = journal.oldOrder;
 			else {
 				std::vector<uint16_t> order;
 				std::vector<uint16_t> kept;
-				r5_efi_order_from_bytes(orderBytes, order);
+				if (!r5_efi_order_from_bytes(orderBytes, order)) {
+					// Never write back a part of someone's list.
+					fprintf(stderr, "BootOrder is not a list\n");
+					return 1;
+				}
 				// An entry that was there before stays listed.
 				for (size_t i = 0; i < order.size(); i++) {
 					if (order[i] != journal.entryNumber || !journal.entryMade)
 						kept.push_back(order[i]);
 				}
-				r5_efi_order_to_bytes(kept, restored);
+				if (!r5_efi_order_to_bytes(kept, restored)) {
+					fprintf(stderr, "BootOrder has no room\n");
+					return 1;
+				}
 			}
 			if (restored != orderBytes
-				&& !variables.Set("BootOrder", &restored)) {
+				&& !variables.Set("BootOrder",
+					restored.empty() ? NULL : &restored)) {
 				result = 1;
 			}
 		}
@@ -1000,10 +1063,6 @@ remove_r5(StorageSession& storage, char letter, Variables& variables)
 			R5_EFI_DESCRIPTION, option)) {
 		return 1;
 	}
-	size_t ourOffset;
-	size_t ourSize;
-	r5_efi_option_path_list(option, ourOffset, ourSize);
-
 	R5Bytes orderBytes;
 	std::vector<uint16_t> order;
 	if (variables.Get("BootOrder", orderBytes) < 0
@@ -1016,54 +1075,60 @@ remove_r5(StorageSession& storage, char letter, Variables& variables)
 	for (uint32_t number = 0; number < kOptionSearchEnd; number++)
 		candidates.push_back((uint16_t)number);
 
-	std::vector<uint16_t> removed;
-	int result = 0;
+	std::vector<uint16_t> ours;
 	for (size_t i = 0; i < candidates.size(); i++) {
 		uint16_t number = candidates[i];
-		bool seen = false;
-		for (size_t j = 0; j < removed.size(); j++)
-			seen = seen || removed[j] == number;
+		if (std::find(ours.begin(), ours.end(), number) != ours.end())
+			continue;
 		R5Bytes value;
-		size_t offset;
-		size_t size;
-		if (seen || variables.Get(r5_efi_option_name(number), value) != 0
-			|| !r5_efi_option_path_list(value, offset, size)
-			|| size != ourSize
-			|| memcmp(&value[offset], &option[ourOffset], size) != 0
-			|| !r5_efi_same_description(value, option)) {
+		int status = variables.Get(r5_efi_option_name(number), value);
+		if (status < 0) {
+			// Someone else's, most likely: not a reason to keep R5.
+			fprintf(stderr, "%s cannot be read; left alone\n",
+				r5_efi_option_name(number).c_str());
 			continue;
 		}
-		if (!variables.Set(r5_efi_option_name(number), NULL)) {
-			result = 1;
-			continue;
-		}
-		removed.push_back(number);
-		printf("Start entry %s removed\n",
-			r5_efi_option_name(number).c_str());
+		if (status == 0 && is_r5_entry(value, option, node))
+			ours.push_back(number);
 	}
 
+	// Out of the lists first, then the entries themselves: a stop halfway
+	// leaves an entry nobody starts, not a list that names a missing one.
 	std::vector<uint16_t> kept;
 	for (size_t i = 0; i < order.size(); i++) {
-		bool ours = false;
-		for (size_t j = 0; j < removed.size(); j++)
-			ours = ours || removed[j] == order[i];
-		if (!ours)
+		if (std::find(ours.begin(), ours.end(), order[i]) == ours.end())
 			kept.push_back(order[i]);
 	}
 	if (kept.size() != order.size()) {
 		R5Bytes keptBytes;
 		if (!r5_efi_order_to_bytes(kept, keptBytes)
-			|| !variables.Set("BootOrder", &keptBytes)) {
-			result = 1;
+			|| !variables.Set("BootOrder",
+				keptBytes.empty() ? NULL : &keptBytes)) {
+			fprintf(stderr, "BootOrder cannot be written\n");
+			return 1;
 		}
 	}
 	R5Bytes next;
-	if (variables.Get("BootNext", next) == 0 && next.size() == 2) {
-		uint16_t number = next[0] | (next[1] << 8);
-		for (size_t j = 0; j < removed.size(); j++) {
-			if (removed[j] == number && !variables.Set("BootNext", NULL))
-				result = 1;
+	if (variables.Get("BootNext", next) == 0 && next.size() == 2
+		&& std::find(ours.begin(), ours.end(),
+			(uint16_t)(next[0] | (next[1] << 8))) != ours.end()
+		&& !variables.Set("BootNext", NULL)) {
+		fprintf(stderr, "BootNext cannot be removed\n");
+		return 1;
+	}
+	int result = 0;
+	for (size_t i = 0; i < ours.size(); i++) {
+		std::string name = r5_efi_option_name(ours[i]);
+		if (variables.Set(name, NULL))
+			printf("Start entry %s removed\n", name.c_str());
+		else {
+			fprintf(stderr, "%s cannot be removed\n", name.c_str());
+			result = 1;
 		}
+	}
+	if (result != 0) {
+		// The loader stays while an entry still starts it.
+		return result;
 	}
 	R5Bytes menu;
 	if (variables.Get(kBootMenuName, menu, NULL, kR5VendorGuid) == 0) {
@@ -1099,7 +1164,7 @@ remove_r5(StorageSession& storage, char letter, Variables& variables)
 	}
 	if (result == 0) {
 		printf("R5's start entries (%zu) and loader removed\n",
-			removed.size());
+			ours.size());
 	}
 	return result;
 }

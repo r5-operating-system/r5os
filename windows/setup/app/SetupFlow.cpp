@@ -4,6 +4,7 @@
  */
 #include "SetupFlow.h"
 
+#include "R5SetupChoices.h"
 #include "SetupState.h"
 #include "Tools.h"
 #include "UninstallEntry.h"
@@ -30,7 +31,8 @@ SetupModel::SetupModel()
 	windowsFreeMiB(0),
 	haveLocale(false),
 	r5MiB(0),
-	backup(false)
+	backup(false),
+	listed(true)
 {
 	wchar_t folder[MAX_PATH];
 	if (GetWindowsDirectoryW(folder, MAX_PATH) > 0)
@@ -230,7 +232,7 @@ SetupFlow::_Check()
 		if (!r5_tool_spawn({ "download", "release" }, "", result)
 			|| result.exitCode != 0) {
 			_Post(true, 1, L"", 0, "R5 Setup can't reach GitHub. Check the "
-				"internet connection, or choose a file you already have.",
+				"internet connection.",
 				last_error_line(result));
 			return 1;
 		}
@@ -331,9 +333,25 @@ SetupFlow::_Install()
 				state.LastError());
 			return 1;
 		}
+	} else if (state.Step() >= SetupState::STEP_SHRINK) {
+		// It knows how big Windows was; a second install would forget that.
+		_Post(true, 1, L"", 0, "An earlier installation was not undone yet.");
+		return 1;
 	}
+	// A step that is not in the journal is not undone after a power cut.
+	auto setStep = [&](int step) {
+		if (state.SetStep(step) == 0)
+			return true;
+		_Post(true, 1, L"", 0, "R5 Setup can't keep its journal.",
+			state.LastError());
+		return false;
+	};
 	std::string folder = SetupState::DownloadFolder();
-	CreateDirectoryW(r5_wide(folder).c_str(), NULL);
+	if (state.PrepareDownloadFolder() != 0) {
+		_Post(true, 1, L"", 0, "R5 Setup can't use its download folder.",
+			state.LastError());
+		return 1;
+	}
 	ToolResult result;
 
 	// Download and check, or check the person's own file.
@@ -370,8 +388,8 @@ SetupFlow::_Install()
 		std::string ownFolder = slash == std::string::npos ? "."
 			: own.substr(0, slash);
 		_Post(false, 0, kChecking.text, kChecking.start);
-		if (!r5_tool_spawn({ "download", "verify", ownFolder, own }, "",
-				result, onProgress) || result.exitCode != 0) {
+		if (!r5_tool_spawn({ "download", "verify", ownFolder, own,
+				folder }, "", result, onProgress) || result.exitCode != 0) {
 			_Post(true, 1, L"", 0, "That file can't be used. Nothing on this "
 				"PC has changed.", last_error_line(result));
 			return 1;
@@ -387,7 +405,8 @@ SetupFlow::_Install()
 	char letter[2] = { fModel.windowsLetter, '\0' };
 	char size[32];
 	snprintf(size, sizeof(size), "%lld", (long long)fModel.r5MiB);
-	state.SetStep(SetupState::STEP_SHRINK);
+	if (!setStep(SetupState::STEP_SHRINK))
+		return 1;
 	if (!r5_tool_spawn({ "room", "make", letter, size,
 			SetupState::RoomJournal() }, "", result)
 		|| result.exitCode != 0) {
@@ -401,7 +420,8 @@ SetupFlow::_Install()
 	std::string recoveryOffset = r5_tool_value(result.lines,
 		"RECOVERY_OFFSET");
 	std::string recoverySize = r5_tool_value(result.lines, "RECOVERY_SIZE");
-	state.SetStep(SetupState::STEP_WRITE);
+	if (!setStep(SetupState::STEP_WRITE))
+		return 1;
 
 	if (_Stopped())
 		return 3;
@@ -409,10 +429,20 @@ SetupFlow::_Install()
 	// R5, with the account and the location; the password only on the
 	// tool's standard input.
 	_Post(false, 0, kWriting.text, kWriting.start);
-	std::string password = r5_utf8(fModel.password) + "\n";
+	std::string secret = r5_utf8(fModel.password);
+	std::string password;
+	password.reserve(secret.size() + 1);
+		// growing would leave a copy behind
+	password = secret;
+	password += '\n';
+	if (!secret.empty())
+		SecureZeroMemory(&secret[0], secret.size());
+	// Windows did not say which keyboard: the installer's own fallback.
+	std::string keymap = fModel.keymap.empty() ? R5_FALLBACK_KEYMAP
+		: fModel.keymap;
 	bool written = r5_tool_spawn({ "bfs-copy", "--install",
 			r5_utf8(fModel.login), r5_utf8(fModel.realName), "--location",
-			fModel.timeZone, fModel.keymap, fModel.language, image, disk,
+			fModel.timeZone, keymap, fModel.language, image, disk,
 			r5Offset, r5Size }, password, result)
 		&& result.exitCode == 0;
 	SecureZeroMemory(&password[0], password.size());
@@ -437,7 +467,8 @@ SetupFlow::_Install()
 	if (_Stopped())
 		return 3;
 	_Post(false, 0, kStartMenu.text, kStartMenu.start);
-	state.SetStep(SetupState::STEP_LOADER);
+	if (!setStep(SetupState::STEP_LOADER))
+		return 1;
 	if (!r5_tool_spawn({ "start", "loader", image, letter,
 			SetupState::StartJournal() }, "", result)
 		|| result.exitCode != 0) {
@@ -445,7 +476,8 @@ SetupFlow::_Install()
 			last_error_line(result));
 		return 1;
 	}
-	state.SetStep(SetupState::STEP_ENTRY);
+	if (!setStep(SetupState::STEP_ENTRY))
+		return 1;
 	bool entry = r5_tool_spawn({ "start", "entry", letter,
 			SetupState::StartJournal() }, "", result)
 		&& result.exitCode == 0;
@@ -456,29 +488,26 @@ SetupFlow::_Install()
 	std::string error;
 	uint64_t bytes = _strtoui64(r5Size.c_str(), NULL, 10)
 		+ _strtoui64(recoverySize.c_str(), NULL, 10);
-	r5_uninstall_register(r5_utf8(program), bytes, error);
+	fModel.listed = r5_uninstall_register(r5_utf8(program), bytes, error)
+		== 0;
 
 	state.SetStep(SetupState::STEP_DONE);
 	state.Finish();
 	// status 2: installed, but the firmware didn't take the start entry.
-	_Post(true, entry ? 0 : 2, L"", 1);
+	_Post(true, entry ? 0 : 2, L"", 1, "", error);
 	return 0;
 }
 
 
+/*!	Takes back what the journal says; 0 when all of it worked. The journal
+	itself stays, for the caller.
+*/
 int
-SetupFlow::_Undo()
+SetupFlow::_TakeBack(SetupState& state, std::string& detail)
 {
-	SetupState state;
-	if (state.InitCheck() != 0) {
-		_Post(true, state.InitCheck() == 1 ? 0 : 1, L"", 1,
-			state.LastError());
-		return 0;
-	}
 	ToolResult result;
-	_Post(false, 0, L"Undoing changes", 0.2);
 	int status = 0;
-	std::string detail;
+	_Post(false, 0, L"Undoing changes", 0.2);
 	if (state.Step() >= SetupState::STEP_LOADER
 		&& (!r5_tool_spawn({ "start", "undo", SetupState::StartJournal() },
 				"", result) || result.exitCode != 0)) {
@@ -492,11 +521,32 @@ SetupFlow::_Undo()
 		status = 1;
 		detail = last_error_line(result);
 	}
+	return status;
+}
+
+
+static const char* kUndoFailed = "Setup couldn't undo all changes. Its "
+	"journal stays, so it can try again.";
+
+
+int
+SetupFlow::_Undo()
+{
+	SetupState state;
+	if (state.InitCheck() != 0) {
+		// 1: no journal, so nothing was changed.
+		bool failed = state.InitCheck() < 0;
+		_Post(true, failed ? 1 : 0, L"", 1,
+			failed ? "R5 Setup can't read its journal." : "",
+			state.LastError());
+		return 0;
+	}
+	std::string detail;
+	int status = _TakeBack(state, detail);
 	// The download stays until R5 Setup closes: Try again goes on with it.
-	if (status == 0)
-		state.Finish(true);
-	_Post(true, status, L"", 1, status == 0 ? "" : "Setup couldn't undo all "
-		"changes. Its journal stays, so it can try again.", detail);
+	if (status == 0 && state.Finish(true) != 0)
+		detail = state.LastError();
+	_Post(true, status, L"", 1, status == 0 ? "" : kUndoFailed, detail);
 	return status;
 }
 
@@ -504,6 +554,17 @@ SetupFlow::_Undo()
 int
 SetupFlow::_Remove()
 {
+	// An install that stopped half way first, as long as its journal knows
+	// how big Windows was.
+	SetupState state;
+	if (state.InitCheck() == 0) {
+		std::string detail;
+		if (_TakeBack(state, detail) != 0) {
+			_Post(true, 1, L"", 0, kUndoFailed, detail);
+			return 1;
+		}
+		state.Finish();
+	}
 	ToolResult result;
 	char letter[2] = { fModel.windowsLetter, '\0' };
 	_Post(false, 0, L"Removing the startup menu", 0.2);

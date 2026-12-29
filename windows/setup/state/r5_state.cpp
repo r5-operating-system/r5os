@@ -9,6 +9,7 @@
 	itself; this program is for the test and for the steps on their own.
 
 	r5-state begin <program RunOnce starts> <its arguments>
+	r5-state download	(the folder for the download)
 	r5-state step <3 to 9>
 	r5-state show
 	r5-state resume		(RunOnce started R5 Setup: the entry back)
@@ -30,7 +31,8 @@ int
 main(int argc, char** argv)
 {
 	if (argc < 2) {
-		fprintf(stderr, "Usage: %s begin <program> <arguments> | step <n> | show | "
+		fprintf(stderr, "Usage: %s begin <program> <arguments> | download | "
+			"step <n> | show | "
 			"resume | done | register <program> <bytes> | unregister\n", argv[0]);
 		return 2;
 	}
@@ -65,6 +67,12 @@ main(int argc, char** argv)
 		status = state.Begin(argv[2], argv[3]);
 		if (status == 0)
 			printf("Journal begun in %s\n", SetupState::Folder().c_str());
+	} else if (strcmp(argv[1], "download") == 0 && argc == 2) {
+		status = state.PrepareDownloadFolder();
+		if (status == 0) {
+			printf("Download folder %s\n",
+				SetupState::DownloadFolder().c_str());
+		}
 	} else if (strcmp(argv[1], "step") == 0 && argc == 3) {
 		status = state.SetStep(atoi(argv[2]));
 		if (status == 0)
@@ -89,7 +97,8 @@ main(int argc, char** argv)
 		if (status == 0)
 			printf("Journal and RunOnce entry removed\n");
 	} else {
-		fprintf(stderr, "Usage: %s begin <program> <arguments> | step <n> | show | "
+		fprintf(stderr, "Usage: %s begin <program> <arguments> | download | "
+			"step <n> | show | "
 			"resume | done | register <program> <bytes> | unregister\n", argv[0]);
 		return 2;
 	}

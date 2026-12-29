@@ -13,6 +13,9 @@
 #include <vector>
 
 
+class SetupState;
+
+
 // Messages the flow posts to the window; lParam is a FlowEvent* the window
 // deletes.
 #define WM_FLOW_EVENT	(WM_APP + 1)
@@ -63,6 +66,9 @@ struct SetupModel {
 	std::wstring	login;
 	std::wstring	password;
 	bool			backup;
+
+	// R5 is in Windows' Installed apps (after an install)
+	bool			listed;
 
 			SetupModel();
 			~SetupModel();
@@ -121,6 +127,7 @@ private:
 			int			_Check();
 			int			_Install();
 			int			_Undo();
+			int			_TakeBack(SetupState& state, std::string& detail);
 			int			_Remove();
 			bool		_Stopped();
 

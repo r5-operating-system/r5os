@@ -16,6 +16,9 @@
 static const wchar_t* kNamespace = L"ROOT\\Microsoft\\Windows\\Storage";
 const wchar_t* const StorageSession::kEncryptionNamespace
 	= L"ROOT\\CIMV2\\Security\\MicrosoftVolumeEncryption";
+// Win32_EncryptableVolume's ProtectionStatus and ConversionStatus
+static const uint32_t kProtectionUnknown = 2;
+static const uint32_t kEncryptionInProgress = 2;
 
 
 static std::string
@@ -67,12 +70,14 @@ get_uint64(IWbemClassObject* object, const wchar_t* name)
 }
 
 
+/*!	\a missing is the answer when the object does not have the value. */
 static uint32_t
-get_uint32(IWbemClassObject* object, const wchar_t* name)
+get_uint32(IWbemClassObject* object, const wchar_t* name,
+	uint32_t missing = 0)
 {
 	VARIANT value;
 	VariantInit(&value);
-	uint32_t result = 0;
+	uint32_t result = missing;
 	if (SUCCEEDED(object->Get(name, 0, &value, NULL, NULL))) {
 		if (value.vt == VT_I4)
 			result = (uint32_t)value.lVal;
@@ -273,6 +278,13 @@ StorageSession::~StorageSession()
 }
 
 
+bool
+StorageSession::NamespaceMissing() const
+{
+	return fInitStatus == (int)WBEM_E_INVALID_NAMESPACE;
+}
+
+
 int
 StorageSession::FindPartition(char driveLetter, PartitionInfo& partition)
 {
@@ -414,19 +426,20 @@ StorageSession::GetEncryptableVolumes(std::vector<EncryptableVolume>& volumes)
 		volume.deviceID = get_string(objects[i], L"DeviceID");
 		volume.driveLetter = get_string(objects[i], L"DriveLetter");
 		volume.protectionStatus = get_uint32(objects[i],
-			L"ProtectionStatus");
+			L"ProtectionStatus", kProtectionUnknown);
 		volume.conversionStatus = 0;
 		volume.encryptionPercentage = 0;
 		IWbemClassObject* out = NULL;
 		if (_ExecMethod(get_string(objects[i], L"__PATH"),
 				L"Win32_EncryptableVolume", L"GetConversionStatus", NULL,
 				&out) == 0 && out != NULL) {
-			volume.conversionStatus = get_uint32(out, L"ConversionStatus");
+			volume.conversionStatus = get_uint32(out, L"ConversionStatus",
+				kEncryptionInProgress);
 			volume.encryptionPercentage = get_uint32(out,
 				L"EncryptionPercentage");
 		} else {
 			// Not known: counted as encrypting, so the check stops.
-			volume.conversionStatus = 2;
+			volume.conversionStatus = kEncryptionInProgress;
 		}
 		if (out != NULL)
 			out->Release();
@@ -565,6 +578,15 @@ StorageSession::_Query(const wchar_t* query,
 		objects.push_back(object);
 	}
 	enumerator->Release();
+	// ExecQuery() returns before the query ran, so its errors (no access, a
+	// provider that failed) come from Next(). A list that stops halfway is
+	// not the list.
+	if (FAILED(result)) {
+		for (size_t i = 0; i < objects.size(); i++)
+			objects[i]->Release();
+		objects.clear();
+		return _SetError("the WMI query", result);
+	}
 	return 0;
 }
 

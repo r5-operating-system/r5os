@@ -51,6 +51,7 @@ static const uint64_t kEspFreeNeeded = 8ULL * 1024 * 1024;
 static const uint16_t kMachineAmd64 = 0x8664;
 static const uint32_t kFullyDecrypted = 0;
 static const uint32_t kDecryptionInProgress = 3;
+static const uint32_t kProtectionOff = 0;
 static const uint32_t kProtectionOn = 1;
 
 static int sStops = 0;
@@ -103,7 +104,11 @@ check_uefi()
 		: NULL;
 	if (isWow64Process2 != NULL)
 		isWow64Process2(GetCurrentProcess(), &process, &native);
-	if (!uefi || native != kMachineAmd64) {
+	if (native != kMachineAmd64) {
+		report("uefi", "stop", "R5 needs a 64-bit Intel or AMD processor.");
+		return;
+	}
+	if (!uefi) {
 		report("uefi", "stop", "R5 needs a PC that starts with UEFI.");
 		return;
 	}
@@ -156,14 +161,15 @@ static void
 check_encryption(const RoomSpace& space, bool haveSpace)
 {
 	StorageSession encryption(StorageSession::kEncryptionNamespace);
-	if (encryption.InitCheck() != 0) {
+	if (encryption.NamespaceMissing()) {
 		// Windows without BitLocker has no such namespace.
 		report("bitlocker", "ok", "no BitLocker on this Windows ("
 			+ encryption.LastError() + ")");
 		return;
 	}
 	std::vector<EncryptableVolume> volumes;
-	if (encryption.GetEncryptableVolumes(volumes) != 0) {
+	if (encryption.InitCheck() != 0
+		|| encryption.GetEncryptableVolumes(volumes) != 0) {
 		report("bitlocker", "stop", "Windows doesn't say whether the disk is "
 			"encrypted (" + encryption.LastError() + ").");
 		return;
@@ -172,6 +178,12 @@ check_encryption(const RoomSpace& space, bool haveSpace)
 		report("bitlocker", "stop", "The disk is not known.");
 		return;
 	}
+	// The Windows volume has to be among the answers: without it nothing is
+	// known about the volume that shrinks.
+	std::vector<std::string> windowsPaths;
+	for (size_t j = 0; j < space.windows.accessPaths.size(); j++)
+		windowsPaths.push_back(lower(space.windows.accessPaths[j]));
+	bool windowsSeen = false;
 	std::vector<std::string> paths;
 	for (size_t i = 0; i < space.partitions.size(); i++) {
 		for (size_t j = 0; j < space.partitions[i].accessPaths.size(); j++)
@@ -189,6 +201,12 @@ check_encryption(const RoomSpace& space, bool haveSpace)
 		if (!onDisk)
 			continue;
 		counted++;
+		for (size_t j = 0; j < windowsPaths.size(); j++) {
+			if (windowsPaths[j] == id
+				|| (letter.size() > 1 && windowsPaths[j] == letter)) {
+				windowsSeen = true;
+			}
+		}
 		if (volumes[i].conversionStatus == kDecryptionInProgress) {
 			char text[96];
 			snprintf(text, sizeof(text), "Windows is still decrypting "
@@ -207,6 +225,17 @@ check_encryption(const RoomSpace& space, bool haveSpace)
 				"charger, and start R5 Setup again afterwards.");
 			return;
 		}
+		if (volumes[i].protectionStatus != kProtectionOff) {
+			// 2: Windows does not know, a locked volume for one.
+			report("bitlocker", "stop", "Windows doesn't say whether the "
+				"disk is protected by BitLocker.");
+			return;
+		}
+	}
+	if (!windowsSeen) {
+		report("bitlocker", "stop", "Windows doesn't say whether its own "
+			"volume is encrypted.");
+		return;
 	}
 	char text[64];
 	snprintf(text, sizeof(text), "not encrypted (%d volumes)", counted);
@@ -312,14 +341,24 @@ check_power()
 static void
 check_update()
 {
-	HKEY key;
-	if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows\\"
-			L"CurrentVersion\\WindowsUpdate\\Auto Update\\RebootRequired", 0,
-			KEY_READ, &key) == ERROR_SUCCESS) {
-		RegCloseKey(key);
-		report("update", "stop", "Windows has an update waiting. Restart "
-			"Windows first, then start R5 Setup again.");
-		return;
+	// Windows Update's own key, and the one of the servicing stack, which
+	// also installs features and updates from a file. Each exists only while
+	// a restart is needed.
+	static const wchar_t* const kKeys[] = {
+		L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\WindowsUpdate\\"
+			L"Auto Update\\RebootRequired",
+		L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\"
+			L"Component Based Servicing\\RebootPending"
+	};
+	for (size_t i = 0; i < sizeof(kKeys) / sizeof(kKeys[0]); i++) {
+		HKEY key;
+		if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, kKeys[i], 0, KEY_READ, &key)
+				== ERROR_SUCCESS) {
+			RegCloseKey(key);
+			report("update", "stop", "Windows has an update waiting. Restart "
+				"Windows first, then start R5 Setup again.");
+			return;
+		}
 	}
 	report("update", "ok", "no update waiting for a restart");
 }

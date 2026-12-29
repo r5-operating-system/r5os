@@ -11,8 +11,12 @@
 #include "Theme.h"
 #include "Tools.h"
 
+#include <commctrl.h>
 #include <commdlg.h>
 #include <dwmapi.h>
+// oleacc.h only declares its GUIDs without this, and no library has them.
+#include <initguid.h>
+#include <oleacc.h>
 
 #include <math.h>
 #include <stdio.h>
@@ -190,6 +194,14 @@ gigabytes(int64_t mib)
 }
 
 
+/*!	The least R5 can get, in whole gigabytes, as the slider moves. */
+static int64_t
+least_room(int64_t neededMiB)
+{
+	return (neededMiB + kGiBInMiB - 1) / kGiBInMiB * kGiBInMiB;
+}
+
+
 static std::wstring
 window_text(HWND control)
 {
@@ -255,6 +267,7 @@ SetupWindow::SetupWindow()
 	fLoginEdited(false),
 	fShowPassword(false),
 	fUndoing(false),
+	fUndoFailed(false),
 	fRemoved(false),
 	fStopAsked(false),
 	fFocusField(0)
@@ -303,6 +316,19 @@ kind_of(int id, const ScreenInfo& info)
 		default:
 			return KIND_BUTTON;
 	}
+}
+
+
+bool
+SetupWindow::BringForward()
+{
+	HWND window = FindWindowW(kWindowClass, NULL);
+	if (window == NULL)
+		return false;
+	if (IsIconic(window))
+		ShowWindow(window, SW_RESTORE);
+	SetForegroundWindow(window);
+	return true;
 }
 
 
@@ -378,6 +404,9 @@ SetupWindow::Create(SetupScreen screen)
 		sizeof(kDoNotRound));
 
 	DWORD button = WS_TABSTOP | BS_OWNERDRAW;
+	// Real tick boxes, which a screen reader knows as such and reads on or
+	// off; drawn by us through NM_CUSTOMDRAW.
+	DWORD tick = WS_TABSTOP | BS_CHECKBOX;
 	_Control(IDC_LEFT, L"BUTTON", button);
 	_Control(IDC_BACK, L"BUTTON", button);
 	_Control(IDC_NEXT, L"BUTTON", button);
@@ -389,13 +418,13 @@ SetupWindow::Create(SetupScreen screen)
 	_Control(IDC_PASSWORD, L"EDIT", edit | ES_PASSWORD);
 	_Control(IDC_CONFIRM, L"EDIT", edit | ES_PASSWORD);
 	_Control(IDC_SHOW, L"BUTTON", button, L"Show");
-	_Control(IDC_BACKUP, L"BUTTON", button, L"I have a backup of my files");
+	_Control(IDC_BACKUP, L"BUTTON", tick, L"I have a backup of my files");
 	_Control(IDC_CHANGE_FILE, L"BUTTON", button, L"I already have the file");
 	_Control(IDC_CHANGE_ROOM, L"BUTTON", button, L"Change");
 	_Control(IDC_CHANGE_ACCOUNT, L"BUTTON", button, L"Change");
 	_Control(IDC_ALERT_CANCEL, L"BUTTON", button, L"Cancel");
 	_Control(IDC_ALERT_OK, L"BUTTON", button, L"Install");
-	_Control(IDC_ALERT_TICK, L"BUTTON", button,
+	_Control(IDC_ALERT_TICK, L"BUTTON", tick,
 		L"I understand that everything in R5 will be deleted.");
 	SendDlgItemMessageW(fWindow, IDC_NAME, EM_LIMITTEXT, 80, 0);
 	SendDlgItemMessageW(fWindow, IDC_LOGIN, EM_LIMITTEXT, 31, 0);
@@ -403,6 +432,7 @@ SetupWindow::Create(SetupScreen screen)
 	SendDlgItemMessageW(fWindow, IDC_CONFIRM, EM_LIMITTEXT, 256, 0);
 
 	fFlow = new SetupFlow(fWindow, fModel);
+	_TellSlider();
 
 	_SetScale(GetDpiForWindow(fWindow) / 96.0f);
 
@@ -782,6 +812,7 @@ void
 SetupWindow::_Layout()
 {
 	const ScreenInfo& info = kScreens[fScreen];
+	_ShowTicks();
 	float top = kTabHeight + kPanelHeight - kFootBottom - kButtonHeight;
 	// Each button is its face plus a 2 pixel focus ring around it.
 	float ring = 2;
@@ -1000,7 +1031,7 @@ SetupWindow::ShowScreen(SetupScreen screen)
 	fError.clear();
 	fDetail.clear();
 	if (screen == SCREEN_CHECK && !fModel.haveChecks && !fFlow->Busy()) {
-		fChecking = fFlow->Start(TASK_CHECK);
+		fChecking = _StartTask(TASK_CHECK);
 		fFlowStep.clear();
 	}
 	if (screen == SCREEN_ROOM && fModel.r5MiB == 0)
@@ -1037,24 +1068,59 @@ SetupWindow::_SetDefaultRoom()
 	int64_t room = std::min(kDefaultR5MiB, fModel.mostMiB);
 	if (byRule > 0)
 		room = std::min(room, byRule);
-	fModel.r5MiB = std::max(room, fModel.neededMiB);
-	// Whole gigabytes, as the slider moves.
-	fModel.r5MiB = (fModel.r5MiB + kGiBInMiB - 1) / kGiBInMiB * kGiBInMiB;
-	if (fModel.r5MiB > fModel.mostMiB)
-		fModel.r5MiB = fModel.mostMiB;
+	fModel.r5MiB = std::min(least_room(std::max(room, fModel.neededMiB)),
+		fModel.mostMiB);
+	_TellSlider();
 }
 
 
 void
 SetupWindow::_SetRoom(int64_t mib)
 {
-	int64_t least = (fModel.neededMiB + kGiBInMiB - 1) / kGiBInMiB
-		* kGiBInMiB;
-	mib = std::max(least, std::min(mib, fModel.mostMiB));
+	mib = std::max(least_room(fModel.neededMiB),
+		std::min(mib, fModel.mostMiB));
 	if (mib == fModel.r5MiB)
 		return;
 	fModel.r5MiB = mib;
+	_TellSlider();
 	InvalidateRect(fWindow, NULL, FALSE);
+}
+
+
+/*!	The slider is a window of our own, of which Windows knows only the name:
+	this tells a screen reader what it is and where it stands.
+*/
+void
+SetupWindow::_TellSlider()
+{
+	HWND slider = GetDlgItem(fWindow, IDC_SLIDER);
+	IAccPropServices* services = NULL;
+	if (FAILED(CoCreateInstance(CLSID_AccPropServices, NULL,
+			CLSCTX_INPROC_SERVER, IID_IAccPropServices,
+			(void**)&services))) {
+		return;
+	}
+	VARIANT role;
+	VariantInit(&role);
+	role.vt = VT_I4;
+	role.lVal = ROLE_SYSTEM_SLIDER;
+	services->SetHwndProp(slider, OBJID_CLIENT, CHILDID_SELF,
+		PROPID_ACC_ROLE, role);
+	services->SetHwndPropStr(slider, OBJID_CLIENT, CHILDID_SELF,
+		PROPID_ACC_VALUE, gigabytes(fModel.r5MiB).c_str());
+	services->Release();
+	NotifyWinEvent(EVENT_OBJECT_VALUECHANGE, slider, OBJID_CLIENT,
+		CHILDID_SELF);
+}
+
+
+void
+SetupWindow::_ShowTicks()
+{
+	SendDlgItemMessageW(fWindow, IDC_BACKUP, BM_SETCHECK,
+		fModel.backup ? BST_CHECKED : BST_UNCHECKED, 0);
+	SendDlgItemMessageW(fWindow, IDC_ALERT_TICK, BM_SETCHECK,
+		fAlertTick ? BST_CHECKED : BST_UNCHECKED, 0);
 }
 
 
@@ -1311,8 +1377,8 @@ SetupWindow::_PaintRoom(Painter& painter, float top)
 	// The slider is a control of its own; the legend under it.
 	y = barTop + barHeight + 6 + 28;
 	TextStyle legend(12, TEXT_REGULAR, kSubText);
-	std::wstring least = L"Minimum " + gigabytes(fModel.neededMiB
-		+ kGiBInMiB / 2);
+	std::wstring least = L"Minimum "
+		+ gigabytes(least_room(fModel.neededMiB));
 	std::wstring most = L"Maximum " + gigabytes(fModel.mostMiB);
 	painter.Text(least.c_str(), legend, left, y, width);
 	TextStyle legendRight(12, TEXT_REGULAR, kSubText, 0,
@@ -1370,10 +1436,13 @@ SetupWindow::_PaintAccount(Painter& painter, float top)
 	}
 
 	// The strength bar and its hint, under the password (T14, P11).
-	std::string password = r5_utf8(window_text(GetDlgItem(fWindow,
-		IDC_PASSWORD)));
+	std::wstring wide = window_text(GetDlgItem(fWindow, IDC_PASSWORD));
+	std::string password = r5_utf8(wide);
 	int strength = r5_install_password_strength(password.c_str());
-	SecureZeroMemory(&password[0], password.size());
+	if (!wide.empty()) {
+		SecureZeroMemory(&wide[0], wide.size() * sizeof(wchar_t));
+		SecureZeroMemory(&password[0], password.size());
+	}
 	float barTop = top + 6 + 2 * kFormRow + kFieldHeight + 6;
 	float segment = (kFieldWidth - 3 * 4) / 4;
 	for (int i = 0; i < 4; i++) {
@@ -1560,8 +1629,11 @@ SetupWindow::_PaintFailed(Painter& painter, float top)
 {
 	float left = kPad;
 	float width = kPanelWidth - 2 * kPad;
-	std::wstring text = r5_wide(fError) + L" Setup undid all changes. "
-		L"Windows starts as before, and your files haven’t changed.";
+	std::wstring text = r5_wide(fError);
+	if (!fUndoFailed) {
+		text += L" Setup undid all changes. Windows starts as before, and "
+			L"your files haven’t changed.";
+	}
 	float y = top + _PaintNote(painter, top, L"R5 couldn’t be installed",
 		text, kNoteRed, kNoteRedBorder, kNoteRedText) + kBodyGap;
 	TextStyle small(kSmallSize, TEXT_REGULAR, kSmallText, kSmallLine);
@@ -1590,8 +1662,10 @@ SetupWindow::_PaintDone(Painter& painter, float top)
 		L"menu when your PC starts.", body, left, y,
 		kTextWidth) + 14;
 	TextStyle small(kSmallSize, TEXT_REGULAR, kSmallText, kSmallLine);
-	painter.Text(L"R5 Operating System is in Settings > Apps > Installed "
-		L"apps, where you can uninstall it.", small, left, y, kTextWidth);
+	if (fModel.listed) {
+		painter.Text(L"R5 Operating System is in Settings > Apps > Installed "
+			L"apps, where you can uninstall it.", small, left, y, kTextWidth);
+	}
 }
 
 
@@ -2138,6 +2212,23 @@ SetupWindow::_Restart()
 }
 
 
+/*!	Starts \a task. One that writes also tells Windows why a shutdown has to
+	wait, before anyone asks for one.
+*/
+bool
+SetupWindow::_StartTask(FlowTask task)
+{
+	if (!fFlow->Start(task))
+		return false;
+	if (task != TASK_CHECK) {
+		ShutdownBlockReasonCreate(fWindow, task == TASK_INSTALL
+			? L"R5 is being installed. Wait until it is done."
+			: L"R5 Setup is changing the disk. Wait until it is done.");
+	}
+	return true;
+}
+
+
 /*!	True while a task writes to the disk or puts it back. */
 bool
 SetupWindow::_Writing() const
@@ -2200,7 +2291,7 @@ SetupWindow::_FlowEvent(FlowEvent* event)
 			fDetail = event->detail;
 			fUndoing = true;
 			fFlowStep = L"Undoing changes";
-			fFlow->Start(TASK_UNDO);
+			_StartTask(TASK_UNDO);
 			_Layout();
 			break;
 
@@ -2222,6 +2313,7 @@ SetupWindow::_FlowEvent(FlowEvent* event)
 				break;
 			}
 			{
+				fUndoFailed = event->status != 0;
 				std::string error = fError;
 				std::string detail = fDetail;
 				if (event->status != 0) {
@@ -2269,6 +2361,11 @@ SetupWindow::_Next()
 			ShowAlert(ALERT_INSTALL);
 			break;
 		case SCREEN_FAILED:
+			if (fUndoFailed) {
+				// First what is still in the journal.
+				ShowScreen(SCREEN_RESUME);
+				break;
+			}
 			// Try again: the same choices; the account from its fields,
 			// as the install cleared the password it was given.
 			_ReadAccount();
@@ -2284,7 +2381,7 @@ SetupWindow::_Next()
 			// Undo, the default.
 			fStopAsked = false;
 			fFlowStep = L"Undoing changes";
-			fFlow->Start(TASK_UNDO);
+			_StartTask(TASK_UNDO);
 			_Layout();
 			InvalidateRect(fWindow, NULL, FALSE);
 			break;
@@ -2320,7 +2417,7 @@ SetupWindow::_Back()
 			// Try again: undo first, then from the start.
 			fStopAsked = true;
 			fFlowStep = L"Undoing changes";
-			fFlow->Start(TASK_UNDO);
+			_StartTask(TASK_UNDO);
 			_Layout();
 			InvalidateRect(fWindow, NULL, FALSE);
 			break;
@@ -2423,6 +2520,7 @@ SetupWindow::_Command(int id, int code)
 			break;
 		case IDC_BACKUP:
 			fModel.backup = !fModel.backup;
+			_ShowTicks();
 			InvalidateRect(GetDlgItem(fWindow, IDC_BACKUP), NULL, FALSE);
 			_UpdateNext();
 			break;
@@ -2437,6 +2535,7 @@ SetupWindow::_Command(int id, int code)
 			break;
 		case IDC_ALERT_TICK:
 			fAlertTick = !fAlertTick;
+			_ShowTicks();
 			InvalidateRect(GetDlgItem(fWindow, IDC_ALERT_TICK), NULL, FALSE);
 			EnableWindow(GetDlgItem(fWindow, IDC_ALERT_OK), fAlertTick);
 			break;
@@ -2451,13 +2550,14 @@ SetupWindow::_Command(int id, int code)
 				fFraction = 0;
 				fFlowStep = L"Downloading R5";
 				fInstallStart = GetTickCount64();
+				fUndoFailed = false;
 				fLog.clear();
 				_Log("R5 Setup: install " + fModel.releaseTag);
 				ShowScreen(SCREEN_INSTALLING);
-				fFlow->Start(TASK_INSTALL);
+				_StartTask(TASK_INSTALL);
 			} else if (alert == ALERT_REMOVE) {
 				fFlowStep = L"Uninstalling R5";
-				fFlow->Start(TASK_REMOVE);
+				_StartTask(TASK_REMOVE);
 				_Layout();
 			} else if (alert == ALERT_STOP) {
 				fStopAsked = true;
@@ -2644,9 +2744,51 @@ SetupWindow::_Message(UINT message, WPARAM wParam, LPARAM lParam)
 			_DrawControl(*(const DRAWITEMSTRUCT*)lParam);
 			return TRUE;
 
+		case WM_NOTIFY:
+		{
+			const NMHDR* header = (const NMHDR*)lParam;
+			if (header->code != NM_CUSTOMDRAW
+				|| (header->idFrom != IDC_BACKUP
+					&& header->idFrom != IDC_ALERT_TICK)) {
+				break;
+			}
+			const NMCUSTOMDRAW* draw = (const NMCUSTOMDRAW*)lParam;
+			if (draw->dwDrawStage != CDDS_PREPAINT)
+				return CDRF_DODEFAULT;
+			DRAWITEMSTRUCT item = {};
+			item.CtlType = ODT_BUTTON;
+			item.CtlID = (UINT)header->idFrom;
+			item.hwndItem = header->hwndFrom;
+			item.hDC = draw->hdc;
+			GetClientRect(header->hwndFrom, &item.rcItem);
+			if (GetFocus() == header->hwndFrom)
+				item.itemState |= ODS_FOCUS;
+			_DrawControl(item);
+			return CDRF_SKIPDEFAULT;
+		}
+
 		case DM_GETDEFID:
+		{
+			// Enter presses the button that has the focus, as in Windows;
+			// buttons we draw don't say themselves that they are one. In a
+			// field, on a tick box or on the slider it is the default one.
+			int focus = GetDlgCtrlID(GetFocus());
+			switch (focus) {
+				case IDC_LEFT:
+				case IDC_BACK:
+				case IDC_NEXT:
+				case IDC_ROW_ACTION:
+				case IDC_SHOW:
+				case IDC_CHANGE_FILE:
+				case IDC_CHANGE_ROOM:
+				case IDC_CHANGE_ACCOUNT:
+				case IDC_ALERT_CANCEL:
+				case IDC_ALERT_OK:
+					return MAKELONG(focus, DC_HASDEFID);
+			}
 			return MAKELONG(fAlert != ALERT_NONE ? IDC_ALERT_CANCEL : IDC_NEXT,
 				DC_HASDEFID);
+		}
 
 		case WM_COMMAND:
 			_Command(LOWORD(wParam), HIWORD(wParam));
@@ -2685,17 +2827,9 @@ SetupWindow::_Message(UINT message, WPARAM wParam, LPARAM lParam)
 			return 0;
 
 		case WM_QUERYENDSESSION:
-			// Windows shows this line and lets the person choose: wait, or
-			// shut down anyway. The journal undoes the rest later.
-			if (_Writing()) {
-				ShutdownBlockReasonCreate(fWindow, fScreen
-						== SCREEN_INSTALLING && !fUndoing
-					? L"R5 is being installed. Wait until it is done."
-					: L"R5 Setup is changing the disk. Wait until it is "
-						L"done.");
-				return FALSE;
-			}
-			return TRUE;
+			// Windows shows _StartTask()'s line and lets the person choose:
+			// wait, or shut down anyway. The journal undoes the rest later.
+			return !_Writing();
 
 		case WM_DESTROY:
 			PostQuitMessage(0);

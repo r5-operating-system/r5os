@@ -125,9 +125,43 @@ run_tool()
 }
 
 
+/*!	What R5 Setup makes belongs to the administrators, not to the account
+	that started it: another program of that person could otherwise give
+	itself rights on it.
+*/
+static void
+own_as_administrators()
+{
+	HANDLE token;
+	if (!OpenProcessToken(GetCurrentProcess(),
+			TOKEN_QUERY | TOKEN_ADJUST_DEFAULT, &token)) {
+		return;
+	}
+	BYTE buffer[SECURITY_MAX_SID_SIZE];
+	DWORD size = sizeof(buffer);
+	TOKEN_OWNER owner = { buffer };
+	if (CreateWellKnownSid(WinBuiltinAdministratorsSid, NULL, buffer, &size))
+		SetTokenInformation(token, TokenOwner, &owner, sizeof(owner));
+	CloseHandle(token);
+}
+
+
+/*!	Whether another R5 Setup is open, for any person on this PC: two would
+	change the disk and the journal at the same time. The name is kept until
+	this program ends.
+*/
+static bool
+is_running()
+{
+	return CreateMutexW(NULL, FALSE, L"Global\\R5OperatingSystemSetup") != NULL
+		&& GetLastError() == ERROR_ALREADY_EXISTS;
+}
+
+
 int WINAPI
 wWinMain(HINSTANCE, HINSTANCE, PWSTR, int show)
 {
+	own_as_administrators();
 	{
 		int count = 0;
 		wchar_t** arguments = CommandLineToArgvW(GetCommandLineW(), &count);
@@ -152,6 +186,11 @@ wWinMain(HINSTANCE, HINSTANCE, PWSTR, int show)
 		// A program built with -mwindows has no console; the build reads
 		// its lines through a pipe.
 		result = screenshot(arguments[2], arguments[3]);
+	} else if (is_running()) {
+		if (!SetupWindow::BringForward()) {
+			MessageBoxW(NULL, L"R5 Setup is already open.", L"R5 Setup",
+				MB_ICONINFORMATION);
+		}
 	} else {
 		// The steps start this file again, with an administrator's rights,
 		// and the journal copies it: while the window is open nobody
@@ -169,8 +208,9 @@ wWinMain(HINSTANCE, HINSTANCE, PWSTR, int show)
 		else if ((count >= 2 && wcscmp(arguments[1], L"--resume") == 0)
 			|| state.InitCheck() == 0)
 			screen = SCREEN_RESUME;
-		// RunOnce removed its entry before it started R5 Setup.
-		if (state.InitCheck() == 0)
+		// RunOnce removed its entry before it started R5 Setup. An
+		// uninstall takes the journal back itself.
+		if (screen == SCREEN_RESUME && state.InitCheck() == 0)
 			state.KeepResume();
 		SetupWindow window;
 		if (!window.Create(screen))

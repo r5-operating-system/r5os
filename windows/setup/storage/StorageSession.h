@@ -71,6 +71,9 @@ public:
 								~StorageSession();
 
 			int					InitCheck() const { return fInitStatus; }
+			// InitCheck() failed because this Windows does not have the
+			// namespace, not because it did not answer.
+			bool				NamespaceMissing() const;
 			const std::string&	LastError() const { return fLastError; }
 
 			int					FindPartition(char driveLetter,

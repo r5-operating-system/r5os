@@ -9,8 +9,10 @@
 	what fs_shell, the BFS add-on and command_cp call is here.
 
 	Files are opened in binary mode. Reads and writes at a position use the
-	file's handle with an OVERLAPPED offset, so they do not move the file
-	position and will work the same on a disk later. A file's identity
+	file's handle with an OVERLAPPED offset. Unlike pread() and pwrite() this
+	does move the file position of such a handle; nothing here mixes the two
+	kinds on one FD, and a disk's position is set again after each call. A
+	file's identity
 	(st_dev, st_ino) is the volume serial number and the file index, which
 	fs_shell's file restrictions (partition_support.cpp) compare.
 
@@ -245,6 +247,10 @@ r5_win_ioctl(int fd, unsigned long op, ...)
 ssize_t
 read_pos(int fd, off_t pos, void* buffer, size_t count)
 {
+	if (pos < 0 || (ssize_t)count < 0) {
+		errno = EINVAL;
+		return -1;
+	}
 	if (r5_disk_is_fd(fd))
 		return r5_disk_io(fd, pos, buffer, count, false);
 
@@ -283,6 +289,10 @@ read_pos(int fd, off_t pos, void* buffer, size_t count)
 ssize_t
 write_pos(int fd, off_t pos, const void* buffer, size_t count)
 {
+	if (pos < 0 || (ssize_t)count < 0) {
+		errno = EINVAL;
+		return -1;
+	}
 	if (r5_disk_is_fd(fd))
 		return r5_disk_io(fd, pos, (void*)buffer, count, true);
 
@@ -504,7 +514,11 @@ _kernbuild_dup(int fd)
 	if (newFD < 0)
 		return to_haiku_error(errno);
 
-	r5_disk_duped(fd, newFD);
+	if (!r5_disk_duped(fd, newFD)) {
+		int error = errno;
+		_close(newFD);
+		return to_haiku_error(error);
+	}
 	return newFD;
 }
 

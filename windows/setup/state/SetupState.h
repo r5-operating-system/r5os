@@ -45,6 +45,10 @@ public:
 			// again. Refused while a journal exists.
 			int					Begin(const std::string& program,
 									const std::string& arguments);
+			// The folder for the download, in the journal's folder and
+			// with the same rights. One that R5 Setup did not make is
+			// emptied and made again.
+			int					PrepareDownloadFolder();
 			int					SetStep(int step);
 			// RunOnce runs an entry once; R5 Setup puts it back when it
 			// starts from it and the journal is still there.

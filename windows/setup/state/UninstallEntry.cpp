@@ -97,6 +97,29 @@ set_number(HKEY key, const wchar_t* name, DWORD value)
 }
 
 
+/*!	Whether the two names are one file, also through another spelling. */
+static bool
+is_same_file(const std::string& a, const std::string& b)
+{
+	const std::string* names[2] = { &a, &b };
+	BY_HANDLE_FILE_INFORMATION info[2];
+	for (int i = 0; i < 2; i++) {
+		HANDLE file = CreateFileW(widen(*names[i]).c_str(), 0,
+			FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
+			OPEN_EXISTING, 0, NULL);
+		if (file == INVALID_HANDLE_VALUE)
+			return false;
+		bool ok = GetFileInformationByHandle(file, &info[i]) != 0;
+		CloseHandle(file);
+		if (!ok)
+			return false;
+	}
+	return info[0].dwVolumeSerialNumber == info[1].dwVolumeSerialNumber
+		&& info[0].nFileIndexHigh == info[1].nFileIndexHigh
+		&& info[0].nFileIndexLow == info[1].nFileIndexLow;
+}
+
+
 int
 r5_uninstall_register(const std::string& setupProgram,
 	uint64_t partitionsBytes, std::string& error)
@@ -112,7 +135,9 @@ r5_uninstall_register(const std::string& setupProgram,
 		return set_error(error, "the program's folder", GetLastError());
 	}
 	std::string program = r5_uninstall_program();
-	if (!CopyFileW(widen(setupProgram).c_str(), widen(program).c_str(),
+	// R5 Setup may have been started from that very copy.
+	if (!is_same_file(setupProgram, program)
+		&& !CopyFileW(widen(setupProgram).c_str(), widen(program).c_str(),
 			FALSE)) {
 		return set_error(error, "the copy of R5 Setup", GetLastError());
 	}
@@ -161,7 +186,8 @@ r5_uninstall_unregister(std::string& error)
 	if (program.empty())
 		return 0;
 	if (!DeleteFileW(widen(program).c_str())
-		&& GetLastError() != ERROR_FILE_NOT_FOUND) {
+		&& GetLastError() != ERROR_FILE_NOT_FOUND
+		&& GetLastError() != ERROR_PATH_NOT_FOUND) {
 		// The uninstall runs from this copy: it goes at the next restart.
 		if (!MoveFileExW(widen(program).c_str(), NULL,
 				MOVEFILE_DELAY_UNTIL_REBOOT)) {
@@ -171,7 +197,8 @@ r5_uninstall_unregister(std::string& error)
 		return 0;
 	}
 	if (!RemoveDirectoryW(widen(folder).c_str())
-		&& GetLastError() != ERROR_FILE_NOT_FOUND) {
+		&& GetLastError() != ERROR_FILE_NOT_FOUND
+		&& GetLastError() != ERROR_PATH_NOT_FOUND) {
 		return set_error(error, "the program's folder", GetLastError());
 	}
 	return 0;

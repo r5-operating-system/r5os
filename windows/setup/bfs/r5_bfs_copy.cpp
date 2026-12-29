@@ -465,7 +465,11 @@ read_text(const char* path, std::string& text)
 		text.append(buffer, (size_t)bytesRead);
 		pos += bytesRead;
 	}
-	memset(buffer, 0, sizeof(buffer));
+	// The file may be the shadow file; the compiler may leave out a memset()
+	// of a buffer that is not used again.
+	volatile char* bytes = buffer;
+	for (size_t i = 0; i < sizeof(buffer); i++)
+		bytes[i] = 0;
 	_kern_close(fd);
 	return bytesRead == 0;
 }
@@ -1127,6 +1131,8 @@ check_install(Counts& counts)
 
 /*!	Makes \a relative (a path on the new volume) and the folders on its way,
 	remembering each as \a mediumPath's part (the same path on the medium).
+	The two end the same and may start differently, also in length; what comes
+	before the same end has no path on the medium.
 */
 static fssh_status_t
 make_folders(const std::string& relative, const std::string& mediumPath)
@@ -1137,16 +1143,21 @@ make_folders(const std::string& relative, const std::string& mediumPath)
 		if (slash == std::string::npos)
 			slash = relative.size();
 		std::string part = relative.substr(0, slash);
-		std::string mediumPart = mediumPath.substr(0,
-			mediumPath.size() - (relative.size() - slash));
+		std::string::size_type rest = relative.size() - slash;
+		std::string mediumPart;
+		if (rest < mediumPath.size()
+			&& mediumPath.compare(mediumPath.size() - rest, rest, relative,
+				slash, rest) == 0) {
+			mediumPart = mediumPath.substr(0, mediumPath.size() - rest);
+		}
 		std::string path = std::string(kTargetMount) + "/" + part;
 		fssh_status_t error = _kern_create_dir(-1, path.c_str(), 0755);
-		if (error == FSSH_B_OK) {
+		if (error == FSSH_B_OK && !mediumPart.empty()) {
 			sInstall.added.push_back(mediumPart);
 			std::string::size_type parent = mediumPart.rfind('/');
 			sInstall.touched.push_back(parent == std::string::npos
 				? std::string() : mediumPart.substr(0, parent));
-		} else if (error != FSSH_B_FILE_EXISTS)
+		} else if (error != FSSH_B_OK && error != FSSH_B_FILE_EXISTS)
 			return error;
 		start = slash + 1;
 	}
@@ -1665,10 +1676,20 @@ check_volume(const char* mountPoint)
 }	// namespace
 
 
+/*!	Clears the password on every way out of main(). */
+struct PasswordWiper {
+	~PasswordWiper()
+	{
+		wipe_string(sInstall.password);
+	}
+};
+
+
 int
 main(int argc, const char* const* argv)
 {
 	setvbuf(stdout, NULL, _IONBF, 0);
+	PasswordWiper wiper;
 
 	// --install <login> <real name>: the installer's rules, the account
 	// and the finish. The password comes on standard input, never on the
@@ -1755,10 +1776,16 @@ main(int argc, const char* const* argv)
 			return 2;
 		}
 		size_t length = strcspn(line, "\r\n");
+		// Without its line end it may be only the first part of one.
+		bool whole = line[length] != '\0';
 		sInstall.password.assign(line, length);
 		volatile char* bytes = line;
 		for (size_t i = 0; i < sizeof(line); i++)
 			bytes[i] = 0;
+		if (!whole) {
+			fprintf(stderr, "the password did not arrive whole\n");
+			return 2;
+		}
 		if (sInstall.password.empty()) {
 			fprintf(stderr, "Please enter a password.\n");
 			return 2;
@@ -1887,7 +1914,6 @@ main(int argc, const char* const* argv)
 	if (sInstall.active && !sInstall.recovery && check_install(counts))
 		printf("Account %s checked: its password matches its hash\n",
 			sInstall.login.c_str());
-	wipe_string(sInstall.password);
 	bool sourceSound = check_volume(kSourceMount);
 	bool targetSound = check_volume(kTargetMount);
 

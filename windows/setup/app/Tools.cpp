@@ -151,8 +151,15 @@ r5_tool_spawn(const std::vector<std::string>& arguments,
 	HANDLE inWrite = NULL;
 	if (!CreatePipe(&outRead, &outWrite, &inherit, 0)
 		|| !CreatePipe(&errRead, &errWrite, &inherit, 0)
-		|| !CreatePipe(&inRead, &inWrite, &inherit, 0))
+		|| !CreatePipe(&inRead, &inWrite, &inherit, 0)) {
+		HANDLE handles[] = { outRead, outWrite, errRead, errWrite, inRead,
+			inWrite };
+		for (HANDLE handle : handles) {
+			if (handle != NULL)
+				CloseHandle(handle);
+		}
 		return false;
+	}
 	// Only the child's ends are inherited.
 	SetHandleInformation(outRead, HANDLE_FLAG_INHERIT, 0);
 	SetHandleInformation(errRead, HANDLE_FLAG_INHERIT, 0);
@@ -176,10 +183,12 @@ r5_tool_spawn(const std::vector<std::string>& arguments,
 		return false;
 	}
 
-	if (!input.empty()) {
-		DWORD written;
-		WriteFile(inWrite, input.data(), (DWORD)input.size(), &written, NULL);
-	}
+	// A tool that did not get all of its input refuses it itself; the caller
+	// hears it too.
+	DWORD written = 0;
+	bool sent = input.empty()
+		|| (WriteFile(inWrite, input.data(), (DWORD)input.size(), &written,
+				NULL) && written == input.size());
 	CloseHandle(inWrite);
 
 	ErrorReader reader = { errRead, std::string() };
@@ -218,7 +227,7 @@ r5_tool_spawn(const std::vector<std::string>& arguments,
 	result.errors = reader.text;
 	CloseHandle(process.hThread);
 	CloseHandle(process.hProcess);
-	return true;
+	return sent;
 }
 
 

@@ -277,6 +277,54 @@ r5_efi_option_path_list(const R5Bytes& option, size_t& _offset,
 }
 
 
+bool
+r5_efi_option_starts(const R5Bytes& option,
+	const uint8_t node[R5_EFI_HARD_DRIVE_NODE_SIZE], const char* loaderPath)
+{
+	size_t offset;
+	size_t size;
+	if (!r5_efi_option_path_list(option, offset, size))
+		return false;
+
+	bool partition = false;
+	std::string file;
+	size_t end = offset + size;
+	while (offset + 4 <= end) {
+		const uint8_t* current = &option[offset];
+		size_t length = read16(current + 2);
+		if (length < 4 || length > end - offset)
+			return false;
+		if (current[0] == 0x7f)
+			break;
+		if (current[0] == 4 && current[1] == 1) {
+			// The signature type (GUID) and the partition's GUID
+			partition = length == R5_EFI_HARD_DRIVE_NODE_SIZE
+				&& current[41] == 2
+				&& memcmp(current + 24, node + 24, 16) == 0;
+			file.clear();
+		} else if (current[0] == 4 && current[1] == 4) {
+			// The path may be spread over several nodes.
+			if (!file.empty() && file[file.size() - 1] != '\\')
+				file += '\\';
+			for (size_t i = 4; i + 1 < length; i += 2) {
+				uint16_t unit = read16(current + i);
+				if (unit == 0)
+					break;
+				if (unit > 0x7e)
+					return false;
+				if (unit == '\\' && !file.empty()
+					&& file[file.size() - 1] == '\\') {
+					continue;
+				}
+				file += (char)unit;
+			}
+		}
+		offset += length;
+	}
+	return partition && same_case_insensitive(file.c_str(), loaderPath);
+}
+
+
 static bool
 option_description(const R5Bytes& option, size_t& _size)
 {

@@ -66,6 +66,8 @@ public:
 			// overview, install-alert, installing, failed, done, noentry,
 			// resume, remove, remove-alert. Runs no step.
 			bool		CreateSample(const wchar_t* name);
+			// Shows the window of the R5 Setup that is already open.
+	static	bool		BringForward();
 			HWND		Window() const { return fWindow; }
 			SetupModel&	Model() { return fModel; }
 			void		ShowScreen(SetupScreen screen);
@@ -117,12 +119,15 @@ private:
 
 			void		_DrawControl(const DRAWITEMSTRUCT& item);
 			void		_PaintSlider(HDC dc);
+			void		_TellSlider();
+			void		_ShowTicks();
 
 			void		_Command(int id, int code);
 			void		_Next();
 			void		_Back();
 			void		_Left();
 			bool		_Writing() const;
+			bool		_StartTask(FlowTask task);
 			void		_FlowEvent(FlowEvent* event);
 			void		_AccountChanged(int id);
 			bool		_AccountValid() const;
@@ -173,6 +178,7 @@ private:
 			bool		fLoginEdited;
 			bool		fShowPassword;
 			bool		fUndoing;
+			bool		fUndoFailed;
 			bool		fRemoved;
 			bool		fStopAsked;
 			int			fFocusField;
