@@ -147,8 +147,8 @@ The three sensor calls (`+ 35` to `+ 37`, API minor 1, 13 Dec 2026) are answered
 | `CTX_CREATE` / `CTX_DESTROY` | Context with its own GPU address space (VMID) | `amdgpu_cs_ctx_create`, `amdgpu_device_initialize` |
 | `BO_CREATE` / `BO_FREE` | Buffer in VRAM or GTT, flags for CPU access. Returns a handle and, for CPU access, an area | `amdgpu_bo_alloc`, `amdgpu_bo_free` |
 | `BO_MAP` | Area for the CPU mapping | `amdgpu_bo_cpu_map` |
-| `VA_MAP` / `VA_UNMAP` | Buffer at a GPU address in the context | `amdgpu_bo_va_op` |
-| `CS_SUBMIT` | IB list, buffer list, dependencies in and out, and the ring (0, or another usable ring of the table in `GET_INFO`). Returns a scheduler number at once; the job may still wait in its file's queue (interface 2, "Work queue") | `amdgpu_cs_submit_raw2` |
+| `VA_MAP` / `VA_UNMAP` | Buffer at a GPU address in the context. A driver may allow only whole buffers, each at one address per file (Intel's `i915` in the proof); anything else is then `B_NOT_SUPPORTED`, and nothing has changed | `amdgpu_bo_va_op` |
+| `CS_SUBMIT` | IB list, buffer list, dependencies in and out, and the ring (0, or another usable ring of the table in `GET_INFO`). Returns a scheduler number at once; the job may still wait in its file's queue (interface 2, "Work queue"). A driver may take fewer IBs in one job than the interface; more is `B_NOT_SUPPORTED` | `amdgpu_cs_submit_raw2` |
 | `FENCE_WAIT` | Wait for a scheduler number, with a timeout: done when that job retired or ended | `amdgpu_cs_query_fence_status` |
 | `SYNCOBJ_*` | Create, wait, signal, export and import of sync objects | `drmSyncobj*` |
 | `BO_EXPORT` / `BO_IMPORT` | Share a buffer with app_server for presentation | `amdgpu_bo_export` / `import` (dma-buf) |

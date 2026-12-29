@@ -128,4 +128,5 @@ Two more GPL files are missing from the table because the script leaves them out
 - **Done on 29 Dec 2026: the rest of the layer:** files, sharing buffers, buffers in a program's memory, the side that calls Haiku's kernel, and the small names.
 - **Done on 29 Dec 2026: "there is no screen",** in `distro/graphics/linux-layer/no_screen/`. Linux's own DRM core runs on it on a PC. `i915` compiles and links with it, and has not run.
 - **Done on 29 Dec 2026: the replacement for `i915_trace.h`** (see above). All 158 files of `i915` now compile with Haiku's compiler from this repository's scripts and link against Haiku's kernel. Nothing of `i915` has run.
+- **Done on 29 Dec 2026: `i915` under R5's shell** (`r5_core.h`), on a PC and on a made-up card. It starts, makes buffers and addresses, runs jobs with fences, repairs a hang and stops with work still running, with Linux's files unchanged. Not in R5's kernel and not on a real card.
 - **Done on 29 Dec 2026: tests of TTM,** on a PC.

@@ -1066,6 +1066,13 @@ address(Pair* pair, uint32 op)
 	// be another moment for the two.
 	if (op != R5_GPU_VA_MAP && (gpu_queue_waiting() || new_queue_waiting()))
 		return;
+	// One that takes the middle out of areas without contents needs more rows.
+	if (op == R5_GPU_VA_CLEAR && empty > kMaxPrt / 2) {
+		in.context = 1;
+		in.handle = 0;
+		in.gpu_va = kVa;
+		in.map_bytes = 56 * 4096;
+	}
 	snprintf(gWhat, sizeof(gWhat), "va %lx bytes %lx offset %lx handle %d "
 		"flags %d", (long)in.gpu_va, (long)in.map_bytes, (long)in.bo_offset,
 		in.handle, in.flags);
@@ -2706,6 +2713,65 @@ test_limits()
 }
 
 
+static status_t
+address(R5Shell::File* file, uint32 op, uint32 handle, uint32 page,
+	uint32 pages)
+{
+	r5_gpu_va va = make<r5_gpu_va>();
+	va.context = 1;
+	va.handle = handle;
+	va.gpu_va = kVa + page * 4096ull;
+	va.map_bytes = pages * 4096ull;
+	va.flags = handle == 0 && op != R5_GPU_VA_CLEAR ? R5_GPU_VA_PRT : 0;
+	return call(file, op, &va, sizeof(va));
+}
+
+
+/* A part of an area without contents goes, and a buffer fits there after that.
+ * R5's own core has the same test in test-r5-rings.cpp. */
+static void
+test_empty_areas()
+{
+	R5Shell::File* file = simple_file(3);
+	r5_gpu_bo bo = make<r5_gpu_bo>();
+	bo.domain = R5_GPU_DOMAIN_GTT;
+	bo.bytes = 2 * 4096;
+	CHECK("buffer", call(file, R5_GPU_BO_CREATE, &bo, sizeof(bo)) == B_OK);
+	CHECK("area", address(file, R5_GPU_VA_MAP, 0, 8, 8) == B_OK);
+	CHECK("taken", address(file, R5_GPU_VA_MAP, bo.handle, 10, 2) != B_OK);
+	CHECK("middle", address(file, R5_GPU_VA_CLEAR, 0, 10, 2) == B_OK);
+	CHECK("in front", address(file, R5_GPU_VA_MAP, bo.handle, 9, 2) != B_OK);
+	CHECK("behind", address(file, R5_GPU_VA_MAP, bo.handle, 11, 2) != B_OK);
+	CHECK("fits", address(file, R5_GPU_VA_MAP, bo.handle, 10, 2) == B_OK);
+	CHECK("all", address(file, R5_GPU_VA_CLEAR, 0, 1, 40) == B_OK);
+
+	// all rows in use: one that becomes two is refused, and stays as it is
+	const uint32 rows = R5Shell::kMaxEmptyRanges;
+	for (uint32 i = 0; i < 4; i++)
+		CHECK("rows", address(file, R5_GPU_VA_MAP, 0, 8 + i * 4, 3) == B_OK);
+	for (uint32 i = 4; i < rows; i++)
+		CHECK("rows", address(file, R5_GPU_VA_MAP, 0, 20 + i, 1) == B_OK);
+	CHECK("no row", address(file, R5_GPU_VA_CLEAR, 0, 9, 1) == B_NO_MEMORY);
+	CHECK("still there", address(file, R5_GPU_VA_MAP, bo.handle, 9, 2) != B_OK);
+	CHECK("a row", address(file, R5_GPU_VA_CLEAR, 0, 8, 5) == B_OK);
+	CHECK("two", address(file, R5_GPU_VA_CLEAR, 0, 17, 1) == B_OK);
+	CHECK("full", address(file, R5_GPU_VA_CLEAR, 0, 21, 1) == B_NO_MEMORY);
+
+	// a small one inside a large one that comes before it in the table: its row
+	// is free only after it went
+	CHECK("empty", address(file, R5_GPU_VA_CLEAR, 0, 0, 60) == B_OK);
+	CHECK("first", address(file, R5_GPU_VA_MAP, 0, 1, 1) == B_OK);
+	CHECK("small", address(file, R5_GPU_VA_MAP, 0, 10, 1) == B_OK);
+	CHECK("first goes", address(file, R5_GPU_VA_CLEAR, 0, 1, 1) == B_OK);
+	CHECK("large", address(file, R5_GPU_VA_REPLACE, 0, 8, 8) == B_OK);
+	for (uint32 i = 2; i < rows; i++)
+		CHECK("rows", address(file, R5_GPU_VA_MAP, 0, 20 + i, 1) == B_OK);
+	CHECK("its row", address(file, R5_GPU_VA_CLEAR, 0, 10, 1) == B_OK);
+	CHECK("behind it", address(file, R5_GPU_VA_MAP, bo.handle, 13, 2) != B_OK);
+	gCard->Free(file);
+}
+
+
 /* While the core makes a buffer another call can use up the room. The limit of
  * a file also counts what only its exports keep. */
 static void
@@ -2786,6 +2852,7 @@ main(int argc, char** argv)
 	new_init(false);
 	test_limits();
 	test_room();
+	test_empty_areas();
 	gCard->Retire();
 	CHECK("nothing left", gFences == 0 && gBuffers == 0 && gCoreFiles == 0
 		&& gCard->fMemories == 0 && gCard->fHandles == 0);

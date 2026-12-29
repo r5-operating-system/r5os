@@ -39,6 +39,8 @@ Card::_Submit(File* file, void* buffer, size_t length)
 	if (in.ib_count == 0 || in.ib_count > kMaxList
 		|| in.wait_count > kMaxList || in.signal_count > kMaxList)
 		return _Refuse("CS_SUBMIT", "count", B_BAD_VALUE);
+	if (fFacts.max_ibs != 0 && in.ib_count > fFacts.max_ibs)
+		return _Refuse("CS_SUBMIT", "ibs", B_NOT_SUPPORTED);
 
 	r5_gpu_ib ibs[kMaxList];
 	r5_gpu_cs_sync waits[kMaxList];
@@ -142,6 +144,12 @@ Card::_CheckJob(File* file, uint32 ring, const r5_gpu_ib* ibs, uint32 ibCount)
 		if (bytes == 0 || (va & 3) != 0 || va + bytes < va
 			|| !file->Covers(va, bytes))
 			return B_BAD_ADDRESS;
+		if (fFacts.whole_buffers != 0) {
+			const r5_core_mapping& mapping
+				= file->fMappings[file->FirstAfter(va)];
+			if (va + bytes > mapping.va + mapping.bytes)
+				return B_NOT_SUPPORTED;
+		}
 		if ((rules->address_align != 0 && va % rules->address_align != 0)
 			|| (rules->size_align != 0 && bytes % rules->size_align != 0))
 			aligned = false;

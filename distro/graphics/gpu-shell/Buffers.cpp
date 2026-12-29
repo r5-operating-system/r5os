@@ -346,6 +346,32 @@ Card::_AddressFits(uint64 va, uint64 bytes) const
 }
 
 
+/*!	For a core that has a buffer at one address in a file (whole_buffers). The
+	program may have two handles of one buffer, when it took back what it gave
+	away. "replaces": what is between the two addresses now will be gone.
+*/
+bool
+Card::_MapsWhole(const File* file, const Handle* handle, const r5_gpu_va& in,
+	bool replaces) const
+{
+	if (fFacts.whole_buffers == 0)
+		return true;
+	const Memory* memory = handle->memory;
+	if (in.bo_offset != 0 || in.map_bytes != memory->bytes)
+		return false;
+	if (handle->ranges == 0 && memory->refs == 1)
+		return true;
+	for (uint32 i = 0; i < file->fMappingCount; i++) {
+		const r5_core_mapping& other = file->fMappings[i];
+		if (other.bo == memory->bo && !(replaces
+				&& r5_range_overlap(in.gpu_va, in.map_bytes, other.va,
+					other.bytes)))
+			return false;
+	}
+	return true;
+}
+
+
 /*!	"replaces": what was there before is gone, and memory without contents may
 	be around it.
 */
@@ -373,6 +399,8 @@ Card::_MapAddress(File* file, const r5_gpu_va& in, const char* call,
 	if ((in.bo_offset & (B_PAGE_SIZE - 1)) != 0 || in.bo_offset > size
 		|| in.map_bytes > size - in.bo_offset)
 		return _Refuse(call, "offset", B_BAD_VALUE);
+	if (!_MapsWhole(file, handle, in, false))
+		return _Refuse(call, "whole", B_NOT_SUPPORTED);
 	// one part of a buffer has one address
 	for (uint32 i = 0, left = handle->ranges; left > 0; i++) {
 		const r5_core_mapping& other = file->fMappings[i];
@@ -464,6 +492,11 @@ Card::_ReplaceCall(File* file, void* buffer, size_t length, bool clearOnly)
 		return _Refuse(call, "bo", B_BAD_VALUE);
 	if (file->Cuts(in.gpu_va, in.map_bytes))
 		return _Refuse(call, "overlap", B_BAD_VALUE);
+	if (!clearOnly && in.handle != 0
+		&& !_MapsWhole(file, file->HandleFor(in.handle), in, true))
+		return _Refuse(call, "whole", B_NOT_SUPPORTED);
+	if (clearOnly && !file->RemoveEmpty(in.gpu_va, in.map_bytes))
+		return _Refuse(call, "prt", B_NO_MEMORY);
 
 	uint32 index = file->FirstAfter(in.gpu_va);
 	while (index < file->fMappingCount
@@ -477,10 +510,8 @@ Card::_ReplaceCall(File* file, void* buffer, size_t length, bool clearOnly)
 		if (status != B_OK)
 			return _Refuse(call, "core", status);
 	}
-	if (clearOnly) {
-		file->RemoveEmpty(in.gpu_va, in.map_bytes);
+	if (clearOnly)
 		return B_OK;
-	}
 	if (in.handle == 0)
 		return _MapEmpty(file, in, call);
 	return _MapAddress(file, in, call, true);

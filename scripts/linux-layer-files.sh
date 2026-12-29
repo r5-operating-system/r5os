@@ -35,6 +35,12 @@ core_tree()
 		| sed "s#^$LINUX_SRC/#$OUT/core/#")
 	[ "$1" != amdgpu ] || CORE_FILES+=(
 		"$OUT/core/drivers/gpu/drm/amd/amdgpu/r5_amdgpu_no_screen.c")
+	if [ "$1" = i915 ]; then
+		# R5's files have these two in them (#include), with R5's own part
+		mapfile -t CORE_FILES < <(printf '%s\n' "${CORE_FILES[@]}" | grep -v \
+			-e /i915/i915_irq.c -e /i915/gem/i915_gem_execbuffer.c)
+		CORE_FILES+=("$OUT"/core/drivers/gpu/drm/i915/r5_i915*.c)
+	fi
 	# the lists of registers of AMD's cards include nothing
 	mapfile -t CORE_HEADERS < <(find "$OUT/core/drivers" -name '*.h' \
 		-not -path '*/asic_reg/*')
@@ -65,6 +71,7 @@ core_tree_i915()
 		[ ! -e "$i915/$name" ] || { echo "listed: $name" >&2; return 1; }
 		cp "$LAYER/i915/$(basename "$name")" "$i915/$name"
 	done
+	cp "$LAYER"/i915/r5_i915* "$i915/"
 }
 
 # i915_includes <file of i915>: the headers that it uses and does not ask for,
@@ -93,7 +100,9 @@ linux_flags()
 				-Wno-unused-value -fno-strict-overflow
 			case "$1" in
 				*/drm/i915/*)
-					echo -include r5_i915_config.h
+					# r5_core.h, for R5's own files there
+					echo -include r5_i915_config.h -I"$ROOT/distro/graphics/gpu-shell" \
+						-I"$ROOT/distro/graphics/headers/private/r5gpu"
 					i915_includes "${1#"$OUT/core/drivers/gpu/drm/i915/"}";;
 				*/amdgpu/amdgpu_bios.c)
 					# only here: it reads the BIOS of a card from an ACPI table

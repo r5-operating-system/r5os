@@ -81,7 +81,7 @@ const struct intel_display_overlay_interface i915_display_overlay_interface;
 const struct intel_display_pc8_interface i915_display_pc8_interface;
 
 /*	The memory that the firmware sets apart for graphics. R5's first frame buffer
-	is in it, so the core is told that there is none (section 5, patch P4), and
+	is in it, so the core is told that there is none (section 5), and
 	it takes ordinary memory. A length of 0 is an end one below the start. */
 struct resource intel_graphics_stolen_res = { .start = 0, .end = -1 };
 
@@ -250,8 +250,8 @@ __intel_display_power_put_async(struct intel_display* display,
 /* #pragma mark - interrupts */
 
 /*	The screen's interrupts are intel_extreme's, and so is the one handler of the
-	card (section 5, patch P5). The handlers in i915_irq.c that call these are
-	not installed. If one were, a screen interrupt would keep coming, because
+	card (section 5; i915/r5_i915_irq.c). The handlers in i915_irq.c that call
+	these are not installed. If one were, a screen interrupt would keep coming, because
 	nobody takes it away here. */
 
 NOTHING(intel_display_irq_reset)
@@ -501,7 +501,8 @@ kdev_minor_to_i915(struct device* entry)
 }
 
 
-/* i915_vgpu.c: a card that is shared out to guests of a virtual machine */
+/*	i915_vgpu.c: a card that is shared out to guests of a virtual machine. The rest
+	of it is in i915/r5_i915_place.c. */
 
 
 void
@@ -541,17 +542,4 @@ bool
 intel_vgpu_has_huge_gtt(struct drm_i915_private* card)
 {
 	return false;
-}
-
-
-int
-intel_vgt_balloon(struct i915_ggtt* table)
-{
-	return 0;
-}
-
-
-void
-intel_vgt_deballoon(struct i915_ggtt* table)
-{
 }

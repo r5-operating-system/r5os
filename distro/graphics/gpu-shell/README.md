@@ -2,7 +2,7 @@
 <!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors -->
 # The shell: R5's GPU calls on top of another core
 
-For the proof in `docs/design/GPU-LINUX-CORE.md`, section 7 (step L3). No driver uses it yet and it is not in an image.
+For the proof in `docs/design/GPU-LINUX-CORE.md`, section 7 (step L3). `amdgpu` is not connected yet; Intel's `i915` is, on a PC and on a made-up card only. It is not in an image.
 
 A program talks to a graphics card with the calls in `r5_gpu.h`. In R5's own drivers `r5_gpu_core.cpp` answers them, and does the work itself: page tables, queues, fences. A core that comes from a card's maker does that work too, so the shell only does what is R5's: it checks what a program sends, keeps R5's numbers and sync objects, shares buffers with app_server, and clears up after a program.
 
@@ -23,6 +23,15 @@ A driver makes a `Card` with its core's `r5_core_ops`, calls `Init()`, and passe
 
 A program may give a job that waits for something nobody has given yet. A core cannot keep such a job, so it stays in the shell, with everything that the file gives for the same ring after it. A job goes to the core as soon as all it waits for has gone there; the core waits for the rest. R5's own core gives a job to the ring only when all it waits for is done.
 
+## What a core may refuse
+
+A core says in `r5_core_facts` what it cannot do, and the shell refuses that in the call that asks for it, with `B_NOT_SUPPORTED` and before anything has changed. A refusal that comes only when the job goes to the core would lose the file.
+
+- **`whole_buffers`:** a file has a buffer at one address and all of it (its size in whole pages). `VA_MAP`, and `VA_REPLACE` when it maps, refuse a part of a buffer and a second address. It counts per buffer: two handles of one buffer have one address together. Unmapping at the old address and mapping at a new one works, also while a job runs that uses the old one; a job for the new address then waits until that one is done. The commands of a job must lie in one buffer.
+- **`max_ibs`:** the pieces of commands in one job. `CS_SUBMIT` refuses more before the job gets a number.
+
+A job takes the addresses at the moment it goes to the core. So a buffer that is unmapped while a job for it still waits in the queue is not there for that job. R5's own core does the same.
+
 ## What is different from R5's own core
 
 The same calls get the same answers, except here:
@@ -42,7 +51,7 @@ The same calls get the same answers, except here:
 
 **One limit is the same, and it is a weak one.** A job that waits in the queue takes one of the places of its ring: 16 on ring 1, 48 on ring 0 when there are two rings. A file may have 16 waiting on each. So a program that gives 16 jobs that wait for something that never comes keeps ring 1 from every other program, until the oldest has waited 15 seconds and the file is lost. Three such files do it to ring 0. The test with threads ran into it. Another rule here would have to go into R5's own core as well.
 
-Left out for now: sleeping and waking up, the picture on the screen (`SCANOUT_BO`), and the list of buffers with a job that the design wants for `i915`. That list changes `r5_gpu.h`, so it comes with the driver.
+Left out for now: sleeping and waking up, the picture on the screen (`SCANOUT_BO`), and the list of buffers with a job that the design wants for `i915`. Without it every job of `i915` names all buffers of the file. That is right, and slower with many buffers. The list changes `r5_gpu.h`, so it comes only when it is measured.
 
 ## Programs that come and go
 
@@ -56,6 +65,7 @@ The fence page of a program stays until the program ends, also when it has no op
 
 `scripts/linux-layer-test/shell.cpp` has six programs with threads of their own and an app_server, on a card made with the layer. They give chains of jobs on two rings and know what their buffer must hold afterwards. About half of them end in the middle of it, some jobs hang, and in the last rounds the card goes. At the end no file, buffer, fence or area may be left. Before that, one program opens and closes the card on two threads, sometimes in vain, and the card checks that the program really has nothing when it hears so. It runs with `scripts/test-linux-layer.sh`, once with a check of the memory and once with a check for races.
 
+`scripts/test-linux-i915.sh` puts Intel's own driver under it (`distro/graphics/linux-layer/README.md`).
 `scripts/check-linux-layer-haiku.sh` compiles the shell with Haiku's compiler and links it against the kernel.
 
-**All of this is on a PC.** The shell has not run in R5's kernel, and there is no real core under it.
+**All of this is on a PC.** The shell has not run in R5's kernel, and no real card was under it.

@@ -1,0 +1,617 @@
+/*
+ * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ *
+ * Programs on R5's shell, with Intel's own driver behind it and a made-up card
+ * behind that. First one thing after the other, with what each must answer; then
+ * the programs of shell.cpp, all at the same time.
+ */
+
+
+#define SHELL_I915
+#include "shell.cpp"
+
+
+static int
+map_buffer(r5_core_bo* bo, int32_t* _area)
+{
+	int32_t area = -1;
+	int status = kI915Core.bo_map(bo, &area);
+	if (status != R5_CORE_OK)
+		return status;
+	host_pages* pages = (host_pages*)calloc(1, sizeof(host_pages));
+	pages->base = host_area_address(area);
+	pages->gone = host_area_gone;
+	*_area = host_area_add(tHostTeam, 0, pages);
+	return R5_CORE_OK;
+}
+
+
+static void
+team_gone(r5_core_card* card, int32_t team)
+{
+	atomic_add(&gTeamsGone, 1);
+	kI915Core.team_gone(card, team);
+}
+
+
+static void
+fill_ops()
+{
+	gI915Ops = kI915Core;
+	gI915Ops.bo_map = map_buffer;
+	gI915Ops.team_gone = team_gone;
+}
+
+
+int
+i915_teams_gone(void)
+{
+	return atomic_get_and_set(&gTeamsGone, 0);
+}
+
+
+// #pragma mark - one thing after the other
+
+
+/* The caller goes on as this program. */
+static void
+go_on(Program& program, team_id team)
+{
+	be_team(team);
+	if (program.file != NULL)
+		return;
+	CHECK(program.Start());
+}
+
+
+static void
+leave(Program& program)
+{
+	be_team(program.team);
+	program.Stop();
+	host_team_ends(program.team);
+	program.file = NULL;
+}
+
+
+/* Object 1 is at point 1, so a job that waits for that goes at once. */
+static void
+begin(Program& program)
+{
+	CHECK(program.Sync(R5_GPU_SYNCOBJ_RESET, 1, 0) == B_OK);
+	CHECK(program.Sync(R5_GPU_SYNCOBJ_SIGNAL, 1, 1) == B_OK);
+}
+
+
+static void
+test_answers(Program& a)
+{
+	go_on(a, 20);
+	r5_gpu_info info = make<r5_gpu_info>();
+	CHECK(a.Call(R5_GPU_GET_INFO, &info, sizeof(info)) == B_OK);
+	CHECK(info.vendor == 0x8086 && info.device == 0x9b41 && info.dev == 2);
+	CHECK(info.timestamp_hz == 12000000);
+
+	r5_gpu_read_reg clock = make<r5_gpu_read_reg>();
+	clock.offset = R5_GPU_INTEL_REG_TIMESTAMP;
+	CHECK(a.Call(R5_GPU_READ_REG, &clock, sizeof(clock)) == B_OK);
+	uint32 first = clock.value;
+	usleep(10000);
+	CHECK(a.Call(R5_GPU_READ_REG, &clock, sizeof(clock)) == B_OK);
+	CHECK(clock.value - first >= 120000);
+	clock.offset = 0x2030;
+	CHECK(a.Call(R5_GPU_READ_REG, &clock, sizeof(clock)) != B_OK);
+}
+
+
+/* What a program must see of a buffer: nothing of who had the memory before. */
+static void
+test_clean(Program& a)
+{
+	uint32 handle;
+	uint32* place = (uint32*)a.Buffer(4, a.FreeAddress(), &handle);
+	for (uint32 i = 0; i < 4 * B_PAGE_SIZE / 4; i += 64) {
+		CHECK(get_word(place + i) == 0);
+		put_word(place + i, 0x5ec2e7);
+	}
+	r5_gpu_bo bo = make<r5_gpu_bo>();
+	bo.handle = handle;
+	CHECK(a.Call(R5_GPU_BO_FREE, &bo, sizeof(bo)) == B_OK);
+}
+
+
+/* One program hangs. It hears that it was its own job, the other notices nothing,
+ * also not when its job waits for the one that hung. */
+static void
+test_hang(Program& a, Program& b, uint32 kind)
+{
+	go_on(a, 20);
+	put_command(a.command, 0, CARD_HANG, kind, kData, 0);
+	begin(a);
+	CHECK(a.Submit(0, 0, 1, 2) == B_OK);
+
+	go_on(b, 21);
+	r5_gpu_syncobj_fence after = make<r5_gpu_syncobj_fence>();
+	after.version = 1;
+	after.op = R5_GPU_SYNC_FENCE_SET;
+	after.handle = 2;
+	after.point = 0;
+	after.sequence = a.last;
+	status_t status = b.Call(R5_GPU_SYNCOBJ_FENCE, &after, sizeof(after));
+	CHECK(status == B_OK);
+	put_word(b.word, 5);
+	put_command(b.command, 0, CARD_COUNT, 1, kData, 0);
+	r5_gpu_ib ib;
+	memset(&ib, 0, sizeof(ib));
+	ib.gpu_va = CARD_VA;
+	ib.dwords = kCommandBytes / 4;
+	r5_gpu_cs_sync wait = { 2, R5_GPU_CS_SYNC_BINARY, 0 };
+	r5_gpu_cs cs = make<r5_gpu_cs>();
+	cs.version = R5_GPU_SEQUENCE_VERSION;
+	cs.context = 1;
+	cs.ib_count = 1;
+	cs.ibs = (uint64)(addr_t)&ib;
+	cs.wait_count = 1;
+	cs.waits = (uint64)(addr_t)&wait;
+	CHECK(b.Call(R5_GPU_CS_SUBMIT, &cs, sizeof(cs)) == B_OK);
+	b.last = cs.sequence;
+	usleep(20000);
+	CHECK(get_word(b.word) == 5);
+
+	r5_gpu_fence done = make<r5_gpu_fence>();
+	done.version = R5_GPU_SEQUENCE_VERSION;
+	done.sequence = b.last;
+	done.timeout_us = 60000000;
+	bigtime_t start = system_time();
+	CHECK(b.Call(R5_GPU_FENCE_WAIT, &done, sizeof(done)) == B_OK);
+	fprintf(stderr, "i915: a job that %s ended after %d ms\n", (kind & 1) != 0
+		? "lets nobody go first" : "goes round and round",
+		(int)((system_time() - start) / 1000));
+	CHECK(get_word(b.word) == 16);
+	r5_gpu_info info = make<r5_gpu_info>();
+	CHECK(b.Call(R5_GPU_GET_INFO, &info, sizeof(info)) == B_OK);
+	CHECK((info.capabilities & (R5_GPU_CAP_LOST | R5_GPU_CAP_GUILTY)) == 0);
+
+	go_on(a, 20);
+	CHECK(a.Call(R5_GPU_GET_INFO, &info, sizeof(info)) == B_OK);
+	CHECK(r5_gpu_query_guilty(info.capabilities));
+	CHECK(a.Submit(0, 0, 1, 3) == ECANCELED);
+	a.Renew();
+	CHECK(a.Chain(false));
+}
+
+
+/* A buffer at a place where another one was, while a job still has that one. */
+static void
+test_place(Program& a)
+{
+	go_on(a, 20);
+	begin(a);
+	for (uint32 i = 0; i < 20; i++) {
+		uint32 handle;
+		const uint64 va = CARD_VA + 12 * B_PAGE_SIZE;
+		uint32* place = (uint32*)a.Buffer(1, va, &handle);
+		put_word(place, i);
+		put_command(a.command, i, CARD_COUNT, i, va, 0);
+		CHECK(a.Submit(0, i, i + 1, i + 2) == B_OK);
+		if (i % 4 == 0) {
+			CHECK(a.Sync(R5_GPU_SYNCOBJ_WAIT, 1, i + 2, 20000000) == B_OK);
+			CHECK(get_word(place) == i * 4);
+		}
+		r5_gpu_bo bo = make<r5_gpu_bo>();
+		bo.handle = handle;
+		CHECK(a.Call(R5_GPU_BO_FREE, &bo, sizeof(bo)) == B_OK);
+	}
+	r5_gpu_fence done = make<r5_gpu_fence>();
+	done.version = R5_GPU_SEQUENCE_VERSION;
+	done.sequence = a.last;
+	done.timeout_us = 20000000;
+	CHECK(a.Call(R5_GPU_FENCE_WAIT, &done, sizeof(done)) == B_OK);
+}
+
+
+static status_t
+place_buffer(Program& a, uint32 op, uint32 handle, uint64 va, uint64 offset,
+	uint32 pages)
+{
+	r5_gpu_va in = make<r5_gpu_va>();
+	in.context = 1;
+	in.handle = handle;
+	in.gpu_va = va;
+	in.bo_offset = offset;
+	in.map_bytes = pages * B_PAGE_SIZE;
+	return a.Call(op, &in, sizeof(in));
+}
+
+
+static uint32
+new_buffer(Program& a, uint32 pages)
+{
+	r5_gpu_bo bo = make<r5_gpu_bo>();
+	bo.domain = R5_GPU_DOMAIN_GTT;
+	bo.bytes = pages * B_PAGE_SIZE;
+	CHECK(a.Call(R5_GPU_BO_CREATE, &bo, sizeof(bo)) == B_OK);
+	return bo.handle;
+}
+
+
+static void
+free_buffer(Program& a, uint32 handle)
+{
+	r5_gpu_bo bo = make<r5_gpu_bo>();
+	bo.handle = handle;
+	CHECK(a.Call(R5_GPU_BO_FREE, &bo, sizeof(bo)) == B_OK);
+}
+
+
+static uint32*
+look_into(Program& a, uint32 handle)
+{
+	r5_gpu_bo bo = make<r5_gpu_bo>();
+	bo.handle = handle;
+	CHECK(a.Call(R5_GPU_BO_MAP, &bo, sizeof(bo)) == B_OK);
+	return (uint32*)seen(bo.area, a.team);
+}
+
+
+static status_t
+submit_commands(Program& a, uint64 va, uint32 bytes, uint32 count)
+{
+	r5_gpu_ib ibs[2];
+	memset(ibs, 0, sizeof(ibs));
+	for (uint32 i = 0; i < 2; i++) {
+		ibs[i].gpu_va = va;
+		ibs[i].dwords = bytes / 4;
+	}
+	r5_gpu_cs cs = make<r5_gpu_cs>();
+	cs.version = R5_GPU_SEQUENCE_VERSION;
+	cs.context = 1;
+	cs.ib_count = count;
+	cs.ibs = (uint64)(addr_t)ibs;
+	status_t status = a.Call(R5_GPU_CS_SUBMIT, &cs, sizeof(cs));
+	if (status == B_OK)
+		a.last = cs.sequence;
+	return status;
+}
+
+
+static void
+wait_for_last(Program& a)
+{
+	r5_gpu_fence done = make<r5_gpu_fence>();
+	done.version = R5_GPU_SEQUENCE_VERSION;
+	done.sequence = a.last;
+	done.timeout_us = 20000000;
+	CHECK(a.Call(R5_GPU_FENCE_WAIT, &done, sizeof(done)) == B_OK);
+}
+
+
+/* What i915 cannot do is refused in the call that asks for it. Nothing has
+ * changed then, and the file still works. */
+static void
+test_refusals(Program& a)
+{
+	const uint64 first = CARD_VA + 20 * B_PAGE_SIZE;
+	const uint64 second = CARD_VA + 24 * B_PAGE_SIZE;
+	go_on(a, 20);
+	uint32 one = new_buffer(a, 2);
+	uint32 two = new_buffer(a, 2);
+
+	// a part of a buffer
+	CHECK(place_buffer(a, R5_GPU_VA_MAP, one, first, 0, 1) == B_NOT_SUPPORTED);
+	CHECK(place_buffer(a, R5_GPU_VA_MAP, one, first, B_PAGE_SIZE, 1)
+		== B_NOT_SUPPORTED);
+	CHECK(place_buffer(a, R5_GPU_VA_MAP, one, first, 0, 2) == B_OK);
+	CHECK(a.Chain(false));
+
+	// at a second address
+	CHECK(place_buffer(a, R5_GPU_VA_MAP, one, second, 0, 2) == B_NOT_SUPPORTED);
+	CHECK(place_buffer(a, R5_GPU_VA_MAP, two, second, 0, 2) == B_OK);
+	CHECK(place_buffer(a, R5_GPU_VA_REPLACE, one, second, 0, 2)
+		== B_NOT_SUPPORTED);
+	CHECK(place_buffer(a, R5_GPU_VA_REPLACE, two, second, 0, 1)
+		!= B_OK);
+	// the other one is still there
+	CHECK(place_buffer(a, R5_GPU_VA_UNMAP, two, second, 0, 2) == B_OK);
+	// it is there already, and that place is what goes
+	CHECK(place_buffer(a, R5_GPU_VA_REPLACE, one, first, 0, 2) == B_OK);
+	CHECK(a.Chain(false));
+
+	// commands that go on in the next buffer
+	CHECK(place_buffer(a, R5_GPU_VA_MAP, two, first + 2 * B_PAGE_SIZE, 0, 2)
+		== B_OK);
+	CHECK(submit_commands(a, first + 2 * B_PAGE_SIZE - 256, 512, 1)
+		== B_NOT_SUPPORTED);
+	CHECK(a.Chain(false));
+
+	// two pieces of commands; a wrong address; a wrong length; no buffer
+	put_command(a.command, 0, CARD_COUNT, 1, kData, 0);
+	CHECK(submit_commands(a, CARD_VA, kCommandBytes, 2) == B_NOT_SUPPORTED);
+	CHECK(submit_commands(a, CARD_VA + 4, kCommandBytes, 1) == B_BAD_VALUE);
+	CHECK(submit_commands(a, CARD_VA, kCommandBytes - 4, 1) == B_BAD_VALUE);
+	CHECK(submit_commands(a, second + 8 * B_PAGE_SIZE, kCommandBytes, 1)
+		== B_BAD_ADDRESS);
+	CHECK(submit_commands(a, CARD_VA, kCommandBytes, 1) == B_OK);
+	wait_for_last(a);
+	CHECK(a.Chain(false));
+	free_buffer(a, one);
+	free_buffer(a, two);
+}
+
+
+/* A buffer goes to another address while a job still uses it at the old one. The
+ * job for the new address waits for that one. */
+static void
+test_move(Program& a)
+{
+	const uint64 places = CARD_VA + 20 * B_PAGE_SIZE;
+	go_on(a, 20);
+	uint32 handle = new_buffer(a, 1);
+	uint32* word = look_into(a, handle);
+	for (uint32 i = 0; i < 12; i++) {
+		const uint64 before = places + i % 3 * B_PAGE_SIZE;
+		const uint64 after = places + (i + 1) % 3 * B_PAGE_SIZE;
+		put_word(word, 7);
+		CHECK(place_buffer(a, R5_GPU_VA_MAP, handle, before, 0, 1) == B_OK);
+		put_command(a.command, 0, CARD_COUNT, i, before, 0);
+		hold_command(a.command, 0, true);
+		CHECK(submit_commands(a, CARD_VA, kCommandBytes, 1) == B_OK);
+		for (int tries = 0; watch_word(word) == 7 && tries < 5000; tries++)
+			usleep(1000);
+		CHECK(watch_word(word) == 21 + i);
+
+		CHECK(place_buffer(a, R5_GPU_VA_UNMAP, handle, before, 0, 1) == B_OK);
+		CHECK(place_buffer(a, R5_GPU_VA_MAP, handle, after, 0, 1) == B_OK);
+		put_command(a.command, 1, CARD_COUNT, 1, after, 0);
+		CHECK(submit_commands(a, CARD_VA + kCommandBytes, kCommandBytes, 1)
+			== B_OK);
+		usleep(2000);
+		CHECK(watch_word(word) == 21 + i);
+		hold_command(a.command, 0, false);
+		wait_for_last(a);
+		CHECK(get_word(word) == (21 + i) * 3 + 1);
+		CHECK(place_buffer(a, R5_GPU_VA_UNMAP, handle, after, 0, 1) == B_OK);
+	}
+	free_buffer(a, handle);
+	CHECK(a.Chain(false));
+}
+
+
+/* The two handles of a buffer that a program gave to itself are one buffer. Only
+ * app_server may take one, so this program is app_server. */
+static void
+test_two_handles(Program& a)
+{
+	const uint64 va = CARD_VA + 20 * B_PAGE_SIZE;
+	be_team(9);
+	uid_t user = tHostUser;
+	const char* args = tHostArgs;
+	tHostUser = 0;
+	tHostArgs = "/boot/system/servers/app_server";
+	go_on(a, 9);
+	uint32 handle = new_buffer(a, 1);
+	r5_gpu_bo_export out = make<r5_gpu_bo_export>();
+	out.version = 1;
+	out.handle = handle;
+	out.target = R5_GPU_SHARE_COMPOSITOR;
+	CHECK(a.Call(R5_GPU_BO_EXPORT, &out, sizeof(out)) == B_OK);
+	r5_gpu_bo_import in = make<r5_gpu_bo_import>();
+	in.version = 1;
+	in.client_team = 9;
+	memcpy(in.token, out.token, sizeof(in.token));
+	CHECK(a.Call(R5_GPU_BO_IMPORT, &in, sizeof(in)) == B_OK);
+	CHECK(in.handle != handle);
+
+	CHECK(place_buffer(a, R5_GPU_VA_MAP, handle, va, 0, 1) == B_OK);
+	CHECK(place_buffer(a, R5_GPU_VA_MAP, in.handle, va + B_PAGE_SIZE, 0, 1)
+		== B_NOT_SUPPORTED);
+	CHECK(a.Chain(false));
+	// the other handle, in the same place
+	CHECK(place_buffer(a, R5_GPU_VA_REPLACE, in.handle, va, 0, 1) == B_OK);
+	CHECK(place_buffer(a, R5_GPU_VA_MAP, handle, va + B_PAGE_SIZE, 0, 1)
+		== B_NOT_SUPPORTED);
+	CHECK(place_buffer(a, R5_GPU_VA_UNMAP, in.handle, va, 0, 1) == B_OK);
+	CHECK(place_buffer(a, R5_GPU_VA_MAP, handle, va + B_PAGE_SIZE, 0, 1)
+		== B_OK);
+	CHECK(a.Chain(false));
+	free_buffer(a, in.handle);
+	free_buffer(a, handle);
+	leave(a);
+	tHostUser = user;
+	tHostArgs = args;
+}
+
+
+/* A program whose jobs hang one after the other makes a new context each time and
+ * goes on. What it gave after the job that hung is not done. */
+static void
+test_hang_often(Program& a)
+{
+	go_on(a, 20);
+	for (uint32 i = 0; i < 4; i++) {
+		put_word(a.word, 5);
+		put_command(a.command, 0, CARD_HANG, 1, kData, 0);
+		put_command(a.command, 1, CARD_COUNT, 1, kData, 0);
+		CHECK(submit_commands(a, CARD_VA, kCommandBytes, 1) == B_OK);
+		CHECK(submit_commands(a, CARD_VA + kCommandBytes, kCommandBytes, 1)
+			== B_OK);
+		r5_gpu_fence done = make<r5_gpu_fence>();
+		done.version = R5_GPU_SEQUENCE_VERSION;
+		done.sequence = a.last;
+		done.timeout_us = 20000000;
+		CHECK(a.Call(R5_GPU_FENCE_WAIT, &done, sizeof(done)) == ECANCELED);
+		usleep(20000);
+		CHECK(get_word(a.word) == 5);
+		a.Renew();
+		CHECK(a.Chain(false));
+	}
+}
+
+
+/* The commands of a job are in the last of the buffers. */
+static void
+test_commands_elsewhere(Program& a)
+{
+	const uint64 va = CARD_VA + 200 * B_PAGE_SIZE;
+	go_on(a, 20);
+	uint32 handle = new_buffer(a, 1);
+	uint32* commands = look_into(a, handle);
+	CHECK(place_buffer(a, R5_GPU_VA_MAP, handle, va, 0, 1) == B_OK);
+	put_word(a.word, 5);
+	put_command(commands, 3, CARD_COUNT, 1, kData, 0);
+	CHECK(submit_commands(a, va + 3 * kCommandBytes, kCommandBytes, 1) == B_OK);
+	wait_for_last(a);
+	CHECK(get_word(a.word) == 16);
+	free_buffer(a, handle);
+}
+
+
+/* Buffers that were used and freed give their memory back while the program goes
+ * on, and a program hears it when there is none. */
+static void
+test_memory_of_buffers(Program& a)
+{
+	const uint64 va = CARD_VA + 32 * B_PAGE_SIZE;
+	go_on(a, 20);
+	CHECK(a.Chain(false));
+	const unsigned long before = host_frames_used();
+	for (uint32 i = 0; i < 40; i++) {
+		uint32 handle = new_buffer(a, 64);
+		CHECK(place_buffer(a, R5_GPU_VA_MAP, handle, va, 0, 64) == B_OK);
+		put_word(look_into(a, handle), 3);
+		put_command(a.command, 0, CARD_COUNT, 1, va, 0);
+		CHECK(submit_commands(a, CARD_VA, kCommandBytes, 1) == B_OK);
+		wait_for_last(a);
+		free_buffer(a, handle);
+	}
+	for (int tries = 0; host_frames_used() > before + 640 && tries < 500; tries++)
+		usleep(10000);
+	CHECK(host_frames_used() <= before + 640);
+
+	host_allow_frames(host_frames_used() + 100);
+	r5_gpu_bo bo = make<r5_gpu_bo>();
+	bo.domain = R5_GPU_DOMAIN_GTT;
+	bo.bytes = 1000 * B_PAGE_SIZE;
+	CHECK(a.Call(R5_GPU_BO_CREATE, &bo, sizeof(bo)) == B_NO_MEMORY);
+	host_allow_frames(~0ul);
+	CHECK(a.Chain(false));
+}
+
+
+/* The program ends while its job goes round and round. */
+static void
+test_close_while_busy(Program& a, Program& b, uint32 kind)
+{
+	go_on(a, 20);
+	put_command(a.command, 0, CARD_HANG, kind, kData, 0);
+	begin(a);
+	CHECK(a.Submit(0, 0, 1, 2) == B_OK);
+	usleep(5000);
+	bigtime_t start = system_time();
+	leave(a);
+	CHECK(system_time() - start < 2000000);
+	go_on(b, 21);
+	CHECK(b.Chain(false));
+	fprintf(stderr, "i915: closed with a job that ran; the next chain took %d ms\n",
+		(int)((system_time() - start) / 1000));
+}
+
+
+/* The card does not come back from the job of one program. The other one loses its
+ * file as well, and hears that it was not its own fault. */
+static void
+test_lost(Program& a, Program& b)
+{
+	go_on(a, 20);
+	go_on(b, 21);
+	CHECK(b.Chain(false));
+	shell_card_lose();
+	be_team(20);
+	put_command(a.command, 0, CARD_HANG, 1, kData, 0);
+	CHECK(submit_commands(a, CARD_VA, kCommandBytes, 1) == B_OK);
+	be_team(21);
+	put_command(b.command, 0, CARD_COUNT, 1, kData, 0);
+	CHECK(submit_commands(b, CARD_VA, kCommandBytes, 1) == B_OK);
+	r5_gpu_fence done = make<r5_gpu_fence>();
+	done.version = R5_GPU_SEQUENCE_VERSION;
+	done.sequence = b.last;
+	done.timeout_us = 60000000;
+	CHECK(b.Call(R5_GPU_FENCE_WAIT, &done, sizeof(done)) == ECANCELED);
+	r5_gpu_info info = make<r5_gpu_info>();
+	CHECK(b.Call(R5_GPU_GET_INFO, &info, sizeof(info)) == B_OK);
+	CHECK((info.capabilities & R5_GPU_CAP_LOST) != 0);
+	CHECK(!r5_gpu_query_guilty(info.capabilities));
+	leave(a);
+	leave(b);
+}
+
+
+static void
+start()
+{
+	gLose = false;
+	gChains = gHangs = 0;
+	memset(gHostTeamGone, 0, sizeof(gHostTeamGone));
+	memset(gHostKilled, 0, sizeof(gHostKilled));
+	R5Shell::Settings settings = { "made up", true, false, false, true, true };
+	gCard = new Card(shell_card_start(), CARD_OPS, settings);
+	CHECK(gCard->Init() == B_OK);
+}
+
+
+static void
+stop()
+{
+	delete gCard;
+	gCard = NULL;
+	shell_card_end();
+	CHECK(host_areas_left() == 0);
+}
+
+
+void
+i915_one_by_one(void)
+{
+	fill_ops();
+	start();
+	Program a, b;
+	memset(&a, 0, sizeof(a));
+	memset(&b, 0, sizeof(b));
+	test_answers(a);
+	test_clean(a);
+	test_clean(a);
+	CHECK(a.Chain(false));
+	test_place(a);
+	test_refusals(a);
+	test_move(a);
+	test_commands_elsewhere(a);
+	test_memory_of_buffers(a);
+	test_hang_often(a);
+	test_hang(a, b, 1);
+	test_hang(a, b, 0);
+	test_close_while_busy(a, b, 1);
+	memset(gHostTeamGone, 0, sizeof(gHostTeamGone));
+	test_close_while_busy(a, b, 0);
+	leave(b);
+	Program server;
+	memset(&server, 0, sizeof(server));
+	test_two_handles(server);
+	stop();
+
+	start();
+	memset(&a, 0, sizeof(a));
+	memset(&b, 0, sizeof(b));
+	test_lost(a, b);
+	stop();
+}
+
+
+void
+i915_programs(int seconds)
+{
+	fill_ops();
+	run_openers();
+	run_programs(seconds * 1000000, false);
+	run_programs(500000, true);
+}

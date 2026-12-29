@@ -310,14 +310,45 @@ File::AddEmpty(uint64 va, uint64 bytes)
 }
 
 
-void
+/*! An area that goes on at both sides becomes two. Without room for those it
+	answers false and nothing changes. Areas can lie in each other, so all
+	others go before one becomes two.
+*/
+bool
 File::RemoveEmpty(uint64 va, uint64 bytes)
 {
-	for (uint32 i = 0; i < kMaxEmptyRanges; i++) {
-		if (fEmpty[i].bytes != 0 && fEmpty[i].va >= va
-			&& fEmpty[i].va + fEmpty[i].bytes <= va + bytes)
-			fEmpty[i].bytes = 0;
+	uint32 room = 0;
+	uint32 needed = 0;
+	for (uint32 pass = 0; pass < 3; pass++) {
+		for (uint32 i = 0; i < kMaxEmptyRanges; i++) {
+			if (fEmpty[i].bytes == 0) {
+				room++;
+				continue;
+			}
+			if (!r5_range_overlap(va, bytes, fEmpty[i].va, fEmpty[i].bytes))
+				continue;
+			uint64 front = 0;
+			uint64 back = 0;
+			r5_range_cut(fEmpty[i].va, fEmpty[i].bytes, va, bytes, &front,
+				&back);
+			const bool both = front != 0 && back != 0;
+			if (pass == 0) {
+				if (front == 0 && back == 0)
+					room++;
+				needed += both ? 1 : 0;
+				continue;
+			}
+			if (both != (pass == 2))
+				continue;
+			const uint64 end = fEmpty[i].va + fEmpty[i].bytes;
+			fEmpty[i].bytes = front;
+			if (back != 0)
+				AddEmpty(end - back, back);
+		}
+		if (needed > room)
+			return false;
 	}
+	return true;
 }
 
 

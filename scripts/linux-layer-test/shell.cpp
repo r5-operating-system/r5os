@@ -21,16 +21,67 @@
 #include "Jobs.cpp"
 #include "Sync.cpp"
 
-#include "shell_card.h"
-
 extern "C" {
 #include "test.h"
 }
 
+#ifdef SHELL_I915
+#include "i915_programs.h"
+#else
+
+#include "shell_card.h"
+
+#define CARD_OPS	(&kShellCard)
+/* whether the card only goes when it does not come back from a hang */
+#define LOST_BY_HANG	false
+
+static const uint32 kRings = 2;
+static const int kOpens = 1500;
+static const uint32 kCommandPages = 1;
+static const uint32 kCommandBytes = sizeof(card_command);
+
+
+static inline void
+be_team(team_id team)
+{
+	tHostTeam = team;
+}
+
+
+/* A program reads and writes its buffers. */
+static inline uint32
+get_word(const uint32* place)
+{
+	return *place;
+}
+
+
+static inline void
+put_word(uint32* place, uint32 value)
+{
+	*place = value;
+}
+
+
+/* The work of one job: the word at "target" times 3, and the number added. */
+static void
+put_command(uint32* commands, uint32 slot, uint32 what, uint32 number,
+	uint64 target, uint32 sleep)
+{
+	card_command* command = (card_command*)commands + slot;
+	command->what = what;
+	command->number = number;
+	command->target = target;
+	command->sleep = sleep;
+}
+
+#endif	// !SHELL_I915
+
 #define CHECK(c) \
 	do { \
 		if (!(c)) { \
-			snprintf(tWhat, sizeof(tWhat), "shell.cpp:%d: %s", __LINE__, #c); \
+			snprintf(tWhat, sizeof(tWhat), "%s:%d: %s", \
+				strrchr(__FILE__, '/') + 1, __LINE__, #c); \
 			host_fail(tWhat); \
 		} \
 	} while (0)
@@ -41,6 +92,7 @@ using R5Shell::File;
 static const int kPrograms = 6;
 static const uint32 kChain = 24;		/* jobs of one program */
 static const uint32 kShares = 32;
+static const uint64 kData = CARD_VA + 4 * B_PAGE_SIZE;
 
 /* What a program tells app_server about a buffer. */
 struct Share {
@@ -75,10 +127,17 @@ shell_team(void)
 }
 
 
+/* What the shell writes in the log: files that are lost, and with LOOK in the
+ * environment every call that it refuses. */
 void
-dprintf(const char*, ...)
+dprintf(const char* format, ...)
 {
-	// what the shell says of files that are lost
+	if (!host_looks())
+		return;
+	va_list list;
+	va_start(list, format);
+	vfprintf(stderr, format, list);
+	va_end(list);
 }
 
 
@@ -103,6 +162,9 @@ random_below(uint32 below)
 	tRandom = tRandom * 1664525 + 1013904223;
 	return (uint32)(((uint64)(tRandom >> 4) * below) >> 28);
 }
+
+
+#ifndef SHELL_I915
 
 
 // #pragma mark - memory of the card
@@ -132,6 +194,9 @@ shell_free_memory(int area)
 }
 
 
+#endif	// !SHELL_I915
+
+
 // #pragma mark - a program
 
 
@@ -151,7 +216,7 @@ struct Program {
 	team_id				team;
 	uint32				commands;		// buffers
 	uint32				data;
-	card_command*		command;
+	uint32*				command;
 	uint32*				word;
 	r5_gpu_fence_page*	page;
 	uint64				last;			// number of its last job
@@ -226,7 +291,7 @@ static int
 helper_main(void* _program)
 {
 	Program* program = (Program*)_program;
-	tHostTeam = program->team;
+	be_team(program->team);
 	status_t status = program->Sync(R5_GPU_SYNCOBJ_WAIT, 3, 1, UINT64_MAX);
 	CHECK(status == B_INTERRUPTED || status == ECANCELED || status == B_OK);
 	return 0;
@@ -246,8 +311,8 @@ Program::Start()
 		gCard->Free(file);
 		return false;
 	}
-	command = (card_command*)Buffer(1, CARD_VA, &commands);
-	word = (uint32*)Buffer(2, CARD_VA + 2 * B_PAGE_SIZE, &data);
+	command = (uint32*)Buffer(kCommandPages, CARD_VA, &commands);
+	word = (uint32*)Buffer(2, kData, &data);
 	for (uint32 i = 1; i <= 3; i++)
 		CHECK(Sync(R5_GPU_SYNCOBJ_CREATE, 0, 0) == B_OK);
 	r5_gpu_fence_page_map map = make<r5_gpu_fence_page_map>();
@@ -285,8 +350,8 @@ Program::Submit(uint32 ring, uint32 slot, uint64 wait, uint64 signal)
 {
 	r5_gpu_ib ib;
 	memset(&ib, 0, sizeof(ib));
-	ib.gpu_va = CARD_VA + slot * sizeof(card_command);
-	ib.dwords = sizeof(card_command) / 4;
+	ib.gpu_va = CARD_VA + slot * kCommandBytes;
+	ib.dwords = kCommandBytes / 4;
 	r5_gpu_cs_sync waits = { 1, 0, wait };
 	r5_gpu_cs_sync signals = { 1, 0, signal };
 	r5_gpu_cs cs = make<r5_gpu_cs>();
@@ -331,19 +396,18 @@ Program::Chain(bool hang)
 	CHECK(Sync(R5_GPU_SYNCOBJ_SIGNAL, 1, 1) == B_OK);
 	first = 1;
 	uint32 expected = random_below(1000);
-	*word = expected;
+	put_word(word, expected);
 	const uint32 bad = hang ? random_below(kChain) : kChain;
 	for (uint32 i = 0; i < kChain; i++) {
-		command[i].what = i == bad ? CARD_HANG : CARD_COUNT;
-		command[i].number = random_below(1000);
-		command[i].target = CARD_VA + 2 * B_PAGE_SIZE;
-		command[i].sleep = random_below(4) == 0 ? random_below(300) : 0;
-		expected = expected * 3 + command[i].number;
+		const uint32 number = random_below(1000);
+		put_command(command, i, i == bad ? CARD_HANG : CARD_COUNT, number, kData,
+			random_below(4) == 0 ? random_below(300) : 0);
+		expected = expected * 3 + number;
 	}
 	for (uint32 i = 0; i < kChain; i++) {
 		// on two rings the later one can go first
-		bool swap = i + 1 < kChain && random_below(3) == 0;
-		uint32 ring = random_below(2);
+		bool swap = kRings > 1 && i + 1 < kChain && random_below(3) == 0;
+		uint32 ring = random_below(kRings);
 		status_t status = B_OK;
 		if (swap)
 			status = Submit(1 - ring, i + 1, first + i + 1, first + i + 2);
@@ -397,7 +461,7 @@ Program::Chain(bool hang)
 		return false;
 	}
 	CHECK(!hang);
-	CHECK(*word == expected);
+	CHECK(get_word(word) == expected);
 	atomic_add(&gChains, 1);
 	if (random_below(3) == 0)
 		GiveAway(expected);
@@ -413,12 +477,9 @@ Program::GiveAway(uint32 expected)
 	uint32 handle;
 	const uint64 va = FreeAddress();
 	uint32* place = (uint32*)Buffer(1, va, &handle);
-	*place = 0;
-	command[0].what = CARD_COUNT;
-	command[0].number = expected;
-	command[0].target = va;
-	command[0].sleep = random_below(2) * 200;
-	status_t status = Submit(random_below(2), 0, 1, kChain + 10);
+	put_word(place, 0);
+	put_command(command, 0, CARD_COUNT, expected, va, random_below(2) * 200);
+	status_t status = Submit(random_below(kRings), 0, 1, kChain + 10);
 	Share share;
 	memset(&share, 0, sizeof(share));
 	if (status == B_OK) {
@@ -493,16 +554,14 @@ kill(Program* program)
 	uint32 jobs = random_below(kLastJobs + 1);
 	// Its jobs of before may still run, so with others and other words.
 	for (uint32 i = 0; i < jobs; i++) {
-		card_command& command = program->command[kChain + i];
-		command.what = CARD_COUNT;
-		command.target = CARD_VA + 2 * B_PAGE_SIZE + (1 + i) * 4;
-		command.sleep = random_below(500);
+		put_command(program->command, kChain + i, CARD_COUNT, 0,
+			kData + (1 + i) * 4, random_below(500));
 	}
 	program->Sync(R5_GPU_SYNCOBJ_RESET, 1, 0);
 	for (uint32 i = 0; i < jobs; i++) {
 		// every fifth waits for what never comes
 		uint64 wait = i % 5 == 4 ? 1000 : i;
-		status_t status = program->Submit(random_below(2), kChain + i, wait,
+		status_t status = program->Submit(random_below(kRings), kChain + i, wait,
 			i + 1);
 		CHECK(status == B_OK || status == ECANCELED);
 	}
@@ -524,7 +583,7 @@ program_main(void* _index)
 {
 	tRandom = (uint32)(addr_t)_index * 7919 + 13;
 	while (system_time() < __atomic_load_n(&gUntil, __ATOMIC_RELAXED)) {
-		tHostTeam = atomic_add(&gNextTeam, 1);
+		be_team(atomic_add(&gNextTeam, 1));
 		if (tHostTeam >= 250)
 			break;
 		Program program;
@@ -535,7 +594,7 @@ program_main(void* _index)
 		}
 		bool lost = false;
 		for (int i = random_below(10) + 1; i > 0 && !lost; i--) {
-			if (program.Chain(random_below(8) == 0))
+			if (program.Chain(random_below(8) == 0 || (LOST_BY_HANG && card_goes())))
 				continue;
 			if (card_goes())
 				lost = true;
@@ -560,7 +619,7 @@ program_main(void* _index)
 static int
 app_server_main(void*)
 {
-	tHostTeam = 9;
+	be_team(9);
 	tHostUser = 0;
 	tHostArgs = "/boot/system/servers/app_server";
 	Program self;
@@ -602,7 +661,7 @@ app_server_main(void*)
 		bo.handle = in.handle;
 		CHECK(self.Call(R5_GPU_BO_MAP, &bo, sizeof(bo)) == B_OK);
 		if (status == B_OK) {
-			uint32 found = *(uint32*)seen(bo.area, self.team);
+			uint32 found = get_word((uint32*)seen(bo.area, self.team));
 			// 0: its program ended, or was lost, before the job began
 			CHECK(found == share.expected || found == 0);
 			if (found != 0)
@@ -615,7 +674,17 @@ app_server_main(void*)
 }
 
 
-/* Programs for so long. "lose": the card goes in the middle of it. */
+/* The programs did everything at least a few times. */
+static bool
+enough()
+{
+	return atomic_get(&gChains) > 20 && atomic_get(&gHangs) > 0
+		&& atomic_get(&gShared) > 0 && atomic_get(&gKilled) > 3;
+}
+
+
+/* Programs for so long, and longer when the hangs left too little time for the
+ * rest. "lose": the card goes in the middle of it. */
 static void
 run_programs(bigtime_t time, bool lose)
 {
@@ -625,11 +694,12 @@ run_programs(bigtime_t time, bool lose)
 	memset(gShares, 0, sizeof(gShares));
 	gChains = gKilled = gHangs = gShared = gLeft = 0;
 	gLose = false;
-	gUntil = system_time() + time;
+	bigtime_t end = system_time() + time;
+	__atomic_store_n(&gUntil, lose ? end : end + 60000000, __ATOMIC_RELAXED);
 
-	R5Shell::Settings settings = { "made up", true, false, false, true, false };
+	R5Shell::Settings settings = { "made up", true, false, false, true, true };
 	r5_core_card* core = shell_card_start();
-	gCard = new Card(core, &kShellCard, settings);
+	gCard = new Card(core, CARD_OPS, settings);
 	CHECK(gCard->Init() == B_OK);
 
 	int32 threads[kPrograms + 1];
@@ -643,6 +713,11 @@ run_programs(bigtime_t time, bool lose)
 		usleep(time / 2);
 		__atomic_store_n(&gLose, true, __ATOMIC_SEQ_CST);
 		shell_card_lose();
+	} else {
+		while (system_time() < end
+			|| (system_time() < end + 60000000 && !enough()))
+			usleep(10000);
+		__atomic_store_n(&gUntil, 0, __ATOMIC_RELAXED);
 	}
 	for (int i = 0; i <= kPrograms; i++)
 		lx_haiku_wait_for_thread(threads[i]);
@@ -652,11 +727,11 @@ run_programs(bigtime_t time, bool lose)
 	int ended = shell_card_end();
 	CHECK(host_areas_left() == 0);
 	CHECK(ended == gKilled + gLeft + 1);
-	printf("shell: %d chains, %d hangs, %d buffers given away, %d programs of "
+	fprintf(stderr, "shell: %d chains, %d hangs, %d buffers given away, %d programs of "
 		"which %d ended in the middle\n", gChains, gHangs, gShared,
 		gLeft + gKilled, gKilled);
 	if (!lose)
-		CHECK(gChains > 20 && gHangs > 0 && gShared > 0 && gKilled > 3);
+		CHECK(enough());
 }
 
 
@@ -665,8 +740,8 @@ run_programs(bigtime_t time, bool lose)
 static int
 opener_main(void*)
 {
-	tHostTeam = 10;
-	for (int i = 0; i < 1500; i++) {
+	be_team(10);
+	for (int i = 0; i < kOpens; i++) {
 		File* file;
 		status_t status = gCard->Open(&file);
 		CHECK(status == B_OK || status == B_NO_MEMORY);
@@ -680,10 +755,12 @@ opener_main(void*)
 static void
 run_openers()
 {
-	R5Shell::Settings settings = { "made up", true, false, false, true, false };
-	gCard = new Card(shell_card_start(), &kShellCard, settings);
+	R5Shell::Settings settings = { "made up", true, false, false, true, true };
+	gCard = new Card(shell_card_start(), CARD_OPS, settings);
 	CHECK(gCard->Init() == B_OK);
+#ifndef SHELL_I915
 	shell_card_refuse();
+#endif
 	int32 threads[2];
 	for (int i = 0; i < 2; i++) {
 		threads[i] = lx_haiku_spawn(opener_main, "opener", 10, NULL);
@@ -695,9 +772,11 @@ run_openers()
 	gCard = NULL;
 	int ended = shell_card_end();
 	CHECK(ended > 0);
-	printf("shell: a team came and went %d times\n", ended);
+	fprintf(stderr, "shell: a team came and went %d times\n", ended);
 }
 
+
+#ifndef SHELL_I915
 
 void
 test_shell(void)
@@ -707,3 +786,5 @@ test_shell(void)
 	for (int i = 0; i < 5; i++)
 		run_programs(100000 + i * 20000, true);
 }
+
+#endif	// !SHELL_I915

@@ -79,6 +79,11 @@ struct r5_core_facts {
 	uint32_t			max_buffers;
 	uint32_t			max_file_buffers;
 	uint64_t			max_buffer_bytes;
+	/*	1: a file has a buffer at one address and all of it, and the commands of a
+		job are in one buffer. The shell refuses anything else before the core
+		hears of it. */
+	uint32_t			whole_buffers;
+	uint32_t			max_ibs;		/* in one job; 0: as many as R5 takes */
 };
 
 /*	A call may sleep, unless its line says otherwise. The shell holds the lock of

@@ -216,6 +216,9 @@ private:
 			status_t			_MapBuffer(File* file, void* buffer,
 									size_t length);
 			bool				_AddressFits(uint64 va, uint64 bytes) const;
+			bool				_MapsWhole(const File* file,
+									const Handle* handle, const r5_gpu_va& in,
+									bool replaces) const;
 			status_t			_MapAddress(File* file, const r5_gpu_va& in,
 									const char* call, bool replaces);
 			status_t			_MapEmpty(File* file, const r5_gpu_va& in,
@@ -385,7 +388,7 @@ public:
 	// The same for memory without contents
 			bool				OverlapsEmpty(uint64 va, uint64 bytes) const;
 			status_t			AddEmpty(uint64 va, uint64 bytes);
-			void				RemoveEmpty(uint64 va, uint64 bytes);
+			bool				RemoveEmpty(uint64 va, uint64 bytes);
 
 public:
 			File*				fNext;

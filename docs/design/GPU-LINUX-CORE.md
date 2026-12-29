@@ -142,7 +142,7 @@ Read in `i915/display/intel_display_device.c`: `intel_display_device_probe()` ju
 **1. The global page table (GGTT).** `intel_gart` fills it with a scratch page and gives out the aperture; the frame buffer is in there. The core manages the same table as if it were alone.
 
 - Good: on Gen 8 and later the core's `clear_range` for this table is empty (`nop_clear_range`), at the start and at a wake-up. It writes only what it hands out itself, the error-capture pages (which it wants at address 0) and one guard page at the end.
-- Rule: `intel_extreme` tells the core which range belongs to the screen. The core reserves it before it hands out anything, at the place where Linux does the same for a guest in a virtual machine (`intel_vgt_balloon()`, called before the error-capture page is chosen). Patch P3.
+- Rule: `intel_extreme` tells the core which range belongs to the screen. The core reserves it before it hands out anything, at the place where Linux does the same for a guest in a virtual machine (`intel_vgt_balloon()`, called before the error-capture page is chosen). Point P3 of section 10.
 - Simple split: **the whole CPU aperture stays R5's, the core gets the rest.** P3 sets the core's CPU-visible window to zero (`mappable_end`), so it does not map that memory a second time (`ggtt_init_hw()` asks for it). Error capture has a path for that; mapping through the aperture is refused, and R5 has no call for it.
 - This fits what `intel_gart` does in R5: on Gen 8 and later it writes scratch entries inside the aperture only (`intel_create_aperture()`), not in the core's part.
 - A GPU whose table is not larger than the aperture cannot be split this way. The shell refuses it.
@@ -152,6 +152,7 @@ Read in `i915/display/intel_display_device.c`: `intel_display_device_probe()` ju
 **3. The interrupt.** There is one interrupt with one master register for drawing and screen. Two handlers that both turn the master off and on would lose events. R5's `gen8_interrupt_handler()` already splits it: the bits of the GT go to R5's drawing side, the rest to the screen.
 
 - Rule: `intel_extreme` keeps the only handler and calls the core's `gen8_gt_irq_handler(gt, master)` for those bits. `gen11_gt_irq_handler()` is the same for Gen 11 and later, where R5's handler needs that split added.
+- **As built (29 Dec 2026):** a lock of the layer can sleep, so the core's handler cannot run inside the interrupt. `intel_extreme` turns the master off and passes on what it said; a thread of the core's side runs `gen8_gt_irq_handler()` and then says that the master may go on. The screen's interrupts wait for that thread too.
 - P5: the core does not install a handler, and `intel_irq_reset()` and `intel_irq_postinstall()` are left out as a whole. They also write the master register, the PCU bank and, from Gen 11, the `GU_MISC` bank, which `intel_extreme` uses. In their place stand the GT's own reset and start (`gen8_gt_irq_reset()`, `gen11_gt_irq_reset()` and their `_postinstall()`), for every caller: `intel_irq_install()`, `_uninstall()`, `_suspend()` and `_resume()`. Those four still set `irqs_enabled`, which the rest of the core asks for, and leave out `request_irq()` and `free_irq()`.
 - Chips from graphics version 12.10 on have another master register (`DG1_MSTR_TILE_INTR`). `intel_extreme` knows none of them, so they are outside this split.
 
@@ -269,7 +270,7 @@ The shell does not go under `r5_gpu_core.cpp`. That core keeps the buffers, page
 - **So `CS_SUBMIT` gets an optional list of buffers,** which the library fills on Intel. It holds R5's own handles and says nothing about Linux. A driver that does not need it ignores it. The two fields come into `r5_gpu_cs` itself, zero buffers meaning "no list", with every caller and `docs/GPU-ARCHITECTURE.md` in the same pull request, as `AGENTS.md` says for the time before the first release candidate. The kernel takes only the exact size of a call (`gpu_copy_in()`), so kernel and library change together. A buffer that a program leaves out can only make that program's own job fail. The measurement of section 9 is done with and without it.
 - `VA_PRT` (memory without contents) is refused.
 
-**2. Nested pointers.** The core reads parts of a job from the program's memory (`copy_from_user()` in `i915_gem_execbuffer.c` and `amdgpu_cs.c`). The shell has already copied and checked them and has them in kernel memory. A general switch "accept kernel addresses now" is unsafe and is not made. Instead the patches add an entry behind the copy. `i915_gem_do_execbuffer()` already takes the list of buffers from kernel memory, with room behind it for its own notes. Its fences it finds by handle, in Linux's sync objects or a file, and it gives none back. P6 lets it take the fences themselves and return the fence of the job, and `amdgpu_cs.c` needs the same for its chunks (P7).
+**2. Nested pointers.** The core reads parts of a job from the program's memory (`copy_from_user()` in `i915_gem_execbuffer.c` and `amdgpu_cs.c`). The shell has already copied and checked them and has them in kernel memory. A general switch "accept kernel addresses now" is unsafe and is not made. Instead the patches add an entry behind the copy. `i915_gem_do_execbuffer()` already takes the list of buffers from kernel memory, with room behind it for its own notes. Its fences it finds by handle, in Linux's sync objects or a file, and it gives none back. P6 gives it the fences themselves and returns the fence of the job, and `amdgpu_cs.c` needs the same for its chunks (P7).
 
 **3. Job numbers.** R5 gives every job of the device a number, and app_server waits for numbers of other programs. Linux gives a fence per job. The shell counts, keeps number and fence together, and drops the pair when the fence is done. A program may wait only for a number that was handed out. `retired` in the fence page is the highest number of that file with nothing older still running, as `r5_gpu.h` says.
 
@@ -345,17 +346,19 @@ The proof runs the same programs with both drivers on the same computer, three t
 
 ## 10. Patches found so far
 
+**P1 to P6 need no change in Linux's files** (29 Dec 2026). R5's own files do them, in `distro/graphics/linux-layer/`: they include the file of Linux as it is and give one function another name, or answer instead of a file that is not built. So a new version of Linux has nothing to patch there. Of P2, three places are in screen files that are not built, and the call for the aperture gets its answer in `r5_i915_config.h`. P7 is for `amdgpu` and not made yet.
+
 | # | Core | What | Why |
 |---|---|---|---|
 | P1 | `i915` | The screen code is not built; a file of R5's own answers "no screen" (L1, `gpu-linux-core/README.md`). Before L1 this was: take the `no_display` road | The screen is `intel_extreme`'s |
 | P2 | `i915` | No OpRegion, no `SOUTH_CHICKEN1` at sleep, no `aperture_remove_conflicting_pci_devices()`, no entry in the VGA list (`intel_vga_register()`) | These do not ask for a display |
-| P3 | `i915` | Reserve the screen's range in the GGTT; no CPU-visible window for the core | Two users of one table |
+| P3 | `i915` | Reserve the screen's range in the GGTT; no CPU-visible window for the core. Done in `i915/r5_i915_place.c` | Two users of one table |
 | P4 | `i915` | No stolen memory | It holds the first picture |
-| P5 | `i915` | No own interrupt handler; only the GT's part of reset and start, also at stop, sleep and wake-up | One interrupt, one owner |
-| P6 | `i915` | An entry for a job with its list in kernel memory, which takes fences and returns one | No user pointers from the shell |
+| P5 | `i915` | No own interrupt handler; only the GT's part of reset and start, also at stop, sleep and wake-up. Done in `i915/r5_i915_irq.c` | One interrupt, one owner |
+| P6 | `i915` | An entry for a job with its list in kernel memory, which takes fences and returns one. Done in `i915/r5_i915_execbuffer.c` | No user pointers from the shell |
 | P7 | `amdgpu` | The same for its chunks | The same |
 
-Patches P1 to P5 all say one thing: "you are not alone on this card". Linux has that idea for guests in a virtual machine, so most of the places exist.
+Points P1 to P5 all say one thing: "you are not alone on this card". Linux has that idea for guests in a virtual machine, so most of the places exist.
 
 ## 11. The other way: a small driver of R5's own per family
 
@@ -527,7 +530,7 @@ The pin follows one Linux series with long support: 7.3 (section 17). As a measu
 |---|---|
 | See a new version of the series, fetch it, check the signed tag and the commit | Yes |
 | Licence check: a GPL file, or a file without a licence text, stops the update | Yes. Somebody looks at a doubtful file |
-| Put P1 to P7 on it | Yes, while they apply. When one does not, it stops there and the patch is made again by hand, or in an AI session |
+| Put the patches on it, if there are any (section 10) | Yes, while they apply. When one does not, it stops there and the patch is made again by hand, or in an AI session |
 | Build, the check for unknown symbols, the host tests and the boundary tests of section 3 | Yes |
 | Open a pull request with the list of changes for the cards R5 supports | Yes, as a draft |
 | **Start both test computers, with the tests of L4** | **No.** Somebody has to do that |
