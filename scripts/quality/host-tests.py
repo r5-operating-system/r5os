@@ -162,6 +162,16 @@ HOST_TESTS = [
         "haiku/headers/os/add-ons/graphics",
         "haiku/headers/os/interface",
         "haiku/headers/os/drivers"]),
+    ("scripts/test-intel-icelake-pll.cpp", [
+        "scripts/intel-host",
+        "distro/graphics/headers/private/graphics/intel_extreme",
+        "haiku/headers/private/graphics/intel_extreme",
+        "haiku/headers/private/graphics/common",
+        "haiku/headers/private/graphics",
+        "haiku/headers/private/shared",
+        "haiku/headers/os/add-ons/graphics",
+        "haiku/headers/os/interface",
+        "haiku/headers/os/drivers"]),
     ("scripts/test-intel-share.cpp", [
         "scripts/intel-host",
         "distro/graphics/src/add-ons/kernel/drivers/graphics/intel_extreme",
