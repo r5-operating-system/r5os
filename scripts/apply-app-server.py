@@ -70,6 +70,8 @@ def main() -> int:
     copy("ServerBitmap.cpp", app / "ServerBitmap.cpp")
     copy("ServerFont.h", app / "ServerFont.h")
     copy("font/FontCache.cpp", app / "font" / "FontCache.cpp")
+    copy("font/FontCache.h", app / "font" / "FontCache.h")
+    copy("font/FontCacheEntry.h", app / "font" / "FontCacheEntry.h")
     copy("font/FontCacheEntry.cpp", app / "font" / "FontCacheEntry.cpp")
     copy("font/FontStyle.h", app / "font" / "FontStyle.h")
     copy("font/FontStyle.cpp", app / "font" / "FontStyle.cpp")
