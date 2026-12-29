@@ -503,6 +503,13 @@ r5_screens_memory_size()
 }
 
 
+uint32
+r5_screens_modes(const core_output& output, r5_display_mode* modes, uint32 max)
+{
+	return r5_display_edid_modes(output.edid, output.edidSize, modes, max);
+}
+
+
 bool
 r5_display_core_runs()
 {

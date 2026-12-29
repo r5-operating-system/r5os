@@ -82,6 +82,15 @@ struct r5_core_facts {
 	uint32_t			max_ibs;		/* in one job; 0: as many as R5 takes */
 };
 
+/* a picture for a screen, 32 bits for a pixel: B_RGB32 */
+struct r5_core_picture {
+	uint32_t			width;
+	uint32_t			height;
+	uint32_t			bytes_per_row;
+	uint32_t			number;		/* the screens know it by this one */
+	uint64_t			bytes;
+};
+
 /*	A call may sleep, unless its line says otherwise. The shell holds the lock of
 	the card, unless its line says otherwise, so none may wait for a job. An entry
 	that says "or NULL" may be missing. */
@@ -154,6 +163,13 @@ struct r5_core_ops {
 	/*	May add the firmware's own figure to an engine. */
 	void	(*read_activity)(struct r5_core_card* card,
 				r5_gpu_activity* activity);
+
+	/*	A buffer that a screen can show, for app_server. With "own" it is the one
+		app_server already has from the screens, and the core fills in the size.
+		Without, it is a new one of the size in "picture", with zeros. Without the
+		lock. Or NULL: the core has no screens. */
+	int		(*scanout)(struct r5_core_file* file, int own,
+				struct r5_core_picture* picture, struct r5_core_bo** _bo);
 };
 
 

@@ -90,9 +90,14 @@ extern bool sRetraceStats;
 
 void output_note_connector(const r5_display_connector_info& connector);
 void output_take_edid(core_output& output, const r5_display_connector_info& info);
+void output_display_mode(const r5_display_mode& m, display_mode* mode);
 status_t outputs_poll_thread(void*);
 status_t retrace_thread(void*);
 
+/* Of a picture in this mode. */
+uint32 r5_screens_row_bytes(const r5_display_mode& mode);
+/* For an accelerant that can change the mode of the main screen. */
+status_t r5_screens_set_main(const r5_display_output& main);
 /* Whether the main screen is shown. */
 bool r5_screens_run();
 /* The hooks of r5_display_outputs.h, the retrace semaphore, the pointer, and
@@ -111,6 +116,10 @@ void output_marker(bool running);
  * given back. */
 status_t r5_screens_memory(uint64 bytes, uint64 alignment, uint64* _offset,
 	uint8** _cpu);
+/* What the screen on an output can do, the best first. The engine takes these.
+ * Returns how many, at most max. */
+uint32 r5_screens_modes(const core_output& output, r5_display_mode* modes,
+	uint32 max);
 /* A picture for a flip ends before this offset. */
 uint64 r5_screens_memory_size();
 

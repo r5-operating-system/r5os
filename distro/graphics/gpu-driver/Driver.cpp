@@ -63,6 +63,7 @@ static bool sScreen;
 // the screens for this start only, on a test stick
 static bool sScreenOnce;
 static bool sDraws;
+static bool sPointer;
 static const char* sScreenNode;
 // while a start with the screens has not shown a picture
 static VideoStart* sScreenStart;
@@ -148,6 +149,8 @@ read_settings(R5Shell::Settings& settings)
 		false, false);
 	sScreen = kMaker.screen != NULL && get_driver_boolean_parameter(handle,
 		"gpu_maker_screen", true, false);
+	sPointer = get_driver_boolean_parameter(handle, "hardware_cursor", true,
+		true);
 	if (handle != NULL)
 		unload_driver_settings(handle);
 }
@@ -428,7 +431,8 @@ start_card()
 			sSensors = settings.sensors;
 			start_trail_add("R5: programs can use the card\n");
 			if (sScreen)
-				sScreenNode = kMaker.screen->start(sFound, sCore);
+				sScreenNode = kMaker.screen->start(sFound, sCore,
+					sPointer);
 			return B_OK;
 		}
 		delete sCard;

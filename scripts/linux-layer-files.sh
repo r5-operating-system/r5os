@@ -193,7 +193,7 @@ linux_flags()
 				*/amdgpu/r5_amdgpu*.c)
 					echo -include r5_amdgpu_config.h -Wno-array-bounds \
 						"${SHARED_CORE[@]}";;
-				*/drm/r5_drm_core.c|*/drm/r5_drm_screen.c)
+				*/drm/r5_drm_core.c|*/drm/r5_drm_screen.c|*/drm/r5_drm_light.c)
 					echo "${SHARED_CORE[@]}";;
 				*/drm/drm_panel.c)
 					echo -DCONFIG_DRM_PANEL;;

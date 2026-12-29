@@ -106,7 +106,7 @@ for folder in private/kernel private/libroot private/shared private/system \
 		private/kernel/boot/platform/bios_ia32 private/kernel/util private; do
 	HAIKU_HEADERS+=(-I"$HAIKU/headers/$folder")
 done
-for folder in "" add-ons device drivers kernel storage support; do
+for folder in "" add-ons device drivers interface kernel storage support; do
 	HAIKU_HEADERS+=(-isystem "$HAIKU/headers/os/$folder")
 done
 HAIKU_HEADERS+=(-isystem "$HAIKU/headers/posix" -isystem "$HAIKU/headers")

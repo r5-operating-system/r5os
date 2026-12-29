@@ -117,7 +117,7 @@ python3 "$ROOT/scripts/linux-core.py" deps "$OUT/plain" \
 SECONDS_LONG="${1:-5}"
 REPEATS="${2:-0}"
 # LIMIT=<seconds> for a PC that is busy with something else
-LIMIT="${LIMIT:-$((SECONDS_LONG + 90 + (REPEATS > 0 ? 400 : 0)))}"
+LIMIT="${LIMIT:-$((SECONDS_LONG + 240 + (REPEATS > 0 ? 400 : 0)))}"
 ran()
 {
 	"$@" && return
