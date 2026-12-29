@@ -1,0 +1,108 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+#
+# The stick with AMD's own driver, planted by "plant-m10-stick.sh amd". The two
+# drivers cannot be on one card, so each has its own start of the computer.
+#   amd-next          keep the log of this start, and say which driver runs
+#   amd-next r5       R5's own driver (radeon_hd) from the next start on
+#   amd-next amd      AMD's own driver from the next start on
+# As an administrator it asks for a Yes.
+
+settings=${R5_SYSTEM_SETTINGS:-/boot/system/settings}
+kernel=${R5_KERNEL_ADDONS:-/boot/system/add-ons/kernel}
+log=${R5_SYSLOG:-/boot/system/var/log/syslog}
+file=$settings/kernel/drivers/radeon_hd
+driver=$kernel/drivers/bin/radeon_hd
+mark=$settings/kernel/drivers/radeon_hd_screen_start
+trails=${R5_GPU_TRAILS:-/boot/system/var/log/r5-gpu}
+node=${R5_GPU_NODE:-/dev/gpu/radeon_hd/0}
+keep=$HOME/m10/amd
+mkdir -p "$keep"
+
+is_off() {
+	grep -qs 'drivers/bin/radeon_hd' "$settings/packages"
+}
+
+put_setting() {
+	{
+		grep -v '^gpu_maker_core ' "$file" 2> /dev/null
+		echo "gpu_maker_core $1"
+	} > "$keep/settings"
+	if [ -w "$file" ]; then
+		cat "$keep/settings" > "$file"
+	else
+		r5-machine-file kernel/drivers/radeon_hd - < "$keep/settings"
+	fi
+	if ! cmp -s "$keep/settings" "$file"; then
+		echo "FAIL: $file is not changed. Run this again and choose Yes."
+		exit 1
+	fi
+}
+
+fail_driver() {
+	echo "FAIL: radeon_hd could not be turned $1. Run this again and choose Yes."
+	exit 1
+}
+
+case ${1:-} in
+r5)
+	put_setting false
+	if is_off; then
+		r5-machine-file --unblock "$driver"
+		is_off && fail_driver on
+	fi
+	echo "The next start is with R5's own driver. Restart now."
+	;;
+amd)
+	put_setting true
+	# left by a start that never showed a picture; with it there is no second try
+	if [ -e "$mark" ]; then
+		if [ -w "$settings/kernel/drivers" ]; then
+			rm -f "$mark"
+		else
+			r5-machine-file --remove kernel/drivers/radeon_hd_screen_start
+		fi
+	fi
+	if ! is_off; then
+		r5-machine-file --block "$driver"
+		is_off || fail_driver off
+	fi
+	echo "The next start is with AMD's own driver. Restart now."
+	;;
+'')
+	name=$keep/start-$(date +%H%M%S).txt
+	{
+		date
+		cat "$file" "$settings/packages" "$mark"
+		ls /dev/graphics /dev/gpu/radeon_hd
+		r5gpuinfo
+		grep -a 'radeon_hd\|amdgpu\|gpu layer\|\[drm\]\|framebuffer' "$log"
+	} > "$name" 2>&1
+	# the steps of the last two starts, each on the disk before it began
+	for trail in start.txt start-before.txt; do
+		[ -f "$trails/$trail" ] && cp "$trails/$trail" "$keep/$trail"
+	done
+	# the log has earlier starts too, so it does not say what runs now
+	if is_off && [ -e "$node" ]; then
+		echo "AMD's own driver runs."
+		grep -a 'radeon_hd: screen: .* on, the first' "$name" | tail -1
+	elif [ -e "$mark" ]; then
+		echo "The last start with AMD's own driver showed no picture, so it is off."
+		echo "The log of that start is kept too. The last step it began:"
+		grep -av '^$' "$trails/start.txt" 2> /dev/null | tail -1
+	elif is_off; then
+		echo "AMD's own driver does not run. The log says why:"
+		grep -a "the maker's core does not run\|Fatal error\|firmware" "$name" \
+			| tail -5
+	else
+		echo "R5's own driver runs."
+	fi
+	echo "The log is in $name."
+	;;
+*)
+	echo "usage: amd-next [r5|amd]"
+	exit 1
+	;;
+esac
+sync
