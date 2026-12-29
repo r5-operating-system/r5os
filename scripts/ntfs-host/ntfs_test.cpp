@@ -260,8 +260,10 @@ put_vnode_etc(ino_t id, bool reenter)
 	{
 		VnodeLocker locker;
 		vnode = find_vnode(id);
-		if (vnode == NULL || vnode->refs <= 0 || vnode->busy)
+		if (vnode == NULL || vnode->refs <= 0 || vnode->busy) {
 			panic("put_vnode(%ld): no reference", (long)id);
+			return;
+		}
 		if (--vnode->refs > 0 || !vnode->removed)
 			return;
 		vnode->busy = true;
