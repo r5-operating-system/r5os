@@ -115,7 +115,11 @@ FontStyle::~FontStyle()
 		fFontManager->Unlock();
 	}
 
-	FT_Done_Face(fFreeTypeFace);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 DruSatori
+	// SPDX-License-Identifier: MIT
+	FontManager::CloseFace(fFreeTypeFace);
+	// SPDX-SnippetEnd
 
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
@@ -239,7 +243,11 @@ FontStyle::UpdateFace(FT_Face face)
 	if (name != fName)
 		return B_BAD_VALUE;
 
-	FT_Done_Face(fFreeTypeFace);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 DruSatori
+	// SPDX-License-Identifier: MIT
+	FontManager::CloseFace(fFreeTypeFace);
+	// SPDX-SnippetEnd
 	fFreeTypeFace = face;
 	return B_OK;
 }

@@ -717,23 +717,43 @@ GlobalFontManager::_AddFont(font_directory& directory, BEntry& entry)
 		return status;
 
 	FT_Face face;
-	FT_Error error = FT_New_Face(gFreeTypeLibrary, path.Path(), -1, &face);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 DruSatori
+	// SPDX-License-Identifier: MIT
+	FT_Error error = OpenFace(path.Path(), -1, &face);
+	// SPDX-SnippetEnd
 	if (error != 0)
 		return B_ERROR;
 	FT_Long count = face->num_faces;
-	FT_Done_Face(face);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 DruSatori
+	// SPDX-License-Identifier: MIT
+	CloseFace(face);
+	// SPDX-SnippetEnd
 
 	for (FT_Long i = 0; i < count; i++) {
-		FT_Error error = FT_New_Face(gFreeTypeLibrary, path.Path(), -(i + 1), &face);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 DruSatori
+		// SPDX-License-Identifier: MIT
+		FT_Error error = OpenFace(path.Path(), -(i + 1), &face);
+		// SPDX-SnippetEnd
 		if (error != 0)
 			return B_ERROR;
 		uint32 variableCount = (face->style_flags & 0x7fff0000) >> 16;
-		FT_Done_Face(face);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 DruSatori
+		// SPDX-License-Identifier: MIT
+		CloseFace(face);
+		// SPDX-SnippetEnd
 
 		uint32 j = variableCount == 0 ? 0 : 1;
 		do {
 			FT_Long faceIndex = i | (j << 16);
-			error = FT_New_Face(gFreeTypeLibrary, path.Path(), faceIndex, &face);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 DruSatori
+			// SPDX-License-Identifier: MIT
+			error = OpenFace(path.Path(), faceIndex, &face);
+			// SPDX-SnippetEnd
 			if (error != 0)
 				return B_ERROR;
 
