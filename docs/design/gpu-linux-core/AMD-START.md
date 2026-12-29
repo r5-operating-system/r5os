@@ -4,7 +4,7 @@ For step L5 of `docs/design/GPU-LINUX-CORE.md`. Read on 29 Dec 2026 in Linux 7.3
 
 ## State of the build
 
-On 29 Dec 2026 `amdgpu`, without its screen code, compiled with Haiku's compiler on the layer of that day: 370 files, 4.7 MB of code, no file refused for its licence, no name missing in R5's kernel. There is no add-on for AMD yet, and nothing that connects `amdgpu` to R5's shell.
+On 29 Dec 2026 `amdgpu`, with its screen code, compiles with Haiku's compiler: 963 files, 11.6 MB of code, no file refused for its licence, no name missing in R5's kernel. There is no add-on for AMD yet, and nothing that connects `amdgpu` to R5's shell.
 
 ## Firmware
 
@@ -36,21 +36,21 @@ It is the licence of the twelve files that are in `distro/firmware/amdgpu` alrea
 
 There is no file for the power firmware (SMU): the computer's own firmware loads it, and `renoir_ppt.c` has no `load_microcode`.
 
-## Three files of the screen code without a licence text
+## Four files of the screen code without a licence text
 
-They were not opened. What follows is from the files that use them and that have a free licence. They stay out of the build.
+They were not opened, and Linux's copies are not used. On 29 Dec 2026 a script looked for the same files elsewhere and read only whether there is a licence: in AMD's `amd-staging-drm-next`, in two of ROCm's repositories, in FreeBSD's `drm-kmod` and in OpenBSD. None has one. Linux's `master` has none for three of them; `mod_power.h` could not be fetched there. AMD was not asked.
 
-| File, below `display/` | Who needs it | Without it |
-|---|---|---|
-| `modules/inc/mod_power.h` | `amdgpu_dm.c`, `amdgpu_dm_crtc.c`, `amdgpu_dm_connector.c`, `amdgpu_dm_backlight.c`, `amdgpu_dm_psr.h`, `amdgpu_dm_replay.h`, and all of `modules/power` | **`amdgpu_dm` does not compile.** A header of our own is needed, from what those callers use |
-| `dc/dce/dmub_abm_cacp.c`, `.h` | `dmub_abm.c` (`dmub_cacp_init()`, `_set_level()`, `_set_pause()`, `_set_pipe()`, `_set_event()`, `_set_backlight_level()`, `_enable_fractional_pwm()`) and `dcn31_hwseq.c` | Those two do not compile. The functions are only called for a panel with `cacp_supported`, or a mini LED one. Answers of our own that say no are enough for others |
+| File, below `drivers/gpu/drm/amd/` | What R5 has in its place |
+|---|---|
+| `display/modules/inc/mod_power.h` | **`distro/graphics/linux-layer/amdgpu/mod_power.h`, R5's own.** AMD's `modules/power` is built as it is |
+| `display/dc/dce/dmub_abm_cacp.c`, `.h` | A header of R5's own, and seven answers "not done" in `r5_amdgpu_absent.c` |
+| `include/asic_reg/dcn/dcn_4_1_0_sh_mask.h` | The same list from **umr**, AMD's own MIT tool, in `distro/third_party/umr/` |
 
-The first is the one that matters. Two ways, both without opening it:
+**The power module.** Its functions are in files with a free licence, so their form is known. The values that `mod_power_create()` reads are set by `amdgpu_dm.c`, by name. Two things are R5's choice, because no free file shows them: the bits of the events, and those of when a panel may show its own copy of the picture. AMD's files keep both in memory and compare them only with themselves; the card never gets such a number. So everything of this module is built. That it does the right thing on a panel has to be seen on one.
 
-1. **Our own header, and `modules/power` of AMD as it is.** Its functions are in files with a free licence (`power.c`, `power_abm.c`, `power_psr.c`, `power_replay.c`), so their form is known. Everything then works. Whether the callers and those files show every field and every value is not established.
-2. **Our own header, and "there is no power module".** The start must then not be told that the memory ran out (`amdgpu_dm_init_power_module()` stops there), and three things are missing on a built-in panel: its brightness (`amdgpu_dm_backlight_set_level()` only goes through this module), and the two ways to save power while the picture stands still (PSR and Replay). External screens skip the module: without a built-in panel AMD does not start it either.
+**CACP** is only used for a built-in panel that is no LCD, on DCN 3.1.4 and later except 3.1.6 (`amdgpu_dm_update_cacp_caps()`). The AMD test computer has DCN 2.1 and never comes there. Ordinary brightness goes another way. What the letters stand for is not established.
 
-Way 1 is the better one; 2 is what is left if it does not work out.
+**The registers of DCN 4.1**, for cards of 2025. `scripts/linux-core.py registers` writes the header from umr's list. For DCN 3.2.1 the same script gives exactly the 48,984 names and values of Linux's own MIT header.
 
 ## The reset
 
@@ -90,12 +90,25 @@ One, preferably MSI (`amdgpu_irq_init()` in `amdgpu_irq.c`). One ring for all me
 
 ## What R5 still has to write
 
-1. The connection of `amdgpu` to the shell, as `linux-layer/i915/r5_i915*.c` is for Intel. `amdgpu` has real address spaces, so the shell can use `va_map()` and `va_clear()`, which `i915` did not need. The tests must cover them with this core.
-2. An add-on that takes the card instead of `radeon_hd`, off unless a setting asks for it.
-3. The four firmware files, after the owner's yes.
-4. The pair for floating point in the kernel, then the screen part behind `R5Display.h`.
+1. **The connection of `amdgpu` to the shell**, as `linux-layer/i915/r5_i915*.c` is for Intel. `amdgpu` has real address spaces, so the shell can use `va_map()` and `va_clear()`, which `i915` did not need. The tests must cover them with this core.
+2. **An add-on that takes the card instead of `radeon_hd`**, off unless a setting asks for it.
+3. **The four firmware files**, after the owner's yes.
+4. **The screen behind `R5Display.h`.** The code of AMD that it needs is in the build. R5's part of it is not written: probing, choosing a mode, showing a picture, the pointer, and telling that a cable came or went.
+5. **A place for the stack.** How deep the whole screen code goes is not measured. If less than 4 KiB stays free, it gets a thread of its own (`KERNEL-FLOAT.md`).
 
-**A first start without the screen code gives nothing to look at:** `radeon_hd` cannot keep the screen beside it. It can still be a cheap test, with the picture of the firmware (`framebuffer`) and the log. Whether that is worth a start is a choice for later, and the owner's.
+`radeon_hd` cannot keep the screen beside it, so a start without point 4 gives only the picture of the firmware (`framebuffer`) and a log.
+
+## What only a start can show
+
+One start answers these, from the log and from looking:
+
+- The four firmware files are taken, and the security processor accepts them.
+- Memory at the real address of the video memory can be mapped, and what is written there comes back.
+- The first interrupt of the card reaches the layer.
+- A first job ends, then Vulkan draws.
+- The built-in panel shows a picture at its own size, and its brightness changes.
+- An external screen comes when the cable goes in, and goes when it comes out.
+- After a normal shutdown `radeon_hd` starts as before, with the setting off.
 
 ## Not established
 

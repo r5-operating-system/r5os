@@ -28,7 +28,7 @@ python3 "$ROOT/scripts/linux-core.py" headers "$LINUX_SRC" "$(list_of i915)" \
 core_tree i915
 cp "$FROM/i915_look.c" "$OUT/core/drivers/gpu/drm/i915/"
 FILES=("$LAYER"/src/*.c "$PORTED"/src/*.c "${LINUX_FILES[@]}"
-	"$LAYER"/no_screen/*.c "${CORE_FILES[@]}"
+	"$LAYER"/drm/*.c "$LAYER"/no_screen/*.c "${CORE_FILES[@]}"
 	"$OUT/core/drivers/gpu/drm/i915/i915_look.c" "$FROM/i915.c")
 
 # the names of Linux's headers, as in scripts/test-linux-layer.sh

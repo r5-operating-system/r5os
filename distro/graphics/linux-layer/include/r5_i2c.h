@@ -31,6 +31,10 @@ struct i2c_algorithm {
 	u32 (*functionality)(struct i2c_adapter* bus);
 };
 #define I2C_FUNC_I2C		0x00000001
+#define I2C_FUNC_10BIT_ADDR	0x00000002
+/* DRM says that it has them; nothing here asks */
+#define I2C_FUNC_SMBUS_BLOCK_PROC_CALL	0x00008000
+#define I2C_FUNC_SMBUS_READ_BLOCK_DATA	0x01000000
 #define I2C_FUNC_SMBUS_EMUL	0x0eff0008
 
 /* the driver's own lock for the bus, in the place of "lx_lock" */

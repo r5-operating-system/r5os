@@ -286,8 +286,6 @@ int strcmp(const char* a, const char* b);
 char* strstr(const char* text, const char* part);
 void qsort(void* base, size_t count, size_t size,
 	int (*compare)(const void*, const void*));
-#define sort(base, count, size, compare, swap) \
-	((void)(swap), qsort(base, count, size, compare))
 int snprintf(char* buffer, size_t size, const char* format, ...) __printf(3, 4);
 int vsnprintf(char* buffer, size_t size, const char* format, va_list args)
 	__printf(3, 0);
@@ -402,6 +400,7 @@ char* kasprintf(gfp_t gfp, const char* format, ...) __printf(2, 3);
 #define NSEC_PER_MSEC	1000000l
 #define NSEC_PER_USEC	1000l
 #define USEC_PER_SEC	1000000l
+#define USEC_PER_MSEC	1000l
 
 struct timespec64 {
 	time64_t tv_sec;
@@ -508,6 +507,7 @@ void mmdrop(struct mm_struct* mm);
 #include <r5_i2c.h>
 #include <r5_acpi.h>
 #include <r5_absent.h>
+#include <r5_screen.h>
 
 
 #endif	/* R5_LINUX_H */
