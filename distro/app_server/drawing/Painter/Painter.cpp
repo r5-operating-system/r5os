@@ -1042,6 +1042,31 @@ Painter::FillRect(const BRect& r) const
 		}
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// #6416: B_OP_COPY with the colour (0, 0, 0, 0) makes a bitmap
+	// transparent (WebKit's clearRect()). The path below writes alpha 255 for
+	// every colour, so under a transform or a clipping mask that became
+	// opaque black. "Clear" writes the same black with alpha 0.
+	if (fDrawingMode == B_OP_COPY) {
+		pattern p = *fPatternHandler.GetR5Pattern();
+		const rgb_color nothing = { 0, 0, 0, 0 };
+		if ((p == B_SOLID_HIGH && fPatternHandler.HighColor() == nothing)
+			|| (p == B_SOLID_LOW && fPatternHandler.LowColor() == nothing)) {
+			Painter* self = const_cast<Painter*>(this);
+			source_alpha source = fAlphaSrcMode;
+			alpha_function function = fAlphaFncMode;
+			self->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_COMPOSITE_CLEAR);
+			self->SetDrawingMode(B_OP_ALPHA);
+			BRect touched = FillRect(r);
+			self->SetDrawingMode(B_OP_COPY);
+			self->SetBlendingMode(source, function);
+			return touched;
+		}
+	}
+	// SPDX-SnippetEnd
+
 	// account for stricter interpretation of coordinates in AGG
 	// the rectangle ranges from the top-left (.0, .0)
 	// to the bottom-right (.9999, .9999) corner of pixels

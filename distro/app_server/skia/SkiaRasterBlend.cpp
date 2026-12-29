@@ -14,6 +14,8 @@
 #include <math.h>
 #include <string.h>
 
+#include "comp_op.h"
+
 #if defined(__x86_64__)
 #include <immintrin.h>
 
@@ -441,13 +443,7 @@ private:
 		return r;
 	}
 
-	static inline I4 ScaleBy(const I4& s, int32 cov)
-	{
-		return I4{ (s.r * cov + 255) / 256, (s.g * cov + 255) / 256,
-			(s.b * cov + 255) / 256, (s.a * cov + 255) / 256 };
-	}
-
-	I4 CompOp(int32 op, const I4& d, I4 s, int32 cov) const;
+	I4 CompOp(int32 op, const I4& d, const I4& s, int32 cov) const;
 
 	static inline int32 Brightness(int32 r, int32 g, int32 b)
 	{
@@ -480,117 +476,12 @@ private:
 
 
 I4
-Blender::CompOp(int32 op, const I4& d, I4 s, int32 cov) const
+Blender::CompOp(int32 op, const I4& d, const I4& s, int32 cov) const
 {
-	if (op == 0 || op == 1) {
-		// source in, source out
-		int32 da = op == 0 ? d.a : 255 - d.a;
-		I4 v{ (s.r * da + 255) / 256, (s.g * da + 255) / 256,
-			(s.b * da + 255) / 256, (s.a * da + 255) / 256 };
-		if (cov < 255) {
-			int32 k = 255 - cov;
-			return I4{ (d.r * k + 255) / 256 + (v.r * cov + 255) / 256,
-				(d.g * k + 255) / 256 + (v.g * cov + 255) / 256,
-				(d.b * k + 255) / 256 + (v.b * cov + 255) / 256,
-				(d.a * k + 255) / 256 + (v.a * cov + 255) / 256 };
-		}
-		return v;
-	}
-	if (op == 2) {
-		// source atop
-		if (cov < 255)
-			s = ScaleBy(s, cov);
-		int32 sa = 255 - s.a;
-		return I4{ (s.r * d.a + d.r * sa + 255) / 256,
-			(s.g * d.a + d.g * sa + 255) / 256,
-			(s.b * d.a + d.b * sa + 255) / 256, d.a };
-	}
-	if (op == 3) {
-		// destination over
-		if (cov < 255)
-			s = ScaleBy(s, cov);
-		int32 d1a = 255 - d.a;
-		return I4{ d.r + (s.r * d1a + 255) / 256, d.g + (s.g * d1a + 255) / 256,
-			d.b + (s.b * d1a + 255) / 256,
-			s.a + d.a - (s.a * d.a + 255) / 256 };
-	}
-	if (op == 4) {
-		// destination in
-		int32 sa = s.a;
-		if (cov < 255)
-			sa = 255 - (cov * (255 - sa) + 255) / 256;
-		return I4{ (d.r * sa + 255) / 256, (d.g * sa + 255) / 256,
-			(d.b * sa + 255) / 256, (d.a * sa + 255) / 256 };
-	}
-	if (op == 5) {
-		// destination out
-		int32 sa = s.a;
-		if (cov < 255)
-			sa = (sa * cov + 255) / 256;
-		sa = 255 - sa;
-		return I4{ (d.r * sa + 8) / 256, (d.g * sa + 8) / 256,
-			(d.b * sa + 8) / 256, (d.a * sa + 8) / 256 };
-	}
-	if (op == 6) {
-		// destination atop
-		int32 da = 255 - d.a;
-		if (cov < 255) {
-			int32 vr = (d.r * s.a + s.r * da + 255) / 256;
-			int32 vg = (d.g * s.a + s.g * da + 255) / 256;
-			int32 vb = (d.b * s.a + s.b * da + 255) / 256;
-			int32 alpha = 255 - cov;
-			return I4{ (d.r * alpha + 255) / 256 + (vr * cov + 255) / 256,
-				(d.g * alpha + 255) / 256 + (vg * cov + 255) / 256,
-				(d.b * alpha + 255) / 256 + (vb * cov + 255) / 256,
-				(d.a * alpha + 255) / 256 + (s.a * cov + 255) / 256 };
-		}
-		return I4{ (d.r * s.a + s.r * da + 255) / 256,
-			(d.g * s.a + s.g * da + 255) / 256,
-			(d.b * s.a + s.b * da + 255) / 256, s.a };
-	}
-	if (op == 8) {
-		// clear
-		if (cov < 255) {
-			int32 k = 255 - cov;
-			return I4{ (d.r * k + 255) / 256, (d.g * k + 255) / 256,
-				(d.b * k + 255) / 256, (d.a * k + 255) / 256 };
-		}
-		return I4{ 0, 0, 0, 0 };
-	}
-	if (cov < 255)
-		s = ScaleBy(s, cov);
-	if (s.a == 0)
-		return d;
-	if (op == 7) {
-		// xor
-		int32 s1a = 255 - s.a;
-		int32 d1a = 255 - d.a;
-		return I4{ (d.r * s1a + s.r * d1a + 255) / 256,
-			(d.g * s1a + s.g * d1a + 255) / 256,
-			(d.b * s1a + s.b * d1a + 255) / 256,
-			s.a + d.a - (s.a * d.a + 127) / 128 };
-	}
-	int32 alpha = s.a + d.a - (s.a * d.a + 255) / 256;
-	if (op == 9) {
-		// difference
-		int32 mr = imin(s.r * d.a, d.r * s.a);
-		int32 mg = imin(s.g * d.a, d.g * s.a);
-		int32 mb = imin(s.b * d.a, d.b * s.a);
-		return I4{ s.r + d.r - (2 * mr + 255) / 256,
-			s.g + d.g - (2 * mg + 255) / 256,
-			s.b + d.b - (2 * mb + 255) / 256, alpha };
-	}
-	// lighten (10) and darken (11)
-	int32 d1a = 255 - d.a;
-	int32 s1a = 255 - s.a;
-	int32 sdr = s.r * d.a, sdg = s.g * d.a, sdb = s.b * d.a;
-	int32 dsr = d.r * s.a, dsg = d.g * s.a, dsb = d.b * s.a;
-	int32 mr = op == 10 ? imax(sdr, dsr) : imin(sdr, dsr);
-	int32 mg = op == 10 ? imax(sdg, dsg) : imin(sdg, dsg);
-	int32 mb = op == 10 ? imax(sdb, dsb) : imin(sdb, dsb);
-	return I4{ (mr + s.r * d1a + d.r * s1a + 255) / 256,
-		(mg + s.g * d1a + d.g * s1a + 255) / 256,
-		(mb + s.b * d1a + d.b * s1a + 255) / 256, alpha };
+	const comp_op_pixel destination = { d.r, d.g, d.b, d.a };
+	const comp_op_pixel source = { s.r, s.g, s.b, s.a };
+	const comp_op_pixel r = comp_op(op, destination, source, cov);
+	return I4{ r.r, r.g, r.b, r.a };
 }
 
 
