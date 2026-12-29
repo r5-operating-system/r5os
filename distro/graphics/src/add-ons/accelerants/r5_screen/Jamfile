@@ -1,0 +1,14 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+#
+# The accelerant for a card whose driver runs the screens in the kernel, with the
+# code of the card's maker (docs/design/GPU-LINUX-CORE.md, section 6).
+SubDir HAIKU_TOP src add-ons accelerants r5_screen ;
+
+UsePrivateHeaders graphics r5display shared ;
+UsePrivateHeaders [ FDirName graphics common ] ;
+
+Addon r5_screen.accelerant :
+	accelerant.cpp
+	: be libaccelerantscommon.a libr5display.so
+;
