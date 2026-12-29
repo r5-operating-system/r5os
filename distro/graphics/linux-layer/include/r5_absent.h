@@ -86,6 +86,17 @@ single_open(struct file* file, int (*show)(struct seq_file* text, void* data),
 }
 
 
+/* what a driver writes about such a file goes nowhere */
+static inline struct inode*
+d_inode(const struct dentry* entry)
+{
+	static struct inode sNowhere;
+	struct inode* inode = &sNowhere;
+
+	return inode;
+}
+
+
 #define single_open_size(file, show, data, size) \
 	((void)(size), single_open(file, show, data))
 #define single_release	NULL
@@ -180,6 +191,78 @@ struct pmu {
 
 /* which messages for developers there are; they are chosen by a number here */
 #define DECLARE_DYNDBG_CLASSMAP(name, kind, first, ...)	struct lx_nothing
+
+/*	Interrupts that a card hands on to a driver for sound, on AMD's cards from
+	before 2017. The list is made and nobody asks for one. */
+struct irq_domain;
+typedef unsigned long irq_hw_number_t;
+struct irq_domain_ops {
+	int (*map)(struct irq_domain* list, unsigned int number,
+		irq_hw_number_t source);
+};
+struct irq_domain {
+	const struct irq_domain_ops* ops;
+	void* host_data;
+};
+#define irq_set_chip_and_handler(number, chip, handler) \
+	((void)(number), (void)(chip), (void)(handler))
+#define irq_create_mapping(list, source)	((void)(list), (void)(source), 0)
+#define generic_handle_domain_irq(list, source) \
+	((void)(list), (void)(source), -ENODEV)
+#define irq_domain_remove(list)		kfree(list)
+
+
+static inline struct irq_domain*
+irq_domain_create_linear(void* node, unsigned int count,
+	const struct irq_domain_ops* operations, void* data)
+{
+	struct irq_domain* list = kzalloc(sizeof(*list), GFP_KERNEL);
+
+	if (list != NULL)
+		*list = (struct irq_domain) { operations, data };
+	return list;
+}
+
+
+/* Wi-Fi asking a graphics card to stay away from its frequencies */
+#define MAX_NUM_OF_WBRF_RANGES	11
+#define WBRF_CHANGED		0
+struct freq_band_range {
+	u64 start;
+	u64 end;
+};
+struct wbrf_ranges_in_out {
+	u64 num_of_ranges;
+	struct freq_band_range band_list[MAX_NUM_OF_WBRF_RANGES];
+};
+#define acpi_amd_wbrf_supported_consumer(device)	((void)(device), false)
+struct mmu_interval_notifier;
+#define mmu_notifier_synchronize()	do { } while (0)
+/* the files of sysfs that are there already */
+struct kernfs_node;
+#define kernfs_find_and_get(folder, name) \
+	((void)(folder), (struct kernfs_node*)NULL)
+#define kernfs_put(file)		((void)(file))
+/* a program's addresses have no marks in them */
+#define untagged_addr(address)		(address)
+#define xen_initial_domain()		false
+#define apple_gmux_detect(device, _kind)	false
+#define pci_rebar_get_max_size(device, bar)	((void)(device), -ENOENT)
+
+#define amd_wbrf_retrieve_freq_band(device, ranges) \
+	((void)(device), (void)(ranges), -ENODEV)
+#define amd_wbrf_register_notifier(block)	((void)(block), -ENODEV)
+#define amd_wbrf_unregister_notifier(block)	((void)(block), 0)
+
+/* a card that shows the memory of a program as it changes, and memory of a card
+ * that the system uses as its own */
+struct hmm_range {
+	unsigned long* hmm_pfns;
+};
+#define hmm_pfn_to_page(frame)	pfn_to_page(frame)
+struct dev_pagemap {
+	int lx_unused;
+};
 
 /* looking for memory that nobody gave back */
 #define kmemleak_update_trace(pointer)	((void)(pointer))

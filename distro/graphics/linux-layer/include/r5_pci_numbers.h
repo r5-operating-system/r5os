@@ -36,6 +36,13 @@ typedef unsigned long kernel_ulong_t;
 #define PCI_STATUS_CAP_LIST	0x0010
 #define PCI_REVISION_ID		0x08
 #define PCI_CLASS_DEVICE	0x0a
+/* in the capabilities for MSI-X and for reports of errors */
+#define PCI_MSIX_FLAGS		0x02
+#define PCI_MSIX_FLAGS_ENABLE	0x8000
+#define PCI_ERR_UNCOR_STATUS	0x04
+#define PCI_ERR_COR_STATUS	0x10
+#define PCI_EXP_DEVCAP2_ATOMIC_COMP32	0x0080
+#define PCI_EXP_DEVCAP2_ATOMIC_COMP64	0x0100
 #define PCI_HEADER_TYPE_BRIDGE	1
 #define PCI_BASE_ADDRESS_0	0x10
 #define PCI_BASE_ADDRESS_1	0x14
@@ -121,6 +128,8 @@ typedef unsigned long kernel_ulong_t;
 #define PCI_CLASS_DISPLAY_VGA	0x0300
 #define PCI_CLASS_DISPLAY_3D	0x0302
 #define PCI_CLASS_DISPLAY_OTHER	0x0380
+#define PCI_CLASS_SERIAL_USB_XHCI	0x0c0330
+#define PCI_CLASS_ACCELERATOR_PROCESSING	0x1200
 #define PCI_VENDOR_ID_ATI	0x1002
 #define PCI_VENDOR_ID_AMD	0x1022
 #define PCI_VENDOR_ID_DELL	0x1028

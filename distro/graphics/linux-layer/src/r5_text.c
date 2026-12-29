@@ -47,6 +47,45 @@ strim(char* text)
 
 
 char*
+strnstr(const char* text, const char* part, size_t size)
+{
+	size_t length = strlen(part);
+
+	size = strnlen(text, size);
+	for (; size >= length; size--, text++) {
+		if (memcmp(text, part, length) == 0)
+			return (char*)text;
+	}
+	return NULL;
+}
+
+
+bool
+strends(const char* text, const char* end)
+{
+	size_t length = strlen(text);
+	size_t part = strlen(end);
+
+	return length >= part && memcmp(text + length - part, end, part) == 0;
+}
+
+
+bool
+sysfs_streq(const char* a, const char* b)
+{
+	while (*a != 0 && *a == *b) {
+		a++;
+		b++;
+	}
+	if (*a == '\n' && a[1] == 0)
+		a++;
+	if (*b == '\n' && b[1] == 0)
+		b++;
+	return a[0] == 0 && b[0] == 0;
+}
+
+
+char*
 kstrdup(const char* text, gfp_t flags)
 {
 	return text != NULL ? kmemdup(text, strlen(text) + 1, flags) : NULL;
@@ -133,24 +172,46 @@ kstrtoll(const char* text, unsigned int base, long long* _value)
 		return 0; \
 	}
 
+DEFINE_KSTRTO(kstrtoul, unsigned long, unsigned long long, kstrtoull)
+DEFINE_KSTRTO(kstrtol, long, long long, kstrtoll)
 DEFINE_KSTRTO(kstrtouint, unsigned int, unsigned long long, kstrtoull)
 DEFINE_KSTRTO(kstrtoint, int, long long, kstrtoll)
 DEFINE_KSTRTO(kstrtou16, u16, unsigned long long, kstrtoull)
 DEFINE_KSTRTO(kstrtou8, u8, unsigned long long, kstrtoull)
 
 
+/*	The text goes to "copy"; there is place in it for a sign, 32 digits in base 2,
+	the end of the line and the 0. */
+static int
+copy_number(char* copy, size_t room, const char __user* text, size_t size)
+{
+	size = min(size, room - 1);
+	if (copy_from_user(copy, text, size) != 0)
+		return -EFAULT;
+	copy[size] = 0;
+	return 0;
+}
+
+
 int
 kstrtoint_from_user(const char __user* text, size_t size, unsigned int base,
 	int* _value)
 {
-	/* a sign, 32 digits in base 2, the end of the line and the 0 */
 	char copy[36];
+	int error = copy_number(copy, sizeof(copy), text, size);
 
-	size = min(size, sizeof(copy) - 1);
-	if (copy_from_user(copy, text, size) != 0)
-		return -EFAULT;
-	copy[size] = 0;
-	return kstrtoint(copy, base, _value);
+	return error != 0 ? error : kstrtoint(copy, base, _value);
+}
+
+
+int
+kstrtouint_from_user(const char __user* text, size_t size, unsigned int base,
+	unsigned int* _value)
+{
+	char copy[36];
+	int error = copy_number(copy, sizeof(copy), text, size);
+
+	return error != 0 ? error : kstrtouint(copy, base, _value);
 }
 
 
@@ -210,4 +271,21 @@ hex_dump_to_buffer(const void* memory, size_t size, int row, int group,
 			at > 0 ? " " : "", group * 2, value);
 	}
 	return length;
+}
+
+
+void
+lx_print_hex_dump(const char* level, const char* prefix, int row, int group,
+	const void* memory, size_t size)
+{
+	/* two digits and a space for each of at most 32 bytes */
+	char line[32 * 3 + 1];
+	size_t step = row == 32 ? 32 : 16;
+	size_t at;
+
+	for (at = 0; at < size; at += step) {
+		hex_dump_to_buffer((const u8*)memory + at, min(step, size - at), step,
+			group, line, sizeof(line), false);
+		printk("%s%s%s\n", level, prefix, line);
+	}
 }

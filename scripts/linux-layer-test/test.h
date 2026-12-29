@@ -161,6 +161,8 @@ void test_memory(void);
 void test_scatterlist(void);
 void test_tree(void);
 void test_names(void);
+/* amd.c */
+void test_amd_names(void);
 void test_xarray(void);
 void test_xarray_readers(void);
 

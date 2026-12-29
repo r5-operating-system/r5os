@@ -80,6 +80,7 @@
 #define module_param(name, type, perm)
 #define module_param_named(name, variable, type, perm)
 #define module_param_named_unsafe(name, variable, type, perm)
+#define module_param_string(name, variable, size, perm)
 #define module_param_cb(name, operations, variable, perm)
 #define module_param_cb_unsafe(name, operations, variable, perm)
 /*	What a file does first and last. Nobody calls it by itself: R5's shell calls
@@ -102,6 +103,9 @@
 #define IS_ENABLED(option)	__r5_enabled(option)
 /* there is one add-on, so what is enabled can be reached */
 #define IS_REACHABLE(option)	IS_ENABLED(option)
+/* nothing is a module of its own */
+#define IS_BUILTIN(option)	IS_ENABLED(option)
+#define IS_MODULE(option)	0
 /* the pointer, or NULL when the option is off */
 #define PTR_IF(condition, pointer)	((condition) ? (pointer) : NULL)
 #define __r5_enabled(value)	__r5_enabled_value(__r5_shift_##value)
@@ -207,6 +211,9 @@ struct rcu_head {
 #define U8_MAX		0xff
 #define S16_MAX		0x7fff
 #define U16_MAX		0xffff
+#define USHRT_MAX	U16_MAX
+#define FALSE		0
+#define TRUE		1
 #define INT_MAX		0x7fffffff
 #define LLONG_MAX	0x7fffffffffffffffll
 #define INT_MIN		(-INT_MAX - 1)
@@ -271,6 +278,21 @@ struct rcu_head {
 	({ __auto_type x = (a); __auto_type y = (b); x op y ? x : y; })
 #define min(a, b)	__R5_PICK(a, b, <, __UNIQUE_ID(left), \
 	__UNIQUE_ID(right))
+/* of two without a sign, also when their types differ */
+#define umin(a, b)	min((u64)(a), (u64)(b))
+/* 0 stands for "no limit" */
+#define min_not_zero(a, b) ({ \
+	__typeof__(a) __a = (a); \
+	__typeof__(b) __b = (b); \
+	__a == 0 ? __b : (__b == 0 ? __a : min(__a, __b)); \
+})
+/* for a constant, so plain; the arguments are used twice */
+#define MIN(a, b)	((a) < (b) ? (a) : (b))
+#define MAX(a, b)	((a) > (b) ? (a) : (b))
+#define abs(x) ({ \
+	__typeof__(x) __abs = (x); \
+	__abs < 0 ? -__abs : __abs; \
+})
 #define max(a, b)	__R5_PICK(a, b, >, __UNIQUE_ID(left), \
 	__UNIQUE_ID(right))
 #define min_t(type, a, b)	min((type)(a), (type)(b))
@@ -284,6 +306,7 @@ struct rcu_head {
 	do { __typeof__(a) __swap = (a); (a) = (b); (b) = __swap; } while (0)
 
 #define DIV_ROUND_UP(n, d)	(((n) + (d) - 1) / (d))
+#define DIV_ROUND_DOWN_ULL(n, d)	((u64)(n) / (d))
 #define DIV_ROUND_UP_ULL(n, d)	((u64)DIV_ROUND_UP((u64)(n), (d)))
 #define __r5_is_unsigned(x)	((__typeof__(x))-1 > (__typeof__(x))1)
 /*	A half goes away from 0. A type without negative numbers has nothing to take
@@ -310,6 +333,8 @@ struct rcu_head {
 #define upper_32_bits(n)	((u32)(((u64)(n)) >> 32))
 #define div_u64(n, d)		((u64)(n) / (u32)(d))
 #define div64_u64(n, d)		((u64)(n) / (u64)(d))
+#define div64_s64(n, d)		((s64)(n) / (s64)(d))
+#define div64_ul(n, d)		div64_u64(n, d)
 #define mul_u32_u32(a, b)	((u64)(u32)(a) * (u32)(b))
 /* n becomes the answer, and the rest is the value */
 #define do_div(n, d) ({ \
@@ -397,6 +422,9 @@ mul_u64_u32_div(u64 a, u32 b, u32 divisor)
 	range_end_overflows((type)(start), (type)(size), (type)(end))
 
 
+#define SZ_1		0x1
+#define SZ_4		0x4
+#define SZ_256		0x100
 #define SZ_1K		0x400
 #define SZ_2K		0x800
 #define SZ_4K		0x1000
@@ -413,8 +441,10 @@ mul_u64_u32_div(u64 a, u32 b, u32 divisor)
 #define SZ_8M		0x800000
 #define SZ_16M		0x1000000
 #define SZ_256M		0x10000000
+#define SZ_512M		0x20000000
 #define SZ_1G		0x40000000
 #define SZ_4G		0x100000000ull
+#define SZ_8G		0x200000000ull
 
 
 /* a size that no allocation can satisfy, instead of one that wrapped */
@@ -472,6 +502,15 @@ static __always_inline bool
 test_bit(long bit, const volatile unsigned long* words)
 {
 	return (READ_ONCE(words[BIT_WORD(bit)]) & BIT_MASK(bit)) != 0;
+}
+
+
+/* what the other processor wrote before it set the bit is visible after this */
+static inline bool
+test_bit_acquire(long bit, const volatile unsigned long* words)
+{
+	return (__atomic_load_n(&words[bit / 64], __ATOMIC_ACQUIRE) >> (bit % 64)
+		& 1) != 0;
 }
 
 
@@ -544,6 +583,7 @@ hash_ptr(const void* pointer, unsigned int bits)
 /* Linux's numbers; the shell turns them into Haiku's */
 #define EPERM		1
 #define ENOENT		2
+#define ESRCH		3
 #define EINTR		4
 #define EIO		5
 #define ENXIO		6
@@ -567,6 +607,7 @@ hash_ptr(const void* pointer, unsigned int bits)
 #define ERANGE		34
 #define EDEADLK		35
 #define ENOSYS		38
+#define ELOOP		40
 #define EBADSLT		57
 #define ENODATA		61
 #define ETIME		62
@@ -577,6 +618,7 @@ hash_ptr(const void* pointer, unsigned int bits)
 #define EMULTIHOP	72
 #define EBADMSG		74
 #define EOVERFLOW	75
+#define ESTRPIPE	86
 #define EMSGSIZE	90
 #define EOPNOTSUPP	95
 #define EADDRINUSE	98
@@ -585,8 +627,10 @@ hash_ptr(const void* pointer, unsigned int bits)
 #define ETIMEDOUT	110
 #define EALREADY	114
 #define ESTALE		116
+#define EREMOTEIO	121
 #define ECANCELED	125
 #define ENOKEY		126
+#define EHWPOISON	133
 #define ERESTARTSYS	512
 #define EPROBE_DEFER	517
 #define ENOPARAM	519
@@ -652,15 +696,21 @@ void lx_warn(const char* file, int line, const char* function,
 #define pr_info(format, ...)	_printk(format, ##__VA_ARGS__)
 #define pr_warn(format, ...)	_printk(format, ##__VA_ARGS__)
 #define pr_err(format, ...)	_printk(format, ##__VA_ARGS__)
+#define pr_crit(format, ...)	_printk(format, ##__VA_ARGS__)
 #define pr_debug(format, ...) \
 	do { if (0) _printk(format, ##__VA_ARGS__); } while (0)
 
-#define pr_warn_once(format, ...) \
+#define pr_warn_once		printk_once
+#define printk_once(format, ...) \
 	do { \
 		static bool __said; \
 		if (!__atomic_exchange_n(&__said, true, __ATOMIC_RELAXED)) \
 			_printk(format, ##__VA_ARGS__); \
 	} while (0)
+
+/* the compiler forgets what it knows about the value */
+#define OPTIMIZER_HIDE_VAR(variable) \
+	__asm__("" : "=r"(variable) : "0"(variable))
 
 #define BUG()		lx_panic("BUG at %s:%d", __FILE__, __LINE__)
 #define BUG_ON(c)	do { if (unlikely(c)) BUG(); } while (0)
@@ -710,6 +760,8 @@ int strcmp(const char* a, const char* b);
 char* strstr(const char* text, const char* part);
 void qsort(void* base, size_t count, size_t size,
 	int (*compare)(const void*, const void*));
+#define sort(base, count, size, compare, swap) \
+	((void)(swap), qsort(base, count, size, compare))
 int snprintf(char* buffer, size_t size, const char* format, ...) __printf(3, 4);
 int vsnprintf(char* buffer, size_t size, const char* format, va_list args)
 	__printf(3, 0);
@@ -731,7 +783,11 @@ struct va_format {
 	va_list* va;
 };
 
-ssize_t strscpy(char* to, const char* from, size_t size);
+ssize_t lx_strscpy(char* to, const char* from, size_t size);
+/* the size may be left out when "to" is an array */
+#define __r5_strscpy(to, from, size, ...)	lx_strscpy(to, from, size)
+#define strscpy(to, from, ...) \
+	__r5_strscpy(to, from, ##__VA_ARGS__, ARRAY_SIZE(to))
 /* these two give the number of characters that fitted */
 int vscnprintf(char* buffer, size_t size, const char* format, va_list args)
 	__printf(3, 0);
@@ -910,6 +966,27 @@ list_splice(struct list_head* list, struct list_head* head)
 
 
 #define list_splice_tail(list, head)	list_splice(list, (head)->prev)
+/* makes it the first; the head goes in front of it */
+#define list_rotate_to_front(entry, head)	list_move_tail(head, entry)
+
+
+/* to "first" goes what comes before "entry", which stays in "head" */
+static inline void
+list_cut_before(struct list_head* first, struct list_head* head,
+	struct list_head* entry)
+{
+	INIT_LIST_HEAD(first);
+	if (head->next == entry)
+		return;
+	first->next = head->next;
+	first->next->prev = first;
+	first->prev = entry->prev;
+	first->prev->next = first;
+	head->next = entry;
+	entry->prev = head;
+}
+
+
 #define list_splice_tail_init(list, head)	list_splice_init(list, (head)->prev)
 
 
@@ -937,6 +1014,9 @@ list_bulk_move_tail(struct list_head* head, struct list_head* first,
 	for (at = (head)->next; at != (head); at = at->next)
 #define list_for_each_prev(at, head) \
 	for (at = (head)->prev; at != (head); at = at->prev)
+#define list_for_each_prev_safe(at, before, head) \
+	for (at = (head)->prev, before = at->prev; at != (head); \
+		at = before, before = at->prev)
 #define list_for_each_safe(at, after, head) \
 	for (at = (head)->next, after = at->next; at != (head); \
 		at = after, after = at->next)
@@ -993,9 +1073,17 @@ void list_sort(void* data, struct list_head* head,
 		&at->member != (head); \
 		at = before, before = list_prev_entry(before, member))
 /* after "at", or from it on */
+/* the difference in that type, also when it went past the highest number */
+#define wrapping_sub(type, a, b)	((type)((type)(a) - (type)(b)))
 #define list_for_each_entry_continue(at, head, member) \
 	for (at = list_next_entry(at, member); &at->member != (head); \
 		at = list_next_entry(at, member))
+#define list_for_each_entry_continue_reverse(at, head, member) \
+	for (at = list_prev_entry(at, member); &at->member != (head); \
+		at = list_prev_entry(at, member))
+#define list_for_each_entry_safe_from(at, after, head, member) \
+	for (after = list_next_entry(at, member); &at->member != (head); \
+		at = after, after = list_next_entry(after, member))
 #define list_for_each_entry_from(at, head, member) \
 	for (; &at->member != (head); at = list_next_entry(at, member))
 #define list_for_each_entry_from_reverse(at, head, member) \
@@ -1076,6 +1164,11 @@ struct llist_node {
 
 
 /* #pragma mark - the layer */
+
+#define HZ_PER_KHZ		1000ul
+#define HZ_PER_MHZ		1000000ul
+#define MILLIWATT_PER_WATT	1000l
+#define MILLIDEGREE_PER_DEGREE	1000
 
 #define NSEC_PER_SEC	1000000000l
 #define NSEC_PER_MSEC	1000000l
@@ -1182,6 +1275,10 @@ void mmdrop(struct mm_struct* mm);
 #include <r5_file.h>
 #include <r5_mmap.h>
 #include <r5_machine.h>
+#include <r5_trace.h>
+#include <r5_fifo.h>
+#include <r5_i2c.h>
+#include <r5_acpi.h>
 #include <r5_absent.h>
 
 

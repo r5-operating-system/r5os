@@ -305,6 +305,11 @@ lx_pci_get_bus(int number)
 		entry->bus.parent = bridge->bus;
 		entry->bus.primary = bridge->bus->number;
 		bridge->subordinate = &entry->bus;
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+		bridge->fw_sec_busnr = number;
+/* SPDX-SnippetEnd */
 	}
 	return &entry->bus;
 }
@@ -844,8 +849,10 @@ pci_save_state(struct pci_dev *dev)
 		dev->lx_saved = kzalloc(sizeof(struct pci_saved_state), GFP_KERNEL);
 	if (dev->lx_saved == NULL)
 		return -ENOMEM;
-	for (i = 0; i < ARRAY_SIZE(dev->lx_saved->header); i++)
+	for (i = 0; i < ARRAY_SIZE(dev->lx_saved->header); i++) {
 		pci_read_config_dword(dev, i * 4, &dev->lx_saved->header[i]);
+		dev->saved_config_space[i] = dev->lx_saved->header[i];
+	}
 	for (i = 0; i < ARRAY_SIZE(kExpressSettings); i++)
 		pcie_capability_read_word(dev, kExpressSettings[i],
 			&dev->lx_saved->express[i]);

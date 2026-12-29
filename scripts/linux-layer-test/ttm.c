@@ -13,11 +13,13 @@
 #include <drm/drm_drv.h>
 #include <drm/drm_file.h>
 #include <drm/drm_gem.h>
+#include <drm/drm_gem_ttm_helper.h>
 #include <drm/drm_ioctl.h>
 #include <drm/drm_mm.h>
 #include <drm/ttm/ttm_bo.h>
 #include <drm/ttm/ttm_device.h>
 #include <drm/ttm/ttm_placement.h>
+#include <drm/ttm/ttm_range_manager.h>
 #include <drm/ttm/ttm_resource.h>
 #include <drm/ttm/ttm_tt.h>
 
@@ -375,22 +377,9 @@ object_free(struct drm_gem_object* object)
 }
 
 
-static int
-object_mmap(struct drm_gem_object* object, struct vm_area_struct* area)
-{
-	int status = ttm_bo_mmap_obj(area,
-		container_of(object, struct ttm_buffer_object, base));
-
-	/* both DRM and TTM counted this one */
-	if (status == 0)
-		drm_gem_object_put(object);
-	return status;
-}
-
-
 static const struct drm_gem_object_funcs kObjectCalls = {
 	.free = object_free,
-	.mmap = object_mmap,
+	.mmap = drm_gem_ttm_mmap,
 };
 
 
@@ -904,6 +893,85 @@ crowd(void* unused)
 }
 
 
+/* r5_ttm_range.c: 64 pages of a kind that only amdgpu has */
+static void
+test_ranges(void)
+{
+	enum { PAGES = 64, TYPE = TTM_PL_PRIV };
+	struct ttm_place place = { .mem_type = TYPE };
+	struct ttm_placement where = { .num_placement = 1, .placement = &place };
+	struct ttm_buffer_object* object = create(BUFFER_PAGES, TTM_PL_SYSTEM,
+		ttm_cached);
+	struct ttm_resource* parts[5];
+	struct ttm_resource_manager* manager;
+	int i;
+
+	CHECK(!IS_ERR(object));
+	CHECK(ttm_range_man_fini(&sCard.ttm, TYPE) == 0);
+	CHECK(ttm_range_man_init(&sCard.ttm, TYPE, false, PAGES) == 0);
+	manager = ttm_manager_type(&sCard.ttm, TYPE);
+	CHECK(ttm_resource_manager_used(manager) && !manager->use_tt);
+	CHECK(ttm_bo_reserve(object, false, false, NULL) == 0);
+
+	for (i = 0; i < 4; i++) {
+		CHECK(ttm_resource_alloc(object, &place, &parts[i], NULL) == 0);
+		CHECK(parts[i]->start == i * BUFFER_PAGES);
+	}
+	CHECK(ttm_resource_alloc(object, &place, &parts[4], NULL) == -ENOSPC);
+	CHECK(ttm_resource_manager_usage(manager) == PAGES * PAGE_SIZE);
+
+	/* the second one is at 16 to 32 */
+	place.fpfn = 32;
+	CHECK(!ttm_resource_intersects(&sCard.ttm, parts[1], &place, PAGE_SIZE));
+	place.fpfn = 31;
+	CHECK(ttm_resource_intersects(&sCard.ttm, parts[1], &place, PAGE_SIZE));
+	place.fpfn = 0;
+	place.lpfn = 16;
+	CHECK(!ttm_resource_intersects(&sCard.ttm, parts[1], &place, PAGE_SIZE));
+	place.lpfn = 17;
+	CHECK(ttm_resource_intersects(&sCard.ttm, parts[1], &place, PAGE_SIZE));
+
+	place.fpfn = 16;
+	place.lpfn = 32;
+	CHECK(ttm_resource_compatible(parts[1], &where, false));
+	place.fpfn = 17;
+	CHECK(!ttm_resource_compatible(parts[1], &where, false));
+	place.fpfn = 16;
+	place.lpfn = 31;
+	CHECK(!ttm_resource_compatible(parts[1], &where, false));
+
+	/* in a part of it, and from the top */
+	for (i = 0; i < 4; i++)
+		ttm_resource_free(object, &parts[i]);
+	place.fpfn = 20;
+	place.lpfn = 40;
+	CHECK(ttm_resource_alloc(object, &place, &parts[0], NULL) == 0);
+	CHECK(parts[0]->start >= 20 && parts[0]->start + BUFFER_PAGES <= 40);
+	CHECK(ttm_resource_alloc(object, &place, &parts[1], NULL) == -ENOSPC);
+	place.fpfn = place.lpfn = 0;
+	place.flags = TTM_PL_FLAG_TOPDOWN;
+	CHECK(ttm_resource_alloc(object, &place, &parts[1], NULL) == 0);
+	CHECK(parts[1]->start == PAGES - BUFFER_PAGES);
+	ttm_resource_free(object, &parts[0]);
+	ttm_resource_free(object, &parts[1]);
+	CHECK(ttm_resource_manager_usage(manager) == 0);
+
+	/* the first multiple of eight in that part */
+	object->page_alignment = 8;
+	place.flags = 0;
+	place.fpfn = 3;
+	CHECK(ttm_resource_alloc(object, &place, &parts[0], NULL) == 0);
+	CHECK(parts[0]->start == 8);
+	ttm_resource_free(object, &parts[0]);
+	object->page_alignment = 0;
+
+	ttm_bo_unreserve(object);
+	put(object);
+	CHECK(ttm_range_man_fini(&sCard.ttm, TYPE) == 0);
+	CHECK(ttm_manager_type(&sCard.ttm, TYPE) == NULL);
+}
+
+
 void
 test_ttm(void)
 {
@@ -918,6 +986,7 @@ test_ttm(void)
 		test_places(ttm_uncached);
 		test_swap();
 		test_room();
+		test_ranges();
 		test_pool();
 		if (round == 1)
 			test_late();

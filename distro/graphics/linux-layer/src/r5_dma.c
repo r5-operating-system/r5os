@@ -43,6 +43,34 @@ device_iommu_mapped(struct device* device)
 }
 
 
+bool
+dma_addressing_limited(struct device* device)
+{
+	u64 mask = device->dma_mask != NULL ? *device->dma_mask : 0;
+
+	/* the IOMMU gives an address that it does reach */
+	if (device->lx_dma_mode == LX_HAIKU_DMA_TRANSLATED)
+		return false;
+	/* the memory goes around a hole below 4 GiB, so it ends further on */
+	return mask < (u64)totalram_pages() * PAGE_SIZE + SZ_4G;
+}
+
+
+struct iommu_domain*
+iommu_get_domain_for_dev(struct device* device)
+{
+	static struct iommu_domain sIdentity = { IOMMU_DOMAIN_IDENTITY };
+	static struct iommu_domain sMapped = { IOMMU_DOMAIN_DMA };
+	struct iommu_domain* domain = NULL;
+
+	if (device->lx_dma_mode == LX_HAIKU_DMA_PASS_THROUGH)
+		domain = &sIdentity;
+	else if (device->lx_dma_mode == LX_HAIKU_DMA_TRANSLATED)
+		domain = &sMapped;
+	return domain;
+}
+
+
 int
 dma_set_mask(struct device* device, u64 mask)
 {

@@ -120,6 +120,10 @@ struct pci_dev {
  * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
  * SPDX-License-Identifier: MIT */
 	struct pci_saved_state *lx_saved;
+	/* the first 64 bytes, as pci_save_state() found them last */
+	u32 saved_config_space[16];
+	/* of a bridge, as the firmware numbered it; Haiku keeps those numbers */
+	u8 fw_sec_busnr;
 	u32 lx_message[5];		/* the MSI capability while it is on */
 /* SPDX-SnippetEnd */
 };

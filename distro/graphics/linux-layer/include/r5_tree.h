@@ -91,6 +91,29 @@ rb_insert_augmented_cached(struct rb_node* node, struct rb_root_cached* root,
 }
 
 
+/* behind the ones that are not greater; the node when it is now the first */
+static inline struct rb_node*
+rb_add_cached(struct rb_node* node, struct rb_root_cached* root,
+	bool (*less)(struct rb_node*, const struct rb_node*))
+{
+	struct rb_node** place = &root->rb_root.rb_node;
+	struct rb_node* above;
+	struct rb_node* last = NULL;
+	bool wentRight = false;
+
+	for (above = *place; above != NULL; above = *place) {
+		bool before = less(node, above);
+
+		place = before ? &above->rb_left : &above->rb_right;
+		wentRight |= !before;
+		last = above;
+	}
+	rb_link_node(node, last, place);
+	rb_insert_color_cached(node, root, !wentRight);
+	return wentRight ? NULL : node;
+}
+
+
 /* gives the new first node if it was the first one that went */
 static inline struct rb_node*
 rb_erase_augmented_cached(struct rb_node* node, struct rb_root_cached* root,
@@ -265,6 +288,13 @@ struct hlist_node {
 };
 
 #define HLIST_HEAD_INIT		{ .first = NULL }
+#define hlist_move_list(from, to) \
+	do { \
+		(to)->first = (from)->first; \
+		if ((to)->first != NULL) \
+			(to)->first->pprev = &(to)->first; \
+		(from)->first = NULL; \
+	} while (0)
 #define HLIST_HEAD(name)	struct hlist_head name = HLIST_HEAD_INIT
 #define INIT_HLIST_HEAD(head)	((head)->first = NULL)
 #define hlist_empty(head)	(READ_ONCE((head)->first) == NULL)

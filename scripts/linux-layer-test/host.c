@@ -497,6 +497,7 @@ lx_haiku_cpu_info(struct lx_haiku_cpu_info* info)
 	memset(info, 0, sizeof(*info));
 	__cpuid(0, a, b, c, d);
 	info->intel = b == signature_INTEL_ebx;
+	info->amd = b == signature_AMD_ebx;
 	__cpuid(1, a, b, c, d);
 	info->family = a >> 8 & 0xf;
 	info->model = (a >> 4 & 0xf) | (a >> 12 & 0xf0);
@@ -512,6 +513,17 @@ lx_haiku_cpu_info(struct lx_haiku_cpu_info* info)
 	if (__get_cpuid_count(7, 0, &a, &b, &c, &d) && (b & bit_CLFLUSHOPT) != 0)
 		info->features |= LX_HAIKU_CPU_CLFLUSHOPT;
 	info->tsc_khz = measure_ticks();
+	info->cores = sysconf(_SC_NPROCESSORS_ONLN);
+}
+
+
+/* a made-up table, the second one with the name "R5TT" */
+const void*
+lx_haiku_acpi_table(const char* name, unsigned int number)
+{
+	static const char kTable[36] = { 'R', '5', 'T', 'T', 36 };
+
+	return strcmp(name, "R5TT") == 0 && number == 1 ? kTable : NULL;
 }
 
 

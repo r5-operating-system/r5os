@@ -23,20 +23,23 @@ PORTED="$ROOT/distro/third_party/linux-layer"
 OUT="$(mktemp -d)"
 trap 'rm -rf "$OUT"' EXIT
 
-TESTS=("$ROOT"/scripts/linux-layer-test/{test,names,promises,memory,card,files,mmap,shell_card}.c)
+TESTS=("$ROOT"/scripts/linux-layer-test/{test,names,amd,promises,memory,card,files,mmap,shell_card}.c)
 # R5's shell, between the calls of a program and the core of a driver
 SHELL_INC=(-I"$ROOT/scripts/gpu-host" -I"$ROOT/distro/graphics/gpu-shell"
 	-I"$ROOT/distro/graphics/headers/private/r5gpu")
-# these two stand on files of Linux with a free licence that are not copied here
+# these three stand on files of Linux with a free licence that are not copied here
 SHARING="$PORTED/src/dma-buf.c"
 MANAGED="$LAYER/src/r5_drm_managed.c"
+RANGES="$LAYER/src/r5_ttm_range.c"
 mkdir "$OUT/linux" "$OUT/names"
 WITH=()
 LINUX_HEADERS=()
 if [ -n "${LINUX_SRC:-}" ]; then
-	python3 "$ROOT/scripts/linux-core.py" headers "$LINUX_SRC" \
-		"$ROOT/docs/design/gpu-linux-core/i915-7.3.11.tsv" "$OUT/linux"
 	source "$ROOT/scripts/linux-layer-files.sh"
+	for driver in i915 amdgpu; do
+		python3 "$ROOT/scripts/linux-core.py" headers "$LINUX_SRC" \
+			"$(list_of "$driver")" "$OUT/linux"
+	done
 	TESTS+=("$ROOT"/scripts/linux-layer-test/{linux,drm,share,core,ttm,screen}.c
 		"$SHARING" "${LINUX_FILES[@]}" "$LAYER"/no_screen/*.c)
 	WITH=(-DR5_WITH_LINUX)
@@ -68,7 +71,7 @@ build()
 	for file in "$LAYER"/src/*.c "$PORTED"/src/*.c \
 			"${TESTS[@]}"; do
 		case "$file" in
-			"$SHARING"|"$MANAGED") [ -n "${LINUX_SRC:-}" ] || continue;;
+			"$SHARING"|"$MANAGED"|"$RANGES") [ -n "${LINUX_SRC:-}" ] || continue;;
 		esac
 		gcc "${flags[@]}" "${WITH[@]}" -Werror "${inc[@]}" -ffreestanding \
 			$([ -z "${LINUX_SRC:-}" ] || linux_flags "$file") -c "$file" \

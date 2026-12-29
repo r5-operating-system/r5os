@@ -83,14 +83,21 @@ int lx_haiku_is_root(void);
 struct lx_haiku_cpu_info {
 	unsigned int features;
 	int intel;
+	int amd;
 	unsigned int family;
 	unsigned int model;
+	/* in one package; a core with two threads counts once */
+	unsigned int cores;
 	/* bytes that one clflush covers, or 0 */
 	unsigned int flush_line;
 	/* thousands of ticks of its counter in a second */
 	unsigned int tsc_khz;
 };
 void lx_haiku_cpu_info(struct lx_haiku_cpu_info* info);
+
+/*	A table of the computer's firmware (ACPI), which stays where it is, or NULL.
+	The first with that name has the number 0. */
+const void* lx_haiku_acpi_table(const char* name, unsigned int number);
 
 /* any number; may be asked anywhere */
 unsigned long long lx_haiku_random(void);

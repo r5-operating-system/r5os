@@ -150,6 +150,8 @@ dma_fence_is_container(struct dma_fence *fence)
 /* Names of Linux 7.3 that FreeBSD does not have yet */
 #define	dma_fence_enable_signaling(fence)	dma_fence_enable_sw_signaling(fence)
 #define	dma_fence_spinlock(fence)		((fence)->lock)
+/* its numbers have 64 bits; the last bit of the flags, away from a driver's */
+#define	DMA_FENCE_FLAG_SEQNO64_BIT		63
 #define	dma_fence_lock_irqsave(fence, flags)	\
 	spin_lock_irqsave(dma_fence_spinlock(fence), flags)
 #define	dma_fence_unlock_irqrestore(fence, flags)	\
@@ -167,6 +169,21 @@ static inline const char *
 dma_fence_timeline_name(struct dma_fence *fence)
 {
 	return (fence->ops->get_timeline_name(fence));
+}
+
+static inline void
+dma_fence_init64(struct dma_fence *fence, const struct dma_fence_ops *ops,
+    spinlock_t *lock, u64 context, u64 seqno)
+{
+	dma_fence_init(fence, ops, lock, context, seqno);
+	__set_bit(DMA_FENCE_FLAG_SEQNO64_BIT, &fence->flags);
+}
+
+/* of memory that was cleared when it was made */
+static inline bool
+dma_fence_was_initialized(struct dma_fence *fence)
+{
+	return (fence != NULL && fence->ops != NULL);
 }
 /* SPDX-SnippetEnd */
 

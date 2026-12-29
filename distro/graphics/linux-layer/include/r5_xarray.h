@@ -110,6 +110,7 @@ void xa_clear_mark(struct xarray* xa, unsigned long index, xa_mark_t mark);
 	spin_unlock_irqrestore(&(xa)->xa_lock, flags)
 #define xa_store_irq		xa_store
 #define xa_erase_irq		xa_erase
+#define xa_insert_irq		xa_insert
 #define xa_alloc_irq		xa_alloc
 #define xa_alloc_cyclic_irq	xa_alloc_cyclic
 
@@ -125,6 +126,23 @@ void xa_clear_mark(struct xarray* xa, unsigned long index, xa_mark_t mark);
 	xa_for_each_range(xa, index, entry, start, ULONG_MAX)
 #define xa_for_each(xa, index, entry) \
 	xa_for_each_start(xa, index, entry, 0)
+
+
+/* a place in one; only for looking for the first number that nobody has */
+struct xa_state {
+	struct xarray* xa;
+	unsigned long xa_index;
+};
+#define XA_STATE(name, array, index) \
+	struct xa_state name = { .xa = (array), .xa_index = (index) }
+#define XA_FREE_MARK		XA_MARK_0
+#define xas_find_marked(state, max, mark) \
+	({ BUILD_BUG_ON((mark) != XA_FREE_MARK); lx_xas_find_free(state, max); })
+#define xas_retry(state, entry)	((void)(state), (void)(entry), false)
+void* lx_xas_find_free(struct xa_state* state, unsigned long max);
+/* at most "count" of what it holds, in order; how many it gave */
+unsigned int xa_extract(struct xarray* xa, void** entries, unsigned long start,
+	unsigned long max, unsigned int count, xa_mark_t filter);
 
 
 /* #pragma mark - IDR and IDA */
@@ -190,15 +208,27 @@ int radix_tree_insert(struct radix_tree_root* root, unsigned long index,
 void** lx_radix_tree_next(struct radix_tree_root* root,
 	struct radix_tree_iter* iterator);
 
+
+static inline void
+lx_radix_tree_start(struct radix_tree_iter* iterator, unsigned long start)
+{
+	iterator->next_index = start;
+}
+
+
 #define INIT_RADIX_TREE(root, gfp)	xa_init_flags(root, 0)
 #define radix_tree_empty(root)		xa_empty(root)
 #define radix_tree_lookup(root, index)	xa_load(root, index)
 #define radix_tree_delete(root, index)	__xa_erase(root, index)
+#define radix_tree_tag_set(root, index, tag)	__xa_set_mark(root, index, tag)
+#define radix_tree_tag_clear(root, index, tag)	__xa_clear_mark(root, index, tag)
+#define radix_tree_gang_lookup_tag(root, entries, start, count, tag) \
+	xa_extract(root, entries, start, ULONG_MAX, count, tag)
 #define radix_tree_deref_slot(slot)	rcu_dereference(*(slot))
 #define radix_tree_iter_delete(root, iterator, slot) \
 	((void)(slot), (void)__xa_erase(root, (iterator)->index))
 #define radix_tree_for_each_slot(slot, root, iterator, start) \
-	for ((iterator)->next_index = (start); \
+	for (lx_radix_tree_start(iterator, start); \
 		(slot = lx_radix_tree_next(root, iterator)) != NULL;)
 
 

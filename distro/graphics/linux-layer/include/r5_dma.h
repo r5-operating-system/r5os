@@ -39,6 +39,15 @@ int dma_set_mask_and_coherent(struct device* device, u64 mask);
 size_t dma_max_mapping_size(struct device* device);
 /* an IOMMU stands between this card and the memory */
 bool device_iommu_mapped(struct device* device);
+/* whether there may be memory that the device cannot reach */
+bool dma_addressing_limited(struct device* device);
+/* how: every address as it is, or only what is mapped. NULL without an IOMMU */
+#define IOMMU_DOMAIN_IDENTITY	1
+#define IOMMU_DOMAIN_DMA	2
+struct iommu_domain {
+	unsigned int type;
+};
+struct iommu_domain* iommu_get_domain_for_dev(struct device* device);
 
 dma_addr_t lx_dma_map(struct device* device, phys_addr_t physical, size_t size,
 	enum dma_data_direction direction);

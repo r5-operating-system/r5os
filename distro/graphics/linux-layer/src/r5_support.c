@@ -62,7 +62,7 @@ refcount_warn_saturate(refcount_t* count, enum refcount_saturation_type type)
 
 
 ssize_t
-strscpy(char* to, const char* from, size_t size)
+lx_strscpy(char* to, const char* from, size_t size)
 {
 	size_t length;
 
@@ -155,4 +155,58 @@ sysfs_emit_at(char* page, int at, const char* format, ...)
 	length = vscnprintf(page + at, PAGE_SIZE - at, format, args);
 	va_end(args);
 	return length;
+}
+
+
+/* #pragma mark - the calendar */
+
+
+void
+time64_to_tm(time64_t seconds, int offset, struct tm* calendar)
+{
+	static const int kDaysBefore[] = { 0, 31, 59, 90, 120, 151, 181, 212, 243,
+		273, 304, 334, 365 };
+	s64 days, year, left;
+	bool leap;
+	int month;
+
+	seconds += offset;
+	days = seconds / 86400;
+	left = seconds % 86400;
+	if (left < 0) {
+		left += 86400;
+		days--;
+	}
+	calendar->tm_hour = left / 3600;
+	calendar->tm_min = left / 60 % 60;
+	calendar->tm_sec = left % 60;
+	/* 1 January 1970 was a Thursday */
+	calendar->tm_wday = ((days + 4) % 7 + 7) % 7;
+
+	/* never too low, and one too high for about every 1,500 years */
+	#define DAYS_BEFORE_YEAR(year) \
+		(((year) - 1) * 365 + ((year) - 1) / 4 - ((year) - 1) / 100 \
+			+ ((year) - 1) / 400)
+	days += DAYS_BEFORE_YEAR(1970);
+	year = days / 365 + 1;
+	while (DAYS_BEFORE_YEAR(year) > days)
+		year--;
+	days -= DAYS_BEFORE_YEAR(year);
+	#undef DAYS_BEFORE_YEAR
+
+	leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+	calendar->tm_yday = days;
+	calendar->tm_year = year - 1900;
+	/* 29 February is its own case, and after it the year is an ordinary one */
+	if (leap && days == 59) {
+		calendar->tm_mon = 1;
+		calendar->tm_mday = 29;
+		return;
+	}
+	if (leap && days > 59)
+		days--;
+	for (month = 0; days >= kDaysBefore[month + 1]; month++)
+		;
+	calendar->tm_mon = month;
+	calendar->tm_mday = days - kDaysBefore[month] + 1;
 }

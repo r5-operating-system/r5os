@@ -22,14 +22,40 @@ struct lx_haiku_cpu_info lx_cpu_info;
 static DEFINE_MUTEX(sStopLock);
 
 
+
+/* #pragma mark - tables of the firmware */
+
+
+acpi_status
+acpi_get_table(const char* signature, u32 instance,
+	struct acpi_table_header** _table)
+{
+	const void* table = instance == 0 ? NULL
+		: lx_haiku_acpi_table(signature, instance - 1);
+
+	*_table = (struct acpi_table_header*)table;
+	return table != NULL ? AE_OK : AE_NOT_FOUND;
+}
+
+
 /* #pragma mark - what they can do */
+
+
+unsigned int
+topology_num_cores_per_package(void)
+{
+	return max(lx_cpu_info.cores, 1u);
+}
 
 
 void
 lx_machine_init(void)
 {
 	lx_haiku_cpu_info(&lx_cpu_info);
+	boot_cpu_data.x86_vendor = lx_cpu_info.intel ? X86_VENDOR_INTEL
+		: lx_cpu_info.amd ? X86_VENDOR_AMD : 0;
 	boot_cpu_data.x86 = lx_cpu_info.family;
+	boot_cpu_data.x86_model = lx_cpu_info.model;
 	if (lx_cpu_info.flush_line != 0)
 		boot_cpu_data.x86_clflush_size = lx_cpu_info.flush_line;
 }
@@ -38,10 +64,12 @@ lx_machine_init(void)
 const struct x86_cpu_id*
 x86_match_cpu(const struct x86_cpu_id* list)
 {
-	if (!lx_cpu_info.intel || lx_cpu_info.family != 6)
-		return NULL;
-	for (; list->model != 0; list++) {
-		if (list->model == lx_cpu_info.model)
+	for (; list->vendor != 0; list++) {
+		if (list->vendor == boot_cpu_data.x86_vendor
+			&& (list->family == X86_FAMILY_ANY
+				|| list->family == lx_cpu_info.family)
+			&& (list->model == X86_MODEL_ANY
+				|| list->model == lx_cpu_info.model))
 			return list;
 	}
 	return NULL;

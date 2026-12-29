@@ -27,6 +27,13 @@ R5's own files are here. What comes from others, with its own notices and style,
 | `include/r5_absent.h` | What is not there, with the answer that a driver expects then: devices inside a card with a driver of their own, Linux's logs and settings | R5, MIT |
 | `include/r5_i915_config.h` | What Linux's build would ask about `i915`, as numbers | R5, MIT |
 | `no_screen/r5_drm_no_screen.c`, `r5_i915_no_screen.c`, `i915/*.h` | "There is no screen", and empty files in the place of three GPL headers of `i915` | R5, MIT |
+| `include/r5_amdgpu_config.h`, `amdgpu/r5_amdgpu_no_screen.c`, `amdgpu/amdgpu_vkms.h` | The same two things for `amdgpu` | R5, MIT |
+| `include/drm/drm_gem_ttm_helper.h`, `drm_writeback.h` | Showing a buffer of TTM to a program; and that no picture is written back to memory | R5, MIT |
+| `src/r5_ttm_range.c` | Addresses in a row for TTM, on Linux's `drm_mm.c`. Only `amdgpu` asks for it | R5, MIT |
+| `include/r5_fifo.h`, `src/r5_fifo.c` | A row of bytes between two threads | R5, MIT |
+| `include/r5_i2c.h`, `src/r5_i2c.c` | The slow bus on a card, for a chip that measures or remembers | R5, MIT |
+| `include/r5_acpi.h` | Tables of the firmware | R5, MIT |
+| `include/r5_trace.h` | Linux's marks for a trace, as nothing | R5, MIT |
 | `include/drm/drm_lease.h`, `drm_accel.h` | Says that there are no leases of screens and no cards that only calculate | R5, MIT |
 | `include/lx/device.h`, `src/device.c` | Devices, what is given back by itself when a device goes, counted objects, who uses the card | air/OS, MIT, with repairs |
 | `include/lx/pci.h`, `src/pci.c` | Finding cards, their configuration, the bridges above them, their state over a reset | air/OS, MIT, with repairs |
@@ -96,6 +103,8 @@ A program that maps a buffer gets an ordinary area of Haiku. It is empty at firs
 - **`r5_i915_no_screen.c`** is for `i915`, which knows cards without a screen. It does the same as Linux's code then: an empty description, and `DRIVER_MODESET` off. There is no code here that can write a register. The memory that the firmware keeps for graphics is reported as empty, because R5's first picture is in it.
 - **The screen's interrupts are not answered here.** `intel_extreme` keeps the only handler of the card (design, section 5). `i915`'s own handler must not be installed next to this: a screen interrupt would come again and again. That is for step L3.
 
+- **`r5_amdgpu_no_screen.c`** is for `amdgpu`, which expects a block for the screen in its list of parts. It gets one that does nothing.
+
 ## Haiku's side
 
 The C files know nothing of Haiku. They call `lx_haiku_*()`, and only the six C++ files in the two `haiku/` folders know its kernel. A driver calls `lx_haiku_init()` first and `lx_haiku_exit()` last. Five things are not as in air/OS:
@@ -150,17 +159,21 @@ TTM copies a whole buffer object and then empties a part that another thread may
 
 `promises.c` tests what a driver counts on without a word about it: that something has really stopped, that a wait ends in time, that nothing runs twice at once. Eleven of the repairs were taken out again one by one, and the tests failed each time.
 
-`scripts/check-linux-layer-haiku.sh` compiles the layer with Haiku's compiler and headers and links it against the kernel, as an add-on. It stops at a call that the kernel does not have and at a name that both have. It also stops at a function that takes more than 1.5 KiB of the 16 KiB of stack that a thread of the kernel has. With `LINUX_SRC` it does the same with the 158 files of `i915`, each in the folder that Linux has for it, and it checks the licence of every file that the compiler read.
+`scripts/check-linux-layer-haiku.sh` compiles the layer with Haiku's compiler and headers and links it against the kernel, as an add-on. It stops at a call that the kernel does not have and at a name that both have. It also stops at a function that takes more than 1.5 KiB of the 16 KiB of stack that a thread of the kernel has. With `LINUX_SRC` it does the same with the 158 files of `i915` and the 363 of `amdgpu`, each in the folder that Linux has for it (`CORES=amdgpu` for one of the two), and it checks the licence of every file that the compiler read.
 
 With `-o <folder>` it makes two more things: a driver with the same tests, and a program that starts them. They run in R5's own kernel, on Haiku's side of the layer. The kernel has to be of this branch or later. `kernel.cpp` counts what the layer takes and gives back, `run.cpp` is the program whose memory is read, a second program that shares buffers of a card with it (each has memory, numbers for files and handles of its own), that gets a signal and that uses the buffers, and `qemu_card.c` drives the `edu` card of QEMU: registers, 200 interrupts, and copies to and from memory of all three types. `scripts/linux-layer-root.sh` says how to start it in QEMU. On 28 Dec 2026 all tests of that day passed there, once without an IOMMU and once with an AMD IOMMU that translates the card. The part for buffers in a program's memory passed there on 29 Dec 2026, in the same two ways. On that day the driver on Linux's DRM failed there without an IOMMU, and the rest passed. The test was wrong: the part that shares a buffer ran in a thread of the kernel, which has no program's memory. On a PC the stand-in for Haiku gave it that memory anyway; now it refuses, and the part runs in a program of its own. With an IOMMU R5 did not get to its desktop that time ([#5986](https://github.com/r5-operating-system/r5os/issues/5986)). All tests of before ran there in three rounds; the memory of the layer did not grow from round to round. R5's own `drm_device.h` and `r5_drm_managed.c` and Linux's own `drm_vma_manager.c` passed there on the same day. What the small names of `names.c` do, the processor's side, the driver on Linux's DRM and the one on TTM have only been tested on a PC. Two longer runs are off by default: one repeats every part on its own to find a leak, the other measures only what buffers in a program's memory leave behind. `scripts/linux-layer-root.sh` says how to choose them, and `scripts/linux-layer-memory.py` reads the numbers from the log. Intel's IOMMU and a real card have not been tried.
 
 Buffers in a program's memory lower the free memory by about 3 MiB a round. That is not the layer: it is page tables of the program. Haiku gives each new area an address of its own, a table of 4 KiB covers 2 MiB of addresses, and the kernel frees a table only when the program ends. The short run in QEMU on 29 Dec 2026 showed it with areas that the layer had nothing to do with, and all of it came back when the program was gone. The numbers are in `CHANGELOG.md`; the kernel's side is [#6393](https://github.com/r5-operating-system/r5os/issues/6393).
+
+`amd.c` tests what only `amdgpu` asks for: the row of bytes over its end and over the highest number, the bus with limits and another user, the calendar, maps of bits at every place, and the small names. `ttm.c` tests R5's addresses in a row. Of 47 faults put in on purpose the tests found 37 at once and seven after we made them stricter. Of the other three, two change nothing, and one loses a little memory when memory runs out in a rare place. These tests have only run on a PC.
 
 `shell.cpp` and `shell_card.c` test R5's shell on the layer; `distro/graphics/gpu-shell/README.md` describes them.
 
 ## Still to come
 
 The rest of step L2: `i915` as a driver that R5 can load. `check-linux-layer-haiku.sh` compiles and links it against Haiku's kernel, 158 files with 1.4 MB of code. **Nothing of `i915` has run.** Two things were found by building it with Haiku's own compiler and headers: Haiku's kernel has a `cancel_timer()` too, so `i915`'s own is called `i915_cancel_timer()` in the build; and the layer did not say that it is for x86, so files of Linux left out what only that processor needs.
+
+**`amdgpu` compiles and links too**, 370 files with 4.7 MB of code, of which 363 are Linux's own files of it. Nothing of it has run, and step L5 comes after the Intel test. What is left out and what is missing is in `docs/design/gpu-linux-core/README.md`.
 
 Known and open:
 

@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: MIT -->
 <!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors -->
-# Step L1: what the Intel core needs
+# What the cores need: step L1, and AMD
 
 28 Dec 2026, for `docs/design/GPU-LINUX-CORE.md`. Everything here is read or counted, unless it says otherwise. The lists are by name; the build in L2 decides whether they are complete. A first build by hand on 29 Dec 2026 found three files that the lists missed: `buddy.c`, `ttm_module.c` and `ttm_sys_manager.c`. Files of one module call each other without `EXPORT_SYMBOL`, and the script looked only at that. It is repaired, and the lists are written again. `gt/intel_ggtt_gmch.c` is left out since the same day: it is for cards from before 2010 and needs Linux's AGP code.
 
@@ -8,9 +8,10 @@
 |---|---|
 | `i915-7.3.11.tsv` | Every file of Linux 7.3.11 that `i915` needs without its screen code, with its licence: take it, or replace it |
 | `i915-7.3.11-screen.tsv` | The same with the screen code |
+| `amdgpu-7.3.11.tsv` | The same for `amdgpu`, without its screen code |
 | `i915-7.3.11-names.tsv` | The kernel names those files call, and whether air/OS, FreeBSD or OpenBSD has a free version. Written by a script that is not kept |
 
-`scripts/linux-core.py list` writes the first two. `tree` copies the listed files to a folder, so that a build sees no other. `check` refuses a file that is not free. `deps` does the same for every file the compiler really read, and `selftest` shows that a planted GPL file fails. A file without a licence text is refused too, because Linux's `COPYING` puts it under GPL-2.0.
+`scripts/linux-core.py list` writes the first three (`--driver amdgpu` for AMD's). `tree` copies the listed files to a folder, so that a build sees no other. `check` refuses a file that is not free. `deps` does the same for every file the compiler really read, and `selftest` shows that a planted GPL file fails. A file without a licence text is refused too, because Linux's `COPYING` puts it under GPL-2.0.
 
 ## The size
 
@@ -79,9 +80,45 @@ The 104 are smaller than they look. Some are plain C (`memcpy()`, `va_start()`) 
 
 **air/OS's layer could not be taken as it is.** Its own files are MIT, but when it is built it reads 171 headers of Linux, and 170 of those are GPL or have no licence text (measured on 28 Dec 2026 with the compiler's `-M` for five of its files, on Linux 7.3.11). R5's base reads none.
 
-**The layer is for AMD too.** By a rough count of names, `amdgpu` with its scheduler, without its screen code, calls 1,034 kernel names. 550 of them are in the Intel list.
+**The layer is for AMD too** (the section "AMD's core" below). By a rough count of names, `amdgpu` with its scheduler, without its screen code, calls 1,034 kernel names. 550 of them are in the Intel list.
 
 air/OS's column counts only files that carry their own licence text. Of its 285 layer files 241 do not; its `COPYING` puts them under MIT, except `linux/string.h`, which is GPL-2.0 and is not used.
+
+## AMD's core
+
+Built on 29 Dec 2026, before step L4, to see whether the same layer carries it. It compiles with Haiku's compiler and links against Haiku's kernel. **Nothing of it has run**, and the display choice of section 6 of the design is still open.
+
+| | Without the screen |
+|---|---|
+| Own files of `amdgpu` | 363, 393,875 lines |
+| Shared source files, taken | 31, 23,891 lines: the 25 of Intel's list, and AMD's scheduler |
+| Headers taken as they are | 1,033, most of them lists of registers |
+| **GPL source files to replace** | **7**, all of them answered for Intel already (`dma-fence-unwrap.c` is in this list and not in Intel's) |
+| Headers the layer answers for | 185 |
+
+Two more GPL files are missing from the table because the script leaves them out by name or does not see the call: `amdgpu_vkms.c`, a screen that is not real, and `ttm_range_manager.c`, which gives out addresses in a row. The second has a version of R5's own, `src/r5_ttm_range.c`, on Linux's MIT `drm_mm.c`. It is written from the MIT header and from how `amdgpu_gtt_mgr.c` does the same.
+
+**What is left out, and why.** `CUT_AMD` in `scripts/linux-core.py` has the names.
+
+| Part | Reason |
+|---|---|
+| Display Core, and the screen code of before it | Section 6 of the design. A block with the name "no_screen" takes its place, so that the core still finds one |
+| `amdkfd` | Programs that calculate through `/dev/kfd`. R5 has no such call |
+| `amdgpu_pm.c` | Only files in sysfs. The clocks themselves are in `pm/` and are built |
+| The cards from before 2015 (SI, CIK) | Off in Linux's own build too, unless one asks |
+| ACP and ISP | Sound and camera inside the chip |
+| `amdgpu_acpi.c` | Lid, brightness, wall power. See the gaps below |
+
+**`CONFIG_ACPI` is off, except in `amdgpu_bios.c`.** That file finds the card's own BIOS in a table of the firmware (VFCT), which laptops need. The layer hands out such tables through Haiku's ACPI module.
+
+**Gaps, for step L5:**
+
+- Nothing tells the core whether the computer is on wall power.
+- When the card is much too hot, the core asks Linux to turn the computer off. R5 only gets a line in the log.
+- When a program closes its file, Linux's core first waits for the work of that program in a call (`flush`) that the layer does not make. The release that follows cleans up too; whether that is enough has not been tested.
+- A card in partitions, as in servers, is refused.
+- Memory of a program that the card uses directly (`userptr`) is refused. The shell does not offer it.
+- Sleep is not built, as for Intel.
 
 ## What is left of L1
 

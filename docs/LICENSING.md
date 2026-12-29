@@ -230,6 +230,15 @@ Step L1 of `docs/design/GPU-LINUX-CORE.md`. **Nothing of it is in the repository
 8. **What a binary release must ship.** The copyright and licence texts of the files in it. No source offer.
 9. **Lawyer.** Worth asking once before such a driver is in a release, about one question: a driver whose files are all permissive, but which copies the way Linux's kernel calls look. This report is not a legal review.
 
+### Linux graphics core, AMD (GPU Driver Kit), report of 29 Dec 2026
+
+The same as for Intel, with these differences. **Nothing of it is in the repository or in an image**; it was only built to see whether it fits.
+
+1. **Source and list.** The same Linux 7.3.11; `docs/design/gpu-linux-core/amdgpu-7.3.11.tsv` has every file.
+2. **Licences.** Of the 363 files of `amdgpu` itself, 315 carry the MIT text, 42 say MIT and 6 say "GPL-2.0 OR MIT", which R5 takes under MIT. The GPL files are replaced by the same BSD-2-Clause and MIT files as for Intel. R5 wrote its own for `ttm_range_manager.c`, `drm_gem_ttm_helper.h` and the header of `amdgpu_vkms.c`, without opening Linux's.
+3. **Copyright holders.** Advanced Micro Devices, Inc. in 1,315 of the 1,427 files taken; ATI Technologies, Jerome Glisse and Raptor Engineering besides the names above.
+4. **Firmware.** Every AMD card needs AMD's firmware, under AMD's own licence. Which files, and whether R5 may ship them, is looked at before the first start (step L5).
+
 ### EasyList and EasyPrivacy (Aomi's content blocker), report of 13 Dec 2026
 
 Issue #4690: Aomi blocks ads and trackers with the EasyList and EasyPrivacy filter lists. The owner chose these two lists on 13 Dec 2026, on by default, after this check.

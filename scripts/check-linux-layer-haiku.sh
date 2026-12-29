@@ -14,7 +14,8 @@
 # function that is new in distro/kernel is not in the kernel that was built:
 # KERNEL_NEW="name ..." allows it, and says so.
 # With LINUX_SRC=<Linux's source> the sharing of buffers, Linux's own DRM core and
-# TTM are in it too, with R5's "there is no screen".
+# TTM are in it too, with R5's "there is no screen", and after that the cores of
+# i915 and amdgpu. CORES="amdgpu" builds only that one.
 set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 LAYER="$ROOT/distro/graphics/linux-layer"
@@ -40,16 +41,18 @@ C=()
 for file in "$LAYER"/src/*.c "$PORTED"/src/*.c; do
 	# these stand on files of Linux
 	case "$(basename "$file")" in
-		dma-buf.c|r5_drm_managed.c) [ -n "${LINUX_SRC:-}" ] || continue;;
+		dma-buf.c|r5_drm_managed.c|r5_ttm_range.c) [ -n "${LINUX_SRC:-}" ] || continue;;
 	esac
 	C+=("$file")
 done
 mkdir "$OUT/linux" "$OUT/names"
 LINUX_HEADERS=()
 if [ -n "${LINUX_SRC:-}" ]; then
-	python3 "$ROOT/scripts/linux-core.py" headers "$LINUX_SRC" \
-		"$ROOT/docs/design/gpu-linux-core/i915-7.3.11.tsv" "$OUT/linux"
 	source "$ROOT/scripts/linux-layer-files.sh"
+	for driver in i915 amdgpu; do
+		python3 "$ROOT/scripts/linux-core.py" headers "$LINUX_SRC" \
+			"$(list_of "$driver")" "$OUT/linux"
+	done
 	C+=("${LINUX_FILES[@]}" "$LAYER"/no_screen/*.c)
 fi
 # add_names <files>: the names of Linux's headers, as in
@@ -57,7 +60,7 @@ fi
 add_names()
 {
 	local name
-	for name in $(sed -n 's/^#include <\([^>]*\/[^>]*\)>.*/\1/p' "$@" \
+	for name in $(sed -n 's/^#[ \t]*include[ \t]*<\([^>]*\/[^>]*\)>.*/\1/p' "$@" \
 			"${LINUX_HEADERS[@]}" \
 			$(find "$LAYER/include" "$PORTED/include" "$OUT/linux" -name '*.h') \
 			| sort -u); do
@@ -181,29 +184,42 @@ echo "the layer links against Haiku's kernel: ${#jobs[@]} files," \
 	"$(size "$OUT/linux_layer" | awk 'NR == 2 { print $1 }') bytes of code"
 [ -z "${KERNEL_NEW:-}" ] || echo "not in the kernel that was built, allowed: $KERNEL_NEW"
 
-# Intel's core on top of it, with R5's files in the place of the GPL ones. Only
-# built and linked: nothing starts it yet.
-if [ -n "${LINUX_SRC:-}" ]; then
-	core_tree
+# check_core <driver>: the core of Intel's or AMD's driver on top of it, with R5's
+# files in the place of the GPL ones. Only built and linked: nothing starts it yet.
+check_core()
+{
+	local driver="$1" file object objects=()
+	core_tree "$driver"
 	add_names "${CORE_FILES[@]}" "${CORE_HEADERS[@]}"
-	mkdir "$OUT/i915"
-	jobs=()
+	mkdir "$OUT/$driver"
 	for file in "${CORE_FILES[@]}"; do
-		object="${file#"$OUT/core/drivers/gpu/drm/i915/"}"
-		compile_c "$file" "$OUT/i915/$(echo "${object%.c}" | tr / _).o" &
-		jobs+=($!)
+		object="${file#"$OUT/core/drivers/gpu/drm/"}"
+		object="$OUT/$driver/$(echo "${object%.c}" | tr / _).o"
+		objects+=("$object")
+		# amdgpu has more files than a computer can compile at once
+		while [ "$(jobs -rp | wc -l)" -ge "$(nproc)" ]; do
+			wait -n || true
+		done
+		compile_c "$file" "$object" &
 	done
-	for job in "${jobs[@]}"; do
-		wait "$job" || failed=1
+	wait
+	# the compiler leaves no object after an error
+	for object in "${objects[@]}"; do
+		[ -e "$object" ] || failed=1
 	done
 	[ "$failed" = 0 ] || exit 1
-	python3 "$ROOT/scripts/linux-core.py" deps "$OUT/i915" \
+	python3 "$ROOT/scripts/linux-core.py" deps "$OUT/$driver" \
 		--toolchain "$(dirname "$("$CC" -print-file-name=include)")" \
 		--toolchain "$OUT/names"
-	no_name_of_the_kernel "$OUT"/i915/*.o
-	link linux_i915 "$OUT"/*.o "$OUT"/shell/*.o "$OUT"/i915/*.o
-	echo "i915 links against Haiku's kernel: ${#jobs[@]} files," \
-		"$(size "$OUT/linux_i915" | awk 'NR == 2 { print $1 }') bytes of code"
+	no_name_of_the_kernel "${objects[@]}"
+	link "linux_$driver" "$OUT"/*.o "$OUT"/shell/*.o "${objects[@]}"
+	echo "$driver links against Haiku's kernel: ${#objects[@]} files," \
+		"$(size "$OUT/linux_$driver" | awk 'NR == 2 { print $1 }') bytes of code"
+}
+if [ -n "${LINUX_SRC:-}" ]; then
+	for driver in ${CORES:-i915 amdgpu}; do
+		check_core "$driver"
+	done
 fi
 [ -n "$TESTS" ] || exit 0
 
@@ -211,7 +227,7 @@ fi
 # and limits goes through it.
 FROM="$ROOT/scripts/linux-layer-test"
 mkdir -p "$OUT/test" "$TESTS"
-FILES=("$FROM"/{test,names,promises,memory,card,files,mmap,qemu_card}.c)
+FILES=("$FROM"/{test,names,amd,promises,memory,card,files,mmap,qemu_card}.c)
 FLAGS=(-DTEST_IN_KERNEL)
 if [ -n "${LINUX_SRC:-}" ]; then
 	FILES+=("$FROM"/{linux,drm,share,core,ttm,screen}.c)

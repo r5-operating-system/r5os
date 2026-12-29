@@ -7,9 +7,10 @@ For the proof in docs/design/GPU-LINUX-CORE.md. Only files under a free
 licence that is not the GPL may come into such a driver. A file without a
 licence text counts as GPL-2.0, as Linux's own COPYING says.
 
-  linux-core.py list LINUX OUT.tsv [--screen]
-                                        the files the i915 core needs, without
-                                        or with Linux's screen code
+  linux-core.py list LINUX OUT.tsv [--driver amdgpu | --screen]
+                                        the files the i915 core needs, or the
+                                        amdgpu core; for i915 also with Linux's
+                                        screen code
   linux-core.py check LINUX LIST.tsv    refuse a listed file that is not free
   linux-core.py deps DIR... [--toolchain DIR] [--haiku DIR]
                                         the same for every file the compiler
@@ -42,7 +43,7 @@ FREE = {"MIT", "X11", "ISC", "BSD-2-Clause", "BSD-3-Clause", "BSD-2-Clause-Paten
 	"0BSD", "Zlib", "CC0-1.0"}
 
 CONFIG = {"X86", "X86_64", "64BIT", "PCI", "ACPI", "DRM", "DRM_TTM", "DRM_EXEC",
-	"DRM_BUDDY", "GPU_BUDDY", "DRM_I915", "DMA_SHARED_BUFFER", "SYNC_FILE"}
+	"DRM_BUDDY", "GPU_BUDDY", "DMA_SHARED_BUFFER", "SYNC_FILE"}
 
 # Parts of i915 that R5 leaves out: the screen (intel_extreme's), guests in a
 # virtual machine, Linux's own doors (sysfs, hwmon, debugfs, 32 bit), and the
@@ -53,11 +54,21 @@ CUT_CORE = re.compile(r"i915/display/|i915/gvt/|/intel_gvt|/i915_(overlay|"
 	r"frontbuffer\.c$|/intel_uncore_trace\.c$|"
 	r"/intel_ggtt_gmch\.c$")
 
+# Parts of amdgpu that R5 leaves out: the screen, in all three generations of its
+# code; compute for programs through /dev/kfd; sound; the camera; methods of the
+# firmware; and the files in which Linux shows and sets power (amdgpu_pm.c).
+AMD = "drivers/gpu/drm/amd/"
+CUT_AMD = re.compile(r"amd/(display|amdkfd|acp)/|/dce_v\w+\.c$|"
+	r"/atombios_(crtc|dp|encoders)\.c$|"
+	r"/amdgpu_(acpi|atpx_handler|connectors|display|pm|encoders|i2c|afmt|pll|vkms|isp|trace_points|"
+	r"amdkfd_\w+|ioc32|pmu)\.c$")
+
 # Shared files that are drawn in. The rest of drivers/gpu/drm is the screen
 # half; the names wanted from it are printed, so that nothing goes unseen.
 SHARED = re.compile(r"drivers/dma-buf/dma-resv\.c$|drivers/gpu/drm/ttm/|"
 	r"drivers/gpu/(buddy|drm/drm_(drv|file|ioctl|print|cache|mm|syncobj|gem|"
-	r"prime|auth|vma_manager|buddy|exec|timeout|managed))\.c$|"
+	r"prime|auth|vma_manager|buddy|exec|suballoc|timeout|managed))\.c$|"
+	r"drivers/gpu/drm/scheduler/|"
 	r"drivers/dma-buf/(dma-buf|dma-fence\S*|sync_file)\.c$")
 
 # With the screen the display half comes along, and all shared files count.
@@ -68,7 +79,32 @@ CUT_SCREEN = re.compile(r"i915/gvt/|/intel_gvt|/i915_(vgpu|sysfs|hwmon|ioc32|"
 	r"debugfs\w*|trace_points)\.c$|/intel_(uncore|display)_trace\.c$")
 
 INCLUDE_DIRS = ("include", "include/uapi", "arch/x86/include",
-	"arch/x86/include/uapi", "drivers/gpu/drm/i915")
+	"arch/x86/include/uapi")
+
+
+class Driver:
+	def __init__(self, makefile, module, configs, cut, includes):
+		self.makefile = makefile
+		self.module = module
+		self.configs = configs
+		self.cut = cut
+		self.includes = includes
+
+
+DRIVERS = {
+	"i915": Driver("drivers/gpu/drm/i915/Makefile", "i915", {"DRM_I915"}, CUT_CORE,
+		("drivers/gpu/drm/i915",)),
+	# the folders of the -I in amdgpu's Makefile and in pm/Makefile
+	"amdgpu": Driver(AMD + "amdgpu/Makefile", "amdgpu", {"DRM_AMDGPU", "DRM_SCHED"},
+		CUT_AMD, tuple(AMD + folder for folder in ("include/asic_reg", "include",
+			"amdgpu", "pm/inc", "acp/include", "display", "display/include",
+			"display/modules/inc", "display/dc", "display/amdgpu_dm", "amdkfd",
+			"ras/ras_mgr", "pm/swsmu",
+			"pm/swsmu/inc", "pm/swsmu/inc/pmfw_if", "pm/swsmu/smu11",
+			"pm/swsmu/smu12", "pm/swsmu/smu13", "pm/swsmu/smu14", "pm/swsmu/smu15",
+			"pm/powerplay/inc", "pm/powerplay/smumgr", "pm/powerplay/hwmgr",
+			"pm/legacy-dpm", "ras/core"))),
+}
 
 
 def read(path):
@@ -146,8 +182,8 @@ class Linux:
 	def __init__(self, root):
 		self.root = root
 		self.texts = {}
-		if not self.has("drivers/gpu/drm/i915/Makefile"):
-			raise SystemExit("%s: no Linux tree with i915" % root)
+		if not self.has("drivers/gpu/drm/Makefile"):
+			raise SystemExit("%s: no Linux tree with graphics drivers" % root)
 
 	def path(self, name):
 		return os.path.join(self.root, name)
@@ -165,58 +201,100 @@ class Linux:
 		return re.sub(r'"(\\.|[^"\\\n])*"', '""', text)
 
 	def objects(self, makefile, modules=None):
+		"""The .c files of a Makefile and of those it includes. It knows what the
+		Makefiles of the graphics drivers use: variables, addprefix, addsuffix,
+		and lists that end in -y or -$(CONFIG_...)."""
 		folder = os.path.dirname(makefile)
-		values = collections.defaultdict(list)
-		on = [True]
-		text = re.sub(r"#.*", "", self.text(makefile)).replace("\\\n", " ")
-		for line in text.split("\n"):
-			word = re.match(r"\s*(ifdef|ifndef|ifeq|ifneq|else|endif)\b", line)
-			if word:
-				if word.group(1) == "endif":
-					on.pop()
-				elif word.group(1) == "else":
-					on[-1] = not on[-1]
+		values = {"src": folder}
+
+		def expand(text):
+			# from the inside out
+			while True:
+				inner = re.search(r"\$\(([^$()]*)\)", text)
+				if not inner:
+					return text
+				word, _, rest = inner.group(1).partition(" ")
+				if word in ("addprefix", "addsuffix"):
+					fix, _, names = rest.partition(",")
+					value = " ".join(fix.strip() + name if word == "addprefix"
+						else name + fix.strip() for name in names.split())
+				elif word.startswith("CONFIG_"):
+					value = "y" if word[len("CONFIG_"):] in CONFIG else ""
 				else:
-					names = re.findall(r"CONFIG_(\w+)", line)
-					value = bool(names) and names[0] in CONFIG
-					on.append(value == (word.group(1) in ("ifdef", "ifeq")))
-				continue
-			rule = re.match(r"\s*([\w-]+?)-(y|objs|\$\(CONFIG_(\w+)\))\s*[+:]?=\s*(.*)",
-				line)
-			if rule and all(on) and (not rule.group(3) or rule.group(3) in CONFIG):
-				values[rule.group(1)] += rule.group(4).split()
+					value = values.get(word, "")
+				text = text[:inner.start()] + value + text[inner.end():]
+
+		def follow(path):
+			on = [True]
+			text = re.sub(r"#.*", "", self.text(path)).replace("\\\n", " ")
+			for line in text.split("\n"):
+				word = re.match(r"\s*(ifdef|ifndef|ifeq|ifneq|else|endif)\b", line)
+				if word:
+					if word.group(1) == "endif":
+						on.pop()
+					elif word.group(1) == "else":
+						on[-1] = not on[-1]
+					else:
+						names = re.findall(r"CONFIG_(\w+)", line)
+						value = bool(names) and names[0] in CONFIG
+						# "ifneq (x,)": it has a value
+						wants = word.group(1) == "ifdef" \
+							or (word.group(1) == "ifeq") != (",)" in line)
+						on.append(value == wants)
+					continue
+				if not all(on):
+					continue
+				more = re.match(r"\s*include\s+(.*)", line)
+				if more:
+					for name in expand(more.group(1)).split():
+						name = os.path.normpath(name).replace("\\", "/")
+						if self.has(name):
+							follow(name)
+					continue
+				rule = re.match(r"\s*([\w-]+(?:\$\(CONFIG_\w+\))?)\s*([+:]?=)\s*(.*)",
+					line)
+				if rule:
+					name = expand(rule.group(1))
+					value = expand(rule.group(3))
+					if rule.group(2) == "+=":
+						value = values.get(name, "") + " " + value
+					values[name] = value
+
+		follow(makefile)
 		files = []
 
 		def add(name):
-			for item in values[name]:
-				part = re.match(r"\$\(([\w-]+)-y\)", item)
-				if part:
-					add(part.group(1))
-				elif item.endswith(".o"):
+			for ending in ("-y", "-objs"):
+				for item in values.get(name + ending, "").split():
+					if not item.endswith(".o"):
+						continue
 					stem = item[:-2]
-					if stem in values and stem != name:
+					if stem != name and (stem + "-y" in values
+							or stem + "-objs" in values):
 						add(stem)
 					else:
 						file = os.path.normpath(os.path.join(folder, stem + ".c"))
 						files.append(file.replace("\\", "/"))
 
-		for name in modules or list(values):
+		for name in modules or [name.rpartition("-")[0] for name in values
+				if name.endswith(("-y", "-objs"))]:
 			add(name)
 		return [name for name in dict.fromkeys(files) if self.has(name)]
 
 
-def list_files(root, out, screen):
+def list_files(root, out, driver, screen):
 	linux = Linux(root)
-	cut, shared = (CUT_SCREEN, re.compile("")) if screen else (CUT_CORE, SHARED)
+	cut, shared = (CUT_SCREEN, re.compile("")) if screen else (driver.cut, SHARED)
+	CONFIG.update(driver.configs)
 	if screen:
 		CONFIG.update(SCREEN_CONFIG)
-	core = [name for name in linux.objects("drivers/gpu/drm/i915/Makefile", ["i915"])
+	core = [name for name in linux.objects(driver.makefile, [driver.module])
 		if not cut.search(name)]
 	exported = {}
 	inside_module = {}
 	for makefile in ("drivers/gpu/drm/Makefile", "drivers/gpu/drm/ttm/Makefile",
-			"drivers/gpu/drm/display/Makefile", "drivers/dma-buf/Makefile",
-			"drivers/gpu/Makefile"):
+			"drivers/gpu/drm/display/Makefile", "drivers/gpu/drm/scheduler/Makefile",
+			"drivers/dma-buf/Makefile", "drivers/gpu/Makefile"):
 		if not linux.has(makefile):
 			continue
 		for name in linux.objects(makefile):
@@ -241,7 +319,8 @@ def list_files(root, out, screen):
 				linux.text(name), re.M):
 			if "selftest" in include and not include.endswith("i915_selftest.h"):
 				continue
-			for folder in (os.path.dirname(name),) + INCLUDE_DIRS:
+			for folder in (os.path.dirname(name),) + INCLUDE_DIRS \
+					+ driver.includes:
 				found = os.path.normpath(folder + "/" + include).replace("\\", "/")
 				if linux.has(found):
 					if found not in files:
@@ -426,8 +505,9 @@ def main():
 		command.add_argument("linux")
 		command.add_argument("tsv")
 		if name == "list":
+			command.add_argument("--driver", choices=sorted(DRIVERS), default="i915")
 			command.add_argument("--screen", action="store_true",
-				help="with Linux's own screen code")
+				help="with Linux's own screen code; only for i915")
 	for name in ("headers", "tree"):
 		command = commands.add_parser(name)
 		command.add_argument("linux")
@@ -439,10 +519,14 @@ def main():
 		help="the compiler's own headers, not looked at")
 	command.add_argument("--haiku", action="append", default=[],
 		help="Haiku's headers: a file without a licence text passes")
+	command = commands.add_parser("includes")
+	command.add_argument("driver", choices=sorted(DRIVERS))
 	commands.add_parser("selftest")
 	args = parser.parse_args()
 	if args.command == "list":
-		return list_files(args.linux, args.tsv, args.screen)
+		if args.screen and args.driver != "i915":
+			parser.error("--screen is only for i915")
+		return list_files(args.linux, args.tsv, DRIVERS[args.driver], args.screen)
 	if args.command == "check":
 		return check_list(args.linux, args.tsv)
 	if args.command == "headers":
@@ -450,6 +534,9 @@ def main():
 		return copy_files(args.linux, args.tsv, args.out, "include/")
 	if args.command == "tree":
 		return copy_files(args.linux, args.tsv, args.out, "")
+	if args.command == "includes":
+		print("\n".join(DRIVERS[args.driver].includes))
+		return 0
 	if args.command == "deps":
 		return check_deps(args.folders, args.toolchain, args.haiku)
 	return selftest()

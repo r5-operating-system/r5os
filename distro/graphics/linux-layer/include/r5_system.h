@@ -94,6 +94,12 @@ int ratelimit_state_get_miss(struct ratelimit_state* state);
 		if (__ratelimit(&__state)) \
 			_printk(format, ##__VA_ARGS__); \
 	} while (0)
+/* whether this line may go ahead */
+#define printk_ratelimit() ({ \
+	static DEFINE_RATELIMIT_STATE(__state, DEFAULT_RATELIMIT_INTERVAL, \
+		DEFAULT_RATELIMIT_BURST); \
+	__ratelimit(&__state); \
+})
 #define pr_err_ratelimited	printk_ratelimited
 #define pr_warn_ratelimited	printk_ratelimited
 #define pr_info_ratelimited	printk_ratelimited
@@ -143,6 +149,15 @@ int atomic_notifier_call_chain(struct atomic_notifier_head* chain,
 #define UUID_STRING_LEN		36
 /* whether the text begins with one: 8-4-4-4-12 hexadecimal digits */
 bool uuid_is_valid(const char* text);
+/* the three first numbers have their lowest byte first, as in the UEFI
+ * specification */
+typedef struct {
+	u8 b[16];
+} guid_t;
+#define GUID_INIT(a, b0, c, d0, d1, d2, d3, d4, d5, d6, d7) \
+	((guid_t) {{ (a) & 0xff, (a) >> 8 & 0xff, (a) >> 16 & 0xff, \
+		(a) >> 24 & 0xff, (b0) & 0xff, (b0) >> 8 & 0xff, (c) & 0xff, \
+		(c) >> 8 & 0xff, (d0), (d1), (d2), (d3), (d4), (d5), (d6), (d7) }})
 /* the folder of a device where Linux shows what it does with power */
 extern const char power_group_name[];
 
@@ -160,6 +175,10 @@ extern const char power_group_name[];
 	Nothing of Linux is visible in R5, so there are none. */
 struct dentry;
 struct fb_info;
+struct debugfs_blob_wrapper {
+	void* data;
+	unsigned long size;
+};
 struct debugfs_reg32 {
 	char* name;
 	unsigned long offset;
@@ -189,6 +208,12 @@ debugfs_create_file(const char* name, umode_t mode, struct dentry* parent,
 }
 
 
+#define debugfs_create_x32(name, mode, parent, value) \
+	((void)(parent), (void)(value))
+#define debugfs_create_u32(name, mode, parent, value) \
+	((void)(parent), (void)(value))
+#define debugfs_create_bool(name, mode, parent, value) \
+	((void)(parent), (void)(value))
 #define debugfs_create_atomic_t(name, mode, parent, value) \
 	((void)(parent), (void)(value))
 #define debugfs_remove(entry)	((void)(entry))
@@ -233,14 +258,47 @@ struct kmsg_dumper {
 #define POISON_FREE		0x6b
 
 /* what Linux adds to its log after a fault */
+#define TAINT_CPU_OUT_OF_SPEC	2
 #define TAINT_MACHINE_CHECK	4
 #define TAINT_USER		6
 #define TAINT_WARN		9
+#define TAINT_SOFTLOCKUP	14
 #define LOCKDEP_STILL_OK	1
 #define LOCKDEP_NOW_UNRELIABLE	0
 #define add_taint(flag, locks)	((void)(flag), (void)(locks))
 #define trace_printk(format, ...) \
 	do { if (0) _printk(format, ##__VA_ARGS__); } while (0)
+
+
+/* #pragma mark - the computer goes to sleep */
+
+/*	R5 does not write its memory to the disk and stop. Whether it is going off
+	is told to the driver by who stops it. */
+#define SYSTEM_RUNNING		0
+#define SYSTEM_POWER_OFF	1
+#define system_state		SYSTEM_RUNNING
+/*	A card that is too hot, or that has broken memory, asks for these. R5 does
+	not go off or start again without a word: the log says it, and the card has a
+	limit of its own at which it stops. */
+#define orderly_poweroff(force) \
+	((void)(force), pr_crit("a graphics card asks to turn the computer off\n"))
+#define emergency_restart() \
+	pr_crit("a graphics card asks to start the computer again\n")
+/* whether the computer has power from the wall: nothing knows it here */
+#define power_supply_is_system_supplied()	(-ENOSYS)
+#define PM_HIBERNATION_PREPARE	1
+#define PM_POST_HIBERNATION	2
+#define register_pm_notifier(block)	((void)(block), 0)
+#define unregister_pm_notifier(block)	((void)(block), 0)
+
+/* the names in the computer's own table of parts (SMBIOS); not read */
+#define DMI_BIOS_VERSION	1
+#define dmi_get_system_info(which)	((void)(which), (const char*)NULL)
+struct dmi_header {
+	u8 type;
+	u8 length;
+	u16 handle;
+};
 
 
 /* #pragma mark - another machine around this one */

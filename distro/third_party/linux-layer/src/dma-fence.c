@@ -579,6 +579,13 @@ dma_fence_is_later(struct dma_fence *f1,
 	if (WARN_ON(f1->context != f2->context))
 		return (false);
 
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+	if (test_bit(DMA_FENCE_FLAG_SEQNO64_BIT, &f1->flags))
+		return (f1->seqno > f2->seqno);
+/* SPDX-SnippetEnd */
+
 	return (__dma_fence_is_later(f1->seqno, f2->seqno, f1->ops));
 }
 

@@ -54,4 +54,14 @@ struct dma_fence *__dma_fence_unwrap_merge(unsigned int num_fences,
 		__dma_fence_unwrap_merge(ARRAY_SIZE(__f), __f, __c);	\
 	})
 
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+/*
+ * Keeps only the latest fence of each context and gives up the references to
+ * the others. Returns how many are left, at the front.
+ */
+int dma_fence_dedup_array(struct dma_fence **fences, int count);
+/* SPDX-SnippetEnd */
+
 #endif /* _LINUXKPI_LINUX_DMA_FENCE_UNWRAP_H_ */

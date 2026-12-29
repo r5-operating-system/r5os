@@ -145,7 +145,6 @@ struct mutex {
 #define __mutex_init(m, name, key)	mutex_init(m)
 #define mutex_init_with_key(m, key)	mutex_init(m)
 #define mutex_destroy(mutex)		lx_lock_destroy(&(mutex)->l)
-#define mutex_lock(mutex)			lx_lock_lock(&(mutex)->l)
 #define mutex_lock_nested(mutex, sub) lx_lock_lock(&(mutex)->l)
 #define mutex_lock_nest_lock(mutex, nest) lx_lock_lock(&(mutex)->l)
 #define mutex_lock_io(mutex)		lx_lock_lock(&(mutex)->l)
@@ -155,13 +154,19 @@ struct mutex {
 /* 0, or -EINTR when a signal came first (any one, or only one that ends the
  * program) */
 int lx_lock_lock_signal(struct lx_lock *lock, bool fatal_only);
+/* amdgpu keeps one in a "void*" */
+static inline struct lx_lock *lx_lock_of(struct mutex *mutex)
+{
+	return &mutex->l;
+}
+#define mutex_lock(mutex)			lx_lock_lock(lx_lock_of(mutex))
+#define mutex_unlock(mutex)			lx_lock_unlock(lx_lock_of(mutex))
 #define mutex_lock_interruptible(mutex)	lx_lock_lock_signal(&(mutex)->l, false)
 #define mutex_lock_killable(mutex)		lx_lock_lock_signal(&(mutex)->l, true)
 /* SPDX-SnippetEnd */
 #define mutex_lock_interruptible_nested(mutex, sub) mutex_lock_interruptible(mutex)
 #define mutex_lock_killable_nested(mutex, sub) mutex_lock_killable(mutex)
 #define mutex_trylock(mutex)		lx_lock_trylock(&(mutex)->l)
-#define mutex_unlock(mutex)			lx_lock_unlock(&(mutex)->l)
 #define mutex_is_locked(m)			(READ_ONCE((m)->l.owner) != 0)
 #define devm_mutex_init(dev, mutex)	({ mutex_init(mutex); 0; })
 int atomic_dec_and_mutex_lock(atomic_t *cnt, struct mutex *lock);

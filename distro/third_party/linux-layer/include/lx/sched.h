@@ -104,6 +104,11 @@ void yield(void);
 #define cpu_is_offline(cpu)		0
 /* Haiku's pending signals, for the current thread only (others: none) */
 int lx_haiku_signal_pending(int fatal_only);
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+#define SIGKILL		9
+/* SPDX-SnippetEnd */
 static inline int signal_pending(struct task_struct *p)
 { return p == current && lx_haiku_signal_pending(0); }
 static inline int fatal_signal_pending(struct task_struct *p)

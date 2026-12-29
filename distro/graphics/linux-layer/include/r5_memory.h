@@ -60,10 +60,19 @@
 void* kmalloc(size_t size, gfp_t flags);
 void* krealloc(const void* pointer, size_t size, gfp_t flags);
 void kfree(const void* pointer);
+DEFINE_FREE(kfree, void*, if (!IS_ERR_OR_NULL(_T)) kfree(_T))
 size_t ksize(const void* pointer);
 void* __vmalloc(size_t size, gfp_t flags);
 void vfree(const void* pointer);
 void kvfree(const void* pointer);
+
+/* blocks of one size that are there before somebody needs them */
+typedef struct mempool mempool_t;
+mempool_t* mempool_create_kmalloc_pool(int count, size_t size);
+void mempool_destroy(mempool_t* pool);
+/* one that is ready, or NULL; does not wait */
+void* mempool_alloc_preallocated(mempool_t* pool);
+void mempool_free(void* block, mempool_t* pool);
 bool is_vmalloc_addr(const void* pointer);
 
 /* what kmalloc() gives is at least at a multiple of this */
@@ -76,6 +85,7 @@ void* kmemdup(const void* from, size_t size, gfp_t flags);
 #define krealloc_array(p, count, size, flags) \
 	krealloc(p, size_mul(count, size), flags)
 #define kvmalloc(size, flags)	kmalloc(size, flags)
+#define kvrealloc(p, size, flags)	krealloc(p, size, flags)
 #define kvzalloc(size, flags)	kzalloc(size, flags)
 #define kvmalloc_array(count, size, flags)	kmalloc_array(count, size, flags)
 #define kvcalloc(count, size, flags)	kcalloc(count, size, flags)
@@ -101,6 +111,8 @@ void* kmemdup(const void* from, size_t size, gfp_t flags);
 #define kmalloc_flex(o, member, count, ...) \
 	((__typeof__(o)*)kmalloc(struct_size((__typeof__(o)*)NULL, member, count), \
 		r5_gfp(__VA_ARGS__)))
+#define kvzalloc_flex		kzalloc_flex
+#define kvzalloc_obj		kzalloc_obj
 #define kzalloc_flex(o, member, count, ...) \
 	((__typeof__(o)*)kzalloc(struct_size((__typeof__(o)*)NULL, member, count), \
 		r5_gfp(__VA_ARGS__)))
@@ -152,6 +164,12 @@ void kmem_cache_free(struct kmem_cache* cache, void* object);
 #define MAX_NUMNODES	1
 #define numa_node_id()		0
 #define page_to_nid(page)	((void)(page), 0)
+#define pfn_to_nid(number)	((void)(number), 0)
+#define num_online_nodes()	1
+#define num_possible_nodes()	1
+/* only asked with more than one node */
+#define page_is_ram(number)	((void)(number), false)
+#define page_to_virt(page)	page_address(page)
 #define for_each_node(node)	for ((node) = 0; (node) < MAX_NUMNODES; (node)++)
 #define MAX_NR_ZONES	1
 struct zone {
@@ -205,7 +223,9 @@ unsigned long totalram_pages(void);
 
 struct sysinfo {
 	unsigned long totalram;
+	unsigned long freeram;
 	unsigned long totalhigh;
+	unsigned long freehigh;
 	unsigned int mem_unit;
 };
 
@@ -214,7 +234,10 @@ static inline void
 si_meminfo(struct sysinfo* info)
 {
 	info->totalram = totalram_pages();
+	/* only for a limit on memory of programs, which counts itself */
+	info->freeram = totalram_pages();
 	info->totalhigh = 0;
+	info->freehigh = 0;
 	info->mem_unit = PAGE_SIZE;
 }
 

@@ -30,30 +30,49 @@ extern struct lx_haiku_cpu_info lx_cpu_info;
 #define cpu_feature_enabled(feature)	lx_cpu_has(feature)
 
 struct cpuinfo_x86 {
+	/* X86_VENDOR_*, or 0 for another maker */
+	u8 x86_vendor;
 	/* the family; every x86_64 processor has 6 or more */
 	u8 x86;
+	u8 x86_model;
 	/* how many bytes one clflush covers */
 	u16 x86_clflush_size;
 };
 extern struct cpuinfo_x86 boot_cpu_data;
+unsigned int topology_num_cores_per_package(void);
+/* one computer does not mix models that a driver has to tell apart */
+#define cpu_data(number)	boot_cpu_data
 
 /* every x86_64 processor has this table of types of memory, and Haiku uses it */
 #define pat_enabled()		true
 
 /* whether something runs around this system */
 #define X86_HYPER_NATIVE	0
+/* which one is not known; it is never one of these */
+#define X86_HYPER_MS_HYPERV	2
 #define hypervisor_is_type(type) \
-	(((type) == X86_HYPER_NATIVE) == !lx_cpu_has(X86_FEATURE_HYPERVISOR))
+	((type) == X86_HYPER_NATIVE && !lx_cpu_has(X86_FEATURE_HYPERVISOR))
 
-/*	Intel's processors of family 6 by their model; the names are in
-	asm/cpu_device_id.h, because i915 has cards with the same ones. */
+#define X86_VENDOR_INTEL	1
+#define X86_VENDOR_AMD		2
+#define X86_FAMILY_ANY		0
+#define X86_MODEL_ANY		0xffff
 struct x86_cpu_id {
 	/* 0 ends the list */
+	u16 vendor;
+	u16 family;
 	u16 model;
 	kernel_ulong_t driver_data;
 };
+#define X86_MATCH_VENDOR_FAM_MODEL(maker, number, which, data) \
+	{ .vendor = X86_VENDOR_##maker, .family = (number), .model = (which), \
+		.driver_data = (kernel_ulong_t)(data) }
+#define X86_MATCH_VENDOR_FAM(maker, number, data) \
+	X86_MATCH_VENDOR_FAM_MODEL(maker, number, X86_MODEL_ANY, data)
+/*	Intel's processors of family 6 by their model; the names are in
+	asm/cpu_device_id.h, because i915 has cards with the same ones. */
 #define X86_MATCH_VFM(number, data) \
-	{ .model = (number), .driver_data = (kernel_ulong_t)(data) }
+	X86_MATCH_VENDOR_FAM_MODEL(INTEL, 6, number, data)
 /* the entry that this processor is, or NULL */
 const struct x86_cpu_id* x86_match_cpu(const struct x86_cpu_id* list);
 

@@ -183,6 +183,15 @@ unsigned int bitmap_weight(const unsigned long* map, unsigned int bits);
 void bitmap_shift_right(unsigned long* to, const unsigned long* from,
 	unsigned int shift, unsigned int bits);
 void bitmap_from_arr32(unsigned long* to, const u32* from, unsigned int bits);
+void bitmap_to_arr32(u32* to, const unsigned long* from, unsigned int bits);
+/* every bit the other way round */
+void bitmap_complement(unsigned long* to, const unsigned long* from,
+	unsigned int bits);
+/* a number of 1 to 64 bits that begins at bit "start" */
+unsigned long bitmap_read(const unsigned long* map, unsigned long start,
+	unsigned long bits);
+void bitmap_write(unsigned long* map, unsigned long value, unsigned long start,
+	unsigned long bits);
 void bitmap_set(unsigned long* map, unsigned int start, unsigned int count);
 void bitmap_clear(unsigned long* map, unsigned int start, unsigned int count);
 /* 1 << order bits next to each other, at a multiple of that; -ENOMEM when

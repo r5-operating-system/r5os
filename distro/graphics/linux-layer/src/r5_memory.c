@@ -154,6 +154,73 @@ kmemdup(const void* from, size_t size, gfp_t flags)
 }
 
 
+struct mempool {
+	spinlock_t lock;
+	int free;
+	int count;
+	void* blocks[];
+};
+
+
+mempool_t*
+mempool_create_kmalloc_pool(int count, size_t size)
+{
+	mempool_t* pool = kzalloc(struct_size(pool, blocks, count), GFP_KERNEL);
+
+	if (pool == NULL)
+		return NULL;
+	spin_lock_init(&pool->lock);
+	pool->count = count;
+	for (; pool->free < count; pool->free++) {
+		pool->blocks[pool->free] = kmalloc(size, GFP_KERNEL);
+		if (pool->blocks[pool->free] == NULL) {
+			mempool_destroy(pool);
+			return NULL;
+		}
+	}
+	return pool;
+}
+
+
+void
+mempool_destroy(mempool_t* pool)
+{
+	if (pool == NULL)
+		return;
+	while (pool->free > 0)
+		kfree(pool->blocks[--pool->free]);
+	kfree(pool);
+}
+
+
+void*
+mempool_alloc_preallocated(mempool_t* pool)
+{
+	void* block = NULL;
+	unsigned long flags;
+
+	spin_lock_irqsave(&pool->lock, flags);
+	if (pool->free > 0)
+		block = pool->blocks[--pool->free];
+	spin_unlock_irqrestore(&pool->lock, flags);
+	return block;
+}
+
+
+void
+mempool_free(void* block, mempool_t* pool)
+{
+	unsigned long flags;
+
+	if (block == NULL)
+		return;
+	spin_lock_irqsave(&pool->lock, flags);
+	if (!WARN_ON_ONCE(pool->free == pool->count))
+		pool->blocks[pool->free++] = block;
+	spin_unlock_irqrestore(&pool->lock, flags);
+}
+
+
 struct kmem_cache*
 kmem_cache_create(const char* name, unsigned int size, unsigned int align,
 	unsigned int flags, void (*construct)(void*))

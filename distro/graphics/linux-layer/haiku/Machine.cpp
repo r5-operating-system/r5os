@@ -7,6 +7,7 @@
 /*!	The processors, for r5_layer_haiku.h. */
 
 
+#include <ACPI.h>
 #include <KernelExport.h>
 
 #include <boot/kernel_args.h>
@@ -64,14 +65,44 @@ lx_haiku_cpu_info(struct lx_haiku_cpu_info* info)
 
 	const arch_cpu_info& cpu = gCPU[0].arch;
 	info->intel = cpu.vendor == VENDOR_INTEL;
+	info->amd = cpu.vendor == VENDOR_AMD;
 	info->family = cpu.family + cpu.extended_family;
 	info->model = cpu.extended_model << 4 | cpu.model;
+
+	info->cores = 0;
+	for (int32 i = 0; i < smp_get_num_cpus(); i++) {
+		const int* id = gCPU[i].topology_id;
+		if (id[CPU_TOPOLOGY_SMT] == 0
+			&& id[CPU_TOPOLOGY_PACKAGE]
+				== gCPU[0].topology_id[CPU_TOPOLOGY_PACKAGE]) {
+			info->cores++;
+		}
+	}
 
 	// in pieces of eight bytes (Intel's manual, volume 2A, CPUID leaf 1)
 	cpuid_info leaf;
 	get_current_cpuid(&leaf, 1, 0);
 	info->flush_line = (leaf.regs.ebx >> 8 & 0xff) * 8;
 	info->tsc_khz = gCPUClockSpeed / 1000;
+}
+
+
+/*!	The module stays in use, because the table is its memory. Without ACPI there
+	is no module. */
+const void*
+lx_haiku_acpi_table(const char* name, unsigned int number)
+{
+	acpi_module_info* acpi;
+	if (get_module(B_ACPI_MODULE_NAME,
+			reinterpret_cast<module_info**>(&acpi)) != B_OK) {
+		return NULL;
+	}
+
+	void* table = NULL;
+	if (acpi->get_table(name, number, &table) == B_OK && table != NULL)
+		return table;
+	put_module(B_ACPI_MODULE_NAME);
+	return NULL;
 }
 
 

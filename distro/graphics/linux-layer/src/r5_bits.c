@@ -179,6 +179,64 @@ bitmap_from_arr32(unsigned long* to, const u32* from, unsigned int bits)
 
 
 void
+bitmap_to_arr32(u32* to, const unsigned long* from, unsigned int bits)
+{
+	unsigned int i;
+
+	for (i = 0; i < DIV_ROUND_UP(bits, 32); i++)
+		to[i] = from[i / 2] >> (i % 2 * 32);
+	if (bits % 32 != 0)
+		to[bits / 32] &= (1u << (bits % 32)) - 1;
+}
+
+
+void
+bitmap_complement(unsigned long* to, const unsigned long* from,
+	unsigned int bits)
+{
+	unsigned int i;
+
+	for (i = 0; i < BITS_TO_LONGS(bits); i++)
+		to[i] = ~from[i] & part_of(i, bits);
+}
+
+
+unsigned long
+bitmap_read(const unsigned long* map, unsigned long start, unsigned long bits)
+{
+	unsigned long value;
+	unsigned int shift = start % 64;
+
+	if (bits == 0 || bits > 64)
+		return 0;
+	value = map[start / 64] >> shift;
+	if (shift + bits > 64)
+		value |= map[start / 64 + 1] << (64 - shift);
+	return value & (~0ul >> (64 - bits));
+}
+
+
+void
+bitmap_write(unsigned long* map, unsigned long value, unsigned long start,
+	unsigned long bits)
+{
+	unsigned long mask;
+	unsigned int shift = start % 64;
+
+	if (bits == 0 || bits > 64)
+		return;
+	mask = ~0ul >> (64 - bits);
+	value &= mask;
+	map += start / 64;
+	map[0] = (map[0] & ~(mask << shift)) | value << shift;
+	if (shift + bits > 64) {
+		map[1] = (map[1] & ~(mask >> (64 - shift)))
+			| value >> (64 - shift);
+	}
+}
+
+
+void
 bitmap_set(unsigned long* map, unsigned int start, unsigned int count)
 {
 	for (; count > 0; count--)

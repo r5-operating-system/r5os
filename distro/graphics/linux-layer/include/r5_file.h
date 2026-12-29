@@ -68,6 +68,9 @@ struct inode {
 struct poll_table_struct;
 typedef struct poll_table_struct poll_table;
 
+typedef void* fl_owner_t;
+#define default_llseek	NULL
+
 struct file_operations {
 	struct module* owner;
 	unsigned int fop_flags;

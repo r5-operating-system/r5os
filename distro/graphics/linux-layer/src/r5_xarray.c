@@ -574,6 +574,34 @@ xa_find_after(struct xarray* xa, unsigned long* index, unsigned long max,
 }
 
 
+void*
+lx_xas_find_free(struct xa_state* state, unsigned long max)
+{
+	while (state->xa_index < max && xa_load(state->xa, state->xa_index) != NULL)
+		state->xa_index++;
+	return NULL;
+}
+
+
+unsigned int
+xa_extract(struct xarray* xa, void** entries, unsigned long start,
+	unsigned long max, unsigned int count, xa_mark_t filter)
+{
+	unsigned int done = 0;
+	void* entry;
+
+	if (count == 0)
+		return 0;
+	for (entry = xa_find(xa, &start, max, filter); entry != NULL;
+			entry = xa_find_after(xa, &start, max, filter)) {
+		entries[done++] = entry;
+		if (done == count)
+			break;
+	}
+	return done;
+}
+
+
 bool
 xa_get_mark(struct xarray* xa, unsigned long index, xa_mark_t mark)
 {

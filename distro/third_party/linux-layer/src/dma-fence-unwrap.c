@@ -202,3 +202,16 @@ __dma_fence_unwrap_merge(unsigned int num_fences, struct dma_fence **fences,
 	}
 	return (&array->base);
 }
+
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+int
+dma_fence_dedup_array(struct dma_fence **fences, int count)
+{
+	struct fence_set set = { fences, count, count };
+
+	fence_set_one_per_context(&set);
+	return (set.n);
+}
+/* SPDX-SnippetEnd */
