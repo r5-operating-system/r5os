@@ -25,7 +25,7 @@ The R5Book (`docs/r5book/index.html`) shows each part with a picture, what it is
 | `libr5archive.so` | `<R5Archive.h>` | `distro/archive` | The Archive Kit (`namespace BArchiveKit`): `BArchive` and `BArchiveEntry` (read an archive), `BArchiveWriter` (make one), `BArchiveRoster` (the installed formats and the choices of Settings, Archives), and `r5_archive_mount()` (open an archive as a read-only folder). Formats are add-ons in `add-ons/ArchiveReaders`: zip, and tar (with tar.gz, tar.bz2, tar.xz and tar.zst), 7z, rar and cab on libarchive. R5's own, MIT. Both images. It links `libr5admin.so` for the mount request. See "Archive Kit" below |
 | `libr5storage.so` | `<R5Storage.h>` | `distro/storage` | An account's folders that `find_directory()` has no constant for: `r5_find_documents_directory()`, and since 10 Dec 2026 every standard folder (`r5_find_user_folder()`, `r5_user_folder_name()`). Since 8 Dec 2026 also the disk checks (`namespace BStorageKit`): `BSystemCheck` (the other operating systems on a disk, and whether R5 can go next to them), `r5_is_windows_volume()` and `r5_get_esp_system_folders()`; since 14 Dec 2026 `r5_is_haiku_loader()`; since 17 Dec 2026 `r5_install_file()`. R5's own, MIT. Both images. It links `libbe` only. Writan and the PDF printer use the folders; the Installer, installer-check, mount_server, DriveSetup and the update service the disk checks; Data translations (Settings page and launcher) `r5_install_file()`. See "Storage calls" and "Disk checks" below |
 | `libr5media.so` | `<R5Media.h>` | `distro/media/lib` | Media calls (added 18 Dec 2026, #5679): the audio devices (`r5_media_get_audio_devices()`, the default one, choosing one), virtual surround (read, write through the lock, the value the running mixer started with) and restarting the media services. R5's own, MIT. Both images. It links `libbe`, `libmedia` and `libr5ui.so`. The Sound page of Settings, the Deskbar speaker (desklink) and Media use it. See "Media calls" below |
-| `libr5graphics.so` | `<GraphicsKit.h>`: `<GPUDevice.h>`, `<VulkanView.h>` | `distro/graphics/lib` | The Graphics Kit (`namespace BGraphicsKit`, added 28 Dec 2026): `BGPUDevice` (the program's shared Vulkan device) and `BVulkanView` (a view that a program draws in with Vulkan). R5's own, MIT. Both images. It links only `libbe` and opens `libvulkan.so` itself. See "Graphics Kit" below |
+| `libr5graphics.so` | `<GraphicsKit.h>`: `<GPUDevice.h>`, `<VulkanView.h>`, `<VideoPicture.h>`, `<VideoView.h>` | `distro/graphics/lib` | The Graphics Kit (`namespace BGraphicsKit`, added 28 Dec 2026): `BGPUDevice` (the program's shared Vulkan device) `BVulkanView` (a view that a program draws in with Vulkan), `BVideoPicture` (one picture of a video) and `BVideoView` (a view that shows them). R5's own, MIT. Both images. It links only `libbe` and opens `libvulkan.so` itself. See "Graphics Kit" below |
 | `libr5update.so` | `<R5Update.h>` | `distro/update/lib` | The client side of the R5 update service (`update_service`, uid 0): check now, the service's state, and Login's "this start reached Sign in". R5's own, MIT. Both images. It links `libr5admin.so`. See "Update service" below |
 | `libr5networksettings.so` | `<NetworkSettingsAddOn.h>` | `distro/network/settings` | The classes and views the network settings add-ons share (added 24 Dec 2026, #5911). Haiku's code, MIT, moved out of the Network program. Both images. See "Network settings add-ons" below |
 
@@ -1676,6 +1676,30 @@ The kernel side is private: three calls on the GPU interface (`R5_GPU_GET_SENSOR
 | `AddWait(semaphore, value, stages)`, `AddSignal(semaphore, value, stages)` | Protected, only in `Render()`: semaphores for this frame. `B_NOT_ALLOWED` elsewhere |
 
 A class that overrides `AttachedToWindow()`, `DetachedFromWindow()`, `FrameResized()`, `MessageReceived()`, `Show()` or `Hide()` calls the version of `BVulkanView` as well. Both classes have a private data pointer and reserved room; `BVulkanView` has eight reserved virtual functions. User: VulkanTeapot.
+
+`BVideoPicture` is one picture of a video. When the graphics card decoded it, it stays there. Copies of the object stand for the same picture, and the decoder gets the memory back with the last one.
+
+| Call | What it does |
+|---|---|
+| `InitCheck()` | `B_OK` when there is a picture, else `B_NO_INIT` |
+| `ReadFrom(track, header)` | The next picture of a `BMediaTrack`, as `ReadFrames()`; the two can be mixed. `B_NOT_SUPPORTED` when the decoder can only do `ReadFrames()` |
+| `SetTo(bitmap)` | A copy of a `BBitmap`, for cover art or a video that is one already |
+| `Unset()` | Lets the picture go |
+| `Width()`, `Height()`, `Aspect()`, `IsOnGPU()` | Its size in pixels, its shape on the screen, and where it is |
+
+`ReadFrom()` asks the decoder through `BMediaTrack::Perform()` with the selector `B_DECODER_READ_PICTURE` (`<DecoderPicture.h>`, private). A decoder of another add-on answers `B_NOT_SUPPORTED`. `libmedia` has no new symbol.
+
+`BVideoView` is a `BVulkanView` that shows pictures. The graphics card makes the colors and the size, with the matrix and range that the FFmpeg add-on found (`VideoColors.h`). All calls work from any thread.
+
+| Call | What it does |
+|---|---|
+| `BVideoView(frame, name, resizingMode, flags)`, `BVideoView(name, flags)` | The second one is for a layout |
+| `SetPicture(picture)` | Shows it until the next one. An empty one makes the view black. After a lost device the program gives a new picture |
+| `SetVideoFrame(rect)`, `VideoFrame()` | Where the video goes in the view. With `BRect()` it is as large as fits |
+| `SetSmooth(bool)`, `IsSmooth()` | Whether pixels go over into each other at another size. On at the start |
+| `SetOverlay(bitmap, where)` | A copy of a `B_RGBA32` or `B_RGB32` bitmap over the video, such as a subtitle; `NULL` takes it away |
+
+User: MediaPlayer, off by default (`docs/FFMPEG.md`, "Showing it without a copy").
 
 ## Network settings add-ons
 

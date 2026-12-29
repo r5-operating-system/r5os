@@ -3,7 +3,8 @@
  * SPDX-License-Identifier: MIT
  *
  * The few classes of libbe that the Graphics Kit and VulkanTeapot need, for
- * their test on a Linux host (scripts/test-vulkan-view.sh). A window has a
+ * their test on a Linux host (scripts/test-vulkan-view.sh, and with the
+ * decoder of FFmpeg scripts/test-media-encoder.sh). A window has a
  * thread and a lock as in R5, so what waits for what is the same.
  */
 #ifndef GRAPHICS_HOST_KIT_H
@@ -71,9 +72,11 @@ enum {
 	B_TITLED_WINDOW = 0,
 	B_QUIT_ON_WINDOW_CLOSE = 1,
 	B_ASYNCHRONOUS_CONTROLS = 2,
-	B_QUIT_REQUESTED = '_QRQ',
-	B_RGBA32 = 0
+	B_QUIT_REQUESTED = '_QRQ'
 };
+
+typedef uint32 color_space;
+enum { B_NO_COLOR_SPACE, B_GRAY8 = 2, B_RGB32 = 8, B_RGBA32 = 0x2008 };
 
 bigtime_t system_time();
 void snooze(bigtime_t time);
@@ -93,6 +96,18 @@ static inline int32
 atomic_get(int32* value)
 {
 	return __atomic_load_n(value, __ATOMIC_SEQ_CST);
+}
+
+static inline int32
+atomic_add(int32* value, int32 more)
+{
+	return __atomic_fetch_add(value, more, __ATOMIC_SEQ_CST);
+}
+
+static inline int64
+atomic_add64(int64* value, int64 more)
+{
+	return __atomic_fetch_add(value, more, __ATOMIC_SEQ_CST);
 }
 
 static inline int32
@@ -122,11 +137,25 @@ public:
 								{
 									lock.Lock();
 								}
+								BAutolock(BLocker* lock)
+									:
+									BAutolock(*lock)
+								{
+								}
 								~BAutolock() { fLock.Unlock(); }
 
 private:
 			BLocker&			fLock;
 };
+
+
+struct BPoint {
+	float x, y;
+
+	BPoint(float x = 0, float y = 0) : x(x), y(y) {}
+};
+
+const BPoint B_ORIGIN;
 
 
 struct BRect {
@@ -140,6 +169,15 @@ struct BRect {
 
 	int32 IntegerWidth() const { return (int32)(right - left); }
 	int32 IntegerHeight() const { return (int32)(bottom - top); }
+	float Width() const { return right - left; }
+	float Height() const { return bottom - top; }
+	bool IsValid() const { return left <= right && top <= bottom; }
+
+	bool operator==(const BRect& other) const
+	{
+		return left == other.left && top == other.top
+			&& right == other.right && bottom == other.bottom;
+	}
 };
 
 
@@ -175,15 +213,36 @@ public:
 
 class BBitmap {
 public:
-								BBitmap(BRect frame, int)
+								BBitmap(BRect frame, color_space space)
 									:
+									fBounds(frame),
+									fSpace(space),
 									fBits((frame.IntegerWidth() + 1)
 										* (frame.IntegerHeight() + 1))
 								{
 								}
-			void*				Bits() { return fBits.data(); }
+			void*				Bits() const
+									{ return (void*)fBits.data(); }
+			bool				IsValid() const { return true; }
+			status_t			InitCheck() const { return B_OK; }
+			// Gray, the only one that a test converts.
+			status_t			ImportBits(const BBitmap* bitmap)
+								{
+									if (bitmap->fSpace != B_GRAY8)
+										return B_BAD_VALUE;
+									const uint8* from = (const uint8*)bitmap->Bits();
+									for (uint32& pixel : fBits)
+										pixel = *from++ * 0x010101;
+									return B_OK;
+								}
+			BRect				Bounds() const { return fBounds; }
+			color_space			ColorSpace() const { return fSpace; }
+			int32				BytesPerRow() const
+									{ return (fBounds.IntegerWidth() + 1) * 4; }
 
 private:
+			BRect				fBounds;
+			color_space			fSpace;
 			std::vector<uint32>	fBits;
 };
 

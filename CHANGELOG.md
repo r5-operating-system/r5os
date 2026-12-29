@@ -22,6 +22,39 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Limits:** other colours than (0, 0, 0, 0) with an alpha below 255 still become opaque in `B_OP_COPY` under a transform, as in Haiku, because programs may count on it. WebKit itself reads and writes these bitmaps as premultiplied. So its blur, opacity and brightness filters can still be too dark, and that needs a new WebKit package.
 - **Tested:** `scripts/test-painter-detached.sh` runs the real `Painter.cpp`, `PixelFormat.cpp` and `SkiaRasterBlend.cpp` on the host, and the shader's lines compiled as C++. All twelve functions with 4096 pairs of colours are within rounding of the W3C formulas and the same in all three. The old files fail eleven of the twelve and give `28,61,105`. The real Skia library accepts the shader. It has not run on a graphics card, and WebPositive has not been looked at with this change.
 
+## 2026-12-28 - Media: MediaPlayer shows video without the extra copy, step A7 (off by default)
+
+**What changed.** MediaPlayer can give the picture of the decoder to the graphics card, which makes the colours and the size. A picture that the card decoded stays there. This works for every video, also one that the processor decodes (owner, 28 Dec 2026). It is off. The line `show true` in `Media/video_decoding` in the person's settings folder turns it on (`docs/FFMPEG.md`).
+
+- **Graphics Kit.** The new classes `BVideoPicture` and `BVideoView` in `libr5graphics.so`. Other programs can use them. `BMediaTrack::Perform()` passes the question to the decoder; `libmedia` has no new symbol.
+- **One device.** The FFmpeg add-on now decodes on the device of `BGPUDevice`, not on one of its own.
+- **MediaPlayer** keeps its timing: a frame still travels in a media buffer, and only its pixels do not. Without a supported card, or when the card fails, it goes back to bitmaps and shows the same frame again, also while the film is paused. That frame can take long, because the decoder starts again at a key frame, so a paused film gives it a new time and it does not count as late. A view without a picture gives all its pictures back to the decoder, also when nobody sees it.
+
+**Limits.** The full-screen controls over the video, and the subtitle on a real screen, still have to be looked at. The kernel part of this step, so that a picture does not wait for the decoding of a later one, is a change of its own.
+
+**Tested on the host.** With FFmpeg 6.1.5 and 8.1.4, address and undefined behaviour sanitizers on: 342 kinds of pixels and colours against libswscale (at most 3 of 255 off) and against the BT.709 formula (at most 1), decoding on Lavapipe, a lost device after 0, 1, 2 and 5 frames, MediaPlayer's switch between pictures and bitmaps, and a film that is closed in a view that is seen and in a hidden one. The kit test also with the thread sanitizer. MediaPlayer, the add-on and the libraries compile with the R5 cross compiler.
+
+**Tested in R5** with the setting off (images b118 and b119, QEMU, no graphics card). MediaPlayer plays H.264, H.265 10-bit and VP9 films to the last picture and seeks, with menus in Dutch.
+
+**Not tested.** `show true` in R5, the new time of a paused frame, and anything of this on a graphics card.
+
+## 2026-12-28 - GPU: a finished picture does not wait for the video decoder
+
+**Problem.** When a program shows an image, the kernel records on it the last job of the program, and app_server waits for that job. It did so for every ring. A video player decodes ahead on the video ring, so a finished picture would also wait for the decoding of a later one, and come too late.
+
+**What changed.** `BO_PRESENT_MARK` records only the last job on ring 0, where everything that is shown is drawn. The layout of the call is the same, so Mesa and the R5 DRM library do not change. The shell for the makers' own drivers (`gpu-shell`, 29 Dec 2026) has the same rule. `r5_sched_last()` had no other user and is gone. This is a part of step A7 of `docs/design/VIDEO-DECODE.md`.
+
+**Limits.** Nothing uses a second ring yet, so nobody sees a difference now.
+
+**Tested on the host** with the real `r5_gpu_core.cpp`: the mark names the drawing and not a video job after it, a file that only decodes has no mark, and app_server's reader needs one wait. `scripts/test-r5-shell.cpp` gives the shell and R5's core the same calls, and has a test of its own for this rule; with the old rule in the shell it fails. The file compiles with the R5 cross compiler. In R5 (images b118 and b119, QEMU, no graphics card; those images also had #6306 and #6339) the desktop, VulkanTeapot and WavePebble 3D are as before. The call is in the driver of the graphics card, so that test does not reach the change itself. **Not tested:** on a graphics card.
+
+## 2026-12-29 - R5 Setup for Windows: the design document (#5495)
+
+- **Problem:** the design of R5 Setup for Windows was only in a pull request, and the review of the program (#5501) changed four things in it.
+- **What changed:** `docs/design/WINDOWS-SETUP.md` and its mockup, from 14 Dec 2026, with four points brought up to date: a finished install is never undone, an uninstall that stopped goes on from its own journal, every copy of the program has a name of its own, and Setup asks to turn off Fast Startup instead of saying that it does so.
+- **Limits:** the mockup itself is unchanged and still has the old line about Fast Startup. Not verified: whether SignPath accepts R5, and Artifact Signing's price and countries.
+- **Tested:** nothing; a document. The tests of the program are in the entries of #5501.
+
 ## 2026-12-29 - Video on the graphics card: a new plan on the makers' own drivers (#6265, #5282)
 
 - **What changed:** documents only. `docs/design/VIDEO-DECODE.md` is rewritten for the choice of 29 Dec 2026 to go on with Linux's `i915` and `amdgpu` (`docs/design/GPU-LINUX-CORE.md`). The kernel code that R5 was going to write for the video engines (steps A3, A6, I1 and most of I2 and I4) is no longer planned. `radeon_hd` gets no video. The finished pieces above the driver stay as they are.
