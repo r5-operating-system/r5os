@@ -3134,11 +3134,13 @@ SkiaPainter::_CoverLines(const clipping_rect& units)
 
 
 /*!	The edges of a shape with round corners: \a outside, and for an outline
-	of one unit \a inside. The points are the middle of the pen.
+	of one unit \a inside. The points are the middle of the pen. \a outerRadii
+	and \a innerRadii are the corners in pixels, NULL for an ellipse.
 */
 void
 SkiaPainter::_EvenRound(BPoint leftTop, BPoint rightBottom, bool filled,
-	R5ThinLines::round_kind kind, SkRect& outside, SkRect& inside)
+	R5ThinLines::round_kind kind, SkRect& outside, SkRect& inside,
+	float* outerRadii, float* innerRadii)
 {
 	if (!_EvenLines() || (!filled && fPenSize != 1.0f))
 		return;
@@ -3152,11 +3154,12 @@ SkiaPainter::_EvenRound(BPoint leftTop, BPoint rightBottom, bool filled,
 	r5_edges outer;
 	if (filled) {
 		r5_thin_pixels around;
-		outer = fLines.Round(units, kind, around);
+		outer = fLines.Round(units, kind, outerRadii, around);
 		_FillSpares(around);
 	} else {
 		r5_edges inner;
-		if (!fLines.RoundFrame(units, fClippingRegion, outer, inner))
+		if (!fLines.RoundFrame(units, fClippingRegion, outerRadii, innerRadii,
+				outer, inner))
 			return;
 		inside = SkRect::Make(pixel_rect(inner.Rect()));
 	}
@@ -4097,10 +4100,14 @@ SkiaPainter::DrawRoundRect(const BRect& r, float xRadius, float yRadius,
 			inside = _ToReal(lt.x + half, lt.y + half, rb.x - half,
 				rb.y - half);
 		}
-		_EvenRound(lt, rb, filled, R5ThinLines::kRoundRect, outside, inside);
-		SkRRect outer = SkRRect::MakeRectXY(outside,
-			xRadius > 0 ? (xRadius + half) * scale : 0,
-			yRadius > 0 ? (yRadius + half) * scale : 0);
+		float outerRadii[2] = { xRadius > 0 ? (xRadius + half) * scale : 0,
+			yRadius > 0 ? (yRadius + half) * scale : 0 };
+		float innerRadii[2] = { max_c(0.0f, (xRadius - half) * scale),
+			max_c(0.0f, (yRadius - half) * scale) };
+		_EvenRound(lt, rb, filled, R5ThinLines::kRoundRect, outside, inside,
+			outerRadii, innerRadii);
+		SkRRect outer = SkRRect::MakeRectXY(outside, outerRadii[0],
+			outerRadii[1]);
 		SkPaint fill;
 		fill.setStyle(SkPaint::kFill_Style);
 		if (filled) {
@@ -4110,9 +4117,8 @@ SkiaPainter::DrawRoundRect(const BRect& r, float xRadius, float yRadius,
 		SkPathBuilder builder;
 		builder.addRRect(outer);
 		if (!inside.isEmpty()) {
-			builder.addRRect(SkRRect::MakeRectXY(inside,
-				max_c(0.0f, (xRadius - half) * scale),
-				max_c(0.0f, (yRadius - half) * scale)));
+			builder.addRRect(SkRRect::MakeRectXY(inside, innerRadii[0],
+				innerRadii[1]));
 		}
 		builder.setFillType(SkPathFillType::kEvenOdd);
 		SkPath path = builder.detach();

@@ -689,7 +689,9 @@ private:
 			void				_CoverLines(const clipping_rect& units);
 			void				_EvenRound(BPoint leftTop, BPoint rightBottom,
 									bool filled, R5ThinLines::round_kind kind,
-									SkRect& outside, SkRect& inside);
+									SkRect& outside, SkRect& inside,
+									float* outerRadii = NULL,
+									float* innerRadii = NULL);
 
 	// onPixels: the path is in the target's pixels already
 			BRect				_FillPath(const SkPath& path,

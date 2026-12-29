@@ -254,31 +254,36 @@ So the painter remembers the last lines and fills of a window (`src/servers/app/
 - A fill or a line that touches a line starts where that line ends, and so takes the pixel that is left over.
 - If nothing touches it, the pixel shows what was painted there before. If nothing was painted there, the line covers it, as it did before this change. No pixel is left unpainted.
 - Three to five lines next to each other on nothing, the border of a Classic window, share their spare pixels. The first and last keep the width of a line and the middle one gets the rest.
+- A frame closes at its round corners. The two arcs of a line have one centre, so the line is as thick there as on its sides. A corner of at most three units counts in widths of a line and looks as at 100 %: 3 pixels at 125, 150 and 175 %, 6 at 250 %. With a larger one the square contents of a scroll view cover the inside of the arc, and a hole was left.
 - An update of a part of a window gives the same pixels as drawing all of it. app_server passes the painter the view and the clipping that the program asked for, apart from the part that is dirty. A line outside that part is still remembered.
 
 Other ways that were looked at: thinner lines without a memory (gaps in the colour of the background), a pen rounded to the nearest pixel (lies over its neighbour), a separate pass at the end of an update (does not know which fill belongs to which line), and changing each control look and program (many places, and programs of others would not be reached).
 
 ### Window borders and tabs
 
-Three things had to change in the decorators, only at these four steps:
+Some things around the painter had to change, only at these four steps:
 
 - The spare pixel inside the line of a window border has the panel colour (the menu colour for a menu). Next to white contents that can be seen as one pixel of the panel colour.
 - The close and zoom buttons of R5 and Classic were a bitmap of one pixel per unit, which was enlarged and looked soft. They are drawn at the real size now.
 - The glass buttons of R5 Modern were made of small runs of one colour per unit. They are lines and rectangles now, and a square has the colour of its middle row.
 
-The inactive tab of a tab view in R5 Modern no longer draws its face under its line. At a whole scale that should give the same pixels.
+- The compositor draws the edge along round window corners. An edge of one unit now has the width of the other lines. A wider one is rounded to the nearest pixel, as before.
+
+The round corners of the active tab in Classic (`HaikuControlLook`) use one clipping for the frame and the bevel, so the two know each other. The inactive tab of a tab view in R5 Modern no longer draws its face under its line. At a whole scale both should give the same pixels.
 
 ### Limits
 
 - A single point, a line shorter than three units and a pen other than 1 are as before. So are the inverting and other special drawing modes, a view with a transform, and an alpha mask.
-- The compositor draws the edge along round window corners. It rounds the width to the nearest pixel, so with round corners that edge is 2 pixels at 150 and 175 % and 3 at 250 %. The seams between windows are also as before.
+- The seams between windows are as before.
+- The spare pixel inside a window border also ends a line that runs up to it. At 150 % the line under the tabs of a tab view can stop one pixel before the right border.
+- The rule for small corners goes up to three units. With a larger font the frame of a scroll view has a larger radius, and its corners can be thin, at 100 % too.
 - An outline drawn after a gradient that lies inside it can still be a pixel wider in some places.
 - The painter remembers 64 lines, 16 fills and 1024 painted rectangles. Above the last number it forgets them all, and lines can be wider again until the next update.
 - A program that leaves out a neighbour because it lies outside the update rectangle can leave one pixel in an older colour.
 
 ### Checks
 
-`scripts/test-r5-thin-lines.cpp` draws the calls of the three looks on the host, at every position and all seven steps. It checks the width, that no pixel is left over, that parts that touch still touch, that a part drawn again gives the same pixels, and that nothing changes at 100, 200 and 300 %. With the old way of drawing it fails at each of the four steps. It uses the class of app_server, but not Skia or the server around it.
+`scripts/test-r5-thin-lines.cpp` draws the calls of the three looks on the host, at every position and all seven steps. It checks the width, that no pixel is left over, that parts that touch still touch, that a frame closes at its corners as well as at 100 % (or for about a half, as an arc between two pixels), that a part drawn again gives the same pixels, and that nothing changes at 100, 200 and 300 %. With the old way of drawing it fails at each of the four steps. It uses the class of app_server, but not Skia or the server around it.
 
 ![Before and after at 125 %](scale-lines-125.png)
 

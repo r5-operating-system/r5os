@@ -18,7 +18,11 @@
  *    the outer one is the colour of the background there (R5's fields), and
  *    gets its spare pixels back. So controls below each other stay aligned.
  *  - A round shape one unit inside the one drawn just before it leaves a ring
- *    of the width of a line.
+ *    of the width of a line, also round the corners: the two arcs have one
+ *    centre.
+ *  - A corner of at most three units counts in widths of a line, as it looks
+ *    at 100 %. The square contents of a frame (a list in a scroll view) cover
+ *    the inside of such an arc. With a larger one the frame would not close.
  *  - Three to five lines side by side where nothing was painted before (the
  *    frame of a Classic window): the first and the last ones keep the width
  *    of a line, the middle one gets all the spare pixels.
@@ -292,13 +296,23 @@ public:
 		fFillCount = kept;
 	}
 
-	//! A filled rectangle with round corners, or a filled ellipse.
-	r5_edges Round(const r5_edges& units, round_kind kind,
+	/*!	A filled rectangle with round corners, or a filled ellipse. \a radii
+		are those of the corners in pixels, across and down; NULL for an
+		ellipse.
+	*/
+	r5_edges Round(const r5_edges& units, round_kind kind, float* radii,
 		r5_thin_pixels& _pixels)
 	{
 		_FillFrameAround(units, &_pixels);
 		r5_edges pixels = _Edges(units);
 		_Touch(units, pixels, NULL);
+		// what it is drawn over has no spare pixels to give any more
+		_DropLines(units);
+		float given[2] = { 0, 0 };
+		for (int32 i = 0; i < 2 && radii != NULL; i++) {
+			given[i] = radii[i];
+			radii[i] = _Radius(units, given[i], 0);
+		}
 		if (fRoundValid && fRoundKind == kind
 			&& fRound.clipping == fClippingID) {
 			const r5_edges& last = fRound.units;
@@ -307,9 +321,20 @@ public:
 				&& units.v[3] == last.v[3] - 1
 				&& units.Size(0) >= 1 && units.Size(1) >= 1) {
 				r5_edges inside = _Inset(fRound.pixels);
-				if (!inside.IsEmpty())
+				if (!inside.IsEmpty()) {
 					pixels = inside;
+					for (int32 i = 0; i < 2 && radii != NULL; i++) {
+						float less = fRoundGiven[i] - given[i];
+						if (given[i] > 0 && less > 0.9f * fMap.scale
+							&& less < 1.1f * fMap.scale)
+							radii[i] = _InnerRadius(fRoundRadii[i]);
+					}
+				}
 			}
+		}
+		for (int32 i = 0; i < 2; i++) {
+			fRoundGiven[i] = given[i];
+			fRoundRadii[i] = radii != NULL ? radii[i] : 0;
 		}
 		fRound.units = units;
 		fRound.pixels = pixels;
@@ -320,18 +345,26 @@ public:
 	}
 
 	/*!	The outline of one: the pixels between \a _outer and \a _inner. False
-		when it is too small.
+		when it is too small. \a outerRadii and \a innerRadii as in Round().
 	*/
 	bool RoundFrame(const r5_edges& units, const BRegion* clipping,
-		r5_edges& _outer, r5_edges& _inner)
+		float* outerRadii, float* innerRadii, r5_edges& _outer,
+		r5_edges& _inner)
 	{
 		if (units.Size(0) < kMinLength || units.Size(1) < kMinLength)
 			return false;
 		bool over = fRoundValid && fRound.clipping == fClippingID
 			&& _Contains(fRound.units, units);
 		fRoundValid = false;
+		_DropFrame(units);
 		item sides[4];
 		_PlaceFrame(units, sides, _outer, _inner);
+		for (int32 i = 0; i < 2 && outerRadii != NULL; i++) {
+			if (outerRadii[i] <= 0)
+				continue;
+			outerRadii[i] = _Radius(units, outerRadii[i], 0.5f);
+			innerRadii[i] = _InnerRadius(outerRadii[i]);
+		}
 		for (int32 i = 0; i < 4; i++) {
 			r5_edges spare = _FrameSpare(units, _outer, _inner, i);
 			// one shape, one colour: a spare pixel of another colour is not
@@ -357,6 +390,8 @@ private:
 		// lines side by side get fewer pixels than their units have; more
 		// than this and one of them is a pixel wider
 		kMaxShift		= 2,
+		// corners up to this many units are made of lines
+		kSmallRadius	= 3,
 		// lines side by side that share their spare pixels
 		kMinRun			= 3,
 		kMaxRun			= 5
@@ -413,6 +448,25 @@ private:
 		bool		solid;
 		uint32		color;
 	};
+
+	/*!	A corner of at most kSmallRadius units, and \a more for the half of a
+		pen, in widths of a line. Not when the shape is hardly larger than
+		its corners: that is a dot or the end of a bar.
+	*/
+	float _Radius(const r5_edges& units, float radius, float more) const
+	{
+		const float inUnits = radius / fMap.scale;
+		if (inUnits > kSmallRadius + more + 0.01f
+			|| units.Size(0) <= 4 * inUnits || units.Size(1) <= 4 * inUnits)
+			return radius;
+		return inUnits * Width(fMap.scale);
+	}
+
+	//! The arc one line inside another one, round the same point.
+	float _InnerRadius(float radius) const
+	{
+		return max_c(0.0f, radius - Width(fMap.scale));
+	}
 
 	int32 _Edge(int32 axis, int32 unit) const
 	{
@@ -663,6 +717,21 @@ private:
 		for (int32 i = 0; i < fLineCount; i++) {
 			if (!_Contains(units, fLines[i].units))
 				fLines[kept++] = fLines[i];
+		}
+		fLineCount = kept;
+	}
+
+	//! The frames that an outline at \a units is drawn over.
+	void _DropFrame(const r5_edges& units)
+	{
+		int32 kept = 0;
+		for (int32 i = 0; i < fLineCount; i++) {
+			const item& line = fLines[i];
+			const int32 axis = line.axis;
+			if (!line.frame || !_Contains(units, line.units)
+				|| (line.units.v[axis] != units.v[axis]
+					&& line.units.v[axis + 2] != units.v[axis + 2]))
+				fLines[kept++] = line;
 		}
 		fLineCount = kept;
 	}
@@ -974,6 +1043,9 @@ private:
 	item			fRound;
 	round_kind		fRoundKind;
 	bool			fRoundValid;
+	// its corners in pixels, as given and as drawn
+	float			fRoundGiven[2];
+	float			fRoundRadii[2];
 	// pixels that a fill painted since they last had to be drawn again
 	BRegion			fPainted;
 };

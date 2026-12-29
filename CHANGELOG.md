@@ -19,14 +19,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 **What changed.**
 - A line of one unit has one width everywhere: 1 pixel at 125, 150 and 175 %, 2 at 250 %. This is done in app_server's painter, so it reaches all programs. It remembers the last lines and fills of a window, and gives the pixel that is left over next to a line to what touches it (`R5ThinLines.h`).
 - The close and zoom buttons are drawn at the real size in R5, R5 Modern and Classic. The pixel left over inside a window border of one line has the panel colour.
+- Round corners: the line is as thick in the arc as on the sides, and a small corner (up to three units, such as the frame of a list in R5 Modern) closes. The round corners of the active tab in Classic follow too.
+- The compositor's edge along round window corners has the same width as the other lines. It was 2 pixels at 150 and 175 % and 3 at 250 %.
 - A window border that is drawn again in part is given to the decorator as a whole at these steps; the clipping leaves out the rest.
 - At 100, 200 and 300 % nothing should change.
 
-**Limits.** Points, very short lines, other pen widths, special drawing modes, transforms and masks are as before. The edge that the compositor draws along round window corners still rounds to the nearest pixel: 2 at 150 and 175 %. The table, the rule and all limits are in `docs/design/SCALING.md`, "Lines of one width".
+**Limits.** Points, very short lines, other pen widths, special drawing modes, transforms and masks are as before. The table, the rule and all limits are in `docs/design/SCALING.md`, "Lines of one width".
 
-**Mistakes on the way.** The first version gave the innermost line of a Classic border all spare pixels, 3 at 150 %. A limit of 256 remembered rectangles was too low: with the new tab buttons a part drawn again differed from the whole. It is 1024 now.
+**Mistakes on the way.** The first version gave the innermost line of a Classic border all spare pixels, 3 at 150 %. In R5 Modern the frame of a list no longer closed at its corners at 125 %: the square contents covered the arc, which the thicker line had hidden before. The test did not look at corners of round frames; it does now, and it fails when any of the three repairs is taken out. A limit of 256 remembered rectangles was too low: with the new tab buttons a part drawn again differed from the whole. It is 1024 now.
 
-**Tested on the host.** `scripts/test-r5-thin-lines.cpp` at all seven steps, and with address and undefined behaviour sanitizers at the four uneven ones. It fails when the old way of drawing is put back. The changed files of app_server and the decorators were read by R5's compiler for errors. **Not tested:** a build, QEMU, a real screen, and the speed.
+**Tested on the host.** `scripts/test-r5-thin-lines.cpp` at all seven steps, and with address and undefined behaviour sanitizers at the four uneven ones. It fails when the old way of drawing is put back. R5's compiler read the changed files of app_server, the decorators and the control looks for errors. **Not tested:** a build, QEMU, a real screen, and the speed.
 
 ## 2026-12-29 - Intel: Mesa offers video when the kernel has a video engine (not built yet)
 

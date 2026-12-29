@@ -76,6 +76,7 @@ public:
 	void Begin(const r5_edges& dirty)
 	{
 		fDirty = Real(dirty);
+		fView = fUnits;
 		fViewClip = fUnits;
 		fLines.ForgetLines();
 		BRegion region;
@@ -103,7 +104,25 @@ public:
 		_UpdateClip();
 	}
 
-	void NoClip() { Clip(fUnits); }
+	void NoClip()
+	{
+		fHoles.clear();
+		Clip(fView);
+	}
+
+	//! The view that is drawn now; what NoClip() goes back to.
+	void View(const r5_edges& units)
+	{
+		fView = units;
+		NoClip();
+	}
+
+	//! BView::ClipToInverseRect(), until NoClip().
+	void ClipOut(const r5_edges& units)
+	{
+		fHoles.push_back(units);
+		_UpdateClip();
+	}
 
 	//! A view's background, drawn by app_server.
 	void Erase(const r5_edges& units, color c)
@@ -230,28 +249,34 @@ public:
 	void FillRound(const r5_edges& units, float radius, color c)
 	{
 		r5_thin_pixels around;
+		float radii[2] = { radius * fMap.scale, radius * fMap.scale };
 		r5_edges pixels = _Active()
-			? fLines.Round(units, R5ThinLines::kRoundRect, around)
+			? fLines.Round(units, R5ThinLines::kRoundRect, radii, around)
 			: Real(units);
 		_Put(around, c);
-		_Round(pixels, r5_edges(), radius * fMap.scale, 0, c);
+		_Round(pixels, r5_edges(), radii[0], 0, c);
 	}
 
 	void StrokeRound(const r5_edges& units, float radius, color c)
 	{
 		r5_edges outer = Real(units);
 		r5_edges inner = Real(Inset(units, 1));
-		if (_Active())
-			fLines.RoundFrame(units, &fClip, outer, inner);
-		_Round(outer, inner, radius > 0 ? (radius + 0.5f) * fMap.scale : 0,
-			max_c(0.0f, (radius - 0.5f) * fMap.scale), c);
+		float outerRadius = radius > 0 ? (radius + 0.5f) * fMap.scale : 0;
+		float innerRadius = max_c(0.0f, (radius - 0.5f) * fMap.scale);
+		float outerRadii[2] = { outerRadius, outerRadius };
+		float innerRadii[2] = { innerRadius, innerRadius };
+		if (_Active()) {
+			fLines.RoundFrame(units, &fClip, outerRadii, innerRadii, outer,
+				inner);
+		}
+		_Round(outer, inner, outerRadii[0], innerRadii[0], c);
 	}
 
 	void Ellipse(const r5_edges& units, color c)
 	{
 		r5_thin_pixels around;
 		r5_edges pixels = _Active()
-			? fLines.Round(units, R5ThinLines::kEllipse, around)
+			? fLines.Round(units, R5ThinLines::kEllipse, NULL, around)
 			: Real(units);
 		_Put(around, c);
 		_Round(pixels, r5_edges(), pixels.Size(0) / 2.0f, 0, c);
@@ -357,6 +382,13 @@ private:
 		uint64 id = 0;
 		for (int32 i = 0; i < 4; i++)
 			id = id * 65537 + (uint32)fViewClip.v[i];
+		for (const r5_edges& hole : fHoles) {
+			BRegion out;
+			out.Include(Real(hole).Rect());
+			fClip.Exclude(&out);
+			for (int32 i = 0; i < 4; i++)
+				id = id * 65537 + (uint32)hole.v[i] + 1;
+		}
 		fLines.SetClipping(1, id);
 	}
 
@@ -396,10 +428,22 @@ private:
 				y < min_c(e.v[3], fClipEdges.v[3]); y++) {
 			for (int32 x = max_c(e.v[0], fClipEdges.v[0]);
 					x < min_c(e.v[2], fClipEdges.v[2]); x++) {
+				if (_InHole(x, y))
+					continue;
 				color& pixel = fPixels[y * fWidth + x];
 				pixel = fAlpha == 1 ? c : Mix(pixel, c, fAlpha);
 			}
 		}
+	}
+
+	bool _InHole(int32 x, int32 y) const
+	{
+		for (const r5_edges& hole : fHoles) {
+			r5_edges e = Real(hole);
+			if (x >= e.v[0] && x < e.v[2] && y >= e.v[1] && y < e.v[3])
+				return true;
+		}
+		return false;
 	}
 
 	static bool _Inside(const r5_edges& e, float r, float x, float y)
@@ -429,6 +473,8 @@ private:
 				y < min_c(outer.v[3], fClipEdges.v[3]); y++) {
 			for (int32 x = max_c(outer.v[0], fClipEdges.v[0]);
 					x < min_c(outer.v[2], fClipEdges.v[2]); x++) {
+				if (_InHole(x, y))
+					continue;
 				int32 hits = 0;
 				// only the pixels at a corner are worth more than one look
 				bool plain = !_AtCorner(outer, r, x, y)
@@ -463,8 +509,10 @@ private:
 	int32				fHeight;
 	r5_edges			fUnits;
 	r5_edges			fDirty;
+	r5_edges			fView;
 	r5_edges			fViewClip;
 	r5_edges			fClipEdges;
+	std::vector<r5_edges> fHoles;
 	BRegion				fClip;
 	std::vector<color>	fPixels;
 	float				fAlpha = 1;
@@ -597,7 +645,15 @@ draw_list(Canvas& c, theme look, const box& r)
 		c.Frame(r, kPanel);
 		in = Canvas::Inset(r, 1);
 		c.Frame(in, kPanel);
+		// only the line and the corners: DrawScrollViewFrame()
+		const int32 arc = look == kModern ? 3 : 1;
+		c.ClipOut(box(in.v[0] + 1, in.v[1] + arc, in.v[2] - 1,
+			in.v[3] - arc));
+		c.ClipOut(box(in.v[0] + arc, in.v[1] + 1, in.v[2] - arc,
+			in.v[3] - 1));
 		draw_face(c, in, look == kModern ? 3 : 0, kPanel, kThin);
+		c.NoClip();
+		c.Clip(r);
 		in = Canvas::Inset(in, 1);
 	}
 	const int32 bar = 15;
@@ -635,6 +691,53 @@ draw_list(Canvas& c, theme look, const box& r)
 }
 
 
+/*!	A corner of a Classic tab: HaikuControlLook::_DrawRoundCornerLeftTop()
+	and _DrawRoundCornerRightTop().
+*/
+static void
+draw_classic_corner(Canvas& c, const box& corner, bool right, color back,
+	color edge, color frame, color bevel, color face)
+{
+	const int32 w = corner.Size(0) - 1, h = corner.Size(1) - 1;
+	box e(right ? corner.v[2] - 1 - 2 * w : corner.v[0], corner.v[1],
+		right ? corner.v[2] : corner.v[0] + 2 * w + 1,
+		corner.v[1] + 2 * h + 1);
+	c.Clip(corner);
+	c.Fill(corner, back);
+	for (color ring : { edge, frame, bevel, face }) {
+		c.Ellipse(e, ring);
+		e = Canvas::Inset(e, 1);
+	}
+}
+
+
+//! HaikuControlLook::DrawActiveTab(), the tab at the top.
+static void
+draw_classic_tab(Canvas& c, const box& r)
+{
+	const color edge = 0xe8ebf0, frame = 0x9aa0a8, light = 0xfefefe,
+		shadow = 0xd4d8dd, face = 0xeef1f5;
+	box left(r.v[0], r.v[1], r.v[0] + 5, r.v[1] + 5);
+	box right(r.v[2] - 5, r.v[1], r.v[2], r.v[1] + 5);
+	draw_classic_corner(c, left, false, kPanel, edge, frame, light, face);
+	draw_classic_corner(c, right, true, kPanel, edge, frame, light, face);
+	c.Clip(r);
+	c.ClipOut(left);
+	c.ClipOut(right);
+	// _DrawFrame() without a bottom: edge, frame, bevel
+	box in(r);
+	for (color line : { edge, frame, light }) {
+		int32 x2 = in.v[2] - 1, y2 = in.v[3] - 1;
+		c.LineArray({ { in.v[0], y2, in.v[0], in.v[1], line },
+			{ in.v[0] + 1, in.v[1], x2, in.v[1], line },
+			{ x2, in.v[1] + 1, x2, y2, line == light ? shadow : line } });
+		in = box(in.v[0] + 1, in.v[1] + 1, in.v[2] - 1, in.v[3]);
+	}
+	c.Gradient(in, face);
+	c.NoClip();
+}
+
+
 //! The tabs of a tab view: draw_tab() and DrawTabFrame().
 static void
 draw_tabs(Canvas& c, theme look, const box& strip)
@@ -645,7 +748,11 @@ draw_tabs(Canvas& c, theme look, const box& strip)
 		for (int32 i = 0; i < 2; i++) {
 			box r = at(strip.v[0] + 4 + i * 38, strip.v[1] + (i ? 3 : 0), 38,
 				strip.Size(1) - (i ? 3 : 0));
-			color face = i ? 0xdcdfe3 : 0xeef1f5;
+			if (i == 0) {
+				draw_classic_tab(c, r);
+				continue;
+			}
+			color face = 0xdcdfe3;
 			c.LineArray({ { r.v[0], y2 - 1, r.v[0], r.v[1], 0x9aa0a8 },
 				{ r.v[0], r.v[1], r.v[2] - 1, r.v[1], 0x9aa0a8 },
 				{ r.v[2] - 1, r.v[1], r.v[2] - 1, y2 - 1, 0x9aa0a8 } });
@@ -908,7 +1015,7 @@ draw_scene(Canvas& c, theme look, int32 dx, int32 dy)
 	box edge = Canvas::Inset(frame, look == kClassic ? -5 : -1);
 	c.Clip(box(edge.v[0], edge.v[1] - 17, edge.v[2], edge.v[3]));
 	draw_window(c, look, frame, 96);
-	c.Clip(frame);
+	c.View(frame);
 	c.Erase(frame, kPanel);
 	int32 x = frame.v[0], y = frame.v[1];
 	draw_tabs(c, look, at(x, y + 5, frame.Size(0), 18));
@@ -924,7 +1031,7 @@ draw_scene(Canvas& c, theme look, int32 dx, int32 dy)
 		c.Ellipse(dot, kLine);
 		c.Ellipse(Canvas::Inset(dot, 1), kWhite);
 	}
-	c.NoClip();
+	c.View(box(0, 0, kSceneWidth, kSceneHeight));
 }
 
 
@@ -1214,6 +1321,137 @@ test_tab_buttons(int32 percent)
 }
 
 
+/*!	How well a frame closes at a corner: the weakest pixel, in percent of the
+	line, on the best way from one side to the other, diagonally too. The
+	corner of \a e, seen from there inwards, \a n pixels large. \a near: how
+	far the line can be from the edge.
+*/
+static int32
+corner_strength(const Canvas& c, const box& e, int32 corner, int32 n,
+	int32 near, color ink)
+{
+	std::vector<int32> part(n * n);
+	for (int32 y = 0; y < n; y++) {
+		for (int32 x = 0; x < n; x++) {
+			color pixel = c.At(corner & 1 ? e.v[2] - 1 - x : e.v[0] + x,
+				corner & 2 ? e.v[3] - 1 - y : e.v[1] + y);
+			// in green
+			int32 back = (kPanel >> 8) & 0xff;
+			part[y * n + x] = (back - (int32)((pixel >> 8) & 0xff)) * 100
+				/ (back - (int32)((ink >> 8) & 0xff));
+		}
+	}
+	for (int32 strength = 100; strength > 0; strength -= 5) {
+		std::vector<bool> seen(n * n);
+		std::vector<int32> next;
+		for (int32 x = 0; x < near; x++)
+			next.push_back((n - 1) * n + x);
+		while (!next.empty()) {
+			int32 at = next.back();
+			next.pop_back();
+			if (seen[at] || part[at] < strength)
+				continue;
+			seen[at] = true;
+			int32 x = at % n, y = at / n;
+			if (x == n - 1 && y < near)
+				return strength;
+			for (int32 i = 0; i < 9; i++) {
+				int32 px = x + i % 3 - 1, py = y + i / 3 - 1;
+				if (px >= 0 && py >= 0 && px < n && py < n)
+					next.push_back(py * n + px);
+			}
+		}
+	}
+	return 0;
+}
+
+
+/*!	Frames whose corners are cut out of straight lines close at each corner,
+	as well as they do at 100 %, or for at least about a half.
+*/
+static void
+test_corners(int32 percent)
+{
+	const float scale = percent / 100.0f;
+	struct {
+		const char*	name;
+		bool		open;
+		color		line;
+		int32		reach;
+		std::function<void(Canvas&, const box&)> draw;
+	} const ways[] = {
+		{ "a list in R5", false, kThin, 6, [](Canvas& c, const box& r) {
+			draw_list(c, kR5, Canvas::Inset(r, -1)); } },
+		{ "a list in R5 Modern", false, kThin, 6,
+			[](Canvas& c, const box& r) {
+				draw_list(c, kModern, Canvas::Inset(r, -1)); } },
+		{ "a list in Classic", false, 0x9aa0a8, 6,
+			[](Canvas& c, const box& r) {
+				draw_list(c, kClassic, Canvas::Inset(r, -1)); } },
+		{ "a frame, a face over it, a list", false, kThin, 6,
+			[](Canvas& c, const box& r) {
+				c.Frame(r, kPanel);
+				draw_face(c, r, 3, kPanel, kThin);
+				c.Erase(Canvas::Inset(r, 1), kWhite); } },
+		{ "a frame, a round outline over it", false, kInk, 12,
+			[](Canvas& c, const box& r) {
+				c.Frame(r, kPanel);
+				c.StrokeRound(r, 6, kInk);
+				c.Fill(Canvas::Inset(r, 3), kPanel); } },
+		{ "a button in R5", false, kLine, 9, [](Canvas& c, const box& r) {
+			draw_button(c, kR5, Canvas::Inset(r, -1)); } },
+		{ "a button in R5 Modern", false, kLine, 9,
+			[](Canvas& c, const box& r) {
+				draw_button(c, kModern, Canvas::Inset(r, -1)); } },
+		{ "a field in R5 Modern", false, kLine, 9,
+			[](Canvas& c, const box& r) {
+				draw_field(c, kModern, Canvas::Inset(r, -1), false); } },
+		{ "a box in R5 Modern", false, kThin, 12,
+			[](Canvas& c, const box& r) { draw_box(c, kModern, r); } },
+		{ "a tab in R5 Modern", true, kThin, 12,
+			[](Canvas& c, const box& r) {
+				c.Clip(r);
+				box shape(r.v[0], r.v[1], r.v[2], r.v[3] + 8);
+				c.FillRound(shape, 8, kThin);
+				c.FillRound(Canvas::Inset(shape, 1), 7, kPanel);
+				c.NoClip(); } },
+		{ "a tab in Classic", true, 0x9aa0a8, 8,
+			[](Canvas& c, const box& r) {
+				draw_classic_tab(c, Canvas::Inset(r, -1)); } }
+	};
+
+	for (const auto& way : ways) {
+		int32 wanted[4] = { 0, 0, 0, 0 };
+		for (int32 p = -1; p < 16; p++) {
+			// the first one is at 100 %
+			const float now = p < 0 ? 1.0f : scale;
+			const int32 place = max_c(p, (int32)0);
+			Canvas c(90, 90, now, true);
+			c.Erase(box(0, 0, 90, 90), kPanel);
+			box r = at(5 + place % 8, 6 + place, 50 + place / 2,
+				50 + place % 5);
+			way.draw(c, r);
+			// a line can start in the spare pixel of the one outside it
+			const int32 more = R5ThinLines::Width(now);
+			const box e = Canvas::Inset(c.Real(r), -more);
+			for (int32 corner = 0; corner < (way.open ? 2 : 4); corner++) {
+				int32 strength = corner_strength(c, e, corner,
+					(int32)ceilf(way.reach * now) + more,
+					more + (int32)ceilf(2 * now), way.line);
+				if (p < 0)
+					wanted[corner] = strength;
+				// an arc that runs between two pixels gives each a half
+				CHECK(strength >= 30
+						&& strength >= min_c(wanted[corner], (int32)50) - 5,
+					"%d %%, %s at %d: corner %d closes for %d %%, %d at 100",
+					(int)percent, way.name, (int)p, (int)corner,
+					(int)strength, (int)wanted[corner]);
+			}
+		}
+	}
+}
+
+
 //! A button and two kinds of field below each other start at one pixel.
 static void
 test_aligned(int32 percent, theme look)
@@ -1399,6 +1637,7 @@ main(int argc, char** argv)
 		if (only != 0 && percent != only)
 			continue;
 		test_width(percent);
+		test_corners(percent);
 		test_frames(percent);
 		test_side_by_side(percent);
 		test_window_frame(percent);
