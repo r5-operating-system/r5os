@@ -1221,11 +1221,17 @@ def check_intel_next(commit: str) -> None:
         ": > $d/intel_extreme_screen_start",
         'echo "== screen"', "sh $N screen", 'echo "== settings"',
         "cat $d/intel_extreme", 'echo "== mark"', "ls $d",
+        "cp $d/intel_extreme $T/screen",
+        'echo "== early"', "sh $N > $T/o; cat $d/intel_extreme",
         ": > $d/intel_extreme_screen_start",
-        "say intel_gpu_000200 runs", "say framebuffer failed",
-        "say intel_extreme_000200 after", 'echo "== twice"',
+        "again() { cp $T/screen $d/intel_extreme; }",
+        "say intel_gpu_000200 runs", "again", "say framebuffer failed", "again",
+        "say intel_extreme_000200 after",
+        'echo "== back"', "cat $d/intel_extreme", 'echo "== twice"',
         "sh $N screen > $T/o; cat $d/intel_extreme", 'echo "== cpu"',
-        "sh $N screen cpu > $T/o; cat $d/intel_extreme", 'echo "== end"']) + "\n",
+        "sh $N screen cpu > $T/o; cat $d/intel_extreme", 'echo "== cpuback"',
+        ": > $d/intel_extreme_screen_start",
+        "sh $N > $T/o; cat $d/intel_extreme", 'echo "== end"']) + "\n",
         encoding="utf-8", newline="\n")
     path = wsl(f"wslpath -u '{run}'").strip()
     out = wsl(f"sh '{path}'")
@@ -1238,6 +1244,12 @@ def check_intel_next(commit: str) -> None:
         if part(name) != screen_start(draws):
             die(f"intel-next screen ({name}) writes {part(name)}, "
                 f"want {screen_start(draws)}")
+    # typed too early it changes nothing; after that start the usual ones are back
+    if part("early") != screen_start("true"):
+        die(f"intel-next before the start writes {part('early')}")
+    for name in ("back", "cpuback"):
+        if part(name) != HANG_START:
+            die(f"intel-next ({name}) leaves {part(name)}, want {HANG_START}")
     if part("mark") != ["intel_extreme"]:
         die(f"intel-next screen leaves {part('mark')}")
     for name, want in (("before", "intel_extreme has the screen."),
