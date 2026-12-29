@@ -5560,10 +5560,11 @@ gpu_bo_import(gpu_client* client, void* buffer, size_t length)
 
 
 /* R5_GPU_BO_PRESENT_MARK (+ 32). SET records the calling file's last
- * submit on its own buffer, for each ring; the program cannot give a
- * number. GET reads it, for app_server's FENCE_WAIT with timeout 0. With
- * jobs on two rings, the last one can be done while an earlier one still
- * draws, so GET gives the one that is not done yet (r5_sched_last). */
+ * submit on ring 0, on its own buffer; the program cannot give a number.
+ * GET reads it, for app_server's FENCE_WAIT with timeout 0. Everything that
+ * is shown is drawn on ring 0, and a job there starts after the jobs that
+ * it waits for. The last job on another ring can be for a later picture: a
+ * video decoder works ahead (video decoding, step A7). */
 static status_t
 gpu_bo_mark(gpu_client* client, void* buffer, size_t length)
 {
@@ -5577,12 +5578,10 @@ gpu_bo_mark(gpu_client* client, void* buffer, size_t length)
 	if (bo == NULL)
 		return B_BAD_VALUE;
 	if (in.op == R5_GPU_MARK_SET)
-		memcpy(bo->backing->readySequence, client->lastOnRing,
-			sizeof(client->lastOnRing));
+		bo->backing->readySequence = client->lastOnRing[0];
 	else if (in.op != R5_GPU_MARK_GET)
 		return B_BAD_VALUE;
-	in.sequence = r5_sched_last(sJobs, kMaxJob, bo->backing->readySequence,
-		R5_GPU_RING_MAX, sHighestSched);
+	in.sequence = bo->backing->readySequence;
 	return gpu_copy_out(buffer, length, &in, sizeof(in));
 }
 

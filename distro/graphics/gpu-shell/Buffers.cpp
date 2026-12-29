@@ -468,6 +468,10 @@ Card::_Import(File* file, void* buffer, size_t length)
 }
 
 
+/*!	Everything that is shown is drawn on ring 0, and a job there starts after the
+	jobs that it waits for. The last job on another ring can be for a later
+	picture, because a video decoder works ahead. So only ring 0 counts.
+*/
 status_t
 Card::_Mark(File* file, void* buffer, size_t length)
 {
@@ -481,11 +485,10 @@ Card::_Mark(File* file, void* buffer, size_t length)
 
 	Memory* memory = handle->memory;
 	if (in.op == R5_GPU_MARK_SET)
-		memcpy(memory->ready, file->fLastOnRing, sizeof(memory->ready));
+		memory->ready = file->fLastOnRing[0];
 	else if (in.op != R5_GPU_MARK_GET)
 		return B_BAD_VALUE;
-	in.sequence = r5_sched_last(fJobs, kMaxJobs, memory->ready,
-		R5_GPU_RING_MAX, fHighest);
+	in.sequence = memory->ready;
 	return copy_out(buffer, length, &in, sizeof(in));
 }
 

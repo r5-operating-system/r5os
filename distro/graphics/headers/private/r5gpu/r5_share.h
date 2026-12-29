@@ -397,10 +397,9 @@ enum r5_mark_state {
 };
 
 
-/* Whether the image behind a present mark is done. With jobs on more than one
- * ring BO_PRESENT_MARK gives the highest number that is not done yet, and an
- * earlier one may still run when that one is. So it is read again after each
- * wait, until it gives a number that was waited for: then none is left.
+/* Whether the image behind a present mark is done. The program can present
+ * the image again during a wait. So the mark is read again after each wait,
+ * until it gives a number that was waited for: then none is left.
  * read(uint64_t*) is 0 when it gave a number; wait(uint64_t) is true when
  * that job is done. *_sequence is the last number read. */
 template<typename Read, typename Wait>
