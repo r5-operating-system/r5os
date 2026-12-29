@@ -77,6 +77,11 @@
 
 #include <map>
 #include <stdio.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <sys/stat.h>
+// SPDX-SnippetEnd
 
 #include "AuthenticationPanel.h"
 #include "BaseURL.h"
@@ -888,7 +893,15 @@ BrowserWindow::MessageReceived(BMessage* message)
 
 		case SAVE_PAGE:
 		{
-			fSavePanel->SetSaveText(CurrentWebView()->MainFrameTitle());
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// A title can hold a slash, a file name can't.
+			BString name(CurrentWebView()->MainFrameTitle());
+			name.ReplaceAll('/', '-');
+			name.Truncate(B_FILE_NAME_LENGTH - 1);
+			fSavePanel->SetSaveText(name);
+			// SPDX-SnippetEnd
 			fSavePanel->Show();
 			break;
 		}
@@ -900,10 +913,39 @@ BrowserWindow::MessageReceived(BMessage* message)
 
 			if (message->FindRef("directory", &ref) == B_OK
 				&& message->FindString("name", &name) == B_OK) {
-				BDirectory dir(&ref);
-				BFile output(&dir, name,
-					B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
-				CurrentWebView()->WebPage()->GetContentsAsMHTML(output);
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				// First the whole page in memory, so that an old file is only
+				// erased when there is a new one to write. The status WebKit
+				// returns can't be used: 1.10.0 adds to a size that it never
+				// set.
+				BMallocIO page;
+				CurrentWebView()->WebPage()->GetContentsAsMHTML(page);
+
+				status_t status = page.BufferLength() > 0 ? B_OK : B_ERROR;
+				if (status == B_OK) {
+					BDirectory dir(&ref);
+					BFile output(&dir, name,
+						B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
+					status = output.InitCheck();
+					if (status == B_OK) {
+						status = output.WriteExactly(page.Buffer(),
+							page.BufferLength());
+					}
+				}
+				if (status != B_OK) {
+					BString text(B_TRANSLATE_COMMENT("The page could not be "
+						"saved.\n\nError: %error", "Don't translate variable "
+						"%error"));
+					text.ReplaceFirst("%error", strerror(status));
+					BAlert* alert = new BAlert(B_TRANSLATE("Save page error"),
+						text.String(), B_TRANSLATE("OK"), NULL, NULL,
+						B_WIDTH_AS_USUAL, B_STOP_ALERT);
+					alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
+					alert->Go(NULL);
+				}
+				// SPDX-SnippetEnd
 			}
 
 			break;
@@ -2836,7 +2878,11 @@ BrowserWindow::_HandlePageSourceResult(const BMessage* message)
 	if (ret == B_OK && url.FindFirst("file://") == 0) {
 		// Local file
 		url.Remove(0, strlen("file://"));
-		pathToPageSource.SetTo(url.String());
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		pathToPageSource.SetTo(BUrl::UrlDecode(url, true).String());
+		// SPDX-SnippetEnd
 	} else {
 		// Something else, store it.
 		// TODO: What if it isn't HTML, but for example SVG?
@@ -2855,6 +2901,13 @@ BrowserWindow::_HandlePageSourceResult(const BMessage* message)
 			B_CREATE_FILE | B_ERASE_FILE | B_WRITE_ONLY);
 		if (ret == B_OK)
 			ret = pageSourceFile.InitCheck();
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// Everyone on this computer shares that folder.
+		if (ret == B_OK)
+			ret = pageSourceFile.SetPermissions(S_IRUSR | S_IWUSR);
+		// SPDX-SnippetEnd
 
 		if (ret == B_OK) {
 			ssize_t written = pageSourceFile.Write(source.String(),
