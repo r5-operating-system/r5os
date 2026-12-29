@@ -12,6 +12,20 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-30 - Secure connections to an IP address accept the right certificate (#6450)
+
+**Problem ([#6450](https://github.com/r5-operating-system/r5os/issues/6450)).** For a connection such as `https://192.0.2.1/`, `BSecureSocket` looked for the address among the DNS names in the certificate. IP addresses have their own place there, so a certificate that was right was refused. The address was also sent to the server as its name, which RFC 6066 does not allow.
+
+**What changed.** An IP address is compared with the addresses in the certificate, and is not sent as a name. An IPv6 address may come in brackets, or with a zone (`fe80::1%2`); the zone is not compared. Host names work as before. `BProxySecureSocket`, mail with STARTTLS and printing over TLS use the same code.
+
+**Different from before.** A certificate that has the IP address only as a DNS name or as its common name was accepted, and is refused now. That is what the standard asks and what browsers do. A program that shows a question about a certificate it cannot check, still shows it.
+
+Ported from RenkuOS pull request 2388 by Ian Dumych. In R5 it is a function of its own, so that it can be tested apart.
+
+**Tested.** On a PC, `scripts/test-secure-socket.sh` (new) makes 20 TLS connections in memory with the real OpenSSL and certificates made for the test: addresses, names, and names that look like an address. All 20 go as they should; the code from before this change gets 11 of them wrong. The changed file compiles with R5's compiler.
+
+**Limits.** Not run in R5 yet, and not tried with a real router or NAS. A `BNetworkAddress` that was made from a bare socket address has no host name, and then no name or address is checked, as before.
+
 ## 2026-12-29 - Test stick: play-test takes less than three minutes
 
 **What was wrong.** On its first run on an Intel card `play-test` said that MediaPlayer was gone while the film was playing. It looked for MediaPlayer in what `ps` prints. By the source of `ps` and of the kernel that line has to be there: the path and the arguments, cut at 63 characters. Why it was not found is not known. So the check that MediaPlayer closes always passed too. The run also took ten minutes of the same film, and a player that a person closed counted as a failure. Stopping the test left its settings for films behind.
