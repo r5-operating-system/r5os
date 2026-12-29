@@ -1244,7 +1244,8 @@ grow_directory(work* job, exfat_node* parent, exfat_node* directory);
 
 static status_t
 shrink_allocation(work* job, exfat_node* parent, exfat_node* node,
-	uint64 dataLength, uint64 validLength, const exfat_time* now, bool stamp);
+	uint64 dataLength, uint64 validLength, const exfat_time* now,
+	uint32 times);
 
 /*!	Clears \a count entries behind the end of a folder, at \a index. They must
 	be empty, but after a power cut the disk can have the second block of a new
@@ -2629,7 +2630,7 @@ write_node_entry(work* job, exfat_node* parent, exfat_node* node,
 status_t
 exfat_set_size(exfat_store* store, exfat_disk* disk, exfat_node* parent,
 	exfat_node* node, uint64 dataLength, uint64 validLength,
-	const exfat_time* now, bool stamp)
+	const exfat_time* now, uint32 times)
 {
 	if (!exfat_length_ok(disk, node))
 		return B_BAD_DATA;
@@ -2652,7 +2653,7 @@ exfat_set_size(exfat_store* store, exfat_disk* disk, exfat_node* parent,
 	uint32 newCount = clusters_for(disk, dataLength);
 	if (newCount < oldCount) {
 		status = shrink_allocation(&job, parent, node, dataLength, validLength,
-			now, stamp);
+			now, times);
 		work_close(&job);
 		return status;
 	}
@@ -2675,9 +2676,8 @@ exfat_set_size(exfat_store* store, exfat_disk* disk, exfat_node* parent,
 	node->valid_length = validLength;
 	if (!node->is_dir && dataLength != oldData)
 		node->attributes = (uint16)(node->attributes | kAttrArchive);
-	uint32 timeWhich = stamp ? (EXFAT_TIME_MODIFY | EXFAT_TIME_ACCESS) : 0;
 	if (!node->root && !node->detached)
-		status = write_node_entry(&job, parent, node, now, timeWhich, false,
+		status = write_node_entry(&job, parent, node, now, times, false,
 			NULL, 0);
 	if (status != B_OK) {
 		// (without can_write, the entry on the disk can have the new size)
@@ -2811,7 +2811,8 @@ free_tail(work* job, uint32 tailCluster, uint32 freeStart, uint32 newCount,
    The directory entry is updated first, then the tail is unlinked. */
 static status_t
 shrink_allocation(work* job, exfat_node* parent, exfat_node* node,
-	uint64 dataLength, uint64 validLength, const exfat_time* now, bool stamp)
+	uint64 dataLength, uint64 validLength, const exfat_time* now,
+	uint32 times)
 {
 	uint32 oldCount = clusters_for(job->disk, node->data_length);
 	uint32 newCount = clusters_for(job->disk, dataLength);
@@ -2854,7 +2855,7 @@ shrink_allocation(work* job, exfat_node* parent, exfat_node* node,
 	status_t status = B_OK;
 	if (!node->root && !node->detached) {
 		status = write_node_entry(job, parent, node, now,
-			stamp ? (EXFAT_TIME_MODIFY | EXFAT_TIME_ACCESS) : 0, false, NULL, 0);
+			times, false, NULL, 0);
 	}
 	if (status != B_OK) {
 		node->first_cluster = oldFirst;
@@ -3307,7 +3308,7 @@ exfat_write_bytes(exfat_store* store, exfat_disk* disk, exfat_node* parent,
 	uint64 oldValid = node->valid_length;
 	if (end > node->data_length) {
 		status_t status = exfat_set_size(store, disk, parent, node, end,
-			oldValid, now, false);
+			oldValid, now, 0);
 		if (status != B_OK)
 			return status;
 	}
@@ -3354,7 +3355,7 @@ exfat_write_bytes(exfat_store* store, exfat_disk* disk, exfat_node* parent,
 	} else
 		newValid = end;
 	status = exfat_set_size(store, disk, parent, node, node->data_length,
-		newValid, now, true);
+		newValid, now, EXFAT_TIME_MODIFY | EXFAT_TIME_ACCESS);
 	if (status == B_OK)
 		*transferred = length;
 	return status;

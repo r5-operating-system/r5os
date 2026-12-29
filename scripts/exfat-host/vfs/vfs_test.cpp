@@ -1263,6 +1263,14 @@ public:
 		return SetStat(stat, B_STAT_MODIFICATION_TIME);
 	}
 
+	status_t SetAccessTime(time_t time)
+	{
+		struct stat stat = GetStat();
+		stat.st_atim.tv_sec = time;
+		stat.st_atim.tv_nsec = 0;
+		return SetStat(stat, B_STAT_ACCESS_TIME);
+	}
+
 	status_t SetMode(mode_t mode)
 	{
 		struct stat stat = GetStat();
@@ -1679,6 +1687,63 @@ test_times()
 		"also after the valid length moved");
 	check(File("later").GetStat().st_mtim.tv_sec == sClock,
 		"a write after that sets the current time");
+}
+
+
+// Only the access time is set, while the data still has to be written.
+static void
+test_access_time()
+{
+	const time_t kOld = 1500000000;
+	sClock = 1766000000;
+	{
+		File file("read", O_RDWR | O_CREAT);
+		file.Write(0, "text");
+		file.Sync();
+		sClock += 50;
+		file.Write(0, "data");
+		check(file.SetAccessTime(kOld) == B_OK, "set the access time");
+		sClock += 100;
+		check(file.Close() == B_OK, "close");
+		File mapped("mapped", O_RDWR | O_CREAT);
+		mapped.SetSize(2 * B_PAGE_SIZE);
+		mapped.Sync();
+		mapped.Map(0, "data");
+		check(mapped.SetAccessTime(kOld) == B_OK, "set that of a mapping");
+		File after("after", O_RDWR | O_CREAT);
+		after.SetSize(2 * B_PAGE_SIZE);
+		after.Sync();
+		after.SetAccessTime(kOld);
+		sClock += 50;
+		after.Map(0, "data");
+		File kept("kept", O_RDWR | O_CREAT);
+		kept.Write(0, "data");
+		kept.SetTime(kOld);
+		check(kept.SetAccessTime(kOld + 10) == B_OK, "after the other one");
+		File later("written", O_RDWR | O_CREAT);
+		later.Write(0, "data");
+		later.SetAccessTime(kOld);
+		later.Write(4, "more");
+	}
+	sClock += 100;
+	{
+		File closed("read");
+		check(closed.SetAccessTime(kOld + 20) == B_OK, "nothing to write");
+	}
+	remount();
+	struct stat stat = File("read").GetStat();
+	check(stat.st_atim.tv_sec == kOld + 20 && stat.st_mtim.tv_sec == 1766000150,
+		"the access time that was set, and the time of the close");
+	check(File("mapped").GetStat().st_atim.tv_sec == kOld, "of the mapping");
+	stat = File("after").GetStat();
+	check(stat.st_atim.tv_sec == kOld && stat.st_mtim.tv_sec == 1766000200,
+		"a write through mmap() after that sets the modification time");
+	stat = File("kept").GetStat();
+	check(stat.st_atim.tv_sec == kOld + 10 && stat.st_mtim.tv_sec == kOld,
+		"both times that were set");
+	stat = File("written").GetStat();
+	check(stat.st_atim.tv_sec == 1766000200
+		&& stat.st_mtim.tv_sec == 1766000200, "a write sets both again");
 }
 
 
@@ -2656,6 +2721,33 @@ test_removed_folder()
 }
 
 
+// The folder above the removed one is gone as well.
+static void
+test_removed_folder_above()
+{
+	Folder root;
+	check(root.MakeFile("file", "text") == B_OK, "make a file");
+	check(root.MakeFolder("above") == B_OK, "make a folder");
+	Folder* above = new Folder(root, "above");
+	check(above->MakeFolder("gone") == B_OK, "make a folder in it");
+	Folder gone(*above, "gone");
+	check(above->RemoveFolder("gone") == B_OK, "remove that one");
+	delete above;
+	check(root.RemoveFolder("above") == B_OK, "and the one above it");
+	check(gone.MakeFile("new") == B_ENTRY_NOT_FOUND, "no file there");
+	check(gone.MakeFolder("new") == B_ENTRY_NOT_FOUND, "no folder there");
+	check(gone.Unlink("file") == B_ENTRY_NOT_FOUND, "nothing to unlink");
+	check(gone.RemoveFolder("file") == B_ENTRY_NOT_FOUND, "or to remove");
+	check(root.Rename("file", gone, "file") == B_ENTRY_NOT_FOUND,
+		"nothing goes there");
+	check(gone.Rename("file", root, "other") == B_ENTRY_NOT_FOUND,
+		"nothing comes from there");
+	check(gone.Rename("file", gone, "other") == B_ENTRY_NOT_FOUND,
+		"or is renamed there");
+	check(root.ReadFile("file") == "text", "the file is where it was");
+}
+
+
 // A temporary file is used on after its folder is removed.
 static void
 test_deleted_in_removed_folder()
@@ -2774,6 +2866,39 @@ test_unlink_stat_race()
 			else
 				race([] { return false; }, step, use, remove);
 			check(file.ReadAll() == "data", "it can still be read");
+		}
+	}
+	// With data that is not written yet, and deleted while the folder is looked
+	// up, before the locks. Or a file with a shorter name gets the place of the
+	// entry then.
+	const char* kName = "a-name-in-two-parts";
+	for (int step = 1; step <= kRaceSteps; step++) {
+		for (int kind = 0; kind < 4; kind++) {
+			const bool replaced = kind >= 2;
+			File file(kName, O_RDWR | O_CREAT);
+			file.Write(0, "data");
+			auto use = [&] {
+				check(file.SetAccessTime(1700000000) == B_OK,
+					"set the access time");
+			};
+			auto remove = [&] {
+				unlink_root(kName);
+				if (replaced)
+					check(Folder().MakeFile("new", "new") == B_OK, "make a file");
+			};
+			if (kind % 2 == 0)
+				race(file.Private(), step, remove, use);
+			else
+				race([] { return false; }, step, use, remove, "get_vnode");
+			check(file.ReadAll() == "data", "it can still be read");
+			if (((Volume*)sVolume.private_volume)->IsReadOnly()) {
+				check(false, "the volume can still be written");
+				return;
+			}
+			if (replaced) {
+				check(read_file("new") == "new", "the new file");
+				unlink_root("new");
+			}
 		}
 	}
 }
@@ -2943,6 +3068,35 @@ test_entry_error()
 				"under the name that rename() said");
 		});
 	}
+}
+
+
+// The disk fails while the old name is taken away, which is in two sectors. The
+// new one is in the first of them, and can be taken back: that must not lose the
+// file.
+static void
+test_rename_rollback()
+{
+	const std::string name(200, 'n');
+	{
+		Folder root;
+		check(root.MakeFile("a") == B_OK, "make a file before it");
+		check(root.MakeFile(name, "text") == B_OK, "make the file");
+		check(root.Unlink("a") == B_OK, "room for the new name");
+	}
+	auto check_file = [&](const char* when) {
+		Folder root;
+		check(root.ReadFile(name) == "text" || root.ReadFile("moved") == "text",
+			when);
+	};
+	each_write_fails([&] {
+		Folder root;
+		return root.Rename(name.c_str(), root, "moved");
+	}, [&](bool, bool) {
+		check_file("it has one of its names");
+	}, [&](bool, bool) {
+		check_file("also on the disk");
+	});
 }
 
 
@@ -4380,8 +4534,11 @@ test_names()
 {
 	const char* kName = "\xc3\xbc" "ber";
 	check(unmount_disk() == B_OK, "unmount");
-	{
-		// The table of the test image only knows "a" to "z". It is not packed.
+	uint64 tableSize;
+	memcpy(&tableSize, upcase_entry() + 24, 8);
+	if (tableSize == 65536 * 2) {
+		// A table that is not packed can be one that only knows "a" to "z". The
+		// packed one of exfatprogs has all letters.
 		uint8* entry = upcase_entry();
 		uint32 cluster;
 		memcpy(&cluster, entry + 20, 4);
@@ -4570,6 +4727,56 @@ test_fsync_order()
 }
 
 
+// The kernel calls fsync() for every file and folder that it forgets.
+static void
+test_fsync_read_only()
+{
+	const std::string text(3 * B_PAGE_SIZE, 't');
+	{
+		File file("a", O_RDWR | O_CREAT);
+		file.Write(0, text);
+		File other("b", O_RDWR | O_CREAT);
+		other.Write(0, text);
+	}
+	remount();
+	File file("a");
+	File other("b");
+	auto calls = [](File& file) {
+		sDiskCalls.clear();
+		check(file.Sync() == B_OK, "fsync");
+		return sDiskCalls;
+	};
+	check(file.ReadAll() == text, "read it");
+	check(calls(file) == "", "nothing was written since the mount");
+	sDiskCalls.clear();
+	check(root()->ops->fsync(&sVolume, root(), false) == B_OK, "a folder");
+	check(sDiskCalls == "", "nor to a folder");
+
+	// what was written has to get out of the cache of the drive
+	other.Write(0, "new");
+	check(calls(other).back() == 'f', "a file that was written");
+	check(calls(other) == "" && calls(file) == "", "once is enough");
+	other.Map(0, "map");
+	check(other.MSync() == B_OK, "the page writer");
+	check(calls(file).back() == 'f', "written by another one");
+	other.Map(0, "MAP");
+	check(calls(other).back() == 'f', "through mmap()");
+	check(file.SetTime(1500000000) == B_OK, "set the time");
+	const std::string entry = calls(file);
+	check(entry.find('w') != std::string::npos && entry.back() == 'f',
+		"an entry that is only in the block cache");
+	check(calls(file) == "", "and nothing after that");
+
+	// a flush that fails does not count
+	other.Write(0, "end");
+	check(other.MSync() == B_OK, "write it");
+	sPulled = true;
+	check(file.Sync() != B_OK, "the flush fails");
+	sPulled = false;
+	check(calls(file).back() == 'f', "it is tried again");
+}
+
+
 static const struct {
 	const char*	name;
 	void		(*function)();
@@ -4585,6 +4792,7 @@ static const struct {
 	{ "user-memory", test_user_memory },
 	{ "rights", test_rights },
 	{ "times", test_times },
+	{ "access-time", test_access_time },
 	{ "name", test_name },
 	{ "page-in-flight-cut", test_page_in_flight_cut },
 	{ "write-past-end", test_write_past_end },
@@ -4605,10 +4813,12 @@ static const struct {
 	{ "replace-folder-race", test_replace_folder_race },
 	{ "replace-grow-race", test_replace_grow_race },
 	{ "removed-folder", test_removed_folder },
+	{ "removed-folder-above", test_removed_folder_above },
 	{ "deleted-in-removed-folder", test_deleted_in_removed_folder },
 	{ "two-renames", test_two_renames },
 	{ "unlink-stat-race", test_unlink_stat_race },
 	{ "rename-error", test_rename_error },
+	{ "rename-rollback", test_rename_rollback },
 	{ "entry-error", test_entry_error },
 	{ "cut-error", test_cut_error },
 	{ "unlink-error", test_unlink_error },
@@ -4638,6 +4848,7 @@ static const struct {
 	{ "names", test_names },
 	{ "no-memory", test_no_memory },
 	{ "fsync-order", test_fsync_order },
+	{ "fsync-read-only", test_fsync_read_only },
 };
 
 

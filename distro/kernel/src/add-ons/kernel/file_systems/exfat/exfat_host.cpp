@@ -330,7 +330,7 @@ run(const char* path, bool large)
 		return 1;
 	}
 	status = exfat_set_size(&store, &disk, &root, &renamed, 100, 100, &time,
-		true);
+		EXFAT_TIME_MODIFY | EXFAT_TIME_ACCESS);
 	if (status != B_OK)
 		return fail("truncate", status);
 	status = exfat_read_bytes(&store, &disk, &renamed, 0, block, 100, &moved);
@@ -971,7 +971,7 @@ test_bitmap_next_free_edge(void)
 	node.detached = true; /* avoid directory write; exercises alloc_run + alloc_one */
 	node.flags = 0x01;
 	status_t status = exfat_set_size(&store, &disk, NULL, &node,
-		2u * blockSize, 0, NULL, false);
+		2u * blockSize, 0, NULL, 0);
 	int result = 0;
 	if (status != B_OK || disk.free_clusters != 0 || node.first_cluster < 2)
 		result = fail("bitmap_next_free edge", status);
@@ -1422,7 +1422,7 @@ size_and_cut()
 		status_t status = exfat_lookup(&store, &disk, &dir, name.c_str(), &node);
 		if (status == B_OK) {
 			status = exfat_set_size(&store, &disk, NULL, &node, 700, 700, &time,
-				true);
+				EXFAT_TIME_MODIFY | EXFAT_TIME_ACCESS);
 		}
 		if (status != B_OK)
 			return fail("block end size", status);
