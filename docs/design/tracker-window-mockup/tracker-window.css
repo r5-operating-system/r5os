@@ -1,0 +1,169 @@
+/* SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+   SPDX-License-Identifier: MIT */
+@font-face{font-family:Manrope;src:url(../../../distro/fonts/manrope/manrope-regular.ttf);font-weight:400}
+@font-face{font-family:Manrope;src:url(../../../distro/fonts/manrope/manrope-bold.ttf);font-weight:700}
+*{box-sizing:border-box}
+body{margin:0;background:#0f172a;font:12px/16px Manrope,sans-serif}
+#nav{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:8px 12px;color:#94a3b8}
+#nav b{margin:0 2px 0 12px}
+#nav button{font:inherit;padding:4px 10px;border:1px solid #475569;background:#1e293b;color:#e2e8f0;cursor:pointer}
+#nav button.on{background:#0084ff;border-color:#0084ff;color:#fff}
+body.shot #nav{display:none}
+
+/* colours: distro/ui/Themes.cpp, InterfaceDefs.cpp and pictures of a running R5 */
+.l{--panel:#eef1f5;--chrome:#f7f8fa;--doc:#fff;--ink:#141414;--line:#dddfe3;--edge:#fbfbfc;--field:#b6beca;--track:#e8ecf0;--knob:#d4dae0;--arrow:#9ea5af;
+ --accent:#0084ff;--tab1:#ffd843;--tab2:#ffd11f;--tabline:rgba(90,65,0,.35);--tabink:#0f1115;--itab:#e4e8ee;--itabink:#6b7280;
+ --glass:rgba(238,241,245,.62);--glassline:rgba(90,105,130,.24);--oldhead:#eef1f5;--oldline:#a7a9ac;--olddiv:#cbcdd0;--oldtri:#8f9193;--ctl:#f7f8fa;--ctlline:#b4bcc8;
+ --bandmix:18%;--submix:66%}
+.d{--panel:#2c323e;--chrome:#333a48;--doc:#222732;--ink:#eaf0f7;--line:#4e5460;--edge:#424752;--field:#535c70;--track:#303642;--knob:#4d566a;--arrow:#7c869a;
+ --accent:#287fda;--tab1:#eecc5d;--tab2:#ecc548;--tabline:rgba(60,40,0,.55);--tabink:#1a1a1a;--itab:#39404f;--itabink:#b3bccb;
+ --glass:rgba(38,44,54,.66);--glassline:rgba(255,255,255,.13);--oldhead:#2c323e;--oldline:#1f232b;--olddiv:#252a34;--oldtri:#12151b;--ctl:#3d4556;--ctlline:#535c70;
+ --bandmix:36%;--submix:70%}
+.c{--panel:#d8d8d8;--chrome:#e0e0e0;--doc:#fff;--ink:#000;--line:#b8b8b8;--edge:#989898;--field:#acacac;--track:#c4c4c4;--knob:#dcdcdc;--arrow:#6c6c6c;
+ --accent:#6698cb;--tab1:#ffcb00;--tab2:#ffcb00;--tabline:#a07c00;--tabink:#000;--itab:#e8e8e8;--itabink:#505050;
+ --oldhead:#dcdcdc;--oldline:#989898;--olddiv:#b8b8b8;--oldtri:#888;--ctl:#dedede;--ctlline:#8c8c8c;
+ --bandmix:32%;--submix:66%}
+/* the two derived colours, the same rule in every theme */
+.desk,.th{color:var(--ink);--band:color-mix(in srgb,var(--accent) var(--bandmix),var(--doc));--sub:color-mix(in srgb,var(--ink) var(--submix),var(--doc));
+ --iband:color-mix(in srgb,var(--ink) 12%,var(--doc));--headink:color-mix(in srgb,var(--ink) var(--submix),var(--panel));--hair:var(--line)}
+.r5,.cl{--rw:0;--rf:0;--rk:0;--pad:10px}.mo{--rw:18px;--rf:5px;--rk:4px;--pad:16px}
+
+.desk{position:relative;overflow:hidden;background:url(../../../distro/artwork/r5-wallpaper.jpg) center/cover;color:var(--ink)}
+.desk.cl{background:#336698}
+.cap{position:absolute;padding:3px 11px;border-radius:12px;background:rgba(15,23,42,.78);color:#fff;font-weight:700;white-space:nowrap}
+.cap span{font-weight:400;opacity:.85}
+
+.th{position:absolute;inset:0}
+
+/* frame */
+.win{position:absolute}
+.tab{position:absolute;left:0;top:0;width:250px;height:50px;border-radius:var(--rw) var(--rw) 0 0;background:linear-gradient(var(--tab1),var(--tab2) 32px)}
+.tab b{max-width:184px;overflow:hidden;text-overflow:ellipsis;position:absolute;left:35px;top:8px;color:var(--tabink);font-size:12.5px;white-space:nowrap}
+.sq{position:absolute;border:1px solid var(--tabline);background:rgba(255,255,255,.55)}
+.body{position:absolute;left:0;right:0;top:32px;bottom:0;border-radius:var(--rw);border:1px solid var(--edge);background:var(--panel);overflow:hidden;display:flex;flex-direction:column}
+.fx .body{box-shadow:0 5px 16px rgba(0,0,0,.34)}.fx .tab{box-shadow:0 0 10px rgba(0,0,0,.16)}
+.inact .tab{background:var(--itab)}.inact .tab b{color:var(--itabink)}.inact .sq{opacity:.45}
+.cl .tab{height:22px;top:9px;width:200px;border:1px solid #8c6d00;border-bottom:0;background:#ffcb00}
+.cl .tab b{left:24px;top:2px;font-size:12px}
+.cl .body{top:31px;border:1px solid #6c6c6c;padding:4px;background:#e0e0e0;box-shadow:inset 1px 1px #fff,inset -1px -1px #b0b0b0}
+/* only the two R5 control looks have a menu bar of 28 (R5ModernControlLook::GetBackgroundInsets) */
+.cl .menu{height:21px}
+.cl .sq{background:#ffe47a;border-color:#a07c00}
+.cl .inner{border:1px solid #989898}
+.inner{flex:1;display:flex;flex-direction:column;min-height:0;background:var(--panel)}
+.glass .new .body,.glass .new .inner{background:none}
+.glass .new .body{background:var(--glass);backdrop-filter:blur(14px) saturate(1.2);border-color:var(--edge)}
+.glass .new .tab{box-shadow:none}
+/* the glass blurs what is behind the window, not the window's own tab */
+.glass .new .tab{clip-path:inset(0 0 18px 0)}
+.mo.glass .new .tab{clip-path:path("M0 0H250V32H18A18 18 0 0 0 0 50Z")}
+.glass .new{--hair:var(--glassline)}
+.glass .new .menu,.glass .new .path,.glass .new .head,.glass .new .stat{background:none}
+
+.menu{height:28px;flex:none;display:flex;align-items:center;gap:19px;padding:0 9px 0 var(--pad);background:var(--chrome);border-bottom:1px solid var(--hair)}
+.menu img{margin-left:auto;width:16px;height:16px}
+.path{height:34px;flex:none;display:flex;align-items:center;padding:0 7px 0 7px;background:var(--chrome);border-bottom:1px solid var(--hair)}
+.path svg{width:18px;height:18px;margin-right:14px;flex:none}.path svg:nth-of-type(3){margin-right:9px}
+.fld{flex:1;height:23px;border:1px solid var(--field);background:var(--doc);border-radius:var(--rf);padding:3px 6px;white-space:nowrap;overflow:hidden}
+.off{opacity:.35}
+
+/* today */
+.old .head{height:15px;flex:none;position:relative;background:var(--oldhead);border-bottom:1px solid var(--oldline);font-size:9px;line-height:14px}
+.old .head span{position:absolute;top:0;white-space:nowrap}
+.old .head i{position:absolute;top:0;height:14px;width:1px;background:var(--olddiv)}
+.old .head u{position:absolute;left:35px;top:5px;border:3.5px solid transparent;border-top-color:var(--oldtri);border-bottom:0}
+.old .mid{flex:1;display:flex;min-height:0}
+.old .pane{flex:1;display:flex;flex-direction:column;min-width:0;border-right:1px solid var(--oldline);border-bottom:1px solid var(--oldline)}
+.old .list{flex:1;background:var(--doc);position:relative;overflow:hidden;padding-top:2px}
+.old .row{position:relative;height:17px;line-height:17px;white-space:nowrap}
+.old .row>*{position:absolute;top:0}
+.old .row img{left:20px;width:16px;height:16px}
+.old .row .n{left:39px;padding:0 1px;max-width:150px;overflow:hidden;text-overflow:ellipsis}.old .row .s{right:calc(100% - 281px)}.old .row .m{left:295px}
+.old .row.sel .n{background:var(--doc);filter:invert(1)}
+.old .row.sel img{filter:brightness(.6)}
+.old .stat{height:14px;flex:none;display:flex;font-size:9px;line-height:13px}
+.old .cnt{width:206px;padding-left:8px;position:relative;flex:none}
+.old .cnt:after,.new .pop{content:"";width:0;height:0;border:3.5px solid transparent;border-top:4px solid currentColor;border-bottom:0;opacity:.7}
+.old .cnt:after{position:absolute;right:6px;top:5px}
+
+.old.panel .cnt:after{display:none}
+.old .icons{margin-top:-2px}
+
+/* bars, the theme's own */
+.v,.h{background:var(--panel);position:relative;flex:none}
+.v{width:14px}.h{height:14px;flex:1}
+.v i,.h i{position:absolute;border-radius:var(--rk);background:var(--knob)}
+.v:before,.h:before{content:"";position:absolute;background:var(--track);inset:14px 2px}.h:before{inset:2px 14px}
+.v i{left:3px;right:3px}.h i{top:3px;bottom:3px}
+.cl .v i,.cl .h i{left:auto;box-shadow:0 0 0 1px #8c8c8c,inset 1px 1px #fff}
+.cl .v i{left:2px;right:2px}.cl .h i{top:2px;bottom:2px}
+.v b,.h b{position:absolute;width:0;height:0;border:4px solid transparent}
+.v b:first-child{left:3px;top:3px;border-bottom:5px solid var(--arrow);border-top:0}.v b:last-child{left:3px;bottom:3px;border-top:5px solid var(--arrow);border-bottom:0}
+.h b:first-child{top:3px;left:4px;border-right:5px solid var(--arrow);border-left:0}.h b:last-child{top:3px;right:4px;border-left:5px solid var(--arrow);border-right:0}
+
+/* new: one left line (--pad) for menu, headings, icons and status */
+/* Name grows with the window and keeps today's 145 as its smallest; below that the horizontal bar comes */
+.new .grid{display:grid;grid-template-columns:minmax(145px,1fr) 72px 128px 140px;column-gap:20px;align-items:center;padding:0 var(--pad)}
+.new .grid>:nth-child(2){text-align:right}
+.new .head{height:24px;flex:none;position:relative;background:var(--panel);border-bottom:1px solid var(--hair);font-size:11px;color:var(--headink)}
+.glass .new .head{color:var(--ink)}
+/* with a scroll bar the headings keep the columns of the rows */
+.new .head.bar .grid{padding-right:calc(var(--pad) + 15px)}
+.new .head u{display:inline-block;margin-left:6px;vertical-align:2px;border:4px solid transparent;border-top:4.5px solid currentColor;border-bottom:0}
+.new .mid{flex:1;display:flex;min-height:0;background:var(--doc)}
+.new .list{flex:1;min-width:0;background:var(--doc);overflow:hidden;position:relative}
+.new .row{height:30px;white-space:nowrap;color:var(--sub)}
+.new.compact .row{height:18px}
+.new.normal .row{height:24px}
+.new .head span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.new .row span{overflow:hidden;text-overflow:ellipsis}
+.new .row .n{color:var(--ink);display:flex;align-items:center;gap:7px}.new .row .n em{font-style:normal;overflow:hidden;text-overflow:ellipsis}
+.new .row img{width:16px;height:16px;flex:none}
+.new .row.sel{background:var(--band);color:color-mix(in srgb,var(--ink) 80%,var(--band))}
+.new.inact .row.sel{background:var(--iband)}
+.new .v{border-left:1px solid var(--line);width:15px}
+.new .hrow{height:15px;flex:none;display:flex;border-top:1px solid var(--line);background:var(--panel)}
+.new .stat{height:24px;flex:none;display:flex;align-items:center;gap:6px;padding:0 var(--pad);background:var(--panel);border-top:1px solid var(--hair);font-size:11px;color:var(--headink)}
+.glass .new .stat{color:var(--ink)}
+.new .stat span{white-space:nowrap}
+.new .stat .r{margin-left:auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.new .stat.type{background:var(--doc)!important;color:var(--ink)}
+
+/* icon view */
+.icons{display:grid;grid-template-columns:repeat(auto-fill,92px);gap:12px 6px;padding:12px;align-content:start}
+.ic{text-align:center;display:flex;flex-direction:column;align-items:center;gap:3px}
+.ic img{width:32px;height:32px}.ic span{padding:0 3px;overflow-wrap:anywhere}
+/* one line; a chosen icon shows its whole name, over what is below (BPoseView::_DrawLabelOverlays) */
+.ic{height:51px}.ic span{white-space:nowrap}.ic.sel span{white-space:normal;z-index:2;position:relative;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:5;overflow:hidden;flex:none}
+.old .ic.sel span{background:var(--doc);filter:invert(1)}
+/* the same tint as the band of the list */
+.new .ic.sel span{background:var(--band)}
+.new.inact .ic.sel span{background:var(--iband)}.ic.sel img{filter:brightness(.6)}
+
+/* file panel */
+.dir{height:36px;flex:none;display:flex;align-items:center;padding:0 10px}
+.mf{height:23px;padding:3px 24px 3px 7px;border:1px solid var(--ctlline);background:var(--ctl);border-radius:var(--rf);position:relative;display:flex;gap:6px}
+.mf img{width:16px;height:16px}.mf:after{content:"";position:absolute;right:8px;top:9px;border:4px solid transparent;border-top:5px solid var(--ink);border-bottom:0;opacity:.7}
+.box{flex:1;margin:0 10px;border:1px solid var(--field);display:flex;flex-direction:column;min-height:0;background:var(--panel);overflow:hidden}
+.btns{height:46px;flex:none;display:flex;justify-content:flex-end;align-items:center;gap:8px;padding:0 10px}
+.btn{height:26px;min-width:76px;padding:4px 14px;text-align:center;border:1px solid var(--ctlline);background:var(--ctl);border-radius:var(--rf)}
+.btn.def{box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 70%,transparent)}
+.glass .new.panel .box{background:var(--panel)}
+.cursor{position:absolute;width:26px;height:24px;background:url(../snap-mockup/img/hand.png);z-index:9}
+.head .div{position:absolute;top:4px;bottom:4px;width:1px;background:color-mix(in srgb,var(--ink) 30%,transparent)}
+.head .hot{position:absolute;top:0;bottom:0;background:color-mix(in srgb,var(--ink) 7%,transparent)}
+
+/* the default (owner, 29 Dec 2026): no line between the menu and the path bar, they are one surface. The other lines
+   stay. The file panel has no path bar and keeps its line; Classic keeps Haiku's lines. */
+.r5 .new:not(.panel) .menu,.mo .new:not(.panel) .menu{border-bottom-color:transparent}
+
+/* the other ways that were drawn (scene "Lines"); e is the default */
+.la .new .menu{border-bottom-color:var(--hair)!important}
+.lb .new .menu,.lb .new .path,.lc .new .menu,.lc .new .path,.ld .new .menu,.ld .new .path{border-bottom-color:transparent}
+.lb .new .head,.lb .new .stat,.lc .new .head,.lc .new .stat{background:var(--chrome)}
+.lc .new .head,.ld .new .head{border-bottom-color:transparent}
+.lc .new .stat,.ld .new .stat{border-top-color:transparent}
+.ld .new .menu,.ld .new .path,.ld .new .head,.ld .new .stat{background:var(--doc)}
+.glass.lb .new .head,.glass.lb .new .stat,.glass.lc .new .head,.glass.lc .new .stat{background:none}
+.lb .new .v,.lc .new .v,.ld .new .v{border-left-color:transparent}
+.lc .new .v,.ld .new .v{background:var(--doc)}
