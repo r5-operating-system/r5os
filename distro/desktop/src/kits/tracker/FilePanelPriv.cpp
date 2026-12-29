@@ -256,13 +256,9 @@ TFilePanel::TFilePanel(file_panel_mode mode, BMessenger* target, const BEntry* s
 
 	fBorderedView = new BorderedView;
 	CreatePoseView(model);
-	fBorderedView->GroupLayout()->SetInsets(1);
 
 	fPoseContainer = new BGridView(0.0, 0.0);
 	fPoseContainer->GridLayout()->AddView(fBorderedView, 0, 1);
-
-	fCountContainer = new BGroupView(B_HORIZONTAL, 0);
-	fPoseContainer->GridLayout()->AddView(fCountContainer, 0, 2);
 
 	fPoseView->SetRefFilter(filter);
 	if (!fIsSavePanel)
@@ -1832,6 +1828,7 @@ BFilePanelPoseView::StartWatching()
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 	BHandler::StartWatching(tracker, kShowFileExtensionsChanged);
+	BHandler::StartWatching(tracker, kListRowHeightChanged);
 // SPDX-SnippetEnd
 
 	_inherited::StartWatching();
@@ -1854,6 +1851,7 @@ BFilePanelPoseView::StopWatching()
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 	BHandler::StopWatching(tracker, kShowFileExtensionsChanged);
+	BHandler::StopWatching(tracker, kListRowHeightChanged);
 // SPDX-SnippetEnd
 
 	_inherited::StopWatching();

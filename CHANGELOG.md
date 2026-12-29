@@ -12,6 +12,33 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-29 - Tracker: a tidier window
+
+**Problem.** A folder window had many lines and bevels, a tight list, long dates and scroll bars that stood there without need. The names did not stand out. The owner chose a new layout from pictures (#6405).
+
+**What changed.**
+
+- List view: quiet column names with one line under them, a selected row as a band in a light tint of the accent, lighter text beside the name, and a Kind column in a folder without saved columns. Rows are 30 high at font size 12. Settings > Personalization > Tracker has Row height: Compact (18), Normal (24) and Spacious.
+- The Name column takes the room the others leave, never under 145. A width the person sets stays, and a folder with saved columns keeps them. Long names end in "…"; on the desktop they are still cut in the middle.
+- Dates are short: "Today, 9:12 AM", "Yesterday, 6:05 PM", "Dec 4", "Aug 16, 2025". Get info shows the full date. The new call `r5_recent_date_string()` in `libr5ui.so` makes them; an open list changes them after midnight.
+- Icon view: a chosen name has a plate in the same tint instead of inverted colors.
+- The count became a status line over the whole width: the number of items at the left, the selection and its size at the right. The scroll bars stand beside the list and are gone when everything fits.
+- No line between the menu and the path bar. `BMenuBar::SetBorders()` without `B_BOTTOM_BORDER` now leaves that line out; it was always drawn. The theme Classic keeps all of Haiku's lines.
+- With glass on, the menu, path bar, column names and status line of a folder window are glass. The list never is.
+- The same holds for the Open and Save panels, without the glass. The desktop keeps its names as they are.
+- `DraggableContainerIcon`, `QueryContainerWindow` and `VirtualDirectoryWindow` are now in `distro/`, copied from Haiku with the changes marked.
+- The sizes and colors have one place, `TrackerLook.h`. `docs/LOOK.md`, "Tracker", describes them.
+
+**Removed.** The off-screen drawing of the column names and of a column that is resized (`ColumnRedraw()`): both are drawn by a normal update now.
+
+**Limits.**
+
+- A file panel of another program that is open takes a new theme or row height only as far as that program hears of it; glass is for folder windows alone.
+- The page Tracker in Settings has no translations yet, so Row height is English there too. "3 selected" in French is a draft and shows in English until someone checks it.
+- Whether a program from elsewhere counts on the fixed place of the scroll bars in a file panel is not known. Nothing in this repository does.
+
+**Tested.** The changed files and all other files of Tracker compile with the cross compiler, without warnings. The date text passed 25 checks on a PC: seven languages, midnight, a clock change and new year. The English texts for the translations were taken from the code with the build's own tool. Not linked, not in an image, not seen on a screen yet.
+
 ## 2026-12-29 - Intel graphics: the screen can share the card with another drawing driver
 
 - **Problem:** step L2b of `docs/design/GPU-LINUX-CORE.md` needs a second kernel driver on the Intel card. `intel_extreme` took the whole card when the screen opened and turned it off when it closed: a restart of app_server would have cleared the other driver's page table entries and its interrupt.

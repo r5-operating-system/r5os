@@ -80,6 +80,8 @@ public:
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 	BTextControl* Location() const;
+	void SetGlass(bool glass);
+		// the bar and its arrows; the field for the path stays opaque
 // SPDX-SnippetEnd
 
 	BContainerWindow* Window() const;

@@ -80,6 +80,11 @@ namespace BPrivate {
 #include <StopWatch.h>
 #include <Volume.h>
 #include <VolumeRoster.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <WindowEffects.h>
+// SPDX-SnippetEnd
 
 #include <tracker_private.h>
 
@@ -722,6 +727,17 @@ apply_tracker_settings(TTracker* tracker, BMessage* message)
 		gPeriodicUpdatePoses.DoPeriodicUpdate(true);
 	}
 
+	int32 rowHeight;
+	if (message->FindInt32("ListRowHeight", &rowHeight) == B_OK
+		&& rowHeight >= kListRowsCompact && rowHeight <= kListRowsSpacious
+		&& rowHeight != settings.ListRowHeight()) {
+		settings.SetListRowHeight(rowHeight);
+		BMessage notice;
+		notice.AddInt32("ListRowHeight", rowHeight);
+		tracker->SendNotices(kListRowHeightChanged, &notice);
+		anyChange = true;
+	}
+
 	if (anyChange || colorChange)
 		settings.SaveSettings(false);
 
@@ -735,6 +751,7 @@ apply_tracker_settings(TTracker* tracker, BMessage* message)
 			reply.AddColor(kColorSettings[i].name,
 				(settings.*kColorSettings[i].get)());
 		}
+		reply.AddInt32("ListRowHeight", settings.ListRowHeight());
 		message->SendReply(&reply);
 	}
 }
@@ -754,6 +771,19 @@ TTracker::MessageReceived(BMessage* message)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+		case BAppearanceKit::B_WINDOW_EFFECTS_CHANGED:
+		{
+			// app_server tells the program, not its windows
+			AutoLock<WindowList> lock(&fWindowList);
+			for (int32 i = 0; i < fWindowList.CountItems(); i++) {
+				BContainerWindow* window
+					= dynamic_cast<BContainerWindow*>(fWindowList.ItemAt(i));
+				if (window != NULL)
+					window->PostMessage(message);
+			}
+			break;
+		}
+
 		case kArchiveWindowGone:
 		{
 			// The last window on an archive is gone: let the mount server

@@ -57,6 +57,7 @@ FILES = (
     "WindowEffects.cpp",
     "WindowEffects.h",
     "ScreenScale.cpp",
+    "RecentDate.cpp",
     "TiltLevel.cpp",
     "TiltLevel.h",
     "AxisBar.cpp",

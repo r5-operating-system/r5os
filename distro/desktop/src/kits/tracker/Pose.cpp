@@ -60,6 +60,11 @@ All rights reserved.
 #include "FSClipboard.h"
 #include "IconCache.h"
 #include "PoseView.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "TrackerLook.h"
+// SPDX-SnippetEnd
 
 
 int32
@@ -579,6 +584,29 @@ BPose::Draw(BRect rect, const BRect& updateRect, BPoseView* poseView, BView* dra
 
 	ModelNodeLazyOpener modelOpener(fModel);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// A selected row has a band of the accent color from edge to edge, a
+	// name under an icon a plate of the same color. The dragged picture has
+	// only the plate behind the name.
+	const bool band = selected && !poseView->IsDesktopView();
+	if (band) {
+		drawView->SetLowColor(tracker_band_color(poseView->LowColor(),
+			poseView->HighColor(),
+			windowActive || poseView->IsDrawingSelectionRect()));
+		if (direct && poseView->ViewMode() == kListMode) {
+			BRect row(poseView->Bounds());
+			row.top = rect.top;
+			row.bottom = rect.top + poseView->ListElemHeight() - 1;
+			const drawing_mode mode = drawView->DrawingMode();
+			drawView->SetDrawingMode(B_OP_COPY);
+			drawView->FillRect(row & updateRect, B_SOLID_LOW);
+			drawView->SetDrawingMode(mode);
+		}
+	}
+// SPDX-SnippetEnd
+
 	if (poseView->ViewMode() == kListMode) {
 		// draw in list mode
 		BRect iconRect = _ListIconRect(poseView, rect.LeftTop());
@@ -602,9 +630,14 @@ BPose::Draw(BRect rect, const BRect& updateRect, BPoseView* poseView, BView* dra
 				if (columnRect.Intersects(updateRect)) {
 					BRect widgetRect(widget->CalcRect(rect.LeftTop(), column, poseView));
 
-					// draw all columns after the first one unselected
-					if (index > 0)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+					// the desktop and the dragged picture show only the name
+					// as selected; in a row the whole band is
+					if (index > 0 && (!band || !direct))
 						selected = false;
+// SPDX-SnippetEnd
 
 					// draw text
 					DrawTextWidget(columnRect, widgetRect, widget, poseView, drawView, selected,
@@ -641,55 +674,14 @@ void
 BPose::DrawTextWidget(BRect rect, BRect textRect, BTextWidget* widget,
 	BPoseView* poseView, BView* drawView, bool selected, uint32 clipboardMode, BPoint offset)
 {
-	bool direct = drawView == poseView;
-	bool windowActive = poseView->Window()->IsActive();
-	bool showSelectionWhenInactive = poseView->ShowSelectionWhenInactive();
-	bool isDrawingSelectionRect = poseView->IsDrawingSelectionRect();
-
-	widget->Draw(rect, textRect, poseView, drawView, selected, fClipboardMode, offset);
-
-	if (selected) {
-		// the selection rect is alpha-blended on top
-		BRect invertRect(textRect.OffsetByCopy(offset));
-		invertRect.left = ceilf(invertRect.left);
-		invertRect.top = ceilf(invertRect.top);
-		invertRect.right = floorf(invertRect.right);
-		invertRect.bottom = floorf(invertRect.bottom);
-
 // SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-		if (poseView->IsDesktopView()) {
-			// Selection fill already drawn; do not invert (Haiku #16471).
-		} else if (windowActive || isDrawingSelectionRect) {
+	// The plate or the band is under the text already: nothing is inverted
+	// (Haiku #16471 on the desktop, everywhere since 29 Dec 2026).
+	widget->Draw(rect, textRect, poseView, drawView, selected, clipboardMode,
+		offset);
 // SPDX-SnippetEnd
-			// invert colors to select label using "reverse video"
-			drawView->InvertRect(invertRect);
-		} else if (!windowActive && showSelectionWhenInactive) {
-			if (direct)
-				drawView->PushState();
-
-			// invert colors to select label using "reverse video"
-			drawView->InvertRect(invertRect);
-
-			drawView->SetDrawingMode(B_OP_BLEND);
-			if (clipboardMode == kMoveSelectionTo) {
-				// blend inactive cut item background with less contrast
-				if (drawView->LowColor().IsLight())
-					drawView->SetHighColor(192, 192, 192, 255);
-				else
-					drawView->SetHighColor(64, 64, 64, 255);
-			} else {
-				// blend inactive background with gray
-				drawView->SetHighColor(128, 128, 128, 255);
-			}
-			drawView->FillRect(invertRect);
-			drawView->SetDrawingMode(B_OP_OVER);
-
-			if (direct)
-				drawView->PopState();
-		}
-	}
 }
 
 
@@ -948,6 +940,13 @@ BPose::CalcRect(BPoint loc, const BPoseView* poseView, bool minimalRect) const
 		if (widget != NULL)
 			rect.right = widget->CalcRect(loc, poseView->FirstColumn(), poseView).right;
 	}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// the whole row: the band of a selected one goes to the edge
+	if (!minimalRect)
+		rect.right = std::max(rect.right, poseView->Bounds().right);
+// SPDX-SnippetEnd
 
 	return rect;
 }

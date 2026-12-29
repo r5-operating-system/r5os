@@ -61,6 +61,11 @@ All rights reserved.
 #include "Commands.h"
 #include "FSUtils.h"
 #include "PoseView.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "TrackerLook.h"
+// SPDX-SnippetEnd
 #include "Utilities.h"
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -752,11 +757,12 @@ BTextWidget::Draw(BRect eraseRect, BRect textRect, BPoseView* view, BView* drawV
 
 	// We are only concerned with setting the correct text color.
 
-	// For active views the selection is drawn as inverse text
-	// (background color for the text, solid black for the background).
-	// For inactive windows the text is drawn normally, then the
-	// selection rect is alpha-blended on top. This all happens in
-	// BPose::Draw before and after calling this function.
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The low color is the background: the caller set it, for a selected name
+	// to the plate or the band it stands on (BPose::Draw()).
+// SPDX-SnippetEnd
 
 	bool direct = drawView == view;
 	bool dragging = false;
@@ -776,15 +782,35 @@ BTextWidget::Draw(BRect eraseRect, BRect textRect, BPoseView* view, BView* drawV
 
 		drawView->FillRect(textRect, B_SOLID_LOW);
 
-		// High color is set to inverted low, then the whole thing is
-		// inverted again so that the background color "shines through".
-		drawView->SetHighColor(InvertColorSmart(drawView->LowColor()));
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// On the desktop the text contrasts with the list's selection
+		// color; elsewhere the band is a light tint and keeps the text.
+		if (view->IsDesktopView())
+			drawView->SetHighColor(InvertColorSmart(drawView->LowColor()));
+		else
+			drawView->SetHighColor(view->HighColor());
+// SPDX-SnippetEnd
 	} else {
 		if (view->IsDesktopView())
 			drawView->SetHighColor(view->HighColor());
 		else
 			drawView->SetHighUIColor(view->HighUIColor());
 	}
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (view->ViewMode() == kListMode && !view->IsDesktopView()
+		&& view->FirstColumn() != NULL
+		&& fAttrHash != view->FirstColumn()->AttrHash()) {
+		// what stands beside the name is lighter than the name
+		drawView->SetHighColor(tracker_secondary_color(
+			selected ? drawView->LowColor() : view->LowColor(),
+			view->HighColor(), selected));
+	}
+// SPDX-SnippetEnd
 
 	if (drawOutlines || dragging || (direct && drawCut)) {
 		drawView->SetDrawingMode(B_OP_ALPHA);
