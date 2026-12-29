@@ -122,6 +122,7 @@ public:
 									VkCommandBuffer commands,
 									video_slot& slot, VkImageView* _views);
 	static	void				Submitted(void* data, bool submitted);
+	static	void				Hidden(void* data, uint32 slot);
 
 			// Of any thread, under this lock.
 			BLocker				fLock;
@@ -851,6 +852,18 @@ BVideoView::Private::Submitted(void* data, bool submitted)
 }
 
 
+/*!	BVulkanView calls this while nobody sees the view. The next frame starts
+	with the picture of that moment, so the ones of before can go back to the
+	decoder.
+*/
+/*static*/ void
+BVideoView::Private::Hidden(void* data, uint32 slot)
+{
+	Private* self = (Private*)data;
+	self->EmptySlot(self->fSlots[slot]);
+}
+
+
 // #pragma mark - BVideoView
 
 
@@ -1007,6 +1020,7 @@ BVideoView::Perform(perform_code code, void* data)
 status_t
 BVideoView::DeviceConnected()
 {
+	_CallWhenHidden(&Private::Hidden, fPrivate);
 	return fPrivate->Connect(_Shared());
 }
 
@@ -1038,6 +1052,17 @@ BVideoView::Render(const vulkan_frame& frame)
 		smooth = fPrivate->fSmooth;
 		overlay = fPrivate->fOverlay;
 		overlayWhere = fPrivate->fOverlayWhere;
+	}
+
+	if (slot.picture.InitCheck() != B_OK) {
+		// Without a picture nothing asks for frames any more. The other slots
+		// have to give theirs back too, each in a frame of its own.
+		for (int i = 0; i < B_VULKAN_FRAMES_IN_FLIGHT; i++) {
+			if (fPrivate->fSlots[i].picture.InitCheck() == B_OK) {
+				RequestFrame();
+				break;
+			}
+		}
 	}
 
 	const decoder_picture* picture = NULL;

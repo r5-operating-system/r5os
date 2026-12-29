@@ -113,6 +113,8 @@ public:
 			bool				fRendering;
 			void				(*fSubmitHook)(void* data, bool submitted);
 			void*				fSubmitData;
+			void				(*fHiddenHook)(void* data, uint32 slot);
+			void*				fHiddenData;
 			SharedDevice*		fShared;
 
 private:
@@ -132,6 +134,7 @@ private:
 			void				_SetStatus(status_t status);
 			status_t			_Check(VkResult result);
 			void				_Submitted(bool submitted);
+			void				_Hidden();
 
 			VkSurfaceKHR		fSurface;
 			VkCommandPool		fCommandPool;
@@ -166,6 +169,8 @@ BVulkanView::Private::Private(BVulkanView* view, uint32 options)
 	fRendering(false),
 	fSubmitHook(NULL),
 	fSubmitData(NULL),
+	fHiddenHook(NULL),
+	fHiddenData(NULL),
 	fShared(NULL),
 	fSurface(VK_NULL_HANDLE),
 	fCommandPool(VK_NULL_HANDLE),
@@ -690,6 +695,7 @@ BVulkanView::Private::_Wait()
 		if (next <= system_time()) {
 			if (_IsSeen())
 				return B_OK;
+			_Hidden();
 			next = system_time() + kLookInterval;
 		}
 
@@ -861,6 +867,23 @@ BVulkanView::Private::_Submitted(bool submitted)
 	if (fSubmitHook != NULL)
 		fSubmitHook(fSubmitData, submitted);
 	fSubmitHook = NULL;
+}
+
+
+/*!	There is a frame to draw, and nobody sees it. */
+void
+BVulkanView::Private::_Hidden()
+{
+	if (fHiddenHook == NULL)
+		return;
+	SharedDevice& d = *fShared;
+	for (uint32 i = 0; i < B_VULKAN_FRAMES_IN_FLIGHT; i++) {
+		// A slot that is still busy has its turn at the next look.
+		if (!fSlots[i].submitted || d.WaitForFences(d.fDevice, 1,
+				&fSlots[i].done, VK_TRUE, 0) == VK_SUCCESS) {
+			fHiddenHook(fHiddenData, i);
+		}
+	}
 }
 
 
@@ -1154,6 +1177,15 @@ BVulkanView::_CallAfterSubmit(void (*hook)(void* data, bool submitted),
 {
 	fPrivate->fSubmitHook = hook;
 	fPrivate->fSubmitData = data;
+}
+
+
+void
+BVulkanView::_CallWhenHidden(void (*hook)(void* data, uint32 slot),
+	void* data)
+{
+	fPrivate->fHiddenHook = hook;
+	fPrivate->fHiddenData = data;
 }
 
 

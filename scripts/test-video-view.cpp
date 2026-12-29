@@ -815,6 +815,40 @@ test_errors()
 }
 
 
+/*!	A film that is closed: the view gives back all its pictures, also when
+	nobody asks for another frame and when nobody sees the view.
+*/
+static void
+test_closed()
+{
+	const int held = sHeld;
+	Video video;
+	make_video(video, AV_CODEC_ID_MPEG2VIDEO, AV_PIX_FMT_YUV420P, 64, 48, 6);
+	for (bool hidden : {false, true}) {
+		Screen screen(64, 48);
+		DecoderTrack track(video);
+		for (int i = 0; i < 4; i++) {
+			BVideoPicture picture;
+			check(picture.ReadFrom(&track) == B_OK, "ReadFrom()");
+			screen.view->SetPicture(picture);
+			picture.Unset();
+			screen.Look();
+		}
+		check(sHeld > held, "the view has no picture");
+		if (hidden) {
+			screen.window->Lock();
+			screen.window->Hide();
+			screen.window->Unlock();
+			snooze(300000);
+		}
+		screen.view->SetPicture(BVideoPicture());
+		check(wait_until([&] { return sHeld == held; }), std::string(hidden ? "hidden" : "seen")
+			+ ": " + std::to_string(sHeld - held) + " pictures stay in the view");
+	}
+	printf("closed: done\n");
+}
+
+
 #if LIBAVUTIL_VERSION_MAJOR >= 60
 /*!	The device goes while the video plays. The view is black until there is a
 	picture of the new device; the decoder goes on with the processor.
@@ -908,6 +942,7 @@ test_kit()
 {
 	test_bitmap();
 	test_errors();
+	test_closed();
 	test_place();
 	test_scale();
 	test_overlay();

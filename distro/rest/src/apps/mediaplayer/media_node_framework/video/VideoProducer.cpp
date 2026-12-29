@@ -826,6 +826,13 @@ VideoProducer::_FrameGeneratorThread()
 					if (err != B_OK)
 						picture.Unset();
 					fManager->PutPicture(buffer->ID(), picture);
+					// While nothing plays this frame is sent once. It can take
+					// long, when the decoder starts again at a key frame, and
+					// the consumer drops a frame that is late.
+					if (playingDirection == 0) {
+						h->start_time = max_c(h->start_time,
+							TimeSource()->Now());
+					}
 					// SPDX-SnippetEnd
 					if (err == B_TIMED_OUT) {
 						// Don't send the buffer if there was insufficient

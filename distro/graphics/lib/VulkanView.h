@@ -174,6 +174,12 @@ private:
 			void				_CallAfterSubmit(
 									void (*hook)(void* data, bool submitted),
 									void* data);
+			// Only in DeviceConnected(): while nobody sees the view no frame
+			// is drawn. The hook is then called instead of Render(), for each
+			// slot that the GPU is done with.
+			void				_CallWhenHidden(
+									void (*hook)(void* data, uint32 slot),
+									void* data);
 			SharedDevice*		_Shared() const;
 
 	virtual	void				_ReservedVulkanView1();
