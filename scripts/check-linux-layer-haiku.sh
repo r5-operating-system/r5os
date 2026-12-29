@@ -230,19 +230,18 @@ echo "the layer links against Haiku's kernel: ${#jobs[@]} files," \
 
 # The driver of the screen shares the card through this header.
 SHARE_HEADER="${SHARE_HEADER:-$ROOT/distro/graphics/headers/private/graphics/intel_extreme}"
-# r5_driver <core> <name> <file for the maker> <objects>: the add-on that R5 loads
+# r5_driver <core> <name> <files for the maker> <objects>: the add-on that R5 loads
 r5_driver()
 {
-	local core="$1" name="$2" file objects=()
-	shift 2
+	local core="$1" name="$2" maker="$3" file objects=()
+	shift 3
 	mkdir "$OUT/driver_$name"
-	for file in Driver VideoStart "$1"; do
+	for file in Driver VideoStart $maker; do
 		objects+=("$OUT/driver_$name/$file.o")
 		compile_cpp "$DRIVER_FILES/$file.cpp" "$OUT/driver_$name/$file.o" \
 			-I"$ROOT/distro/graphics/headers/private/r5gpu" -I"$SHELL_FILES" \
-			-I"$LAYER/$core" -I"$SHARE_HEADER"
+			-I"$LAYER/$core" -I"$LAYER/screen" -I"$SHARE_HEADER"
 	done
-	shift
 	check_licences "$OUT/driver_$name"
 	no_name_of_the_kernel "${objects[@]}"
 	link "$name" "$OUT"/*.o "${screen[@]}" "$OUT"/shell/*.o "$@" "${objects[@]}"
@@ -284,7 +283,7 @@ check_core()
 	echo "$driver links against Haiku's kernel: ${#objects[@]} files," \
 		"$(size "$OUT/linux_$driver" | awk 'NR == 2 { print $1 }') bytes of code"
 	if [ "$driver" = amdgpu ]; then
-		r5_driver amdgpu amd_gpu Amd "${objects[@]}"
+		r5_driver amdgpu amd_gpu "Amd Screen" "${objects[@]}"
 	elif [ -e "$SHARE_HEADER/intel_extreme_share.h" ]; then
 		r5_driver i915 intel_gpu Intel "${objects[@]}"
 	else

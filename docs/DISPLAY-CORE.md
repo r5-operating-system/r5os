@@ -11,6 +11,12 @@ R5 drives AMD screens with AMD's own Display Core, unmodified, behind an R5 inte
 | AMD Display Core | `drivers/gpu/drm/amd/display` of Linux 7.2.11, fetched by `fetch-dc.sh` at a pinned commit; the files built for DCN 2.1 are listed in `sources-dcn21.txt`. Not kept in this repository. | MIT notice (AMD) | fetched |
 | The PC test ("Display Core in a box") | Runs the AMD engine on the PC against a fake 5625U and writes the register accesses in mmiotrace format. | MIT, R5 | `distro/display/amd/host` |
 
+### Two engines, one at a time
+
+There is a second engine behind `R5Display.h`: `r5_display_engine_kernel` (`distro/display/lib/r5_display_kernel.c`). It has no screen code of its own. It passes the calls to a driver in the kernel, where the maker's whole driver runs the screens (`docs/design/GPU-LINUX-CORE.md`, step L5). For AMD that is the same Display Core, from Linux 7.3.11 and for every generation, with AMD's own part around it instead of R5's `dm/`.
+
+Which one is used follows from the driver of the card: `radeon_hd` has the engine of this page and is the default; `amd_gpu` has the other one and is off. They are never on one card together. The findings on this page about real hardware count for both.
+
 A later Intel engine (`libr5display_intel`) sits behind the same `R5Display.h`. Intel's Linux display code is not built to run outside Linux the way AMD's is, so for Intel the shared part is the interface, not the engine.
 
 ### Status of the interface
