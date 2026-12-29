@@ -6,9 +6,9 @@ const NAME = "Social"; // working name
 // Mastodon's own labels (words.js), then the words only this program has
 const t = (k, o = {}) => (WORDS[O.lang][k] || WORDS.en[k]).replace(/\{(\w+)\}/g, (m, x) => o[x] ?? m);
 const OWN = {
-	en: {date:"Dec 29, 2026, ", am:" AM", file:"File", edit:"Edit", view:"View", post:"Post", updated:"Updated 10:42 AM", unread:"3 unread", off:"Not connected", conn:"Connecting to meadow.example"},
-	nl: {date:"29 dec 2026, ", am:"", file:"Bestand", edit:"Bewerken", view:"Beeld", post:"Bericht", updated:"Bijgewerkt om 10:42", unread:"3 ongelezen", off:"Niet verbonden", conn:"Verbinden met meadow.example"},
-	de: {date:"29. Dez. 2026, ", am:"", file:"Datei", edit:"Bearbeiten", view:"Ansicht", post:"Beitrag", updated:"Aktualisiert um 10:42", unread:"3 ungelesen", off:"Nicht verbunden", conn:"Verbinden mit meadow.example"}};
+	en: {check:"Check", checkLong:"Check for new posts", date:"Dec 29, 2026, ", am:" AM", file:"File", edit:"Edit", view:"View", post:"Post", updated:"Updated 10:42 AM", unread:"3 unread", off:"Not connected", conn:"Connecting to meadow.example"},
+	nl: {check:"Controleren", checkLong:"Controleren op nieuwe berichten", date:"29 dec 2026, ", am:"", file:"Bestand", edit:"Bewerken", view:"Beeld", post:"Bericht", updated:"Bijgewerkt om 10:42", unread:"3 ongelezen", off:"Niet verbonden", conn:"Verbinden met meadow.example"},
+	de: {check:"Abrufen", checkLong:"Neue Beiträge abrufen", date:"29. Dez. 2026, ", am:"", file:"Datei", edit:"Bearbeiten", view:"Ansicht", post:"Beitrag", updated:"Aktualisiert um 10:42", unread:"3 ungelesen", off:"Nicht verbunden", conn:"Verbinden mit meadow.example"}};
 const own = k => OWN[O.lang][k], ago = x => ({m:t("min", {n:parseInt(x)}), h:t("hour", {n:parseInt(x)}), d:t("day", {n:parseInt(x)})})[x.slice(-1)];
 // Haiku's own icons and those of icons/ (README.md names each one); the cross and the dots are line glyphs of libr5icons
 const LINE = {cross:"M6 6l12 12M18 6 6 18", more:"M5 12h.01M12 12h.01M19 12h.01"};
@@ -43,7 +43,7 @@ function win(o, core) {
 }
 const cap = (x, y, t, s = "") => `<div class="cap" style="left:${x}px;top:${y}px">${t}${s ? ` <span>${s}</span>` : ""}</div>`;
 const menu = (l, only) => `<div class="menu ${only ? "only" : ""}">${l.map(x => `<span>${x}</span>`).join("")}</div>`;
-const chrome = () => menu([own("file"), own("edit"), own("view"), own("post")]) + `<div class="bar"><span class="tb">${g("newpost")}${t("newpost")}</span></div>`;
+const chrome = () => menu([own("file"), own("edit"), own("view"), own("post")]) + `<div class="bar"><span class="tb">${g("newpost")}${t("newpost")}</span><span class="tb" title="${own("checkLong")}">${g("check")}${own("check")}</span></div>`;
 const row = (id, ic, t, n, sel) => `<div class="row ${sel === id ? "sel" : ""}">${g(ic)}${t}${n ? `<b>${n}</b>` : ""}</div>`;
 const source = (sel, o = {}) => `<div class="src"><div class="grp"><i></i>Robin Vos</div>${row("home", "home", t("home"), 0, sel)}${row("msg", "mail", t("messages"), 0, sel)}${row("notif", "notifications", t("notifications"), o.quiet ? 0 : 3, sel)}${row("exp", "globe", t("explore"), 0, sel)}${row("pub", "people", t("feeds"), 0, sel)}${row("book", "bookmark", t("saved"), 0, sel)}${row("fav", "star", t("liked"), 0, sel)}${row("me", "person", t("account"), 0, sel)}${o.quiet ? "" : `<div class="hd">${t("custom")}</div>${row("l1", "list", "Neighbors", 0, sel)}<div class="hd">${t("tags")}</div>${row("t1", "tag", "#bicycles", 0, sel)}`}<div class="grp shut" style="margin-top:8px"><i></i>Bike Club<b style="margin-left:auto">1</b></div><span class="fld find">${g("search")}<span class="ph">${t("search")}</span></span></div>`;
 const status = (l, r = "", off) => `<div class="stat"><i class="dot ${off ? "off" : ""}"></i>${l}<span class="r">${r}</span></div>`;
@@ -70,7 +70,7 @@ const compose = (x, y, over = "") => win({x, y, w:560, h:480, title:t("compose")
 const VIS = () => `<div class="pop" style="left:120px;top:166px"><div class="on"><span>✓</span>${g("globe")}<span>${t("public")}</span></div><div><span></span>${g("lock")}<span>${t("followersOnly")}</span></div><hr><div><span></span>${g("search")}<span>${t("hide")}</span><small>${t("hideHint")}</small></div><hr><div><span></span>${g("mail")}<span>${t("toMessage")}</span></div></div>`;
 // the four menus: [label, key, marked or gray], 0 a line
 const MENUS = () => { const n = {name:"mara"}; return [
-	[own("file"), [[t("newpost"), "N"], ["Check for new posts", "M"], [t("markRead")], 0, ["Add account…"], ["Settings…", ","], 0, ["About " + NAME], ["Close", "W"], ["Quit", "Q"]]],
+	[own("file"), [[t("newpost"), "N"], [own("checkLong"), "M"], [t("markRead")], 0, ["Add account…"], ["Settings…", ","], 0, ["About " + NAME], ["Close", "W"], ["Quit", "Q"]]],
 	[own("edit"), [["Undo", "Z", "off"], ["Redo", "Shift Z", "off"], 0, ["Cut", "X", "off"], ["Copy", "C"], ["Paste", "V", "off"], ["Select all", "A"], 0, ["Search", "F"]]],
 	[own("view"), [[t("home"), "1", "on"], [t("messages"), "2"], [t("notifications"), "3"], [t("explore"), "4"], [t("feeds"), "5"], [t("saved"), "6"], [t("liked"), "7"], [t("account"), "8"], 0, [t("showBoosts"), "", "on"], [t("showReplies"), "", "on"], 0, [t("top"), "↑"], ["Close side", "Esc", "bare"]]],
 	[own("post"), [[t("reply"), "R"], [t("boostOnly"), "B"], [t("quote")], [t("like"), "L"], [t("save"), "D"], 0, [t("translate")], [t("copyLink")], ["Open in browser"], 0, [t("muteConv")], [t("mute", n)], [t("block", n)], [t("report", n)], 0, [t("editPost"), "E", "off"], [t("redraft"), "", "off"], [t("delete"), "", "off"]]]]; };

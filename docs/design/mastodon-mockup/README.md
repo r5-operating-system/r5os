@@ -15,6 +15,7 @@ Open `mastodon.html` in a browser: every picture, in R5 Modern, R5 and Classic, 
 - The words Mastodon itself uses on the web, in every language it has.
 - No heading above the timeline. The list already shows where you are.
 - Search is under the list, as in Settings.
+- New Post and Check are buttons in the window. They are in the File menu too.
 
 Used most: reading, writing, replying and following notifications.
 
