@@ -29,8 +29,8 @@
 # "INTEL_GPU=FILE plant-m10-stick.sh maker" plants the first start of the GPU
 # Driver Kit: Intel's own core draws, on the Intel laptop only. "video" does the
 # same with the engine for video on (step V1 of docs/design/VIDEO-DECODE.md).
-# With FILMS=FOLDER it also puts the .webm films of that folder on the stick, and
-# the command film-test, which compares them.
+# With FILMS=FOLDER it also puts the .mp4 and .webm films of that folder on the
+# stick, and the command film-test, which compares them.
 # "AMD_GPU=FILE plant-m10-stick.sh amd" plants the first start of AMD's own driver
 # (step L5): it shows the screen and app_server draws in software. radeon_hd is
 # turned off, and the command amd-next turns it on again.
@@ -254,7 +254,9 @@ if [ "${1:-}" = video ] && [ -n "${FILMS:-}" ]; then
 	{
 		printf '%s\n' "mkdir $N/bin" "mkdir $N/data" "mkdir $N/data/r5-films" \
 			"rm $N/bin/film-test" "cp :$STAGE/film-test $N/bin/film-test"
-		for film in "$FILMS"/*.webm "$FILMS"/*.webm.framemd5; do
+		for film in "$FILMS"/*.mp4 "$FILMS"/*.mp4.framemd5 \
+			"$FILMS"/*.webm "$FILMS"/*.webm.framemd5; do
+			[ -f "$film" ] || continue
 			name=$(basename "$film")
 			echo "rm $N/data/r5-films/$name"
 			echo "cp :$film $N/data/r5-films/$name"
@@ -264,7 +266,9 @@ if [ "${1:-}" = video ] && [ -n "${FILMS:-}" ]; then
 		echo "ls $N/data/r5-films"
 		echo quit
 	} | "$BFS" --start-offset 6291456 "$IMG"
-	for film in "$FILMS"/*.webm "$FILMS"/*.webm.framemd5; do
+	for film in "$FILMS"/*.mp4 "$FILMS"/*.mp4.framemd5 \
+		"$FILMS"/*.webm "$FILMS"/*.webm.framemd5; do
+		[ -f "$film" ] || continue
 		cmp "$film" "$STAGE/$(basename "$film")" \
 			|| { echo "plant FAIL: $film differs" >&2; exit 1; }
 	done
