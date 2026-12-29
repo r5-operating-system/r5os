@@ -165,6 +165,8 @@ SECTIONS = {
     "AMD CPU microcode": ["AMD CPU microcode"],
     "Intel CPU microcode": ["Intel CPU microcode"],
     "AMD Renoir graphics firmware": ["AMD Renoir graphics firmware"],
+    "Firmware for graphics cards (packages)": [
+        "AMD graphics card firmware", "Intel graphics card firmware"],
     "AMD GFX9 clear-state table": ["AMD graphics clear-state table"],
     "Monocypher": ["Monocypher"],
     "libharu (Save as PDF)": ["libharu"],

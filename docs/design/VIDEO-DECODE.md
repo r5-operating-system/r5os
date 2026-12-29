@@ -17,7 +17,7 @@ Today the processor decodes every video in R5. Graphics cards have a separate pa
 
 **What people will notice, and when.** Nothing yet. The maker's drivers are off by default and in no released image, and video will be off inside them until the pictures have been compared on a real computer. After that: less work for the processor during a video, so probably less noise and a longer battery life, and 4K that plays smoothly where it does not now. None of that has been measured in R5.
 
-**What it asks of the owner.** Three sticks at most, and two of them can be the ones that the Driver Kit needs anyway. The old plan had six. The order and the firmware were decided on 29 Dec 2026 (decisions 5 to 7). A new Mesa package still needs a yes, and so does publishing a package with the firmware.
+**What it asks of the owner.** Three sticks at most, and two of them can be the ones that the Driver Kit needs anyway. The old plan had six. The order and the firmware were decided on 29 Dec 2026 (decisions 5 to 7). A new Mesa package still needs a yes, and so does publishing a new version of the firmware.
 
 "Not looked into yet" and "not known yet" in this document mean what they say: there is no source or measurement for it here.
 
@@ -32,6 +32,7 @@ Today the processor decodes every video in R5. Graphics cards have a separate pa
 | 5 | **Order** (29 Dec 2026). Intel first, then AMD | Section 9 |
 | 6 | **Firmware** (29 Dec 2026). The four files for Comet Lake may be in R5: `kbl_guc_70.1.1`, `kbl_huc_4.0.0`, `cml_guc_70.1.1` and `cml_huc_4.0.0`. For the AMD test computer: `green_sardine_vcn`, and the three others without which AMD's core does not start, `green_sardine_asd`, `green_sardine_ta` and `green_sardine_sdma` | Not added yet |
 | 7 | **All cards** (29 Dec 2026). Video has to work in general, not only on the chips of the two test computers. That brings more firmware | "One code for all chips" in section 9, and "How the firmware gets into R5" in section 8 |
+| 8 | **The firmware for all cards goes into the image** (29 Dec 2026), in packages of their own, and is not fetched later. Publishing the packages is a separate yes | "How the firmware gets into R5" in section 8 |
 
 ## 1. What there is
 
@@ -266,7 +267,7 @@ Nothing changes in the Haiku API or ABI. An application that reads frames gets t
 
 ## 8. Licences and patents
 
-These are facts for the owner, not legal advice. **No firmware was downloaded for this rewrite, and none comes in without the owner's yes.** Decisions 6 and 7 are that yes for the cards that R5 drives. None has been added yet.
+These are facts for the owner, not legal advice. **No firmware comes in without the owner's yes.** Decisions 6 to 8 are that yes for the cards that R5 drives. The packages are published and in the list of the image (29 Dec 2026).
 
 ### Firmware
 
@@ -293,7 +294,18 @@ The names are from Linux 7.3.11 (`intel_uc_fw.c`, `amdgpu_vcn.c`, `amdgpu_uvd.c`
 
 ### How the firmware gets into R5
 
-The sizes are of linux-firmware of 4 Dec 2026, not compressed, read from the list of files of a mirror.
+**Chosen by the owner on 29 Dec 2026: all in the image** (decision 8). `distro/gpu-firmware/pack-gpu-firmware.sh` makes the packages, from linux-firmware 20261224:
+
+| Package | Cards | Files | Unpacked | The package |
+|---|---|---|---|---|
+| `r5_amd_gpu_firmware` | `amdgpu`, and `radeon` for the cards before GCN | 775 and 4 links | 113.3 MB | 36.4 MB |
+| `r5_intel_gpu_firmware` | `i915` and `xe` | 54 | 18.0 MB | 9.4 MB |
+
+Together 45.8 MB. The image of 29 Dec 2026 is a volume of 2147 MB with 871 MB in use, so the packages fit without making it larger. The download of the image grows by about their size, because they are compressed already.
+
+Not in the packages: compute cards without a screen (Arcturus, Aldebaran and the later MI cards, Crescent Island), cards that are shared out to virtual machines (`*_cap`), the fans of one model of the Arc B series, and versions of Intel's files that `i915` does not ask for first. One more file is left out because of its licence: `isp_4_1_1.bin`, for a camera, is under `LICENSE.amdisp`, which nobody has read. Linux 7.3.11 also names files that linux-firmware does not have, for cards that are not for sale yet.
+
+The rest of this section is how the choice was made. The sizes in it are of linux-firmware of 4 Dec 2026, not compressed, read from the list of files of a mirror.
 
 | Files | Number | Size |
 |---|---|---|
@@ -302,7 +314,7 @@ The sizes are of linux-firmware of 4 Dec 2026, not compressed, read from the lis
 | Everything of `amdgpu`, also for drawing, for cards that R5 leaves out, and older versions | 739 | 125 MB |
 | Everything of `xe` and of `radeon` | 261 | 15 MB |
 
-So all of it together is at most about 150 MB, next to an image of Alpha 1 that is a download of 816 MB. How small it gets when it is packed was not measured.
+So all of it together is at most about 150 MB, next to an image of Alpha 1 that is a download of 816 MB.
 
 | Choice | For | Against |
 |---|---|---|
@@ -310,11 +322,11 @@ So all of it together is at most about 150 MB, next to an image of Alpha 1 that 
 | Fetch what the card needs after the first start | A small image | The first start is without the card, it needs a network, and it needs a service that knows which card wants which files |
 | In the image what most people have, the rest fetched | Something between | Both kinds of work |
 
-With the advice nothing has to be fetched on a person's computer. The build does the fetching:
+With this choice nothing has to be fetched on a person's computer:
 
-1. A list in the repository names every file, its SHA-256 and its licence. It is made from the names in Linux's own code, so that a new Linux version shows what is missing.
-2. A script takes exactly those files from one fixed version of linux-firmware, checks them and makes the packages, one for AMD and one for Intel. The files do not go into git.
-3. The packages go the way of every R5 package (`distro/packages/README.md`): a GitHub Release with a SHA-256 in `packages.sha256`. Publishing needs the owner's yes.
+1. **Done.** `distro/gpu-firmware/firmware.tsv` names every file, its size, its SHA-256 and its licence. `make-list.py` writes it from `WHENCE` and stops at a licence that nobody has read. Intel's names are the ones in Linux's own code, so a missing file stops it too.
+2. **Done.** `pack-gpu-firmware.sh` takes those files from one fixed commit of linux-firmware, compares each with the list and makes the packages. The files do not go into git.
+3. **Done**, with the owner's yes of 29 Dec 2026. The packages go the way of every R5 package (`distro/packages/README.md`): a GitHub Release with a SHA-256 in `packages.sha256`. A new version needs a new yes. `distro/UserBuildConfig` installs them.
 4. The same list makes the table that the layer checks before it gives a file to a driver.
 
 **The very first start, and no internet.** With the advice these need nothing special: the files are on the stick, in the installed system and in the recovery partition. It is also the reason not to fetch: Wi-Fi may not work yet on a new computer, and people start R5 from a stick to see whether it runs.
@@ -415,7 +427,7 @@ A work list, smallest first. None of it is in this pull request.
 3. Intel, in `r5_i915.c`: the engines in `fill_block()` and `i915_facts()`, `ring_usable()`, and the state of the HuC.
 4. Intel, in `r5_i915_jobs.c`: the engine from `job->ring`, and a context per engine.
 5. Intel: `enable_guc` set to 2 before `i915` starts, only with `gpu_maker_video true`.
-6. The list of firmware, the packages and the table of SHA-256 (section 8), for all cards.
+6. The table of SHA-256 in the layer (section 8). The list of firmware and the packages are made, in `distro/gpu-firmware`.
 7. Two engines on the made-up card of the test, with a program that uses both.
 8. AMD's glue, when it is written: the first video ring with its version, firmware version and formats, and jobs through `amdgpu_cs.c`.
 9. Intel, all chips: `platform` and `mocs_version` for more than Comet Lake and version 9, and Broxton, Gemini Lake, Elkhart Lake and Jasper Lake, which `is_known()` refuses (section 4).
