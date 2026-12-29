@@ -197,6 +197,8 @@ test_locks(void)
 {
 	int i;
 
+	sCounter = 0;
+	memset(sPairCounter, 0, sizeof(sPairCounter));
 	run_threads(THREADS, lock_thread);
 	CHECK(sCounter == THREADS * 20000);
 	for (i = 0; i < 3; i++)
@@ -254,6 +256,8 @@ test_waiting(void)
 	long left;
 	int i;
 
+	sReady = 0;
+	sWaiting = 0;
 	left = wait_event_timeout(sQueue, READ_ONCE(sReady), msecs_to_jiffies(30));
 	CHECK(left == 0 && ktime_ms_delta(ktime_get(), start) >= 29);
 
@@ -368,6 +372,8 @@ test_timers_and_work(void)
 	struct delayed_work delayed;
 	int i;
 
+	sOrder = 0;
+	atomic_set(&sDelayedRuns, 0);
 	for (i = 0; i < 3; i++) {
 		timers[i].number = i + 1;
 		timer_setup(&timers[i].timer, timer_fired, 0);
@@ -507,6 +513,8 @@ test_rcu(void)
 	struct task_struct* waiter;
 	int i;
 
+	sReaders = 0;
+	sStopReading = 0;
 	for (i = 0; i < 2; i++) {
 		readers[i] = kthread_run(overlapping_reader, (void*)(long)i,
 			"reader");
@@ -595,6 +603,8 @@ test_fence(void)
 	unsigned long flags;
 	u32 which = 9;
 
+	sEnabled = 0;
+	atomic_set(&sCallbacks, 0);
 	CHECK(!strcmp(dma_fence_driver_name(fence), "test"));
 	CHECK(dma_fence_is_later(later, fence) && !dma_fence_is_later(fence, later));
 	CHECK(dma_fence_get_status(fence) == 0 && !dma_fence_is_signaled(fence));
@@ -884,6 +894,7 @@ test_crowd(int seconds)
 
 	for (i = 0; i < PLACES; i++)
 		sPlaces[i] = dma_fence_get_stub();
+	sRounds = 0;
 	sEnd = jiffies + seconds * HZ;
 	CHECK(run_threads(16, crowd_thread) == 0);
 	for (i = 0; i < PLACES; i++)
@@ -892,10 +903,12 @@ test_crowd(int seconds)
 }
 
 
+/*	The parts run in rounds. What a round leaves behind once, like a cache of the
+	kernel, is not a leak; what each round leaves behind is. */
 void
-layer_test(int seconds)
+layer_test(int seconds, int rounds)
 {
-	int i;
+	int round, i;
 	const struct {
 		const char* name;
 		void (*run)(void);
@@ -938,12 +951,21 @@ layer_test(int seconds)
 	CHECK(lx_workqueue_init() == 0);
 	CHECK(lx_memory_init() == 0);
 	CHECK(lx_files_init() == 0);
-	for (i = 0; i < ARRAY_SIZE(kTests); i++) {
-		pr_info("%s\n", kTests[i].name);
-		kTests[i].run();
+	for (round = 1; round <= rounds; round++) {
+		pr_info("round %d\n", round);
+		host_note_memory(round, "the start");
+		for (i = 0; i < ARRAY_SIZE(kTests); i++) {
+			pr_info("%s\n", kTests[i].name);
+			kTests[i].run();
+			host_note_memory(round, kTests[i].name);
+		}
+		pr_info("all at once\n");
+		test_crowd(DIV_ROUND_UP(seconds, rounds));
+		/* what waits for its readers to finish goes, too */
+		rcu_barrier();
+		host_note_memory(round, "all at once");
 	}
-	pr_info("all at once\n");
-	test_crowd(seconds);
+	/* the program gets only one */
 	pr_info("a signal\n");
 	test_signal();
 	test_signal_and_locks();

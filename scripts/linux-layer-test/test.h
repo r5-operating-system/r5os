@@ -24,6 +24,8 @@ void host_low_memory(int level);
 /* so many requests for memory that may not wait fail */
 void host_refuse_memory(int count);
 int host_regions(void);
+/* writes down how much memory the system uses after that part */
+void host_note_memory(int round, const char* part);
 /* whether it has memory below 4 GiB to give */
 _Bool host_has_low_memory(void);
 /* this thread is an interrupt: it may not wait */
@@ -85,7 +87,7 @@ int host_dma_left(void);
 char* host_card_sees(unsigned long long address, _Bool write);
 
 /* test.c */
-void layer_test(int seconds);
+void layer_test(int seconds, int rounds);
 
 /* promises.c */
 void test_promises(void);

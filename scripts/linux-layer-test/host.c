@@ -990,6 +990,25 @@ host_fail(const char* what)
 }
 
 
+void
+host_note_memory(int round, const char* part)
+{
+	static long sBlocks[2];
+	static unsigned long sFrames[2];
+
+	/* the layer keeps nothing more after the second round than after the first */
+	if (strcmp(part, "all at once") != 0 || round > 2)
+		return;
+	sBlocks[round - 1] = host_allocations();
+	sFrames[round - 1] = host_frames_used();
+	if (round == 2 && (sBlocks[1] > sBlocks[0] || sFrames[1] > sFrames[0])) {
+		fprintf(stderr, "%ld blocks and %lu pages, and then %ld and %lu\n",
+			sBlocks[0], sFrames[0], sBlocks[1], sFrames[1]);
+		host_fail("a round leaves memory behind");
+	}
+}
+
+
 int
 main(int argc, char** argv)
 {
@@ -997,7 +1016,7 @@ main(int argc, char** argv)
 	tThread = MAX_THREADS - 1;
 	strcpy(sThreads[tThread].name, "main");
 	ram_init();
-	layer_test(argc > 1 ? atoi(argv[1]) : 5);
+	layer_test(argc > 1 ? atoi(argv[1]) : 5, 2);
 	if (sExitHook != NULL && sThreads[MAX_THREADS - 1].task != NULL)
 		sExitHook(sThreads[MAX_THREADS - 1].task);
 	if (host_allocations() != 0) {

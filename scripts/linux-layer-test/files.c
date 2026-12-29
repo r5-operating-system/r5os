@@ -205,6 +205,9 @@ test_files(void)
 	int mounts = 0;
 	int data, made;
 
+	sReleased = 0;
+	sGone = 0;
+	sPolled = NULL;
 	file = anon_inode_getfile("test", &kTestFile, &data, O_RDWR | O_CLOEXEC);
 	CHECK(!IS_ERR(file) && file->private_data == &data);
 	CHECK(file->f_mode == (FMODE_READ | FMODE_WRITE));

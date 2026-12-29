@@ -68,6 +68,7 @@ test_linux(void)
 	u64 random = 7;
 	int step, i, used = 0, full = 0;
 
+	memset(sMap, 0, sizeof(sMap));
 	drm_mm_init(&sSpace, 0, SPACE);
 	for (step = 0; step < 40000; step++) {
 		struct drm_mm_node* node;

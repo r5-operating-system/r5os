@@ -359,6 +359,8 @@ test_share(void)
 	struct iosys_map map;
 	struct sg_table* table;
 
+	sReleased = 0;
+	sTold = 0;
 	dma_resv_init(&sResv);
 	test_moving();
 	dma_resv_fini(&sResv);

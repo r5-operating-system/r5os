@@ -591,6 +591,7 @@ test_mmap(void)
 	struct buffer* left;
 
 	BUG_ON(IS_ERR(inode));
+	atomic_set(&sReleased, 0);
 	test_show(inode, PAGE_KERNEL, false, false);
 	test_show(inode, PAGE_KERNEL, true, false);
 	test_show(inode, combined, false, false);

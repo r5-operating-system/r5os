@@ -79,6 +79,7 @@ test_small(void)
 	CHECK(!is_vmalloc_addr(block));
 	kvfree(block);
 
+	sBuilt = 0;
 	cache = kmem_cache_create("test", sizeof(struct cached), 0,
 		SLAB_HWCACHE_ALIGN | SLAB_TYPESAFE_BY_RCU, build_cached);
 	cached = kmem_cache_alloc(cache, GFP_KERNEL);
@@ -98,6 +99,7 @@ test_small(void)
 static void
 test_pages(void)
 {
+	static bool told;
 	struct page* run = alloc_pages(GFP_KERNEL | __GFP_ZERO, 3);
 	struct page* other;
 	struct page* few[3];
@@ -192,7 +194,9 @@ test_pages(void)
 	host_expect_warnings(0);
 	CHECK(host_frames_used() == 2);
 	__free_pages(other, 1);
-	host_expect_warnings(1);
+	/* it says so once, not in each round */
+	host_expect_warnings(told ? 0 : 1);
+	told = true;
 	CHECK(pfn_to_page(1ul << 40) == NULL);
 	host_expect_warnings(0);
 }
@@ -858,6 +862,7 @@ test_xarray_readers(void)
 	ktime_t end;
 	int i, step;
 
+	sWriterDone = 0;
 	for (index = 0; index < 5000; index += 2) {
 		thing = kzalloc_obj(*thing);
 		thing->index = index;

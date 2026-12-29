@@ -292,6 +292,27 @@ host_copy(void* address)
 }
 
 
+/*!	"free" is what sysinfo says: without the pages of files that are in use.
+	"needed" is what the kernel, its heap and programs asked for; files and page
+	tables are not in it. The last three belong to the test: blocks, pages and
+	mappings of the layer.
+*/
+void
+host_note_memory(int round, const char* part)
+{
+	system_info info;
+	if (get_system_info(&info) != B_OK)
+		return;
+	dprintf("stab: layer memory %d: free %" B_PRIu64 " KiB, cached %" B_PRIu64
+		" KiB, needed %" B_PRIu64 " KiB, %" B_PRIu32 " semaphores, %" B_PRIu32
+		" threads, layer %" B_PRId64 " %" B_PRId64 " %" B_PRId64 ", after %s\n",
+		round, (info.max_pages - info.used_pages) * (B_PAGE_SIZE / 1024),
+		info.cached_pages * (B_PAGE_SIZE / 1024), info.needed_memory / 1024,
+		info.used_sems, info.used_threads, atomic_get64(&sAllocations),
+		atomic_get64(&sFramesUsed), atomic_get64(&sRegions), part);
+}
+
+
 static int
 team_main(void* /*unused*/)
 {
@@ -585,7 +606,7 @@ run_tests(int32 seconds)
 		delete_area(area);
 		return B_ERROR;
 	}
-	layer_test(seconds);
+	layer_test(seconds, 3);
 	lx_haiku_exit();
 	delete_area(orderArea);
 	delete_area(area);
@@ -678,7 +699,7 @@ test_write(void* /*cookie*/, off_t /*position*/, const void* /*buffer*/,
 static status_t
 test_control(void* /*cookie*/, uint32 op, void* buffer, size_t length)
 {
-	if (op != LINUX_LAYER_TEST_RUN)
+	if (op != LINUX_LAYER_TEST_RUN && op != LINUX_LAYER_TEST_NOTE_MEMORY)
 		return B_DEV_INVALID_IOCTL;
 
 	int32 seconds;
@@ -688,10 +709,14 @@ test_control(void* /*cookie*/, uint32 op, void* buffer, size_t length)
 		|| user_memcpy(&seconds, buffer, sizeof(seconds)) != B_OK) {
 		return B_BAD_ADDRESS;
 	}
+	if (op == LINUX_LAYER_TEST_NOTE_MEMORY) {
+		host_note_memory(seconds, "no test runs");
+		return B_OK;
+	}
 	if (seconds < 1 || seconds > 600)
 		return B_BAD_VALUE;
 
-	// The tests count from zero, so they run once per start of the driver.
+	// The layer starts and ends once per start of the driver.
 	if (atomic_test_and_set(&sStarted, 1, 0) != 0)
 		return B_BUSY;
 	return run_tests(seconds);

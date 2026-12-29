@@ -374,9 +374,29 @@ start_order_thread()
 }
 
 
+/*!	Before the tests and after the program that ran them, so without its memory
+	and page tables.
+*/
+static int
+note_memory(int32 round)
+{
+	int device = open("/dev/" LINUX_LAYER_TEST_DEVICE, O_RDWR);
+	if (device < 0 || ioctl(device, LINUX_LAYER_TEST_NOTE_MEMORY, &round,
+			sizeof(round)) != 0) {
+		fprintf(stderr, "FAIL the use of memory: %s\n", strerror(errno));
+		return 1;
+	}
+	close(device);
+	return 0;
+}
+
+
 int
 main(int argc, char** argv)
 {
+	if (argc > 2 && strcmp(argv[1], "memory") == 0)
+		return note_memory(atoi(argv[2]));
+
 	// Two pages to read and write, one to read only, and none after that.
 	void* address = reinterpret_cast<void*>(TEST_USER_BASE);
 	area_id area = create_area("linux layer test", &address, B_EXACT_ADDRESS,

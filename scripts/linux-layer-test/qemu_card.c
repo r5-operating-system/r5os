@@ -243,6 +243,8 @@ test_qemu_card(void)
 	if (sCard.registers == NULL)
 		goto out;
 	init_completion(&sCard.came);
+	sCard.count = 0;
+	sCard.reasons = 0;
 	test_card_registers(card);
 
 	CHECK(pci_alloc_irq_vectors(card, 1, 1, PCI_IRQ_ALL_TYPES) == 1);

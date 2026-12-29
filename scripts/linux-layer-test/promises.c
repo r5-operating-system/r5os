@@ -369,6 +369,7 @@ test_time(void)
 
 	/* somebody wakes it all the time, and still the time runs out */
 	atomic_set(&sFired, 0);
+	sStop = false;
 	task = kthread_run(waker, NULL, "waker");
 	while (atomic_read(&sFired) == 0)
 		msleep(1);

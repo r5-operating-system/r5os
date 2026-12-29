@@ -32,10 +32,17 @@ printf 'one' > $FILES/data/firmware/i915/one.bin
 printf 'secret' > $FILES/data/secret
 : > $FILES/data/firmware/i915/empty.bin
 
+RUN=/boot/home/users/user/stabtests/linux_layer_run
 before=$(sysinfo -mem 2> /dev/null | head -1)
 ls /dev/misc > /dev/null
-out=$(/boot/home/users/user/stabtests/linux_layer_run 20 2>&1)
+# The driver logs the memory after each part of each of the three rounds. A
+# leak makes the third round lose as much as the second. 0 is before the
+# tests and 4 after the program is gone.
+$RUN memory 0
+out=$($RUN 20 2>&1)
 status=$?
+sleep 5
+$RUN memory 4
 if [ $status = 0 ] && [ "$out" = passed ]; then
 	say "linux layer passed"
 else
