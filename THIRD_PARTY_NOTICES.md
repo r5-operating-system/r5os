@@ -110,11 +110,23 @@ Location: `distro/desktop/src/servers/app` (`Desktop.cpp`, `DesktopSettings.cpp`
 
 The files stay Haiku's, MIT, copyright the authors named in each file. Ported from RenkuOS (RenkuOS/Source, MIT) commits `4147bce250` (#1229), `f39dfec79d` (#1231), `faebac4fc1` (#1232), `5b780e6053` (#1233), `5a1b4470b8` (#1255) and `9e006dea62` (#1230), copyright Ian (GitHub `idumych`), and `8ed3ee1e94`, copyright 2026 Ian Dumych. Those lines are in SPDX snippets with that copyright, MIT.
 
+### Web font fixes from RenkuOS
+
+Location: `distro/app_server` (`ServerFont.h`, `font/FontCache.cpp`, `font/FontCache.h`, `font/FontCacheEntry.cpp`, `font/FontCacheEntry.h`, `font/FontStyle.cpp`, `font/FontStyle.h`) and `distro/rest/src/servers/app/font` (`AppFontManager.cpp`, `FontManager.cpp`, `FontManager.h`, `GlobalFontManager.cpp`).
+
+The files stay Haiku's, MIT, copyright the authors named in each file. Ported from RenkuOS (RenkuOS/Source, MIT) commits `774c292e2b` and `afb1b2df0e` (#2372), copyright 2026 DruSatori, marked in SPDX snippets.
+
 ### ActivityMonitor temperatures from RenkuOS
 
 Location: `distro/rest/src/apps/activitymonitor` (`DataSource.cpp`, `DataSource.h`, `ActivityView.cpp`, `SystemInfo.cpp`, `SystemInfoHandler.cpp`).
 
 The files stay Haiku's, MIT, copyright the authors named in each file. The per-instance data sources (`CountInstances()`, `CopyForInstance()`, `Instance()`) and one temperature line per sensor follow RenkuOS (RenkuOS/Source, MIT) commit `2dc8ae6026`; the fixes to the thermal reader follow `99bfc39cd5` and `b62cf03e32`. Copyright atomozero. R5 reads the values through its own `BSensorRoster` instead of the thermal drivers, so the reader itself is not taken. The R5 lines are in SPDX snippets, MIT.
+
+### WebPositive fixes from RenkuOS
+
+Location: `distro/apps/webpositive/src/apps/webpositive` (`BrowserWindow.cpp`, `BrowserWindow.h`, `BrowserApp.cpp`, `BrowsingHistory.cpp`, `BrowsingHistory.h`, `URLInputGroup.cpp`, `CredentialsStorage.cpp`, `DownloadWindow.h`, `SettingsKeys.h`, `SettingsWindow.cpp`, `SettingsWindow.h`, `WebPositive.rdef`, `support/SettingsFile.cpp`, `support/SettingsFile.h`), `distro/user-paths/apps/webpositive` (`DownloadWindow.cpp`, `SettingsKeys.cpp`) and `distro/rest/src/kits/support/Url.cpp`.
+
+The files stay Haiku's, MIT, copyright the authors named in each file. Ported from RenkuOS (RenkuOS/Source, MIT), marked in SPDX snippets: `85e43bfff8` copyright 2026 Thomas Lindell (first in Krakty/Errata `c25a3352fe`), `bc3edeb23e`, `1bdef1c106`, `b51073eaf0` and `16a76a6612` copyright 2026 Alan Shearer, `ce3712e4b4` copyright 2026 Ian Dumych, and `2dcfc0541` (#2346) copyright 2026 DruSatori. `SettingsFile.cpp` and `SettingsFile.h` are R5's, MIT; the way they replace a file follows `bc3edeb23e`.
 
 ### Registrar fix from RenkuOS
 

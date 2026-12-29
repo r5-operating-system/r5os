@@ -236,7 +236,7 @@ r5_driver()
 	local core="$1" name="$2" file objects=()
 	shift 2
 	mkdir "$OUT/driver_$name"
-	for file in Driver "$1"; do
+	for file in Driver VideoStart "$1"; do
 		objects+=("$OUT/driver_$name/$file.o")
 		compile_cpp "$DRIVER_FILES/$file.cpp" "$OUT/driver_$name/$file.o" \
 			-I"$ROOT/distro/graphics/headers/private/r5gpu" -I"$SHELL_FILES" \
