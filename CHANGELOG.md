@@ -12,6 +12,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-29 - Tests: a start in QEMU that stands still says what it waits for (#5986)
+
+- **Problem:** on 29 Dec 2026 a guest stood still on the boot screen, the second time after 25 Dec (#5986). Both times nothing was recorded, so the cause is not known.
+- **What changed:** when no session comes up, `scripts/qemu-stability-tests.py` stops the kernel in the kernel debugger and writes the threads, and the stacks of app_server, launch_daemon, the registrar, Login and FirstBootPrompt, to `kdl-no-session.log`. `STAB_SESSION` sets how long it waits (400 s, as before). The debugger code comes from `scripts/bfs-phase0-test.py` and is now in `scripts/r5_kdl.py`, for both.
+- **Limits:** this does not repair the hang. `scripts/writan-hostile-qemu.py` keeps its own shorter version.
+- **Tested:** QEMU, pc machine, with `STAB_SESSION=9`, so that the limit came during a normal start: the log has 20 threads with their stacks and function names. `scripts/bfs-phase0-test.py` was only compiled.
+
 ## 2026-12-28 - Libraries: a file can be saved on a disk without attributes (#6390)
 
 **Problem.** Writan could not save a document on a USB stick with FAT: "General system error", and no file.
