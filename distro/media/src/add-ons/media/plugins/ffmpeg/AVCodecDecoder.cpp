@@ -34,6 +34,7 @@
 // SPDX-SnippetBegin
 // SPDX-License-Identifier: MIT
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+#include "DecodedPicture.h"
 #include "VideoColors.h"
 // SPDX-SnippetEnd
 
@@ -187,6 +188,8 @@ AVCodecDecoder::AVCodecDecoder()
 	fHardwareDevice = NULL;
 	fHardwarePicture = NULL;
 	fHardware = false;
+	fKeepOnCard = false;
+	fFinishedPicture = NULL;
 	fHardwareRefused = false;
 	fHardwarePictures = 0;
 	fHardwareErrors = 0;
@@ -486,6 +489,73 @@ AVCodecDecoder::Decode(void* outBuffer, int64* outFrameCount,
 // SPDX-SnippetBegin
 // SPDX-License-Identifier: MIT
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+status_t
+AVCodecDecoder::Perform(perform_code code, void* data)
+{
+	if (code != B_DECODER_READ_PICTURE)
+		return Decoder::Perform(code, data);
+
+	decoder_picture_request* request = (decoder_picture_request*)data;
+	if (request == NULL || request->size < sizeof(decoder_picture_request))
+		return B_BAD_VALUE;
+	if (!fCodecInitDone)
+		request->status = B_NO_INIT;
+	else if (fIsAudio)
+		request->status = B_NOT_SUPPORTED;
+	else
+		request->status = _ReadPicture(request);
+	return request->status;
+}
+
+
+/*!	As Decode(), but the program gets the picture as the codec made it. */
+status_t
+AVCodecDecoder::_ReadPicture(decoder_picture_request* request)
+{
+	if (fDecodedDataSizeInBytes > 0) {
+		// NegotiateOutputFormat() already decoded this one.
+		fDecodedDataSizeInBytes = 0;
+	} else {
+		fKeepOnCard = true;
+		status_t status = _ReceiveNextVideoFrame();
+		fKeepOnCard = false;
+		if (status != B_OK)
+			return status;
+		_UpdateMediaHeaderForVideoFrame();
+		fFinishedPicture = _Deinterlace();
+		fFrame++;
+	}
+
+	request->header = fHeader;
+	status_t status = DecodedPicture::Get(fFinishedPicture, fOutputAspect,
+		request->picture);
+	if (status != B_NOT_SUPPORTED)
+		return status;
+
+	// A format that the Graphics Kit cannot draw. It never is on the graphics
+	// card, see _ReceivePicture().
+	AVFrame* converted = av_frame_alloc();
+	if (converted == NULL)
+		return B_NO_MEMORY;
+	converted->format = AV_PIX_FMT_BGR0;
+	converted->width = fFinishedPicture->width;
+	converted->height = fFinishedPicture->height;
+	converted->sample_aspect_ratio = fFinishedPicture->sample_aspect_ratio;
+	status = av_frame_get_buffer(converted, 0) == 0 ? B_OK : B_NO_MEMORY;
+	if (status == B_OK) {
+		status = _ConvertPicture(fFinishedPicture, converted->data[0],
+			converted->linesize[0], converted->width, converted->height,
+			AV_PIX_FMT_BGR0);
+	}
+	if (status == B_OK) {
+		status = DecodedPicture::Get(converted, fOutputAspect,
+			request->picture);
+	}
+	av_frame_free(&converted);
+	return status;
+}
+
+
 /*!	The answer to a program that asks for the format again. For sound it can ask
 	for another size of buffer.
 */
@@ -1467,22 +1537,9 @@ AVCodecDecoder::_DecodeNextVideoFrame()
 // SPDX-SnippetBegin
 // SPDX-License-Identifier: MIT
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	int error;
-	while ((error = _ReceivePicture()) != 0) {
-		status_t status = B_OK;
-		if (error == AVERROR_EOF) {
-			// as in _DecodeSomeAudioFramesIntoEmptyDecodedDataBuffer()
-			status = _LoadNextChunkIfNeededAndAssignStartTime();
-			if (status == B_OK)
-				avcodec_flush_buffers(fCodecContext);
-		} else if (error == AVERROR(EAGAIN))
-			status = _SendNextVideoPacket();
-		else if (fHardware)
-			status = _HardwareFailed(error);
-		// Otherwise a picture that cannot be decoded: it is passed over.
-		if (status != B_OK)
-			return status;
-	}
+	status_t error = _ReceiveNextVideoFrame();
+	if (error != B_OK)
+		return error;
 // SPDX-SnippetEnd
 
 #if DO_PROFILING
@@ -1560,6 +1617,30 @@ AVCodecDecoder::_OpenVideoCodec(const AVCodec* codec)
 		return B_ERROR;
 	}
 	fCodecInitDone = true;
+	return B_OK;
+}
+
+
+/*!	Decodes until there is a picture in fRawDecodedPicture. */
+status_t
+AVCodecDecoder::_ReceiveNextVideoFrame()
+{
+	int error;
+	while ((error = _ReceivePicture()) != 0) {
+		status_t status = B_OK;
+		if (error == AVERROR_EOF) {
+			// as in _DecodeSomeAudioFramesIntoEmptyDecodedDataBuffer()
+			status = _LoadNextChunkIfNeededAndAssignStartTime();
+			if (status == B_OK)
+				avcodec_flush_buffers(fCodecContext);
+		} else if (error == AVERROR(EAGAIN))
+			status = _SendNextVideoPacket();
+		else if (fHardware)
+			status = _HardwareFailed(error);
+		// Otherwise a picture that cannot be decoded: it is passed over.
+		if (status != B_OK)
+			return status;
+	}
 	return B_OK;
 }
 
@@ -1686,7 +1767,12 @@ AVCodecDecoder::_ReceivePicture()
 				// nothing is wrong, but the program should not notice
 				return AVERROR_EXTERNAL;
 			}
-			if (fRawDecodedPicture->format == AV_PIX_FMT_VULKAN) {
+			// The deinterlace filter works on the processor.
+			if (fRawDecodedPicture->format == AV_PIX_FMT_VULKAN
+				&& (!fKeepOnCard
+					|| (fRawDecodedPicture->flags & AV_FRAME_FLAG_INTERLACED)
+						!= 0
+					|| !DecodedPicture::IsSupported(fRawDecodedPicture))) {
 				error = _CopyFromHardware();
 				if (error != 0)
 					return error;
@@ -2166,18 +2252,13 @@ AVCodecDecoder::_UpdateMediaHeaderForVideoFrame()
 	\returns B_OK video frame successfully deinterlaced and color converted.
 	\returns B_NO_MEMORY Not enough memory available for correct operation.
 */
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 status_t
 AVCodecDecoder::_DeinterlaceAndColorConvertVideoFrame()
 {
-// SPDX-SnippetBegin
-// SPDX-License-Identifier: MIT
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	const AVFrame* picture = fRawDecodedPicture;
-	// deinterlace implemented using avfilter
-	if ((picture->flags & AV_FRAME_FLAG_INTERLACED) != 0
-		&& _ProcessFilterGraph(picture) == B_OK) {
-		picture = fFilterFrame;
-	}
+	fFinishedPicture = _Deinterlace();
 
 	if (fDecodedData == NULL) {
 		const size_t kOptimalAlignmentForColorConversion = 64;
@@ -2206,11 +2287,37 @@ AVCodecDecoder::_DeinterlaceAndColorConvertVideoFrame()
 			+ (fOutputWidth - width) / 2 * (bytesPerRow / fOutputWidth);
 	}
 
+	status_t status = _ConvertPicture(fFinishedPicture, target, bytesPerRow,
+		width, height, colorspace_to_pixfmt(fOutputColorSpace));
+	if (status != B_OK)
+		return status;
+
+	fDecodedDataSizeInBytes = fHeader.size_used;
+	return B_OK;
+}
+
+
+/*!	fRawDecodedPicture, or what the deinterlace filter made of it. */
+const AVFrame*
+AVCodecDecoder::_Deinterlace()
+{
+	// deinterlace implemented using avfilter
+	if ((fRawDecodedPicture->flags & AV_FRAME_FLAG_INTERLACED) != 0
+		&& _ProcessFilterGraph(fRawDecodedPicture) == B_OK) {
+		return fFilterFrame;
+	}
+	return fRawDecodedPicture;
+}
+
+
+status_t
+AVCodecDecoder::_ConvertPicture(const AVFrame* picture, uint8_t* target,
+	int bytesPerRow, int width, int height, AVPixelFormat format)
+{
 	// A new one when the size or the format of the picture is not the last one
 	fSwsContext = sws_getCachedContext(fSwsContext, picture->width,
 		picture->height, (AVPixelFormat)picture->format, width, height,
-		colorspace_to_pixfmt(fOutputColorSpace), SWS_FAST_BILINEAR, NULL, NULL,
-		NULL);
+		format, SWS_FAST_BILINEAR, NULL, NULL, NULL);
 	if (fSwsContext == NULL)
 		return B_NOT_SUPPORTED;
 
@@ -2227,11 +2334,9 @@ AVCodecDecoder::_DeinterlaceAndColorConvertVideoFrame()
 	sws_scale(fSwsContext, picture->data, picture->linesize, 0,
 		picture->height, fPostProcessedDecodedPicture->data,
 		fPostProcessedDecodedPicture->linesize);
-
-	fDecodedDataSizeInBytes = fHeader.size_used;
 	return B_OK;
-// SPDX-SnippetEnd
 }
+// SPDX-SnippetEnd
 
 
 /*! \brief Init the deinterlace filter graph.
