@@ -30,7 +30,7 @@ Ported from RenkuOS pull request 2351 by Alan Shearer and fitted to R5, which al
 
 **Tested.** On a PC, `scripts/test-disk-image.sh` (new) runs `KFileDiskDevice.cpp` with real files: no memory, renamed, replaced, deleted, the volume gone. The file from before this change fails ten checks there, this one none. The three changed source files compile with R5's compiler.
 
-**Limits.** Not run in R5 yet. The lookup in `KDiskDeviceManager.cpp` is only compiled and read. A file system that never tells the VFS about a removed file would keep the disk of a deleted image. `diskimage` and DriveSetup still compare the old path, so removing a renamed image there needs its number.
+**Limits.** Not run in R5 yet. The lookup in `KDiskDeviceManager.cpp` is only compiled and read. A file system that never tells the VFS about a removed file would keep the disk of a deleted image. After an image was renamed, `_kern_unregister_file_device()` no longer finds it by its old path, only by the new path or its number. `diskimage` and DriveSetup still compare the old path, so removing a renamed image there needs its number.
 
 ## 2026-12-29 - Test stick: play-test takes less than three minutes
 
