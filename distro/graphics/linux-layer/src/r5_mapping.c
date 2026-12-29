@@ -131,6 +131,7 @@ set_pages_type(struct page** pages, struct page* first, int count, int type)
 
 		for (i = 0; i < part; i++) {
 			physical[i] = page_to_phys(pages != NULL ? pages[done + i]
+				// cppcheck-suppress nullPointerArithmetic ; NULL only with "pages"
 				: first + done + i);
 		}
 		error = hold_pages_type(physical, part, type);

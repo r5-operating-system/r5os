@@ -14,7 +14,9 @@
 # With -d and LINUX_SRC it leaves R5's driver with Intel's core there, intel_gpu.
 # The kernel's headers come from distro/ first, as they are in the next build. A
 # function that is new in distro/kernel is not in the kernel that was built:
-# KERNEL_NEW="name ..." allows it, and says so.
+# KERNEL_NEW="name ..." allows it, and says so. What is linked that way cannot be
+# loaded ("wrong type": the name has no type), so -o and -d refuse it. They need a
+# Haiku tree whose kernel was built with this distro/kernel.
 # With LINUX_SRC=<Linux's source> the sharing of buffers, Linux's own DRM core and
 # TTM are in it too, with R5's "there is no screen", and after that the cores of
 # i915 and amdgpu. CORES="amdgpu" builds only that one.
@@ -34,6 +36,11 @@ while getopts o:d: option; do
 	esac
 done
 shift $((OPTIND - 1))
+if [ -n "$TESTS$DRIVERS" ] && [ -n "${KERNEL_NEW:-}" ]; then
+	echo "KERNEL_NEW is set: R5 could not load what -o and -d make." \
+		"Give a Haiku tree whose kernel has $KERNEL_NEW." >&2
+	exit 2
+fi
 HAIKU="${1:-$HOME/r5os/haiku}"
 BUILT="$HAIKU/generated.x86_64"
 OBJECTS="$BUILT/objects/haiku/x86_64/release/system"
@@ -201,7 +208,8 @@ check_licences "$OUT"
 link linux_layer "$OUT"/*.o
 echo "the layer links against Haiku's kernel: ${#jobs[@]} files," \
 	"$(size "$OUT/linux_layer" | awk 'NR == 2 { print $1 }') bytes of code"
-[ -z "${KERNEL_NEW:-}" ] || echo "not in the kernel that was built, allowed: $KERNEL_NEW"
+[ -z "${KERNEL_NEW:-}" ] || echo "not in the kernel that was built, allowed: $KERNEL_NEW." \
+	"R5 cannot load an add-on that was linked this way"
 
 # The driver of the screen shares the card through this header.
 SHARE_HEADER="${SHARE_HEADER:-$ROOT/distro/graphics/headers/private/graphics/intel_extreme}"

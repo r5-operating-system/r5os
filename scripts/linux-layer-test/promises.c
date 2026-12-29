@@ -1249,6 +1249,8 @@ test_format(void)
 	CHECK(IS("a 12 -3 % x", "a %d %d %% %c", 12, -3, 'x'));
 	CHECK(IS("00ff|0xff|FF|377", "%04x|%#x|%X|%o", 255, 255, 255, 255));
 	CHECK(IS("[   7][7   ][  +7]", "[%4d][%-4d][%*s]", 7, 7, 4, "+7"));
+	/* too large on purpose: only the last byte counts */
+	// cppcheck-suppress [invalidPrintfArgType_uint, invalidPrintfArgType_sint]
 	CHECK(IS("-1 18446744073709551615 255 -1", "%ld %llu %hhu %hhd", -1l, ~0ull,
 		0x1ff, 0xff));
 	CHECK(IS("4096 abc ab (null)", "%zu %s %.*s %s", (size_t)4096, "abc", 2,
