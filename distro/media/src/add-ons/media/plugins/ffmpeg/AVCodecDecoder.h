@@ -48,6 +48,8 @@ extern "C" {
 // SPDX-SnippetBegin
 // SPDX-License-Identifier: MIT
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+#include <String.h>
+
 #include "HardwareVideo.h"
 // SPDX-SnippetEnd
 
@@ -97,6 +99,8 @@ private:
 			status_t	_NewCodecContext();
 			status_t	_OpenVideoCodec(const AVCodec* codec);
 			void		_TryHardware();
+	static	AVPixelFormat _ChooseHardwareFormat(AVCodecContext* context,
+							const AVPixelFormat* formats);
 			status_t	_HardwareFailed(int error);
 			status_t	_SwitchToProcessor(int error);
 			int			_ReceivePicture();
@@ -244,6 +248,9 @@ private:
 									// the last one, before its conversion
 			bool				fHardwareRefused;
 									// it cannot do this kind of video
+			bool				fHardwareFailedCheck;
+									// that is why, see VideoCheck
+			BString				fHardwareFault;
 			int32				fHardwarePictures;
 			int32				fHardwareErrors;
 									// since the start or the last seek
