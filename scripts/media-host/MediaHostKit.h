@@ -265,6 +265,8 @@ enum directory_which {
 	B_SYSTEM_NONPACKAGED_DATA_DIRECTORY
 };
 
+const int B_PATH_NAME_LENGTH = 1024;
+
 struct BPath {
 	std::string path;
 
