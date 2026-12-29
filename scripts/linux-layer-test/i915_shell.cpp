@@ -881,8 +881,13 @@ i915_programs(int seconds)
 {
 	fill_ops();
 	run_openers();
+	/*	Programs that hang share the engine, so with the usual limit each of them
+		goes on for 10 seconds times their number. No other program waits so long
+		here. test_hang() has the usual limit. */
+	shell_card_job_limit(1000);
 	run_programs(seconds * 1000000, false);
 	run_programs(500000, true);
+	shell_card_job_limit(0);
 }
 
 

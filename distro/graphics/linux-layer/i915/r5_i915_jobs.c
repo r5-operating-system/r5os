@@ -27,10 +27,6 @@
 #include "r5_i915_private.h"
 
 
-/*	How long a job may run, as in R5's own drivers. The time that it waits for the
-	engine, or for another job, does not count. */
-#define JOB_LIMIT	(10 * NSEC_PER_SEC)
-
 /*	Stands for a fence of another file. i915 gives the error of a fence to the job
 	that waits for it, and does not run that job. In R5 a program does not pay for
 	the mistake of another one. */
@@ -163,7 +159,7 @@ runs_too_long(struct r5_core_fence* fence, struct intel_context* context)
 		fence->ranBefore = ran;
 	}
 	fence->ranTooLong = ran > fence->ranBefore
-		&& ran - fence->ranBefore > JOB_LIMIT;
+		&& ran - fence->ranBefore > fence->card->jobLimit;
 	return before && fence->ranTooLong;
 }
 

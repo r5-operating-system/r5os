@@ -21,6 +21,7 @@ extern const struct r5_core_ops kI915Core;
 struct r5_core_card* shell_card_start(void);
 void shell_card_lose(void);
 void shell_card_rest(void);
+void shell_card_job_limit(int milliseconds);
 void shell_card_refuses_firmware(void);
 void shell_card_video(int video, unsigned short device, int files);
 int shell_card_end(void);
