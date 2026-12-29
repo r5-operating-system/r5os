@@ -29,6 +29,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - `DraggableContainerIcon`, `QueryContainerWindow` and `VirtualDirectoryWindow` are now in `distro/`, copied from Haiku with the changes marked.
 - The sizes and colors have one place, `TrackerLook.h`. `docs/LOOK.md`, "Tracker", describes them.
 
+**After the first look (QEMU, build `ac8bd8e45f`).**
+
+- Each column beside the name was lighter than the one before it: `SetHighColor()` makes a view forget its UI color, so the next column mixed from the color the last one had set. `BTextWidget::Draw()` now puts the view's color back.
+- The arrow after the number of items is the same flat triangle as in the column names (`tracker_draw_arrow()`).
+- An Open or Save panel that has no saved size opens wide enough for its columns, never wider than the screen. A panel whose size was saved keeps it.
+- Settings, Tracker: "Show navigator" and "Show shared volumes on Desktop" stood in the middle of the box; they are one step in again.
+
 **Removed.** The off-screen drawing of the column names and of a column that is resized (`ColumnRedraw()`): both are drawn by a normal update now.
 
 **Limits.**
@@ -37,7 +44,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - The page Tracker in Settings has no translations yet, so Row height is English there too. "3 selected" in French is a draft and shows in English until someone checks it.
 - Whether a program from elsewhere counts on the fixed place of the scroll bars in a file panel is not known. Nothing in this repository does.
 
-**Tested.** The changed files and all other files of Tracker compile with the cross compiler, without warnings. The date text passed 25 checks on a PC: seven languages, midnight, a clock change and new year. The English texts for the translations were taken from the code with the build's own tool. Not linked, not in an image, not seen on a screen yet.
+**Tested.** The changed files and all other files of Tracker compile with the cross compiler, without warnings. The date text passed 25 checks on a PC: seven languages, midnight, a clock change and new year. The English texts for the translations were taken from the code with the build's own tool. In QEMU the lead session looked at list view in R5, R5 Modern and Classic, dragging a column, scrolling, compact rows, the Settings page and an Open panel. Not looked at yet: the repairs above, icon view, a query window, Trash, an archive, type-ahead, the Save panel and moving columns.
 
 ## 2026-12-29 - Intel graphics: the screen can share the card with another drawing driver
 

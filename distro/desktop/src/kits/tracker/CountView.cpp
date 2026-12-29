@@ -483,7 +483,8 @@ BCountView::Draw(BRect updateRect)
 	// not push the selection away.
 	const bool popsUp = !typing && ShouldHaveDirectoryPopUpMenu();
 	const float arrowWidth
-		= popsUp ? be_control_look->DefaultItemSpacing() + tracker_px(4) : 0;
+		= popsUp ? tracker_px(kTrackerArrowSpace)
+			+ tracker_px(kTrackerArrowWidth) : 0;
 	const float room = std::max(0.0f, textRect.Width() - arrowWidth);
 	const float gap = tracker_px(16);
 	BString right(typing ? BString() : _SelectionText());
@@ -506,16 +507,12 @@ BCountView::Draw(BRect updateRect)
 
 	// draw pop up indicator
 	if (popsUp) {
-		BRect arrowRect(bounds);
-		arrowRect.top++;
-		arrowRect.left = textRect.left + leftWidth + tracker_px(4);
-		arrowRect.right
-			= arrowRect.left + be_control_look->DefaultItemSpacing();
-		const rgb_color base = ui_color(B_PANEL_BACKGROUND_COLOR);
-		const float tint
-			= base.IsLight() ? B_DARKEN_4_TINT : 2.f - B_DARKEN_4_TINT;
-		be_control_look->DrawArrowShape(this, arrowRect, updateRect, base,
-			BControlLook::B_DOWN_ARROW, 0, tint);
+		const BPoint center(textRect.left + leftWidth
+				+ tracker_px(kTrackerArrowSpace)
+				+ tracker_px(kTrackerArrowWidth) / 2,
+			floorf((textRect.top + textRect.bottom) / 2));
+		tracker_draw_arrow(this, center, false,
+			ui_color(B_PANEL_TEXT_COLOR));
 	}
 
 	if (!right.IsEmpty()) {

@@ -760,6 +760,16 @@ BTextWidget::Draw(BRect eraseRect, BRect textRect, BPoseView* view, BView* drawV
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+	// The next column asks the view for its text color again. SetHighColor()
+	// makes the view forget its UI color, so both are put back at the end.
+	float highTint = B_NO_TINT;
+	const color_which highUIColor = drawView->HighUIColor(&highTint);
+	const rgb_color highColor = drawView->HighColor();
+// SPDX-SnippetEnd
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 	// The low color is the background: the caller set it, for a selected name
 	// to the plate or the band it stands on (BPose::Draw()).
 // SPDX-SnippetEnd
@@ -806,9 +816,12 @@ BTextWidget::Draw(BRect eraseRect, BRect textRect, BPoseView* view, BView* drawV
 		&& view->FirstColumn() != NULL
 		&& fAttrHash != view->FirstColumn()->AttrHash()) {
 		// what stands beside the name is lighter than the name
-		drawView->SetHighColor(tracker_secondary_color(
+		rgb_color color = tracker_secondary_color(
 			selected ? drawView->LowColor() : view->LowColor(),
-			view->HighColor(), selected));
+			view->HighColor(), selected);
+		color.alpha = view->HighColor().alpha;
+			// a row that is cut is translucent
+		drawView->SetHighColor(color);
 	}
 // SPDX-SnippetEnd
 
@@ -917,6 +930,15 @@ BTextWidget::Draw(BRect eraseRect, BRect textRect, BPoseView* view, BView* drawV
 			// only underline text part
 		drawView->StrokeLine(lineRect.LeftTop(), lineRect.RightTop(), B_MIXED_COLORS);
 	}
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (highUIColor != B_NO_COLOR)
+		drawView->SetHighUIColor(highUIColor, highTint);
+	else
+		drawView->SetHighColor(highColor);
+// SPDX-SnippetEnd
 
 	drawView->ConstrainClippingRegion(NULL);
 }

@@ -9,6 +9,7 @@
 #include <ControlLook.h>
 #include <Font.h>
 #include <InterfaceDefs.h>
+#include <View.h>
 
 #include <algorithm>
 
@@ -133,6 +134,21 @@ tracker_line_color()
 	rgb_color color = ui_color(B_PANEL_TEXT_COLOR);
 	color.alpha = 46;
 	return color;
+}
+
+
+void
+tracker_draw_arrow(BView* view, BPoint center, bool up, rgb_color color)
+{
+	const float half = tracker_px(kTrackerArrowWidth) / 2;
+	const float side = up ? half / 2 : -half / 2;
+
+	const uint32 flags = view->Flags();
+	view->SetFlags(flags | B_SUBPIXEL_PRECISE);
+	view->SetHighColor(color);
+	view->FillTriangle(center + BPoint(-half, side),
+		center + BPoint(half, side), center + BPoint(0, -side));
+	view->SetFlags(flags);
 }
 
 

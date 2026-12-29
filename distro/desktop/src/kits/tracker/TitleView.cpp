@@ -590,18 +590,11 @@ BColumnTitle::Draw(BView* view, bool pressed, bool hovered)
 		// is lighter
 		const bool reverse = secondary
 			? poseView->ReverseSecondarySort() : poseView->ReverseSort();
-		const float half = tracker_px(8) / 2;
-		const float height = half / 2;
-		const BPoint center(location.x + width + tracker_px(6) + half,
+		const BPoint center(location.x + width + tracker_px(kTrackerArrowSpace)
+				+ tracker_px(kTrackerArrowWidth) / 2,
 			floorf(bounds.Height() / 2));
-		const float side = reverse ? height : -height;
-
-		const uint32 flags = view->Flags();
-		view->SetFlags(flags | B_SUBPIXEL_PRECISE);
-		view->SetHighColor(_WithAlpha(text, secondary ? 110 : 255));
-		view->FillTriangle(center + BPoint(-half, side),
-			center + BPoint(half, side), center + BPoint(0, -side));
-		view->SetFlags(flags);
+		tracker_draw_arrow(view, center, reverse,
+			_WithAlpha(text, secondary ? 110 : 255));
 	}
 
 	if (fParent->IsHovered()) {

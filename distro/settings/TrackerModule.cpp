@@ -492,6 +492,7 @@ TrackerView::_WindowsTab()
 		.AddGroup(B_HORIZONTAL, 0)
 			.Add(BSpaceLayoutItem::CreateHorizontalStrut(indent))
 			.Add(_CheckBox(kShowNavigator, B_TRANSLATE("Show navigator")))
+			.AddGlue()
 			.End()
 		// Tracker stores the opposite, "TransparentSelection"
 		.Add(_CheckBox(kTransparentSelection,
@@ -535,6 +536,7 @@ TrackerView::_DesktopTab()
 			.Add(BSpaceLayoutItem::CreateHorizontalStrut(indent))
 			.Add(_CheckBox(kMountSharedVolumesOntoDesktop,
 				B_TRANSLATE("Show shared volumes on Desktop")))
+			.AddGlue()
 			.End()
 		.AddGlue();
 	box->AddChild(inner);

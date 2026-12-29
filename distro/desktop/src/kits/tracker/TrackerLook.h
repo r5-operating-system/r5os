@@ -12,6 +12,10 @@
 
 
 #include <GraphicsDefs.h>
+#include <Point.h>
+
+
+class BView;
 
 
 namespace BPrivate {
@@ -59,6 +63,13 @@ rgb_color tracker_panel_text_color(bool glass);
 // The thin line under the headings and above the status line. It has alpha:
 // draw it with B_OP_ALPHA and B_ALPHA_COMPOSITE.
 rgb_color tracker_line_color();
+
+// The small flat triangle of the headings and the status line, 8 by 4 round
+// `center`. The view draws with B_OP_ALPHA.
+const float kTrackerArrowWidth = 8.0f;
+const float kTrackerArrowSpace = 6.0f;
+	// between a text and the triangle after it
+void tracker_draw_arrow(BView* view, BPoint center, bool up, rgb_color color);
 
 
 } // namespace BPrivate
