@@ -35,6 +35,7 @@
 // SPDX-License-Identifier: MIT
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 #include "DecodedPicture.h"
+#include "VideoCheck.h"
 #include "VideoColors.h"
 // SPDX-SnippetEnd
 
@@ -103,23 +104,6 @@ static const size_t kMaxHeldPackets = 2048;
 // After the start or a seek a stream can refer to pictures that are not there.
 // That is not a fault of the graphics card, so this many are passed over.
 static const int32 kMaxErrorsBeforePicture = 16;
-
-
-/*!	Called by FFmpeg with the formats that it can give. The last one is always
-	one of the processor. FFmpeg calls it again without Vulkan when the driver
-	does not have the format or the size.
-*/
-static AVPixelFormat
-choose_hardware_format(AVCodecContext* context, const AVPixelFormat* formats)
-{
-	for (int i = 0; formats[i] != AV_PIX_FMT_NONE; i++) {
-		if (formats[i] == AV_PIX_FMT_VULKAN)
-			return formats[i];
-	}
-	bool* refused = static_cast<bool*>(context->opaque);
-	*refused = true;
-	return AV_PIX_FMT_NONE;
-}
 
 
 static double
@@ -191,6 +175,7 @@ AVCodecDecoder::AVCodecDecoder()
 	fKeepOnCard = false;
 	fFinishedPicture = NULL;
 	fHardwareRefused = false;
+	fHardwareFailedCheck = false;
 	fHardwarePictures = 0;
 	fHardwareErrors = 0;
 	fHardwarePicturesSinceSeek = 0;
@@ -1658,6 +1643,7 @@ AVCodecDecoder::_TryHardware()
 {
 	fHardware = false;
 	fHardwareRefused = false;
+	fHardwareFailedCheck = false;
 	fHardwarePictures = 0;
 	fHardwareErrors = 0;
 	fHardwarePicturesSinceSeek = 0;
@@ -1682,8 +1668,8 @@ AVCodecDecoder::_TryHardware()
 		fCodecContext->hw_device_ctx = av_buffer_ref(fHardwareDevice);
 		if (fCodecContext->hw_device_ctx == NULL)
 			return;
-		fCodecContext->get_format = &choose_hardware_format;
-		fCodecContext->opaque = &fHardwareRefused;
+		fCodecContext->get_format = &_ChooseHardwareFormat;
+		fCodecContext->opaque = this;
 	}
 
 	// More threads do not help the graphics card, and each one keeps pictures.
@@ -1695,6 +1681,38 @@ AVCodecDecoder::_TryHardware()
 		fHardware = true;
 	else if (_NewCodecContext() != B_OK)
 		return;
+}
+
+
+/*!	Called by FFmpeg with the formats that it can give. The last one is always
+	one of the processor. FFmpeg calls it again without Vulkan when the driver
+	does not have the format or the size.
+
+	The first time that a card is used for a format it has to decode a short
+	film of R5 right.
+*/
+AVPixelFormat
+AVCodecDecoder::_ChooseHardwareFormat(AVCodecContext* context,
+	const AVPixelFormat* formats)
+{
+	AVCodecDecoder* self = static_cast<AVCodecDecoder*>(context->opaque);
+	bool offered = false;
+	AVPixelFormat ofProcessor = AV_PIX_FMT_NONE;
+	for (int i = 0; formats[i] != AV_PIX_FMT_NONE; i++) {
+		offered |= formats[i] == AV_PIX_FMT_VULKAN;
+		ofProcessor = formats[i];
+	}
+	if (offered) {
+		video_check_answer answer = VideoCheck::Ask(self->fHardwareDevice,
+			context->codec_id, ofProcessor, self->fHardwareFault);
+		if (answer == VIDEO_CHECK_GOOD || (answer == VIDEO_CHECK_NO_FILM
+				&& self->fHardwareSettings.testAnyCodec)) {
+			return AV_PIX_FMT_VULKAN;
+		}
+		self->fHardwareFailedCheck = answer == VIDEO_CHECK_FAILED;
+	}
+	self->fHardwareRefused = true;
+	return AV_PIX_FMT_NONE;
 }
 
 
@@ -1727,11 +1745,16 @@ AVCodecDecoder::_HardwareFailed(int error)
 status_t
 AVCodecDecoder::_SwitchToProcessor(int error)
 {
-	syslog(LOG_INFO, "video: %s, the processor goes on after %" B_PRId32
-		" pictures (%s, error %d)\n",
-		fHardwareRefused ? "not a format of the graphics card"
-			: "the graphics card failed",
-		fHardwarePictures, fCodec->name, error);
+	if (fHardwareFailedCheck) {
+		syslog(LOG_INFO, "video: the graphics card fails R5's check, so the "
+			"processor decodes (%s)\n", fHardwareFault.String());
+	} else {
+		syslog(LOG_INFO, "video: %s, the processor goes on after %" B_PRId32
+			" pictures (%s, error %d)\n",
+			fHardwareRefused ? "not a format of the graphics card"
+				: "the graphics card failed",
+			fHardwarePictures, fCodec->name, error);
+	}
 
 	fHardware = false;
 	av_frame_unref(fRawDecodedPicture);

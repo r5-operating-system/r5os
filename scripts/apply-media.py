@@ -61,6 +61,10 @@ FILES = (
     # R5: video on the graphics card, off by default
     "src/add-ons/media/plugins/ffmpeg/HardwareVideo.cpp",
     "src/add-ons/media/plugins/ffmpeg/HardwareVideo.h",
+    "src/add-ons/media/plugins/ffmpeg/VideoCheck.cpp",
+    "src/add-ons/media/plugins/ffmpeg/VideoCheck.h",
+    "src/add-ons/media/plugins/ffmpeg/VideoCheckFilms.h",
+    "src/add-ons/media/plugins/ffmpeg/VideoChecksum.cpp",
     "src/add-ons/media/plugins/ffmpeg/DecodedPicture.cpp",
     "src/add-ons/media/plugins/ffmpeg/DecodedPicture.h",
     "src/add-ons/media/plugins/ffmpeg/Jamfile",
