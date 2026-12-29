@@ -5,17 +5,24 @@
 # The film stick (step V1 of docs/design/VIDEO-DECODE.md), planted by
 # "plant-m10-stick.sh video" with FILMS set. Compares the films from the graphics
 # card with those from the processor. The answers go to ~/m10/video, which
-# read-stick-logs.py copies.
+# read-stick-logs.py copies. One film at a time, so that a film that hangs
+# (exit 124 or 137) does not cost the answers of the others.
 
 films=${1:-/boot/system/non-packaged/data/r5-films}
 keep=$HOME/m10/video
 mkdir -p "$keep"
 {
 	date
+	ls /boot/system/packages | grep -E 'libdrm|mesa'
 	r5gpuinfo
 	r5-video-test
-	r5-video-test "$films"
-	echo "exit $?"
+	for film in "$films"/*.mp4 "$films"/*.webm; do
+		[ -f "$film" ] || continue
+		echo "== $(date +%T) $(basename "$film")"
+		timeout -k 5 180 r5-video-test "$film"
+		echo "exit $?"
+		sync
+	done
 	date
 } 2>&1 | tee "$keep/films-$(date +%H%M%S).txt"
 sync
