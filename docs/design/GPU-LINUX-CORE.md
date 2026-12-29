@@ -218,7 +218,7 @@ Display Core in R5 asks its host for registers, memory in video memory, firmware
 | Firmware of the display (DMCUB) | Loaded by the PSP, one firmware processor with one command ring | The shell must load it through the core. Without the display part the core does not load it itself |
 | Clocks for the display | The SMU. Linux's display part uses 19 different calls for it (`amdgpu_dpm_*` in `amdgpu_dm`) | Each needed call goes through the shell |
 | Hot plug, vertical blank | The one interrupt ring | R5 polls today, so not at first |
-| Reset and sleep | The core resets the whole chip. For the family of our test computer it does that **at every start** (`soc15_need_reset_on_init()` is true for Renoir) | The screen side must stop before and set its picture again after. What the reset does to a lit screen is not established |
+| Reset and sleep | The core resets the whole chip after a hang. In Linux 7.3 the family of our test computer is also reset when the driver is unloaded, no longer at every start (`gpu-linux-core/AMD-START.md`) | The screen side must stop before and set its picture again after. What the reset does to a lit screen is not established |
 
 ### And it would show a picture on one generation only
 
@@ -234,7 +234,7 @@ R5 builds 199 files of Display Core, for DCN 2.1. Linux has 452 source files in 
 - The new calls are R5's (`R5_DISPLAY_*`, private, only for app_server's accelerant), not Linux's mode-setting calls.
 - One owner of the card: memory, firmware, clocks, reset and sleep stay together, as AMD tests them.
 - **It moves the screen code of these cards into the kernel.** Display Core uses floating point there, and **air/OS's way cannot be copied**: its `kernel_fpu_begin()` is empty, with the note that Haiku saves the state at every entry into the kernel. That is true for interrupts, not for a system call. `x86_64_syscall_entry` in R5's `interrupts.S` saves nothing, and only clears registers on the way out. Display Core would then calculate with the rounding and the error settings (MXCSR, x87 control word) of whatever program called, and leave its own behind. R5 needs a real pair: save, set the defaults, calculate without sleeping, put back. Or one kernel thread of its own for this work.
-- The AMD computer that works today keeps `radeon_hd` and its Display Core as the default. There the new way is off, unless a setting asks for it.
+- The AMD computer that works today keeps `radeon_hd` and its Display Core as the default. There the new way is off, unless a setting asks for it. What `amdgpu` needs to start on it: `gpu-linux-core/AMD-START.md`.
 
 This differs from the wish to keep the screen in R5's hands. What stays in R5's hands is the interface and everything above it. The floating point is work in R5's kernel, so its design is reviewed before it is written.
 
