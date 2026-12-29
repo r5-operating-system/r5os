@@ -34,8 +34,8 @@ int* ntfs_haiku_get_close_state(struct lowntfs_context *ctx, u64 ino);
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 Alan Shearer (RenkuOS)
 // SPDX-License-Identifier: MIT
-void ntfs_haiku_put_close_state(struct lowntfs_context* ctx, u64 parent,
-	const char* name, u64 ghost);
+void ntfs_haiku_put_close_state(struct lowntfs_context* ctx, BOOL removed,
+	u64 parent, u64 ghost);
 // SPDX-SnippetEnd
 
 enum {

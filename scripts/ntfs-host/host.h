@@ -256,10 +256,17 @@ status_t user_memcpy(void* to, const void* from, size_t size);
 bigtime_t system_time();
 status_t snooze(bigtime_t time);
 
+typedef int32 thread_id;
+thread_id find_thread(const char* name);
 status_t get_vnode(fs_volume* volume, ino_t id, void** _node);
 status_t put_vnode(fs_volume* volume, ino_t id);
 status_t remove_vnode(fs_volume* volume, ino_t id);
+status_t unremove_vnode(fs_volume* volume, ino_t id);
 status_t get_vnode_removed(fs_volume* volume, ino_t id, bool* _removed);
+struct vnode;
+status_t vfs_get_vnode(dev_t mount, ino_t id, bool canWait,
+	struct vnode** _vnode);
+void vfs_put_vnode(struct vnode* vnode);
 status_t publish_vnode(fs_volume* volume, ino_t id, void* node,
 	fs_vnode_ops* ops, int type, uint32 flags);
 

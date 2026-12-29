@@ -25,17 +25,6 @@ extern fs_volume_ops gNtfsVolumeOps;
 extern fs_vnode_ops gNtfsVnodeOps;
 
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 Alan Shearer (RenkuOS)
-// SPDX-License-Identifier: MIT
-struct vnode_waiter {
-	ino_t				id;
-	int32				loaded;
-	vnode_waiter*		next;
-};
-// SPDX-SnippetEnd
-
-
 struct volume {
 	volume()
 	{
@@ -54,10 +43,10 @@ struct volume {
 	ntfs_volume*		ntfs;
 	lowntfs_context		lowntfs;
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 Alan Shearer (RenkuOS)
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	vnode_waiter*		waiters = NULL;
-		// who waits for a busy vnode, see wait_for_busy_vnode()
+	thread_id			loading_thread = -1;
+		// holds the lock and is in get_vnode_locked()
 	// SPDX-SnippetEnd
 };
 

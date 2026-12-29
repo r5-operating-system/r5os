@@ -183,7 +183,7 @@ static pthread_mutex_t sVnodeLock = PTHREAD_MUTEX_INITIALIZER;
 static std::map<ino_t, Vnode*> sVnodes;
 static fs_volume sVolume;
 static std::vector<std::string> sRemovedNames;
-static const int kBusyTries = 40;
+static const int kBusyTries = 2000;
 
 
 struct VnodeLocker {
@@ -200,8 +200,19 @@ find_vnode(ino_t id)
 }
 
 
+static std::map<Vnode*, ino_t>
+vnode_ids()
+{
+	VnodeLocker locker;
+	std::map<Vnode*, ino_t> ids;
+	for (std::pair<const ino_t, Vnode*>& entry : sVnodes)
+		ids[entry.second] = entry.first;
+	return ids;
+}
+
+
 static status_t
-get_vnode_etc(ino_t id, Vnode** _vnode, bool reenter)
+get_vnode_etc(ino_t id, Vnode** _vnode, bool reenter, bool canWait = true)
 {
 	Vnode* vnode;
 	for (int tries = 0;; tries++) {
@@ -219,7 +230,7 @@ get_vnode_etc(ino_t id, Vnode** _vnode, bool reenter)
 			*_vnode = vnode;
 			return B_OK;
 		}
-		if (vnode->removed || tries >= kBusyTries)
+		if (vnode->removed || !canWait || tries >= kBusyTries)
 			return B_BUSY;
 		pthread_mutex_unlock(&sVnodeLock);
 		usleep(1000);
@@ -296,6 +307,38 @@ remove_vnode(fs_volume*, ino_t id)
 
 
 status_t
+unremove_vnode(fs_volume*, ino_t id)
+{
+	VnodeLocker locker;
+	Vnode* vnode = find_vnode(id);
+	if (vnode != NULL)
+		vnode->removed = false;
+	return B_OK;
+}
+
+
+status_t
+vfs_get_vnode(dev_t, ino_t id, bool canWait, struct vnode** _vnode)
+{
+	return get_vnode_etc(id, (Vnode**)_vnode, false, canWait);
+}
+
+
+void
+vfs_put_vnode(struct vnode* vnode)
+{
+	put_vnode_etc(vnode_ids()[(Vnode*)vnode], false);
+}
+
+
+thread_id
+find_thread(const char*)
+{
+	return gettid();
+}
+
+
+status_t
 get_vnode_removed(fs_volume*, ino_t id, bool* _removed)
 {
 	VnodeLocker locker;
@@ -323,8 +366,9 @@ publish_vnode(fs_volume*, ino_t id, void* node, fs_vnode_ops* ops, int, uint32)
 }
 
 
-// Throws a vnode out of memory, as the VFS does. It is busy for \a delay
-// microseconds before the driver is asked.
+// Throws a vnode out of memory, as the VFS does: it writes back what is unsaved,
+// which it does not do for a removed one (put_vnode_etc()). The vnode is busy
+// for \a delay microseconds before the driver is asked.
 static void
 evict(ino_t id, bigtime_t delay = 0)
 {
@@ -338,6 +382,7 @@ evict(ino_t id, bigtime_t delay = 0)
 	}
 	if (delay > 0)
 		usleep(delay);
+	vnode->ops->fsync(&sVolume, vnode, true);
 	vnode->ops->put_vnode(&sVolume, vnode, false);
 	VnodeLocker locker;
 	sVnodes.erase(id);
@@ -394,17 +439,21 @@ next_dirent(struct dirent* entry, size_t nameLength, size_t& bufferRemaining)
 
 
 // A file cache without any memory: all goes to read_pages() and write_pages(),
-// with the buffer of the program.
+// with the buffer of the program. With sKeepUnsaved, it keeps what is written
+// until file_cache_sync(), as the real one does.
 struct FileCache {
 	ino_t	id;
 	off_t	size;
+	std::vector<std::pair<off_t, std::string> > unsaved;
 };
+
+static bool sKeepUnsaved = false;
 
 
 void*
 file_cache_create(dev_t, ino_t vnode, off_t size)
 {
-	return new FileCache{vnode, size};
+	return new FileCache{vnode, size, {}};
 }
 
 
@@ -423,7 +472,6 @@ file_cache_set_size(void* cache, off_t size)
 }
 
 
-status_t file_cache_sync(void*) { return B_OK; }
 void file_cache_wait_for_removed_pages(void*) {}
 
 
@@ -449,6 +497,24 @@ split(iovec* vecs, const void* buffer, size_t size)
 
 
 status_t
+file_cache_sync(void* _cache)
+{
+	FileCache* cache = (FileCache*)_cache;
+	if (cache == NULL)
+		return B_OK;
+	Vnode* vnode = cache_vnode(cache);
+	for (std::pair<off_t, std::string>& write : cache->unsaved) {
+		iovec vec = {&write.second[0], write.second.size()};
+		size_t size = vec.iov_len;
+		CHECK(vnode->ops->write_pages(&sVolume, vnode, NULL, write.first, &vec,
+			1, &size) == B_OK && size == vec.iov_len);
+	}
+	cache->unsaved.clear();
+	return B_OK;
+}
+
+
+status_t
 file_cache_read(void* _cache, off_t offset, void* buffer, size_t* size)
 {
 	FileCache* cache = (FileCache*)_cache;
@@ -458,6 +524,7 @@ file_cache_read(void* _cache, off_t offset, void* buffer, size_t* size)
 	}
 	if ((off_t)*size > cache->size - offset)
 		*size = cache->size - offset;
+	file_cache_sync(cache);
 	Vnode* vnode = cache_vnode(cache);
 	iovec vecs[2];
 	const size_t count = split(vecs, buffer, *size);
@@ -469,7 +536,12 @@ file_cache_read(void* _cache, off_t offset, void* buffer, size_t* size)
 status_t
 file_cache_write(void* _cache, off_t offset, const void* buffer, size_t* size)
 {
-	Vnode* vnode = cache_vnode((FileCache*)_cache);
+	FileCache* cache = (FileCache*)_cache;
+	if (sKeepUnsaved) {
+		cache->unsaved.push_back({offset, std::string((const char*)buffer, *size)});
+		return B_OK;
+	}
+	Vnode* vnode = cache_vnode(cache);
 	iovec vecs[2];
 	const size_t count = split(vecs, buffer, *size);
 	return vnode->ops->write_pages(&sVolume, vnode, NULL, offset, vecs, count,
@@ -851,6 +923,149 @@ test_two_names()
 }
 
 
+extern "C" int test_short_name(void* privateVolume, ino_t file, ino_t dir,
+	const char* name);
+extern int gFailDelete;
+extern int gFailLink;
+
+
+// Writes to a file that has a name less at the end, or nearly: what is not on
+// the disk yet may only be lost with the last name.
+static void
+test_unsaved()
+{
+	sKeepUnsaved = true;
+
+	sTest = "unsaved data and two names";
+	ino_t dir = make_dir(kRoot, "g");
+	ino_t other = make_dir(dir, "other");
+	ino_t id = make_file(dir, "one", "unsaved");
+	CHECK(test_link(sVolume.private_volume, id, other, "two") == 0);
+	CHECK(remove_entry(dir, "one") == B_OK);
+	evict_all();
+	CHECK(contents(other, "two") == "unsaved");
+	CHECK(list(dir) == Names({"other"}));
+
+	sTest = "unsaved data, two names, and the file is open";
+	id = make_file(dir, "one", "still unsaved");
+	CHECK(test_link(sVolume.private_volume, id, dir, "two") == 0);
+	File file = open_file(dir, "one");
+	CHECK(remove_entry(dir, "one") == B_OK);
+	bool removed = true;
+	CHECK(get_vnode_removed(&sVolume, id, &removed) == B_OK && !removed);
+	CHECK(list(dir) == Names({"other", "two"}));
+	close_file(file);
+	evict_all();
+	CHECK(contents(dir, "two") == "still unsaved");
+	file = open_file(dir, "two");
+	CHECK(remove_entry(dir, "two") == B_OK);
+	CHECK(get_vnode_removed(&sVolume, id, &removed) == B_OK && removed);
+	close_file(file);
+	CHECK(list(dir) == Names({"other"}));
+
+	sTest = "replace one of two names";
+	id = make_file(dir, "one", "for the other name");
+	CHECK(test_link(sVolume.private_volume, id, other, "keeps") == 0);
+	make_file(dir, "new", "new data");
+	CHECK(rename_entry(dir, "new", dir, "one") == B_OK);
+	evict_all();
+	CHECK(contents(other, "keeps") == "for the other name");
+	CHECK(contents(dir, "one") == "new data");
+	CHECK(list(dir) == Names({"one", "other"}));
+
+	sTest = "a short name is not a second one";
+	id = make_file(dir, "A long name.text", "short");
+	CHECK(test_short_name(sVolume.private_volume, id, dir, "ALONGN~1.TEX") == 0);
+	evict_all();
+	file = open_file(dir, "A long name.text");
+	CHECK(remove_entry(dir, "A long name.text") == B_OK);
+	CHECK(get_vnode_removed(&sVolume, id, &removed) == B_OK && removed);
+	CHECK(read_file(file) == "short");
+	close_file(file);
+	CHECK(list(dir) == Names({"one", "other"}));
+
+	sTest = "a removal that fails";
+	id = make_file(dir, "file", "not removed");
+	gFailDelete = 1;
+	CHECK(remove_entry(dir, "file") != B_OK);
+	CHECK(gFailDelete == 0);
+	CHECK(list(dir) == Names({"file", "one", "other"}));
+	evict_all();
+	CHECK(contents(dir, "file") == "not removed");
+	CHECK(lookup(dir, "file") == id);
+
+	// the calls: the name that is replaced, the old name
+	for (int call = 1; call <= 2; call++) {
+		sTest = "a replacement that fails while removing";
+		make_file(dir, "new", "new unsaved");
+		id = make_file(dir, "target", "old unsaved");
+		sRemovedNames.clear();
+		gFailDelete = call;
+		CHECK(rename_entry(dir, "new", dir, "target") != B_OK);
+		CHECK(gFailDelete == 0);
+		CHECK(sRemovedNames.empty());
+		CHECK(list(dir) == Names({"file", "new", "one", "other", "target"}));
+		evict_all();
+		CHECK(contents(dir, "target") == "old unsaved");
+		CHECK(contents(dir, "new") == "new unsaved");
+		CHECK(lookup(dir, "target") == id);
+		CHECK(remove_entry(dir, "new") == B_OK);
+		CHECK(remove_entry(dir, "target") == B_OK);
+	}
+
+	// the calls: the name for the time, the new name
+	for (int call = 1; call <= 2; call++) {
+		sTest = "a replacement that fails while adding";
+		make_file(dir, "new", "new unsaved");
+		id = make_file(dir, "target", "old unsaved");
+		gFailLink = call;
+		CHECK(rename_entry(dir, "new", dir, "target") != B_OK);
+		CHECK(gFailLink == 0);
+		CHECK(list(dir) == Names({"file", "new", "one", "other", "target"}));
+		evict_all();
+		CHECK(contents(dir, "target") == "old unsaved");
+		CHECK(contents(dir, "new") == "new unsaved");
+		CHECK(remove_entry(dir, "new") == B_OK);
+		CHECK(remove_entry(dir, "target") == B_OK);
+	}
+
+	sTest = "a move that fails";
+	gFailDelete = 1;
+	CHECK(rename_entry(dir, "file", other, "file") != B_OK);
+	CHECK(list(other) == Names({"keeps", "two"}));
+	CHECK(contents(dir, "file") == "not removed");
+
+	sTest = "a removed file gets a name again";
+	id = make_file(dir, "back", "unsaved again");
+	file = open_file(dir, "back");
+	CHECK(remove_entry(dir, "back") == B_OK);
+	std::string hidden;
+	for (const std::string& name : list(dir)) {
+		if (name[0] == '.')
+			hidden = name;
+	}
+	CHECK(rename_entry(dir, hidden.c_str(), dir, "back") == B_OK);
+	close_file(file);
+	evict_all();
+	CHECK(contents(dir, "back") == "unsaved again");
+	CHECK(list(dir) == Names({"back", "file", "one", "other"}));
+
+	sTest = "remove the hidden name";
+	file = open_file(dir, "back");
+	CHECK(remove_entry(dir, "back") == B_OK);
+	for (const std::string& name : list(dir)) {
+		if (name[0] == '.')
+			CHECK(remove_entry(dir, name.c_str()) == B_OK);
+	}
+	CHECK(read_file(file) == "unsaved again");
+	close_file(file);
+	CHECK(list(dir) == Names({"file", "one", "other"}));
+
+	evict_all();
+	sKeepUnsaved = false;
+}
+
+
 struct Eviction {
 	ino_t		id;
 	bigtime_t	delay;
@@ -911,6 +1126,40 @@ test_busy()
 	ino_t below = make_dir(above, "below");
 	while_evicting(above,
 		[&] { CHECK(rename_entry(kRoot, "e", below, "e") == B_BAD_VALUE); });
+
+	sTest = "three vnodes on their way out, one after the other";
+	ino_t source = make_file(dir, "source", "moved");
+	ino_t target = make_file(below, "target", "replaced");
+	pthread_t threads[3];
+	Eviction evictions[3] = {{above, 60000}, {source, 120000}, {target, 180000}};
+	for (int i = 0; i < 3; i++)
+		pthread_create(&threads[i], NULL, &evict_thread, &evictions[i]);
+	usleep(10000);
+	CHECK(rename_entry(dir, "source", below, "target") == B_OK);
+	for (int i = 0; i < 3; i++)
+		pthread_join(threads[i], NULL);
+	CHECK(contents(below, "target") == "moved");
+	CHECK(remove_entry(below, "target") == B_OK);
+	CHECK(remove_entry(above, "below", true) == B_OK);
+	CHECK(remove_entry(dir, "above", true) == B_OK);
+
+	sTest = "others go on while a removal waits";
+	ino_t slow = make_file(dir, "slow", "3");
+	Eviction eviction = {slow, 400000};
+	pthread_t evicting, removing;
+	pthread_create(&evicting, NULL, &evict_thread, &eviction);
+	usleep(20000);
+	pthread_create(&removing, NULL, [](void* _dir) -> void* {
+			CHECK(remove_entry(*(ino_t*)_dir, "slow") == B_OK);
+			return NULL;
+		}, &dir);
+	usleep(50000);
+	const bigtime_t start = system_time();
+	CHECK(contents(dir, "stays") == "2");
+	CHECK(system_time() - start < 200000);
+	pthread_join(removing, NULL);
+	pthread_join(evicting, NULL);
+	CHECK(list(dir) == Names({"renamed", "stays"}));
 
 	sTest = "look up a file that is being evicted";
 	while_evicting(id, [&] { CHECK(lookup(dir, "renamed") == id); });
@@ -997,6 +1246,7 @@ main(int, char** args)
 		{"folders", &test_folders},
 		{"open", &test_open},
 		{"names", &test_two_names},
+		{"unsaved", &test_unsaved},
 		{"busy", &test_busy},
 		{"user", &test_user_memory},
 	};
@@ -1012,11 +1262,12 @@ main(int, char** args)
 		sTest = "after mounting again";
 		unmount_volume();
 		mount_volume();
-		CHECK(list(kRoot) == Names({"a", "b", "c", "d", "e", "f"}));
+		CHECK(list(kRoot) == Names({"a", "b", "c", "d", "e", "f", "g"}));
 		CHECK(contents(lookup(kRoot, "a"), "same") == "299");
 		CHECK(contents(lookup(kRoot, "e"), "renamed") == "new data");
 		CHECK(contents(lookup(kRoot, "e"), "stays") == "2");
 		CHECK(contents(lookup(kRoot, "f"), "file").size() == 300078);
+		CHECK(contents(lookup(kRoot, "g"), "file") == "not removed");
 	}
 	unmount_volume();
 

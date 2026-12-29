@@ -535,19 +535,28 @@ fs_init_vnode(fs_volume* _volume, ino_t parent, ino_t nid, vnode** _vnode, bool 
 	vnodeDeleter.Detach();
 	*_vnode = node;
 
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 Alan Shearer (RenkuOS)
-	// SPDX-License-Identifier: MIT
-	// tell those who are waiting for it
-	for (vnode_waiter* waiter = volume->waiters; waiter != NULL;
-			waiter = waiter->next) {
-		if (waiter->id == nid)
-			atomic_set(&waiter->loaded, 1);
-	}
-	// SPDX-SnippetEnd
-
 	return B_OK;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// How often an operation starts again after a busy vnode. A move can meet one
+// after the other: folders above the target, the file, and the one it replaces.
+static const int32 kBusyRetries = 16;
+
+
+/*!	Whether a hook of the VFS has to lock the volume. Not when the driver itself
+	is the cause of the call: that thread has the lock.
+*/
+static mutex*
+lock_for_hook(volume* volume, bool reenter)
+{
+	const bool locked = reenter || volume->loading_thread == find_thread(NULL);
+	return locked ? NULL : &volume->lock;
+}
+// SPDX-SnippetEnd
 
 
 static status_t
@@ -556,7 +565,11 @@ fs_get_vnode(fs_volume* _volume, ino_t nid, fs_vnode* _node, int* _type,
 {
 	TRACE("get_vnode %" B_PRIdINO "\n", nid);
 	volume* volume = (struct volume*)_volume->private_volume;
-	MutexLocker lock(reenter ? NULL : &volume->lock);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	MutexLocker lock(lock_for_hook(volume, reenter));
+	// SPDX-SnippetEnd
 
 	vnode* vnode;
 	status_t status = fs_init_vnode(_volume, -1 /* set by fs_lookup */, nid, &vnode);
@@ -577,7 +590,11 @@ fs_put_vnode(fs_volume* _volume, fs_vnode* _node, bool reenter)
 {
 	CALLED();
 	volume* volume = (struct volume*)_volume->private_volume;
-	MutexLocker lock(reenter ? NULL : &volume->lock);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	MutexLocker lock(lock_for_hook(volume, reenter));
+	// SPDX-SnippetEnd
 	vnode* node = (vnode*)_node->private_node;
 
 	file_cache_delete(node->file_cache);
@@ -614,9 +631,10 @@ fs_remove_vnode(fs_volume* _volume, fs_vnode* _node, bool reenter)
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 /*!	get_vnode() for when the volume is locked. The VFS needs that lock to evict a
-	vnode (to write back its pages and to free it) and to load one, so this
-	cannot succeed for such a vnode. Then it returns B_BUSY, and the caller has to
-	give up what it is doing, and to call wait_for_busy_vnode().
+	vnode (to write back its pages and to free it) and to load one, so waiting
+	here for such a vnode would be in vain. This returns B_BUSY at once instead,
+	and the caller has to give up what it is doing, and to call
+	wait_for_busy_vnode().
 */
 static status_t
 get_vnode_locked(fs_volume* _volume, ino_t id, vnode** _node)
@@ -624,16 +642,27 @@ get_vnode_locked(fs_volume* _volume, ino_t id, vnode** _node)
 	volume* volume = (struct volume*)_volume->private_volume;
 	ASSERT_LOCKED_MUTEX(&volume->lock);
 
-	status_t status = get_vnode(_volume, id, (void**)_node);
+	// Only this call does not wait. What it returns is the VFS's own struct
+	// vnode, not ours. It calls our hooks as if we had not locked the volume.
+	struct vnode* vfsNode;
+	volume->loading_thread = find_thread(NULL);
+	status_t status = vfs_get_vnode(_volume->id, id, false, &vfsNode);
+	volume->loading_thread = -1;
 	if (status == B_BUSY)
 		volume->lowntfs.busy_vnode = id;
+	if (status != B_OK)
+		return status;
+
+	// With that reference the vnode is not busy.
+	status = get_vnode(_volume, id, (void**)_node);
+	put_vnode(_volume, id);
 	return status;
 }
 
 
 /*!	Waits without the lock of the volume until the vnode that made an operation
-	fail is gone or loaded. Writing back a large file can take long; the limit of
-	10 minutes only prevents waiting forever.
+	fail can be used, or is gone. Writing back a large file can take long; the
+	limit of 10 minutes only prevents waiting forever.
 	Returns whether the operation shall be tried again.
 */
 static bool
@@ -645,21 +674,20 @@ wait_for_busy_vnode(fs_volume* _volume, MutexLocker& locker, int32& retries)
 	if (id == 0 || retries-- <= 0)
 		return false;
 
-	vnode_waiter waiter = {id, 0, volume->waiters};
-	volume->waiters = &waiter;
 	locker.Unlock();
 
 	const bigtime_t timeout = system_time() + 10 * 60 * 1000000LL;
-	while (get_vnode_removed(_volume, id, NULL) == B_OK
-		&& atomic_get(&waiter.loaded) == 0 && system_time() < timeout) {
+	while (true) {
+		struct vnode* vfsNode;
+		status_t status = vfs_get_vnode(_volume->id, id, true, &vfsNode);
+		if (status == B_OK)
+			vfs_put_vnode(vfsNode);
+		if (status != B_BUSY || system_time() >= timeout)
+			break;
 		snooze(5000);
 	}
 
 	locker.Lock();
-	vnode_waiter** link = &volume->waiters;
-	while (*link != &waiter)
-		link = &(*link)->next;
-	*link = waiter.next;
 	return true;
 }
 
@@ -682,29 +710,30 @@ ntfs_haiku_get_close_state(struct lowntfs_context* ctx, u64 ino)
 }
 
 
+/*!	With \a removed, the file has no name any more, except maybe a hidden one
+	(\a ghost, in \a parent), and goes away when nobody uses it any more. The VFS
+	does not write back what is still in its cache then, so this must not be
+	called with \a removed for a file that has another name.
+*/
 void
-ntfs_haiku_put_close_state(struct lowntfs_context* ctx, u64 parent,
-	const char* name, u64 ghost)
+ntfs_haiku_put_close_state(struct lowntfs_context* ctx, BOOL removed,
+	u64 parent, u64 ghost)
 {
 	vnode* node = (vnode*)ctx->current_close_state_vnode;
 	if (node == NULL)
 		return;
 
-	if (ghost != (u64)-1) {
+	fs_volume* _volume = (fs_volume*)ctx->haiku_fs_volume;
+	if (removed) {
 		node->lowntfs_ghost = ghost;
 		node->lowntfs_ghost_parent = parent;
-	}
-	if ((node->lowntfs_close_state & (CLOSE_GHOST | CLOSE_UNLINKED)) != 0) {
-		fs_volume* _volume = (fs_volume*)ctx->haiku_fs_volume;
-		entry_cache_remove(_volume->id, parent, name);
 		if ((node->mode & S_IFDIR) != 0)
 			entry_cache_remove(_volume->id, node->inode, "..");
-		notify_entry_removed(_volume->id, parent, name, node->inode);
 		remove_vnode(_volume, node->inode);
 	}
 
 	ctx->current_close_state_vnode = NULL;
-	put_vnode((fs_volume*)ctx->haiku_fs_volume, node->inode);
+	put_vnode(_volume, node->inode);
 }
 // SPDX-SnippetEnd
 
@@ -967,7 +996,7 @@ fs_lookup(fs_volume* _volume, fs_vnode* _directory, const char* name,
 	volume* volume = (struct volume*)_volume->private_volume;
 	MutexLocker lock(volume->lock);
 
-	int32 retries = 2;
+	int32 retries = kBusyRetries;
 	status_t status;
 	do {
 		status = lookup_locked(_volume, _directory, name, _vnodeID);
@@ -1531,12 +1560,18 @@ generic_unlink_locked(fs_volume* _volume, fs_vnode* _directory,
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	const u64 id = ntfs_fuse_inode_lookup(&volume->lowntfs, directory->inode, name);
+	if (id == (u64)-1)
+		return errno;
+
 	int result = ntfs_fuse_rm(&volume->lowntfs, directory->inode, name, type);
+	entry_cache_remove(_volume->id, directory->inode, name);
 	if (result != 0)
 		return ntfs_error(result);
+	notify_entry_removed(_volume->id, directory->inode, name, id);
 	// SPDX-SnippetEnd
 
-	// remove_vnode() et al. will be called by put_close_state.
+	// remove_vnode() is called by put_close_state.
 	return B_OK;
 }
 
@@ -1551,7 +1586,7 @@ fs_generic_unlink(fs_volume* _volume, fs_vnode* _directory, const char* name,
 	volume* volume = (struct volume*)_volume->private_volume;
 	MutexLocker lock(volume->lock);
 
-	int32 retries = 2;
+	int32 retries = kBusyRetries;
 	status_t status;
 	do {
 		status = generic_unlink_locked(_volume, _directory, name, type);
@@ -1600,7 +1635,8 @@ rename_locked(fs_volume* _volume, fs_vnode* _oldDir, const char* oldName,
 		return B_ENTRY_NOT_FOUND;
 
 	// Two names of the same file: POSIX wants nothing to happen.
-	if (ntfs_fuse_inode_lookup(&volume->lowntfs, new_directory->inode, newName) == oldIno)
+	const u64 targetIno = ntfs_fuse_inode_lookup(&volume->lowntfs, new_directory->inode, newName);
+	if (targetIno == oldIno)
 		return B_OK;
 	// SPDX-SnippetEnd
 
@@ -1645,12 +1681,38 @@ rename_locked(fs_volume* _volume, fs_vnode* _oldDir, const char* oldName,
 	if (status != B_OK)
 		return status;
 
+	// ntfs_fuse_rename() needs the vnode of the file that it replaces when half
+	// of the work is done. It must not be busy then.
+	if (targetIno != (u64)-1) {
+		vnode* target;
+		status = get_vnode_locked(_volume, targetIno, &target);
+		if (status != B_OK) {
+			put_vnode(_volume, ino);
+			return status;
+		}
+	}
+
 	int result = ntfs_fuse_rename(&volume->lowntfs, old_directory->inode, oldName,
 			new_directory->inode, newName);
+	entry_cache_remove(_volume->id, new_directory->inode, newName);
+	if (targetIno != (u64)-1) {
+		if (result == 0) {
+			notify_entry_removed(_volume->id, new_directory->inode, newName,
+				targetIno);
+		}
+		put_vnode(_volume, targetIno);
+	}
 	if (result != 0) {
 		status = ntfs_error(result);
+		entry_cache_remove(_volume->id, old_directory->inode, oldName);
 		put_vnode(_volume, ino);
 		return status;
+	}
+
+	if ((node->lowntfs_close_state & CLOSE_GHOST) != 0) {
+		// The hidden name of a removed file became a real one.
+		node->lowntfs_close_state &= ~CLOSE_GHOST;
+		unremove_vnode(_volume, ino);
 	}
 
 	free(node->name);
@@ -1684,7 +1746,7 @@ fs_rename(fs_volume* _volume, fs_vnode* _oldDir, const char* oldName,
 	volume* volume = (struct volume*)_volume->private_volume;
 	MutexLocker lock(volume->lock);
 
-	int32 retries = 2;
+	int32 retries = kBusyRetries;
 	status_t status;
 	do {
 		status = rename_locked(_volume, _oldDir, oldName, _newDir, newName);

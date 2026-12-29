@@ -21,16 +21,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 **What changed.**
 
 - The vnode is fetched before anything is opened.
-- A vnode that is just being evicted or loaded needs the lock of the volume. The operation now gives up, lets go of the lock until the vnode is gone or loaded, and starts again, two times at most. This holds for removing, renaming and looking up. The last two gave the program an error before, and a rename could give one after it was done on the disk.
+- A vnode that is just being evicted or loaded needs the lock of the volume. The operation now gives up at once, lets go of the lock until the vnode is gone or loaded, and starts again, up to 16 times. This holds for removing, renaming and looking up. The last two gave the program an error before, and a rename could give one after it was done on the disk.
 - The memory of a program is copied through a buffer of the kernel, 64 KiB at a time, with `user_memcpy()` and without the lock.
 - An open file that is removed keeps a hidden name (`.ghost-ntfs-3g-...`) until it is closed. That name stayed on the disk; now it goes. A new hidden name no longer deletes a file that has that name already.
+- A file with more than one name (a hard link, which Windows can make) lost data that was not on the disk yet when one of its names was removed or replaced: the driver told the VFS that the file itself was gone. The same happened when a removal or a rename over a file failed halfway. Now only the last name makes a file go, and only after it is removed. A short 8.3 name does not count as one.
+- When a removal fails, the hidden name goes again. When it is not sure that the old name is still there, the hidden name stays, so the data can still be found.
 - Renaming one name of a file to another name of the same file does nothing, as POSIX asks.
 
 Ported from RenkuOS pull requests 2383 and 2403 by Coldfirex and fitted to R5's driver. The new start for a look-up, the fetching of the source before a rename, and the rename between two names of one file are R5's.
 
-**Tested.** On a PC, `scripts/test-ntfs.sh` (new): the whole driver with its NTFS library on a small volume in a file, with a made-up VFS around it. The driver from before this change stops there with both panics of the issues; this one passes all six parts. The two changed source files compile with R5's compiler.
+**Tested.** On a PC, `scripts/test-ntfs.sh` (new): the whole driver with its NTFS library on a small volume in a file, with a made-up VFS around it. The driver from before this change stops there with both panics of the issues; this one passes all seven parts. They include two names, a short name, and removals and renames that fail at each step, all with data that is not on the disk yet. The version of this change without the repair for several names fails 27 of those checks. The two changed source files compile with R5's compiler.
 
-**Limits.** Not run in R5 yet. While a vnode is evicted or loaded, an operation on that same file still holds the volume for up to ten seconds before it lets go. Hidden names that a crash or an older R5 left on a disk stay until somebody removes them.
+**Limits.** Not run in R5 yet. A file that the driver cannot load can no longer be removed; before, that was possible for some damaged files. Hidden names that a crash or an older R5 left on a disk stay until somebody removes them.
 
 ## 2026-12-29 - Intel's own driver draws and decodes video by default on Comet Lake
 
