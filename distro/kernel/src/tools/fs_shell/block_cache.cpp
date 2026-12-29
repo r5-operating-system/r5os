@@ -742,9 +742,9 @@ get_cached_block(block_cache* cache, fssh_off_t blockNumber, bool* _allocated,
 		fssh_dprintf("get_cached_block: invalid block number %" FSSH_B_PRIdOFF
 			" (max %" FSSH_B_PRIdOFF "), damaged volume?\n", blockNumber,
 			cache->max_blocks - 1);
-	// SPDX-SnippetEnd
 		return FSSH_B_BAD_VALUE;
 	}
+	// SPDX-SnippetEnd
 
 	cached_block* block = (cached_block*)hash_lookup(cache->hash,
 		&blockNumber);
@@ -807,9 +807,9 @@ get_writable_cached_block(block_cache* cache, fssh_off_t blockNumber,
 			FSSH_B_PRIdOFF " (max %" FSSH_B_PRIdOFF "), damaged volume?\n",
 			blockNumber,
 			cache->max_blocks - 1);
-	// SPDX-SnippetEnd
 		return FSSH_B_BAD_VALUE;
 	}
+	// SPDX-SnippetEnd
 
 	bool allocated;
 	cached_block* block;
