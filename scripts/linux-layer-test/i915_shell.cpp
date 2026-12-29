@@ -12,6 +12,12 @@
 #include "shell.cpp"
 
 
+#ifdef __SANITIZE_ADDRESS__
+// of the compiler, whose own header is not installed everywhere
+extern "C" size_t __sanitizer_get_current_allocated_bytes();
+#endif
+
+
 static int
 map_buffer(r5_core_bo* bo, int32_t* _area)
 {
@@ -501,6 +507,65 @@ test_memory_of_buffers(Program& a)
 }
 
 
+/* What the tests take from malloc(), where the compiler counts it. */
+static size_t
+heap_used()
+{
+#ifdef __SANITIZE_ADDRESS__
+	return __sanitizer_get_current_allocated_bytes();
+#else
+	return 0;
+#endif
+}
+
+
+/* More buffers than R5's own drivers allow, all of them used by a job, and one
+ * larger than 64 MB. What one costs next to its pages is what the shell counts. */
+static void
+test_many_buffers(Program& a)
+{
+	const uint32 kMany = 5000;
+	const uint64 va = CARD_VA + 0x10000000;
+	go_on(a, 20);
+	CHECK(a.Chain(false));
+	uint32* handles = (uint32*)malloc(kMany * sizeof(uint32));
+	const size_t before = heap_used();
+	bigtime_t start = system_time();
+	for (uint32 i = 0; i < kMany; i++) {
+		handles[i] = new_buffer(a, 1);
+		CHECK(place_buffer(a, R5_GPU_VA_MAP, handles[i], va + i * B_PAGE_SIZE, 0,
+			1) == B_OK);
+	}
+	bigtime_t made = system_time();
+	put_word(look_into(a, handles[kMany - 1]), 3);
+	put_command(a.command, 0, CARD_COUNT, 1, va + (kMany - 1) * B_PAGE_SIZE, 0);
+	CHECK(submit_commands(a, CARD_VA, kCommandBytes, 1) == B_OK);
+	wait_for_last(a);
+	bigtime_t first = system_time();
+	const size_t each = (heap_used() - before) / kMany;
+	CHECK(submit_commands(a, CARD_VA, kCommandBytes, 1) == B_OK);
+	wait_for_last(a);
+	bigtime_t second = system_time();
+	for (uint32 i = 0; i < kMany; i++)
+		free_buffer(a, handles[i]);
+	free(handles);
+	fprintf(stderr, "i915: %d buffers in %d ms, the first job with them %d ms, "
+		"the next %d ms; one costs %d bytes\n", kMany, (int)((made - start) / 1000),
+		(int)((first - made) / 1000), (int)((second - first) / 1000), (int)each);
+	CHECK(each <= R5Shell::kBufferCost);
+
+	const uint32 pages = 26129;		// what app_server's Skia asks for
+	uint32 handle = new_buffer(a, pages);
+	CHECK(place_buffer(a, R5_GPU_VA_MAP, handle, va, 0, pages) == B_OK);
+	// the PC has no room to show all of it
+	put_command(a.command, 0, CARD_COUNT, 1, va, 0);
+	CHECK(submit_commands(a, CARD_VA, kCommandBytes, 1) == B_OK);
+	wait_for_last(a);
+	free_buffer(a, handle);
+	CHECK(a.Chain(false));
+}
+
+
 /* The program ends while its job goes round and round. */
 static void
 test_close_while_busy(Program& a, Program& b, uint32 kind)
@@ -715,6 +780,7 @@ i915_one_by_one(void)
 	test_move(a);
 	test_commands_elsewhere(a);
 	test_memory_of_buffers(a);
+	test_many_buffers(a);
 	test_hang_often(a);
 	test_hang(a, b, 1);
 	test_hang(a, b, 0);
