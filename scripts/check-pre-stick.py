@@ -429,6 +429,9 @@ PERF1_BOOTS = {
 PERF1_CHECK = {"R2": "m10 2", "R3": "m10 3", "done": "m10 1"}
 # What plant-m10-stick.sh p6 plants as the HP's first start.
 P6_HP1 = b"gpu_debug true\ngpu_p6_boot 1\n"
+# The stick for AMD's own driver (plant-m10-stick.sh amd).
+AMD_MAKER = (b"gpu_maker_core true\ngpu_debug true\ngpu_present false\n"
+    b"gpu_opengl false\ngpu_compositor false\n")
 # What plant-m10-stick.sh p7 plants as the HP's start p7h (#5567 P6 stick):
 # every P6 switch on, with gpu_debug.
 P7_SWITCHES = ["gpu_compositor_scanout true", "gpu_rect_compose true",
@@ -549,6 +552,32 @@ def check_p6_boots(commit: str) -> None:
             die(f"p6 step {i}: boot-next wrote {got}, want {want}")
     print("p6 starts ok")
     check_p7(commit, stage)
+
+
+# What plant-m10-stick.sh maker, video and hang plant for Intel's own driver, and
+# the line that video, and hang with HANG_VIDEO=1, add.
+INTEL_MAKER = ["gpu_maker_core true", "gpu_debug true", "gpu_present true",
+    "gpu_opengl true", "gpu_compositor true"]
+INTEL_MAKER_VIDEO = "gpu_maker_video true"
+
+
+def check_maker(commit: str) -> None:
+    """The settings of the stick for Intel's own driver. radeon_hd is the usual
+    one there, which check_image() compares."""
+    plant = blob(commit, "scripts/plant-m10-stick.sh").decode().replace("\r\n", "\n")
+    block = plant.split("\nmaker|video|hang)", 1)[1].split("\n\t;;", 1)[0]
+    planted = block.split("printf '%s\\n' ", 1)[1].split(" > ", 1)[0]
+    lines = [line.replace("~", " ") for line in
+        planted.replace("\\\n", " ").replace("\\ ", "~").split()]
+    if lines != INTEL_MAKER:
+        die(f"plant-m10-stick.sh hang plants {lines}, want {INTEL_MAKER}")
+    video = ('if [ "$1" = video ] || [ -n "${HANG_VIDEO:-}" ]; then\n'
+        f"\t\techo '{INTEL_MAKER_VIDEO}' >> \"$STAGE/intel_extreme\"\n")
+    if video not in block:
+        die(f"plant-m10-stick.sh: HANG_VIDEO does not add '{INTEL_MAKER_VIDEO}'")
+    if "boot/radeon_hd" not in block:
+        die("plant-m10-stick.sh hang does not plant the usual radeon_hd")
+    print("maker, video and hang settings ok")
 
 
 def check_p7(commit: str, stage: Path) -> None:
@@ -1037,6 +1066,8 @@ def check_image(commit: str, iso: str) -> None:
         print(f"home radeon_hd {settings} (perf1 boot A)")
     elif settings == sha256(P6_HP1):
         print(f"home radeon_hd {settings} (p6 start HP 1)")
+    elif settings == sha256(AMD_MAKER):
+        print(f"home radeon_hd {settings} (AMD's own driver)")
     elif settings == sha256(P6_HP_P7H):
         print(f"home radeon_hd {settings} (p7 start HP p7h)")
     elif settings != wanted:
@@ -1094,6 +1125,7 @@ def main() -> int:
     check_r3_boots(commit)
     check_perf1_boots(commit)
     check_p6_boots(commit)
+    check_maker(commit)
     if sys.argv[1] == "--paper":
         # M11: the lines and the settings per boot, before an image exists.
         print(f"pre-stick paper ok {commit}")
