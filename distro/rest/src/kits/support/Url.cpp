@@ -197,8 +197,17 @@ BUrl::BUrl(const BPath& path)
 	fHasHost(false),
 	fHasFragment(false)
 {
-	SetUrlString(path.Path(), true);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Ian Dumych
+	// SPDX-License-Identifier: MIT
+	_ResetFields();
 	SetProtocol("file");
+
+	// A file name may hold any character: percent-encode the path instead of
+	// parsing it, so that a space, '#' or '?' stays part of the path.
+	if (path.Path() != NULL)
+		_SetPathUnsafe(UrlEncode(path.Path(), true, true));
+	// SPDX-SnippetEnd
 }
 
 
@@ -210,15 +219,16 @@ BUrl::~BUrl()
 // #pragma mark URL fields modifiers
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Ian Dumych
+// SPDX-License-Identifier: MIT
 BUrl&
-BUrl::SetUrlString(const BString& url, bool encode)
+BUrl::SetUrlString(const BString& url, bool /*encode*/)
 {
-	if (encode)
-		UrlEncode(url, true, true);
-
 	_ExplodeUrlString(url, PARSE_NO_MASK_BIT);
 	return *this;
 }
+// SPDX-SnippetEnd
 
 
 BUrl&
