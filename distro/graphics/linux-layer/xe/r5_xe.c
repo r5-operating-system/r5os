@@ -435,8 +435,8 @@ xe_core_fence_state(struct r5_core_fence* fence)
 		return R5_CORE_RUNS;
 	if (status > 0)
 		return R5_CORE_DONE;
-	/*	The job that hung has one of these; the others of its queue, and those of a
-		file that was closed, have -ECANCELED. */
+	/*	The job that hung has one of these, and the one that ran when its file was
+		closed; the others of the queue have -ECANCELED. */
 	return status == -ETIME || status == -EIO
 		? R5_CORE_GUILTY : R5_CORE_INNOCENT;
 }
@@ -624,6 +624,10 @@ start_card(struct r5_core_card* card)
 		return status;
 	}
 	card->xe = pdev_to_xe_device(card->pci);
+	/*	Without Linux's report of a hang (CONFIG_DEV_COREDUMP), xe still collects
+		for it at each hang, and never gives that back. This says that there is a
+		report already. */
+	card->xe->devcoredump.captured = true;
 
 	status = xe_core_lost(card) || xe_root_mmio_gt(card->xe) == NULL ? -EIO : 0;
 	if (status == 0) {

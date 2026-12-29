@@ -173,6 +173,81 @@ test_jobs(struct r5_core_card* card)
 }
 
 
+/*	A job that never ends, and one that writes where the program has nothing. Only
+	that program loses its queue, and gets a new one; the other one goes on. */
+static void
+test_bad_jobs(struct r5_core_card* card)
+{
+	static const char* const kNames[] = { "never ends", "goes astray",
+		"is left behind" };
+	struct r5_core_file* file[2] = {};
+	struct buffer commands[2], data[2];
+	struct r5_core_fence* fence;
+	u32 how, i;
+
+	for (i = 0; i < 2; i++) {
+		if (!HOLDS(kXeCore.file_open(card, &file[i]) == R5_CORE_OK)
+				|| !new_buffer(file[i], R5_GPU_DOMAIN_GTT, COMMANDS, &commands[i])
+				|| !new_buffer(file[i], R5_GPU_DOMAIN_GTT, DATA, &data[i]))
+			return;
+	}
+	put_count(&commands[1], DATA, 1);
+	for (how = 0; how < 3; how++) {
+		struct r5_core_fence* other;
+		int state;
+
+		if (how == 1) {
+			put_count(&commands[0], DATA + 0x10000000, 1);
+			xe_card_expect_faults(true);
+		} else {
+			/* the end of the batch is its begin */
+			put(&commands[0], 0, 0x31u << 23 | 1 << 8 | 1);
+			put(&commands[0], 1, lower_32_bits(COMMANDS));
+			put(&commands[0], 2, upper_32_bits(COMMANDS));
+		}
+		if (!HOLDS(submit(file[0], NULL, &fence) == R5_CORE_OK))
+			return;
+		/* the other program does not wait for it */
+		put(&data[1], 0, 20);
+		if (!HOLDS(submit(file[1], NULL, &other) == R5_CORE_OK))
+			return;
+		CHECK(wait_for(other, 2000) == R5_CORE_DONE);
+		CHECK(look(&data[1], 0) == 41);
+		kXeCore.fence_put(other);
+		if (how == 2)
+			break;
+		state = wait_for(fence, 20000);
+		printk("xe: a job that %s: %d\n", kNames[how], state);
+		CHECK(state == R5_CORE_GUILTY);
+		kXeCore.fence_put(fence);
+		CHECK(submit(file[0], NULL, &fence) == R5_CORE_LOST);
+		CHECK(!kXeCore.lost(card));
+		CHECK(kXeCore.file_renew(file[0]) == R5_CORE_OK);
+		put_count(&commands[0], DATA, 3);
+		put(&data[0], 0, 1);
+		if (!HOLDS(submit(file[0], NULL, &fence) == R5_CORE_OK))
+			return;
+		CHECK(wait_for(fence, 2000) == R5_CORE_DONE);
+		CHECK(look(&data[0], 0) == 5);
+		kXeCore.fence_put(fence);
+		xe_card_expect_faults(false);
+	}
+	/* the program is gone while its job runs, and the shell still has the fence */
+	buffer_gone(file[0], &data[0]);
+	host_area_gone(commands[0].words);
+	kXeCore.bo_put(commands[0].bo);
+	kXeCore.file_close(file[0]);
+	/* it was the one that ran */
+	CHECK(wait_for(fence, 20000) == R5_CORE_GUILTY);
+	printk("xe: a job that %s: ended\n", kNames[2]);
+	kXeCore.fence_put(fence);
+	buffer_gone(file[1], &data[1]);
+	buffer_gone(file[1], &commands[1]);
+	kXeCore.file_close(file[1]);
+	CHECK(!kXeCore.lost(card));
+}
+
+
 void
 layer_test(int seconds, int rounds, int repeats)
 {
@@ -186,7 +261,11 @@ layer_test(int seconds, int rounds, int repeats)
 	lx_layer_log(true);
 	xe_card_plug();
 	CHECK(lx_layer_start() == 0);
+	/* xe complains about its own job that never ends */
+	if (xe_card_broken() >= XE_CARD_NO_ANSWER)
+		host_expect_warnings(1);
 	status = r5_xe_start(&host, &card);
+	host_expect_warnings(0);
 	printk("xe: the start said %d\n", status);
 	xe_card_show();
 	CHECK((status == R5_CORE_OK) == (xe_card_broken() == XE_CARD_WHOLE));
@@ -200,6 +279,7 @@ layer_test(int seconds, int rounds, int repeats)
 			xe_card_show();
 			host_goes_off();
 		}
+		test_bad_jobs(card);
 		r5_xe_stop(card);
 	}
 	xe_card_show();
