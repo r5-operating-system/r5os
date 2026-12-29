@@ -314,12 +314,12 @@ Searched in `distro/` for every use of an R5 GPU call outside the drivers and th
 | Place | What it needs |
 |---|---|
 | `GPUNode::IsAmd()`, `IsIntel()`; the boot check; `r5-gpu-selftest`, `r5-gpu-isolation` | The vendor, from `GET_INFO` |
-| `GPUCopy.cpp:177`, which asks `GPUNode::IsAmd()` | **The generation, in the same pull request:** graphics version 9.3 in the AMD block of `GET_INFO` (`hw_ip`). The vendor alone would switch the copy on for every AMD card. The driver's name is not enough either: `radeon_hd` may drive GFX8 one day (`GPU-GFX8.md`) |
+| `GPUCopy.cpp`, `is_graphics_9_3()` | **Done: the generation,** from the family and revision in the AMD block of `GET_INFO`, as Mesa does it. The version in `hw_ip` does not work: `radeon_hd` says 9.3 there and `amdgpu` 9.0. The vendor alone would switch the copy on for every AMD card. The driver's name is not enough either: `radeon_hd` may drive GFX8 one day (`GPU-GFX8.md`) |
 | `AccountAdmin.cpp:3619`, the drivers whose settings an administrator may write | The new driver's name, when there is one |
 | `R5OutputHWInterface.cpp`, `DisplayScreens.cpp`, `DriverSettingsAdmin.cpp`: the places of several screens are stored under `radeon_hd` | Only when the new AMD driver drives screens (L5) |
 | `user_boundary_test.cpp`; the word list of `r5_pstate_log.cpp` | The new name, when there is one |
 
-The first two rows are right without this plan too, and are a small pull request of their own.
+The first row is right without this plan too, and is a small pull request of its own.
 
 **A computer with two GPUs:** `r5_gpu_node.h` takes `radeon_hd` first and then the order of the directory, which is not a choice. Before such a computer is supported it needs a rule, for example the GPU whose screen is lit. That is not part of this plan.
 

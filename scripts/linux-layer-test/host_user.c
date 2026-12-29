@@ -119,6 +119,10 @@ lx_haiku_read_file(const char* path, void** data, unsigned long* size)
 		{ "/boot/system/data/firmware/i915/both.bin", "of the system", 0 },
 		{ "/boot/system/non-packaged/data/firmware/i915/both.bin", "own", 0 },
 		{ "/boot/system/data/firmware/i915/one.bin", "one", 0 },
+		{ "/boot/system/data/firmware/i915/stranger.bin", "one", 0 },
+		{ "/boot/system/data/firmware/i915/old.bin", "own", 0 },
+		{ "/boot/system/non-packaged/data/firmware/i915/old.bin", "older", 0 },
+		{ "/boot/system/data/firmware/i915/other.bin", "other", 0 },
 		{ "/boot/system/data/firmware/i915/empty.bin", "", 0 },
 		{ "/boot/system/data/firmware/i915/bad.bin", NULL, -EIO },
 		{ "/boot/system/data/secret", "secret", 0 }
