@@ -190,7 +190,6 @@ ref_tracker_free(struct ref_tracker_dir* place, struct ref_tracker** _tracker)
 }
 
 
-
 /* Haiku's kernel debugger does not call a driver */
 #define in_dbg_master()		false
 struct kmsg_dumper {
