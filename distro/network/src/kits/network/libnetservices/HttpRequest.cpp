@@ -793,16 +793,13 @@ BHttpRequest::_MakeRequest()
 				}
 				// SPDX-SnippetEnd
 
-				if (chunkEnds) {
-					// Not enough data, try again later
-					bytesRead = -1;
-				} else if (chunkSize >= 0) {
+				if (chunkSize >= 0) {
 					// SPDX-SnippetBegin
 					// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 					// SPDX-License-Identifier: MIT
 					bytesRead = std::min(chunkSize,
 						std::min((ssize_t)fInputBuffer.Size(), inputTempSize));
-					if (bytesRead > 0) {
+					if (bytesRead > 0 && !chunkEnds) {
 						if (inputTempBuffer == NULL) {
 							readError = B_NO_MEMORY;
 							break;
@@ -855,18 +852,20 @@ BHttpRequest::_MakeRequest()
 
 						chunkSize = size;
 						// SPDX-SnippetEnd
-						bytesRead = -1;
-						if (chunkSize == 0) {
+						if (chunkSize == 0)
 							fRequestStatus = kRequestContentReceived;
-							// SPDX-SnippetBegin
-							// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-							// SPDX-License-Identifier: MIT
+
+						bytesRead = -1;
+						// SPDX-SnippetBegin
+						// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+						// SPDX-License-Identifier: MIT
+						if (chunkSize == 0) {
 							// What follows are trailers, which nobody reads. The
 							// connection is not used again.
 							fInputBuffer = BNetBuffer();
 							bytesRead = 0;
-							// SPDX-SnippetEnd
 						}
+						// SPDX-SnippetEnd
 					}
 				}
 
