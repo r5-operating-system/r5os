@@ -28,8 +28,9 @@ msgid "Pull %name%, the left trigger"
 msgstr "Trek %name% in, de linkertrekker"
 
 #, fuzzy
+#| msgid "This controller cannot be opened."
 msgctxt "Settings: Game controllers"
-msgid "This controller cannot be opened."
+msgid "Couldn't open this controller."
 msgstr "Deze controller kan niet worden geopend."
 
 #, fuzzy
@@ -123,9 +124,10 @@ msgid "Skip a control your controller does not have."
 msgstr "Sla een bediening over die je controller niet heeft."
 
 #, fuzzy
+#| msgid "Test your controllers and set up their buttons"
 msgctxt "Settings: Game controllers"
-msgid "Test your controllers and set up their buttons"
-msgstr "Test je controllers en stel hun knoppen in"
+msgid "Gamepads and joysticks"
+msgstr "Gamepads en joysticks"
 
 #, fuzzy
 msgctxt "Settings: Game controllers"

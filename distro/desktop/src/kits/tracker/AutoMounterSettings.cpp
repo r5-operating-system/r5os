@@ -91,9 +91,13 @@ AutomountSettingsPanel::AutomountSettingsPanel()
 		B_TRANSLATE("Don't automount"),
 		new BMessage(kAutomountSettingsChanged));
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 	fAutoMountAllBFSCheck = new BRadioButton("autoBFS",
-		B_TRANSLATE("All Haiku disks"),
+		B_TRANSLATE("All Be File System disks"),
 			new BMessage(kAutomountSettingsChanged));
+// SPDX-SnippetEnd
 
 	fAutoMountAllCheck = new BRadioButton("autoAll",
 		B_TRANSLATE("All disks"), new BMessage(kAutomountSettingsChanged));
@@ -116,9 +120,13 @@ AutomountSettingsPanel::AutomountSettingsPanel()
 		B_TRANSLATE("Previously mounted disks"),
 		new BMessage(kBootMountSettingsChanged));
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 	fInitialMountAllBFSCheck = new BRadioButton("initialBFS",
-		B_TRANSLATE("All Haiku disks"),
+		B_TRANSLATE("All Be File System disks"),
 		new BMessage(kBootMountSettingsChanged));
+// SPDX-SnippetEnd
 
 	fInitialMountAllCheck = new BRadioButton("initialAll",
 		B_TRANSLATE("All disks"), new BMessage(kBootMountSettingsChanged));

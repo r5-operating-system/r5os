@@ -1,29 +1,37 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
 # SPDX-License-Identifier: MIT
-"""Generate the icons of a person's standard folders (docs/ICONS.md,
-"Standard folder icons"; owner, 10 Dec 2026).
+"""Generate the icons of a person's standard folders and of the shared folder
+(docs/ICONS.md, "Standard folder icons"; owner, 10 and 23 Dec 2026).
 
 Each icon is Haiku's folder as Tracker draws it on the home folder (the
 first eight shapes of R_HomeDirIcon, from distro/icons/standard_icons.inc)
 with a badge at the lower left, as large as the floppy on Haiku's
-Downloads folder. The badge is a whole Haiku icon,
+Downloads folder. The badge is a whole icon,
 unmodified, scaled down by a shape transform:
 
 - Documents: the R5 document sheet, Haiku's PDF document icon without its
   flag (haiku/src/data/mime_db/application/pdf, read from git), as the
   Writan document icons (scripts/generate-writan-icons.py), without a label.
-- Pictures, Videos, Music: Haiku's File_Image_3, File_Video and File_Audio
-  artwork, the HVIF exports in distro/icons/haiku-file-icons
-  (darealshinji/haiku-icons, commit e67ecc1ac7).
+- Pictures, Music: Haiku's File_Image_3 and File_Audio artwork, the HVIF
+  exports in distro/icons/haiku-file-icons (darealshinji/haiku-icons, commit
+  e67ecc1ac7).
+- Videos: the clapperboard of the video file, from
+  scripts/generate-computer-icons.py (owner, 23 Dec 2026; until then
+  Haiku's video tape).
+- Shared: two people, drawn here (docs/design/ICON-PERSPECTIVE.md,
+  section 30, "S1").
 
-Downloads keeps Tracker's own R_DownloadDirIcon and is not written here.
+Downloads is Tracker's R_DownloadDirIcon, written by
+scripts/generate-tracker-folder-icons.py.
 
 Writes distro/icons/user_folder_icons.inc. --check only compares.
 Run from the repository root, from Windows Python or WSL.
 """
 from __future__ import annotations
 
+import importlib.util
+import math
 import pathlib
 import re
 import struct
@@ -31,6 +39,10 @@ import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
+_spec = importlib.util.spec_from_file_location("floor_icon",
+	ROOT / "scripts" / "floor_icon.py")
+floor = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(floor)
 ICONS = ROOT / "distro" / "icons"
 STANDARD = ICONS / "standard_icons.inc"
 SOURCES = ICONS / "haiku-file-icons"
@@ -50,8 +62,21 @@ BADGE_BOTTOM = 61.0
 FOLDERS = (
 	("kDocumentsFolderIcon", "Documents", "pdf-sheet"),
 	("kPicturesFolderIcon", "Pictures", "File_Image_3"),
-	("kVideosFolderIcon", "Videos", "File_Video"),
+	("kVideosFolderIcon", "Videos", "clapperboard"),
 	("kMusicFolderIcon", "Music", "File_Audio"),
+	("kSharedFolderIcon", "Shared", "two people"),
+)
+
+LINE = 4						# the black line's stroke, as Haiku's badges
+HEAD = ((245, 245, 245), (190, 170, 150))
+# Half of a person from the shoulder down, on the right, after the person on
+# Haiku's People folder; the other half is its mirror image
+BODY = ((3.5, 9.2), (6, 11), (6, 18), (4, 20.5), (4, 31))
+# The two people on Shared, back to front: the middle, the top, the size and
+# the clothes; the front one has the colours of Haiku's
+PEOPLE = (
+	(19.5, 36.0, 0.74, ((120, 190, 255), (20, 90, 215))),
+	(9.0, 35.0, 0.8, ((255, 205, 110), (250, 98, 6))),
 )
 
 
@@ -296,12 +321,14 @@ def bounds(icon: Icon, points: list) -> tuple:
 	return min(xs), min(ys), max(xs), max(ys)
 
 
-def with_badge(folder: Icon, badge: Icon, badge_points: list) -> Icon:
+def with_badge(folder: Icon, badge: Icon, badge_points: list | None) -> Icon:
 	"""The badge at BADGE_SCALE, its lower left corner at BADGE_LEFT,
-	BADGE_BOTTOM."""
-	x0, y0, x1, y1 = bounds(badge, badge_points)
-	place = [BADGE_SCALE, 0.0, 0.0, BADGE_SCALE,
-		BADGE_LEFT - x0 * BADGE_SCALE, BADGE_BOTTOM - y1 * BADGE_SCALE]
+	BADGE_BOTTOM. Without points the badge is drawn at its place already."""
+	place = IDENTITY
+	if badge_points is not None:
+		x0, y0, x1, y1 = bounds(badge, badge_points)
+		place = [BADGE_SCALE, 0.0, 0.0, BADGE_SCALE,
+			BADGE_LEFT - x0 * BADGE_SCALE, BADGE_BOTTOM - y1 * BADGE_SCALE]
 	style_offset = len(folder.styles)
 	path_offset = len(folder.paths)
 	shapes = list(folder.shapes)
@@ -350,9 +377,32 @@ def pdf_sheet() -> tuple[Icon, list]:
 	return Icon(icon.styles, icon.paths, icon.shapes[:-3]), points
 
 
-def badge(name: str) -> tuple[Icon, list]:
+def two_people() -> Icon:
+	"""Two standing people, one a little behind the other."""
+	parts = []
+	for x, y, size, clothes in PEOPLE:
+		half = list(BODY)
+		body = [(x + side * a * size, y + b * size)
+			for side, points in ((1, half), (-1, half[::-1])) for a, b in points]
+		head = [(x + 4 * size * math.cos(a), y + (4.5 + 4 * math.sin(a)) * size)
+			for a in (math.tau * i / 28 for i in range(28))]
+		for shape, colours in ((body, clothes), (head, HEAD)):
+			parts += [(shape, floor.BLACK, LINE),
+				(shape, floor.linear(shape, *colours))]
+	return parse(floor.icon(parts))[0]
+
+
+def badge(name: str) -> tuple[Icon, list | None]:
 	if name == "pdf-sheet":
 		return pdf_sheet()
+	if name == "clapperboard":
+		spec = importlib.util.spec_from_file_location("computer_icons",
+			ROOT / "scripts" / "generate-computer-icons.py")
+		computer = importlib.util.module_from_spec(spec)
+		spec.loader.exec_module(computer)
+		return parse(computer.clapperboard())
+	if name == "two people":
+		return two_people(), None
 	return parse((SOURCES / f"{name}.hvif").read_bytes())
 
 
@@ -362,8 +412,9 @@ def inc_text(icons: list) -> str:
 		"// Haiku's folder from Tracker's R_HomeDirIcon (Open Tracker license,",
 		"// distro/icons/TRACKER_ICON_NOTICE.txt) with an unmodified Haiku icon",
 		"// as the badge, scaled by a shape transform (MIT,",
-		"// distro/icons/HAIKU_ICON_NOTICE.txt). Do not add a license header to",
-		"// this file.",
+		"// distro/icons/HAIKU_ICON_NOTICE.txt). The clapperboard on Videos and the",
+		"// two people on Shared are R5's (MIT, copyright 2026 R5 Operating System",
+		"// Contributors). Do not add a license header to this file.",
 		"",
 	]
 	for (name, label, source), data in icons:

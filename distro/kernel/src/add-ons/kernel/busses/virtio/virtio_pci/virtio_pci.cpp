@@ -380,17 +380,30 @@ get_status(void* cookie)
 }
 
 
-static void
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Dru Satori
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// How long a device may take for a reset. A device that is gone answers all
+// ones for ever.
+#define VIRTIO_RESET_TIMEOUT	1000000
+
+
+/*!	Adds \a status, or resets the device with 0. Only a reset can fail: the
+	device may then still use the memory of its queues.
+*/
+static status_t
 set_status(void* cookie, uint8 status)
 {
 	CALLED();
 	virtio_pci_sim_info* bus = (virtio_pci_sim_info*)cookie;
+	const bigtime_t deadline = system_time() + VIRTIO_RESET_TIMEOUT;
 	if (bus->virtio1) {
 		volatile uint8 *addr = (uint8*)(bus->commonCfgAddr
 			+ offsetof(struct virtio_pci_common_cfg, device_status));
 		if (status == 0) {
 			*addr = 0;
-			while (*addr != 0)
+			while (*addr != 0 && system_time() < deadline)
 				cpu_pause();
 		} else {
 			uint8 old = 0;
@@ -400,19 +413,25 @@ set_status(void* cookie, uint8 status)
 		}
 	} else {
 		if (status == 0) {
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 Dru Satori
-			// SPDX-License-Identifier: MIT
 			legacy_write_8(bus, bus->base_addr + VIRTIO_PCI_STATUS, 0);
-			while (legacy_read_8(bus, bus->base_addr + VIRTIO_PCI_STATUS) != 0)
+			while (legacy_read_8(bus, bus->base_addr + VIRTIO_PCI_STATUS) != 0
+				&& system_time() < deadline) {
 				cpu_pause();
+			}
 		} else {
 			uint8 old = legacy_read_8(bus, bus->base_addr + VIRTIO_PCI_STATUS);
 			legacy_write_8(bus, bus->base_addr + VIRTIO_PCI_STATUS, status | old);
-			// SPDX-SnippetEnd
 		}
 	}
+	if (status == 0 && get_status(cookie) != 0) {
+		ERROR("device %u:%u.%u does not reset, its status is %#x\n",
+			bus->info.bus, bus->info.device, bus->info.function,
+			get_status(cookie));
+		return B_TIMED_OUT;
+	}
+	return B_OK;
 }
+// SPDX-SnippetEnd
 
 
 static status_t
@@ -725,6 +744,28 @@ notify_queue(void* cookie, uint16 queue)
 //	#pragma mark -
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Dru Satori
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Gives back what init_bus() took. */
+static void
+free_bus(virtio_pci_sim_info* bus)
+{
+	if (bus->virtio1) {
+		for (int i = 0; i < 6; i++) {
+			// (0 when init_bus() did not get to it)
+			if (bus->registersArea[i] > 0)
+				delete_area(bus->registersArea[i]);
+		}
+		delete[] bus->notifyOffsets;
+	} else if (bus->legacyMmio)
+		delete_area(bus->registersArea[0]);
+	delete bus;
+}
+// SPDX-SnippetEnd
+
+
 static status_t
 init_bus(device_node* node, void** bus_cookie)
 {
@@ -878,7 +919,15 @@ init_bus(device_node* node, void** bus_cookie)
 	}
 
 
-	set_status(bus, VIRTIO_CONFIG_STATUS_RESET);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	status = set_status(bus, VIRTIO_CONFIG_STATUS_RESET);
+	if (status != B_OK) {
+		free_bus(bus);
+		return status;
+	}
+	// SPDX-SnippetEnd
 	set_status(bus, VIRTIO_CONFIG_STATUS_ACK);
 
 	TRACE("init_bus() %p node %p pci %p device %p\n", bus, node,
@@ -911,21 +960,10 @@ uninit_bus(void* bus_cookie)
 		remove_io_interrupt_handler(bus->irq, virtio_pci_interrupt, bus);
 
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 Dru Satori
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	if (bus->virtio1) {
-		for (int i = 0; i < 6; i++) {
-			if (bus->registersArea[i] >= 0)
-				delete_area(bus->registersArea[i]);
-			else
-				break;
-		}
-		delete[] bus->notifyOffsets;
-	} else if (bus->legacyMmio)
-		delete_area(bus->registersArea[0]);
+	free_bus(bus);
 	// SPDX-SnippetEnd
-
-	delete bus;
 }
 
 
@@ -1063,6 +1101,57 @@ module_dependency module_dependencies[] = {
 };
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The virtio device, the node below, stops and starts itself. After a sleep
+	the device is reset before that; the PCI configuration and the MSI-X table
+	are back already.
+*/
+static status_t
+suspend_bus(void* /*cookie*/, int32 /*state*/)
+{
+	return B_OK;
+}
+
+
+static status_t
+resume_bus(void* cookie)
+{
+	return set_status(cookie, VIRTIO_CONFIG_STATUS_RESET);
+}
+
+
+/*!	The PCI device has nothing of its own: these say that it can sleep. */
+static status_t
+suspend_device(void* /*cookie*/, int32 /*state*/)
+{
+	return B_OK;
+}
+
+
+static status_t
+resume_device(void* /*cookie*/)
+{
+	return B_OK;
+}
+
+
+/*!	A reset also takes the interrupt vectors from the device. */
+static status_t
+restore_interrupt(void* cookie)
+{
+	virtio_pci_sim_info* bus = (virtio_pci_sim_info*)cookie;
+	if (bus->irq_type == VIRTIO_IRQ_LEGACY)
+		return B_OK;
+	return virtio_pci_setup_msix_interrupts(bus);
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 static virtio_sim_interface gVirtioPCIDeviceModule = {
 	{
 		{
@@ -1078,6 +1167,8 @@ static virtio_sim_interface gVirtioPCIDeviceModule = {
 		NULL,	// register child devices
 		NULL,	// rescan
 		bus_removed,
+		suspend_bus,
+		resume_bus,
 	},
 
 	set_sim,
@@ -1091,10 +1182,15 @@ static virtio_sim_interface gVirtioPCIDeviceModule = {
 	setup_queue,
 	setup_interrupt,
 	free_interrupt,
-	notify_queue
+	notify_queue,
+	restore_interrupt
 };
+// SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 static driver_module_info sVirtioDevice = {
 	{
 		VIRTIO_PCI_DEVICE_MODULE_NAME,
@@ -1109,7 +1205,10 @@ static driver_module_info sVirtioDevice = {
 	register_child_devices,
 	NULL,	// rescan
 	NULL,	// device removed
+	suspend_device,
+	resume_device,
 };
+// SPDX-SnippetEnd
 
 module_info* modules[] = {
 	(module_info* )&sVirtioDevice,

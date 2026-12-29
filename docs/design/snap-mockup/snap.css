@@ -1,0 +1,111 @@
+/* SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+   SPDX-License-Identifier: MIT */
+@font-face{font-family:Manrope;src:url(../../../distro/fonts/manrope/manrope-regular.ttf);font-weight:400}
+@font-face{font-family:Manrope;src:url(../../../distro/fonts/manrope/manrope-bold.ttf);font-weight:700}
+*{box-sizing:border-box}
+body{margin:0;padding:24px;background:#eef1f5;color:#15181d;font:13px/1.45 Manrope,sans-serif}
+body.one{padding:0;background:none}
+h1{font-size:20px;margin:0 0 4px}
+h2{font-size:15px;margin:30px 0 4px}
+p{margin:0 0 10px;max-width:1000px;color:#4a5361}
+
+/* colours read from pictures of a running R5 (README.md) */
+.l{--panel:#eef1f5;--doc:#fff;--line:#d5d9df;--edge:#fbfbfc;--ink:#292929;--bar:#e3edfb;--barline:#c6d1e3;--baredge:#eef3fb;
+--barink:#1d2a40;--track:#eef1f5;--thumb:#d4dae0;--accent:#0084ff;--tab1:#ffd843;--tab2:#ffd11f;--tabline:rgba(90,65,0,.35);
+--rowsel:transparent;--part:#d3dae4;--partline:#b4bfcd;--glass:rgba(238,241,245,.62);--area:rgba(255,255,255,.34);--plainarea:rgba(238,241,245,.5)}
+.d{--panel:#2c323e;--doc:#15181e;--line:#42474e;--edge:#424752;--ink:#e9edf8;--bar:#262c36;--barline:#3b414b;--baredge:#393f48;
+--barink:#e6e9ef;--track:#1f232b;--thumb:#353a44;--accent:#287fda;--tab1:#eecc5d;--tab2:#ecc548;--tabline:rgba(60,40,0,.55);
+--rowsel:#323842;--part:#474f5e;--partline:#5b6475;--glass:rgba(38,44,54,.66);--area:rgba(38,44,54,.40);--plainarea:rgba(44,50,62,.5)}
+.r5{--rw:0;--rb:0;--rp:0px;--rc:0px;--rs:0px}
+.mo{--rw:18px;--rb:18px;--rp:10px;--rc:7px;--rs:3px}
+
+.desk{position:relative;width:1280px;height:800px;overflow:hidden;background:url(../../../distro/artwork/r5-wallpaper.jpg) center/cover;color:var(--ink);font-size:12px;line-height:16px}
+.desk>*{position:absolute}
+.hand{width:26px;height:24px;background:url(img/hand.png);z-index:90}
+.icons{left:8px;top:8px;width:342px;height:76px;background:url(img/desktop-icons.png)}
+
+/* window: tab 32 high, at least 250 wide; R5 Modern has the tab behind a body with corners of 18 */
+.win{z-index:var(--z,10)}
+.win .tab{position:absolute;left:0;top:0;width:250px;height:46px;border-radius:var(--rw) var(--rw) 0 0;background:linear-gradient(var(--tab1),var(--tab2) 32px)}
+.win .tab b{position:absolute;left:35px;top:8px;color:#0f1115;font-size:12.5px}
+.sq{position:absolute;border:1px solid var(--tabline);background:rgba(255,255,255,.55)}
+.win .body{position:absolute;left:0;right:0;top:32px;bottom:0;border-radius:var(--rw);background:var(--panel);border:1px solid var(--edge);overflow:hidden}
+.win .sh{position:absolute;left:0;right:0;top:32px;bottom:0;border-radius:var(--rw)}
+.win .menu{height:22px;border-bottom:1px solid var(--line);background:var(--doc);display:flex;align-items:center;padding-left:16px;gap:17px}
+.d .win .menu{background:#262b34}
+.r5 .win .menu{padding-left:8px}
+.win .text{position:absolute;left:0;right:14px;top:22px;bottom:14px;background:var(--doc);padding:8px 10px;overflow:hidden}
+.win .v{position:absolute;right:0;top:22px;bottom:14px;width:14px;background:var(--track)}
+.win .v i{position:absolute;left:3px;right:3px;top:15px;bottom:14px;border-radius:min(var(--rc),4px);background:var(--thumb)}
+.win .h{position:absolute;left:0;right:0;bottom:0;height:14px;background:var(--track);font-size:9.5px;line-height:13px;padding-left:5px}
+.win .h i{position:absolute;left:86px;right:30px;top:3px;bottom:3px;border-radius:min(var(--rc),4px);background:var(--thumb)}
+.fx .win .sh{box-shadow:0 4px 14px rgba(0,0,0,.34)}
+.fx .win .tab{box-shadow:0 0 10px rgba(0,0,0,.16)}
+
+/* Deskbar, floating 14 from the edges */
+.db{background:var(--bar);border:1px solid var(--baredge);color:var(--barink);z-index:60;border-radius:var(--rb)}
+.fx .db{box-shadow:0 4px 14px rgba(0,0,0,.34)}
+.db.v1{left:1037px;top:14px;width:229px;height:138px}
+.db.v1>*{position:absolute}
+.peb{background:url(../settings-mockup/icons/r5-symbol.svg) center/contain no-repeat;width:22px;height:22px}
+.db .ln{left:0;right:0;height:1px;background:var(--barline)}
+.tray{width:102px;height:26px}
+.l .tray{background:url(img/tray-light.png)}.d .tray{background:url(img/tray-dark.png)}
+.app{left:6px;right:6px;height:28px;border-radius:var(--rs)}
+.app em{position:absolute;left:8px;top:1px;width:26px;height:26px;background:center no-repeat}
+.app span{position:absolute;left:41px;top:6px;font-size:12.5px;white-space:nowrap}
+.app.on{background:var(--rowsel);font-weight:700}
+.app.on:before{content:"";position:absolute;left:1px;top:6px;width:3px;height:16px;background:var(--accent)}
+.l .tk{background-image:url(img/tracker-light.png)!important}.d .tk{background-image:url(img/tracker-dark.png)!important}
+.l .se{background-image:url(img/styledit-light.png)!important}.d .se{background-image:url(img/styledit-dark.png)!important}
+.db.h1{left:14px;right:14px;top:14px;height:49px}
+.db.h1>*{position:absolute}
+.db.h1 .app{left:auto;right:auto;top:10px}
+.db.h1 .app.on{background:none}
+.db.h1 .app.on:before{left:42%;top:34px;width:24px;height:3px}
+
+/* the preview area and the bar: what is new */
+.area{z-index:var(--z,20);border:2px solid var(--accent);border-radius:var(--rp);background:var(--area);-webkit-backdrop-filter:blur(9px);backdrop-filter:blur(9px)}
+.area.noblur{-webkit-backdrop-filter:none;backdrop-filter:none}
+.bar{z-index:70;display:flex;gap:12px;padding:12px;border-radius:var(--rp);background:var(--glass);border:1px solid var(--baredge);-webkit-backdrop-filter:blur(9px);backdrop-filter:blur(9px)}
+.fx .bar{box-shadow:0 4px 14px rgba(0,0,0,.34)}
+.bar.noblur{-webkit-backdrop-filter:none;backdrop-filter:none;background:var(--panel)}
+.lay{width:96px;height:60px;display:grid;gap:4px}
+.lay i{background:var(--part);border:1px solid var(--partline)}
+.lay i.on{background:var(--accent);border-color:var(--accent)}
+.two{grid-template-columns:1fr 1fr}.four{grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr}
+.lay i{border-radius:var(--rs)}
+.lay i.tl{border-top-left-radius:var(--rc)}.lay i.tr{border-top-right-radius:var(--rc)}
+.lay i.bl{border-bottom-left-radius:var(--rc)}.lay i.br{border-bottom-right-radius:var(--rc)}
+/* Safe mode: Painter, no blur, no shadow, always square */
+.safe{--rp:0px!important;--rc:0px!important;--rs:0px!important}
+.safe .area{background:var(--plainarea);-webkit-backdrop-filter:none;backdrop-filter:none}
+.safe .bar{background:var(--panel);border:1px solid var(--partline);-webkit-backdrop-filter:none;backdrop-filter:none}
+.safe .win .body,.safe .db{border-color:var(--partline)}
+
+/* comparison strip */
+.trio{display:flex;gap:16px;width:1280px;padding:16px;background:#fff;color:#15181d}
+.trio>div{width:405px}
+.trio>div>b{display:block;font-size:14px}.trio>div>span{display:block;color:#4a5361;height:38px}
+.trio .cut{position:relative;width:405px;height:330px;overflow:hidden}
+.trio .cut .desk{position:absolute;left:-337px;top:0}
+
+/* area pictures */
+.maps{display:grid;grid-template-columns:repeat(4,290px);gap:24px;width:1280px;padding:24px;background:#fff}
+.map b{display:block;margin-bottom:6px}
+.map .scr{position:relative;width:290px;height:181px;background:#a4c3f3;border:4px solid #b4bcc8}
+.map .scr>*{position:absolute}
+.map .dk{background:#1d2a40}
+.map .q{background:rgba(255,255,255,.62);border:1px solid #0084ff}
+
+/* Settings: the real page as a picture, with the right column drawn again */
+.set{position:relative;width:1034px;height:646px;font-size:12px;line-height:16px}
+.set>img{position:absolute;left:0;top:0}
+.set .new{position:absolute;left:var(--x);top:var(--y);width:var(--w);height:calc(589px - var(--y));background:var(--panel)}
+.set.d{color:#e9edf8}.set.l{color:#1c1c1c}
+.bx{position:absolute;left:0;right:0;border:1px solid var(--boxline);border-radius:var(--rbox)}
+.bx>b{position:absolute;left:4px;top:-9px;padding:0 5px;background:var(--panel);font-size:12px}
+.cb{position:absolute;left:13px;padding-left:24px;white-space:nowrap}
+.cb:before{content:"";position:absolute;left:0;top:0;width:17px;height:17px;background:var(--accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 17 17'%3E%3Cpath d='M4.6 8.6l2.7 2.7 5-5.2' fill='none' stroke='white' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");border-radius:var(--rcb)}
+.set .large{position:absolute;left:500px;top:328px;width:52px;height:28px;padding:3px 0 0 9px;background:var(--panel)}
+.set .name{position:absolute;left:calc(var(--x) + 5px);top:137px;width:58px;height:19px;padding:1px 0 0 5px;background:var(--panel);font-weight:700}

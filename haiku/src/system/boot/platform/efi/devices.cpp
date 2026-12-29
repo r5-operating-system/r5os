@@ -264,12 +264,13 @@ platform_add_block_devices(struct stage2_args *args, NodeList *devicesList)
 
 status_t
 platform_get_boot_partitions(struct stage2_args *args, Node *bootDevice,
-		NodeList *partitions, NodeList *bootPartitions)
+	NodeList *partitions, NodeList *bootPartitions)
 {
 	NodeIterator iterator = partitions->GetIterator();
 	boot::Partition *partition = NULL;
 	while ((partition = (boot::Partition*)iterator.Next()) != NULL) {
 		if (device_contains_partition((EFIDevice*)bootDevice, partition)) {
+			partitions->Remove(partition);
 			bootPartitions->Insert(partition);
 		}
 	}
@@ -294,7 +295,7 @@ platform_register_boot_device(Node *device, disk_identifier* defaultDiskID)
 		// Tell the kernel we're booting from network and forward the network
 		// configuration
 		auto ethernetInterface = NetStack::Default()->GetEthernetInterface();
-		if (gBootParams.SetInt32(BOOT_METHOD, BOOT_METHOD_NET)
+		if (gBootParams.SetInt32(BOOT_METHOD, BOOT_METHOD_NET) != B_OK
 			|| gBootParams.AddInt64("client MAC",
 				ethernetInterface->MACAddress().ToUInt64()) != B_OK
 			|| gBootParams.AddInt32("client IP",
@@ -320,4 +321,6 @@ platform_register_boot_device(Node *device, disk_identifier* defaultDiskID)
 void
 platform_cleanup_devices()
 {
+	if (sBounceBuffer != NULL)
+		platform_free_heap_region(sBounceBuffer, sBounceBufferSize);
 }

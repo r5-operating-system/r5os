@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Mockup - Sound page</title>
+<style>
+body{margin:0;background:#7f9fd8;font:12px "Noto Sans",Arial,sans-serif;color:#222;padding:24px}
+.win{width:1030px;height:610px;position:relative;margin-top:22px;box-shadow:0 6px 24px rgba(0,0,0,.35)}
+.tab{position:absolute;top:-22px;left:0;background:#ffd84a;border:1px solid #b89a20;border-bottom:none;padding:3px 14px 3px 28px;font-weight:bold;height:16px}
+.frame{position:absolute;inset:0;background:#e9e9e9;border:1px solid #9a9a9a;display:flex}
+.side{width:200px;border-right:1px solid #c8c8c8;background:#f3f3f3;display:flex;flex-direction:column}
+.list{flex:1;padding:6px 0}.li{padding:4px 10px}.li.cat{font-weight:bold;margin-top:4px}.li.sub{padding-left:26px}.li.sel{background:#3d7dd8;color:#fff}
+.sep{border-top:1px solid #ccc;margin:6px 8px}.search{margin:8px;border:1px solid #aaa;background:#fff;padding:4px 6px;color:#999}
+.main{flex:1;display:flex;flex-direction:column}
+.head{display:flex;align-items:center;padding:14px 18px 8px;border:1px solid #c8c8c8;background:#fff;margin:10px 12px 0}
+.head .t{font-size:18px;font-weight:bold}.head .s{color:#666;margin-top:2px}.head .c{color:#888;font-size:11px}
+.icon{margin-left:auto;width:44px;height:44px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#9fd3ff,#2f73c9);border:1px solid #1d4f8f;position:relative}
+.icon:after{content:"";position:absolute;right:-6px;bottom:-6px;width:20px;height:20px;border-radius:4px;background:linear-gradient(135deg,#bbb,#777);border:1px solid #444}
+.content{flex:1;display:flex;gap:14px;padding:12px 12px 6px;min-height:0}
+.box{border:1px solid #b5b5b5;border-radius:3px;padding:18px 12px 10px;position:relative;flex:1}
+.box .bt{position:absolute;top:-8px;left:10px;background:#e9e9e9;padding:0 4px;font-weight:bold}
+.row{margin:8px 0;display:flex;align-items:center;gap:8px}
+.menu{border:1px solid #999;background:#f7f7f7;padding:2px 22px 2px 6px;min-width:150px}
+.lst{background:#fff;border:1px solid #aaa;height:110px;margin:4px 0}
+.lst div{padding:3px 8px}.lst .sel{background:#3d7dd8;color:#fff}
+.btn{border:1px solid #999;background:linear-gradient(#fafafa,#e3e3e3);padding:3px 10px;border-radius:3px;display:inline-block}
+.btn.dis{color:#aaa;border-color:#c4c4c4}
+.cb{display:flex;align-items:center;gap:6px;margin:10px 0}.cb i{width:12px;height:12px;border:1px solid #777;background:#fff;display:inline-block}
+.cb i.on{background:#3d7dd8;border-color:#245aa3}
+.ex{display:grid;grid-template-columns:90px 1fr;gap:6px 10px;margin-top:12px}.ex span:nth-child(odd){color:#666}
+.radio{display:flex;gap:14px}.radio span:before{content:"\25CB ";}.radio span.on:before{content:"\25C9 ";color:#3d7dd8}
+.bottom{display:flex;gap:8px;padding:8px 12px 12px}.bottom .sp{flex:1}
+.note{max-width:1030px;margin-top:14px;color:#fff}
+</style></head><style>
+.seg{display:inline-flex;border:1px solid #9a9a9a;border-radius:6px;overflow:hidden;margin:10px 12px 0}
+.seg span{padding:4px 16px;background:#f7f7f7;border-right:1px solid #bbb}.seg span:last-child{border-right:none}
+.seg span.on{background:#3d7dd8;color:#fff}
+.big{font-size:44px;font-weight:300;letter-spacing:1px}.sub2{color:#555;margin-top:2px}
+.sw{display:inline-block;width:30px;height:16px;border-radius:9px;background:#3d7dd8;position:relative;vertical-align:middle;margin-right:8px}
+.sw:after{content:"";position:absolute;right:2px;top:2px;width:12px;height:12px;border-radius:50%;background:#fff}
+.dis{color:#999}.fld{border:1px solid #c4c4c4;background:#f3f3f3;padding:3px 8px;color:#999}
+.panel{background:#e9e9e9;border:1px solid #9a9a9a;width:500px;padding:10px 12px;margin-top:14px;display:inline-block;vertical-align:top;margin-right:12px}
+.panel h4{margin:0 0 8px;font-size:12px}
+.tz div{padding:3px 8px}.tz .sel{background:#3d7dd8;color:#fff}
+.lockn{color:#777;font-size:11px;margin-top:6px}
+</style><style>
+.sl{display:flex;align-items:center;gap:8px;margin:7px 0}.sl .n{width:150px}.sl .lo,.sl .hi{color:#666;font-size:11px;width:44px}.sl .hi{text-align:left}.sl .lo{text-align:right}
+.tr{flex:1;height:4px;background:#c8c8c8;border-radius:2px;position:relative}.tr i{position:absolute;top:-6px;width:14px;height:14px;border-radius:50%;background:#3d7dd8;border:1px solid #2a5fb0}
+.mouse{width:120px;height:180px;border:2px solid #777;border-radius:60px 60px 56px 56px;position:relative;background:linear-gradient(#fafafa,#e4e4e4);margin:6px auto}
+.mouse .l,.mouse .r{position:absolute;top:0;width:58px;height:70px;border-bottom:1px solid #999}
+.mouse .l{left:0;border-right:1px solid #999;border-radius:58px 0 0 0;background:#cfe0f7}.mouse .r{right:0;border-radius:0 58px 0 0}
+.mouse .w{position:absolute;left:52px;top:18px;width:14px;height:28px;border-radius:7px;background:#888}
+.cap{font-size:11px;color:#444;text-align:center}
+.test{border:1px dashed #888;height:46px;display:flex;align-items:center;justify-content:center;color:#666;margin-top:4px}
+.more{color:#245fb5;margin-top:8px}.pad{width:200px;height:120px;border:2px solid #777;border-radius:10px;margin:6px auto;background:#f2f2f2;position:relative}
+.pad .b{position:absolute;bottom:0;left:0;right:0;height:26px;border-top:1px dashed #999;display:flex}.pad .b span{flex:1;border-right:1px dashed #999}
+.pad .e{position:absolute;top:0;right:0;bottom:26px;width:22px;border-left:1px dashed #999;background:#e3ecf9}
+</style><style>
+.seg{display:inline-flex;border:1px solid #9a9a9a;border-radius:6px;overflow:hidden;margin:8px 0 0}
+.seg span{padding:4px 16px;background:#f7f7f7;border-right:1px solid #bbb}.seg span:last-child{border-right:none}.seg span.on{background:#3d7dd8;color:#fff}
+.meter{display:inline-block;width:360px;height:10px;border:1px solid #999;background:linear-gradient(90deg,#3c3 0 40%,#eee 40%)}
+.tbl{border:1px solid #aaa;background:#fff;width:100%;font-size:12px}.tbl div{display:flex;padding:3px 8px}.tbl div span{flex:1}.tbl .s{background:#3d7dd8;color:#fff}.tbl .h{font-weight:bold;background:#eee}
+</style><body><div class="win" style="margin-bottom:24px"><div class="tab">Settings</div><div class="frame"><div class="side"><div class="list">
+  <div class="li">Home</div><div class="li cat">Personalization</div><div class="li cat">System</div>
+  <div class="li sub">…</div><div class="li sub">Power</div><div class="li sub sel">Sound</div><div class="li sub">Virtual memory</div>
+  <div class="li cat">Devices</div><div class="li cat">Network</div><div class="li cat">Accounts</div><div class="sep"></div><div class="li">About R5</div>
+ </div><div class="search">Search</div></div>
+ <div class="main">
+  <div class="head"><div><div class="c">System</div><div class="t">Sound</div><div class="s">Choose where sound plays and the system sounds</div></div><div class="icon"></div></div>
+  <div style="text-align:center"><span class="seg"><span class="on">Output</span><span class="">Input</span><span class="">Mixer</span><span class="">System sounds</span></span></div>
+  <div class="content" style="flex-direction:column;gap:10px"><div class="box" style="flex:none"><span class="bt">Output</span>
+ <div class="row">Play sound on: <span class="menu" style="min-width:300px">Speakers (built-in) &#9662;</span> <span class="btn">&#9654; Test</span></div>
+ <div class="sl"><span class="n">Volume</span><span class="lo">&#128264;</span><span class="tr"><i style="left:70%"></i></span><span class="hi">&#128266;</span></div>
+ <div class="cb"><i></i>Mute</div>
+ <div class="row">Virtual surround for headphones: <span class="menu">Off &#9662;</span></div>
+ <div class="cb"><i class="on"></i>Show volume control in the Deskbar</div></div>
+<div class="row" style="justify-content:flex-end"><span class="btn">Media…</span></div></div>
+  <div class="bottom"><span class="btn">&#128274;</span><span class="sp"></span><span class="btn">Revert</span><span class="btn">Defaults</span></div>
+ </div></div></div><div class="win" style="margin-bottom:24px"><div class="tab">Settings</div><div class="frame"><div class="side"><div class="list">
+  <div class="li">Home</div><div class="li cat">Personalization</div><div class="li cat">System</div>
+  <div class="li sub">…</div><div class="li sub">Power</div><div class="li sub sel">Sound</div><div class="li sub">Virtual memory</div>
+  <div class="li cat">Devices</div><div class="li cat">Network</div><div class="li cat">Accounts</div><div class="sep"></div><div class="li">About R5</div>
+ </div><div class="search">Search</div></div>
+ <div class="main">
+  <div class="head"><div><div class="c">System</div><div class="t">Sound</div><div class="s">Choose where sound plays and the system sounds</div></div><div class="icon"></div></div>
+  <div style="text-align:center"><span class="seg"><span class="">Output</span><span class="on">Input</span><span class="">Mixer</span><span class="">System sounds</span></span></div>
+  <div class="content" style="flex-direction:column;gap:10px"><div class="box" style="flex:none"><span class="bt">Input</span>
+ <div class="row">Record sound from: <span class="menu" style="min-width:300px">Microphone (built-in) &#9662;</span></div>
+ <div class="sl"><span class="n">Input level</span><span class="lo">Low</span><span class="tr"><i style="left:60%"></i></span><span class="hi">High</span></div>
+ <div class="row">Speak to test: <span class="meter"></span> <span style="font-size:11px;color:#555">(new)</span></div></div></div>
+  <div class="bottom"><span class="btn">&#128274;</span><span class="sp"></span><span class="btn">Revert</span><span class="btn">Defaults</span></div>
+ </div></div></div><div class="win" style="margin-bottom:24px"><div class="tab">Settings</div><div class="frame"><div class="side"><div class="list">
+  <div class="li">Home</div><div class="li cat">Personalization</div><div class="li cat">System</div>
+  <div class="li sub">…</div><div class="li sub">Power</div><div class="li sub sel">Sound</div><div class="li sub">Virtual memory</div>
+  <div class="li cat">Devices</div><div class="li cat">Network</div><div class="li cat">Accounts</div><div class="sep"></div><div class="li">About R5</div>
+ </div><div class="search">Search</div></div>
+ <div class="main">
+  <div class="head"><div><div class="c">System</div><div class="t">Sound</div><div class="s">Choose where sound plays and the system sounds</div></div><div class="icon"></div></div>
+  <div style="text-align:center"><span class="seg"><span class="">Output</span><span class="">Input</span><span class="on">Mixer</span><span class="">System sounds</span></span></div>
+  <div class="content" style="flex-direction:column;gap:10px"><div class="box" style="flex:none"><span class="bt">Volume per app</span><div class="sl"><span class="n">Master</span><span class="lo">&#128264;</span><span class="tr"><i style="left:80%"></i></span><span class="hi">&#128266;</span> <span class="cb" style="margin-left:8px"><i></i>Mute</span></div><div class="sl"><span class="n">MediaPlayer</span><span class="lo">&#128264;</span><span class="tr"><i style="left:65%"></i></span><span class="hi">&#128266;</span> <span class="cb" style="margin-left:8px"><i></i>Mute</span></div><div class="sl"><span class="n">Aomi</span><span class="lo">&#128264;</span><span class="tr"><i style="left:50%"></i></span><span class="hi">&#128266;</span> <span class="cb" style="margin-left:8px"><i></i>Mute</span></div><div class="sl"><span class="n">System sounds</span><span class="lo">&#128264;</span><span class="tr"><i style="left:40%"></i></span><span class="hi">&#128266;</span> <span class="cb" style="margin-left:8px"><i></i>Mute</span></div><div style="font-size:11px;color:#555">Programs show up here while they play sound.</div></div></div>
+  <div class="bottom"><span class="btn">&#128274;</span><span class="sp"></span><span class="btn">Revert</span><span class="btn">Defaults</span></div>
+ </div></div></div><div class="win" style="margin-bottom:24px"><div class="tab">Settings</div><div class="frame"><div class="side"><div class="list">
+  <div class="li">Home</div><div class="li cat">Personalization</div><div class="li cat">System</div>
+  <div class="li sub">…</div><div class="li sub">Power</div><div class="li sub sel">Sound</div><div class="li sub">Virtual memory</div>
+  <div class="li cat">Devices</div><div class="li cat">Network</div><div class="li cat">Accounts</div><div class="sep"></div><div class="li">About R5</div>
+ </div><div class="search">Search</div></div>
+ <div class="main">
+  <div class="head"><div><div class="c">System</div><div class="t">Sound</div><div class="s">Choose where sound plays and the system sounds</div></div><div class="icon"></div></div>
+  <div style="text-align:center"><span class="seg"><span class="">Output</span><span class="">Input</span><span class="">Mixer</span><span class="on">System sounds</span></span></div>
+  <div class="content" style="flex-direction:column;gap:10px"><div class="tbl"><div class="h"><span>Event</span><span>Sound</span></div><div class="s"><span>Beep</span><span>Beep.wav</span></div><div class=""><span>Startup</span><span>&lt;none&gt;</span></div><div class=""><span>New E-mail</span><span>&lt;none&gt;</span></div><div class=""><span>Battery low</span><span>&lt;none&gt;</span></div><div class=""><span>Battery critical</span><span>&lt;none&gt;</span></div><div class=""><span>Battery charged</span><span>&lt;none&gt;</span></div><div class=""><span>Notification progress</span><span>&lt;none&gt;</span></div></div>
+<div class="row">Sound for Beep: <span class="menu" style="min-width:240px">Beep.wav &#9662;</span> <span class="btn">&#9654; Play</span> <span class="btn">Other…</span></div></div>
+  <div class="bottom"><span class="btn">&#128274;</span><span class="sp"></span><span class="btn">Revert</span><span class="btn">Defaults</span></div>
+ </div></div></div><div class="note">Mockup, not the real look. One page "Sound" under System, three tabs. Applied at once. "Media…" opens the Media program, which moves to Applications and keeps everything for audio pros: channel and USB layout, latency, video, MIDI, the mixer and each sound card's controls, restart media services. The Mixer tab shows the master volume and one slider per program that plays sound; the technical mixer setup (mapping, resampling, format options) stays in Media. Only the input meter is new. Sounds becomes a launcher to the System sounds tab.</div></body></html>

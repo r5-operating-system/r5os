@@ -16,26 +16,25 @@
 #include <Window.h>
 
 #include "DiskList.h"
+#include "SystemChecks.h"
 
 
 class BButton;
 class BMessageRunner;
 class BCardLayout;
 class BCheckBox;
-class BMenuField;
-class BOutlineListView;
 class BStatusBar;
 class BStringView;
 class BTextView;
 class BView;
+class AccountPage;
 class InstallHeader;
 class InstallLink;
+class InstallText;
 class InstallPulse;
 class InstallStepLine;
-class InstallText;
-class TimeZoneListItem;
+class LocationPage;
 class WorkerThread;
-struct install_system_names;
 
 // The application asks the window to build itself again in a new language
 // (step 2: a language from the pill).
@@ -48,9 +47,6 @@ namespace BAppearanceKit {
 	class BAccentButton;
 	class BChoiceCard;
 	class BNote;
-	class BPasswordControl;
-	class BPasswordStrengthBar;
-	class BTextField;
 }
 
 
@@ -62,13 +58,16 @@ public:
 	virtual	void				MessageReceived(BMessage* message);
 	virtual	bool				QuitRequested();
 
+			// The computer is restarting or shutting down.
+	static	bool				ShuttingDown();
+
 private:
 			enum screen {
 				kScreenHow = 0,
 				kScreenDisk,
 				kScreenPartition,
-				kScreenAccount,
 				kScreenLocation,
+				kScreenAccount,
 				kScreenOverview,
 				kScreenInstalling,
 				kScreenFailed,
@@ -80,8 +79,6 @@ private:
 			BView*				_BuildHow();
 			BView*				_BuildDisk();
 			BView*				_BuildPartition();
-			BView*				_BuildAccount();
-			BView*				_BuildLocation();
 			BView*				_BuildOverview();
 			BView*				_BuildInstalling();
 			BView*				_BuildFailed();
@@ -96,31 +93,13 @@ private:
 			void				_ScanDisks();
 			void				_DisksChanged();
 			void				_CheckSystems();
-			void				_SystemsChecked(const BMessage* message);
-			void				_StopSystemChecks();
-			void				_ApplySystemNames();
 			void				_UpdateNextToCard();
-	static	status_t			_CheckSystemsThread(void* data);
 			void				_FillDiskCards();
 			void				_FillPartitionCards();
 			InstallDisk*		_ChosenDisk() const;
 			InstallPartition*	_ChosenPartition() const;
 			void				_UpdateNextButton();
 			void				_ClearBackupTick();
-
-			void				_NameChanged();
-			void				_UsernameChanged();
-			void				_UpdateUsernameHint();
-			void				_PasswordChanged();
-			bool				_AccountIsValid() const;
-
-			// Location: the time zone and the keyboard (issue #5222).
-			void				_FillZoneList();
-			void				_ZoneChosen();
-			void				_SetZoneLabel(TimeZoneListItem* item);
-			void				_FillKeymapMenu();
-			void				_KeymapChosen(BMessage* message);
-			BString				_LocationLine() const;
 
 			void				_FillOverview();
 			BString				_SettingsLine() const;
@@ -142,12 +121,15 @@ private:
 									int32 parts);
 			void				_LaunchDriveSetup();
 			void				_SetDriveSetupRunning(bool running);
-			void				_SaveLog();
+			void				_CloseEraseAlert();
+			void				_SaveLog(const char* folder);
+			void				_ChooseLogFolder();
 			void				_Restart();
 
 			// Step 2: full screen and Deskbar's installer pill.
 			void				_SaveState(BMessage& state) const;
 			void				_RestoreState(const BMessage& state);
+			void				_KeymapChanged();
 			void				_Rebuild();
 			void				_TellDeskbar();
 			void				_AskToTryR5();
@@ -167,32 +149,13 @@ private:
 
 			// Disk and partition
 			BView*				fDiskGrid;
-			BStringView*		fDiskNote;
+			InstallText*		fDiskNote;
 			BStringView*		fPartitionDisk;
 			BView*				fPartitionGrid;
 			BButton*			fDriveSetupButton;
 
-			// Account
-			BAppearanceKit::BTextField* fNameField;
-			BAppearanceKit::BTextField* fUsernameField;
-			BAppearanceKit::BPasswordControl* fPasswordField;
-			BAppearanceKit::BPasswordControl* fConfirmField;
-			BAppearanceKit::BPasswordStrengthBar* fStrength;
-			InstallText*		fStrengthHint;
-			InstallText*		fUsernameHint;
-			bool				fUsernameEdited;
-
-			// Location (issue #5222): the zone list as in Time with a search
-			// field, the chosen zone's name under it, automatic time and the
-			// keyboard. The zone is only written to the new disk; the
-			// keyboard is used at once, as the pill's.
-			BAppearanceKit::BTextField* fZoneSearch;
-			BOutlineListView*	fZoneList;
-			BStringView*		fZoneLine;
-			BCheckBox*			fAutoTime;
-			BMenuField*			fKeymapField;
-			BString				fZoneID;
-			BString				fZoneLabel;
+			AccountPage*		fAccountPage;
+			LocationPage*		fLocationPage;
 
 			// Overview
 			// "Check and install": How, Disk, Account, Location, Keyboard
@@ -235,16 +198,15 @@ private:
 			// R5_INSTALL_PARTITION, and only free space on a disk with
 			// Windows can be chosen (owner, 14 Dec 2026).
 			bool				fNextToWindows;
-			// SystemCheck runs on a thread of its own, as it mounts
-			// read-only; its answer is kept per disk layout.
-			BObjectList<install_system_names, true> fSystemNames;
-			thread_id			fCheckThread;
-			int32				fStopChecks;
+			SystemChecks		fSystemChecks;
 
 			WorkerThread*		fWorker;
 			sem_id				fCancelSemaphore;
 			bool				fInstalling;
 			bool				fDriveSetupRunning;
+			bool				fChoseOther;
+				// the person clicked another card than "Install next to
+				// Windows": it is not chosen for them any more
 			bool				fDone;
 			// Something on a disk was written (a stopped or failed
 			// installation that had begun, or a finished one).

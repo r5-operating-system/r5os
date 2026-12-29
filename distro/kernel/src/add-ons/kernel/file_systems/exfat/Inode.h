@@ -41,7 +41,11 @@ public:
 							{ return fFileInfoEntry.file_info.StartCluster(); }
 			bool		IsContiguous() const
 							{ return fFileInfoEntry.file_info.IsContiguous(); }
-			cluster_t	NextCluster(cluster_t cluster) const;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status_t	NextCluster(cluster_t cluster, cluster_t& _next) const;
+			// SPDX-SnippetEnd
 
 			rw_lock*	Lock() { return &fLock; }
 			// SPDX-SnippetBegin
@@ -98,6 +102,11 @@ public:
 			bool		RecallChain(uint64 index, cluster_t& cluster,
 							uint64& from);
 			void		RememberChain(uint64 index, cluster_t cluster);
+			status_t	CheckChain();
+			// Its length on the disk is damaged. It can be read, as far as
+			// there is something, but not changed or removed: the clusters
+			// it seems to have can be of other files.
+			bool		IsDamaged() const { return fDamaged; }
 			bool		IsDeleted() const { return fDeleted; }
 			void		SetDeleted() { fDeleted = true; }
 			void		SetParent(ino_t parent) { fParent = parent; }
@@ -107,10 +116,16 @@ public:
 							{ fLastCluster = cluster; fLastIndex = index; }
 			bool		IsDataDirty() const { return fDataDirty; }
 			void		SetDataDirty(bool dirty) { fDataDirty = dirty; }
+			// The modification time was set after the last write.
+			bool		IsTimeKept() const { return fTimeKept; }
+			void		SetTimeKept(bool kept) { fTimeKept = kept; }
 			bool		NeedsCommit() const
 							{ return IsFile() && !IsDeleted()
 								&& (fDataDirty
 									|| (uint64)ValidSize() != fCommittedValid); }
+			// How often a program changed the data or the size. WriteLock().
+			uint32		Changes() const { return fChanges; }
+			void		SetChanged() { fChanges++; }
 			void		ApplyCacheSize(off_t invalidateFrom = -1);
 			void		AdoptStream(uint32 first, uint64 dataLength,
 							uint64 validLength, uint8 flags, uint16 attributes,
@@ -200,8 +215,11 @@ private:
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 			// SPDX-License-Identifier: MIT
+			bool		fDamaged;
 			bool		fDeleted;
 			bool		fDataDirty;
+			bool		fTimeKept;
+			uint32		fChanges;
 			mutex		fWriterLock;
 			int32		fWriter;
 			int32		fWriteDepth;
@@ -223,6 +241,7 @@ private:
 			mutable mutex		fLookupCacheLock;
 			LookupCacheEntry*	fLookupCache;
 			uint32				fLookupCacheNext;
+			int32				fChainState;
 			// SPDX-SnippetEnd
 
 			SplayTreeLink<Inode> fInoTreeLink;

@@ -22,9 +22,11 @@ trap 'rm -rf "$WORK"' EXIT
 cp -r "$STUBS/." "$WORK/"
 cp "$SRC/DirectoryIterator.cpp" "$SRC/DirectoryIterator.h" \
 	"$SRC/CachedBlock.h" "$SRC/exfat.h" "$SRC/exfat_transfer.cpp" "$WORK/"
+"$CXX" -std=c++17 -Wall -Werror -DEXFAT_HOST_TEST -I"$SRC" \
+	-c -o "$WORK/update.o" "$SRC/exfat_update.cpp"
 "$CXX" -std=c++17 -Wall -Werror -I"$WORK" -o "$WORK/driver_test" \
 	"$WORK/driver_test.cpp" "$WORK/DirectoryIterator.cpp" \
-	"$WORK/exfat_transfer.cpp"
+	"$WORK/exfat_transfer.cpp" "$WORK/update.o"
 "$WORK/driver_test"
 "$CXX" -std=c++17 -Wall -Werror -DEXFAT_HOST_TEST -I"$SRC" \
 	-o "$WORK/bounds_test" "$STUBS/bounds_test.cpp" "$SRC/exfat_update.cpp"
@@ -64,11 +66,33 @@ run exfat-c32k 32M -c 32K
 run exfat-c128k 128M -c 128K
 run exfat-s4k 64M -s 4K -c 4K
 
+echo "== driver"
+# The whole driver, below a small VFS with a file cache, on a disk in memory
+# that can fail (scripts/exfat-host/vfs).
+mkdir "$WORK/driver" "$WORK/images"
+cp "$SRC"/*.cpp "$SRC"/*.h "$WORK/driver/"
+rm "$WORK/driver/exfat_host.cpp"
+cp -r "$STUBS/vfs/." "$WORK/driver/"
+"$CXX" -std=c++17 -g -O1 -fsanitize=address,undefined -D_KERNEL_MODE \
+	-I"$WORK/driver" -I"$HERE/distro/kernel/headers/private/kernel" \
+	-o "$WORK/vfs_test" "$WORK"/driver/*.cpp
+truncate -s 32M "$WORK/empty.img"
+"$MK" -q -c 4K "$WORK/empty.img"
+"$WORK/vfs_test" "$WORK/empty.img" "$WORK/images"
+for image in "$WORK"/images/*.img; do
+	"$CK" -n "$image"
+done
+
 echo "== power cut"
 truncate -s 32M /tmp/exfat-cut.img
 "$MK" -q -c 8K /tmp/exfat-cut.img
 /tmp/exfat_host /tmp/exfat-cut.img cut
 "$CK" -n /tmp/exfat-cut.img
+
+echo "== power cut during a move"
+truncate -s 32M /tmp/exfat-move.img
+"$MK" -q -c 4K /tmp/exfat-move.img
+/tmp/exfat_host /tmp/exfat-move.img move
 
 if [[ "${EXFAT_LARGE:-0}" == "1" ]]; then
 	echo "== past 4 GiB"

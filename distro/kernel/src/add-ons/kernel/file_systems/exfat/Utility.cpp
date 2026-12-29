@@ -11,6 +11,11 @@
 
 
 #include "Utility.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "exfat_update.h"
+// SPDX-SnippetEnd
 
 
 status_t
@@ -22,8 +27,19 @@ get_volume_name(struct exfat_entry* entry, char* name, size_t length)
 	if (entry->type == EXFAT_ENTRY_TYPE_NOT_IN_USE)
 		strlcpy(name, "", length);
 	else if (entry->type == EXFAT_ENTRY_TYPE_LABEL) {
-		ssize_t utf8Length = utf16le_to_utf8(entry->volume_label.name,
-			entry->volume_label.length, name, length);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (entry->volume_label.length > B_COUNT_OF(entry->volume_label.name))
+			return B_BAD_DATA;
+		// The entry can be in a block of the block cache that is only read. A
+		// change there would go to the disk with the next change of the block.
+		uint16 label[B_COUNT_OF(entry->volume_label.name)];
+		memcpy(label, entry->volume_label.name, sizeof(label));
+		exfat_repair_name(label, entry->volume_label.length);
+		ssize_t utf8Length = utf16le_to_utf8(label, entry->volume_label.length,
+			name, length);
+		// SPDX-SnippetEnd
 		if (utf8Length < 0)
 			return (status_t)utf8Length;
 	} else

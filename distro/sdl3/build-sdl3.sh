@@ -11,7 +11,7 @@ HAIKU=/home/nickr/r5os/haiku
 MESAROOT=/home/nickr/r5os/mesa-build
 SRCROOT=/home/nickr/r5os/sdl-build
 VER=3.4.22
-REV=1
+REV=2
 LIBVER=0.4.22
 TARBALL="$SRCROOT/SDL3-${VER}.tar.gz"
 URL="https://github.com/libsdl-org/SDL/releases/download/release-${VER}/SDL3-${VER}.tar.gz"
@@ -57,8 +57,12 @@ cp -a "$PRISTINE" "$WORK"
 
 patch -p1 --forward --batch -d "$WORK" < "$ROOT/distro/sdl3/patches/haiku-bmodes-free.patch"
 patch -p1 --forward --batch -d "$WORK" < "$ROOT/distro/sdl3/patches/r5-view-surface-vulkan.patch"
+# SDL_DisableScreenSaver() holds the screen on (docs/design/KEEP-SCREEN-ON.md)
+patch -p1 --forward --batch -d "$WORK" < "$ROOT/distro/sdl3/patches/r5-screensaver.patch"
 cp -a "$ROOT/distro/sdl3/src/video/haiku/SDL_bvulkan.h" "$WORK/src/video/haiku/SDL_bvulkan.h"
 cp -a "$ROOT/distro/sdl3/src/video/haiku/SDL_bvulkan.cc" "$WORK/src/video/haiku/SDL_bvulkan.cc"
+cp -a "$ROOT/distro/sdl3/src/video/haiku/SDL_bscreensaver.h" "$WORK/src/video/haiku/SDL_bscreensaver.h"
+cp -a "$ROOT/distro/sdl3/src/video/haiku/SDL_bscreensaver.cc" "$WORK/src/video/haiku/SDL_bscreensaver.cc"
 
 cp -a "$ROOT/distro/vulkan/include/vulkan/vulkan_r5.h" "$HDR_PREFIX/vulkan/vulkan_r5.h"
 

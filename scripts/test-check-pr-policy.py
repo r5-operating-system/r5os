@@ -2,8 +2,9 @@
 # SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
 # SPDX-License-Identifier: MIT
 """Tests for the spdx-snippet, snippet-placement, haiku-style, indent-tabs,
-ported-from-pair, subject-length and tested-section checks of
-scripts/check-pr-policy.py.
+product-name, layer-inside, ported-from-pair, subject-length and
+tested-section checks of
+scripts/check-pr-policy.py, and of the review rules (docs/REVIEW-RULES.md).
 
 Run: python3 scripts/test-check-pr-policy.py
 
@@ -16,7 +17,9 @@ change on top. Only the findings of the check under test are looked at
 import importlib.util
 import os
 import subprocess
+import sys
 import tempfile
+import time
 import unittest
 
 
@@ -137,6 +140,64 @@ class SnippetCheck(unittest.TestCase):
 	def test_upstream_merge_still_fails_an_r5_line(self):
 		self.upstream_update(["int r5_outside = 7;"])
 		self.assertEqual(len(self.snippet_failures({"upstream-merge"})), 1)
+
+	def two_line_update(self, line):
+		# The copy has little in common with Haiku's file, so only the lines
+		# themselves can show that they are Haiku's.
+		own = [f"int r5_only_{n} = {n};" for n in range(1, 81)]
+		write(self.root, DISTRO_PATH, HEADER + BEGIN + own + END + BODY[:3])
+		commit(self.root, "a copy that is mostly R5's")
+		write(self.root, HAIKU_PATH, HEADER + BODY + ["int haiku_new = 1;"])
+		write(self.root, DISTRO_PATH,
+			HEADER + BEGIN + own + END + BODY[:3] + [line])
+		commit(self.root, "Haiku update")
+
+	def test_upstream_merge_passes_a_line_it_adds_to_haiku(self):
+		self.two_line_update("int haiku_new = 1;")
+		self.assertEqual(self.snippet_failures({"upstream-merge"}), [])
+
+	def test_a_line_it_adds_to_haiku_fails_without_the_label(self):
+		self.two_line_update("int haiku_new = 1;")
+		self.assertEqual(len(self.snippet_failures()), 1)
+
+	def test_upstream_merge_fails_a_line_not_added_to_haiku(self):
+		self.two_line_update("int haiku_new = 2;")
+		self.assertEqual(len(self.snippet_failures({"upstream-merge"})), 1)
+
+	def subject_failures(self, labels=()):
+		old = os.getcwd()
+		os.chdir(self.root)
+		try:
+			report = policy.check("base", "HEAD", set(labels))
+		finally:
+			os.chdir(old)
+		return [finding for finding in report.findings
+			if finding.check == "subject-length" and finding.level == "FAIL"]
+
+	def haiku_commit_merged(self):
+		# Haiku's history has its files at the top and no distro/.
+		git(self.root, "branch", "-M", "trunk")
+		git(self.root, "branch", "base")
+		git(self.root, "checkout", "-q", "--orphan", "upstream")
+		git(self.root, "rm", "-rfq", ".")
+		write(self.root, "src/File.cpp", BODY)
+		commit(self.root, "kernel: " + "a long subject " * 6)
+		git(self.root, "checkout", "-q", "trunk")
+		git(self.root, "-c", "user.name=test", "-c",
+			"user.email=test@example.com", "merge", "-q", "-s", "ours",
+			"--allow-unrelated-histories", "-m", "Merge Haiku", "upstream")
+
+	def test_upstream_merge_passes_a_long_subject_of_haiku(self):
+		self.haiku_commit_merged()
+		self.assertEqual(self.subject_failures({"upstream-merge"}), [])
+		self.assertEqual(len(self.subject_failures()), 1)
+
+	def test_upstream_merge_fails_a_long_subject_of_r5(self):
+		git(self.root, "branch", "base")
+		write(self.root, "distro/new.txt", ["text"])
+		commit(self.root, "Kernel - " + "a long subject " * 6)
+		self.assertEqual(len(self.subject_failures({"upstream-merge"})), 1)
+
 
 R5_FILE = "distro/demo/src/apps/demo/Demo.cpp"
 R5_HEADER = [
@@ -495,6 +556,92 @@ class StyleChecks(RepoTest):
 		self.assertFalse(policy.space_indented("   "))
 
 
+class ProductName(RepoTest):
+	"""Text a person sees says R5, not Haiku or BeOS."""
+
+	def names(self, lines, path="distro/demo/Demo.cpp", allowed=(), added=None):
+		text = "\n".join(lines) + "\n"
+		if added is None:
+			added = set(range(1, len(lines) + 1))
+		return [number for number, _ in policy.product_name_findings(path, text,
+			added, list(allowed))]
+
+	def test_visible_text_fails(self):
+		self.assertEqual(self.names([
+			'\tlabel->SetText(B_TRANSLATE("Welcome to Haiku"));',
+			'\talert = new BAlert("", "Made for BeOS.", "OK");',
+			'\tprintf("Haiku\'s disks\\n");',
+		]), [1, 2, 3])
+
+	def test_second_line_of_a_string_fails(self):
+		self.assertEqual(self.names(['\tSetText("Restart the computer. "',
+			'\t\t"Haiku starts again.");']), [2])
+
+	def test_rdef_fails(self):
+		self.assertEqual(self.names(['\tshort_info = "Haiku Mail",'],
+			"distro/demo/Demo.rdef"), [1])
+
+	def test_code_and_other_names_pass(self):
+		self.assertEqual(self.names([
+			"// Haiku does this with \"Haiku\" too.",
+			'/* "Haiku" */',
+			'#include "Haiku.h"',
+			'const char* kSignature = "application/x-vnd.Haiku-Mail";',
+			'SetText("HaikuDepot and HaikuPorts");',
+			'const char* kSite = "https://www.haiku-os.org/";',
+			'\tdprintf("Haiku revision: %s\\n",',
+			'\t\tname, "Haiku");',
+			'\tif (strcmp(name, "Haiku") == 0)',
+			'\t\treturn;',
+		]), [])
+
+	def test_copyright_passes_but_not_the_name_before_it(self):
+		self.assertEqual(self.names([
+			'\tlong_info = "Mail, \u00a92005-2026 Haiku, Inc."',
+			'\tlong_info = "Mail. Copyright 2009 Haiku"',
+			'\tlong_info = "Haiku Mail, \u00a92005-2026 Haiku, Inc."',
+		], "distro/demo/Demo.rdef"), [3])
+
+	def test_old_lines_pass(self):
+		self.assertEqual(self.names(['SetText("Haiku");', 'SetText("Haiku");'],
+			added={2}), [2])
+
+	def test_translation_only_when_the_english_does_not(self):
+		self.assertEqual(self.names([
+			'msgid "Quit R5"', 'msgstr "Haiku beenden"', "",
+			'msgid "Classic (Haiku)"', 'msgstr "Klassisch (Haiku)"', "",
+			'msgid ""', '"Restart "', '"R5"', 'msgstr ""', '"Haiku "',
+			'"neu starten"',
+		], "distro/catalogs/demo/de.po"), [2, 11])
+
+	def test_allow_list(self):
+		allowed = [("distro/demo/*", "from Haiku's Pairs")]
+		line = 'SetText("Part of R5, from Haiku\'s Pairs.");'
+		self.assertEqual(self.names([line], allowed=allowed), [])
+		self.assertEqual(self.names([line], "distro/other/Demo.cpp", allowed),
+			[1])
+		self.assertEqual(self.names(['SetText("Haiku, from Haiku\'s Pairs");'],
+			allowed=allowed), [1])
+		with self.assertRaises(ValueError):
+			policy.product_allow_list("distro/demo/*\tHaiku\n")
+
+	def test_the_tree_s_allow_list_reads(self):
+		with open(os.path.join(HERE, "check-product-name-allow.tsv"),
+				encoding="utf-8") as file:
+			self.assertTrue(policy.product_allow_list(file.read()))
+
+	def test_whole_check(self):
+		write(self.root, "distro/demo/New.cpp", ['SetText("Haiku");'])
+		write(self.root, "docs/New.cpp", ['SetText("Haiku");'])
+		write(self.root, "distro/demo/tests/New.cpp", ['SetText("Haiku");'])
+		commit(self.root, "add")
+		found = self.findings("product-name")
+		self.assertEqual([(f.path, f.line, f.level) for f in found],
+			[("distro/demo/New.cpp", 1, "FAIL")])
+		self.assertEqual(self.findings("product-name",
+			{policy.LABEL_THIRD_PARTY}), [])
+
+
 class CommitChecks(RepoTest):
 	def commit_message(self, message):
 		write(self.root, f"distro/demo/notes-{abs(hash(message))}.txt",
@@ -516,7 +663,7 @@ class CommitChecks(RepoTest):
 		self.commit_message("main side")
 		git(self.root, "checkout", "-q", "side")
 		self.commit_message("side change")
-		git(self.root, "checkout", "-q", "-")
+		git(self.root, "checkout", "-q", "trunk")
 		git(self.root, "-c", "user.name=test", "-c", "user.email=t@example.com",
 			"merge", "-q", "--no-ff", "side", "-m", "Merge " + "y" * 80)
 		self.assertEqual(self.findings("subject-length", base="HEAD~2"), [])
@@ -558,6 +705,559 @@ class TestedSection(RepoTest):
 				"### how this was tested:\nnothing"):
 			self.assertEqual(self.findings("tested-section", body=body), [],
 				body)
+
+
+class ReviewRules(unittest.TestCase):
+	"""The review rules on added lines, without a repository."""
+
+	KERNEL = "distro/kernel/src/demo/Demo.cpp"
+
+	def findings(self, path, lines):
+		text = "\n".join(lines) + "\n"
+		return [(check, number) for check, number, _message in
+			policy.review_rule_findings(path, text, set(range(1, len(lines) + 1)))]
+
+	def checks(self, lines, check, path=KERNEL):
+		return [n for c, n in self.findings(path, lines) if c == check]
+
+	def test_each_rule_fires(self):
+		found = self.findings(self.KERNEL, [
+			"void",
+			"Demo()",
+			"{",
+			"\tchar buffer[4096];",
+			"\tif (fIcon != NULL)",
+			"\t\tdelete fIcon;",
+			"\treturn (a + b);",
+			"// printf(\"x\");",
+			"#if 0",
+			"\tif ((status = Foo()) != B_OK)",
+			"\tif (!strcmp(a, b))",
+			"\tBAutolock locker(fLock);",
+			"}",
+		])
+		self.assertEqual(found, [
+			("review-kernel-stack", 4),
+			("review-null-before-delete", 5),
+			("review-return-parens", 7),
+			("review-dead-code", 8),
+			("review-dead-code", 9),
+			("review-assign-in-condition", 10),
+			("review-compare-result", 11),
+			("review-bautolock", 12),
+		])
+
+	def test_good_code_passes(self):
+		self.assertEqual(self.findings(self.KERNEL, [
+			"void",
+			"Demo()",
+			"{",
+			"\tchar name[64];",
+			"\tdelete fIcon;",
+			"\treturn (a + b) * c;",
+			"\treturn a;",
+			"\t// This explains the next line.",
+			"\tif (strcmp(a, b) == 0)",
+			"\tif (status != B_OK)",
+			"\tAutoLocker<BLocker> locker(fLock);",
+			"}",
+		]), [])
+
+	# R17
+
+	def test_return_address_identity(self):
+		path = "distro/servers/demo/Demo.cpp"
+		self.assertEqual(self.checks([
+			"\tteam_id team = message->ReturnAddress().Team();",
+			"\tif (!message->IsSourceRemote())",
+			"\tBMessenger sender = message->ReturnAddress();",
+			"\tget_team_info(sender.Team(), &info);",
+			"\tBMessenger other(request->ReturnAddress());",
+			"\tteam_id t = other . Team();",
+		], "review-return-address", path), [1, 2, 4, 6])
+
+	def test_return_address_reply_passes(self):
+		path = "distro/servers/demo/Demo.cpp"
+		self.assertEqual(self.checks([
+			"\tBMessenger target = message->ReturnAddress();",
+			"\ttarget.SendMessage(&reply);",
+			"\tteam_id team = fMessenger.Team();",
+			"\t// ReturnAddress().Team() is not the sender",
+			"\tsyslog(LOG_ERR, \"IsSourceRemote()\");",
+			"\tbool\t\t\t\tIsSourceRemote() const;",
+			"BMessage::IsSourceRemote() const",
+		], "review-return-address", path), [])
+
+	def test_stack_rule_only_in_kernel_code(self):
+		self.assertEqual(self.findings("distro/apps/demo/Demo.cpp",
+			["void", "f()", "{", "\tchar buffer[4096];", "}"]), [])
+
+	# R7
+
+	def test_stack_rule_skips_members_and_headers(self):
+		struct = ["struct demo {", "\tchar name[B_PATH_NAME_LENGTH];", "};",
+			"class Demo {", "private:", "\tuint8 fBuffer[4096];", "};"]
+		self.assertEqual(self.checks(struct, "review-kernel-stack"), [])
+		self.assertEqual(self.checks(["void", "f()", "{",
+			"\tchar buffer[4096];", "}"], "review-kernel-stack",
+			"distro/kernel/src/demo/Demo.h"), [])
+		# fName is a member by Haiku's naming, also outside a class body.
+		self.assertEqual(self.checks(["\tuint8 fBuffer[4096];"],
+			"review-kernel-stack"), [])
+		# A struct defined inside a function: its members are not stack.
+		self.assertEqual(self.checks(["void", "f()", "{",
+			"\tstruct entry {", "\t\tchar name[1024];", "\t};", "}"],
+			"review-kernel-stack"), [])
+
+	def test_stack_rule_sizes_types_and_pointers(self):
+		body = ["void", "f()", "{",
+			"\tchar* names[200];",
+			"\tchar *paths[100];",
+			"\tuint64 values[100];",
+			"\tuint16 small[100];",
+			"\tchar path[B_PATH_NAME_LENGTH + 1];",
+			"\tuint32 grid[16][16];",
+			"\tunsigned long words[64];",
+			"\tchar name[B_FILE_NAME_LENGTH];",
+			"}"]
+		self.assertEqual(self.checks(body, "review-kernel-stack"),
+			[4, 5, 6, 8, 9, 10])
+		match = policy.STACK_ARRAY_RE.match("\tchar* names[200];")
+		self.assertEqual(policy.array_bytes(match), 1600)
+		match = policy.STACK_ARRAY_RE.match("\tuint64 values[100];")
+		self.assertEqual(policy.array_bytes(match), 800)
+		self.assertIsNone(policy.small_arithmetic("__import__('os')"))
+		self.assertIsNone(policy.small_arithmetic("+".join(["1"] * 2000)))
+		self.assertIsNone(policy.small_arithmetic("1\x00"))
+		self.assertIsNone(policy.small_arithmetic("(" * 150 + "1" + ")" * 150))
+		# Such a line in kernel code is not a finding and not a crash.
+		self.assertEqual(self.checks(["void", "f()", "{",
+			"\tuint8 b[" + "+".join(["1"] * 2000) + "];", "}"],
+			"review-kernel-stack"), [])
+
+	def test_rule_error_is_a_warning(self):
+		report = policy.Report()
+		original = policy.review_rule_findings
+		policy.review_rule_findings = lambda *args: 1 / 0
+		try:
+			policy.check_review_rules(report, self.KERNEL, "x\n", {1})
+		finally:
+			policy.review_rule_findings = original
+		self.assertEqual([(f.level, f.check) for f in report.findings],
+			[("WARN", "review-rules")])
+		self.assertEqual(policy.small_arithmetic("(4 * 256) + 1"), 1025)
+
+	# R13
+
+	def test_null_check_forms(self):
+		rule = "review-null-before-delete"
+		self.assertEqual(self.checks(["\tif (p != NULL) delete p;", "\tx();"],
+			rule), [1])
+		self.assertEqual(self.checks(["\tif (p) {", "\t\tfree(p);", "\t}",
+			"\tx();"], rule), [1])
+		self.assertEqual(self.checks(["\tif (p != nullptr)", "\t\tdelete[] p;"],
+			rule), [1])
+		self.assertEqual(self.checks(["\tif (fA->b)", "\t\tdelete fA->b;"],
+			rule), [1])
+
+	def test_null_check_with_else_passes(self):
+		rule = "review-null-before-delete"
+		self.assertEqual(self.checks(["\tif (p != NULL)", "\t\tdelete p;",
+			"\telse", "\t\tfoo();"], rule), [])
+		self.assertEqual(self.checks(["\tif (p) {", "\t\tdelete p;",
+			"\t} else", "\t\tfoo();"], rule), [])
+		self.assertEqual(self.checks(["\tif (p != NULL) delete p;",
+			"\telse foo();"], rule), [])
+		# More than the release in the block: the check is needed.
+		self.assertEqual(self.checks(["\tif (p) {", "\t\tdelete p;",
+			"\t\tcount--;", "\t}"], rule), [])
+
+	# R12
+
+	def test_assignment_in_condition(self):
+		rule = "review-assign-in-condition"
+		self.assertEqual(self.checks(["\tif (x = f())"], rule), [1])
+		self.assertEqual(self.checks(["\tif ((x = f()) != B_OK)"], rule), [1])
+		self.assertEqual(self.checks(["\tif ((a>=b) && c)"], rule), [])
+		self.assertEqual(self.checks(["\tif (a->b == c)"], rule), [])
+		self.assertEqual(self.checks(["\tif (a <= b)"], rule), [])
+		# while conditions are left to the reviewer (docs/REVIEW-RULES.md).
+		self.assertEqual(self.checks(["\twhile ((c = getc(f)) != EOF)"],
+			rule), [])
+
+	# R15
+
+	def test_compare_result(self):
+		rule = "review-compare-result"
+		self.assertEqual(self.checks(["\tif (strncmp(a, b, 3)",
+			"\t\t== 0)"], rule), [])
+		self.assertEqual(self.checks(["\tif (a && !strcmp(a, b))"], rule), [1])
+		self.assertEqual(self.checks(["\tif (a || strcmp(a, b))"], rule), [1])
+		self.assertEqual(self.checks(["\tif (a != NULL",
+			"\t\t&& !strcmp(a, b))"], rule), [2])
+		self.assertEqual(self.checks(["\tif (strcmp(a, b) < 0 && x)"], rule),
+			[])
+		self.assertEqual(self.checks(["\tint result = strcmp(a, b);"], rule),
+			[])
+
+	# R3, R4
+
+	def test_title(self):
+		self.assertTrue(policy.PR_TITLE_RE.match(
+			"Disks - USB sticks open without a question"))
+		self.assertTrue(policy.PR_TITLE_RE.match(
+			"urlwrapper - links open in the right browser"))
+		self.assertTrue(policy.PR_TITLE_RE.match(
+			"Disks \u2014 USB sticks open without a question"))
+		self.assertFalse(policy.PR_TITLE_RE.match("fix usb sticks"))
+
+	def generated(self, text):
+		return policy.has_generated_line(text)
+
+	def test_generated_line(self):
+		self.assertTrue(self.generated(
+			"text\n\U0001f916 Generated with [Claude Code](https://claude.com)"))
+		self.assertTrue(self.generated("text\n\nGenerated with Claude Code\n"))
+		self.assertTrue(self.generated("Generated by Claude Code"))
+		self.assertTrue(self.generated("Generated  with   Claude  Code"))
+		self.assertTrue(self.generated("Generated with Claude Code (Opus)"))
+
+	def test_generated_line_quoted_passes(self):
+		self.assertFalse(self.generated(
+			'Only R4, the "Generated with Claude Code" line, blocks.'))
+		self.assertFalse(self.generated("> Generated with Claude Code"))
+		# A list item renders as the line itself.
+		self.assertTrue(self.generated("- Generated with Claude Code"))
+		self.assertTrue(self.generated("- \U0001f916 Generated with Claude Code"))
+		self.assertFalse(self.generated('- "Generated with Claude Code" blocks'))
+		self.assertFalse(self.generated("\u201cGenerated with Claude Code\u201d"))
+		self.assertFalse(self.generated(
+			"```\nGenerated with Claude Code\n```\nafter"))
+		self.assertTrue(self.generated(
+			"```\ncode\n```\nGenerated with Claude Code"))
+		self.assertFalse(self.generated("> quote\n> Generated with Claude Code"))
+		self.assertFalse(self.generated(
+			"- ```sh\n  Generated with Claude Code\n  ```"))
+
+	def test_generated_line_after_odd_fences(self):
+		# A fence inside a list item closes on its indented closing fence.
+		self.assertTrue(self.generated(
+			"- ```sh\n  make\n  ```\n\nGenerated with Claude Code"))
+		# Inline code: a backtick fence's info string has no backtick.
+		self.assertTrue(self.generated(
+			"```x``` is inline\n\nGenerated with Claude Code"))
+		# Four spaces of indent: an indented code block, not a fence.
+		self.assertTrue(self.generated(
+			"    ```\n\nGenerated with Claude Code"))
+		# A closing fence must have nothing after it.
+		self.assertFalse(self.generated(
+			"```\n``` not closed\nGenerated with Claude Code\n```"))
+
+	def test_generated_line_after_container_ends(self):
+		# Fenced code has no lazy continuation: a line outside the quote or
+		# list item ends the fence and shows as text.
+		self.assertTrue(self.generated("> ```\n\U0001f916 Generated with "
+			"[Claude Code](https://claude.com)\n> ```"))
+		self.assertTrue(self.generated("- ```\nGenerated with Claude Code"))
+		self.assertFalse(self.generated(
+			"> ```\n> Generated with Claude Code\n> ```\ntext"))
+
+	def test_generated_line_emphasis_and_links(self):
+		self.assertTrue(self.generated("_Generated with Claude Code_"))
+		self.assertTrue(self.generated("**Generated** with Claude Code"))
+		self.assertTrue(self.generated("[Generated](x) with Claude Code"))
+		self.assertTrue(self.generated("~~Generated~~ with ~Claude~ Code"))
+
+	def test_generated_line_line_endings(self):
+		self.assertTrue(self.generated("text\rGenerated with Claude Code"))
+		self.assertTrue(self.generated(
+			"```\r\ncode\r\n```\r\nGenerated with Claude Code\r\n"))
+
+	def test_generated_line_comments(self):
+		self.assertFalse(self.generated(
+			"<!--\nGenerated with Claude Code\n-->\ntext"))
+		self.assertFalse(self.generated(
+			"<!-- Generated with Claude Code -->"))
+		self.assertTrue(self.generated(
+			"<!-- note -->Generated with Claude Code"))
+		self.assertTrue(self.generated(
+			"<!--\nnote\n-->\nGenerated with Claude Code"))
+		# Inside fenced code a comment marker is code.
+		self.assertTrue(self.generated(
+			"```\n<!--\n```\nGenerated with Claude Code"))
+
+	def test_generated_line_prose_mention(self):
+		# The words as the start of a sentence are the line; a mention must
+		# be quoted or in code (docs/REVIEW-RULES.md, R4).
+		self.assertTrue(self.generated(
+			"Generated with Claude Code lines now fail the policy check."))
+		self.assertTrue(self.generated(
+			"- Generated with Claude Code lines now fail the policy check."))
+		self.assertFalse(self.generated(
+			'"Generated with Claude Code" lines now fail the policy check.'))
+		self.assertFalse(self.generated(
+			"`Generated with Claude Code` lines now fail the policy check."))
+
+	def test_generated_line_is_fast(self):
+		size = 65536
+		inputs = [
+			"\U0001f916" * size,
+			"\U0001f916" + "Claude " * (size // 7),
+			"<" * size,
+			"<!--" * (size // 4),
+			"<a" * (size // 2),
+			"[" * size,
+			"[a](" * (size // 4),
+			"- " * (size // 2) + "x",
+			"> " * (size // 2) + "x",
+			"1. " * (size // 3) + "x",
+			"```\n" * (size // 4),
+			"> ```\n" * (size // 6),
+			"&" * size,
+			"*_~" * (size // 3),
+			"Generated with " + " " * size,
+			"Generated with Claude Code(" + "x" * size,
+			"Generated " * (size // 10),
+			"\r" * size,
+			("Generated with Claude Code lines\n" * (size // 32)),
+		]
+		for text in inputs:
+			start = time.perf_counter()
+			policy.has_generated_line(text)
+			elapsed = time.perf_counter() - start
+			self.assertLess(elapsed, 1.0, repr(text[:20]))
+
+	def test_generated_line_disguised(self):
+		self.assertTrue(self.generated(
+			"<sub>Generated with Claude Code</sub>"))
+		self.assertTrue(self.generated("Generated&nbsp;with Claude Code"))
+		self.assertTrue(self.generated("Generated with Claude\u200b Code"))
+		self.assertTrue(self.generated("Generated with Claude Code, " + "x" * 100))
+		# The emoji line must say Generated or Claude Code.
+		self.assertFalse(self.generated(
+			"\U0001f916 Claude reviewed the kernel diff: no findings"))
+		self.assertTrue(self.generated("\U0001f916 Made with Claude Code"))
+
+
+class ReviewRulesRepository(unittest.TestCase):
+	"""R1, R2 and R4 on a pull request in a test repository."""
+
+	def setUp(self):
+		self.tmp = tempfile.TemporaryDirectory()
+		self.root = self.tmp.name
+		git(self.root, "init", "-q")
+		write(self.root, "distro/demo/notes.txt",
+			[f"line {n}" for n in range(300)])
+		commit(self.root, "base")
+
+	def tearDown(self):
+		self.tmp.cleanup()
+
+	def run_check(self, labels=(), body=None):
+		old = os.getcwd()
+		os.chdir(self.root)
+		try:
+			report = policy.check("HEAD~1", "HEAD", set(labels), body,
+				"Demo - a test")
+		finally:
+			os.chdir(old)
+		return report
+
+	def found(self, report, check):
+		return [f for f in report.findings if f.check == check]
+
+	def test_size_counts_removed_lines(self):
+		# 300 lines removed, 300 added: 600 changed lines.
+		write(self.root, "distro/demo/notes.txt",
+			[f"other {n}" for n in range(300)])
+		commit(self.root, "rewrite")
+		report = self.run_check()
+		self.assertTrue(any("600 changed lines" in note
+			for note in report.notes), report.notes)
+
+	def test_new_file_license_any_type(self):
+		write(self.root, "scripts/demo.py", ["#!/usr/bin/env python3",
+			"# SPDX-License-Identifier: GPL-2.0-only", "print(1)"])
+		write(self.root, "docs/demo.md", ["<!--",
+			"SPDX-License-Identifier: GPL-3.0-or-later", "-->", "text"])
+		commit(self.root, "add files")
+		found = self.found(self.run_check(), "review-new-file-license")
+		self.assertEqual(sorted(f.path for f in found),
+			["docs/demo.md", "scripts/demo.py"])
+		self.assertEqual(self.found(self.run_check({"third-party-import"}),
+			"review-new-file-license"), [])
+
+	def test_generated_line_in_commit(self):
+		write(self.root, "distro/demo/notes.txt", ["changed"])
+		commit(self.root, "Demo - change\n\nGenerated with Claude Code")
+		self.assertEqual(len(self.found(self.run_check(),
+			"review-generated-line")), 1)
+		# Someone else's history is not checked.
+		self.assertEqual(self.found(self.run_check({"upstream-merge"}),
+			"review-generated-line"), [])
+		self.assertEqual(self.found(self.run_check({"third-party-import"}),
+			"review-generated-line"), [])
+
+
+# The format check demo of 14 Dec 2026 (#5529): the planted function at line
+# 121 of distro/network/IPv6DadPacket.h, as git clang-format --diff shows it,
+# with three lines of context.
+DEMO_FORMAT_DIFF = """\
+diff --git a/distro/network/IPv6DadPacket.h b/distro/network/IPv6DadPacket.h
+--- a/distro/network/IPv6DadPacket.h
++++ b/distro/network/IPv6DadPacket.h
+@@ -116,8 +116,13 @@
+ }
+\x20
+\x20
+-
+ static inline int
+-r5_format_demo(int a,int b){ if(a>b) return a; return b; }
++r5_format_demo(int a, int b)
++{
++\tif (a > b)
++\t\treturn a;
++\treturn b;
++}
++
+\x20
+ #endif\t// R5_IPV6_DAD_PACKET_H
+"""
+
+
+class FormatSuggestions(unittest.TestCase):
+	"""check-format.py's reading of git clang-format --diff."""
+
+	@classmethod
+	def setUpClass(cls):
+		spec = importlib.util.spec_from_file_location("check_format",
+			os.path.join(HERE, "check-format.py"))
+		cls.format = importlib.util.module_from_spec(spec)
+		spec.loader.exec_module(cls.format)
+
+	def test_demo(self):
+		self.assertEqual(self.format.suggestions(DEMO_FORMAT_DIFF), [
+			("distro/network/IPv6DadPacket.h", 119, 1, "", ""),
+			("distro/network/IPv6DadPacket.h", 121, 1,
+				"r5_format_demo(int a,int b){ if(a>b) return a; return b; }",
+				"r5_format_demo(int a, int b)\n{\n\tif (a > b)\n\t\treturn a;"
+				"\n\treturn b;\n}\n"),
+		])
+
+	def test_lines_that_look_like_headers(self):
+		diff = ("--- a/distro/x.c\n+++ b/distro/x.c\n"
+			"@@ -3,2 +3,2 @@\n"
+			"--- old comment\n"
+			"-int a;\n"
+			"+++ new comment\n"
+			"+int b;\n")
+		self.assertEqual(self.format.suggestions(diff), [
+			("distro/x.c", 3, 2, "-- old comment\nint a;",
+				"++ new comment\nint b;")])
+
+	def test_insertion(self):
+		diff = ("--- a/distro/x.c\n+++ b/distro/x.c\n"
+			"@@ -4,0 +5,1 @@\n"
+			"+\n")
+		self.assertEqual(self.format.suggestions(diff),
+			[("distro/x.c", 5, 0, "", "")])
+
+	def test_escaping(self):
+		self.assertEqual(self.format.escape_property("a,b:c%"),
+			"a%2Cb%3Ac%25")
+
+
+class AppsRepository(unittest.TestCase):
+	"""--apps: a checkout of r5-apps, which has no distro/ and no haiku/."""
+
+	def setUp(self):
+		self.tmp = tempfile.TemporaryDirectory()
+		self.root = self.tmp.name
+		git(self.root, "init", "-q")
+		write(self.root, "README.md", ["apps"])
+		commit(self.root, "base")
+
+	def tearDown(self):
+		self.tmp.cleanup()
+
+	def run_policy(self, *args):
+		environment = dict(os.environ, PR_TITLE="Apps - a demo",
+			PR_BODY="## How this was tested\n\nHere.")
+		result = subprocess.run([sys.executable,
+			os.path.join(HERE, "check-pr-policy.py"), *args, "HEAD~1", "HEAD"],
+			cwd=self.root, env=environment, capture_output=True, text=True,
+			encoding="utf-8")
+		return result.returncode, result.stdout
+
+	def test_good_file_passes(self):
+		write(self.root, "demo/src/Demo.cpp",
+			["// SPDX-License-Identifier: MIT", "", "int gDemo = 1;"])
+		commit(self.root, "add a demo")
+		status, output = self.run_policy("--apps")
+		self.assertEqual(status, 0, output)
+		self.assertIn("PASS haiku-style: 1 files checked", output)
+		self.assertNotIn("pebble-one-source", output)
+		# Without --apps the files of r5os are missing.
+		self.assertEqual(self.run_policy()[0], 1)
+
+	def test_style_and_name_are_checked(self):
+		write(self.root, "demo/src/Demo.cpp",
+			["// SPDX-License-Identifier: MIT", "", "int gDemo[] = {",
+			"    1", "};", 'const char* kText = "Welcome to Haiku";'])
+		commit(self.root, "add a demo")
+		status, output = self.run_policy("--apps")
+		self.assertEqual(status, 1, output)
+		self.assertIn("FAIL indent-tabs demo/src/Demo.cpp:4", output)
+		self.assertIn("FAIL product-name demo/src/Demo.cpp:6", output)
+
+	def test_own_exceptions(self):
+		write(self.root, "scripts/check-product-name-allow.tsv",
+			["demo/src/Demo.cpp\tWelcome to Haiku\ta quote"])
+		write(self.root, "demo/src/Demo.cpp",
+			["// SPDX-License-Identifier: MIT", "",
+			'const char* kText = "Welcome to Haiku";'])
+		commit(self.root, "add a demo")
+		status, output = self.run_policy("--apps")
+		self.assertEqual(status, 0, output)
+
+
+class LayerInsideCheck(unittest.TestCase):
+	def setUp(self):
+		self.tmp = tempfile.TemporaryDirectory()
+		self.root = self.tmp.name
+		git(self.root, "init", "-q")
+		layer = "distro/graphics/linux-layer/"
+		write(self.root, layer + "include/r5_dma.h", ["int r5;"])
+		write(self.root, layer + "include/linux/pci.h", ["int name;"])
+		write(self.root, layer + "src/r5_dma.c", ['#include "r5_dma.h"'])
+		write(self.root, "distro/graphics/gpu-shell/Card.cpp",
+			['#include "r5_core.h"'])
+		commit(self.root, "base")
+
+	def tearDown(self):
+		self.tmp.cleanup()
+
+	def failures(self, includes):
+		write(self.root, "distro/apps/demo/Demo.cpp", includes)
+		commit(self.root, "a program")
+		old = os.getcwd()
+		os.chdir(self.root)
+		try:
+			report = policy.check("HEAD~1", "HEAD", set())
+		finally:
+			os.chdir(old)
+		return [(finding.path, finding.line) for finding in report.findings
+			if finding.check == "layer-inside"]
+
+	def test_layer_shell_and_other_headers_pass(self):
+		self.assertEqual(self.failures(["#include <r5_gpu.h>",
+			"#include <linux/pci.h>", "// #include <r5_dma.h>"]), [])
+
+	def test_header_of_the_layer_or_the_core_fails(self):
+		path = "distro/apps/demo/Demo.cpp"
+		self.assertEqual(self.failures(["#include <r5_gpu.h>",
+			"#include <r5_dma.h>", ' # include "r5_core.h"']),
+			[(path, 2), (path, 3)])
 
 
 if __name__ == "__main__":

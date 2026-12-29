@@ -12,9 +12,10 @@ msgid "Printers"
 msgstr "Drucker"
 
 #, fuzzy
+#| msgid "Printers and the print queue."
 msgctxt "Settings: Printers"
-msgid "Printers and the print queue."
-msgstr "Drucker und die Druckwarteschlange."
+msgid "Printers and print jobs"
+msgstr "Drucker und Druckaufträge"
 
 #, fuzzy
 msgctxt "Settings: Launcher pages"

@@ -283,24 +283,14 @@ root_installer() {
 	sleep 10
 	light installer-disk
 	next
-	# Create your account: the name field has the focus; Tab skips the
-	# suggested username.
-	HEY -s "$INSTALLER" set Active of Window "$PANEL" to true \
-		> /dev/null 2>&1
-	sleep 1
-	say "type $INSTALL_NAME"; sleep 2
-	say "key tab"; sleep 1
-	say "key tab"; sleep 1
-	say "type $INSTALL_PASSWORD"; sleep 2
-	say "key tab"; sleep 1
-	say "type $INSTALL_PASSWORD"; sleep 2
-	light installer-account
-	next
 	# Choose your location and keyboard (#5223): the search field has the
 	# focus. "amster" leaves Europe and Netherlands (one zone, so the
 	# country row is the zone, TimeZoneList.cpp); choosing that last row
 	# sets "Netherlands (Amsterdam)". "Set the time automatically" stays on
 	# and the keyboard stays as it is.
+	HEY -s "$INSTALLER" set Active of Window "$PANEL" to true \
+		> /dev/null 2>&1
+	sleep 1
 	say "type amster"; sleep 3
 	rows=$(HEY -o "$INSTALLER" count Item of View cityList of Window \
 		"$PANEL" 2> /dev/null)
@@ -312,6 +302,16 @@ root_installer() {
 	fi
 	sleep 2
 	light installer-location
+	next
+	# Create your account: the name field has the focus; Tab skips the
+	# suggested username.
+	say "type $INSTALL_NAME"; sleep 2
+	say "key tab"; sleep 1
+	say "key tab"; sleep 1
+	say "type $INSTALL_PASSWORD"; sleep 2
+	say "key tab"; sleep 1
+	say "type $INSTALL_PASSWORD"; sleep 2
+	light installer-account
 	next
 	# Check and install, with the Location and Keyboard lines; then tick
 	# "I have a backup", then Install.
@@ -685,9 +685,14 @@ fi
 # --- Settings pages -------------------------------------------------------
 if want settings; then
 	expect "$ST"
-	for id in information display power gamecontrollers notifications \
-			network wifi bluetooth accounts wallpaper deskbar whatsnew; do
-		page $id
+	for id in information display power sound keyboard mouse \
+			shortcuts gamecontrollers notifications network wifi bluetooth \
+			accounts wallpaper deskbar whatsnew; do
+		case $id in
+			# The page Network has its old name as its id.
+			network) page connections;;
+			*) page $id;;
+		esac
 		both "settings-$id"
 		quit $ST
 	done
@@ -737,7 +742,7 @@ if want programs; then
 
 	# Aomi with the R5 website (QEMU usernet reaches the internet).
 	expect application/x-vnd.R5-Aomi
-	if start /boot/system/apps/Aomi https://r5-operating-system.github.io/; then
+	if start /boot/system/apps/Aomi https://www.r5os.org/; then
 		sleep 20
 		place application/x-vnd.R5-Aomi 260 80 1660 1000
 		both aomi

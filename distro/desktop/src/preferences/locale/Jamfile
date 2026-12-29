@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+#
+# Locale is a launcher that opens the Language and region page of Settings
+# (issue #5655, docs/design/SETTINGS-LAUNCHERS.md). This Jamfile replaces
+# Haiku's; Locale.rdef there (signature and icon) is kept. Haiku's window,
+# list and format sources stay in the tree and are not built.
+
+SubDir HAIKU_TOP src preferences locale ;
+
+Application Locale :
+	LocalePreflet.cpp
+	: be libr5ui.so [ TargetLibstdc++ ] localestub
+	: Locale.rdef
+	;
+
+DoCatalogs Locale :
+	x-vnd.Haiku-Locale
+	:
+	LocalePreflet.cpp
+	;

@@ -229,6 +229,13 @@ void TrayView::_init()
 	polling_delay = 100000;
 	fPollerSem = create_sem(0, "AutoRaise poller sync");
 	last_raiser_thread = 0;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fFronterSem = create_sem(0, "AutoRaise fronter stop");
+	memset(fFronterThreads, 0, sizeof(fFronterThreads));
+	fFronterCount = 0;
+// SPDX-SnippetEnd
 	fNormalMM = mouse_mode();
 
 	_activeIcon = NULL;
@@ -309,16 +316,16 @@ TrayView::~TrayView(){
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-	// A "fronter" thread runs this add-on's code for up to the raise delay.
-	// Deskbar unloads the add-on right after this view is gone, so the
-	// thread must be done first, or it returns into unloaded code and
-	// Deskbar crashes (Haiku #16613). With the semaphore deleted, each one
-	// returns as soon as its delay is over.
-	thread_info threadInfo;
-	int32 cookie = 0;
-	while (get_next_thread_info(B_CURRENT_TEAM, &cookie, &threadInfo) == B_OK) {
-		if (strcmp(threadInfo.name, "fronter") == 0)
-			wait_for_thread(threadInfo.thread, &ret);
+	// A fronter thread runs this add-on's code for up to the raise delay.
+	// Deskbar unloads the add-on right after this view is gone, so they
+	// must be done first, or one returns into unloaded code and Deskbar
+	// crashes (Haiku #16613). The poller thread is gone, so no new one
+	// starts. Deleting the semaphore ends their wait at once, and only
+	// this view's own fronters are waited for.
+	delete_sem(fFronterSem);
+	for (int32 i = 0; i < kMaxFronters; i++) {
+		if (fFronterThreads[i] > 0)
+			wait_for_thread(fFronterThreads[i], &ret);
 	}
 // SPDX-SnippetEnd
 	if (_activeIcon) delete _activeIcon;
@@ -423,8 +430,18 @@ int32 fronter(void *arg)
 	int32 ws = current_workspace();
 	volatile int32 tok = tv->current_window;
 	sem_id sem = tv->fPollerSem;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	sem_id stopSem = tv->fFronterSem;
 
-	snooze(tv->raise_delay);
+	// The raise delay, cut short when the view is being removed. A delay
+	// of 0 (possible from the settings file) gives B_WOULD_BLOCK.
+	status_t waited = acquire_sem_etc(stopSem, 1, B_RELATIVE_TIMEOUT,
+		tv->raise_delay);
+	if (waited != B_TIMED_OUT && waited != B_WOULD_BLOCK)
+		return B_OK;
+// SPDX-SnippetEnd
 
 	if (acquire_sem(sem) != B_OK)
 		return B_OK; // this really needs a better locking model...
@@ -502,7 +519,16 @@ PRINT(("if (!%s && (%li, %li)isin(%" B_PRId32 ")(%" B_PRId32 ", %" B_PRId32
 					if ((tv->_settings->Mode() == Mode_All) || (wi->team == tv->fDeskbarTeam)) {
 						tv->current_window = wi->server_token;
 						tok = wi->server_token;
-						resume_thread(tv->last_raiser_thread = spawn_thread(fronter, "fronter", B_NORMAL_PRIORITY, (void *)tv));
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+						thread_id raiser = spawn_thread(fronter, "fronter",
+							B_NORMAL_PRIORITY, (void*)tv);
+						tv->last_raiser_thread = raiser;
+						if (raiser >= 0)
+							tv->RememberFronter(raiser);
+						resume_thread(raiser);
+// SPDX-SnippetEnd
 						goto zzz;
 					} else if (tv->_settings->Mode() == Mode_DeskbarTouch) // give up, before we find Deskbar under it
 						goto zzz;
@@ -595,6 +621,23 @@ void TrayView::MessageReceived(BMessage* message)
 			BView::MessageReceived(message);
 	}
 }
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Called by the poller thread only, so the list needs no lock: the
+// destructor reads it after that thread has ended. A full list waits for
+// the oldest fronter, which is done within the raise delay.
+void TrayView::RememberFronter(thread_id thread)
+{
+	uint32 slot = fFronterCount++ % kMaxFronters;
+	if (fFronterThreads[slot] > 0) {
+		status_t ignored;
+		wait_for_thread(fFronterThreads[slot], &ignored);
+	}
+	fFronterThreads[slot] = thread;
+}
+// SPDX-SnippetEnd
 
 AutoRaiseSettings *TrayView::Settings() const
 {

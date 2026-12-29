@@ -38,6 +38,9 @@ def copy_sources() -> None:
         "AccountAdmin.h",
         "HomeLock.cpp",
         "HomeLock.h",
+        "MimeDatabaseConversion.cpp",
+        "MimeDatabaseConversion.h",
+        "ShippedIcons.h",
         "Jamfile",
     ):
         shutil.copy2(SRC / name, dest / name)
@@ -213,77 +216,9 @@ def patch_locks() -> None:
             old.unlink()
             print(f"removed old {name} -> users")
 
-    for name in ("BaseView.cpp", "DateTimeView.cpp", "ntp.cpp", "ZoneView.cpp", "TimeWindow.cpp"):
-        path = HAIKU / "src/preferences/time" / name
-        text = path.read_text(encoding="utf-8")
-        if '#include "AdminLock.h"' not in text:
-            path.write_text('#include "AdminLock.h"\n' + text, encoding="utf-8")
-            print(f"patched {name} (include AdminLock)")
-        else:
-            print(f"already {name} (include AdminLock)")
-
-    replace_once(
-        HAIKU / "src/preferences/time/BaseView.cpp",
-        "	set_real_time_clock(dateTime.Time_t());",
-        "	r5_admin_set_clock(dateTime.Time_t());",
-        "time base clock",
-    )
-    replace_once(
-        HAIKU / "src/preferences/time/DateTimeView.cpp",
-        "	set_real_time_clock(dateTime.Time_t());",
-        "	r5_admin_set_clock(dateTime.Time_t());",
-        "time revert clock",
-    )
-    replace_once(
-        HAIKU / "src/preferences/time/ntp.cpp",
-        "	set_real_time_clock(now);",
-        "	r5_admin_set_clock(now);",
-        "time ntp clock",
-    )
-    replace_once(
-        HAIKU / "src/preferences/time/ZoneView.cpp",
-        "	_kern_set_timezone(timeZone.OffsetFromGMT(), timeZone.ID().String(),\n"
-        "		timeZone.ID().Length());",
-        "	r5_admin_set_timezone(timeZone.OffsetFromGMT(), timeZone.ID().String());",
-        "time zone",
-    )
-    replace_once(
-        HAIKU / "src/preferences/time/ZoneView.cpp",
-        "	_kern_set_real_time_clock_is_gmt(fUseGmtTime);",
-        "	r5_admin_set_clock_gmt(fUseGmtTime);",
-        "time gmt",
-    )
-    time_current = (
-        "	BLayoutBuilder::Group<>(this, B_VERTICAL, 0)\n"
-        "		.SetInsets(0, B_USE_DEFAULT_SPACING, 0, 0)\n"
-        "		.Add(new AdminLockBar())\n"
-        "		.Add(fBaseView)\n"
-        "		.Add(new BSeparatorView(B_HORIZONTAL))\n"
-        "		.AddGroup(B_HORIZONTAL)\n"
-        "			.Add(fRevertButton)\n"
-        "			.SetInsets(B_USE_WINDOW_SPACING, B_USE_DEFAULT_SPACING,\n"
-        "				B_USE_DEFAULT_SPACING, B_USE_WINDOW_SPACING);\n"
-    )
-    time_desired = (
-        "	BLayoutBuilder::Group<>(this, B_VERTICAL, 0)\n"
-        "		.SetInsets(0, B_USE_DEFAULT_SPACING, 0, 0)\n"
-        "		.Add(fBaseView)\n"
-        "		.Add(new BSeparatorView(B_HORIZONTAL))\n"
-        "		.AddGroup(B_HORIZONTAL)\n"
-        "			.Add(fRevertButton)\n"
-        "			.AddGlue()\n"
-        "			.Add(new AdminLockBar())\n"
-        "			.SetInsets(B_USE_WINDOW_SPACING, B_USE_DEFAULT_SPACING,\n"
-        "				B_USE_DEFAULT_SPACING, B_USE_WINDOW_SPACING);\n"
-    )
-    time_original = time_current.replace("\t\t.Add(new AdminLockBar())\n", "", 1)
-    retarget_lock(
-        HAIKU / "src/preferences/time/TimeWindow.cpp",
-        time_current,
-        time_desired,
-        time_original,
-        "time lock bar",
-    )
+    # Time is a launcher for the Date and time page (issue #5666): its
+    # window sources are not built, and R5's ntp.cpp (distro/rest) already
+    # sets the clock through Login, so the Time files need no patch.
 
     screen = HAIKU / "src/preferences/screen/ScreenWindow.cpp"
     text = screen.read_text(encoding="utf-8")
@@ -464,26 +399,9 @@ r5_screen_change_allowed(team_id team)
     # The Printers window got a lock bar here. Printers is a launcher for
     # the Settings page since 10 Dec 2026 (#4615); its window is not built.
 
-    replace_once(
-        HAIKU / "src/preferences/repositories/RepositoriesWindow.cpp",
-        '#include "RepositoriesWindow.h"\n',
-        '#include "RepositoriesWindow.h"\n\n#include "AdminLock.h"\n',
-        "repositories include",
-    )
-    replace_once(
-        HAIKU / "src/preferences/repositories/RepositoriesWindow.cpp",
-        "\tBLayoutBuilder::Group<>(this, B_VERTICAL).Add(fView).End();\n",
-        "\tBLayoutBuilder::Group<>(this, B_VERTICAL)\n"
-        "\t\t.Add(fView)\n"
-        "\t\t.AddGroup(B_HORIZONTAL)\n"
-        "\t\t\t.SetInsets(B_USE_WINDOW_SPACING, 0, B_USE_WINDOW_SPACING,\n"
-        "\t\t\t\tB_USE_WINDOW_SPACING)\n"
-        "\t\t\t.AddGlue()\n"
-        "\t\t\t.Add(new AdminLockBar())\n"
-        "\t\t.End()\n"
-        "\t.End();\n",
-        "repositories lock bar",
-    )
+    # The Repositories window got a lock bar here. Repositories is a
+    # launcher for the Software update page's Repositories tab since 19 Dec
+    # 2026 (#5702); its window is not built.
 
 
 def main() -> int:

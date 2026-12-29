@@ -16,7 +16,9 @@ KernelAddon intel_extreme :
 	bios.cpp
 	driver.cpp
 	device.cpp
+	intel_display_watch.cpp
 	intel_extreme.cpp
+	intel_share.cpp
 	power.cpp
 	intel_gpu_device.cpp
 	intel_gpu_execlists.cpp
@@ -24,6 +26,7 @@ KernelAddon intel_extreme :
 	intel_gpu_forcewake.cpp
 	intel_gpu_irq.cpp
 	intel_gpu_ppgtt.cpp
+	intel_gpu_power.cpp
 	intel_gpu_r5.cpp
 	intel_gpu_reset.cpp
 	intel_gpu_workarounds.cpp

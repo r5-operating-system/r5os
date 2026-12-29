@@ -31,6 +31,7 @@
 #include <Font.h>
 #include <InterfaceDefs.h>
 #include <Message.h>
+#include <R5Icons.h>
 
 #include <math.h>
 #include <new>
@@ -335,16 +336,7 @@ BPageHeader::_Height() const
 BBitmap*
 BPageHeader::_Copy(const BBitmap* icon) const
 {
-	if (icon == NULL)
-		return NULL;
-	BBitmap* copy = new(std::nothrow) BBitmap(icon->Bounds(),
-		B_BITMAP_ACCEPTS_VIEWS, icon->ColorSpace());
-	if (copy == NULL || !copy->IsValid()) {
-		delete copy;
-		return NULL;
-	}
-	memcpy(copy->Bits(), icon->Bits(), icon->BitsLength());
-	return copy;
+	return r5_bitmap_copy(icon);
 }
 
 

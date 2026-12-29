@@ -23,6 +23,9 @@ common/var/log/syslog.1	syslog.1
 system/var/log/r5-session.log	r5-session.log
 home/r5-session.log	r5-session.log
 home/users/user/r5-session.log	r5-session.log
+# The installer's own log (InstallLog.cpp). Root writes it, also on the
+# installation medium, where the welcome screen starts the installer.
+system/var/log/r5-installer.log	r5-installer.log
 # M13 stick: app_server's stderr with gpu_debug (RADV, R5 DRM library)
 system/var/log/app_server-stderr.log	app_server-stderr.log
 home/config/cache/r5-gpu-selftest.txt	r5-gpu-selftest.txt

@@ -12,6 +12,7 @@
 #include <KernelExport.h>
 #include <Drivers.h>
 #include <PCI.h>
+#include <kernel.h>
 
 #include <stdlib.h>
 #include <stdio.h>
@@ -1208,9 +1209,9 @@ enable_addressing(etherpci_private_t *data)
 	if ((data->ioarea = map_physical_memory(kDevName "_regs", base, size,
 			B_ANY_KERNEL_ADDRESS, B_KERNEL_READ_AREA | B_KERNEL_WRITE_AREA,
 			(void **)&data->reg_base)) < 0) {
-// SPDX-SnippetEnd
 		return B_ERROR;
 	}
+// SPDX-SnippetEnd
 
 	data->reg_base = data->reg_base + offset;
 
@@ -1711,15 +1712,12 @@ control_hook(void *_data, uint32 msg, void *buf, size_t len)
 				return B_ERROR;
 
 			ETHER_DEBUG(FUNCTION, data->debug, kDevName ": control: GET_ADDR \n");
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
-			// The buffer is a user address when a program calls the ioctl;
-			// user_memcpy() also takes the kernel address the stack passes.
 			return user_memcpy(buf, &data->myaddr, sizeof(data->myaddr));
-			// SPDX-SnippetEnd
 
 		case ETHER_NONBLOCK:
+			if (IS_USER_ADDRESS(buf))
+				return B_NOT_ALLOWED;
+
 			if (data == NULL)
 				return B_ERROR;
 
@@ -1736,23 +1734,22 @@ control_hook(void *_data, uint32 msg, void *buf, size_t len)
 			return B_OK;
 
 		case ETHER_ADDMULTI:
+			if (IS_USER_ADDRESS(buf))
+				return B_NOT_ALLOWED;
+
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
 		{
 			char address[6];
-		// SPDX-SnippetEnd
 			ETHER_DEBUG(FUNCTION, data->debug, kDevName ": control: DO_MULTI\n");
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
 			if (len < sizeof(address))
 				return B_BAD_VALUE;
 			if (user_memcpy(address, buf, sizeof(address)) != B_OK)
 				return B_BAD_ADDRESS;
 			return domulti(data, address);
 		}
-			// SPDX-SnippetEnd
+		// SPDX-SnippetEnd
 	}
 
 	return B_ERROR;

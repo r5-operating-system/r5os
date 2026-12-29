@@ -59,6 +59,8 @@ public:
 	// Every pixel of the image has alpha 255 (no glass views): COPY and
 	// OVER with one colour use Skia's own blending.
 			void				SetOpaque(bool opaque);
+	// The window has glass views (SkiaTarget::SetGlass()).
+			void				SetGlass(bool glass);
 			SkiaTarget*			Target() const { return fTarget; }
 
 	// A read point (part 6): everything drawn so far is in memory when
@@ -73,9 +75,12 @@ public:
 			bool				AttachSurface(int32 width, int32 height,
 									int32 left, int32 top, const uint8* bits,
 									uint32 bytesPerRow);
-	// "Scaling later" point 1: the factor of this engine, 1 in M12 (only
-	// r5-draw-compare --scale sets another).
+	// Display scaling (R5Scale.h): the factor of an engine on its own
+	// target (r5-draw-compare --scale); a window's comes from its
+	// WindowHWInterface.
 			void				SetScale(float scale);
+			void				SetMap(const r5_scale_map& map);
+	virtual	r5_scale_map		R5Map() const;
 
 	virtual	void				FrameBufferChanged();
 
@@ -116,6 +121,10 @@ public:
 	virtual	void				DrawBitmap(ServerBitmap* bitmap,
 									const BRect& bitmapRect,
 									const BRect& viewRect, uint32 options = 0);
+	virtual	void				R5DrawBitmap(ServerBitmap* bitmap,
+									const BRect& bitmapRect,
+									const BRect& viewRect,
+									const BRect& realRect, uint32 options);
 	virtual	void				DrawArc(BRect r, const float& angle,
 									const float& span, bool filled);
 	virtual	void				DrawArc(BRect r, const float& angle,

@@ -177,8 +177,13 @@ TypeIconView::Draw(BRect updateRect)
 			return;
 	}
 
-	SetHighColor(tint_color(ui_color(B_PANEL_BACKGROUND_COLOR),
-		B_DISABLED_LABEL_TINT));
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Readable on a dark panel too, as on the File types page in Settings.
+	SetHighColor(mix_color(ui_color(B_PANEL_BACKGROUND_COLOR),
+		ui_color(B_PANEL_TEXT_COLOR), 140));
+// SPDX-SnippetEnd
 	SetLowColor(ViewColor());
 
 	font_height fontHeight;

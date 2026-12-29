@@ -1,0 +1,27 @@
+SubDir HAIKU_TOP src add-ons kernel drivers misc ;
+
+UsePrivateHeaders drivers ;
+UsePrivateKernelHeaders ;
+
+KernelAddon <driver>mem :
+	mem.c
+	;
+
+KernelAddon <driver>poke :
+	poke.cpp
+	;
+
+KernelAddon <driver>kdl :
+	kdl.c
+	;
+
+KernelAddon <driver>test :
+	test.c
+	;
+
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 jmgasper
+# SPDX-License-Identifier: MIT
+# air/OS e665313: the ports of a VirtIO serial device ("virtio-serial")
+SubInclude HAIKU_TOP src add-ons kernel drivers misc virtio_console ;
+# SPDX-SnippetEnd

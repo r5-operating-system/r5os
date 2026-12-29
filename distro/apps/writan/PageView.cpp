@@ -386,23 +386,20 @@ PageView::Draw(BRect updateRect)
 		InvertRect(caret);
 	}
 	if (!fInputText.IsEmpty() && IsFocus()) {
-		// An input method's text before it is confirmed, at the caret,
-		// underlined.
-		BRect caret = _CaretFrame();
-		BFont font(be_plain_font);
-		font.SetSize(std::max(1.0f, caret.Height() * 0.75f));
-		font_height height;
-		font.GetHeight(&height);
-		float width = font.StringWidth(fInputText.String());
-		BRect area(caret.left, caret.top, caret.left + width, caret.bottom);
-		SetHighColor(ui_color(B_DOCUMENT_BACKGROUND_COLOR));
-		FillRect(area);
-		SetFont(&font);
-		SetHighColor(ui_color(B_DOCUMENT_TEXT_COLOR));
-		float baseline = caret.bottom - height.descent;
-		DrawString(fInputText.String(), BPoint(caret.left, baseline));
-		StrokeLine(BPoint(caret.left, baseline + 1),
-			BPoint(caret.left + width, baseline + 1));
+		// An input method's text before it is confirmed, at the caret, as
+		// it looks when it is, with a line under it.
+		DocumentLayout::InputLine line;
+		if (_LayoutInput(&line)) {
+			// The paper, as DocumentLayout::DrawPaper() draws it.
+			SetHighColor(255, 255, 255);
+			FillRect(fInputFrame);
+			fLayout.DrawInput(this, line);
+			rgb_color color = line.runAttributes[0].color;
+			color.alpha = 255;
+			SetHighColor(color);
+			FillRect(BRect(line.frame.left, line.frame.bottom - 1,
+				line.frame.right, line.frame.bottom));
+		}
 	}
 	if (fDropShown) {
 		// Where a drag would land.
@@ -1156,11 +1153,7 @@ PageView::InsertText(const char* text, bool typing)
 		_TypeInEquation(text);
 		return;
 	}
-	character_attributes attributes = CurrentAttributes();
-	if (HasSelection())
-		attributes = _AttributesAt(Selection().start);
-	if (fTypingValid)
-		attributes = fTypingAttributes;
+	character_attributes attributes = _TypingAttributes();
 	BDocumentKit::document_edit_kind kind = typing
 		? BDocumentKit::B_EDIT_TYPING : BDocumentKit::B_EDIT_INSERT;
 	if (fDocument->TrackChanges()) {
@@ -2314,21 +2307,27 @@ PageView::_InputMethod(BMessage* message)
 			break;
 		case B_INPUT_METHOD_STOPPED:
 			fInputMethod = BMessenger();
-			_InvalidateInputText(fInputText);
+			_InvalidateInputText();
 			fInputText = "";
 			break;
 		case B_INPUT_METHOD_CHANGED:
 		{
 			// Review 5.9: only the place of the text is drawn again.
 			const char* text = message->GetString("be:string", "");
-			_InvalidateInputText(fInputText);
+			_InvalidateInputText();
 			if (message->GetBool("be:confirmed", false)) {
 				fInputText = "";
 				if (text[0] != '\0')
 					InsertText(text, true);
 			} else {
 				fInputText = text;
-				_InvalidateInputText(fInputText);
+				DocumentLayout::InputLine line;
+				if (!fInputText.IsEmpty() && _LayoutInput(&line)) {
+					fInputFrame = line.frame | _CaretFrame();
+					fInputFrame.left = line.frame.left;
+					fInputFrame.right = line.frame.right;
+				}
+				_InvalidateInputText();
 			}
 			break;
 		}
@@ -2339,16 +2338,17 @@ PageView::_InputMethod(BMessage* message)
 			// Where each character of the text not yet confirmed is.
 			float scale = Scale();
 			BRect caret = _ToView(_CaretFrame());
-			BFont font(be_plain_font);
-			font.SetSize(std::max(1.0f, _CaretFrame().Height() * 0.75f));
+			DocumentLayout::InputLine line;
+			bool laidOut = !fInputText.IsEmpty() && _LayoutInput(&line);
 			BMessage reply(B_INPUT_METHOD_EVENT);
 			reply.AddInt32("be:opcode", B_INPUT_METHOD_LOCATION_REQUEST);
 			int32 length = fInputText.Length();
 			for (int32 offset = 0; offset < length || offset == 0;) {
-				BString before;
-				fInputText.CopyInto(before, 0, offset);
-				BPoint where(caret.left + font.StringWidth(before) * scale,
-					caret.top);
+				BPoint where = caret.LeftTop();
+				if (laidOut) {
+					where.x += (line.x + line.layout->CaretX(offset)
+						- _CaretFrame().left) * scale;
+				}
 				ConvertToScreen(&where);
 				reply.AddPoint("be:location_reply", where);
 				reply.AddFloat("be:height_reply", caret.Height());
@@ -2377,23 +2377,61 @@ PageView::_CancelInputMethod()
 		fInputMethod.SendMessage(&stop);
 	}
 	fInputMethod = BMessenger();
-	_InvalidateInputText(fInputText);
+	_InvalidateInputText();
 	fInputText = "";
 }
 
 
-//! Review 5.9: the place where an input method's `text` is drawn.
-void
-PageView::_InvalidateInputText(const BString& text)
+character_attributes
+PageView::_TypingAttributes() const
 {
-	if (text.IsEmpty())
-		return;
-	BRect caret = _CaretFrame();
-	BFont font(be_plain_font);
-	font.SetSize(std::max(1.0f, caret.Height() * 0.75f));
-	BRect area(caret.left, caret.top,
-		caret.left + font.StringWidth(text.String()), caret.bottom + 2);
-	Invalidate(_ToView(area).InsetByCopy(-2, -2));
+	if (fTypingValid)
+		return fTypingAttributes;
+	return _AttributesAt(HasSelection() ? Selection().start : fCaret);
+}
+
+
+bool
+PageView::_LayoutInput(DocumentLayout::InputLine* line) const
+{
+	character_attributes look = _TypingAttributes();
+	// The text takes the look of a field before it, not its value.
+	look.field = BDocumentKit::B_FIELD_NONE;
+	look.change = 0;
+
+	BPoint origin;
+	bool rightToLeft = false;
+	if (fEquation != 0) {
+		const MathLayout* math = fLayout.EquationLayoutAt(fEquationAt);
+		const MathSlot* slot = math != NULL
+			? math->Slot(fMathCaret.path, fMathCaret.offset) : NULL;
+		if (slot == NULL || !fLayout.EquationOrigin(fEquationAt, &origin))
+			return false;
+		origin += BPoint(slot->x, -slot->y);
+	} else {
+		if (!fLayout.CaretOrigin(fCaret, &origin))
+			return false;
+		rightToLeft = fLayout.IsRightToLeft(fCaret);
+		if (fDocument->TrackChanges()) {
+			// As DocumentLayout shows inserted text. An author without a
+			// change or a comment has no number yet.
+			look.color = DocumentLayout::AuthorColor(std::max((int32)0,
+				fDocument->AuthorIndex(writan_author())));
+			look.face |= B_UNDERSCORE_FACE;
+		}
+	}
+	fLayout.LayoutInput(*fDocument, fInputText.String(), look, origin,
+		rightToLeft, line);
+	return !line->runAttributes.empty();
+}
+
+
+//! Review 5.9: the place where an input method's text is drawn.
+void
+PageView::_InvalidateInputText()
+{
+	if (!fInputText.IsEmpty() && fInputFrame.IsValid())
+		Invalidate(_ToView(fInputFrame).InsetByCopy(-2, -2));
 }
 
 

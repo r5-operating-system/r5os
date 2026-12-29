@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: MIT -->
+<!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors -->
+<!-- Memory (Haiku's Pairs) redesign sketch for R5 (docs/design/PAIRS.md). A browser sketch; the faces are stand-ins for the R5 program icons. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Memory for R5 - sketch</title>
+<meta name="claude:search" content="A playable sketch of Memory, a redesigned memory game for R5 Operating System: glass cards that flip, icons on the faces, time and moves, a swell for a pair, a shake for a miss and a party on a win. Light and dark, R5 and R5 Modern window looks.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#b8d2f2,#0f1a2c);--win:light-dark(rgba(246,249,253,.66),rgba(26,31,40,.78));--ink:light-dark(#1c2430,#e8edf5);--board:light-dark(rgba(40,70,120,.14),rgba(0,0,0,.3));--btn:light-dark(rgba(255,255,255,.75),rgba(255,255,255,.09))}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;min-height:100vh;color:var(--ink);font:15px/1.4 Manrope,"Noto Sans",sans-serif;overflow-x:clip;display:flex;justify-content:center;align-items:flex-start;padding:24px 10px;
+background:radial-gradient(ellipse 900px 320px at 20% 108%,#4f86c9 0 60%,transparent 61%),radial-gradient(ellipse 1100px 380px at 85% 112%,#6b9fdc 0 60%,transparent 61%),linear-gradient(light-dark(#dce9fa,#1b2c48),var(--bg))}
+.tab{display:inline-flex;align-items:center;gap:8px;height:26px;padding:0 14px 0 8px;background:#ffd633;border:1px solid #b8960f;border-bottom:0;border-radius:4px 4px 0 0;font-size:13px;font-weight:600;color:#1d1d1d}
+.tab i{width:12px;height:12px;border:1px solid #8a700b;border-radius:2px;background:linear-gradient(#fff3b0,#f2c516)}
+.body{position:relative;background:var(--win);backdrop-filter:blur(18px) saturate(140%);border:1px solid rgba(80,100,130,.5);border-radius:0 8px 8px 8px;padding:14px;box-shadow:0 18px 40px rgba(20,40,80,.35)}
+.top{display:flex;justify-content:flex-end;margin-bottom:10px}
+.score{display:flex;flex-direction:column;align-items:flex-end;gap:3px}
+.score b{font-size:30px;font-weight:800;letter-spacing:-1px;line-height:1}
+.best{display:inline-flex;align-items:center;gap:4px;font-size:15px;font-weight:700;opacity:.75}
+.bar{display:flex;justify-content:center;gap:10px;margin-top:10px}
+button{font:600 13px inherit;font-family:inherit;min-height:36px;padding:0 12px;border-radius:6px;border:1px solid rgba(110,130,160,.45);background:var(--btn);color:var(--ink);cursor:pointer}
+button.g{width:36px;height:36px;min-height:0;padding:0;display:inline-grid;place-items:center;background:transparent;border-color:transparent}
+button.g:hover{background:var(--btn);border-color:rgba(110,130,160,.35)}
+button:focus-visible{outline:2px solid #3296ff;outline-offset:2px}
+/* Board and tiles are Doubles' own (docs/design/DOUBLES.md). */
+#board{position:relative;aspect-ratio:1;border-radius:8px;background:var(--board);padding:8px;display:grid;gap:4px}
+.c{position:relative;border-radius:5px;aspect-ratio:1;cursor:pointer;background:rgba(220,235,255,.85);border:1px solid rgba(255,255,255,.35);box-shadow:0 1px 2px rgba(15,23,42,.18),inset 0 1px 0 rgba(255,255,255,.45);display:grid;place-items:center;transition:transform .08s ease-in}
+:root[data-theme=dark] .c{background:rgba(203,213,225,.22)}
+.c svg{width:72%;height:72%;filter:drop-shadow(0 1px 1px rgba(0,0,0,.25))}
+.c.flat{transform:scaleX(0)}
+.c.found{opacity:.6}
+.c.ring{box-shadow:0 0 0 2px #ffd633,0 0 12px rgba(255,214,51,.7)}
+.c.shake{animation:shake .32s}
+@keyframes shake{20%{transform:translateX(-4px)}40%{transform:translateX(4px)}60%{transform:translateX(-3px)}80%{transform:translateX(2px)}}
+.c.pop{animation:pop .22s ease-out}
+@keyframes pop{50%{transform:scale(1.1)}}
+.c.pop::after{content:"";position:absolute;inset:0;border-radius:5px;background:linear-gradient(100deg,transparent 30%,rgba(255,255,255,.75) 50%,transparent 70%) no-repeat;background-size:200% 100%;animation:sweep .42s ease-out forwards}
+@keyframes sweep{from{background-position:150% 0}to{background-position:-50% 0}}
+#party{position:absolute;inset:0;pointer-events:none;z-index:20}
+#hsc{position:absolute;inset:0;width:100%;height:100%;z-index:15;display:none;image-rendering:pixelated;cursor:pointer}
+#nm{position:absolute;left:0;top:0;width:1px;height:1px;opacity:0}
+/* The best times sit straight on the window glass: no board glass behind them (owner, 16 Dec 2026). */
+#board.hs{background:transparent}#board.hs .c{visibility:hidden}
+.modern .tab{height:32px;min-width:250px;padding:0 10px;justify-content:space-between;border:0;border-radius:18px 18px 0 0;background:linear-gradient(#ffe066,#ffd633);margin-bottom:-14px;padding-bottom:14px;box-sizing:content-box}
+.modern .tab i{order:2;width:12px;height:12px;border:1px solid rgba(138,112,11,.35);border-radius:0;background:rgba(255,255,255,.55)}
+.modern .body{border-radius:18px;border:1px solid rgba(255,255,255,.75);padding:18px}
+:root[data-theme=dark] .modern .body{border-color:rgba(255,255,255,.14)}
+.modern #board{border-radius:10px}
+.pick{display:flex;gap:6px;justify-content:center;flex-wrap:wrap;margin:0 0 14px}
+.seg{display:inline-flex;border:1px solid rgba(110,130,160,.45);border-radius:8px;overflow:hidden;background:var(--btn)}
+.seg button{border:0;border-radius:0;background:transparent;min-height:34px}
+.seg button[aria-pressed=true]{background:#3296ff;color:#fff}
+.note{font-size:12px;opacity:.7;text-align:center;margin-top:10px}
+</style>
+</head>
+<body>
+<div style="width:min(100%,520px)">
+<div class="pick">
+	<span class="seg" id="size"><button data-v="4">4 x 4</button><button data-v="6">6 x 6</button><button data-v="8">8 x 8</button></span>
+	<button id="almost">Almost done</button>
+	<span class="seg" id="look"><button data-v="r5">R5</button><button data-v="modern">R5 Modern</button></span>
+	<span class="seg" id="mode"><button data-v="light">Light</button><button data-v="dark">Dark</button></span>
+</div>
+<div class="win modern" id="win">
+	<div class="tab"><i></i>Memory</div>
+	<div class="body">
+		<div class="top"><div class="score"><b id="time">0:00</b><span class="best"><svg viewBox="0 0 24 24" width="15" height="15" fill="#ffb800"><path d="M3 18 2 7l5.5 4L12 4l4.5 7L22 7l-1 11z"/></svg><span id="best">1:12</span>&nbsp;<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><rect x="6" y="3" width="12" height="18" rx="2"/></svg><span id="moves">0</span></span></div></div>
+		<div id="board"><canvas id="hsc"></canvas><input id="nm" maxlength="10" autocomplete="off" aria-label="Your name"></div>
+		<div class="bar">
+			<button class="g" id="new" title="New game (Alt+N)" aria-label="New game"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg></button>
+			<button class="g" id="hs" title="Best times (Alt+H)" aria-label="Best times"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4M12 14v4M8 21h8"/></svg></button>
+			<button class="g" title="More: size of a new game, About Memory" aria-label="More"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="5" cy="12" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/><circle cx="19" cy="12" r="1.2" fill="currentColor"/></svg></button>
+		</div>
+		<canvas id="party"></canvas>
+	</div>
+</div>
+<div class="note">The faces here are stand-ins. In R5 they are the icons of the programs on the system, as in Haiku's Pairs.</div>
+</div>
+<script>
+{
+// Stand-in icons: eight shapes in four Haiku-like gradients, 32 in all.
+const shapes = [
+	'<rect x="5" y="9" width="22" height="16" rx="2"/><path d="M5 12h22"/>',
+	'<circle cx="16" cy="16" r="11"/>',
+	'<path d="M16 4 28 26H4z"/>',
+	'<path d="M16 4l3.5 7.5 8 1-6 5.5 1.7 8L16 22l-7.2 4 1.7-8-6-5.5 8-1z"/>',
+	'<path d="M16 27C6 20 3 14 6 9c3-4 8-3 10 1 2-4 7-5 10-1 3 5 0 11-10 18z"/>',
+	'<rect x="6" y="6" width="20" height="20" rx="4" transform="rotate(45 16 16)"/>',
+	'<path d="M6 8h20v13H14l-6 5v-5H6z"/>',
+	'<path d="M20 4a12 12 0 1 0 8 18A10 10 0 0 1 20 4z"/>'];
+const colors = [["#ffe27a", "#e0a400"], ["#9fd4ff", "#2f7fd6"], ["#a8ec9c", "#37a33a"], ["#ffa9a9", "#d64040"]];
+const icon = k => { const [a, b] = colors[k % 4]; return `<svg viewBox="0 0 32 32"><defs><linearGradient id="g${k}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs><g fill="url(#g${k})" stroke="#152234" stroke-width="1.3" stroke-linejoin="round">${shapes[k >> 2]}</g></svg>`; };
+let n = 4, deck, open = [], found, moves, t0, timer, done;
+const board = document.getElementById("board"), time = document.getElementById("time"), movesEl = document.getElementById("moves"), hsc = document.getElementById("hsc");
+const fmt = s => (s / 60 | 0) + ":" + String(s % 60).padStart(2, "0");
+const best = { 4: [["ADA", 38, 9], ["BO", 52, 12], ["R5 USER", 61, 14]], 6: [["ADA", 112, 31], ["BO", 140, 36], ["SAM", 171, 40], ["R5 USER", 205, 44]], 8: [["ADA", 290, 70]] };
+let hsOpen = false, entry = null;
+const PF = {
+"A":[".###.","#...#","#...#","#####","#...#","#...#","#...#"],
+"B":["####.","#...#","#...#","####.","#...#","#...#","####."],
+"C":[".###.","#...#","#....","#....","#....","#...#",".###."],
+"D":["####.","#...#","#...#","#...#","#...#","#...#","####."],
+"E":["#####","#....","#....","####.","#....","#....","#####"],
+"G":[".###.","#...#","#....","#.###","#...#","#...#",".###."],
+"H":["#...#","#...#","#...#","#####","#...#","#...#","#...#"],
+"I":[".###.","..#..","..#..","..#..","..#..","..#..",".###."],
+"J":["..###","...#.","...#.","...#.","#..#.","#..#.",".##.."],
+"K":["#...#","#..#.","#.#..","##...","#.#..","#..#.","#...#"],
+"L":["#....","#....","#....","#....","#....","#....","#####"],
+"M":["#...#","##.##","#.#.#","#.#.#","#...#","#...#","#...#"],
+"N":["#...#","##..#","#.#.#","#..##","#...#","#...#","#...#"],
+"O":[".###.","#...#","#...#","#...#","#...#","#...#",".###."],
+"P":["####.","#...#","#...#","####.","#....","#....","#...."],
+"R":["####.","#...#","#...#","####.","#.#..","#..#.","#...#"],
+"S":[".####","#....","#....",".###.","....#","....#","####."],
+"T":["#####","..#..","..#..","..#..","..#..","..#..","..#.."],
+"U":["#...#","#...#","#...#","#...#","#...#","#...#",".###."],
+"W":["#...#","#...#","#...#","#.#.#","#.#.#","#.#.#",".#.#."],
+"X":["#...#","#...#",".#.#.","..#..",".#.#.","#...#","#...#"],
+"Y":["#...#","#...#",".#.#.","..#..","..#..","..#..","..#.."],
+"0":[".###.","#...#","#..##","#.#.#","##..#","#...#",".###."],
+"1":["..#..",".##..","..#..","..#..","..#..","..#..",".###."],
+"2":[".###.","#...#","....#","...#.","..#..",".#...","#####"],
+"3":["####.","....#","....#",".###.","....#","....#","####."],
+"4":["...#.","..##.",".#.#.","#..#.","#####","...#.","...#."],
+"5":["#####","#....","####.","....#","....#","#...#",".###."],
+"6":[".###.","#....","#....","####.","#...#","#...#",".###."],
+"7":["#####","....#","...#.","..#..",".#...",".#...",".#..."],
+"8":[".###.","#...#","#...#",".###.","#...#","#...#",".###."],
+"9":[".###.","#...#","#...#",".####","....#","....#",".###."],
+".":[".....",".....",".....",".....",".....",".##..",".##.."],
+"x":[".....",".....","#...#",".#.#.","..#..",".#.#.","#...#"],
+"=":[".....",".....","#####",".....","#####",".....","....."],
+"_":[".....",".....",".....",".....",".....",".....","#####"],
+"?":[".###.","#...#","....#","...#.","..#..",".....","..#.."],
+"!":["..#..","..#..","..#..","..#..","..#..",".....","..#.."],
+" ":[".....",".....",".....",".....",".....",".....","....."],
+"F":["#####","#....","#....","####.","#....","#....","#...."],"Q":[".###.","#...#","#...#","#...#","#.#.#","#..#.",".##.#"],"V":["#...#","#...#","#...#","#...#","#...#",".#.#.","..#.."],"Z":["#####","....#","...#.","..#..",".#...","#....","#####"],"-":[".....",".....",".....",".###.",".....",".....","....."],"+":[".....","..#..","..#..","#####","..#..","..#..","....."]};
+function deal() {
+	const pairs = n * n / 2, ids = [...Array(32).keys()].sort(() => Math.random() - .5).slice(0, pairs);
+	deck = [...ids, ...ids].sort(() => Math.random() - .5);
+	found = new Set(); open = []; moves = 0; done = false; t0 = 0; clearInterval(timer); time.textContent = "0:00";
+	board.style.gridTemplateColumns = `repeat(${n},1fr)`;
+	board.querySelectorAll(".c").forEach(e => e.remove());
+	deck.forEach((id, i) => { const e = document.createElement("div"); e.className = "c"; e.tabIndex = 0; e.setAttribute("role", "button"); e.setAttribute("aria-label", "Card " + (i + 1)); e.onclick = () => tap(i); e.onkeydown = ev => { if (ev.key == " " || ev.key == "Enter") { ev.preventDefault(); tap(i); } }; board.append(e); });
+	movesEl.textContent = 0; showBest(); closeHS();
+}
+const cell = i => board.querySelectorAll(".c")[i];
+function flip(i, face) {
+	const e = cell(i); e.classList.add("flat");
+	setTimeout(() => { e.innerHTML = face ? icon(deck[i]) : ""; e.classList.remove("flat"); }, 80);
+}
+function tap(i) {
+	if (done || found.has(i) || open.includes(i)) return;
+	if (open.length == 2) { open.forEach(j => flip(j, false)); open = []; }
+	if (!t0) { t0 = Date.now(); timer = setInterval(() => time.textContent = fmt((Date.now() - t0) / 1000 | 0), 250); }
+	flip(i, true); open.push(i);
+	if (open.length < 2) return;
+	moves++; movesEl.textContent = moves;
+	const [a, b] = open;
+	if (deck[a] == deck[b]) {
+		found.add(a); found.add(b); open = [];
+		setTimeout(() => [a, b].forEach(j => { const e = cell(j); e.classList.remove("pop"); void e.offsetWidth; e.classList.add("pop"); setTimeout(() => e.classList.add("found"), 260); }), 170);
+		if (found.size == deck.length) setTimeout(win, 500);
+	} else {
+		setTimeout(() => [a, b].forEach(j => { const e = cell(j); e.classList.remove("shake"); void e.offsetWidth; e.classList.add("shake"); }), 180);
+		setTimeout(() => { if (open.length == 2 && open[0] == a && open[1] == b) { open.forEach(j => flip(j, false)); open = []; } }, 900);
+	}
+}
+function win() {
+	done = true; clearInterval(timer);
+	const secs = (Date.now() - t0) / 1000 | 0, l = best[n];
+	party();
+	let row = l.findIndex(r => secs < r[1] || (secs == r[1] && moves < r[2])); if (row < 0) row = l.length; if (row >= 10) return;
+	setTimeout(() => { l.splice(row, 0, ["", secs, moves]); l.length = Math.min(l.length, 10); entry = { row, text: "" }; const nm = document.getElementById("nm"); nm.value = ""; openHS(); nm.focus(); }, 1600);
+}
+function showBest() { const b = best[n][0]; document.getElementById("best").textContent = b ? fmt(b[1]) : "-"; }
+function drawHS() {
+	const c = hsc, r = board.getBoundingClientRect(), W = Math.round(r.width), H = Math.round(r.height);
+	c.width = W; c.height = H; const g = c.getContext("2d"), dark = document.documentElement.dataset.theme == "dark";
+	const gold = dark ? "#ffb800" : "#d98e00", ink = dark ? "#e2e8f0" : "#1e293b", blue = dark ? "#3898ff" : "#0084ff", sh = dark ? "rgba(0,0,0,.45)" : "rgba(255,255,255,.9)";
+	const put = (str, px, x, y, col) => { for (const ch of str) { const f = PF[ch] || PF["?"]; for (let rr = 0; rr < 7; rr++) for (let k = 0; k < 5; k++) if (f[rr][k] == "#") { g.fillStyle = sh; g.fillRect(x + k * px + 1, y + rr * px + 1, px, px); g.fillStyle = col; g.fillRect(x + k * px, y + rr * px, px, px); } x += 6 * px; } };
+	const wd = (s, px) => s.length * 6 * px - px, u = Math.max(2, Math.floor(W / 150)), big = u + 1, sm = u - 1 || 1, title = "BEST TIMES " + n + "X" + n;
+	let y = Math.round(H * .06);
+	put(title, big, Math.round((W - wd(title, big)) / 2), y, dark ? "#ffb800" : "#0f172a"); y += 7 * big + Math.round(H * .05);
+	const L = Math.round(W * .06), R = W - L, mX = R - wd("MOVES", sm);
+	put("NO. NAME", sm, L, y, blue); put("TIME", sm, mX - 4 * 6 * u - wd("TIME", sm), y, blue); put("MOVES", sm, mX, y, blue); y += 7 * sm + Math.round(H * .03);
+	const rowH = Math.round((H * .72) / 10), l = best[n];
+	if (!l.length) put("NO GAMES YET", u, Math.round((W - wd("NO GAMES YET", u)) / 2), y + rowH * 3, ink);
+	l.forEach((row, i) => {
+		const mine = entry && entry.row == i, col = mine ? gold : ink;
+		if (mine) { g.fillStyle = "rgba(255,184,0,.18)"; g.fillRect(L - 6, y - 4, R - L + 12, 7 * u + 8); }
+		put(String(i + 1).padStart(2, " ") + ".", u, L, y, col);
+		put(mine ? entry.text + (Math.floor(performance.now() / 400) % 2 ? "_" : " ") : row[0], u, L + 4 * 6 * u, y, col);
+		const t = fmt(row[1]).replace(":", "."); put(t, u, mX - 4 * 6 * u - wd(t, u), y, mine ? gold : blue);
+		const m = String(row[2]); put(m, u, R - wd(m, u), y, mine ? gold : blue);
+		y += rowH;
+	});
+	const foot = entry ? "TYPE YOUR NAME  ENTER = OK" : "ESC OR TAP = CLOSE";
+	put(foot, sm, Math.round((W - wd(foot, sm)) / 2), H - 7 * sm - Math.round(H * .04), blue);
+}
+function openHS() { hsOpen = true; board.classList.add("hs"); hsc.style.display = "block"; drawHS(); }
+function closeHS() { hsOpen = false; entry = null; board.classList.remove("hs"); hsc.style.display = "none"; document.getElementById("nm").blur(); }
+(function blink() { if (hsOpen && entry) drawHS(); setTimeout(blink, 400); })();
+hsc.onclick = () => { if (entry) document.getElementById("nm").focus(); else closeHS(); };
+document.getElementById("nm").addEventListener("input", e => { if (!entry) return; entry.text = e.target.value.toUpperCase().replace(/[^A-Z0-9 .\-_]/g, "").slice(0, 10); drawHS(); });
+addEventListener("keydown", e => {
+	if (!hsOpen) return;
+	if (e.key == "Escape" || (e.key == "Enter" && entry)) { if (entry) best[n][entry.row][0] = entry.text || "R5 USER"; if (e.key == "Escape") closeHS(); else { entry = null; document.getElementById("nm").blur(); drawHS(); showBest(); } e.stopImmediatePropagation(); }
+}, true);
+function party() {
+	const c = document.getElementById("party"), r = c.getBoundingClientRect(); c.width = r.width; c.height = r.height;
+	const x = c.getContext("2d"), bits = Array.from({ length: 120 }, () => ({ x: r.width / 2, y: r.height * .45, vx: (Math.random() - .5) * 9, vy: -Math.random() * 9 - 3, c: ["#ffd633", "#3898ff", "#e5484d", "#37a33a"][Math.random() * 4 | 0] }));
+	let f = 0; (function step() { x.clearRect(0, 0, c.width, c.height); bits.forEach(b => { b.vy += .3; b.x += b.vx; b.y += b.vy; x.fillStyle = b.c; x.fillRect(b.x, b.y, 6, 4); }); if (++f < 90) requestAnimationFrame(step); else x.clearRect(0, 0, c.width, c.height); })();
+}
+document.getElementById("new").onclick = deal;
+document.getElementById("hs").onclick = () => hsOpen ? closeHS() : openHS();
+document.getElementById("almost").onclick = () => { deal(); const left = deck[0]; deck.forEach((id, i) => { if (id != left) { found.add(i); const e = cell(i); e.innerHTML = icon(id); e.classList.add("found"); } }); t0 = Date.now() - 40000; timer = setInterval(() => time.textContent = fmt((Date.now() - t0) / 1000 | 0), 250); moves = n * n / 2 - 1 + 4; movesEl.textContent = moves; };
+const seg = (id, f) => { const s = document.getElementById(id); s.querySelectorAll("button").forEach(b => b.onclick = () => { s.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x == b)); f(b.dataset.v); }); s.querySelector("button").click(); };
+seg("look", v => document.getElementById("win").classList.toggle("modern", v == "modern"));
+seg("mode", v => { document.documentElement.dataset.theme = v; if (hsOpen) drawHS(); });
+seg("size", v => { n = +v; deal(); });
+}
+</script>
+</body>
+</html>

@@ -79,6 +79,15 @@
 #define PARAM_IS_MUTE(id)					(((id) & 0xf) == 0x7)
 #define PARAM_IS_GAIN(id)					(((id) & 0xf) == 0x8)
 #define PARAM_IS_BALANCE(id)				(((id) & 0xf) == 0x9)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// The level of an input (id > 0) or the master output (id 0) for Media's
+// meters (issue #5680): a hidden B_LEVEL parameter, left and right, 0 to 1
+// (more is clipping), the loudest sample since the last read.
+#define PARAM_LEVEL(id)						(((id) << 16) | 0xb)
+#define PARAM_IS_LEVEL(id)					(((id) & 0xf) == 0xb)
+// SPDX-SnippetEnd
 
 #define FORMAT_USER_DATA_TYPE 		0x7294a8f3
 #define FORMAT_USER_DATA_MAGIC_1	0xc84173bd
@@ -1397,6 +1406,31 @@ AudioMixer::GetParameterValue(int32 id, bigtime_t *last_change, void *value,
 	TRACE("GetParameterValue: id 0x%08lx, ioSize %ld\n", id, *ioSize);
 	int param = PARAM(id);
 	fCore->Lock();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (PARAM_IS_LEVEL(id)) {
+		if (*ioSize < 2 * sizeof(float))
+			goto err;
+		float* peaks = static_cast<float*>(value);
+		peaks[0] = 0.0f;
+		peaks[1] = 0.0f;
+		if (param == 0)
+			fCore->TakeOutputPeaks(peaks);
+		else {
+			for (int i = 0; MixerInput* input = fCore->Input(i); i++) {
+				if (input->ID() == param) {
+					input->TakePeaks(peaks);
+					break;
+				}
+			}
+		}
+		*ioSize = 2 * sizeof(float);
+		*last_change = TimeSource()->Now();
+		fCore->Unlock();
+		return B_OK;
+	}
+// SPDX-SnippetEnd
 	if (PARAM_IS_ETC(id)) {
 		switch (ETC(id)) {
 			case 10:	// Attenuate mixer output by 3dB
@@ -1917,6 +1951,14 @@ AudioMixer::UpdateParameterWeb()
 		}
 		group->MakeNullParameter(PARAM_STR3(0), B_MEDIA_RAW_AUDIO,
 			B_TRANSLATE("To output"), B_WEB_BUFFER_OUTPUT);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		BContinuousParameter* level = group->MakeContinuousParameter(
+			PARAM_LEVEL(0), B_MEDIA_RAW_AUDIO, "Level", B_LEVEL, "", 0, 1, 0);
+		level->SetChannelCount(2);
+		level->SetFlags(B_HIDDEN_PARAMETER);
+// SPDX-SnippetEnd
 	}
 
 	for (int i = 0; (in = fCore->Input(i)); i++) {
@@ -1968,6 +2010,15 @@ AudioMixer::UpdateParameterWeb()
 		}
 		group->MakeNullParameter(PARAM_STR3(in->ID()), B_MEDIA_RAW_AUDIO,
 			B_TRANSLATE("To master"), B_WEB_BUFFER_OUTPUT);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		BContinuousParameter* level = group->MakeContinuousParameter(
+			PARAM_LEVEL(in->ID()), B_MEDIA_RAW_AUDIO, "Level", B_LEVEL, "", 0,
+			1, 0);
+		level->SetChannelCount(2);
+		level->SetFlags(B_HIDDEN_PARAMETER);
+// SPDX-SnippetEnd
 	}
 
 	if (fCore->Settings()->AllowOutputChannelRemapping()) {

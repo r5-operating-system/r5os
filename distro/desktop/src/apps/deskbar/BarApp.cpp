@@ -107,6 +107,7 @@ namespace BPrivate {
 #include <String.h>
 #include <WindowInfo.h>
 #include <R5Admin.h>
+#include <R5Icons.h>
 #include <R5UI.h>
 #include <pwd.h>
 #include <unistd.h>
@@ -129,10 +130,13 @@ namespace BPrivate {
 
 #include "BarSettings.h"
 #include "DeskbarStyle.h"
+#include "DeskbarMenuPanel.h"
 #include "ExpandoMenuBar.h"
 #include "InstallerItems.h"
+#include <PowerRoster.h>
 #include <R5InstallerDeskbar.h>
 #include "ShowHideMenuItem.h"
+#include "SleepItems.h"
 #include <algorithm>
 #include <strings.h>
 #include <syslog.h>
@@ -276,6 +280,8 @@ TBarApp::TBarApp()
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 	fBarView->ApplyStyle();
+	// the Settings page index for the menu's search (issue #5695)
+	R5Deskbar::PrepareMenuPanel();
 // SPDX-SnippetEnd
 	fBarWindow->Unlock();
 // SPDX-SnippetBegin
@@ -292,6 +298,8 @@ TBarApp::TBarApp()
 		BMessenger(R5_RECOVERY_SIGNATURE).SendMessage(
 			R5_INSTALLER_PILL_SHOWN);
 	}
+	if (!R5Deskbar::InstallerMode())
+		R5Deskbar::WatchSleep();
 // SPDX-SnippetEnd
 
 	// this messenger now targets the barview instead of the
@@ -425,6 +433,12 @@ TBarApp::SaveSettings()
 		prefs.AddBool("rounded", fSettings.rounded);
 		prefs.AddBool("floating", fSettings.floating);
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// the Deskbar menu (docs/design/DESKBAR-MENU.md)
+		prefs.AddBool("allAppsApplets", fSettings.allAppsApplets);
+// SPDX-SnippetEnd
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
@@ -459,24 +473,11 @@ TBarApp::SaveSettings()
 void
 TBarApp::InitSettings()
 {
-	// compute metrics
-	sIconGap = ceilf(be_control_look->DefaultLabelSpacing() / 3.0f);
-
-	gDragRegionWidth = be_control_look->ComposeSpacing(B_USE_HALF_ITEM_SPACING);
-	gDragWidth = ceilf(gDragRegionWidth * 0.6f);
-
-	gMinReplicantHeight = gMinReplicantWidth =
-		be_control_look->ComposeIconSize(B_MINI_ICON).IntegerWidth() + 1;
-
-	// 1 pixel for left gutter
-	// space for replicant tray (6 items)
-	// 6 pixel drag region
-	gMinimumTrayWidth = sIconGap + gMinReplicantWidth
-		+ (kMinimumReplicantCount * sIconGap)
-		+ (kMinimumReplicantCount * gMinReplicantWidth) + kGutter;
-
-	gMinimumWindowWidth = kGutter + gMinimumTrayWidth + gDragRegionWidth;
-	gMaximumWindowWidth = gMinimumWindowWidth * 2;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	_InitMetrics();
+// SPDX-SnippetEnd
 
 	// defaults
 	desk_settings settings;
@@ -514,6 +515,8 @@ TBarApp::InitSettings()
 	settings.layout = fDefaultSettings.layout = R5Deskbar::kLayoutVertical;
 	settings.rounded = fDefaultSettings.rounded = false;
 	settings.floating = fDefaultSettings.floating = true;
+	// the Deskbar menu: the desktop applets only in search
+	settings.allAppsApplets = fDefaultSettings.allAppsApplets = false;
 	// Fixed normal (Vertical) width for Default (R5)
 	settings.width = fDefaultSettings.width
 		= std::max(gMinimumWindowWidth, R5Deskbar::Size(228));
@@ -643,6 +646,12 @@ TBarApp::InitSettings()
 			settings.floating = prefs.GetBool("floating",
 				fDefaultSettings.floating);
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			settings.allAppsApplets = prefs.GetBool("allAppsApplets",
+				fDefaultSettings.allAppsApplets);
+// SPDX-SnippetEnd
 		}
 
 		// constrain width setting within limits
@@ -673,6 +682,95 @@ TBarApp::InitSettings()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+//!	The sizes that come from the plain font.
+void
+TBarApp::_InitMetrics()
+{
+	const BControlLook* look = be_control_look;
+	sIconGap = ceilf(look->DefaultLabelSpacing() / 3.0f);
+	gDragRegionWidth = look->ComposeSpacing(B_USE_HALF_ITEM_SPACING);
+	gDragWidth = ceilf(0.6f * gDragRegionWidth);
+	gMinReplicantWidth = look->ComposeIconSize(B_MINI_ICON).IntegerWidth() + 1;
+	gMinReplicantHeight = gMinReplicantWidth;
+
+	// the gutter at the left, the tray with its items, and the drag region
+	gMinimumTrayWidth = kGutter
+		+ (kMinimumReplicantCount + 1) * (sIconGap + gMinReplicantWidth);
+	gMinimumWindowWidth = kGutter + gMinimumTrayWidth + gDragRegionWidth;
+	gMaximumWindowWidth = 2 * gMinimumWindowWidth;
+}
+
+
+/*!	The switcher (Twitcher) measures its window and takes its icons when it is
+	made. It keeps pointers into the icon cache, so it goes before that does.
+*/
+void
+TBarApp::_QuitSwitcher()
+{
+	BLooper* looper = NULL;
+	BHandler* manager = fSwitcherMessenger.Target(&looper);
+	if (manager == NULL || looper == NULL)
+		return;
+	Unsubscribe(fSwitcherMessenger);
+	fSwitcherMessenger = BMessenger();
+	if (!looper->Lock())
+		return;
+	looper->RemoveHandler(manager);
+	looper->Quit();
+	delete manager;
+}
+
+
+/*!	The system fonts changed, as they do with the scale of the desktop: the
+	Deskbar has to look as it does when it starts with them.
+*/
+void
+TBarApp::_FontsChanged()
+{
+	_QuitSwitcher();
+
+	if (fBarWindow->Lock()) {
+		const float minimumBefore = gMinimumWindowWidth;
+		_InitMetrics();
+		fDefaultSettings.width
+			= std::max(gMinimumWindowWidth, R5Deskbar::Size(228));
+		// ApplyStyle() sets the width of the R5 styles. In Classic the
+		// narrowest bar stays the narrowest, another width stays if it can.
+		if (fSettings.width == minimumBefore)
+			fSettings.width = gMinimumWindowWidth;
+		fSettings.width = std::min(std::max(fSettings.width,
+			gMinimumWindowWidth), gMaximumWindowWidth);
+
+		{
+			BAutolock autolock(sSubscriberLock);
+			for (int32 i = 0; i < sBarTeamInfoList.CountItems(); i++) {
+				BarTeamInfo* barInfo
+					= (BarTeamInfo*)sBarTeamInfoList.ItemAt(i);
+				bool cached = false;
+				for (int32 j = 0; j < kIconCacheCount; j++) {
+					if (barInfo->iconCache[j] == barInfo->icon)
+						cached = true;
+					delete barInfo->iconCache[j];
+					barInfo->iconCache[j] = NULL;
+				}
+				if (!cached)
+					delete barInfo->icon;
+				barInfo->icon = NULL;
+			}
+		}
+		ResizeTeamIcons();
+		fBarView->FontsChanged();
+		fBarWindow->Unlock();
+	}
+
+	fSwitcherMessenger = BMessenger(new TSwitchManager());
+}
+// SPDX-SnippetEnd
+
+
 void
 TBarApp::MessageReceived(BMessage* message)
 {
@@ -685,6 +783,19 @@ TBarApp::MessageReceived(BMessage* message)
 			if (!R5Deskbar::InstallerMode())
 				_SetStyle(message);
 			break;
+
+		// Desktop and Deskbar: the desktop applets in All apps of the
+		// Deskbar menu (docs/design/DESKBAR-MENU.md), absolute
+		case R5Deskbar::kMsgAllAppsApplets:
+		{
+			bool on;
+			if (message->FindBool("on", &on) == B_OK
+				&& !R5Deskbar::InstallerMode()) {
+				fSettings.allAppsApplets = on;
+				SaveSettings();
+			}
+			break;
+		}
 
 		// Deskbar's installer mode (docs/design/INSTALLER.md, step 2)
 		case R5_INSTALLER_BUSY:
@@ -904,6 +1015,11 @@ TBarApp::MessageReceived(BMessage* message)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
+			// it decides whether the Deskbar keeps its edge free
+			if (fBarWindow->Lock()) {
+				fBarView->UpdateScreenEdge();
+				fBarWindow->Unlock();
+			}
 			SaveSettings();
 // SPDX-SnippetEnd
 			break;
@@ -918,6 +1034,11 @@ TBarApp::MessageReceived(BMessage* message)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
+			// it decides whether the Deskbar keeps its edge free
+			if (fBarWindow->Lock()) {
+				fBarView->UpdateScreenEdge();
+				fBarWindow->Unlock();
+			}
 			SaveSettings();
 // SPDX-SnippetEnd
 			break;
@@ -1047,6 +1168,14 @@ TBarApp::MessageReceived(BMessage* message)
 			fBarWindow->Unlock();
 			break;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		case kFontsChanged:
+			_FontsChanged();
+			break;
+
+// SPDX-SnippetEnd
 		case kResizeTeamIcons:
 		{
 			int32 oldIconSize = fSettings.iconSize;
@@ -1097,9 +1226,17 @@ TBarApp::MessageReceived(BMessage* message)
 			fSwitcherMessenger.SendMessage(message);
 			break;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 		case kSuspendSystem:
-			// TODO: Call BRoster?
+			R5Deskbar::GoToSleep();
 			break;
+
+		case kMsgPowerChanged:
+			R5Deskbar::ShowSleepNotice(message);
+			break;
+// SPDX-SnippetEnd
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
@@ -1206,6 +1343,16 @@ TBarApp::MessageReceived(BMessage* message)
 			status_t error = rosterPrivate.ShutDown(reboot, confirm, false);
 			if (error != B_OK)
 				fprintf(stderr, "Shutdown failed: %s\n", strerror(error));
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// Deskbar's stderr is not kept: the installer's pill shut down
+			// "did nothing" without a trace (X1, 16 Dec 2026).
+			if (error != B_OK) {
+				syslog(LOG_WARNING, "Deskbar: %s failed: %s\n",
+					reboot ? "restart" : "shut down", strerror(error));
+			}
+// SPDX-SnippetEnd
 
 			break;
 		}
@@ -1673,8 +1820,12 @@ TBarApp::AddTeam(team_id team, uint32 flags, const char* sig, entry_ref* ref)
 			BList* tList = new BList(*(barInfo->teams));
 			message.AddPointer("teams", tList);
 
-			BBitmap* icon = new BBitmap(barInfo->icon);
-			ASSERT(icon);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// with its sharp picture (display scaling); NULL draws none
+			BBitmap* icon = r5_bitmap_copy(barInfo->icon);
+// SPDX-SnippetEnd
 
 			message.AddPointer("icon", icon);
 
@@ -1748,12 +1899,13 @@ TBarApp::ResizeTeamIcons()
 int32
 TBarApp::TeamIconSize()
 {
-	static int32 iconSize = 0, composed = 0;
-	int32 saved = fSettings.iconSize;
-	if (iconSize != saved) {
-		composed = be_control_look->ComposeIconSize(saved).IntegerWidth() + 1;
-		iconSize = saved;
-	}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// not kept: the size of the plain font can change
+	int32 composed = be_control_look->ComposeIconSize(fSettings.iconSize)
+		.IntegerWidth() + 1;
+// SPDX-SnippetEnd
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
@@ -1799,6 +1951,77 @@ TBarApp::QuitPreferencesWindow()
 		fPreferencesWindow = NULL;
 	}
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// The team's icon once more, in the size of `icon`, for its sharp picture.
+static void
+renew_team_icon(const char* signature, BBitmap* icon)
+{
+	if (icon == NULL)
+		return;
+	BBitmap fresh(icon->Bounds(), B_RGBA32);
+	if (fresh.InitCheck() != B_OK)
+		return;
+	icon_size size = (icon_size)(icon->Bounds().IntegerWidth() + 1);
+	status_t status = B_ERROR;
+	app_info appInfo;
+	if (be_roster->GetAppInfo(signature, &appInfo) == B_OK) {
+		BFile file(&appInfo.ref, B_READ_ONLY);
+		BAppFileInfo appMime(&file);
+		status = appMime.GetIcon(&fresh, size);
+	}
+	if (status != B_OK)
+		status = BMimeType(B_APP_MIME_TYPE).GetIcon(&fresh, size);
+	if (status == B_OK)
+		r5_bitmap_copy_sharp(&fresh, icon);
+}
+
+
+/*!	The desktop has another scale (docs/design/SCALING.md): the icons that
+	are kept get the sharp picture for it. The bitmaps themselves stay, since
+	menus and the switcher point at them.
+*/
+void
+TBarApp::RenewIcons()
+{
+	BAutolock autolock(sSubscriberLock);
+	if (!autolock.IsLocked())
+		return;
+
+	for (int32 i = 0; i < sBarTeamInfoList.CountItems(); i++) {
+		BarTeamInfo* barInfo = (BarTeamInfo*)sBarTeamInfoList.ItemAt(i);
+		bool cached = false;
+		for (int32 j = 0; j < kIconCacheCount; j++) {
+			renew_team_icon(barInfo->sig, barInfo->iconCache[j]);
+			if (barInfo->iconCache[j] == barInfo->icon)
+				cached = true;
+		}
+		if (!cached)
+			renew_team_icon(barInfo->sig, barInfo->icon);
+	}
+
+	for (int32 i = 0; i < sWindowIconCache.CountItems(); i++) {
+		WindowIconCache* winCache = (WindowIconCache*)sWindowIconCache.ItemAt(i);
+		size_t size;
+		const uint8* data = (const uint8*)AppResSet()->FindResource(
+			B_VECTOR_ICON_TYPE, winCache->id, &size);
+		if (data == NULL)
+			continue;
+		for (int32 j = 0; j < kWindowIconCacheCount; j++) {
+			BBitmap* icon = winCache->iconCache[j];
+			if (icon == NULL)
+				continue;
+			BBitmap fresh(icon->Bounds(), B_RGBA32);
+			if (fresh.InitCheck() == B_OK
+				&& BIconUtils::GetVectorIcon(data, size, &fresh) == B_OK)
+				r5_bitmap_copy_sharp(&fresh, icon);
+		}
+	}
+}
+// SPDX-SnippetEnd
 
 
 status_t
@@ -2027,13 +2250,13 @@ BarTeamInfo::BarTeamInfo(const BarTeamInfo &info)
 	teams(new BList(*info.teams)),
 	flags(info.flags),
 	sig(strdup(info.sig)),
-	name(strdup(info.name)),
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
-	icon(info.icon != NULL ? new BBitmap(*info.icon) : NULL)
-// SPDX-SnippetEnd
+	name(strdup(info.name))
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	icon = r5_bitmap_copy(info.icon);
+// SPDX-SnippetEnd
 	_Init();
 }
 
@@ -2080,9 +2303,13 @@ WindowIconCache::WindowIconCache(int32 id, BBitmap* icon)
 
 WindowIconCache::WindowIconCache(const WindowIconCache &cache)
 	:
-	id(cache.id),
-	icon(new BBitmap(*cache.icon))
+	id(cache.id)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	icon = r5_bitmap_copy(cache.icon);
+// SPDX-SnippetEnd
 	_Init();
 }
 

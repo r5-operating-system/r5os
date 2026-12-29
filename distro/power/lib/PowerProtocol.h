@@ -17,6 +17,7 @@
 #define R5_POWER_SERVICE_SIGNATURE	"application/x-vnd.Haiku-powermanagement"
 	// Haiku's own power_daemon (BServer signature); its launch job is
 	// x-vnd.Haiku-power_daemon
+#define R5_POWER_ADMIN_PORT_NAME	"power admin"
 #define R5_POWER_SETTINGS_NAME		"power"
 	// in B_SYSTEM_SETTINGS_DIRECTORY; driver_settings text
 
@@ -37,6 +38,45 @@ const uint32 kMsgSensorUnwatch		= 'r5sx';
 const uint32 kMsgPowerSetSettings	= 'r5ps';
 	// the settings fields; reply: int32 "status"
 
+// To the service's admin port, from any program (added 15 Dec 2026,
+// docs/design/KEEP-SCREEN-ON.md). The kernel names the team and uid.
+const uint32 kMsgPowerHold			= 'r5ph';
+	// int32 "flags" (power_hold_flags), string "reason", int32 "token"
+	// (since 23 Dec 2026: the sender's own number for the hold, so it can
+	// release a hold whose reply it did not wait for; without one the
+	// service chooses); reply: int32 "status", int32 "token"
+const uint32 kMsgPowerRelease		= 'r5pr';
+	// int32 "token"; reply: int32 "status"
+const uint32 kMsgPowerGetHolds		= 'r5pl';
+	// reply: int32 "status", a BMessage "hold" for each hold of the
+	// sender's account (every account for uid 0)
+
+// Sleep (docs/POWER.md, section 6; added 24 Dec 2026), to the admin port,
+// administrator or grant; kMsgPowerSleep without "wake after" also from the
+// person on screen
+const uint32 kMsgPowerSleep			= 'r5pz';
+	// int32 "wake after", seconds, 0 for never; reply: int32 "status",
+	// string "reason". B_OK: under way, the watchers hear how it ends
+const uint32 kMsgPowerAllowSleep	= 'r5py';
+	// sleep on again after a wake that failed; reply: int32 "status"
+
+static const bigtime_t kPowerSleepNotice = 5000000;
+	// how long all programs together get before a sleep; then the computer
+	// sleeps anyway (owner, 24 Dec 2026)
+
+static const size_t kPowerHoldReasonMax = 128;
+	// bytes; a longer reason is cut at a character boundary
+static const size_t kPowerHoldsPerTeam = 8;
+static const size_t kPowerHoldsPerAccount = 16;
+	// so one person's programs cannot fill the list for everyone
+static const size_t kPowerHoldsMax = 64;
+
+// The power service to itself, through its own looper (r5_admin_mark_local):
+// the holds of an account changed. Watchers and input_server are told here,
+// never on the admin thread.
+const uint32 kMsgPowerHoldsChanged	= 'r5pc';
+	// int32 "uid"
+
 // The settings fields; the same names as the lines of the file.
 #define R5_POWER_PROFILE_BATTERY	"profile_on_battery"
 #define R5_POWER_PROFILE_AC			"profile_on_ac"
@@ -55,6 +95,7 @@ const uint32 kMsgPowerSetSettings	= 'r5ps';
 #define R5_POWER_WAKE_LID			"wake_lid"
 #define R5_POWER_WAKE_KEYBOARD		"wake_keyboard"
 #define R5_POWER_WAKE_MOUSE			"wake_mouse"
+#define R5_POWER_PASSWORD			"password_after_sleep"
 	// bool
 
 // The display-off and sleep choices of the page, in minutes
@@ -83,6 +124,7 @@ power_default_settings(BMessage& settings, bool sleepWorks)
 	settings.AddBool(R5_POWER_WAKE_LID, true);
 	settings.AddBool(R5_POWER_WAKE_KEYBOARD, true);
 	settings.AddBool(R5_POWER_WAKE_MOUSE, false);
+	settings.AddBool(R5_POWER_PASSWORD, true);
 }
 
 

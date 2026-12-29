@@ -72,6 +72,39 @@ static const Record kRecords[] = {
 };
 static const int kRecordCount = sizeof(kRecords) / sizeof(kRecords[0]);
 
+// The Class of Device's Major Service Class bits these records stand for,
+// as one byte: bits 16 to 23 of the Class of Device (Bluetooth Assigned
+// Numbers, "Class of Device": bit 19 is Capturing). Only the service
+// classes R5 publishes are listed. An A2DP source sets Capturing, as the
+// A2DP specification asks of a source; AVRCP sets none. Linux with BlueZ
+// gives the same byte for these records.
+struct ServiceClassBits {
+	uint16_t	uuid;
+	uint8_t		bits;
+};
+
+static const ServiceClassBits kServiceClassBits[] = {
+	{ 0x110a, 0x08 },	// Audio Source: Capturing
+	{ 0x110c, 0x00 },	// A/V Remote Control Target
+	{ 0x110e, 0x00 },	// A/V Remote Control
+};
+
+
+static inline uint8_t
+service_classes()
+{
+	uint8_t classes = 0;
+	const int count = sizeof(kServiceClassBits) / sizeof(kServiceClassBits[0]);
+	for (int i = 0; i < kRecordCount; i++) {
+		for (int j = 0; j < count; j++) {
+			if (kServiceClassBits[j].uuid == kRecords[i].classes[0])
+				classes |= kServiceClassBits[j].bits;
+		}
+	}
+	return classes;
+}
+
+
 static const uint16_t kUUIDL2CAP = 0x0100;
 static const uint16_t kUUIDPublicBrowse = 0x1002;
 

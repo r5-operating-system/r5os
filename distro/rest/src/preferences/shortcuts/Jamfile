@@ -1,0 +1,29 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+#
+# Shortcuts is a launcher that opens the Keyboard shortcuts page of Settings
+# (issue #5658, docs/design/SETTINGS-LAUNCHERS.md). This Jamfile replaces
+# Haiku's; Shortcuts.rdef (signature and icon), main.cpp and ShortcutsApp.h
+# are kept. Haiku's window and list sources stay in the tree and are not
+# built here; ShortcutsSpec.cpp and MetaKeyStateMap.cpp are built into the
+# page (distro/settings/Jamfile).
+
+SubDir HAIKU_TOP src preferences shortcuts ;
+
+UseHeaders [ FDirName $(HAIKU_TOP) src add-ons input_server filters
+	shortcut_catcher ] ;
+
+Application Shortcuts :
+	main.cpp
+	ShortcutsApp.cpp
+	: be libr5ui.so localestub
+		[ MultiArchDefaultGristFiles libshortcuts_shared.a ]
+		[ TargetLibstdc++ ]
+	: Shortcuts.rdef
+	;
+
+DoCatalogs Shortcuts :
+	x-vnd.Haiku-Shortcuts
+	:
+	ShortcutsApp.cpp
+	;

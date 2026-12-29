@@ -346,11 +346,20 @@ InterruptDescriptorTable::Load() const
 InterruptDescriptor
 InterruptDescriptor::Generate(unsigned index)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 David Beckman
+	// SPDX-License-Identifier: MIT
+	// The debug exception (1) gets a stack of its own: it can be delivered
+	// at the first instruction of a syscall entry, still on the user's stack
+	// (see debug_exception_entry in interrupts.S).
 	return index == 3
 		? InterruptDescriptor(uintptr_t(isr_array + index), 0, false)
 		: (index == 8
 			? InterruptDescriptor(uintptr_t(isr_array + index), 1, true)
-			: InterruptDescriptor(uintptr_t(isr_array + index)));
+			: (index == 1
+				? InterruptDescriptor(uintptr_t(isr_array + index), 2, true)
+				: InterruptDescriptor(uintptr_t(isr_array + index))));
+	// SPDX-SnippetEnd
 }
 
 
@@ -446,6 +455,12 @@ x86_descriptors_preboot_init_percpu(kernel_args* args, int cpu)
 	size_t stackSize;
 	tss->ist1 = (addr_t)x86_get_double_fault_stack(cpu, &stackSize);
 	tss->ist1 += stackSize;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 David Beckman
+	// SPDX-License-Identifier: MIT
+	tss->ist2 = (addr_t)x86_get_debug_exception_stack(cpu, &stackSize);
+	tss->ist2 += stackSize;
+	// SPDX-SnippetEnd
 
 	// Set up the descriptor for this TSS.
 	auto tssIndex = sGDT.SetTSS(cpu,
@@ -497,3 +512,24 @@ x86_64_set_user_tls_segment_base(int cpu, addr_t base)
 {
 	return sGDT.SetUserTLS(cpu, base, TLS_COMPAT_SIZE);
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+/*!	Reloads the descriptor tables of \a cpu after it has been reset, e.g. when
+	resuming from ACPI S3. The GDT still marks the TSS as busy, so its
+	descriptor has to be rebuilt before it can be loaded again.
+*/
+void
+x86_descriptors_resume_percpu(int cpu)
+{
+	sGDT.Load();
+
+	auto tssIndex = sGDT.SetTSS(cpu,
+			TSSDescriptor(uintptr_t(&gCPU[cpu].arch.tss), sizeof(struct tss)));
+	TSSDescriptor::LoadTSS(tssIndex);
+
+	sIDT.Load();
+}
+// SPDX-SnippetEnd

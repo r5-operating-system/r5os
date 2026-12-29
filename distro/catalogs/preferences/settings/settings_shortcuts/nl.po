@@ -1,0 +1,189 @@
+msgid ""
+msgstr "Project-Id-Version: x-vnd.R5OS-settings_shortcuts\nLanguage: nl\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+
+#, fuzzy
+#| msgid "Open %program%"
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Open %app%"
+msgstr "%app% openen"
+
+#, fuzzy
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Brightness down"
+msgstr "Helderheid omlaag"
+
+#, fuzzy
+msgctxt "Settings: Keyboard shortcuts"
+msgid "OK"
+msgstr "OK"
+
+#, fuzzy
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Volume up"
+msgstr "Volume omhoog"
+
+#, fuzzy
+msgctxt "Settings: Keyboard shortcuts"
+msgid "No action yet"
+msgstr "Nog geen actie"
+
+#, fuzzy
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Mute"
+msgstr "Dempen"
+
+#, fuzzy
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Run: %command%"
+msgstr "Uitvoeren: %command%"
+
+#, fuzzy
+#| msgid "The keyboard shortcuts could not be saved: %error%"
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Couldn't save the keyboard shortcuts: %error%"
+msgstr "Kan de sneltoetsen niet opslaan: %error%"
+
+#, fuzzy
+#| msgid "%keys% already does \"%action%\". Do you want it to do this instead?"
+msgctxt "Settings: Keyboard shortcuts"
+msgid "%keys% is already used for \"%action%\". Use it for this instead?"
+msgstr "%keys% wordt al gebruikt voor \"%action%\". Hiervoor gebruiken?"
+
+#, fuzzy
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Remove"
+msgstr "Verwijderen"
+
+#, fuzzy
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Brightness up"
+msgstr "Helderheid omhoog"
+
+#, fuzzy
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Action"
+msgstr "Actie"
+
+#, fuzzy
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Not set"
+msgstr "Niet ingesteld"
+
+#. Search words, separated by spaces. Keep the English words and add words in your language.
+#, fuzzy
+msgctxt "Settings: Keyboard shortcuts"
+msgid "shortcut shortcuts hotkey key keys keyboard combination program command volume brightness mute"
+msgstr "shortcut shortcuts hotkey key keys keyboard combination program command volume brightness mute sneltoets toets toetsenbord combinatie programma opdracht helderheid dempen"
+
+#, fuzzy
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Turn the sound down"
+msgstr "Geluid zachter"
+
+#, fuzzy
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Replace"
+msgstr "Vervangen"
+
+#, fuzzy
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Turn the sound up"
+msgstr "Geluid harder"
+
+#, fuzzy
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Mute or unmute the microphone"
+msgstr "Microfoon dempen of aanzetten"
+
+#. Fixed text (owner, 19 Dec 2026): translate the meaning, keep it short
+#, fuzzy
+#| msgid "Start programs and commands with your own keys"
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Keyboard shortcuts for apps and commands"
+msgstr "Sneltoetsen voor apps en opdrachten"
+
+#, fuzzy
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Keyboard shortcuts"
+msgstr "Sneltoetsen"
+
+#, fuzzy
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Shortcut"
+msgstr "Sneltoets"
+
+#, fuzzy
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Mute or unmute the sound"
+msgstr "Geluid dempen of aanzetten"
+
+#, fuzzy
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Cancel"
+msgstr "Annuleren"
+
+#, fuzzy
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Make the screen brighter"
+msgstr "Scherm lichter maken"
+
+#, fuzzy
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Keys:"
+msgstr "Toetsen:"
+
+#, fuzzy
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Key"
+msgstr "Toets"
+
+#, fuzzy
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Choose…"
+msgstr "Kiezen…"
+
+#, fuzzy
+#| msgid "Open a program"
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Open an app"
+msgstr "Een app openen"
+
+#, fuzzy
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Click and press the keys. Esc cancels."
+msgstr "Klik en druk de toetsen in. Esc annuleert."
+
+#, fuzzy
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Add shortcut"
+msgstr "Sneltoets toevoegen"
+
+#, fuzzy
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Microphone mute"
+msgstr "Microfoon dempen"
+
+#, fuzzy
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Run a command"
+msgstr "Een opdracht uitvoeren"
+
+#, fuzzy
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Make the screen darker"
+msgstr "Scherm donkerder maken"
+
+#, fuzzy
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Press the keys…"
+msgstr "Druk de toetsen in…"
+
+#, fuzzy
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Action:"
+msgstr "Actie:"
+
+#, fuzzy
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Volume down"
+msgstr "Volume omlaag"

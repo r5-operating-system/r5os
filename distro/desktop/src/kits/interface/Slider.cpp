@@ -233,6 +233,11 @@ BSlider::_InitBarColor()
 void
 BSlider::_InitObject()
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	SetFlags(Flags() | B_TOUCH_DRAGS);
+	// SPDX-SnippetEnd
 	fLocation.x = 0;
 	fLocation.y = 0;
 	fInitialLocation.x = 0;

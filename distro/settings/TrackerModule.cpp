@@ -37,6 +37,7 @@
 #include <SpaceLayoutItem.h>
 #include <String.h>
 #include <StringList.h>
+#include <StringView.h>
 #include <Window.h>
 
 #include <string.h>
@@ -169,6 +170,8 @@ static const char* kTabNames[] = {
 
 struct TrackerChoices {
 	bool		values[kBoolCount];
+	int32		rowHeight;
+		// kListRowsCompact to kListRowsSpacious, the index of the segment
 	rgb_color	colors[kColorCount];
 };
 
@@ -191,7 +194,7 @@ choices_equal(const TrackerChoices& a, const TrackerChoices& b)
 		if (!same_color(a.colors[i], b.colors[i]))
 			return false;
 	}
-	return true;
+	return a.rowHeight == b.rowHeight;
 }
 
 
@@ -201,6 +204,7 @@ default_choices()
 	TrackerChoices choices;
 	for (int32 i = 0; i < kBoolCount; i++)
 		choices.values[i] = kBoolDefaults[i];
+	choices.rowHeight = kDefaultListRowHeight;
 	choices.colors[kUsedSpaceColor] = kDefaultUsedSpaceColor;
 	choices.colors[kFreeSpaceColor] = kDefaultFreeSpaceColor;
 	choices.colors[kWarningSpaceColor] = kDefaultWarningSpaceColor;
@@ -230,6 +234,7 @@ ask_tracker(TrackerChoices& choices)
 		choices.colors[i] = answer.GetColor(kColorNames[i],
 			choices.colors[i]);
 	}
+	choices.rowHeight = answer.GetInt32("ListRowHeight", choices.rowHeight);
 	return B_OK;
 }
 
@@ -291,6 +296,7 @@ private:
 			BSegmentedControl*	fTabs;
 			BCardLayout*		fCards;
 			BCheckBox*			fBoxes[kBoolCount];
+			BSegmentedControl*	fRowHeight;
 			BRadioButton*		fShowDisksIcon;
 			BRadioButton*		fShowVolumes;
 			BMenuField*			fColorField;
@@ -304,7 +310,8 @@ private:
 };
 
 
-class TrackerModule : public SettingsModule {
+class TrackerModule : public SettingsModule,
+	public SettingsRemadePage {
 public:
 								TrackerModule();
 	virtual						~TrackerModule();
@@ -315,10 +322,11 @@ public:
 	virtual	const char*			Category() const
 									{ return "personalization"; }
 	virtual	const char*			Description() const
-		{ return B_TRANSLATE("Choose how files and folders are shown"); }
+		{ return B_TRANSLATE("Files, folders and file name extensions"); }
 	virtual	const char*			Keywords() const
 		{ return B_TRANSLATE_COMMENT("tracker files folders extensions "
 			"file name extension hidden dotfiles thumbnails navigator "
+			"row height compact spacious "
 			"disks volumes mount network shares grid",
 			"Search words, separated by spaces. Keep the English words and "
 			"add words in your language."); }
@@ -360,6 +368,7 @@ TrackerView::TrackerView(TrackerModule* module)
 	fModule(module),
 	fTabs(NULL),
 	fCards(NULL),
+	fRowHeight(NULL),
 	fShowDisksIcon(NULL),
 	fShowVolumes(NULL),
 	fColorField(NULL),
@@ -439,6 +448,15 @@ TrackerView::_WindowsTab()
 	// Document (#4984)
 	BBox* files = new BBox("files");
 	files->SetLabel(r5_settings_box_title(B_TRANSLATE("Files")));
+	fRowHeight = new BSegmentedControl("ListRowHeight",
+		new BMessage(kMsgChanged));
+	fRowHeight->SetFont(r5_settings_plain_font());
+	fRowHeight->AddSegment(B_TRANSLATE_COMMENT("Compact",
+		"The height of the rows in a list of files"));
+	fRowHeight->AddSegment(B_TRANSLATE_COMMENT("Normal",
+		"The height of the rows in a list of files"));
+	fRowHeight->AddSegment(B_TRANSLATE_COMMENT("Spacious",
+		"The height of the rows in a list of files"));
 	BGroupView* filesInner = new BGroupView(B_VERTICAL, 0);
 	BLayoutBuilder::Group<>(filesInner)
 		.SetInsets(B_USE_DEFAULT_SPACING)
@@ -450,6 +468,13 @@ TrackerView::_WindowsTab()
 		.Add(_CheckBox(kGenerateImageThumbnails,
 			B_TRANSLATE("Show thumbnails")))
 		.Add(_CheckBox(kShowFolderSizes, B_TRANSLATE("Show folder sizes")))
+		.AddStrut(B_USE_HALF_ITEM_SPACING)
+		.AddGroup(B_HORIZONTAL)
+			.Add(new BStringView("row height label",
+				B_TRANSLATE("Row height:")))
+			.Add(fRowHeight)
+			.AddGlue()
+			.End()
 		.AddGlue();
 	files->AddChild(filesInner);
 
@@ -467,6 +492,7 @@ TrackerView::_WindowsTab()
 		.AddGroup(B_HORIZONTAL, 0)
 			.Add(BSpaceLayoutItem::CreateHorizontalStrut(indent))
 			.Add(_CheckBox(kShowNavigator, B_TRANSLATE("Show navigator")))
+			.AddGlue()
 			.End()
 		// Tracker stores the opposite, "TransparentSelection"
 		.Add(_CheckBox(kTransparentSelection,
@@ -510,6 +536,7 @@ TrackerView::_DesktopTab()
 			.Add(BSpaceLayoutItem::CreateHorizontalStrut(indent))
 			.Add(_CheckBox(kMountSharedVolumesOntoDesktop,
 				B_TRANSLATE("Show shared volumes on Desktop")))
+			.AddGlue()
 			.End()
 		.AddGlue();
 	box->AddChild(inner);
@@ -576,6 +603,7 @@ TrackerView::AttachedToWindow()
 		if (fBoxes[i] != NULL)
 			fBoxes[i]->SetTarget(this);
 	}
+	fRowHeight->SetTarget(this);
 	fShowDisksIcon->SetTarget(this);
 	fShowVolumes->SetTarget(this);
 	fColorControl->SetTarget(this);
@@ -622,6 +650,7 @@ TrackerView::_Read() const
 		= fShowVolumes->Value() == B_CONTROL_ON;
 	if (!choices.values[kSingleWindowBrowse])
 		choices.values[kShowNavigator] = false;
+	choices.rowHeight = fRowHeight->Value();
 	return choices;
 }
 
@@ -644,6 +673,7 @@ TrackerView::ApplyState(const TrackerChoices& choices)
 		fShowDisksIcon->SetValue(B_CONTROL_ON);
 	else
 		fShowVolumes->SetValue(B_CONTROL_ON);
+	fRowHeight->SetValue(choices.rowHeight);
 	_ShowColor();
 	_SyncEnabled();
 	fUpdating = false;
@@ -894,6 +924,8 @@ TrackerModule::_Apply(const TrackerChoices& target)
 		if (!same_color(target.colors[i], fCommitted.colors[i]))
 			message.AddColor(kColorNames[i], target.colors[i]);
 	}
+	if (target.rowHeight != fCommitted.rowHeight)
+		message.AddInt32("ListRowHeight", target.rowHeight);
 	if (message.IsEmpty())
 		return B_OK;
 

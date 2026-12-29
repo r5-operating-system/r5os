@@ -4,21 +4,21 @@ Gegenereerd door `scripts/tracker-report.py`. Niet met de hand bewerken.
 
 | R5-status | Aantal |
 |---|---|
-| open | 3656 |
-| in-progress | 8 |
-| fixed | 162 |
+| open | 3644 |
+| in-progress | 11 |
+| fixed | 171 |
 | wontfix | 0 |
 | not-applicable | 110 |
 | **totaal in tracker** | **3936** |
 | open bij Haiku (laatste import) | 3936 |
 
-Nog open in R5OS: **2368** bugs, **1244** enhancements, rest overig (van 3664 open/bezig).
+Nog open in R5OS: **2359** bugs, **1244** enhancements, rest overig (van 3655 open/bezig).
 
 ## Type
 
 | Type | Aantal |
 |---|---|
-| bug | 2368 |
+| bug | 2359 |
 | enhancement | 1244 |
 | task | 52 |
 
@@ -26,7 +26,7 @@ Nog open in R5OS: **2368** bugs, **1244** enhancements, rest overig (van 3664 op
 
 | Priority | Aantal |
 |---|---|
-| normal | 3387 |
+| normal | 3378 |
 | low | 247 |
 | high | 28 |
 | critical | 1 |
@@ -36,7 +36,7 @@ Nog open in R5OS: **2368** bugs, **1244** enhancements, rest overig (van 3664 op
 
 | Milestone | Aantal |
 |---|---|
-| Unscheduled | 2902 |
+| Unscheduled | 2893 |
 | R1 | 414 |
 | R1.1 | 296 |
 | R1/beta7 | 25 |
@@ -50,7 +50,7 @@ Nog open in R5OS: **2368** bugs, **1244** enhancements, rest overig (van 3664 op
 | Applications/Tracker | 168 |
 | Servers/app_server | 160 |
 | Kits/Interface Kit | 152 |
-| System/Kernel | 149 |
+| System/Kernel | 148 |
 | Applications/WebPositive | 131 |
 | Kits/Web Kit | 126 |
 | Applications/MediaPlayer | 93 |
@@ -79,7 +79,10 @@ Nog open in R5OS: **2368** bugs, **1244** enhancements, rest overig (van 3664 op
 | [#8319](https://dev.haiku-os.org/ticket/8319) | assigned | Network & Internet/IPv6 | Haiku needs IPv6 Duplicate Address Detection | cursor/ipv6-finish |
 | [#8940](https://dev.haiku-os.org/ticket/8940) | new | Preferences | optional user login (screen) similar to BeLogin but homegrown supported | cursor/session-user |
 | [#16318](https://dev.haiku-os.org/ticket/16318) | new | Printing | IPP-Everywhere and AirPrint - Print support the XXIst century way | cursor/zeroconf-1042 |
+| [#17058](https://dev.haiku-os.org/ticket/17058) | reopened | Network & Internet/TCP | [tcp] crashes in EndpointManager::Unbind on power off | claude/net-socket-lifetime |
 | [#18970](https://dev.haiku-os.org/ticket/18970) | assigned | User Interface | Various dark mode problems (easy) |  |
+| [#19025](https://dev.haiku-os.org/ticket/19025) | new | Network & Internet/TCP | Kdl in net_socket_private destructor | claude/net-socket-lifetime |
+| [#20398](https://dev.haiku-os.org/ticket/20398) | new | Network & Internet/IPv4 | KDL after `socket_release` | claude/net-socket-lifetime |
 
 ## Gefixt in R5OS
 
@@ -165,7 +168,7 @@ Nog open in R5OS: **2368** bugs, **1244** enhancements, rest overig (van 3664 op
 | [#16002](https://dev.haiku-os.org/ticket/16002) | new | Applications/Mail | Mail: Untranslated strings | claude/issues-2-prefs |
 | [#16057](https://dev.haiku-os.org/ticket/16057) | new | Servers/media_addon_server | "multi_audio audio output" occupies whole CPU indefinitely |  |
 | [#16103](https://dev.haiku-os.org/ticket/16103) | new | Preferences/Printers | [Printers] Make default changes "No pending jobs" text | claude/issues-2-prefs |
-| … | | | *82 meer in r5-status.tsv* | |
+| … | | | *91 meer in r5-status.tsv* | |
 
 ## Nog open (eerste 80)
 
@@ -251,5 +254,5 @@ Nog open in R5OS: **2368** bugs, **1244** enhancements, rest overig (van 3664 op
 | [#2532](https://dev.haiku-os.org/ticket/2532) | assigned | Drivers/Graphics/NeoMagic | broken Video/Audio on Dell Latitude LS [NeoMagic chipset] |  |
 | [#2551](https://dev.haiku-os.org/ticket/2551) | assigned | Applications/Tracker | [Tracker]: Copy To shows wrong content of Desktop directory when selecting a bfs volume on a usb stick |  |
 | [#2615](https://dev.haiku-os.org/ticket/2615) | assigned | Kits/Interface Kit | Improved keyboard navigation with triggers |  |
-| … | | | *3576 meer in r5-status.tsv* | |
+| … | | | *3564 meer in r5-status.tsv* | |
 

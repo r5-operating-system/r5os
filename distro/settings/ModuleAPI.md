@@ -21,25 +21,33 @@ The pages of the image are in `/boot/system/add-ons/Settings`, in the regular an
 
 | Add-on | Page | Source |
 |---|---|---|
-| `settings_accounts` | Users and Accounts | `AccountsModule.cpp`, `AccountDialogs.cpp` |
+| `settings_accounts` | Users and accounts | `AccountsModule.cpp`, `AccountDialogs.cpp` |
 | `settings_archives` | Archives | `ArchivesModule.cpp` |
 | `settings_bluetooth` | Bluetooth | `BluetoothModule.cpp` |
 | `settings_connections` | Connections | `ConnectionsModule.cpp`, `NetworkPage.cpp` |
+| `settings_datatranslations` | Data translations | `DataTranslationsModule.cpp` |
+| `settings_datetime` | Date and time | `DateTimeModule.cpp` (with R5's `NetworkTimeView.cpp`, `ntp.cpp`, `TimeZoneList.cpp` and Haiku's `TimeZoneListItem.cpp`, `TimeZoneListView.cpp`) |
 | `settings_deskbar` | Desktop and Deskbar | `DeskbarModule.cpp` |
 | `settings_discovery` | Discovery | `DiscoveryModule.cpp`, `NetworkPage.cpp` |
 | `settings_display` | Display | `DisplayModule.cpp`, `DisplayScreens.cpp` |
+| `settings_filetypes` | File types (links libtracker) | `FileTypesModule.cpp`, `FileTypesViews.cpp`, `FileTypeListView.cpp`, `FileTypesShared.cpp`, `AppTypesView.cpp` (with Haiku's `AttributeListView.cpp`, `AttributeWindow.cpp`, `DropTargetListView.cpp`, `ExtensionWindow.cpp`, `IconView.cpp`, `NewFileTypeWindow.cpp`, `PreferredAppMenu.cpp`, `ApplicationTypeWindow.cpp`, `MimeTypeListView.cpp`, `StringView.cpp`, `TypeListWindow.cpp` from FileTypes). Defaults works on the chosen type only: it removes the person's copy of that type, so the type as R5 ships it shows again; gray when the person's copy shows the same as the shipped type, when there is no copy, or when R5 does not ship the type |
 | `settings_fonts` | Fonts | `FontsModule.cpp` |
 | `settings_gamecontrollers` | Game controllers | `GameControllersModule.cpp`, `NetworkPage.cpp` |
 | `settings_information` | Information | `InformationModule.cpp` |
-| `settings_keyboard` | Keyboard (opens Keymap) | `LegacyKeyboard.cpp`, `LegacyPages.cpp` |
-| `settings_mouse` | Mouse (opens Input) | `LegacyMouse.cpp`, `LegacyPages.cpp` |
+| `settings_keyboard` | Keyboard (links libr5power and libtracker) | `KeyboardModule.cpp`, `ModifierKeysView.cpp` (with Haiku's `Keymap.cpp`, `KeyboardLayout.cpp`, `KeyboardLayoutView.cpp`, `StatusMenuField.cpp` from Keymap and `KeyboardSettings.cpp` from Input) |
+| `settings_language` | Language and region | `LanguageModule.cpp` |
+| `settings_mouse` | Mouse (links libtracker for the fold) | `MouseModule.cpp`, `PointingDevices.cpp` (with Haiku's `MouseSettings.cpp` from Input) |
 | `settings_notifications` | Notifications | `NotificationsModule.cpp` |
 | `settings_online` | Online accounts (`docs/design/MAIL.md`; regular image only) | `OnlineModule.cpp`, `OnlinePage.cpp`, `ServerLookup.cpp` |
 | `settings_power` | Power | `PowerModule.cpp` |
+| `settings_screensaver` | Screen saver (links libscreensaver; Power link from `NetworkPage.cpp`) | `ScreenSaverModule.cpp`, `NetworkPage.cpp` |
 | `settings_printers` | Printers (docs/PRINTERS.md) | `PrintersModule.cpp`, `PrintersPage.cpp`, `PrintersWindows.cpp` |
-| `settings_softwareupdate` | Software update (under About R5, 13 Dec 2026; links libr5update) | `SoftwareUpdateModule.cpp` |
-| `settings_sound` | Sound (opens Sounds) | `LegacySound.cpp`, `LegacyPages.cpp` |
+| `settings_shortcuts` | Keyboard shortcuts | `ShortcutsModule.cpp` (with Haiku's `ShortcutsSpec.cpp`, `MetaKeyStateMap.cpp`) |
+| `settings_softwareupdate` | Software update (under About R5, 13 Dec 2026; links libr5update, libr5admin, package, libcolumnlistview) | `SoftwareUpdateModule.cpp`, `RepositoriesTab.cpp` (with Haiku's `AddRepoWindow.cpp`, `RepoRow.cpp`, `TaskLooper.cpp`, `TaskTimer.cpp` and R5's `RepositoriesSettings.cpp` from Repositories) |
+| `settings_sound` | Sound (links libr5media, media, game) | `SoundModule.cpp`, `SoundEventList.cpp` (with Sounds' `SoundFilePanel.cpp` and MediaPlayer's `PeakView.cpp`) |
 | `settings_theme` | Theme | `ThemeModule.cpp`, `ColorsView.cpp` |
+| `settings_touchpad` | Touchpad (only when a touchpad is present) | `TouchpadModule.cpp`, `PointingDevices.cpp` |
+| `settings_touchscreen` | Touch screen (only when a touch screen or the pen of a display is present) | `TouchscreenModule.cpp`, `PointingDevices.cpp`, `DisplayScreens.cpp` |
 | `settings_tracker` | Tracker (links libtracker for Disk mount and Network shares) | `TrackerModule.cpp` |
 | `settings_virtualmemory` | Virtual memory | `VirtualMemoryModule.cpp` |
 | `settings_wallpaper` | Wallpaper | `WallpaperModule.cpp` |
@@ -79,6 +87,10 @@ Include `SettingsModule.h` only. Do not include the Settings window or the host.
 
 `RequiresAdmin()` means Save is refused unless `SettingsContext::AdminChangeAllowed()` is true. That call is the existing administrator lock (`r5_admin_change_allowed`). A checkbox in the module is not the check. `SaveSettings()` must call `AdminChangeAllowed()` again before it writes a privileged value. Fonts and Look and Feel do not require an administrator.
 
+A page where only some parts need the lock leaves `RequiresAdmin()` false and calls `r5_admin_enable_locked(control, usable, unlocked)` (`<AdminLock.h>`, `libr5ui.so`) for those parts when it gets `kMsgRefreshPage`. The window then shows its line about the lock, and a click on such a part opens the prompt. A page with `RequiresAdmin()` uses the same call for a control that is not always usable, also while the lock is closed: the window grays the rest, and marks whatever it finds enabled as waiting for the lock.
+
+A page with `RequiresAdmin()` can have a part that is the person's own, as Scale and the choice of a screen on Display. The module then also inherits `SettingsPersonalPart` (`SettingsModule.h`, added 24 Dec 2026; the window finds it with `dynamic_cast`, so the API version stays 2). While the lock is closed the window does not gray a control for which `IsPersonalControl()` is true, enables Revert when `IsPersonalModified()` is true, and enables Defaults as `CanApplyDefaults()` says. It also calls `SaveSettings()`, `RevertSettings()` and `ApplyDefaults()` while the lock is closed, so these three must check `AdminChangeAllowed()` themselves and leave everything but the personal part alone.
+
 `CanSave()` is false for a page that only opens an existing preference program. Those programs keep their own files. A page with `CanSave()` true is written as soon as the user changes it. The window calls `SaveSettings()` from `NotifyChanged()`. Do not wait for a Save button. There is none.
 
 `CanApplyDefaults()` is true only when Defaults would change the page. `ApplyDefaults()` writes the factory setup. The window calls it from the Defaults button. Revert still calls `RevertSettings()`, which must restore the values from when the page was opened, including after an immediate save.
@@ -87,7 +99,15 @@ Include `SettingsModule.h` only. Do not include the Settings window or the host.
 
 `CreateView()` returns a `BView`. The Settings window owns it and deletes it. The module must not delete it. Keep a non-owning pointer if the page has to update after Revert, and clear that pointer from the view's destructor.
 
-The window does not rebuild itself when the page changes. It keeps the view and shows it again.
+The window keeps the view and shows it again. It makes a new one in one case: the system font or the scale changed after the page was made, and the module also inherits `SettingsRemadePage` (`SettingsModule.h`, added 25 Dec 2026, #5977; found with `dynamic_cast`, so the API version stays 2). Then:
+
+1. The window waits while the page is in use: a text field on it has the focus, a mouse button is down, a menu of it is open, or Settings shows another window. It also waits while `CanRemakePage()` is false. Return false while the view does something that ends with it, such as a search, a test or a sign-in. The window asks again every two seconds and each time the page is shown.
+2. It calls `SavePageState()`, deletes the view, and calls `CreateView()`. It does not call `LoadSettings()`, so what the module read when the page was opened stays. If the view holds the values for Revert, pass them on through `SavePageState()` and `RestorePageState()`.
+3. It chooses the tab (a `BSegmentedControl` named "tabs"), the "More" switch (named "more switch") and the row of each `BListView` again, when they differ. A new page uses these names.
+
+Inherit it when `CreateView()` works out sizes or pictures from `be_plain_font`. Most pages only add the class. Display and Fonts do not: they set their sizes again for `B_FONTS_UPDATED`, because the font changes while the person is clicking on them. A page without the class keeps the sizes it was made with.
+
+Settings posts `kMsgPageArguments` (`SettingsMessages.h`, string array "args") to the page's view with what followed `--page <id>`, and with `--search <text>` when the page was opened from the list while Search had text. A page with tabs takes `--tab <name>`; a page ignores what it does not know.
 
 Call `NotifyChanged()` after the user edits a value. The window then calls `SaveSettings()`. Keep the opened snapshot separate from that write, so `RevertSettings()` can put it back.
 

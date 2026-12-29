@@ -1,0 +1,29 @@
+<!-- Haiku icon, unchanged: haiku/data/artwork/icons/Website_Comment-add, written as SVG for this mockup -->
+<svg width="64" height="64" viewBox="0 0 6528 6528" xmlns="http://www.w3.org/2000/svg">
+<mask id="newpost-id1" maskUnits="userSpaceOnUse" x="0" y="0" width="6528" height="6528">
+<path d="M 2856 1632 C 1504.01 1632 408 2362.67 408 3264 C 408 4165.33 1504.01 4896 2856 4896 C 2856 5712 4080 5712 4080 5712 C 4080 5712 3672 5712 3680.58 4801.1 C 4626.89 4575.46 5304 3972.44 5304 3264 C 5304 2362.67 4207.99 1632 2856 1632 Z " style="stroke-width:816;stroke-linejoin:round;stroke-linecap:butt;stroke:white;fill:white;" />
+</mask>
+<rect x="0" y="0" width="6528" height="6528" fill="#282828" mask="url(#newpost-id1)" />
+<g>
+<defs>
+<radialGradient id="newpost-id2" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0.625,0,0,0.4375,1632,2448)" cx="0" cy="0" r="6528">
+<stop offset="0%" stop-color="#ffffff" />
+<stop offset="100%" stop-color="#f3e6aa" />
+</radialGradient>
+</defs>
+<path id="newpost-shape_1" d="M 2856 1632 C 1504.01 1632 408 2362.67 408 3264 C 408 4165.33 1504.01 4896 2856 4896 C 2856 5712 4080 5712 4080 5712 C 4080 5712 3672 5712 3680.58 4801.1 C 4626.89 4575.46 5304 3972.44 5304 3264 C 5304 2362.67 4207.99 1632 2856 1632 Z " style="fill:url(#newpost-id2);stroke:none;" />
+</g>
+<mask id="newpost-id3" maskUnits="userSpaceOnUse" x="0" y="0" width="6528" height="6528">
+<path d="M 4080 408 C 4080 408 4896 408 4896 408 C 4896 408 4896 1224 4896 1224 C 4896 1224 5712 1224 5712 1224 C 5712 1224 5712 2040 5712 2040 C 5712 2040 4896 2040 4896 2040 C 4896 2040 4896 2856 4896 2856 C 4896 2856 4080 2856 4080 2856 C 4080 2856 4080 2040 4080 2040 C 4080 2040 3264 2040 3264 2040 C 3264 2040 3264 1224 3264 1224 C 3264 1224 4080 1224 4080 1224 C 4080 1224 4080 408 4080 408 Z " style="stroke-width:816;stroke-linejoin:round;stroke-linecap:butt;stroke:white;fill:white;" />
+</mask>
+<rect x="0" y="0" width="6528" height="6528" fill="#010100" mask="url(#newpost-id3)" />
+<g>
+<defs>
+<radialGradient id="newpost-id4" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0.3125,0,0,0.3125,4080,816)" cx="0" cy="0" r="6528">
+<stop offset="0%" stop-color="#c3ff51" />
+<stop offset="100%" stop-color="#52cb31" />
+</radialGradient>
+</defs>
+<path id="newpost-shape_3" d="M 4080 408 C 4080 408 4896 408 4896 408 C 4896 408 4896 1224 4896 1224 C 4896 1224 5712 1224 5712 1224 C 5712 1224 5712 2040 5712 2040 C 5712 2040 4896 2040 4896 2040 C 4896 2040 4896 2856 4896 2856 C 4896 2856 4080 2856 4080 2856 C 4080 2856 4080 2040 4080 2040 C 4080 2040 3264 2040 3264 2040 C 3264 2040 3264 1224 3264 1224 C 3264 1224 4080 1224 4080 1224 C 4080 1224 4080 408 4080 408 Z " style="fill:url(#newpost-id4);stroke:none;" />
+</g>
+</svg>

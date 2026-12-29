@@ -28,6 +28,11 @@
 
 #include <fs/select_sync_pool.h>
 #include <kernel.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+#include <wait_for_objects.h>
+// SPDX-SnippetEnd
 
 #include <net_protocol.h>
 #include <net_stack.h>
@@ -81,6 +86,34 @@ static SocketList sSocketList;
 static mutex sSocketLock;
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	A reference to the parent of \a socket, if it has one that is not being
+	deleted. RemoveFromParent() clears the weak reference while other threads
+	ask for the parent, and that may free what the weak reference points to:
+	both happen under sSocketLock.
+*/
+static BReference<net_socket_private>
+get_parent(net_socket_private* socket)
+{
+	MutexLocker _(sSocketLock);
+	return socket->parent.GetReference();
+}
+
+
+/*!	A reference to \a socket, unless its last one is gone already and it is
+	being deleted. The count is tested and raised in one step.
+*/
+static bool
+acquire_if_alive(net_socket_private* socket)
+{
+	BWeakReference<net_socket_private> weak(socket);
+	return weak.GetReference().Detach() != NULL;
+}
+// SPDX-SnippetEnd
+
+
 net_socket_private::net_socket_private()
 	:
 	owner(-1),
@@ -96,6 +129,11 @@ net_socket_private::net_socket_private()
 	linger = 0;
 	bound_to_device = 0;
 	error = 0;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	multicast_device = 0;
+	// SPDX-SnippetEnd
 
 	address.ss_len = 0;
 	peer.ss_len = 0;
@@ -146,11 +184,14 @@ net_socket_private::RemoveFromParent()
 {
 	ASSERT(!is_in_socket_list && parent != NULL);
 
-	parent = NULL;
-
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	mutex_lock(&sSocketLock);
+	parent = NULL;
 	sSocketList.Add(this);
 	mutex_unlock(&sSocketLock);
+	// SPDX-SnippetEnd
 
 	is_in_socket_list = true;
 
@@ -176,6 +217,13 @@ create_socket(int family, int type, int protocol, net_socket_private** _socket)
 	socket->family = family;
 	socket->type = type;
 	socket->protocol = protocol;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// ss_len stays 0, so it is not bound; unix sockets that are bound without
+	// a name set only that and the length
+	socket->address.ss_family = family;
+	// SPDX-SnippetEnd
 
 	status = get_domain_protocols(socket);
 	if (status != B_OK) {
@@ -580,8 +628,13 @@ socket_get_next_stat(uint32* _cookie, int family, struct net_stat* stat)
 		}
 
 		// If the socket is being deleted, skip it.
-		if (socket->GetWeakPointer()->Get() == NULL)
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// (GetWeakPointer() leaked a reference to the weak pointer here)
+		if (!acquire_if_alive(socket))
 			continue;
+		// SPDX-SnippetEnd
 		break;
 	}
 	locker.Unlock();
@@ -620,11 +673,13 @@ socket_acquire(net_socket* _socket)
 	// endpoint protocol. We need to make sure the endpoint cannot acquire the
 	// socket anymore -- while not obvious, the endpoint protocol is responsible
 	// for the proper locking here.
-	if (socket->CountReferences() == 0)
-		return false;
-
-	socket->AcquireReference();
-	return true;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Testing the count first and raising it after that gave a socket whose
+	// last reference went in between a new one, while it was being deleted.
+	return acquire_if_alive(socket);
+	// SPDX-SnippetEnd
 }
 
 
@@ -770,11 +825,20 @@ socket_connected(net_socket* _socket)
 		return B_OK;
 	}
 
-	BReference<net_socket_private> parent = socket->parent.GetReference();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	BReference<net_socket_private> parent = get_parent(socket);
 	if (!parent.IsSet())
 		return B_BAD_VALUE;
 
 	MutexLocker _(parent->lock);
+
+	// Check again under the lock, as socket_aborted() does: the backlog may
+	// have been trimmed in between, and the socket is in no child list then.
+	if (get_parent(socket) != parent)
+		return B_BAD_VALUE;
+	// SPDX-SnippetEnd
 
 	parent->pending_children.Remove(socket);
 	parent->connected_children.Add(socket);
@@ -798,7 +862,11 @@ socket_aborted(net_socket* _socket)
 
 	TRACE("socket_aborted(%p)\n", socket);
 
-	BReference<net_socket_private> parent = socket->parent.GetReference();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	BReference<net_socket_private> parent = get_parent(socket);
+	// SPDX-SnippetEnd
 	if (!parent.IsSet())
 		return B_BAD_VALUE;
 
@@ -813,7 +881,7 @@ socket_aborted(net_socket* _socket)
 	// or by socket_dequeue_connected() handing it to accept() -- and it must
 	// then not be taken out of the child lists, nor the parent's reference to
 	// it released, a second time.
-	if (socket->parent.GetReference() != parent)
+	if (get_parent(socket) != parent)
 		return B_BAD_VALUE;
 	// SPDX-SnippetEnd
 
@@ -887,6 +955,9 @@ socket_request_notification(net_socket* _socket, uint8 event, selectsync* sync)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 status_t
 socket_cancel_notification(net_socket* _socket, uint8 event, selectsync* sync)
 {
@@ -895,6 +966,77 @@ socket_cancel_notification(net_socket* _socket, uint8 event, selectsync* sync)
 	MutexLocker _(socket->lock);
 	return remove_select_sync_pool_entry(&socket->select_pool, sync, event);
 }
+
+
+/*!	socket_request_notification() of all of \a events (SELECT_FLAG()s) at
+	once: one lock round trip and one pool entry look-up per call, where poll()
+	and select() made at least three socket_request_notification() calls per
+	socket (airos-works/haiku#227). That one takes any event, and so does this: all of
+	\a events are selected, or none if the pool entry cannot be allocated.
+*/
+status_t
+socket_request_notifications(net_socket* _socket, uint16 events,
+	selectsync* sync, uint16* _selected)
+{
+	net_socket_private* socket = (net_socket_private*)_socket;
+
+	*_selected = 0;
+
+	mutex_lock(&socket->lock);
+
+	status_t status = add_select_sync_pool_events(&socket->select_pool, sync,
+		events);
+
+	mutex_unlock(&socket->lock);
+
+	if (status != B_OK)
+		return status;
+
+	*_selected = events;
+
+	// check if the events are already present, as
+	// socket_request_notification() does
+
+	if ((events & (SELECT_FLAG(B_SELECT_READ)
+			| SELECT_FLAG(B_SELECT_DISCONNECTED))) != 0) {
+		ssize_t available = socket_read_avail(socket);
+		if ((events & SELECT_FLAG(B_SELECT_READ)) != 0
+			&& ((ssize_t)socket->receive.low_water_mark <= available
+				|| available < B_OK)) {
+			notify_select_event(sync, B_SELECT_READ);
+		}
+		if ((events & SELECT_FLAG(B_SELECT_DISCONNECTED)) != 0
+			&& available < 0) {
+			notify_select_event(sync, B_SELECT_DISCONNECTED);
+		}
+	}
+
+	if ((events & SELECT_FLAG(B_SELECT_WRITE)) != 0
+		&& (socket->options & SO_ACCEPTCONN) == 0) {
+		ssize_t available = socket_send_avail(socket);
+		if ((ssize_t)socket->send.low_water_mark <= available
+			|| available < B_OK) {
+			notify_select_event(sync, B_SELECT_WRITE);
+		}
+	}
+
+	if ((events & SELECT_FLAG(B_SELECT_ERROR)) != 0 && socket->error != B_OK)
+		notify_select_event(sync, B_SELECT_ERROR);
+
+	return B_OK;
+}
+
+
+status_t
+socket_cancel_notifications(net_socket* _socket, uint16 events,
+	selectsync* sync)
+{
+	net_socket_private* socket = (net_socket_private*)_socket;
+
+	MutexLocker _(socket->lock);
+	return remove_select_sync_pool_events(&socket->select_pool, sync, events);
+}
+// SPDX-SnippetEnd
 
 
 status_t
@@ -989,15 +1131,20 @@ socket_bind(net_socket* socket, const struct sockaddr* address,
 	if (socket->address.ss_len != 0)
 		return B_BAD_VALUE;
 
-	memcpy(&socket->address, address, sizeof(sockaddr));
-	socket->address.ss_len = sizeof(sockaddr_storage);
-
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The address stays as it is until the protocol has bound the socket:
+	// the protocols look their endpoints up by it, and another thread may
+	// just have bound this socket.
 	status_t status = socket->first_info->bind(socket->first_protocol,
 		(sockaddr*)address);
-	if (status != B_OK) {
-		// clear address again, as binding failed
-		socket->address.ss_len = 0;
+	if (status == B_OK && socket->address.ss_len == 0) {
+		// not every protocol sets it
+		memcpy(&socket->address, address, sizeof(sockaddr));
+		socket->address.ss_len = sizeof(sockaddr_storage);
 	}
+	// SPDX-SnippetEnd
 
 	return status;
 }
@@ -1013,8 +1160,13 @@ socket_connect(net_socket* socket, const struct sockaddr* address,
 	if (socket->address.ss_len == 0) {
 		// try to bind first
 		status_t status = socket_bind(socket, NULL, 0);
-		if (status != B_OK)
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// another thread may have bound it first
+		if (status != B_OK && socket->address.ss_len == 0)
 			return status;
+		// SPDX-SnippetEnd
 	}
 
 	return socket->first_info->connect(socket->first_protocol, address);
@@ -1026,7 +1178,11 @@ socket_getpeername(net_socket* _socket, struct sockaddr* address,
 	socklen_t* _addressLength)
 {
 	net_socket_private* socket = (net_socket_private*)_socket;
-	BReference<net_socket_private> parent = socket->parent.GetReference();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	BReference<net_socket_private> parent = get_parent(socket);
+	// SPDX-SnippetEnd
 
 	if ((!parent.IsSet() && !socket->is_connected) || socket->peer.ss_len == 0
 		|| socket->peer.ss_family == AF_UNSPEC) {
@@ -1341,7 +1497,12 @@ socket_send(net_socket* socket, msghdr* header, const void* data, size_t length,
 	else if (address == NULL)
 		return B_BAD_VALUE;
 
-	if (socket->peer.ss_len != 0) {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Thomas Lindell
+	// SPDX-License-Identifier: MIT
+	// A datagram socket disconnected with an AF_UNSPEC connect() keeps an
+	// AF_UNSPEC peer address; it is not connected, as in socket_getpeername()
+	if (socket->peer.ss_len != 0 && socket->peer.ss_family != AF_UNSPEC) {
 		if (address != NULL)
 			return EISCONN;
 
@@ -1349,6 +1510,7 @@ socket_send(net_socket* socket, msghdr* header, const void* data, size_t length,
 		address = (struct sockaddr*)&socket->peer;
 		addressLength = socket->peer.ss_len;
 	}
+	// SPDX-SnippetEnd
 
 	if (address == NULL || addressLength == 0) {
 		// don't know where to send to:
@@ -1362,8 +1524,13 @@ socket_send(net_socket* socket, msghdr* header, const void* data, size_t length,
 	if (socket->address.ss_len == 0) {
 		// try to bind first
 		status_t status = socket_bind(socket, NULL, 0);
-		if (status != B_OK)
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// another thread may have bound it first
+		if (status != B_OK && socket->address.ss_len == 0)
 			return status;
+		// SPDX-SnippetEnd
 	}
 
 	// If the protocol has a send_data_no_buffer() hook, we use that one.
@@ -1419,10 +1586,20 @@ socket_send(net_socket* socket, msghdr* header, const void* data, size_t length,
 			if (buffer->size + bytes > socket->send.buffer_size)
 				bytes = socket->send.buffer_size - buffer->size;
 
-			if (gNetBufferModule.append(buffer, data, bytes) < B_OK) {
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 Thomas Lindell
+			// SPDX-License-Identifier: MIT
+			// A bad user address fails with B_BAD_ADDRESS; a stream keeps
+			// the bytes it already sent
+			status_t appendStatus = gNetBufferModule.append(buffer, data,
+				bytes);
+			if (appendStatus < B_OK) {
 				gNetBufferModule.free(buffer);
+				if (appendStatus == B_BAD_ADDRESS)
+					return bytesSent > 0 ? bytesSent : appendStatus;
 				return ENOBUFS;
 			}
+			// SPDX-SnippetEnd
 
 			if (bytes != length) {
 				// partial send

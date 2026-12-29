@@ -8,16 +8,20 @@
 
 #include "FieldFrame.h"
 
+#include <Bitmap.h>
 #include <Button.h>
 #include <ControlLook.h>
 #include <Font.h>
 #include <InterfaceDefs.h>
+#include <LayoutUtils.h>
 #include <Message.h>
 #include <TextView.h>
 #include <Window.h>
 
 #include <math.h>
 #include <string.h>
+
+#include <algorithm>
 
 
 namespace BAppearanceKit {
@@ -295,10 +299,31 @@ BTextField::AttachedToWindow()
 }
 
 
+status_t
+BTextField::SetIcon(const BBitmap* icon, uint32 flags)
+{
+	status_t status = BControl::SetIcon(icon, flags);
+	_LayoutText();
+	Invalidate();
+	return status;
+}
+
+
 void
 BTextField::FrameResized(float width, float height)
 {
 	BControl::FrameResized(width, height);
+	_LayoutText();
+}
+
+
+/*!	FrameResized() can wait behind other messages. Until then the text view
+	would keep its old width and cover the hint at the right.
+*/
+void
+BTextField::DoLayout()
+{
+	BControl::DoLayout();
 	_LayoutText();
 }
 
@@ -312,6 +337,10 @@ BTextField::_LayoutText()
 	float u = unit();
 	float left = ring_width() + 10.0f * u;
 	float right = ring_width() + 10.0f * u;
+	// SetIcon(): the picture, then 8 to the text (the store's .field gap)
+	const BBitmap* icon = IconBitmap(B_INACTIVE_ICON_BITMAP);
+	if (icon != NULL)
+		left += icon->Bounds().Width() + 1 + 8.0f * u;
 	if (fRightHint.Length() > 0) {
 		BFont small(be_plain_font);
 		small.SetSize(floorf(be_plain_font->Size() * 11.0f / 12.0f));
@@ -354,6 +383,21 @@ BTextField::Draw(BRect updateRect)
 	if (focus)
 		flags |= BControlLook::B_FOCUSED;
 	draw_field_frame(this, bounds, flags);
+
+	// SetIcon(): 1:1 at the left, centred in height (the gray copy when
+	// disabled, if BControl made one)
+	const BBitmap* icon = IconBitmap(IsEnabled() ? B_INACTIVE_ICON_BITMAP
+		: B_DISABLED_ICON_BITMAP);
+	if (icon == NULL)
+		icon = IconBitmap(B_INACTIVE_ICON_BITMAP);
+	if (icon != NULL) {
+		PushState();
+		SetDrawingMode(B_OP_ALPHA);
+		SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
+		float iconTop = floorf(bounds.top + (bounds.Height() - icon->Bounds().Height()) / 2);
+		DrawBitmap(icon, BPoint(floorf(field.left + 10.0f * u), iconTop));
+		PopState();
+	}
 
 	if (fRightHint.Length() > 0) {
 		BFont small(be_plain_font);
@@ -447,22 +491,24 @@ BSize
 BTextField::MinSize()
 {
 	float u = unit();
-	return BSize(140.0f * u, floorf((fCompact ? 30.0f : 38.0f) * u)
-		+ 2 * ring_width() - 1);
+	return BLayoutUtils::ComposeSize(ExplicitMinSize(), BSize(140.0f * u,
+		floorf((fCompact ? 30.0f : 38.0f) * u) + 2 * ring_width() - 1));
 }
 
 
 BSize
 BTextField::MaxSize()
 {
-	return BSize(B_SIZE_UNLIMITED, MinSize().height);
+	return BLayoutUtils::ComposeSize(ExplicitMaxSize(),
+		BSize(B_SIZE_UNLIMITED, MinSize().height));
 }
 
 
 BSize
 BTextField::PreferredSize()
 {
-	return BSize(240.0f * unit(), MinSize().height);
+	return BLayoutUtils::ComposeSize(ExplicitPreferredSize(),
+		BSize(std::max(240.0f * unit(), MinSize().width), MinSize().height));
 }
 
 

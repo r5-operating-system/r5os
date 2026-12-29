@@ -37,9 +37,27 @@
 #include "HFPGateway.h"
 #include "LEManager.h"
 #include "PairingNotice.h"
+#include "SDPRecords.h"
+#include <R5Chassis.h>
 
 // Write Inquiry Mode (Core 5.4, Vol 4, Part E, 7.3.50).
 static const uint16 kOpWriteInquiryMode = 0x0c45;
+// Write Default Link Policy Settings (7.2.12).
+static const uint16 kOpWriteDefaultLinkPolicy = 0x080f;
+// Write Connection Accept Timeout (7.3.14), already a status-only answer.
+static const uint16 kOpWriteAcceptTimeout
+	= PACK_OPCODE(OGF_CONTROL_BASEBAND, OCF_WRITE_CA_TIMEOUT);
+// Write Class of Device (7.3.26), also a status-only answer.
+static const uint16 kOpWriteClassOfDevice
+	= PACK_OPCODE(OGF_CONTROL_BASEBAND, OCF_WRITE_CLASS_OF_DEV);
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+// Write Page Scan Activity (7.3.20) and Write Page Scan Type (7.3.52),
+// status-only answers (air/OS 2de146d688).
+static const uint16 kOpWritePageScanActivity = 0x0c1c;
+static const uint16 kOpWritePageScanType = 0x0c47;
 // SPDX-SnippetEnd
 
 
@@ -102,6 +120,7 @@ LocalDeviceImpl::LocalDeviceImpl(HCIDelegate* hd) : LocalDeviceHandler(hd)
 	// SPDX-License-Identifier: MIT
 	memset(fFeatures, 0, sizeof(fFeatures));
 	fHasSSP = false;
+	fScanMode = 0;
 	memset(&fPasskeyAddress, 0, sizeof(fPasskeyAddress));
 	fPasskeyUsed = false;
 	memset(&fRemoteIOAddress, 0, sizeof(fRemoteIOAddress));
@@ -170,6 +189,20 @@ LocalDeviceImpl::SaveRemoteDevices()
 			sizeof(rd->classOfDevice));
 		device.AddData("link key", B_ANY_TYPE, &link_key, sizeof(linkkey_t));
 		device.AddUInt8("link type", rd->link_type);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// A paired device keeps its service records, as BlueZ keeps them in
+		// the "ServiceRecords" group of its cache file (src/device.c,
+		// store_sdp_record()). A reconnect uses them instead of a new SDP
+		// query: the DualSense opened its HID channels at once and did not
+		// answer SDP in time, so the second link got no report descriptor
+		// (stick 2, #5549).
+		linkkey_t nullKey = LinkKeyUtils::NullKey();
+		if (!LinkKeyUtils::Compare(&rd->link_key, &nullKey)
+			&& rd->services.HasMessage("service"))
+			device.AddMessage("services", &rd->services);
+		// SPDX-SnippetEnd
 
 		devices.AddMessage("remote", &device);
 	}
@@ -244,9 +277,27 @@ LocalDeviceImpl::LoadRemoteDevices()
 		device.FindString("name", &rd->friendly_name);
 		device.FindUInt16("clock_offset", &rd->clock_offset);
 		device.FindUInt8("pscan_rep_mode", &rd->pscan_rep_mode);
-		device.FindUInt8("class_of_device", 0, &rd->classOfDevice[0]);
-		device.FindUInt8("class_of_device", 1, &rd->classOfDevice[1]);
-		device.FindUInt8("class_of_device", 2, &rd->classOfDevice[2]);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// SaveRemoteDevices() writes the class as three raw bytes, which
+		// FindUInt8() never found: after a restart every class was 0, and
+		// the SDP thread's headset check saw an unknown class. A file with
+		// three uint8 fields is still read.
+		const void* deviceClass;
+		ssize_t classSize;
+		if (device.FindData("class_of_device", B_RAW_TYPE, &deviceClass,
+				&classSize) == B_OK
+			&& classSize == (ssize_t)sizeof(rd->classOfDevice)) {
+			memcpy(rd->classOfDevice, deviceClass, sizeof(rd->classOfDevice));
+		} else {
+			for (int32 i = 0; i < 3; i++) {
+				if (device.FindUInt8("class_of_device", i,
+						&rd->classOfDevice[i]) != B_OK)
+					rd->classOfDevice[i] = 0;
+			}
+		}
+		// SPDX-SnippetEnd
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 		// SPDX-License-Identifier: MIT
@@ -260,11 +311,39 @@ LocalDeviceImpl::LoadRemoteDevices()
 			rd->link_key = LinkKeyUtils::NullKey();
 		// SPDX-SnippetEnd
 		device.FindUInt8("link type", &rd->link_type);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The records SaveRemoteDevices() kept, as BlueZ restores them from
+		// its cache file and marks the services resolved (src/device.c,
+		// load_info()). Only with a link key: without one they are not
+		// kept.
+		linkkey_t nullKey = LinkKeyUtils::NullKey();
+		if (!LinkKeyUtils::Compare(&rd->link_key, &nullKey)
+			&& device.FindMessage("services", &rd->services) != B_OK)
+			rd->services.MakeEmpty();
+		// SPDX-SnippetEnd
 		rd->conn_state = RemoteDevice::DISCONNECTED;
 
 		fRemoteDevicesList.AddItem(rd);
 	}
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+LocalDeviceImpl::R5SetServices(ServerRemoteDevice* rd,
+	const BMessage& services)
+{
+	rd->services = services;
+	// A paired device keeps them for its next link (SaveRemoteDevices()).
+	linkkey_t nullKey = LinkKeyUtils::NullKey();
+	if (!LinkKeyUtils::Compare(&rd->link_key, &nullKey))
+		SaveRemoteDevices();
+}
+// SPDX-SnippetEnd
 
 
 ServerRemoteDevice*
@@ -1105,6 +1184,26 @@ LocalDeviceImpl::CommandComplete(struct hci_ev_cmd_complete* event,
 
 			TRACE_BT("LocalDeviceImpl: Reply for Read Buffer Size %x\n", buffer->status);
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
+			// The first step of SetupController(): the kernel took the ACL
+			// length and buffer count out of this answer on its way here
+			// (bluetooth.cpp). Nobody waits for a reply; the setup goes on
+			// even when the radio refused it.
+			if (request->HasBool("r5_setup")) {
+				syslog(LOG_INFO, "bluetooth_server: hci%" B_PRId32 " ACL"
+					" buffers %u of %u bytes (%#x)", GetID(),
+					(unsigned)B_LENDIAN_TO_HOST_INT16(buffer->acl_max_pkt),
+					(unsigned)B_LENDIAN_TO_HOST_INT16(buffer->acl_mtu),
+					buffer->status);
+				ClearWantedEvent(request);
+				delete request;
+				_ReadLocalFeaturesForSetup();
+				break;
+			}
+			// SPDX-SnippetEnd
+
 
 			reply.AddUInt8("status", buffer->status);
 			status = request->SendReply(&reply);
@@ -1292,6 +1391,24 @@ LocalDeviceImpl::CommandComplete(struct hci_ev_cmd_complete* event,
 				= JumpEventHeader<struct hci_read_scan_enable,
 				struct hci_ev_cmd_complete>(event);
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// The server's own read-back (_ReadScanState()): what the radio
+			// really has, not what was written.
+			if (request->HasBool("r5_setup")) {
+				syslog(LOG_INFO, "bluetooth_server: hci%" B_PRId32 " scan "
+					"enable read back %#x (page scan %s, inquiry scan %s, "
+					"status %#x)", GetID(), scanEnable->enable,
+					(scanEnable->enable & 0x02) != 0 ? "on" : "off",
+					(scanEnable->enable & 0x01) != 0 ? "on" : "off",
+					scanEnable->status);
+				ClearWantedEvent(request);
+				delete request;
+				break;
+			}
+			// SPDX-SnippetEnd
+
 			if (scanEnable->status == BT_OK) {
 				fProperties->AddInt8("scan_enable", scanEnable->enable);
 
@@ -1364,6 +1481,9 @@ LocalDeviceImpl::CommandComplete(struct hci_ev_cmd_complete* event,
 		case PACK_OPCODE(OGF_LINK_CONTROL, R5_OCF_USER_PASSKEY_REPLY):
 		case PACK_OPCODE(OGF_LINK_CONTROL, R5_OCF_USER_PASSKEY_NEG_REPLY):
 		case kOpWriteInquiryMode:
+		case kOpWriteDefaultLinkPolicy:
+		case kOpWritePageScanActivity:
+		case kOpWritePageScanType:
 		// SPDX-SnippetEnd
 		{
 			reply.AddUInt8("status", *(uint8*)(event + 1));
@@ -1392,6 +1512,33 @@ LocalDeviceImpl::CommandComplete(struct hci_ev_cmd_complete* event,
 				SetupController();
 			}
 			// The server's own setup step (Write Scan Enable) has no sender.
+			if ((uint16)opcodeExpected
+					== PACK_OPCODE(OGF_CONTROL_BASEBAND, OCF_WRITE_SCAN_ENABLE)
+				&& request->HasBool("r5_setup")) {
+				syslog(LOG_INFO, "bluetooth_server: hci%" B_PRId32 " scan "
+					"enable %#x (page scan %s, %#x)", GetID(), fScanMode,
+					(fScanMode & 0x02) != 0 ? "on" : "off",
+					*(uint8*)(event + 1));
+			}
+			if (request->HasBool("r5_setup")
+				&& ((uint16)opcodeExpected == kOpWriteDefaultLinkPolicy
+					|| (uint16)opcodeExpected == kOpWriteAcceptTimeout
+					|| (uint16)opcodeExpected == kOpWriteClassOfDevice
+					|| (uint16)opcodeExpected == kOpWritePageScanActivity
+					|| (uint16)opcodeExpected == kOpWritePageScanType)) {
+				const char* what = "class of device";
+				if ((uint16)opcodeExpected == kOpWriteDefaultLinkPolicy)
+					what = "default link policy";
+				else if ((uint16)opcodeExpected == kOpWritePageScanActivity)
+					what = "page scan every 320 ms";
+				else if ((uint16)opcodeExpected == kOpWritePageScanType)
+					what = "interlaced page scan";
+				else if ((uint16)opcodeExpected == kOpWriteAcceptTimeout)
+					what = "connection accept timeout";
+				syslog(*(uint8*)(event + 1) == BT_OK ? LOG_INFO : LOG_WARNING,
+					"bluetooth_server: hci%" B_PRId32 " %s (%#x)", GetID(),
+					what, *(uint8*)(event + 1));
+			}
 			if (request->HasBool("r5_setup"))
 				delete request;
 			// SPDX-SnippetEnd
@@ -1436,15 +1583,13 @@ LocalDeviceImpl::CommandComplete(struct hci_ev_cmd_complete* event,
 			// controller or keyboard pages the computer to come back after
 			// sleep, so the radio answers pages (0x02), without being
 			// visible to a scan. Off by the radio switch stays 0x00.
-			if (((BluetoothServer*)be_app)->RadioEnabled()) {
-				size_t size;
-				void* command = buildWriteScan(0x02, &size);
-				if (command != NULL) {
-					_IssueSetupCommand(command, size, PACK_OPCODE(
-						OGF_CONTROL_BASEBAND, OCF_WRITE_SCAN_ENABLE));
-					free(command);
-				}
-			}
+			if (((BluetoothServer*)be_app)->RadioEnabled())
+				WriteScanEnable(0x02);
+			// What the radio really has, once per setup.
+			_ReadScanState(true);
+			// What Linux writes at every setup and R5 did not (#5549).
+			_WriteLinkSettings();
+			_WriteClassOfDevice();
 
 			// Names and signal strength in the scan's answers: Extended
 			// Inquiry Result where the controller has it (LMP feature
@@ -1463,6 +1608,33 @@ LocalDeviceImpl::CommandComplete(struct hci_ev_cmd_complete* event,
 				syslog(LOG_INFO, "bluetooth_server: hci%" B_PRId32 " inquiry"
 					" mode %s", GetID(), mode == 2 ? "extended" : "rssi");
 			}
+			break;
+		}
+		// SPDX-SnippetEnd
+
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		case PACK_OPCODE(OGF_CONTROL_BASEBAND,
+			R5_OCF_READ_PAGE_SCAN_ACTIVITY):
+		{
+			if (!request->HasBool("r5_setup")) {
+				_RefuseRequest(request, (uint16)opcodeExpected,
+					*(uint8*)(event + 1));
+				break;
+			}
+			// Status, interval and window, both in slots of 0.625 ms
+			// (Core 6.0, Vol 4, Part E, 7.3.19).
+			const uint8* answer = (const uint8*)(event + 1);
+			uint16 interval = answer[1] | (answer[2] << 8);
+			uint16 window = answer[3] | (answer[4] << 8);
+			syslog(LOG_INFO, "bluetooth_server: hci%" B_PRId32 " page scan "
+				"activity: interval %#x (%" B_PRIu32 " ms), window %#x (%"
+				B_PRIu32 " ms), status %#x", GetID(), interval,
+				(uint32)interval * 625 / 1000, window,
+				(uint32)window * 625 / 1000, answer[0]);
+			ClearWantedEvent(request);
+			delete request;
 			break;
 		}
 		// SPDX-SnippetEnd
@@ -1997,6 +2169,8 @@ LocalDeviceImpl::ConnectionRequest(struct hci_ev_conn_request* event,
 	// SPDX-License-Identifier: MIT
 	// The radio switch is off (BT_MSG_R5_SET_RADIO): turn the request down.
 	if (!((BluetoothServer*)be_app)->RadioEnabled()) {
+		syslog(LOG_INFO, "bluetooth_server: connection request refused, the "
+			"radio switch is off");
 		command = buildRejectConnectionRequest(event->bdaddr, &size);
 		if (command == NULL)
 			return;
@@ -2021,6 +2195,13 @@ LocalDeviceImpl::ConnectionRequest(struct hci_ev_conn_request* event,
 		// A known device was added to the list again at every connection
 		// it started itself, and Forget removed only one copy.
 		const bool newDevice = serverRd == NULL;
+		// Every page that reaches the server, without the address: whether a
+		// paired device came back at all (G4, #5549). Logged once the accept
+		// is sent, so "accepted" is only written when it was.
+		linkkey_t nullKey = LinkKeyUtils::NullKey();
+		const char* requestFrom = newDevice ? "a new"
+			: !LinkKeyUtils::Compare(&serverRd->link_key, &nullKey)
+				? "a paired" : "a known";
 		// SPDX-SnippetEnd
 
 		if (serverRd == NULL) {
@@ -2031,6 +2212,11 @@ LocalDeviceImpl::ConnectionRequest(struct hci_ev_conn_request* event,
 
 		serverRd->link_type = event->link_type;
 		serverRd->conn_state = RemoteDevice::CONNECTING;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		serverRd->device_started = true;
+		// SPDX-SnippetEnd
 		memcpy(serverRd->classOfDevice, event->dev_class, 3 * sizeof(uint8));
 
 		BMessage notice(BT_MSG_NEW_REMOTE_DEVICE);
@@ -2046,8 +2232,18 @@ LocalDeviceImpl::ConnectionRequest(struct hci_ev_conn_request* event,
 			AddRemoteDevice(serverRd);
 		// SPDX-SnippetEnd
 
-		// Keep ourselves as slave
-		command = buildAcceptConnectionRequest(event->bdaddr, 0x01 , &size);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		// From air/OS 8ea458f47f by jmgasper. Become the master (0x00) of a
+		// link a device starts, as Linux and macOS hosts do for HID devices:
+		// a device that reconnects by itself pages us and would stay the
+		// master, and its link then shares the radio with our page and LE
+		// scans as a slave's (an Apple keyboard's reports came every 500
+		// ms). A device that refuses the switch keeps the roles; the link
+		// still comes up (Core 6.0, Vol 4, Part E, 7.1.8).
+		command = buildAcceptConnectionRequest(event->bdaddr, 0x00, &size);
+		// SPDX-SnippetEnd
 
 		BMessage* newrequest = new BMessage;
 		newrequest->AddInt16("eventExpected", HCI_EVENT_CMD_STATUS);
@@ -2066,12 +2262,21 @@ LocalDeviceImpl::ConnectionRequest(struct hci_ev_conn_request* event,
 
 		AddWantedEvent(newrequest);
 
-		if ((fHCIDelegate)->IssueCommand(command, size) == B_ERROR) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		status_t sent = fHCIDelegate->IssueCommand(command, size);
+		syslog(sent == B_ERROR ? LOG_WARNING : LOG_INFO,
+			"bluetooth_server: connection request from %s device (link type "
+			"%#x), %s", requestFrom, event->link_type,
+			sent == B_ERROR ? "the accept was not sent" : "accepted");
+		if (sent == B_ERROR) {
 			TRACE_BT("LocalDeviceImpl: Command issued error for Accepting connection\n");
 				// remove the request?
 		} else {
 			TRACE_BT("LocalDeviceImpl: Command issued for Accepting connection\n");
 		}
+		// SPDX-SnippetEnd
 	}
 }
 
@@ -2150,6 +2355,11 @@ LocalDeviceImpl::CreateConnection(BMessage* message)
 	rdConn->user_pairing = !reconnect;
 	rdConn->pair_reply = message->ReturnAddress();
 	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	rdConn->device_started = false;
+	// SPDX-SnippetEnd
 
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
@@ -2174,7 +2384,15 @@ LocalDeviceImpl::CreateConnection(BMessage* message)
 	command->pscan_rep_mode = rdConn->pscan_rep_mode;
 	message->FindUInt8("pscan_mode", &command->pscan_mode); // Reserved in spec 2.1
 	command->clock_offset = rdConn->clock_offset;
-	command->clock_offset |= 0x8000; // substract!
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	// Bit 15 says the offset is valid (7.1.5). It was set also for 0, the
+	// offset of a device no inquiry told us, which steers the paging wrong
+	// (air/OS 2ae50927ae, RenkuOS 66b5b2adfa).
+	if (rdConn->clock_offset != 0)
+		command->clock_offset |= 0x8000;
+	// SPDX-SnippetEnd
 	message->FindUInt8("role_switch", &command->role_switch);
 
 
@@ -2480,6 +2698,7 @@ LocalDeviceImpl::DisconnectionComplete(hci_ev_disconnection_complete_reply* even
 		rd->conn_state = RemoteDevice::DISCONNECTED;
 		rd->handle = ServerRemoteDevice::kNoHandle;
 		rd->encryption_enabled = 0;
+		rd->device_started = false;
 		// Classic HID forgets the report descriptor of this link, so a
 		// device that takes the address later starts nothing (N4 of the
 		// network audit, Dec 2026). Before the next link is accepted:
@@ -2502,6 +2721,18 @@ LocalDeviceImpl::DisconnectionComplete(hci_ev_disconnection_complete_reply* even
 		&& LinkKeyUtils::Compare(&rd->link_key, &nullKey)) {
 		RemoveRemoteDevice(rd);
 		rd = NULL;
+	}
+	// A paired device that left pages the computer to come back (a
+	// DualSense turned on again, a keyboard after sleep): page scan is
+	// written again, as BlueZ does after every ACL disconnection
+	// (hci_disconn_complete_evt() calls hci_update_scan(),
+	// net/bluetooth/hci_event.c). It is on already unless something turned
+	// it off; the answer is logged either way.
+	if (rd != NULL && rd->conn_state == RemoteDevice::DISCONNECTED
+		&& ((BluetoothServer*)be_app)->RadioEnabled()) {
+		WriteScanEnable(0x02);
+		// What the radio really has after the write.
+		_ReadScanState(false);
 	}
 	// SPDX-SnippetEnd
 
@@ -2536,6 +2767,15 @@ LocalDeviceImpl::RoleChange(hci_ev_role_change* event, BMessage* request)
 	// TODO: we shall update the RemoteDevice
 	TRACE_BT("LocalDeviceImpl: %s: Address %s role=%d status=%d\n", __FUNCTION__,
 		bdaddrUtils::ToString(event->bdaddr).String(), event->role, event->status);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	// Whether the master role on a device's link was taken (air/OS
+	// 8ea458f47f). No address.
+	syslog(event->status == BT_OK ? LOG_INFO : LOG_NOTICE,
+		"bluetooth_server: role on a link: %s (%#x)",
+		event->role == 0 ? "master" : "slave", event->status);
+	// SPDX-SnippetEnd
 }
 
 
@@ -2582,6 +2822,13 @@ LocalDeviceImpl::LinkKeyNotify(hci_ev_link_key_notify* event,
 
 	rd->link_key = event->link_key;
 	rd->link_type = event->key_type;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A new key is a new bonding: the records kept from the old one are
+	// dropped, and Authentication Complete reads them again.
+	rd->services.MakeEmpty();
+	// SPDX-SnippetEnd
 
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
@@ -2589,6 +2836,14 @@ LocalDeviceImpl::LinkKeyNotify(hci_ev_link_key_notify* event,
 	// Saved only when the radio went away, so an unclean shutdown lost
 	// every new pairing (review of #4291).
 	SaveRemoteDevices();
+	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The pairing is kept: the line that tells apart "no key was stored"
+	// from a refusal later on (G4 of #5516). The type only, never the key.
+	syslog(LOG_INFO, "bluetooth_server: link key stored (type %#x)",
+		event->key_type);
 	// SPDX-SnippetEnd
 }
 
@@ -2936,6 +3191,7 @@ LocalDeviceImpl::AuthComplete(struct hci_ev_auth_complete* eventData, BMessage* 
 			// authenticated it, and no Simple Pairing Complete follows, so
 			// this is where that pairing ends well (stick 5 said "did not
 			// work" for it).
+			const bool pairedHere = rd->user_pairing;
 			if (rd->user_pairing) {
 				rd->user_pairing = false;
 				r5_pairing_result(true, rd->friendly_name, &rd->pair_reply,
@@ -2944,9 +3200,23 @@ LocalDeviceImpl::AuthComplete(struct hci_ev_auth_complete* eventData, BMessage* 
 			SetConnEncryption(rd->handle, true);
 			// On its own thread: SDP waits for the device, up to seconds
 			// per answer, and held up every HCI event meanwhile.
-			if (!rd->sdp_running) {
+			// Records kept from an earlier link are used only for a
+			// reconnect with the key that was already stored, as BlueZ's
+			// HID profile takes the stored record (input_device_update_rec()
+			// and input_device_connected() in profiles/input/device.c).
+			// A pairing asked for here, or a new key (LinkKeyNotify()
+			// clears them), reads them again, so a changed HID record or a
+			// first answer that lacked it is not kept for ever.
+			// Encryption Change then hands them to the profiles. When the
+			// device started the link, the query waits a second, as
+			// BlueZ's reverse discovery (DISCOVERY_TIMER), so both sides
+			// do not run SDP at once.
+			if (!pairedHere && rd->services.HasMessage("service")) {
+				syslog(LOG_INFO, "bluetooth_server: sdp: the records kept "
+					"from the pairing are used");
+			} else if (!rd->sdp_running) {
 				((BluetoothServer*)be_app)->R5DiscoverServices(GetID(),
-					rd);
+					rd, pairedHere ? 0 : 1000000);
 			}
 		}
 		// SPDX-SnippetEnd
@@ -2973,7 +3243,23 @@ LocalDeviceImpl::AuthComplete(struct hci_ev_auth_complete* eventData, BMessage* 
 		}
 		// SPDX-SnippetEnd
 		if (rd != NULL) {
-			rd->link_key = LinkKeyUtils::NullKey();
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
+			// From air/OS 11dbba619c by jmgasper. Only Authentication
+			// Failure (0x05) and PIN or Key Missing (0x06) say that the
+			// stored key is wrong. A collision (0x23, 0x2a: the device
+			// authenticated the link itself at the same time, as a waking
+			// keyboard or controller does), a timeout or a refused command
+			// erased the key all the same, so the device had to be paired
+			// again (Core 6.0, Vol 1, Part F).
+			if (status == 0x05 || status == 0x06)
+				rd->link_key = LinkKeyUtils::NullKey();
+			else {
+				syslog(LOG_NOTICE, "bluetooth_server: the link key is kept"
+					" (%#x is not a wrong key)", status);
+			}
+			// SPDX-SnippetEnd
 			BMessage disconnReq;
 			bdaddr_t bdaddr = rd->bdaddr;
 			disconnReq.AddData("bdaddr", B_ANY_TYPE, &bdaddr, sizeof(bdaddr_t));
@@ -3029,8 +3315,8 @@ LocalDeviceImpl::EncryptChange(struct hci_ev_encrypt_change* event)
 	// SPDX-License-Identifier: MIT
 	// While SDP still runs, its thread tells the profiles when it ends.
 	if (rd->encryption_enabled != 0 && !rd->sdp_running)
-	// SPDX-SnippetEnd
 		((BluetoothServer*)be_app)->NotifyServices(rd);
+	// SPDX-SnippetEnd
 }
 
 
@@ -3081,9 +3367,34 @@ LocalDeviceImpl::WriteScanEnable(uint8 mode)
 	if (command == NULL)
 		return B_NO_MEMORY;
 
-	status_t status = fHCIDelegate->IssueCommand(command, size);
+	// Through a petition of the server's own, so the answer is logged (the
+	// Command Complete handler): on the 5625U (MT7922) a DualSense turned off
+	// and on did not come back, and nothing showed whether the radio
+	// answered pages (G4, #5549).
+	fScanMode = mode;
+	// B_ERROR only when the command was not sent, as before: the answer
+	// comes later (all four callers ignore the result).
+	status_t status = _IssueSetupCommand(command, size,
+		PACK_OPCODE(OGF_CONTROL_BASEBAND, OCF_WRITE_SCAN_ENABLE));
 	free(command);
-	return status == B_ERROR ? B_ERROR : B_OK;
+	return status;
+}
+
+
+void
+LocalDeviceImpl::_ReadScanState(bool pageScanActivity)
+{
+	// Through petitions of the server's own: the Command Complete handler
+	// logs the answers (G4, #5549).
+	BluetoothCommand<> readScan(OGF_CONTROL_BASEBAND, OCF_READ_SCAN_ENABLE);
+	_IssueSetupCommand(readScan.Data(), readScan.Size(),
+		PACK_OPCODE(OGF_CONTROL_BASEBAND, OCF_READ_SCAN_ENABLE));
+	if (!pageScanActivity)
+		return;
+	BluetoothCommand<> readActivity(OGF_CONTROL_BASEBAND,
+		R5_OCF_READ_PAGE_SCAN_ACTIVITY);
+	_IssueSetupCommand(readActivity.Data(), readActivity.Size(),
+		PACK_OPCODE(OGF_CONTROL_BASEBAND, R5_OCF_READ_PAGE_SCAN_ACTIVITY));
 }
 // SPDX-SnippetEnd
 
@@ -3099,6 +3410,21 @@ LocalDeviceImpl::WriteScanEnable(uint8 mode)
 void
 LocalDeviceImpl::SetupController()
 {
+	// Read Buffer Size first, after every reset, as air/OS 1fa2d28f58 does:
+	// the kernel fragments ACL data at the radio's length and paces it by
+	// its buffer count from this answer. Until then it sent 48-byte pieces
+	// and as many as it had, whatever room the radio had.
+	BluetoothCommand<> command(OGF_INFORMATIONAL_PARAM, OCF_READ_BUFFER_SIZE);
+	if (_IssueSetupCommand(command.Data(), command.Size(),
+			PACK_OPCODE(OGF_INFORMATIONAL_PARAM, OCF_READ_BUFFER_SIZE))
+		!= B_OK)
+		_ReadLocalFeaturesForSetup();
+}
+
+
+void
+LocalDeviceImpl::_ReadLocalFeaturesForSetup()
+{
 	BluetoothCommand<> command(OGF_INFORMATIONAL_PARAM,
 		OCF_READ_LOCAL_FEATURES);
 	_IssueSetupCommand(command.Data(), command.Size(),
@@ -3106,7 +3432,7 @@ LocalDeviceImpl::SetupController()
 }
 
 
-void
+status_t
 LocalDeviceImpl::_IssueSetupCommand(const void* command, size_t size,
 	uint16 opcode)
 {
@@ -3115,7 +3441,7 @@ LocalDeviceImpl::_IssueSetupCommand(const void* command, size_t size,
 	// Command Complete handler continues the setup instead of replying.
 	BMessage* request = new(std::nothrow) BMessage;
 	if (request == NULL)
-		return;
+		return B_NO_MEMORY;
 	request->AddInt32("hci_id", fHCIDelegate->Id());
 	request->AddInt16("eventExpected", HCI_EVENT_CMD_COMPLETE);
 	request->AddInt16("opcodeExpected", opcode);
@@ -3127,7 +3453,9 @@ LocalDeviceImpl::_IssueSetupCommand(const void* command, size_t size,
 			" setup command %#x not sent", GetID(), opcode);
 		ClearWantedEvent(request);
 		delete request;
+		return B_ERROR;
 	}
+	return B_OK;
 }
 
 
@@ -3157,6 +3485,127 @@ LocalDeviceImpl::_WriteEventMask()
 }
 
 
+void
+LocalDeviceImpl::_WriteLinkSettings()
+{
+	// Linux's hci_setup_link_policy_sync() (net/bluetooth/hci_sync.c): role
+	// switch, hold, sniff and park where the LMP features have them (Vol 2,
+	// Part C, 3.3: octet 0 bits 5, 6, 7; octet 1 bit 0). After a reset the
+	// default is none of them (7.2.12).
+	uint16 policy = 0;
+	if ((fFeatures[0] & 0x20) != 0)
+		policy |= 0x0001;
+	if ((fFeatures[0] & 0x40) != 0)
+		policy |= 0x0002;
+	if ((fFeatures[0] & 0x80) != 0)
+		policy |= 0x0004;
+	if ((fFeatures[1] & 0x01) != 0)
+		policy |= 0x0008;
+	uint8 linkPolicy[5] = { (uint8)kOpWriteDefaultLinkPolicy,
+		(uint8)(kOpWriteDefaultLinkPolicy >> 8), 2, (uint8)policy,
+		(uint8)(policy >> 8) };
+	_IssueSetupCommand(linkPolicy, sizeof(linkPolicy),
+		kOpWriteDefaultLinkPolicy);
+	syslog(LOG_INFO, "bluetooth_server: hci%" B_PRId32 " default link policy"
+		" %#x", GetID(), policy);
+
+	// Linux's hci_write_ca_timeout_sync(): 0x7d00 slots, about 20 s. The
+	// default after a reset is 0x1f40, 5 s (7.3.14).
+	const uint16 timeout = 0x7d00;
+	uint8 acceptTimeout[5] = { (uint8)kOpWriteAcceptTimeout,
+		(uint8)(kOpWriteAcceptTimeout >> 8), 2, (uint8)timeout,
+		(uint8)(timeout >> 8) };
+	_IssueSetupCommand(acceptTimeout, sizeof(acceptTimeout),
+		kOpWriteAcceptTimeout);
+
+	// From air/OS 2de146d688 by jmgasper: page scan 11.25 ms every 320 ms,
+	// interlaced (both page trains in each window). The reset default, 11.25
+	// ms every 1.28 s, standard, made a waking keyboard page 8 to 10 s before
+	// the link came up. 0x0200 and 0x0012 slots of 0.625 ms (7.3.20); type 1
+	// is interlaced (7.3.52).
+	const uint16 interval = 0x0200;
+	const uint16 window = 0x0012;
+	uint8 pageScan[7] = { (uint8)kOpWritePageScanActivity,
+		(uint8)(kOpWritePageScanActivity >> 8), 4, (uint8)interval,
+		(uint8)(interval >> 8), (uint8)window, (uint8)(window >> 8) };
+	_IssueSetupCommand(pageScan, sizeof(pageScan), kOpWritePageScanActivity);
+	uint8 pageScanType[4] = { (uint8)kOpWritePageScanType,
+		(uint8)(kOpWritePageScanType >> 8), 1, 1 };
+	_IssueSetupCommand(pageScanType, sizeof(pageScanType),
+		kOpWritePageScanType);
+}
+
+
+// The Computer minor class for an SMBIOS System Enclosure type (SMBIOS
+// 3.x, 7.4.1, "System Enclosure or Chassis Types"; the minor classes are
+// Bluetooth Assigned Numbers, "Class of Device", Computer Major Class:
+// 1 desktop workstation, 2 server-class computer, 3 laptop, 4 handheld,
+// 7 tablet). The behaviour matched is Linux's: systemd-hostnamed names
+// the chassis from the SMBIOS type and BlueZ's hostname plugin maps
+// desktop, server, laptop, handset and tablet to these classes. A type
+// not listed (a convertible, a detachable, an embedded PC) stays
+// Miscellaneous there, and here.
+struct ChassisClass {
+	uint8	chassis;
+	uint8	minor;
+};
+
+static const ChassisClass kChassisClasses[] = {
+	{ B_CHASSIS_DESKTOP, 1 },
+	{ B_CHASSIS_LOW_PROFILE_DESKTOP, 1 },
+	{ B_CHASSIS_MINI_TOWER, 1 },
+	{ B_CHASSIS_TOWER, 1 },
+	{ B_CHASSIS_PORTABLE, 3 },
+	{ B_CHASSIS_LAPTOP, 3 },
+	{ B_CHASSIS_NOTEBOOK, 3 },
+	{ B_CHASSIS_HAND_HELD, 4 },
+	{ B_CHASSIS_ALL_IN_ONE, 1 },
+	{ B_CHASSIS_SUB_NOTEBOOK, 3 },
+	{ B_CHASSIS_MAIN_SERVER, 2 },
+	{ B_CHASSIS_BLADE, 2 },
+	{ B_CHASSIS_BLADE_ENCLOSURE, 2 },
+	{ B_CHASSIS_TABLET, 7 },
+	{ B_CHASSIS_MINI_PC, 1 },
+	{ B_CHASSIS_STICK_PC, 1 },
+};
+
+
+void
+LocalDeviceImpl::_WriteClassOfDevice()
+{
+	// R5 never wrote a Class of Device, so the radio kept 0 after every
+	// reset (7.3.26). It now has one at every setup, as under Linux:
+	// Major Device Class Computer (1) with the chassis's minor class, or
+	// Miscellaneous (0), and the service bits of R5's SDP records. The
+	// bytes are the minor class shifted by two (format type 0), the
+	// major class, then the service bits (Assigned Numbers, "Class of
+	// Device").
+	uint8 chassis = 0;
+	const status_t chassisStatus = r5_get_chassis_type(&chassis);
+	uint8 major = 0x00;
+	uint8 minor = 0x00;
+	const size_t count = sizeof(kChassisClasses) / sizeof(kChassisClasses[0]);
+	for (size_t i = 0; chassisStatus == B_OK && i < count; i++) {
+		if (kChassisClasses[i].chassis == chassis) {
+			major = 0x01;
+			minor = kChassisClasses[i].minor;
+			break;
+		}
+	}
+	const uint8 services = r5sdp::service_classes();
+	uint8 command[6] = { (uint8)kOpWriteClassOfDevice,
+		(uint8)(kOpWriteClassOfDevice >> 8), 3, (uint8)(minor << 2), major,
+		services };
+	_IssueSetupCommand(command, sizeof(command), kOpWriteClassOfDevice);
+	syslog(LOG_INFO, "bluetooth_server: hci%" B_PRId32 " class of device"
+		" 0x%06x (chassis %#x%s, major %u, minor %u, services %#x)", GetID(),
+		(unsigned)((uint32)services << 16 | (uint32)major << 8
+			| (uint32)(minor << 2)),
+		chassisStatus == B_OK ? chassis : 0,
+		chassisStatus == B_OK ? "" : " not known", major, minor, services);
+}
+
+
 bool
 LocalDeviceImpl::R5Forget(const bdaddr_t& address)
 {
@@ -3172,6 +3621,12 @@ LocalDeviceImpl::R5Forget(const bdaddr_t& address)
 		}
 		rd->link_key = LinkKeyUtils::NullKey();
 		rd->user_pairing = false;
+		// That disconnection finds no record, so it cannot tell Classic HID
+		// that the link went: done here, and the report descriptor and the
+		// joystick of the forgotten device go now (G4 of #5516).
+		HIDHost* hid = ((BluetoothServer*)be_app)->GetHIDHost();
+		if (hid != NULL)
+			hid->LinkDown(address);
 		// Out of the list and the saved file, and freed: a disconnection
 		// still on its way finds no record by its handle.
 		RemoveRemoteDevice(rd);
@@ -3260,7 +3715,27 @@ LocalDeviceImpl::R5Disconnect(const bdaddr_t& address)
 		Disconnect(&disconnect);
 		disconnected = true;
 	}
+	// A link that Settings ended showed up only as "this computer ended
+	// it", like one the server ended itself (G4 of #5516).
+	if (disconnected) {
+		syslog(LOG_INFO, "bluetooth_server: hci%" B_PRId32 " a device was"
+			" disconnected on request", GetID());
+	}
 	return disconnected;
+}
+
+
+void
+LocalDeviceImpl::ResetOnQuit()
+{
+	// Every link ends at once, so the devices look for a host again instead
+	// of staying with one that is gone until their supervision timeout. No
+	// petition: nothing reads the answer, and the next server resets the
+	// radio as it starts anyway.
+	BluetoothCommand<> command(OGF_CONTROL_BASEBAND, OCF_RESET);
+	if (fHCIDelegate->IssueCommand(command.Data(), command.Size()) == B_ERROR)
+		syslog(LOG_NOTICE, "bluetooth_server: hci%" B_PRId32 " not reset"
+			" on the way out", GetID());
 }
 
 

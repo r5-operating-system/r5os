@@ -161,6 +161,14 @@ get_accelerant_hook(uint32 feature, void* data)
 		case B_OVERLAY_SUPPORTED_FEATURES:
 			return (void*)intel_overlay_supported_features;
 		case B_ALLOCATE_OVERLAY_BUFFER:
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Andrea Bernardi (RenkuOS)
+// SPDX-License-Identifier: MIT
+			// Skylake and later have universal planes, no overlay engine
+			if (gInfo->shared_info->device_type.InFamily(INTEL_FAMILY_LAKE))
+				return NULL;
+// SPDX-SnippetEnd
+
 			// TODO: overlay doesn't seem to work on these chips
 			if (gInfo->shared_info->device_type.InGroup(INTEL_GROUP_91x)
 				|| gInfo->shared_info->device_type.InGroup(INTEL_GROUP_94x)

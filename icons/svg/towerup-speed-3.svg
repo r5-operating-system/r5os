@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors -->
+<!-- SPDX-License-Identifier: MIT -->
+<!-- R5 icon towerup-speed-3, written by scripts/export-icons.py from icons/hvif/towerup-speed-3.hvif -->
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" fill-rule="nonzero">
+<defs><linearGradient id="g2" gradientUnits="userSpaceOnUse" x1="-64" y1="0" x2="64" y2="0" gradientTransform="matrix(0 0.323 -0.323 0 31.749 33.731)"><stop offset="0" stop-color="#98dcaf"/><stop offset="1" stop-color="#32b95f"/></linearGradient><linearGradient id="g5" gradientUnits="userSpaceOnUse" x1="-64" y1="0" x2="64" y2="0" gradientTransform="matrix(0 0.323 -0.323 0 31.749 33.731)"><stop offset="0" stop-color="#98dcaf"/><stop offset="1" stop-color="#32b95f"/></linearGradient><linearGradient id="g8" gradientUnits="userSpaceOnUse" x1="-64" y1="0" x2="64" y2="0" gradientTransform="matrix(0 0.323 -0.323 0 31.749 33.731)"><stop offset="0" stop-color="#98dcaf"/><stop offset="1" stop-color="#32b95f"/></linearGradient></defs>
+<path d="M0.7 11.878L8.601 7.377L28.261 30.586L9.508 52.853L1.484 56.623L0.7 11.878Z" fill="#000000"/>
+<path d="M2.77 13.067L8.161 9.922L25.68 30.586L8.161 51.25L2.77 54.395L2.77 13.067Z" fill="#238242"/>
+<path d="M2.77 13.067L2.77 54.395L20.289 33.731L2.77 13.067Z" fill="url(#g2)"/>
+<path d="M18.22 11.878L26.12 7.377L45.78 30.586L27.028 52.853L19.003 56.623L18.22 11.878Z" fill="#000000"/>
+<path d="M20.289 13.067L25.68 9.922L43.2 30.586L25.68 51.25L20.289 54.395L20.289 13.067Z" fill="#238242"/>
+<path d="M20.289 13.067L20.289 54.395L37.809 33.731L20.289 13.067Z" fill="url(#g5)"/>
+<path d="M35.739 11.878L43.64 7.377L63.3 30.586L44.547 52.853L36.523 56.623L35.739 11.878Z" fill="#000000"/>
+<path d="M37.809 13.067L43.2 9.922L60.719 30.586L43.2 51.25L37.809 54.395L37.809 13.067Z" fill="#238242"/>
+<path d="M37.809 13.067L37.809 54.395L55.329 33.731L37.809 13.067Z" fill="url(#g8)"/>
+</svg>

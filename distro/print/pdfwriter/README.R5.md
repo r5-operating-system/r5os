@@ -19,6 +19,16 @@ The driver of the "Save as PDF" printer (issue #4725, `docs/PRINTERS.md`).
   as glyph outlines, the same face the screen used. A character the font
   does not have uses the screen's fallback fonts. Helvetica is only used
   when no font is installed.
+- Shapes and glyph outlines are drawn by `PDFWriter::DrawShapeAtPen()`: the
+  points count from the pen, and every contour is painted together, as on the
+  screen. A picture holds the font's shear in radians from upright and its
+  rotation in degrees. `scripts/test-pdf-shapes.sh` checks the coordinates on
+  the build host. Arcs of a shape (`BShape::ArcTo()`) and shapes filled with a
+  gradient are not drawn.
+- A job can have a paper for each page: `paper_rect` and `printable_rect` hold
+  one rectangle per printed page then, in order. With one rectangle, every
+  page gets that one. Writan uses it for documents with sections of different
+  sizes.
 - A printer with no transport writes the PDF into the Documents folder of
   the account that printed, named after the document ("Name 2.pdf" when
   the name is taken), owned by that account (`SaveToDocuments.cpp`). The

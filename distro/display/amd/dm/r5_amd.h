@@ -50,6 +50,9 @@ struct r5_amd {
 	/* What runs now, per link */
 	struct dc_stream_state *stream[R5_AMD_MAX_LINKS];
 	struct dc_plane_state *plane[R5_AMD_MAX_LINKS];
+
+	/* r5_display_power(false) turned the hardware off for a sleep */
+	bool asleep;
 };
 
 /* The engine the log, the clock and the delays belong to (one GPU) */

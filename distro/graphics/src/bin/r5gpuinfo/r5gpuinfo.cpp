@@ -8,6 +8,7 @@
 
 
 #include "r5_gpu.h"
+#include "r5_gpu_node.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -19,13 +20,18 @@
 int
 main()
 {
-	const char* path = "/dev/gpu/radeon_hd/0";
-	int fd = open(path, O_RDWR);
+	// The render node by the rule every R5 GPU program uses
+	// (r5_gpu_node.h): radeon_hd first, then the first other driver.
+	char path[256];
+	int fd = -1;
+	if (r5_gpu_render_node(path, sizeof(path), NULL, 0) == 0)
+		fd = open(path, O_RDWR);
 	if (fd < 0) {
 		printf("r5gpuinfo: node absent\n");
 		return 1;
 	}
-	uint8_t bytes[sizeof(r5_gpu_info) + sizeof(r5_gpu_amd_info)];
+	uint8_t bytes[sizeof(r5_gpu_info) + sizeof(r5_gpu_amd_info)
+		+ sizeof(r5_gpu_intel_info) + sizeof(r5_gpu_engine_table)];
 	memset(bytes, 0, sizeof(bytes));
 	r5_gpu_info* info = (r5_gpu_info*)bytes;
 	info->size = (uint32_t)sizeof(r5_gpu_info);
@@ -49,6 +55,29 @@ main()
 		printf("r5gpuinfo: family %u cu %u external %x\n",
 			amd->device.family, amd->device.cu_active_number,
 			amd->device.external_rev);
+	}
+	// The rings and video formats follow the vendor block (r5_gpu.h). A
+	// driver without that table leaves its size 0.
+	size_t offset = sizeof(r5_gpu_info) + (size_t)info->vendor_block_size;
+	if (offset <= sizeof(bytes) - sizeof(r5_gpu_engine_table)) {
+		r5_gpu_engine_table engines;
+		memcpy(&engines, bytes + offset, sizeof(engines));
+		if (engines.size != sizeof(engines)
+			|| engines.ring_count > R5_GPU_RING_MAX
+			|| engines.format_count > R5_GPU_VIDEO_FORMAT_MAX)
+			return 0;
+		for (uint32_t i = 0; i < engines.ring_count; i++) {
+			printf("r5gpuinfo: ring %u engine %u %s\n", engines.ring[i].ring,
+				engines.ring[i].engine,
+				(engines.ring[i].flags & R5_GPU_RING_USABLE) != 0
+					? "usable" : "off");
+		}
+		for (uint32_t i = 0; i < engines.format_count; i++) {
+			const r5_gpu_video_format& format = engines.format[i];
+			printf("r5gpuinfo: video codec %u engine %u bits %#x up to %ux%u "
+				"level %u\n", format.codec, format.engine, format.bits,
+				format.max_width, format.max_height, format.max_level);
+		}
 	}
 	return 0;
 }

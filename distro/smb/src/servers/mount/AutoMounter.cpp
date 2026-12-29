@@ -513,8 +513,11 @@ MountVisitor::Visit(BPartition* partition, int32 level)
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	// R5: a USB hard disk or SSD says its media is fixed; it is plugged in
-	// like a stick, so it follows the removable setting (audit A6).
-	mount_mode mode = !fInitialRescan
+	// like a stick, so it follows the removable setting (audit A6). In
+	// recovery and on the installation medium also at the start: a drive
+	// that was already connected is there to copy files or a log to.
+	mount_mode mode = (!fInitialRescan || r5_is_recovery_system()
+				|| r5_is_live_medium())
 			&& (partition->Device()->IsRemovableMedia()
 				|| r5_is_external_disk(partition->Device()))
 		? fRemovableMode : fNormalMode;

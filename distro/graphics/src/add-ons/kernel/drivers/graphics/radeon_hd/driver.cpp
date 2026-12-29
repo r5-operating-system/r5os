@@ -44,6 +44,7 @@ extern "C" void r5_gpu_uninit();
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
+extern "C" void r5_gpu_sleep_unregister();
 extern "C" void r5_gpu_set_level(uint32_t level, int optOut);
 extern "C" int r5_gpu_switch_named(void* settings, const char* name);
 // SPDX-SnippetEnd
@@ -913,6 +914,11 @@ init_driver(void)
 	}
 
 	mutex_init(&gLock, "radeon hd ksync");
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	radeon_vram_pool_init();
+// SPDX-SnippetEnd
 	r5_gpu_init();
 
 	// find devices
@@ -954,14 +960,19 @@ init_driver(void)
 		gDeviceInfo[found]->init_status = B_NO_INIT;
 		gDeviceInfo[found]->id = found;
 		gDeviceInfo[found]->pci = info;
-		gDeviceInfo[found]->registers = info->u.h0.base_registers[0];
 		gDeviceInfo[found]->pciID = kSupportedDevices[type].pciID;
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 		if (gDeviceInfo[found]->pciID == 0)
 			gDeviceInfo[found]->pciID = info->device_id;
+		gDeviceInfo[found]->shared_area = -1;
+		gDeviceInfo[found]->registers_area = -1;
+		gDeviceInfo[found]->framebuffer_area = -1;
+		gDeviceInfo[found]->rom_area = -1;
 		gDeviceInfo[found]->doorbell_area = -1;
+		gDeviceInfo[found]->kernel_window_area = -1;
+		gDeviceInfo[found]->carveout_area = -1;
 // SPDX-SnippetEnd
 		gDeviceInfo[found]->deviceName = kSupportedDevices[type].deviceName;
 		gDeviceInfo[found]->chipsetID = kSupportedDevices[type].chipsetID;
@@ -1030,8 +1041,12 @@ init_driver(void)
 
 	if (found == 0) {
 		r5_gpu_uninit();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		radeon_vram_pool_uninit();
+// SPDX-SnippetEnd
 		mutex_destroy(&gLock);
-		put_module(B_AGP_GART_MODULE_NAME);
 		put_module(B_PCI_MODULE_NAME);
 		ERROR("%s: no supported devices found\n", __func__);
 		return ENODEV;
@@ -1046,7 +1061,17 @@ uninit_driver(void)
 {
 	TRACE("%s\n", __func__);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	r5_gpu_sleep_unregister();
+// SPDX-SnippetEnd
 	r5_gpu_uninit();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	radeon_vram_pool_uninit();
+// SPDX-SnippetEnd
 	mutex_destroy(&gLock);
 
 	// free device related structures

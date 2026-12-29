@@ -1,31 +1,377 @@
 msgid ""
 msgstr "Project-Id-Version: x-vnd.R5OS-settings_keyboard\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
 
-msgctxt "Settings: Launcher pages"
-msgid "Opens the existing program in its own window."
+#. As in a computer keyboard key
+msgctxt "Modifier keys window"
+msgid "Key"
+msgstr ""
+
+#. Very short for 'page up'
+msgctxt "Keyboard Layout View"
+msgid "PG ↑"
+msgstr ""
+
+msgctxt "Settings: Keyboard"
+msgid "Layout:"
+msgstr ""
+
+msgctxt "Settings: Keyboard"
+msgid "Repeat rate"
+msgstr ""
+
+msgctxt "Keyboard Layout View"
+msgid "Scroll Lock"
+msgstr ""
+
+msgctxt "Keyboard Layout View"
+msgid "Right Option"
+msgstr ""
+
+msgctxt "Modifier keys window"
+msgid "Warning: left and right key roles do not match"
+msgstr ""
+
+#. Option key role name
+msgctxt "Modifier keys window"
+msgid "Option:"
+msgstr ""
+
+msgctxt "Keyboard Layout View"
+msgid "Right Shift"
+msgstr ""
+
+msgctxt "Keyboard Layout View"
+msgid "PAGE ↓"
+msgstr ""
+
+msgctxt "Keyboard Layout View"
+msgid "DEL"
+msgstr ""
+
+msgctxt "Settings: Keyboard"
+msgid "Modifier keys"
+msgstr ""
+
+msgctxt "Settings: Keyboard"
+msgid "At start"
+msgstr ""
+
+msgctxt "Settings: Keyboard"
+msgid "Num Lock on"
+msgstr ""
+
+msgctxt "Settings: Keyboard"
+msgid "Long"
+msgstr ""
+
+#. Fixed text (owner, 19 Dec 2026): translate the meaning, keep it short
+msgctxt "Settings: Keyboard"
+msgid "Layout, key repeat and modifier keys"
+msgstr ""
+
+#. Very short for 'caps lock'
+msgctxt "Keyboard Layout View"
+msgid "CAPS"
+msgstr ""
+
+#. As in the role of a modifier key
+msgctxt "Modifier keys window"
+msgid "Role"
+msgstr ""
+
+msgctxt "Settings: Keyboard"
+msgid "Dead keys"
+msgstr ""
+
+msgctxt "Settings: Keyboard"
+msgid "Diaeresis ( ¨ )"
+msgstr ""
+
+#. Option key
+msgctxt "Keyboard Layout View"
+msgid "Option"
+msgstr ""
+
+#. Label of key farthest from the spacebar, usually Ctrle.g. Strg for German keyboard
+msgctxt "Modifier keys window"
+msgid "Ctrl key"
+msgstr ""
+
+msgctxt "Settings: Keyboard"
+msgid "Special keys"
+msgstr ""
+
+msgctxt "Settings: Keyboard"
+msgid "Circumflex ( ^ )"
+msgstr ""
+
+msgctxt "Settings: Keyboard"
+msgid "Tilde ( ~ )"
+msgstr ""
+
+msgctxt "Keyboard Layout View"
+msgid "CAPS LOCK"
+msgstr ""
+
+#. Control key role name
+msgctxt "Modifier keys window"
+msgid "Control:"
+msgstr ""
+
+#. Do nothing
+msgctxt "Modifier keys window"
+msgid "Disabled"
+msgstr ""
+
+msgctxt "Keyboard Layout View"
+msgid "PRINT"
+msgstr ""
+
+msgctxt "Keyboard Layout View"
+msgid "ESC"
+msgstr ""
+
+#. Very short for 'control'
+msgctxt "Keyboard Layout View"
+msgid "CTRL"
+msgstr ""
+
+msgctxt "Keyboard Layout View"
+msgid "PAGE ↑"
+msgstr ""
+
+#. Menu key
+msgctxt "Keyboard Layout View"
+msgid "Menu"
+msgstr ""
+
+msgctxt "Settings: Keyboard"
+msgid "Fast"
+msgstr ""
+
+msgctxt "Keyboard Layout View"
+msgid "Right Command"
+msgstr ""
+
+#. Very short for 'page down'
+msgctxt "Keyboard Layout View"
+msgid "PG ↓"
+msgstr ""
+
+#. Label of the "Windows" key (PC)/Command key (Mac)
+msgctxt "Modifier keys window"
+msgid "Win/Cmd key"
+msgstr ""
+
+msgctxt "Keyboard Layout View"
+msgid "HOME"
+msgstr ""
+
+msgctxt "Settings: Keyboard"
+msgid "Delay until repeat"
+msgstr ""
+
+msgctxt "Keyboard Layout View"
+msgid "COMMAND"
+msgstr ""
+
+msgctxt "Settings: Keyboard"
+msgid "Acute ( ´ )"
+msgstr ""
+
+#. Label of Alt key (PC)/Option key (Mac)
+msgctxt "Modifier keys window"
+msgid "Alt/Opt key"
+msgstr ""
+
+msgctxt "Keyboard Layout View"
+msgid "SHIFT"
+msgstr ""
+
+msgctxt "Settings: Keyboard"
+msgid "Layout"
+msgstr ""
+
+#. Command key role name
+msgctxt "Modifier keys window"
+msgid "Command:"
+msgstr ""
+
+msgctxt "Settings: Keyboard"
+msgid "Short"
+msgstr ""
+
+msgctxt "Settings: Keyboard"
+msgid "Press a key to see it. Drag one key onto another to swap them, or right-click a key for more options."
+msgstr ""
+
+#. Caps Lock key role name
+msgctxt "Modifier keys window"
+msgid "Caps Lock:"
+msgstr ""
+
+#. Search words, separated by spaces. Keep the English words and add words in your language.
+msgctxt "Settings: Keyboard"
+msgid "keyboard keymap layout keys repeat delay typing dead modifier shift control alt option command caps num lock shortcut"
+msgstr ""
+
+#. Shift key role name
+msgctxt "Modifier keys window"
+msgid "Shift:"
+msgstr ""
+
+msgctxt "Keyboard Layout View"
+msgid "Left Command"
+msgstr ""
+
+msgctxt "Settings: Keyboard"
+msgid "Slow"
+msgstr ""
+
+msgctxt "Keyboard Layout View"
+msgid "Left Option"
+msgstr ""
+
+msgctxt "Settings: Keyboard"
+msgid "Keyboard:"
+msgstr ""
+
+msgctxt "Settings: Keyboard"
+msgid "Try it here:"
+msgstr ""
+
+msgctxt "Keyboard Layout View"
+msgid "MENU"
+msgstr ""
+
+msgctxt "Keyboard Layout View"
+msgid "NUM LOCK"
+msgstr ""
+
+msgctxt "Settings: Keyboard"
+msgid "Alt (default)"
+msgstr ""
+
+msgctxt "Modifier keys window"
+msgid "Error: duplicate keys"
+msgstr ""
+
+#. Very short for 'num lock'
+msgctxt "Keyboard Layout View"
+msgid "NUM"
+msgstr ""
+
+msgctxt "Settings: Keyboard"
+msgid "Typing"
+msgstr ""
+
+msgctxt "Settings: Keyboard"
+msgid "Shortcut key:"
+msgstr ""
+
+msgctxt "Settings: Keyboard"
+msgid "Ctrl (Windows and Linux)"
+msgstr ""
+
+msgctxt "Settings: Keyboard"
+msgid "A dead key adds an accent to the next letter."
+msgstr ""
+
+#. Label of key above Ctrl, usually Shift
+msgctxt "Modifier keys window"
+msgid "Shift key"
+msgstr ""
+
+msgctxt "Keyboard Layout View"
+msgid "PAUSE"
+msgstr ""
+
+msgctxt "Keyboard Layout View"
+msgid "Right Control"
+msgstr ""
+
+#. Control key
+msgctxt "Keyboard Layout View"
+msgid "Control"
+msgstr ""
+
+msgctxt "Settings: Keyboard"
+msgid "Key repeat"
+msgstr ""
+
+#. Very short for 'command'
+msgctxt "Keyboard Layout View"
+msgid "CMD"
+msgstr ""
+
+msgctxt "Keyboard Layout View"
+msgid "Remove"
+msgstr ""
+
+#. Command key
+msgctxt "Keyboard Layout View"
+msgid "Command"
+msgstr ""
+
+msgctxt "Keyboard Layout View"
+msgid "Caps Lock"
+msgstr ""
+
+msgctxt "Keyboard Layout View"
+msgid "Left Shift"
+msgstr ""
+
+#. Shift key
+msgctxt "Keyboard Layout View"
+msgid "Shift"
+msgstr ""
+
+msgctxt "Keyboard Layout View"
+msgid "CONTROL"
+msgstr ""
+
+msgctxt "Keyboard Layout View"
+msgid "SCROLL"
+msgstr ""
+
+msgctxt "Settings: Keyboard"
+msgid "Save as…"
+msgstr ""
+
+msgctxt "Keyboard Layout View"
+msgid "INS"
+msgstr ""
+
+#. Label of key above Shift, usually Caps Lock
+msgctxt "Modifier keys window"
+msgid "Caps Lock key"
 msgstr ""
 
 msgctxt "Settings: Keyboard"
 msgid "Keyboard"
 msgstr ""
 
-#. Search words, separated by spaces. Keep the English words and add words in your language.
-msgctxt "Settings: Keyboard"
-msgid "keymap layout keys"
+msgctxt "Keyboard Layout View"
+msgid "OPTION"
 msgstr ""
 
-msgctxt "Settings: Launcher pages"
-msgid "OK"
-msgstr ""
-
-msgctxt "Settings: Launcher pages"
-msgid "Could not open %name%."
+#. Very short for 'option'
+msgctxt "Keyboard Layout View"
+msgid "OPT"
 msgstr ""
 
 msgctxt "Settings: Keyboard"
-msgid "Keymap and the typing repeat rate."
+msgid "Grave ( ` )"
 msgstr ""
 
-msgctxt "Settings: Launcher pages"
-msgid "Open"
+msgctxt "Keyboard Layout View"
+msgid "END"
+msgstr ""
+
+msgctxt "Keyboard Layout View"
+msgid "Left Control"
+msgstr ""
+
+msgctxt "Keyboard Layout View"
+msgid "Num Lock"
 msgstr ""

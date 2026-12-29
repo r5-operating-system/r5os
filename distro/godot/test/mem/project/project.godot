@@ -1,0 +1,21 @@
+; SPDX-License-Identifier: MIT
+; SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+; Memory test project (issue #5534): where the editor's memory goes. The
+; plug-in in addons/mem prints Godot's own counters and asks run-mem.sh for
+; the program's areas. Run: run-mem.sh
+
+config_version=5
+
+[application]
+
+config/name="R5 Godot memory test"
+run/main_scene="res://main.tscn"
+
+[display]
+
+window/size/viewport_width=640
+window/size/viewport_height=360
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/mem/plugin.cfg")

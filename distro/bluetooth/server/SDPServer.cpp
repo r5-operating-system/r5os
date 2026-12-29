@@ -16,8 +16,11 @@
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
+#include <errno.h>
 #include <poll.h>
 #include <sys/time.h>
+#include <string.h>
+#include <syslog.h>
 
 #include "SDPRecords.h"
 // SPDX-SnippetEnd
@@ -94,6 +97,42 @@ SDPServer::Stop()
 		fThreadID = -1;
 	}
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*static*/ void
+SDPServer::_LogRequest(const uint8* request, size_t requestSize,
+	const uint8* answer, size_t answerSize)
+{
+	// The PDU, the UUIDs it searches for and the answer: no address, and
+	// SDP carries no key material.
+	char uuids[64] = "";
+	if (requestSize >= 5 && (request[0] == r5sdp::kServiceSearchRequest
+			|| request[0] == r5sdp::kServiceSearchAttributeRequest)) {
+		r5sdp::Reader reader = { request + 5, requestSize - 5, 0 };
+		uint32_t pattern[r5sdp::kMaxPatternUUIDs];
+		int count = 0;
+		if (r5sdp::read_pattern(reader, pattern, &count)) {
+			size_t used = 0;
+			for (int i = 0; i < count && used < sizeof(uuids); i++) {
+				int written = snprintf(uuids + used, sizeof(uuids) - used,
+					" %#" B_PRIx32, (uint32)pattern[i]);
+				if (written < 0)
+					break;
+				used += written;
+			}
+		} else
+			strlcpy(uuids, " (unreadable pattern)", sizeof(uuids));
+	}
+	syslog(LOG_INFO, "bluetooth_server: sdp server: request pdu %#x, %"
+		B_PRIuSIZE " bytes%s%s; answer pdu %#x, %" B_PRIuSIZE " bytes",
+		requestSize > 0 ? request[0] : 0, requestSize,
+		uuids[0] != '\0' ? ", uuids" : "", uuids,
+		answerSize > 0 ? answer[0] : 0, answerSize);
+}
+// SPDX-SnippetEnd
 
 
 int32
@@ -189,6 +228,13 @@ SDPServer::_Run()
 		uint8 request[672];	// the default L2CAP MTU
 		uint8 answer[672];
 		bigtime_t idleDeadline = system_time() + 30000000LL;
+		// What a device asks and what it gets, and how the channel ends,
+		// without its address: a DualSense opened only this channel on a
+		// reconnect and no HID channel (#5550).
+		int requests = 0;
+		const char* ended = "shutdown";
+		syslog(LOG_INFO, "bluetooth_server: sdp server: a device opened a "
+			"channel");
 		while (!fIsShuttingDown) {
 			struct pollfd pfd;
 			pfd.fd = client;
@@ -198,21 +244,34 @@ SDPServer::_Run()
 			if (fIsShuttingDown)
 				break;
 			if (ready == 0) {
-				if (system_time() >= idleDeadline)
+				if (system_time() >= idleDeadline) {
+					ended = "idle for 30 s";
 					break;
+				}
 				continue;
 			}
-			if (ready < 0)
+			if (ready < 0) {
+				ended = "poll failed";
 				break;
+			}
 			receivedSize = recv(client, request, sizeof(request), 0);
-			if (receivedSize <= 0)
+			if (receivedSize <= 0) {
+				ended = receivedSize == 0 ? "closed by the device"
+					: strerror(errno);
 				break;
+			}
 			idleDeadline = system_time() + 30000000LL;
 			size_t length = r5sdp::HandleRequest(request, receivedSize,
 				answer, sizeof(answer));
-			if (length > 0 && send(client, answer, length, 0) < 0)
+			_LogRequest(request, receivedSize, answer, length);
+			requests++;
+			if (length > 0 && send(client, answer, length, 0) < 0) {
+				ended = "send failed";
 				break;
+			}
 		}
+		syslog(LOG_INFO, "bluetooth_server: sdp server: channel ended (%s) "
+			"after %d request%s", ended, requests, requests == 1 ? "" : "s");
 		atomic_set(&fClientSocket, -1);
 		(void)buffer;
 		// SPDX-SnippetEnd

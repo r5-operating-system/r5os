@@ -36,7 +36,6 @@ class DrawShape : public BShapeIterator
 {
 	PDFWriter *fWriter;
 	bool       fStroke;
-	bool       fFillAtEnd;
 	bool       fDrawn;
 	BPoint     fCurrentPoint;
 	SubPath    fSubPath;
@@ -67,8 +66,11 @@ class DrawShape : public BShapeIterator
 	void  EndSubPath();
 	
 public:
-	// fillAtEnd fills once, after every contour. A glyph has several.
-	DrawShape(PDFWriter *writer, bool stroke, bool fillAtEnd = false);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	DrawShape(PDFWriter *writer, bool stroke);
+	// SPDX-SnippetEnd
 	~DrawShape();
 	status_t IterateBezierTo(int32 bezierCount, BPoint *bezierPoints);
 	status_t IterateClose(void);

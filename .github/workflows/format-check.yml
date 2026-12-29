@@ -1,0 +1,112 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+#
+# Haiku formatting on the changed C and C++ lines of every pull request to
+# main, the way Haiku's Gerrit bot does it (docs/REVIEW-RULES.md, R11). The
+# logic is scripts/check-format.py. Its findings are warnings with the
+# suggested text. The job never fails: a problem with the formatter itself
+# (a failed build, a git error) is a warning too, and both steps continue
+# on error. It is not a required check.
+#
+# The formatter is haiku-format by Owen Pan and contributors
+# (https://github.com/owenca/haiku-format, Apache-2.0): a patch on LLVM's
+# clang-format with the Haiku style. It has no prebuilt Linux binary, so the
+# first run builds it (scripts/ci/build-haiku-format.sh, about 16 minutes)
+# and keeps it in the Actions cache; later runs take seconds. It is only run
+# here, never shipped in R5.
+#
+# pull_request, not pull_request_target: read-only token, no secrets.
+
+name: format check
+
+on:
+  pull_request:
+    branches: [main]
+  # A cache saved by a pull request is only visible to that pull request.
+  # These runs on main only build haiku-format and keep it in main's cache,
+  # which every pull request can read; the weekly one keeps it from
+  # expiring (GitHub drops a cache after 7 days without use).
+  push:
+    branches: [main]
+    paths: [.github/workflows/format-check.yml, scripts/ci/build-haiku-format.sh]
+  schedule:
+    - cron: "17 3 */3 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: format-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  format:
+    name: haiku-format on changed lines
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Check out scripts/ and distro/
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 1
+          filter: blob:none
+          sparse-checkout: |
+            scripts
+            distro
+          persist-credentials: false
+
+      - name: Fetch the base and the pull request down to their merge base
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          git fetch --no-tags --filter=blob:none --depth=50 origin "$BASE_SHA" "$HEAD_SHA"
+          for depth in 200 1000 5000; do
+            git merge-base "$BASE_SHA" "$HEAD_SHA" >/dev/null && exit 0
+            git fetch --no-tags --filter=blob:none --deepen="$depth" origin "$BASE_SHA" "$HEAD_SHA"
+          done
+          git merge-base "$BASE_SHA" "$HEAD_SHA" >/dev/null && exit 0
+          git fetch --no-tags --filter=blob:none --unshallow origin "$BASE_SHA" "$HEAD_SHA"
+
+      - name: Which haiku-format
+        id: which
+        run: echo "key=$(bash scripts/ci/build-haiku-format.sh --key)" >> "$GITHUB_OUTPUT"
+
+      # restore and save apart, so a built formatter is kept even when the
+      # check after it fails.
+      - name: Restore haiku-format from the cache
+        id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/haiku-format
+          key: ${{ steps.which.outputs.key }}
+
+      - name: Build haiku-format (only when not cached)
+        id: build
+        if: steps.cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        run: bash scripts/ci/build-haiku-format.sh
+
+      - name: Save haiku-format to the cache
+        if: steps.cache.outputs.cache-hit != 'true' && steps.build.outcome == 'success'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/haiku-format
+          key: ${{ steps.which.outputs.key }}
+
+      - name: Run scripts/check-format.py
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ ! -x "$HOME/haiku-format/haiku-format" ]; then
+            echo "::warning title=format::haiku-format could not be built; the format check did not run"
+            exit 0
+          fi
+          export PATH="$HOME/haiku-format:$PATH"
+          python3 scripts/check-format.py --github --binary haiku-format "$BASE_SHA"

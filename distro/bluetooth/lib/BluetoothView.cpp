@@ -31,6 +31,7 @@
 #include <Window.h>
 
 #include <Card.h>
+#include <AdminLock.h>
 #include <R5UI.h>
 #include <R5Icons.h>
 
@@ -727,6 +728,13 @@ BluetoothView::SetRadioSwitchAllowed(bool allowed)
 }
 
 
+bool
+BluetoothView::IsPairing() const
+{
+	return fPairing != 0;
+}
+
+
 void
 BluetoothView::_StopController()
 {
@@ -827,10 +835,7 @@ BluetoothView::_UpdateRadio()
 				note = B_TRANSLATE("No Bluetooth radio was found.");
 			else if (fRadioFailed)
 				note = B_TRANSLATE("Bluetooth could not be turned on or off.");
-			else if (!fRadioSwitchAllowed) {
-				note = B_TRANSLATE("Only an administrator can turn Bluetooth "
-					"on or off.");
-			} else if (fState.radios.size() == 1 && radio != NULL) {
+			else if (fState.radios.size() == 1 && radio != NULL) {
 				note = radio->name.IsEmpty()
 					? BString(B_TRANSLATE("Bluetooth radio")) : radio->name;
 			}
@@ -1091,7 +1096,10 @@ BluetoothView::_UpdateControls()
 
 	fRadioSwitch->SetValue(fState.radioEnabled ? B_CONTROL_ON
 		: B_CONTROL_OFF);
-	fRadioSwitch->SetEnabled(running && fRadioSwitchAllowed);
+	// Without a radio there is nothing to turn on, with the lock open either.
+	// A radio that is turned off is still in the list.
+	r5_admin_enable_locked(fRadioSwitch, running && !fState.radios.empty(),
+		fRadioSwitchAllowed);
 	fRadioField->SetEnabled(running && fState.radios.size() > 1
 		&& !fState.scanning);
 

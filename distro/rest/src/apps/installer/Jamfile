@@ -1,6 +1,6 @@
 SubDir HAIKU_TOP src apps installer ;
 
-UsePrivateHeaders app interface locale shared storage tracker ;
+UsePrivateHeaders app interface locale shared storage tracker drivers ;
 UsePrivateSystemHeaders ;
 
 SubDirHdrs [ FDirName $(HAIKU_TOP) src kits tracker ] ;
@@ -22,17 +22,26 @@ SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src preferences time ] ;
 # InstallerWindow, and with it its menus (PartitionMenuItem) and optional
 # packages (PackageViews).
 Application Installer :
+	AccountPage.cpp
 	CopyEngine.cpp
+	CopyTargets.cpp
 	DiskList.cpp
+	DiskPreparation.cpp
 	EraseAlert.cpp
 	EULAWindow.cpp
 	InstallerApp.cpp
 	InstallerDefs.cpp
+	InstallAccounts.cpp
 	InstallLog.cpp
+	InstallSettings.cpp
 	InstallViews.cpp
 	InstallWindow.cpp
+	LoaderInstall.cpp
+	LocationPage.cpp
 	NtfsResize.cpp
+	PartitionTools.cpp
 	ProgressReporter.cpp
+	SystemChecks.cpp
 	UnzipEngine.cpp
 	WorkerThread.cpp
 
@@ -68,13 +77,16 @@ SEARCH on <src!apps!installer>Utility.cpp = [
 DoCatalogs Installer :
 	x-vnd.Haiku-Installer
 	:
+	AccountPage.cpp
 	DiskList.cpp
 	EraseAlert.cpp
 	EULAWindow.cpp
 	InstallerApp.cpp
 	InstallViews.cpp
 	InstallWindow.cpp
+	LocationPage.cpp
 	ProgressReporter.cpp
+	SystemChecks.cpp
 	TimeZoneList.cpp
 	TimeZoneListView.cpp
 	WorkerThread.cpp

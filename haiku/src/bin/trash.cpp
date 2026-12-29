@@ -7,6 +7,8 @@
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
+#include <errno.h>
+
 #include <app/Message.h>
 #include <app/Messenger.h>
 #include <kernel/fs_attr.h>
@@ -17,6 +19,7 @@
 #include <storage/Node.h>
 #include <storage/Path.h>
 #include <support/TypeConstants.h>
+
 
 static const char *kAttrOriginalPath = "_trk/original_path";
 static const char *kTrackerSig = "application/x-vnd.Be-TRAK";
@@ -40,7 +43,7 @@ status_t untrash(const char *f)
 	BPath path(f);
 	BNode node(f);
 	err = node.InitCheck();
-	if (err)
+	if (err != B_OK)
 		return err;
 	err = node.ReadAttr(kAttrOriginalPath, B_STRING_TYPE, 0LL, original_path, B_PATH_NAME_LENGTH);
 	if (err < 0)
@@ -61,7 +64,10 @@ status_t trash(const char *f)
 	const char *original_path;
 	char trash_dir[B_PATH_NAME_LENGTH];
 	char trashed_file[B_PATH_NAME_LENGTH];
-	dev = dev_for_path(f);
+	struct stat st;
+	if (lstat(f, &st) != 0)
+		return errno;
+	dev = st.st_dev;
 	err = find_directory(B_TRASH_DIRECTORY, dev, false, trash_dir, B_PATH_NAME_LENGTH);
 	if (err < 0)
 		return err;
@@ -131,7 +137,7 @@ status_t foreach_in_trash(status_t (*iterator)(const char *))
 			break;
 		//for each in trash_dir
 		err = find_directory(B_TRASH_DIRECTORY, dev, false, trash_dir, B_PATH_NAME_LENGTH);
-		if (err)
+		if (err != B_OK)
 			continue; /* skip trashless volumes */
 		BDirectory trashDir(trash_dir);
 		err = trashDir.InitCheck();
@@ -140,10 +146,10 @@ status_t foreach_in_trash(status_t (*iterator)(const char *))
 		entry_ref er;
 		while (trashDir.GetNextRef(&er) == B_OK) {
 			BPath path(&er);
-			if ((err = path.InitCheck()))
+			if ((err = path.InitCheck()) != B_OK)
 				return err;
 			err = iterator(path.Path());
-			if (err)
+			if (err != B_OK)
 				return err;
 		}
 	}

@@ -80,6 +80,11 @@ namespace BPrivate {
 #include <StopWatch.h>
 #include <Volume.h>
 #include <VolumeRoster.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <WindowEffects.h>
+// SPDX-SnippetEnd
 
 #include <tracker_private.h>
 
@@ -722,6 +727,17 @@ apply_tracker_settings(TTracker* tracker, BMessage* message)
 		gPeriodicUpdatePoses.DoPeriodicUpdate(true);
 	}
 
+	int32 rowHeight;
+	if (message->FindInt32("ListRowHeight", &rowHeight) == B_OK
+		&& rowHeight >= kListRowsCompact && rowHeight <= kListRowsSpacious
+		&& rowHeight != settings.ListRowHeight()) {
+		settings.SetListRowHeight(rowHeight);
+		BMessage notice;
+		notice.AddInt32("ListRowHeight", rowHeight);
+		tracker->SendNotices(kListRowHeightChanged, &notice);
+		anyChange = true;
+	}
+
 	if (anyChange || colorChange)
 		settings.SaveSettings(false);
 
@@ -735,6 +751,7 @@ apply_tracker_settings(TTracker* tracker, BMessage* message)
 			reply.AddColor(kColorSettings[i].name,
 				(settings.*kColorSettings[i].get)());
 		}
+		reply.AddInt32("ListRowHeight", settings.ListRowHeight());
 		message->SendReply(&reply);
 	}
 }
@@ -754,6 +771,19 @@ TTracker::MessageReceived(BMessage* message)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+		case BAppearanceKit::B_WINDOW_EFFECTS_CHANGED:
+		{
+			// app_server tells the program, not its windows
+			AutoLock<WindowList> lock(&fWindowList);
+			for (int32 i = 0; i < fWindowList.CountItems(); i++) {
+				BContainerWindow* window
+					= dynamic_cast<BContainerWindow*>(fWindowList.ItemAt(i));
+				if (window != NULL)
+					window->PostMessage(message);
+			}
+			break;
+		}
+
 		case kArchiveWindowGone:
 		{
 			// The last window on an archive is gone: let the mount server
@@ -1314,6 +1344,29 @@ TTracker::LaunchAndCloseParentIfOK(const entry_ref* launchThis,
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// In a thread of its own: in Tracker's own thread the alert held up
+// everything opened after it.
+static status_t
+ShowBrokenLinkAlert(entry_ref ref)
+{
+	BAlert* alert = new BAlert("",
+		B_TRANSLATE("There was an error resolving the link."),
+		B_TRANSLATE_COMMENT("Get info", "Tracker's 'Get info' panel [ALT+I]"),
+		B_TRANSLATE("Cancel"), 0, B_WIDTH_AS_USUAL, B_WARNING_ALERT);
+	alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
+	if (alert->Go() == 0) {
+		BMessage message(kGetInfo);
+		message.AddRef("refs", &ref);
+		BMessenger(kTrackerSignature).SendMessage(&message);
+	}
+	return B_OK;
+}
+// SPDX-SnippetEnd
+
+
 status_t
 TTracker::OpenRef(const entry_ref* ref, const node_ref* nodeToClose,
 	const node_ref* nodeToSelect, OpenSelector selector,
@@ -1324,19 +1377,12 @@ TTracker::OpenRef(const entry_ref* ref, const node_ref* nodeToClose,
 	status_t result = entry.InitCheck();
 
 	if (result != B_OK) {
-		BAlert* alert = new BAlert("",
-			B_TRANSLATE("There was an error resolving the link."),
-			B_TRANSLATE_COMMENT("Get info", "Tracker's 'Get info' panel [ALT+I]"),
-			B_TRANSLATE("Cancel"), 0, B_WIDTH_AS_USUAL, B_WARNING_ALERT);
-		alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
-		int32 choice = alert->Go();
-
-		if (choice == 0) {
-			BMessenger tracker(kTrackerSignature);
-			BMessage message(kGetInfo);
-			message.AddRef("refs", ref);
-			tracker.SendMessage(&message);
-		}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		LaunchInNewThread("broken link alert", B_NORMAL_PRIORITY,
+			&ShowBrokenLinkAlert, *ref);
+// SPDX-SnippetEnd
 		return result;
 	} else
 		model = new Model(&entry);

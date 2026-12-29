@@ -21,6 +21,7 @@ AddResources [ MultiArchDefaultGristFiles libr5online.so ] : libr5online.rdef ;
 
 SharedLibrary [ MultiArchDefaultGristFiles libr5online.so ] :
 	OnlineAccount.cpp
+	ServerSignIn.cpp
 	SignInRequest.cpp
 	: be bnetapi network [ MultiArchDefaultGristFiles libnetservices.a ]
 	shared libr5security.so libr5admin.so

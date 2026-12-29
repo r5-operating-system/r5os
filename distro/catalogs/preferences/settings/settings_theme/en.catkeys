@@ -55,7 +55,7 @@ Document background	Colors tab		Document background
 List background	Colors tab		List background
 Controls	Settings: Theme		Controls
 Light	Settings: Theme		Light
-The theme could not be saved: %error%	Settings: Theme		The theme could not be saved: %error%
+Couldn't save the theme: %error%	Settings: Theme		Couldn't save the theme: %error%
 Custom colors	Settings: Theme		Custom colors
 Cancel	Settings: Theme		Cancel
 Menu item text	Colors tab		Menu item text

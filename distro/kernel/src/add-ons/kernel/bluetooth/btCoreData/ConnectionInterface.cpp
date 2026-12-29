@@ -72,6 +72,16 @@ AddConnection(uint16 handle, int type, const bdaddr_t& dst, hci_id hid)
 	conn->currentRxExpectedLength = 0;
 update:
 	// fill values
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Under the connection's lock: a descriptor made for early ACL data is
+	// already in the list, and L2CAP copies the address of a channel the
+	// device opened under that lock (L2capEndpoint.cpp,
+	// l2cap_connection_destination()). No locker object: the goto to
+	// bail below must not cross its initialisation.
+	mutex_lock(&conn->fLock);
+	// SPDX-SnippetEnd
 	bdaddrUtils::Copy(conn->destination, dst);
 	{
 	sockaddr_l2cap* destination = (sockaddr_l2cap*)&conn->address_dest;
@@ -79,6 +89,11 @@ update:
 	destination->l2cap_family = AF_BLUETOOTH;
 	destination->l2cap_bdaddr = dst;
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	mutex_unlock(&conn->fLock);
+	// SPDX-SnippetEnd
 	conn->type = type;
 	conn->handle = handle;
 	conn->status = HCI_CONN_OPEN;
@@ -296,6 +311,17 @@ allocate_command_ident(HciConnection* conn, void* pointer)
 	while (ident != conn->fNextIdent) {
 		if (conn->fInUseIdents.Find(ident) == conn->fInUseIdents.End()) {
 			conn->fInUseIdents.Insert(ident, pointer);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// The search starts after the last identifier handed out. It
+			// was never moved on, so every request whose answer had come
+			// got the same identifier again (65 for all of them), while
+			// "a different Identifier shall be used for each successive
+			// command" (Core 6.0, Vol 3, Part A, 4). Linux takes the next
+			// one each time (l2cap_get_ident(), net/bluetooth/l2cap_core.c).
+			conn->fNextIdent = ident;
+			// SPDX-SnippetEnd
 			return ident;
 		}
 

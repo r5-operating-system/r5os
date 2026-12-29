@@ -9,7 +9,9 @@
  * refuses ".." and a bare root, keeps no '/' in front of a path, gathers
  * data of unknown size (in memory, and over 32 MB in a file), and that a
  * writer deleted without Finish() leaves no file behind, and that a
- * caller's stream (a BMallocIO on the stack) is left to the caller.
+ * caller's stream (a BMallocIO on the stack) is left to the caller. With the
+ * option "attributes", unzip puts the attributes back. The test sets no
+ * locale, like most programs, and checks that the kit leaves it so (#5809).
  *
  *   archive_writer_test WORKDIR
  *
@@ -20,6 +22,7 @@
 
 
 #include <errno.h>
+#include <locale.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -36,6 +39,7 @@
 #include <Entry.h>
 #include <File.h>
 #include <Path.h>
+#include <fs_attr.h>
 #include <String.h>
 #include <SymLink.h>
 
@@ -137,7 +141,7 @@ make_tree(const BString& src)
 		|| (status = write_text((path = src) << "/photos/a.txt", "a\n",
 			0644)) != B_OK
 		|| (status = write_text((path = src)
-			<< "/\xc3\x9cn\xc3\xafc\xc3\xb6" "d\xc3\xa9 \xe2\x82\xac.txt",
+			<< "/\xc3\x9cn\xc3\xaf" "c\xc3\xb6" "d\xc3\xa9 \xe2\x82\xac.txt",
 			"non-ASCII name\n", 0644)) != B_OK
 		|| (status = write_text((path = src)
 			<< "/Fotos \xc3\xa9t\xc3\xa9/\xe6\x97\xa5\xe6\x9c\xac.txt",
@@ -528,6 +532,143 @@ test_caller_stream(const archive_format_info& info)
 }
 
 
+// Names in a small archive: an "e" with a separate accent, a sign outside
+// the first 65536 of Unicode, and a link whose target has an accent. 7z
+// stores the first as it is, but libarchive reads it back composed.
+static void
+test_names(const archive_format_info& info, const BString& work)
+{
+	const char* kSeparate = "e\xcc\x81.txt";
+	const char* kComposed = "\xc3\xa9.txt";
+	const char* kSmile = "\xf0\x9f\x98\x80.txt";
+	const char* kLink = "link \xc3\xa9";
+	BString path(work);
+	path << "/out/names-" << info.name;
+	BString linkPath(work);
+	linkPath << "/out/link";
+	unlink(linkPath.String());
+	symlink(kSmile, linkPath.String());
+
+	BString locale(setlocale(LC_ALL, NULL));
+	{
+		BArchiveWriter writer(path.String(), info.name);
+		BMemoryIO first("1", 1);
+		BMemoryIO second("2", 1);
+		if (writer.AddData(&first, kSeparate, 1) != B_OK
+			|| writer.AddData(&second, kSmile, 1) != B_OK
+			|| writer.AddEntry(BEntry(linkPath.String()), kLink) != B_OK
+			|| writer.Finish() != B_OK) {
+			fail(info.name, "writing the special names");
+			return;
+		}
+	}
+
+	bool is7z = strcmp(info.name, "7z") == 0;
+	int found = 0;
+	BArchive archive(path.String());
+	BArchiveEntry entry;
+	while (archive.GetNextEntry(&entry) == B_OK) {
+		char target[B_PATH_NAME_LENGTH];
+		if (strcmp(entry.Path(), is7z ? kComposed : kSeparate) == 0
+			|| strcmp(entry.Path(), kSmile) == 0) {
+			found++;
+		} else if (strcmp(entry.Path(), kLink) == 0
+			&& entry.ReadLink(target, sizeof(target)) == B_OK
+			&& strcmp(target, kSmile) == 0) {
+			found++;
+		} else {
+			BString why("wrong name or link: ");
+			fail(info.name, (why << entry.Path()).String());
+		}
+	}
+	if (locale != setlocale(LC_ALL, NULL))
+		fail(info.name, "the locale of the program changed");
+	if (found != 3)
+		fail(info.name, "the special names are not all there");
+	else
+		printf("PASS %s special names\n", info.name);
+}
+
+
+// The option "attributes": a small attribute, one that only fits
+// compressed and one on a folder come back with unzip; one of random bytes
+// that does not fit is left out and counted.
+static void
+test_attributes(const archive_format_info& info, const BString& work)
+{
+	BMessage options;
+	options.AddBool(B_ARCHIVE_ATTRIBUTES_OPTION, true);
+	BString path(work);
+	path << "/out/attributes." << info.name;
+	BArchiveWriter writer(path.String(), info.name, &options);
+	if ((info.options & B_ARCHIVE_OPTION_ATTRIBUTES) == 0) {
+		if (writer.InitCheck() != B_NOT_SUPPORTED)
+			fail(info.name, "attributes were not refused");
+		return;
+	}
+
+	BString folder(work);
+	folder << "/out/attrs";
+	BString file(folder);
+	file << "/a:b?.txt";
+	create_directory(folder.String(), 0755);
+	std::string large(200000, 'x');
+	std::string random;
+	for (int32 i = 0; i < 250000; i++)
+		random += (char)rand();
+	{
+		BFile data(file.String(), B_CREATE_FILE | B_READ_WRITE);
+		data.Write("data", 4);
+		data.WriteAttr("META:name", B_STRING_TYPE, 0, "Anna", 5);
+		data.WriteAttr("large", B_RAW_TYPE, 0, large.data(), large.size());
+		data.WriteAttr("random", B_RAW_TYPE, 0, random.data(), random.size());
+		BNode node(folder.String());
+		node.WriteAttr("folder", B_STRING_TYPE, 0, "yes", 4);
+	}
+	status_t status = writer.AddFolder(BEntry(folder.String()), "attrs");
+	if (status == B_OK)
+		status = writer.AddEntry(BEntry(file.String()), "attrs/a:b?.txt");
+	if (status == B_OK)
+		status = writer.Finish();
+	if (status != B_OK) {
+		fail(info.name, "writing with attributes");
+		return;
+	}
+	if (writer.CountAttributesLeftOut() != 1)
+		fail(info.name, "one attribute should be left out");
+
+	BString command;
+	command << "cd '" << work << "/out' && rm -rf attrs && unzip -q '"
+		<< path << "'";
+	if (system(command.String()) != 0) {
+		fail(info.name, "unzip");
+		return;
+	}
+	BNode node(file.String());
+	BNode folderNode(folder.String());
+	BString name;
+	BString onFolder;
+	attr_info largeInfo;
+	std::string back(large.size(), 0);
+	bool same = node.ReadAttrString("META:name", &name) == B_OK
+		&& name == "Anna"
+		&& node.GetAttrInfo("large", &largeInfo) == B_OK
+		&& largeInfo.type == B_RAW_TYPE
+		&& node.ReadAttr("large", B_RAW_TYPE, 0, &back[0], back.size())
+			== (ssize_t)large.size()
+		&& back == large;
+	if (!same)
+		fail(info.name, "the attributes of a file after unzip");
+	else
+		printf("PASS %s attributes of a file\n", info.name);
+	if (folderNode.ReadAttrString("folder", &onFolder) != B_OK
+		|| onFolder != "yes") {
+		fail(info.name, "the attribute of a folder after unzip");
+	} else
+		printf("PASS %s attributes of a folder\n", info.name);
+}
+
+
 int
 main(int argc, char** argv)
 {
@@ -579,6 +720,8 @@ main(int argc, char** argv)
 		test_format(info, work, tree);
 		test_unfinished(info, work);
 		test_caller_stream(info);
+		test_names(info, work);
+		test_attributes(info, work);
 	}
 	if (writable == 0) {
 		printf("FAIL setup: no format can be written\n");

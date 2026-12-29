@@ -13,6 +13,11 @@
 //   4 window: a window scaled about its centre and faded, for the open and
 //             close animations (step 4b)
 //   5 slide:  the workspace switch, the old picture and the new side by side
+//   7 shadow, computed (GPU perf round 1, A7, gpu_shadow_analytic): the
+//             shadow of up to four rectangles (shape[0..3], screen
+//             coordinates, inclusive; auxStride of them), each blurred as
+//             the mask of mode 0 is (a box of offset = 2r + 1 pixels three
+//             times), in its continuous form: a quadratic B-spline
 //   6 corner: a round window's corner: the window's pixel with the
 //             decorator's edge line round the arc, blended by coverage
 //             (shape[0]: the circle's centre x, y and radius; shape[1]:
@@ -24,10 +29,34 @@
 // Mode 3, 9 Dec 2026: shape[2].x is the colour of the glass view under the
 // rectangle as a frame word (View::AddGlassTints()), or 0 for none.
 //
+// #5613: mode 8, over: a see-through zero-copy view (AS_R5_SHARE_ALPHA),
+// its words premultiplied as VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR gives
+// them, over what is composed below (the window's own pixels and its
+// glass): below * (1 - alpha) + pixel. Mode 6 does the same in a round
+// corner when 0x400 is in amount: the window's own corner is already
+// composed below with its coverage, so the view's pixel, with the edge line
+// where the view covers it, goes over that once, scaled by the coverage:
+// below * (1 - alpha * coverage) + pixel * coverage.
+//
 // M13 step 2: with 0x10 in the mode, modes 3 and 4 read the window from its
 // image (binding 3) instead of the source buffer: a window that Skia draws.
 // Mode 3 reads texel by texel; mode 4 filters through the sampler
 // (VK_FILTER_LINEAR).
+//
+// GPU perf round 1, A4 (gpu_glass_images): with 0x20 in the mode, modes 1
+// and 2 read their source level through the sampler (binding 3, a level
+// image at sourceX, sourceY); with 0x40 they write their level to the
+// storage image of binding 4 at targetX, targetY. The levels keep the
+// words' byte order (R8G8B8A8 holds B, G, R, A as they come).
+//
+// Display scaling (R5Scale.h): with 0x80 in the mode, modes 6 and 8 read a
+// shared view that was drawn at its logical size. sourceX, sourceY are then
+// in pixels of the screen and offset is the scale; a whole scale repeats the
+// pixels, another one filters bilinearly (SCALING.md, V7). 0x800 in the
+// amount of mode 8: the pixel replaces what lies below. 0x1000: so it does
+// with its alpha, for a window's picture on a screen with another scale: the
+// source is the window (its image with 0x10), sourceX, sourceY are signed and
+// count from the window's corner, which lies at shape[3].xy in the source.
 //
 // Compiled by scripts/gen-compositor-shaders.sh.
 
@@ -48,6 +77,8 @@ layout(std430, set = 0, binding = 2) readonly buffer Aux {
 } aux;
 
 layout(set = 0, binding = 3) uniform sampler2D image;
+
+layout(set = 0, binding = 4, rgba8) uniform writeonly image2D level;
 
 layout(push_constant) uniform Effect {
 	uint mode;
@@ -185,11 +216,62 @@ edgeLineColor()
 }
 
 
+// The integral of the quadratic B-spline (three unit boxes) up to u, its
+// support [0, 3].
+float
+splineIntegral(float u)
+{
+	if (u <= 0.0)
+		return 0.0;
+	if (u >= 3.0)
+		return 1.0;
+	if (u < 1.0)
+		return u * u * u / 6.0;
+	if (u < 2.0)
+		return ((-u / 3.0 + 1.5) * u - 1.5) * u + 0.5;
+	float v = 3.0 - u;
+	return 1.0 - v * v * v / 6.0;
+}
+
+
+// How much of the pixel centre p the span [a, b) covers after the blur of
+// a box of width w three times.
+float
+blurredSpan(float p, float a, float b, float w)
+{
+	return splineIntegral((p - a) / w + 1.5)
+		- splineIntegral((p - b) / w + 1.5);
+}
+
+
+// The source buffer's pixel, clamped to its edge.
+vec4
+unpackSource(ivec2 at)
+{
+	ivec2 p = clamp(at, ivec2(0), ivec2(int(effect.sourceWidth) - 1,
+		int(effect.sourceHeight) - 1));
+	if (fromImage())
+		return imageTexel(p);
+	return unpack(source.pixels[uint(p.y) * effect.sourceStride
+		+ uint(p.x)]);
+}
+
+
 // Bilinear filtering of the source level at a position in texel-centre
 // coordinates (texel i is at i), clamped to the level's edge.
 vec4
 sampleBilinear(vec2 at)
 {
+	if ((effect.mode & 0x20u) != 0u) {
+		// A4: the sampler filters. Clamping the position to the level's
+		// texel centres gives what the clamped taps below give, and keeps
+		// the sampler off the levels of other rectangles next to it.
+		vec2 last = vec2(float(effect.sourceWidth) - 1.0,
+			float(effect.sourceHeight) - 1.0);
+		vec2 p = clamp(at, vec2(0.0), last)
+			+ vec2(float(effect.sourceX), float(effect.sourceY)) + 0.5;
+		return textureLod(image, p / vec2(textureSize(image, 0)), 0.0);
+	}
 	vec2 base = floor(at);
 	vec2 f = at - base;
 	int x = int(base.x);
@@ -197,6 +279,59 @@ sampleBilinear(vec2 at)
 	vec4 top = mix(texel(x, y), texel(x + 1, y), f.x);
 	vec4 bottom = mix(texel(x, y + 1), texel(x + 1, y + 1), f.x);
 	return mix(top, bottom, f.y);
+}
+
+
+// The enlarged source at a position in its pixels, filtered bilinearly.
+vec4
+enlargedPixel(vec2 position)
+{
+	vec2 centre = position - 0.5;
+	vec2 base = floor(centre);
+	vec2 f = centre - base;
+	ivec2 p = ivec2(base);
+	vec4 top = mix(unpackSource(p), unpackSource(p + ivec2(1, 0)), f.x);
+	vec4 bottom = mix(unpackSource(p + ivec2(0, 1)),
+		unpackSource(p + ivec2(1, 1)), f.x);
+	return mix(top, bottom, f.y);
+}
+
+
+// Modes 6 and 8: the pixel of the shared view at `at`, in pixels of the
+// screen from its left top corner.
+vec4
+sharePixel(ivec2 at)
+{
+	if ((effect.mode & 0x80u) == 0u)
+		return windowPixel(at);
+	vec2 position = (vec2(at) + 0.5) / effect.offset;
+	if ((effect.amount & 0x1000u) != 0u)
+		position += vec2(effect.shape[3].xy);
+	if (fract(effect.offset) == 0.0)
+		return unpackSource(ivec2(floor(position)));
+	if (effect.offset < 0.5) {
+		// more than two source pixels wide: four places in it, so none is
+		// left out
+		float d = 0.25 / effect.offset;
+		return (enlargedPixel(position + vec2(-d, -d))
+			+ enlargedPixel(position + vec2(d, -d))
+			+ enlargedPixel(position + vec2(-d, d))
+			+ enlargedPixel(position + vec2(d, d))) * 0.25;
+	}
+	return enlargedPixel(position);
+}
+
+
+// Modes 1 and 2: the result into the target buffer, or (A4, 0x40) into
+// the level image of binding 4.
+void
+writeLevel(uint index, uvec2 at, vec4 color)
+{
+	if ((effect.mode & 0x40u) != 0u) {
+		imageStore(level, ivec2(int(effect.targetX + at.x),
+			int(effect.targetY + at.y)), clamp(color, 0.0, 1.0));
+	} else
+		target.pixels[index] = pack(color);
 }
 
 
@@ -225,6 +360,28 @@ main()
 		return;
 	}
 
+	if (mode == 7u) {
+		// The rectangles are disjoint (a BRegion's), and the blur is
+		// linear: the shadow of their union is the sum of theirs.
+		vec2 p = vec2(float(effect.targetX + at.x),
+			float(effect.targetY + at.y)) + 0.5;
+		float w = effect.offset;
+		float cover = 0.0;
+		for (uint i = 0u; i < effect.auxStride && i < 4u; i++) {
+			ivec4 r = effect.shape[i];
+			cover += blurredSpan(p.x, float(r.x), float(r.z + 1), w)
+				* blurredSpan(p.y, float(r.y), float(r.w + 1), w);
+		}
+		float dim = clamp(cover, 0.0, 1.0) * float(effect.amount) / 255.0;
+		if (dim <= 0.0)
+			return;
+		vec4 color = unpack(target.pixels[index]);
+		color.rgb *= 1.0 - dim;
+		color.a = 1.0;
+		target.pixels[index] = pack(color);
+		return;
+	}
+
 	if (mode == 1u) {
 		// The centre of this pixel lies between four source texels.
 		vec2 centre = vec2(at + uvec2(effect.auxX, effect.auxY)) * 2.0 + 0.5;
@@ -234,7 +391,7 @@ main()
 		sum += sampleBilinear(centre + vec2(o, o));
 		sum += sampleBilinear(centre + vec2(o, -o));
 		sum += sampleBilinear(centre + vec2(-o, o));
-		target.pixels[index] = pack(sum / 8.0);
+		writeLevel(index, at, sum / 8.0);
 		return;
 	}
 
@@ -250,7 +407,7 @@ main()
 		sum += sampleBilinear(centre + vec2(o, o)) * 2.0;
 		sum += sampleBilinear(centre + vec2(o, -o)) * 2.0;
 		sum += sampleBilinear(centre + vec2(-o, -o)) * 2.0;
-		target.pixels[index] = pack(sum / 12.0);
+		writeLevel(index, at, sum / 12.0);
 		return;
 	}
 
@@ -327,18 +484,46 @@ main()
 		return;
 	}
 
+	if (mode == 8u) {
+		// #5613: a premultiplied pixel of a shared view over what lies below
+		vec4 pixel = sharePixel(ivec2(effect.sourceX + at.x,
+			effect.sourceY + at.y));
+		if ((effect.amount & 0x800u) != 0u) {
+			target.pixels[index] = pack(vec4(pixel.rgb, 1.0));
+			return;
+		}
+		if ((effect.amount & 0x1000u) != 0u) {
+			target.pixels[index] = pack(pixel);
+			return;
+		}
+		vec4 below = unpack(target.pixels[index]);
+		target.pixels[index] = pack(vec4(pixel.rgb
+			+ below.rgb * (1.0 - pixel.a), 1.0));
+		return;
+	}
+
 	if (mode == 6u) {
 		// A round corner (shape[0]: the circle, shape[1]: the decorator's
 		// edge line): the window's pixel with the edge line carried round
 		// the arc, over what lies below by the pixel's coverage.
 		ivec2 here = ivec2(effect.targetX + at.x, effect.targetY + at.y);
 		float distance = cornerDistance(here);
-		vec4 pixel = windowPixel(ivec2(effect.sourceX + at.x,
+		vec4 pixel = sharePixel(ivec2(effect.sourceX + at.x,
 			effect.sourceY + at.y));
+		vec4 below = unpack(target.pixels[index]);
+		float coverage = clamp(0.5 - distance, 0.0, 1.0);
+		if ((effect.amount & 0x400u) != 0u) {
+			// #5613: a see-through shared view over the window's corner,
+			// composed below with its coverage: the coverage once, and the
+			// edge line only where the view covers the line drawn below
+			vec3 over = mix(pixel.rgb, edgeLineColor() * pixel.a,
+				edgeLineMix(distance));
+			target.pixels[index] = pack(vec4(over * coverage
+				+ below.rgb * (1.0 - pixel.a * coverage), 1.0));
+			return;
+		}
 		vec3 color = blendLinear(pixel.rgb, edgeLineColor(),
 			edgeLineMix(distance));
-		float coverage = clamp(0.5 - distance, 0.0, 1.0);
-		vec4 below = unpack(target.pixels[index]);
 		target.pixels[index] = pack(vec4(blendLinear(below.rgb, color,
 			coverage), 1.0));
 		return;

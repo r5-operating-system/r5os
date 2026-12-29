@@ -192,6 +192,12 @@ extern int		unlockpt(int masterFD);
 /* internal accessor to value for MB_CUR_MAX */
 extern unsigned short __ctype_get_mb_cur_max(void);
 
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 jmgasper
+ * SPDX-License-Identifier: MIT */
+#include <fortify/stdlib.h>
+/* SPDX-SnippetEnd */
+
 #ifdef __cplusplus
 } /* extern "C" */
 #endif

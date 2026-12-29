@@ -1,0 +1,26 @@
+SubDir HAIKU_TOP src add-ons network_settings dnsclient ;
+
+UsePublicHeaders [ FDirName add-ons network_settings ] ;
+UsePrivateHeaders app libroot net ;
+UseHeaders [ FDirName $(HAIKU_TOP) src preferences network ] : false ;
+
+AddResources DNSClientService : DNSClientService.rdef ;
+
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# The classes shared by these add-ons are in a library, not in the Network
+# program (issue #5911, distro/network/settings).
+Addon DNSClientService :
+	DNSClientServiceAddOn.cpp
+	DNSSettingsView.cpp
+
+	: be network bnetapi libr5networksettings.so [ TargetLibsupc++ ]
+		[ TargetLibstdc++ ] localestub
+;
+# SPDX-SnippetEnd
+
+DoCatalogs DNSClientService : x-vnd.Haiku-DNSClientService :
+	DNSClientServiceAddOn.cpp
+	DNSSettingsView.cpp
+;

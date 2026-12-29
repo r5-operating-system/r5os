@@ -10,7 +10,7 @@ The mark is drawn by [`../scripts/generate-r5-artwork.py`](../scripts/generate-r
 
 The mark is one pebble with a wave cut out of it.
 
-1. The outer shape is a smooth pebble. It stays recognizable at the Deskbar size and as a badge on the boot volume.
+1. The outer shape is a smooth pebble. It stays recognizable at the Deskbar size.
 2. The inner shape is the wave. On the full mark it is the long S. At 16 and 22 pixels the same SVG uses the path `r5-small`, a thicker and simpler wave.
 3. The color runs on a diagonal from 12%, 12% to 88%, 88%.
 
@@ -53,7 +53,6 @@ The image installs only these:
 | [`../distro/artwork/r5-os-splash.png`](../distro/artwork/r5-os-splash.png) and [`../distro/artwork/r5-os-splash.bgr`](../distro/artwork/r5-os-splash.bgr) | Boot splash, 372×96, background `#FFFFFF`. Dark text, no border. |
 | [`../distro/artwork/splash_icons.png`](../distro/artwork/splash_icons.png) and [`../distro/artwork/splash_icons.bgr`](../distro/artwork/splash_icons.bgr) | Boot progress, 308×80. Seven Haiku icons on white. The top row is in color. The bottom row is gray. |
 | [`../distro/artwork/r5-symbol.png`](../distro/artwork/r5-symbol.png) | The mark in About R5. |
-| [`../distro/desktop/src/kits/tracker/r5_disk_badge.h`](../distro/desktop/src/kits/tracker/r5_disk_badge.h) | The same mark as bytes, drawn on the boot volume. |
 
 Previews (`r5-about-window-preview.png`, the lockup cards, and the system-disk mockups) stay in the brand kit. They are not installed.
 
@@ -107,6 +106,6 @@ Dit is dezelfde gids. Het Engels hierboven is het hoofddocument.
 
 Het product heet **R5 Operating System**, kort **R5**. Het script [`../scripts/generate-r5-artwork.py`](../scripts/generate-r5-artwork.py) tekent het merk: het schrijft `r5-symbol.hvif`, de enige bron, en [`../distro/artwork/r5-symbol.svg`](../distro/artwork/r5-symbol.svg) met dezelfde ene vorm, zonder glanslijn en schaduw, en maakt de plaatjes. De kleuren heten Signal Blue, Sky Blue, Seafoam en Amber. **R5** staat in Manrope Bold, **Operating System** in Manrope Regular. Productplaatjes hebben geen versie en geen build. Voorbeeldkaarten lezen `../distro/VERSION` en `../distro/BUILD` en dragen het label `example`.
 
-In het image komen alleen de Deskbar-knop, het logo, de splash, de voortgangsiconen, het symbool voor About R5, en de disk-badge. De previews in de brand kit blijven erbuiten. De splash is 372×96 op wit (`#FFFFFF`), met donkere tekst en zonder rand. De voortgangsiconen zijn de zeven Haiku-SVG's in `distro/artwork/boot_splash/icons-src/`. Een icoon vervangen: dezelfde bestandsnaam, één keer `rsvg-convert -w 160 -h 160` naar `icons-src/png/N.png`, daarna `python3 scripts/generate-r5-artwork.py --install`. De boot leest de ingecheckte header, niet `data/artwork`. De Deskbar gebruikt de dikkere golf van 16 pixels, verticaal gecentreerd.
+In het image komen alleen de Deskbar-knop, het logo, de splash, de voortgangsiconen, en het symbool voor About R5. Op de opstartschijf staat geen badge meer (keuze van de eigenaar, 20 dec 2026). De previews in de brand kit blijven erbuiten. De splash is 372×96 op wit (`#FFFFFF`), met donkere tekst en zonder rand. De voortgangsiconen zijn de zeven Haiku-SVG's in `distro/artwork/boot_splash/icons-src/`. Een icoon vervangen: dezelfde bestandsnaam, één keer `rsvg-convert -w 160 -h 160` naar `icons-src/png/N.png`, daarna `python3 scripts/generate-r5-artwork.py --install`. De boot leest de ingecheckte header, niet `data/artwork`. De Deskbar gebruikt de dikkere golf van 16 pixels, verticaal gecentreerd.
 
 About R5 toont in de kop `Version YYYY.N-dev • architectuur`. `Build N` staat kleiner en grijs onder de systeeminformatie. Beide komen uit `r5_os_version.h` en blijven zichtbaar op elk tabblad, ook bij What's new.

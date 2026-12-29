@@ -19,6 +19,8 @@
  *     context, batches, waits, reset stats, teardown
  *  4. what is refused, and how
  *  5. a reused fd number
+ *  6. sync files and syncobj fds (step I3d): SYNCOBJ_HANDLE_TO_FD,
+ *     FD_TO_HANDLE, and the sync file fences of EXECBUFFER2
  *
  * Build and run: scripts/test-r5-i915.sh (WSL).
  */
@@ -59,6 +61,7 @@ typedef struct {
 	uint32_t	block;		/* fence block index */
 	uint32_t	generation;
 	uint64_t	retired;
+	uint32_t	api_major;	/* 0: R5_GPU_API_MAJOR */
 } fake_file;
 
 typedef struct {
@@ -90,6 +93,26 @@ typedef struct {
 
 static fake_file gFile[kFiles];
 static fake_bo gBo[kBos];
+/* #5586: which buffer each handle stands for, and which jobs use one */
+static uint32_t gBacking[kBos];
+enum { kUses = 64 };
+static struct { uint64_t sequence; uint32_t backing; } gUse[kUses];
+static uint32_t gUseCount;
+static uint64_t gExportSeq[kBos];
+static uint64_t gDone[kLog];
+static uint32_t gDoneCount;
+static int gJobsTracked;
+
+
+static int
+fake_done(uint64_t sequence)
+{
+	for (uint32_t i = 0; i < gDoneCount; i++) {
+		if (gDone[i] == sequence)
+			return 1;
+	}
+	return 0;
+}
 static fake_map gMap[kMaps];
 static fake_call gLog[kLog];
 static int gLogCount;
@@ -97,6 +120,10 @@ static uint64_t gSequence;
 static uint32_t gCaps = R5_GPU_CAP_RENDER;
 static uint32_t gRegHiReads;
 static uint32_t gSyncNext = 1;
+/* Syncobjs: live, and the ring sequence that signals each (0: none). */
+enum { kSyncs = 1024 };
+static int gSyncLive[kSyncs];
+static uint64_t gSyncSeq[kSyncs];
 
 static _Alignas(4096) unsigned char gPageArea[8 * R5_GPU_FENCE_BLOCK_BYTES];
 #define kPageArea 7
@@ -211,7 +238,8 @@ r5_host_ioctl(int fd, unsigned long op, void *buf, size_t bytes)
 			memset(buf, 0, bytes < sizeof(*info) ? bytes : sizeof(*info));
 			info->size = (uint32_t)sizeof(*info);
 			info->version = 1;
-			info->api_major = 1;
+			info->api_major = gFile[fd].api_major != 0
+				? gFile[fd].api_major : R5_GPU_API_MAJOR;
 			info->vendor = gFile[fd].vendor;
 			info->device = gFile[fd].vendor == R5_GPU_VENDOR_INTEL ? 0x9b41 : 0x15e7;
 			if (bytes < sizeof(*info))
@@ -342,6 +370,8 @@ r5_host_ioctl(int fd, unsigned long op, void *buf, size_t bytes)
 			r5_gpu_ib *ibs = (r5_gpu_ib *)(uintptr_t)cs->ibs;
 			r5_gpu_cs_sync *waits = (r5_gpu_cs_sync *)(uintptr_t)cs->waits;
 			r5_gpu_cs_sync *signals = (r5_gpu_cs_sync *)(uintptr_t)cs->signals;
+			/* K14: scheduler numbers, struct version 2 */
+			CHECK(cs->version == R5_GPU_SEQUENCE_VERSION);
 			if (cs->context != 1 || cs->ring != 0 || gFile[fd].ctx_refs == 0
 				|| cs->ib_count == 0 || cs->ib_count > kMaxList
 				|| cs->wait_count > kMaxList || cs->signal_count > kMaxList)
@@ -356,12 +386,27 @@ r5_host_ioctl(int fd, unsigned long op, void *buf, size_t bytes)
 			for (uint32_t i = 0; i < cs->signal_count; i++)
 				log->sync[kMaxList + i] = signals[i];
 			cs->sequence = ++gSequence;
+			for (uint32_t i = 0; i < cs->signal_count; i++) {
+				if (signals[i].handle < kSyncs)
+					gSyncSeq[signals[i].handle] = cs->sequence;
+			}
 			return 0;
 		}
 		case R5_GPU_FENCE_WAIT: {
 			r5_gpu_fence *fence = buf;
+			CHECK(fence->version == R5_GPU_SEQUENCE_VERSION);
 			log->va = fence->sequence;
 			log->bytes = fence->timeout_us;
+			if (gJobsTracked) {
+				/* files finish out of order: a set, not a number */
+				if (fake_done(fence->sequence))
+					return 0;
+				if (fence->timeout_us == 0)
+					return -ETIMEDOUT;
+				CHECK(gDoneCount < kLog);
+				gDone[gDoneCount++] = fence->sequence;
+				return 0;
+			}
 			if (fence->sequence <= gFile[fd].retired)
 				return 0;
 			if (fence->timeout_us == 0)
@@ -381,10 +426,88 @@ r5_host_ioctl(int fd, unsigned long op, void *buf, size_t bytes)
 		case R5_GPU_SYNCOBJ_CREATE: {
 			r5_gpu_syncobj *sync = buf;
 			sync->handle = gSyncNext++;
+			CHECK(sync->handle < kSyncs);
+			gSyncLive[sync->handle] = 1;
+			gSyncSeq[sync->handle] = 0;
 			return 0;
 		}
-		case R5_GPU_SYNCOBJ_DESTROY:
+		case R5_GPU_SYNCOBJ_DESTROY: {
+			r5_gpu_syncobj *sync = buf;
+			log->handle = sync->handle;
+			if (sync->handle >= kSyncs || !gSyncLive[sync->handle])
+				return -EINVAL;
+			gSyncLive[sync->handle] = 0;
 			return 0;
+		}
+		case R5_GPU_SYNCOBJ_QUERY: {
+			r5_gpu_syncobj *sync = buf;
+			log->handle = sync->handle;
+			if (sync->handle >= kSyncs || !gSyncLive[sync->handle])
+				return -EINVAL;
+			sync->point = 0;
+			return 0;
+		}
+		case R5_GPU_SYNCOBJ_FENCE: {
+			r5_gpu_syncobj_fence *call = buf;
+			log->handle = call->handle;
+			log->bytes = call->op;
+			if (call->handle >= kSyncs || !gSyncLive[call->handle])
+				return -ENOENT;
+			if (call->op == R5_GPU_SYNC_FENCE_GET) {
+				if (gSyncSeq[call->handle] == 0)
+					return -EINVAL;
+				call->sequence = gSyncSeq[call->handle];
+				log->va = call->sequence;
+				return 0;
+			}
+			if (call->op != R5_GPU_SYNC_FENCE_SET || call->sequence > gSequence)
+				return -EINVAL;
+			log->va = call->sequence;
+			gSyncSeq[call->handle] = call->sequence;
+			return 0;
+		}
+		case R5_GPU_BO_FENCE: {
+			r5_gpu_bo_fence *use = buf;
+			CHECK(use->version == 1 && use->count >= 1
+				&& use->count <= R5_GPU_BO_FENCE_HANDLES);
+			log->bytes = use->op;
+			log->handle = use->handles[0];
+			for (uint32_t i = 0; i < use->count; i++) {
+				if (use->handles[i] >= kBos || !gBo[use->handles[i]].live)
+					return -ENOENT;
+			}
+			if (use->op == R5_GPU_BO_FENCE_SET) {
+				CHECK(use->sequence != 0 && use->sequence <= gSequence
+					&& use->up_to == 0);
+				log->va = use->sequence;
+				log->waits = use->count;
+				for (uint32_t i = 0; i < use->count; i++) {
+					CHECK(gUseCount < kUses);
+					gUse[gUseCount].sequence = use->sequence;
+					gUse[gUseCount++].backing = gBacking[use->handles[i]];
+				}
+				return 0;
+			}
+			CHECK(use->op == R5_GPU_BO_FENCE_GET && use->count == 1);
+			{
+				uint32_t backing = gBacking[use->handles[0]];
+				if (use->up_to == 0)
+					use->up_to = gSequence;
+				use->sequence = 0;
+				if (gExportSeq[backing] <= use->up_to
+					&& !fake_done(gExportSeq[backing]))
+					use->sequence = gExportSeq[backing];
+				for (uint32_t i = 0; i < gUseCount; i++) {
+					if (gUse[i].backing == backing
+						&& gUse[i].sequence <= use->up_to
+						&& gUse[i].sequence > use->sequence
+						&& !fake_done(gUse[i].sequence))
+						use->sequence = gUse[i].sequence;
+				}
+			}
+			log->va = use->sequence;
+			return 0;
+		}
 		case R5_GPU_BO_EXPORT: {
 			r5_gpu_bo_export *call = buf;
 			if (call->handle == 0 || call->handle >= kBos || !gBo[call->handle].live)
@@ -392,6 +515,9 @@ r5_host_ioctl(int fd, unsigned long op, void *buf, size_t bytes)
 			memset(call->token, 0, sizeof(call->token));
 			call->token[0] = (uint8_t)call->handle;
 			call->bytes = gBo[call->handle].bytes;
+			if (gBacking[call->handle] == 0)
+				gBacking[call->handle] = call->handle;
+			gExportSeq[gBacking[call->handle]] = gJobsTracked ? gSequence : 0;
 			return 0;
 		}
 		case R5_GPU_BO_IMPORT: {
@@ -403,6 +529,8 @@ r5_host_ioctl(int fd, unsigned long op, void *buf, size_t bytes)
 				if (!gBo[i].live) {
 					gBo[i] = gBo[source];
 					gBo[i].owner = fd;
+					gBacking[i] = gBacking[source] != 0
+						? gBacking[source] : source;
 					gBo[i].memory = calloc(1, gBo[source].bytes);
 					call->handle = i;
 					call->domain = R5_GPU_DOMAIN_GTT;
@@ -737,7 +865,8 @@ test_probe(int fd)
 	CHECK(getparam(fd, I915_PARAM_EU_TOTAL, &value) == 0 && value == 24);
 	CHECK(getparam(fd, I915_PARAM_CHIPSET_ID, &value) == 0 && value == 0x9b41);
 	CHECK(getparam(fd, I915_PARAM_HAS_BLT, &value) == 0 && value == 0);
-	CHECK(getparam(fd, I915_PARAM_HAS_EXEC_FENCE, &value) == 0 && value == 0);
+	CHECK(getparam(fd, I915_PARAM_HAS_EXEC_FENCE, &value) == 0 && value == 1);
+	CHECK(getparam(fd, I915_PARAM_HAS_EXEC_SUBMIT_FENCE, &value) == 0 && value == 1);
 	FAILS_WITH(getparam(fd, 58 /* PXP_STATUS */, &value), ENODEV);
 	FAILS_WITH(getparam(fd, 9999, &value), EINVAL);
 
@@ -1141,7 +1270,11 @@ test_refused(int fd)
 		objects[0].handle = other;
 		FAILS_WITH(execbuf(fd, ctx, objects, 2, 6, ANV_FLAGS, NULL, 0), EINVAL);
 		FAILS_WITH(execbuf(fd, ctx, objects, 2, 8192, ANV_FLAGS, NULL, 0), EINVAL);
-		FAILS_WITH(execbuf(fd, ctx, objects, 2, 8, ANV_FLAGS | I915_EXEC_FENCE_OUT,
+		/* Linux: IN and SUBMIT together, or an in-fence that is no
+		 * sync file (rsvd2 0 is fd 0 here, not a sync file). */
+		FAILS_WITH(execbuf(fd, ctx, objects, 2, 8,
+			ANV_FLAGS | I915_EXEC_FENCE_IN | I915_EXEC_FENCE_SUBMIT, NULL, 0), EINVAL);
+		FAILS_WITH(execbuf(fd, ctx, objects, 2, 8, ANV_FLAGS | I915_EXEC_FENCE_IN,
 			NULL, 0), EINVAL);
 		FAILS_WITH(execbuf(fd, ctx, objects, 2, 8, ANV_FLAGS | I915_EXEC_SECURE,
 			NULL, 0), EPERM);
@@ -1233,6 +1366,299 @@ test_reuse(int fd)
 }
 
 
+/* #pragma mark - 6. sync files and syncobj fds */
+
+
+static int
+syncobj_handle_to_fd(int fd, uint32_t handle, uint32_t flags, uint64_t point,
+	int32_t *out)
+{
+	struct drm_syncobj_handle args = {
+		.handle = handle, .flags = flags, .fd = -1, .point = point,
+	};
+	int ret = IOCTL(fd, DRM_IOCTL_SYNCOBJ_HANDLE_TO_FD, &args);
+	*out = args.fd;
+	return ret;
+}
+
+
+static int
+syncobj_fd_to_handle(int fd, int32_t syncFd, uint32_t flags, uint64_t point,
+	uint32_t *handle)
+{
+	struct drm_syncobj_handle args = {
+		.handle = *handle, .flags = flags, .fd = syncFd, .point = point,
+	};
+	int ret = IOCTL(fd, DRM_IOCTL_SYNCOBJ_FD_TO_HANDLE, &args);
+	*handle = args.handle;
+	return ret;
+}
+
+
+static void
+syncobj_destroy(int fd, uint32_t handle, int expect)
+{
+	struct drm_syncobj_destroy destroy = { .handle = handle };
+	CHECK(IOCTL(fd, DRM_IOCTL_SYNCOBJ_DESTROY, &destroy) == expect);
+}
+
+
+static void
+test_sync_files(int fd)
+{
+	enum {
+		kExport = DRM_SYNCOBJ_HANDLE_TO_FD_FLAGS_EXPORT_SYNC_FILE,
+		kImport = DRM_SYNCOBJ_FD_TO_HANDLE_FLAGS_IMPORT_SYNC_FILE,
+		kTimeline = DRM_SYNCOBJ_HANDLE_TO_FD_FLAGS_TIMELINE,
+	};
+	struct drm_i915_gem_vm_control vm = { 0 };
+	struct drm_i915_gem_exec_fence fence;
+	uint32_t ctx = 0;
+	uint32_t batch;
+	uint32_t a;
+	uint32_t b;
+	uint32_t got;
+	uint64_t sequence;
+	int32_t out = -1;
+	int32_t opaque = -1;
+	fake_call *call;
+
+	CHECK(IOCTL(fd, DRM_IOCTL_I915_GEM_VM_CREATE, &vm) == 0);
+	CHECK(context_create(fd, vm.vm_id, I915_ENGINE_CLASS_RENDER, 0, &ctx) == 0);
+	a = syncobj_create(fd);
+	b = syncobj_create(fd);
+
+	/* drm_syncobj_handle_to_fd_ioctl(): pad, flags, a point without
+	 * TIMELINE; a binary syncobj without a fence is EINVAL; an unknown
+	 * handle is ENOENT for a sync file, EINVAL for an opaque fd. */
+	{
+		struct drm_syncobj_handle args = { .handle = a, .flags = kExport, .pad = 1 };
+		FAILS_WITH(IOCTL(fd, DRM_IOCTL_SYNCOBJ_HANDLE_TO_FD, &args), EINVAL);
+		args.pad = 0;
+		args.flags = 4;
+		FAILS_WITH(IOCTL(fd, DRM_IOCTL_SYNCOBJ_HANDLE_TO_FD, &args), EINVAL);
+		args.flags = 0;
+		args.point = 3;
+		FAILS_WITH(IOCTL(fd, DRM_IOCTL_SYNCOBJ_HANDLE_TO_FD, &args), EINVAL);
+		args.flags = DRM_SYNCOBJ_FD_TO_HANDLE_FLAGS_IMPORT_SYNC_FILE;
+		args.point = 0;
+		args.fd = 0;
+		args.pad = 1;
+		FAILS_WITH(IOCTL(fd, DRM_IOCTL_SYNCOBJ_FD_TO_HANDLE, &args), EINVAL);
+	}
+	FAILS_WITH(syncobj_handle_to_fd(fd, a, kExport, 0, &out), EINVAL);
+	FAILS_WITH(syncobj_handle_to_fd(fd, 900, kExport, 0, &out), ENOENT);
+	FAILS_WITH(syncobj_handle_to_fd(fd, 900, 0, 0, &out), EINVAL);
+
+	/* A batch that signals a; its sync file is that batch's sequence. */
+	batch = gem_create_ext(fd, 4096);
+	{
+		struct drm_i915_gem_exec_object2 objects[1] = {
+			{ .handle = batch, .offset = 0x200000, .flags = PINNED },
+		};
+		fence.handle = a;
+		fence.flags = I915_EXEC_FENCE_SIGNAL;
+		CHECK(execbuf(fd, ctx, objects, 1, 8, ANV_FLAGS | I915_EXEC_FENCE_ARRAY,
+			&fence, 1) == 0);
+	}
+	sequence = gSequence;
+	CHECK(syncobj_handle_to_fd(fd, a, kExport, 0, &out) == 0 && out >= 0);
+	call = last_op(fd, R5_GPU_SYNCOBJ_FENCE);
+	CHECK(call != NULL && call->handle == a && call->bytes == R5_GPU_SYNC_FENCE_GET);
+	/* Imported into b: b follows the same sequence, in the kernel. */
+	got = b;
+	CHECK(syncobj_fd_to_handle(fd, out, kImport, 0, &got) == 0 && got == b);
+	call = last_op(fd, R5_GPU_SYNCOBJ_FENCE);
+	CHECK(call->handle == b && call->bytes == R5_GPU_SYNC_FENCE_SET
+		&& call->va == sequence);
+	/* A timeline point. */
+	got = b;
+	CHECK(syncobj_fd_to_handle(fd, out, kImport | kTimeline, 5, &got) == 0);
+	CHECK(syncobj_handle_to_fd(fd, b, kExport | kTimeline, 5, &out) == 0);
+	/* Not a sync file, an unknown handle. */
+	got = b;
+	FAILS_WITH(syncobj_fd_to_handle(fd, 0, kImport, 0, &got), EINVAL);
+	got = 900;
+	FAILS_WITH(syncobj_fd_to_handle(fd, out, kImport, 0, &got), ENOENT);
+	/* The dma-buf calls take the same sync file. */
+	{
+		struct drm_prime_handle prime = { .handle = batch, .flags = DRM_CLOEXEC };
+		struct { uint32_t flags; int32_t fd; } sync = { 2 /* WRITE */, out };
+		CHECK(IOCTL(fd, DRM_IOCTL_PRIME_HANDLE_TO_FD, &prime) == 0);
+		CHECK(r5_drm_ioctl(prime.fd, _IOW('b', 3, sync), &sync, sizeof(sync)) == 0);
+		close(prime.fd);
+	}
+	close(out);
+
+	/* An opaque fd comes back as the same handle on the same file; one
+	 * destroy only drops the count, the next one reaches the kernel. */
+	CHECK(syncobj_handle_to_fd(fd, a, 0, 0, &opaque) == 0 && opaque >= 0);
+	got = 0;
+	CHECK(syncobj_fd_to_handle(fd, opaque, 0, 0, &got) == 0 && got == a);
+	{
+		int destroys = count_ops(0, fd, R5_GPU_SYNCOBJ_DESTROY);
+		syncobj_destroy(fd, a, 0);
+		CHECK(count_ops(0, fd, R5_GPU_SYNCOBJ_DESTROY) == destroys);
+		syncobj_destroy(fd, a, 0);
+		CHECK(count_ops(0, fd, R5_GPU_SYNCOBJ_DESTROY) == destroys + 1);
+	}
+	/* Every handle is gone: the fd brings nothing back. */
+	got = 0;
+	FAILS_WITH(syncobj_fd_to_handle(fd, opaque, 0, 0, &got), EINVAL);
+	FAILS_WITH(syncobj_fd_to_handle(fd, opaque, 0, 1, &got), EINVAL);
+	close(opaque);
+
+	/* EXECBUFFER2 FENCE_OUT, then FENCE_IN and FENCE_SUBMIT with it. */
+	{
+		struct drm_i915_gem_exec_object2 objects[1] = {
+			{ .handle = batch, .offset = 0x200000, .flags = PINNED },
+		};
+		struct drm_i915_gem_execbuffer2 exec = {
+			.buffers_ptr = (uintptr_t)objects, .buffer_count = 1,
+			.batch_len = 8, .rsvd1 = ctx,
+			.flags = ANV_FLAGS | I915_EXEC_FENCE_OUT,
+			.rsvd2 = 0x12345678u,
+		};
+		int32_t fenceOut;
+		CHECK(IOCTL(fd, DRM_IOCTL_I915_GEM_EXECBUFFER2_WR, &exec) == 0);
+		fenceOut = (int32_t)(exec.rsvd2 >> 32);
+		CHECK(fenceOut >= 0 && (uint32_t)exec.rsvd2 == 0x12345678u);
+		/* It stands for that batch: into b, sequence and all. */
+		got = b;
+		CHECK(syncobj_fd_to_handle(fd, fenceOut, kImport, 0, &got) == 0);
+		CHECK(last_op(fd, R5_GPU_SYNCOBJ_FENCE)->va == gSequence);
+		exec.flags = ANV_FLAGS | I915_EXEC_FENCE_IN;
+		exec.rsvd2 = (uint32_t)fenceOut;
+		CHECK(IOCTL(fd, DRM_IOCTL_I915_GEM_EXECBUFFER2_WR, &exec) == 0);
+		exec.flags = ANV_FLAGS | I915_EXEC_FENCE_SUBMIT;
+		exec.rsvd2 = (uint32_t)fenceOut;
+		CHECK(IOCTL(fd, DRM_IOCTL_I915_GEM_EXECBUFFER2_WR, &exec) == 0);
+		close(fenceOut);
+	}
+	syncobj_destroy(fd, b, 0);
+	gem_close(fd, batch);
+	printf("ok sync files\n");
+}
+
+
+/* #pragma mark - 7. a driver of another interface version */
+
+
+/* #5586: two files, one buffer. The importer hears about the exporter's
+ * jobs: the one from before the export, the later ones, and not about work
+ * submitted after it asked. A buffer nobody shares costs no call. */
+static void
+test_shared(int writer, int reader)
+{
+	struct drm_i915_gem_create a = { .size = 8192 };
+	struct drm_i915_gem_create b = { .size = 8192 };
+	struct drm_i915_gem_create batch = { .size = 8192 };
+	struct drm_prime_handle out = { 0 };
+	struct drm_prime_handle in = { 0 };
+	struct drm_i915_gem_busy busy = { 0 };
+	struct drm_i915_gem_wait wait = { 0 };
+	struct drm_i915_gem_set_domain domain = { 0 };
+	uint8_t token[R5_GPU_SHARE_TOKEN_BYTES];
+	uint32_t id = 0;
+	uint32_t importId = 0;
+	int shareFd = -1;
+	int mark;
+	uint64_t early;
+	uint64_t late;
+	gJobsTracked = 1;
+	CHECK(IOCTL(writer, DRM_IOCTL_I915_GEM_CREATE, &a) == 0);
+	CHECK(IOCTL(writer, DRM_IOCTL_I915_GEM_CREATE, &b) == 0);
+	CHECK(IOCTL(writer, DRM_IOCTL_I915_GEM_CREATE, &batch) == 0);
+	struct drm_i915_gem_exec_object2 both[3] = {
+		{ .handle = a.handle, .offset = 0x100000, .flags = PINNED },
+		{ .handle = b.handle, .offset = 0x200000, .flags = PINNED },
+		{ .handle = batch.handle, .offset = 0x300000, .flags = PINNED },
+	};
+	mark = gLogCount;
+	CHECK(execbuf(writer, 0, both, 3, 8, ANV_FLAGS, NULL, 0) == 0);
+	early = gSequence;
+	CHECK(count_ops(mark, writer, R5_GPU_BO_FENCE) == 0);
+
+	out.handle = a.handle;
+	CHECK(IOCTL(writer, DRM_IOCTL_PRIME_HANDLE_TO_FD, &out) == 0);
+	CHECK(r5_drm_fd_to_token(out.fd, token, &id) == 0);
+	CHECK(r5_drm_token_to_fd(-1, token, 0, &shareFd, &importId) == 0);
+	in.fd = shareFd;
+	CHECK(IOCTL(reader, DRM_IOCTL_PRIME_FD_TO_HANDLE, &in) == 0);
+	busy.handle = in.handle;
+	/* the job from before the export */
+	CHECK(IOCTL(reader, DRM_IOCTL_I915_GEM_BUSY, &busy) == 0 && busy.busy != 0);
+	wait.bo_handle = in.handle;
+	wait.timeout_ns = 0;
+	FAILS_WITH(IOCTL(reader, DRM_IOCTL_I915_GEM_WAIT, &wait), ETIME);
+	wait.timeout_ns = -1;
+	CHECK(IOCTL(reader, DRM_IOCTL_I915_GEM_WAIT, &wait) == 0);
+	CHECK(fake_done(early));
+	CHECK(IOCTL(reader, DRM_IOCTL_I915_GEM_BUSY, &busy) == 0 && busy.busy == 0);
+
+	/* later jobs name the one shared buffer, and only that one */
+	mark = gLogCount;
+	CHECK(execbuf(writer, 0, both, 3, 8, ANV_FLAGS, NULL, 0) == 0);
+	late = gSequence;
+	CHECK(count_ops(mark, writer, R5_GPU_BO_FENCE) == 1);
+	CHECK(last_op(writer, R5_GPU_BO_FENCE)->handle == a.handle);
+	CHECK(last_op(writer, R5_GPU_BO_FENCE)->waits == 1);
+	CHECK(last_op(writer, R5_GPU_BO_FENCE)->va == late);
+	CHECK(IOCTL(reader, DRM_IOCTL_I915_GEM_BUSY, &busy) == 0 && busy.busy != 0);
+	/* the newest job is done first: the older one still counts */
+	CHECK(execbuf(writer, 0, both, 3, 8, ANV_FLAGS, NULL, 0) == 0);
+	gDone[gDoneCount++] = gSequence;
+	CHECK(IOCTL(reader, DRM_IOCTL_I915_GEM_BUSY, &busy) == 0 && busy.busy != 0);
+	/* two jobs open: SET_DOMAIN waits for both */
+	CHECK(execbuf(writer, 0, both, 3, 8, ANV_FLAGS, NULL, 0) == 0);
+	domain.handle = in.handle;
+	domain.read_domains = I915_GEM_DOMAIN_CPU;
+	CHECK(IOCTL(reader, DRM_IOCTL_I915_GEM_SET_DOMAIN, &domain) == 0);
+	CHECK(fake_done(late) && fake_done(gSequence));
+	CHECK(IOCTL(reader, DRM_IOCTL_I915_GEM_BUSY, &busy) == 0 && busy.busy == 0);
+
+	/* the unshared buffer asks the kernel for nothing extra */
+	mark = gLogCount;
+	busy.handle = b.handle;
+	CHECK(IOCTL(writer, DRM_IOCTL_I915_GEM_BUSY, &busy) == 0);
+	CHECK(count_ops(mark, writer, R5_GPU_BO_FENCE) == 0);
+	busy.handle = 200;
+	FAILS_WITH(IOCTL(reader, DRM_IOCTL_I915_GEM_BUSY, &busy), ENOENT);
+	gem_close(reader, in.handle);
+	close(shareFd);
+	close(out.fd);
+	gem_close(writer, a.handle);
+	gem_close(writer, b.handle);
+	gem_close(writer, batch.handle);
+	gJobsTracked = 0;
+	printf("ok shared\n");
+}
+
+
+/* K14: a kernel of another major version reads sequence numbers
+ * differently. Every call on its file fails with ENODEV, so Mesa leaves the
+ * device alone; a new file on the same number is asked again. */
+static void
+test_api_version(int fd)
+{
+	struct drm_version version;
+	struct drm_i915_gem_vm_control vm = { 0 };
+	fake_open(fd, R5_GPU_VENDOR_INTEL);
+	gFile[fd].api_major = R5_GPU_API_MAJOR - 1u;
+	memset(&version, 0, sizeof(version));
+	FAILS_WITH(IOCTL(fd, DRM_IOCTL_VERSION, &version), ENODEV);
+	FAILS_WITH(IOCTL(fd, DRM_IOCTL_I915_GEM_VM_CREATE, &vm), ENODEV);
+	gFile[fd].api_major = R5_GPU_API_MAJOR + 1u;
+	memset(&version, 0, sizeof(version));
+	FAILS_WITH(IOCTL(fd, DRM_IOCTL_VERSION, &version), ENODEV);
+	fake_open(fd, R5_GPU_VENDOR_INTEL);
+	memset(&version, 0, sizeof(version));
+	CHECK(IOCTL(fd, DRM_IOCTL_VERSION, &version) == 0);
+	CHECK(IOCTL(fd, DRM_IOCTL_I915_GEM_VM_CREATE, &vm) == 0 && vm.vm_id == 1);
+	printf("ok api version\n");
+}
+
+
 static int
 open_fake(uint32_t vendor)
 {
@@ -1250,12 +1676,17 @@ main(void)
 	int probe = open_fake(R5_GPU_VENDOR_INTEL);
 	int device = open_fake(R5_GPU_VENDOR_INTEL);
 	int refused = open_fake(R5_GPU_VENDOR_INTEL);
+	int syncs = open_fake(R5_GPU_VENDOR_INTEL);
 
 	test_vendors(amd, probe);
 	test_probe(probe);
 	test_device(device);
 	test_refused(refused);
 	test_reuse(refused);
+	test_sync_files(syncs);
+	test_shared(open_fake(R5_GPU_VENDOR_INTEL),
+		open_fake(R5_GPU_VENDOR_INTEL));
+	test_api_version(open_fake(R5_GPU_VENDOR_INTEL));
 	printf("PASS %d checks\n", gChecks);
 	return 0;
 }

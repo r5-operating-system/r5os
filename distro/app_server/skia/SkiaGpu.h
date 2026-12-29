@@ -52,6 +52,11 @@ public:
 									{ return fAllocatedWidth; }
 			int32				AllocatedHeight() const
 									{ return fAllocatedHeight; }
+	// GPU perf round 1, A11: the image that owns the VkImage (this one,
+	// or the one ShareImage() was given)
+			SkiaImage*			Owner()
+									{ return fBacking != NULL
+										? fBacking : this; }
 
 protected:
 	virtual						~SkiaImage();
@@ -246,6 +251,10 @@ public:
 	// M13 step 4: the device is a CPU (Lavapipe); a run that drew a
 	// window has finished (the warm-up waits for that on Lavapipe).
 			bool				OnCpu() const { return fOnCpu; }
+			// X1 boot i7: a GPU (not the CPU device) started without a
+			// pipeline cache on disk; the warm-up runs in parts and the
+			// splash waits for it, as on Lavapipe
+			bool				ColdStart() const { return fColdStart; }
 	// 7 Dec 2026 (audit A3-1, A2-3): a window image of this size is within
 	// the device's maxImageDimension2D
 	static	bool				ImageFits(int32 width, int32 height);
@@ -257,6 +266,12 @@ public:
 										!= 0; }
 			void				SetWarmUpDone()
 									{ atomic_set(&fWarmUpDone, 1); }
+	// X1 boot i7d: the compositor showed its first frame with the
+	// windows; a GPU's cold warm-up waits for it
+	static	void				SetDesktopShown();
+	// X1 boot i7d: the device has VK_EXT_pipeline_creation_feedback on
+	static	void				SetCreationFeedback(bool on);
+	static	bool				DesktopShown();
 	// Shutdown(), then the Graphite context and its allocator go; before
 	// the Vulkan device is destroyed. The object itself stays, so engines
 	// of windows that close later can still remove their targets.
@@ -316,9 +331,29 @@ public:
 		kCountRecorderBytes,
 		kCountScratchBytes,
 		kCountContextBytes,
+		// GPU perf round 1: the snapshots of the destination on a target
+		// that is not opaque (A5, a glass window: what a destination read
+		// would save), and the runs that started while the run before
+		// was still on the GPU (A9, gpu_draw_two_runs)
+		kCountSnapshotGlass,
+		kCountSnapshotOpaque,
+		kCountRunsOverlapped,
+		// A14: offscreen uploads after a read point, done and left out
+		kCountOffscreenUploads,
+		kCountOffscreenUploadsSkipped,
+		// GPU perf round 1, A11: window images made, resized in place,
+		// and taken from the spare after a moved origin
+		kCountImagesNew,
+		kCountImagesInPlace,
+		kCountImagesSpare,
 		kProfileCount
 	};
 	static	void				SetDebug(bool debug);
+	// GPU perf round 1, A9: gpu_draw_two_runs, a run may start while the
+	// one before it is still on the GPU (hardware only; off by default)
+	static	void				SetTwoRuns(bool twoRuns);
+	// GPU perf round 1, A11: gpu_draw_spare_image, read once
+	static	bool				SpareImages();
 	static	bool				Debug();
 	static	void				Profile(int which, int64 value = 1);
 			void				TakeProfile(int64 values[kProfileCount]);
@@ -392,6 +427,7 @@ private:
 			void*				fInFlight;
 			bool				fWaitingUnlocked;
 			bool				fOnCpu;
+			bool				fColdStart;
 			int32				fWindowRunDone;
 			int32				fWarmUpDone;
 			void*				fContext;
@@ -425,6 +461,9 @@ private:
 			// through them.
 			BLocker				fWaitLock;
 			std::vector<sem_id>	fWaitSems;
+			// 14 Dec 2026 (performance audit, P21): semaphores of waits
+			// that ended, for the next waits, under fWaitLock
+			std::vector<sem_id>	fSpareSems;
 
 			BLocker				fStatsLock;
 			bigtime_t			fSamples[256];
@@ -438,6 +477,15 @@ private:
 			uint64				fRunFence;
 			// one run on the GPU at a time
 			bool				fRunInFlight;
+			// GPU perf round 1, A9 (gpu_draw_two_runs): two runs on the
+			// GPU, each with its fence; a run waits for the one two before
+			// it. The semaphore of a run that no compose took is destroyed
+			// once that run's fence passed (under the queue lock).
+			bool				fTwoRuns;
+			uint32				fRunSlot;
+			uint64				fRunFences[2];
+			bool				fRunBusy[2];
+			std::vector<uint64>	fRetiredSemaphores[2];
 			// the run fence has been submitted at least once
 			bool				fRunSubmitted;
 			// M13 step 2: the pipeline cache's last store

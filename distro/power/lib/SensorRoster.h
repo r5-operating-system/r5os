@@ -95,7 +95,8 @@ enum gpu_engine_flags {
 
 enum gpu_flags {
 	B_GPU_ACCELERATED			= 0x01
-		// the GPU passed its checks and draws; otherwise the processor
+		// the GPU draws the desktop: it passed its checks, or its driver's
+		// settings name gpu_compositor true; otherwise the processor
 		// draws (software)
 };
 
@@ -173,6 +174,10 @@ status_t	_r5_get_next_gpu_client_info(int32 gpu, int32* cookie,
 				r5_gpu_client_info* info, size_t size);
 #define r5_get_next_gpu_client_info(gpu, cookie, info) \
 	_r5_get_next_gpu_client_info((gpu), (cookie), (info), sizeof(*(info)))
+
+// Whether a GPU draws the desktop: B_GPU_ACCELERATED of GPU 0, or, for a
+// driver without a sensor node, the same rule on the render node.
+bool		r5_is_gpu_accelerated(void);
 
 #ifdef __cplusplus
 }

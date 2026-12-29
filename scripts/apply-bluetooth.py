@@ -79,6 +79,7 @@ if $(HAIKU_BUILD_TYPE) = minimum {
 		<r5rtk>LICENCE.rtlwifi_firmware.txt ;
 	SEARCH on $(r5RtkBt) = [ FDirName $(HAIKU_TOP) data firmware realtek ] ;
 	local r5MtkBt = <r5mtk>BT_RAM_CODE_MT7961_1_2_hdr.bin
+		<r5mtk>BT_RAM_CODE_MT7961_1a_2_hdr.bin
 		<r5mtk>LICENCE.mediatek ;
 	SEARCH on $(r5MtkBt) = [ FDirName $(HAIKU_TOP) data firmware mediatek ] ;
 	AddDirectoryToHaikuImage system non-packaged data firmware h2generic ;
@@ -334,9 +335,9 @@ def main() -> int:
         LAUNCH_BLOCK,
         "bluetooth launch image")
     # Step 3b: the Bluetooth program replaces Haiku's Bluetooth preferences
-    # (its Jamfile over theirs; their Bluetooth.rdef, signature and icon,
-    # stays), and the Deskbar item bluetooth_deskbar with its user launch job.
-    copy_files(SRC / "app", ("BluetoothApp.cpp", "Jamfile"),
+    # (its Jamfile and Bluetooth.rdef over theirs: their signature, R5's
+    # icon), and the Deskbar item bluetooth_deskbar with its user launch job.
+    copy_files(SRC / "app", ("BluetoothApp.cpp", "Bluetooth.rdef", "Jamfile"),
         HAIKU / "src" / "preferences" / "bluetooth", "Bluetooth program")
     copy_files(SRC / "deskbar", ("BluetoothDeskbar.cpp", "BluetoothDeskbar.rdef",
         "Jamfile"), HAIKU / "src" / "servers" / "bluetooth_deskbar",

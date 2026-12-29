@@ -13,49 +13,86 @@ msgctxt "DeskbarMenu"
 msgid "Show desktop"
 msgstr ""
 
+#, fuzzy
+msgctxt "SleepItems"
+msgid "The graphics card cannot sleep."
+msgstr "Die Grafikkarte kann nicht in den Ruhezustand."
+
 msgctxt "InstallerItems"
 msgid "DriveSetup"
 msgstr ""
-
-msgctxt "DeskbarMenu"
-msgid "Recent documents"
-msgstr "Letzte Dokumente"
-
-msgctxt "B_USER_DESKBAR_DIRECTORY/Applications"
-msgid "Applications"
-msgstr "Anwendungen"
 
 msgctxt "PreferencesWindow"
 msgid "%appname% preferences"
 msgstr "%appname%-Einstellungen"
 
-msgctxt "PreferencesWindow"
-msgid "Recent documents:"
-msgstr "Letzte Dokumente:"
+msgctxt "B_USER_DESKBAR_DIRECTORY/Applications"
+msgid "Applications"
+msgstr "Anwendungen"
+
+#, fuzzy
+msgctxt "SleepItems"
+msgid "Power"
+msgstr "Energie"
+
+msgctxt "DeskbarMenu"
+msgid "Recent documents"
+msgstr "Letzte Dokumente"
+
+msgctxt "TimeView"
+msgid "Date and time…"
+msgstr ""
 
 msgctxt "PreferencesWindow"
 msgid "Always on top"
 msgstr "Immer im Vordergrund"
 
+msgctxt "PreferencesWindow"
+msgid "Recent documents:"
+msgstr "Letzte Dokumente:"
+
+msgctxt "DeskbarMenu"
+msgid "Apps"
+msgstr "Apps"
+
 msgctxt "InstallerItems"
 msgid "Restart"
 msgstr ""
+
+msgctxt "PreferencesWindow"
+msgid "Icon size"
+msgstr "Icon-Größe"
+
+#, fuzzy
+msgctxt "SleepItems"
+msgid "The processor did not go to sleep."
+msgstr "Der Prozessor ging nicht in den Ruhezustand."
 
 msgctxt "DeskbarMenu"
 msgid "About Haiku"
 msgstr "Über R5"
 
 msgctxt "PreferencesWindow"
-msgid "Icon size"
-msgstr "Icon-Größe"
-
-msgctxt "PreferencesWindow"
 msgid "Small"
 msgstr "Klein"
+
+#, fuzzy
+msgctxt "SleepItems"
+msgid "A network share or an archive is still busy."
+msgstr "Eine Netzwerkfreigabe oder ein Archiv ist noch beschäftigt."
 
 msgctxt "TimeView"
 msgid "Show calendar…"
 msgstr "Kalender anzeigen …"
+
+#, fuzzy
+msgctxt "DeskbarMenu"
+msgid "Power"
+msgstr "Ein/Aus"
+
+msgctxt "DeskbarMenu"
+msgid "Back"
+msgstr "Zurück"
 
 msgctxt "InstallerItems"
 msgid "Shut down"
@@ -70,16 +107,39 @@ msgid "Settings"
 msgstr ""
 
 msgctxt "DeskbarMenu"
+msgid "No results"
+msgstr "Keine Ergebnisse"
+
+msgctxt "DeskbarMenu"
 msgid "About R5"
 msgstr ""
+
+msgctxt "DeskbarMenu"
+msgid "Pin to menu"
+msgstr "Im Menü anheften"
+
+#, fuzzy
+msgctxt "SleepItems"
+msgid "Sleep is off"
+msgstr "Der Ruhezustand ist aus"
 
 msgctxt "WindowMenu"
 msgid "Quit application"
 msgstr "Anwendung beenden"
 
+#, fuzzy
+msgctxt "SleepItems"
+msgid "A device is being added or removed."
+msgstr "Ein Gerät wird gerade hinzugefügt oder entfernt."
+
 msgctxt "System name"
 msgid "Deskbar"
 msgstr "Deskbar"
+
+#, fuzzy
+msgctxt "SleepItems"
+msgid "The disk \"%name%\" did not finish writing."
+msgstr "Das Laufwerk \"%name%\" wurde nicht mit dem Schreiben fertig."
 
 msgctxt "PreferencesWindow"
 msgid "Applications"
@@ -90,33 +150,82 @@ msgid "Show application expander"
 msgstr "Expander anzeigen"
 
 msgctxt "DeskbarMenu"
-msgid "Shared folder"
-msgstr ""
+msgid "Search apps and settings"
+msgstr "Apps und Einstellungen suchen"
 
-msgctxt "PreferencesWindow"
-msgid "Recent applications:"
-msgstr "Letzte Anwendungen:"
+#, fuzzy
+msgctxt "SleepItems"
+msgid "There is not enough free memory."
+msgstr "Es ist nicht genug Speicher frei."
+
+#, fuzzy
+msgctxt "SleepItems"
+msgid "The computer did not wake up the last time. An administrator can turn sleep on again on the Power page in Settings."
+msgstr "Der Computer ist beim letzten Mal nicht aufgewacht. Ein Administrator kann den Ruhezustand auf der Seite Energie in den Einstellungen wieder einschalten."
+
+#, fuzzy
+msgctxt "SleepItems"
+msgid "\"%name%\" cannot sleep."
+msgstr "\"%name%\" kann nicht in den Ruhezustand."
+
+msgctxt "DeskbarMenu"
+msgid "Preferences"
+msgstr ""
 
 msgctxt "PreferencesWindow"
 msgid "Recent folders:"
 msgstr "Letzte Ordner:"
 
+msgctxt "PreferencesWindow"
+msgid "Recent applications:"
+msgstr "Letzte Anwendungen:"
+
+msgctxt "B_USER_DESKBAR_DIRECTORY/Games"
+msgid "Games"
+msgstr "Spiele"
+
+#, fuzzy
+msgctxt "SleepItems"
+msgid "A program did not stop in time."
+msgstr "Ein Programm hat nicht rechtzeitig angehalten."
+
+msgctxt "DeskbarMenu"
+msgid "Shared folder"
+msgstr ""
+
+msgctxt "DeskbarMenu"
+msgid "Enter"
+msgstr "Eingabe"
+
 msgctxt "WindowMenu"
 msgid "Hide all"
 msgstr "Alle ausblenden"
+
+#, fuzzy
+msgctxt "SleepItems"
+msgid "R5 was started from a USB disk."
+msgstr "R5 wurde von einem USB-Laufwerk gestartet."
+
+#, fuzzy
+msgctxt "SleepItems"
+msgid "The driver %name% cannot sleep."
+msgstr "Der Treiber %name% kann nicht in den Ruhezustand."
 
 msgctxt "PreferencesWindow"
 msgid "Window"
 msgstr "Fenster"
 
 #, fuzzy
-#| msgid "Shutdown…"
 msgctxt "DeskbarMenu"
 msgid "Shut down…"
 msgstr "Herunterfahren …"
 
 #, fuzzy
-#| msgid "Restart system"
+msgctxt "SleepItems"
+msgid "A device in this computer has no driver that can sleep."
+msgstr "Ein Gerät in diesem Computer hat keinen Treiber, der den Ruhezustand unterstützt."
+
+#, fuzzy
 msgctxt "DeskbarMenu"
 msgid "Restart"
 msgstr "Neustarten"
@@ -124,6 +233,11 @@ msgstr "Neustarten"
 msgctxt "B_USER_DESKBAR_DIRECTORY/Desktop applets"
 msgid "Desktop applets"
 msgstr "Desktop-Apps"
+
+#, fuzzy
+msgctxt "SleepItems"
+msgid "The computer stays awake"
+msgstr "Der Computer bleibt wach"
 
 msgctxt "PreferencesWindow"
 msgid "Auto-hide"
@@ -157,13 +271,22 @@ msgctxt "DeskbarMenu"
 msgid "Log out Guest and delete files…"
 msgstr ""
 
+#, fuzzy
+msgctxt "SleepItems"
+msgid "A virtual machine is open."
+msgstr "Eine virtuelle Maschine ist geöffnet."
+
 msgctxt "DeskbarMenu"
-msgid "Mount"
-msgstr "Einhängen"
+msgid "Home"
+msgstr "Persönlicher Ordner"
 
 msgctxt "PreferencesWindow"
 msgid "Auto-raise"
 msgstr "Automatisch nach vorn holen"
+
+msgctxt "DeskbarMenu"
+msgid "Mount"
+msgstr "Einhängen"
 
 msgctxt "DeskbarMenu"
 msgid "Switch user…"
@@ -172,6 +295,11 @@ msgstr ""
 msgctxt "DeskbarMenu"
 msgid "Find…"
 msgstr "Suchen …"
+
+#, fuzzy
+msgctxt "SleepItems"
+msgid "The disk \"%name%\" could not be written."
+msgstr "Auf das Laufwerk \"%name%\" konnte nicht geschrieben werden."
 
 msgctxt "PreferencesWindow"
 msgid "Defaults"
@@ -201,8 +329,11 @@ msgctxt "DeskbarMenu"
 msgid "About this system"
 msgstr "Über dieses System"
 
+msgctxt "DeskbarMenu"
+msgid "Recent"
+msgstr "Zuletzt verwendet"
+
 #, fuzzy
-#| msgid "Show replicants"
 msgctxt "DeskbarMenu"
 msgid "Show replicants handle"
 msgstr "Replikanten einblenden"
@@ -212,24 +343,38 @@ msgid "Hide application names"
 msgstr "Anwendungsnamen ausblenden"
 
 msgctxt "DeskbarMenu"
+msgid "Unpin from menu"
+msgstr "Vom Menü lösen"
+
+msgctxt "DeskbarMenu"
 msgid "Shut down"
 msgstr ""
 
 msgctxt "DeskbarMenu"
-msgid "Suspend"
-msgstr "Ruhezustand"
+msgid "All apps"
+msgstr "Alle Apps"
+
+#, fuzzy
+msgctxt "SleepItems"
+msgid "The virtual memory is on the disk \"%name%\"."
+msgstr "Der virtuelle Speicher liegt auf dem Laufwerk \"%name%\"."
 
 msgctxt "B_USER_DESKBAR_DIRECTORY/Demos"
 msgid "Demos"
 msgstr "Demos"
 
+msgctxt "PreferencesWindow"
+msgid "Expand new applications"
+msgstr "Neue Anwendungen aufklappen"
+
 msgctxt "DeskbarMenu"
 msgid "%appname% preferences…"
 msgstr "%appname%-Einstellungen …"
 
-msgctxt "PreferencesWindow"
-msgid "Expand new applications"
-msgstr "Neue Anwendungen aufklappen"
+#, fuzzy
+msgctxt "SleepItems"
+msgid "The driver %name% did not go to sleep."
+msgstr "Der Treiber %name% ging nicht in den Ruhezustand."
 
 msgctxt "DeskbarMenu"
 msgid "(empty)"
@@ -243,6 +388,11 @@ msgctxt "DeskbarMenu"
 msgid "Recent folders"
 msgstr "Letzte Ordner"
 
+#, fuzzy
+msgctxt "SleepItems"
+msgid "The IOMMU is on and cannot sleep yet."
+msgstr "Die IOMMU ist an und kann noch nicht in den Ruhezustand."
+
 msgctxt "PreferencesWindow"
 msgid "Sort applications by name"
 msgstr "Laufende Anwendungen sortieren"
@@ -255,10 +405,11 @@ msgctxt "B_USER_DESKBAR_DIRECTORY/Preferences"
 msgid "Preferences"
 msgstr "Einstellungen"
 
-msgctxt "TimeView"
-msgid "Time preferences…"
-msgstr "Datum & Zeit Einstellungen …"
-
 msgctxt "DeskbarMenu"
 msgid "Lock screen"
 msgstr ""
+
+#, fuzzy
+msgctxt "SleepItems"
+msgid "Sleep"
+msgstr "Ruhezustand"

@@ -104,7 +104,7 @@ r5ui_wrap_text(const char* text, const BFont& font, float width,
 
 void
 r5ui_draw_tag(BView* view, BRect frame, const char* label, const BFont& font,
-	float padLeft, rgb_color fill, rgb_color textColor, bool round)
+	float padLeft, rgb_color fill, rgb_color textColor)
 {
 	if (view == NULL || !frame.IsValid())
 		return;
@@ -113,8 +113,7 @@ r5ui_draw_tag(BView* view, BRect frame, const char* label, const BFont& font,
 	drawing_mode oldMode = view->DrawingMode();
 	rgb_color oldLow = view->LowColor();
 
-	float radius = round ? frame.Height() / 2 : 0.0f;
-	r5ui_fill_round_rect(view, frame, radius, fill);
+	r5ui_fill_round_rect(view, frame, frame.Height() / 2, fill);
 
 	if (label != NULL && label[0] != '\0') {
 		font_height height;
@@ -155,6 +154,36 @@ r5ui_fill_framed(BView* view, BRect frame, float radius, rgb_color line,
 	BRect inner = frame.InsetByCopy(width, width);
 	if (inner.IsValid())
 		r5ui_fill_round_rect(view, inner, std::max(radius - width, 0.0f), face);
+}
+
+
+// The ring lies this far inside the card: clear of the 2 pixel line of a
+// chosen card, and outside the picture of BChoiceCard::SetPicture(), 6 in.
+static float
+card_focus_inset()
+{
+	return roundf(be_plain_font->Size() * 4 / 12);
+}
+
+
+BRect
+r5ui_draw_card_focus(BView* view, BRect frame, float radius, rgb_color face)
+{
+	float inset = card_focus_inset();
+	rgb_color ring = ui_color(B_KEYBOARD_NAVIGATION_COLOR);
+	// The dark blue of the default colors does not show on a dark card.
+	if (face.IsDark() && ring.IsDark())
+		ring = mix_color(ring, make_color(255, 255, 255), 128);
+	r5ui_fill_framed(view, frame.InsetByCopy(inset, inset),
+		std::max(radius - inset, 0.0f), ring, face);
+	return frame.InsetByCopy(inset + 2, inset + 2);
+}
+
+
+float
+r5ui_card_focus_radius(float radius)
+{
+	return std::max(radius - card_focus_inset() - 2, 0.0f);
 }
 
 
@@ -266,8 +295,9 @@ r5ui_draw_strip_card_face(BView* view, BRect frame, bool selected,
 		base = mix_color(base, accent, 26);
 	// The line is a filled ring, so its arcs match the sides.
 	if (selected) {
-		r5ui_fill_framed(view, frame, radius,
-			focused ? ui_color(B_KEYBOARD_NAVIGATION_COLOR) : accent, base, 2);
+		r5ui_fill_framed(view, frame, radius, accent, base, 2);
+		if (focused)
+			r5ui_draw_card_focus(view, frame, radius, base);
 	} else
 		r5ui_fill_framed(view, frame, radius, r5ui_strip_border(), base);
 	return base;

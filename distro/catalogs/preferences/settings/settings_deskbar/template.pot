@@ -55,7 +55,7 @@ msgstr ""
 
 #. Fixed text (AGENTS.md): translate the meaning, keep it short
 msgctxt "Settings: Desktop and Deskbar"
-msgid "Adjust desktop and Deskbar settings"
+msgid "Desktop icons, Deskbar place and menu"
 msgstr ""
 
 msgctxt "Settings: Desktop and Deskbar"
@@ -109,4 +109,12 @@ msgstr ""
 
 msgctxt "Settings: Desktop and Deskbar"
 msgid "Auto-hide"
+msgstr ""
+
+msgctxt "Settings: Desktop and Deskbar"
+msgid "Clear recent items"
+msgstr ""
+
+msgctxt "Settings: Desktop and Deskbar"
+msgid "Show desktop applets in All apps"
 msgstr ""

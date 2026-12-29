@@ -1,0 +1,21 @@
+1	english	x-vnd.R5-Memory	3526055379
+Memory	System name		Memory
+Memory did not find enough program icons to start: it needs %needed%, and found %found%.	MemoryApp		Memory did not find enough program icons to start: it needs %needed%, and found %found%.
+OK	MemoryApp		OK
+About R5	MemoryApp		About R5
+Turn over two cards at a time and find the pairs with the same picture, in as little time and as few moves as you can.\n\nPart of R5 Operating System, from Haiku's Pairs.	MemoryApp		Turn over two cards at a time and find the pairs with the same picture, in as little time and as few moves as you can.\n\nPart of R5 Operating System, from Haiku's Pairs.
+Memory is free software under the MIT license.	MemoryApp		Memory is free software under the MIT license.
+TIME	MemoryWindow	Column head of the best times, in capitals A to Z only	TIME
+MOVES	MemoryWindow	Column head of the best times, in capitals A to Z only	MOVES
+New game (Alt+N)	MemoryWindow		New game (Alt+N)
+Best times (Alt+H)	MemoryWindow		Best times (Alt+H)
+More: size of a new game, About Memory	MemoryWindow		More: size of a new game, About Memory
+New game	MemoryWindow		New game
+Start a new game of this size? The game in progress ends.	MemoryWindow		Start a new game of this size? The game in progress ends.
+Cancel	MemoryWindow		Cancel
+BEST TIMES %size%	MemoryWindow	In capitals A to Z only; %size% is 4x4, 6x6 or 8x8	BEST TIMES %size%
+Time %time%, best time %best%, %moves% moves	MemoryWindow		Time %time%, best time %best%, %moves% moves
+Beginner (4x4)	MemoryWindow		Beginner (4x4)
+Intermediate (6x6)	MemoryWindow		Intermediate (6x6)
+Expert (8x8)	MemoryWindow		Expert (8x8)
+About Memory…	MemoryWindow		About Memory…

@@ -62,6 +62,10 @@ msgid "Ignore case"
 msgstr "Ignoriere Groß-/Kleinschreibung"
 
 msgctxt "FindPanel"
+msgid "Save as query template:"
+msgstr "Query-Vorlage speichern:"
+
+msgctxt "FindPanel"
 msgid "Save query:"
 msgstr "Query speichern:"
 
@@ -72,10 +76,6 @@ msgstr ""
 msgctxt "Tracker"
 msgid "Network shares…"
 msgstr ""
-
-msgctxt "FindPanel"
-msgid "Save as query template:"
-msgstr "Query-Vorlage speichern:"
 
 msgctxt "ConflictAlert"
 msgid "Do the same for the other files"
@@ -676,6 +676,10 @@ msgctxt "FindPanel"
 msgid "Create a Query template"
 msgstr "Query als Vorlage erstellen"
 
+msgctxt "AutoMounterSettings"
+msgid "All Be File System disks"
+msgstr "Alle Be-File-System-Datenträger"
+
 msgctxt "NetworkSharesSettings"
 msgid "Remove"
 msgstr ""
@@ -777,11 +781,6 @@ msgstr "Infos zu '%name'"
 msgctxt "FSUtils"
 msgid "If you move the home folder, %osName may not behave properly!\n\nAre you sure you want to do this?\n\nTo move the home folder anyway, hold down the Shift key and click \"Move\"."
 msgstr "Wird der Home-Ordner verschoben, kann es sein dass %osName nicht mehr richtig funktioniert!\n\nTrotzdem verschieben?\n\nUm den Home-Ordner trotzdem zu verschieben, Shift-Taste gedrückt halten und \"Verschieben\" klicken."
-
-#. Number of selected items out of a total: "10/30 selected"
-msgctxt "CountView"
-msgid "{0, plural, other{#/%total selected}}"
-msgstr "{0, plural, other{#/%total gewählt}}"
 
 msgctxt "AttributesView"
 msgid "Property info"
@@ -1004,13 +1003,13 @@ msgctxt "WidgetAttributeText"
 msgid "Sorry, you cannot edit that attribute."
 msgstr "Dieses Attribut kann leider nicht bearbeitet werden."
 
-msgctxt "OpenWithWindow"
-msgid "Cancel"
-msgstr "Abbrechen"
-
 msgctxt "AttributesView"
 msgid "Memory pointer"
 msgstr "Speicherzeiger"
+
+msgctxt "OpenWithWindow"
+msgid "Cancel"
+msgstr "Abbrechen"
 
 msgctxt "PoseView"
 msgid "Files cannot be moved or deleted from a read-only volume."
@@ -1047,7 +1046,6 @@ msgstr ""
 
 #. The '×' is the Unicode multiplication sign U+00D7
 #, fuzzy
-#| msgid "%ld × %ld"
 msgctxt "ContainerWindow"
 msgid "%d × %d"
 msgstr "%ld × %ld"
@@ -1374,11 +1372,6 @@ msgctxt "ContainerWindow"
 msgid "Select all"
 msgstr "Alles auswählen"
 
-#. Number of selected items from a filtered set: "10/30 view"
-msgctxt "CountView"
-msgid "{0, plural, other{#/%total %filter}}"
-msgstr "{0, plural, other{#/%total %filter}}"
-
 msgctxt "B_APPS_DIRECTORY"
 msgid "apps"
 msgstr "Anwendungen"
@@ -1418,6 +1411,10 @@ msgstr ""
 msgctxt "NetworkSharesSettings"
 msgid "The share is in use."
 msgstr ""
+
+msgctxt "PoseView"
+msgid "Kind"
+msgstr "Art"
 
 msgctxt "AttributesView"
 msgid "Atom reference"
@@ -1968,10 +1965,6 @@ msgctxt "NetworkSharesSettings"
 msgid "Mount"
 msgstr ""
 
-msgctxt "AutoMounterSettings"
-msgid "All Haiku disks"
-msgstr "Alle Haiku Datenträger"
-
 msgctxt "ContainerWindow"
 msgid "Close all"
 msgstr "Alle schließen"
@@ -2153,6 +2146,10 @@ msgctxt "RenameMany"
 msgid "OK"
 msgstr ""
 
+msgctxt "StatusWindow"
+msgid "Working on files"
+msgstr ""
+
 msgctxt "NetworkSharesSettings"
 msgid "The name or the address of the machine that has the share."
 msgstr ""
@@ -2184,6 +2181,11 @@ msgstr "Ausdruck zu lange."
 msgctxt "AttributesView"
 msgid "Color"
 msgstr "Farbe"
+
+#. Number of selected items in the status line: "3 selected"
+msgctxt "CountView"
+msgid "{0, plural, one{# selected} other{# selected}}"
+msgstr "{0, plural, one{# gewählt} other{# gewählt}}"
 
 msgctxt "ContainerWindow"
 msgid "Copy layout"

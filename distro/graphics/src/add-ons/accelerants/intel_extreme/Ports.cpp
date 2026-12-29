@@ -24,6 +24,11 @@
 #include "intel_extreme.h"
 
 #include "FlexibleDisplayInterface.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "IceLakePLL.h"
+// SPDX-SnippetEnd
 #include "PanelFitter.h"
 #include "TigerLakePLL.h"
 
@@ -2505,6 +2510,22 @@ DigitalDisplayInterface::_SetPortLinkGen8(const display_timing& timing, uint32 p
 			ERROR("%s: DDI No known PLL selected, assuming default DP-link reference\n", __func__);
 		}
 	}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// None of the above holds for Ice Lake.
+	if (gInfo->shared_info->device_type.InGroup(INTEL_GROUP_ICL)) {
+		linkBandwidth = ice_lake_link_rate(PortIndex(),
+			gInfo->shared_info->pll_info.reference_frequency);
+		if (linkBandwidth == 0) {
+			// What the firmware wrote fits the link it trained, and R5 changes
+			// neither the link nor its PLL.
+			ERROR("%s: %s: link rate not known, the firmware's values stay\n",
+				__func__, PortName());
+			return B_OK;
+		}
+	}
+// SPDX-SnippetEnd
 	TRACE("%s: DDI DP-link reference clock is %gMhz\n", __func__, linkBandwidth / 1000.0f);
 
 	uint32 fPipeOffset = 0;

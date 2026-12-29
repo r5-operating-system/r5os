@@ -22,6 +22,7 @@ public:
 			void				AddCard(BView* card);
 			void				SetRecent(const BString* names,
 									const BString* ids, int32 count);
+	virtual	void				MessageReceived(BMessage* message);
 
 private:
 			BGridLayout*		fGrid;

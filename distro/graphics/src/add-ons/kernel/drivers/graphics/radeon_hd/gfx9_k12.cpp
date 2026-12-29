@@ -10,6 +10,7 @@
 #include "gfx9_start.h"
 #include "r5_agp.h"
 #include "r5_inv_range.h"
+#include "r5_s0ix_regs.h"
 #include "r5_vm_size.h"
 #include "r5_vm.h"
 #include "r5_vmid.h"
@@ -39,6 +40,7 @@ extern "C" status_t vm_set_area_memory_type(area_id id,
 #include <stdarg.h>
 
 extern "C" void r5_gpu_retire_wake();
+extern "C" void r5_gpu_sleep_register(radeon_info* info);
 extern "C" int r5_gpu_switch_named(void* settings, const char* name);
 extern "C" void r5_gpu_report_checks(int switchedOff, int firmwareOk,
 	int selftestOk);
@@ -305,32 +307,18 @@ kvram(void* cookie, uint64 bytes, uint64 align, uint64* offset, uint8** address)
 {
 	radeon_info* info = (radeon_info*)cookie;
 	radeon_shared_info* shared = info->shared_info;
-	if (offset == NULL || bytes == 0 || shared == NULL)
+	if (offset == NULL || bytes == 0 || shared == NULL
+		|| info->kernel_window == NULL)
 		return B_BAD_VALUE;
-	if (align < 4096)
-		align = 4096;
-	uint64 start = shared->vram_pool_offset;
-	uint64 end = start + shared->vram_pool_bytes;
-	uint64 cursor = shared->vram_pool_cursor;
-	r5_vram_hole holes[R5_VRAM_HOLES];
 	uint64 placed = 0;
-	int i;
-	for (i = 0; i < R5_VRAM_HOLES; i++) {
-		holes[i].offset = shared->vram_hole_offset[i];
-		holes[i].bytes = shared->vram_hole_bytes[i];
-	}
-	if (!r5_vram_bump(cursor, start, end, bytes, align, holes,
-			R5_VRAM_HOLES, sTmrClaim, &placed))
-		return B_NO_MEMORY;
-	if (info->kernel_window == NULL || placed < shared->vram_pool_offset)
-		return B_NO_MEMORY;
+	status_t status = radeon_vram_pool_alloc(*info, bytes, align,
+		kVramPoolKernel | (sTmrClaim != 0 ? kVramPoolClaim : 0), &placed);
+	if (status != B_OK)
+		return status;
 	if (sTmrClaim) {
-		shared->vram_hole_offset[0] = placed;
-		shared->vram_hole_bytes[0] = bytes;
 		dprintf("radeon_hd: psp tmr claim 0x%llx+0x%llx\n",
 			(unsigned long long)placed, (unsigned long long)bytes);
 	}
-	shared->vram_pool_cursor = placed + bytes;
 	*offset = placed;
 	if (address != NULL) {
 		*address = info->kernel_window
@@ -1837,17 +1825,18 @@ r5_gfx9_alloc_user_vram_raw(uint64 bytes, uint64* offset, uint8** cpuOut)
 	if (!r5_span_has_room(sUserSpans, kUserSpanCount))
 		return B_NO_MEMORY;
 	// Page tables are bumped from the same pool (vm_page_alloc); keep
-	// R5_VM_RESERVED_VRAM for them, as Linux does.
-	radeon_shared_info* shared = sInfo != NULL ? sInfo->shared_info : NULL;
-	if (shared == NULL
-		|| !r5_vram_keeps_tables(shared->vram_pool_cursor,
-			shared->vram_pool_offset + shared->vram_pool_bytes, bytes))
+	// R5_VM_RESERVED_VRAM for them, as Linux does. Check and allocate
+	// atomically under sVramPoolLock.
+	if (sInfo == NULL || sInfo->shared_info == NULL
+		|| sInfo->kernel_window == NULL)
 		return B_NO_MEMORY;
-	uint8* address = NULL;
 	uint64 bumped = 0;
-	status_t status = r5_gfx9_alloc_vram(bytes, 4096, &bumped, &address);
+	status_t status = radeon_vram_pool_alloc(*sInfo, bytes, 4096,
+		kVramPoolKernel | kVramPoolKeepTables, &bumped);
 	if (status != B_OK)
 		return status;
+	uint8* address = sInfo->kernel_window
+		+ (bumped - sInfo->shared_info->vram_pool_offset);
 	if (!r5_span_add(sUserSpans, kUserSpanCount, bumped, bytes))
 		return B_NO_MEMORY;
 	for (int i = 0; i < kUserSpanCount; i++) {
@@ -2290,10 +2279,46 @@ r5_gfx9_vmid_per_file(void)
 }
 
 
+extern "C" bool
+r5_gfx9_started(void)
+{
+	return sGfx9Started;
+}
+
+
 r5_vm*
 r5_gfx9_shared_vm(void)
 {
 	return &sVm;
+}
+
+
+/* GPU performance round 1, K10: one sfence and one TLB note per map call
+ * of the core instead of one per 4 KiB page, as amdgpu_vm_update_range()
+ * writes a whole range and then flushes once. With the GPU lock. */
+static int32 sMapBatchDepth = 0;
+static bool sMapBatchPending = false;
+static bool sMapBatchTouchVmid1 = false;
+
+
+void
+r5_gfx9_vm_map_batch(int on)
+{
+	if (on) {
+		sMapBatchDepth++;
+		return;
+	}
+	if (sMapBatchDepth > 0)
+		sMapBatchDepth--;
+	/* At every end, also a nested one: a flush may follow it. */
+	if (sMapBatchPending) {
+		bool touchVmid1 = sMapBatchTouchVmid1;
+		sMapBatchPending = false;
+		sMapBatchTouchVmid1 = false;
+		asm volatile("sfence" ::: "memory");
+		if (touchVmid1)
+			r5_gfx9_vmid1_touch();
+	}
 }
 
 
@@ -2304,9 +2329,19 @@ r5_gfx9_vm_map(r5_vm* vm, uint64 va, uint64 pte)
 		return false;
 	if (!r5_vm_map_page(vm, va, pte))
 		return false;
+	if (sMapBatchDepth > 0) {
+		sMapBatchPending = true;
+		if (!r5_gfx9_flush_on_change() || vm == &sVm)
+			sMapBatchTouchVmid1 = true;
+		return true;
+	}
 	asm volatile("sfence" ::: "memory");
-	/* A cleared PTE is an unmap. The next user job flushes that. */
-	r5_gfx9_vmid1_touch();
+	/* A cleared PTE is an unmap. The next user job flushes that. With
+	 * gfx9_flush_on_change a file's own tree is not counted here: its
+	 * tlbSeq changed, so r5_vmid_reserve asks for that VMID's flush
+	 * (GPU performance round 1, K3). The shared tree still is. */
+	if (!r5_gfx9_flush_on_change() || vm == &sVm)
+		r5_gfx9_vmid1_touch();
 	return true;
 }
 
@@ -2743,6 +2778,8 @@ r5_gfx9_kernel_start(radeon_info& info)
 	 * (the K0 fence and its readback, K1, K2), the same test as after a
 	 * reset (r5_gfx9_kernel_restart). */
 	report_checks(switchedOff, 1, ok && k1 && k2);
+	if (ok && k1 && k2)
+		r5_gpu_sleep_register(&info);
 	/* GPU sensors design: after everything above, so the start is
 	 * unchanged. The bump pool only grows, also across a restart. */
 	if (ok && sSensorTable == NULL) {
@@ -2919,6 +2956,182 @@ r5_gfx9_kernel_restart()
 	if (sStart.gart && sK2GartMc == 0)
 		return false;
 	return true;
+}
+
+
+/* The GPU around S0ix (docs/GRAPHICS.md, "The GPU around S0ix"). The function
+ * stays in D0, and no register of the graphics engine is touched: the ring,
+ * its fence and its page tables stay what they are. */
+static r5_s0ix_saved sSleepRegs;
+static r5_s0ix_saved sSleepOffRegs;
+	/* what they were when the sleep began: only to say in the log whether
+	 * the sleep lost them */
+static uint32 sSleepPci[kPciHeaderDwords];
+static uint32 sSleepMsi[6];
+static uint8 sSleepMsiAt = 0;
+static uint8 sSleepMsiDwords = 0;
+
+
+static r5_s0ix_io
+sleep_io()
+{
+	r5_s0ix_io io = { kread, kwrite, sInfo };
+	return io;
+}
+
+
+static bool
+sleep_registers_mapped()
+{
+	return sInfo != NULL && sGfx9Started && sInfo->registers_area >= 0
+		&& sInfo->registers != 0 && sInfo->pci != NULL && gPCI != NULL;
+}
+
+
+/* The PCI header and the MSI capability. Its length: one dword of control, two
+ * for a 64-bit address, one of data, two for a mask. */
+static void
+sleep_keep_pci()
+{
+	for (uint32 i = 0; i < kPciHeaderDwords; i++)
+		sSleepPci[i] = pci_dword((uint8)(i * 4));
+	sSleepMsiAt = 0;
+	sSleepMsiDwords = 0;
+	uint8 offset = 0;
+	if (!sMsi || gPCI->find_pci_capability(sInfo->pci->bus,
+			sInfo->pci->device, sInfo->pci->function, PCI_cap_id_msi, &offset)
+			!= B_OK)
+		return;
+	uint32 control = pci_dword(offset) >> 16;
+	sSleepMsiAt = offset;
+	sSleepMsiDwords = 3;
+	if ((control & PCI_msi_control_64bit) != 0)
+		sSleepMsiDwords++;
+	if ((control & PCI_msi_control_vector) != 0)
+		sSleepMsiDwords += 2;
+	for (uint32 i = 0; i < sSleepMsiDwords; i++)
+		sSleepMsi[i] = pci_dword((uint8)(offset + i * 4));
+}
+
+
+/* Only what is different, as after a reset. The command word and the control
+ * word of the MSI, which turn something on, go last. Returns the number. */
+static uint32
+sleep_restore_pci()
+{
+	uint32 written = 0;
+	for (int32 i = kPciHeaderDwords - 1; i >= 2; i--) {
+		if (pci_dword((uint8)(i * 4)) == sSleepPci[i])
+			continue;
+		gPCI->write_pci_config(sInfo->pci->bus, sInfo->pci->device,
+			sInfo->pci->function, (uint8)(i * 4), 4, sSleepPci[i]);
+		written++;
+	}
+	for (int32 i = (int32)sSleepMsiDwords - 1; i >= 0; i--) {
+		uint8 offset = (uint8)(sSleepMsiAt + i * 4);
+		if (pci_dword(offset) == sSleepMsi[i])
+			continue;
+		gPCI->write_pci_config(sInfo->pci->bus, sInfo->pci->device,
+			sInfo->pci->function, offset, 4, sSleepMsi[i]);
+		written++;
+	}
+	uint32 command = sSleepPci[1] & 0xffffu;
+	if ((pci_dword(PCI_command) & 0xffffu) != command) {
+		gPCI->write_pci_config(sInfo->pci->bus, sInfo->pci->device,
+			sInfo->pci->function, PCI_command, 2, command);
+		written++;
+	}
+	return written;
+}
+
+
+/* With gLock, after r5_gpu_sleep(): no job runs and none comes. An error:
+ * nothing changed. */
+status_t
+r5_gfx9_sleep_off()
+{
+	if (!sleep_registers_mapped())
+		return B_NO_INIT;
+	r5_s0ix_io io = sleep_io();
+	if (!r5_s0ix_hub_answers(&io)) {
+		dprintf("radeon_hd: sleep: the GPU does not answer\n");
+		return B_DEV_NOT_READY;
+	}
+	uint32 screens = r5_s0ix_screens_on(&io);
+	if (screens != 0) {
+		dprintf("radeon_hd: sleep: %" B_PRIu32 " screen(s) still on\n",
+			screens);
+		return B_NOT_ALLOWED;
+	}
+	sleep_keep_pci();
+	r5_s0ix_save(&io, &sSleepRegs);
+	/* The handler leaves the ring alone from here on. */
+	sIhWbReady = false;
+	r5_s0ix_off(&io, &sSleepRegs);
+	r5_s0ix_save(&io, &sSleepOffRegs);
+	return B_OK;
+}
+
+
+static void
+sleep_pause(void*)
+{
+	snooze(1000);
+}
+
+
+/* With gLock. False: the GPU does not answer, nothing was written to it.
+ * *_interrupts: the interrupt ring ran before the sleep. */
+bool
+r5_gfx9_sleep_on(bool* _interrupts)
+{
+	*_interrupts = false;
+	if (!sleep_registers_mapped())
+		return false;
+	uint32 written = sleep_restore_pci();
+	r5_s0ix_io io = sleep_io();
+	uint32 waited = 0;
+	if (!r5_s0ix_wait_hub(&io, sleep_pause, &waited)) {
+		dprintf("radeon_hd: sleep: the GPU does not answer after %" B_PRIu32
+			" ms\n", waited);
+		return false;
+	}
+	if (waited > 0) {
+		dprintf("radeon_hd: sleep: the GPU answers after %" B_PRIu32 " ms\n",
+			waited);
+	}
+
+	uint32 first = 0;
+	uint32 lost = r5_s0ix_differs(&io, &sSleepOffRegs, &first);
+	/* The ring starts again at 0, with no old entry in it. */
+	bool ring = sIhRing != NULL && sIhInstalled
+		&& (r5_s0ix_value(&sSleepRegs, kS0ixIhRbCntl) & kS0ixIhEnable) != 0;
+	if (ring) {
+		memset(sIhRing, 0, kIhBytes + 4);
+		sIhRptr = 0;
+		asm volatile("sfence" ::: "memory");
+		sIhWbReady = true;
+	}
+	r5_s0ix_on(&io, &sSleepRegs);
+	uint32 wrong = 0;
+	uint32 differs = r5_s0ix_differs(&io, &sSleepRegs, &wrong);
+	dprintf("radeon_hd: sleep: lost in the sleep: %" B_PRIu32 " PCI values, %"
+		B_PRIu32 " of %" B_PRIu32 " registers (first %05" B_PRIx32 "); not "
+		"back: %" B_PRIu32 " (first %05" B_PRIx32 ")\n", written, lost,
+		sSleepRegs.count, first, differs, wrong);
+	*_interrupts = ring;
+	return true;
+}
+
+
+/* Whether the display engine can still be read. */
+bool
+r5_gfx9_display_answers()
+{
+	if (!sleep_registers_mapped())
+		return false;
+	r5_s0ix_io io = sleep_io();
+	return r5_s0ix_display_answers(&io);
 }
 
 

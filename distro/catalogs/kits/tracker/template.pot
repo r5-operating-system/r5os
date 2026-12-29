@@ -62,6 +62,10 @@ msgid "Ignore case"
 msgstr ""
 
 msgctxt "FindPanel"
+msgid "Save as query template:"
+msgstr ""
+
+msgctxt "FindPanel"
 msgid "Save query:"
 msgstr ""
 
@@ -71,10 +75,6 @@ msgstr ""
 
 msgctxt "Tracker"
 msgid "Network shares…"
-msgstr ""
-
-msgctxt "FindPanel"
-msgid "Save as query template:"
 msgstr ""
 
 msgctxt "ConflictAlert"
@@ -676,6 +676,10 @@ msgctxt "FindPanel"
 msgid "Create a Query template"
 msgstr ""
 
+msgctxt "AutoMounterSettings"
+msgid "All Be File System disks"
+msgstr ""
+
 msgctxt "NetworkSharesSettings"
 msgid "Remove"
 msgstr ""
@@ -776,11 +780,6 @@ msgstr ""
 
 msgctxt "FSUtils"
 msgid "If you move the home folder, %osName may not behave properly!\n\nAre you sure you want to do this?\n\nTo move the home folder anyway, hold down the Shift key and click \"Move\"."
-msgstr ""
-
-#. Number of selected items out of a total: "10/30 selected"
-msgctxt "CountView"
-msgid "{0, plural, other{#/%total selected}}"
 msgstr ""
 
 msgctxt "AttributesView"
@@ -1004,12 +1003,12 @@ msgctxt "WidgetAttributeText"
 msgid "Sorry, you cannot edit that attribute."
 msgstr ""
 
-msgctxt "OpenWithWindow"
-msgid "Cancel"
-msgstr ""
-
 msgctxt "AttributesView"
 msgid "Memory pointer"
+msgstr ""
+
+msgctxt "OpenWithWindow"
+msgid "Cancel"
 msgstr ""
 
 msgctxt "PoseView"
@@ -1372,11 +1371,6 @@ msgctxt "ContainerWindow"
 msgid "Select all"
 msgstr ""
 
-#. Number of selected items from a filtered set: "10/30 view"
-msgctxt "CountView"
-msgid "{0, plural, other{#/%total %filter}}"
-msgstr ""
-
 msgctxt "B_APPS_DIRECTORY"
 msgid "apps"
 msgstr ""
@@ -1415,6 +1409,10 @@ msgstr ""
 
 msgctxt "NetworkSharesSettings"
 msgid "The share is in use."
+msgstr ""
+
+msgctxt "PoseView"
+msgid "Kind"
 msgstr ""
 
 msgctxt "AttributesView"
@@ -1966,10 +1964,6 @@ msgctxt "NetworkSharesSettings"
 msgid "Mount"
 msgstr ""
 
-msgctxt "AutoMounterSettings"
-msgid "All Haiku disks"
-msgstr ""
-
 msgctxt "ContainerWindow"
 msgid "Close all"
 msgstr ""
@@ -2151,6 +2145,10 @@ msgctxt "RenameMany"
 msgid "OK"
 msgstr ""
 
+msgctxt "StatusWindow"
+msgid "Working on files"
+msgstr ""
+
 msgctxt "NetworkSharesSettings"
 msgid "The name or the address of the machine that has the share."
 msgstr ""
@@ -2181,6 +2179,11 @@ msgstr ""
 
 msgctxt "AttributesView"
 msgid "Color"
+msgstr ""
+
+#. Number of selected items in the status line: "3 selected"
+msgctxt "CountView"
+msgid "{0, plural, one{# selected} other{# selected}}"
 msgstr ""
 
 msgctxt "ContainerWindow"

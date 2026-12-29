@@ -56,6 +56,11 @@ public:
 	virtual void MouseDown(BPoint);
 	virtual void AttachedToWindow();
 	virtual void Pulse();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	virtual void MessageReceived(BMessage* message);
+// SPDX-SnippetEnd
 
 	void CheckCount();
 	void StartBarberPole();
@@ -73,11 +78,26 @@ public:
 	const char* Filter() const;
 	bool IsFiltering() const;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	void SetGlass(bool glass);
+		// it stands on a glass view (docs/LIBR5.md, "Window effects")
+// SPDX-SnippetEnd
+
 private:
 	BRect BarberPoleInnerRect() const;
 	BRect BarberPoleOuterRect() const;
 	BRect TextRect() const;
 	void TrySpinningBarberPole();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	void _FollowPlainFont();
+	BString _CountText();
+	BString _SelectionText();
+	void _DrawBarberPole();
+// SPDX-SnippetEnd
 
 	int32 fLastCount;
 	int32 fLastCountSelected;
@@ -92,11 +112,13 @@ private:
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+	bool fGlass;
 	BString fLastSelectionSize;
-		// the size drawn after the count; redraw when it changes
+		// the size drawn after the selection; redraw when it changes
 	BBitmap* fArchiveMark;
 	dev_t fArchiveMarkDevice;
 	float fArchiveMarkSide;
+	float fArchiveMarkScale;
 		// the mark of a window on an archive: the mini icon of its type,
 		// made for that volume and that size, and drawn by this view only
 // SPDX-SnippetEnd

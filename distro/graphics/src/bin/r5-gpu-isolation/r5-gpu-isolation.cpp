@@ -16,6 +16,7 @@
  */
 
 #include "r5_gpu.h"
+#include "r5_gpu_node.h"
 #include "r5_isolation_ib.h"
 
 #include <OS.h>
@@ -32,18 +33,25 @@
 static int sIntel = 0;
 
 
+// The render node by the rule every R5 GPU program uses (r5_gpu_node.h).
+// The command buffers exist for AMD and Intel; another driver's node is
+// not opened, so no AMD packet reaches it.
 static int
 gpu_open(void)
 {
-	int fd = open("/dev/gpu/radeon_hd/0", O_RDWR);
-	if (fd >= 0) {
+	char node[256];
+	char driver[64];
+	if (r5_gpu_render_node(node, sizeof(node), driver, sizeof(driver)) != 0)
+		return -1;
+	if (strcmp(driver, R5_GPU_FIRST_DRIVER) == 0)
 		sIntel = 0;
-		return fd;
-	}
-	fd = open("/dev/gpu/intel_extreme/0", O_RDWR);
-	if (fd >= 0)
+	else if (strcmp(driver, "intel_extreme") == 0)
 		sIntel = 1;
-	return fd;
+	else {
+		printf("r5-gpu-isolation: no command buffer for %s\n", driver);
+		return -1;
+	}
+	return open(node, O_RDWR);
 }
 
 
@@ -128,7 +136,7 @@ submit_write(int fd, uint64_t ibVa, uint32_t dwords)
 	ib.dwords = dwords;
 	memset(&cs, 0, sizeof(cs));
 	cs.size = (uint32_t)sizeof(cs);
-	cs.version = 1;
+	cs.version = R5_GPU_SEQUENCE_VERSION;
 	cs.context = 1;
 	cs.ib_count = 1;
 	cs.ibs = (uint64_t)(uintptr_t)&ib;
@@ -136,7 +144,7 @@ submit_write(int fd, uint64_t ibVa, uint32_t dwords)
 		return -1;
 	memset(&fence, 0, sizeof(fence));
 	fence.size = (uint32_t)sizeof(fence);
-	fence.version = 1;
+	fence.version = R5_GPU_SEQUENCE_VERSION;
 	fence.sequence = cs.sequence;
 	fence.timeout_us = 5000000;
 	return ioctl(fd, R5_GPU_FENCE_WAIT, &fence, sizeof(fence));

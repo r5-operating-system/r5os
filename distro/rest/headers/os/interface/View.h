@@ -39,6 +39,18 @@ enum {
 	B_KEYBOARD_EVENTS					= 0x00000002
 };
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// More of the event mask, for SetEventMask() only. Unlike the two above these
+// are not for what happens elsewhere: they are for fingers in the view, or in
+// a child that does not ask itself. Input.h has the messages.
+enum {
+	B_PINCH_EVENTS						= 0x00000004,
+	B_TOUCH_EVENTS						= 0x00000008
+};
+// SPDX-SnippetEnd
+
 // event mask options
 enum {
 	B_LOCK_WINDOW_FOCUS					= 0x00000001,
@@ -95,6 +107,13 @@ const uint32 B_SCROLL_VIEW_AWARE		= 0x00200000UL;	/* 21 */
 const uint32 B_SUPPORTS_LAYOUT			= 0x00100000UL;	/* 20 */
 const uint32 B_INVALIDATE_AFTER_LAYOUT	= 0x00080000UL;	/* 19 */
 const uint32 B_TRANSPARENT_BACKGROUND	= 0x00040000UL;	/* 18 */
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// The view is dragged with the primary button (a slider, a drawing): a finger
+// on a touch screen does that from the start. In other views it scrolls.
+const uint32 B_TOUCH_DRAGS				= 0x00020000UL;	/* 17 */
+// SPDX-SnippetEnd
 
 #define _RESIZE_MASK_ (0xffff)
 

@@ -18,6 +18,11 @@
 
 #include "usbspec_private.h"
 #include <lock.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <r5_usb.h>
+// SPDX-SnippetEnd
 #include <Referenceable.h>
 #include <util/Vector.h>
 
@@ -208,6 +213,22 @@ public:
 											{ release_sem(fExploreSem); }
 		// SPDX-SnippetEnd
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// While the computer sleeps no hub is explored: a host controller
+		// calls the first before it stops, and the second when its devices
+		// are back. The first fails when a pass takes longer than timeout.
+		status_t						PauseExplore(bigtime_t timeout);
+		void							ContinueExplore();
+		// Before the first program is told. Whether every device can sleep
+		// that has a driver the device tree does not know, or is a disk.
+		status_t						CheckSleep(char* reason, size_t size);
+		// at the wake: the devices on \a bus whose driver does not know that
+		// they were reset
+		void							AddDevicesAgain(BusManager* bus);
+		// SPDX-SnippetEnd
+
 private:
 static	int32							ExploreThread(void *data);
 
@@ -217,6 +238,11 @@ static	int32							ExploreThread(void *data);
 
 		mutex							fStackLock;
 		mutex							fExploreLock;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		int32							fExplorePaused;
+		// SPDX-SnippetEnd
 		PhysicalMemoryAllocator *		fAllocator;
 
 		uint32							fObjectIndex;
@@ -247,7 +273,7 @@ virtual	status_t						InitCheck();
 
 virtual	Device *						AllocateDevice(Hub *parent,
 											int8 hubAddress, uint8 hubPort,
-											usb_speed speed);
+											uint8 devicePort, usb_speed speed);
 virtual void							FreeDevice(Device *device);
 
 virtual	status_t						Start();
@@ -302,6 +328,39 @@ private:
 
 		device_node*					fNode;
 };
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	A wait with a limit, in turns of 0.1 ms. A turn counts for 1 ms at most, and
+	not for what the clock says: when the whole computer stood still (a virtual
+	machine, the kernel debugger), the controller and the drivers did as well.
+*/
+class PatientWait {
+public:
+										PatientWait(bigtime_t limit)
+											: fLimit(limit), fWaited(0) {}
+
+		// false when the limit was reached
+		bool							Turn()
+		{
+			if (fWaited > fLimit)
+				return false;
+			const bigtime_t start = system_time();
+			snooze(100);
+			const bigtime_t turn = system_time() - start;
+			fWaited += min_c(turn, 1000);
+			return true;
+		}
+
+		bigtime_t						Waited() const { return fWaited; }
+
+private:
+		bigtime_t						fLimit;
+		bigtime_t						fWaited;
+};
+// SPDX-SnippetEnd
 
 
 class Object : public BReferenceable {
@@ -389,6 +448,19 @@ virtual	void							SetDataToggle(bool toggle)
 
 		status_t						SubmitTransfer(Transfer *transfer);
 virtual	status_t						CancelQueuedTransfers(bool force);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// With a controller that does not answer, a transfer or a cancel waits
+		// until that controller is stopped. That takes 5 seconds. With one that
+		// refuses to stop, and takes almost 5 seconds for each answer, it takes
+		// up to 20 (XHCI::_IsLastTry()). When another command has to be taken
+		// back first, it is 6 more (XHCI::DoCommand()).
+		static const bigtime_t			kCloseTimeout = 27000000;
+		void							Close(PatientWait& wait);
+		void							WaitForTransfers(int32 others,
+											PatientWait& wait);
+		// SPDX-SnippetEnd
 
 		void							SetControllerCookie(void *cookie)
 											{ fControllerCookie = cookie; }
@@ -416,6 +488,15 @@ private:
 		uint8							fHubPort;
 		bool							fDataToggle;
 		void *							fControllerCookie;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		enum { kClosed = 1, kClosedAndLeft = 3 };
+		int32							fClosed = 0;
+		// how many threads queue or cancel transfers now
+		int32							fUsers = 0;
+		int32							fEmpty = 0;
+		// SPDX-SnippetEnd
 };
 
 
@@ -460,8 +541,6 @@ static	void							SendRequestCallback(void *cookie,
 											void *data, size_t dataLength,
 											usb_callback_func callback,
 											void *callbackCookie);
-
-virtual	status_t						CancelQueuedTransfers(bool force);
 
 private:
 		mutex							fSendRequestLock;
@@ -569,7 +648,7 @@ public:
 										Device(Object *parent, int8 hubAddress,
 											uint8 hubPort,
 											usb_device_descriptor &desc,
-											int8 deviceAddress,
+											int8 deviceAddress, uint8 devicePort,
 											usb_speed speed, uint8 depth,
 											void *controllerCookie = NULL);
 virtual									~Device();
@@ -593,6 +672,8 @@ virtual	status_t						GetDescriptor(uint8 descriptorType,
 
 		int8							DeviceAddress() const
 											{ return fDeviceAddress; }
+		int8							DevicePort() const
+											{ return fDevicePort; }
 		const usb_device_descriptor *	DeviceDescriptor() const;
 		usb_speed						Speed() const { return fSpeed; }
 		uint8							Depth() const { return fDepth; }
@@ -603,6 +684,26 @@ virtual	status_t						GetDescriptor(uint8 descriptorType,
 											const usb_configuration_info *
 												configuration);
 		status_t						SetConfigurationAt(uint8 index);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		bool							HasInterfaceClass(
+											uint8 interfaceClass) const;
+
+		// string descriptor \a index, as it is on the bus
+		status_t						GetString(uint8 index, uint8* text,
+											size_t size, size_t* _length);
+		// for a person
+		void							GetProductName(char* name,
+											size_t size);
+
+		// The explore thread takes the device away and finds it again.
+		void							AddAgain()
+											{ atomic_set(&fAddAgain, 1); }
+		bool							IsToAddAgain()
+											{ return atomic_get(&fAddAgain)
+												!= 0; }
+		// SPDX-SnippetEnd
 		status_t						Unconfigure(bool atDeviceLevel);
 
 		status_t						SetAltInterface(
@@ -610,7 +711,12 @@ virtual	status_t						GetDescriptor(uint8 descriptorType,
 												interface);
 
 		void							InitEndpoints(int32 interfaceIndex);
-		void							ClearEndpoints(int32 interfaceIndex);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		void							ClearEndpoints(int32 interfaceIndex,
+											bool force);
+		// SPDX-SnippetEnd
 
 virtual	status_t						ReportDevice(
 											usb_support_descriptor *
@@ -653,11 +759,25 @@ private:
 		usb_configuration_info *		fCurrentConfiguration;
 		usb_speed						fSpeed;
 		int8							fDeviceAddress;
+		uint8							fDevicePort;
 		int8							fHubAddress;
 		uint8							fHubPort;
 		ControlPipe *					fDefaultPipe;
 		void *							fControllerCookie;
 		device_node*					fNode;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		void							_CloseEndpoints();
+		void							_CloseInterfaces(PatientWait& patience,
+											bool wait);
+		void							_ClearConfiguration(bool force);
+
+		// The endpoints of the current configuration. Held while the device
+		// answers the request that changes them.
+		mutex							fEndpointsLock;
+		int32							fAddAgain = 0;
+		// SPDX-SnippetEnd
 };
 
 
@@ -666,7 +786,7 @@ public:
 										Hub(Object *parent, int8 hubAddress,
 											uint8 hubPort,
 											usb_device_descriptor &desc,
-											int8 deviceAddress,
+											int8 deviceAddress, uint8 devicePort,
 											usb_speed speed, uint8 depth,
 											void *controllerCookie = NULL);
 virtual									~Hub();
@@ -689,8 +809,16 @@ virtual	status_t						GetDescriptor(uint8 descriptorType,
 		// SPDX-SnippetCopyrightText: 2026 jmgasper
 		// SPDX-License-Identifier: MIT
 		uint8							PortOf(const Device* child) const;
-		uint8							EnumeratingPort() const
-											{ return fEnumeratingPort; }
+		// SPDX-SnippetEnd
+
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// After a sleep, when the hub has its address and its configuration
+		// again. Only while exploring is paused.
+		status_t						ResumePorts();
+		status_t						ResumePort(const Device* child,
+											bigtime_t connectUntil);
 		// SPDX-SnippetEnd
 
 		status_t						UpdatePortStatus(uint8 index);
@@ -725,6 +853,12 @@ virtual	status_t						BuildDeviceName(char *string,
 
 private:
 		status_t						_DebouncePort(uint8 index);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		usb_speed						_PortSpeed(uint8 index) const;
+		void							_ClearConnectionChange(uint8 index);
+		// SPDX-SnippetEnd
 
 		InterruptPipe *					fInterruptPipe;
 		uint8							fPortCount;
@@ -743,8 +877,6 @@ private:
 		// SPDX-License-Identifier: MIT
 		bigtime_t						fNextWarmReset[USB_MAX_PORT_COUNT];
 		uint8							fWarmResets[USB_MAX_PORT_COUNT];
-		// the port (1-based) whose device AllocateDevice() is setting up
-		uint8							fEnumeratingPort;
 		uint8							fPlatformResets[USB_MAX_PORT_COUNT];
 		// SPDX-SnippetEnd
 		// SPDX-SnippetBegin
@@ -798,6 +930,16 @@ public:
 
 		uint16						Bandwidth() const { return fBandwidth; }
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The next one on a list of transfers that nobody else has any more,
+		// as a controller makes when it cancels them.
+		Transfer*					Next() const { return fNext; }
+		void						SetNext(Transfer* next)
+										{ fNext = next; }
+		// SPDX-SnippetEnd
+
 		bool						IsFragmented() const { return fFragmented; }
 		void						AdvanceByFragment(size_t actualLength);
 		size_t						FragmentLength() const;
@@ -814,6 +956,18 @@ public:
 
 		void						Finished(uint32 status,
 										size_t actualLength);
+
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// For a controller that queues a transfer again for its next fragment
+		// (XHCI): how often the endpoint was cancelled when this one was first
+		// queued, or -1.
+		int64						QueuedAfter() const
+										{ return fQueuedAfter; }
+		void						SetQueuedAfter(int64 cancels)
+										{ fQueuedAfter = cancels; }
+		// SPDX-SnippetEnd
 
 		usb_id						USBID() const { return 0; }
 		const char *				TypeName() const { return "transfer"; }
@@ -843,11 +997,22 @@ private:
 		// For isochronous transfers
 		usb_isochronous_data *		fIsochronousData;
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		Transfer*					fNext = NULL;
+		// SPDX-SnippetEnd
+
 		// For bandwidth management.
 		// It contains the bandwidth necessary in microseconds
 		// for either isochronous, interrupt or control transfers.
 		// Not used for bulk transactions.
 		uint16						fBandwidth;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		int64						fQueuedAfter = -1;
+		// SPDX-SnippetEnd
 };
 
 

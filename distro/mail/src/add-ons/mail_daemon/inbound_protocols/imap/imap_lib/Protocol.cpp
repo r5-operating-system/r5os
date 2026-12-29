@@ -402,7 +402,8 @@ Protocol::GetQuota(uint64& used, uint64& total)
 	succeeded.
 */
 status_t
-Protocol::MoveMessages(MessageUIDList& uids, const char* mailboxName)
+Protocol::MoveMessages(MessageUIDList& uids, const char* mailboxName,
+	CopiedMessages* copied)
 {
 	if (mailboxName == NULL || mailboxName[0] == '\0')
 		return B_BAD_VALUE;
@@ -417,6 +418,7 @@ Protocol::MoveMessages(MessageUIDList& uids, const char* mailboxName)
 			status_t status = ProcessCommand(command);
 			if (status != B_OK)
 				return status;
+			add_copied_messages(copied, command.Copied());
 			continue;
 		}
 
@@ -424,6 +426,7 @@ Protocol::MoveMessages(MessageUIDList& uids, const char* mailboxName)
 		status_t status = ProcessCommand(copy);
 		if (status != B_OK)
 			return status;
+		add_copied_messages(copied, copy.Copied());
 
 		AddFlagsCommand deleted(uidSet, kDeleted);
 		status = ProcessCommand(deleted);

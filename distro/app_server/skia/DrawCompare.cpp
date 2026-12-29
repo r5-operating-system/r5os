@@ -286,10 +286,19 @@ same(const uint8* a, const uint8* b)
 }
 
 
-status_t
-draw_compare_import(BPrivate::LinkReceiver& link,
-	BReference<ServerPicture>& _picture)
+static const int32 kMaxCompareDepth = 16;
+static const int32 kMaxCompareNodes = 256;
+static const int32 kMaxCompareRepeat = 200;
+
+
+static status_t
+draw_compare_import_node(BPrivate::LinkReceiver& link,
+	BReference<ServerPicture>& _picture, int32 depth, int32& remaining)
 {
+	if (depth > kMaxCompareDepth || remaining <= 0)
+		return B_BAD_DATA;
+	remaining--;
+
 	BReference<ServerPicture> picture(new(std::nothrow) ServerPicture, true);
 	if (picture == NULL)
 		return B_NO_MEMORY;
@@ -298,7 +307,8 @@ draw_compare_import(BPrivate::LinkReceiver& link,
 		return B_BAD_DATA;
 	for (int32 i = 0; i < count; i++) {
 		BReference<ServerPicture> nested;
-		status_t status = draw_compare_import(link, nested);
+		status_t status = draw_compare_import_node(link, nested, depth + 1,
+			remaining);
 		if (status != B_OK)
 			return status;
 		if (picture->NestPicture(nested.Get()) < 0)
@@ -308,6 +318,15 @@ draw_compare_import(BPrivate::LinkReceiver& link,
 	if (status == B_OK)
 		_picture = picture;
 	return status;
+}
+
+
+status_t
+draw_compare_import(BPrivate::LinkReceiver& link,
+	BReference<ServerPicture>& _picture)
+{
+	int32 remaining = kMaxCompareNodes;
+	return draw_compare_import_node(link, _picture, 0, remaining);
 }
 
 
@@ -325,6 +344,8 @@ draw_compare(SkiaGpu* gpu, const draw_compare_request& request,
 	IntRect bounds(0, 0, width - 1, height - 1);
 	if (repeat < 1)
 		repeat = 1;
+	if (repeat > kMaxCompareRepeat)
+		repeat = kMaxCompareRepeat;
 
 	bool savedSubpixel = gSubpixelAntialiasing;
 	// step 5b: the compare holds Skia to AGG with the classic look; the

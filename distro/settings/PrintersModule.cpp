@@ -23,7 +23,8 @@
 #define B_TRANSLATION_CONTEXT "Settings: Printers"
 
 
-class PrintersModule : public SettingsModule {
+class PrintersModule : public SettingsModule,
+	public SettingsRemadePage {
 public:
 	PrintersModule()
 		:
@@ -35,7 +36,7 @@ public:
 	virtual	const char*			Name() const { return B_TRANSLATE("Printers"); }
 	virtual	const char*			Category() const { return "devices"; }
 	virtual	const char*			Description() const
-									{ return B_TRANSLATE("Printers and the print queue."); }
+									{ return B_TRANSLATE("Printers and print jobs"); }
 	virtual	const char*			Keywords() const
 									{ return B_TRANSLATE_COMMENT("print printer pdf queue "
 										"ink toner paper scanner",
@@ -73,6 +74,20 @@ public:
 									status_t status = fPage->ApplyDefaults();
 									fPage->UnlockLooper();
 									return status;
+								}
+	virtual	void				SavePageState(BView* page,
+									BMessage* state) const
+								{
+									(void)page;
+									if (fPage != NULL)
+										fPage->SaveOpened(state);
+								}
+	virtual	void				RestorePageState(BView* page,
+									const BMessage& state)
+								{
+									(void)page;
+									if (fPage != NULL)
+										fPage->RestoreOpened(state);
 								}
 
 private:

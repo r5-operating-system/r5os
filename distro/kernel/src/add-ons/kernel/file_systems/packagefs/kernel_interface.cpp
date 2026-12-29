@@ -200,6 +200,19 @@ packagefs_lookup(fs_volume* fsVolume, fs_vnode* fsDir, const char* entryName,
 
 	// resolve normal entries -- look up the node
 	DirectoryReadLocker dirLocker(dir);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	if (dir->IsStub()) {
+		// add the directory's contents first
+		dirLocker.Unlock();
+		status_t error = volume->LoadStub(dir);
+		if (error != B_OK)
+			RETURN_ERROR(error);
+		dirLocker.Lock();
+	}
+
+	// SPDX-SnippetEnd
 	String entryNameString;
 	Node* child = dir->FindChild(StringKey(entryName));
 	if (child == NULL)
@@ -615,6 +628,20 @@ packagefs_open_dir(fs_volume* fsVolume, fs_vnode* fsNode, void** _cookie)
 	status_t error = check_access(dir, R_OK);
 	if (error != B_OK)
 		return error;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	// add the directory's contents first, if it is a stub
+	DirectoryReadLocker dirReadLocker(dir);
+	bool isStub = dir->IsStub();
+	dirReadLocker.Unlock();
+	if (isStub) {
+		error = volume->LoadStub(dir);
+		if (error != B_OK)
+			RETURN_ERROR(error);
+	}
+	// SPDX-SnippetEnd
 
 	// create a cookie
 	DirectoryWriteLocker dirLocker(dir);
@@ -1173,11 +1200,21 @@ packagefs_std_ops(int32 op, ...)
 				return error;
 			}
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
+			// Each read takes one of these 256 KiB buffers and frees it
+			// when it is done. Without a depot a freed buffer goes back to
+			// its slab at once; with one, the per-CPU magazines kept every
+			// buffer that boot ever had in use at the same time wired (8 to
+			// 10 MiB on an idle 4-CPU system, airos-works/haiku#245). Reads under memory
+			// pressure still make progress through the fallback buffer.
 			object_cache* quadChunkCache;
 			PackageFileHeapAccessorBase::sQuadChunkCache = quadChunkCache =
 				create_object_cache("pkgfs heap buffers",
 					PackageFileHeapAccessorBase::kChunkSize * 4,
-					0);
+					CACHE_NO_DEPOT);
+			// SPDX-SnippetEnd
 			PackageFileHeapAccessorBase::sQuadChunkFallbackBuffer =
 				object_cache_alloc(quadChunkCache, 0);
 

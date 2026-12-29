@@ -204,48 +204,74 @@ snb_attempt_reuse(snet_buffer* snb, uint16 size)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+// The recycle lists are changed from the ioctl, from the USB completion
+// thread and from the HCI module's threads, with no common lock (air/OS
+// 59969a7993). One lock for all of them; nothing is allocated under it.
+static spinlock sRecycleLock = B_SPINLOCK_INITIALIZER;
+
+
+static cpu_status
+recycle_lock()
+{
+	cpu_status state = disable_interrupts();
+	acquire_spinlock(&sRecycleLock);
+	return state;
+}
+
+
+static void
+recycle_unlock(cpu_status state)
+{
+	release_spinlock(&sRecycleLock);
+	restore_interrupts(state);
+}
+
+
 void
 snb_park(struct list* l, snet_buffer* snb)
 {
 	snet_buffer* item = NULL;
+	cpu_status state = recycle_lock();
 
 	// insert it by order
 	while ((item = (snet_buffer*)list_get_next_item(l, item)) != NULL) {
 		// This one has allocated more than us place us back
 		if (item->allocatedSize > snb->allocatedSize) {
 			list_insert_item_before(l, item, snb);
+			recycle_unlock(state);
 			return;
 		}
 	}
 	// no buffer bigger than us(or empty).. then at the end
 	list_add_item(l, snb);
+	recycle_unlock(state);
 }
+// SPDX-SnippetEnd
 
 
 snet_buffer*
 snb_fetch(struct list* l, uint16 size)
 {
 	snet_buffer* item = NULL;
-	snet_buffer* newitem = NULL;
-
-	if (!list_is_empty(l))
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	// Taken out of the list under the lock; a new buffer is made outside.
+	cpu_status state = recycle_lock();
 	while ((item = (snet_buffer*)list_get_next_item(l, item)) != NULL) {
 		if (item->allocatedSize >= size) {
 			// This one is for us
+			list_remove_item(l, item);
 			break;
 		}
 	}
-	
-	newitem = snb_attempt_reuse(item, size); 
-	
-	/* the resulting reused one is the same 
-	 * as we fetched? => remove it from list
-	 */
-	if (item == newitem) {
-		list_remove_item(l, item);
-	}
+	recycle_unlock(state);
 
-	return newitem;
+	return snb_attempt_reuse(item, size);
+	// SPDX-SnippetEnd
 }
 
 

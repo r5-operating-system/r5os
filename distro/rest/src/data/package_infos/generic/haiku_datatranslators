@@ -1,0 +1,96 @@
+name			haiku_datatranslators
+version			%HAIKU_VERSION%
+architecture	%HAIKU_PACKAGING_ARCH%
+summary			"R5 data translators"
+description 	"Standard data translators and media format plugins"
+
+packager		"The Haiku build system"
+vendor			"Haiku Project"
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// With R5's own FFmpeg in it (docs/FFMPEG.md). It provides no lib: names,
+// because the libraries are only for the plugin.
+#if defined(HAIKU_REGULAR_BUILD) \
+	&& defined(HAIKU_BUILD_FEATURE_%HAIKU_PACKAGING_ARCH%_r5_ffmpeg_ENABLED)
+copyrights {
+	"2001-2026 Haiku, Inc."
+	"2000-2026 Fabrice Bellard and the FFmpeg developers"
+}
+licenses {
+	"MIT"
+	"GNU LGPL v2.1"
+}
+#else
+copyrights		"2001-2026 Haiku, Inc."
+licenses		MIT
+#endif
+// SPDX-SnippetEnd
+
+provides {
+	haiku_datatranslators=%HAIKU_VERSION%
+}
+
+requires {
+	haiku >= R1~beta1
+
+#ifdef HAIKU_REGULAR_BUILD
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#ifdef HAIKU_BUILD_FEATURE_%HAIKU_PACKAGING_ARCH%_r5_ffmpeg_ENABLED
+	// what the libraries of FFmpeg in this package need, as in
+	// distro/ffmpeg/build-ffmpeg.sh
+	lib:libbz2
+	lib:libcrypto >= 3
+	lib:libdav1d >= 7
+	lib:libgme
+	lib:libiconv
+	lib:liblzma
+	lib:libopenmpt
+	lib:libssl >= 3
+	lib:libtheoradec
+	lib:libtheoraenc
+	lib:libxml2 >= 16
+	lib:libz
+	// and not the libraries of a separate FFmpeg package
+#undef HAIKU_BUILD_FEATURE_%HAIKU_PACKAGING_ARCH%_ffmpeg_ENABLED
+#endif
+// SPDX-SnippetEnd
+#ifdef HAIKU_BUILD_FEATURE_%HAIKU_PACKAGING_ARCH%_ffmpeg_ENABLED
+	lib:libavcodec >= 60
+	lib:libavfilter >= 9
+	lib:libavformat >= 60
+	lib:libavutil >= 58
+	lib:libswresample >= 4
+#endif
+#ifdef HAIKU_BUILD_FEATURE_%HAIKU_PACKAGING_ARCH%_libicns_ENABLED
+	lib:libicns
+#endif
+#ifdef HAIKU_BUILD_FEATURE_%HAIKU_PACKAGING_ARCH%_jasper_ENABLED
+	lib:libjasper
+#endif
+#ifdef HAIKU_BUILD_FEATURE_%HAIKU_PACKAGING_ARCH%_jpeg_ENABLED
+	lib:libjpeg
+#endif
+#ifdef HAIKU_BUILD_FEATURE_%HAIKU_PACKAGING_ARCH%_libpng_ENABLED
+	lib:libpng16
+#endif
+#ifdef HAIKU_BUILD_FEATURE_%HAIKU_PACKAGING_ARCH%_libavif_ENABLED
+	lib:libavif
+#endif
+#ifdef HAIKU_BUILD_FEATURE_%HAIKU_PACKAGING_ARCH%_tiff_ENABLED
+	lib:libtiff
+#endif
+#ifdef HAIKU_BUILD_FEATURE_%HAIKU_PACKAGING_ARCH%_libwebp_ENABLED
+	lib:libwebp
+#endif
+#ifdef HAIKU_BUILD_FEATURE_%HAIKU_PACKAGING_ARCH%_libraw_ENABLED
+	lib:libraw
+#endif
+#ifdef HAIKU_BUILD_FEATURE_%HAIKU_PACKAGING_ARCH%_gutenprint_ENABLED
+	lib:libgutenprint
+#endif
+#endif
+}

@@ -90,6 +90,7 @@ private:
 // SPDX-License-Identifier: MIT
 			BMessage*		fRequest;
 			BMessage		fProgramSettings;
+			BString			fDocumentPaper;
 			BString			fChosenPrinter;
 			bool			fHasPrinter;
 			BPath			fPrinterFolder;

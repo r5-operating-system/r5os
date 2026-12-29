@@ -730,7 +730,11 @@ try_join(int sock, Group& group, bool v6)
 {
 	if (group.joined)
 		return false;
-	if (v6 ? join6(sock, group, true) : join4(sock, group, true)) {
+	// Membership is per interface. When only the address of a port changed,
+	// the leave with the old address found no interface any more, and the
+	// socket is still in the group there: that is what was asked for.
+	bool member = v6 ? join6(sock, group, true) : join4(sock, group, true);
+	if (member || errno == EADDRINUSE) {
 		group.joined = true;
 		group.lastError = B_OK;
 		if (v6) {

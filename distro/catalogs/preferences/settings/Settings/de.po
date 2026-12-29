@@ -85,8 +85,9 @@ msgid "Search"
 msgstr "Suchen"
 
 #, fuzzy
+#| msgid "Could not apply %name%."
 msgctxt "Settings window"
-msgid "Could not apply %name%."
+msgid "Couldn't apply %name%."
 msgstr "%name% konnte nicht angewendet werden."
 
 #, fuzzy
@@ -95,13 +96,15 @@ msgid "System"
 msgstr "System"
 
 #, fuzzy
+#| msgid "Could not revert %name%."
 msgctxt "Settings window"
-msgid "Could not revert %name%."
+msgid "Couldn't revert %name%."
 msgstr "%name% konnte nicht zurückgesetzt werden."
 
 #, fuzzy
+#| msgid "This page could not be opened."
 msgctxt "Settings window"
-msgid "This page could not be opened."
+msgid "Couldn't open this page."
 msgstr "Diese Seite konnte nicht geöffnet werden."
 
 #, fuzzy
@@ -140,6 +143,7 @@ msgid "The people who use this computer, and how they sign in."
 msgstr "Die Personen, die diesen Computer nutzen, und wie sie sich anmelden."
 
 #, fuzzy
+#| msgid "Could not restore defaults for %name%."
 msgctxt "Settings window"
-msgid "Could not restore defaults for %name%."
+msgid "Couldn't restore defaults for %name%."
 msgstr "Die Standardwerte für %name% konnten nicht wiederhergestellt werden."

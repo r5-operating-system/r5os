@@ -27,6 +27,7 @@ class AutoconfigClient;
 // SPDX-License-Identifier: MIT
 class SLAACClient;
 class DHCPv6Client;
+class BMessageRunner;
 // SPDX-SnippetEnd
 
 class AutoconfigLooper : public BLooper {
@@ -77,6 +78,9 @@ private:
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 			void				_RestartFamily(int family);
+			void				_InterfaceChanged(BMessage* message);
+			void				_WatchLinkLocal(uint32 address);
+			void				_CheckLinkLocal();
 // SPDX-SnippetEnd
 			void				_NetworkMonitorNotification(BMessage* message);
 
@@ -96,6 +100,14 @@ private:
 // SPDX-License-Identifier: MIT
 			bool				fAutoIPv4;
 			bool				fAutoIPv6;
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			bool				fInterfaceDown;
+			uint32				fLinkLocal;
+				// the IPv4 link-local address in use, or 0
+			BMessageRunner*		fLinkLocalRunner;
 // SPDX-SnippetEnd
 };
 

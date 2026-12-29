@@ -20,6 +20,8 @@
 #include <Message.h>
 #include <String.h>
 
+#include <vector>
+
 
 class BButton;
 class BCardLayout;
@@ -39,6 +41,7 @@ namespace BAppearanceKit {
 }
 
 namespace BOnlineKit {
+	class BServerSignInRequest;
 	class BSignInRequest;
 }
 
@@ -56,12 +59,20 @@ public:
 	virtual	void				MessageReceived(BMessage* message);
 
 			status_t			Revert();
+			// An account is being added or signed in.
+			bool				IsBusy() const;
+
+			// For the page that replaces this one: the chosen account and what
+			// Revert puts back.
+			void				SaveOpened(BMessage* state) const;
+			void				RestoreOpened(const BMessage& state);
 
 private:
 			BView*				_BuildList();
 			BView*				_BuildAdd();
 			BMenuField*			_SecurityField(const char* name);
 
+			void				_SetProviderIcons();
 			void				_Reload();
 			void				_ShowSelected();
 			BString				_SelectedID() const;
@@ -84,6 +95,7 @@ private:
 			void				_SetUsesMail(bool use);
 			void				_SetNotification(bool notify);
 			void				_Remove(bool confirmed);
+			void				_SignOut(const char* id);
 			void				_Error(const char* what, status_t status);
 
 			SettingsContext*	fContext;
@@ -94,6 +106,7 @@ private:
 
 			BAppearanceKit::BCardStrip* fCards;
 			BView*				fDetails;
+			BStringView*		fUseLabel;
 			BCheckBox*			fUseMail;
 			BCheckBox*			fNotify;
 			BStringView*		fAccountLine;
@@ -131,6 +144,8 @@ private:
 			ServerLookup*		fLookup;
 			bool				fGuessed;
 			BOnlineKit::BSignInRequest* fSignIn;
+			BOnlineKit::BServerSignInRequest* fServerSignIn;
+			std::vector<thread_id> fSignOuts;
 			BMessage			fRevertAccounts;
 			bool				fHaveRevert;
 };

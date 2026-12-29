@@ -109,6 +109,11 @@ public:
 									{ return fAccelerantHook != NULL
 										? fAccelerantHook(feature, NULL)
 										: NULL; }
+	virtual	int32				R5BuiltIn() const;
+	// #5609: during a drag the hardware pointer shows the drag picture
+	// with the cursor, as the software cursor does.
+	virtual	void				SetDragBitmap(const ServerBitmap* bitmap,
+									const BPoint& offsetFromCursor);
 	// M11 review: the compositor's compose slot. SetMode takes it
 	// first, so a frame never uses a back buffer the new mode freed.
 	// Order: fWindowLock (write) -> the slot -> this interface.
@@ -228,6 +233,13 @@ private:
 			uint32*				fBootPicture;
 			int32				fBootWidth;
 			int32				fBootHeight;
+	// #5609: the hardware pointer on more than one screen. The accelerant's
+	// R5_DISPLAY_CURSOR_PLACES hook (r5_display_outputs.h) and whether it
+	// knows where every screen sits now.
+			void*				fR5CursorPlaces = NULL;
+			bool				fR5CursorPlaced = false;
+			bool				_R5PlaceCursor(const r5_output* outputs,
+									int32 count);
 // SPDX-SnippetEnd
 
 	mutable	fill_rect_params*	fRectParams;

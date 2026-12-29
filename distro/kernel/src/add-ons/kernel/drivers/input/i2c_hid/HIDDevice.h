@@ -48,7 +48,16 @@ public:
 			void				Removed();
 			bool				IsRemoved() const { return fRemoved; }
 
-			status_t			MaybeScheduleTransfer(HIDReport *report);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// Waits until the device has a report, or until "value" does not
+			// have "expected" in the bits of "mask" any more.
+			status_t			MaybeScheduleTransfer(HIDReport* report,
+									int32* value = NULL, int32 mask = 0,
+									int32 expected = 0);
+			void				WakeListeners();
+			// SPDX-SnippetEnd
 
 			status_t			SendReport(HIDReport *report);
 
@@ -93,6 +102,14 @@ private:
 #endif
 			status_t			_Reset();
 			status_t			_SetPower(uint8 power);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status_t			_Probe();
+			status_t			_CheckDescriptor() const;
+			status_t			_PowerOn();
+			bool				_WaitForResetAck();
+			// SPDX-SnippetEnd
 			status_t			_WriteReport(uint8 type, uint8 id, void *data,
 									size_t reportSize);
 			status_t			_FetchBuffer(uint8* cmd, size_t cmdLength,
@@ -123,6 +140,11 @@ private:
 			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 			// SPDX-License-Identifier: MIT
 			int32				fLoggedInputs;
+			// SPDX-SnippetEnd
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			int32				fLoggedDrops;
 			// SPDX-SnippetEnd
 
 			HIDParser			fParser;

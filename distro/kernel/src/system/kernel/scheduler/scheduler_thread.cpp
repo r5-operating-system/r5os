@@ -232,8 +232,16 @@ ThreadData::UnassignCore(bool running)
 	ASSERT(fCore != NULL);
 	ASSERT(!fEnqueued);
 
-	if (running || fThread->state == B_THREAD_READY)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	if (fReady && (running || fThread->state == B_THREAD_READY)) {
+		// A ready thread is charged to its next core when enqueued there.
+		if (gTrackCoreLoad)
+			fCore->RemoveLoad(fNeededLoad, true);
 		fReady = false;
+	}
+	// SPDX-SnippetEnd
 	if (!fReady)
 		fCore = NULL;
 }

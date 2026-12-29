@@ -1,0 +1,3 @@
+SPDX-FileCopyrightText: 2006-2010 Axel Dörfler
+SPDX-License-Identifier: MIT
+Copied from Haiku src/preferences/filetypes/FileTypesWindow.cpp (the classes TypeIconView and ExtensionListView, and the attribute edits of the window), for the File types page of Settings; the MIT notice stays in the file. The R5 changes are SPDX snippets, MIT.

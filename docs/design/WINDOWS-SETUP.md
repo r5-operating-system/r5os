@@ -1,6 +1,6 @@
 # R5 Setup for Windows: design
 
-Design only, 14 Dec 2026, issue [#5495](https://github.com/r5-operating-system/r5os/issues/5495). Nothing here is built. No code before the owner approves this document and the mockup of section 9.
+Design only, 14 Dec 2026, issue [#5495](https://github.com/r5-operating-system/r5os/issues/5495). The owner approved this document's choices (section 0) and the mockup of section 9 that day. The program is built in [#5501](https://github.com/r5-operating-system/r5os/pull/5501). Sections 5, 7 and 9 were brought up to date with it on 29 Dec 2026: when an install counts as finished, an uninstall that stops, the program's copies and the Fast Startup texts.
 
 R5 Setup for Windows is a normal Windows program that installs R5 next to Windows on a real partition. It does the preparation people now do by hand before they use the installer on a stick (#5472): turn off Fast Startup, make room, write R5, add the start entry. The stick installer stays; this is a second way in.
 
@@ -118,10 +118,11 @@ Nothing that decides how the PC starts changes before R5 is completely on the di
 | 6. Write R5, write Recovery | Only inside the two partitions | Undo deletes them |
 | 7. Loader to `EFI/R5/R5X64.EFI` | One folder on the EFI partition, written to a temporary name and renamed when complete | Undo deletes the folder |
 | 8. Start entry, `BootNext` | `Boot####`, `BootOrder`, `BootNext` | Last step; the old `BootOrder` is in the journal |
-| 9. Done | Journal and `RunOnce` removed; the uninstall entry added (section 7) | — |
+| 9. Done | The journal says "done" first. Then the uninstall entry is added (section 7), and the journal and `RunOnce` are removed | R5 is installed. The next start of R5 Setup does the rest; there is no undo |
 
 - **A failure the program sees** (a write error, a full disk, a cancel): it undoes at once, from the last step back, and shows what happened and that Windows and its files were not changed. The undo is the uninstall of section 7 limited to what the journal says was made.
-- **A power cut or a crash:** Windows starts as before, because the start entry is only written in step 8. At the next sign-in `RunOnce` starts R5 Setup, which reads the journal and offers "Undo" (default) or "Try again". A half-written R5 partition is never started: no entry points at it.
+- **A power cut or a crash:** Windows starts as before, because the start entry is only written in step 8. At the next sign-in `RunOnce` starts R5 Setup, which reads the journal and offers "Undo" (default) or "Try again", unless the install had finished (next point). A half-written R5 partition is never started: no entry points at it.
+- **A finished install is never undone.** From "done" in the journal on, R5 is installed, also when the power goes before the uninstall entry is there or the journal cannot be deleted. At the next start R5 Setup finishes that work and shows the "installed" screen, without a countdown. It does the same when the journal still says step 8 but the firmware already has R5's entry: that entry is written last, so the loader and both partitions are there too. Without the entry it is an install that stopped, with Undo and Try again. An undo first puts the journal back to step 7, so an undo that stops halfway is not taken for a finished install. To remove a finished R5 there is only the uninstall of section 7.
 - **Back to a working Windows:** at every step before 8 the PC starts Windows as it did. After step 8, R5's menu starts Windows after 10 seconds anyway; if R5's loader cannot run (Secure Boot turned on again later), the firmware skips the entry and goes on to Windows Boot Manager, the next one in `BootOrder`.
 
 ### The image layout R5 Setup reads
@@ -139,19 +140,23 @@ The anyboot image is a hybrid: an MBR with the BFS system partition, an EFI syst
 
 ## 7. Uninstall from Windows (S9)
 
-At the end of the install R5 Setup copies itself to `%ProgramFiles%\R5 Setup\` and adds `HKLM\Software\Microsoft\Windows\CurrentVersion\Uninstall\R5OperatingSystem` (display name "R5 Operating System", publisher "R5 Operating System", the size of the two partitions, icon from the generator). Windows lists it under Settings › Apps › Installed apps.
+At the end of the install R5 Setup copies itself to `%ProgramFiles%\R5 Setup\` under a name that is never used again (`R5Setup-<time in hexadecimal>.exe`) and adds `HKLM\Software\Microsoft\Windows\CurrentVersion\Uninstall\R5OperatingSystem` (display name "R5 Operating System", publisher "R5 Operating System", the size of the two partitions, icon from the generator). Windows lists it under Settings › Apps › Installed apps.
 
 Uninstall:
 
 1. A red confirmation, like the stick's erase alert: "Remove R5 Operating System? Everything stored in R5, such as your documents and settings there, will be deleted. Windows and its files are not changed." with the tick "I understand that everything in R5 will be deleted." Cancel is the default button.
 2. The start entry: its `Boot####` removed and its number taken out of `BootOrder`; `BootNext` cleared when it points at R5; `R5BootMenu` deleted.
 3. `EFI/R5` deleted from the EFI partition. `EFI/Microsoft` and `EFI/BOOT` are not touched.
-4. The two partitions deleted, found by their type GUIDs and names, on Windows' disk only.
-5. `C:` grows back with `MSFT_Partition.Resize()` to its new `SizeMax`, when the freed space follows `C:` directly (the layout R5 Setup made). Otherwise the space stays free, and the last screen says it can be added in Disk Management.
-6. Fast Startup stays off; the last screen says how to turn it on again. The hardware clock stays local time, which is Windows' own setting.
-7. The uninstall entry and `%ProgramFiles%\R5 Setup\` are removed.
+4. The two partitions deleted, found by their type GUIDs and names, on Windows' disk only. Before the first one goes, a journal of the uninstall is written (below).
+5. `C:` grows back with `MSFT_Partition.Resize()` to its new `SizeMax`, which is only asked for after the partitions are gone, when the freed space follows `C:` directly (the layout R5 Setup made). Otherwise the space stays free. The last screen says which it was: Windows has its space back, the space is free and can be used in Disk Management, or R5's partitions were not found and no space changed.
+6. Fast Startup is not changed. The screen before Uninstall says that it stays off if the person turned it off for R5, and how to turn it on again. The hardware clock stays local time, which is Windows' own setting.
+7. The uninstall entry and `%ProgramFiles%\R5 Setup\` are removed. The uninstall runs from the copy in that folder, and Windows can only delete a running program at the next restart.
 
-The same steps, limited to the journal, are the undo of section 5. An R5 that the stick installed next to Windows is found the same way (type GUIDs, `EFI/R5`), so R5 Setup offers to remove it too when it is started on such a PC.
+**An uninstall that stops halfway** (a power cut, a partition Windows does not let go, a `C:` that does not grow) can be done again. Its journal, `%ProgramData%\R5 Setup\remove.journal`, holds the disk, the Windows volume, both partitions with their own GUIDs, and whether the space follows `C:`. Without it, a second try would find no partitions and would not know that Windows still has to get the space. While that journal exists R5 Setup opens on the uninstall screen, and Uninstall goes on where it stopped. It only deletes a partition whose own GUID is in the journal.
+
+**Install again before the restart.** What Windows deletes at the restart is a file name, whoever made that file. With one fixed name it would delete the uninstall program of the new R5. That is why every copy has a name of its own; the new uninstall entry points at the new copy, and only the old one goes.
+
+The same steps, limited to the install's journal, are the undo of section 5. An R5 that the stick installed next to Windows is found the same way (type GUIDs, `EFI/R5`), so R5 Setup offers to remove it too when it is started on such a PC.
 
 ## 8. The program: language, licence, source, build (S7)
 
@@ -254,7 +259,7 @@ The flow (texts are drafts for the mockup, section 0 of `INSTALLER.md` applies o
 - **Installing:** download, check, shrink, write R5, write Recovery, add R5 to the start list: one bar with the step above it and the time left (T15), the pebble still (no animation in the Windows program). Cancel asks first and undoes (section 5).
 - **Restart:** counts down 10 seconds and restarts with `BootNext` set to R5, as Done on the stick; "Restart later" closes the program, and R5's entry is used at the next restart. Without an entry the stick's `bcdedit` lines are shown and nothing restarts by itself.
 
-Mockup: `docs/design/windows-setup-mockup/windows-setup.html` (14 Dec 2026), every screen above plus the BitLocker, decrypting, failed, no-entry, power-cut and remove screens. **Approved by the owner, 14 Dec 2026**, with its draft texts and the R5 tab on Windows (below). From now on the mockup is the specification, as section 0 of `INSTALLER.md` says for the installer: a difference in the code is a stop, and a later change goes into the mockup first.
+Mockup: `docs/design/windows-setup-mockup/windows-setup.html` (14 Dec 2026), every screen above plus the BitLocker, decrypting, failed, no-entry, power-cut and remove screens. **Approved by the owner, 14 Dec 2026**, with its draft texts and the R5 tab on Windows (below). The program differs from it in one text (29 Dec 2026, from the review of #5501): the Welcome screen of the mockup says "Fast Startup is turned off", but Setup only does that when the person presses the button (S11). The program says "If Fast Startup is on, Setup asks you to turn it off." From now on the mockup is the specification, as section 0 of `INSTALLER.md` says for the installer: a difference in the code is a stop, and a later change goes into the mockup first.
 
 ## 10. Risks, as design steps
 

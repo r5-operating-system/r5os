@@ -15,6 +15,8 @@
 #include <stdint.h>
 #include <string.h>
 
+#include "r5_gpu.h"
+
 /* Starting values (decision 15b). The stick measures the real ones. */
 #define R5_SHARE_EXPORTS_PER_FILE 32u
 #define R5_SHARE_LIFE_US 5000000ll
@@ -23,8 +25,10 @@
 #define R5_SHARE_RESERVE 64u
 
 #define R5_SHARE_BYTES 16u
-/* The largest buffer the kernel makes (kMaxBoBytes): app_server refuses a
- * larger image before it makes any Vulkan buffer for it. */
+/* The largest window image app_server imports: it refuses a larger one
+ * before it makes any Vulkan buffer for it. The kernel's largest buffer
+ * (max_bo_bytes below) is at least this; since 16 Dec 2026 it is the
+ * GTT a file may hold, on every vendor (r5_gpu_core.cpp). */
 #define R5_SHARE_MAX_IMAGE_BYTES (64ull * 1024ull * 1024ull)
 
 /* One pending export. backing is an index into the kernel's backing
@@ -181,14 +185,33 @@ r5_share_slot_check(uint32_t live, uint32_t handles, int callerIsAppServer)
 }
 
 
+/* Whether args, the args of a team_info, name app_server. Roster resolves
+ * /system to /boot/system. Only half of the check: see below. */
+static inline int
+r5_share_app_server_path(const char* args)
+{
+	static const char* const kPaths[] = {
+		"/system/servers/app_server",
+		"/boot/system/servers/app_server"
+	};
+	for (uint32_t i = 0; i < sizeof(kPaths) / sizeof(kPaths[0]); i++) {
+		size_t length = strlen(kPaths[i]);
+		if (strncmp(args, kPaths[i], length) == 0
+			&& (args[length] == '\0' || args[length] == ' '))
+			return 1;
+	}
+	return 0;
+}
+
+
 /* Only app_server may import, and take the scanout. The path in the team
  * info is argv[0], which any program chooses with execv, so it is only
  * the second check: the calling team must also run with effective uid 0.
  * (Found in M11 step 3b; R5_GPU_SCANOUT_BO had the same hole since M8.) */
 static inline int
-r5_share_compositor_caller(uint32_t effectiveUid, int pathIsAppServer)
+r5_share_compositor_caller(uint32_t effectiveUid, const char* args)
 {
-	return effectiveUid == 0 && pathIsAppServer;
+	return effectiveUid == 0 && r5_share_app_server_path(args);
 }
 
 
@@ -235,7 +258,8 @@ r5_share_sem_ok(int32_t semTeam, int32_t clientTeam)
 }
 
 
-/* The <n> of "radeon_hd: buffer limit <n> reached, team <id>". */
+/* The <n> of "<driver>: buffer limit <n> reached, team <id>" (the vendor
+ * driver's name, radeon_hd on AMD). */
 static inline uint32_t
 r5_share_limit_of(int reason)
 {
@@ -280,5 +304,128 @@ r5_share_size_ok(uint32_t width, uint32_t height, uint32_t pitch,
 		return 0;
 	return (uint64_t)pitch * (uint64_t)height <= bytes;
 }
+
+
+/* Intel boot i7 (14 Dec 2026): the buffer limits per vendor. The counts
+ * above are AMD's: RADV keeps few kernel buffers, because it places most
+ * of its small objects inside larger ones. ANV makes one kernel buffer
+ * for most objects, as on Linux, where i915 has no buffer count per file
+ * (handles are an idr) and no size cap below the memory region. The
+ * vendor driver gives its own limits (r5_gpu_backend_ops.buffer_limits);
+ * a driver that gives none keeps AMD's. The app_server reserve stays.
+ * max_bo_bytes is the largest buffer the kernel makes; the share cap for
+ * app_server's imports stays R5_SHARE_MAX_IMAGE_BYTES. */
+typedef struct {
+	uint32_t	max_bo;			/* slots in the system */
+	uint32_t	max_file_bo;	/* handles of one open file */
+	uint32_t	reserve;		/* the last slots, only for app_server */
+	uint32_t	_pad;
+	uint64_t	max_bo_bytes;	/* the largest buffer */
+} r5_share_limits;
+
+/* The largest table any vendor may ask for: kernel memory for each slot
+ * is about 400 bytes, so this bounds it at about 6.5 MB. */
+#define R5_SHARE_MAX_BO_LIMIT 16384u
+
+
+static inline void
+r5_share_limits_default(r5_share_limits* limits)
+{
+	limits->max_bo = R5_SHARE_MAX_BO;
+	limits->max_file_bo = R5_SHARE_MAX_FILE_BO;
+	limits->reserve = R5_SHARE_RESERVE;
+	limits->_pad = 0;
+	limits->max_bo_bytes = R5_SHARE_MAX_IMAGE_BYTES;
+}
+
+
+/* 1 when a vendor's limits can be used: the reserve below the slots, a
+ * file below the slots minus the reserve, and a buffer of at least one
+ * page and at least the share cap (so every image app_server imports can
+ * be made). Otherwise the kernel keeps the defaults. */
+static inline int
+r5_share_limits_ok(const r5_share_limits* limits)
+{
+	if (limits->max_bo == 0 || limits->max_bo > R5_SHARE_MAX_BO_LIMIT)
+		return 0;
+	if (limits->reserve == 0 || limits->reserve >= limits->max_bo)
+		return 0;
+	if (limits->max_file_bo == 0
+		|| limits->max_file_bo > limits->max_bo - limits->reserve)
+		return 0;
+	if (limits->max_bo_bytes < R5_SHARE_MAX_IMAGE_BYTES)
+		return 0;
+	return 1;
+}
+
+
+/* r5_share_slot_check with a vendor's limits. */
+static inline int
+r5_share_slot_check_in(const r5_share_limits* limits, uint32_t live,
+	uint32_t handles, int callerIsAppServer)
+{
+	if (handles >= limits->max_file_bo)
+		return R5_SHARE_FILE;
+	if (live >= limits->max_bo)
+		return R5_SHARE_SYSTEM;
+	if (!callerIsAppServer && live >= limits->max_bo - limits->reserve)
+		return R5_SHARE_RESERVE_LEFT;
+	return R5_SHARE_OK;
+}
+
+
+/* r5_share_limit_of with a vendor's limits. */
+static inline uint32_t
+r5_share_limit_of_in(const r5_share_limits* limits, int reason)
+{
+	if (reason == R5_SHARE_FILE)
+		return limits->max_file_bo;
+	if (reason == R5_SHARE_RESERVE_LEFT)
+		return limits->max_bo - limits->reserve;
+	return limits->max_bo;
+}
+
+
+#ifdef __cplusplus
+
+/* What a present mark says now. */
+enum r5_mark_state {
+	R5_MARK_GONE,		/* it cannot be read: the image went */
+	R5_MARK_NONE,		/* nothing was ever marked on it */
+	R5_MARK_WAITING,	/* a job on the image still runs */
+	R5_MARK_PASSED		/* every job on it is done */
+};
+
+
+/* Whether the image behind a present mark is done. With jobs on more than one
+ * ring BO_PRESENT_MARK gives the highest number that is not done yet, and an
+ * earlier one may still run when that one is. So it is read again after each
+ * wait, until it gives a number that was waited for: then none is left.
+ * read(uint64_t*) is 0 when it gave a number; wait(uint64_t) is true when
+ * that job is done. *_sequence is the last number read. */
+template<typename Read, typename Wait>
+static inline r5_mark_state
+r5_mark_wait(Read read, Wait wait, uint64_t* _sequence)
+{
+	uint64_t done[R5_GPU_RING_MAX];
+	*_sequence = 0;
+	for (uint32_t count = 0; count <= R5_GPU_RING_MAX; count++) {
+		if (read(_sequence) != 0)
+			return R5_MARK_GONE;
+		if (*_sequence == 0)
+			return R5_MARK_NONE;
+		for (uint32_t i = 0; i < count; i++) {
+			if (done[i] == *_sequence)
+				return R5_MARK_PASSED;
+		}
+		if (count == R5_GPU_RING_MAX || !wait(*_sequence))
+			break;
+		done[count] = *_sequence;
+	}
+	return R5_MARK_WAITING;
+}
+
+
+#endif
 
 #endif

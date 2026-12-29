@@ -171,6 +171,16 @@ InstallerApp::ReadyToRun()
 void
 InstallerApp::Quit()
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Nothing starts any more when the computer restarts or shuts down (#5915).
+	if (InstallWindow::ShuttingDown()) {
+		BApplication::Quit();
+		return;
+	}
+// SPDX-SnippetEnd
+
 	BApplication::Quit();
 
 // SPDX-SnippetBegin

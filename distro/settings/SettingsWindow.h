@@ -16,7 +16,9 @@
 class BBitmap;
 class BButton;
 class BCardLayout;
+class BGroupLayout;
 class BMessageRunner;
+class BStringView;
 class BTextControl;
 class BView;
 class HomeView;
@@ -35,6 +37,7 @@ public:
 
 	virtual	void				MessageReceived(BMessage* message);
 	virtual	bool				QuitRequested();
+	virtual	void				ScreenChanged(BRect frame, color_space space);
 
 			SettingsContext*	Context() const { return fContext; }
 			void				ModulesLoaded();
@@ -57,10 +60,16 @@ private:
 			void				_UpdateActions();
 			void				_ReloadLock(bool pageChanged);
 			void				_ApplyPageLock();
-			void				_RestoreLockedControls();
+			void				_RestoreLockedControls(BView* view);
+			bool				_WaitsForLock() const;
 			void				_DisableLocked(BView* view);
+			void				_UpdateLockHint();
 			BView*				_PageContent() const;
 			BView*				_ModuleView(SettingsModule* module);
+			BView*				_MakePage(SettingsModule* module);
+			void				_RemakePage(SettingsModule* module);
+			bool				_IsPageInUse(BView* scroller,
+									BView* page) const;
 			BView*				_CategoryView(const char* categoryId,
 									const char* name);
 			bool				_Matches(SettingsModule* module,
@@ -69,6 +78,8 @@ private:
 			const char*			_CategorySummary(const char* categoryId) const;
 			void				_SelectSidebar(const char* moduleId);
 			void				_ReloadIcons();
+			void				_ApplySizes();
+			void				_FitOnScreen();
 
 			SettingsManager*	fManager;
 			SettingsStorage*	fStorage;
@@ -89,12 +100,23 @@ private:
 			status_t			fLastApplyError;
 			BButton*			fLock;
 			BMessageRunner*		fLockRunner;
-			BList				fLockedControls;
-			BList				fLockedArrangements;
+			BStringView*		fLockHint;
 			bool				fLockAdmin;
 			bool				fLockOpen;
 			float				fLockButtonHeight;
+			// _ApplySizes() gives these their room.
+			BGroupLayout*		fRootLayout;
+			BGroupLayout*		fColumnsLayout;
+			BGroupLayout*		fListLayout;
+			BGroupLayout*		fPageLayout;
+			BGroupLayout*		fButtonsLayout;
+			// The size the window has where there is room for it, and the
+			// one _FitOnScreen() gave it.
+			BSize				fWantedSize;
+			BSize				fFittedSize;
 			rgb_color			fTileFill;
+			rgb_color			fQuietText;
+			rgb_color			fDisabledText;
 };
 
 

@@ -213,16 +213,20 @@ discovery_gc(radeon_info* info, uint32* se, uint32* sh, uint32* cu,
 
 
 static bool
-atom_size(const uint8* rom, uint32* size)
+atom_size(const uint8* rom, uint32 mappedSize, uint32* size)
 {
 	uint16 magic = 0;
-	uint16 units = 0;
-	if (!read_u16(rom, 2, 0, &magic) || magic != 0xaa55u)
+	if (mappedSize < 4u || !read_u16(rom, mappedSize, 0, &magic)
+		|| magic != 0xaa55u)
 		return false;
-	if (!read_u16(rom, 4, 2, &units) || units == 0)
+	/* PCI Option ROM header byte 2 is image length in 512-byte units. */
+	uint8 units = rom[2];
+	if (units == 0)
 		return false;
 	uint32 bytes = (uint32)units * 512u;
-	if (bytes < 0x60 || bytes > 512u * 1024u)
+	if (bytes > mappedSize)
+		bytes = mappedSize;
+	if (bytes < 0x60u || bytes > 512u * 1024u)
 		return false;
 	*size = bytes;
 	return true;
@@ -265,8 +269,10 @@ static void
 apply_atom(radeon_info* info, r5_gpu_amd_info* amd)
 {
 	uint32 size = 0;
+	uint32 mappedSize = info != NULL && info->shared_info != NULL
+		? info->shared_info->rom_size : 0;
 	if (info == NULL || info->atom_buffer == NULL
-		|| !atom_size(info->atom_buffer, &size)) {
+		|| !atom_size(info->atom_buffer, mappedSize, &size)) {
 		say("radeon_hd: passport atom missing\n");
 		return;
 	}

@@ -201,7 +201,7 @@ acpi_lid_support(device_node *parent)
 	const char *hid;
 
 	// make sure parent is really the ACPI bus manager
-	if (sDeviceManager->get_attr_string(parent, B_DEVICE_BUS, &bus, false))
+	if (sDeviceManager->get_attr_string(parent, B_DEVICE_BUS, &bus, false) != B_OK)
 		return -1;
 
 	if (strcmp(bus, "acpi"))
@@ -257,15 +257,16 @@ acpi_lid_init_driver(device_node *node, void **_driverCookie)
 		(void **)&device->acpi_cookie);
 	sDeviceManager->put_node(parent);
 
+	device->select_pool = NULL;
+
 	status = device->acpi->install_notify_handler(device->acpi_cookie, ACPI_DEVICE_NOTIFY,
 		acpi_lid_notify_handler, device);
 	if (status != B_OK) {
 		ERROR("can't install notify handler\n");
 	}
 
-	device->last_status = 0;
+	acpi_lid_read_status(device);
 	device->updated = false;
-	device->select_pool = NULL;
 
 	*_driverCookie = device;
 	return B_OK;

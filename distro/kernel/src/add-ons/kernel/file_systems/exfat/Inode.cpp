@@ -53,7 +53,8 @@ Inode::Inode(Volume* volume, cluster_t cluster, uint32 offset)
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 		// SPDX-License-Identifier: MIT
-		uint64 bytes = fVolume->ChainBytes(Cluster());
+		uint64 bytes;
+		fInitStatus = fVolume->ChainBytes(Cluster(), bytes);
 		fFileInfoEntry.file_info.size1 = B_HOST_TO_LENDIAN_INT64(bytes);
 		fFileInfoEntry.file_info.size2 = fFileInfoEntry.file_info.size1;
 		fCommittedValid = bytes;
@@ -108,7 +109,8 @@ Inode::Inode(Volume* volume, ino_t ino)
 		fFileEntry.file.SetAttribs(EXFAT_ENTRY_ATTRIB_SUBDIR);
 		fFileInfoEntry.file_info.SetStartCluster(Cluster());
 		fFileInfoEntry.file_info.SetFlag(0);
-		uint64 bytes = fVolume->ChainBytes(Cluster());
+		uint64 bytes;
+		fInitStatus = fVolume->ChainBytes(Cluster(), bytes);
 		fFileInfoEntry.file_info.size1 = B_HOST_TO_LENDIAN_INT64(bytes);
 		fFileInfoEntry.file_info.size2 = fFileInfoEntry.file_info.size1;
 		fCommittedValid = bytes;
@@ -189,6 +191,14 @@ Inode::UpdateNodeFromDisk()
 			strerror(status));
 		return status;
 	}
+	if ((int64)found.data_length < 0) {
+		// off_t cannot have this length. It is damaged.
+		return B_BAD_DATA;
+	}
+	// What seems to be in a damaged folder can be the entry of a file in another
+	// folder, which has an inode of its own.
+	fDamaged = !exfat_length_ok(fVolume->Disk(), &found)
+		|| (!dir.root && !exfat_length_ok(fVolume->Disk(), &dir));
 	memcpy(&fFileEntry, found.primary, 32);
 	fFileInfoEntry.file_info.SetStartCluster(found.first_cluster);
 	fFileInfoEntry.file_info.SetFlag(found.flags);
@@ -293,20 +303,62 @@ Inode::RememberChain(uint64 index, cluster_t cluster)
 	int64 packed = ((int64)(uint32)index << 32) | (uint32)cluster;
 	atomic_set64(&fChainHint, packed);
 }
+
+
+/*!	Checks once that the FAT chain of this node does not come back to one of
+	its own clusters before the end of its data. A chain that loops would
+	otherwise be read and written round and round, to its full length, with
+	no error. Chains that this driver extends later take free clusters from
+	the bitmap, so the answer is kept for the life of the node. The caller
+	holds Lock(), for reading or writing, so the chain does not change under
+	the walk.
+*/
+status_t
+Inode::CheckChain()
+{
+	int32 state = atomic_get(&fChainState);
+	if (state != 0)
+		return state > 0 ? B_OK : B_BAD_DATA;
+	if (IsContiguous() || Size() <= 0)
+		return B_OK;
+	bool loops = false;
+	status_t status = exfat_chain_loops(fVolume->Store(), fVolume->Disk(),
+		StartCluster(), (uint64)Size(), StreamFlags(), &loops);
+	if (status != B_OK)
+		return status;
+	if (loops) {
+		static int32 sLoopReport = 0;
+		if (atomic_add(&sLoopReport, 1) == 0) {
+			dprintf("exfat: ino %" B_PRIdINO " has a FAT chain that loops\n",
+				ID());
+		}
+		// Not in the middle of what another thread changes on the disk. It
+		// can wait for this one, so without the lock nothing more is written.
+		MutexTryLocker allocation(fVolume->AllocLock());
+		if (allocation.IsLocked())
+			fVolume->StopWriting();
+		else
+			fVolume->MarkReadOnly();
+	}
+	atomic_set(&fChainState, loops ? -1 : 1);
+	return loops ? B_BAD_DATA : B_OK;
+}
 // SPDX-SnippetEnd
 
 
-cluster_t
-Inode::NextCluster(cluster_t cluster) const
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+status_t
+Inode::NextCluster(cluster_t cluster, cluster_t& _next) const
 {
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-	// SPDX-License-Identifier: MIT
 	if (!IsContiguous())
-		return GetVolume()->NextCluster(cluster);
-	// SPDX-SnippetEnd
-	return cluster + 1;
+		return GetVolume()->NextCluster(cluster, _next);
+	_next = cluster + 1;
+	return B_OK;
 }
+// SPDX-SnippetEnd
 
 
 mode_t
@@ -315,10 +367,16 @@ Inode::Mode() const
 	mode_t mode = S_IRUSR | S_IRGRP | S_IROTH;
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	// The read-only attribute counts for files only. Windows sets it on a
+	// folder it has customised (desktop.ini), and that folder stays writable.
+	uint16 attributes = fFileEntry.file.Attribs();
 	if (!fVolume->IsReadOnly()
-		&& (fFileEntry.file.Attribs() & EXFAT_ENTRY_ATTRIB_READ_ONLY) == 0)
+		&& ((attributes & EXFAT_ENTRY_ATTRIB_SUBDIR) != 0
+			|| (attributes & EXFAT_ENTRY_ATTRIB_READ_ONLY) == 0)) {
 		mode |= S_IWUSR | S_IWGRP | S_IWOTH;
+	}
 	// SPDX-SnippetEnd
 	if (fFileEntry.file.Attribs() & EXFAT_ENTRY_ATTRIB_SUBDIR)
 		mode |= S_IFDIR | S_IXUSR | S_IXGRP | S_IXOTH;
@@ -334,6 +392,12 @@ Inode::CheckPermissions(int accessMode) const
 	// you never have write access to a read-only volume
 	if ((accessMode & W_OK) != 0 && fVolume->IsReadOnly())
 		return B_READ_ONLY_DEVICE;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if ((accessMode & W_OK) != 0 && IsDamaged())
+		return B_BAD_DATA;
+	// SPDX-SnippetEnd
 
 	return check_access_permissions(accessMode, Mode(), (gid_t)GroupID(),
 		(uid_t)UserID());
@@ -402,8 +466,11 @@ Inode::_Init()
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 	// SPDX-License-Identifier: MIT
+	fDamaged = false;
 	fDeleted = false;
 	fDataDirty = false;
+	fTimeKept = false;
+	fChanges = 0;
 	mutex_init(&fWriterLock, "exfat writer");
 	atomic_set(&fWriter, -1);
 	fWriteDepth = 0;
@@ -418,6 +485,7 @@ Inode::_Init()
 	mutex_init(&fLookupCacheLock, "exfat lookup cache");
 	fLookupCache = NULL;
 	fLookupCacheNext = 0;
+	atomic_set(&fChainState, 0);
 	// SPDX-SnippetEnd
 }
 
