@@ -30,6 +30,7 @@ void i915_show(void);
 struct r5_core_card* shell_card_start(void);
 void shell_card_lose(void);
 void shell_card_rest(void);
+void shell_card_job_limit(int milliseconds);
 int shell_card_end(void);
 
 /* where the screen is in the card's table: 8 MB, not at the start */
@@ -142,6 +143,14 @@ shell_card_rest(void)
 	r5_i915_rest(sCard);
 	CHECK(intel_card_idle());
 	sLoses = true;
+}
+
+
+/* for the next starts; 0: the usual one */
+void
+shell_card_job_limit(int milliseconds)
+{
+	sHost.job_limit = milliseconds;
 }
 
 
