@@ -9,11 +9,21 @@
 #include <new>
 #include <stdio.h>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+// SPDX-License-Identifier: MIT
+#include <Application.h>
+// SPDX-SnippetEnd
 #include <Autolock.h>
 #include <Entry.h>
 #include <File.h>
 #include <FindDirectory.h>
 #include <Message.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+// SPDX-License-Identifier: MIT
+#include <MessageRunner.h>
+// SPDX-SnippetEnd
 #include <Path.h>
 
 #include "BrowserApp.h"
@@ -152,19 +162,33 @@ BrowsingHistory
 BrowsingHistory::sDefaultInstance;
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+// SPDX-License-Identifier: MIT
 BrowsingHistory::BrowsingHistory()
 	:
 	BLocker("browsing history"),
 	fHistoryItems(64),
+	fItemsByURL(),
 	fMaxHistoryItemAge(7),
-	fSettingsLoaded(false)
+	fSettingsLoaded(false),
+	fSaveScheduled(false)
 {
 }
+// SPDX-SnippetEnd
 
 
 BrowsingHistory::~BrowsingHistory()
 {
-	_SaveSettings();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+	// SPDX-License-Identifier: MIT
+	// Only write out unsaved changes. A process that never loaded the history
+	// (such as a second launch that just forwards its arguments to the
+	// running instance) would otherwise overwrite it with an empty list.
+	if (fSaveScheduled)
+		_SaveSettings();
+	// SPDX-SnippetEnd
 	_Clear();
 }
 
@@ -236,7 +260,20 @@ int32
 BrowsingHistory::MaxHistoryItemAge() const
 {
 	return fMaxHistoryItemAge;
-}	
+}
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+// SPDX-License-Identifier: MIT
+void
+BrowsingHistory::SaveIfNeeded()
+{
+	BAutolock _(this);
+	if (fSaveScheduled)
+		_SaveSettings();
+}
+// SPDX-SnippetEnd
 
 
 // #pragma mark - private
@@ -252,25 +289,35 @@ BrowsingHistory::_Clear()
 		delete item;
 	}
 	fHistoryItems.MakeEmpty();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+	// SPDX-License-Identifier: MIT
+	fItemsByURL.Clear();
+	// SPDX-SnippetEnd
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+// SPDX-License-Identifier: MIT
 bool
 BrowsingHistory::_AddItem(const BrowsingHistoryItem& item, bool internal)
 {
+	HashString key(item.URL().String());
+	BrowsingHistoryItem* existingItem = fItemsByURL.Get(key);
+	if (existingItem != NULL) {
+		if (!internal) {
+			existingItem->Invoked();
+			_ScheduleSave();
+		}
+		return true;
+	}
+
 	int32 count = CountItems();
 	int32 insertionIndex = count;
 	for (int32 i = 0; i < count; i++) {
-		BrowsingHistoryItem* existingItem
-			= reinterpret_cast<BrowsingHistoryItem*>(
+		existingItem = reinterpret_cast<BrowsingHistoryItem*>(
 			fHistoryItems.ItemAtFast(i));
-		if (item.URL() == existingItem->URL()) {
-			if (!internal) {
-				existingItem->Invoked();
-				_SaveSettings();
-			}
-			return true;
-		}
 		if (item < *existingItem)
 			insertionIndex = i;
 	}
@@ -279,14 +326,20 @@ BrowsingHistory::_AddItem(const BrowsingHistoryItem& item, bool internal)
 		delete newItem;
 		return false;
 	}
+	if (fItemsByURL.Put(key, newItem) != B_OK) {
+		fHistoryItems.RemoveItem(newItem);
+		delete newItem;
+		return false;
+	}
 
 	if (!internal) {
 		newItem->Invoked();
-		_SaveSettings();
+		_ScheduleSave();
 	}
 
 	return true;
 }
+// SPDX-SnippetEnd
 
 
 void
@@ -321,40 +374,97 @@ BrowsingHistory::_LoadSettings()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+// SPDX-License-Identifier: MIT
+void
+BrowsingHistory::_ScheduleSave()
+{
+	// Coalesce the saves caused by browsing: write at most once per
+	// kSaveDelay, from the application thread, instead of rewriting the whole
+	// file from a window thread on every page load.
+	static const bigtime_t kSaveDelay = 5000000;
+
+	if (fSaveScheduled)
+		return;
+
+	BMessage message(MSG_SAVE_BROWSING_HISTORY);
+	if (be_app != NULL && BMessageRunner::StartSending(be_app_messenger,
+			&message, kSaveDelay, 1) == B_OK) {
+		fSaveScheduled = true;
+		return;
+	}
+
+	_SaveSettings();
+}
+
+
 void
 BrowsingHistory::_SaveSettings()
 {
-	BFile settingsFile;
-	if (_OpenSettingsFile(settingsFile,
-			B_CREATE_FILE | B_ERASE_FILE | B_WRITE_ONLY)) {
-		BMessage settingsArchive;
-		settingsArchive.AddInt32("max history item age", fMaxHistoryItemAge);
-		BMessage historyItemArchive;
-		int32 count = CountItems();
-		for (int32 i = 0; i < count; i++) {
-			BrowsingHistoryItem item = HistoryItemAt(i);
-			if (item.Archive(&historyItemArchive) != B_OK)
-				break;
-			if (settingsArchive.AddMessage("history item",
-					&historyItemArchive) != B_OK) {
-				break;
-			}
-			historyItemArchive.MakeEmpty();
-		}
-		settingsArchive.Flatten(&settingsFile);
+	fSaveScheduled = false;
+
+	BPath path;
+	if (!_SettingsPath(path))
+		return;
+
+	BMessage settingsArchive;
+	if (settingsArchive.AddInt32("max history item age", fMaxHistoryItemAge)
+			!= B_OK) {
+		return;
 	}
+	BMessage historyItemArchive;
+	int32 count = CountItems();
+	for (int32 i = 0; i < count; i++) {
+		BrowsingHistoryItem item = HistoryItemAt(i);
+		if (item.Archive(&historyItemArchive) != B_OK
+			|| settingsArchive.AddMessage("history item",
+				&historyItemArchive) != B_OK) {
+			return;
+		}
+		historyItemArchive.MakeEmpty();
+	}
+
+	// Write to a temporary file and rename it over the old one, so that a
+	// crash or power loss during the write can't leave a truncated history.
+	BString tempPath(path.Path());
+	tempPath << ".tmp";
+	BFile tempFile(tempPath.String(),
+		B_CREATE_FILE | B_ERASE_FILE | B_WRITE_ONLY);
+	BEntry tempEntry(tempPath.String());
+	if (tempFile.InitCheck() != B_OK
+		|| settingsArchive.Flatten(&tempFile) != B_OK
+		|| tempFile.Sync() != B_OK) {
+		tempEntry.Remove();
+		return;
+	}
+	tempFile.Unset();
+
+	if (tempEntry.Rename(path.Leaf(), true) != B_OK)
+		tempEntry.Remove();
 }
+
+
+bool
+BrowsingHistory::_SettingsPath(BPath& path) const
+{
+	return find_directory(B_USER_SETTINGS_DIRECTORY, &path) == B_OK
+		&& path.Append(kApplicationName) == B_OK
+		&& path.Append("BrowsingHistory") == B_OK;
+}
+// SPDX-SnippetEnd
 
 
 bool
 BrowsingHistory::_OpenSettingsFile(BFile& file, uint32 mode)
 {
 	BPath path;
-	if (find_directory(B_USER_SETTINGS_DIRECTORY, &path) != B_OK
-		|| path.Append(kApplicationName) != B_OK
-		|| path.Append("BrowsingHistory") != B_OK) {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+	// SPDX-License-Identifier: MIT
+	if (!_SettingsPath(path))
 		return false;
-	}
+	// SPDX-SnippetEnd
 	return file.SetTo(path.Path(), mode) == B_OK;
 }
 

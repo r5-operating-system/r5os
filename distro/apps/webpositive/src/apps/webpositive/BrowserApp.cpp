@@ -314,6 +314,13 @@ BrowserApp::MessageReceived(BMessage* message)
 		// Accessing the default instance will load the history from disk.
 		BrowsingHistory::DefaultInstance();
 		break;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+	// SPDX-License-Identifier: MIT
+	case MSG_SAVE_BROWSING_HISTORY:
+		BrowsingHistory::DefaultInstance()->SaveIfNeeded();
+		break;
+	// SPDX-SnippetEnd
 	case B_SILENT_RELAUNCH:
 		_CreateNewPage("");
 		break;
