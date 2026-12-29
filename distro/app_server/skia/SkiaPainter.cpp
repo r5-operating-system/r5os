@@ -2575,7 +2575,7 @@ int
 SkiaPainter::_AlphaKind() const
 {
 	// PixelFormat::SetDrawingMode(): overlay and composite per alpha
-	// source; the other functions are AGG's comp ops (pixel alpha)
+	// source; the other functions are comp_op.h's (pixel alpha)
 	switch (fAlphaFncMode) {
 		case B_ALPHA_OVERLAY:
 			return fAlphaSrcMode == B_CONSTANT_ALPHA ? 0 : 2;
@@ -3605,6 +3605,27 @@ SkiaPainter::FillRect(const BRect& r, const BGradient* gradient)
 			return _Clipped(BRect(a, b));
 		}
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// #6416: see Painter::FillRect(). An opaque image keeps alpha 255.
+	if (gradient == NULL && fDrawingMode == B_OP_COPY
+		&& !fTarget->IsOpaque()) {
+		bool high = same_pattern(fPattern, kR5SolidHigh);
+		bool low = same_pattern(fPattern, kR5SolidLow);
+		const rgb_color nothing = { 0, 0, 0, 0 };
+		if ((high || low) && (high ? fHighColor : fLowColor) == nothing) {
+			alpha_function function = fAlphaFncMode;
+			fDrawingMode = B_OP_ALPHA;
+			fAlphaFncMode = B_ALPHA_COMPOSITE_CLEAR;
+			BRect touched = FillRect(r, NULL);
+			fDrawingMode = B_OP_COPY;
+			fAlphaFncMode = function;
+			return touched;
+		}
+	}
+	// SPDX-SnippetEnd
 
 	b.x += 1.0;
 	b.y += 1.0;

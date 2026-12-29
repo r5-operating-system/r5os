@@ -40,6 +40,12 @@ local sources =
 	URLInputGroup.cpp
 ;
 
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+sources += SettingsFile.cpp ;
+# SPDX-SnippetEnd
+
 # We build WebPositive only for one architecture -- the first architecture for
 # which it is possible.
 local architectureObject ;
