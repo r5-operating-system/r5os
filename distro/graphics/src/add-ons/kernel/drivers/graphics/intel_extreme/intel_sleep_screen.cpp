@@ -924,9 +924,10 @@ intel_screens_known(intel_info& info, const char** _why)
 			*_why = what_is_unknown(info, screen);
 		}
 	}
+	const bool known = *_why == NULL && any;
 	if (*_why == NULL && !any)
 		*_why = "no screen is on";
-	return *_why == NULL;
+	return known;
 }
 
 
