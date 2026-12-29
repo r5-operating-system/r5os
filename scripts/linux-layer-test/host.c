@@ -892,7 +892,7 @@ lx_haiku_free(void* memory)
 
 #define PAGE		4096ul
 #define FIRST_FRAME	0x140000ul
-#define FRAMES		16384ul
+#define FRAMES		49152ul
 
 static const unsigned char kFree = 0xdd;
 static int sRam;
