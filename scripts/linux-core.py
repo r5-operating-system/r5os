@@ -74,26 +74,53 @@ SHARED = re.compile(r"drivers/dma-buf/dma-resv\.c$|drivers/gpu/drm/ttm/|"
 # With the screen the display half comes along, and all shared files count.
 SCREEN_CONFIG = {"DRM_KMS_HELPER", "DRM_DISPLAY_HELPER", "DRM_DISPLAY_DP_HELPER",
 	"DRM_DISPLAY_DSC_HELPER", "DRM_DISPLAY_HDCP_HELPER", "DRM_DISPLAY_HDMI_HELPER",
-	"DRM_PANEL", "DRM_MIPI_DSI"}
+	"DRM_PANEL", "DRM_MIPI_DSI", "HDMI"}
 CUT_SCREEN = re.compile(r"i915/gvt/|/intel_gvt|/i915_(vgpu|sysfs|hwmon|ioc32|"
 	r"debugfs\w*|trace_points)\.c$|/intel_(uncore|display)_trace\.c$")
+
+# The same for amdgpu with its Display Core. The screen code of before that, a
+# screen that is not real, and what is left out without the screen stay out. So
+# do dmub_abm_cacp.c, which has no licence text, and dc_fpu.c, which counts per
+# processor. R5 answers for both.
+CUT_AMD_SCREEN = re.compile(r"amd/(amdkfd|acp)/|/dce_v\w+\.c$|"
+	r"/atombios_(crtc|dp|encoders)\.c$|"
+	r"/amdgpu_(acpi|atpx_handler|connectors|pm|encoders|i2c|afmt|pll|vkms|isp|"
+	r"trace_points|amdkfd_\w+|ioc32|pmu)\.c$|/dmub_abm_cacp\.c$|"
+	r"/amdgpu_dm/dc_fpu\.c$|/amdgpu_dm_(wb|debugfs)\.c$")
+AMD_SCREEN_CONFIG = {"DRM_AMD_DC", "DRM_AMD_DC_FP"}
 
 INCLUDE_DIRS = ("include", "include/uapi", "arch/x86/include",
 	"arch/x86/include/uapi")
 
+# the folders of the -I in display/Makefile and the Makefiles below it
+AMD_SCREEN_DIRS = (
+	"dc/inc", "dc/inc/hw", "dc/clk_mgr", "dc/hwss", "dc/resource", "dc/dsc", "dc/optc",
+	"dc/dpp", "dc/hubbub", "dc/dccg", "dc/hubp", "dc/dio", "dc/dwb", "dc/hpo",
+	"dc/mmhubbub", "dc/mpc", "dc/opp", "dc/pg", "dc/soc_and_ip_translator",
+	"modules/freesync", "modules/color", "modules/info_packet", "modules/power",
+	"dmub/inc", "modules/hdcp", "dc/dml2_0", "dc/dml2_0/dml21/src/dml2_core",
+	"dc/dml2_0/dml21/src/dml2_mcg", "dc/dml2_0/dml21/src/dml2_dpmm",
+	"dc/dml2_0/dml21/src/dml2_pmo", "dc/dml2_0/dml21/src/dml2_standalone_libraries",
+	"dc/dml2_0/dml21/src/inc", "dc/dml2_0/dml21/inc", "dc/dml2_0/dml21",
+	"dc/dml2_0/dml21/inc/bounding_boxes", "dc/dml2_0/dml21/src/dml2_utm_soc_bb",
+	"dc/dml2_0/dml21/src/dml2_cga")
+
 
 class Driver:
-	def __init__(self, makefile, module, configs, cut, includes):
+	def __init__(self, makefile, module, configs, cut, includes, cut_screen,
+			screen_configs=frozenset()):
 		self.makefile = makefile
 		self.module = module
 		self.configs = configs
 		self.cut = cut
 		self.includes = includes
+		self.cut_screen = cut_screen
+		self.screen_configs = screen_configs
 
 
 DRIVERS = {
 	"i915": Driver("drivers/gpu/drm/i915/Makefile", "i915", {"DRM_I915"}, CUT_CORE,
-		("drivers/gpu/drm/i915",)),
+		("drivers/gpu/drm/i915",), CUT_SCREEN),
 	# the folders of the -I in amdgpu's Makefile and in pm/Makefile
 	"amdgpu": Driver(AMD + "amdgpu/Makefile", "amdgpu", {"DRM_AMDGPU", "DRM_SCHED"},
 		CUT_AMD, tuple(AMD + folder for folder in ("include/asic_reg", "include",
@@ -103,7 +130,9 @@ DRIVERS = {
 			"pm/swsmu/inc", "pm/swsmu/inc/pmfw_if", "pm/swsmu/smu11",
 			"pm/swsmu/smu12", "pm/swsmu/smu13", "pm/swsmu/smu14", "pm/swsmu/smu15",
 			"pm/powerplay/inc", "pm/powerplay/smumgr", "pm/powerplay/hwmgr",
-			"pm/legacy-dpm", "ras/core"))),
+			"pm/legacy-dpm", "ras/core")) + tuple(
+			AMD + "display/" + folder for folder in AMD_SCREEN_DIRS), CUT_AMD_SCREEN,
+		AMD_SCREEN_CONFIG),
 }
 
 
@@ -287,17 +316,20 @@ class Linux:
 
 def list_files(root, out, driver, screen):
 	linux = Linux(root)
-	cut, shared = (CUT_SCREEN, re.compile("")) if screen else (driver.cut, SHARED)
+	# drm_pci.c only names the card for an ioctl, and no ioctl comes here
+	cut, shared = (driver.cut_screen, re.compile(r"(?!.*/drm_pci\.c$)")) \
+		if screen else (driver.cut, SHARED)
 	CONFIG.update(driver.configs)
 	if screen:
-		CONFIG.update(SCREEN_CONFIG)
+		CONFIG.update(SCREEN_CONFIG | driver.screen_configs)
 	core = [name for name in linux.objects(driver.makefile, [driver.module])
 		if not cut.search(name)]
 	exported = {}
 	inside_module = {}
 	for makefile in ("drivers/gpu/drm/Makefile", "drivers/gpu/drm/ttm/Makefile",
 			"drivers/gpu/drm/display/Makefile", "drivers/gpu/drm/scheduler/Makefile",
-			"drivers/dma-buf/Makefile", "drivers/gpu/Makefile"):
+			"drivers/dma-buf/Makefile", "drivers/gpu/Makefile",
+			"drivers/video/Makefile"):
 		if not linux.has(makefile):
 			continue
 		for name in linux.objects(makefile):
@@ -337,7 +369,7 @@ def list_files(root, out, driver, screen):
 				inside_module.get((os.path.dirname(name), symbol)))
 			if other is None or other == name or other in files:
 				continue
-			if shared.search(other):
+			if shared.match(other):
 				files[other] = "shared"
 				todo.append(other)
 			else:
@@ -406,12 +438,34 @@ def copy_files(root, path, out, prefix):
 	return 0
 
 
+# From a list of registers of AMD's umr to the header that amdgpu wants of it. A
+# line without a tab is a register, and a line with one a part of it: its name, its
+# first bit and its last.
+def write_registers(path, out):
+	register = None
+	with open(out, "w", encoding="utf-8", newline="\n") as handle:
+		handle.write("/*\n * SPDX-License-Identifier: MIT\n"
+			" * Copyright 2017 Advanced Micro Devices, Inc.\n *\n"
+			" * Written by scripts/linux-core.py registers from umr's %s.\n */\n"
+			% os.path.basename(path))
+		for line in read(path).splitlines():
+			words = line.split()
+			if not line.startswith("\t"):
+				register = re.sub(r"^(reg|mm|ix|smn)", "", words[0])
+				continue
+			first, last = int(words[1]), int(words[2])
+			name = register + "__" + words[0]
+			handle.write("#define %s__SHIFT 0x%x\n#define %s_MASK 0x%08XL\n" % (name,
+				first, name, ((1 << (last - first + 1)) - 1) << first))
+	return 0
+
+
 def inside(path, folders):
 	return any(path == folder or path.startswith(folder + os.sep) for folder in folders)
 
 
 def check_deps(folders, toolchain, haiku):
-	files = set()
+	names_read = set()
 	bad = []
 	for folder in folders:
 		found = 0
@@ -426,9 +480,10 @@ def check_deps(folders, toolchain, haiku):
 					parts = re.split(r":(?=\s|$)", rule, maxsplit=1)
 					if len(parts) == 2:
 						for item in re.findall(r"(?:\\ |\S)+", parts[1]):
-							files.add(os.path.realpath(item.replace("\\ ", " ")))
+							names_read.add(item.replace("\\ ", " "))
 		if not found:
 			bad.append((folder, "no .d files: build with -MMD"))
+	files = {os.path.realpath(name) for name in names_read}
 	toolchain = [os.path.realpath(folder) for folder in toolchain]
 	haiku = [os.path.realpath(folder) for folder in haiku]
 	seen = 0
@@ -514,7 +569,7 @@ def main():
 		if name == "list":
 			command.add_argument("--driver", choices=sorted(DRIVERS), default="i915")
 			command.add_argument("--screen", action="store_true",
-				help="with Linux's own screen code; only for i915")
+				help="with Linux's own screen code")
 	for name in ("headers", "tree"):
 		command = commands.add_parser(name)
 		command.add_argument("linux")
@@ -528,11 +583,12 @@ def main():
 		help="Haiku's headers: a file without a licence text passes")
 	command = commands.add_parser("includes")
 	command.add_argument("driver", choices=sorted(DRIVERS))
+	command = commands.add_parser("registers")
+	command.add_argument("list")
+	command.add_argument("out")
 	commands.add_parser("selftest")
 	args = parser.parse_args()
 	if args.command == "list":
-		if args.screen and args.driver != "i915":
-			parser.error("--screen is only for i915")
 		return list_files(args.linux, args.tsv, DRIVERS[args.driver], args.screen)
 	if args.command == "check":
 		return check_list(args.linux, args.tsv)
@@ -544,6 +600,8 @@ def main():
 	if args.command == "includes":
 		print("\n".join(DRIVERS[args.driver].includes))
 		return 0
+	if args.command == "registers":
+		return write_registers(args.list, args.out)
 	if args.command == "deps":
 		return check_deps(args.folders, args.toolchain, args.haiku)
 	return selftest()

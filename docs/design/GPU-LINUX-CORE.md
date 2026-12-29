@@ -428,7 +428,7 @@ It replaces steps L1 to L4 of `GPU-DRIVER-CHOICE.md`. The numbers are guesses, i
 5. What the AMD block of `r5_gpu.h` and Mesa need per generation, also for cards with memory of their own.
 6. Which real computers can test it.
 
-**L5, a part of it early (29 Dec 2026).** `amdgpu` without its screen code compiles and links on the same layer (`gpu-linux-core/README.md`, "AMD's core"). It has not run.
+**L5 on 29 Dec 2026.** `amdgpu` compiles and links on the same layer, with its screen code (`gpu-linux-core/README.md`, "AMD's core"). It has not run. What a first start asks, and what R5 still has to write for it, is in `gpu-linux-core/AMD-START.md`.
 
 It stops when L2 cannot be built without GPL code, when the screen cannot be kept apart in L4, or when the speed limit cannot be met. R5's own drivers then stay as they are, and L0 stays useful.
 
@@ -448,6 +448,16 @@ It stops when L2 cannot be built without GPL code, when the screen cannot be kep
 | A hang is repaired | Open. `gpu_hang_test` is only in R5's own core | A program that sends a job without an end; after it a normal job has to finish and the desktop has to go on |
 | app_server can start again | Open | Stop app_server from outside, as the last test; the desktop has to come back on the card |
 | No register of the screen is written by the core | Open (section 14) | A list of the writes, compared on a PC |
+
+**One start for the open rows,** in this order, so that a failure costs as little as possible. The image is a normal one with `gpu_maker_core true`.
+
+1. Use the desktop, then run `r5-gpu-isolation` and `r5-gpu-isolation pair`. Both have to say that they passed.
+2. Choose Sleep once. The computer stays on and says why.
+3. Note the speed of GLTeapot without its limit and of one Vulkan program. Do the same in a second start with `gpu_maker_core false`.
+4. Run the program with a job without an end. The desktop has to go on, and a job after it has to finish. **This program does not exist yet.**
+5. Stop app_server from outside. The desktop has to come back on the card. Then shut down normally.
+
+The log must have no "BO_CREATE refused" and no panic. The writes to registers of the screen are compared on a PC and need no start.
 
 ### All cards, old and new
 

@@ -70,7 +70,8 @@ core_tree()
 	mapfile -t CORE_FILES < <({ taken "$1" core; more_shared "$1"; } \
 		| sed "s#^$LINUX_SRC/#$OUT/core/#")
 	[ "$1" != amdgpu ] || CORE_FILES+=(
-		"$OUT/core/drivers/gpu/drm/amd/amdgpu/r5_amdgpu_no_screen.c")
+		"$OUT"/core/drivers/gpu/drm/amd/amdgpu/r5_amdgpu*.c
+		"$OUT"/core/drivers/gpu/drm/r5_drm_*.c)
 	if [ "$1" = i915 ]; then
 		# R5's files have these two in them (#include), with R5's own part
 		mapfile -t CORE_FILES < <(printf '%s\n' "${CORE_FILES[@]}" | grep -v \
@@ -95,7 +96,19 @@ core_tree_amdgpu()
 {
 	local amdgpu="$OUT/core/drivers/gpu/drm/amd/amdgpu"
 	[ ! -e "$amdgpu/amdgpu_vkms.h" ] || { echo "listed: amdgpu_vkms.h" >&2; return 1; }
-	cp "$LAYER"/amdgpu/* "$amdgpu/"
+	cp "$LAYER"/amdgpu/r5_amdgpu* "$LAYER/amdgpu/amdgpu_vkms.h" "$amdgpu/"
+	cp "$LAYER"/screen/* "$OUT/core/drivers/gpu/drm/"
+	local name display="$OUT/core/drivers/gpu/drm/amd/display"
+	# these two of Linux have no licence text
+	for name in modules/inc/mod_power.h dc/dce/dmub_abm_cacp.h; do
+		[ ! -e "$display/$name" ] || { echo "listed: $name" >&2; return 1; }
+		cp "$LAYER/amdgpu/$(basename "$name")" "$display/$name"
+	done
+	# nor has this one; AMD's own tool umr has the same list, under MIT
+	name="$OUT/core/drivers/gpu/drm/amd/include/asic_reg/dcn/dcn_4_1_0_sh_mask.h"
+	[ ! -e "$name" ] || { echo "listed: dcn_4_1_0_sh_mask.h" >&2; return 1; }
+	python3 "$ROOT/scripts/linux-core.py" registers \
+		"$ROOT/distro/third_party/umr/dcn_4_1_0.reg" "$name"
 }
 
 core_tree_i915()
@@ -140,6 +153,15 @@ linux_flags()
 					echo -include r5_i915_config.h -I"$ROOT/distro/graphics/gpu-shell" \
 						-I"$ROOT/distro/graphics/headers/private/r5gpu"
 					i915_includes "${1#"$OUT/core/drivers/gpu/drm/i915/"}";;
+				*/display/dc/dml*)
+					# the calculations of AMD take more of the stack, as in
+					# Linux's build; KERNEL-FLOAT.md has what was measured
+					echo -include r5_amdgpu_config.h -Wno-array-bounds \
+						-Wframe-larger-than=3072;;
+				*/display/dc/dce/dce_aux.c)
+					# an answer that nobody asked for goes to a variable of
+					# the function, and the caller does not look at it
+					echo -include r5_amdgpu_config.h -Wno-dangling-pointer;;
 				*/amdgpu/amdgpu_bios.c)
 					# only here: it reads the BIOS of a card from an ACPI table
 					echo -include r5_amdgpu_config.h -DCONFIG_ACPI;;
@@ -151,7 +173,7 @@ linux_flags()
 			# warnings that Linux's own build leaves off
 			echo -Wno-pointer-sign -Wno-unused-but-set-variable \
 				-Wno-maybe-uninitialized;;
-		*/r5_drm_no_screen.c)
+		*/r5_drm_no_screen.c|*/r5_drm_entry.c)
 			echo -iquote "$LINUX_SRC/drivers/gpu/drm";;
 		*/r5_i915_no_screen.c|*/screen.c)
 			echo -iquote "$I915" -I"$LAYER/i915" -I"$I915" -include \
