@@ -483,9 +483,23 @@ Writan's program icon is a thick writing pad of white sheets on Haiku's floor ax
 
 Sendan's program icon is an open envelope lying on Haiku's floor axes (owner, 20 Dec 2026): the front a V from the two back corners, with a thin line of 1.2 units along the opening, a letter with lines sticking out above the V, the flap open behind it as a triangle, and no stamp. The black Haiku outline goes round each part and one shadow falls on the floor straight to the right. `scripts/generate-sendan-icon.py` writes it into `Sendan.rdef` and `distro/artwork/sendan-icon.hvif` as plain HVIF; `--check` fails when either differs. Do not edit the bytes by hand. The design rounds are in `docs/design/ICON-PERSPECTIVE.md`, section 18. `distro/artwork/sendan-icon.svg` is the earlier tile (`docs/design/MAIL.md`, decision 25), kept for the mail mockups.
 
+## The Postan icons
+
+Postan, the Mastodon client (`docs/design/mastodon-mockup`, pull request r5os#6409), has five icons, chosen by the owner on 29 Dec 2026:
+
+| File in `icons/hvif/` | Used for | Picture |
+| --- | --- | --- |
+| `postan` | The program | Two speech balloons, green behind yellow, the colours of Haiku's chat icon |
+| `postan-login` | Login, type your server | A server with the yellow balloon |
+| `postan-browser` | Continue in your browser | A browser window with Haiku's globe |
+| `postan-code` | Enter the code | A plate with a code, and a key |
+| `postan-not-found` | Login, when no server has that name | A server with a warning sign |
+
+`scripts/generate-postan-icons.py` writes them, with the server of the server icons; `--check` fails when one differs. Do not edit the bytes by hand. They have nothing of Mastodon's own logo or mammoth: its trademark policy does not allow that. The owner did not choose an orange balloon, a white post, a megaphone, a notice board or a stack of posts for the program.
+
 ## The icon set in icons/
 
-The icons R5 drew or changed are also in `icons/` at the top of the repository, for use outside R5 (owner, 21 and 26 Dec 2026): `icons/hvif/<name>.hvif`, the same icon as SVG in `icons/svg/<name>.svg`, `icons/overview.png` with all of them, and `icons/LICENSE` (MIT), which names every icon with a Haiku part. There are 138: programs, settings, disks, the servers and daemons, file types, the apps and games of the repository r5-apps, and the 37 icons in TowerUp. Not in it: everything with the pebble, and the System, Downloads, Videos and Shared folders, whose folder has the Open Tracker license. `scripts/export-icons.py` copies the icons from their sources and writes the SVG; `--check` fails when one differs, `--overview` writes the overview again, `--apps <checkout of r5-apps>` also reads the store apps. After a change to one of these icons, run it; a new icon gets a line in its `ICONS` table, in `icons/README.md` and, with a Haiku part, in `icons/LICENSE`. `appsolutely-installed` and the `towerup-` files in `icons/hvif/` are their own source.
+The icons R5 drew or changed are also in `icons/` at the top of the repository, for use outside R5 (owner, 21 and 26 Dec 2026): `icons/hvif/<name>.hvif`, the same icon as SVG in `icons/svg/<name>.svg`, `icons/overview.png` with all of them, and `icons/LICENSE` (MIT), which names every icon with a Haiku part. There are 143: programs, settings, disks, the servers and daemons, file types, the apps and games of the repository r5-apps, Postan with its sign-in windows, and the 37 icons in TowerUp. Not in it: everything with the pebble, and the System, Downloads, Videos and Shared folders, whose folder has the Open Tracker license. `scripts/export-icons.py` copies the icons from their sources and writes the SVG; `--check` fails when one differs, `--overview` writes the overview again, `--apps <checkout of r5-apps>` also reads the store apps. After a change to one of these icons, run it; a new icon gets a line in its `ICONS` table, in `icons/README.md` and, with a Haiku part, in `icons/LICENSE`. `appsolutely-installed` and the `towerup-` files in `icons/hvif/` are their own source.
 
 ## Standard folder icons
 

@@ -2758,29 +2758,6 @@ gpu_ranges_drop_contained(r5_gpu_space* vm, uint64 va, uint64 bytes)
 }
 
 
-static void
-gpu_prt_drop_contained(r5_gpu_space* vm, uint64 va, uint64 bytes)
-{
-	for (uint32 i = 0; i < kMaxPrt; i++) {
-		if (sPrt[i].live && gpu_same_vm(sPrt[i].vm, vm)
-			&& gpu_span_inside(sPrt[i].va, sPrt[i].bytes, va, bytes))
-			sPrt[i].live = false;
-	}
-}
-
-
-static void
-gpu_prt_release_tree(r5_gpu_space* vm)
-{
-	if (vm == NULL || vm == gpu_hw_shared())
-		return;
-	for (uint32 i = 0; i < kMaxPrt; i++) {
-		if (sPrt[i].live && sPrt[i].vm == vm)
-			sPrt[i].live = false;
-	}
-}
-
-
 static status_t
 gpu_prt_add(r5_gpu_space* vm, uint64 va, uint64 bytes)
 {
@@ -2796,6 +2773,71 @@ gpu_prt_add(r5_gpu_space* vm, uint64 va, uint64 bytes)
 		return B_OK;
 	}
 	return B_NO_MEMORY;
+}
+
+
+/* Takes this range out of the areas without contents. Areas can lie in each
+ * other. What they leave in front of the range all ends where it begins, so the
+ * longest of those covers the others; behind it the same. Without room for the
+ * two nothing changes. */
+static bool
+gpu_prt_cut(r5_gpu_space* vm, uint64 va, uint64 bytes)
+{
+	uint32 room = 0;
+	uint64 front = 0;
+	uint64 back = 0;
+	for (uint32 i = 0; i < kMaxPrt; i++) {
+		const gpu_prt* prt = &sPrt[i];
+		if (!prt->live) {
+			room++;
+			continue;
+		}
+		if (!gpu_same_vm(prt->vm, vm)
+			|| !r5_range_overlap(va, bytes, prt->va, prt->bytes))
+			continue;
+		room++;
+		uint64 before = 0;
+		uint64 after = 0;
+		r5_range_cut(prt->va, prt->bytes, va, bytes, &before, &after);
+		front = max_c(front, before);
+		back = max_c(back, after);
+	}
+	/* An area that this range does not touch may cover one of them. */
+	for (uint32 i = 0; i < kMaxPrt; i++) {
+		const gpu_prt* prt = &sPrt[i];
+		if (!prt->live || !gpu_same_vm(prt->vm, vm)
+			|| r5_range_overlap(va, bytes, prt->va, prt->bytes))
+			continue;
+		if (gpu_span_inside(va - front, front, prt->va, prt->bytes))
+			front = 0;
+		if (gpu_span_inside(va + bytes, back, prt->va, prt->bytes))
+			back = 0;
+	}
+	if ((front != 0 ? 1u : 0u) + (back != 0 ? 1u : 0u) > room)
+		return false;
+
+	for (uint32 i = 0; i < kMaxPrt; i++) {
+		if (sPrt[i].live && gpu_same_vm(sPrt[i].vm, vm)
+			&& r5_range_overlap(va, bytes, sPrt[i].va, sPrt[i].bytes))
+			sPrt[i].live = false;
+	}
+	if (front != 0)
+		gpu_prt_add(vm, va - front, front);
+	if (back != 0)
+		gpu_prt_add(vm, va + bytes, back);
+	return true;
+}
+
+
+static void
+gpu_prt_release_tree(r5_gpu_space* vm)
+{
+	if (vm == NULL || vm == gpu_hw_shared())
+		return;
+	for (uint32 i = 0; i < kMaxPrt; i++) {
+		if (sPrt[i].live && sPrt[i].vm == vm)
+			sPrt[i].live = false;
+	}
 }
 
 
@@ -3085,12 +3127,13 @@ gpu_va_replace(gpu_client* client, void* buffer, size_t length, bool clearOnly)
 	if (!gpu_hw_prepare())
 		return gpu_refuse(op, "vmid", B_NO_INIT, in.handle, 0, 0, in.gpu_va,
 			in.bo_offset, in.map_bytes, in.flags);
+	if (clearOnly && !gpu_prt_cut(gpu_vm(client), in.gpu_va, in.map_bytes))
+		return gpu_refuse(op, "prt", B_NO_MEMORY, in.handle, 0, 0, in.gpu_va,
+			in.bo_offset, in.map_bytes, in.flags);
 	gpu_va_clear(gpu_vm(client), in.gpu_va, in.map_bytes);
 	gpu_ranges_drop_contained(gpu_vm(client), in.gpu_va, in.map_bytes);
-	if (clearOnly) {
-		gpu_prt_drop_contained(gpu_vm(client), in.gpu_va, in.map_bytes);
+	if (clearOnly)
 		return B_OK;
-	}
 	if (in.handle == 0) {
 		status = gpu_va_write_prt(gpu_vm(client), in.gpu_va, in.map_bytes);
 		if (status != B_OK)
@@ -3466,6 +3509,7 @@ gpu_submit(gpu_client* client, void* buffer, size_t length)
 	if (client->contexts <= 0 || client->fenceCtx == 0)
 		return gpu_refuse("CS_SUBMIT", "context", B_BAD_VALUE, in.context, 0,
 			in.ib_count, 0, 0, in.ring, 0);
+	const uint64 fenceCtx = client->fenceCtx;
 
 	/* K14 (docs/design/GPU-SUBMIT-QUEUE.md): a free job slot, one of this
 	 * ring's (r5_ring_job_limit), and room in this file's queue for the
@@ -3530,6 +3574,10 @@ gpu_submit(gpu_client* client, void* buffer, size_t length)
 					0, in.ib_count, 0, signals[i].handle, in.ring,
 					signals[i].flags);
 		}
+		/* The job was given for the context of before the wait. */
+		if (client->contexts <= 0 || client->fenceCtx != fenceCtx)
+			return gpu_refuse("CS_SUBMIT", "context", B_BAD_VALUE, in.context,
+				0, in.ib_count, 0, 0, in.ring, 0);
 	}
 
 	memset(job, 0, sizeof(*job));
@@ -3675,7 +3723,8 @@ gpu_queue_stats(bool force)
 
 /* K14: a job that leaves without running. Its signal points are set, so
  * no waiter hangs on it; with a reason, its file is lost, as after a hang,
- * and Mesa reports the device lost. With the GPU lock. */
+ * and Mesa reports the device lost. Not when the job's context is gone: that
+ * is what makes a lost file work again. With the GPU lock. */
 static void
 gpu_job_end(gpu_job* job, const char* why)
 {
@@ -3691,18 +3740,40 @@ gpu_job_end(gpu_job* job, const char* why)
 		dprintf("r5 gpu: queued job %llu failed: %s\n",
 			(unsigned long long)job->sched, why);
 		sQueueFailed++;
-		if (client != NULL) {
+		if (client != NULL && job->sched > client->oldContext) {
 			client->lost = true;
 			client->fenceDirty = true;
 		}
 	}
+	/* It is done, also for the number on the fence page. */
+	if (client != NULL && job->sched > client->finished)
+		client->finished = job->sched;
 	job->live = false;
+}
+
+
+/* The highest number of each file with nothing older still live, when the jobs
+ * that ended are off the list. */
+static void
+gpu_retired_update()
+{
+	for (gpu_client* scan = sClientList; scan != NULL; scan = scan->next) {
+		if (scan->finished <= scan->retired)
+			continue;
+		uint64 retired = r5_sched_retired(sJobs, kMaxJob, scan,
+			scan->finished);
+		if (retired > scan->retired) {
+			scan->retired = retired;
+			scan->fenceDirty = true;
+		}
+	}
 }
 
 
 static void
 gpu_queue_wake()
 {
+	gpu_retired_update();
 	gpu_wake_fence_waiters(gpu_hw_seen());
 	if (sEopWaiters > 0)
 		sEop.NotifyAll();
@@ -3742,15 +3813,19 @@ gpu_queue_end_all(const char* why)
 }
 
 
-/* K14: the job fails, and so does the rest of its file's queues. */
+/* K14: the job fails, and so does the rest of its file's queues. For a job
+ * whose context is gone: the rest of what that context left there. */
 static void
 gpu_job_fail(gpu_job* job, const char* why)
 {
 	gpu_client* client = job->owner;
+	const uint64 last = client != NULL && job->sched <= client->oldContext
+		? client->oldContext : ~0ull;
 	gpu_job_end(job, why);
 	for (uint32 i = 0; client != NULL && i < kMaxJob; i++) {
 		gpu_job* other = &sJobs[i];
-		if (other->live && !other->written && other->owner == client)
+		if (other->live && !other->written && other->owner == client
+			&& other->sched <= last)
 			gpu_job_end(other, "lost");
 	}
 	gpu_queue_wake();
@@ -4282,7 +4357,7 @@ gpu_log_sync_list_timeout(const uint32* handles, gpu_sync* const* syncs,
 		for (uint32 i = 0; i < kMaxJob; i++) {
 			if (!sJobs[i].live)
 				continue;
-			for (uint32 n = 0; n < sJobs[i].count && n < kMaxList; n++) {
+			for (uint32 n = 0; n < sJobs[i].count; n++) {
 				if (sJobs[i].syncs[n] == sync) {
 					jobIdx = (int)i;
 					jobSeq = sJobs[i].sequence;
@@ -4608,6 +4683,27 @@ gpu_sync_host(gpu_sync* sync)
 }
 
 
+/* sync signals point as well when this live job is done. */
+static status_t
+gpu_sync_follow(gpu_job* job, gpu_sync* sync, uint64 point)
+{
+	int32 place = r5_sync_place(job->syncs, job->count, kMaxSignals, sync,
+		sync->owner == job->owner);
+	if (place < 0)
+		return B_NO_MEMORY;
+	if ((uint32)place == job->count)
+		job->count++;
+	if (job->syncs[place] != sync) {
+		job->syncs[place] = sync;
+		job->points[place] = point;
+	} else if (point > job->points[place])
+		job->points[place] = point;
+	if (point > sync->submitted)
+		sync->submitted = point;
+	return B_OK;
+}
+
+
 static status_t
 gpu_sync_transfer(gpu_client* client, void* buffer, size_t length)
 {
@@ -4654,24 +4750,7 @@ gpu_sync_transfer(gpu_client* client, void* buffer, size_t length)
 	}
 	if (job == NULL)
 		return B_BAD_VALUE;
-	uint64 dstPoint = dstBinary ? job->sched : in.dst_point;
-	for (uint32 n = 0; n < job->count; n++) {
-		if (job->syncs[n] != dst)
-			continue;
-		if (dstPoint > job->points[n])
-			job->points[n] = dstPoint;
-		if (dstPoint > dst->submitted)
-			dst->submitted = dstPoint;
-		return B_OK;
-	}
-	if (job->count >= kMaxList)
-		return B_NO_MEMORY;
-	job->syncs[job->count] = dst;
-	job->points[job->count] = dstPoint;
-	job->count++;
-	if (dstPoint > dst->submitted)
-		dst->submitted = dstPoint;
-	return B_OK;
+	return gpu_sync_follow(job, dst, dstBinary ? job->sched : in.dst_point);
 }
 
 
@@ -4708,19 +4787,26 @@ gpu_sync_fence(gpu_client* client, void* buffer, size_t length)
 		if (gpu_gone(client))
 			return ECANCELED;
 		// Binary: the last job that lists it, as gpu_job_blocks waits
-		// for. Timeline: the first job that reaches the point.
+		// for. Timeline: the first job that reaches the point. One that is
+		// done and not retired yet counts as "signalled now" (0).
 		uint64 sequence = 0;
 		uint64 lowest = 0;
+		bool reached = false;
+		const uint64 target = binary ? sync->submitted : in.point;
 		for (uint32 i = 0; i < kMaxJob; i++) {
 			gpu_job* job = &sJobs[i];
 			/* K14: sync files carry scheduler numbers; a queued job
 			 * counts. */
-			if (!job->live || gpu_job_passed(job, seen))
+			if (!job->live)
 				continue;
+			const bool passed = gpu_job_passed(job, seen);
 			for (uint32 n = 0; n < job->count; n++) {
 				if (job->syncs[n] != sync)
 					continue;
-				if (binary) {
+				if (passed) {
+					if (job->points[n] >= target)
+						reached = true;
+				} else if (binary) {
 					if (job->sched > sequence)
 						sequence = job->sched;
 				} else if (job->points[n] >= in.point
@@ -4732,7 +4818,9 @@ gpu_sync_fence(gpu_client* client, void* buffer, size_t length)
 				}
 			}
 		}
-		if (sequence == 0)
+		if (reached && !binary)
+			sequence = 0;
+		if (sequence == 0 && !reached)
 			return B_BAD_VALUE;
 		in.sequence = sequence;
 		return gpu_copy_out(buffer, length, &in, sizeof(in));
@@ -4759,24 +4847,7 @@ gpu_sync_fence(gpu_client* client, void* buffer, size_t length)
 			gpu_sync_set(sync, in.point);
 		return B_OK;
 	}
-	uint64 point = binary ? job->sched : in.point;
-	for (uint32 n = 0; n < job->count; n++) {
-		if (job->syncs[n] != sync)
-			continue;
-		if (point > job->points[n])
-			job->points[n] = point;
-		if (point > sync->submitted)
-			sync->submitted = point;
-		return B_OK;
-	}
-	if (job->count >= kMaxList)
-		return B_NO_MEMORY;
-	job->syncs[job->count] = sync;
-	job->points[job->count] = point;
-	job->count++;
-	if (point > sync->submitted)
-		sync->submitted = point;
-	return B_OK;
+	return gpu_sync_follow(job, sync, binary ? job->sched : in.point);
 }
 
 
@@ -5031,7 +5102,7 @@ gpu_ih_counts(void* buffer, size_t length)
 
 
 /* The path is the one load_image stored in the team info. It is not a
- * value from the ioctl. Roster resolves /system to /boot/system.
+ * value from the ioctl.
  * M11 step 3b: that path is argv[0], which any program
  * sets with execv; so the calling team must also have effective uid 0
  * (r5_share_compositor_caller, host-tested). R5_GPU_SCANOUT_BO had the
@@ -5042,18 +5113,7 @@ gpu_caller_is_app_server()
 	team_info info;
 	if (_get_team_info(B_CURRENT_TEAM, &info, sizeof(info)) != B_OK)
 		return false;
-	static const char* kPaths[] = {
-		"/system/servers/app_server",
-		"/boot/system/servers/app_server"
-	};
-	int path = 0;
-	for (uint32 i = 0; i < sizeof(kPaths) / sizeof(kPaths[0]); i++) {
-		size_t length = strlen(kPaths[i]);
-		if (strncmp(info.args, kPaths[i], length) == 0
-			&& (info.args[length] == '\0' || info.args[length] == ' '))
-			path = 1;
-	}
-	return r5_share_compositor_caller((uint32)geteuid(), path) != 0;
+	return r5_share_compositor_caller((uint32)geteuid(), info.args) != 0;
 }
 
 
@@ -5648,6 +5708,8 @@ gpu_control(void* cookie, uint32 op, void* buffer, size_t length)
 				if (sGuilty == client)
 					sGuilty = NULL;
 			}
+			if (client->contexts == 0)
+				client->oldContext = client->lastSequence;
 			status = B_OK;
 		}
 	} else if (op == R5_GPU_CS_SUBMIT && sDebugOn > 0) {
@@ -5842,6 +5904,9 @@ struct gpu_fence_team {
 };
 
 static gpu_fence_team sFenceTeams[kFenceTeams];
+/* One count for all teams: a program can lose its entry and get another, and an
+ * old file must not pass for a new one then (r5_drm_file_key()). */
+static uint32 sFenceGeneration;
 /* With the GPU lock: the one writer. */
 static r5_gpu_fence_slot sFenceScratch[kMaxSync];
 
@@ -5882,10 +5947,11 @@ gpu_fence_write_end(r5_gpu_fence_page* page)
 
 
 static uint32
-gpu_fence_next_generation(uint32 generation)
+gpu_fence_next_generation()
 {
-	generation++;
-	return generation == 0 ? 1 : generation;
+	if (++sFenceGeneration == 0)
+		sFenceGeneration = 1;
+	return sFenceGeneration;
 }
 
 
@@ -5910,7 +5976,7 @@ gpu_fence_publish(gpu_client* client)
 		const gpu_job* job = &sJobs[i];
 		if (!job->live)
 			continue;
-		for (uint32 n = 0; n < job->count && n < kMaxList; n++) {
+		for (uint32 n = 0; n < job->count; n++) {
 			const gpu_sync* sync = job->syncs[n];
 			if (sync == NULL || sync->owner != client)
 				continue;
@@ -5972,33 +6038,65 @@ gpu_fence_flush()
 }
 
 
-/* A team with no open file left gives its entry and its kernel area back,
- * so the table does not fill up with teams that live long. Every block
- * says CLOSED by then. A team that still lives keeps its own mapping: it
- * holds the pages on the cache, so a reader with an old pointer reads
- * CLOSED, never a fault, and the mapping goes when the team ends. A later
- * file of that team gets a new entry and a new mapping. */
+/* A team that still lives keeps its own mapping, which holds the pages on the
+ * cache: a reader with an old pointer reads CLOSED, never a fault. */
+static void
+gpu_fence_drop(gpu_fence_team* team)
+{
+	delete_area(team->kernelArea);
+	memset(team, 0, sizeof(*team));
+}
+
+
+/* A team without an open file keeps its entry and its pages while it lives.
+ * Its next file gets a block in them, not one more mapping in the program. */
 static void
 gpu_fence_reap()
 {
 	for (uint32 i = 0; i < kFenceTeams; i++) {
 		gpu_fence_team* team = &sFenceTeams[i];
-		if (!team->live || team->used != 0)
-			continue;
-		delete_area(team->kernelArea);
-		memset(team, 0, sizeof(*team));
+		if (team->live && team->used == 0 && !team_is_valid(team->team))
+			gpu_fence_drop(team);
 	}
 }
 
 
-/* exec() takes every area of the team, also this one. A new mapping
- * shows the same blocks: they are on the kernel area's cache. */
+/* An entry that no team has. When the table is full, the entry of a team
+ * without an open file goes; a later file of that team gets a new mapping. */
+static gpu_fence_team*
+gpu_fence_new_entry()
+{
+	gpu_fence_team* unused = NULL;
+	for (uint32 i = 0; i < kFenceTeams; i++) {
+		gpu_fence_team* team = &sFenceTeams[i];
+		if (!team->live)
+			return team;
+		if (team->used == 0 && unused == NULL)
+			unused = team;
+	}
+	if (unused != NULL)
+		gpu_fence_drop(unused);
+	return unused;
+}
+
+
+/* Not after exec(), which takes every area of the team. */
+static bool
+gpu_fence_user_has_area(const gpu_fence_team* team)
+{
+	area_info info;
+	return team->userArea >= 0
+		&& get_area_info(team->userArea, &info) == B_OK
+		&& info.team == team->team;
+}
+
+
+/* A new mapping after exec() shows the same blocks: they are on the kernel
+ * area's cache. */
 static status_t
 gpu_fence_map_user(gpu_fence_team* team)
 {
-	area_info info;
-	if (team->userArea >= 0 && get_area_info(team->userArea, &info) == B_OK
-		&& info.team == team->team)
+	if (gpu_fence_user_has_area(team))
 		return B_OK;
 	void* user = NULL;
 	area_id area = vm_clone_area(team->team, "r5 gpu fence page", &user,
@@ -6015,16 +6113,19 @@ static status_t
 gpu_fence_attach(gpu_client* client, team_id teamID)
 {
 	gpu_fence_team* team = NULL;
+	gpu_fence_reap();
 	for (uint32 i = 0; i < kFenceTeams && team == NULL; i++) {
 		if (sFenceTeams[i].live && sFenceTeams[i].team == teamID)
 			team = &sFenceTeams[i];
 	}
+	/* After exec() a child of the old program can still read its pages. The new
+	 * program gets others, unless a file from before is still open. */
+	if (team != NULL && team->used == 0 && !gpu_fence_user_has_area(team)) {
+		gpu_fence_drop(team);
+		team = NULL;
+	}
 	if (team == NULL) {
-		gpu_fence_reap();
-		for (uint32 i = 0; i < kFenceTeams && team == NULL; i++) {
-			if (!sFenceTeams[i].live)
-				team = &sFenceTeams[i];
-		}
+		team = gpu_fence_new_entry();
 		if (team == NULL)
 			return B_NO_MEMORY;
 		void* kernel = NULL;
@@ -6043,10 +6144,8 @@ gpu_fence_attach(gpu_client* client, team_id teamID)
 	}
 	status_t status = gpu_fence_map_user(team);
 	if (status != B_OK) {
-		if (team->used == 0) {
-			delete_area(team->kernelArea);
-			memset(team, 0, sizeof(*team));
-		}
+		if (team->used == 0)
+			gpu_fence_drop(team);
 		return status;
 	}
 	uint32 block = kFenceBlocks;
@@ -6062,7 +6161,7 @@ gpu_fence_attach(gpu_client* client, team_id teamID)
 	page->version = R5_GPU_FENCE_VERSION;
 	/* GONE until gpu_fence_publish writes the slots, at this call's end. */
 	page->flags = R5_GPU_FENCE_GONE;
-	page->generation = gpu_fence_next_generation(page->generation);
+	page->generation = gpu_fence_next_generation();
 	page->slot_count = R5_GPU_FENCE_SLOTS;
 	page->retired = 0;
 	memset(page->_reserved, 0, sizeof(page->_reserved));
@@ -6121,7 +6220,7 @@ gpu_fence_release(gpu_client* client)
 	r5_gpu_fence_page* page = gpu_fence_block(team, client->fenceBlock);
 	gpu_fence_write_begin(page);
 	page->flags = R5_GPU_FENCE_GONE | R5_GPU_FENCE_CLOSED;
-	page->generation = gpu_fence_next_generation(page->generation);
+	page->generation = gpu_fence_next_generation();
 	page->retired = 0;
 	memset(page->slot, 0, sizeof(page->slot));
 	gpu_fence_write_end(page);
@@ -6137,10 +6236,8 @@ gpu_fence_free_all()
 	for (gpu_client* scan = sClientList; scan != NULL; scan = scan->next)
 		gpu_fence_release(scan);
 	for (uint32 i = 0; i < kFenceTeams; i++) {
-		if (!sFenceTeams[i].live)
-			continue;
-		delete_area(sFenceTeams[i].kernelArea);
-		memset(&sFenceTeams[i], 0, sizeof(sFenceTeams[i]));
+		if (sFenceTeams[i].live)
+			gpu_fence_drop(&sFenceTeams[i]);
 	}
 }
 
@@ -6244,15 +6341,8 @@ r5_gpu_eop()
 		job->live = false;
 	}
 	/* After the loop, when every job that retires now is off the list. */
-	for (gpu_client* scan = finished ? sClientList : NULL; scan != NULL;
-			scan = scan->next) {
-		if (scan->finished <= scan->retired)
-			continue;
-		uint64 retired = r5_sched_retired(sJobs, kMaxJob, scan,
-			scan->finished);
-		if (retired > scan->retired)
-			scan->retired = retired;
-	}
+	if (finished)
+		gpu_retired_update();
 	gpu_wake_fence_waiters(seen.ring[0]);
 	if (sEopWaiters > 0)
 		sEop.NotifyAll();

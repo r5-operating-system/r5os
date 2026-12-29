@@ -220,6 +220,8 @@ BPositionIO::ReadAtExactly(off_t position, void* buffer, size_t size,
 
 	while (bytesRemaining > 0) {
 		ssize_t bytesRead = ReadAt(position, out, bytesRemaining);
+		if (bytesRead == B_INTERRUPTED)
+			continue;
 		if (bytesRead < 0) {
 			error = bytesRead;
 			break;
@@ -252,6 +254,8 @@ BPositionIO::WriteAtExactly(off_t position, const void* buffer, size_t size,
 
 	while (bytesRemaining > 0) {
 		ssize_t bytesWritten = WriteAt(position, in, bytesRemaining);
+		if (bytesWritten == B_INTERRUPTED)
+			continue;
 		if (bytesWritten < 0) {
 			error = bytesWritten;
 			break;
@@ -386,7 +390,7 @@ BMemoryIO::WriteAt(off_t pos, const void* buffer, size_t size)
 		memcpy(fBuffer + pos, buffer, sizeWritten);
 	}
 
-	if (pos + sizeWritten > (off_t)fLength)
+	if (sizeWritten > 0 && (pos + sizeWritten) > (off_t)fLength)
 		fLength = pos + sizeWritten;
 
 	return sizeWritten;
@@ -480,7 +484,7 @@ BMallocIO::~BMallocIO()
 ssize_t
 BMallocIO::ReadAt(off_t pos, void* buffer, size_t size)
 {
-	if (buffer == NULL)
+	if (buffer == NULL || pos < 0)
 		return B_BAD_VALUE;
 
 	ssize_t sizeRead = 0;
@@ -496,7 +500,7 @@ BMallocIO::ReadAt(off_t pos, void* buffer, size_t size)
 ssize_t
 BMallocIO::WriteAt(off_t pos, const void* buffer, size_t size)
 {
-	if (buffer == NULL)
+	if (buffer == NULL || pos < 0)
 		return B_BAD_VALUE;
 
 	size_t newSize = max_c(pos + (off_t)size, (off_t)fLength);

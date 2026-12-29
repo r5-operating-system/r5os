@@ -387,12 +387,20 @@ errors()
 	/* Only app_server: effective uid 0 and the path. A program that sets
 	 * argv[0] to app_server's path as an ordinary user is refused; so is
 	 * root under another path. */
-	failed |= check(r5_share_compositor_caller(0, 1), "app_server allowed");
-	failed |= check(!r5_share_compositor_caller(1000, 1),
+	const char* server = "/system/servers/app_server";
+	failed |= check(r5_share_compositor_caller(0, server)
+		&& r5_share_compositor_caller(0, "/boot/system/servers/app_server")
+		&& r5_share_compositor_caller(0, "/system/servers/app_server -x"),
+		"app_server allowed");
+	failed |= check(!r5_share_compositor_caller(1000, server),
 		"argv[0] app_server as a user refused");
-	failed |= check(!r5_share_compositor_caller(0, 0),
+	failed |= check(!r5_share_compositor_caller(0, "/bin/app_server")
+		&& !r5_share_compositor_caller(0, "/system/servers/app_server2")
+		&& !r5_share_compositor_caller(0, "/system/servers/app_serve")
+		&& !r5_share_compositor_caller(0, " /system/servers/app_server")
+		&& !r5_share_compositor_caller(0, ""),
 		"root under another path refused");
-	failed |= check(!r5_share_compositor_caller(1000, 0), "user refused");
+	failed |= check(!r5_share_compositor_caller(1000, "/bin/sh"), "user refused");
 
 	/* The "free again" semaphore of another team is refused. */
 	failed |= check(r5_share_sem_ok(kClient, kClient), "own semaphore");

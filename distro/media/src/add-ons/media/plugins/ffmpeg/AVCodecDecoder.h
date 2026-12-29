@@ -29,21 +29,22 @@ extern "C" {
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+#include <deque>
+// SPDX-SnippetEnd
+
 #include "DecoderPlugin.h"
 #include "ReaderPlugin.h"
 
 #include "CodecTable.h"
 #include "gfx_util.h"
-
-
-#if 1
-#define USE_SWS_FOR_COLOR_SPACE_CONVERSION 1
-#else
-#define USE_SWS_FOR_COLOR_SPACE_CONVERSION 0
-// NOTE: David's color space conversion is much faster than the FFmpeg
-// version. Perhaps the SWS code can be used for unsupported conversions?
-// Otherwise the alternative code could simply be removed from this file.
-#endif
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+#include "HardwareVideo.h"
+// SPDX-SnippetEnd
 
 
 class AVCodecDecoder : public Decoder {
@@ -77,8 +78,22 @@ private:
 // SPDX-License-Identifier: MIT
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			void		_RepeatOutputFormat(media_format* inOutFormat);
+			bool		_HoldsFramesBack() const;
 			bool		_ReceiveHeldFrame(AVFrame* frame);
 			status_t	_FlushOneAudioFrameFromDecoderBuffer();
+
+			// the graphics card, and the way back to the processor
+			status_t	_NewCodecContext();
+			status_t	_OpenVideoCodec(const AVCodec* codec);
+			void		_TryHardware();
+			status_t	_HardwareFailed(int error);
+			status_t	_SwitchToProcessor(int error);
+			int			_ReceivePicture();
+			int			_CopyFromHardware();
+			status_t	_SendNextVideoPacket();
+			AVPacket*	_HoldPacket();
+			void		_ForgetHeldPackets(size_t count);
+			bool		_IsNewPicture(int64 number);
 // SPDX-SnippetEnd
 
 			status_t	_DecodeAudio(void* outBuffer, int64* outFrameCount,
@@ -104,16 +119,17 @@ private:
 			status_t	_CopyChunkToChunkBufferAndAddPadding(const void* chunk,
 							size_t chunkSize);
 			status_t	_HandleNewVideoFrameAndUpdateSystemState();
-			status_t	_FlushOneVideoFrameFromDecoderBuffer();
 			void		_UpdateMediaHeaderForVideoFrame();
 			status_t	_DeinterlaceAndColorConvertVideoFrame();
 
 			// video deinterlace filter graph
 			status_t	_InitFilterGraph(enum AVPixelFormat pixfmt,
 							int32 width, int32 height);
-			status_t	_ProcessFilterGraph(AVFrame *dst,
-							const AVFrame *src, enum AVPixelFormat pixfmt,
-							int32 width, int32 height);
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			status_t	_ProcessFilterGraph(const AVFrame* picture);
+// SPDX-SnippetEnd
 
 			media_header		fHeader;
 									// Contains the properties of the current
@@ -125,6 +141,11 @@ private:
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			media_format		fOutputFormat;
 									// what the program was told
+			int32				fOutputWidth;
+			int32				fOutputHeight;
+			double				fOutputAspect;
+									// of the first picture; the others are
+									// made to fit
 			bigtime_t			fNextPictureTime;
 									// for a picture without a time of its own
 			bigtime_t			fLastPictureTime;
@@ -145,16 +166,7 @@ private:
 
 			bool 				fCodecInitDone;
 
-			gfx_convert_func	fFormatConversionFunc;
-#if USE_SWS_FOR_COLOR_SPACE_CONVERSION
 			SwsContext*			fSwsContext;
-// SPDX-SnippetBegin
-// SPDX-License-Identifier: MIT
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			AVColorSpace		fSwsMatrix;
-			AVColorRange		fSwsRange;
-// SPDX-SnippetEnd
-#endif
 
 			char*				fExtraData;
 			int					fExtraDataSize;
@@ -188,6 +200,40 @@ private:
 			int32				fLastWidth;
 			int32				fLastHeight;
 			enum AVPixelFormat	fLastPixfmt;
+
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// A chunk that the graphics card got, for the processor when the
+			// card fails. "number" also comes back with the picture.
+			struct held_packet {
+				AVPacket*	packet;
+				int64		number;
+				bool		key;
+				bool		shown;
+			};
+
+			hardware_video_settings	fHardwareSettings;
+			AVBufferRef*		fHardwareDevice;
+			AVFrame*			fHardwarePicture;
+			bool				fHardware;
+									// fCodecContext is on the graphics card
+			bool				fHardwareRefused;
+									// it cannot do this kind of video
+			int32				fHardwarePictures;
+			int32				fHardwareErrors;
+									// since the start or the last seek
+			int32				fHardwarePicturesSinceSeek;
+
+			std::deque<held_packet>	fHeldPackets;
+			size_t				fHeldSize;
+			size_t				fNextHeldPacket;
+									// the next one to send; all of them were
+									// sent when it is the size of the list
+			bool				fHoldPackets;
+			bool				fWaitForKeyFrame;
+			int64				fLastPacketNumber;
+// SPDX-SnippetEnd
 };
 
 #endif // AVCODEC_DECODER_H

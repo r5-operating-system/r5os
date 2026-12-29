@@ -122,6 +122,16 @@ public:
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
+			void				SetLiveCount(int32* count)
+									{ fLiveCount = count; }
+									// Lowered by the kernel after the object is
+									// gone. An add-on with a cache class of its
+									// own waits for it before it is unloaded.
+			// SPDX-SnippetEnd
+
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			uint32				WaitForPageEvents(vm_page* page, uint32 events,
 									bool relock);
 									// returns all events that came
@@ -282,6 +292,11 @@ private:
 			PageEventWaiter*	fPageEventWaiters;
 			void*				fUserData;
 			VMCacheRef*			fCacheRef;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			int32*				fLiveCount;
+			// SPDX-SnippetEnd
 			RemovedPagesQueue	fRemovedBusyPages;
 
 			page_num_t			fWiredPagesCount;
@@ -457,6 +472,18 @@ struct VMCache *vm_cache_acquire_locked_page_cache(struct vm_page *page,
 #ifdef __cplusplus
 }
 #endif
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Pages that VMCache::Adopt() moved while they were written.
+struct VMMovedPage;
+
+VMCache* vm_cache_lock_moved_page(vm_page* page, VMCache* lockedCache,
+	VMMovedPage*& _entries);
+void vm_cache_release_moved_page(VMMovedPage* entries);
+// SPDX-SnippetEnd
 
 
 #endif	/* _KERNEL_VM_VM_CACHE_H */

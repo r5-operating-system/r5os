@@ -134,6 +134,16 @@ also names the icons with a part of a Haiku icon in them.
 | `towerup` | TowerUp |
 | `untangle` | Untangle |
 
+### Postan and its sign-in windows
+
+| File | Icon of |
+| --- | --- |
+| `postan` | Postan, the Mastodon client |
+| `postan-login` | Login: type the name of your server |
+| `postan-browser` | The server's page is open in the browser |
+| `postan-code` | Enter the code |
+| `postan-not-found` | No server was found at that name |
+
 ### In TowerUp
 
 | File | Icon of |
@@ -186,6 +196,8 @@ Do not edit these files. Each icon is made by a script in `scripts/`
 
 - The apps and games in Appsolutely live in the repository r5-apps. Give a
   checkout of it with `--apps` to read them again.
+- `scripts/generate-postan-icons.py` writes the `postan` files straight into
+  `hvif/`.
 - `appsolutely-installed` and the `towerup-` files are their own source.
 
 The SVG is a translation: shapes are taken at the detail of 64 pixels, and

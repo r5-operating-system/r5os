@@ -14,6 +14,7 @@
 #include "r5_gpu_backend.h"
 #include "r5_gpu_book.h"
 #include "r5_pasid.h"
+#include "r5_sched.h"
 #include "r5_share.h"
 
 #include <condition_variable.h>
@@ -37,6 +38,7 @@ static const uint32 kMaxSync = 128;
 static const uint32 kMaxRange = 8;
 static const uint32 kMaxJob = 64;
 static const uint32 kMaxList = 8;
+static const uint32 kMaxSignals = kMaxList + R5_JOB_FOLLOWERS;
 static const uint32 kMaxPrt = 32;
 /* Kernel audit K10: every open file costs kernel memory and page-table
  * pages in VRAM. A program of an account other than root opens at most
@@ -158,8 +160,9 @@ struct gpu_job {
 	uint64			sequence;
 	bigtime_t		submitted;
 	uint32			count;
-	gpu_sync*		syncs[kMaxList];
-	uint64			points[kMaxList];
+	/* NULL where the object is gone. */
+	gpu_sync*		syncs[kMaxSignals];
+	uint64			points[kMaxSignals];
 	gpu_client*		owner;
 	/* K14 (docs/design/GPU-SUBMIT-QUEUE.md): the scheduler number that
 	 * CS_SUBMIT returned. Every number a program sees is one of these. */
@@ -228,6 +231,9 @@ struct gpu_client {
 	int32			contexts;
 	/* K14: the scheduler number of this file's last submit. */
 	uint64			lastSequence;
+	/* The last job when this file's last context went. A job up to this one
+	 * says nothing about the context that the file has now. */
+	uint64			oldContext;
 	/* The same per ring: the last job on one ring says nothing about the
 	 * jobs on another. */
 	uint64			lastOnRing[R5_GPU_RING_MAX];

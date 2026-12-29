@@ -2,9 +2,12 @@
  * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
  * SPDX-License-Identifier: MIT
  *
- * What r5_gpu_core.cpp takes from the kernel, for scripts/test-r5-rings.cpp:
+ * What r5_gpu_core.cpp takes from the kernel, for the host tests of the GPU:
  * one thread, no real lock, a clock the test sets, and user memory that is
  * the test's own. A wait lets the test go on through gHostWait.
+ *
+ * HOST_KERNEL_AREAS gives areas, teams and users as well (host_areas.h), and
+ * HOST_KERNEL_THREADS real threads, locks and time (host_threads.h).
  */
 
 #ifndef R5_GPU_HOST_KERNEL_H
@@ -83,6 +86,10 @@ enum {
 #define B_REAL_TIME_DISPLAY_PRIORITY 100
 #define B_CURRENT_TEAM 0
 #define B_ANY_ADDRESS 0
+#define B_KILL_CAN_INTERRUPT 0x20
+#define B_COUNT_OF(a) (sizeof(a) / sizeof(a[0]))
+#define min_c(a, b) ((a) > (b) ? (b) : (a))
+#define max_c(a, b) ((a) > (b) ? (a) : (b))
 #define B_ANY_KERNEL_ADDRESS 4
 #define B_FULL_LOCK 2
 #define B_READ_AREA 1
@@ -91,6 +98,12 @@ enum {
 #define B_KERNEL_WRITE_AREA 32
 #define B_WRITE_COMBINING_MEMORY 0x20000000
 
+extern "C" void dprintf(const char* format, ...);
+
+#ifdef HOST_KERNEL_THREADS
+#include "host_threads.h"
+#else
+
 extern bigtime_t gHostNow;
 /* Called for every wait, instead of sleeping: the test moves the clock, and
  * may let the GPU do something. */
@@ -98,8 +111,6 @@ extern void (*gHostWait)(bigtime_t timeout);
 
 static inline bigtime_t system_time() { return gHostNow; }
 static inline void snooze(bigtime_t time) { gHostNow += time; }
-
-extern "C" void dprintf(const char* format, ...);
 
 
 static inline int32
@@ -212,6 +223,8 @@ struct ConditionVariable {
 	void NotifyAll() {}
 };
 
+#endif	/* !HOST_KERNEL_THREADS */
+
 
 struct team_info {
 	char	args[64];
@@ -252,6 +265,10 @@ struct device_hooks {
 	void*				writev;
 };
 
+#ifdef HOST_KERNEL_AREAS
+#include "host_areas.h"
+#else
+
 static inline bool is_user_address_range(const void* at, size_t) { return at != NULL; }
 
 
@@ -267,14 +284,6 @@ static inline status_t
 _get_team_info(team_id, team_info* info, size_t)
 {
 	memset(info, 0, sizeof(*info));
-	return B_OK;
-}
-
-
-static inline status_t
-get_system_info(system_info* info)
-{
-	info->max_pages = 1u << 20;
 	return B_OK;
 }
 
@@ -296,6 +305,16 @@ get_memory_map_etc(team_id, const void*, size_t, physical_entry*, uint32*)
 	return B_ERROR;
 }
 
+#endif	/* !HOST_KERNEL_AREAS */
+
+
+static inline status_t
+get_system_info(system_info* info)
+{
+	info->max_pages = 1u << 20;
+	return B_OK;
+}
+
 
 static inline bool
 get_driver_boolean_parameter(void*, const char*, bool unknown, bool)
@@ -310,6 +329,8 @@ get_driver_parameter(void*, const char*, const char* unknown, const char*)
 	return unknown;
 }
 
+
+#ifndef HOST_KERNEL_THREADS
 
 /* No retire thread: the test runs its pass itself. */
 static inline sem_id create_sem(int32, const char*) { return B_ERROR; }
@@ -330,5 +351,7 @@ spawn_kernel_thread(status_t (*)(void*), const char*, int32, void*)
 static inline status_t resume_thread(thread_id) { return B_OK; }
 static inline status_t set_thread_priority(thread_id, int32) { return B_OK; }
 static inline status_t wait_for_thread(thread_id, status_t*) { return B_OK; }
+
+#endif	/* !HOST_KERNEL_THREADS */
 
 #endif

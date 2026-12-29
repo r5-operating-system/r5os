@@ -84,6 +84,15 @@ private:
 			uint32				fFrameContacts;
 			uint32				fFrameExpected;
 			uint32				fFrameButtons;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			int32				fLoggedFingers;
+				// how many times a change in the number of fingers was logged
+			uint32				fLastTold;
+			uint32				fLastTouching;
+				// what the last report said, and what was used of it
+			// SPDX-SnippetEnd
 };
 
 

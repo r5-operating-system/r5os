@@ -820,6 +820,8 @@ is_frozen(Thread* thread)
 	InterruptsSpinLocker locker(thread->scheduler_lock);
 	switch (thread->state) {
 		case B_THREAD_SUSPENDED:
+		case THREAD_STATE_BIRTH:
+			// (made, but never started)
 		case THREAD_STATE_FREE_ON_RESCHED:
 			return true;
 		case B_THREAD_WAITING:

@@ -465,12 +465,42 @@ test_rings()
 }
 
 
+/* The places for the sync objects of a job. */
+static int
+test_places()
+{
+	int objects[9] = {};
+	int* list[8] = {};
+	CHECK(r5_sync_place(list, 0, 8, &objects[0], true) == 0, "place first");
+	for (uint32_t i = 0; i < 8; i++)
+		list[i] = &objects[i];
+	CHECK(r5_sync_place(list, 4, 8, &objects[8], true) == 4
+		&& r5_sync_place(list, 8, 8, &objects[8], true) == -1,
+		"place until it is full");
+	CHECK(r5_sync_place(list, 3, 8, &objects[8], false) == 3
+		&& r5_sync_place(list, 4, 8, &objects[8], false) == -1,
+		"place kept for the owner");
+	CHECK(r5_sync_place(list, 8, 8, &objects[6], false) == 6,
+		"place it has already");
+	list[2] = NULL;
+	list[5] = NULL;
+	CHECK(r5_sync_place(list, 8, 8, &objects[8], true) == 2
+		&& r5_sync_place(list, 8, 8, &objects[6], true) == 6,
+		"place of one that is gone");
+	CHECK(r5_sync_place(list, 8, 8, &objects[8], false) == -1
+		&& r5_sync_place(list, 5, 8, &objects[8], false) == -1
+		&& r5_sync_place(list, 4, 8, &objects[8], false) == 2,
+		"place counts what is free");
+	return 0;
+}
+
+
 int
 main()
 {
 	if (test_full_ring() != 0 || test_out_of_order() != 0
 		|| test_late_failure() != 0 || test_version() != 0
-		|| test_rings() != 0)
+		|| test_rings() != 0 || test_places() != 0)
 		return 1;
 	printf("ok sched %d cases\n", sCases);
 	return 0;

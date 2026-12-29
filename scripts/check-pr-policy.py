@@ -25,7 +25,9 @@ Checks:
 	                upstream/master when that ref exists) is Haiku's and
 	                passes, so a Haiku line can move out of a snippet.
 	                With the label upstream-merge the haiku/ file at HEAD
-	                counts too, so Haiku's own new lines pass.
+	                counts too, so Haiku's own new lines pass, also a
+	                line that the pull request adds to a haiku/ file with
+	                the same name.
 	haiku-tree      nothing under haiku/ changes. The label upstream-merge
 	                allows it.
 	line-endings    no file is mostly a CRLF/LF rewrite, and
@@ -58,6 +60,12 @@ Checks:
 	                includes, includes a header whose name is a file of a
 	                vendor driver (radeon_hd, intel_extreme); the vendor
 	                driver fills r5_gpu_backend_ops instead.
+	layer-inside    no program, library or other driver sees the layer under
+	                a graphics core that comes from Linux, or that core
+	                (docs/design/GPU-LINUX-CORE.md, section 3): only the
+	                files of the layer, of the shell and of their tests
+	                include a header of the layer that R5 or air/OS named
+	                (r5_*.h, lx/*), or the shell's r5_core.h.
 	smap            kernel code in distro/ does not read or write user
 	                memory directly: not through an area with user access
 	                (the #5293 crash), not through an ioctl buffer or a
@@ -99,7 +107,9 @@ Checks:
 	                a commit message with Ported-from: also has
 	                Ported-from-license:, and the other way round.
 	subject-length  a commit subject has at most 72 characters; merge
-	                commits are exempt.
+	                commits are exempt. With the label upstream-merge
+	                Haiku's own commits are exempt too: those whose tree
+	                has no distro/.
 	tested-section  the pull request body (environment variable PR_BODY)
 	                has a section headed "How this was tested", as a
 	                heading or a bold line. Without PR_BODY it is skipped.
@@ -163,8 +173,8 @@ With --apps the current folder is a checkout of r5-apps, the repository of
 the apps that people install from Appsolutely. All its code is R5's, so what
 is said above about distro/ holds for the whole repository, and the checks
 that read other parts of this repository (pebble-one-source, license-info,
-gpu-core-neutral, smap) are left out. Its own exceptions for product-name are
-in its scripts/check-product-name-allow.tsv.
+gpu-core-neutral, layer-inside, smap) are left out. Its own exceptions for
+product-name are in its scripts/check-product-name-allow.tsv.
 
 Exit status: 0 when nothing failed, 1 when a check failed, 2 on a usage or
 git error.
@@ -236,7 +246,7 @@ THIRD_PARTY_DIRS = ("distro/third_party/", "distro/fonts/")
 code_root = "distro/"
 # They read files that only this repository has.
 R5OS_ONLY_CHECKS = ("pebble-one-source", "license-info", "gpu-core-neutral",
-	"smap")
+	"layer-inside", "smap")
 
 
 @dataclass
@@ -648,6 +658,25 @@ def unchanged_lines(origin_spec: str, head_spec: str, total: int) -> set[int]:
 	return set(range(1, total + 1)) - added
 
 
+def lines_from_haiku(haiku: "HaikuTree", path: str, data: bytes,
+		head: str) -> set[int]:
+	"""Line numbers of the lines this pull request also adds to haiku/.
+
+	Only haiku/ files with the same name count. A line that says nothing, such
+	as a lone brace, does not.
+	"""
+	brought: set[str] = set()
+	for name in haiku.by_name.get(path.rsplit("/", 1)[-1], []):
+		new = haiku.blobs.get(head, name)
+		old = haiku.blobs.get(haiku.merge_base, name)
+		if new is None or old is None or new == old:
+			continue
+		brought |= {line.rstrip("\r") for line in split_lines(decode(new))} \
+			- {line.rstrip("\r") for line in split_lines(decode(old))}
+	return {number for number, line in enumerate(split_lines(decode(data)), 1)
+		if line.rstrip("\r") in brought and re.search(r"\w", line)}
+
+
 def haiku_identical(haiku: "HaikuTree", path: str, data: bytes,
 		head_spec: str, total: int, head: str = "",
 		upstream_merge: bool = False) -> set[int]:
@@ -664,7 +693,15 @@ def haiku_identical(haiku: "HaikuTree", path: str, data: bytes,
 	only haiku/ file with the same name is taken; either way the copy must
 	share most of its lines with it. A line still passes only when git diff keeps it
 	byte-identical.
+
+	With the label a line also passes when the pull request adds that same
+	line to a haiku/ file with the same name (owner, 28 Dec 2026). The copy
+	can be too different from Haiku's file for the comparison above, or can
+	have been compared with another file of that name.
 	"""
+	brought = set()
+	if upstream_merge and head:
+		brought = lines_from_haiku(haiku, path, data, head)
 	origin = haiku.origin(path, data)
 	if origin is None and upstream_merge:
 		names = haiku.by_name.get(path.rsplit("/", 1)[-1], [])
@@ -679,8 +716,9 @@ def haiku_identical(haiku: "HaikuTree", path: str, data: bytes,
 				origin = name
 				break
 	if origin is None:
-		return set()
-	same = unchanged_lines(f"{haiku.merge_base}:{origin}", head_spec, total)
+		return brought
+	same = brought | unchanged_lines(f"{haiku.merge_base}:{origin}",
+		head_spec, total)
 	upstream = f"upstream/master:{origin[len('haiku/'):]}"
 	if subprocess.run(["git", "cat-file", "-e", upstream],
 			stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
@@ -1007,6 +1045,39 @@ def check_gpu_core(report: Report, blobs: Blobs, head: str) -> None:
 				if header not in seen:
 					seen.add(header)
 					todo.append(header)
+
+
+GPU_LAYERS = ("distro/graphics/linux-layer/",
+	"distro/third_party/linux-layer/")
+# the shell, and the driver that puts the layer, a core and the shell together
+GPU_SHELL = ("distro/graphics/gpu-shell/", "distro/graphics/gpu-driver/")
+GPU_LAYER_HEADER = re.compile(r"^include/((?:lx/|r5_)[^/]*\.h)$")
+
+
+def check_layer_inside(report: Report, blobs: Blobs, head: str) -> None:
+	name = "layer-inside"
+	files = decode(git("ls-tree", "-r", "--name-only", head, "--",
+		"distro")).splitlines()
+	hidden = {"r5_core.h"}
+	for path in files:
+		for layer in GPU_LAYERS:
+			if path.startswith(layer):
+				match = GPU_LAYER_HEADER.match(path[len(layer):])
+				if match:
+					hidden.add(match.group(1))
+	# git grep reads all of distro/ in a second; the files one by one do not
+	found = decode(git("grep", "-nE", r'^[[:space:]]*#[[:space:]]*include',
+		head, "--", "distro", check=False)).splitlines()
+	for entry in found:
+		path, line, text = entry[len(head) + 1:].split(":", 2)
+		if path.startswith(GPU_LAYERS + GPU_SHELL):
+			continue
+		match = GPU_INCLUDE.match(text)
+		if match and match.group(1) in hidden:
+			report.add("FAIL", name, path, int(line), "includes "
+				f"{match.group(1)}, which is inside the layer or the shell of "
+				"a graphics driver; use r5_gpu.h")
+	report.count(name)
 
 
 def check_license_info(report: Report, blobs: Blobs, head: str) -> None:
@@ -1685,12 +1756,19 @@ def pr_commits(merge_base: str, head: str) -> list[tuple[str, int, str]]:
 	return commits
 
 
-def check_commits(report: Report, merge_base: str, head: str) -> None:
+def haiku_commit(sha: str) -> bool:
+	"""A commit of Haiku's own history: its tree has no distro/."""
+	return not git("ls-tree", "--full-tree", sha, "distro")
+
+
+def check_commits(report: Report, merge_base: str, head: str,
+		labels: set[str]) -> None:
 	for sha, parents, message in pr_commits(merge_base, head):
 		short = sha[:12]
 		subject = message.split("\n", 1)[0]
 		report.count("subject-length")
-		if parents < 2 and len(subject) > SUBJECT_MAX:
+		if parents < 2 and len(subject) > SUBJECT_MAX \
+				and not (LABEL_UPSTREAM in labels and haiku_commit(sha)):
 			report.add("FAIL", "subject-length", f"commit {short}", 0,
 				f"the subject has {len(subject)} characters, at most "
 				f"{SUBJECT_MAX}: {subject!r}")
@@ -2465,9 +2543,10 @@ def check(base: str, head: str, labels: set[str],
 		check_pebble(report, blobs, head)
 		check_license_info(report, blobs, head)
 		check_gpu_core(report, blobs, head)
+		check_layer_inside(report, blobs, head)
 		check_smap(report, blobs, head)
 	check_snippet_placement(report, blobs, merge_base, head, changes)
-	check_commits(report, merge_base, head)
+	check_commits(report, merge_base, head, labels)
 	check_tested_section(report, body)
 	check_pr_shape(report, merge_base, head, body, title, labels)
 	blobs.close()
@@ -2535,7 +2614,8 @@ def main() -> int:
 
 	failed = False
 	for name in ("spdx-new-file", "spdx-snippet", "haiku-tree", "line-endings",
-			"pebble-one-source", "license-info", "gpu-core-neutral", "smap",
+			"pebble-one-source", "license-info", "gpu-core-neutral",
+			"layer-inside", "smap",
 			"snippet-placement", "haiku-style", "indent-tabs", "product-name",
 			"ported-from-pair",
 			"subject-length", "tested-section") + REVIEW_CHECKS:

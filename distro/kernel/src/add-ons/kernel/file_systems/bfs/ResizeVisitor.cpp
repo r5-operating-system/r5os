@@ -62,8 +62,9 @@ r5_look_at_indices(Volume* volume)
 	uint16 length;
 	ino_t id;
 	status_t status;
-	while ((status = iterator.GetNextEntry(name, &length, sizeof(name), &id))
-			== B_OK) {
+	CachedNode cached;
+	while ((status = iterator.GetNextEntry(cached, name, &length, sizeof(name),
+			&id)) == B_OK) {
 		if (!strcmp(name, ".") || !strcmp(name, ".."))
 			continue;
 
@@ -613,12 +614,13 @@ ResizeVisitor::_UpdateIndexReferences(Transaction& transaction, Inode* inode,
 
 	status_t status;
 	Index index(GetVolume());
+	CachedNode cached;
 
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	status_t nextStatus;
-	while ((nextStatus = iterator.GetNext(attributeName, &nameLength,
+	while ((nextStatus = iterator.GetNext(cached, attributeName, &nameLength,
 			&attributeType, &attributeID)) == B_OK) {
 		// ignore attribute if not in index
 		status = index.SetTo(attributeName);
@@ -740,12 +742,13 @@ ResizeVisitor::_UpdateChildren(Transaction& transaction, Inode* inode,
 		return B_ERROR;
 
 	TreeIterator iterator(tree);
+	CachedNode cached;
 	while (true) {
 		char name[B_FILE_NAME_LENGTH];
 		uint16 length;
 		ino_t id;
 
-		status_t status = iterator.GetNextEntry(name, &length,
+		status_t status = iterator.GetNextEntry(cached, name, &length,
 			B_FILE_NAME_LENGTH, &id);
 		if (status == B_ENTRY_NOT_FOUND)
 			break;

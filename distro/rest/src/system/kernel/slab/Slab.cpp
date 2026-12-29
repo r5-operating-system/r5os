@@ -1084,15 +1084,17 @@ object_cache_low_memory(void* dummy, uint32 resources, int32 level)
 		maintenanceLocker.Lock();
 
 		if (cache->maintenance_delete) {
+			maintenanceLocker.Unlock();
 			delete_object_cache_internal(cache);
 			continue;
 		}
 
 		cache->maintenance_in_progress = false;
 
-		if (cache->maintenance_resize)
+		if (cache->maintenance_resize) {
 			sMaintenanceQueue.Add(cache);
-		else
+			sMaintenanceCondition.NotifyAll();
+		} else
 			cache->maintenance_pending = false;
 	} while (cache != firstCache);
 }
@@ -1393,6 +1395,8 @@ object_cache_alloc(object_cache* cache, uint32 flags)
 				break;
 			}
 
+			ASSERT(cache->used_count == cache->total_objects);
+
 			if (object_cache_reserve_internal(cache, 1, flags) != B_OK) {
 				T(Alloc(cache, flags, NULL));
 				return NULL;
@@ -1582,7 +1586,6 @@ slab_init_post_sem()
 void
 slab_init_post_thread()
 {
-	new(&sMaintenanceQueue) MaintenanceQueue;
 	sMaintenanceCondition.Init(&sMaintenanceQueue, "object cache maintainer");
 
 	thread_id objectCacheResizer = spawn_kernel_thread(object_cache_maintainer,

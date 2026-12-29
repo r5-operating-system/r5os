@@ -1,0 +1,347 @@
+/*
+ * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ */
+
+
+/*!	Starts a maker's core under R5's shell and gives programs its node. Off, until
+	the settings of the screen's driver say "gpu_maker_core true".
+
+	It has the paths of R5's own drawing side, so no program sees a difference.
+	The two are never there together: take() fails when R5's own has the card.
+*/
+
+
+#include <fcntl.h>
+#include <new>
+#include <string.h>
+
+#include <Drivers.h>
+#include <driver_settings.h>
+#include <KernelExport.h>
+
+#include <r5_sleep.h>
+
+#include "Driver.h"
+#include "Shell.h"
+
+#include <r5_layer_haiku.h>
+
+
+using R5Shell::Card;
+using R5Shell::File;
+
+
+int32 api_version = B_CUR_DRIVER_API_VERSION;
+
+static gpu_driver_card sFound;
+static r5_core_card* sCore;
+static Card* sCard;
+static bool sSensors;
+static const char* sDevices[3];
+
+
+// #pragma mark - settings
+
+
+static bool
+is_wanted()
+{
+	void* settings = load_driver_settings(kMaker.name);
+	if (settings == NULL)
+		return false;
+	bool wanted = get_driver_boolean_parameter(settings, "gpu", true, true)
+		&& get_driver_boolean_parameter(settings, "gpu_maker_core", false,
+			false);
+	unload_driver_settings(settings);
+	return wanted;
+}
+
+
+static void
+read_settings(R5Shell::Settings& settings)
+{
+	void* handle = load_driver_settings(kMaker.name);
+	settings.driver = kMaker.name;
+	settings.render = true;
+	settings.available = true;
+	// no card with such a core passed the tests for a release
+	settings.release = false;
+	settings.sensors = get_driver_boolean_parameter(handle, "gpu_sensors", true,
+		true);
+	settings.debug = get_driver_boolean_parameter(handle, "gpu_debug", false,
+		true);
+	if (handle != NULL)
+		unload_driver_settings(handle);
+}
+
+
+// #pragma mark - starting and stopping
+
+
+/*!	The core starts and stops in a thread of the kernel. The program whose call
+	loads this driver may have used much of its stack, and a signal for it must
+	not end a wait in the middle.
+*/
+static status_t
+run_in_kernel_thread(thread_func function, const char* name)
+{
+	status_t result = B_ERROR;
+	thread_id thread = spawn_kernel_thread(function, name, B_NORMAL_PRIORITY,
+		&result);
+	if (thread < 0)
+		return thread;
+	resume_thread(thread);
+	// Its own answer does not come from here: for a thread of another team that
+	// has ended already this only says that there is none.
+	status_t status;
+	while (wait_for_thread(thread, &status) == B_INTERRUPTED)
+		;
+	return result;
+}
+
+
+static status_t
+start_thread(void* _result)
+{
+	status_t* result = (status_t*)_result;
+	if (lx_layer_start() != 0) {
+		*result = B_NO_MEMORY;
+		return B_OK;
+	}
+	int answer = kMaker.start(&sCore);
+	if (answer != R5_CORE_OK) {
+		sCore = NULL;
+		lx_layer_stop();
+	}
+	*result = R5Shell::to_status(answer);
+	return B_OK;
+}
+
+
+static status_t
+stop_thread(void* _result)
+{
+	kMaker.stop(sCore);
+	sCore = NULL;
+	lx_layer_stop();
+	*(status_t*)_result = B_OK;
+	return B_OK;
+}
+
+
+static void
+stop_core()
+{
+	// Nothing else can end the threads of the core, and their code is about to
+	// go.
+	while (run_in_kernel_thread(stop_thread, "gpu core stops") != B_OK)
+		snooze(100000);
+}
+
+
+/*!	The core can put a card to sleep, and nothing here asks it to yet. The words
+	are those of the PCI bus manager, which Deskbar knows.
+*/
+static status_t
+sleep_check(void* /*cookie*/, char* reason, size_t size)
+{
+	r5_sleep_refuse(reason, size, "the graphics card %04x:%04x has no driver "
+		"that can sleep", sFound.vendor, sFound.device);
+	return B_NOT_SUPPORTED;
+}
+
+
+static status_t
+start_card()
+{
+	R5Shell::Settings settings;
+	read_settings(settings);
+	lx_layer_log(settings.debug);
+
+	status_t status = run_in_kernel_thread(start_thread, "gpu core starts");
+	if (status != B_OK)
+		return status;
+
+	status = r5_register_sleep_check(sleep_check, NULL);
+	if (status == B_OK) {
+		sCard = new(std::nothrow) Card(sCore, kMaker.ops, settings);
+		status = sCard != NULL ? sCard->Init() : B_NO_MEMORY;
+		if (status == B_OK) {
+			sSensors = settings.sensors;
+			return B_OK;
+		}
+		delete sCard;
+		sCard = NULL;
+		r5_unregister_sleep_check(sleep_check, NULL);
+	}
+	stop_core();
+	return status;
+}
+
+
+status_t
+init_hardware()
+{
+	return is_wanted() ? B_OK : B_NOT_ALLOWED;
+}
+
+
+status_t
+init_driver()
+{
+	status_t status = kMaker.take(&sFound);
+	if (status == B_OK) {
+		status = lx_haiku_init(kMaker.name) == 0 ? B_OK : B_NO_MEMORY;
+		if (status == B_OK) {
+			status = start_card();
+			if (status != B_OK)
+				lx_haiku_exit();
+		}
+		if (status != B_OK)
+			kMaker.give_back();
+	}
+	if (status != B_OK) {
+		dprintf("%s: the maker's core does not run: %s\n", kMaker.name,
+			strerror(status));
+		return status;
+	}
+
+	sDevices[0] = kMaker.gpu_node;
+	sDevices[1] = sSensors ? kMaker.sensor_node : NULL;
+	dprintf("%s: the maker's core draws on %04x:%04x, /dev/%s\n", kMaker.name,
+		sFound.vendor, sFound.device, kMaker.gpu_node);
+	return B_OK;
+}
+
+
+//! No file is open any more.
+void
+uninit_driver()
+{
+	r5_unregister_sleep_check(sleep_check, NULL);
+	delete sCard;
+	sCard = NULL;
+	stop_core();
+	lx_haiku_exit();
+	kMaker.give_back();
+}
+
+
+const char**
+publish_devices()
+{
+	return sDevices;
+}
+
+
+// #pragma mark - the node for programs
+
+
+static status_t
+gpu_open(const char* /*name*/, uint32 /*flags*/, void** _cookie)
+{
+	File* file;
+	status_t status = sCard->Open(&file);
+	if (status == B_OK)
+		*_cookie = file;
+	return status;
+}
+
+
+static status_t
+gpu_close(void* /*cookie*/)
+{
+	return B_OK;
+}
+
+
+static status_t
+gpu_free(void* cookie)
+{
+	sCard->Free((File*)cookie);
+	return B_OK;
+}
+
+
+static status_t
+gpu_control(void* cookie, uint32 op, void* buffer, size_t length)
+{
+	return sCard->Control((File*)cookie, op, buffer, length);
+}
+
+
+static status_t
+no_read(void* /*cookie*/, off_t /*position*/, void* /*buffer*/, size_t* _length)
+{
+	*_length = 0;
+	return B_NOT_ALLOWED;
+}
+
+
+static status_t
+no_write(void* /*cookie*/, off_t /*position*/, const void* /*buffer*/,
+	size_t* _length)
+{
+	*_length = 0;
+	return B_NOT_ALLOWED;
+}
+
+
+static device_hooks sGpuHooks = {
+	gpu_open,
+	gpu_close,
+	gpu_free,
+	gpu_control,
+	no_read,
+	no_write
+};
+
+
+// #pragma mark - the node for sensors
+
+
+static status_t
+sensor_open(const char* /*name*/, uint32 flags, void** _cookie)
+{
+	if ((flags & O_ACCMODE) != O_RDONLY)
+		return B_NOT_ALLOWED;
+	*_cookie = NULL;
+	return B_OK;
+}
+
+
+static status_t
+sensor_free(void* /*cookie*/)
+{
+	return B_OK;
+}
+
+
+static status_t
+sensor_control(void* /*cookie*/, uint32 op, void* buffer, size_t length)
+{
+	return sCard->SensorControl(op, buffer, length);
+}
+
+
+static device_hooks sSensorHooks = {
+	sensor_open,
+	gpu_close,
+	sensor_free,
+	sensor_control,
+	no_read,
+	no_write
+};
+
+
+device_hooks*
+find_device(const char* name)
+{
+	device_hooks* hooks = NULL;
+	if (strcmp(name, kMaker.gpu_node) == 0)
+		hooks = &sGpuHooks;
+	else if (sSensors && strcmp(name, kMaker.sensor_node) == 0)
+		hooks = &sSensorHooks;
+	return hooks;
+}

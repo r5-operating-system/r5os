@@ -32,6 +32,7 @@ class BBitmap;
 class BFont;
 class BMenuField;
 class BMessage;
+class BString;
 class BView;
 class BWindow;
 
@@ -138,7 +139,8 @@ status_t r5_replace_file(const char* path, const void* data, size_t size);
 // Added 7 Dec 2026. As r5_replace_file(), and the temporary file gets
 // `mimeType` as its BEOS:TYPE before the rename, so `path` never shows up
 // without its type (Tracker drew a just-saved document with the generic
-// icon). B_BAD_VALUE for a NULL or empty `mimeType`.
+// icon). B_BAD_VALUE for a NULL or empty `mimeType`. A disk that cannot store
+// a type, such as a FAT stick, gets the file without it.
 status_t r5_replace_file_typed(const char* path, const void* data,
 	size_t size, const char* mimeType);
 
@@ -291,5 +293,15 @@ status_t r5_screen_chosen_scale(screen_id id, float* scale);
 // B_BAD_VALUE when it is none of r5_screen_scale_steps(), B_NOT_SUPPORTED
 // when the desktop cannot be scaled now.
 status_t r5_set_screen_scale(screen_id id, float scale);
+
+// Added 29 Dec 2026 (Tracker). A date for a list, short and in the person's
+// own format: "Today, 9:12 AM", "Yesterday, 6:05 PM", "Dec 4", and
+// "Aug 16, 2025" for another year. The clock follows the 12 or 24 hour
+// choice. Without `withTime` the first two are "Today" and "Yesterday", for a
+// narrow column. "Today" holds until midnight, so ask again on another day.
+// Where the exact time matters, as in Get Info, show the full date.
+// B_BAD_VALUE for a NULL `_text` or a time that is no date; `_text` is then
+// unchanged.
+status_t r5_recent_date_string(time_t when, bool withTime, BString* _text);
 
 #endif

@@ -1,0 +1,124 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+#
+# Which files of Linux scripts/test-linux-layer.sh and
+# scripts/check-linux-layer-haiku.sh build with the layer, and how. They read
+# this file with "source", with ROOT, LAYER, OUT and LINUX_SRC set.
+
+# list_of <i915 or amdgpu>
+list_of()
+{
+	echo "$ROOT/docs/design/gpu-linux-core/$1-7.3.11.tsv"
+}
+
+# taken <driver> <part>: those files of its list
+taken()
+{
+	tr -d '\r' < "$(list_of "$1")" | awk -F'\t' -v part="$2" -v root="$LINUX_SRC/" \
+		'$1 == "take" && $2 == part { print root $5 }'
+}
+
+mapfile -t LINUX_FILES < <(taken i915 shared)
+mapfile -t LINUX_HEADERS < <(taken i915 header)
+
+I915="$LINUX_SRC/drivers/gpu/drm/i915"
+
+# core_tree <driver>: only the listed files of it, in their own folders under
+# OUT/core, with R5's files in the place of the GPL ones. "#include" with a file's
+# own folder first can then not find Linux's. CORE_FILES is what to build.
+core_tree()
+{
+	python3 "$ROOT/scripts/linux-core.py" tree "$LINUX_SRC" "$(list_of "$1")" \
+		"$OUT/core" > /dev/null
+	"core_tree_$1"
+	mapfile -t CORE_FILES < <({ taken "$1" core; more_shared "$1"; } \
+		| sed "s#^$LINUX_SRC/#$OUT/core/#")
+	[ "$1" != amdgpu ] || CORE_FILES+=(
+		"$OUT/core/drivers/gpu/drm/amd/amdgpu/r5_amdgpu_no_screen.c")
+	if [ "$1" = i915 ]; then
+		# R5's files have these two in them (#include), with R5's own part
+		mapfile -t CORE_FILES < <(printf '%s\n' "${CORE_FILES[@]}" | grep -v \
+			-e /i915/i915_irq.c -e /i915/gem/i915_gem_execbuffer.c)
+		CORE_FILES+=("$OUT"/core/drivers/gpu/drm/i915/r5_i915*.c)
+	fi
+	# the lists of registers of AMD's cards include nothing
+	mapfile -t CORE_HEADERS < <(find "$OUT/core/drivers" -name '*.h' \
+		-not -path '*/asic_reg/*')
+	mapfile -t CORE_INCLUDES < <(python3 "$ROOT/scripts/linux-core.py" includes \
+		"$1" | sed "s#^#-I$OUT/core/#")
+}
+
+# more_shared <driver>: shared files that i915 does not need, so that they are not
+# in the layer: the scheduler of jobs and two helpers of DRM, for amdgpu
+more_shared()
+{
+	taken "$1" shared | grep -vxF -f <(printf '%s\n' "${LINUX_FILES[@]}") || true
+}
+
+core_tree_amdgpu()
+{
+	local amdgpu="$OUT/core/drivers/gpu/drm/amd/amdgpu"
+	[ ! -e "$amdgpu/amdgpu_vkms.h" ] || { echo "listed: amdgpu_vkms.h" >&2; return 1; }
+	cp "$LAYER"/amdgpu/* "$amdgpu/"
+}
+
+core_tree_i915()
+{
+	local name i915="$OUT/core/drivers/gpu/drm/i915"
+	mkdir -p "$OUT/core/drivers/platform/x86"
+	for name in i915_trace.h intel_uncore_trace.h \
+			../../../platform/x86/intel_ips.h; do
+		[ ! -e "$i915/$name" ] || { echo "listed: $name" >&2; return 1; }
+		cp "$LAYER/i915/$(basename "$name")" "$i915/$name"
+	done
+	cp "$LAYER"/i915/r5_i915* "$i915/"
+}
+
+# i915_includes <file of i915>: the headers that it uses and does not ask for,
+# because it counts on another header for them. Found by the compiler with R5's
+# i915_trace.h: the file uses a name, and this is the listed header that has it.
+i915_includes()
+{
+	case "$1" in
+		gem/i915_gem_shrinker.c|gt/gen6_ppgtt.c|gt/gen8_ppgtt.c \
+				|gt/intel_gtt.c|gt/intel_ppgtt.c)
+			# struct drm_i915_private, GRAPHICS_VER(), HAS_LMEM()
+			echo -include i915_drv.h;;
+	esac
+}
+
+# linux_flags <file>: what else the compiler needs for it
+linux_flags()
+{
+	case "$1" in
+		"$OUT"/core/*)
+			# what sysfs would show is made and then not used
+			echo "${CORE_INCLUDES[@]}" \
+				-Wno-pointer-sign -Wno-unused-but-set-variable \
+				-Wno-maybe-uninitialized -Wno-unused-variable \
+				-Wno-unused-const-variable -Wno-address-of-packed-member \
+				-Wno-unused-value -fno-strict-overflow
+			case "$1" in
+				*/drm/i915/*)
+					# r5_core.h, for R5's own files there
+					echo -include r5_i915_config.h -I"$ROOT/distro/graphics/gpu-shell" \
+						-I"$ROOT/distro/graphics/headers/private/r5gpu"
+					i915_includes "${1#"$OUT/core/drivers/gpu/drm/i915/"}";;
+				*/amdgpu/amdgpu_bios.c)
+					# only here: it reads the BIOS of a card from an ACPI table
+					echo -include r5_amdgpu_config.h -DCONFIG_ACPI;;
+				*/drm/amd/*)
+					# a table in the card is longer than its struct says
+					echo -include r5_amdgpu_config.h -Wno-array-bounds;;
+			esac;;
+		"$LINUX_SRC"/*)
+			# warnings that Linux's own build leaves off
+			echo -Wno-pointer-sign -Wno-unused-but-set-variable \
+				-Wno-maybe-uninitialized;;
+		*/r5_drm_no_screen.c)
+			echo -iquote "$LINUX_SRC/drivers/gpu/drm";;
+		*/r5_i915_no_screen.c|*/screen.c)
+			echo -iquote "$I915" -I"$LAYER/i915" -I"$I915" -include \
+				r5_i915_config.h -Wno-pointer-sign;;
+	esac
+}

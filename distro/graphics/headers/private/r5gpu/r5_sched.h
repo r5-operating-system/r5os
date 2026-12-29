@@ -156,6 +156,38 @@ r5_wait_at(uint64_t submitted, uint64_t point)
 }
 
 
+/* The sync objects that a job signals: those of its CS_SUBMIT, and
+ * R5_JOB_FOLLOWERS that joined it later (SYNCOBJ_TRANSFER, SYNCOBJ_FENCE).
+ * Only the file that gave the job may take the last R5_JOB_OWN_PLACES. */
+#define R5_JOB_FOLLOWERS 8u
+#define R5_JOB_OWN_PLACES 4u
+
+/* Where sync goes in the list syncs of a job, which has places entries, of
+ * which count were used: the place it has already, the first one whose object
+ * is gone (NULL), the next one, or -1 when there is none for it. own: the
+ * object is of the file that gave the job. */
+template<typename Sync>
+static inline int32_t
+r5_sync_place(Sync* const* syncs, uint32_t count, uint32_t places,
+	const Sync* sync, bool own)
+{
+	int32_t place = -1;
+	uint32_t free = places - count;
+	for (uint32_t i = 0; i < count; i++) {
+		if (syncs[i] == sync)
+			return (int32_t)i;
+		if (syncs[i] != nullptr)
+			continue;
+		free++;
+		if (place < 0)
+			place = (int32_t)i;
+	}
+	if (free == 0 || (!own && free <= R5_JOB_OWN_PLACES))
+		return -1;
+	return place >= 0 ? place : (int32_t)count;
+}
+
+
 enum {
 	R5_QUEUE_WRITE = 0,		/* write the job to the ring now */
 	R5_QUEUE_WAIT = 1,		/* leave it queued, look again later */
