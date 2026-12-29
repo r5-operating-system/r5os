@@ -51,6 +51,21 @@ static bool sInUse;
 /* #pragma mark - files */
 
 
+static void
+amdgpu_file_close(struct r5_core_file* file)
+{
+	r5_amdgpu_video_close(file);
+	mutex_lock(&file->card->lock);
+	amdgpu_list_put(file);
+	r5_drm_forget_file(&file->own);
+	mutex_unlock(&file->card->lock);
+	amdgpu_old_contexts_put(file, true);
+	amdgpu_last_put(file->last);
+	fput(file->own.file);
+	kfree(file);
+}
+
+
 static int
 amdgpu_file_open(struct r5_core_card* card, struct r5_core_file** _file)
 {
@@ -74,22 +89,13 @@ amdgpu_file_open(struct r5_core_card* card, struct r5_core_file** _file)
 		kfree(file);
 		return r5_drm_answer(status);
 	}
+	status = r5_amdgpu_video_open(file);
+	if (status != R5_CORE_OK) {
+		amdgpu_file_close(file);
+		return status;
+	}
 	*_file = file;
 	return R5_CORE_OK;
-}
-
-
-static void
-amdgpu_file_close(struct r5_core_file* file)
-{
-	mutex_lock(&file->card->lock);
-	amdgpu_list_put(file);
-	r5_drm_forget_file(&file->own);
-	mutex_unlock(&file->card->lock);
-	amdgpu_old_contexts_put(file, true);
-	amdgpu_last_put(file->last);
-	fput(file->own.file);
-	kfree(file);
 }
 
 
@@ -322,7 +328,7 @@ add_video(struct r5_core_card* card)
 		if (card->block.hw_ip[kKinds[i]].available_rings != 0)
 			break;
 	}
-	if (i == ARRAY_SIZE(kKinds))
+	if (i == ARRAY_SIZE(kKinds) || !r5_amdgpu_video_known(card, kKinds[i]))
 		return;
 	add_ring(card, R5_GPU_ENGINE_VIDEO_DEC, kKinds[i]);
 
@@ -504,6 +510,8 @@ amdgpu_core_read_sensors(struct r5_core_card* card, r5_gpu_sensors* sensors)
 	} kSensors[] = {
 		{ AMDGPU_PP_SENSOR_EDGE_TEMP, R5_GPU_SENSOR_TEMP_EDGE, 1 },
 		{ AMDGPU_PP_SENSOR_HOTSPOT_TEMP, R5_GPU_SENSOR_TEMP_JUNCTION, 1 },
+		/* only a card with memory of its own */
+		{ AMDGPU_PP_SENSOR_MEM_TEMP, R5_GPU_SENSOR_TEMP_MEMORY, 1 },
 		/* from 10 kHz */
 		{ AMDGPU_PP_SENSOR_GFX_SCLK, R5_GPU_SENSOR_CLOCK_GFX, 10 },
 		{ AMDGPU_PP_SENSOR_GFX_MCLK, R5_GPU_SENSOR_CLOCK_MEMORY, 10 },
