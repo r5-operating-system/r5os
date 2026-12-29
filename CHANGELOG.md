@@ -82,20 +82,6 @@ With `gpu_debug true` the driver now also writes the log to the disk once a seco
 
 **Tested on the host.** `scripts/test-r5-late-picture.cpp` runs the header with real threads and locks, with address, undefined behaviour and thread sanitizers: a program that draws once, newer pictures, two images that are both in use, the end of a swapchain with the window locked, a new swapchain, a window that goes away, a picture that is taken back at the moment that it would be shown, and 24 random runs. The first test fails with the old behaviour. `wsi_common_haiku.cpp` compiles for R5 in Lavapipe, RADV and ANV. **Not tested:** the drivers themselves, in R5 or on a graphics card.
 
-## 2026-12-29 - AMD's own driver shows the first picture itself (step L5, #6400), off by default
-
-- **Problem:** `amd_gpu` starts AMD's own driver in the kernel, but nobody asked it for a picture. The screen would stay the one of the computer's firmware: one size, one screen.
-- **What changed:** app_server gets the screen from AMD's own screen code. It finds the panel, takes its best size and shows a picture in memory of the card. The built-in panel comes first; without one, the first screen that answers.
-- **How:** a second engine behind `R5Display.h`, which passes the calls to the driver in the kernel. New are `linux-layer/screen/r5_drm_screen.c` (on DRM's own way to change screens, no maker's name in it), `gpu-driver/Screen.cpp` (the node for app_server) and the accelerant `r5_screen`. app_server itself does not change. The calls are named `R5_SCREEN_*`; the design said `R5_DISPLAY_*`, but those names are numbers of app_server's hooks already.
-- **Not in the way of `radeon_hd`:** that driver and its Display Core do not change and stay the default. `amd_gpu` still needs `gpu_maker_core true` and a system where `radeon_hd` is turned off. `gpu_maker_screen false` leaves only the screen part out.
-- **The way back:** a start that does not reach a picture happens once. A file next to the settings is written before the start and removed when the card counts frames. When it is still there, AMD's core does not start and the firmware's picture stays. In the start that fails, the screen can be black until a restart.
-- **The stack:** every call has a thread of its own, and the lowest number of free bytes goes to the log. Counted from the compiled code, 6 to 8.5 KiB of the 16 KiB should stay free (`docs/design/gpu-linux-core/KERNEL-FLOAT.md`).
-- **Found by the test:** when a program deletes the picture that is shown, DRM keeps the screen on without a picture. R5 turns the screens off itself when its user goes.
-- **For the test stick:** `AMD_GPU=FILE scripts/plant-m10-stick.sh amd`.
-- **Limits:** one screen, one picture that app_server copies to with the processor, a pointer drawn by app_server. No cable that comes or goes, no sleep, no brightness. BWindowScreen does not work on this driver, because the accelerant has no clone.
-- **Tested:** on Linux, 29 Dec 2026. `scripts/test-linux-screen.sh` (new) runs R5's part on DRM's real code with a made-up card with three sockets, once with checks on memory and once on threads: what is there, one picture, more screens, no memory at every step, many calls at once, and a program that goes. One report about threads is known and is Linux's own (`drm_calc_timestamping_constants`). `amd_gpu` and `intel_gpu` compile and link against R5's kernel, no file refused for its licence. The tests of the layer and of `i915` still pass, because the start of `intel_gpu` changed with it. The accelerant and the engine compile with R5's compiler. `apply-display.py` ran twice on a small copy of the tree.
-- **Not tested:** a build with Jam, an image, and any graphics card. AMD's screen code has never run in R5.
-
 ## 2026-12-29 - r5-video-test compares films from the graphics card with the processor's (step V1, #6265)
 
 - **Problem:** `r5-video-test` only listed the formats that Vulkan offers. Nothing in R5 could say whether the pictures of a card are right.
