@@ -34,6 +34,8 @@ namespace BGraphicsKit {
 	CALL(EnumeratePhysicalDevices) \
 	CALL(GetDeviceProcAddr) \
 	CALL(GetPhysicalDeviceFeatures2) \
+	CALL(GetPhysicalDeviceFormatProperties) \
+	CALL(GetPhysicalDeviceMemoryProperties) \
 	CALL(GetPhysicalDeviceProperties) \
 	CALL(GetPhysicalDeviceQueueFamilyProperties)
 
@@ -48,27 +50,62 @@ namespace BGraphicsKit {
 #define R5_VULKAN_DEVICE_CALLS(CALL) \
 	CALL(AcquireNextImageKHR) \
 	CALL(AllocateCommandBuffers) \
+	CALL(AllocateDescriptorSets) \
+	CALL(AllocateMemory) \
 	CALL(BeginCommandBuffer) \
+	CALL(BindBufferMemory) \
+	CALL(BindImageMemory) \
+	CALL(CmdBeginRendering) \
+	CALL(CmdBindDescriptorSets) \
+	CALL(CmdBindPipeline) \
+	CALL(CmdCopyBufferToImage) \
+	CALL(CmdDraw) \
+	CALL(CmdEndRendering) \
+	CALL(CmdPipelineBarrier2) \
+	CALL(CmdPushConstants) \
+	CALL(CmdSetScissor) \
+	CALL(CmdSetViewport) \
+	CALL(CreateBuffer) \
 	CALL(CreateCommandPool) \
+	CALL(CreateDescriptorPool) \
+	CALL(CreateDescriptorSetLayout) \
 	CALL(CreateFence) \
+	CALL(CreateGraphicsPipelines) \
+	CALL(CreateImage) \
 	CALL(CreateImageView) \
+	CALL(CreatePipelineLayout) \
+	CALL(CreateSampler) \
 	CALL(CreateSemaphore) \
+	CALL(CreateShaderModule) \
 	CALL(CreateSwapchainKHR) \
+	CALL(DestroyBuffer) \
 	CALL(DestroyCommandPool) \
+	CALL(DestroyDescriptorPool) \
+	CALL(DestroyDescriptorSetLayout) \
 	CALL(DestroyDevice) \
 	CALL(DestroyFence) \
+	CALL(DestroyImage) \
 	CALL(DestroyImageView) \
+	CALL(DestroyPipeline) \
+	CALL(DestroyPipelineLayout) \
+	CALL(DestroySampler) \
 	CALL(DestroySemaphore) \
+	CALL(DestroyShaderModule) \
 	CALL(DestroySwapchainKHR) \
 	CALL(DeviceWaitIdle) \
 	CALL(EndCommandBuffer) \
+	CALL(FreeMemory) \
+	CALL(GetBufferMemoryRequirements) \
 	CALL(GetDeviceQueue) \
+	CALL(GetImageMemoryRequirements) \
 	CALL(GetSwapchainImagesKHR) \
+	CALL(MapMemory) \
 	CALL(QueuePresentKHR) \
 	CALL(QueueSubmit2) \
 	CALL(QueueWaitIdle) \
 	CALL(ResetCommandBuffer) \
 	CALL(ResetFences) \
+	CALL(UpdateDescriptorSets) \
 	CALL(WaitForFences)
 
 

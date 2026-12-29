@@ -42,8 +42,8 @@ public:
 	static	const AVCodec*		FindDecoder(AVCodecID codec,
 									const hardware_video_settings& settings);
 
-			// The device of the program, or NULL. Give it back with
-			// PutDevice().
+			// The device of the program, BGraphicsKit::BGPUDevice, or NULL.
+			// Give it back with PutDevice().
 	static	AVBufferRef*		GetDevice();
 	static	void				PutDevice(AVBufferRef*& device);
 
