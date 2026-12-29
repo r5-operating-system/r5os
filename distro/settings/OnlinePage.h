@@ -20,6 +20,8 @@
 #include <Message.h>
 #include <String.h>
 
+#include <vector>
+
 
 class BButton;
 class BCardLayout;
@@ -39,6 +41,7 @@ namespace BAppearanceKit {
 }
 
 namespace BOnlineKit {
+	class BServerSignInRequest;
 	class BSignInRequest;
 }
 
@@ -92,6 +95,7 @@ private:
 			void				_SetUsesMail(bool use);
 			void				_SetNotification(bool notify);
 			void				_Remove(bool confirmed);
+			void				_SignOut(const char* id);
 			void				_Error(const char* what, status_t status);
 
 			SettingsContext*	fContext;
@@ -102,6 +106,7 @@ private:
 
 			BAppearanceKit::BCardStrip* fCards;
 			BView*				fDetails;
+			BStringView*		fUseLabel;
 			BCheckBox*			fUseMail;
 			BCheckBox*			fNotify;
 			BStringView*		fAccountLine;
@@ -139,6 +144,8 @@ private:
 			ServerLookup*		fLookup;
 			bool				fGuessed;
 			BOnlineKit::BSignInRequest* fSignIn;
+			BOnlineKit::BServerSignInRequest* fServerSignIn;
+			std::vector<thread_id> fSignOuts;
 			BMessage			fRevertAccounts;
 			bool				fHaveRevert;
 };
