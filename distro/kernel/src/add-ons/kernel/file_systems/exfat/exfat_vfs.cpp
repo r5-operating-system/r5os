@@ -146,6 +146,27 @@ get_parent(Volume* volume, Inode* child, held_parent* parent)
 }
 
 
+/*!	Gets the folder above \a directory, where a name is made, moved or removed.
+	A program can still be in a folder that another one removed, and the one above
+	it can be gone as well.
+*/
+static status_t
+hold_folder_above(Volume* volume, Inode* directory, held_parent* above)
+{
+	memset(above, 0, sizeof(*above));
+	if (directory->ID() == 1)
+		return B_OK;
+	status_t status = get_parent(volume, directory, above);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Akakor
+	// SPDX-License-Identifier: MIT
+	if (status != B_OK && directory->IsDeleted())
+		return B_ENTRY_NOT_FOUND;
+	// SPDX-SnippetEnd
+	return status;
+}
+
+
 /*!	A file that is deleted has no entry in its folder, and is written without
 	one: that folder can be gone, too.
 */
@@ -319,14 +340,9 @@ create_entry(Volume* volume, Inode* directory, const char* name,
 		return chain;
 
 	held_parent grand;
-	memset(&grand, 0, sizeof(grand));
-	if (directory->ID() != 1) {
-		status_t status = get_vnode(volume->FSVolume(), directory->Parent(),
-			(void**)&grand.inode);
-		if (status != B_OK)
-			return status;
-		grand.held = true;
-	}
+	status_t held = hold_folder_above(volume, directory, &grand);
+	if (held != B_OK)
+		return held;
 	exfat_node dir;
 	exfat_time time = current_time();
 	exfat_node created;
@@ -421,14 +437,9 @@ unlink_name(Volume* volume, Inode* directory, const char* name, bool directoryOn
 		return chain;
 
 	held_parent grand;
-	memset(&grand, 0, sizeof(grand));
-	if (directory->ID() != 1) {
-		status_t status = get_vnode(volume->FSVolume(), directory->Parent(),
-			(void**)&grand.inode);
-		if (status != B_OK)
-			return status;
-		grand.held = true;
-	}
+	status_t held = hold_folder_above(volume, directory, &grand);
+	if (held != B_OK)
+		return held;
 	exfat_node dir;
 	exfat_node found;
 	MutexLocker allocation(volume->AllocLock());
@@ -627,23 +638,13 @@ exfat_rename_vnode(fs_volume* _volume, fs_vnode* _fromDir, const char* fromName,
 
 	held_parent fromGrand;
 	held_parent toGrand;
-	memset(&fromGrand, 0, sizeof(fromGrand));
 	memset(&toGrand, 0, sizeof(toGrand));
-	if (fromDir->ID() != 1) {
-		status_t held = get_vnode(volume->FSVolume(), fromDir->Parent(),
-			(void**)&fromGrand.inode);
-		if (held != B_OK)
-			return unlock_pair(first, second, held);
-		fromGrand.held = true;
-	}
-	if (toDir != fromDir && toDir->ID() != 1) {
-		status_t held = get_vnode(volume->FSVolume(), toDir->Parent(),
-			(void**)&toGrand.inode);
-		if (held != B_OK) {
-			release_parent(volume, &fromGrand);
-			return unlock_pair(first, second, held);
-		}
-		toGrand.held = true;
+	status_t held = hold_folder_above(volume, fromDir, &fromGrand);
+	if (held == B_OK && toDir != fromDir)
+		held = hold_folder_above(volume, toDir, &toGrand);
+	if (held != B_OK) {
+		release_parent(volume, &fromGrand);
+		return unlock_pair(first, second, held);
 	}
 	exfat_node fromNode;
 	exfat_node toNode;
@@ -1043,6 +1044,15 @@ exfat_write_stat(fs_volume* _volume, fs_vnode* _node, const struct stat* stat,
 		| B_STAT_MODIFICATION_TIME
 			| B_STAT_CREATION_TIME | B_STAT_ACCESS_TIME
 			| B_STAT_CHANGE_TIME)) != 0) {
+		// The commit of data that is still to be written sets both times. When
+		// only the access time is given, the file gets the current time as the
+		// modification time here, and the commit leaves both as they are.
+		// (Looked up before MetaLock(): it locks the pages of the file.)
+		const bool accessOnly = (mask & B_STAT_ACCESS_TIME) != 0
+			&& (mask & B_STAT_MODIFICATION_TIME) == 0
+			&& inode->IsFile() && !inode->IsTimeKept()
+			&& (inode->NeedsCommit() || has_unwritten_pages(inode,
+				inode->ValidSize(), inode->Size()));
 		held_parent parent;
 		held_parent grand;
 		status = hold_parent(volume, inode, &parent, &grand);
@@ -1106,11 +1116,17 @@ exfat_write_stat(fs_volume* _volume, fs_vnode* _node, const struct stat* stat,
 			status = exfat_set_times(volume->Store(), volume->Disk(),
 				parent.held ? &parent.node : NULL, &node, EXFAT_TIME_CREATE,
 				&createTime);
+		if (status == B_OK && accessOnly) {
+			const exfat_time now = current_time();
+			status = exfat_set_times(volume->Store(), volume->Disk(),
+				parent.held ? &parent.node : NULL, &node, EXFAT_TIME_MODIFY,
+				&now);
+		}
 		note_disk(volume, status);
 		if (status == B_OK) {
 			// A copy sets the time on the open file, after the last write. The
 			// commit at close must not replace it with the current time.
-			if ((mask & B_STAT_MODIFICATION_TIME) != 0)
+			if ((mask & B_STAT_MODIFICATION_TIME) != 0 || accessOnly)
 				inode->SetTimeKept(true);
 			adopt(inode, &node, parent.held ? parent.inode
 				: volume->RootNode());
@@ -1806,6 +1822,18 @@ exfat_fsync(fs_volume* _volume, fs_vnode* _node, bool /*dataOnly*/)
 		}
 		return status;
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Akakor
+	// SPDX-License-Identifier: MIT
+	// The kernel calls this for every file and folder that it forgets, also when
+	// it was only read. Everything that was written before the last flush is on
+	// the disk already, and a flush of a stick can take long.
+	if (status == B_OK && !inode->NeedsCommit()
+		&& volume->Writes() == volume->FlushedWrites()) {
+		inode->WriteUnlock();
+		return behind;
+	}
+	// SPDX-SnippetEnd
 	// The data has to be on the disk before the entry that says so. That entry
 	// can be in the block cache already, from a close(). When nothing changed
 	// since the last sync, the flush at the end is enough.
@@ -1814,10 +1842,18 @@ exfat_fsync(fs_volume* _volume, fs_vnode* _node, bool /*dataOnly*/)
 	if (status == B_OK && inode->NeedsCommit())
 		status = commit_entry(inode, valid);
 	inode->WriteUnlock();
+	// (before the last flush: what is written from here on may miss it)
+	const int64 writes = volume->Writes();
 	if (status == B_OK)
 		status = block_cache_sync(volume->BlockCache());
 	if (status == B_OK)
 		status = volume->FlushDrive();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Akakor
+	// SPDX-License-Identifier: MIT
+	if (status == B_OK)
+		volume->SetFlushedWrites(writes);
+	// SPDX-SnippetEnd
 	return status != B_OK ? status : behind;
 }
 
