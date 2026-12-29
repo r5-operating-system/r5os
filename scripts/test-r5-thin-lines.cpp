@@ -330,9 +330,10 @@ public:
 	{
 		int32 x = fMap.EdgeX(unitX);
 		int32 y = fMap.EdgeY(unitY);
-		// the run may begin a little before its unit
+		// the run may begin a little before its unit, or after it (the last
+		// side of a ring in a ring)
 		int32 best = 0;
-		for (int32 i = -2; i <= fMap.scale; i++) {
+		for (int32 i = -2; i <= fMap.scale + 1; i++) {
 			int32 px = across ? x + i : x;
 			int32 py = across ? y : y + i;
 			if (px < 0 || py < 0 || px >= fWidth || py >= fHeight
@@ -1096,6 +1097,22 @@ test_frames(int32 percent)
 		{ "all, then inside", [](Canvas& c, const box& r) {
 			c.FillRound(r, 0, kInk);
 			c.FillRound(Canvas::Inset(r, 1), 0, kWhite); } },
+		// r5_fill_round_rect() without a radius is BView::FillRect()
+		{ "all, then inside, as rectangles", [](Canvas& c, const box& r) {
+			c.Fill(r, kInk);
+			c.Fill(Canvas::Inset(r, 1), kWhite); } },
+		{ "all, then a gradient inside", [](Canvas& c, const box& r) {
+			c.Fill(r, kInk);
+			c.Gradient(Canvas::Inset(r, 1), kWhite); } },
+		{ "all, then two parts inside", [](Canvas& c, const box& r) {
+			box in = Canvas::Inset(r, 1);
+			c.Fill(r, kInk);
+			c.Fill(box(in.v[0], in.v[1], in.v[2], in.v[1] + 7), kWhite);
+			c.Fill(box(in.v[0], in.v[1] + 7, in.v[2], in.v[3]), kWhite); } },
+		{ "three inside each other", [](Canvas& c, const box& r) {
+			c.Fill(Canvas::Inset(r, -1), kPanel);
+			c.Fill(r, kInk);
+			c.Fill(Canvas::Inset(r, 1), kWhite); } },
 		{ "four lines in an array, then inside", [](Canvas& c, const box& r) {
 			haiku_frame(c, r, kInk, kInk, kInk, kInk);
 			c.Fill(Canvas::Inset(r, 1), kWhite); } },
@@ -1168,6 +1185,184 @@ test_frames(int32 percent)
 					"%d %%, %s, at %d, size %d: a corner is wrong",
 					(int)percent, way.name, (int)(4 + p), (int)size);
 			}
+		}
+	}
+}
+
+
+//! BAppearanceKit::r5ui_fill_framed(), which draws the cards of libr5ui.
+static void
+draw_card(Canvas& c, const box& r, float radius, color line, color face,
+	int32 width = 1)
+{
+	const box in = Canvas::Inset(r, width);
+	if (radius > 0)
+		c.FillRound(r, radius, line);
+	else
+		c.Fill(r, line);
+	if (radius > width)
+		c.FillRound(in, radius - width, face);
+	else
+		c.Fill(in, face);
+}
+
+
+/*!	Many fills inside each other: the first three rings have one width, no
+	ring is lost, and the last one is still near its place.
+*/
+static void
+test_rings(int32 percent)
+{
+	const float scale = percent / 100.0f;
+	const int32 width = R5ThinLines::Width(scale);
+	for (int32 p = 0; p < 16; p++) {
+		Canvas c(64, 64, scale, true);
+		c.Erase(box(0, 0, 64, 64), kPanel);
+		const box r = at(p, p, 40 + p % 3, 40);
+		for (int32 i = 0; i < 12; i++)
+			c.Fill(Canvas::Inset(r, i), i & 1 ? kWhite : kInk);
+		const box e = c.Real(r);
+		const int32 y = (e.v[1] + e.v[3]) / 2;
+		for (int32 side = 0; side < 2; side++) {
+			std::vector<int32> runs;
+			color last = kPanel;
+			for (int32 i = 0; i < e.Size(0) / 2; i++) {
+				color pixel = c.At(side ? e.v[2] - 1 - i : e.v[0] + i, y);
+				if (pixel != last)
+					runs.push_back(0);
+				runs.back()++;
+				last = pixel;
+			}
+			CHECK(runs.size() == 12, "%d %%: %d of 12 rings at %d",
+				(int)percent, (int)runs.size(), (int)p);
+			int32 all = 0;
+			for (size_t i = 0; i + 1 < runs.size(); i++) {
+				CHECK(runs[i] >= width && runs[i] <= width + 1
+						&& (i > 2 || runs[i] == width),
+					"%d %%: ring %d at %d is %d wide", (int)percent, (int)i,
+					(int)p, (int)runs[i]);
+				all += runs[i];
+			}
+			CHECK(fabsf(all - 11 * scale) < 4.1f,
+				"%d %%: the last ring at %d is %d pixels in", (int)percent,
+				(int)p, (int)all);
+		}
+	}
+}
+
+
+//! Cards as on a page of Settings, one with its ring and one with the focus.
+static void
+draw_cards(Canvas& c, float radius, int32 p)
+{
+	c.Erase(box(0, 0, 90, 150), kPanel);
+	draw_card(c, at(5 + p % 5, 3 + p, 60 + p % 3, 30), radius, kInk, kWhite);
+	draw_card(c, at(5 + p % 5, 38 + p, 60 + p % 3, 41), radius, kInk, kWhite,
+		2);
+	const box last = at(5 + p % 5, 84 + p, 60 + p % 3, 41);
+	draw_card(c, last, radius, kInk, kWhite);
+	draw_card(c, Canvas::Inset(last, 4), max_c(radius - 4, 0.0f), kInk,
+		kWhite);
+}
+
+
+/*!	The cards of libr5ui, square and round: a line that is what two fills
+	leave has one width at all sides. A part drawn again is the same, and at a
+	whole scale nothing changes.
+*/
+static void
+test_cards(int32 percent)
+{
+	const float scale = percent / 100.0f;
+	// at one point a square inside a round shape
+	for (float radius : { 0.0f, 1.0f, 3.0f, 8.0f }) {
+		for (int32 p = 0; p < 20; p++) {
+			Canvas c(90, 150, scale, true);
+			draw_cards(c, radius, p);
+			const int32 x = 5 + p % 5, w = 60 + p % 3;
+			struct {
+				box		card;
+				int32	width;
+			} const lines[] = {
+				{ at(x, 3 + p, w, 30), 1 },
+				{ at(x, 38 + p, w, 41), 2 },
+				{ at(x, 84 + p, w, 41), 1 },
+				{ Canvas::Inset(at(x, 84 + p, w, 41), 4), 1 }
+			};
+			for (const auto& line : lines) {
+				const box& r = line.card;
+				const int32 wanted = (int32)floorf(line.width * scale);
+				const int32 mx = (r.v[0] + r.v[2]) / 2;
+				const int32 my = (r.v[1] + r.v[3]) / 2;
+				int32 runs[4] = { c.Run(r.v[0], my, true, kInk),
+					c.Run(mx, r.v[1], false, kInk),
+					c.Run(r.v[2] - 1, my, true, kInk),
+					c.Run(mx, r.v[3] - 1, false, kInk) };
+				for (int32 i = 0; i < 4; i++) {
+					CHECK(runs[i] == wanted,
+						"%d %%, card with radius %d at %d: side %d is %d, "
+						"not %d", (int)percent, (int)radius, (int)p, (int)i,
+						(int)runs[i], (int)wanted);
+				}
+			}
+
+			srand(percent + p);
+			for (int32 i = 0; i < 12; i++) {
+				int32 left = rand() % 80, top = rand() % 140;
+				int32 right = left + 1 + rand() % 40;
+				int32 bottom = top + 1 + rand() % 40;
+				box dirty(left, top, min_c(right, (int32)90),
+					min_c(bottom, (int32)150));
+				Canvas part(c);
+				part.Spoil(dirty);
+				part.Begin(dirty);
+				draw_cards(part, radius, p);
+				CHECK(part == c, "%d %%, cards with radius %d at %d: a part "
+					"drawn again differs", (int)percent, (int)radius, (int)p);
+			}
+			if (percent % 100 == 0) {
+				Canvas before(90, 150, scale, false);
+				draw_cards(before, radius, p);
+				CHECK(before == c, "%d %%, cards with radius %d at %d: a "
+					"pixel changed", (int)percent, (int)radius, (int)p);
+			}
+		}
+	}
+}
+
+
+/*!	A fill that leaves one unit at some sides only, and a line that was drawn
+	in that unit since: the line keeps its pixels.
+*/
+static void
+test_fill_inside(int32 percent)
+{
+	const float scale = percent / 100.0f;
+	const int32 width = R5ThinLines::Width(scale);
+	for (int32 p = 0; p < 16; p++) {
+		Canvas c(64, 64, scale, true);
+		c.Erase(box(0, 0, 64, 64), kPanel);
+		// a head with a line under it
+		c.Fill(box(p, p, p + 40, p + 20), kInk);
+		c.Fill(box(p, p, p + 40, p + 19), kWhite);
+		CHECK(c.Run(p + 20, p + 19, false, kInk) == width,
+			"%d %%: the line under a head at %d is %d wide", (int)percent,
+			(int)p, (int)c.Run(p + 20, p + 19, false, kInk));
+		CHECK(c.Count(kInk) == width * c.Real(box(p, 0, p + 40, 1)).Size(0),
+			"%d %%: more than the line under a head at %d", (int)percent,
+			(int)p);
+		// a short line in the unit that is left
+		for (int32 bottom = 0; bottom < 2; bottom++) {
+			Canvas d(64, 64, scale, true);
+			d.Fill(box(0, 0, 64, 64), kPanel);
+			d.Fill(box(p, p, p + 40, p + 20), kFace);
+			int32 y = bottom ? p + 19 : p;
+			d.Line(p + 5, y, p + 15, y, kInk);
+			const int32 before = d.Count(kInk);
+			d.Fill(Canvas::Inset(box(p, p, p + 40, p + 20), 1), kWhite);
+			CHECK(d.Count(kInk) == before && d.Count(kNothing) == 0,
+				"%d %%: a fill covers a line beside it at %d", (int)percent,
+				(int)p);
 		}
 	}
 }
@@ -1408,6 +1603,12 @@ test_corners(int32 percent)
 				draw_field(c, kModern, Canvas::Inset(r, -1), false); } },
 		{ "a box in R5 Modern", false, kThin, 12,
 			[](Canvas& c, const box& r) { draw_box(c, kModern, r); } },
+		{ "a card in R5 Modern", false, kInk, 12,
+			[](Canvas& c, const box& r) {
+				draw_card(c, r, 8, kInk, kPanel); } },
+		{ "a chosen card in R5 Modern", false, kInk, 12,
+			[](Canvas& c, const box& r) {
+				draw_card(c, r, 8, kInk, kPanel, 2); } },
 		{ "a tab in R5 Modern", true, kThin, 12,
 			[](Canvas& c, const box& r) {
 				c.Clip(r);
@@ -1639,6 +1840,9 @@ main(int argc, char** argv)
 		test_width(percent);
 		test_corners(percent);
 		test_frames(percent);
+		test_cards(percent);
+		test_rings(percent);
+		test_fill_inside(percent);
 		test_side_by_side(percent);
 		test_window_frame(percent);
 		test_tab_buttons(percent);

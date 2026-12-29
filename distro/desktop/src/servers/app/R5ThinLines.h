@@ -19,7 +19,11 @@
  *    gets its spare pixels back. So controls below each other stay aligned.
  *  - A round shape one unit inside the one drawn just before it leaves a ring
  *    of the width of a line, also round the corners: the two arcs have one
- *    centre.
+ *    centre. With two units all round it is twice the scale, rounded down.
+ *  - A fill inside another fill, or inside a round rectangle, does the same
+ *    side by side: one unit that is left at a side is a line there. So a
+ *    square card, a fill in the colour of the line and a smaller one over it
+ *    (r5ui_fill_framed()), has a line of one width.
  *  - A corner of at most three units counts in widths of a line, as it looks
  *    at 100 %. The square contents of a frame (a list in a scroll view) cover
  *    the inside of such an arc. With a larger one the frame would not close.
@@ -121,7 +125,8 @@ public:
 		:
 		fViewID(0),
 		fClippingID(0),
-		fOrder(0)
+		fOrder(0),
+		fRoundKind(kRoundRect)
 	{
 		ForgetLines();
 	}
@@ -153,6 +158,7 @@ public:
 		fLineCount = 0;
 		fFillCount = 0;
 		fRoundValid = false;
+		fRoundKnown = false;
 	}
 
 	// pixels
@@ -247,7 +253,7 @@ public:
 			r5_edges spare = _FrameSpare(units, outer, inner, i);
 			sides[i].wide = _Spare(sides[i], spare, clipping, _pixels);
 			if (sides[i].wide)
-				inner.v[i] = spare.v[i < 2 ? i + 2 : i - 2];
+				inner.v[i] = spare.v[i ^ 2];
 		}
 		_AddRing(outer, inner, _pixels);
 		for (int32 i = 0; i < 4; i++)
@@ -263,6 +269,7 @@ public:
 	{
 		fRoundValid = false;
 		r5_edges pixels = _Edges(units);
+		_PlaceInside(units, pixels);
 		_Touch(units, pixels, &_pixels);
 		// the whole fill first
 		r5_thin_pixels parts(_pixels);
@@ -294,6 +301,8 @@ public:
 				fFills[kept++] = fFills[i];
 		}
 		fFillCount = kept;
+		if (_Contains(units, fRound.units))
+			fRoundKnown = false;
 	}
 
 	/*!	A filled rectangle with round corners, or a filled ellipse. \a radii
@@ -315,19 +324,17 @@ public:
 		}
 		if (fRoundValid && fRoundKind == kind
 			&& fRound.clipping == fClippingID) {
-			const r5_edges& last = fRound.units;
-			if (units.v[0] == last.v[0] + 1 && units.v[1] == last.v[1] + 1
-				&& units.v[2] == last.v[2] - 1
-				&& units.v[3] == last.v[3] - 1
-				&& units.Size(0) >= 1 && units.Size(1) >= 1) {
-				r5_edges inside = _Inset(fRound.pixels);
+			const int32 ring = _Ring(fRound.units, units);
+			if (ring == 1 || (ring == 2 && kind == kRoundRect)) {
+				const int32 width = Width(ring * fMap.scale);
+				r5_edges inside = _Inset(fRound.pixels, width);
 				if (!inside.IsEmpty()) {
 					pixels = inside;
 					for (int32 i = 0; i < 2 && radii != NULL; i++) {
-						float less = fRoundGiven[i] - given[i];
-						if (given[i] > 0 && less > 0.9f * fMap.scale
-							&& less < 1.1f * fMap.scale)
-							radii[i] = _InnerRadius(fRoundRadii[i]);
+						float less = (fRoundGiven[i] - given[i]) / fMap.scale;
+						if (given[i] > 0 && less > ring - 0.1f
+							&& less < ring + 0.1f)
+							radii[i] = max_c(0.0f, fRoundRadii[i] - width);
 					}
 				}
 			}
@@ -339,8 +346,10 @@ public:
 		fRound.units = units;
 		fRound.pixels = pixels;
 		fRound.clipping = fClippingID;
+		fRound.order = ++fOrder;
 		fRoundKind = kind;
 		fRoundValid = true;
+		fRoundKnown = true;
 		return pixels;
 	}
 
@@ -372,7 +381,7 @@ public:
 			if (over || _IsUnder(sides[i], spare, clipping))
 				continue;
 			sides[i].wide = true;
-			_inner.v[i] = spare.v[i < 2 ? i + 2 : i - 2];
+			_inner.v[i] = spare.v[i ^ 2];
 		}
 		for (int32 i = 0; i < 4; i++) {
 			sides[i].round = true;
@@ -390,6 +399,8 @@ private:
 		// lines side by side get fewer pixels than their units have; more
 		// than this and one of them is a pixel wider
 		kMaxShift		= 2,
+		// the same for fills inside each other: three rings are even
+		kMaxInsideShift	= 3,
 		// corners up to this many units are made of lines
 		kSmallRadius	= 3,
 		// lines side by side that share their spare pixels
@@ -479,11 +490,72 @@ private:
 			_Edge(0, units.v[2]), _Edge(1, units.v[3]));
 	}
 
-	r5_edges _Inset(const r5_edges& pixels) const
+	static r5_edges _Inset(const r5_edges& pixels, int32 width)
 	{
-		int32 width = Width(fMap.scale);
 		return r5_edges(pixels.v[0] + width, pixels.v[1] + width,
 			pixels.v[2] - width, pixels.v[3] - width);
+	}
+
+	//! How many units \a outer is larger at every side; 0 when they differ.
+	static int32 _Ring(const r5_edges& outer, const r5_edges& inner)
+	{
+		const int32 ring = inner.v[0] - outer.v[0];
+		if (ring <= 0 || inner.IsEmpty() || inner.v[1] - outer.v[1] != ring
+			|| outer.v[2] - inner.v[2] != ring
+			|| outer.v[3] - inner.v[3] != ring)
+			return 0;
+		return ring;
+	}
+
+	/*!	The sides of a fill inside the last one that is under all of it. What
+		is left of that one at a side is a line when it is one unit, or two
+		all round. Where a line was drawn since, _Touch() has the answer.
+	*/
+	void _PlaceInside(const r5_edges& units, r5_edges& _pixels) const
+	{
+		const item* outer = NULL;
+		for (int32 i = fFillCount - 1; i >= 0 && outer == NULL; i--) {
+			if (fFills[i].clipping == fClippingID
+				&& _Contains(fFills[i].units, units))
+				outer = fFills + i;
+		}
+		if (fRoundKnown && fRoundKind == kRoundRect
+			&& fRound.clipping == fClippingID
+			&& _Contains(fRound.units, units)
+			&& (outer == NULL || fRound.order > outer->order))
+			outer = &fRound;
+		if (outer == NULL)
+			return;
+
+		const int32 ring = _Ring(outer->units, units);
+		r5_edges inside(_pixels);
+		for (int32 i = 0; i < 4; i++) {
+			const int32 sign = i < 2 ? 1 : -1;
+			const int32 left = (units.v[i] - outer->units.v[i]) * sign;
+			if ((left > 1 && ring != 2) || _IsLineAt(units, i))
+				continue;
+			inside.v[i] = outer->pixels.v[i]
+				+ (left == 0 ? 0 : sign * Width(left * fMap.scale));
+			if ((_pixels.v[i] - inside.v[i]) * sign > kMaxInsideShift)
+				inside.v[i] = _pixels.v[i] - sign * kMaxInsideShift;
+		}
+		if (!inside.IsEmpty())
+			_pixels = inside;
+	}
+
+	//! Whether a line lies against side \a side of \a units, or a part of it.
+	bool _IsLineAt(const r5_edges& units, int32 side) const
+	{
+		const int32 axis = side & 1;
+		for (int32 i = 0; i < fLineCount; i++) {
+			const item& line = fLines[i];
+			if (line.axis == axis && !line.announced
+				&& line.clipping == fClippingID
+				&& line.units.v[side ^ 2] == units.v[side]
+				&& _Overlap(line.units, units, 1 - axis))
+				return true;
+		}
+		return false;
 	}
 
 	static bool _Contains(const r5_edges& a, const r5_edges& b)
@@ -814,13 +886,13 @@ private:
 		for (int32 i = 0; i < 4; i++) {
 			r5_edges side(units);
 			if (i < 2)
-				side.v[i + 2] = units.v[i] + 1;
+				side.v[i ^ 2] = units.v[i] + 1;
 			else
-				side.v[i - 2] = units.v[i] - 1;
+				side.v[i ^ 2] = units.v[i] - 1;
 			_PlaceLine(side, i & 1, false, i < 2 ? kSideFirst : kSideLast,
 				sides[i]);
 			_outer.v[i] = sides[i].pixels.v[i];
-			_inner.v[i] = sides[i].pixels.v[i < 2 ? i + 2 : i - 2];
+			_inner.v[i] = sides[i].pixels.v[i ^ 2];
 		}
 		for (int32 i = 0; i < 4; i++) {
 			const int32 along = 1 - (i & 1);
@@ -838,9 +910,9 @@ private:
 		const int32 along = 1 - axis;
 		if (i < 2) {
 			spare.v[i] = inner.v[i];
-			spare.v[i + 2] = _Edge(axis, units.v[i] + 1);
+			spare.v[i ^ 2] = _Edge(axis, units.v[i] + 1);
 		} else {
-			spare.v[i - 2] = _Edge(axis, units.v[i] - 1);
+			spare.v[i ^ 2] = _Edge(axis, units.v[i] - 1);
 			spare.v[i] = inner.v[i];
 		}
 		spare.v[along] = inner.v[along];
@@ -1042,7 +1114,9 @@ private:
 	int32			fFillCount;
 	item			fRound;
 	round_kind		fRoundKind;
+	// it is the last thing that was drawn; it is still there
 	bool			fRoundValid;
+	bool			fRoundKnown;
 	// its corners in pixels, as given and as drawn
 	float			fRoundGiven[2];
 	float			fRoundRadii[2];

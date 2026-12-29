@@ -255,6 +255,7 @@ So the painter remembers the last lines and fills of a window (`src/servers/app/
 - If nothing touches it, the pixel shows what was painted there before. If nothing was painted there, the line covers it, as it did before this change. No pixel is left unpainted.
 - Three to five lines next to each other on nothing, the border of a Classic window, share their spare pixels. The first and last keep the width of a line and the middle one gets the rest.
 - A frame closes at its round corners. The two arcs of a line have one centre, so the line is as thick there as on its sides. A corner of at most three units counts in widths of a line and looks as at 100 %: 3 pixels at 125, 150 and 175 %, 6 at 250 %. With a larger one the square contents of a scroll view cover the inside of the arc, and a hole was left.
+- A line can also be what two fills leave: the whole shape in the colour of the line, and a face one unit smaller over it. The cards of libr5ui (`r5ui_fill_framed()`) and the choices in the account dialogs of Settings are drawn so. A fill inside another fill or inside a round rectangle therefore leaves the width of a line at each side where one unit is left. With two units left all round it leaves twice the scale, rounded down: 2 pixels at 125 %, 3 at 150 and 175 %, 5 at 250 %. Three rings inside each other are even; a further one can be a pixel wider, so that the inside stays near its place.
 - An update of a part of a window gives the same pixels as drawing all of it. app_server passes the painter the view and the clipping that the program asked for, apart from the part that is dirty. A line outside that part is still remembered.
 
 Other ways that were looked at: thinner lines without a memory (gaps in the colour of the background), a pen rounded to the nearest pixel (lies over its neighbour), a separate pass at the end of an update (does not know which fill belongs to which line), and changing each control look and program (many places, and programs of others would not be reached).
@@ -275,6 +276,7 @@ The round corners of the active tab in Classic (`HaikuControlLook`) use one clip
 
 - A single point, a line shorter than three units and a pen other than 1 are as before. So are the inverting and other special drawing modes, a view with a transform, and an alpha mask.
 - The seams between windows are as before.
+- A view that is one unit wide and has only a view colour is as before, because nothing is painted under it. The line beside the filters on the search page of Appsolutely is one.
 - The spare pixel inside a window border also ends a line that runs up to it. At 150 % the line under the tabs of a tab view can stop one pixel before the right border.
 - The rule for small corners goes up to three units. With a larger font the frame of a scroll view has a larger radius, and its corners can be thin, at 100 % too.
 - An outline drawn after a gradient that lies inside it can still be a pixel wider in some places.
@@ -283,7 +285,7 @@ The round corners of the active tab in Classic (`HaikuControlLook`) use one clip
 
 ### Checks
 
-`scripts/test-r5-thin-lines.cpp` draws the calls of the three looks on the host, at every position and all seven steps. It checks the width, that no pixel is left over, that parts that touch still touch, that a frame closes at its corners as well as at 100 % (or for about a half, as an arc between two pixels), that a part drawn again gives the same pixels, and that nothing changes at 100, 200 and 300 %. With the old way of drawing it fails at each of the four steps. It uses the class of app_server, but not Skia or the server around it.
+`scripts/test-r5-thin-lines.cpp` draws the calls of the three looks on the host, at every position and all seven steps. It checks the width, that no pixel is left over, that parts that touch still touch, that a line between two fills has one width, square and round, that a frame closes at its corners as well as at 100 % (or for about a half, as an arc between two pixels), that a part drawn again gives the same pixels, and that nothing changes at 100, 200 and 300 %. With the old way of drawing it fails at each of the four steps. It uses the class of app_server, but not Skia or the server around it.
 
 ![Before and after at 125 %](scale-lines-125.png)
 
