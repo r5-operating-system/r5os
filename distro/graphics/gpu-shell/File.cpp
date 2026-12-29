@@ -108,12 +108,12 @@ caller_is_app_server()
 
 
 uint64
-file_memory_limit()
+system_memory()
 {
 	system_info info;
 	if (get_system_info(&info) != B_OK)
 		return 0;
-	return (uint64)info.max_pages * B_PAGE_SIZE / 4;
+	return (uint64)info.max_pages * B_PAGE_SIZE;
 }
 
 
@@ -126,6 +126,7 @@ File::File(team_id team, uid_t uid)
 	fCore(NULL),
 	fTeam(team),
 	fUid(uid),
+	fDesktop(false),
 	fContexts(0),
 	fContextNumber(0),
 	fLost(false),
@@ -136,7 +137,6 @@ File::File(team_id team, uid_t uid)
 	fMaxHandles(0),
 	fHandleCount(0),
 	fFreeNumber(1),
-	fPending(0),
 	fMappings(NULL),
 	fMappingCount(0),
 	fMappingRoom(0),
@@ -167,14 +167,20 @@ File::~File()
 }
 
 
-status_t
-File::Init(uint32 maxHandles)
+/*! Makes the table larger when it has to be. */
+bool
+File::HasRoomFor(uint32 number)
 {
-	fHandles = (Handle**)calloc(maxHandles, sizeof(Handle*));
-	if (fHandles == NULL)
-		return B_NO_MEMORY;
-	fMaxHandles = maxHandles;
-	return B_OK;
+	if (number <= fMaxHandles)
+		return true;
+	const uint32 room = fMaxHandles == 0 ? 64 : fMaxHandles * 2;
+	void* handles = realloc(fHandles, room * sizeof(Handle*));
+	if (handles == NULL)
+		return false;
+	fHandles = (Handle**)handles;
+	memset(fHandles + fMaxHandles, 0, (room - fMaxHandles) * sizeof(Handle*));
+	fMaxHandles = room;
+	return true;
 }
 
 
