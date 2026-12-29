@@ -1,0 +1,137 @@
+#!/bin/bash
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+#
+# Starts AMD's own driver, unchanged, on the layer and on the made-up card of
+# scripts/linux-layer-test/amd_card.c, in a program on a Linux PC. It shows what
+# the driver does up to where a real card has to answer by itself.
+#
+#	LINUX_SRC=<Linux 7.3.11> VFCT=<file> FIRMWARE=<folder> \
+#		scripts/test-linux-amdgpu.sh
+#
+# VFCT is the ACPI table with the video BIOS of a computer with such a card, and
+# FIRMWARE has AMD's files (green_sardine_*.bin). Neither is in this repository.
+# WORK=<folder> keeps what was compiled. The next time a file is compiled again when
+# it or its flags are different, or all of them with ALL=1, for another header.
+
+set -eu
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+LAYER="$ROOT/distro/graphics/linux-layer"
+PORTED="$ROOT/distro/third_party/linux-layer"
+FROM="$ROOT/scripts/linux-layer-test"
+: "${LINUX_SRC:?}" "${VFCT:?}" "${FIRMWARE:?}"
+OUT="$(mktemp -d)"
+trap 'rm -rf "$OUT"' EXIT
+OBJECTS="${WORK:-$OUT}/objects"
+mkdir -p "$OUT/linux" "$OUT/names" "$OBJECTS"
+
+source "$ROOT/scripts/linux-layer-files.sh"
+for driver in i915 amdgpu; do
+	python3 "$ROOT/scripts/linux-core.py" headers "$LINUX_SRC" \
+		"$(list_of "$driver")" "$OUT/linux"
+done
+core_tree amdgpu
+FILES=("$LAYER"/src/*.c "$PORTED"/src/*.c "${LINUX_FILES[@]}" "$LAYER"/drm/*.c
+	"${CORE_FILES[@]}" "$FROM/amdgpu.c")
+
+# a header that nobody has in this set is empty, as in the other tests
+for name in $(cat "${FILES[@]}" "${LINUX_HEADERS[@]}" "${CORE_HEADERS[@]}" \
+		$(find "$LAYER/include" "$PORTED/include" "$OUT/linux" -name '*.h') \
+		| sed -n 's/^#[ \t]*include[ \t]*<\([^>]*\/[^>]*\)>.*/\1/p' | sort -u); do
+	[ -e "$LAYER/include/$name" ] || [ -e "$PORTED/include/$name" ] \
+		|| [ -e "$OUT/linux/$name" ] || [ -e "$OUT/linux/uapi/$name" ] \
+		|| [ -e "$OUT/core/drivers/gpu/drm/amd/display/dc/$name" ] \
+		|| [ -e "$OUT/names/$name" ] \
+		|| { mkdir -p "$OUT/names/$(dirname "$name")"; : > "$OUT/names/$name"; }
+done
+python3 "$ROOT/distro/gpu-firmware/make-table.py" "$ROOT/distro/gpu-firmware/firmware.tsv" \
+	"$OUT/r5_firmware_rows.h"
+
+# what C does not promise and Linux counts on (its own build has the flags for it)
+# would be most of what "undefined" says
+SANITIZE=(-fsanitize=address)
+OPTIMIZE=-O1
+if [ -n "${STACK:-}" ]; then
+	# how much of its stack each thread needs, compiled as R5's driver is
+	SANITIZE=(-mno-red-zone -fno-stack-protector)
+	OPTIMIZE=-O2
+fi
+flags=(-std=gnu11 -g1 "$OPTIMIZE" -Wall -Wno-unused-function -fno-strict-aliasing
+	-fno-strict-overflow -fno-delete-null-pointer-checks -fno-omit-frame-pointer "${SANITIZE[@]}")
+inc=(-nostdinc -isystem "$(gcc -print-file-name=include)" -I"$LAYER/include"
+	-I"$PORTED/include" -I"$OUT/linux" -I"$OUT/linux/uapi" -I"$OUT/names"
+	-DR5_REGISTER_HOOKS -include r5_linux.h)
+SHELL_INC=(-I"$ROOT/distro/graphics/gpu-shell"
+	-I"$ROOT/distro/graphics/headers/private/r5gpu" -I"$LAYER/amdgpu")
+objects=()
+
+# compile <file> <object> <compiler and flags>, unless it was done before
+compile()
+{
+	local file="$1" object="$2" sum
+	shift 2
+	objects+=("$object")
+	sum="$({ echo "${*//"$OUT"/}"; cat "$file"; } | md5sum)"
+	if [ -e "$object" ] && [ -z "${ALL:-}" ]; then
+		[ -z "${SEED:-}" ] || [ -e "$object.sum" ] || echo "$sum" > "$object.sum"
+		[ "$(cat "$object.sum" 2>/dev/null)" != "$sum" ] || return 0
+	fi
+	while [ "$(jobs -rp | wc -l)" -ge "${JOBS:-6}" ]; do
+		wait -n || true
+	done
+	{ if "$@" -c "$file" -o "$object"; then
+			echo "$sum" > "$object.sum"
+		else
+			rm -f "$object"
+		fi
+	} &
+}
+
+for file in "${FILES[@]}"; do
+	object="${file#"$OUT/core/drivers/gpu/drm/"}"
+	object="${object#"$ROOT/"}"
+	object="${object#"$LINUX_SRC/"}"
+	object="$OBJECTS/$(echo "${object%.c}" | tr / _).o"
+	extra=()
+	[ "$file" != "$FROM/amdgpu.c" ] || extra=("${SHELL_INC[@]}")
+	# Linux wants a function of it inline, and -O1 does not do that
+	[ "${file##*/}" != sched_rq.c ] || extra=(-O2)
+	compile "$file" "$object" gcc "${flags[@]}" "${inc[@]}" -ffreestanding \
+		$(linux_flags "$file") "${extra[@]}"
+done
+for file in host host_user host_mmap amd_card; do
+	compile "$FROM/$file.c" "$OBJECTS/$file.o" gcc "${flags[@]}" \
+		-I"$PORTED/include" -I"$LAYER/include"
+done
+compile "$LAYER/haiku/r5_firmware_list.cpp" "$OBJECTS/r5_firmware_list.o" \
+	g++ -std=c++17 -g1 -O1 "${SANITIZE[@]}" -I"$OUT" -I"$LAYER/include" \
+	-I"$ROOT/distro/graphics/headers/private/r5gpu"
+wait
+for object in "${objects[@]}"; do
+	[ -e "$object" ] || { echo "not compiled: $object"; exit 1; }
+done
+g++ "${SANITIZE[@]}" "${objects[@]}" -lpthread -o "$OUT/test"
+echo "${#objects[@]} files"
+
+# four starts at the same time: all of it, without the screens, a computer that goes
+# off, and a card that fails near the end of its start
+cat > "$OUT/known" <<END
+leak:amdgpu_dm_create_i2c
+leak:amdgpu_ras_register_ras_block
+leak:amdgpu_fence_driver_init_ring
+leak:drm_sched_init
+leak:smu_early_init
+END
+run() {
+	env "$2" LSAN_OPTIONS="suppressions=$OUT/known" timeout "${LIMIT:-60}" "$OUT/test" > "$OUT/$1.txt" 2>&1
+	echo "exit $?" >> "$OUT/$1.txt"
+}
+run all RUN=1 & run no-screen SCREEN=0 & run rest REST=1 & run broken BROKEN=1 &
+wait
+failed=0
+for kind in all no-screen rest broken; do
+	echo "===== $kind"
+	cat "$OUT/$kind.txt"
+	tail -1 "$OUT/$kind.txt" | grep -q "^exit 0$" || failed=1
+done
+exit $failed

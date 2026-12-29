@@ -15,6 +15,7 @@ log=${R5_SYSLOG:-/boot/system/var/log/syslog}
 file=$settings/kernel/drivers/radeon_hd
 driver=$kernel/drivers/bin/radeon_hd
 mark=$settings/kernel/drivers/radeon_hd_screen_start
+trails=${R5_GPU_TRAILS:-/boot/system/var/log/r5-gpu}
 node=${R5_GPU_NODE:-/dev/gpu/radeon_hd/0}
 keep=$HOME/m10/amd
 mkdir -p "$keep"
@@ -78,13 +79,18 @@ amd)
 		r5gpuinfo
 		grep -a 'radeon_hd\|amdgpu\|gpu layer\|\[drm\]\|framebuffer' "$log"
 	} > "$name" 2>&1
+	# the steps of the last two starts, each on the disk before it began
+	for trail in start.txt start-before.txt; do
+		[ -f "$trails/$trail" ] && cp "$trails/$trail" "$keep/$trail"
+	done
 	# the log has earlier starts too, so it does not say what runs now
 	if is_off && [ -e "$node" ]; then
 		echo "AMD's own driver runs."
 		grep -a 'radeon_hd: screen: .* on, the first' "$name" | tail -1
 	elif [ -e "$mark" ]; then
 		echo "The last start with AMD's own driver showed no picture, so it is off."
-		echo "The log of that start is kept too."
+		echo "The log of that start is kept too. The last step it began:"
+		grep -av '^$' "$trails/start.txt" 2> /dev/null | tail -1
 	elif is_off; then
 		echo "AMD's own driver does not run. The log says why:"
 		grep -a "the maker's core does not run\|Fatal error\|firmware" "$name" \
