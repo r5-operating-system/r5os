@@ -4,7 +4,7 @@
  */
 
 
-#include "GraphicsCard.h"
+#include "GraphicsCardName.h"
 
 #include <Screen.h>
 

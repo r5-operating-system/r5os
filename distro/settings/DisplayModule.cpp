@@ -8,7 +8,7 @@
 
 
 #include "DisplayScreens.h"
-#include "GraphicsCard.h"
+#include "GraphicsCardName.h"
 #include "NetworkPage.h"
 #include "SettingsFont.h"
 #include "SettingsMessages.h"

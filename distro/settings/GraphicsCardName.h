@@ -4,8 +4,8 @@
  *
  * What Information and Display both say about the graphics card.
  */
-#ifndef R5_SETTINGS_GRAPHICS_CARD_H
-#define R5_SETTINGS_GRAPHICS_CARD_H
+#ifndef R5_SETTINGS_GRAPHICS_CARD_NAME_H
+#define R5_SETTINGS_GRAPHICS_CARD_NAME_H
 
 
 #include <String.h>
@@ -15,4 +15,4 @@
 BString		graphics_card_name();
 
 
-#endif	// R5_SETTINGS_GRAPHICS_CARD_H
+#endif	// R5_SETTINGS_GRAPHICS_CARD_NAME_H

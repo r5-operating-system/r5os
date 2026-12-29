@@ -7,7 +7,7 @@
 
 
 
-#include "GraphicsCard.h"
+#include "GraphicsCardName.h"
 #include "HostName.h"
 #include "RenameWindow.h"
 #include "SettingsFont.h"
