@@ -90,6 +90,9 @@ struct r5_core_facts {
 	the card, unless its line says otherwise, so none may wait for a job. An entry
 	that says "or NULL" may be missing. */
 struct r5_core_ops {
+	/*	The maker's own name of its driver, "i915" or "amdgpu". Programs show it. */
+	const char*	name;
+
 	void	(*facts)(struct r5_core_card* card, struct r5_core_facts* facts);
 	/*	True once the card is gone for good: then no fence comes any more. */
 	int		(*lost)(struct r5_core_card* card);

@@ -141,6 +141,7 @@ read_driver(const BString& path, BMessage& out)
 	if (info.ReadFromPackageFile(packagePath) != B_OK)
 		return;
 	out.AddString("package", info.Name());
+	out.AddString("vendor", info.Vendor());
 	out.AddString("version", info.Version().ToString());
 	const BStringList& licenses = info.LicenseList();
 	if (!licenses.IsEmpty())
@@ -408,6 +409,7 @@ PropertiesWindow::_DriverTab()
 {
 	BView* header = _Header(fDriverIcon, fDriverDeviceName);
 	fDriverName = value_view("driver");
+	fDriverProvider = value_view("provider");
 	fDriverFile = value_view("file");
 	fDriverSize = value_view("size");
 	fDriverDate = value_view("date");
@@ -431,18 +433,20 @@ PropertiesWindow::_DriverTab()
 		.AddGrid(B_USE_DEFAULT_SPACING, B_USE_SMALL_SPACING)
 			.Add(label_view(B_TRANSLATE("Driver:")), 0, 0)
 			.Add(fDriverName, 1, 0)
-			.Add(label_view(B_TRANSLATE("Driver file:")), 0, 1)
-			.Add(fDriverFile, 1, 1)
-			.Add(label_view(B_TRANSLATE("File size:")), 0, 2)
-			.Add(fDriverSize, 1, 2)
-			.Add(label_view(B_TRANSLATE("Date modified:")), 0, 3)
-			.Add(fDriverDate, 1, 3)
-			.Add(label_view(B_TRANSLATE("Package:")), 0, 4)
-			.Add(fDriverPackage, 1, 4)
-			.Add(label_view(B_TRANSLATE("Version:")), 0, 5)
-			.Add(fDriverVersion, 1, 5)
-			.Add(label_view(B_TRANSLATE("License:")), 0, 6)
-			.Add(fDriverLicense, 1, 6)
+			.Add(label_view(B_TRANSLATE("Provider:")), 0, 1)
+			.Add(fDriverProvider, 1, 1)
+			.Add(label_view(B_TRANSLATE("Driver file:")), 0, 2)
+			.Add(fDriverFile, 1, 2)
+			.Add(label_view(B_TRANSLATE("File size:")), 0, 3)
+			.Add(fDriverSize, 1, 3)
+			.Add(label_view(B_TRANSLATE("Date modified:")), 0, 4)
+			.Add(fDriverDate, 1, 4)
+			.Add(label_view(B_TRANSLATE("Package:")), 0, 5)
+			.Add(fDriverPackage, 1, 5)
+			.Add(label_view(B_TRANSLATE("Version:")), 0, 6)
+			.Add(fDriverVersion, 1, 6)
+			.Add(label_view(B_TRANSLATE("License:")), 0, 7)
+			.Add(fDriverLicense, 1, 7)
 		.End()
 		.AddGlue()
 		.Add(fDriverNote)
@@ -585,7 +589,7 @@ PropertiesWindow::_FillDriver()
 {
 	const char* unknown = B_TRANSLATE("Not available");
 	BString path = fDevice.GetString("driver path", "");
-	BString driverName = fDevice.GetString("driver name", "");
+	BString driverName = fDevice.GetString("driver label", "");
 	int32 kind = fDevice.GetInt32("driver kind", DM_DRIVER_NONE);
 
 	if (driverName.IsEmpty()) {
@@ -693,6 +697,23 @@ PropertiesWindow::_StartReading()
 }
 
 
+/*!	Who made the driver: the maker of the card for its own driver, R5 for what is
+	in the system's package, and otherwise who the package names.
+*/
+BString
+PropertiesWindow::_DriverProvider(const BMessage& read, const char* unknown) const
+{
+	BString maker = fDevice.GetString("driver maker", "");
+	if (!maker.IsEmpty())
+		return maker;
+	BString package = read.GetString("package", "");
+	BString vendor = read.GetString("vendor", "");
+	if (package == "haiku" || package.StartsWith("haiku_") || vendor == "R5OS")
+		return BString("R5 Operating System");
+	return vendor.IsEmpty() ? BString(unknown) : vendor;
+}
+
+
 void
 PropertiesWindow::_ShowRead(const BMessage& read)
 {
@@ -717,7 +738,9 @@ PropertiesWindow::_ShowRead(const BMessage& read)
 	}
 	fDriverDate->SetText(date);
 
-	fDriverPackage->SetText(read.GetString("package", unknown));
+	BString package = read.GetString("package", "");
+	fDriverProvider->SetText(_DriverProvider(read, unknown));
+	fDriverPackage->SetText(package.IsEmpty() ? unknown : package.String());
 	fDriverVersion->SetText(read.GetString("version", unknown));
 	fDriverLicense->SetText(read.GetString("license", unknown));
 

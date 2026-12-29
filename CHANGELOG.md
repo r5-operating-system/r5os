@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-29 - Settings and Device Manager: which graphics card, and whose driver
+
+- **Problem:** nothing in R5 showed which driver a graphics card uses. With the makers' own drivers coming (`docs/design/GPU-LINUX-CORE.md`), that has to be visible.
+- **What changed:** Settings, Display has a box Graphics under Workspaces: the card, its driver, and "Hardware accelerated" only when the card draws the desktop. With a maker's driver the second line is for example "Intel driver (i915)", otherwise "R5 driver". Device Manager's Driver tab has a line Provider, and names a maker's driver the same way.
+- **For programs:** `r5_gpu_activity_info` has a new field `driver` and `libr5power.so` a call `r5_gpu_maker_name()` (`docs/LIBR5.md`). The answer of the kernel, `r5_gpu_activity`, grew by 32 bytes; every caller is in this repository and changed with it.
+- **Also:** Information and Display take the card's name from one function. The basic drivers `vesa`, `framebuffer` and `virtio` report their own name in that place, so there the name now comes from the video BIOS, or is "Unknown".
+- **Mistake and fix:** in the first test image the Workspaces box had lost its lower border, because the text in it wraps to a second line that a `BBox` does not count. The text now asks for two lines. This image also showed "VESA driver" as the card.
+- **Tested:** `scripts/test-r5-shell.cpp` on Linux. In R5 in QEMU: Device Manager shows the provider (test image b140), and in b141 the box fits at 1030 by 610 without a scrollbar, the Workspaces box has its border, and the card is named from the video BIOS.
+- **Limits:** the texts are English until the drafts in Dutch, German and French are approved. No maker's driver has shown its name on a real card yet.
+
 ## 2026-12-29 - Graphics cards: their firmware in two packages (#6265)
 
 - **Problem:** the makers' drivers need files that the makers write for their cards. AMD's driver does not start without them. R5 had twelve files, for one chip.

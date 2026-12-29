@@ -27,10 +27,11 @@ Not shown: the nodes that only carry a driver (a driver node whose path is its p
 
 ## Which driver serves a device
 
-The kernel's `DM_GET_DRIVER_PATH` returns the node's own module, or the module of a child under `drivers/`. Device Manager adds two sources:
+The kernel's `DM_GET_DRIVER_PATH` returns the node's own module, or the module of a child under `drivers/`. Device Manager adds three sources:
 
 1. **Legacy reservation.** A legacy PCI driver that calls `reserve_device()` (FreeBSD network drivers, HDA and other audio) adds a `legacy_driver` child with the driver's name. Device Manager takes that name and finds the file in `add-ons/kernel/drivers/bin` (system, then non-packaged, then the person's).
 2. **Graphics.** Graphics drivers do not reserve. Most name their entry `/dev/graphics/<driver>_BBDDFF` (bus, device, function in hex, for example `radeon_hd_040000`). Device Manager matches that to the PCI device. `/dev/graphics/vesa` or `framebuffer` is given to the display controller when there is exactly one without a driver.
+3. **The maker's driver.** A card that Linux's `i915` or `amdgpu` draws on (`docs/design/GPU-LINUX-CORE.md`) keeps the name of its screen driver in `/dev` and in the log. `r5_get_gpu_activity()` says which driver draws, and the card is found by its PCI ids. The Driver tab then says "Intel driver (i915)", with the file `intel_gpu` or `amd_gpu`.
 
 A bus, the root or an ACPI node served by a system module counts as working.
 
@@ -50,7 +51,7 @@ USB device drivers in Haiku do not attach to a device node, so Device Manager ca
 One window per device, with tabs:
 
 - **General**: type, manufacturer, location (PCI bus/device/function, the ACPI path, or the parent), status sentence.
-- **Driver**: driver name, file, size, date, and from the driver's package the package name, version and license. Driver details lists the file and the `/dev` paths. Turn off driver / Turn on driver.
+- **Driver**: driver name, provider (Intel or AMD for their own driver, R5 for a driver in the system's package, otherwise who the package names), file, size, date, and from the driver's package the package name, version and license. Driver details lists the file and the `/dev` paths. Turn off driver / Turn on driver.
 - **Details**: every attribute of the node, one per menu item, values one per row. Cmd+C copies the selected value, or the selected text on the other tabs.
 - **Events**: the last 50 lines of `/var/log/syslog` (the last 2 MiB of the file) that name the driver or one of the device's `/dev` paths, newest first.
 
