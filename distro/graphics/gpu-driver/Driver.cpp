@@ -5,9 +5,9 @@
 
 
 /*!	Starts a maker's core under R5's shell and gives programs its node. The settings
-	of the screen's driver decide: "gpu_maker_core true" or "false". Without that line
-	it is on for the cards of Tested.cpp that say so; today that is none. The engines for
-	video stay off until they also say "gpu_maker_video true", and after a start with
+	of the screen's driver decide: "gpu_maker_core true". Without that line it is on for
+	the cards of r5_gpu_maker.h that say so; today that is none. "gpu false" turns it off
+	everywhere. The engines for video stay off until they also say "gpu_maker_video true", and after a start with
 	them that did not end well (VideoStart.h).
 
 	Where the core has the screens too (Screen.cpp), the picture of the computer's
@@ -16,14 +16,18 @@
 	leaves the screens alone.
 
 	It has the paths of R5's own drawing side, so no program sees a difference.
-	The two are never there together: take() fails when R5's own has the card.
+	The two are never there together: take() fails when R5's own has the card. On a card
+	where this one is on without a setting R5's own never starts. When this one does not
+	start either, the processor draws, and Settings says why (keep_result()).
 */
 
 
+#include <errno.h>
 #include <fcntl.h>
 #include <new>
 #include <stdio.h>
 #include <string.h>
+#include <unistd.h>
 
 #include <Drivers.h>
 #include <driver_settings.h>
@@ -31,6 +35,7 @@
 #include <ksystem_info.h>
 #include <safemode.h>
 
+#include <r5_gpu_maker.h>
 #include <r5_shutdown.h>
 #include <r5_sleep.h>
 
@@ -89,7 +94,7 @@ is_safe_mode()
 enum Choice {
 	kOff,
 	kOn,
-	kByCard		// nothing: Tested.cpp knows
+	kByCard		// nothing: r5_gpu_maker.h knows
 };
 
 
@@ -104,15 +109,8 @@ read_choice()
 	Choice choice = kByCard;
 	if (!get_driver_boolean_parameter(settings, "gpu", true, true))
 		choice = kOff;
-	else {
-		// Named when the two possible defaults give the same answer.
-		bool ifOff = get_driver_boolean_parameter(settings, "gpu_maker_core",
-			false, false);
-		bool ifOn = get_driver_boolean_parameter(settings, "gpu_maker_core",
-			true, false);
-		if (ifOff == ifOn)
-			choice = ifOn ? kOn : kOff;
-	}
+	else if (get_driver_boolean_parameter(settings, "gpu_maker_core", false, false))
+		choice = kOn;
 	unload_driver_settings(settings);
 	return choice;
 }
@@ -134,7 +132,7 @@ read_settings(R5Shell::Settings& settings)
 	settings.driver = kMaker.name;
 	settings.render = true;
 	settings.available = true;
-	settings.release = gpu_driver_is_default(sFound.vendor, sFound.device);
+	settings.release = r5_gpu_maker_is_default(sFound.vendor, sFound.device);
 	settings.sensors = get_driver_boolean_parameter(handle, "gpu_sensors", true,
 		true);
 	settings.debug = get_driver_boolean_parameter(handle, "gpu_debug", false,
@@ -145,6 +143,44 @@ read_settings(R5Shell::Settings& settings)
 		"gpu_maker_screen", true, false);
 	if (handle != NULL)
 		unload_driver_settings(handle);
+}
+
+
+// #pragma mark - how the start ended
+
+
+/*!	In a thread of the kernel: the program that loads this driver may not be allowed
+	to write there.
+*/
+static status_t
+keep_result_thread(void* _status)
+{
+	status_t status = *(status_t*)_status;
+	char path[B_PATH_NAME_LENGTH];
+	snprintf(path, sizeof(path), R5_GPU_MAKER_FAILED_FILE, kMaker.name);
+	if (status == B_OK) {
+		unlink(path);
+		return B_OK;
+	}
+
+	int file = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+	if (file < 0)
+		return errno;
+	char line[64];
+	int length = snprintf(line, sizeof(line), R5_GPU_MAKER_FAILED_WRITE,
+		kMaker.vendor, kMaker.ops->name, status);
+	bool whole = write(file, line, length) == length;
+	close(file);
+	return whole ? B_OK : B_IO_ERROR;
+}
+
+
+/*!	Settings, Display says from this why the processor draws.
+*/
+static void
+keep_result(status_t status)
+{
+	gpu_driver_run(keep_result_thread, &status, "gpu start result");
 }
 
 
@@ -387,7 +423,11 @@ start_card()
 status_t
 init_hardware()
 {
-	return is_wanted() ? B_OK : B_NOT_ALLOWED;
+	if (is_wanted())
+		return B_OK;
+	// what an earlier start left says nothing any more
+	keep_result(B_OK);
+	return B_NOT_ALLOWED;
 }
 
 
@@ -396,10 +436,12 @@ init_driver()
 {
 	status_t status = kMaker.take(&sFound);
 	if (status == B_OK && read_choice() != kOn
-		&& !gpu_driver_is_default(sFound.vendor, sFound.device)) {
+		&& !r5_gpu_maker_is_default(sFound.vendor, sFound.device)) {
 		// another card of this computer is the one that is on
 		kMaker.give_back();
-		status = B_NOT_ALLOWED;
+		dprintf("%s: the maker's core is not on for %04x:%04x\n", kMaker.name,
+			sFound.vendor, sFound.device);
+		return B_NOT_ALLOWED;
 	}
 	if (status == B_OK) {
 		status = lx_haiku_init(kMaker.name) == 0 ? B_OK : B_NO_MEMORY;
@@ -418,8 +460,10 @@ init_driver()
 	if (status != B_OK) {
 		dprintf("%s: the maker's core does not run: %s\n", kMaker.name,
 			strerror(status));
+		keep_result(status);
 		return status;
 	}
+	keep_result(B_OK);
 
 	if (kMaker.rest != NULL
 		&& r5_register_shutdown_hook(shutdown_hook, NULL) != B_OK) {

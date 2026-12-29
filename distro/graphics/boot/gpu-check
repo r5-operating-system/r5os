@@ -74,6 +74,9 @@ if [ -e "$node" ] && grep -aq "the maker's core draws on" "$log" \
 fi
 check $running "the maker's own driver draws"
 
+# clocks, temperatures and load, before anything else runs
+r5gpuinfo 2>&1 | grep sensor | while read -r line; do say "$line"; done
+
 case $start in
 1)
 	if [ $running = 0 ]; then
@@ -82,6 +85,9 @@ case $start in
 		sleep 3
 		echo "Watch the teapot and move a window. It stands still for some seconds"
 		echo "a few times, and must go on by itself each time."
+		r5gpuinfo 2>&1 | grep sensor | while read -r line; do
+			say "with the teapot: $line"
+		done
 		hang 3d stubborn 1
 		hang 3d stubborn 2
 		hang 3d long 1

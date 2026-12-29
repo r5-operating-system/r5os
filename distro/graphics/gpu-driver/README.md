@@ -11,9 +11,8 @@ For the proof in `docs/design/GPU-LINUX-CORE.md`, step L2. It has run on one car
 | Setting, in `/boot/system/settings/kernel/drivers/intel_extreme` | What |
 |---|---|
 | `gpu_maker_core true` | Turns it on. Without this line the add-on goes away again before it looks at a card, until a card is on by default (below) |
-| `gpu_maker_core false` | Keeps it off, also on a card where it is on by default |
 | `gpu_maker_video true` | Names the engines for video too, and asks `i915` to load the firmware that H.265 needs. Off without this line; then nothing of it is there |
-| `gpu false` | Turns all of the GPU off, this too |
+| `gpu false` | Turns all of the GPU off, also where a maker's core is on by default. The processor draws |
 | `gpu_sensors false` | No node for sensors |
 | `gpu_debug true` | The core's own messages and every refused call go to the log. Without it there are only R5's own sentences |
 
@@ -21,12 +20,13 @@ For the proof in `docs/design/GPU-LINUX-CORE.md`, step L2. It has run on one car
 
 ## On by default, per card
 
-**Today that is no card.** `Tested.cpp` lists the cards on which a maker's core was tried. A row has a word that turns the core on there without a setting. The owner decides that for each card after a test stick, and it is the only thing that changes then.
+**Today that is no card.** `r5_gpu_maker.h` (`distro/graphics/headers/private/r5gpu`) lists the cards on which a maker's core was tried. A row has a word that turns the core on there without a setting. The owner decides that for each card after a test stick, and it is the only thing that changes then.
 
 - **In the list, not on:** Comet Lake GT2, `8086:9b41`.
-- **A card that is not in the list**, or whose row is not on, works as before: `intel_gpu` goes away before it looks at the card, and R5's own rules decide. On an Intel card that means drawing in software, because R5's own drawing side is not on by default for any of them.
+- **A card that is not in the list**, or whose row is not on, works as before: the add-on goes away before it looks at the card, and R5's own rules decide. On an Intel card that means drawing in software, because R5's own drawing side is not on by default for any of them.
 - **On** also sets `R5_GPU_CAP_RELEASE`, so app_server uses the card without settings of its own.
-- **Back:** `gpu_maker_core false`. Then everything is as before the switch, and `intel_kernel true` with `gpu_render true` starts R5's own drawing side. Somebody who has those lines already keeps R5's own, because `intel_extreme` then does not share the card. That stays for one release.
+- **Never both, and no step back.** On such a card R5's own drawing side is off, whatever the settings say (`intel_gpu_switch()`): no ring, no render node, no tests at start. No setting brings it back. `intel_extreme` keeps the screen.
+- **When the core does not start**, the processor draws. The log says why, and so does Settings, Display. The add-on leaves the reason in `/boot/system/var/log/intel_extreme-maker-failed`, and takes that file away at the next good start. When the core stops later, Display says that too.
 - **Safe mode** does not start a maker's core.
 - **Before the first row can be on**, the add-on has to be in the image, with the licences of its files. Today only a test stick has it.
 
