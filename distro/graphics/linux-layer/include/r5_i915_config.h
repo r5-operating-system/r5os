@@ -18,9 +18,7 @@
 /*	Milliseconds, but the busy wait is in nanoseconds. How often the driver
 	looks whether an engine still works; how long a program may keep an engine
 	when another one waits, and one that calculates; its turn; how long an engine
-	gets to stop; the longest that one job may take, counted from when it waits
-	for nothing any more. That last one is the time of R5's own drivers, and less
-	than the shell waits for room (Linux: 20 s). */
+	gets to stop. */
 #define CONFIG_DRM_I915_HEARTBEAT_INTERVAL	2500
 #define CONFIG_DRM_I915_PREEMPT_TIMEOUT		640
 #define CONFIG_DRM_I915_PREEMPT_TIMEOUT_COMPUTE	7500
