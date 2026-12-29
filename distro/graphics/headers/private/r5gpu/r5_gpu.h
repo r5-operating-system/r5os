@@ -663,16 +663,16 @@ typedef struct {
 } r5_gpu_bo_import;
 
 /* R5_GPU_BO_PRESENT_MARK (+ 32) */
-#define R5_GPU_MARK_SET 1u	/* exporter: record the file's last submit */
+#define R5_GPU_MARK_SET 1u	/* exporter: record the last submit on ring 0 */
 #define R5_GPU_MARK_GET 2u	/* importer: read what was recorded */
 typedef struct {
 	uint32_t	size;
 	uint32_t	version;
 	uint32_t	handle;		/* in: the caller's own handle */
 	uint32_t	op;		/* in: SET or GET */
-	/* out: the scheduler number recorded. With jobs on more than one
-	 * ring, the highest one that is not done yet, so ask again after a
-	 * wait. */
+	/* out: the scheduler number recorded, 0 for none. Only ring 0
+	 * counts, the graphics ring: a job on another ring is work for a
+	 * later picture, or ring 0's job waited for it. */
 	uint64_t	sequence;
 } r5_gpu_bo_mark;
 
