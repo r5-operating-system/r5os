@@ -219,6 +219,13 @@ private:
 	// Buffers.cpp: buffers and addresses
 			status_t			_CreateBuffer(File* file, void* buffer,
 									size_t length);
+	// for a screen when there is a picture; then it says how large it is
+			status_t			_MakeBuffer(File* file, const char* call,
+									uint32 domain, uint32* flags, uint64* _bytes,
+									r5_core_picture* picture, bool own,
+									uint32* _number);
+			status_t			_Scanout(File* file, void* buffer,
+									size_t length);
 			status_t			_FreeBuffer(File* file, void* buffer,
 									size_t length);
 			status_t			_CheckRoom(File* file, const Memory* memory);

@@ -34,6 +34,8 @@
 # "AMD_GPU=FILE plant-m10-stick.sh amd" plants the first picture of AMD's own
 # driver (step L5 of docs/design/GPU-LINUX-CORE.md): radeon_hd is blocked, as
 # "Turn off driver" in Device Manager does it, and app_server draws in software.
+# "AMD_GPU=FILE plant-m10-stick.sh amd-flips" is the same with the card drawing
+# the desktop, and every new picture shown with a flip.
 set -eu
 HAIKU=/home/nickr/r5os/haiku
 IMG="$HAIKU/generated.x86_64/r5-os-anyboot.iso"
@@ -147,21 +149,24 @@ maker|video)
 	fi
 	cp "$INTEL_GPU" "$STAGE/intel_gpu"
 	;;
-amd)
-	# Only the screen is new here, so the card does not draw the desktop.
+amd | amd-flips)
+	# With "amd" only the screen is new, so the card does not draw the desktop.
 	# AMD_GPU is the add-on that check-linux-layer-haiku.sh -d builds from this
 	# tree, and goes where intel_gpu goes. The image must be from this tree too:
 	# app_server needs its r5_screen.accelerant.
 	[ -f "${AMD_GPU:-}" ] || { echo "plant FAIL: AMD_GPU is no file" >&2; exit 1; }
-	printf '%s\n' gpu_maker_core\ true gpu_debug\ true gpu_present\ false \
-		gpu_opengl\ false gpu_compositor\ false > "$STAGE/radeon_hd"
+	draws=false
+	[ "$1" = amd ] || draws=true
+	printf '%s\n' gpu_maker_core\ true gpu_debug\ true gpu_present\ $draws \
+		gpu_opengl\ $draws gpu_compositor\ $draws gpu_page_flip\ $draws \
+		> "$STAGE/radeon_hd"
 	printf 'Package haiku {\n\tBlockedEntries {\n\t\t%s\n\t}\n}\n' \
 		add-ons/kernel/drivers/bin/radeon_hd > "$STAGE/packages"
 	cp "$AMD_GPU" "$STAGE/amd_gpu"
 	;;
 '') "$GIT" -C "$WINROOT" show "HEAD:distro/graphics/boot/radeon_hd" > "$STAGE/radeon_hd" ;;
 *)
-	echo "plant-m10-stick: unknown stick '$1' (none, perf1, p6, p6x1d, p6x1e, p6x1f, p6x1g, p6x1h, p7, i8, intel, maker, video or amd)" >&2
+	echo "plant-m10-stick: unknown stick '$1' (none, perf1, p6, p6x1d, p6x1e, p6x1f, p6x1g, p6x1h, p7, i8, intel, maker, video, amd or amd-flips)" >&2
 	exit 1
 	;;
 esac

@@ -35,8 +35,9 @@ struct gpu_driver_card {
 struct gpu_driver_screen {
 	// whether all is there that app_server needs for it
 	bool				(*can_be_used)();
+	// "pointer": the card may draw it
 	const char*			(*start)(const gpu_driver_card& card,
-							r5_core_card* core);
+							r5_core_card* core, bool pointer);
 	device_hooks*		hooks;
 };
 
