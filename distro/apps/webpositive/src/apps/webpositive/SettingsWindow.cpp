@@ -78,6 +78,14 @@ enum {
 	MSG_HANDLE_DOWNLOAD_FOLDER					= 'oprs',
 };
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+// SPDX-License-Identifier: MIT
+enum {
+	MSG_REMOVE_FINISHED_ON_EXIT_CHANGED			= 'rfde'
+};
+// SPDX-SnippetEnd
+
 static const int32 kDefaultFontSize = 14;
 
 
@@ -227,6 +235,11 @@ SettingsWindow::MessageReceived(BMessage* message)
 		case MSG_AUTO_HIDE_INTERFACE_BEHAVIOR_CHANGED:
 		case MSG_AUTO_HIDE_POINTER_BEHAVIOR_CHANGED:
 		case MSG_SHOW_HOME_BUTTON_CHANGED:
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+		// SPDX-License-Identifier: MIT
+		case MSG_REMOVE_FINISHED_ON_EXIT_CHANGED:
+		// SPDX-SnippetEnd
 		case MSG_STANDARD_FONT_CHANGED:
 		case MSG_SERIF_FONT_CHANGED:
 		case MSG_SANS_SERIF_FONT_CHANGED:
@@ -400,6 +413,19 @@ SettingsWindow::_CreateGeneralPage(float spacing)
 		new BMessage(MSG_SHOW_HOME_BUTTON_CHANGED));
 	fShowHomeButton->SetValue(B_CONTROL_ON);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+	// SPDX-License-Identifier: MIT
+	fRemoveFinishedDownloadsOnExit = new BCheckBox(
+		"remove finished downloads on exit",
+		B_TRANSLATE("Remove finished downloads on exit"),
+		new BMessage(MSG_REMOVE_FINISHED_ON_EXIT_CHANGED));
+	fRemoveFinishedDownloadsOnExit->SetValue(B_CONTROL_OFF);
+	// SPDX-SnippetEnd
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+	// SPDX-License-Identifier: MIT
 	BView* view = BGroupLayoutBuilder(B_VERTICAL, 0)
 		.Add(BGridLayoutBuilder(spacing / 2, spacing / 2)
 			.Add(fStartPageControl->CreateLabelLayoutItem(), 0, 0)
@@ -431,6 +457,7 @@ SettingsWindow::_CreateGeneralPage(float spacing)
 		.Add(fAutoHideInterfaceInFullscreenMode)
 		.Add(fAutoHidePointer)
 		.Add(fShowHomeButton)
+		.Add(fRemoveFinishedDownloadsOnExit)
 		.Add(BSpaceLayoutItem::CreateVerticalStrut(spacing))
 
 		.AddGroup(B_HORIZONTAL)
@@ -442,6 +469,7 @@ SettingsWindow::_CreateGeneralPage(float spacing)
 			B_USE_WINDOW_SPACING, B_USE_DEFAULT_SPACING)
 		.TopView()
 	;
+	// SPDX-SnippetEnd
 	view->SetName(B_TRANSLATE("General"));
 	return view;
 }
@@ -612,6 +640,15 @@ SettingsWindow::_CanApplySettings() const
 	canApply = canApply || ((fShowHomeButton->Value() == B_CONTROL_ON)
 		!= fSettings->GetValue(kSettingsKeyShowHomeButton, true));
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+	// SPDX-License-Identifier: MIT
+	canApply = canApply || (
+		(fRemoveFinishedDownloadsOnExit->Value() == B_CONTROL_ON)
+		!= fSettings->GetValue(kSettingsKeyRemoveFinishedDownloadsOnExit,
+			false));
+	// SPDX-SnippetEnd
+
 	canApply = canApply || (fDaysInHistory->Value()
 		!= BrowsingHistory::DefaultInstance()->MaxHistoryItemAge());
 
@@ -689,6 +726,12 @@ SettingsWindow::_ApplySettings()
 		fAutoHidePointer->Value() == B_CONTROL_ON);
 	fSettings->SetValue(kSettingsKeyShowHomeButton,
 		fShowHomeButton->Value() == B_CONTROL_ON);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+	// SPDX-License-Identifier: MIT
+	fSettings->SetValue(kSettingsKeyRemoveFinishedDownloadsOnExit,
+		fRemoveFinishedDownloadsOnExit->Value() == B_CONTROL_ON);
+	// SPDX-SnippetEnd
 
 	// New page policies
 	fSettings->SetValue(kSettingsKeyStartUpPolicy, _StartUpPolicy());
@@ -789,6 +832,12 @@ SettingsWindow::_RevertSettings()
 		fSettings->GetValue(kSettingsKeyAutoHidePointer, false));
 	fShowHomeButton->SetValue(
 		fSettings->GetValue(kSettingsKeyShowHomeButton, true));
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+	// SPDX-License-Identifier: MIT
+	fRemoveFinishedDownloadsOnExit->SetValue(
+		fSettings->GetValue(kSettingsKeyRemoveFinishedDownloadsOnExit, false));
+	// SPDX-SnippetEnd
 
 	fDaysInHistory->SetValue(
 		BrowsingHistory::DefaultInstance()->MaxHistoryItemAge());

@@ -46,6 +46,11 @@
 #include "BrowserWindow.h"
 #include "BrowsingHistory.h"
 #include "DownloadWindow.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+// SPDX-License-Identifier: MIT
+#include "SettingsKeys.h"
+// SPDX-SnippetEnd
 #include "SettingsMessage.h"
 #include "SettingsWindow.h"
 #include "ConsoleWindow.h"
@@ -457,6 +462,14 @@ BrowserApp::QuitRequested()
 
 	fSettings->SetValue("window frame", fLastWindowFrame);
 	if (fDownloadWindow->Lock()) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+		// SPDX-License-Identifier: MIT
+		if (fSettings->GetValue(kSettingsKeyRemoveFinishedDownloadsOnExit,
+				false)) {
+			fDownloadWindow->RemoveFinishedDownloads();
+		}
+		// SPDX-SnippetEnd
 		fSettings->SetValue("downloads window frame", fDownloadWindow->Frame());
 		fSettings->SetValue("show downloads", !fDownloadWindow->IsHidden());
 		fDownloadWindow->Unlock();

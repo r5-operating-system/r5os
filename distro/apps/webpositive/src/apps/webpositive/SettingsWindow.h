@@ -87,6 +87,11 @@ private:
 			BCheckBox*			fAutoHideInterfaceInFullscreenMode;
 			BCheckBox*			fAutoHidePointer;
 			BCheckBox*			fShowHomeButton;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+			// SPDX-License-Identifier: MIT
+			BCheckBox*			fRemoveFinishedDownloadsOnExit;
+			// SPDX-SnippetEnd
 
 			FontSelectionView*	fStandardFontView;
 			FontSelectionView*	fSerifFontView;

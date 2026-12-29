@@ -118,9 +118,9 @@ The files stay Haiku's, MIT, copyright the authors named in each file. The per-i
 
 ### WebPositive fixes from RenkuOS
 
-Location: `distro/apps/webpositive/src/apps/webpositive` (`BrowserWindow.cpp`, `BrowserWindow.h`, `BrowserApp.cpp`, `BrowsingHistory.cpp`, `BrowsingHistory.h`, `URLInputGroup.cpp`, `CredentialsStorage.cpp`, `support/SettingsFile.cpp`, `support/SettingsFile.h`) and `distro/rest/src/kits/support/Url.cpp`.
+Location: `distro/apps/webpositive/src/apps/webpositive` (`BrowserWindow.cpp`, `BrowserWindow.h`, `BrowserApp.cpp`, `BrowsingHistory.cpp`, `BrowsingHistory.h`, `URLInputGroup.cpp`, `CredentialsStorage.cpp`, `DownloadWindow.h`, `SettingsKeys.h`, `SettingsWindow.cpp`, `SettingsWindow.h`, `WebPositive.rdef`, `support/SettingsFile.cpp`, `support/SettingsFile.h`), `distro/user-paths/apps/webpositive` (`DownloadWindow.cpp`, `SettingsKeys.cpp`) and `distro/rest/src/kits/support/Url.cpp`.
 
-The files stay Haiku's, MIT, copyright the authors named in each file. Ported from RenkuOS (RenkuOS/Source, MIT), marked in SPDX snippets: `85e43bfff8` copyright 2026 Thomas Lindell (first in Krakty/Errata `c25a3352fe`), `bc3edeb23e` and `1bdef1c106` copyright 2026 Alan Shearer, `ce3712e4b4` copyright 2026 Ian Dumych, and `2dcfc0541` (#2346) copyright 2026 DruSatori. `SettingsFile.cpp` and `SettingsFile.h` are R5's, MIT; the way they replace a file follows `bc3edeb23e`.
+The files stay Haiku's, MIT, copyright the authors named in each file. Ported from RenkuOS (RenkuOS/Source, MIT), marked in SPDX snippets: `85e43bfff8` copyright 2026 Thomas Lindell (first in Krakty/Errata `c25a3352fe`), `bc3edeb23e`, `1bdef1c106`, `b51073eaf0` and `16a76a6612` copyright 2026 Alan Shearer, `ce3712e4b4` copyright 2026 Ian Dumych, and `2dcfc0541` (#2346) copyright 2026 DruSatori. `SettingsFile.cpp` and `SettingsFile.h` are R5's, MIT; the way they replace a file follows `bc3edeb23e`.
 
 ### Registrar fix from RenkuOS
 

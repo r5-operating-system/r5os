@@ -375,6 +375,18 @@ DownloadWindow::SetMinimizeOnClose(bool minimize)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+// SPDX-License-Identifier: MIT
+void
+DownloadWindow::RemoveFinishedDownloads()
+{
+	// Caller must hold the window lock.
+	_RemoveFinishedDownloads();
+}
+// SPDX-SnippetEnd
+
+
 // #pragma mark - private
 
 

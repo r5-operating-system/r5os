@@ -31,6 +31,11 @@ public:
 	virtual	bool				QuitRequested();
 
 			bool				DownloadsInProgress();
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+			// SPDX-License-Identifier: MIT
+			void				RemoveFinishedDownloads();
+			// SPDX-SnippetEnd
 			void				SetMinimizeOnClose(bool minimize);
 
 private:
