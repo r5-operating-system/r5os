@@ -1248,11 +1248,7 @@ intel_extreme_init(intel_info &info)
 	}
 	info.legacy_ring = !renderRing && !info.gt_taken;
 	info.render_gpu = NULL;
-// SPDX-SnippetEnd
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
 	memcpy(info.shared_info->register_blocks, info.register_blocks,
 		sizeof(info.register_blocks));
 // SPDX-SnippetEnd
@@ -1261,34 +1257,27 @@ intel_extreme_init(intel_info &info)
 	// the graphics memory), but this could bring us problems with
 	// write combining...
 
-	ring_buffer &primary = info.shared_info->primary_ring_buffer;
 // SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2006-2018, Haiku, Inc.
 // SPDX-SnippetCopyrightText: 2026 Kevin Adams (RenkuOS)
-// SPDX-License-Identifier: MIT
-	info.ring_buffer_base = 0;
-// SPDX-SnippetEnd
-// SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+	ring_buffer& primary = info.shared_info->primary_ring_buffer;
+	info.ring_buffer_base = 0;
 	// With intel_ring on, the render engine belongs to the R5 GPU backend:
 	// no legacy ring is reserved, and primary.size stays 0, which tells the
 	// accelerant to leave the ring registers alone.
 	if (!info.legacy_ring) {
 		ERROR("intel_ring: legacy ring off, render engine kept for the %s\n",
 			info.gt_taken ? "driver that acquired it" : "R5 GPU backend");
-	} else
-// SPDX-SnippetEnd
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 Kevin Adams (RenkuOS)
-// SPDX-License-Identifier: MIT
-	if (intel_allocate_memory(info, 16 * B_PAGE_SIZE, 0, 0,
+	} else if (intel_allocate_memory(info, 16 * B_PAGE_SIZE, 0, 0,
 			&info.ring_buffer_base) == B_OK) {
 		primary.base = (uint8*)info.ring_buffer_base;
-// SPDX-SnippetEnd
 		primary.register_base = INTEL_PRIMARY_RING_BUFFER;
 		primary.size = 16 * B_PAGE_SIZE;
 		primary.offset = (addr_t)primary.base - info.aperture_base;
 	}
+// SPDX-SnippetEnd
 
 	// no errors, so keep areas and mappings
 	sharedCreator.Detach();
