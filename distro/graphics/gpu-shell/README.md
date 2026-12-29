@@ -56,7 +56,9 @@ The same calls get the same answers, except here:
 
 **One limit is the same, and it is a weak one.** A job that waits in the queue takes one of the places of its ring: 16 on ring 1, 48 on ring 0 when there are two rings. A file may have 16 waiting on each. So a program that gives 16 jobs that wait for something that never comes keeps ring 1 from every other program, until the oldest has waited 15 seconds and the file is lost. Three such files do it to ring 0. The test with threads ran into it. Another rule here would have to go into R5's own core as well.
 
-Left out for now: sleeping and waking up, the picture on the screen (`SCANOUT_BO`), and the list of buffers with a job that the design wants for `i915`. Without it every job of `i915` names all buffers of the file. That is right, and slower with many buffers. The list changes `r5_gpu.h`, so it comes only when it is measured.
+`Card::Sleep()` waits until the core has no job left, and `WakeUp()` goes on with those that wait. In between the core is not called; a sensor is then "busy".
+
+Left out for now: the picture on the screen (`SCANOUT_BO`), and the list of buffers with a job that the design wants for `i915`. Without it every job of `i915` names all buffers of the file. That is right, and slower with many buffers. The list changes `r5_gpu.h`, so it comes only when it is measured.
 
 ## Programs that come and go
 

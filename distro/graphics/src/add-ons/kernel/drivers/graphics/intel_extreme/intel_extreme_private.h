@@ -117,6 +117,16 @@ struct intel_info {
 	intel_aperture_memory*	memory;
 		// what the screen side has allocated: freed when it closes, also
 		// while the aperture stays for the other driver
+
+	// Sleep (intel_sleep.cpp). The hook of the other driver changes with
+	// sleep_lock and gLock, taken in that order.
+	mutex			sleep_lock;
+	struct intel_sleep_state*	sleep;
+		// NULL: this card has no sleep hook
+	intel_power_hook	power_hook;
+	void*			power_cookie;
+	bool			interrupts_asleep;
+		// with master_lock: the master stays off
 // SPDX-SnippetEnd
 };
 
@@ -173,6 +183,17 @@ extern status_t intel_set_gt_hook(intel_info& info,
 // Except these two, which take master_lock only.
 extern status_t intel_gt_interrupt_done(intel_info& info);
 extern void intel_share_abandon(intel_info& info);
+
+// intel_sleep.cpp: once for each card that was found, without gLock
+extern void intel_sleep_register(intel_info& info);
+extern void intel_sleep_unregister(intel_info& info);
+// intel_extreme.cpp, for the sleep hook of a card of graphics version 9: the
+// interrupts of the screens; and all of them, with the master
+extern void intel_screen_interrupts(intel_info& info, bool on);
+extern void intel_interrupts_sleep(intel_info& info);
+extern void intel_interrupts_wake(intel_info& info);
+// intel_display_watch.cpp: no register is read while it pauses
+extern void intel_display_watch_pause(bool pause);
 
 // driver.cpp: finds the cards for whoever comes first, init_driver() or the
 // module of intel_share.cpp, and forgets them after the last put

@@ -2628,6 +2628,51 @@ test_lost()
 }
 
 
+/* Around sleep: the core gets its jobs done first, and is then left alone. */
+static void
+test_sleep()
+{
+	gHostWait = NULL;
+	R5Shell::File* file = simple_file(3);
+	uint64 first, second;
+	CHECK("jobs", simple_submit(file, 0, 0, 7, &first) == B_OK
+		&& simple_submit(file, 0, 0, 8, &second) == B_OK);
+
+	// they do not end: the computer stays awake, and the card goes on
+	const bigtime_t start = gHostNow;
+	CHECK("busy", gCard->Sleep() == B_BUSY);
+	CHECK("not for ever", gHostNow - start < 6000000);
+	CHECK("still there", live_jobs(true) == 2);
+	uint64 third;
+	CHECK("goes on", simple_submit(file, 0, 0, 9, &third) == B_OK
+		&& live_jobs(true) == 3);
+	core_finish(new_job(first)->fence, R5_CORE_DONE);
+
+	// now they end while it looks
+	gAsked = new_job(second)->fence;
+	gWithIt = new_job(third)->fence;
+	CHECK("asleep", gCard->Sleep() == B_OK && live_jobs(true) == 0);
+	const int entered = gEntered;
+	CHECK("nothing to look at", gCard->Retire() == B_INFINITE_TIMEOUT);
+	r5_gpu_sensors sensors = make<r5_gpu_sensors>();
+	CHECK("not now", gCard->SensorControl(R5_GPU_GET_SENSORS, &sensors,
+		sizeof(sensors)) == B_BUSY);
+	CHECK("the core is left alone", gEntered == entered);
+
+	// a job from just before waits until it wakes
+	CHECK("taken", simple_submit(file, 0, 0, 10, &third) == B_OK);
+	CHECK("not given", live_jobs(false) == 1 && live_jobs(true) == 0);
+	gCard->WakeUp();
+	gCard->Retire();
+	CHECK("given", live_jobs(true) == 1);
+	core_finish(new_job(third)->fence, R5_CORE_DONE);
+	gCard->Retire();
+	CHECK("done", simple_wait(file, third) == B_OK);
+	CHECK("not lost", !gCard->IsLost());
+	gCard->Free(file);
+}
+
+
 /* The number of the job that keeps this buffer busy. */
 static uint64
 busy_with(R5Shell::File* file, uint32 handle)
@@ -3045,7 +3090,12 @@ main(int argc, char** argv)
 	test_teams();
 	test_pages();
 	test_details();
+	test_sleep();
 	test_lost();
+	gCardLost = true;
+	CHECK("a lost card does not sleep", gCard->Sleep() != B_OK
+		&& gCard->IsLost());
+	gCardLost = false;
 	delete gCard;
 	gCard = NULL;
 	new_init(false);

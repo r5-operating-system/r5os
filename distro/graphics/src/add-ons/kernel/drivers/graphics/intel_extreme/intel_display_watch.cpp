@@ -21,6 +21,9 @@
 
 #include <string.h>
 
+#include <kernel/lock.h>
+#include <util/AutoLock.h>
+
 #include "driver.h"
 #include "intel_gpu.h"
 
@@ -58,6 +61,8 @@ struct display_state {
 };
 
 static intel_info* sWatched = NULL;
+static mutex sPauseLock = MUTEX_INITIALIZER("intel display watch");
+static bool sPaused = false;
 static display_state sLast;
 static uint32 sLines = 0;
 
@@ -108,6 +113,9 @@ log_state(const display_state& state)
 static void
 watch_daemon(void* data, int iteration)
 {
+	MutexLocker _(sPauseLock);
+	if (sPaused)
+		return;
 	display_state state;
 	read_state(*(intel_info*)data, state);
 	if (memcmp(&state, &sLast, sizeof(state)) == 0 || sLines >= kMaxLines)
@@ -153,6 +161,15 @@ intel_display_watch_start(intel_info& info)
 	sWatched = &info;
 	WATCH_LOG("watching the ports (intel_hotplug_log true)\n");
 	log_state(sLast);
+}
+
+
+//! Around sleep. When this returns nothing reads any more.
+void
+intel_display_watch_pause(bool pause)
+{
+	MutexLocker _(sPauseLock);
+	sPaused = pause;
 }
 
 

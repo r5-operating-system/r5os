@@ -46,6 +46,8 @@ static r5_core_card* sCore;
 static Card* sCard;
 static bool sSensors;
 static bool sVideo;
+// the driver of the screen calls power_hook()
+static bool sCanSleep;
 static const char* sDevices[3];
 
 
@@ -162,15 +164,43 @@ stop_core()
 }
 
 
-/*!	The core can put a card to sleep, and nothing here asks it to yet. The words
-	are those of the PCI bus manager, which Deskbar knows.
-*/
+//! The words are those of the PCI bus manager, which Deskbar knows.
 static status_t
 sleep_check(void* /*cookie*/, char* reason, size_t size)
 {
+	const char* why = NULL;
+	if (!sCanSleep)
+		why = "";
+	else if (sCard->IsLost())
+		why = ": it is off until the next start";
+	if (why == NULL)
+		return B_OK;
 	r5_sleep_refuse(reason, size, "the graphics card %04x:%04x has no driver "
-		"that can sleep", sFound.vendor, sFound.device);
+		"that can sleep%s", sFound.vendor, sFound.device, why);
 	return B_NOT_SUPPORTED;
+}
+
+
+/*!	The driver of the screen calls this when its screens are off, and again before
+	they come on.
+*/
+static status_t
+power_hook(void* /*cookie*/, bool resume)
+{
+	int answer;
+	if (!resume) {
+		status_t status = sCard->Sleep();
+		if (status != B_OK)
+			return status;
+		answer = kMaker.sleep(sCore);
+		if (answer != R5_CORE_OK)
+			sCard->WakeUp();
+	} else {
+		answer = kMaker.wake(sCore);
+		// also after an error: the shell then finds that the card is lost
+		sCard->WakeUp();
+	}
+	return R5Shell::to_status(answer);
 }
 
 
@@ -244,6 +274,15 @@ init_driver()
 		dprintf("%s: nothing will stop the card at shutdown\n", kMaker.name);
 	}
 
+	if (kMaker.set_power_hook != NULL) {
+		status = kMaker.set_power_hook(power_hook);
+		sCanSleep = status == B_OK;
+		if (!sCanSleep) {
+			dprintf("%s: the card cannot sleep: %s\n", kMaker.name,
+				strerror(status));
+		}
+	}
+
 	sDevices[0] = kMaker.gpu_node;
 	sDevices[1] = sSensors ? kMaker.sensor_node : NULL;
 	dprintf("%s: the maker's core draws on %04x:%04x, /dev/%s\n", kMaker.name,
@@ -257,6 +296,9 @@ void
 uninit_driver()
 {
 	r5_unregister_shutdown_hook(shutdown_hook, NULL);
+	if (sCanSleep)
+		kMaker.set_power_hook(NULL);
+	sCanSleep = false;
 	r5_unregister_sleep_check(sleep_check, NULL);
 	delete sCard;
 	sCard = NULL;

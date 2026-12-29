@@ -35,6 +35,9 @@
 #undef CALLED
 #include "../distro/graphics/src/add-ons/kernel/drivers/graphics/intel_extreme/device.cpp"
 #include "../distro/graphics/src/add-ons/kernel/drivers/graphics/intel_extreme/intel_share.cpp"
+#include "../distro/graphics/src/add-ons/kernel/drivers/graphics/intel_extreme/intel_sleep_screen.cpp"
+#undef SLEEP_LOG
+#include "../distro/graphics/src/add-ons/kernel/drivers/graphics/intel_extreme/intel_sleep.cpp"
 
 #include <atomic>
 #include <thread>

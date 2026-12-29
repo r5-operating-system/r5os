@@ -15,6 +15,7 @@
 #include <KernelExport.h>
 
 #include <intel_extreme_share.h>
+#include <r5_sleep.h>
 
 #include "Driver.h"
 #include "r5_i915.h"
@@ -106,6 +107,23 @@ intel_start(bool video, r5_core_card** _core)
 }
 
 
+/*!	In S0ix the card keeps its power, and then Linux leaves it to the engines to
+	turn themselves off.
+*/
+static int
+intel_sleep(r5_core_card* core)
+{
+	return r5_i915_suspend(core, r5_sleep_uses_s0ix() ? 0 : 1);
+}
+
+
+static status_t
+intel_set_power_hook(status_t (*hook)(void* cookie, bool resume))
+{
+	return sShare->set_power_hook(kIndex, hook, NULL);
+}
+
+
 const gpu_driver_maker kMaker = {
 	"intel_extreme",
 	"gpu/intel_extreme/0",
@@ -116,5 +134,8 @@ const gpu_driver_maker kMaker = {
 	intel_give_back,
 	intel_start,
 	r5_i915_stop,
-	NULL
+	NULL,
+	intel_sleep,
+	r5_i915_resume,
+	intel_set_power_hook
 };

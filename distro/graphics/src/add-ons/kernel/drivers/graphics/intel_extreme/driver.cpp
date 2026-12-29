@@ -613,6 +613,8 @@ find_cards()
 		mutex_destroy(&gLock);
 		return ENODEV;
 	}
+	for (int32 i = 0; i < found; i++)
+		intel_sleep_register(*gDeviceInfo[i]);
 
 	return B_OK;
 }
@@ -621,6 +623,8 @@ find_cards()
 static void
 forget_cards()
 {
+	for (int32 i = 0; gDeviceNames[i] != NULL; i++)
+		intel_sleep_unregister(*gDeviceInfo[i]);
 	mutex_destroy(&gLock);
 
 	// free device related structures

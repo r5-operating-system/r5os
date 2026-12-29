@@ -44,6 +44,15 @@ struct gpu_driver_maker {
 	// The computer restarts or goes off, and nothing else stops the card. Or
 	// NULL: the driver of the screen does it.
 	void				(*rest)(r5_core_card* core);
+
+	// Around sleep, in a thread of the kernel; R5_CORE_*. After sleep() did not
+	// work the core goes on. All three are NULL for a card that cannot sleep.
+	int					(*sleep)(r5_core_card* core);
+	int					(*wake)(r5_core_card* core);
+	// Who calls the driver around sleep. NULL: nobody any more, also not a call
+	// that began before.
+	status_t			(*set_power_hook)(status_t (*hook)(void* cookie,
+							bool resume));
 };
 
 extern const gpu_driver_maker kMaker;

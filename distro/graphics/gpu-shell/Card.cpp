@@ -35,6 +35,8 @@ Card::Card(r5_core_card* core, const r5_core_ops* ops, const Settings& settings)
 	fThread(-1),
 	fQuit(0),
 	fLost(false),
+	fRests(false),
+	fAsleep(0),
 	fFiles(NULL),
 	fParked(NULL),
 	fHandles(0),
@@ -285,6 +287,8 @@ Card::SensorControl(uint32 op, void* buffer, size_t length)
 {
 	if (!fSettings.sensors)
 		return B_NOT_ALLOWED;
+	if (atomic_get(&fAsleep) != 0)
+		return B_BUSY;
 	status_t status = _Enter();
 	if (status != B_OK)
 		return status;
@@ -305,6 +309,10 @@ Card::Retire()
 {
 	atomic_add(&fWakes, 1);
 	_Lock();
+	if (atomic_get(&fAsleep) != 0) {
+		_Unlock();
+		return B_INFINITE_TIMEOUT;
+	}
 	if (!fLost && fOps->lost(fCore) != 0)
 		_LoseCard();
 	_RetireJobs();
@@ -327,6 +335,61 @@ Card::Retire()
 	}
 	_Unlock();
 	return again;
+}
+
+
+status_t
+Card::Sleep()
+{
+	status_t status = _Enter();
+	if (status != B_OK)
+		return status;
+	_Lock();
+	fRests = true;
+	_Unlock();
+
+	const bigtime_t end = system_time() + kSleepWait;
+	while (true) {
+		Retire();
+		_Lock();
+		bool runs = false;
+		for (uint32 i = 0; i < kMaxJobs; i++)
+			runs = runs || (fJobs[i].live && fJobs[i].written);
+		const bool lost = fLost;
+		if (!runs && !lost)
+			atomic_set(&fAsleep, 1);
+		_Unlock();
+		if (!runs && !lost)
+			return B_OK;
+		if (lost || system_time() > end) {
+			dprintf("%s: no sleep, %s\n", fSettings.driver, lost
+				? "the card is off" : "a job still runs");
+			WakeUp();
+			return lost ? B_ERROR : B_BUSY;
+		}
+		snooze(1000);
+	}
+}
+
+
+void
+Card::WakeUp()
+{
+	_Lock();
+	fRests = false;
+	atomic_set(&fAsleep, 0);
+	_Unlock();
+	_Wake();
+}
+
+
+bool
+Card::IsLost()
+{
+	_Lock();
+	const bool lost = fLost;
+	_Unlock();
+	return lost;
 }
 
 

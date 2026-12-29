@@ -192,7 +192,7 @@ gen8_enable_global_interrupts(intel_info& info, bool enable)
 // SPDX-License-Identifier: MIT
 	// As above. From Gen 11 on this is the register of the display alone.
 	InterruptsSpinLocker _(info.master_lock);
-	if (enable && (!info.irq_installed
+	if (enable && (!info.irq_installed || info.interrupts_asleep
 			|| (info.gt_held && info.device_type.Generation() < 11)))
 		return 0;
 // SPDX-SnippetEnd
@@ -1963,6 +1963,7 @@ intel_share_stop(intel_info& info)
 	reset_gt_interrupts(info);
 
 	info.gt_taken = false;
+	info.power_hook = NULL;
 	if (held)
 		master_on(info);
 	put_card(info);
@@ -1977,8 +1978,54 @@ void
 intel_share_abandon(intel_info& info)
 {
 	const bool held = take_hook_away(info);
+	info.power_hook = NULL;
 	reset_gt_interrupts(info);
 	if (held)
 		master_on(info);
+}
+
+
+//	#pragma mark - sleep
+
+
+/*!	On: as init_interrupt_handler() leaves them on graphics version 9, when there
+	is a screen that wants them.
+*/
+void
+intel_screen_interrupts(intel_info& info, bool on)
+{
+	mask_display_interrupts(info);
+	if (on && info.open_count > 0 && info.irq_installed
+		&& info.vblank_sem >= 0) {
+		gen8_enable_interrupts(info, INTEL_PIPE_A, true);
+		gen8_enable_interrupts(info, INTEL_PIPE_B, true);
+	}
+}
+
+
+/*!	The handler stays where it is, and may still run on another processor: from
+	now on nobody can switch the master on again.
+*/
+void
+intel_interrupts_sleep(intel_info& info)
+{
+	InterruptsSpinLocker locker(info.master_lock);
+	info.interrupts_asleep = true;
+	locker.Unlock();
+	gen8_enable_global_interrupts(info, false);
+}
+
+
+//! The firmware may have left some on, as at the start.
+void
+intel_interrupts_wake(intel_info& info)
+{
+	gen8_enable_global_interrupts(info, false);
+	reset_gt_interrupts(info);
+	intel_screen_interrupts(info, true);
+	InterruptsSpinLocker locker(info.master_lock);
+	info.interrupts_asleep = false;
+	locker.Unlock();
+	gen8_enable_global_interrupts(info, true);
 }
 // SPDX-SnippetEnd

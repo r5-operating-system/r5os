@@ -163,10 +163,17 @@ model_master11()
 }
 
 
+/* a test that has more of the card than this file: around each access */
+static void (*sModelBeforeRead)(uint32 reg) = NULL;
+static void (*sModelAfterWrite)(uint32 reg, uint32 value, uint32 before) = NULL;
+
+
 static uint32
 model_read(uint32 reg)
 {
 	MODEL_LOCK;
+	if (sModelBeforeRead != NULL)
+		sModelBeforeRead(reg);
 	if (gModel.registerAreas == 0)
 		gModel.wrong++;
 	if (reg == 0x44200)
@@ -204,10 +211,13 @@ model_write(uint32 reg, uint32 value)
 	if (gModel.registerAreas == 0)
 		gModel.wrong++;
 	MODEL_TRACE("W %06x %08x\n", reg, value);
+	const uint32 before = gModel.registers[reg];
 	if (model_is_identity(reg))
 		gModel.registers[reg] &= ~value;
 	else
 		gModel.registers[reg] = value;
+	if (sModelAfterWrite != NULL)
+		sModelAfterWrite(reg, value, before);
 }
 
 
@@ -710,12 +720,78 @@ bool intel_gpu_owns_ggtt(const intel_info&, addr_t) { return false; }
 void intel_gpu_flush_range(const void*, size_t) {}
 void intel_display_watch_start(intel_info&) {}
 void intel_display_watch_stop(intel_info&) {}
+static bool sModelWatchPaused = false;
+void intel_display_watch_pause(bool pause) { sModelWatchPaused = pause; }
 bool parse_vbt_from_bios(struct intel_shared_info*) { return false; }
 extern "C" void r5_gpu_init() {}
 extern "C" void r5_gpu_set_level(uint32_t, int) {}
 extern "C" int r5_gpu_switch_named(void*, const char*) { return 0; }
 extern "C" void r5_gpu_uninit() {}
 extern "C" void r5_gpu_set_sensors(int) {}
+
+/* ---- the kernel's sleep ---- */
+
+#include <r5_sleep.h>
+
+static r5_sleep_hook sModelSleepHook = NULL;
+static void* sModelSleepCookie = NULL;
+static r5_sleep_check sModelSleepCheck = NULL;
+static int sModelRestarts = 0;
+static bool sModelHookFails = false;
+
+
+extern "C" status_t
+r5_register_sleep_hook(const char*, const r5_sleep_pci_device* device,
+	r5_sleep_hook hook, void* cookie)
+{
+	if (sModelHookFails || sModelSleepHook != NULL || device->device != 2)
+		return B_ERROR;
+	sModelSleepHook = hook;
+	sModelSleepCookie = cookie;
+	return B_OK;
+}
+
+
+extern "C" status_t
+r5_unregister_sleep_hook(r5_sleep_hook hook, void* cookie)
+{
+	if (sModelSleepHook != hook || sModelSleepCookie != cookie)
+		gModel.wrong++;
+	sModelSleepHook = NULL;
+	return B_OK;
+}
+
+
+extern "C" status_t
+r5_register_sleep_check(r5_sleep_check check, void*)
+{
+	sModelSleepCheck = check;
+	return B_OK;
+}
+
+
+extern "C" status_t
+r5_unregister_sleep_check(r5_sleep_check check, void*)
+{
+	if (sModelSleepCheck != check)
+		gModel.wrong++;
+	sModelSleepCheck = NULL;
+	return B_OK;
+}
+
+
+extern "C" void
+r5_sleep_refuse(char* reason, size_t size, const char* format, ...)
+{
+	va_list args;
+	va_start(args, format);
+	vsnprintf(reason, size, format, args);
+	va_end(args);
+}
+
+
+extern "C" void r5_sleep_restart(const char*) { sModelRestarts++; }
+
 device_hooks gR5GpuHooks;
 device_hooks gR5GpuSensorHooks;
 

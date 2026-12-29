@@ -12,9 +12,10 @@
 	gets a new version in the name.
 
 	Order: acquire(), keep out of the screen's part of the global page table,
-	set_interrupt_hook(), unmask the GT interrupts, which acquire() masked.
-	Back: mask them, set_interrupt_hook(NULL), stop the thread that calls
-	interrupt_done(), release().
+	set_interrupt_hook(), unmask the GT interrupts, which acquire() masked. A
+	driver that can sleep calls set_power_hook() last.
+	Back: set_power_hook(NULL), mask the interrupts, set_interrupt_hook(NULL),
+	stop the thread that calls interrupt_done(), release().
 
 	The calls may block. Do not call them from B_MODULE_INIT or
 	B_MODULE_UNINIT: those run with the module lock held, and the screen side
@@ -27,7 +28,7 @@
 
 
 // Where the driver's file is, so get_module() finds the running image.
-#define INTEL_EXTREME_SHARE_MODULE_NAME	"drivers/bin/intel_extreme/share/v1"
+#define INTEL_EXTREME_SHARE_MODULE_NAME	"drivers/bin/intel_extreme/share/v2"
 
 
 /*!	Called in the interrupt handler, with the master interrupt off. None of
@@ -41,6 +42,19 @@
 	interrupt registers in between, in a thread if it likes.
 */
 typedef int32 (*intel_gt_interrupt_hook)(void* cookie, uint32 master);
+
+
+/*!	Around sleep, in a thread of the kernel, while the programs are stopped.
+	With \a resume false the screens are off already, and the interrupts of the
+	GT still come: the other driver puts the drawing engines to rest and masks
+	them. An error leaves the engines working, and the computer stays awake.
+	With \a resume true the card has power again, everything of the GT is as
+	after a start, its interrupts are masked, and the screens are still off. An
+	error does not keep the screens off.
+	The calls below that block may be used, except set_power_hook() and
+	release().
+*/
+typedef status_t (*intel_power_hook)(void* cookie, bool resume);
 
 
 struct intel_share_info {
@@ -101,6 +115,14 @@ struct intel_share_module_info {
 		A module that is put away without this keeps the card until a restart.
 	*/
 	status_t	(*release)(uint32 index);
+
+	/*!	Without a hook the computer does not go to sleep while the card is
+		acquired. A NULL hook takes the old one away and returns when no call to
+		it still runs; release() does not wait for one.
+		B_NOT_ALLOWED without acquire(), B_BUSY when a hook is set.
+	*/
+	status_t	(*set_power_hook)(uint32 index, intel_power_hook hook,
+					void* cookie);
 };
 
 

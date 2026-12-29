@@ -160,7 +160,8 @@ Read in `i915/display/intel_display_device.c`: `intel_display_device_probe()` ju
 
 - A GPU reset leaves the screen alone from Gen 5 on. Only the tables for Gen 2, 3 and 4 have `gpu_reset_clobbers_display`. **This split is for Gen 8 up to 12.0.** Older chips are refused: their page table and their start work differently.
 - `intel_extreme` stays the owner of the PCI device and turns it on.
-- **Sleep.** R5's kernel has a hook for old-style drivers, `r5_register_sleep_hook()`, and `radeon_hd` uses it. `intel_extreme` has none, and then the kernel refuses to sleep and says why (`PCI::_CheckSleep()`). That is safe, and it stays so until `intel_extreme` can bring its own screen back. Only then does the order matter: screen off, core asleep; core awake, screen on.
+- **Sleep.** R5's kernel has a hook for old-style drivers, `r5_register_sleep_hook()`, and `radeon_hd` uses it. `intel_extreme` had none, and then the kernel refuses to sleep and says why (`PCI::_CheckSleep()`). That is safe, and it stays so for each card whose screen `intel_extreme` cannot bring back. The order matters: screen off, core asleep; core awake, screen on.
+- **Sleep as built (29 Dec 2026), not tested on a computer:** `intel_extreme` has a sleep hook for its cards of graphics version 9 (`docs/GRAPHICS.md`, "The screen of an Intel card around sleep") and calls the core's driver from it. That one first waits until the shell has no job left (5 seconds at most, then the computer stays awake), and then calls `i915`'s own steps, `i915_pm_ops`, in Linux's order: `prepare`, `suspend`, `suspend_late`; and `resume_early`, `resume`, `complete`. When a step fails, or `i915` gave its card up because a job did not end, the steps back run and the computer stays awake. `i915` is told whether the card loses its power (S3) or keeps it (S0ix). PCI is done by R5's bus manager. `amdgpu` has no such calls yet, so with `amd_gpu` the computer still refuses.
 - **Shutdown.** The core stops in `r5_register_shutdown_hook()`, before the screen driver.
 - The mailbox to the power controller (PCODE) is used by the core. `intel_extreme` writes it on mobile Sandy Bridge and Ivy Bridge only (`intel_en_downclock()`), which are older than Gen 8.
 - Runtime power-off of the whole device stays off, because the core does not know that a screen is lit.
@@ -192,7 +193,7 @@ This changes a driver that works today, so it is a step of its own (L2b), tested
 | `interrupt_done(index)` | The core's thread has cleared the interrupt registers of the GT; the master may go on. Once for each call of the hook, from any thread |
 | `release(index)` | Hook gone, no handler still running, counter down |
 
-**As built (step L2b, 29 Dec 2026):** `intel_extreme_share.h` has the exact contract. Version 1 has no `set_power_hook()`: that comes when `intel_extreme` has a sleep hook. `acquire()` also refuses three things that were not foreseen here: Ice Lake, which the device table drives as a chip of version 9; Cherryview, whose page table gives its size in other bits; and a screen that is already open with the old ring.
+**As built (step L2b, 29 Dec 2026):** `intel_extreme_share.h` has the exact contract. Version 2 (29 Dec 2026) added `set_power_hook()`, for sleep. `acquire()` also refuses three things that were not foreseen here: Ice Lake, which the device table drives as a chip of version 9; Cherryview, whose page table gives its size in other bits; and a screen that is already open with the old ring.
 
 So the screen works when the core is missing, refuses the card or fails to start.
 
@@ -443,7 +444,7 @@ It stops when L2 cannot be built without GPL code, when the screen cannot be kep
 | The picture stays, Vulkan draws | Seen | |
 | Enough buffers for a long session | The limits of `i915` are not passed on yet (64 MB for one buffer, 512 for one program) | After the repair: no "BO_CREATE refused" in the log |
 | Two programs are kept apart | Open | `r5-gpu-isolation`, `r5-gpu-isolation pair` |
-| The computer refuses to sleep and says why | Open | Choose Sleep once |
+| The computer sleeps and comes back, or refuses and says why | Open. Built on 29 Dec 2026 (section 5) | With sleep on: `r5sleep --wake 30`, then draw something with the card |
 | The speed against R5's own driver | Open | The same programs in two starts, the second with `gpu_maker_core false`; both with an empty pipeline cache |
 | A hang is repaired | Open. `gpu_hang_test` is only in R5's own core | A program that sends a job without an end; after it a normal job has to finish and the desktop has to go on |
 | app_server can start again | Open | Stop app_server from outside, as the last test; the desktop has to come back on the card |
@@ -452,7 +453,7 @@ It stops when L2 cannot be built without GPL code, when the screen cannot be kep
 **One start for the open rows,** in this order, so that a failure costs as little as possible. The image is a normal one with `gpu_maker_core true`.
 
 1. Use the desktop, then run `r5-gpu-isolation` and `r5-gpu-isolation pair`. Both have to say that they passed.
-2. Choose Sleep once. The computer stays on and says why.
+2. Choose Sleep once. Without the setting for sleep the computer stays on and says why.
 3. Note the speed of GLTeapot without its limit and of one Vulkan program. Do the same in a second start with `gpu_maker_core false`.
 4. Run the program with a job without an end. The desktop has to go on, and a job after it has to finish. **This program does not exist yet.**
 5. Stop app_server from outside. The desktop has to come back on the card. Then shut down normally.
@@ -564,7 +565,7 @@ In `drivers/dma-buf/` six files are GPL-2.0-only; `dma-resv.c` is MIT. Two free 
 
 Whether they behave as Linux 7.3 expects is the main question of L1. Section 17 has what is missing by name.
 
-Sleep on Intel is not in the table. It needs a sleep hook and a returning screen in `intel_extreme`, with or without this plan.
+Sleep on Intel is not in the table. It was built apart from it (section 5).
 
 Decision 4 of `docs/GPU-ARCHITECTURE.md` and the GPU part of `AGENTS.md` say that Linux's drivers are not ported. The owner opened a temporary exception for this proof on 28 Dec 2026; it is written in both files.
 

@@ -266,7 +266,7 @@ Not yet booted on the 5625U (17 Nov 2026). Proof: a restart and a power off from
 
 **The design (26 Dec 2026, #4669). Steps 1 and 2 are built in pull requests of their own, #6160 and #6161, and not tested on a computer. Step 3 waits for the owner's go, step 4 for a recording (#6162). Nothing of the fixed sequences above changes.** What Linux does comes from the recording of 25 Dec 2026 on the AMD computer (Linux 7.3.6, register trace of a whole sleep). The rest of the sleep is in `docs/POWER.md`, section 6.
 
-**Until this is built the computer stays awake.** `radeon_hd` and `intel_extreme` have no sleep hook, so the check before a sleep names the graphics card, nothing is turned off, and the person gets the notification with the reason. That is on purpose: a GPU that loses its registers without anybody setting them up again gives a black screen after the wake.
+**Until this is built the computer stays awake.** `radeon_hd` had no sleep hook when this was written, and `intel_extreme` had none until 29 Dec 2026, so the check before a sleep names the graphics card, nothing is turned off, and the person gets the notification with the reason. That is on purpose: a GPU that loses its registers without anybody setting them up again gives a black screen after the wake.
 
 ### What Linux does
 
@@ -297,7 +297,7 @@ One sleep hook for the whole driver, in the order of Linux, that only runs for S
 1. Display off and on around a sleep, with the engine idle. No GFX9 code. Test: `r5sleep --wake 30`, the picture is back, the log says what the deepest state was.
 2. MMHUB, SDMA and the interrupt ring.
 3. GFXOFF, only after decision 1 and only when step 2 shows that it is needed.
-4. Intel: display off and on through the same path of Display Core or `intel_extreme`, then the render engine. Linux lets the engine go by itself (RC6) there. A register recording of a sleep on the Intel computer does not exist yet, and has to come first.
+4. Intel: built in `intel_extreme` ("The screen of an Intel card around sleep"), read from Linux's source. A register recording of a sleep on the Intel computer still does not exist.
 
 ## GFX9 user address space (draft)
 
@@ -460,7 +460,7 @@ Haiku has the six Ice Lake chips (`0x8a51` to `0x8a5c`) in its table as Coffee L
 
 Step L2b of `docs/design/GPU-LINUX-CORE.md`. `intel_extreme` keeps the screen while another kernel driver has the drawing engines of the same card. Nothing in R5 uses this yet, and without a second driver the screen side works as before.
 
-- **The way in.** `intel_extreme` has a private kernel module, `drivers/bin/intel_extreme/share/v1` (`intel_extreme_share.h`): `acquire()`, `set_interrupt_hook()`, `interrupt_done()` and `release()`. The version is in the name; there is no power call. It is the same image as the driver, so it shares the driver's lock and its cards. Whichever comes first, the driver or the module, finds the cards; the last one to go forgets them.
+- **The way in.** `intel_extreme` has a private kernel module, `drivers/bin/intel_extreme/share/v2` (`intel_extreme_share.h`): `acquire()`, `set_interrupt_hook()`, `interrupt_done()`, `release()` and, since version 2, `set_power_hook()` for sleep (next section). The version is in the name. It is the same image as the driver, so it shares the driver's lock and its cards. Whichever comes first, the driver or the module, finds the cards; the last one to go forgets them.
 - **One counter.** The aperture, the register mapping and the interrupt belong to the card. Opening the screen and `acquire()` each take one count, and the last one out turns the card off. So a second start of app_server maps no aperture (which would write every entry of the page table) and does not touch the GT interrupt registers. The shared area, the cursor, the overlay, the blank semaphore and all aperture memory of the screen go when the screen closes. The driver keeps a list of that memory, because unmapping the aperture used to free what the accelerant left behind.
 - **Refused.** `acquire()` gives `B_NOT_SUPPORTED` for graphics versions outside 8 to 12.0, for Cherryview (another encoding of the table size), and when the page table reaches no further than the aperture. It gives `B_BUSY` when another driver has the card, when R5's own drawing side runs or its switches are on, and when the screen is open with the old ring.
 - **The old ring.** `legacy_ring` is false when the card is taken at the moment the screen opens. The accelerant then leaves the ring registers alone.
@@ -470,6 +470,40 @@ Step L2b of `docs/design/GPU-LINUX-CORE.md`. `intel_extreme` keeps the screen wh
 - **A new driver file while the card is taken.** When the file of `intel_extreme` is replaced (an update) and app_server then stops, the kernel loads the new file next to the old one, which still has the card. `intel_gart` has one aperture and refuses a second (`the aperture is in use already` in the log), so the new driver cannot open the screen and the other drawing driver goes on undisturbed. app_server then looks for another graphics driver, at the end the plain frame buffer of the start-up. That one does not set the screen mode, so expect a frozen or black screen until the computer is restarted. This follows from the code; it was not tried.
 - **`GU_MISC` and pipe D.** Pipe D (Gen 12) stays masked: the driver does not use it and would not clear it. `GU_MISC` stays masked from Gen 11 on. Haiku switched on its `GSE` event, which no code cleared, so the first one would have come back without end.
 - **Test.** `scripts/test-intel-share.cpp` runs the driver's own sources on a model of the card. `scripts/test-intel-gart.cpp` does it for `agp_gart` and `intel_gart`: the refused second aperture, and what freeing memory leaves alone.
+
+## The screen of an Intel card around sleep
+
+**Built 29 Dec 2026, not tested on a computer.** `intel_extreme` has a sleep hook for graphics version 9 with a Sunrise Point or Cannon Point chipset: Skylake, Kaby Lake, Coffee Lake and Comet Lake. Every other Intel card has none, and then the kernel refuses to sleep and names the card, as before. `intel_sleep false` in the settings of `intel_extreme` does the same for these. Sleep itself stays off by default (`docs/POWER.md`, section 6).
+
+The firmware set these screens up, and R5 only changed the mode on top of that. So `intel_sleep_screen.cpp` reads every value while the screen works and writes it back afterwards. The order, the waits and the bits come from the source of Linux 7.3.11 (`i915/display`, MIT); the functions are named in the code. **No register recording of a sleep on an Intel computer was made.** When a stick shows a difference, make that recording first (`docs/HARDWARE-BRINGUP.md`).
+
+**Going to sleep:**
+
+1. Refuse when something is not known (below). Read all values, and from each DisplayPort screen its revision, speed and lanes over AUX. Save the screen's part of the global page table.
+2. For each screen: lamp off, planes and cursor off, pipe off, port taken from the pipe, scalers off, the screen told to rest (DPCD `0x600`), port off, panel power off, clock off. Then the power of the ports and the PLLs.
+3. The screen's interrupts off, and the other drawing driver to rest (`set_power_hook()`). It can say no: then steps 2 and 1 are undone, and the computer stays awake.
+4. The master interrupt off. The buffer of the screens, power well 2, CDCLK with PLL 0, and power well 1 off.
+
+**Waking up:**
+
+1. What the firmware turned on by itself goes off. Power well 1, CDCLK with PLL 0 and the voltage it needs, the buffer, power well 2, then the values that belong to no screen.
+2. The interrupts as at the start of the driver. The other drawing driver wakes up. The screen's part of the page table is written back.
+3. For each screen: panel power (after the pause that the panel asks for), PLL, power and clock of the port, link training or HDMI, pipe, colors, planes, lamp. A screen counts as on when its pipe moves and its link is good. It gets three tries.
+4. When no screen has a picture, the computer restarts (`r5_sleep_restart()`). A second screen that was pulled out is no reason. When only the drawing side does not wake up, the picture is there and programs draw in software until the next start.
+
+**Refused, with the reason in the notification:** the card is not in use; R5's own drawing side has the card; another drawing driver that cannot sleep; several screens on one cable (MST); HDMI above 340 MHz; a panel that refreshes itself (PSR); a clock or a color table that the file does not know; a panel that does not answer.
+
+**Other than Linux:**
+
+- The card stays in D0, also in S0ix. Linux puts it in D3hot. Whether the processor reaches its deepest state this way is not known.
+- The firmware's OpRegion hears nothing, and sound over HDMI or DisplayPort is not set up again.
+- Not saved, because R5 never sets them: the strength per lane (`iboost`), and the memory clock changes (SAGV).
+- What was in stolen memory may be gone after S3. The screen shows what is there until it is drawn again.
+- A new screen that is plugged in during the sleep is not looked for.
+
+**In the log:** lines with `intel_extreme: sleep:`. A good wake has `port A is on after N ms` and `awake: power N ms, drawing side N ms, screens N ms`.
+
+**Tested:** `scripts/test-intel-sleep.cpp`, the real files on a made-up card that has Linux's rules (what needs which power and clock, link training, the pause of the panel). It was written from the same source as the code, so a mistake in reading can be in both.
 
 ## Kernel access to mapped VRAM and the aperture (SMAP)
 

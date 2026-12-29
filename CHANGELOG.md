@@ -12,6 +12,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-29 - Sleep with Intel graphics of version 9: the screens, and Intel's own driver
+
+- **Problem:** `intel_extreme` had no sleep hook, so a computer with Intel graphics always refused to sleep. With Intel's own driver for drawing (`gpu_maker_core true`) it refused as well.
+- **The screens:** `intel_extreme` turns them off before the sleep and on again after it, for Skylake, Kaby Lake, Coffee Lake and Comet Lake: the built-in panel, DisplayPort and HDMI. It reads all values while the screens work and writes them back in the order of Linux 7.3.11's `i915` (MIT). The steps and the differences to Linux are in `docs/GRAPHICS.md`, "The screen of an Intel card around sleep".
+- **The drawing side:** `intel_extreme_share.h` is version 2, with `set_power_hook()`. `intel_gpu` waits until no job runs (5 seconds at most) and then lets `i915` do its own suspend and resume.
+- **When something is not right before the sleep,** the computer stays awake and says why: several screens on one cable, HDMI above 340 MHz, a panel that refreshes itself, a clock that is not known, a job that does not end, R5's own drawing side (`intel_ring`) in use.
+- **When no screen comes back,** the computer restarts. When only the drawing side does not come back, the picture does, and programs draw in software.
+- **Defaults:** sleep itself stays off, and so does `gpu_maker_core`. `intel_sleep false` in the settings of `intel_extreme` turns the new hook off; then the computer refuses as before.
+- **Limits:** other Intel cards, and AMD's own driver (`amd_gpu`), still refuse. In S0ix the card stays in D0, where Linux uses D3hot. Sound over HDMI or DisplayPort is not set up again. There is no register recording of a sleep on an Intel computer; the reference is Linux's source.
+- **Tested:** @@TESTED@@
+- **Not tested:** a build with Jam, an image, QEMU, and any real computer.
+
 ## 2026-12-29 - r5-video-test compares films from the graphics card with the processor's (step V1, #6265)
 
 - **Problem:** `r5-video-test` only listed the formats that Vulkan offers. Nothing in R5 could say whether the pictures of a card are right.

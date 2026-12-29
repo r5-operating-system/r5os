@@ -193,6 +193,26 @@ share_interrupt_done(uint32 index)
 
 
 static status_t
+share_set_power_hook(uint32 index, intel_power_hook hook, void* cookie)
+{
+	intel_info* card = find_card(index);
+	if (card == NULL)
+		return B_BAD_INDEX;
+
+	// waits for a call that still runs
+	MutexLocker sleepLocker(card->sleep_lock);
+	MutexLocker _(gLock);
+	if (!card->gt_taken)
+		return B_NOT_ALLOWED;
+	if (hook != NULL && card->power_hook != NULL)
+		return B_BUSY;
+	card->power_hook = hook;
+	card->power_cookie = cookie;
+	return B_OK;
+}
+
+
+static status_t
 share_release(uint32 index)
 {
 	intel_info* card = find_card(index);
@@ -255,7 +275,8 @@ static intel_share_module_info sShareModule = {
 	share_acquire,
 	share_set_interrupt_hook,
 	share_interrupt_done,
-	share_release
+	share_release,
+	share_set_power_hook
 };
 
 

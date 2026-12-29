@@ -110,5 +110,8 @@ const gpu_driver_maker kMaker = {
 	amd_give_back,
 	amd_start,
 	r5_amdgpu_stop,
-	r5_amdgpu_rest
+	r5_amdgpu_rest,
+	NULL,
+	NULL,
+	NULL
 };

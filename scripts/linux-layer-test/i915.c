@@ -30,6 +30,8 @@ void i915_show(void);
 struct r5_core_card* shell_card_start(void);
 void shell_card_lose(void);
 int shell_card_end(void);
+int shell_card_sleep(int lost);
+int shell_card_wake(int lost);
 
 /* where the screen is in the card's table: 8 MB, not at the start */
 #define SCREEN		0x400000ull
@@ -122,6 +124,27 @@ shell_card_video(int video, unsigned short device, int files)
 	sDevice = device;
 	intel_card_files(files);
 	gHostReadFile = intel_card_read_file;
+}
+
+
+/*	The core around sleep, in the order of gpu-driver/Driver.cpp; between them the
+	card is away. "lost": without power. */
+int
+shell_card_sleep(int lost)
+{
+	int status = r5_i915_suspend(sCard, lost);
+
+	if (status == R5_CORE_OK)
+		intel_card_away();
+	return status;
+}
+
+
+int
+shell_card_wake(int lost)
+{
+	intel_card_back(lost);
+	return r5_i915_resume(sCard);
 }
 
 

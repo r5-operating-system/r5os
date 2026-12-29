@@ -26,7 +26,7 @@ A step that fails takes back all steps before it. The screen stays, and programs
 - `VideoStart` writes `intel_extreme_video_start` next to the settings before a start with video, and removes it when the core is up. `i915` has then waited for a job on every engine. A file that is still there means that the last start did not end well. Then there is no video until R5 or the firmware has a new version, or somebody turns the setting off for one start. When the file cannot be written, there is no video either. A power cut during the start looks the same as a failure.
 - A card that the core cannot use here is refused by its number, before the core looks at it.
 - When there is no memory for the thread of a program, its call says `B_NO_MEMORY`. Closing a file and deleting a buffer wait instead, because nobody can be told.
-- The computer refuses to sleep while this driver runs.
+- **Sleep:** `intel_extreme` turns the screens off and calls this driver, which waits for the last job and lets `i915` do its own steps. After the wake it goes the other way round. The computer stays awake, and says why, when a job does not end within 5 seconds, when the card is lost, or when `intel_extreme` does not know the screens (`docs/GRAPHICS.md`, "The screen of an Intel card around sleep"). Not tested on a computer yet. While `amd_gpu` runs the computer always refuses.
 
 ## AMD
 
