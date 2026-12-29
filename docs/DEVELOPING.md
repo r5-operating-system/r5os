@@ -1,56 +1,16 @@
-# Building R5 and working on it
+# Working on R5
 
-This page is for people who build R5 or change it. If you want to send a change,
-read [`CONTRIBUTING.md`](../CONTRIBUTING.md) first. To just try R5, get it from
-[r5os.org](https://www.r5os.org/download/).
+This page is for people who change R5. The [README](../README.md#build-r5) explains how to build it.
+Haiku's own list of what a build needs is in [`haiku/ReadMe.Compiling.md`](../haiku/ReadMe.Compiling.md).
+If you want to send a change, read [`CONTRIBUTING.md`](../CONTRIBUTING.md) first.
 
-## Trying it
+## Running it
 
-The [latest release](https://github.com/r5-operating-system/r5os/releases/latest) has a ready-made USB image. If you build R5 yourself (see below), you can:
+The [latest release](https://github.com/r5-operating-system/r5os/releases/latest) has a ready-made USB image. If you build R5 yourself, you can:
 
 - **Run it in VirtualBox.** Use [`scripts/run-vbox-r5.ps1`](../scripts/run-vbox-r5.ps1) on Windows, and see [`docs/vbox.md`](vbox.md). With a bridged network adapter this is the way to test real home-network features such as IPv6 and printer discovery.
 - **Run it in QEMU.** Use [`scripts/run-qemu-r5.sh`](../scripts/run-qemu-r5.sh). QEMU's default user-mode network is not a real home network.
 - **Boot it from USB.** Build the `r5-anyboot` image and write it to a USB stick. Check the target disk twice before writing.
-
-## Building
-
-Haiku does not build natively on Windows. Use Linux, or WSL with Ubuntu on Windows. Keep the checkout on the Linux file system (for example `~/Projects/R5OS`), not under `/mnt/c`: the Windows file system is case-insensitive and slow for this.
-
-Install the build tools:
-
-```bash
-sudo apt update
-sudo apt install git nasm autoconf automake texinfo flex bison gawk \
-  build-essential unzip wget zip xorriso mtools python3 \
-  zlib1g-dev libzstd-dev
-```
-
-The full list of what Haiku needs is in [`haiku/ReadMe.Compiling.md`](../haiku/ReadMe.Compiling.md).
-
-Get the sources and Haiku's build tools, and install `jam`:
-
-```bash
-git clone https://github.com/r5-operating-system/r5os.git ~/Projects/R5OS
-cd ~/Projects/R5OS
-git clone https://review.haiku-os.org/buildtools
-make -C buildtools/jam
-(cd buildtools/jam && ./jam0 -sBINDIR="$HOME/bin" install)
-export PATH="$HOME/bin:$PATH"
-```
-
-Build an image:
-
-```bash
-./scripts/build-image.sh r5-raw
-```
-
-`build-image.sh` copies the R5 Operating System changes from `distro/` into the Haiku tree, configures the build on the first run, and runs `jam`. The result lands in `haiku/generated.x86_64/`.
-
-| Profile | Use it for |
-|---|---|
-| `r5-raw` | A disk image for QEMU, or for converting to a VirtualBox disk |
-| `r5-anyboot` | A bootable ISO or USB stick |
-| `r5-vmware` | VMware |
 
 ## How the repository is organized
 

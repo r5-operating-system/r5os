@@ -31,11 +31,51 @@ Some of these features aren't in Alpha 1 yet. They'll be available in the next a
 
 Alpha 1 is an early version and can contain errors. Back up your files before you install it.
 
+## Build R5
+
+You need Linux, or Windows with WSL and Ubuntu. Keep the source on the Linux file system, not under `/mnt/c`.
+
+1. Install the build tools:
+
+   ```bash
+   sudo apt update
+   sudo apt install git nasm autoconf automake texinfo flex bison gawk \
+     build-essential unzip wget zip xorriso mtools python3 \
+     zlib1g-dev libzstd-dev
+   ```
+
+2. Get the source code and install `jam`:
+
+   ```bash
+   git clone https://github.com/r5-operating-system/r5os.git ~/Projects/R5OS
+   cd ~/Projects/R5OS
+   git clone https://review.haiku-os.org/buildtools
+   make -C buildtools/jam
+   (cd buildtools/jam && ./jam0 -sBINDIR="$HOME/bin" install)
+   export PATH="$HOME/bin:$PATH"
+   ```
+
+3. Build an image:
+
+   ```bash
+   ./scripts/build-image.sh r5-anyboot
+   ```
+
+You'll find the image in `haiku/generated.x86_64/`. Choose the type of image that you need:
+
+| Image | Use it for |
+|---|---|
+| `r5-anyboot` | A USB stick or DVD |
+| `r5-raw` | QEMU, or a disk for VirtualBox |
+| `r5-vmware` | VMware |
+
+To run R5 in a virtual machine, and to find your way in the source code, see [Working on R5](docs/DEVELOPING.md).
+
 ## Contribute
 
 - [Report a problem](https://github.com/r5-operating-system/r5os/issues)
 - [Help translate R5](https://hosted.weblate.org/projects/r5/)
-- [Contribute code](CONTRIBUTING.md) and [build R5](docs/BUILDING.md)
+- [Contribute code](CONTRIBUTING.md)
 - [Develop apps for R5](docs/r5book/)
 
 This project has a [code of conduct](CODE_OF_CONDUCT.md).

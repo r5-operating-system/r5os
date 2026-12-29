@@ -92,7 +92,7 @@ at build time.
 
 To change a Haiku file, copy it into the matching place under `distro/`, keep its
 header and copyright, and make your change in the copy. To build, see
-[Building R5](docs/BUILDING.md).
+[Build R5](README.md#build-r5).
 
 Before you write a helper that more than one program could use, look in R5's own
 libraries first (`docs/LIBR5.md`, the headers in `distro/ui` and `distro/icons`),
