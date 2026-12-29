@@ -31,6 +31,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Tested.** On a PC only: `scripts/test-r5-rings.cpp`, `test-r5-sched.cpp` and `test-r5-share.cpp` have a case for each, and the faults planted in the new code are all found: twelve at first, and ten for what a second review of this change found. The case for `VA_CLEAR` fails with the code of before. The core and the two drivers compile with R5's compiler. An image with the first three commits starts in QEMU, which has no such card, so this code did not run there. Not on a graphics card.
 
+## 2026-12-29 - Kernel: the processor's clock speed is known on more processors
+
+- **Problem:** the kernel can take the speed of the time stamp counter from an MSR (AMD families 0x17 and 0x19) or from CPUID leaf 0x15 (Intel) instead of measuring it. The first way did not set `gCPUClockSpeed` at all, the second only when leaf 0x16 exists, and then to the base frequency. `get_cpu_info()` and `get_cpu_topology_info()` then give 0 as the clock speed, and the deadline timer of the APIC is not used, or counts with the base frequency.
+- **What changed:** both ways in `arch_timer.cpp` set `gCPUClockSpeed` to the speed of the counter that they found.
+- **Found by** an independent review of the GPU Driver Kit (#6374), which reads the same variable.
+- **Tested:** the kernel compiles, and an image with it started in QEMU: desktop, network, the right clock speed. QEMU does not take these two ways, and the logs that we have of real computers show a measured speed, so the repair has not been seen at work.
+
 ## 2026-12-29 - Tests: a start in QEMU that stands still says what it waits for (#5986)
 
 - **Problem:** on 29 Dec 2026 a guest stood still on the boot screen, the second time after 25 Dec (#5986). Both times nothing was recorded, so the cause is not known.
