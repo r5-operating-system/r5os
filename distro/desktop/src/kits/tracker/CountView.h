@@ -78,6 +78,13 @@ public:
 	const char* Filter() const;
 	bool IsFiltering() const;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	void SetGlass(bool glass);
+		// it stands on a glass view (docs/LIBR5.md, "Window effects")
+// SPDX-SnippetEnd
+
 private:
 	BRect BarberPoleInnerRect() const;
 	BRect BarberPoleOuterRect() const;
@@ -87,6 +94,9 @@ private:
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 	void _FollowPlainFont();
+	BString _CountText();
+	BString _SelectionText();
+	void _DrawBarberPole();
 // SPDX-SnippetEnd
 
 	int32 fLastCount;
@@ -102,8 +112,9 @@ private:
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+	bool fGlass;
 	BString fLastSelectionSize;
-		// the size drawn after the count; redraw when it changes
+		// the size drawn after the selection; redraw when it changes
 	BBitmap* fArchiveMark;
 	dev_t fArchiveMarkDevice;
 	float fArchiveMarkSide;

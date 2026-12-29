@@ -62,6 +62,10 @@ msgid "Ignore case"
 msgstr "Ignorer la casse"
 
 msgctxt "FindPanel"
+msgid "Save as query template:"
+msgstr "Sauvegarder en tant que modèle de requête :"
+
+msgctxt "FindPanel"
 msgid "Save query:"
 msgstr "Sauvegarder la requête :"
 
@@ -72,10 +76,6 @@ msgstr ""
 msgctxt "Tracker"
 msgid "Network shares…"
 msgstr ""
-
-msgctxt "FindPanel"
-msgid "Save as query template:"
-msgstr "Sauvegarder en tant que modèle de requête :"
 
 msgctxt "ConflictAlert"
 msgid "Do the same for the other files"
@@ -676,6 +676,10 @@ msgctxt "FindPanel"
 msgid "Create a Query template"
 msgstr "Créer un modèle de requête"
 
+msgctxt "AutoMounterSettings"
+msgid "All Be File System disks"
+msgstr "Tous les disques Be File System"
+
 msgctxt "NetworkSharesSettings"
 msgid "Remove"
 msgstr ""
@@ -777,11 +781,6 @@ msgstr "Informations sur %name"
 msgctxt "FSUtils"
 msgid "If you move the home folder, %osName may not behave properly!\n\nAre you sure you want to do this?\n\nTo move the home folder anyway, hold down the Shift key and click \"Move\"."
 msgstr "Si vous déplacez le dossier d’accueil, %osName pourrait ne plus fonctionner normalement !\n\nÊtes-vous sûr de vouloir le faire ?\n\nPour déplacer quand même le dossier d’accueil, maintenez la touche « Maj » enfoncée et cliquez sur « Déplacer »."
-
-#. Number of selected items out of a total: "10/30 selected"
-msgctxt "CountView"
-msgid "{0, plural, other{#/%total selected}}"
-msgstr ""
 
 msgctxt "AttributesView"
 msgid "Property info"
@@ -1004,13 +1003,13 @@ msgctxt "WidgetAttributeText"
 msgid "Sorry, you cannot edit that attribute."
 msgstr "Désolé, vous ne pouvez pas modifier cet attribut."
 
-msgctxt "OpenWithWindow"
-msgid "Cancel"
-msgstr "Annuler"
-
 msgctxt "AttributesView"
 msgid "Memory pointer"
 msgstr "Pointeur mémoire"
+
+msgctxt "OpenWithWindow"
+msgid "Cancel"
+msgstr "Annuler"
 
 msgctxt "PoseView"
 msgid "Files cannot be moved or deleted from a read-only volume."
@@ -1372,11 +1371,6 @@ msgctxt "ContainerWindow"
 msgid "Select all"
 msgstr "Sélectionner tout"
 
-#. Number of selected items from a filtered set: "10/30 view"
-msgctxt "CountView"
-msgid "{0, plural, other{#/%total %filter}}"
-msgstr ""
-
 msgctxt "B_APPS_DIRECTORY"
 msgid "apps"
 msgstr "applications"
@@ -1416,6 +1410,10 @@ msgstr ""
 msgctxt "NetworkSharesSettings"
 msgid "The share is in use."
 msgstr ""
+
+msgctxt "PoseView"
+msgid "Kind"
+msgstr "Nature"
 
 msgctxt "AttributesView"
 msgid "Atom reference"
@@ -1966,10 +1964,6 @@ msgctxt "NetworkSharesSettings"
 msgid "Mount"
 msgstr ""
 
-msgctxt "AutoMounterSettings"
-msgid "All Be File System disks"
-msgstr "Tous les disques Be File System"
-
 msgctxt "ContainerWindow"
 msgid "Close all"
 msgstr "Fermer tout"
@@ -2151,6 +2145,10 @@ msgctxt "RenameMany"
 msgid "OK"
 msgstr ""
 
+msgctxt "StatusWindow"
+msgid "Working on files"
+msgstr ""
+
 msgctxt "NetworkSharesSettings"
 msgid "The name or the address of the machine that has the share."
 msgstr ""
@@ -2182,6 +2180,12 @@ msgstr "Expression trop longue."
 msgctxt "AttributesView"
 msgid "Color"
 msgstr "Couleur"
+
+#. Number of selected items in the status line: "3 selected"
+#, fuzzy
+msgctxt "CountView"
+msgid "{0, plural, one{# selected} other{# selected}}"
+msgstr "{0, plural, one{# sélectionné} other{# sélectionnés}}"
 
 msgctxt "ContainerWindow"
 msgid "Copy layout"

@@ -50,6 +50,11 @@ All rights reserved.
 #include <ControlLook.h>
 #include <TextControl.h>
 #include <Window.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <WindowEffects.h>
+// SPDX-SnippetEnd
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -436,6 +441,22 @@ BTextControl*
 BNavigator::Location() const
 {
 	return fLocation;
+}
+
+
+void
+BNavigator::SetGlass(bool glass)
+{
+	// The arrows draw nothing behind themselves when they have the color of
+	// the bar.
+	SetViewUIColor(glass ? B_PANEL_BACKGROUND_COLOR : B_MENU_BACKGROUND_COLOR);
+	SetLowUIColor(ViewUIColor());
+	BAppearanceKit::set_view_glass(this, glass);
+	for (int32 index = 0; BView* child = ChildAt(index); index++) {
+		child->SetViewUIColor(ViewUIColor());
+		BAppearanceKit::set_view_glass(child, glass);
+	}
+	Invalidate();
 }
 
 
