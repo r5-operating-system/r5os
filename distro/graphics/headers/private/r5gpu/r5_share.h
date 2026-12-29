@@ -306,16 +306,11 @@ r5_share_size_ok(uint32_t width, uint32_t height, uint32_t pitch,
 }
 
 
-/* Intel boot i7 (14 Dec 2026): the buffer limits per vendor. The counts
- * above are AMD's: RADV keeps few kernel buffers, because it places most
- * of its small objects inside larger ones. ANV made one kernel buffer
- * for most objects until libdrm 2.4.134-13 (#6383). Linux i915 has no
- * buffer count per file
- * (handles are an idr) and no size cap below the memory region. The
- * vendor driver gives its own limits (r5_gpu_backend_ops.buffer_limits);
- * a driver that gives none keeps AMD's. The app_server reserve stays.
- * max_bo_bytes is the largest buffer the kernel makes; the share cap for
- * app_server's imports stays R5_SHARE_MAX_IMAGE_BYTES. */
+/* #6444: memory is the limit of a program, not a number of buffers. The
+ * numbers of R5_SHARE_MAX_BO and R5_SHARE_MAX_FILE_BO above are what a card
+ * starts with, and what stays when the size of the memory is unknown.
+ * r5_share_limits_for() gives the real ones. The share cap for app_server's
+ * imports stays R5_SHARE_MAX_IMAGE_BYTES. */
 typedef struct {
 	uint32_t	max_bo;			/* slots in the system */
 	uint32_t	max_file_bo;	/* handles of one open file */
@@ -324,9 +319,17 @@ typedef struct {
 	uint64_t	max_bo_bytes;	/* the largest buffer */
 } r5_share_limits;
 
-/* The largest table any vendor may ask for: kernel memory for each slot
- * is about 400 bytes, so this bounds it at about 6.5 MB. */
-#define R5_SHARE_MAX_BO_LIMIT 16384u
+/* What a buffer costs the kernel, whatever its size: its slot, its areas and
+ * its page tables. The same as in the shell of a maker's driver (kBufferCost,
+ * gpu-shell/Shell.h), with the same reasons. */
+#define R5_SHARE_BUFFER_COST 8192ull
+
+/* The part of the memory for GPU buffers that is only for app_server; with
+ * less than 4 GB in the computer a quarter of all (kDesktopPart, the same). */
+#define R5_SHARE_DESKTOP_PART (1024ull * 1024ull * 1024ull)
+
+/* The most slots, on a computer with 256 GB or more. */
+#define R5_SHARE_MAX_BO_LIMIT 1048576u
 
 
 static inline void
@@ -340,7 +343,45 @@ r5_share_limits_default(r5_share_limits* limits)
 }
 
 
-/* 1 when a vendor's limits can be used: the reserve below the slots, a
+/* The memory of the computer that all GPU buffers together may lock: half, as
+ * Linux keeps TTM (v6.18 ttm_device.c, ttm_global_init(), num_pages /= 2). */
+static inline uint64_t
+r5_share_memory_limit(uint64_t memory)
+{
+	return memory / 2;
+}
+
+
+/* The last part of r5_share_memory_limit(), only for app_server: then the
+ * program that asks for too much is refused, and not the desktop. */
+static inline uint64_t
+r5_share_desktop_part(uint64_t memory)
+{
+	return memory / 4 < R5_SHARE_DESKTOP_PART
+		? memory / 4 : R5_SHARE_DESKTOP_PART;
+}
+
+
+/* The limits of a computer with this much memory. All buffers may cost the
+ * kernel 1/32 of it, and a quarter of the slots is only for app_server. */
+static inline void
+r5_share_limits_for(r5_share_limits* limits, uint64_t memory)
+{
+	uint64_t slots = memory / 32 / R5_SHARE_BUFFER_COST;
+	r5_share_limits_default(limits);
+	if (slots > R5_SHARE_MAX_BO_LIMIT)
+		slots = R5_SHARE_MAX_BO_LIMIT;
+	if (slots > R5_SHARE_MAX_BO) {
+		limits->max_bo = (uint32_t)slots;
+		limits->reserve = limits->max_bo / 4;
+		limits->max_file_bo = limits->max_bo - limits->reserve;
+	}
+	if (r5_share_memory_limit(memory) > limits->max_bo_bytes)
+		limits->max_bo_bytes = r5_share_memory_limit(memory);
+}
+
+
+/* 1 when limits can be used: the reserve below the slots, a
  * file below the slots minus the reserve, and a buffer of at least one
  * page and at least the share cap (so every image app_server imports can
  * be made). Otherwise the kernel keeps the defaults. */
@@ -360,7 +401,7 @@ r5_share_limits_ok(const r5_share_limits* limits)
 }
 
 
-/* r5_share_slot_check with a vendor's limits. */
+/* r5_share_slot_check with other limits. */
 static inline int
 r5_share_slot_check_in(const r5_share_limits* limits, uint32_t live,
 	uint32_t handles, int callerIsAppServer)
@@ -375,7 +416,7 @@ r5_share_slot_check_in(const r5_share_limits* limits, uint32_t live,
 }
 
 
-/* r5_share_limit_of with a vendor's limits. */
+/* r5_share_limit_of with other limits. */
 static inline uint32_t
 r5_share_limit_of_in(const r5_share_limits* limits, int reason)
 {

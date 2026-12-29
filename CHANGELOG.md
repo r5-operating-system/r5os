@@ -12,6 +12,23 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-30 - AMD: memory limits a program, not 512 buffers
+
+**Why.** `radeon_hd` let one program hold 512 buffers and all programs together 1024, and at most a quarter of the computer's memory (#6385, #6444). app_server makes more buffers with every window. On Intel the desktop ran into such a number and stopped drawing on the GPU (#6383). On AMD that has not been seen.
+
+**What changed.**
+
+- **The rule of a maker's own driver** (#6425) is now also in R5's own GPU core. All programs together may hold half of the memory. The last 1 GB of that half is only for app_server (with less than 4 GB in the computer a quarter of all), so a program that asks too much is refused and not the desktop.
+- **The number of buffers follows from the memory.** A buffer counts 8 KB for what it costs the kernel. A computer with 8 GB has 32768 places, a quarter of them only for app_server.
+- **The tables grow** by 1024 places at a time, and a slot stays where it is. A start takes no more memory than before.
+- **A buffer that is too large is "no memory", not "a wrong size"**, so that Mesa tries another way.
+- **The log** says once what the limits are, once per file that it met one, and each time that app_server holds 64 MB more than ever before.
+- `buffer_limits` is gone from the driver's hooks. R5's own Intel driver was the only one that used it, and now has the same limits.
+
+**Tested.** On a PC: `test-r5-shell.cpp` gives R5's own core and the shell the same calls and now also runs the limits of the core (tables that grow, the part of app_server, a program that says it is app_server, a child of app_server). `test-r5-share.cpp`, `test-r5-gpu.cpp`, `test-r5-gpu-checks.cpp`, `test-r5-rings.cpp`, `test-r5-hang.cpp`, `test-r5-sched.cpp` and `test-r5-vm-pool.cpp` passed. `radeon_hd` and `intel_extreme` built and linked with `jam` in a copy of the Haiku tree.
+
+**Limits.** Not in an image and not on a card. One program can use about 2 GB of the computer's memory at the same time on AMD, because its page tables have 1024 pages; that was so. Memory of the card (VRAM) keeps its own limit.
+
 ## 2026-12-29 - Intel's own driver draws and decodes video by default on Comet Lake
 
 **Why.** The owner decided on 29 Dec 2026 that Intel's own driver may be on by default before the computer can sleep with it (#6402). After the test stick of that day ([the result](https://github.com/r5-operating-system/r5os/issues/6402#issuecomment-8201164973)) the owner said yes for Comet Lake GT2 (`8086:9b41`), with video. `intel_extreme` keeps the screen.
