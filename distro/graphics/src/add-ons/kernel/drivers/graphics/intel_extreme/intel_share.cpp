@@ -91,12 +91,6 @@ check_card(intel_info& info)
 		SHARE_LOG("0x%04x is Cherryview\n", id);
 		return B_NOT_SUPPORTED;
 	}
-	// The device table has Ice Lake as a Coffee Lake, so the driver uses the
-	// interrupt registers of Gen 9 and would never see a GT interrupt.
-	if ((id & 0xff00) == 0x8a00) {
-		SHARE_LOG("0x%04x is Ice Lake, driven as Gen 9\n", id);
-		return B_NOT_SUPPORTED;
-	}
 	if (ggtt_size(info) <= bar_size(*info.pci, 2)) {
 		SHARE_LOG("page table of %" B_PRIu64 " MB, aperture of %" B_PRIu64
 			" MB: nothing left to share\n", ggtt_size(info) >> 20,

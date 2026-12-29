@@ -1073,7 +1073,12 @@ intel_init()
 		for (uint32 i = 0; i < sizeof(kSupportedDevices)
 				/ sizeof(kSupportedDevices[0]); i++) {
 			if (sInfo.bridge.device_id == kSupportedDevices[i].bridge_id) {
-				sInfo.type = new DeviceType(kSupportedDevices[i].type);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+				sInfo.type = new DeviceType(intel_device_model(
+					kSupportedDevices[i].display_id, kSupportedDevices[i].type));
+// SPDX-SnippetEnd
 				if (has_display_device(sInfo.display,
 						kSupportedDevices[i].display_id)) {
 					TRACE("found intel bridge\n");

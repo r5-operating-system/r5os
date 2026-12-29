@@ -63,8 +63,9 @@ new_card(uint16 id)
 {
 	gModel.registers.clear();
 	gModel.deviceID = id;
-	gModel.pchID = id == kGen12 ? 0xa082 : id == kGen9 ? 0x0284 : 0x9cc3;
-	gModel.gen11 = id == kGen12;
+	gModel.pchID = id == kGen12 ? 0xa082 : (id & 0xff00) == 0x8a00 ? 0x3482
+		: id == kGen9 ? 0x0284 : 0x9cc3;
+	gModel.gen11 = id == kGen12 || (id & 0xff00) == 0x8a00;
 	gModel.gmch = 3 << 6;
 	gModel.aperture = kModelAperture;
 	gModel.apertureFails = gModel.registersFail = false;
@@ -286,7 +287,7 @@ run_order(uint16 id, const std::string& steps)
 				CHECK(sShare->release(0) == B_OK);
 				taken = false;
 				/* nothing of the GT is left on */
-				CHECK(gModel.registers[id == kGen12 ? 0x190030 : 0x4430c] == 0);
+				CHECK(gModel.registers[gModel.gen11 ? 0x190030 : 0x4430c] == 0);
 				break;
 		}
 		if (taken && (step == 'o' || step == 'c')) {
@@ -392,7 +393,6 @@ refusals()
 	/* the driver's table has these rows switched off */
 	refused("Cherryview", kGen8, B_NOT_SUPPORTED,
 		[] { gDeviceInfo[0]->device_type = DeviceType(INTEL_MODEL_CHVM); });
-	refused("Ice Lake", kIceLake, B_NOT_SUPPORTED);
 	refused("table as small as the aperture", kGen9, B_NOT_SUPPORTED,
 		[] { gModel.gmch = 1 << 6; gDeviceInfo[0]->pci->u.h0
 			.base_register_sizes[2] = 1u << 30; });
@@ -523,6 +523,8 @@ firmware_leaves_all_on()
 			continue;
 		if (gModel.gen11 && bank.gt)
 			continue;
+		if (model_is_ice_lake() && bank.imr == 0x44434)
+			continue;
 		gModel.registers[bank.imr + 8] = gModel.registers[bank.imr + 4] = ~0u;
 	}
 	gModel.registers[0x44200] = 1u << 31;
@@ -533,6 +535,8 @@ firmware_leaves_all_on()
 		gModel.registers[0x190018] = gModel.registers[0x19001c] = ~0u;
 		gModel.registers[0x190010] = 1u << 31;
 	}
+	if (model_is_ice_lake())
+		gModel.registers[kPsrImr + 4] = ~0u;
 }
 
 
@@ -742,7 +746,8 @@ no_memory()
 static void
 interrupts(uint16 id)
 {
-	sCase = id == kGen12 ? "interrupts Gen 12" : "interrupts Gen 9";
+	sCase = id == kGen12 ? "interrupts Gen 12"
+		: id == kIceLake ? "interrupts Ice Lake" : "interrupts Gen 9";
 	if (!start_driver(id))
 		return;
 	intel_share_info info;
@@ -1147,12 +1152,38 @@ module_and_driver()
 }
 
 
+/* The driver finds all six and drives them as graphics version 11; no other
+ * chip came along. */
+static void
+ice_lake_rows()
+{
+	sCase = "Ice Lake in the device table";
+	int rows = 0;
+	for (const supported_device& device : kSupportedDevices) {
+		if ((device.device_id & 0xff00) != 0x8a00) {
+			CHECK(intel_device_model(device.device_id, device.type)
+				== device.type);
+			continue;
+		}
+		rows++;
+		if (!start_driver(device.device_id))
+			continue;
+		const DeviceType type = gDeviceInfo[0]->device_type;
+		CHECK(type.InGroup(INTEL_GROUP_ICL) && type.Generation() == 11);
+		CHECK(type.InFamily(INTEL_FAMILY_LAKE) && type.HasDDI());
+		CHECK(type.IsMobile());
+		stop_driver();
+	}
+	CHECK(rows == 6);
+}
+
+
 int
 main()
 {
 	/* a test that hangs still shows what failed before */
 	setvbuf(stdout, NULL, _IOLBF, 0);
-	for (uint16 id : {kGen8, kGen9, kGen12}) {
+	for (uint16 id : {kGen8, kGen9, kIceLake, kGen12}) {
 		orders(id, "", 0, false, false, 6);
 		hook_leaves_while_it_runs(id, false);
 		hook_leaves_while_it_runs(id, true);
@@ -1166,7 +1197,9 @@ main()
 		put_without_release(id);
 	}
 	interrupts(kGen9);
+	interrupts(kIceLake);
 	interrupts(kGen12);
+	ice_lake_rows();
 	refusals();
 	broken_start("no aperture", &intel_model::apertureFails, true);
 	broken_start("no registers", &intel_model::registersFail, true);
