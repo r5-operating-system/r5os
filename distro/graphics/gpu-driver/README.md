@@ -40,7 +40,7 @@ A step that fails takes back all steps before it. The screen stays, and programs
 - **At restart and power off** the card is brought to rest first. `radeon_hd` does that too.
 - **Firmware** comes from the package `r5_amd_gpu_firmware` (`distro/gpu-firmware`), which has it for all these cards. Without its files a card does not start.
 
-`CORES=amdgpu` in the line below builds it.
+`CORES=amdgpu` in the line below builds it. How to put it on a test stick, and what the log then says, is in `AMD-START.md`, "The stick".
 
 ## Where it must be
 
