@@ -18,7 +18,6 @@
 #include <util/AutoLock.h>
 
 #include "driver.h"
-#include "intel_gpu.h"
 
 
 #define SHARE_LOG(x...) dprintf("intel_extreme: share: " x)
@@ -100,11 +99,6 @@ check_card(intel_info& info)
 
 	if (info.gt_taken) {
 		SHARE_LOG("another driver has the card\n");
-		return B_BUSY;
-	}
-	if (info.render_gpu != NULL || (info.id == 0 && gIntelGpuNode)
-		|| intel_render_wanted(info)) {
-		SHARE_LOG("R5's own drawing side has the card\n");
 		return B_BUSY;
 	}
 	if (info.open_count > 0 && info.legacy_ring) {
