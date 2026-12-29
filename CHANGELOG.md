@@ -12,6 +12,26 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-30 - Disk images: one in use is no longer unmounted when memory is short (#6448)
+
+**Problem ([#6448](https://github.com/r5-operating-system/r5os/issues/6448)).** Every second the kernel checks whether the file of a disk image is still there, by looking up its path. That can fail while the file is there, for example when a folder on the way has to be read again and there is no memory for it. The kernel then took the disk for removed and unmounted the volume by force, also in the middle of a write. Renaming a mounted image did the same.
+
+**What changed.**
+
+- The virtual disk keeps its file open and asks the VFS whether that file was removed. This needs no memory and no disk. It counts when it is seen twice in a row, because a file system can mark a file as removed and take that back.
+- A virtual disk belongs to the file and no longer to the path. A renamed image keeps its disk, and a program that asks for the disk of a file gets the right one, also by another path.
+- A new file with the name of a deleted image still gets a disk of its own (#6180). The disk of an image that was only renamed is now left alone.
+- When a path leads to another file by the time the disk is made, that is an error and no longer a disk for the wrong file.
+- `_kern_unregister_file_device()` with a path works with a relative path, and for a deleted image whose folder is gone too.
+
+**Different from before.** When the file of a mounted image is deleted, its volume is unmounted within about two seconds, now also when a new file with the same name was made at once. Before, the volume stayed then.
+
+Ported from RenkuOS pull request 2351 by Alan Shearer and fitted to R5, which already knew the node of the file. The check for a removed file in `RemoveReplacedFileDevices()` and the check for a regular file after opening are R5's.
+
+**Tested.** On a PC, `scripts/test-disk-image.sh` (new) runs `KFileDiskDevice.cpp` with real files: no memory, renamed, replaced, deleted, the volume gone. The file from before this change fails ten checks there, this one none. The three changed source files compile with R5's compiler.
+
+**Limits.** Not run in R5 yet. The lookup in `KDiskDeviceManager.cpp` is only compiled and read. A file system that never tells the VFS about a removed file would keep the disk of a deleted image. `diskimage` and DriveSetup still compare the old path, so removing a renamed image there needs its number.
+
 ## 2026-12-29 - Test stick: play-test takes less than three minutes
 
 **What was wrong.** On its first run on an Intel card `play-test` said that MediaPlayer was gone while the film was playing. It looked for MediaPlayer in what `ps` prints. By the source of `ps` and of the kernel that line has to be there: the path and the arguments, cut at 63 characters. Why it was not found is not known. So the check that MediaPlayer closes always passed too. The run also took ten minutes of the same film, and a player that a person closed counted as a failure. Stopping the test left its settings for films behind.
