@@ -81,6 +81,10 @@ The file is read for every video that is opened. `HardwareVideo.cpp` reads it an
 
 The system log says when the processor takes over, after how many pictures and why. `GetCodecInfo()` adds "(graphics card)" to the long name of the codec while the card decodes.
 
+The first time a card is used for a format, the add-on lets it decode a film of 12 small pictures and compares each one with a known checksum (`VideoCheck.cpp`). When one is wrong, the card gives an error or a picture is missing, the processor decodes that format, and the log has one line about it. The answer is kept in the file `video_check` in the person's cache folder. The check is done again when R5, Mesa, the card or its firmware changes; take the file away to do it by hand. "began" in that file means that the check never ended, for instance because the computer stopped. The card is then not tried again for that format.
+
+There are films for H.264, H.265, VP9 and AV1 with 8 bits, and for the last three with 10 bits, all 4:2:0. The processor decodes any other kind, unless `test_any_codec` is on. The films are in `VideoCheckFilms.h`, which `scripts/make-video-check.sh` writes. The check finds a card that decodes wrongly; it cannot find every fault that a longer film would show.
+
 When the card fails, the decoder opens the software codec and sends the packets since the last key frame again. Every packet has a number that comes back with its picture (`AV_CODEC_FLAG_COPY_OPAQUE`), so pictures that the application already has are left out. `scripts/test-media-encoder.sh` runs `test-media-video.cpp` for this, on the videos that it makes or on files that you name.
 
 FFmpeg 8.1.4 decodes FFV1 with its Golomb coder wrongly with Lavapipe, also without the add-on. Make a test file with `-coder range_def`.
