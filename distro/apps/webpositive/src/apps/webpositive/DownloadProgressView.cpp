@@ -185,6 +185,12 @@ DownloadProgressView::DownloadProgressView(BWebDownload* download)
 	fURL(download->URL()),
 	fPath(download->Path())
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Init() makes it
+	fIconView = NULL;
+	// SPDX-SnippetEnd
 }
 
 
@@ -195,6 +201,13 @@ DownloadProgressView::DownloadProgressView(const BMessage* archive)
 	fURL(),
 	fPath()
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Init() makes it
+	fIconView = NULL;
+	// SPDX-SnippetEnd
+
 	const char* string;
 	if (archive->FindString("path", &string) == B_OK)
 		fPath.SetTo(string);
