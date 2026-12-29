@@ -253,6 +253,15 @@ intel_card_files_read(void)
 }
 
 
+/* The files are made here, so they cannot be on R5's list. host_user.c tests the
+ * list itself. */
+int
+r5_firmware_is_known(const char* name, const void* data, unsigned long size)
+{
+	return 1;
+}
+
+
 /* The name says what is asked for: ".../kbl_guc_70.1.1.bin". */
 int
 intel_card_read_file(const char* path, void** data, unsigned long* size)
