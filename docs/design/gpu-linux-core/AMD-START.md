@@ -132,16 +132,29 @@ Written on 29 Dec 2026, **not started anywhere yet**. The owner decides when.
 1. `LINUX_SRC=<Linux 7.3.11> CORES=amdgpu scripts/check-linux-layer-haiku.sh -d FOLDER`
 2. `AMD_GPU=FOLDER/amd_gpu scripts/plant-m10-stick.sh amd`, then `write-stick.py` as always.
 
-The mode puts four things on the stick: `amd_gpu` in `non-packaged`, `gpu_maker_core true` and `gpu_debug true` in the settings of `radeon_hd`, the line that hides `radeon_hd`, and the command `amd-next`.
+The image must be from the same tree: app_server needs `r5_screen.accelerant`. The mode puts these things on the stick:
+
+- `amd_gpu`, in `non-packaged`;
+- in the settings of `radeon_hd`: `gpu_maker_core true` and `gpu_debug true`, and `gpu_present`, `gpu_opengl` and `gpu_compositor` off, so that the desktop is drawn by the processor and only the screen is new;
+- the line that hides `radeon_hd`;
+- the command `amd-next`.
 
 **The first start:**
 
-1. Start the computer from the stick. Without R5's part of the screen the picture is that of the firmware, and the desktop is drawn by the processor.
+1. Start the computer from the stick. The panel goes black for a moment and then shows the desktop at its own size.
 2. Type `amd-next`. It says which driver runs and keeps the log.
-3. When it says that AMD's own driver runs: `r5-gpu-isolation`, then VulkanTeapot for a minute, then `amd-next` again.
-4. `amd-next r5`, answer Yes, restart. The desktop has to come up with `radeon_hd` as before. Shut down normally.
+3. When it says that AMD's own driver runs: `r5-gpu-isolation`, then VulkanTeapot for a minute, then `amd-next` again. These are the first jobs for the card.
+4. Restart once. The picture has to come again.
+5. `amd-next r5`, answer Yes, restart. The desktop has to come up with `radeon_hd` as before. Shut down normally.
 
-**When there is no desktop:** hold Shift at the start, open the safe mode options, and turn on "Disable user add-ons". That leaves `amd_gpu` out, and the picture is that of the firmware. Then type `amd-next r5`.
+**When the screen stays black:**
+
+1. Wait a minute. In that time the driver writes the log to the stick once a second.
+2. Press the power button shortly, and wait half a minute. R5 may still run and shut down by itself.
+3. When it stays on, hold the power button until the computer is off.
+4. Start again. AMD's driver stays off now, and the picture is that of the firmware. Type `amd-next` once, then `amd-next r5`, and restart.
+
+When that start shows nothing either: hold Shift at the start, open the safe mode options, and turn on "Disable user add-ons". That leaves `amd_gpu` out.
 
 **In the log,** in this order. Where it stops says what is wrong.
 
@@ -153,9 +166,11 @@ The mode puts four things on the stick: `amd_gpu` in `non-packaged`, `gpu_maker_
 | `for PSP TMR`, `SMU is initialized successfully!` | The security processor and the power firmware answer |
 | `uses VM inv eng` | The engines are being set up |
 | `radeon_hd: programs may hold` | R5's shell runs on top |
-| `radeon_hd: the maker's core draws on` | The start is complete |
+| `radeon_hd: the maker's core draws on` | The core is complete |
+| `radeon_hd: the maker's core has the screens` | app_server can take the screen |
+| `radeon_hd: screen: …` | The table under "What the first picture writes in the log" |
 
-These must not be there: `Fatal error during GPU init`, `test failed`, `the maker's core does not run`, `the card is off until the next start`.
+These must not be there: `Fatal error during GPU init`, `test failed`, `the maker's core does not run`, `IT STANDS STILL`, `TOO LITTLE`, `the card is off until the next start`.
 
 ## Not established
 

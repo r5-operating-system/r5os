@@ -14,6 +14,8 @@ kernel=${R5_KERNEL_ADDONS:-/boot/system/add-ons/kernel}
 log=${R5_SYSLOG:-/boot/system/var/log/syslog}
 file=$settings/kernel/drivers/radeon_hd
 driver=$kernel/drivers/bin/radeon_hd
+mark=$settings/kernel/drivers/radeon_hd_screen_start
+node=${R5_GPU_NODE:-/dev/gpu/radeon_hd/0}
 keep=$HOME/m10/amd
 mkdir -p "$keep"
 
@@ -53,6 +55,14 @@ r5)
 	;;
 amd)
 	put_setting true
+	# left by a start that never showed a picture; with it there is no second try
+	if [ -e "$mark" ]; then
+		if [ -w "$settings/kernel/drivers" ]; then
+			rm -f "$mark"
+		else
+			r5-machine-file --remove kernel/drivers/radeon_hd_screen_start
+		fi
+	fi
 	if ! is_off; then
 		r5-machine-file --block "$driver"
 		is_off || fail_driver off
@@ -63,13 +73,18 @@ amd)
 	name=$keep/start-$(date +%H%M%S).txt
 	{
 		date
-		cat "$file" "$settings/packages"
+		cat "$file" "$settings/packages" "$mark"
 		ls /dev/graphics /dev/gpu/radeon_hd
 		r5gpuinfo
 		grep -a 'radeon_hd\|amdgpu\|gpu layer\|\[drm\]\|framebuffer' "$log"
 	} > "$name" 2>&1
-	if grep -aq "radeon_hd: the maker's core draws on" "$name"; then
+	# the log has earlier starts too, so it does not say what runs now
+	if is_off && [ -e "$node" ]; then
 		echo "AMD's own driver runs."
+		grep -a 'radeon_hd: screen: .* on, the first' "$name" | tail -1
+	elif [ -e "$mark" ]; then
+		echo "The last start with AMD's own driver showed no picture, so it is off."
+		echo "The log of that start is kept too."
 	elif is_off; then
 		echo "AMD's own driver does not run. The log says why:"
 		grep -a "the maker's core does not run\|Fatal error\|firmware" "$name" \
