@@ -394,7 +394,7 @@ Do not add Intel code before I0, and do not change shipped interface calls for I
 
 ## Video decoding (design, 27 Dec 2026)
 
-Playing videos with the graphics card, on AMD first and then on Intel, is designed in `docs/design/VIDEO-DECODE.md`. The rings in the interface, the core and the R5 DRM library are built ("More than one ring" above). The video engine itself is not, so no driver offers a ring for it.
+Playing videos with the graphics card is designed in `docs/design/VIDEO-DECODE.md`. The rings in the interface, the core, the shell and the R5 DRM library are built ("More than one ring" above). Since 29 Dec 2026 the plan is that the makers' own drivers (`docs/design/GPU-LINUX-CORE.md`) start the video engine, Intel first and then AMD, and that `radeon_hd` gets none. No driver offers a ring for it yet.
 
 ## GPU Driver Kit
 
