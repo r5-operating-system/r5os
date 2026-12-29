@@ -31,6 +31,7 @@ distro/network/src/kits/network/libnetservices/HttpRequest.cpp	Services Kit (Hai
 distro/rest/src/kits/network/libnetapi/SecureSocket.cpp	Haiku Network Kit	first line of a key log file for developers
 distro/login/LoginApp.cpp	The Haiku build system	compared with the packager of a package, not shown
 distro/storage/SystemCheck.cpp	Haiku	compared with folder names and a loader's bytes, not shown
+distro/installcore/R5EfiBoot.cpp	Haiku	compared with folder names on the EFI partition, not shown
 distro/kernel/src/system/boot/platform/efi/debug.cpp	Haiku Debug Syslog	the mark by which the next start finds the old log, not shown
 distro/kernel/src/add-ons/kernel/file_systems/fat/mkdos.cpp	Haiku   	the OEM name in a FAT boot sector, not shown
 distro/media/src/add-ons/kernel/drivers/audio/hda/hda_multi_audio.cpp	Haiku	the driver's vendor field

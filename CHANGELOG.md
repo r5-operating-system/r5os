@@ -12,6 +12,49 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-29 - R5 Setup for Windows: second round after the outside review
+
+- **A finished install is never undone:** when the power went right after the last step, or the journal could not be deleted, R5 Setup offered Undo for an R5 that may be in use. The last step is now in the journal before anything else. The next start does the rest of the work and shows that R5 is installed. When only that note is missing, R5's entry in the firmware's list says it (`r5-start entered`).
+- **An uninstall that stopped goes on:** it keeps its own journal (`remove.journal`), so it still knows a lone R5 partition or the space that Windows should get back. The window says whether Windows has the space, whether it is only free, or whether there were no R5 partitions. Windows' own size limits are asked for after the deletion, so a volume that needs a repair no longer stops an uninstall.
+- **DLLs beside the program:** `R5Setup.exe` runs as administrator, often from Downloads. It is now only linked to DLLs that Windows always takes from System32; the others are loaded from there by name (`system/SystemLibrary.h`). The first test run found one more: the C library loads `cryptbase.dll` before the program itself starts. That one now comes from System32 too.
+- **Uninstall and install again before a restart:** Windows deleted the new uninstaller at the restart, because it had the name of the old one. Every copy now has a name of its own.
+- **Start entries:** Undo looks whether the entry is still R5's before it changes it. Uninstall also removes `R5BootTry`. Firmware without the Secure Boot variable counts as Secure Boot off.
+- **R5's own BFS:** the program was built from Haiku's BFS and fs_shell. It now takes R5's repaired files from `distro/kernel` wherever R5 has one. The two copies for Windows are made again from R5's files, and the build stops when those change. A check of a BFS volume that BFS itself calls incomplete is an error now.
+- **Largest size:** what the download still needs is subtracted before a size is offered, and the window and the tool use one calculation. After a failed or stopped install the checks run again.
+- **Stop:** the download ends at once and can go on later. A Stop up to the last step is carried out; after that there is nothing to stop and the question closes.
+- **Texts:** the PowerShell lines have the quotes and braces they need, and R5 Setup no longer says that it turns Fast Startup off by itself.
+- **Limits:** no way back to the download after "I already have the file" (#6415). `docs/design/WINDOWS-SETUP.md` is in #5496 and does not describe these changes yet.
+- **Tested:** in the `windows setup` workflow on GitHub's Windows (29 Dec 2026, `a669cd7f76`), with virtual disks and the firmware's variables as files. New there: an uninstall that stopped after the first partition, and one that stopped before Windows had its space back, both go on; an install that stopped after its last step is completed; a copy that runs goes at the restart and the new one stays; another system's entry with R5's number stays; every way to remove 10 elements from fs_shell's hash table; 199,955 made-up disks on which the largest size always fits; 2 GiB still to come gives 2,112 MiB less to choose; and `R5Setup.exe` works with 14 files that are no DLLs next to it. Three runs before it failed: two on `cryptbase.dll`, one on a wrong name in the build.
+- **Not tested:** on a real PC, with real firmware or BitLocker. In the window itself: Stop during the download, the screen after a power cut, and the texts after an uninstall. One of the 28 pictures of the last two runs, "Done", had a black panel; the other run of the same commit drew it well. The cause is not known yet (#6415).
+
+## 2026-12-29 - R5 Setup for Windows: fixes after an outside review
+
+**Problem.** An outside review of #5501 named one blocker, nine serious points and a list of smaller ones. Each was checked against the code. Most were right, and those are fixed here.
+
+**Not right.** The blocker: a cut-off download was said to make the unpacker run forever. XZ Embedded returns `XZ_BUF_ERROR` when it gets no further, so it stopped, but it called a read error damage. Also not right: files that FirstBootPrompt leaves as root's (Login gives the whole home to the person at the first Sign in; read, not run).
+
+**What changed.**
+
+- **BitLocker:** when Windows gives no answer about encryption, or none about its own volume, R5 Setup stops. It went on before. Only a Windows without BitLocker goes on.
+- **Disk questions:** an error halfway a list from Windows is an error, not a shorter list. The undo keeps its journal when Windows doesn't say which partitions there are.
+- **Uninstall:** the R5 and Recovery partitions are only a pair when nothing is between them. The start entry is also found when the firmware wrote a longer path in it, by the partition's GUID and the file. The lists (BootOrder, BootNext) change before the entry goes, and the loader stays while an entry still starts it.
+- **Writes outside R5's partition:** a very large size could get past the check, and a copied file handle could be left without one. Neither happened in R5 Setup.
+- **A file you already have:** it is hashed and unpacked from one open handle. An `.iso` is copied to R5 Setup's own folder while it is hashed, so nobody can change it in between. That needs room for one more image. R5 Setup no longer deletes your own file when it is wrong.
+- **R5 Setup's folder:** it is used only when it belongs to the administrators and nobody else has rights on it. A download folder that others can write in is emptied and made again.
+- **After a failed undo:** the window no longer says that all changes were undone, and "Try again" undoes first. A second install could write over the journal and forget how big Windows was; found while checking the review.
+- **One at a time:** a second R5 Setup shows the first one's window.
+- **Keyboard:** when Windows doesn't say which keyboard it has, R5 gets US-International. The install failed before.
+- **Start entry:** a write that fails is put back, and when that fails too the journal remembers it. Start entries larger than 4 KB are read whole. The loader is on the disk before it gets its name.
+- **Download:** the answer to a continued download is checked, and a short one is not taken for a whole one.
+- **Window:** Enter presses the button with the focus. Screen readers know the tick boxes and the slider. "Minimum 5 GB" is 4 GB when 4 GB is enough.
+- **Smaller:** copies of the password are cleared in more places, Windows hears why it has to wait before somebody shuts down, a Windows that waits for a restart after servicing is noticed, and a PC with an ARM processor gets its own message.
+
+**Limits.** The same exact match of the start entry is in `sudo_server` (`distro/sudo/EfiBootEntry.cpp`); that is for #5502. Whether a firmware really rewrites the path was not seen here.
+
+**Tested** in the `windows setup` workflow on GitHub's Windows (29 Dec 2026, `9f0440ce19`), with virtual disks. New there: a wrong `.xz` and `.iso` of your own are refused and stay, a right `.iso` is copied and has the release's checksum; a download folder open to everyone is emptied, a link in its place is not followed, and a journal's folder open to everyone is refused; an earlier journal is not written over; a start entry with a longer path and other capitals is removed, and the one of another disk's R5 stays. The install, the undo and the uninstall on the test disk still pass, with Windows' files unchanged. The screen shots show the tick boxes and "Minimum 4 GB". The first run stopped in the new test itself: it used `cmp`, which is not installed there.
+
+**Not tested:** the failure paths of BitLocker, WMI, the firmware and the download (read only), a failed undo in the window, a second R5 Setup, the keyboard, a screen reader, the shutdown message, ARM, and a real PC.
+
 ## 2026-12-29 - Settings and Device Manager: which graphics card, and whose driver
 
 - **Problem:** nothing in R5 showed which driver a graphics card uses. With the makers' own drivers coming (`docs/design/GPU-LINUX-CORE.md`), that has to be visible.
