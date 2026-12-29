@@ -12,6 +12,9 @@
 
 #include <string.h>
 
+// AutoLock.h asks for <lock.h> and gets the graphics one here (guard LOCK_H);
+// this is the kernel's.
+#include <kernel/lock.h>
 #include <util/AutoLock.h>
 
 #include "driver.h"

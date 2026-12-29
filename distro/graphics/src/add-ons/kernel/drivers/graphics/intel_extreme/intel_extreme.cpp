@@ -22,6 +22,9 @@
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+// AutoLock.h asks for <lock.h> and gets the graphics one here (guard LOCK_H);
+// this is the kernel's.
+#include <kernel/lock.h>
 #include <util/AutoLock.h>
 // SPDX-SnippetEnd
 #include <util/kernel_cpp.h>
