@@ -98,6 +98,13 @@ void r5_fill_ellipse(BView* view, BPoint center, float xRadius, float yRadius);<
 				<code class="inline">StrokeRoundRect()</code>: fill the shape in the line colour, then fill it again
 				inset by the line width (radius minus the width) in the face colour.</p></div>
 
+			<div class="member"><div class="sig">status_t r5_recent_date_string(time_t when, bool withTime, BString* _text);</div>
+				<p>Added 29 Dec 2026. A short date for a list, in the person's own format: "Today, 9:12 AM",
+				"Yesterday, 6:05 PM", "Dec 4", and "Aug 16, 2025" for another year. Without
+				<code class="inline">withTime</code> the first two are "Today" and "Yesterday". The text holds until
+				midnight, so a list that stays open asks again on another day. Show the full date where the exact time
+				matters. <code class="inline">B_BAD_VALUE</code> for a <code class="inline">NULL</code>
+				<code class="inline">_text</code> or a time that is no date.</p></div>
 			<div class="member"><div class="sig">status_t r5_replace_file(const char* path, const void* data, size_t size);</div>
 				<p>Added 30 Nov 2026. Replaces a whole file in a way that a crash or a power cut cannot leave
 				half written. The data goes to <code class="inline">path</code> plus <code class="inline">.tmp</code>
@@ -111,7 +118,8 @@ void r5_fill_ellipse(BView* view, BPoint center, float xRadius, float yRadius);<
 				file <code class="inline">mimeType</code> as its <code class="inline">BEOS:TYPE</code> before the
 				rename. The file therefore never appears in Tracker without its type, as a just-saved document with
 				the generic icon. <code class="inline">B_BAD_VALUE</code> for a <code class="inline">NULL</code> or
-				empty <code class="inline">mimeType</code>.</p></div>
+				empty <code class="inline">mimeType</code>. A disk that cannot store a type, such as a FAT stick,
+				gets the file without it.</p></div>
 <pre class="code"><span class="k">float</span> side = r5_avatar_icon_side(44);
 BBitmap* people = r5_mime_icon_bitmap(<span class="s">"application/x-vnd.Be-PEPL"</span>, side);
 r5_avatar_draw(<span class="k">this</span>, BRect(0, 0, 43, 43), people, <span class="k">true</span>);</pre>

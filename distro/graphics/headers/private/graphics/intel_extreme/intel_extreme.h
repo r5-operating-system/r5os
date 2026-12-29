@@ -56,6 +56,11 @@
 #define INTEL_GROUP_JSL		(INTEL_FAMILY_LAKE | 0x0100)  // JasperLake
 #define INTEL_GROUP_TGL		(INTEL_FAMILY_LAKE | 0x0200)  // TigerLake
 #define INTEL_GROUP_ALD		(INTEL_FAMILY_LAKE | 0x0400)  // AlderLake
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#define INTEL_GROUP_ICL		(INTEL_FAMILY_LAKE | 0x0800)  // IceLake
+// SPDX-SnippetEnd
 // models
 #define INTEL_TYPE_SERVER	0x0004
 #define INTEL_TYPE_MOBILE	0x0008
@@ -99,6 +104,11 @@
 #define INTEL_MODEL_JSLM	(INTEL_GROUP_JSL | INTEL_TYPE_MOBILE)
 #define INTEL_MODEL_TGLM	(INTEL_GROUP_TGL | INTEL_TYPE_MOBILE)
 #define INTEL_MODEL_ALDM	(INTEL_GROUP_ALD | INTEL_TYPE_MOBILE)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#define INTEL_MODEL_ICLM	(INTEL_GROUP_ICL | INTEL_TYPE_MOBILE)
+// SPDX-SnippetEnd
 
 #define INTEL_PCH_DEVICE_ID_MASK	0xff80
 #define INTEL_PCH_IBX_DEVICE_ID		0x3b00
@@ -238,6 +248,12 @@ struct DeviceType {
 			return 8;
 		if (InGroup(INTEL_GROUP_JSL))
 			return 11;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		if (InGroup(INTEL_GROUP_ICL))
+			return 11;
+// SPDX-SnippetEnd
 		if (InGroup(INTEL_GROUP_TGL) || InGroup(INTEL_GROUP_ALD))
 			return 12;
 		if (InFamily(INTEL_FAMILY_LAKE))
@@ -247,6 +263,19 @@ struct DeviceType {
 		return 0;
 	}
 };
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// The type of a chip that the device tables of intel_extreme and intel_gart
+// have as "model". Haiku's rows have Ice Lake, whose device IDs all start with
+// 0x8a, as a Coffee Lake.
+static inline int32
+intel_device_model(uint32 deviceID, int32 model)
+{
+	return (deviceID & 0xff00) == 0x8a00 ? INTEL_MODEL_ICLM : model;
+}
+// SPDX-SnippetEnd
 
 enum port_index {
 	INTEL_PORT_ANY,				// wildcard for lookup functions
@@ -791,6 +820,13 @@ struct intel_brightness_legacy {
 #define GEN8_DE_MISC_IIR						0x44468
 #define GEN8_DE_MISC_IER						0x4446c
 #define		GEN8_DE_EDP_PSR						(1 << 19)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// What is behind GEN8_DE_EDP_PSR up to Gen 11 (Linux intel_psr_regs.h)
+#define EDP_PSR_IMR								0x64834
+#define EDP_PSR_IIR								0x64838
+// SPDX-SnippetEnd
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -843,6 +879,16 @@ struct intel_brightness_legacy {
 
 #define GEN11_GT_INTR_DW0						0x190018
 #define GEN11_GT_INTR_DW1						0x19001c
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Linux 7.3 i915/gt/intel_gt_regs.h (MIT): the enables gen11_gt_irq_reset() clears
+#define GEN11_RENDER_COPY_INTR_ENABLE			0x190030
+#define GEN11_VCS_VECS_INTR_ENABLE				0x190034
+#define GEN11_GUC_SG_INTR_ENABLE				0x190038
+#define GEN11_GPM_WGBOXPERF_INTR_ENABLE			0x19003c
+#define GEN11_CRYPTO_RSVD_INTR_ENABLE			0x190040
+// SPDX-SnippetEnd
 
 #define GEN11_GU_MISC_IMR						0x444f4
 #define GEN11_GU_MISC_IIR						0x444f8
@@ -944,6 +990,16 @@ struct intel_brightness_legacy {
 #define ICL_DSSM_24000					0
 #define ICL_DSSM_19200					1
 #define ICL_DSSM_38400					2
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Ice Lake's two PLLs for ports A and B. The fields are those of
+// TGL_DPLL0_CFGCR0 and _CFGCR1, and the PLL of a port is in
+// TGL_DPCLKA_CFGCR0, below (Linux intel_display_regs.h).
+#define ICL_DPLL_ENABLE(pll)			(0x46010 + (pll) * 4)
+#define ICL_DPLL_CFGCR0(pll)			(0x164000 + (pll) * 0x80)
+#define ICL_DPLL_CFGCR1(pll)			(0x164004 + (pll) * 0x80)
+// SPDX-SnippetEnd
 
 #define LCPLL_CTL						0x130040
 #define LCPLL_CLK_FREQ_MASK				(3 << 26)

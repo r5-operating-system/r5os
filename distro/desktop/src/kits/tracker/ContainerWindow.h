@@ -325,8 +325,6 @@ protected:
 	BGroupView* fMenuContainer;
 	BGridView* fPoseContainer;
 	BorderedView* fBorderedView;
-	BGroupView* fVScrollBarContainer;
-	BGroupView* fCountContainer;
 
 	TShortcuts*	fShortcuts;
 	BPopUpMenu* fContextMenu;
@@ -382,8 +380,9 @@ private:
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-	void _SizeCountView();
 	void _RenewFolderIcon();
+	void _UpdateMenuLine();
+	void _UpdateGlass();
 // SPDX-SnippetEnd
 	void _PassMessageToAddOn(BMessage*);
 	void _NewTemplateSubmenu(entry_ref);
@@ -423,11 +422,25 @@ public:
 
 	void EnableBorderHighlight(bool);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	void AddPoseView(BView* poseView);
+	void AddParts(BPoseView* poseView);
+		// the headings above it, its scroll bars and the status line
+// SPDX-SnippetEnd
+
 protected:
 	virtual void WindowActivated(bool);
 
 private:
 	bool fEnableBorderHighlight;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	BGridView* fListArea;
+		// the list with its scroll bars, which come and go
+// SPDX-SnippetEnd
 
 	typedef BGroupView _inherited;
 };

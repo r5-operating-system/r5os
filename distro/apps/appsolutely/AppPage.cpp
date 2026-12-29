@@ -838,6 +838,12 @@ AppPage::_BuildVersions()
 	fVersionsList->SetIconsShown(false);
 	fVersionsList->SetQuietColumns(true);
 	fVersionsList->SetTable(kVersionActions);
+	AppRowItem installRow("", "", "");
+	installRow.AddAction(B_TRANSLATE("Install"), MSG_STORE_INSTALL, true);
+	fVersionsList->ReserveActions(installRow);
+	AppRowItem openRow("", "", "");
+	openRow.AddAction(B_TRANSLATE("Open"), MSG_STORE_OPEN);
+	fVersionsList->ReserveActions(openRow);
 	BScrollView* scroll = new BScrollView(NULL, fVersionsList, 0, false, true, B_NO_BORDER);
 
 	BAppearanceKit::BSummaryTitleView* head
@@ -847,7 +853,7 @@ AppPage::_BuildVersions()
 	head->AddTitle(B_TRANSLATE("Source"), roundf(kVersionSource * u));
 	head->AddTitle(B_TRANSLATE("Date"), roundf(kVersionDate * u));
 	head->AddTitle(B_TRANSLATE("Size"), roundf(kVersionSize * u));
-	head->AddTitle("", roundf(kVersionActions * u) + B_V_SCROLL_BAR_WIDTH);
+	head->AddTitle("", fVersionsList->ActionsWidth() + B_V_SCROLL_BAR_WIDTH);
 
 	BCard* card = new BCard("versions scroll", BAppearanceKit::B_CARD_DOCUMENT);
 	BLayoutBuilder::Group<>(card, B_VERTICAL, 0)

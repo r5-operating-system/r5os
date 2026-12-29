@@ -176,6 +176,8 @@ SECTIONS = {
 
 # Sections that do not ship on the image, with the reason.
 EXCLUDED = {
+    "Interface skill from air/OS":
+        "instructions for coding agents in the repository, not in the image",
     "Contributor Covenant": "CODE_OF_CONDUCT.md of the repository; not on "
         "the image.",
     "Mesa packet definitions": "sid.h is read on the build host by "
@@ -185,6 +187,9 @@ EXCLUDED = {
     "Godot Engine (editor and export templates)": "not on the image; the "
         "godot and godot_templates packages carry Godot's LICENSE.txt and "
         "COPYRIGHT.txt themselves.",
+    "Base of the Linux graphics layer, from air/OS and FreeBSD": "nothing "
+        "builds distro/third_party/linux-layer into the image yet; when a "
+        "driver does, it needs an entry on the page.",
 }
 
 

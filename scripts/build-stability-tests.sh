@@ -50,6 +50,8 @@
 #                                  queries and node monitors (two standard
 #                                  accounts and root; docs/MULTIUSER.md,
 #                                  "Folders by reference")
+#   shared_fd_unmount_test MOUNT   a file that programs share, while its file
+#                                  system is forced off (GitHub #6341; root)
 #   fcntl_lock_test                POSIX record locks: downgrade, upgrade
 #                                  and an unlock in the middle (GitHub
 #                                  #3898, scripts/fcntl-lock-guest.sh)
@@ -59,6 +61,12 @@
 #   sigprof_threads_test           ITIMER_PROF and ITIMER_VIRTUAL signal
 #                                  the busy threads (GitHub #3706,
 #                                  scripts/sigprof-threads-guest.sh)
+#   haiku_merge_test               threads that were never resumed, event
+#                                  queues and timers that are over (GitHub
+#                                  #6329, scripts/haiku-merge-guest.sh)
+#   timer_clock_test               setting the clock while timers go off;
+#                                  needs sudo and two or more processors
+#                                  (GitHub #6351)
 #   strtod_l_test                  strtod_l(), strtof_l() and strtold_l()
 #                                  in a given locale (GitHub #3235,
 #                                  scripts/strtod-l-guest.sh)
@@ -239,6 +247,12 @@ mkdir -p "$OUT"
 "$CXX" -O2 -Wall -o "$OUT/sigprof_threads_test" \
 	"$WIN/distro/tests/kernel/sigprof_threads_test.cpp" \
 	-L"$LIBS/system/libroot" -lroot
+"$CXX" -O2 -Wall -I"$HAIKU/headers/private/system" \
+	-I"$HAIKU/headers/private/system/arch/x86_64" \
+	-o "$OUT/haiku_merge_test" \
+	"$WIN/distro/tests/kernel/haiku_merge_test.cpp"
+"$CXX" -O2 -Wall -o "$OUT/timer_clock_test" \
+	"$WIN/distro/tests/kernel/timer_clock_test.cpp"
 "$CXX" -O2 -Wall -o "$OUT/bfs_fdatasync_test" \
 	"$WIN/distro/tests/kernel/bfs_fdatasync_test.cpp" \
 	-L"$LIBS/kits" -lbe
@@ -264,6 +278,10 @@ mkdir -p "$OUT"
 	-I"$HAIKU/headers/private/interface" \
 	"$WIN/distro/tests/interface/spinner_click_test.cpp" \
 	-L"$LIBS/kits" -lbe
+"$CXX" -O2 -Wall -I"$HAIKU/headers/private/system" \
+	-I"$HAIKU/headers/private/system/arch/x86_64" \
+	-o "$OUT/shared_fd_unmount_test" \
+	"$WIN/distro/tests/kernel/shared_fd_unmount_test.cpp" -lbe
 "$CXX" -O2 -Wall -o "$OUT/touch_view_test" \
 	-I"$WIN/distro/rest/headers/os/interface" \
 	"$WIN/distro/tests/interface/touch_view_test.cpp" \

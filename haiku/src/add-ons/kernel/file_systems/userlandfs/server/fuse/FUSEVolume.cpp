@@ -14,6 +14,7 @@
 
 #include <AutoDeleter.h>
 #include <StackOrHeapArray.h>
+#include <string.h>
 
 #include "FUSELowLevel.h"
 
@@ -141,7 +142,7 @@ private:
 };
 
 
-struct FUSEVolume::DirCookie : fuse_file_info, RWLockable {
+struct FUSEVolume::DirCookie : fuse_file_info, rw_lock {
 	union {
 		off_t		currentEntryOffset;
 		uint32		currentEntryIndex;
@@ -155,6 +156,8 @@ struct FUSEVolume::DirCookie : fuse_file_info, RWLockable {
 		entryCache(NULL),
 		getdirInterface(false)
 	{
+		rw_lock_init(this, "FUSEVolume::DirCookie");
+
 		flags = 0;
 		fh_old = 0;
 		writepage = 0;
@@ -172,9 +175,11 @@ struct FUSEVolume::DirCookie : fuse_file_info, RWLockable {
 };
 
 
-struct FUSEVolume::FileCookie : fuse_file_info, RWLockable {
+struct FUSEVolume::FileCookie : fuse_file_info, rw_lock {
 	FileCookie(int openMode)
 	{
+		rw_lock_init(this, "FUSEVolume::FileCookie");
+
 		flags = openMode;
 		fh_old = 0;
 		writepage = 0;
@@ -187,7 +192,7 @@ struct FUSEVolume::FileCookie : fuse_file_info, RWLockable {
 };
 
 
-struct FUSEVolume::AttrDirCookie : RWLockable {
+struct FUSEVolume::AttrDirCookie : rw_lock {
 	AttrDirCookie()
 		:
 		fAttributes(NULL),
@@ -195,6 +200,7 @@ struct FUSEVolume::AttrDirCookie : RWLockable {
 		fCurrentOffset(0),
 		fValid(false)
 	{
+		rw_lock_init(this, "FUSEVolume::AttrDirCookie");
 	}
 
 	~AttrDirCookie()
@@ -278,7 +284,7 @@ private:
 };
 
 
-struct FUSEVolume::AttrCookie : RWLockable {
+struct FUSEVolume::AttrCookie : rw_lock {
 public:
 	AttrCookie(const char* name)
 		:
@@ -286,6 +292,8 @@ public:
 		fSize(0),
 		fType(0)
 	{
+		rw_lock_init(this, "FUSEVolume::AttrCookie");
+
 		_SetType(name);
 	}
 
@@ -435,23 +443,21 @@ struct FUSEVolume::LockIterator {
 		// increment the ref count first
 		nextNode->refCount++;
 
-		if (volume->fLockManager.TryGenericLock(
-				nextNode == firstNode && writeLock, nextNode)) {
+		if (_TryGenericLock(nextNode, nextNode == firstNode && writeLock)) {
 			// got the lock
 			*_volumeUnlocked = false;
 		} else {
 			// node is locked -- we need to unlock the volume and wait for
 			// the lock
 			volume->fLock.Unlock();
-			status_t error = volume->fLockManager.GenericLock(
-				nextNode == firstNode && writeLock, nextNode);
+			bool locked = _GenericLock(nextNode, nextNode == firstNode && writeLock);
 			volume->fLock.Lock();
 
 			*_volumeUnlocked = false;
 
-			if (error != B_OK) {
+			if (!locked) {
 				volume->_PutNode(nextNode);
-				return error;
+				return B_ERROR;
 			}
 		}
 
@@ -493,101 +499,22 @@ struct FUSEVolume::LockIterator {
 		lastLockedNode = NULL;
 		nextNode = firstNode;
 	}
-};
-
-
-struct FUSEVolume::RWLockableReadLocking {
-	RWLockableReadLocking(FUSEVolume* volume)
-		:
-		fLockManager(volume != NULL ? &volume->fLockManager : NULL)
-	{
-	}
-
-	RWLockableReadLocking(RWLockManager* lockManager)
-		:
-		fLockManager(lockManager)
-	{
-	}
-
-	RWLockableReadLocking(const RWLockableReadLocking& other)
-		:
-		fLockManager(other.fLockManager)
-	{
-	}
-
-	inline bool Lock(RWLockable* lockable)
-	{
-		return fLockManager != NULL && fLockManager->ReadLock(lockable);
-	}
-
-	inline void Unlock(RWLockable* lockable)
-	{
-		if (fLockManager != NULL)
-			fLockManager->ReadUnlock(lockable);
-	}
 
 private:
-	RWLockManager*	fLockManager;
-};
-
-
-struct FUSEVolume::RWLockableWriteLocking {
-	RWLockableWriteLocking(FUSEVolume* volume)
-		:
-		fLockManager(volume != NULL ? &volume->fLockManager : NULL)
+	bool _TryGenericLock(rw_lock* lock, bool write)
 	{
+		if (write)
+			return rw_lock_write_trylock(lock) == B_OK;
+		else
+			return rw_lock_read_trylock(lock) == B_OK;
 	}
 
-	RWLockableWriteLocking(RWLockManager* lockManager)
-		:
-		fLockManager(lockManager)
+	bool _GenericLock(rw_lock* lock, bool write)
 	{
-	}
-
-	RWLockableWriteLocking(const RWLockableWriteLocking& other)
-		:
-		fLockManager(other.fLockManager)
-	{
-	}
-
-	inline bool Lock(RWLockable* lockable)
-	{
-		return fLockManager != NULL && fLockManager->WriteLock(lockable);
-	}
-
-	inline void Unlock(RWLockable* lockable)
-	{
-		if (fLockManager != NULL)
-			fLockManager->WriteUnlock(lockable);
-	}
-
-private:
-	RWLockManager*	fLockManager;
-};
-
-
-struct FUSEVolume::RWLockableReadLocker
-	: public AutoLocker<RWLockable, RWLockableReadLocking> {
-
-	RWLockableReadLocker(FUSEVolume* volume, RWLockable* lockable)
-		:
-		AutoLocker<RWLockable, RWLockableReadLocking>(
-			RWLockableReadLocking(volume))
-	{
-		SetTo(lockable, false);
-	}
-};
-
-
-struct FUSEVolume::RWLockableWriteLocker
-	: public AutoLocker<RWLockable, RWLockableWriteLocking> {
-
-	RWLockableWriteLocker(FUSEVolume* volume, RWLockable* lockable)
-		:
-		AutoLocker<RWLockable, RWLockableWriteLocking>(
-			RWLockableWriteLocking(volume))
-	{
-		SetTo(lockable, false);
+		if (write)
+			return rw_lock_write_lock(lock) == B_OK;
+		else
+			return rw_lock_read_lock(lock) == B_OK;
 	}
 };
 
@@ -697,8 +624,10 @@ FUSEVolume::FUSEVolume(FUSEFileSystem* fileSystem, dev_t id)
 	fFS(NULL),
 	fRootNode(NULL),
 	fNextNodeID(FUSE_ROOT_ID + 1),
-	fUseNodeIDs(false)
+	fUseNodeIDs(false),
+	fIsUserName(false)
 {
+	fName[0] = '\0';
 }
 
 
@@ -710,13 +639,8 @@ FUSEVolume::~FUSEVolume()
 status_t
 FUSEVolume::Init()
 {
-	// init lock manager
-	status_t error = fLockManager.Init();
-	if (error != B_OK)
-		return error;
-
 	// init entry and node tables
-	error = fEntries.Init();
+	status_t error = fEntries.Init();
 	if (error != B_OK)
 		return error;
 
@@ -740,7 +664,7 @@ status_t
 FUSEVolume::Mount(const char* device, uint32 flags, const char* parameters,
 	ino_t* rootID)
 {
-printf("FUSEVolume::Mount()\n");
+	printf("FUSEVolume::Mount()\n");
 	status_t error = _FileSystem()->InitClientFS(parameters);
 	if (error != B_OK)
 		RETURN_ERROR(error);
@@ -751,7 +675,7 @@ printf("FUSEVolume::Mount()\n");
 	_FileSystem()->GetVolumeCapabilities(fCapabilities);
 
 	const fuse_config& config = _FileSystem()->GetFUSEConfig();
-	fUseNodeIDs = config.use_ino;
+	fUseNodeIDs = config.use_ino || fOps != NULL;
 
 	// update the fuse_context::private_data field before calling into the FS
 	if (fFS != NULL) {
@@ -777,7 +701,7 @@ printf("FUSEVolume::Mount()\n");
 		st.st_ino = FUSE_ROOT_ID;
 
 	// create a node and an entry object for the root node
-	AutoLocker<Locker> _(fLock);
+	AutoLocker<RecursiveLock> _(fLock);
 	FUSENode* node = new(std::nothrow) FUSENode(st.st_ino, st.st_mode & S_IFMT);
 	FUSEEntry* entry = node != NULL ? FUSEEntry::Create(node, "/", node) : NULL;
 	if (node == NULL || entry == NULL) {
@@ -796,7 +720,13 @@ printf("FUSEVolume::Mount()\n");
 	fEntries.Insert(entry);
 
 	// init the volume name
-	snprintf(fName, sizeof(fName), "%s Volume", _FileSystem()->GetName());
+	const char* volumeName = _FileSystem()->VolumeName();
+	if (_VolumeNameIsValid(volumeName)) {
+		strlcpy(fName, volumeName, sizeof(fName));
+		fIsUserName = true;
+	} else {
+		snprintf(fName, sizeof(fName), "%s Volume", _FileSystem()->GetName());
+	}
 
 	// publish the root node
 	error = UserlandFS::KernelEmu::publish_vnode(fID, node->id, node,
@@ -832,7 +762,7 @@ FUSEVolume::Sync()
 	// hold the volume lock the whole time. That's a concurrency killer, but
 	// usually sync isn't invoked that often.
 
-	AutoLocker<Locker> _(fLock);
+	AutoLocker<RecursiveLock> _(fLock);
 
 	// iterate through all nodes
 	FUSENodeTable::Iterator it = fNodes.GetIterator();
@@ -889,6 +819,10 @@ FUSEVolume::ReadFSInfo(fs_info* info)
 			sizeof(fs_info), NULL);
 		if (fuseError != 0)
 			return fuseError;
+
+		// Give our volume name precedence, since the user specified it
+		if (fIsUserName)
+			strlcpy(info->volume_name, fName, sizeof(info->volume_name));
 		return B_OK;
 	}
 
@@ -920,7 +854,6 @@ FUSEVolume::ReadFSInfo(fs_info* info)
 	info->total_nodes = st.f_files;
 	info->free_nodes = 100;				// st.f_favail is ignored by statfs()
 	strlcpy(info->volume_name, fName, sizeof(info->volume_name));
-		// no way to get the real name (if any)
 
 	return B_OK;
 }
@@ -956,7 +889,7 @@ FUSEVolume::GetVNodeName(void* _node, char* buffer, size_t bufferSize)
 {
 	FUSENode* node = (FUSENode*)_node;
 
-	AutoLocker<Locker> _(fLock);
+	AutoLocker<RecursiveLock> _(fLock);
 
 	// get one of the node's entries and return its name
 	FUSEEntry* entry = node->entries.Head();
@@ -977,7 +910,7 @@ status_t
 FUSEVolume::ReadVNode(ino_t vnid, bool reenter, void** _node, int* type,
 	uint32* flags, FSVNodeCapabilities* _capabilities)
 {
-	AutoLocker<Locker> _(fLock);
+	AutoLocker<RecursiveLock> _(fLock);
 
 	FUSENode* node = fNodes.Lookup(vnid);
 	if (node == NULL)
@@ -999,7 +932,7 @@ FUSEVolume::WriteVNode(void* _node, bool reenter)
 {
 	FUSENode* node = (FUSENode*)_node;
 
-	AutoLocker<Locker> _(fLock);
+	AutoLocker<RecursiveLock> _(fLock);
 
 	_PutNode(node);
 
@@ -1049,7 +982,7 @@ FUSEVolume::DoIO(void* _node, void* _cookie, const IORequestInfo& requestInfo)
 		if (fOps != NULL) {
 			fuseError = fuse_ll_open(fOps, node->id, cookie);
 		} else {
-			AutoLocker<Locker> locker(fLock);
+			AutoLocker<RecursiveLock> locker(fLock);
 
 			error = _BuildPath(node, path, pathLen);
 			if (error != B_OK)
@@ -1064,7 +997,7 @@ FUSEVolume::DoIO(void* _node, void* _cookie, const IORequestInfo& requestInfo)
 	if (fuseError != 0)
 		RETURN_ERROR(fuseError);
 
-	RWLockableReadLocker cookieLocker(this, cookie);
+	ReadLocker cookieLocker(cookie);
 
 	if (requestInfo.isWrite) {
 		error = UserlandFS::KernelEmu::read_from_io_request(GetID(), requestInfo.id, buffer,
@@ -1107,7 +1040,7 @@ FUSEVolume::SetFlags(void* _node, void* _cookie, int flags)
 {
 	FileCookie* cookie = (FileCookie*)_cookie;
 
-	RWLockableWriteLocker cookieLocker(this, cookie);
+	WriteLocker cookieLocker(cookie);
 
 	const int settableFlags = O_APPEND | O_NONBLOCK | O_SYNC | O_RSYNC
 		| O_DSYNC | O_DIRECT;
@@ -1130,7 +1063,7 @@ FUSEVolume::FSync(void* _node)
 
 	int fuseError;
 	bool dirty;
-	AutoLocker<Locker> locker(fLock);
+	AutoLocker<RecursiveLock> locker(fLock);
 	if (fOps != NULL) {
 		// mark the node not dirty
 		dirty = node->dirty;
@@ -1196,14 +1129,14 @@ FUSEVolume::ReadSymlink(void* _node, char* buffer, size_t bufferSize,
 	int fuseError;
 	if (fOps != NULL) {
 		fuseError = fuse_ll_readlink(fOps, node->id, buffer, bufferSize);
-		if (fuseError != 0) {
+		if (fuseError < 0) {
 			*_bytesRead = 0;
 			return fuseError;
 		}
 		// fuse_ll_readlink returns the actual size (even if the data didn't fit the buffer)
 		*_bytesRead = fuseError;
 	} else {
-		AutoLocker<Locker> locker(fLock);
+		AutoLocker<RecursiveLock> locker(fLock);
 
 		// get a path for the node
 		char path[B_PATH_NAME_LENGTH];
@@ -1248,7 +1181,7 @@ FUSEVolume::CreateSymlink(void* _dir, const char* name, const char* target,
 	if (fOps != NULL) {
 		fuseError = fuse_ll_symlink(fOps, target, dir->id, name);
 	} else {
-		AutoLocker<Locker> locker(fLock);
+		AutoLocker<RecursiveLock> locker(fLock);
 
 		// get a path for the entry
 		char path[B_PATH_NAME_LENGTH];
@@ -1269,7 +1202,7 @@ FUSEVolume::CreateSymlink(void* _dir, const char* name, const char* target,
 	// TODO: Set the mode?!
 
 	// mark the dir dirty
-	AutoLocker<Locker> locker(fLock);
+	AutoLocker<RecursiveLock> locker(fLock);
 	dir->dirty = true;
 	locker.Unlock();
 
@@ -1302,7 +1235,7 @@ FUSEVolume::Link(void* _dir, const char* name, void* _node)
 	if (fOps != NULL) {
 		fuseError = fuse_ll_link(fOps, node->id, dir->id, name);
 	} else {
-		AutoLocker<Locker> locker(fLock);
+		AutoLocker<RecursiveLock> locker(fLock);
 
 		// get a path for the entries
 		char oldPath[B_PATH_NAME_LENGTH];
@@ -1326,7 +1259,7 @@ FUSEVolume::Link(void* _dir, const char* name, void* _node)
 		RETURN_ERROR(fuseError);
 
 	// mark the dir and the node dirty
-	AutoLocker<Locker> locker(fLock);
+	AutoLocker<RecursiveLock> locker(fLock);
 	dir->dirty = true;
 	node->dirty = true;
 	locker.Unlock();
@@ -1359,7 +1292,7 @@ FUSEVolume::Unlink(void* _dir, const char* name)
 	if (fOps != NULL) {
 		fuseError = fuse_ll_unlink(fOps, dir->id, name);
 	} else {
-		AutoLocker<Locker> locker(fLock);
+		AutoLocker<RecursiveLock> locker(fLock);
 
 		// get a path for the entry
 		char path[B_PATH_NAME_LENGTH];
@@ -1377,7 +1310,7 @@ FUSEVolume::Unlink(void* _dir, const char* name)
 		RETURN_ERROR(fuseError);
 
 	// remove the entry
-	AutoLocker<Locker> locker(fLock);
+	AutoLocker<RecursiveLock> locker(fLock);
 	_RemoveEntry(dir, name);
 
 	// mark the dir dirty
@@ -1413,7 +1346,7 @@ FUSEVolume::Rename(void* _oldDir, const char* oldName, void* _newDir,
 	if (fOps != NULL) {
 		fuseError = fuse_ll_rename(fOps, oldDir->id, oldName, newDir->id, newName);
 	} else {
-		AutoLocker<Locker> locker(fLock);
+		AutoLocker<RecursiveLock> locker(fLock);
 
 		// get a path for the entries
 		char oldPath[B_PATH_NAME_LENGTH];
@@ -1437,7 +1370,7 @@ FUSEVolume::Rename(void* _oldDir, const char* oldName, void* _newDir,
 		RETURN_ERROR(fuseError);
 
 	// rename the entry
-	AutoLocker<Locker> locker(fLock);
+	AutoLocker<RecursiveLock> locker(fLock);
 	_RenameEntry(oldDir, oldName, newDir, newName);
 
 	// mark the dirs dirty
@@ -1469,7 +1402,7 @@ FUSEVolume::Access(void* _node, int mode)
 	if (fOps != NULL) {
 		fuseError = fuse_ll_access(fOps, node->id, mode);
 	} else {
-		AutoLocker<Locker> locker(fLock);
+		AutoLocker<RecursiveLock> locker(fLock);
 
 		// get a path for the node
 		char path[B_PATH_NAME_LENGTH];
@@ -1503,16 +1436,16 @@ FUSEVolume::ReadStat(void* _node, struct stat* st)
 	if (nodeLocker.Status() != B_OK)
 		RETURN_ERROR(nodeLocker.Status());
 
+	memset(st, 0, sizeof(struct stat));
 	st->st_dev = GetID();
 	st->st_ino = node->id;
 	st->st_blksize = 2048;
-	st->st_type = 0;
 
 	int fuseError;
 	if (fOps != NULL) {
 		fuseError = fuse_ll_getattr(fOps, node->id, st);
 	} else {
-		AutoLocker<Locker> locker(fLock);
+		AutoLocker<RecursiveLock> locker(fLock);
 
 		// get a path for the node
 		char path[B_PATH_NAME_LENGTH];
@@ -1550,7 +1483,7 @@ FUSEVolume::WriteStat(void* _node, const struct stat* st, uint32 mask)
 		if (fuseError != 0)
 			RETURN_ERROR(fuseError);
 	} else {
-		AutoLocker<Locker> locker(fLock);
+		AutoLocker<RecursiveLock> locker(fLock);
 
 		// get a path for the node
 		char path[B_PATH_NAME_LENGTH];
@@ -1614,7 +1547,7 @@ FUSEVolume::WriteStat(void* _node, const struct stat* st, uint32 mask)
 	}
 
 	// mark the node dirty
-	AutoLocker<Locker> locker(fLock);
+	AutoLocker<RecursiveLock> locker(fLock);
 	node->dirty = true;
 
 	// send node monitoring message
@@ -1675,7 +1608,7 @@ FUSEVolume::Create(void* _dir, const char* name, int openMode, int mode,
 			RETURN_ERROR(error);
 		}
 	} else {
-		AutoLocker<Locker> locker(fLock);
+		AutoLocker<RecursiveLock> locker(fLock);
 
 		// get a path for the node
 		char path[B_PATH_NAME_LENGTH];
@@ -1704,7 +1637,7 @@ FUSEVolume::Create(void* _dir, const char* name, int openMode, int mode,
 	}
 
 	// mark the dir and the node dirty
-	AutoLocker<Locker> locker(fLock);
+	AutoLocker<RecursiveLock> locker(fLock);
 	dir->dirty = true;
 	node->dirty = true;
 	locker.Unlock();
@@ -1734,7 +1667,7 @@ FUSEVolume::Open(void* _node, int openMode, void** _cookie)
 		RETURN_ERROR(nodeLocker.Status());
 
 	bool truncate = (openMode & O_TRUNC) != 0;
-	openMode &= ~O_TRUNC;
+	openMode &= ~(O_TRUNC | O_NOCTTY);
 
 	// allocate a file cookie
 	FileCookie* cookie = new(std::nothrow) FileCookie(openMode);
@@ -1746,16 +1679,13 @@ FUSEVolume::Open(void* _node, int openMode, void** _cookie)
 	size_t pathLen;
 
 	int fuseError;
-	struct fuse_file_info llCookie = { 0 };
-		// FIXME store this in the FileCookie for lowlevel streams, we'll need it in read, write...
 	if (fOps != NULL) {
-		llCookie.flags = openMode;
 		if (S_ISDIR(node->type))
-			fuseError = fuse_ll_opendir(fOps, node->id, &llCookie);
+			fuseError = fuse_ll_opendir(fOps, node->id, cookie);
 		else
-			fuseError = fuse_ll_open(fOps, node->id, &llCookie);
+			fuseError = fuse_ll_open(fOps, node->id, cookie);
 	} else {
-		AutoLocker<Locker> locker(fLock);
+		AutoLocker<RecursiveLock> locker(fLock);
 
 		// get a path for the node
 		status_t error = _BuildPath(node, path, pathLen);
@@ -1779,8 +1709,8 @@ FUSEVolume::Open(void* _node, int openMode, void** _cookie)
 			fuseError = fuse_ll_setattr(fOps, node->id, &st, FUSE_SET_ATTR_SIZE);
 
 			if (fuseError != 0) {
-				fuse_ll_flush(fOps, node->id, &llCookie);
-				fuse_ll_release(fOps, node->id, &llCookie);
+				fuse_ll_flush(fOps, node->id, cookie);
+				fuse_ll_release(fOps, node->id, cookie);
 				RETURN_ERROR(fuseError);
 			}
 		} else {
@@ -1797,7 +1727,7 @@ FUSEVolume::Open(void* _node, int openMode, void** _cookie)
 		}
 
 		// mark the node dirty
-		AutoLocker<Locker> locker(fLock);
+		AutoLocker<RecursiveLock> locker(fLock);
 		node->dirty = true;
 
 		// send node monitoring message
@@ -1806,12 +1736,11 @@ FUSEVolume::Open(void* _node, int openMode, void** _cookie)
 			NULL);
 	}
 
+	if (_FileSystem()->GetFUSEConfig().direct_io)
+		cookie->direct_io = 1;
+
 	if (S_ISREG(node->type)) {
-		// The caching logic does not seem to work quite right with many
-		// filesystems (e.g. sshfs is one such): read past the end of a file
-		// returns errors instead of no data, for instance.
-#if 0
-		if (cookie->direct_io || llCookie.direct_io) {
+		if (cookie->direct_io) {
 			if (node->cacheCount > 0) {
 				// In some very rare cases, for the same node, the first `open`
 				// indicates that caching is allowed (by not setting `direct_io`),
@@ -1839,9 +1768,8 @@ FUSEVolume::Open(void* _node, int openMode, void** _cookie)
 			}
 			// Increment cacheCount by extra 1 if the cache is kept to prevent
 			// the cache from being deleted at close().
-			node->cacheCount += 1 + cookie->keep_cache + llCookie.keep_cache;
+			node->cacheCount += 1 + cookie->keep_cache;
 		}
-#endif
 	}
 
 	cookieDeleter.Detach();
@@ -1857,19 +1785,20 @@ FUSEVolume::Close(void* _node, void* _cookie)
 	FUSENode* node = (FUSENode*)_node;
 	FileCookie* cookie = (FileCookie*)_cookie;
 
-	RWLockableReadLocker cookieLocker(this, cookie);
+	ReadLocker cookieLocker(cookie);
 
 	// lock the directory
 	NodeReadLocker nodeLocker(this, node, true);
 	if (nodeLocker.Status() != B_OK)
 		RETURN_ERROR(nodeLocker.Status());
 
-	int fuseError;
+	int fuseError = 0;
 
 	if (fOps != NULL) {
-		fuseError = fuse_ll_flush(fOps, node->id, cookie);
+		if (S_ISREG(node->type))
+			fuseError = fuse_ll_flush(fOps, node->id, cookie);
 	} else {
-		AutoLocker<Locker> locker(fLock);
+		AutoLocker<RecursiveLock> locker(fLock);
 
 		// get a path for the node
 		char path[B_PATH_NAME_LENGTH];
@@ -1914,9 +1843,12 @@ FUSEVolume::FreeCookie(void* _node, void* _cookie)
 
 	int fuseError;
 	if (fOps) {
-		fuseError = fuse_ll_release(fOps, node->id, cookie);
+		if (S_ISDIR(node->type))
+			fuseError = fuse_ll_releasedir(fOps, node->id, cookie);
+		else
+			fuseError = fuse_ll_release(fOps, node->id, cookie);
 	} else {
-		AutoLocker<Locker> locker(fLock);
+		AutoLocker<RecursiveLock> locker(fLock);
 
 		// get a path for the node
 		char path[B_PATH_NAME_LENGTH];
@@ -1945,7 +1877,7 @@ FUSEVolume::Read(void* _node, void* _cookie, off_t pos, void* buffer,
 	FUSENode* node = (FUSENode*)_node;
 	FileCookie* cookie = (FileCookie*)_cookie;
 
-	RWLockableReadLocker cookieLocker(this, cookie);
+	ReadLocker cookieLocker(cookie);
 
 	// lock the directory
 	NodeReadLocker nodeLocker(this, node, true);
@@ -1975,7 +1907,7 @@ FUSEVolume::Write(void* _node, void* _cookie, off_t pos, const void* buffer,
 	FUSENode* node = (FUSENode*)_node;
 	FileCookie* cookie = (FileCookie*)_cookie;
 
-	RWLockableReadLocker cookieLocker(this, cookie);
+	ReadLocker cookieLocker(cookie);
 
 	*_bytesWritten = 0;
 
@@ -1997,7 +1929,7 @@ FUSEVolume::Write(void* _node, void* _cookie, off_t pos, const void* buffer,
 		RETURN_ERROR(error);
 
 	// mark the node dirty
-	AutoLocker<Locker> locker(fLock);
+	AutoLocker<RecursiveLock> locker(fLock);
 	node->dirty = true;
 
 	// send node monitoring message
@@ -2031,7 +1963,7 @@ FUSEVolume::CreateDir(void* _dir, const char* name, int mode)
 	if (fOps != NULL) {
 		fuseError = fuse_ll_mkdir(fOps, dir->id, name, mode);
 	} else {
-		AutoLocker<Locker> locker(fLock);
+		AutoLocker<RecursiveLock> locker(fLock);
 
 		// get a path for the entry
 		char path[B_PATH_NAME_LENGTH];
@@ -2049,7 +1981,7 @@ FUSEVolume::CreateDir(void* _dir, const char* name, int mode)
 		RETURN_ERROR(fuseError);
 
 	// mark the dir dirty
-	AutoLocker<Locker> locker(fLock);
+	AutoLocker<RecursiveLock> locker(fLock);
 	dir->dirty = true;
 
 	// send node monitoring message
@@ -2083,7 +2015,7 @@ FUSEVolume::RemoveDir(void* _dir, const char* name)
 	if (fOps != NULL) {
 		fuseError = fuse_ll_rmdir(fOps, dir->id, name);
 	} else {
-		AutoLocker<Locker> locker(fLock);
+		AutoLocker<RecursiveLock> locker(fLock);
 
 		// get a path for the entry
 		char path[B_PATH_NAME_LENGTH];
@@ -2101,7 +2033,7 @@ FUSEVolume::RemoveDir(void* _dir, const char* name)
 		RETURN_ERROR(fuseError);
 
 	// remove the entry
-	AutoLocker<Locker> locker(fLock);
+	AutoLocker<RecursiveLock> locker(fLock);
 	_RemoveEntry(dir, name);
 
 	// mark the parent dir dirty
@@ -2140,7 +2072,7 @@ FUSEVolume::OpenDir(void* _node, void** _cookie)
 		if (fuseError != 0)
 			return fuseError;
 	} else {
-		AutoLocker<Locker> locker(fLock);
+		AutoLocker<RecursiveLock> locker(fLock);
 
 		// get a path for the node
 		char path[B_PATH_NAME_LENGTH];
@@ -2197,7 +2129,7 @@ FUSEVolume::FreeDirCookie(void* _node, void* _cookie)
 		if (cookie->getdirInterface)
 			return B_OK;
 
-		AutoLocker<Locker> locker(fLock);
+		AutoLocker<RecursiveLock> locker(fLock);
 
 		// get a path for the node
 		char path[B_PATH_NAME_LENGTH];
@@ -2230,12 +2162,12 @@ FUSEVolume::ReadDir(void* _node, void* _cookie, void* buffer, size_t bufferSize,
 	FUSENode* node = (FUSENode*)_node;
 	DirCookie* cookie = (DirCookie*)_cookie;
 
-	RWLockableWriteLocker cookieLocker(this, cookie);
+	WriteLocker cookieLocker(cookie);
 
 	uint32 countRead = 0;
 	status_t readDirError = B_OK;
 
-	AutoLocker<Locker> locker(fLock);
+	AutoLocker<RecursiveLock> locker(fLock);
 
 	if (cookie->entryCache == NULL) {
 		// We don't have an entry cache (yet), so we need to ask the client
@@ -2258,9 +2190,8 @@ FUSEVolume::ReadDir(void* _node, void* _cookie, void* buffer, size_t bufferSize,
 		if (fOps != NULL) {
 			locker.Unlock();
 
-			// TODO pass the cookie from opendir here instead of NULL
 			fuseError = fuse_ll_readdir(fOps, node->id, &readDirBuffer, (char*)buffer, bufferSize,
-				&_AddReadDirEntryLowLevel, offset, NULL);
+				&_AddReadDirEntryLowLevel, offset, cookie);
 
 			// The request filler may or may not be used. If the filesystem decides that it has
 			// already cached the directory, it can reply with an already filled buffer from a
@@ -2270,11 +2201,10 @@ FUSEVolume::ReadDir(void* _node, void* _cookie, void* buffer, size_t bufferSize,
 			if (fuseError > 0) {
 				struct dirent* dirent = (struct dirent*)buffer;
 				while (countRead < count
-					&& (char*)dirent + dirent->d_reclen <= (char*)buffer + fuseError) {
+						&& dirent->d_reclen > 0
+						&& (char*)dirent + dirent->d_reclen <= (char*)buffer + fuseError) {
 					countRead++;
 					dirent = (struct dirent*)(((char*)dirent) + dirent->d_reclen);
-					if (dirent->d_reclen == 0)
-						break;
 				}
 				cookie->currentEntryOffset += (char*)dirent - (char*)buffer;
 
@@ -2337,7 +2267,7 @@ FUSEVolume::RewindDir(void* _node, void* _cookie)
 PRINT(("FUSEVolume::RewindDir(%p, %p)\n", _node, _cookie));
 	DirCookie* cookie = (DirCookie*)_cookie;
 
-	RWLockableWriteLocker cookieLocker(this, cookie);
+	WriteLocker cookieLocker(cookie);
 
 	if (cookie->getdirInterface) {
 		delete cookie->entryCache;
@@ -2394,7 +2324,7 @@ FUSEVolume::ReadAttrDir(void* _node, void* _cookie, void* buffer,
 	FUSENode* node = (FUSENode*)_node;
 	AttrDirCookie* cookie = (AttrDirCookie*)_cookie;
 
-	RWLockableWriteLocker cookieLocker(this, cookie);
+	WriteLocker cookieLocker(cookie);
 
 	*_countRead = 0;
 
@@ -2406,7 +2336,7 @@ FUSEVolume::ReadAttrDir(void* _node, void* _cookie, void* buffer,
 	char path[B_PATH_NAME_LENGTH];
 	size_t pathLen;
 	if (fOps == NULL) {
-		AutoLocker<Locker> locker(fLock);
+		AutoLocker<RecursiveLock> locker(fLock);
 
 		// get a path for the node
 		status_t error = _BuildPath(node, path, pathLen);
@@ -2475,7 +2405,7 @@ FUSEVolume::RewindAttrDir(void* _node, void* _cookie)
 {
 	AttrDirCookie* cookie = (AttrDirCookie*)_cookie;
 
-	RWLockableWriteLocker cookieLocker(this, cookie);
+	WriteLocker cookieLocker(cookie);
 
 	cookie->Clear();
 
@@ -2509,7 +2439,7 @@ FUSEVolume::OpenAttr(void* _node, const char* name, int openMode,
 	if (fOps != NULL) {
 		attrSize = fuse_ll_getxattr(fOps, node->id, name, NULL, 0);
 	} else {
-		AutoLocker<Locker> locker(fLock);
+		AutoLocker<RecursiveLock> locker(fLock);
 
 		// get a path for the node
 		error = _BuildPath(node, path, pathLen);
@@ -2568,7 +2498,7 @@ FUSEVolume::ReadAttr(void* _node, void* _cookie, off_t pos, void* buffer,
 {
 	AttrCookie* cookie = (AttrCookie*)_cookie;
 
-	RWLockableWriteLocker cookieLocker(this, cookie);
+	WriteLocker cookieLocker(cookie);
 
 	if (!cookie->IsValid())
 		RETURN_ERROR(B_BAD_VALUE);
@@ -2584,7 +2514,7 @@ FUSEVolume::ReadAttrStat(void* _node, void* _cookie, struct stat* st)
 {
 	AttrCookie* cookie = (AttrCookie*)_cookie;
 
-	RWLockableWriteLocker cookieLocker(this, cookie);
+	WriteLocker cookieLocker(cookie);
 
 	if (!cookie->IsValid())
 		RETURN_ERROR(B_BAD_VALUE);
@@ -2619,7 +2549,7 @@ bool
 FUSEVolume::_GetNodeID(FUSENode* dir, const char* entryName, ino_t* _nodeID)
 {
 	while (true) {
-		AutoLocker<Locker> locker(fLock);
+		AutoLocker<RecursiveLock> locker(fLock);
 
 		FUSENode* node;
 		status_t error = _InternalGetNode(dir, entryName, &node, locker);
@@ -2645,7 +2575,7 @@ status_t
 FUSEVolume::_GetNode(FUSENode* dir, const char* entryName, FUSENode** _node)
 {
 	while (true) {
-		AutoLocker<Locker> locker(fLock);
+		AutoLocker<RecursiveLock> locker(fLock);
 
 		FUSENode* node;
 		status_t error = _InternalGetNode(dir, entryName, &node, locker);
@@ -2689,7 +2619,7 @@ FUSEVolume::_GetNode(FUSENode* dir, const char* entryName, FUSENode** _node)
 
 status_t
 FUSEVolume::_InternalGetNode(FUSENode* dir, const char* entryName,
-	FUSENode** _node, AutoLocker<Locker>& locker)
+	FUSENode** _node, AutoLocker<RecursiveLock>& locker)
 {
 	// handle special cases
 	if (strcmp(entryName, ".") == 0) {
@@ -2901,7 +2831,7 @@ FUSEVolume::_RenameEntry(FUSENode* oldDir, const char* oldName,
 status_t
 FUSEVolume::_LockNodeChain(FUSENode* node, bool lockParent, bool writeLock)
 {
-	AutoLocker<Locker> locker(fLock);
+	AutoLocker<RecursiveLock> locker(fLock);
 
 	FUSENode* originalNode = node;
 
@@ -2942,7 +2872,7 @@ FUSEVolume::_LockNodeChain(FUSENode* node, bool lockParent, bool writeLock)
 void
 FUSEVolume::_UnlockNodeChain(FUSENode* node, bool parent, bool writeLock)
 {
-	AutoLocker<Locker> locker(fLock);
+	AutoLocker<RecursiveLock> locker(fLock);
 
 	if (parent && node != NULL)
 		node = node->Parent();
@@ -2965,7 +2895,10 @@ FUSEVolume::_UnlockNodeChainInternal(FUSENode* node, bool writeLock,
 	while (node != NULL && node != stopBeforeNode) {
 		FUSENode* parent = node->Parent();
 
-		fLockManager.GenericUnlock(node == originalNode && writeLock, node);
+		if (node == originalNode && writeLock)
+			rw_lock_write_unlock(node);
+		else
+			rw_lock_read_unlock(node);
 		_PutNode(node);
 
 		if (node == stopNode || parent == node)
@@ -3017,7 +2950,7 @@ FUSEVolume::_LockNodeChainsInternal(FUSENode* node1, bool lockParent1,
 	// When the hierarchy changes while we're waiting for a lock, we recheck the
 	// conditions and in doubt have to be restarted.
 
-	AutoLocker<Locker> locker(fLock);
+	AutoLocker<RecursiveLock> locker(fLock);
 
 	FUSENode* originalNode1 = node1;
 	FUSENode* originalNode2 = node2;
@@ -3147,7 +3080,7 @@ void
 FUSEVolume::_UnlockNodeChains(FUSENode* node1, bool lockParent1,
 	bool writeLock1, FUSENode* node2, bool lockParent2, bool writeLock2)
 {
-	AutoLocker<Locker> locker(fLock);
+	AutoLocker<RecursiveLock> locker(fLock);
 
 	if (lockParent1 && node1 != NULL)
 		node1 = node1->Parent();
@@ -3327,7 +3260,7 @@ FUSEVolume::_AddReadDirEntryLowLevel(ReadDirBuffer* buffer, char* buf, size_t bu
 	PRINT(("FUSEVolume::_AddReadDirEntryLowLevel(%p, \"%s\", %#x, %" B_PRId64 ", %"
 		B_PRId64 "\n", buffer, name, type, nodeID, offset));
 
-	AutoLocker<Locker> locker(fLock);
+	AutoLocker<RecursiveLock> locker(fLock);
 
 	size_t entryLen = 0;
 
@@ -3449,7 +3382,7 @@ FUSEVolume::_AddReadDirEntry(ReadDirBuffer* buffer, const char* name,
 	PRINT(("FUSEVolume::_AddReadDirEntry(%p, \"%s\", %#x, %" B_PRId64 ", %"
 		B_PRId64 "\n", buffer, name, type, nodeID, offset));
 
-	AutoLocker<Locker> locker(fLock);
+	AutoLocker<RecursiveLock> locker(fLock);
 
 	size_t entryLen = 0;
 	if (offset != 0) {
@@ -3614,7 +3547,7 @@ FUSEVolume::_InternalIO(FUSENode* node, FileCookie* cookie, const char* path,
 		char pathBuf[B_PATH_NAME_LENGTH];
 
 		if (path == NULL) {
-			AutoLocker<Locker> locker(fLock);
+			AutoLocker<RecursiveLock> locker(fLock);
 
 			size_t pathLen;
 			status_t error = _BuildPath(node, pathBuf, pathLen);
@@ -3637,4 +3570,14 @@ FUSEVolume::_InternalIO(FUSENode* node, FileCookie* cookie, const char* path,
 
 	length = fuseError;
 	return B_OK;
+}
+
+
+bool
+FUSEVolume::_VolumeNameIsValid(const char* volumeName) const
+{
+	if (volumeName == NULL || volumeName[0] == '\0')
+		return false;
+
+	return strchr(volumeName, '/') == NULL;
 }

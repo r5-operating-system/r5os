@@ -29,6 +29,8 @@ UnpackingDirectory::UnpackingDirectory(ino_t id)
 
 UnpackingDirectory::~UnpackingDirectory()
 {
+	if ((fFlags & NODE_FLAG_PREPARED_FOR_REMOVAL) != 0 && fPackageDirectories.Head() != NULL)
+		fPackageDirectories.Head()->ReleaseReference();
 }
 
 
@@ -106,6 +108,8 @@ UnpackingDirectory::GetNode()
 status_t
 UnpackingDirectory::AddPackageNode(PackageNode* packageNode, dev_t deviceID)
 {
+	ASSERT((fFlags & NODE_FLAG_PREPARED_FOR_REMOVAL) == 0);
+
 	if (!S_ISDIR(packageNode->Mode()))
 		return B_NOT_A_DIRECTORY;
 
@@ -129,6 +133,8 @@ UnpackingDirectory::AddPackageNode(PackageNode* packageNode, dev_t deviceID)
 void
 UnpackingDirectory::RemovePackageNode(PackageNode* packageNode, dev_t deviceID)
 {
+	ASSERT((fFlags & NODE_FLAG_PREPARED_FOR_REMOVAL) == 0);
+
 	bool isNewest = packageNode == fPackageDirectories.Head();
 	fPackageDirectories.Remove(dynamic_cast<PackageDirectory*>(packageNode));
 
@@ -161,6 +167,8 @@ UnpackingDirectory::GetPackageNode()
 bool
 UnpackingDirectory::IsOnlyPackageNode(PackageNode* node) const
 {
+	ASSERT((fFlags & NODE_FLAG_PREPARED_FOR_REMOVAL) == 0);
+
 	return node == fPackageDirectories.Head()
 		&& node == fPackageDirectories.Tail();
 }
@@ -182,18 +190,15 @@ UnpackingDirectory::WillBeFirstPackageNode(PackageNode* packageNode) const
 void
 UnpackingDirectory::PrepareForRemoval()
 {
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 jmgasper
-	// SPDX-License-Identifier: MIT
-	// VFSUninit() won't find the package directory anymore: give back now
-	// what VFSInit() took for it, a reference to its package and an open of
-	// the package file. Otherwise the package, with all its nodes, would
-	// stay as long as the volume is mounted.
-	if (IsKnownToVFS())
-		NodeUninitVFS(fPackageDirectories.Head(), fFlags);
-	// SPDX-SnippetEnd
+	ASSERT((fFlags & NODE_FLAG_PREPARED_FOR_REMOVAL) == 0);
+	fFlags |= NODE_FLAG_PREPARED_FOR_REMOVAL;
 
+	PackageDirectory* finalNode = fPackageDirectories.Head();
 	fPackageDirectories.MakeEmpty();
+	if (finalNode != NULL) {
+		finalNode->AcquireReference();
+		fPackageDirectories.Add(finalNode);
+	}
 }
 
 

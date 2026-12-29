@@ -1391,7 +1391,8 @@ StoreWindow::_Install(const BString& name, const BString& depotName, const char*
 	action.SetApprovedRemovals(approvedRemovals);
 	_AddProcessCoordinator(
 		ProcessCoordinatorFactory::CreateInstallPackageActionCoordinator(&fModel, action),
-		name, busyLabel != NULL ? busyLabel : B_TRANSLATE("Installing…"));
+		name, busyLabel != NULL
+			? busyLabel : StoreCatalog::BusyText(StoreCatalog::BUSY_INSTALLING));
 	if (fPage == PAGE_APP)
 		fAppPage->UpdateInstallState();
 }
@@ -1403,8 +1404,8 @@ StoreWindow::_Update(const BString& name, const BStringList& approvedRemovals)
 	const StoreApp* app = fCatalog.Find(name);
 	if (app == NULL || !app->update.IsSet())
 		return;
-	_Install(name, PackageUtils::DepotName(app->update), B_TRANSLATE("Updating…"),
-		approvedRemovals);
+	_Install(name, PackageUtils::DepotName(app->update),
+		StoreCatalog::BusyText(StoreCatalog::BUSY_UPDATING), approvedRemovals);
 }
 
 
@@ -1532,7 +1533,7 @@ StoreWindow::_Remove(const BString& name)
 	UninstallPackageAction action(name, app->title);
 	_AddProcessCoordinator(
 		ProcessCoordinatorFactory::CreateUninstallPackageActionCoordinator(&fModel, action),
-		name, B_TRANSLATE("Removing…"));
+		name, StoreCatalog::BusyText(StoreCatalog::BUSY_REMOVING));
 }
 
 
@@ -1699,7 +1700,7 @@ StoreWindow::_AddProcessCoordinator(ProcessCoordinator* coordinator, const BStri
 			_SetBusy(packageName, busyLabel);
 		fRunning.coordinator->Start();
 	} else if (!packageName.IsEmpty()) {
-		_SetBusy(packageName, B_TRANSLATE("Waiting…"));
+		_SetBusy(packageName, StoreCatalog::BusyText(StoreCatalog::BUSY_WAITING));
 		// What a person asked for goes before the screenshots and reviews
 		// that wait, after the installs asked for earlier.
 		std::deque<QueuedCoordinator>::iterator it = fQueue.begin();

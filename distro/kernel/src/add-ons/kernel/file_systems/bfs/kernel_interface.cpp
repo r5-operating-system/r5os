@@ -485,7 +485,7 @@ bfs_get_vnode(fs_volume* _volume, ino_t id, fs_vnode* _node, int* _type,
 	}
 	bfs_inode* node = (bfs_inode*)cached.Block();
 
-	status = node->InitCheck(volume);
+	status = node->InitCheck(volume, id);
 	if (status != B_OK) {
 		if ((node->Flags() & INODE_DELETED) != 0) {
 			INFORM(("inode at %" B_PRIdINO " is already deleted!\n", id));
@@ -614,6 +614,10 @@ bfs_remove_vnode(fs_volume* _volume, fs_vnode* _node, bool reenter)
 	}
 
 	// SPDX-SnippetEnd
+	// Shrink the file cache before acquiring the journal lock to release
+	// its pages (especially modifed pages that weren't written.)
+	file_cache_set_size(inode->FileCache(), 0);
+
 	// If the inode isn't in use anymore, we were called before
 	// bfs_unlink() returns - in this case, we can just use the
 	// transaction which has already deleted the inode.
@@ -1064,29 +1068,19 @@ bfs_ioctl(fs_volume* _volume, fs_vnode* _node, void* _cookie, uint32 cmd,
 
 			if (user_memcpy(&checker->Control(), buffer,
 					sizeof(check_control)) != B_OK) {
-				// SPDX-SnippetBegin
-				// SPDX-License-Identifier: MIT
-				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 				volume->DeleteCheckVisitor();
-				// SPDX-SnippetEnd
 				return B_BAD_ADDRESS;
 			}
 
 			status = checker->StartBitmapPass();
-			if (status == B_OK) {
-				file_cookie* cookie = (file_cookie*)_cookie;
-				cookie->open_mode |= BFS_OPEN_MODE_CHECKING;
-			}
-			// SPDX-SnippetBegin
-			// SPDX-License-Identifier: MIT
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// Without this the next check gets B_BUSY, until the volume is
-			// unmounted.
-			if (status != B_OK)
+			if (status != B_OK) {
 				volume->DeleteCheckVisitor();
-			// SPDX-SnippetEnd
+				return status;
+			}
 
-			return status;
+			file_cookie* cookie = (file_cookie*)_cookie;
+			cookie->open_mode |= BFS_OPEN_MODE_CHECKING;
+			return B_OK;
 		}
 		case BFS_IOCTL_STOP_CHECKING:
 		{
@@ -1910,7 +1904,15 @@ save_size_before_rename(Volume* volume, Inode* oldDirectory,
 		uint32 type;
 		size_t length;
 		status_t error;
-		while ((error = iterator.GetNext(name, &length, &type, &id)) == B_OK) {
+		while (true) {
+			{
+				// (not kept: the sizes of the attributes are written below)
+				CachedNode cached;
+				error = iterator.GetNext(cached, name, &length, &type, &id);
+			}
+			if (error != B_OK)
+				break;
+
 			Inode* attribute;
 			error = inode->GetAttribute(name, &attribute);
 			if (error == B_OK) {
@@ -2405,7 +2407,6 @@ bfs_free_cookie(fs_volume* _volume, fs_vnode* _node, void* _cookie)
 	Inode* inode = (Inode*)_node->private_node;
 
 	Transaction transaction;
-	bool needsTrimming = false;
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
@@ -2414,7 +2415,7 @@ bfs_free_cookie(fs_volume* _volume, fs_vnode* _node, void* _cookie)
 
 	if (!volume->IsReadOnly() && !volume->IsCheckingThread()) {
 		InodeReadLocker locker(inode);
-		needsTrimming = inode->NeedsTrimming();
+		bool needsTrimming = inode->NeedsTrimming();
 
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -2457,14 +2458,13 @@ bfs_free_cookie(fs_volume* _volume, fs_vnode* _node, void* _cookie)
 
 		// trim the preallocated blocks and update the size,
 		// and last_modified indices if needed
-		if (needsTrimming && inode->NeedsTrimming()) {
+		if (inode->NeedsTrimming()) {
 			status_t status = inode->TrimPreallocation(transaction);
 			if (status != B_OK) {
 				FATAL(("Could not trim preallocated blocks: inode %" B_PRIdINO
 					", transaction %d: %s!\n", inode->ID(),
 					(int)transaction.ID(), strerror(status)));
 
-				needsTrimming = false;
 				transaction.Abort();
 				transaction.Start(volume, inode->BlockNumber());
 				continue;
@@ -2704,13 +2704,7 @@ bfs_remove_dir(fs_volume* _volume, fs_vnode* _directory, const char* name)
 			notify_entry_removed(volume->ID(), directory->ID(), name, id);
 		else {
 			entry_cache_add(volume->ID(), directory->ID(), name, id);
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
-			// The directory stays: its parent is the one it is in, not
-			// itself (#5539).
 			entry_cache_add(volume->ID(), id, "..", directory->ID());
-			// SPDX-SnippetEnd
 		}
 	}
 
@@ -2760,8 +2754,9 @@ bfs_read_dir(fs_volume* _volume, fs_vnode* _node, void* _cookie,
 {
 	FUNCTION();
 
-	TreeIterator* iterator = (TreeIterator*)_cookie;
 	Volume* volume = (Volume*)_volume->private_volume;
+	TreeIterator* iterator = (TreeIterator*)_cookie;
+	CachedNode cached;
 
 	uint32 maxCount = *_num;
 	uint32 count = 0;
@@ -2771,8 +2766,8 @@ bfs_read_dir(fs_volume* _volume, fs_vnode* _node, void* _cookie,
 		uint16 length;
 		size_t nameBufferSize = bufferSize - offsetof(struct dirent, d_name);
 
-		status_t status = iterator->GetNextEntry(dirent->d_name, &length,
-			nameBufferSize, &id);
+		status_t status = iterator->GetNextEntry(cached,
+			dirent->d_name, &length, nameBufferSize, &id);
 
 		if (status == B_ENTRY_NOT_FOUND)
 			break;
@@ -2806,7 +2801,8 @@ bfs_rewind_dir(fs_volume* /*_volume*/, fs_vnode* /*node*/, void* _cookie)
 	FUNCTION();
 	TreeIterator* iterator = (TreeIterator*)_cookie;
 
-	return iterator->Rewind();
+	CachedNode cached;
+	return iterator->Rewind(cached);
 }
 
 
@@ -2875,7 +2871,8 @@ bfs_rewind_attr_dir(fs_volume* _volume, fs_vnode* _node, void* _cookie)
 	FUNCTION();
 
 	AttributeIterator* iterator = (AttributeIterator*)_cookie;
-	RETURN_ERROR(iterator->Rewind());
+	CachedNode cached;
+	RETURN_ERROR(iterator->Rewind(cached));
 }
 
 
@@ -2885,10 +2882,11 @@ bfs_read_attr_dir(fs_volume* _volume, fs_vnode* node, void* _cookie,
 {
 	FUNCTION();
 	AttributeIterator* iterator = (AttributeIterator*)_cookie;
+	CachedNode cached;
 
 	uint32 type;
 	size_t length;
-	status_t status = iterator->GetNext(dirent->d_name, &length, &type,
+	status_t status = iterator->GetNext(cached, dirent->d_name, &length, &type,
 		&dirent->d_ino);
 	if (status == B_ENTRY_NOT_FOUND) {
 		*_num = 0;

@@ -41,12 +41,12 @@ msgctxt "libr5ui: Settings window"
 msgid "Defaults"
 msgstr ""
 
-msgctxt "libr5ui: Themes"
-msgid "Graphite"
-msgstr ""
-
 msgctxt "libr5ui: Format bar"
 msgid "Blue"
+msgstr ""
+
+msgctxt "libr5ui: Themes"
+msgid "Graphite"
 msgstr ""
 
 msgctxt "libr5ui: Format bar"
@@ -61,8 +61,16 @@ msgctxt "libr5ui: Format bar"
 msgid "Redo"
 msgstr ""
 
+msgctxt "libr5ui: Settings window"
+msgid "Click the lock to make changes."
+msgstr ""
+
 msgctxt "libr5ui: Admin lock"
 msgid "Unlock..."
+msgstr ""
+
+msgctxt "libr5ui: Recent date"
+msgid "Yesterday"
 msgstr ""
 
 msgctxt "libr5ui: About panel"
@@ -97,11 +105,11 @@ msgctxt "libr5ui: Format bar"
 msgid "Numbered list"
 msgstr ""
 
-msgctxt "libr5ui: Themes"
+msgctxt "libr5ui: Format bar"
 msgid "Orange"
 msgstr ""
 
-msgctxt "libr5ui: Format bar"
+msgctxt "libr5ui: Themes"
 msgid "Orange"
 msgstr ""
 
@@ -111,6 +119,10 @@ msgstr ""
 
 msgctxt "libr5ui: Format bar"
 msgid "Undo"
+msgstr ""
+
+msgctxt "libr5ui: Recent date"
+msgid "Today"
 msgstr ""
 
 msgctxt "libr5ui: Sidebar"
@@ -137,6 +149,10 @@ msgctxt "libr5ui: Admin lock"
 msgid "Shut down"
 msgstr ""
 
+msgctxt "libr5ui: Settings window"
+msgid "Lock"
+msgstr ""
+
 msgctxt "libr5ui: Color picker"
 msgid "Hex:"
 msgstr ""
@@ -151,6 +167,10 @@ msgstr ""
 
 msgctxt "libr5ui: Format bar"
 msgid "Purple"
+msgstr ""
+
+msgctxt "libr5ui: Settings window"
+msgid "Unlock"
 msgstr ""
 
 msgctxt "libr5ui: User card"
@@ -169,6 +189,10 @@ msgctxt "libr5ui: Format bar"
 msgid "Bold"
 msgstr ""
 
+msgctxt "libr5ui: About panel"
+msgid "Version %s"
+msgstr ""
+
 msgctxt "libr5ui: User card"
 msgid "Standard"
 msgstr ""
@@ -179,6 +203,11 @@ msgstr ""
 
 msgctxt "libr5ui: Format bar"
 msgid "Link"
+msgstr ""
+
+#. A file's date: "Yesterday, 6:05 PM". Do not translate %time%.
+msgctxt "libr5ui: Recent date"
+msgid "Yesterday, %time%"
 msgstr ""
 
 msgctxt "libr5ui: Format bar"
@@ -195,6 +224,11 @@ msgstr ""
 
 msgctxt "libr5ui: Format bar"
 msgid "Underline"
+msgstr ""
+
+#. A file's date: "Today, 9:12 AM". Do not translate %time%.
+msgctxt "libr5ui: Recent date"
+msgid "Today, %time%"
 msgstr ""
 
 msgctxt "libr5ui: Admin lock"

@@ -317,7 +317,7 @@ BSecureSocket::Private::_CreateContext()
 	SSL_CTX_set_cipher_list(sContext, "HIGH:!aNULL:!PSK:!SRP:!MD5:!RC4");
 
 	// Setup certificate verification
-	SSL_CTX_set_default_verify_file(sContext);
+	SSL_CTX_set_default_verify_paths(sContext);
 
 	// Setup certificate callback
 	// OpenSSL defaults to SSL_VERIFY_NONE, which will trust any certificate
@@ -373,22 +373,6 @@ BSecureSocket::BSecureSocket(const BNetworkAddress& peer, bigtime_t timeout)
 {
 	fInitStatus = fPrivate != NULL ? fPrivate->InitCheck() : B_NO_MEMORY;
 	Connect(peer, timeout);
-}
-
-
-BSecureSocket::BSecureSocket(const BSecureSocket& other)
-	:
-	BSocket(other)
-{
-	fPrivate = new(std::nothrow) BSecureSocket::Private(*other.fPrivate);
-		// TODO: this won't work this way! - write working copy constructor for
-		// Private.
-
-	if (fPrivate != NULL)
-		SSL_set_ex_data(fPrivate->fSSL, Private::sDataIndex, this);
-	else
-		fInitStatus = B_NO_MEMORY;
-
 }
 
 
@@ -652,13 +636,6 @@ BSecureSocket::BSecureSocket()
 BSecureSocket::BSecureSocket(const BNetworkAddress& peer, bigtime_t timeout)
 {
 	fInitStatus = B_UNSUPPORTED;
-}
-
-
-BSecureSocket::BSecureSocket(const BSecureSocket& other)
-	:
-	BSocket(other)
-{
 }
 
 

@@ -20,6 +20,9 @@ Optional, for another round of tests with the same harness:
   STAB_FILES  the programs to plant from TESTS, space-separated
   STAB_ROOT   a script run as root by a launch job once the volumes are
               mounted (for calls that need root)
+  STAB_SESSION   seconds from boot until the session is there, default 400;
+                 then the kernel debugger says what the start waits for, in
+                 OUT/kdl-no-session.log
   STAB_DEADLINE  seconds from boot before the run is stopped
   STAB_CPU    the QEMU -cpu value instead of "host", e.g.
               "host,+smap,+smep"
@@ -37,6 +40,13 @@ Optional, for another round of tests with the same harness:
               IMAGE as the BFS partition. Needs sgdisk and mtools (mformat,
               mmd, mcopy) in WSL.
   STAB_SMP    the number of processors instead of 4
+  STAB_DEVICES  more QEMU devices, separated by ";", e.g.
+              "edu,dma_mask=0xffffffff"
+  STAB_KERNEL  the lines of the kernel settings file, separated by ";",
+              e.g. "iommu true", instead of the ones of the image
+  STAB_DRIVERS  old-style drivers to plant from TESTS, separated by spaces.
+              Each publishes itself in /dev/misc and loads when that folder
+              is looked at.
   STAB_SLEEP  "1": the machine for the sleep test (docs/POWER.md, section
               6): q35 with only devices that can sleep (AHCI, NVMe, virtio
               and USB disks, e1000e and virtio network cards, HD Audio, xHCI
@@ -89,6 +99,7 @@ import sys
 import time
 import wave
 import r5_try_image
+from r5_kdl import kdl_dump
 
 sys.stdout.reconfigure(line_buffering=True)
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -503,6 +514,21 @@ def main():
         noise = "myfs/home/users/user/noise.wav"
         commands += ["rm " + noise, "cp :%s/noise.wav %s" % (stage, noise),
                      "chmod 644 " + noise]
+    if os.environ.get("STAB_KERNEL"):
+        with open(os.path.join(stage, "kernel"), "w", newline="\n") as handle:
+            handle.write(os.environ["STAB_KERNEL"].replace(";", "\n") + "\n")
+        kernel = "myfs/system/settings/kernel/drivers/kernel"
+        commands += ["rm " + kernel, "cp :%s/kernel %s" % (stage, kernel)]
+    drivers = os.environ.get("STAB_DRIVERS", "").split()
+    folder = "myfs/system/non-packaged"
+    for name in ("", "/add-ons", "/kernel", "/drivers", "/dev", "/misc"):
+        folder += name
+        if drivers:
+            commands.append("mkdir " + folder)
+    for name in drivers:
+        commands += ["rm %s/%s" % (folder, name),
+                     "cp :%s/%s %s/%s" % (tests, name, folder, name),
+                     "chmod 755 %s/%s" % (folder, name)]
     if os.environ.get("STAB_DISK2"):
         # mounting needs root: a system launch job mounts the second disk
         with open(os.path.join(stage, "disk2"), "w", newline="\n") as handle:
@@ -551,7 +577,8 @@ def main():
     r5_try_image.plant(bfs, image, stage)
     text = bfs(image, commands)
     if "Unmounting FS failed" in text or (files and files[-1] not in bfs(
-            image, ["ls myfs/home/users/user/stabtests"])):
+            image, ["ls myfs/home/users/user/stabtests"])) or (
+            drivers and drivers[-1] not in bfs(image, ["ls " + folder])):
         print(text)
         print("FAIL bfs_shell did not plant the tests")
         return 1
@@ -616,6 +643,9 @@ def main():
             "-netdev", "user,id=net0", "-device", "e1000e,netdev=net0",
             "-netdev", "user,id=net1,net=10.0.3.0/24",
             "-device", "virtio-net-pci,netdev=net1"]
+    for device in filter(None, os.environ.get("STAB_DEVICES", "").split(";")):
+        # an IOMMU has to come before the devices behind it
+        devices = ["-device", device] + devices
     if sleep_devices:
         ports = []
         for number, start in enumerate(("nvme,", "qemu-xhci,", "e1000e,"), 1):
@@ -685,6 +715,7 @@ def main():
                        for part in ("rounds", "stopped")}
         elif not sleep_test:
             missing = set()
+        session_limit = int(os.environ.get("STAB_SESSION", "400"))
         # STAB_DEADLINE: seconds from boot for a guest script that runs
         # longer than the stress time plus 15 minutes
         deadline = time.time() + int(
@@ -762,9 +793,13 @@ def main():
                 if time.time() >= next_enter and not is_suspended(qmp):
                     qmp.key("ret")
                     next_enter = time.time() + 15
-                if time.time() - boot > 400:
+                if time.time() - boot > session_limit:
                     qmp.shot(os.path.join(out, "no-session.ppm"))
-                    print("FAIL no session after 400 s")
+                    print("FAIL no session after %d s" % session_limit)
+                    # what the programs of a start wait for (issue 5986)
+                    print(kdl_dump(qmp.call, serial, out, "no-session", (
+                        "app_server", "launch_daemon", "registrar", "Login",
+                        "FirstBootPrompt")))
                     return 1
             try:
                 with open(serial, errors="replace") as handle:

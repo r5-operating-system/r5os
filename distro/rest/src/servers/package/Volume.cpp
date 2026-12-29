@@ -1789,7 +1789,14 @@ Volume::_CommitTransaction(BMessage* message,
 		error = B_TRANSACTION_NO_MEMORY;
 	}
 
-	_result.SetError(error);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// When only some packages failed in the first boot processing, the others are
+	// done and stay. The error makes the next start try it again.
+	_result.SetError(error == B_TRANSACTION_OK
+		? handler.FirstBootError() : error);
+	// SPDX-SnippetEnd
 
 	// revert on error
 	if (error != B_TRANSACTION_OK)

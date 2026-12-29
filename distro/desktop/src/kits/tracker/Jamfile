@@ -120,6 +120,12 @@ for architectureObject in [ MultiArchSubDirSetup ] {
 			TitleView.cpp
 			Tracker.cpp
 			TrackerInitialState.cpp
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+			# the sizes and colors of a window (docs/LOOK.md, "Tracker")
+			TrackerLook.cpp
+# SPDX-SnippetEnd
 			TrackerScripting.cpp
 			TrackerSettings.cpp
 			TrackerSettingsWindow.cpp

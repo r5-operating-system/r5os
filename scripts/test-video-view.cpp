@@ -350,6 +350,9 @@ public:
 		window->PostMessage(B_QUIT_REQUESTED);
 	}
 
+	Screen(const Screen&) = delete;
+	Screen& operator=(const Screen&) = delete;
+
 	/*!	What is on the screen after everything that was asked for. */
 	shim_picture Look()
 	{
