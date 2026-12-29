@@ -32,6 +32,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Tested:** `scripts/test-linux-i915.sh` with Linux 7.3.11 on the made-up card, once with the check of the memory and once with the one for threads. The card has two engines that take jobs now, and a small processor that checks firmware. Covered: a job on each engine, a long job that does not hold up the other engine, a job that waits for one on the other engine, a buffer that moves while the other engine uses it, a hang on the engine for video while a second program works on, random programs on both engines, the firmware there, missing, wrong for video, and refused; Skylake, Kaby Lake, Coffee Lake, Comet Lake and Gemini Lake; and the start without the setting. `scripts/test-r5-i915.sh`, `scripts/test-linux-layer.sh` and `scripts/test-r5-shell.cpp` pass. `scripts/check-linux-layer-haiku.sh` builds and links `intel_gpu` against Haiku's kernel. One earlier run showed six reports of threads that `i915` has in Linux too; `races.py` names them now, with the reason.
 - **Not tested:** a real card, a real firmware file and a decoded picture. Broxton and graphics versions 11 and 12 ran on no card, made up or real.
 
+## 2026-12-29 - R5 Setup for Windows: the design document (#5495)
+
+- **Problem:** the design of R5 Setup for Windows was only in a pull request, and the review of the program (#5501) changed four things in it.
+- **What changed:** `docs/design/WINDOWS-SETUP.md` and its mockup, from 14 Dec 2026, with four points brought up to date: a finished install is never undone, an uninstall that stopped goes on from its own journal, every copy of the program has a name of its own, and Setup asks to turn off Fast Startup instead of saying that it does so.
+- **Limits:** the mockup itself is unchanged and still has the old line about Fast Startup. Not verified: whether SignPath accepts R5, and Artifact Signing's price and countries.
+- **Tested:** nothing; a document. The tests of the program are in the entries of #5501.
+
 ## 2026-12-29 - Video on the graphics card: a new plan on the makers' own drivers (#6265, #5282)
 
 - **What changed:** documents only. `docs/design/VIDEO-DECODE.md` is rewritten for the choice of 29 Dec 2026 to go on with Linux's `i915` and `amdgpu` (`docs/design/GPU-LINUX-CORE.md`). The kernel code that R5 was going to write for the video engines (steps A3, A6, I1 and most of I2 and I4) is no longer planned. `radeon_hd` gets no video. The finished pieces above the driver stay as they are.
