@@ -728,10 +728,24 @@ struct irq_work {
 		struct llist_node llist;	/* for the owner's lists (i915) */
 		unsigned int u_flags;
 	} node;
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+	atomic_t lx_readers[2];		/* see irq_work_queue() */
+/* SPDX-SnippetEnd */
 };
 void lx_irq_work_fn(struct work_struct *work);
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
 #define init_irq_work(w, f) \
-	do { INIT_WORK(&(w)->work, lx_irq_work_fn); (w)->func = (f); } while (0)
+	do { \
+		INIT_WORK(&(w)->work, lx_irq_work_fn); \
+		(w)->func = (f); \
+		atomic_set(&(w)->lx_readers[0], 0); \
+		atomic_set(&(w)->lx_readers[1], 0); \
+	} while (0)
+/* SPDX-SnippetEnd */
 #define IRQ_WORK_INIT(f)	{ .work = __WORK_INITIALIZER(work, lx_irq_work_fn), .func = (f) }
 /* SPDX-SnippetBegin
  * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors

@@ -1095,6 +1095,13 @@ silent_irq_work(struct irq_work* work)
 
 
 static void
+irq_work_that_sleeps(struct irq_work* work)
+{
+	msleep(20);
+}
+
+
+static void
 silent_timer(struct timer_list* timer)
 {
 	read_silently();
@@ -1192,6 +1199,47 @@ test_silent_readers(void)
 }
 
 
+/*	An irq_work that was asked for and has not begun: what is given to RCU after
+	that has to stay until it is done, as if it had begun at once. */
+static void
+test_late_irq_work(void)
+{
+	struct lx_after_interrupt after;
+	struct irq_work first[4];
+	int way;
+	int i;
+
+	for (way = 0; way < 3; way++) {
+		sSilent.freed = sSilent.inside = sSilent.ended = 0;
+		/* these keep the threads busy, and the one that counts waits */
+		for (i = 0; i < 4; i++) {
+			init_irq_work(&first[i], irq_work_that_sleeps);
+			irq_work_queue(&first[i]);
+		}
+		init_irq_work(&sSilent.irq_work, silent_irq_work);
+		if (way == 1)
+			lx_interrupt_begin(&after);
+		else
+			rcu_read_lock();
+		irq_work_queue(&sSilent.irq_work);
+		if (way == 2)
+			irq_work_queue(&sSilent.irq_work);
+		if (way == 1)
+			lx_interrupt_end();
+		else
+			rcu_read_unlock();
+		call_rcu(&sSilent.rcu, free_silent);
+		rcu_barrier();
+		CHECK(READ_ONCE(sSilent.ended) == 1);
+		for (i = 0; i < 4; i++)
+			irq_work_sync(&first[i]);
+		irq_work_sync(&sSilent.irq_work);
+		/* nothing is left that a grace period would wait for */
+		synchronize_rcu();
+	}
+}
+
+
 static void
 test_readers(void)
 {
@@ -1206,6 +1254,7 @@ test_readers(void)
 	cleanup_srcu_struct(&sFirst);
 	cleanup_srcu_struct(&sSecond);
 	test_silent_readers();
+	test_late_irq_work();
 }
 
 
