@@ -589,6 +589,7 @@ find_cards()
 		gDeviceInfo[found]->vblank_sem = B_ERROR;
 		gDeviceInfo[found]->shared_area = -1;
 		mutex_init(&gDeviceInfo[found]->memory_lock, "intel extreme memory");
+		B_INITIALIZE_SPINLOCK(&gDeviceInfo[found]->master_lock);
 		gDeviceInfo[found]->id = found;
 		gDeviceInfo[found]->pci = info;
 		gDeviceInfo[found]->registers = info->u.h0.base_registers[0];

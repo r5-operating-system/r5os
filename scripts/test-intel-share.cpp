@@ -71,6 +71,14 @@ new_card(uint16 id)
 }
 
 
+static bool
+master_is_on()
+{
+	MODEL_LOCK;
+	return (gModel.registers[gModel.gen11 ? 0x190010 : 0x44200] >> 31) != 0;
+}
+
+
 static void
 check_off()
 {
@@ -83,6 +91,7 @@ check_off()
 	CHECK(gModel.leftAtUnmap == 0);
 	CHECK(gAreas.empty());
 	CHECK(gModel.wrong == 0);
+	CHECK(!master_is_on());
 }
 
 
@@ -140,8 +149,23 @@ struct other_driver {
 	std::atomic<bool>	hold{false};
 	std::atomic<int>	late{0};
 	std::atomic<uint32>	bits{0};
+	bool				thread = false;		/* the rest is done elsewhere */
 	int32				answer = B_HANDLED_INTERRUPT;
 };
+
+
+/* what the other driver does with its registers after an interrupt */
+static void
+clear_gt()
+{
+	if (gModel.gen11) {
+		model_write(0x190018, ~0u);
+		model_write(0x19001c, ~0u);
+	} else {
+		for (int bank = 0; bank < 4; bank++)
+			model_write(0x44308 + bank * 0x10, ~0u);
+	}
+}
 
 
 static int32
@@ -156,13 +180,10 @@ other_hook(void* cookie, uint32 bits)
 	while (other.hold)
 		usleep(50);
 
-	/* acknowledges as the real one has to */
-	if (gModel.gen11) {
-		model_write(0x190018, ~0u);
-		model_write(0x19001c, ~0u);
-	} else {
-		for (int bank = 0; bank < 4; bank++)
-			model_write(0x44308 + bank * 0x10, ~0u);
+	if (!other.thread) {
+		clear_gt();
+		if (sShare->interrupt_done(0) != B_OK)
+			other.late++;
 	}
 	other.inside = false;
 	return other.answer;
@@ -522,10 +543,8 @@ interrupts(uint16 id)
 	CHECK(other.calls == 2 && gModel.released == released + 1);
 
 	CHECK(sShare->set_interrupt_hook(0, NULL, NULL) == B_OK);
-	if (gModel.gen11) {
-		gt_event();
-		CHECK(model_run_interrupts());
-	}
+	gt_event();
+	CHECK(model_run_interrupts());
 	CHECK(other.calls == 2);
 	CHECK(sShare->release(0) == B_OK);
 	model_event(0x44404, 1);
@@ -612,6 +631,154 @@ hook_storm(uint16 id)
 	CHECK(other.calls > 0);
 	CHECK(other.late == 0);
 	CHECK(sShare->release(0) == B_OK);
+	stop_driver();
+}
+
+
+/* The other driver clears its registers later: the master waits for it. */
+static void
+held_master(uint16 id)
+{
+	sCase = "the master waits for interrupt_done()";
+	if (!start_driver(id))
+		return;
+	intel_share_info info;
+	CHECK(sShare->interrupt_done(1) == B_BAD_INDEX);
+	CHECK(sShare->interrupt_done(0) == B_NOT_ALLOWED);
+	CHECK(sShare->acquire(0, &info) == B_OK);
+	other_driver other;
+	other.thread = true;
+	CHECK(sShare->set_interrupt_hook(0, other_hook, &other) == B_OK);
+	CHECK(master_is_on());
+	CHECK(sShare->interrupt_done(0) == B_NOT_ALLOWED);
+
+	gt_event();
+	CHECK(model_run_interrupts());
+	CHECK(other.calls == 1 && !master_is_on());
+
+	/* nothing puts it on: not a start of app_server, not an interrupt that
+	 * was on its way, which still sees to the screen's part */
+	void* cookie;
+	gModel.registers[0x44200] = 0;
+	CHECK(open_screen(&cookie) == B_OK);
+	CHECK(!master_is_on());
+	/* from Gen 11 on this one is the display's own, and it opens it */
+	CHECK((gModel.registers[0x44200] >> 31) == (gModel.gen11 ? 1 : 0));
+	int released = gModel.released;
+	model_event(0x44404, 1);
+	CHECK(model_run_interrupts());
+	CHECK(gModel.released == released);
+	gModel.handler(gModel.handlerData);
+	CHECK(gModel.released == released + 1);
+	CHECK(other.calls == 1 && !master_is_on());
+	gModel.handler(gModel.handlerData);
+	CHECK(other.calls == 1 && !master_is_on());
+	close_screen(cookie);
+	CHECK(!master_is_on());
+	CHECK(open_screen(&cookie) == B_OK);
+
+	model_event(0x44404, 1);
+	clear_gt();
+	CHECK(sShare->interrupt_done(0) == B_OK);
+	CHECK(master_is_on());
+	CHECK(model_run_interrupts());
+	CHECK(gModel.released == released + 2 && other.calls == 1);
+	model_write(gModel.gen11 ? 0x190010 : 0x44200, 0);
+	CHECK(sShare->interrupt_done(0) == B_NOT_ALLOWED);
+	CHECK(!master_is_on());
+	model_write(gModel.gen11 ? 0x190010 : 0x44200, 1u << 31);
+
+	/* a done that never comes, with the bits still set */
+	gt_event();
+	CHECK(model_run_interrupts());
+	CHECK(other.calls == 2 && !master_is_on());
+	CHECK(sShare->set_interrupt_hook(0, NULL, NULL) == B_OK);
+	CHECK(master_is_on());
+	CHECK(sShare->interrupt_done(0) == B_NOT_ALLOWED);
+	CHECK(model_run_interrupts());
+
+	CHECK(sShare->set_interrupt_hook(0, other_hook, &other) == B_OK);
+	gt_event();
+	CHECK(model_run_interrupts());
+	CHECK(other.calls == 3 && !master_is_on());
+	sGtAtMasterOn = 0;
+	CHECK(sShare->release(0) == B_OK);
+	CHECK(master_is_on() && sGtAtMasterOn == 0);
+	CHECK(sShare->interrupt_done(0) == B_NOT_ALLOWED);
+	model_event(0x44404, 1);
+	CHECK(model_run_interrupts());
+	CHECK(gModel.released == released + 3);
+	close_screen(cookie);
+	CHECK(!master_is_on());
+
+	/* the last one out leaves the master off, with a done missing too */
+	CHECK(sShare->acquire(0, &info) == B_OK);
+	CHECK(sShare->set_interrupt_hook(0, other_hook, &other) == B_OK);
+	gt_event();
+	CHECK(model_run_interrupts());
+	CHECK(sShare->release(0) == B_OK);
+	CHECK(!master_is_on());
+	stop_driver();
+}
+
+
+/* As i915 does it: a thread per card, one done for each call of the hook. */
+static void
+worker_thread(uint16 id)
+{
+	sCase = "interrupt_done() from a thread";
+	if (!start_driver(id))
+		return;
+	intel_share_info info;
+	void* cookie;
+	CHECK(sShare->acquire(0, &info) == B_OK);
+	CHECK(open_screen(&cookie) == B_OK);
+	other_driver other;
+	other.thread = true;
+	CHECK(sShare->set_interrupt_hook(0, other_hook, &other) == B_OK);
+	std::atomic<bool> stop{false};
+	std::atomic<int> wrong{0}, dones{0};
+	sLinger = true;
+	std::thread worker([&] {
+		while (!stop || dones != other.calls) {
+			if (dones == other.calls) {
+				usleep(5);
+				continue;
+			}
+			/* a second call before the done is what may not happen */
+			if (other.calls != dones + 1)
+				wrong++;
+			clear_gt();
+			dones++;
+			if (sShare->interrupt_done(0) != B_OK)
+				wrong++;
+		}
+	});
+	std::vector<std::thread> cpus;
+	for (int i = 0; i < 3; i++) {
+		cpus.emplace_back([&] {
+			for (int turn = 0; turn < 1500; turn++) {
+				gt_event();
+				model_event(0x44404, 1);
+				std::shared_lock<std::shared_mutex> running(gModel.handlerLock);
+				gModel.handler(gModel.handlerData);
+			}
+		});
+	}
+	for (std::thread& cpu : cpus)
+		cpu.join();
+	stop = true;
+	worker.join();
+	sLinger = false;
+	CHECK(wrong == 0);
+	CHECK(other.calls > 10);
+	CHECK(master_is_on());
+	clear_gt();
+	CHECK(sShare->set_interrupt_hook(0, NULL, NULL) == B_OK);
+	CHECK(sShare->release(0) == B_OK);
+	CHECK(model_run_interrupts());
+	close_screen(cookie);
+	CHECK(!master_is_on());
 	stop_driver();
 }
 
@@ -714,11 +881,15 @@ module_and_driver()
 int
 main()
 {
+	/* a test that hangs still shows what failed before */
+	setvbuf(stdout, NULL, _IOLBF, 0);
 	for (uint16 id : {kGen8, kGen9, kGen12}) {
 		orders(id, "", 0, false, false, 6);
 		hook_leaves_while_it_runs(id, false);
 		hook_leaves_while_it_runs(id, true);
 		hook_storm(id);
+		held_master(id);
+		worker_thread(id);
 		many_threads(id);
 	}
 	interrupts(kGen9);

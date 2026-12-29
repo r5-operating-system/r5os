@@ -15,6 +15,7 @@
 #define INTEL_HOST_H
 
 #include <pthread.h>
+#include <sched.h>
 #include <stdarg.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -153,6 +154,22 @@ struct MutexLocker {
 	MutexLocker(mutex& m) : fMutex(m) { mutex_lock(&m); }
 	~MutexLocker() { mutex_unlock(&fMutex); }
 	mutex&	fMutex;
+};
+
+/* No interrupts here to keep off: a "CPU" of the test is a thread. */
+typedef pthread_spinlock_t spinlock;
+#define B_INITIALIZE_SPINLOCK(lock) pthread_spin_init(lock, PTHREAD_PROCESS_PRIVATE)
+
+struct InterruptsSpinLocker {
+	InterruptsSpinLocker(spinlock& lock) : fLock(&lock)
+	{
+		/* its owner may not have a CPU here */
+		while (pthread_spin_trylock(fLock) != 0)
+			sched_yield();
+	}
+	~InterruptsSpinLocker() { Unlock(); }
+	void Unlock() { if (fLock != NULL) pthread_spin_unlock(fLock); fLock = NULL; }
+	spinlock*	fLock;
 };
 
 struct thread_info {

@@ -170,6 +170,15 @@ gen8_enable_interrupts(intel_info& info, pipe_index pipe, bool enable)
 static uint32
 gen11_enable_global_interrupts(intel_info& info, bool enable)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Off stays off while the other driver works on an interrupt, and once
+	// the handler goes.
+	InterruptsSpinLocker _(info.master_lock);
+	if (enable && (info.gt_held || !info.irq_installed))
+		return 0;
+// SPDX-SnippetEnd
 	write32(info, GEN11_GFX_MSTR_IRQ, enable ? GEN11_MASTER_IRQ : 0);
 	return enable ? 0 : read32(info, GEN11_GFX_MSTR_IRQ);
 }
@@ -178,6 +187,15 @@ gen11_enable_global_interrupts(intel_info& info, bool enable)
 static uint32
 gen8_enable_global_interrupts(intel_info& info, bool enable)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// As above. From Gen 11 on this is the register of the display alone.
+	InterruptsSpinLocker _(info.master_lock);
+	if (enable && (!info.irq_installed
+			|| (info.gt_held && info.device_type.Generation() < 11)))
+		return 0;
+// SPDX-SnippetEnd
 	write32(info, PCH_MASTER_INT_CTL_BDW, enable ? PCH_MASTER_INT_CTL_GLOBAL_BDW : 0);
 	return enable ? 0 : read32(info, PCH_MASTER_INT_CTL_BDW);
 }
@@ -209,6 +227,16 @@ gen11_clear_gt_identity(intel_info& info, uint32 gtBits)
 		write32(info, GEN11_GT_INTR_DW0, read32(info, GEN11_GT_INTR_DW0));
 	if ((gtBits & GEN11_GT_DW1_IRQ) != 0)
 		write32(info, GEN11_GT_INTR_DW1, read32(info, GEN11_GT_INTR_DW1));
+}
+
+
+static void
+gen8_clear_gt_identity(intel_info& info)
+{
+	for (int bank = 0; bank < INTEL_GEN8_GT_BANKS; bank++) {
+		write32(info, INTEL_GEN8_GT_IIR(bank),
+			read32(info, INTEL_GEN8_GT_IIR(bank)));
+	}
 }
 
 
@@ -532,18 +560,28 @@ intel_clear_pipe_interrupt(intel_info& info, pipe_index pipe)
 // SPDX-License-Identifier: MIT
 /*!	Gives the GT bits of the master register to the driver that acquired the
 	card. False: nobody has a hook, and \a _handled is untouched.
-	The count goes up before the switch is read, and intel_set_gt_hook() turns
-	the switch off before it reads the count, so one of the two sees the other.
+	The count goes up before the switch is read, and take_hook_away() turns the
+	switch off before it reads the count, so one of the two sees the other.
+	The master is held first, because intel_gt_interrupt_done() may come before
+	the hook returns. When it is held already, this interrupt was on its way:
+	the other driver still works on the bits.
 */
 static bool
 call_gt_hook(intel_info& info, uint32 bits, int32& _handled)
 {
 	atomic_add(&info.gt_hook_running, 1);
-	bool called = atomic_get(&info.gt_hook_on) != 0;
-	if (called)
-		_handled = info.gt_hook(info.gt_cookie, bits);
+	const bool on = atomic_get(&info.gt_hook_on) != 0;
+	if (on) {
+		InterruptsSpinLocker locker(info.master_lock);
+		const bool call = !info.gt_held;
+		info.gt_held = true;
+		locker.Unlock();
+
+		if (call)
+			_handled = info.gt_hook(info.gt_cookie, bits);
+	}
 	atomic_add(&info.gt_hook_running, -1);
-	return called;
+	return on;
 }
 // SPDX-SnippetEnd
 
@@ -587,9 +625,11 @@ gen8_interrupt_handler(void* data)
 		interrupt &= ~INTEL_GPU_GT_MASTER_BITS;
 	}
 	// or the bits go to the driver that acquired the card (intel_share.cpp)
-	if (gpu == NULL && (interrupt & INTEL_GPU_GT_MASTER_BITS) != 0
-		&& call_gt_hook(info, interrupt & INTEL_GPU_GT_MASTER_BITS, gtHandled))
+	if (info.gt_taken && (interrupt & INTEL_GPU_GT_MASTER_BITS) != 0) {
+		if (!call_gt_hook(info, interrupt & INTEL_GPU_GT_MASTER_BITS, gtHandled))
+			gen8_clear_gt_identity(info);
 		interrupt &= ~INTEL_GPU_GT_MASTER_BITS;
+	}
 // SPDX-SnippetEnd
 
 	int32 handled = gen8_handle_interrupts(info, interrupt);
@@ -742,6 +782,9 @@ remove_interrupt_handler(intel_info& info)
 	if (!info.irq_installed)
 		return;
 
+	// before the master goes off, or a handler that still runs puts it back on
+	info.irq_installed = false;
+
 	// disable interrupt generation
 	if (info.device_type.Generation() >= 8) {
 		if (info.device_type.Generation() >= 11)
@@ -752,7 +795,6 @@ remove_interrupt_handler(intel_info& info)
 		write32(info, find_reg(info, INTEL_INTERRUPT_MASK), ~0);
 	}
 	remove_io_interrupt_handler(info.irq, interrupt_handler_of(info), &info);
-	info.irq_installed = false;
 	release_msi(info);
 }
 
@@ -1764,6 +1806,53 @@ intel_share_start(intel_info& info)
 }
 
 
+//! The master interrupt, for the hook that had the last word on it.
+static void
+master_on(intel_info& info)
+{
+	if (info.device_type.Generation() >= 11)
+		gen11_enable_global_interrupts(info, true);
+	else
+		gen8_enable_global_interrupts(info, true);
+}
+
+
+//! True: a call of the hook waited for its end, and the master is still off.
+static bool
+end_gt_interrupt(intel_info& info)
+{
+	InterruptsSpinLocker _(info.master_lock);
+	const bool held = info.gt_held;
+	info.gt_held = false;
+	return held;
+}
+
+
+status_t
+intel_gt_interrupt_done(intel_info& info)
+{
+	if (!end_gt_interrupt(info))
+		return B_NOT_ALLOWED;
+	master_on(info);
+	return B_OK;
+}
+
+
+/*!	No call of the hook runs when this returns. True as for
+	end_gt_interrupt(). call_gt_hook() has the other half of this.
+*/
+static bool
+take_hook_away(intel_info& info)
+{
+	atomic_get_and_set(&info.gt_hook_on, 0);
+	while (atomic_get(&info.gt_hook_running) != 0)
+		snooze(20);
+	info.gt_hook = NULL;
+	info.gt_cookie = NULL;
+	return end_gt_interrupt(info);
+}
+
+
 status_t
 intel_set_gt_hook(intel_info& info, intel_gt_interrupt_hook hook, void* cookie)
 {
@@ -1776,12 +1865,8 @@ intel_set_gt_hook(intel_info& info, intel_gt_interrupt_hook hook, void* cookie)
 		return B_OK;
 	}
 
-	// call_gt_hook() has the other half of this
-	atomic_get_and_set(&info.gt_hook_on, 0);
-	while (atomic_get(&info.gt_hook_running) != 0)
-		snooze(20);
-	info.gt_hook = NULL;
-	info.gt_cookie = NULL;
+	if (take_hook_away(info))
+		master_on(info);
 	return B_OK;
 }
 
@@ -1789,7 +1874,7 @@ intel_set_gt_hook(intel_info& info, intel_gt_interrupt_hook hook, void* cookie)
 void
 intel_share_stop(intel_info& info)
 {
-	intel_set_gt_hook(info, NULL, NULL);
+	const bool held = take_hook_away(info);
 
 	// The other driver has done this already when it stopped in good order.
 	// If not, a GT interrupt nobody clears would come again without end.
@@ -1810,6 +1895,8 @@ intel_share_stop(intel_info& info)
 	}
 
 	info.gt_taken = false;
+	if (held)
+		master_on(info);
 	put_card(info);
 }
 // SPDX-SnippetEnd

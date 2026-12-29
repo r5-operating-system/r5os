@@ -103,6 +103,11 @@ struct intel_info {
 	int32			gt_hook_on;
 	int32			gt_hook_running;
 
+	spinlock		master_lock;
+		// the master interrupt register, with irq_installed and gt_held
+	bool			gt_held;
+		// a call of the hook waits for interrupt_done(): the master stays off
+
 	mutex			memory_lock;
 	intel_aperture_memory*	memory;
 		// what the screen side has allocated: freed when it closes, also
@@ -160,6 +165,8 @@ extern status_t intel_share_start(intel_info& info);
 extern void intel_share_stop(intel_info& info);
 extern status_t intel_set_gt_hook(intel_info& info,
 	intel_gt_interrupt_hook hook, void* cookie);
+// Except this one, which takes master_lock only.
+extern status_t intel_gt_interrupt_done(intel_info& info);
 
 // driver.cpp: finds the cards for whoever comes first, init_driver() or the
 // module of intel_share.cpp, and forgets them after the last put

@@ -30,10 +30,12 @@
 
 
 /*!	Called in the interrupt handler, with the master interrupt off and no lock
-	held, possibly on two CPUs at once. \a master has only the bits of the GT:
-	0 to 6 of 0x44200 before Gen 11, 0 and 1 of 0x190010 from Gen 11 on. The
-	hook clears the GT's own interrupt registers and returns
-	B_HANDLED_INTERRUPT or B_INVOKE_SCHEDULER.
+	held. \a master has only the bits of the GT: 0 to 6 of 0x44200 before
+	Gen 11, 0 and 1 of 0x190010 from Gen 11 on. Returns B_HANDLED_INTERRUPT or
+	B_INVOKE_SCHEDULER.
+	The master stays off, for the screen too, until interrupt_done(); the hook
+	is not called again before that. The other driver clears the GT's own
+	interrupt registers in between, in a thread if it likes.
 */
 typedef int32 (*intel_gt_interrupt_hook)(void* cookie, uint32 master);
 
@@ -52,7 +54,8 @@ struct intel_share_info {
 	addr_t		registers;
 	phys_addr_t	registers_physical;
 	uint64		registers_size;
-		// the whole BAR: the registers, then the page table entries
+		// the whole BAR 0, mapped uncached: the registers, then the page
+		// table entries
 
 	// Address ranges in the global page table, in bytes. The other driver
 	// leaves [base, base + size) alone; the rest up to ggtt_size is its own.
@@ -73,10 +76,18 @@ struct intel_share_module_info {
 	status_t	(*acquire)(uint32 index, intel_share_info* _info);
 
 	/*!	A NULL hook takes the old one away and returns when no call to it still
-		runs. B_NOT_ALLOWED without acquire(), B_BUSY when a hook is set.
+		runs. It ends an interrupt that still waits for interrupt_done().
+		B_NOT_ALLOWED without acquire(), B_BUSY when a hook is set.
 	*/
 	status_t	(*set_interrupt_hook)(uint32 index,
 					intel_gt_interrupt_hook hook, void* cookie);
+
+	/*!	Once after each call of the hook, from any thread or from the hook: the
+		GT's interrupt registers are clear, and the master may go on again.
+		Takes no lock that the calls above hold. B_NOT_ALLOWED, and nothing
+		done, when no call of the hook waits for it.
+	*/
+	status_t	(*interrupt_done)(uint32 index);
 
 	/*!	Takes the hook away as above, masks the GT interrupts, and gives the
 		card back. The screen stays when it is open.

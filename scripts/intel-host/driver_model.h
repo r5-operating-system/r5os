@@ -167,10 +167,17 @@ model_is_identity(uint32 reg)
 }
 
 
+/* how often the master went on with a GT bank still reporting */
+static int sGtAtMasterOn = 0;
+
+
 static void
 model_write(uint32 reg, uint32 value)
 {
 	MODEL_LOCK;
+	if (value >> 31 != 0 && ((reg == 0x44200 && (model_master8() & 0x7f) != 0)
+			|| (reg == 0x190010 && (model_master11() & 3) != 0)))
+		sGtAtMasterOn++;
 	if (gModel.registerAreas == 0)
 		gModel.wrong++;
 	MODEL_TRACE("W %06x %08x\n", reg, value);
@@ -567,6 +574,10 @@ install_io_interrupt_handler(int32, interrupt_handler handler, void* data, uint3
 status_t
 remove_io_interrupt_handler(int32, interrupt_handler handler, void* data)
 {
+	/* One that was still running on another CPU ends now. The model does not
+	 * have the interrupt registers from before Gen 8. */
+	if (gModel.deviceID != 0x0166)
+		handler(data);
 	std::unique_lock<std::shared_mutex> alone(gModel.handlerLock);
 	MODEL_TRACE("handler off\n");
 	if (handler != gModel.handler || data != gModel.handlerData)

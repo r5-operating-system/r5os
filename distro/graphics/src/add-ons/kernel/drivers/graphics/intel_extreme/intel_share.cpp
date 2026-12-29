@@ -189,6 +189,16 @@ share_set_interrupt_hook(uint32 index, intel_gt_interrupt_hook hook,
 
 
 static status_t
+share_interrupt_done(uint32 index)
+{
+	// without gLock, which a caller of set_interrupt_hook() holds while it
+	// waits
+	intel_info* card = find_card(index);
+	return card == NULL ? B_BAD_INDEX : intel_gt_interrupt_done(*card);
+}
+
+
+static status_t
 share_release(uint32 index)
 {
 	intel_info* card = find_card(index);
@@ -226,6 +236,7 @@ static intel_share_module_info sShareModule = {
 	},
 	share_acquire,
 	share_set_interrupt_hook,
+	share_interrupt_done,
 	share_release
 };
 
