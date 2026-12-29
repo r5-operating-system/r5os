@@ -27,10 +27,22 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Found in the test of `i915`:** the clock of "the card is lost" ran before the card had started. A slow start left no time for a job to hang, and the test failed without a fault in the driver.
 - **Found in the test of the layer:** its memory had grown to 192 MB, but its table of cache settings still counted for 64 MB. So two pages could share a place in it, and a good page looked wrong.
 - **In the scripts:** the check with Haiku's compiler builds `i915` with and without screens one after the other; the second used to fail on the files of the first. `test-linux-layer.sh` says when it ran out of time, and `LIMIT` gives it more.
-- **For the test stick:** `INTEL_GPU=FILE scripts/plant-m10-stick.sh screen`, with an image from this tree.
+- **For the test stick:** `INTEL_GPU_SCREEN=FILE` with `plant-m10-stick.sh hang`, and the command `intel-next screen` after the starts of `gpu-check`. It is for one start (`gpu_maker_screen_once true`): a panel can stay dark while the card counts pictures, and a start that counts pictures used to be a good one. `check-pre-stick.py` knows the settings.
+- **The log of a black start** goes to the disk as for AMD, and the driver's first line is there before it touches the card.
+- **Two add-ons for one card:** the one whose turn it is not no longer writes in the log and for Settings that the driver failed.
 - **Limits:** no second screen, no cable that comes or goes, no pointer in hardware, no change of brightness, no sleep.
 - **Tested on a PC,** with a made-up card and panel (1920 x 1200): the picture at its corners and in the middle, the light, the screen off at a stop and at a power off, engines that do not start, and `i915`'s drawing tests with the picture on. Memory and threads were watched, for `i915` with and without screens. `intel_gpu_screen`, `intel_gpu` and `amd_gpu` link against Haiku's kernel, without a GPL file. The tests of the layer, the shell and `intel_extreme` pass.
 - **Not tested:** no image was built, and nothing ran in R5 or on a real card. A real cable, a real panel and the way back after a black start are not proven.
+
+## 2026-12-29 - Test stick: AMD's own driver, and back
+
+**What changed.** `scripts/plant-m10-stick.sh amd` puts AMD's own driver (`amd_gpu`) on a test stick, turns it on and hides `radeon_hd`, because the two cannot be on one card. The command `amd-next` says which driver runs, keeps the log, and changes between the two for the next start. The steps and the lines of the log are in `docs/design/gpu-linux-core/AMD-START.md`, "The stick". The desktop is drawn by the processor on that stick, so that only the screen is new.
+
+With `gpu_debug true` the driver now also writes the log to the disk once a second until there is a picture, a minute at most. Otherwise the log of a start with a black screen is lost when somebody turns the power off. Nothing changes in the normal image.
+
+**Tested.** On a PC: the script on a small empty disk image, in the mode `amd`, and before the merge with the screen part also `maker`, and `amd-next` with a stand-in for `r5-machine-file`, also when the administrator says no.
+
+**Limits.** No stick was made, and `amd_gpu` has not started on a computer yet. The writing of the log has only been compiled. It keeps what R5 wrote up to a second before a freeze, not more.
 
 ## 2026-12-29 - Test stick: the log reader takes screenshots and the start marks of AMD's driver
 

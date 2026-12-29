@@ -65,7 +65,7 @@ intel_take(gpu_driver_card* _card)
 	// Then intel_gpu_screen has the card, and there is nothing to share.
 	if (intel_driver_is_loaded(INTEL_SCREEN_DRIVER)
 		|| intel_maker_screen_is_wanted())
-		return B_NOT_ALLOWED;
+		return GPU_DRIVER_NOT_ITS_TURN;
 
 	status_t status = get_module(INTEL_EXTREME_SHARE_MODULE_NAME,
 		(module_info**)&sShare);
@@ -117,12 +117,13 @@ const gpu_driver_maker kMaker = {
 	"gpu/intel_extreme/0",
 	"sensors/gpu/intel_extreme/0",
 	"i915",
+	0x8086,
 	&kI915Core,
 	intel_take,
 	intel_give_back,
 	intel_start,
 	r5_i915_stop,
-	NULL,
+	r5_i915_rest,
 	NULL,
 	NULL,
 	NULL,

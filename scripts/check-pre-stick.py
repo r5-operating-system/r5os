@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import ast
 import hashlib
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -1167,6 +1168,72 @@ def check_i8_boots(commit: str) -> None:
     print("i8 starts r and 1 to 6 ok")
 
 
+# "INTEL_GPU_SCREEN=FILE plant-m10-stick.sh hang": Intel's own driver, and after
+# "intel-next screen" one start with Intel's own screen code.
+HANG_ALWAYS = ["gpu_maker_core true", "gpu_debug true", "intel_ring false",
+    "intel_fence false", "intel_kernel false"]
+HANG_START = HANG_ALWAYS + ["gpu_present true", "gpu_opengl true",
+    "gpu_compositor true", "gpu_maker_screen false"]
+SCREEN_START = HANG_ALWAYS + ["gpu_present false", "gpu_opengl false",
+    "gpu_compositor false", "gpu_maker_screen true", "gpu_maker_screen_once true"]
+
+
+def check_intel_next(commit: str) -> None:
+    """What the hang stick plants for the Intel laptop, what intel-next makes of
+    it, and what intel-next says in each kind of start."""
+    stage = ROOT / "generated" / "_pre-stick-intel-next"
+    stage.mkdir(parents=True, exist_ok=True)
+    (stage / "intel-next").write_bytes(blob(commit,
+        "distro/graphics/boot/intel-next").replace(b"\r\n", b"\n"))
+    plant = blob(commit, "scripts/plant-m10-stick.sh").decode().replace("\r\n", "\n")
+    block = plant.split("\nmaker|video|hang)", 1)[1].split(";;", 1)[0]
+    planted = block.split("printf '%s\\n' ", 1)[1].split(" > ", 1)[0]
+    lines = planted.replace("\\\n", " ").replace("\\ ", "~").split()
+    got = [line.replace("~", " ") for line in lines]
+    got += re.findall(r"echo '(gpu_maker_screen \w+)'", block)
+    if got != HANG_START:
+        die(f"plant-m10-stick.sh hang plants {got}, want {HANG_START}")
+    run = stage / "run.sh"
+    run.write_text("\n".join([
+        "#!/bin/sh", "set -u", "T=$(mktemp -d)", "trap 'rm -rf $T' EXIT",
+        'N="$(dirname "$0")/intel-next"',
+        "export HOME=$T/home R5_SYSTEM_SETTINGS=$T/s R5_SYSLOG=$T/syslog",
+        "export R5_GRAPHICS=$T/nodes", "d=$T/s/kernel/drivers",
+        "mkdir -p $HOME $T/nodes $d", ": > $T/syslog",
+        "say() { rm -f $T/nodes/*; [ -z \"$1\" ] || : > $T/nodes/$1; "
+        "echo \"== $2\"; sh $N; }",
+        "printf '%s\\n' " + " ".join(f"'{line}'" for line in HANG_START)
+        + " > $d/intel_extreme",
+        "say intel_extreme_000200 before",
+        ": > $d/intel_extreme_screen_start",
+        'echo "== screen"', "sh $N screen", 'echo "== settings"',
+        "cat $d/intel_extreme", 'echo "== mark"', "ls $d",
+        ": > $d/intel_extreme_screen_start",
+        "say intel_gpu_000200 runs", "say framebuffer failed",
+        "say intel_extreme_000200 after", 'echo "== twice"',
+        "sh $N screen > $T/o; cat $d/intel_extreme", 'echo "== end"']) + "\n",
+        encoding="utf-8", newline="\n")
+    path = wsl(f"wslpath -u '{run}'").strip()
+    out = wsl(f"sh '{path}'")
+
+    def part(name: str) -> list[str]:
+        text = out.split(f"== {name}\n", 1)[1].split("\n== ", 1)[0]
+        return text.strip().splitlines()
+
+    for name in ("settings", "twice"):
+        if part(name) != SCREEN_START:
+            die(f"intel-next screen ({name}) writes {part(name)}, want {SCREEN_START}")
+    if part("mark") != ["intel_extreme"]:
+        die(f"intel-next screen leaves {part('mark')}")
+    for name, want in (("before", "intel_extreme has the screen."),
+            ("runs", "Intel's own screen code runs."),
+            ("failed", "Intel's own screen code does not run."),
+            ("after", "intel_extreme has the screen again.")):
+        if not part(name)[0].startswith(want):
+            die(f"intel-next, {name}: {part(name)}")
+    print("intel-next ok: the planted settings, one start with the screen, and back")
+
+
 def check_p7(commit: str, stage: Path) -> None:
     """#5567 P6 stick: "plant-m10-stick.sh p7" plants the HP's p7h only
     (h1 with every P6 switch on and gpu_debug; P6 on Intel is off, #5649).
@@ -1722,6 +1789,7 @@ def main() -> int:
     check_perf1_boots(commit)
     check_p6_boots(commit)
     check_i8_boots(commit)
+    check_intel_next(commit)
     if sys.argv[1] == "--paper":
         # M11: the lines and the settings per boot, before an image exists.
         print(f"pre-stick paper ok {commit}")

@@ -199,6 +199,9 @@ Card::_WaitForPlace(File* file, uint32 ring, Job** _job)
 			return ECANCELED;
 		if (status == B_INTERRUPTED)
 			return status;
+		// A job ended, so the card goes on with those of others.
+		if (status == B_OK)
+			deadline = system_time() + kFreeWait;
 		if (!_RingUsable(ring))
 			return B_BAD_VALUE;
 	}

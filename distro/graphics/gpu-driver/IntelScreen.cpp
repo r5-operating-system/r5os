@@ -30,7 +30,7 @@ static status_t
 intel_take(gpu_driver_card* _card)
 {
 	if (!intel_maker_screen_is_wanted())
-		return B_NOT_ALLOWED;
+		return GPU_DRIVER_NOT_ITS_TURN;
 	// somebody turned the setting on while the computer runs
 	if (intel_driver_is_loaded("intel_extreme")) {
 		dprintf("%s: Intel's own driver gets the screens at the next start of "
@@ -100,6 +100,7 @@ const gpu_driver_maker kMaker = {
 	"gpu/intel_extreme/0",
 	"sensors/gpu/intel_extreme/0",
 	"i915",
+	0x8086,
 	&kI915Core,
 	intel_take,
 	intel_give_back,

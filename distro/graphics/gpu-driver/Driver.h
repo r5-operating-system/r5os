@@ -46,6 +46,11 @@ struct gpu_driver_screen {
 	this driver. Start() and Stop() are about the core, and run in a thread of
 	their own.
 */
+/*	What take() says when another add-on for the same card is the one that the
+	settings chose. That is no failure, so nobody hears of it. */
+#define GPU_DRIVER_NOT_ITS_TURN		B_NAME_IN_USE
+
+
 struct gpu_driver_maker {
 	// The driver of the screen: its settings, and its name in the paths and in
 	// the log. A person sees one driver for the card.
@@ -54,6 +59,7 @@ struct gpu_driver_maker {
 	const char*			sensor_node;
 	// the folder with the maker's firmware, in data/firmware
 	const char*			firmware;
+	uint16				vendor;
 	const r5_core_ops*	ops;
 
 	status_t			(*take)(gpu_driver_card* _card);
@@ -90,6 +96,9 @@ status_t gpu_driver_run(status_t (*function)(void* data), void* data,
 	of the computer leaves the card alone.
 */
 void gpu_driver_start_is_good();
+
+// Tested.cpp
+bool gpu_driver_has_default_card();
 
 
 #endif	// GPU_DRIVER_H

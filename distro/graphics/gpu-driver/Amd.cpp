@@ -107,6 +107,7 @@ const gpu_driver_maker kMaker = {
 	"gpu/radeon_hd/0",
 	"sensors/gpu/radeon_hd/0",
 	"amdgpu",
+	0x1002,
 	&kAmdgpuCore,
 	amd_take,
 	amd_give_back,
