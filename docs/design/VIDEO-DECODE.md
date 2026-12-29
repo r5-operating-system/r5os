@@ -176,7 +176,13 @@ What it asks of us:
 - H.265 was developed on Comet Lake: "Tested only on gen9 (CometLake)" ([Mesa #8700](https://gitlab.freedesktop.org/mesa/mesa/-/issues/8700)).
 - **In our own recording of Linux on the Intel test computer all ten films gave the same pictures as the processor**, with this flag and the HuC loaded.
 
-So the flag means "nobody at Mesa has said that it is finished". R5 needs a small patch: on when the kernel names a video engine, for every chip. Whether the pictures are right on a chip that nobody tested is found by the check in section 9. It can stay out of the first stick, because `r5-video-test` sets the variable for itself (and `RADV_EXPERIMENTAL=video_decode` for AMD). The plugin does not yet.
+So the flag means "nobody at Mesa has said that it is finished". R5's patch `haiku-anv-video-engine.patch` asks the kernel instead: when the kernel names a video engine, ANV offers video, for every chip. R5's kernel names one only with `gpu_maker_video true`, so without that setting nothing changes. Whether the pictures are right on a chip that nobody tested is found by the check in section 9. The flag still works for a test.
+
+The patch does two more things. VP9 needs the HuC firmware, as H.265 does, because ANV's decoder of VP9 uses `HUC_*` commands and nobody has seen it work without that firmware. And the queue names the same formats as the extensions do; it named H.265 and VP9 always.
+
+The patch is in the recipe from Mesa -15 on. That package is not built yet, and the image has -14, so `r5-video-test` still sets the flag for itself.
+
+RADV already works this way: it asks the kernel for the engine and its firmware (`radv_probe_video_decode()`), and only UVD and VCN 1 need `RADV_EXPERIMENTAL=video_decode`. Lavapipe has no video.
 
 ### Which chips the glue takes
 
