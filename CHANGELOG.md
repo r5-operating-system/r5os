@@ -41,6 +41,20 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Limits.** The stick had the driver as an extra file and turned it on in the settings. An image with the driver in its package, and the default without settings, have not started anywhere yet. Two films at once and an hour of playing were not tried. Programs that hang at the same time share the card, so together they can hold up the others for 10 seconds each. The first build on a computer fetches 160 MB. The computer does not sleep with this driver, and says why.
 
+## 2026-12-29 - Video: MediaPlayer uses the graphics card where a driver offers video
+
+**What changed.** MediaPlayer lets the graphics card decode H.264, H.265, VP9 and AV1 without a line in `Media/video_decoding`. The owner said yes to this on 29 December, together with Intel's own driver on Comet Lake (`8086:9b41`).
+
+- There is no list of cards in the player. It asks the kernel whether a card has a video engine that takes work now. Only a maker's driver with video on says yes.
+- Without such an engine no Vulkan driver is loaded and the log gets no line, so opening a film is as before. That goes for other cards, Lavapipe, Safe mode and `gpu false`.
+- R5's own check of the card with a short film, and the way back to the processor, are as they were.
+- Other programs, such as the one that makes thumbnails, use the processor unless the file says `hardware true`. `hardware false` turns the card off for every program.
+- Showing the picture without a copy (`show`) stays off.
+
+**Tested.** On a PC: who gets the card by default, with and without a line in the file, and nine answers of a kernel, from no driver at all to a driver with a video engine. Only a usable video engine makes the player load Vulkan. With a driver that turns out not to have H.264, no picture is lost. Asking took 30 microseconds. All tests of the add-on pass with FFmpeg 8.1.4 and 6.1.5, and it compiles with R5's compiler for both.
+
+**Limits.** Not run in R5 yet. On the Intel card one film played for a minute with `hardware true`. Two films at once, a hang during a film, an hour of playing, jumping, a change of size and the power it takes were not tried there.
+
 ## 2026-12-29 - Test stick: play-test takes less than three minutes
 
 **What was wrong.** On its first run on an Intel card `play-test` said that MediaPlayer was gone while the film was playing. It looked for MediaPlayer in what `ps` prints. By the source of `ps` and of the kernel that line has to be there: the path and the arguments, cut at 63 characters. Why it was not found is not known. So the check that MediaPlayer closes always passed too. The run also took ten minutes of the same film, and a player that a person closed counted as a failure. Stopping the test left its settings for films behind.

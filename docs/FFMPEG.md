@@ -65,7 +65,7 @@ New are, among others, the decoders for VVC, APV, ProRes RAW and RV60.
 
 ## Video on the graphics card
 
-`AVCodecDecoder` can let FFmpeg decode H.264, H.265, VP9 and AV1 through Vulkan. It does that when the driver of the graphics card names an engine for video, which is so on the cards that are on in `r5_gpu_maker.h`. A file `Media/video_decoding` in the person's settings folder decides otherwise, `true` or `false`:
+`AVCodecDecoder` can let FFmpeg decode H.264, H.265, VP9 and AV1 through Vulkan. MediaPlayer does this by itself when the kernel says that a card has a video engine that takes work. Other programs use the processor. A file `Media/video_decoding` in the person's settings folder changes it for all programs, `true` for the graphics card and `false` for the processor:
 
 ```
 hardware false

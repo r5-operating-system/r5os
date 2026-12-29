@@ -1,21 +1,21 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Video decoding on the graphics card
 
-A design. First written on 27 Dec 2026, and rewritten on 29 Dec 2026, when the owner chose to go on with the maker's own drivers for Intel and AMD (`docs/design/GPU-LINUX-CORE.md`). The player's side is built. Since 29 Dec 2026 it is on by default for one card, Comet Lake; on every other card it is off. On 29 Dec 2026 an Intel card decoded all ten test films correctly in R5 (section 9, "V1 on a real card"); that is off by default too. Issues: AMD [#6265](https://github.com/r5-operating-system/r5os/issues/6265), Intel [#5282](https://github.com/r5-operating-system/r5os/issues/5282).
+A design. First written on 27 Dec 2026, and rewritten on 29 Dec 2026, when the owner chose to go on with the maker's own drivers for Intel and AMD (`docs/design/GPU-LINUX-CORE.md`). The player's side is built; MediaPlayer uses it on a card that offers video, and the drivers that offer it are the Driver Kit's to turn on. On 29 Dec 2026 an Intel card decoded all ten test films correctly in R5 (section 9, "V1 on a real card"); that is off by default too. Issues: AMD [#6265](https://github.com/r5-operating-system/r5os/issues/6265), Intel [#5282](https://github.com/r5-operating-system/r5os/issues/5282).
 
 ## In plain words
 
-Without this work the processor decodes every video in R5. Graphics cards have a separate part for that work, which R5 leaves off.
+Today the processor decodes every video in R5. Graphics cards have a separate part for that work, which R5 leaves off.
 
 **What gets easier.** We were going to write the code that starts that part ourselves, for one AMD chip and one Intel chip. That was the hardest and most risky half of this plan. The driver of the card's maker already contains it, for nearly every card they made, and it is already in what we build. What is left for us is small: pass the video work on to it, and tell programs that it is there.
 
 **What stays.** Everything that was made for the player stays as it is: our FFmpeg, the video code in the Media Kit, and the way MediaPlayer shows a picture without copying it. None of it knows which driver is below. When a card cannot play a video, or something goes wrong halfway, the processor does it, as now.
 
-**Intel comes first now, and its first test passed.** On 29 December 2026 the Intel test computer decoded all ten test videos in R5, and every picture was the same as the processor's. That was a test program. A test stick of the same day played H.264 in MediaPlayer this way; section 9 says what is left. AMD's driver has not started in R5 yet. Video for AMD comes with that first start or right after it.
+**Intel comes first now, and its first test passed.** On 29 December 2026 the Intel test computer decoded all ten test videos in R5, and every picture was the same as the processor's. That was a test program. In the evening MediaPlayer played a film this way for a minute; section 9 says what is left. AMD's driver has not started in R5 yet. Video for AMD comes with that first start or right after it.
 
 **Which cards.** Newer cards get the most: AMD from 2019 (Radeon RX 5000 and Ryzen chips of that time) and Intel from 2015 (Skylake). AMD's older cards, from about 2012, can probably play H.264 and some of them H.265, but Mesa calls that experimental, so we have to compare the pictures first. For Intel chips from before Skylake, and AMD cards from before 2012, there is no Vulkan video at all. There the processor goes on doing the work. A second way exists for some of them. It costs a lot, and this plan does not advise it now.
 
-**What people will notice, and when.** On a computer with Comet Lake graphics from the next release on, and elsewhere nothing yet. When it is on: less work for the processor during a video, so probably less noise and a longer battery life, and 4K that plays smoothly where it does not now. None of that has been measured in R5.
+**What people will notice, and when.** Nothing yet. The maker's drivers are off by default and in no released image, and video is off inside them. When both are on: less work for the processor during a video, so probably less noise and a longer battery life, and 4K that plays smoothly where it does not now. None of that has been measured in R5.
 
 **What it asks of the owner.** Three sticks at most, and two of them can be the ones that the Driver Kit needs anyway. The old plan had six. The order and the firmware were decided on 29 Dec 2026 (decisions 5 to 7). A new Mesa package still needs a yes, and so does publishing a new version of the firmware.
 
@@ -47,7 +47,7 @@ Without this work the processor decodes every video in R5. Graphics cards have a
 | R5 DRM library, Intel | Passes the video engine on when the kernel names one, and the state of the HuC | `r5_translate_i915.c`: `r5_i915_query_engines()`, `r5_i915_exec_ring()`, `I915_PARAM_HUC_STATUS` |
 | R5 DRM library, AMD | Answers `HW_IP_COUNT`, `HW_IP_INFO`, `MAX_IBS` and `VIDEO_CAPS`, only for the engine name `VCN_DEC` | `r5_translate.c`: `r5_ring_of()`, `r5_video_caps()`, `r5_amdgpu_info()` |
 | Shell | Knows more than one ring: the table, the queue per ring, the activity | `r5_core.h`: `r5_core_facts.engines`, `r5_core_job.ring`, `ring_usable()`; `Card.cpp`, the constructor |
-| Glue, Intel | On a card that has video on (`r5_gpu_maker.h`), or with `gpu_maker_video true`, it names the video engine too, and sends each job to its own engine. Without it only the render engine | `r5_i915.c`, `r5_i915_jobs.c`; section 4 |
+| Glue, Intel | With `gpu_maker_video true` it names the video engine too, and sends each job to its own engine. Without it only the render engine | `r5_i915.c`, `r5_i915_jobs.c`; section 4 |
 | Glue, AMD | **Does not exist yet** | `distro/graphics/linux-layer/amdgpu` holds only the "no screen" files |
 | Core, Intel | Starts every engine that the chip has, and runs a job on each before it is ready | `gt/intel_gt.c`, `__engines_record_defaults()`: `for_each_engine` |
 | Core, AMD | The files for UVD 5 to 7 and VCN 1 to 5 are in the build. Those for UVD 3 and 4 (GCN 1 and 2) are not, because Linux leaves those cards out unless asked | `gpu-linux-core/amdgpu-7.3.11.tsv`; `amdgpu_device.c` 2016, 2028 |
@@ -438,13 +438,15 @@ What this does not show:
 
 ### What is left before MediaPlayer uses it by itself
 
+The owner said yes on 29 Dec 2026 to drawing and video by Intel's own driver, on by default on Comet Lake (`8086:9b41`). The table says what was seen on that card by then, and what is still open.
+
 | # | What | Who | State |
 |---|---|---|---|
 | 1 | **Mesa has to offer video without a switch.** ANV hides it behind `ANV_DEBUG=video-decode`. The test program sets that for itself; MediaPlayer does not. A patch in ANV: on when the kernel names a video engine. It needs a new Mesa package, and publishing that needs the owner's yes | Video | Written ([#6462](https://github.com/r5-operating-system/r5os/pull/6462)), in the packages from Mesa 26.3.2-15 on |
-| 2 | **The card's own check** ("One code for all chips" below), so that a chip that nobody tested cannot show wrong pictures without R5 noticing | Video | Written ([#6463](https://github.com/r5-operating-system/r5os/pull/6463)); not on a real card |
-| 3 | **Playing in MediaPlayer on this card,** first with the copy and then without: jumping, a change of size, two players at once, an hour of playing, damaged files, and the power it takes against the processor | Video, stick 2 | One film with the copy played for a minute from the Intel card on 29 Dec 2026: 1777 pictures, and the processor did not have to help. The rest is open; `play-test` does most of it on the stick |
-| 4 | **A hang while a film plays.** The desktop has to go on and the processor has to finish the film. That a hang is repaired at all is still open for drawing too (`GPU-LINUX-CORE.md`, step L4) | Driver Kit, then stick 2 | Open |
-| 5 | **Turning it on.** Done for Comet Lake (29 Dec 2026), see below. Showing the picture without the copy, `show`, stays off; the film also plays without it | The owner | For each next card, after 1 to 4 |
+| 2 | **The card's own check** ("One code for all chips" below), so that a chip that nobody tested cannot show wrong pictures without R5 noticing | Video | In R5 ([#6463](https://github.com/r5-operating-system/r5os/pull/6463)). On the Intel card H.264 with 8 bits passed, in 24 ms; the other formats were not asked for yet |
+| 3 | **Playing in MediaPlayer on this card,** first with the copy and then without: jumping, a change of size, two players at once, an hour of playing, damaged files, and the power it takes against the processor | Video, stick 2 | On 29 Dec 2026 one H.264 film of 1920x1080 played for a minute from the Intel card: 1777 pictures, and the processor did not have to help. Without the copy it gave 387 pictures in 13 seconds; then a person closed it. Still open: two films at once, an hour, jumping, a change of size, damaged files and the power |
+| 4 | **A hang while a film plays.** The desktop has to go on and the processor has to finish the film | Driver Kit, then stick 2 | Half. On 29 Dec 2026 `gpu-check` hung the Intel card five times, twice of those in the video engine. Each time only the program that hung was ended, and others went on, also on the video engine. No film was playing |
+| 5 | **Turning it on.** `gpu_maker_core` and `gpu_maker_video` in the settings of the screen's driver, and `hardware` in `Media/video_decoding` | The owner said yes for this card | `hardware` is on for MediaPlayer. The other two come with the Driver Kit's list of cards ([#6474](https://github.com/r5-operating-system/r5os/pull/6474)). Showing the picture without the copy (`show`) stays off until it has played for longer |
 
 Points 1 and 2 are code and need no stick. Points 3 and 4 fit on one stick.
 
@@ -452,7 +454,9 @@ Points 1 and 2 are code and need no stick. Points 3 and 4 fit on one stick.
 
 Not in it: jumping through a film, a change of size and damaged files. The first two are done by hand while a film plays. Damaged files are tested on the host only.
 
-**Point 5 is done for Comet Lake (8086:9b41):** the owner said yes on 29 Dec 2026. `r5_gpu_maker.h` turns on the maker's driver and its engine for video per card. `hardware` has no fixed default any more: without that line the card decodes when its driver names an engine for video (`card_has_video()` in `HardwareVideo.cpp`), and on every other computer Vulkan is not even started for a film. A person who has `hardware false` in the file keeps the processor. `show`, the picture without the copy, stays off.
+**The switch for point 5.** Without a line `hardware` in the file, MediaPlayer uses the graphics card and every other program uses the processor (`HardwareVideo::GetSettings()`). For a thumbnail Vulkan would have to start each time to give one picture, and no other program was tried on a card. `hardware true` turns it on for all programs, `hardware false` turns it off for all.
+
+There is no list of cards here. `HardwareVideo::HasEngine()` asks the kernel whether a card has a video engine that takes work now. A driver says so only where video is on, so on another card, with Lavapipe, in Safe mode and with `gpu false` the answer is no. Then no Vulkan driver is loaded, nothing is written in the log, and the processor decodes as before. When the answer is yes, the card's own check comes next, and the processor still takes over when the card fails.
 
 **One limit that stays.** ANV says that it does H.264 up to level 5.1 (`anv_video.c` 376), and FFmpeg refuses a film above that. 4K at 60 pictures per second is level 5.2 in H.264, so the processor plays those films. H.265 is not limited in this way. ANV gives VP9 a level too, 3.0, which is too low for 4K. It does no harm here, because FFmpeg 8.1.4 does not read a level from a VP9 film.
 
@@ -463,7 +467,7 @@ QEMU has no video engine, and Lavapipe has no video decoder. FFmpeg can decode F
 Decision 7. The test computers prove the code; they do not limit it.
 
 - **Nothing in our code names one chip.** The glue takes the engines, the versions and the formats from the maker's driver, which knows them for each chip. Two places in Intel's glue do name one now: `block->platform` knows only Comet Lake and `block->mocs_version` only version 9 (`fill_block()`). Drawing needs those for the other chips as well, so they are on the list of the Driver Kit below.
-- **The setting is the same on every card.** `gpu_maker_video true` does not ask which chip it is; only its default is per card. A chip for which the driver names no engine gets no video, and the processor plays the film.
+- **The setting is the same on every card.** `gpu_maker_video` does not ask which chip it is. A chip for which the driver names no engine gets no video, and the processor plays the film.
 - **R5 checks the card itself.** Nobody can bring a computer with every chip. So the first time a card is used for a format, the plugin lets it decode a very short film that is in R5, and compares each picture with the known checksums. When they are the same, the card is used for that format from then on. When not, the processor does it, and the log says so. The result is kept with the chip and the versions of the driver, Mesa and the firmware, and the check is done again when one of those changes. The code is `VideoCheck.cpp` in the FFmpeg add-on (`docs/FFMPEG.md`, "Video on the graphics card"); it did not meet a real card yet. It finds wrong pictures, not every fault: a film with other features can still go wrong.
 - **We say what was tested.** A card that no one has tried is "not tested" in our texts, also when the code is there for it.
 - **What this cannot do:** chips without a Vulkan video driver (section 2) and cards that the makers' drivers do not drive in R5 yet (steps L6 and L7).
