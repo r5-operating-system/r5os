@@ -22,6 +22,8 @@
 #define MAX_WAITS	64
 #define TEAMS		256
 
+uint64_t gShellCardVram = 64ull << 20;
+
 struct r5_core_card {
 	struct workqueue_struct* ring[RINGS];
 	atomic_t jobs[RINGS];
@@ -171,6 +173,26 @@ card_bo_create(struct r5_core_file* file, uint32_t domain, uint32_t* flags,
 	atomic_inc(&bo->card->buffers);
 	*_bo = bo;
 	return R5_CORE_OK;
+}
+
+
+/* a screen that shows 128 x 32, in a buffer of its own */
+static int
+card_scanout(struct r5_core_file* file, int own, struct r5_core_picture* picture,
+	struct r5_core_bo** _bo)
+{
+	u32 flags = 0;
+
+	if (own != 0) {
+		picture->width = 128;
+		picture->height = 32;
+		picture->bytes_per_row = 512;
+		picture->bytes = 4 * PAGE_SIZE;
+	}
+	if (picture->width == 100)
+		return R5_CORE_NO_MEMORY;
+	picture->number = 7 + own;
+	return card_bo_create(file, R5_GPU_DOMAIN_VRAM, &flags, picture->bytes, _bo);
 }
 
 
@@ -400,6 +422,7 @@ card_facts(struct r5_core_card* card, struct r5_core_facts* facts)
 	int i;
 
 	facts->info.vendor = 0x1234;
+	facts->info.vram_bytes = gShellCardVram;
 	facts->info.va_offset = CARD_VA;
 	facts->info.va_max = CARD_VA + CARD_PAGES * PAGE_SIZE;
 	facts->engines.ring_count = RINGS;
@@ -427,6 +450,7 @@ const struct r5_core_ops kShellCard = {
 	.file_renew = card_renew,
 	.team_gone = card_team_gone,
 	.bo_create = card_bo_create,
+	.scanout = card_scanout,
 	.bo_put = card_bo_put,
 	.bo_map = card_bo_map,
 	.va_map = card_va_map,

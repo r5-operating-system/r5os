@@ -281,6 +281,8 @@ Card::Control(File* file, uint32 op, void* buffer, size_t length)
 			return _ReadRegister(buffer, length);
 		case R5_GPU_BO_CREATE:
 			return _CreateBuffer(file, buffer, length);
+		case R5_GPU_SCANOUT_BO:
+			return _Scanout(file, buffer, length);
 	}
 	_Lock();
 	status = _Dispatch(file, op, buffer, length);
@@ -501,8 +503,7 @@ Card::_Dispatch(File* file, uint32 op, void* buffer, size_t length)
 		case R5_GPU_SYNCOBJ_FENCE:
 			return _SyncFence(file, buffer, length);
 
-		// These look inside R5's own drivers, or show a picture.
-		case R5_GPU_SCANOUT_BO:
+		// These look inside R5's own drivers.
 		case R5_GPU_SELFTEST:
 		case R5_GPU_STAGE_P:
 		case R5_GPU_STAGE_R1:

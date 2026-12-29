@@ -785,9 +785,89 @@ run_openers()
 
 #ifndef SHELL_I915
 
+/* The buffers for a screen, which only app_server gets. */
+static void
+run_pictures(uint64 vram)
+{
+	gShellCardVram = vram;
+	R5Shell::Settings settings = { "made up", true, false, false, true, true };
+	gCard = new Card(shell_card_start(), CARD_OPS, settings);
+	CHECK(gCard->Init() == B_OK);
+	be_team(9);
+	Program self;
+	memset(&self, 0, sizeof(self));
+	self.team = tHostTeam;
+	CHECK(gCard->Open(&self.file) == B_OK);
+
+	r5_gpu_scanout own = make<r5_gpu_scanout>();
+	own.which = R5_GPU_SCANOUT_MAIN;
+	uid_t user = tHostUser;
+	const char* args = tHostArgs;
+	CHECK(self.Call(R5_GPU_SCANOUT_BO, &own, sizeof(own)) == B_NOT_ALLOWED);
+	tHostUser = 0;
+	tHostArgs = "/boot/system/servers/app_server";
+	CHECK(self.Call(R5_GPU_SCANOUT_BO, &own, sizeof(own)) == B_OK);
+	CHECK(own.width == 128 && own.height == 32 && own.bytes_per_row == 512
+		&& own.bytes == 4 * B_PAGE_SIZE && own.display_offset == 8
+		&& own.gpu_va == CARD_VA && own.handle != 0);
+
+	/* the next place is past the addresses of this card */
+	r5_gpu_scanout next = make<r5_gpu_scanout>();
+	next.which = R5_GPU_SCANOUT_NEW;
+	next.width = 128;
+	next.height = 32;
+	next.bytes_per_row = 512;
+	CHECK(self.Call(R5_GPU_SCANOUT_BO, &next, sizeof(next)) == B_BAD_VALUE);
+	r5_gpu_bo gone = make<r5_gpu_bo>();
+	gone.handle = own.handle;
+	CHECK(self.Call(R5_GPU_BO_FREE, &gone, sizeof(gone)) == B_OK);
+	CHECK(self.Call(R5_GPU_SCANOUT_BO, &next, sizeof(next)) == B_OK);
+	CHECK(next.display_offset == 7 && next.gpu_va == CARD_VA
+		&& next.bytes == 4 * B_PAGE_SIZE);
+	r5_gpu_info info = make<r5_gpu_info>();
+	CHECK(self.Call(R5_GPU_GET_INFO, &info, sizeof(info)) == B_OK);
+	CHECK(info.vram_usage == (vram != 0 ? next.bytes : 0)
+		&& info.gtt_usage == (vram != 0 ? 0 : next.bytes));
+	/* it can be given away as every other buffer */
+	r5_gpu_bo_export out = make<r5_gpu_bo_export>();
+	out.version = 1;
+	out.handle = next.handle;
+	out.target = R5_GPU_SHARE_COMPOSITOR;
+	CHECK(self.Call(R5_GPU_BO_EXPORT, &out, sizeof(out)) == B_OK);
+
+	next.which = 3;
+	CHECK(self.Call(R5_GPU_SCANOUT_BO, &next, sizeof(next)) == B_BAD_VALUE);
+	next.which = R5_GPU_SCANOUT_NEW;
+	next.bytes_per_row = 516;
+	CHECK(self.Call(R5_GPU_SCANOUT_BO, &next, sizeof(next)) == B_BAD_VALUE);
+	next.bytes_per_row = 256;
+	CHECK(self.Call(R5_GPU_SCANOUT_BO, &next, sizeof(next)) == B_BAD_VALUE);
+	next.width = next.height = 16384;
+	next.bytes_per_row = 65536;
+	CHECK(self.Call(R5_GPU_SCANOUT_BO, &next, sizeof(next)) == B_BAD_VALUE);
+	next.width = 100;		/* the core has no room */
+	next.height = 32;
+	next.bytes_per_row = 512;
+	CHECK(self.Call(R5_GPU_SCANOUT_BO, &next, sizeof(next)) == B_NO_MEMORY);
+
+	/* the last one goes with the file */
+	gCard->Free(self.file);
+	host_team_ends(tHostTeam);
+	tHostUser = user;
+	tHostArgs = args;
+	delete gCard;
+	gCard = NULL;
+	CHECK(shell_card_end() == 1);
+	CHECK(host_areas_left() == 0);
+}
+
+
 void
 test_shell(void)
 {
+	/* also as a card inside a processor, without memory of its own */
+	run_pictures(0);
+	run_pictures(64ull << 20);
 	run_openers();
 	run_programs(2000000, false);
 	for (int i = 0; i < 5; i++)

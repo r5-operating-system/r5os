@@ -35,13 +35,59 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Tested on a PC,** with a made-up card and panel (1920 x 1200): the picture at its corners and in the middle, the light, the screen off at a stop and at a power off, engines that do not start, and `i915`'s drawing tests with the picture on. Memory and threads were watched, for `i915` with and without screens. `intel_gpu_screen`, `intel_gpu` and `amd_gpu` link against Haiku's kernel, without a GPL file. The tests of the layer, the shell and `intel_extreme` pass.
 - **Not tested:** no image was built, and nothing ran in R5 or on a real card. A real cable, a real panel and the way back after a black start are not proven.
 
+## 2026-12-29 - AMD's own driver turns the screens off and sets the brightness (step L5, #6400), off by default
+
+- **Problem:** with `amd_gpu` the screens stayed on when the timer or the lid asked for off, and the brightness of a laptop's panel could not change.
+- **The same code as `radeon_hd`:** the accelerant `r5_screen` now uses `accelerants/common/r5_screens.cpp` for the outputs, the flips, the pointer and the screens off and on. Its own file has the start, the main screen and its modes, and the brightness.
+- **Screens off and on:** a change to no screens at all, as `radeon_hd` with Display Core does it. The light and the power of the panel go too. What app_server changes meanwhile comes on the screens later. When they do not come on together, the main screen comes on alone, and app_server starts the others again.
+- **Brightness:** AMD's code gives the light of the panel to Linux's class for it. R5 keeps it there (`screen/r5_drm_light.c`) and finds it by the connector. The lowest value is the lowest light that AMD's code allows for the panel, not off. A panel that is off keeps the value for later.
+- **No self refresh of the panel:** AMD's code can let the panel show its own copy of the picture (PSR and Panel Replay, on by default on the newer chips). Such a panel does not see what app_server draws into a picture that stands still, so it is off (`amdgpu_dc_debug_mask` in `amdgpu/r5_amdgpu.c`).
+- **Limits:** only the main screen has a brightness. The sleep of the whole computer is not there. The kernel keeps a computer awake when its graphics driver has no part for sleep (`docs/POWER.md`).
+- **Tested:** on Linux, 29 Dec 2026. `scripts/test-linux-screen.sh` sets and reads the light of a made-up panel and turns two screens off and on, with checks on memory and on threads. `amd_gpu` and `intel_gpu` compile and link against R5's kernel, and the accelerant and the engine compile with R5's compiler.
+- **First start on a card, 29 Dec 2026 (the version of #6445, one screen):** black screen, and the computer stood still within about a second. The log has no line of the driver, so the cause is not known. The firmware's picture always goes away halfway through AMD's start, so a black screen does not say which part stopped. `gpu_maker_screen false` leaves the screen part out and keeps the firmware's picture.
+- **Not tested:** the accelerant with app_server, a build with Jam, an image, and any graphics card.
+
+## 2026-12-29 - AMD's own driver shows more screens and sees a cable come and go (step L5, #6400), off by default
+
+- **Problem:** `amd_gpu` showed one screen. A monitor on another connector stayed dark.
+- **What changed:** every connector of the card is a screen for app_server, as with `radeon_hd`. The main screen is the built-in panel, or else the first one that is there. The extended desktop, the Display page and the places of the screens work through the same hooks (`r5_display_outputs.h`), and app_server does not change. Another mode is a mode from the screen's own list.
+- **A cable:** AMD's code hears of it from the card and tells DRM. R5 counts that, and the accelerant asks for the count twice a second. Only when it is another number does it ask the driver what is there. A screen whose cable is out goes off; the others stay as they are.
+- **What app_server draws into is named:** it was the first screen of the last change. Now the accelerant says which buffer it is (`main_buffer` in `R5_SCREEN_COMMIT`), also while a flip shows another one.
+- **Another screen's mode and flips:** a change on one screen keeps what the others were flipped to. The driver remembers the last picture of each screen, so this also works when the program that drew it has given the buffer back.
+- **Limits:** at most four screens on at once. When the main screen itself is unplugged, app_server keeps it; it lights again when the same screen comes back. A screen behind a dock or another screen that splits one DisplayPort cable (MST) is not found: DRM makes a connector for it later, and R5 looks for connectors once. No sleep and no brightness.
+- **Tested:** on Linux, 29 Dec 2026. `scripts/test-linux-screen.sh` runs two screens with flips on both, one that goes while the other flips, and a cable that comes and goes, with checks on memory and on threads. The accelerant, the engine and `Screen.cpp` compile with R5's compiler.
+- **Not tested:** the accelerant with app_server, a build with Jam, an image, and any graphics card.
+
+## 2026-12-29 - AMD's own driver draws the pointer and shows pictures without a copy (step L5, #6400), off by default
+
+- **Problem:** with `amd_gpu` on the screen, app_server drew the pointer itself and copied every picture to the screen. A frame could show half old and half new.
+- **What changed:** the card draws the pointer over the picture. app_server can have the screen show a picture that the card drew, from the next blank on.
+- **How the pointer works:** three images take turns, as with `radeon_hd`. A new image waits for the driver's answer, so app_server can draw the pointer itself when the card refuses. A move waits for nobody, and only the last place counts. `hardware_cursor false` turns it off.
+- **How a flip works:** `R5_GPU_SCANOUT_BO` now works with a maker's own driver. The core makes the buffer (`scanout()`, new in `gpu-shell/r5_core.h`) and the shell gives it an address. app_server's side does not change. A card inside the processor without memory of its own gets the buffer in the computer's memory. It flips only with `gpu_page_flip true` and the compositor, both off by default.
+- **One thread for the screens:** every call had a new thread of the kernel. Now one thread takes them one after the other, because flips and the pointer come many times in a second.
+- **One piece of memory for the main screen:** it is made once, for the largest mode, so app_server keeps its buffer when the mode changes. With a new one the part that draws would have gone on in the old buffer. The accelerant says at each change how the picture lies in the memory.
+- **Found by the test:** DRM leaves the pointer of a screen that goes off where it is, and its memory with it. R5 now takes it off.
+- **A flip right after another change:** DRM refuses a flip while the change before it is not on the screen, also when that was a new mode. app_server gives flips up after a refusal. The driver now waits for that change, for a second at most.
+- **For the test stick:** `AMD_GPU=FILE scripts/plant-m10-stick.sh amd` for the pointer; `amd-flips` also lets the card draw the desktop and flips every picture.
+- **Limits:** one screen. During a flip the kernel's debugger draws in a picture that nobody sees. There is no retrace semaphore, so the compositor keeps its pace by the clock.
+- **Tested:** on Linux, 29 Dec 2026. `scripts/test-linux-screen.sh` runs flips, the pointer and both at once on DRM's real code with a made-up card, with checks on memory and on threads. A second report about threads is known and is Linux's own (`__drm_atomic_helper_crtc_duplicate_state`). `scripts/test-linux-layer.sh` asks the shell for buffers for a screen, also in vain. `amd_gpu` and `intel_gpu` compile and link against R5's kernel, and the accelerant and the engine compile with R5's compiler. The tests of `i915` still pass.
+- **Not tested:** a build with Jam, an image, and any graphics card.
+
+## 2026-12-29 - The screens of radeon_hd's accelerant in a file for every maker (#6400)
+
+- **Problem:** the accelerant `r5_screen`, for a card that its maker's own driver runs, needs what `radeon_hd` already has: more screens, flips, the pointer, the retrace semaphore, and the screens off and on. A second copy would have to be fixed twice.
+- **What changed:** that part of `radeon_hd/r5_display_core.cpp` moved to `accelerants/common/r5_screens.cpp`, with the same statements in the same order. It only calls `R5Display.h`. An accelerant gives it memory for pictures, the size of that memory, a line for the log, and a mark around a change that may hang the computer (`r5_screens.h`). Nothing changes for a person.
+- **What stayed in `radeon_hd`:** `outputs_after_boot()` and `retrace_start()`. They read the shared info and the settings of that driver.
+- **Tested:** both versions built with R5's compiler, 29 Dec 2026, and compared per function without inlining: 62 of 68 have the same instructions. The others differ in the call for memory, in the new names of two functions, and in how the compiler copies `sMain`, whose place in memory is no longer known to be a multiple of 16.
+- **Not tested:** a build with Jam, an image, and any graphics card.
+
 ## 2026-12-29 - AMD's own driver: the black screen of the first start
 
 **What was wrong.** On its first start on a card, AMD's own driver gave a black screen, and the computer stood still. The log ended before the first line of the driver. `amdgpu`, unchanged and with R5's layer, now also runs on a made-up card in a program on a PC, and there every start with the screens failed at the same place. The layer refused `component_add()`, with which `amdgpu` offers the sound of a screen to a sound driver. `amdgpu` then gives up its screens, after the first picture is gone, and its way out read address 0. In R5's kernel that stops the computer. This fits what was seen; a card has not confirmed it yet.
 
 **What changed.** The layer answers as Linux does without a sound driver. A start that fails no longer touches screens that did not start. Objects that live inside each other go in the right order, and the list of parts is given back after a failed start. A panel no longer shows its own copy of the picture. With `gpu_debug true` each step of the start is written to `/boot/system/var/log/r5-gpu/start.txt` before it begins, by a thread of its own, and `amd-next` shows the last one. Nothing changes in the normal image, where this driver is not used.
 
-**Tested.** On a PC, `scripts/test-linux-amdgpu.sh`, with the video BIOS and the firmware of this chip: a whole start and stop, one without the screens, one that only rests, and one where the video engine does not answer. Four of four passed with the check of the memory, and four of four compiled as the driver is; the deepest thread used 5,312 bytes of its stack. With the old answer put back, the start failed as before and no longer read address 0. @@
+**Tested.** On a PC, `scripts/test-linux-amdgpu.sh`, with the video BIOS and the firmware of this chip: a whole start and stop, one without the screens, one that only rests, and one where the video engine does not answer. Four of four passed with the check of the memory, and four of four compiled as the driver is; the deepest thread used 5,312 bytes of its stack. With the old answer put back, the start failed as before and no longer read address 0. The tests of the layer and of R5's screen part pass, and the add-on `amd_gpu` links against R5's kernel.
 
 **Limits.** Not started on R5 or on a card since this change. The made-up card has no screen and does not run its firmware, so it says nothing about a picture. `start.txt` has not been written on R5 yet.
 
@@ -54,6 +100,25 @@ With `gpu_debug true` the driver now also writes the log to the disk once a seco
 **Tested.** On a PC: the script on a small empty disk image, in the mode `amd`, and before the merge with the screen part also `maker`, and `amd-next` with a stand-in for `r5-machine-file`, also when the administrator says no.
 
 **Limits.** When this was written no stick had been made; the first start on a card is in the entry above. The writing of the log has only been compiled. It keeps what R5 wrote up to a second before a freeze, not more.
+
+## 2026-12-29 - Scale: lines have the same width everywhere (#6460)
+
+**Problem ([#6460](https://github.com/r5-operating-system/r5os/issues/6460)).** At 125, 150, 175 and 250 % a line of one unit was one pixel in one place and two in another. A button, a text field or a window could have one thick side. The buttons on a window tab were enlarged bitmaps and looked soft or uneven.
+
+**What changed.**
+- A line of one unit has one width everywhere: 1 pixel at 125, 150 and 175 %, 2 at 250 %. This is done in app_server's painter, so it reaches all programs. It remembers the last lines and fills of a window, and gives the pixel that is left over next to a line to what touches it (`R5ThinLines.h`).
+- The close and zoom buttons are drawn at the real size in R5, R5 Modern and Classic. The pixel left over inside a window border of one line has the panel colour.
+- Round corners: the line is as thick in the arc as on the sides, and a small corner (up to three units, such as the frame of a list in R5 Modern) closes. The round corners of the active tab in Classic follow too.
+- The compositor's edge along round window corners has the same width as the other lines. It was 2 pixels at 150 and 175 % and 3 at 250 %.
+- A line that is made of two fills, a shape in the colour of the line and a smaller one over it, has one width too. The cards of Settings are drawn so.
+- A window border that is drawn again in part is given to the decorator as a whole at these steps; the clipping leaves out the rest.
+- At 100, 200 and 300 % nothing should change.
+
+**Limits.** Points, very short lines, other pen widths, special drawing modes, transforms and masks are as before. The table, the rule and all limits are in `docs/design/SCALING.md`, "Lines of one width".
+
+**Mistakes on the way.** The first version gave the innermost line of a Classic border all spare pixels, 3 at 150 %. In R5 Modern the frame of a list no longer closed at its corners at 125 %: the square contents covered the arc, which the thicker line had hidden before. The test did not look at corners of round frames; it does now, and it fails when any of the three repairs is taken out. In QEMU at 125 %, in the R5 theme, the lower line of the title block in Settings was still 2 pixels, and on Display the upper line of the Arrangement card. Those cards are two fills. The painter knew that way of drawing for round shapes only, and the test drew the square one as a round shape with radius 0, which is another call. It uses the right call now, and it fails at the four uneven steps without the repair. A limit of 256 remembered rectangles was too low: with the new tab buttons a part drawn again differed from the whole. It is 1024 now.
+
+**Tested on the host.** `scripts/test-r5-thin-lines.cpp` at all seven steps, and with address and undefined behaviour sanitizers at the four uneven ones. It fails when the old way of drawing is put back. R5's compiler read the changed files of app_server, the decorators and the control looks for errors, with the warning flags of the build. An earlier version did not compile, because a comment in `ServerWindow.cpp` had lost its end; the check then ran without `-Werror` and missed it. **Not tested:** a build, QEMU, a real screen, and the speed.
 
 ## 2026-12-29 - The screens of radeon_hd's accelerant in a file for every maker (#6400)
 

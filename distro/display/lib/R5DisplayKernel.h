@@ -10,7 +10,8 @@
  * only the log.
  *
  * A driver makes the pictures itself. gpuAddress of struct r5_display_buffer is
- * the driver's number of the picture.
+ * the driver's number of the picture. Its size and the length of its rows may
+ * differ from one commit to the next, as long as it fits in the memory.
  */
 #ifndef R5_DISPLAY_KERNEL_H
 #define R5_DISPLAY_KERNEL_H
@@ -39,6 +40,22 @@ void r5_display_kernel_buffer_delete(int node,
  * were written to modes, at most max. */
 uint32_t r5_display_kernel_modes(struct r5_display* display, uint32_t connector,
 	struct r5_display_mode* modes, uint32_t max);
+
+/* The driver's name of a connector, as Linux has it: "HDMI-A-1". "" before
+ * r5_display_detect(). */
+const char* r5_display_kernel_name(struct r5_display* display,
+	uint32_t connector);
+
+/* The number of the picture that R5_GPU_SCANOUT_MAIN gives, from the next commit
+ * on, whether a screen shows it or not. */
+void r5_display_kernel_set_main(struct r5_display* display, uint32_t number);
+
+/* The light behind a panel, 0 to 1. 0 is the lowest that it can have, not off.
+ * 0, or -1: this screen has none, or the driver refused. */
+int r5_display_kernel_get_brightness(int node, uint32_t connector,
+	float* brightness);
+int r5_display_kernel_set_brightness(int node, uint32_t connector,
+	float brightness);
 
 #ifdef __cplusplus
 }

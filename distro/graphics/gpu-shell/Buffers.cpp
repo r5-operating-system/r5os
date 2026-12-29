@@ -13,6 +13,7 @@
 #include <new>
 #include <string.h>
 
+#include <GraphicsDefs.h>
 #include <kernel.h>
 #include <KernelExport.h>
 #include <team.h>
@@ -56,17 +57,39 @@ Card::_CreateBuffer(File* file, void* buffer, size_t length)
 		return _Refuse("BO_CREATE", "domain", B_BAD_VALUE);
 	in.bytes = (in.bytes + B_PAGE_SIZE - 1) & ~(uint64)(B_PAGE_SIZE - 1);
 
+	status = _MakeBuffer(file, "BO_CREATE", in.domain, &in.flags, &in.bytes, NULL,
+		false, &in.handle);
+	if (status != B_OK)
+		return status;
+
+	in.area = -1;
+	status = copy_out(buffer, length, &in, sizeof(in));
+	if (status != B_OK) {
+		// then the program does not know its number
+		_Lock();
+		_RemoveHandle(file, in.handle);
+		_Unlock();
+	}
+	return status;
+}
+
+
+status_t
+Card::_MakeBuffer(File* file, const char* call, uint32 domain, uint32* flags,
+	uint64* _bytes, r5_core_picture* picture, bool own, uint32* _number)
+{
 	Memory* memory = new(std::nothrow) Memory;
 	if (memory == NULL)
 		return B_NO_MEMORY;
 	memset(memory, 0, sizeof(*memory));
-	memory->domain = in.domain;
-	memory->bytes = in.bytes;
+	memory->domain = domain;
+	memory->bytes = *_bytes;
 	memory->desktop = file->fDesktop
 		&& team_get_current_team_id() == file->fTeam;
 
+	const uint64 bytes = *_bytes;
 	_Lock();
-	status = _CheckRoom(file, memory);
+	status_t status = _CheckRoom(file, memory);
 	if (status != B_OK) {
 		_Unlock();
 		delete memory;
@@ -74,38 +97,113 @@ Card::_CreateBuffer(File* file, void* buffer, size_t length)
 	}
 	// The core may take long. What this one needs counts from now on.
 	_Count(memory, true);
-	file->fHeld[in.domain] += in.bytes;
+	file->fHeld[domain] += bytes;
 	_Unlock();
 
-	status = to_status(fOps->bo_create(file->fCore, in.domain, &in.flags,
-		in.bytes, &memory->bo));
+	if (picture != NULL) {
+		status = to_status(fOps->scanout(file->fCore, own, picture,
+			&memory->bo));
+	} else {
+		status = to_status(fOps->bo_create(file->fCore, domain, flags, bytes,
+			&memory->bo));
+	}
 
 	_Lock();
-	file->fHeld[in.domain] -= in.bytes;
+	file->fHeld[domain] -= bytes;
 	if (status != B_OK) {
 		_Count(memory, false);
 		_Unlock();
 		delete memory;
-		return _Refuse("BO_CREATE", "core", status);
+		return _Refuse(call, "core", status);
+	}
+	if (picture != NULL && picture->bytes != bytes) {
+		// the core knows how large it is, and made it already
+		_Count(memory, false);
+		memory->bytes = *_bytes = picture->bytes;
+		_Count(memory, true);
 	}
 	memory->refs = 1;
-	memory->flags = in.flags;
+	memory->flags = *flags;
 	memory->creator = file;
-	file->fMade[in.domain] += in.bytes;
+	file->fMade[domain] += memory->bytes;
 	memory->next = fAllMemory;
 	memory->link = &fAllMemory;
 	if (memory->next != NULL)
 		memory->next->link = &memory->next;
 	fAllMemory = memory;
 
-	status = _AddHandle(file, memory, &in.handle);
-	if (status == B_OK) {
-		in.area = -1;
-		status = copy_out(buffer, length, &in, sizeof(in));
-		// then the program does not know its number
-		if (status != B_OK)
-			_RemoveHandle(file, in.handle);
+	status = _AddHandle(file, memory, _number);
+	_Unlock();
+	return status;
+}
+
+
+/*!	A buffer for a screen, at an address of the caller. Showing it is not done
+	here: app_server does that through its accelerant.
+*/
+status_t
+Card::_Scanout(File* file, void* buffer, size_t length)
+{
+	if (fOps->scanout == NULL)
+		return B_NOT_SUPPORTED;
+	r5_gpu_scanout in;
+	status_t status = copy_in(buffer, length, &in, sizeof(in));
+	if (status != B_OK)
+		return status;
+	if (in.flags != 0
+		|| (in.which != R5_GPU_SCANOUT_MAIN && in.which != R5_GPU_SCANOUT_NEW))
+		return _Refuse("SCANOUT_BO", "which", B_BAD_VALUE);
+	if (!caller_is_app_server())
+		return _Refuse("SCANOUT_BO", "team", B_NOT_ALLOWED);
+
+	const bool own = in.which == R5_GPU_SCANOUT_MAIN;
+	r5_core_picture picture;
+	memset(&picture, 0, sizeof(picture));
+	in.bytes = 0;
+	if (!own) {
+		if (in.width == 0 || in.height == 0 || in.width > 16384
+			|| in.height > 16384 || in.bytes_per_row < in.width * 4
+			|| in.bytes_per_row % R5_GPU_SCANOUT_PITCH_ALIGN != 0
+			|| (uint64)in.bytes_per_row * in.height > R5_GPU_SCANOUT_MAX_BYTES)
+			return _Refuse("SCANOUT_BO", "size", B_BAD_VALUE);
+		picture.width = in.width;
+		picture.height = in.height;
+		picture.bytes_per_row = in.bytes_per_row;
+		in.bytes = ((uint64)in.bytes_per_row * in.height + B_PAGE_SIZE - 1)
+			& ~(uint64)(B_PAGE_SIZE - 1);
+		picture.bytes = in.bytes;
 	}
+	uint32 flags = 0;
+	// a card inside a processor may have no memory of its own
+	status = _MakeBuffer(file, "SCANOUT_BO", fFacts.info.vram_bytes != 0
+			? R5_GPU_DOMAIN_VRAM : R5_GPU_DOMAIN_GTT, &flags,
+		&in.bytes, &picture, own, &in.handle);
+	if (status != B_OK)
+		return status;
+
+	// the places where R5's own driver puts them too
+	r5_gpu_va map;
+	memset(&map, 0, sizeof(map));
+	map.context = 1;
+	map.handle = in.handle;
+	map.map_bytes = in.bytes;
+	_Lock();
+	map.gpu_va = 4ull << 30;
+	while (file->Overlaps(map.gpu_va, map.map_bytes)
+		|| file->OverlapsEmpty(map.gpu_va, map.map_bytes))
+		map.gpu_va += R5_GPU_SCANOUT_MAX_BYTES;
+	status = _MapAddress(file, map, "SCANOUT_BO", false);
+	if (status == B_OK) {
+		in.gpu_va = map.gpu_va;
+		in.width = picture.width;
+		in.height = picture.height;
+		in.bytes_per_row = picture.bytes_per_row;
+		in.format = B_RGB32;
+		in.display_offset = picture.number;
+		status = copy_out(buffer, length, &in, sizeof(in));
+	}
+	if (status != B_OK)
+		_RemoveHandle(file, in.handle);
 	_Unlock();
 	return status;
 }
