@@ -29,6 +29,7 @@
 #include "i915_file_private.h"
 #include "i915_params.h"
 
+#include <lx/haiku.h>
 #include <r5_layer_haiku.h>
 
 #include "r5_i915.h"
@@ -383,7 +384,18 @@ fill_rings(struct r5_core_card* card, bool video)
 }
 
 
-/* The small processor for video. The log says why it does not run. */
+/*	A sentence of R5's own, also when the messages of i915 are off (gpu_debug). */
+static void
+say(const char* what, int status)
+{
+	char line[160];
+
+	snprintf(line, sizeof(line), "i915: %s (%d)\n", what, status);
+	lx_haiku_log(line);
+}
+
+
+/* The small processor for video. */
 static u32
 huc_state(struct drm_i915_private* i915, bool video)
 {
@@ -394,10 +406,11 @@ huc_state(struct drm_i915_private* i915, bool video)
 	status = intel_huc_check_status(&to_gt(i915)->uc.huc);
 	if (status == -ENODEV || status == -EOPNOTSUPP)
 		return R5_GPU_INTEL_HUC_OFF;
-	if (status == 1)
+	if (status == 1) {
+		say("the firmware for H.265 runs", status);
 		return R5_GPU_INTEL_HUC_RUNS;
-	printk(KERN_WARNING "i915: no H.265: the firmware for video does not run "
-		"(%d)\n", status);
+	}
+	say("no H.265: the firmware for video does not run", status);
 	return R5_GPU_INTEL_HUC_FAILED;
 }
 
@@ -672,8 +685,8 @@ r5_i915_start(const struct r5_i915_host* host, struct r5_core_card** _card)
 		/*	Not once more without video: a firmware that was tried keeps its place
 			until the computer starts again, and i915 then refuses to go on without
 			it, because the card could hang (__uc_check_hw()). */
-		printk(KERN_ERR "i915: the card does not start with video (%d). Turn video "
-			"off and start the computer again\n", status);
+		say("the card does not start with video. Turn gpu_maker_video off and "
+			"start the computer again", status);
 	}
 	if (status == 0) {
 		*_card = card;
