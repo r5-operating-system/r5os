@@ -99,8 +99,9 @@ intel_give_back()
 
 
 static int
-intel_start(r5_core_card** _core)
+intel_start(bool video, r5_core_card** _core)
 {
+	sHost.video = video ? 1 : 0;
 	return r5_i915_start(&sHost, _core);
 }
 
@@ -109,6 +110,7 @@ const gpu_driver_maker kMaker = {
 	"intel_extreme",
 	"gpu/intel_extreme/0",
 	"sensors/gpu/intel_extreme/0",
+	"i915",
 	&kI915Core,
 	intel_take,
 	intel_give_back,

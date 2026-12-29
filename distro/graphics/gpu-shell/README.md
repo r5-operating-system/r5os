@@ -52,7 +52,7 @@ The same calls get the same answers, except here:
 - `IH_COUNTS` only counts how often the shell was woken. The interrupts belong to the core.
 - `GET_COUNTERS` does not count the pages, page tables and address spaces of the core.
 - The calls that only test R5's own driver (self-tests, `STAGE`, `DEBUG_SWITCH`, `LOG_REGS`) say `B_NOT_SUPPORTED`.
-- A ring that stays full loses the file after 100 ms, but only when nothing on that ring runs. A core from a card's maker takes fewer jobs at once than R5's own.
+- A ring that stays full loses the file after 100 ms, but only when nothing on that ring and nothing of that file runs. A core from a card's maker takes fewer jobs at once than R5's own.
 
 **One limit is the same, and it is a weak one.** A job that waits in the queue takes one of the places of its ring: 16 on ring 1, 48 on ring 0 when there are two rings. A file may have 16 waiting on each. So a program that gives 16 jobs that wait for something that never comes keeps ring 1 from every other program, until the oldest has waited 15 seconds and the file is lost. Three such files do it to ring 0. The test with threads ran into it. Another rule here would have to go into R5's own core as well.
 
