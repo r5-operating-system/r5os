@@ -1,0 +1,14 @@
+<!-- Haiku icon, unchanged: haiku/data/artwork/icons/Action_GoBack_3, written as SVG for this mockup -->
+<svg width="64" height="64" viewBox="0 0 6528 6528" xmlns="http://www.w3.org/2000/svg">
+<path id="back-shape_0" d="M 1428 3366 C 1428 3366 3468 1428 3468 1428 C 3468 1428 3468 2448 3468 2448 C 3468 2448 5304 2448 5304 2448 C 5304 2448 5304 4284 5304 4284 C 5304 4284 3468 4284 3468 4284 C 3468 4284 3468 5304 3468 5304 C 3468 5304 1428 3366 1428 3366 Z " style="stroke-width:408;stroke-linejoin:round;stroke-linecap:round;stroke:#000000;fill:none;stroke-opacity:0.4;" />
+<path id="back-shape_1" d="M 1224 3162 C 1224 3162 3264 1224 3264 1224 C 3264 1224 3264 2244 3264 2244 C 3264 2244 5100 2244 5100 2244 C 5100 2244 5100 4080 5100 4080 C 5100 4080 3264 4080 3264 4080 C 3264 4080 3264 5100 3264 5100 C 3264 5100 1224 3162 1224 3162 Z " style="stroke-width:408;stroke-linejoin:round;stroke-linecap:round;stroke:#005900;fill:none;" />
+<g>
+<defs>
+<linearGradient id="back-id1" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0,0.296875,-1,0,7548,3162)" x1="-6528" x2="6528" y1="-6528" y2="-6528">
+<stop offset="0%" stop-color="#80ff80" />
+<stop offset="100%" stop-color="#00b300" />
+</linearGradient>
+</defs>
+<path id="back-shape_2" d="M 1224 3162 C 1224 3162 3264 1224 3264 1224 C 3264 1224 3264 2244 3264 2244 C 3264 2244 5100 2244 5100 2244 C 5100 2244 5100 4080 5100 4080 C 5100 4080 3264 4080 3264 4080 C 3264 4080 3264 5100 3264 5100 C 3264 5100 1224 3162 1224 3162 Z " style="fill:url(#back-id1);stroke:none;" />
+</g>
+</svg>

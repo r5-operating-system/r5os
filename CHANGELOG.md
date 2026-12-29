@@ -12,6 +12,46 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-29 - Video on the graphics card: a new plan on the makers' own drivers (#6265, #5282)
+
+- **What changed:** documents only. `docs/design/VIDEO-DECODE.md` is rewritten for the choice of 29 Dec 2026 to go on with Linux's `i915` and `amdgpu` (`docs/design/GPU-LINUX-CORE.md`). The kernel code that R5 was going to write for the video engines (steps A3, A6, I1 and most of I2 and I4) is no longer planned. `radeon_hd` gets no video. The finished pieces above the driver stay as they are.
+- **Found in the code:** Intel's core starts every engine, but R5's part between it and the programs names only the one for drawing and sends every job there. AMD's core does not start at all without the video firmware, which R5 does not have. ANV hides video behind a flag since 2023; R5's own recording of Linux gave the right pictures with it. RADV hides it on every AMD card up to VCN 1.
+- **Decided by the owner (29 Dec 2026):** Intel first, then AMD. The GuC and HuC files for Comet Lake and AMD's `green_sardine_vcn`, `_asd`, `_ta` and `_sdma` may be in R5; they are not added yet. Video has to work on all cards and not only on the test computers, so the plan has a check that each card does by itself, and a way to bring the firmware for all cards (at most about 150 MB).
+- **Order in it:** Intel on the stick that the open checks of step L4 need anyway. Three sticks where the old plan had six.
+- **Limits:** nothing was built or run. No video engine has decoded a picture in R5. What nobody has looked up says so in the document.
+
+## 2026-12-29 - Online accounts: signing in at a Mastodon server, and two crashes by hostile answers
+
+- **Problem:** Postan, the Mastodon program that is being written, needs a sign-in at a server that the person chooses. The Online Accounts Kit knew only providers with a fixed address and a token that is refreshed. Two parts below it were not safe for an answer from any server: `BJson` calls itself for each object or array inside another, so a small text of only `[` used up the stack of the thread and crashed the program. `BHttpRequest` kept reading headers that never end, kept a whole chunk in memory whatever size the server named, and never stopped, at full processor use, when a server closed the connection in the middle of a line or a chunk.
+- **What changed:** `libr5online.so` has `BServerSignInRequest`, `r5_online_server_name()`, `r5_online_get_server_token()` and `r5_online_sign_out()` (`docs/LIBR5.md`, "Online accounts"). Nothing that shipped changed its meaning. The token and the name of its server are one key in the key store. Settings › Online accounts shows such an account, signs it in again and removes it; it is added in the program. `BJson` refuses more than 256 objects and arrays inside each other. `BHttpRequest` takes 256 KB of headers at most, hands a chunk on in parts, and ends with `B_IO_ERROR` when the connection was closed too early.
+- **Decision:** `HtmlToText` of Sendan stays where it is. It makes plain text of a letter and drops the links, and posts are links, names and tags. Postan reads the short list of tags of a post itself.
+- **Limits:** The sign-in is not in a program yet. When the network is unreachable while an account is removed, closing Settings can wait up to 15 seconds. The mail sign-ins of Microsoft and Google still wait for R5's registration.
+- **Tested:** `scripts/test-online.sh` on Linux: the kit with the real `BHttpRequest` and `BJson` against a made-up server on `127.0.0.1`, 30 names of servers, and 26 servers that are good, broken or hostile. With the old `BHttpRequest` the same test does not end, with the old `BJson` it crashes. In QEMU the desktop, Online accounts with its Add account form, and Appsolutely with its list from the internet work as before, and the log has no crash. No Mastodon server was contacted.
+- **Not tested:** A real sign-in, and an account of this kind on the Settings page. The host test has no TLS, so the check of certificates is `BSecureSocket`'s, unchanged.
+
+## 2026-12-29 - Intel graphics: Ice Lake is driven as graphics version 11
+
+- **Problem:** the six Ice Lake chips stand in Haiku's device table as Coffee Lake (Haiku `7f2dcab0e6`, which gives no reason). So `intel_extreme` used the interrupt registers of graphics version 9 and never turned on the master interrupt of version 11 (`0x190010`). Without it the screen's blank interrupts should not arrive. That is read in the code; nobody has seen it on a computer.
+- **What changed:** Ice Lake has its own group, `INTEL_GROUP_ICL`, version 11, in `intel_extreme` and `intel_gart` (`intel_device_model()`; Haiku's rows stay as they are). The interrupt of panel self refresh is masked and cleared before the handler comes. Another drawing driver can now share the card (#6399 refused Ice Lake because of this table).
+- **DisplayPort:** the table alone was not enough. As version 9 the driver read the link rate from registers of Skylake, which Linux does not use on Ice Lake; as version 11 it would have assumed 2.7 Gbit/s. An external screen that works today could have gone dark. On ports A and B the driver now reads the rate from the PLL that the firmware set. On ports C to F (USB-C) it leaves the firmware's values alone.
+- **Mistake on the way:** the first report on this said that a laptop's own panel could go dark. It runs on the eDP transcoder, and the driver does not write the link values there.
+- **Limits:** an HDMI mode other than the firmware's still does not get its own clock on Ice Lake and Jasper Lake. Jasper Lake did not change. `docs/GRAPHICS.md`, "Ice Lake in intel_extreme".
+- **Tested:** no Ice Lake computer was available, so none of this has run on one. On a PC: `scripts/test-intel-share.cpp` runs every case on a model of an Ice Lake too, `scripts/test-intel-gart.cpp` starts with each of the six, and the new `scripts/test-intel-icelake-pll.cpp` reads back every DisplayPort rate from the register values in Linux's tables. Twelve faults put in on purpose were all found. The changed files pass a syntax check with R5's compiler. Nothing was linked and no image was built.
+
+## 2026-12-29 - Postan: design for a Mastodon client of R5's own
+
+- **What changed:** design only, no code. `docs/design/mastodon-mockup/` has a page and pictures of signing in, the timeline, a conversation, writing, notifications, a profile, the menus, and the empty, loading and offline states. In R5, R5 Modern and Classic, light and dark, with glass and without a GPU, in English, Dutch and German. Its `README.md` has the owner's choices, the facts about Mastodon's API, what R5 already has and what is missing.
+- **License:** the labels are Mastodon's own, AGPL-3.0-or-later. `words.js` keeps that license. Nothing of it is in the image.
+- **Mistake:** the first pictures had line drawings for icons and a heading above the timeline. The owner asked for Haiku's icons and no heading.
+- **Limits:** nothing is built, and no Mastodon server was contacted.
+
+## 2026-12-29 - Postan: its icon and the icons of its sign-in windows (#6409)
+
+- **Problem:** The design of Postan, the Mastodon client, had Haiku's chat icon in place of an icon of its own, in all four sign-in windows too.
+- **What changed:** Five icons in Haiku's perspective, chosen by the owner: two speech balloons for the program, a server with a balloon for Login, a browser window with a globe, a code with a key, and a server with a warning sign for a server that is not found. `scripts/generate-postan-icons.py` writes them; they are in `icons/` as HVIF and SVG, which now has 143 icons.
+- **Limits:** Postan itself is not built, so nothing in R5 shows them yet.
+- **Tested:** Drawn with R5's icon reader on a PC at 48, 32, 20 and 16 pixels, on light and dark. The outline at 32 pixels is 91 to 100 % (the rule is 90 %). Not looked at in R5.
+
 ## 2026-12-29 - Tracker: a tidier window
 
 **Problem.** A folder window had many lines and bevels, a tight list, long dates and scroll bars that stood there without need. The names did not stand out. The owner chose a new layout from pictures (#6405).

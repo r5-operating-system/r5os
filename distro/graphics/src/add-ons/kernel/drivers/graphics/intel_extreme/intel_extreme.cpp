@@ -932,6 +932,13 @@ init_interrupt_handler(intel_info &info)
 			// after this, and on an acquired card they belong to the other driver.
 			if (!info.gt_taken && info.device_type.Generation() < 11)
 				reset_gt_interrupts(info);
+			// The handler acknowledges GEN8_DE_EDP_PSR, but not what is behind
+			// it. R5 does not use panel self refresh, so nothing may come
+			// from there (Linux gen11_display_irq_reset()).
+			if (info.device_type.InGroup(INTEL_GROUP_ICL)) {
+				write32(info, EDP_PSR_IMR, 0xffffffff);
+				write32(info, EDP_PSR_IIR, 0xffffffff);
+			}
 			status = install_interrupt_handler(info);
 // SPDX-SnippetEnd
 			if (status == B_OK) {

@@ -55,12 +55,52 @@ status_t	store_access_token(const char* accountID, const BString& token,
 status_t	post_token_request(const char* url, const BString& form,
 				BMessage& reply);
 
+// One HTTPS call, and the JSON of its answer. No redirect is followed: the
+// form or the token goes to this address and nowhere else.
+struct online_call {
+								online_call(const char* url);
+
+			const char*			url;
+			// A POST with these fields (already URL-encoded), else a GET.
+			const BString*		form;
+			// For the header "Authorization", or NULL.
+			const char*			token;
+			// The longest answer that is read, and the longest wait.
+			size_t				limit;
+			bigtime_t			timeout;
+			// Ends the call when it is no longer 0, or NULL.
+			int32*				cancelled;
+
+			// Out: the HTTP status, 0 when there was no answer, and where
+			// a redirect points.
+			int32				code;
+			BString				location;
+};
+
+// B_OK when an answer came and was JSON, whatever its HTTP status is.
+// B_TIMED_OUT and B_CANCELED say why it stopped, B_BAD_DATA that the answer
+// was too long or no JSON; with code 0 the error of the connection.
+status_t	run_call(online_call& call, BMessage& reply);
+
 // Wipes and removes "access_token", "refresh_token" and "id_token".
 void		wipe_token_reply(BMessage& reply);
 
 // "name=value&" with the value URL-encoded.
 void		add_form_field(BString& form, const char* name,
 				const char* value);
+
+// The parts that BSignInRequest and BServerSignInRequest share.
+// \a length characters of RFC 7636's unreserved set.
+status_t	random_text(BString& text, int32 length);
+BString		base64url_encode(const uint8* data, size_t size);
+// The PKCE challenge "S256" of a verifier.
+void		make_challenge(const BString& verifier, BString& challenge);
+// Listens on 127.0.0.1; \a redirect is the address for the provider.
+status_t	open_listener(int& listener, BString& redirect);
+// Waits half a second for the browser. An answer with the right state sets
+// \a code or \a error.
+void		wait_for_browser(int listener, const BString& state,
+				BString& code, BString& error);
 
 // Overwrites a string that held a secret before it is freed.
 void		wipe(BString& string);
