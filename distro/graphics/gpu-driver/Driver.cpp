@@ -35,6 +35,7 @@
 
 #include "Driver.h"
 #include "Shell.h"
+#include "StartTrail.h"
 #include "VideoStart.h"
 
 #include <r5_firmware_list.h>
@@ -56,6 +57,7 @@ static bool sScreen;
 static const char* sScreenNode;
 // while a start with the screens has not shown a picture
 static VideoStart* sScreenStart;
+static bool sTrail;
 static const char* sDevices[4];
 
 // what the first start with the screens leaves behind (keep_log())
@@ -240,6 +242,9 @@ start_thread(void* /*data*/)
 {
 	if (!begin_with_screen())
 		return B_NOT_ALLOWED;
+	// Only now: a start that does not happen leaves the steps of the last one alone.
+	if (sTrail)
+		start_trail_begin(kMaker.name);
 	if (lx_layer_start() != 0) {
 		gpu_driver_start_is_good();
 		return B_NO_MEMORY;
@@ -254,6 +259,8 @@ start_thread(void* /*data*/)
 	int answer = kMaker.start(videoStart.Begin(sVideo), sScreen, &sCore);
 	dprintf("%s: %lu bytes of the stack left after the start of the core\n",
 		kMaker.name, lx_haiku_stack_untouched());
+	start_trail_add(answer == R5_CORE_OK ? "R5: the core has started\n"
+		: "R5: the core did not start\n");
 	// A core that starts has waited for a job on each engine. One that refuses a
 	// card has not touched it.
 	if (answer == R5_CORE_OK || answer == R5_CORE_NOT_SUPPORTED)
@@ -326,6 +333,7 @@ start_card()
 	R5Shell::Settings settings;
 	read_settings(settings);
 	lx_layer_log(settings.debug);
+	sTrail = settings.debug;
 	if (sScreen && settings.debug)
 		start_keeping_log();
 
@@ -339,6 +347,7 @@ start_card()
 		status = sCard != NULL ? sCard->Init() : B_NO_MEMORY;
 		if (status == B_OK) {
 			sSensors = settings.sensors;
+			start_trail_add("R5: programs can use the card\n");
 			if (sScreen)
 				sScreenNode = kMaker.screen->start(sFound, sCore);
 			return B_OK;
@@ -371,6 +380,7 @@ init_driver()
 				lx_haiku_exit();
 		}
 		if (status != B_OK) {
+			start_trail_end();
 			stop_keeping_log();
 			delete sScreenStart;
 			sScreenStart = NULL;
@@ -414,6 +424,7 @@ uninit_driver()
 	sCard = NULL;
 	sScreenNode = NULL;
 	stop_core();
+	start_trail_end();
 	stop_keeping_log();
 	delete sScreenStart;
 	sScreenStart = NULL;
