@@ -132,6 +132,7 @@ void
 ConfigView::AttachedToWindow()
 {
 	fFolderButton->SetTarget(this);
+	MailProtocolConfigView::AttachedToWindow();
 }
 
 

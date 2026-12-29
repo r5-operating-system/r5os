@@ -27,10 +27,6 @@ msgctxt "Settings: Discovery"
 msgid "Cancel"
 msgstr "Annuler"
 
-msgctxt "ServiceView"
-msgid "Disable"
-msgstr "Désactiver"
-
 #, fuzzy
 msgctxt "Settings: Discovery"
 msgid "Discovery"
@@ -52,8 +48,9 @@ msgid "On this network:"
 msgstr "Sur ce réseau :"
 
 #, fuzzy
+#| msgid "The name could not be saved."
 msgctxt "Settings: Discovery"
-msgid "The name could not be saved."
+msgid "Couldn't save the name."
 msgstr "Le nom n'a pas pu être enregistré."
 
 #. Search words, separated by spaces. Keep the English words and add words in your language.
@@ -91,10 +88,6 @@ msgctxt "Settings: Discovery"
 msgid "OK"
 msgstr "OK"
 
-msgctxt "ServiceListItem"
-msgid "on"
-msgstr "allumé"
-
 #, fuzzy
 msgctxt "Settings: Discovery"
 msgid "Shared from this computer"
@@ -111,13 +104,10 @@ msgid "File sharing"
 msgstr "Partage de fichiers"
 
 #, fuzzy
+#| msgid "Find devices and services on this network"
 msgctxt "Settings: Discovery"
-msgid "Find devices and services on this network"
-msgstr "Trouver les appareils et services sur ce réseau"
-
-msgctxt "ServiceView"
-msgid "Enable"
-msgstr "Activer"
+msgid "Devices and services on your network"
+msgstr "Appareils et services de votre réseau"
 
 #, fuzzy
 msgctxt "Settings: Discovery"
@@ -125,20 +115,15 @@ msgid "Find devices (Bonjour)"
 msgstr "Trouver des appareils (Bonjour)"
 
 #, fuzzy
+#| msgid "Programs can reach a .local name. Printers and speakers in this list are also offered by Printers and AirPlay."
 msgctxt "Settings: Discovery"
-msgid "Programs can reach a .local name. Printers and speakers in this list are also offered by Printers and AirPlay."
-msgstr ""
-"Les programmes peuvent joindre un nom .local. Les imprimantes et haut-"
-"parleurs de cette liste sont aussi proposés par Imprimantes et AirPlay."
+msgid "Apps can reach a .local name. Printers and speakers in this list are also offered by Printers and AirPlay."
+msgstr "Les apps peuvent joindre un nom .local. Les imprimantes et haut-parleurs de cette liste sont aussi proposés par Imprimantes et AirPlay."
 
 #, fuzzy
 msgctxt "Settings: Discovery"
 msgid "No device answered on this network."
 msgstr "Aucun appareil n'a répondu sur ce réseau."
-
-msgctxt "ServiceListItem"
-msgid "off"
-msgstr "éteint"
 
 #, fuzzy
 msgctxt "Settings: Discovery"

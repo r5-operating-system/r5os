@@ -92,7 +92,8 @@ private:
 
 // A menu bar that, on glass, draws only its titles and a hairline under
 // them, so the blur runs from the tab down to the content. Without the
-// frosted effect it is Haiku's menu bar.
+// frosted effect it is Haiku's menu bar. SetBorders() without
+// B_BOTTOM_BORDER leaves the hairline out, on glass and off it.
 class BChromeMenuBar : public BMenuBar {
 public:
 								BChromeMenuBar(const char* name);

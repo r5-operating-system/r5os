@@ -1,0 +1,37 @@
+; SPDX-License-Identifier: MIT
+; SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+; The R5 preset of the E3 test; export-e3.sh fills in @TEMPLATE@ and
+; @EMBED@ and copies it into the project as export_presets.cfg.
+
+[preset.0]
+
+name="R5"
+platform="R5"
+runnable=true
+dedicated_server=false
+custom_features=""
+export_filter="all_resources"
+include_filter=""
+exclude_filter=""
+export_path=""
+
+[preset.0.options]
+
+custom_template/debug="@TEMPLATE@"
+custom_template/release="@TEMPLATE@"
+binary_format/embed_pck=@EMBED@
+binary_format/architecture="x86_64"
+application/signature="application/x-vnd.e3-test-game"
+application/launch=0
+application/version=""
+package/name=""
+package/revision=1
+package/summary=""
+package/description=""
+package/vendor="R5 Operating System Contributors"
+package/packager=""
+package/copyright="2026 R5 Operating System Contributors"
+package/license="MIT"
+package/requires="haiku >= r1~beta6_r5_10103
+lib:libGL
+lib:libvulkan"

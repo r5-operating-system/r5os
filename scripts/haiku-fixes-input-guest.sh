@@ -201,8 +201,10 @@ glide() {
 SE=application/x-vnd.Haiku-StyledEdit
 MP=application/x-vnd.Haiku-MediaPlayer
 FT=application/x-vnd.Haiku-FileTypes
+ST=application/x-vnd.R5OS-Settings
 CM=application/x-vnd.Haiku-CharacterMap
-IN=application/x-vnd.Haiku-Input
+# Input is a launcher since #5674: the focus mode is on the Mouse page.
+IN=application/x-vnd.R5OS-Settings
 TR=application/x-vnd.Be-TRAK
 APPS=/boot/system/apps
 PREFS=/boot/system/preferences
@@ -223,23 +225,26 @@ setmime -set text/x-r5test -short "R5 test" -sniffRule '0.5 ("R5TEST")' \
 	>> "$out/notes.txt" 2>&1
 mt=$h/config/settings/beos_mime/text/x-r5test
 note "5377 rule before: $(catattr META:sniffer_rule $mt 2>&1 | oneline)"
-quit_app $FT
+# FileTypes is a launcher since #5677: "-type" opens the File types page of
+# Settings on that type; the rule field keeps its name "rule" (under More),
+# and the page view "filetypes" takes FileTypes' message 'rule' (Enter).
+quit_app $ST
 $PREFS/FileTypes -type text/x-r5test > /dev/null 2>&1 &
 sleep 8
-w=$(window $FT FileTypes) || w=0
-r=$(hh -o $FT get Value of View rule of Window $w 2> /dev/null)
+w=$(win_of $ST rule) || w=0
+r=$(hh -o $ST get Value of View rule of Window $w 2> /dev/null)
 note "5377 rule field: '$r'"
 case "$r" in *R5TEST*)
-	len=$(hh -o $FT count Text of View _input_ of View rule of Window $w)
-	hh $FT set Text "[0" to "$len]" of View _input_ of View rule of Window $w \
+	len=$(hh -o $ST count Text of View _input_ of View rule of Window $w)
+	hh $ST set Text "[0" to "$len]" of View _input_ of View rule of Window $w \
 		> /dev/null 2>&1
-	note "5377 rule field now: '$(hh -o $FT get Value of View rule of Window $w)'"
-	hh $FT 'rule' Window $w > /dev/null 2>&1
+	note "5377 rule field now: '$(hh -o $ST get Value of View rule of Window $w)'"
+	hh $ST 'rule' View filetypes of Window $w > /dev/null 2>&1
 	sleep 3
-	if wait_window $FT "FileTypes request" 3 > /dev/null; then
+	if wait_window $ST "FileTypes request" 3 > /dev/null; then
 		shot 5377-empty-rule-alert
 		fail 5377 "an empty rule gives the 'not valid' alert"
-		answer $FT "$(window $FT "FileTypes request")" 0
+		answer $ST "$(window $ST "FileTypes request")" 0
 	else
 		pass 5377 "an empty rule gives no alert"
 	fi
@@ -247,18 +252,18 @@ case "$r" in *R5TEST*)
 	note "5377 rule after: $a"
 	case "$a" in *R5TEST*) fail 5377 "the rule is still stored: $a";;
 		*) pass 5377 "the rule is removed from the type";; esac
-	hh $FT set Value of View rule of Window $w to '0.5 ("abc' > /dev/null 2>&1
-	hh $FT 'rule' Window $w > /dev/null 2>&1
-	if wait_window $FT "FileTypes request" 6 > /dev/null; then
+	hh $ST set Value of View rule of Window $w to '0.5 ("abc' > /dev/null 2>&1
+	hh $ST 'rule' View filetypes of Window $w > /dev/null 2>&1
+	if wait_window $ST "FileTypes request" 6 > /dev/null; then
 		shot 5377-invalid-rule-alert
 		pass 5377 "an invalid rule still gives the alert"
-		answer $FT "$(window $FT "FileTypes request")" 0
+		answer $ST "$(window $ST "FileTypes request")" 0
 	else
 		fail 5377 "no alert for the invalid rule 0.5 (\"abc"
 	fi;;
-*)	fail 5377 "FileTypes -type did not show text/x-r5test with its rule";;
+*)	fail 5377 "FileTypes -type did not show text/x-r5test on the page";;
 esac
-quit_app $FT
+quit_app $ST
 
 # ---- #5380 FileTypes app window: Save follows typing (R5 #437) -------------
 # with its attributes: a plain cp drops BEOS:TYPE, and FileTypes then shows
@@ -440,27 +445,23 @@ quit_app $CM
 # (R5 #3222). Two Tracker windows of different sizes; the second becomes
 # active by the pointer only.
 quit_app $IN
-$PREFS/Input > /dev/null 2>&1 &
+$PREFS/Settings --page mouse > /dev/null 2>&1 &
 sleep 8
 dump_windows $IN 5388
-iw=$(win_of $IN focus_mode) || iw=0
+iw=$(win_of $IN "focus field") || iw=0
+# The Mouse page's focus menu (folded under "More: window focus"; its items
+# work folded too): 0 click to focus and raise, 1 click to focus, 2 focus
+# follows mouse. mode gives the index of the marked item.
 mode() {
-	hh -o $IN get Value of View focus_mode of Window $iw 2> /dev/null | head -1
+	for k in 0 1 2; do
+		[ "$(hh -o $IN get Mark of MenuItem $k of Menu 0 of View _mc_mb_ \
+			of View "focus field" of Window $iw 2> /dev/null | head -1)" \
+			= true ] && echo $k
+	done
 }
-# Show the mouse page first. Input posts the focus mode message to the
-# page that is shown (InputWindow::MessageReceived), and it opens on the
-# keyboard, so in rounds 10 and 11 the change never reached the mouse
-# settings: the pop-up said "Focus follows mouse", app_server did not.
-inf=$(frame $IN Window $iw)
-if [ -n "$inf" ]; then
-	set -- $inf
-	activate $IN $iw
-	say "click $(($1 + 120)) $(($2 + 44))"   # Extended PS/2 Mouse 1, row 2
-	sleep 2
-fi
 m0=$(mode)
 hh $IN do MenuItem "Focus follows mouse" of Menu 0 of View _mc_mb_ of View \
-	focus_mode of Window $iw > /dev/null 2>&1
+	"focus field" of Window $iw > /dev/null 2>&1
 sleep 2
 m1=$(mode)
 note "5388 focus mode value: $m0 before, $m1 after"
@@ -514,11 +515,10 @@ else
 fi
 hh $TR quit Window "$b" > /dev/null 2>&1
 hh $TR quit Window "$a" > /dev/null 2>&1
-# back to the mode from before: the options are 0 (click to focus and
-# raise), -1 (click to focus), 1 (focus follows mouse), in that order
-case "$m0" in -1) k=1;; 1) k=2;; *) k=0;; esac
-hh $IN do MenuItem $k of Menu 0 of View _mc_mb_ of View focus_mode of Window $iw \
-	> /dev/null 2>&1
+# back to the mode from before (the index of the marked item)
+k=${m0:-0}
+hh $IN do MenuItem $k of Menu 0 of View _mc_mb_ of View "focus field" \
+	of Window $iw > /dev/null 2>&1
 note "5388 focus mode back: $(mode)"
 quit_app $IN
 

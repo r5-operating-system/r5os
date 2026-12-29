@@ -97,6 +97,11 @@ DefaultManager::DefaultManager()
 	fRescanLock("rescan default manager"),
 	fRoster(NULL)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fScanDevices = false;
+	// SPDX-SnippetEnd
 	strlcpy(fPhysicalAudioOutInputName, "default", B_MEDIA_NAME_LENGTH);
 	for (int32 i = 0; i < 4; i++)
 		fUsingFallback[i] = false;
@@ -159,6 +164,8 @@ DefaultManager::LoadState()
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	fEqualizer.Load();
+
 	// The server is uid 0 and the administrator owns /boot/home: the file
 	// is read without following a link or waiting on a FIFO, and at most
 	// 256 KB of it (root services audit R10, R19).
@@ -527,6 +534,11 @@ status_t
 DefaultManager::Rescan()
 {
 	BAutolock locker(fRescanLock);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fScanDevices = true;
+	// SPDX-SnippetEnd
 	atomic_add(&fRescanRequested, 1);
 	if (fRescanThread < 0) {
 		fRescanThread = spawn_thread(rescan_thread, "rescan defaults",
@@ -554,7 +566,24 @@ DefaultManager::_RescanThread()
 	BAutolock locker(fRescanLock);
 
 	while (atomic_and(&fRescanRequested, 0) != 0) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		bool scanDevices = fScanDevices;
+		fScanDevices = false;
+		// SPDX-SnippetEnd
 		locker.Unlock();
+
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// Only the equalizer changed: the devices are as they were.
+		if (!scanDevices) {
+			_UpdateEqualizer();
+			locker.Lock();
+			continue;
+		}
+		// SPDX-SnippetEnd
 
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
@@ -806,6 +835,8 @@ DefaultManager::_RescanThread()
 			TRACE("DefaultManager: Did not try to connect mixer and "
 				"soundcard\n");
 		}
+
+		_UpdateEqualizer();
 
 		if (mixerConnected) {
 			add_on_server_rescan_finished_notify_command cmd;
@@ -1108,10 +1139,80 @@ DefaultManager::_DisconnectMixerFromOutput()
 		fPhysicalAudioOutFromMixer.node = media_node::null;
 	}
 	if (oldInput.node != media_node::null) {
-		status_t status = fRoster->Disconnect(oldOutput, oldInput);
+		status_t status = _DisconnectOutput(oldOutput, oldInput);
 		syslog(LOG_NOTICE, "media_server: mixer disconnect from output node "
 			"%" B_PRId32 ": %s\n", oldInput.node.node, strerror(status));
 	}
+}
+
+
+/*!	Takes the mixer off the output, with the equalizer when it is between
+	them. output and input are mixer -> card, as when they were connected.
+*/
+status_t
+DefaultManager::_DisconnectOutput(const media_output& output,
+	const media_input& input)
+{
+	if (fEqualizer.Disconnect(fRoster))
+		return B_OK;
+	return fRoster->Disconnect(output, input);
+}
+
+
+//!	The setting of the equalizer, from any thread (issue #5687).
+void
+DefaultManager::SetEqualizer(const Equalizer::Values& values)
+{
+	fEqualizer.Set(values);
+
+	BAutolock locker(fRescanLock);
+	atomic_add(&fRescanRequested, 1);
+	if (fRescanThread < 0) {
+		fRescanThread = spawn_thread(rescan_thread, "rescan defaults",
+			B_NORMAL_PRIORITY - 2, this);
+		resume_thread(fRescanThread);
+	}
+}
+
+
+/*!	Puts the equalizer between the mixer and the output, or takes it away,
+	and hands it its values. The rescan thread only.
+*/
+void
+DefaultManager::_UpdateEqualizer()
+{
+	fEqualizer.Save();
+
+	media_output output;
+	media_input input;
+	uint32 generation;
+	{
+		BAutolock stateLock(fLock);
+		if (!fMixerConnected
+			|| fPhysicalAudioOutFromMixer.node == media_node::null) {
+			return;
+		}
+		output = fMixerToPhysicalAudioOut;
+		input = fPhysicalAudioOutFromMixer;
+		generation = fAudioOutGeneration;
+	}
+	status_t status = fEqualizer.Update(fRoster, output, input);
+
+	BAutolock stateLock(fLock);
+	if (status == B_OK) {
+		fMixerToPhysicalAudioOut = output;
+		fPhysicalAudioOutFromMixer = input;
+		return;
+	}
+	// The mixer plays to nothing now: the output is connected again, as
+	// after a change of output. An equalizer that failed is not tried again
+	// there.
+	fMixerToPhysicalAudioOut.node = media_node::null;
+	fPhysicalAudioOutFromMixer.node = media_node::null;
+	if (generation == fAudioOutGeneration)
+		fMixerConnected = false;
+	stateLock.Unlock();
+	Rescan();
 }
 
 
@@ -1285,7 +1386,7 @@ DefaultManager::_ConnectMixerToOutput(media_node_id audioMixer,
 	if (hadOldConnection) {
 		// Disconnect the old output. (The mixer should be in auto-stop mode,
 		// and stop the output on its own.)
-		status_t status = fRoster->Disconnect(oldOutput, oldInput);
+		status_t status = _DisconnectOutput(oldOutput, oldInput);
 		syslog(LOG_NOTICE, "media_server: mixer disconnect from output node "
 			"%" B_PRId32 ": %s\n", oldInput.node.node, strerror(status));
 

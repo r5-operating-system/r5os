@@ -98,8 +98,10 @@ public:
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 	// SPDX-License-Identifier: MIT
 	// DiscoverServices() on a thread of its own, by address: the record
-	// is looked up again under the devices lock when SDP ends.
-	void		R5DiscoverServices(hci_id hid, ServerRemoteDevice* rd);
+	// is looked up again under the devices lock when SDP ends. delay: how
+	// long the thread waits before the first query.
+	void		R5DiscoverServices(hci_id hid, ServerRemoteDevice* rd,
+					bigtime_t delay);
 	static status_t _SDPThread(void* data);
 	// SPDX-SnippetEnd
 	// SPDX-SnippetBegin

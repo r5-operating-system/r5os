@@ -2,37 +2,226 @@ msgid ""
 msgstr "Project-Id-Version: x-vnd.R5OS-settings_mouse\nLanguage: de\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
 
 #, fuzzy
+#| msgid "More: window focus"
+msgctxt "Settings: Mouse"
+msgid "Window focus"
+msgstr "Fensterfokus"
+
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "Large"
+msgstr "Groß"
+
+#. Fixed text (owner, 19 Dec 2026): translate the meaning, keep it short
+#, fuzzy
+#| msgid "Set how your mouse moves and clicks"
+msgctxt "Settings: Mouse"
+msgid "Pointer speed, clicks and scrolling"
+msgstr "Zeigergeschwindigkeit, Klicks und Scrollen"
+
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "Normal"
+msgstr "Normal"
+
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "Pointer speed"
+msgstr "Zeigergeschwindigkeit"
+
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "Acceleration"
+msgstr "Beschleunigung"
+
+#. Search words, separated by spaces. Keep the English words and add words in your language.
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "mouse pointer cursor speed acceleration scroll wheel double-click buttons left-handed focus"
+msgstr "Maus Zeiger Cursor Geschwindigkeit Beschleunigung Scrollen Rad Doppelklick Tasten Linkshänder Fokus"
+
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "Back"
+msgstr "Zurück"
+
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "Button 6"
+msgstr "Taste 6"
+
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "Fast"
+msgstr "Schnell"
+
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "Focus mode:"
+msgstr "Fokusmodus:"
+
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "Focus follows mouse"
+msgstr "Fokus folgt der Maus"
+
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "Left-handed (swap left and right)"
+msgstr "Linkshänder (links und rechts tauschen)"
+
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "Scroll speed"
+msgstr "Scrollgeschwindigkeit"
+
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "Scrolling and pointer"
+msgstr "Scrollen und Zeiger"
+
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "Button 4"
+msgstr "Taste 4"
+
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "Left button"
+msgstr "Linke Taste"
+
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "It works. Double-click again"
+msgstr "Es funktioniert. Noch einmal doppelklicken"
+
+#, fuzzy
 msgctxt "Settings: Mouse"
 msgid "Mouse"
 msgstr "Maus"
 
 #, fuzzy
-msgctxt "Settings: Launcher pages"
-msgid "Opens the existing program in its own window."
-msgstr "Öffnet das vorhandene Programm in einem eigenen Fenster."
-
-#, fuzzy
-msgctxt "Settings: Launcher pages"
-msgid "OK"
-msgstr "OK"
+#| msgid "Accept first click"
+msgctxt "Settings: Mouse"
+msgid "Click an inactive window to use it"
+msgstr "Auf ein inaktives Fenster klicken, um es zu verwenden"
 
 #, fuzzy
 msgctxt "Settings: Mouse"
-msgid "Mouse speed, focus, and the scroll wheel."
-msgstr "Mausgeschwindigkeit, Fokus und das Mausrad."
+msgid "Click"
+msgstr "Klick"
 
-#, fuzzy
-msgctxt "Settings: Launcher pages"
-msgid "Could not open %name%."
-msgstr "%name% konnte nicht geöffnet werden."
-
-#. Search words, separated by spaces. Keep the English words and add words in your language.
 #, fuzzy
 msgctxt "Settings: Mouse"
-msgid "input pointer focus"
-msgstr "input pointer focus maus zeiger eingabe fokus mausrad"
+msgid "Buttons"
+msgstr "Tasten"
 
 #, fuzzy
-msgctxt "Settings: Launcher pages"
-msgid "Open"
-msgstr "Öffnen"
+msgctxt "Settings: Mouse"
+msgid "Middle click"
+msgstr "Mittelklick"
+
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "Click a button to choose what it does"
+msgstr "Klicken Sie auf eine Taste, um ihre Funktion zu wählen"
+
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "Double-click speed"
+msgstr "Doppelklick-Geschwindigkeit"
+
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "Button"
+msgstr "Taste"
+
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "Double-click here to test"
+msgstr "Zum Testen hier doppelklicken"
+
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "Off"
+msgstr "Aus"
+
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "No mouse found."
+msgstr "Keine Maus gefunden."
+
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "Click to focus and raise"
+msgstr "Klick für Fokus und nach vorn"
+
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "Right-click"
+msgstr "Rechtsklick"
+
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "Mouse:"
+msgstr "Maus:"
+
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "Right button"
+msgstr "Rechte Taste"
+
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "Forward"
+msgstr "Vorwärts"
+
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "Button 5"
+msgstr "Taste 5"
+
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "Slow"
+msgstr "Langsam"
+
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "Middle button"
+msgstr "Mittlere Taste"
+
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "Buttons:"
+msgstr "Tasten:"
+
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "Moving and clicking"
+msgstr "Bewegen und Klicken"
+
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "High"
+msgstr "Hoch"
+
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "Click to focus"
+msgstr "Klick für Fokus"
+
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "Pointer size:"
+msgstr "Zeigergröße:"
+
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "Extra large"
+msgstr "Sehr groß"
+
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "Natural scrolling (content follows your fingers)"
+msgstr "Natürliches Scrollen (Inhalt folgt den Fingern)"

@@ -52,25 +52,23 @@ Object::WaitForIdle()
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	// An isochronous transfer can finish several frames after it was
-	// cancelled. Two milliseconds is not enough. 5000 tries is half a
-	// second. Do not use the 2 second budget from the original note.
-	int32 retries = 5000;
+	// Whoever still uses the object may be waiting for the controller, and lets
+	// go of it by itself: a request to a device takes up to 5 seconds, and so
+	// does an xHCI controller that does not answer, before it is stopped. One
+	// that answers slowly and refuses to stop an endpoint takes up to 20.
+	// Another command that has to be taken back can go first. An isochronous
+	// transfer can finish several frames after it was cancelled.
+	// Only what takes longer than all of that (Pipe::kCloseTimeout) is a fault.
+	PatientWait wait(30000000);
+	bool reported = false;
+	while (CountReferences() != 1 && wait.Turn()) {
+		if (wait.Waited() > 500000 && !reported) {
+			TRACE_ERROR("USB object is still in use, waiting\n");
+			reported = true;
+		}
+	}
 	// SPDX-SnippetEnd
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 David Beckman
-	// SPDX-License-Identifier: MIT
-	while (CountReferences() != 1 && retries-- > 0)
-	// SPDX-SnippetEnd
-		snooze(100);
 
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
-	// The post-decrement is skipped when the count test short-circuits,
-	// so an object that went idle on the last try left retries at 0 and
-	// the old test panicked on a wait that had succeeded.
-	// SPDX-SnippetEnd
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 David Beckman
 	// SPDX-License-Identifier: MIT

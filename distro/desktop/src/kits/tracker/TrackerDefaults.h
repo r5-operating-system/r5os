@@ -64,12 +64,23 @@ static const uint32 kGridSettings = 'R5gs';
 // bool "ShowFileExtensions".
 static const bool kDefaultShowFileExtensions = false;
 static const uint32 kShowFileExtensionsChanged = 'R5xc';
+// How high a row of list view is: Compact 18, Normal 24, Spacious 30, at the
+// plain font's 12 points (owner, 29 Dec 2026). The notice carries the int32
+// "ListRowHeight".
+enum {
+	kListRowsCompact = 0,
+	kListRowsNormal = 1,
+	kListRowsSpacious = 2
+};
+static const int32 kDefaultListRowHeight = kListRowsSpacious;
+static const uint32 kListRowHeightChanged = 'R5rh';
 // To Tracker (application/x-vnd.Be-TRAK), from the Settings page Tracker
 // (docs/SETTINGS.md, "Tracker"): any of the values of Tracker's settings
-// file by their names there: bools, and the colours UsedSpaceColor,
-// FreeSpaceColor and WarningSpaceColor (B_RGB_COLOR_TYPE). Tracker applies
-// the ones present, tells its windows as its own preferences window does,
-// writes its file, and replies with every value; an empty message only asks.
+// file by their names there: bools, the int32 ListRowHeight, and the colours
+// UsedSpaceColor, FreeSpaceColor and WarningSpaceColor (B_RGB_COLOR_TYPE).
+// Tracker applies the ones present, tells its windows as its own preferences
+// window does, writes its file, and replies with every value; an empty
+// message only asks.
 static const uint32 kTrackerSettingsMessage = 'R5ts';
 // SPDX-SnippetEnd
 

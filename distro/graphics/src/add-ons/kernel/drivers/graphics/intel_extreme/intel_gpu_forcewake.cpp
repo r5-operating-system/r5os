@@ -7,7 +7,10 @@
  * values follow Linux 6.18 intel_uncore.c (fw_domains_reset(),
  * fw_domains_get_with_fallback(), fw_domains_put()) and the X1 trace:
  * reset all three, then GT, render and media each wait for a clear ack,
- * write the kernel bit, and wait for the ack.
+ * write the kernel bit, and wait for the ack. Intel A (13 Dec 2026): an ack
+ * that does not come in time gets Linux's WaRsForcewakeAddDelayForAck
+ * (fw_domain_wait_ack_with_fallback()): toggle the fallback bit, up to ten
+ * passes with a growing pause, then wait for the ack once more.
  */
 
 
@@ -31,6 +34,68 @@ static const forcewake_domain kForcewakeDomains[] = {
 static const bigtime_t kForcewakeAckTimeout = 50000;
 
 
+// Intel A (13 Dec 2026): WaRsForcewakeAddDelayForAck:skl,bxt,kbl,glk,cfl
+// (intel_uncore.c fw_domain_wait_ack_with_fallback()). The driver's wake
+// request can collide with the hardware's own; toggling the fallback bit
+// kicks the state machine so the original ack arrives with it. Up to ten
+// passes, 10 us more delay each.
+static bool
+wait_ack_with_fallback(intel_gpu& gpu, const forcewake_domain& domain,
+	uint32 value)
+{
+	bool detected = false;
+	uint32 passes = 0;
+	for (uint32 pass = 1; pass <= 10 && !detected; pass++) {
+		passes = pass;
+		intel_gpu_wait(gpu, domain.ack, INTEL_FORCEWAKE_KERNEL_FALLBACK, 0,
+			kForcewakeAckTimeout);
+		intel_gpu_write(gpu, domain.set,
+			INTEL_MASKED_ENABLE(INTEL_FORCEWAKE_KERNEL_FALLBACK));
+		spin(10 * pass);
+		intel_gpu_wait(gpu, domain.ack, INTEL_FORCEWAKE_KERNEL_FALLBACK,
+			INTEL_FORCEWAKE_KERNEL_FALLBACK, kForcewakeAckTimeout);
+		detected = (intel_gpu_read(gpu, domain.ack) & INTEL_FORCEWAKE_KERNEL)
+			== value;
+		intel_gpu_write(gpu, domain.set,
+			INTEL_MASKED_DISABLE(INTEL_FORCEWAKE_KERNEL_FALLBACK));
+	}
+	INTEL_GPU_LOG("forcewake %s: fallback to %s the ack, %s after %" B_PRIu32
+		" passes\n", domain.name, value != 0 ? "set" : "clear",
+		detected ? "done" : "failed", passes);
+	return detected;
+}
+
+
+// fw_domains_get_with_fallback() for one domain: the ack clears (with the
+// fallback), the kernel bit, the ack sets (with the fallback). log: one
+// line per domain (the first get), else only a failure.
+static status_t
+domain_get(intel_gpu& gpu, const forcewake_domain& domain, bool log)
+{
+	uint32 ack;
+	if (!intel_gpu_wait(gpu, domain.ack, INTEL_FORCEWAKE_KERNEL, 0,
+			kForcewakeAckTimeout, &ack)
+		&& !wait_ack_with_fallback(gpu, domain, 0)) {
+		INTEL_GPU_LOG("forcewake %s: ack 0x%08" B_PRIx32 " did not clear\n",
+			domain.name, intel_gpu_read(gpu, domain.ack));
+	}
+	intel_gpu_write(gpu, domain.set,
+		INTEL_MASKED_ENABLE(INTEL_FORCEWAKE_KERNEL));
+	if (!intel_gpu_wait(gpu, domain.ack, INTEL_FORCEWAKE_KERNEL,
+			INTEL_FORCEWAKE_KERNEL, kForcewakeAckTimeout, &ack)
+		&& !wait_ack_with_fallback(gpu, domain, INTEL_FORCEWAKE_KERNEL)) {
+		INTEL_GPU_LOG("forcewake %s: no ack (0x%08" B_PRIx32 ")\n",
+			domain.name, intel_gpu_read(gpu, domain.ack));
+		return B_TIMED_OUT;
+	}
+	if (log) {
+		INTEL_GPU_LOG("forcewake %s: ack 0x%08" B_PRIx32 "\n", domain.name,
+			intel_gpu_read(gpu, domain.ack));
+	}
+	return B_OK;
+}
+
+
 status_t
 intel_gpu_forcewake_get(intel_gpu& gpu)
 {
@@ -40,24 +105,8 @@ intel_gpu_forcewake_get(intel_gpu& gpu)
 
 	status_t status = B_OK;
 	for (size_t i = 0; i < B_COUNT_OF(kForcewakeDomains); i++) {
-		const forcewake_domain& domain = kForcewakeDomains[i];
-		uint32 ack;
-		if (!intel_gpu_wait(gpu, domain.ack, INTEL_FORCEWAKE_KERNEL, 0,
-				kForcewakeAckTimeout, &ack)) {
-			INTEL_GPU_LOG("forcewake %s: ack 0x%08" B_PRIx32 " did not clear\n",
-				domain.name, ack);
-		}
-		intel_gpu_write(gpu, domain.set,
-			INTEL_MASKED_ENABLE(INTEL_FORCEWAKE_KERNEL));
-		if (!intel_gpu_wait(gpu, domain.ack, INTEL_FORCEWAKE_KERNEL,
-				INTEL_FORCEWAKE_KERNEL, kForcewakeAckTimeout, &ack)) {
-			INTEL_GPU_LOG("forcewake %s: no ack (0x%08" B_PRIx32 ")\n",
-				domain.name, ack);
+		if (domain_get(gpu, kForcewakeDomains[i], true) != B_OK)
 			status = B_TIMED_OUT;
-		} else {
-			INTEL_GPU_LOG("forcewake %s: ack 0x%08" B_PRIx32 "\n", domain.name,
-				ack);
-		}
 	}
 	return status;
 }
@@ -70,4 +119,20 @@ intel_gpu_forcewake_put(intel_gpu& gpu)
 		intel_gpu_write(gpu, kForcewakeDomains[i].set,
 			INTEL_MASKED_DISABLE(INTEL_FORCEWAKE_KERNEL));
 	}
+}
+
+
+// I6: the GT wakes from RC6 for the next work. As fw_domains_get_with_
+// fallback(): each domain waits for its ack to clear, sets the kernel bit
+// and waits for the ack; no domain reset (that is the first get only).
+// Runs for every unpark, so only a failure is logged.
+status_t
+intel_gpu_forcewake_wake(intel_gpu& gpu)
+{
+	status_t status = B_OK;
+	for (size_t i = 0; i < B_COUNT_OF(kForcewakeDomains); i++) {
+		if (domain_get(gpu, kForcewakeDomains[i], false) != B_OK)
+			status = B_TIMED_OUT;
+	}
+	return status;
 }

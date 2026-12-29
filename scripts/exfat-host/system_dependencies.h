@@ -43,6 +43,7 @@ typedef int64 ino_t_r5;
 #define B_ENTRY_NOT_FOUND	(-5)
 #define B_NAME_TOO_LONG		(-6)
 #define B_BUFFER_OVERFLOW	(-7)
+#define B_NO_INIT			(-8)
 #define B_FILE_NAME_LENGTH	256
 
 #define B_LENDIAN_TO_HOST_INT16(x) (x)
@@ -50,6 +51,9 @@ typedef int64 ino_t_r5;
 #define B_LENDIAN_TO_HOST_INT64(x) (x)
 #define B_HOST_TO_LENDIAN_INT16(x) (x)
 #define B_HOST_TO_LENDIAN_INT32(x) (x)
+
+struct mutex { int unused; };
+struct MutexLocker { MutexLocker(mutex&) {} };
 
 struct fs_volume_ops { int unused; };
 struct fs_vnode_ops { int unused; };
@@ -66,7 +70,7 @@ status_t write_file_io_vec_pages(int fd, const file_io_vec* fileVecs,
 	size_t fileVecCount, const iovec* vecs, size_t vecCount, uint32* _vecIndex,
 	size_t* _vecOffset, size_t* _bytes);
 
-const void* block_cache_get(void* cache, off_t block);
+status_t block_cache_get_etc(void* cache, off_t block, const void** _data);
 void block_cache_put(void* cache, off_t block);
 void block_cache_discard(void* cache, off_t block, size_t count);
 

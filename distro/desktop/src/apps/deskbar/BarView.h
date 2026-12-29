@@ -172,6 +172,11 @@ public:
 								float* width, float* height);
 			void			SizeWindow(BRect screenFrame);
 			void			PositionWindow(BRect screenFrame);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			void			UpdateScreenEdge();
+// SPDX-SnippetEnd
 
 			void			CheckForScrolling();
 
@@ -182,6 +187,11 @@ public:
 
 			float			TeamMenuItemHeight() const;
 			float			TabHeight() const { return fTabHeight; };
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			void			FontsChanged();
+// SPDX-SnippetEnd
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
@@ -251,12 +261,20 @@ private:
 
 			float			fTabHeight;
 // SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			void			_MeasureTab();
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 			BMessageRunner*	fGrowRunner;
 			TTeamMenuItem*	fGrowItem;
 			bigtime_t		fGrowStart;
 			float			fGrowProgress;
+			int32			fScreenEdge;
+				// what app_server was told (UpdateScreenEdge())
+			float			fScreenEdgeMargin;
 // SPDX-SnippetEnd
 };
 

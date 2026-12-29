@@ -1,8 +1,45 @@
-1	english	x-vnd.R5OS-settings_mouse	379005596
+1	english	x-vnd.R5OS-settings_mouse	1082252560
+Window focus	Settings: Mouse		Window focus
+Large	Settings: Mouse		Large
+Pointer speed, clicks and scrolling	Settings: Mouse	Fixed text (owner, 19 Dec 2026): translate the meaning, keep it short	Pointer speed, clicks and scrolling
+Normal	Settings: Mouse		Normal
+Pointer speed	Settings: Mouse		Pointer speed
+Acceleration	Settings: Mouse		Acceleration
+mouse pointer cursor speed acceleration scroll wheel double-click buttons left-handed focus	Settings: Mouse	Search words, separated by spaces. Keep the English words and add words in your language.	mouse pointer cursor speed acceleration scroll wheel double-click buttons left-handed focus
+Back	Settings: Mouse		Back
+Button 6	Settings: Mouse		Button 6
+Fast	Settings: Mouse		Fast
+Focus mode:	Settings: Mouse		Focus mode:
+Focus follows mouse	Settings: Mouse		Focus follows mouse
+Left-handed (swap left and right)	Settings: Mouse		Left-handed (swap left and right)
+Scroll speed	Settings: Mouse		Scroll speed
+Scrolling and pointer	Settings: Mouse		Scrolling and pointer
+Button 4	Settings: Mouse		Button 4
+Left button	Settings: Mouse		Left button
+It works. Double-click again	Settings: Mouse		It works. Double-click again
 Mouse	Settings: Mouse		Mouse
-Opens the existing program in its own window.	Settings: Launcher pages		Opens the existing program in its own window.
-OK	Settings: Launcher pages		OK
-Mouse speed, focus, and the scroll wheel.	Settings: Mouse		Mouse speed, focus, and the scroll wheel.
-Could not open %name%.	Settings: Launcher pages		Could not open %name%.
-input pointer focus	Settings: Mouse	Search words, separated by spaces. Keep the English words and add words in your language.	input pointer focus
-Open	Settings: Launcher pages		Open
+Click an inactive window to use it	Settings: Mouse		Click an inactive window to use it
+Click	Settings: Mouse		Click
+Buttons	Settings: Mouse		Buttons
+Middle click	Settings: Mouse		Middle click
+Click a button to choose what it does	Settings: Mouse		Click a button to choose what it does
+Double-click speed	Settings: Mouse		Double-click speed
+Button	Settings: Mouse		Button
+Double-click here to test	Settings: Mouse		Double-click here to test
+Off	Settings: Mouse		Off
+No mouse found.	Settings: Mouse		No mouse found.
+Click to focus and raise	Settings: Mouse		Click to focus and raise
+Right-click	Settings: Mouse		Right-click
+Mouse:	Settings: Mouse		Mouse:
+Right button	Settings: Mouse		Right button
+Forward	Settings: Mouse		Forward
+Button 5	Settings: Mouse		Button 5
+Slow	Settings: Mouse		Slow
+Middle button	Settings: Mouse		Middle button
+Buttons:	Settings: Mouse		Buttons:
+Moving and clicking	Settings: Mouse		Moving and clicking
+High	Settings: Mouse		High
+Click to focus	Settings: Mouse		Click to focus
+Pointer size:	Settings: Mouse		Pointer size:
+Extra large	Settings: Mouse		Extra large
+Natural scrolling (content follows your fingers)	Settings: Mouse		Natural scrolling (content follows your fingers)

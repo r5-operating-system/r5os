@@ -1,0 +1,20 @@
+R5: ANV keeps the render node path in a 20-byte array, enough for Linux
+"/dev/dri/renderD128" (19 characters). The R5 node "/dev/gpu/intel_extreme/0"
+is 24, so snprintf() in anv_physical_device_try_create() cut it to
+"/dev/gpu/intel_extr" and the second open() in anv_CreateDevice() failed:
+VK_ERROR_INITIALIZATION_FAILED at that open on the X1 (13 Dec 2026). The
+assert on the length is compiled out in a release build.
+
+--- a/src/intel/vulkan/anv_private.h
++++ b/src/intel/vulkan/anv_private.h
+@@ -1478,7 +1478,9 @@
+     struct list_head                            link;
+ 
+     struct anv_instance *                       instance;
+-    char                                        path[20];
++    /* R5: room for "/dev/gpu/<driver>/<n>"; Linux needed 20 for
++     * "/dev/dri/renderD128". */
++    char                                        path[64];
+     struct intel_device_info                      info;
+ 
+     struct brw_compiler *                       compiler;

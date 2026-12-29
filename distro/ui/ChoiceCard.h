@@ -121,7 +121,7 @@ public:
 			// A dashed border instead of the solid one (4 on, 3 off; the
 			// corners solid), for a card that adds something rather than
 			// being one of the choices: the Theme page's "Save as theme…".
-			// The chosen and focus rings stay solid. Added 9 Dec 2026.
+			// The chosen and focus rings are solid. Added 9 Dec 2026.
 			void				SetDashedBorder(bool dashed);
 			bool				DashedBorder() const;
 
@@ -129,8 +129,8 @@ public:
 			// page): the picture of SetPicture() kept in shape at the left
 			// in a box of pictureSize, the title bold and the summary in
 			// the small font beside it, one line each; chosen, it is filled
-			// lightly with the accent and ringed in it, in the keyboard
-			// navigation color while it or its parent has the focus. It is
+			// lightly with the accent and ringed in it, with the focus ring
+			// inside while it or its parent has the focus. It is
 			// drawn by the same routine as an item of BCardStrip, so the
 			// two look the same. An empty size turns it off. It wins over
 			// the other layouts. Added 13 Dec 2026 (#4996).

@@ -12,9 +12,14 @@ Every published release r5-<version>-build<N> made by
 scripts/publish-release.py carries channel.json, channel.sig and
 r5-update-packages.tar. The newest KEEP of them become:
 
-    OUT/channel.json, OUT/channel.sig       the newest build
-    OUT/builds/<N>/channel.json, channel.sig
-    OUT/builds/<N>/packages/<file>.hpkg     what channel.json lists
+    OUT/updates/channel.json, channel.sig   the newest build
+    OUT/updates/builds/<N>/channel.json, channel.sig
+    OUT/updates/builds/<N>/packages/<file>.hpkg   what channel.json lists
+
+Nothing may ever be put at OUT/channel.json. R5 2026.1 Alpha 1 looks for its
+updates there, and its update service leaves out packages that are new, such
+as the LLVM that Mesa 26 needs. There is no update from Alpha 1 (owner,
+28 Dec 2026): it finds nothing and the person installs the newest R5.
 
 Before anything is put on the site, each channel.json must verify with the
 R5 release key in the tree (distro/release/r5-release-key.pem), name the
@@ -39,6 +44,8 @@ ROOT = Path(__file__).resolve().parents[1]
 REPO = os.environ.get("GITHUB_REPOSITORY", "r5-operating-system/r5os")
 PUBLIC_KEY = ROOT / "distro" / "release" / "r5-release-key.pem"
 KEEP = 3
+# The folder of the channel, as in distro/update/product-channel.json.
+CHANNEL = "updates"
 TAG = re.compile(r"^r5-[0-9a-z.\-]+-build([0-9]+)$")
 ASSETS = ("channel.json", "channel.sig", "r5-update-packages.tar")
 # GitHub Pages publishes at most 1 GB; stay clear of it.
@@ -153,17 +160,19 @@ def main() -> int:
     (out / "index.html").write_text(
         "<!doctype html><meta charset=utf-8><title>R5 updates</title>"
         "<p>This is where R5 Operating System looks for its updates. "
-        "Downloads are on <a href=\"https://r5-operating-system.github.io/"
+        "Downloads are on <a href=\"https://www.r5os.org/"
         "download/\">the R5 website</a>.</p>\n", encoding="utf-8")
 
+    channel = out / CHANNEL
+    channel.mkdir()
     chosen = releases()[:KEEP]
     with tempfile.TemporaryDirectory() as work:
         for build, tag in chosen:
-            add_build(build, tag, out, Path(work))
+            add_build(build, tag, channel, Path(work))
     if chosen:
-        newest = out / "builds" / str(chosen[0][0])
+        newest = channel / "builds" / str(chosen[0][0])
         for name in ("channel.json", "channel.sig"):
-            shutil.copy2(newest / name, out / name)
+            shutil.copy2(newest / name, channel / name)
         print(f"channel: build {chosen[0][0]}")
     else:
         print("no release with an update yet: the site has no channel.json")

@@ -18,6 +18,7 @@
 #include <Region.h>
 
 #include "HWInterface.h"
+#include "R5Scale.h"
 #include "WindowBuffer.h"
 
 
@@ -61,8 +62,12 @@ public:
 	virtual	status_t			CopyBackToFront(const BRect& frame);
 
 	// Desktop thread, with all windows locked.
+	// Everything in this interface is in the pixels of the screen. map is
+	// how the window's drawing gets there (R5Scale.h), the identity on a
+	// screen without scaling.
 			void				SetBuffer(WindowBuffer* buffer, int32 left,
-									int32 top);
+									int32 top, const r5_scale_map& map);
+			const r5_scale_map&	Map() const { return fMap; }
 			WindowBuffer*		Buffer() const { return fBuffer.Get(); }
 	// 7 Dec 2026 (Skia CPU): the memory a CPU window draws into (the back
 	// buffer, else the buffer itself), with the buffer's layout; NULL for a
@@ -84,6 +89,7 @@ private:
 			BReference<WindowBuffer> fBuffer;
 			int32				fLeft;
 			int32				fTop;
+			r5_scale_map		fMap;
 			WindowBufferView	fView;
 			BReference<WindowBackBuffer> fBack;
 			WindowBufferView	fBackView;

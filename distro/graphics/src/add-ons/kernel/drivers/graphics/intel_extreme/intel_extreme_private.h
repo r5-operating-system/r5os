@@ -15,6 +15,19 @@
 
 #include "intel_extreme.h"
 #include "lock.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "intel_extreme_share.h"
+
+#include <kernel/lock.h>
+
+
+struct intel_aperture_memory {
+	intel_aperture_memory*	next;
+	addr_t					base;
+};
+// SPDX-SnippetEnd
 
 
 struct intel_info {
@@ -71,6 +84,40 @@ struct intel_info {
 	DeviceType		device_type;
 
 	enum pch_info	pch_info;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The card is shared (docs/GRAPHICS.md, "Sharing an Intel card"). The
+	// screen (open_count) and another drawing driver (gt_taken) each hold
+	// one count of card_users; the last one turns the card off. All of it
+	// changes under gLock.
+	int32			card_users;
+	bool			gt_taken;
+		// acquire(): the drawing engines belong to another driver
+	bool			irq_installed;
+
+	// The other driver's interrupt hook. gt_hook and gt_cookie change only
+	// while gt_hook_on is 0 and gt_hook_running was seen at 0.
+	intel_gt_interrupt_hook	gt_hook;
+	void*			gt_cookie;
+	int32			gt_hook_on;
+	int32			gt_hook_running;
+
+	spinlock		master_lock;
+		// the master interrupt register, with irq_installed and all of
+		// gt_held*
+	bool			gt_held;
+		// a call of the hook waits for interrupt_done(): the master stays off
+	bigtime_t		gt_held_since;
+	bigtime_t		gt_held_longest;
+		// since acquire(), in microseconds
+	bigtime_t		gt_held_logged;
+
+	mutex			memory_lock;
+	intel_aperture_memory*	memory;
+		// what the screen side has allocated: freed when it closes, also
+		// while the aperture stays for the other driver
+// SPDX-SnippetEnd
 };
 
 
@@ -103,10 +150,34 @@ find_reg(const intel_info& info, uint32 target)
 
 extern bool parse_vbt_from_bios(struct intel_shared_info* info);
 extern status_t intel_free_memory(intel_info& info, addr_t offset);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+extern status_t intel_free_user_memory(intel_info& info, addr_t offset);
+// SPDX-SnippetEnd
 extern status_t intel_allocate_memory(intel_info& info, size_t size,
 	size_t alignment, uint32 flags, addr_t* _offset,
 	phys_addr_t* _physicalBase = NULL);
 extern status_t intel_extreme_init(intel_info& info);
 extern void intel_extreme_uninit(intel_info& info);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Every call below needs gLock.
+extern bool intel_render_wanted(intel_info& info);
+	// the settings switch R5's own drawing side on for this card
+extern status_t intel_share_start(intel_info& info);
+extern void intel_share_stop(intel_info& info);
+extern status_t intel_set_gt_hook(intel_info& info,
+	intel_gt_interrupt_hook hook, void* cookie);
+// Except these two, which take master_lock only.
+extern status_t intel_gt_interrupt_done(intel_info& info);
+extern void intel_share_abandon(intel_info& info);
+
+// driver.cpp: finds the cards for whoever comes first, init_driver() or the
+// module of intel_share.cpp, and forgets them after the last put
+extern status_t intel_driver_get();
+extern void intel_driver_put();
+// SPDX-SnippetEnd
 
 #endif  /* INTEL_EXTREME_PRIVATE_H */

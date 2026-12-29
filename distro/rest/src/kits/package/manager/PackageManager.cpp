@@ -11,11 +11,30 @@
 #include <package/manager/PackageManager.h>
 
 #include <glob.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <errno.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include <map>
+
+#include <FindDirectory.h>
+#include <Path.h>
+#include <package/PackageSource.h>
+#include <package/PackagesDirectoryDefs.h>
+// SPDX-SnippetEnd
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 #include <Application.h>
+
+#include <memory>
+#include <new>
+
+#include <PowerRoster.h>
 // SPDX-SnippetEnd
 #include <Catalog.h>
 #include <Directory.h>
@@ -55,6 +74,66 @@ namespace BPackageKit {
 namespace BManager {
 
 namespace BPrivate {
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static bool
+is_specified(const BSolverPackageSpecifierList& specifiers, BSolverPackage* package)
+{
+	for (int32 i = 0; i < specifiers.CountSpecifiers(); i++) {
+		if (specifiers.SpecifierAt(i)->Package() == package)
+			return true;
+	}
+	return false;
+}
+
+
+/*!	An update stays with the source a package came from (PackageSource):
+	the packages of that name in every other repository leave the solver, or
+	the repository with the best priority would take over the package. A
+	package whose source is not known is updated as before. Installing is
+	not limited; that is how a person changes the source.
+*/
+static void
+keep_package_sources(const BPackageManager& manager,
+	const BSolverPackageSpecifierList& specifiers)
+{
+	BPackageKit::BPrivate::PackageSource sources;
+	std::map<BString, BString> identifiers;
+
+	const BPackageManager::InstalledRepositoryList& installed
+		= manager.InstalledRepositories();
+	for (int32 i = 0; i < installed.CountItems(); i++) {
+		BPackageManager::InstalledRepository* repository = installed.ItemAt(i);
+		for (int32 k = 0; k < repository->CountPackages(); k++) {
+			BSolverPackage* package = repository->PackageAt(k);
+			BPath path;
+			repository->GetPackagePath(package, path);
+			BString name;
+			BString identifier;
+			if (sources.Get(path.Path(), name, identifier) == B_OK)
+				identifiers[package->Name()] = identifier;
+		}
+	}
+
+	const BPackageManager::RemoteRepositoryList& remote = manager.OtherRepositories();
+	for (int32 i = 0; i < remote.CountItems(); i++) {
+		BPackageManager::RemoteRepository* repository = remote.ItemAt(i);
+		for (int32 k = repository->CountPackages() - 1; k >= 0; k--) {
+			BSolverPackage* package = repository->PackageAt(k);
+			std::map<BString, BString>::const_iterator found
+				= identifiers.find(package->Name());
+			if (found != identifiers.end()
+				&& found->second != repository->Config().Identifier()
+				&& !is_specified(specifiers, package)) {
+				repository->DeletePackage(package);
+			}
+		}
+	}
+}
+// SPDX-SnippetEnd
 
 
 // #pragma mark - BPackageManager
@@ -127,8 +206,19 @@ BPackageManager::Init(uint32 flags)
 			// Only add the home repository if the directory exists
 			BPath path;
 			status_t error = find_directory(B_USER_PACKAGES_DIRECTORY, &path);
-			if (error == B_OK && BEntry(path.Path()).Exists())
-				_AddInstalledRepository(fHomeRepository);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (error == B_OK && BEntry(path.Path()).Exists()) {
+				// Since the home layout of 9 Dec 2026 nobody has packages of
+				// their own: the folder may still be there, and the
+				// package_daemon has no volume for it.
+				try {
+					_AddInstalledRepository(fHomeRepository);
+				} catch (BFatalErrorException&) {
+				}
+			}
+// SPDX-SnippetEnd
 		}
 	}
 
@@ -306,6 +396,12 @@ BPackageManager::Update(const BSolverPackageSpecifierList& packages)
 	Init(B_ADD_INSTALLED_REPOSITORIES | B_ADD_REMOTE_REPOSITORIES
 		| B_REFRESH_REPOSITORIES);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	keep_package_sources(*this, packages);
+// SPDX-SnippetEnd
+
 	// solve
 	const BSolverPackageSpecifier* unmatchedSpecifier;
 	status_t error = fSolver->Update(packages, true,
@@ -332,6 +428,12 @@ BPackageManager::FullSync()
 {
 	Init(B_ADD_INSTALLED_REPOSITORIES | B_ADD_REMOTE_REPOSITORIES
 		| B_REFRESH_REPOSITORIES);
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	keep_package_sources(*this, BSolverPackageSpecifierList());
+// SPDX-SnippetEnd
 
 	// solve
 	status_t error = fSolver->FullSync();
@@ -520,6 +622,18 @@ BPackageManager::_ConfirmChanges(bool fromMostSpecific)
 void
 BPackageManager::_ApplyPackageChanges(bool fromMostSpecific)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The computer does not go to sleep by itself during the downloads and the
+	// installation. Everything that installs comes here.
+	std::unique_ptr<BPowerKit::BPowerHold> awake;
+	if (BPowerRoster().CanSleep()) {
+		awake.reset(new(std::nothrow) BPowerKit::BPowerHold(
+			B_HOLD_SYSTEM_AWAKE, B_TRANSLATE("Installing software")));
+	}
+	// SPDX-SnippetEnd
+
 	int32 count = fInstalledRepositories.CountItems();
 	if (fromMostSpecific) {
 		for (int32 i = count - 1; i >= 0; i--)
@@ -657,6 +771,18 @@ retryDownload:
 				DIE(error, "Failed to download package %s",
 					package->Info().Name().String());
 			}
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// The source goes with the file into the packages folder. On a
+			// file system without attributes it stays unknown.
+			BNode packageFile(&entry);
+			if (packageFile.InitCheck() == B_OK) {
+				BPackageKit::BPrivate::PackageSource::Set(packageFile,
+					remoteRepository->Name(), remoteRepository->Config().Identifier());
+			}
+// SPDX-SnippetEnd
 		} else if (package->Repository() != &installationRepository) {
 			// clone the existing package
 			LocalRepository* localRepository
@@ -724,21 +850,44 @@ BPackageManager::_CommitPackageChanges(Transaction& transaction)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-	BEntry transactionDirectoryEntry;
-	error = transaction.TransactionDirectory()
-		.GetEntry(&transactionDirectoryEntry);
-	if (error == B_OK)
-		error = transactionDirectoryEntry.Remove();
-	if (error != B_OK && error != B_ENTRY_NOT_FOUND) {
-		// package_daemon has usually removed the directory already. The
-		// file system checks write permission on administrative/ before it
-		// finds that the name is gone, so an administrator who is not
-		// uid 0 got B_PERMISSION_DENIED for a directory that is not there
-		// (#4790). A directory that is gone is not an error.
+	if (geteuid() != 0) {
+		// package_daemon removes the directory as uid 0 after the commit.
+		// For the system location it gives it to root first (root:root,
+		// mode 0700), so this process cannot even look it up: GetEntry()
+		// needs ".." inside it and failed with B_PERMISSION_DENIED, which
+		// the check below (#4790) could not tell from a real leftover
+		// (Appsolutely, 21 Dec 2026). Only check by name that it is gone.
+		BPath path;
+		error = find_directory(installationRepository.Location()
+				== B_PACKAGE_INSTALLATION_LOCATION_HOME
+			? B_USER_PACKAGES_DIRECTORY : B_SYSTEM_PACKAGES_DIRECTORY, &path);
+		if (error == B_OK)
+			error = path.Append(PACKAGES_DIRECTORY_ADMIN_DIRECTORY);
+		if (error == B_OK) {
+			error = path.Append(
+				transaction.ActivationTransaction().TransactionDirectoryName());
+		}
 		struct stat st;
-		if (transactionDirectoryEntry.InitCheck() == B_OK
-			&& transactionDirectoryEntry.GetStat(&st) == B_ENTRY_NOT_FOUND) {
-			error = B_OK;
+		if (error == B_OK && lstat(path.Path(), &st) == 0) {
+			// still there: package_daemon could not remove it, which as
+			// root only happens when something is left in it (it logs why)
+			error = B_DIRECTORY_NOT_EMPTY;
+		} else if (error == B_OK && errno != ENOENT)
+			error = errno;
+	} else {
+		BEntry transactionDirectoryEntry;
+		error = transaction.TransactionDirectory()
+			.GetEntry(&transactionDirectoryEntry);
+		if (error == B_OK)
+			error = transactionDirectoryEntry.Remove();
+		if (error != B_OK && error != B_ENTRY_NOT_FOUND) {
+			// package_daemon has usually removed the directory already (#4790).
+			// A directory that is gone is not an error.
+			struct stat st;
+			if (transactionDirectoryEntry.InitCheck() == B_OK
+				&& transactionDirectoryEntry.GetStat(&st) == B_ENTRY_NOT_FOUND) {
+				error = B_OK;
+			}
 		}
 	}
 	if (error != B_OK && error != B_ENTRY_NOT_FOUND) {

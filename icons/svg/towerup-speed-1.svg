@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors -->
+<!-- SPDX-License-Identifier: MIT -->
+<!-- R5 icon towerup-speed-1, written by scripts/export-icons.py from icons/hvif/towerup-speed-1.hvif -->
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" fill-rule="nonzero">
+<defs><linearGradient id="g2" gradientUnits="userSpaceOnUse" x1="-64" y1="0" x2="64" y2="0" gradientTransform="matrix(0 0.417 -0.417 0 31.702 33.968)"><stop offset="0" stop-color="#98dcaf"/><stop offset="1" stop-color="#32b95f"/></linearGradient></defs>
+<path d="M2.548 5.861L11.383 0.7L61.452 30.199L53.214 36.083L3.458 63.3L2.548 5.861Z" fill="#000000"/>
+<path d="M5.008 7.274L11.414 3.537L58.396 30.231L51.989 33.968L5.008 60.662L5.008 7.274Z" fill="#238242"/>
+<path d="M5.008 7.274L5.008 60.662L51.989 33.968L5.008 7.274Z" fill="url(#g2)"/>
+</svg>

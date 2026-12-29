@@ -6,8 +6,9 @@
 
 /*!	/dev/misc/efi_vars: the firmware's boot variables for uid 0, on top of
 	the EFI runtime module (generic/efi/v1). The interface and the rules are
-	in <r5_efi_vars.h> and docs/EFI-RUNTIME.md. The driver is not published
-	when the module does not load.
+	in <r5_efi_vars.h> and docs/EFI-RUNTIME.md. The device is published on
+	every start through EFI, so its presence tells the installer how the
+	computer started; it cannot be opened when the module does not load.
 
 	Every buffer of the caller is a userland address and is only touched
 	with user_memcpy(); the module copies again into its own buffers before
@@ -24,6 +25,8 @@
 
 #include <KernelExport.h>
 
+#include <boot/r5_efi_runtime.h>
+#include <boot_item.h>
 #include <kernel.h>
 
 
@@ -281,6 +284,9 @@ efi_vars_open(const char* name, uint32 flags, void** _cookie)
 	*_cookie = NULL;
 	if (geteuid() != 0)
 		return B_PERMISSION_DENIED;
+	// Safe mode, "efi_runtime false", or firmware without variable services
+	if (sEFI == NULL)
+		return B_NOT_SUPPORTED;
 	return B_OK;
 }
 
@@ -353,17 +359,18 @@ static device_hooks sHooks = {
 status_t
 init_hardware()
 {
-	return B_OK;
+	// Only the EFI boot loader hands this over: no device on a BIOS start.
+	return get_boot_item(R5_EFI_RUNTIME_BOOT_ITEM, NULL) != NULL
+		? B_OK : B_ERROR;
 }
 
 
 status_t
 init_driver()
 {
-	// Without the module (BIOS start, safe mode, "efi_runtime false", ...)
-	// there is no device.
+	// Without the module the device is there, but open() refuses.
 	if (get_module(B_EFI_MODULE_NAME, (module_info**)&sEFI) != B_OK)
-		return B_ERROR;
+		sEFI = NULL;
 	return B_OK;
 }
 
@@ -371,7 +378,8 @@ init_driver()
 void
 uninit_driver()
 {
-	put_module(B_EFI_MODULE_NAME);
+	if (sEFI != NULL)
+		put_module(B_EFI_MODULE_NAME);
 	sEFI = NULL;
 }
 

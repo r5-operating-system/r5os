@@ -45,6 +45,23 @@ hey Tracker get Frame of Window 0 >> "$out/notes.txt" 2>&1
 say shot base
 other_picture base
 
+# Tracker starts while both screens are already on, and no screen changes
+# after it (issue #5615): both must have the picture again, and the syslog
+# has a new "Tracker: wallpaper:" line with both.
+lines=$(grep -a -c "Tracker: wallpaper:.*; screen 1 " /var/log/syslog)
+hey Tracker quit >> "$out/notes.txt" 2>&1
+sleep 5
+/boot/system/Tracker > /dev/null 2>&1 &
+sleep 15
+after=$(grep -a -c "Tracker: wallpaper:.*; screen 1 " /var/log/syslog)
+if [ "$after" -gt "$lines" ]; then
+	note "PASS Tracker names both screens after its own restart"
+else
+	note "FAIL no Tracker: wallpaper: line with screen 1 after its restart"
+fi
+say shot tracker-restart
+other_picture tracker-restart
+
 # The Wallpaper page.
 /boot/system/preferences/Settings --page wallpaper &
 sleep 10

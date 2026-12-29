@@ -5,7 +5,8 @@
  * exFAT updates from the public specification (Microsoft, 2019): allocation
  * bitmap, FAT chains, NoFatChain, directory-entry checksums, name hash,
  * valid data length and the dirty flag. This file does not contain code
- * from Linux fs/exfat, exfatprogs or exfat-fuse.
+ * from Linux fs/exfat, exfatprogs or exfat-fuse. civil_from_days() is
+ * Howard Hinnant's public-domain date algorithm (see there).
  */
 
 #ifdef EXFAT_HOST_TEST
@@ -37,8 +38,11 @@ enum {
 	kTypeUpcase		= EXFAT_ENTRY_TYPE_UPPERCASE,
 	kTypeLabel		= EXFAT_ENTRY_TYPE_LABEL,
 	kNameMax		= 255,
+	kReplacementCharacter	= 0xfffd,
 	kDirMax			= 256 * 1024 * 1024,
-	kBitmapMax		= 32 * 1024 * 1024
+	kBitmapMax		= 32 * 1024 * 1024,
+	kMaxUnreadable	= 16
+		// blocks of the FAT that a search for free clusters passes over
 };
 
 
@@ -46,6 +50,9 @@ struct work {
 	exfat_store*	store;
 	exfat_disk*		disk;
 	uint8*			block;
+	bool			new_name;
+		// A set in two blocks is not written over the old one.
+	uint32			unreadable;
 };
 
 
@@ -123,6 +130,8 @@ work_open(exfat_store* store, exfat_disk* disk, work* out)
 {
 	out->store = store;
 	out->disk = disk;
+	out->new_name = false;
+	out->unreadable = 0;
 	// Never on the stack: a kernel stack is small, and a disk that is an image
 	// file runs another file system on top of these frames.
 	out->block = (uint8*)malloc(disk->block_size);
@@ -140,13 +149,18 @@ work_close(work* job)
 }
 
 
+/*!	The length can be a damaged one from the disk. One that does not fit on the
+	volume gives one cluster more than there are, so that it is never taken for a
+	small one.
+*/
 static uint32
 clusters_for(const exfat_disk* disk, uint64 length)
 {
-	uint32 size = cluster_size(disk);
 	if (length == 0)
 		return 0;
-	return (uint32)((length + size - 1) / size);
+	uint64 count = (length - 1) / cluster_size(disk) + 1;
+	return count > disk->cluster_count ? disk->cluster_count + 1
+		: (uint32)count;
 }
 
 
@@ -171,6 +185,19 @@ flush_blocks(work* job, uint64 block, uint32 count)
 }
 
 
+/*!	After an error that leaves a change half done. The blocks that are changed
+	already go to the disk first: an unmount drops what a read-only volume still
+	has in the block cache, and that can be of files that were closed long ago.
+*/
+static void
+stop_writing(work* job)
+{
+	if (job->disk->can_write)
+		flush_blocks(job, 0, 0);
+	job->disk->can_write = false;
+}
+
+
 static uint64
 cluster_block(const exfat_disk* disk, uint32 cluster)
 {
@@ -183,7 +210,7 @@ static status_t
 fat_get(work* job, uint32 cluster, uint32* value)
 {
 	if (cluster < 2 || cluster > job->disk->cluster_count + 1) {
-		job->disk->can_write = false;
+		stop_writing(job);
 		return B_BAD_DATA;
 	}
 	uint32 per = job->disk->block_size / 4;
@@ -200,7 +227,7 @@ static status_t
 fat_set(work* job, uint32 cluster, uint32 value)
 {
 	if (cluster < 2 || cluster > job->disk->cluster_count + 1) {
-		job->disk->can_write = false;
+		stop_writing(job);
 		return B_BAD_DATA;
 	}
 	uint32 per = job->disk->block_size / 4;
@@ -217,6 +244,36 @@ static bool
 cluster_ok(const exfat_disk* disk, uint32 cluster)
 {
 	return cluster >= 2 && (uint64)cluster <= (uint64)disk->cluster_count + 1;
+}
+
+
+static bool
+range_ok(const exfat_disk* disk, uint32 first, uint32 count)
+{
+	return count > 0 && cluster_ok(disk, first)
+		&& (uint64)first + count - 1 <= (uint64)disk->cluster_count + 1;
+}
+
+
+/*!	Whether a file can have these clusters. The numbers come from the disk. A FAT
+	chain that ends too early is only seen by following it.
+*/
+static bool
+allocation_ok(const exfat_disk* disk, uint32 first, uint64 length, uint8 flags)
+{
+	const uint32 count = clusters_for(disk, length);
+	if (count == 0)
+		return true;
+	return count <= disk->cluster_count
+		&& range_ok(disk, first, (flags & kFlagNoFat) != 0 ? count : 1);
+}
+
+
+bool
+exfat_length_ok(const exfat_disk* disk, const exfat_node* node)
+{
+	return allocation_ok(disk, node->first_cluster, node->data_length,
+		node->flags);
 }
 
 
@@ -308,6 +365,8 @@ next_cluster(work* job, uint32 first, uint64 dataLength, uint8 flags,
 	if (index + 1 >= count)
 		return B_ENTRY_NOT_FOUND;
 	if ((flags & kFlagNoFat) != 0) {
+		if (!cluster_ok(job->disk, cluster + 1))
+			return B_BAD_DATA;
 		*next = cluster + 1;
 		return B_OK;
 	}
@@ -330,7 +389,17 @@ cluster_at(work* job, uint32 first, uint64 dataLength, uint8 flags,
 	uint64 index = byte / size;
 	if (index >= job->disk->cluster_count)
 		return B_BAD_DATA;
+	if (!cluster_ok(job->disk, first))
+		return B_BAD_DATA;
 	uint32 current = first;
+	if ((flags & kFlagNoFat) != 0) {
+		if (index != 0 && index >= clusters_for(job->disk, dataLength))
+			return B_ENTRY_NOT_FOUND;
+		if (!range_ok(job->disk, first, (uint32)index + 1))
+			return B_BAD_DATA;
+		current = first + (uint32)index;
+		index = 0;
+	}
 	for (uint64 step = 0; step < index; step++) {
 		uint32 next;
 		status_t status = next_cluster(job, first, dataLength, flags, current,
@@ -435,9 +504,7 @@ zero_cluster(work* job, uint32 cluster)
 static bool
 bitmap_run_free(const exfat_disk* disk, uint32 start, uint32 count)
 {
-	if (count == 0 || start < 2)
-		return false;
-	if ((uint64)start + count - 1 > (uint64)disk->cluster_count + 1)
+	if (!range_ok(disk, start, count))
 		return false;
 	for (uint32 index = 0; index < count; index++) {
 		if (bitmap_test(disk, start + index))
@@ -448,22 +515,10 @@ bitmap_run_free(const exfat_disk* disk, uint32 start, uint32 count)
 
 
 static status_t
-bitmap_take(work* job, uint32 start, uint32 count)
-{
-	for (uint32 index = 0; index < count; index++) {
-		if (bitmap_test(job->disk, start + index))
-			return B_BAD_DATA;
-		bitmap_assign(job->disk, start + index, true);
-		if (job->disk->free_clusters > 0)
-			job->disk->free_clusters--;
-	}
-	return bitmap_flush(job, start, count);
-}
-
-
-static status_t
 bitmap_give(work* job, uint32 start, uint32 count)
 {
+	if (!range_ok(job->disk, start, count))
+		return B_BAD_DATA;
 	for (uint32 index = 0; index < count; index++) {
 		if (bitmap_test(job->disk, start + index)) {
 			bitmap_assign(job->disk, start + index, false);
@@ -471,6 +526,78 @@ bitmap_give(work* job, uint32 start, uint32 count)
 		}
 	}
 	return bitmap_flush(job, start, count);
+}
+
+
+static status_t
+bitmap_take(work* job, uint32 start, uint32 count)
+{
+	if (!bitmap_run_free(job->disk, start, count))
+		return B_BAD_DATA;
+	for (uint32 index = 0; index < count; index++) {
+		bitmap_assign(job->disk, start + index, true);
+		if (job->disk->free_clusters > 0)
+			job->disk->free_clusters--;
+	}
+	status_t status = bitmap_flush(job, start, count);
+	if (status != B_OK) {
+		// Nobody gets them. What is on the disk of it does no harm.
+		bitmap_give(job, start, count);
+	}
+	return status;
+}
+
+
+/*!	Whether a search for free clusters can go on after an error of the disk in
+	the FAT. \a _last is the last cluster in the same block of the FAT then. The
+	next searches begin behind it. A disk that is gone gives an error for each
+	block, so there is a limit.
+*/
+static bool
+skip_unreadable(work* job, status_t status, uint32 cluster, uint32* _last)
+{
+	if (status != B_IO_ERROR || job->unreadable >= kMaxUnreadable)
+		return false;
+	job->unreadable++;
+	const uint32 end = job->disk->cluster_count + 1;
+	const uint32 perBlock = job->disk->block_size / 4;
+	const uint32 left = perBlock - 1 - cluster % perBlock;
+	*_last = end - cluster > left ? cluster + left : end;
+	job->disk->hint = *_last < end ? *_last + 1 : 2;
+	return true;
+}
+
+
+/*!	Takes free clusters that lie side by side. When the FAT says that one of them
+	is bad, none is taken: \a _bad is that one then, and it is not free any more.
+	When the FAT cannot be read there, \a _bad is the last cluster to pass over.
+	Otherwise \a _bad is 0.
+*/
+static status_t
+take_run(work* job, uint32 start, uint32 count, uint32* _bad)
+{
+	*_bad = 0;
+	if (!range_ok(job->disk, start, count))
+		return B_BAD_DATA;
+	const uint32 perBlock = job->disk->block_size / 4;
+	const uint32 end = start + count;
+	uint32 cluster = start;
+	while (cluster < end) {
+		status_t status = read_block(job,
+			job->disk->fat_block + (uint64)cluster / perBlock);
+		if (skip_unreadable(job, status, cluster, _bad))
+			return B_OK;
+		if (status != B_OK)
+			return status;
+		do {
+			if (r32(job->block + (cluster % perBlock) * 4) == kClusterBad) {
+				*_bad = cluster;
+				return bitmap_take(job, cluster, 1);
+			}
+			cluster++;
+		} while (cluster < end && cluster % perBlock != 0);
+	}
+	return bitmap_take(job, start, count);
 }
 
 
@@ -529,13 +656,15 @@ alloc_one(work* job, uint32* cluster)
 				break;
 			uint32 fat;
 			status_t status = fat_get(job, candidate, &fat);
+			uint32 skipped;
+			if (skip_unreadable(job, status, candidate, &skipped)) {
+				cursor = skipped + 1;
+				continue;
+			}
 			if (status != B_OK)
 				return status;
 			if (fat == kClusterBad) {
-				bitmap_assign(disk, candidate, true);
-				if (disk->free_clusters > 0)
-					disk->free_clusters--;
-				status = bitmap_flush(job, candidate, 1);
+				status = bitmap_take(job, candidate, 1);
 				if (status != B_OK)
 					return status;
 				cursor = candidate + 1;
@@ -562,13 +691,16 @@ alloc_run(work* job, uint32 count, uint32 prefer, uint32* first)
 	if (disk->free_clusters < count)
 		return B_DEVICE_FULL;
 	uint32 last = disk->cluster_count + 1;
+	uint32 bad;
 	if (bitmap_run_free(disk, prefer, count)) {
-		status_t status = bitmap_take(job, prefer, count);
+		status_t status = take_run(job, prefer, count, &bad);
 		if (status != B_OK)
 			return status;
-		*first = prefer;
-		disk->hint = (uint64)prefer + count <= last ? prefer + count : 2;
-		return B_OK;
+		if (bad == 0) {
+			*first = prefer;
+			disk->hint = (uint64)prefer + count <= last ? prefer + count : 2;
+			return B_OK;
+		}
 	}
 	uint32 hint = (disk->hint >= 2 && disk->hint <= last) ? disk->hint : 2;
 	for (int pass = 0; pass < 2; pass++) {
@@ -586,9 +718,15 @@ alloc_run(work* job, uint32 count, uint32 prefer, uint32* first)
 				run++;
 				start++;
 				if (run == count) {
-					status_t status = bitmap_take(job, begin, count);
+					status_t status = take_run(job, begin, count, &bad);
 					if (status != B_OK)
 						return status;
+					if (bad != 0) {
+						start = bad + 1;
+						begin = start;
+						run = 0;
+						continue;
+					}
 					*first = begin;
 					disk->hint = (uint64)begin + count <= last
 						? begin + count : 2;
@@ -680,7 +818,14 @@ name_equal(const exfat_disk* disk, const uint16* left, const uint16* right,
 }
 
 
-/* Howard Hinnant, public domain (civil_from_days, 2013). */
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: Howard Hinnant (public domain)
+// SPDX-License-Identifier: LicenseRef-Public-Domain
+// civil_from_days() is Howard Hinnant's algorithm from "chrono-Compatible
+// Low-Level Date Algorithms"
+// (https://howardhinnant.github.io/date_algorithms.html), which he donated to
+// the public domain. Only the types and the way the result is returned are
+// R5's.
 static void
 civil_from_days(int64 days, int* year, unsigned* month, unsigned* day)
 {
@@ -698,6 +843,7 @@ civil_from_days(int64 days, int* year, unsigned* month, unsigned* day)
 	*month = m;
 	*day = d;
 }
+// SPDX-SnippetEnd
 
 
 static void
@@ -819,14 +965,25 @@ utf8_to_utf16(const char* text, uint16* name, uint8* units)
 		return B_BAD_VALUE;
 	if (count == 2 && name[0] == '.' && name[1] == '.')
 		return B_BAD_VALUE;
-	for (uint32 index = 0; index < count; index++) {
+	*units = (uint8)count;
+	return B_OK;
+}
+
+
+//!	The name of a new entry.
+static status_t
+new_name(const char* text, uint16* name, uint8* units)
+{
+	status_t status = utf8_to_utf16(text, name, units);
+	if (status != B_OK)
+		return status;
+	for (uint32 index = 0; index < *units; index++) {
 		uint16 code = name[index];
 		if (code < 0x20 || code == '"' || code == '*' || code == '/'
 			|| code == ':' || code == '<' || code == '>' || code == '?'
 			|| code == '\\' || code == '|')
 			return B_BAD_VALUE;
 	}
-	*units = (uint8)count;
 	return B_OK;
 }
 
@@ -854,6 +1011,19 @@ one_block(const exfat_disk* disk, uint64 offset, uint32 bytes)
 		return true;
 	return (offset / disk->block_size)
 		== ((offset + bytes - 1) / disk->block_size);
+}
+
+
+/*!	Whether an entry is the last one in its block. A set that starts there has its
+	checksum in one block, and the size and the first cluster, which are in the
+	second entry, in the next one. The disk can get only one of the two, and then
+	the file cannot be found any more. No set is placed there. All that is behind
+	the second entry only changes with the name.
+*/
+static bool
+ends_block(const exfat_disk* disk, uint32 index)
+{
+	return (index + 1) % (disk->block_size / 32) == 0;
 }
 
 
@@ -890,25 +1060,38 @@ write_set(work* job, const exfat_node* directory, uint32 index,
 		copy[0] = type;
 		status = dir_transfer(job, directory, offset, NULL, copy, 1, false);
 	}
+	if (status != B_OK) {
+		// The part that was written must not keep these entries in use.
+		for (uint32 at = 0; at < length; at += 32)
+			copy[at] = (uint8)(copy[at] & (uint8)~EXFAT_ENTRY_TYPE_IN_USE);
+		dir_transfer(job, directory, offset, NULL, copy, length, false);
+	}
 	if (copy != stackCopy)
 		free(copy);
 	return status;
 }
 
 
+/*!	After an error the set is in use as before, or nothing more is written to
+	the volume.
+*/
 static status_t
 deactivate_set(work* job, const exfat_node* directory, uint32 index,
 	uint32 entries)
 {
 	uint32 length = entries * 32;
-	uint8 stackBytes[19 * 32];
-	uint8* bytes = entries <= 19 ? stackBytes : (uint8*)malloc(length);
+	// behind the entries: their types from before
+	uint8 stackBytes[19 * 33];
+	uint8* bytes = entries <= 19 ? stackBytes
+		: (uint8*)malloc(length + entries);
 	if (bytes == NULL)
 		return B_NO_MEMORY;
+	uint8* types = bytes + length;
 	status_t status = read_set(job, directory, index, bytes, entries);
 	if (status == B_OK) {
 		for (uint32 entry = 0; entry < entries; entry++) {
 			uint8 type = bytes[entry * 32];
+			types[entry] = type;
 			if (type >= EXFAT_ENTRY_TYPE_IN_USE)
 				bytes[entry * 32]
 					= (uint8)(type & (uint8)~EXFAT_ENTRY_TYPE_IN_USE);
@@ -917,12 +1100,26 @@ deactivate_set(work* job, const exfat_node* directory, uint32 index,
 			status = dir_transfer(job, directory, (uint64)index * 32, NULL,
 				bytes, length, false);
 		} else {
-			status = dir_transfer(job, directory, (uint64)index * 32, NULL,
-				bytes, 1, false);
-			for (uint32 entry = 1; status == B_OK && entry < entries; entry++) {
+			uint32 entry = 0;
+			while (status == B_OK && entry < entries) {
 				status = dir_transfer(job, directory,
 					(uint64)(index + entry) * 32, NULL, bytes + entry * 32, 1,
 					false);
+				if (status == B_OK)
+					entry++;
+			}
+			if (status != B_OK && entry > 0) {
+				// Without its first entry the name is gone from the disk, but
+				// the caller will keep the file.
+				status_t restored = B_OK;
+				while (restored == B_OK && entry > 0) {
+					entry--;
+					restored = dir_transfer(job, directory,
+						(uint64)(index + entry) * 32, NULL, types + entry, 1,
+						false);
+				}
+				if (status != B_NO_MEMORY || restored != B_OK)
+					stop_writing(job);
 			}
 		}
 	}
@@ -946,6 +1143,102 @@ set_entries_of(const uint8* primary)
 }
 
 
+struct dir_cursor {
+	uint32		cluster;
+	uint32		cluster_index;
+	uint64		cached_block;
+	bool		has_block;
+};
+
+
+static status_t
+dir_read_entry_seq(work* job, const exfat_node* directory, dir_cursor* cur,
+	uint32 index, uint8 out[32])
+{
+	uint64 byteOffset = (uint64)index * 32;
+	if (byteOffset + 32 > directory->data_length)
+		return B_BAD_VALUE;
+	uint32 csize = cluster_size(job->disk);
+	uint32 targetClusterIdx = (uint32)(byteOffset / csize);
+	if (targetClusterIdx >= job->disk->cluster_count)
+		return B_BAD_DATA;
+	uint32 withinCluster = (uint32)(byteOffset % csize);
+	if (!cur->has_block || targetClusterIdx < cur->cluster_index) {
+		cur->cluster = directory->first_cluster;
+		cur->cluster_index = 0;
+		cur->has_block = false;
+	}
+	if (!cluster_ok(job->disk, directory->first_cluster))
+		return B_BAD_DATA;
+	if ((directory->flags & kFlagNoFat) != 0) {
+		if (!range_ok(job->disk, directory->first_cluster,
+				targetClusterIdx + 1)) {
+			return B_BAD_DATA;
+		}
+		cur->cluster = directory->first_cluster + targetClusterIdx;
+		cur->cluster_index = targetClusterIdx;
+	} else {
+		while (cur->cluster_index < targetClusterIdx) {
+			uint32 next;
+			status_t status = next_cluster(job, directory->first_cluster,
+				directory->data_length, directory->flags, cur->cluster,
+				cur->cluster_index, &next);
+			if (status != B_OK)
+				return status;
+			cur->cluster = next;
+			cur->cluster_index++;
+			cur->has_block = false;
+		}
+	}
+	uint64 block = cluster_block(job->disk, cur->cluster)
+		+ withinCluster / job->disk->block_size;
+	if (!cur->has_block || cur->cached_block != block) {
+		status_t status = read_block(job, block);
+		if (status != B_OK)
+			return status;
+		cur->cached_block = block;
+		cur->has_block = true;
+	}
+	memcpy(out, job->block + (withinCluster % job->disk->block_size), 32);
+	return B_OK;
+}
+
+
+/*!	How many entries the set at \a index really has. After a power cut the disk
+	can have its first block and not the next one. Then it is no file, and it ends
+	where something else starts, as in DirectoryIterator: \a _cut is true then. A
+	set in one block cannot be cut. When entries are missing there, something
+	else has damaged it. \a cursor may be NULL.
+*/
+static status_t
+set_extent(work* job, const exfat_node* directory, dir_cursor* cursor,
+	uint32 index, const uint8* primary, uint32* _entries, bool* _cut)
+{
+	const uint8 kSecondary
+		= EXFAT_ENTRY_TYPE_IN_USE | EXFAT_ENTRY_TYPE_CATEGORY_SECONDARY;
+	const uint32 capacity = (uint32)(directory->data_length / 32);
+	const uint32 count = set_entries_of(primary);
+	*_entries = count;
+	*_cut = false;
+	for (uint32 entry = 1; entry < count; entry++) {
+		uint8 bytes[32] = {};
+		if (index + entry < capacity) {
+			const status_t status = cursor != NULL
+				? dir_read_entry_seq(job, directory, cursor, index + entry, bytes)
+				: read_set(job, directory, index + entry, bytes, 1);
+			if (status != B_OK)
+				return status;
+		}
+		if ((bytes[0] & kSecondary) != kSecondary) {
+			*_entries = entry;
+			*_cut = !one_block(job->disk, (uint64)index * 32, count * 32);
+			return B_OK;
+		}
+	}
+	return B_OK;
+}
+
+
 static status_t
 grow_directory(work* job, exfat_node* parent, exfat_node* directory);
 
@@ -953,48 +1246,121 @@ static status_t
 shrink_allocation(work* job, exfat_node* parent, exfat_node* node,
 	uint64 dataLength, uint64 validLength, const exfat_time* now, bool stamp);
 
+/*!	Clears \a count entries behind the end of a folder, at \a index. They must
+	be empty, but after a power cut the disk can have the second block of a new
+	set and not the first one. Without this, a new file at the end of the folder
+	would bring them back, with clusters that can be of another file by now.
+	They are cleared on the disk before the end moves, also when that failed the
+	last time.
+*/
+static status_t
+clear_behind_end(work* job, const exfat_node* directory, uint32 index,
+	uint32 count)
+{
+	static const uint8 kEmpty[32] = {};
+	for (uint32 end = index + count; index < end; index++) {
+		uint8 entry[32];
+		status_t status = read_set(job, directory, index, entry, 1);
+		if (status == B_OK && entry[0] != 0) {
+			status = mark_dirty(job);
+			if (status == B_OK) {
+				status = dir_transfer(job, directory, (uint64)index * 32, NULL,
+					kEmpty, 32, false);
+			}
+			job->disk->clear_unwritten = true;
+		}
+		if (status != B_OK)
+			return status;
+	}
+	if (!job->disk->clear_unwritten)
+		return B_OK;
+	const status_t status = flush_blocks(job, 0, 0);
+	if (status == B_OK)
+		job->disk->clear_unwritten = false;
+	return status;
+}
+
+
 static status_t
 find_slot(work* job, exfat_node* parent, exfat_node* directory, uint32 need,
 	uint32 avoidIndex, uint32 avoidCount, uint32* slot)
 {
 	uint32 capacity = (uint32)(directory->data_length / 32);
 	uint32 index = 0;
+	// Without it, each entry would be looked up from the start of the FAT chain.
+	// It has to begin again after anything else that uses job->block.
+	dir_cursor cursor;
+	memset(&cursor, 0, sizeof(cursor));
 	while (index < capacity) {
 		uint8 primary[32];
-		status_t status = read_set(job, directory, index, primary, 1);
+		status_t status = dir_read_entry_seq(job, directory, &cursor, index,
+			primary);
 		if (status != B_OK)
 			return status;
 		uint8 type = primary[0];
 		if (type == 0) {
-			if (capacity - index < need) {
+			const uint32 skipped = ends_block(job->disk, index) ? 1 : 0;
+			if (capacity - index < need + skipped) {
 				status = grow_directory(job, parent, directory);
 				if (status != B_OK)
 					return status;
 				capacity = (uint32)(directory->data_length / 32);
+				memset(&cursor, 0, sizeof(cursor));
 				continue;
 			}
-			*slot = index;
+			// The new set, and the entry behind it: that is the new end.
+			uint32 behind = need + skipped;
+			if (behind > capacity - index - 1)
+				behind = capacity - index - 1;
+			status = clear_behind_end(job, directory, index + 1, behind);
+			if (status != B_OK)
+				return status;
+			if (skipped != 0) {
+				// A 0 here would be the end of the folder: make it an entry
+				// that is not in use.
+				primary[0] = EXFAT_ENTRY_TYPE_FILE
+					& (uint8)~EXFAT_ENTRY_TYPE_IN_USE;
+				status = dir_transfer(job, directory, (uint64)index * 32, NULL,
+					primary, 32, false);
+				if (status != B_OK)
+					return status;
+			}
+			*slot = index + skipped;
 			return B_OK;
 		}
-		uint32 entries = set_entries_of(primary);
-		if (index + entries > capacity)
-			return B_BAD_DATA;
+		uint32 entries;
+		bool cut;
+		status = set_extent(job, directory, &cursor, index, primary, &entries,
+			&cut);
+		if (status != B_OK)
+			return status;
+		if (cut && type == kTypeFile) {
+			// Nobody can open it. Its place is free.
+			status = mark_dirty(job);
+			if (status == B_OK)
+				status = deactivate_set(job, directory, index, entries);
+			if (status != B_OK)
+				return status;
+			memset(&cursor, 0, sizeof(cursor));
+			continue;
+		}
 		bool unused = type < EXFAT_ENTRY_TYPE_IN_USE;
 		if (unused) {
 			uint32 run = 0;
 			uint32 start = index;
 			while (index < capacity) {
-				status = read_set(job, directory, index, primary, 1);
+				status = dir_read_entry_seq(job, directory, &cursor, index,
+					primary);
 				if (status != B_OK)
 					return status;
 				if (primary[0] == 0 || primary[0] >= EXFAT_ENTRY_TYPE_IN_USE)
 					break;
 				bool overlaps = !(index + 1 <= avoidIndex
 					|| index >= avoidIndex + avoidCount);
-				if (!overlaps)
-					run++;
-				else
+				if (overlaps)
 					run = 0;
+				else if (run != 0 || !ends_block(job->disk, index))
+					run++;
 				index++;
 				if (run == need) {
 					*slot = index - need;
@@ -1013,11 +1379,120 @@ find_slot(work* job, exfat_node* parent, exfat_node* directory, uint32 need,
 }
 
 
+/*!	Writes a set of entries that is in more than one block over the old one. The
+	first entry has the checksum, and goes last.
+*/
+static status_t
+replace_set(work* job, const exfat_node* directory, uint32 index,
+	const uint8* bytes, uint32 entries)
+{
+	uint8* old = (uint8*)malloc(entries * 32);
+	if (old == NULL)
+		return B_NO_MEMORY;
+	status_t status = read_set(job, directory, index, old, entries);
+	uint32 entry = entries;
+	while (status == B_OK && entry > 0) {
+		status = dir_transfer(job, directory, (uint64)(index + entry - 1) * 32,
+			NULL, bytes + (entry - 1) * 32, 32, false);
+		if (status == B_OK)
+			entry--;
+	}
+	if (status != B_OK && entry < entries) {
+		// With half of the new set the checksum is wrong, and the file cannot
+		// be found any more: put back what was there.
+		status_t restored = B_OK;
+		for (; restored == B_OK && entry < entries; entry++) {
+			restored = dir_transfer(job, directory,
+				(uint64)(index + entry) * 32, NULL, old + entry * 32, 32,
+				false);
+		}
+		if (restored != B_OK)
+			job->disk->can_write = false;
+		else if (status != B_NO_MEMORY)
+			stop_writing(job);
+	}
+	free(old);
+	return status;
+}
+
+
+struct entry_set {
+	const exfat_node*	directory;
+	uint32				index;
+	uint32				entries;
+};
+
+
+static status_t
+set_block(work* job, const entry_set& set, uint32 entry, uint64* block)
+{
+	uint32 cluster;
+	uint32 within;
+	status_t status = cluster_at(job, set.directory->first_cluster,
+		set.directory->data_length, set.directory->flags,
+		(uint64)(set.index + entry) * 32, &cluster, &within);
+	if (status == B_OK) {
+		*block = cluster_block(job->disk, cluster)
+			+ within / job->disk->block_size;
+	}
+	return status;
+}
+
+
+/*!	Looks if two sets are in one and the same block. */
+static status_t
+same_block(work* job, const entry_set& one, const entry_set& other, bool* same)
+{
+	uint64 blocks[4] = {};
+	status_t status = set_block(job, one, 0, &blocks[0]);
+	if (status == B_OK)
+		status = set_block(job, one, one.entries - 1, &blocks[1]);
+	if (status == B_OK)
+		status = set_block(job, other, 0, &blocks[2]);
+	if (status == B_OK)
+		status = set_block(job, other, other.entries - 1, &blocks[3]);
+	*same = blocks[0] == blocks[1] && blocks[0] == blocks[2]
+		&& blocks[0] == blocks[3];
+	return status;
+}
+
+
+/*!	Writes the set \a added to the disk before the \a count sets of \a removed
+	go. The block cache writes in any order, and goes on after a block that it
+	cannot write: without this the old name could be gone from the disk while
+	the new one is not there. Nothing is needed when all of them are in one
+	block. If not, all that changed is written: the folder of the new name can
+	have a new cluster, or be new itself. After an error \a added is not in use
+	any more, and the removed ones still are.
+*/
+static status_t
+flush_before_removal(work* job, const entry_set& added,
+	const entry_set* removed, uint32 count)
+{
+	status_t status = B_OK;
+	bool oneBlock = true;
+	for (uint32 i = 0; status == B_OK && oneBlock && i < count; i++)
+		status = same_block(job, added, removed[i], &oneBlock);
+	if (status == B_OK && !oneBlock)
+		status = flush_blocks(job, 0, 0);
+	if (status != B_OK
+		&& deactivate_set(job, added.directory, added.index, added.entries)
+			!= B_OK) {
+		// Two entries have the same clusters now.
+		stop_writing(job);
+	}
+	return status;
+}
+
+
 static status_t
 place_set(work* job, exfat_node* parent, exfat_node* directory, uint32* index,
 	uint32 oldEntries, const uint8* bytes, uint32 entries, bool* relocated)
 {
 	*relocated = false;
+	// Only for this set: a folder that has to grow for it is placed as always.
+	const bool newName = job->new_name;
+	job->new_name = false;
 	uint64 offset = (uint64)(*index) * 32;
 	if (oldEntries == entries && *index != ~(uint32)0
 		&& offset + entries * 32 <= directory->data_length) {
@@ -1027,14 +1502,10 @@ place_set(work* job, exfat_node* parent, exfat_node* directory, uint32* index,
 			return dir_transfer(job, directory, offset, NULL, bytes,
 				entries * 32, false);
 		}
-		for (uint32 entry = entries; entry > 0; entry--) {
-			status_t status = dir_transfer(job, directory,
-				(uint64)(*index + entry - 1) * 32, NULL,
-				bytes + (entry - 1) * 32, 32, false);
-			if (status != B_OK)
-				return status;
-		}
-		return B_OK;
+		// The disk could get one of the two blocks only, and with half of the
+		// new name the file is found under neither.
+		if (!newName)
+			return replace_set(job, directory, *index, bytes, entries);
 	}
 	uint32 avoidIndex = *index;
 	uint32 avoidCount = oldEntries;
@@ -1051,9 +1522,21 @@ place_set(work* job, exfat_node* parent, exfat_node* directory, uint32* index,
 	if (status != B_OK)
 		return status;
 	if (*index != ~(uint32)0 && oldEntries != 0) {
-		status = deactivate_set(job, directory, *index, oldEntries);
+		const entry_set added = { directory, slot, entries };
+		const entry_set old = { directory, *index, oldEntries };
+		status = flush_before_removal(job, added, &old, 1);
 		if (status != B_OK)
 			return status;
+		status = deactivate_set(job, directory, *index, oldEntries);
+		if (status != B_OK) {
+			// Two entries have the same clusters now. Without memory the old
+			// one is still whole, and the new one can go.
+			if (status != B_NO_MEMORY || !job->disk->can_write
+				|| deactivate_set(job, directory, slot, entries) != B_OK) {
+				stop_writing(job);
+			}
+			return status;
+		}
 	}
 	*index = slot;
 	*relocated = true;
@@ -1281,6 +1764,10 @@ exfat_disk_open(exfat_store* store, const uint8* boot, exfat_disk* disk)
 	uint32 upcaseChecksum = 0;
 	status = walk_root(&job, &bitmapCluster, &bitmapLength, &bitmapId,
 		&upcaseCluster, &upcaseLength, &upcaseChecksum);
+	if (status == B_NO_MEMORY) {
+		work_close(&job);
+		return status;
+	}
 	if (status != B_OK) {
 		reason(disk, "bitmap or up-case table is missing");
 		work_close(&job);
@@ -1303,18 +1790,23 @@ exfat_disk_open(exfat_store* store, const uint8* boot, exfat_disk* disk)
 		memset(disk->bitmap, 0, bitmapBytes);
 		status = read_fat_stream(&job, bitmapCluster, bitmapBytes, disk->bitmap);
 		if (status != B_OK) {
-			reason(disk, "allocation bitmap could not be read");
+			if (status != B_NO_MEMORY)
+				reason(disk, "allocation bitmap could not be read");
 		} else {
 			disk->bitmap_bytes = bitmapBytes;
 			status = load_chain(&job, bitmapCluster, &disk->bitmap_clusters,
 				&disk->bitmap_cluster_count);
-			if (status != B_OK)
+			if (status != B_OK && status != B_NO_MEMORY)
 				reason(disk, "allocation bitmap chain could not be read");
 			disk->free_clusters = 0;
 			for (uint32 bit = 0; bit < disk->cluster_count; bit++) {
 				if ((disk->bitmap[bit / 8] & (uint8)(1u << (bit % 8))) == 0)
 					disk->free_clusters++;
 			}
+		}
+		if (status == B_NO_MEMORY) {
+			work_close(&job);
+			return status;
 		}
 	}
 	if (upcaseLength > 0 && upcaseLength <= 128 * 1024) {
@@ -1327,6 +1819,12 @@ exfat_disk_open(exfat_store* store, const uint8* boot, exfat_disk* disk)
 			return B_NO_MEMORY;
 		}
 		status = read_fat_stream(&job, upcaseCluster, upcaseLength, raw);
+		if (status == B_NO_MEMORY) {
+			free(raw);
+			free(table);
+			work_close(&job);
+			return status;
+		}
 		if (status != B_OK || table_checksum(raw, upcaseLength) != upcaseChecksum
 			|| expand_upcase(raw, upcaseLength, table) != B_OK) {
 			reason(disk, "up-case table checksum does not match");
@@ -1425,58 +1923,30 @@ entry_cluster(work* job, const exfat_node* directory, uint32 index,
 }
 
 
-struct dir_cursor {
-	uint32		cluster;
-	uint32		cluster_index;
-	uint64		cached_block;
-	bool		has_block;
-};
-
-
-static status_t
-dir_read_entry_seq(work* job, const exfat_node* directory, dir_cursor* cur,
-	uint32 index, uint8 out[32])
+/*!	Other systems allow a name with half a surrogate pair. UTF-8 has no
+	spelling for that, so R5 lists it with the replacement character, and
+	lookup_units() finds it by that name.
+*/
+bool
+exfat_repair_name(void* name, uint32 units)
 {
-	uint64 byteOffset = (uint64)index * 32;
-	if (byteOffset + 32 > directory->data_length)
-		return B_BAD_VALUE;
-	uint32 csize = cluster_size(job->disk);
-	uint32 targetClusterIdx = (uint32)(byteOffset / csize);
-	if (targetClusterIdx >= job->disk->cluster_count)
-		return B_BAD_DATA;
-	uint32 withinCluster = (uint32)(byteOffset % csize);
-	if (!cur->has_block || targetClusterIdx < cur->cluster_index) {
-		cur->cluster = directory->first_cluster;
-		cur->cluster_index = 0;
-		cur->has_block = false;
-	}
-	if ((directory->flags & kFlagNoFat) != 0) {
-		cur->cluster = directory->first_cluster + targetClusterIdx;
-		cur->cluster_index = targetClusterIdx;
-	} else {
-		while (cur->cluster_index < targetClusterIdx) {
-			uint32 next;
-			status_t status = next_cluster(job, directory->first_cluster,
-				directory->data_length, directory->flags, cur->cluster,
-				cur->cluster_index, &next);
-			if (status != B_OK)
-				return status;
-			cur->cluster = next;
-			cur->cluster_index++;
-			cur->has_block = false;
+	uint8* bytes = (uint8*)name;
+	bool repaired = false;
+	for (uint32 unit = 0; unit < units; unit++) {
+		uint16 code = r16(bytes + unit * 2);
+		if (code < 0xd800 || code > 0xdfff)
+			continue;
+		if (code < 0xdc00 && unit + 1 < units) {
+			uint16 next = r16(bytes + (unit + 1) * 2);
+			if (next >= 0xdc00 && next <= 0xdfff) {
+				unit++;
+				continue;
+			}
 		}
+		w16(bytes + unit * 2, kReplacementCharacter);
+		repaired = true;
 	}
-	uint64 block = cluster_block(job->disk, cur->cluster)
-		+ withinCluster / job->disk->block_size;
-	if (!cur->has_block || cur->cached_block != block) {
-		status_t status = read_block(job, block);
-		if (status != B_OK)
-			return status;
-		cur->cached_block = block;
-		cur->has_block = true;
-	}
-	memcpy(out, job->block + (withinCluster % job->disk->block_size), 32);
-	return B_OK;
+	return repaired;
 }
 
 
@@ -1488,6 +1958,13 @@ lookup_units(work* job, const exfat_node* directory, const uint16* name,
 	for (uint8 unit = 0; unit < units; unit++)
 		folded[unit] = exfat_upcase(job->disk, name[unit]);
 	uint16 hash = name_hash(folded, units);
+	// The hash on the disk is that of the name before exfat_repair_name(), and
+	// it is made with the up-case table: without that, only "a" to "z" match.
+	bool anyHash = job->disk->upcase == NULL;
+	for (uint8 unit = 0; unit < units; unit++) {
+		if (name[unit] == kReplacementCharacter)
+			anyHash = true;
+	}
 	uint32 capacity = (uint32)(directory->data_length / 32);
 	uint32 index = 0;
 	uint8 primary[32];
@@ -1500,15 +1977,26 @@ lookup_units(work* job, const exfat_node* directory, const uint16* name,
 			return status;
 		if (primary[0] == 0)
 			return B_ENTRY_NOT_FOUND;
-		uint32 entries = set_entries_of(primary);
-		if (primary[0] == kTypeFile && entries >= 3 && index + entries <= capacity) {
+		uint32 entries;
+		bool cut;
+		dir_cursor ahead = cur;
+		status = set_extent(job, directory, &ahead, index, primary, &entries,
+			&cut);
+		if (status != B_OK)
+			return status;
+		if (ahead.cached_block != cur.cached_block) {
+			// job->block has another one now, but the cluster is still known.
+			cur.cached_block = ~(uint64)0;
+		}
+		if (primary[0] == kTypeFile && entries >= 3
+			&& entries == set_entries_of(primary)) {
 			uint32 entryCluster = cur.cluster;
 			uint8 stream[32];
 			status = dir_read_entry_seq(job, directory, &cur, index + 1, stream);
 			if (status != B_OK)
 				return status;
 			if (stream[0] == kTypeStream && stream[3] == units
-				&& r16(stream + 4) == hash) {
+				&& (anyHash || r16(stream + 4) == hash)) {
 				uint8 stackSet[19 * 32];
 				uint8* set = entries <= 19 ? stackSet
 					: (uint8*)malloc(entries * 32);
@@ -1529,10 +2017,15 @@ lookup_units(work* job, const exfat_node* directory, const uint16* name,
 						uint32 copy = units - got;
 						if (copy > 15)
 							copy = 15;
-						for (uint32 unit = 0; unit < copy; unit++)
-							stored[got++] = r16(set + entry * 32 + 2 + unit * 2);
+						memcpy(stored + got, set + entry * 32 + 2, copy * 2);
+						got += copy;
 					}
-					if (got == units && name_equal(job->disk, stored, name, units)) {
+					if (anyHash)
+						exfat_repair_name(stored, got);
+					for (uint32 unit = 0; unit < got; unit++)
+						stored[unit] = r16((uint8*)&stored[unit]);
+					if (got == units
+						&& name_equal(job->disk, stored, name, units)) {
 						status = node_from_set(job->disk, set, index,
 							entryCluster, found);
 						if (set != stackSet)
@@ -1561,6 +2054,10 @@ exfat_lookup(exfat_store* store, exfat_disk* disk, const exfat_node* directory,
 	uint16 unitsName[kNameMax];
 	uint8 units = 0;
 	status_t status = utf8_to_utf16(name, unitsName, &units);
+	if (status == B_BAD_VALUE) {
+		// No entry can have this name.
+		return B_ENTRY_NOT_FOUND;
+	}
 	if (status != B_OK)
 		return status;
 	work job;
@@ -1687,9 +2184,12 @@ publish_new(work* job, exfat_node* parent, exfat_node* directory,
 		return status;
 	uint32 cluster = 0;
 	status = remember_cluster(job, directory, index, &cluster);
-	if (status != B_OK)
-		return status;
-	status = node_from_set(job->disk, bytes, index, cluster, created);
+	if (status == B_OK)
+		status = node_from_set(job->disk, bytes, index, cluster, created);
+	if (status != B_OK) {
+		// The entry is on the disk, and nobody will know of it.
+		stop_writing(job);
+	}
 	return status;
 }
 
@@ -1712,11 +2212,65 @@ struct cluster_batch {
 
 
 static status_t
+free_tail(work* job, uint32 tailCluster, uint32 freeStart, uint32 newCount,
+	uint32 toFree, uint8 flags);
+
+
+/*!	Gives back clusters that a file or folder got, and will not keep: \a count
+	ones of a FAT chain from \a first on, and \a looseCount in \a loose that are
+	not all in the chain yet. \a last is the cluster that points to them, or 0.
+
+	The chain ends at \a last before any of them is free: another file can get
+	them. After an error the rest stays taken. That space is lost until the disk
+	is repaired, but nothing on it is wrong, so the volume can still be written.
+*/
+static void
+give_back(work* job, uint32 last, uint32 first, uint32 count,
+	const uint32* loose, uint32 looseCount)
+{
+	if (last != 0 && fat_set(job, last, kClusterEnd) != B_OK)
+		return;
+	if (count > 0 && free_tail(job, 0, first, 0, count, kFlagAlloc) != B_OK)
+		return;
+	for (uint32 index = 0; index < looseCount; index++) {
+		if (fat_set(job, loose[index], 0) != B_OK
+			|| bitmap_give(job, loose[index], 1) != B_OK) {
+			return;
+		}
+	}
+}
+
+
+//!	Takes back what link_new_clusters() did.
+static void
+unlink_new_clusters(work* job, const exfat_node* node, uint32 oldCount,
+	uint32 newCount)
+{
+	if ((node->flags & kFlagNoFat) != 0) {
+		bitmap_give(job, node->first_cluster + oldCount, newCount - oldCount);
+		return;
+	}
+	uint32 last = 0;
+	uint32 cluster = node->first_cluster;
+	for (uint32 index = 0; index < oldCount; index++) {
+		last = cluster;
+		if (fat_get(job, last, &cluster) != B_OK
+			|| !cluster_ok(job->disk, cluster)) {
+			return;
+		}
+	}
+	give_back(job, last, cluster, newCount - oldCount, NULL, 0);
+}
+
+
+static status_t
 link_new_clusters(work* job, exfat_node* node, uint32 extra)
 {
 	uint32 oldCount = clusters_for(job->disk, node->data_length);
 	if (extra == 0)
 		return B_OK;
+	if (extra > job->disk->free_clusters)
+		return B_DEVICE_FULL;
 	cluster_batch batchMemory;
 	uint32* chunk = batchMemory.clusters;
 	if (chunk == NULL)
@@ -1757,17 +2311,7 @@ link_new_clusters(work* job, exfat_node* node, uint32 extra)
 					status = fat_set(job, chunk[batch - 1], kClusterEnd);
 			}
 			if (status != B_OK) {
-				for (uint32 undo = 0; undo < got; undo++)
-					bitmap_give(job, chunk[undo], 1);
-				if (allocated > 0) {
-					uint32 cur = firstCluster;
-					for (uint32 u = 0; u < allocated && cur >= 2; u++) {
-						uint32 nxt = 0;
-						fat_get(job, cur, &nxt);
-						bitmap_give(job, cur, 1);
-						cur = nxt;
-					}
-				}
+				give_back(job, 0, firstCluster, allocated, chunk, got);
 				return status;
 			}
 			prevCluster = chunk[batch - 1];
@@ -1803,12 +2347,15 @@ link_new_clusters(work* job, exfat_node* node, uint32 extra)
 	}
 	uint32 prefer = last + 1;
 	if ((node->flags & kFlagNoFat) != 0 && bitmap_run_free(job->disk, prefer, extra)) {
-		status_t status = bitmap_take(job, prefer, extra);
+		uint32 bad;
+		status_t status = take_run(job, prefer, extra, &bad);
 		if (status != B_OK)
 			return status;
-		node->last_cluster = prefer + extra - 1;
-		node->last_index = oldCount + extra - 1;
-		return B_OK;
+		if (bad == 0) {
+			node->last_cluster = prefer + extra - 1;
+			node->last_index = oldCount + extra - 1;
+			return B_OK;
+		}
 	}
 	status_t status = B_OK;
 	bool wasContiguous = (node->flags & kFlagNoFat) != 0;
@@ -1823,6 +2370,8 @@ link_new_clusters(work* job, exfat_node* node, uint32 extra)
 	}
 	uint32 allocated = 0;
 	uint32 firstNew = 0;
+	uint32 linked = 0;
+		// the old last cluster, once it points to a new one
 	uint32 prevCluster = last;
 	while (allocated < extra) {
 		uint32 batch = extra - allocated;
@@ -1838,24 +2387,15 @@ link_new_clusters(work* job, exfat_node* node, uint32 extra)
 			if (allocated == 0)
 				firstNew = chunk[0];
 			status = fat_set(job, prevCluster, chunk[0]);
+			if (status == B_OK)
+				linked = last;
 			for (uint32 index = 0; status == B_OK && index + 1 < batch; index++)
 				status = fat_set(job, chunk[index], chunk[index + 1]);
 			if (status == B_OK && allocated + batch == extra)
 				status = fat_set(job, chunk[batch - 1], kClusterEnd);
 		}
 		if (status != B_OK) {
-			for (uint32 undo = 0; undo < got; undo++)
-				bitmap_give(job, chunk[undo], 1);
-			if (allocated > 0) {
-				uint32 cur = firstNew;
-				for (uint32 u = 0; u < allocated && cur >= 2; u++) {
-					uint32 nxt = 0;
-					fat_get(job, cur, &nxt);
-					bitmap_give(job, cur, 1);
-					cur = nxt;
-				}
-			}
-			fat_set(job, last, kClusterEnd);
+			give_back(job, linked, firstNew, allocated, chunk, got);
 			return status;
 		}
 		prevCluster = chunk[batch - 1];
@@ -1889,6 +2429,10 @@ grow_directory(work* job, exfat_node* parent, exfat_node* directory)
 	status_t status = mark_dirty(job);
 	if (status != B_OK)
 		return status;
+	if (!allocation_ok(job->disk, oldFirst, oldLength, oldFlags)) {
+		stop_writing(job);
+		return B_BAD_DATA;
+	}
 
 	/* Find the current tail cluster before allocating, so we can zero the new
 	   cluster BEFORE linking it into the FAT chain (crash consistency). */
@@ -1917,12 +2461,15 @@ grow_directory(work* job, exfat_node* parent, exfat_node* directory)
 	bool stayedContiguous = false;
 	if (oldCount > 0 && (oldFlags & kFlagNoFat) != 0
 		&& bitmap_run_free(job->disk, tail + 1, 1)) {
-		status = bitmap_take(job, tail + 1, 1);
+		uint32 bad;
+		status = take_run(job, tail + 1, 1, &bad);
 		if (status != B_OK)
 			return status;
+		stayedContiguous = bad == 0;
+	}
+	if (stayedContiguous)
 		newest = tail + 1;
-		stayedContiguous = true;
-	} else {
+	else {
 		status = alloc_one(job, &newest);
 		if (status != B_OK)
 			return status;
@@ -1971,11 +2518,13 @@ grow_directory(work* job, exfat_node* parent, exfat_node* directory)
 		}
 	}
 	if (status != B_OK) {
-		if (fatLinked && (oldFlags & kFlagNoFat) == 0) {
-			fat_set(job, tail, kClusterEnd);
-			fat_set(job, newest, 0);
+		// (without can_write, the entry on the disk can have the new cluster)
+		if (job->disk->can_write) {
+			if (oldCount == 0 || stayedContiguous)
+				bitmap_give(job, newest, 1);
+			else
+				give_back(job, fatLinked ? tail : 0, newest, 1, NULL, 0);
 		}
-		bitmap_give(job, newest, 1);
 		directory->data_length = oldLength;
 		directory->valid_length = oldLength;
 		directory->first_cluster = oldFirst;
@@ -2016,7 +2565,7 @@ write_node_entry(work* job, exfat_node* parent, exfat_node* node,
 		return B_BAD_VALUE;
 	}
 	if (entry_checksum(bytes, entries) != r16(bytes + 2)) {
-		job->disk->can_write = false;
+		stop_writing(job);
 		free(bytes);
 		return B_BAD_DATA;
 	}
@@ -2062,6 +2611,10 @@ write_node_entry(work* job, exfat_node* parent, exfat_node* node,
 		if (relocated) {
 			uint32 cluster = 0;
 			status = remember_cluster(job, parent, index, &cluster);
+			if (status != B_OK) {
+				// The entry has moved, and the caller will not know where to.
+				stop_writing(job);
+			}
 			node->entry_index = index;
 			node->entry_cluster = cluster;
 		}
@@ -2078,6 +2631,8 @@ exfat_set_size(exfat_store* store, exfat_disk* disk, exfat_node* parent,
 	exfat_node* node, uint64 dataLength, uint64 validLength,
 	const exfat_time* now, bool stamp)
 {
+	if (!exfat_length_ok(disk, node))
+		return B_BAD_DATA;
 	if (node->is_dir && dataLength > kDirMax)
 		return B_DEVICE_FULL;
 	if (dataLength > (uint64)disk->cluster_count * cluster_size(disk))
@@ -2105,6 +2660,8 @@ exfat_set_size(exfat_store* store, exfat_disk* disk, exfat_node* parent,
 	uint8 oldFlags = node->flags;
 	uint64 oldData = node->data_length;
 	uint64 oldValid = node->valid_length;
+	uint32 oldLastCluster = node->last_cluster;
+	uint32 oldLastIndex = node->last_index;
 	if (newCount > oldCount) {
 		status = link_new_clusters(&job, node, newCount - oldCount);
 		if (status != B_OK) {
@@ -2123,26 +2680,15 @@ exfat_set_size(exfat_store* store, exfat_disk* disk, exfat_node* parent,
 		status = write_node_entry(&job, parent, node, now, timeWhich, false,
 			NULL, 0);
 	if (status != B_OK) {
-		if (newCount > oldCount && node->first_cluster >= 2) {
-			uint32 cluster = node->first_cluster;
-			for (uint32 index = 0; index < newCount; index++) {
-				uint32 current = cluster;
-				if (index + 1 < newCount) {
-					uint32 next = 0;
-					if ((node->flags & kFlagNoFat) != 0)
-						next = node->first_cluster + index + 1;
-					else if (fat_get(&job, cluster, &next) != B_OK)
-						next = 0;
-					cluster = next;
-				}
-				if (index >= oldCount && cluster_ok(disk, current))
-					bitmap_give(&job, current, 1);
-			}
-		}
+		// (without can_write, the entry on the disk can have the new size)
+		if (newCount > oldCount && disk->can_write)
+			unlink_new_clusters(&job, node, oldCount, newCount);
 		node->data_length = oldData;
 		node->valid_length = oldValid;
 		node->first_cluster = oldFirst;
 		node->flags = oldFlags;
+		node->last_cluster = oldLastCluster;
+		node->last_index = oldLastIndex;
 	}
 	work_close(&job);
 	return status;
@@ -2165,13 +2711,13 @@ exfat_free_allocation(exfat_store* store, exfat_disk* disk, uint32 first,
 		work_close(&job);
 		return status;
 	}
+	if (!allocation_ok(disk, first, dataLength, flags)) {
+		// Which clusters it really has is not known: none is free.
+		stop_writing(&job);
+		work_close(&job);
+		return B_BAD_DATA;
+	}
 	if ((flags & kFlagNoFat) != 0) {
-		if (!cluster_ok(disk, first) || count == 0
-			|| !cluster_ok(disk, first + count - 1)) {
-			disk->can_write = false;
-			work_close(&job);
-			return B_BAD_DATA;
-		}
 		status = bitmap_give(&job, first, count);
 		work_close(&job);
 		return status;
@@ -2182,20 +2728,15 @@ exfat_free_allocation(exfat_store* store, exfat_disk* disk, uint32 first,
 	uint32 minCluster = 0xffffffffu;
 	uint32 maxCluster = 0;
 	for (uint32 index = 0; index < count; index++) {
-		if (!cluster_ok(disk, cluster)) {
-			disk->can_write = false;
-			status = B_BAD_DATA;
-			break;
-		}
 		uint32 next = 0;
 		if (index + 1 < count) {
 			status = fat_get(&job, cluster, &next);
-			if (status != B_OK || !cluster_ok(disk, next)) {
-				disk->can_write = false;
-				if (status == B_OK)
-					status = B_BAD_DATA;
-				break;
+			if (status == B_OK && !cluster_ok(disk, next)) {
+				stop_writing(&job);
+				status = B_BAD_DATA;
 			}
+			if (status != B_OK)
+				break;
 		}
 		status = fat_set(&job, cluster, 0);
 		if (status != B_OK)
@@ -2229,6 +2770,43 @@ exfat_free_allocation(exfat_store* store, exfat_disk* disk, uint32 first,
 }
 
 
+static status_t
+free_tail(work* job, uint32 tailCluster, uint32 freeStart, uint32 newCount,
+	uint32 toFree, uint8 flags)
+{
+	status_t status = B_OK;
+	if ((flags & kFlagNoFat) == 0 && newCount > 0) {
+		status = fat_set(job, tailCluster, kClusterEnd);
+		if (status != B_OK)
+			return status;
+	}
+	if (toFree == 0)
+		return B_OK;
+	if ((flags & kFlagNoFat) != 0)
+		return bitmap_give(job, freeStart, toFree);
+
+	uint32 cluster = freeStart;
+	for (uint32 index = 0; index < toFree; index++) {
+		if (!cluster_ok(job->disk, cluster))
+			return B_BAD_DATA;
+		uint32 next = 0;
+		if (index + 1 < toFree) {
+			status = fat_get(job, cluster, &next);
+			if (status != B_OK || !cluster_ok(job->disk, next))
+				return status != B_OK ? status : B_BAD_DATA;
+		}
+		status = fat_set(job, cluster, 0);
+		if (status != B_OK)
+			return status;
+		status = bitmap_give(job, cluster, 1);
+		if (status != B_OK)
+			return status;
+		cluster = next;
+	}
+	return B_OK;
+}
+
+
 /* Shrink without freeing the clusters that the shorter file still names.
    The directory entry is updated first, then the tail is unlinked. */
 static status_t
@@ -2240,29 +2818,21 @@ shrink_allocation(work* job, exfat_node* parent, exfat_node* node,
 	uint32 tailCluster = 0;
 	uint32 freeStart = node->first_cluster;
 
+	// (exfat_set_size() has looked at the first cluster and the length)
 	if (newCount > 0) {
 		if ((node->flags & kFlagNoFat) != 0) {
-			if (!cluster_ok(job->disk, node->first_cluster)
-				|| !cluster_ok(job->disk, node->first_cluster + oldCount - 1)) {
-				job->disk->can_write = false;
-				return B_BAD_DATA;
-			}
 			tailCluster = node->first_cluster + newCount - 1;
 			freeStart = node->first_cluster + newCount;
 		} else {
 			uint32 cluster = node->first_cluster;
 			for (uint32 index = 0; index < newCount; index++) {
-				if (!cluster_ok(job->disk, cluster)) {
-					job->disk->can_write = false;
-					return B_BAD_DATA;
-				}
 				tailCluster = cluster;
 				uint32 next = 0;
 				status_t st = fat_get(job, cluster, &next);
 				if (st != B_OK)
 					return st;
 				if (index + 1 < oldCount && !cluster_ok(job->disk, next)) {
-					job->disk->can_write = false;
+					stop_writing(job);
 					return B_BAD_DATA;
 				}
 				cluster = next;
@@ -2300,40 +2870,19 @@ shrink_allocation(work* job, exfat_node* parent, exfat_node* node,
 		node->last_cluster = tailCluster;
 		node->last_index = newCount - 1;
 	}
-	if ((oldFlags & kFlagNoFat) == 0 && newCount > 0) {
-		status = fat_set(job, tailCluster, kClusterEnd);
-		if (status != B_OK)
-			return status;
-	}
-	uint32 toFree = oldCount - newCount;
-	if (toFree == 0)
+	status = free_tail(job, tailCluster, freeStart, newCount,
+		oldCount - newCount, oldFlags);
+	if (status == B_NO_MEMORY) {
+		// The file has its new size. The clusters that are not free yet stay
+		// taken, as in give_back().
 		return B_OK;
-	if ((oldFlags & kFlagNoFat) != 0)
-		return bitmap_give(job, freeStart, toFree);
-
-	uint32 cluster = freeStart;
-	for (uint32 index = 0; index < toFree; index++) {
-		if (!cluster_ok(job->disk, cluster)) {
-			job->disk->can_write = false;
-			return B_BAD_DATA;
-		}
-		uint32 next = 0;
-		if (index + 1 < toFree) {
-			status = fat_get(job, cluster, &next);
-			if (status != B_OK || !cluster_ok(job->disk, next)) {
-				job->disk->can_write = false;
-				return status != B_OK ? status : B_BAD_DATA;
-			}
-		}
-		status = fat_set(job, cluster, 0);
-		if (status != B_OK)
-			return status;
-		status = bitmap_give(job, cluster, 1);
-		if (status != B_OK)
-			return status;
-		cluster = next;
 	}
-	return B_OK;
+	if (status != B_OK) {
+		// The caller keeps the old size, and some of the clusters can be free:
+		// no other file may get them.
+		stop_writing(job);
+	}
+	return status;
 }
 
 
@@ -2346,7 +2895,7 @@ exfat_create(exfat_store* store, exfat_disk* disk, exfat_node* parent,
 		return B_NOT_A_DIRECTORY;
 	uint16 unitsName[kNameMax];
 	uint8 units = 0;
-	status_t status = utf8_to_utf16(name, unitsName, &units);
+	status_t status = new_name(name, unitsName, &units);
 	if (status != B_OK)
 		return status;
 	exfat_node existing;
@@ -2419,17 +2968,24 @@ directory_occupied(work* job, const exfat_node* directory)
 {
 	uint32 capacity = (uint32)(directory->data_length / 32);
 	uint8 primary[32];
+	dir_cursor cursor;
+	memset(&cursor, 0, sizeof(cursor));
 	for (uint32 index = 0; index < capacity; index++) {
-		status_t status = read_set(job, directory, index, primary, 1);
+		status_t status = dir_read_entry_seq(job, directory, &cursor, index,
+			primary);
 		if (status != B_OK)
 			return status;
 		if (primary[0] == 0)
 			return B_OK;
-		if (primary[0] == kTypeFile)
+		uint32 entries;
+		bool cut;
+		status = set_extent(job, directory, &cursor, index, primary, &entries,
+			&cut);
+		if (status != B_OK)
+			return status;
+		if (!cut && primary[0] == kTypeFile)
 			return B_DIRECTORY_NOT_EMPTY;
-		uint32 skip = set_entries_of(primary);
-		if (skip > 1)
-			index += skip - 1;
+		index += entries - 1;
 	}
 	return B_OK;
 }
@@ -2479,7 +3035,7 @@ exfat_rename(exfat_store* store, exfat_disk* disk, exfat_node* fromParent,
 		return status;
 	uint16 unitsName[kNameMax];
 	uint8 units = 0;
-	status = utf8_to_utf16(toName, unitsName, &units);
+	status = new_name(toName, unitsName, &units);
 	if (status != B_OK)
 		return status;
 	exfat_node dest;
@@ -2500,6 +3056,7 @@ exfat_rename(exfat_store* store, exfat_disk* disk, exfat_node* fromParent,
 			source.up = fromDir;
 			source.check_cluster = true;
 			source.previous_cluster = source.first_cluster;
+			job.new_name = true;
 			status = write_node_entry(&job, fromDir, &source, now, 0, true,
 				unitsName, units);
 		}
@@ -2523,9 +3080,9 @@ exfat_rename(exfat_store* store, exfat_disk* disk, exfat_node* fromParent,
 			if (status != B_OK)
 				return status;
 		}
-		/* The caller deactivates dest after this publish, and frees its
-		   clusters only when the vnode is gone. Doing it here would reuse
-		   dest's slot for the new set and free clusters still in use. */
+		// dest is deactivated after the new set is published, so that its slot
+		// is not used for that. The caller frees its clusters, when the vnode
+		// is gone.
 	}
 	work job;
 	status = work_open(store, disk, &job);
@@ -2565,8 +3122,52 @@ exfat_rename(exfat_store* store, exfat_disk* disk, exfat_node* fromParent,
 	if (status == B_OK)
 		status = publish_new(&job, toParent, toDir, bytes, entries, &published);
 	if (status == B_OK) {
-		status = deactivate_set(&job, fromDir, source.entry_index,
-			(uint32)source.secondary_count + 1);
+		const entry_set added = { toDir, published.entry_index, entries };
+		entry_set removed[2];
+		removed[0].directory = fromDir;
+		removed[0].index = source.entry_index;
+		removed[0].entries = (uint32)source.secondary_count + 1;
+		if (replacing) {
+			removed[1].directory = toDir;
+			removed[1].index = dest.entry_index;
+			removed[1].entries = (uint32)dest.secondary_count + 1;
+		}
+		status = flush_before_removal(&job, added, removed, replacing ? 2 : 1);
+	}
+	if (status == B_OK) {
+		// The source goes last: whatever error comes up here, the file is found
+		// under one of its two names.
+		bool replaced = false;
+		if (replacing) {
+			const entry_set first = { toDir, dest.entry_index,
+				(uint32)dest.secondary_count + 1 };
+			const entry_set second = { fromDir, source.entry_index,
+				(uint32)source.secondary_count + 1 };
+			bool together = true;
+			status = same_block(&job, first, second, &together);
+			if (status == B_OK) {
+				status = deactivate_set(&job, first.directory, first.index,
+					first.entries);
+				replaced = status == B_OK;
+			}
+			// With the source gone and the file that was replaced still there,
+			// its name could give the old contents.
+			if (status == B_OK && !together)
+				status = flush_blocks(&job, 0, 0);
+		}
+		if (status == B_OK) {
+			status = deactivate_set(&job, fromDir, source.entry_index,
+				(uint32)source.secondary_count + 1);
+		}
+		if (status != B_OK) {
+			// Two entries have the same clusters or the same name now. Without
+			// memory the old ones are still whole, and the new one can go.
+			if (status != B_NO_MEMORY || replaced || !disk->can_write
+				|| deactivate_set(&job, toDir, published.entry_index, entries)
+					!= B_OK) {
+				stop_writing(&job);
+			}
+		}
 		published.first_cluster = source.first_cluster;
 		published.data_length = source.data_length;
 		published.valid_length = source.valid_length;
@@ -2797,4 +3398,61 @@ exfat_sync(exfat_store* store, exfat_disk* disk)
 	}
 	work_close(&job);
 	return status;
+}
+
+
+// With n clusters and x(n-1) the last one, the first n clusters of a chain
+// repeat a cluster only if x(n-1) lies on a loop of some length L <= n - 1
+// and x(n-1-L) is x(n-1). A chain without a loop ends at its end mark, so a
+// good chain costs one walk plus one step. Memory use is constant.
+status_t
+exfat_chain_loops(exfat_store* store, exfat_disk* disk, uint32 first,
+	uint64 dataLength, uint8 flags, bool* loops)
+{
+	*loops = false;
+	if ((flags & kFlagNoFat) != 0)
+		return B_OK;
+	uint64 count = dataLength == 0 ? 0
+		: (dataLength - 1) / cluster_size(disk) + 1;
+	if (count > disk->cluster_count)
+		count = disk->cluster_count;
+	if (count < 2 || !cluster_ok(disk, first))
+		return B_OK;
+	work job;
+	status_t status = work_open(store, disk, &job);
+	if (status != B_OK)
+		return status;
+	// A chain that ends early has no loop; the reader reports it there.
+	uint32 last = first;
+	uint64 index = 0;
+	for (; index + 1 < count; index++) {
+		uint32 next;
+		status = fat_get(&job, last, &next);
+		if (status != B_OK || !cluster_ok(disk, next))
+			break;
+		last = next;
+	}
+	uint64 loop = 0;
+	if (status == B_OK && index + 1 == count) {
+		uint32 cursor = last;
+		for (uint64 step = 1; step < count; step++) {
+			status = fat_get(&job, cursor, &cursor);
+			if (status != B_OK || !cluster_ok(disk, cursor))
+				break;
+			if (cursor == last) {
+				loop = step;
+				break;
+			}
+		}
+	}
+	if (loop != 0) {
+		uint32 early = first;
+		status = B_OK;
+		for (uint64 step = 0; status == B_OK && step + 1 + loop < count; step++)
+			status = fat_get(&job, early, &early);
+		if (status == B_OK && early == last)
+			*loops = true;
+	}
+	work_close(&job);
+	return status == B_IO_ERROR || status == B_NO_MEMORY ? status : B_OK;
 }

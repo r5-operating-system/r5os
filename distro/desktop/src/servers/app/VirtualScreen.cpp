@@ -23,10 +23,15 @@
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
+#include <Autolock.h>
 #include <Region.h>
+#include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <syslog.h>
+
+#include <R5ScreenPlaces.h>
 #ifndef HAIKU_TARGET_PLATFORM_LIBBE_TEST
 #	include "R5OutputHWInterface.h"
 #	include <r5_monitor_key.h>
@@ -45,7 +50,7 @@ r5_screen_connected(Screen* screen)
 
 // The key a monitor is remembered by (r5_monitor_key.h): an output's own,
 // or the one of the monitor info for the first screen.
-static void
+void
 r5_screen_key(Screen* screen, char* key, size_t size)
 {
 	key[0] = '\0';
@@ -147,6 +152,8 @@ r5_place_screen(Screen* screen, const BRegion& placed, const BRect& desktop,
 #endif
 	return BRect(desktop.right + 1, 0, desktop.right + width, height - 1);
 }
+
+
 // SPDX-SnippetEnd
 
 
@@ -160,7 +167,12 @@ VirtualScreen::VirtualScreen()
 // SPDX-License-Identifier: MIT
 	fR5MainIndex(0),
 	fR5MainID(0),
-	fR5Origin(0)
+	fR5Origin(0),
+	fR5RealOrigin(0),
+	fR5Scale(1.0f),
+	fR5Scaled(false),
+	fR5PlacesLock("r5 screen places"),
+	fR5PlaceCount(0)
 // SPDX-SnippetEnd
 {
 }
@@ -307,6 +319,8 @@ VirtualScreen::AddScreen(Screen* screen, const ScreenConfigurations& configurati
 		fDrawingEngine = screen->GetDrawingEngine();
 		fHWInterface = screen->HWInterface();
 	}
+	item->scale = _R5KnownScale(screen->ID());
+	screen->SetR5Scale(item->scale);
 	item->frame = screen->Frame();
 	fScreenList.AddItem(item);
 	_R5Layout();
@@ -314,8 +328,9 @@ VirtualScreen::AddScreen(Screen* screen, const ScreenConfigurations& configurati
 	if (item->frame.IsValid()) {
 		monitor_info info;
 		bool hasInfo = screen->GetMonitorInfo(info) == B_OK;
+		// the stored frame stays in pixels, whatever the scale
 		currentConfigurations.Set(screen->ID(), hasInfo ? &info : NULL,
-			item->frame, mode);
+			item->real, mode);
 	}
 // SPDX-SnippetEnd
 
@@ -334,6 +349,7 @@ VirtualScreen::RemoveScreen(Screen* screen)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
+// \a frame is in pixels: the size of the offscreen target.
 void
 VirtualScreen::SetOffscreen(::HWInterface* interface, ::DrawingEngine* engine,
 	BRect frame)
@@ -341,7 +357,8 @@ VirtualScreen::SetOffscreen(::HWInterface* interface, ::DrawingEngine* engine,
 	_Reset();
 	fHWInterface = interface;
 	fDrawingEngine = engine;
-	fFrame = frame;
+	fFrame = R5FromStored(frame);
+	fR5RealFrame = frame;
 }
 // SPDX-SnippetEnd
 
@@ -365,17 +382,18 @@ VirtualScreen::UpdateFrame()
 			|| item->screen->HWInterface()->FrontBuffer() == NULL)
 			continue;
 		outputs[outputCount].front = item->screen->HWInterface()->FrontBuffer();
-		outputs[outputCount].left = (int32)item->frame.left;
-		outputs[outputCount].top = (int32)item->frame.top;
+		outputs[outputCount].left = (int32)item->real.left;
+		outputs[outputCount].top = (int32)item->real.top;
 		// 6 Dec 2026 (audit 3.5): its mode, for the compose period
 		outputs[outputCount].iface = item->screen->HWInterface();
 		outputCount++;
 	}
 	if (fHWInterface != NULL && fScreenList.CountItems() > 0) {
-		BRect first = fScreenList.ItemAt(0)->frame;
+		BRect first = fScreenList.ItemAt(0)->real;
 		fHWInterface->R5SetMainOrigin((int32)first.left, (int32)first.top);
 		fHWInterface->R5SetOutputs(outputs, outputCount,
-			fFrame.IntegerWidth() + 1, fFrame.IntegerHeight() + 1);
+			fR5RealFrame.IntegerWidth() + 1,
+			fR5RealFrame.IntegerHeight() + 1);
 	}
 // SPDX-SnippetEnd
 }
@@ -540,43 +558,25 @@ VirtualScreen::_R5Layout()
 	}
 #endif
 
-	BRegion placed;
-	BRect frame;
-	for (int32 pass = 0; pass < 2; pass++) {
+	// The pixels first; the logical places follow from them, so screens
+	// that touch do so in units too (display scaling).
+	fR5RealFrame = _R5PlaceReal();
+	bool scaled = false;
+	for (int32 i = 0; i < count; i++)
+		scaled |= fScreenList.ItemAt(i)->scale != 1.0f;
+	fR5PlacesLock.Lock();
+	fR5Scaled = scaled;
+	fR5Scale = fScreenList.ItemAt(fR5MainIndex)->scale;
+	fR5PlacesLock.Unlock();
+	if (!scaled) {
 		for (int32 i = 0; i < count; i++) {
-			bool isMain = i == fR5MainIndex;
-			if ((pass == 0) != isMain)
-				continue;
 			screen_item* item = fScreenList.ItemAt(i);
-			uint16 width, height;
-			uint32 colorSpace;
-			float frequency;
-			item->screen->GetMode(width, height, colorSpace, frequency);
-			if (isMain)
-				item->frame.Set(0, 0, width - 1, height - 1);
-			else if (i != 0 && !r5_screen_connected(item->screen))
-				item->frame = BRect();
-			else {
-				item->frame = r5_place_screen(item->screen, placed, frame,
-					width, height);
-			}
-			if (!item->frame.IsValid())
-				continue;
-			placed.Include(item->frame);
-			frame = frame.IsValid() ? (frame | item->frame) : item->frame;
+			item->frame = item->real;
 		}
-	}
-
-	// The desktop starts at (0, 0).
-	float dx = -frame.left;
-	float dy = -frame.top;
-	for (int32 i = 0; i < count; i++) {
-		screen_item* item = fScreenList.ItemAt(i);
-		if (item->frame.IsValid())
-			item->frame.OffsetBy(dx, dy);
-	}
-	frame.OffsetBy(dx, dy);
-	fFrame = frame;
+		fFrame = fR5RealFrame;
+	} else
+		fFrame = _R5PlaceLogical();
+	_R5SharePlaces();
 	// Client coordinates: applications see the main screen at (0, 0). The
 	// main screen is always placed (a chosen one only while connected, the
 	// first one always); only a mode of size 0 leaves it out. Then the
@@ -588,6 +588,15 @@ VirtualScreen::_R5Layout()
 	BPoint origin = mainFrame.IsValid() ? mainFrame.LeftTop() : B_ORIGIN;
 	atomic_set64(&fR5Origin, (int64)((uint64)(uint32)(int32)origin.x << 32
 		| (uint32)(int32)origin.y));
+	BPoint realOrigin = origin;
+	if (scaled) {
+		BRect real = fScreenList.ItemAt(fR5MainIndex)->real;
+		for (int32 i = 0; i < count && !real.IsValid(); i++)
+			real = fScreenList.ItemAt(i)->real;
+		realOrigin = real.IsValid() ? real.LeftTop() : B_ORIGIN;
+	}
+	atomic_set64(&fR5RealOrigin, (int64)((uint64)(uint32)(int32)realOrigin.x
+		<< 32 | (uint32)(int32)realOrigin.y));
 	atomic_set(&fR5MainID,
 		fR5MainIndex == 0 ? 0 : fScreenList.ItemAt(fR5MainIndex)->screen->ID());
 
@@ -608,6 +617,512 @@ VirtualScreen::_R5Layout()
 			" %d,%d\n", line, (int)origin.x, (int)origin.y);
 	}
 #endif
+}
+
+
+/*!	_R5Layout()'s passes: every screen's place in pixels. Returns the frame
+	around them.
+*/
+BRect
+VirtualScreen::_R5PlaceReal()
+{
+	int32 count = fScreenList.CountItems();
+	BRegion placed;
+	BRect frame;
+	for (int32 pass = 0; pass < 2; pass++) {
+		for (int32 i = 0; i < count; i++) {
+			bool isMain = i == fR5MainIndex;
+			if ((pass == 0) != isMain)
+				continue;
+			screen_item* item = fScreenList.ItemAt(i);
+			BRect& place = item->real;
+			uint16 width, height;
+			uint32 colorSpace;
+			float frequency;
+			item->screen->GetMode(width, height, colorSpace, frequency);
+			if (isMain)
+				place.Set(0, 0, width - 1, height - 1);
+			else if (i != 0 && !r5_screen_connected(item->screen))
+				place = BRect();
+			else {
+				place = r5_place_screen(item->screen, placed, frame,
+					width, height);
+			}
+			if (!place.IsValid())
+				continue;
+			placed.Include(place);
+			frame = frame.IsValid() ? (frame | place) : place;
+		}
+	}
+
+	// The desktop starts at (0, 0).
+	float dx = -frame.left;
+	float dy = -frame.top;
+	for (int32 i = 0; i < count; i++) {
+		BRect& place = fScreenList.ItemAt(i)->real;
+		if (place.IsValid())
+			place.OffsetBy(dx, dy);
+	}
+	frame.OffsetBy(dx, dy);
+	return frame;
+}
+
+
+/*!	Display scaling: every screen's place in logical units, from the places
+	in pixels and each screen's scale: beside the screen it touches there.
+	Where the units of screens with other scales would overlap, the nearest
+	place that does not (r5_nearest_fit()). Returns the frame around them.
+*/
+BRect
+VirtualScreen::_R5PlaceLogical()
+{
+	int32 count = fScreenList.CountItems();
+	BRegion placed;
+	BRect frame;
+	std::vector<bool> done(count, false);
+	for (int32 i = 0; i < count; i++) {
+		if (!fScreenList.ItemAt(i)->real.IsValid()) {
+			fScreenList.ItemAt(i)->frame = BRect();
+			done[i] = true;
+		}
+	}
+	while (true) {
+		// the main screen, then each one that touches a placed one
+		int32 next = -1;
+		BRect wanted;
+		int32 longest = -1;
+		if (!placed.CountRects() && !done[fR5MainIndex])
+			next = fR5MainIndex;
+		for (int32 i = 0; next != fR5MainIndex && i < count; i++) {
+			if (done[i])
+				continue;
+			screen_item* item = fScreenList.ItemAt(i);
+			int32 width = r5_scale_logical_size(
+				item->real.IntegerWidth() + 1, item->scale);
+			int32 height = r5_scale_logical_size(
+				item->real.IntegerHeight() + 1, item->scale);
+			if (next < 0) {
+				// touches none so far: right of all
+				next = i;
+				wanted.Set(frame.right + 1, 0, frame.right + width,
+					height - 1);
+			}
+			for (int32 j = 0; j < count; j++) {
+				screen_item* other = fScreenList.ItemAt(j);
+				if (j == i || !done[j] || !other->frame.IsValid())
+					continue;
+				int32 shared = 0;
+				BRect place = r5_place_beside(item->real, width, height,
+					other->real, other->frame, shared);
+				if (place.IsValid() && shared > longest) {
+					longest = shared;
+					next = i;
+					wanted = place;
+				}
+			}
+		}
+		if (next < 0)
+			break;
+		screen_item* item = fScreenList.ItemAt(next);
+		if (!placed.CountRects()) {
+			wanted.Set(0, 0, r5_scale_logical_size(
+					item->real.IntegerWidth() + 1, item->scale) - 1,
+				r5_scale_logical_size(
+					item->real.IntegerHeight() + 1, item->scale) - 1);
+		} else {
+			BRect fit = r5_nearest_fit(wanted, placed);
+			if (fit.IsValid())
+				wanted = fit;
+			else
+				wanted.OffsetTo(frame.right + 1, 0);
+		}
+		item->frame = wanted;
+		done[next] = true;
+		placed.Include(wanted);
+		frame = frame.IsValid() ? (frame | wanted) : wanted;
+	}
+
+	// The desktop starts at (0, 0).
+	float dx = -frame.left;
+	float dy = -frame.top;
+	for (int32 i = 0; i < count; i++) {
+		BRect& place = fScreenList.ItemAt(i)->frame;
+		if (place.IsValid())
+			place.OffsetBy(dx, dy);
+	}
+	frame.OffsetBy(dx, dy);
+	return frame;
+}
+
+
+//!	The screens of this layout for the calls from other threads.
+void
+VirtualScreen::_R5SharePlaces()
+{
+	fR5PlacesLock.Lock();
+	fR5PlaceCount = 0;
+	for (int32 i = 0; i < fScreenList.CountItems()
+			&& fR5PlaceCount < kR5MaxPlaces; i++) {
+		screen_item* item = fScreenList.ItemAt(i);
+		if (!item->frame.IsValid() || !item->real.IsValid())
+			continue;
+		fR5Places[fR5PlaceCount].frame = item->frame;
+		fR5Places[fR5PlaceCount].real = item->real;
+		fR5Places[fR5PlaceCount].scale = item->scale;
+		fR5Places[fR5PlaceCount].id = item->screen->ID();
+		fR5PlaceCount++;
+	}
+	fR5PlacesLock.Unlock();
+}
+
+
+/*!	All windows and the screen locked. The caller rebuilds the clipping, as
+	after a mode change.
+*/
+void
+VirtualScreen::SetR5Scales(const std::vector<float>& scales, float main)
+{
+	int32 count = fScreenList.CountItems();
+	for (int32 i = 0; i < count && i < (int32)scales.size(); i++) {
+		screen_item* item = fScreenList.ItemAt(i);
+		item->scale = scales[i];
+		item->screen->SetR5Scale(scales[i]);
+		r5_known_scale known = { item->screen->ID(), scales[i] };
+		bool found = false;
+		for (size_t j = 0; j < fR5KnownScales.size() && !found; j++) {
+			if (fR5KnownScales[j].id == known.id) {
+				fR5KnownScales[j] = known;
+				found = true;
+			}
+		}
+		if (!found)
+			fR5KnownScales.push_back(known);
+	}
+	if (count > 0) {
+		UpdateFrame();
+		return;
+	}
+	// Hidden: the offscreen target keeps its pixels, and has the main
+	// screen's scale. Places of the scale before would be wrong; without
+	// any, maps count from (0, 0) until the desktop is shown again.
+	fR5KnownScales.clear();
+	fR5PlacesLock.Lock();
+	fR5Scale = main;
+	fR5Scaled = main != 1.0f;
+	fR5PlaceCount = 0;
+	fR5PlacesLock.Unlock();
+	fFrame = R5FromStored(fR5RealFrame);
+}
+
+
+//!	Whether SetR5Scales() with these would change nothing.
+bool
+VirtualScreen::R5HasScales(const std::vector<float>& scales,
+	float main) const
+{
+	int32 count = fScreenList.CountItems();
+	if (count == 0)
+		return fR5Scale == main && fR5Scaled == (main != 1.0f);
+	for (int32 i = 0; i < count && i < (int32)scales.size(); i++) {
+		if (fScreenList.ItemAt(i)->scale != scales[i])
+			return false;
+	}
+	return true;
+}
+
+
+float
+VirtualScreen::_R5KnownScale(int32 id) const
+{
+	for (size_t i = 0; i < fR5KnownScales.size(); i++) {
+		if (fR5KnownScales[i].id == id)
+			return fR5KnownScales[i].scale;
+	}
+	return 1.0f;
+}
+
+
+float
+VirtualScreen::R5LargestScale() const
+{
+	if (!fR5Scaled)
+		return 1.0f;
+	BAutolock _(fR5PlacesLock);
+	if (fR5PlaceCount == 0)
+		return fR5Scale;
+	float largest = 1.0f;
+	for (int32 i = 0; i < fR5PlaceCount; i++)
+		largest = max_c(largest, fR5Places[i].scale);
+	return largest;
+}
+
+
+//!	The main screen's for an id that is not on the desktop.
+float
+VirtualScreen::R5ScaleByID(int32 id) const
+{
+	if (!fR5Scaled)
+		return 1.0f;
+	BAutolock _(fR5PlacesLock);
+	for (int32 i = 0; i < fR5PlaceCount; i++) {
+		if (fR5Places[i].id == id)
+			return fR5Places[i].scale;
+	}
+	return fR5Scale;
+}
+
+
+BRect
+VirtualScreen::R5RealFrame() const
+{
+	return fR5RealFrame;
+}
+
+
+//!	How far \a point is from \a frame, squared; 0 inside.
+static float
+r5_distance(const BRect& frame, BPoint point)
+{
+	float dx = point.x < frame.left ? frame.left - point.x
+		: point.x > frame.right + 1 ? point.x - frame.right - 1 : 0;
+	float dy = point.y < frame.top ? frame.top - point.y
+		: point.y > frame.bottom + 1 ? point.y - frame.bottom - 1 : 0;
+	return dx * dx + dy * dy;
+}
+
+
+//!	The map of the same screen for a window at \a anchor.
+static r5_scale_map
+r5_map_at(const r5_scale_map& screen, BPoint anchor)
+{
+	r5_scale_map map;
+	map.scale = screen.scale;
+	map.left = (int32)floorf(anchor.x);
+	map.top = (int32)floorf(anchor.y);
+	map.realLeft = screen.EdgeX(map.left);
+	map.realTop = screen.EdgeY(map.top);
+	return map;
+}
+
+
+/*!	The grid of the screen \a home; without one, of the screen \a anchor lies
+	on, or the nearest one: a window left of the first screen is on that one's
+	grid.
+*/
+r5_scale_map
+VirtualScreen::R5MapFor(BPoint anchor, int32 home) const
+{
+	if (!fR5Scaled)
+		return r5_scale_map();
+
+	BAutolock _(fR5PlacesLock);
+	r5_scale_map screen;
+	screen.scale = fR5Scale;
+	float best = -1;
+	for (int32 i = 0; i < fR5PlaceCount; i++) {
+		if (fR5Places[i].id == home)
+			return r5_map_at(fR5Places[i].Map(), anchor);
+		// the unit's centre: a point on an edge is on one screen
+		float distance = r5_distance(fR5Places[i].frame,
+			BPoint(floorf(anchor.x) + 0.5f, floorf(anchor.y) + 0.5f));
+		if (best >= 0 && distance >= best)
+			continue;
+		best = distance;
+		screen = fR5Places[i].Map();
+	}
+	return r5_map_at(screen, anchor);
+}
+
+
+/*!	What a window at \a anchor looks like on each screen its \a frame (with
+	its shadow) reaches: the first part is its home screen with its own grid,
+	then one per screen where the window's own grid does not fit: another
+	scale, or a place that is more than a pixel off. The screens where it
+	fits are in no part; without a second part the window's grid is right
+	everywhere. Returns the number of parts.
+*/
+int32
+VirtualScreen::R5PartsFor(BPoint anchor, int32 home, const BRect& frame,
+	r5_part* parts, int32 maxParts, bool exact) const
+{
+	r5_scale_map own = R5MapFor(anchor, home);
+	if (maxParts < 1)
+		return 0;
+	parts[0].map = own;
+	parts[0].real = BRect();
+	parts[0].frame = BRect();
+	parts[0].grid = own;
+	int32 count = 1;
+	if (!fR5Scaled)
+		return count;
+
+	BAutolock _(fR5PlacesLock);
+	for (int32 i = 0; i < fR5PlaceCount && count < maxParts; i++) {
+		if (!fR5Places[i].frame.Intersects(frame))
+			continue;
+		r5_scale_map map = r5_map_at(fR5Places[i].Map(), anchor);
+		if (exact) {
+			if (r5_scale_same_grid(own, fR5Places[i].Map()))
+				continue;
+		} else if (map.scale == own.scale
+			&& abs(map.realLeft - own.realLeft) <= 1
+			&& abs(map.realTop - own.realTop) <= 1)
+			continue;
+		parts[count].map = map;
+		parts[count].real = fR5Places[i].real;
+		parts[count].frame = fR5Places[i].frame;
+		parts[count].grid = fR5Places[i].Map();
+		count++;
+	}
+	return count;
+}
+
+
+bool
+VirtualScreen::R5PlaceFrame(int32 id, BRect& frame) const
+{
+	BAutolock _(fR5PlacesLock);
+	for (int32 i = 0; i < fR5PlaceCount; i++) {
+		if (fR5Places[i].id == id) {
+			frame = fR5Places[i].frame;
+			return true;
+		}
+	}
+	return false;
+}
+
+
+/*!	While every screen has the same scale, the screens together are what they
+	are in pixels, so a picture made for all of them is shown 1:1. With other
+	scales it is one rectangle in units.
+*/
+bool
+VirtualScreen::R5PictureArea(const BRect& frame, const r5_scale_map& map,
+	bool span, BRect& area) const
+{
+	BAutolock _(fR5PlacesLock);
+	const r5_place* place = NULL;
+	bool same = true;
+	BRect all;
+	BRect allReal;
+	for (int32 i = 0; i < fR5PlaceCount; i++) {
+		const r5_place& other = fR5Places[i];
+		if (other.frame == frame)
+			place = &other;
+		same = same && other.scale == fR5Places[0].scale;
+		all = i == 0 ? other.frame : all | other.frame;
+		allReal = i == 0 ? other.real : allReal | other.real;
+	}
+	if (place == NULL || !r5_scale_same_grid(map, place->Map()))
+		return false;
+	if (!span)
+		area = place->real;
+	else if (same)
+		area = allReal;
+	else
+		area = r5_scale_span(all, place->frame, place->real, place->Map());
+	return true;
+}
+
+
+BPoint
+VirtualScreen::R5ToReal(BPoint point) const
+{
+	if (!fR5Scaled)
+		return point;
+	r5_scale_map map = R5MapFor(point);
+	return BPoint(map.EdgeX(floorf(point.x)), map.EdgeY(floorf(point.y)));
+}
+
+
+//!	The logical unit a pixel of the desktop belongs to.
+BPoint
+VirtualScreen::R5FromReal(BPoint point) const
+{
+	if (!fR5Scaled)
+		return point;
+
+	BAutolock _(fR5PlacesLock);
+	r5_scale_map map;
+	map.scale = fR5Scale;
+	float best = -1;
+	for (int32 i = 0; i < fR5PlaceCount; i++) {
+		float distance = r5_distance(fR5Places[i].real,
+			BPoint(floorf(point.x) + 0.5f, floorf(point.y) + 0.5f));
+		if (best >= 0 && distance >= best)
+			continue;
+		best = distance;
+		map = fR5Places[i].Map();
+	}
+	return BPoint(map.UnitX((int32)floorf(point.x)),
+		map.UnitY((int32)floorf(point.y)));
+}
+
+
+/*!	A unit may end one pixel further on a window's own grid than on the
+	screen's, so every rectangle is taken one pixel wider, unless \a exact.
+*/
+void
+VirtualScreen::R5ToReal(BRegion& region, bool exact) const
+{
+	if (!fR5Scaled)
+		return;
+
+	BAutolock _(fR5PlacesLock);
+	BRegion result;
+	for (int32 i = 0; i < fR5PlaceCount; i++) {
+		BRegion part(fR5Places[i].frame);
+		part.IntersectWith(&region);
+		r5_scale_map map = fR5Places[i].Map();
+		BRegion real;
+		for (int32 j = 0; j < part.CountRects(); j++) {
+			clipping_rect r = map.ToReal(part.RectAtInt(j));
+			if (!exact) {
+				r.left--;
+				r.top--;
+				r.right++;
+				r.bottom++;
+			}
+			real.Include(r);
+		}
+		BRegion screen(fR5Places[i].real);
+		real.IntersectWith(&screen);
+		result.Include(&real);
+	}
+	region = result;
+}
+
+
+void
+VirtualScreen::R5GetRealRegion(BRegion& region) const
+{
+	region.MakeEmpty();
+	for (int32 i = 0; i < fScreenList.CountItems(); i++) {
+		if (fScreenList.ItemAt(i)->real.IsValid())
+			region.Include(fScreenList.ItemAt(i)->real);
+	}
+}
+
+
+BRect
+VirtualScreen::R5RealFrameAt(int32 index) const
+{
+	screen_item* item = fScreenList.ItemAt(index);
+	return item != NULL ? item->real : BRect(0, 0, 0, 0);
+}
+
+
+BRect
+VirtualScreen::R5FromStored(BRect frame, int32 id) const
+{
+	float scale = id < 0 ? fR5Scale : R5ScaleByID(id);
+	if (scale == 1.0f || !frame.IsValid())
+		return frame;
+	float left = floorf(frame.left / scale + 0.5f);
+	float top = floorf(frame.top / scale + 0.5f);
+	return BRect(left, top,
+		left + r5_scale_logical_size(frame.IntegerWidth() + 1, scale) - 1,
+		top + r5_scale_logical_size(frame.IntegerHeight() + 1, scale) - 1);
 }
 
 
@@ -651,6 +1166,15 @@ BPoint
 VirtualScreen::R5Origin() const
 {
 	int64 origin = atomic_get64((int64*)&fR5Origin);
+	return BPoint((int32)(uint32)((uint64)origin >> 32),
+		(int32)(uint32)origin);
+}
+
+
+BPoint
+VirtualScreen::R5RealOrigin() const
+{
+	int64 origin = atomic_get64((int64*)&fR5RealOrigin);
 	return BPoint((int32)(uint32)((uint64)origin >> 32),
 		(int32)(uint32)origin);
 }

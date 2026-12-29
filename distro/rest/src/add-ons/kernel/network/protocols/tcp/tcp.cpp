@@ -36,6 +36,11 @@
 #include <util/AutoLock.h>
 
 #include <NetBufferUtilities.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+#include <NetSecret.h>
+// SPDX-SnippetEnd
 #include <NetUtilities.h>
 
 
@@ -54,11 +59,24 @@ net_buffer_module_info *gBufferModule;
 net_datalink_module_info *gDatalinkModule;
 net_socket_module_info *gSocketModule;
 net_stack_module_info *gStackModule;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+net_secret gTCPSecret;
+// SPDX-SnippetEnd
 
 
 static EndpointManager* sEndpointManagers[AF_MAX];
 static rw_lock sEndpointManagersLock;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+static net_address_listener sAddressListener;
+static net_timer sAddressCheckTimer;
+static bool sAddressListenerAdded;
+
+// SPDX-SnippetEnd
 
 // The TCP header length is at most 60 bytes (0xf * 4).
 static const int kMaxOptionSize = 60 - sizeof(tcp_header);
@@ -620,8 +638,16 @@ tcp_setsockopt(net_protocol* _protocol, int level, int option,
 	} else if (level == IPPROTO_TCP)
 		return protocol->SetOption(option, _value, length);
 
-	return protocol->next->module->setsockopt(protocol->next, level, option,
-		_value, length);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	status_t status = protocol->next->module->setsockopt(protocol->next, level,
+		option, _value, length);
+	if (status == B_OK && level == SOL_SOCKET && option == SO_KEEPALIVE)
+		protocol->KeepAliveChanged();
+
+	return status;
+	// SPDX-SnippetEnd
 }
 
 
@@ -710,6 +736,12 @@ tcp_receive_data(net_buffer* buffer)
 {
 	TRACE(("TCP: Received buffer %p\n", buffer));
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	NET_STAT_INC(gStackModule, tcp_received);
+
+	// SPDX-SnippetEnd
 	if (buffer->interface_address == NULL
 		|| buffer->interface_address->domain == NULL)
 		return B_ERROR;
@@ -735,8 +767,14 @@ tcp_receive_data(net_buffer* buffer)
 		return B_BAD_DATA;
 
 	if ((buffer->buffer_flags & NET_BUFFER_L4_CHECKSUM_VALID) == 0) {
-		if (Checksum::PseudoHeader(addressModule, gBufferModule, buffer, IPPROTO_TCP) != 0)
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		if (Checksum::PseudoHeader(addressModule, gBufferModule, buffer, IPPROTO_TCP) != 0) {
+			NET_STAT_INC(gStackModule, tcp_checksum_errors);
 			return B_BAD_DATA;
+		}
+		// SPDX-SnippetEnd
 	}
 
 	addressModule->set_port(buffer->source, header.source_port);
@@ -814,15 +852,16 @@ tcp_error_received(net_error error, net_error_data* errorData, net_buffer* data)
 	net_domain* domain = data->interface_address->domain;
 	net_address_module_info* addressModule = domain->address_module;
 
-	NetBufferHeaderReader<tcp_header> bufferHeader(data);
-	if (bufferHeader.Status() < B_OK)
-		return bufferHeader.Status();
-
-	tcp_header& header = bufferHeader.Data();
-
-	uint16 headerLength = header.HeaderLength();
-	if (headerLength < sizeof(tcp_header) || headerLength > data->size)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	// ICMP errors only have to quote the first 8 bytes of the datagram
+	// (RFC 792): the ports and the sequence number. Asking for a whole TCP
+	// header ignored every error that quoted no more than that.
+	tcp_header header;
+	if (data->size < 8 || gBufferModule->read(data, 0, &header, 8) != B_OK)
 		return B_BAD_DATA;
+	// SPDX-SnippetEnd
 
 	EndpointManager* endpointManager = endpoint_manager_for(domain);
 	if (endpointManager == NULL)
@@ -855,6 +894,43 @@ tcp_error_reply(net_protocol* protocol, net_buffer* cause, net_error error,
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+//	#pragma mark - local address removal
+
+
+/*!	Runs in the timer thread, without interface locks held: aborts the
+	connections whose local address no interface has anymore.
+*/
+static void
+tcp_check_local_addresses(net_timer* timer, void* data)
+{
+	EndpointManager* managers[AF_MAX];
+
+	ReadLocker locker(sEndpointManagersLock);
+	memcpy(managers, sEndpointManagers, sizeof(managers));
+	locker.Unlock();
+		// endpoint managers are only deleted when the module is unloaded,
+		// after this timer has been cancelled
+
+	for (int i = 0; i < AF_MAX; i++) {
+		if (managers[i] != NULL)
+			managers[i]->AbortConnectionsWithoutLocalAddress();
+	}
+}
+
+
+/*!	Called by the stack with interface locks held: only schedule the check. */
+static void
+tcp_address_removed(net_address_listener* listener, net_domain* domain,
+	const sockaddr* address)
+{
+	gStackModule->set_timer(&sAddressCheckTimer, 0);
+}
+
+
+// SPDX-SnippetEnd
 //	#pragma mark -
 
 
@@ -862,6 +938,11 @@ static status_t
 tcp_init()
 {
 	rw_lock_init(&sEndpointManagersLock, "endpoint managers");
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	net_secret_init(gTCPSecret);
+	// SPDX-SnippetEnd
 
 	status_t status = gStackModule->register_domain_protocols(AF_INET,
 		SOCK_STREAM, 0,
@@ -902,6 +983,17 @@ tcp_init()
 	if (status < B_OK)
 		return status;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	gStackModule->init_timer(&sAddressCheckTimer, tcp_check_local_addresses,
+		NULL);
+	sAddressListener.address_removed = tcp_address_removed;
+	if (gStackModule->add_address_listener != NULL
+		&& gStackModule->add_address_listener(&sAddressListener) == B_OK)
+		sAddressListenerAdded = true;
+
+	// SPDX-SnippetEnd
 	add_debugger_command("tcp_endpoints", dump_endpoints,
 		"lists all open TCP endpoints");
 	add_debugger_command("tcp_endpoint", dump_endpoint,
@@ -916,6 +1008,17 @@ tcp_uninit()
 {
 	remove_debugger_command("tcp_endpoint", dump_endpoint);
 	remove_debugger_command("tcp_endpoints", dump_endpoints);
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	if (sAddressListenerAdded) {
+		gStackModule->remove_address_listener(&sAddressListener);
+		sAddressListenerAdded = false;
+	}
+	gStackModule->cancel_timer(&sAddressCheckTimer);
+	gStackModule->wait_for_timer(&sAddressCheckTimer);
+	// SPDX-SnippetEnd
 
 	rw_lock_destroy(&sEndpointManagersLock);
 

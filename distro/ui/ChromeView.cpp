@@ -25,6 +25,7 @@
 #include "ChromeView.h"
 
 #include <AppDefs.h>
+#include <ControlLook.h>
 #include <Font.h>
 #include <InterfaceDefs.h>
 #include <LayoutUtils.h>
@@ -225,6 +226,8 @@ BChromeMenuBar::Draw(BRect updateRect)
 	}
 	// The titles are drawn over the blur (BMenuItem uses B_OP_OVER).
 	DrawItems(updateRect);
+	if ((Borders() & BControlLook::B_BOTTOM_BORDER) == 0)
+		return;
 	BRect bounds = Bounds();
 	SetDrawingMode(B_OP_ALPHA);
 	SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_COMPOSITE);

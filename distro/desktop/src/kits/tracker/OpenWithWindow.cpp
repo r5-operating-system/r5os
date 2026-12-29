@@ -132,7 +132,11 @@ OpenWithContainerWindow::OpenWithContainerWindow(BMessage* entriesToOpen,
 
 	// Add pose view
 	fPoseView = NewPoseView(NULL, kListMode);
-	fBorderedView->GroupLayout()->AddView(fPoseView);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fBorderedView->AddPoseView(fPoseView);
+// SPDX-SnippetEnd
 
 	fPoseView->SetFlags(fPoseView->Flags() | B_NAVIGABLE);
 	fPoseView->SetPoseEditing(false);
@@ -438,7 +442,6 @@ OpenWithContainerWindow::InitLayout()
 	// Reset insets
 	fRootLayout->SetInsets(B_USE_ITEM_INSETS);
 	fPoseContainer->GridLayout()->SetInsets(0);
-	fVScrollBarContainer->GroupLayout()->SetInsets(-1, 0, 0, 0);
 
 	fRootLayout->AddView(fButtonContainer);
 	fButtonContainer->GroupLayout()->AddItem(BSpaceLayoutItem::CreateGlue());
@@ -1627,7 +1630,7 @@ SearchForSignatureEntryList::Relation(const BMessage* entriesToOpen,
 		// appear to have a mime type
 
 		Model model(&ref, true, true);
-		if (model.InitCheck())
+		if (model.InitCheck() != B_OK)
 			continue;
 		model.SniffMimeIfNeeded();
 
@@ -1668,7 +1671,7 @@ SearchForSignatureEntryList::RelationDescription(const BMessage* entriesToOpen,
 		}
 
 		Model model(&ref, true, true);
-		if (model.InitCheck())
+		if (model.InitCheck() != B_OK)
 			continue;
 		model.SniffMimeIfNeeded();
 

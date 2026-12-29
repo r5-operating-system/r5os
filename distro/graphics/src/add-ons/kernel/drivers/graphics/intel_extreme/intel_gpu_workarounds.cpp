@@ -42,6 +42,13 @@ static const gpu_workaround kGtWorkarounds[] = {
 		"MMCD_MISC_CTRL" },
 	{ INTEL_GEN7_UCGCTL4, 0, INTEL_GEN8_EU_GAUNIT_CLOCK_GATE_DISABLE, false,
 		"UCGCTL4" },
+	// Intel A (13 Dec 2026): WAC6entrylatency:cfl, from
+	// cfl_init_clock_gating() (intel_clock_gating.c), not the GT list; the
+	// trace writes 0x400000ff before the GT reset. The display lines of
+	// that function (CHICKEN_PAR1_1, GEN8_CHICKEN_DCPR_1, DISP_ARB_CTL)
+	// belong to the display driver (#5263).
+	{ INTEL_FBC_LLC_READ_CTRL, 0, INTEL_FBC_LLC_FULLY_OPEN, false,
+		"FBC_LLC_READ_CTRL" },
 };
 
 static const gpu_workaround kRcsWorkarounds[] = {

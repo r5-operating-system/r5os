@@ -85,7 +85,7 @@ The program is in `distro/apps/pebble3d`, MIT, and goes in Deskbar › Demos as 
 - `Renderer.cpp`: the Vulkan side. No descriptor sets: one push-constant block of 112 bytes, and per-instance vertex data for the pebbles, the shadows and the counter.
 - `Counter.cpp`: the counter is drawn as squares, one instance per font pixel, not as a BBitmap texture. FPS shows the DRAWN number when the present mode is FIFO, where every present is shown; otherwise `--` until step 3b.
 - `shaders/` and `make-shaders.sh`: GLSL, compiled with glslang into `pebble3d_spv.h`, which is committed; the package build does not need glslang.
-- The icon is the pebble from the generator with a soft light at the bottom (owner, 13 Dec 2026; question 7). WavePebble 3D takes Haiku3d's place in Deskbar › Demos: the Haiku package leaves Haiku3d out (`FFilter` in `distro/desktop/build/jam/packages/Haiku`), its source stays.
+- The icon is the pebble from the generator with a soft light at the bottom (owner, 13 Dec 2026; question 7). Since 20 Dec 2026 it is the pebble in perspective, leaning back with a rim, the black line and a shadow (owner; `docs/design/ICON-PERSPECTIVE.md`, section 16), still on the pebble's own style and paths. WavePebble 3D takes Haiku3d's place in Deskbar › Demos: the Haiku package leaves Haiku3d out (`FFilter` in `distro/desktop/build/jam/packages/Haiku`), its source stays.
 
 ## Rendering on Vulkan
 
@@ -134,7 +134,7 @@ How the app gets both numbers:
 - FPS needs to know which presents were shown. R5's WSI sends each present to app_server (`AS_R5_SHARE_PRESENT`), and app_server takes the newest one when it composes; the ones in between are never seen. So the R5 WSI gets `VK_KHR_present_id` and `VK_KHR_present_wait`: app_server reports which present id each composition took, and `vkWaitForPresentKHR` returns once that id was shown or replaced. A small thread in the app waits on each id and counts the ones that were shown. This is an additive WSI change with its own brief (step 3b).
 - Until the WSI offers `present_wait`, FPS reads `--`, never a guess.
 
-How it looks (owner, 13 Dec 2026): old school and pixelated, in the **bottom-right corner**, 12 pixels from the edges, the two lines right-aligned. A 3 × 5 pixel font of our own (only the digits and the letters of DRAWN and FPS), each font pixel drawn as 3 × 3 screen pixels, in the yellow of the window tab (`#ffcb00`) with a black pixel shadow one font pixel down and right. No box behind it. The pebbles fly under it; it takes no clicks. The app writes the text into a small `BBitmap` twice a second (the glyphs are a table in the source, MIT) and draws it as a texture with nearest filtering, so the pixels stay square. The mockup's `GLYPHS` table is the reference.
+How it looks (owner, 13 Dec 2026): old school and pixelated, in the **bottom-right corner**, 12 pixels from the edges, the two lines right-aligned. A 3 × 5 pixel font of our own (only the digits and the letters of DRAWN and FPS), each font pixel drawn as 3 × 3 screen pixels at 100 % (more on a scaled desktop, always whole pixels), in the yellow of the window tab (`#ffcb00`) with a black pixel shadow one font pixel down and right. No box behind it. The pebbles fly under it; it takes no clicks. The app writes the text into a small `BBitmap` twice a second (the glyphs are a table in the source, MIT) and draws it as a texture with nearest filtering, so the pixels stay square. The mockup's `GLYPHS` table is the reference.
 
 It is always shown; there is no switch (owner, 13 Dec 2026).
 

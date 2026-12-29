@@ -232,6 +232,10 @@ extern int32		_kern_get_scheduler_mode(void);
 extern status_t		_kern_r5_set_power_profile(int32 profile);
 extern status_t		_kern_r5_get_power_info(struct r5_power_info* info,
 						size_t size);
+// Sleep (<r5_sleep_request.h>, docs/POWER.md, section 6). For uid 0 (the power
+// service) only.
+extern status_t		_kern_r5_sleep(uint32 operation, uint32 wakeAfter,
+						uint32 wakeSources, char* reason, size_t size);
 // SPDX-SnippetEnd
 extern status_t		_kern_get_loadavg(struct loadavg* info, size_t size);
 
@@ -696,6 +700,14 @@ extern status_t		_kern_r5_futex_wait(int32* address, int32 value,
 						uint32 flags, bigtime_t timeout);
 extern int32		_kern_r5_futex_wake(int32* address, int32 count,
 						uint32 flags);
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// R5: the chassis type (r5_get_chassis_type() in <PowerRoster.h>,
+// docs/LIBR5.md, "Power Kit"). At the end of the table, so the syscall
+// numbers already in use do not move.
+extern int32		_kern_r5_get_chassis_type(void);
 // SPDX-SnippetEnd
 
 

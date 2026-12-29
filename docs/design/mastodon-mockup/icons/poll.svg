@@ -1,0 +1,101 @@
+<!-- Haiku icon, unchanged: haiku/data/artwork/icons/File_Chart, written as SVG for this mockup -->
+<svg width="64" height="64" viewBox="0 0 6528 6528" xmlns="http://www.w3.org/2000/svg">
+<path id="poll-shape_0" d="M 2754 5814 C 2754 5814 2958 6018 2958 6018 C 2958 6018 3277 5693 3277 5693 C 3277 5693 3774 6018 3774 6018 C 3774 6018 4630 4848 4630 4848 C 4630 4848 6528 3876 6528 3876 C 6528 3876 6018 3570 6018 3570 C 6018 3570 6222 3774 6222 3774 C 6222 3774 3672 4998 3672 4998 C 3672 4998 2754 5814 2754 5814 Z M 5916 3468 C 5916 3468 6324 3162 6324 3162 C 6324 3162 5916 2958 5916 2958 C 5916 2958 5610 3264 5610 3264 C 5610 3264 5916 3468 5916 3468 Z " style="fill:#010101;stroke:none;fill-opacity:0.57;" />
+<path id="poll-shape_1" d="M 637 3060 C 637 3060 1211 3672 1721 4335 C 2231 4998 2677 5686 2677 5686 C 2677 5686 6029 3760 6029 3760 C 6029 3760 3264 1530 3264 1530 C 3264 1530 637 3060 637 3060 Z " style="stroke-width:408;stroke-linejoin:miter;stroke-linecap:butt;stroke:#010101;fill:none;" />
+<g>
+<defs>
+<radialGradient id="poll-id1" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0.571426,0,0,0.333332,2652,3570)" cx="0" cy="0" r="6528">
+<stop offset="48.63%" stop-color="#896eff" />
+<stop offset="100%" stop-color="#c0d5ff" />
+</radialGradient>
+</defs>
+<path id="poll-shape_2" d="M 637 3060 C 637 3060 1211 3672 1721 4335 C 2231 4998 2677 5686 2677 5686 C 2677 5686 6029 3760 6029 3760 C 6029 3760 3264 1530 3264 1530 C 3264 1530 637 3060 637 3060 Z " style="fill:url(#poll-id1);stroke:none;" />
+</g>
+<path id="poll-shape_3" d="M 267 3149 C 267 3149 1116 3698 1938 4270 C 2799 4870 3646 5380 3646 5380 C 3646 5380 5927 2690 5927 2690 C 5927 2690 4635 2112 3607 1568 C 3078 1287 2652 956 2652 956 C 2652 956 267 3149 267 3149 Z " style="stroke-width:408;stroke-linejoin:miter;stroke-linecap:butt;stroke:#010101;fill:none;" />
+<g>
+<defs>
+<linearGradient id="poll-id2" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0.113044,0.451191,-0.877632,0.219887,5764.99,1991.5)" x1="-6528" x2="6528" y1="-6528" y2="-6528">
+<stop offset="0%" stop-color="#a5b1ff" />
+<stop offset="73.73%" stop-color="#eaf1ff" />
+<stop offset="100%" stop-color="#b3b8ff" />
+</linearGradient>
+</defs>
+<path id="poll-shape_4" d="M 267 3149 C 267 3149 1116 3698 1938 4270 C 2799 4870 3646 5380 3646 5380 C 3646 5380 5927 2690 5927 2690 C 5927 2690 4635 2112 3607 1568 C 3078 1287 2652 956 2652 956 C 2652 956 267 3149 267 3149 Z " style="fill:url(#poll-id2);stroke:none;" />
+</g>
+<g>
+<defs>
+<radialGradient id="poll-id3" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0.571426,0,0,0.333332,2448,3162)" cx="0" cy="0" r="6528">
+<stop offset="48.63%" stop-color="#896eff" />
+<stop offset="100%" stop-color="#c0d5ff" />
+</radialGradient>
+</defs>
+<path id="poll-shape_5" d="M 4896 2958 C 4896 3570 4182 4080 3264 4080 C 2346 4080 1632 3570 1632 2958 C 1632 2346 2346 1836 3264 1836 C 4182 1836 4896 2346 4896 2958 Z " style="fill:url(#poll-id3);stroke:none;" />
+</g>
+<path id="poll-shape_6" d="M 4284 2244 C 4284 2244 4284 2754 4284 2754 C 4284 2754 1020 2754 1020 2754 C 1020 2754 1020 2244 1020 2244 C 1020 2244 4284 2244 4284 2244 Z M 4284 2754 C 4284 3366 3570 3876 2652 3876 C 1734 3876 1020 3366 1020 2754 C 1020 2142 1734 1632 2652 1632 C 3570 1632 4284 2142 4284 2754 Z " style="stroke-width:408;stroke-linejoin:miter;stroke-linecap:butt;stroke:#000001;fill:none;" />
+<path id="poll-shape_7" d="M 4284 2142 C 4284 2754 3570 3264 2652 3264 C 1734 3264 1020 2754 1020 2142 C 1020 1530 1734 1020 2652 1020 C 3570 1020 4284 1530 4284 2142 Z " style="stroke-width:408;stroke-linejoin:miter;stroke-linecap:butt;stroke:#000001;fill:none;" />
+<g>
+<defs>
+<radialGradient id="poll-id4" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0.436985,0.116526,-0.116526,0.436985,1858.18,1301.5)" cx="0" cy="0" r="6528">
+<stop offset="66.27%" stop-color="#ffe405" />
+<stop offset="100%" stop-color="#cb7f1b" />
+</radialGradient>
+</defs>
+<path id="poll-shape_8" d="M 4284 2244 C 4284 2244 4284 2754 4284 2754 C 4284 2754 1020 2754 1020 2754 C 1020 2754 1020 2244 1020 2244 C 1020 2244 4284 2244 4284 2244 Z M 4284 2754 C 4284 3366 3570 3876 2652 3876 C 1734 3876 1020 3366 1020 2754 C 1020 2142 1734 1632 2652 1632 C 3570 1632 4284 2142 4284 2754 Z " style="fill:url(#poll-id4);stroke:none;" />
+</g>
+<g>
+<defs>
+<radialGradient id="poll-id5" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0.431601,0.301105,-0.242806,0.348036,2048.08,93.07)" cx="0" cy="0" r="6528">
+<stop offset="67.06%" stop-color="#f3c406" />
+<stop offset="100%" stop-color="#fff3a5" />
+</radialGradient>
+</defs>
+<path id="poll-shape_9" d="M 4284 2142 C 4284 2754 3570 3264 2652 3264 C 1734 3264 1020 2754 1020 2142 C 1020 1530 1734 1020 2652 1020 C 3570 1020 4284 1530 4284 2142 Z " style="fill:url(#poll-id5);stroke:none;" />
+</g>
+<path id="poll-shape_10" d="M 2652 2244 C 2652 2244 3264 1122 3264 1122 C 3264 1122 3264 510 3264 510 C 3264 510 2958 408 2652 408 C 2040 408 1530 510 1224 816 C 1224 816 1224 2244 1224 2244 C 1224 2244 2652 2244 2652 2244 Z " style="stroke-width:408;stroke-linejoin:miter;stroke-linecap:butt;stroke:#000001;fill:none;" />
+<g>
+<defs>
+<linearGradient id="poll-id6" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0.058429,-0.051861,0.051861,0.058429,2099.27,1682.73)" x1="-6528" x2="6528" y1="-6528" y2="-6528">
+<stop offset="0%" stop-color="#026402" />
+<stop offset="100%" stop-color="#42bc42" />
+</linearGradient>
+</defs>
+<path id="poll-shape_11" d="M 2652 1428 C 2652 1428 1224 816 1224 816 C 1224 816 1224 2244 1224 2244 C 1224 2244 2652 2244 2652 2244 C 2652 2244 2652 1428 2652 1428 Z " style="fill:url(#poll-id6);stroke:none;" />
+</g>
+<g>
+<defs>
+<linearGradient id="poll-id7" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0.03125,-0.109375,0.109375,0.03125,3629.44,1547.03)" x1="-6528" x2="6528" y1="-6528" y2="-6528">
+<stop offset="0%" stop-color="#1e591e" />
+<stop offset="100%" stop-color="#339933" />
+</linearGradient>
+</defs>
+<path id="poll-shape_12" d="M 2652 2244 C 2652 2244 3264 1122 3264 1122 C 3264 1122 3264 510 3264 510 C 3264 510 2652 1428 2652 1428 C 2652 1428 2652 2244 2652 2244 Z " style="fill:url(#poll-id7);stroke:none;" />
+</g>
+<g>
+<defs>
+<linearGradient id="poll-id8" gradientUnits="userSpaceOnUse" gradientTransform="matrix(-0.018239,-0.084947,0.10248,-0.022003,2831.02,890.79)" x1="-6528" x2="6528" y1="-6528" y2="-6528">
+<stop offset="0%" stop-color="#2aae2a" />
+<stop offset="100%" stop-color="#c0ffc0" />
+</linearGradient>
+</defs>
+<path id="poll-shape_13" d="M 2652 1428 C 2652 1428 3264 510 3264 510 C 3264 510 2958 408 2652 408 C 2040 408 1530 510 1224 816 C 1224 816 2652 1428 2652 1428 Z " style="fill:url(#poll-id8);stroke:none;" />
+</g>
+<path id="poll-shape_14" d="M 918 1122 C 714 1326 612 1632 612 1836 C 612 1836 612 2652 612 2652 C 612 2652 816 2652 816 2652 C 816 2652 816 2244 816 2244 C 816 2244 2244 2244 2244 2244 C 2244 2244 2244 1836 2244 1836 C 2244 1836 918 1122 918 1122 Z " style="stroke-width:408;stroke-linejoin:miter;stroke-linecap:butt;stroke:#000001;fill:none;" />
+<g>
+<defs>
+<linearGradient id="poll-id9" gradientUnits="userSpaceOnUse" gradientTransform="matrix(-0.01631,-0.06904,0.076032,-0.017962,1513.88,2050.93)" x1="-6528" x2="6528" y1="-6528" y2="-6528">
+<stop offset="0%" stop-color="#c20505" />
+<stop offset="100%" stop-color="#ff0606" />
+</linearGradient>
+</defs>
+<path id="poll-shape_15" d="M 612 1836 C 612 1836 612 2652 612 2652 C 612 2652 803 2652 803 2652 C 803 2652 816 2244 816 2244 C 816 2244 2244 2244 2244 2244 C 2244 2244 2244 1836 2244 1836 C 2244 1836 612 1836 612 1836 Z " style="fill:url(#poll-id9);stroke:none;" />
+</g>
+<g>
+<defs>
+<linearGradient id="poll-id10" gradientUnits="userSpaceOnUse" gradientTransform="matrix(-0.029403,-0.04857,0.084537,-0.051177,1304.04,1652.31)" x1="-6528" x2="6528" y1="-6528" y2="-6528">
+<stop offset="0%" stop-color="#ff4444" />
+<stop offset="100%" stop-color="#ffa5a5" />
+</linearGradient>
+</defs>
+<path id="poll-shape_16" d="M 918 1122 C 714 1326 612 1632 612 1836 C 612 1836 2244 1836 2244 1836 C 2244 1836 918 1122 918 1122 Z " style="fill:url(#poll-id10);stroke:none;" />
+</g>
+</svg>

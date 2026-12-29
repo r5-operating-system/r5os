@@ -22,7 +22,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 HAIKU = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else ROOT / "haiku")
 SRC = ROOT / "distro" / "online"
 FILES = ("Jamfile", "OnlineAccount.cpp", "OnlineAccounts.h",
-    "OnlinePrivate.h", "SignInRequest.cpp", "libr5online.rdef")
+    "OnlinePrivate.h", "ServerSignIn.cpp", "SignInRequest.cpp", "libr5online.rdef")
 
 
 def copy_file(source: pathlib.Path, target: pathlib.Path) -> bool:

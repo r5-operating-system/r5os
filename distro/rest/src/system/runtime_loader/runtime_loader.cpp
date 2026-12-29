@@ -39,7 +39,24 @@ struct user_space_program_args *gProgramArgs;
 void *__gCommPageAddress;
 void *__dso_handle;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 int32 __gCPUCount = 1;
+	// libroot's mutex code (mutex.o) only polls a contended mutex when there
+	// is more than one CPU, so it never does here.
+
+
+/*!	For that polling, which looks at the clock: the libroot one is not
+	linked into the runtime loader.
+*/
+extern "C" bigtime_t
+system_time()
+{
+	return _kern_system_time();
+}
+// SPDX-SnippetEnd
+
 
 const directory_which kLibraryDirectories[] = {
 	B_SYSTEM_LIB_DIRECTORY,
@@ -260,21 +277,38 @@ try_open_executable(const char *dir, int dirLength, const char *name,
 
 	if (S_ISLNK(stat.st_mode)) {
 		char buffer[PATH_MAX];
-		size_t length = PATH_MAX - 1;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		size_t length = sizeof(buffer);
+		// SPDX-SnippetEnd
 		char *lastSlash;
 
 		// it's a link, indeed
 		status = _kern_read_link(AT_FDCWD, path, buffer, &length);
 		if (status < B_OK)
 			return status;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// This is the length of the whole target, also when it does not fit. A
+		// part of a path could be another file.
+		if (length >= sizeof(buffer))
+			return B_NAME_TOO_LONG;
+		// SPDX-SnippetEnd
 		buffer[length] = '\0';
 
 		lastSlash = strrchr(path, '/');
-		if (buffer[0] != '/' && lastSlash != NULL) {
-			// relative path
-			strlcpy(lastSlash + 1, buffer, lastSlash + 1 - path + pathLength);
-		} else
-			strlcpy(path, buffer, pathLength);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// relative to the folder of the link?
+		char* target = buffer[0] != '/' && lastSlash != NULL
+			? lastSlash + 1 : path;
+		const size_t space = pathLength - (target - path);
+		if (strlcpy(target, buffer, space) >= space)
+			return B_NAME_TOO_LONG;
+		// SPDX-SnippetEnd
 	}
 
 	return _kern_open(AT_FDCWD, path, O_RDONLY, 0);

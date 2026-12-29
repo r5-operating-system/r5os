@@ -243,7 +243,7 @@ ScreenBlanker::MessageReceived(BMessage* message)
 				&& strcmp(fSettings.Password(), crypt(fPasswordWindow->Password(),
 					fSettings.Password())) != 0) {
 				beep();
-				fPasswordWindow->SetPassword("");
+				fPasswordWindow->ClearPassword();
 				_QueueResumeScreenSaver();
 			} else  {
 				PRINT(("Quitting!\n"));
@@ -259,7 +259,7 @@ ScreenBlanker::MessageReceived(BMessage* message)
 				// ensure that our window and application are active before calling HideCursor()
 				fWindow->Activate();
 				HideCursor();
-				fPasswordWindow->SetPassword("");
+				fPasswordWindow->ClearPassword();
 				fPasswordWindow->Hide();
 
 				fSaverRunner->Resume();
@@ -324,12 +324,14 @@ ScreenBlanker::IsPasswordWindowShown() const
 void
 ScreenBlanker::_Shutdown()
 {
-	if (fWindow != NULL) {
+	if (fWindow != NULL)
 		fWindow->Hide();
 
-		if (fWindow->Lock())
-			fWindow->Quit();
-	}
+	if (fSaverRunner != NULL)
+		fSaverRunner->Quit();
+
+	if (fWindow != NULL && fWindow->Lock())
+		fWindow->Quit();
 
 	delete fSaverRunner;
 	fSaverRunner = NULL;

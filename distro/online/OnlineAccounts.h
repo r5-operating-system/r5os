@@ -14,6 +14,8 @@
 
 
 #include <Archivable.h>
+#include <Locker.h>
+#include <Message.h>
 #include <Messenger.h>
 #include <OS.h>
 #include <String.h>
@@ -30,9 +32,14 @@ namespace BOnlineKit {
 #define B_ONLINE_PROVIDER_MICROSOFT		"microsoft"
 #define B_ONLINE_PROVIDER_GOOGLE		"google"
 #define B_ONLINE_PROVIDER_OTHER			"other"
+	// Added 29 Dec 2026: the server is the person's choice, any one that
+	// answers like Mastodon (BServerSignInRequest).
+#define B_ONLINE_PROVIDER_MASTODON		"mastodon"
 
 // Services an account can be used for.
 #define B_ONLINE_SERVICE_MAIL			"mail"
+	// Added 29 Dec 2026
+#define B_ONLINE_SERVICE_SOCIAL			"social"
 
 // How an account signs in.
 enum online_sign_in {
@@ -78,6 +85,7 @@ public:
 private:
 			friend class BOnlineAccountRoster;
 			friend class BSignInRequest;
+			friend class BServerSignInRequest;
 
 			BString				fID;
 			BString				fProvider;
@@ -127,6 +135,7 @@ private:
 								~BOnlineAccountRoster();
 
 			friend class BSignInRequest;
+			friend class BServerSignInRequest;
 
 			status_t			_Load(BMessage& list);
 			status_t			_Save(const BMessage& list);
@@ -191,6 +200,93 @@ private:
 };
 
 
+/*!	Added 29 Dec 2026. The sign-in at a server that the person chose, in the
+	browser, in the shape of BSignInRequest: the same Go(), the same answer
+	("status" and "account id"), the same rules for who owns what. The
+	provider is B_ONLINE_PROVIDER_MASTODON. The program is made known at the
+	server first, so nobody has to register it by hand.
+
+	With an account id the account signs in again at its own server, and
+	\a server is not looked at. Signing in to an account that is there
+	already keeps that account.
+
+	The answer's "status": B_SERVER_NOT_FOUND when no server answered at that
+	name over a safe connection, B_NOT_SUPPORTED when it is no server of this
+	kind, B_BUSY when the server has trouble or wants fewer requests,
+	B_NOT_ALLOWED when it did not accept the code, or somebody else signed in
+	than the account is of, B_CANCELED, B_TIMED_OUT.
+
+	The destructor may wait for an answer of the network to end. A window
+	cancels, and deletes the request when the answer came.
+*/
+class BServerSignInRequest {
+public:
+								BServerSignInRequest(const char* provider,
+									const char* server,
+									const char* accountID = NULL);
+								~BServerSignInRequest();
+
+			// B_BAD_VALUE when the server's name cannot be one.
+			status_t			InitCheck() const;
+			// The name it was given, as r5_online_server_name() writes it.
+			const char*			Server() const;
+
+			// What the server shows the person as the program that signs
+			// in, and under a post as the program it was written with.
+			// Before Go().
+			void				SetApplication(const char* name,
+									const char* website);
+
+			status_t			Go(BMessage* answer = NULL);
+			status_t			Go(BInvoker* invoker);
+			void				Cancel();
+
+			// For a browser that cannot come back to this computer, during
+			// a sign-in: opens the server's page again, which then shows a
+			// code. The person enters it, and SetCode() goes on with it.
+			// B_BAD_VALUE when the text cannot be a code.
+			status_t			ShowCode();
+			status_t			SetCode(const char* code);
+
+private:
+								BServerSignInRequest(
+									const BServerSignInRequest& other);
+			BServerSignInRequest& operator=(
+									const BServerSignInRequest& other);
+
+			void				_Prepare();
+			status_t			_Run(BMessage& answer);
+			status_t			_OpenPage(const BString& server,
+									const char* clientID,
+									const char* redirect,
+									const BString& state,
+									const BString& challenge,
+									bool chooseAccount);
+			status_t			_Keep(const BString& server,
+									const BString& address,
+									const BString& displayName,
+									const void* secret, BMessage& answer);
+			void				_WaitForThread();
+	static	status_t			_Thread(void* self);
+
+			BString				fProvider;
+			BString				fServer;
+			BString				fAccountID;
+			BString				fApplication;
+			BString				fWebsite;
+			BInvoker*			fInvoker;
+			BLocker				fLock;
+			BString				fCode;
+			int32				fCancelled;
+			bool				fShowCode;
+			status_t			fInitStatus;
+			thread_id			fThread;
+			int32				fRunning;
+
+			uint32				_reserved[4];
+};
+
+
 }	// namespace BOnlineKit
 
 
@@ -211,6 +307,36 @@ status_t	r5_online_get_access_token(const char* accountID,
 */
 status_t	r5_online_get_password(const char* accountID,
 				const char* service, BString* password);
+
+
+/*!	Added 29 Dec 2026. The name of a server out of what a person entered:
+	"mastodon.example", "https://mastodon.example/@name" or
+	"@name@mastodon.example". Lower case, with a port only when it is not 443,
+	and an international name in its ASCII form. B_BAD_VALUE when it cannot be
+	a name of a server; no server is asked.
+*/
+status_t	r5_online_server_name(const char* text, BString* server);
+
+
+/*!	Added 29 Dec 2026. For an account at a server the person chose
+	(B_ONLINE_PROVIDER_MASTODON): the start of the server's address
+	("https://mastodon.example") and the token. The token may go to that
+	address only, never along with a redirect. B_NOT_ALLOWED when the person
+	has to sign in again or the account is not used for \a service,
+	B_NOT_SUPPORTED for another kind of account. The caller wipes the token
+	after use (BSecureBuffer::WipeMemory()).
+*/
+status_t	r5_online_get_server_token(const char* accountID,
+				const char* service, BString* address, BString* token);
+
+
+/*!	Added 29 Dec 2026. Removes an account of any kind from this computer, as
+	BOnlineAccountRoster::RemoveAccount(), and tells a server the person chose
+	that its token ends. It waits for the network, 15 seconds at most: not
+	for a window's thread. B_OK when the account is gone here; \a _revoked
+	says whether the server ended the token too.
+*/
+status_t	r5_online_sign_out(const char* accountID, bool* _revoked = NULL);
 
 
 #endif	// _R5_ONLINE_ACCOUNTS_H

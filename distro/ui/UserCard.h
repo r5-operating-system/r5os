@@ -75,6 +75,12 @@ public:
 			bool				IsSignedIn() const;
 			void				SetSignedIn(bool signedIn);
 
+			// Added 18 Dec 2026 (issue #5695): the account's own photo, as
+			// r5_account_picture() gives it uncut (side 0), drawn round in
+			// place of the avatar icon; NULL shows the avatar again. The
+			// item keeps its own copy.
+			void				SetPicture(const BBitmap* picture);
+
 private:
 			void				_Init();
 

@@ -13,6 +13,7 @@
 
 #include <util/AutoLock.h>
 #include <Drivers.h>
+#include <NodeMonitor.h>
 
 #include <team.h>
 // SPDX-SnippetBegin

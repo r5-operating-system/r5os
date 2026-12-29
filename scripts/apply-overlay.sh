@@ -35,6 +35,15 @@ if grep -q '@R5_PRODUCT_CHANNEL@' "$lateImage"; then
 	exit 1
 fi
 echo "Wrote $lateImage${productChannel:+ (with the product update channel)}"
+# The files of R5's own packages, for the image's list of package sources
+# (r5_late_image).
+r5PackageFiles="$ROOT/haiku/build/scripts/r5_package_files"
+{
+	tr -d '\r' < "$ROOT/distro/packages/packages.sha256" \
+		| awk -F '\t' '$1 ~ /\.hpkg$/ && $3 == "image" { print $1 }'
+	tr -d '\r' < "$ROOT/distro/servo/r5servo.sha256" | sed -n 's/^R5SERVO_PKG=//p'
+} > "$r5PackageFiles"
+echo "Wrote $r5PackageFiles ($(wc -l < "$r5PackageFiles") packages)"
 # The minimum image's home layout (Haiku's minimum-* profiles).
 minimumImage="$ROOT/haiku/build/scripts/r5_late_minimum"
 tr -d '\r' < "$ROOT/distro/image/r5_late_minimum" > "$minimumImage"
@@ -82,8 +91,7 @@ if [[ -f "$deskSrc" ]]; then
 fi
 
 # The image gets the Deskbar mark, the logo, the splash, and the About symbol.
-# Previews in distro/artwork/brand-kit/ stay out of the image. The disk badge
-# is compiled from r5_disk_badge.h.
+# Previews in distro/artwork/brand-kit/ stay out of the image.
 symbolSrc="$ROOT/distro/artwork/r5-symbol.png"
 symbolDst="$ROOT/haiku/data/artwork/r5-symbol.png"
 if [[ -f "$symbolSrc" ]]; then
@@ -129,7 +137,7 @@ python3 "$ROOT/scripts/apply-webpositive.py" "$ROOT/haiku"
 python3 "$ROOT/scripts/apply-devicemanager.py" "$ROOT/haiku"
 python3 "$ROOT/scripts/apply-cpuinfo.py" "$ROOT/haiku"
 python3 "$ROOT/scripts/apply-aomi.py" "$ROOT/haiku"
-for patch in apply-deskbar-bugs.py apply-tracker-desktop.py apply-ui-shell.py apply-high-bugs.py apply-qemu-drivers.py apply-desktop-enh.py apply-zeroconf.py apply-print-pdf.py apply-print-escpr.py apply-airplay.py apply-wifi.py apply-vboxclip.py apply-ipv6.py apply-users.py apply-settings.py apply-notifications.py apply-icons.py apply-r5ui.py apply-login.py apply-app-server.py apply-vbox-guest.py apply-about.py apply-user-paths.py apply-debugger.py apply-midimonitor.py apply-wireless.py apply-bluetooth.py apply-game.py apply-power.py apply-security.py apply-sudo.py; do
+for patch in apply-deskbar-bugs.py apply-tracker-desktop.py apply-ui-shell.py apply-high-bugs.py apply-qemu-drivers.py apply-desktop-enh.py apply-zeroconf.py apply-print-pdf.py apply-print-escpr.py apply-airplay.py apply-wifi.py apply-vboxclip.py apply-ipv6.py apply-users.py apply-settings.py apply-notifications.py apply-osd.py apply-icons.py apply-r5ui.py apply-login.py apply-app-server.py apply-vbox-guest.py apply-about.py apply-user-paths.py apply-debugger.py apply-midimonitor.py apply-wireless.py apply-bluetooth.py apply-game.py apply-power.py apply-security.py apply-sudo.py; do
 	if [[ -f "$ROOT/scripts/$patch" ]]; then
 		python3 "$ROOT/scripts/$patch" "$ROOT/haiku"
 	fi
@@ -139,6 +147,12 @@ python3 "$ROOT/scripts/apply-writan.py" "$ROOT/haiku"
 # Sendan, the mail app (docs/design/MAIL.md); after apply-r5ui.py and
 # apply-writan.py, whose lines it follows.
 python3 "$ROOT/scripts/apply-sendan.py" "$ROOT/haiku"
+# Doubles, the sliding number game (docs/design/DOUBLES.md); links
+# libr5game.so from apply-game.py.
+python3 "$ROOT/scripts/apply-doubles.py" "$ROOT/haiku"
+# Appsolutely, the app store on HaikuDepot's engine (docs/design/
+# APPSOLUTELY.md), and the HaikuPorts repository at priority 10.
+python3 "$ROOT/scripts/apply-appsolutely.py" "$ROOT/haiku"
 # Quick Preview (docs/design/TRACKER-2027.md); after Aomi and Writan, whose
 # lines it follows.
 python3 "$ROOT/scripts/apply-quickpreview.py" "$ROOT/haiku"
@@ -148,9 +162,18 @@ python3 "$ROOT/scripts/apply-archive.py" "$ROOT/haiku"
 # libr5storage.so, the Documents folder (docs/LIBR5.md, "Storage calls");
 # after apply-archive.py, whose lines it follows.
 python3 "$ROOT/scripts/apply-storage.py" "$ROOT/haiku"
+# libr5media.so, the sound devices and virtual surround (docs/LIBR5.md,
+# "Media calls"); after apply-storage.py, whose lines it follows.
+python3 "$ROOT/scripts/apply-r5media.py" "$ROOT/haiku"
+# libr5graphics.so, the Graphics Kit (docs/LIBR5.md, "Graphics Kit"); after
+# apply-r5media.py, whose lines it follows.
+python3 "$ROOT/scripts/apply-graphicskit.py" "$ROOT/haiku"
 # libr5online.so, the Online Accounts Kit (docs/LIBR5.md, "Online accounts");
 # after apply-storage.py, whose lines it follows.
 python3 "$ROOT/scripts/apply-online.py" "$ROOT/haiku"
+# libr5networksettings.so, the classes the network settings add-ons share
+# (docs/LIBR5.md); after apply-online.py, whose lines it follows.
+python3 "$ROOT/scripts/apply-networksettings.py" "$ROOT/haiku"
 # The R5 update service and libr5update.so (docs/design/X1-TEST-UPDATER.md);
 # after apply-sudo.py and apply-storage.py, whose lines it follows.
 python3 "$ROOT/scripts/apply-update.py" "$ROOT/haiku"
@@ -165,6 +188,9 @@ fi
 # tree-owner.sh end compares the pinned list with its record and keeps its
 # time. pin-mesa-packages.sh (jam-r5-raw.sh) runs it again and keeps it.
 bash "$ROOT/scripts/pin-haikuports-list.sh" "$ROOT/haiku"
+
+# Every file of distro/kernel has to be in the tree now.
+python3 "$ROOT/scripts/check-applied.py" "$ROOT/haiku"
 
 gen="$ROOT/haiku/generated.x86_64/build"
 if [[ -d "$gen" ]]; then

@@ -44,7 +44,7 @@ public:
 		about->AddInfo(B_TRANSLATE("License"),
 			B_TRANSLATE("MIT. Other systems may use and change it."));
 		about->AddInfo(B_TRANSLATE("Copyright"),
-			B_TRANSLATE("\xC2\xA9 2026 R5OS Contributors"));
+			B_TRANSLATE("\xC2\xA9 2026 R5 Operating System Contributors"));
 		about->AddInfo(B_TRANSLATE("Based on"),
 			B_TRANSLATE("Devices, \xC2\xA9 2008\xE2\x80\x93"
 				"2026 Haiku, Inc. (MIT)"));
@@ -55,6 +55,9 @@ public:
 
 	virtual bool QuitRequested()
 	{
+		// Asks every window, so the main window can save its place.
+		if (!BApplication::QuitRequested())
+			return false;
 		uninit_dm_wrapper();
 		return true;
 	}

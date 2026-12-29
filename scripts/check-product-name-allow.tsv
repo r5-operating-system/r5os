@@ -1,0 +1,42 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+#
+# Texts under distro/ that may say Haiku or BeOS, for the check product-name of
+# scripts/check-pr-policy.py. One line per text, three fields separated by one
+# tab: path, text, reason.
+#   path    a file, or a pattern with *
+#   text    this part of a string is left out before the check looks; keep it as
+#           long as it can be, so another text in the same file still fails
+#   reason  why the name stays
+# A text a person reads as the name of this system is not an exception: it says
+# R5.
+*	Classic (Haiku)	the theme with Haiku's own look (docs/LOOK.md)
+distro/settings/ThemeModule.cpp	Haiku	the Theme page names Haiku's own controls, scroll bars and width
+distro/settings/LookAndFeelSettingsView.cpp	Default Haiku ControlLook	Haiku's own controls
+distro/desktop/src/kits/interface/DecorInfo.cpp	Haiku's own window decorator.	about the window frame of Classic (Haiku)
+distro/desktop/src/add-ons/decorators/R5Decorator/resources.rdef	Haiku's tab with a thin frame	says where the frame comes from
+distro/apps/memory/MemoryApp.cpp	from Haiku's Pairs	credit
+distro/desktop/src/apps/sudoku/Sudoku.cpp	from Haiku's Sudoku	credit
+distro/login/Login.rdef	Haiku Login, 	credit, next to its copyright
+distro/rest/src/servers/input/MethodReplicant.cpp	Haiku, 2004-2009	credit
+distro/rest/src/apps/aboutsystem/AboutContent.cpp	Haiku	the credits, and that R5 is built on Haiku
+distro/rest/src/apps/aboutsystem/AboutContent.cpp	BeOS	the credits
+distro/desktop/src/apps/deskbar/DeskbarMenu.cpp	About Haiku	only in an official Haiku build, never in R5
+distro/rest/src/apps/firstbootprompt/BootPromptWindow.cpp	Quit Haiku	only in an official Haiku build, never in R5
+distro/rest/src/servers/debug/DebugWindow.cpp	Haiku	the key of 32 translations; the program writes R5 before it shows
+distro/rest/src/apps/icon-o-matic/IconEditorApp.cpp	Haiku	the name of the file type (owner, 24 Dec 2026)
+distro/rest/src/add-ons/print/drivers/*	for Haiku	version text of a printer driver, next to its copyright (owner, 24 Dec 2026)
+distro/rest/src/add-ons/print/drivers/*	for BeOS 5	version text of a printer driver, next to its copyright (owner, 24 Dec 2026)
+distro/network/src/kits/network/libnetservices/HttpRequest.cpp	Services Kit (Haiku)	the user agent (owner, 24 Dec 2026)
+distro/rest/src/kits/network/libnetapi/SecureSocket.cpp	Haiku Network Kit	first line of a key log file for developers
+distro/login/LoginApp.cpp	The Haiku build system	compared with the packager of a package, not shown
+distro/storage/SystemCheck.cpp	Haiku	compared with folder names and a loader's bytes, not shown
+distro/kernel/src/system/boot/platform/efi/debug.cpp	Haiku Debug Syslog	the mark by which the next start finds the old log, not shown
+distro/kernel/src/add-ons/kernel/file_systems/fat/mkdos.cpp	Haiku   	the OEM name in a FAT boot sector, not shown
+distro/media/src/add-ons/kernel/drivers/audio/hda/hda_multi_audio.cpp	Haiku	the driver's vendor field
+distro/media/src/kits/media/DefaultMediaTheme.cpp	Haiku	name of a Media Kit object, not shown
+distro/media/src/servers/midi/MidiServerApp.cpp	Haiku MIDI Server	a window that R5 never opens
+distro/rest/src/add-ons/translators/sgi/SGIImage.cpp	Haiku SGITranslator	written in the header of an SGI file
+distro/graphics/src/bin/r5-draw-compare/r5-draw-compare.cpp	Haiku R5 gq	letters that a test draws
+distro/graphics/src/bin/r5-effects-test/r5-effects-test.cpp	Haiku's own close and zoom buttons	output of a test
+distro/sdl3/*	Haiku	SDL's own names for its Haiku part

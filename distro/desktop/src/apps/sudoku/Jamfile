@@ -1,0 +1,71 @@
+SubDir HAIKU_TOP src apps sudoku ;
+
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# R5's Sudoku has Doubles' look (docs/design/SUDOKU.md): it builds the
+# shared pieces from src/apps/doubles, which scripts/apply-doubles.py
+# copies there. SudokuPlay.cpp has a host test
+# (scripts/test-sudoku-play.sh).
+SubDirHdrs $(HAIKU_TOP) src apps doubles ;
+SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src apps doubles ] ;
+
+# R5Pebble.h (interface) and r5_os_version.h (system).
+UsePrivateHeaders interface system ;
+# SPDX-SnippetEnd
+UsePrivateHeaders shared ;
+
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# R5's own sources, and the pieces shared with Doubles.
+local r5Sources =
+	SudokuPlay.cpp
+	SudokuScene.cpp
+
+	Atlas.cpp
+	ControllerInput.cpp
+	GameAbout.cpp
+	GlassBoardView.cpp
+	GlassQuad.cpp
+	GlassTiles.cpp
+	ScoreView.cpp
+	VulkanRenderer.cpp
+	;
+local r5Libraries = libr5ui.so libr5icons.so libr5game.so ;
+
+# Haiku's statement, whole, with R5's sources and libraries added.
+Application Sudoku :
+	ProgressWindow.cpp
+	Sudoku.cpp
+	SudokuField.cpp
+	SudokuGenerator.cpp
+	SudokuSolver.cpp
+	SudokuView.cpp
+	SudokuWindow.cpp
+	$(r5Sources)
+
+	: be tracker localestub $(r5Libraries) [ TargetLibstdc++ ]
+	: Sudoku.rdef
+	;
+# SPDX-SnippetEnd
+
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# The Vulkan headers with VK_RFIVE_view_surface, as in Doubles; libvulkan
+# itself is opened at run time.
+ObjectC++Flags VulkanRenderer.cpp :
+	-DVK_USE_PLATFORM_VIEW_RFIVE
+	-I$(HOME)/r5os/mesa-build/vulkan-headers-r5/install/include
+	;
+# SPDX-SnippetEnd
+
+DoCatalogs Sudoku :
+	x-vnd.Haiku-Sudoku
+	:
+	ProgressWindow.cpp
+	Sudoku.cpp
+	SudokuGenerator.cpp
+	SudokuWindow.cpp
+;

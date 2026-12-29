@@ -39,7 +39,7 @@
 
 
 // References:
-//	- RFC 793 - Transmission Control Protocol
+//	- RFC 793 / 9293 - Transmission Control Protocol
 //	- RFC 813 - Window and Acknowledgement Strategy in TCP
 //	- RFC 1337 - TIME_WAIT Assassination Hazards in TCP
 //
@@ -792,13 +792,17 @@ TCPEndpoint::Shutdown(int direction)
 	TRACE("Shutdown(%i)", direction);
 	T(APICall(this, "shutdown"));
 
-	if (direction == SHUT_RD || direction == SHUT_RDWR)
+	if (direction == SHUT_RD || direction == SHUT_RDWR) {
 		fFlags |= FLAG_NO_RECEIVE;
+		_NotifyReader();
+	}
 
 	if (direction == SHUT_WR || direction == SHUT_RDWR) {
 		// TODO: That's not correct. After read/write shutting down the socket
 		// one should still be able to read previously arrived data.
 		_Disconnect(false);
+
+		fSendCondition.NotifyAll();
 	}
 
 	return B_OK;
@@ -1258,11 +1262,11 @@ TCPEndpoint::_MarkEstablished()
 status_t
 TCPEndpoint::_WaitForEstablished(MutexLocker &locker, bigtime_t timeout)
 {
-	// TODO: Checking for CLOSED seems correct, but breaks several neon tests.
-	// When investigating this, also have a look at _Close() and _HandleReset().
-	while (fState < ESTABLISHED/* && fState != CLOSED*/) {
+	while (fState < ESTABLISHED) {
 		if (socket->error != B_OK)
 			return socket->error;
+		if (fState == CLOSED)
+			return ENOTCONN;
 
 		status_t status = _WaitForCondition(fSendCondition, locker, timeout);
 		if (status < B_OK)
@@ -1433,10 +1437,14 @@ TCPEndpoint::_AvailableData() const
 
 	ssize_t availableData = fReceiveQueue.Available();
 
-	if (availableData == 0 && !_ShouldReceive() && (fFlags & FLAG_CAN_NOTIFY) != 0)
-		return ENOTCONN;
-	if (availableData == 0 && (fState == FINISH_RECEIVED || fState == WAIT_FOR_FINISH_ACKNOWLEDGE))
-		return ESHUTDOWN;
+	if (availableData == 0) {
+		if ((fFlags & FLAG_NO_RECEIVE) != 0)
+			return ESHUTDOWN;
+		if (!_ShouldReceive() && (fFlags & FLAG_CAN_NOTIFY) != 0)
+			return ENOTCONN;
+		if (fState == FINISH_RECEIVED || fState == WAIT_FOR_FINISH_ACKNOWLEDGE)
+			return ESHUTDOWN;
+	}
 	return availableData;
 }
 
@@ -1818,24 +1826,27 @@ TCPEndpoint::_Receive(tcp_segment_header& segment, net_buffer* buffer)
 		gBufferModule->remove_trailer(buffer, drop);
 	}
 
+	// Check for send window updates. Ignore any from out-of-order segments.
+	if (segment.acknowledge >= fSendUnacknowledged) {
 #ifdef TRACE_TCP
-	if (advertisedWindow > fSendWindow) {
-		TRACE("  Receive(): Window update %" B_PRIu32 " -> %" B_PRIu32,
-			fSendWindow, advertisedWindow);
-	}
+		if (advertisedWindow > fSendWindow) {
+			TRACE("  Receive(): Window update %" B_PRIu32 " -> %" B_PRIu32,
+				fSendWindow, advertisedWindow);
+		}
 #endif
 
-	if (fSendWindow < fSendMaxSegmentSize
-			&& (advertisedWindow >= fSendMaxSegmentSize
-				|| advertisedWindow > (TCP_DEFAULT_MAX_SEGMENT_SIZE * 3))) {
-		// Our current send window is less than a segment wide, and the new one
-		// is larger, so trigger a send in case there's anything to be sent.
-		action |= SEND_QUEUED;
-	}
+		if (fSendWindow < fSendMaxSegmentSize
+				&& (advertisedWindow >= fSendMaxSegmentSize
+					|| advertisedWindow > (TCP_DEFAULT_MAX_SEGMENT_SIZE * 3))) {
+			// Our current send window is less than a segment wide, and the new one
+			// is larger, so trigger a send in case there's anything to be sent.
+			action |= SEND_QUEUED;
+		}
 
-	fSendWindow = advertisedWindow;
-	if (advertisedWindow > fSendMaxWindow)
-		fSendMaxWindow = advertisedWindow;
+		fSendWindow = advertisedWindow;
+		if (advertisedWindow > fSendMaxWindow)
+			fSendMaxWindow = advertisedWindow;
+	}
 
 	// Then look at the acknowledgement for any updates
 
@@ -2283,7 +2294,7 @@ TCPEndpoint::_ShouldSendSegment(tcp_segment_header& segment, uint32 length,
 status_t
 TCPEndpoint::_SendAcknowledge(bool force)
 {
-	if (fRoute == NULL || fState == LISTEN)
+	if (fRoute == NULL || fState == LISTEN || fState == CLOSED)
 		return B_ERROR;
 
 	tcp_segment_header segment = _PrepareSendSegment();
@@ -2401,25 +2412,27 @@ TCPEndpoint::_SendQueued(bool force)
 			break;
 		}
 
+		status_t status = B_OK;
 		net_buffer *buffer = gBufferModule->create(256);
 		if (buffer == NULL)
-			return B_NO_MEMORY;
+			status = B_NO_MEMORY;
 
-		status_t status = B_OK;
-		if (segmentLength > 0)
-			status = fSendQueue.Get(buffer, fSendNext, segmentLength);
-		if (status < B_OK) {
-			gBufferModule->free(buffer);
-			return status;
+		if (status == B_OK) {
+			if (segmentLength > 0)
+				status = fSendQueue.Get(buffer, fSendNext, segmentLength);
+			if (status < B_OK) {
+				gBufferModule->free(buffer);
+				buffer = NULL;
+			}
 		}
 
-		sendWindow -= buffer->size;
+		if (status == B_OK) {
+			sendWindow -= buffer->size;
+			status = _PrepareAndSend(segment, buffer, retransmit);
+		}
 
-		status = _PrepareAndSend(segment, buffer, retransmit);
-		if (status != B_OK)
-			return status;
-
-		if (shouldStartRetransmitTimer) {
+		if ((shouldStartRetransmitTimer || status != B_OK)
+				&& !gStackModule->is_timer_active(&fRetransmitTimer)) {
 			TRACE("starting initial retransmit timer of: %" B_PRIdBIGTIME,
 				fRetransmitTimeout);
 			gStackModule->set_timer(&fRetransmitTimer, fRetransmitTimeout);
@@ -2427,13 +2440,15 @@ TCPEndpoint::_SendQueued(bool force)
 			shouldStartRetransmitTimer = false;
 		}
 
+		if (status != B_OK)
+			return status;
+
 		length -= segmentLength;
 		segment.flags &= ~(TCP_FLAG_SYNCHRONIZE | TCP_FLAG_RESET
 			| TCP_FLAG_FINISH);
 
 		if (retransmit)
 			break;
-
 	} while (length > 0);
 
 	return B_OK;

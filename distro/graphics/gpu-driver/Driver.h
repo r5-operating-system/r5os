@@ -1,0 +1,47 @@
+/*
+ * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ *
+ * A driver of R5 whose drawing side is a core from the maker of the card
+ * (docs/design/GPU-LINUX-CORE.md, section 3). Driver.cpp has what is the same
+ * for every maker, and another file the card.
+ */
+#ifndef GPU_DRIVER_H
+#define GPU_DRIVER_H
+
+
+#include <OS.h>
+
+#include "r5_core.h"
+
+
+struct gpu_driver_card {
+	uint16		vendor;
+	uint16		device;
+};
+
+
+/*	What the file of a maker gives. Take() and GiveBack() are about the driver
+	that has the screen of the card, and run where the kernel loads or unloads
+	this driver. Start() and Stop() are about the core, and run in a thread of
+	their own.
+*/
+struct gpu_driver_maker {
+	// The driver of the screen: its settings, and its name in the paths and in
+	// the log. A person sees one driver for the card.
+	const char*			name;
+	const char*			gpu_node;
+	const char*			sensor_node;
+	const r5_core_ops*	ops;
+
+	status_t			(*take)(gpu_driver_card* _card);
+	void				(*give_back)();
+	// R5_CORE_*
+	int					(*start)(r5_core_card** _core);
+	void				(*stop)(r5_core_card* core);
+};
+
+extern const gpu_driver_maker kMaker;
+
+
+#endif	// GPU_DRIVER_H

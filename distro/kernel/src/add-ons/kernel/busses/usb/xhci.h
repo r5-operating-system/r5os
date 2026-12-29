@@ -18,6 +18,7 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include <DMA.h>
+#include <util/AutoLock.h>
 // SPDX-SnippetEnd
 
 #include "usb_private.h"
@@ -57,6 +58,14 @@ struct xhci_td : public DoublyLinkedListLinkImpl<xhci_td> {
 	uint8		ring_link;
 	uint8		ring_event_data;
 	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Whether it has a place on the ring, and ring_clears of the endpoint when
+	// it got that.
+	bool		on_ring;
+	uint32		ring_clears;
+	// SPDX-SnippetEnd
 
 	void**		buffers;
 	phys_addr_t* buffer_addrs;
@@ -75,7 +84,42 @@ struct xhci_td : public DoublyLinkedListLinkImpl<xhci_td> {
 	uint8		trb_completion_code;
 	int32		td_transferred;
 	int32		trb_left;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// What the device sent or took in the data stage of a control transfer, -1
+	// as long as no event told.
+	int32		data_stage_length;
+	// SPDX-SnippetEnd
 };
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// How long a device may take to connect again after a sleep: all devices on
+// the ports of one controller together, and all on the ports of one hub.
+#define XHCI_WAKE_CONNECT_TIME	2000000
+// After this no further device is set up again; what is left is enumerated
+// anew. A request to a device can take 5 s, and the kernel gives the whole
+// driver 20 s (R5_SLEEP_HOOK_LIMIT).
+#define XHCI_WAKE_LIMIT			10000000
+// how far a device can be from the controller: five hubs, and then itself
+#define XHCI_MAX_HUB_DEPTH		6
+
+
+// How long to go on with an endpoint that the controller does not stop, or for
+// which it refuses the new start of the ring. See _Tries().
+struct xhci_tries {
+	int32			count;
+	int32			refusals;
+		// so far, of all commands together
+	int64			end;
+		// tries_time of the endpoint at which they end, after two refusals
+	bool			patient;
+		// whether a refusal after that may stop the controller
+};
+// SPDX-SnippetEnd
 
 
 struct xhci_endpoint {
@@ -102,6 +146,35 @@ struct xhci_endpoint {
 	// SPDX-License-Identifier: MIT
 	bool			recovering;
 	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The computer sleeps: transfers are queued and not started, and a
+	// transfer the controller stopped stays queued.
+	bool			asleep;
+	// Not 0: the endpoint has to stay stopped, because its ring is being
+	// cleared. Transfers are queued, and _ReleaseDoorbell() starts them.
+	uint8			doorbell_holds;
+	// _RestartRing() waits for the controller. Transfers are only put on
+	// td_list, and get their place on the ring after that.
+	bool			restarting;
+	// The completion code of the last command for it that was refused.
+	uint8			refusal;
+	// How long the commands to stop and start it took, with the pauses between
+	// them. It is never set back, see _IsLastTry().
+	int64			tries_time;
+	// The controller did not accept a new start, so where it is on the ring is
+	// not known. The next transfer tries it again, see _RepairEndpoint().
+	bool			needs_restart;
+	// How often the ring was cleared.
+	uint32			ring_clears;
+	// How often its transfers were cancelled. A transfer with another fragment
+	// is not on td_list for a moment, and must not come back after that.
+	uint32			cancels;
+	// The fragmented transfer that is being finished. It is not on td_list then,
+	// and other transfers are refused until its next fragment is.
+	Transfer*		finishing_fragment;
+	// SPDX-SnippetEnd
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
@@ -117,6 +190,11 @@ struct xhci_endpoint {
 struct xhci_device {
 	uint8 slot;
 	uint8 address;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	Device* usb_device;
+	// SPDX-SnippetEnd
 	area_id trb_area;
 	phys_addr_t trb_addr;
 	// SPDX-SnippetBegin
@@ -133,7 +211,26 @@ struct xhci_device {
 	phys_addr_t device_ctx_addr;
 	struct xhci_device_ctx *device_ctx;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// of a disk, before a sleep: its serial number, as a number of its own
+	// (_ReadSerial()); 0 without one
+	uint64 serial;
+	// at the wake: it has its address and configuration again, and since when
+	// the ports of a hub have power
+	bool awake;
+	bigtime_t ports_powered;
+	// SPDX-SnippetEnd
+
 	xhci_endpoint endpoints[XHCI_MAX_ENDPOINTS - 1];
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Of endpoints that the controller did not let go. Freed with the slot.
+	DoublyLinkedList<xhci_td> kept_tds;
+	// SPDX-SnippetEnd
 };
 
 
@@ -166,7 +263,7 @@ public:
 	// SPDX-SnippetEnd
 
 	virtual	Device *			AllocateDevice(Hub *parent,
-									int8 hubAddress, uint8 hubPort,
+									int8 hubAddress, uint8 hubPort, uint8 devicePort,
 									usb_speed speed);
 	virtual	void				FreeDevice(Device *device);
 
@@ -179,10 +276,82 @@ public:
 
 			status_t			GetPortSpeed(uint8 index, usb_speed *speed);
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
+			// Sleep (S3)
+			status_t			Suspend();
+			status_t			Resume();
+			// SPDX-SnippetEnd
+
 private:
 			// Controller resets
 			status_t			ControllerReset();
 			status_t			ControllerHalt();
+
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
+			// Sleep (S3)
+			void				_SetInterruptModeration();
+			void				_StopEndpoints();
+			void				_ResetCommandRing();
+			status_t			_ResetResumeDevices();
+			status_t			_GiveUpResume(status_t status);
+			status_t			_ResetResumeDevice(xhci_device* device,
+									Hub* hub, bigtime_t start);
+			status_t			_ConfigureResetDevice(xhci_device* device,
+									uint32 endpointFlags);
+			// SPDX-SnippetEnd
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			void				_MarkDevicesToAddAgain();
+			status_t			_EnableOldSlots(bool* used);
+			status_t			_ResetRootPort(uint8 port,
+									bigtime_t connectUntil);
+			status_t			_ReadSerial(Device* device, uint64& serial);
+			void				_RebuildRing(xhci_endpoint* endpoint);
+			void				_RebuildRingLocked(xhci_endpoint* endpoint,
+									DoublyLinkedList<xhci_td>& unused);
+			bool				_IsRingUnknown(xhci_endpoint* endpoint);
+			void				_WakeEndpoint(xhci_endpoint* endpoint);
+			void				_RingIfAllowed(xhci_endpoint* endpoint);
+			void				_ReleaseDoorbell(xhci_endpoint* endpoint,
+									bool ring);
+			status_t			_RestartRing(xhci_endpoint* endpoint,
+									MutexLocker& endpointLocker,
+									DoublyLinkedList<xhci_td>& tdList,
+									xhci_tries& tries);
+			status_t			_StopForRestart(xhci_endpoint* endpoint,
+									xhci_tries& tries);
+			xhci_tries			_Tries(xhci_endpoint* endpoint, bool patient);
+			bool				_IsLastTry(xhci_endpoint* endpoint,
+									xhci_tries& tries, int32 i);
+			void				_PauseTries(xhci_endpoint* endpoint);
+			void				_RepairEndpoint(xhci_endpoint* endpoint);
+			int32				_TakeTransfers(xhci_endpoint* endpoint,
+									Transfer** transfers);
+			void				_WaitForFinished(Pipe* pipe);
+			void				_EndTransfers(Transfer** transfers,
+									int32 count, status_t status,
+									bool force = false);
+			void				_KeepDescriptors(
+									DoublyLinkedList<xhci_td>& tdList);
+			void				_FreeDescriptors(
+									DoublyLinkedList<xhci_td>& tdList,
+									bool force = false);
+			void				_LosePort(uint32 rootPort);
+			uint32				_EnableWakeDevices();
+			void				_SuspendPorts();
+			status_t			_WaitForCommand(bigtime_t timeout);
+			bool				_FindCommandEvent(uint32* result);
+			status_t			_AbortCommand();
+			status_t			_DoEndpointCommand(xhci_trb* trb);
+			void				_StopForGood(const char* reason);
+			bool				_HasCallersMemory(xhci_endpoint* endpoint);
+			bool				_StopIfInUse(xhci_endpoint* endpoint);
+			// SPDX-SnippetEnd
 
 			// Interrupt functions
 	static	int32				InterruptHandler(void *data);
@@ -224,17 +393,35 @@ private:
 
 			size_t				WriteDescriptor(xhci_td *descriptor,
 									generic_io_vec *vector, size_t vectorCount, bool physical);
-			size_t				ReadDescriptor(xhci_td *descriptor,
-									generic_io_vec *vector, size_t vectorCount, bool physical);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			size_t				ReadDescriptor(xhci_td* descriptor,
+									generic_io_vec* vector, size_t vectorCount,
+									bool physical, size_t maxLength);
+			// SPDX-SnippetEnd
 
 			status_t			_LinkDescriptorForPipe(xhci_td *descriptor,
 									xhci_endpoint *endpoint);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status_t			_LinkDescriptorLocked(xhci_td* descriptor,
+									xhci_endpoint* endpoint);
+			void				_WriteRingEntries(xhci_td* descriptor,
+									xhci_endpoint* endpoint);
+			// SPDX-SnippetEnd
 			status_t			_UnlinkDescriptorForPipe(xhci_td *descriptor,
 									xhci_endpoint *endpoint);
 
 			// Command
 			void				DumpRing(xhci_trb *trb, uint32 size);
-			void				QueueCommand(xhci_trb *trb);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			void				QueueCommand(xhci_trb* trb, bool wait);
+			void				_SkipOldEvents();
+			// SPDX-SnippetEnd
 			void				HandleCmdComplete(xhci_trb *trb);
 			void				HandleTransferComplete(xhci_trb *trb);
 			status_t			DoCommand(xhci_trb *trb);
@@ -377,6 +564,26 @@ private:
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
+			// The device on this port did not survive the sleep. The port
+			// says it is empty until the hub has seen that.
+			bool				fPortLost[XHCI_MAX_PORTS];
+			// From Suspend() to Resume(). Written with the bus locked, so
+			// that no command is on its way when the controller stops.
+			bool				fAsleep;
+			// It did not answer, and was stopped. Never false again. Written
+			// with the bus locked, when it no longer uses memory.
+			volatile bool		fDead;
+			// S0ix: the function can be in D3hot, where its registers do not
+			// answer.
+			bool				fPoweredDown;
+			bool				fSwitchedPorts;
+			uint32				fCapabilities[2];
+				// the first registers and HCSPARAMS1, to know after a
+				// sleep that the registers answer
+			// SPDX-SnippetEnd
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			// A warm reset change that does not clear, for example a USB-C
 			// port whose lanes all carry DisplayPort.
 			// SPDX-SnippetEnd
@@ -400,6 +607,15 @@ private:
 			DoublyLinkedList<xhci_td> fFinishedList;
 			sem_id				fFinishTransfersSem;
 			thread_id			fFinishThread;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// Whose transfer the finish thread has now, how many TDs it took from
+			// the list, and how many of them it is done with. With fFinishedLock.
+			Pipe*				fFinishingPipe;
+			int64				fTakenCount;
+			int64				fDoneCount;
+			// SPDX-SnippetEnd
 
 			// Events
 			sem_id				fEventSem;
@@ -408,6 +624,17 @@ private:
 			uint16				fEventIdx;
 			uint16				fCmdIdx;
 			uint8				fEventCcs;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			int32				fEventPosition;
+				// fEventIdx, and fEventCcs in the upper half, in one piece
+			uint16				fCmdEventIdx;
+			uint8				fCmdEventCcs;
+				// where the answer to the last command can be
+			bigtime_t			fCommandTime;
+				// how long that answer took
+			// SPDX-SnippetEnd
 			uint8				fCmdCcs;
 
 			// SPDX-SnippetBegin

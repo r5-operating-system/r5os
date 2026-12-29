@@ -25,6 +25,7 @@
 #include <cpu.h>
 #include <debug.h>
 #include <smp.h>
+#include <thread.h>
 
 #include <fs/devfs.h>
 #include <util/AutoLock.h>
@@ -248,6 +249,12 @@ format_report(char* buffer, size_t capacity)
 		return 0;
 	buffer[0] = '\0';
 
+	// Pin to the current CPU so the CPU number and every per-CPU MSR in the
+	// snapshot come from the same logical processor.
+	Thread* thread = thread_get_current_thread();
+	if (thread != NULL)
+		thread_pin_to_current_cpu(thread);
+
 	cpu_ent* cpu = get_cpu_struct();
 	const char* vendor = "other";
 	if (cpu->arch.vendor == VENDOR_AMD)
@@ -270,6 +277,8 @@ format_report(char* buffer, size_t capacity)
 		append(buffer, capacity, &used,
 			"R5 CPU: hypervisor bit set, hardware MSRs not read\n");
 		append(buffer, capacity, &used, "R5 CPU: no msr write\n");
+		if (thread != NULL)
+			thread_unpin_from_current_cpu(thread);
 		return used;
 	}
 
@@ -294,6 +303,9 @@ format_report(char* buffer, size_t capacity)
 				mperf, aperf);
 		}
 	}
+
+	if (thread != NULL)
+		thread_unpin_from_current_cpu(thread);
 
 	append(buffer, capacity, &used, "R5 CPU: no msr write\n");
 	return used;

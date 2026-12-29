@@ -6,7 +6,7 @@ msgid "Requested swap file size:"
 msgstr ""
 
 msgctxt "Settings: Virtual memory"
-msgid "The settings file could not be read. The defaults are shown; a change writes them."
+msgid "Couldn't read the settings file. The defaults are shown; a change writes them."
 msgstr ""
 
 #. Fixed text (AGENTS.md): translate the meaning, keep it short

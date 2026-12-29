@@ -173,6 +173,7 @@ typedef struct VkIcdSurfaceViewRFIVE {
 - `pNext` must be `NULL`.
 - `view` must not be `NULL` and must be attached to a window.
 - If `view` is `NULL` or not attached, the command returns `VK_ERROR_INITIALIZATION_FAILED`.
+- The driver locks the view's window while it reads the view's size and screen, and waits as long as the window thread needs, like any `BView` call; it fails only when the window is gone. The loader creates the driver's surface on the first query that needs it, and answers `vkGetPhysicalDeviceSurfaceSupportKHR` with `VK_FALSE` when that fails, so a time limit here would make a busy window look like a device that cannot present.
 - On success, `pSurface` receives a surface that presents into that view. The implementation keeps a `BMessenger` to that window. Destroying the surface does not destroy the view.
 - When the window quits, the window deletes its views. The next present returns `VK_ERROR_SURFACE_LOST_KHR` and does not use the view.
 
@@ -284,7 +285,7 @@ Both keys live in the `radeon_hd` driver settings, with the other GPU keys.
 
 The stick file is `distro/graphics/boot/radeon_hd`. It keeps the M6 lines `gfx9_vmids true`, `gfx9_vmid_per_file true` and `gfx9_pasid_map true`. `boot2.sh` writes those three lines again, then `gpu_present true` and `gpu_present_fail true`. Stick 34 left them out. The isolation stage then refused `VA_MAP` and `vkCreateDevice` returned -2.
 
-`gpu_isolation_test` defaults to off. The stick file leaves it off. While it is off, `r5-gpu-selftest` does not run the isolation or kill stage. When it is on, those two stages run last. Sign-in still starts `r5-gpu-selftest`. After the VulkanTeapot stages, and before a stage that can fault, that program writes `~/wsi.txt`, `~/win-teapot.txt` and `~/win-vkcube.txt` itself. It also writes one syslog line, `r5 window tests`, at the start of those three commands. `check.sh` fails `gpu lost before window tests` when a `gpu lost` line is above that marker. The `cpu span ms` rule reads only the line that follows `radeon ms per frame` and a number. An unknown `vkcube` option prints the usage and exits 1.
+`gpu_isolation_test` defaults to off. The stick file leaves it off. While it is off, `r5-gpu-selftest` does not run the isolation or kill stage. When it is on, those two stages run last. Sign-in still starts `r5-gpu-selftest`. After the VulkanTeapot stages, and before a stage that can fault, that program writes `wsi.txt`, `win-teapot.txt` and `win-vkcube.txt` itself, in the person's `~/config/cache` since #5352 (before that in `/boot/home`, which belongs to root since 9 Dec 2026). It also writes one syslog line, `r5 window tests`, at the start of those three commands. `check.sh` fails `gpu lost before window tests` when a `gpu lost` line is above that marker. The `cpu span ms` rule reads only the line that follows `radeon ms per frame` and a number. An unknown `vkcube` option prints the usage and exits 1.
 
 ## Before step 5
 

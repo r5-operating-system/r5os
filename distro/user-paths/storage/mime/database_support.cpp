@@ -123,6 +123,10 @@ static BString sDefaultDatabaseLocationKey;
 // own settings folder in root's own home (Login moves root there).
 static const char* kRootSettingsDirectory
 	= "/boot/system/var/root/config/settings";
+
+// In the settings folder of an account: the types with its own changes.
+// distro/users/MimeDatabaseConversion.cpp has the same name.
+static const char* kChangesDirectory = "mime_db_changes";
 // SPDX-SnippetEnd
 
 
@@ -212,8 +216,16 @@ fill_default_database_location(DatabaseLocation* location)
 {
 	BString userSettings = mime_user_settings_path();
 	BString userMime;
-	userMime.SetToFormat("%s/mime_db", userSettings.String());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Only what the account changed (docs/design/MIME-OWN-CHANGES.md). The
+	// folder "mime_db" next to it had complete types; Login takes the changes
+	// out of that once and leaves it as it is, for an older R5.
+	userMime.SetToFormat("%s/%s", userSettings.String(), kChangesDirectory);
 	location->AddDirectory(userMime);
+	location->SetKeepsOnlyChanges(true);
+// SPDX-SnippetEnd
 
 	for (size_t i = 1;
 		i < sizeof(kBaseDirectoryConstants)
@@ -295,8 +307,9 @@ fill_user_database_location(DatabaseLocation* location, uid_t uid)
 
 	if (uid == 0) {
 		BString rootMime(kRootSettingsDirectory);
-		rootMime += "/mime_db";
+		rootMime << "/" << kChangesDirectory;
 		location->AddDirectory(rootMime);
+		location->SetKeepsOnlyChanges(true);
 	} else {
 		// Only read: the registrar never writes here. A folder reached
 		// through a link is left out, so a person cannot make uid 0 read
@@ -305,7 +318,7 @@ fill_user_database_location(DatabaseLocation* location, uid_t uid)
 		BString home;
 		if (home_directory_for_uid(uid, home)) {
 			const char* kHomeDirectories[] = {
-				"/config/settings/mime_db",
+				"/config/settings/mime_db_changes",
 				"/config/non-packaged/data/mime_db",
 				"/config/data/mime_db"
 			};
@@ -313,8 +326,12 @@ fill_user_database_location(DatabaseLocation* location, uid_t uid)
 					/ sizeof(kHomeDirectories[0]); i++) {
 				BString path(home);
 				path += kHomeDirectories[i];
-				if (real_directory(home, path, i == 0 ? uid : (uid_t)-1))
-					location->AddDirectory(path);
+				if (!real_directory(home, path, i == 0 ? uid : (uid_t)-1))
+					continue;
+				location->AddDirectory(path);
+				// Without that first folder every type is complete.
+				if (i == 0)
+					location->SetKeepsOnlyChanges(true);
 			}
 		}
 		// The check above is by path and can race with a link; every node

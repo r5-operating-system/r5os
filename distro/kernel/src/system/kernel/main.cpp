@@ -8,6 +8,8 @@
  *
  * R5 changes (the DMA mapping layer start) are marked with SPDX-Snippet
  * tags, copyright 2026 R5 Operating System Contributors, MIT.
+ * The ICI watch start is from air/OS (airos-works/haiku), copyright 2026
+ * jmgasper, MIT, in an SPDX snippet.
  */
 
 
@@ -322,6 +324,11 @@ main2(void* /*unused*/)
 	system_notifications_init();
 
 	scheduler_loadavg_init();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	smp_start_ici_watch();
+	// SPDX-SnippetEnd
 
 	TRACE("Init modules\n");
 	boot_splash_set_stage(BOOT_SPLASH_STAGE_1_INIT_MODULES);

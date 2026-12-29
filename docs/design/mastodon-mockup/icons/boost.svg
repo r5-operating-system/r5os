@@ -1,0 +1,30 @@
+<!-- Haiku icon, unchanged: haiku/data/artwork/icons/Mail_Forward, written as SVG for this mockup -->
+<svg width="64" height="64" viewBox="0 0 6528 6528" xmlns="http://www.w3.org/2000/svg">
+<g>
+<defs>
+<linearGradient id="boost-id1" gradientUnits="userSpaceOnUse" gradientTransform="matrix(-0.096474,0.096474,-0.257264,-0.257264,1853.31,6077.47)" x1="-6528" x2="6528" y1="-6528" y2="-6528">
+<stop offset="0%" stop-color="#000000" stop-opacity="0.4" />
+<stop offset="100%" stop-color="#000000" stop-opacity="0" />
+</linearGradient>
+</defs>
+<path id="boost-shape_0" d="M 3859.45 4173.21 C 2055.89 4173.21 593.75 4838.22 593.75 5657.61 C 593.75 4018.83 2055.89 2688.8 3859.45 2688.8 C 3859.45 2688.8 3859.45 1204.39 3859.45 1204.39 C 3859.45 1204.39 6234.5 3431 6234.5 3431 C 6234.5 3431 3859.45 5657.61 3859.45 5657.61 C 3859.45 5657.61 3859.45 4173.21 3859.45 4173.21 Z " style="stroke-width:593.76;stroke-linejoin:round;stroke-linecap:round;stroke:url(#boost-id1);fill:none;" />
+</g>
+<g>
+<defs>
+<linearGradient id="boost-id2" gradientUnits="userSpaceOnUse" gradientTransform="matrix(-0.096474,0.096474,-0.257264,-0.257264,1556.43,5780.59)" x1="-6528" x2="6528" y1="-6528" y2="-6528">
+<stop offset="0%" stop-color="#004080" />
+<stop offset="100%" stop-color="#003f80" stop-opacity="0" />
+</linearGradient>
+</defs>
+<path id="boost-shape_1" d="M 3562.56 3876.32 C 1759.01 3876.32 296.87 4541.34 296.87 5360.73 C 296.87 3721.95 1759.01 2391.92 3562.56 2391.92 C 3562.56 2391.92 3562.56 907.51 3562.56 907.51 C 3562.56 907.51 5937.62 3134.12 5937.62 3134.12 C 5937.62 3134.12 3562.56 5360.73 3562.56 5360.73 C 3562.56 5360.73 3562.56 3876.32 3562.56 3876.32 Z " style="stroke-width:593.76;stroke-linejoin:round;stroke-linecap:round;stroke:url(#boost-id2);fill:none;" />
+</g>
+<g>
+<defs>
+<linearGradient id="boost-id3" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0,0.341086,-1.455302,0,9500.2,3134.12)" x1="-6528" x2="6528" y1="-6528" y2="-6528">
+<stop offset="0%" stop-color="#abd5ff" />
+<stop offset="100%" stop-color="#006cd9" />
+</linearGradient>
+</defs>
+<path id="boost-shape_2" d="M 3562.56 3876.32 C 1759.01 3876.32 296.87 4541.34 296.87 5360.73 C 296.87 3721.95 1759.01 2391.92 3562.56 2391.92 C 3562.56 2391.92 3562.56 907.51 3562.56 907.51 C 3562.56 907.51 5937.62 3134.12 5937.62 3134.12 C 5937.62 3134.12 3562.56 5360.73 3562.56 5360.73 C 3562.56 5360.73 3562.56 3876.32 3562.56 3876.32 Z " style="fill:url(#boost-id3);stroke:none;" />
+</g>
+</svg>

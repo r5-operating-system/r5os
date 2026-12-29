@@ -18,6 +18,11 @@
 #include <new>
 #include <stdio.h>
 #include <stdlib.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <syslog.h>
+// SPDX-SnippetEnd
 #include <unistd.h>
 
 #include <Autolock.h>
@@ -34,6 +39,11 @@
 #include <kb_mouse_settings.h>
 #include <keyboard_mouse_driver.h>
 #include <touchpad_settings.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <InputServerTypes.h>
+// SPDX-SnippetEnd
 
 #include "movement_maker.h"
 
@@ -68,6 +78,9 @@
 // person on screen, else uid 0's. input_server runs as uid 0, so its own
 // settings folder is not the person's.
 extern "C" status_t _r5_input_server_touchpad_settings(BMessage* settings);
+// libbe's (input_globals.h, a private header this add-on does not use):
+// the wheel settings come from input_server like Haiku's other values.
+status_t _control_input_server_(BMessage* command, BMessage* reply);
 // SPDX-SnippetEnd
 
 
@@ -87,6 +100,11 @@ public:
 
 			status_t			UpdateSettings();
 			status_t			UpdateTouchpadSettings(const BMessage* message);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			bool				IsTouchpad() const;
+// SPDX-SnippetEnd
 
 			const char*			Path() const { return fPath.String(); }
 			input_device_ref*	DeviceRef() { return &fDeviceRef; }
@@ -111,6 +129,12 @@ private:
 									float& historyDeltaX,
 									float& historyDeltaY) const;
 			uint32				_RemapButtons(uint32 buttons) const;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			void				_ApplyWheelSettings(
+									mouse_movement& movements);
+// SPDX-SnippetEnd
 
 private:
 			MouseInputDevice&	fTarget;
@@ -129,6 +153,16 @@ private:
 			TouchpadMovement	fTouchpadMovementMaker;
 			BMessage*			fTouchpadSettingsMessage;
 			BLocker				fTouchpadSettingsLock;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// The wheel (#5670): percent of a step and natural
+			// scrolling, and what is left of a step between two events.
+			int32				fWheelSpeed = kR5DefaultWheelSpeed;
+			bool				fWheelReverse = kR5DefaultWheelReverse;
+			float				fWheelRestX = 0.0f;
+			float				fWheelRestY = 0.0f;
+// SPDX-SnippetEnd
 };
 
 
@@ -272,6 +306,19 @@ MouseDevice::UpdateSettings()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+//! A touchpad driver publishes under /dev/input/touchpad and answers
+//! MS_IS_TOUCHPAD; a touch screen is a tablet of another add-on (#5670).
+bool
+MouseDevice::IsTouchpad() const
+{
+	return fIsTouchpad || fPath.StartsWith(kTouchpadDevicesDirectory);
+}
+// SPDX-SnippetEnd
+
+
 status_t
 MouseDevice::UpdateTouchpadSettings(const BMessage* message)
 {
@@ -411,6 +458,12 @@ MouseDevice::_ControlThread()
 
 	// touchpads only
 	touchpad_movement lastTouchpadMovement;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	int32 loggedGestures = 0;
+	int32 gestureSteps = 0;
+	// SPDX-SnippetEnd
 	bigtime_t touchpadEventTimeout = B_INFINITE_TIMEOUT;
 
 	while (fActive) {
@@ -572,6 +625,56 @@ MouseDevice::_ControlThread()
 				fTarget.EnqueueMessage(message);
 		}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		if (!fIsTouchpad)
+			_ApplyWheelSettings(movements);
+// SPDX-SnippetEnd
+
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The first gestures go to the syslog: when nothing scrolls, it tells
+		// whether the touchpad or the window is the cause.
+		if (fIsTouchpad && loggedGestures < 40) {
+			gestureSteps += abs(movements.wheel_xdelta)
+				+ abs(movements.wheel_ydelta);
+			if (fTouchpadMovementMaker.pinch_phase == B_WHEEL_PHASE_BEGAN) {
+				syslog(LOG_INFO, "input_server: touchpad: pinch\n");
+				loggedGestures++;
+			}
+			if (scroll.phase == B_WHEEL_PHASE_ENDED) {
+				syslog(LOG_INFO, "input_server: touchpad: scrolled %d steps\n",
+					(int)gestureSteps);
+				gestureSteps = 0;
+				loggedGestures++;
+			}
+		}
+		// SPDX-SnippetEnd
+
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (fIsTouchpad
+			&& fTouchpadMovementMaker.pinch_phase != B_WHEEL_PHASE_NONE) {
+			BMessage* message = new(std::nothrow) BMessage(B_PINCH_CHANGED);
+			if (message != NULL) {
+				message->AddInt64("when", movements.timestamp);
+				message->AddInt32("be:pinch_phase",
+					fTouchpadMovementMaker.pinch_phase);
+				message->AddFloat("be:pinch_scale",
+					fTouchpadMovementMaker.pinch_scale);
+				message->AddInt32("be:device_subtype",
+					B_TOUCHPAD_POINTING_DEVICE);
+				if (fTarget.EnqueueMessage(message) != B_OK)
+					delete message;
+			}
+			// once: the next turn can be for a stick beside the touchpad
+			fTouchpadMovementMaker.pinch_phase = B_WHEEL_PHASE_NONE;
+		}
+		// SPDX-SnippetEnd
+
 		// A touchpad also reports the scrolling between whole wheel steps
 		// (be:wheel_delta_* stay whole steps, which existing programs expect)
 		// and where the gesture is: began, changed, ended.
@@ -669,6 +772,31 @@ MouseDevice::_UpdateSettings()
 		LOG_ERROR("error when get_mouse_type\n");
 	else
 		ioctl(fDevice, MS_SET_TYPE, &fSettings.type);
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The wheel (#5670); a touchpad has its own scrolling settings.
+	if (!fIsTouchpad) {
+		BMessage command(IS_R5_GET_MOUSE_WHEEL);
+		BMessage reply;
+		if (command.AddString("mouse_name", fDeviceRef.name) == B_OK
+			&& _control_input_server_(&command, &reply) == B_OK) {
+			int32 speed = reply.GetInt32("r5:wheel_speed",
+				kR5DefaultWheelSpeed);
+			if (speed < kR5WheelSpeedMin)
+				speed = kR5WheelSpeedMin;
+			if (speed > kR5WheelSpeedMax)
+				speed = kR5WheelSpeedMax;
+			fWheelSpeed = speed;
+			fWheelReverse = reply.GetBool("r5:wheel_reverse",
+				kR5DefaultWheelReverse);
+		} else
+			LOG_ERROR("error when getting the wheel settings\n");
+		fWheelRestX = 0.0f;
+		fWheelRestY = 0.0f;
+	}
+// SPDX-SnippetEnd
 }
 
 
@@ -688,32 +816,43 @@ MouseDevice::_UpdateTouchpadSettings(BMessage* message)
 	touchpad_settings settings;
 	settings = kDefaultTouchpadSettings;
 
-	message->FindBool("scroll_reverse", &settings.scroll_reverse);
-	message->FindBool("scroll_twofinger", &settings.scroll_twofinger);
-	message->FindBool("scroll_twofinger_horizontal",
-		&settings.scroll_twofinger_horizontal);
-	message->FindFloat("scroll_rightrange",
-		&settings.scroll_rightrange);
-	message->FindFloat("scroll_bottomrange",
-		&settings.scroll_bottomrange);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Not FindBool() and its kin: those clear the value when the field is
+	// missing. Somebody who never changed a setting has no fields at all, and
+	// then nothing scrolled and no tap clicked (#5266).
+	settings.scroll_reverse = message->GetBool("scroll_reverse",
+		settings.scroll_reverse);
+	settings.scroll_twofinger = message->GetBool("scroll_twofinger",
+		settings.scroll_twofinger);
+	settings.scroll_twofinger_horizontal
+		= message->GetBool("scroll_twofinger_horizontal",
+			settings.scroll_twofinger_horizontal);
+	settings.scroll_rightrange = message->GetFloat("scroll_rightrange",
+		settings.scroll_rightrange);
+	settings.scroll_bottomrange = message->GetFloat("scroll_bottomrange",
+		settings.scroll_bottomrange);
 
-	message->FindInt16("scroll_xstepsize",
-		(int16*)&settings.scroll_xstepsize);
-	message->FindInt16("scroll_ystepsize",
-		(int16*)&settings.scroll_ystepsize);
-	message->FindInt8("scroll_acceleration",
-		(int8*)&settings.scroll_acceleration);
-	message->FindInt8("tapgesture_sensibility",
-		(int8*)&settings.tapgesture_sensibility);
+	settings.scroll_xstepsize = message->GetInt16("scroll_xstepsize",
+		settings.scroll_xstepsize);
+	settings.scroll_ystepsize = message->GetInt16("scroll_ystepsize",
+		settings.scroll_ystepsize);
+	settings.scroll_acceleration = message->GetInt8("scroll_acceleration",
+		settings.scroll_acceleration);
+	settings.tapgesture_sensibility = message->GetInt8("tapgesture_sensibility",
+		settings.tapgesture_sensibility);
 
-	message->FindBool("scroll_twofinger_natural_scrolling",
-		&settings.scroll_twofinger_natural_scrolling);
-	message->FindInt8("edge_motion",
-		(int8*)&settings.edge_motion);
-	message->FindBool("finger_click",
-		&settings.finger_click);
-	message->FindBool("software_button_areas",
-		&settings.software_button_areas);
+	settings.scroll_twofinger_natural_scrolling
+		= message->GetBool("scroll_twofinger_natural_scrolling",
+			settings.scroll_twofinger_natural_scrolling);
+	settings.edge_motion = message->GetInt8("edge_motion",
+		settings.edge_motion);
+	settings.finger_click = message->GetBool("finger_click",
+		settings.finger_click);
+	settings.software_button_areas = message->GetBool("software_button_areas",
+		settings.software_button_areas);
+	// SPDX-SnippetEnd
 
 	if (fIsTouchpad)
 		fTouchpadMovementMaker.SetSettings(settings);
@@ -778,6 +917,42 @@ MouseDevice::_ComputeAcceleration(const mouse_movement& movements,
 	historyDeltaX = deltaX - _deltaX;
 	historyDeltaY = deltaY - _deltaY;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+//! The wheel speed and direction of this mouse (#5670). A speed under 100
+//! percent needs several steps for one; what is left waits for the next
+//! step in the same direction.
+void
+MouseDevice::_ApplyWheelSettings(mouse_movement& movements)
+{
+	if (movements.wheel_xdelta == 0 && movements.wheel_ydelta == 0)
+		return;
+
+	const float factor = fWheelSpeed / 100.0f;
+	float x = movements.wheel_xdelta * factor;
+	float y = movements.wheel_ydelta * factor;
+	if ((x < 0) != (fWheelRestX < 0))
+		fWheelRestX = 0.0f;
+	if ((y < 0) != (fWheelRestY < 0))
+		fWheelRestY = 0.0f;
+	x += fWheelRestX;
+	y += fWheelRestY;
+	int32 wholeX = (int32)x;
+	int32 wholeY = (int32)y;
+	fWheelRestX = movements.wheel_xdelta != 0 ? x - wholeX : 0.0f;
+	fWheelRestY = movements.wheel_ydelta != 0 ? y - wholeY : 0.0f;
+
+	if (fWheelReverse) {
+		wholeX = -wholeX;
+		wholeY = -wholeY;
+	}
+	movements.wheel_xdelta = wholeX;
+	movements.wheel_ydelta = wholeY;
+}
+// SPDX-SnippetEnd
 
 
 uint32
@@ -879,6 +1054,24 @@ MouseInputDevice::Control(const char* name, void* cookie,
 
 	if (command == B_SET_TOUCHPAD_SETTINGS)
 		return device->UpdateTouchpadSettings(message);
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// What kind of pointing device this is (#5670): the Mouse and Touchpad
+	// pages of Settings ask, through BInputDevice::Control().
+	if (command == B_R5_GET_POINTING_DEVICE_SUBTYPE) {
+		if (message == NULL)
+			return B_BAD_VALUE;
+		message->RemoveName("be:device_subtype");
+		return message->AddInt32("be:device_subtype",
+			device->IsTouchpad()
+				? B_TOUCHPAD_POINTING_DEVICE : B_MOUSE_POINTING_DEVICE);
+	}
+
+	if (command == B_R5_MOUSE_WHEEL_CHANGED)
+		return device->UpdateSettings();
+// SPDX-SnippetEnd
 
 	if (command >= B_MOUSE_TYPE_CHANGED
 		&& command <= B_MOUSE_ACCELERATION_CHANGED)

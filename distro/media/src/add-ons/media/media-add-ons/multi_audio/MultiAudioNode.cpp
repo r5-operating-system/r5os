@@ -34,6 +34,15 @@
 
 #define PARAMETER_ID_INPUT_FREQUENCY	1
 #define PARAMETER_ID_OUTPUT_FREQUENCY	2
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Dropouts since the node started (issue #5680): a hidden parameter, read by
+// Media's Diagnostics. A dropout is a playback buffer the card got as
+// silence because the producer's buffer came late, did not fit the queue,
+// or was not there in time.
+#define PARAMETER_ID_DROPOUTS			3
+// SPDX-SnippetEnd
 
 // Four buffers absorb a burst of about three arrivals. RenkuOS 7405980fad.
 static const int32 kInputQueueDepth = 4;
@@ -58,6 +67,11 @@ public:
 	int32				fQueueHead;
 	int32				fQueueTail;
 	Resampler			*fResampler;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	int32				fDropouts;
+// SPDX-SnippetEnd
 };
 
 
@@ -145,6 +159,11 @@ node_input::node_input(media_input& input, media_format preferredFormat)
 	fQueueHead = 0;
 	fQueueTail = 0;
 	fResampler = NULL;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fDropouts = 0;
+// SPDX-SnippetEnd
 }
 
 
@@ -1224,6 +1243,11 @@ MultiAudioNode::_HandleBuffer(const media_timed_event* event,
 		// lateness doesn't matter in offline mode or in recording mode
 		//mLateBuffers++;
 		NotifyLateProducer(channel->fInput.source, lateness, event->event_time);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		atomic_add(&channel->fDropouts, 1);
+// SPDX-SnippetEnd
 		fprintf(stderr,"	<- LATE BUFFER: %" B_PRIdBIGTIME "\n", lateness);
 		buffer->Recycle();
 	} else {
@@ -1239,11 +1263,17 @@ MultiAudioNode::_HandleBuffer(const media_timed_event* event,
 				channel->fChannelId, lateness));
 			snooze(100);
 			tail = atomic_get(&channel->fQueueTail);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 			if (tail - atomic_get(&channel->fQueueHead) < kInputQueueDepth) {
 				channel->fQueue[tail % kInputQueueDepth] = buffer;
 				atomic_set(&channel->fQueueTail, tail + 1);
-			} else
+			} else {
 				buffer->Recycle();
+				atomic_add(&channel->fDropouts, 1);
+			}
+// SPDX-SnippetEnd
 		}
 	}
 	return B_OK;
@@ -1392,6 +1422,25 @@ MultiAudioNode::GetParameterValue(int32 id, bigtime_t* lastChange, void* value,
 		return B_ERROR;
 	}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (id == PARAMETER_ID_DROPOUTS) {
+		if (*size < sizeof(float))
+			return B_ERROR;
+		int32 dropouts = 0;
+		for (int32 i = 0; i < fInputs.CountItems(); i++) {
+			node_input* input = (node_input*)fInputs.ItemAt(i);
+			if (input != NULL)
+				dropouts += atomic_get(&input->fDropouts);
+		}
+		float count = dropouts;
+		memcpy(value, &count, sizeof(count));
+		*size = sizeof(count);
+		return B_OK;
+	}
+// SPDX-SnippetEnd
+
 	if (id == PARAMETER_ID_INPUT_FREQUENCY
 		|| id == PARAMETER_ID_OUTPUT_FREQUENCY) {
 		const multi_format_info& info = fDevice->FormatInfo();
@@ -1487,6 +1536,14 @@ MultiAudioNode::SetParameterValue(int32 id, bigtime_t performanceTime,
 
 	if (parameter == NULL)
 		return;
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The dropout count is only read; it is not a mix control.
+	if (id == PARAMETER_ID_DROPOUTS)
+		return;
+// SPDX-SnippetEnd
 
 	if (id == PARAMETER_ID_OUTPUT_FREQUENCY
 		|| (id == PARAMETER_ID_INPUT_FREQUENCY
@@ -1663,6 +1720,16 @@ MultiAudioNode::MakeParameterWeb()
 		_CreateFrequencyParameterGroup(generalGroup, B_TRANSLATE("Output"),
 			PARAMETER_ID_OUTPUT_FREQUENCY, description.output_rates);
 	}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (description.output_channel_count > 0) {
+		BContinuousParameter* dropouts
+			= generalGroup->MakeContinuousParameter(PARAMETER_ID_DROPOUTS,
+				B_MEDIA_RAW_AUDIO, "Dropouts", B_GENERIC, "", 0, 1e9, 1);
+		dropouts->SetFlags(B_HIDDEN_PARAMETER);
+	}
+// SPDX-SnippetEnd
 
 	multi_mix_control* controls = fDevice->MixControlInfo().controls;
 
@@ -1877,8 +1944,17 @@ MultiAudioNode::_OutputThread()
 					atomic_set(&input->fQueueHead, queueHead + 1);
 				} else {
 					// put zeros in current buffer
-					if (input->fInput.source != media_source::null)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+					if (input->fInput.source != media_source::null) {
 						_WriteZeros(*input, input->fBufferCycle);
+						// Silence before the first buffer is the start, not
+						// a dropout.
+						if (atomic_get(&input->fQueueTail) > 0)
+							atomic_add(&input->fDropouts, 1);
+					}
+// SPDX-SnippetEnd
 					//PRINT(("MultiAudioNode::Runthread WriteZeros\n"));
 				}
 			} else {

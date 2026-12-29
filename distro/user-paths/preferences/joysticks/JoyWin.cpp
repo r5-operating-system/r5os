@@ -448,7 +448,11 @@ JoyWin::_ShowNoCompatibleJoystickMessage()
 {
 	BString str("There were no compatible joysticks detected on this game");
 	str << " port. Try another port, or ask the manufacturer of your joystick";
-	str << " for a driver designed for Haiku or BeOS.";
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	str << " for a driver designed for R5.";
+// SPDX-SnippetEnd
 
 	BAlert *alert = new BAlert("test1", str.String(), "OK");
 	alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);

@@ -14,18 +14,21 @@
 #   pdfium build-only; unpacked to the PDFium staging tree when that is missing
 #   base   input of a packing script (build-vkcube.sh; pack-radv.py and
 #          pack-lavapipe.py until Mesa 26); fetched only when that script runs
+#   app    installed by the person, not in the image (the Godot editor and
+#          its R5 export templates, distro/godot/pack-godot.sh)
 #
 # file	sha256	role
 libglvnd-1.7.0-1-x86_64.hpkg	c875fca92691ccf860a8eff57db71526b724c17a0be7882aa8d4d641119182d0	image
-libdrm-2.4.134-1-x86_64.hpkg	a21779ac7e424d4e7384b44349126fed8cb7c465d2b81414b40784977fbe73cf	image
-mesa-26.3.2-3-x86_64.hpkg	4093fe26f50c77126c314a72dfeb0fa899eb4ea70072b350f850ba58668efb59	image
+libdrm-2.4.134-12-x86_64.hpkg	fbb118f57fecd1e94f1a27667f6146824caa9130476d6fa9d763a2a0c5b16d0b	image
+mesa-26.3.2-13-x86_64.hpkg	fca18b7151812ac462a7b45929d0e52d78c3533a2524b68fcb05a8eda1c53760	image
 mesa_devel-26.3.2-1-x86_64.hpkg	61f5edf6524ceba276a6c14c3240c8d3da031c8f3da3c4ab6d81577157fadc32	image
-mesa_lavapipe-26.3.2-3-x86_64.hpkg	b12f3bcaf7c01553b68b08a2de57fe0f5447031c0919474ffdc5a8f2239f5a17	image
-mesa_radv-26.3.2-3-x86_64.hpkg	bff215e6560710edfc8ad484855b005f04abecd1c2c644628bbd06005364ef4e	image
+mesa_lavapipe-26.3.2-13-x86_64.hpkg	8f68b887839e72e3557fd8564bc417a03f897df7a57b67cc09710d942a59bb52	image
+mesa_radv-26.3.2-13-x86_64.hpkg	baf6eda0df88ec5c88f5fcc4a7038d3b81d6a0fed8cf329fccc7b1d63159a4ef	image
+mesa_anv-26.3.2-13-x86_64.hpkg	e3f6bce8666db14b57264baadb9a24ace27ba25b1788f99a580e373b3df25b7d	image
 vulkan_loader-1.4.367-5-x86_64.hpkg	c374b030206e4e8a9c54525cabd32ce2e9a90a77063ad3ceb89aa41498f9b695	image
 vulkan_tools-1.4.367-2-x86_64.hpkg	1ff788b41f6682a44c6eda99af0a21dd8684b31d12e091562cd6e38ac9c1f7d7	image
-vulkanteapot-1.0.0-8-x86_64.hpkg	e8acf2b829f98fa2f1c823071bafdb2e4e4b6a4e4285824f6079e990b169bd2e	image
-wavepebble3d-1.0.0-1-x86_64.hpkg	436a0bf8dcba3ff8b6b6331b24f8016ca3bca44a662825f24e041fa957a05364	image
+vulkanteapot-1.0.0-9-x86_64.hpkg	b4025b0599b04d8990549ab753f1853d6fa8a8aa453a072de52103e73e2bbef2	image
+wavepebble3d-1.0.0-2-x86_64.hpkg	5da4d8ae2090fa739bda581d36e31d9557c11b46e57639e27d1fed288d77fafe	image
 vkquake2-1.5.10-3-x86_64.hpkg	3d6b1c55c885b7fe1e7e5538a1f7ac2a5a4430d17aa8630c0b6295ba5befcf9e	image
 libsdl3-3.4.22-1-x86_64.hpkg	2d97a1978aa2f4a7d2eb2adfbee2f49499833a541c8e241cbe11dc0fe4655f58	image
 libsdl3_devel-3.4.22-1-x86_64.hpkg	187da09a4b7a5c632a7e8fc169cfdc0ca7dbe8d7391800c7f837926051c3d2ee	image
@@ -44,3 +47,30 @@ libarchive_devel-3.8.11-1-x86_64.hpkg	1e283abd9c61813ddd58c8e3a4afae84c9977f0b7e
 ntfsresize-2026.11.30-1-x86_64.hpkg	fef6bf5b51b65bf3ae57e92d0822b43296b2ca3576aecc945cdab97093ed0389	image
 llvm23_runtime-23.1.6-1-x86_64.hpkg	12e3eb8dfa2e18ac1376e2ed0a20b7c3460a92d51c20b3625572cedc4c44c3c7	image
 coreutils-9.11.r5.1-1-x86_64.hpkg	a9ce24ebb5311692b6de4c89ccdf0a02f6dfa56358fde5e59e212d7215f03054	image
+r5_ffmpeg-8.1.4-1-x86_64.hpkg	aca2b97db756e66f7637defa9f10a2530c3eea08750b0dfdd24edce173691e7f	image
+r5_ffmpeg_devel-8.1.4-1-x86_64.hpkg	2cdc898019e5495ad4a1dacf96f0a19e28f9d732c61052b490becccd489083ed	image
+godot_templates-4.8-2-x86_64.hpkg	39e4e874a6904eff8c58b96ef9219ce68757e69f53fecd3c28e3b21aa4d2da2d	app
+godot-4.8-2-x86_64.hpkg	51d5f94062a690f9296b0276542cbc6569fd750f000031f4e91acca98a408514	app
+beshare-3.04.r5.1-3-x86_64.hpkg	6b2772a12a5a59b93d522a46b750598514e3e26a5e2675f79a8bc68ea1aa7ef1	app
+bemines-1.2.1.r5.1-2-x86_64.hpkg	9ebc4c53b954de607ef62b19c3514c6bc0e51c0d4f98aca5f7316da17e70797b	app
+filwip-2.0.0.r5.1-2-x86_64.hpkg	e82dd9a2360fca3f41b22ca8a6a50f97c047fa935498dd134ae323b33a716960	app
+a_book-1.1.r5.1-1-x86_64.hpkg	089e1fea2542ef769599dc76a68ddbef77b96fb0b0982e4bac984ccfc76da2c4	app
+mrpeeps-1.2.r5.1-1-x86_64.hpkg	e57646e0f29b48c5a9d6f495fcc9aeb221c756346d61edfbdd5cfe949d763295	app
+photograbber-2.3.4.r5.1-1-x86_64.hpkg	0a922faf5bab27de9c0df23828687d226945d2e4df42a9bb7a9af2527c6ae011	app
+pogger-0.0.1.r5.1-1-x86_64.hpkg	7539709ad276fdde94c26148ec14dbe93eabfca1c8c92d85112c460ee1309480	app
+takenotes-1.5.0.r5.1-1-x86_64.hpkg	aaead6c049632fb5d7fa15ac18cabcd60fa55cc4f77c6c719be5b481c079127e	app
+lightsoff-1.1.r5.1-1-x86_64.hpkg	8285b3beee4b8c06bbf2883fa638ee6681da64dd1a6f1b1d25448d4982e69cf4	app
+libresprite-1.1.r5.1-1-x86_64.hpkg	fad0074af335bc938cb17410b4172e8e5d023c4f129f910217c6baa182ab2740	app
+redrocks-1.1.0-1-x86_64.hpkg	22195a4c0694d4d4bf0e3d04c545466ff4d3f620c5f66d0983a668f104be4546	app
+snake-1.0-1-x86_64.hpkg	57c6914b3fd516d71a36c537290cd15d99c11169df1bdd71e15002d868e90390	app
+rockfall-1.0-1-x86_64.hpkg	fec605847a787deffce2c2810585eed894b1862d8c2644271f9327493186956d	app
+peggy-0.7.5.r5.1-1-x86_64.hpkg	e5b851de801dad20b84c2f30531fda538b478fbaf45cf099b0fcd31a5ad16b5d	app
+hexvexed-1.8.r5.1-1-x86_64.hpkg	fdda1c30fc856ab658fbbc3de12cabfa5238e9a5444d0bcf22c228b4497d67fd	app
+nonogram-1.0-1-x86_64.hpkg	9970f29bbc55db2b8111de737506d3a3934aa668ce19fc8c6f54c463ff84a03f	app
+flood-1.0-1-x86_64.hpkg	0fe68433821c4c87776655744f102dcfefbc6e67015dbfafc70b0e889386d107	app
+untangle-1.0-1-x86_64.hpkg	2ac9b4cbdc8bb895e2250bae8213fbcad52e8d5b8bb8e8b43ced800d8ad15557	app
+clipup-2.0.3.r5.1-1-x86_64.hpkg	e85b5f6f781051ec159a96dd85d7ad628edc3ea3b187db7f1cf8784bc0139651	app
+randomizer-1.2.2.r5.1-1-x86_64.hpkg	24f424f89e0ca551cf09c89bf35bec1d6f2037ceb0935b79946b431b26b66cd1	app
+pecobeat-1.0.r5.1-1-x86_64.hpkg	150cd9b2efdb2159c1b9cc88d58c4a2aeeea09e2ff3de794c4dae5165b8ae366	app
+r5todo-1.0-1-x86_64.hpkg	f8f8ef2f8b23c5371dd9681e399800604662f69ddf5e21566e8e468409702779	app
+towerup-1.7-1-x86_64.hpkg	bb4ba35eeb70efd58fb1c239864e00172becc4ff17355b2865ba3af5c96ba2a5	app

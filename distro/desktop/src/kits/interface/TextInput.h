@@ -46,6 +46,11 @@ virtual	BSize			MinSize();
 
 		void			SetInitialText();
 // SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		void			SetSelectableForState(bool enabled);
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 		void			SetText(const char* text,
@@ -70,6 +75,11 @@ private:
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 		bool			fSuppressModification;
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		bool			fNotSelectableWhileDisabled;
 // SPDX-SnippetEnd
 };
 

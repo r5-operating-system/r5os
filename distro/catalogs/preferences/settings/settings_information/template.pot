@@ -107,7 +107,7 @@ msgid "Memory"
 msgstr ""
 
 msgctxt "Settings: Information"
-msgid "The name could not be saved."
+msgid "Couldn't save the name."
 msgstr ""
 
 msgctxt "Settings: Information"
@@ -141,7 +141,7 @@ msgstr ""
 
 #. Fixed text (AGENTS.md): translate the meaning, keep it short
 msgctxt "Settings: Information"
-msgid "View system details"
+msgid "About this computer"
 msgstr ""
 
 msgctxt "Settings: Rename"

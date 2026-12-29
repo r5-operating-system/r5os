@@ -185,6 +185,15 @@ typedef struct image_t {
 	struct RuntimeLoaderSymbolPatcher	*defined_symbol_patchers;
 	struct RuntimeLoaderSymbolPatcher	*undefined_symbol_patchers;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	// PT_GNU_RELRO: made read-only once the image is relocated (link time
+	// address before the image is mapped, run time address after)
+	addr_t				relro_start;
+	size_t				relro_size;
+
+	// SPDX-SnippetEnd
 	// describes the text and data regions
 	uint32				num_regions;
 	elf_region_t		regions[1];

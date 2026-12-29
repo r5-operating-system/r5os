@@ -236,6 +236,13 @@ public:
 			void				SetSort(int32 column, bool ascending);
 			int32				SortColumn() const;
 			bool				IsSortAscending() const;
+			// Added 21 Dec 2026 (Appsolutely round 3): the plain look of a
+			// table's head on a card, as the store's lists: the card's
+			// face, no lines between the titles, small bold gray titles, a
+			// line under them, 30 high at 12 points. Without a sort
+			// message a click does nothing. Kept in the reserved words.
+			void				SetPlain(bool plain);
+			bool				IsPlain() const;
 
 	virtual	void				AttachedToWindow();
 	virtual	void				Draw(BRect updateRect);

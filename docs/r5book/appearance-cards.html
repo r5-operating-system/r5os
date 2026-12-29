@@ -310,7 +310,7 @@ void SetLevels(const float* levels, const rgb_color* colors, int32 count);</div>
 				<tr><th>First user</th><td>The R5 installer (how to install, the disks and partitions)</td></tr>
 			</table>
 			<p><code class="inline">BChoiceCard</code> is one choice of several, shaped like <code class="inline">BRadioButton</code>. The label is the card's title, <code class="inline">Value()</code> is <code class="inline">B_CONTROL_ON</code> for the chosen card, and the message is sent when the user chooses it. The cards that share a parent form one group: turning one on turns the others off.</p>
-			<p>Space and Enter choose the focused card. <code class="inline">SetEnabled(false)</code> draws the card at half strength, icon included, and it cannot be chosen. Outside the round corners the parent shows, glass too. The text is wrapped again when the font size changes.</p>
+			<p>The card with the keyboard focus has a thin ring inside its border, chosen or not. Space and Enter choose the focused card. <code class="inline">SetEnabled(false)</code> draws the card at half strength, icon included, and it cannot be chosen. Outside the round corners the parent shows, glass too. The text is wrapped again when the font size changes.</p>
 
 			<figure class="stage">
 				<div class="shot sys">
@@ -355,7 +355,7 @@ BRect CornerFrame() const;</div>
 				<p>A small round delete badge in the top right corner. A click on it, or Delete on the focused card, sends this message instead of choosing the card. The card owns the message; <code class="inline">NULL</code> removes the badge. <code class="inline">CornerFrame()</code> says where the badge is. The badge has the theme's failure colour.</p></div>
 			<div class="member"><div class="sig">void SetDashedBorder(bool dashed);
 bool DashedBorder() const;</div>
-				<p>A dashed border, for a card that adds something rather than being one of the choices, such as &ldquo;Save as theme&hellip;&rdquo;. The chosen and focus rings stay solid. The card is still part of the group, so turn it off again when its message arrives.</p></div>
+				<p>A dashed border, for a card that adds something rather than being one of the choices, such as &ldquo;Save as theme&hellip;&rdquo;. The ring of the chosen card and the focus ring are solid. The card is still part of the group, so turn it off again when its message arrives.</p></div>
 			<p>The card is archived with its title, summary, tag, marker, icon, icon placement, usage bar, picture, corner action, dashed border and message.</p>
 
 <pre class="code"><span class="k">#include</span> <span class="s">&lt;ChoiceCard.h&gt;</span>

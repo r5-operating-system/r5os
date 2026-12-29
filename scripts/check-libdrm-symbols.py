@@ -1,22 +1,39 @@
 #!/usr/bin/env python3
 """Compare undefined libdrm symbols in a Mesa binary with the R5 libdrm exports."""
+import os
 import re
 import subprocess
 import sys
 from pathlib import Path
 
-ROOT = Path("/home/nickr/r5os")
+# The folders, as in distro/mesa/r5-build-paths.sh.
+SYSROOT = Path(os.environ.get("R5_SYSROOT", "/home/nickr/r5os/r5-sysroot"))
+BUILD = (Path(os.environ.get("R5_MESA_BUILD", "/home/nickr/r5os/mesa-build"))
+    / "mesa-26.3.2/build-radv")
 LIBS = [
-    ROOT / "r5-sysroot/lib/libdrm.so.2",
-    ROOT / "r5-sysroot/lib/libdrm_amdgpu.so.1",
+    SYSROOT / "lib/libdrm.so.2",
+    SYSROOT / "lib/libdrm_amdgpu.so.1",
 ]
 BINARIES = [
-    ROOT / "mesa-build/mesa-26.3.2/build-radv/src/amd/vulkan/libvulkan_radeon.so",
-    ROOT / "mesa-build/mesa-26.3.2/build-radv/src/gallium/targets/lavapipe/libvulkan_lvp.so",
+    BUILD / "src/amd/vulkan/libvulkan_radeon.so",
+    BUILD / "src/gallium/targets/lavapipe/libvulkan_lvp.so",
     # ANV (Intel, step I3b of docs/design/INTEL-GPU-PLAN.md). It has no
     # libdrm library of its own: every i915 request goes through drmIoctl.
-    ROOT / "mesa-build/mesa-26.3.2/build-radv/src/intel/vulkan/libvulkan_intel.so",
+    BUILD / "src/intel/vulkan/libvulkan_intel.so",
 ]
+
+# The R5 calls of the R5 DRM library (r5_translate.h, docs/LIBR5.md "The R5
+# DRM library"). They are additive: one that shipped is never removed, so
+# each must still be exported. app_server, the WSI and Zink load the
+# sharing calls with dlsym, which nm -u does not show. r5_drm_render_node
+# (the render node rule for every vendor, r5_gpu_node.h) since libdrm-r5 -2.
+R5_EXPORTS = (
+    "r5_drm_fd_to_token", "r5_drm_mark_set", "r5_drm_token_to_fd",
+    "r5_drm_import_bytes", "r5_drm_mark_get", "r5_drm_import_size",
+    "r5_bo_cpu_map", "r5_bo_cpu_unmap", "r5_drm_render_node",
+    # libdrm_amdgpu.so itself calls it (haiku-lost-device.patch, -12)
+    "r5_drm_file_lost",
+)
 
 
 def dynamic(path):
@@ -51,7 +68,7 @@ ALLOWED_IOCTL = {0xC0303E03}
 # reads the R5_GPU_CAP_AVAILABLE bit to decide whether RADV may present.
 # That is R5 code reading the R5 GPU interface directly, which is allowed.
 # It is not a Linux DRM request, so drmIoctl has nothing to translate. The
-# Lavapipe build carries the same WSI. The same number in any other
+# Lavapipe and ANV (I3c) builds carry the same WSI. The same number in any other
 # function, and any other request, still fails.
 ALLOWED_IOCTL_IN = {(30479, "_ZL16r5_gpu_availablev")}
 REG_ALIAS = {
@@ -105,13 +122,14 @@ def main():
     exports = set()
     for lib in LIBS:
         exports |= dynamic(lib)
-    missing = []
+    missing = [f"libdrm.so.2 {name}" for name in R5_EXPORTS if name not in exports]
     for binary in BINARIES:
         if not binary.exists():
             print(f"absent {binary}")
             continue
         for name in undefined(binary):
-            if name.startswith("drm") or name.startswith("amdgpu_"):
+            if (name.startswith("drm") or name.startswith("amdgpu_")
+                    or name.startswith("r5_drm_") or name.startswith("r5_bo_")):
                 if name not in exports:
                     missing.append(f"{binary.name} {name}")
     ioctl_hits = []

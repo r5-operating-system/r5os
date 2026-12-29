@@ -1,0 +1,19 @@
+1	english	x-vnd.R5OS-libr5networksettings	992062152
+Your IP address	IntefaceAddressView		Your IP address
+DHCP	IntefaceAddressView		DHCP
+on	ServiceListItem		on
+IP address:	IntefaceAddressView		IP address:
+Netmask:	IntefaceAddressView		Netmask:
+Apply	IntefaceAddressView		Apply
+The method for obtaining an IP address	IntefaceAddressView		The method for obtaining an IP address
+Automatic uses router advertisements (SLAAC) and DHCPv6. Test in Terminal: grep -E 'slaac|dad|dhcpv6' /var/log/syslog	IntefaceAddressView		Automatic uses router advertisements (SLAAC) and DHCPv6. Test in Terminal: grep -E 'slaac|dad|dhcpv6' /var/log/syslog
+Disable	ServiceView		Disable
+Mode:	IntefaceAddressView		Mode:
+Your gateway to the internet	IntefaceAddressView		Your gateway to the internet
+Enable	ServiceView		Enable
+Static	IntefaceAddressView		Static
+off	ServiceListItem		off
+Disabled	IntefaceAddressView		Disabled
+Gateway:	IntefaceAddressView		Gateway:
+Automatic (SLAAC / DHCPv6)	IntefaceAddressView		Automatic (SLAAC / DHCPv6)
+The netmask defines your local network	IntefaceAddressView		The netmask defines your local network

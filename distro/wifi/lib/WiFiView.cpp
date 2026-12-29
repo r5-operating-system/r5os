@@ -587,6 +587,13 @@ WiFiView::_UpdateButtons()
 }
 
 
+bool
+WiFiView::IsJoining() const
+{
+	return !fJoiningName.IsEmpty();
+}
+
+
 void
 WiFiView::_JoinResult(BMessage* message)
 {

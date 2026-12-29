@@ -276,6 +276,60 @@ struct r5_display_scanout {
 int r5_display_scanout_position(struct r5_display *display, uint32_t connector,
 	struct r5_display_scanout *where);
 
+/*
+ * Whether the last r5_display_flip() of this connector is still waiting for
+ * its vertical blank: 1 while the display still reads the old buffer, 0 once
+ * it reads the new one, -1 when the connector shows nothing or the engine
+ * cannot tell. Register reads only; a caller polls it, since R5 has no
+ * display interrupt (AMD: hubp_is_flip_pending through dc_plane_get_status,
+ * as Linux's dm_pflip_high_irq learns it from the flip interrupt).
+ */
+int r5_display_flip_pending(struct r5_display* display, uint32_t connector);
+
+/*
+ * The mouse pointer of one connector's output, drawn by the display
+ * hardware over the picture (AMD: the cursor of the display pipe, as Linux's
+ * amdgpu_dm_plane_handle_cursor_update() sets it). The image is a buffer the
+ * display reads: linear 32-bit ARGB with premultiplied alpha, each row as
+ * long as the image is wide (bytesPerRow == width * 4), width and height at
+ * most r5_display_cursor_max(). x and y are where the image's top left is,
+ * in the output's own pixels; they may be negative or past the edge.
+ * visible false, or gpuAddress 0, turns the pointer off on this output.
+ * Every call sets the image and the place. 0, or -1 when the connector shows
+ * nothing or the engine refuses the image; then the caller draws the pointer
+ * itself.
+ */
+struct r5_display_cursor_state {
+	uint64_t gpuAddress;
+	uint32_t width;
+	uint32_t height;
+	uint32_t bytesPerRow;
+	int32_t x;
+	int32_t y;
+	bool visible;
+};
+
+int r5_display_cursor(struct r5_display* display, uint32_t connector,
+	const struct r5_display_cursor_state* cursor);
+
+/*
+ * The widest and highest pointer image r5_display_cursor() takes (AMD:
+ * Display Core's max_cursor_size, 256 on DCN 2.1); 0 when the engine has no
+ * hardware pointer.
+ */
+uint32_t r5_display_cursor_max(struct r5_display* display);
+
+/*
+ * The display hardware around a sleep in which the computer keeps running
+ * at rest (S0ix). false turns every output off, the panel too, and gets the
+ * engine ready to lose its registers. true sets the hardware up again; no
+ * output shows anything until the next r5_display_commit(). In between the
+ * caller makes no other call than r5_display_scanout_position() and
+ * r5_display_flip_pending(), which then answer -1. 0, or -1 when the engine
+ * cannot, or the hardware does not answer.
+ */
+int r5_display_power(struct r5_display* display, bool on);
+
 /* --- For engines ---------------------------------------------------------- */
 
 struct r5_display_engine {
@@ -299,6 +353,14 @@ struct r5_display_engine {
 	/* may be NULL */
 	int (*scanout_position)(void *engine, uint32_t connector,
 		struct r5_display_scanout *where);
+	/* may be NULL (15 Dec 2026) */
+	int (*flip_pending)(void* engine, uint32_t connector);
+	/* may be NULL (16 Dec 2026); both or neither */
+	int (*cursor)(void* engine, uint32_t connector,
+		const struct r5_display_cursor_state* cursor);
+	uint32_t (*cursor_max)(void* engine);
+	/* may be NULL (26 Dec 2026) */
+	int (*power)(void* engine, bool on);
 };
 
 #ifdef __cplusplus

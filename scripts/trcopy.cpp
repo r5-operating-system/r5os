@@ -393,8 +393,7 @@ main(int argc, char** argv)
 			status = be_roster->Launch(argv[2], &open);
 		if (status == B_ALREADY_RUNNING)
 			status = B_OK;
-		printf("launch: %s
-", strerror(status));
+		printf("launch: %s\n", strerror(status));
 		return status == B_OK ? 0 : 1;
 	}
 	if (argc == 5 && strcmp(argv[1], "readref") == 0)

@@ -8,6 +8,7 @@
 
 #include "NotificationStyle.h"
 
+#include <algorithm>
 #include <new>
 #include <string.h>
 #include <strings.h>
@@ -214,11 +215,25 @@ style_notification_window(BWindow* window)
 }
 
 
+static void
+fade_pixel(uint8* pixel, void* factor)
+{
+	pixel[3] = (uint8)((pixel[3] * *(const uint32*)factor) >> 8);
+}
+
+
 BBitmap*
 faded_bitmap(const BBitmap* bitmap, float alpha)
 {
 	if (bitmap == NULL)
 		return NULL;
+	uint32 factor = (uint32)(alpha * 256.0f);
+	if (factor > 256)
+		factor = 256;
+	if (bitmap->ColorSpace() == B_RGBA32) {
+		// an icon: its sharp picture for a larger desktop fades with it
+		return r5_bitmap_copy_changed(bitmap, fade_pixel, &factor);
+	}
 	BBitmap* copy = new(std::nothrow) BBitmap(bitmap->Bounds(), 0,
 		B_RGBA32);
 	if (copy == NULL || copy->InitCheck() != B_OK) {
@@ -231,9 +246,6 @@ faded_bitmap(const BBitmap* bitmap, float alpha)
 	}
 	uint8* bits = (uint8*)copy->Bits();
 	int32 length = copy->BitsLength();
-	uint32 factor = (uint32)(alpha * 256.0f);
-	if (factor > 256)
-		factor = 256;
 	for (int32 i = 3; i < length; i += 4)
 		bits[i] = (uint8)((bits[i] * factor) >> 8);
 	return copy;
@@ -266,4 +278,31 @@ draw_close_cross(BView* view, BRect cross, rgb_color color, float alpha)
 	}
 	delete faint;
 	delete glyph;
+}
+
+
+void
+draw_level_bar(BView* view, BRect bar, float progress, rgb_color track,
+	rgb_color fill)
+{
+	if (view == NULL || !bar.IsValid())
+		return;
+	const NotificationLook& look = notification_look();
+	float radius = std::min(look.tileRadius, floorf((bar.Height() + 1) / 2));
+	view->SetHighColor(track);
+	if (radius > 0)
+		view->FillRoundRect(bar, radius, radius);
+	else
+		view->FillRect(bar);
+	progress = std::max(0.0f, std::min(1.0f, progress));
+	if (progress <= 0)
+		return;
+	BRect done = bar;
+	done.right = std::min(bar.right, done.left
+		+ std::max(radius * 2, floorf((bar.Width() + 1) * progress)) - 1);
+	view->SetHighColor(fill);
+	if (radius > 0)
+		view->FillRoundRect(done, radius, radius);
+	else
+		view->FillRect(done);
 }

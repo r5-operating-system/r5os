@@ -15,14 +15,22 @@
  *
  * The status is fetched by a thread of the page, every two seconds, so the
  * window never waits for the service.
+ *
+ * The third tab, Repositories (#5702, owner 19 Dec 2026), is
+ * RepositoriesTab.cpp: the R5 update channel and the Package Kit
+ * repositories, with Revert and Defaults. A Settings search for its words
+ * opens the page on that tab ("--search" in the page arguments), and
+ * "--tab repositories" does so from a program.
  */
 
 
+#include "RepositoriesTab.h"
 #include "SettingsFont.h"
 #include "SettingsMessages.h"
 #include "SettingsModule.h"
 
 #include <AccentButton.h>
+#include <AdminLock.h>
 #include <Alert.h>
 #include <Button.h>
 #include <Card.h>
@@ -37,12 +45,14 @@
 #include <Messenger.h>
 #include <Note.h>
 #include <OS.h>
+#include <OverlayScrollView.h>
 #include <R5Update.h>
 #include <ScrollView.h>
 #include <SegmentedControl.h>
 #include <String.h>
 #include <StringForSize.h>
 #include <StringItem.h>
+#include <StringList.h>
 #include <StringView.h>
 #include <TextView.h>
 #include <Window.h>
@@ -69,6 +79,12 @@ static const uint32 kMsgUpdateChannel = 'suCh';
 static const uint32 kMsgUpdateStateSelected = 'suSs';
 static const uint32 kMsgUpdateGoBack = 'suGb';
 static const uint32 kMsgUpdateGoBackAnswer = 'suGa';
+
+enum {
+	kTabAvailable = 0,
+	kTabInstalled,
+	kTabRepositories
+};
 
 static const bigtime_t kPollInterval = 2000000;
 static const int32 kHistoryEvery = 5;
@@ -196,15 +212,20 @@ poll_thread(void* cookie)
 
 class SoftwareUpdateView : public BView {
 public:
-								SoftwareUpdateView(SettingsContext* context);
+								SoftwareUpdateView(SettingsContext* context,
+									SoftwareUpdateView** owner,
+									const char* pageWords);
 	virtual						~SoftwareUpdateView();
 
 	virtual	void				AttachedToWindow();
 	virtual	void				DetachedFromWindow();
 	virtual	void				MessageReceived(BMessage* message);
 
+			RepositoriesTab*	Repositories() const { return fRepositories; }
+
 private:
 			void				_StartPolling();
+			void				_SelectTab(int32 tab);
 			void				_StopPolling();
 			void				_Poke(bool history);
 			void				_ShowStatus(const BMessage& update);
@@ -214,6 +235,9 @@ private:
 			BString				_SelectedState(BString* when) const;
 
 			SettingsContext*	fContext;
+			SoftwareUpdateView**	fOwner;
+			BString				fPageWords;
+			RepositoriesTab*	fRepositories;
 			BTextView*			fInstalled;
 			BTextView*			fChannel;
 			BCheckBox*			fTestChannel;
@@ -237,10 +261,13 @@ private:
 };
 
 
-SoftwareUpdateView::SoftwareUpdateView(SettingsContext* context)
+SoftwareUpdateView::SoftwareUpdateView(SettingsContext* context,
+	SoftwareUpdateView** owner, const char* pageWords)
 	:
 	BView("software-update", B_WILL_DRAW),
 	fContext(context),
+	fOwner(owner),
+	fPageWords(pageWords),
 	fHaveStatus(false),
 	fPollThread(-1)
 {
@@ -275,6 +302,7 @@ SoftwareUpdateView::SoftwareUpdateView(SettingsContext* context)
 	fTabs = new BSegmentedControl("tabs", new BMessage(kMsgUpdateTab));
 	fTabs->AddSegment(B_TRANSLATE("Available"));
 	fTabs->AddSegment(B_TRANSLATE("Installed"));
+	fTabs->AddSegment(B_TRANSLATE("Repositories"));
 	fTabs->SetEqualWidths(true);
 	fTabs->SetValue(0);
 
@@ -283,8 +311,8 @@ SoftwareUpdateView::SoftwareUpdateView(SettingsContext* context)
 	fNote->SetKind(B_NOTE_ERROR);
 	fSummary = new BStringView("summary text", "");
 	fPackages = new BListView("packages", B_SINGLE_SELECTION_LIST);
-	BScrollView* packagesScroll = new BScrollView("packages scroll",
-		fPackages, 0, false, true);
+	BScrollView* packagesScroll = new BOverlayScrollView("packages scroll",
+		fPackages);
 	packagesScroll->SetExplicitMinSize(BSize(B_SIZE_UNSET, px(90)));
 	fCheckNow = new BButton("check now", B_TRANSLATE("Check now"),
 		new BMessage(kMsgUpdateCheckNow));
@@ -305,8 +333,8 @@ SoftwareUpdateView::SoftwareUpdateView(SettingsContext* context)
 	// Installed: the earlier states.
 	fStates = new BListView("states", B_SINGLE_SELECTION_LIST);
 	fStates->SetSelectionMessage(new BMessage(kMsgUpdateStateSelected));
-	BScrollView* statesScroll = new BScrollView("states scroll", fStates, 0,
-		false, true);
+	BScrollView* statesScroll = new BOverlayScrollView("states scroll",
+		fStates);
 	statesScroll->SetExplicitMinSize(BSize(B_SIZE_UNSET, px(90)));
 	fGoBack = new BButton("go back", B_TRANSLATE("Go back…"),
 		new BMessage(kMsgUpdateGoBack));
@@ -327,6 +355,8 @@ SoftwareUpdateView::SoftwareUpdateView(SettingsContext* context)
 	pages->SetLayout(fPages);
 	fPages->AddView(available);
 	fPages->AddView(installed);
+	fRepositories = new RepositoriesTab(context, this);
+	fPages->AddView(fRepositories);
 	fPages->SetVisibleItem((int32)0);
 
 	BLayoutBuilder::Group<>(this, B_VERTICAL, px(12))
@@ -346,6 +376,8 @@ SoftwareUpdateView::SoftwareUpdateView(SettingsContext* context)
 SoftwareUpdateView::~SoftwareUpdateView()
 {
 	_StopPolling();
+	if (fOwner != NULL && *fOwner == this)
+		*fOwner = NULL;
 }
 
 
@@ -430,7 +462,39 @@ SoftwareUpdateView::MessageReceived(BMessage* message)
 
 		case kMsgUpdateTab:
 			fPages->SetVisibleItem(fTabs->Value());
+			if (Window() != NULL)
+				Window()->PostMessage(kMsgAdminLockedParts);
 			break;
+
+		case kMsgRepositoriesChannelChanged:
+			_Poke(false);
+			break;
+
+		case kMsgPageArguments:
+		{
+			// "--tab available|installed|repositories" from a program;
+			// "--search <text>" from Settings' search, which opens the
+			// Repositories tab when the text is one of its words.
+			BStringList arguments;
+			message->FindStrings("args", &arguments);
+			for (int32 i = 0; i + 1 < arguments.CountStrings(); i++) {
+				const BString& name = arguments.StringAt(i);
+				const BString& value = arguments.StringAt(i + 1);
+				if (name == "--tab") {
+					if (value == "available")
+						_SelectTab(kTabAvailable);
+					else if (value == "installed")
+						_SelectTab(kTabInstalled);
+					else if (value == "repositories")
+						_SelectTab(kTabRepositories);
+				} else if (name == "--search"
+					&& RepositoriesTab::MatchesSearch(value.String(),
+						fPageWords.String())) {
+					_SelectTab(kTabRepositories);
+				}
+			}
+			break;
+		}
 
 		case kMsgUpdateCheckNow:
 			_Report(r5_update_check_now());
@@ -487,6 +551,14 @@ SoftwareUpdateView::MessageReceived(BMessage* message)
 			BView::MessageReceived(message);
 			break;
 	}
+}
+
+
+void
+SoftwareUpdateView::_SelectTab(int32 tab)
+{
+	fTabs->SetValue(tab);
+	fPages->SetVisibleItem(tab);
 }
 
 
@@ -564,9 +636,9 @@ SoftwareUpdateView::_ShowStatus(const BMessage& update)
 	fChannel->SetText(channel.String());
 	if (testKnown) {
 		fTestChannel->SetValue(testOn ? B_CONTROL_ON : B_CONTROL_OFF);
-		if (fTestChannel->IsHidden())
+		if (fTestChannel->IsHidden(fTestChannel))
 			fTestChannel->Show();
-	} else if (!fTestChannel->IsHidden())
+	} else if (!fTestChannel->IsHidden(fTestChannel))
 		fTestChannel->Hide();
 
 	// Last check.
@@ -604,6 +676,7 @@ SoftwareUpdateView::_ShowStatus(const BMessage& update)
 		summary = state_text(state);
 	fSummary->SetText(summary.String());
 
+	fRepositories->SetChannelStatus(fHaveStatus ? &fStatus : NULL);
 	_UpdateControls();
 }
 
@@ -658,12 +731,12 @@ SoftwareUpdateView::_UpdateControls()
 		|| strcmp(state, R5_UPDATE_STATE_INSTALLING) == 0
 		|| strcmp(state, R5_UPDATE_STATE_RESTARTING) == 0;
 
-	fCheckNow->SetEnabled(admin && channelOn && !busy);
+	r5_admin_enable_locked(fCheckNow, channelOn && !busy, admin);
 	// The test channel installs at once; elsewhere the build waits for
 	// this button (docs/design/INSTALL-UPDATE.md).
-	fInstall->SetEnabled(admin && !test
-		&& strcmp(state, R5_UPDATE_STATE_READY) == 0);
-	fTestChannel->SetEnabled(admin && !busy);
+	r5_admin_enable_locked(fInstall, !test
+		&& strcmp(state, R5_UPDATE_STATE_READY) == 0, admin);
+	r5_admin_enable_locked(fTestChannel, !busy, admin);
 
 	BString when;
 	BString selected = _SelectedState(&when);
@@ -676,7 +749,10 @@ SoftwareUpdateView::_UpdateControls()
 		label.SetToFormat(B_TRANSLATE("Go back to before %s…"), when.String());
 		fGoBack->SetLabel(label.String());
 	}
-	fGoBack->SetEnabled(admin && !selected.IsEmpty() && !runsNow && !busy);
+	r5_admin_enable_locked(fGoBack, !selected.IsEmpty() && !runsNow && !busy,
+		admin);
+
+	fRepositories->UpdateControls();
 
 	// One red note: what an action answered, else why the last check failed.
 	BString problem = fActionError;
@@ -685,11 +761,11 @@ SoftwareUpdateView::_UpdateControls()
 		problem = fStatus.GetString("error", "");
 	}
 	if (problem.IsEmpty()) {
-		if (!fNote->IsHidden())
+		if (!fNote->IsHidden(fNote))
 			fNote->Hide();
 	} else {
 		fNote->SetText(problem.String());
-		if (fNote->IsHidden())
+		if (fNote->IsHidden(fNote))
 			fNote->Show();
 	}
 }
@@ -698,31 +774,100 @@ SoftwareUpdateView::_UpdateControls()
 //	#pragma mark - the module
 
 
-class SoftwareUpdateModule : public SettingsModule {
+class SoftwareUpdateModule : public SettingsModule,
+	public SettingsRemadePage {
 public:
+								SoftwareUpdateModule()
+									:
+									fView(NULL)
+								{
+									// The page's own words. Search finds
+									// the Repositories tab by the rest
+									// (RepositoriesTab::MatchesSearch()).
+									fPageWords = B_TRANSLATE_COMMENT(
+										"update updates software install "
+										"restart build channel test version "
+										"go back earlier state",
+										"Search words, separated by spaces. "
+										"Keep the English words and add words "
+										"in your language.");
+									fKeywords = fPageWords;
+									fKeywords << " " << B_TRANSLATE_COMMENT(
+										"repositories repository package "
+										"sources software sources pkgman",
+										"Search words of the Repositories tab, "
+										"separated by spaces. Keep the English "
+										"words and add words in your "
+										"language.");
+								}
+
 	virtual	const char*			Identifier() const { return "softwareupdate"; }
 	virtual	const char*			Name() const
 		{ return B_TRANSLATE("Software update"); }
 	virtual	const char*			Category() const { return "about"; }
 	virtual	const char*			Description() const
-		{ return B_TRANSLATE("Install new builds of R5 or go back"); }
+		{ return B_TRANSLATE("Updates, earlier versions and repositories"); }
 	virtual	const char*			Keywords() const
-		{ return B_TRANSLATE_COMMENT(
-			"update updates software install restart build channel test "
-			"version go back earlier state",
-			"Search words, separated by spaces. Keep the English words and add "
-			"words in your language."); }
+		{ return fKeywords.String(); }
 	virtual	bool				RequiresAdmin() const { return true; }
-	virtual	bool				CanSave() const { return false; }
+	// Every change is written at once; Revert and Defaults are the
+	// Repositories tab's (#5702).
+	virtual	bool				CanSave() const { return true; }
 
 	virtual	BView*				CreateView(SettingsContext* context, BRect)
 	{
-		return new SoftwareUpdateView(context);
+		BString words(Name());
+		words << " " << fPageWords;
+		fView = new SoftwareUpdateView(context, &fView, words.String());
+		return fView;
 	}
 
 	virtual	status_t			LoadSettings(SettingsContext*) { return B_OK; }
 	virtual	status_t			SaveSettings(SettingsContext*) { return B_OK; }
-	virtual	status_t			RevertSettings(SettingsContext*) { return B_OK; }
+	virtual	status_t			RevertSettings(SettingsContext*)
+	{
+		if (fView == NULL)
+			return B_OK;
+		return fView->Repositories()->Revert();
+	}
+	virtual	bool				IsModified() const
+	{
+		return fView != NULL && fView->Repositories()->IsModified();
+	}
+	virtual	bool				CanApplyDefaults() const
+	{
+		return fView != NULL && fView->Repositories()->CanApplyDefaults();
+	}
+	virtual	status_t			ApplyDefaults(SettingsContext*)
+	{
+		if (fView == NULL)
+			return B_OK;
+		return fView->Repositories()->ApplyDefaults();
+	}
+	virtual	bool				CanRemakePage(BView* page) const
+	{
+		(void)page;
+		return fView == NULL || !fView->Repositories()->IsBusy();
+	}
+	virtual	void				SavePageState(BView* page,
+									BMessage* state) const
+	{
+		(void)page;
+		if (fView != NULL)
+			fView->Repositories()->SaveOpened(state);
+	}
+	virtual	void				RestorePageState(BView* page,
+									const BMessage& state)
+	{
+		(void)page;
+		if (fView != NULL)
+			fView->Repositories()->RestoreOpened(state);
+	}
+
+private:
+			SoftwareUpdateView*	fView;
+			BString				fPageWords;
+			BString				fKeywords;
 };
 
 

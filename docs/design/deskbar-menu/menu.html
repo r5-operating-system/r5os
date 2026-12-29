@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors -->
+<!-- SPDX-License-Identifier: MIT -->
+<html><head><meta charset="utf-8"><title>Deskbar menu mockup</title><style>
+body{margin:0;padding:28px;background:#5b7fa6;font:12pt/1.2 'Noto Sans','Segoe UI',sans-serif;color:#1d1d1f}
+h1{color:#fff;font-size:15pt;margin:0 0 4px}
+p.sub{color:#e6eef7;margin:0 0 22px;font-size:10pt}
+.boards{display:flex;flex-wrap:wrap;gap:34px;align-items:flex-start}
+.board{display:flex;flex-direction:column;gap:8px}
+.cap{color:#fff;font-size:10pt;font-weight:600}
+.wrap{display:flex;gap:6px;align-items:flex-start}
+.menu{width:360px;background:#f2f2f2;border:1px solid #8a8a8a;box-shadow:0 6px 18px rgba(0,0,0,.28);padding:5px}
+.modern .menu{border-radius:18px}
+.search{display:flex;align-items:center;gap:8px;height:36px;margin:6px 6px 10px;padding:0 10px;background:#fff;border:1px solid #b9b9b9}
+.modern .search{border-radius:7px}
+.search.on{border-color:#0084ff;box-shadow:0 0 0 1px #0084ff}
+.search svg{flex:none}
+.search span{color:#8a8a8a;font-size:11.5pt}
+.search b{font-weight:400;color:#1d1d1f}
+.pins{display:grid;grid-template-columns:repeat(6,1fr);gap:2px;margin:0 4px 6px}
+.pin{height:52px;display:flex;align-items:center;justify-content:center}
+.pin:hover,.pin.hov{background:rgba(0,0,0,.07)}
+.modern .pin.hov{border-radius:6px}
+.ic{width:36px;height:36px;border-radius:8px;position:relative}
+.ic.s{width:24px;height:24px;border-radius:5px;flex:none}
+.head{font-size:10.5pt;color:#6e6e6e;padding:8px 12px 4px}
+.row{height:34px;display:flex;align-items:center;gap:10px;padding:0 10px 0 12px;font-size:12.5pt}
+.row.sel{background:#0084ff;color:#fff}
+.modern .row.sel{border-radius:6px}
+.row .hint{margin-left:auto;color:#8a8a8a;font-size:11pt}
+.row.sel .hint{color:#dbeaff}
+.allapps{display:flex;align-items:center;justify-content:center;gap:10px;height:42px;margin:8px 4px 4px;padding:0 12px;background:#0084ff;color:#fff;font-size:13pt;position:relative}
+.modern .allapps{border-radius:7px}
+.allapps b{font-weight:600}
+.chev2{position:absolute;right:14px;font-size:16pt;font-weight:600}
+.sep{height:1px;background:#c8c8c8;margin:4px 8px}
+.chev{margin-left:auto;color:#6e6e6e}
+.bottom{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:4px;padding:6px 4px 2px;}
+.acct{display:flex;align-items:center;gap:8px;padding:3px 3px;flex:0 0 100%;box-sizing:border-box}
+.grow{flex:1}
+.acct.hov{background:rgba(0,0,0,.07)}
+.modern .acct.hov{border-radius:6px}
+.av{width:34px;height:34px;border-radius:50%;background:#7aa7d9;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:600}
+.btn{width:40px;height:40px;display:flex;align-items:center;justify-content:center}
+.btn.hov{background:rgba(0,0,0,.07)}
+.modern .btn.hov{border-radius:6px}
+.sub2{width:180px;background:#f2f2f2;border:1px solid #8a8a8a;box-shadow:0 6px 18px rgba(0,0,0,.28);padding:5px;align-self:flex-end}
+.modern .sub2{border-radius:10px}
+.bar{width:58px;background:#e8e8e8;border:1px solid #8a8a8a;display:flex;flex-direction:column;align-items:center;padding:6px 0}
+.modern .bar{border-radius:12px}
+.peb{width:42px;height:42px;display:flex;align-items:center;justify-content:center;background:rgba(30,45,70,.12);box-shadow:inset 0 2px 4px rgba(0,20,60,.28)}
+.modern .peb{border-radius:12px}
+.back{display:flex;align-items:center;gap:6px;padding:0 12px;height:34px;color:#0060c0}
+.letter{font-size:10.5pt;font-weight:600;color:#6e6e6e;padding:8px 12px 3px}
+.notes{color:#fff;font-size:10pt;margin-top:22px;max-width:1150px;line-height:1.5}
+.notes li{margin-bottom:3px}
+.acc4{display:flex;align-items:center;gap:12px;margin:10px 6px 4px;padding:10px 8px;background:#e6e6e6}
+.modern .acc4{border-radius:7px}
+.av4{width:52px;height:52px;border-radius:50%;background:#7aa7d9;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:17pt;flex:none}
+.mid4{flex:1;min-width:0}.nm4{font-weight:600;font-size:12.5pt;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0}
+.ic4{display:flex;gap:8px;margin-top:1px;margin-left:-2.5px}
+.ic4 svg *{stroke:#8e8e8e}.b4{height:22px;display:flex;align-items:center}
+.pw4{width:44px;height:44px;display:flex;align-items:center;justify-content:center;flex:none}
+</style></head><body>
+<h1>Deskbar menu: proposal</h1>
+<p class="sub">Theme R5 (square), boards A to C; board D is R5 Modern (the menu rounded 18 like Deskbar; fields, buttons and the account card 7, rows 6). Icons are placeholders: the real menu uses the apps' own Haiku icons. Opens beside the wave pebble, as today.</p>
+
+<div class="boards">
+
+<!-- A: opened -->
+<div class="board"><div class="cap">A. Opened</div><div class="wrap">
+<div class="menu">
+  <div class="search"><svg width="14" height="14" viewBox="0 0 14 14"><circle cx="6" cy="6" r="4.5" fill="none" stroke="#6e6e6e" stroke-width="1.6"/><path d="M9.4 9.4L13 13" stroke="#6e6e6e" stroke-width="1.6"/></svg><span>Search apps and settings</span></div>
+  <div class="pins">
+    <div class="pin"><div class="ic" style="background:#4a6fa5"></div></div>
+    <div class="pin"><div class="ic" style="background:#f2c200"></div></div>
+    <div class="pin hov"><div class="ic" style="background:#2f8be0"></div></div>
+    <div class="pin"><div class="ic" style="background:#3a3a3a"></div></div>
+    <div class="pin"><div class="ic" style="background:#d9534f"></div></div>
+    <div class="pin"><div class="ic" style="background:#5aa469"></div></div>
+  </div>
+  <div class="head">Recent</div>
+  <div class="row"><div class="ic s" style="background:#e7e3d4"></div>Shopping list</div>
+  <div class="row sel"><div class="ic s" style="background:#5aa469"></div>Letter to the council.wtn</div>
+  <div class="row"><div class="ic s" style="background:#d9534f"></div>MediaPlayer</div>
+  <div class="row"><div class="ic s" style="background:#9b7bd1"></div>Holiday photos.jpg</div>
+  <div class="row"><div class="ic s" style="background:#3a3a3a"></div>Terminal</div>
+  <div class="allapps"><svg width="16" height="16" viewBox="0 0 16 16"><rect x="1" y="1" width="5" height="5" fill="#fff"/><rect x="1" y="9" width="5" height="5" fill="#fff"/><rect x="9" y="1" width="5" height="5" fill="#fff"/><rect x="9" y="9" width="5" height="5" fill="#fff"/></svg><b>All apps</b><span class="chev2">›</span></div>
+  <div class="acc4"><div class="av4">M</div><div class="mid4"><div class="nm4">Marieke van den Heuvel-Lindqvist</div><div class="ic4"><div class="b4"><svg width="18" height="18" viewBox="0 0 18 18"><rect x="3.5" y="8" width="11" height="8" stroke="#3a3a3a" stroke-width="1.6" fill="none"/><path d="M6 8V5.5a3 3 0 0 1 6 0V8" stroke="#3a3a3a" stroke-width="1.6" fill="none"/></svg></div><div class="b4"><svg width="18" height="18" viewBox="0 0 18 18"><circle cx="6.5" cy="6" r="2.6" stroke="#3a3a3a" stroke-width="1.6" fill="none"/><path d="M1.8 15c.6-3 2.4-4.5 4.7-4.5S10.6 12 11.2 15" stroke="#3a3a3a" stroke-width="1.6" fill="none"/><path d="M12 4.5h4.5M14.5 2.5l2 2-2 2M16.5 10H12M14 8l-2 2 2 2" stroke="#3a3a3a" stroke-width="1.6" fill="none"/></svg></div><div class="b4"><svg width="18" height="18" viewBox="0 0 18 18"><path d="M10 3H4v12h6" stroke="#3a3a3a" stroke-width="1.6" fill="none"/><path d="M8 9h8M13.5 6.5L16 9l-2.5 2.5" stroke="#3a3a3a" stroke-width="1.6" fill="none"/></svg></div></div></div><div class="pw4"><svg width="24" height="24" viewBox="0 0 18 18"><path d="M5.2 4.6a6 6 0 1 0 7.6 0" fill="none" stroke="#3a3a3a" stroke-width="1.7"/><path d="M9 1.8v6.4" stroke="#3a3a3a" stroke-width="1.7"/></svg></div></div>
+</div>
+<div class="bar"><div class="peb" style="font-size:9pt;color:#555">pebble</div></div>
+</div></div>
+
+<!-- B: searching -->
+<div class="board"><div class="cap">B. Typing "dis"</div>
+<div class="menu">
+  <div class="search on"><svg width="14" height="14" viewBox="0 0 14 14"><circle cx="6" cy="6" r="4.5" fill="none" stroke="#6e6e6e" stroke-width="1.6"/><path d="M9.4 9.4L13 13" stroke="#6e6e6e" stroke-width="1.6"/></svg><b>dis</b></div>
+  <div class="head">Apps</div>
+  <div class="row sel"><div class="ic s" style="background:#7a8c99"></div>DiskUsage<span class="hint">Enter</span></div>
+  <div class="row"><div class="ic s" style="background:#7a8c99"></div>DiskProbe</div>
+  <div class="row"><div class="ic s" style="background:#7a8c99"></div>DriveSetup</div>
+  <div class="head">Settings</div>
+  <div class="row"><div class="ic s" style="background:#4a6fa5"></div>Display</div>
+</div></div>
+
+<!-- C: all apps -->
+<div class="board"><div class="cap">C. All apps</div>
+<div class="menu">
+  <div class="back">‹ Back</div>
+  <div class="sep"></div>
+  <div class="letter">A</div>
+  <div class="row"><div class="ic s" style="background:#2f8be0"></div>Aomi</div>
+  <div class="row"><div class="ic s" style="background:#888"></div>ActivityMonitor</div>
+  <div class="letter">C</div>
+  <div class="row"><div class="ic s" style="background:#888"></div>CharacterMap</div>
+  <div class="row"><div class="ic s" style="background:#888"></div>Cortex</div>
+  <div class="letter">D</div>
+  <div class="row sel"><div class="ic s" style="background:#888"></div>DiskProbe</div>
+  <div class="row"><div class="ic s" style="background:#888"></div>Doubles</div>
+  <div class="row"><div class="ic s" style="background:#888"></div>DriveSetup</div>
+  <div class="letter">G</div>
+  <div class="row"><div class="ic s" style="background:#888"></div>GLTeapot</div>
+  <div class="row" style="color:#8a8a8a">…</div>
+</div></div>
+
+<!-- D: R5 Modern, account open -->
+<div class="board modern"><div class="cap">D. R5 Modern</div><div class="wrap">
+<div class="menu">
+  <div class="search"><svg width="14" height="14" viewBox="0 0 14 14"><circle cx="6" cy="6" r="4.5" fill="none" stroke="#6e6e6e" stroke-width="1.6"/><path d="M9.4 9.4L13 13" stroke="#6e6e6e" stroke-width="1.6"/></svg><span>Search apps and settings</span></div>
+  <div class="pins">
+    <div class="pin"><div class="ic" style="background:#4a6fa5"></div></div>
+    <div class="pin"><div class="ic" style="background:#f2c200"></div></div>
+    <div class="pin"><div class="ic" style="background:#2f8be0"></div></div>
+    <div class="pin"><div class="ic" style="background:#3a3a3a"></div></div>
+    <div class="pin"><div class="ic" style="background:#d9534f"></div></div>
+    <div class="pin"><div class="ic" style="background:#5aa469"></div></div>
+  </div>
+  <div class="head">Recent</div>
+  <div class="row"><div class="ic s" style="background:#e7e3d4"></div>Shopping list</div>
+  <div class="row"><div class="ic s" style="background:#5aa469"></div>Letter to the council.wtn</div>
+  <div class="row"><div class="ic s" style="background:#d9534f"></div>MediaPlayer</div>
+  <div class="row"><div class="ic s" style="background:#9b7bd1"></div>Holiday photos.jpg</div>
+  <div class="row"><div class="ic s" style="background:#3a3a3a"></div>Terminal</div>
+  <div class="allapps"><svg width="16" height="16" viewBox="0 0 16 16"><rect x="1" y="1" width="5" height="5" fill="#fff"/><rect x="1" y="9" width="5" height="5" fill="#fff"/><rect x="9" y="1" width="5" height="5" fill="#fff"/><rect x="9" y="9" width="5" height="5" fill="#fff"/></svg><b>All apps</b><span class="chev2">›</span></div>
+  <div class="acc4"><div class="av4">M</div><div class="mid4"><div class="nm4">Marieke van den Heuvel-Lindqvist</div><div class="ic4"><div class="b4"><svg width="18" height="18" viewBox="0 0 18 18"><rect x="3.5" y="8" width="11" height="8" stroke="#3a3a3a" stroke-width="1.6" fill="none"/><path d="M6 8V5.5a3 3 0 0 1 6 0V8" stroke="#3a3a3a" stroke-width="1.6" fill="none"/></svg></div><div class="b4"><svg width="18" height="18" viewBox="0 0 18 18"><circle cx="6.5" cy="6" r="2.6" stroke="#3a3a3a" stroke-width="1.6" fill="none"/><path d="M1.8 15c.6-3 2.4-4.5 4.7-4.5S10.6 12 11.2 15" stroke="#3a3a3a" stroke-width="1.6" fill="none"/><path d="M12 4.5h4.5M14.5 2.5l2 2-2 2M16.5 10H12M14 8l-2 2 2 2" stroke="#3a3a3a" stroke-width="1.6" fill="none"/></svg></div><div class="b4"><svg width="18" height="18" viewBox="0 0 18 18"><path d="M10 3H4v12h6" stroke="#3a3a3a" stroke-width="1.6" fill="none"/><path d="M8 9h8M13.5 6.5L16 9l-2.5 2.5" stroke="#3a3a3a" stroke-width="1.6" fill="none"/></svg></div></div></div><div class="pw4"><svg width="24" height="24" viewBox="0 0 18 18"><path d="M5.2 4.6a6 6 0 1 0 7.6 0" fill="none" stroke="#3a3a3a" stroke-width="1.7"/><path d="M9 1.8v6.4" stroke="#3a3a3a" stroke-width="1.7"/></svg></div></div>
+</div>
+</div></div>
+
+</div>
+
+<ul class="notes">
+<li>Pinned (6): Settings, Tracker (Home), Aomi, Doubles, MediaPlayer, Writan (a game in the default set, owner 18 Dec 2026; Terminal is found by search) by default; right-click an app (here, in All apps or in search) to pin or unpin.</li>
+<li>Recent: the last documents and apps together, newest first, at most 5. It follows the check boxes that Desktop and Deskbar already has (Recent documents, Recent applications, their counts): with both off the Recent part is gone from the menu. Recent folders is for Classic only. A new button "Clear recent items" on that page clears the registrar's lists (BRoster::Private ClearRecentDocuments, ClearRecentFolders, ClearRecentApps).</li>
+<li>Search finds apps (and demos) and Settings pages; Enter opens the first result.</li>
+<li>All apps: Applications, Demos and Games in one A–Z list, without folders; the Deskbar folders stay on disk because packages put their links there. Desktop applets join the list only when "Show desktop applets in All apps" is on (Desktop and Deskbar, off by default); otherwise search finds them. Preferences are found through search (Settings); Desktop applets and Preferences are not in it.</li>
+<li>Bottom, on a gray card: the account picture; beside it the name (cut with … and a tooltip when long) and under the name Lock screen, Switch user… and Log out as icons with a tooltip (a guest gets Log out Guest and delete files… instead); power opens Shut down and Restart.</li>
+<li>Gone from the menu: About R5, Find…, Mount, Show desktop, Show replicants handle, Deskbar preferences…, the three Recent submenus.</li>
+<li>Placement: beside the Deskbar with a small gap, top edges level, never over it (owner, 18 Dec 2026).</li>
+<li>Sizes follow the Deskbar's Tracker row at font 12: text 12, list icons 20; rows 30 high (Tracker row 38, R5 menus 26); All apps 34; width 300. Real-size pictures on R5 screenshots: deskbar-menu-on-desktop*.html, deskbar-menu-home-dark.html, deskbar-menu-allapps-*.html.</li>
+<li>Glass: frosted when the Deskbar's glass is on (R5Deskbar::Glass()), solid without the GPU compositor. Dark mode uses the dark Deskbar glass colour (0x16 0x1a 0x22).</li>
+<li>All apps (proposal): the search field and the account card stay; only the middle becomes the A–Z list with "‹ Back".</li>
+<li>Classic (Haiku) keeps Haiku's menu as it is.</li>
+</ul>
+</body></html>

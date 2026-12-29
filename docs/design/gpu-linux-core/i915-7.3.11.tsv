@@ -1,0 +1,736 @@
+# Written by scripts/linux-core.py list. Take: the file is used as it is.
+# Replace: not free, so R5's layer answers for it.
+# use	part	lines	licence	file
+take	core	163	MIT	drivers/gpu/drm/i915/gem/i915_gem_busy.c
+take	core	137	MIT	drivers/gpu/drm/i915/gem/i915_gem_clflush.c
+take	core	2728	MIT	drivers/gpu/drm/i915/gem/i915_gem_context.c
+take	core	497	MIT	drivers/gpu/drm/i915/gem/i915_gem_create.c
+take	core	347	MIT	drivers/gpu/drm/i915/gem/i915_gem_dmabuf.c
+take	core	770	MIT	drivers/gpu/drm/i915/gem/i915_gem_domain.c
+take	core	3646	MIT	drivers/gpu/drm/i915/gem/i915_gem_execbuffer.c
+take	core	198	MIT	drivers/gpu/drm/i915/gem/i915_gem_internal.c
+take	core	119	MIT	drivers/gpu/drm/i915/gem/i915_gem_lmem.c
+take	core	1156	MIT	drivers/gpu/drm/i915/gem/i915_gem_mman.c
+take	core	977	MIT	drivers/gpu/drm/i915/gem/i915_gem_object.c
+take	core	677	MIT	drivers/gpu/drm/i915/gem/i915_gem_pages.c
+take	core	147	MIT	drivers/gpu/drm/i915/gem/i915_gem_panic.c
+take	core	266	MIT	drivers/gpu/drm/i915/gem/i915_gem_phys.c
+take	core	265	MIT	drivers/gpu/drm/i915/gem/i915_gem_pm.c
+take	core	208	MIT	drivers/gpu/drm/i915/gem/i915_gem_region.c
+take	core	721	MIT	drivers/gpu/drm/i915/gem/i915_gem_shmem.c
+take	core	597	MIT	drivers/gpu/drm/i915/gem/i915_gem_shrinker.c
+take	core	1104	MIT	drivers/gpu/drm/i915/gem/i915_gem_stolen.c
+take	core	101	MIT	drivers/gpu/drm/i915/gem/i915_gem_throttle.c
+take	core	472	MIT	drivers/gpu/drm/i915/gem/i915_gem_tiling.c
+take	core	1386	MIT	drivers/gpu/drm/i915/gem/i915_gem_ttm.c
+take	core	757	MIT	drivers/gpu/drm/i915/gem/i915_gem_ttm_move.c
+take	core	233	MIT	drivers/gpu/drm/i915/gem/i915_gem_ttm_pm.c
+take	core	556	MIT	drivers/gpu/drm/i915/gem/i915_gem_userptr.c
+take	core	296	MIT	drivers/gpu/drm/i915/gem/i915_gem_wait.c
+take	core	314	MIT	drivers/gpu/drm/i915/gt/gen2_engine_cs.c
+take	core	456	MIT	drivers/gpu/drm/i915/gt/gen6_engine_cs.c
+take	core	469	MIT	drivers/gpu/drm/i915/gt/gen6_ppgtt.c
+take	core	297	MIT	drivers/gpu/drm/i915/gt/gen6_renderstate.c
+take	core	454	MIT	drivers/gpu/drm/i915/gt/gen7_renderclear.c
+take	core	261	MIT	drivers/gpu/drm/i915/gt/gen7_renderstate.c
+take	core	855	MIT	drivers/gpu/drm/i915/gt/gen8_engine_cs.c
+take	core	1085	MIT	drivers/gpu/drm/i915/gt/gen8_ppgtt.c
+take	core	965	MIT	drivers/gpu/drm/i915/gt/gen8_renderstate.c
+take	core	981	MIT	drivers/gpu/drm/i915/gt/gen9_renderstate.c
+take	core	526	MIT	drivers/gpu/drm/i915/gt/intel_breadcrumbs.c
+take	core	650	MIT	drivers/gpu/drm/i915/gt/intel_context.c
+take	core	97	MIT	drivers/gpu/drm/i915/gt/intel_context_sseu.c
+take	core	2562	MIT	drivers/gpu/drm/i915/gt/intel_engine_cs.c
+take	core	429	MIT	drivers/gpu/drm/i915/gt/intel_engine_heartbeat.c
+take	core	328	MIT	drivers/gpu/drm/i915/gt/intel_engine_pm.c
+take	core	328	MIT	drivers/gpu/drm/i915/gt/intel_engine_user.c
+take	core	4177	MIT	drivers/gpu/drm/i915/gt/intel_execlists_submission.c
+take	core	1682	MIT	drivers/gpu/drm/i915/gt/intel_ggtt.c
+take	core	930	MIT	drivers/gpu/drm/i915/gt/intel_ggtt_fencing.c
+take	core	321	MIT	drivers/gpu/drm/i915/gt/intel_gsc.c
+take	core	1066	MIT	drivers/gpu/drm/i915/gt/intel_gt.c
+take	core	249	MIT	drivers/gpu/drm/i915/gt/intel_gt_buffer_pool.c
+take	core	39	MIT	drivers/gpu/drm/i915/gt/intel_gt_ccs_mode.c
+take	core	237	MIT	drivers/gpu/drm/i915/gt/intel_gt_clock_utils.c
+take	core	122	MIT	drivers/gpu/drm/i915/gt/intel_gt_debugfs.c
+take	core	36	MIT	drivers/gpu/drm/i915/gt/intel_gt_engines_debugfs.c
+take	core	558	MIT	drivers/gpu/drm/i915/gt/intel_gt_irq.c
+take	core	870	MIT	drivers/gpu/drm/i915/gt/intel_gt_mcr.c
+take	core	434	MIT	drivers/gpu/drm/i915/gt/intel_gt_pm.c
+take	core	602	MIT	drivers/gpu/drm/i915/gt/intel_gt_pm_debugfs.c
+take	core	109	MIT	drivers/gpu/drm/i915/gt/intel_gt_pm_irq.c
+take	core	268	MIT	drivers/gpu/drm/i915/gt/intel_gt_requests.c
+take	core	116	MIT	drivers/gpu/drm/i915/gt/intel_gt_sysfs.c
+take	core	932	MIT	drivers/gpu/drm/i915/gt/intel_gt_sysfs_pm.c
+take	core	737	MIT	drivers/gpu/drm/i915/gt/intel_gtt.c
+take	core	164	MIT	drivers/gpu/drm/i915/gt/intel_llc.c
+take	core	1975	MIT	drivers/gpu/drm/i915/gt/intel_lrc.c
+take	core	1164	MIT	drivers/gpu/drm/i915/gt/intel_migrate.c
+take	core	689	MIT	drivers/gpu/drm/i915/gt/intel_mocs.c
+take	core	323	MIT	drivers/gpu/drm/i915/gt/intel_ppgtt.c
+take	core	872	MIT	drivers/gpu/drm/i915/gt/intel_rc6.c
+take	core	276	MIT	drivers/gpu/drm/i915/gt/intel_region_lmem.c
+take	core	254	MIT	drivers/gpu/drm/i915/gt/intel_renderstate.c
+take	core	1734	MIT	drivers/gpu/drm/i915/gt/intel_reset.c
+take	core	313	MIT	drivers/gpu/drm/i915/gt/intel_ring.c
+take	core	1459	MIT	drivers/gpu/drm/i915/gt/intel_ring_submission.c
+take	core	2956	MIT	drivers/gpu/drm/i915/gt/intel_rps.c
+take	core	48	MIT	drivers/gpu/drm/i915/gt/intel_sa_media.c
+take	core	893	MIT	drivers/gpu/drm/i915/gt/intel_sseu.c
+take	core	301	MIT	drivers/gpu/drm/i915/gt/intel_sseu_debugfs.c
+take	core	494	MIT	drivers/gpu/drm/i915/gt/intel_timeline.c
+take	core	173	MIT	drivers/gpu/drm/i915/gt/intel_tlb.c
+take	core	321	MIT	drivers/gpu/drm/i915/gt/intel_wopcm.c
+take	core	3131	MIT	drivers/gpu/drm/i915/gt/intel_workarounds.c
+take	core	174	MIT	drivers/gpu/drm/i915/gt/shmem_utils.c
+take	core	538	MIT	drivers/gpu/drm/i915/gt/sysfs_engines.c
+take	core	524	MIT	drivers/gpu/drm/i915/gt/uc/intel_gsc_fw.c
+take	core	429	MIT	drivers/gpu/drm/i915/gt/uc/intel_gsc_proxy.c
+take	core	358	MIT	drivers/gpu/drm/i915/gt/uc/intel_gsc_uc.c
+take	core	39	MIT	drivers/gpu/drm/i915/gt/uc/intel_gsc_uc_debugfs.c
+take	core	231	MIT	drivers/gpu/drm/i915/gt/uc/intel_gsc_uc_heci_cmd_submit.c
+take	core	978	MIT	drivers/gpu/drm/i915/gt/uc/intel_guc.c
+take	core	1065	MIT	drivers/gpu/drm/i915/gt/uc/intel_guc_ads.c
+take	core	1654	MIT	drivers/gpu/drm/i915/gt/uc/intel_guc_capture.c
+take	core	1399	MIT	drivers/gpu/drm/i915/gt/uc/intel_guc_ct.c
+take	core	149	MIT	drivers/gpu/drm/i915/gt/uc/intel_guc_debugfs.c
+take	core	335	MIT	drivers/gpu/drm/i915/gt/uc/intel_guc_fw.c
+take	core	167	MIT	drivers/gpu/drm/i915/gt/uc/intel_guc_hwconfig.c
+take	core	937	MIT	drivers/gpu/drm/i915/gt/uc/intel_guc_log.c
+take	core	175	MIT	drivers/gpu/drm/i915/gt/uc/intel_guc_log_debugfs.c
+take	core	81	MIT	drivers/gpu/drm/i915/gt/uc/intel_guc_rc.c
+take	core	906	MIT	drivers/gpu/drm/i915/gt/uc/intel_guc_slpc.c
+take	core	6037	MIT	drivers/gpu/drm/i915/gt/uc/intel_guc_submission.c
+take	core	688	MIT	drivers/gpu/drm/i915/gt/uc/intel_huc.c
+take	core	36	MIT	drivers/gpu/drm/i915/gt/uc/intel_huc_debugfs.c
+take	core	284	MIT	drivers/gpu/drm/i915/gt/uc/intel_huc_fw.c
+take	core	768	MIT	drivers/gpu/drm/i915/gt/uc/intel_uc.c
+take	core	65	MIT	drivers/gpu/drm/i915/gt/uc/intel_uc_debugfs.c
+take	core	1386	MIT	drivers/gpu/drm/i915/gt/uc/intel_uc_fw.c
+take	core	1197	MIT	drivers/gpu/drm/i915/i915_active.c
+take	core	1624	MIT text	drivers/gpu/drm/i915/i915_cmd_parser.c
+take	core	17	MIT	drivers/gpu/drm/i915/i915_config.c
+take	core	237	MIT	drivers/gpu/drm/i915/i915_deps.c
+take	core	1792	MIT text	drivers/gpu/drm/i915/i915_driver.c
+take	core	220	MIT	drivers/gpu/drm/i915/i915_drm_client.c
+take	core	44	MIT	drivers/gpu/drm/i915/i915_edram.c
+take	core	111	MIT	drivers/gpu/drm/i915/i915_freq.c
+take	core	1355	MIT text	drivers/gpu/drm/i915/i915_gem.c
+take	core	545	MIT text	drivers/gpu/drm/i915/i915_gem_evict.c
+take	core	296	MIT	drivers/gpu/drm/i915/i915_gem_gtt.c
+take	core	63	MIT	drivers/gpu/drm/i915/i915_gem_ww.c
+take	core	210	MIT	drivers/gpu/drm/i915/i915_getparam.c
+take	core	141	MIT	drivers/gpu/drm/i915/i915_gmch.c
+take	core	94	MIT	drivers/gpu/drm/i915/i915_ioctl.c
+take	core	1208	MIT text	drivers/gpu/drm/i915/i915_irq.c
+take	core	172	MIT text	drivers/gpu/drm/i915/i915_memcpy.c
+take	core	147	MIT	drivers/gpu/drm/i915/i915_mitigations.c
+take	core	164	MIT text	drivers/gpu/drm/i915/i915_mm.c
+take	core	18	MIT	drivers/gpu/drm/i915/i915_mmio_range.c
+take	core	129	MIT	drivers/gpu/drm/i915/i915_module.c
+take	core	224	MIT text	drivers/gpu/drm/i915/i915_params.c
+take	core	1045	MIT text	drivers/gpu/drm/i915/i915_pci.c
+take	core	5276	MIT text	drivers/gpu/drm/i915/i915_perf.c
+take	core	641	MIT	drivers/gpu/drm/i915/i915_query.c
+take	core	2315	MIT text	drivers/gpu/drm/i915/i915_request.c
+take	core	242	MIT	drivers/gpu/drm/i915/i915_scatterlist.c
+take	core	511	MIT	drivers/gpu/drm/i915/i915_scheduler.c
+take	core	610	MIT	drivers/gpu/drm/i915/i915_sw_fence.c
+take	core	99	MIT	drivers/gpu/drm/i915/i915_sw_fence_work.c
+take	core	408	MIT text	drivers/gpu/drm/i915/i915_syncmap.c
+take	core	36	MIT	drivers/gpu/drm/i915/i915_timer_util.c
+take	core	441	MIT	drivers/gpu/drm/i915/i915_ttm_buddy_manager.c
+take	core	61	MIT	drivers/gpu/drm/i915/i915_user_extensions.c
+take	core	46	MIT	drivers/gpu/drm/i915/i915_utils.c
+take	core	2334	MIT text	drivers/gpu/drm/i915/i915_vma.c
+take	core	425	MIT	drivers/gpu/drm/i915/i915_vma_resource.c
+take	core	543	MIT text	drivers/gpu/drm/i915/intel_clock_gating.c
+take	core	44	MIT	drivers/gpu/drm/i915/intel_cpu_info.c
+take	core	429	MIT text	drivers/gpu/drm/i915/intel_device_info.c
+take	core	430	MIT	drivers/gpu/drm/i915/intel_memory_region.c
+take	core	308	MIT	drivers/gpu/drm/i915/intel_pcode.c
+take	core	266	MIT	drivers/gpu/drm/i915/intel_region_ttm.c
+take	core	548	MIT text	drivers/gpu/drm/i915/intel_runtime_pm.c
+take	core	272	MIT	drivers/gpu/drm/i915/intel_step.c
+take	core	2928	MIT text	drivers/gpu/drm/i915/intel_uncore.c
+take	core	229	MIT	drivers/gpu/drm/i915/intel_wakeref.c
+take	core	544	MIT	drivers/gpu/drm/i915/pxp/intel_pxp.c
+take	core	73	MIT	drivers/gpu/drm/i915/pxp/intel_pxp_huc.c
+take	core	416	MIT	drivers/gpu/drm/i915/pxp/intel_pxp_tee.c
+take	core	239	MIT	drivers/gpu/drm/i915/vlv_iosf_sb.c
+take	core	482	MIT	drivers/gpu/drm/i915/vlv_suspend.c
+take	shared	818	MIT	drivers/dma-buf/dma-resv.c
+take	shared	1633	MIT	drivers/gpu/buddy.c
+take	shared	450	MIT text	drivers/gpu/drm/drm_auth.c
+take	shared	72	MIT	drivers/gpu/drm/drm_buddy.c
+take	shared	353	MIT text	drivers/gpu/drm/drm_cache.c
+take	shared	1303	MIT text	drivers/gpu/drm/drm_drv.c
+take	shared	1081	MIT text	drivers/gpu/drm/drm_file.c
+take	shared	1768	MIT text	drivers/gpu/drm/drm_gem.c
+take	shared	959	MIT text	drivers/gpu/drm/drm_ioctl.c
+take	shared	1007	MIT text	drivers/gpu/drm/drm_mm.c
+take	shared	1118	MIT text	drivers/gpu/drm/drm_prime.c
+take	shared	418	MIT text	drivers/gpu/drm/drm_print.c
+take	shared	1702	MIT text	drivers/gpu/drm/drm_syncobj.c
+take	shared	95	MIT	drivers/gpu/drm/drm_timeout.c
+take	shared	422	GPL-2.0 OR MIT	drivers/gpu/drm/drm_vma_manager.c
+take	shared	226	MIT	drivers/gpu/drm/ttm/ttm_backup.c
+take	shared	1556	GPL-2.0 OR MIT	drivers/gpu/drm/ttm/ttm_bo.c
+take	shared	1194	GPL-2.0 OR MIT	drivers/gpu/drm/ttm/ttm_bo_util.c
+take	shared	514	GPL-2.0 OR MIT	drivers/gpu/drm/ttm/ttm_bo_vm.c
+take	shared	319	GPL-2.0 OR MIT	drivers/gpu/drm/ttm/ttm_device.c
+take	shared	92	GPL-2.0 OR MIT	drivers/gpu/drm/ttm/ttm_module.c
+take	shared	1565	GPL-2.0 OR MIT	drivers/gpu/drm/ttm/ttm_pool.c
+take	shared	1026	MIT text	drivers/gpu/drm/ttm/ttm_resource.c
+take	shared	49	GPL-2.0 OR MIT	drivers/gpu/drm/ttm/ttm_sys_manager.c
+take	shared	565	GPL-2.0 OR MIT	drivers/gpu/drm/ttm/ttm_tt.c
+take	header	334	MIT text	drivers/gpu/drm/drm_crtc_internal.h
+take	header	294	MIT text	drivers/gpu/drm/drm_internal.h
+take	header	14	MIT	drivers/gpu/drm/i915/display/i9xx_display_sr.h
+take	header	81	MIT	drivers/gpu/drm/i915/display/intel_cdclk.h
+take	header	72	MIT	drivers/gpu/drm/i915/display/intel_crtc.h
+take	header	528	MIT text	drivers/gpu/drm/i915/display/intel_display.h
+take	header	27	MIT	drivers/gpu/drm/i915/display/intel_display_clock_gating.h
+take	header	654	MIT	drivers/gpu/drm/i915/display/intel_display_core.h
+take	header	356	MIT	drivers/gpu/drm/i915/display/intel_display_device.h
+take	header	55	MIT	drivers/gpu/drm/i915/display/intel_display_driver.h
+take	header	87	MIT	drivers/gpu/drm/i915/display/intel_display_irq.h
+take	header	178	MIT	drivers/gpu/drm/i915/display/intel_display_limits.h
+take	header	66	MIT	drivers/gpu/drm/i915/display/intel_display_params.h
+take	header	355	MIT	drivers/gpu/drm/i915/display/intel_display_power.h
+take	header	77	MIT	drivers/gpu/drm/i915/display/intel_display_reg_defs.h
+take	header	20	MIT	drivers/gpu/drm/i915/display/intel_display_reset.h
+take	header	25	MIT	drivers/gpu/drm/i915/display/intel_display_rps.h
+take	header	56	MIT	drivers/gpu/drm/i915/display/intel_dmc.h
+take	header	41	MIT	drivers/gpu/drm/i915/display/intel_dmc_wl.h
+take	header	245	MIT	drivers/gpu/drm/i915/display/intel_dp.h
+take	header	195	MIT	drivers/gpu/drm/i915/display/intel_dp_link_caps.h
+take	header	458	MIT text	drivers/gpu/drm/i915/display/intel_dpll_mgr.h
+take	header	16	MIT	drivers/gpu/drm/i915/display/intel_dpt.h
+take	header	126	MIT	drivers/gpu/drm/i915/display/intel_fb.h
+take	header	61	MIT	drivers/gpu/drm/i915/display/intel_fbc.h
+take	header	141	MIT	drivers/gpu/drm/i915/display/intel_fbc_regs.h
+take	header	41	MIT	drivers/gpu/drm/i915/display/intel_fbdev.h
+take	header	136	MIT text	drivers/gpu/drm/i915/display/intel_frontbuffer.h
+take	header	65	MIT	drivers/gpu/drm/i915/display/intel_global_state.h
+take	header	50	MIT	drivers/gpu/drm/i915/display/intel_gmbus.h
+take	header	38	MIT	drivers/gpu/drm/i915/display/intel_hotplug.h
+take	header	145	MIT text	drivers/gpu/drm/i915/display/intel_opregion.h
+take	header	27	MIT	drivers/gpu/drm/i915/display/intel_overlay.h
+take	header	57	MIT	drivers/gpu/drm/i915/display/intel_pch.h
+take	header	45	MIT	drivers/gpu/drm/i915/display/intel_pch_refclk.h
+take	header	67	MIT	drivers/gpu/drm/i915/display/intel_pps.h
+take	header	27	MIT	drivers/gpu/drm/i915/display/intel_sbi.h
+take	header	15	MIT	drivers/gpu/drm/i915/display/intel_sprite_uapi.h
+take	header	76	MIT	drivers/gpu/drm/i915/display/intel_wm_types.h
+take	header	86	MIT	drivers/gpu/drm/i915/display/skl_watermark.h
+take	header	38	MIT	drivers/gpu/drm/i915/display/vlv_clock.h
+take	header	19	MIT	drivers/gpu/drm/i915/gem/i915_gem_clflush.h
+take	header	247	MIT	drivers/gpu/drm/i915/gem/i915_gem_context.h
+take	header	422	MIT	drivers/gpu/drm/i915/gem/i915_gem_context_types.h
+take	header	17	MIT	drivers/gpu/drm/i915/gem/i915_gem_create.h
+take	header	18	MIT	drivers/gpu/drm/i915/gem/i915_gem_dmabuf.h
+take	header	15	MIT	drivers/gpu/drm/i915/gem/i915_gem_domain.h
+take	header	23	MIT	drivers/gpu/drm/i915/gem/i915_gem_internal.h
+take	header	51	MIT	drivers/gpu/drm/i915/gem/i915_gem_ioctls.h
+take	header	36	MIT	drivers/gpu/drm/i915/gem/i915_gem_lmem.h
+take	header	32	MIT	drivers/gpu/drm/i915/gem/i915_gem_mman.h
+take	header	867	MIT	drivers/gpu/drm/i915/gem/i915_gem_object.h
+take	header	96	MIT	drivers/gpu/drm/i915/gem/i915_gem_object_frontbuffer.h
+take	header	748	MIT	drivers/gpu/drm/i915/gem/i915_gem_object_types.h
+take	header	11	MIT	drivers/gpu/drm/i915/gem/i915_gem_panic.h
+take	header	25	MIT	drivers/gpu/drm/i915/gem/i915_gem_pm.h
+take	header	67	MIT	drivers/gpu/drm/i915/gem/i915_gem_region.h
+take	header	33	MIT	drivers/gpu/drm/i915/gem/i915_gem_shrinker.h
+take	header	31	MIT	drivers/gpu/drm/i915/gem/i915_gem_stolen.h
+take	header	20	MIT	drivers/gpu/drm/i915/gem/i915_gem_tiling.h
+take	header	107	MIT	drivers/gpu/drm/i915/gem/i915_gem_ttm.h
+take	header	42	MIT	drivers/gpu/drm/i915/gem/i915_gem_ttm_move.h
+take	header	26	MIT	drivers/gpu/drm/i915/gem/i915_gem_ttm_pm.h
+take	header	36	MIT	drivers/gpu/drm/i915/gt/gen2_engine_cs.h
+take	header	39	MIT	drivers/gpu/drm/i915/gt/gen6_engine_cs.h
+take	header	77	MIT	drivers/gpu/drm/i915/gt/gen6_ppgtt.h
+take	header	15	MIT	drivers/gpu/drm/i915/gt/gen7_renderclear.h
+take	header	142	MIT	drivers/gpu/drm/i915/gt/gen8_engine_cs.h
+take	header	21	MIT	drivers/gpu/drm/i915/gt/gen8_ppgtt.h
+take	header	61	MIT	drivers/gpu/drm/i915/gt/hsw_clear_kernel.c
+take	header	63	MIT	drivers/gpu/drm/i915/gt/intel_breadcrumbs.h
+take	header	56	MIT	drivers/gpu/drm/i915/gt/intel_breadcrumbs_types.h
+take	header	409	MIT	drivers/gpu/drm/i915/gt/intel_context.h
+take	header	19	MIT	drivers/gpu/drm/i915/gt/intel_context_param.h
+take	header	328	MIT	drivers/gpu/drm/i915/gt/intel_context_types.h
+take	header	389	MIT	drivers/gpu/drm/i915/gt/intel_engine.h
+take	header	26	MIT	drivers/gpu/drm/i915/gt/intel_engine_heartbeat.h
+take	header	112	MIT	drivers/gpu/drm/i915/gt/intel_engine_pm.h
+take	header	269	MIT	drivers/gpu/drm/i915/gt/intel_engine_regs.h
+take	header	61	MIT	drivers/gpu/drm/i915/gt/intel_engine_stats.h
+take	header	712	MIT	drivers/gpu/drm/i915/gt/intel_engine_types.h
+take	header	24	MIT	drivers/gpu/drm/i915/gt/intel_engine_user.h
+take	header	42	MIT	drivers/gpu/drm/i915/gt/intel_execlists_submission.h
+take	header	59	MIT	drivers/gpu/drm/i915/gt/intel_ggtt_fencing.h
+take	header	27	MIT	drivers/gpu/drm/i915/gt/intel_ggtt_gmch.h
+take	header	475	MIT	drivers/gpu/drm/i915/gt/intel_gpu_commands.h
+take	header	43	MIT	drivers/gpu/drm/i915/gt/intel_gsc.h
+take	header	216	MIT	drivers/gpu/drm/i915/gt/intel_gt.h
+take	header	43	MIT	drivers/gpu/drm/i915/gt/intel_gt_buffer_pool.h
+take	header	36	MIT	drivers/gpu/drm/i915/gt/intel_gt_buffer_pool_types.h
+take	header	13	MIT	drivers/gpu/drm/i915/gt/intel_gt_ccs_mode.h
+take	header	27	MIT	drivers/gpu/drm/i915/gt/intel_gt_clock_utils.h
+take	header	53	MIT	drivers/gpu/drm/i915/gt/intel_gt_debugfs.h
+take	header	11	MIT	drivers/gpu/drm/i915/gt/intel_gt_defines.h
+take	header	14	MIT	drivers/gpu/drm/i915/gt/intel_gt_engines_debugfs.h
+take	header	65	MIT	drivers/gpu/drm/i915/gt/intel_gt_irq.h
+take	header	71	MIT	drivers/gpu/drm/i915/gt/intel_gt_mcr.h
+take	header	141	MIT	drivers/gpu/drm/i915/gt/intel_gt_pm.h
+take	header	20	MIT	drivers/gpu/drm/i915/gt/intel_gt_pm_debugfs.h
+take	header	21	MIT	drivers/gpu/drm/i915/gt/intel_gt_pm_irq.h
+take	header	54	MIT	drivers/gpu/drm/i915/gt/intel_gt_print.h
+take	header	1642	MIT	drivers/gpu/drm/i915/gt/intel_gt_regs.h
+take	header	32	MIT	drivers/gpu/drm/i915/gt/intel_gt_requests.h
+take	header	31	MIT	drivers/gpu/drm/i915/gt/intel_gt_sysfs.h
+take	header	15	MIT	drivers/gpu/drm/i915/gt/intel_gt_sysfs_pm.h
+take	header	324	MIT	drivers/gpu/drm/i915/gt/intel_gt_types.h
+take	header	707	MIT	drivers/gpu/drm/i915/gt/intel_gtt.h
+take	header	21	MIT	drivers/gpu/drm/i915/gt/intel_hwconfig.h
+take	header	14	MIT	drivers/gpu/drm/i915/gt/intel_llc.h
+take	header	12	MIT	drivers/gpu/drm/i915/gt/intel_llc_types.h
+take	header	145	MIT	drivers/gpu/drm/i915/gt/intel_lrc.h
+take	header	81	MIT	drivers/gpu/drm/i915/gt/intel_lrc_reg.h
+take	header	65	MIT	drivers/gpu/drm/i915/gt/intel_migrate.h
+take	header	15	MIT	drivers/gpu/drm/i915/gt/intel_migrate_types.h
+take	header	41	MIT	drivers/gpu/drm/i915/gt/intel_mocs.h
+take	header	32	MIT	drivers/gpu/drm/i915/gt/intel_rc6.h
+take	header	43	MIT	drivers/gpu/drm/i915/gt/intel_rc6_types.h
+take	header	13	MIT	drivers/gpu/drm/i915/gt/intel_region_lmem.h
+take	header	52	MIT	drivers/gpu/drm/i915/gt/intel_renderstate.h
+take	header	86	MIT	drivers/gpu/drm/i915/gt/intel_reset.h
+take	header	60	MIT	drivers/gpu/drm/i915/gt/intel_reset_types.h
+take	header	141	MIT	drivers/gpu/drm/i915/gt/intel_ring.h
+take	header	51	MIT	drivers/gpu/drm/i915/gt/intel_ring_types.h
+take	header	133	MIT	drivers/gpu/drm/i915/gt/intel_rps.h
+take	header	117	MIT	drivers/gpu/drm/i915/gt/intel_rps_types.h
+take	header	15	MIT	drivers/gpu/drm/i915/gt/intel_sa_media.h
+take	header	182	MIT	drivers/gpu/drm/i915/gt/intel_sseu.h
+take	header	17	MIT	drivers/gpu/drm/i915/gt/intel_sseu_debugfs.h
+take	header	104	MIT	drivers/gpu/drm/i915/gt/intel_timeline.h
+take	header	92	MIT	drivers/gpu/drm/i915/gt/intel_timeline_types.h
+take	header	29	MIT	drivers/gpu/drm/i915/gt/intel_tlb.h
+take	header	59	MIT	drivers/gpu/drm/i915/gt/intel_wopcm.h
+take	header	39	MIT	drivers/gpu/drm/i915/gt/intel_workarounds.h
+take	header	37	MIT	drivers/gpu/drm/i915/gt/intel_workarounds_types.h
+take	header	61	MIT	drivers/gpu/drm/i915/gt/ivb_clear_kernel.c
+take	header	445	MIT	drivers/gpu/drm/i915/gt/mock_engine.c
+take	header	32	MIT	drivers/gpu/drm/i915/gt/mock_engine.h
+take	header	26	MIT	drivers/gpu/drm/i915/gt/shmem_utils.h
+take	header	63	MIT	drivers/gpu/drm/i915/gt/st_shmem_utils.c
+take	header	13	MIT	drivers/gpu/drm/i915/gt/sysfs_engines.h
+take	header	217	MIT	drivers/gpu/drm/i915/gt/uc/abi/guc_actions_abi.h
+take	header	275	MIT	drivers/gpu/drm/i915/gt/uc/abi/guc_actions_slpc_abi.h
+take	header	170	MIT	drivers/gpu/drm/i915/gt/uc/abi/guc_communication_ctb_abi.h
+take	header	49	MIT	drivers/gpu/drm/i915/gt/uc/abi/guc_communication_mmio_abi.h
+take	header	60	MIT	drivers/gpu/drm/i915/gt/uc/abi/guc_errors_abi.h
+take	header	113	MIT	drivers/gpu/drm/i915/gt/uc/abi/guc_klvs_abi.h
+take	header	264	MIT	drivers/gpu/drm/i915/gt/uc/abi/guc_messages_abi.h
+take	header	226	MIT	drivers/gpu/drm/i915/gt/uc/guc_capture_fwif.h
+take	header	135	MIT	drivers/gpu/drm/i915/gt/uc/intel_gsc_binary_headers.h
+take	header	21	MIT	drivers/gpu/drm/i915/gt/uc/intel_gsc_fw.h
+take	header	18	MIT	drivers/gpu/drm/i915/gt/uc/intel_gsc_proxy.h
+take	header	85	MIT	drivers/gpu/drm/i915/gt/uc/intel_gsc_uc.h
+take	header	14	MIT	drivers/gpu/drm/i915/gt/uc/intel_gsc_uc_debugfs.h
+take	header	93	MIT	drivers/gpu/drm/i915/gt/uc/intel_gsc_uc_heci_cmd_submit.h
+take	header	554	MIT	drivers/gpu/drm/i915/gt/uc/intel_guc.h
+take	header	25	MIT	drivers/gpu/drm/i915/gt/uc/intel_guc_ads.h
+take	header	35	MIT	drivers/gpu/drm/i915/gt/uc/intel_guc_capture.h
+take	header	139	MIT	drivers/gpu/drm/i915/gt/uc/intel_guc_ct.h
+take	header	14	MIT	drivers/gpu/drm/i915/gt/uc/intel_guc_debugfs.h
+take	header	13	MIT	drivers/gpu/drm/i915/gt/uc/intel_guc_fw.h
+take	header	508	MIT	drivers/gpu/drm/i915/gt/uc/intel_guc_fwif.h
+take	header	113	MIT	drivers/gpu/drm/i915/gt/uc/intel_guc_log.h
+take	header	15	MIT	drivers/gpu/drm/i915/gt/uc/intel_guc_log_debugfs.h
+take	header	51	MIT	drivers/gpu/drm/i915/gt/uc/intel_guc_print.h
+take	header	31	MIT	drivers/gpu/drm/i915/gt/uc/intel_guc_rc.h
+take	header	158	MIT	drivers/gpu/drm/i915/gt/uc/intel_guc_reg.h
+take	header	51	MIT	drivers/gpu/drm/i915/gt/uc/intel_guc_slpc.h
+take	header	52	MIT	drivers/gpu/drm/i915/gt/uc/intel_guc_slpc_types.h
+take	header	58	MIT	drivers/gpu/drm/i915/gt/uc/intel_guc_submission.h
+take	header	101	MIT	drivers/gpu/drm/i915/gt/uc/intel_huc.h
+take	header	14	MIT	drivers/gpu/drm/i915/gt/uc/intel_huc_debugfs.h
+take	header	18	MIT	drivers/gpu/drm/i915/gt/uc/intel_huc_fw.h
+take	header	21	MIT	drivers/gpu/drm/i915/gt/uc/intel_huc_print.h
+take	header	121	MIT	drivers/gpu/drm/i915/gt/uc/intel_uc.h
+take	header	14	MIT	drivers/gpu/drm/i915/gt/uc/intel_uc_debugfs.h
+take	header	314	MIT	drivers/gpu/drm/i915/gt/uc/intel_uc_fw.h
+take	header	87	MIT	drivers/gpu/drm/i915/gt/uc/intel_uc_fw_abi.h
+take	header	237	MIT	drivers/gpu/drm/i915/i915_active.h
+take	header	47	MIT	drivers/gpu/drm/i915/i915_active_types.h
+take	header	15	MIT	drivers/gpu/drm/i915/i915_bo.h
+take	header	26	MIT	drivers/gpu/drm/i915/i915_cmd_parser.h
+take	header	19	MIT	drivers/gpu/drm/i915/i915_config.h
+take	header	22	MIT	drivers/gpu/drm/i915/i915_debugfs.h
+take	header	45	MIT	drivers/gpu/drm/i915/i915_deps.h
+take	header	9	MIT	drivers/gpu/drm/i915/i915_display_pc8.h
+take	header	20	MIT	drivers/gpu/drm/i915/i915_dpt.h
+take	header	33	MIT	drivers/gpu/drm/i915/i915_driver.h
+take	header	92	MIT	drivers/gpu/drm/i915/i915_drm_client.h
+take	header	667	MIT text	drivers/gpu/drm/i915/i915_drv.h
+take	header	9	MIT	drivers/gpu/drm/i915/i915_dsb_buffer.h
+take	header	11	MIT	drivers/gpu/drm/i915/i915_edram.h
+take	header	9	MIT	drivers/gpu/drm/i915/i915_fb_pin.h
+take	header	111	MIT	drivers/gpu/drm/i915/i915_file_private.h
+take	header	13	MIT	drivers/gpu/drm/i915/i915_freq.h
+take	header	139	MIT text	drivers/gpu/drm/i915/i915_gem.h
+take	header	30	MIT	drivers/gpu/drm/i915/i915_gem_evict.h
+take	header	57	MIT	drivers/gpu/drm/i915/i915_gem_gtt.h
+take	header	41	MIT	drivers/gpu/drm/i915/i915_gem_ww.h
+take	header	15	MIT	drivers/gpu/drm/i915/i915_getparam.h
+take	header	13	MIT	drivers/gpu/drm/i915/i915_gmch.h
+take	header	423	MIT	drivers/gpu/drm/i915/i915_gpu_error.h
+take	header	74	MIT	drivers/gpu/drm/i915/i915_gtt_view_types.h
+take	header	9	MIT	drivers/gpu/drm/i915/i915_hdcp_gsc.h
+take	header	27	MIT	drivers/gpu/drm/i915/i915_hwmon.h
+take	header	9	MIT	drivers/gpu/drm/i915/i915_initial_plane.h
+take	header	17	MIT	drivers/gpu/drm/i915/i915_ioc32.h
+take	header	14	MIT	drivers/gpu/drm/i915/i915_ioctl.h
+take	header	36	MIT	drivers/gpu/drm/i915/i915_iosf_mbi.h
+take	header	49	MIT	drivers/gpu/drm/i915/i915_irq.h
+take	header	16	MIT	drivers/gpu/drm/i915/i915_jiffies.h
+take	header	23	MIT	drivers/gpu/drm/i915/i915_list_util.h
+take	header	34	MIT	drivers/gpu/drm/i915/i915_memcpy.h
+take	header	13	MIT	drivers/gpu/drm/i915/i915_mitigations.h
+take	header	36	MIT	drivers/gpu/drm/i915/i915_mm.h
+take	header	19	MIT	drivers/gpu/drm/i915/i915_mmio_range.h
+take	header	11	MIT	drivers/gpu/drm/i915/i915_overlay.h
+take	header	80	MIT text	drivers/gpu/drm/i915/i915_params.h
+take	header	18	MIT	drivers/gpu/drm/i915/i915_pci.h
+take	header	62	MIT	drivers/gpu/drm/i915/i915_perf.h
+take	header	215	MIT	drivers/gpu/drm/i915/i915_perf_oa_regs.h
+take	header	511	MIT	drivers/gpu/drm/i915/i915_perf_types.h
+take	header	162	MIT	drivers/gpu/drm/i915/i915_pmu.h
+take	header	47	MIT	drivers/gpu/drm/i915/i915_priolist_types.h
+take	header	66	MIT	drivers/gpu/drm/i915/i915_ptr_util.h
+take	header	123	MIT text	drivers/gpu/drm/i915/i915_pvinfo.h
+take	header	15	MIT	drivers/gpu/drm/i915/i915_query.h
+take	header	753	MIT text	drivers/gpu/drm/i915/i915_reg.h
+take	header	54	MIT	drivers/gpu/drm/i915/i915_reg_defs.h
+take	header	733	MIT text	drivers/gpu/drm/i915/i915_request.h
+take	header	240	MIT	drivers/gpu/drm/i915/i915_scatterlist.h
+take	header	109	MIT	drivers/gpu/drm/i915/i915_scheduler.h
+take	header	205	MIT	drivers/gpu/drm/i915/i915_scheduler_types.h
+take	header	145	MIT text	drivers/gpu/drm/i915/i915_selftest.h
+take	header	123	MIT	drivers/gpu/drm/i915/i915_sw_fence.h
+take	header	67	MIT	drivers/gpu/drm/i915/i915_sw_fence_work.h
+take	header	14	MIT	drivers/gpu/drm/i915/i915_switcheroo.h
+take	header	38	MIT text	drivers/gpu/drm/i915/i915_syncmap.h
+take	header	17	MIT	drivers/gpu/drm/i915/i915_sysfs.h
+take	header	43	MIT	drivers/gpu/drm/i915/i915_tasklet.h
+take	header	23	MIT	drivers/gpu/drm/i915/i915_timer_util.h
+take	header	72	MIT	drivers/gpu/drm/i915/i915_ttm_buddy_manager.h
+take	header	20	MIT	drivers/gpu/drm/i915/i915_user_extensions.h
+take	header	109	MIT text	drivers/gpu/drm/i915/i915_utils.h
+take	header	42	MIT text	drivers/gpu/drm/i915/i915_vgpu.h
+take	header	479	MIT text	drivers/gpu/drm/i915/i915_vma.h
+take	header	261	MIT	drivers/gpu/drm/i915/i915_vma_resource.h
+take	header	258	MIT	drivers/gpu/drm/i915/i915_vma_types.h
+take	header	119	MIT	drivers/gpu/drm/i915/i915_wait_util.h
+take	header	14	MIT	drivers/gpu/drm/i915/intel_clock_gating.h
+take	header	13	MIT	drivers/gpu/drm/i915/intel_cpu_info.h
+take	header	268	MIT text	drivers/gpu/drm/i915/intel_device_info.h
+take	header	78	MIT text	drivers/gpu/drm/i915/intel_gvt.h
+take	header	135	MIT	drivers/gpu/drm/i915/intel_memory_region.h
+take	header	32	MIT	drivers/gpu/drm/i915/intel_pcode.h
+take	header	44	MIT	drivers/gpu/drm/i915/intel_region_ttm.h
+take	header	232	MIT	drivers/gpu/drm/i915/intel_runtime_pm.h
+take	header	27	MIT	drivers/gpu/drm/i915/intel_step.h
+take	header	518	MIT text	drivers/gpu/drm/i915/intel_uncore.h
+take	header	351	MIT	drivers/gpu/drm/i915/intel_wakeref.h
+take	header	38	MIT	drivers/gpu/drm/i915/pxp/intel_pxp.h
+take	header	43	MIT	drivers/gpu/drm/i915/pxp/intel_pxp_cmd_interface_42.h
+take	header	61	MIT	drivers/gpu/drm/i915/pxp/intel_pxp_cmd_interface_43.h
+take	header	42	MIT	drivers/gpu/drm/i915/pxp/intel_pxp_cmd_interface_cmn.h
+take	header	21	MIT	drivers/gpu/drm/i915/pxp/intel_pxp_debugfs.h
+take	header	45	MIT	drivers/gpu/drm/i915/pxp/intel_pxp_gsccs.h
+take	header	13	MIT	drivers/gpu/drm/i915/pxp/intel_pxp_huc.h
+take	header	40	MIT	drivers/gpu/drm/i915/pxp/intel_pxp_irq.h
+take	header	38	MIT	drivers/gpu/drm/i915/pxp/intel_pxp_pm.h
+take	header	27	MIT	drivers/gpu/drm/i915/pxp/intel_pxp_regs.h
+take	header	25	MIT	drivers/gpu/drm/i915/pxp/intel_pxp_session.h
+take	header	22	MIT	drivers/gpu/drm/i915/pxp/intel_pxp_tee.h
+take	header	130	MIT	drivers/gpu/drm/i915/pxp/intel_pxp_types.h
+take	header	27	MIT	drivers/gpu/drm/i915/vlv_iosf_sb.h
+take	header	18	MIT	drivers/gpu/drm/i915/vlv_suspend.h
+take	header	60	MIT text	drivers/gpu/drm/ttm/ttm_bo_internal.h
+take	header	43	MIT text	drivers/gpu/drm/ttm/ttm_module.h
+take	header	33	GPL-2.0 OR MIT	drivers/gpu/drm/ttm/ttm_pool_internal.h
+take	header	1380	MIT text	include/drm/drm_atomic.h
+take	header	305	MIT text	include/drm/drm_atomic_helper.h
+take	header	108	MIT text	include/drm/drm_atomic_state_helper.h
+take	header	129	MIT	include/drm/drm_audio_component.h
+take	header	139	MIT text	include/drm/drm_auth.h
+take	header	1533	ISC text	include/drm/drm_bridge.h
+take	header	18	MIT	include/drm/drm_buddy.h
+take	header	88	MIT text	include/drm/drm_cache.h
+take	header	245	GPL-2.0 or MIT	include/drm/drm_client.h
+take	header	29	GPL-2.0 or MIT	include/drm/drm_client_event.h
+take	header	178	ISC text	include/drm/drm_color_mgmt.h
+take	header	2793	ISC text	include/drm/drm_connector.h
+take	header	1373	MIT text	include/drm/drm_crtc.h
+take	header	197	MIT text	include/drm/drm_debugfs.h
+take	header	80	MIT text	include/drm/drm_debugfs_crc.h
+take	header	593	MIT text	include/drm/drm_drv.h
+take	header	350	ISC text	include/drm/drm_encoder.h
+take	header	192	GPL-2.0 OR MIT	include/drm/drm_exec.h
+take	header	532	MIT text	include/drm/drm_file.h
+take	header	324	ISC text	include/drm/drm_fourcc.h
+take	header	328	ISC text	include/drm/drm_framebuffer.h
+take	header	696	MIT text	include/drm/drm_gem.h
+take	header	1304	GPL-2.0-only OR MIT	include/drm/drm_gpuvm.h
+take	header	174	MIT text	include/drm/drm_ioctl.h
+take	header	552	MIT text	include/drm/drm_mm.h
+take	header	1014	ISC text	include/drm/drm_mode_config.h
+take	header	145	ISC text	include/drm/drm_mode_object.h
+take	header	576	MIT text	include/drm/drm_modes.h
+take	header	46	ISC text	include/drm/drm_modeset_helper.h
+take	header	1557	MIT text	include/drm/drm_modeset_helper_vtables.h
+take	header	215	MIT text	include/drm/drm_modeset_lock.h
+take	header	189	GPL-2.0 or MIT	include/drm/drm_panic.h
+take	header	1044	ISC text	include/drm/drm_plane.h
+take	header	119	MIT text	include/drm/drm_prime.h
+take	header	796	MIT text	include/drm/drm_print.h
+take	header	46	MIT	include/drm/drm_privacy_screen_machine.h
+take	header	46	GPL-2.0 OR MIT	include/drm/drm_probe_helper.h
+take	header	317	ISC text	include/drm/drm_property.h
+take	header	17	MIT	include/drm/drm_ras_genl_family.h
+take	header	274	MIT text	include/drm/drm_rect.h
+take	header	136	MIT text	include/drm/drm_syncobj.h
+take	header	17	MIT	include/drm/drm_timeout.h
+take	header	69	MIT text	include/drm/drm_util.h
+take	header	346	MIT text	include/drm/drm_vblank.h
+take	header	247	MIT text	include/drm/drm_vma_manager.h
+take	header	42	MIT	include/drm/intel/display_member.h
+take	header	310	MIT	include/drm/intel/display_parent_interface.h
+take	header	57	MIT text	include/drm/intel/i915_component.h
+take	header	102	MIT text	include/drm/intel/i915_drm.h
+take	header	53	MIT	include/drm/intel/i915_gsc_proxy_mei_interface.h
+take	header	62	MIT	include/drm/intel/i915_pxp_tee_interface.h
+take	header	92	MIT	include/drm/intel/intel_gmd_interrupt_regs.h
+take	header	21	MIT	include/drm/intel/intel_gmd_misc_regs.h
+take	header	108	MIT	include/drm/intel/intel_pcode_regs.h
+take	header	271	MIT	include/drm/intel/mchbar_regs.h
+take	header	110	MIT	include/drm/intel/pci_config.h
+take	header	920	MIT text	include/drm/intel/pciids.h
+take	header	51	MIT	include/drm/intel/pick.h
+take	header	139	MIT	include/drm/intel/reg_bits.h
+take	header	62	MIT	include/drm/intel/step.h
+take	header	192	MIT	include/drm/intel/vlv_iosf_sb_regs.h
+take	header	12	GPL-2.0 OR MIT	include/drm/ttm/ttm_allocation.h
+take	header	72	MIT	include/drm/ttm/ttm_backup.h
+take	header	555	MIT text	include/drm/ttm/ttm_bo.h
+take	header	57	MIT text	include/drm/ttm/ttm_caching.h
+take	header	305	MIT text	include/drm/ttm/ttm_device.h
+take	header	61	MIT	include/drm/ttm/ttm_kmap_iter.h
+take	header	103	MIT text	include/drm/ttm/ttm_placement.h
+take	header	100	GPL-2.0 OR MIT	include/drm/ttm/ttm_pool.h
+take	header	56	GPL-2.0 OR MIT	include/drm/ttm/ttm_range_manager.h
+take	header	537	MIT text	include/drm/ttm/ttm_resource.h
+take	header	327	MIT text	include/drm/ttm/ttm_tt.h
+take	header	109	MIT text	include/linux/agp_backend.h
+take	header	62	MIT	include/linux/aperture.h
+take	header	123	MIT	include/linux/cgroup_dmem.h
+take	header	487	MIT text	include/linux/dma-resv.h
+take	header	299	MIT	include/linux/gpu_buddy.h
+take	header	459	MIT text	include/linux/hdmi.h
+take	header	591	GPL-2.0 OR MIT	include/linux/overflow.h
+take	header	199	MIT text	include/linux/vga_switcheroo.h
+take	header	1480	MIT	include/uapi/drm/drm.h
+take	header	1961	MIT	include/uapi/drm/drm_fourcc.h
+take	header	1620	MIT	include/uapi/drm/drm_mode.h
+take	header	3916	MIT text	include/uapi/drm/i915_drm.h
+take	header	8	MIT	include/video/nomodeset.h
+replace	shared	1876	GPL-2.0-only	drivers/dma-buf/dma-buf.c
+replace	shared	332	GPL-2.0-only	drivers/dma-buf/dma-fence-array.c
+replace	shared	288	GPL-2.0-only	drivers/dma-buf/dma-fence-chain.c
+replace	shared	1230	GPL-2.0-only	drivers/dma-buf/dma-fence.c
+replace	shared	407	GPL-2.0-only	drivers/dma-buf/sync_file.c
+replace	shared	321	GPL-2.0	drivers/gpu/drm/drm_managed.c
+replace	header	13	GPL-2.0	arch/x86/include/asm/cacheflush.h
+replace	header	204	GPL-2.0	arch/x86/include/asm/cpu_device_id.h
+replace	header	174	GPL-2.0	arch/x86/include/asm/fpu/api.h
+replace	header	85	GPL text	arch/x86/include/asm/hypervisor.h
+replace	header	229	GPL-2.0	arch/x86/include/asm/intel-family.h
+replace	header	246	GPL-2.0	arch/x86/include/asm/iosf_mbi.h
+replace	header	96	GPL-2.0	arch/x86/include/asm/set_memory.h
+replace	header	198	GPL-2.0	arch/x86/include/asm/smp.h
+replace	header	112	GPL-2.0	arch/x86/include/asm/tsc.h
+replace	header	726	GPL-2.0	drivers/gpu/drm/i915/i915_trace.h
+replace	header	49	GPL-2.0	drivers/gpu/drm/i915/intel_uncore_trace.h
+replace	header	85	GPL-2.0	include/drm/drm_accel.h
+replace	header	406	no licence text	include/drm/drm_device.h
+replace	header	39	GPL-2.0-or-later	include/drm/drm_lease.h
+replace	header	153	GPL-2.0	include/drm/drm_managed.h
+replace	header	17	GPL-2.0	include/drm/drm_sysfs.h
+replace	header	41	GPL-2.0	include/drm/intel/intel-gtt.h
+replace	header	97	GPL-2.0	include/kunit/test-bug.h
+replace	header	1684	GPL-2.0-or-later	include/linux/acpi.h
+replace	header	35	GPL-2.0	include/linux/anon_inodes.h
+replace	header	84	GPL-2.0	include/linux/atomic.h
+replace	header	71	GPL-2.0	include/linux/average.h
+replace	header	319	GPL-2.0-only	include/linux/bitfield.h
+replace	header	894	GPL-2.0	include/linux/bitmap.h
+replace	header	396	GPL-2.0	include/linux/bitops.h
+replace	header	89	GPL-2.0	include/linux/bits.h
+replace	header	32	GPL-2.0	include/linux/bsearch.h
+replace	header	110	GPL-2.0	include/linux/bug.h
+replace	header	91	GPL-2.0	include/linux/build_bug.h
+replace	header	184	GPL-2.0	include/linux/cache.h
+replace	header	135	GPL-2.0-only	include/linux/cc_platform.h
+replace	header	37	GPL-2.0	include/linux/circ_buf.h
+replace	header	589	GPL-2.0	include/linux/cleanup.h
+replace	header	374	GPL-2.0	include/linux/compiler.h
+replace	header	122	GPL-2.0	include/linux/completion.h
+replace	header	133	GPL-2.0	include/linux/component.h
+replace	header	6	no licence text	include/linux/const.h
+replace	header	58	GPL-2.0-only	include/linux/cpufeature.h
+replace	header	1261	GPL-2.0-only	include/linux/cpufreq.h
+replace	header	81	GPL-2.0	include/linux/ctype.h
+replace	header	496	GPL-2.0	include/linux/debugfs.h
+replace	header	118	GPL-2.0	include/linux/debugobjects.h
+replace	header	139	GPL-2.0	include/linux/delay.h
+replace	header	1405	GPL-2.0	include/linux/device.h
+replace	header	292	GPL-2.0	include/linux/device/bus.h
+replace	header	599	GPL-2.0-only	include/linux/dma-buf.h
+replace	header	95	GPL-2.0-only	include/linux/dma-fence-array.h
+replace	header	129	GPL-2.0-only	include/linux/dma-fence-chain.h
+replace	header	79	GPL-2.0-only	include/linux/dma-fence-unwrap.h
+replace	header	810	GPL-2.0-only	include/linux/dma-fence.h
+replace	header	805	GPL-2.0	include/linux/dma-mapping.h
+replace	header	365	GPL-2.0	include/linux/dynamic_debug.h
+replace	header	135	GPL-2.0	include/linux/err.h
+replace	header	36	GPL-2.0	include/linux/errno.h
+replace	header	93	GPL-2.0	include/linux/eventfd.h
+replace	header	96	GPL-2.0-only	include/linux/export.h
+replace	header	140	GPL-2.0	include/linux/fault-inject.h
+replace	header	911	GPL-2.0	include/linux/fb.h
+replace	header	255	GPL-2.0	include/linux/file.h
+replace	header	226	GPL-2.0	include/linux/firmware.h
+replace	header	105	GPL-2.0	include/linux/folio_batch.h
+replace	header	3694	GPL-2.0	include/linux/fs.h
+replace	header	260	GPL-2.0-or-later	include/linux/fs_context.h
+replace	header	423	GPL-2.0	include/linux/gfp.h
+replace	header	209	GPL-2.0	include/linux/hashtable.h
+replace	header	784	GPL-2.0	include/linux/highmem.h
+replace	header	365	GPL-2.0	include/linux/hrtimer.h
+replace	header	351	GPL-2.0-only	include/linux/idr.h
+replace	header	884	GPL-2.0	include/linux/interrupt.h
+replace	header	183	GPL-2.0-or-later	include/linux/interval_tree_generic.h
+replace	header	138	GPL-2.0	include/linux/io-64-nonatomic-lo-hi.h
+replace	header	228	GPL-2.0-only	include/linux/io-mapping.h
+replace	header	207	GPL-2.0-only	include/linux/io.h
+replace	header	465	GPL-2.0	include/linux/ioport.h
+replace	header	511	GPL-2.0-only	include/linux/iosys-map.h
+replace	header	1308	GPL-2.0	include/linux/irq.h
+replace	header	73	GPL-2.0	include/linux/irq_work.h
+replace	header	20	GPL-2.0	include/linux/irqreturn.h
+replace	header	658	GPL-2.0	include/linux/jiffies.h
+replace	header	197	GPL-2.0	include/linux/kernel.h
+replace	header	356	GPL-2.0	include/linux/kgdb.h
+replace	header	129	GPL-2.0-only	include/linux/kmemleak.h
+replace	header	126	GPL text	include/linux/kmsg_dump.h
+replace	header	289	GPL-2.0	include/linux/kobject.h
+replace	header	135	GPL-2.0-only	include/linux/kref.h
+replace	header	293	GPL-2.0	include/linux/kthread.h
+replace	header	237	no licence text	include/linux/ktime.h
+replace	header	29	GPL-2.0	include/linux/limits.h
+replace	header	1270	GPL-2.0	include/linux/list.h
+replace	header	359	GPL-2.0	include/linux/list_lru.h
+replace	header	14	GPL-2.0	include/linux/list_sort.h
+replace	header	317	GPL-2.0-only	include/linux/llist.h
+replace	header	667	GPL-2.0	include/linux/lockdep.h
+replace	header	272	GPL-2.0-or-later	include/linux/log2.h
+replace	header	211	GPL-2.0	include/linux/math.h
+replace	header	448	GPL-2.0	include/linux/math64.h
+replace	header	31	GPL-2.0	include/linux/mei_aux.h
+replace	header	59	GPL-2.0-only	include/linux/mem_encrypt.h
+replace	header	307	GPL-2.0	include/linux/mempolicy.h
+replace	header	5596	GPL-2.0	include/linux/mm.h
+replace	header	2019	GPL-2.0	include/linux/mm_types.h
+replace	header	173	GPL-2.0	include/linux/mman.h
+replace	header	46	GPL-2.0	include/linux/mmu_context.h
+replace	header	649	GPL-2.0	include/linux/mmu_notifier.h
+replace	header	2401	GPL-2.0	include/linux/mmzone.h
+replace	header	1022	GPL-2.0-only	include/linux/module.h
+replace	header	642	GPL-2.0	include/linux/moduleparam.h
+replace	header	112	GPL-2.0	include/linux/mount.h
+replace	header	272	GPL-2.0	include/linux/mutex.h
+replace	header	80	GPL-2.0	include/linux/nospec.h
+replace	header	241	GPL-2.0	include/linux/notifier.h
+replace	header	114	GPL-2.0	include/linux/oom.h
+replace	header	1644	GPL-2.0	include/linux/pagemap.h
+replace	header	2955	GPL-2.0	include/linux/pci.h
+replace	header	2153	no licence text	include/linux/perf_event.h
+replace	header	15	GPL-2.0	include/linux/pfn.h
+replace	header	2517	GPL-2.0	include/linux/pgtable.h
+replace	header	913	GPL-2.0-or-later	include/linux/pm.h
+replace	header	328	GPL-2.0	include/linux/pm_qos.h
+replace	header	823	GPL-2.0-only	include/linux/pm_runtime.h
+replace	header	519	GPL-2.0	include/linux/pnp.h
+replace	header	141	GPL-2.0	include/linux/poll.h
+replace	header	50	GPL-2.0	include/linux/prandom.h
+replace	header	548	GPL-2.0	include/linux/preempt.h
+replace	header	68	GPL-2.0	include/linux/prefetch.h
+replace	header	833	GPL-2.0	include/linux/printk.h
+replace	header	18	no licence text	include/linux/pseudo_fs.h
+replace	header	473	GPL-2.0-or-later	include/linux/radix-tree.h
+replace	header	142	GPL-2.0	include/linux/random.h
+replace	header	529	GPL-2.0-or-later	include/linux/rbtree.h
+replace	header	364	GPL-2.0-or-later	include/linux/rbtree_augmented.h
+replace	header	1219	GPL-2.0+	include/linux/rcupdate.h
+replace	header	142	GPL-2.0-or-later	include/linux/ref_tracker.h
+replace	header	486	GPL-2.0	include/linux/refcount.h
+replace	header	298	GPL-2.0	include/linux/relay.h
+replace	header	720	GPL-2.0	include/linux/scatterlist.h
+replace	header	2551	GPL-2.0	include/linux/sched.h
+replace	header	119	GPL-2.0	include/linux/sched/clock.h
+replace	header	574	GPL-2.0	include/linux/sched/mm.h
+replace	header	800	GPL-2.0	include/linux/sched/signal.h
+replace	header	335	GPL-2.0	include/linux/seq_file.h
+replace	header	1366	GPL-2.0	include/linux/seqlock.h
+replace	header	232	GPL-2.0	include/linux/shmem_fs.h
+replace	header	72	GPL-2.0-only	include/linux/sizes.h
+replace	header	1461	GPL-2.0	include/linux/slab.h
+replace	header	324	GPL-2.0	include/linux/smp.h
+replace	header	701	GPL-2.0	include/linux/spinlock.h
+replace	header	78	no licence text	include/linux/spinlock_types.h
+replace	header	31	GPL-2.0	include/linux/sprintf.h
+replace	header	704	GPL-2.0+	include/linux/srcu.h
+replace	header	257	GPL-2.0-or-later	include/linux/stackdepot.h
+replace	header	111	GPL-2.0	include/linux/stacktrace.h
+replace	header	11	GPL-2.0-or-later	include/linux/stdarg.h
+replace	header	197	GPL-2.0	include/linux/stddef.h
+replace	header	189	GPL-2.0	include/linux/stop_machine.h
+replace	header	588	GPL-2.0	include/linux/string.h
+replace	header	124	GPL-2.0	include/linux/string_helpers.h
+replace	header	14	no licence text	include/linux/stringify.h
+replace	header	607	GPL-2.0	include/linux/suspend.h
+replace	header	555	GPL-2.0	include/linux/swap.h
+replace	header	62	GPL text	include/linux/sync_file.h
+replace	header	824	GPL-2.0	include/linux/sysfs.h
+replace	header	83	GPL-2.0	include/linux/sysrq.h
+replace	header	176	GPL-2.0	include/linux/time64.h
+replace	header	381	GPL-2.0	include/linux/timekeeping.h
+replace	header	200	GPL-2.0	include/linux/timer.h
+replace	header	292	GPL-2.0	include/linux/types.h
+replace	header	944	GPL-2.0	include/linux/uaccess.h
+replace	header	430	GPL-2.0-or-later	include/linux/uio.h
+replace	header	163	GPL-2.0	include/linux/util_macros.h
+replace	header	110	GPL-2.0-only	include/linux/uuid.h
+replace	header	337	GPL-2.0	include/linux/vmalloc.h
+replace	header	28	GPL-2.0	include/linux/vt.h
+replace	header	1256	GPL-2.0	include/linux/wait.h
+replace	header	619	GPL-2.0	include/linux/wait_bit.h
+replace	header	914	GPL-2.0	include/linux/workqueue.h
+replace	header	25	GPL-2.0	include/linux/workqueue_types.h
+replace	header	393	GPL-2.0	include/linux/ww_mutex.h
+replace	header	1915	GPL-2.0+	include/linux/xarray.h
+replace	header	122	GPL-2.0	include/trace/events/dma_fence.h
+replace	header	121	GPL-2.0 WITH Linux-syscall-note	include/uapi/linux/sched/types.h
+replace	header	103	GPL-2.0	include/xen/xen.h

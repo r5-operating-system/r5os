@@ -4,8 +4,10 @@
  *
  * Draws the freeglut Newell teapot, or a cube with --cube, through Vulkan.
  * --selftest draws the same frame on two explicitly chosen devices and
- * compares those pictures. RADV is driver id 3, Lavapipe is driver id 13.
- * With only one of them, that device is rendered twice.
+ * compares those pictures: the GPU first (RADV, driver id 3, when there is
+ * one, else the first other device that is not a CPU, such as ANV, id 6),
+ * then Lavapipe (driver id 13). With only one of them, that device is
+ * rendered twice.
  * Without a flag it turns in an ordinary window and shows in its title
  * how many frames per second it draws and copies back; the screen shows
  * at most one per refresh. --window draws into a Vulkan swapchain instead
@@ -723,6 +725,10 @@ main(int argc, char** argv)
 		int driverKnown;
 	};
 	DevicePick radvPick = {};
+	/* 13 Dec 2026: the GPU of any vendor, not only RADV (X1 boot 64 ran the
+	 * compare on Lavapipe twice). RADV keeps its place on AMD. */
+	DevicePick hwPick = {};
+	int haveHw = 0;
 	DevicePick lvpPick = {};
 	DevicePick anyPick = {};
 	int haveRadv = 0;
@@ -764,24 +770,34 @@ main(int argc, char** argv)
 			radvPick = pick;
 			haveRadv = 1;
 		}
+		if (pick.properties.deviceType != VK_PHYSICAL_DEVICE_TYPE_CPU && !haveHw) {
+			hwPick = pick;
+			haveHw = 1;
+		}
 		if (pick.driverKnown && pick.driverID == VK_DRIVER_ID_MESA_LLVMPIPE && !haveLvp) {
 			lvpPick = pick;
 			haveLvp = 1;
 		}
 	}
 
+	if (haveRadv) {
+		hwPick = radvPick;
+		haveHw = 1;
+	}
+
 	DevicePick picks[2];
 	int pickCount = 0;
 	if (selftest) {
-		if (!haveRadv && !haveLvp)
-			die("no RADV or Lavapipe", VK_ERROR_INITIALIZATION_FAILED);
-		/* Same selection either way: RADV then Lavapipe when both exist.
-		 * One of them is used for both renders when the other is absent. */
-		picks[0] = haveRadv ? radvPick : lvpPick;
-		picks[1] = haveLvp ? lvpPick : radvPick;
+		if (!haveHw && !haveLvp)
+			die("no GPU or Lavapipe", VK_ERROR_INITIALIZATION_FAILED);
+		/* Same selection either way: the GPU then Lavapipe when both
+		 * exist. One of them is used for both renders when the other is
+		 * absent. */
+		picks[0] = haveHw ? hwPick : lvpPick;
+		picks[1] = haveLvp ? lvpPick : hwPick;
 		pickCount = 2;
 	} else {
-		picks[0] = haveRadv ? radvPick : (haveLvp ? lvpPick : anyPick);
+		picks[0] = haveHw ? hwPick : (haveLvp ? lvpPick : anyPick);
 		pickCount = 1;
 	}
 
@@ -1233,6 +1249,19 @@ main(int argc, char** argv)
 		for (int devicePass = 0; devicePass < pickCount; devicePass++) {
 			int radv = picks[devicePass].driverKnown
 				&& picks[devicePass].driverID == VK_DRIVER_ID_MESA_RADV;
+			/* Another vendor's GPU: its own line, so the AMD line keeps
+			 * its meaning. */
+			int otherGpu = !radv && picks[devicePass].properties.deviceType
+				!= VK_PHYSICAL_DEVICE_TYPE_CPU;
+			if (otherGpu && !printedGpu) {
+				if (passTimed[devicePass]) {
+					printf("gpu ms per frame %.3f\n", passMs[devicePass]);
+					printf("gpu span ms %.3f cpu span ms %.3f\n",
+						passSpanMs[devicePass], passCpuMs[devicePass]);
+				} else
+					printf("gpu ms per frame none\n");
+				printedGpu = 1;
+			}
 			int lvp = picks[devicePass].driverKnown
 				&& picks[devicePass].driverID == VK_DRIVER_ID_MESA_LLVMPIPE;
 			if (radv && !printedGpu) {

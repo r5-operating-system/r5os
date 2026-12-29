@@ -11,10 +11,15 @@
 #include "usb_private.h"
 
 #include <StackOrHeapArray.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <util/AutoLock.h>
+// SPDX-SnippetEnd
 
 
 Device::Device(Object* parent, int8 hubAddress, uint8 hubPort,
-	usb_device_descriptor& desc, int8 deviceAddress, usb_speed speed,
+	usb_device_descriptor& desc, int8 deviceAddress, uint8 devicePort, usb_speed speed,
 	uint8 depth, void* controllerCookie)
 	:
 	Object(parent),
@@ -26,12 +31,19 @@ Device::Device(Object* parent, int8 hubAddress, uint8 hubPort,
 	fCurrentConfiguration(NULL),
 	fSpeed(speed),
 	fDeviceAddress(deviceAddress),
+	fDevicePort(devicePort),
 	fHubAddress(hubAddress),
 	fHubPort(hubPort),
 	fControllerCookie(controllerCookie),
 	fNode(NULL)
 {
 	TRACE("creating device\n");
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fDefaultPipe = NULL;
+	mutex_init(&fEndpointsLock, "usb device endpoints");
+	// SPDX-SnippetEnd
 
 	if (depth > USB_MAX_DEPTH) {
 		TRACE_ERROR("usb device depth too high\n");
@@ -377,6 +389,15 @@ Device::Device(Object* parent, int8 hubAddress, uint8 hubPort,
 
 Device::~Device()
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Changed() has done this for a device that was in use. This is for one that
+	// could not be set up.
+	fAvailable = false;
+	_CloseEndpoints();
+	// SPDX-SnippetEnd
+
 	if (fNode != NULL) {
 		status_t error = gDeviceManager->unregister_node(fNode);
 		if (error != B_OK && error != B_BUSY)
@@ -384,30 +405,15 @@ Device::~Device()
 		fNode = NULL;
 	}
 
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 jmgasper
-	// SPDX-License-Identifier: MIT
-	// A driver may be waiting for a control request to a device that is
-	// SPDX-SnippetEnd
+	// Destroy open endpoints. Do not send a device request to unconfigure
+	// though, since we may be deleted because the device was unplugged already.
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	// gone, holding a reference to an endpoint meanwhile. Fail those
-	// requests now: the control timeout is far longer than the endpoints
-	// below wait to become idle.
+	mutex_lock(&fEndpointsLock);
+	_ClearConfiguration(true);
+	mutex_unlock(&fEndpointsLock);
 	// SPDX-SnippetEnd
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 jmgasper
-	// SPDX-License-Identifier: MIT
-	if (fDefaultPipe != NULL) {
-		fDefaultPipe->PutUSBID(false);
-		fDefaultPipe->CancelQueuedTransfers(true);
-	}
-	// SPDX-SnippetEnd
-
-	// Destroy open endpoints. Do not send a device request to unconfigure
-	// though, since we may be deleted because the device was unplugged already.
-	Unconfigure(false);
 
 	// Destroy all Interfaces in the Configurations hierarchy.
 	for (int32 i = 0; fConfigurations != NULL
@@ -441,13 +447,17 @@ Device::~Device()
 		// since we are its parent.)
 		PutUSBID(false);
 
-		fDefaultPipe->CancelQueuedTransfers(true);
 		fDefaultPipe->WaitForIdle();
 	}
 
 	// Ensure we are gone from the stack before deleting public structures.
 	PutUSBID(true);
 	delete fDefaultPipe;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	mutex_destroy(&fEndpointsLock);
+	// SPDX-SnippetEnd
 
 	if (fConfigurations == NULL) {
 		// we didn't get far in device setup, so everything below is unneeded
@@ -499,6 +509,16 @@ status_t
 Device::Changed(change_item** changeList, bool added)
 {
 	fAvailable = added;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Before any driver is told, because until then their callbacks are safe: so
+	// each thread that waits for a transfer goes on, and finds that it cannot
+	// queue another one.
+	if (!added)
+		_CloseEndpoints();
+	// SPDX-SnippetEnd
+
 	change_item* changeItem = new(std::nothrow) change_item;
 	if (changeItem == NULL)
 		return B_NO_MEMORY;
@@ -558,9 +578,80 @@ Device::SetConfiguration(const usb_configuration_info* configuration)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Whether an interface that is in use now has this class. */
+bool
+Device::HasInterfaceClass(uint8 interfaceClass) const
+{
+	const usb_configuration_info* configuration = Configuration();
+	if (configuration == NULL)
+		return false;
+	for (size_t i = 0; i < configuration->interface_count; i++) {
+		const usb_interface_info* active = configuration->interface[i].active;
+		if (active != NULL
+			&& active->descr->interface_class == interfaceClass) {
+			return true;
+		}
+	}
+	return false;
+}
+
+
+/*!	Gets the string descriptor \a index in the device's first language.
+	\a _length is the length that the descriptor has itself. B_ENTRY_NOT_FOUND
+	when the device has no such string, B_BAD_DATA when the answer is none.
+*/
+status_t
+Device::GetString(uint8 index, uint8* text, size_t size, size_t* _length)
+{
+	*_length = 0;
+	if (index == 0)
+		return B_ENTRY_NOT_FOUND;
+
+	// String 0 holds the languages the device has.
+	uint16 language = 0x0409;
+	size_t length = 0;
+	if (GetDescriptor(USB_DESCRIPTOR_STRING, 0, 0, text, size, &length) == B_OK
+		&& r5_usb_string_length(text, min_c(length, size)) >= 4) {
+		language = text[2] | (text[3] << 8);
+	}
+	status_t status = GetDescriptor(USB_DESCRIPTOR_STRING, index, language,
+		text, size, &length);
+	if (status != B_OK)
+		return status;
+	length = r5_usb_string_length(text, min_c(length, size));
+	if (length == 0)
+		return B_BAD_DATA;
+	*_length = length;
+	return B_OK;
+}
+
+
+void
+Device::GetProductName(char* name, size_t size)
+{
+	uint8 text[255];
+	size_t length;
+	if (GetString(fDeviceDescriptor.product, text, sizeof(text), &length)
+			!= B_OK
+		|| r5_usb_string_to_text(text, length, name, size) == 0) {
+		snprintf(name, size, "%04x:%04x", fDeviceDescriptor.vendor_id,
+			fDeviceDescriptor.product_id);
+	}
+}
+// SPDX-SnippetEnd
+
+
 status_t
 Device::SetConfigurationAt(uint8 index)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	MutexLocker locker(fEndpointsLock);
+	// SPDX-SnippetEnd
 	if (!fAvailable)
 		return B_ERROR;
 	if (index >= fDeviceDescriptor.num_configurations)
@@ -569,7 +660,11 @@ Device::SetConfigurationAt(uint8 index)
 		return B_OK;
 
 	// Destroy our open endpoints
-	Unconfigure(false);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	_ClearConfiguration(false);
+	// SPDX-SnippetEnd
 
 	// Tell the device to set the configuration
 	status_t result = fDefaultPipe->SendRequest(
@@ -683,6 +778,14 @@ Device::InitEndpoints(int32 interfaceIndex)
 status_t
 Device::Unconfigure(bool atDeviceLevel)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	MutexLocker locker(fEndpointsLock);
+	// _CloseEndpoints() is at work on them, and ~Device() removes them.
+	if (!fAvailable)
+		return B_OK;
+	// SPDX-SnippetEnd
 	// If we only want to destroy our open pipes before setting
 	// another configuration unconfigure will be called with
 	// atDevice = false. otherwise we explicitly want to unconfigure
@@ -700,14 +803,93 @@ Device::Unconfigure(bool atDeviceLevel)
 	if (!fCurrentConfiguration)
 		return B_OK;
 
-	ClearEndpoints(-1);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	ClearEndpoints(-1, false);
+	// SPDX-SnippetEnd
 	fCurrentConfiguration = NULL;
 	return B_OK;
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The caller holds fEndpointsLock. */
 void
-Device::ClearEndpoints(int32 interfaceIndex)
+Device::_ClearConfiguration(bool force)
+{
+	ClearEndpoints(-1, force);
+	fCurrentConfiguration = NULL;
+}
+
+
+/*!	Ends everything that is queued for this device, with the callbacks, and lets
+	nothing new in. fAvailable is false.
+*/
+void
+Device::_CloseEndpoints()
+{
+	if (fDefaultPipe == NULL)
+		return;
+
+	PatientWait closing(Pipe::kCloseTimeout);
+
+	// This first: who holds the lock below waits for an answer of the device.
+	fDefaultPipe->Close(closing);
+	fDefaultPipe->CancelQueuedTransfers(false);
+
+	// After this nobody changes the endpoints. The callbacks run unlocked.
+	mutex_lock(&fEndpointsLock);
+	mutex_unlock(&fEndpointsLock);
+
+	_CloseInterfaces(closing, false);
+
+	// The controller's thread can be at work on a transfer that was done just
+	// before. Its callback comes before the driver is told, too.
+	PatientWait finishing(2000000);
+	fDefaultPipe->WaitForTransfers(1, finishing);
+	_CloseInterfaces(finishing, true);
+}
+
+
+/*!	Closes each endpoint, or with \a wait waits for the transfers of all. */
+void
+Device::_CloseInterfaces(PatientWait& patience, bool wait)
+{
+	if (fCurrentConfiguration == NULL
+		|| fCurrentConfiguration->interface == NULL)
+		return;
+
+	for (size_t j = 0; j < fCurrentConfiguration->interface_count; j++) {
+		usb_interface_info* interface
+			= fCurrentConfiguration->interface[j].active;
+		if (interface == NULL || interface->endpoint == NULL)
+			continue;
+
+		for (size_t i = 0; i < interface->endpoint_count; i++) {
+			BReference<Object> object(
+				GetStack()->GetObject(interface->endpoint[i].handle), true);
+			if (!object.IsSet())
+				continue;
+			Pipe* pipe = (Pipe*)object.Get();
+			if (wait) {
+				pipe->WaitForTransfers(2, patience);
+				continue;
+			}
+			pipe->Close(patience);
+			pipe->CancelQueuedTransfers(false);
+		}
+	}
+}
+
+
+/*!	With \a force the driver is gone, and no callback is called. The caller
+	holds fEndpointsLock.
+*/
+void
+Device::ClearEndpoints(int32 interfaceIndex, bool force)
 {
 	if (fCurrentConfiguration == NULL
 		|| fCurrentConfiguration->interface == NULL)
@@ -725,13 +907,21 @@ Device::ClearEndpoints(int32 interfaceIndex)
 		for (size_t i = 0; i < interfaceInfo->endpoint_count; i++) {
 			usb_endpoint_info* endpoint = &interfaceInfo->endpoint[i];
 			Pipe* pipe = (Pipe*)GetStack()->GetObject(endpoint->handle);
-			if (pipe != NULL)
+			if (pipe != NULL) {
+				if (!force) {
+					// Its driver is still there, and may wait for a transfer.
+					PatientWait wait(Pipe::kCloseTimeout);
+					pipe->Close(wait);
+					pipe->CancelQueuedTransfers(false);
+				}
 				pipe->ReleaseReference();
+			}
 			delete pipe;
 			endpoint->handle = 0;
 		}
 	}
 }
+// SPDX-SnippetEnd
 
 
 status_t
@@ -740,6 +930,10 @@ Device::SetAltInterface(const usb_interface_info* interface)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	MutexLocker locker(fEndpointsLock);
+	if (!fAvailable)
+		return B_ERROR;
+
 	// bInterfaceNumber and bAlternateSetting are not array indexes.
 	// A webcam audio interface uses them that way and walks off alt[]
 	// (Haiku #20323). The caller already holds the parsed alternate.
@@ -779,7 +973,7 @@ Device::SetAltInterface(const usb_interface_info* interface)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	ClearEndpoints(interfaceIndex);
+	ClearEndpoints(interfaceIndex, false);
 
 	fCurrentConfiguration->interface[interfaceIndex].active
 		= const_cast<usb_interface_info*>(interface);

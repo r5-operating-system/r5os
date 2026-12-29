@@ -176,6 +176,20 @@ pcbmap(struct denode *dep, u_long findcn, daddr_t *bnp, u_long *cnp, int *sp)
 		}
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	/*
+	 * Haiku: those who look through a folder go on until there is no next
+	 * cluster. In a damaged chain that runs in a circle there always is one.
+	 */
+	if ((dep->de_Attributes & ATTR_DIRECTORY) != 0
+	    && findcn > MAX_DIRECTORY_CLUSTERS) {
+		msdosfs_integrity_error(pmp);
+		return (EIO);
+	}
+	// SPDX-SnippetEnd
+
 	/*
 	 * All other files do I/O in cluster sized blocks
 	 */
@@ -277,6 +291,43 @@ hiteof:;
 	return (E2BIG);
 }
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*
+ * Haiku: how many clusters of a file or folder can be used, when pcbmap() gave
+ * an error. *_damaged tells that the chain leads out of the volume after them.
+ * Returns an error when the FAT cannot be read, or when not even the first
+ * cluster is good.
+ */
+int
+r5_good_chain_length(struct denode *dep, u_long *_count, bool *_damaged)
+{
+	struct msdosfsmount *pmp = dep->de_pmp;
+	u_long cn = dep->de_StartCluster;
+	u_long count = 0;
+
+	*_damaged = false;
+	while (cn >= CLUST_FIRST && cn <= pmp->pm_maxcluster) {
+		int error;
+
+		if (++count > MAX_DIRECTORY_CLUSTERS)
+			return (EIO);
+		error = fatentry(FAT_GET, pmp, cn, &cn, 0);
+		if (error != 0)
+			return (error);
+	}
+	if (count == 0)
+		return (EIO);
+
+	/* fatentry() maps all reserved values, and they all count as the end */
+	if (cn < CLUST_RSRVD)
+		*_damaged = true;
+	*_count = count;
+	return (0);
+}
+// SPDX-SnippetEnd
+
 /*
  * Find the closest entry in the FAT cache to the cluster we are looking
  * for.
@@ -360,9 +411,23 @@ updatefats(struct msdosfsmount *pmp, struct buf *bp, u_long fatbn)
 			cleanfat = 32;
 		for (i = 1; i < pmp->pm_FATs; i++) {
 			fatbn += pmp->pm_FATsecs;
-			/* getblk() never fails */
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			bpn = getblk(pmp->pm_devvp, fatbn, bp->b_bcount,
 			    0, 0, 0);
+			/*
+			 * Haiku: this reads the block, and fails when it is bad or
+			 * when the disk is gone. The other copies are still written.
+			 * The copies differ now, so the volume stays marked as dirty.
+			 */
+			if (bpn == NULL) {
+				printf("%s: FAT copy %d not updated: read error\n",
+				    pmp->pm_mountp->mnt_stat.f_mntonname, i);
+				pmp->pm_mountp->mnt_needs_check = 1;
+				continue;
+			}
+			// SPDX-SnippetEnd
 			memcpy(bpn->b_data, bp->b_data, bp->b_bcount);
 			/* Force the clean bit on in the other copies. */
 			if (cleanfat == 16)
@@ -861,7 +926,16 @@ freeclusterchain(struct msdosfsmount *pmp, u_long cluster)
 	u_long readcn, lbn = -1;
 
 	MSDOSFS_LOCK_MP(pmp);
-	while (cluster >= CLUST_FIRST && cluster <= pmp->pm_maxcluster) {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	/*
+	 * Haiku: on a damaged volume, a chain can hold clusters of another file.
+	 * They stay in use then, and a disk check can give them back. This looks
+	 * again for every cluster, because the damage can be found meanwhile.
+	 */
+	while (cluster >= CLUST_FIRST && cluster <= pmp->pm_maxcluster &&
+	    pmp->pm_mountp->mnt_integrity_error == 0) {
 		byteoffset = FATOFS(pmp, cluster);
 		fatblock(pmp, byteoffset, &bn, &bsize, &bo);
 		if (lbn != bn) {
@@ -908,6 +982,7 @@ freeclusterchain(struct msdosfsmount *pmp, u_long cluster)
 		if ((cluster | ~pmp->pm_fatmask) >= CLUST_RSRVD)
 			cluster |= pmp->pm_fatmask;
 	}
+	// SPDX-SnippetEnd
 	if (bp)
 		updatefats(pmp, bp, bn);
 	MSDOSFS_UNLOCK_MP(pmp);
@@ -1032,13 +1107,40 @@ extendfile(struct denode *dep, u_long count, struct buf **bpp, u_long *ncp,
 	 * If the "file's last cluster" cache entry is empty, and the file
 	 * is not empty, then fill the cache entry by calling pcbmap().
 	 */
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if (dep->de_fc[FC_LASTFC].fc_frcn == FCE_EMPTY &&
 	    dep->de_StartCluster != 0) {
-		error = pcbmap(dep, 0xffff, 0, &cn, 0);
+		/*
+		 * Haiku: look past the end of any chain. A file can have more than
+		 * 0xffff clusters, and then this found one in the middle of the
+		 * file. No chain can have more clusters than the volume.
+		 */
+		error = pcbmap(dep, (dep->de_Attributes & ATTR_DIRECTORY) != 0 ?
+		    MAX_DIRECTORY_CLUSTERS : pmp->pm_maxcluster, 0, &cn, 0);
 		/* we expect it to return E2BIG */
+		if (error == 0) {
+			/* the chain has no end, it runs in a circle */
+			msdosfs_integrity_error(pmp);
+			return (EIO);
+		}
 		if (error != E2BIG)
 			return (error);
 	}
+
+	/*
+	 * Haiku: a file with fewer clusters than its size needs is damaged. What
+	 * is added would end up in the part that is missing, not at the end.
+	 */
+	if ((dep->de_Attributes & ATTR_DIRECTORY) == 0) {
+		cn = 0;
+		if (dep->de_StartCluster != 0)
+			cn = dep->de_fc[FC_LASTFC].fc_frcn + 1;
+		if (cn < de_clcount(pmp, dep->de_FileSize))
+			return (EIO);
+	}
+	// SPDX-SnippetEnd
 
 	dep->de_fc[FC_NEXTTOLASTFC].fc_frcn =
 	    dep->de_fc[FC_LASTFC].fc_frcn;
@@ -1081,7 +1183,12 @@ extendfile(struct denode *dep, u_long count, struct buf **bpp, u_long *ncp,
 					 dep->de_fc[FC_LASTFC].fc_fsrcn,
 					 0, cn);
 			if (error) {
-				clusterfree(pmp, cn);
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				/* Haiku: all the new ones, not only the first */
+				(void)freeclusterchain(pmp, cn);
+				// SPDX-SnippetEnd
 				return (error);
 			}
 			frcn = dep->de_fc[FC_LASTFC].fc_frcn + 1;
@@ -1106,18 +1213,39 @@ extendfile(struct denode *dep, u_long count, struct buf **bpp, u_long *ncp,
 					bp = getblk(DETOV(dep),
 					    frcn++,
 					    pmp->pm_bpcluster, 0, 0, 0);
+					// SPDX-SnippetBegin
+					// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+					// SPDX-License-Identifier: MIT
+					/* Haiku: getblk() can fail */
+					if (bp == NULL)
+						return (EIO);
+					// SPDX-SnippetEnd
 					/*
 					 * Do the bmap now, as in msdosfs_write
 					 */
-					if (pcbmap(dep,
-					    bp->b_lblkno,
-					    &blkno, 0, 0))
-						bp->b_blkno = -1;
-					if (bp->b_blkno == -1)
-						panic("extendfile: pcbmap");
-					else
-						bp->b_blkno = blkno;
+					// SPDX-SnippetBegin
+					// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+					// SPDX-License-Identifier: MIT
+					/*
+					 * Haiku: this can read the FAT, so it fails when
+					 * the disk is gone. That was a panic.
+					 */
+					error = pcbmap(dep, bp->b_lblkno, &blkno,
+					    0, 0);
+					if (error != 0) {
+						brelse(bp);
+						return (error == E2BIG ? EIO : error);
+					}
+					bp->b_blkno = blkno;
+					// SPDX-SnippetEnd
 				}
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				/* Haiku: the caller takes the new clusters off again */
+				if (bp == NULL)
+					return (EIO);
+				// SPDX-SnippetEnd
 				clrbuf(bp);
 				if (bpp) {
 					*bpp = bp;
@@ -1125,9 +1253,21 @@ extendfile(struct denode *dep, u_long count, struct buf **bpp, u_long *ncp,
 				} else {
 					bdwrite(bp);
 				}
-				if (vm_page_count_severe() ||
-				    buf_dirty_count_severe())
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				/*
+				 * Haiku: this waits for pages that are being written,
+				 * and writing one needs the node, which is locked here.
+				 * While v_resizing is set, no page got anything from the
+				 * code above. A directory has no file cache at all.
+				 */
+				if ((dep->de_Attributes & ATTR_DIRECTORY) == 0 &&
+				    !DETOV(dep)->v_resizing &&
+				    (vm_page_count_severe() ||
+				    buf_dirty_count_severe()))
 					vn_fsync_buf(DETOV(dep), MNT_WAIT);
+				// SPDX-SnippetEnd
 			}
 		}
 	}
@@ -1235,3 +1375,32 @@ markvoldirty_upgrade(struct msdosfsmount *pmp, bool dirty, bool rw_upgrade)
 	/* Write out the modified FAT block synchronously. */
 	return (bwrite(bp));
 }
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*
+ * Haiku: whether the volume is marked as dirty: it was not unmounted, or a
+ * system found something wrong. FAT12 has no such mark.
+ */
+bool
+r5_is_volume_dirty(struct msdosfsmount *pmp)
+{
+	struct buf *bp;
+	u_long bn, bo, bsize;
+	bool dirty;
+
+	if (FAT12(pmp))
+		return (false);
+
+	fatblock(pmp, FATOFS(pmp, 1), &bn, &bsize, &bo);
+	if (bread(pmp->pm_devvp, bn, bsize, NOCRED, &bp) != 0)
+		return (true);
+	if (FAT32(pmp))
+		dirty = (getulong(&bp->b_data[bo]) & 0x08000000) == 0;
+	else
+		dirty = (getushort(&bp->b_data[bo]) & 0x8000) == 0;
+	brelse(bp);
+	return (dirty);
+}
+// SPDX-SnippetEnd

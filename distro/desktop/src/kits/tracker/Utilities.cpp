@@ -63,6 +63,11 @@ All rights reserved.
 // SPDX-SnippetEnd
 #include <OS.h>
 #include <PopUpMenu.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <R5Icons.h>
+// SPDX-SnippetEnd
 #include <Region.h>
 #include <StorageDefs.h>
 #include <TextView.h>
@@ -689,16 +694,13 @@ DraggableIcon::DraggableIcon(BRect rect, const char* name,
 	fMessage(*message),
 	fTarget(target)
 {
-	fBitmap = new BBitmap(Bounds(), kDefaultIconDepth);
-	BMimeType mime(type);
-	status_t result = mime.GetIcon(fBitmap, which);
-	ASSERT(mime.IsValid());
-	if (result != B_OK) {
-		PRINT(("failed to get icon for %s, %s\n", type, strerror(result)));
-		BMimeType mime(B_FILE_MIMETYPE);
-		ASSERT(mime.IsInstalled());
-		mime.GetIcon(fBitmap, which);
-	}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fBitmap = NULL;
+	fType = type;
+	_MakeIcon();
+// SPDX-SnippetEnd
 }
 
 
@@ -713,6 +715,31 @@ DraggableIcon::SetTarget(BMessenger target)
 {
 	fTarget = target;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+DraggableIcon::_MakeIcon()
+{
+	delete fBitmap;
+	fBitmap = new BBitmap(Bounds(), kDefaultIconDepth);
+	fScale = r5_sharp_scale();
+
+	const icon_size which = (icon_size)(Bounds().IntegerWidth() + 1);
+	BMimeType mime(fType.String());
+	status_t result = mime.GetIcon(fBitmap, which);
+	ASSERT(mime.IsValid());
+	if (result != B_OK) {
+		PRINT(("failed to get icon for %s, %s\n", fType.String(),
+			strerror(result)));
+		BMimeType fileType(B_FILE_MIMETYPE);
+		ASSERT(fileType.IsInstalled());
+		fileType.GetIcon(fBitmap, which);
+	}
+}
+// SPDX-SnippetEnd
 
 
 BRect
@@ -786,6 +813,13 @@ DraggableIcon::DragStarted(BMessage*)
 void
 DraggableIcon::Draw(BRect)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// app_server draws the window again when the scale changes
+	if (fScale != r5_sharp_scale())
+		_MakeIcon();
+// SPDX-SnippetEnd
 	SetDrawingMode(B_OP_ALPHA);
 	SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
 	DrawBitmap(fBitmap);
@@ -1061,7 +1095,16 @@ TitledSeparatorItem::Draw()
 	parent->DrawString(truncatedLabel.String());
 
 	parent->MovePenTo(loc);
-	parent->SetHighColor(ShiftMenuBackgroundColor(B_DISABLED_LABEL_TINT));
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The tint only darkens, so on a dark menu the title is the menu's text
+	// color toward the background.
+	rgb_color menuColor = ui_color(B_MENU_BACKGROUND_COLOR);
+	parent->SetHighColor(menuColor.IsDark()
+		? mix_color(menuColor, ui_color(B_MENU_ITEM_TEXT_COLOR), 140)
+		: ShiftMenuBackgroundColor(B_DISABLED_LABEL_TINT));
+// SPDX-SnippetEnd
 	parent->DrawString(truncatedLabel.String());
 
 	parent->PopState();
@@ -1404,9 +1447,12 @@ StringToScalar(const char* text)
 int32
 ListIconSize()
 {
-	static int32 sIconSize = be_control_look->ComposeIconSize(B_MINI_ICON)
-		.IntegerWidth() + 1;
-	return sIconSize;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// not kept: the size of the plain font can change
+	return be_control_look->ComposeIconSize(B_MINI_ICON).IntegerWidth() + 1;
+// SPDX-SnippetEnd
 }
 
 

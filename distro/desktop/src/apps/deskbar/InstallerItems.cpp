@@ -367,10 +367,16 @@ launch(const char* signature, const char* fallback)
 		return;
 	BPath path;
 	entry_ref ref;
+	status_t refStatus = B_ENTRY_NOT_FOUND;
 	if (find_directory(B_SYSTEM_APPS_DIRECTORY, &path) == B_OK
 		&& path.Append(fallback) == B_OK
 		&& get_ref_for_path(path.Path(), &ref) == B_OK) {
-		be_roster->Launch(&ref);
+		refStatus = be_roster->Launch(&ref);
+	}
+	// The pill's DriveSetup "did nothing" without a trace (X1, 16 Dec 2026).
+	if (refStatus != B_OK && refStatus != B_ALREADY_RUNNING) {
+		syslog(LOG_WARNING, "Deskbar: the pill could not start %s: %s, %s\n",
+			fallback, strerror(status), strerror(refStatus));
 	}
 }
 

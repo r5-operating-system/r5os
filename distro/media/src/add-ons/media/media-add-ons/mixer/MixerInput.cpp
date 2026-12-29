@@ -78,6 +78,12 @@ MixerInput::MixerInput(MixerCore* core, const media_input& input,
 		}
 	}
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fPeak[0] = 0;
+	fPeak[1] = 0;
+// SPDX-SnippetEnd
 	fix_multiaudio_format(&fInput.format.u.raw_audio);
 	PRINT_INPUT("MixerInput::MixerInput", fInput);
 	PRINT_CHANNEL_MASK(fInput.format);

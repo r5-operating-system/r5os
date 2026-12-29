@@ -781,7 +781,12 @@ UHCI::~UHCI()
 	Lock();
 	transfer_data *transfer = fFirstTransfer;
 	while (transfer) {
-		transfer->transfer->Finished(B_CANCELED, 0);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (transfer->transfer != NULL)
+			transfer->transfer->Finished(B_CANCELED, 0);
+		// SPDX-SnippetEnd
 		delete transfer->transfer;
 
 		transfer_data *next = transfer->link;
@@ -905,7 +910,6 @@ UHCI::SubmitTransfer(Transfer *transfer)
 		return result;
 	}
 
-	queue->AppendTransfer(transferQueue);
 	return B_OK;
 }
 
@@ -1027,55 +1031,95 @@ UHCI::CancelQueuedTransfers(Pipe *pipe, bool force)
 	if (!Lock())
 		return B_ERROR;
 
-	struct transfer_entry {
-		Transfer *			transfer;
-		transfer_entry *	next;
-	};
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Wait for a transfer of this pipe that is being finished. It can have
+	// another fragment, and is on the list again after that.
+	// The same for another cancel: only one of them stores the data toggle.
+	while (fProcessingPipe == pipe || IsBeingCanceled(pipe)) {
+		Unlock();
+		snooze(1000);
+		if (!Lock())
+			return B_ERROR;
+	}
 
-	transfer_entry *list = NULL;
+	// Take them out of the schedule first, and wait until the controller is done
+	// with them. Changing the descriptors while it has them does not work: it
+	// writes the status back as it was, and the transfer goes on (#6233). Until
+	// then they keep their transfer, and a new one on this pipe waits.
+	bool isLinked = false;
+	for (transfer_data* it = fFirstTransfer; it != NULL; it = it->link) {
+		if (it->transfer == NULL || it->transfer->TransferPipe() != pipe)
+			continue;
+
+		it->canceled = true;
+		if (!it->waiting) {
+			it->queue->RemoveTransfer(it->transfer_queue);
+			isLinked = true;
+		}
+	}
+	if (isLinked) {
+		Unlock();
+		WaitForNextFrame();
+		if (!Lock())
+			return B_ERROR;
+	}
+
+	// Linked through the transfers, so that no memory is needed: one that
+	// cannot be put on the list would end without its callback.
+	Transfer* first = NULL;
+	Transfer* last = NULL;
+	// SPDX-SnippetEnd
 	transfer_data *current = fFirstTransfer;
 	while (current) {
-		if (current->transfer && current->transfer->TransferPipe() == pipe) {
-			// clear the active bit so the descriptors are canceled
-			uhci_td *descriptor = current->first_descriptor;
-			while (descriptor) {
-				descriptor->status &= ~TD_STATUS_ACTIVE;
-				descriptor = (uhci_td *)descriptor->link_log;
-			}
-
-			transfer_entry *entry
-				= (transfer_entry *)malloc(sizeof(transfer_entry));
-			if (entry != NULL) {
-				entry->transfer = current->transfer;
-				current->transfer = NULL;
-				entry->next = list;
-				list = entry;
-			}
-
-			current->canceled = true;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// (one that was queued during the wait goes on)
+		if (!current->canceled || current->transfer == NULL
+			|| current->transfer->TransferPipe() != pipe) {
+			current = current->link;
+			continue;
 		}
+
+		// the packets that went through moved the toggle of the device
+		if (!current->waiting)
+			StoreDataToggle(current);
+
+		if (last != NULL)
+			last->SetNext(current->transfer);
+		else
+			first = current->transfer;
+		last = current->transfer;
+		current->transfer = NULL;
+		// SPDX-SnippetEnd
 		current = current->link;
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	StartWaitingTransfer(pipe);
+	// SPDX-SnippetEnd
 
 	Unlock();
 
-	while (list != NULL) {
-		transfer_entry *next = list->next;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	while (first != NULL) {
+		Transfer* next = first->Next();
 
 		// if the transfer is canceled by force, the one causing the
 		// cancel is possibly not the one who initiated the transfer
 		// and the callback is likely not safe anymore
 		if (!force)
-			list->transfer->Finished(B_CANCELED, 0);
+			first->Finished(B_CANCELED, 0);
 
-		delete list->transfer;
-		free(list);
-		list = next;
+		delete first;
+		first = next;
 	}
-
-	// wait for any transfers that might have made it before canceling
-	while (fProcessingPipe == pipe)
-		snooze(1000);
+	// SPDX-SnippetEnd
 
 	// notify the finisher so it can clean up the canceled transfers
 	release_sem_etc(fFinishTransfersSem, 1, B_DO_NOT_RESCHEDULE);
@@ -1083,6 +1127,9 @@ UHCI::CancelQueuedTransfers(Pipe *pipe, bool force)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 status_t
 UHCI::CancelQueuedIsochronousTransfers(Pipe *pipe, bool force)
 {
@@ -1103,7 +1150,9 @@ UHCI::CancelQueuedIsochronousTransfers(Pipe *pipe, bool force)
 		isochronous_transfer_data *prev = NULL;
 		while (current) {
 			isochronous_transfer_data *next = current->link;
-			if (current->transfer->TransferPipe() == pipe) {
+			if (current->transfer == NULL
+				|| current->transfer->TransferPipe() == pipe) {
+				// (one without a transfer was cancelled before the halt)
 				// detach from the active list so the finisher cannot also
 				// touch it, then move it to our local free list
 				if (prev != NULL)
@@ -1138,19 +1187,16 @@ UHCI::CancelQueuedIsochronousTransfers(Pipe *pipe, bool force)
 		}
 		UnlockIsochronous();
 
-		bool found = (removed != NULL);
 		while (removed != NULL) {
 			isochronous_transfer_data *next = removed->link;
 
 			// Deleting the Transfer releases its reference on the pipe (this
 			// is what lets WaitForIdle() succeed); skip the callback when
 			// forced, as the regular cancel path does.
-			if (!force)
+			if (!force && removed->transfer != NULL)
 				removed->transfer->Finished(B_CANCELED, 0);
 
-			uint32 packetCount
-				= removed->transfer->IsochronousData()->packet_count;
-			for (uint32 i = 0; i < packetCount; i++)
+			for (uint32 i = 0; i <= removed->last_to_process; i++)
 				FreeDescriptor(removed->descriptors[i]);
 
 			delete [] removed->descriptors;
@@ -1159,45 +1205,54 @@ UHCI::CancelQueuedIsochronousTransfers(Pipe *pipe, bool force)
 			removed = next;
 		}
 
-		if (!found)
-			TRACE_ERROR("no isochronous transfer found!\n");
-		return found ? B_OK : B_ERROR;
+		return B_OK;
 	}
 
-	// Normal path (controller running): mark the descriptors inactive and let
-	// the finisher thread complete the transfers as the controller advances
-	// past their frames.
+	// Normal path (controller running): mark the descriptors inactive. The
+	// finisher thread frees them as the controller advances past their frames,
+	// but the transfers end here, with their callbacks.
+	if (!LockIsochronous())
+		return B_ERROR;
+
+	int32 count = 0;
 	isochronous_transfer_data *current = fFirstIsochronousTransfer;
-	bool found = false;
-
-	while (current) {
-		if (current->transfer->TransferPipe() == pipe) {
-			int32 packetCount
-				= current->transfer->IsochronousData()->packet_count;
-			// Clear the active bit on every descriptor so the controller
-			// stops processing them, then clear is_active so the finisher
-			// thread skips the Finished() callback and just frees the memory.
-			for (int32 i = 0; i < packetCount; i++)
-				current->descriptors[i]->status &= ~TD_STATUS_ACTIVE;
-
-			current->is_active = false;
-			found = true;
-		}
-
-		current = current->link;
+	for (; current != NULL; current = current->link) {
+		if (current->transfer == NULL
+			|| current->transfer->TransferPipe() != pipe)
+			continue;
+		for (uint32 i = 0; i <= current->last_to_process; i++)
+			current->descriptors[i]->status &= ~TD_STATUS_ACTIVE;
+		count++;
 	}
 
-	// Wake the finisher so it walks the frame list and frees the canceled
-	// transfers: their descriptors are inactive now and raise no completion
-	// interrupts, and the pipe destructor's WaitForIdle() blocks until the
-	// finisher has dropped every reference.
-	if (found)
-		release_sem_etc(fFinishIsochronousTransfersSem, 1, B_DO_NOT_RESCHEDULE);
+	// One that a callback queues comes behind these.
+	while (count-- > 0) {
+		current = fFirstIsochronousTransfer;
+		while (current != NULL && (current->transfer == NULL
+				|| current->transfer->TransferPipe() != pipe))
+			current = current->link;
+		if (current == NULL)
+			break;
 
-	if (!found)
-		TRACE_ERROR("no isochronous transfer found!\n");
-	return found ? B_OK : B_ERROR;
+		Transfer* transfer = current->transfer;
+		current->transfer = NULL;
+		current->is_active = false;
+		UnlockIsochronous();
+
+		if (!force)
+			transfer->Finished(B_CANCELED, 0);
+		delete transfer;
+
+		// Wake the finisher: these descriptors raise no interrupt any more.
+		release_sem_etc(fFinishIsochronousTransfersSem, 1,
+			B_DO_NOT_RESCHEDULE);
+		if (!LockIsochronous())
+			return B_ERROR;
+	}
+	UnlockIsochronous();
+	return B_OK;
 }
+// SPDX-SnippetEnd
 
 
 status_t
@@ -1271,7 +1326,6 @@ UHCI::SubmitRequest(Transfer *transfer)
 		return result;
 	}
 
-	queue->AppendTransfer(transferQueue);
 	return B_OK;
 }
 
@@ -1309,19 +1363,40 @@ UHCI::AddPendingTransfer(Transfer *transfer, Queue *queue,
 	}
 
 	// We do not support queuing other transfers in tandem with a fragmented one.
-	transfer_data *it = fFirstTransfer;
-	while (it) {
-		if (it->transfer && it->transfer->TransferPipe() == transfer->TransferPipe()
-				&& it->transfer->IsFragmented()) {
-			TRACE_ERROR("cannot submit transfer: a fragmented transfer is queued\n");
-
-			Unlock();
-			delete data;
-			return B_DEV_RESOURCE_CONFLICT;
-		}
-
-		it = it->link;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	bool conflict = fProcessingFragmented != NULL
+		&& fProcessingFragmented != transfer
+		&& fProcessingFragmented->TransferPipe() == transfer->TransferPipe();
+	for (transfer_data* it = fFirstTransfer; it != NULL && !conflict;
+			it = it->link) {
+		conflict = it->transfer != NULL && !it->canceled
+			&& it->transfer->TransferPipe() == transfer->TransferPipe()
+			&& it->transfer->IsFragmented();
 	}
+	if (conflict) {
+		TRACE_ERROR("cannot submit transfer: a fragmented transfer is queued\n");
+		Unlock();
+		delete data;
+		return B_DEV_RESOURCE_CONFLICT;
+	}
+	if (fProcessingFragmented == transfer) {
+		// its next fragment: from here on it is on the list again
+		fProcessingFragmented = NULL;
+	}
+
+	// One transfer at a time for each pipe. With a queue head of its own the
+	// controller would run the next one at the same time, and with the data
+	// toggle of now. One that is being canceled counts too: the controller
+	// can still have it, and a packet that comes in would go there (#6233).
+	data->waiting = false;
+	for (transfer_data* it = fFirstTransfer; it != NULL && !data->waiting;
+			it = it->link) {
+		data->waiting = it->transfer != NULL
+			&& it->transfer->TransferPipe() == transfer->TransferPipe();
+	}
+	// SPDX-SnippetEnd
 
 	if (fLastTransfer)
 		fLastTransfer->link = data;
@@ -1329,9 +1404,116 @@ UHCI::AddPendingTransfer(Transfer *transfer, Queue *queue,
 		fFirstTransfer = data;
 
 	fLastTransfer = data;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Link the queue head under the same lock. In between, a cancel could
+	// mark the transfer, and the finisher then took it out of a queue it was
+	// not in yet and freed it: the queue head linked here afterwards was
+	// freed memory, and once that was used again the controller no longer
+	// reached the transfers behind it (#5885).
+	if (!data->waiting)
+		StartTransfer(data);
+	// SPDX-SnippetEnd
+
 	Unlock();
 	return B_OK;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Gives a transfer to the controller. The controller is locked. */
+void
+UHCI::StartTransfer(transfer_data* data)
+{
+	if (data->data_descriptor == data->first_descriptor) {
+		// Not a request, which has its own toggles. The pipe can have got
+		// another one since the descriptors were made.
+		const uint32 toggle = data->transfer->TransferPipe()->DataToggle()
+			? TD_TOKEN_DATA1 : 0;
+		uhci_td* descriptor = data->first_descriptor;
+		if ((descriptor->token & TD_TOKEN_DATA1) != toggle) {
+			while (descriptor != NULL) {
+				descriptor->token ^= TD_TOKEN_DATA1;
+				descriptor = (uhci_td*)descriptor->link_log;
+			}
+		}
+	}
+
+	data->waiting = false;
+	data->queue->AppendTransfer(data->transfer_queue);
+}
+
+
+/*!	The transfer before it on this pipe is off the list and has stored its data
+	toggle: starts the one that waited for that. The controller is locked.
+*/
+void
+UHCI::StartWaitingTransfer(Pipe* pipe)
+{
+	for (transfer_data* it = fFirstTransfer; it != NULL; it = it->link) {
+		if (it->transfer != NULL && it->transfer->TransferPipe() == pipe) {
+			if (it->waiting && !it->canceled)
+				StartTransfer(it);
+			return;
+		}
+	}
+}
+
+
+/*!	Whether a cancel for \a pipe (NULL: for any pipe) still waits for the
+	controller. The controller is locked.
+*/
+bool
+UHCI::IsBeingCanceled(Pipe* pipe)
+{
+	for (transfer_data* it = fFirstTransfer; it != NULL; it = it->link) {
+		if (it->canceled && it->transfer != NULL
+			&& (pipe == NULL || it->transfer->TransferPipe() == pipe)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+
+/*!	Waits until the controller no longer uses what was taken out of the
+	schedule: it starts at the top of the schedule in each frame.
+*/
+void
+UHCI::WaitForNextFrame()
+{
+	const uint16 frame = ReadReg16(UHCI_FRNUM);
+	for (int32 i = 0; i < 20 && !fHostControllerHalted
+			&& ReadReg16(UHCI_FRNUM) == frame; i++) {
+		snooze(1000);
+	}
+}
+
+
+/*!	Gives the pipe the toggle of the first packet that did not go through. The
+	controller no longer changes the descriptors.
+*/
+void
+UHCI::StoreDataToggle(transfer_data* data)
+{
+	if (data->data_descriptor == NULL)
+		return;
+
+	bool toggle = false;
+	for (uhci_td* descriptor = data->data_descriptor; descriptor != NULL;
+			descriptor = (uhci_td*)descriptor->link_log) {
+		toggle = (descriptor->token & TD_TOKEN_DATA1) != 0;
+		if ((descriptor->status & (TD_STATUS_ACTIVE | TD_ERROR_MASK)) != 0)
+			break;
+		toggle = !toggle;
+	}
+	data->transfer->TransferPipe()->SetDataToggle(toggle);
+}
+// SPDX-SnippetEnd
 
 
 status_t
@@ -1550,6 +1732,12 @@ UHCI::SubmitIsochronous(Transfer *transfer)
 		*isochronousData->starting_frame_number = currentFrame;
 
 	// Add transfer to the list
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// (from then on a cancel can end it, and the finisher frees the descriptors)
+	const uint32 packetCount = isochronousData->packet_count;
+	// SPDX-SnippetEnd
 	status_t result = AddPendingIsochronousTransfer(transfer, isoRequest,
 		directionIn, currentFrame);
 	if (result < B_OK) {
@@ -1566,11 +1754,14 @@ UHCI::SubmitIsochronous(Transfer *transfer)
 	// Insert the Transfer Descriptor by starting at
 	// the starting_frame_number entry
 	// TODO: We don't consider bInterval, and assume it's 1!
-	for (uint32 i = 0; i < isochronousData->packet_count; i++) {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	for (uint32 i = 0; i < packetCount; i++) {
 		result = LinkIsochronousDescriptor(isoRequest[i], currentFrame);
 		if (result < B_OK) {
 			TRACE_ERROR("failed to add pending isochronous transfer\n");
-			for (uint32 i = 0; i < isochronousData->packet_count; i++)
+			for (uint32 i = 0; i < packetCount; i++)
 				FreeDescriptor(isoRequest[i]);
 			delete [] isoRequest;
 			return result;
@@ -1579,6 +1770,7 @@ UHCI::SubmitIsochronous(Transfer *transfer)
 		fFrameBandwidth[currentFrame] -= bandwidth;
 		currentFrame = (currentFrame + 1) % NUMBER_OF_FRAMES;
 	}
+	// SPDX-SnippetEnd
 
 	// Wake up the isochronous finisher thread
 	release_sem_etc(fFinishIsochronousTransfersSem, 1, B_DO_NOT_RESCHEDULE);
@@ -1587,25 +1779,38 @@ UHCI::SubmitIsochronous(Transfer *transfer)
 }
 
 
-isochronous_transfer_data *
-UHCI::FindIsochronousTransfer(uhci_td *descriptor)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	If this is the last descriptor of a transfer, takes that off the list. A
+	cancel does not find it any more then.
+*/
+isochronous_transfer_data*
+UHCI::TakeIsochronousTransfer(uhci_td* descriptor)
 {
-	// Simply check every last descriptor of the isochronous transfer list
-	if (LockIsochronous()) {
-		isochronous_transfer_data *transfer = fFirstIsochronousTransfer;
-		if (transfer) {
-			while (transfer->descriptors[transfer->last_to_process]
-				!= descriptor) {
-				transfer = transfer->link;
-				if (!transfer)
-					break;
-			}
-		}
-		UnlockIsochronous();
-		return transfer;
+	if (!LockIsochronous())
+		return NULL;
+
+	isochronous_transfer_data* previous = NULL;
+	isochronous_transfer_data* transfer = fFirstIsochronousTransfer;
+	while (transfer != NULL
+		&& transfer->descriptors[transfer->last_to_process] != descriptor) {
+		previous = transfer;
+		transfer = transfer->link;
 	}
-	return NULL;
+	if (transfer != NULL) {
+		if (previous != NULL)
+			previous->link = transfer->link;
+		else
+			fFirstIsochronousTransfer = transfer->link;
+		if (transfer == fLastIsochronousTransfer)
+			fLastIsochronousTransfer = previous;
+		transfer->link = NULL;
+	}
+	UnlockIsochronous();
+	return transfer;
 }
+// SPDX-SnippetEnd
 
 
 status_t
@@ -1677,7 +1882,11 @@ UHCI::DetachIsochronousDescriptors(isochronous_transfer_data *transfer)
 	if (!LockIsochronous())
 		return;
 
-	uint32 packetCount = transfer->transfer->IsochronousData()->packet_count;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	uint32 packetCount = transfer->last_to_process + 1;
+	// SPDX-SnippetEnd
 	int32 detached = 0;
 	for (uint32 i = 0; i < packetCount; i++) {
 		uhci_td *descriptor = transfer->descriptors[i];
@@ -1825,6 +2034,17 @@ UHCI::FinishTransfers()
 			uhci_td *descriptor = transfer->first_descriptor;
 			status_t callbackStatus = B_OK;
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (transfer->canceled) {
+				// Whatever its descriptors say. It is still being canceled
+				// while it has a transfer.
+				descriptor = NULL;
+				transferDone = transfer->transfer == NULL;
+			}
+			// SPDX-SnippetEnd
+
 			while (descriptor) {
 				uint32 status = descriptor->status;
 				if (status & TD_STATUS_ACTIVE) {
@@ -1902,6 +2122,18 @@ UHCI::FinishTransfers()
 			// it doesn't get canceled while we still process it
 			transfer_data *next = transfer->link;
 			if (Lock()) {
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				if (transfer->canceled && transfer->transfer != NULL) {
+					// a cancel came first, and still waits for the controller
+					Unlock();
+					lastTransfer = transfer;
+					transfer = next;
+					continue;
+				}
+				// SPDX-SnippetEnd
+
 				if (lastTransfer)
 					lastTransfer->link = transfer->link;
 
@@ -1915,6 +2147,24 @@ UHCI::FinishTransfers()
 				if (!transfer->canceled)
 					fProcessingPipe = transfer->transfer->TransferPipe();
 
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				if (!transfer->canceled && transfer->transfer->IsFragmented())
+					fProcessingFragmented = transfer->transfer;
+
+				// Store the data toggle for next time, before another transfer
+				// can start. After an error the last descriptor did not go
+				// through. Clearing a stall starts at 0 again.
+				if (!transfer->canceled) {
+					if (callbackStatus != B_DEV_STALLED) {
+						StoreDataToggle(transfer);
+						StartWaitingTransfer(
+							transfer->transfer->TransferPipe());
+					}
+				}
+				// SPDX-SnippetEnd
+
 				transfer->link = NULL;
 				Unlock();
 			}
@@ -1923,29 +2173,49 @@ UHCI::FinishTransfers()
 			if (!transfer->canceled) {
 				size_t actualLength = 0;
 				if (callbackStatus == B_OK) {
-					uint8 lastDataToggle = 0;
 					if (transfer->data_descriptor && transfer->incoming) {
 						// data to read out
 						generic_io_vec *vector = transfer->transfer->Vector();
 						size_t vectorCount = transfer->transfer->VectorCount();
 
-						transfer->transfer->PrepareKernelAccess();
-						actualLength = ReadDescriptorChain(
-							transfer->data_descriptor,
-							vector, vectorCount, transfer->transfer->IsPhysical(),
-							&lastDataToggle);
+						// SPDX-SnippetBegin
+						// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+						// SPDX-License-Identifier: MIT
+						callbackStatus
+							= transfer->transfer->PrepareKernelAccess();
+						if (callbackStatus == B_OK) {
+							actualLength = ReadDescriptorChain(
+								transfer->data_descriptor, vector, vectorCount,
+								transfer->transfer->IsPhysical(), NULL);
+						}
+						// SPDX-SnippetEnd
 					} else if (transfer->data_descriptor) {
 						// read the actual length that was sent
+						// SPDX-SnippetBegin
+						// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+						// SPDX-License-Identifier: MIT
 						actualLength = ReadActualLength(
-							transfer->data_descriptor, &lastDataToggle);
+							transfer->data_descriptor, NULL);
+						// SPDX-SnippetEnd
 					}
-
-					transfer->transfer->TransferPipe()->SetDataToggle(lastDataToggle == 0);
 
 					if (transfer->transfer->IsFragmented()) {
 						// this transfer may still have data left
 						TRACE("advancing fragmented transfer\n");
+						// SPDX-SnippetBegin
+						// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+						// SPDX-License-Identifier: MIT
+						const bool isFull = actualLength
+							== transfer->transfer->FragmentLength();
+						// SPDX-SnippetEnd
 						transfer->transfer->AdvanceByFragment(actualLength);
+						// SPDX-SnippetBegin
+						// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+						// SPDX-License-Identifier: MIT
+						// A short packet ends the transfer: drop what is left of it.
+						while (!isFull && transfer->transfer->FragmentLength() > 0)
+							transfer->transfer->AdvanceByFragment(0);
+						// SPDX-SnippetEnd
 						if (transfer->transfer->FragmentLength() > 0) {
 							TRACE("still %ld bytes left on transfer\n",
 								transfer->transfer->FragmentLength());
@@ -1959,9 +2229,22 @@ UHCI::FinishTransfers()
 
 							// resubmit the advanced transfer so the rest
 							// of the buffers are transmitted over the bus
-							resubmit->PrepareKernelAccess();
-							if (SubmitTransfer(resubmit) != B_OK)
-								resubmit->Finished(B_ERROR, 0);
+							// SPDX-SnippetBegin
+							// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+							// SPDX-License-Identifier: MIT
+							status_t result = resubmit->PrepareKernelAccess();
+							if (result == B_OK)
+								result = SubmitTransfer(resubmit);
+							if (result != B_OK) {
+								if (Lock()) {
+									fProcessingFragmented = NULL;
+									Unlock();
+								}
+								resubmit->Finished(result, 0);
+								delete resubmit;
+							}
+							fProcessingPipe = NULL;
+							// SPDX-SnippetEnd
 
 							transfer = next;
 							continue;
@@ -1973,7 +2256,26 @@ UHCI::FinishTransfers()
 					}
 				}
 
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				// No fragment follows, so the callback may queue a transfer.
+				if (fProcessingFragmented != NULL && Lock()) {
+					fProcessingFragmented = NULL;
+					Unlock();
+				}
+				// SPDX-SnippetEnd
 				transfer->transfer->Finished(callbackStatus, actualLength);
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				if (callbackStatus == B_DEV_STALLED && Lock()) {
+					// Only now: the callback may have cleared the stall, and
+					// with that the data toggle.
+					StartWaitingTransfer(transfer->transfer->TransferPipe());
+					Unlock();
+				}
+				// SPDX-SnippetEnd
 				fProcessingPipe = NULL;
 			}
 
@@ -2158,88 +2460,42 @@ UHCI::FinishIsochronousTransfers()
 			while (!(fFrameList[currentFrame] & FRAMELIST_NEXT_IS_QH)) {
 				uhci_td *current = UnlinkIsochronousDescriptor(currentFrame);
 
-				// FindIsochronousTransfer returns non-NULL only for a
-				// transfer's LAST descriptor; earlier descriptors are simply
-				// unlinked here and freed when their transfer completes.
-				isochronous_transfer_data *transfer
-					= FindIsochronousTransfer(current);
-				if (transfer && transfer->is_active) {
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				// This is non-NULL only for a transfer's LAST descriptor;
+				// earlier descriptors are simply unlinked here and freed when
+				// their transfer completes.
+				isochronous_transfer_data* transfer
+					= TakeIsochronousTransfer(current);
+				if (transfer == NULL)
+					continue;
+
+				// one that was cancelled has had its callback
+				if (transfer->is_active) {
+					status_t status = B_OK;
 					if (current->token & TD_TOKEN_IN) {
 						generic_io_vec *vector = transfer->transfer->Vector();
-						transfer->transfer->PrepareKernelAccess();
-						ReadIsochronousDescriptorChain(transfer, vector);
+						status = transfer->transfer->PrepareKernelAccess();
+						if (status == B_OK)
+							ReadIsochronousDescriptorChain(transfer, vector);
 					}
 
-					// Remove the transfer
-					if (LockIsochronous()) {
-						if (transfer == fFirstIsochronousTransfer) {
-							fFirstIsochronousTransfer = transfer->link;
-							if (transfer == fLastIsochronousTransfer)
-								fLastIsochronousTransfer = NULL;
-						} else {
-							isochronous_transfer_data *temp
-								= fFirstIsochronousTransfer;
-							while (temp != NULL && transfer != temp->link)
-								temp = temp->link;
-
-							if (transfer == fLastIsochronousTransfer)
-								fLastIsochronousTransfer = temp;
-							if (temp != NULL && temp->link != NULL)
-								temp->link = temp->link->link;
-						}
-						UnlockIsochronous();
-					}
-
-					transfer->transfer->Finished(B_OK, 0);
-
-					DetachIsochronousDescriptors(transfer);
-
-					uint32 packetCount =
-						transfer->transfer->IsochronousData()->packet_count;
-					for (uint32 i = 0; i < packetCount; i++)
-						FreeDescriptor(transfer->descriptors[i]);
-
-					delete [] transfer->descriptors;
-					delete transfer->transfer;
-					delete transfer;
-
-					// One completion per wake-up keeps the rate real-time.
-					transferDone = true;
-				} else if (transfer) {
-					// Transfer was cancelled: remove and free without
-					// invoking the callback (caller already cleaned up).
-					if (LockIsochronous()) {
-						if (transfer == fFirstIsochronousTransfer) {
-							fFirstIsochronousTransfer = transfer->link;
-							if (transfer == fLastIsochronousTransfer)
-								fLastIsochronousTransfer = NULL;
-						} else {
-							isochronous_transfer_data *temp
-								= fFirstIsochronousTransfer;
-							while (temp != NULL && transfer != temp->link)
-								temp = temp->link;
-
-							if (transfer == fLastIsochronousTransfer)
-								fLastIsochronousTransfer = temp;
-							if (temp != NULL && temp->link != NULL)
-								temp->link = temp->link->link;
-						}
-						UnlockIsochronous();
-					}
-
-					DetachIsochronousDescriptors(transfer);
-
-					uint32 packetCount =
-						transfer->transfer->IsochronousData()->packet_count;
-					for (uint32 i = 0; i < packetCount; i++)
-						FreeDescriptor(transfer->descriptors[i]);
-
-					delete [] transfer->descriptors;
-					delete transfer->transfer;
-					delete transfer;
-
-					transferDone = true;
+					transfer->transfer->Finished(status, 0);
 				}
+
+				DetachIsochronousDescriptors(transfer);
+
+				for (uint32 i = 0; i <= transfer->last_to_process; i++)
+					FreeDescriptor(transfer->descriptors[i]);
+
+				delete [] transfer->descriptors;
+				delete transfer->transfer;
+				delete transfer;
+
+				// One completion per wake-up keeps the rate real-time.
+				transferDone = true;
+				// SPDX-SnippetEnd
 			}
 
 			// Reset this frame's bandwidth and advance to the next one.
@@ -2280,18 +2536,6 @@ UHCI::ControllerReset()
 }
 
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: Haiku, Inc. (Haiku commit 6f922c8209, ported 2026)
-// SPDX-License-Identifier: MIT
-status_t
-UHCI::NotifyPipeChange(Pipe *pipe, usb_change change)
-{
-	TRACE("pipe change %d for pipe %p\n", change, pipe);
-	return B_OK;
-}
-// SPDX-SnippetEnd
-
-
 /*!	Called from the finish thread after the interrupt handler observes
 	UHCI_USBSTS_HCHALT. Previously the interrupt handler just masked
 	interrupts and left the controller (and everything attached to it)
@@ -2316,6 +2560,25 @@ UHCI::RecoverFromHalt()
 	// controller halted and will never complete on their own now that the
 	// schedule is about to be reset out from under them.
 	if (Lock()) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// A cancel that waits for the controller looks for its transfers on
+		// the list. It sees that the controller has halted.
+		while (IsBeingCanceled(NULL)) {
+			Unlock();
+			snooze(1000);
+			if (!Lock())
+				return;
+		}
+
+		// what went through before the halt moved the toggles of the devices
+		for (transfer_data* it = fFirstTransfer; it != NULL; it = it->link) {
+			if (!it->canceled && !it->waiting)
+				StoreDataToggle(it);
+		}
+		// SPDX-SnippetEnd
+
 		transfer_data *transfer = fFirstTransfer;
 		fFirstTransfer = NULL;
 		fLastTransfer = NULL;
@@ -2394,6 +2657,14 @@ UHCI::RecoverFromHalt()
 	fHostControllerHalted = false;
 
 	TRACE_ALWAYS("host controller halt recovery complete\n");
+}
+
+
+status_t
+UHCI::NotifyPipeChange(Pipe *pipe, usb_change change)
+{
+	TRACE("pipe change %d for pipe %p\n", change, pipe);
+	return B_OK;
 }
 
 

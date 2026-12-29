@@ -1,0 +1,92 @@
+msgid ""
+msgstr "Project-Id-Version: x-vnd.R5-Doubles\nLanguage: de\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+
+msgctxt "System name"
+msgid "Doubles"
+msgstr "Doubles"
+
+msgctxt "DoublesApp"
+msgid "A sliding number game: tiles with the same number become one when they meet. Reach 2048.\n\nPart of R5 Operating System."
+msgstr "Ein Schiebespiel mit Zahlen: Kacheln mit derselben Zahl werden eins, wenn sie sich treffen. Erreiche 2048.\n\nTeil von R5 Operating System."
+
+msgctxt "DoublesApp"
+msgid "Doubles is free software under the MIT license."
+msgstr "Doubles ist freie Software unter der MIT-Lizenz."
+
+msgctxt "DoublesApp"
+msgid "About R5"
+msgstr "Über R5"
+
+msgctxt "DoublesWindow"
+msgid "You won!"
+msgstr "Gewonnen!"
+
+msgctxt "DoublesWindow"
+msgid "No moves left"
+msgstr "Keine Züge mehr"
+
+msgctxt "DoublesWindow"
+msgid "Doubles, from R5"
+msgstr "Doubles, von R5"
+
+msgctxt "DoublesWindow"
+msgid "Keep going"
+msgstr "Weiterspielen"
+
+msgctxt "DoublesWindow"
+msgid "New game"
+msgstr "Neues Spiel"
+
+#. The highest tile of a game, in capitals A to Z only
+msgctxt "DoublesWindow"
+msgid "TILE"
+msgstr "KACHEL"
+
+msgctxt "DoublesWindow"
+msgid "Undo (Alt+Z)"
+msgstr "Rückgängig (Alt+Z)"
+
+msgctxt "DoublesWindow"
+msgid "New game (Alt+N)"
+msgstr "Neues Spiel (Alt+N)"
+
+msgctxt "DoublesWindow"
+msgid "Board 4 x 4 or 5 x 5 (Alt+4, Alt+5)"
+msgstr "Brett 4 x 4 oder 5 x 5 (Alt+4, Alt+5)"
+
+msgctxt "DoublesWindow"
+msgid "High scores (Alt+H)"
+msgstr "Bestenliste (Alt+H)"
+
+msgctxt "DoublesWindow"
+msgid "More"
+msgstr "Mehr"
+
+#. Shown in capitals A to Z only; %size% is 4x4 or 5x5
+msgctxt "DoublesWindow"
+msgid "HIGH SCORES %size%"
+msgstr "BESTENLISTE %size%"
+
+msgctxt "DoublesWindow"
+msgid "Start a new game on a 5 x 5 board? The game in progress ends."
+msgstr "Ein neues Spiel auf einem Brett mit 5 x 5 beginnen? Das laufende Spiel endet."
+
+msgctxt "DoublesWindow"
+msgid "Start a new game on a 4 x 4 board? The game in progress ends."
+msgstr "Ein neues Spiel auf einem Brett mit 4 x 4 beginnen? Das laufende Spiel endet."
+
+msgctxt "DoublesWindow"
+msgid "Board size"
+msgstr "Brettgröße"
+
+msgctxt "DoublesWindow"
+msgid "Cancel"
+msgstr "Abbrechen"
+
+msgctxt "DoublesWindow"
+msgid "About Doubles…"
+msgstr "Über Doubles…"
+
+msgctxt "ScoreView"
+msgid "Score %score%, best %best%"
+msgstr "Punkte %score%, Bestwert %best%"

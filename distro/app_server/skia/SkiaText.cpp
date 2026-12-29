@@ -20,6 +20,7 @@
 #include <Autolock.h>
 #include <String.h>
 
+#include <atomic>
 #include <map>
 #include <string>
 #include <unordered_map>
@@ -53,8 +54,10 @@ static std::map<std::pair<uint64, long>, sk_sp<SkTypeface>> sMemoryTypefaces;
 static std::map<std::string, std::vector<sk_sp<SkTypeface>>> sFallbackTypefaces;
 // 6 Dec 2026 (audit 2.6): whether a typeface draws its glyphs in colour
 static std::unordered_map<uint32, bool> sColorTypefaces;
-// 6 Dec 2026 (audit 2.7): FontManager's revision the maps above belong to
-static uint32 sFontRevision = 0;
+// 6 Dec 2026 (audit 2.7): FontManager's revision the maps above belong to;
+// 14 Dec 2026 (performance audit P10): atomic, so a draw that finds the
+// same revision takes no lock
+static std::atomic<uint32> sFontRevision(0);
 
 
 /*!	6 Dec 2026 (audit 2.7): fonts installed or removed while app_server
@@ -69,10 +72,12 @@ static void
 forget_old_fonts()
 {
 	uint32 revision = gFontManager->FontManager::Revision();
-	BAutolock _(sTypefaceLock);
-	if (revision == sFontRevision)
+	if (revision == sFontRevision.load(std::memory_order_acquire))
 		return;
-	sFontRevision = revision;
+	BAutolock _(sTypefaceLock);
+	if (revision == sFontRevision.load(std::memory_order_relaxed))
+		return;
+	sFontRevision.store(revision, std::memory_order_release);
 	sFileTypefaces.clear();
 	sStyleTypefaces.clear();
 	sFallbackTypefaces.clear();
@@ -360,6 +365,25 @@ SkiaPainter::_DrawTextLines(SkCanvas* canvas, const GlyphCollector& collector,
 	float y = (float)collector.fEndY;
 	float left = collector.fBounds.left + 0.5f;
 	float right = collector.fBounds.right + 0.5f;
+	if (_Snaps()) {
+		// whole pixels below the baseline, which lies on one itself
+		const float scale = fMap.scale;
+		float width = max_c(1.0f, floorf(fFont.Size() / 12.0f * scale + 0.5f));
+		auto draw = [&](float offset) {
+			float top = floorf((offset - fFont.Size() / 24.0f) * scale + 0.5f);
+			canvas->drawRect(SkRect::MakeLTRB(left, y + top / scale, right,
+				y + (top + width) / scale), line);
+		};
+		line.setStyle(SkPaint::kFill_Style);
+		if ((fFont.Face() & B_UNDERSCORE_FACE) != 0)
+			draw(2.5f);
+		if ((fFont.Face() & B_STRIKEOUT_FACE) != 0) {
+			font_height height;
+			fFont.GetHeight(height);
+			draw(-(height.ascent + height.descent) / 4 + 0.5f);
+		}
+		return;
+	}
 	if ((fFont.Face() & B_UNDERSCORE_FACE) != 0)
 		canvas->drawLine(left, y + 2.5f, right, y + 2.5f, line);
 	if ((fFont.Face() & B_STRIKEOUT_FACE) != 0) {
@@ -424,6 +448,16 @@ SkiaPainter::DrawString(const char* string, uint32 length, BPoint baseLine,
 		text *= agg::trans_affine(fTransform.sx, fTransform.shy,
 			fTransform.shx, fTransform.sy, fTransform.tx, fTransform.ty);
 	}
+	if (fScaled) {
+		double x = fMap.ExactX(0);
+		double y = fMap.ExactY(0);
+		if (_Snaps() && offsets == NULL && !fSubpixelPrecise) {
+			// the baseline on a whole pixel
+			x += fMap.EdgeX(baseLine.x) - fMap.ExactX(baseLine.x);
+			y += fMap.EdgeY(baseLine.y) - fMap.ExactY(baseLine.y);
+		}
+		text *= agg::trans_affine(fMap.scale, 0, 0, fMap.scale, x, y);
+	}
 	double m[6];
 	text.store_to(m);
 	SkMatrix matrix = SkMatrix::MakeAll(m[0], m[2], m[4], m[1], m[3], m[5],
@@ -442,7 +476,9 @@ SkiaPainter::DrawString(const char* string, uint32 length, BPoint baseLine,
 		&& fAntialiasText
 		&& (fDrawingMode == B_OP_COPY || fDrawingMode == B_OP_OVER);
 	SkFont font(typeface, fFont.Size());
-	font.setSubpixel(fSubpixelPrecise);
+	// on a scaled screen the advances are no whole pixels: each letter goes
+	// where it belongs, not to the nearest pixel, or the spacing is uneven
+	font.setSubpixel(fSubpixelPrecise || fScaled);
 	font.setEdging(!fAntialiasText ? SkFont::Edging::kAlias
 		: subpixel ? SkFont::Edging::kSubpixelAntiAlias
 		: SkFont::Edging::kAntiAlias);
@@ -450,10 +486,22 @@ SkiaPainter::DrawString(const char* string, uint32 length, BPoint baseLine,
 		: SkFontHinting::kSlight);
 	font.setEmbolden(fFont.FalseBoldWidth() > 0);
 
-	// one run per typeface: the font, or the fallback the glyph came from
+	// one run per typeface: the font, or the fallback the glyph came from.
+	// 14 Dec 2026 (performance audit P10): the font's glyph ids in one call
+	// (one lookup lock, not one a letter), the main font's colour asked
+	// once, and the vectors sized before they are filled
+	size_t count = collector.fGlyphs.size();
+	std::vector<SkUnichar> chars(count);
+	std::vector<SkGlyphID> ids(count);
+	for (size_t i = 0; i < count; i++)
+		chars[i] = (SkUnichar)collector.fGlyphs[i].charCode;
+	typeface->unicharsToGlyphs(SkSpan<const SkUnichar>(chars),
+		SkSpan<SkGlyphID>(ids));
+	bool typefaceColor = is_color_typeface(typeface);
 	std::vector<GlyphRun> runs;
-	for (const GlyphCollector::Glyph& g : collector.fGlyphs) {
-		SkGlyphID id = typeface->unicharToGlyph((SkUnichar)g.charCode);
+	for (size_t i = 0; i < count; i++) {
+		const GlyphCollector::Glyph& g = collector.fGlyphs[i];
+		SkGlyphID id = ids[i];
 		sk_sp<SkTypeface> face = typeface;
 		if (id == 0) {
 			SkGlyphID fallbackId = 0;
@@ -467,8 +515,13 @@ SkiaPainter::DrawString(const char* string, uint32 length, BPoint baseLine,
 		if (runs.empty() || runs.back().typeface != face) {
 			GlyphRun run;
 			run.typeface = face;
-			run.color = is_color_typeface(face);
-			runs.push_back(run);
+			run.color = face == typeface ? typefaceColor
+				: is_color_typeface(face);
+			if (runs.empty()) {
+				run.glyphs.reserve(count);
+				run.positions.reserve(count);
+			}
+			runs.push_back(std::move(run));
 		}
 		runs.back().glyphs.push_back(id);
 		runs.back().positions.push_back(SkPoint::Make((float)g.x,
@@ -503,7 +556,8 @@ SkiaPainter::DrawString(const char* string, uint32 length, BPoint baseLine,
 		return BRect(0, 0, -1, -1);
 	SkRect device = matrix.mapRect(local);
 	SkIRect bounds = device.roundOut();
-	bounds.outset(2, 2);
+	int32 outset = fScaled ? (int32)ceilf(2 * fMap.scale) : 2;
+	bounds.outset(outset, outset);
 	BRect touched = _Clipped(BRect(device.fLeft, device.fTop, device.fRight,
 		device.fBottom));
 	SkIRect surfaceBounds = SkIRect::MakeXYWH(fTarget->Left(),

@@ -35,6 +35,11 @@
 #include <vfs.h>
 #include <vfs_defs.h>
 #include <vm/vm.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+#include <wait_for_objects.h>
+// SPDX-SnippetEnd
 
 
 //#define TRACE_FIFO
@@ -210,6 +215,14 @@ public:
 									int openMode);
 			status_t			Deselect(uint8 event, selectsync* sync,
 									int openMode);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
+			uint16				SelectEvents(uint16 events,
+									selectsync* sync, int openMode);
+			void				DeselectEvents(uint16 events,
+									selectsync* sync, int openMode);
+			// SPDX-SnippetEnd
 
 			void				Dump(bool dumpData) const;
 	static	int					Dump(int argc, char** argv);
@@ -487,7 +500,7 @@ Inode::Inode()
 	rw_lock_init(&fChangeLock, "fifo change");
 	fActiveCondition.Init(this, "fifo");
 
-	bigtime_t time = real_time_clock();
+	bigtime_t time = real_time_clock_usecs();
 	fModificationTime.tv_sec = time / 1000000;
 	fModificationTime.tv_nsec = (time % 1000000) * 1000;
 	fCreationTime = fModificationTime;
@@ -632,11 +645,11 @@ Inode::ReadDataFromBuffer(void* data, size_t* _length, bool nonBlocking,
 	while (dataSize > 0) {
 		// wait until data are available
 		while (fBuffer.Readable() == 0) {
+			if (fWriterCount == 0)
+				return B_OK;
+
 			if (nonBlocking)
 				return B_WOULD_BLOCK;
-
-			if (fActive && fWriterCount == 0)
-				return B_OK;
 
 			TRACE("Inode %p::%s(): wait for data, request %p\n", this, __FUNCTION__,
 				&request);
@@ -723,11 +736,8 @@ Inode::NotifyBytesRead(bool wasFull, size_t bytes)
 	// notify writer, if something can be written now
 	size_t writable = fBuffer.Writable();
 	if (bytes > 0) {
-		// notify select()ors only, if nothing was writable before
-		if (wasFull) {
-			if (fWriteSelectSyncPool != NULL)
-				notify_select_event_pool(fWriteSelectSyncPool, B_SELECT_WRITE);
-		}
+		if (fWriteSelectSyncPool != NULL)
+			notify_select_event_pool(fWriteSelectSyncPool, B_SELECT_WRITE);
 
 		// If any of the waiting writers has a minimal write count that has
 		// now become satisfied, we notify all of them (condition variables
@@ -763,7 +773,7 @@ void
 Inode::NotifyBytesWritten(bool wasEmpty)
 {
 	// notify reader, if something can be read now
-	if (wasEmpty && fBuffer.Readable() > 0) {
+	if (fBuffer.Readable() > 0) {
 		if (fReadSelectSyncPool != NULL)
 			notify_select_event_pool(fReadSelectSyncPool, B_SELECT_READ);
 
@@ -989,6 +999,97 @@ Inode::Deselect(uint8 event, selectsync* sync, int openMode)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+/*!	Splits \a events (SELECT_FLAG()s) into those that go into the read
+	pool and those that go into the write pool, as Select() and Deselect()
+	choose the pool per event. Events that Select() refuses are dropped.
+*/
+static void
+split_fifo_select_events(uint16 events, int openMode, uint16& _readEvents,
+	uint16& _writeEvents)
+{
+	// the events Select() takes
+	events &= SELECT_FLAG(B_SELECT_READ) | SELECT_FLAG(B_SELECT_WRITE)
+		| SELECT_FLAG(B_SELECT_ERROR) | SELECT_FLAG(B_SELECT_DISCONNECTED);
+
+	_readEvents = 0;
+	_writeEvents = 0;
+	switch (openMode & O_RWMASK) {
+		case O_RDONLY:
+			_readEvents = events;
+			break;
+		case O_RDWR:
+			// B_SELECT_READ can happen on write-only opened fds, so restrain
+			// B_SELECT_READ to O_RDWR
+			_readEvents = events & SELECT_FLAG(B_SELECT_READ);
+			_writeEvents = events & ~SELECT_FLAG(B_SELECT_READ);
+			break;
+		case O_WRONLY:
+			_writeEvents = events;
+			break;
+	}
+}
+
+
+/*!	Select() of all of \a events at once, under one lock (airos-works/haiku#227). Returns the
+	events that Select() would have returned B_OK for.
+*/
+uint16
+Inode::SelectEvents(uint16 events, selectsync* sync, int openMode)
+{
+	uint16 readEvents;
+	uint16 writeEvents;
+	split_fifo_select_events(events, openMode, readEvents, writeEvents);
+
+	WriteLocker locker(ChangeLock());
+
+	if (readEvents != 0 && add_select_sync_pool_events(&fReadSelectSyncPool,
+			sync, readEvents) != B_OK) {
+		readEvents = 0;
+	}
+	if (writeEvents != 0 && add_select_sync_pool_events(&fWriteSelectSyncPool,
+			sync, writeEvents) != B_OK) {
+		writeEvents = 0;
+	}
+
+	// signal right away, if the condition holds already
+	uint16 ready = 0;
+	if (fBuffer.Readable() > 0)
+		ready |= readEvents & SELECT_FLAG(B_SELECT_READ);
+	if (fWriterCount == 0)
+		ready |= readEvents & SELECT_FLAG(B_SELECT_DISCONNECTED);
+	if (fBuffer.Writable() > 0)
+		ready |= writeEvents & SELECT_FLAG(B_SELECT_WRITE);
+	if (fReaderCount == 0)
+		ready |= writeEvents & SELECT_FLAG(B_SELECT_ERROR);
+	if (ready != 0)
+		notify_select_events((select_info*)sync, ready);
+
+	return readEvents | writeEvents;
+}
+
+
+void
+Inode::DeselectEvents(uint16 events, selectsync* sync, int openMode)
+{
+	uint16 readEvents;
+	uint16 writeEvents;
+	split_fifo_select_events(events, openMode, readEvents, writeEvents);
+
+	WriteLocker locker(ChangeLock());
+
+	if (readEvents != 0)
+		remove_select_sync_pool_events(&fReadSelectSyncPool, sync, readEvents);
+	if (writeEvents != 0) {
+		remove_select_sync_pool_events(&fWriteSelectSyncPool, sync,
+			writeEvents);
+	}
+}
+
+
+// SPDX-SnippetEnd
 void
 Inode::Dump(bool dumpData) const
 {
@@ -1189,13 +1290,11 @@ fifo_read(fs_volume* _volume, fs_vnode* _node, void* _cookie,
 
 	ReadLocker _(inode->ChangeLock());
 
-	if (inode->IsActive() && inode->WriterCount() == 0) {
+	if (inode->WriterCount() == 0 && inode->BytesAvailable() == 0) {
 		// as long there is no writer, and the pipe is empty,
 		// we always just return 0 to indicate end of file
-		if (inode->BytesAvailable() == 0) {
-			*_length = 0;
-			return B_OK;
-		}
+		*_length = 0;
+		return B_OK;
 	}
 
 	// issue read request
@@ -1493,6 +1592,45 @@ using namespace fifo;
 
 
 // #pragma mark -
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+/*!	The fd_ops::fd_select_events of a FIFO or pipe: vfs.cpp's
+	file_select_events() hands the FIFOs to it, since the file system
+	interface has no hook for several events. Returns B_UNSUPPORTED if
+	\a vnode is not a FIFO.
+*/
+status_t
+fifo_select_events(fs_vnode* vnode, void* _cookie, uint16 events,
+	selectsync* sync, uint16* _selected)
+{
+	if (vnode->ops != &sFIFOVnodeOps)
+		return B_UNSUPPORTED;
+
+	file_cookie* cookie = (file_cookie*)_cookie;
+	Inode* inode = (Inode*)vnode->private_node;
+	*_selected = inode != NULL
+		? inode->SelectEvents(events, sync, cookie->open_mode) : 0;
+	return B_OK;
+}
+
+
+status_t
+fifo_deselect_events(fs_vnode* vnode, void* _cookie, uint16 events,
+	selectsync* sync)
+{
+	if (vnode->ops != &sFIFOVnodeOps)
+		return B_UNSUPPORTED;
+
+	file_cookie* cookie = (file_cookie*)_cookie;
+	Inode* inode = (Inode*)vnode->private_node;
+	if (inode != NULL)
+		inode->DeselectEvents(events, sync, cookie->open_mode);
+	return B_OK;
+}
+// SPDX-SnippetEnd
 
 
 status_t

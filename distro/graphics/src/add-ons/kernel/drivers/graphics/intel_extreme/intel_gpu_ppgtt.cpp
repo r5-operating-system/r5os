@@ -19,6 +19,27 @@
 #include <string.h>
 
 
+/*
+ * Intel A (13 Dec 2026): Linux 6.18 flushes every page-table write out of
+ * the CPU cache, LLC or not: fill_page_dma() and write_dma_entry()
+ * (gt/intel_gtt.c, gt/intel_ppgtt.c) and the PTE loops of
+ * gt/gen8_ppgtt.c end in drm_clflush_virt_range(). The GPU's page walker
+ * does not snoop every path on Gen 9, so R5 does the same: a fence, a
+ * clflush per 64-byte line, a fence (drm_clflush_virt_range()). Plain
+ * clflush is on every x86_64 CPU; clflushopt would only be faster.
+ */
+void
+intel_gpu_flush_range(const void* cpu, size_t bytes)
+{
+	uintptr_t start = (uintptr_t)cpu & ~(uintptr_t)63;
+	uintptr_t end = ((uintptr_t)cpu + bytes + 63) & ~(uintptr_t)63;
+	asm volatile("mfence" ::: "memory");
+	for (uintptr_t line = start; line < end; line += 64)
+		asm volatile("clflush (%0)" :: "r"((void*)line) : "memory");
+	asm volatile("mfence" ::: "memory");
+}
+
+
 void
 intel_gpu_build_ppgtt(intel_gpu& gpu)
 {
@@ -28,12 +49,14 @@ intel_gpu_build_ppgtt(intel_gpu& gpu)
 		if (level == INTEL_GPU_PPGTT_PAGES - 1) {
 			// the scratch page itself
 			memset(entries, 0, B_PAGE_SIZE);
+			intel_gpu_flush_range(entries, B_PAGE_SIZE);
 			continue;
 		}
 		uint64 next = (uint64)intel_gpu_physical(gpu, page + 1)
 			| INTEL_GEN8_PAGE_PRESENT | INTEL_GEN8_PAGE_RW;
 		for (uint32 i = 0; i < INTEL_GEN8_PTES_PER_PAGE; i++)
 			entries[i] = next;
+		intel_gpu_flush_range(entries, B_PAGE_SIZE);
 	}
 }
 
@@ -57,9 +80,10 @@ intel_gpu_build_ppgtt(intel_gpu& gpu)
  * file cannot leave data there for another.
  *
  * The table pages come from kernel-only chunks of 16 contiguous pages,
- * write-back like the kernel's own map of that RAM; the GPU snoops them
- * through the LLC, as i915 relies on with HAS_LLC (no clflush of the
- * tables). Tables are not freed before the address space goes, as on AMD.
+ * write-back like the kernel's own map of that RAM. Every write to a table
+ * is flushed out of the CPU cache, as Linux does even with HAS_LLC
+ * (intel_gpu_flush_range()). Tables are not freed before the address space
+ * goes, as on AMD.
  */
 
 
@@ -133,8 +157,10 @@ vm_page_cpu(intel_gpu_vm& vm, uint64 entry)
 static void
 vm_fill(uint64* table, uint64 entry)
 {
+	// fill_page_dma(): memset64() then drm_clflush_virt_range()
 	for (uint32 i = 0; i < INTEL_GEN8_PTES_PER_PAGE; i++)
 		table[i] = entry;
+	intel_gpu_flush_range(table, B_PAGE_SIZE);
 }
 
 
@@ -143,6 +169,10 @@ intel_gpu_vm_tables_init(intel_gpu_vm& vm)
 {
 	vm.chunk_count = 0;
 	vm.used = 0;
+	vm.flush_start = NULL;
+	vm.flush_end = NULL;
+	vm.walk_key = 0;
+	vm.walk_table = NULL;
 
 	// scratch page, then the scratch PT, PD and PDP, then the PML4
 	uint64* cpu[5];
@@ -154,6 +184,7 @@ intel_gpu_vm_tables_init(intel_gpu_vm& vm)
 		}
 	}
 	memset(cpu[0], 0, B_PAGE_SIZE);
+	intel_gpu_flush_range(cpu[0], B_PAGE_SIZE);
 	vm.scratch[0] = physical[0];
 	vm.scratch_entry[0] = ((uint64)physical[0] & INTEL_GEN8_PTE_ADDRESS_MASK)
 		| INTEL_GEN8_PAGE_PRESENT | INTEL_PPAT_UNCACHED;
@@ -179,15 +210,35 @@ intel_gpu_vm_tables_free(intel_gpu_vm& vm)
 	}
 	vm.chunk_count = 0;
 	vm.used = 0;
+	vm.flush_start = NULL;
+	vm.flush_end = NULL;
+	vm.walk_key = 0;
+	vm.walk_table = NULL;
+}
+
+
+void
+intel_gpu_vm_flush_pending(intel_gpu_vm& vm)
+{
+	if (vm.flush_start == NULL)
+		return;
+	intel_gpu_flush_range(vm.flush_start,
+		(vm.flush_end - vm.flush_start) * sizeof(uint64));
+	vm.flush_start = NULL;
+	vm.flush_end = NULL;
 }
 
 
 bool
 intel_gpu_vm_set(intel_gpu_vm& vm, uint64 va, uint64 pte)
 {
+	// Review of boot i7d: the PT of the last call is kept, so a run of
+	// pages does not search the chunks three times per page
+	uint64 key = (va >> 21) + 1;
+	bool walked = vm.walk_key == key;
+	uint64* table = walked ? vm.walk_table : vm_page_cpu(vm, vm.pml4);
 	// gen8_pd_index(): 9 bits per level from bit 12
-	uint64* table = vm_page_cpu(vm, vm.pml4);
-	for (int level = 3; level >= 1 && table != NULL; level--) {
+	for (int level = 3; !walked && level >= 1 && table != NULL; level--) {
 		uint32 index = (va >> (12 + 9 * level)) & 0x1ff;
 		uint64 entry = table[index];
 		if (entry == vm.scratch_entry[level]) {
@@ -201,12 +252,29 @@ intel_gpu_vm_set(intel_gpu_vm& vm, uint64 va, uint64 pte)
 			__sync_synchronize();
 			entry = intel_gpu_pde(physical, false);
 			table[index] = entry;
+			// write_dma_entry()
+			intel_gpu_flush_range(&table[index], sizeof(uint64));
 		}
 		table = vm_page_cpu(vm, entry);
 	}
 	if (table == NULL)
 		return false;
-	table[(va >> 12) & 0x1ff] = pte != 0 ? pte : vm.scratch_entry[0];
+	vm.walk_key = key;
+	vm.walk_table = table;
+	uint64* slot = &table[(va >> 12) & 0x1ff];
+	*slot = pte != 0 ? pte : vm.scratch_entry[0];
+	// gen8_ppgtt_insert_pte() and gen8_ppgtt_clear_pt(): the PTEs leave the
+	// CPU cache before the GPU may walk them, once per PT page as there
+	// (drm_clflush_virt_range() after the page's loop), not per PTE.
+	// Review of boot i7d: a fence, a clflush and a fence per 4 KiB page.
+	if (vm.flush_start != NULL
+		&& ((uintptr_t)vm.flush_start & ~(uintptr_t)(B_PAGE_SIZE - 1))
+			!= ((uintptr_t)slot & ~(uintptr_t)(B_PAGE_SIZE - 1)))
+		intel_gpu_vm_flush_pending(vm);
+	if (vm.flush_start == NULL || slot < vm.flush_start)
+		vm.flush_start = slot;
+	if (vm.flush_end == NULL || slot + 1 > vm.flush_end)
+		vm.flush_end = slot + 1;
 	return true;
 }
 
@@ -222,4 +290,29 @@ intel_gpu_vm_mapped(intel_gpu_vm& vm, uint64 va)
 		table = vm_page_cpu(vm, entry);
 	}
 	return table != NULL && table[(va >> 12) & 0x1ff] != vm.scratch_entry[0];
+}
+
+
+// Intel A (13 Dec 2026): the four entries the GPU walks for va, top level
+// first; an entry below a scratch entry is the scratch of its level. False
+// when a table is not one of this space's pages.
+bool
+intel_gpu_vm_walk(intel_gpu_vm& vm, uint64 va, uint64 entries[4])
+{
+	uint64* table = vm_page_cpu(vm, vm.pml4);
+	for (int level = 3; level >= 0; level--) {
+		if (table == NULL)
+			return false;
+		uint64 entry = table[(va >> (12 + 9 * level)) & 0x1ff];
+		entries[3 - level] = entry;
+		if (level == 0)
+			break;
+		if (entry == vm.scratch_entry[level]) {
+			for (int below = level - 1; below >= 0; below--)
+				entries[3 - below] = vm.scratch_entry[below];
+			return true;
+		}
+		table = vm_page_cpu(vm, entry);
+	}
+	return true;
 }

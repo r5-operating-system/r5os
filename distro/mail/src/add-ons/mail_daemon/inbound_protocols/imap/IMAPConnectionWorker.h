@@ -64,6 +64,8 @@ public:
 			status_t			EnqueueMoveMessageTo(IMAPFolder& folder,
 									uint32 uid, const entry_ref* movedRef,
 									const BString& target);
+			// The files that came back, see IMAPFolder::AddRestored().
+			status_t			EnqueueRestoreMessages(IMAPFolder& folder);
 // SPDX-SnippetEnd
 
 	// Handler listener
@@ -94,6 +96,8 @@ private:
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 			status_t			_TrashMailbox(BString& mailboxName);
+			status_t			_SelectOther(const BString& mailboxName,
+									uint32& uidValidity);
 // SPDX-SnippetEnd
 			void				_Disconnect();
 

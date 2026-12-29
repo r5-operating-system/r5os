@@ -5,6 +5,8 @@
  *
  * R5 changes (the shutdown hooks) are marked with SPDX-Snippet tags,
  * copyright 2026 R5OS Contributors, MIT.
+ * The watched shutdown thread is from air/OS (airos-works/haiku), copyright
+ * 2026 jmgasper, MIT, also in SPDX-Snippet tags.
  */
 
 
@@ -17,13 +19,19 @@
 #include <stdio.h>
 #include <string.h>
 
+#include <debug.h>
 #include <lock.h>
 #include <team.h>
+#include <thread.h>
 #include <util/AutoLock.h>
 #include <r5_shutdown.h>
 
 
 static const char* kShutdownTrailPath = "/boot/system/var/log/r5-shutdown-trail";
+static int32 sShutdownStuck;
+	// a step of the shutdown did not finish in its time: no more file
+	// writes or syncs, they could wait for the same lock
+static bigtime_t sShutdownStart;
 
 
 static void
@@ -32,7 +40,7 @@ r5_shutdown_trail_step(const char* step, bool reset, bool flushVolume)
 	if (step == NULL || step[0] == '\0')
 		return;
 	dprintf("r5 shutdown: %s\n", step);
-	if (!are_interrupts_enabled())
+	if (!r5_shutdown_can_sync())
 		return;
 
 	int flags = O_WRONLY | O_CREAT | (reset ? O_TRUNC : O_APPEND);
@@ -54,6 +62,14 @@ r5_shutdown_trail_step(const char* step, bool reset, bool flushVolume)
 	// updated file size survives an immediate reset or power-off.
 	if (flushVolume)
 		sync();
+}
+
+
+bool
+r5_shutdown_can_sync(void)
+{
+	return are_interrupts_enabled() && !debug_debugger_running()
+		&& atomic_get(&sShutdownStuck) == 0;
 }
 
 
@@ -154,6 +170,41 @@ r5_unregister_shutdown_hook(r5_shutdown_hook hook, void* cookie)
 }
 
 
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+// What system_shutdown() does after it was asked runs in a kernel thread of
+// its own and is watched: a step that does not finish in its time (a
+// driver's hook waiting for hardware that no longer answers, a sync() that
+// never returns) must not keep the machine from going off. Such a machine
+// answers pings and nothing else (airos-works/haiku #136).
+static const char* volatile sShutdownStep;
+static int64 sShutdownStepStart;
+static int64 sShutdownStepLimit;
+static int32 sShutdownStepsDone;
+
+static const bigtime_t kShutdownSyncLimit = 60000000;
+static const bigtime_t kShutdownHookLimit = 20000000;
+
+
+static void
+shutdown_step(const char* step, bigtime_t limit)
+{
+	dprintf("shutdown: %s\n", step);
+	sShutdownStep = step;
+	atomic_set64(&sShutdownStepLimit, limit);
+	atomic_set64(&sShutdownStepStart, system_time());
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 static void
 call_shutdown_hooks(bool reboot)
 {
@@ -163,9 +214,41 @@ call_shutdown_hooks(bool reboot)
 		memcpy(hooks, sShutdownHooks, sizeof(hooks));
 	}
 	for (int32 i = kMaxShutdownHooks - 1; i >= 0; i--) {
-		if (hooks[i].hook != NULL)
-			hooks[i].hook(reboot, hooks[i].cookie);
+		if (hooks[i].hook == NULL)
+			continue;
+		dprintf("shutdown: hook %" B_PRId32 " (%p)\n", i, hooks[i].hook);
+		shutdown_step("a driver's shutdown hook", kShutdownHookLimit);
+		hooks[i].hook(reboot, hooks[i].cookie);
 	}
+}
+
+
+/*!	The sync and the hooks, in a kernel thread without pending signals.
+	system_shutdown() waits for it, but not for longer than the step that
+	runs is allowed (60 s for the sync, 20 s for each hook).
+*/
+static status_t
+finish_shutdown(void* _reboot)
+{
+	bool reboot = _reboot != NULL;
+
+	shutdown_step("syncing", kShutdownSyncLimit);
+	sync();
+	char stepBuf[64];
+	snprintf(stepBuf, sizeof(stepBuf), "sync_done +%lldms",
+		(long long)((system_time() - sShutdownStart) / 1000));
+	r5_shutdown_trail_step(stepBuf, false, true);
+
+	snprintf(stepBuf, sizeof(stepBuf), "hooks_start +%lldms",
+		(long long)((system_time() - sShutdownStart) / 1000));
+	r5_shutdown_trail_step(stepBuf, false, false);
+	call_shutdown_hooks(reboot);
+	snprintf(stepBuf, sizeof(stepBuf), "hooks_done +%lldms",
+		(long long)((system_time() - sShutdownStart) / 1000));
+	r5_shutdown_trail_step(stepBuf, false, true);
+
+	atomic_set(&sShutdownStepsDone, 1);
+	return B_OK;
 }
 // SPDX-SnippetEnd
 
@@ -177,7 +260,7 @@ system_shutdown(bool reboot)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
-	bigtime_t shutdownStart = system_time();
+	sShutdownStart = system_time();
 	r5_shutdown_trail_step(reboot ? "enter reboot=1" : "enter reboot=0",
 		true, false);
 // SPDX-SnippetEnd
@@ -195,25 +278,47 @@ system_shutdown(bool reboot)
 	// the hook just stopped.
 	// SPDX-SnippetEnd
 
-	sync();
 // SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-	char stepBuf[64];
-	snprintf(stepBuf, sizeof(stepBuf), "sync_done +%lldms",
-		(long long)((system_time() - shutdownStart) / 1000));
-	r5_shutdown_trail_step(stepBuf, false, true);
+	// The sync and the hooks run in a kernel thread, watched from here: a
+	// step that hangs must not keep the machine from going off. A hook still
+	// runs to its end unless it takes longer than 20 s.
+	dprintf("shutdown: %s requested by thread %" B_PRId32 "\n",
+		reboot ? "reboot" : "power off", thread_get_current_thread_id());
+	void* argument = reboot ? (void*)1 : NULL;
+	atomic_set(&sShutdownStepsDone, 0);
+	shutdown_step("starting the shutdown thread", kShutdownSyncLimit);
+	thread_id thread = spawn_kernel_thread(&finish_shutdown, "shutdown",
+		B_URGENT_DISPLAY_PRIORITY, argument);
+	status_t status = thread >= 0 ? resume_thread(thread) : thread;
+	if (status != B_OK) {
+		dprintf("shutdown: no thread for the last steps: %s\n",
+			strerror(status));
+		finish_shutdown(argument);
+	}
 
-	snprintf(stepBuf, sizeof(stepBuf), "hooks_start +%lldms",
-		(long long)((system_time() - shutdownStart) / 1000));
-	r5_shutdown_trail_step(stepBuf, false, false);
-	call_shutdown_hooks(reboot);
-	snprintf(stepBuf, sizeof(stepBuf), "hooks_done +%lldms",
-		(long long)((system_time() - shutdownStart) / 1000));
-	r5_shutdown_trail_step(stepBuf, false, true);
+	while (atomic_get(&sShutdownStepsDone) == 0) {
+		snooze(100000);
+		bigtime_t running = system_time() - atomic_get64(&sShutdownStepStart);
+		if (atomic_get(&sShutdownStepsDone) == 0
+			&& running > atomic_get64(&sShutdownStepLimit)) {
+			dprintf("shutdown: %s did not finish in %" B_PRId64 " s; going "
+				"on without it\n", sShutdownStep, running / 1000000);
+			// R5: no more file writes or syncs; they could wait on the
+			// same lock (arch_cpu_shutdown() asks r5_shutdown_can_sync())
+			atomic_set(&sShutdownStuck, 1);
+			break;
+		}
+	}
+
+	dprintf("shutdown: %s\n", reboot ? "resetting" : "powering off");
+	status = arch_cpu_shutdown(reboot);
+	dprintf("shutdown: %s failed: %s\n", reboot ? "reset" : "power off",
+		strerror(status));
+	return status;
 // SPDX-SnippetEnd
-
-	return arch_cpu_shutdown(reboot);
 }
 
 

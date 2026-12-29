@@ -627,9 +627,25 @@ struct DefaultWindowBehaviour::DecoratorButtonState : State {
 			switch (fButton) {
 				case Decorator::REGION_CLOSE_BUTTON:
 					decorator->SetClose(fTab, false);
-					if (fBehavior._RegionFor(message, tab) == fButton)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+					if (fBehavior._RegionFor(message, tab) == fButton
+						&& !_SendTabButton()) {
 						fWindow->ServerWindow()->NotifyQuitRequested();
+					}
+// SPDX-SnippetEnd
 					break;
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+				case Decorator::REGION_TAB:
+					// only a tab that is a button (set_window_tab_button())
+					if (fBehavior._RegionFor(message, tab) == fButton)
+						_SendTabButton();
+					break;
+// SPDX-SnippetEnd
 
 				case Decorator::REGION_ZOOM_BUTTON:
 					decorator->SetZoom(fTab, false);
@@ -661,6 +677,25 @@ struct DefaultWindowBehaviour::DecoratorButtonState : State {
 	}
 
 private:
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	/*!	True when the tab is a button of the program. As a view, it does
+		nothing while a modal window waits for an answer.
+	*/
+	bool _SendTabButton()
+	{
+		uint32 what = fWindow->TabButton();
+		if (what == 0)
+			return false;
+		if (!fWindow->HasModal()) {
+			BMessage pressed(what);
+			fWindow->ServerWindow()->SendMessageToClient(&pressed);
+		}
+		return true;
+	}
+
+// SPDX-SnippetEnd
 	void _RedrawDecorator(const BMessage* message)
 	{
 		if (Decorator* decorator = fWindow->Decorator()) {
@@ -985,6 +1020,22 @@ DefaultWindowBehaviour::MouseDown(BMessage* message, BPoint where,
 
 	_hitRegion = (int32)hitRegion;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The tab is a button of the program (set_window_tab_button()): its
+	// decorator does nothing else, and the window stays where it is.
+	if (fWindow->TabButton() != 0 && inBorderRegion) {
+		if ((buttons & B_PRIMARY_MOUSE_BUTTON) != 0
+			&& (hitRegion == Decorator::REGION_TAB
+				|| hitRegion == Decorator::REGION_CLOSE_BUTTON)) {
+			_NextState(new (std::nothrow) DecoratorButtonState(*this, tab,
+				hitRegion));
+		}
+		return true;
+	}
+// SPDX-SnippetEnd
+
 	if (action == ACTION_NONE) {
 		// No action -- if this is a click inside the window's contents,
 		// let it be forwarded to the window.
@@ -1137,6 +1188,12 @@ DefaultWindowBehaviour::AlterDeltaForSnap(Window* window, BPoint& delta,
 bool
 DefaultWindowBehaviour::_IsWindowModifier(int32 modifiers) const
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (fWindow->TabButton() != 0)
+		return false;
+// SPDX-SnippetEnd
 	return (fWindow->Flags() & B_NO_SERVER_SIDE_WINDOW_MODIFIERS) == 0
 		&& (modifiers & (B_COMMAND_KEY | B_CONTROL_KEY | B_OPTION_KEY
 				| B_SHIFT_KEY)) == (B_COMMAND_KEY | B_CONTROL_KEY);
@@ -1388,7 +1445,8 @@ DefaultWindowBehaviour::_UpdateHoverCursor(BPoint where)
 	int8 horizontal = NONE;
 	int8 vertical = NONE;
 
-	if (decorator != NULL && (decorator->GetFootprint().Contains(where)
+	if (decorator != NULL && fWindow->TabButton() == 0
+		&& (decorator->GetFootprint().Contains(where)
 			|| decorator->InputMarginContains(where))) {
 		int32 tab;
 		_ResizeDirectionFor(decorator->RegionAt(where, tab), fWindow->Flags(),

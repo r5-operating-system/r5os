@@ -133,8 +133,9 @@ msgid "Memory"
 msgstr "Geheugen"
 
 #, fuzzy
+#| msgid "The name could not be saved."
 msgctxt "Settings: Information"
-msgid "The name could not be saved."
+msgid "Couldn't save the name."
 msgstr "De naam kon niet worden opgeslagen."
 
 #, fuzzy
@@ -175,9 +176,10 @@ msgstr "Geheugen: %value%"
 
 #. Fixed text (AGENTS.md): translate the meaning, keep it short
 #, fuzzy
+#| msgid "View system details"
 msgctxt "Settings: Information"
-msgid "View system details"
-msgstr "Systeemgegevens bekijken"
+msgid "About this computer"
+msgstr "Over deze computer"
 
 #, fuzzy
 msgctxt "Settings: Rename"

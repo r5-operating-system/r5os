@@ -26,6 +26,16 @@ rgb_color		r5_settings_tile_fill();
 // tile fill of the previous theme) the color `now`.
 void			r5_settings_follow_tile_fill(BView* view, rgb_color before,
 					rgb_color now);
+// Text on the panel that is less important: a hint, a second line. And the
+// label of something that is off, as the controls draw theirs. Both are
+// readable on a light and on a dark panel, which a tint of the text or the
+// panel is not (B_DISABLED_LABEL_TINT only makes a color darker).
+rgb_color		r5_settings_quiet_text();
+rgb_color		r5_settings_disabled_text();
+// Gives every view under `view` whose text color is `before` (one of the two
+// above in the previous theme) the color `now`.
+void			r5_settings_follow_text(BView* view, rgb_color before,
+					rgb_color now);
 
 
 #endif

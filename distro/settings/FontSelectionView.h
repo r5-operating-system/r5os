@@ -43,6 +43,11 @@ public:
 			bool				IsRevertable();
 
 			void				UpdateFontsMenu();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			void				ApplySizes();
+// SPDX-SnippetEnd
 
 private:
 			void				_SelectCurrentFont(bool select);

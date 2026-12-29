@@ -14,6 +14,11 @@
 #include <syscalls.h>
 #include <time_private.h>
 #include <user_mutex_defs.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+#include <user_mutex_spin.h>
+// SPDX-SnippetEnd
 #include <user_thread.h>
 #include <util/DoublyLinkedList.h>
 
@@ -96,6 +101,15 @@ struct SharedRWLock {
 };
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Its member functions are not always inlined; they are not for export.
+// (air/OS puts LocalRWLock in an anonymous namespace; R5 hides it this way,
+// as a namespace would hold R5's own snippets.)
+#pragma GCC visibility push(hidden)
+// SPDX-SnippetEnd
+
 struct LocalRWLock {
 	uint32_t	flags;
 	int32_t		owner;
@@ -133,10 +147,12 @@ struct LocalRWLock {
 		return B_OK;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	bool StructureLock()
 	{
-		const int32 oldValue = atomic_test_and_set((int32*)&mutex, B_USER_MUTEX_LOCKED, 0);
-		if (oldValue != 0) {
+		if (!__user_mutex_try_lock((int32*)&mutex, true)) {
 			status_t status;
 			do {
 				status = _kern_mutex_lock((int32*)&mutex, NULL, 0, 0);
@@ -147,14 +163,19 @@ struct LocalRWLock {
 		}
 		return true;
 	}
+	// SPDX-SnippetEnd
 
 	void StructureUnlock()
 	{
 		// Exit critical region: unlock the mutex
 		int32 status = atomic_and((int32*)&mutex,
 			~(int32)B_USER_MUTEX_LOCKED);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
 		if ((status & B_USER_MUTEX_WAITING) != 0)
-			_kern_mutex_unblock((int32*)&mutex, 0);
+			_kern_mutex_unblock((int32*)&mutex, B_USER_MUTEX_UNBLOCK_RELEASED);
+		// SPDX-SnippetEnd
 	}
 
 	status_t ReadLock(uint32 flags, bigtime_t timeout)
@@ -389,6 +410,12 @@ private:
 	typedef AutoLocker<LocalRWLock, Locking> Locker;
 };
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#pragma GCC visibility pop
+// SPDX-SnippetEnd
+
 
 static void inline
 assert_dummy()
@@ -417,7 +444,7 @@ pthread_rwlock_init(pthread_rwlock_t* lock, const pthread_rwlockattr_t* _attr)
 int
 pthread_rwlock_destroy(pthread_rwlock_t* lock)
 {
-	if ((lock->flags & RWLOCK_FLAG_SHARED) != 0)
+	if ((lock->_flags & RWLOCK_FLAG_SHARED) != 0)
 		return ((SharedRWLock*)lock)->Destroy();
 	else
 		return ((LocalRWLock*)lock)->Destroy();
@@ -427,7 +454,7 @@ pthread_rwlock_destroy(pthread_rwlock_t* lock)
 int
 pthread_rwlock_rdlock(pthread_rwlock_t* lock)
 {
-	if ((lock->flags & RWLOCK_FLAG_SHARED) != 0)
+	if ((lock->_flags & RWLOCK_FLAG_SHARED) != 0)
 		return ((SharedRWLock*)lock)->ReadLock(0, B_INFINITE_TIMEOUT);
 	else
 		return ((LocalRWLock*)lock)->ReadLock(0, B_INFINITE_TIMEOUT);
@@ -438,7 +465,7 @@ int
 pthread_rwlock_tryrdlock(pthread_rwlock_t* lock)
 {
 	status_t error;
-	if ((lock->flags & RWLOCK_FLAG_SHARED) != 0)
+	if ((lock->_flags & RWLOCK_FLAG_SHARED) != 0)
 		error = ((SharedRWLock*)lock)->ReadLock(B_ABSOLUTE_REAL_TIME_TIMEOUT, 0);
 	else
 		error = ((LocalRWLock*)lock)->ReadLock(B_ABSOLUTE_REAL_TIME_TIMEOUT, 0);
@@ -471,7 +498,7 @@ pthread_rwlock_clockrdlock(pthread_rwlock_t* lock, clockid_t clock_id,
 	}
 
 	status_t error;
-	if ((lock->flags & RWLOCK_FLAG_SHARED) != 0)
+	if ((lock->_flags & RWLOCK_FLAG_SHARED) != 0)
 		error = ((SharedRWLock*)lock)->ReadLock(flags, timeout);
 	else
 		error = ((LocalRWLock*)lock)->ReadLock(flags, timeout);
@@ -493,7 +520,7 @@ pthread_rwlock_timedrdlock(pthread_rwlock_t* lock,
 int
 pthread_rwlock_wrlock(pthread_rwlock_t* lock)
 {
-	if ((lock->flags & RWLOCK_FLAG_SHARED) != 0)
+	if ((lock->_flags & RWLOCK_FLAG_SHARED) != 0)
 		return ((SharedRWLock*)lock)->WriteLock(0, B_INFINITE_TIMEOUT);
 	else
 		return ((LocalRWLock*)lock)->WriteLock(0, B_INFINITE_TIMEOUT);
@@ -504,7 +531,7 @@ int
 pthread_rwlock_trywrlock(pthread_rwlock_t* lock)
 {
 	status_t error;
-	if ((lock->flags & RWLOCK_FLAG_SHARED) != 0)
+	if ((lock->_flags & RWLOCK_FLAG_SHARED) != 0)
 		error = ((SharedRWLock*)lock)->WriteLock(B_ABSOLUTE_REAL_TIME_TIMEOUT, 0);
 	else
 		error = ((LocalRWLock*)lock)->WriteLock(B_ABSOLUTE_REAL_TIME_TIMEOUT, 0);
@@ -537,7 +564,7 @@ pthread_rwlock_clockwrlock(pthread_rwlock_t* lock, clockid_t clock_id,
 	}
 
 	status_t error;
-	if ((lock->flags & RWLOCK_FLAG_SHARED) != 0)
+	if ((lock->_flags & RWLOCK_FLAG_SHARED) != 0)
 		error = ((SharedRWLock*)lock)->WriteLock(flags, timeout);
 	else
 		error = ((LocalRWLock*)lock)->WriteLock(flags, timeout);
@@ -559,7 +586,7 @@ pthread_rwlock_timedwrlock(pthread_rwlock_t* lock,
 int
 pthread_rwlock_unlock(pthread_rwlock_t* lock)
 {
-	if ((lock->flags & RWLOCK_FLAG_SHARED) != 0)
+	if ((lock->_flags & RWLOCK_FLAG_SHARED) != 0)
 		return ((SharedRWLock*)lock)->Unlock();
 	else
 		return ((LocalRWLock*)lock)->Unlock();

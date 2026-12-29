@@ -15,6 +15,7 @@
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
+#include <r5_sleep.h>
 #include <usb/R5USBSpeed.h>
 
 // The public numbers are the bus manager's own.
@@ -154,6 +155,17 @@ debug_clear_stall(int argc, char *argv[])
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static status_t
+usb_sleep_check(void* stack, char* reason, size_t size)
+{
+	return ((Stack*)stack)->CheckSleep(reason, size);
+}
+// SPDX-SnippetEnd
+
+
 static int32
 bus_std_ops(int32 op, ...)
 {
@@ -177,6 +189,11 @@ bus_std_ops(int32 op, ...)
 			}
 
 			gUSBStack = stack;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			r5_register_sleep_check(&usb_sleep_check, stack);
+			// SPDX-SnippetEnd
 
 			add_debugger_command("get_usb_pipe_for_id",
 				&debug_get_pipe_for_id,
@@ -194,6 +211,11 @@ bus_std_ops(int32 op, ...)
 
 		case B_MODULE_UNINIT:
 			TRACE_MODULE("uninit\n");
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			r5_unregister_sleep_check(&usb_sleep_check, gUSBStack);
+			// SPDX-SnippetEnd
 			delete gUSBStack;
 			gUSBStack = NULL;
 
@@ -304,6 +326,40 @@ set_alt_interface(usb_device dev, const usb_interface_info *interface)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	SetFeature(), ClearFeature() and GetStatus() of an endpoint. The answer can
+	take longer than an endpoint waits for its last user when it is removed
+	(Object::WaitForIdle()). So \a object lets go of the endpoint before that,
+	and the device stays.
+*/
+static status_t
+send_endpoint_request(BReference<Object>& object, uint8 request, uint16 value,
+	uint16* status)
+{
+	Pipe* pipe = (Pipe*)object.Get();
+	const uint16 index = pipe->EndpointAddress()
+		| (pipe->Direction() == Pipe::In ? USB_ENDPOINT_ADDR_DIR_IN
+			: USB_ENDPOINT_ADDR_DIR_OUT);
+	// clearing a stalled condition resets the data toggle
+	if (request == USB_REQUEST_CLEAR_FEATURE
+		&& value == USB_FEATURE_ENDPOINT_HALT) {
+		pipe->SetDataToggle(false);
+	}
+
+	BReference<Object> device(pipe->Parent());
+	object.Unset();
+
+	const uint16 length = status != NULL ? sizeof(*status) : 0;
+	return ((Device*)device.Get())->DefaultPipe()->SendRequest(
+		USB_REQTYPE_STANDARD | (status != NULL ? USB_REQTYPE_ENDPOINT_IN
+			: USB_REQTYPE_ENDPOINT_OUT),
+		request, value, index, length, status, length, NULL);
+}
+// SPDX-SnippetEnd
+
+
 status_t
 set_feature(usb_id handle, uint16 selector)
 {
@@ -312,6 +368,14 @@ set_feature(usb_id handle, uint16 selector)
 	if (!object.IsSet())
 		return B_DEV_INVALID_PIPE;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if ((object->Type() & USB_OBJECT_PIPE) != 0) {
+		return send_endpoint_request(object, USB_REQUEST_SET_FEATURE, selector,
+			NULL);
+	}
+	// SPDX-SnippetEnd
 	return object->SetFeature(selector);
 }
 
@@ -324,6 +388,14 @@ clear_feature(usb_id handle, uint16 selector)
 	if (!object.IsSet())
 		return B_DEV_INVALID_PIPE;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if ((object->Type() & USB_OBJECT_PIPE) != 0) {
+		return send_endpoint_request(object, USB_REQUEST_CLEAR_FEATURE,
+			selector, NULL);
+	}
+	// SPDX-SnippetEnd
 	return object->ClearFeature(selector);
 }
 
@@ -339,6 +411,14 @@ get_status(usb_id handle, uint16 *status)
 	if (!object.IsSet())
 		return B_DEV_INVALID_PIPE;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if ((object->Type() & USB_OBJECT_PIPE) != 0) {
+		return send_endpoint_request(object, USB_REQUEST_GET_STATUS, 0,
+			status);
+	}
+	// SPDX-SnippetEnd
 	return object->GetStatus(status);
 }
 
@@ -545,6 +625,28 @@ usb_ioctl(uint32 opcode, void *buffer, size_t bufferSize)
 			if (!object.IsSet() || (object->Type() & USB_OBJECT_DEVICE) == 0)
 				return B_BAD_VALUE;
 			*(uint32 *)buffer = (uint32)((Device *)object.Get())->Speed();
+			return B_OK;
+		}
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		case R5_USB_IOCTL_ADD_AGAIN:
+		case R5_USB_IOCTL_PRODUCT_NAME: {
+			usb_id id;
+			if (buffer == NULL || bufferSize < sizeof(id))
+				return B_BAD_VALUE;
+			memcpy(&id, buffer, sizeof(id));
+			BReference<Object> object(gUSBStack->GetObject(id), true);
+			if (!object.IsSet() || (object->Type() & USB_OBJECT_DEVICE) == 0)
+				return B_BAD_VALUE;
+			Device* device = (Device*)object.Get();
+			if (opcode == R5_USB_IOCTL_PRODUCT_NAME) {
+				device->GetProductName((char*)buffer, bufferSize);
+				return B_OK;
+			}
+			device->AddAgain();
+			gUSBStack->TriggerExplore();
 			return B_OK;
 		}
 // SPDX-SnippetEnd

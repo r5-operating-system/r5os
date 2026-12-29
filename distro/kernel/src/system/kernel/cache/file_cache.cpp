@@ -30,6 +30,7 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include <r5_speed_stats.h>
+#include <vm/PageWriteFailures.h>
 // SPDX-SnippetEnd
 
 #include "IORequest.h"
@@ -47,6 +48,13 @@
 #define MAX_IO_VECS			32	// 128 kB
 
 #define BYPASS_IO_SIZE		65536
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+// cached pages a read copies with one round trip of the cache's lock
+#define COPY_RUN_PAGES		16
+// SPDX-SnippetEnd
 #define LAST_ACCESSES		3
 
 struct file_cache_ref {
@@ -349,9 +357,16 @@ reserve_pages(file_cache_ref* ref, vm_page_reservation* reservation,
 				if (previous < 0)
 					previous = LAST_ACCESSES - 1;
 
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				// (Not those whose last write failed: a disk can take long to
+				// fail again, and that frees no memory.)
+				PageWriteFailures failures(true);
 				vm_page_write_modified_page_range(cache,
 					ref->LastAccessPageOffset(previous, true),
-					ref->LastAccessPageOffset(index, true));
+					ref->LastAccessPageOffset(index, true), true, &failures);
+				// SPDX-SnippetEnd
 			} else {
 				// free some pages from our cache
 				// TODO: start with oldest
@@ -389,8 +404,12 @@ read_pages_and_clear_partial(file_cache_ref* ref, off_t offset,
 
 	generic_size_t bytesEnd = *_numBytes;
 
-	if (offset + (off_t)bytesEnd > ref->cache->virtual_end)
-		bytesEnd = ref->cache->virtual_end - offset;
+	// The cache could've been resized during the read.
+	const generic_size_t cacheSize = ref->cache->virtual_end;
+	if (offset >= (off_t)cacheSize)
+		bytesEnd = 0;
+	else if ((offset + bytesEnd) > cacheSize)
+		bytesEnd = cacheSize - offset;
 
 	if (status == B_OK && bytesEnd < bytesUntouched) {
 		// Clear out any leftovers that were not touched by the above read.
@@ -606,6 +625,9 @@ write_to_cache(file_cache_ref* ref, off_t offset,
 
 		status = vfs_read_pages(ref->vnode, NULL, offset, &readVec, 1,
 			B_PHYSICAL_IO_REQUEST, &bytesRead);
+
+		if (status == B_OK && bytesRead < B_PAGE_SIZE)
+			vm_memset_physical(vecs[0].base + bytesRead, 0, B_PAGE_SIZE - bytesRead);
 	}
 
 	size_t lastPageOffset = (pageOffset + bufferSize) % B_PAGE_SIZE;
@@ -795,9 +817,16 @@ satisfy_cache_io(file_cache_ref* ref, cache_func function,
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	With \a alwaysCache the file is never read or written past the cache, also
+	not when little memory is left: that needs a buffer that can be locked.
+*/
 static status_t
 do_cache_io(void* _cacheRef, off_t offset, addr_t buffer,
-	size_t* _size, bool doWrite)
+	size_t* _size, bool doWrite, bool alwaysCache = false)
+// SPDX-SnippetEnd
 {
 	if (_cacheRef == NULL)
 		panic("cache_io() called with NULL ref!\n");
@@ -847,8 +876,14 @@ do_cache_io(void* _cacheRef, off_t offset, addr_t buffer,
 
 	auto partial = [&](status_t error) -> status_t {
 		if (lastOffset > startOffset) {
-			// don't return the error, but treat this as a partial read/write
 			*_size = lastOffset - startOffset;
+
+			if (error == B_BUSY || error == B_BAD_ADDRESS) {
+				// cache_io may be able to retry after locking
+				return error;
+			}
+
+			// don't return the error, but treat this as a partial read/write
 			return B_OK;
 		}
 
@@ -871,6 +906,13 @@ do_cache_io(void* _cacheRef, off_t offset, addr_t buffer,
 			} else
 				function = doWrite ? write_to_cache : read_into_cache;
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (alwaysCache)
+				function = doWrite ? write_to_cache : read_into_cache;
+			// SPDX-SnippetEnd
+
 			if (doWrite) {
 				// Make sure there's enough space in the modified queue for the
 				// next set of pages. The situation can change while we have locks
@@ -887,6 +929,10 @@ do_cache_io(void* _cacheRef, off_t offset, addr_t buffer,
 
 		// check if this page is already in memory
 		vm_page* page = cache->LookupPage(offset);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		if (toModified > 0 || page != NULL) {
 			// We may need to wait for the modified queue to go under quota, or
 			// for the page to become unbusy. In either case, we need to unlock
@@ -901,8 +947,12 @@ do_cache_io(void* _cacheRef, off_t offset, addr_t buffer,
 				return partial(status);
 
 			if (toModified > 0) {
+				// (Zeros fill what a file grew by, and a file system takes the
+				// growth back when they stop: a program with a fast timer
+				// would never get there.)
 				locker.Unlock();
-				status = modifiedQueue->WaitIfOverQuota(toModified, 0, B_CAN_INTERRUPT);
+				status = modifiedQueue->WaitIfOverQuota(toModified, 0,
+					useBuffer ? B_CAN_INTERRUPT : B_KILL_CAN_INTERRUPT);
 				locker.Lock();
 				if (status != B_OK)
 					return partial(status);
@@ -916,6 +966,108 @@ do_cache_io(void* _cacheRef, off_t offset, addr_t buffer,
 				continue;
 			}
 		}
+
+		if (page != NULL && !doWrite && useBuffer) {
+			// A read copies a run of cached pages with one round trip of the
+			// cache's lock: one page at a time, concurrent readers of the
+			// file queue up on the lock, and that costs them more than the
+			// copying.
+			vm_page* run[COPY_RUN_PAGES];
+			size_t runCount = 0;
+			{
+				const size_t maxRun = min_c((size_t)COPY_RUN_PAGES,
+					MAX_IO_VECS - pagesProcessed % MAX_IO_VECS);
+				off_t runOffset = offset;
+				int32 runPageOffset = pageOffset;
+				size_t runLeft = bytesLeft;
+				vm_page* next = page;
+				while (true) {
+					// (the page is not busy: marked busy, it stays ours while
+					// the cache is unlocked)
+					next->busy = true;
+					run[runCount++] = next;
+
+					const size_t bytes = min_c(
+						size_t(B_PAGE_SIZE - runPageOffset), runLeft);
+					if (runLeft <= bytes || runCount == maxRun)
+						break;
+					runLeft -= bytes;
+					runOffset += B_PAGE_SIZE;
+					runPageOffset = 0;
+
+					next = cache->LookupPage(runOffset);
+					if (next == NULL || next->busy)
+						break;
+				}
+			}
+			locker.Unlock();
+
+			const bool userBuffer = IS_USER_ADDRESS(buffer);
+			size_t copied = 0;
+			{
+				addr_t copyBuffer = buffer;
+				size_t copyLeft = bytesLeft;
+				int32 copyPageOffset = pageOffset;
+				for (; copied < runCount; copied++) {
+					const size_t bytes = min_c(
+						size_t(B_PAGE_SIZE - copyPageOffset), copyLeft);
+					status = vm_memcpy_from_physical((void*)copyBuffer,
+						(phys_addr_t)run[copied]->physical_page_number
+							* B_PAGE_SIZE + copyPageOffset, bytes, userBuffer);
+					if (status != B_OK)
+						break;
+					copyBuffer += bytes;
+					copyLeft -= bytes;
+					copyPageOffset = 0;
+				}
+			}
+
+			locker.Lock();
+
+			for (size_t i = 0; i < runCount; i++) {
+				vm_page* runPage = run[i];
+				cache->MarkPageUnbusy(runPage);
+
+				// requeue it, so that the queue roughly remains LRU sorted
+				if (runPage->State() == PAGE_STATE_CACHED
+					|| runPage->State() == PAGE_STATE_MODIFIED) {
+					DEBUG_PAGE_ACCESS_START(runPage);
+					vm_page_requeue(runPage, true, NULL);
+					DEBUG_PAGE_ACCESS_END(runPage);
+				}
+			}
+
+			// what was copied, accounted for as page by page below
+			for (size_t i = 0; i < copied; i++) {
+				const size_t bytes = min_c(size_t(B_PAGE_SIZE - pageOffset),
+					bytesLeft);
+				if (bytesLeft <= bytes)
+					return B_OK;
+				buffer += bytes;
+				bytesLeft -= bytes;
+				pageOffset = 0;
+				offset += B_PAGE_SIZE;
+				pagesProcessed++;
+			}
+			lastBuffer = buffer;
+			lastLeft = bytesLeft;
+			lastOffset = offset;
+			lastPageOffset = pageOffset;
+
+			if (status != B_OK)
+				return partial(status);
+
+			if ((lastOffset + (off_t)lastLeft) > cache->virtual_end) {
+				// Someone else must've shrunk the cache.
+				if (lastOffset > startOffset)
+					*_size = lastOffset - startOffset;
+				else
+					*_size = 0;
+				return B_OK;
+			}
+			continue;
+		}
+		// SPDX-SnippetEnd
 
 		size_t bytesInPage = min_c(size_t(B_PAGE_SIZE - pageOffset), bytesLeft);
 
@@ -1057,6 +1209,18 @@ cache_io(void* ref, off_t offset, addr_t buffer,
 		const uint32 lockFlags = doWrite ? 0 : B_READ_DEVICE;
 		const size_t lockSize = retrySize;
 		status = lock_memory((void*)retryBuffer, lockSize, lockFlags);
+		if (status == B_PERMISSION_DENIED)
+			status = B_BAD_ADDRESS;
+
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// Memory can be there and still not be locked: a driver shows a buffer of
+		// the graphics card. The disk cannot reach it, and with little memory left
+		// that is what was tried. It then goes through the cache.
+		const bool notLocked = status == B_BAD_ADDRESS
+			&& retrySize >= BYPASS_IO_SIZE;
+		// SPDX-SnippetEnd
 
 		if (status == B_OK) {
 			thread_get_current_thread()->page_fault_waits_allowed--;
@@ -1065,14 +1229,22 @@ cache_io(void* ref, off_t offset, addr_t buffer,
 
 			unlock_memory((void*)retryBuffer, lockSize, lockFlags);
 		}
-
-		if (status != B_OK) {
-			if (*_size != 0)
-				return B_OK;
-			return status;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (notLocked) {
+			thread_get_current_thread()->page_fault_waits_allowed--;
+			status = do_cache_io(ref, retryOffset, retryBuffer, &retrySize,
+				doWrite, true);
+			thread_get_current_thread()->page_fault_waits_allowed++;
 		}
+		// SPDX-SnippetEnd
 
-		*_size += retrySize;
+		if (status == B_OK || retrySize != lockSize)
+			*_size += retrySize;
+
+		if (status != B_OK && *_size != 0)
+			return B_OK;
 	}
 
 	return status;
@@ -1736,6 +1908,41 @@ file_cache_sync(void* _cacheRef)
 
 	return ref->cache->WriteModified();
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+VMCache*
+file_cache_vm_cache(void* _cacheRef)
+{
+	file_cache_ref* ref = (file_cache_ref*)_cacheRef;
+	return ref != NULL ? ref->cache : NULL;
+}
+
+
+extern "C" void
+file_cache_wait_for_removed_pages(void* _cacheRef)
+{
+	file_cache_ref* ref = (file_cache_ref*)_cacheRef;
+	if (ref == NULL)
+		return;
+
+	AutoLocker<VMCache> locker(ref->cache);
+	ref->cache->WaitForRemovedPages();
+}
+
+
+extern "C" status_t
+file_cache_write_back(void* _cacheRef, PageWriteFailures* failures)
+{
+	file_cache_ref* ref = (file_cache_ref*)_cacheRef;
+	if (ref == NULL)
+		return B_BAD_VALUE;
+
+	return ref->cache->WriteBack(failures);
+}
+// SPDX-SnippetEnd
 
 
 extern "C" status_t

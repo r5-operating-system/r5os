@@ -100,6 +100,12 @@ static InterfaceList sInterfaces;
 static mutex sHashLock;
 static AddressTable sAddressTable;
 static uint32 sInterfaceIndex;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+static mutex sAddressListenerLock;
+static struct list sAddressListeners;
+// SPDX-SnippetEnd
 
 
 #if 0
@@ -385,6 +391,11 @@ InterfaceAddress::Dump(size_t index, bool hideInterface)
 		strcpy(buffer, "-");
 	kprintf("    destination: %s\n", buffer);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Ian Dumych
+// SPDX-License-Identifier: MIT
+	kprintf("    flags:       %#" B_PRIx32 "\n", flags);
+// SPDX-SnippetEnd
 	kprintf("    ref count:   %" B_PRId32 "\n", CountReferences());
 }
 
@@ -666,6 +677,31 @@ Interface::RemoveAddress(InterfaceAddress* address)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+/*!	Tells the registered address listeners that \a address of \a domain is
+	no longer assigned to an interface. The listeners must not block, so this
+	can be called with interface locks held, but not with
+	sAddressListenerLock.
+*/
+static void
+notify_address_removed(net_domain* domain, const sockaddr* address)
+{
+	if (domain == NULL || address == NULL)
+		return;
+
+	MutexLocker locker(sAddressListenerLock);
+
+	net_address_listener* listener = NULL;
+	while ((listener = (net_address_listener*)list_get_next_item(
+			&sAddressListeners, listener)) != NULL) {
+		listener->address_removed(listener, domain, address);
+	}
+}
+
+
+// SPDX-SnippetEnd
 bool
 Interface::GetNextAddress(InterfaceAddress** _address)
 {
@@ -752,6 +788,13 @@ Interface::RemoveAddresses()
 		if (address->LocalIsDefined()) {
 			MutexLocker hashLocker(sHashLock);
 			sAddressTable.Remove(address);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
+			hashLocker.Unlock();
+
+			notify_address_removed(address->domain, address->local);
+			// SPDX-SnippetEnd
 		}
 		address->ReleaseReference();
 
@@ -888,6 +931,8 @@ Interface::Control(net_domain* domain, int32 option, ifreq& request,
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+			uint32 oldFlags = address->flags;
+			bool flagsNotified = false;
 			if (status == B_OK) {
 				const uint32 kUserFlags = IFAF_AUTO_CONFIGURED
 					| IFAF_CONFIGURING | IFAF_TENTATIVE;
@@ -918,13 +963,28 @@ Interface::Control(net_domain* domain, int32 option, ifreq& request,
 								(net_domain_private*)domain, address);
 						}
 						notify_interface_changed(this);
+						flagsNotified = true;
 					}
 				}
 			}
 // SPDX-SnippetEnd
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Ian Dumych
+// SPDX-License-Identifier: MIT
+			// A change of the flags alone (net_server marking an address
+			// as configured automatically, for example) is a change that
+			// listeners must hear about too.
+			bool flagsChanged = status == B_OK && !flagsNotified
+				&& address->flags != oldFlags;
+
 			address->ReleaseReference();
+			locker.Unlock();
+
+			if (flagsChanged)
+				notify_interface_changed(this);
 			return status;
+// SPDX-SnippetEnd
 		}
 
 		case SIOCSIFADDR:
@@ -982,6 +1042,19 @@ Interface::Control(net_domain* domain, int32 option, ifreq& request,
 					// address added here will still be added to the interface.
 				}
 			}
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Ian Dumych
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (option == SIOCSIFADDR) {
+				// The request has no flags: an address set this way has not
+				// been configured automatically, and is not waiting for
+				// duplicate address detection either.
+				address->flags &= ~(IFAF_AUTO_CONFIGURED | IFAF_CONFIGURING
+					| IFAF_TENTATIVE);
+			}
+// SPDX-SnippetEnd
 
 			return _ChangeAddress(locker, address, option,
 				*address->AddressFor(option),
@@ -1508,11 +1581,45 @@ update_interface_address(InterfaceAddress* interfaceAddress, int32 option,
 
 		invalidate_routes(interfaceAddress);
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		bool hadLocal = interfaceAddress->LocalIsDefined();
+		// SPDX-SnippetEnd
 		interface->RemoveAddress(interfaceAddress);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		if (hadLocal) {
+			notify_address_removed(interfaceAddress->domain,
+				interfaceAddress->local);
+		}
+		// SPDX-SnippetEnd
 		interfaceAddress->ReleaseReference();
 		return B_OK;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	// Replacing the local address removes the previous one: remember it to
+	// tell the address listeners (oldAddress may point to the storage that
+	// is overwritten below).
+	sockaddr_storage removedLocal;
+	bool localRemoved = false;
+	if (option == SIOCSIFADDR && interfaceAddress->LocalIsDefined()) {
+		net_address_module_info* addressModule
+			= interfaceAddress->domain->address_module;
+		const sockaddr* oldLocal = interfaceAddress->local;
+		if (newAddress == NULL
+			|| !addressModule->equal_addresses(oldLocal, newAddress)) {
+			memcpy(&removedLocal, oldLocal,
+				min_c(oldLocal->sa_len, sizeof(removedLocal)));
+			localRemoved = true;
+		}
+	}
+
+	// SPDX-SnippetEnd
 	if (interfaceAddress->LocalIsDefined())
 		sAddressTable.Remove(interfaceAddress);
 
@@ -1552,10 +1659,45 @@ update_interface_address(InterfaceAddress* interfaceAddress, int32 option,
 
 	if (interfaceAddress->LocalIsDefined())
 		sAddressTable.Insert(interfaceAddress);
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	locker.Unlock();
+
+	if (localRemoved && status == B_OK) {
+		notify_address_removed(interfaceAddress->domain,
+			(sockaddr*)&removedLocal);
+	}
+	// SPDX-SnippetEnd
 	return status;
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+status_t
+add_address_listener(net_address_listener* listener)
+{
+	if (listener == NULL || listener->address_removed == NULL)
+		return B_BAD_VALUE;
+
+	MutexLocker locker(sAddressListenerLock);
+	list_add_item(&sAddressListeners, listener);
+	return B_OK;
+}
+
+
+void
+remove_address_listener(net_address_listener* listener)
+{
+	MutexLocker locker(sAddressListenerLock);
+	list_remove_item(&sAddressListeners, listener);
+}
+
+
+// SPDX-SnippetEnd
 Interface*
 get_interface(net_domain* domain, uint32 index)
 {
@@ -1811,6 +1953,12 @@ init_interfaces()
 {
 	recursive_lock_init(&sLock, "net interfaces");
 	mutex_init(&sHashLock, "net local addresses");
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	mutex_init(&sAddressListenerLock, "net address listeners");
+	list_init(&sAddressListeners);
+	// SPDX-SnippetEnd
 
 	new (&sInterfaces) InterfaceList;
 	new (&sAddressTable) AddressTable;
@@ -1842,6 +1990,11 @@ uninit_interfaces()
 
 	recursive_lock_destroy(&sLock);
 	mutex_destroy(&sHashLock);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	mutex_destroy(&sAddressListenerLock);
+	// SPDX-SnippetEnd
 	return B_OK;
 }
 

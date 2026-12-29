@@ -39,8 +39,14 @@ All rights reserved.
  */
 
 
-// defines the status area drawn in the bottom left corner of a Tracker window
+// defines the status line at the bottom of a Tracker window
 
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <R5Icons.h>
+// SPDX-SnippetEnd
 
 #include "CountView.h"
 
@@ -76,6 +82,7 @@ static BLocker sCountFormatLock("count view formats");
 #include "Model.h"
 #include "Pose.h"
 #include "StringForSize.h"
+#include "TrackerLook.h"
 // SPDX-SnippetEnd
 
 
@@ -85,6 +92,13 @@ static BLocker sCountFormatLock("count view formats");
 
 const bigtime_t kBarberPoleDelay = 500000;
 static const float kMinFontSize = 8.0f;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static const float kStatusRight = 16.0f;
+	// the end of the line, clear of a round corner and of the resize knob
+	// of Haiku's decorator
+// SPDX-SnippetEnd
 
 
 //	#pragma mark - BCountView
@@ -105,8 +119,12 @@ BCountView::BCountView(BPoseView* view)
 {
 	GetTrackerResources()->GetBitmapResource(B_MESSAGE_TYPE, R_BarberPoleBitmap, &fBarberPoleMap);
 
-	SetFont(be_plain_font);
-	SetFontSize(std::max(kMinFontSize, ceilf(be_plain_font->Size() * 0.75f)));
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fGlass = false;
+	_FollowPlainFont();
+// SPDX-SnippetEnd
 
 	SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
 	SetLowUIColor(ViewUIColor());
@@ -116,6 +134,7 @@ BCountView::BCountView(BPoseView* view)
 	fArchiveMark = NULL;
 	fArchiveMarkDevice = -1;
 	fArchiveMarkSide = 0;
+	fArchiveMarkScale = 1;
 // SPDX-SnippetEnd
 }
 
@@ -129,6 +148,48 @@ BCountView::~BCountView()
 	delete fArchiveMark;
 // SPDX-SnippetEnd
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+//!	A line of small text over the whole width, as high as the headings.
+void
+BCountView::_FollowPlainFont()
+{
+	SetFont(be_plain_font);
+	SetFontSize(std::max(kMinFontSize, tracker_px(kTrackerSmallText)));
+
+	font_height height;
+	GetFontHeight(&height);
+	const float rowHeight = std::max(tracker_px(kTrackerStatusHeight) - 1,
+		ceilf(height.ascent + height.descent) + 2);
+	// The window may be narrower than the text (Haiku #16726).
+	SetExplicitMinSize(BSize(32, rowHeight));
+	SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, rowHeight));
+}
+
+
+void
+BCountView::SetGlass(bool glass)
+{
+	if (fGlass == glass)
+		return;
+	fGlass = glass;
+	Invalidate();
+}
+
+
+void
+BCountView::MessageReceived(BMessage* message)
+{
+	if (message->what == B_FONTS_UPDATED) {
+		_FollowPlainFont();
+		Invalidate();
+	}
+	BView::MessageReceived(message);
+}
+// SPDX-SnippetEnd
 
 
 void
@@ -182,15 +243,20 @@ BCountView::StartBarberPole()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 BRect
 BCountView::BarberPoleInnerRect() const
 {
 	BRect result = Bounds();
-	result.InsetBy(3, 4);
+	result.right -= tracker_px(kStatusRight) + 1;
 	result.left = result.right - 7;
+	result.top = floorf((result.top + 1 + result.bottom - 7) / 2);
 	result.bottom = result.top + 7;
 	return result;
 }
+// SPDX-SnippetEnd
 
 
 BRect
@@ -202,28 +268,23 @@ BCountView::BarberPoleOuterRect() const
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+//!	The room for text, on the left line of the window's headings and icons.
 BRect
 BCountView::TextRect() const
 {
 	BRect result = Bounds();
-	result.InsetBy(be_control_look->ComposeSpacing(B_USE_SMALL_SPACING) / 2,
-		floorf(result.Height() * 0.25f));
-
-	// SPDX-SnippetBegin
-	// SPDX-FileCopyrightText: 2026 R5OS Contributors
-	// SPDX-License-Identifier: MIT
-	float menuLeft = 0, menuTop = 0, menuRight = 0, menuBottom = 0;
-	be_control_look->GetBackgroundInsets(BControlLook::B_MENU_BAR_BACKGROUND,
-		0, menuLeft, menuTop, menuRight, menuBottom);
-	if (menuLeft > 6)
-		result.left += menuLeft - 4;
-	// SPDX-SnippetEnd
-
+	result.top++;
+		// the line above it
+	result.left += tracker_left_line();
+	result.right -= tracker_px(kStatusRight);
 	if (fShowingBarberPole)
-		result.right -= 10;
-
+		result.right = BarberPoleOuterRect().left - tracker_px(8);
 	return result;
 }
+// SPDX-SnippetEnd
 
 
 // SPDX-SnippetBegin
@@ -263,20 +324,21 @@ selection_size(BPoseView* poseView)
 }
 
 
-
-
 // The mark of a window that shows an archive as a folder (TRACKER-2027.md,
 // 3a): the mini icon of the archive's type (zip, tar.gz, 7z, ...), kept by
 // the view for the archive and the size it was made for. Not shared between
 // windows: each draws on its own thread, and the archives differ.
 static BBitmap*
 archive_mark(BBitmap*& mark, dev_t& markDevice, float& markSide,
-	dev_t device, float side)
+	float& markScale, dev_t device, float side)
 {
-	if (mark == NULL || markSide != side || markDevice != device) {
+	float scale = r5_sharp_scale();
+	if (mark == NULL || markSide != side || markScale != scale
+		|| markDevice != device) {
 		delete mark;
 		mark = ArchiveMark(device, side);
 		markSide = side;
+		markScale = scale;
 		markDevice = device;
 	}
 	return mark;
@@ -320,171 +382,165 @@ BCountView::CheckCount()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+//!	The number of items here, for the start of the line.
+BString
+BCountView::_CountText()
+{
+	BString text;
+	if (IsFiltering()) {
+		fNumberFormat.Format(text, fLastCount);
+		text << " " << Filter();
+	} else if (fLastCount == 0)
+		text = B_TRANSLATE("no items");
+	else {
+		static BStringFormat itemFormat(B_TRANSLATE_COMMENT(
+			"{0, plural, one{# item} other{# items}}",
+			"Number of selected items: \"1 item\" or \"2 items\""));
+		BAutolock formatLock(sCountFormatLock);
+		itemFormat.Format(text, fLastCount);
+	}
+	return text;
+}
+
+
+//!	The selection and its size, for the end of the line.
+BString
+BCountView::_SelectionText()
+{
+	BString text;
+	if (fLastCountSelected <= 0)
+		return text;
+
+	static BStringFormat selectedFormat(B_TRANSLATE_COMMENT(
+		"{0, plural, one{# selected} other{# selected}}",
+		"Number of selected items in the status line: \"3 selected\""));
+	{
+		BAutolock formatLock(sCountFormatLock);
+		selectedFormat.Format(text, fLastCountSelected);
+	}
+	const BString size = selection_size(fPoseView);
+	if (!size.IsEmpty())
+		text << " · " << size;
+	return text;
+}
+
+
 void
 BCountView::Draw(BRect updateRect)
 {
-	BRect bounds(Bounds());
+	const BRect bounds(Bounds());
+	const bool typing = IsTypingAhead();
 
-	rgb_color color = ViewColor();
-	if (IsTypingAhead())
-		color = ui_color(B_DOCUMENT_BACKGROUND_COLOR);
-
-	SetLowColor(color);
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
-	SetHighColor(color);
-	FillRect(bounds);
-// SPDX-SnippetEnd
-	be_control_look->DrawBorder(this, bounds, updateRect,
-		color, B_PLAIN_BORDER, 0,
-		BControlLook::B_BOTTOM_BORDER | BControlLook::B_LEFT_BORDER);
-	be_control_look->DrawMenuBarBackground(this, bounds, updateRect, color);
-
-	BString itemString;
-	if (IsTypingAhead())
-		itemString << TypeAhead();
-	else if (IsFiltering()) {
-		BString lastCountStr;
-		fNumberFormat.Format(lastCountStr, fLastCount);
-
-		if (fLastCountSelected != 0) {
-			static BStringFormat selectedFilteredFormat(B_TRANSLATE_COMMENT(
-				"{0, plural, other{#/%total %filter}}",
-				"Number of selected items from a filtered set: \"10/30 view\""));
-
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-			{
-				BAutolock formatLock(sCountFormatLock);
-				selectedFilteredFormat.Format(itemString, fLastCountSelected);
-			}
-// SPDX-SnippetEnd
-			itemString.ReplaceFirst("%total", lastCountStr);
-			itemString.ReplaceFirst("%filter", Filter());
-		} else
-			itemString << lastCountStr << " " << Filter();
-	} else {
-		if (fLastCount == 0)
-			itemString << B_TRANSLATE("no items");
-		else if (fLastCountSelected == 0) {
-			static BStringFormat itemFormat(B_TRANSLATE_COMMENT(
-				"{0, plural, one{# item} other{# items}}",
-				"Number of selected items: \"1 item\" or \"2 items\""));
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-			BAutolock formatLock(sCountFormatLock);
-			itemFormat.Format(itemString, fLastCount);
-// SPDX-SnippetEnd
-		} else {
-			static BStringFormat selectedFormat(B_TRANSLATE_COMMENT(
-				"{0, plural, other{#/%total selected}}",
-				"Number of selected items out of a total: \"10/30 selected\""));
-
-			BString lastCountStr;
-			fNumberFormat.Format(lastCountStr, fLastCount);
-
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-			{
-				BAutolock formatLock(sCountFormatLock);
-				selectedFormat.Format(itemString, fLastCountSelected);
-			}
-// SPDX-SnippetEnd
-			itemString.ReplaceFirst("%total", lastCountStr);
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-			BString size = selection_size(fPoseView);
-			if (!size.IsEmpty())
-				itemString << " · " << size;
-// SPDX-SnippetEnd
-		}
+	// app_server has filled the view with the panel color, on glass at
+	// alpha 0; only what is composited keeps the glass.
+	if (typing) {
+		SetHighColor(ui_color(B_DOCUMENT_BACKGROUND_COLOR));
+		FillRect(bounds);
 	}
 
-	BRect textRect(TextRect());
+	SetDrawingMode(B_OP_ALPHA);
+	SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_COMPOSITE);
+	SetHighColor(tracker_line_color());
+	StrokeLine(bounds.LeftTop(), bounds.RightTop());
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
+	BRect textRect(TextRect());
+	font_height height;
+	GetFontHeight(&height);
+	const float baseline = floorf((textRect.top + textRect.bottom + 1
+		+ height.ascent - height.descent) / 2);
+	const rgb_color textColor = typing
+		? ui_color(B_DOCUMENT_TEXT_COLOR) : tracker_panel_text_color(fGlass);
+
+	BString left(typing ? BString(TypeAhead()) : _CountText());
+
 	// An archive shown as a folder: its mark, then "read-only" before the
 	// count.
 	Model* target = fPoseView->TargetModel();
-	if (!IsTypingAhead() && !IsFiltering() && target != NULL
+	if (!typing && !IsFiltering() && target != NULL
 		&& IsArchiveVolume(target->NodeRef()->device)) {
-		float side = be_control_look->ComposeIconSize(B_MINI_ICON).Height()
-			+ 1;
+		const float side
+			= be_control_look->ComposeIconSize(B_MINI_ICON).Height() + 1;
 		BBitmap* mark = archive_mark(fArchiveMark, fArchiveMarkDevice,
-			fArchiveMarkSide, target->NodeRef()->device, side);
+			fArchiveMarkSide, fArchiveMarkScale, target->NodeRef()->device,
+			side);
 		if (mark != NULL) {
 			BRect markRect(0, 0, side - 1, side - 1);
 			markRect.OffsetTo(textRect.left,
-				floorf((bounds.top + bounds.bottom - side) / 2) + 1);
-			SetDrawingMode(B_OP_ALPHA);
-			SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
+				floorf((textRect.top + textRect.bottom + 1 - side) / 2));
 			DrawBitmap(mark, mark->Bounds(), markRect);
-			SetDrawingMode(B_OP_COPY);
-			textRect.left += side
-				+ be_control_look->DefaultLabelSpacing();
+			textRect.left += side + be_control_look->DefaultLabelSpacing();
 		}
 		BString readOnly(B_TRANSLATE_COMMENT("read-only",
 			"Count line of a zip shown as a folder: \"read-only · 4 items\""));
-		readOnly << " · " << itemString;
-		itemString = readOnly;
+		readOnly << " · " << left;
+		left = readOnly;
 	}
-// SPDX-SnippetEnd
 
-	// leave room for pop up indicator
-	float popUpWidth = be_control_look->DefaultItemSpacing();
-	bool popsUp = ShouldHaveDirectoryPopUpMenu();
-	if (popsUp)
-		textRect.right -= popUpWidth;
+	// The count comes first when there is little room, a long filter does
+	// not push the selection away.
+	const bool popsUp = !typing && ShouldHaveDirectoryPopUpMenu();
+	const float arrowWidth
+		= popsUp ? tracker_px(kTrackerArrowSpace)
+			+ tracker_px(kTrackerArrowWidth) : 0;
+	const float room = std::max(0.0f, textRect.Width() - arrowWidth);
+	const float gap = tracker_px(16);
+	BString right(typing ? BString() : _SelectionText());
+	const float rightWidth
+		= right.IsEmpty() ? 0 : ceilf(StringWidth(right.String())) + gap;
+	float leftRoom = room;
+	if (IsFiltering())
+		leftRoom = std::max(room - rightWidth, floorf(room / 2));
 
-	int32 truncateMode;
-	if (IsTypingAhead())
-		truncateMode = B_TRUNCATE_BEGINNING;
+	uint32 truncate = B_TRUNCATE_END;
+	if (typing)
+		truncate = B_TRUNCATE_BEGINNING;
 	else if (IsFiltering())
-		truncateMode = B_TRUNCATE_MIDDLE;
-	else
-		truncateMode = B_TRUNCATE_END;
+		truncate = B_TRUNCATE_MIDDLE;
+	TruncateString(&left, truncate, leftRoom);
+	const float leftWidth = ceilf(StringWidth(left.String()));
 
-	TruncateString(&itemString, truncateMode, textRect.Width());
-
-	// use a muted gray for typeahead filtering
-	if (IsTypingAhead())
-		SetHighUIColor(B_DOCUMENT_TEXT_COLOR);
-	else
-		SetHighUIColor(B_PANEL_TEXT_COLOR);
-
-	MovePenTo(textRect.LeftBottom());
-	DrawString(itemString.String());
+	SetHighColor(textColor);
+	DrawString(left.String(), BPoint(textRect.left, baseline));
 
 	// draw pop up indicator
 	if (popsUp) {
-		BRect arrowRect(bounds);
-		arrowRect.left = bounds.right - popUpWidth;
-		float fgTint = (color.IsLight() ? B_DARKEN_4_TINT : 2.f - B_DARKEN_4_TINT);
-		be_control_look->DrawArrowShape(this, arrowRect, updateRect, color,
-			BControlLook::B_DOWN_ARROW, 0, fgTint);
+		const BPoint center(textRect.left + leftWidth
+				+ tracker_px(kTrackerArrowSpace)
+				+ tracker_px(kTrackerArrowWidth) / 2,
+			floorf((textRect.top + textRect.bottom) / 2));
+		tracker_draw_arrow(this, center, false,
+			ui_color(B_PANEL_TEXT_COLOR));
 	}
 
-	bounds.top++;
-
-	rgb_color light = tint_color(ViewColor(), B_LIGHTEN_MAX_TINT);
-	rgb_color shadow = tint_color(ViewColor(), B_DARKEN_2_TINT);
-
-	BeginLineArray(fShowingBarberPole && !fStartSpinningAfter ? 9 : 5);
-
-	if (!fShowingBarberPole || fStartSpinningAfter) {
-		EndLineArray();
-		return;
+	if (!right.IsEmpty()) {
+		const float rightRoom = room - leftWidth - gap;
+		if (rightRoom >= tracker_px(32)) {
+			TruncateString(&right, B_TRUNCATE_END, rightRoom);
+			SetDrawingMode(B_OP_ALPHA);
+			SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_COMPOSITE);
+			SetHighColor(textColor);
+			DrawString(right.String(), BPoint(textRect.right
+				- ceilf(StringWidth(right.String())), baseline));
+		}
 	}
+	SetDrawingMode(B_OP_COPY);
 
+	if (fShowingBarberPole && !fStartSpinningAfter)
+		_DrawBarberPole();
+}
+
+
+void
+BCountView::_DrawBarberPole()
+{
 	BRect barberPoleRect(BarberPoleOuterRect());
+	const rgb_color light = tint_color(ViewColor(), B_LIGHTEN_MAX_TINT);
+	const rgb_color shadow = tint_color(ViewColor(), B_DARKEN_2_TINT);
 
+	BeginLineArray(4);
 	AddLine(barberPoleRect.LeftTop(), barberPoleRect.RightTop(), shadow);
 	AddLine(barberPoleRect.LeftTop(), barberPoleRect.LeftBottom(), shadow);
 	AddLine(barberPoleRect.LeftBottom(), barberPoleRect.RightBottom(), light);
@@ -508,6 +564,7 @@ BCountView::Draw(BRect updateRect)
 	if (fBarberPoleMap)
 		DrawBitmap(fBarberPoleMap, destRect);
 }
+// SPDX-SnippetEnd
 
 
 void

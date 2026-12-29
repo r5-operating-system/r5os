@@ -84,6 +84,16 @@ public:
 	float Width() const;
 	void SetOffset(float);
 	void SetWidth(float);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	//! The plain font had this size: the width for the size it has now.
+	void FontSizeChanged(float before);
+	//! The column takes the width the window leaves. A width the person sets
+	//! ends that. Kept with the column, in what it is displayed as.
+	bool Grows() const;
+	void SetGrows(bool grows);
+// SPDX-SnippetEnd
 
 private:
 	void _Init(const char* title, float width,

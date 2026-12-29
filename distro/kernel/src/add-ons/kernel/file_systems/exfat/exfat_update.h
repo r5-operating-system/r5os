@@ -67,6 +67,8 @@ struct exfat_disk {
 
 	bool		can_write;
 	bool		dirty;
+	bool		clear_unwritten;
+		// clear_behind_end() changed entries that are not on the disk yet
 	char		read_only_reason[160];
 };
 
@@ -140,6 +142,10 @@ status_t	exfat_rename(exfat_store* store, exfat_disk* disk,
 				exfat_node* to_dir, const char* to_name,
 				const exfat_time* now, exfat_node* moved);
 
+// False when the volume cannot have the clusters of this node: its length on
+// the disk is damaged. What it seems to have can be of other files.
+bool		exfat_length_ok(const exfat_disk* disk, const exfat_node* node);
+
 status_t	exfat_set_size(exfat_store* store, exfat_disk* disk,
 				exfat_node* parent, exfat_node* node, uint64 data_length,
 				uint64 valid_length, const exfat_time* now, bool stamp);
@@ -165,6 +171,16 @@ status_t	exfat_write_bytes(exfat_store* store, exfat_disk* disk,
 				uint64* transferred);
 
 status_t	exfat_sync(exfat_store* store, exfat_disk* disk);
+
+// Sets *loops when the FAT chain comes back to one of its own clusters
+// within data_length.
+status_t	exfat_chain_loops(exfat_store* store, exfat_disk* disk,
+				uint32 first_cluster, uint64 data_length, uint8 flags,
+				bool* loops);
+
+// Puts U+FFFD in the place of each half of a surrogate pair that has no other
+// half, in a name as it is on the disk. True when there was one.
+bool		exfat_repair_name(void* name, uint32 units);
 
 uint16		exfat_upcase(const exfat_disk* disk, uint16 code);
 

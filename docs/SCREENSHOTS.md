@@ -26,8 +26,8 @@ scripts/qemu-screenshots.py <copy of r5-os.image> generated/shots-<build> [welco
 | `welcome` | The welcome screen of the installation medium: Try R5 and Install R5, with the pill |
 | `signin` | Sign in for Try R5 (the account without a password) |
 | `installer-disk` | Install R5, "Choose a disk": the empty second disk, chosen |
-| `installer-account` | "Create your account": a name, the suggested username, the password as dots |
 | `installer-location` | "Choose your location and keyboard": Netherlands (Amsterdam) found with the search, the time set automatically, the keyboard as it is. For the record, not for the website (owner may change that) |
+| `installer-account` | "Create your account": a name, the suggested username, the password as dots |
 | `installer-check` | "Check and install", with the Location and Keyboard lines. For the record, not for the website (owner may change that) |
 | `installer-progress` | "Installing R5 Operating System" with the progress bar |
 | `installer-done` | "R5 Operating System is installed", with the restart countdown |
@@ -43,7 +43,7 @@ scripts/qemu-screenshots.py <copy of r5-os.image> generated/shots-<build> [welco
 | `vkquake2-first-start` | vkQuake II's first start, which offers the demo |
 | `vkquake2` | vkQuake II in its first level, after the demo was downloaded |
 | `about` | About R5 |
-| `settings-<page>` | Information, Display, Power, Game controllers, Notifications, Network, Wi-Fi, Bluetooth, Accounts, Wallpaper, Desktop and Deskbar, What's new |
+| `settings-<page>` | Information, Display, Power, Sound, Keyboard, Mouse, Shortcuts, Game controllers, Notifications, Network, Wi-Fi, Bluetooth, Accounts, Wallpaper, Desktop and Deskbar, What's new |
 | `writan`, `writan-review` | Writan with the letter, and with the newsletter's tracked changes and comment |
 | `tracker`, `tracker-archive` | The Documents folder, and the photo archive "Holiday photos.tar" browsed in Tracker as a read-only folder |
 | `aomi`, `devicemanager`, `midimonitor` | Aomi with the R5 website, Device Manager, MIDI Monitor |
@@ -66,6 +66,7 @@ The script makes its own demo files, so nothing personal is in view and every ru
 
 ## Limits
 
+- Information names the processor "Virtual processor", so the pictures never name the computer that made them.
 - QEMU has no supported graphics chip: the desktop is drawn by the processor. Glass, shadows and animations look the same.
 - Wi-Fi, Bluetooth and game controllers show their empty state.
 - Sign in is taken for Try R5's account, which has no password field. Sign in of an installed R5 would need a boot of the installed disk; that is not in the list.

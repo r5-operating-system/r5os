@@ -2,41 +2,30 @@
  * SPDX-FileCopyrightText: 2026 R5OS Contributors
  * SPDX-License-Identifier: MIT
  *
- * First-start window for vkQuake2 on R5, built with libr5ui (BAppearanceKit)
- * and libr5icons.
+ * First-start window for vkQuake2 on R5, built with libr5ui's
+ * BFirstStartWindow.
  */
 #include "r5_first_start.h"
 #include "r5_platform.h"
 
 #include <ActionCard.h>
 #include <Application.h>
-#include <Bitmap.h>
-#include <Button.h>
 #include <Directory.h>
 #include <Entry.h>
 #include <FilePanel.h>
 #include <FindDirectory.h>
-#include <Font.h>
-#include <Layout.h>
-#include <LayoutBuilder.h>
+#include <FirstStartWindow.h>
 #include <Message.h>
 #include <Messenger.h>
 #include <OS.h>
-#include <PageHeader.h>
 #include <Path.h>
-#include <R5Icons.h>
 #include <StatusBar.h>
 #include <String.h>
 #include <StringView.h>
-#include <Window.h>
 #include <WindowEffects.h>
-#include <image.h>
-
-#include <algorithm>
 
 #include <dirent.h>
 #include <errno.h>
-#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -51,7 +40,6 @@ static const uint32 kMsgDataCancelled = 'q2cn';
 static const uint32 kMsgDownloadDemo  = 'q2dl';
 static const uint32 kMsgChooseOwn     = 'q2ow';
 static const uint32 kMsgDirPicked     = 'q2dp';
-static const uint32 kMsgCancel        = 'q2cx';
 static const uint32 kMsgProgress      = 'q2pg';
 static const uint32 kMsgDownloadDone  = 'q2dd';
 
@@ -288,18 +276,6 @@ save_user_datadir(const BString& settingsRoot, const BString& userBaseq2)
 	return true;
 }
 
-static BString
-get_app_binary_path()
-{
-	image_info info;
-	int32 cookie = 0;
-	while (get_next_image_info(B_CURRENT_TEAM, &cookie, &info) == B_OK) {
-		if (info.type == B_APP_IMAGE)
-			return BString(info.name);
-	}
-	return BString();
-}
-
 } /* anonymous namespace */
 
 bool
@@ -340,63 +316,32 @@ r5_find_existing_game_data(BString& outBasedir, BString& outCddir)
 	return false;
 }
 
-class FirstStartWindow : public BWindow {
+class FirstStartWindow : public BAppearanceKit::BFirstStartWindow {
 public:
 	FirstStartWindow()
-		: BWindow(BRect(0, 0, 520, 380), "vkQuake2",
-			B_TITLED_WINDOW,
-			B_NOT_RESIZABLE | B_NOT_ZOOMABLE | B_AUTO_UPDATE_SIZE_LIMITS),
-		  fDownloadCard(NULL),
-		  fOwnCard(NULL),
+		: BFirstStartWindow("vkQuake2", "vkQuake II",
+			"Select your game data to start playing.", "Cancel"),
 		  fProgressLabel(NULL),
 		  fStatusBar(NULL),
 		  fStatusView(NULL),
-		  fCancelButton(NULL),
 		  fFilePanel(NULL),
 		  fWorkerThread(-1),
 		  fBusy(false),
 		  fCompleted(false)
 	{
-		BAppearanceKit::set_window_glass(this, true);
-
-		BAppearanceKit::BPageHeader* header =
-			new BAppearanceKit::BPageHeader("header");
-		header->SetTitle("vkQuake II");
-		header->SetSubtitle("Select your game data to start playing.");
-
-		float iconSide = be_plain_font->Size() / 13.0f * 48.0f;
-		BString appPath = get_app_binary_path();
-		if (appPath.Length() > 0) {
-			BBitmap* icon = r5_file_icon_bitmap(appPath.String(), iconSide);
-			if (icon != NULL) {
-				header->SetIcon(icon);
-				delete icon;
-			}
-		}
-
-		fDownloadCard = new BAppearanceKit::BActionCard("download",
+		BAppearanceKit::BActionCard* download = AddCard("download",
+			"Download demo game data",
+			"Download the official Quake II demo's game data.",
+			"application/x-vnd.haiku-package",
 			new BMessage(kMsgDownloadDemo));
-		fDownloadCard->SetTitle("Download demo game data");
-		fDownloadCard->SetSummary(
-			"Download the official Quake II demo's game data.");
-		fDownloadCard->AddTag("Demo");
-		fDownloadCard->SetExplicitMinSize(BSize(440, B_SIZE_UNSET));
+		download->AddTag("Demo");
 
-		fOwnCard = new BAppearanceKit::BActionCard("own",
-			new BMessage(kMsgChooseOwn));
-		fOwnCard->SetTitle("I already own a full copy of the game");
-		fOwnCard->SetSummary(
-			"Please select the location of the baseq2 folder.");
-		fOwnCard->AddTag("Steam");
-		fOwnCard->AddTag("GOG");
-		fOwnCard->SetExplicitMinSize(BSize(440, B_SIZE_UNSET));
-
-		// BActionCard keeps room for an icon at the left: fill it with the
-		// Haiku package and folder icons, at the size the card draws them.
-		float cardIconSide = roundf(be_plain_font->Size() / 13.0f * 44.0f);
-		_SetCardIcon(fDownloadCard, "application/x-vnd.haiku-package",
-			cardIconSide);
-		_SetCardIcon(fOwnCard, "application/x-vnd.Be-directory", cardIconSide);
+		BAppearanceKit::BActionCard* own = AddCard("own",
+			"I already own a full copy of the game",
+			"Please select the location of the baseq2 folder.",
+			"application/x-vnd.Be-directory", new BMessage(kMsgChooseOwn));
+		own->AddTag("Steam");
+		own->AddTag("GOG");
 
 		// The bar has no label of its own: BStatusBar::Draw() fills its
 		// label area with the low colour, an opaque band on the glass. The
@@ -415,26 +360,11 @@ public:
 		// only while it has text (_SetStatus()).
 		fStatusView->Hide();
 
-		fCancelButton = new BButton("cancel", "Cancel", new BMessage(kMsgCancel));
-
-		BLayoutBuilder::Group<>(this, B_VERTICAL, B_USE_DEFAULT_SPACING)
-			.SetInsets(B_USE_WINDOW_INSETS)
-			.Add(header)
-			.Add(fDownloadCard)
-			.Add(fOwnCard)
-			.Add(fProgressLabel)
-			.Add(fStatusBar)
-			.Add(fStatusView)
-			.AddGroup(B_HORIZONTAL)
-				.AddGlue()
-				.Add(fCancelButton)
-			.End();
-
+		AddView(fProgressLabel);
+		AddView(fStatusBar);
+		AddView(fStatusView);
 		setup_glass_view(fProgressLabel);
 		setup_glass_view(fStatusView);
-
-		_FitHeight();
-		CenterOnScreen();
 	}
 
 	virtual ~FirstStartWindow()
@@ -489,7 +419,7 @@ public:
 				const char* err = message->GetString("error", "");
 				fBusy = false;
 				fWorkerThread = -1;
-				fCancelButton->SetEnabled(true);
+				SetCancelEnabled(true);
 				if (ok) {
 					BString root = get_settings_root();
 					_FinishWithData(root, BString());
@@ -500,28 +430,13 @@ public:
 				break;
 			}
 
-			case kMsgCancel:
-				if (!fBusy)
-					PostMessage(B_QUIT_REQUESTED);
-				break;
-
 			default:
-				BWindow::MessageReceived(message);
+				BFirstStartWindow::MessageReceived(message);
 				break;
 		}
 	}
 
 private:
-	static void _SetCardIcon(BAppearanceKit::BActionCard* card,
-		const char* mimeType, float side)
-	{
-		BBitmap* icon = r5_mime_icon_bitmap(mimeType, side);
-		if (icon != NULL) {
-			card->SetIcon(icon);
-			delete icon;
-		}
-	}
-
 	void _SetStatus(const char* text)
 	{
 		fStatusView->SetText(text);
@@ -530,7 +445,7 @@ private:
 			fStatusView->Hide();
 		else if (!empty && fStatusView->IsHidden())
 			fStatusView->Show();
-		_FitHeight();
+		FitHeight();
 	}
 
 	void _ShowStatusBar(bool show)
@@ -542,27 +457,7 @@ private:
 			fProgressLabel->Hide();
 			fStatusBar->Hide();
 		}
-		_FitHeight();
-	}
-
-	// The window is not resizable by the person; it follows its layout, so
-	// the Cancel button stays inside while the status lines show.
-	void _FitHeight()
-	{
-		if (GetLayout() == NULL)
-			return;
-		BLayout* layout = GetLayout();
-		float width = Bounds().Width();
-		float height = layout->PreferredSize().height;
-		if (layout->HasHeightForWidth()) {
-			float minHeight, maxHeight, preferredHeight;
-			layout->GetHeightForWidth(width, &minHeight, &maxHeight,
-				&preferredHeight);
-			height = preferredHeight;
-		}
-		height = ceilf(std::max(height, layout->MinSize().height));
-		if (height > 0 && fabsf(Bounds().Height() - height) >= 1.0f)
-			ResizeTo(width, height);
+		FitHeight();
 	}
 
 	void _OpenFolderPicker()
@@ -608,7 +503,7 @@ private:
 	void _StartDownload()
 	{
 		fBusy = true;
-		fCancelButton->SetEnabled(false);
+		SetCancelEnabled(false);
 		fStatusBar->Reset();
 		fProgressLabel->SetText("Downloading demo...");
 		_ShowStatusBar(true);
@@ -620,7 +515,7 @@ private:
 		if (fWorkerThread < 0) {
 			delete target;
 			fBusy = false;
-			fCancelButton->SetEnabled(true);
+			SetCancelEnabled(true);
 			_ShowStatusBar(false);
 			_SetStatus("Could not start download thread.");
 			return;
@@ -756,12 +651,9 @@ private:
 		return 0;
 	}
 
-	BAppearanceKit::BActionCard*	fDownloadCard;
-	BAppearanceKit::BActionCard*	fOwnCard;
 	BStringView*					fProgressLabel;
 	BStatusBar*						fStatusBar;
 	BStringView*					fStatusView;
-	BButton*						fCancelButton;
 	BFilePanel*						fFilePanel;
 	thread_id						fWorkerThread;
 	bool							fBusy;

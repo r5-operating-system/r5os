@@ -510,9 +510,6 @@ OverlayInode::SetDataModified()
 }
 
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 jmgasper
-// SPDX-License-Identifier: MIT
 void
 OverlayInode::CreateCache()
 {
@@ -535,6 +532,9 @@ OverlayInode::SetParentDir(OverlayInode *parentDir)
 
 
 // The volume entry lock keeps the parent chain stable during a rename.
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 status_t
 OverlayInode::CheckMoveTo(OverlayInode* directory)
 {
@@ -1234,7 +1234,11 @@ OverlayInode::SetFlags(void *_cookie, int flags)
 {
 	// we can only handle O_APPEND, O_NONBLOCK is ignored.
 	open_cookie *cookie = (open_cookie *)_cookie;
-	cookie->open_mode = (cookie->open_mode & ~O_APPEND) | (flags & ~O_APPEND);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	cookie->open_mode = (cookie->open_mode & ~O_APPEND) | (flags & O_APPEND);
+	// SPDX-SnippetEnd
 	return B_OK;
 }
 
@@ -2057,12 +2061,8 @@ OverlayInode::_CreateCommon(const char *name, int type, int perms,
 
 	node->Lock();
 	node->SetDataModified();
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 jmgasper
-	// SPDX-License-Identifier: MIT
 	if (!attribute)
 		node->CreateCache();
-	// SPDX-SnippetEnd
 	node->Unlock();
 
 	if (newInodeNumber != NULL)
@@ -2939,7 +2939,13 @@ overlay_sync(fs_volume *volume)
 	TRACE_VOLUME("relaying volume op: sync\n");
 	if (volume->super_volume->ops->sync != NULL)
 		return volume->super_volume->ops->sync(volume->super_volume);
-	return B_UNSUPPORTED;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A file system without this call has nothing to write (iso9660). An error
+	// would say that the volume could not be written.
+	return B_OK;
+	// SPDX-SnippetEnd
 }
 
 

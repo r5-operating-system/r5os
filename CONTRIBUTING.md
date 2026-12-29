@@ -91,8 +91,8 @@ Everything R5 adds or changes lives in `distro/` and is copied into the Haiku tr
 at build time.
 
 To change a Haiku file, copy it into the matching place under `distro/`, keep its
-header and copyright, and make your change in the copy. To build, see "For
-developers" in the [README](README.md).
+header and copyright, and make your change in the copy. To build, see
+[Build R5](README.md#build-r5).
 
 Before you write a helper that more than one program could use, look in R5's own
 libraries first (`docs/LIBR5.md`, the headers in `distro/ui` and `distro/icons`),
@@ -205,6 +205,14 @@ pull request page). They take seconds and catch what is easy to miss by hand:
   system call's pointer, instead of `user_memcpy()` and friends, crashes under
   SMAP. `scripts/check-smap.py` finds that; a reviewed exception gets a line
   with its reason in `scripts/check-smap-allow.tsv`.
+- **Review rules, as warnings.** The rules a script can check from
+  `docs/REVIEW-RULES.md` (pull request size and title, dead code, assignments in
+  conditions, big arrays on the kernel stack and a few more) show up as
+  warnings with their rule number. A separate "format check" shows where
+  haiku-format, the formatter Haiku's own review bot uses, would write your
+  lines differently. Warnings don't fail the pull request; the
+  "Generated with Claude Code" line does. Reviewers also walk through the
+  checklist in that file.
 
 Each problem is shown on its file and line. Run the same script before you push:
 
@@ -220,5 +228,20 @@ so commit first. Two labels change what is allowed; only the owner sets them:
 (a library update keeps upstream's lines and headers). Files under
 `distro/third_party/` and `distro/fonts/` are always taken as upstream wrote
 them.
+
+A second workflow, "quality checks", looks for bugs. It builds BFS and the
+other code that compiles on Linux with AddressSanitizer and UBSan and runs
+its tests, and runs cppcheck and clang-tidy on the C and C++ lines you add or
+change. How to run it yourself: `scripts/quality/README.md`.
+
+A third, "compile check", compiles your change for x86_64 the way the real
+build does (`@r5-raw`, the same cross compiler and packages). It builds the jam
+targets of the files you changed: a Tracker file builds `libtracker.so`, a
+Terminal file `Terminal`. A shared header or a build rule builds the whole
+system package (`haiku.hpkg`) and the boot loader package. A pull request
+with only documentation passes in seconds. Compiler errors show on your diff
+and in the run's summary; push a fix and it runs again. It's a compile, not a
+test: we still build the image and boot it. How it works:
+`docs/design/CI-COMPILE.md`.
 
 That's it. If something here is unclear, ask in your pull request.

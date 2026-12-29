@@ -23,6 +23,13 @@
 #include <util/AutoLock.h>
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static const uint32 kKeptReports = 32;
+// SPDX-SnippetEnd
+
+
 JoystickProtocolHandler::JoystickProtocolHandler(HIDReport &report)
 	:
 	ProtocolHandler(report.Device(), "joystick/" DEVICE_PATH_SUFFIX "/", 0),
@@ -140,6 +147,14 @@ JoystickProtocolHandler::JoystickProtocolHandler(HIDReport &report)
 		" axes and %" B_PRIu32 " hats\n",
 		fButtonCount, fAxisCount, fHatCount);
 	TRACE("report id: %u\n", report.ID());
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A report that comes in between two reads would be lost, and a lost one
+	// can say that a button was let go.
+	report.KeepReports(kKeptReports);
+	// SPDX-SnippetEnd
 }
 
 
@@ -234,6 +249,14 @@ JoystickProtocolHandler::Open(uint32 flags, uint32 *cookie)
 	if (result != B_OK)
 		return result;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// what was played while nobody read is over
+	if (fUpdateThread < 0)
+		fReport.ForgetReports();
+	// SPDX-SnippetEnd
+
 	if (fUpdateThread < 0) {
 		fUpdateThread = spawn_kernel_thread(_UpdateThread, "joystick update",
 			B_NORMAL_PRIORITY, (void *)this);
@@ -274,8 +297,16 @@ JoystickProtocolHandler::Close(uint32 *cookie)
 {
 	status_t result = mutex_lock(&fUpdateLock);
 	if (result == B_OK) {
-		if (--fOpenCount == 0)
-			fUpdateThread = -1;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (--fOpenCount == 0) {
+			atomic_set(&fUpdateThread, -1);
+			// The device can be open elsewhere, so that nothing else ends the
+			// wait of the thread.
+			fReport.WakeListeners();
+		}
+		// SPDX-SnippetEnd
 		mutex_unlock(&fUpdateLock);
 	}
 
@@ -332,15 +363,26 @@ JoystickProtocolHandler::Control(uint32 *cookie, uint32 op, void *buffer,
 			if (length < sizeof(joystick_module_info))
 				return B_BAD_VALUE;
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// Copied before the lock is taken: a bad buffer returned with the
+			// lock still held, and a copy that failed halfway left half a
+			// module info behind.
+			joystick_module_info moduleInfo;
+			if (!IS_USER_ADDRESS(buffer)
+				|| user_memcpy(&moduleInfo, buffer, sizeof(moduleInfo))
+					!= B_OK) {
+				return B_BAD_ADDRESS;
+			}
+
 			status_t result = mutex_lock(&fUpdateLock);
 			if (result != B_OK)
 				return result;
 
-			if (!IS_USER_ADDRESS(buffer)
-				|| user_memcpy(&fJoystickModuleInfo, buffer,
-					sizeof(joystick_module_info)) != B_OK) {
-				return B_BAD_ADDRESS;
-			}
+			fJoystickModuleInfo = moduleInfo;
+			// SPDX-SnippetEnd
 
 			bool supportsVariable = (fJoystickModuleInfo.flags
 				& js_flag_variable_size_reads) != 0;
@@ -417,7 +459,13 @@ JoystickProtocolHandler::_UpdateThread(void *data)
 status_t
 JoystickProtocolHandler::_Update()
 {
-	status_t result = fReport.WaitForReport(B_INFINITE_TIMEOUT);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// until Close(), or until Open() started another thread after that
+	status_t result = fReport.WaitForReport(B_INFINITE_TIMEOUT, &fUpdateThread,
+		-1, find_thread(NULL));
+	// SPDX-SnippetEnd
 	if (result != B_OK) {
 		if (fReport.Device()->IsRemoved()) {
 			TRACE("device has been removed\n");
@@ -426,6 +474,14 @@ JoystickProtocolHandler::_Update()
 
 		if (result == B_INTERRUPTED)
 			return result;
+
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// closed: the thread ends
+		if (atomic_get(&fUpdateThread) != find_thread(NULL))
+			return B_OK;
+		// SPDX-SnippetEnd
 
 		if (result != B_BUSY) {
 			// "busy" happens when other reports come in on the same input as ours

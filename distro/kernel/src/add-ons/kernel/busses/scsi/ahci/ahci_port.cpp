@@ -24,6 +24,11 @@
 #include <ATAInfoBlock.h>
 #include <AutoDeleter.h>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "ahci_flush.h"
+// SPDX-SnippetEnd
 #include "ahci_controller.h"
 #include "ahci_tracing.h"
 #include "sata_request.h"
@@ -59,6 +64,22 @@
 #define DSM_MAX_RANGE_VALUE			UINT16_C(0xffff)
 #define DSM_MAX_LBA_VALUE			UINT64_C(0xffffffffffff)
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// How long Probe() waits for a disk that is busy. A suspend or resume hook has
+// 20 seconds for all ports (R5_SLEEP_HOOK_LIMIT).
+static const bigtime_t kBusyLimit = 31000000;
+static const bigtime_t kSleepBusyLimit = 1000000;
+
+// The link of a disk that sleeps is reset again when it is not up after this.
+static const bigtime_t kLinkLimit = 2000000;
+
+// And once more when it is up but the disk sends no first message. Not more
+// often: a disk that spins up slowly would start over each time.
+static const bigtime_t kMessageLimit = 5000000;
+// SPDX-SnippetEnd
+
 
 AHCIPort::AHCIPort(AHCIController* controller, int index)
 	:
@@ -66,7 +87,6 @@ AHCIPort::AHCIPort(AHCIController* controller, int index)
 	fIndex(index),
 	fRegs(&controller->fRegs->port[index]),
 	fArea(-1),
-	fCommandsActive(0),
 	fRequestSem(-1),
 	fResponseSem(-1),
 	fDevicePresent(false),
@@ -77,11 +97,21 @@ AHCIPort::AHCIPort(AHCIController* controller, int index)
 	fIsATAPI(false),
 	fTestUnitReadyActive(false),
 	fPortReset(false),
-	fError(false),
 	fTrimSupported(false),
 	fTrimReturnsZeros(false),
 	fMaxTrimRangeBlocks(0)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fBusyLimit = kBusyLimit;
+	fLinkStart = 0;
+	fAwake = true;
+	fMessageRetried = false;
+	fFlushCommand = ATA_COMMAND_FLUSH_CACHE;
+	fFlushPromised = true;
+	fFlushFailed = false;
+	// SPDX-SnippetEnd
 	B_INITIALIZE_SPINLOCK(&fSpinlock);
 	fRequestSem = create_sem(1, "ahci request");
 	fResponseSem = create_sem(0, "ahci response");
@@ -95,6 +125,10 @@ AHCIPort::~AHCIPort()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Init1() and InitRegisters() were one function in Haiku.
 status_t
 AHCIPort::Init1()
 {
@@ -126,6 +160,17 @@ AHCIPort::Init1()
 	fPRDTable = (prd*)virtAddr;
 	TRACE("PRD table is at %p\n", fPRDTable);
 
+	fPhysicalAddress = physAddr;
+	InitRegisters();
+	return B_OK;
+}
+
+
+/*!	Sets the port up, at the start and after a sleep. */
+void
+AHCIPort::InitRegisters()
+{
+	phys_addr_t physAddr = fPhysicalAddress;
 	fRegs->clb  = LO32(physAddr);
 	fRegs->clbu = HI32(physAddr);
 	physAddr += sizeof(command_list_entry) * COMMAND_LIST_ENTRY_COUNT;
@@ -158,9 +203,198 @@ AHCIPort::Init1()
 	fRegs->cmd |= PORT_CMD_FRE;
 
 	FlushPostedWrites();
+}
 
+
+/*!	Runs a command without data while the port belongs to Suspend(). */
+status_t
+AHCIPort::_SleepCommand(uint8 command, bigtime_t end)
+{
+	sata_request request;
+	request.SetATACommand(command);
+
+	fCommandList->prdtl_flags_cfl = 0;
+	fCommandList->cfl = 5; // 20 bytes, length in DWORDS
+	memcpy((char*)fCommandTable->cfis, request.FIS(), 20);
+	fCommandList->prdtl = 0;
+	fCommandList->prdbc = 0;
+
+	if (wait_until_clear(&fRegs->tfd, ATA_STATUS_BUSY | ATA_STATUS_DATA_REQUEST,
+			1000000) < B_OK) {
+		return B_BUSY;
+	}
+
+	cpu_status cpu = disable_interrupts();
+	acquire_spinlock(&fSpinlock);
+	fCommand.Start();
+	fRegs->ci = 1;
+	FlushPostedWrites();
+	release_spinlock(&fSpinlock);
+	restore_interrupts(cpu);
+
+	int tfd = 0;
+	bigtime_t timeout = end - system_time();
+	return WaitForTransfer(&tfd, timeout > 0 ? timeout : 0);
+}
+
+
+/*!	Waits for the running request and keeps the port, see
+	AHCIController::Suspend(). With an error the port works as before.
+*/
+status_t
+AHCIPort::Suspend(bigtime_t end)
+{
+	status_t status = acquire_sem_etc(fRequestSem, 1, B_ABSOLUTE_TIMEOUT, end);
+	if (status != B_OK)
+		return status;
+
+	if (fDevicePresent && !fIsATAPI) {
+		if (fFlushCommand != 0 && fFlushPromised)
+			status = _SleepCommand(fFlushCommand, end);
+		if (status != B_OK) {
+			fFlushFailed = true;
+			// The disk did not say that everything is on it: do not cut its
+			// power.
+			ERROR("port %d: the disk did not empty its cache: %s\n", fIndex,
+				strerror(status));
+			fPortReset = false;
+			fBusyLimit = kSleepBusyLimit;
+			PortReset();
+			fBusyLimit = kBusyLimit;
+			FinishTransfer();
+			return status;
+		}
+
+		static const uint8 kStandbyImmediate = 0xe0;
+		if (_SleepCommand(kStandbyImmediate, end) != B_OK) {
+			// only the heads are not parked first
+			ERROR("port %d: the disk did not park\n", fIndex);
+			fPortReset = false;
+		}
+	}
+
+	fRegs->ie = 0;
+	Disable();
+	fRegs->cmd &= ~PORT_CMD_FRE;
+	if (wait_until_clear(&fRegs->cmd, PORT_CMD_FR, 500000) < B_OK)
+		ERROR("port %d: FIS receive still runs\n", fIndex);
+	fRegs->is = fRegs->is;
 	return B_OK;
 }
+
+
+/*!	Resets the link (COMRESET, AHCI 1.3.1, 10.4.2). The port is stopped. */
+void
+AHCIPort::_StartLink()
+{
+	fRegs->sctl = (fRegs->sctl & ~HBA_PORT_DET_MASK) | SCTL_PORT_DET_INIT;
+	FlushPostedWrites();
+	snooze(1100);
+		// 1 ms at least
+	fRegs->sctl = (fRegs->sctl & ~HBA_PORT_DET_MASK) | SCTL_PORT_DET_NOINIT;
+	FlushPostedWrites();
+	fLinkStart = system_time();
+}
+
+
+/*!	Starts the port after a sleep. The controller calls this for every port
+	first, so that all disks spin up at the same time, then ContinueWake()
+	until they are ready or the time is over, and then FinishWake().
+
+	PortReset() is for the start of the computer: it takes a port where no
+	disk answers at once for empty. Here fDevicePresent still tells that there
+	was a disk, and a disk that has just got its power back may be late.
+*/
+void
+AHCIPort::StartWake()
+{
+	fCommand = ahci_command();
+	fPortReset = false;
+
+	if ((fRegs->cmd & PORT_CMD_FRE) == 0)
+		InitRegisters();
+			// this port slept, another one did not
+
+	fAwake = !fDevicePresent;
+	fMessageRetried = false;
+	if (!fAwake) {
+		Disable();
+		_StartLink();
+	}
+}
+
+
+/*!	Whether the disk is ready, or there was none. */
+bool
+AHCIPort::ContinueWake(bigtime_t now)
+{
+	if (fAwake)
+		return true;
+
+	if ((fRegs->ssts & HBA_PORT_DET_MASK) == SSTS_PORT_DET_PRESENT) {
+		// Its first message sets the task file, which is 0x7f until then.
+		if ((fRegs->tfd & (ATA_STATUS_BUSY | ATA_STATUS_DATA_REQUEST)) != 0) {
+			if (!fMessageRetried && now - fLinkStart > kMessageLimit) {
+				ERROR("port %d: the link is up, but no disk answers. "
+					"Resetting it once more\n", fIndex);
+				fMessageRetried = true;
+				_StartLink();
+			}
+			return false;
+		}
+		fAwake = true;
+		return true;
+	}
+
+	if (now - fLinkStart > kLinkLimit)
+		_StartLink();
+	return false;
+}
+
+
+/*!	Lets the requests go on that waited. When the disk stayed away they fail,
+	and so does this.
+*/
+status_t
+AHCIPort::FinishWake()
+{
+	status_t status = B_OK;
+	if (!fDevicePresent) {
+		// It was empty. A disk that is there now is not waited for.
+		fBusyLimit = kSleepBusyLimit;
+		Init2();
+		fBusyLimit = kBusyLimit;
+	} else {
+		_ClearErrorRegister();
+		fRegs->is = fRegs->is;
+		if (fAwake) {
+			if (fIsATAPI)
+				fRegs->cmd |= PORT_CMD_ATAPI;
+			else
+				fRegs->cmd &= ~PORT_CMD_ATAPI;
+			if (!Enable())
+				status = B_ERROR;
+			else if ((fRegs->sig == SATA_SIG_ATAPI) != fIsATAPI)
+				status = B_DEV_NOT_READY;
+					// something else is connected now
+		} else
+			status = B_TIMED_OUT;
+
+		if (status != B_OK) {
+			ERROR("port %d: the disk did not come back after the sleep: %s "
+				"(ssts %#" B_PRIx32 ", tfd %#" B_PRIx32 ")\n", fIndex,
+				strerror(status), fRegs->ssts, fRegs->tfd);
+			fDevicePresent = false;
+			fIsATAPI = false;
+				// (a request for an ATAPI device does not look at the other)
+		}
+		fRegs->ie = PORT_INT_MASK;
+		FlushPostedWrites();
+	}
+	FinishTransfer();
+	return status;
+}
+// SPDX-SnippetEnd
 
 
 // called with global interrupts enabled
@@ -351,7 +585,11 @@ AHCIPort::Probe()
 		}
 	}
 
-	wait_until_clear(&fRegs->tfd, ATA_STATUS_BUSY, 31000000);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	wait_until_clear(&fRegs->tfd, ATA_STATUS_BUSY, fBusyLimit);
+	// SPDX-SnippetEnd
 
 	fDevicePresent = (fRegs->ssts & HBA_PORT_DET_MASK) == SSTS_PORT_DET_PRESENT;
 	fIsATAPI = fRegs->sig == SATA_SIG_ATAPI;
@@ -413,17 +651,30 @@ AHCIPort::Interrupt()
 		return;
 	}
 
-	uint32 ci = fRegs->ci;
-
-	RWTRACE("[%lld] %ld AHCIPort::Interrupt port %d, fCommandsActive 0x%08"
-		B_PRIx32 ", is 0x%08" B_PRIx32 ", ci 0x%08" B_PRIx32 "\n",
-		system_time(), find_thread(NULL), fIndex, fCommandsActive, is, ci);
-
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	acquire_spinlock(&fSpinlock);
-	if ((fCommandsActive & 1) && !(ci & 1)) {
-		fCommandsActive &= ~1;
+
+	// Read with the lock held: a command that another CPU starts after this was
+	// read would look like it was done already.
+	const uint32 ci = fRegs->ci;
+	// SPDX-SnippetEnd
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	RWTRACE("[%lld] %ld AHCIPort::Interrupt port %d, command %d, is 0x%08"
+		B_PRIx32 ", ci 0x%08" B_PRIx32 "\n",
+		system_time(), find_thread(NULL), fIndex, fCommand.active, is, ci);
+	// SPDX-SnippetEnd
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!(ci & 1) && fCommand.End(false))
 		release_sem_etc(fResponseSem, 1, B_DO_NOT_RESCHEDULE);
-	}
+	// SPDX-SnippetEnd
 	release_spinlock(&fSpinlock);
 }
 
@@ -431,9 +682,12 @@ AHCIPort::Interrupt()
 void
 AHCIPort::InterruptErrorHandler(uint32 is)
 {
-	TRACE("AHCIPort::InterruptErrorHandler port %d, fCommandsActive 0x%08"
-		B_PRIx32 ", is 0x%08" B_PRIx32 ", ci 0x%08" B_PRIx32 "\n", fIndex,
-		fCommandsActive, is, fRegs->ci);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	TRACE("AHCIPort::InterruptErrorHandler port %d, command %d, is 0x%08"
+		B_PRIx32 ", ci 0x%08" B_PRIx32 "\n", fIndex, fCommand.active, is, fRegs->ci);
+	// SPDX-SnippetEnd
 	TRACE("ssts 0x%08" B_PRIx32 "\n", fRegs->ssts);
 	TRACE("sctl 0x%08" B_PRIx32 "\n", fRegs->sctl);
 	TRACE("serr 0x%08" B_PRIx32 "\n", fRegs->serr);
@@ -446,22 +700,18 @@ AHCIPort::InterruptErrorHandler(uint32 is)
 		TRACE("Task File Error\n");
 
 		fPortReset = true;
-		fError = true;
 	}
 	if (is & PORT_INT_HBF) {
 		ERROR("Host Bus Fatal Error\n");
 		fPortReset = true;
-		fError = true;
 	}
 	if (is & PORT_INT_HBD) {
 		ERROR("Host Bus Data Error\n");
 		fPortReset = true;
-		fError = true;
 	}
 	if (is & PORT_INT_IF) {
 		ERROR("Interface Fatal Error\n");
 		fPortReset = true;
-		fError = true;
 	}
 	if (is & PORT_INT_INF) {
 		TRACE("Interface Non Fatal Error\n");
@@ -469,7 +719,6 @@ AHCIPort::InterruptErrorHandler(uint32 is)
 	if (is & PORT_INT_OF) {
 		TRACE("Overflow\n");
 		fPortReset = true;
-		fError = true;
 	}
 	if (is & PORT_INT_IPM) {
 		TRACE("Incorrect Port Multiplier Status\n");
@@ -491,14 +740,18 @@ AHCIPort::InterruptErrorHandler(uint32 is)
 		fPortReset = true;
 	}
 
-	if (fError) {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	const uint32 failures = PORT_INT_TFE | PORT_INT_HBF | PORT_INT_HBD
+		| PORT_INT_IF | PORT_INT_OF;
+	if ((is & failures) != 0) {
 		acquire_spinlock(&fSpinlock);
-		if ((fCommandsActive & 1)) {
-			fCommandsActive &= ~1;
+		if (fCommand.End(true))
 			release_sem_etc(fResponseSem, 1, B_DO_NOT_RESCHEDULE);
-		}
 		release_spinlock(&fSpinlock);
 	}
+	// SPDX-SnippetEnd
 }
 
 
@@ -584,21 +837,24 @@ AHCIPort::WaitForTransfer(int* tfd, bigtime_t timeout)
 {
 	status_t result = acquire_sem_etc(fResponseSem, 1, B_RELATIVE_TIMEOUT,
 		timeout);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if (result < B_OK) {
 		cpu_status cpu = disable_interrupts();
 		acquire_spinlock(&fSpinlock);
-		fCommandsActive &= ~1;
+		const bool ended = fCommand.GiveUp();
 		release_spinlock(&fSpinlock);
 		restore_interrupts(cpu);
+		if (ended)
+			acquire_sem_etc(fResponseSem, 1, B_RELATIVE_TIMEOUT, 0);
 
 		result = B_TIMED_OUT;
-	} else if (fError) {
-		*tfd = fRegs->tfd;
-		result = B_ERROR;
-		fError = false;
 	} else {
 		*tfd = fRegs->tfd;
+		result = fCommand.failed ? B_ERROR : B_OK;
 	}
+	// SPDX-SnippetEnd
 	return result;
 }
 
@@ -764,8 +1020,24 @@ AHCIPort::ScsiInquiry(scsi_ccb* request)
 	sreq.SetData(&ataData, sizeof(ataData));
 	sreq.SetATACommand(fIsATAPI
 		? ATA_COMMAND_IDENTIFY_PACKET_DEVICE : ATA_COMMAND_IDENTIFY_DEVICE);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	const bigtime_t start = system_time();
+	// SPDX-SnippetEnd
 	ExecuteSataRequest(&sreq);
 	sreq.WaitForCompletion();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The bus asks this once, and without an answer there is no disk. So a link
+	// that failed is tried again, but not a disk that stays silent.
+	for (int tries = 1; tries < 3 && ahci_was_aborted(sreq.CompletionStatus())
+			&& system_time() - start < 10000000; tries++) {
+		ExecuteSataRequest(&sreq);
+		sreq.WaitForCompletion();
+	}
+	// SPDX-SnippetEnd
 
 	if ((sreq.CompletionStatus() & ATA_STATUS_ERROR) != 0) {
 		ERROR("identify device failed\n");
@@ -816,6 +1088,11 @@ AHCIPort::ScsiInquiry(scsi_ccb* request)
 		fSectorCount = ataData.SectorCount(fUse48BitCommands, true);
 		fSectorSize = ataData.SectorSize();
 		fPhysicalSectorSize = ataData.PhysicalSectorSize();
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		fFlushCommand = ahci_flush_command(ataData, fFlushPromised);
+		// SPDX-SnippetEnd
 		fTrimSupported = ataData.data_set_management_support;
 		fTrimReturnsZeros = ataData.supports_read_zero_after_trim;
 		fMaxTrimRangeBlocks = B_LENDIAN_TO_HOST_INT16(
@@ -906,6 +1183,51 @@ AHCIPort::ScsiSynchronizeCache(scsi_ccb* request)
 {
 	//TRACE("AHCIPort::ScsiSynchronizeCache port %d\n", fIndex);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fFlushFailed) {
+		// Say it in the way of a drive: an earlier write failed. The caller
+		// then sends the flush again.
+		fFlushFailed = false;
+		scsi_sense sense;
+		memset(&sense, 0, sizeof(sense));
+		sense.error_code = SCSIS_DEFERRED_ERROR;
+		sense.sense_key = SCSIS_KEY_HARDWARE_ERROR;
+		sense.add_sense_length = sizeof(sense) - 7;
+		const size_t length = min_c(sizeof(request->sense), sizeof(sense));
+		memcpy(request->sense, &sense, length);
+		request->sense_resid = SCSI_MAX_SENSE_SIZE - length;
+		request->device_status = SCSI_STATUS_CHECK_CONDITION;
+		request->subsys_status = SCSI_REQ_CMP_ERR | SCSI_AUTOSNS_VALID;
+		gSCSI->finished(request, 1);
+		return;
+	}
+
+	bool tried = false;
+	int tfd = 0;
+	if (fFlushCommand != 0 && !fFlushPromised) {
+		// Try it once: when the disk refuses it, there is no such command.
+		sata_request trial;
+		trial.SetATACommand(fFlushCommand);
+		ExecuteSataRequest(&trial);
+		trial.WaitForCompletion();
+		tried = true;
+		tfd = trial.CompletionStatus();
+		if ((tfd & (ATA_STATUS_ERROR | ATA_STATUS_DEVICE_FAULT)) == 0)
+			fFlushPromised = true;
+		else if (((tfd >> 8) & ATA_ERROR_ABORTED) != 0)
+			fFlushCommand = 0;
+	}
+
+	if (fFlushCommand == 0) {
+		request->subsys_status = SCSI_REQ_CMP;
+		request->device_status = SCSI_STATUS_GOOD;
+		gSCSI->finished(request, 1);
+		return;
+	}
+	// SPDX-SnippetEnd
+
 	sata_request* sreq = new(std::nothrow) sata_request(request);
 	if (sreq == NULL) {
 		ERROR("out of memory when allocating sync request\n");
@@ -914,8 +1236,20 @@ AHCIPort::ScsiSynchronizeCache(scsi_ccb* request)
 		return;
 	}
 
-	sreq->SetATACommand(fUse48BitCommands
-		? ATA_COMMAND_FLUSH_CACHE_EXT : ATA_COMMAND_FLUSH_CACHE);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	sreq->SetATACommand(fFlushCommand);
+	if (tried) {
+		// That was the flush. Another one can work without what this one could
+		// not write.
+		if (ahci_was_aborted(tfd))
+			sreq->Abort();
+		else
+			sreq->Finish(tfd, 0);
+		return;
+	}
+	// SPDX-SnippetEnd
 	ExecuteSataRequest(sreq);
 }
 
@@ -1022,7 +1356,28 @@ AHCIPort::ScsiReadWrite(scsi_ccb* request, uint64 lba, size_t sectorCount,
 	}
 #endif
 
-	ASSERT(request->data_length == sectorCount * 512);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-SnippetCopyrightText: 2026 Alan Shearer (RenkuOS)
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A larger buffer is fine, data_resid tells what is left of it. The panic()
+	// calls below cannot be reached any more.
+	const uint64 maxLBA = fUse48BitCommands
+		? MAX_SECTOR_LBA_48 : MAX_SECTOR_LBA_28;
+	if (fSectorSize == 0 || sectorCount == 0
+		|| sectorCount > (fUse48BitCommands ? 65536u : 256u)
+		|| request->data_length < (uint64)sectorCount * fSectorSize
+		|| lba > maxLBA || sectorCount - 1 > maxLBA - lba) {
+		ERROR("ScsiReadWrite port %d: invalid request: lba %" B_PRIu64 ", %"
+			B_PRIuSIZE " sectors, %" B_PRIu32 " bytes\n", fIndex, lba,
+			sectorCount, request->data_length);
+		request->subsys_status = SCSI_REQ_INVALID;
+		gSCSI->finished(request, 1);
+		return;
+	}
+	// SPDX-SnippetEnd
+
 	sata_request* sreq = new(std::nothrow) sata_request(request);
 	if (sreq == NULL) {
 		TRACE("out of memory when allocating read/write request\n");
@@ -1261,14 +1616,23 @@ AHCIPort::ExecuteSataRequest(sata_request* request, bool isWrite)
 
 	cpu_status cpu = disable_interrupts();
 	acquire_spinlock(&fSpinlock);
-	fCommandsActive |= 1;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fCommand.Start();
+	// SPDX-SnippetEnd
 	fRegs->ci = 1;
 	FlushPostedWrites();
 	release_spinlock(&fSpinlock);
 	restore_interrupts(cpu);
 
 	int tfd;
-	status_t status = WaitForTransfer(&tfd, 20000000);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	status_t status = WaitForTransfer(&tfd, ahci_time_limit(
+		request->IsATAPI() ? 0 : ((const uint8*)request->FIS())[2]));
+	// SPDX-SnippetEnd
 
 	FLOW("Port %d sata request flow:\n", fIndex);
 	FLOW("  tfd %#x\n", tfd);
@@ -1304,6 +1668,16 @@ AHCIPort::ExecuteSataRequest(sata_request* request, bool isWrite)
 		return;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (ahci_link_failed(status, tfd)) {
+		ERROR("ExecuteAtaRequest port %d: the link failed\n", fIndex);
+		request->Abort();
+		return;
+	}
+	// SPDX-SnippetEnd
+
 	request->Finish(tfd, bytesTransfered);
 }
 
@@ -1312,6 +1686,14 @@ void
 AHCIPort::ScsiExecuteRequest(scsi_ccb* request)
 {
 //	TRACE("AHCIPort::ScsiExecuteRequest port %d, opcode 0x%02x, length %u\n", fIndex, request->cdb[0], request->cdb_length);
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Nothing is transferred yet. This is what a request that is refused
+	// reports, and one that is done sets its own value.
+	request->data_resid = request->data_length;
+	// SPDX-SnippetEnd
 
 	if (fIsATAPI) {
 		bool isWrite = false;

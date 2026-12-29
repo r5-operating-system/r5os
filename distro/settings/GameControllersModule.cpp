@@ -217,10 +217,9 @@ public:
 	virtual void MessageReceived(BMessage* message)
 	{
 		if (message->what == B_MOUSE_WHEEL_CHANGED && !fBar->IsHidden()) {
-			float delta = 0;
-			message->FindFloat("be:wheel_delta_y", &delta);
-			fBar->SetValue(fBar->Value()
-				+ delta * roundf(40 * network_unit()));
+			// The bar's steps, and for a finger on a touch screen the
+			// distance it moved.
+			fBar->MessageReceived(message);
 			return;
 		}
 		BView::MessageReceived(message);
@@ -328,7 +327,8 @@ public:
 	ExamplePicture()
 		:
 		BView("example picture", B_WILL_DRAW | B_FULL_UPDATE_ON_RESIZE),
-		fBitmap(NULL)
+		fBitmap(NULL),
+		fScale(1)
 	{
 		float unit = network_unit();
 		SetExplicitMinSize(BSize(roundf(300 * unit), roundf(170 * unit)));
@@ -363,8 +363,10 @@ public:
 			return;
 		if (fBitmap == NULL
 			|| fBitmap->Bounds().IntegerWidth() != area.IntegerWidth()
-			|| fBitmap->Bounds().IntegerHeight() != area.IntegerHeight()) {
+			|| fBitmap->Bounds().IntegerHeight() != area.IntegerHeight()
+			|| fScale != r5_sharp_scale()) {
 			delete fBitmap;
+			fScale = r5_sharp_scale();
 			rgb_color line = mix_color(ViewColor(),
 				ui_color(B_PANEL_TEXT_COLOR), 100);
 			fBitmap = BGameControllerView::PictureBitmap(0, 0,
@@ -381,6 +383,8 @@ public:
 
 private:
 	BBitmap*	fBitmap;
+	float		fScale;
+		// r5_sharp_scale() when fBitmap was made
 };
 
 
@@ -1022,7 +1026,8 @@ read_choice(uint16 vendor, uint16 product)
 }
 
 
-class GameControllersModule : public SettingsModule {
+class GameControllersModule : public SettingsModule,
+	public SettingsRemadePage {
 public:
 								GameControllersModule()
 									:
@@ -1038,8 +1043,7 @@ public:
 	virtual	const char*			Name() const { return B_TRANSLATE("Game controllers"); }
 	virtual	const char*			Category() const { return "devices"; }
 	virtual	const char*			Description() const
-									{ return B_TRANSLATE("Test your controllers and "
-										"set up their buttons"); }
+									{ return B_TRANSLATE("Gamepads and joysticks"); }
 	virtual	const char*			Keywords() const
 									{ return B_TRANSLATE_COMMENT("game controller gamepad "
 										"joystick joypad test buttons "
@@ -1601,6 +1605,8 @@ GameControllersPage::MessageReceived(BMessage* message)
 
 		case B_COLORS_UPDATED:
 			// The card pictures are drawn in the text colour.
+		case B_SCREEN_CHANGED:
+			// and with the pixels of the desktop's scale
 			_UpdatePictures();
 			BGroupView::MessageReceived(message);
 			break;
@@ -1988,7 +1994,7 @@ GameControllersPage::_UpdateTest()
 		fXboxItem->SetMarked(true);
 		fSetupButton->SetEnabled(false);
 		fIDs->SetText("");
-		fTestHint->SetText(B_TRANSLATE("This controller cannot be opened."));
+		fTestHint->SetText(B_TRANSLATE("Couldn't open this controller."));
 		return;
 	}
 

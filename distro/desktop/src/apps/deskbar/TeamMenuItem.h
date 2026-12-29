@@ -96,6 +96,11 @@ public:
 
 			BBitmap*			Icon() const { return fIcon; };
 			void				SetIcon(BBitmap* icon);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			void				FontsChanged();
+// SPDX-SnippetEnd
 
 			bool				IsExpanded() const { return fExpanded; };
 			void				ToggleExpandState(bool resizeWindow);

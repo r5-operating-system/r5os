@@ -10,24 +10,16 @@
  * on the "connections" page and quits, also when it was started with arguments or
  * files. It is shaped like AboutSystem (AboutStub.cpp).
  *
- * The service add-ons in "Network Settings" (FTP, SSH, Telnet, ...) link
- * against this program for the shared views (NetworkSettingsAddOn,
- * ServiceView, InterfaceAddressView, IPAddressControl), so the Jamfile still
- * links those into it. The Discovery page loads the add-ons.
+ * The add-ons in "Network Settings" (FTP, SSH, Telnet, ...) are loaded by the
+ * Discovery page. What they share is in libr5networksettings.so (issue #5911),
+ * no longer in this program.
  */
 
 
 #include <Application.h>
 #include <Catalog.h>
-#include <Messenger.h>
 
 #include <R5UI.h>
-
-
-// NetworkSettingsAddOn.cpp tells the Network window about a changed item
-// through this messenger (NetworkWindow.h). The launcher has no window, so
-// it stays empty.
-BMessenger gNetworkWindow;
 
 
 class NetworkLauncher : public BApplication {

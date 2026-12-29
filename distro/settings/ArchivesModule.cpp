@@ -144,7 +144,8 @@ private:
 };
 
 
-class ArchivesModule : public SettingsModule {
+class ArchivesModule : public SettingsModule,
+	public SettingsRemadePage {
 public:
 								ArchivesModule();
 
@@ -387,8 +388,8 @@ ArchivesModule::ArchivesModule()
 const char*
 ArchivesModule::Description() const
 {
-	return B_TRANSLATE_COMMENT("Archive formats you can open and create",
-		"Fixed text (TRACKER-2027.md): translate the meaning, keep it short");
+	return B_TRANSLATE_COMMENT("Zip and other archive formats",
+		"Fixed text (owner, 19 Dec 2026): translate the meaning, keep it short");
 }
 
 

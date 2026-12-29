@@ -16,6 +16,7 @@ enum {
 	kMsgProperties			= 'dmpr',	// "cookie" (uint32), optional
 	kMsgToggleDriver		= 'dmtd',	// "cookie" (uint32), optional
 	kMsgTurnOnPath			= 'dmtp',	// "path" (string)
+	kMsgTurnOffAnswered		= 'dmta',	// "path" (string), "which" (int32)
 	kMsgScan				= 'dmsc',
 	kMsgViewByType			= 'dmvt',
 	kMsgViewByConnection	= 'dmvc',
@@ -28,6 +29,7 @@ enum {
 	kMsgDeviceUpdate		= 'dmdu',	// to a Properties window
 	kMsgDeviceGone			= 'dmdg',	// to a Properties window
 	kMsgPropertyChosen		= 'dmpc',
+	kMsgDriverRead			= 'dmrd',	// to a Properties window
 	kMsgDriverDetails		= 'dmdd',
 	kMsgPropertiesClosed	= 'dmpx',	// "cookie" (uint32)
 	kMsgTurnedOffRefresh	= 'dmtr',

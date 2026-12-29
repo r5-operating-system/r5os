@@ -1,0 +1,259 @@
+msgid ""
+msgstr "Project-Id-Version: x-vnd.R5OS-settings_datetime\nLanguage: fr\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+
+#, fuzzy
+msgctxt "Settings: Date and time"
+msgid "Show the day of the week"
+msgstr "Afficher le jour de la semaine"
+
+msgctxt "Time"
+msgid "OK"
+msgstr ""
+
+msgctxt "Time"
+msgid "Australia"
+msgstr ""
+
+msgctxt "Time"
+msgid "Reset to default server list"
+msgstr ""
+
+#, fuzzy
+msgctxt "Settings: Date and time"
+msgid "Last set today at %time%"
+msgstr "Réglée aujourd'hui à %time%"
+
+msgctxt "Time"
+msgid "Waiting for answer failed"
+msgstr ""
+
+msgctxt "Time"
+msgid "<Other>"
+msgstr ""
+
+#, fuzzy
+#| msgid "(turn off automatic to change)"
+msgctxt "Settings: Date and time"
+msgid "Turn off automatic time to change this"
+msgstr "Désactivez l'heure automatique pour modifier ceci"
+
+#, fuzzy
+#| msgid "12 or 24 hour comes from Language and region."
+msgctxt "Settings: Date and time"
+msgid "To choose a 12- or 24-hour clock, go to Language and region."
+msgstr "Pour choisir une horloge de 12 ou 24 heures, allez dans Langue et région."
+
+#, fuzzy
+msgctxt "Settings: Date and time"
+msgid "Date:"
+msgstr "Date :"
+
+msgctxt "Time"
+msgid "Try all servers"
+msgstr ""
+
+msgctxt "Time"
+msgid "Time"
+msgstr ""
+
+#, fuzzy
+#| msgid "Windows is also on this computer (keep the hardware clock in local time)"
+msgctxt "Settings: Date and time"
+msgid "Keep the clock in local time (for Windows on this computer)"
+msgstr "Garder l'horloge en heure locale (pour Windows sur cet ordinateur)"
+
+msgctxt "Time"
+msgid "Europe"
+msgstr ""
+
+msgctxt "Time"
+msgid "Arctic"
+msgstr ""
+
+msgctxt "Time"
+msgid "The following error occurred while synchronizing:\n%s: %s"
+msgstr ""
+
+msgctxt "Time"
+msgid "Stop"
+msgstr ""
+
+#, fuzzy
+msgctxt "Settings: Date and time"
+msgid "Last set on %date% at %time%"
+msgstr "Réglée le %date% à %time%"
+
+msgctxt "Time"
+msgid "Sending request failed"
+msgstr ""
+
+#, fuzzy
+msgctxt "Settings: Date and time"
+msgid "Time server:"
+msgstr "Serveur de temps :"
+
+#, fuzzy
+msgctxt "Settings: Date and time"
+msgid "Search for a city, country or region:"
+msgstr "Rechercher une ville, un pays ou une région :"
+
+msgctxt "Time"
+msgid "Pacific"
+msgstr ""
+
+#, fuzzy
+msgctxt "Settings: Date and time"
+msgid "Show the time zone"
+msgstr "Afficher le fuseau horaire"
+
+#, fuzzy
+msgctxt "Settings: Date and time"
+msgid "Other…"
+msgstr "Autre…"
+
+#, fuzzy
+msgctxt "Settings: Date and time"
+msgid "Set now"
+msgstr "Régler maintenant"
+
+#, fuzzy
+msgctxt "Settings: Date and time"
+msgid "Show seconds"
+msgstr "Afficher les secondes"
+
+#, fuzzy
+#| msgid "Could not set the time: %reason%"
+msgctxt "Settings: Date and time"
+msgid "Couldn't set the time: %reason%"
+msgstr "Impossible de régler l'heure : %reason%"
+
+msgctxt "Time"
+msgid "Indian"
+msgstr ""
+
+msgctxt "Time"
+msgid "The following error occured while synchronizing:\n%s"
+msgstr ""
+
+msgctxt "Time"
+msgid "Message receiving failed"
+msgstr ""
+
+msgctxt "Time"
+msgid "America"
+msgstr ""
+
+msgctxt "Time"
+msgid "Could not resolve server address"
+msgstr ""
+
+#, fuzzy
+msgctxt "Settings: Date and time"
+msgid "Setting the time…"
+msgstr "Réglage de l'heure…"
+
+msgctxt "Time"
+msgid "Received invalid time"
+msgstr ""
+
+msgctxt "Time"
+msgid "Remove"
+msgstr ""
+
+msgctxt "Time"
+msgid "Synchronize again"
+msgstr ""
+
+#. Search words, separated by spaces. Keep the English words and add words in your language.
+#, fuzzy
+msgctxt "Settings: Date and time"
+msgid "date time clock zone timezone calendar ntp server synchronize automatic hardware rtc gmt utc deskbar"
+msgstr "date heure horloge fuseau horaire calendrier ntp serveur synchroniser automatique matériel rtc gmt utc deskbar"
+
+#, fuzzy
+msgctxt "Settings: Date and time"
+msgid "Time:"
+msgstr "Heure :"
+
+msgctxt "Time"
+msgid "Asia"
+msgstr ""
+
+#, fuzzy
+#| msgid "Set the date, the time and your time zone"
+msgctxt "Settings: Date and time"
+msgid "Date, time and time zone"
+msgstr "Date, heure et fuseau horaire"
+
+#, fuzzy
+msgctxt "Settings: Date and time"
+msgid "Set the time automatically"
+msgstr "Régler l'heure automatiquement"
+
+msgctxt "Time"
+msgid "Now:"
+msgstr ""
+
+msgctxt "Time"
+msgid "Antarctica"
+msgstr ""
+
+#, fuzzy
+msgctxt "Settings: Date and time"
+msgid "Deskbar clock"
+msgstr "Horloge de la Deskbar"
+
+#, fuzzy
+msgctxt "Settings: Date and time"
+msgid "Date and time"
+msgstr "Date et heure"
+
+msgctxt "Time"
+msgid "Africa"
+msgstr ""
+
+#, fuzzy
+msgctxt "Settings: Date and time"
+msgid "Show the clock in the Deskbar"
+msgstr "Afficher l'horloge dans la Deskbar"
+
+#, fuzzy
+msgctxt "Settings: Date and time"
+msgid "Clock"
+msgstr "Horloge"
+
+msgctxt "Time"
+msgid "Could not create socket"
+msgstr ""
+
+#, fuzzy
+msgctxt "Settings: Date and time"
+msgid "Time zone"
+msgstr "Fuseau horaire"
+
+msgctxt "Time"
+msgid "Atlantic"
+msgstr ""
+
+#, fuzzy
+#| msgid "Changes here apply to everyone on this computer: open the lock first."
+msgctxt "Settings: Date and time"
+msgid "Click the lock to make changes."
+msgstr "Cliquez sur le cadenas pour faire des modifications."
+
+msgctxt "Time"
+msgid "Synchronize at boot"
+msgstr ""
+
+#, fuzzy
+msgctxt "Settings: Date and time"
+msgid "Other server:"
+msgstr "Autre serveur :"
+
+msgctxt "Time"
+msgid "Synchronize"
+msgstr ""
+
+msgctxt "Time"
+msgid "Add"
+msgstr ""
