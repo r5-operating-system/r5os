@@ -33,7 +33,7 @@ for driver in i915 amdgpu; do
 done
 core_tree amdgpu
 FILES=("$LAYER"/src/*.c "$PORTED"/src/*.c "${LINUX_FILES[@]}" "$LAYER"/drm/*.c
-	"${CORE_FILES[@]}" "$FROM/amdgpu.c" "$FROM/amd_program.c")
+	"${CORE_FILES[@]}" "$FROM/amdgpu.c" "$FROM/amdgpu_video.c" "$FROM/amd_program.c")
 
 # a header that nobody has in this set is empty, as in the other tests
 for name in $(cat "${FILES[@]}" "${LINUX_HEADERS[@]}" "${CORE_HEADERS[@]}" \
@@ -118,8 +118,9 @@ done
 g++ "${SANITIZE[@]}" "${objects[@]}" -lpthread -o "$OUT/test"
 echo "${#objects[@]} files"
 
-# four starts at the same time: all of it, without the screens, a computer that goes
-# off, and a card that fails near the end of its start
+# seven starts at the same time: all of it, without the screens, a computer that goes
+# off, a card that fails near the end of its start, programs that decode video, and
+# the same on a card without that engine and without its firmware
 cat > "$OUT/known" <<END
 leak:amdgpu_dm_create_i2c
 leak:amdgpu_ras_register_ras_block
@@ -130,11 +131,17 @@ leak:amdgpu_cgs_create_device
 leak:smu_v14_0_init_smc_tables
 leak:smu7_register_irq_handlers
 END
+# amdgpu gives up before a file that is missing, and keeps the ones it has read
+{ cat "$OUT/known"; echo leak:amdgpu_ucode_request
+	echo leak:amdgpu_gfx_rlc_init_microcode; } > "$OUT/known-no-file"
 run() {
-	env $2 LSAN_OPTIONS="suppressions=$OUT/known" timeout "${LIMIT:-60}" "$OUT/test" > "$OUT/$1.txt" 2>&1
+	local known="$OUT/known-$1"
+	[ -e "$known" ] || known="$OUT/known"
+	env $2 LSAN_OPTIONS="suppressions=$known" timeout "${LIMIT:-60}" "$OUT/test" > "$OUT/$1.txt" 2>&1
 	echo "exit $?" >> "$OUT/$1.txt"
 }
 run all RUN=1 & run no-screen SCREEN=0 & run rest REST=1 & run broken BROKEN=1 &
+run video VIDEO=1 & run no-engine VIDEO=2 & run no-file VIDEO=3 &
 wait
 # the other kinds of cards: each has its own registers, firmware and video BIOS
 run raven KIND=raven & run navi21 KIND=navi21 &
@@ -147,8 +154,9 @@ run bonaire KIND=bonaire & run bonaire-rest "KIND=bonaire REST=1" &
 run polaris KIND=polaris & run polaris-rest "KIND=polaris REST=1" &
 wait
 failed=0
-for kind in all no-screen rest broken raven navi21 navi31 navi48 raven-rest navi21-rest \
-		navi31-rest navi48-rest bonaire bonaire-rest polaris polaris-rest; do
+for kind in all no-screen rest broken video no-engine no-file raven navi21 navi31 navi48 \
+		raven-rest navi21-rest navi31-rest navi48-rest bonaire bonaire-rest polaris \
+		polaris-rest; do
 	echo "===== $kind"
 	cat "$OUT/$kind.txt"
 	tail -1 "$OUT/$kind.txt" | grep -q "^exit 0$" || failed=1

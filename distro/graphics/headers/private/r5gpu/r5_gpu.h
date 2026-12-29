@@ -914,7 +914,8 @@ r5_gpu_counters_match(const r5_gpu_counters* before,
  * The engines are those the kernel submits to. An engine's ring is the
  * CS_SUBMIT ring field for it. The render engine is ring 0. R5's own driver
  * has only that one. Intel's driver as a core also gives the video engines,
- * from ring 1 on, when the settings say "gpu_maker_video true". */
+ * from ring 1 on, for a card that has video on in r5_gpu_maker.h, or
+ * when the settings say "gpu_maker_video true". */
 #define R5_GPU_VENDOR_INTEL 0x8086u
 #define R5_GPU_INTEL_INFO_VERSION 1u
 

@@ -22,13 +22,22 @@
 /* amdgpu_drv.c: the blocks that start, one bit for each */
 extern unsigned int amdgpu_ip_block_mask;
 extern int amdgpu_dpm;
+/* amdgpu_video.c */
+void test_video(struct r5_core_card* card);
 
 
 void
 layer_test(int seconds, int rounds, int repeats)
 {
-	struct r5_amdgpu_host host = { .bus = 4, .screen = amd_card_has_screen() };
+	struct r5_amdgpu_host host = {
+		.bus = 4,
+		.screen = amd_card_has_screen(),
+		.video = amd_card_video() != 0
+	};
 	struct r5_core_card* card = NULL;
+	/* amdgpu wants every file of a card, also when nobody asks for video */
+	const bool good = !amd_card_is_broken()
+		&& amd_card_video() != AMD_CARD_NO_FILE;
 	int status;
 
 	lx_layer_log(true);
@@ -41,15 +50,19 @@ layer_test(int seconds, int rounds, int repeats)
 		where they ask for it.
 		After a start that fails, amdgpu itself puts back fifteen interrupts that it
 		had not turned on yet; in Linux that gives the same lines. */
-	host_expect_warnings((host.screen ? amd_card_warnings() : 0) + (amd_card_is_broken() ? 15 : 0));
+	host_expect_warnings((host.screen && amd_card_video() != AMD_CARD_NO_FILE
+		? amd_card_warnings() : 0) + (amd_card_is_broken() ? 15 : 0));
 	status = r5_amdgpu_start(&host, &card);
 	printk("amdgpu: the start said %d\n", status);
 	amd_card_show();
-	CHECK((status == R5_CORE_OK) == !amd_card_is_broken());
+	CHECK((status == R5_CORE_OK) == good);
 	host_expect_warnings(0);
 	if (status == R5_CORE_OK) {
 		amd_program(card);
-		msleep(3000);
+		if (amd_card_video() != 0)
+			test_video(card);
+		else
+			msleep(3000);
 		/* a computer that goes off: the card rests, and nothing is given back */
 		if (amd_card_only_rests()) {
 			r5_amdgpu_rest(card);

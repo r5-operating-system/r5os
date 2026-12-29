@@ -19,8 +19,10 @@ extern "C" {
 
 
 // "Media/video_decoding" in the person's settings folder, in the format of
-// the driver settings. It is read for every video that is opened. Without the
-// file the processor decodes. The names that start with "test_" are for tests.
+// the driver settings. It is read for every video that is opened. When it does
+// not say anything about the hardware, MediaPlayer uses the graphics card and
+// other programs use the processor. The names that start with "test_" are for
+// tests.
 struct hardware_video_settings {
 	bool	enabled;
 		// hardware: use the graphics card
@@ -37,6 +39,10 @@ struct hardware_video_settings {
 class HardwareVideo {
 public:
 	static	void				GetSettings(hardware_video_settings& settings);
+
+			// Whether a card has a video engine that takes work now. It asks
+			// the kernel only, so without one no Vulkan driver is loaded.
+	static	bool				HasEngine();
 
 			// FFmpeg's decoder that can use Vulkan for this codec, or NULL.
 	static	const AVCodec*		FindDecoder(AVCodecID codec,

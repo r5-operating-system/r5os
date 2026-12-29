@@ -177,7 +177,7 @@ Read in `i915/display/intel_display_device.c`: `intel_display_device_probe()` ju
 - A GPU reset leaves the screen alone from Gen 5 on. Only the tables for Gen 2, 3 and 4 have `gpu_reset_clobbers_display`. **This split is for Gen 8 up to 12.0.** Older chips are refused: their page table and their start work differently.
 - `intel_extreme` stays the owner of the PCI device and turns it on.
 - **Sleep.** R5's kernel has a hook for old-style drivers, `r5_register_sleep_hook()`, and `radeon_hd` uses it. `intel_extreme` has none, and then the kernel refuses to sleep and says why (`PCI::_CheckSleep()`). That is safe, and it stays so until `intel_extreme` can bring its own screen back. Only then does the order matter: screen off, core asleep; core awake, screen on.
-- **Shutdown.** The core stops in `r5_register_shutdown_hook()`, before the screen driver.
+- **Shutdown.** The core stops in `r5_register_shutdown_hook()`, before the screen driver. Both cores do now (`r5_amdgpu_rest()`, `r5_i915_rest()`).
 - The mailbox to the power controller (PCODE) is used by the core. `intel_extreme` writes it on mobile Sandy Bridge and Ivy Bridge only (`intel_en_downclock()`), which are older than Gen 8.
 - Runtime power-off of the whole device stays off, because the core does not know that a screen is lit.
 
@@ -347,7 +347,7 @@ The first row is right without this plan too, and is a small pull request of its
 
 | R5's value | `i915` | `amdgpu` |
 |---|---|---|
-| Temperature, clocks, load | Clock from the core. No temperature today on Intel either | `AMDGPU_PP_SENSOR_*`: temperature, clocks, load, power |
+| Temperature, clocks, load | The clock (`intel_rps_read_actual_frequency()`). `i915` reads a temperature on DG1 and DG2 only (`i915_hwmon.c`); graphics inside the processor have the processor's sensor, so R5 shows no second line for them | `AMDGPU_PP_SENSOR_*`: temperature, clocks, load, power |
 | Activity per engine | `intel_engine_get_busy_time()`, only for an engine with `intel_engine_supports_stats()`; otherwise from the fences | From the jobs' fences, as R5's core does |
 | Per program | The shell counts per open file: time from fences, memory from its own buffers | The same |
 | Reason for slowing down | Left out at first | The core's throttle status |
@@ -422,7 +422,7 @@ It replaces steps L1 to L4 of `GPU-DRIVER-CHOICE.md`. The numbers are guesses, i
 | L4b | Intel: Linux's screen code comes along, behind `R5Display.h`, for external screens too (`gpu-linux-core/README.md`) | The built-in and an external screen, pulling the cable, app_server restart, falling back to `intel_extreme` | Estimated after L4 |
 | L5 | AMD, with the screen in the core (section 6): the core without its screen code built on the layer of today; what a start needs, from the source; the floating point in the kernel; the screen part behind `R5Display.h`; then the AMD test computer. Off by default | As L4, and the picture: the built-in and an external screen, and back to `radeon_hd` with one setting | Not estimated yet |
 | L6 | Intel, the other cards ([#6398](https://github.com/r5-operating-system/r5os/issues/6398)), after L4. First find out what Linux's `xe` needs, for Lunar Lake, the Arc B series and later; and what `i915` needs for the cards that the first step leaves out, new (Meteor Lake, Arrow Lake, the first Arc cards) and old. Then build it, in that order | The eight questions below are answered and the steps are written here; then each family starts on a real computer | Not known: nobody has looked at `xe` as a whole |
-| L7 | AMD, the other cards ([#6400](https://github.com/r5-operating-system/r5os/issues/6400)), after L5. The other families of `amdgpu`, old and new; and first find out what Linux's `radeon` needs, for the cards before GCN | Each family starts on a real computer. The cards before GCN have a way of their own, or it says here why not | Not known: nobody has looked at `radeon` for R5 |
+| L7 | AMD, the other cards ([#6400](https://github.com/r5-operating-system/r5os/issues/6400)), after L5. The other families of `amdgpu`, old and new; and first find out what Linux's `radeon` needs, for the cards before GCN | Each family starts on a real computer. The cards before GCN have a way of their own, or it says here why not | See the steps in `gpu-linux-core/AMD-FAMILIES.md` |
 
 **What L6 finds out first:**
 
@@ -444,6 +444,8 @@ It replaces steps L1 to L4 of `GPU-DRIVER-CHOICE.md`. The numbers are guesses, i
 5. What the AMD block of `r5_gpu.h` and Mesa need per generation, also for cards with memory of their own.
 6. Which real computers can test it.
 
+**L7, the answers of 30 Dec 2026:** `gpu-linux-core/AMD-FAMILIES.md` has all six, with the steps in order. In short: `amdgpu` covers every card from GCN 1 on; seven kinds start on a PC with a made-up card, and none on a real one yet; the firmware is in the image already; the advice is not to take `radeon` over.
+
 **L5 on 29 Dec 2026.** `amdgpu` compiles and links on the same layer, with its screen code (`gpu-linux-core/README.md`, "AMD's core"), and is connected to the shell. The add-on `amd_gpu` starts it, off by default. It has not run on a card. R5's part for the first picture is written: the node for app_server (`gpu-driver/Screen.cpp`), the engine behind `R5Display.h` (`distro/display/lib/r5_display_kernel.c`) and the accelerant `r5_screen`. Its private calls are called `R5_SCREEN_*`, because `R5_DISPLAY_*` are already numbers of app_server's accelerant hooks. What a first start asks, and what R5 still has to write for it, is in `gpu-linux-core/AMD-START.md`.
 
 It stops when L2 cannot be built without GPL code, when the screen cannot be kept apart in L4, or when the speed limit cannot be met. R5's own drivers then stay as they are, and L0 stays useful.
@@ -454,7 +456,9 @@ It stops when L2 cannot be built without GPL code, when the screen cannot be kep
 
 **L4, the first start on a real card, 29 Dec 2026.** Intel's core drew the desktop on Comet Lake (8086:9b41), at the first try, while `intel_extreme` kept the screen: about five and a half minutes, with the compositor, Skia, VulkanTeapot and Zink, and a normal shutdown. The log has no hang, reset or panic. `CHANGELOG.md` has the numbers.
 
-**Video on the same card, 29 Dec 2026.** With `gpu_maker_video true` the video engine decoded ten test films: H.264 with 8 bits, and H.265 and VP9 with 8 and 10 bits, each in 1920x1080 and 3840x2160. All 120 pictures of every film were the same as the processor's, while the card also drew the desktop. It is off by default, and MediaPlayer has not used it yet. What is left is in `VIDEO-DECODE.md`, section 9, "What is left before MediaPlayer uses it by itself".
+**Video on the same card, 29 Dec 2026.** With `gpu_maker_video true` the video engine decoded ten test films: H.264 with 8 bits, and H.265 and VP9 with 8 and 10 bits, each in 1920x1080 and 3840x2160. All 120 pictures of every film were the same as the processor's, while the card also drew the desktop. Since then it is on by default on this card. What was left is in `VIDEO-DECODE.md`, section 9, "What is left before MediaPlayer uses it by itself".
+
+**On by default.** The owner, 29 Dec 2026: Intel's own driver does not have to wait for sleep. The switch is per card (`r5_gpu_maker.h`, section 16). A test stick with hangs, a restart and a power off came first; after it the owner said yes to Comet Lake (8086:9b41), with video. Since then `intel_gpu` is built with the image and is part of it (`distro/graphics/gpu-driver/README.md`).
 
 | Asked of L4 | State | The smallest way to show it |
 |---|---|---|
@@ -462,18 +466,17 @@ It stops when L2 cannot be built without GPL code, when the screen cannot be kep
 | Enough buffers for a long session | Repaired, not seen on a card yet: memory is the limit now. Before, app_server stopped at 512 buffers after 49 and 66 seconds | No "no room" and no "BO_CREATE refused" in the log |
 | Two programs are kept apart | Open | `r5-gpu-isolation`, `r5-gpu-isolation pair` |
 | The computer refuses to sleep and says why | Open | Choose Sleep once |
-| The speed against R5's own driver | Open | The same programs in two starts, the second with `gpu_maker_core false`; both with an empty pipeline cache |
-| A hang is repaired | Open. `gpu_hang_test` is only in R5's own core | A program that sends a job without an end; after it a normal job has to finish and the desktop has to go on |
+| The speed against R5's own driver | Not possible any more on Comet Lake: R5's own driver is off there, and no setting brings it back | |
+| A hang is repaired | Seen on a test stick, 29 Dec 2026: three hangs of 3D and two of video, and each time only the program that hung was stopped | A program that sends a job without an end; after it a normal job has to finish and the desktop has to go on |
 | app_server can start again | Open | Stop app_server from outside, as the last test; the desktop has to come back on the card |
 | No register of the screen is written by the core | Open (section 14) | A list of the writes, compared on a PC |
 
-**One start for the open rows,** in this order, so that a failure costs as little as possible. The image is a normal one with `gpu_maker_core true`.
+**One start for the open rows,** in this order, so that a failure costs as little as possible. A normal image will do, because the driver is on by default on this card.
 
 1. Use the desktop, then run `r5-gpu-isolation` and `r5-gpu-isolation pair`. Both have to say that they passed.
 2. Choose Sleep once. The computer stays on and says why.
-3. Note the speed of GLTeapot without its limit and of one Vulkan program. Do the same in a second start with `gpu_maker_core false`.
-4. Run the program with a job without an end. The desktop has to go on, and a job after it has to finish. **This program does not exist yet.**
-5. Stop app_server from outside. The desktop has to come back on the card. Then shut down normally.
+3. Note the speed of GLTeapot without its limit and of one Vulkan program.
+4. Stop app_server from outside. The desktop has to come back on the card. Then shut down normally.
 
 The log must have no "BO_CREATE refused" and no panic. The writes to registers of the screen are compared on a PC and need no start.
 
@@ -519,21 +522,21 @@ The goal is every AMD and Intel card (section 17). These tables say which driver
 
 | Family | Driver | Display generation in Linux | Step | Mesa | Firmware | Test computer |
 |---|---|---|---|---|---|---|
-| R100 to R200 | `radeon` | Not looked up yet | L7 | None in Mesa 26.3.2 | Not looked up yet | None |
-| R300 to R500 | `radeon` | Not looked up yet | L7 | `r300`, OpenGL only | Not looked up yet | None |
-| R600, R700, Evergreen, Northern Islands | `radeon` | Not looked up yet | L7 | `r600`, OpenGL only | Not looked up yet | None |
-| GCN 1: Tahiti, Pitcairn, Verde, Oland, Hainan | `amdgpu`; `radeon` knows them too | DCE 6; Hainan has no screen | L7 | `radv` | Not looked up yet | None |
-| GCN 2: Bonaire, Hawaii, Kaveri, Kabini, Mullins | `amdgpu`; `radeon` knows them too | DCE 8 | L7 | `radv` | Not looked up yet | None |
-| GCN 3 and 4: Topaz, Tonga, Fiji, Carrizo, Stoney, Polaris | `amdgpu` | DCE 10 and 11; Topaz has no screen | L7 | `radv` | Not looked up yet | None |
-| Vega 10, 12 and 20 | `amdgpu` | DCE 12 | L7 | `radv` | Not looked up yet | None |
-| Raven, Raven 2 | `amdgpu` | DCN 1.0, 1.01 | L7 | `radv` | Not looked up yet | None |
-| **Renoir and the chips like it** (graphics 9.3) | `amdgpu` | DCN 2.1, which R5 has | **L5** | `radv` | In R5 today for its own driver. What `amdgpu` asks is not looked up yet | **Yes** |
-| RDNA 1: Navi 10, 12, 14 | `amdgpu` | DCN 2.0 | L7 | `radv` | Not looked up yet | None |
-| RDNA 2: Navi 21 to 24, Van Gogh, Rembrandt, Raphael, Mendocino | `amdgpu` | DCN 3.0 to 3.03, 3.1, 3.15, 3.16 | L7 | `radv` | Not looked up yet | None |
-| RDNA 3: Navi 31 to 33, Phoenix | `amdgpu` | DCN 3.14, 3.2, 3.21 | L7 | `radv` | Not looked up yet | None |
-| RDNA 3.5: Strix, Strix Halo, Krackan | `amdgpu` | DCN 3.5, 3.51, 3.6 | L7 | `radv` | Not looked up yet | None |
-| RDNA 4 | `amdgpu` | DCN 4.01 | L7 | `radv` | Not looked up yet | None |
-| Graphics 11.7 and 12.1 | `amdgpu` | DCN 4.2 and 6.0 are the newest there; which one has which is not looked up yet | L7 | `radv` has both | Not looked up yet | None |
+| R100 to R200 | `radeon` | Before DCE | L7: advice is no | None in Mesa 26.3.2 | In the image, MIT | None |
+| R300 to R500 | `radeon` | Before DCE, AVIVO, DCE 2 | L7: advice is no | `r300`, OpenGL only | In the image, MIT | None |
+| R600, R700, Evergreen, Northern Islands | `radeon` | DCE 2 to 5; Aruba DCE 6.1 | L7: advice is no | `r600`, OpenGL only | In the image | None |
+| GCN 1: Tahiti, Pitcairn, Verde, Oland, Hainan | `amdgpu`; `radeon` knows them too | DCE 6; Hainan has no screen | L7 | `radv` | In the image | None |
+| GCN 2: Bonaire, Hawaii, Kaveri, Kabini, Mullins | `amdgpu`; `radeon` knows them too | DCE 8 | L7 | `radv` | In the image | None |
+| GCN 3 and 4: Topaz, Tonga, Fiji, Carrizo, Stoney, Polaris | `amdgpu` | DCE 10 and 11; Topaz has no screen | L7 | `radv` | In the image | None |
+| Vega 10, 12 and 20 | `amdgpu` | DCE 12 | L7 | `radv` | In the image | None |
+| Raven, Raven 2 | `amdgpu` | DCN 1.0, 1.01 | L7 | `radv` | In the image | None |
+| **Renoir and the chips like it** (graphics 9.3) | `amdgpu` | DCN 2.1, which R5 has | **L5** | `radv` | In the image | **Yes** |
+| RDNA 1: Navi 10, 12, 14 | `amdgpu` | DCN 2.0 | L7 | `radv` | In the image | None |
+| RDNA 2: Navi 21 to 24, Van Gogh, Rembrandt, Raphael, Mendocino | `amdgpu` | DCN 3.0 to 3.03, 3.1, 3.15, 3.16 | L7 | `radv` | In the image | None |
+| RDNA 3: Navi 31 to 33, Phoenix | `amdgpu` | DCN 3.14, 3.2, 3.21 | L7 | `radv` | In the image | None |
+| RDNA 3.5: Strix, Strix Halo, Krackan | `amdgpu` | DCN 3.5, 3.51, 3.6 | L7 | `radv` | In the image, but for 11.5.4 and 11.5.6 | None |
+| RDNA 4 | `amdgpu` | DCN 4.01 | L7 | `radv` | In the image | None |
+| Graphics 11.7 and 12.1 | `amdgpu` | DCN 4.2 for 11.7 by its number; 12.1 is a compute card | L7 | `radv` has both | For 11.7 in the image; for 12.1 not published | None |
 
 - For GCN 1 and 2 both drivers know the card. Linux 7.3 takes `amdgpu` unless it is told otherwise.
 - `amdgpu` keeps its display part (section 6), and every row from GCN 1 on has its screen code there. `radeon_hd` has rows for older and newer cards too and stays the driver until then.
@@ -689,10 +692,12 @@ The core's files are fetched, not copied, as `distro/display/amd/fetch-dc.sh` do
 **Chosen (owner, 29 Dec 2026): when the makers' drivers work, R5 goes on with those only.** R5's own drivers are phased out and kept, so that this way stays open.
 
 - **Per card, not all at once.** The old driver of a card goes when the new one meets the conditions in section 17 on the same computer. Until then the old one is the default.
-- **One release in between.** In the first release with the new driver as the default, a setting still turns the old one on.
+- **Never both, and no setting to go back** (owner, 29 Dec 2026). The table in `r5_gpu_maker.h` says per card whether the maker's driver is the default. From that moment R5's own drawing driver is off for that card. When the maker's driver does not start or stops, the processor draws, and the log and Settings, Display say why. `gpu false` turns all use of the card off.
+- **Then the old drawing driver of that card leaves R5,** in a change of its own right after, and goes to the archive. There is no release in between. First the archive, then the removal.
+- **On Intel that is one step.** R5's own drawing side knows one Intel card, Comet Lake `9b41` (`intel_gpu_device.cpp`). When that card goes over, the old way of drawing on Intel is off everywhere.
 - **No new functions** in `radeon_hd`, `intel_extreme` and `r5gpu` from now on, only repairs. The memory limit of the shell also goes into them, after it has worked on a computer. The monthly job can list Linux's repairs for the chips they drive. Taking one over stays work per repair, with the Linux trace first (`docs/HARDWARE-BRINGUP.md`).
 - **What is kept,** in an archive of its own on GitHub: the last version that works, the image in which it was tested, and the documentation with its measurements. With it stands which R5 build and which version of `r5_gpu.h` it belongs to. Nobody builds an archive, so going back takes work.
-- **What must not go with them:** the screen code of `intel_extreme` as long as the new driver leaves the screen to it, and the test that compares the shell with R5's own core, until that test has something else to compare with.
+- **What must not go with them:** the screen code of `intel_extreme` as long as the new driver leaves the screen to it, what `r5gpu` has that `radeon_hd` needs, and the test that compares the shell with R5's own core, until that test has something else to compare with.
 - **Software drawing stays** in every case.
 
 ### When
@@ -749,8 +754,8 @@ Every card will stand on this layer, so it gets tests of its own that need no ca
 
 **The goal is every AMD and Intel card, old and new** (owner, 29 Dec 2026; [#6398](https://github.com/r5-operating-system/r5os/issues/6398) and [#6400](https://github.com/r5-operating-system/r5os/issues/6400)). In the end they all use this way, so that nobody writes a driver per card. L4 and L5 begin with one card each, L6 and L7 bring the others; section 12 has the list. It is reached per card, under these conditions:
 
-1. On the same computer the new driver is as good as R5's own: speed (section 9), sleep, repair of a hang, the picture, and the GPU copy and page flip that `radeon_hd` has.
+1. On the same computer the new driver works as R5's own does: repair of a hang, the picture, and a start and a stop without a fault. Speed (section 9), sleep, and the GPU copy and page flip that `radeon_hd` has, come after that (owner, 29 Dec 2026: first that it works, then speed; Intel's does not wait for sleep). Until a card can sleep with it, the computer refuses to sleep and says why.
 2. The screen then goes into the core as well, behind `R5Display.h`. So the split with `intel_extreme` (P1 to P5, L2b) is for the time between. It is still worth its work: the picture is safe while the new driver is being tried.
-3. Only then R5's own code for that card goes, to the archive (section 16, "R5's own drivers"). Software drawing always stays.
+3. R5's own drawing code for a card goes to the archive as soon as the maker's driver is the default there (section 16, "R5's own drivers"); its screen code goes after step 2. Software drawing always stays.
 
 It is less work per card, not none: every family is started once on a real computer. Two Linux drivers have not been studied yet: `xe` for the newest Intel cards (step L6) and `radeon` for the AMD cards before GCN (step L7). NVIDIA is a road of its own (`docs/design/GPU-NVIDIA.md`).

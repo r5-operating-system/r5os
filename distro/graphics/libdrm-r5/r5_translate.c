@@ -537,6 +537,25 @@ r5_info_static(int fd, r5_gpu_info *info, r5_gpu_amd_info *amd)
 }
 
 
+/* Which of amdgpu's engines decodes video on this card: UVD on cards of up to
+ * Vega, VCN_DEC on VCN 1 to 3, VCN_ENC on newer ones, where one engine does
+ * both. RADV goes by the same version. The driver chose it, and its vendor
+ * block has a ring for that one only. AMDGPU_HW_IP_NUM: none. */
+static uint32_t
+r5_video_engine(const r5_gpu_amd_info *amd)
+{
+	static const uint32_t kEngines[] = {
+		AMDGPU_HW_IP_UVD, AMDGPU_HW_IP_VCN_DEC, AMDGPU_HW_IP_VCN_ENC
+	};
+	uint32_t i;
+	for (i = 0; i < sizeof(kEngines) / sizeof(kEngines[0]); i++) {
+		if (amd->hw_ip[kEngines[i]].available_rings != 0)
+			return kEngines[i];
+	}
+	return AMDGPU_HW_IP_NUM;
+}
+
+
 /* The ring that CS_SUBMIT takes for an amdgpu engine, or -1 when R5 has
  * none for it. Graphics is always ring 0; Compute has no ring of its own
  * (HW_IP_INFO says so). Whether the ring is usable now is the kernel's
@@ -549,7 +568,8 @@ r5_ring_of(int fd, uint32_t ipType)
 	uint32_t i;
 	if (ipType == AMDGPU_HW_IP_GFX)
 		return 0;
-	if (ipType != AMDGPU_HW_IP_VCN_DEC || r5_info_static(fd, &info, &amd) != 0)
+	if (ipType >= AMDGPU_HW_IP_NUM || r5_info_static(fd, &info, &amd) != 0
+		|| ipType != r5_video_engine(&amd))
 		return -1;
 	for (i = 0; i < sStaticEngines.ring_count; i++) {
 		if (sStaticEngines.ring[i].engine == R5_GPU_ENGINE_VIDEO_DEC)
@@ -645,7 +665,8 @@ r5_amdgpu_info(int fd, struct drm_amdgpu_info *query)
 	/* Whether the video engine runs can change, so not from the cache. */
 	if ((query->query == AMDGPU_INFO_HW_IP_COUNT
 			|| query->query == AMDGPU_INFO_HW_IP_INFO)
-		&& query->query_hw_ip.type == AMDGPU_HW_IP_VCN_DEC)
+		&& query->query_hw_ip.type != AMDGPU_HW_IP_GFX
+		&& query->query_hw_ip.type != AMDGPU_HW_IP_COMPUTE)
 		isStatic = 0;
 	if (isStatic ? r5_info_static(fd, &info, &amd) != 0
 			: r5_info_all(fd, &info, &amd, &engines) != 0)
@@ -673,7 +694,7 @@ r5_amdgpu_info(int fd, struct drm_amdgpu_info *query)
 		uint32_t type = query->query_hw_ip.type;
 		if (type >= R5_AMDGPU_HW_IP_COUNT)
 			return r5_fail(EINVAL);
-		if (type == AMDGPU_HW_IP_VCN_DEC) {
+		if (type == r5_video_engine(&amd)) {
 			/* The driver gives the version of the engine in its vendor
 			 * block, the table says whether there is a ring. */
 			const r5_gpu_ring *ring = r5_video_ring(&engines);
@@ -692,7 +713,8 @@ r5_amdgpu_info(int fd, struct drm_amdgpu_info *query)
 		uint32_t count = 0;
 		if (query->query_hw_ip.type == AMDGPU_HW_IP_GFX
 			|| query->query_hw_ip.type == AMDGPU_HW_IP_COMPUTE
-			|| (query->query_hw_ip.type == AMDGPU_HW_IP_VCN_DEC
+			|| (query->query_hw_ip.type < AMDGPU_HW_IP_NUM
+				&& query->query_hw_ip.type == r5_video_engine(&amd)
 				&& r5_video_ring(&engines) != NULL))
 			count = 1;
 		return r5_copy_out(out, query->return_size, &count, sizeof(count));
@@ -743,8 +765,9 @@ r5_amdgpu_info(int fd, struct drm_amdgpu_info *query)
 		uint32_t maxibs[AMDGPU_HW_IP_NUM];
 		memset(maxibs, 0, sizeof(maxibs));
 		maxibs[AMDGPU_HW_IP_GFX] = 8;
-		if (r5_video_ring(&engines) != NULL)
-			maxibs[AMDGPU_HW_IP_VCN_DEC] = 8;
+		uint32_t video = r5_video_engine(&amd);
+		if (video < AMDGPU_HW_IP_NUM && r5_video_ring(&engines) != NULL)
+			maxibs[video] = 8;
 		return r5_copy_out(out, query->return_size, maxibs, sizeof(maxibs));
 	}
 	if (query->query == AMDGPU_INFO_VIDEO_CAPS) {

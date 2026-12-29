@@ -186,6 +186,12 @@ Firmware for Intel graphics cards, unmodified. Copyright Intel Corporation.
 License: LICENSE.i915, LICENSE.xe
 Source: https://gitlab.com/kernel-firmware/linux-firmware
 
+# Intel graphics driver
+The driver that draws on Intel graphics cards: Intel's i915 and the shared DRM files, from Linux 7.3.11, with parts of air/OS and FreeBSD. Copyright Intel Corporation, Red Hat, VMware, Advanced Micro Devices, VA Linux Systems, Precision Insight, Tungsten Graphics, Code Aurora Forum, Valve, Canonical, Collabora, Keith Packard, Dave Airlie and others; 2026 air/OS; Beckhoff Automation GmbH & Co. KG and Matt Macy. All notices are in the last text.
+
+License: MIT, BSD (2-clause), Intel graphics driver notices
+Source: https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.11.tar.xz
+
 # IPP Everywhere
 Two fixes to the print dialog of the printer drivers ("all pages" and "Pages per sheet"), from IPP Everywhere by Il Felice. Copyright 2026 Il Felice.
 

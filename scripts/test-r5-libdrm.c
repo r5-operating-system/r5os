@@ -67,6 +67,8 @@ static int gRingTable;
 static int gVideoRing;
 /* The video ring is in the table and takes no jobs now. */
 static int gVideoOff;
+/* The engine that decodes on this card. */
+static uint32_t gVideoEngine = AMDGPU_HW_IP_VCN_DEC;
 static uint32_t gSyncPeak;
 static uint32_t gBoPeak;
 static int gEnosys;
@@ -410,8 +412,9 @@ r5_host_ioctl(int fd, unsigned long op, void *buf, size_t bytes)
 		amd->hw_ip[AMDGPU_HW_IP_COMPUTE] = amd->hw_ip[AMDGPU_HW_IP_GFX];
 		amd->hw_ip[AMDGPU_HW_IP_COMPUTE].available_rings = 0;
 		if (gVideoRing) {
-			amd->hw_ip[AMDGPU_HW_IP_VCN_DEC].hw_ip_version_major = 7;
-			amd->hw_ip[AMDGPU_HW_IP_VCN_DEC].ip_discovery_version = 0x070605;
+			amd->hw_ip[gVideoEngine].hw_ip_version_major = 7;
+			amd->hw_ip[gVideoEngine].ip_discovery_version = 0x070605;
+			amd->hw_ip[gVideoEngine].available_rings = 1;
 		}
 		amd->firmware[AMDGPU_INFO_FW_GFX_PFP].ver = 0xc5;
 		amd->firmware[AMDGPU_INFO_FW_GFX_PFP].feature = 0x36;
@@ -2044,8 +2047,9 @@ radv_replay(int fd)
 			sizeof(maxibs)) == 0);
 		CHECK(maxibs[AMDGPU_HW_IP_GFX] == 8);
 		CHECK(maxibs[AMDGPU_HW_IP_COMPUTE] == 0);
-		CHECK(maxibs[AMDGPU_HW_IP_VCN_DEC]
-			== (gVideoRing && !gVideoOff ? 8u : 0u));
+		for (uint32_t i = AMDGPU_HW_IP_UVD; i < AMDGPU_HW_IP_NUM; i++)
+			CHECK(maxibs[i] == (i == gVideoEngine && gVideoRing && !gVideoOff
+				? 8u : 0u));
 		CHECK(maxibs[2] == 0);
 		struct drm_amdgpu_info_video_caps caps;
 		memset(&caps, 0xa5, sizeof(caps));
@@ -2072,22 +2076,20 @@ radv_replay(int fd)
 			CHECK(avc->max_pixels_per_frame == (on ? 4096u * 2304u : 0u));
 			CHECK(avc->max_level == (on ? 52u : 0u));
 			CHECK(vp9->valid == (on ? 1u : 0u));
-			CHECK(info_query(node, AMDGPU_INFO_HW_IP_COUNT,
-				AMDGPU_HW_IP_VCN_DEC, &count, sizeof(count)) == 0);
-			CHECK(count == (on ? 1u : 0u));
+			/* One engine decodes; the others are not there. */
+			for (uint32_t i = AMDGPU_HW_IP_UVD; i < AMDGPU_HW_IP_NUM; i++) {
+				count = 77;
+				CHECK(info_query(node, AMDGPU_INFO_HW_IP_COUNT, i, &count,
+					sizeof(count)) == 0);
+				CHECK(count == (on && i == gVideoEngine ? 1u : 0u));
+			}
 			memset(&video, 0xa5, sizeof(video));
 			CHECK(info_query(node, AMDGPU_INFO_HW_IP_INFO,
-				AMDGPU_HW_IP_VCN_DEC, &video, sizeof(video)) == 0);
+				gVideoEngine, &video, sizeof(video)) == 0);
 			CHECK(video.available_rings == (on ? 1u : 0u));
 			CHECK(video.ip_discovery_version == (on ? 0x070605u : 0u));
 			CHECK(video.ib_start_alignment == (on ? 512u : 0u));
 			CHECK(video.ib_size_alignment == (on ? 64u : 0u));
-			CHECK(info_query(node, AMDGPU_INFO_HW_IP_COUNT,
-				AMDGPU_HW_IP_VCN_ENC, &count, sizeof(count)) == 0);
-			CHECK(count == 0);
-			CHECK(info_query(node, AMDGPU_INFO_HW_IP_COUNT,
-				AMDGPU_HW_IP_VCN_JPEG, &count, sizeof(count)) == 0);
-			CHECK(count == 0);
 		}
 		memset(&caps, 0xa5, sizeof(caps));
 		CHECK(info_query(node, AMDGPU_INFO_VIDEO_CAPS,
@@ -2346,16 +2348,19 @@ radv_replay(int fd)
 		struct drm_amdgpu_cs_chunk_ib second = ib;
 		struct drm_amdgpu_cs_chunk mixed[2];
 		uint64_t video = 0;
-		ib.ip_type = AMDGPU_HW_IP_VCN_DEC;
+		ib.ip_type = gVideoEngine;
 		gCsRing = 77;
 		ret = amdgpu_cs_submit_raw2(dev, context, 0, 1, chunks, &video);
 		CHECK((ret == 0) == (gVideoRing != 0));
 		CHECK(gCsRing == (gVideoRing ? 3u : 77u));
-		ib.ip_type = AMDGPU_HW_IP_VCN_ENC;
-		CHECK(amdgpu_cs_submit_raw2(dev, context, 0, 1, chunks, &video) != 0);
+		for (uint32_t i = AMDGPU_HW_IP_UVD; i <= AMDGPU_HW_IP_NUM; i++) {
+			ib.ip_type = i;
+			CHECK(i == gVideoEngine || amdgpu_cs_submit_raw2(dev, context, 0, 1,
+				chunks, &video) != 0);
+		}
 		/* One job, two rings. */
 		ib.ip_type = AMDGPU_HW_IP_GFX;
-		second.ip_type = AMDGPU_HW_IP_VCN_DEC;
+		second.ip_type = gVideoEngine;
 		mixed[0] = chunks[0];
 		mixed[1] = chunks[0];
 		mixed[1].chunk_data = (uint64_t)(uintptr_t)&second;
@@ -2529,7 +2534,11 @@ main(void)
 	const char *rings = getenv("R5_TEST_RINGS");
 	gRingTable = rings != NULL && atoi(rings) >= 1;
 	gVideoRing = rings != NULL && atoi(rings) >= 2;
-	gVideoOff = rings != NULL && atoi(rings) >= 3;
+	gVideoOff = rings != NULL && atoi(rings) == 3;
+	if (rings != NULL && atoi(rings) == 4)
+		gVideoEngine = AMDGPU_HW_IP_UVD;
+	if (rings != NULL && atoi(rings) == 5)
+		gVideoEngine = AMDGPU_HW_IP_VCN_ENC;
 	int fd = open("/dev/null", O_RDWR);
 	uint32_t major = 0;
 	uint32_t minor = 0;

@@ -90,9 +90,9 @@ Built on 29 Dec 2026, before step L4, to see whether the same layer carries it. 
 
 | | Without the screen (before) | With it |
 |---|---|---|
-| Own files of `amdgpu` | 363, 393,875 lines | 918, 890,823 lines |
+| Own files of `amdgpu` | 363, 393,875 lines | 958, 937,214 lines: since 30 Dec 2026 with GCN 1, GCN 2 and the screens of the cards before Raven |
 | Shared source files, taken | 31, 23,891 lines: the 25 of Intel's list, and AMD's scheduler | 67, 81,687 lines: DRM's screen half comes along |
-| Headers taken as they are | 1,033, most of them lists of registers | 1,797 |
+| Headers taken as they are | 1,033, most of them lists of registers | 1,852 |
 | **GPL source files to replace** | **7**, all of them answered for Intel already (`dma-fence-unwrap.c` is in this list and not in Intel's) | **13**: also `drm_sysfs.c`, `drm_writeback.c`, `drm_gem_atomic_helper.c`, `drm_gem_framebuffer_helper.c`, `drm_gem_ttm_helper.c` and `drm_hdcp_helper.c` |
 | Headers the layer answers for | 185 | 213 |
 

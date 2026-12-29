@@ -1,0 +1,118 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+#
+# The stick that asks whether the graphics card maker's own driver can be on by
+# default, planted by "plant-m10-stick.sh hang". The same command in each of the
+# three starts; it knows which one it is.
+#   1  hangs the card a few times while a window draws (r5-gpu-hang)
+#   2  looks how the restart went
+#   3  looks how the power off went
+# "gpu-check video" hangs the engine for video too, where that is on.
+# "gpu-check again" begins with 1 again. The answers go to ~/m10/gpu, which
+# read-stick-logs.py copies.
+
+log=${R5_SYSLOG:-/boot/system/var/log/syslog}
+node=${R5_GPU_NODE:-/dev/gpu/intel_extreme/0}
+teapot=${R5_TEAPOT:-/boot/system/demos/GLTeapot}
+keep=$HOME/m10/gpu
+mkdir -p "$keep"
+[ "${1:-}" != again ] || rm -f "$keep/next"
+start=$(cat "$keep/next" 2> /dev/null || echo 1)
+answers=$keep/start-$start-$(date +%H%M%S).txt
+failed=0
+
+say() {
+	echo "$*" | tee -a "$answers"
+}
+
+check() {
+	if [ "$1" = 0 ]; then
+		say "PASS $2"
+	else
+		say "FAIL $2"
+		failed=1
+	fi
+}
+
+keep_log() {
+	{
+		echo "== the log"
+		grep -a 'intel_extreme\|i915\|gpu layer\|ompos\|app_server\|r5 previous' \
+			"$log" | tail -n 2000
+	} >> "$answers"
+	sync
+}
+
+hang() {
+	say "== $(date +%T) r5-gpu-hang $*"
+	r5-gpu-hang "$@" > "$keep/hang.txt" 2>&1
+	result=$?
+	tee -a "$answers" < "$keep/hang.txt"
+	check $result "hang: $*"
+	sync
+}
+
+# went <0 or 1>: how the computer stopped before this start
+went() {
+	last=$(grep -a 'r5 previous shutdown:' "$log" | tail -n 1)
+	say "$last"
+	echo "$last" | grep -q "enter reboot=$1"
+	check $? "that was the $([ "$1" = 1 ] && echo restart || echo 'power off')"
+	echo "$last" | grep -q 'gpu at rest'
+	check $? "the card was brought to rest first"
+	echo "$last" | grep -q 'hooks_done'
+	check $? "nothing stood still while the computer stopped"
+}
+
+say "gpu-check, start $start of 3, $(date)"
+running=1
+if [ -e "$node" ] && grep -aq "the maker's core draws on" "$log" \
+	&& ! grep -qs '^intel_kernel true' \
+		/boot/system/settings/kernel/drivers/intel_extreme; then
+	running=0
+fi
+check $running "the maker's own driver draws"
+
+# clocks, temperatures and load, before anything else runs
+r5gpuinfo 2>&1 | grep sensor | while read -r line; do say "$line"; done
+
+case $start in
+1)
+	if [ $running = 0 ]; then
+		"$teapot" > /dev/null 2>&1 &
+		window=$!
+		sleep 3
+		echo "Watch the teapot and move a window. It stands still for some seconds"
+		echo "a few times, and must go on by itself each time."
+		r5gpuinfo 2>&1 | grep sensor | while read -r line; do
+			say "with the teapot: $line"
+		done
+		hang 3d stubborn 1
+		hang 3d stubborn 2
+		hang 3d long 1
+		[ "${1:-}" != video ] || hang video stubborn 2
+		kill -0 $window 2> /dev/null
+		check $? "the teapot is still there"
+		kill $window 2> /dev/null
+	fi
+	next=2
+	what="Restart the computer, and run gpu-check again."
+	;;
+2)
+	went 1
+	next=3
+	what="Shut the computer down, turn it on again, and run gpu-check again."
+	;;
+3)
+	went 0
+	next=1
+	what="That was all. Shut the computer down; the stick can go back."
+	;;
+esac
+keep_log
+echo $next > "$keep/next"
+sync
+echo
+[ $failed = 0 ] && echo "All good in this start." || echo "Something failed; go on anyway."
+echo "$what"
