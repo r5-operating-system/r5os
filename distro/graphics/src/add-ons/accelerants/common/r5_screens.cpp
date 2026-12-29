@@ -1191,3 +1191,28 @@ r5_screens_hook(uint32 feature)
 	}
 	return NULL;
 }
+
+
+void
+r5_screens_stop()
+{
+	atomic_set(&sDisplayStop, 1);
+	if (sOutputPollSem >= 0) {
+		delete_sem(sOutputPollSem);
+		sOutputPollSem = -1;
+	}
+	status_t ignored = B_OK;
+	if (sOutputPollThread >= 0) {
+		wait_for_thread(sOutputPollThread, &ignored);
+		sOutputPollThread = -1;
+	}
+	if (sRetraceThread >= 0) {
+		wait_for_thread(sRetraceThread, &ignored);
+		sRetraceThread = -1;
+	}
+	if (sRetraceSem >= 0) {
+		delete_sem(sRetraceSem);
+		sRetraceSem = -1;
+	}
+	atomic_set(&sDisplayStop, 0);
+}

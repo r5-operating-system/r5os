@@ -98,6 +98,8 @@ bool r5_screens_run();
 /* The hooks of r5_display_outputs.h, the retrace semaphore, the pointer, and
  * B_SET_DPMS_MODE with B_DPMS_MODE. NULL for another one. */
 void* r5_screens_hook(uint32 feature);
+/* Ends the threads for the cables and the retrace. */
+void r5_screens_stop();
 
 
 /* What the accelerant gives. */
