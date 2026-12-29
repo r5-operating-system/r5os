@@ -12,6 +12,23 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-30 - USB floppy drives: one status request per command (#6449)
+
+**Problem ([#6449](https://github.com/r5-operating-system/r5os/issues/6449)).** A USB floppy drive reports the end of each command on an interrupt endpoint. `usb_disk` asked for that report twice per command, once for the command and once more when a report came in. So one request stayed behind after every command. The xHCI driver takes eight for an endpoint and then refuses, which `usb_disk` did not notice. A command could get the report of an earlier one. RenkuOS saw waits of ten seconds, and on UHCI a drive that stopped answering during the second read of a disk.
+
+**What changed.**
+
+- Only the command itself asks, once.
+- How the transfer ended is kept. A failed, canceled or short one is an error now and no longer an answer, and a request that the controller refuses is an error at once.
+- When the interrupt endpoint stalls, that endpoint is cleared (it was the one for data) and the drive is asked what went wrong.
+- After another error the drive is reset, without asking a second time.
+
+Ported from RenkuOS pull request 1171 by David Beckman, fitted to R5's wait, which already let go of the device. The other drivers that listen on an interrupt endpoint (network, serial, MIDI, HID, tablet, Bluetooth) were read: each has one request at a time, so they do not have this fault.
+
+**Tested.** On a PC, `scripts/test-usb-floppy.sh` (new) runs this part of the driver with a made-up drive. For 320 reads the old driver has 312 requests refused and 319 commands with the status of another one; the new one has none of either. The changed file compiles with R5's compiler.
+
+**Limits.** Not run in R5, and not tried with a real USB floppy drive: there was none here. USB sticks and CD drives do not use this code.
+
 ## 2026-12-29 - Test stick: play-test takes less than three minutes
 
 **What was wrong.** On its first run on an Intel card `play-test` said that MediaPlayer was gone while the film was playing. It looked for MediaPlayer in what `ps` prints. By the source of `ps` and of the kernel that line has to be there: the path and the arguments, cut at 63 characters. Why it was not found is not known. So the check that MediaPlayer closes always passed too. The run also took ten minutes of the same film, and a player that a person closed counted as a failure. Stopping the test left its settings for films behind.
