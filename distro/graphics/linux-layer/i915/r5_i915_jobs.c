@@ -14,9 +14,11 @@
 
 #include "gem/i915_gem_context.h"
 #include "gem/i915_gem_ioctls.h"
+#include "gt/intel_context.h"
 #include "gt/intel_gpu_commands.h"
 #include "gt/intel_gt.h"
 #include "i915_drv.h"
+#include "i915_request.h"
 
 #include <r5_layer_haiku.h>
 
@@ -140,6 +142,87 @@ noMemory:
 }
 
 
+/* #pragma mark - the limit of a job */
+
+
+/*	Whether this job ran longer than it may: twice after each other, because i915
+	counts a moment double while a context leaves the engine. Not once more after
+	that. The caller has the card's lock. */
+static bool
+runs_too_long(struct r5_core_fence* fence, struct intel_context* context)
+{
+	const u64 ran = intel_context_get_total_runtime_ns(context);
+	bool before = fence->ranTooLong;
+
+	if (!fence->hasTurn) {
+		fence->hasTurn = true;
+		fence->ranBefore = ran;
+	}
+	fence->ranTooLong = ran > fence->ranBefore
+		&& ran - fence->ranBefore > fence->card->jobLimit;
+	return before && fence->ranTooLong;
+}
+
+
+/*	Whether an older job of the same context still has to end; then this one does
+	not run yet. */
+static bool
+is_behind(const struct r5_core_card* card, struct r5_core_fence* fence)
+{
+	struct i915_gem_context* context = fence->context;
+
+	list_for_each_entry_continue_reverse(fence, &card->jobs, link) {
+		if (fence->context == context && !dma_fence_is_signaled(fence->own.fence))
+			return true;
+	}
+	return false;
+}
+
+
+/*	Once a second while there are jobs. i915 knows how long each context was on an
+	engine, and its jobs run one after the other. A job that lets nobody go first is
+	not for this: i915 finds that by itself. */
+void
+i915_watch_jobs(struct work_struct* work)
+{
+	struct r5_core_card* card = container_of(work, struct r5_core_card,
+		watch.work);
+	struct i915_request* tooLong = NULL;
+	struct r5_core_fence* fence;
+	bool more = false;
+
+	mutex_lock(&card->lock);
+	list_for_each_entry(fence, &card->jobs, link) {
+		struct i915_request* request = to_request(fence->own.fence);
+
+		if (dma_fence_is_signaled(fence->own.fence))
+			continue;
+		more = true;
+		/*	Until a job is done it keeps its context, and no context that was there
+			goes before the unlock. One that has an error was ended already. */
+		rcu_read_lock();
+		if (!i915_request_completed(request) && !is_behind(card, fence)
+				&& runs_too_long(fence, request->context) && tooLong == NULL
+				&& READ_ONCE(request->fence.error) == 0
+				&& kref_get_unless_zero(&request->context->ref))
+			tooLong = i915_request_get(request);
+		rcu_read_unlock();
+	}
+	if (more && !card->resting)
+		schedule_delayed_work(&card->watch, HZ);
+	mutex_unlock(&card->lock);
+
+	if (tooLong != NULL) {
+		struct intel_context* context = tooLong->context;
+
+		if (!i915_request_completed(tooLong))
+			i915_request_cancel(tooLong, -EINTR);
+		i915_request_put(tooLong);
+		intel_context_put(context);
+	}
+}
+
+
 /* #pragma mark - jobs */
 
 
@@ -185,8 +268,8 @@ fill_list(struct r5_core_file* file, const struct r5_core_job* job,
 }
 
 
-int
-i915_submit(struct r5_core_file* file, const struct r5_core_job* job,
+static int
+submit(struct r5_core_file* file, const struct r5_core_job* job,
 	struct r5_core_fence** _fence)
 {
 	struct r5_core_card* card = file->card;
@@ -209,7 +292,7 @@ i915_submit(struct r5_core_file* file, const struct r5_core_job* job,
 	exec.rsvd1 = file->ring[job->ring].number;
 	exec.flags |= card->ring[job->ring].flags;
 	exec.batch_len = job->ibs[0].dwords * 4;
-	if (intel_gt_is_wedged(to_gt(card->i915)))
+	if (card->resting || intel_gt_is_wedged(to_gt(card->i915)))
 		return R5_CORE_LOST;
 
 	fence = kzalloc_obj(*fence);
@@ -234,6 +317,11 @@ i915_submit(struct r5_core_file* file, const struct r5_core_job* job,
 		goto out;
 	fence->own.fence = drm_syncobj_fence_get(context->syncobj);
 	fence->context = i915_gem_context_get(context);
+	fence->card = card;
+	mutex_lock(&card->lock);
+	list_add_tail(&fence->link, &card->jobs);
+	schedule_delayed_work(&card->watch, HZ);
+	mutex_unlock(&card->lock);
 	*_fence = fence;
 	fence = NULL;
 
@@ -246,6 +334,20 @@ out:
 
 
 int
+i915_submit(struct r5_core_file* file, const struct r5_core_job* job,
+	struct r5_core_fence** _fence)
+{
+	int answer;
+
+	/* for r5_i915_rest(): the shell gives one job at a time */
+	mutex_lock(&file->card->submitting);
+	answer = submit(file, job, _fence);
+	mutex_unlock(&file->card->submitting);
+	return answer;
+}
+
+
+int
 i915_fence_state(struct r5_core_fence* fence)
 {
 	int status = dma_fence_get_status(fence->own.fence);
@@ -254,9 +356,8 @@ i915_fence_state(struct r5_core_fence* fence)
 		return R5_CORE_RUNS;
 	if (status > 0)
 		return R5_CORE_DONE;
-	/*	-EINTR: it took longer than a job may, and i915 also counts the time that it
-		waited for the engine. -EIO: it hung, or a job of the same
-		context before it did; or the whole card was given up. */
+	/*	-EINTR: it ran longer than a job may (i915_watch_jobs()). -EIO: it hung, or
+		a job of the same context before it did; or the whole card was given up. */
 	if (status == -EINTR || (status == -EIO
 			&& atomic_read(&fence->context->guilty_count) != 0))
 		return R5_CORE_GUILTY;
@@ -275,6 +376,11 @@ i915_fence_hook(struct r5_core_fence* fence, void (*hook)(void* cookie),
 void
 i915_fence_put(struct r5_core_fence* fence)
 {
+	struct r5_core_card* card = fence->card;
+
+	mutex_lock(&card->lock);
+	list_del(&fence->link);
+	mutex_unlock(&card->lock);
 	r5_drm_fence_put(&fence->own);
 	i915_gem_context_put(fence->context);
 	kfree(fence);
