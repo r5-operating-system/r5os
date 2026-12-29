@@ -4311,7 +4311,7 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 	VkCommandBufferBeginInfo begin = {};
 	begin.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
 	begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-	vk->vkBeginCommandBuffer(vk->commands, &begin);
+	VkResult recorded = vk->vkBeginCommandBuffer(vk->commands, &begin);
 	// Make Skia's colour-attachment/compute/transfer writes and prior compose
 	// writes visible to this frame's compute and transfer reads without a
 	// full ALL_COMMANDS pipeline bubble.
@@ -4989,7 +4989,10 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 			| VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT
 			| VK_PIPELINE_STAGE_TRANSFER_BIT,
 		0, 0, NULL, 0, NULL, 0, NULL);
-	vk->vkEndCommandBuffer(vk->commands);
+	// A driver without memory for the commands says so here. Those commands
+	// have no end, so they do not go to the GPU: the frame failed.
+	if (recorded == VK_SUCCESS)
+		recorded = vk->vkEndCommandBuffer(vk->commands);
 
 	VkSubmitInfo submit = {};
 	submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
@@ -5020,7 +5023,9 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 	submit.waitSemaphoreCount = (uint32)waits.size();
 	submit.pWaitSemaphores = waits.empty() ? NULL : &waits[0];
 	submit.pWaitDstStageMask = waitStages.empty() ? NULL : &waitStages[0];
-	VkResult result = vk->vkQueueSubmit(vk->queue, 1, &submit, vk->fence);
+	VkResult result = recorded;
+	if (result == VK_SUCCESS)
+		result = vk->vkQueueSubmit(vk->queue, 1, &submit, vk->fence);
 	SkiaGpu::UnlockQueue();
 	// 6 Dec 2026 (audit 1.18, A1-6): the GPU runs this frame from here on
 	bool submitted = result == VK_SUCCESS;

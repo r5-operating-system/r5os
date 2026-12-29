@@ -1,0 +1,108 @@
+When the kernel has no memory for a buffer, ANV sets an error on the command
+buffer, but the pointer it gives its own code is NULL, and mi_builder, the
+query copies and many users of a dynamic state write to it without a check.
+app_server stopped in _mi_copy_no_unref() that way (Intel test, 29 Dec 2026).
+The refused calls now give memory that the GPU never reads. The command buffer
+keeps its error, and vkEndCommandBuffer returns it.
+
+ANV also takes only half or three quarters of the memory the kernel reports,
+because Linux reports all of it. R5 reports what one program may hold, so ANV
+now uses that number as it is.
+
+diff --git a/src/intel/vulkan/anv_batch_chain.c b/src/intel/vulkan/anv_batch_chain.c
+--- a/src/intel/vulkan/anv_batch_chain.c
++++ b/src/intel/vulkan/anv_batch_chain.c
+@@ -160,6 +160,20 @@
+  * Functions related to anv_batch
+  *-----------------------------------------------------------------------*/
+ 
++/* Where the CPU writes when the kernel refused memory for a batch or a state.
++ * Many callers write through the pointer without a check (mi_builder, the
++ * query copies). The batch has its error by then, vkEndCommandBuffer returns
++ * it, and the GPU never sees this memory, so it does not matter that threads
++ * share it.
++ */
++static uint64_t anv_refused_memory[64 * 1024 / sizeof(uint64_t)];
++
++void *
++anv_refused_map(size_t size)
++{
++   return size <= sizeof(anv_refused_memory) ? anv_refused_memory : NULL;
++}
++
+ static VkResult
+ anv_extend_batch(struct anv_batch *batch, uint32_t size)
+ {
+@@ -176,7 +190,7 @@
+    uint32_t size = num_dwords * 4;
+    if (batch->next + size > batch->end) {
+       if (anv_extend_batch(batch, size) != VK_SUCCESS)
+-         return NULL;
++         return anv_refused_map(size);
+    }
+ 
+    void *p = batch->next;
+@@ -761,8 +775,10 @@
+       anv_state_stream_alloc(&cmd_buffer->surface_state_stream,
+                              count * isl_dev->ss.size,
+                              isl_dev->ss.align);
+-   if (state.map == NULL)
++   if (state.map == NULL) {
+       anv_batch_set_error(&cmd_buffer->batch, VK_ERROR_OUT_OF_DEVICE_MEMORY);
++      state.map = anv_refused_map(count * isl_dev->ss.size);
++   }
+    return state;
+ }
+ 
+@@ -775,8 +791,10 @@
+    struct anv_state state =
+       anv_state_stream_alloc(&cmd_buffer->dynamic_state_stream,
+                              size, alignment);
+-   if (state.map == NULL)
++   if (state.map == NULL) {
+       anv_batch_set_error(&cmd_buffer->batch, VK_ERROR_OUT_OF_DEVICE_MEMORY);
++      state.map = anv_refused_map(size);
++   }
+    return state;
+ }
+ 
+diff --git a/src/intel/vulkan/anv_physical_device.c b/src/intel/vulkan/anv_physical_device.c
+--- a/src/intel/vulkan/anv_physical_device.c
++++ b/src/intel/vulkan/anv_physical_device.c
+@@ -2522,6 +2522,13 @@
+ anv_restrict_sys_heap_size(struct anv_physical_device *device,
+                            uint64_t kmd_reported_sram)
+ {
++#if defined(__HAIKU__)
++   /* The R5 kernel does not report all memory but what this program may hold,
++    * and it keeps memory for the rest of the system itself.
++    */
++   return kmd_reported_sram;
++#endif
++
+    if (device->info.kmd_type == INTEL_KMD_TYPE_XE) {
+       uint64_t sys_reported_sram;
+       if (!os_get_total_physical_memory(&sys_reported_sram))
+diff --git a/src/intel/vulkan/anv_private.h b/src/intel/vulkan/anv_private.h
+--- a/src/intel/vulkan/anv_private.h
++++ b/src/intel/vulkan/anv_private.h
+@@ -3342,6 +3342,7 @@
+ };
+ 
+ void *anv_batch_emit_dwords(struct anv_batch *batch, int num_dwords);
++void *anv_refused_map(size_t size);
+ VkResult anv_batch_emit_ensure_space(struct anv_batch *batch, uint32_t size);
+ void anv_batch_advance(struct anv_batch *batch, uint32_t size);
+ void anv_batch_emit_batch(struct anv_batch *batch, struct anv_batch *other);
+@@ -5330,8 +5331,10 @@
+    struct anv_state state =
+       anv_state_stream_alloc(&cmd_buffer->dynamic_state_stream,
+                              size, alignment);
+-   if (state.map == NULL)
++   if (state.map == NULL) {
+       anv_batch_set_error(&cmd_buffer->batch, VK_ERROR_OUT_OF_DEVICE_MEMORY);
++      state.map = anv_refused_map(size);
++   }
+    return state;
+ }
+ static inline struct anv_address

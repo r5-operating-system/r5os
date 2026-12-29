@@ -144,6 +144,9 @@ haiku-anv-device-path.patch
 # X1 boot i7: ANV sized an imported buffer with lseek() on the R5 stand-in
 # fd (0), so app_server refused every zero-copy window on Intel.
 haiku-anv-import-size.patch
+# Intel test, 29 Dec 2026: a refused buffer stopped app_server in
+# mi_builder; and ANV halved the memory limit that R5 reports.
+haiku-anv-refused-memory.patch
 # Haiku EGL links Zink. The M9 patch below needs this one first.
 haiku-zink-link.patch
 # M9: a Zink frame is read back into the window's bitmap, and the EGL driver
