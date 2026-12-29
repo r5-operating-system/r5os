@@ -101,23 +101,10 @@ to_status(int answer)
 bool
 caller_is_app_server()
 {
-	static const char* kPaths[] = {
-		"/system/servers/app_server",
-		"/boot/system/servers/app_server"
-	};
-
 	team_info info;
 	if (_get_team_info(B_CURRENT_TEAM, &info, sizeof(info)) != B_OK)
 		return false;
-
-	bool path = false;
-	for (uint32 i = 0; i < B_COUNT_OF(kPaths); i++) {
-		size_t length = strlen(kPaths[i]);
-		if (strncmp(info.args, kPaths[i], length) == 0
-			&& (info.args[length] == '\0' || info.args[length] == ' '))
-			path = true;
-	}
-	return r5_share_compositor_caller((uint32)geteuid(), path) != 0;
+	return r5_share_compositor_caller((uint32)geteuid(), info.args) != 0;
 }
 
 
