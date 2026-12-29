@@ -1,0 +1,62 @@
+<!-- Haiku icon, unchanged: haiku/data/artwork/icons/File_Person, written as SVG for this mockup -->
+<svg width="64" height="64" viewBox="0 0 6528 6528" xmlns="http://www.w3.org/2000/svg">
+<path id="person-shape_0" d="M 2856 6528 C 2856 6528 3366 6528 3876 6528 C 4386 6528 4917.4 6218.01 5380.5 6234.75 C 6438.75 6273 6859.5 5750.25 6209.25 5546.25 C 5818.25 5423.58 5304 5431.5 5010.75 5227.5 C 4636.29 4967 3876 4896 3876 4896 C 3876 4896 3876 5610 3876 5610 C 3876 5610 2856 6528 2856 6528 Z " style="fill:#010101;stroke:none;fill-opacity:0.42;" />
+<path id="person-shape_1" d="M 1224 1836 C 1224 1836 1224 3570 1224 3570 C 1224 3570 1632 3978 1632 3978 C 1632 3978 1632 5712 1632 5712 C 1632 5712 2040.06 5916.03 2040.06 5916.03 C 2040.06 5916.03 2244.05 5916.02 2244.05 5916.02 C 2244.05 5916.02 2346.03 6069.02 2346.03 6069.02 C 2346.03 6069.02 2856 6324 2856 6324 C 2856 6324 3672 5508 3672 5508 C 3672 5508 3672 4386 3672 4386 C 3672 4386 4080 3978 4080 3978 C 4080 3978 4080 2142 4080 2142 C 4080 2142 2142 1224 2142 1224 C 2142 1224 1224 1836 1224 1836 Z " style="stroke-width:408;stroke-linejoin:miter;stroke-linecap:butt;stroke:#000000;fill:none;" />
+<g>
+<defs>
+<linearGradient id="person-id1" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0.334939,0.382961,-0.752724,0.658336,4794.81,976.25)" x1="-6528" x2="6528" y1="-6528" y2="-6528">
+<stop offset="0%" stop-color="#ffdb97" />
+<stop offset="100%" stop-color="#fcaf29" />
+</linearGradient>
+</defs>
+<path id="person-shape_2" d="M 1224 1836 C 1224 1836 1224 3570 1224 3570 C 1224 3570 1632 3978 1632 3978 C 1632 3978 1632 5712 1632 5712 C 1632 5712 2040.06 5916.03 2040.06 5916.03 C 2040.06 5916.03 2244.05 5916.02 2244.05 5916.02 C 2244.05 5916.02 2346.03 6069.02 2346.03 6069.02 C 2346.03 6069.02 2856 6324 2856 6324 C 2856 6324 2856 4590 2856 4590 C 2856 4590 3264 4590 3264 4590 C 3264 4590 3264 2754 3264 2754 C 3264 2754 1224 1836 1224 1836 Z " style="fill:url(#person-id1);stroke:none;" />
+</g>
+<g>
+<defs>
+<linearGradient id="person-id2" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0.149557,-0.140401,0.684438,0.729071,958.51,376.66)" x1="-6528" x2="6528" y1="-6528" y2="-6528">
+<stop offset="0%" stop-color="#fff7ea" />
+<stop offset="99.62%" stop-color="#fdd17b" />
+</linearGradient>
+</defs>
+<path id="person-shape_3" d="M 1224 1836 C 1224 1836 3264 2754 3264 2754 C 3264 2754 4080 2142 4080 2142 C 4080 2142 2652 2040 2652 2040 C 2652 2040 3263.79 1733.9 3263.79 1733.9 C 3263.79 1733.9 2142 1224 2142 1224 C 2142 1224 1224 1836 1224 1836 Z " style="fill:url(#person-id2);stroke:none;" />
+</g>
+<g>
+<defs>
+<linearGradient id="person-id3" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0.1688,0.051861,-0.293686,0.955902,4717.13,1211.81)" x1="-6528" x2="6528" y1="-6528" y2="-6528">
+<stop offset="0%" stop-color="#c85805" />
+<stop offset="100%" stop-color="#f06306" />
+</linearGradient>
+</defs>
+<path id="person-shape_4" d="M 3264 4590 C 3264 4590 2856 4590 2856 4590 C 2856 4590 2856 6324 2856 6324 C 2856 6324 3672 5508 3672 5508 C 3672 5508 3672 4386 3672 4386 C 3672 4386 4080 3978 4080 3978 C 4080 3978 4080 2142 4080 2142 C 4080 2142 3264 2754 3264 2754 C 3264 2754 3264 4590 3264 4590 Z " style="fill:url(#person-id3);stroke:none;" />
+</g>
+<path id="person-shape_5" d="M 2856 4590 C 2856 4590 2856 5202 2856 5202 C 2856 5202 3672 4386 3672 4386 C 3672 4386 3264 4590 3264 4590 C 3264 4590 2856 4590 2856 4590 Z " style="fill:#a32904;stroke:none;" />
+<g>
+<defs>
+<linearGradient id="person-id4" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0.079365,0,0,1,3468,0)" x1="-6528" x2="6528" y1="-6528" y2="-6528">
+<stop offset="0%" stop-color="#c85804" />
+<stop offset="100%" stop-color="#dc952f" />
+</linearGradient>
+</defs>
+<path id="person-shape_6" d="M 2652 2040 C 2652 2040 4080 2142 4080 2142 C 4080 2142 3264 1734 3264 1734 C 3264 1734 2652 2040 2652 2040 Z " style="fill:url(#person-id4);stroke:none;" />
+</g>
+<path id="person-shape_7" d="M 2652 204 C 2244 204 1836 612 1836 1020 C 1836 1428 2244 1836 2652 1836 C 3060 1836 3468 1428 3468 1020 C 3468 612 3060 204 2652 204 Z " style="stroke-width:408;stroke-linejoin:miter;stroke-linecap:butt;stroke:#000000;fill:none;" />
+<g>
+<defs>
+<radialGradient id="person-id5" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0.236111,0,0,0.232143,2307.75,650.25)" cx="0" cy="0" r="6528">
+<stop offset="0%" stop-color="#f2f2f2" />
+<stop offset="100%" stop-color="#bca184" />
+<stop offset="67.42%" stop-color="#7d7a7a" />
+</radialGradient>
+</defs>
+<path id="person-shape_8" d="M 2652 204 C 2244 204 1836 612 1836 1020 C 1836 1428 2244 1836 2652 1836 C 3060 1836 3468 1428 3468 1020 C 3468 612 3060 204 2652 204 Z " style="fill:url(#person-id5);stroke:none;" />
+</g>
+<g>
+<defs>
+<linearGradient id="person-id6" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0.1688,0.051861,-0.293686,0.955902,4717.13,1211.81)" x1="-6528" x2="6528" y1="-6528" y2="-6528">
+<stop offset="0%" stop-color="#c85805" />
+<stop offset="100%" stop-color="#f06306" />
+</linearGradient>
+</defs>
+<path id="person-shape_9" d="M 2040 5916 C 2040 5916 2244 5916 2244 5916 C 2244 5916 2244 4488 2244 4488 C 2244 4488 2040 4386 2040 4386 C 2040 4386 2040 5916 2040 5916 Z " style="fill:url(#person-id6);stroke:none;" />
+</g>
+</svg>
