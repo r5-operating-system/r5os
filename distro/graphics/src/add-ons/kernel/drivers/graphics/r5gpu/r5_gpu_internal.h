@@ -259,6 +259,8 @@ struct gpu_client {
 	r5_share_export	exports[R5_SHARE_EXPORTS_PER_FILE];
 	/* "buffer limit <n> reached" was logged for this file. */
 	bool			limitLogged;
+	/* The "buffers: a file ... holds" lines so far (gpu_slot_take()). */
+	uint32			countSteps;
 	gpu_ib_cpu		ibCpu[kMaxIbCache];
 	uint32			ibCpuNext;
 	/* R5_GPU_FENCE_PAGE: this file's block in its team's fence area,

@@ -50,6 +50,7 @@
 // The render node rule for every vendor, installed by the R5 DRM library
 // (MIT; docs/GPU-ARCHITECTURE.md, "Finding the render node").
 #include <r5/r5_gpu_node.h>
+#include "r5_late_picture.h"
 
 #include <driver_settings.h>
 
@@ -97,6 +98,8 @@ struct r5_surface {
 	VkIcdSurfaceViewRFIVE icd;
 	BMessenger window;
 	BView *view;
+	/* Knows whether the view still exists, without touching it. */
+	BMessenger view_target;
 	uint32_t width;
 	uint32_t height;
 	/* The size the program sees; width and height are pixels. */
@@ -118,6 +121,7 @@ struct r5_surface {
 	r5_surface()
 		: window(),
 		  view(NULL),
+		  view_target(),
 		  width(1),
 		  height(1),
 		  view_width(1),
@@ -254,6 +258,8 @@ struct r5_swapchain {
 	/* Acquires that wait outside chain->mu; destroy waits for them to
 	 * leave before it frees the chain (review, M11 step 3b). */
 	int32_t waiters;
+	/* #6316, the copy path: the picture that waits for a busy window. */
+	struct r5_late_picture late;
 };
 
 static void r5_share_off_once(struct r5_surface *surface, const char *reason);
@@ -281,23 +287,32 @@ r5_refresh_period(BWindow *window)
 	return (bigtime_t)(1000000.0 / hz);
 }
 
-static bool
-r5_lock_window(struct r5_surface *surface, bigtime_t timeout, BWindow **window_out)
+/* B_TIMED_OUT: the window is busy. Another error: it is gone, or the view is
+ * not in it any more. */
+static status_t
+r5_try_window(struct r5_surface *surface, bigtime_t timeout, BWindow **window_out)
 {
 	status_t status = surface->window.LockTargetWithTimeout(timeout);
 	if (status != B_OK)
-		return false;
+		return status;
 	BLooper *looper = NULL;
 	surface->window.Target(&looper);
 	BWindow *window = static_cast<BWindow *>(looper);
 	if (window == NULL || surface->view == NULL
+		|| surface->view_target.Target(NULL) != surface->view
 		|| surface->view->Window() != window) {
 		if (window != NULL)
 			window->Unlock();
-		return false;
+		return B_BAD_VALUE;
 	}
 	*window_out = window;
-	return true;
+	return B_OK;
+}
+
+static bool
+r5_lock_window(struct r5_surface *surface, bigtime_t timeout, BWindow **window_out)
+{
+	return r5_try_window(surface, timeout, window_out) == B_OK;
 }
 
 /* Display scaling (docs/design/SCALING.md): a view's size in the pixels of
@@ -942,6 +957,15 @@ r5_acquire_next_image(struct wsi_swapchain *wsi_chain,
 			pthread_mutex_unlock(&chain->mu);
 			return VK_SUCCESS;
 		}
+		/* A picture that waits for the window has to make place: the
+		 * program draws a newer one. The window's thread can be waiting
+		 * for this one, so this does not wait for the window. */
+		int32_t late = r5_late_take(&chain->late);
+		if (late >= 0) {
+			*image_index = (uint32_t)late;
+			pthread_mutex_unlock(&chain->mu);
+			return VK_SUCCESS;
+		}
 		if (info->timeout == 0) {
 			pthread_mutex_unlock(&chain->mu);
 			return VK_TIMEOUT;
@@ -1102,7 +1126,19 @@ r5_present_shared(struct r5_swapchain *chain, uint32_t image_index)
 			mismatch = true;
 		}
 	} else {
-		if (!r5_lock_window(surface, chain->refresh, &window)) {
+		status_t locked = r5_try_window(surface, chain->refresh, &window);
+		if (locked == B_OK) {
+			mismatch = r5_size_changed(chain);
+			/* WaitForRetrace can need the window thread. Do not hold its
+			 * lock. */
+			window->Unlock();
+		} else if (locked == B_TIMED_OUT) {
+			/* A busy window. app_server shows the image without it, so
+			 * this one goes without the wait for the retrace, and the
+			 * next present looks at the size (#6316). */
+			mismatch = chain->size_differs;
+			fifo = false;
+		} else {
 			if (!surface->window.IsValid()) {
 				pthread_mutex_lock(&chain->mu);
 				chain->lost = true;
@@ -1113,10 +1149,6 @@ r5_present_shared(struct r5_swapchain *chain, uint32_t image_index)
 			r5_release_image(chain, image_index);
 			return VK_SUCCESS;
 		}
-		mismatch = r5_size_changed(chain);
-		/* WaitForRetrace can need the window thread. Do not hold its
-		 * lock. */
-		window->Unlock();
 	}
 	if (fifo)
 		r5_fifo_wait(chain, window);
@@ -1167,6 +1199,69 @@ r5_present_shared(struct r5_swapchain *chain, uint32_t image_index)
 	pthread_mutex_unlock(&chain->mu);
 	return mismatch ? VK_SUBOPTIMAL_KHR : VK_SUCCESS;
 }
+
+/* Copy path: the image's bitmap is on the view from now. The caller has the
+ * window locked. */
+static void
+r5_show_image(struct r5_swapchain *chain, uint32_t image_index, BWindow *window)
+{
+	struct r5_surface *surface = chain->surface;
+	BBitmap *bitmap = chain->images[image_index].bitmap;
+	/* #5613: a premultiplied chain's pixels, now straight, lie over the
+	 * view's colour (its glass on a glass view) */
+	surface->view->SetViewBitmap(bitmap, bitmap->Bounds(),
+		surface->view->Bounds(), B_FOLLOW_ALL,
+		chain->premultiplied ? (uint32)R5_VIEW_BITMAP_STRAIGHT_ALPHA : 0);
+	surface->view->Invalidate();
+	r5_set_view_bitmap(surface, bitmap);
+	pthread_mutex_lock(&chain->mu);
+	chain->next_image = (image_index + 1) % chain->base.image_count;
+	pthread_mutex_unlock(&chain->mu);
+	/* Flush asynchronously instead of Sync() so the render thread does not
+	 * block on a round-trip IPC to app_server; r5_acquire_next_image keeps
+	 * the currently shown bitmap untouched until replaced. */
+	window->Flush();
+}
+
+static enum r5_late_window
+r5_late_lock(void *cookie)
+{
+	struct r5_swapchain *chain = (struct r5_swapchain *)cookie;
+	BWindow *window;
+	status_t status = r5_try_window(chain->surface, chain->refresh, &window);
+	if (status == B_OK)
+		return R5_LATE_LOCKED;
+	return status == B_TIMED_OUT ? R5_LATE_BUSY : R5_LATE_GONE;
+}
+
+static void
+r5_late_unlock(void *cookie)
+{
+	struct r5_swapchain *chain = (struct r5_swapchain *)cookie;
+	chain->surface->view->Window()->Unlock();
+}
+
+static void
+r5_late_show(void *cookie, uint32_t image_index)
+{
+	struct r5_swapchain *chain = (struct r5_swapchain *)cookie;
+	r5_show_image(chain, image_index, chain->surface->view->Window());
+}
+
+static void
+r5_late_release(void *cookie, uint32_t image_index)
+{
+	struct r5_swapchain *chain = (struct r5_swapchain *)cookie;
+	chain->images[image_index].held = false;
+	pthread_cond_broadcast(&chain->cv);
+}
+
+static const struct r5_late_ops r5_late_calls = {
+	r5_late_lock,
+	r5_late_unlock,
+	r5_late_show,
+	r5_late_release
+};
 
 static VkResult
 r5_queue_present(struct wsi_swapchain *wsi_chain, uint32_t image_index,
@@ -1280,13 +1375,23 @@ r5_queue_present(struct wsi_swapchain *wsi_chain, uint32_t image_index,
 			pthread_mutex_unlock(&chain->present_mu);
 			return VK_ERROR_SURFACE_LOST_KHR;
 		}
-		/* The window was busy for a whole frame. Do not draw. */
-		r5_release_image(chain, image_index);
+		/* The window was busy for a whole frame. The picture is shown as
+		 * soon as it is free (#6316). An acquire that waits can take it
+		 * back, so it has to look again. */
+		int error = r5_late_keep(&chain->late, image_index);
+		if (error != 0)
+			r5_release_image(chain, image_index);
+		else {
+			pthread_mutex_lock(&chain->mu);
+			pthread_cond_broadcast(&chain->cv);
+			pthread_mutex_unlock(&chain->mu);
+		}
 		pthread_mutex_unlock(&chain->present_mu);
-		return VK_SUCCESS;
+		if (error == ECANCELED)
+			return VK_ERROR_OUT_OF_DATE_KHR;
+		return error == 0 ? VK_SUCCESS : VK_ERROR_OUT_OF_HOST_MEMORY;
 	}
 
-	BRect bounds = surface->view->Bounds();
 	bool mismatch = r5_size_changed(chain);
 	pthread_mutex_lock(&chain->mu);
 	bool already = chain->out_of_date;
@@ -1298,19 +1403,13 @@ r5_queue_present(struct wsi_swapchain *wsi_chain, uint32_t image_index,
 		return VK_ERROR_OUT_OF_DATE_KHR;
 	}
 
-	BRect src = image->bitmap->Bounds();
-	BRect dst = bounds;
-	/* #5613: a premultiplied chain's pixels, now straight, lie over the
-	 * view's colour (its glass on a glass view) */
-	surface->view->SetViewBitmap(image->bitmap, src, dst, B_FOLLOW_ALL,
-		chain->premultiplied ? (uint32)R5_VIEW_BITMAP_STRAIGHT_ALPHA : 0);
-	surface->view->Invalidate();
-	r5_set_view_bitmap(surface, image->bitmap);
-	chain->next_image = (image_index + 1) % chain->base.image_count;
-	/* Flush asynchronously instead of Sync() so the render thread does not
-	 * block on a round-trip IPC to app_server; r5_acquire_next_image keeps
-	 * the currently shown bitmap untouched until replaced. */
-	window->Flush();
+	r5_show_image(chain, image_index, window);
+	/* An older picture that still waited must not come after this one. */
+	pthread_mutex_lock(&chain->mu);
+	int32_t older = r5_late_take(&chain->late);
+	if (older >= 0)
+		r5_late_release(chain, (uint32_t)older);
+	pthread_mutex_unlock(&chain->mu);
 	window->Unlock();
 
 	r5_release_image(chain, image_index);
@@ -1331,6 +1430,9 @@ r5_swapchain_destroy(struct wsi_swapchain *wsi_chain,
 {
 	struct r5_swapchain *chain = (struct r5_swapchain *)wsi_chain;
 	struct r5_surface *surface = chain->surface;
+
+	/* The view's bitmap does not change any more after this. */
+	r5_late_finish(&chain->late);
 
 	if (chain->shared) {
 		/* An acquire still waiting on one of the semaphores wakes when
@@ -1501,6 +1603,7 @@ r5_create_shared(struct r5_surface *surface, VkDevice device,
 	pthread_mutex_init(&chain->mu, NULL);
 	pthread_cond_init(&chain->cv, NULL);
 	pthread_mutex_init(&chain->present_mu, NULL);
+	r5_late_init(&chain->late, &r5_late_calls, chain, &chain->mu);
 	chain->base.destroy = r5_swapchain_destroy;
 	chain->base.get_wsi_image = r5_get_wsi_image;
 	chain->base.acquire_next_image = r5_acquire_next_image;
@@ -1668,6 +1771,12 @@ r5_create_swapchain(VkIcdSurfaceBase *icd, VkDevice device,
 	if (!format_ok)
 		return VK_ERROR_INITIALIZATION_FAILED;
 
+	/* A picture of the old swapchain that still waits for the window must
+	 * not come after one of the new swapchain. */
+	VK_FROM_HANDLE(wsi_swapchain, old, info->oldSwapchain);
+	if (old != NULL)
+		r5_late_stop(&((struct r5_swapchain *)old)->late);
+
 	/* Made with the size this surface gave last? Then ask what it is now.
 	 * When that is another one, the first present answers
 	 * VK_SUBOPTIMAL_KHR and the program finds the new size, so it makes one
@@ -1749,6 +1858,7 @@ r5_create_swapchain(VkIcdSurfaceBase *icd, VkDevice device,
 	pthread_mutex_init(&chain->mu, NULL);
 	pthread_cond_init(&chain->cv, NULL);
 	pthread_mutex_init(&chain->present_mu, NULL);
+	r5_late_init(&chain->late, &r5_late_calls, chain, &chain->mu);
 	chain->base.destroy = r5_swapchain_destroy;
 	chain->base.get_wsi_image = r5_get_wsi_image;
 	chain->base.acquire_next_image = r5_acquire_next_image;
@@ -1902,6 +2012,7 @@ wsi_CreateViewSurfaceRFIVE(VkInstance _instance,
 	surface->view = info->view;
 	surface->icd.view = info->view;
 	surface->window = BMessenger(window);
+	surface->view_target = BMessenger(info->view);
 	r5_read_size(surface);
 	surface->refresh = r5_refresh_period(window);
 	window->Unlock();
