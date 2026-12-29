@@ -135,7 +135,6 @@ static inline ktime_t ktime_get(void) { return lx_system_time_ns(); }
 #define ktime_get_real_ns()		((u64)lx_real_time_ns())
 #define ktime_get_real_seconds()	((time64_t)(lx_real_time_ns() / NSEC_PER_SEC))
 #define ktime_get_seconds()		((time64_t)(ktime_get() / NSEC_PER_SEC))
-#define ktime_get_with_offset(o)	ktime_get()
 #define ktime_mono_to_real(kt)	((kt) + (lx_real_time_ns() - lx_system_time_ns()))
 static inline void ktime_get_ts64(struct timespec64 *ts)
 {
@@ -172,10 +171,14 @@ void lx_sleep_us(u64 us);
 #define msleep(ms)		lx_sleep_us((u64)(ms) * 1000)
 #define ssleep(s)		lx_sleep_us((u64)(s) * 1000000)
 #define usleep_range(min, max)	lx_sleep_us(min)
-#define usleep_range_state(min, max, state)	lx_sleep_us(min)
 #define usleep_idle_range(min, max)	lx_sleep_us(min)
 #define fsleep(us)		lx_sleep_us(us)
-#define msleep_interruptible(ms)	({ lx_sleep_us((u64)(ms) * 1000); 0UL; })
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+/* what was left of the time in ms when a signal ended it */
+unsigned long msleep_interruptible(unsigned int ms);
+/* SPDX-SnippetEnd */
 
 /* #pragma mark - timer_list */
 
@@ -275,7 +278,6 @@ struct hrtimer_sleeper {
 void hrtimer_setup(struct hrtimer *timer,
 	enum hrtimer_restart (*function)(struct hrtimer *), int clock_id,
 	enum hrtimer_mode mode);
-#define hrtimer_init(timer, clock, mode)	hrtimer_setup(timer, NULL, clock, mode)
 void hrtimer_start_range_ns(struct hrtimer *timer, ktime_t tim, u64 range_ns,
 	const enum hrtimer_mode mode);
 #define hrtimer_start(timer, tim, mode) hrtimer_start_range_ns(timer, tim, 0, mode)

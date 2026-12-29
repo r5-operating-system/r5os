@@ -215,6 +215,16 @@ lx_haiku_pci_read(int bus, int device, int function, int offset, int size)
 }
 
 
+static bool sNoRom;
+
+
+void
+host_card_rom(bool there)
+{
+	sNoRom = !there;
+}
+
+
 void
 lx_haiku_pci_write(int bus, int device, int function, int offset, int size,
 	unsigned int value)
@@ -234,6 +244,8 @@ lx_haiku_pci_write(int bus, int device, int function, int offset, int size,
 	}
 	if (offset == 0x30 && size == 4)
 		value &= ~(unsigned int)(ROM_SIZE - 1) | 1;
+	if (offset == 0x30 && sNoRom && value == ~(unsigned int)(ROM_SIZE - 1))
+		value = 0;
 	if (size > 0)
 		set(which, offset, size, value);
 	if (which == CARD && offset == 0x04 && (value & 0x2) != 0
@@ -326,6 +338,7 @@ host_card_interrupt(void)
 /* #pragma mark - registers */
 
 
+/* the address is that of the first page */
 static struct { char* address; unsigned long size; int type; } sMaps[16];
 
 
@@ -344,10 +357,8 @@ lx_haiku_map_physical(unsigned long long physical, unsigned long size, int type)
 		offset = physical - ROM + REGISTERS_SIZE + WINDOW_SIZE;
 	else
 		return NULL;
-	if (physical % PAGE != 0 || size % PAGE != 0) {
-		host_fail("mapped a part of a page");
-		return NULL;
-	}
+	size = (offset % PAGE + size + PAGE - 1) / PAGE * PAGE;
+	offset = offset / PAGE * PAGE;
 	address = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, sCardMemory,
 		offset);
 	for (i = 0; sMaps[i].address != NULL; i++)
@@ -355,18 +366,19 @@ lx_haiku_map_physical(unsigned long long physical, unsigned long size, int type)
 	sMaps[i].address = address;
 	sMaps[i].size = size;
 	sMaps[i].type = type;
-	return address;
+	return (char*)address + physical % PAGE;
 }
 
 
 void
 lx_haiku_unmap_physical(void* address)
 {
+	char* first = (char*)((unsigned long)address / PAGE * PAGE);
 	int i;
 
 	for (i = 0; i < 16; i++) {
-		if (sMaps[i].address == address && address != NULL) {
-			munmap(address, sMaps[i].size);
+		if (sMaps[i].address == first && address != NULL) {
+			munmap(first, sMaps[i].size);
 			sMaps[i].address = NULL;
 			return;
 		}

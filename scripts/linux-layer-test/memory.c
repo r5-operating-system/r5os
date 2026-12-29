@@ -90,6 +90,10 @@ test_small(void)
 	memset(cached->rest, 1, sizeof(cached->rest));
 	rcu_read_lock();
 	kmem_cache_free(cache, cached);
+	/* i915 gives an object of a cache back this way */
+	cached = kmem_cache_zalloc(cache, GFP_KERNEL);
+	CHECK(ksize(cached) >= sizeof(struct cached));
+	kfree(cached);
 	/* freed, but still there while somebody reads */
 	msleep(20);
 	CHECK(READ_ONCE(cached->value) == 42);
@@ -334,12 +338,133 @@ test_shrinking(void)
 }
 
 
+/* a driver that needs its table to give memory back */
+static DEFINE_XARRAY_ALLOC(sTable);
+static int sAsked;
+static unsigned long sFill;
+
+
+static unsigned long
+count_table(struct shrinker* shrinker, struct shrink_control* control)
+{
+	return 1;
+}
+
+
+static unsigned long
+scan_table(struct shrinker* shrinker, struct shrink_control* control)
+{
+	sAsked++;
+	if (HOLDS(spin_trylock(&sTable.xa_lock)))
+		spin_unlock(&sTable.xa_lock);
+	/* another thread makes the same levels meanwhile */
+	if (sFill != 0) {
+		host_refuse_memory(0);
+		CHECK(xa_store(&sTable, sFill, &sAsked, GFP_NOWAIT) == NULL);
+		sFill = 0;
+	}
+	return SHRINK_STOP;
+}
+
+
+/*	Without memory a table asks the drivers for some, and not with its lock. Who
+	cannot wait hears it, and the table is as it was. */
+static void
+test_table_without_memory(void)
+{
+	struct shrinker* shrinker = shrinker_alloc(0, "table");
+	const unsigned long kFar = 1ul << 40;
+	struct ida ida = IDA_INIT(ida);
+	u32 next = 1u << 20;
+	u32 id;
+
+	shrinker->count_objects = count_table;
+	shrinker->scan_objects = scan_table;
+	shrinker_register(shrinker);
+	host_refuse_memory(1000000);
+	CHECK(xa_err(xa_store(&sTable, kFar, &ida, GFP_NOWAIT)) == -ENOMEM);
+	CHECK(xa_empty(&sTable) && sAsked == 0);
+
+	CHECK(xa_store(&sTable, 5, &ida, GFP_KERNEL) == NULL && sAsked == 1);
+	CHECK(xa_insert(&sTable, kFar, &ida, GFP_NOWAIT) == -ENOMEM);
+	CHECK(xa_load(&sTable, kFar) == NULL && xa_load(&sTable, 5) == &ida);
+	/* six levels above the first, and six below the highest */
+	CHECK(xa_insert(&sTable, kFar, &ida, GFP_KERNEL) == 0 && sAsked >= 13);
+	CHECK(xa_load(&sTable, kFar) == &ida && xa_load(&sTable, 5) == &ida);
+	sAsked = 0;
+	CHECK(xa_cmpxchg(&sTable, kFar + 64, NULL, &ida, GFP_KERNEL) == NULL);
+	CHECK(sAsked == 1 && xa_load(&sTable, kFar + 64) == &ida);
+	/* there is room, so this asks for nothing */
+	CHECK(xa_alloc(&sTable, &id, &ida, xa_limit_32b, GFP_NOWAIT) == 0);
+	CHECK(id == 0 && sAsked == 1);
+	CHECK(xa_alloc(&sTable, &id, &ida, XA_LIMIT(4096, 5000), GFP_KERNEL) == 0);
+	CHECK(id == 4096 && sAsked > 1);
+	sAsked = 0;
+	CHECK(xa_alloc_cyclic(&sTable, &id, &ida, xa_limit_32b, &next, GFP_KERNEL)
+		== 0);
+	CHECK(id == 1u << 20 && next == id + 1 && sAsked > 0);
+	/* this one gives the lock back meanwhile, as Linux says */
+	xa_lock(&sTable);
+	CHECK(__xa_insert(&sTable, 2ul << 40, &ida, GFP_KERNEL) == 0);
+	xa_unlock(&sTable);
+	CHECK(ida_alloc(&ida, GFP_KERNEL) == 0);
+	ida_destroy(&ida);
+	/* what it asked for and does not need any more goes back */
+	sFill = (3ul << 40) + 1;
+	CHECK(xa_store(&sTable, 3ul << 40, &ida, GFP_KERNEL) == NULL && sFill == 0);
+	CHECK(xa_load(&sTable, 3ul << 40) == &ida
+		&& xa_load(&sTable, (3ul << 40) + 1) == &sAsked);
+	host_refuse_memory(0);
+	xa_destroy(&sTable);
+	shrinker_free(shrinker);
+	sAsked = 0;
+}
+
+
+#ifndef TEST_IN_KERNEL
+/*	The table of pages needs memory for its own part about a page. */
+static void
+test_page_table_without_memory(void)
+{
+	static bool sDone;
+	struct page* runs[4];
+	int count = 0;
+
+	/* each part gets its memory once */
+	if (sDone)
+		return;
+	sDone = true;
+	host_refuse_backing(1000000);
+	while (count < 4) {
+		runs[count] = alloc_pages(GFP_NOWAIT, MAX_PAGE_ORDER);
+		if (runs[count] == NULL)
+			break;
+		count++;
+	}
+	if (HOLDS(count < 4)) {
+		CHECK(host_frames_used() == (unsigned long)count << MAX_PAGE_ORDER);
+		host_refuse_backing(2);
+		runs[count] = alloc_pages(GFP_KERNEL, MAX_PAGE_ORDER);
+		CHECK(runs[count] != NULL && host_refuse_backing(0) == 0);
+		__free_pages(runs[count], MAX_PAGE_ORDER);
+	}
+	host_refuse_backing(0);
+	while (count > 0)
+		__free_pages(runs[--count], MAX_PAGE_ORDER);
+}
+#endif
+
+
 void
 test_memory(void)
 {
 	test_small();
 	test_pages();
 	test_shrinking();
+	test_table_without_memory();
+#ifndef TEST_IN_KERNEL
+	test_page_table_without_memory();
+#endif
 	CHECK(host_frames_used() == 0);
 }
 
@@ -397,6 +522,12 @@ test_scatterlist(void)
 			CHECK(sg_page_iter_dma_address(&dma_at) == 0x10200000ull);
 		}
 	}
+	CHECK(count == 4);
+	/* an IOMMU made two entries of the four */
+	table.nents = 2;
+	count = 0;
+	for_each_sgtable_dma_page(&table, &dma_at, 0)
+		count++;
 	CHECK(count == 4);
 	sg_free_table(&table);
 

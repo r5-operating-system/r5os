@@ -111,7 +111,8 @@ unsigned long long lx_haiku_ram_frames(void);	/* frame numbers below end of RAM 
    after that none runs */
 int lx_haiku_low_memory_hook(void (*hook)(int level));
 
-/* physical memory in the kernel address space */
+/* physical memory in the kernel address space; it need not start at a page, and
+   the address that the first call gives goes to the second */
 #define LX_HAIKU_MAP_UC	0
 #define LX_HAIKU_MAP_WC	1
 #define LX_HAIKU_MAP_WB	2

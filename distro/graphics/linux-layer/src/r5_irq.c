@@ -32,6 +32,52 @@ static LIST_HEAD(sInterrupts);
 static DEFINE_MUTEX(sInterruptsLock);
 
 
+/* The caller is the handler of an interrupt from here to lx_interrupt_end(). */
+void
+lx_interrupt_begin(struct lx_after_interrupt* after)
+{
+	WARN_ON(current->lx_after != NULL);
+	after->count = 0;
+	current->lx_after = after;
+	rcu_read_lock();	/* as on Linux */
+}
+
+
+void
+lx_interrupt_end(void)
+{
+	struct lx_after_interrupt* after = current->lx_after;
+	int i;
+
+	rcu_read_unlock();
+	current->lx_after = NULL;
+	for (i = 0; i < after->count; i++)
+		after->items[i].run(after->items[i].what);
+}
+
+
+/* true: the caller is such a handler, and run() is called when that is done */
+bool
+lx_after_interrupt(void (*run)(void* what), void* what)
+{
+	struct lx_after_interrupt* after = current->lx_after;
+	int i;
+
+	if (after == NULL)
+		return false;
+	for (i = 0; i < after->count; i++) {
+		if (after->items[i].what == what)
+			return true;
+	}
+	if (WARN_ON_ONCE(after->count == ARRAY_SIZE(after->items)))
+		return false;
+	after->items[after->count].run = run;
+	after->items[after->count].what = what;
+	after->count++;
+	return true;
+}
+
+
 /* in the interrupt: no lock and no code of Linux */
 static void
 interrupt_arrived(void* data)
@@ -54,6 +100,7 @@ static int
 interrupt_thread(void* data)
 {
 	struct interrupt* interrupt = data;
+	struct lx_after_interrupt after;
 
 	for (;;) {
 		lx_haiku_event_wait(interrupt->event, -1);
@@ -67,9 +114,11 @@ interrupt_thread(void* data)
 			irqreturn_t result = IRQ_NONE;
 
 			if (now != interrupt->seen) {
+				lx_interrupt_begin(&after);
 				result = interrupt->handler != NULL
 					? interrupt->handler(interrupt->irq, interrupt->data)
 					: IRQ_WAKE_THREAD;
+				lx_interrupt_end();
 			}
 			if (result == IRQ_WAKE_THREAD && interrupt->slow != NULL)
 				interrupt->slow(interrupt->irq, interrupt->data);
@@ -84,7 +133,10 @@ interrupt_thread(void* data)
 static void
 free_interrupt(struct kref* users)
 {
-	kfree(container_of(users, struct interrupt, users));
+	struct interrupt* interrupt = container_of(users, struct interrupt, users);
+
+	lx_haiku_event_delete(interrupt->event);
+	kfree(interrupt);
 }
 
 
@@ -119,8 +171,8 @@ stop_interrupt(struct interrupt* interrupt)
 	WRITE_ONCE(interrupt->stop, true);
 	lx_haiku_event_signal(interrupt->event);
 	kthread_stop(interrupt->thread);
-	lx_haiku_event_delete(interrupt->event);
 	wake_up_all(&interrupt->changed);
+	/* enable_irq() on another thread may still signal the event */
 	kref_put(&interrupt->users, free_interrupt);
 }
 

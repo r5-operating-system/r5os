@@ -29,6 +29,8 @@ void host_refuse_memory(int count);
 void host_refuse_me(int count);
 /* the caller is an ordinary program */
 void host_not_root(int notRoot);
+/* each time this thread wakes another one it first takes so long */
+void host_slow_signals(int ms);
 /* on how many processors a call for all of them runs */
 int host_cpus(void);
 int host_regions(void);
@@ -85,10 +87,25 @@ _Bool host_frame_has_type(unsigned long frame);
 /* so many times there is no memory to give frames a type; the answer is how many
    were left of the last time */
 int host_refuse_types(int count);
+#ifndef TEST_IN_KERNEL
+/* the same for the memory of the table of pages */
+int host_refuse_backing(int count);
+#endif
 /* touches the page once, as the program would: 0 when it may go on */
 int host_fault(void* address);
 /* the kernel reads a word of the program there: 0 when it could */
 int host_copy(void* address);
+/* where the program sees an area of lx_haiku_mmap(); it reads or writes a word
+   there, false when it would get a signal; it deletes the area */
+void* host_area_address(int area);
+_Bool host_word(void* address, unsigned int* value, _Bool write);
+/* the same while the card works with that word */
+_Bool host_word_meanwhile(void* address, unsigned int* value, _Bool write);
+void host_area_gone(void* address);
+/* LOOK is in the environment: who tests wants to see what happens */
+int host_looks(void);
+/* this thread is of that program from now on */
+void host_be_team(int team);
 /* the largest that a mapping asked for its books since the last call */
 unsigned long host_largest_books(void);
 
@@ -96,6 +113,8 @@ unsigned long host_largest_books(void);
 void host_card_plug(void);
 void host_card_reset(void);
 void host_card_busy(_Bool busy);
+/* no: its ROM says no size */
+void host_card_rom(_Bool there);
 _Bool host_card_interrupt(void);
 int host_map_type(const void* address);
 int host_maps(void);

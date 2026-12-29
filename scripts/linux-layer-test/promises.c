@@ -197,6 +197,268 @@ test_work_once_at_a_time(void)
 }
 
 
+/* an item behind another one that takes long, and those who wait for it */
+static struct {
+	struct workqueue_struct* queue;
+	struct work_struct first;
+	struct delayed_work item;
+	struct completion gate;
+	struct completion inside;
+	struct completion waited;
+	struct completion drained;
+	struct completion flushed;
+	int runs;
+	int seen;
+} sRow;
+
+
+static void
+run_first(struct work_struct* work)
+{
+	complete(&sRow.inside);
+	wait_for_completion(&sRow.gate);
+}
+
+
+static void
+run_item(struct work_struct* work)
+{
+	WRITE_ONCE(sRow.runs, sRow.runs + 1);
+}
+
+
+static int
+wait_for_item(void* data)
+{
+	flush_work(&sRow.item.work);
+	sRow.seen = READ_ONCE(sRow.runs);
+	complete(&sRow.waited);
+	return 0;
+}
+
+
+static int
+drain_row(void* data)
+{
+	drain_workqueue(sRow.queue);
+	complete(&sRow.drained);
+	return 0;
+}
+
+
+static int
+flush_item(void* data)
+{
+	flush_delayed_work(&sRow.item);
+	complete(&sRow.flushed);
+	return 0;
+}
+
+
+/*	What is in its queue stays there when somebody wants it sooner: who waits for
+	it gets it, and a queue that is being emptied does not lose it. */
+static struct wait_queue_head sGuarded;
+static int sGuardedValue;
+static int sGuardedLooks;
+
+
+/*	Only with the lock of the queue may this be read. */
+static bool
+guarded_is(int value)
+{
+	if (spin_trylock(&sGuarded.lock)) {
+		spin_unlock(&sGuarded.lock);
+		CHECK(!"the queue is locked");
+	}
+	sGuardedLooks++;
+	return sGuardedValue >= value;
+}
+
+
+/* wakes the waiter, and not through the queue: it is still in there then */
+static int
+wake_guarded(void* waiter)
+{
+	msleep(20);
+	spin_lock(&sGuarded.lock);
+	sGuardedValue = 30;
+	spin_unlock(&sGuarded.lock);
+	wake_up_process(waiter);
+	return 0;
+}
+
+
+static int
+wait_guarded(void* data)
+{
+	int result;
+
+	spin_lock(&sGuarded.lock);
+	result = wait_event_interruptible_locked(sGuarded, guarded_is(2));
+	/* the lock is still this thread's */
+	sGuardedValue += result == 0 ? 10 : 100;
+	spin_unlock(&sGuarded.lock);
+	return result;
+}
+
+
+/*	Somebody who wants the lock while the waiter goes to sleep wakes it only once,
+	so the waiter has to be in the queue before it gives the lock away. */
+enum { WAKES = 3000 };
+static atomic_t sGuardedRound;
+
+
+static int
+wait_many_times(void* done)
+{
+	int round;
+
+	spin_lock(&sGuarded.lock);
+	for (round = 1; round <= WAKES; round++) {
+		CHECK(wait_event_interruptible_locked(sGuarded, guarded_is(round)) == 0);
+		atomic_set(&sGuardedRound, round);
+	}
+	spin_unlock(&sGuarded.lock);
+	complete(done);
+	return 0;
+}
+
+
+static int
+wake_many_times(void* unused)
+{
+	int round;
+
+	for (round = 1; round <= WAKES && !kthread_should_stop(); round++) {
+		spin_lock(&sGuarded.lock);
+		sGuardedValue = round;
+		wake_up_locked(&sGuarded);
+		spin_unlock(&sGuarded.lock);
+		/* it still has the lock then, until it sleeps for the next round */
+		while (atomic_read(&sGuardedRound) != round && !kthread_should_stop())
+			cond_resched();
+	}
+	return 0;
+}
+
+
+/*	The queue's own lock guards what is waited for. */
+static void
+test_guarded_queue(void)
+{
+	struct completion done;
+	struct task_struct* task;
+	int looks;
+
+	init_waitqueue_head(&sGuarded);
+	sGuardedValue = 0;
+	sGuardedLooks = 0;
+	task = kthread_run(wait_guarded, NULL, "guarded");
+	for (looks = 1; looks <= 3; looks++) {
+		int tries = 5000;
+		bool waits = false;
+
+		/* in vain, twice */
+		while (!waits && tries-- > 0) {
+			msleep(1);
+			spin_lock(&sGuarded.lock);
+			waits = sGuardedLooks == looks && !list_empty(&sGuarded.head);
+			if (waits) {
+				sGuardedValue = looks == 3 ? 2 : 1;
+				wake_up_locked(&sGuarded);
+			}
+			spin_unlock(&sGuarded.lock);
+		}
+		CHECK(waits);
+	}
+	CHECK(kthread_stop(task) == 0 && sGuardedValue == 12);
+	CHECK(list_empty(&sGuarded.head) && sGuardedLooks == 4);
+	task = kthread_run(wake_guarded, current, "wakes");
+	spin_lock(&sGuarded.lock);
+	CHECK(wait_event_interruptible_locked(sGuarded, guarded_is(30)) == 0);
+	CHECK(list_empty(&sGuarded.head));
+	spin_unlock(&sGuarded.lock);
+	kthread_stop(task);
+#ifndef TEST_IN_KERNEL
+	host_kill(true);
+	spin_lock(&sGuarded.lock);
+	CHECK(wait_event_interruptible_locked(sGuarded, guarded_is(40))
+		== -ERESTARTSYS);
+	CHECK(wait_event_interruptible_locked(sGuarded, guarded_is(2)) == 0);
+	spin_unlock(&sGuarded.lock);
+	host_kill(false);
+	CHECK(list_empty(&sGuarded.head));
+#endif
+	sGuardedValue = 0;
+	atomic_set(&sGuardedRound, 0);
+	init_completion(&done);
+	task = kthread_run(wake_many_times, NULL, "wakes");
+	must_end("a wait with the lock", wait_many_times, &done);
+	kthread_stop(task);
+}
+
+
+static void
+test_work_wanted_sooner(void)
+{
+	enum { FLUSH, NOW, LATER, KINDS };
+	struct task_struct* tasks[3];
+	int round;
+
+	sRow.queue = alloc_ordered_workqueue("row", 0);
+	INIT_WORK(&sRow.first, run_first);
+	INIT_DELAYED_WORK(&sRow.item, run_item);
+	for (round = 0; round < 2 * KINDS; round++) {
+		const int kind = round % KINDS;
+		const bool drain = round >= KINDS;
+
+		if (kind == LATER && !drain)
+			continue;
+		init_completion(&sRow.gate);
+		init_completion(&sRow.inside);
+		init_completion(&sRow.waited);
+		init_completion(&sRow.drained);
+		init_completion(&sRow.flushed);
+		sRow.runs = 0;
+		sRow.seen = -1;
+		queue_work(sRow.queue, &sRow.first);
+		wait_for_completion(&sRow.inside);
+		CHECK(queue_delayed_work(sRow.queue, &sRow.item, 0));
+		tasks[0] = kthread_run(wait_for_item, NULL, "waits");
+		tasks[1] = drain ? kthread_run(drain_row, NULL, "drains") : NULL;
+		msleep(10);
+		tasks[2] = NULL;
+		if (kind == FLUSH)
+			tasks[2] = kthread_run(flush_item, NULL, "flushes");
+		else {
+			CHECK(mod_delayed_work(sRow.queue, &sRow.item,
+				kind == NOW ? 0 : 60 * HZ));
+		}
+		msleep(10);
+		CHECK(!try_wait_for_completion(&sRow.waited));
+		complete(&sRow.gate);
+		wait_for_completion(&sRow.waited);
+		if (tasks[1] != NULL)
+			wait_for_completion(&sRow.drained);
+		if (tasks[2] != NULL)
+			wait_for_completion(&sRow.flushed);
+		CHECK(sRow.runs == 1 && sRow.seen == 1);
+		CHECK(!cancel_delayed_work_sync(&sRow.item));
+		kthread_stop(tasks[0]);
+		if (tasks[1] != NULL)
+			kthread_stop(tasks[1]);
+		if (tasks[2] != NULL)
+			kthread_stop(tasks[2]);
+	}
+	/* on its timer it goes at once */
+	sRow.runs = 0;
+	queue_delayed_work(sRow.queue, &sRow.item, 60 * HZ);
+	CHECK(flush_delayed_work(&sRow.item) && sRow.runs == 1);
+	CHECK(!flush_delayed_work(&sRow.item));
+	destroy_workqueue(sRow.queue);
+}
+
+
 static void
 free_itself(struct work_struct* work)
 {
@@ -255,6 +517,8 @@ test_work(void)
 
 	test_work_that_comes_back();
 	test_work_once_at_a_time();
+	test_work_wanted_sooner();
+	test_guarded_queue();
 
 	queue = alloc_workqueue("free", 0, 4);
 	for (i = 0; i < 500; i++) {
@@ -393,6 +657,16 @@ test_time(void)
 	left = woken_early(MAX_SCHEDULE_TIMEOUT - 1);
 	CHECK(left < MAX_SCHEDULE_TIMEOUT - 1
 		&& left > MAX_SCHEDULE_TIMEOUT - 5000);
+
+	/* a signal ends this one, and only this one */
+	start = ktime_get();
+	CHECK(msleep_interruptible(20) == 0);
+	CHECK(ktime_ms_delta(ktime_get(), start) >= 19);
+#ifndef TEST_IN_KERNEL
+	host_kill(true);
+	CHECK(msleep_interruptible(5000) > 4000);
+	host_kill(false);
+#endif
 
 	/* "as late as possible" is not now */
 	atomic_set(&sFired, 0);
@@ -774,6 +1048,150 @@ read_first_wait_for_second(void* done)
 }
 
 
+/*	Each of these is a reader without a word about it. What is given to RCU while
+	one is busy has to stay until it is done. */
+static struct {
+	struct rcu_head rcu;
+	int freed;
+	int inside;
+	int ended;
+	spinlock_t lock;
+	struct tasklet_struct tasklet;
+	struct irq_work irq_work;
+	struct timer_list timer;
+	struct hrtimer hrtimer;
+} sSilent;
+
+
+static void
+free_silent(struct rcu_head* head)
+{
+	WRITE_ONCE(sSilent.freed, 1);
+}
+
+
+static void
+read_silently(void)
+{
+	WRITE_ONCE(sSilent.inside, 1);
+	msleep(15);
+	CHECK(READ_ONCE(sSilent.freed) == 0);
+	WRITE_ONCE(sSilent.ended, 1);
+}
+
+
+static void
+silent_tasklet(struct tasklet_struct* tasklet)
+{
+	read_silently();
+}
+
+
+static void
+silent_irq_work(struct irq_work* work)
+{
+	read_silently();
+}
+
+
+static void
+silent_timer(struct timer_list* timer)
+{
+	read_silently();
+}
+
+
+static enum hrtimer_restart
+silent_hrtimer(struct hrtimer* timer)
+{
+	read_silently();
+	return HRTIMER_NORESTART;
+}
+
+
+static int
+silent_part(void* _way)
+{
+	struct lx_after_interrupt after;
+	unsigned long flags;
+
+	switch ((long)_way) {
+		case 0:
+			spin_lock_irqsave(&sSilent.lock, flags);
+			read_silently();
+			spin_unlock_irqrestore(&sSilent.lock, flags);
+			break;
+		case 1:
+			CHECK(spin_trylock(&sSilent.lock));
+			read_silently();
+			spin_unlock(&sSilent.lock);
+			break;
+		case 2:
+			local_irq_save(flags);
+			read_silently();
+			local_irq_restore(flags);
+			break;
+		case 3:
+			local_bh_disable();
+			read_silently();
+			local_bh_enable();
+			break;
+		case 4:
+			lx_interrupt_begin(&after);
+			read_silently();
+			lx_interrupt_end();
+			break;
+	}
+	return 0;
+}
+
+
+static void
+test_silent_readers(void)
+{
+	long way;
+
+	spin_lock_init(&sSilent.lock);
+	tasklet_setup(&sSilent.tasklet, silent_tasklet);
+	init_irq_work(&sSilent.irq_work, silent_irq_work);
+	timer_setup(&sSilent.timer, silent_timer, 0);
+	hrtimer_setup(&sSilent.hrtimer, silent_hrtimer, CLOCK_MONOTONIC,
+		HRTIMER_MODE_REL);
+	for (way = 0; way < 9; way++) {
+		struct task_struct* task = NULL;
+
+		sSilent.freed = sSilent.inside = sSilent.ended = 0;
+		switch (way) {
+			case 5:
+				tasklet_schedule(&sSilent.tasklet);
+				break;
+			case 6:
+				irq_work_queue(&sSilent.irq_work);
+				break;
+			case 7:
+				mod_timer(&sSilent.timer, jiffies + 1);
+				break;
+			case 8:
+				hrtimer_start(&sSilent.hrtimer, ms_to_ktime(1), HRTIMER_MODE_REL);
+				break;
+			default:
+				task = kthread_run(silent_part, (void*)way, "reads");
+				break;
+		}
+		while (READ_ONCE(sSilent.inside) == 0)
+			msleep(1);
+		call_rcu(&sSilent.rcu, free_silent);
+		rcu_barrier();
+		CHECK(READ_ONCE(sSilent.ended) == 1);
+		if (task != NULL)
+			kthread_stop(task);
+	}
+	tasklet_kill(&sSilent.tasklet);
+	timer_delete_sync(&sSilent.timer);
+	hrtimer_cancel(&sSilent.hrtimer);
+}
+
+
 static void
 test_readers(void)
 {
@@ -787,6 +1205,7 @@ test_readers(void)
 	must_end("srcu", read_first_wait_for_second, &done);
 	cleanup_srcu_struct(&sFirst);
 	cleanup_srcu_struct(&sSecond);
+	test_silent_readers();
 }
 
 

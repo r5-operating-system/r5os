@@ -225,6 +225,11 @@ void
 devres_close_group(struct device *dev, void *id)
 {
 	struct devres *dr;
+	/* SPDX-SnippetBegin
+	 * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	 * SPDX-License-Identifier: MIT */
+	devres_ensure(dev);
+	/* SPDX-SnippetEnd */
 	spin_lock(&dev->devres_lock);
 	dr = find_group(dev, id);
 /* SPDX-SnippetBegin
@@ -243,6 +248,11 @@ void
 devres_remove_group(struct device *dev, void *id)
 {
 	struct devres *dr;
+	/* SPDX-SnippetBegin
+	 * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	 * SPDX-License-Identifier: MIT */
+	devres_ensure(dev);
+	/* SPDX-SnippetEnd */
 	spin_lock(&dev->devres_lock);
 	dr = find_group(dev, id);
 	if (dr != NULL) {
@@ -260,6 +270,11 @@ int
 devres_release_group(struct device *dev, void *id)
 {
 	struct devres *marker;
+	/* SPDX-SnippetBegin
+	 * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	 * SPDX-License-Identifier: MIT */
+	devres_ensure(dev);
+	/* SPDX-SnippetEnd */
 	spin_lock(&dev->devres_lock);
 	marker = find_group(dev, id);
 	spin_unlock(&dev->devres_lock);
@@ -639,6 +654,35 @@ kset_unregister(struct kset *kset)
 	kobject_del(&kset->kobj);
 	kobject_put(&kset->kobj);
 }
+
+
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+static void
+created_release(struct kobject *kobj)
+{
+	kfree(kobj);
+}
+
+
+/*	A folder in /sys, for who only needs the object. i915 counts on it: without
+	it, it gives its own object back twice. */
+struct kobject *
+kobject_create_and_add(const char *name, struct kobject *parent)
+{
+	static const struct kobj_type type = { .release = created_release };
+	struct kobject *kobj = kzalloc(sizeof(*kobj), GFP_KERNEL);
+
+	if (kobj == NULL)
+		return NULL;
+	if (kobject_init_and_add(kobj, &type, parent, "%s", name) != 0) {
+		kobject_put(kobj);
+		return NULL;
+	}
+	return kobj;
+}
+/* SPDX-SnippetEnd */
 
 
 static ssize_t

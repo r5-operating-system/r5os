@@ -874,7 +874,9 @@ lx_haiku_map_physical(unsigned long long physical, unsigned long size,
 extern "C" void
 lx_haiku_unmap_physical(void* address)
 {
-	area_id area = own_area(address, kRegistersName);
+	// the address that lx_haiku_map_physical() gave, also inside a page
+	void* base = (void*)ROUNDDOWN((addr_t)address, B_PAGE_SIZE);
+	area_id area = own_area(base, kRegistersName);
 	if (area >= 0)
 		delete_area(area);
 	else

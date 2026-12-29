@@ -532,9 +532,75 @@ ww_mutex_unlock(struct ww_mutex *lock)
 	never reached zero while readers overlapped. call_rcu() queues callbacks
 	for a thread that runs them in batches after a grace period. */
 
-static long rcu_readers[2];
+/*	Each reader counts in one of several places, so that readers on different
+	processors do not wait for the same piece of memory. */
+#define RCU_PLACES	64
+
+struct rcu_place {
+	long readers[2];
+} __attribute__((aligned(64)));
+
+static struct rcu_place rcu_places[RCU_PLACES];
 static unsigned long rcu_index;
 static DEFINE_MUTEX(rcu_sync_lock);
+
+static inline long *
+rcu_readers(const void *who, int index)
+{
+	unsigned long place = ((unsigned long)who >> 4) * 0x9e3779b97f4a7c15ul >> 58;
+
+	return &rcu_places[place].readers[index];
+}
+
+
+static inline int
+rcu_enter(const void *who)
+{
+	int index = (int)(__atomic_load_n(&rcu_index, __ATOMIC_SEQ_CST) & 1);
+
+	__atomic_add_fetch(rcu_readers(who, index), 1, __ATOMIC_SEQ_CST);
+	return index;
+}
+
+
+static inline void
+rcu_leave(const void *who, int index)
+{
+	__atomic_sub_fetch(rcu_readers(who, index), 1, __ATOMIC_SEQ_CST);
+}
+
+
+void
+lx_spin_lock(struct lx_lock *lock)
+{
+	lx_lock_lock(lock);
+	WRITE_ONCE(lock->owner_site, __builtin_return_address(0));
+	lock->reader = rcu_enter(lock);
+}
+
+
+int
+lx_spin_trylock(struct lx_lock *lock)
+{
+	if (!lx_lock_trylock(lock))
+		return 0;
+	WRITE_ONCE(lock->owner_site, __builtin_return_address(0));
+	lock->reader = rcu_enter(lock);
+	return 1;
+}
+
+
+/*	A reader until the lock is free: after that the lock may be gone, when it is
+	part of something that RCU frees. */
+void
+lx_spin_unlock(struct lx_lock *lock)
+{
+	int index = lock->reader;
+
+	lx_lock_unlock(lock);
+	rcu_leave(lock, index);
+}
+
 
 void
 lx_rcu_read_lock(void)
@@ -542,9 +608,7 @@ lx_rcu_read_lock(void)
 	struct task_struct *task = current;
 	if (task->lx_rcu_nesting++ > 0)
 		return;
-	task->lx_rcu_index
-		= (int)(__atomic_load_n(&rcu_index, __ATOMIC_SEQ_CST) & 1);
-	__atomic_add_fetch(&rcu_readers[task->lx_rcu_index], 1, __ATOMIC_SEQ_CST);
+	task->lx_rcu_index = rcu_enter(task);
 }
 
 
@@ -554,7 +618,7 @@ lx_rcu_read_unlock(void)
 	struct task_struct *task = current;
 	if (--task->lx_rcu_nesting > 0)
 		return;
-	__atomic_sub_fetch(&rcu_readers[task->lx_rcu_index], 1, __ATOMIC_SEQ_CST);
+	rcu_leave(task, task->lx_rcu_index);
 }
 
 
@@ -568,11 +632,16 @@ synchronize_rcu(void)
 		unsigned long old = __atomic_fetch_add(&rcu_index, 1,
 			__ATOMIC_SEQ_CST) & 1;
 		int spins = 0;
-		while (__atomic_load_n(&rcu_readers[old], __ATOMIC_SEQ_CST) != 0) {
-			if (++spins < 100)
-				cpu_relax();
-			else
-				lx_haiku_snooze(20);
+		int i;
+
+		for (i = 0; i < RCU_PLACES; i++) {
+			while (__atomic_load_n(&rcu_places[i].readers[old],
+					__ATOMIC_SEQ_CST) != 0) {
+				if (++spins < 100)
+					cpu_relax();
+				else
+					lx_haiku_snooze(20);
+			}
 		}
 	}
 	mutex_unlock(&rcu_sync_lock);
@@ -673,7 +742,13 @@ rcu_thread_main(void *unused)
 		synchronize_rcu();
 		while (batch != NULL) {
 			struct rcu_head *next = batch->next;
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+			rcu_read_lock();	/* as on Linux */
 			rcu_run_callback(batch);
+			rcu_read_unlock();
+/* SPDX-SnippetEnd */
 			batch = next;
 			count++;
 		}

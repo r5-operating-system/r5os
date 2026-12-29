@@ -184,6 +184,12 @@ check_bits(void)
 	CHECK(FIELD_GET(FIELD, value) == 0x67);
 	CHECK(FIELD_PREP(FIELD, value) == 0x780);
 	CHECK(FIELD_FIT(FIELD, 0xff) && !FIELD_FIT(FIELD, 0x100));
+	/* also where it would fall off the end */
+	CHECK(FIELD_FIT(GENMASK(31, 24), 0xff));
+	CHECK(!FIELD_FIT(GENMASK(31, 24), 0x100));
+	CHECK(!FIELD_FIT(0xff000000u, 1ull << 40));
+	CHECK(FIELD_FIT(GENMASK_ULL(63, 60), 0xf));
+	CHECK(!FIELD_FIT(GENMASK_ULL(63, 60), 0x10));
 
 	ewma_test_init(&average);
 	CHECK(ewma_test_read(&average) == 0);

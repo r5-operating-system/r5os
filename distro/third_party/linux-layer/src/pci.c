@@ -750,8 +750,14 @@ pci_map_rom(struct pci_dev *pdev, size_t *size)
 	pci_read_config_dword(pdev, PCI_ROM_ADDRESS, &mask);
 	pci_write_config_dword(pdev, PCI_ROM_ADDRESS, rom | PCI_ROM_ADDRESS_ENABLE);
 	mask &= PCI_ROM_ADDRESS_MASK;
-	if (mask == 0)
+	/* SPDX-SnippetBegin
+	 * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	 * SPDX-License-Identifier: MIT */
+	if (mask == 0) {
+		pci_write_config_dword(pdev, PCI_ROM_ADDRESS, rom);
 		return NULL;
+	}
+	/* SPDX-SnippetEnd */
 	*size = ~mask + 1;
 
 	mapping = ioremap(rom & PCI_ROM_ADDRESS_MASK, *size);

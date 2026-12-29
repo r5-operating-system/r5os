@@ -30,7 +30,8 @@ int lx_haiku_tasks_free(void);
 void* lx_haiku_physical_map(void);
 
 /* address space without memory; the second gives a part of it zeroed memory
- * that stays in place. Offset and size are whole pages */
+ * that stays in place. Offset and size are whole pages. It does not wait for
+ * memory: -ENOMEM when there is none at this moment */
 void* lx_haiku_reserve(unsigned long size);
 int lx_haiku_reserve_back(void* base, unsigned long offset, unsigned long size);
 void lx_haiku_reserve_free(void* base);

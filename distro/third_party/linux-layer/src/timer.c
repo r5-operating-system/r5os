@@ -92,18 +92,33 @@ timer_thread_main(void *unused)
 		}
 		if (timer != NULL) {
 			list_del_init(&timer->entry);
-			timer->queued = 0;
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+			/* timer_pending() reads it without the lock */
+			WRITE_ONCE(timer->queued, 0);
+/* SPDX-SnippetEnd */
 			function = timer->function;
 			WRITE_ONCE(running_timer, timer);
 		} else if (hrtimer != NULL) {
 			list_del_init(&hrtimer->entry);
-			hrtimer->queued = 0;
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+			WRITE_ONCE(hrtimer->queued, 0);
+/* SPDX-SnippetEnd */
 			WRITE_ONCE(running_hrtimer, hrtimer);
 		}
 		spin_unlock(&timer_lock);
 
 		if (timer != NULL) {
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+			rcu_read_lock();
 			function(timer);
+			rcu_read_unlock();
+/* SPDX-SnippetEnd */
 			spin_lock(&timer_lock);
 			WRITE_ONCE(running_timer, NULL);
 			spin_unlock(&timer_lock);
@@ -112,13 +127,23 @@ timer_thread_main(void *unused)
 		}
 		if (hrtimer != NULL) {
 			enum hrtimer_restart restart = HRTIMER_NORESTART;
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+			rcu_read_lock();
 			if (hrtimer->function != NULL)
 				restart = hrtimer->function(hrtimer);
+			rcu_read_unlock();
+/* SPDX-SnippetEnd */
 			spin_lock(&timer_lock);
 			WRITE_ONCE(running_hrtimer, NULL);
 			if (restart == HRTIMER_RESTART && !hrtimer->queued) {
 				struct hrtimer *pos;
-				hrtimer->queued = 1;
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+				WRITE_ONCE(hrtimer->queued, 1);
+/* SPDX-SnippetEnd */
 				list_for_each_entry(pos, &hrtimer_list_head, entry) {
 					if (pos->node.expires > hrtimer->node.expires)
 						break;
@@ -205,7 +230,12 @@ timer_setup(struct timer_list *timer, void (*func)(struct timer_list *),
 	INIT_LIST_HEAD(&timer->entry);
 	timer->function = func;
 	timer->flags = flags;
-	timer->queued = 0;
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+	/* timer_pending() reads it without the lock */
+	WRITE_ONCE(timer->queued, 0);
+/* SPDX-SnippetEnd */
 	timer->expires = 0;
 }
 
@@ -219,7 +249,12 @@ timer_enqueue_locked(struct timer_list *timer)
 			break;
 	}
 	list_add_tail(&timer->entry, &pos->entry);
-	timer->queued = 1;
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+	/* timer_pending() reads it without the lock */
+	WRITE_ONCE(timer->queued, 1);
+/* SPDX-SnippetEnd */
 }
 
 
@@ -277,7 +312,7 @@ timer_stop(struct timer_list *timer, bool wait, bool shutdown)
 		spin_lock(&timer_lock);
 		if (timer->queued) {
 			list_del_init(&timer->entry);
-			timer->queued = 0;
+			WRITE_ONCE(timer->queued, 0);
 			was_pending = 1;
 		}
 		if (shutdown)
@@ -342,8 +377,12 @@ hrtimer_start_range_ns(struct hrtimer *timer, ktime_t tim, u64 range_ns,
 {
 	struct hrtimer *pos;
 	ktime_t now = ktime_get();
-	if (timer->entry.next == NULL)
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+	if (READ_ONCE(timer->entry.next) == NULL)
 		INIT_LIST_HEAD(&timer->entry);
+/* SPDX-SnippetEnd */
 	if (mode & HRTIMER_MODE_REL)
 		tim = tim < KTIME_MAX - now ? now + tim : KTIME_MAX;	/* R5: "never" */
 	else if (timer->clock == CLOCK_REALTIME)
@@ -358,7 +397,12 @@ hrtimer_start_range_ns(struct hrtimer *timer, ktime_t tim, u64 range_ns,
 			break;
 	}
 	list_add_tail(&timer->entry, &pos->entry);
-	timer->queued = 1;
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+	/* hrtimer_active() reads it without the lock */
+	WRITE_ONCE(timer->queued, 1);
+/* SPDX-SnippetEnd */
 	spin_unlock(&timer_lock);
 	timer_kick();
 }
@@ -368,14 +412,24 @@ int
 hrtimer_try_to_cancel(struct hrtimer *timer)
 {
 	int result;
-	if (timer->entry.next == NULL)
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+	/* another thread may cancel it at the same time */
+	if (READ_ONCE(timer->entry.next) == NULL)
 		return 0;
+/* SPDX-SnippetEnd */
 	spin_lock(&timer_lock);
 	if (running_hrtimer == timer)
 		result = -1;
 	else if (timer->queued) {
 		list_del_init(&timer->entry);
-		timer->queued = 0;
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+		/* hrtimer_active() reads it without the lock */
+		WRITE_ONCE(timer->queued, 0);
+/* SPDX-SnippetEnd */
 		result = 1;
 	} else
 		result = 0;

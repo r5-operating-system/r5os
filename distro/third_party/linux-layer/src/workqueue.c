@@ -18,12 +18,37 @@ struct workqueue_struct *system_power_efficient_wq;
 struct workqueue_struct *system_freezable_power_efficient_wq;
 
 
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+/*	On Linux this runs in an interrupt, and that is an RCU reader. The same goes
+	for a tasklet and a timer. i915 counts on it. */
 void
 lx_irq_work_fn(struct work_struct *work)
 {
 	struct irq_work *irq_work = container_of(work, struct irq_work, work);
+
+	rcu_read_lock();
 	irq_work->func(irq_work);
+	rcu_read_unlock();
 }
+
+
+static void
+queue_irq_work(void *w)
+{
+	queue_work(system_highpri_wq, &((struct irq_work *)w)->work);
+}
+
+
+bool
+irq_work_queue(struct irq_work *w)
+{
+	if (lx_after_interrupt(queue_irq_work, w))
+		return !work_pending(&w->work);
+	return queue_work(system_highpri_wq, &w->work);
+}
+/* SPDX-SnippetEnd */
 
 
 /* #pragma mark - tasklets */
@@ -50,10 +75,12 @@ tasklet_work(struct work_struct *work)
 		/* a disabled one is queued again by tasklet_enable() */
 		if (atomic_read(&t->count) == 0
 			&& test_and_clear_bit(TASKLET_STATE_SCHED, &t->state)) {
+			rcu_read_lock();
 			if (t->use_callback)
 				t->callback(t);
 			else
 				t->func(t->data);
+			rcu_read_unlock();
 		}
 		tasklet_unlock(t);
 		return;
@@ -94,12 +121,29 @@ tasklet_init(struct tasklet_struct *t, void (*func)(unsigned long),
 /* SPDX-SnippetEnd */
 
 
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+static void
+schedule_tasklet(void *_t)
+{
+	struct tasklet_struct *t = _t;
+
+	/*	Also when it was asked for already. It may have been found disabled, and
+		i915 counts it back by itself and then asks again; tasklet_enable() does
+		not see that. One time too many does nothing. */
+	set_bit(TASKLET_STATE_SCHED, &t->state);
+	queue_work(sTaskletQueue, &t->lx_work);
+}
+
+
 void
 tasklet_schedule(struct tasklet_struct *t)
 {
-	if (!test_and_set_bit(TASKLET_STATE_SCHED, &t->state))
-		queue_work(sTaskletQueue, &t->lx_work);
+	if (!lx_after_interrupt(schedule_tasklet, t))
+		schedule_tasklet(t);
 }
+/* SPDX-SnippetEnd */
 
 
 void

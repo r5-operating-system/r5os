@@ -35,6 +35,21 @@ void disable_irq_nosync(unsigned int irq);
 void disable_irq(unsigned int irq);
 void enable_irq(unsigned int irq);
 
+/*	On Linux a tasklet or irq_work that a handler asks for begins after that
+	handler, on the same processor. A handler counts on it: i915's clears what it
+	has read of the interrupt after it asked, so what a tasklet causes before that
+	is lost. Here they run in threads of their own, so between these two calls such
+	a request only waits in the list. */
+struct lx_after_interrupt {
+	int count;
+	struct {
+		void (*run)(void* what);
+		void* what;
+	} items[64];
+};
+void lx_interrupt_begin(struct lx_after_interrupt* after);
+void lx_interrupt_end(void);
+
 #define request_irq(irq, handler, flags, name, data) \
 	request_threaded_irq(irq, handler, NULL, flags, name, data)
 #define synchronize_hardirq(irq)	({ synchronize_irq(irq); true; })

@@ -733,8 +733,12 @@ WRAPPED(void*, map_physical, (unsigned long long physical, unsigned long size,
 
 WRAPPED(void, unmap_physical, (void* address))
 {
+	const area_id area = area_for(address);
+	area_info info;
 	__real_lx_haiku_unmap_physical(address);
-	atomic_add64(&sRegions, -1);
+	// one that stays is a leak
+	if (get_area_info(area, &info) != B_OK)
+		atomic_add64(&sRegions, -1);
 }
 
 

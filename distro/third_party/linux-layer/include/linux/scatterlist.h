@@ -352,8 +352,15 @@ _sg_iter_next(struct sg_page_iter *iter, bool is_dma)
 		iter->sg_pgoffset -= pgcount;
 		sg = sg_next(sg);
 		--iter->maxents;
-		if (sg == NULL || iter->maxents == 0)
+		if (sg == NULL || iter->maxents == 0) {
+			/* SPDX-SnippetBegin
+			 * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			 * SPDX-License-Identifier: MIT */
+			/* the table can go on: a device may see fewer entries than there are */
+			sg = NULL;
+			/* SPDX-SnippetEnd */
 			break;
+		}
 		sglength = is_dma ? sg_dma_len(sg) : sg->length;
 		pgcount = (sg->offset + sglength + PAGE_SIZE - 1) >> PAGE_SHIFT;
 	}

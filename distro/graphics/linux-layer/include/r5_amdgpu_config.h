@@ -13,8 +13,8 @@
 
 
 /* memory can be written in bursts; without these two the driver never asks */
-#define CONFIG_MTRR
-#define CONFIG_X86_PAT
+#define CONFIG_MTRR		1
+#define CONFIG_X86_PAT	1
 
 
 #endif	/* R5_AMDGPU_CONFIG_H */

@@ -217,7 +217,13 @@ lx_get_current(void)
 	task = lx_task_create(thread, false);
 	if (task == NULL)
 		lx_haiku_panic("linux compat: no memory for a task");
-	lx_haiku_task_register(thread, task);
+	/* SPDX-SnippetBegin
+	 * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	 * SPDX-License-Identifier: MIT */
+	/* unknown, it would be another task the next time, without its flags */
+	if (lx_haiku_task_register(thread, task) != 0)
+		lx_haiku_panic("linux compat: no memory for a task");
+	/* SPDX-SnippetEnd */
 	return task;
 }
 
@@ -343,6 +349,22 @@ schedule_timeout_interruptible(long timeout)
 	__set_current_state(TASK_INTERRUPTIBLE);
 	return schedule_timeout(timeout);
 }
+
+
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+unsigned long
+msleep_interruptible(unsigned int ms)
+{
+	long left = ms;	/* a jiffy is a millisecond */
+
+	BUILD_BUG_ON(HZ != 1000);
+	while (left > 0 && !signal_pending(current))
+		left = schedule_timeout_interruptible(left);
+	return max(left, 0l);
+}
+/* SPDX-SnippetEnd */
 
 
 long
@@ -511,7 +533,12 @@ kthread_main(void *_task)
 
 	/* kthread_stop() frees the task, not the end of this thread: see
 	 * lx_haiku_task_register_owned() */
-	lx_haiku_task_register_owned(priv->thread, task);
+	/* SPDX-SnippetBegin
+	 * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	 * SPDX-License-Identifier: MIT */
+	if (lx_haiku_task_register_owned(priv->thread, task) != 0)
+		lx_haiku_panic("linux compat: no memory for a task");
+	/* SPDX-SnippetEnd */
 
 	/* Linux threads start stopped until wake_up_process() */
 	if (!test_bit(KTHREAD_SHOULD_STOP, &kthread->flags))

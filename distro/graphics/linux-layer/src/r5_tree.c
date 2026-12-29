@@ -21,7 +21,22 @@ is_red(const struct rb_node* node)
 static inline void
 set_parent(struct rb_node* node, struct rb_node* parent)
 {
-	node->lx_parent = (node->lx_parent & BLACK) | (unsigned long)parent;
+	WRITE_ONCE(node->lx_parent,
+		(node->lx_parent & BLACK) | (unsigned long)parent);
+}
+
+
+static inline void
+set_black(struct rb_node* node)
+{
+	WRITE_ONCE(node->lx_parent, node->lx_parent | BLACK);
+}
+
+
+static inline void
+set_red(struct rb_node* node)
+{
+	WRITE_ONCE(node->lx_parent, node->lx_parent & ~BLACK);
 }
 
 
@@ -77,9 +92,9 @@ rb_insert_augmented(struct rb_node* node, struct rb_root* root,
 		struct rb_node* uncle = left ? above->rb_right : above->rb_left;
 
 		if (is_red(uncle)) {
-			parent->lx_parent |= BLACK;
-			uncle->lx_parent |= BLACK;
-			above->lx_parent &= ~BLACK;
+			set_black(parent);
+			set_black(uncle);
+			set_red(above);
 			node = above;
 			continue;
 		}
@@ -87,12 +102,12 @@ rb_insert_augmented(struct rb_node* node, struct rb_root* root,
 			rotate(parent, left, root, augment);
 			parent = node;
 		}
-		parent->lx_parent |= BLACK;
-		above->lx_parent &= ~BLACK;
+		set_black(parent);
+		set_red(above);
 		rotate(above, !left, root, augment);
 		break;
 	}
-	root->rb_node->lx_parent |= BLACK;
+	set_black(root->rb_node);
 }
 
 
@@ -124,7 +139,7 @@ rb_erase_augmented(struct rb_node* node, struct rb_root* root,
 		}
 		WRITE_ONCE(next->rb_left, node->rb_left);
 		set_parent(next->rb_left, next);
-		next->lx_parent = node->lx_parent;
+		WRITE_ONCE(next->lx_parent, node->lx_parent);
 		change_child(node, next, rb_parent(node), root);
 		if (augment != NULL) {
 			augment->copy(node, next);
@@ -151,35 +166,37 @@ rb_erase_augmented(struct rb_node* node, struct rb_root* root,
 		struct rb_node* far;
 
 		if (is_red(other)) {
-			other->lx_parent |= BLACK;
-			parent->lx_parent &= ~BLACK;
+			set_black(other);
+			set_red(parent);
 			rotate(parent, left, root, augment);
 			other = left ? parent->rb_right : parent->rb_left;
 		}
 		near = left ? other->rb_left : other->rb_right;
 		far = left ? other->rb_right : other->rb_left;
 		if (!is_red(near) && !is_red(far)) {
-			other->lx_parent &= ~BLACK;
+			set_red(other);
 			child = parent;
 			parent = rb_parent(child);
 			continue;
 		}
 		if (!is_red(far)) {
-			near->lx_parent |= BLACK;
-			other->lx_parent &= ~BLACK;
+			set_black(near);
+			set_red(other);
 			rotate(other, !left, root, augment);
 			far = other;
 			other = near;
 		}
-		other->lx_parent = (other->lx_parent & ~BLACK)
-			| (parent->lx_parent & BLACK);
-		parent->lx_parent |= BLACK;
-		far->lx_parent |= BLACK;
+		if (is_red(parent))
+			set_red(other);
+		else
+			set_black(other);
+		set_black(parent);
+		set_black(far);
 		rotate(parent, left, root, augment);
 		return;
 	}
 	if (child != NULL && black)
-		child->lx_parent |= BLACK;
+		set_black(child);
 }
 
 
@@ -208,16 +225,26 @@ rb_last(const struct rb_root* root)
 }
 
 
+/*	i915 calls this without the lock of the tree, while another thread may change
+	it. It may miss a node then, so each link is read once. */
 struct rb_node*
 rb_next(const struct rb_node* node)
 {
 	struct rb_node* parent;
+	struct rb_node* child;
 
 	if (RB_EMPTY_NODE(node))
 		return NULL;
-	if (node->rb_right != NULL)
-		return rb_first(&(struct rb_root) { node->rb_right });
-	while ((parent = rb_parent(node)) != NULL && parent->rb_right == node)
+	child = READ_ONCE(node->rb_right);
+	if (child != NULL) {
+		struct rb_node* left;
+
+		while ((left = READ_ONCE(child->rb_left)) != NULL)
+			child = left;
+		return child;
+	}
+	while ((parent = rb_parent(node)) != NULL
+			&& READ_ONCE(parent->rb_right) == node)
 		node = parent;
 	return parent;
 }

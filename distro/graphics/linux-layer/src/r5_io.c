@@ -12,14 +12,9 @@
 void __iomem*
 lx_ioremap(phys_addr_t physical, size_t size, int type)
 {
-	size_t offset = offset_in_page(physical);
-	char* address;
-
 	if (size == 0 || physical + size < physical)
 		return NULL;
-	address = lx_haiku_map_physical(physical - offset, PAGE_ALIGN(offset + size),
-		type);
-	return address != NULL ? address + offset : NULL;
+	return lx_haiku_map_physical(physical, size, type);
 }
 
 
@@ -27,7 +22,7 @@ void
 iounmap(const volatile void __iomem* address)
 {
 	if (address != NULL)
-		lx_haiku_unmap_physical((void*)((unsigned long)address & PAGE_MASK));
+		lx_haiku_unmap_physical((void*)address);
 }
 
 

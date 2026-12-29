@@ -823,13 +823,14 @@ INIT_LIST_HEAD(struct list_head* head)
 }
 
 
+/*	i915 looks at both sides of an entry without the lock that its writer has. */
 static inline void
 __r5_list_link(struct list_head* entry, struct list_head* before,
 	struct list_head* after)
 {
-	after->prev = entry;
-	entry->next = after;
-	entry->prev = before;
+	WRITE_ONCE(after->prev, entry);
+	WRITE_ONCE(entry->next, after);
+	WRITE_ONCE(entry->prev, before);
 	WRITE_ONCE(before->next, entry);
 }
 
@@ -837,7 +838,7 @@ __r5_list_link(struct list_head* entry, struct list_head* before,
 static inline void
 __r5_list_unlink(struct list_head* entry)
 {
-	entry->next->prev = entry->prev;
+	WRITE_ONCE(entry->next->prev, entry->prev);
 	WRITE_ONCE(entry->prev->next, entry->next);
 }
 
@@ -860,8 +861,8 @@ static inline void
 list_del(struct list_head* entry)
 {
 	__r5_list_unlink(entry);
-	entry->next = LIST_POISON1;
-	entry->prev = LIST_POISON2;
+	WRITE_ONCE(entry->next, LIST_POISON1);
+	WRITE_ONCE(entry->prev, LIST_POISON2);
 }
 
 
@@ -908,10 +909,11 @@ list_empty_careful(const struct list_head* head)
 static inline void
 list_replace(struct list_head* old, struct list_head* head)
 {
-	head->next = old->next;
-	head->next->prev = head;
-	head->prev = old->prev;
-	head->prev->next = head;
+	WRITE_ONCE(head->next, old->next);
+	WRITE_ONCE(head->next->prev, head);
+	/* in this order an empty list gives an empty list */
+	WRITE_ONCE(head->prev, old->prev);
+	WRITE_ONCE(head->prev->next, head);
 }
 
 
@@ -944,9 +946,9 @@ list_splice_init(struct list_head* list, struct list_head* head)
 {
 	if (list_empty(list))
 		return;
-	list->next->prev = head;
-	list->prev->next = head->next;
-	head->next->prev = list->prev;
+	WRITE_ONCE(list->next->prev, head);
+	WRITE_ONCE(list->prev->next, head->next);
+	WRITE_ONCE(head->next->prev, list->prev);
 	WRITE_ONCE(head->next, list->next);
 	INIT_LIST_HEAD(list);
 }
@@ -978,12 +980,12 @@ list_cut_before(struct list_head* first, struct list_head* head,
 	INIT_LIST_HEAD(first);
 	if (head->next == entry)
 		return;
-	first->next = head->next;
-	first->next->prev = first;
-	first->prev = entry->prev;
-	first->prev->next = first;
-	head->next = entry;
-	entry->prev = head;
+	WRITE_ONCE(first->next, head->next);
+	WRITE_ONCE(first->next->prev, first);
+	WRITE_ONCE(first->prev, entry->prev);
+	WRITE_ONCE(first->prev->next, first);
+	WRITE_ONCE(head->next, entry);
+	WRITE_ONCE(entry->prev, head);
 }
 
 
@@ -995,13 +997,13 @@ static inline void
 list_bulk_move_tail(struct list_head* head, struct list_head* first,
 	struct list_head* last)
 {
-	first->prev->next = last->next;
-	last->next->prev = first->prev;
+	WRITE_ONCE(first->prev->next, last->next);
+	WRITE_ONCE(last->next->prev, first->prev);
 
-	head->prev->next = first;
-	first->prev = head->prev;
-	last->next = head;
-	head->prev = last;
+	WRITE_ONCE(head->prev->next, first);
+	WRITE_ONCE(first->prev, head->prev);
+	WRITE_ONCE(last->next, head);
+	WRITE_ONCE(head->prev, last);
 }
 
 

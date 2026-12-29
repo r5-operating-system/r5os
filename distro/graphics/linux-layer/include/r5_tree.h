@@ -38,7 +38,8 @@ struct rb_augment_callbacks {
 
 #define RB_ROOT			((struct rb_root) { NULL })
 #define RB_ROOT_CACHED		((struct rb_root_cached) { { NULL }, NULL })
-#define rb_parent(node)		((struct rb_node*)((node)->lx_parent & ~3ul))
+#define rb_parent(node) \
+	((struct rb_node*)(READ_ONCE((node)->lx_parent) & ~3ul))
 #define rb_entry(pointer, type, member)	container_of(pointer, type, member)
 #define rb_entry_safe(pointer, type, member) ({ \
 	__typeof__(pointer) __node = (pointer); \

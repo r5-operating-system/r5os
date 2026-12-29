@@ -20,6 +20,7 @@
 struct host_pages {
 	void*	base;
 	int		refs;
+	void	(*gone)(void* base);	/* NULL: free() */
 };
 
 struct host_area {
@@ -128,7 +129,10 @@ delete_area(area_id id)
 	bool last = --pages->refs == 0;
 	pthread_mutex_unlock(&gHostAreaLock);
 	if (last) {
-		free(pages->base);
+		if (pages->gone != NULL)
+			pages->gone(pages->base);
+		else
+			free(pages->base);
 		free(pages);
 	}
 	return B_OK;

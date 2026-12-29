@@ -69,6 +69,8 @@ struct task_struct {
 	bool lx_fpu_used;
 	u16 lx_x87_control;
 	u32 lx_mxcsr;
+	/* while it is in the handler of an interrupt: what begins after it */
+	struct lx_after_interrupt *lx_after;
 /* SPDX-SnippetEnd */
 };
 
@@ -121,10 +123,6 @@ static inline int signal_pending_state(unsigned int state, struct task_struct *p
 		return signal_pending(p);
 	return fatal_signal_pending(p);
 }
-#define send_sig(sig, p, priv)	0
-#define flush_signals(t)	do { } while (0)
-#define allow_signal(sig)	do { } while (0)
-#define disallow_signal(sig) do { } while (0)
 #define task_pid_nr(tsk)	((tsk)->pid)
 #define task_tgid_nr(tsk)	((tsk)->tgid)
 #define task_pid_vnr(tsk)	((tsk)->pid)
@@ -142,22 +140,15 @@ static inline int signal_pending_state(unsigned int state, struct task_struct *p
 struct task_struct *get_task_struct(struct task_struct *task);
 void put_task_struct(struct task_struct *task);
 /* SPDX-SnippetEnd */
-#define task_nice(tsk)		0
-#define set_user_nice(tsk, nice)	do { } while (0)
-#define rt_task(tsk)		0
 #define memalloc_noreclaim_save()		0U
 #define memalloc_noreclaim_restore(f)	do { (void)(f); } while (0)
 #define memalloc_nofs_save()			0U
 #define memalloc_nofs_restore(f)		do { (void)(f); } while (0)
-#define memalloc_noio_save()			0U
-#define memalloc_noio_restore(f)		do { (void)(f); } while (0)
 #define in_kthread()	((current->flags & PF_KTHREAD) != 0)
 struct sched_param { int sched_priority; };
 void sched_set_fifo(struct task_struct *p);
 void sched_set_fifo_low(struct task_struct *p);
 void sched_set_normal(struct task_struct *p, int nice);
-#define sched_setscheduler(p, policy, param)	({ sched_set_fifo(p); 0; })
-#define sched_setscheduler_nocheck(p, policy, param)	({ sched_set_fifo(p); 0; })
 #define SCHED_NORMAL	0
 #define SCHED_FIFO		1
 #define MAX_RT_PRIO		100
@@ -180,9 +171,6 @@ struct task_struct *pid_task(struct pid *pid, enum pid_type type);
 struct task_struct *get_pid_task(struct pid *pid, enum pid_type type);
 #define get_task_pid(task, type)	((void)(type), get_pid((task)->thread_pid))
 /* SPDX-SnippetEnd */
-#define find_get_pid(nr)	NULL
-#define task_active_pid_ns(t)	NULL
-#define find_vpid(nr)		NULL
 
 /* #pragma mark - wait queues */
 
@@ -293,12 +281,6 @@ void __wake_up_locked_key(struct wait_queue_head *wq_head, unsigned int mode,
 #define wake_up_interruptible_sync(x)	__wake_up(x, TASK_INTERRUPTIBLE, 1, NULL)
 #define wake_up_locked_poll(x, m) \
 	__wake_up_locked_key((x), TASK_NORMAL, (void *)(uintptr_t)(m))
-#define wait_event_interruptible_locked(wq, condition) ({ \
-	spin_unlock(&(wq).lock); \
-	int __r = wait_event_interruptible(wq, condition); \
-	spin_lock(&(wq).lock); \
-	__r; \
-})
 #define wake_up_poll(x, m) \
 	__wake_up(x, TASK_NORMAL, 1, (void *)(uintptr_t)(m))
 #define wake_up_interruptible_poll(x, m) \
@@ -387,6 +369,22 @@ do { \
 		__ret = __wait_event_interruptible(wq_head, condition); \
 	__ret; \
 })
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+/* The caller has the lock of the queue, also when the condition is looked at and
+ * when this returns. Only the sleep is without it. */
+#define wait_event_interruptible_locked(wq_head, condition) ({ \
+	struct wait_queue_entry __wq_entry; \
+	int __ret = 0; \
+	init_wait_entry(&__wq_entry, 0); \
+	while (!(condition) && __ret == 0) \
+		__ret = lx_wait_locked(&(wq_head), &__wq_entry); \
+	__ret; \
+})
+int lx_wait_locked(struct wait_queue_head *wq_head,
+	struct wait_queue_entry *wq_entry);
+/* SPDX-SnippetEnd */
 #define __wait_event_interruptible_timeout(wq_head, condition, timeout) \
 	___wait_event(wq_head, ___wait_cond_timeout(condition), \
 		TASK_INTERRUPTIBLE, 0, timeout, __ret = schedule_timeout(__ret))
@@ -416,8 +414,6 @@ do { \
 	wait_event_timeout(wq_head, condition, timeout)
 #define wait_event_freezable(wq_head, condition) \
 	wait_event_interruptible(wq_head, condition)
-#define wait_event_interruptible_exclusive(wq_head, condition) \
-	wait_event_interruptible(wq_head, condition)
 #define __wait_event_lock_irq(wq_head, condition, lock, cmd) \
 	(void)___wait_event(wq_head, condition, TASK_UNINTERRUPTIBLE, 0, 0, \
 		spin_unlock_irq(&lock); cmd; schedule(); spin_lock_irq(&lock))
@@ -427,8 +423,6 @@ do { \
 		break; \
 	__wait_event_lock_irq(wq_head, condition, lock, ); \
 } while (0)
-#define wait_event_interruptible_lock_irq(wq_head, condition, lock) ({ \
-	wait_event_lock_irq(wq_head, condition, lock); 0; })
 #define wait_event_cmd(wq_head, condition, cmd1, cmd2) \
 do { \
 	if (condition) \
@@ -519,12 +513,8 @@ bool kthread_should_park(void);
 int kthread_park(struct task_struct *k);
 void kthread_unpark(struct task_struct *k);
 void kthread_parkme(void);
-#define kthread_bind(k, cpu)	do { } while (0)
 #define kthread_use_mm(mm)		do { } while (0)
 #define kthread_unuse_mm(mm)	do { } while (0)
-#define kthread_freezable_should_stop(was_frozen)	kthread_should_stop()
-#define set_freezable()			do { } while (0)
-#define try_to_freeze()			0
 #define freezing(task)			0
 
 /* kthread workers: a thread running queued kthread_work items in order */
@@ -710,9 +700,6 @@ bool enable_work(struct work_struct *work);
 /* SPDX-SnippetEnd */
 bool flush_rcu_work(struct rcu_work *rwork);
 struct work_struct *current_work(void);
-#define current_is_workqueue_rescuer()	false
-#define workqueue_set_max_active(wq, max)	do { } while (0)
-#define set_workqueue_cpumask(wq, mask)	0
 
 extern struct workqueue_struct *system_wq;
 extern struct workqueue_struct *system_highpri_wq;
@@ -745,10 +732,13 @@ void lx_irq_work_fn(struct work_struct *work);
 #define init_irq_work(w, f) \
 	do { INIT_WORK(&(w)->work, lx_irq_work_fn); (w)->func = (f); } while (0)
 #define IRQ_WORK_INIT(f)	{ .work = __WORK_INITIALIZER(work, lx_irq_work_fn), .func = (f) }
-static inline bool irq_work_queue(struct irq_work *w)
-{
-	return queue_work(system_highpri_wq, &w->work);
-}
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+bool irq_work_queue(struct irq_work *w);
+/* true: the caller is the handler of an interrupt, and run() comes after it */
+bool lx_after_interrupt(void (*run)(void *what), void *what);
+/* SPDX-SnippetEnd */
 #define irq_work_queue_on(w, cpu)	irq_work_queue(w)
 #define irq_work_sync(w)	flush_work(&(w)->work)
 #define irq_work_is_pending(w)	work_pending(&(w)->work)

@@ -100,6 +100,23 @@ finish_wait(struct wait_queue_head* queue, struct wait_queue_entry* entry)
 }
 
 
+/*	For wait_event_interruptible_locked(): one sleep, with the lock of the queue
+	before and after it. The entry is in the queue only meanwhile. */
+int
+lx_wait_locked(struct wait_queue_head* queue, struct wait_queue_entry* entry)
+{
+	if (signal_pending(current))
+		return -ERESTARTSYS;
+	join_locked(queue, entry, TASK_INTERRUPTIBLE);
+	spin_unlock(&queue->lock);
+	schedule();
+	spin_lock(&queue->lock);
+	__set_current_state(TASK_RUNNING);
+	list_del_init(&entry->entry);
+	return 0;
+}
+
+
 static void
 add_to_queue(struct wait_queue_head* queue, struct wait_queue_entry* entry,
 	bool exclusive)

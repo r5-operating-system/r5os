@@ -86,21 +86,26 @@ sign_extend32(u32 value, int bit)
 }
 
 
+/*	These two do not write when the bit is right already. i915 calls the first
+	one on a word in which another thread may set another bit; writing the old
+	word again would lose that one. */
 static __always_inline bool
 __test_and_set_bit(long bit, volatile unsigned long* words)
 {
-	bool old = test_bit(bit, words);
+	if (test_bit(bit, words))
+		return true;
 	__set_bit(bit, words);
-	return old;
+	return false;
 }
 
 
 static __always_inline bool
 __test_and_clear_bit(long bit, volatile unsigned long* words)
 {
-	bool old = test_bit(bit, words);
+	if (!test_bit(bit, words))
+		return false;
 	__clear_bit(bit, words);
-	return old;
+	return true;
 }
 
 
@@ -126,7 +131,7 @@ __test_and_clear_bit(long bit, volatile unsigned long* words)
 		& ((u64)(mask) + ((u64)(mask) & (~(u64)(mask) + 1)))) != 0)
 #define FIELD_MAX(mask)		(__r5_field_max(mask) + __r5_check_mask(mask))
 #define FIELD_FIT(mask, value) \
-	(((((__typeof__(mask))(value)) << __bf_shf(mask)) & ~(mask)) == 0)
+	(((u64)(value) & ~(u64)__r5_field_max(mask)) == 0)
 #define FIELD_PREP(mask, value) \
 	(((__typeof__(mask))(((__typeof__(mask))(value) << __bf_shf(mask)) \
 		& (mask))) + __r5_check_mask(mask) + BUILD_BUG_ON_ZERO( \

@@ -13,6 +13,7 @@
 /* an error number in a pointer to a card's memory */
 #define IOMEM_ERR_PTR(error)	((void __iomem*)ERR_PTR(error))
 
+#ifndef R5_REGISTER_HOOKS
 /*	One access of exactly this size. x86 keeps uncached accesses in order; the
 	compiler must keep them in order with memory as well. */
 #define __R5_REGISTER(suffix, type) \
@@ -29,6 +30,25 @@
 		barrier(); \
 		WRITE_ONCE(*(volatile type*)address, value); \
 	}
+#else
+/*	The test of i915 on a PC (scripts/test-linux-i915.sh) has a card that is a
+	program: it must see each access, in order. Never in a driver. */
+unsigned long long host_register_read(const volatile void* address,
+	unsigned int size);
+void host_register_write(volatile void* address, unsigned long long value,
+	unsigned int size);
+#define __R5_REGISTER(suffix, type) \
+	static __always_inline type \
+	read##suffix(const volatile void __iomem* address) \
+	{ \
+		return (type)host_register_read(address, sizeof(type)); \
+	} \
+	static __always_inline void \
+	write##suffix(type value, volatile void __iomem* address) \
+	{ \
+		host_register_write(address, value, sizeof(type)); \
+	}
+#endif
 
 __R5_REGISTER(b, u8)
 __R5_REGISTER(w, u16)

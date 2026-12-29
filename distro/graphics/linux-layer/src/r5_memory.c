@@ -12,10 +12,14 @@
 
 /* #pragma mark - small memory */
 
-/* In front of every block: where Haiku's block starts, and the size. */
+/*	In front of every block: where Haiku's block starts, and the size. An object
+	of a cache has no base but its cache. */
 struct block {
 	void* base;
-	size_t size;
+	union {
+		size_t size;
+		struct kmem_cache* cache;
+	};
 };
 
 
@@ -81,15 +85,28 @@ kmalloc(size_t size, gfp_t flags)
 void
 kfree(const void* pointer)
 {
-	if (!ZERO_OR_NULL_PTR(pointer) && !IS_ERR(pointer))
-		lx_haiku_free(((struct block*)pointer - 1)->base);
+	const struct block* block;
+
+	if (ZERO_OR_NULL_PTR(pointer) || IS_ERR(pointer))
+		return;
+	block = (const struct block*)pointer - 1;
+	/* Linux takes the objects of a cache here too */
+	if (block->base == NULL)
+		kmem_cache_free(block->cache, (void*)pointer);
+	else
+		lx_haiku_free(block->base);
 }
 
 
 size_t
 ksize(const void* pointer)
 {
-	return ZERO_OR_NULL_PTR(pointer) ? 0 : ((struct block*)pointer - 1)->size;
+	const struct block* block;
+
+	if (ZERO_OR_NULL_PTR(pointer))
+		return 0;
+	block = (const struct block*)pointer - 1;
+	return block->base == NULL ? block->cache->size : block->size;
 }
 
 
@@ -231,7 +248,8 @@ kmem_cache_create(const char* name, unsigned int size, unsigned int align,
 		return NULL;
 	if ((flags & SLAB_HWCACHE_ALIGN) != 0)
 		align = max(align, 64u);
-	cache->align = max_t(size_t, align, sizeof(void*));
+	/* struct block goes before the object */
+	cache->align = max_t(size_t, align, sizeof(struct block));
 	/* struct cache_tail goes behind the object */
 	cache->size = ALIGN(size, sizeof(void*));
 	cache->flags = flags;
@@ -270,13 +288,16 @@ void*
 kmem_cache_alloc(struct kmem_cache* cache, gfp_t flags)
 {
 	struct cache_tail* tail;
-	char* block = kmalloc(cache->size + sizeof(*tail) + cache->align,
-		flags & ~__GFP_ZERO);
+	char* block = kmalloc(sizeof(struct block) + cache->align + cache->size
+		+ sizeof(*tail), flags & ~__GFP_ZERO);
 	void* object;
 
 	if (block == NULL)
 		return NULL;
-	object = (void*)ALIGN((unsigned long)block, cache->align);
+	object = (void*)ALIGN((unsigned long)block + sizeof(struct block),
+		cache->align);
+	((struct block*)object - 1)->base = NULL;
+	((struct block*)object - 1)->cache = cache;
 	tail = (struct cache_tail*)((char*)object + cache->size);
 	tail->block = block;
 	if ((flags & __GFP_ZERO) != 0)
@@ -334,7 +355,8 @@ static DECLARE_WORK(sShrinkWork, shrink_work);
 static int sLowLevel;
 
 
-/* the entries of these frames can be used after this */
+/*	The entries of these frames can be used after this. It does not wait for
+	memory: who gives some back comes here too, and needs sPartsLock. */
 static int
 back_frames(unsigned long pfn, unsigned long count)
 {
@@ -360,6 +382,25 @@ back_frames(unsigned long pfn, unsigned long count)
 			return error;
 	}
 	return 0;
+}
+
+
+/*	The same for a caller that may wait. A frame without its entry is of no use,
+	so it is worth it to wait two seconds for the little that this needs. */
+static int
+back_frames_waiting(unsigned long pfn, unsigned long count)
+{
+	const unsigned long end = jiffies + 2 * HZ;
+
+	for (;;) {
+		int error = back_frames(pfn, count);
+
+		if (error != -ENOMEM || time_after(jiffies, end)
+				|| !lx_haiku_pages_wait(PART_SIZE / PAGE_SIZE)) {
+			return error;
+		}
+		msleep(10);
+	}
 }
 
 
@@ -417,7 +458,9 @@ lx_memory_exit(void)
 struct page*
 pfn_to_page(unsigned long pfn)
 {
-	/* the memory of a card is not RAM and has no struct page */
+	/*	The memory of a card is not RAM and has no struct page. RAM that did not
+		come from here can also have none, when there is no memory for its entry.
+		What this layer gave out has one. */
 	if (WARN_ON_ONCE(pfn >= sFrames) || back_frames(pfn, 1) != 0)
 		return NULL;
 	return lx_page_table + pfn;
@@ -449,7 +492,9 @@ lx_alloc_run(gfp_t flags, unsigned int order)
 	unsigned long count = 1ul << order;
 	bool again = gfpflags_allow_blocking(flags) && (flags & __GFP_NORETRY) == 0;
 	/* nobody waits for memory while giving some back */
-	bool wait = again && (current->flags & PF_MEMALLOC) == 0;
+	const bool may_wait = again && (current->flags & PF_MEMALLOC) == 0;
+	bool wait = may_wait;
+	int error;
 
 	while (lx_haiku_pages_alloc(count,
 			(flags & __GFP_DMA32) != 0 ? 1ull << 32 : 0,
@@ -467,7 +512,14 @@ lx_alloc_run(gfp_t flags, unsigned int order)
 			return NULL;
 		wait = false;
 	}
-	if (back_frames(PHYS_PFN(physical), count) != 0) {
+	do {
+		error = may_wait ? back_frames_waiting(PHYS_PFN(physical), count)
+			: back_frames(PHYS_PFN(physical), count);
+		if (error == 0 || (flags & __GFP_NOFAIL) == 0)
+			break;
+		msleep(1);
+	} while (true);
+	if (error != 0) {
 		lx_haiku_frames_free(PHYS_PFN(physical), count);
 		return NULL;
 	}

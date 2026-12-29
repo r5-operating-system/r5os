@@ -78,7 +78,6 @@ struct kobject *kobject_get(struct kobject *kobj);
 void kobject_del(struct kobject *kobj);
 int kset_register(struct kset *kset);
 void kset_unregister(struct kset *kset);
-#define kset_create_and_add(name, uevent_ops, parent)	((struct kset *)NULL)
 #define to_kset(k)	container_of(k, struct kset, kobj)
 struct bin_attribute;
 struct attribute_group {
@@ -109,8 +108,6 @@ struct kobj_attribute {
 };
 #define sysfs_create_group(kobj, grp)		0
 #define sysfs_remove_group(kobj, grp)		do { } while (0)
-#define sysfs_create_groups(kobj, grp)		0
-#define sysfs_remove_groups(kobj, grp)		do { } while (0)
 #define sysfs_create_files(kobj, attr)		0
 #define sysfs_remove_files(kobj, attr)		do { } while (0)
 #define sysfs_create_file(kobj, attr)		0
@@ -119,10 +116,8 @@ struct kobj_attribute {
 #define sysfs_remove_bin_file(kobj, attr)	do { } while (0)
 #define sysfs_create_link(kobj, target, name)	0
 #define sysfs_remove_link(kobj, name)		do { } while (0)
-#define sysfs_notify(kobj, dir, attr)		do { } while (0)
 #define sysfs_update_group(kobj, grp)		0
 #define sysfs_merge_group(kobj, grp)		0
-#define sysfs_unmerge_group(kobj, grp)		do { } while (0)
 int sysfs_emit(char *buf, const char *fmt, ...) __printf(2, 3);
 int sysfs_emit_at(char *buf, int at, const char *fmt, ...) __printf(3, 4);
 #define sysfs_attr_init(attr)	do { } while (0)
@@ -131,18 +126,15 @@ int sysfs_emit_at(char *buf, int at, const char *fmt, ...) __printf(3, 4);
 #define sysfs_remove_file_from_group(kobj, attr, group)	do { } while (0)
 #define kobj_to_dev(k)	container_of(k, struct device, kobj)
 #define kobject_set_name(kobj, fmt, ...)	0
-#define kobject_uevent(kobj, action)	0
 /* SPDX-SnippetBegin
  * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
  * SPDX-License-Identifier: MIT */
 #define kobject_uevent_env(kobj, action, envp) \
 	({ (void)(kobj); (void)(envp); 0; })
+struct kobject *kobject_create_and_add(const char *name, struct kobject *parent);
 /* SPDX-SnippetEnd */
-#define kobject_create_and_add(name, parent)	((struct kobject *)NULL)
 #define kobject_name(kobj)		((kobj)->name)
 #define KOBJ_CHANGE		2
-#define KOBJ_ADD		0
-#define KOBJ_REMOVE		1
 #define __ATTR(_name, _mode, _show, _store) { \
 	.attr = { .name = __stringify(_name), .mode = (_mode) }, \
 	.show = _show, .store = _store }
@@ -166,7 +158,6 @@ int sysfs_emit_at(char *buf, int at, const char *fmt, ...) __printf(3, 4);
 	struct bin_attribute bin_attr_##_name = { \
 		.attr = { .name = __stringify(_name), .mode = 0444 }, \
 		.read = _name##_read, .size = _size }
-#define BIN_ATTR_ADMIN_RO(_name, _size)	BIN_ATTR_RO(_name, _size)
 #define __BIN_ATTR(_name, _mode, _read, _write, _size) { \
 	.attr = { .name = __stringify(_name), .mode = (_mode) }, \
 	.read = _read, .write = _write, .size = _size }
@@ -268,12 +259,7 @@ struct device_attribute {
 	struct device_attribute dev_attr_##_name = __ATTR(_name, 0600, _name##_show, _name##_store)
 #define device_create_file(dev, attr)	0
 #define device_remove_file(dev, attr)	do { } while (0)
-#define device_add_groups(dev, groups)	0
-#define device_remove_groups(dev, groups)	do { } while (0)
-#define device_add_group(dev, group)	0
-#define device_remove_group(dev, group)	do { } while (0)
 #define devm_device_add_group(dev, group)	0
-#define devm_device_add_groups(dev, groups)	0
 
 struct device_driver {
 	const char *name;
@@ -327,7 +313,6 @@ static inline void dev_set_drvdata(struct device *dev, void *data)
 	dev->driver_data = data;
 }
 #define dev_to_node(dev)		NUMA_NO_NODE
-#define set_dev_node(dev, node)	do { } while (0)
 #define dev_fwnode(dev)			((dev)->fwnode)
 #define dev_of_node(dev)		((dev)->of_node)
 #define device_is_registered(dev)	((dev)->lx_registered)
@@ -338,34 +323,13 @@ int device_add(struct device *dev);
 void device_del(struct device *dev);
 #define device_register(dev)	({ device_initialize(dev); device_add(dev); })
 #define device_unregister(dev)	do { device_del(dev); put_device(dev); } while (0)
-#define device_set_wakeup_capable(dev, val)	do { } while (0)
-#define device_set_wakeup_enable(dev, val)	0
-#define device_wakeup_enable(dev)	0
-#define device_init_wakeup(dev, val)	0
-#define device_can_wakeup(dev)		false
-#define device_may_wakeup(dev)		false
 #define device_link_add(consumer, supplier, flags)	NULL
 #define device_link_del(link)	do { } while (0)
-#define device_link_remove(consumer, supplier)	do { } while (0)
 #define DL_FLAG_STATELESS		(1 << 0)
 #define DL_FLAG_AUTOREMOVE_CONSUMER	(1 << 2)
 #define DL_FLAG_PM_RUNTIME		(1 << 3)
-#define device_property_read_u32(dev, name, val)	(-EINVAL)
-#define device_property_present(dev, name)	false
-#define device_property_read_string(dev, name, val)	(-EINVAL)
-#define device_get_match_data(dev)	NULL
-#define device_lock(dev)		do { } while (0)
 #define dev_is_removable(dev)	false
 typedef int suspend_state_t;
-#define device_unlock(dev)		do { } while (0)
-#define device_trylock(dev)		1
-#define device_lock_assert(dev)	do { } while (0)
-#define device_create(cls, parent, devt, data, fmt, ...)	ERR_PTR(-ENOSYS)
-#define device_destroy(cls, devt)	do { } while (0)
-#define class_create(name)		ERR_PTR(-ENOSYS)
-#define class_destroy(cls)		do { } while (0)
-#define class_register(cls)		0
-#define class_unregister(cls)	do { } while (0)
 #define MKDEV(ma, mi)			(((ma) << 20) | (mi))
 #define MAJOR(dev)				((unsigned int)((dev) >> 20))
 #define MINOR(dev)				((unsigned int)((dev) & ((1U << 20) - 1)))
@@ -442,9 +406,6 @@ void *devm_kmalloc(struct device *dev, size_t size, gfp_t gfp) __malloc;
 void devm_kfree(struct device *dev, const void *p);
 char *devm_kstrdup(struct device *dev, const char *s, gfp_t gfp) __malloc;
 char *devm_kasprintf(struct device *dev, gfp_t gfp, const char *fmt, ...) __printf(3, 4);
-#define devm_ioremap(dev, offset, size)		ioremap(offset, size)
-#define devm_ioremap_wc(dev, offset, size)	ioremap_wc(offset, size)
-#define devm_iounmap(dev, addr)				iounmap(addr)
 #define devm_kmemdup(dev, src, len, gfp) \
 	({ void *__p = devm_kmalloc(dev, len, gfp); if (__p) memcpy(__p, src, len); __p; })
 
@@ -485,7 +446,6 @@ struct dev_pm_domain {
 	void (*dismiss)(struct device *dev);
 	int (*set_performance_state)(struct device *dev, unsigned int state);
 };
-#define dev_pm_domain_set(dev, pd)	do { } while (0)
 /* SPDX-SnippetBegin
  * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
  * SPDX-License-Identifier: MIT */
@@ -497,9 +457,6 @@ struct dev_pm_domain {
 #define PMSG_HIBERNATE	((struct pm_message) { .event = 4 })
 #define PMSG_ON			((struct pm_message) { .event = 0 })
 #define SET_SYSTEM_SLEEP_PM_OPS(s, r)
-#define SET_RUNTIME_PM_OPS(s, r, i)
-#define SYSTEM_SLEEP_PM_OPS(s, r)
-#define RUNTIME_PM_OPS(s, r, i)
 #define pm_sleep_ptr(p)		NULL
 #define pm_ptr(p)			(p)
 /* SPDX-SnippetBegin
@@ -548,26 +505,17 @@ static inline void pm_runtime_allow(struct device *dev)
 #define pm_runtime_use_autosuspend(dev)	do { } while (0)
 #define pm_runtime_dont_use_autosuspend(dev)	do { } while (0)
 #define pm_runtime_set_autosuspend_delay(dev, d)	do { } while (0)
-#define pm_runtime_set_active(dev)		0
-#define pm_runtime_set_suspended(dev)	0
 #define pm_runtime_enable(dev)			do { } while (0)
 #define pm_runtime_disable(dev)			do { } while (0)
 #define pm_runtime_suspended(dev)		false
-#define pm_runtime_active(dev)			true
 #define pm_runtime_status_suspended(dev)	false
-#define pm_runtime_enabled(dev)			false
 #define pm_runtime_suspend(dev)			0
 #define pm_runtime_resume(dev)			0
-#define pm_runtime_idle(dev)			0
 #define pm_runtime_autosuspend(dev)		0
 #define pm_runtime_autosuspend_expiration(dev)	0
 #define ksys_sync_helper()	do { } while (0)
-#define pm_runtime_irq_safe(dev)		do { } while (0)
-#define pm_runtime_no_callbacks(dev)	do { } while (0)
-#define pm_suspend_via_firmware()		false
 #define pm_resume_via_firmware()		false
 #define pm_suspend_target_state			0
-#define pm_suspend_default_s2idle()		false
 #define pm_hibernate_is_recovering()	false
 #define pm_hibernation_mode_is_suspend()	false
 #define PM_SUSPEND_ON		0
@@ -577,6 +525,5 @@ static inline void pm_runtime_allow(struct device *dev)
 #define DPM_FLAG_NO_DIRECT_COMPLETE	1
 #define DPM_FLAG_SMART_SUSPEND		4
 #define DPM_FLAG_MAY_SKIP_RESUME	8
-#define device_pm_wait_for_dev(a, b)	0
 
 #endif /* _LX_DEVICE_H */

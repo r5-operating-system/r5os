@@ -89,6 +89,12 @@ test_managed(void)
 	char* text;
 
 	sOrder = 0;
+	/* nothing was ever added to it, and each of them can be the first */
+	devres_close_group(&device, NULL);
+	memset(&device.devres_head, 0, sizeof(device.devres_head));
+	devres_remove_group(&device, NULL);
+	memset(&device.devres_head, 0, sizeof(device.devres_head));
+	CHECK(devres_release_group(&device, NULL) == -ENOENT);
 	device_initialize(&device);
 	CHECK(dev_set_name(&device, "card%d", 0) == 0);
 	CHECK(strcmp(dev_name(&device), "card0") == 0);
@@ -264,6 +270,12 @@ test_config(void)
 	rom = pci_map_rom(card, &size);
 	CHECK(rom != NULL && size == 0x10000 && readw(rom) == 0xaa55);
 	pci_unmap_rom(card, rom);
+	pci_read_config_dword(card, PCI_ROM_ADDRESS, &after);
+	CHECK(before == after);
+	/* one that has an address and no size */
+	host_card_rom(false);
+	CHECK(pci_map_rom(card, &size) == NULL);
+	host_card_rom(true);
 	pci_read_config_dword(card, PCI_ROM_ADDRESS, &after);
 	CHECK(before == after);
 
@@ -562,7 +574,29 @@ static struct {
 	int inside;
 	bool from_handler;
 	bool stop;
+	/* asked for by the handler; then "inside" must be 0 */
+	struct tasklet_struct tasklet;
+	struct irq_work work;
+	int asks;
+	int tasklets;
+	int works;
 } sState;
+
+
+static void
+after_handler(struct tasklet_struct* tasklet)
+{
+	CHECK(READ_ONCE(sState.inside) == 0);
+	WRITE_ONCE(sState.tasklets, sState.tasklets + 1);
+}
+
+
+static void
+work_after_handler(struct irq_work* work)
+{
+	CHECK(READ_ONCE(sState.inside) == 0);
+	WRITE_ONCE(sState.works, sState.works + 1);
+}
 
 
 static irqreturn_t
@@ -572,6 +606,10 @@ handle(int irq, void* data)
 	CHECK(atomic_inc_return((atomic_t*)&sState.inside) == 1);
 	CHECK(READ_ONCE(sState.alive) == 1 && data == &sState);
 	mutex_lock(&sState.lock);
+	for (int i = 0; i < sState.asks; i++) {
+		tasklet_schedule(&sState.tasklet);
+		CHECK(irq_work_queue(&sState.work));
+	}
 	if (sState.pause != 0)
 		msleep(sState.pause);
 	sState.handled++;
@@ -620,6 +658,16 @@ keep_interrupting(void* data)
 }
 
 
+static int
+switch_on_slowly(void* irq)
+{
+	host_slow_signals(30);
+	enable_irq((long)irq);
+	host_slow_signals(0);
+	return 0;
+}
+
+
 static void
 test_interrupts(void)
 {
@@ -654,6 +702,44 @@ test_interrupts(void)
 	}
 	sState.pause = 0;
 
+	/* what the handler asks for, also twice, begins once and after it */
+	tasklet_setup(&sState.tasklet, after_handler);
+	init_irq_work(&sState.work, work_after_handler);
+	sState.tasklets = sState.works = 0;
+	sState.asks = 2;
+	sState.pause = 5;
+	for (i = 1; i <= 20; i++) {
+		CHECK(host_card_interrupt());
+		synchronize_irq(irq);
+		irq_work_sync(&sState.work);
+		tasklet_unlock_wait(&sState.tasklet);
+		for (before = 0; READ_ONCE(sState.tasklets) < i && before < 1000; before++)
+			msleep(1);
+		CHECK(READ_ONCE(sState.tasklets) == i && READ_ONCE(sState.works) == i);
+	}
+	sState.asks = sState.pause = 0;
+
+	/* asked for while it is off; the driver counts it back by itself, as i915 */
+	tasklet_disable(&sState.tasklet);
+	tasklet_schedule(&sState.tasklet);
+	msleep(10);
+	CHECK(READ_ONCE(sState.tasklets) == 20);
+	atomic_dec(&sState.tasklet.count);
+	tasklet_schedule(&sState.tasklet);
+	for (before = 0; READ_ONCE(sState.tasklets) < 21 && before < 1000; before++)
+		msleep(1);
+	CHECK(READ_ONCE(sState.tasklets) == 21);
+	/* and with the layer's own call */
+	tasklet_disable(&sState.tasklet);
+	tasklet_schedule(&sState.tasklet);
+	msleep(10);
+	CHECK(READ_ONCE(sState.tasklets) == 21);
+	tasklet_enable(&sState.tasklet);
+	for (before = 0; READ_ONCE(sState.tasklets) < 22 && before < 1000; before++)
+		msleep(1);
+	CHECK(READ_ONCE(sState.tasklets) == 22);
+	tasklet_kill(&sState.tasklet);
+
 	/* switched off twice: what comes waits until it is on again */
 	before = handled();
 	disable_irq(irq);
@@ -684,6 +770,17 @@ test_interrupts(void)
 	sState.from_handler = false;
 	CHECK(strcmp(free_irq(irq, &sState), "card") == 0);
 	CHECK(!host_card_interrupt());
+
+	/* it goes while another thread is switching it on */
+	for (i = 0; i < 3; i++) {
+		CHECK(request_irq(irq, handle, 0, "card", &sState) == 0);
+		disable_irq(irq);
+		task = kthread_run(switch_on_slowly, (void*)(long)irq, "slow");
+		msleep(10);
+		free_irq(irq, &sState);
+		msleep(40);
+		kthread_stop(task);
+	}
 
 	/* the second handler, for slow work */
 	sState.slow = 0;

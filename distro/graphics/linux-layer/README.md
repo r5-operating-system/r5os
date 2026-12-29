@@ -101,7 +101,7 @@ A program that maps a buffer gets an ordinary area of Haiku. It is empty at firs
 
 - **`r5_drm_no_screen.c`** is for every driver. A program that asks about a screen hears `EOPNOTSUPP`, as Linux says for a card without one. A driver that still says it has a screen (`DRIVER_MODESET`) is refused with a line in the log.
 - **`r5_i915_no_screen.c`** is for `i915`, which knows cards without a screen. It does the same as Linux's code then: an empty description, and `DRIVER_MODESET` off. There is no code here that can write a register. The memory that the firmware keeps for graphics is reported as empty, because R5's first picture is in it.
-- **The screen's interrupts are not answered here.** `intel_extreme` keeps the only handler of the card (design, section 5). `i915`'s own handler must not be installed next to this: a screen interrupt would come again and again. That is for step L3.
+- **The screen's interrupts are not answered here.** `intel_extreme` keeps the only handler of the card (design, section 5). `i915`'s own handler must not be installed next to this: a screen interrupt would come again and again. `i915/r5_i915_irq.c` sees to that.
 
 - **`r5_amdgpu_no_screen.c`** is for `amdgpu`, which expects a block for the screen in its list of parts. It gets one that does nothing.
 
@@ -144,6 +144,22 @@ Only for x86_64, where the kernel sees all memory at one place. A card is looked
 - **The end.** Haiku could still ask for memory while the layer went away, and an RCU callback that queued another one was forgotten. Both are waited for.
 - **Finding cards by their base class** compared the wrong bits.
 - `time64_to_tm()` used a value of which only half was set. No caller; left out.
+- **An interrupt's event** went away while another thread could still signal it. It goes with the interrupt now.
+- **What a handler asks for began too early.** On Linux a tasklet or `irq_work` that the handler of an interrupt asks for begins after that handler. Here it began at once, in another thread. `i915` clears what it read of an interrupt after it asked, so what its tasklet caused in between was lost, and a job stood still until `i915` looked by itself, once a second. It is rare: on the made-up card 2 of about 630 starts were late, and none of 501 since. Now such a request waits until the handler is done.
+- **A tasklet that was asked for while it was off** never ran again when the driver counted it back by itself and then asked again, as `i915` does after a reset. Its end then waited for ever. Asking queues it now, whatever was asked before.
+- **Walking a tree without its lock**, as `i915` does, read a link twice, and it could have changed in between. Each link is read once now.
+- **Memory that was freed too early.** On Linux the holder of a spinlock, an interrupt handler, a tasklet, `irq_work` and a timer all count as RCU readers, and so does code with interrupts or preemption off. Here only `rcu_read_lock()` did. `i915` gives up a timeline as soon as its last fence is marked, while the code that marked it is still busy with it; that memory could be free by then. All of them count now, each in one of 64 places, so that they do not wait for each other.
+- **Delayed work.** `flush_delayed_work()` took an item that was already in the queue out of it, so who waited for it with `flush_work()` went on too early, and in a queue that was being emptied the work was lost. An item in the queue stays there now. When `mod_delayed_work()` gives an item another time, who waits for it goes on: Linux promises only the end of what was queued when the wait began.
+- **Tables without memory.** `xa_store()` and the others asked for memory with the lock of the table, and a driver that gives memory back may need that lock. They ask without it now, and look again. The forms with `__` do the same, as Linux says; IDR and radix trees stay with the caller's own lock.
+- **Pages without memory.** The list of pages waited for memory, also for a caller that may not wait.
+- **A task without a record** stops the computer with a clear message; it went on with a pointer that was not there.
+- **Registers that do not begin at a page** stayed mapped after `iounmap()`.
+- **The pages of a scatter list as the card sees it** ended with a crash when an IOMMU had made fewer entries of it.
+- **`FIELD_FIT()`** said yes to a number that fell off the end of the field.
+- **A wait with the lock of its queue** (`wait_event_interruptible_locked()`) looked at the condition without that lock.
+- **`msleep_interruptible()`** did not end at a signal.
+- **A list link** was written in two steps that another thread could see (`list_replace()` and others).
+- **79 names that nobody used** and that only pretended to do something are gone, such as `device_lock()` without a lock.
 
 ## Tests
 
@@ -169,9 +185,33 @@ Buffers in a program's memory lower the free memory by about 3 MiB a round. That
 
 `shell.cpp` and `shell_card.c` test R5's shell on the layer; `distro/graphics/gpu-shell/README.md` describes them.
 
+## Intel's driver under the shell
+
+`i915/` connects Linux's `i915` to R5's shell (`distro/graphics/gpu-shell/r5_core.h`). **Linux's files are not changed.** Where R5 needs something else, a file of R5's own includes that file of Linux as it is and gives one function another name.
+
+| File | What |
+|---|---|
+| `r5_i915.h` | What R5's driver of the card gives and gets: where the card is, which part of the table of addresses the screen uses, and the interrupt |
+| `r5_i915.c` | Starting and stopping, files, buffers, addresses, jobs and fences |
+| `r5_i915_execbuffer.c` | A job whose list of buffers is in the kernel already |
+| `r5_i915_irq.c` | The interrupt stays with R5's driver of the screen. The handler for the engines runs in a thread, because a lock of the layer can sleep |
+| `r5_i915_place.c` | The screen's part of the table of addresses is left alone, and so is the window on the card's memory |
+
+What is not as on Linux:
+
+- **A buffer has one address in a program, and all of it.** The shell refuses the rest (`whole_buffers`, `gpu-shell/README.md`).
+- **No waiting inside a job.** Where `i915` would wait for another job to make room, the shell hears "busy" and asks again later.
+- **A job ends after 10 seconds** (`CONFIG_DRM_I915_REQUEST_TIMEOUT`), as in R5's own drivers. Linux takes 20. A job that lets nobody go first ends after about 3 seconds.
+- **`ioremap_wc()` is `ioremap()`.** The kernel refuses a second mapping of the same registers with another type, and the first one is uncached.
+- **Rights are not kept.** A buffer that a program maps for reading only can be written by the card.
+
+`scripts/test-linux-i915.sh` runs it on a PC. `intel_card.c` is a made-up card with graphics version 9: registers, a table of addresses, page tables, four engines that read real rings and commands, and the interrupt. `i915_shell.cpp` has the programs: they make buffers, give jobs, share, move a buffer while a job uses it, hang, and end with work still running. It runs once with a check of the memory and once with a check for threads that get in each other's way. `races.py` reads what the second one reports. It passes a word that `i915` reads with a mark and writes without one, as Linux does in many places, and a few pairs that it names with a reason. Anything else is a fault.
+
+**A made-up card cannot show:** the card's caches and its table of recent addresses, power and waking up, speed, faults in the design of a chip and what `i915` does about them, sensors, graphics versions 11 and 12, how long the screen waits for its interrupt, and whether `intel_extreme` and `i915` get along on one card.
+
 ## Still to come
 
-The rest of step L2: `i915` as a driver that R5 can load. `check-linux-layer-haiku.sh` compiles and links it against Haiku's kernel, 158 files with 1.4 MB of code. **Nothing of `i915` has run.** Two things were found by building it with Haiku's own compiler and headers: Haiku's kernel has a `cancel_timer()` too, so `i915`'s own is called `i915_cancel_timer()` in the build; and the layer did not say that it is for x86, so files of Linux left out what only that processor needs.
+The rest of step L2: `i915` as a driver that R5 can load. `check-linux-layer-haiku.sh` compiles and links it against Haiku's kernel. **It has run on a PC and on a made-up card only,** not in R5's kernel. What is missing is the side of R5: `intel_extreme` must share the card (step L2b), and a driver must hand it to `r5_i915_start()`. Two things were found by building it with Haiku's own compiler and headers: Haiku's kernel has a `cancel_timer()` too, so `i915`'s own is called `i915_cancel_timer()` in the build; and the layer did not say that it is for x86, so files of Linux left out what only that processor needs.
 
 **`amdgpu` compiles and links too**, 370 files with 4.7 MB of code, of which 363 are Linux's own files of it. Nothing of it has run, and step L5 comes after the Intel test. What is left out and what is missing is in `docs/design/gpu-linux-core/README.md`.
 
@@ -180,6 +220,8 @@ Known and open:
 - `stop_machine()` does not stop the other processors. `i915` uses it for Broxton with an IOMMU, so that must not start.
 - Requests to keep the processor awake (`cpu_latency_qos`) do nothing. `i915` needs them on Valleyview, so that must not start either.
 - The part of Intel's separate cards that is a device of its own (GSC) is not there, and neither is a report after a card hung.
+- `pfn_to_page()` answers NULL for memory that the layer did not give out. No file that is built asks that: `amdgpu`'s two that would are for debugging and need `pfn_valid()`, which the layer does not have.
+- In `i915` itself, `heartbeat()` and `idle_pulse()` change one pointer (`heartbeat.systole`) without a common lock. When a job is stopped at that moment, the memory of one request can stay behind. It is so in Linux too, and its files are not changed here.
 - `down_read_interruptible()`, `down_read_killable()` and `down_write_killable()` do not end at a signal.
 - The bitmap formats `%pb` and `%pbl` write only the address.
 - Firmware is read without comparing its SHA-256 with a table. The design asks for that; the table comes with the core (step L2).

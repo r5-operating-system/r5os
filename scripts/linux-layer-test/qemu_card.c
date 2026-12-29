@@ -246,6 +246,7 @@ void
 test_qemu_card(void)
 {
 	struct pci_dev* card = pci_get_device(0x1234, 0x11e8, NULL);
+	void __iomem* part;
 	int irq;
 
 	CHECK(card != NULL);
@@ -285,6 +286,14 @@ test_qemu_card(void)
 #endif
 	free_irq(irq, &sCard);
 	pci_free_irq_vectors(card);
+	/* registers that do not begin at a page: the mapping goes all the same */
+	part = ioremap(pci_resource_start(card, 0) + CARD_INVERT, 4);
+	CHECK(part != NULL);
+	if (part != NULL) {
+		writel(0x12345678, part);
+		CHECK(readl(sCard.registers + CARD_INVERT) == ~0x12345678u);
+		iounmap(part);
+	}
 	iounmap(sCard.registers);
 
 out:

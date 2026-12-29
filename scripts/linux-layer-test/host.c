@@ -380,6 +380,9 @@ lx_haiku_event_create(void)
 }
 
 
+static __thread int tSlowSignals;
+
+
 void
 lx_haiku_event_delete(void* event)
 {
@@ -388,9 +391,18 @@ lx_haiku_event_delete(void* event)
 
 
 void
+host_slow_signals(int ms)
+{
+	tSlowSignals = ms;
+}
+
+
+void
 lx_haiku_event_signal(void* _event)
 {
 	struct event* event = _event;
+	if (tSlowSignals > 0)
+		usleep(tSlowSignals * 1000);
 	pthread_mutex_lock(&event->lock);
 	event->signalled = true;
 	pthread_cond_broadcast(&event->changed);
@@ -666,6 +678,20 @@ lx_thread_id
 lx_haiku_current_team(void)
 {
 	return tTeam;
+}
+
+
+int
+host_looks(void)
+{
+	return getenv("LOOK") != NULL;
+}
+
+
+void
+host_be_team(int team)
+{
+	tTeam = team;
 }
 
 
@@ -1067,9 +1093,24 @@ lx_haiku_reserve(unsigned long size)
 }
 
 
+static int sBackingRefusals;
+
+
+int
+host_refuse_backing(int count)
+{
+	return __atomic_exchange_n(&sBackingRefusals, count, __ATOMIC_SEQ_CST);
+}
+
+
 int
 lx_haiku_reserve_back(void* base, unsigned long offset, unsigned long size)
 {
+	/* one thread at a time tests this */
+	if (__atomic_load_n(&sBackingRefusals, __ATOMIC_SEQ_CST) > 0) {
+		__atomic_sub_fetch(&sBackingRefusals, 1, __ATOMIC_SEQ_CST);
+		return -ENOMEM;
+	}
 	return mprotect((char*)base + offset, size, PROT_READ | PROT_WRITE) == 0
 		? 0 : -ENOMEM;
 }

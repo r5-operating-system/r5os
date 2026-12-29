@@ -394,30 +394,47 @@ queue_delayed_work_on(int cpu, struct workqueue_struct* queue,
 }
 
 
+static bool
+is_queued_locked(struct work_struct* work)
+{
+	return !list_empty(&work->entry);
+}
+
+
+/*	Takes an item off its timer. False when it was not there any more: it can be
+	in a queue then, or have run. A caller that gets true has the item, still
+	marked as pending. */
+static bool
+take_from_timer_locked(struct delayed_work* delayed)
+{
+	bool stopped;
+
+	if (timer_delete(&delayed->timer))
+		return true;
+	/*	The timer goes off at this moment, and waits for our lock. The item can
+		run then and start the timer again; if that is what was stopped here, the
+		item is ours. */
+	spin_unlock(&sLock);
+	stopped = timer_delete_sync(&delayed->timer);
+	spin_lock(&sLock);
+	return stopped;
+}
+
+
 /*	Takes an item off its queue or its timer. Whether it was on one. */
 static bool
 take_back_locked(struct work_struct* work, struct delayed_work* delayed)
 {
 	while (test_bit(WORK_STRUCT_PENDING_BIT, bits_of(work))) {
-		if (!list_empty(&work->entry)) {
+		if (is_queued_locked(work)) {
 			list_del_init(&work->entry);
 			number_done_locked(work->lx_number);
 			wake_up_all(&sDone);
 		} else if (delayed == NULL) {
 			/* it waits for RCU, and nobody takes it from there */
 			return false;
-		} else if (!timer_delete(&delayed->timer)) {
-			bool stopped;
-
-			/*	The timer goes off at this moment, and waits for our lock. The
-				item can run then and start the timer again; if that is what
-				was stopped here, the item is ours. */
-			spin_unlock(&sLock);
-			stopped = timer_delete_sync(&delayed->timer);
-			spin_lock(&sLock);
-			if (!stopped)
-				continue;
-		}
+		} else if (!take_from_timer_locked(delayed))
+			continue;
 		clear_bit(WORK_STRUCT_PENDING_BIT, bits_of(work));
 		return true;
 	}
@@ -425,15 +442,28 @@ take_back_locked(struct work_struct* work, struct delayed_work* delayed)
 }
 
 
+/*	Who waits in flush_work() for an item that gets another time here does not
+	wait for that: it can be far away, and Linux only promises the end of what
+	was queued when the wait began. An item that is in the queue and has to run
+	at once stays there, so then the waiter gets that. It also stays in a queue
+	that is being emptied: that takes nothing new, and the item would be lost. */
 bool
 mod_delayed_work_on(int cpu, struct workqueue_struct* queue,
 	struct delayed_work* delayed, unsigned long delay)
 {
+	struct work_struct* work = &delayed->work;
 	bool pending;
 
+	if (queue == NULL)
+		queue = system_wq;
 	spin_lock(&sLock);
-	pending = take_back_locked(&delayed->work, delayed);
-	queue_delayed_locked(queue, delayed, delay);
+	if (is_queued_locked(work) && ((delay == 0 && work->wq == queue)
+			|| work->wq->draining != 0)) {
+		pending = true;
+	} else {
+		pending = take_back_locked(work, delayed);
+		queue_delayed_locked(queue, delayed, delay);
+	}
 	spin_unlock(&sLock);
 	return pending;
 }
@@ -533,38 +563,55 @@ enable_work(struct work_struct* work)
 }
 
 
-bool
-flush_work(struct work_struct* work)
+static bool
+flush_locked(struct work_struct* work)
 {
 	struct worker* self = this_worker();
-	struct worker* runner;
-	bool waited = true;
+	struct worker* runner = runner_of_locked(work);
 
-	spin_lock(&sLock);
-	runner = runner_of_locked(work);
 	if (runner != NULL && runner == self)
-		waited = false;
-	else if (!list_empty(&work->entry))
+		return false;
+	if (!list_empty(&work->entry))
 		wait_for_number_locked(work->lx_number);
 	else if (runner != NULL)
 		wait_for_number_locked(runner->number);
 	else
-		waited = false;
+		return false;
+	return true;
+}
+
+
+bool
+flush_work(struct work_struct* work)
+{
+	bool waited;
+
+	spin_lock(&sLock);
+	waited = flush_locked(work);
 	spin_unlock(&sLock);
 	return waited;
 }
 
 
+/*	An item that is in its queue already stays there: somebody else may wait for
+	it, and the queue may take nothing new. */
 bool
 flush_delayed_work(struct delayed_work* delayed)
 {
+	struct work_struct* work = &delayed->work;
+	bool waited;
+
 	spin_lock(&sLock);
-	if (take_back_locked(&delayed->work, delayed)) {
-		set_bit(WORK_STRUCT_PENDING_BIT, bits_of(&delayed->work));
-		insert_locked(delayed->wq, &delayed->work);
+	while (test_bit(WORK_STRUCT_PENDING_BIT, bits_of(work))
+			&& !is_queued_locked(work)) {
+		if (take_from_timer_locked(delayed)) {
+			insert_locked(delayed->wq, work);
+			break;
+		}
 	}
+	waited = flush_locked(work);
 	spin_unlock(&sLock);
-	return flush_work(&delayed->work);
+	return waited;
 }
 
 

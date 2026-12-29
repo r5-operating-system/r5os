@@ -181,6 +181,10 @@ lx_haiku_mmap(void* file, unsigned long long offset, unsigned long size,
 		if (sViews[i].buffer == NULL)
 			view = &sViews[i];
 	}
+	if (view == NULL) {
+		host_fail("more areas than there is room for");
+		abort();
+	}
 	view->first = 0;
 	view->count = buffer->count;
 	view->frames = calloc(buffer->count, sizeof(unsigned long));
@@ -331,7 +335,7 @@ lx_haiku_unmap_files(void)
 	The page cannot go while this has the lock of the buffer, as a processor
 	is done with it before the kernel goes on after taking it away. */
 static bool
-use_word(char* address, unsigned int* value, bool write)
+use_word_as(char* address, unsigned int* value, bool write, bool meanwhile)
 {
 	for (;;) {
 		unsigned long page = ((unsigned long)address - VIEWS_BASE) % VIEW_SIZE
@@ -357,7 +361,11 @@ use_word(char* address, unsigned int* value, bool write)
 			unsigned int* word = (unsigned int*)((char*)lx_haiku_physical_map()
 				+ frame * PAGE + (unsigned long)address % PAGE);
 
-			if (write)
+			if (meanwhile && write)
+				__atomic_store_n(word, *value, __ATOMIC_RELEASE);
+			else if (meanwhile)
+				*value = __atomic_load_n(word, __ATOMIC_ACQUIRE);
+			else if (write)
 				*word = *value;
 			else
 				*value = *word;
@@ -381,12 +389,51 @@ use_word(char* address, unsigned int* value, bool write)
 }
 
 
+static bool
+use_word(char* address, unsigned int* value, bool write)
+{
+	return use_word_as(address, value, write, false);
+}
+
+
 int
 host_copy(void* address)
 {
 	unsigned int value;
 
 	return use_word(address, &value, false) ? 0 : 1;
+}
+
+
+/*	The program reads or writes a word of what lx_haiku_mmap() gave it; false when
+	it would get a signal. */
+bool
+host_word(void* address, unsigned int* value, bool write)
+{
+	return use_word(address, value, write);
+}
+
+
+bool
+host_word_meanwhile(void* address, unsigned int* value, bool write)
+{
+	return use_word_as(address, value, write, true);
+}
+
+
+void*
+host_area_address(int area)
+{
+	return (void*)(VIEWS_BASE + area * VIEW_SIZE);
+}
+
+
+void
+host_area_gone(void* address)
+{
+	pthread_rwlock_wrlock(&sSpace);
+	view_delete(view_at((unsigned long)address));
+	pthread_rwlock_unlock(&sSpace);
 }
 
 

@@ -17,10 +17,11 @@ static inline void
 __r5_list_link_rcu(struct list_head* entry, struct list_head* before,
 	struct list_head* after)
 {
-	entry->next = after;
-	entry->prev = before;
+	/* one that was in the list before may still have a reader */
+	WRITE_ONCE(entry->next, after);
+	WRITE_ONCE(entry->prev, before);
 	smp_store_release(&before->next, entry);
-	after->prev = entry;
+	WRITE_ONCE(after->prev, entry);
 }
 
 
@@ -42,7 +43,7 @@ static inline void
 list_del_rcu(struct list_head* entry)
 {
 	__r5_list_unlink(entry);
-	entry->prev = LIST_POISON2;
+	WRITE_ONCE(entry->prev, LIST_POISON2);
 }
 
 

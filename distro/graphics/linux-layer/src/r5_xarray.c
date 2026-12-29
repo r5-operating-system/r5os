@@ -24,6 +24,15 @@ struct lx_xa_node {
 };
 
 
+/*	Where a change gets its nodes: the row, and when that is empty the
+	allocator. "missing" is not 0 when both had none: so many it needs. */
+struct supply {
+	gfp_t gfp;
+	struct lx_xa_node* nodes;	/* through "parent" */
+	unsigned int missing;
+};
+
+
 static inline unsigned int
 place_of(const struct lx_xa_node* node, unsigned long index)
 {
@@ -131,10 +140,14 @@ remove_empty(struct xarray* xa, struct lx_xa_node* node)
 
 static struct lx_xa_node*
 new_node(struct lx_xa_node* parent, unsigned int place, unsigned int shift,
-	gfp_t gfp)
+	struct supply* supply)
 {
-	struct lx_xa_node* node = kzalloc(sizeof(*node), gfp & ~__GFP_ZERO);
+	struct lx_xa_node* node = supply->nodes;
 
+	if (node != NULL)
+		supply->nodes = node->parent;
+	else
+		node = kzalloc(sizeof(*node), supply->gfp & ~__GFP_ZERO);
 	if (node != NULL) {
 		node->parent = parent;
 		node->place = place;
@@ -144,9 +157,36 @@ new_node(struct lx_xa_node* parent, unsigned int place, unsigned int shift,
 }
 
 
+/* how many nodes make_leaf() makes */
+static unsigned int
+count_missing(struct xarray* xa, unsigned long index)
+{
+	struct lx_xa_node* node = xa->lx_root;
+	unsigned int shift = node != NULL ? node->shift : 0;
+	unsigned int count = node != NULL ? 0 : 1;
+
+	while (shift + NODE_BITS < BITS_PER_LONG
+			&& index >> (shift + NODE_BITS) != 0) {
+		shift += NODE_BITS;
+		/* without a root there is only one at the top */
+		if (node != NULL)
+			count++;
+	}
+	/* under a new node there is nothing yet for this number */
+	while (count == 0 && node->shift != 0) {
+		shift = node->shift;
+		node = node->slots[place_of(node, index)];
+		if (node == NULL)
+			break;
+		shift = 0;
+	}
+	return count + shift / NODE_BITS;
+}
+
+
 /* leaf_of(), with the nodes that are missing; NULL without memory */
 static struct lx_xa_node*
-make_leaf(struct xarray* xa, unsigned long index, gfp_t gfp)
+make_leaf(struct xarray* xa, unsigned long index, struct supply* supply)
 {
 	struct lx_xa_node* node = xa->lx_root;
 
@@ -157,14 +197,14 @@ make_leaf(struct xarray* xa, unsigned long index, gfp_t gfp)
 				&& index >> (shift + NODE_BITS) != 0) {
 			shift += NODE_BITS;
 		}
-		node = new_node(NULL, 0, shift, gfp);
+		node = new_node(NULL, 0, shift, supply);
 		if (node == NULL)
 			return NULL;
 		__atomic_store_n(&xa->lx_root, node, __ATOMIC_RELEASE);
 	}
 	while (index > last_of(node)) {
 		struct lx_xa_node* above = new_node(NULL, 0,
-			node->shift + NODE_BITS, gfp);
+			node->shift + NODE_BITS, supply);
 		unsigned int mark;
 
 		if (above == NULL)
@@ -183,7 +223,7 @@ make_leaf(struct xarray* xa, unsigned long index, gfp_t gfp)
 		struct lx_xa_node* below = node->slots[place];
 
 		if (below == NULL) {
-			below = new_node(node, place, node->shift - NODE_BITS, gfp);
+			below = new_node(node, place, node->shift - NODE_BITS, supply);
 			if (below == NULL) {
 				remove_empty(xa, node);
 				return NULL;
@@ -199,15 +239,20 @@ make_leaf(struct xarray* xa, unsigned long index, gfp_t gfp)
 
 /* puts the entry there, NULL for none, and gives what was there */
 static void*
-replace(struct xarray* xa, unsigned long index, void* entry, gfp_t gfp)
+replace(struct xarray* xa, unsigned long index, void* entry,
+	struct supply* supply)
 {
-	struct lx_xa_node* node = entry != NULL ? make_leaf(xa, index, gfp)
+	struct lx_xa_node* node = entry != NULL ? make_leaf(xa, index, supply)
 		: leaf_of(xa, index);
 	unsigned int place = index & NODE_MASK;
 	void* old;
 
-	if (node == NULL)
-		return entry != NULL ? XA_ERROR(-ENOMEM) : NULL;
+	if (node == NULL) {
+		if (entry == NULL)
+			return NULL;
+		supply->missing = count_missing(xa, index);
+		return XA_ERROR(-ENOMEM);
+	}
 	old = node->slots[place];
 	if (old == entry)
 		return old;
@@ -335,53 +380,129 @@ xa_load(struct xarray* xa, unsigned long index)
 }
 
 
+/* #pragma mark - changing an entry */
+
+/*	A change may need nodes, and to get memory can mean that a driver gives some
+	back. That must not happen with the lock: the driver may come back here for
+	it. So a change first asks for what is there at once. When that is not
+	enough and the caller can wait, the lock goes, the nodes are made, and all of
+	it is done again, because something else can be in the table by then. Linux
+	promises the same for the calls with the two underscores. */
+
+
+/* whether to try again */
+static bool
+make_nodes(struct xarray* xa, struct supply* supply, gfp_t gfp)
+{
+	unsigned int count = supply->missing;
+
+	if (count == 0 || !gfpflags_allow_blocking(gfp))
+		return false;
+	xa_unlock(xa);
+	for (; count > 0; count--) {
+		struct lx_xa_node* node = kzalloc(sizeof(*node), gfp & ~__GFP_ZERO);
+
+		if (node == NULL)
+			break;
+		node->parent = supply->nodes;
+		supply->nodes = node;
+	}
+	xa_lock(xa);
+	return count == 0;
+}
+
+
+static void
+free_nodes(struct supply* supply)
+{
+	while (supply->nodes != NULL) {
+		struct lx_xa_node* node = supply->nodes;
+
+		supply->nodes = node->parent;
+		kfree(node);
+	}
+}
+
+
+#define SUPPLIED(xa, _gfp, call) \
+	({ \
+		struct supply supply = { .gfp = (_gfp) & ~__GFP_DIRECT_RECLAIM }; \
+		__typeof__(call) __result; \
+		do { \
+			supply.missing = 0; \
+			__result = call; \
+		} while (make_nodes(xa, &supply, _gfp)); \
+		free_nodes(&supply); \
+		__result; \
+	})
+#define LOCKED(xa, type, call) \
+	({ type __result; xa_lock(xa); __result = call; xa_unlock(xa); __result; })
+
+
 void*
 __xa_store(struct xarray* xa, unsigned long index, void* entry, gfp_t gfp)
 {
 	/* in a table that gives out numbers, NULL keeps the number taken */
 	if (entry == NULL && (xa->xa_flags & (XA_FLAGS_ALLOC | XA_FLAGS_ALLOC1)) != 0)
 		entry = XA_ZERO_ENTRY;
-	return visible(replace(xa, index, entry, gfp));
+	return visible(SUPPLIED(xa, gfp, replace(xa, index, entry, &supply)));
 }
 
 
 void*
 __xa_erase(struct xarray* xa, unsigned long index)
 {
-	return visible(replace(xa, index, NULL, 0));
+	/* this needs no nodes */
+	return visible(replace(xa, index, NULL, NULL));
 }
 
 
 /* a place that is only kept free counts as empty */
-void*
-__xa_cmpxchg(struct xarray* xa, unsigned long index, void* old, void* entry,
-	gfp_t gfp)
+static void*
+exchange(struct xarray* xa, unsigned long index, void* old, void* entry,
+	struct supply* supply)
 {
 	void* now = xa_load(xa, index);
 
 	if (now != old)
 		return now;
-	entry = replace(xa, index, entry, gfp);
+	entry = replace(xa, index, entry, supply);
 	return xa_is_err(entry) ? entry : now;
 }
 
 
+void*
+__xa_cmpxchg(struct xarray* xa, unsigned long index, void* old, void* entry,
+	gfp_t gfp)
+{
+	return SUPPLIED(xa, gfp, exchange(xa, index, old, entry, &supply));
+}
+
+
 /* -EBUSY also for a place that is kept free */
-int
-__xa_insert(struct xarray* xa, unsigned long index, void* entry, gfp_t gfp)
+static int
+insert(struct xarray* xa, unsigned long index, void* entry,
+	struct supply* supply)
 {
 	struct lx_xa_node* node = leaf_of(xa, index);
 
 	if (node != NULL && node->slots[index & NODE_MASK] != NULL)
 		return -EBUSY;
 	return xa_err(replace(xa, index, entry != NULL ? entry : XA_ZERO_ENTRY,
-		gfp));
+		supply));
 }
 
 
 int
-__xa_alloc(struct xarray* xa, u32* index, void* entry, struct xa_limit limit,
-	gfp_t gfp)
+__xa_insert(struct xarray* xa, unsigned long index, void* entry, gfp_t gfp)
+{
+	return SUPPLIED(xa, gfp, insert(xa, index, entry, &supply));
+}
+
+
+static int
+give_number(struct xarray* xa, u32* index, void* entry, struct xa_limit limit,
+	struct supply* supply)
 {
 	unsigned long found;
 	unsigned long min = limit.min;
@@ -394,24 +515,32 @@ __xa_alloc(struct xarray* xa, u32* index, void* entry, struct xa_limit limit,
 	/*	first: "index" can be in what the entry points at, and a reader sees the
 		entry at once */
 	WRITE_ONCE(*index, found);
-	old = replace(xa, found, entry != NULL ? entry : XA_ZERO_ENTRY, gfp);
+	old = replace(xa, found, entry != NULL ? entry : XA_ZERO_ENTRY, supply);
 	return xa_err(old);
 }
 
 
 int
-__xa_alloc_cyclic(struct xarray* xa, u32* index, void* entry,
-	struct xa_limit limit, u32* next, gfp_t gfp)
+__xa_alloc(struct xarray* xa, u32* index, void* entry, struct xa_limit limit,
+	gfp_t gfp)
+{
+	return SUPPLIED(xa, gfp, give_number(xa, index, entry, limit, &supply));
+}
+
+
+static int
+give_next_number(struct xarray* xa, u32* index, void* entry,
+	struct xa_limit limit, u32* next, struct supply* supply)
 {
 	struct xa_limit rest = limit;
 	int wrapped = 0;
 	int error;
 
 	rest.min = max(limit.min, *next);
-	error = __xa_alloc(xa, index, entry, rest, gfp);
+	error = give_number(xa, index, entry, rest, supply);
 	if (error == -EBUSY && rest.min > limit.min) {
 		wrapped = 1;
-		error = __xa_alloc(xa, index, entry, limit, gfp);
+		error = give_number(xa, index, entry, limit, supply);
 	}
 	if (error != 0)
 		return error;
@@ -421,8 +550,13 @@ __xa_alloc_cyclic(struct xarray* xa, u32* index, void* entry,
 }
 
 
-#define LOCKED(xa, type, call) \
-	({ type __result; xa_lock(xa); __result = call; xa_unlock(xa); __result; })
+int
+__xa_alloc_cyclic(struct xarray* xa, u32* index, void* entry,
+	struct xa_limit limit, u32* next, gfp_t gfp)
+{
+	return SUPPLIED(xa, gfp,
+		give_next_number(xa, index, entry, limit, next, &supply));
+}
 
 
 void*
@@ -681,6 +815,8 @@ idr_alloc(struct idr* idr, void* pointer, int start, int end, gfp_t gfp)
 {
 	int last = end > 0 ? end - 1 : INT_MAX;
 	int base = idr->idr_base;
+	/* the lock is the caller's, who knows whether it may wait with it */
+	struct supply supply = { .gfp = gfp };
 	u32 id;
 	int error;
 
@@ -689,8 +825,8 @@ idr_alloc(struct idr* idr, void* pointer, int start, int end, gfp_t gfp)
 	start = max(start, base);
 	if (last < start)
 		return -ENOSPC;
-	error = __xa_alloc(&idr->idr_rt, &id, pointer,
-		XA_LIMIT(start - base, last - base), gfp);
+	error = give_number(&idr->idr_rt, &id, pointer,
+		XA_LIMIT(start - base, last - base), &supply);
 	if (error != 0)
 		return error == -EBUSY ? -ENOSPC : error;
 	return id + base;
@@ -736,8 +872,9 @@ idr_replace(struct idr* idr, void* pointer, unsigned long id)
 
 	if (node == NULL || node->slots[(id - idr->idr_base) & NODE_MASK] == NULL)
 		return ERR_PTR(-ENOENT);
+	/* its node is there */
 	return visible(replace(&idr->idr_rt, id - idr->idr_base,
-		pointer != NULL ? pointer : XA_ZERO_ENTRY, 0));
+		pointer != NULL ? pointer : XA_ZERO_ENTRY, NULL));
 }
 
 
@@ -800,7 +937,10 @@ int
 radix_tree_insert(struct radix_tree_root* root, unsigned long index,
 	void* entry)
 {
-	int error = __xa_insert(root, index, entry, GFP_KERNEL);
+	/* the lock is the caller's here, too */
+	struct supply supply = { .gfp = GFP_KERNEL };
+	int error = insert(root, index, entry, &supply);
+
 	return error == -EBUSY ? -EEXIST : error;
 }
 

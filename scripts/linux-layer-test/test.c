@@ -63,6 +63,10 @@ test_base(void)
 	set_bit(70, bits);
 	CHECK(test_bit(70, bits) && bits[1] == 64 && bits[0] == 0);
 	CHECK(test_and_clear_bit(70, bits) && !test_and_set_bit(3, bits));
+	CHECK(!__test_and_set_bit(5, bits) && __test_and_set_bit(5, bits)
+		&& test_bit(3, bits));
+	CHECK(__test_and_clear_bit(5, bits) && !__test_and_clear_bit(5, bits)
+		&& test_bit(3, bits));
 	CHECK(GENMASK(7, 4) == 0xf0 && GENMASK_ULL(63, 0) == ~0ull);
 
 	CHECK(IS_ERR(ERR_PTR(-ENOMEM)) && PTR_ERR(ERR_PTR(-ENOMEM)) == -ENOMEM);
@@ -621,6 +625,8 @@ test_fence(void)
 
 	task = kthread_run(signal_later, fence, "signal");
 	CHECK(dma_fence_wait_any_timeout(both, 2, false, 5 * HZ, &which) > 0);
+	/* the end of none of them would never come */
+	CHECK(dma_fence_wait_any_timeout(both, 0, false, 5 * HZ, &which) == -EINVAL);
 	CHECK(which == 0 && atomic_read(&sCallbacks) == 1);
 	CHECK(kthread_stop(task) == 0);
 	CHECK(dma_fence_signal(fence) == -EINVAL);

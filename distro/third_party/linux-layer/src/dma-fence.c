@@ -414,6 +414,9 @@ dma_fence_wait_any_timeout(struct dma_fence **fences, uint32_t count,
 	struct sleeper_note *notes = NULL;
 	long left;
 
+	/* there is nothing that could end this wait */
+	if (count == 0)
+		return -EINVAL;
 	if (timeout > 0) {
 		notes = kcalloc(count, sizeof(*notes), GFP_KERNEL);
 		if (notes == NULL)

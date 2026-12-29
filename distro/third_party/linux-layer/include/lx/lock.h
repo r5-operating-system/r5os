@@ -11,8 +11,8 @@
 	wakes a thread, and timers fire in a thread too (lx/time.h). So every
 	Linux lock - spinlock_t, raw_spinlock_t, rwlock_t, struct mutex - is a
 	Haiku mutex, and holding a "spinlock" may block. Interrupts are never
-	disabled for Linux code (local_irq_save() and preempt_disable() do
-	nothing).
+	disabled for Linux code; local_irq_save() and preempt_disable() only
+	make the caller an RCU reader, as on Linux.
 
 	The Haiku mutex is opaque storage here (haiku/compat/haiku/Lock.cpp
 	checks its size) and is initialized on first use, so zeroed memory and
@@ -22,7 +22,11 @@ struct task_struct;
 
 struct lx_lock {
 	int state;			/* 0 not initialized, 1 initializing, 2 ready */
-	int depth;			/* lockdep subclass, unused */
+	/* SPDX-SnippetBegin
+	 * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	 * SPDX-License-Identifier: MIT */
+	int reader;			/* of a held spinlock: which of the two RCU counters */
+	/* SPDX-SnippetEnd */
 	long owner;			/* Haiku thread holding it, 0 if none */
 	const char *name;
 	void *owner_site;	/* where the owner locked it (for the watchdog) */
@@ -57,22 +61,33 @@ typedef struct raw_spinlock {
 	do { *(lock) = (spinlock_t)__SPIN_LOCK_UNLOCKED(lock); } while (0)
 #define raw_spin_lock_init(lock) \
 	do { *(lock) = (raw_spinlock_t)__RAW_SPIN_LOCK_UNLOCKED(lock); } while (0)
-#define spin_lock(lock)				lx_lock_lock(&(lock)->l)
-#define spin_lock_nested(lock, sub)	lx_lock_lock(&(lock)->l)
-#define spin_lock_bh(lock)			lx_lock_lock(&(lock)->l)
-#define spin_lock_irq(lock)			lx_lock_lock(&(lock)->l)
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+/*	On Linux who holds a spinlock is an RCU reader as well, and drivers count on
+	that: dma_fence_signal() marks a fence under its lock and then calls what
+	was in it. */
+void lx_spin_lock(struct lx_lock *lock);
+int lx_spin_trylock(struct lx_lock *lock);
+void lx_spin_unlock(struct lx_lock *lock);
+
+#define spin_lock(lock)				lx_spin_lock(&(lock)->l)
+#define spin_lock_nested(lock, sub)	spin_lock(lock)
+#define spin_lock_bh(lock)			spin_lock(lock)
+#define spin_lock_irq(lock)			spin_lock(lock)
 #define spin_lock_irqsave(lock, flags) \
-	do { (flags) = 0; lx_lock_lock(&(lock)->l); } while (0)
+	do { (flags) = 0; spin_lock(lock); } while (0)
 #define spin_lock_irqsave_nested(lock, flags, sub) spin_lock_irqsave(lock, flags)
-#define spin_trylock(lock)			lx_lock_trylock(&(lock)->l)
-#define spin_trylock_irq(lock)		lx_lock_trylock(&(lock)->l)
+#define spin_trylock(lock)			lx_spin_trylock(&(lock)->l)
+#define spin_trylock_irq(lock)		spin_trylock(lock)
 #define spin_trylock_irqsave(lock, flags) \
-	({ (flags) = 0; lx_lock_trylock(&(lock)->l); })
-#define spin_unlock(lock)			lx_lock_unlock(&(lock)->l)
-#define spin_unlock_bh(lock)		lx_lock_unlock(&(lock)->l)
-#define spin_unlock_irq(lock)		lx_lock_unlock(&(lock)->l)
+	({ (flags) = 0; spin_trylock(lock); })
+#define spin_unlock(lock)			lx_spin_unlock(&(lock)->l)
+#define spin_unlock_bh(lock)		spin_unlock(lock)
+#define spin_unlock_irq(lock)		spin_unlock(lock)
 #define spin_unlock_irqrestore(lock, flags) \
-	do { (void)(flags); lx_lock_unlock(&(lock)->l); } while (0)
+	do { (void)(flags); spin_unlock(lock); } while (0)
+/* SPDX-SnippetEnd */
 #define spin_is_locked(lock)		(READ_ONCE((lock)->l.owner) != 0)
 #define assert_spin_locked(lock)	do { } while (0)
 #define raw_spin_lock				spin_lock
@@ -101,21 +116,29 @@ typedef spinlock_t rwlock_t;
 #define write_lock_irq(lock)	spin_lock(lock)
 #define write_unlock_irq(lock)	spin_unlock(lock)
 
-/* interrupt and preemption control: nothing runs in interrupt context */
-#define local_irq_save(flags)		do { (flags) = 0; } while (0)
-#define local_irq_restore(flags)	do { (void)(flags); } while (0)
-#define local_irq_disable()			do { } while (0)
-#define local_irq_enable()			do { } while (0)
-#define local_bh_disable()			do { } while (0)
-#define local_bh_enable()			do { } while (0)
-#define irqs_disabled()				0
-#define preempt_disable()			barrier()
-#define preempt_enable()			barrier()
-#define preempt_disable_notrace()	barrier()
-#define preempt_enable_notrace()	barrier()
-#define preempt_enable_no_resched()	barrier()
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+/*	Interrupts and preemption are never off here, but on Linux such a part is an
+	RCU reader as well. */
+void lx_rcu_read_lock(void);
+void lx_rcu_read_unlock(void);
+
+#define local_irq_disable()			lx_rcu_read_lock()
+#define local_irq_enable()			lx_rcu_read_unlock()
+#define local_irq_save(flags)		do { (flags) = 0; local_irq_disable(); } while (0)
+#define local_irq_restore(flags)	do { (void)(flags); local_irq_enable(); } while (0)
+#define local_bh_disable()			lx_rcu_read_lock()
+#define local_bh_enable()			lx_rcu_read_unlock()
+#define preempt_disable()			lx_rcu_read_lock()
+#define preempt_enable()			lx_rcu_read_unlock()
+#define preempt_disable_notrace()	preempt_disable()
+#define preempt_enable_notrace()	preempt_enable()
+#define preempt_enable_no_resched()	preempt_enable()
 #define migrate_disable()			barrier()
 #define migrate_enable()			barrier()
+/* SPDX-SnippetEnd */
+#define irqs_disabled()				0
 #define preemptible()				1
 #define in_interrupt()				0
 #define in_irq()					0
@@ -181,10 +204,14 @@ DEFINE_LOCK_GUARD_1(spinlock_irq, spinlock_t, spin_lock_irq(_T->lock),
 DEFINE_LOCK_GUARD_1(spinlock_irqsave, spinlock_t,
 	spin_lock_irqsave(_T->lock, _T->flags),
 	spin_unlock_irqrestore(_T->lock, _T->flags), unsigned long flags)
-DEFINE_LOCK_GUARD_1(raw_spinlock, raw_spinlock_t, lx_lock_lock(&_T->lock->l),
-	lx_lock_unlock(&_T->lock->l))
-DEFINE_LOCK_GUARD_1(raw_spinlock_irqsave, raw_spinlock_t,
-	lx_lock_lock(&_T->lock->l), lx_lock_unlock(&_T->lock->l), unsigned long flags)
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+DEFINE_LOCK_GUARD_1(raw_spinlock, raw_spinlock_t, spin_lock(_T->lock),
+	spin_unlock(_T->lock))
+DEFINE_LOCK_GUARD_1(raw_spinlock_irqsave, raw_spinlock_t, spin_lock(_T->lock),
+	spin_unlock(_T->lock), unsigned long flags)
+/* SPDX-SnippetEnd */
 DEFINE_LOCK_GUARD_0(irq, local_irq_disable(), local_irq_enable())
 DEFINE_LOCK_GUARD_0(irqsave, local_irq_save(_T->flags),
 	local_irq_restore(_T->flags), unsigned long flags)

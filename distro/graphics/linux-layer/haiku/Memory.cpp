@@ -17,6 +17,7 @@
 
 #include <arch_kernel.h>
 #include <debug.h>
+#include <heap.h>
 #include <lock.h>
 #include <low_resource_manager.h>
 #include <util/AutoLock.h>
@@ -252,7 +253,8 @@ lx_haiku_reserve_back(void* base, unsigned long offset, unsigned long size)
 
 	const unsigned long count = size / B_PAGE_SIZE;
 	Reservation::Pages* pages = static_cast<Reservation::Pages*>(
-		malloc(sizeof(Reservation::Pages) + count * sizeof(page_num_t)));
+		malloc_etc(sizeof(Reservation::Pages) + count * sizeof(page_num_t),
+			HEAP_DONT_WAIT_FOR_MEMORY));
 	if (pages == NULL)
 		return -kLinuxENOMEM;
 
