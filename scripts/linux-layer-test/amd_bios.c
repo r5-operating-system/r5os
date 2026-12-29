@@ -66,6 +66,14 @@ amd_bios_fit(void* table, uint32_t size, uint32_t room, const struct amd_kind* k
 	if (!kind->own_memory)
 		return;
 
+	if (kind->old) {
+		*(uint32_t*)(image + 24) = BIOS_SIZE;
+		bios[2] = BIOS_SIZE / 512;
+		*(uint32_t*)((uint8_t*)table + 4) = bios + BIOS_SIZE - (uint8_t*)table;
+		amd_bios_old(bios);
+		return;
+	}
+
 	/* a screen on a cable in place of the lid, and none on the fifth wire */
 	paths = (void*)(bios + *TABLE_OF(displayobjectinfo));
 	for (i = 0; i < paths->number_of_path; i++) {

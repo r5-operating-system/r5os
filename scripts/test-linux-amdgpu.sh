@@ -102,8 +102,8 @@ for file in "${FILES[@]}"; do
 	compile "$file" "$object" gcc "${flags[@]}" "${inc[@]}" -ffreestanding \
 		$(linux_flags "$file") "${extra[@]}"
 done
-for file in host host_user host_mmap amd_card amd_kinds amd_bios amd_navi21 \
-		amd_navi31 amd_navi48; do
+for file in host host_user host_mmap amd_card amd_kinds amd_bios amd_bios_old \
+		amd_polaris amd_navi21 amd_navi31 amd_navi48; do
 	compile "$FROM/$file.c" "$OBJECTS/$file.o" gcc "${flags[@]}" \
 		-I"$PORTED/include" -I"$LAYER/include" \
 		-idirafter "$OUT/core/drivers/gpu/drm/amd/include"

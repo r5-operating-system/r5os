@@ -20,6 +20,7 @@
 
 /* amdgpu_drv.c: the blocks that start, one bit for each */
 extern unsigned int amdgpu_ip_block_mask;
+extern int amdgpu_dpm;
 
 
 void
@@ -32,6 +33,8 @@ layer_test(int seconds, int rounds, int repeats)
 	lx_layer_log(true);
 	amd_card_plug();
 	amdgpu_ip_block_mask &= ~amd_card_leaves_out();
+	if (!amd_card_sets_clocks())
+		amdgpu_dpm = 0;
 	CHECK(lx_layer_start() == 0);
 	/*	The made-up card gives no clocks of its memory: one warning of the screens
 		where they ask for it.

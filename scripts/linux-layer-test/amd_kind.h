@@ -45,6 +45,7 @@ struct amd_kind {
 	const char* name;
 	uint32_t id, revision;
 	bool own_memory;				/* or the part of a processor */
+	bool old;						/* before Vega */
 	uint64_t memory_size, window_size;
 	uint32_t registers_size;
 	const struct amd_part* parts;	/* ends with part 0; NULL: Linux knows them */
@@ -52,6 +53,7 @@ struct amd_kind {
 	bool video;						/* the card plays the part of the video engine */
 	int warnings;					/* of the driver at a start */
 	int leaves;						/* blocks that the driver never frees */
+	bool no_clocks;					/* the driver leaves the clocks as they are */
 	unsigned int leave_out;			/* blocks of the driver that do not start */
 
 	/* registers, in words from the start */
@@ -85,12 +87,15 @@ struct amd_kind {
 	bool (*mes)(const void* frame, struct amd_mes_command* command);
 };
 
-extern struct amd_kind kAmdRenoir, kAmdRaven, kAmdNavi21, kAmdNavi31, kAmdNavi48;
+extern struct amd_kind kAmdRenoir, kAmdRaven, kAmdPolaris, kAmdNavi21, kAmdNavi31,
+	kAmdNavi48;
 
 /* fills in the registers of the kind that KIND= in the environment names */
 struct amd_kind* amd_kind_get(void);
 /* makes the video BIOS in an ACPI table one of this kind of card (amd_bios.c) */
 void amd_bios_fit(void* table, uint32_t size, uint32_t room, const struct amd_kind* kind);
+/* the older tables in its place (amd_bios_old.c) */
+void amd_bios_old(uint8_t* bios);
 void amd_navi21_registers(struct amd_kind* kind);
 void amd_navi31_registers(struct amd_kind* kind);
 void amd_navi48_registers(struct amd_kind* kind);

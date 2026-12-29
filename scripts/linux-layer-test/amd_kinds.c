@@ -112,6 +112,7 @@ amd_kind_get(void)
 	} kKinds[] = {
 		{ "renoir", &kAmdRenoir, NULL },
 		{ "raven", &kAmdRaven, NULL },
+		{ "polaris", &kAmdPolaris, NULL },
 		{ "navi21", &kAmdNavi21, amd_navi21_registers },
 		{ "navi31", &kAmdNavi31, amd_navi31_registers },
 		{ "navi48", &kAmdNavi48, amd_navi48_registers },

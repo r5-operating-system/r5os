@@ -25,6 +25,8 @@ unsigned int amd_card_leaves_out(void);
 int amd_card_warnings(void);
 /* how many blocks of memory the driver never frees for it */
 int amd_card_leaves(void);
+/* false: the test has no table of clocks and voltages for this kind */
+int amd_card_sets_clocks(void);
 /* what the card was asked to do, one line */
 void amd_card_show(void);
 

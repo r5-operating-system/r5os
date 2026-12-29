@@ -56,6 +56,7 @@
 #define C2P(n)			(sKind->security + (n))
 #define SMU(n)			(sKind->power + (n))
 #define SMUIO_GFX		(0x16800 + 0xc8)
+#define OLD_POWER		0x94		/* SMC_MESSAGE_0, its answer behind it */
 #define HQD_WORDS		0x60
 #define ENGINES			18		/* who can ask for a flush of addresses */
 
@@ -156,6 +157,11 @@ through_table(uint64_t address)
 		| sRegisters[hub->base];
 	uint64_t entry;
 
+	if (sKind->old) {
+		start = (uint64_t)sRegisters[hub->start] << 12;
+		end = (uint64_t)sRegisters[hub->end] << 12;
+		table = ((uint64_t)sRegisters[hub->base] << 12) - VIDEO_CARD;
+	}
 	if (address < start || address > end + PAGE - 1)
 		return NULL;
 	table = (table & 0xfffffffff000ull) - VIDEO + (address - start) / PAGE * 8;
@@ -405,6 +411,9 @@ read_register(uint32_t index)
 		return 0;
 	}
 	/* registers far away, by a second way */
+	if (sKind->old && index == sKind->far_window + 1
+		&& sRegisters[sKind->far_window] == 0x3f000)
+		return 1;						/* the older power firmware runs */
 	if (index == sKind->far_window + 1 && index != 1)
 		return *far_register(sRegisters[sKind->far_window]);
 	if (index == sKind->clock && index != 0) {
@@ -481,6 +490,13 @@ write_register(uint32_t index, uint32_t value)
 		return;
 	}
 	sRegisters[index] = value;
+	if (sKind->old && index == OLD_POWER) {
+		/* smu7_ppsmc.h: "load the firmware" is ready at once (UcodeLoadStatus) */
+		sCounts.power++;
+		if (value == 0x254)
+			*far_register(27 * 4) = sRegisters[OLD_POWER + 0x10];
+		sRegisters[OLD_POWER + 1] = 1;
+	}
 	if (index == sKind->queue_calls && index != 0 && value == 1 << 29)
 		interrupt(0x14, 178, 0);
 	switch (index) {
@@ -682,7 +698,7 @@ interrupt(uint32_t client, uint32_t source, uint32_t ring)
 	uint32_t at = sRegisters[sKind->ih_write];
 	uint64_t report = (uint64_t)sRegisters[sKind->ih_report_high] << 32
 		| sRegisters[sKind->ih_report_low];
-	bool computer = (control >> 28 & 7) == 1;
+	bool computer = sKind->old || (control >> 28 & 7) == 1;
 	uint32_t* place;
 	uint32_t* end;
 
@@ -692,9 +708,13 @@ interrupt(uint32_t client, uint32_t source, uint32_t ring)
 	end = computer ? system_memory(report) : card_memory(report);
 	if (place == NULL || end == NULL)
 		return;
-	memset(place, 0, 32);
-	place[0] = client | source << 8 | ring << 16;
-	at = (at + 32) % size;
+	memset(place, 0, sKind->old ? 16 : 32);
+	if (sKind->old) {
+		place[0] = source;
+		place[2] = ring;
+	} else
+		place[0] = client | source << 8 | ring << 16;
+	at = (at + (sKind->old ? 16 : 32)) % size;
 	sRegisters[sKind->ih_write] = at;
 	__atomic_store_n(end, at, __ATOMIC_RELEASE);
 }
@@ -778,6 +798,16 @@ packet(struct queue* queue, uint64_t base, uint32_t size, uint64_t at)
 				put((uint64_t)WORD(5) << 32 | WORD(4), read_register(WORD(2)));
 			}
 			break;
+		case 0x47:
+			/* the end of a job, before Vega */
+			address = (uint64_t)(WORD(3) & 0xffff) << 32 | WORD(2);
+			if (WORD(3) >> 29 == 1 || WORD(3) >> 29 == 2)
+				put(address, WORD(4));
+			if (WORD(3) >> 29 == 2)
+				put(address + 4, WORD(5));
+			if ((WORD(3) >> 24 & 3) != 0)
+				interrupt(0, 181, queue->number);
+			break;
 		case 0x49:
 			address = (uint64_t)WORD(4) << 32 | WORD(3);
 			if (WORD(2) >> 29 == 1 || WORD(2) >> 29 == 2)
@@ -797,6 +827,13 @@ packet(struct queue* queue, uint64_t base, uint32_t size, uint64_t at)
 			break;
 		case 0xa2:
 			select = WORD(1);
+			if (sKind->old) {
+				select = WORD(2);
+				map_queue((select >> 29 & 3) | (select >> 31 != 0 ? 2 : 1) << 2
+					| (select >> 26 & 7) << 4, select >> 2 & 0x1fffff,
+					(uint64_t)WORD(4) << 32 | WORD(3));
+				break;
+			}
 			map_queue((select >> 16 & 3) | (select >> 13 & 7) << 4
 				| ((select >> 26 & 7) == 4 ? 0 : (select >> 18 & 1) != 0 ? 2 : 1) << 2,
 				WORD(2) >> 2 & 0x3ffffff, (uint64_t)WORD(4) << 32 | WORD(3));
@@ -814,6 +851,8 @@ copy_packet(struct queue* queue, uint64_t base, uint32_t size, uint64_t at)
 	uint32_t header = WORD(0);
 	uint64_t address = (uint64_t)WORD(2) << 32 | WORD(1);
 	uint64_t value;
+	/* since Vega a size is written as one less */
+	uint32_t less = sKind->old ? 0 : 1;
 	uint32_t i, count;
 
 	sCounts.copies++;
@@ -824,13 +863,13 @@ copy_packet(struct queue* queue, uint64_t base, uint32_t size, uint64_t at)
 		{
 			uint64_t from = (uint64_t)WORD(4) << 32 | WORD(3);
 			uint64_t to = (uint64_t)WORD(6) << 32 | WORD(5);
-			for (i = 0; i < (WORD(1) & 0x3fffff) + 1; i += 4)
+			for (i = 0; i < (WORD(1) & 0x3fffff) + less; i += 4)
 				put(to + i, get(from + i));
 			/* the newest kind says in the header that there is a word more */
 			return (header >> 19 & 1) != 0 ? 8 : 7;
 		}
 		case 2:
-			count = (WORD(3) & 0xfffff) + 1;
+			count = (WORD(3) & 0xfffff) + less;
 			for (i = 0; i < count; i++)
 				put(address + i * 4, WORD(4 + i));
 			return 4 + count;
@@ -842,8 +881,9 @@ copy_packet(struct queue* queue, uint64_t base, uint32_t size, uint64_t at)
 			return 4;
 		case 6:
 			interrupt(sKind->copy_clients[queue->number], sKind->copy_source,
-				/* the same number for all of them, or each its own */
-				sKind->copy_clients[1] == sKind->copy_clients[0]
+				/* the same sender for all of them, or each its own */
+				sKind->old ? queue->number
+					: sKind->copy_clients[1] == sKind->copy_clients[0]
 					? queue->number << 4 : 0);
 			return 2;
 		case 8:
@@ -855,12 +895,12 @@ copy_packet(struct queue* queue, uint64_t base, uint32_t size, uint64_t at)
 		case 17:
 			return 5;
 		case 11:
-			for (i = 0; i <= (WORD(4) & 0x3fffff); i += 4)
+			for (i = 0; i < (WORD(4) & 0x3fffff) + less; i += 4)
 				put(address + i, WORD(3));
 			return 5;
 		case 12:
 			value = (uint64_t)WORD(6) << 32 | WORD(5);
-			for (i = 0; i < WORD(9) + 1; i++) {
+			for (i = 0; i < WORD(9) + less; i++) {
 				put(address + i * 8, value | WORD(3));
 				put(address + i * 8 + 4, value >> 32 | WORD(4));
 				value += (uint64_t)WORD(8) << 32 | WORD(7);
@@ -1024,8 +1064,13 @@ look_at_queue(struct queue* queue)
 		return;
 	end = __atomic_load_n((uint64_t*)(sDoorbells + queue->doorbell * 4),
 		__ATOMIC_ACQUIRE);
+	if (sKind->old)
+		end &= 0xffffffff;
 	if (queue->copies)
 		end /= 4;
+	/* before Vega the driver's place in the ring goes back to 0 */
+	if (sKind->old)
+		end = queue->at + (end - queue->at) % queue->words;
 	if (end <= queue->at)
 		return;
 	if (getenv("LOOK") != NULL) {
@@ -1035,7 +1080,8 @@ look_at_queue(struct queue* queue)
 	run(queue, queue->base, queue->words, queue->at, end);
 	queue->at = end;
 	if (queue->report != 0)
-		put(queue->report, queue->copies ? end * 4 : end % queue->words);
+		put(queue->report, sKind->old && queue->copies ? end % queue->words * 4
+			: queue->copies ? end * 4 : end % queue->words);
 }
 
 
@@ -1072,7 +1118,8 @@ look_at_rings(void)
 		copy->base = ((uint64_t)sRegisters[copier->base + 1] << 32
 			| sRegisters[copier->base]) << 8;
 		copy->words = 1u << (control >> 1 & 0x1f);
-		copy->doorbell = sRegisters[copier->doorbell] >> 2 & 0x3ffffff;
+		copy->doorbell = sRegisters[copier->doorbell] >> (sKind->old ? 0 : 2)
+			& 0x3ffffff;
 		copy->report = (uint64_t)sRegisters[copier->report_high] << 32
 			| sRegisters[copier->report_low];
 		copy->at = 0;
@@ -1298,6 +1345,8 @@ amd_card_plug(void)
 	sRegisters[sKind->graphics.offset] = sRegisters[sKind->memory.offset]
 		= VIDEO >> 24;
 	*far_register(0x3b10024) = 1;		/* the power firmware runs */
+	if (sKind->old)
+		*far_register(0xc0000004) = 0x10080;	/* RCU_UC_EVENTS: it can be loaded */
 
 	gHostIsNoGuest = true;
 	gHostAcpiTable = bios_table;
@@ -1544,6 +1593,13 @@ int
 amd_card_leaves(void)
 {
 	return sKind->leaves;
+}
+
+
+int
+amd_card_sets_clocks(void)
+{
+	return !sKind->no_clocks;
 }
 
 
