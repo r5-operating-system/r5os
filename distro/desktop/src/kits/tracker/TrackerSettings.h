@@ -107,6 +107,9 @@ public:
 	void SetAutoArrange(bool enabled);
 	bool ShowFileExtensions();
 	void SetShowFileExtensions(bool enabled);
+	int32 ListRowHeight();
+	void SetListRowHeight(int32 choice);
+		// kListRowsCompact, kListRowsNormal or kListRowsSpacious
 // SPDX-SnippetEnd
 
 	bool ShowSelectionWhenInactive();
