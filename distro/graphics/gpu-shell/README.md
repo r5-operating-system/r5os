@@ -37,6 +37,19 @@ A core says in `r5_core_facts` what it cannot do, and the shell refuses that in 
 
 A job takes the addresses at the moment it goes to the core. So a buffer that is unmapped while a job for it still waits in the queue is not there for that job. R5's own core does the same.
 
+## How much a program may hold
+
+Memory is the limit, not a number of buffers. The memory of the computer that a card uses stays locked, so all programs together have half of it, as in Linux (`ttm_device.c`). The last 1 GB of that half is only for app_server; with less than 4 GB in the computer that is a quarter of all. A program that asks for more gets `B_NO_MEMORY`, and app_server still gets its part. What app_server does not use of the rest, programs may.
+
+- app_server is known by its path and because it runs as root, when it opens the card. A child of it counts as a program.
+- A buffer costs the kernel something too, whatever its size. 8 KB is counted for that (`kBufferCost`; 5635 bytes were measured with `i915`). All buffers together may cost 1/32 of the memory, and a quarter of those places is for app_server. With 8 GB that is 32768 buffers, 24576 of them for programs. It is there for a program with a fault, not for a normal one.
+- `GET_INFO` gives what this file may hold (`gtt_bytes`): the half for app_server, the half without that part for a program. `GET_ACTIVITY` gives the half (`shared_total`).
+- The card's own memory is counted apart. A file may have all of it.
+- The largest buffer follows from this. The core may have a lower limit.
+- The log says once at the start what the limits are, once per file that it met one, and each time that app_server holds 64 MB more than ever before.
+
+The limit counts for each card. Two cards with a shell of their own may lock all memory together (#6402).
+
 ## What is different from R5's own core
 
 The same calls get the same answers, except here:
@@ -47,6 +60,7 @@ The same calls get the same answers, except here:
 - A job that hangs after its context was destroyed does not lose the file. The next context works. In R5's own core a hang loses every file that has a context at that moment. When the core has to make its own context again and cannot, `CTX_CREATE` says `ECANCELED` and tries again the next time.
 - `FENCE_WAIT` and `SYNCOBJ_WAIT` end when the program is killed.
 - The 32 areas without contents (`VA_PRT`) are counted per file.
+- Buffers have other limits, see above. A buffer that is too large for them is `B_NO_MEMORY`, so that Mesa tries another way, and not `B_BAD_VALUE`.
 - The core finds out that the card hangs, not the shell.
 - `RING_FILL` always gives a ring of 1024 dwords. The shell does not know the real one.
 - `IH_COUNTS` only counts how often the shell was woken. The interrupts belong to the core.

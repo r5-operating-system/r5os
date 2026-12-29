@@ -75,10 +75,6 @@ struct r5_core_facts {
 	/* ring 0 is the one for 3D; the shell sets R5_GPU_RING_USABLE */
 	r5_gpu_engine_table	engines;
 	char				name[64];
-	/* as r5_share_limits in r5_share.h; 0 is what R5's own drivers have */
-	uint32_t			max_buffers;
-	uint32_t			max_file_buffers;
-	uint64_t			max_buffer_bytes;
 	/*	1: a file has a buffer at one address and all of it, and the commands of a
 		job are in one buffer. The shell refuses anything else before the core
 		hears of it. */

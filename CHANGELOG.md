@@ -22,6 +22,102 @@ With `gpu_debug true` the driver now also writes the log to the disk once a seco
 
 **Limits.** No stick was made, and `amd_gpu` has not started on a computer yet. The writing of the log has only been compiled. It keeps what R5 wrote up to a second before a freeze, not more.
 
+## 2026-12-29 - Graphics: Mesa 26.3.2-15, Intel's Vulkan driver offers video when the kernel can
+
+**What changed.** The four Mesa packages are at -15. The only new code is in Intel's Vulkan driver: it offers video as soon as the kernel names a video engine (#6462), without a variable in the environment. The contents of `mesa`, `mesa_radv` and `mesa_lavapipe` are the same as in -14; the versions stay equal because the packages are made together.
+
+**For users.** Nothing changes yet. R5's kernel names a video engine only with `gpu_maker_video true`, and MediaPlayer does not use it by itself.
+
+**Tested.** Built with `distro/mesa/build-radv.sh`. The unpacked packages were compared with -14: only `libvulkan_intel.so` differs. The four files were downloaded again from GitHub and have the right checksums.
+
+**Limits.** Not started in an image yet, and not tried on an Intel card. That is for the next image and the next test stick.
+
+## 2026-12-29 - Test stick: the log reader takes screenshots and the start marks of AMD's driver
+
+**What changed.** `scripts/read-stick-logs.py` also copies the screenshots a person made on the stick. The list of log files has the two marks that AMD's own driver writes before it starts the screen and the video engine, and the file that names turned-off drivers.
+
+**Tested.** Used on two test sticks on 29 December: the screenshot of the lines at 125 % and the mark of the AMD start came along.
+
+## 2026-12-29 - Test stick: MediaPlayer with films from the graphics card
+
+**Problem.** The ten films were compared by a test program. MediaPlayer itself never played one from a graphics card, not for long, not two at once, and not while the card hangs.
+
+**What changed.**
+- `play-test` on the test stick does this with one command, and keeps the answers in `~/m10/video`. `plant-m10-stick.sh` puts it on a stick with `PLAY` set, and `scripts/make-play-films.sh` makes its two films of ten minutes.
+- The log says when the graphics card decodes a film, and how many pictures it gave when the film is closed.
+- Whether video on the graphics card is on by default is one line in `HardwareVideo.cpp`. It is off.
+
+**Tested.** `play-test` ran on the host with made-up programs: all good, a MediaPlayer that stops, and a card that gives no pictures. It said each time what was wrong, and put the settings back. The host tests of the add-on pass with FFmpeg 8.1.4, and it compiles with R5's compiler for FFmpeg 8 and 6.
+
+**Limits.** Not run in R5 yet. The stick needs Mesa -15, which is not built, and `r5-gpu-hang` of the Driver Kit.
+
+## 2026-12-29 - Video: R5 checks a graphics card before it uses it (off by default)
+
+**Problem.** The video decoder has to work on all cards, and nobody can test every one. A card that decodes wrongly would show a broken film without any error.
+
+**What changed.**
+- The first time a card is used for a format, the FFmpeg add-on lets it decode a film of 12 small pictures and compares each with a known checksum. There are seven: H.264, H.265, VP9 and AV1 with 8 bits, and the last three with 10 bits.
+- When something is wrong the processor decodes that format. The person sees nothing of it, and the log has one line with the reason.
+- The answer is kept per person. The check is done again when R5, Mesa, the card or its firmware changes. A check that never ended, because the computer stopped, counts as failed.
+- `scripts/make-video-check.sh` makes the films, from FFmpeg's own test pictures.
+
+**Tested.** On the host with `scripts/test-media-encoder.sh`, with FFmpeg 8.1.4 and 6.1.5. FFV1 on Lavapipe stands in for a card there: a good card, a wrong picture, a missing picture, a damaged film, a lost device, a check that did not end, another R5, another program that is busy and a folder that is not there. With a card that fails, the program gets every picture from the processor. FFmpeg's own decoders give the checksums of the films of H.264, H.265 and VP9. The add-on compiles with R5's compiler for both versions of FFmpeg.
+
+**Limits.** Not tried on a real card. The two films of AV1 were decoded only by the library that made them. A film of one kind cannot show every fault. Kinds without a film, such as 4:4:4, go to the processor. Video on the graphics card is still off by default.
+
+## 2026-12-29 - Intel: Mesa offers video when the kernel has a video engine (not built yet)
+
+**Problem.** Mesa's Intel driver hides its video decoder behind `ANV_DEBUG=video-decode`. `r5-video-test` sets that for itself, so the ten films ran. MediaPlayer does not, and would never see the decoder.
+
+**What changed.**
+- `distro/mesa/patches/haiku-anv-video-engine.patch`: ANV offers video when the kernel names a video engine. R5's kernel does that only with `gpu_maker_video true`. The flag still works.
+- VP9 is offered only with the HuC firmware, because its decoder uses commands of the HuC. H.265 already was. The video queue names the same formats as the extensions.
+- The recipe is Mesa -15.
+
+**Tested.** The patch applies to the full recipe, and the two changed files compile with R5's compiler. ANV with this patch, built for Linux, was asked what it offers on a made-up Comet Lake and Tiger Lake. Without a video engine: no video. With an engine: H.264, and AV1 on Tiger Lake. With the HuC as well: H.265 and VP9 too. `ANV_DEBUG=video-decode` still works. A device could be made in all twelve cases.
+
+**Limits.** No package is built or published, so the image still has -14 and nothing changes for anyone yet. Not tried on a real card.
+
+## 2026-12-29 - exFAT: the last fixes of RenkuOS pull request 1309
+
+**Problem.** RenkuOS pull request [1309](https://github.com/RenkuOS/Source/pull/1309) (12akakor), which began with R5's exFAT writing, had 44 commits by 29 December. R5 has or solves almost all of them already. Three small things were missing:
+
+- The kernel calls `fsync()` for every file and folder it forgets. `exfat_fsync()` flushed the write cache of the stick each time, also for files that were only read.
+- When a program set only the access time of an open file that still had data to write, closing the file replaced that time with the current one.
+- When a program still used a removed folder, and the folder above it was removed too, making, moving or removing a file there gave the error of the missing folder above, not `B_ENTRY_NOT_FOUND`.
+
+**What changed.**
+
+- The volume counts its writes (from `cc068c0dc2`). `exfat_fsync()` does nothing when nothing was written since the last successful flush. R5 reads the counter after the entry is written, so a second `fsync()` costs nothing either.
+- An access time that a program sets is kept when the file is closed. The modification time still becomes that of the write: the inode remembers for each of the two whether it was set after the last write.
+- `hold_folder_above()` in `exfat_vfs.cpp` replaces four copies of the same code, and gives `B_ENTRY_NOT_FOUND` for a removed folder (from `943051ba6b`).
+
+**The two points of the last review of 1309.** R5 already had both right. When a rename fails while the old name is taken away, R5 restores the old entry, or stops writing to the volume and leaves the new entry (`deactivate_set()`, `exfat_rename()`). A file opened with `O_NOCACHE` gets its file cache back when it is closed (`exfat_free_cookie()`). The first one now has a test of its own.
+
+**Tested.** The steps of `scripts/exfat-write-test.sh` with exfatprogs 1.3.2, on a disk in memory and on image files: all 68 driver tests pass. fsck reports errors on two images that their tests damage on purpose, and the optional 5 GiB step fails. All of that is the same without this change ([#6456](https://github.com/r5-operating-system/r5os/issues/6456)). New tests: `access-time`, `removed-folder-above`, `rename-rollback` and `fsync-read-only`. Each fails when its mistake is put back; for `O_NOCACHE`, `user-memory` does. The older test `names` failed before this change too: it changed the table of capital letters as if it was not packed, and exfatprogs 1.3.2 packs it. The test now looks at the size of the table first.
+
+**Limits.** Not built for R5 and not run in QEMU yet. Not tried on a real USB stick, nor with a power cut on real hardware. [#5922](https://github.com/r5-operating-system/r5os/issues/5922), [#5504](https://github.com/r5-operating-system/r5os/issues/5504) and [#6215](https://github.com/r5-operating-system/r5os/issues/6215) stay open: 1309 has no fix for them.
+
+## 2026-12-29 - Video: an Intel card decodes ten test films correctly in R5
+
+**What was tested.** On the Intel test computer (Comet Lake, 8086:9b41), with Intel's own driver, `gpu_maker_video true`, libdrm 2.4.134-13 and Mesa 26.3.2-14, `r5-video-test` decoded ten films with the card and with the processor: H.264 8 bit, H.265 8 and 10 bit, VP9 8 and 10 bit, each in 1080p and 2160p. In every film 120 of 120 pictures were the same, and the processor's had the recorded checksums. The firmware for H.265 loaded. The syslog has no hang, reset or panic.
+
+**What changed.** Only text: `docs/design/VIDEO-DECODE.md` has the result and a list of what is left before MediaPlayer uses the card by itself, and `docs/design/GPU-LINUX-CORE.md` points to it.
+
+**Limits.** Off by default. MediaPlayer has not played a film this way. Speed, power, a hang during a film, damaged files and other cards were not tested. H.264 above level 5.1 (4K at 60 pictures per second) stays on the processor.
+
+## 2026-12-29 - Settings, Display: the driver that really draws (#6455)
+
+**Problem.** On a card that Intel's own driver draws on, Display showed "R5 driver".
+
+**Cause.** Display asks the driver on `/dev/sensors/gpu/<driver>/<n>`. Since the devices got a mode of their own (audit C1, 8 Dec 2026) only root may open a device that the table in `devfs.cpp` does not name, and this one was not in it. A program of a person got no answer, on AMD too. When the question failed, Display wrote "R5 driver".
+
+**What changed.** Everyone may read `sensors/gpu/`. The driver opens it for reading only, and gives the same answers on the render node, which was open to everyone. When the driver does not answer, Display leaves that line out.
+
+**Tested.** `DisplayModule.cpp` compiles. Not started in R5 yet, and not run on a card.
+
+**Limits.** The cause comes from the code: the log of the stick has no line about it. The missing temperature and graphics card in ActivityMonitor of 13 December may have the same cause; that is not checked. In a virtual machine, where no driver answers, Display no longer shows a driver.
+
 ## 2026-12-29 - The makers' drivers: memory that was freed too early
 
 **Problem.** In a test on a PC, `i915` once wrote in memory that was free already (`signal_irq_work()`, a timeline). On a card that would damage memory of the kernel. The makers' drivers are off by default.
@@ -33,6 +129,20 @@ With `gpu_debug true` the driver now also writes the log to the disk once a seco
 **Tested.** On a PC. A new test asks for such work while the threads are busy, in three ways; with the old code it fails in all three. The tests of the layer and of `i915` pass, with the checks for memory and for races. In the first run, with the computer very busy, four checks of times failed; they did not come back in the runs after it.
 
 **Limits.** Not run on a card. The first find came by chance and was not repeated with `i915` itself.
+
+## 2026-12-29 - AMD's own driver shows the first picture itself (step L5, #6400), off by default
+
+- **Problem:** `amd_gpu` starts AMD's own driver in the kernel, but nobody asked it for a picture. The screen would stay the one of the computer's firmware: one size, one screen.
+- **What changed:** app_server gets the screen from AMD's own screen code. It finds the panel, takes its best size and shows a picture in memory of the card. The built-in panel comes first; without one, the first screen that answers.
+- **How:** a second engine behind `R5Display.h`, which passes the calls to the driver in the kernel. New are `linux-layer/screen/r5_drm_screen.c` (on DRM's own way to change screens, no maker's name in it), `gpu-driver/Screen.cpp` (the node for app_server) and the accelerant `r5_screen`. app_server itself does not change. The calls are named `R5_SCREEN_*`; the design said `R5_DISPLAY_*`, but those names are numbers of app_server's hooks already.
+- **Not in the way of `radeon_hd`:** that driver and its Display Core do not change and stay the default. `amd_gpu` still needs `gpu_maker_core true` and a system where `radeon_hd` is turned off. `gpu_maker_screen false` leaves only the screen part out.
+- **The way back:** a start that does not reach a picture happens once. A file next to the settings is written before the start and removed when the card counts frames. When it is still there, AMD's core does not start and the firmware's picture stays. In the start that fails, the screen can be black until a restart.
+- **The stack:** every call has a thread of its own, and the lowest number of free bytes goes to the log. Counted from the compiled code, 6 to 8.5 KiB of the 16 KiB should stay free (`docs/design/gpu-linux-core/KERNEL-FLOAT.md`).
+- **Found by the test:** when a program deletes the picture that is shown, DRM keeps the screen on without a picture. R5 turns the screens off itself when its user goes.
+- **For the test stick:** `AMD_GPU=FILE scripts/plant-m10-stick.sh amd`.
+- **Limits:** one screen, one picture that app_server copies to with the processor, a pointer drawn by app_server. No cable that comes or goes, no sleep, no brightness. BWindowScreen does not work on this driver, because the accelerant has no clone.
+- **Tested:** on Linux, 29 Dec 2026. `scripts/test-linux-screen.sh` (new) runs R5's part on DRM's real code with a made-up card with three sockets, once with checks on memory and once on threads: what is there, one picture, more screens, no memory at every step, many calls at once, and a program that goes. One report about threads is known and is Linux's own (`drm_calc_timestamping_constants`). `amd_gpu` and `intel_gpu` compile and link against R5's kernel, no file refused for its licence. The tests of the layer and of `i915` still pass, because the start of `intel_gpu` changed with it. The accelerant and the engine compile with R5's compiler. `apply-display.py` ran twice on a small copy of the tree.
+- **Not tested:** a build with Jam, an image, and any graphics card. AMD's screen code has never run in R5.
 
 ## 2026-12-29 - Graphics packages: libdrm 2.4.134-13 and Mesa 26.3.2-14
 
@@ -352,6 +462,7 @@ With `gpu_debug true` the driver now also writes the log to the disk once a seco
 - **Floating point for AMD's screen code** (29 Dec 2026, `docs/design/gpu-linux-core/KERNEL-FLOAT.md`): AMD's Display Core calculates in the kernel in step L5. R5's kernel does not have to change: it keeps the registers in an interrupt and the settings per thread, and the layer already put right what a system call leaves. AMD's `dc_fpu.c` counts per processor, which goes wrong when a thread moves, so `r5_dc_fpu.c` counts per thread. **Tested on a PC:** twelve threads with different ways of rounding, that wait and begin again halfway, and AMD's own calculation for DCN 2.1 in twelve threads at once, the same to the bit each time; without the repair it comes to something else. **Passed in R5's own kernel** (29 Dec 2026, by the lead, QEMU, commit 43393aa822, first run): three rounds, with 70, 68 and 98 times that a thread was on another processor halfway. The kernel and a program come to the same bits, a program finds its own settings back and nothing of the kernel in its registers, and 13,096 bytes of the stack stay free during AMD's calculation. Nothing uses this code yet, and there is no screen code of AMD in the kernel.
 - **AMD's driver with its screen code builds** (29 Dec 2026): `amdgpu` of Linux 7.3.11 with Display Core compiles with Haiku's compiler and links against Haiku's kernel: 963 files, 11.6 MB of code. **Nothing of it has run**, and nothing asks it for a picture yet. No image has it. Six more shared files of Linux are GPL and have an answer of R5's own; nobody opened them. Four files of the screen code have no licence text, in Linux or in the other places where we looked, and were not opened either. For the power module R5 has a header of its own, written from AMD's free files, and AMD's module is built as it is. For the registers of DCN 4.1 the build uses the list of umr, AMD's own MIT tool; for DCN 3.2.1 the same script gives exactly the 48,984 names and values of Linux's MIT header. The last part saves power on OLED panels of newer chips; that is not done. Protection against copying (HDCP) is not offered, and Linux's lists of computers whose panel needs something else are not there. `gpu-linux-core/AMD-START.md` says what R5 still has to write before a first start. **Tested:** the layer's tests on a PC, with checks for memory and races, among them the new small names; Linux's `i915` on a made-up card; and the builds of `i915` and `amdgpu` for R5.
 - **AMD's driver behind R5's shell** (29 Dec 2026): `amdgpu` is connected to the same shell as Intel's driver, and the add-on `amd_gpu` starts it, **for every card from Vega on**. The engines and formats of a card come from `amdgpu`, not from a list of ours. **Nothing of it has run**, on any card, and no image has it. It is off unless `gpu_maker_core true` is in the settings of `radeon_hd`, and it leaves the card alone as long as `radeon_hd` is installed, because the two cannot share one. The screen would stay the picture of the computer's firmware. `radeon_hd` did not change. What the connections to Intel's and AMD's driver have in common is now one file. The layer now gives a driver only firmware that is on R5's list, with the right SHA-256. app_server copies pictures with an AMD card only on graphics 9.3; before, it went by the name of the driver. **Tested:** on a PC, with checks for memory and races: the layer with Linux's files and the check of the firmware, and Linux's `i915` with video on a made-up card. A damaged firmware file there gives no H.265, and drawing goes on; the list in that test is made up, like its files. The shell and R5's own core give equal answers. `i915` (with `intel_gpu`) and `amdgpu` (with `amd_gpu`) build and link for R5, no file refused by the licence check. No image was built with this, so app_server's change is not compiled yet. On a busy computer the test of TTM could write a buffer of the test before it to a file and fail; it now waits until that one is gone.
+- **Memory is the limit for a program, not a number of buffers** (29 Dec 2026, in the shell, so for Intel's and AMD's own driver; `radeon_hd` and `intel_extreme` keep their limits): on the Intel test computer app_server crashed after 49 and 66 seconds with Intel's own driver. The log says `buffer limit 512 reached`: the shell still had the numbers of `radeon_hd`, 512 buffers for a program and 64 MB for one buffer. Now all programs together have half of the computer's memory, as in Linux, and the last 1 GB of that is only for app_server. A program that takes too much is refused, and the desktop goes on. A high stop stays, 32768 buffers with 8 GB, so that a program with a fault cannot fill the kernel. **Where the 1 GB comes from:** the most that a log shows for app_server is 679 MB, with five programs on a screen of 1920x1080 (#6383), and half as much again. That is one measurement on one screen size; the log now says each time that app_server holds 64 MB more than before. **The other line in that log,** `BO_CREATE refused, size`, came from the 64 MB: the check refuses only that or a size of 0, and Skia asked for a buffer of 102 MB in the same way on 16 December. The log does not have the size itself. Such a refusal is `B_NO_MEMORY` now, as in Linux, so Mesa can try another way. **Tested on a PC:** 9,000 buffers in one file, one program and two together that take all they can while app_server still gets its 1 GB, a program that pretends to be app_server, and everything given back; with `i915` on the made-up card a job with 5,000 buffers and a buffer of 102 MB. **Not tested:** in R5, or on a card. The limit counts per card, so two cards could lock all memory together (#6402).
 - **The run in R5, and a second review** (29 Dec 2026): the tests of commit `79e845d308`, with the driver on Linux's DRM and the one on TTM, passed in R5 in QEMU, three rounds each, once without an IOMMU and once with an AMD IOMMU that translates. What the layer holds is the same after every round. An independent review found no crash, leak or fault with locks in the layer, and three weak places in its tests, all repaired. `scripts/check-linux-layer-haiku.sh` checked the licences only of what the cores read; now also of the layer, "there is no screen" and the tests. A signal that ended the second program at the wrong moment looked like a test that had passed. And the tests of TTM went on after a failure with a pointer that was not there, which in R5 stops the computer instead of writing FAIL. **Tested:** a GPL header planted in the layer, in "there is no screen" and in a test stops the build each time. On a PC 53 calls that were made to fail each gave a line FAIL and no crash. The repair for the signal compiles; it has not been tried with a signal. The new tests and the shell have not run in R5.
 - **A review of the shell** (29 Dec 2026): six faults, none of them seen happening. Four are in R5's own core as well; that repair is its own change (#6396, #6397). In the shell only: a job that hung after its context was destroyed took the file, and with it the next context, or left a file that could make no context any more until it was closed. And a program could open the card again while the core was still forgetting it; a failed open, and a child that uses a file of its parent, were not counted. That mattered for no core yet. `team_gone()` in `r5_core.h` now promises that the program has nothing and cannot come back before it returns. The rule who is app_server is in one place for both cores, `r5_share.h`. The README names the calls that answer differently and was wrong about one: a lost file does not always say so in `SYNCOBJ_WAIT_LIST`. **Tested:** on a PC. The comparison of the two cores has a case for each repair and gives equal answers. It has more random rounds now, and those found one fault more, in both cores: the number on the fence page stayed behind when a job ended in the queue. Our test had allowed that difference. The earlier state of this branch also failed in 15 of 301 random rounds. The cases we looked at were faults of the test: it stopped the ring or moved the clock at a moment when the two cores may differ, as the README says. With those repaired, 1,500 of 1,500 random rounds pass. Of 30 faults planted in the new code and in the old places it touches, 29 give a failure; without the last one a page is only given back a little later. The race between closing and opening shows in the test with threads, after we repaired that test: at first it looked at the wrong program and saw nothing. The shell has not run in R5.
 - **The repaired tests in R5** (29 Dec 2026): the tests of the layer, built from commit `1e804c5176`, passed in R5 in QEMU, on the image of `572ef1198f`: a pc without an IOMMU and a q35 with an AMD IOMMU that translates, three rounds each. The new parts for AMD's core ran too ("names for amdgpu"). What the layer holds was the same after every round, and no reader saw a wrong value. The kernel's heap after rounds 1, 2 and 3 was 72,384, 73,372 and 73,464 KiB on the pc, and 49,112, 52,524 and 49,704 KiB on the q35. **Not covered:** a signal that ends the second program, and the shell.

@@ -50,7 +50,7 @@ Card::_CreateBuffer(File* file, void* buffer, size_t length)
 	status_t status = copy_in(buffer, length, &in, sizeof(in));
 	if (status != B_OK)
 		return _Refuse("BO_CREATE", "copy", status);
-	if (in.bytes == 0 || in.bytes > fLimits.max_bo_bytes)
+	if (in.bytes == 0 || in.bytes > ~(uint64)0 - B_PAGE_SIZE)
 		return _Refuse("BO_CREATE", "size", B_BAD_VALUE);
 	if (in.domain != R5_GPU_DOMAIN_VRAM && in.domain != R5_GPU_DOMAIN_GTT)
 		return _Refuse("BO_CREATE", "domain", B_BAD_VALUE);
@@ -60,43 +60,38 @@ Card::_CreateBuffer(File* file, void* buffer, size_t length)
 	if (memory == NULL)
 		return B_NO_MEMORY;
 	memset(memory, 0, sizeof(*memory));
+	memory->domain = in.domain;
+	memory->bytes = in.bytes;
+	memory->desktop = file->fDesktop
+		&& team_get_current_team_id() == file->fTeam;
 
 	_Lock();
-	status = _CheckHandles(file, "BO_CREATE");
-	if (status == B_OK)
-		status = _CheckRoom(file, in.domain, in.bytes);
+	status = _CheckRoom(file, memory);
 	if (status != B_OK) {
 		_Unlock();
 		delete memory;
 		return status;
 	}
 	// The core may take long. What this one needs counts from now on.
-	fHandles++;
-	file->fPending++;
+	_Count(memory, true);
 	file->fHeld[in.domain] += in.bytes;
-	fUsed[in.domain] += in.bytes;
 	_Unlock();
 
 	status = to_status(fOps->bo_create(file->fCore, in.domain, &in.flags,
 		in.bytes, &memory->bo));
 
 	_Lock();
-	fHandles--;
-	file->fPending--;
 	file->fHeld[in.domain] -= in.bytes;
 	if (status != B_OK) {
-		fUsed[in.domain] -= in.bytes;
+		_Count(memory, false);
 		_Unlock();
 		delete memory;
 		return _Refuse("BO_CREATE", "core", status);
 	}
 	memory->refs = 1;
-	memory->domain = in.domain;
 	memory->flags = in.flags;
-	memory->bytes = in.bytes;
 	memory->creator = file;
 	file->fMade[in.domain] += in.bytes;
-	fMemories++;
 	memory->next = fAllMemory;
 	memory->link = &fAllMemory;
 	if (memory->next != NULL)
@@ -130,64 +125,87 @@ Card::_FreeBuffer(File* file, void* buffer, size_t length)
 }
 
 
-/*!	Memory of the computer that a card uses stays locked. A file has a quarter
-	of all at most, and all files half of it.
+/*!	Memory is what limits a program, not a number of buffers. What a card uses of
+	the computer's memory stays locked, so all programs together have half of it.
+	The last part of that is only for app_server: then the program that asks for
+	too much is refused, and not the desktop.
 */
 status_t
-Card::_CheckRoom(File* file, uint32 domain, uint64 bytes)
+Card::_CheckRoom(File* file, const Memory* memory)
 {
-	// what only its exports still keep; two of them may be of one buffer
-	uint64 held = file->fHeld[domain];
-	for (uint32 i = 0; i < R5_SHARE_EXPORTS_PER_FILE; i++) {
-		Memory* memory = file->fExported[i];
-		if (memory == NULL || memory->domain != domain)
-			continue;
-		bool counted = false;
-		for (uint32 k = 0; k < i && !counted; k++)
-			counted = file->fExported[k] == memory;
-		for (uint32 k = 1; k <= file->fMaxHandles && !counted; k++) {
-			Handle* handle = file->HandleFor(k);
-			counted = handle != NULL && handle->memory == memory;
+	const uint64 bytes = memory->bytes;
+	if (memory->domain == R5_GPU_DOMAIN_VRAM) {
+		// what only its exports still keep; two of them may be of one buffer
+		uint64 held = file->fHeld[R5_GPU_DOMAIN_VRAM];
+		for (uint32 i = 0; i < R5_SHARE_EXPORTS_PER_FILE; i++) {
+			const Memory* other = file->fExported[i];
+			if (other == NULL || other->domain != R5_GPU_DOMAIN_VRAM
+				|| other->creator != file || other->creatorHandles > 0)
+				continue;
+			bool counted = false;
+			for (uint32 k = 0; k < i && !counted; k++)
+				counted = file->fExported[k] == other;
+			if (!counted)
+				held += other->bytes;
 		}
-		if (!counted)
-			held += memory->bytes;
-	}
-
-	if (domain == R5_GPU_DOMAIN_VRAM) {
 		if (!r5_vram_fits(fFacts.info.vram_bytes, held, 0, bytes))
 			return _Refuse("BO_CREATE", "vram", B_NO_MEMORY);
-		return B_OK;
 	}
-	uint64 limit = file_memory_limit();
-	if (limit == 0)
-		return B_OK;
-	if (!r5_gtt_fits(limit, held, bytes)
-		|| !r5_gtt_fits(limit * 2, fUsed[domain], bytes))
-		return _Refuse("BO_CREATE", "gtt", B_NO_MEMORY);
-	return B_OK;
-}
 
-
-/*! Whether the file may have one more. */
-status_t
-Card::_CheckHandles(File* file, const char* call)
-{
-	// An export keeps the memory of a buffer without a handle.
-	uint32 live = fHandles > fMemories ? fHandles : fMemories;
-	// only then it matters who asks
-	bool appServer = live >= fLimits.max_bo - fLimits.reserve
-		&& caller_is_app_server();
-	int reason = r5_share_slot_check_in(&fLimits, live,
-		file->fHandleCount + file->fPending, appServer);
-	if (reason == R5_SHARE_OK)
+	const uint64 all = fUsed[R5_GPU_DOMAIN_GTT] + fMemories * kBufferCost;
+	const uint64 desktop = fDesktopUsed[R5_GPU_DOMAIN_GTT]
+		+ fDesktopMemories * kBufferCost;
+	const uint64 locked = memory->domain == R5_GPU_DOMAIN_GTT ? bytes : 0;
+	const char* why = NULL;
+	if (locked > ~(uint64)0 - kBufferCost
+		|| !r5_gtt_fits(fMemoryLimit, all, locked + kBufferCost)
+		|| (!memory->desktop && !r5_gtt_fits(fMemoryLimit - fDesktopPart,
+			all - desktop, locked + kBufferCost)))
+		why = "gtt";
+	else if (fMemories >= fMaxMemories
+		|| (!memory->desktop && fMemories - fDesktopMemories
+			>= fMaxMemories - fMaxMemories / 4))
+		why = "buffers";
+	if (why == NULL)
 		return B_OK;
 	if (!file->fLimitLogged) {
 		file->fLimitLogged = true;
-		dprintf("%s: buffer limit %" B_PRIu32 " reached, team %" B_PRId32 "\n",
-			fSettings.driver, r5_share_limit_of_in(&fLimits, reason),
-			team_get_current_team_id());
+		dprintf("%s: no room (%s) for %" B_PRIu64 " KB of team %" B_PRId32
+			": all programs hold %" B_PRIu64 " MB in %" B_PRIu32 " buffers, "
+			"app_server %" B_PRIu64 " MB of it\n", fSettings.driver, why,
+			bytes >> 10, team_get_current_team_id(),
+			fUsed[R5_GPU_DOMAIN_GTT] >> 20, fMemories,
+			fDesktopUsed[R5_GPU_DOMAIN_GTT] >> 20);
 	}
-	return _Refuse(call, r5_share_reason(reason), B_NO_MEMORY);
+	return _Refuse("BO_CREATE", why, B_NO_MEMORY);
+}
+
+
+/*! Adds a buffer to what is in use, or takes it off. */
+void
+Card::_Count(const Memory* memory, bool add)
+{
+	const uint64 bytes = add ? memory->bytes : -memory->bytes;
+	const uint32 one = add ? 1 : -1;
+	fUsed[memory->domain] += bytes;
+	fMemories += one;
+	if (!memory->desktop)
+		return;
+	fDesktopUsed[memory->domain] += bytes;
+	fDesktopMemories += one;
+
+	const uint64 now = fDesktopUsed[R5_GPU_DOMAIN_VRAM]
+		+ fDesktopUsed[R5_GPU_DOMAIN_GTT];
+	if (now <= fDesktopMost)
+		return;
+	fDesktopMost = now;
+	if (now < fDesktopLogged + kDesktopLogStep)
+		return;
+	fDesktopLogged = now;
+	dprintf("%s: app_server holds %" B_PRIu64 " MB of the computer and %"
+		B_PRIu64 " MB of the card, in %" B_PRIu32 " buffers\n",
+		fSettings.driver, fDesktopUsed[R5_GPU_DOMAIN_GTT] >> 20,
+		fDesktopUsed[R5_GPU_DOMAIN_VRAM] >> 20, fDesktopMemories);
 }
 
 
@@ -196,9 +214,9 @@ status_t
 Card::_AddHandle(File* file, Memory* memory, uint32* _number)
 {
 	uint32 number = file->fFreeNumber;
-	while (number <= file->fMaxHandles && file->HandleFor(number) != NULL)
+	while (file->HandleFor(number) != NULL)
 		number++;
-	Handle* handle = number <= file->fMaxHandles
+	Handle* handle = file->HasRoomFor(number)
 		? new(std::nothrow) Handle : NULL;
 	if (handle == NULL) {
 		_PutMemory(memory);
@@ -214,6 +232,8 @@ Card::_AddHandle(File* file, Memory* memory, uint32* _number)
 	file->fFreeNumber = number + 1;
 	file->fHandleCount++;
 	file->fHeld[memory->domain] += memory->bytes;
+	if (memory->creator == file)
+		memory->creatorHandles++;
 	fHandles++;
 	*_number = number;
 	return B_OK;
@@ -232,6 +252,8 @@ Card::_RemoveHandle(File* file, uint32 number)
 		file->fFreeNumber = number;
 	file->fHandleCount--;
 	file->fHeld[handle->memory->domain] -= handle->memory->bytes;
+	if (handle->memory->creator == file)
+		handle->memory->creatorHandles--;
 
 	if (!r5_sched_any_live_up_to(fJobs, kMaxJobs, file->fLast)) {
 		_ReleaseHandle(handle);
@@ -246,7 +268,9 @@ Card::_RemoveHandle(File* file, uint32 number)
 void
 Card::_ReleaseHandle(Handle* handle)
 {
-	for (uint32 i = 0; handle->ranges > 0; ) {
+	for (uint32 i = handle->ranges > 0
+			? handle->file->FirstAfter(handle->firstVa) : 0;
+			handle->ranges > 0; ) {
 		if (handle->file->fMappings[i].shell == handle)
 			_RemoveMapping(handle->file, i);
 		else
@@ -286,8 +310,7 @@ Card::_PutMemory(Memory* memory)
 	*memory->link = memory->next;
 	if (memory->next != NULL)
 		memory->next->link = memory->link;
-	fMemories--;
-	fUsed[memory->domain] -= memory->bytes;
+	_Count(memory, false);
 	if (memory->creator != NULL)
 		memory->creator->fMade[memory->domain] -= memory->bytes;
 	delete memory;
@@ -445,9 +468,6 @@ Card::_Import(File* file, void* buffer, size_t length)
 		return _Refuse("BO_IMPORT", r5_share_reason(reason),
 			share_status(reason));
 	}
-	status = _CheckHandles(file, "BO_IMPORT");
-	if (status != B_OK)
-		return status;
 
 	// The handle takes over the reference of the export.
 	Memory* memory = exporter->fExported[index];

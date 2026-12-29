@@ -38,7 +38,7 @@ Card::_Info(File* file, void* buffer, size_t length)
 	out.version = 1;
 	out.api_major = R5_GPU_API_MAJOR;
 	out.api_minor = R5_GPU_API_MINOR;
-	out.gtt_bytes = file_memory_limit();
+	out.gtt_bytes = fMemoryLimit - (file->fDesktop ? 0 : fDesktopPart);
 	out.capabilities = 0;
 	r5_gpu_engine_table engines;
 
@@ -193,7 +193,7 @@ Card::_Activity(void* buffer, size_t length)
 	out.vendor = fFacts.info.vendor;
 	out.device = fFacts.info.device;
 	out.vram_total = fFacts.info.vram_bytes;
-	out.shared_total = file_memory_limit() * 2;
+	out.shared_total = fMemoryLimit;
 	strlcpy(out.name, fFacts.name, sizeof(out.name));
 	if (fOps->name != NULL)
 		strlcpy(out.driver, fOps->name, sizeof(out.driver));
