@@ -21,7 +21,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - VP9 is offered only with the HuC firmware, because its decoder uses commands of the HuC. H.265 already was. The video queue names the same formats as the extensions.
 - The recipe is Mesa -15.
 
-**Tested.** The patch applies to the full recipe and the two changed files compile. How it behaves is not tested yet.
+**Tested.** The patch applies to the full recipe, and the two changed files compile with R5's compiler. ANV with this patch, built for Linux, was asked what it offers on a made-up Comet Lake and Tiger Lake. Without a video engine: no video. With an engine: H.264, and AV1 on Tiger Lake. With the HuC as well: H.265 and VP9 too. `ANV_DEBUG=video-decode` still works. A device could be made in all twelve cases.
 
 **Limits.** No package is built or published, so the image still has -14 and nothing changes for anyone yet. Not tried on a real card.
 
