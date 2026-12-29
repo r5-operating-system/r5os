@@ -2118,6 +2118,51 @@ test_place()
 }
 
 
+static R5Shell::File* gChanged;
+static bool gRenews;
+
+
+/* While a submit waits for its place, another thread destroys the context. */
+static void
+context_goes(bigtime_t timeout)
+{
+	if (gChanged != NULL) {
+		simple_context(gChanged, R5_GPU_CTX_DESTROY);
+		if (gRenews)
+			simple_context(gChanged, R5_GPU_CTX_CREATE);
+	}
+	gChanged = NULL;
+	make_place(timeout);
+}
+
+
+/* The job was for the context that went, so it is refused. */
+static void
+test_context_in_wait()
+{
+	gHostWait = context_goes;
+	for (int renews = 0; renews < 2; renews++) {
+		gInTheWay = simple_file(3);
+		for (uint32 i = 0; i < R5_RING_JOBS; i++)
+			CHECK("fits", simple_submit(gInTheWay, 1, 9, 0) == B_OK);
+		R5Shell::File* file = simple_file(4);
+		gRenews = renews != 0;
+		gChanged = file;
+		CHECK("refused", simple_submit(file, 1, 0, 7) == B_BAD_VALUE
+			&& gInTheWay == NULL && gChanged == NULL && file->fLast == 0);
+		if (renews == 0)
+			CHECK("a new one", simple_context(file, R5_GPU_CTX_CREATE) == B_OK);
+		uint64 job;
+		CHECK("works", simple_submit(file, 1, 0, 7, &job) == B_OK);
+		finish(job);
+		gCard->Free(file);
+	}
+	host_team_ends(4);
+	gHostTeamGone[4] = false;
+	tHostTeam = 3;
+}
+
+
 /* The queue of a file holds 16 jobs of a ring; after that CS_SUBMIT waits. */
 static void
 test_full()
@@ -2381,6 +2426,39 @@ test_pages()
 	}
 	CHECK("two areas", host_areas_left() == before + 2);
 
+	// exec() takes the area. A child of the old program can still read its pages,
+	// so the new program gets others, unless a file is still open.
+	CHECK("open", gCard->Open(&file) == B_OK);
+	r5_gpu_fence_page_map page = simple_page(file);
+	void* old = NULL;
+	area_id child = vm_clone_area(39, "", &old, 0, 0, 0, page.area, true);
+	const r5_gpu_fence_page* seen
+		= (r5_gpu_fence_page*)((uint8*)old + page.offset);
+	generation = page.generation;
+	gCard->Free(file);
+	const uint32 closed = seen->generation;
+	CHECK("exec", delete_area(page.area) == B_OK);
+	CHECK("open", gCard->Open(&file) == B_OK);
+	page = simple_page(file);
+	CHECK("after exec", page.generation != generation
+		&& page.generation != closed && seen->generation == closed
+		&& seen->flags == (R5_GPU_FENCE_GONE | R5_GPU_FENCE_CLOSED));
+	generation = page.generation;
+	CHECK("exec", delete_area(page.area) == B_OK);
+	page = simple_page(file);
+	CHECK("the same file", page.generation == generation);
+	CHECK("exec", delete_area(page.area) == B_OK);
+	R5Shell::File* other = NULL;
+	CHECK("open", gCard->Open(&other) == B_OK);
+	r5_gpu_fence_page_map next = simple_page(other);
+	page = simple_page(file);
+	CHECK("next to it", next.offset != page.offset && next.area == page.area
+		&& page.generation == generation);
+	gCard->Free(other);
+	gCard->Free(file);
+	delete_area(child);
+	CHECK("two areas", host_areas_left() == before + 2);
+
 	// More programs than there are places, each with a file.
 	std::vector<R5Shell::File*> files;
 	tHostUser = 0;
@@ -2395,7 +2473,8 @@ test_pages()
 	simple_page(file, B_NO_MEMORY);
 	gCard->Free(files.back());
 	files.pop_back();
-	simple_page(file);
+	// it had another place before
+	CHECK("a new number", simple_page(file).generation > generation);
 	files.push_back(file);
 	for (R5Shell::File* each : files)
 		gCard->Free(each);
@@ -2768,6 +2847,32 @@ test_empty_areas()
 		CHECK("rows", address(file, R5_GPU_VA_MAP, 0, 20 + i, 1) == B_OK);
 	CHECK("its row", address(file, R5_GPU_VA_CLEAR, 0, 10, 1) == B_OK);
 	CHECK("behind it", address(file, R5_GPU_VA_MAP, bo.handle, 13, 2) != B_OK);
+	CHECK("before it", address(file, R5_GPU_VA_MAP, bo.handle, 8, 2) != B_OK);
+
+	// two that begin at the same place inside each other need one row for what
+	// is behind the hole, and it is there
+	CHECK("empty", address(file, R5_GPU_VA_CLEAR, 0, 0, 60) == B_OK);
+	CHECK("small", address(file, R5_GPU_VA_MAP, 0, 8, 6) == B_OK);
+	CHECK("large", address(file, R5_GPU_VA_REPLACE, 0, 8, 8) == B_OK);
+	for (uint32 i = 2; i < rows; i++)
+		CHECK("rows", address(file, R5_GPU_VA_MAP, 0, 20 + i, 1) == B_OK);
+	CHECK("no more than it needs",
+		address(file, R5_GPU_VA_CLEAR, 0, 10, 1) == B_OK);
+	CHECK("in front of it", address(file, R5_GPU_VA_MAP, bo.handle, 9, 2)
+		!= B_OK);
+	CHECK("behind it", address(file, R5_GPU_VA_MAP, bo.handle, 14, 2) != B_OK);
+	CHECK("free", address(file, R5_GPU_VA_CLEAR, 0, 8, 1) == B_OK);
+
+	// one that is not touched covers what is left: no row is needed
+	CHECK("empty", address(file, R5_GPU_VA_CLEAR, 0, 0, 60) == B_OK);
+	CHECK("small", address(file, R5_GPU_VA_MAP, 0, 9, 1) == B_OK);
+	CHECK("over it", address(file, R5_GPU_VA_REPLACE, 0, 9, 4) == B_OK);
+	CHECK("also", address(file, R5_GPU_VA_REPLACE, 0, 8, 2) == B_OK);
+	for (uint32 i = 3; i < rows; i++)
+		CHECK("rows", address(file, R5_GPU_VA_MAP, 0, 20 + i, 1) == B_OK);
+	CHECK("a hole", address(file, R5_GPU_VA_CLEAR, 0, 10, 1) == B_OK);
+	CHECK("it is still taken", address(file, R5_GPU_VA_MAP, bo.handle, 8, 2)
+		!= B_OK);
 	gCard->Free(file);
 }
 
@@ -2840,6 +2945,7 @@ main(int argc, char** argv)
 	test_destroyed();
 	test_both();
 	test_place();
+	test_context_in_wait();
 	test_full();
 	test_hang();
 	test_old_context();

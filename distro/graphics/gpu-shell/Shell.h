@@ -305,6 +305,7 @@ private:
 			status_t			_FencePage(File* file, void* buffer,
 									size_t length);
 			status_t			_AttachPage(File* file, team_id team);
+			bool				_HasArea(const FenceTeam* team) const;
 			status_t			_ShowPages(FenceTeam* team);
 			void				_PublishPage(File* file);
 			void				_ClosePage(File* file);
@@ -396,6 +397,8 @@ public:
 			team_id				fTeam;
 			uid_t				fUid;
 			int32				fContexts;
+	// another one each time that the first context comes
+			uint32				fContextNumber;
 			bool				fLost;
 			bool				fGuilty;
 			bool				fLimitLogged;

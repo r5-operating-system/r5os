@@ -64,6 +64,7 @@ Card::_Submit(File* file, void* buffer, size_t length)
 	if (status != B_OK)
 		return _Refuse("CS_SUBMIT", "mapped", status);
 
+	const uint32 context = file->fContextNumber;
 	Job* job = NULL;
 	while (true) {
 		// again after each wait: the lock was free then
@@ -75,7 +76,7 @@ Card::_Submit(File* file, void* buffer, size_t length)
 			if (file->SyncFor(signals[i].handle) == NULL)
 				return _Refuse("CS_SUBMIT", "sync", B_BAD_VALUE);
 		}
-		if (file->fContexts <= 0)
+		if (file->fContexts <= 0 || file->fContextNumber != context)
 			return _Refuse("CS_SUBMIT", "context", B_BAD_VALUE);
 		if (job != NULL)
 			break;

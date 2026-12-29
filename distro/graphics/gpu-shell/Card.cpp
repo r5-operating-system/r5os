@@ -128,6 +128,7 @@ File::File(team_id team, uid_t uid)
 	fTeam(team),
 	fUid(uid),
 	fContexts(0),
+	fContextNumber(0),
 	fLost(false),
 	fGuilty(false),
 	fLimitLogged(false),
@@ -310,44 +311,52 @@ File::AddEmpty(uint64 va, uint64 bytes)
 }
 
 
-/*! An area that goes on at both sides becomes two. Without room for those it
-	answers false and nothing changes. Areas can lie in each other, so all
-	others go before one becomes two.
+/*!	Ranges can lie in each other. What they leave in front of this one all ends
+	where it begins, so the longest of those covers the others; behind it the same.
+	Without room for the two nothing changes.
 */
 bool
 File::RemoveEmpty(uint64 va, uint64 bytes)
 {
 	uint32 room = 0;
-	uint32 needed = 0;
-	for (uint32 pass = 0; pass < 3; pass++) {
-		for (uint32 i = 0; i < kMaxEmptyRanges; i++) {
-			if (fEmpty[i].bytes == 0) {
-				room++;
-				continue;
-			}
-			if (!r5_range_overlap(va, bytes, fEmpty[i].va, fEmpty[i].bytes))
-				continue;
-			uint64 front = 0;
-			uint64 back = 0;
-			r5_range_cut(fEmpty[i].va, fEmpty[i].bytes, va, bytes, &front,
-				&back);
-			const bool both = front != 0 && back != 0;
-			if (pass == 0) {
-				if (front == 0 && back == 0)
-					room++;
-				needed += both ? 1 : 0;
-				continue;
-			}
-			if (both != (pass == 2))
-				continue;
-			const uint64 end = fEmpty[i].va + fEmpty[i].bytes;
-			fEmpty[i].bytes = front;
-			if (back != 0)
-				AddEmpty(end - back, back);
+	uint64 front = 0;
+	uint64 back = 0;
+	for (uint32 i = 0; i < kMaxEmptyRanges; i++) {
+		if (fEmpty[i].bytes == 0) {
+			room++;
+			continue;
 		}
-		if (needed > room)
-			return false;
+		if (!r5_range_overlap(va, bytes, fEmpty[i].va, fEmpty[i].bytes))
+			continue;
+		room++;
+		uint64 before = 0;
+		uint64 after = 0;
+		r5_range_cut(fEmpty[i].va, fEmpty[i].bytes, va, bytes, &before, &after);
+		front = max_c(front, before);
+		back = max_c(back, after);
 	}
+	// a range that this one does not touch may cover one of them
+	for (uint32 i = 0; i < kMaxEmptyRanges; i++) {
+		const uint64 start = fEmpty[i].va;
+		const uint64 end = start + fEmpty[i].bytes;
+		if (start == end || (start < va + bytes && va < end))
+			continue;
+		if (start <= va - front && end >= va)
+			front = 0;
+		if (start <= va + bytes && end >= va + bytes + back)
+			back = 0;
+	}
+	if ((front != 0 ? 1u : 0u) + (back != 0 ? 1u : 0u) > room)
+		return false;
+
+	for (uint32 i = 0; i < kMaxEmptyRanges; i++) {
+		if (r5_range_overlap(va, bytes, fEmpty[i].va, fEmpty[i].bytes))
+			fEmpty[i].bytes = 0;
+	}
+	if (front != 0)
+		AddEmpty(va - front, front);
+	if (back != 0)
+		AddEmpty(va + bytes, back);
 	return true;
 }
 
@@ -893,8 +902,8 @@ Card::_CreateContext(File* file, void* buffer, size_t length)
 		return ECANCELED;
 	in.context = 1;
 	status = copy_out(buffer, length, &in, sizeof(in));
-	if (status == B_OK)
-		file->fContexts++;
+	if (status == B_OK && file->fContexts++ == 0)
+		file->fContextNumber++;
 	return status;
 }
 

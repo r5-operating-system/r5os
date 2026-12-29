@@ -49,10 +49,18 @@ write_end(r5_gpu_fence_page* page)
 }
 
 
+/*!	One count for all teams and cards. A program can lose its pages and get others,
+	and an old file must not pass for a new one then (r5_drm_file_key()).
+*/
 static uint32
-next_generation(uint32 generation)
+next_generation()
 {
-	return generation == UINT32_MAX ? 1 : generation + 1;
+	static int32 sLast = 0;
+	uint32 next;
+	do {
+		next = (uint32)atomic_add(&sLast, 1) + 1;
+	} while (next == 0);
+	return next;
 }
 
 
@@ -93,6 +101,12 @@ Card::_AttachPage(File* file, team_id teamID)
 		if (fFenceTeams[i].live && fFenceTeams[i].team == teamID)
 			team = &fFenceTeams[i];
 	}
+	// After exec() a child of the old program can still read its pages. The new
+	// program gets others, unless a file from before is still open.
+	if (team != NULL && team->used == 0 && !_HasArea(team)) {
+		_DropPages(team);
+		team = NULL;
+	}
 	if (team == NULL) {
 		team = _NewFenceTeam();
 		if (team == NULL)
@@ -131,7 +145,7 @@ Card::_AttachPage(File* file, team_id teamID)
 	page->version = R5_GPU_FENCE_VERSION;
 	// until _PublishPage(), at the end of this call
 	page->flags = R5_GPU_FENCE_GONE;
-	page->generation = next_generation(page->generation);
+	page->generation = next_generation();
 	page->slot_count = R5_GPU_FENCE_SLOTS;
 	page->retired = 0;
 	memset(page->slot, 0, sizeof(page->slot));
@@ -144,13 +158,21 @@ Card::_AttachPage(File* file, team_id teamID)
 }
 
 
-/*! Also after exec(), which took all areas of the team. */
+/*! Not after exec(), which takes all areas of the team. */
+bool
+Card::_HasArea(const FenceTeam* team) const
+{
+	area_info info;
+	return team->userArea >= 0
+		&& get_area_info(team->userArea, &info) == B_OK
+		&& info.team == team->team;
+}
+
+
 status_t
 Card::_ShowPages(FenceTeam* team)
 {
-	area_info info;
-	if (team->userArea >= 0 && get_area_info(team->userArea, &info) == B_OK
-		&& info.team == team->team)
+	if (_HasArea(team))
 		return B_OK;
 
 	// The program can neither write there nor take the area away.
@@ -216,7 +238,7 @@ Card::_ClosePage(File* file)
 	r5_gpu_fence_page* page = block_of(team, file->fFenceBlock);
 	write_begin(page);
 	page->flags = R5_GPU_FENCE_GONE | R5_GPU_FENCE_CLOSED;
-	page->generation = next_generation(page->generation);
+	page->generation = next_generation();
 	page->retired = 0;
 	memset(page->slot, 0, sizeof(page->slot));
 	write_end(page);

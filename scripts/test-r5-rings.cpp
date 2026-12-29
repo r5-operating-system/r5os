@@ -1188,6 +1188,7 @@ test_fence_pages()
 {
 	r5_gpu_fence_page_map first;
 	r5_gpu_fence_page_map map;
+	void* old = NULL;
 	const int before = host_areas_left();
 	gpu_client* client = open_file();
 	CHECK("page", client != NULL && fence_page(client, &first) == B_OK);
@@ -1203,7 +1204,45 @@ test_fence_pages()
 	}
 	CHECK("two areas", host_areas_left() == before + 2);
 
+	/* exec() takes the area. A child of the old program can still read its pages,
+	 * so the new program gets others. */
+	client = open_file();
+	CHECK("before exec", fence_page(client, &map) == B_OK);
+	area_id child = vm_clone_area(6, "", &old, 0, 0, 0, map.area, true);
+	const r5_gpu_fence_page* seen = (r5_gpu_fence_page*)((uint8*)old
+		+ map.offset);
+	generation = map.generation;
+	close_file(client);
+	CHECK("closed", seen->flags == (R5_GPU_FENCE_GONE | R5_GPU_FENCE_CLOSED));
+	const uint32 closed = seen->generation;
+	CHECK("exec", delete_area(map.area) == B_OK);
+	client = open_file();
+	CHECK("after exec", fence_page(client, &map) == B_OK
+		&& map.generation != generation && map.generation != closed);
+	CHECK("not for the child", seen->generation == closed
+		&& seen->flags == (R5_GPU_FENCE_GONE | R5_GPU_FENCE_CLOSED));
+	CHECK("a job", submit(client, 0, NULL) == B_OK);
+	finish_all();
+	CHECK("nor this", seen->retired == 0);
+	/* A file that is still open after exec() keeps its block. */
+	generation = map.generation;
+	CHECK("exec", delete_area(map.area) == B_OK);
+	CHECK("the same file", fence_page(client, &map) == B_OK
+		&& map.generation == generation);
+	CHECK("exec", delete_area(map.area) == B_OK);
+	gpu_client* other = open_file();
+	r5_gpu_fence_page_map next;
+	CHECK("next to it", fence_page(other, &next) == B_OK
+		&& next.offset != map.offset);
+	CHECK("still the same", fence_page(client, &map) == B_OK
+		&& map.generation == generation && map.area == next.area);
+	close_file(other);
+	close_file(client);
+	delete_area(child);
+	CHECK("two areas", host_areas_left() == before + 2);
+
 	/* More programs than there are entries. The last one keeps its file. */
+	const uint32 before7 = map.generation;
 	gpu_client* files[kFenceTeams];
 	r5_gpu_fence_page_map kept;
 	for (uint32 i = 0; i < kFenceTeams; i++) {
@@ -1233,6 +1272,7 @@ test_fence_pages()
 	tHostTeam = 7;
 	client = open_file();
 	CHECK("again", client != NULL && fence_page(client, &map) == B_OK);
+	CHECK("it had another entry", map.generation > before7);
 	close_file(client);
 	host_team_ends(7);
 	gHostTeamGone[7] = false;
@@ -1253,7 +1293,6 @@ context(gpu_client* client, uint32 op)
 }
 
 
-/* A job in a queue fails after its context went. */
 static status_t
 address(gpu_client* client, uint32 op, uint32 handle, uint32 page, uint32 pages)
 {
@@ -1326,11 +1365,91 @@ test_empty_areas()
 		CHECK("rows", address(client, R5_GPU_VA_MAP, 0, 20 + i, 1) == B_OK);
 	CHECK("its row", address(client, R5_GPU_VA_CLEAR, 0, 10, 1) == B_OK);
 	CHECK("behind it", address(client, R5_GPU_VA_MAP, bo.handle, 13, 2) != B_OK);
+	CHECK("both in the list",
+		gpu_prt_covers(gpu_vm(client), kVa + 8 * 4096, 2 * 4096)
+		&& gpu_prt_covers(gpu_vm(client), kVa + 11 * 4096, 5 * 4096));
+
+	// two that begin at the same place inside each other need one row for what
+	// is behind the hole, and it is there
+	CHECK("empty", address(client, R5_GPU_VA_CLEAR, 0, 0, 60) == B_OK);
+	CHECK("small", address(client, R5_GPU_VA_MAP, 0, 8, 6) == B_OK);
+	CHECK("large", address(client, R5_GPU_VA_REPLACE, 0, 8, 8) == B_OK);
+	for (uint32 i = 2; i < kMaxPrt; i++)
+		CHECK("rows", address(client, R5_GPU_VA_MAP, 0, 20 + i, 1) == B_OK);
+	CHECK("no more than it needs",
+		address(client, R5_GPU_VA_CLEAR, 0, 10, 1) == B_OK);
+	CHECK("in front of it", address(client, R5_GPU_VA_MAP, bo.handle, 9, 2)
+		!= B_OK);
+	CHECK("behind it", address(client, R5_GPU_VA_MAP, bo.handle, 14, 2) != B_OK);
+	CHECK("free", address(client, R5_GPU_VA_CLEAR, 0, 8, 1) == B_OK);
+
+	// one that is not touched covers what is left: no row is needed
+	CHECK("empty", address(client, R5_GPU_VA_CLEAR, 0, 0, 60) == B_OK);
+	CHECK("small", address(client, R5_GPU_VA_MAP, 0, 9, 1) == B_OK);
+	CHECK("over it", address(client, R5_GPU_VA_REPLACE, 0, 9, 4) == B_OK);
+	CHECK("also", address(client, R5_GPU_VA_REPLACE, 0, 8, 2) == B_OK);
+	for (uint32 i = 3; i < kMaxPrt; i++)
+		CHECK("rows", address(client, R5_GPU_VA_MAP, 0, 20 + i, 1) == B_OK);
+	CHECK("a hole", address(client, R5_GPU_VA_CLEAR, 0, 10, 1) == B_OK);
+	CHECK("it is still taken", address(client, R5_GPU_VA_MAP, bo.handle, 8, 2)
+		!= B_OK);
 	close_file(client);
 	return 0;
 }
 
 
+static gpu_client* gChanged;
+static bool gRenews;
+
+
+/* While a submit waits for its place, another thread destroys the context, and
+ * the GPU gets on. */
+static void
+context_goes(bigtime_t timeout)
+{
+	wait_only(timeout);
+	if (gChanged == NULL)
+		return;
+	gpu_client* client = gChanged;
+	gChanged = NULL;
+	context(client, R5_GPU_CTX_DESTROY);
+	if (gRenews)
+		context(client, R5_GPU_CTX_CREATE);
+	gSeen[1] = gWritten[1];
+	retire_pass();
+}
+
+
+/* The job was for the context that went, so it is refused. */
+static int
+test_context_in_wait()
+{
+	for (int renews = 0; renews < 2; renews++) {
+		gpu_client* client = open_file();
+		CHECK("open", client != NULL);
+		for (uint32 i = 0; i < R5_RING_JOBS; i++)
+			CHECK("fits", submit(client, kVideo, NULL) == B_OK);
+		const uint64 last = client->lastSequence;
+		gRenews = renews != 0;
+		gChanged = client;
+		gHostWait = context_goes;
+		status_t status = submit(client, kVideo, NULL);
+		gHostWait = NULL;
+		CHECK("it waited", gChanged == NULL);
+		CHECK("refused", status == B_BAD_VALUE);
+		CHECK("no job", client->lastSequence == last && live_jobs() == 0);
+		if (renews == 0)
+			CHECK("a new one", context(client, R5_GPU_CTX_CREATE) == B_OK);
+		CHECK("works", submit(client, kVideo, NULL) == B_OK);
+		finish_all();
+		CHECK("not lost", !client->lost);
+		close_file(client);
+	}
+	return 0;
+}
+
+
+/* A job in a queue fails after its context went. */
 static int
 test_old_context()
 {
@@ -1393,8 +1512,8 @@ main()
 	if (result == 0)
 		result = test_done_not_retired() | test_followers();
 	if (result == 0)
-		result = test_fence_pages() | test_old_context()
-			| test_empty_areas();
+		result = test_fence_pages() | test_context_in_wait()
+			| test_old_context() | test_empty_areas();
 	if (result == 0)
 		result = test_hang();
 	if (result == 0)
