@@ -5,7 +5,7 @@
 R5 is an independent desktop operating system built on [Haiku](https://www.haiku-os.org/).
 It's fast, it's simple, and the yellow tabs are still there. Your Haiku apps run on it as they are.
 
-<p align="center"><a href="https://www.r5os.org/"><img src="docs/screenshots/desktop-light.png" alt="The R5 desktop with Settings and a Tracker window" width="800"></a></p>
+<p align="center"><a href="https://www.r5os.org/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/desktop-dark.png"><img src="docs/screenshots/desktop-light.png" alt="The R5 desktop with Settings and a Tracker window" width="800"></picture></a></p>
 
 **[Take the tour on r5os.org](https://www.r5os.org/)** · [Screenshots](https://www.r5os.org/screenshots/) · [What's new](https://www.r5os.org/whats-new/) · [Download](https://www.r5os.org/download/)
 
