@@ -149,12 +149,12 @@ msgctxt "DeviceModel"
 msgid "No driver is installed for this device. If you turned its driver off, Action ▸ Turned-off drivers turns it on again."
 msgstr ""
 
-msgctxt "MainWindow"
-msgid "The driver is turned on. It loads after a restart."
-msgstr ""
-
 msgctxt "PropertiesWindow"
 msgid "Unknown"
+msgstr ""
+
+msgctxt "MainWindow"
+msgid "The driver is turned on. It loads after a restart."
 msgstr ""
 
 msgctxt "MainWindow"
@@ -418,19 +418,24 @@ msgid "Hidden device"
 msgstr ""
 
 msgctxt "MainWindow"
-msgid "View"
-msgstr ""
-
-msgctxt "MainWindow"
 msgid "Scan for hardware changes"
 msgstr ""
 
-msgctxt "PropertiesWindow"
-msgid "File size:"
+#. For example: Intel driver (i915)
+msgctxt "DeviceModel"
+msgid "%maker% driver (%driver%)"
+msgstr ""
+
+msgctxt "MainWindow"
+msgid "View"
 msgstr ""
 
 msgctxt "PropertiesWindow"
 msgid "This device is no longer connected."
+msgstr ""
+
+msgctxt "PropertiesWindow"
+msgid "File size:"
 msgstr ""
 
 msgctxt "MainWindow"
@@ -471,6 +476,10 @@ msgstr ""
 
 msgctxt "AboutWindow"
 msgid "Hardware names"
+msgstr ""
+
+msgctxt "PropertiesWindow"
+msgid "Provider:"
 msgstr ""
 
 msgctxt "PropertiesWindow"
