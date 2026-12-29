@@ -312,8 +312,7 @@ i915_video(int seconds)
 	leave(a);
 	leave(b);
 	stop();
-	run_programs(seconds * 1000000, false);
-	run_programs(500000, true);
+	run_together(seconds);
 
 	shell_card_video(0, 0, INTEL_FILES_NONE);
 	gRings = 1;

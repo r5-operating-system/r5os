@@ -460,6 +460,8 @@ Program::Chain(bool hang)
 		}
 	}
 	if (status != B_OK) {
+		if (status != ECANCELED)
+			fprintf(stderr, "a program waited: %s\n", strerror(status));
 		CHECK(status == ECANCELED && (hang || card_goes()));
 		return false;
 	}
