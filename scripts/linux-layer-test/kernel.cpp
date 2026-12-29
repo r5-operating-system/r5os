@@ -73,6 +73,7 @@ struct SecondProgram {
 	team_id		team;
 	bool		taken;		// one came
 	bool		known;		// and the first one saw that
+	bool		ran;		// entry() did
 	char*		user;
 	void		(*entry)(void);		// NULL is the end
 };
@@ -111,7 +112,8 @@ static LayerTestOrder* sOrder;
 static bool sProgramGone;
 static thread_id sKilled = -1;
 static TeamCall sTeamCall = { -1, 0, NULL };
-static SecondProgram sSecond = { -1, -1, -1, -1, -1, false, false, NULL, NULL };
+static SecondProgram sSecond = { -1, -1, -1, -1, -1, false, false, false,
+	NULL, NULL };
 
 
 // #pragma mark - what the tests ask for
@@ -462,8 +464,14 @@ host_in_program(void (*entry)(void))
 		return -1;
 	}
 	sSecond.entry = entry;
+	sSecond.ran = false;
 	release_sem(sSecond.request);
 	acquire_sem(sSecond.done);
+	// a signal can end it just after the look above, and it says "done" then too
+	if (!sSecond.ran) {
+		host_fail("the second program ended before its turn");
+		return -1;
+	}
 	return sSecond.team;
 }
 
@@ -848,6 +856,7 @@ be_second_program()
 	while ((status = acquire_sem_etc(sSecond.request, 1, B_CAN_INTERRUPT, 0))
 			== B_OK && sSecond.entry != NULL) {
 		sSecond.entry();
+		sSecond.ran = true;
 		release_sem(sSecond.done);
 	}
 	sSecond.thread = -1;

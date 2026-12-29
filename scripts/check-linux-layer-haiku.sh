@@ -179,6 +179,17 @@ link gpu_shell "$OUT"/shell/*.o
 echo "the shell links against Haiku's kernel:" \
 	"$(size "$OUT/gpu_shell" | awk 'NR == 2 { print $1 }') bytes of code"
 
+# check_licences <folder>: of every file that the compiler read for the objects in
+# it. Haiku's own headers may name their licence without the text.
+check_licences()
+{
+	python3 "$ROOT/scripts/linux-core.py" deps "$1" \
+		--toolchain "$(dirname "$("$CC" -print-file-name=include)")" \
+		--toolchain "$OUT/names" --haiku "$HAIKU" \
+		--haiku "$ROOT/distro/kernel/headers"
+}
+# nothing of a core or of the tests is there yet
+check_licences "$OUT"
 link linux_layer "$OUT"/*.o
 echo "the layer links against Haiku's kernel: ${#jobs[@]} files," \
 	"$(size "$OUT/linux_layer" | awk 'NR == 2 { print $1 }') bytes of code"
@@ -208,9 +219,7 @@ check_core()
 		[ -e "$object" ] || failed=1
 	done
 	[ "$failed" = 0 ] || exit 1
-	python3 "$ROOT/scripts/linux-core.py" deps "$OUT/$driver" \
-		--toolchain "$(dirname "$("$CC" -print-file-name=include)")" \
-		--toolchain "$OUT/names"
+	check_licences "$OUT/$driver"
 	no_name_of_the_kernel "${objects[@]}"
 	link "linux_$driver" "$OUT"/*.o "$OUT"/shell/*.o "${objects[@]}"
 	echo "$driver links against Haiku's kernel: ${#objects[@]} files," \
@@ -241,12 +250,14 @@ for file in "${FILES[@]}"; do
 done
 compile_cpp "$FROM/kernel.cpp" "$OUT/test/kernel.o" &
 jobs+=($!)
-"${CC%gcc}g++" -O2 -Wall -Werror "$FROM/run.cpp" -o "$TESTS/linux_layer_run" &
+"${CC%gcc}g++" -O2 -Wall -Werror -MMD -MF "$OUT/test/run.d" \
+	"$FROM/run.cpp" -o "$TESTS/linux_layer_run" &
 jobs+=($!)
 for job in "${jobs[@]}"; do
 	wait "$job" || failed=1
 done
 [ "$failed" = 0 ] || exit 1
+check_licences "$OUT/test"
 WRAP=()
 for name in $(sed -n 's/^WRAPPED([^,]*, \([a-z_]*\),.*/\1/p' "$FROM/kernel.cpp"); do
 	WRAP+=("-Wl,--wrap=lx_haiku_$name")

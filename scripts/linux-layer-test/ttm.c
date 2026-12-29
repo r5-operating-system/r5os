@@ -463,7 +463,8 @@ words(struct ttm_buffer_object* object, u32 seed, bool write)
 	int i;
 
 	CHECK(ttm_bo_wait_ctx(object, &context) == 0);
-	CHECK(ttm_bo_kmap(object, 0, PFN_UP(object->base.size), &map) == 0);
+	if (!HOLDS(ttm_bo_kmap(object, 0, PFN_UP(object->base.size), &map) == 0))
+		return -1;
 	memory = ttm_kmap_obj_virtual(&map, &isCard);
 	CHECK(isCard == (object->resource->mem_type == TTM_PL_VRAM));
 	for (i = 0; i < count; i++) {
@@ -524,13 +525,44 @@ static const struct drm_driver kDriver = {
 };
 
 
+/* the type of the card's own memory: written in bursts, or as any other */
 static void
-card_start(bool copiesItself)
+set_memory_type(bool combined)
 {
 	struct page* pages[8];
 	int i, j;
 
+	for (i = 0; i < CARD_PAGES; i += ARRAY_SIZE(pages)) {
+		for (j = 0; j < ARRAY_SIZE(pages); j++)
+			pages[j] = sCard.memory + i + j;
+		if (combined)
+			CHECK(set_pages_array_wc(pages, ARRAY_SIZE(pages)) == 0);
+		else
+			CHECK(set_pages_array_wb(pages, ARRAY_SIZE(pages)) == 0);
+	}
+}
+
+
+/* what the card is made of, without TTM */
+static void
+card_free(void)
+{
+	if (sCard.engine != NULL)
+		destroy_workqueue(sCard.engine);
+	if (sCard.memory != NULL) {
+		set_memory_type(false);
+		__free_pages(sCard.memory, CARD_ORDER);
+	}
+	drm_dev_put(sCard.drm);
+}
+
+
+static bool
+card_start(bool copiesItself)
+{
 	sCard.drm = plug_card(&kDriver);
+	if (IS_ERR(sCard.drm))
+		return false;
 	sCard.copiesItself = copiesItself;
 	sCard.slow = sCard.held = false;
 	sCard.context = dma_fence_context_alloc(1);
@@ -538,41 +570,34 @@ card_start(bool copiesItself)
 	spin_lock_init(&sCard.lock);
 	sCard.engine = alloc_ordered_workqueue("copies", WQ_MEM_RECLAIM);
 	sCard.memory = alloc_pages(GFP_KERNEL, CARD_ORDER);
-	BUG_ON(sCard.engine == NULL || sCard.memory == NULL);
-	for (i = 0; i < CARD_PAGES; i += ARRAY_SIZE(pages)) {
-		for (j = 0; j < ARRAY_SIZE(pages); j++)
-			pages[j] = sCard.memory + i + j;
-		CHECK(set_pages_array_wc(pages, ARRAY_SIZE(pages)) == 0);
+	if (!HOLDS(sCard.engine != NULL && sCard.memory != NULL)) {
+		card_free();
+		return false;
 	}
-	CHECK(ttm_device_init(&sCard.ttm, &sCalls, sCard.drm->dev,
-		sCard.drm->anon_inode->i_mapping, sCard.drm->vma_offset_manager, 0)
-		== 0);
+	set_memory_type(true);
+	if (!HOLDS(ttm_device_init(&sCard.ttm, &sCalls, sCard.drm->dev,
+			sCard.drm->anon_inode->i_mapping, sCard.drm->vma_offset_manager, 0)
+			== 0)) {
+		card_free();
+		return false;
+	}
 	memory_start(&sCard.reach, TTM_PL_TT, true, REACH_PAGES);
 	memory_start(&sCard.own, TTM_PL_VRAM, false, CARD_PAGES);
 	CHECK(drm_dev_register(sCard.drm, 0) == 0);
+	return true;
 }
 
 
 static void
 card_end(void)
 {
-	struct page* pages[8];
-	int i, j;
-
 	/* a buffer goes when its last copy is done, on TTM's own thread */
 	flush_delayed_fput();
 	memory_end(&sCard.own, TTM_PL_VRAM);
 	memory_end(&sCard.reach, TTM_PL_TT);
 	ttm_device_fini(&sCard.ttm);
 	CHECK(atomic_read(&sObjects) == 0 && atomic_read(&sTables) == 0);
-	destroy_workqueue(sCard.engine);
-	for (i = 0; i < CARD_PAGES; i += ARRAY_SIZE(pages)) {
-		for (j = 0; j < ARRAY_SIZE(pages); j++)
-			pages[j] = sCard.memory + i + j;
-		CHECK(set_pages_array_wb(pages, ARRAY_SIZE(pages)) == 0);
-	}
-	__free_pages(sCard.memory, CARD_ORDER);
-	drm_dev_put(sCard.drm);
+	card_free();
 }
 
 
@@ -586,7 +611,8 @@ test_places(enum ttm_caching caching)
 		caching);
 	int i;
 
-	CHECK(!IS_ERR(object));
+	if (!HOLDS(!IS_ERR(object)))
+		return;
 	FILL(object, 100);
 	for (i = 0; i < ARRAY_SIZE(kWay); i++) {
 		CHECK(move_to(object, kWay[i]) == 0);
@@ -597,7 +623,8 @@ test_places(enum ttm_caching caching)
 
 	/* nobody finds what another one left in memory */
 	object = create(BUFFER_PAGES, TTM_PL_TT, caching);
-	CHECK(!IS_ERR(object));
+	if (!HOLDS(!IS_ERR(object)))
+		return;
 	{
 		struct ttm_bo_kmap_obj map;
 		bool isCard;
@@ -605,12 +632,13 @@ test_places(enum ttm_caching caching)
 		int wrong = 0;
 
 		CHECK(ttm_bo_reserve(object, false, false, NULL) == 0);
-		CHECK(ttm_bo_kmap(object, 0, BUFFER_PAGES, &map) == 0);
-		memory = ttm_kmap_obj_virtual(&map, &isCard);
-		for (i = 0; i < BUFFER_PAGES * WORDS; i++)
-			wrong += memory[i] != 0;
-		CHECK(wrong == 0 && !isCard);
-		ttm_bo_kunmap(&map);
+		if (HOLDS(ttm_bo_kmap(object, 0, BUFFER_PAGES, &map) == 0)) {
+			memory = ttm_kmap_obj_virtual(&map, &isCard);
+			for (i = 0; i < BUFFER_PAGES * WORDS; i++)
+				wrong += memory[i] != 0;
+			CHECK(wrong == 0 && !isCard);
+			ttm_bo_kunmap(&map);
+		}
 		ttm_bo_unreserve(object);
 	}
 	put(object);
@@ -625,7 +653,8 @@ test_swap(void)
 		ttm_cached);
 	const int notices = atomic_read(&sNotices);
 
-	CHECK(!IS_ERR(object));
+	if (!HOLDS(!IS_ERR(object)))
+		return;
 	FILL(object, 5);
 	/* one that is held in place stays */
 	CHECK(ttm_bo_reserve(object, false, false, NULL) == 0);
@@ -668,7 +697,11 @@ test_room(void)
 	for (i = 0; i < COUNT; i++) {
 		objects[i] = create(BUFFER_PAGES, TTM_PL_VRAM,
 			i % 2 != 0 ? ttm_write_combined : ttm_cached);
-		CHECK(!IS_ERR(objects[i]));
+		if (!HOLDS(!IS_ERR(objects[i]))) {
+			while (--i >= 0)
+				put(objects[i]);
+			return;
+		}
 		FILL(objects[i], i * 0x100000);
 	}
 	for (i = 0; i < COUNT; i++)
@@ -716,7 +749,8 @@ test_pool(void)
 	flush_workqueue(system_wq);
 	before = host_frames_used();
 	object = create(BUFFER_PAGES, TTM_PL_TT, ttm_write_combined);
-	CHECK(!IS_ERR(object));
+	if (!HOLDS(!IS_ERR(object)))
+		return;
 	FILL(object, 1);
 	frame = page_to_pfn(object->ttm->pages[0]);
 	CHECK(host_frame_has_type(frame));
@@ -737,9 +771,10 @@ test_late(void)
 		ttm_cached);
 	struct ttm_operation_ctx noWait = { .no_wait_gpu = true };
 	struct ttm_buffer_object* others[4];
-	int i;
+	int i, count;
 
-	CHECK(!IS_ERR(object));
+	if (!HOLDS(!IS_ERR(object)))
+		return;
 	FILL(object, 60);
 	WRITE_ONCE(sCard.slow, true);
 	WRITE_ONCE(sCard.held, true);
@@ -758,19 +793,37 @@ test_late(void)
 	/* these get the place of buffers that are still being copied out of it */
 	for (i = 0; i < ARRAY_SIZE(others); i++) {
 		others[i] = create(BUFFER_PAGES, TTM_PL_VRAM, ttm_cached);
-		CHECK(!IS_ERR(others[i]));
+		if (!HOLDS(!IS_ERR(others[i])))
+			break;
 		FILL(others[i], i * 0x100000);
 	}
+	count = i;
 	object = create(BUFFER_PAGES, TTM_PL_VRAM, ttm_cached);
-	CHECK(!IS_ERR(object));
-	FILL(object, 61);
-	for (i = 0; i < ARRAY_SIZE(others); i++) {
+	if (HOLDS(!IS_ERR(object)))
+		FILL(object, 61);
+	for (i = 0; i < count; i++) {
 		CHECK(WRONG(others[i], i * 0x100000) == 0);
 		put(others[i]);
 	}
-	CHECK(WRONG(object, 61) == 0);
-	put(object);
+	if (!IS_ERR(object)) {
+		CHECK(WRONG(object, 61) == 0);
+		put(object);
+	}
 	WRITE_ONCE(sCard.slow, false);
+}
+
+
+/* false when one of them is not there, and then the other one goes too */
+static bool
+has_both(struct ttm_buffer_object* object, struct file* file)
+{
+	if (HOLDS(!IS_ERR(object) && !IS_ERR(file)))
+		return true;
+	if (!IS_ERR(file))
+		fput(file);
+	if (!IS_ERR(object))
+		put(object);
+	return false;
 }
 
 
@@ -788,15 +841,21 @@ test_program(enum ttm_caching caching)
 	int area = -1;
 	int i;
 
-	CHECK(!IS_ERR(object) && !IS_ERR(file));
+	if (!has_both(object, file))
+		return;
 	FILL(object, 0);
 	/* not a buffer of this program yet */
 	CHECK(lx_haiku_mmap(file, drm_vma_node_offset_addr(&object->base.vma_node),
 		size, 1, &address, &area) == -EACCES);
 	CHECK(drm_gem_handle_create(file->private_data, &object->base, &handle)
 		== 0);
-	CHECK(lx_haiku_mmap(file, drm_vma_node_offset_addr(&object->base.vma_node),
-		size, 1, &address, &area) == 0);
+	if (!HOLDS(lx_haiku_mmap(file,
+			drm_vma_node_offset_addr(&object->base.vma_node), size, 1, &address,
+			&area) == 0)) {
+		fput(file);
+		put(object);
+		return;
+	}
 
 	CHECK(host_program(PROGRAM_CHECK, address, size, 0) == 0);
 	CHECK(host_page_type(address) == LX_HAIKU_MAP_WC);
@@ -834,17 +893,25 @@ test_pulled(void)
 	void* address = NULL;
 	u32 handle = 0;
 	int area = -1;
+	bool seen;
 
-	CHECK(!IS_ERR(object) && !IS_ERR(file));
+	if (!has_both(object, file)) {
+		drm_dev_unplug(sCard.drm);
+		return;
+	}
 	CHECK(drm_gem_handle_create(file->private_data, &object->base, &handle)
 		== 0);
-	CHECK(lx_haiku_mmap(file, drm_vma_node_offset_addr(&object->base.vma_node),
-		size, 1, &address, &area) == 0);
-	CHECK(host_program(PROGRAM_FILL, address, size, 1) == 0);
+	seen = HOLDS(lx_haiku_mmap(file,
+		drm_vma_node_offset_addr(&object->base.vma_node), size, 1, &address,
+		&area) == 0);
+	if (seen)
+		CHECK(host_program(PROGRAM_FILL, address, size, 1) == 0);
 	drm_dev_unplug(sCard.drm);
-	CHECK(host_program(PROGRAM_CHECK_ZERO, address, size, 0) == 0);
-	CHECK(host_program(PROGRAM_FILL, address, 4, 1) == 0);
-	CHECK(host_program(PROGRAM_DELETE, address, size, 0) == 0);
+	if (seen) {
+		CHECK(host_program(PROGRAM_CHECK_ZERO, address, size, 0) == 0);
+		CHECK(host_program(PROGRAM_FILL, address, 4, 1) == 0);
+		CHECK(host_program(PROGRAM_DELETE, address, size, 0) == 0);
+	}
 	fput(file);
 	put(object);
 }
@@ -857,16 +924,19 @@ crowd(void* unused)
 	static atomic_t sSeeds;
 	struct ttm_buffer_object* objects[3];
 	u32 seeds[ARRAY_SIZE(objects)];
+	bool all = true;
 	int i;
 
 	for (i = 0; i < ARRAY_SIZE(objects); i++) {
 		objects[i] = create(SMALL_PAGES, TTM_PL_SYSTEM,
 			i == 0 ? ttm_cached : ttm_write_combined);
-		CHECK(!IS_ERR(objects[i]));
 		seeds[i] = atomic_inc_return(&sSeeds) * 0x10000;
-		FILL(objects[i], seeds[i]);
+		if (HOLDS(!IS_ERR(objects[i])))
+			FILL(objects[i], seeds[i]);
+		else
+			all = false;
 	}
-	for (i = 0; i < 100; i++) {
+	for (i = 0; all && i < 100; i++) {
 		const int which = i % ARRAY_SIZE(objects);
 		int status = move_to(objects[which],
 			i % 5 < 3 ? TTM_PL_VRAM : i % 5 == 3 ? TTM_PL_TT : TTM_PL_SYSTEM);
@@ -881,11 +951,15 @@ crowd(void* unused)
 		if (i % 25 == 24) {
 			put(objects[which]);
 			objects[which] = create(SMALL_PAGES, TTM_PL_SYSTEM, ttm_cached);
-			CHECK(!IS_ERR(objects[which]));
-			FILL(objects[which], seeds[which]);
+			if (HOLDS(!IS_ERR(objects[which])))
+				FILL(objects[which], seeds[which]);
+			else
+				all = false;
 		}
 	}
 	for (i = 0; i < ARRAY_SIZE(objects); i++) {
+		if (IS_ERR(objects[i]))
+			continue;
 		CHECK(WRONG(objects[i], seeds[i]) == 0);
 		put(objects[i]);
 	}
@@ -902,19 +976,24 @@ test_ranges(void)
 	struct ttm_placement where = { .num_placement = 1, .placement = &place };
 	struct ttm_buffer_object* object = create(BUFFER_PAGES, TTM_PL_SYSTEM,
 		ttm_cached);
-	struct ttm_resource* parts[5];
+	struct ttm_resource* parts[5] = { };
 	struct ttm_resource_manager* manager;
 	int i;
 
-	CHECK(!IS_ERR(object));
+	if (!HOLDS(!IS_ERR(object)))
+		return;
 	CHECK(ttm_range_man_fini(&sCard.ttm, TYPE) == 0);
-	CHECK(ttm_range_man_init(&sCard.ttm, TYPE, false, PAGES) == 0);
+	if (!HOLDS(ttm_range_man_init(&sCard.ttm, TYPE, false, PAGES) == 0)) {
+		put(object);
+		return;
+	}
 	manager = ttm_manager_type(&sCard.ttm, TYPE);
 	CHECK(ttm_resource_manager_used(manager) && !manager->use_tt);
 	CHECK(ttm_bo_reserve(object, false, false, NULL) == 0);
 
 	for (i = 0; i < 4; i++) {
-		CHECK(ttm_resource_alloc(object, &place, &parts[i], NULL) == 0);
+		if (!HOLDS(ttm_resource_alloc(object, &place, &parts[i], NULL) == 0))
+			goto out;
 		CHECK(parts[i]->start == i * BUFFER_PAGES);
 	}
 	CHECK(ttm_resource_alloc(object, &place, &parts[4], NULL) == -ENOSPC);
@@ -945,12 +1024,14 @@ test_ranges(void)
 		ttm_resource_free(object, &parts[i]);
 	place.fpfn = 20;
 	place.lpfn = 40;
-	CHECK(ttm_resource_alloc(object, &place, &parts[0], NULL) == 0);
+	if (!HOLDS(ttm_resource_alloc(object, &place, &parts[0], NULL) == 0))
+		goto out;
 	CHECK(parts[0]->start >= 20 && parts[0]->start + BUFFER_PAGES <= 40);
 	CHECK(ttm_resource_alloc(object, &place, &parts[1], NULL) == -ENOSPC);
 	place.fpfn = place.lpfn = 0;
 	place.flags = TTM_PL_FLAG_TOPDOWN;
-	CHECK(ttm_resource_alloc(object, &place, &parts[1], NULL) == 0);
+	if (!HOLDS(ttm_resource_alloc(object, &place, &parts[1], NULL) == 0))
+		goto out;
 	CHECK(parts[1]->start == PAGES - BUFFER_PAGES);
 	ttm_resource_free(object, &parts[0]);
 	ttm_resource_free(object, &parts[1]);
@@ -960,11 +1041,14 @@ test_ranges(void)
 	object->page_alignment = 8;
 	place.flags = 0;
 	place.fpfn = 3;
-	CHECK(ttm_resource_alloc(object, &place, &parts[0], NULL) == 0);
-	CHECK(parts[0]->start == 8);
-	ttm_resource_free(object, &parts[0]);
+	if (HOLDS(ttm_resource_alloc(object, &place, &parts[0], NULL) == 0))
+		CHECK(parts[0]->start == 8);
 	object->page_alignment = 0;
 
+out:
+	/* those that are not there, too */
+	for (i = 0; i < ARRAY_SIZE(parts); i++)
+		ttm_resource_free(object, &parts[i]);
 	ttm_bo_unreserve(object);
 	put(object);
 	CHECK(ttm_range_man_fini(&sCard.ttm, TYPE) == 0);
@@ -980,7 +1064,8 @@ test_ttm(void)
 	CHECK(lx_module_drm_core_init() == 0);
 	/* first the processor copies, then the card */
 	for (round = 0; round < 2; round++) {
-		card_start(round == 1);
+		if (!card_start(round == 1))
+			break;
 		test_places(ttm_cached);
 		test_places(ttm_write_combined);
 		test_places(ttm_uncached);
@@ -1013,19 +1098,26 @@ test_ttm_addresses(struct device* device, bool low,
 	struct ttm_tt table;
 	int i, j;
 
-	BUG_ON(object == NULL || pool == NULL);
+	if (!HOLDS(object != NULL && pool != NULL)
+		|| !HOLDS(ttm_pool_mgr_init(1000) == 0)) {
+		kfree(pool);
+		kfree(object);
+		return;
+	}
 	object->base.size = 37 * PAGE_SIZE;
-	CHECK(ttm_pool_mgr_init(1000) == 0);
 	ttm_pool_init(pool, device, NUMA_NO_NODE,
 		low ? TTM_ALLOCATION_POOL_USE_DMA32 : 0);
 	for (i = 0; i < ARRAY_SIZE(kTypes); i++) {
 		memset(&table, 0, sizeof(table));
-		CHECK(ttm_sg_tt_init(&table, object, TTM_TT_FLAG_ZERO_ALLOC, kTypes[i])
-			== 0);
-		CHECK(ttm_pool_alloc(pool, &table, &context) == 0);
-		for (j = 0; j < table.num_pages; j++)
-			look(table.dma_address[j], page_address(table.pages[j]));
-		ttm_pool_free(pool, &table);
+		if (!HOLDS(ttm_sg_tt_init(&table, object, TTM_TT_FLAG_ZERO_ALLOC,
+				kTypes[i]) == 0))
+			break;
+		/* TTM gives back what it has when it cannot get all of them */
+		if (HOLDS(ttm_pool_alloc(pool, &table, &context) == 0)) {
+			for (j = 0; j < table.num_pages; j++)
+				look(table.dma_address[j], page_address(table.pages[j]));
+			ttm_pool_free(pool, &table);
+		}
 		ttm_tt_fini(&table);
 	}
 	ttm_pool_fini(pool);

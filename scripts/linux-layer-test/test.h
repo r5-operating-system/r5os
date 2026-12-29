@@ -174,6 +174,16 @@ void test_xarray_readers(void);
 			host_fail(__FILE_NAME__ ":" __stringify(__LINE__) ": " #c); \
 	} while (0)
 
+/* the same, and answers whether it is so: for what the next lines cannot do
+   without, because a wrong pointer stops R5 and leaves no line in the log */
+#define HOLDS(c) \
+	({ \
+		const bool __holds = (c); \
+		if (!__holds) \
+			host_fail(__FILE_NAME__ ":" __stringify(__LINE__) ": " #c); \
+		__holds; \
+	})
+
 /* ttm.c: shows the pages that TTM gives a card, one by one; low: below 4 GiB */
 void test_ttm_addresses(struct device* device, bool low,
 	void (*look)(dma_addr_t address, void* memory));
