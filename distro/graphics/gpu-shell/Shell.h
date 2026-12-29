@@ -33,6 +33,7 @@ class File;
 static const uint32 kMaxSync = R5_GPU_FENCE_SLOTS;
 static const uint32 kMaxJobs = 64;
 static const uint32 kMaxList = 8;
+static const uint32 kMaxSignals = kMaxList + R5_JOB_FOLLOWERS;
 static const uint32 kMaxRanges = 8;		// per buffer
 static const uint32 kMaxEmptyRanges = 32;	// per file, without a buffer
 static const uint32 kMaxQueued = 16;		// per file and ring
@@ -103,8 +104,8 @@ struct Job {
 	bigtime_t		submitted;
 
 	uint32			signalCount;
-	SyncObject*		signals[kMaxList];
-	uint64			points[kMaxList];
+	SyncObject*		signals[kMaxSignals];	// NULL when it was destroyed
+	uint64			points[kMaxSignals];
 
 	uint32			ibCount;
 	r5_gpu_ib		ibs[kMaxList];
@@ -132,6 +133,15 @@ struct Waiter {
 	uint32				flags;		// R5_GPU_WAIT_*, kWaitForPoint
 	SyncObject**		syncs;
 	const uint64*		points;
+};
+
+
+// A team that calls the core through a file: who opened it, and a child that got
+// it with fork().
+struct TeamUse {
+	TeamUse*	next;
+	File*		file;
+	team_id		team;
 };
 
 
@@ -181,6 +191,9 @@ private:
 			status_t			_Dispatch(File* file, uint32 op, void* buffer,
 									size_t length);
 			void				_Remove(File* file);
+			status_t			_JoinTeam(File* file, team_id team);
+			void				_LeaveTeams(File* file);
+			void				_Renew(File* file);
 			status_t			_CreateContext(File* file, void* buffer,
 									size_t length);
 			status_t			_DestroyContext(File* file, void* buffer,
@@ -243,8 +256,10 @@ private:
 			uint64				_BusyNow(uint32 ring, bigtime_t now) const;
 			void				_SetPoints(Job* job);
 			void				_EndJob(Job* job);
+			void				_EndQueue(File* file, uint64 last);
 			void				_LoseFile(File* file, bool guilty,
 									const char* why);
+			bool				_OldJobsRun(const File* file) const;
 			void				_LoseCard();
 			bool				_JobDone(const Job* job) const;
 			bool				_Done(uint64 sequence) const;
@@ -290,6 +305,8 @@ private:
 			void				_PublishPage(File* file);
 			void				_ClosePage(File* file);
 			void				_ReapPages();
+			void				_DropPages(FenceTeam* team);
+			FenceTeam*			_NewFenceTeam();
 
 	// Info.cpp: what it says about itself
 			status_t			_Info(File* file, void* buffer, size_t length);
@@ -312,6 +329,9 @@ private:
 			r5_share_limits		fLimits;
 
 			mutex				fLock;
+	// while a team comes or goes; never together with fLock
+			mutex				fTeamLock;
+			TeamUse*			fTeamUses;
 			sem_id				fWakeUp;
 			int32				fAwake;
 			int32				fWakes;
@@ -398,6 +418,11 @@ public:
 			SyncObject			fSyncs[kMaxSync];
 			uint64				fLast;			// its last job
 			uint64				fLastOnRing[R5_GPU_RING_MAX];
+	// Its last job when its last context went. A job up to this one says
+	// nothing about the context that it has now.
+			uint64				fOldContext;
+	// such a job had no result: the core may want a new context
+			bool				fStale;
 			uint64				fFinished;
 			uint64				fRetired;
 			uint64				fBusy[R5_GPU_RING_MAX];

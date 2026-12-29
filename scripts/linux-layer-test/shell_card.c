@@ -20,6 +20,7 @@
 #define RINGS		2
 #define ROOM		6		/* jobs that a ring takes */
 #define MAX_WAITS	64
+#define TEAMS		256
 
 struct r5_core_card {
 	struct workqueue_struct* ring[RINGS];
@@ -29,6 +30,9 @@ struct r5_core_card {
 	atomic64_t number;
 	atomic_t files, buffers, fences;
 	atomic_t teamsGone;
+	atomic_t opened;
+	atomic_t ofTeam[TEAMS];		/* open files */
+	bool refuses;
 	bool lost;
 };
 
@@ -42,6 +46,7 @@ struct r5_core_bo {
 struct r5_core_file {
 	struct kref ref;
 	struct r5_core_card* card;
+	int team;
 	struct r5_core_bo* page[CARD_PAGES];
 	u32 offset[CARD_PAGES];
 	bool lost;
@@ -102,12 +107,18 @@ file_free(struct kref* ref)
 static int
 card_open(struct r5_core_card* card, struct r5_core_file** _file)
 {
-	struct r5_core_file* file = kzalloc(sizeof(*file), GFP_KERNEL);
+	struct r5_core_file* file;
 
+	/* now and then there is no room */
+	if (atomic_inc_return(&card->opened) % 64 == 63 && card->refuses)
+		return R5_CORE_NO_MEMORY;
+	file = kzalloc(sizeof(*file), GFP_KERNEL);
 	if (file == NULL)
 		return R5_CORE_NO_MEMORY;
 	kref_init(&file->ref);
 	file->card = card;
+	file->team = shell_team();
+	atomic_inc(&card->ofTeam[file->team % TEAMS]);
 	atomic_inc(&card->files);
 	*_file = file;
 	return R5_CORE_OK;
@@ -121,6 +132,7 @@ card_close(struct r5_core_file* file)
 
 	for (i = 0; i < CARD_PAGES; i++)
 		bo_drop(file->page[i]);
+	atomic_dec(&file->card->ofTeam[file->team % TEAMS]);
 	kref_put(&file->ref, file_free);
 }
 
@@ -136,6 +148,11 @@ card_renew(struct r5_core_file* file)
 static void
 card_team_gone(struct r5_core_card* card, int32_t team)
 {
+	/* It has nothing, and nothing comes before this returns. */
+	CHECK(atomic_read(&card->ofTeam[team % TEAMS]) == 0);
+	if (card->refuses)
+		usleep_range(20, 40);
+	CHECK(atomic_read(&card->ofTeam[team % TEAMS]) == 0);
 	atomic_inc(&card->teamsGone);
 }
 
@@ -430,6 +447,14 @@ shell_card_start(void)
 	sCard.ring[0] = alloc_ordered_workqueue("shell 0", 0);
 	sCard.ring[1] = alloc_ordered_workqueue("shell 1", 0);
 	return &sCard;
+}
+
+
+/* From now on some programs cannot open it. */
+void
+shell_card_refuse(void)
+{
+	sCard.refuses = true;
 }
 
 

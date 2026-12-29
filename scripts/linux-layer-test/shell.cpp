@@ -68,6 +68,13 @@ host_current_team()
 }
 
 
+int
+shell_team(void)
+{
+	return tHostTeam;
+}
+
+
 void
 dprintf(const char*, ...)
 {
@@ -459,13 +466,12 @@ Program::Renew()
 	in.sequence = last;
 	in.timeout_us = 20000000;
 	status_t status = Call(R5_GPU_FENCE_WAIT, &in, sizeof(in));
-	CHECK(status == B_OK || status == ECANCELED);
-	// a job that ended after that may have lost it once more
 	if (status == B_OK)
 		status = Call(R5_GPU_CTX_CREATE, &context, sizeof(context));
-	if (status == ECANCELED)
+	if (status != B_OK) {
+		CHECK(status == ECANCELED && card_goes());
 		return;
-	CHECK(status == B_OK);
+	}
 	atomic_add(&gHangs, 1);
 }
 
@@ -654,9 +660,49 @@ run_programs(bigtime_t time, bool lose)
 }
 
 
+/* A team that opens and closes the card on two threads, sometimes in vain. The
+ * core hears that the team is gone only when it has no file (shell_card.c). */
+static int
+opener_main(void*)
+{
+	tHostTeam = 10;
+	for (int i = 0; i < 1500; i++) {
+		File* file;
+		status_t status = gCard->Open(&file);
+		CHECK(status == B_OK || status == B_NO_MEMORY);
+		if (status == B_OK)
+			gCard->Free(file);
+	}
+	return 0;
+}
+
+
+static void
+run_openers()
+{
+	R5Shell::Settings settings = { "made up", true, false, false, true, false };
+	gCard = new Card(shell_card_start(), &kShellCard, settings);
+	CHECK(gCard->Init() == B_OK);
+	shell_card_refuse();
+	int32 threads[2];
+	for (int i = 0; i < 2; i++) {
+		threads[i] = lx_haiku_spawn(opener_main, "opener", 10, NULL);
+		lx_haiku_resume(threads[i]);
+	}
+	for (int i = 0; i < 2; i++)
+		lx_haiku_wait_for_thread(threads[i]);
+	delete gCard;
+	gCard = NULL;
+	int ended = shell_card_end();
+	CHECK(ended > 0);
+	printf("shell: a team came and went %d times\n", ended);
+}
+
+
 void
 test_shell(void)
 {
+	run_openers();
 	run_programs(2000000, false);
 	for (int i = 0; i < 5; i++)
 		run_programs(100000 + i * 20000, true);

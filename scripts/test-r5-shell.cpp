@@ -348,6 +348,10 @@ static int gBuffers;
 static int gFences;
 static int gCoreFiles;
 static int gTeamsGone;
+static team_id gLastGone;
+static bool gOpenFails;
+static bool gRenewFails;
+static int gRenewed;
 static int gHooks;
 static bool gCardLost;
 static bool gLists;		/* a core without va_map() */
@@ -397,6 +401,8 @@ static int core_lost(r5_core_card*) { return gCardLost; }
 static int
 core_open(r5_core_card*, r5_core_file** _file)
 {
+	if (gOpenFails)
+		return R5_CORE_NO_MEMORY;
 	*_file = new r5_core_file();
 	gCoreFiles++;
 	return R5_CORE_OK;
@@ -418,12 +424,20 @@ core_close(r5_core_file* file)
 static int
 core_renew(r5_core_file* file)
 {
+	if (gRenewFails)
+		return R5_CORE_FAILED;
+	gRenewed++;
 	file->lost = false;
 	return R5_CORE_OK;
 }
 
 
-static void core_team_gone(r5_core_card*, int32_t) { gTeamsGone++; }
+static void
+core_team_gone(r5_core_card*, int32_t team)
+{
+	gTeamsGone++;
+	gLastGone = team;
+}
 
 
 static int
@@ -1862,6 +1876,42 @@ simple_wait(R5Shell::File* file, uint64 sequence, uint64 timeout = 0)
 }
 
 
+static status_t
+simple_context(R5Shell::File* file, uint32 op)
+{
+	r5_gpu_ctx in = make<r5_gpu_ctx>();
+	in.context = 1;
+	return call(file, op, &in, sizeof(in));
+}
+
+
+/* This object follows a job, as a binary one. */
+static status_t
+simple_follow(R5Shell::File* file, uint32 handle, uint64 sequence)
+{
+	r5_gpu_syncobj_fence in = make<r5_gpu_syncobj_fence>();
+	in.op = R5_GPU_SYNC_FENCE_SET;
+	in.handle = handle;
+	in.sequence = sequence;
+	return call(file, R5_GPU_SYNCOBJ_FENCE, &in, sizeof(in));
+}
+
+
+/* The job that a point of object 2 waits for. */
+static status_t
+simple_fence(R5Shell::File* file, uint64 point, uint64* _sequence)
+{
+	r5_gpu_syncobj_fence in = make<r5_gpu_syncobj_fence>();
+	in.op = R5_GPU_SYNC_FENCE_GET;
+	in.handle = 2;
+	in.point = point;
+	in.sequence = ~0ull;
+	status_t status = call(file, R5_GPU_SYNCOBJ_FENCE, &in, sizeof(in));
+	*_sequence = in.sequence;
+	return status;
+}
+
+
 static uint32
 caps(R5Shell::File* file)
 {
@@ -2116,6 +2166,197 @@ test_hang()
 }
 
 
+/* A job of a context that is gone says nothing about the file any more. */
+static void
+test_old_context()
+{
+	gHostWait = pass_time;
+	uint64 first;
+	uint64 second;
+	uint64 third;
+
+	// it hangs after the last context went, and before the next one
+	R5Shell::File* file = simple_file(3);
+	for (int state = R5_CORE_GUILTY; state <= R5_CORE_INNOCENT; state++) {
+		CHECK("a job", simple_submit(file, 0, 0, 0, &first) == B_OK
+			&& simple_context(file, R5_GPU_CTX_DESTROY) == B_OK);
+		file->fCore->lost = true;
+		new_finish(first, state);
+		gCard->Retire();
+		CHECK("not lost", !file->fLost && !file->fGuilty
+			&& simple_wait(file, first) == B_OK);
+		CHECK("a new one", simple_context(file, R5_GPU_CTX_CREATE) == B_OK
+			&& simple_submit(file, 0, 0, 0, &second) == B_OK);
+		CHECK("runs", live_jobs(true) == 1);
+		finish(second);
+		CHECK("with a result", simple_wait(file, second) == B_OK);
+	}
+
+	// it hangs with the next one there; the core knows it before the shell
+	CHECK("two", simple_submit(file, 0, 0, 0, &first) == B_OK
+		&& simple_submit(file, 1, 0, 0, &third) == B_OK
+		&& simple_context(file, R5_GPU_CTX_DESTROY) == B_OK
+		&& simple_context(file, R5_GPU_CTX_CREATE) == B_OK);
+	file->fCore->lost = true;
+	CHECK("a new job", simple_submit(file, 0, 0, 0, &second) == B_OK
+		&& live_jobs(false) == 1 && !file->fLost);
+	int renewed = gRenewed;
+	finish(third);
+	CHECK("it waits", live_jobs(false) == 1 && gRenewed == renewed);
+	new_finish(first, R5_CORE_GUILTY);
+	gCard->Retire();
+	CHECK("runs", !file->fLost && live_jobs(true) == 1
+		&& live_jobs(false) == 0 && gRenewed == renewed + 1);
+	finish(second);
+
+	// The core knows of an old one that hung, but this is a new one.
+	CHECK("old", simple_submit(file, 0, 0, 0, &first) == B_OK
+		&& simple_context(file, R5_GPU_CTX_DESTROY) == B_OK
+		&& simple_context(file, R5_GPU_CTX_CREATE) == B_OK
+		&& simple_submit(file, 0, 0, 0, &second) == B_OK);
+	new_finish(first, R5_CORE_GUILTY);
+	new_finish(second, R5_CORE_GUILTY);
+	gCard->Retire();
+	CHECK("lost", file->fLost && file->fGuilty);
+	CHECK("and again", simple_context(file, R5_GPU_CTX_DESTROY) == B_OK
+		&& !file->fLost && !file->fGuilty
+		&& simple_context(file, R5_GPU_CTX_CREATE) == B_OK);
+
+	// in the queue: it cannot be given to the core any more
+	gFull = true;
+	CHECK("two wait", simple_submit(file, 1, 0, 11, &first) == B_OK
+		&& simple_submit(file, 0, 9, 12) == B_OK
+		&& simple_context(file, R5_GPU_CTX_DESTROY) == B_OK
+		&& simple_context(file, R5_GPU_CTX_CREATE) == B_OK
+		&& simple_submit(file, 0, 9, 13, &third) == B_OK
+		&& live_jobs(false) == 3);
+	gHostNow += R5Shell::kRoomWait;
+	gCard->Retire();
+	CHECK("only the old ones ended", !file->fLost && live_jobs(false) == 1
+		&& new_job(third) != NULL && file->fSyncs[1].point == 12);
+	gFull = false;
+	CHECK("its turn", simple_sync(file, R5_GPU_SYNCOBJ_SIGNAL, 1, 9) == B_OK);
+	gCard->Retire();
+	finish(third);
+	CHECK("done", simple_wait(file, third) == B_OK
+		&& file->fSyncs[1].point == 13);
+
+	// the core cannot make a new one now, and later it can
+	CHECK("a job", simple_submit(file, 0, 0, 0, &first) == B_OK);
+	new_finish(first, R5_CORE_GUILTY);
+	gCard->Retire();
+	gRenewFails = true;
+	CHECK("lost", file->fLost
+		&& simple_context(file, R5_GPU_CTX_DESTROY) == B_OK
+		&& simple_context(file, R5_GPU_CTX_CREATE) == ECANCELED);
+	gRenewFails = false;
+	CHECK("later", simple_context(file, R5_GPU_CTX_CREATE) == B_OK
+		&& !file->fLost && simple_submit(file, 0, 0, 0, &first) == B_OK);
+	finish(first);
+	gCard->Free(file);
+}
+
+
+/* The core hears once that a team has nothing left. */
+static void
+test_teams()
+{
+	gHostWait = pass_time;
+	int gone = gTeamsGone;
+	R5Shell::File* file = simple_file(3);
+	R5Shell::File* second;
+	gOpenFails = true;
+	CHECK("no room", gCard->Open(&second) == B_NO_MEMORY && gTeamsGone == gone);
+	tHostTeam = 4;
+	CHECK("its only one", gCard->Open(&second) == B_NO_MEMORY
+		&& gTeamsGone == gone + 1 && gLastGone == 4);
+	gOpenFails = false;
+
+	// a child that got the file, and one that has a file of its own as well
+	tHostTeam = 5;
+	CHECK("child", simple_wait(file, 0) == B_OK && simple_wait(file, 0) == B_OK);
+	tHostTeam = 6;
+	CHECK("child", simple_wait(file, 0) == B_OK
+		&& gCard->Open(&second) == B_OK);
+	tHostTeam = 3;
+	gone = gTeamsGone;
+	gCard->Free(file);
+	CHECK("3 and 5", gTeamsGone == gone + 2 && gLastGone != 6);
+	gCard->Free(second);
+	CHECK("and 6", gTeamsGone == gone + 3 && gLastGone == 6
+		&& gCard->fTeamUses == NULL);
+}
+
+
+static r5_gpu_fence_page_map
+simple_page(R5Shell::File* file, status_t expected = B_OK)
+{
+	r5_gpu_fence_page_map in = make<r5_gpu_fence_page_map>();
+	CHECK("page", call(file, R5_GPU_FENCE_PAGE, &in, sizeof(in)) == expected);
+	return in;
+}
+
+
+/* A program that opens the card again and again has one page. */
+static void
+test_pages()
+{
+	const uint32 teams = R5Shell::Card::kFenceTeams;
+	// what the tests before this one left
+	for (uint32 i = 0; i < teams; i++) {
+		if (gCard->fFenceTeams[i].live)
+			gCard->_DropPages(&gCard->fFenceTeams[i]);
+	}
+	const int before = host_areas_left();
+	tHostTeam = 40;
+	R5Shell::File* file = NULL;
+	area_id area = -1;
+	uint32 generation = 0;
+	for (int i = 0; i < 20; i++) {
+		CHECK("open", gCard->Open(&file) == B_OK);
+		r5_gpu_fence_page_map page = simple_page(file);
+		CHECK("the same area", area < 0 || page.area == area);
+		CHECK("another file", page.generation != generation);
+		area = page.area;
+		generation = page.generation;
+		gCard->Free(file);
+	}
+	CHECK("two areas", host_areas_left() == before + 2);
+
+	// More programs than there are places, each with a file.
+	std::vector<R5Shell::File*> files;
+	tHostUser = 0;
+	for (uint32 i = 0; i < teams; i++) {
+		tHostTeam = 41 + i;
+		CHECK("open", gCard->Open(&file) == B_OK);
+		simple_page(file);
+		files.push_back(file);
+	}
+	tHostTeam = 40;
+	CHECK("open", gCard->Open(&file) == B_OK);
+	simple_page(file, B_NO_MEMORY);
+	gCard->Free(files.back());
+	files.pop_back();
+	simple_page(file);
+	files.push_back(file);
+	for (R5Shell::File* each : files)
+		gCard->Free(each);
+
+	// what ended leaves nothing
+	for (uint32 i = 0; i <= teams; i++)
+		host_team_ends(40 + i);
+	tHostTeam = 39;
+	CHECK("open", gCard->Open(&file) == B_OK);
+	simple_page(file);
+	gCard->Free(file);
+	host_team_ends(39);
+	CHECK("one is left", host_areas_left() == before + 1);
+	for (uint32 i = 39; i <= 40 + teams; i++)
+		gHostTeamGone[i] = false;
+	tHostUser = 1000;
+}
+
+
 static R5Shell::File* gWaiting;
 
 
@@ -2247,21 +2488,62 @@ test_details()
 	finish(job[0]);
 	CHECK("free", busy_with(file, 1) == 0);
 
-	// only so many objects follow one job
+	// Only so many objects follow one job. The last places are for the file
+	// that gave it, and one whose object is gone is free again.
+	R5Shell::File* other = simple_file(4);
+	tHostTeam = 3;
 	CHECK("a job", simple_submit(file, 0, 0, 0, &job[0]) == B_OK);
-	for (uint32 i = 1; i <= R5Shell::kMaxList + 1; i++) {
+	for (uint32 i = 0; i < 40; i++) {
+		CHECK("one after the other", simple_sync(file, R5_GPU_SYNCOBJ_CREATE, 0,
+				0) == B_OK
+			&& simple_follow(file, 3, job[0]) == B_OK
+			&& simple_sync(file, R5_GPU_SYNCOBJ_DESTROY, 3, 0) == B_OK);
+	}
+	const uint32 room = R5Shell::kMaxSignals - R5_JOB_OWN_PLACES;
+	for (uint32 i = 1; i <= room + 1; i++) {
+		if (i > 2) {
+			CHECK("object", simple_sync(other, R5_GPU_SYNCOBJ_CREATE, 0, 0)
+				== B_OK);
+		}
+		CHECK("another's", simple_follow(other, i, job[0])
+			== (i <= room ? B_OK : B_NO_MEMORY));
+	}
+	for (uint32 i = 1; i <= R5_JOB_OWN_PLACES + 1; i++) {
 		if (i > 2) {
 			CHECK("object", simple_sync(file, R5_GPU_SYNCOBJ_CREATE, 0, 0)
 				== B_OK);
 		}
-		r5_gpu_syncobj_fence in = make<r5_gpu_syncobj_fence>();
-		in.op = R5_GPU_SYNC_FENCE_SET;
-		in.handle = i;
-		in.sequence = job[0];
-		CHECK("follows", call(file, R5_GPU_SYNCOBJ_FENCE, &in, sizeof(in))
-			== (i <= R5Shell::kMaxList ? B_OK : B_NO_MEMORY));
+		CHECK("its own", simple_follow(file, i, job[0])
+			== (i <= R5_JOB_OWN_PLACES ? B_OK : B_NO_MEMORY));
 	}
 	finish(job[0]);
+	CHECK("all are told", simple_sync(other, R5_GPU_SYNCOBJ_WAIT, room, 1)
+		== B_OK);
+	gCard->Free(other);
+
+	// a job that is done, before the shell looked
+	// (points above every job, which object 2 followed before)
+	const uint64 point = 1ull << 40;
+	CHECK("two", simple_submit(file, 0, 0, point, &job[0]) == B_OK
+		&& simple_submit(file, 0, 0, point + 1, &job[1]) == B_OK);
+	uint64 answer;
+	CHECK("it runs", simple_fence(file, point, &answer) == B_OK
+		&& answer == job[0]);
+	new_finish(job[0]);
+	CHECK("one is there", simple_fence(file, point, &answer) == B_OK
+		&& answer == 0 && live_jobs(true) == 2);
+	CHECK("two is not", simple_fence(file, point + 1, &answer) == B_OK
+		&& answer == job[1]);
+	CHECK("nor the last", simple_fence(file, 0, &answer) == B_OK
+		&& answer == job[1]);
+	new_finish(job[1]);
+	CHECK("now it is", simple_fence(file, point + 1, &answer) == B_OK
+		&& answer == 0
+		&& simple_fence(file, 0, &answer) == B_OK && answer == 0
+		&& live_jobs(true) == 2);
+	CHECK("three never was", simple_fence(file, point + 2, &answer)
+		== B_BAD_VALUE);
+	gCard->Retire();
 
 	// only so many addresses for one buffer
 	r5_gpu_bo bo = make<r5_gpu_bo>();
@@ -2402,10 +2684,13 @@ main(int argc, char** argv)
 		close_all();
 		delete gCard;
 		gCard = NULL;
-		for (team_id team = 3; team < 6; team++) {
+		for (team_id team = 3; team < 6; team++)
 			host_team_ends(team);
+		gpu_lock();
+		gpu_fence_reap();
+		gpu_unlock();
+		for (team_id team = 3; team < 6; team++)
 			gHostTeamGone[team] = false;
-		}
 		CHECK("no area left", host_areas_left() == 0);
 	}
 	if (rounds > 3)
@@ -2421,6 +2706,9 @@ main(int argc, char** argv)
 	test_place();
 	test_full();
 	test_hang();
+	test_old_context();
+	test_teams();
+	test_pages();
 	test_details();
 	test_lost();
 	delete gCard;

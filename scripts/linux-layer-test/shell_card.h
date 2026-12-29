@@ -33,11 +33,14 @@ extern "C" {
 /* shell_card.c */
 extern const struct r5_core_ops kShellCard;
 struct r5_core_card* shell_card_start(void);
+void shell_card_refuse(void);
 void shell_card_lose(void);
 /* checks that nothing is left; the answer is how many programs ended */
 int shell_card_end(void);
 
-/* shell.cpp: memory that is an area, and a program that sees it */
+/* shell.cpp: the program that calls */
+int shell_team(void);
+/* memory that is an area, and a program that sees it */
 int shell_new_memory(uint64_t bytes, void** _memory);
 int shell_show_memory(int area);
 void shell_free_memory(int area);

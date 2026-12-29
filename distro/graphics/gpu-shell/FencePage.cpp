@@ -88,16 +88,14 @@ status_t
 Card::_AttachPage(File* file, team_id teamID)
 {
 	FenceTeam* team = NULL;
-	FenceTeam* free = NULL;
 	_ReapPages();
 	for (uint32 i = 0; i < kFenceTeams; i++) {
-		if (!fFenceTeams[i].live)
-			free = &fFenceTeams[i];
-		else if (fFenceTeams[i].team == teamID)
+		if (fFenceTeams[i].live && fFenceTeams[i].team == teamID)
 			team = &fFenceTeams[i];
 	}
 	if (team == NULL) {
-		if (free == NULL)
+		team = _NewFenceTeam();
+		if (team == NULL)
 			return B_NO_MEMORY;
 		const size_t size = kFenceBlocks * R5_GPU_FENCE_BLOCK_BYTES;
 		void* pages = NULL;
@@ -107,7 +105,6 @@ Card::_AttachPage(File* file, team_id teamID)
 		if (area < 0)
 			return area;
 		memset(pages, 0, size);
-		team = free;
 		team->live = true;
 		team->team = teamID;
 		team->kernelArea = area;
@@ -123,7 +120,8 @@ Card::_AttachPage(File* file, team_id teamID)
 	if (status == B_OK && block == kFenceBlocks)
 		status = B_BUSY;
 	if (status != B_OK) {
-		_ReapPages();
+		if (team->used == 0)
+			_DropPages(team);
 		return status;
 	}
 
@@ -227,15 +225,45 @@ Card::_ClosePage(File* file)
 }
 
 
+/*!	A program without an open file keeps its pages while it lives. Its next file
+	gets a block in them, not one more area in the program.
+*/
 void
 Card::_ReapPages()
 {
 	for (uint32 i = 0; i < kFenceTeams; i++) {
-		if (!fFenceTeams[i].live || fFenceTeams[i].used != 0)
-			continue;
-		delete_area(fFenceTeams[i].kernelArea);
-		memset(&fFenceTeams[i], 0, sizeof(fFenceTeams[i]));
+		FenceTeam& team = fFenceTeams[i];
+		if (team.live && team.used == 0 && !team_is_valid(team.team))
+			_DropPages(&team);
 	}
+}
+
+
+void
+Card::_DropPages(FenceTeam* team)
+{
+	delete_area(team->kernelArea);
+	memset(team, 0, sizeof(*team));
+}
+
+
+/*!	A place that no team has. When all are taken, a team without an open file
+	loses its place; its next file gets another area.
+*/
+FenceTeam*
+Card::_NewFenceTeam()
+{
+	FenceTeam* unused = NULL;
+	for (uint32 i = 0; i < kFenceTeams; i++) {
+		FenceTeam* team = &fFenceTeams[i];
+		if (!team->live)
+			return team;
+		if (team->used == 0 && unused == NULL)
+			unused = team;
+	}
+	if (unused != NULL)
+		_DropPages(unused);
+	return unused;
 }
 
 

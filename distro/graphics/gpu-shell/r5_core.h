@@ -94,9 +94,10 @@ struct r5_core_ops {
 	/*	Jobs that run may go on. Without the lock. */
 	void	(*file_close)(struct r5_core_file* file);
 	/*	After a job of this file was the guilty one: a new context, or it stays
-		R5_CORE_LOST. */
+		R5_CORE_LOST. Jobs of the context before may still run. */
 	int		(*file_renew)(struct r5_core_file* file);
-	/*	The last open file of this team is closed. Without the lock. Or NULL. */
+	/*	The last file is closed that this team opened, or used after fork(). Until
+		this returns no call of that team comes. Without the lock. Or NULL. */
 	void	(*team_gone)(struct r5_core_card* card, int32_t team);
 
 	/*	Zeros, always: the memory may have been another program's. The flags are

@@ -29,21 +29,32 @@ The same calls get the same answers, except here:
 
 - A buffer that was given away and that nobody took goes after five seconds. R5's own core looks only at the next time that something is given away or taken.
 - A program may destroy a sync object while a job in the queue still waits for it. The wait then stands for the job that it meant. In R5's own core the file is lost.
-- A wait on a file that is lost meanwhile always says so (`ECANCELED`).
+- A wait on a file that is lost meanwhile says so (`ECANCELED`). One call can still say `B_OK`: `SYNCOBJ_WAIT_LIST` looks at the objects first, and those are signalled just before the file counts as lost.
+- A job that hangs after its context was destroyed does not lose the file. The next context works. In R5's own core a hang loses every file that has a context at that moment. When the core has to make its own context again and cannot, `CTX_CREATE` says `ECANCELED` and tries again the next time.
 - `FENCE_WAIT` and `SYNCOBJ_WAIT` end when the program is killed.
 - The 32 areas without contents (`VA_PRT`) are counted per file.
 - The core finds out that the card hangs, not the shell.
+- `RING_FILL` always gives a ring of 1024 dwords. The shell does not know the real one.
+- `IH_COUNTS` only counts how often the shell was woken. The interrupts belong to the core.
+- `GET_COUNTERS` does not count the pages, page tables and address spaces of the core.
+- The calls that only test R5's own driver (self-tests, `STAGE`, `DEBUG_SWITCH`, `LOG_REGS`) say `B_NOT_SUPPORTED`.
 - A ring that stays full loses the file after 100 ms, but only when nothing on that ring runs. A core from a card's maker takes fewer jobs at once than R5's own.
 
 **One limit is the same, and it is a weak one.** A job that waits in the queue takes one of the places of its ring: 16 on ring 1, 48 on ring 0 when there are two rings. A file may have 16 waiting on each. So a program that gives 16 jobs that wait for something that never comes keeps ring 1 from every other program, until the oldest has waited 15 seconds and the file is lost. Three such files do it to ring 0. The test with threads ran into it. Another rule here would have to go into R5's own core as well.
 
 Left out for now: sleeping and waking up, the picture on the screen (`SCANOUT_BO`), and the list of buffers with a job that the design wants for `i915`. That list changes `r5_gpu.h`, so it comes with the driver.
 
+## Programs that come and go
+
+A core may keep something per program. `team_gone()` tells it that a program has no file left. A child that uses a file of its parent after `fork()` counts too. While that call runs, the program cannot open the card again, so the core needs no lock for it.
+
+The fence page of a program stays until the program ends, also when it has no open file. A program that opens and closes the card many times keeps one area.
+
 ## Tests
 
 `scripts/test-r5-shell.cpp` gives the same random calls to R5's own core and to the shell, each on a made-up card, and compares every answer, every fence page and every counter. After that it tries by itself what the two do differently, and what happens at a hang, when the card is gone, with addresses that are not the program's, and at the limits. It runs with the other host tests.
 
-`scripts/linux-layer-test/shell.cpp` has six programs with threads of their own and an app_server, on a card made with the layer. They give chains of jobs on two rings and know what their buffer must hold afterwards. About half of them end in the middle of it, some jobs hang, and in the last rounds the card goes. At the end no file, buffer, fence or area may be left. It runs with `scripts/test-linux-layer.sh`, once with a check of the memory and once with a check for races.
+`scripts/linux-layer-test/shell.cpp` has six programs with threads of their own and an app_server, on a card made with the layer. They give chains of jobs on two rings and know what their buffer must hold afterwards. About half of them end in the middle of it, some jobs hang, and in the last rounds the card goes. At the end no file, buffer, fence or area may be left. Before that, one program opens and closes the card on two threads, sometimes in vain, and the card checks that the program really has nothing when it hears so. It runs with `scripts/test-linux-layer.sh`, once with a check of the memory and once with a check for races.
 
 `scripts/check-linux-layer-haiku.sh` compiles the shell with Haiku's compiler and links it against the kernel.
 

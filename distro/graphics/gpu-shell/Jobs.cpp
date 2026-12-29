@@ -334,6 +334,15 @@ Card::_WriteJob(Job* job, const char** _why)
 
 	*_why = "core";
 	int answer = fOps->submit(file->fCore, &out, &job->fence);
+	if (answer == R5_CORE_LOST) {
+		// A job of the context before may have done that.
+		if (file->fStale) {
+			file->fStale = false;
+			if (fOps->file_renew(file->fCore) == R5_CORE_OK)
+				answer = fOps->submit(file->fCore, &out, &job->fence);
+		} else if (_OldJobsRun(file))
+			return B_WOULD_BLOCK;
+	}
 	if (answer == R5_CORE_BUSY) {
 		*_why = "room";
 		// While the ring works it is only full. The core ends a job that hangs.
@@ -382,11 +391,14 @@ Card::_Pump()
 				if (index < 0)
 					continue;
 				const char* why;
+				const bool old = fJobs[index].sched <= file->fOldContext;
 				status_t status = _WriteJob(&fJobs[index], &why);
 				if (status == B_WOULD_BLOCK)
 					continue;
 				if (status == B_OK)
 					written++;
+				else if (old)
+					_EndQueue(file, file->fOldContext);
 				else
 					_LoseFile(file, false, why);
 				more = true;
@@ -441,7 +453,9 @@ Card::_RetireJobs()
 		if (sched > file->fFinished)
 			file->fFinished = sched;
 		file->fDirty = true;
-		if (state != R5_CORE_DONE)
+		if (state != R5_CORE_DONE && sched <= file->fOldContext)
+			file->fStale = true;
+		else if (state != R5_CORE_DONE)
 			_LoseFile(file, state == R5_CORE_GUILTY, "gpu");
 	}
 	if (!ended)
@@ -550,9 +564,27 @@ Card::_EndJob(Job* job)
 }
 
 
+/*!	Ends what waits in the queue of a file, up to this job. Its sync objects are
+	signalled, so nobody waits for ever.
+*/
+void
+Card::_EndQueue(File* file, uint64 last)
+{
+	for (uint32 i = 0; i < kMaxJobs; i++) {
+		Job& job = fJobs[i];
+		if (!job.live || job.written || job.owner != file || job.sched > last)
+			continue;
+		_SetPoints(&job);
+		_EndJob(&job);
+	}
+	_WakeWaiters();
+}
+
+
 /*!	One of its jobs had no result, or could not be given to the core. The rest of
-	its queue ends as well. Its sync objects are signalled, so nobody waits for
-	ever, and every wait of the file says that it is lost.
+	its queue ends as well, and every wait of the file says that it is lost.
+	Not for a job of a context that is gone: destroying that context is what makes
+	a lost file work again.
 */
 void
 Card::_LoseFile(File* file, bool guilty, const char* why)
@@ -564,14 +596,21 @@ Card::_LoseFile(File* file, bool guilty, const char* why)
 	file->fLost = true;
 	file->fGuilty = file->fGuilty || guilty;
 	file->fDirty = true;
+	_EndQueue(file, UINT64_MAX);
+}
+
+
+/*! Whether the core still has a job from before the file's last context. */
+bool
+Card::_OldJobsRun(const File* file) const
+{
 	for (uint32 i = 0; i < kMaxJobs; i++) {
-		Job& job = fJobs[i];
-		if (!job.live || job.written || job.owner != file)
-			continue;
-		_SetPoints(&job);
-		_EndJob(&job);
+		const Job& job = fJobs[i];
+		if (job.live && job.written && job.owner == file
+			&& job.sched <= file->fOldContext)
+			return true;
 	}
-	_WakeWaiters();
+	return false;
 }
 
 

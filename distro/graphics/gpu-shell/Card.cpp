@@ -141,6 +141,8 @@ File::File(team_id team, uid_t uid)
 	fMappingCount(0),
 	fMappingRoom(0),
 	fLast(0),
+	fOldContext(0),
+	fStale(false),
 	fFinished(0),
 	fRetired(0),
 	fFenceTeam(NULL),
@@ -327,6 +329,7 @@ Card::Card(r5_core_card* core, const r5_core_ops* ops, const Settings& settings)
 	fCore(core),
 	fOps(ops),
 	fSettings(settings),
+	fTeamUses(NULL),
 	fWakeUp(-1),
 	fAwake(0),
 	fWakes(0),
@@ -350,6 +353,7 @@ Card::Card(r5_core_card* core, const r5_core_ops* ops, const Settings& settings)
 	memset(fBusyEdge, 0, sizeof(fBusyEdge));
 	memset(fFenceTeams, 0, sizeof(fFenceTeams));
 	mutex_init(&fLock, "r5 gpu shell");
+	mutex_init(&fTeamLock, "r5 gpu shell teams");
 	fRoom.Init(this, "r5 gpu job");
 
 	fOps->facts(fCore, &fFacts);
@@ -393,11 +397,15 @@ Card::~Card()
 			_EndJob(&fJobs[i]);
 	}
 	_ReleaseParked();
-	_ReapPages();
+	for (uint32 i = 0; i < kFenceTeams; i++) {
+		if (fFenceTeams[i].live)
+			_DropPages(&fFenceTeams[i]);
+	}
 	_Unlock();
 
 	if (fWakeUp >= 0)
 		delete_sem(fWakeUp);
+	mutex_destroy(&fTeamLock);
 	mutex_destroy(&fLock);
 }
 
@@ -449,7 +457,12 @@ Card::Open(File** _file)
 	fFiles = file;
 	_Unlock();
 
-	status = to_status(fOps->file_open(fCore, &file->fCore));
+	status = _JoinTeam(file, team);
+	if (status == B_OK) {
+		status = to_status(fOps->file_open(fCore, &file->fCore));
+		if (status != B_OK)
+			_LeaveTeams(file);
+	}
 	if (status != B_OK) {
 		_Lock();
 		_Remove(file);
@@ -507,18 +520,11 @@ Card::Free(File* file)
 			memory->creator = NULL;
 	}
 	_Remove(file);
-
-	bool last = true;
-	for (File* other = fFiles; other != NULL; other = other->fNext) {
-		if (other->fTeam == file->fTeam)
-			last = false;
-	}
 	_WakeWaiters();
 	_Unlock();
 
 	fOps->file_close(file->fCore);
-	if (last && fOps->team_gone != NULL)
-		fOps->team_gone(fCore, file->fTeam);
+	_LeaveTeams(file);
 	delete file;
 }
 
@@ -526,6 +532,14 @@ Card::Free(File* file)
 status_t
 Card::Control(File* file, uint32 op, void* buffer, size_t length)
 {
+	// a child that got the file with fork()
+	const team_id team = team_get_current_team_id();
+	if (team != file->fTeam) {
+		status_t status = _JoinTeam(file, team);
+		if (status != B_OK)
+			return status;
+	}
+
 	switch (op) {
 		case R5_GPU_GET_INFO:
 			return _Info(file, buffer, length);
@@ -771,6 +785,70 @@ Card::_Remove(File* file)
 }
 
 
+/*! From now on team_gone() is not for this team before the file is closed. */
+status_t
+Card::_JoinTeam(File* file, team_id team)
+{
+	if (fOps->team_gone == NULL)
+		return B_OK;
+	status_t status = B_OK;
+	mutex_lock(&fTeamLock);
+	TeamUse* use = fTeamUses;
+	while (use != NULL && (use->file != file || use->team != team))
+		use = use->next;
+	if (use == NULL) {
+		use = new(std::nothrow) TeamUse;
+		if (use != NULL) {
+			use->next = fTeamUses;
+			use->file = file;
+			use->team = team;
+			fTeamUses = use;
+		} else
+			status = B_NO_MEMORY;
+	}
+	mutex_unlock(&fTeamLock);
+	return status;
+}
+
+
+/*!	The file is closed for the core. The lock stays until the core has forgotten
+	the teams that have no other one, so none of them can come back meanwhile.
+*/
+void
+Card::_LeaveTeams(File* file)
+{
+	mutex_lock(&fTeamLock);
+	TeamUse** link = &fTeamUses;
+	while (*link != NULL) {
+		TeamUse* use = *link;
+		if (use->file != file) {
+			link = &use->next;
+			continue;
+		}
+		*link = use->next;
+		const TeamUse* other = fTeamUses;
+		while (other != NULL && other->team != use->team)
+			other = other->next;
+		if (other == NULL)
+			fOps->team_gone(fCore, use->team);
+		delete use;
+	}
+	mutex_unlock(&fTeamLock);
+}
+
+
+/*! A lost file without a context works again, when the core can do that. */
+void
+Card::_Renew(File* file)
+{
+	if (fLost || fOps->file_renew(file->fCore) != R5_CORE_OK)
+		return;
+	file->fLost = false;
+	file->fGuilty = false;
+	file->fStale = false;
+}
+
+
 status_t
 Card::_CreateContext(File* file, void* buffer, size_t length)
 {
@@ -778,6 +856,8 @@ Card::_CreateContext(File* file, void* buffer, size_t length)
 	status_t status = copy_in(buffer, length, &in, sizeof(in));
 	if (status != B_OK)
 		return status;
+	if (file->fLost && file->fContexts == 0)
+		_Renew(file);
 	if (_Gone(file))
 		return ECANCELED;
 	in.context = 1;
@@ -800,10 +880,10 @@ Card::_DestroyContext(File* file, void* buffer, size_t length)
 		return B_BAD_VALUE;
 
 	file->fContexts--;
-	if (file->fContexts == 0 && file->fLost && !fLost
-		&& fOps->file_renew(file->fCore) == R5_CORE_OK) {
-		file->fLost = false;
-		file->fGuilty = false;
+	if (file->fContexts == 0) {
+		file->fOldContext = file->fLast;
+		if (file->fLost)
+			_Renew(file);
 	}
 	return B_OK;
 }

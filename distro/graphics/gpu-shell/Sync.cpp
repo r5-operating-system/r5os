@@ -222,18 +222,17 @@ Card::_SetNow(SyncObject* sync)
 status_t
 Card::_Follow(Job* job, SyncObject* sync, uint64 point)
 {
-	uint32 index = 0;
-	while (index < job->signalCount && job->signals[index] != sync)
-		index++;
-	if (index == kMaxList)
+	int32 place = r5_sync_place(job->signals, job->signalCount, kMaxSignals,
+		sync, sync->owner == job->owner);
+	if (place < 0)
 		return B_NO_MEMORY;
-	if (index == job->signalCount) {
-		job->signals[index] = sync;
-		job->points[index] = 0;
+	if ((uint32)place == job->signalCount)
 		job->signalCount++;
-	}
-	if (point > job->points[index])
-		job->points[index] = point;
+	if (job->signals[place] != sync) {
+		job->signals[place] = sync;
+		job->points[place] = point;
+	} else if (point > job->points[place])
+		job->points[place] = point;
 	if (point > sync->submitted)
 		sync->submitted = point;
 	// somebody may wait until it is submitted
@@ -579,16 +578,22 @@ Card::_SyncFence(File* file, void* buffer, size_t length)
 	if (_Gone(file))
 		return ECANCELED;
 	// A binary object follows its last job, a point the first that reaches it.
+	// A job may be done that nobody has taken off the list yet.
 	uint64 lowest = 0;
+	bool reached = false;
+	const uint64 target = binary ? sync->submitted : in.point;
 	for (uint32 i = 0; i < kMaxJobs; i++) {
 		const Job& job = fJobs[i];
-		if (!job.live || _JobDone(&job))
+		if (!job.live)
 			continue;
+		const bool done = _JobDone(&job);
 		for (uint32 k = 0; k < job.signalCount; k++) {
 			if (job.signals[k] != sync)
 				continue;
 			const uint64 point = job.points[k];
-			if (binary)
+			if (done)
+				reached = reached || point >= target;
+			else if (binary)
 				in.sequence = max_c(in.sequence, job.sched);
 			else if (point >= in.point && (in.sequence == 0 || point < lowest
 					|| (point == lowest && job.sched < in.sequence))) {
@@ -597,7 +602,9 @@ Card::_SyncFence(File* file, void* buffer, size_t length)
 			}
 		}
 	}
-	if (in.sequence == 0)
+	if (reached && !binary)
+		in.sequence = 0;
+	if (in.sequence == 0 && !reached)
 		return B_BAD_VALUE;
 	return copy_out(buffer, length, &in, sizeof(in));
 }
