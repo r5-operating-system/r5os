@@ -27,6 +27,10 @@
 #define ADD			(0x100u << 20)
 #define STORE(n)	(0x180u << 20 | (n) << 10 | 0x31)
 
+/* xe_shell.cpp */
+void xe_shell(int seconds, int lose);
+int i915_teams_gone(void);
+
 struct buffer {
 	struct r5_core_bo* bo;
 	u32* words;					/* where the program sees it */
@@ -253,28 +257,82 @@ test_bad_jobs(struct r5_core_card* card)
 }
 
 
-void
-layer_test(int seconds, int rounds, int repeats)
+static int
+start(struct r5_core_card** _card)
 {
 	struct r5_xe_host host = {
 		.bus = xe_card_has_memory() ? 3 : 0,
 		.device = xe_card_has_memory() ? 0 : 2,
 	};
 	unsigned long bytes;
+
+	xe_card_plug();
+	host.picture_start = xe_card_picture(&bytes);
+	host.picture_bytes = bytes;
+	CHECK(lx_layer_start() == 0);
+	return r5_xe_start(&host, _card);
+}
+
+
+/*	What the programs of shell.cpp ask of a card (i915_programs.h). */
+
+static struct r5_core_card* sCard;
+static bool sLoses;
+
+
+struct r5_core_card*
+shell_card_start(void)
+{
+	int status = start(&sCard);
+
+	if (status != R5_CORE_OK) {
+		printk("xe: the start said %d\n", status);
+		host_fail("xe does not start");
+		BUG();
+	}
+	return sCard;
+}
+
+
+void
+shell_card_lose(void)
+{
+	sLoses = true;
+	xe_card_lose();
+}
+
+
+int
+shell_card_end(void)
+{
+	/* a job hung, and the card did not come back from it */
+	CHECK((kXeCore.lost(sCard) != 0) == sLoses);
+	sLoses = false;
+	r5_xe_stop(sCard);
+	xe_card_show();
+	xe_card_unplug();
+	lx_layer_stop();
+	return i915_teams_gone();
+}
+
+
+void
+layer_test(int seconds, int rounds, int repeats)
+{
 	struct r5_core_card* card = NULL;
 	int status;
 
 	lx_layer_log(true);
-	xe_card_plug();
-	host.picture_start = xe_card_picture(&bytes);
-	host.picture_bytes = bytes;
 	CHECK(r5_xe_has_card(xe_card_has_memory() ? 0xe20b : 0x64a0));
 	CHECK(!r5_xe_has_card(0x9b41));
-	CHECK(lx_layer_start() == 0);
+	if (xe_card_only_programs()) {
+		xe_shell(seconds, xe_card_only_programs() == 2);
+		return;
+	}
 	/* xe complains about its own job that never ends */
 	if (xe_card_broken() >= XE_CARD_NO_ANSWER)
 		host_expect_warnings(1);
-	status = r5_xe_start(&host, &card);
+	status = start(&card);
 	host_expect_warnings(0);
 	printk("xe: the start said %d\n", status);
 	xe_card_show();

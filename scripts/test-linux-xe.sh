@@ -10,6 +10,9 @@
 #
 # FIRMWARE has Intel's files (lnl_*.bin and bmg_*.bin); they are not in this
 # repository, and nothing in the program runs them.
+# In the run "programs" the driver is under R5's shell, and programs of all kinds use
+# the card at the same time; some hang and some end in the middle. In "lost" the card
+# goes while they use it.
 # CARDS="lunar b" says which cards, and ONLY=<name> which of the runs.
 # WORK=<folder> keeps what was compiled. The next time a file is compiled again when
 # it or its flags are different, or all of them with ALL=1, for another header.
@@ -63,7 +66,7 @@ flags=(-std=gnu11 -g1 "$OPTIMIZE" -Wall -Wno-unused-function -fno-strict-aliasin
 inc=(-nostdinc -isystem "$(gcc -print-file-name=include)" -I"$LAYER/include"
 	-I"$PORTED/include" -I"$OUT/linux" -I"$OUT/linux/uapi" -I"$OUT/names"
 	-DR5_REGISTER_HOOKS -include r5_linux.h)
-SHELL_INC=(-I"$ROOT/distro/graphics/gpu-shell"
+SHELL_INC=(-I"$ROOT/scripts/gpu-host" -I"$ROOT/distro/graphics/gpu-shell"
 	-I"$ROOT/distro/graphics/headers/private/r5gpu" -I"$LAYER/xe")
 objects=()
 
@@ -105,6 +108,9 @@ for file in host host_user host_mmap xe_card; do
 	compile "$FROM/$file.c" "$OBJECTS/$file.o" gcc "${flags[@]}" \
 		-I"$PORTED/include" -I"$LAYER/include"
 done
+compile "$FROM/xe_shell.cpp" "$OBJECTS/xe_shell.o" \
+	g++ -std=c++17 -g1 -O1 -Wall -Wextra -Wno-unused-function \
+	-fno-omit-frame-pointer "${SANITIZE[@]}" "${SHELL_INC[@]}"
 compile "$LAYER/haiku/r5_firmware_list.cpp" "$OBJECTS/r5_firmware_list.o" \
 	g++ -std=c++17 -g1 -O1 "${SANITIZE[@]}" -I"$OUT" -I"$LAYER/include" \
 	-I"$ROOT/distro/graphics/headers/private/r5gpu"
@@ -119,12 +125,12 @@ echo "${#objects[@]} files"
 # a part does not answer
 run() {
 	env CARD="${1%%-*}" "$2" ASAN_OPTIONS="${ASAN_OPTIONS:+$ASAN_OPTIONS:}handle_abort=1" \
-		timeout -s ABRT -k 5 "${LIMIT:-60}" "$OUT/test" > "$OUT/$1.txt" 2>&1
+		timeout -s ABRT -k 5 "${LIMIT:-240}" "$OUT/test" 5 > "$OUT/$1.txt" 2>&1
 	echo "exit $?" >> "$OUT/$1.txt"
 }
 kinds=()
 for card in ${CARDS:-lunar b}; do
-	for how in all:RUN=1 rest:REST=1 no-start:BROKEN=1 no-answer:BROKEN=2 no-engine:BROKEN=3; do
+	for how in all:RUN=1 rest:REST=1 programs:PROGRAMS=1 lost:PROGRAMS=2 no-start:BROKEN=1 no-answer:BROKEN=2 no-engine:BROKEN=3; do
 		[ -z "${ONLY:-}" ] || [ "$ONLY" = "${how%%:*}" ] || continue
 		kinds+=("$card-${how%%:*}")
 		run "$card-${how%%:*}" "${how#*:}" &

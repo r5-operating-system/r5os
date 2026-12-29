@@ -1591,6 +1591,13 @@ xe_card_only_rests(void)
 }
 
 
+int
+xe_card_only_programs(void)
+{
+	return from_environment("PROGRAMS");
+}
+
+
 unsigned long long
 xe_card_picture(unsigned long* _bytes)
 {
@@ -1693,6 +1700,13 @@ xe_card_plug(void)
 		MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
 	if (sRegisters == MAP_FAILED || sWindow == MAP_FAILED)
 		abort();
+	/* as after power came on; the one before may have been left in any state */
+	memset(sConfig, 0, sizeof(sConfig));
+	memset(sSmall, 0, sizeof(sSmall));
+	memset(&sCounts, 0, sizeof(sCounts));
+	memset(sWaiting, 0, sizeof(sWaiting));
+	memset(sReasons, 0, sizeof(sReasons));
+	sRings = false;
 	*(uint32_t*)&sConfig[BRIDGE][0x00] = 0x64008086;
 	*(uint32_t*)&sConfig[BRIDGE][0x08] = 0x06000000;
 	*(uint32_t*)&sConfig[CARD][0x00] = sHasMemory ? 0xe20b8086 : 0x64a08086;
@@ -1746,6 +1760,15 @@ xe_card_unplug(void)
 	munmap(sWindow, sWindowSize);
 	gHostReadFile = NULL;
 	gHostCardMemory = NULL;
+}
+
+
+void
+xe_card_lose(void)
+{
+	pthread_mutex_lock(&sLock);
+	sBroken = XE_CARD_NO_ANSWER;
+	pthread_mutex_unlock(&sLock);
 }
 
 

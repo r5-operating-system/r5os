@@ -697,13 +697,15 @@ run_programs(bigtime_t time, bool lose)
 	memset(gShares, 0, sizeof(gShares));
 	gChains = gKilled = gHangs = gShared = gLeft = 0;
 	gLose = false;
-	bigtime_t end = system_time() + time;
-	__atomic_store_n(&gUntil, lose ? end : end + 60000000, __ATOMIC_RELAXED);
 
 	R5Shell::Settings settings = { "made up", true, false, false, true, true };
 	r5_core_card* core = shell_card_start();
 	gCard = new Card(core, CARD_OPS, settings);
 	CHECK(gCard->Init() == B_OK);
+
+	// a card may take longer to start than the programs have
+	bigtime_t end = system_time() + time;
+	__atomic_store_n(&gUntil, lose ? end : end + 60000000, __ATOMIC_RELAXED);
 
 	int32 threads[kPrograms + 1];
 	for (int i = 0; i <= kPrograms; i++) {

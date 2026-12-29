@@ -36,10 +36,15 @@ int xe_card_has_memory(void);
 int xe_card_broken(void);
 /* REST=1: the driver only brings the card to rest, as when the computer goes off */
 int xe_card_only_rests(void);
+/* PROGRAMS=1: R5's shell with many programs at the same time; 2: and the card is
+   lost in the middle of it */
+int xe_card_only_programs(void);
 /* the end of the program, with what went wrong */
 void host_goes_off(void);
 /* where the computer's firmware left its picture */
 unsigned long long xe_card_picture(unsigned long* _bytes);
+/* from now on its own processor answers no letter, also after a reset */
+void xe_card_lose(void);
 /* a program is going to use addresses that it does not have */
 void xe_card_expect_faults(int yes);
 void xe_card_count(struct xe_card_counts* counts);
