@@ -444,7 +444,7 @@ It replaces steps L1 to L4 of `GPU-DRIVER-CHOICE.md`. The numbers are guesses, i
 5. What the AMD block of `r5_gpu.h` and Mesa need per generation, also for cards with memory of their own.
 6. Which real computers can test it.
 
-**L5 on 29 Dec 2026.** `amdgpu` compiles and links on the same layer, with its screen code (`gpu-linux-core/README.md`, "AMD's core"), and is connected to the shell. The add-on `amd_gpu` starts it, off by default. It has not run. What a first start asks, and what R5 still has to write for it, is in `gpu-linux-core/AMD-START.md`.
+**L5 on 29 Dec 2026.** `amdgpu` compiles and links on the same layer, with its screen code (`gpu-linux-core/README.md`, "AMD's core"), and is connected to the shell. The add-on `amd_gpu` starts it, off by default. It has not run on a card. R5's part for the first picture is written: the node for app_server (`gpu-driver/Screen.cpp`), the engine behind `R5Display.h` (`distro/display/lib/r5_display_kernel.c`) and the accelerant `r5_screen`. Its private calls are called `R5_SCREEN_*`, because `R5_DISPLAY_*` are already numbers of app_server's accelerant hooks. What a first start asks, and what R5 still has to write for it, is in `gpu-linux-core/AMD-START.md`.
 
 It stops when L2 cannot be built without GPL code, when the screen cannot be kept apart in L4, or when the speed limit cannot be met. R5's own drivers then stay as they are, and L0 stays useful.
 
@@ -453,6 +453,8 @@ It stops when L2 cannot be built without GPL code, when the screen cannot be kep
 **L3 on 29 Dec 2026.** The shell is in `distro/graphics/gpu-shell/`; its README says how it differs from R5's own core and what it leaves out. On a PC, with a made-up card, the row above passes, but for one part. Of section 3, two tests are there: a call of Linux is refused, and `scripts/check-pr-policy.py` refuses a program that includes a header of the layer (`layer-inside`). The rest needs a driver, so it comes with step L4. The shell compiles with Haiku's compiler and links against the kernel. It has not run in R5. Since 29 Dec 2026 Linux's own `i915` runs under the shell on a PC too, with a made-up card. The part that loads it in R5 is not written yet. The optional list of buffers in `CS_SUBMIT` (section 7) is not in it yet, because that changes the interface.
 
 **L4, the first start on a real card, 29 Dec 2026.** Intel's core drew the desktop on Comet Lake (8086:9b41), at the first try, while `intel_extreme` kept the screen: about five and a half minutes, with the compositor, Skia, VulkanTeapot and Zink, and a normal shutdown. The log has no hang, reset or panic. `CHANGELOG.md` has the numbers.
+
+**Video on the same card, 29 Dec 2026.** With `gpu_maker_video true` the video engine decoded ten test films: H.264 with 8 bits, and H.265 and VP9 with 8 and 10 bits, each in 1920x1080 and 3840x2160. All 120 pictures of every film were the same as the processor's, while the card also drew the desktop. It is off by default, and MediaPlayer has not used it yet. What is left is in `VIDEO-DECODE.md`, section 9, "What is left before MediaPlayer uses it by itself".
 
 | Asked of L4 | State | The smallest way to show it |
 |---|---|---|

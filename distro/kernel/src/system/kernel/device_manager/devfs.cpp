@@ -274,6 +274,9 @@ static const r5_device_mode kR5DeviceModes[] = {
 	// The R5 GPU interface render node: every Vulkan and OpenGL program opens
 	// it. The driver keeps the programs apart and checks its own callers.
 	{ "gpu/", 0666, false },
+	// The temperature, the use and the driver of a graphics card. The driver
+	// opens it for reading only, and says the same on the render node.
+	{ "sensors/gpu/", 0644, false },
 	// Read by the person's own programs (battery, AC, lid, thermal, CPU
 	// speed). The buttons stay with the power service: a read takes the
 	// press away from it. The first entry that matches counts.
