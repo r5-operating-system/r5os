@@ -179,7 +179,11 @@ linux_flags()
 				*/amdgpu/amdgpu_device.c)
 					# each step is said before it happens, here and below
 					echo -include r5_amdgpu_config.h -include r5_amdgpu_device.h \
-						-include r5_amdgpu_steps.h -Wno-array-bounds;;
+						-include r5_amdgpu_steps.h -DR5_AMDGPU_POWER \
+						-Wno-array-bounds;;
+				*/swsmu/amdgpu_smu.c|*/amd/pm/amdgpu_dpm.c)
+					echo -DR5_AMDGPU_POWER -include r5_amdgpu_config.h \
+						-Wno-array-bounds;;
 				*/amdgpu/amdgpu_psp.c|*/swsmu/smu_cmn.c \
 					|*/amdgpu/gfx_v*_0.c|*/amdgpu/sdma_v*.c)
 					echo -include r5_amdgpu_config.h -include r5_amdgpu_steps.h \

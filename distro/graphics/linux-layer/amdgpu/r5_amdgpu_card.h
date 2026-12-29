@@ -27,6 +27,7 @@ struct r5_core_card {
 	r5_gpu_engine_table engines;
 	u32 kind[R5_GPU_RING_MAX];
 	u64 videoMemory;
+	u64 visibleMemory;		/* the part that the computer sees; 0: all of it */
 	/*	The numbers of buffers: open, close and new buffers come without the lock
 		of the shell. */
 	struct mutex lock;

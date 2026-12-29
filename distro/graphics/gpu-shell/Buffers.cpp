@@ -52,7 +52,8 @@ Card::_CreateBuffer(File* file, void* buffer, size_t length)
 		return _Refuse("BO_CREATE", "copy", status);
 	if (in.bytes == 0 || in.bytes > ~(uint64)0 - B_PAGE_SIZE)
 		return _Refuse("BO_CREATE", "size", B_BAD_VALUE);
-	if (in.domain != R5_GPU_DOMAIN_VRAM && in.domain != R5_GPU_DOMAIN_GTT)
+	if (in.domain != R5_GPU_DOMAIN_VRAM && in.domain != R5_GPU_DOMAIN_GTT
+		&& in.domain != R5_GPU_DOMAIN_OA)
 		return _Refuse("BO_CREATE", "domain", B_BAD_VALUE);
 	in.bytes = (in.bytes + B_PAGE_SIZE - 1) & ~(uint64)(B_PAGE_SIZE - 1);
 

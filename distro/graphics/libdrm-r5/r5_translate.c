@@ -619,6 +619,15 @@ r5_video_caps(const r5_gpu_engine_table *engines,
 }
 
 
+/* The part of the video memory that the computer sees. */
+static uint64_t
+r5_visible_vram(const r5_gpu_info *info)
+{
+	return info->visible_vram_bytes != 0
+		? info->visible_vram_bytes : info->vram_bytes;
+}
+
+
 static int
 r5_amdgpu_info(int fd, struct drm_amdgpu_info *query)
 {
@@ -690,24 +699,34 @@ r5_amdgpu_info(int fd, struct drm_amdgpu_info *query)
 	}
 	if (query->query == AMDGPU_INFO_READ_MMR_REG) {
 		uint32_t offset = query->read_mmr_reg.dword_offset;
+		uint32_t count = query->read_mmr_reg.count;
+		uint32_t values[32];
+		uint32_t i;
 		if (offset == 0x263eu)
 			offset = 0x063eu;
-		if (offset != 0x063eu || query->read_mmr_reg.count != 1)
-			return r5_fail(EPERM);
-		r5_gpu_read_reg reg;
-		memset(&reg, 0, sizeof(reg));
-		reg.size = (uint32_t)sizeof(reg);
-		reg.version = 1;
-		reg.offset = offset;
-		if (r5_call(fd, R5_GPU_READ_REG, &reg, sizeof(reg)) != 0)
-			return -1;
-		return r5_copy_out(out, query->return_size, &reg.value, sizeof(reg.value));
+		/* The driver has the list of what may be read. Mesa asks for at most 32
+		 * at a time, and only on a card of before Vega for more than one. */
+		if (count == 0 || count > sizeof(values) / sizeof(values[0]))
+			return r5_fail(EINVAL);
+		for (i = 0; i < count; i++) {
+			r5_gpu_read_reg reg;
+			memset(&reg, 0, sizeof(reg));
+			reg.size = (uint32_t)sizeof(reg);
+			reg.version = 1;
+			reg.offset = offset + i;
+			reg.instance = query->read_mmr_reg.instance;
+			if (r5_call(fd, R5_GPU_READ_REG, &reg, sizeof(reg)) != 0)
+				return -1;
+			values[i] = reg.value;
+		}
+		return r5_copy_out(out, query->return_size, values,
+			count * (uint32_t)sizeof(values[0]));
 	}
 	if (query->query == AMDGPU_INFO_VRAM_GTT) {
 		struct drm_amdgpu_info_vram_gtt heap;
 		memset(&heap, 0, sizeof(heap));
 		heap.vram_size = info.vram_bytes;
-		heap.vram_cpu_accessible_size = info.vram_bytes;
+		heap.vram_cpu_accessible_size = r5_visible_vram(&info);
 		heap.gtt_size = info.gtt_bytes;
 		return r5_copy_out(out, query->return_size, &heap, sizeof(heap));
 	}
@@ -752,6 +771,10 @@ r5_amdgpu_info(int fd, struct drm_amdgpu_info *query)
 		memory.vram.usable_heap_size = vram;
 		memory.vram.max_allocation = vram < cap ? vram : cap;
 		memory.cpu_accessible_vram = memory.vram;
+		vram = r5_visible_vram(&info);
+		memory.cpu_accessible_vram.total_heap_size = vram;
+		memory.cpu_accessible_vram.usable_heap_size = vram;
+		memory.cpu_accessible_vram.max_allocation = vram < cap ? vram : cap;
 		memory.gtt.total_heap_size = gtt;
 		memory.gtt.usable_heap_size = gtt;
 		memory.gtt.max_allocation = gtt < cap ? gtt : cap;
@@ -764,8 +787,11 @@ r5_amdgpu_info(int fd, struct drm_amdgpu_info *query)
 static uint32_t
 r5_domain(uint64_t domains)
 {
-	/* GDS, GWS and OA are no memory R5 has: refused (r5_gem_create()),
-	 * not silently GTT. GFX9 RADV does not ask for them. */
+	/* GDS and GWS are no memory R5 has: refused (r5_gem_create()), not
+	 * silently GTT. RADV does not use them. It asks for OA on GFX 11, to write
+	 * down what a shader makes; only the driver with AMD's own core has it. */
+	if (domains == AMDGPU_GEM_DOMAIN_OA)
+		return R5_GPU_DOMAIN_OA;
 	if ((domains & AMDGPU_GEM_DOMAIN_VRAM) != 0)
 		return R5_GPU_DOMAIN_VRAM;
 	return R5_GPU_DOMAIN_GTT;
@@ -785,11 +811,17 @@ r5_gem_create(int fd, union drm_amdgpu_gem_create *gem)
 	memset(&bo, 0, sizeof(bo));
 	bo.size = (uint32_t)sizeof(bo);
 	bo.version = 1;
-	if ((gem->in.domains & (AMDGPU_GEM_DOMAIN_GDS | AMDGPU_GEM_DOMAIN_GWS
-			| AMDGPU_GEM_DOMAIN_OA)) != 0)
+	if ((gem->in.domains & (AMDGPU_GEM_DOMAIN_GDS | AMDGPU_GEM_DOMAIN_GWS)) != 0
+		|| ((gem->in.domains & AMDGPU_GEM_DOMAIN_OA) != 0
+			&& (gem->in.domains != AMDGPU_GEM_DOMAIN_OA
+				|| gem->in.bo_size > 16)))
 		return r5_fail(EINVAL);
 	bo.domain = r5_domain(gem->in.domains);
 	bo.bytes = gem->in.bo_size;
+	if (bo.domain == R5_GPU_DOMAIN_OA)
+		bo.bytes *= 4096;
+	if ((gem->in.domain_flags & AMDGPU_GEM_CREATE_CPU_ACCESS_REQUIRED) != 0)
+		bo.flags |= R5_GPU_BO_CPU_ACCESS;
 	if ((gem->in.domain_flags & AMDGPU_GEM_CREATE_CPU_GTT_USWC) != 0)
 		bo.flags |= R5_GPU_BO_WC;
 	if (r5_call(fd, R5_GPU_BO_CREATE, &bo, sizeof(bo)) != 0) {
@@ -1559,6 +1591,8 @@ r5_va_flags(uint32_t flags)
 		out |= R5_GPU_VA_EXEC;
 	if ((flags & AMDGPU_VM_PAGE_PRT) != 0)
 		out |= R5_GPU_VA_PRT;
+	if ((flags & AMDGPU_VM_MTYPE_MASK) == AMDGPU_VM_MTYPE_UC)
+		out |= R5_GPU_VA_UNCACHED;
 	if ((out & (R5_GPU_VA_READ | R5_GPU_VA_WRITE | R5_GPU_VA_EXEC)) == 0
 		&& (out & R5_GPU_VA_PRT) == 0)
 		out = R5_GPU_VA_READ | R5_GPU_VA_WRITE;
