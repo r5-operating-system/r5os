@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-29 - AMD's own driver: the black screen of the first start
+
+**What was wrong.** On its first start on a card, AMD's own driver gave a black screen, and the computer stood still. The log ended before the first line of the driver. `amdgpu`, unchanged and with R5's layer, now also runs on a made-up card in a program on a PC, and there every start with the screens failed at the same place. The layer refused `component_add()`, with which `amdgpu` offers the sound of a screen to a sound driver. `amdgpu` then gives up its screens, after the first picture is gone, and its way out read address 0. In R5's kernel that stops the computer. This fits what was seen; a card has not confirmed it yet.
+
+**What changed.** The layer answers as Linux does without a sound driver. A start that fails no longer touches screens that did not start. Objects that live inside each other go in the right order, and the list of parts is given back after a failed start. A panel no longer shows its own copy of the picture. With `gpu_debug true` each step of the start is written to `/boot/system/var/log/r5-gpu/start.txt` before it begins, by a thread of its own, and `amd-next` shows the last one. Nothing changes in the normal image, where this driver is not used.
+
+**Tested.** On a PC, `scripts/test-linux-amdgpu.sh`, with the video BIOS and the firmware of this chip: a whole start and stop, one without the screens, one that only rests, and one where the video engine does not answer. Four of four passed with the check of the memory, and four of four compiled as the driver is; the deepest thread used 5,312 bytes of its stack. With the old answer put back, the start failed as before and no longer read address 0. @@
+
+**Limits.** Not started on R5 or on a card since this change. The made-up card has no screen and does not run its firmware, so it says nothing about a picture. `start.txt` has not been written on R5 yet.
+
 ## 2026-12-29 - Test stick: AMD's own driver, and back
 
 **What changed.** `scripts/plant-m10-stick.sh amd` puts AMD's own driver (`amd_gpu`) on a test stick, turns it on and hides `radeon_hd`, because the two cannot be on one card. The command `amd-next` says which driver runs, keeps the log, and changes between the two for the next start. The steps and the lines of the log are in `docs/design/gpu-linux-core/AMD-START.md`, "The stick". The desktop is drawn by the processor on that stick, so that only the screen is new.

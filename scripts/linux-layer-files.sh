@@ -176,6 +176,17 @@ linux_flags()
 				*/amdgpu/amdgpu_bios.c)
 					# only here: it reads the BIOS of a card from an ACPI table
 					echo -include r5_amdgpu_config.h -DCONFIG_ACPI;;
+				*/amdgpu/amdgpu_device.c)
+					# each step is said before it happens, here and below
+					echo -include r5_amdgpu_config.h -include r5_amdgpu_device.h \
+						-include r5_amdgpu_steps.h -Wno-array-bounds;;
+				*/amdgpu/amdgpu_psp.c|*/swsmu/smu_cmn.c \
+					|*/amdgpu/gfx_v*_0.c|*/amdgpu/sdma_v*.c)
+					echo -include r5_amdgpu_config.h -include r5_amdgpu_steps.h \
+						-Wno-array-bounds;;
+				*/amdgpu_dm/amdgpu_dm.c|*/amdgpu_dm/amdgpu_dm_dmub.c)
+					echo -include r5_amdgpu_config.h \
+						-include r5_amdgpu_dm_steps.h -Wno-array-bounds;;
 				*/drm/amd/*)
 					# a table in the card is longer than its struct says
 					echo -include r5_amdgpu_config.h -Wno-array-bounds;;
