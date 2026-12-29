@@ -96,7 +96,7 @@ A video opens in MediaPlayer. A moving picture is shown still.
 
 ## Icons in the pictures
 
-`icons/` has them as SVG. The first line of each names its source: `haiku/data/artwork/icons` (MIT), or `icons/svg` of this repository for Notifications and the warning. The cross and the dots are line glyphs. The program would draw the vector icon at 16 or 20 pixels, not these files.
+`icons/` has them as SVG. The first line of each names its source: `haiku/data/artwork/icons` (MIT), or `icons/svg` of this repository for Notifications, Check and the warning. The cross and the dots are line glyphs. The program would draw the vector icon at 16 or 20 pixels, not these files.
 
 ## Not found out yet
 
