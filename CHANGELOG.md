@@ -21,6 +21,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Limits:** the Linux layer does not compare the files with the list yet. One file for a camera (`isp_4_1_1.bin`) is left out: its licence has conditions of its own, and the owner decides about it. Linux 7.3.11 names 38 files that linux-firmware does not have.
 - **Tested:** on the build computer; no image was built with them yet. Every file in both packages is the same as in linux-firmware, and only the camera file is missing. A changed file and an unknown licence each stop the script. No driver has loaded a file from these packages.
 - **Mistakes:** the first version (`20261224-1`) was a selection, while the owner had asked for all firmware. Compute cards, second names of older `radeon` files and older versions of Intel's files were left out, and five of those are files that `i915` can ask for. `make-list.py` makes no selection now, and stops at a file that `WHENCE` does not name. That version also named the wrong vendor, so the build refused it. Version `20261224-2` replaces both packages.
+## 2026-12-29 - R5 Setup for Windows: the design document (#5495)
+
+- **Problem:** the design of R5 Setup for Windows was only in a pull request, and the review of the program (#5501) changed four things in it.
+- **What changed:** `docs/design/WINDOWS-SETUP.md` and its mockup, from 14 Dec 2026, with four points brought up to date: a finished install is never undone, an uninstall that stopped goes on from its own journal, every copy of the program has a name of its own, and Setup asks to turn off Fast Startup instead of saying that it does so.
+- **Limits:** the mockup itself is unchanged and still has the old line about Fast Startup. Not verified: whether SignPath accepts R5, and Artifact Signing's price and countries.
+- **Tested:** nothing; a document. The tests of the program are in the entries of #5501.
 
 ## 2026-12-29 - Video on the graphics card: a new plan on the makers' own drivers (#6265, #5282)
 
