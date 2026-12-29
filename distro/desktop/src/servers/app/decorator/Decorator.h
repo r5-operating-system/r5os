@@ -317,6 +317,12 @@ protected:
 			void 				_InvalidateBitmaps();
 
 // SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			void				R5FillInsideLine();
+// SPDX-SnippetEnd
+
+// SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 public:

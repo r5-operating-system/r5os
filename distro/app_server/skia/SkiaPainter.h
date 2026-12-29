@@ -44,6 +44,7 @@
 #include "include/core/SkSurface.h"
 
 #include "R5Scale.h"
+#include "R5ThinLines.h"
 #include "ServerFont.h"
 #include "SkiaGpu.h"
 // SPDX-SnippetBegin
@@ -469,6 +470,19 @@ public:
 	// Target() is in pixels. The identity map is the drawing without it.
 			void				SetMap(const r5_scale_map& map);
 			const r5_scale_map&	Map() const { return fMap; }
+	// #6460 (R5ThinLines.h): lines of one width at a scale that is not
+	// whole. The caller of these holds the target's lock, except for
+	// SetLineClipping(), which goes with ConstrainClipping().
+			bool				RemembersLines() const
+									{ return fScaled && fLines.IsActive(); }
+			void				SetLineClipping(const void* view,
+									uint64 clipping);
+			void				StartDrawing(const BRegion& dirty);
+			void				ForgetLines();
+			void				AnnounceLine(BPoint a, BPoint b);
+	// how far from a shape, in units, its call can change a pixel
+			int32				LineReach() const
+									{ return RemembersLines() ? 5 : 0; }
 	// what a drawing call changed, in pixels: with the pixels a rounded or
 	// smoothed edge can reach outside it
 			void				DamageToReal(BRegion& region) const;
@@ -659,6 +673,25 @@ private:
 									const BGradient* gradient);
 			bool				_StrokeStraight(BPoint a, BPoint b,
 									const BGradient* gradient);
+			bool				_EvenLines() const;
+			bool				_LineColor(const BGradient* gradient,
+									uint32& _color) const;
+			void				_FillSpares(const r5_thin_pixels& pixels);
+			bool				_EvenLine(const r5_edges& units,
+									const rgb_color* color,
+									const BGradient* gradient);
+			bool				_EvenFrame(const r5_edges& units,
+									const rgb_color* color,
+									const BGradient* gradient);
+			void				_EvenFill(const r5_edges& units, bool solid,
+									uint32 color, r5_thin_pixels& _pixels);
+			void				_AddPainted(const r5_thin_pixels& pixels);
+			void				_CoverLines(const clipping_rect& units);
+			void				_EvenRound(BPoint leftTop, BPoint rightBottom,
+									bool filled, R5ThinLines::round_kind kind,
+									SkRect& outside, SkRect& inside,
+									float* outerRadii = NULL,
+									float* innerRadii = NULL);
 
 	// onPixels: the path is in the target's pixels already
 			BRect				_FillPath(const SkPath& path,
@@ -722,6 +755,8 @@ private:
 			SkiaTarget*			fTarget;
 			r5_scale_map		fMap;
 			bool				fScaled;
+			R5ThinLines			fLines;
+			uint64				fClippingCount;
 			// the place in pixels, during R5DrawBitmap()
 			const BRect*		fBitmapPlace;
 

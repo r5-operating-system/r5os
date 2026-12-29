@@ -262,8 +262,9 @@ public:
 			engine->fTarget->UploadIfPending();
 			engine->fTarget->DropStaleSpare();
 		}
-		if (fLocked && clip != NULL) {
-			fDirty.Set(bounds);
+		if (fLocked && clip != NULL && bounds.IsValid()) {
+			const int32 reach = engine->fSkia->LineReach();
+			fDirty.Set(bounds.InsetByCopy(-reach, -reach));
 			fDirty.IntersectWith(clip);
 		}
 	}
@@ -379,6 +380,17 @@ public:
 	{
 		return fLocked && fDirty.CountRects() > 0
 			&& fEngine->fTarget->HasSurface();
+	}
+
+	/*!	#6460: whether a line or an outline, or what touches one, has to be
+		drawn. Lines of one width remember it, also where nothing of it is
+		seen: the right side of a frame needs to know its top.
+	*/
+	bool IsNeeded() const
+	{
+		return IsDirty() || (fLocked && fEngine->fSkia->RemembersLines()
+			&& fEngine->fSkia->ClippingRegion() != NULL
+			&& fEngine->fTarget->HasSurface());
 	}
 
 private:
@@ -936,6 +948,7 @@ SkiaDrawingEngine::AttachSurface(int32 width, int32 height, int32 left,
 		return false;
 	bool ok = fTarget->SetSurface(width, height, left, top, bits,
 		bytesPerRow);
+	fSkia->ForgetLines();
 	fTarget->Unlock();
 	fOnGpu = ok;
 	return ok;
@@ -966,6 +979,26 @@ r5_scale_map
 SkiaDrawingEngine::R5Map() const
 {
 	return _Gpu() ? fSkia->Map() : r5_scale_map();
+}
+
+
+void
+SkiaDrawingEngine::R5SetClipping(const void* view, uint64 clipping)
+{
+	if (!fTarget->Lock())
+		return;
+	fSkia->SetLineClipping(view, clipping);
+	fTarget->Unlock();
+}
+
+
+void
+SkiaDrawingEngine::R5StartDrawing(const BRegion& dirty)
+{
+	if (!fTarget->Lock())
+		return;
+	fSkia->StartDrawing(dirty);
+	fTarget->Unlock();
 }
 
 
@@ -1125,7 +1158,16 @@ void
 SkiaDrawingEngine::ConstrainClippingRegion(const BRegion* region)
 {
 	DrawingEngine::ConstrainClippingRegion(region);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// #6460: it changes what the painter remembers of the lines, as drawing
+	// and FrameBufferChanged() do, so it takes the lock they take
+	const bool locked = fTarget != NULL && fTarget->Lock();
 	fSkia->ConstrainClipping(region);
+	if (locked)
+		fTarget->Unlock();
+// SPDX-SnippetEnd
 }
 
 
@@ -1410,7 +1452,7 @@ SkiaDrawingEngine::DrawEllipse(BRect r, bool filled)
 	clipped.right = ceilf(clipped.right);
 	clipped.bottom = ceilf(clipped.bottom);
 	Draw draw(this, fSkia->TransformAndClipRect(clipped));
-	if (!draw.IsDirty())
+	if (!draw.IsNeeded())
 		return;
 	fSkia->DrawEllipse(r, filled, NULL);
 }
@@ -1435,7 +1477,7 @@ SkiaDrawingEngine::DrawEllipse(BRect r, bool filled,
 	clipped.right = ceilf(clipped.right);
 	clipped.bottom = ceilf(clipped.bottom);
 	Draw draw(this, fSkia->TransformAndClipRect(clipped));
-	if (!draw.IsDirty())
+	if (!draw.IsNeeded())
 		return;
 	fSkia->DrawEllipse(r, filled, &gradient);
 }
@@ -1500,7 +1542,7 @@ SkiaDrawingEngine::StrokeLine(const BPoint& start, const BPoint& end,
 	make_rect_valid(touched);
 	touched = fSkia->ClipRect(touched);
 	Draw draw(this, touched);
-	if (!draw.IsDirty())
+	if (!draw.IsNeeded())
 		return;
 	if (!fSkia->StraightLine(start, end, color)) {
 		rgb_color previousColor = fSkia->HighColor();
@@ -1524,7 +1566,7 @@ SkiaDrawingEngine::StrokeRect(BRect r, const rgb_color& color)
 	}
 	make_rect_valid(r);
 	Draw draw(this, fSkia->ClipRect(r));
-	if (!draw.IsDirty())
+	if (!draw.IsNeeded())
 		return;
 	fSkia->StrokeRect(r, color);
 }
@@ -1539,9 +1581,8 @@ SkiaDrawingEngine::FillRect(BRect r, const rgb_color& color)
 		return;
 	}
 	make_rect_valid(r);
-	r = fSkia->ClipRect(r);
-	Draw draw(this, r);
-	if (!draw.IsDirty())
+	Draw draw(this, fSkia->ClipRect(r));
+	if (!draw.IsNeeded())
 		return;
 	fSkia->FillRect(r, color);
 }
@@ -1579,7 +1620,7 @@ SkiaDrawingEngine::StrokeRect(BRect r)
 	BRect clipped(r);
 	extend_by_stroke_width(clipped, fSkia->PenSize());
 	Draw draw(this, fSkia->TransformAndClipRect(clipped));
-	if (!draw.IsDirty())
+	if (!draw.IsNeeded())
 		return;
 	fSkia->StrokeRect(r, NULL);
 }
@@ -1596,7 +1637,7 @@ SkiaDrawingEngine::FillRect(BRect r)
 	make_rect_valid(r);
 	r = fSkia->AlignRect(r);
 	Draw draw(this, fSkia->TransformAndClipRect(r));
-	if (!draw.IsDirty())
+	if (!draw.IsNeeded())
 		return;
 	fSkia->FillRect(r, NULL);
 }
@@ -1614,7 +1655,7 @@ SkiaDrawingEngine::StrokeRect(BRect r, const BGradient& gradient)
 	BRect clipped(r);
 	extend_by_stroke_width(clipped, fSkia->PenSize());
 	Draw draw(this, fSkia->TransformAndClipRect(clipped));
-	if (!draw.IsDirty())
+	if (!draw.IsNeeded())
 		return;
 	fSkia->StrokeRect(r, &gradient);
 }
@@ -1631,7 +1672,7 @@ SkiaDrawingEngine::FillRect(BRect r, const BGradient& gradient)
 	make_rect_valid(r);
 	r = fSkia->AlignRect(r);
 	Draw draw(this, fSkia->TransformAndClipRect(r));
-	if (!draw.IsDirty())
+	if (!draw.IsNeeded())
 		return;
 	fSkia->FillRect(r, &gradient);
 }
@@ -1688,7 +1729,7 @@ SkiaDrawingEngine::DrawRoundRect(BRect r, float xrad, float yrad,
 	clipped.right = ceilf(clipped.right);
 	clipped.bottom = ceilf(clipped.bottom);
 	Draw draw(this, clipped);
-	if (!draw.IsDirty())
+	if (!draw.IsNeeded())
 		return;
 	fSkia->DrawRoundRect(r, xrad, yrad, filled, NULL);
 }
@@ -1713,7 +1754,7 @@ SkiaDrawingEngine::DrawRoundRect(BRect r, float xrad, float yrad,
 	clipped.right = ceilf(clipped.right);
 	clipped.bottom = ceilf(clipped.bottom);
 	Draw draw(this, clipped);
-	if (!draw.IsDirty())
+	if (!draw.IsNeeded())
 		return;
 	fSkia->DrawRoundRect(r, xrad, yrad, filled, &gradient);
 }
@@ -1808,7 +1849,7 @@ SkiaDrawingEngine::StrokeLine(const BPoint& start, const BPoint& end)
 	make_rect_valid(touched);
 	extend_by_stroke_width(touched, fSkia->PenSize());
 	Draw draw(this, fSkia->TransformAndClipRect(touched));
-	if (!draw.IsDirty())
+	if (!draw.IsNeeded())
 		return;
 	fSkia->StrokeLine(start, end);
 }
@@ -1827,7 +1868,7 @@ SkiaDrawingEngine::StrokeLine(const BPoint& start, const BPoint& end,
 	make_rect_valid(touched);
 	extend_by_stroke_width(touched, fSkia->PenSize());
 	Draw draw(this, fSkia->TransformAndClipRect(touched));
-	if (!draw.IsDirty())
+	if (!draw.IsNeeded())
 		return;
 	fSkia->StrokeLine(start, end, gradient);
 }
@@ -1859,12 +1900,14 @@ SkiaDrawingEngine::StrokeLineArray(int32 numLines,
 	}
 	extend_by_stroke_width(touched, fSkia->PenSize());
 	Draw draw(this, fSkia->TransformAndClipRect(touched));
-	if (!draw.IsDirty())
+	if (!draw.IsNeeded())
 		return;
 
 	rgb_color oldColor = fSkia->HighColor();
 	struct pattern pattern = fSkia->Pattern();
 	fSkia->SetPattern(B_SOLID_HIGH);
+	for (int32 i = 0; i < numLines; i++)
+		fSkia->AnnounceLine(lineData[i].startPoint, lineData[i].endPoint);
 	for (int32 i = 0; i < numLines; i++) {
 		data = &lineData[i];
 		fSkia->SetHighColor(data->color);

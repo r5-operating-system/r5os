@@ -81,6 +81,10 @@ public:
 			void				SetScale(float scale);
 			void				SetMap(const r5_scale_map& map);
 	virtual	r5_scale_map		R5Map() const;
+	// #6460: SkiaPainter::SetLineClipping() and StartDrawing()
+	virtual	void				R5SetClipping(const void* view,
+									uint64 clipping);
+	virtual	void				R5StartDrawing(const BRegion& dirty);
 
 	virtual	void				FrameBufferChanged();
 
