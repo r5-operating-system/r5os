@@ -2,56 +2,50 @@
 
 **Same soul. Fresh pixels.**
 
-R5 is an independent desktop operating system built on [Haiku](https://www.haiku-os.org/).
-It's fast, it's simple, and the yellow tabs are still there. Your Haiku apps run on it as they are.
+R5 is an independent desktop operating system for 64-bit PCs. It's based on [Haiku](https://www.haiku-os.org/) and runs Haiku apps.
 
 <p align="center"><a href="https://www.r5os.org/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/desktop-dark.png"><img src="docs/screenshots/desktop-light.png" alt="The R5 desktop with Settings and a Tracker window" width="800"></picture></a></p>
 
-**[Take the tour on r5os.org](https://www.r5os.org/)** · [Screenshots](https://www.r5os.org/screenshots/) · [What's new](https://www.r5os.org/whats-new/) · [Download](https://www.r5os.org/download/)
+Learn more at [r5os.org](https://www.r5os.org/), or go straight to the [screenshots](https://www.r5os.org/screenshots/), [what's new](https://www.r5os.org/whats-new/) or the [download](https://www.r5os.org/download/).
 
-## What you can do with it
+## Features
 
-- **Make it yours.** Light or dark, your own accent colour, square or round corners, and a Deskbar that can float. If everything looks too small, make it larger.
-- **Find every setting in one window.** A change works right away, and you can always go back.
-- **Share the computer.** Everyone has their own account and files, and visitors use the Guest account. An app has to ask before it changes the computer.
-- **Write.** Writan, our own word processor, opens and saves Word and OpenDocument files, checks your spelling and does equations.
-- **Look inside files.** Press Space for a quick look, and open a zip or 7z file like a folder.
-- **Go online.** Wi-Fi with WPA3, Windows shared folders, and network printers without installing a driver. Our web browser, Aomi, is still experimental.
-- **Play.** There are games in the Deskbar, and PlayStation, Xbox, Nintendo and 8BitDo controllers work over USB and Bluetooth.
-- **Make music.** Mix every app on its own channel, connect devices with cables on the screen, and plug in a MIDI keyboard.
-- **Get apps.** Appsolutely is our app store, with Godot, games and older apps that we updated.
+- **Themes:** Choose light or dark, an accent color, and square or round corners.
+- **Settings:** Change all your settings in one window.
+- **User accounts:** Each person signs in to their own desktop and files. You can also turn on a guest account.
+- **Writan:** Create and edit Word and OpenDocument files.
+- **Tracker:** Preview a file by pressing Space, and open zip files like folders.
+- **Aomi:** Browse the web with R5's own browser (experimental).
+- **Appsolutely:** Install apps and games from the R5 app store.
+- **Media:** Set the volume of each app and connect your audio devices.
+- **Game controllers:** Use PlayStation, Xbox, Nintendo and 8BitDo controllers over USB or Bluetooth.
+- **Graphics:** The desktop and games use hardware acceleration On Selected Hardware. AMD is supported today, and Intel support is in development.
 
-The graphics chip draws the desktop and runs Vulkan and OpenGL games On Selected Hardware. That's
-AMD for now, and Intel is on its way. On other computers the processor does that work.
+Some of these features aren't in Alpha 1 yet. They'll be available in the next alpha.
 
-## Try it
+## Get started
 
-R5 2026.1 Alpha 1 is for 64-bit AMD and Intel PCs. Start it from a USB stick and look around
-without changing anything on your computer, or install it. Some of the things above are newer than
-Alpha 1, such as the app store and most of the games. They come with the next alpha.
+1. [Download R5 2026.1 Alpha 1](https://www.r5os.org/download/) and put it on a USB stick.
+2. Start your PC from the USB stick.
+3. Choose whether you want to try R5 or install it. Trying R5 doesn't change anything on your PC.
 
-It's an early version, so expect rough edges, and back up your files before you install it.
+Alpha 1 is an early version and can contain errors. Back up your files before you install it.
 
-## Join in
+## Contribute
 
-- Something broken? [Tell us](https://github.com/r5-operating-system/r5os/issues). It helps if you name the computer you use.
-- Speak another language? [Translate R5](https://hosted.weblate.org/projects/r5/) in your browser.
-- Want to change the code? Start with [`CONTRIBUTING.md`](CONTRIBUTING.md), then [how to build R5](docs/BUILDING.md).
-- Writing an app? The [R5Book](docs/r5book/) is the developer guide.
+- [Report a problem](https://github.com/r5-operating-system/r5os/issues)
+- [Help translate R5](https://hosted.weblate.org/projects/r5/)
+- [Contribute code](CONTRIBUTING.md) and [build R5](docs/BUILDING.md)
+- [Develop apps for R5](docs/r5book/)
 
-Everyone who takes part follows our [code of conduct](CODE_OF_CONDUCT.md).
+This project has a [code of conduct](CODE_OF_CONDUCT.md).
 
 ## R5 and Haiku
 
-R5 is not an official Haiku distribution, and the Haiku Project does not endorse it. The name is a
-nod to BeOS R5, but R5 is not BeOS. Haiku and BeOS names and logos belong to their owners. See
-[`distro/DISCLAIMER.txt`](distro/DISCLAIMER.txt).
+R5 is not an official Haiku distribution and is not endorsed by the Haiku Project. R5 is also not BeOS. Haiku and BeOS names and logos belong to their owners. For more information, see the [disclaimer](distro/DISCLAIMER.txt).
 
-R5 is built with the help of AI tools. The Haiku Project doesn't accept contributions made that way,
-so R5's own changes stay in R5.
+R5 is developed with the help of AI tools. The Haiku Project doesn't accept contributions made that way, so changes made for R5 stay in R5.
 
 ## License
 
-New R5 code is MIT. Files from Haiku and other projects keep their own licenses, and the R5 artwork is
-GPL-3.0-or-later. The details are in [`docs/LICENSING.md`](docs/LICENSING.md) and
-[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
+New R5 code is available under the MIT license. Code from Haiku and other projects keeps its own license, and the R5 artwork is GPL-3.0-or-later. For more information, see [Licensing](docs/LICENSING.md) and [Third-party notices](THIRD_PARTY_NOTICES.md).
