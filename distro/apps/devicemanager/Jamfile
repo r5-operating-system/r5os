@@ -10,6 +10,7 @@ UsePrivateHeaders shared ;
 UsePrivateHeaders interface ;
 UsePrivateHeaders app ;
 UsePrivateHeaders storage ;
+UsePrivateHeaders power ;
 UsePrivateKernelHeaders ;
 UsePrivateSystemHeaders ;
 
@@ -122,7 +123,8 @@ Application DeviceManager :
 	DriverUtils.cpp
 	dm_wrapper.c
 
-	: be device shared package tracker libr5ui.so libr5icons.so [ TargetLibsupc++ ]
+	: be device shared package tracker libr5ui.so libr5icons.so libr5power.so
+		[ TargetLibsupc++ ]
 		[ TargetLibstdc++ ] localestub
 	: DeviceManager.rdef
 ;
