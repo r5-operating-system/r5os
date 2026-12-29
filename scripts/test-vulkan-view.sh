@@ -25,6 +25,20 @@ for name in Alert Application Autolock Bitmap Errors Locker Message Messenger \
 	OS SupportDefs View Window; do
 	echo '#include "GraphicsHostKit.h"' > "$dir/include/$name.h"
 done
+# Only what the headers of BVideoPicture name; test-media-encoder.sh tests it.
+cat > "$dir/include/MediaDefs.h" <<'END'
+#pragma once
+#include "GraphicsHostKit.h"
+struct media_header { bigtime_t start_time; };
+END
+cat > "$dir/include/MediaTrack.h" <<'END'
+#pragma once
+class BMediaTrack {
+public:
+	virtual status_t Perform(int32 selector, void* data) = 0;
+	virtual ~BMediaTrack() {}
+};
+END
 # Two devices that are the same Lavapipe: a test can call one of them a GPU.
 cp "$ICD" "$dir/one.json"
 cp "$ICD" "$dir/two.json"
@@ -39,8 +53,9 @@ flags=(-std=c++17 -g -Wall -Wextra -Wno-unused-parameter -Wno-multichar
 	-Wno-missing-field-initializers -Werror
 	"-fsanitize=${SANITIZE:-address,undefined}" -DVK_USE_PLATFORM_VIEW_RFIVE
 	-Ddlopen=shim_dlopen -Ddlsym=shim_dlsym
-	-I "$dir/include" -I "$HOST" -I "$KIT" -isystem "$HEADERS")
-sources=("$KIT"/GPUDevice.cpp "$KIT"/VulkanView.cpp
+	-I "$dir/include" -I "$HOST" -I "$KIT"
+	-I "$ROOT/distro/media/headers/private/media" -isystem "$HEADERS")
+sources=("$KIT"/{GPUDevice,VideoPicture,VideoView,VulkanView}.cpp
 	"$HOST"/GraphicsHostKit.cpp "$HOST"/VulkanShim.cpp)
 g++ "${flags[@]}" -include dlfcn.h -include VulkanShim.h \
 	-c -o "$dir/shared.o" "$KIT/SharedDevice.cpp"
