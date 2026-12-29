@@ -30,6 +30,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Tested on the host.** `scripts/test-r5-thin-lines.cpp` at all seven steps, and with address and undefined behaviour sanitizers at the four uneven ones. It fails when the old way of drawing is put back. R5's compiler read the changed files of app_server, the decorators and the control looks for errors, with the warning flags of the build. An earlier version did not compile, because a comment in `ServerWindow.cpp` had lost its end; the check then ran without `-Werror` and missed it. **Not tested:** a build, QEMU, a real screen, and the speed.
 
+## 2026-12-29 - Test stick: the log reader takes screenshots and the start marks of AMD's driver
+
+**What changed.** `scripts/read-stick-logs.py` also copies the screenshots a person made on the stick. The list of log files has the two marks that AMD's own driver writes before it starts the screen and the video engine, and the file that names turned-off drivers.
+
+**Tested.** Used on two test sticks on 29 December: the screenshot of the lines at 125 % and the mark of the AMD start came along.
+
 ## 2026-12-29 - Test stick: MediaPlayer with films from the graphics card
 
 **Problem.** The ten films were compared by a test program. MediaPlayer itself never played one from a graphics card, not for long, not two at once, and not while the card hangs.
