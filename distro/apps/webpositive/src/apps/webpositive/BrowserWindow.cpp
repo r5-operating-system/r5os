@@ -529,9 +529,14 @@ BrowserWindow::BrowserWindow(BRect frame, SettingsMessage* appSettings, const BS
 	fForwardButton->SetIcon(202);
 	fForwardButton->TrimIcon();
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+	// SPDX-License-Identifier: MIT
+	// Stop while the page loads, Reload otherwise.
 	fStopButton = new BIconButton("Stop", NULL, new BMessage(STOP));
-	fStopButton->SetIcon(204);
-	fStopButton->TrimIcon();
+	fStopButtonStops = true;
+	_UpdateStopReloadButton(false);
+	// SPDX-SnippetEnd
 
 	fHomeButton = new BIconButton("Home", NULL, new BMessage(HOME));
 	fHomeButton->SetIcon(206);
@@ -1665,6 +1670,14 @@ BrowserWindow::LoadProgress(float progress, BWebView* view)
 	else if (progress == 100 && !fLoadingProgressBar->IsHidden())
 		_ShowProgressBar(false);
 	fLoadingProgressBar->SetTo(progress);
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+	// SPDX-License-Identifier: MIT
+	// WebKit reports "can stop" only when notifications are resent, not when
+	// a load starts.
+	_UpdateStopReloadButton(progress < 100);
+	// SPDX-SnippetEnd
 }
 
 
@@ -1680,6 +1693,11 @@ BrowserWindow::LoadFailed(const BString& url, BWebView* view)
 	view->WebPage()->SetStatusMessage(status);
 	if (!fLoadingProgressBar->IsHidden())
 		fLoadingProgressBar->Hide();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+	// SPDX-License-Identifier: MIT
+	_UpdateStopReloadButton(false);
+	// SPDX-SnippetEnd
 }
 
 
@@ -1882,7 +1900,11 @@ BrowserWindow::NavigationCapabilitiesChanged(bool canGoBackward,
 
 	fBackButton->SetEnabled(canGoBackward);
 	fForwardButton->SetEnabled(canGoForward);
-	fStopButton->SetEnabled(canStop);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+	// SPDX-License-Identifier: MIT
+	_UpdateStopReloadButton(canStop);
+	// SPDX-SnippetEnd
 
 	fBackMenuItem->SetEnabled(canGoBackward);
 	fForwardMenuItem->SetEnabled(canGoForward);
@@ -2022,6 +2044,25 @@ BrowserWindow::_TabChanged(int32 index)
 {
 	SetCurrentWebView(dynamic_cast<BWebView*>(fTabManager->ViewForTab(index)));
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+// SPDX-License-Identifier: MIT
+void
+BrowserWindow::_UpdateStopReloadButton(bool canStop)
+{
+	if (canStop == fStopButtonStops)
+		return;
+
+	fStopButtonStops = canStop;
+	fStopButton->SetIcon(canStop ? 204 : 205);
+	fStopButton->TrimIcon();
+	fStopButton->SetMessage(new BMessage(canStop ? STOP : RELOAD));
+	fStopButton->Invalidate();
+		// SetIcon() does not redraw the button.
+}
+// SPDX-SnippetEnd
 
 
 status_t

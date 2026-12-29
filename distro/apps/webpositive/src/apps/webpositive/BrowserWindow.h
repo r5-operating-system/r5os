@@ -180,6 +180,11 @@ private:
 			// SPDX-SnippetEnd
 			void				_ShutdownTab(int32 index);
 			void				_TabChanged(int32 index);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+			// SPDX-License-Identifier: MIT
+			void				_UpdateStopReloadButton(bool canStop);
+			// SPDX-SnippetEnd
 
 			status_t			_BookmarkPath(BPath& path) const;
 			void				_CreateBookmark(const BPath& path,
@@ -245,6 +250,11 @@ private:
 			BIconButton*		fBackButton;
 			BIconButton*		fForwardButton;
 			BIconButton*		fStopButton;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+			// SPDX-License-Identifier: MIT
+			bool				fStopButtonStops;
+			// SPDX-SnippetEnd
 			BIconButton*		fHomeButton;
 			URLInputGroup*		fURLInputGroup;
 			BStringView*		fStatusText;
