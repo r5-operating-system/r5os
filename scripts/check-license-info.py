@@ -165,6 +165,8 @@ SECTIONS = {
     "AMD CPU microcode": ["AMD CPU microcode"],
     "Intel CPU microcode": ["Intel CPU microcode"],
     "AMD Renoir graphics firmware": ["AMD Renoir graphics firmware"],
+    "Firmware for graphics cards (packages)": [
+        "AMD graphics card firmware", "Intel graphics card firmware"],
     "AMD GFX9 clear-state table": ["AMD graphics clear-state table"],
     "Monocypher": ["Monocypher"],
     "libharu (Save as PDF)": ["libharu"],
@@ -187,9 +189,6 @@ EXCLUDED = {
     "Godot Engine (editor and export templates)": "not on the image; the "
         "godot and godot_templates packages carry Godot's LICENSE.txt and "
         "COPYRIGHT.txt themselves.",
-    "Firmware for graphics cards (packages)": "not on the image yet; the "
-        "packages carry the licence texts themselves. When the image gets "
-        "them, they need an entry on the page.",
     "Base of the Linux graphics layer, from air/OS and FreeBSD": "nothing "
         "builds distro/third_party/linux-layer into the image yet; when a "
         "driver does, it needs an entry on the page.",

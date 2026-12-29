@@ -888,14 +888,14 @@ The blobs are unmodified. sha256: `renoir_pfp.bin` `0c815572cc466d6c1e608e1d36ab
 
 ### Firmware for graphics cards (packages)
 
-Made by `distro/gpu-firmware/pack-gpu-firmware.sh`. Not published and not on the image yet.
+Made by `distro/gpu-firmware/pack-gpu-firmware.sh`. Installed at `/boot/system/data/firmware/`.
 
 | Piece | Project | License |
 |---|---|---|
 | `r5_amd_gpu_firmware`: the files of `amdgpu/` and `radeon/` | Advanced Micro Devices, Inc., via linux-firmware `20261224` | `LICENSE.amdgpu`, `LICENSE.radeon`; MIT for 27 old `radeon` files |
 | `r5_intel_gpu_firmware`: the files of `i915/` and `xe/` | Intel Corporation, via linux-firmware `20261224` | `LICENSE.i915`, `LICENSE.xe` |
 
-The files are unmodified. `distro/gpu-firmware/firmware.tsv` has the licence and SHA-256 of each one. The licence texts are in the packages.
+The files are unmodified. `distro/gpu-firmware/firmware.tsv` has the licence and SHA-256 of each one. The licence texts are in the packages and in `distro/gpu-firmware/licenses`.
 
 ### AMD GFX9 clear-state table
 
