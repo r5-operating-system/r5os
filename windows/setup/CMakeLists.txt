@@ -64,7 +64,7 @@ function(r5_copy_is_of copy source sum)
 	endif()
 endfunction()
 r5_copy_is_of(fssh_block_cache.cpp ${FSSH}/block_cache.cpp
-	d8a301d420ea197a3bb6eb35b7effe36c65dfbdecf04edf752eb78fd32ccd0ad)
+	2e93264d9512721e4ebe41289d1a100bf13e97abee4c804da86fecd3897bfa82)
 r5_copy_is_of(fssh_hash.cpp ${FSSH}/hash.cpp
 	1ad9cdcb245c5bc645a160aa3bd12791d24354f6391123186872a7f48fffbba7)
 
