@@ -52,14 +52,14 @@ msgid "Defaults"
 msgstr "Standaardwaarden"
 
 #, fuzzy
-msgctxt "libr5ui: Themes"
-msgid "Graphite"
-msgstr "Grafiet"
-
-#, fuzzy
 msgctxt "libr5ui: Format bar"
 msgid "Blue"
 msgstr "Blauw"
+
+#, fuzzy
+msgctxt "libr5ui: Themes"
+msgid "Graphite"
+msgstr "Grafiet"
 
 #, fuzzy
 msgctxt "libr5ui: Format bar"
@@ -76,10 +76,18 @@ msgctxt "libr5ui: Format bar"
 msgid "Redo"
 msgstr "Opnieuw"
 
+msgctxt "libr5ui: Settings window"
+msgid "Click the lock to make changes."
+msgstr ""
+
 #, fuzzy
 msgctxt "libr5ui: Admin lock"
 msgid "Unlock..."
 msgstr "Ontgrendelen..."
+
+msgctxt "libr5ui: Recent date"
+msgid "Yesterday"
+msgstr "Gisteren"
 
 #, fuzzy
 msgctxt "libr5ui: About panel"
@@ -122,12 +130,12 @@ msgid "Numbered list"
 msgstr "Genummerde lijst"
 
 #, fuzzy
-msgctxt "libr5ui: Themes"
+msgctxt "libr5ui: Format bar"
 msgid "Orange"
 msgstr "Oranje"
 
 #, fuzzy
-msgctxt "libr5ui: Format bar"
+msgctxt "libr5ui: Themes"
 msgid "Orange"
 msgstr "Oranje"
 
@@ -140,6 +148,10 @@ msgstr "Ontgrendeld"
 msgctxt "libr5ui: Format bar"
 msgid "Undo"
 msgstr "Ongedaan maken"
+
+msgctxt "libr5ui: Recent date"
+msgid "Today"
+msgstr "Vandaag"
 
 #, fuzzy
 msgctxt "libr5ui: Sidebar"
@@ -171,6 +183,10 @@ msgctxt "libr5ui: Admin lock"
 msgid "Shut down"
 msgstr "Afsluiten"
 
+msgctxt "libr5ui: Settings window"
+msgid "Lock"
+msgstr ""
+
 #, fuzzy
 msgctxt "libr5ui: Color picker"
 msgid "Hex:"
@@ -190,6 +206,10 @@ msgstr "Paars"
 msgctxt "libr5ui: Format bar"
 msgid "Purple"
 msgstr "Paars"
+
+msgctxt "libr5ui: Settings window"
+msgid "Unlock"
+msgstr ""
 
 #, fuzzy
 msgctxt "libr5ui: User card"
@@ -211,6 +231,10 @@ msgctxt "libr5ui: Format bar"
 msgid "Bold"
 msgstr "Vet"
 
+msgctxt "libr5ui: About panel"
+msgid "Version %s"
+msgstr ""
+
 #, fuzzy
 msgctxt "libr5ui: User card"
 msgid "Standard"
@@ -225,6 +249,11 @@ msgstr "Toch afsluiten"
 msgctxt "libr5ui: Format bar"
 msgid "Link"
 msgstr "Link"
+
+#. A file's date: "Yesterday, 6:05 PM". Do not translate %time%.
+msgctxt "libr5ui: Recent date"
+msgid "Yesterday, %time%"
+msgstr "Gisteren, %time%"
 
 #, fuzzy
 msgctxt "libr5ui: Format bar"
@@ -245,6 +274,11 @@ msgstr "Redelijk. Voeg nog een woord of een getal toe."
 msgctxt "libr5ui: Format bar"
 msgid "Underline"
 msgstr "Onderstrepen"
+
+#. A file's date: "Today, 9:12 AM". Do not translate %time%.
+msgctxt "libr5ui: Recent date"
+msgid "Today, %time%"
+msgstr "Vandaag, %time%"
 
 #, fuzzy
 msgctxt "libr5ui: Admin lock"

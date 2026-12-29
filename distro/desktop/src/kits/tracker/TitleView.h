@@ -48,13 +48,8 @@ class BPoseView;
 class BColumn;
 class BColumnTitle;
 class ColumnTrackState;
-class OffscreenBitmap;
 
 const int32 kEdgeSize = 6;
-const int32 kTitleColumnLeftExtraMargin = 11;
-const int32 kTitleColumnRightExtraMargin = 5;
-const int32 kTitleColumnExtraMargin = kTitleColumnLeftExtraMargin
-	+ kTitleColumnRightExtraMargin;
 const int32 kMinColumnWidth = 20;
 const int32 kRemoveTitleMargin = 10;
 
@@ -76,11 +71,21 @@ public:
 	virtual	void MessageReceived(BMessage* message);
 // SPDX-SnippetEnd
 
-	void Draw(BRect, bool useOffscreen = false,
-		bool updateOnly = true,
-		const BColumnTitle* pressedColumn = 0,
-		void (*trackRectBlitter)(BView*, BRect) = 0,
-		BRect passThru = BRect(0, 0, 0, 0));
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	//! The title that is held down (or NULL), and the outline of the column
+	//! that is dragged (or an invalid rectangle).
+	void SetTracking(const BColumnTitle* pressed, BRect outline = BRect());
+
+	//! The headings are on glass (BAppearanceKit::set_view_glass()).
+	void SetGlass(bool glass);
+	bool IsOnGlass() const;
+
+	//! The pointer is on the headings: they show where a column ends.
+	bool IsHovered() const;
+	bool IsFirst(const BColumnTitle*) const;
+// SPDX-SnippetEnd
 
 	void AddTitle(BColumn*, const BColumn* after = 0);
 	void RemoveTitle(BColumn*);
@@ -99,6 +104,7 @@ private:
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 	void _FollowPlainFont();
+	void _SetHover(bool hover, const BColumnTitle* title);
 // SPDX-SnippetEnd
 
 private:
@@ -111,7 +117,15 @@ private:
 	bigtime_t fPreviousLeftClickTime;
 	ColumnTrackState* fTrackingState;
 
-	static OffscreenBitmap* sOffscreen;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	const BColumnTitle* fPressedTitle;
+	const BColumnTitle* fHoverTitle;
+	BRect fOutline;
+	bool fHover;
+	bool fGlass;
+// SPDX-SnippetEnd
 
 	typedef BView _inherited;
 
@@ -125,7 +139,11 @@ public:
 	BColumnTitle(BTitleView*, BColumn*);
 	virtual ~BColumnTitle() {}
 
-	virtual void Draw(BView*, bool pressed = false);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	void Draw(BView*, bool pressed, bool hovered);
+// SPDX-SnippetEnd
 
 	BColumn* Column() const;
 	BRect Bounds() const;
@@ -175,11 +193,7 @@ protected:
 	virtual void Clicked(BPoint where);
 	virtual bool ValueChanged(BPoint);
 
-	void DrawLine();
-	void UndrawLine();
-
 private:
-	float fLastLineDrawPos;
 	float fInitialTrackOffset;
 
 	typedef ColumnTrackState _inherited;
@@ -222,6 +236,24 @@ BTitleView::PoseView() const
 {
 	return fPoseView;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+inline bool
+BTitleView::IsOnGlass() const
+{
+	return fGlass;
+}
+
+
+inline bool
+BTitleView::IsHovered() const
+{
+	return fHover;
+}
+// SPDX-SnippetEnd
 
 
 } // namespace BPrivate

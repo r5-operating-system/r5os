@@ -51,6 +51,7 @@ SharedLibrary [ MultiArchDefaultGristFiles libr5ui.so ] :
 	DriverSettings.cpp
 	WindowEffects.cpp
 	ScreenScale.cpp
+	RecentDate.cpp
 	TiltLevel.cpp
 	AxisBar.cpp
 	CardStripItem.cpp
@@ -79,6 +80,7 @@ DoCatalogs libr5ui.so :
 	x-vnd.R5OS-libr5ui
 	:
 	R5UI.cpp
+	RecentDate.cpp
 	Card.cpp
 	SidebarItem.cpp
 	Sidebar.cpp

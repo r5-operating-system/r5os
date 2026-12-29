@@ -53,7 +53,6 @@ All rights reserved.
 #include <AppFileInfo.h>
 #include <Catalog.h>
 #include <DateFormat.h>
-#include <DateTimeFormat.h>
 #include <Debug.h>
 #include <Locale.h>
 #include <NodeInfo.h>
@@ -90,6 +89,7 @@ All rights reserved.
 #include <Autolock.h>
 #include <Locker.h>
 #include <Mime.h>
+#include <R5UI.h>
 #include <StringList.h>
 // SPDX-SnippetEnd
 
@@ -190,44 +190,30 @@ TruncStringBase(BString* outString, const char* inString, int32 length,
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	A short date, as "Today, 9:12 AM" or "Dec 4". Get Info shows it in full.
+	A narrow column gives up the time first, then the name of the month.
+*/
 template <class View>
 float
 TruncTimeBase(BString* outString, int64 value, const View* view, float width)
 {
+	const time_t timeValue = (time_t)value;
 	float resultWidth = width + 1;
 
-	time_t timeValue = (time_t)value;
-
-	// Find the longest possible format that will fit the available space
-	struct {
-		BDateFormatStyle dateStyle;
-		BTimeFormatStyle timeStyle;
-	} formats[] = {
-		{ B_LONG_DATE_FORMAT, B_MEDIUM_TIME_FORMAT },
-		{ B_LONG_DATE_FORMAT, B_SHORT_TIME_FORMAT },
-		{ B_MEDIUM_DATE_FORMAT, B_SHORT_TIME_FORMAT },
-		{ B_SHORT_DATE_FORMAT, B_SHORT_TIME_FORMAT },
-	};
-
 	BString date;
-	BDateTimeFormat formatter;
-	for (unsigned int i = 0; i < B_COUNT_OF(formats); ++i) {
-		if (formatter.Format(date, timeValue, formats[i].dateStyle,
-				formats[i].timeStyle) == B_OK) {
-			resultWidth = view->StringWidth(date.String(), date.Length());
-			if (resultWidth <= width) {
-				// Found a format that fits the available space, stop searching
-				break;
-			}
+	for (int32 step = 0; step < 3 && resultWidth > width; step++) {
+		status_t status;
+		if (step < 2)
+			status = r5_recent_date_string(timeValue, step == 0, &date);
+		else {
+			status = BDateFormat().Format(date, timeValue,
+				B_SHORT_DATE_FORMAT);
 		}
-	}
-
-	// If we couldn't fit the date, try with just the time
-	// TODO we could use only the time for "today" dates
-	if (resultWidth > width
-		&& BDateFormat().Format(date, timeValue,
-			B_SHORT_DATE_FORMAT) == B_OK) {
-		resultWidth = view->StringWidth(date.String(), date.Length());
+		if (status == B_OK)
+			resultWidth = view->StringWidth(date.String(), date.Length());
 	}
 
 	if (resultWidth > width) {
@@ -239,6 +225,7 @@ TruncTimeBase(BString* outString, int64 value, const View* view, float width)
 
 	return resultWidth;
 }
+// SPDX-SnippetEnd
 
 
 // #pragma mark - WidgetAttributeText base class
@@ -368,6 +355,21 @@ WidgetAttributeText::CheckViewChanged(const BPoseView* view)
 	fText = newText;
 	return true;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+int32
+WidgetAttributeText::Today()
+{
+	const time_t now = time(NULL);
+	struct tm today;
+	if (localtime_r(&now, &today) == NULL)
+		return 0;
+	return today.tm_year * 366 + today.tm_yday;
+}
+// SPDX-SnippetEnd
 
 
 bool
@@ -952,15 +954,22 @@ NameAttributeText::FitValue(BString* outString, const BPoseView* view)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-	// in icon view a name fits its grid cell, shortened in the middle
+	// in icon view a name fits its grid cell
 	if (view->ViewMode() != kListMode)
 		fOldWidth = view->IconLabelWidth();
 // SPDX-SnippetEnd
 	else
 		fOldWidth = fColumn->Width();
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// A long name is cut at its end: the extension is hidden as a rule. A
+	// name on the desktop is cut in the middle, as before.
 	fTruncatedWidth = TruncString(outString, fFullValueText.String(),
-		fFullValueText.Length(), view, fOldWidth, B_TRUNCATE_MIDDLE);
+		fFullValueText.Length(), view, fOldWidth,
+		view->IsDesktopView() ? B_TRUNCATE_MIDDLE : B_TRUNCATE_END);
+// SPDX-SnippetEnd
 	fDirty = false;
 }
 
@@ -1079,8 +1088,12 @@ RealNameAttributeText::FitValue(BString* outString, const BPoseView* view)
 		ReadValue(&fFullValueText);
 
 	fOldWidth = fColumn->Width();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 	fTruncatedWidth = TruncString(outString, fFullValueText.String(),
-		fFullValueText.Length(), view, fOldWidth, B_TRUNCATE_MIDDLE);
+		fFullValueText.Length(), view, fOldWidth, B_TRUNCATE_END);
+// SPDX-SnippetEnd
 	fDirty = false;
 }
 
@@ -1312,6 +1325,11 @@ TimeAttributeText::TimeAttributeText(const Model* model,
 	fLastDateOrder(kDateFormatEnd),
 	fLastTimeFormatSeparator(kSeparatorsEnd)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fLastDay = -1;
+// SPDX-SnippetEnd
 }
 
 
@@ -1331,6 +1349,11 @@ TimeAttributeText::FitValue(BString* outString, const BPoseView* view)
 		fValue = ReadValue();
 
 	fOldWidth = fColumn->Width();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fLastDay = Today();
+// SPDX-SnippetEnd
 	fTruncatedWidth = TruncTime(outString, fValue, view, fOldWidth);
 	fDirty = false;
 }
@@ -1339,8 +1362,13 @@ TimeAttributeText::FitValue(BString* outString, const BPoseView* view)
 bool
 TimeAttributeText::CheckSettingsChanged(void)
 {
-	// TODO : check against the actual locale settings
-	return false;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// "Today" and "Yesterday" are other dates after midnight. The formats of
+	// the locale: BPoseView::LocaleChanged() makes every text again.
+	return fLastDay != Today();
+// SPDX-SnippetEnd
 }
 
 
