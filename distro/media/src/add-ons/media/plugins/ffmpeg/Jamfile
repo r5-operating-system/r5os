@@ -5,7 +5,6 @@ UsePrivateHeaders [ FDirName media experimental ] ;
 # SPDX-SnippetBegin
 # SPDX-License-Identifier: MIT
 # SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-# the calls to the graphics card, for HardwareVideo.cpp
 UsePrivateHeaders r5gpu ;
 # SPDX-SnippetEnd
 
