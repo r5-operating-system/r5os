@@ -133,7 +133,7 @@ VkResult result = vkCreateViewSurfaceRFIVE(instance, &amp;info, NULL, &amp;surfa
 			<table class="spec">
 				<tr><th>Situation</th><th>Result</th><th>What your program does</th></tr>
 				<tr><td>Shown</td><td><code>VK_SUCCESS</code></td><td>Carry on.</td></tr>
-				<tr><td>The window was busy for a whole frame</td><td><code>VK_SUCCESS</code></td><td>Nothing: that frame was skipped, the surface is fine.</td></tr>
+				<tr><td>The window was busy for a whole frame</td><td><code>VK_SUCCESS</code></td><td>Nothing. The frame is shown when the window is free, unless a newer one takes its place.</td></tr>
 				<tr><td>The view changed size</td><td><code>VK_SUBOPTIMAL_KHR</code>, then <code>VK_ERROR_OUT_OF_DATE_KHR</code></td><td>Build a new swapchain at the new size.</td></tr>
 				<tr><td>The window closed, or the view was removed</td><td><code>VK_ERROR_SURFACE_LOST_KHR</code></td><td>Destroy the swapchain and the surface.</td></tr>
 			</table>
