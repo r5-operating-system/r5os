@@ -2776,45 +2776,55 @@ gpu_prt_add(r5_gpu_space* vm, uint64 va, uint64 bytes)
 }
 
 
-/* Takes this range out of the areas without contents. An area that goes on at
- * both sides becomes two, and without room for those nothing changes. Areas can
- * lie in each other, so all others go before one becomes two. */
+/* Takes this range out of the areas without contents. Areas can lie in each
+ * other. What they leave in front of the range all ends where it begins, so the
+ * longest of those covers the others; behind it the same. Without room for the
+ * two nothing changes. */
 static bool
 gpu_prt_cut(r5_gpu_space* vm, uint64 va, uint64 bytes)
 {
 	uint32 room = 0;
-	uint32 needed = 0;
-	for (uint32 pass = 0; pass < 3; pass++) {
-		for (uint32 i = 0; i < kMaxPrt; i++) {
-			gpu_prt* prt = &sPrt[i];
-			if (!prt->live) {
-				room++;
-				continue;
-			}
-			if (!gpu_same_vm(prt->vm, vm)
-				|| !r5_range_overlap(va, bytes, prt->va, prt->bytes))
-				continue;
-			uint64 front = 0;
-			uint64 back = 0;
-			r5_range_cut(prt->va, prt->bytes, va, bytes, &front, &back);
-			const bool both = front != 0 && back != 0;
-			if (pass == 0) {
-				if (front == 0 && back == 0)
-					room++;
-				needed += both ? 1 : 0;
-				continue;
-			}
-			if (both != (pass == 2))
-				continue;
-			const uint64 end = prt->va + prt->bytes;
-			prt->live = front != 0;
-			prt->bytes = front;
-			if (back != 0)
-				gpu_prt_add(vm, end - back, back);
+	uint64 front = 0;
+	uint64 back = 0;
+	for (uint32 i = 0; i < kMaxPrt; i++) {
+		const gpu_prt* prt = &sPrt[i];
+		if (!prt->live) {
+			room++;
+			continue;
 		}
-		if (needed > room)
-			return false;
+		if (!gpu_same_vm(prt->vm, vm)
+			|| !r5_range_overlap(va, bytes, prt->va, prt->bytes))
+			continue;
+		room++;
+		uint64 before = 0;
+		uint64 after = 0;
+		r5_range_cut(prt->va, prt->bytes, va, bytes, &before, &after);
+		front = max_c(front, before);
+		back = max_c(back, after);
 	}
+	/* An area that this range does not touch may cover one of them. */
+	for (uint32 i = 0; i < kMaxPrt; i++) {
+		const gpu_prt* prt = &sPrt[i];
+		if (!prt->live || !gpu_same_vm(prt->vm, vm)
+			|| r5_range_overlap(va, bytes, prt->va, prt->bytes))
+			continue;
+		if (gpu_span_inside(va - front, front, prt->va, prt->bytes))
+			front = 0;
+		if (gpu_span_inside(va + bytes, back, prt->va, prt->bytes))
+			back = 0;
+	}
+	if ((front != 0 ? 1u : 0u) + (back != 0 ? 1u : 0u) > room)
+		return false;
+
+	for (uint32 i = 0; i < kMaxPrt; i++) {
+		if (sPrt[i].live && gpu_same_vm(sPrt[i].vm, vm)
+			&& r5_range_overlap(va, bytes, sPrt[i].va, sPrt[i].bytes))
+			sPrt[i].live = false;
+	}
+	if (front != 0)
+		gpu_prt_add(vm, va - front, front);
+	if (back != 0)
+		gpu_prt_add(vm, va + bytes, back);
 	return true;
 }
 
@@ -3499,6 +3509,7 @@ gpu_submit(gpu_client* client, void* buffer, size_t length)
 	if (client->contexts <= 0 || client->fenceCtx == 0)
 		return gpu_refuse("CS_SUBMIT", "context", B_BAD_VALUE, in.context, 0,
 			in.ib_count, 0, 0, in.ring, 0);
+	const uint64 fenceCtx = client->fenceCtx;
 
 	/* K14 (docs/design/GPU-SUBMIT-QUEUE.md): a free job slot, one of this
 	 * ring's (r5_ring_job_limit), and room in this file's queue for the
@@ -3563,6 +3574,10 @@ gpu_submit(gpu_client* client, void* buffer, size_t length)
 					0, in.ib_count, 0, signals[i].handle, in.ring,
 					signals[i].flags);
 		}
+		/* The job was given for the context of before the wait. */
+		if (client->contexts <= 0 || client->fenceCtx != fenceCtx)
+			return gpu_refuse("CS_SUBMIT", "context", B_BAD_VALUE, in.context,
+				0, in.ib_count, 0, 0, in.ring, 0);
 	}
 
 	memset(job, 0, sizeof(*job));
@@ -5890,6 +5905,9 @@ struct gpu_fence_team {
 };
 
 static gpu_fence_team sFenceTeams[kFenceTeams];
+/* One count for all teams: a program can lose its entry and get another, and an
+ * old file must not pass for a new one then (r5_drm_file_key()). */
+static uint32 sFenceGeneration;
 /* With the GPU lock: the one writer. */
 static r5_gpu_fence_slot sFenceScratch[kMaxSync];
 
@@ -5930,10 +5948,11 @@ gpu_fence_write_end(r5_gpu_fence_page* page)
 
 
 static uint32
-gpu_fence_next_generation(uint32 generation)
+gpu_fence_next_generation()
 {
-	generation++;
-	return generation == 0 ? 1 : generation;
+	if (++sFenceGeneration == 0)
+		sFenceGeneration = 1;
+	return sFenceGeneration;
 }
 
 
@@ -6062,14 +6081,23 @@ gpu_fence_new_entry()
 }
 
 
-/* exec() takes every area of the team, also this one. A new mapping
- * shows the same blocks: they are on the kernel area's cache. */
+/* Not after exec(), which takes every area of the team. */
+static bool
+gpu_fence_user_has_area(const gpu_fence_team* team)
+{
+	area_info info;
+	return team->userArea >= 0
+		&& get_area_info(team->userArea, &info) == B_OK
+		&& info.team == team->team;
+}
+
+
+/* A new mapping after exec() shows the same blocks: they are on the kernel
+ * area's cache. */
 static status_t
 gpu_fence_map_user(gpu_fence_team* team)
 {
-	area_info info;
-	if (team->userArea >= 0 && get_area_info(team->userArea, &info) == B_OK
-		&& info.team == team->team)
+	if (gpu_fence_user_has_area(team))
 		return B_OK;
 	void* user = NULL;
 	area_id area = vm_clone_area(team->team, "r5 gpu fence page", &user,
@@ -6090,6 +6118,12 @@ gpu_fence_attach(gpu_client* client, team_id teamID)
 	for (uint32 i = 0; i < kFenceTeams && team == NULL; i++) {
 		if (sFenceTeams[i].live && sFenceTeams[i].team == teamID)
 			team = &sFenceTeams[i];
+	}
+	/* After exec() a child of the old program can still read its pages. The new
+	 * program gets others, unless a file from before is still open. */
+	if (team != NULL && team->used == 0 && !gpu_fence_user_has_area(team)) {
+		gpu_fence_drop(team);
+		team = NULL;
 	}
 	if (team == NULL) {
 		team = gpu_fence_new_entry();
@@ -6128,7 +6162,7 @@ gpu_fence_attach(gpu_client* client, team_id teamID)
 	page->version = R5_GPU_FENCE_VERSION;
 	/* GONE until gpu_fence_publish writes the slots, at this call's end. */
 	page->flags = R5_GPU_FENCE_GONE;
-	page->generation = gpu_fence_next_generation(page->generation);
+	page->generation = gpu_fence_next_generation();
 	page->slot_count = R5_GPU_FENCE_SLOTS;
 	page->retired = 0;
 	memset(page->_reserved, 0, sizeof(page->_reserved));
@@ -6187,7 +6221,7 @@ gpu_fence_release(gpu_client* client)
 	r5_gpu_fence_page* page = gpu_fence_block(team, client->fenceBlock);
 	gpu_fence_write_begin(page);
 	page->flags = R5_GPU_FENCE_GONE | R5_GPU_FENCE_CLOSED;
-	page->generation = gpu_fence_next_generation(page->generation);
+	page->generation = gpu_fence_next_generation();
 	page->retired = 0;
 	memset(page->slot, 0, sizeof(page->slot));
 	gpu_fence_write_end(page);
