@@ -12,6 +12,26 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-29 - Intel's own driver: ready for the question whether it can be on
+
+**Why.** The owner decided on 29 Dec 2026 that Intel's own driver may be on by default before the computer can sleep with it (#6402). This is what had to be there first. **It is still off everywhere**; a test stick decides, and then the owner.
+
+**What changed.**
+
+- **The limit of 10 seconds counts only the time that a job runs.** `i915` also counted the time that it waited behind others, so a job could be ended for the work of another program, and its program heard that it was its own fault. R5 now asks `i915` once a second how long the context of a job was on an engine (`i915_watch_jobs()`); Linux's own limit is off.
+- **A program can wait longer for a place.** When all 64 places for jobs were taken, a new job was refused after 15 seconds. That time now begins again each time that a job of anybody ends. This is the shell, so it goes for AMD's own driver too.
+- **The card comes to rest at restart and power off**, as on Linux (`r5_i915_rest()`). The next start says in the log how long it took.
+- **The add-on shows only the hooks of a driver.** It showed the thousands of names of the core. The check after the link stops at any other name.
+- **`r5-gpu-hang`** hangs the card on purpose and looks whether another program goes on. It is an ordinary program, only on a test stick (`plant-m10-stick.sh hang`, command `gpu-check`).
+- **A table of tested cards** (`r5_gpu_maker.h`) with a switch per card. No card is on. Once a card is on, R5's own drawing driver is off for it, and no setting brings that back (owner). `gpu false` still turns all use of the card off.
+- **When the driver does not start or stops,** the processor draws, and Settings, Display says why: "Did not start: " with the error, or "Stopped until the next start".
+- **Clock and temperature.** Intel's driver gives the real clock of the card. AMD's also gives the temperature of the card's own memory, where it has that. Intel's core reads a temperature on separate cards only. `r5gpuinfo` shows these values, and `gpu-check` keeps them.
+- **Safe mode** does not start Intel's own driver any more, as it already was for AMD's.
+
+**Tested.** On a PC. `scripts/test-linux-i915.sh`, with the check of the memory and with the check for threads: both passed. A job that waited behind others ended well, a job that goes round and round ended after about 12 seconds, one that lets nobody go first after about 3, and the card was at rest after half a second. In the first run two or more programs that hang held up the others for longer than the test waits, because each now has its own 10 seconds. The part of the test with many programs has a limit of 1 second since then; the driver keeps 10. The one race that was left is a counter that Linux reads in the same way. The tests of the layer and of AMD's driver passed too, and both add-ons link against R5's kernel.
+
+**Limits.** Nothing of this ran on a real card yet. No log of a test stick so far has a hang with Intel's own driver. Several programs that hang at the same time share the card, so together they can hold up the others for 10 seconds each; before, the wait of all of them counted. The table is only used when the add-on is there, and that is not in the image.
+
 ## 2026-12-29 - AMD's own driver: the black screen of the first start
 
 **What was wrong.** On its first start on a card, AMD's own driver gave a black screen, and the computer stood still. The log ended before the first line of the driver. `amdgpu`, unchanged and with R5's layer, now also runs on a made-up card in a program on a PC, and there every start with the screens failed at the same place. The layer refused `component_add()`, with which `amdgpu` offers the sound of a screen to a sound driver. `amdgpu` then gives up its screens, after the first picture is gone, and its way out read address 0. In R5's kernel that stops the computer. This fits what was seen; a card has not confirmed it yet.
