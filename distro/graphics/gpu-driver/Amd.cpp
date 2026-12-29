@@ -18,6 +18,7 @@
 
 #include "Driver.h"
 #include "r5_amdgpu.h"
+#include "Screen.h"
 
 
 static const uint16 kVendorAmd = 0x1002;
@@ -70,11 +71,11 @@ amd_take(gpu_driver_card* _card)
 		sHost.bus = info.bus;
 		sHost.device = info.device;
 		sHost.function = info.function;
-		// R5's part of the screen is not written yet: the picture stays the one
-		// that the firmware of the computer made.
-		sHost.screen = 0;
 		_card->vendor = info.vendor_id;
 		_card->device = info.device_id;
+		_card->bus = info.bus;
+		_card->slot = info.device;
+		_card->function = info.function;
 		status = B_OK;
 		break;
 	}
@@ -90,8 +91,9 @@ amd_give_back()
 
 
 static int
-amd_start(bool video, r5_core_card** _core)
+amd_start(bool video, bool screen, r5_core_card** _core)
 {
+	sHost.screen = screen;
 	// Its jobs are writes to registers, and nothing checks them yet.
 	sHost.video = 0;
 	if (video)
@@ -110,5 +112,8 @@ const gpu_driver_maker kMaker = {
 	amd_give_back,
 	amd_start,
 	r5_amdgpu_stop,
-	r5_amdgpu_rest
+	r5_amdgpu_rest,
+	&kScreen,
+	"graphics/amd_gpu",
+	r5_amdgpu_screen_device
 };

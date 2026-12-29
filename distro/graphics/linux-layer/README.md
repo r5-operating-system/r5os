@@ -112,9 +112,10 @@ A program that maps a buffer gets an ordinary area of Haiku. It is empty at firs
 
 ## There is a screen, for AMD
 
-`amdgpu` is built with its own screen code, Display Core, and with DRM's screen half. **It compiles and links; nothing of it has run.** `no_screen/` is not in that build.
+`amdgpu` is built with its own screen code, Display Core, and with DRM's screen half. **It compiles and links; nothing of it has run on a card.** `no_screen/` is not in that build.
 
-- **What it cannot do yet:** nobody asks it for a picture. R5 has to do that through `R5Display.h` (step L5).
+- **`screen/r5_drm_screen.c` asks it for a picture.** It stands on DRM's own way to change screens (`drm_atomic_commit()`) and names no maker. It can say what there is, look for a screen, make a picture that a program and the card both see, calculate a change without doing it, and do it. `scripts/test-linux-screen.sh` runs it on this PC, with DRM's real code and a made-up card with three sockets.
+- **When its user goes, all screens go off** before the pictures are given back.
 - **Protection against copying (HDCP) is not offered.** Linux's file for it is GPL, and without the property no program can ask for it.
 - **A screen that is memory** (writeback) is not there. AMD's code goes on without it.
 - **No computer is known by its name.** Linux has lists of models with a panel on its side or a light that works in another way. The layer answers that there is none.

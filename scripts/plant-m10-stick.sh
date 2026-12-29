@@ -32,7 +32,8 @@
 # With FILMS=FOLDER it also puts the .webm films of that folder on the stick, and
 # the command film-test, which compares them.
 # "AMD_GPU=FILE plant-m10-stick.sh amd" plants the first start of AMD's own driver
-# (step L5): radeon_hd is turned off, and the command amd-next turns it on again.
+# (step L5): it shows the screen and app_server draws in software. radeon_hd is
+# turned off, and the command amd-next turns it on again.
 # docs/design/gpu-linux-core/AMD-START.md, "The stick", has the steps.
 set -eu
 HAIKU=/home/nickr/r5os/haiku
@@ -152,9 +153,12 @@ maker|video)
 amd)
 	# AMD's own driver takes the whole card, so radeon_hd must not be there:
 	# system/settings/packages hides it, as Device Manager does. AMD_GPU is the
-	# add-on that check-linux-layer-haiku.sh -d builds with CORES=amdgpu.
+	# add-on that check-linux-layer-haiku.sh -d builds with CORES=amdgpu. The
+	# image must be from this tree too: app_server needs r5_screen.accelerant.
+	# Only the screen is new here, so the card does not draw the desktop.
 	[ -f "${AMD_GPU:-}" ] || { echo "plant FAIL: AMD_GPU is no file" >&2; exit 1; }
-	printf '%s\n' gpu_maker_core\ true gpu_debug\ true > "$STAGE/radeon_hd"
+	printf '%s\n' gpu_maker_core\ true gpu_debug\ true gpu_present\ false \
+		gpu_opengl\ false gpu_compositor\ false > "$STAGE/radeon_hd"
 	printf 'Package haiku {\n\tBlockedEntries {\n\t\t%s\n\t}\n}\n' \
 		add-ons/kernel/drivers/bin/radeon_hd > "$STAGE/packages"
 	cp "$AMD_GPU" "$STAGE/amd_gpu"

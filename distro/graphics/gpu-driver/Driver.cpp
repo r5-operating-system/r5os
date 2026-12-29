@@ -9,6 +9,11 @@
 	video stay off until they also say "gpu_maker_video true", and after a start with
 	them that did not end well (VideoStart.h).
 
+	Where the core has the screens too (Screen.cpp), the picture of the computer's
+	firmware is gone once it starts. So a start that never got as far as a picture is
+	not tried again, and the next one has the firmware's. "gpu_maker_screen false"
+	leaves the screens alone.
+
 	It has the paths of R5's own drawing side, so no program sees a difference.
 	The two are never there together: take() fails when R5's own has the card.
 */
@@ -23,6 +28,7 @@
 #include <driver_settings.h>
 #include <KernelExport.h>
 #include <ksystem_info.h>
+#include <safemode.h>
 
 #include <r5_shutdown.h>
 #include <r5_sleep.h>
@@ -46,15 +52,42 @@ static r5_core_card* sCore;
 static Card* sCard;
 static bool sSensors;
 static bool sVideo;
-static const char* sDevices[3];
+static bool sScreen;
+static const char* sScreenNode;
+// while a start with the screens has not shown a picture
+static VideoStart* sScreenStart;
+static const char* sDevices[4];
+
+// what the first start with the screens leaves behind (keep_log())
+static const char* const kLog = "/boot/system/var/log/syslog";
+static const int32 kLogTurns = 60;
+static const bigtime_t kLogPause = 1000000;
+static thread_id sLogKeeper = -1;
+static sem_id sLogKept = -1;
+
+static const char* const kFolders[] = R5_FIRMWARE_FOLDERS;
+static char sVideoMark[B_PATH_NAME_LENGTH];
+static char sScreenMark[B_PATH_NAME_LENGTH];
 
 
 // #pragma mark - settings
 
 
+/*!	The person asked for the simplest picture there is.
+*/
+static bool
+is_safe_mode()
+{
+	return get_safemode_boolean(B_SAFEMODE_SAFE_MODE, false)
+		|| get_safemode_boolean(B_SAFEMODE_FAIL_SAFE_VIDEO_MODE, false);
+}
+
+
 static bool
 is_wanted()
 {
+	if (kMaker.screen != NULL && is_safe_mode())
+		return false;
 	void* settings = load_driver_settings(kMaker.name);
 	if (settings == NULL)
 		return false;
@@ -81,24 +114,94 @@ read_settings(R5Shell::Settings& settings)
 		true);
 	sVideo = get_driver_boolean_parameter(handle, "gpu_maker_video", false,
 		false);
+	sScreen = kMaker.screen != NULL && get_driver_boolean_parameter(handle,
+		"gpu_maker_screen", true, false);
 	if (handle != NULL)
 		unload_driver_settings(handle);
+}
+
+
+// #pragma mark - the log of a start without a picture
+
+
+/*!	With the screen black somebody turns the power off, and the lines that say why
+	are then still in memory. So the log goes to the disk once a second, until there
+	is a picture, a minute at most.
+*/
+static status_t
+keep_log(void* /*data*/)
+{
+	status_t status = B_TIMED_OUT;
+	for (int32 i = 0; i < kLogTurns && status == B_TIMED_OUT; i++) {
+		status = acquire_sem_etc(sLogKept, 1, B_RELATIVE_TIMEOUT, kLogPause);
+		// The file is a new one when the log was full.
+		int file = open(kLog, O_RDONLY | O_CLOEXEC);
+		if (file >= 0) {
+			fsync(file);
+			close(file);
+		}
+	}
+	return B_OK;
+}
+
+
+static void
+start_keeping_log()
+{
+	sLogKept = create_sem(0, "gpu log kept");
+	if (sLogKept < 0)
+		return;
+	sLogKeeper = spawn_kernel_thread(keep_log, "gpu log keeper",
+		B_NORMAL_PRIORITY, NULL);
+	if (sLogKeeper >= 0)
+		resume_thread(sLogKeeper);
+}
+
+
+static void
+stop_keeping_log()
+{
+	if (sLogKept < 0)
+		return;
+	delete_sem(sLogKept);
+	status_t status;
+	while (sLogKeeper >= 0
+		&& wait_for_thread(sLogKeeper, &status) == B_INTERRUPTED)
+		;
+	sLogKeeper = -1;
+	sLogKept = -1;
 }
 
 
 // #pragma mark - starting and stopping
 
 
+struct Run {
+	status_t			(*function)(void* data);
+	void*				data;
+	status_t			result;
+};
+
+
+static status_t
+run_thread(void* _run)
+{
+	Run* run = (Run*)_run;
+	run->result = run->function(run->data);
+	return B_OK;
+}
+
+
 /*!	The core starts and stops in a thread of the kernel. The program whose call
 	loads this driver may have used much of its stack, and a signal for it must
 	not end a wait in the middle.
 */
-static status_t
-run_in_kernel_thread(thread_func function, const char* name)
+status_t
+gpu_driver_run(status_t (*function)(void* data), void* data, const char* name)
 {
-	status_t result = B_ERROR;
-	thread_id thread = spawn_kernel_thread(function, name, B_NORMAL_PRIORITY,
-		&result);
+	Run run = { function, data, B_ERROR };
+	thread_id thread = spawn_kernel_thread(run_thread, name, B_NORMAL_PRIORITY,
+		&run);
 	if (thread < 0)
 		return thread;
 	resume_thread(thread);
@@ -107,47 +210,80 @@ run_in_kernel_thread(thread_func function, const char* name)
 	status_t status;
 	while (wait_for_thread(thread, &status) == B_INTERRUPTED)
 		;
-	return result;
+	return run.result;
+}
+
+
+/*!	False when this start must leave the card alone: the last one with the screens
+	showed nothing.
+*/
+static bool
+begin_with_screen()
+{
+	if (kMaker.screen == NULL)
+		return true;
+	snprintf(sScreenMark, sizeof(sScreenMark),
+		"/boot/system/settings/kernel/drivers/%s_screen_start", kMaker.name);
+	sScreenStart = new(std::nothrow) VideoStart(kMaker.name, sScreenMark, kFolders,
+		B_COUNT_OF(kFolders), kMaker.firmware, get_haiku_revision(),
+		"the maker's screen code");
+	if (sScreenStart == NULL)
+		return false;
+	if (sScreen && !kMaker.screen->can_be_used())
+		sScreen = false;
+	return sScreenStart->Begin(sScreen) || !sScreen;
 }
 
 
 static status_t
-start_thread(void* _result)
+start_thread(void* /*data*/)
 {
-	status_t* result = (status_t*)_result;
+	if (!begin_with_screen())
+		return B_NOT_ALLOWED;
 	if (lx_layer_start() != 0) {
-		*result = B_NO_MEMORY;
-		return B_OK;
+		gpu_driver_start_is_good();
+		return B_NO_MEMORY;
 	}
 
-	static const char* const kFolders[] = R5_FIRMWARE_FOLDERS;
-	char mark[B_PATH_NAME_LENGTH];
-	snprintf(mark, sizeof(mark),
+	snprintf(sVideoMark, sizeof(sVideoMark),
 		"/boot/system/settings/kernel/drivers/%s_video_start", kMaker.name);
-	VideoStart videoStart(kMaker.name, mark, kFolders, B_COUNT_OF(kFolders),
-		kMaker.firmware, get_haiku_revision());
+	VideoStart videoStart(kMaker.name, sVideoMark, kFolders,
+		B_COUNT_OF(kFolders), kMaker.firmware, get_haiku_revision());
 
-	int answer = kMaker.start(videoStart.Begin(sVideo), &sCore);
+	lx_haiku_stack_fill();
+	int answer = kMaker.start(videoStart.Begin(sVideo), sScreen, &sCore);
+	dprintf("%s: %lu bytes of the stack left after the start of the core\n",
+		kMaker.name, lx_haiku_stack_untouched());
 	// A core that starts has waited for a job on each engine. One that refuses a
 	// card has not touched it.
 	if (answer == R5_CORE_OK || answer == R5_CORE_NOT_SUPPORTED)
 		videoStart.Done();
+	if (answer == R5_CORE_NOT_SUPPORTED)
+		gpu_driver_start_is_good();
 	if (answer != R5_CORE_OK) {
 		sCore = NULL;
 		lx_layer_stop();
 	}
-	*result = R5Shell::to_status(answer);
-	return B_OK;
+	return R5Shell::to_status(answer);
+}
+
+
+void
+gpu_driver_start_is_good()
+{
+	if (sScreenStart != NULL)
+		sScreenStart->Done();
+	if (sLogKept >= 0)
+		release_sem(sLogKept);
 }
 
 
 static status_t
-stop_thread(void* _result)
+stop_thread(void* /*data*/)
 {
 	kMaker.stop(sCore);
 	sCore = NULL;
 	lx_layer_stop();
-	*(status_t*)_result = B_OK;
 	return B_OK;
 }
 
@@ -157,7 +293,7 @@ stop_core()
 {
 	// Nothing else can end the threads of the core, and their code is about to
 	// go.
-	while (run_in_kernel_thread(stop_thread, "gpu core stops") != B_OK)
+	while (gpu_driver_run(stop_thread, NULL, "gpu core stops") != B_OK)
 		snooze(100000);
 }
 
@@ -190,8 +326,10 @@ start_card()
 	R5Shell::Settings settings;
 	read_settings(settings);
 	lx_layer_log(settings.debug);
+	if (sScreen && settings.debug)
+		start_keeping_log();
 
-	status_t status = run_in_kernel_thread(start_thread, "gpu core starts");
+	status_t status = gpu_driver_run(start_thread, NULL, "gpu core starts");
 	if (status != B_OK)
 		return status;
 
@@ -201,6 +339,8 @@ start_card()
 		status = sCard != NULL ? sCard->Init() : B_NO_MEMORY;
 		if (status == B_OK) {
 			sSensors = settings.sensors;
+			if (sScreen)
+				sScreenNode = kMaker.screen->start(sFound, sCore);
 			return B_OK;
 		}
 		delete sCard;
@@ -230,8 +370,12 @@ init_driver()
 			if (status != B_OK)
 				lx_haiku_exit();
 		}
-		if (status != B_OK)
+		if (status != B_OK) {
+			stop_keeping_log();
+			delete sScreenStart;
+			sScreenStart = NULL;
 			kMaker.give_back();
+		}
 	}
 	if (status != B_OK) {
 		dprintf("%s: the maker's core does not run: %s\n", kMaker.name,
@@ -245,9 +389,17 @@ init_driver()
 	}
 
 	sDevices[0] = kMaker.gpu_node;
-	sDevices[1] = sSensors ? kMaker.sensor_node : NULL;
+	int32 count = 1;
+	if (sSensors)
+		sDevices[count++] = kMaker.sensor_node;
+	sDevices[count++] = sScreenNode;
 	dprintf("%s: the maker's core draws on %04x:%04x, /dev/%s\n", kMaker.name,
 		sFound.vendor, sFound.device, kMaker.gpu_node);
+	if (sScreenNode != NULL) {
+		dprintf("%s: the maker's core has the screens, /dev/%s\n", kMaker.name,
+			sScreenNode);
+	} else if (kMaker.screen != NULL)
+		dprintf("%s: the picture stays the firmware's\n", kMaker.name);
 	return B_OK;
 }
 
@@ -260,7 +412,11 @@ uninit_driver()
 	r5_unregister_sleep_check(sleep_check, NULL);
 	delete sCard;
 	sCard = NULL;
+	sScreenNode = NULL;
 	stop_core();
+	stop_keeping_log();
+	delete sScreenStart;
+	sScreenStart = NULL;
 	lx_haiku_exit();
 	kMaker.give_back();
 }
@@ -381,5 +537,7 @@ find_device(const char* name)
 		hooks = &sGpuHooks;
 	else if (sSensors && strcmp(name, kMaker.sensor_node) == 0)
 		hooks = &sSensorHooks;
+	else if (sScreenNode != NULL && strcmp(name, sScreenNode) == 0)
+		hooks = kMaker.screen->hooks;
 	return hooks;
 }

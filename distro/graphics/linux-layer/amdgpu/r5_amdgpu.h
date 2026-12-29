@@ -17,6 +17,8 @@ extern "C" {
 #endif
 
 
+struct drm_device;
+
 struct r5_amdgpu_host {
 	/* where the card is on the bus */
 	int			bus, device, function;
@@ -40,6 +42,8 @@ void r5_amdgpu_stop(struct r5_core_card* card);
 /*	The computer is going to restart or go off. The card comes to rest; nothing is
 	given back, and only r5_amdgpu_stop() may be called after it. */
 void r5_amdgpu_rest(struct r5_core_card* card);
+/* its screens, for r5_drm_screen.h; only when it was started with "screen" */
+struct drm_device* r5_amdgpu_screen_device(struct r5_core_card* card);
 
 
 #ifdef __cplusplus
