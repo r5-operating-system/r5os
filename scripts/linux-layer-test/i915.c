@@ -161,6 +161,7 @@ show_a_picture(void)
 int
 i915_flip(unsigned int number)
 {
+	printk("FLIP %lld\n", ktime_get_ns() / 1000000);
 	const u32 panel = sCommit.outputs[0].connector;
 	const int status = r5_drm_screen_flip(sScreen, panel,
 		number != 0 ? number : sPictures[1].number);
