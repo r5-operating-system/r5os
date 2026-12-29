@@ -5,7 +5,9 @@
 
 
 /*!	Starts a maker's core under R5's shell and gives programs its node. Off, until
-	the settings of the screen's driver say "gpu_maker_core true".
+	the settings of the screen's driver say "gpu_maker_core true". The engines for
+	video stay off until they also say "gpu_maker_video true", and after a start with
+	them that did not end well (VideoStart.h).
 
 	It has the paths of R5's own drawing side, so no program sees a difference.
 	The two are never there together: take() fails when R5's own has the card.
@@ -14,16 +16,19 @@
 
 #include <fcntl.h>
 #include <new>
+#include <stdio.h>
 #include <string.h>
 
 #include <Drivers.h>
 #include <driver_settings.h>
 #include <KernelExport.h>
+#include <ksystem_info.h>
 
 #include <r5_sleep.h>
 
 #include "Driver.h"
 #include "Shell.h"
+#include "VideoStart.h"
 
 #include <r5_layer_haiku.h>
 
@@ -38,6 +43,7 @@ static gpu_driver_card sFound;
 static r5_core_card* sCore;
 static Card* sCard;
 static bool sSensors;
+static bool sVideo;
 static const char* sDevices[3];
 
 
@@ -71,6 +77,8 @@ read_settings(R5Shell::Settings& settings)
 		true);
 	settings.debug = get_driver_boolean_parameter(handle, "gpu_debug", false,
 		true);
+	sVideo = get_driver_boolean_parameter(handle, "gpu_maker_video", false,
+		false);
 	if (handle != NULL)
 		unload_driver_settings(handle);
 }
@@ -109,7 +117,23 @@ start_thread(void* _result)
 		*result = B_NO_MEMORY;
 		return B_OK;
 	}
-	int answer = kMaker.start(&sCore);
+
+	// the folders of r5_firmware.c in the layer
+	static const char* const kFolders[] = {
+		"/boot/system/non-packaged/data/firmware/",
+		"/boot/system/data/firmware/"
+	};
+	char mark[B_PATH_NAME_LENGTH];
+	snprintf(mark, sizeof(mark),
+		"/boot/system/settings/kernel/drivers/%s_video_start", kMaker.name);
+	VideoStart videoStart(kMaker.name, mark, kFolders, B_COUNT_OF(kFolders),
+		kMaker.firmware, get_haiku_revision());
+
+	int answer = kMaker.start(videoStart.Begin(sVideo), &sCore);
+	// A core that starts has waited for a job on each engine. One that refuses a
+	// card has not touched it.
+	if (answer == R5_CORE_OK || answer == R5_CORE_NOT_SUPPORTED)
+		videoStart.Done();
 	if (answer != R5_CORE_OK) {
 		sCore = NULL;
 		lx_layer_stop();
