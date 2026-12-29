@@ -48,6 +48,34 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Tested on a PC,** with a made-up card and panel (1920 x 1200): the picture at its corners and in the middle, the light, the screen off at a stop and at a power off, engines that do not start, and `i915`'s drawing tests with the picture on. Memory and threads were watched, for `i915` with and without screens. `intel_gpu_screen`, `intel_gpu` and `amd_gpu` link against Haiku's kernel, without a GPL file. The tests of the layer, the shell and `intel_extreme` pass.
 - **Not tested:** no image was built, and nothing ran in R5 or on a real card. A real cable, a real panel and the way back after a black start are not proven.
 
+## 2026-12-29 - Intel's own driver: ready for the question whether it can be on
+
+**Why.** The owner decided on 29 Dec 2026 that Intel's own driver may be on by default before the computer can sleep with it (#6402). This is what had to be there first. **It is still off everywhere**; a test stick decides, and then the owner.
+
+**What changed.**
+
+- **The limit of 10 seconds counts only the time that a job runs.** `i915` also counted the time that it waited behind others, so a job could be ended for the work of another program, and its program heard that it was its own fault. R5 now asks `i915` once a second how long the context of a job was on an engine (`i915_watch_jobs()`); Linux's own limit is off.
+- **A program can wait longer for a place.** When all 64 places for jobs were taken, a new job was refused after 15 seconds. Now it waits for as long as the card still works on the jobs before it. This is the shell, so it goes for AMD's own driver too.
+- **The card comes to rest at restart and power off**, as on Linux (`r5_i915_rest()`). The next start says in the log how long it took.
+- **The add-on shows only the hooks of a driver.** It showed the thousands of names of the core. The check after the link stops at any other name.
+- **`r5-gpu-hang`** hangs the card on purpose and looks whether another program goes on. It is an ordinary program, only on a test stick (`plant-m10-stick.sh hang`, command `gpu-check`). `check-pre-stick.py` knows the settings of that stick and of the one for AMD's own driver.
+- **A table of tested cards** (`r5_gpu_maker.h`) with a switch per card. No card is on. Once a card is on, R5's own drawing driver is off for it, and no setting brings that back (owner). `gpu false` still turns all use of the card off.
+- **When the driver does not start or stops,** the processor draws, and Settings, Display says why: "Did not start: " with the error, or "Stopped until the next start".
+- **Clock and temperature.** Intel's driver gives the real clock of the card. AMD's also gives the temperature of the card's own memory, where it has that. Intel's core reads a temperature on separate cards only. `r5gpuinfo` shows these values, and `gpu-check` keeps them.
+- **Safe mode** does not start Intel's own driver any more, as it already was for AMD's.
+
+**Tested.** On a PC. `scripts/test-linux-i915.sh`, with the check of the memory and with the check for threads: both passed. A job that waited behind others ended well, a job that goes round and round ended after about 12 seconds, one that lets nobody go first after about 3, and the card was at rest after half a second. In the first run several programs that hang held up the others for longer than the test waited, because each now has its own 10 seconds. The test waits up to 2 minutes since then. The one race that was left is a counter that Linux reads in the same way. The tests of the layer and of AMD's driver passed too, and both add-ons link against R5's kernel.
+
+**Limits.** Nothing of this ran on a real card yet. No log of a test stick so far has a hang with Intel's own driver. Programs that hang at the same time share the card, so together they can hold up the others for 10 seconds each; before, the wait of all of them counted. The table is only used when the add-on is there, and that is not in the image.
+
+## 2026-12-29 - A refused screen mode changes nothing (step L5, #6400), off by default
+
+- **Problem:** with `amd_gpu` and `intel_gpu`, a new shape for the picture in a buffer (`width`, `height`, `bytes_per_row` in `R5_SCREEN_COMMIT`) took the place of the old one before DRM had answered, also when the commit was only a question. After a refusal a flip to that buffer failed, the kernel debugger got the wrong length of a row, and deleting the buffer left the screen on. Found in a review.
+- **What changed:** a buffer gets its new picture only after a commit that went through (`keep_pictures()` in `screen/r5_drm_screen.c`). Two screens that show one buffer in the same size share a picture, and deleting a buffer takes it from every screen, also when they show it in different sizes.
+- **Also:** the accelerant `r5_screen` copied the first connector before it looked whether there was one. The copy was not used.
+- **Tested:** on Linux, `scripts/test-linux-screen.sh`, with checks on memory and on threads: a question, a refusal, a flip, a delete, and one buffer on two screens. The check on threads found one race in DRM itself, in a test that was there already: `drm_gem_object_handle_put_unlocked()` looks at a counter before it takes the lock, only for a warning. It is on the list of known ones now.
+- **Not tested:** a graphics card.
+
 ## 2026-12-29 - AMD's own driver turns the screens off and sets the brightness (step L5, #6400), off by default
 
 - **Problem:** with `amd_gpu` the screens stayed on when the timer or the lid asked for off, and the brightness of a laptop's panel could not change.
@@ -86,33 +114,22 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Tested:** on Linux, 29 Dec 2026. `scripts/test-linux-screen.sh` runs flips, the pointer and both at once on DRM's real code with a made-up card, with checks on memory and on threads. A second report about threads is known and is Linux's own (`__drm_atomic_helper_crtc_duplicate_state`). `scripts/test-linux-layer.sh` asks the shell for buffers for a screen, also in vain. `amd_gpu` and `intel_gpu` compile and link against R5's kernel, and the accelerant and the engine compile with R5's compiler. The tests of `i915` still pass.
 - **Not tested:** a build with Jam, an image, and any graphics card.
 
-## 2026-12-29 - The screens of radeon_hd's accelerant in a file for every maker (#6400)
+## 2026-12-29 - Test stick: play-test takes less than three minutes
 
-- **Problem:** the accelerant `r5_screen`, for a card that its maker's own driver runs, needs what `radeon_hd` already has: more screens, flips, the pointer, the retrace semaphore, and the screens off and on. A second copy would have to be fixed twice.
-- **What changed:** that part of `radeon_hd/r5_display_core.cpp` moved to `accelerants/common/r5_screens.cpp`, with the same statements in the same order. It only calls `R5Display.h`. An accelerant gives it memory for pictures, the size of that memory, a line for the log, and a mark around a change that may hang the computer (`r5_screens.h`). Nothing changes for a person.
-- **What stayed in `radeon_hd`:** `outputs_after_boot()` and `retrace_start()`. They read the shared info and the settings of that driver.
-- **Tested:** both versions built with R5's compiler, 29 Dec 2026, and compared per function without inlining: 62 of 68 have the same instructions. The others differ in the call for memory, in the new names of two functions, and in how the compiler copies `sMain`, whose place in memory is no longer known to be a multiple of 16.
-- **Not tested:** a build with Jam, an image, and any graphics card.
-
-## 2026-12-29 - Intel's own driver: ready for the question whether it can be on
-
-**Why.** The owner decided on 29 Dec 2026 that Intel's own driver may be on by default before the computer can sleep with it (#6402). This is what had to be there first. **It is still off everywhere**; a test stick decides, and then the owner.
+**What was wrong.** On its first run on an Intel card `play-test` said that MediaPlayer was gone while the film was playing. It looked for MediaPlayer in what `ps` prints. By the source of `ps` and of the kernel that line has to be there: the path and the arguments, cut at 63 characters. Why it was not found is not known. So the check that MediaPlayer closes always passed too. The run also took ten minutes of the same film, and a player that a person closed counted as a failure. Stopping the test left its settings for films behind.
 
 **What changed.**
 
-- **The limit of 10 seconds counts only the time that a job runs.** `i915` also counted the time that it waited behind others, so a job could be ended for the work of another program, and its program heard that it was its own fault. R5 now asks `i915` once a second how long the context of a job was on an engine (`i915_watch_jobs()`); Linux's own limit is off.
-- **A program can wait longer for a place.** When all 64 places for jobs were taken, a new job was refused after 15 seconds. Now it waits for as long as the card still works on the jobs before it. This is the shell, so it goes for AMD's own driver too.
-- **The card comes to rest at restart and power off**, as on Linux (`r5_i915_rest()`). The next start says in the log how long it took.
-- **The add-on shows only the hooks of a driver.** It showed the thousands of names of the core. The check after the link stops at any other name.
-- **`r5-gpu-hang`** hangs the card on purpose and looks whether another program goes on. It is an ordinary program, only on a test stick (`plant-m10-stick.sh hang`, command `gpu-check`). `check-pre-stick.py` knows the settings of that stick and of the one for AMD's own driver.
-- **A table of tested cards** (`r5_gpu_maker.h`) with a switch per card. No card is on. Once a card is on, R5's own drawing driver is off for it, and no setting brings that back (owner). `gpu false` still turns all use of the card off.
-- **When the driver does not start or stops,** the processor draws, and Settings, Display says why: "Did not start: " with the error, or "Stopped until the next start".
-- **Clock and temperature.** Intel's driver gives the real clock of the card. AMD's also gives the temperature of the card's own memory, where it has that. Intel's core reads a temperature on separate cards only. `r5gpuinfo` shows these values, and `gpu-check` keeps them.
-- **Safe mode** does not start Intel's own driver any more, as it already was for AMD's.
+- `play-test` keeps the number of each MediaPlayer it starts and asks the kernel whether that program is still there. With two players it asks both to quit; `quit` reaches only one at a time.
+- The six parts take less than three minutes in all. The hour is only in `play-test hour`. The test says at the start how long it takes and that nobody has to watch.
+- A player closed by hand is written down as that, and the next part starts at once. A MediaPlayer that ends with an error is still a failure.
+- Ctrl+C closes the players and puts the settings for films back. A next start also finds the settings that a cut-off start left behind.
 
-**Tested.** On a PC. `scripts/test-linux-i915.sh`, with the check of the memory and with the check for threads: both passed. A job that waited behind others ended well, a job that goes round and round ended after about 12 seconds, one that lets nobody go first after about 3, and the card was at rest after half a second. In the first run several programs that hang held up the others for longer than the test waited, because each now has its own 10 seconds. The test waits up to 2 minutes since then. The one race that was left is a counter that Linux reads in the same way. The tests of the layer and of AMD's driver passed too, and both add-ons link against R5's kernel.
+**From that first run.** One H.264 film of 1920x1080 played for a minute in MediaPlayer from the Intel card: 1777 pictures, without help of the processor.
 
-**Limits.** Nothing of this ran on a real card yet. No log of a test stick so far has a hang with Intel's own driver. Programs that hang at the same time share the card, so together they can hold up the others for 10 seconds each; before, the wait of all of them counted. The table is only used when the add-on is there, and that is not in the image.
+**Tested.** On a PC with made-up programs, also with a player closed by hand (one, and one of two), a MediaPlayer that crashes, a card that gives no pictures, and Ctrl+C in three places. The six parts took 133 seconds.
+
+**Limits.** This version has not run on R5 yet.
 
 ## 2026-12-29 - AMD's own driver: the black screen of the first start
 
@@ -152,6 +169,14 @@ With `gpu_debug true` the driver now also writes the log to the disk once a seco
 **Mistakes on the way.** The first version gave the innermost line of a Classic border all spare pixels, 3 at 150 %. In R5 Modern the frame of a list no longer closed at its corners at 125 %: the square contents covered the arc, which the thicker line had hidden before. The test did not look at corners of round frames; it does now, and it fails when any of the three repairs is taken out. In QEMU at 125 %, in the R5 theme, the lower line of the title block in Settings was still 2 pixels, and on Display the upper line of the Arrangement card. Those cards are two fills. The painter knew that way of drawing for round shapes only, and the test drew the square one as a round shape with radius 0, which is another call. It uses the right call now, and it fails at the four uneven steps without the repair. A limit of 256 remembered rectangles was too low: with the new tab buttons a part drawn again differed from the whole. It is 1024 now.
 
 **Tested on the host.** `scripts/test-r5-thin-lines.cpp` at all seven steps, and with address and undefined behaviour sanitizers at the four uneven ones. It fails when the old way of drawing is put back. R5's compiler read the changed files of app_server, the decorators and the control looks for errors, with the warning flags of the build. An earlier version did not compile, because a comment in `ServerWindow.cpp` had lost its end; the check then ran without `-Werror` and missed it. **Not tested:** a build, QEMU, a real screen, and the speed.
+
+## 2026-12-29 - The screens of radeon_hd's accelerant in a file for every maker (#6400)
+
+- **Problem:** the accelerant `r5_screen`, for a card that its maker's own driver runs, needs what `radeon_hd` already has: more screens, flips, the pointer, the retrace semaphore, and the screens off and on. A second copy would have to be fixed twice.
+- **What changed:** that part of `radeon_hd/r5_display_core.cpp` moved to `accelerants/common/r5_screens.cpp`, with the same statements in the same order. It only calls `R5Display.h`. An accelerant gives it memory for pictures, the size of that memory, a line for the log, and a mark around a change that may hang the computer (`r5_screens.h`). Nothing changes for a person.
+- **What stayed in `radeon_hd`:** `outputs_after_boot()` and `retrace_start()`. They read the shared info and the settings of that driver.
+- **Tested:** both versions built with R5's compiler, 29 Dec 2026, and compared per function without inlining: 62 of 68 have the same instructions. The others differ in the call for memory, in the new names of two functions, and in how the compiler copies `sMain`, whose place in memory is no longer known to be a multiple of 16.
+- **Not tested:** a build with Jam, an image, and any graphics card.
 
 ## 2026-12-29 - Graphics: Mesa 26.3.2-15, Intel's Vulkan driver offers video when the kernel can
 
