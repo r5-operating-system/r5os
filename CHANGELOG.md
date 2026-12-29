@@ -16,7 +16,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 - **What changed:** documents only. `docs/design/VIDEO-DECODE.md` is rewritten for the choice of 29 Dec 2026 to go on with Linux's `i915` and `amdgpu` (`docs/design/GPU-LINUX-CORE.md`). The kernel code that R5 was going to write for the video engines (steps A3, A6, I1 and most of I2 and I4) is no longer planned. `radeon_hd` gets no video. The finished pieces above the driver stay as they are.
 - **Found in the code:** Intel's core starts every engine, but R5's part between it and the programs names only the one for drawing and sends every job there. AMD's core does not start at all without the video firmware, which R5 does not have. ANV hides video behind a flag since 2023; R5's own recording of Linux gave the right pictures with it. RADV hides it on every AMD card up to VCN 1.
-- **Decided by the owner (29 Dec 2026):** Intel first, then AMD. The GuC and HuC files for Comet Lake and AMD's `green_sardine_vcn`, `_asd`, `_ta` and `_sdma` may be in R5; they are not added yet.
+- **Decided by the owner (29 Dec 2026):** Intel first, then AMD. The GuC and HuC files for Comet Lake and AMD's `green_sardine_vcn`, `_asd`, `_ta` and `_sdma` may be in R5; they are not added yet. Video has to work on all cards and not only on the test computers, so the plan has a check that each card does by itself, and a way to bring the firmware for all cards (at most about 150 MB).
 - **Order in it:** Intel on the stick that the open checks of step L4 need anyway. Three sticks where the old plan had six.
 - **Limits:** nothing was built or run. No video engine has decoded a picture in R5. What nobody has looked up says so in the document.
 
