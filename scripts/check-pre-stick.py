@@ -1175,8 +1175,12 @@ def check_i8_boots(commit: str) -> None:
 # "intel-next screen" one start with Intel's own screen code.
 HANG_ALWAYS = ["gpu_maker_core true", "gpu_debug true", "intel_ring false",
     "intel_fence false", "intel_kernel false"]
-HANG_START = HANG_ALWAYS + ["gpu_present true", "gpu_opengl true",
-    "gpu_compositor true", "gpu_maker_screen false"]
+# What plant-m10-stick.sh maker, video and hang plant for Intel's own driver, and
+# the line that video, and hang with HANG_VIDEO=1, add.
+INTEL_MAKER = HANG_ALWAYS + ["gpu_present true", "gpu_opengl true",
+    "gpu_compositor true"]
+INTEL_MAKER_VIDEO = "gpu_maker_video true"
+HANG_START = INTEL_MAKER + ["gpu_maker_screen false"]
 SCREEN_SWITCHES = ["gpu_present", "gpu_opengl", "gpu_compositor",
     "gpu_compositor_scanout", "gpu_page_flip"]
 
@@ -1243,14 +1247,6 @@ def check_intel_next(commit: str) -> None:
         if not part(name)[0].startswith(want):
             die(f"intel-next, {name}: {part(name)}")
     print("intel-next ok: the planted settings, one start with the screen, and back")
-
-
-# What plant-m10-stick.sh maker, video and hang plant for Intel's own driver, and
-# the line that video, and hang with HANG_VIDEO=1, add.
-INTEL_MAKER = ["gpu_maker_core true", "gpu_debug true", "intel_ring false",
-    "intel_fence false", "intel_kernel false", "gpu_present true",
-    "gpu_opengl true", "gpu_compositor true"]
-INTEL_MAKER_VIDEO = "gpu_maker_video true"
 
 
 def check_maker(commit: str) -> None:
