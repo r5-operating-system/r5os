@@ -12,6 +12,7 @@
 
 #define __always_inline	inline __attribute__((__always_inline__))
 #define noinline	__attribute__((__noinline__))
+#define noinline_for_stack	noinline
 #define __must_check	__attribute__((__warn_unused_result__))
 #define __printf(a, b)	__attribute__((__format__(__printf__, a, b)))
 #define __scanf(a, b)	__attribute__((__format__(__scanf__, a, b)))
@@ -64,6 +65,7 @@
 #define MODULE_PARM_DESC(name, text)
 /* a setting keeps the value that the driver gives it */
 #define module_param(name, type, perm)
+#define module_param_unsafe(name, type, perm)
 #define module_param_named(name, variable, type, perm)
 #define module_param_named_unsafe(name, variable, type, perm)
 #define module_param_string(name, variable, size, perm)

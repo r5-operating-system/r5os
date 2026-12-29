@@ -62,16 +62,21 @@ for file in "$LAYER"/src/*.c "$PORTED"/src/*.c; do
 done
 mkdir "$OUT/linux" "$OUT/names"
 LINUX_HEADERS=()
+NO_SCREEN=()
 if [ -n "${LINUX_SRC:-}" ]; then
 	source "$ROOT/scripts/linux-layer-files.sh"
 	for driver in i915 amdgpu; do
 		python3 "$ROOT/scripts/linux-core.py" headers "$LINUX_SRC" \
 			"$(list_of "$driver")" "$OUT/linux"
 	done
-	C+=("${LINUX_FILES[@]}" "$LAYER"/no_screen/*.c)
+	C+=("${LINUX_FILES[@]}" "$LAYER"/drm/*.c)
+	# i915 and the tests: intel_extreme keeps the screen. amdgpu brings its own.
+	NO_SCREEN=("$LAYER"/no_screen/*.c)
 fi
 # add_names <files>: the names of Linux's headers, as in
 # scripts/test-linux-layer.sh
+# AMD's Display Core has a <> around one header of its own
+AMD_DC=drivers/gpu/drm/amd/display/dc
 add_names()
 {
 	local name
@@ -81,10 +86,11 @@ add_names()
 			| sort -u); do
 		[ -e "$LAYER/include/$name" ] || [ -e "$PORTED/include/$name" ] \
 			|| [ -e "$OUT/linux/$name" ] || [ -e "$OUT/linux/uapi/$name" ] \
+			|| [ -e "$OUT/core/$AMD_DC/$name" ] \
 			|| { mkdir -p "$OUT/names/$(dirname "$name")"; : > "$OUT/names/$name"; }
 	done
 }
-add_names "${C[@]}"
+add_names "${C[@]}" "${NO_SCREEN[@]}"
 
 # HAIKU_KERNEL_CCFLAGS of build/jam/ArchitectureRules
 # A thread of the kernel has 16 KiB of stack, so no function takes much of it.
@@ -152,6 +158,11 @@ for file in "${C[@]}"; do
 	compile_c "$file" "$OUT/$(basename "$file" .c).o" &
 	jobs+=($!)
 done
+mkdir "$OUT/no_screen"
+for file in "${NO_SCREEN[@]}"; do
+	compile_c "$file" "$OUT/no_screen/$(basename "$file" .c).o" &
+	jobs+=($!)
+done
 for file in "$LAYER"/haiku/*.cpp "$PORTED"/haiku/*.cpp; do
 	compile_cpp "$file" "$OUT/$(basename "$file" .cpp).o" &
 	jobs+=($!)
@@ -169,6 +180,8 @@ for job in "${jobs[@]}"; do
 	wait "$job" || failed=1
 done
 [ "$failed" = 0 ] || exit 1
+NO_SCREEN=("${NO_SCREEN[@]/%.c/.o}")
+NO_SCREEN=("${NO_SCREEN[@]/#"$LAYER"/"$OUT"}")
 
 # Linux and Haiku use some names for different things, such as add_timer().
 # For a name that both have, the kernel gives an add-on its own and says nothing
@@ -189,7 +202,7 @@ no_name_of_the_kernel()
 		exit 1
 	fi
 }
-no_name_of_the_kernel "$OUT"/*.o "$OUT"/shell/*.o
+no_name_of_the_kernel "$OUT"/*.o "${NO_SCREEN[@]}" "$OUT"/shell/*.o
 link gpu_shell "$OUT"/shell/*.o
 echo "the shell links against Haiku's kernel:" \
 	"$(size "$OUT/gpu_shell" | awk 'NR == 2 { print $1 }') bytes of code"
@@ -205,7 +218,7 @@ check_licences()
 }
 # nothing of a core or of the tests is there yet
 check_licences "$OUT"
-link linux_layer "$OUT"/*.o
+link linux_layer "$OUT"/*.o "${NO_SCREEN[@]}"
 echo "the layer links against Haiku's kernel: ${#jobs[@]} files," \
 	"$(size "$OUT/linux_layer" | awk 'NR == 2 { print $1 }') bytes of code"
 [ -z "${KERNEL_NEW:-}" ] || echo "not in the kernel that was built, allowed: $KERNEL_NEW." \
@@ -228,7 +241,7 @@ r5_driver()
 	shift
 	check_licences "$OUT/driver_$name"
 	no_name_of_the_kernel "${objects[@]}"
-	link "$name" "$OUT"/*.o "$OUT"/shell/*.o "$@" "${objects[@]}"
+	link "$name" "$OUT"/*.o "${screen[@]}" "$OUT"/shell/*.o "$@" "${objects[@]}"
 	echo "R5's driver $name links against Haiku's kernel:" \
 		"$(size "$OUT/$name" | awk 'NR == 2 { print $1 }') bytes of code"
 	[ -z "$DRIVERS" ] || { mkdir -p "$DRIVERS"; cp "$OUT/$name" "$DRIVERS/"; }
@@ -238,7 +251,8 @@ r5_driver()
 # files in the place of the GPL ones. Only built and linked.
 check_core()
 {
-	local driver="$1" file object objects=()
+	local driver="$1" file object objects=() screen=()
+	[ "$driver" != i915 ] || screen=("${NO_SCREEN[@]}")
 	core_tree "$driver"
 	# all that is there: a file of R5 can include one of Linux
 	add_names $(find "$OUT/core/drivers/gpu/drm" -name '*.c') \
@@ -262,7 +276,7 @@ check_core()
 	[ "$failed" = 0 ] || exit 1
 	check_licences "$OUT/$driver"
 	no_name_of_the_kernel "${objects[@]}"
-	link "linux_$driver" "$OUT"/*.o "$OUT"/shell/*.o "${objects[@]}"
+	link "linux_$driver" "$OUT"/*.o "${screen[@]}" "$OUT"/shell/*.o "${objects[@]}"
 	echo "$driver links against Haiku's kernel: ${#objects[@]} files," \
 		"$(size "$OUT/linux_$driver" | awk 'NR == 2 { print $1 }') bytes of code"
 	[ "$driver" = i915 ] || return 0
@@ -284,11 +298,16 @@ fi
 # and limits goes through it.
 FROM="$ROOT/scripts/linux-layer-test"
 mkdir -p "$OUT/test" "$TESTS"
-FILES=("$FROM"/{test,names,amd,promises,memory,card,files,mmap,qemu_card}.c)
+FILES=("$FROM"/{test,names,amd,calculate,promises,memory,card,files,mmap,qemu_card}.c)
 FLAGS=(-DTEST_IN_KERNEL)
+CLOCKS=()
 if [ -n "${LINUX_SRC:-}" ]; then
 	FILES+=("$FROM"/{linux,drm,share,core,ttm,screen}.c)
 	FLAGS+=(-DR5_WITH_LINUX)
+	# the same objects for the kernel and for the program
+	amd_clocks "$OUT/clocks" "$CC" "${KERNEL_FLAGS[@]}"
+	check_licences "$OUT/clocks"
+	CLOCKS=("$OUT"/clocks/*.o)
 fi
 add_names "${FILES[@]}"
 jobs=()
@@ -299,7 +318,7 @@ done
 compile_cpp "$FROM/kernel.cpp" "$OUT/test/kernel.o" &
 jobs+=($!)
 "${CC%gcc}g++" -O2 -Wall -Werror -MMD -MF "$OUT/test/run.d" \
-	"$FROM/run.cpp" -o "$TESTS/linux_layer_run" &
+	"${FLAGS[@]}" "$FROM/run.cpp" "${CLOCKS[@]}" -o "$TESTS/linux_layer_run" &
 jobs+=($!)
 for job in "${jobs[@]}"; do
 	wait "$job" || failed=1
@@ -313,7 +332,7 @@ done
 for name in $(sed -n 's/^WRAPPED_KERNEL([^,]*, \([a-z_]*\),.*/\1/p' "$FROM/kernel.cpp"); do
 	WRAP+=("-Wl,--wrap=$name")
 done
-link linux_layer_test "${WRAP[@]}" "$OUT"/*.o "$OUT"/test/*.o
+link linux_layer_test "${WRAP[@]}" "$OUT"/*.o "${NO_SCREEN[@]}" "$OUT"/test/*.o "${CLOCKS[@]}"
 cp "$OUT/linux_layer_test" "$TESTS/"
 # see scripts/linux-layer-root.sh
 echo yes > "$TESTS/linux_layer_repeat"

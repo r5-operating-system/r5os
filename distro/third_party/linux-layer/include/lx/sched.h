@@ -69,6 +69,7 @@ struct task_struct {
 	bool lx_fpu_used;
 	u16 lx_x87_control;
 	u32 lx_mxcsr;
+	int lx_dc_fpu_depth;		/* how often AMD's screen code began */
 	/* while it is in the handler of an interrupt: what begins after it */
 	struct lx_after_interrupt *lx_after;
 /* SPDX-SnippetEnd */
