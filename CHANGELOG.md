@@ -12,6 +12,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-29 - r5-video-test compares films from the graphics card with the processor's (step V1, #6265)
+
+- **Problem:** `r5-video-test` only listed the formats that Vulkan offers. Nothing in R5 could say whether the pictures of a card are right.
+- **What changed:** `r5-video-test <film or folder>` decodes each film twice, with the graphics card and with the processor, and compares every picture before any change of colors. When a `framemd5` file is next to the film, the processor's pictures are compared with that too. For a wrong picture it prints the number, the plane and the lines. The exit code is 0 when all films that the card takes are right, 2 when it takes none, and 1 for a mistake.
+- **The same way as the player:** it uses `HardwareVideo` of the FFmpeg add-on, on the device of the Graphics Kit. The player goes on with the processor when the card fails; the test reports that as a mistake. A picture that did not come from Vulkan never counts as one of the card.
+- **Mesa's switches:** the program sets `ANV_DEBUG=video-decode` and `RADV_EXPERIMENTAL=video_decode` for itself, unless they are set already.
+- **Fixed in the list of formats:** it now looks at the driver's extensions as well. ANV names H.264 and H.265 at its video queue also when Mesa was built without them, so the list would have promised too much.
+- **Fixed in the tests:** the stand-in between the tests and Vulkan (`scripts/graphics-host`) did not see FFmpeg's own calls, so a test could not make the card fail in the middle of a film. Now it can.
+- **Limits:** H.264 and H.265 on Intel need new Mesa and libdrm packages; the ones in the image are from before the video work (`docs/design/VIDEO-DECODE.md`, section 9). The films are not in the image.
+- **Tested:** on Linux with FFmpeg 8.1.4 and Lavapipe (`scripts/test-media-encoder.sh`): a film that is right, a wrong checksum, a format that the card does not have, a card that stops halfway, and a missing file. The processor gives the right checksums for all ten test films. The list of formats on a stand-in loader, seven cases. The program compiles and links with R5's compiler and R5's FFmpeg.
+- **Not tested:** a build with Jam, an image, and a real graphics card. Lavapipe has no video engine, so its film is FFV1, which FFmpeg decodes with shaders.
+
 ## 2026-12-29 - R5 Setup for Windows: second round after the outside review
 
 - **A finished install is never undone:** when the power went right after the last step, or the journal could not be deleted, R5 Setup offered Undo for an R5 that may be in use. The last step is now in the journal before anything else. The next start does the rest of the work and shows that R5 is installed. When only that note is missing, R5's entry in the firmware's list says it (`r5-start entered`).
