@@ -20,6 +20,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Limits:** the tests of that pull request are not taken over; R5's build does not run them. A second web font with the same name as one that is open is still refused, so a site that splits a font in parts gets another font for some letters (#6417). Whether these faults caused a report about strange letters (#3327, #3548) is not looked into yet.
 - **Tested:** the changed files pass a syntax check with R5's compiler. Nothing was linked, no image was built, and none of it has run yet.
 
+## 2026-12-29 - Video on the graphics card: a new plan on the makers' own drivers (#6265, #5282)
+
+- **What changed:** documents only. `docs/design/VIDEO-DECODE.md` is rewritten for the choice of 29 Dec 2026 to go on with Linux's `i915` and `amdgpu` (`docs/design/GPU-LINUX-CORE.md`). The kernel code that R5 was going to write for the video engines (steps A3, A6, I1 and most of I2 and I4) is no longer planned. `radeon_hd` gets no video. The finished pieces above the driver stay as they are.
+- **Found in the code:** Intel's core starts every engine, but R5's part between it and the programs names only the one for drawing and sends every job there. AMD's core does not start at all without the video firmware, which R5 does not have. ANV hides video behind a flag since 2023; R5's own recording of Linux gave the right pictures with it. RADV hides it on every AMD card up to VCN 1.
+- **Decided by the owner (29 Dec 2026):** Intel first, then AMD. The GuC and HuC files for Comet Lake and AMD's `green_sardine_vcn`, `_asd`, `_ta` and `_sdma` may be in R5; they are not added yet. Video has to work on all cards and not only on the test computers, so the plan has a check that each card does by itself, and a way to bring the firmware for all cards (at most about 150 MB).
+- **Order in it:** Intel on the stick that the open checks of step L4 need anyway. Three sticks where the old plan had six.
+- **Limits:** nothing was built or run. No video engine has decoded a picture in R5. What nobody has looked up says so in the document.
+
 ## 2026-12-29 - Online accounts: signing in at a Mastodon server, and two crashes by hostile answers
 
 - **Problem:** Postan, the Mastodon program that is being written, needs a sign-in at a server that the person chooses. The Online Accounts Kit knew only providers with a fixed address and a token that is refreshed. Two parts below it were not safe for an answer from any server: `BJson` calls itself for each object or array inside another, so a small text of only `[` used up the stack of the thread and crashed the program. `BHttpRequest` kept reading headers that never end, kept a whole chunk in memory whatever size the server named, and never stopped, at full processor use, when a server closed the connection in the middle of a line or a chunk.
