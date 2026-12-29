@@ -17,7 +17,6 @@
 
 #include "Painter.h"
 #include "SetupState.h"
-#include "SystemLibrary.h"
 #include "SetupWindow.h"
 #include "Tools.h"
 
@@ -162,7 +161,6 @@ is_running()
 int WINAPI
 wWinMain(HINSTANCE, HINSTANCE, PWSTR, int show)
 {
-	r5_system_libraries_only();
 	own_as_administrators();
 	{
 		int count = 0;
