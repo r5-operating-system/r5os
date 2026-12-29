@@ -287,7 +287,8 @@ NOT_RUN = [
     ("scripts/test-r5-video-test.cpp", "run by test-r5-video-test.sh, which "
         "needs the Vulkan headers of the WSL build"),
     ("scripts/test-media-encoder.cpp, test-media-file.cpp, "
-        "test-media-video.cpp", "run by test-media-encoder.sh, which needs an "
+        "test-media-video.cpp, test-r5-films.cpp",
+        "run by test-media-encoder.sh, which needs an "
         "FFmpeg for the host"),
     ("scripts/test-vulkan-view.cpp", "run by test-vulkan-view.sh, which "
         "needs Lavapipe on the host and the Vulkan headers of the WSL build"),
