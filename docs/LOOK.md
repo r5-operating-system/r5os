@@ -52,6 +52,29 @@ Each chunk is one bootable change. Stop after the chunk. Look at Tracker, one pr
 
 A theme is a saved combination of the parts above (decorator, control look, scroll bars, Deskbar style, a `ui_color` set for light or dark with an accent, effects), not a drawing engine: no drawing rules, no CSS, no second way to paint a control. Each part stays a Haiku add-on or setting, and a program keeps the `libbe` ABI and only looks different, through `BControlLook` and `ui_color`. The plan, the owner's decisions of 23 Nov 2026 and how it is built are in `docs/design/THEMING.md`; the calls are in `docs/LIBR5.md` ("Themes"). Dark mode is part of it: every part decides light or dark from the panel colour.
 
+## Tracker
+
+A folder window is quiet: the names stand out, the rest is lighter (owner, 29 Dec 2026; the pictures are in `docs/design/tracker-window-mockup/`). It holds for list view, icon view and the Open and Save panels. The desktop keeps its names as they are. The sizes and colors have one place, `distro/desktop/src/kits/tracker/TrackerLook.h`. They are for the plain font at 12 points and grow with it.
+
+| Part | Size | Where |
+|---|---|---|
+| Column names | 24 high, text 11, one line under them | `kTrackerHeadingHeight`, `kTrackerSmallText`, `BTitleView` |
+| Row | 18 Compact, 24 Normal, 30 Spacious (the default) | `tracker_row_height()`, Settings > Personalization > Tracker |
+| Between two columns | 20, 10 on each side | `tracker_column_margin()` |
+| Name column | follows the window, never under 145 | `kTrackerNameWidth`, `BColumn::Grows()` |
+| Left line of the icons, the first column name and the status line | 16 with the Modern controls, 10 with R5's and Haiku's | `tracker_left_line()` |
+| Status line | 24 high, text 11, one line above it | `kTrackerStatusHeight`, `BCountView` |
+
+- **Selection.** A band of the accent as a light tint from edge to edge, in icon view a plate of the same color behind the name. It is gray in a window that is not active. A click counts only on the icon and the text, so a rectangle can still be dragged from the empty part of a row.
+- **Beside the name.** Size, kind and date are lighter than the name, and less so on the band.
+- **Column names.** No bevels and no lines between them until the pointer is on them. The triangle stands after the name of the column that sorts.
+- **Name column.** It takes the room the other columns leave. A width the person sets stays. A folder with saved columns keeps them.
+- **Long names** end in "…". On the desktop they are still cut in the middle.
+- **Dates** come from `r5_recent_date_string()` (`docs/LIBR5.md`). Get info shows the full date.
+- **Status line and scroll bars.** The status line has the count at the left, the selection and its size at the right. The scroll bars are the theme's own, beside the list, and are gone when everything fits.
+- **Lines.** There is none between the menu and the path bar. The one above the column names and all others stay. With Haiku's controls (the theme Classic) every line of Haiku's stays, also that one.
+- **Glass.** Menu, path bar, column names and status line; never the list. The file panels have none. Without a GPU, or with the effect off, these parts have the panel color.
+
 ## Not in these chunks
 
 - The desktop picture. That is `r5-wallpaper.jpg`, scaled to fit. The two Haiku logo pictures are not installed.

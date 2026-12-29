@@ -1,39 +1,27 @@
 msgid ""
 msgstr "Project-Id-Version: x-vnd.R5OS-libr5ui\nLanguage: de\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
 
+msgctxt "libr5ui: Admin lock"
+msgid "Change settings for the whole computer"
+msgstr ""
+
 #, fuzzy
 msgctxt "libr5ui: Admin lock"
 msgid "Sign in must be running."
 msgstr "Die Anmeldung muss laufen."
 
-#, fuzzy
-msgctxt "libr5ui: Admin lock"
-msgid "Unlocked for a few minutes"
-msgstr "Für einige Minuten entsperrt"
+msgctxt "libr5ui: Format bar"
+msgid "OK"
+msgstr ""
 
-#, fuzzy
-msgctxt "libr5ui: Admin lock"
-msgid "Administrator"
-msgstr "Administrator"
-
-msgctxt "libr5ui: Color picker"
-msgid "Hex:"
+msgctxt "libr5ui: Format bar"
+msgid "Navy"
 msgstr ""
 
 #, fuzzy
 msgctxt "libr5ui: Admin lock"
 msgid "Locked"
 msgstr "Gesperrt"
-
-#, fuzzy
-msgctxt "libr5ui: Admin lock"
-msgid "Password"
-msgstr "Passwort"
-
-#, fuzzy
-msgctxt "libr5ui: Admin lock"
-msgid "Unlock"
-msgstr "Entsperren"
 
 #, fuzzy
 msgctxt "libr5ui: User card"
@@ -45,28 +33,30 @@ msgctxt "libr5ui: Admin lock"
 msgid "Lock"
 msgstr "Sperren"
 
-#, fuzzy
-msgctxt "libr5ui: Themes"
-msgid "Purple"
-msgstr "Lila"
+msgctxt "libr5ui: About panel"
+msgid "About %s"
+msgstr ""
 
 #, fuzzy
 msgctxt "libr5ui: Themes"
 msgid "Pink"
 msgstr "Pink"
 
+msgctxt "libr5ui: Settings window"
+msgid "Defaults"
+msgstr ""
+
+msgctxt "libr5ui: Format bar"
+msgid "Blue"
+msgstr ""
+
 #, fuzzy
 msgctxt "libr5ui: Themes"
 msgid "Graphite"
 msgstr "Graphit"
 
-#, fuzzy
-msgctxt "libr5ui: Themes"
-msgid "Blue"
-msgstr "Blau"
-
-msgctxt "libr5ui: User card"
-msgid "Signed in"
+msgctxt "libr5ui: Format bar"
+msgid "Insert image"
 msgstr ""
 
 #, fuzzy
@@ -74,41 +64,25 @@ msgctxt "libr5ui: Password control"
 msgid "Strong."
 msgstr "Stark."
 
-#, fuzzy
-msgctxt "libr5ui: User card"
-msgid "Standard"
-msgstr "Standard"
-
-msgctxt "libr5ui: Admin lock"
-msgid "Shut down anyway"
+msgctxt "libr5ui: Format bar"
+msgid "Redo"
 msgstr ""
 
-#, fuzzy
-msgctxt "libr5ui: Admin lock"
-msgid "OK"
-msgstr "OK"
+msgctxt "libr5ui: Settings window"
+msgid "Click the lock to make changes."
+msgstr ""
 
 #, fuzzy
 msgctxt "libr5ui: Admin lock"
 msgid "Unlock..."
 msgstr "Entsperren..."
 
-msgctxt "libr5ui: Admin lock"
-msgid "Other people are signed in. Restarting will close their apps and lose any unsaved work:\n\n"
-msgstr ""
+msgctxt "libr5ui: Recent date"
+msgid "Yesterday"
+msgstr "Gestern"
 
-#, fuzzy
-msgctxt "libr5ui: Password control"
-msgid "Fair. Add another word or a number."
-msgstr "Mittel. Fügen Sie ein weiteres Wort oder eine Zahl hinzu."
-
-#, fuzzy
-msgctxt "libr5ui: Themes"
-msgid "Teal"
-msgstr "Petrol"
-
-msgctxt "libr5ui: Admin lock"
-msgid "Restart anyway"
+msgctxt "libr5ui: About panel"
+msgid "Version %s • Part of R5 Operating System"
 msgstr ""
 
 msgctxt "libr5ui: Admin lock"
@@ -116,17 +90,32 @@ msgid "Other people are signed in. Shutting down will close their apps and lose 
 msgstr ""
 
 #, fuzzy
-msgctxt "libr5ui: Password control"
-msgid "A phrase of a few words is easy to remember."
-msgstr "Eine Wortgruppe aus einigen Wörtern ist leicht zu merken."
-
-#, fuzzy
 msgctxt "libr5ui: User card"
 msgid "No password"
 msgstr "Kein Passwort"
 
-msgctxt "libr5ui: Admin lock"
-msgid "{0, plural, one{• %name% (# open app)} other{• %name% (# open apps)}}"
+msgctxt "libr5ui: Format bar"
+msgid "Cancel"
+msgstr ""
+
+msgctxt "libr5ui: Format bar"
+msgid "Address"
+msgstr ""
+
+msgctxt "libr5ui: Format bar"
+msgid "Bulleted list"
+msgstr ""
+
+msgctxt "libr5ui: Format bar"
+msgid "Green"
+msgstr ""
+
+msgctxt "libr5ui: Format bar"
+msgid "Numbered list"
+msgstr ""
+
+msgctxt "libr5ui: Format bar"
+msgid "Orange"
 msgstr ""
 
 #, fuzzy
@@ -134,33 +123,33 @@ msgctxt "libr5ui: Themes"
 msgid "Orange"
 msgstr "Orange"
 
+#, fuzzy
+#| msgid "Unlock"
 msgctxt "libr5ui: Admin lock"
-msgid "Unlock…"
+msgid "Unlocked"
+msgstr "Entsperren"
+
+msgctxt "libr5ui: Format bar"
+msgid "Undo"
 msgstr ""
 
-#, fuzzy
-msgctxt "libr5ui: Admin lock"
-msgid "This changes the computer, not only your account."
-msgstr "Dies ändert den Computer, nicht nur Ihr Konto."
+msgctxt "libr5ui: Recent date"
+msgid "Today"
+msgstr "Heute"
 
 #, fuzzy
 msgctxt "libr5ui: Sidebar"
 msgid "Tip:"
 msgstr "Tipp:"
 
-msgctxt "libr5ui: Admin lock"
-msgid "Restart"
+msgctxt "libr5ui: Format bar"
+msgid "None"
 msgstr ""
 
 #, fuzzy
 msgctxt "libr5ui: Password control"
 msgid "Good. A longer phrase is stronger."
 msgstr "Gut. Eine längere Wortgruppe ist stärker."
-
-#, fuzzy
-msgctxt "libr5ui: Admin lock"
-msgid "Could not unlock."
-msgstr "Entsperren fehlgeschlagen."
 
 #, fuzzy
 msgctxt "libr5ui: Password control"
@@ -174,4 +163,144 @@ msgstr "Abbrechen"
 
 msgctxt "libr5ui: Admin lock"
 msgid "Shut down"
+msgstr ""
+
+msgctxt "libr5ui: Settings window"
+msgid "Lock"
+msgstr ""
+
+msgctxt "libr5ui: Color picker"
+msgid "Hex:"
+msgstr ""
+
+msgctxt "libr5ui: Format bar"
+msgid "Yellow"
+msgstr ""
+
+#, fuzzy
+msgctxt "libr5ui: Themes"
+msgid "Purple"
+msgstr "Lila"
+
+msgctxt "libr5ui: Format bar"
+msgid "Purple"
+msgstr ""
+
+msgctxt "libr5ui: Settings window"
+msgid "Unlock"
+msgstr ""
+
+msgctxt "libr5ui: User card"
+msgid "Signed in"
+msgstr ""
+
+#, fuzzy
+msgctxt "libr5ui: Themes"
+msgid "Blue"
+msgstr "Blau"
+
+msgctxt "libr5ui: Format bar"
+msgid "Font"
+msgstr ""
+
+msgctxt "libr5ui: Format bar"
+msgid "Bold"
+msgstr ""
+
+msgctxt "libr5ui: About panel"
+msgid "Version %s"
+msgstr ""
+
+#, fuzzy
+msgctxt "libr5ui: User card"
+msgid "Standard"
+msgstr "Standard"
+
+msgctxt "libr5ui: Admin lock"
+msgid "Shut down anyway"
+msgstr ""
+
+msgctxt "libr5ui: Format bar"
+msgid "Link"
+msgstr ""
+
+#. A file's date: "Yesterday, 6:05 PM". Do not translate %time%.
+msgctxt "libr5ui: Recent date"
+msgid "Yesterday, %time%"
+msgstr "Gestern, %time%"
+
+msgctxt "libr5ui: Format bar"
+msgid "Highlight"
+msgstr ""
+
+msgctxt "libr5ui: Admin lock"
+msgid "Other people are signed in. Restarting will close their apps and lose any unsaved work:\n\n"
+msgstr ""
+
+#, fuzzy
+msgctxt "libr5ui: Password control"
+msgid "Fair. Add another word or a number."
+msgstr "Mittel. Fügen Sie ein weiteres Wort oder eine Zahl hinzu."
+
+msgctxt "libr5ui: Format bar"
+msgid "Underline"
+msgstr ""
+
+#. A file's date: "Today, 9:12 AM". Do not translate %time%.
+msgctxt "libr5ui: Recent date"
+msgid "Today, %time%"
+msgstr "Heute, %time%"
+
+msgctxt "libr5ui: Admin lock"
+msgid "Restart anyway"
+msgstr ""
+
+#, fuzzy
+msgctxt "libr5ui: Themes"
+msgid "Teal"
+msgstr "Petrol"
+
+#, fuzzy
+msgctxt "libr5ui: Password control"
+msgid "A phrase of a few words is easy to remember."
+msgstr "Eine Wortgruppe aus einigen Wörtern ist leicht zu merken."
+
+msgctxt "libr5ui: Format bar"
+msgid "Text color"
+msgstr ""
+
+msgctxt "libr5ui: Settings window"
+msgid "Revert"
+msgstr ""
+
+msgctxt "libr5ui: Format bar"
+msgid "Remove link"
+msgstr ""
+
+msgctxt "libr5ui: Admin lock"
+msgid "{0, plural, one{• %name% (# open app)} other{• %name% (# open apps)}}"
+msgstr ""
+
+msgctxt "libr5ui: Format bar"
+msgid "Pink"
+msgstr ""
+
+msgctxt "libr5ui: Admin lock"
+msgid "Unlock…"
+msgstr ""
+
+msgctxt "libr5ui: Admin lock"
+msgid "Restart"
+msgstr ""
+
+msgctxt "libr5ui: Format bar"
+msgid "Black"
+msgstr ""
+
+msgctxt "libr5ui: Format bar"
+msgid "Italic"
+msgstr ""
+
+msgctxt "libr5ui: Format bar"
+msgid "Rust"
 msgstr ""

@@ -195,6 +195,11 @@ public:
 	virtual void Pulse();
 	virtual void ScrollTo(BPoint);
 	virtual void WindowActivated(bool active);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	virtual void FrameResized(float width, float height);
+// SPDX-SnippetEnd
 
 	// misc. mode setters
 	void SetMultipleSelection(bool);
@@ -285,14 +290,24 @@ public:
 	void ScrollView(int32 type);
 
 	// column handling
-	void ColumnRedraw(BRect updateRect);
 	bool AddColumn(BColumn*, const BColumn* after = NULL);
 	bool RemoveColumn(BColumn* column, bool runAlert);
 	void MoveColumnTo(BColumn* src, BColumn* dest);
 	bool ResizeColumnToWidest(BColumn* column);
-	BPoint ResizeColumn(BColumn*, float, float* lastLineDrawPos = NULL,
-		void (*drawLineFunc)(BPoseView*, BPoint, BPoint) = 0,
-		void (*undrawLineFunc)(BPoseView*, BPoint, BPoint) = 0);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	//! A width the person sets: a column that followed the window stops.
+	void ResizeColumn(BColumn*, float newSize);
+	//! The line down the list while a column is resized.
+	void SetColumnLine(float x);
+	void ClearColumnLine();
+	//! What the content needs, with the Name column at its least width.
+	BRect NaturalExtent() const;
+	BSize ScrollBarSizes() const;
+		// the width of the vertical bar and the height of the horizontal
+	void ControlLookChanged();
+// SPDX-SnippetEnd
 		// returns the bottom right of the last pose drawn or
 		// the bottom right of bounds
 
@@ -805,6 +820,13 @@ private:
 	void _ArrangeSoon();
 	void _ArrangeNow();
 	void _MeasureListRow();
+	void _ListRowHeightChanged();
+	void _PlaceColumns();
+	void _FitNameColumn(float width);
+	void _UpdateScrollBars();
+	float _HiddenScrollBarWidth() const;
+	int32 fToday;
+		// WidgetAttributeText::Today() when the dates were drawn
 	void _PlainFontChanged(float before);
 	bool _LabelOverlayRect(BPose* pose, BRect* rect, BStringList* lines);
 	void _SyncLabelOverlays(const BPose* only = NULL);
@@ -884,6 +906,12 @@ private:
 	BCountView* fCountView;
 	float fListElemHeight;
 	float fListOffset;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	float fColumnLine;
+		// where a column that is resized ends, -1 when none is
+// SPDX-SnippetEnd
 	float fIconPoseHeight;
 	BPose* fDropTarget;
 	BPose* fAlreadySelectedDropTarget;
@@ -937,7 +965,6 @@ private:
 	bigtime_t fLastDeskbarFrameCheckTime;
 	BRect fDeskbarFrame;
 
-	static OffscreenBitmap* sOffscreen;
 
 	BTextWidget* fTextWidgetToCheck;
 	BTextWidget* fActiveTextWidget;
@@ -1291,13 +1318,6 @@ inline int32
 BPoseView::CountColumns() const
 {
 	return fColumnList->CountItems();
-}
-
-
-inline float
-BPoseView::StartOffset() const
-{
-	return fListOffset + ListIconSize() + kMiniIconSeparator + 1;
 }
 
 

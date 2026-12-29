@@ -21,6 +21,56 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Tested:** `scripts/test-online.sh` on Linux: the kit with the real `BHttpRequest` and `BJson` against a made-up server on `127.0.0.1`, 30 names of servers, and 26 servers that are good, broken or hostile. With the old `BHttpRequest` the same test does not end, with the old `BJson` it crashes. The changed files compile for AMD64. No Mastodon server was contacted.
 - **Not tested:** Nothing was built or started in R5 yet. The test has no TLS, so the check of certificates is `BSecureSocket`'s, unchanged.
 
+## 2026-12-29 - Postan: design for a Mastodon client of R5's own
+
+- **What changed:** design only, no code. `docs/design/mastodon-mockup/` has a page and pictures of signing in, the timeline, a conversation, writing, notifications, a profile, the menus, and the empty, loading and offline states. In R5, R5 Modern and Classic, light and dark, with glass and without a GPU, in English, Dutch and German. Its `README.md` has the owner's choices, the facts about Mastodon's API, what R5 already has and what is missing.
+- **License:** the labels are Mastodon's own, AGPL-3.0-or-later. `words.js` keeps that license. Nothing of it is in the image.
+- **Mistake:** the first pictures had line drawings for icons and a heading above the timeline. The owner asked for Haiku's icons and no heading.
+- **Limits:** nothing is built, and no Mastodon server was contacted.
+
+## 2026-12-29 - Postan: its icon and the icons of its sign-in windows (#6409)
+
+- **Problem:** The design of Postan, the Mastodon client, had Haiku's chat icon in place of an icon of its own, in all four sign-in windows too.
+- **What changed:** Five icons in Haiku's perspective, chosen by the owner: two speech balloons for the program, a server with a balloon for Login, a browser window with a globe, a code with a key, and a server with a warning sign for a server that is not found. `scripts/generate-postan-icons.py` writes them; they are in `icons/` as HVIF and SVG, which now has 143 icons.
+- **Limits:** Postan itself is not built, so nothing in R5 shows them yet.
+- **Tested:** Drawn with R5's icon reader on a PC at 48, 32, 20 and 16 pixels, on light and dark. The outline at 32 pixels is 91 to 100 % (the rule is 90 %). Not looked at in R5.
+
+## 2026-12-29 - Tracker: a tidier window
+
+**Problem.** A folder window had many lines and bevels, a tight list, long dates and scroll bars that stood there without need. The names did not stand out. The owner chose a new layout from pictures (#6405).
+
+**What changed.**
+
+- List view: quiet column names with one line under them, a selected row as a band in a light tint of the accent, lighter text beside the name, and a Kind column in a folder without saved columns. Rows are 30 high at font size 12. Settings > Personalization > Tracker has Row height: Compact (18), Normal (24) and Spacious.
+- The Name column takes the room the others leave, never under 145. A width the person sets stays, and a folder with saved columns keeps them. Long names end in "…"; on the desktop they are still cut in the middle.
+- Dates are short: "Today, 9:12 AM", "Yesterday, 6:05 PM", "Dec 4", "Aug 16, 2025". Get info shows the full date. The new call `r5_recent_date_string()` in `libr5ui.so` makes them; an open list changes them after midnight.
+- Icon view: a chosen name has a plate in the same tint instead of inverted colors.
+- The count became a status line over the whole width: the number of items at the left, the selection and its size at the right. The scroll bars stand beside the list and are gone when everything fits.
+- No line between the menu and the path bar. `BMenuBar::SetBorders()` without `B_BOTTOM_BORDER` now leaves that line out; it was always drawn. The theme Classic keeps all of Haiku's lines.
+- With glass on, the menu, path bar, column names and status line of a folder window are glass. The list never is.
+- The same holds for the Open and Save panels, without the glass. The desktop keeps its names as they are.
+- `DraggableContainerIcon`, `QueryContainerWindow` and `VirtualDirectoryWindow` are now in `distro/`, copied from Haiku with the changes marked.
+- The sizes and colors have one place, `TrackerLook.h`. `docs/LOOK.md`, "Tracker", describes them.
+
+**After the first look (QEMU, build `ac8bd8e45f`).**
+
+- Each column beside the name was lighter than the one before it: `SetHighColor()` makes a view forget its UI color, so the next column mixed from the color the last one had set. `BTextWidget::Draw()` now puts the view's color back.
+- The arrow after the number of items is the same flat triangle as in the column names (`tracker_draw_arrow()`).
+- An Open or Save panel that has no saved size opens wide enough for its columns, never wider than the screen. A panel whose size was saved keeps it.
+- Settings, Tracker: "Show navigator" and "Show shared volumes on Desktop" stood in the middle of the box; they are one step in again.
+- Second look: a selected long name in icon view covers the short name under it; its first letter and last dot stuck out.
+- A folder without a saved size opens at 640 by 388 at font size 12, so that its four columns fit. It was 463 by 228, with a scroll bar under the list.
+
+**Removed.** The off-screen drawing of the column names and of a column that is resized (`ColumnRedraw()`): both are drawn by a normal update now.
+
+**Limits.**
+
+- A file panel of another program that is open takes a new theme or row height only as far as that program hears of it; glass is for folder windows alone.
+- The page Tracker in Settings has no translations yet, so Row height is English there too. "3 selected" in French is a draft and shows in English until someone checks it.
+- Whether a program from elsewhere counts on the fixed place of the scroll bars in a file panel is not known. Nothing in this repository does.
+
+**Tested.** The changed files and all other files of Tracker compile with the cross compiler, without warnings. The date text passed 25 checks on a PC: seven languages, midnight, a clock change and new year. The English texts for the translations were taken from the code with the build's own tool. In QEMU the lead session looked at list view in R5, R5 Modern and Classic, dragging a column, scrolling, compact rows, the Settings page and an Open panel. A second image showed the first four repairs, icon view, a cut row, type-ahead, Trash, and the Open and Save panels; a third one the two repairs of the second look. Not looked at: the results of a query and moving columns.
+
 ## 2026-12-28 - GPU Driver Kit: the design (#4597)
 
 - **Problem:** The website announces the GPU Driver Kit, but there was only a short plan. The owner wants a card to need as little work as possible, without borrowing laptops: a Linux stick, its data, the driver, and it works.

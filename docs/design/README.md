@@ -79,6 +79,10 @@ WavePebble 3D, a demo app with the R5 wave pebble as a glass stone on Vulkan tha
 
 A tidier Tracker window (29 Dec 2026): quiet headings, higher rows, the selection as a band, a status line, and scroll bars only when needed. Its `README.md` has the owner's choices and what changes in which class. Not built yet.
 
+## `mastodon-mockup/`
+
+Postan, a Mastodon client in R5's own look (29 Dec 2026): the list with the timeline, the side that opens on a click, writing, notifications, the menus, and Mastodon's own words in three languages. Its `README.md` has the owner's choices, the facts about the API and what R5 already has. Not built yet.
+
 ## `SNAP.md` and `snap-mockup/`
 
 Window snapping (24 Dec 2026, #4878): halves and quarters at the edges of the screen, the bar with layouts at the top edge, the keys, the area without the Deskbar, how it is drawn with and without a GPU, and the box Windows on the Desktop and Deskbar page. It has the owner's choices, what exists, and the steps with their tests. Not built yet.
