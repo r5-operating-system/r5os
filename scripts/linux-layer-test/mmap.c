@@ -29,6 +29,7 @@ struct buffer {
 	bool all;			/* shows all at once */
 	bool scarce;		/* it may fail for lack of memory */
 	bool pool;			/* its pages have the type all the time */
+	bool late;			/* and get it when a program touches one */
 	vm_fault_t answer;		/* gives only this, when not 0 */
 	atomic_t opened, closed, faults, retries;
 };
@@ -130,6 +131,17 @@ buffer_fault(struct vm_fault* fault)
 		}
 		if (mutex_lock_interruptible(&buffer->lock) != 0)
 			return VM_FAULT_NOPAGE;
+	}
+	if (buffer->late) {
+		/* as ttm_bo_vm_fault_reserved() does it, with the same answers */
+		int error = set_pages_array_wc(buffer->pages, PAGES);
+
+		if (error != 0) {
+			mutex_unlock(&buffer->lock);
+			return error == -EINTR ? VM_FAULT_NOPAGE : VM_FAULT_SIGBUS;
+		}
+		buffer->late = false;
+		buffer->pool = true;
 	}
 	if (buffer->all)
 		result = show_all(buffer, fault);
@@ -474,6 +486,55 @@ test_scarce(struct inode* inode, bool all)
 }
 
 
+/* The same when the driver gives its pages the type itself: outside a fault, and
+   when it fills the buffer in one. */
+static void
+test_scarce_pool(struct inode* inode)
+{
+	struct buffer* buffer = buffer_create(inode, 0,
+		pgprot_writecombine(PAGE_KERNEL), false, false);
+	const size_t size = PAGES * PAGE_SIZE;
+	struct page** pages = buffer->pages;
+	unsigned long start;
+	char* address;
+
+	host_refuse_types(3);
+	CHECK(set_pages_array_wc(pages, PAGES) == 0);
+	CHECK(host_refuse_types(0) == 0);
+	CHECK(set_pages_array_wb(pages, PAGES) == 0);
+
+	/* who gives memory back does not wait, and who is being killed neither */
+	current->flags |= PF_MEMALLOC;
+	host_refuse_types(5);
+	CHECK(set_pages_array_uc(pages, PAGES) == -ENOMEM);
+	CHECK(host_refuse_types(1000) == 4);
+	current->flags &= ~PF_MEMALLOC;
+	host_kill(true);
+	start = jiffies;
+	CHECK(set_pages_array_uc(pages, PAGES) == -EINTR);
+	CHECK(jiffies - start < HZ);
+	host_kill(false);
+	CHECK(host_refuse_types(0) == 999);
+
+	/* what fails halfway leaves no type behind */
+	CHECK(set_pages_array_uc(pages + PAGES - 1, 1) == 0);
+	CHECK(set_pages_array_wc(pages, PAGES) == -EBUSY);
+	CHECK(set_pages_array_uc(pages, PAGES - 1) == 0);
+	CHECK(set_pages_array_wb(pages, PAGES) == 0);
+
+	buffer->late = true;
+	address = show(buffer, 0, PAGES, true);
+	host_refuse_types(3);
+	CHECK(host_fault(address) == 0);
+	CHECK(host_refuse_types(0) == 0);
+	CHECK(host_page_type(address) == LX_HAIKU_MAP_WC);
+	CHECK(host_program(PROGRAM_FILL, address, size, 5) == 0);
+	CHECK(host_program(PROGRAM_CHECK, address, size, 5) == 0);
+	CHECK(host_program(PROGRAM_DELETE, address, size, 0) == 0);
+	buffer_free(buffer);
+}
+
+
 static struct buffer* sMoving;
 
 
@@ -607,6 +668,7 @@ test_mmap(void)
 	test_rights(inode, uncached, false);
 	test_scarce(inode, false);
 	test_scarce(inode, true);
+	test_scarce_pool(inode);
 	test_ends(inode, combined, false);
 	test_ends(inode, combined, true);
 	test_habits(inode, PAGE_KERNEL);
@@ -623,5 +685,5 @@ test_mmap(void)
 	CHECK(atomic_read(&left->closed) == 1);
 	buffer_free(left);
 	iput(inode);
-	CHECK(atomic_read(&sReleased) == 14 + 6 + 2 + 2);
+	CHECK(atomic_read(&sReleased) == 14 + 6 + 2 + 1 + 2);
 }

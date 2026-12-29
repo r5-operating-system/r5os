@@ -167,6 +167,9 @@ r5_ref_unaccount(uint32 pages, uint32 tables)
  *	reserved but not inserted yet. malloc runs without sDirectLock: the
  *	caller of apply() already holds the address-space write lock, and the
  *	kernel heap takes that same lock when it grows.
+ *	The table never shrinks. It has two to four slots of 24 bytes for each
+ *	page of the largest use so far: 12 MiB after 1 GiB of write-combined
+ *	memory at once.
  */
 static status_t
 r5_ensure_refs(uint32 heapFlags)

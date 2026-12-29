@@ -151,7 +151,8 @@ lx_haiku_pages_alloc(unsigned long count, unsigned long long maxAddress,
 
 /*!	Few free pages are nothing special while a program copies a large file: the
 	page daemon takes them back from the file cache. It looks at least once a
-	second.
+	second. The driver holds its locks meanwhile, so a thread that is being
+	killed does not wait.
 */
 int
 lx_haiku_pages_wait(unsigned long count)
@@ -162,7 +163,7 @@ lx_haiku_pages_wait(unsigned long count)
 	const bigtime_t deadline = system_time() + 2000000;
 	vm_page_reservation reservation;
 	while (!vm_page_try_reserve_pages(&reservation, count, VM_PRIORITY_USER)) {
-		if (system_time() >= deadline)
+		if (system_time() >= deadline || lx_haiku_signal_pending(1))
 			return 0;
 		low_resource(B_KERNEL_RESOURCE_PAGES, count, B_RELATIVE_TIMEOUT, 50000);
 		snooze(5000);

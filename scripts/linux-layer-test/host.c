@@ -50,6 +50,7 @@ struct thread {
 static struct thread sThreads[MAX_THREADS];
 static int sThreadCount = 1;
 static __thread int tThread;
+static __thread bool tKilled;
 __thread int gHostInterrupt;
 static __thread int tTeam = LX_HAIKU_KERNEL_TEAM;
 static pthread_mutex_t sThreadLock = PTHREAD_MUTEX_INITIALIZER;
@@ -453,7 +454,15 @@ host_signal(int thread)
 int
 lx_haiku_signal_pending(int fatal)
 {
-	return !fatal && __atomic_load_n(&sThreads[tThread].signal, __ATOMIC_SEQ_CST);
+	return tKilled
+		|| (!fatal && __atomic_load_n(&sThreads[tThread].signal, __ATOMIC_SEQ_CST));
+}
+
+
+void
+host_kill(bool killed)
+{
+	tKilled = killed;
 }
 
 
@@ -770,10 +779,15 @@ host_frames_come(void)
 int
 lx_haiku_pages_wait(unsigned long count)
 {
-	if (!__atomic_exchange_n(&sFramesCome, false, __ATOMIC_SEQ_CST))
-		return 0;
-	host_allow_frames(~0ul);
-	return 1;
+	bool free;
+
+	if (__atomic_exchange_n(&sFramesCome, false, __ATOMIC_SEQ_CST))
+		host_allow_frames(~0ul);
+	pthread_mutex_lock(&sRamLock);
+	free = sFramesUsed + count
+		<= __atomic_load_n(&sFramesAllowed, __ATOMIC_SEQ_CST);
+	pthread_mutex_unlock(&sRamLock);
+	return free;
 }
 
 

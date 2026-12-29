@@ -15,6 +15,8 @@ void host_fail(const char* what);
 void host_expect_warnings(int count);
 /* false: this thread takes no signals, as in Haiku's kernel */
 _Bool host_signal(int thread);
+/* from now on, or no longer, this thread is being killed */
+void host_kill(_Bool killed);
 long host_allocations(void);
 unsigned long host_frames_used(void);
 void host_allow_frames(unsigned long count);

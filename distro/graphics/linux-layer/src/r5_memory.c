@@ -523,6 +523,32 @@ vmap_pfn(unsigned long* pfns, unsigned int count, pgprot_t protection)
 }
 
 
+/*	The kernel's heap does not wait for what it has to write down, so it can
+	refuse while there is memory enough. A driver that fills a buffer while a
+	program touches it (ttm_bo_vm_fault_reserved()) would end that program for it.
+	To give a type back needs no memory. */
+static int
+hold_pages_type(const unsigned long long* physical, int count, int type)
+{
+	const unsigned long end = jiffies + 2 * HZ;
+	/* nobody waits for memory while giving some back */
+	const bool wait = type != LX_HAIKU_MAP_WB
+		&& (current->flags & PF_MEMALLOC) == 0;
+
+	for (;;) {
+		int error = lx_haiku_frames_type(physical, count, type);
+
+		if (error != -ENOMEM || !wait)
+			return error;
+		if (fatal_signal_pending(current))
+			return -EINTR;
+		if (time_after(jiffies, end) || !lx_haiku_pages_wait(count))
+			return fatal_signal_pending(current) ? -EINTR : -ENOMEM;
+		msleep(10);
+	}
+}
+
+
 /*	A driver gives pages back in other groups than it asked for them, so this
 	keeps nothing: Haiku's kernel counts for every page. The pages are the ones
 	in the list, or a run from "first" on. */
@@ -540,7 +566,7 @@ set_pages_type(struct page** pages, struct page* first, int count, int type)
 			physical[i] = page_to_phys(pages != NULL ? pages[done + i]
 				: first + done + i);
 		}
-		error = lx_haiku_frames_type(physical, part, type);
+		error = hold_pages_type(physical, part, type);
 		if (error != 0) {
 			if (type != LX_HAIKU_MAP_WB)
 				set_pages_type(pages, first, done, LX_HAIKU_MAP_WB);

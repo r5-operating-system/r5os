@@ -159,8 +159,13 @@ struct pid *get_pid(struct pid *pid);
 void put_pid(struct pid *pid);
 #define pid_nr(pid)		((pid) ? (pid)->nr : 0)
 #define pid_vnr(pid)	pid_nr(pid)
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+/* the second also keeps the task */
+struct task_struct *pid_task(struct pid *pid, enum pid_type type);
 struct task_struct *get_pid_task(struct pid *pid, enum pid_type type);
-#define pid_task(pid, type)	get_pid_task(pid, type)
+/* SPDX-SnippetEnd */
 #define find_get_pid(nr)	NULL
 #define task_active_pid_ns(t)	NULL
 #define find_vpid(nr)		NULL

@@ -9,6 +9,8 @@
 
 #include <linux/scatterlist.h>
 
+#include <r5_layer_haiku.h>
+
 #include "test.h"
 
 static u64 sRandom = 1;
@@ -281,6 +283,17 @@ test_shrinking(void)
 	if (page != NULL)
 		__free_page(page);
 
+	/* who is being killed does not wait for them */
+	{
+		unsigned long start = jiffies;
+
+		host_allow_frames(host_frames_used());
+		host_kill(true);
+		CHECK(lx_haiku_pages_wait(totalram_pages() - 1) == 0);
+		CHECK(alloc_page(GFP_KERNEL) == NULL);
+		host_kill(false);
+		CHECK(jiffies - start < HZ);
+	}
 	host_allow_frames(~0ul);
 
 	/* small memory asks the drivers as well, unless its caller cannot wait */

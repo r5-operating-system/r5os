@@ -258,6 +258,8 @@ The shell does not go under `r5_gpu_core.cpp`. That core keeps the buffers, page
 | `READ_REG` | The allow-list of today (the timestamp) | The core's own allow-list |
 | Self test, debug and stage calls | Refused | Refused |
 
+**When a program ends**, by itself or by a crash, the shell calls `lx_files_team_gone()` with its team. The layer keeps the numbers a program has for files (sync files, shared buffers) and cannot see a program end; without this call they, and the memory behind them, stay until the driver is unloaded. Today only the tests call it. L3 is not done before a test ends a program in the middle of its work and finds nothing left.
+
 ### Four places where the models differ
 
 **1. Addresses on `i915`.** R5 maps a buffer at an address once and it stays. `i915` has no call for that; Linux's header for it does not contain `VM_BIND`. There, every job brings the list of all its buffers with their addresses. The shell keeps the file's table of mappings and builds the list for each job.
@@ -387,7 +389,7 @@ It replaces steps L1 to L4 of `GPU-DRIVER-CHOICE.md`. The numbers are guesses, i
 | L1 | The layer read file by file and brought to Linux 7.3 (section 17); a free replacement for each GPL file, by name; the report with nine points that `docs/LICENSING.md` asks before a component comes in; a check that refuses a GPL file | The list is complete, the report is there and the check fails on a planted GPL file | 3 to 5 |
 | L2 | `i915` and the layer build for R5, with P1 to P6 | No GPL file and no unknown symbol | 2 to 3 |
 | L2b | `intel_extreme` shares the card (section 5) | With R5's own drawing side: app_server stops and starts, the picture and the drawing stay | 1 |
-| L3 | The shell, on a PC first, with a made-up card under it | Today's host tests of the R5 calls pass unchanged; the boundary tests of section 3 pass | 2 to 3 |
+| L3 | The shell, on a PC first, with a made-up card under it | Today's host tests of the R5 calls pass unchanged; the boundary tests of section 3 pass; a program that ends or crashes leaves no file open (section 7) | 2 to 3 |
 | L4 | On the Intel test computer, off by default | The picture stays; Vulkan draws; two programs are kept apart; a hang is repaired; app_server can restart; the computer refuses to sleep and says why, as today; the limits of section 9 | 2 to 3, and a few starts by the owner |
 | | **The owner chooses:** go on, or stop | | |
 | L4b | Intel: Linux's screen code comes along, behind `R5Display.h`, for external screens too (`gpu-linux-core/README.md`) | The built-in and an external screen, pulling the cable, app_server restart, falling back to `intel_extreme` | Estimated after L4 |

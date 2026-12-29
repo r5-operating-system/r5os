@@ -84,6 +84,7 @@ static void (*sLowMemory)(int);
 static char* sUser;
 static LayerTestOrder* sOrder;
 static bool sProgramGone;
+static thread_id sKilled = -1;
 static TeamCall sTeamCall = { -1, 0, NULL };
 
 
@@ -165,6 +166,14 @@ host_signal(int thread)
 	if (get_thread_info(thread, &info) != B_OK || info.team == B_SYSTEM_TEAM)
 		return false;
 	return send_signal_etc(thread, LINUX_LAYER_TEST_SIGNAL, 0) == B_OK;
+}
+
+
+/*!	A real kill would end the test. */
+void
+host_kill(bool killed)
+{
+	atomic_set(&sKilled, killed ? find_thread(NULL) : -1);
 }
 
 
@@ -406,6 +415,13 @@ WRAPPED(lx_thread_id, current_team, (void))
 	if (sTeamCall.thread == find_thread(NULL))
 		return sTeamCall.team;
 	return __real_lx_haiku_current_team();
+}
+
+
+WRAPPED(int, signal_pending, (int fatalOnly))
+{
+	return atomic_get(&sKilled) == find_thread(NULL)
+		|| __real_lx_haiku_signal_pending(fatalOnly);
 }
 
 

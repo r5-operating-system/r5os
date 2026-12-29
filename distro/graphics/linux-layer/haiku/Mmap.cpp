@@ -353,6 +353,9 @@ BufferCache::Fault(VMAddressSpace* addressSpace, off_t offset)
 			status = B_INTERRUPTED;
 		else
 			snooze(1000);
+	} else if (error != 0 && lx_haiku_signal_pending(1)) {
+		// It may have failed only because it did not wait any more.
+		status = B_INTERRUPTED;
 	} else if (error == -kLinuxENOMEM)
 		status = B_NO_MEMORY;
 	else if (error != 0)

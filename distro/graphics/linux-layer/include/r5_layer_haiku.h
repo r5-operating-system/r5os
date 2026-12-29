@@ -36,7 +36,7 @@ int lx_haiku_reserve_back(void* base, unsigned long offset, unsigned long size);
 void lx_haiku_reserve_free(void* base);
 
 /* Waits up to two seconds until there are so many free pages. 0 when there are
- * not, and otherwise it is worth it to ask for them once more */
+ * not or when the thread is being killed, and otherwise it is worth it to ask for them once more */
 int lx_haiku_pages_wait(unsigned long count);
 /* gives back frames of lx_haiku_pages_alloc(), all of a run or some of it */
 void lx_haiku_frames_free(unsigned long frame, unsigned long count);

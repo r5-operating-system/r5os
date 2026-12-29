@@ -614,6 +614,27 @@ park_often(void* _parker)
 }
 
 
+/* one of the two keeps the task, and a program that is gone has none */
+static void
+test_pids(void)
+{
+	struct pid gone = { .nr = -5 };
+	struct pid* pid = task_tgid(current);
+	const int before = refcount_read(&current->lx_usage);
+	struct task_struct* task;
+
+	CHECK(pid_task(pid, PIDTYPE_TGID) == current);
+	CHECK(refcount_read(&current->lx_usage) == before);
+	task = get_pid_task(pid, PIDTYPE_PID);
+	CHECK(task == current && refcount_read(&current->lx_usage) == before + 1);
+	put_task_struct(task);
+	CHECK(refcount_read(&current->lx_usage) == before);
+	CHECK(pid_task(&gone, PIDTYPE_PID) == NULL);
+	CHECK(get_pid_task(&gone, PIDTYPE_PID) == NULL);
+	CHECK(get_pid_task(NULL, PIDTYPE_PID) == NULL);
+}
+
+
 static void
 test_threads(void)
 {
@@ -837,6 +858,7 @@ test_promises(void)
 	test_work();
 	test_time();
 	test_locks_again();
+	test_pids();
 	test_threads();
 	test_lists_in_pieces();
 	test_readers();

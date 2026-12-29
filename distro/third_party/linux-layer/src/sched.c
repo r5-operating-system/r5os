@@ -474,12 +474,29 @@ put_pid(struct pid *pid)
 }
 
 
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+/* Knows only the program that calls. For another one it says that it is gone,
+ * which every caller has to expect. */
+struct task_struct *
+pid_task(struct pid *pid, enum pid_type type)
+{
+	struct task_struct *task = current;
+
+	return pid != NULL && pid->nr == task->tgid ? task : NULL;
+}
+
+
+/* the caller gives it back with put_task_struct() */
 struct task_struct *
 get_pid_task(struct pid *pid, enum pid_type type)
 {
-	/* only used to name the task of a DRM client; ours is enough */
-	return current;
+	struct task_struct *task = pid_task(pid, type);
+
+	return task != NULL ? get_task_struct(task) : NULL;
 }
+/* SPDX-SnippetEnd */
 
 
 /* #pragma mark - kernel threads */
