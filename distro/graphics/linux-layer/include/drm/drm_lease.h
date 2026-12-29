@@ -19,6 +19,8 @@ struct drm_master;
 #define drm_lease_destroy(master)	((void)(master))
 #define drm_lease_revoke(master)	((void)(master))
 #define drm_lease_held(file, id)	((void)(file), (void)(id), true)
+#define _drm_lease_held(file, id)	((void)(file), (void)(id), true)
+#define drm_lease_filter_crtcs(file, crtcs)	((void)(file), (crtcs))
 
 
 static inline int

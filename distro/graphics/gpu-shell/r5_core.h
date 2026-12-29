@@ -131,9 +131,10 @@ struct r5_core_ops {
 				const struct r5_core_mapping* mapping);
 	int		(*va_clear)(struct r5_core_file* file, uint64_t va, uint64_t bytes);
 
-	/*	R5_CORE_BUSY leaves nothing behind. It says that the ring is full; when
-		nothing of the ring runs and it still says so after 100 ms, the file is
-		lost. */
+	/*	R5_CORE_BUSY leaves nothing behind. It says that the ring is full, or that
+		another job of the file still has an address that this one needs. When
+		nothing of the ring or the file runs and it still says so after 100 ms, the
+		file is lost. */
 	int		(*submit)(struct r5_core_file* file, const struct r5_core_job* job,
 				struct r5_core_fence** _fence);
 	/*	1 while the ring takes jobs. Not asked for ring 0. NULL: always. */

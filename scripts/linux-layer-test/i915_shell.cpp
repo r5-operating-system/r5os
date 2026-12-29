@@ -743,3 +743,7 @@ i915_programs(int seconds)
 	run_programs(seconds * 1000000, false);
 	run_programs(500000, true);
 }
+
+
+#include "VideoStart.cpp"
+#include "i915_video.cpp"

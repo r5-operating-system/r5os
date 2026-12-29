@@ -615,6 +615,20 @@ lx_haiku_flush_caches(void)
 
 
 void
+lx_haiku_stack_fill(void)
+{
+}
+
+
+/* only R5's kernel has a stack that is worth measuring */
+unsigned long
+lx_haiku_stack_untouched(void)
+{
+	return 0;
+}
+
+
+void
 host_not_root(int notRoot)
 {
 	sNotRoot = notRoot;

@@ -16,7 +16,8 @@ LAYER="$ROOT/distro/graphics/linux-layer"
 PORTED="$ROOT/distro/third_party/linux-layer"
 FROM="$ROOT/scripts/linux-layer-test"
 SHELL_INC=(-I"$ROOT/scripts/gpu-host" -I"$ROOT/distro/graphics/gpu-shell"
-	-I"$ROOT/distro/graphics/headers/private/r5gpu")
+	-I"$ROOT/distro/graphics/headers/private/r5gpu"
+	-I"$ROOT/distro/graphics/gpu-driver")
 : "${LINUX_SRC:?}"
 OUT="$(mktemp -d)"
 trap 'rm -rf "$OUT"' EXIT
@@ -28,7 +29,7 @@ python3 "$ROOT/scripts/linux-core.py" headers "$LINUX_SRC" "$(list_of i915)" \
 core_tree i915
 cp "$FROM/i915_look.c" "$OUT/core/drivers/gpu/drm/i915/"
 FILES=("$LAYER"/src/*.c "$PORTED"/src/*.c "${LINUX_FILES[@]}"
-	"$LAYER"/no_screen/*.c "${CORE_FILES[@]}"
+	"$LAYER"/drm/*.c "$LAYER"/no_screen/*.c "${CORE_FILES[@]}"
 	"$OUT/core/drivers/gpu/drm/i915/i915_look.c" "$FROM/i915.c")
 
 # the names of Linux's headers, as in scripts/test-linux-layer.sh
