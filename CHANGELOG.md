@@ -17,7 +17,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Problem:** the kernel can take the speed of the time stamp counter from an MSR (AMD families 0x17 and 0x19) or from CPUID leaf 0x15 (Intel) instead of measuring it. The first way did not set `gCPUClockSpeed` at all, the second only when leaf 0x16 exists, and then to the base frequency. `get_cpu_info()` and `get_cpu_topology_info()` then give 0 as the clock speed, and the deadline timer of the APIC is not used, or counts with the base frequency.
 - **What changed:** both ways in `arch_timer.cpp` set `gCPUClockSpeed` to the speed of the counter that they found.
 - **Found by** an independent review of the GPU Driver Kit (#6374), which reads the same variable.
-- **Tested:** the kernel compiles. QEMU does not take these two ways, and the logs that we have of real computers show a measured speed, so the repair has not been seen at work.
+- **Tested:** the kernel compiles, and an image with it started in QEMU: desktop, network, the right clock speed. QEMU does not take these two ways, and the logs that we have of real computers show a measured speed, so the repair has not been seen at work.
 
 ## 2026-12-29 - Tests: a start in QEMU that stands still says what it waits for (#5986)
 
