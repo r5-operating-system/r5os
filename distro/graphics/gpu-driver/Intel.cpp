@@ -110,6 +110,7 @@ const gpu_driver_maker kMaker = {
 	"intel_extreme",
 	"gpu/intel_extreme/0",
 	"sensors/gpu/intel_extreme/0",
+	"i915",
 	&kI915Core,
 	intel_take,
 	intel_give_back,

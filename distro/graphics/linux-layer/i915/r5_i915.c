@@ -806,8 +806,8 @@ r5_i915_start(const struct r5_i915_host* host, struct r5_core_card** _card)
 		/*	Not once more without video: a firmware that was tried keeps its place
 			until the computer starts again, and i915 then refuses to go on without
 			it, because the card could hang (__uc_check_hw()). */
-		say("the card does not start with video. Turn gpu_maker_video off and "
-			"start the computer again", status);
+		say("the card does not start with video. The next start of the computer "
+			"is without", status);
 	}
 	if (status == 0) {
 		*_card = card;

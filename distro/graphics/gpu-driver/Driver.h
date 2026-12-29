@@ -32,6 +32,8 @@ struct gpu_driver_maker {
 	const char*			name;
 	const char*			gpu_node;
 	const char*			sensor_node;
+	// the folder with the maker's firmware, in data/firmware
+	const char*			firmware;
 	const r5_core_ops*	ops;
 
 	status_t			(*take)(gpu_driver_card* _card);
