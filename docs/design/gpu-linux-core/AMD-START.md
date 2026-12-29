@@ -175,6 +175,15 @@ The image must be from the same tree: app_server needs `r5_screen.accelerant`. T
 4. Restart once. The picture has to come again.
 5. `amd-next r5`, answer Yes, restart. The desktop has to come up with `radeon_hd` as before. Shut down normally.
 
+**Video, once the steps above went well** (step V3 of `../VIDEO-DECODE.md`). It needs a stick that was made with `FILMS` and `PLAY`, and two restarts:
+
+1. `amd-next video`, answer Yes, restart.
+2. `film-test`. It compares ten films with the processor, picture by picture, and names the first one that differs.
+3. `play-test`, less than three minutes. It plays films in MediaPlayer, also with two at once and with a card that stops halfway.
+4. `amd-next`, which keeps the log. Then `amd-next amd` turns video off again, or `amd-next r5` goes back to `radeon_hd`; restart.
+
+When step 1 gives no desktop, start once more: AMD's driver is off then, as below, and `amd-next` keeps the log.
+
 **When the screen stays black:**
 
 1. Wait a minute. Each step of the start is on the stick already; the rest of the log follows once a second.

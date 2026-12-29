@@ -15,30 +15,49 @@
 
 /*	A card on which a maker's driver was tried. When "is_default" is true it is on
 	there without a setting, and R5's own drawing driver is off for that card, also
-	when the maker's does not start: then the processor draws. The owner decides
-	that for each card after a test stick, and it is the only word that changes.
+	when the maker's does not start: then the processor draws. "has_video" says
+	whether the engine for video is on when the maker's driver is. The owner decides
+	both for each card after a test stick.
 */
 struct r5_gpu_tested_card {
 	uint16		vendor;
 	uint16		device;
 	bool		is_default;
+	bool		has_video;
 };
 
 static const r5_gpu_tested_card kR5TestedCards[] = {
 	// Comet Lake GT2: the desktop, 3D and films, 29 Dec 2026 (CHANGELOG.md)
-	{ 0x8086, 0x9b41, false },
+	{ 0x8086, 0x9b41, true, true },
 };
+
+
+static inline const r5_gpu_tested_card*
+r5_gpu_maker_find(uint16 vendor, uint16 device)
+{
+	for (size_t i = 0; i < B_COUNT_OF(kR5TestedCards); i++) {
+		if (kR5TestedCards[i].vendor == vendor
+			&& kR5TestedCards[i].device == device) {
+			return kR5TestedCards + i;
+		}
+	}
+	return NULL;
+}
 
 
 static inline bool
 r5_gpu_maker_is_default(uint16 vendor, uint16 device)
 {
-	for (size_t i = 0; i < B_COUNT_OF(kR5TestedCards); i++) {
-		if (kR5TestedCards[i].vendor == vendor
-			&& kR5TestedCards[i].device == device)
-			return kR5TestedCards[i].is_default;
-	}
-	return false;
+	const r5_gpu_tested_card* card = r5_gpu_maker_find(vendor, device);
+	return card != NULL && card->is_default;
+}
+
+
+static inline bool
+r5_gpu_maker_has_video(uint16 vendor, uint16 device)
+{
+	const r5_gpu_tested_card* card = r5_gpu_maker_find(vendor, device);
+	return card != NULL && card->has_video;
 }
 
 

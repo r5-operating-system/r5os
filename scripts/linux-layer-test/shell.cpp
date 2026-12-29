@@ -706,9 +706,9 @@ run_programs(bigtime_t time, bool lose)
 	gCard = new Card(core, CARD_OPS, settings);
 	CHECK(gCard->Init() == B_OK);
 
-	// from here: the start of a card can take longer than all programs together
+	// The start of the card does not count: it can take longer than all the rest.
 	bigtime_t end = system_time() + time;
-	__atomic_store_n(&gUntil, lose ? end : end + 60000000, __ATOMIC_RELAXED);
+	__atomic_store_n(&gUntil, end + 60000000, __ATOMIC_RELAXED);
 	int32 threads[kPrograms + 1];
 	for (int i = 0; i <= kPrograms; i++) {
 		threads[i] = lx_haiku_spawn(
@@ -718,8 +718,11 @@ run_programs(bigtime_t time, bool lose)
 	}
 	if (lose) {
 		usleep(time / 2);
+		while (atomic_get(&gChains) == 0 && system_time() < end + 60000000)
+			usleep(10000);
 		__atomic_store_n(&gLose, true, __ATOMIC_SEQ_CST);
 		shell_card_lose();
+		__atomic_store_n(&gUntil, system_time() + time / 2, __ATOMIC_RELAXED);
 	} else {
 		while (system_time() < end
 			|| (system_time() < end + 60000000 && !enough()))

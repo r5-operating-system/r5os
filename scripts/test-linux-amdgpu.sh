@@ -32,7 +32,7 @@ for driver in i915 amdgpu; do
 done
 core_tree amdgpu
 FILES=("$LAYER"/src/*.c "$PORTED"/src/*.c "${LINUX_FILES[@]}" "$LAYER"/drm/*.c
-	"${CORE_FILES[@]}" "$FROM/amdgpu.c")
+	"${CORE_FILES[@]}" "$FROM/amdgpu.c" "$FROM/amdgpu_video.c")
 
 # a header that nobody has in this set is empty, as in the other tests
 for name in $(cat "${FILES[@]}" "${LINUX_HEADERS[@]}" "${CORE_HEADERS[@]}" \
@@ -93,7 +93,7 @@ for file in "${FILES[@]}"; do
 	object="${object#"$LINUX_SRC/"}"
 	object="$OBJECTS/$(echo "${object%.c}" | tr / _).o"
 	extra=()
-	[ "$file" != "$FROM/amdgpu.c" ] || extra=("${SHELL_INC[@]}")
+	case "$file" in "$FROM"/amdgpu*.c) extra=("${SHELL_INC[@]}");; esac
 	# Linux wants a function of it inline, and -O1 does not do that
 	[ "${file##*/}" != sched_rq.c ] || extra=(-O2)
 	compile "$file" "$object" gcc "${flags[@]}" "${inc[@]}" -ffreestanding \
@@ -113,8 +113,9 @@ done
 g++ "${SANITIZE[@]}" "${objects[@]}" -lpthread -o "$OUT/test"
 echo "${#objects[@]} files"
 
-# four starts at the same time: all of it, without the screens, a computer that goes
-# off, and a card that fails near the end of its start
+# seven starts at the same time: all of it, without the screens, a computer that goes
+# off, a card that fails near the end of its start, programs that decode video, and
+# the same on a card without that engine and without its firmware
 cat > "$OUT/known" <<END
 leak:amdgpu_dm_create_i2c
 leak:amdgpu_ras_register_ras_block
@@ -122,14 +123,20 @@ leak:amdgpu_fence_driver_init_ring
 leak:drm_sched_init
 leak:smu_early_init
 END
+# amdgpu gives up before a file that is missing, and keeps the ones it has read
+{ cat "$OUT/known"; echo leak:amdgpu_ucode_request
+	echo leak:amdgpu_gfx_rlc_init_microcode; } > "$OUT/known-no-file"
 run() {
-	env "$2" LSAN_OPTIONS="suppressions=$OUT/known" timeout "${LIMIT:-60}" "$OUT/test" > "$OUT/$1.txt" 2>&1
+	local known="$OUT/known-$1"
+	[ -e "$known" ] || known="$OUT/known"
+	env "$2" LSAN_OPTIONS="suppressions=$known" timeout "${LIMIT:-60}" "$OUT/test" > "$OUT/$1.txt" 2>&1
 	echo "exit $?" >> "$OUT/$1.txt"
 }
 run all RUN=1 & run no-screen SCREEN=0 & run rest REST=1 & run broken BROKEN=1 &
+run video VIDEO=1 & run no-engine VIDEO=2 & run no-file VIDEO=3 &
 wait
 failed=0
-for kind in all no-screen rest broken; do
+for kind in all no-screen rest broken video no-engine no-file; do
 	echo "===== $kind"
 	cat "$OUT/$kind.txt"
 	tail -1 "$OUT/$kind.txt" | grep -q "^exit 0$" || failed=1
