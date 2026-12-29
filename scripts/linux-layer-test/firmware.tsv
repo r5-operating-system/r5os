@@ -1,0 +1,11 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# The list of files.c and host_user.c, in the form of distro/gpu-firmware/firmware.tsv
+i915/both.bin	test	MIT	3	5b3975651c3cab92d044c096dc30a1c2d9525497457472de48c51ecb363d1f4a
+i915/one.bin	test	MIT	3	7692c3ad3540bb803c020b3aee66cd8887123234ea0c6e7143c0add73ff431ed
+i915/none.bin	test	MIT	1	2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881
+i915/bad.bin	test	MIT	1	2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881
+i915/empty.bin	test	MIT	1	2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881
+i915/old.bin	test	MIT	3	5b3975651c3cab92d044c096dc30a1c2d9525497457472de48c51ecb363d1f4a
+i915/target.bin	test	MIT	1	2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881
+i915/other.bin	test	MIT	link	target.bin

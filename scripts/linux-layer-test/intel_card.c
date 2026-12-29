@@ -31,6 +31,7 @@
 #include <time.h>
 
 #include <lx/haiku.h>
+#include <r5_firmware_list.h>
 #include <r5_layer_haiku.h>
 
 #include "intel_card.h"

@@ -649,10 +649,16 @@ test_places(enum ttm_caching caching)
 static void
 test_swap(void)
 {
-	struct ttm_buffer_object* object = create(BUFFER_PAGES, TTM_PL_TT,
-		ttm_cached);
+	struct ttm_buffer_object* object;
 	const int notices = atomic_read(&sNotices);
+	int i;
 
+	/*	TTM keeps a buffer until its own thread has cleaned up after the last copy.
+		One of the test before this would go to a file first. */
+	for (i = 0; i < 5000 && atomic_read(&sObjects) != 0; i++)
+		msleep(1);
+	CHECK(atomic_read(&sObjects) == 0);
+	object = create(BUFFER_PAGES, TTM_PL_TT, ttm_cached);
 	if (!HOLDS(!IS_ERR(object)))
 		return;
 	FILL(object, 5);

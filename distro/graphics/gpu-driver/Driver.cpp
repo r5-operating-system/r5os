@@ -24,12 +24,14 @@
 #include <KernelExport.h>
 #include <ksystem_info.h>
 
+#include <r5_shutdown.h>
 #include <r5_sleep.h>
 
 #include "Driver.h"
 #include "Shell.h"
 #include "VideoStart.h"
 
+#include <r5_firmware_list.h>
 #include <r5_layer_haiku.h>
 
 
@@ -118,11 +120,7 @@ start_thread(void* _result)
 		return B_OK;
 	}
 
-	// the folders of r5_firmware.c in the layer
-	static const char* const kFolders[] = {
-		"/boot/system/non-packaged/data/firmware/",
-		"/boot/system/data/firmware/"
-	};
+	static const char* const kFolders[] = R5_FIRMWARE_FOLDERS;
 	char mark[B_PATH_NAME_LENGTH];
 	snprintf(mark, sizeof(mark),
 		"/boot/system/settings/kernel/drivers/%s_video_start", kMaker.name);
@@ -173,6 +171,16 @@ sleep_check(void* /*cookie*/, char* reason, size_t size)
 	r5_sleep_refuse(reason, size, "the graphics card %04x:%04x has no driver "
 		"that can sleep", sFound.vendor, sFound.device);
 	return B_NOT_SUPPORTED;
+}
+
+
+/*!	In a thread of the kernel that is there for this, which waits 20 seconds at
+	most.
+*/
+static void
+shutdown_hook(bool /*reboot*/, void* /*cookie*/)
+{
+	kMaker.rest(sCore);
 }
 
 
@@ -231,6 +239,11 @@ init_driver()
 		return status;
 	}
 
+	if (kMaker.rest != NULL
+		&& r5_register_shutdown_hook(shutdown_hook, NULL) != B_OK) {
+		dprintf("%s: nothing will stop the card at shutdown\n", kMaker.name);
+	}
+
 	sDevices[0] = kMaker.gpu_node;
 	sDevices[1] = sSensors ? kMaker.sensor_node : NULL;
 	dprintf("%s: the maker's core draws on %04x:%04x, /dev/%s\n", kMaker.name,
@@ -243,6 +256,7 @@ init_driver()
 void
 uninit_driver()
 {
+	r5_unregister_shutdown_hook(shutdown_hook, NULL);
 	r5_unregister_sleep_check(sleep_check, NULL);
 	delete sCard;
 	sCard = NULL;
