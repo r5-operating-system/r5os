@@ -11,6 +11,7 @@
 #include "SetupState.h"
 
 #include <windows.h>
+#include <aclapi.h>
 #include <sddl.h>
 #include <shlobj.h>
 
@@ -27,6 +28,7 @@ static const wchar_t* kRunOnceValue = L"R5 Setup";
 // owner; Windows would otherwise make the signed-in account the owner), and
 // protected, not inherited: full access for SYSTEM and the administrators,
 // for the folder and what is made in it; nobody else can open it.
+// is_trusted() accepts nothing looser.
 static const wchar_t* kFolderSecurity
 	= L"O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)";
 static const char* kStateName = "state";
@@ -60,6 +62,81 @@ narrow(const wchar_t* text)
 			NULL);
 	}
 	return result;
+}
+
+
+static bool
+is_administrators(PSID sid)
+{
+	return IsWellKnownSid(sid, WinBuiltinAdministratorsSid)
+		|| IsWellKnownSid(sid, WinLocalSystemSid);
+}
+
+
+/*!	Whether \a path is a real folder that belongs to the administrators (or
+	SYSTEM) and that nobody else has any right to. Asked of one open handle,
+	so all the answers are about the same folder; a link is not followed.
+*/
+static bool
+is_trusted(const std::wstring& path)
+{
+	HANDLE folder = CreateFileW(path.c_str(),
+		READ_CONTROL | FILE_READ_ATTRIBUTES,
+		FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
+		OPEN_EXISTING,
+		FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+	if (folder == INVALID_HANDLE_VALUE)
+		return false;
+	BY_HANDLE_FILE_INFORMATION info;
+	PSID owner = NULL;
+	PACL acl = NULL;
+	PSECURITY_DESCRIPTOR descriptor = NULL;
+	bool trusted = GetFileInformationByHandle(folder, &info)
+		&& (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0
+		&& (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) == 0
+		&& GetSecurityInfo(folder, SE_FILE_OBJECT,
+			OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION, &owner,
+			NULL, &acl, NULL, &descriptor) == ERROR_SUCCESS
+		// No list at all means everything for everyone.
+		&& owner != NULL && acl != NULL && is_administrators(owner);
+	ACL_SIZE_INFORMATION size = {};
+	trusted = trusted
+		&& GetAclInformation(acl, &size, sizeof(size), AclSizeInformation);
+	for (DWORD i = 0; trusted && i < size.AceCount; i++) {
+		void* entry;
+		if (!GetAce(acl, i, &entry)) {
+			trusted = false;
+			break;
+		}
+		BYTE type = ((ACE_HEADER*)entry)->AceType;
+		if (type == ACCESS_DENIED_ACE_TYPE)
+			continue;
+		trusted = type == ACCESS_ALLOWED_ACE_TYPE
+			&& is_administrators(&((ACCESS_ALLOWED_ACE*)entry)->SidStart);
+	}
+	if (descriptor != NULL)
+		LocalFree(descriptor);
+	CloseHandle(folder);
+	return trusted;
+}
+
+
+/*!	Makes the folder \a path with R5 Setup's rights; Windows' error, which
+	is ERROR_ALREADY_EXISTS when there is something of that name. */
+static DWORD
+make_folder(const std::wstring& path)
+{
+	SECURITY_ATTRIBUTES attributes;
+	attributes.nLength = sizeof(attributes);
+	attributes.bInheritHandle = FALSE;
+	if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(kFolderSecurity,
+			SDDL_REVISION_1, &attributes.lpSecurityDescriptor, NULL)) {
+		return GetLastError();
+	}
+	DWORD error = CreateDirectoryW(path.c_str(), &attributes) ? ERROR_SUCCESS
+		: GetLastError();
+	LocalFree(attributes.lpSecurityDescriptor);
+	return error;
 }
 
 
@@ -162,32 +239,17 @@ SetupState::Begin(const std::string& program, const std::string& arguments)
 		fLastError = "ProgramData was not found";
 		return -1;
 	}
-	SECURITY_ATTRIBUTES attributes;
-	attributes.nLength = sizeof(attributes);
-	attributes.bInheritHandle = FALSE;
-	if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(kFolderSecurity,
-			SDDL_REVISION_1, &attributes.lpSecurityDescriptor, NULL)) {
-		return _SetError("the folder's security", GetLastError());
-	}
-	BOOL ok = CreateDirectoryW(widen(folder).c_str(), &attributes);
-	DWORD error = ok ? ERROR_SUCCESS : GetLastError();
-	bool foreign = false;
+	DWORD error = make_folder(widen(folder));
 	if (error == ERROR_ALREADY_EXISTS) {
-		// An earlier R5 Setup left it: used again, with only the rights R5
-		// Setup gives it. Someone else may have made it, with their own
-		// rights on it: that one is not used.
-		foreign = !_FolderTrusted();
-		ok = !foreign && SetFileSecurityW(widen(folder).c_str(),
-			DACL_SECURITY_INFORMATION, attributes.lpSecurityDescriptor);
-		error = ok ? ERROR_SUCCESS : GetLastError();
-	}
-	LocalFree(attributes.lpSecurityDescriptor);
-	if (foreign) {
-		fLastError = "\"" + folder + "\" was not made by R5 Setup; remove "
-			"it and start R5 Setup again";
-		return -1;
-	}
-	if (!ok)
+		// An earlier R5 Setup left it: used again. Someone else may have
+		// made it, with their own rights on it: that one is not used, and
+		// giving it other rights would not reach what is in it already.
+		if (!_FolderTrusted()) {
+			fLastError = "\"" + folder + "\" was not made by R5 Setup; "
+				"remove it and start R5 Setup again";
+			return -1;
+		}
+	} else if (error != ERROR_SUCCESS)
 		return _SetError("the journal's folder", error);
 	// Old journals say nothing about this install.
 	if (!_Empty(true))
@@ -241,35 +303,31 @@ SetupState::_Empty(bool keepDownload)
 }
 
 
+int
+SetupState::PrepareDownloadFolder()
+{
+	std::wstring folder = widen(DownloadFolder());
+	DWORD error = make_folder(folder);
+	if (error == ERROR_ALREADY_EXISTS && !is_trusted(folder)) {
+		// Not made by R5 Setup: nothing in it is used.
+		if (!delete_files(folder, L"*", true))
+			return _SetError("the download's folder", GetLastError());
+		error = make_folder(folder);
+	}
+	if (error != ERROR_SUCCESS && error != ERROR_ALREADY_EXISTS)
+		return _SetError("the download's folder", error);
+	if (!is_trusted(folder)) {
+		fLastError = "the download's folder can't be used";
+		return -1;
+	}
+	return 0;
+}
+
+
 bool
 SetupState::_FolderTrusted()
 {
-	// The folder Begin() made belongs to the administrators (or to SYSTEM);
-	// a folder of anyone else is not read.
-	std::wstring folder = widen(Folder());
-	DWORD attributes = GetFileAttributesW(folder.c_str());
-	if (attributes == INVALID_FILE_ATTRIBUTES
-		|| (attributes & FILE_ATTRIBUTE_DIRECTORY) == 0
-		|| (attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
-		return false;
-	}
-	DWORD size = 0;
-	GetFileSecurityW(folder.c_str(), OWNER_SECURITY_INFORMATION, NULL, 0,
-		&size);
-	if (size == 0)
-		return false;
-	std::string buffer(size, '\0');
-	PSECURITY_DESCRIPTOR descriptor = (PSECURITY_DESCRIPTOR)&buffer[0];
-	PSID owner = NULL;
-	BOOL defaulted = FALSE;
-	if (!GetFileSecurityW(folder.c_str(), OWNER_SECURITY_INFORMATION,
-			descriptor, size, &size)
-		|| !GetSecurityDescriptorOwner(descriptor, &owner, &defaulted)
-		|| owner == NULL) {
-		return false;
-	}
-	return IsWellKnownSid(owner, WinBuiltinAdministratorsSid)
-		|| IsWellKnownSid(owner, WinLocalSystemSid);
+	return is_trusted(widen(Folder()));
 }
 
 
@@ -321,7 +379,8 @@ SetupState::Finish(bool keepDownload)
 	// else stays behind.
 	std::string state = Folder() + "\\" + kStateName;
 	if (!DeleteFileW(widen(state).c_str())
-		&& GetLastError() != ERROR_FILE_NOT_FOUND) {
+		&& GetLastError() != ERROR_FILE_NOT_FOUND
+		&& GetLastError() != ERROR_PATH_NOT_FOUND) {
 		return _SetError("the journal", GetLastError());
 	}
 	fInitStatus = 1;
@@ -398,9 +457,9 @@ SetupState::_Write()
 		return _SetError("the journal", GetLastError());
 	fprintf(file, "version=%d\nstep=%d\ncommand=%s\n", kStateVersion, fStep,
 		fCommand.c_str());
-	bool ok = fflush(file) == 0
+	bool ok = fflush(file) == 0 && ferror(file) == 0
 		&& FlushFileBuffers((HANDLE)_get_osfhandle(_fileno(file)));
-	fclose(file);
+	ok = fclose(file) == 0 && ok;
 	if (!ok || !MoveFileExW(widen(temporary).c_str(), widen(path).c_str(),
 			MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
 		return _SetError("the journal", GetLastError());

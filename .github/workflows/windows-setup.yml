@@ -78,10 +78,15 @@ jobs:
 
       - name: Build
         run: |
+          set -o pipefail
           cmake -S windows/setup -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
             2>&1 | tail -20
-          cmake --build build 2>&1 | tee build.log | grep -E "error|Error" \
-            | head -80 || true
+          if ! cmake --build build > build.log 2>&1; then
+            grep -E "error|Error" build.log | head -80
+            exit 1
+          fi
+          # Warnings in R5 Setup's own files, for the reader of this log.
+          grep -E "windows/setup/.*warning:" build.log | head -40 || true
           test -f build/r5-bfs-copy.exe
           test -f build/r5-room.exe
           test -f build/r5-start.exe
@@ -183,6 +188,30 @@ jobs:
           cat refused.txt
           grep -q "not signed with the R5 release key" refused.txt
           cp sig.keep release/SHA256SUMS.sig
+          # A file the person already has: a wrong one is refused and stays,
+          # the right one is copied to the work folder and stays too.
+          mkdir own work
+          echo "not an image" > own/r5.iso.xz
+          echo "not an image" > own/r5.iso
+          for name in r5.iso.xz r5.iso; do
+            if ./build/R5Setup.exe --tool download verify release own/$name \
+                work > own.txt 2>&1; then
+              echo "a wrong $name was accepted"; exit 1
+            fi
+            grep -v "^R5_PROGRESS" own.txt
+            grep -q "not the R5 image of that release" own.txt
+            test -f own/$name
+          done
+          test -z "$(ls -A work)"
+          mv release/r5-os-anyboot-x86_64.iso own/r5.iso
+          ./build/R5Setup.exe --tool download verify release own/r5.iso work \
+            > own.txt
+          grep -q "^R5_IMAGE=work.r5-os-anyboot-x86_64.iso$" own.txt
+          cmp own/r5.iso work/r5-os-anyboot-x86_64.iso
+          rm -r work
+          mv own/r5.iso release/r5-os-anyboot-x86_64.iso
+          rm -r own
+          echo "The person's own files stayed as they were."
 
       - name: Copy the R5 volume into a new BFS volume and compare
         run: |
@@ -432,8 +461,13 @@ jobs:
                 (Get-FileHash build/r5-check.exe).Hash) {
             throw "RunOnce does not start the copy in the journal's folder"
           }
-          New-Item -ItemType Directory "$folder\download" | Out-Null
+          ./build/r5-state.exe download
+          if ($LASTEXITCODE -ne 0) { throw "no folder for the download" }
           "half" | Out-File "$folder\download\r5.iso.xz.part"
+          ./build/r5-state.exe download
+          if (-not (Test-Path "$folder\download\r5.iso.xz.part")) {
+            throw "R5 Setup's own download folder was emptied"
+          }
           # The state is gone, the rest is still there.
           Remove-Item "$folder\state"
           ./build/r5-state.exe begin build/r5-check.exe --resume
@@ -441,10 +475,39 @@ jobs:
           if (-not (Test-Path "$folder\download\r5.iso.xz.part")) {
             throw "the download did not stay for the next try"
           }
+          # One that others may write in is emptied and made again.
+          icacls "$folder\download" /grant "*S-1-5-32-545:(OI)(CI)M" | Out-Null
+          ./build/r5-state.exe download
+          if ($LASTEXITCODE -ne 0 -or
+              (Test-Path "$folder\download\r5.iso.xz.part")) {
+            throw "a download folder open to everyone was used"
+          }
+          # A link in its place is removed, and what it points at stays.
+          Remove-Item "$folder\download"
+          New-Item -ItemType Directory elsewhere | Out-Null
+          "mine" | Out-File elsewhere\mine.txt
+          New-Item -ItemType Junction "$folder\download" `
+            -Target "$PWD\elsewhere" | Out-Null
+          ./build/r5-state.exe download
+          if ($LASTEXITCODE -ne 0 -or
+              (Get-Item "$folder\download").LinkType -or
+              -not (Test-Path elsewhere\mine.txt)) {
+            throw "a link in the download folder's place was followed"
+          }
+          "half" | Out-File "$folder\download\r5.iso.xz.part"
           ./build/r5-state.exe done
           if ($LASTEXITCODE -ne 0 -or (Test-Path $folder)) {
             throw "the folder with the download is still there"
           }
+          # A journal's folder that others may write in is refused.
+          New-Item -ItemType Directory $folder | Out-Null
+          icacls $folder /setowner "*S-1-5-32-544" | Out-Null
+          icacls $folder /grant "*S-1-5-32-545:(OI)(CI)M" | Out-Null
+          $refused = (./build/r5-state.exe begin build/r5-check.exe --resume 2>&1)
+          if ($LASTEXITCODE -eq 0) { throw "a loose folder was used" }
+          "Refused: $refused"
+          Remove-Item $folder
+          $global:LASTEXITCODE = 0
 
       - name: Make room and the two partitions, install R5 and fill recovery
         env:
@@ -458,6 +521,14 @@ jobs:
           ROOM_JOURNAL=$(grep '^R5_ROOM_JOURNAL=' state.out | cut -d= -f2-)
           ./build/r5-room.exe plan "$ROOM_WIN" 4096
           ./build/r5-state.exe step 4
+          # A journal that is still there is never written over.
+          echo "windows_old_size=1" > earlier.journal
+          if ./build/r5-room.exe make "$ROOM_WIN" 4096 earlier.journal \
+              2> earlier.txt; then
+            echo "an earlier journal was written over"; exit 1
+          fi
+          grep -q "not undone yet" earlier.txt
+          grep -q "^windows_old_size=1$" earlier.journal
           ./build/r5-room.exe make "$ROOM_WIN" 4096 "$ROOM_JOURNAL" \
             | tee room.out
           ./build/r5-state.exe step 6
@@ -559,6 +630,20 @@ jobs:
           ./build/r5-start.exe entry $env:ROOM_WIN $startJournal `
             --variables vars
           if ($LASTEXITCODE -ne 0) { throw "entry failed (2)" }
+          # As some firmware keeps it: the controller in front of the hard
+          # drive node, and other capitals in the file's path.
+          $upper = [Text.Encoding]::Unicode.GetBytes("\efi\r5\r5x64.efi`0")
+          $acpi = [byte[]](2, 1, 12, 0, 0xd0, 0x41, 3, 0x0a, 0, 0, 0, 0)
+          $long = $acpi + $node + [byte[]](4, 4) +
+            [BitConverter]::GetBytes([uint16](4 + $upper.Length)) + $upper +
+            [byte[]](0x7f, 0xff, 4, 0)
+          [IO.File]::WriteAllBytes("vars/Boot0001", [byte[]](1, 0, 0, 0) +
+            [BitConverter]::GetBytes([uint16]$long.Length) + $description + $long)
+          # The same for another disk's R5: not this one's.
+          $other = [byte[]]$long.Clone()
+          $other[12 + 24] = $other[12 + 24] -bxor 1
+          [IO.File]::WriteAllBytes("vars/Boot0002", [byte[]](1, 0, 0, 0) +
+            [BitConverter]::GetBytes([uint16]$other.Length) + $description + $other)
           [IO.File]::WriteAllBytes("vars/R5BootMenu", [byte[]](0x52, 0x35, 0x42, 0x4d))
           ./build/r5-start.exe remove $env:ROOM_WIN --variables vars
           if ($LASTEXITCODE -ne 0) { throw "remove failed" }
@@ -569,6 +654,7 @@ jobs:
             if (Test-Path "vars/$name") { throw "$name is still there" }
           }
           if (-not (Test-Path vars/Boot0000)) { throw "Windows' entry is gone" }
+          if (-not (Test-Path vars/Boot0002)) { throw "another disk's R5 is gone" }
           $espVolume = ($esp.AccessPaths | Where-Object { $_ -like "\\?\Volume*" })
           if ([IO.Directory]::Exists("$($espVolume)EFI\R5")) {
             throw "EFI\R5 is still there"

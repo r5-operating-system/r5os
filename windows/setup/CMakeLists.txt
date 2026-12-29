@@ -298,4 +298,4 @@ target_link_libraries(R5Setup PRIVATE r5_installcore xz_embedded crypt32
 	winhttp comdlg32
 	-Wl,--start-group fs_shell_bfs r5_win_host -Wl,--end-group
 	d2d1 dwrite windowscodecs dwmapi wbemuuid ole32 oleaut32 uuid shell32
-	advapi32 bcrypt user32 gdi32 -static)
+	advapi32 bcrypt oleacc user32 gdi32 -static)

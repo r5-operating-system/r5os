@@ -13,6 +13,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include <algorithm>
 #include <map>
 #include <vector>
 
@@ -219,7 +220,7 @@ private:
 }	// namespace
 
 
-// "bytes 0-11/851329876" gives 851329876.
+// "bytes 0-11/851329876" gives 851329876; so does "bytes */851329876".
 static int64_t
 content_range_total(const std::string& header)
 {
@@ -227,6 +228,15 @@ content_range_total(const std::string& header)
 	if (slash == std::string::npos)
 		return -1;
 	return _strtoi64(header.c_str() + slash + 1, NULL, 10);
+}
+
+
+// "bytes 12-851329875/851329876" gives 12.
+static int64_t
+content_range_start(const std::string& header)
+{
+	long long start;
+	return sscanf(header.c_str(), "bytes %lld-", &start) == 1 ? start : -1;
 }
 
 
@@ -365,7 +375,8 @@ file_size(const std::string& path)
 
 
 /*!	Downloads \a url to \a path, through \a path.part, which keeps what
-	an earlier attempt got.
+	an earlier attempt got. \a total is the file's size when it is known, or
+	0.
 */
 static int
 download_file(Http& http, const std::string& url, const std::string& path,
@@ -375,31 +386,58 @@ download_file(Http& http, const std::string& url, const std::string& path,
 	if (file_size(path) >= 0)
 		return 0;
 	std::string part = path + ".part";
-	int64_t have = file_size(part);
-	if (have < 0)
-		have = 0;
-	char range[48];
-	snprintf(range, sizeof(range), "bytes=%lld-", (long long)have);
+	int64_t have = std::max<int64_t>(file_size(part), 0);
 	DWORD status = 0;
-	if (!http.Get(wide(url), have > 0 ? range : "", true, status, error))
-		return 1;
-	if (status == 416) {
-		// Nothing after what we have: the part is the whole file.
-	} else if (status == 200 || status == 206) {
-		if (status == 200)
+	int64_t size = -1;
+	while (true) {
+		char range[48];
+		snprintf(range, sizeof(range), "bytes=%lld-", (long long)have);
+		if (!http.Get(wide(url), have > 0 ? range : "", true, status, error))
+			return 1;
+		if (status == 200) {
+			// The whole file, also when only the rest was asked for.
 			have = 0;
+			std::string length = http.Header(WINHTTP_QUERY_CONTENT_LENGTH);
+			size = length.empty() ? -1 : _strtoi64(length.c_str(), NULL, 10);
+			break;
+		}
+		std::string answer = http.Header(WINHTTP_QUERY_CONTENT_RANGE);
+		size = content_range_total(answer);
+		if (status == 206 && content_range_start(answer) == have
+			&& (total <= 0 || size == total)) {
+			break;
+		}
+		// Nothing after what we have: the part is the whole file.
+		if (status == 416 && size == have && (total <= 0 || size == total))
+			break;
+		if (have == 0 || (status != 206 && status != 416)) {
+			char text[96];
+			snprintf(text, sizeof(text), "GitHub answered %lu for ",
+				(unsigned long)status);
+			error = text + url;
+			return 1;
+		}
+		// What we have doesn't fit this file: from the start.
+		have = 0;
+	}
+	if (total > 0)
+		size = total;
+
+	if (status != 416) {
 		HANDLE file = CreateFileW(wide(part).c_str(), GENERIC_WRITE, 0, NULL,
 			have > 0 ? OPEN_EXISTING : CREATE_ALWAYS,
 			FILE_ATTRIBUTE_NORMAL, NULL);
-		if (file == INVALID_HANDLE_VALUE) {
-			error = windows_error(("Can't write " + part).c_str(),
-				GetLastError());
-			return 1;
-		}
 		LARGE_INTEGER position;
 		position.QuadPart = have;
-		SetFilePointerEx(file, position, NULL, FILE_BEGIN);
-		SetEndOfFile(file);
+		if (file == INVALID_HANDLE_VALUE
+			|| !SetFilePointerEx(file, position, NULL, FILE_BEGIN)
+			|| !SetEndOfFile(file)) {
+			error = windows_error(("Can't write " + part).c_str(),
+				GetLastError());
+			if (file != INVALID_HANDLE_VALUE)
+				CloseHandle(file);
+			return 1;
+		}
 		std::vector<char> buffer(kBufferSize);
 		done += have;
 		int64_t read;
@@ -412,23 +450,25 @@ download_file(Http& http, const std::string& url, const std::string& path,
 				CloseHandle(file);
 				return 1;
 			}
+			have += read;
 			done += read;
 			if (progress)
 				progress("download", done, total);
 		}
-		FlushFileBuffers(file);
+		DWORD readError = read < 0 ? GetLastError() : ERROR_SUCCESS;
+		bool flushed = FlushFileBuffers(file) != 0;
+		DWORD flushError = GetLastError();
 		CloseHandle(file);
-		if (read < 0) {
+		if (read < 0 || (size >= 0 && have < size)) {
 			error = windows_error("The download stopped. Try again to "
-				"continue where it stopped", GetLastError());
+				"continue where it stopped", readError);
 			return 1;
 		}
-	} else {
-		char text[96];
-		snprintf(text, sizeof(text), "GitHub answered %lu for ",
-			(unsigned long)status);
-		error = text + url;
-		return 1;
+		if (!flushed) {
+			error = windows_error(("Can't write " + part).c_str(),
+				flushError);
+			return 1;
+		}
 	}
 	if (!MoveFileExW(wide(part).c_str(), wide(path).c_str(),
 			MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
@@ -449,9 +489,10 @@ read_file(const std::string& path, std::string& data, size_t limit)
 		return false;
 	char buffer[4096];
 	DWORD read;
-	bool ok = true;
+	bool ok;
 	data.clear();
-	while (ReadFile(file, buffer, sizeof(buffer), &read, NULL) && read > 0) {
+	while ((ok = ReadFile(file, buffer, sizeof(buffer), &read, NULL) != 0)
+		&& read > 0) {
 		data.append(buffer, read);
 		if (data.size() > limit) {
 			ok = false;
@@ -487,7 +528,8 @@ prepare_folder(const std::string& folder, const std::string& tag,
 	}
 	for (const std::string& path : old) {
 		if (!DeleteFileW(wide(path).c_str())
-			&& GetLastError() != ERROR_FILE_NOT_FOUND) {
+			&& GetLastError() != ERROR_FILE_NOT_FOUND
+			&& GetLastError() != ERROR_PATH_NOT_FOUND) {
 			error = windows_error(("Can't delete " + path).c_str(),
 				GetLastError());
 			return 1;
@@ -632,61 +674,73 @@ parse_sums(const std::string& text)
 }
 
 
+/*!	Hashes \a file from its start to its end, and writes what it hashes to
+	\a copy unless that is INVALID_HANDLE_VALUE.
+*/
 static int
-hash_file(const std::string& path, std::string& hex,
+hash_file(HANDLE file, HANDLE copy, std::string& hex,
 	const ProgressFunction& progress, std::string& error)
 {
 	Sha256 sha;
-	HANDLE file = CreateFileW(wide(path).c_str(), GENERIC_READ,
-		FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, NULL);
-	if (!sha.InitCheck() || file == INVALID_HANDLE_VALUE) {
-		error = windows_error(("Can't read " + path).c_str(), GetLastError());
-		if (file != INVALID_HANDLE_VALUE)
-			CloseHandle(file);
+	LARGE_INTEGER start = {};
+	LARGE_INTEGER total = {};
+	if (!sha.InitCheck() || !SetFilePointerEx(file, start, NULL, FILE_BEGIN)
+		|| !GetFileSizeEx(file, &total)) {
+		error = windows_error("Can't read the file", GetLastError());
 		return 1;
 	}
-	int64_t total = file_size(path);
 	int64_t done = 0;
 	std::vector<char> buffer(kBufferSize);
-	DWORD read;
-	while (ReadFile(file, buffer.data(), (DWORD)buffer.size(), &read, NULL)
-		&& read > 0) {
+	while (true) {
+		DWORD read;
+		if (!ReadFile(file, buffer.data(), (DWORD)buffer.size(), &read,
+				NULL)) {
+			error = windows_error("Can't read the file", GetLastError());
+			return 1;
+		}
+		if (read == 0)
+			break;
 		sha.Add(buffer.data(), read);
+		DWORD written;
+		if (copy != INVALID_HANDLE_VALUE
+			&& (!WriteFile(copy, buffer.data(), read, &written, NULL)
+				|| written != read)) {
+			error = windows_error("Can't write the image", GetLastError());
+			return 1;
+		}
 		done += read;
 		if (progress)
-			progress("check", done, total);
+			progress("check", done, total.QuadPart);
 	}
-	CloseHandle(file);
 	hex = sha.Hex();
 	return 0;
 }
 
 
+/*!	Unpacks \a in, an open .xz, to \a imagePath. */
 static int
-unpack(const std::string& xzPath, const std::string& imagePath,
-	std::string& hex, const ProgressFunction& progress, std::string& error)
+unpack(HANDLE in, const std::string& imagePath, std::string& hex,
+	const ProgressFunction& progress, std::string& error)
 {
 	xz_crc32_init();
 	xz_crc64_init();
 	struct xz_dec* decoder = xz_dec_init(XZ_DYNALLOC, kXzDictionaryMax);
 	Sha256 sha;
 	std::string part = imagePath + ".part";
-	HANDLE in = CreateFileW(wide(xzPath).c_str(), GENERIC_READ,
-		FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, NULL);
+	LARGE_INTEGER start = {};
+	LARGE_INTEGER total = {};
 	HANDLE out = CreateFileW(wide(part).c_str(), GENERIC_WRITE, 0, NULL,
 		CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-	if (decoder == NULL || !sha.InitCheck() || in == INVALID_HANDLE_VALUE
-		|| out == INVALID_HANDLE_VALUE) {
+	if (decoder == NULL || !sha.InitCheck() || out == INVALID_HANDLE_VALUE
+		|| !SetFilePointerEx(in, start, NULL, FILE_BEGIN)
+		|| !GetFileSizeEx(in, &total)) {
 		error = windows_error("Can't unpack the image", GetLastError());
 		if (decoder != NULL)
 			xz_dec_end(decoder);
-		if (in != INVALID_HANDLE_VALUE)
-			CloseHandle(in);
 		if (out != INVALID_HANDLE_VALUE)
 			CloseHandle(out);
 		return 1;
 	}
-	int64_t total = file_size(xzPath);
 	int64_t done = 0;
 	std::vector<uint8_t> input(kBufferSize);
 	std::vector<uint8_t> output(kBufferSize);
@@ -699,12 +753,17 @@ unpack(const std::string& xzPath, const std::string& imagePath,
 	while (!failed) {
 		if (buffer.in_pos == buffer.in_size) {
 			DWORD read = 0;
-			ReadFile(in, input.data(), (DWORD)input.size(), &read, NULL);
+			if (!ReadFile(in, input.data(), (DWORD)input.size(), &read,
+					NULL)) {
+				error = windows_error("Can't read the file", GetLastError());
+				failed = true;
+				break;
+			}
 			buffer.in_size = read;
 			buffer.in_pos = 0;
 			done += read;
 			if (progress)
-				progress("unpack", done, total);
+				progress("unpack", done, total.QuadPart);
 		}
 		result = xz_dec_run(decoder, &buffer);
 		if (buffer.out_pos == buffer.out_size || result != XZ_OK) {
@@ -720,7 +779,11 @@ unpack(const std::string& xzPath, const std::string& imagePath,
 		}
 		if (result == XZ_STREAM_END)
 			break;
-		if (result != XZ_OK) {
+		if (result == XZ_BUF_ERROR) {
+			// The input ended before the stream did.
+			error = "The file is not complete";
+			failed = true;
+		} else if (result != XZ_OK) {
 			char text[64];
 			snprintf(text, sizeof(text), "The image is damaged (xz %d)",
 				(int)result);
@@ -729,8 +792,10 @@ unpack(const std::string& xzPath, const std::string& imagePath,
 		}
 	}
 	xz_dec_end(decoder);
-	CloseHandle(in);
-	FlushFileBuffers(out);
+	if (!failed && !FlushFileBuffers(out)) {
+		error = windows_error("Can't write the image", GetLastError());
+		failed = true;
+	}
 	CloseHandle(out);
 	if (failed) {
 		DeleteFileW(wide(part).c_str());
@@ -755,10 +820,82 @@ ends_with(const std::string& text, const char* end)
 }
 
 
-int
-r5_release_verify(const std::string& folder, const std::string& xzPath,
+static std::wstring
+full_path(const std::string& path)
+{
+	std::wstring name = wide(path);
+	DWORD size = GetFullPathNameW(name.c_str(), 0, NULL, NULL);
+	std::wstring full(size, L'\0');
+	if (size > 0)
+		full.resize(GetFullPathNameW(name.c_str(), size, &full[0], NULL));
+	return full;
+}
+
+
+static bool
+is_in_folder(const std::string& file, const std::string& folder)
+{
+	std::wstring path = full_path(file);
+	std::wstring parent = full_path(folder);
+	while (!parent.empty() && parent.back() == L'\\')
+		parent.pop_back();
+	size_t slash = path.find_last_of(L'\\');
+	return !parent.empty() && slash != std::wstring::npos
+		&& _wcsicmp(path.substr(0, slash).c_str(), parent.c_str()) == 0;
+}
+
+
+/*!	The .iso the person has. One in \a workFolder is checked where it is;
+	another is copied there, and what is copied is what is checked.
+*/
+static int
+check_image(HANDLE file, const std::string& path,
+	const std::string& workFolder, const std::string& expected,
 	std::string& imagePath, const ProgressFunction& progress,
 	std::string& error)
+{
+	bool inPlace = is_in_folder(path, workFolder);
+	imagePath = inPlace ? path : workFolder + "\\" + R5_IMAGE_NAME;
+	std::string part = imagePath + ".part";
+	HANDLE copy = INVALID_HANDLE_VALUE;
+	if (!inPlace) {
+		copy = CreateFileW(wide(part).c_str(), GENERIC_WRITE, 0, NULL,
+			CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+		if (copy == INVALID_HANDLE_VALUE) {
+			error = windows_error("Can't write the image", GetLastError());
+			return 1;
+		}
+	}
+	std::string hex;
+	int status = hash_file(file, copy, hex, progress, error);
+	if (status == 0 && hex != expected) {
+		error = "This file is not the R5 image of that release";
+		status = 1;
+	}
+	if (inPlace)
+		return status;
+
+	if (status == 0 && !FlushFileBuffers(copy)) {
+		error = windows_error("Can't write the image", GetLastError());
+		status = 1;
+	}
+	CloseHandle(copy);
+	if (status == 0
+		&& !MoveFileExW(wide(part).c_str(), wide(imagePath).c_str(),
+			MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+		error = windows_error("Can't rename the image", GetLastError());
+		status = 1;
+	}
+	if (status != 0)
+		DeleteFileW(wide(part).c_str());
+	return status;
+}
+
+
+int
+r5_release_verify(const std::string& folder, const std::string& path,
+	const std::string& workFolder, std::string& imagePath,
+	const ProgressFunction& progress, std::string& error)
 {
 	std::string sums;
 	std::string signature;
@@ -787,29 +924,43 @@ r5_release_verify(const std::string& folder, const std::string& xzPath,
 		return 1;
 	}
 
-	std::string hex;
-	if (ends_with(xzPath, ".iso")) {
+	// Open from the check to the end of the unpacking, and nobody else may
+	// write it meanwhile.
+	HANDLE file = CreateFileW(wide(path).c_str(), GENERIC_READ,
+		FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, NULL);
+	if (file == INVALID_HANDLE_VALUE) {
+		error = windows_error(("Can't read " + path).c_str(), GetLastError());
+		return 1;
+	}
+	if (ends_with(path, ".iso")) {
 		// Already unpacked: only the image is checked.
-		if (hash_file(xzPath, hex, progress, error) != 0)
-			return 1;
-		if (hex != imageHash) {
-			error = "This file is not the R5 image of that release";
-			return 1;
-		}
-		imagePath = xzPath;
-		return 0;
+		int status = check_image(file, path, workFolder, imageHash, imagePath,
+			progress, error);
+		CloseHandle(file);
+		return status;
 	}
 
-	if (hash_file(xzPath, hex, progress, error) != 0)
-		return 1;
-	if (hex != xzHash) {
-		DeleteFileW(wide(xzPath).c_str());
-		error = "The download is damaged. R5 Setup deleted it; download it "
-			"again";
+	std::string hex;
+	if (hash_file(file, INVALID_HANDLE_VALUE, hex, progress, error) != 0) {
+		CloseHandle(file);
 		return 1;
 	}
-	imagePath = folder + "\\" + R5_IMAGE_NAME;
-	if (unpack(xzPath, imagePath, hex, progress, error) != 0)
+	if (hex != xzHash) {
+		CloseHandle(file);
+		if (is_in_folder(path, workFolder)) {
+			DeleteFileW(wide(path).c_str());
+			error = "The download is damaged. R5 Setup deleted it; download "
+				"it again";
+		} else {
+			error = "This file is damaged, or it is not the R5 image of that "
+				"release";
+		}
+		return 1;
+	}
+	imagePath = workFolder + "\\" + R5_IMAGE_NAME;
+	int status = unpack(file, imagePath, hex, progress, error);
+	CloseHandle(file);
+	if (status != 0)
 		return 1;
 	if (hex != imageHash) {
 		DeleteFileW(wide(imagePath).c_str());

@@ -273,7 +273,7 @@ r5_disk_io(int fd, int64_t pos, void* buffer, size_t count, bool write)
 	if (count == 0)
 		return 0;
 	if (pos < disk->start || pos > disk->end
-		|| (int64_t)count > disk->end - pos) {
+		|| (uint64_t)count > (uint64_t)(disk->end - pos)) {
 		// Outside the R5 partition: refused before Windows sees it.
 		errno = EINVAL;
 		return -1;
@@ -406,22 +406,29 @@ r5_disk_fstat(int fd, struct r5_win_stat* st)
 }
 
 
-void
+bool
 r5_disk_duped(int oldFD, int newFD)
 {
 	OpenDisk* disk = find_disk(oldFD);
-	if (disk == NULL || sDiskCount == kMaxDisks)
-		return;
+	if (disk == NULL)
+		return true;
+	if (sDiskCount == kMaxDisks) {
+		errno = EMFILE;
+		return false;
+	}
 
 	uint8_t* bounce = (uint8_t*)VirtualAlloc(NULL, kBounceSize,
 		MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
-	if (bounce == NULL)
-		return;
+	if (bounce == NULL) {
+		errno = ENOMEM;
+		return false;
+	}
 
 	OpenDisk& copy = sDisks[sDiskCount++];
 	copy = *disk;
 	copy.fd = newFD;
 	copy.bounce = bounce;
+	return true;
 }
 
 
@@ -453,11 +460,14 @@ r5_win_disk_guard_test(const char* path)
 		< 0;
 	bool acrossRefused = r5_disk_io(fd, disk->end - 256, probe, sizeof(probe),
 		false) < 0;
+	// A size that is negative as a signed number, from inside a sector.
+	bool hugeRefused = r5_disk_io(fd, disk->start + 100, probe, (size_t)-5,
+		false) < 0;
 	bool insideRead = r5_disk_io(fd, disk->start, probe, sizeof(probe), false)
 		== (ssize_t)sizeof(probe);
 
 	r5_disk_closed(fd);
 	_close(fd);
-	return beforeRefused && endRefused && acrossRefused && insideRead
-		? 0 : -1;
+	return beforeRefused && endRefused && acrossRefused && hugeRefused
+		&& insideRead ? 0 : -1;
 }

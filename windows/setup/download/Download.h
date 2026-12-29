@@ -51,15 +51,19 @@ int		r5_release_latest(ReleaseInfo& info, std::string& error);
 int		r5_release_download(const ReleaseInfo& info, const std::string& folder,
 			const ProgressFunction& progress, std::string& error);
 
-/*!	Checks SHA256SUMS against SHA256SUMS.sig with the R5 release key
-	(Ed25519, built into the program), the .xz against SHA256SUMS, unpacks
-	it next to itself and checks the image too. A file that fails is
-	deleted. \a xzPath may be an .iso already unpacked (then only that is
-	checked). On success \a imagePath is the checked image.
+/*!	Checks SHA256SUMS in \a folder against SHA256SUMS.sig with the R5
+	release key (Ed25519, built into the program), then \a file against
+	SHA256SUMS: the .xz, which is unpacked into \a workFolder and checked
+	again, or an .iso already unpacked.
+
+	On success \a imagePath is the checked image, always in \a workFolder:
+	an .iso from elsewhere is copied there while it is hashed, so that nobody
+	can change it between this check and the install. Only files in
+	\a workFolder are ever deleted, not the person's own.
 */
-int		r5_release_verify(const std::string& folder, const std::string& xzPath,
-			std::string& imagePath, const ProgressFunction& progress,
-			std::string& error);
+int		r5_release_verify(const std::string& folder, const std::string& file,
+			const std::string& workFolder, std::string& imagePath,
+			const ProgressFunction& progress, std::string& error);
 
 
 #endif	// R5_SETUP_DOWNLOAD_H

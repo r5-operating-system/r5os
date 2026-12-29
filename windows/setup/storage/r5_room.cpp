@@ -114,7 +114,7 @@ write_journal(const char* path, const Journal& journal)
 		(long long)journal.windowsOldSize, (long long)journal.windowsNewSize,
 		(long long)journal.r5Offset, (long long)journal.recoveryOffset,
 		journal.step);
-	bool ok = fflush(file) == 0
+	bool ok = fflush(file) == 0 && ferror(file) == 0
 		&& FlushFileBuffers((HANDLE)_get_osfhandle(_fileno(file)));
 	ok = fclose(file) == 0 && ok;
 	return ok && r5_replace_file(temporary, path);
@@ -182,7 +182,10 @@ make_plan(StorageSession& storage, char letter, int64_t r5Wanted, Plan& plan)
 	plan.windowsNewSize = plan.windows.size;
 	if (plan.spaceEnd - r5_install_align_up(windowsEnd) < needed) {
 		int64_t newEnd = plan.spaceEnd - needed;
-		plan.windowsNewSize = newEnd - (int64_t)plan.windows.offset;
+		// Whole MiB in size too, for a volume that does not start on one:
+		// Windows then has nothing to round to its clusters.
+		plan.windowsNewSize = r5_install_align_down(newEnd
+			- (int64_t)plan.windows.offset);
 		if (plan.windowsNewSize < (int64_t)plan.windowsSizeMin) {
 			fprintf(stderr, "Windows can give R5 at most %lld MiB; %lld MiB "
 				"were asked for\n", (long long)(r5_room_most(space) / kMiB),
@@ -214,20 +217,53 @@ make_plan(StorageSession& storage, char letter, int64_t r5Wanted, Plan& plan)
 }
 
 
-static bool
+enum FindResult {
+	FIND_ERROR = -1,	// Windows did not say; LastError()
+	FIND_NONE,
+	FIND_FOUND
+};
+
+
+static FindResult
 find_at(StorageSession& storage, uint32_t disk, int64_t offset,
 	PartitionInfo& partition)
 {
 	std::vector<PartitionInfo> partitions;
 	if (storage.GetPartitions(disk, partitions) != 0)
-		return false;
+		return FIND_ERROR;
 	for (size_t i = 0; i < partitions.size(); i++) {
 		if ((int64_t)partitions[i].offset == offset) {
 			partition = partitions[i];
-			return true;
+			return FIND_FOUND;
 		}
 	}
-	return false;
+	return FIND_NONE;
+}
+
+
+/*!	Deletes the partition at \a offset when it has \a type. One that is not
+	there is fine; an answer Windows did not give is not, because the journal
+	would go while the partition stays.
+*/
+static bool
+delete_at(StorageSession& storage, uint32_t disk, int64_t offset,
+	const char* type, const char* what)
+{
+	PartitionInfo partition;
+	FindResult found = find_at(storage, disk, offset, partition);
+	if (found == FIND_NONE)
+		return true;
+	if (found == FIND_FOUND && partition.gptType != type) {
+		fprintf(stderr, "the partition at %lld is not %s; left alone\n",
+			(long long)offset, what);
+		return false;
+	}
+	if (found == FIND_ERROR || storage.DeletePartition(partition) != 0) {
+		fprintf(stderr, "%s\n", storage.LastError().c_str());
+		return false;
+	}
+	printf("Deleted %s\n", what);
+	return true;
 }
 
 
@@ -253,38 +289,27 @@ undo(StorageSession& storage, const char* journalPath)
 		return 1;
 	}
 
-	int result = 0;
-	PartitionInfo partition;
-	if (journal.step >= 3 && find_at(storage, disk.number,
-			journal.recoveryOffset, partition)) {
-		if (partition.gptType != R5_RECOVERY_PARTITION_GUID_STRING) {
-			fprintf(stderr, "the partition at %lld is not R5's recovery "
-				"partition; left alone\n", (long long)journal.recoveryOffset);
-			result = 1;
-		} else if (storage.DeletePartition(partition) != 0) {
-			fprintf(stderr, "%s\n", storage.LastError().c_str());
-			result = 1;
-		} else
-			printf("Deleted the recovery partition\n");
+	bool deleted = true;
+	if (journal.step >= 3) {
+		deleted = delete_at(storage, disk.number, journal.recoveryOffset,
+			R5_RECOVERY_PARTITION_GUID_STRING, "R5's recovery partition");
 	}
-	if (journal.step >= 2 && find_at(storage, disk.number, journal.r5Offset,
-			partition)) {
-		if (partition.gptType != R5_BFS_PARTITION_GUID_STRING) {
-			fprintf(stderr, "the partition at %lld is not R5's; left alone\n",
-				(long long)journal.r5Offset);
-			result = 1;
-		} else if (storage.DeletePartition(partition) != 0) {
-			fprintf(stderr, "%s\n", storage.LastError().c_str());
-			result = 1;
-		} else
-			printf("Deleted the R5 partition\n");
+	if (journal.step >= 2) {
+		deleted = delete_at(storage, disk.number, journal.r5Offset,
+			R5_BFS_PARTITION_GUID_STRING, "R5's partition") && deleted;
 	}
-	if (result != 0)
-		return result;
+	if (!deleted)
+		return 1;
 
 	if (journal.step >= 1 && journal.windowsNewSize < journal.windowsOldSize) {
-		if (!find_at(storage, disk.number, journal.windowsOffset, partition)
-			|| partition.guid != journal.windowsGuid) {
+		PartitionInfo partition;
+		FindResult found = find_at(storage, disk.number,
+			journal.windowsOffset, partition);
+		if (found == FIND_ERROR) {
+			fprintf(stderr, "%s\n", storage.LastError().c_str());
+			return 1;
+		}
+		if (found == FIND_NONE || partition.guid != journal.windowsGuid) {
 			fprintf(stderr, "the Windows volume is not at %lld any more\n",
 				(long long)journal.windowsOffset);
 			return 1;
@@ -306,6 +331,13 @@ undo(StorageSession& storage, const char* journalPath)
 static int
 make(StorageSession& storage, const Plan& plan, const char* journalPath)
 {
+	// The journal of an install that was not undone knows Windows' real old
+	// size; a new one over it would lose that.
+	if (r5_file_there(journalPath)) {
+		fprintf(stderr, "an earlier install was not undone yet (%s)\n",
+			journalPath);
+		return 1;
+	}
 	Journal journal;
 	journal.diskGuid = plan.disk.guid;
 	journal.windowsGuid = plan.windows.guid;
@@ -367,8 +399,9 @@ make(StorageSession& storage, const Plan& plan, const char* journalPath)
 	// The partitions as Windows made them, checked against the plan.
 	PartitionInfo r5;
 	PartitionInfo recovery;
-	if (!find_at(storage, plan.disk.number, plan.r5Offset, r5)
-		|| !find_at(storage, plan.disk.number, plan.recoveryOffset, recovery)
+	if (find_at(storage, plan.disk.number, plan.r5Offset, r5) != FIND_FOUND
+		|| find_at(storage, plan.disk.number, plan.recoveryOffset, recovery)
+			!= FIND_FOUND
 		|| (int64_t)r5.size != plan.r5Size
 		|| (int64_t)recovery.size != plan.recoverySize
 		|| r5.gptType != R5_BFS_PARTITION_GUID_STRING
@@ -406,7 +439,11 @@ remove_r5(StorageSession& storage, char letter)
 		if (r5.diskNumber != space.disk.number
 			|| r5.gptType != R5_BFS_PARTITION_GUID_STRING
 			|| recovery.gptType != R5_RECOVERY_PARTITION_GUID_STRING
-			|| recovery.offset < r5.offset + r5.size) {
+			|| recovery.offset < r5.offset + r5.size
+			|| (int64_t)recovery.offset
+				> r5_install_align_up(r5.offset + r5.size)) {
+			// With space between them they are not a pair: the BFS partition
+			// is another system's.
 			continue;
 		}
 		bool first = true;

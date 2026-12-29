@@ -32,9 +32,9 @@ extern "C" {
 */
 int		r5_win_set_disk_window(const char* path, int64_t start, int64_t end);
 
-/*!	Opens the disk and checks that a read of the sector just before the
-	window and of the sector at its end are refused. Returns 0 when both
-	are.
+/*!	Opens the disk and checks that reads of the sector just before the
+	window, at its end, across its end and of an impossible size are refused.
+	Returns 0 when all are.
 */
 int		r5_win_disk_guard_test(const char* path);
 
@@ -55,7 +55,9 @@ ssize_t	r5_disk_io(int fd, int64_t pos, void* buffer, size_t count,
 			bool write);
 int		r5_disk_stat_path(const char* path, struct r5_win_stat* st);
 int		r5_disk_fstat(int fd, struct r5_win_stat* st);
-void	r5_disk_duped(int oldFD, int newFD);
+// False (with errno) when a copy of a disk's FD cannot get its window: that FD
+// must be closed, a write through it would not be checked. True for a file.
+bool	r5_disk_duped(int oldFD, int newFD);
 void	r5_disk_closed(int fd);
 
 
