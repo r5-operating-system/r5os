@@ -12,6 +12,49 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-29 - Intel's own driver draws and decodes video by default on Comet Lake
+
+**Why.** The owner decided on 29 Dec 2026 that Intel's own driver may be on by default before the computer can sleep with it (#6402). After the test stick of that day ([the result](https://github.com/r5-operating-system/r5os/issues/6402#issuecomment-8201164973)) the owner said yes for Comet Lake GT2 (`8086:9b41`), with video. `intel_extreme` keeps the screen.
+
+**On by default.**
+
+- **`intel_gpu` is in the image,** the ordinary and the minimum one, in the package with the kernel. The build of the image makes it, against the kernel of that same image. `scripts/apply-gpu-maker.py` fetches Linux 7.3.11 from kernel.org once, checks its SHA-256 and keeps the 545 files that the driver needs in `~/src/linux-7.3.11`. A source that cannot be had, a wrong checksum, a file that is not free or a failed link stops the build.
+- **The row of `8086:9b41` is on, with video** (`r5_gpu_maker.h`). No line in the settings is needed. `gpu_maker_core false` does not turn it off; `gpu false` and safe mode do, and then the processor draws.
+- **MediaPlayer uses the card for a film** when the driver names an engine for video. On every other computer nothing changes, and Vulkan is not started for a film. `hardware false` in `Media/video_decoding` keeps the processor.
+- **Licences.** `LICENSES/Linux-graphics-core-Intel.txt` has every notice of copyright and every licence text of the files. A script writes it from them, and the build stops when it does not match. It is in the image, under Settings, About R5, License info.
+- **`check-pre-stick.py`** looks in the finished image: the driver is there, it is the one of the last build, it is not older than the kernel, and the kernel has every name that it asks for.
+
+**What changed.**
+
+- **The limit of 10 seconds counts only the time that a job runs.** `i915` also counted the time that it waited behind others, so a job could be ended for the work of another program, and its program heard that it was its own fault. R5 now asks `i915` once a second how long the context of a job was on an engine (`i915_watch_jobs()`); Linux's own limit is off.
+- **A program can wait longer for a place.** When all 64 places for jobs were taken, a new job was refused after 15 seconds. Now it waits for as long as the card still works on the jobs before it. This is the shell, so it goes for AMD's own driver too.
+- **The card comes to rest at restart and power off**, as on Linux (`r5_i915_rest()`). The next start says in the log how long it took.
+- **The add-on shows only the hooks of a driver.** It showed the thousands of names of the core. The check after the link stops at any other name.
+- **`r5-gpu-hang`** hangs the card on purpose and looks whether another program goes on. It is an ordinary program, only on a test stick (`plant-m10-stick.sh hang`, command `gpu-check`). `check-pre-stick.py` knows the settings of that stick and of the one for AMD's own driver.
+- **A table of tested cards** (`r5_gpu_maker.h`) with a switch per card. Once a card is on, R5's own drawing driver is off for it, and no setting brings that back (owner). `gpu false` still turns all use of the card off.
+- **When the driver does not start or stops,** the processor draws, and Settings, Display says why: "Did not start: " with the error, or "Stopped until the next start".
+- **Clock and temperature.** Intel's driver gives the real clock of the card. AMD's also gives the temperature of the card's own memory, where it has that. Intel's core reads a temperature on separate cards only. `r5gpuinfo` shows these values, and `gpu-check` keeps them.
+- **Two small repairs** from an outside review: `i915` gets no job whose size or place in its buffer does not fit in 32 bits, and the list of devices of the driver ends with NULL.
+- **Safe mode** does not start Intel's own driver any more, as it already was for AMD's.
+
+**Tested.** On the Intel test computer (Comet Lake GT2), with a test stick of main, #6465, #6466 and Intel's screen code, four starts: three hangs of 3D and two of video ended only the job that hung, the card came to rest before a restart and a power off, and a film in H.264 at 1920x1080 was decoded by the card (#6402). On a PC: `scripts/test-linux-i915.sh`, with the check of the memory and with the check for threads, the tests of the layer and of the shell, and `scripts/test-media-encoder.sh` with FFmpeg 6.1.5 and 8.1.4. In a copy of the Haiku tree jam built the kernel and `intel_gpu` against it, in 25 seconds with six processors. With nothing changed jam does not build it again. A wrong source, no network and a link that fails each stopped the build.
+
+**Limits.** The stick had the driver as an extra file and turned it on in the settings. An image with the driver in its package, and the default without settings, have not started anywhere yet. Two films at once and an hour of playing were not tried. Programs that hang at the same time share the card, so together they can hold up the others for 10 seconds each. The first build on a computer fetches 160 MB. The computer does not sleep with this driver, and says why.
+
+## 2026-12-29 - Video: MediaPlayer uses the graphics card where a driver offers video
+
+**What changed.** MediaPlayer lets the graphics card decode H.264, H.265, VP9 and AV1 without a line in `Media/video_decoding`. The owner said yes to this on 29 December, together with Intel's own driver on Comet Lake (`8086:9b41`).
+
+- There is no list of cards in the player. It asks the kernel whether a card has a video engine that takes work now. Only a maker's driver with video on says yes.
+- Without such an engine no Vulkan driver is loaded and the log gets no line, so opening a film is as before. That goes for other cards, Lavapipe, Safe mode and `gpu false`.
+- R5's own check of the card with a short film, and the way back to the processor, are as they were.
+- Other programs, such as the one that makes thumbnails, use the processor unless the file says `hardware true`. `hardware false` turns the card off for every program.
+- Showing the picture without a copy (`show`) stays off.
+
+**Tested.** On a PC: who gets the card by default, with and without a line in the file, and nine answers of a kernel, from no driver at all to a driver with a video engine. Only a usable video engine makes the player load Vulkan. With a driver that turns out not to have H.264, no picture is lost. Asking took 30 microseconds. All tests of the add-on pass with FFmpeg 8.1.4 and 6.1.5, and it compiles with R5's compiler for both.
+
+**Limits.** Not run in R5 yet. On the Intel card one film played for a minute with `hardware true`. Two films at once, a hang during a film, an hour of playing, jumping, a change of size and the power it takes were not tried there.
+
 ## 2026-12-29 - Test stick: play-test takes less than three minutes
 
 **What was wrong.** On its first run on an Intel card `play-test` said that MediaPlayer was gone while the film was playing. It looked for MediaPlayer in what `ps` prints. By the source of `ps` and of the kernel that line has to be there: the path and the arguments, cut at 63 characters. Why it was not found is not known. So the check that MediaPlayer closes always passed too. The run also took ten minutes of the same film, and a player that a person closed counted as a failure. Stopping the test left its settings for films behind.
