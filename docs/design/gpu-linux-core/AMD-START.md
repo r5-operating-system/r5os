@@ -14,9 +14,9 @@ On 29 Dec 2026 `amdgpu`, with its screen code, compiles with Haiku's compiler: 9
 |---|---|---|---|
 | `ce`, `pfp`, `me`, `mec`, `rlc` | Drawing and calculating | `gfx_v9_0.c` | Yes |
 | `mec2` | Not asked for on 9.3.0 | `gfx_v9_0_load_mec2_fw_bin_support()` | Yes |
-| `asd`, `ta` | The security processor | `psp_v12_0_init_microcode()` | **No** |
-| `sdma` | The copy engine | `sdma_v4_0.c`, `amdgpu_sdma.c` | **No** |
-| `vcn` | Video | `amdgpu_vcn_early_init()` | **No** |
+| `asd`, `ta` | The security processor | `psp_v12_0_init_microcode()` | In the package |
+| `sdma` | The copy engine | `sdma_v4_0.c`, `amdgpu_sdma.c` | In the package |
+| `vcn` | Video | `amdgpu_vcn_early_init()` | In the package |
 | `dmcub` | The screen, only with the screen code | Display Core | Yes |
 
 A missing file stops the whole start: `amdgpu_ucode_request()` answers `-ENODEV`, and only `-ENOENT` lets the start go on without that part (`amdgpu_device.c`, the loop over `early_init`). So the four are needed. The video part can be left out with `ip_block_mask`, but then its power is not managed either; that has not been looked at.
@@ -110,6 +110,40 @@ One start answers these, from the log and from looking:
 - The built-in panel shows a picture at its own size, and its brightness changes.
 - An external screen comes when the cable goes in, and goes when it comes out.
 - After a normal shutdown `radeon_hd` starts as before, with the setting off.
+
+## The stick
+
+Written on 29 Dec 2026, **not started anywhere yet**. The owner decides when.
+
+**To make it,** after an image from this repository (the regular one, which has the package `r5_amd_gpu_firmware`):
+
+1. `LINUX_SRC=<Linux 7.3.11> CORES=amdgpu scripts/check-linux-layer-haiku.sh -d FOLDER`
+2. `AMD_GPU=FOLDER/amd_gpu scripts/plant-m10-stick.sh amd`, then `write-stick.py` as always.
+
+The mode puts four things on the stick: `amd_gpu` in `non-packaged`, `gpu_maker_core true` and `gpu_debug true` in the settings of `radeon_hd`, the line that hides `radeon_hd`, and the command `amd-next`.
+
+**The first start:**
+
+1. Start the computer from the stick. Without R5's part of the screen the picture is that of the firmware, and the desktop is drawn by the processor.
+2. Type `amd-next`. It says which driver runs and keeps the log.
+3. When it says that AMD's own driver runs: `r5-gpu-isolation`, then VulkanTeapot for a minute, then `amd-next` again.
+4. `amd-next r5`, answer Yes, restart. The desktop has to come up with `radeon_hd` as before. Shut down normally.
+
+**When there is no desktop:** hold Shift at the start, open the safe mode options, and turn on "Disable user add-ons". That leaves `amd_gpu` out, and the picture is that of the firmware. Then type `amd-next r5`.
+
+**In the log,** in this order. Where it stops says what is wrong.
+
+| Line | Says |
+|---|---|
+| `detected ip block number` | The table of the parts could be read from video memory |
+| `Fetched VBIOS from VFCT` | The video BIOS is there |
+| `Detected VRAM RAM=`, `of GTT memory ready` | The memory is set up |
+| `for PSP TMR`, `SMU is initialized successfully!` | The security processor and the power firmware answer |
+| `uses VM inv eng` | The engines are being set up |
+| `radeon_hd: programs may hold` | R5's shell runs on top |
+| `radeon_hd: the maker's core draws on` | The start is complete |
+
+These must not be there: `Fatal error during GPU init`, `test failed`, `the maker's core does not run`, `the card is off until the next start`.
 
 ## Not established
 

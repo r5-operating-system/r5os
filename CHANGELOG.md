@@ -12,6 +12,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-29 - Test stick: AMD's own driver, and back
+
+**What changed.** `scripts/plant-m10-stick.sh amd` puts AMD's own driver (`amd_gpu`) on a test stick, turns it on and hides `radeon_hd`, because the two cannot be on one card. The command `amd-next` says which driver runs, keeps the log, and changes between the two for the next start. The steps and the lines of the log are in `docs/design/gpu-linux-core/AMD-START.md`, "The stick". Nothing changes in the normal image.
+
+**Tested.** On a PC: the script on a small empty disk image, in the modes `amd` and `maker`, and `amd-next` with a stand-in for `r5-machine-file`, also when the administrator says no.
+
+**Limits.** No stick was made, and `amd_gpu` has not started on a computer yet. Without R5's part for AMD's screen code the picture stays that of the computer's firmware.
+
 ## 2026-12-29 - Graphics packages: libdrm 2.4.134-13 and Mesa 26.3.2-14
 
 **Problem.** On a test computer with Intel graphics and the maker's driver, app_server stopped twice, after 49 and 66 seconds. The kernel refused a new buffer (`buffer limit 512 reached`). ANV, the Intel driver of Mesa, sets an error on the command buffer then, but gives its own code the address NULL, and `mi_builder` writes there.

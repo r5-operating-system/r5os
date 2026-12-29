@@ -31,14 +31,18 @@
 # same with the engine for video on (step V1 of docs/design/VIDEO-DECODE.md).
 # With FILMS=FOLDER it also puts the .webm films of that folder on the stick, and
 # the command film-test, which compares them.
+# "AMD_GPU=FILE plant-m10-stick.sh amd" plants the first start of AMD's own driver
+# (step L5): radeon_hd is turned off, and the command amd-next turns it on again.
+# docs/design/gpu-linux-core/AMD-START.md, "The stick", has the steps.
 set -eu
 HAIKU=/home/nickr/r5os/haiku
-IMG="$HAIKU/generated.x86_64/r5-os-anyboot.iso"
+IMG="${IMG:-$HAIKU/generated.x86_64/r5-os-anyboot.iso}"
 BFS="$HAIKU/generated.x86_64/objects/linux/x86_64/release/tools/bfs_shell/bfs_shell"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 STAGE=/tmp/m10-plant
 rm -rf "$STAGE"
 mkdir -p "$STAGE"
+addon=
 GIT="/mnt/c/Program Files/Git/bin/git.exe"
 WINROOT=$(wslpath -w "$ROOT")
 case ${1:-} in
@@ -143,10 +147,24 @@ maker|video)
 		echo 'gpu_maker_video true' >> "$STAGE/intel_extreme"
 	fi
 	cp "$INTEL_GPU" "$STAGE/intel_gpu"
+	addon=intel_gpu
+	;;
+amd)
+	# AMD's own driver takes the whole card, so radeon_hd must not be there:
+	# system/settings/packages hides it, as Device Manager does. AMD_GPU is the
+	# add-on that check-linux-layer-haiku.sh -d builds with CORES=amdgpu.
+	[ -f "${AMD_GPU:-}" ] || { echo "plant FAIL: AMD_GPU is no file" >&2; exit 1; }
+	printf '%s\n' gpu_maker_core\ true gpu_debug\ true > "$STAGE/radeon_hd"
+	printf 'Package haiku {\n\tBlockedEntries {\n\t\t%s\n\t}\n}\n' \
+		add-ons/kernel/drivers/bin/radeon_hd > "$STAGE/packages"
+	cp "$AMD_GPU" "$STAGE/amd_gpu"
+	tr -d '\r' < "$ROOT/distro/graphics/boot/amd-next" > "$STAGE/amd-next"
+	chmod 755 "$STAGE/amd-next"
+	addon=amd_gpu
 	;;
 '') "$GIT" -C "$WINROOT" show "HEAD:distro/graphics/boot/radeon_hd" > "$STAGE/radeon_hd" ;;
 *)
-	echo "plant-m10-stick: unknown stick '$1' (none, perf1, p6, p6x1d, p6x1e, p6x1f, p6x1g, p6x1h, p7, i8, intel, maker or video)" >&2
+	echo "plant-m10-stick: unknown stick '$1' (none, perf1, p6, p6x1d, p6x1e, p6x1f, p6x1g, p6x1h, p7, i8, intel, maker, video or amd)" >&2
 	exit 1
 	;;
 esac
@@ -187,7 +205,7 @@ quit
 EOT
 	names="$names intel_extreme"
 fi
-if [ -f "$STAGE/intel_gpu" ]; then
+if [ -n "$addon" ]; then
 	D=myfs/system/non-packaged/add-ons/kernel/drivers
 	"$BFS" --start-offset 6291456 "$IMG" <<EOT
 mkdir myfs/system/non-packaged
@@ -197,15 +215,33 @@ mkdir $D
 mkdir $D/bin
 mkdir $D/dev
 mkdir $D/dev/graphics
-rm $D/bin/intel_gpu
-rm $D/dev/graphics/intel_gpu
-cp :$STAGE/intel_gpu $D/bin/intel_gpu
-ln -s ../../bin/intel_gpu $D/dev/graphics/intel_gpu
-cp $D/bin/intel_gpu :$STAGE/intel_gpu.back
+rm $D/bin/$addon
+rm $D/dev/graphics/$addon
+cp :$STAGE/$addon $D/bin/$addon
+ln -s ../../bin/$addon $D/dev/graphics/$addon
+cp $D/bin/$addon :$STAGE/$addon.back
 ls $D/dev/graphics
 quit
 EOT
-	cmp "$STAGE/intel_gpu" "$STAGE/intel_gpu.back" || { echo "plant FAIL: intel_gpu differs" >&2; exit 1; }
+	cmp "$STAGE/$addon" "$STAGE/$addon.back" || { echo "plant FAIL: $addon differs" >&2; exit 1; }
+fi
+if [ "${1:-}" = amd ]; then
+	"$BFS" --start-offset 6291456 "$IMG" <<EOT
+rm myfs/system/settings/packages
+cp :$STAGE/packages myfs/system/settings/packages
+cp myfs/system/settings/packages :$STAGE/packages.back
+mkdir myfs/system/non-packaged/bin
+rm myfs/system/non-packaged/bin/amd-next
+cp :$STAGE/amd-next myfs/system/non-packaged/bin/amd-next
+cp myfs/system/non-packaged/bin/amd-next :$STAGE/amd-next.back
+ls myfs/system/non-packaged/bin
+ls myfs/system/packages
+quit
+EOT
+	for name in packages amd-next; do
+		cmp "$STAGE/$name" "$STAGE/$name.back" \
+			|| { echo "plant FAIL: $name differs" >&2; exit 1; }
+	done
 fi
 if [ "${1:-}" = video ] && [ -n "${FILMS:-}" ]; then
 	N=myfs/system/non-packaged
