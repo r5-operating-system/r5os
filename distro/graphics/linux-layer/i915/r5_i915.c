@@ -29,6 +29,7 @@
 #include "i915_file_private.h"
 #include "i915_params.h"
 
+#include <lx/haiku.h>
 #include <r5_layer_haiku.h>
 
 #include "r5_i915.h"
