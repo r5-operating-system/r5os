@@ -14,7 +14,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 ## 2026-12-29 - Graphics: small faults in the GPU calls for fences and sync objects (#6396)
 
-**Problem.** A review of the shell of the GPU Driver Kit (#6374) found three faults that R5's own GPU core has too. The repair came to a fourth. All were read in the code; nobody has seen them happen.
+**Problem.** A review of the shell of the GPU Driver Kit (#6374) found three faults that R5's own GPU core has too. The repair came to a fourth. A second review found the one of `VA_CLEAR`. All were read in the code; nobody has seen them happen.
 
 **What changed.**
 
@@ -23,10 +23,11 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - A job has 16 places for sync objects instead of 8: 8 for those of its submit and 8 for those that join it later. A place whose object is gone is used again. Objects of other files never get the last four.
 - A job that fails in the queue after its context was destroyed no longer loses the file. Before, a new context on that file was lost for a job of the old one, and without a new context the file could not make one any more until it was closed. The number on the fence page up to which all jobs are done now counts a job that ended in the queue.
 - The path of app_server is now compared in one place, `r5_share_app_server_path()` in `r5_share.h`. The rule is the same.
+- `VA_CLEAR` of a part of an area without contents (`VA_PRT`) gives that part back. The page tables were emptied, but the area stayed in the list as a whole, so a new `VA_MAP` there was refused as an overlap. Clearing the middle of an area needs one more of the 32 places in that list; without one the call answers `B_NO_MEMORY` and changes nothing.
 
 **Limits.** The GPU interface did not change. After a reset of the GPU every file with a context is still lost, also when the job was of an older context.
 
-**Tested.** On a PC only: `scripts/test-r5-rings.cpp`, `test-r5-sched.cpp` and `test-r5-share.cpp` have a case for each, and twelve faults planted in the new code are all found. The core and the two drivers compile with R5's compiler. Not built into an image, not in QEMU, and not on a graphics card.
+**Tested.** On a PC only: `scripts/test-r5-rings.cpp`, `test-r5-sched.cpp` and `test-r5-share.cpp` have a case for each, and twelve faults planted in the new code are all found. The case for `VA_CLEAR` fails with the code of before. The core and the two drivers compile with R5's compiler. Not built into an image, not in QEMU, and not on a graphics card.
 
 ## 2026-12-29 - Tests: a start in QEMU that stands still says what it waits for (#5986)
 

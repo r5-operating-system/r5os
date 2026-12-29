@@ -109,6 +109,13 @@ drv_vm_map(void* vm, uint64_t va, uint64_t pte)
 
 
 static int
+drv_map_prt(void* vm, uint64_t va)
+{
+	return drv_vm_map(vm, va, 1ull << 51);
+}
+
+
+static int
 drv_vm_lookup(void* vm, uint64_t va)
 {
 	return va >= kVa && va < kVa + 64 * 4096
@@ -300,6 +307,7 @@ driver_init(bool rings)
 	ops.encode_pte = drv_pte;
 	ops.vm_map = drv_vm_map;
 	ops.vm_lookup = drv_vm_lookup;
+	ops.map_prt = drv_map_prt;
 	ops.vm_flush = drv_one;
 	ops.vmid_prepare = drv_one;
 	ops.vmid_per_file = drv_one;
@@ -1246,6 +1254,83 @@ context(gpu_client* client, uint32 op)
 
 
 /* A job in a queue fails after its context went. */
+static status_t
+address(gpu_client* client, uint32 op, uint32 handle, uint32 page, uint32 pages)
+{
+	r5_gpu_va va;
+	memset(&va, 0, sizeof(va));
+	va.size = sizeof(va);
+	va.version = 1;
+	va.context = 1;
+	va.handle = handle;
+	va.gpu_va = kVa + page * 4096ull;
+	va.map_bytes = pages * 4096ull;
+	va.flags = handle == 0 && op != R5_GPU_VA_CLEAR ? R5_GPU_VA_PRT : 0;
+	return gpu_control(client, op, &va, sizeof(va));
+}
+
+
+/* A part of an area without contents goes. A buffer fits there afterwards, and
+ * the rest of the area is still taken. */
+static int
+test_empty_areas()
+{
+	gpu_client* client = open_file();
+	CHECK("open", client != NULL);
+	r5_gpu_bo bo;
+	memset(&bo, 0, sizeof(bo));
+	bo.size = sizeof(bo);
+	bo.version = 1;
+	bo.domain = R5_GPU_DOMAIN_VRAM;
+	bo.bytes = 2 * 4096;
+	CHECK("buffer", gpu_control(client, R5_GPU_BO_CREATE, &bo, sizeof(bo))
+		== B_OK);
+	CHECK("area", address(client, R5_GPU_VA_MAP, 0, 8, 8) == B_OK);
+	CHECK("taken", address(client, R5_GPU_VA_MAP, bo.handle, 10, 2) != B_OK);
+	CHECK("middle", address(client, R5_GPU_VA_CLEAR, 0, 10, 2) == B_OK);
+	CHECK("in front", address(client, R5_GPU_VA_MAP, bo.handle, 9, 2) != B_OK);
+	CHECK("behind", address(client, R5_GPU_VA_MAP, bo.handle, 11, 2) != B_OK);
+	CHECK("fits", address(client, R5_GPU_VA_MAP, bo.handle, 10, 2) == B_OK);
+	CHECK("again", address(client, R5_GPU_VA_CLEAR, 0, 10, 2) == B_OK);
+	CHECK("start", address(client, R5_GPU_VA_CLEAR, 0, 6, 3) == B_OK);
+	CHECK("end", address(client, R5_GPU_VA_CLEAR, 0, 15, 4) == B_OK);
+	CHECK("at the start", address(client, R5_GPU_VA_MAP, bo.handle, 7, 2)
+		== B_OK);
+	CHECK("gone", address(client, R5_GPU_VA_CLEAR, 0, 7, 2) == B_OK);
+	CHECK("over the rest", address(client, R5_GPU_VA_CLEAR, 0, 9, 5) == B_OK);
+	CHECK("one is left", address(client, R5_GPU_VA_MAP, bo.handle, 13, 2)
+		!= B_OK);
+	CHECK("all", address(client, R5_GPU_VA_CLEAR, 0, 1, 40) == B_OK);
+
+	// all rows in use: one that becomes two is refused, and stays as it is
+	for (uint32 i = 0; i < 4; i++)
+		CHECK("rows", address(client, R5_GPU_VA_MAP, 0, 8 + i * 4, 3) == B_OK);
+	for (uint32 i = 4; i < kMaxPrt; i++)
+		CHECK("rows", address(client, R5_GPU_VA_MAP, 0, 20 + i, 1) == B_OK);
+	CHECK("no row", address(client, R5_GPU_VA_CLEAR, 0, 9, 1) == B_NO_MEMORY);
+	CHECK("still there", address(client, R5_GPU_VA_MAP, bo.handle, 9, 2)
+		!= B_OK && gpu_hw_lookup(gpu_vm(client), kVa + 9 * 4096) != 0);
+	// this one takes a whole area away, so there is a row for the other
+	CHECK("a row", address(client, R5_GPU_VA_CLEAR, 0, 8, 5) == B_OK);
+	CHECK("two", address(client, R5_GPU_VA_CLEAR, 0, 17, 1) == B_OK);
+	CHECK("full", address(client, R5_GPU_VA_CLEAR, 0, 21, 1) == B_NO_MEMORY);
+
+	// a small one inside a large one that comes before it in the table: its row
+	// is free only after it went
+	CHECK("empty", address(client, R5_GPU_VA_CLEAR, 0, 0, 60) == B_OK);
+	CHECK("first", address(client, R5_GPU_VA_MAP, 0, 1, 1) == B_OK);
+	CHECK("small", address(client, R5_GPU_VA_MAP, 0, 10, 1) == B_OK);
+	CHECK("first goes", address(client, R5_GPU_VA_CLEAR, 0, 1, 1) == B_OK);
+	CHECK("large", address(client, R5_GPU_VA_REPLACE, 0, 8, 8) == B_OK);
+	for (uint32 i = 2; i < kMaxPrt; i++)
+		CHECK("rows", address(client, R5_GPU_VA_MAP, 0, 20 + i, 1) == B_OK);
+	CHECK("its row", address(client, R5_GPU_VA_CLEAR, 0, 10, 1) == B_OK);
+	CHECK("behind it", address(client, R5_GPU_VA_MAP, bo.handle, 13, 2) != B_OK);
+	close_file(client);
+	return 0;
+}
+
+
 static int
 test_old_context()
 {
@@ -1308,7 +1393,8 @@ main()
 	if (result == 0)
 		result = test_done_not_retired() | test_followers();
 	if (result == 0)
-		result = test_fence_pages() | test_old_context();
+		result = test_fence_pages() | test_old_context()
+			| test_empty_areas();
 	if (result == 0)
 		result = test_hang();
 	if (result == 0)
