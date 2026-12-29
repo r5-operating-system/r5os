@@ -39,6 +39,18 @@ KNOWN = {
 	("lrc_update_regs", "execlists_update_context"),
 	("execlists_update_context", "lrc_update_regs"),
 	("intel_ring_set_tail", "lrc_pin"),
+	# the priority of the last sign of life, while it goes up: with the old number the
+	# next look at the engine, which ends a job that hangs, comes a little earlier
+	("__i915_schedule", "next_heartbeat"),
+	("__i915_schedule", "heartbeat"),
+	# the pulse that ends a program's job asks for the last sign of life without a
+	# lock; issue #6430
+	("heartbeat", "next_heartbeat"),
+	("intel_engine_park_heartbeat", "next_heartbeat"),
+	# reuse_idle_barrier() looks through the tree without its lock, and says so. It
+	# may miss a node then, and makes a new one
+	("change_child", "reuse_idle_barrier"),
+	("rb_link_node", "reuse_idle_barrier"),
 }
 FRAME = re.compile(r"^\s+#\d+ (.+?) (\S+?):(\d+)")
 
