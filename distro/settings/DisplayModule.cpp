@@ -1450,7 +1450,7 @@ DisplayView::DisplayView(DisplayModule* module)
 			.Add(fScreenBox, 1.6f)
 			.AddGroup(B_VERTICAL, u * 10.0f, 1.0f)
 				.GetLayout(&fBoxColumn)
-				.Add(workBox, 0.0f)
+				.Add(workBox, 1.0f)
 				.Add(graphicsBox, 1.0f)
 				.End()
 			.End();
@@ -1524,6 +1524,12 @@ DisplayView::_ApplySizes()
 	rgb_color lineColor = quiet_color(160);
 	fWorkspaceLine->SetFontAndColor(0, fWorkspaceLine->TextLength(), &line,
 		B_FONT_ALL, &lineColor);
+	// A BBox does not pass on that this text wraps, so without room for two
+	// lines of its own the second one covered the box's border.
+	font_height height;
+	line.GetHeight(&height);
+	fWorkspaceLine->SetExplicitMinSize(BSize(B_SIZE_UNSET, 2.0f
+		* ceilf(height.ascent + height.descent + height.leading)));
 
 	BMenuBar* bars[] = {
 		fResolutionField->MenuBar(), fRefreshField->MenuBar(),

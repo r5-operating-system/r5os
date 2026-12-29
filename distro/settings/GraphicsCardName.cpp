@@ -19,5 +19,14 @@ graphics_card_name()
 	BScreen screen;
 	if (!screen.IsValid() || screen.GetDeviceInfo(&device) != B_OK)
 		return BString();
-	return BString(device.name, sizeof(device.name));
+
+	// The three basic drivers (vesa, framebuffer, virtio) give their own name
+	// here, not the card's. Only vesa knows something of the card, and puts
+	// it in the other field.
+	BString name(device.name, sizeof(device.name));
+	if (!name.IEndsWith(" driver"))
+		return name;
+	if (name.ICompare("VESA driver") != 0)
+		return BString();
+	return BString(device.chipset, sizeof(device.chipset));
 }
