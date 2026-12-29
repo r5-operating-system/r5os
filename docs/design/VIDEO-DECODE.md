@@ -30,7 +30,7 @@ Today the processor decodes every video in R5. Graphics cards have a separate pa
 | 3 | **The fixed AMD sequences.** Steps for the video engine may be added to R5's own AMD driver, without a change to an existing step | It concerned `radeon_hd`, and nothing of it was built. With the advice of section 9 nothing uses it: `radeon_hd` gets no video, its fixed sequences stay as they are, and `amdgpu` brings an order of its own. The permission stays for the day that `radeon_hd` does need video |
 | 4 | **H.265 on Intel.** The GuC and HuC firmware are part of the Intel work from the start | Stands. R5 has to ask for it, because Intel's driver leaves it off on this generation (section 4) |
 | 5 | **Order** (29 Dec 2026). Intel first, then AMD | Section 9 |
-| 6 | **Firmware** (29 Dec 2026). The four files for Comet Lake may be in R5: `kbl_guc_70.1.1`, `kbl_huc_4.0.0`, `cml_guc_70.1.1` and `cml_huc_4.0.0`. The same for AMD's video firmware: `green_sardine_vcn`, for the AMD test computer | Not added yet. Files for other chips are a new question, with the steps that bring those chips |
+| 6 | **Firmware** (29 Dec 2026). The four files for Comet Lake may be in R5: `kbl_guc_70.1.1`, `kbl_huc_4.0.0`, `cml_guc_70.1.1` and `cml_huc_4.0.0`. For the AMD test computer: `green_sardine_vcn`, and the three others without which AMD's core does not start, `green_sardine_asd`, `green_sardine_ta` and `green_sardine_sdma` | Not added yet. Files for other chips are a new question, with the steps that bring those chips |
 
 ## 1. What there is
 
@@ -286,7 +286,7 @@ The names are from Linux 7.3.11 (`intel_uc_fw.c`, `amdgpu_vcn.c`, `amdgpu_uvd.c`
 
 - `LICENSE.amdgpu` is the licence of the AMD firmware that R5 has already. `LICENSE.i915` allows passing the files on in binary form without changes, with the notice, forbids reverse engineering, and has a limited patent licence for use with an operating system under an OSI-approved licence. `LICENSE.xe` and `LICENSE.radeon` were not read.
 - On Intel "H.265" may turn out to be "H.265 and VP9" (section 10, point 4).
-- **Agreed on 29 Dec 2026:** the two `kbl` files, the two `cml` files for later revisions, and `green_sardine_vcn`. The start of AMD's core needs three more that are not for video (`green_sardine_asd`, `_ta` and `_sdma`); #6413 asks for those.
+- **Agreed on 29 Dec 2026:** the two `kbl` files, the two `cml` files for later revisions, `green_sardine_vcn`, and the three that AMD's core needs to start and that are not for video (`green_sardine_asd`, `_ta` and `_sdma`). That answers the question in #6413.
 - Each file comes in with its SHA-256 and licence in `THIRD_PARTY_NOTICES.md` and `docs/LICENSING.md`, and the licence text beside it.
 - The layer reads firmware without comparing it with a table of SHA-256 (`linux-layer/README.md`). That table has to be there before any of these files is in an image.
 
