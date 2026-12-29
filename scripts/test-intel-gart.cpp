@@ -268,17 +268,19 @@ main()
 	addr_t base = 0;
 	aperture_id first = map_aperture(0, 2, 0, 0, &base);
 	CHECK(first >= 0 && base == (addr_t)sAperture);
-	aperture_info info;
+	aperture_info info = {};
 	CHECK(get_aperture_info(first, &info) == B_OK);
 	const size_t reserved = info.reserved_size;
 	CHECK(reserved > 0 && reserved < kAperture);
 
 	/* one piece that starts in the reserved part, and its neighbour */
-	addr_t across, neighbour;
+	addr_t across = 0, neighbour = 0;
 	CHECK(allocate_memory(first, reserved + 4 * B_PAGE_SIZE, 0, 0, &across,
 		NULL) == B_OK);
 	CHECK(allocate_memory(first, 8 * B_PAGE_SIZE, 0, B_APERTURE_NON_RESERVED,
 		&neighbour, NULL) == B_OK);
+	if (across == 0 || neighbour == 0)
+		return 1;
 	CHECK(across == base && neighbour == across + reserved + 4 * B_PAGE_SIZE);
 	uint64 own[8];
 	for (int i = 0; i < 8; i++) {
