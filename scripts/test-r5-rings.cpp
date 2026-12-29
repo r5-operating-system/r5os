@@ -16,6 +16,8 @@
  * Pass line: ok rings <n> cases. Fail line: fail rings <line> <case>.
  */
 
+#define HOST_KERNEL_AREAS
+
 #include "r5_gpu_core.cpp"
 #include "r5_share.h"
 
@@ -61,7 +63,7 @@ static uint32 gHangState;
 static uint32 gHangPasid;
 static r5_gpu_ring_job gLastJob;
 static uint64 gLastVa;
-static uint8_t gVram[64 * 4096];
+static uint8_t gVram[256 * 4096];
 static uint64 gVramNext;
 
 
@@ -78,19 +80,7 @@ dprintf(const char* format, ...)
 }
 
 
-extern "C" status_t vm_delete_area(team_id, area_id, bool) { return B_OK; }
-extern "C" bool team_is_valid(team_id) { return true; }
-extern "C" status_t vm_set_area_page_memory_type(area_id, uint32) { return B_OK; }
-extern "C" team_id team_get_current_team_id(void) { return 7; }
 extern "C" unsigned int secure_random_value(void) { return 4; }
-
-
-extern "C" area_id
-vm_clone_area(team_id, const char*, void**, uint32, uint32, uint32, area_id,
-	bool)
-{
-	return B_ERROR;
-}
 
 
 void
@@ -1045,6 +1035,261 @@ test_guilty()
 }
 
 
+static uint32
+sync_create(gpu_client* client)
+{
+	r5_gpu_syncobj in;
+	memset(&in, 0, sizeof(in));
+	in.size = sizeof(in);
+	in.version = 1;
+	return gpu_control(client, R5_GPU_SYNCOBJ_CREATE, &in, sizeof(in)) == B_OK
+		? in.handle : 0;
+}
+
+
+static status_t
+sync_destroy(gpu_client* client, uint32 handle)
+{
+	r5_gpu_syncobj in;
+	memset(&in, 0, sizeof(in));
+	in.size = sizeof(in);
+	in.version = 1;
+	in.handle = handle;
+	return gpu_control(client, R5_GPU_SYNCOBJ_DESTROY, &in, sizeof(in));
+}
+
+
+static status_t
+sync_fence(gpu_client* client, uint32 op, uint32 handle, uint64 point,
+	uint64* sequence)
+{
+	r5_gpu_syncobj_fence in;
+	memset(&in, 0, sizeof(in));
+	in.size = sizeof(in);
+	in.version = 1;
+	in.op = op;
+	in.handle = handle;
+	in.point = point;
+	in.sequence = op == R5_GPU_SYNC_FENCE_SET ? *sequence : ~0ull;
+	status_t status = gpu_control(client, R5_GPU_SYNCOBJ_FENCE, &in,
+		sizeof(in));
+	*sequence = in.sequence;
+	return status;
+}
+
+
+/* A job is done and the retire thread did not come yet (#6396). */
+static int
+test_done_not_retired()
+{
+	gpu_client* client = open_file();
+	CHECK("open", client != NULL);
+	uint32 handle = sync_create(client);
+	uint64 first;
+	uint64 second;
+	uint64 answer;
+	CHECK("jobs", submit(client, 0, &first) == B_OK
+		&& submit(client, 0, &second) == B_OK);
+	CHECK("points", sync_fence(client, R5_GPU_SYNC_FENCE_SET, handle, 5,
+			&first) == B_OK
+		&& sync_fence(client, R5_GPU_SYNC_FENCE_SET, handle, 6, &second)
+			== B_OK);
+	CHECK("it runs", sync_fence(client, R5_GPU_SYNC_FENCE_GET, handle, 5,
+		&answer) == B_OK && answer == first);
+	gSeen[0]++;
+	CHECK("5 is there", sync_fence(client, R5_GPU_SYNC_FENCE_GET, handle, 5,
+		&answer) == B_OK && answer == 0 && live_jobs() == 2);
+	CHECK("6 is not", sync_fence(client, R5_GPU_SYNC_FENCE_GET, handle, 6,
+		&answer) == B_OK && answer == second);
+	CHECK("both, as binary", sync_fence(client, R5_GPU_SYNC_FENCE_GET, handle,
+		0, &answer) == B_OK && answer == second);
+	gSeen[0]++;
+	CHECK("6 is there", sync_fence(client, R5_GPU_SYNC_FENCE_GET, handle, 6,
+		&answer) == B_OK && answer == 0 && live_jobs() == 2);
+	CHECK("and binary", sync_fence(client, R5_GPU_SYNC_FENCE_GET, handle, 0,
+		&answer) == B_OK && answer == 0);
+	CHECK("7 never was", sync_fence(client, R5_GPU_SYNC_FENCE_GET, handle, 7,
+		&answer) == B_BAD_VALUE);
+	finish_all();
+	CHECK("the same after it", sync_fence(client, R5_GPU_SYNC_FENCE_GET,
+		handle, 6, &answer) == B_OK && answer == 0);
+	close_file(client);
+	return 0;
+}
+
+
+/* Which objects may still join a job (#6396). */
+static int
+test_followers()
+{
+	gpu_client* client = open_file();
+	gpu_client* other = open_file();
+	CHECK("open", client != NULL && other != NULL);
+	uint64 job;
+	CHECK("job", submit(client, 0, &job) == B_OK);
+	for (int i = 0; i < 40; i++) {
+		uint32 handle = sync_create(client);
+		CHECK("one after the other", sync_fence(client, R5_GPU_SYNC_FENCE_SET,
+			handle, 0, &job) == B_OK && sync_destroy(client, handle) == B_OK);
+	}
+	uint32 others = 0;
+	uint32 last = 0;
+	status_t status = B_OK;
+	while (status == B_OK && others < 40) {
+		uint32 handle = sync_create(other);
+		status = sync_fence(other, R5_GPU_SYNC_FENCE_SET, handle, 0, &job);
+		if (status == B_OK) {
+			others++;
+			last = handle;
+		}
+	}
+	CHECK("another program's", status == B_NO_MEMORY
+		&& others == kMaxSignals - R5_JOB_OWN_PLACES);
+	uint32 own = 0;
+	status = B_OK;
+	while (status == B_OK && own < 40) {
+		status = sync_fence(client, R5_GPU_SYNC_FENCE_SET, sync_create(client),
+			0, &job);
+		if (status == B_OK)
+			own++;
+	}
+	CHECK("its own", status == B_NO_MEMORY && own == R5_JOB_OWN_PLACES);
+	finish_all();
+	uint64 answer;
+	CHECK("all are told", sync_fence(other, R5_GPU_SYNC_FENCE_GET, last, 0,
+		&answer) == B_OK && answer == 0);
+	close_file(client);
+	close_file(other);
+	return 0;
+}
+
+
+static status_t
+fence_page(gpu_client* client, r5_gpu_fence_page_map* in)
+{
+	memset(in, 0, sizeof(*in));
+	in->size = sizeof(*in);
+	in->version = 1;
+	return gpu_control(client, R5_GPU_FENCE_PAGE, in, sizeof(*in));
+}
+
+
+/* The page stays while the program lives (#6396). */
+static int
+test_fence_pages()
+{
+	r5_gpu_fence_page_map first;
+	r5_gpu_fence_page_map map;
+	const int before = host_areas_left();
+	gpu_client* client = open_file();
+	CHECK("page", client != NULL && fence_page(client, &first) == B_OK);
+	close_file(client);
+	uint32 generation = first.generation;
+	for (int i = 0; i < 20; i++) {
+		client = open_file();
+		CHECK("the same", client != NULL && fence_page(client, &map) == B_OK
+			&& map.area == first.area && map.offset == first.offset);
+		CHECK("another file", map.generation != generation);
+		generation = map.generation;
+		close_file(client);
+	}
+	CHECK("two areas", host_areas_left() == before + 2);
+
+	/* More programs than there are entries. The last one keeps its file. */
+	gpu_client* files[kFenceTeams];
+	r5_gpu_fence_page_map kept;
+	for (uint32 i = 0; i < kFenceTeams; i++) {
+		tHostTeam = 20 + i;
+		files[i] = open_file();
+		CHECK("each has one", files[i] != NULL
+			&& fence_page(files[i], &kept) == B_OK);
+	}
+	tHostTeam = 19;
+	client = open_file();
+	CHECK("all are used", fence_page(client, &map) == B_NO_MEMORY);
+	tHostTeam = 20;
+	close_file(files[0]);
+	tHostTeam = 19;
+	CHECK("one is not", fence_page(client, &map) == B_OK);
+	area_info info;
+	CHECK("in use stays", fence_page(files[kFenceTeams - 1], &map)
+		== B_NOT_ALLOWED && get_area_info(kept.area, &info) == B_OK);
+	close_file(client);
+	for (uint32 i = 1; i < kFenceTeams; i++)
+		close_file(files[i]);
+
+	/* Programs that ended leave nothing. */
+	for (uint32 i = 0; i < kFenceTeams; i++)
+		host_team_ends(20 + i);
+	host_team_ends(19);
+	tHostTeam = 7;
+	client = open_file();
+	CHECK("again", client != NULL && fence_page(client, &map) == B_OK);
+	close_file(client);
+	host_team_ends(7);
+	gHostTeamGone[7] = false;
+	CHECK("one is left", host_areas_left() == before + 1);
+	return 0;
+}
+
+
+static status_t
+context(gpu_client* client, uint32 op)
+{
+	r5_gpu_ctx in;
+	memset(&in, 0, sizeof(in));
+	in.size = sizeof(in);
+	in.version = 1;
+	in.context = 1;
+	return gpu_control(client, op, &in, sizeof(in));
+}
+
+
+/* A job in a queue fails after its context went. */
+static int
+test_old_context()
+{
+	for (int renewed = 0; renewed < 2; renewed++) {
+		gpu_client* client = open_file();
+		CHECK("open", client != NULL);
+		gFull = true;
+		CHECK("two wait", submit(client, kVideo, NULL) == B_OK
+			&& submit(client, kVideo, NULL) == B_OK && live_jobs() == 2);
+		CHECK("without a context",
+			context(client, R5_GPU_CTX_DESTROY) == B_OK);
+		uint64 job = 0;
+		if (renewed) {
+			CHECK("a new one", context(client, R5_GPU_CTX_CREATE) == B_OK
+				&& submit(client, kVideo, &job) == B_OK);
+		}
+		gFull = false;
+		gFails = true;
+		gpu_lock();
+		gpu_queue_write(client, kVideo, &sQueueLater);
+		gpu_unlock();
+		gFails = false;
+		CHECK("both ended", live_jobs() == (renewed ? 1u : 0u));
+		CHECK("the file works", !client->lost);
+		if (!renewed)
+			CHECK("a new one", context(client, R5_GPU_CTX_CREATE) == B_OK);
+		CHECK("and its jobs", submit(client, 0, NULL) == B_OK);
+		finish_all();
+		CHECK("done", !client->lost && live_jobs() == 0
+			&& fence_wait(client, job) == B_OK);
+
+		gFull = true;
+		CHECK("one more", submit(client, kVideo, NULL) == B_OK);
+		gFull = false;
+		gFails = true;
+		retire_pass();
+		gFails = false;
+		CHECK("this one counts", client->lost);
+		close_file(client);
+	}
+	return 0;
+}
+
+
 int
 main()
 {
@@ -1058,6 +1303,10 @@ main()
 		result = test_limits() | test_marks() | test_mark_order() | test_busy();
 	if (result == 0)
 		result = test_failures();
+	if (result == 0)
+		result = test_done_not_retired() | test_followers();
+	if (result == 0)
+		result = test_fence_pages() | test_old_context();
 	if (result == 0)
 		result = test_hang();
 	if (result == 0)

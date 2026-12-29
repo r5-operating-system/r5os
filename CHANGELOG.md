@@ -12,6 +12,22 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-29 - Graphics: small faults in the GPU calls for fences and sync objects (#6396)
+
+**Problem.** A review of the shell of the GPU Driver Kit (#6374) found three faults that R5's own GPU core has too. The repair came to a fourth. All were read in the code; nobody has seen them happen.
+
+**What changed.**
+
+- `SYNCOBJ_FENCE` with GET answers 0, "signalled now", for a job that is done and that the retire thread has not taken off the list yet. It answered `B_BAD_VALUE`, which `r5_gpu.h` keeps for a point that nobody submitted, so exporting a sync file could fail now and then.
+- The fence page of a program stays while the program lives. Its entry and its pages went when its last file closed, and the old mapping stayed in the program, so a program that opened the card often used more memory each time. When the table (32 programs) is full, the entry of a program without an open file still goes.
+- A job has 16 places for sync objects instead of 8: 8 for those of its submit and 8 for those that join it later. A place whose object is gone is used again. Objects of other files never get the last four.
+- A job that fails in the queue after its context was destroyed no longer loses the file. Before, a new context on that file was lost for a job of the old one, and without a new context the file could not make one any more until it was closed.
+- The path of app_server is now compared in one place, `r5_share_app_server_path()` in `r5_share.h`. The rule is the same.
+
+**Limits.** The GPU interface did not change. After a reset of the GPU every file with a context is still lost, also when the job was of an older context.
+
+**Tested.** On a PC only: `scripts/test-r5-rings.cpp`, `test-r5-sched.cpp` and `test-r5-share.cpp` have a case for each, and eleven faults planted in the new code are all found. The core and the two drivers compile with R5's compiler. Not built into an image, not in QEMU, and not on a graphics card.
+
 ## 2026-12-29 - Tests: a start in QEMU that stands still says what it waits for (#5986)
 
 - **Problem:** on 29 Dec 2026 a guest stood still on the boot screen, the second time after 25 Dec (#5986). Both times nothing was recorded, so the cause is not known.
