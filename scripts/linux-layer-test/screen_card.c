@@ -1151,6 +1151,88 @@ test_light(struct card* card, struct r5_drm_screen* screen)
 }
 
 
+/*	A commit that the card refuses, or that only asks, leaves a buffer as it was: for a
+	flip, for the kernel's debugger, for the part that draws and when it goes. */
+static void
+test_refused(struct card* card, struct r5_drm_screen* screen)
+{
+	struct r5_screen_buffer main = make_buffer(screen, 2048, 1200);
+	struct r5_screen_buffer other = make_buffer(screen, 1920, 1200);
+	struct r5_screen_commit commit = { .count = 1, .main_buffer = main.number };
+	struct r5_screen_commit asked;
+	struct r5_core_picture picture = {};
+	struct drm_gem_object* memory;
+	u32 bytesPerRow = 0;
+	int i;
+
+	commit.outputs[0].mode = detect(screen, 1);
+	commit.outputs[0].connector = 1;
+	commit.outputs[0].buffer = main.number;
+	commit.outputs[0].width = 1920;
+	commit.outputs[0].height = 1200;
+	commit.outputs[0].bytes_per_row = 7680;
+	CHECK(r5_drm_screen_commit(screen, &commit, 0) == R5_CORE_OK);
+
+	asked = commit;
+	asked.outputs[0].width = 2048;
+	asked.outputs[0].bytes_per_row = 8192;
+	for (i = 0; i < 3; i++) {
+		/* a question, a question with "no" for an answer, and a refused mode */
+		card->pixels = i == 0 ? ~0u : 1;
+		CHECK(r5_drm_screen_commit(screen, &asked, i < 2)
+			== (i == 0 ? R5_CORE_OK : R5_CORE_BAD_VALUE));
+		card->pixels = ~0u;
+		CHECK(r5_drm_screen_kernel_address(screen, main.number, &bytesPerRow)
+			!= NULL && bytesPerRow == 7680);
+		memory = r5_drm_screen_own(card->drm, &picture);
+		CHECK(memory != NULL && picture.width == 1920
+			&& picture.bytes_per_row == 7680);
+		drm_gem_object_put(memory);
+		CHECK(r5_drm_screen_flip(screen, 1, other.number) == R5_CORE_OK);
+		wait_for_flip(screen, 1);
+		CHECK(r5_drm_screen_flip(screen, 1, main.number) == R5_CORE_OK);
+		wait_for_flip(screen, 1);
+		CHECK(card->pipes[0].shows == main.number
+			&& card->pipes[0].showsBytesPerRow == 7680);
+	}
+	/* once more without a flip after it: what is on the screen goes */
+	card->pixels = 1;
+	CHECK(r5_drm_screen_commit(screen, &asked, 0) == R5_CORE_BAD_VALUE);
+	card->pixels = ~0u;
+	drop_buffer(screen, &main);
+	CHECK(card->pipes[0].shows == 0);
+
+	/* one buffer on two screens, in the same size and in two */
+	card->sockets[0].isPlugged = true;
+	for (i = 0; i < 2; i++) {
+		main = make_buffer(screen, 2048, 1200);
+		commit.count = 2;
+		commit.main_buffer = main.number;
+		commit.outputs[0].buffer = main.number;
+		commit.outputs[1] = commit.outputs[0];
+		commit.outputs[1].connector = 0;
+		commit.outputs[1].mode = detect(screen, 0);
+		if (i == 1) {
+			commit.outputs[1].width = 2048;
+			commit.outputs[1].bytes_per_row = 8192;
+		}
+		CHECK(r5_drm_screen_commit(screen, &commit, 0) == R5_CORE_OK);
+		CHECK(card->pipes[0].shows == main.number
+			&& card->pipes[1].shows == main.number);
+		memory = r5_drm_screen_own(card->drm, &picture);
+		CHECK(memory != NULL && picture.bytes_per_row == 7680);
+		drm_gem_object_put(memory);
+		drop_buffer(screen, &main);
+		CHECK(card->pipes[0].shows == 0 && card->pipes[1].shows == 0);
+	}
+	commit.count = 0;
+	commit.main_buffer = 0;
+	CHECK(r5_drm_screen_commit(screen, &commit, 0) == R5_CORE_OK);
+	drop_buffer(screen, &other);
+	card->sockets[0].isPlugged = false;
+}
+
+
 /*	app_server asks for memory by its size, and says at each commit how a picture lies
 	in it. It may give up a buffer of the part that draws while a screen shows it. */
 static void
@@ -1485,6 +1567,7 @@ layer_test(int seconds, int rounds, int repeats)
 	test_one_picture(card, screen);
 	test_more_screens(card, screen);
 	test_flips(card, screen);
+	test_refused(card, screen);
 	test_kept(card, screen);
 	test_cable(card, screen);
 	test_light(card, screen);

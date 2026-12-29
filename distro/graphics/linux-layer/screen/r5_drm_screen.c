@@ -278,28 +278,14 @@ make_picture(struct drm_device* device, struct drm_file* file, u32 handle,
 }
 
 
-/* gives the picture in a buffer another size, when that is needed */
-static int
-reshape(struct r5_drm_screen* screen, struct buffer* buffer,
+static bool
+has_shape(const struct drm_framebuffer* picture,
 	const struct r5_screen_output* output)
 {
-	struct drm_framebuffer* now = buffer->picture;
-	struct drm_framebuffer* picture;
-
-	if ((output->width == 0 && output->height == 0
-				&& output->bytes_per_row == 0)
-			|| (now->width == output->width && now->height == output->height
-				&& now->pitches[0] == output->bytes_per_row))
-		return 0;
-	picture = make_picture(screen->device, screen->file.drm, buffer->handle,
-		now->obj[0]->size, output->width, output->height,
-		output->bytes_per_row);
-	if (IS_ERR(picture))
-		return PTR_ERR(picture);
-	buffer->picture = picture;
-	/* a screen that shows it keeps it until it shows the other one */
-	drm_framebuffer_put(now);
-	return 0;
+	return (output->width == 0 && output->height == 0
+			&& output->bytes_per_row == 0)
+		|| (picture->width == output->width && picture->height == output->height
+			&& picture->pitches[0] == output->bytes_per_row);
 }
 
 
@@ -343,16 +329,32 @@ picture_of(struct r5_drm_screen* screen, u32 number)
 }
 
 
-/* what a commit shows on an output, with a reference, or NULL */
+/*	What a commit shows on an output, with a reference, or NULL. A buffer keeps the
+	picture that it has until keep_pictures(): the commit may be refused, or a test. */
 static struct drm_framebuffer*
-picture_for(struct r5_drm_screen* screen, const struct r5_screen_output* output,
-	u32 mainBuffer)
+picture_for(struct r5_drm_screen* screen, const struct r5_screen_commit* commit,
+	const struct drm_mode_set* sets, u32 which)
 {
+	const struct r5_screen_output* output = &commit->outputs[which];
 	struct buffer* buffer = buffer_of(screen, output->buffer);
 	struct drm_framebuffer* picture;
+	u32 i;
 
-	if (buffer != NULL && reshape(screen, buffer, output) != 0)
-		return NULL;
+	if (buffer != NULL && !has_shape(buffer->picture, output)) {
+		/* two screens that show the same have one picture */
+		for (i = 0; i < commit->count; i++) {
+			if (sets[i].fb != NULL
+					&& commit->outputs[i].buffer == output->buffer
+					&& has_shape(sets[i].fb, output)) {
+				drm_framebuffer_get(sets[i].fb);
+				return sets[i].fb;
+			}
+		}
+		picture = make_picture(screen->device, screen->file.drm, buffer->handle,
+			buffer->picture->obj[0]->size, output->width, output->height,
+			output->bytes_per_row);
+		return IS_ERR(picture) ? NULL : picture;
+	}
 	picture = picture_of(screen, output->buffer);
 	if (picture != NULL || output->buffer < OFFERED)
 		return picture;
@@ -361,9 +363,31 @@ picture_for(struct r5_drm_screen* screen, const struct r5_screen_output* output,
 		picture = screen->shown[output->connector];
 	if (picture != NULL)
 		drm_framebuffer_get(picture);
-	else if (mainBuffer != 0)
-		picture = picture_of(screen, mainBuffer);
+	else if (which == 0 && commit->main_buffer != 0)
+		picture = picture_of(screen, commit->main_buffer);
 	return picture;
+}
+
+
+/* after a commit: the buffers have the pictures that the screens show now */
+static void
+keep_pictures(struct r5_drm_screen* screen, const struct r5_screen_commit* commit,
+	const struct drm_mode_set* sets)
+{
+	u32 i;
+
+	/* the main screen last: with two sizes of one buffer, its size stays */
+	for (i = commit->count; i-- > 0;) {
+		struct buffer* buffer = buffer_of(screen, commit->outputs[i].buffer);
+		struct drm_framebuffer* before;
+
+		if (buffer == NULL || buffer->picture == sets[i].fb)
+			continue;
+		before = buffer->picture;
+		drm_framebuffer_get(sets[i].fb);
+		buffer->picture = sets[i].fb;
+		drm_framebuffer_put(before);
+	}
 }
 
 
@@ -522,11 +546,17 @@ r5_drm_screen_buffer_delete(struct r5_drm_screen* screen, uint32_t number)
 	handle = buffer->handle;
 	if (sOwn.number == number)
 		set_own(NULL);
+	/* A screen that shows it goes off; each removal takes one reference. Two screens
+	 * may show it in different sizes. */
 	for (i = 0; i < R5_SCREEN_MAX_CONNECTORS; i++) {
-		if (screen->shownNumbers[i] == number)
-			note_shown(screen, i, 0, NULL);
+		if (screen->shownNumbers[i] != number)
+			continue;
+		if (screen->shown[i] != NULL) {
+			drm_framebuffer_get(screen->shown[i]);
+			drm_framebuffer_remove(screen->shown[i]);
+		}
+		note_shown(screen, i, 0, NULL);
 	}
-	/* a screen that shows it goes off; this takes one reference */
 	drm_framebuffer_get(buffer->picture);
 	drm_framebuffer_remove(buffer->picture);
 	forget_buffer(buffer);
@@ -660,8 +690,7 @@ describe(struct r5_drm_screen* screen, const struct r5_screen_commit* commit,
 		if ((connector->state->crtc != NULL) != (i < commit->count))
 			continue;
 		connectors[which] = connector;
-		set->fb = picture_for(screen, output,
-			which == 0 ? commit->main_buffer : 0);
+		set->fb = picture_for(screen, commit, sets, which);
 		set->mode = mode_of(connector, &output->mode);
 		if (set->mode == NULL || set->fb == NULL
 				|| set->fb->width < set->mode->hdisplay
@@ -737,6 +766,8 @@ r5_drm_screen_commit(struct r5_drm_screen* screen,
 			}
 			drm_atomic_commit_put(state);
 		}
+		if (status == 0 && test == 0)
+			keep_pictures(screen, commit, sets);
 		/* all off: they show the same again later */
 		for (i = 0; status == 0 && test == 0 && commit->count > 0
 				&& i < screen->connectorCount; i++) {
