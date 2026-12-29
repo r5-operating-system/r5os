@@ -354,8 +354,10 @@ Card::_WriteJob(Job* job, const char** _why)
 	}
 	if (answer == R5_CORE_BUSY) {
 		*_why = "room";
-		// While the ring works it is only full. The core ends a job that hangs.
-		if (_RingWorks(job->ring)) {
+		// While the ring works it is only full, and while the file works a buffer
+		// may still have a place that this job needs. The core ends a job that
+		// hangs.
+		if (_Works(file, job->ring)) {
 			job->roomSince = 0;
 			return B_WOULD_BLOCK;
 		}
@@ -372,12 +374,14 @@ Card::_WriteJob(Job* job, const char** _why)
 }
 
 
+//! Whether the core has a job of this file, or one for this ring.
 bool
-Card::_RingWorks(uint32 ring) const
+Card::_Works(const File* file, uint32 ring) const
 {
 	for (uint32 i = 0; i < kMaxJobs; i++) {
-		if (fJobs[i].live && fJobs[i].written && fJobs[i].ring == ring
-			&& !_JobDone(&fJobs[i]))
+		const Job& job = fJobs[i];
+		if (job.live && job.written && (job.ring == ring || job.owner == file)
+			&& !_JobDone(&job))
 			return true;
 	}
 	return false;
