@@ -1009,6 +1009,49 @@ worker_thread(uint16 id)
 }
 
 
+/* The hook goes first and the thread that it feeds stops after that. */
+static void
+hook_before_thread(uint16 id)
+{
+	sCase = "the hook goes while the thread still calls interrupt_done()";
+	if (!start_driver(id))
+		return;
+	intel_share_info info;
+	CHECK(sShare->acquire(0, &info) == B_OK);
+	other_driver other;
+	other.thread = true;
+	std::atomic<int> wrong{0};
+	for (int turn = 0; turn < 500; turn++) {
+		if (sShare->set_interrupt_hook(0, other_hook, &other) != B_OK)
+			wrong++;
+		gt_event();
+		if (!model_run_interrupts() || master_is_on())
+			wrong++;
+		std::atomic<bool> ready{false};
+		std::thread worker([&] {
+			ready = true;
+			clear_gt();
+			/* ends the interrupt, or comes too late for it */
+			sShare->interrupt_done(0);
+			if (sShare->interrupt_done(0) != B_NOT_ALLOWED)
+				wrong++;
+		});
+		while (!ready)
+			;
+		if (sShare->set_interrupt_hook(0, NULL, NULL) != B_OK)
+			wrong++;
+		worker.join();
+		if (!master_is_on())
+			wrong++;
+	}
+	CHECK(wrong == 0);
+	CHECK(other.calls == 500);
+	CHECK(sShare->release(0) == B_OK);
+	CHECK(!master_is_on());
+	stop_driver();
+}
+
+
 static void
 many_threads(uint16 id)
 {
@@ -1116,6 +1159,7 @@ main()
 		hook_storm(id);
 		held_master(id);
 		worker_thread(id);
+		hook_before_thread(id);
 		many_threads(id);
 		firmware_state(id);
 		shared_line(id);

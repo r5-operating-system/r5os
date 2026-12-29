@@ -12,8 +12,9 @@
 	gets a new version in the name.
 
 	Order: acquire(), keep out of the screen's part of the global page table,
-	set_interrupt_hook(), unmask the GT interrupts, which acquire() masked. Back: mask them,
-	set_interrupt_hook(NULL), release().
+	set_interrupt_hook(), unmask the GT interrupts, which acquire() masked.
+	Back: mask them, set_interrupt_hook(NULL), stop the thread that calls
+	interrupt_done(), release().
 
 	The calls may block. Do not call them from B_MODULE_INIT or
 	B_MODULE_UNINIT: those run with the module lock held, and the screen side
@@ -79,8 +80,9 @@ struct intel_share_module_info {
 
 	/*!	A NULL hook takes the old one away and returns when no call to it still
 		runs. It ends an interrupt that still waits for interrupt_done().
-		The thread that calls interrupt_done() must have stopped before this:
-		a late call would end the interrupt of the next hook.
+		A late interrupt_done() is harmless while there is no hook. The thread
+		that calls it must have stopped before another hook is set, whose
+		interrupt it would end, and before release().
 		B_NOT_ALLOWED without acquire(), B_BUSY when a hook is set.
 	*/
 	status_t	(*set_interrupt_hook)(uint32 index,
@@ -94,7 +96,8 @@ struct intel_share_module_info {
 	status_t	(*interrupt_done)(uint32 index);
 
 	/*!	Takes the hook away as above, masks the GT interrupts, and gives the
-		card back. The screen stays when it is open.
+		card back. The screen stays when it is open. No interrupt_done() may
+		run or follow.
 		A module that is put away without this keeps the card until a restart.
 	*/
 	status_t	(*release)(uint32 index);
