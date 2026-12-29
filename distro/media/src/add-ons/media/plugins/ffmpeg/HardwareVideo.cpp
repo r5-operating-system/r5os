@@ -30,6 +30,11 @@ using namespace BGraphicsKit;
 #endif
 
 
+// Whether the graphics card decodes video when the person's file does not say
+// so. The owner of R5 decides when this becomes true (docs/design/VIDEO-DECODE.md,
+// "What is left before MediaPlayer uses it by itself").
+static const bool kEnabledByDefault = false;
+
 static BLocker sLock("hardware video");
 static AVBufferRef* sDevice;
 static int32 sUsers;
@@ -172,7 +177,7 @@ is_lost(const AVBufferRef*)
 void
 HardwareVideo::GetSettings(hardware_video_settings& settings)
 {
-	settings.enabled = false;
+	settings.enabled = kEnabledByDefault;
 	settings.testAnyCodec = false;
 	settings.testPretend = false;
 	settings.testFailPicture = 0;
@@ -186,8 +191,8 @@ HardwareVideo::GetSettings(hardware_video_settings& settings)
 	if (handle == NULL)
 		return;
 
-	settings.enabled = get_driver_boolean_parameter(handle, "hardware", false,
-		true);
+	settings.enabled = get_driver_boolean_parameter(handle, "hardware",
+		kEnabledByDefault, true);
 	settings.testAnyCodec = get_driver_boolean_parameter(handle,
 		"test_any_codec", false, true);
 	settings.testPretend = get_driver_boolean_parameter(handle, "test_pretend",
