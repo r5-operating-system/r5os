@@ -13,6 +13,7 @@
 #include "driver.h"
 #include "r5_gpu.h"
 #include "r5_gpu_checks.h"
+#include "r5_gpu_maker.h"
 
 #include <driver_settings.h>
 
@@ -38,11 +39,15 @@ static const intel_gpu_device kIntelGpuDevices[] = {
  * named value wins, otherwise it is on only when this device's row is
  * R5_GPU_LEVEL_RELEASE ("From opt-in to default",
  * docs/GPU-ARCHITECTURE.md). No Intel row is release-supported, so every
- * switch stays opt-in. settings may be NULL (no file). Usable before
+ * switch stays opt-in. On a card that Intel's own driver is the default for,
+ * every switch is off, whatever the settings say (r5_gpu_maker.h): never both,
+ * and no step back to this one. settings may be NULL (no file). Usable before
  * r5_gpu_set_level(), from the accelerant's device setup too. */
 int
 intel_gpu_switch(void* settings, uint16 deviceID, const char* name)
 {
+	if (r5_gpu_maker_is_default(0x8086, deviceID))
+		return 0;
 	const intel_gpu_device* device = intel_gpu_find_device(deviceID);
 	uint32 level = device != NULL ? device->r5_level : R5_GPU_LEVEL_NONE;
 	int optOut = settings != NULL

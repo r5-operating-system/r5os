@@ -386,6 +386,8 @@ public:
 								BApplication(const char* signature);
 								~BApplication();
 
+			const char*			Signature() const { return fSignature; }
+
 			void				Run();
 			void				PostMessage(uint32 what);
 			void				WindowClosed();
@@ -394,6 +396,7 @@ private:
 			std::mutex			fLock;
 			std::condition_variable fChanged;
 			bool				fQuit;
+			const char*			fSignature;
 };
 
 extern BApplication* be_app;

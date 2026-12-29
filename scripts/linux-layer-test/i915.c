@@ -29,6 +29,7 @@ void i915_show(void);
 
 struct r5_core_card* shell_card_start(void);
 void shell_card_lose(void);
+void shell_card_rest(void);
 int shell_card_end(void);
 
 /* where the screen is in the card's table: 8 MB, not at the start */
@@ -131,6 +132,16 @@ shell_card_lose(void)
 {
 	sLoses = true;
 	intel_card_ignore_resets(1);
+}
+
+
+/* what R5 does with the card before the computer goes off */
+void
+shell_card_rest(void)
+{
+	r5_i915_rest(sCard);
+	CHECK(intel_card_idle());
+	sLoses = true;
 }
 
 

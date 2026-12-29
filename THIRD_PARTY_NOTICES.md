@@ -380,6 +380,20 @@ The files are Haiku's Intel display driver. Copyright the Haiku authors named in
 `distro/graphics/src/add-ons/kernel/busses/agp_gart/intel_gart.cpp` is Haiku's Intel GART module. Copyright the Haiku authors named in the file. License: MIT. The R5 blocks (Gen 8 and later GTT entries) are MIT. The Haiku header stays.
 
 `distro/graphics/src/add-ons/kernel/bus_managers/agp_gart/agp_gart.cpp` is Haiku's GART bus manager. Copyright the Haiku authors named in the file. License: MIT. The R5 block (`user_memset()` for the aperture) is MIT. The Haiku header stays.
+### Intel's drawing driver from Linux (intel_gpu)
+
+Location: built from Linux 7.3.11, https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.11.tar.xz (sha256 `8113b22d40f3b971283e134e5c666b3ad7f3874d9c1e9bbc0356ca3ff6cfc65e`), fetched unmodified by `scripts/apply-gpu-maker.py` when the image is built. The 545 files are listed in `docs/design/gpu-linux-core/i915-7.3.11.tsv`. With R5's own layer and shell they are one kernel driver, `/system/add-ons/kernel/drivers/bin/intel_gpu`, in the regular and the minimum image. It draws on the cards that are on in `r5_gpu_maker.h`.
+
+| Piece | Copyright | License |
+|---|---|---|
+| The core: Intel's `i915` without its screen code, 158 files | Intel Corporation, and the others that the files name | MIT |
+| Shared files of Linux's DRM and TTM, 25 files | Intel, Red Hat, VMware, Advanced Micro Devices, VA Linux Systems, Precision Insight, Tungsten Graphics, Code Aurora Forum, Valve, Canonical, Collabora, Keith Packard, Dave Airlie, David Herrmann, Daniel Vetter and others | MIT, or a permissive text in the file; nine of these and eleven headers offer the GPL or MIT, and R5 takes MIT |
+| Headers of Linux, compile time, 362 files | The same | The same |
+| `distro/third_party/linux-layer`: `lx/` and most of the locks, timers, devices and PCI | 2026 air/OS (airos-works/linux-drm, commit `c3868fd`) | MIT |
+| `distro/third_party/linux-layer`: fences, sharing of buffers, scatter lists | Beckhoff Automation GmbH & Co. KG, Matt Macy and the FreeBSD authors that the files name (freebsd/drm-kmod `649a5d179fe9`, freebsd/freebsd-src `a6b40d746b4b`) | BSD-2-Clause |
+
+No file under only the GPL, and none without a licence text, is read or copied. The build checks that for every file that the compiler opened (`scripts/linux-core.py deps`), and stops when one is not free. Every notice of copyright and every licence text: `LICENSES/Linux-graphics-core-Intel.txt`, written from the files by `scripts/linux-core.py notices`; the build stops when it does not match them. A release ships it with this list. No source offer is required. Intel does not endorse R5.
+
 ### VirtIO serial, tunnels, SMBIOS and unix sockets from air/OS
 
 Location: `distro/rest/src/add-ons/kernel/drivers/misc/virtio_console/` (`virtio_console.cpp`, `Jamfile`), `distro/rest/headers/private/drivers/virtio_console_driver.h`, `distro/rest/headers/private/virtio/virtio.h`, `distro/rest/src/add-ons/kernel/drivers/misc/Jamfile`, `distro/kernel/src/system/kernel/device_manager/device_manager.cpp`, `distro/desktop/build/jam/packages/Haiku`; `distro/rest/src/add-ons/kernel/network/stack/stack.cpp` and `.../datalink_protocols/loopback_frame/loopback_frame.cpp`; `distro/rest/headers/private/drivers/smbios.h` and `distro/rest/src/add-ons/kernel/generic/smbios/smbios.cpp`; `distro/rest/src/add-ons/kernel/network/protocols/unix/unix.cpp`.

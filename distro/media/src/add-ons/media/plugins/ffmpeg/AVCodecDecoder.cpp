@@ -1657,6 +1657,8 @@ AVCodecDecoder::_TryHardware()
 		codec = HardwareVideo::FindDecoder(fCodec->id, fHardwareSettings);
 		if (codec == NULL)
 			return;
+		if (!fHardwareSettings.testAnyCodec && !HardwareVideo::HasEngine())
+			return;
 		if (fHardwareDevice == NULL)
 			fHardwareDevice = HardwareVideo::GetDevice();
 		if (fHardwareDevice == NULL)
