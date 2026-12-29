@@ -577,6 +577,33 @@ test_ends(struct inode* inode, pgprot_t type, bool pool)
 }
 
 
+/* Buffers that come and go, each at an address of its own. It is what makes the
+   program's page tables grow in the other tests; scripts/linux-layer-root.sh
+   measures it. */
+void
+test_mmap_often(void)
+{
+	struct inode* inode = alloc_anon_inode(NULL);
+	const size_t size = PAGES * PAGE_SIZE;
+	struct buffer* buffer;
+	int i;
+
+	BUG_ON(IS_ERR(inode));
+	buffer = buffer_create(inode, 0, PAGE_KERNEL, false, false);
+	for (i = 0; i < 600; i++) {
+		char* address = show(buffer, 0, PAGES, true);
+
+		CHECK(host_program(PROGRAM_WRITE, address, 4, 0) == 0);
+		CHECK(host_program(PROGRAM_WRITE, address + size - PAGE_SIZE, 4, 0)
+			== 0);
+		CHECK(host_program(PROGRAM_DELETE, address, size, 0) == 0);
+	}
+	CHECK(atomic_read(&buffer->closed) == i);
+	buffer_free(buffer);
+	iput(inode);
+}
+
+
 /* one that moves does not touch the one beside it */
 static void
 test_neighbours(struct inode* inode)

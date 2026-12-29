@@ -947,6 +947,47 @@ repeat_test(const char* name, void (*run)(void), int repeats)
 }
 
 
+void
+layer_start(void)
+{
+	CHECK(lx_workqueue_init() == 0);
+	CHECK(lx_memory_init() == 0);
+	CHECK(lx_files_init() == 0);
+}
+
+
+void
+layer_end(void)
+{
+	lx_files_exit();
+	rcu_barrier();
+	lx_memory_exit();
+	start_rcu_row();
+	lx_rcu_exit();
+	check_rcu_row();
+	lx_workqueue_exit();
+	lx_timer_exit();
+}
+
+
+void
+layer_buffers(bool all, int rounds)
+{
+	int round;
+
+	for (round = 1; round <= rounds; round++) {
+		if (all)
+			test_mmap();
+		else
+			test_mmap_often();
+		rcu_barrier();
+		host_empty_heap();
+		host_note_memory(round, all ? "mark: all tests with buffers"
+			: "mark: buffers come and go");
+	}
+}
+
+
 /* With repeats, each part also runs on its own, up to three times that often. */
 void
 layer_test(int seconds, int rounds, int repeats)
@@ -985,15 +1026,14 @@ layer_test(int seconds, int rounds, int repeats)
 		{ "pages of files, many threads", test_file_pages_crowd },
 		{ "firmware", test_firmware },
 		{ "buffers in a program's memory", test_mmap },
+		{ "buffers that come and go", test_mmap_often },
 		{ "lists of what may go", test_lru },
 #ifdef R5_WITH_LINUX
 		{ "sharing, on Linux's own dma-resv.c", test_share },
 #endif
 	};
 
-	CHECK(lx_workqueue_init() == 0);
-	CHECK(lx_memory_init() == 0);
-	CHECK(lx_files_init() == 0);
+	layer_start();
 	for (round = 1; round <= rounds; round++) {
 		pr_info("round %d\n", round);
 		host_note_memory(round, "the start");
@@ -1015,13 +1055,5 @@ layer_test(int seconds, int rounds, int repeats)
 	pr_info("a signal\n");
 	test_signal();
 	test_signal_and_locks();
-
-	lx_files_exit();
-	rcu_barrier();
-	lx_memory_exit();
-	start_rcu_row();
-	lx_rcu_exit();
-	check_rcu_row();
-	lx_workqueue_exit();
-	lx_timer_exit();
+	layer_end();
 }

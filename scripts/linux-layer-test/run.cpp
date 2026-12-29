@@ -7,7 +7,8 @@
 /*!	The program that starts the tests of kernel.cpp. The layer reads and writes
 	its memory and it gets a signal, as the program of a graphics driver would.
 	A second thread uses the buffers that the driver shows in its memory.
-	Usage: linux_layer_run [seconds of the crowded test, default 20]
+	Usage: linux_layer_run [seconds of the crowded test, default 20] [repeats]
+	The other ways to use it are in scripts/linux-layer-root.sh.
 */
 
 
@@ -378,11 +379,13 @@ start_order_thread()
 	and page tables.
 */
 static int
-note_memory(int32 round)
+note_memory(int32 round, bool empty, const char* after = "no test runs")
 {
+	LayerTestNote note = { round, empty };
+	strlcpy(note.after, after, sizeof(note.after));
 	int device = open("/dev/" LINUX_LAYER_TEST_DEVICE, O_RDWR);
-	if (device < 0 || ioctl(device, LINUX_LAYER_TEST_NOTE_MEMORY, &round,
-			sizeof(round)) != 0) {
+	if (device < 0 || ioctl(device, LINUX_LAYER_TEST_NOTE_MEMORY, &note,
+			sizeof(note)) != 0) {
 		fprintf(stderr, "FAIL the use of memory: %s\n", strerror(errno));
 		return 1;
 	}
@@ -428,7 +431,7 @@ wait_until_quiet(int seconds)
 	int64 semaphores = 0;
 	int quiet = 0;
 	for (int i = 0; i < 180; i++) {
-		if (i % 5 == 0 && note_memory(0) != 0)
+		if (i % 5 == 0 && note_memory(0, false) != 0)
 			return 1;
 		system_info info;
 		get_system_info(&info);
@@ -447,11 +450,56 @@ wait_until_quiet(int seconds)
 }
 
 
+/*!	One page, and it is touched, so it needs a page table. */
+static bool
+area_comes_and_goes(void* address, uint32 where)
+{
+	area_id area = create_area("one page", &address, where, B_PAGE_SIZE,
+		B_NO_LOCK, B_READ_AREA | B_WRITE_AREA);
+	if (area < 0)
+		return false;
+	*static_cast<volatile uint32*>(address) = 1;
+	return delete_area(area) == B_OK;
+}
+
+
+/*!	What the kernel keeps for a program that has nothing any more. The layer has
+	no part in it. A page table is for 2 MB of addresses.
+*/
+static int
+measure_tables(int count)
+{
+	const addr_t kStart = 0x300000000000;
+	const addr_t kStep = 2 * 1024 * 1024;
+	bool good = note_memory(0, true, "mark: areas, the start") == 0;
+	for (int i = 0; i < count; i++) {
+		good &= area_comes_and_goes(reinterpret_cast<void*>(kStart),
+			B_EXACT_ADDRESS);
+	}
+	good &= note_memory(1, true, "mark: areas at one address") == 0;
+	for (int i = 0; i < count; i++)
+		good &= area_comes_and_goes(NULL, B_RANDOMIZED_ANY_ADDRESS);
+	good &= note_memory(2, true, "mark: areas at random addresses") == 0;
+	for (int i = 1; i <= count; i++) {
+		good &= area_comes_and_goes(reinterpret_cast<void*>(kStart + i * kStep),
+			B_EXACT_ADDRESS);
+	}
+	good &= note_memory(3, true, "mark: areas, each 2 MB further") == 0;
+	printf(good ? "passed\n" : "FAIL an area\n");
+	return good ? 0 : 1;
+}
+
+
 int
 main(int argc, char** argv)
 {
-	if (argc > 2 && strcmp(argv[1], "memory") == 0)
-		return note_memory(atoi(argv[2]));
+	if (argc > 2 && strcmp(argv[1], "memory") == 0) {
+		return note_memory(atoi(argv[2]), true,
+			argc > 3 ? argv[3] : "no test runs");
+	}
+	if (argc > 2 && strcmp(argv[1], "tables") == 0)
+		return measure_tables(atoi(argv[2]));
+	const bool buffers = argc > 3 && strcmp(argv[1], "buffers") == 0;
 	if (argc > 1 && strcmp(argv[1], "programs") == 0)
 		return list_programs();
 	if (argc > 2 && strcmp(argv[1], "quiet") == 0)
@@ -489,18 +537,28 @@ main(int argc, char** argv)
 		fprintf(stderr, "FAIL the driver: %s\n", strerror(errno));
 		return 1;
 	}
-	LayerTestRun run = {
-		argc > 1 ? atoi(argv[1]) : 20,
-		argc > 2 ? atoi(argv[2]) : 0
-	};
-	int result = ioctl(device, LINUX_LAYER_TEST_RUN, &run, sizeof(run));
+	int result;
+	if (buffers) {
+		LayerTestBuffers run = {
+			strcmp(argv[2], "all") == 0,
+			atoi(argv[3]),
+			argc > 4 && strcmp(argv[4], "last") == 0
+		};
+		result = ioctl(device, LINUX_LAYER_TEST_BUFFERS, &run, sizeof(run));
+	} else {
+		LayerTestRun run = {
+			argc > 1 ? atoi(argv[1]) : 20,
+			argc > 2 ? atoi(argv[2]) : 0
+		};
+		result = ioctl(device, LINUX_LAYER_TEST_RUN, &run, sizeof(run));
+	}
 	int error = errno;
 	close(device);
 	if (result != 0) {
 		fprintf(stderr, "FAIL the tests: %s\n", strerror(error));
 		return 1;
 	}
-	if (sSignals != 1) {
+	if (!buffers && sSignals != 1) {
 		fprintf(stderr, "FAIL %d signals\n", static_cast<int>(sSignals));
 		return 1;
 	}

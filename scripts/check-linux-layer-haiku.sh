@@ -189,4 +189,7 @@ for name in $(sed -n 's/^WRAPPED_KERNEL([^,]*, \([a-z_]*\),.*/\1/p' "$FROM/kerne
 done
 link linux_layer_test "${WRAP[@]}" "$OUT"/*.o "$OUT"/test/*.o
 cp "$OUT/linux_layer_test" "$TESTS/"
+# see scripts/linux-layer-root.sh
+echo yes > "$TESTS/linux_layer_repeat"
+echo yes > "$TESTS/linux_layer_buffers"
 echo "the tests for R5 are in $TESTS (${#WRAP[@]} calls counted)"

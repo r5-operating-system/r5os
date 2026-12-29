@@ -69,7 +69,14 @@ static const int kLinuxENOENT = 2;
 
 static const char* sDevices[] = { LINUX_LAYER_TEST_DEVICE, NULL };
 
-static int32 sStarted;
+// The layer starts and ends once per start of the driver.
+enum {
+	LAYER_NOT_STARTED,
+	LAYER_BUSY,
+	LAYER_IDLE,		// the next program can go on
+	LAYER_ENDED
+};
+static int32 sLayer = LAYER_NOT_STARTED;
 static int32 sFailed;
 static int32 sWarnings;
 static int32 sRefusals;
@@ -641,35 +648,40 @@ clone_user_area(addr_t base, void** _address)
 }
 
 
+static void
+unmap_program(area_id area, area_id orderArea)
+{
+	delete_area(orderArea);
+	delete_area(area);
+	sUser = NULL;
+	sOrder = NULL;
+}
+
+
 static status_t
-run_tests(const LayerTestRun& run)
+map_program(area_id& area, area_id& orderArea)
 {
 	void* user = NULL;
-	area_id area = clone_user_area(TEST_USER_BASE, &user);
+	area = clone_user_area(TEST_USER_BASE, &user);
 	if (area < 0)
 		return area;
 	sUser = static_cast<char*>(user);
 
 	void* order = NULL;
-	area_id orderArea = clone_user_area(LINUX_LAYER_TEST_ORDERS, &order);
+	orderArea = clone_user_area(LINUX_LAYER_TEST_ORDERS, &order);
 	if (orderArea < 0) {
 		delete_area(area);
 		return orderArea;
 	}
 	sOrder = static_cast<LayerTestOrder*>(order);
+	return B_OK;
+}
 
-	int error = lx_haiku_init("linux_layer_test");
-	if (error != 0) {
-		host_fail("the layer does not start");
-		delete_area(orderArea);
-		delete_area(area);
-		return B_ERROR;
-	}
-	layer_test(run.seconds, 3, run.repeats);
-	lx_haiku_exit();
-	delete_area(orderArea);
-	delete_area(area);
 
+/*!	After the layer has ended. */
+static status_t
+check_what_is_left()
+{
 	if (sAllocations != 0 || sFramesUsed != 0 || sRegions != 0) {
 		dprintf("stab: layer FAIL left: %" B_PRId64 " blocks, %" B_PRId64
 			" pages, %" B_PRId64 " mappings\n", sAllocations, sFramesUsed,
@@ -680,6 +692,69 @@ run_tests(const LayerTestRun& run)
 		return B_ERROR;
 	dprintf("stab: layer passed\n");
 	return B_OK;
+}
+
+
+static status_t
+run_tests(const LayerTestRun& run)
+{
+	area_id area;
+	area_id orderArea;
+	status_t status = map_program(area, orderArea);
+	if (status != B_OK)
+		return status;
+
+	if (lx_haiku_init("linux_layer_test") != 0) {
+		host_fail("the layer does not start");
+		unmap_program(area, orderArea);
+		return B_ERROR;
+	}
+	layer_test(run.seconds, 3, run.repeats);
+	lx_haiku_exit();
+	unmap_program(area, orderArea);
+	return check_what_is_left();
+}
+
+
+/*!	One program's share of the tests with buffers. */
+static status_t
+run_buffers(const LayerTestBuffers& run)
+{
+	const bool first
+		= atomic_test_and_set(&sLayer, LAYER_BUSY, LAYER_NOT_STARTED)
+			== LAYER_NOT_STARTED;
+	if (!first
+		&& atomic_test_and_set(&sLayer, LAYER_BUSY, LAYER_IDLE) != LAYER_IDLE) {
+		return B_BUSY;
+	}
+
+	area_id area;
+	area_id orderArea;
+	status_t status = map_program(area, orderArea);
+	if (status != B_OK) {
+		atomic_set(&sLayer, first ? LAYER_NOT_STARTED : LAYER_IDLE);
+		return status;
+	}
+	if (first) {
+		if (lx_haiku_init("linux_layer_test") != 0) {
+			host_fail("the layer does not start");
+			unmap_program(area, orderArea);
+			atomic_set(&sLayer, LAYER_ENDED);
+			return B_ERROR;
+		}
+		layer_start();
+	}
+	layer_buffers(run.all != 0, run.rounds);
+	if (run.last != 0) {
+		layer_end();
+		lx_haiku_exit();
+	}
+	unmap_program(area, orderArea);
+
+	status = run.last != 0 ? check_what_is_left()
+		: atomic_get(&sFailed) != 0 ? B_ERROR : B_OK;
+	atomic_set(&sLayer, run.last != 0 ? LAYER_ENDED : LAYER_IDLE);
+	return status;
 }
 
 
@@ -759,15 +834,19 @@ static status_t
 test_control(void* /*cookie*/, uint32 op, void* buffer, size_t length)
 {
 	LayerTestRun run;
-	int32 round;
+	LayerTestNote note;
+	LayerTestBuffers buffers;
 	void* argument;
 	size_t size;
 	if (op == LINUX_LAYER_TEST_RUN) {
 		argument = &run;
 		size = sizeof(run);
 	} else if (op == LINUX_LAYER_TEST_NOTE_MEMORY) {
-		argument = &round;
-		size = sizeof(round);
+		argument = &note;
+		size = sizeof(note);
+	} else if (op == LINUX_LAYER_TEST_BUFFERS) {
+		argument = &buffers;
+		size = sizeof(buffers);
 	} else
 		return B_DEV_INVALID_IOCTL;
 
@@ -778,18 +857,29 @@ test_control(void* /*cookie*/, uint32 op, void* buffer, size_t length)
 		return B_BAD_ADDRESS;
 	}
 	if (op == LINUX_LAYER_TEST_NOTE_MEMORY) {
-		host_note_memory(round, "no test runs");
+		note.after[sizeof(note.after) - 1] = '\0';
+		if (note.empty != 0)
+			host_empty_heap();
+		host_note_memory(note.round, note.after);
 		return B_OK;
+	}
+	if (op == LINUX_LAYER_TEST_BUFFERS) {
+		if (buffers.rounds < 0 || buffers.rounds > 1000)
+			return B_BAD_VALUE;
+		return run_buffers(buffers);
 	}
 	if (run.seconds < 1 || run.seconds > 600
 		|| run.repeats < 0 || run.repeats > 1000) {
 		return B_BAD_VALUE;
 	}
 
-	// The layer starts and ends once per start of the driver.
-	if (atomic_test_and_set(&sStarted, 1, 0) != 0)
+	if (atomic_test_and_set(&sLayer, LAYER_BUSY, LAYER_NOT_STARTED)
+			!= LAYER_NOT_STARTED) {
 		return B_BUSY;
-	return run_tests(run);
+	}
+	status_t status = run_tests(run);
+	atomic_set(&sLayer, LAYER_ENDED);
+	return status;
 }
 
 

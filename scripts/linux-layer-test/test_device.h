@@ -22,15 +22,32 @@ enum {
 	// Runs all tests, once. The argument is a LayerTestRun. B_OK when all
 	// passed, B_ERROR when one did not.
 	LINUX_LAYER_TEST_RUN = B_DEVICE_OP_CODES_END + 1,
-	// Writes the use of memory to the log. The argument is the int32 number of
-	// the round it is written with.
-	LINUX_LAYER_TEST_NOTE_MEMORY
+	// Writes the use of memory to the log. The argument is a LayerTestNote.
+	LINUX_LAYER_TEST_NOTE_MEMORY,
+	// Only the buffers in a program's memory. More programs can do it one after
+	// the other, and the layer stays until one says that it is the last. The
+	// argument is a LayerTestBuffers, the answer that of LINUX_LAYER_TEST_RUN.
+	LINUX_LAYER_TEST_BUFFERS
 };
 
 
 struct LayerTestRun {
 	int32	seconds;	// of the crowded test
 	int32	repeats;	// 0, or how often a part runs again to find a leak
+};
+
+
+struct LayerTestNote {
+	int32	round;
+	int32	empty;		// the kernel's heap gives back what it can first
+	char	after[48];
+};
+
+
+struct LayerTestBuffers {
+	int32	all;		// all tests with buffers, or 0: they come and go
+	int32	rounds;
+	int32	last;		// the layer ends
 };
 
 

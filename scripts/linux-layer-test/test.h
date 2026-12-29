@@ -91,7 +91,12 @@ int host_dma_left(void);
 char* host_card_sees(unsigned long long address, _Bool write);
 
 /* test.c */
+void layer_start(void);
+void layer_end(void);
 void layer_test(int seconds, int rounds, int repeats);
+/* between layer_start() and layer_end(): all of the tests with buffers in a
+   program's memory, or only buffers that come and go */
+void layer_buffers(_Bool all, int rounds);
 
 /* promises.c */
 void test_promises(void);
@@ -120,6 +125,7 @@ void test_lru(void);
 
 /* mmap.c */
 void test_mmap(void);
+void test_mmap_often(void);
 
 /* linux.c and share.c */
 void test_linux(void);
