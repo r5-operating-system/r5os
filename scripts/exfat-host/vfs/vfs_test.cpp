@@ -1710,6 +1710,12 @@ test_access_time()
 		mapped.Sync();
 		mapped.Map(0, "data");
 		check(mapped.SetAccessTime(kOld) == B_OK, "set that of a mapping");
+		File after("after", O_RDWR | O_CREAT);
+		after.SetSize(2 * B_PAGE_SIZE);
+		after.Sync();
+		after.SetAccessTime(kOld);
+		sClock += 50;
+		after.Map(0, "data");
 		File kept("kept", O_RDWR | O_CREAT);
 		kept.Write(0, "data");
 		kept.SetTime(kOld);
@@ -1726,15 +1732,18 @@ test_access_time()
 	}
 	remount();
 	struct stat stat = File("read").GetStat();
-	check(stat.st_atim.tv_sec == kOld + 20 && stat.st_mtim.tv_sec == 1766000050,
-		"the access time that was set, and the time of the write");
+	check(stat.st_atim.tv_sec == kOld + 20 && stat.st_mtim.tv_sec == 1766000150,
+		"the access time that was set, and the time of the close");
 	check(File("mapped").GetStat().st_atim.tv_sec == kOld, "of the mapping");
+	stat = File("after").GetStat();
+	check(stat.st_atim.tv_sec == kOld && stat.st_mtim.tv_sec == 1766000200,
+		"a write through mmap() after that sets the modification time");
 	stat = File("kept").GetStat();
 	check(stat.st_atim.tv_sec == kOld + 10 && stat.st_mtim.tv_sec == kOld,
 		"both times that were set");
 	stat = File("written").GetStat();
-	check(stat.st_atim.tv_sec == 1766000150
-		&& stat.st_mtim.tv_sec == 1766000150, "a write sets both again");
+	check(stat.st_atim.tv_sec == 1766000200
+		&& stat.st_mtim.tv_sec == 1766000200, "a write sets both again");
 }
 
 
@@ -2857,6 +2866,39 @@ test_unlink_stat_race()
 			else
 				race([] { return false; }, step, use, remove);
 			check(file.ReadAll() == "data", "it can still be read");
+		}
+	}
+	// With data that is not written yet, and deleted while the folder is looked
+	// up, before the locks. Or a file with a shorter name gets the place of the
+	// entry then.
+	const char* kName = "a-name-in-two-parts";
+	for (int step = 1; step <= kRaceSteps; step++) {
+		for (int kind = 0; kind < 4; kind++) {
+			const bool replaced = kind >= 2;
+			File file(kName, O_RDWR | O_CREAT);
+			file.Write(0, "data");
+			auto use = [&] {
+				check(file.SetAccessTime(1700000000) == B_OK,
+					"set the access time");
+			};
+			auto remove = [&] {
+				unlink_root(kName);
+				if (replaced)
+					check(Folder().MakeFile("new", "new") == B_OK, "make a file");
+			};
+			if (kind % 2 == 0)
+				race(file.Private(), step, remove, use);
+			else
+				race([] { return false; }, step, use, remove, "get_vnode");
+			check(file.ReadAll() == "data", "it can still be read");
+			if (((Volume*)sVolume.private_volume)->IsReadOnly()) {
+				check(false, "the volume can still be written");
+				return;
+			}
+			if (replaced) {
+				check(read_file("new") == "new", "the new file");
+				unlink_root("new");
+			}
 		}
 	}
 }

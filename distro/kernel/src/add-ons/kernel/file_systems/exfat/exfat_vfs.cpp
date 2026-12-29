@@ -940,7 +940,7 @@ set_file_size(Inode* inode, off_t size, bool writeBack)
 	fill_node(inode, &node, parent.held ? &parent.node : NULL);
 	status = exfat_set_size(volume->Store(), volume->Disk(),
 		parent.held ? &parent.node : NULL, &node, (uint64)size, valid,
-		&time, writeBack);
+		&time, writeBack ? EXFAT_TIME_MODIFY | EXFAT_TIME_ACCESS : 0);
 	note_disk(volume, status);
 	if (status == B_OK) {
 		adopt(inode, &node, parent.held ? parent.inode : volume->RootNode());
@@ -956,7 +956,7 @@ set_file_size(Inode* inode, off_t size, bool writeBack)
 		inode->ApplyCacheSize(oldSize);
 		inode->SetChanged();
 		if (writeBack)
-			inode->SetTimeKept(false);
+			inode->ClearKeptTimes();
 		if (size < oldSize) {
 			// The page writer can still have a page of the part that is gone.
 			// It must be done before the file can grow again, or it writes the
@@ -1044,15 +1044,6 @@ exfat_write_stat(fs_volume* _volume, fs_vnode* _node, const struct stat* stat,
 		| B_STAT_MODIFICATION_TIME
 			| B_STAT_CREATION_TIME | B_STAT_ACCESS_TIME
 			| B_STAT_CHANGE_TIME)) != 0) {
-		// The commit of data that is still to be written sets both times. When
-		// only the access time is given, the file gets the current time as the
-		// modification time here, and the commit leaves both as they are.
-		// (Looked up before MetaLock(): it locks the pages of the file.)
-		const bool accessOnly = (mask & B_STAT_ACCESS_TIME) != 0
-			&& (mask & B_STAT_MODIFICATION_TIME) == 0
-			&& inode->IsFile() && !inode->IsTimeKept()
-			&& (inode->NeedsCommit() || has_unwritten_pages(inode,
-				inode->ValidSize(), inode->Size()));
 		held_parent parent;
 		held_parent grand;
 		status = hold_parent(volume, inode, &parent, &grand);
@@ -1116,18 +1107,15 @@ exfat_write_stat(fs_volume* _volume, fs_vnode* _node, const struct stat* stat,
 			status = exfat_set_times(volume->Store(), volume->Disk(),
 				parent.held ? &parent.node : NULL, &node, EXFAT_TIME_CREATE,
 				&createTime);
-		if (status == B_OK && accessOnly) {
-			const exfat_time now = current_time();
-			status = exfat_set_times(volume->Store(), volume->Disk(),
-				parent.held ? &parent.node : NULL, &node, EXFAT_TIME_MODIFY,
-				&now);
-		}
 		note_disk(volume, status);
 		if (status == B_OK) {
 			// A copy sets the time on the open file, after the last write. The
-			// commit at close must not replace it with the current time.
-			if ((mask & B_STAT_MODIFICATION_TIME) != 0 || accessOnly)
-				inode->SetTimeKept(true);
+			// commit at close must not replace it with the current time. An
+			// access time alone does not keep the modification time.
+			if ((mask & B_STAT_MODIFICATION_TIME) != 0)
+				inode->KeepTimes(EXFAT_TIME_MODIFY | EXFAT_TIME_ACCESS);
+			if ((mask & B_STAT_ACCESS_TIME) != 0)
+				inode->KeepTimes(EXFAT_TIME_ACCESS);
 			adopt(inode, &node, parent.held ? parent.inode
 				: volume->RootNode());
 			if (parent.held)
@@ -1181,7 +1169,7 @@ grow_file(Inode* inode, off_t oldSize, off_t size)
 			fill_node(inode, &node, parent.held ? &parent.node : NULL);
 			status = exfat_set_size(volume->Store(), volume->Disk(),
 				parent.held ? &parent.node : NULL, &node, (uint64)size,
-				inode->CommittedValid(), NULL, false);
+				inode->CommittedValid(), NULL, 0);
 			note_disk(volume, status);
 			if (status == B_OK) {
 				adopt(inode, &node, parent.held ? parent.inode
@@ -1367,7 +1355,7 @@ exfat_write(fs_volume* _volume, fs_vnode* _node, void* _cookie, off_t pos,
 		if (pos <= valid && pos + (off_t)written > valid)
 			inode->SetValidLength((uint64)(pos + (off_t)written));
 		inode->SetDataDirty(true);
-		inode->SetTimeKept(false);
+		inode->ClearKeptTimes();
 		inode->MetaUnlock();
 		inode->SetChanged();
 	}
@@ -1739,7 +1727,8 @@ commit_entry(Inode* inode, uint64 valid)
 	exfat_time time = current_time();
 	status = exfat_set_size(volume->Store(), volume->Disk(),
 		parent.held ? &parent.node : NULL, &node, (uint64)inode->Size(),
-		valid, &time, !inode->IsTimeKept());
+		valid, &time,
+		(EXFAT_TIME_MODIFY | EXFAT_TIME_ACCESS) & ~inode->KeptTimes());
 	note_disk(volume, status);
 	if (status == B_OK) {
 		adopt(inode, &node, parent.held ? parent.inode : volume->RootNode());

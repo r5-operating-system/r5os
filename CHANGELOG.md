@@ -23,7 +23,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 **What changed.**
 
 - The volume counts its writes (from `cc068c0dc2`). `exfat_fsync()` does nothing when nothing was written since the last successful flush. R5 reads the counter after the entry is written, so a second `fsync()` costs nothing either.
-- An access time that a program sets is kept. The modification time is then the moment of that call.
+- An access time that a program sets is kept when the file is closed. The modification time still becomes that of the write: the inode remembers for each of the two whether it was set after the last write.
 - `hold_folder_above()` in `exfat_vfs.cpp` replaces four copies of the same code, and gives `B_ENTRY_NOT_FOUND` for a removed folder (from `943051ba6b`).
 
 **The two points of the last review of 1309.** R5 already had both right. When a rename fails while the old name is taken away, R5 restores the old entry, or stops writing to the volume and leaves the new entry (`deactivate_set()`, `exfat_rename()`). A file opened with `O_NOCACHE` gets its file cache back when it is closed (`exfat_free_cookie()`). The first one now has a test of its own.
