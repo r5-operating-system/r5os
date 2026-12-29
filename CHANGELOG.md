@@ -12,6 +12,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-29 - Web fonts: no wrong letters, and no crash when programs open fonts at once
+
+- **Problem:** two faults in app_server with fonts that a program brings itself, such as the web fonts of WebPositive. Every program has its own list of fonts, but they open them in one FreeType library, and nothing locked that: programs that start or end at the same moment could break its list and crash app_server, and with it the desktop. And the store of drawn letters told fonts apart by numbers that start over in every program, so one program's text could be drawn and measured with the letters of another's font, or read memory that was given back.
+- **What changed:** one lock around opening and closing a font (`FontManager::OpenFace()`, `OpenMemoryFace()`, `CloseFace()`). Each font has a number that is never used again (`FontStyle::UniqueID()`), and its letters are removed when it goes. R5's Skia drawing (`SkiaText.cpp`) had the same mistake for fonts loaded from a file; it uses that number too.
+- **From others:** both repairs are RenkuOS pull request 2372 by DruSatori (`THIRD_PARTY_NOTICES.md`). The Skia part and the clearing when the data of a font is replaced are R5's.
+- **Limits:** the tests of that pull request are not taken over; R5's build does not run them. A second web font with the same name as one that is open is still refused, so a site that splits a font in parts gets another font for some letters (#6417). Whether these faults caused a report about strange letters (#3327, #3548) is not looked into yet.
+- **Tested:** the changed files pass a syntax check with R5's compiler. Nothing was linked, no image was built, and none of it has run yet.
+
 ## 2026-12-29 - Online accounts: signing in at a Mastodon server, and two crashes by hostile answers
 
 - **Problem:** Postan, the Mastodon program that is being written, needs a sign-in at a server that the person chooses. The Online Accounts Kit knew only providers with a fixed address and a token that is refreshed. Two parts below it were not safe for an answer from any server: `BJson` calls itself for each object or array inside another, so a small text of only `[` used up the stack of the thread and crashed the program. `BHttpRequest` kept reading headers that never end, kept a whole chunk in memory whatever size the server named, and never stopped, at full processor use, when a server closed the connection in the middle of a line or a chunk.

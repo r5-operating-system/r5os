@@ -69,6 +69,7 @@ SECTIONS = {
     "wpa_supplicant": ["wpa_supplicant"],
     "USB audio and MIDI behavior from RenkuOS": ["RenkuOS", "Haiku"],
     "Desktop font and text fixes from RenkuOS": ["RenkuOS", "Haiku"],
+    "Web font fixes from RenkuOS": ["RenkuOS", "Haiku"],
     "ActivityMonitor temperatures from RenkuOS": ["RenkuOS", "Haiku"],
     "Registrar fix from RenkuOS": ["RenkuOS", "Haiku"],
     "USB, input and Bluetooth fixes from air/OS": ["air/OS", "Haiku"],
