@@ -195,6 +195,15 @@ URLInputGroup::URLTextView::~URLTextView()
 void
 URLInputGroup::URLTextView::MessageReceived(BMessage* message)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+	// SPDX-License-Identifier: MIT
+	// Edits that don't come through KeyDown() (paste, cut, clear, drops)
+	// must lock the URL input as well, or a page load in progress
+	// replaces what the user entered.
+	BString previousText = Text();
+	// SPDX-SnippetEnd
+
 	switch (message->what) {
 		case MSG_CLEAR:
 			SetText("");
@@ -204,6 +213,17 @@ URLInputGroup::URLTextView::MessageReceived(BMessage* message)
 			BTextView::MessageReceived(message);
 			break;
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+	// SPDX-License-Identifier: MIT
+	if (IsFocus() && !fURLInputGroup->IsURLInputLocked()
+		&& previousText != Text()) {
+		fURLInputGroup->MarkAsInvalid(false);
+		fURLInputGroup->Invalidate();
+		fURLInputGroup->LockURLInput();
+	}
+	// SPDX-SnippetEnd
 }
 
 
