@@ -25,7 +25,7 @@ The R5Book (`docs/r5book/index.html`) shows each part with a picture, what it is
 | `libr5archive.so` | `<R5Archive.h>` | `distro/archive` | The Archive Kit (`namespace BArchiveKit`): `BArchive` and `BArchiveEntry` (read an archive), `BArchiveWriter` (make one), `BArchiveRoster` (the installed formats and the choices of Settings, Archives), and `r5_archive_mount()` (open an archive as a read-only folder). Formats are add-ons in `add-ons/ArchiveReaders`: zip, and tar (with tar.gz, tar.bz2, tar.xz and tar.zst), 7z, rar and cab on libarchive. R5's own, MIT. Both images. It links `libr5admin.so` for the mount request. See "Archive Kit" below |
 | `libr5storage.so` | `<R5Storage.h>` | `distro/storage` | An account's folders that `find_directory()` has no constant for: `r5_find_documents_directory()`, and since 10 Dec 2026 every standard folder (`r5_find_user_folder()`, `r5_user_folder_name()`). Since 8 Dec 2026 also the disk checks (`namespace BStorageKit`): `BSystemCheck` (the other operating systems on a disk, and whether R5 can go next to them), `r5_is_windows_volume()` and `r5_get_esp_system_folders()`; since 14 Dec 2026 `r5_is_haiku_loader()`; since 17 Dec 2026 `r5_install_file()`. R5's own, MIT. Both images. It links `libbe` only. Writan and the PDF printer use the folders; the Installer, installer-check, mount_server, DriveSetup and the update service the disk checks; Data translations (Settings page and launcher) `r5_install_file()`. See "Storage calls" and "Disk checks" below |
 | `libr5media.so` | `<R5Media.h>` | `distro/media/lib` | Media calls (added 18 Dec 2026, #5679): the audio devices (`r5_media_get_audio_devices()`, the default one, choosing one), virtual surround (read, write through the lock, the value the running mixer started with) and restarting the media services. R5's own, MIT. Both images. It links `libbe`, `libmedia` and `libr5ui.so`. The Sound page of Settings, the Deskbar speaker (desklink) and Media use it. See "Media calls" below |
-| `libr5graphics.so` | `<GraphicsKit.h>`: `<GPUDevice.h>`, `<VulkanView.h>` | `distro/graphics/lib` | The Graphics Kit (`namespace BGraphicsKit`, added 28 Dec 2026): `BGPUDevice` (the program's shared Vulkan device) and `BVulkanView` (a view that a program draws in with Vulkan). R5's own, MIT. Both images. It links only `libbe` and opens `libvulkan.so` itself. See "Graphics Kit" below |
+| `libr5graphics.so` | `<GraphicsKit.h>`: `<GPUDevice.h>`, `<VulkanView.h>`, `<VideoPicture.h>`, `<VideoView.h>` | `distro/graphics/lib` | The Graphics Kit (`namespace BGraphicsKit`, added 28 Dec 2026): `BGPUDevice` (the program's shared Vulkan device) `BVulkanView` (a view that a program draws in with Vulkan), `BVideoPicture` (one picture of a video) and `BVideoView` (a view that shows them). R5's own, MIT. Both images. It links only `libbe` and opens `libvulkan.so` itself. See "Graphics Kit" below |
 | `libr5update.so` | `<R5Update.h>` | `distro/update/lib` | The client side of the R5 update service (`update_service`, uid 0): check now, the service's state, and Login's "this start reached Sign in". R5's own, MIT. Both images. It links `libr5admin.so`. See "Update service" below |
 | `libr5networksettings.so` | `<NetworkSettingsAddOn.h>` | `distro/network/settings` | The classes and views the network settings add-ons share (added 24 Dec 2026, #5911). Haiku's code, MIT, moved out of the Network program. Both images. See "Network settings add-ons" below |
 
@@ -1633,8 +1633,9 @@ Added 13 Dec 2026 (`docs/design/GPU-SENSORS.md`, #4716), in the same library, he
 |---|---|
 | `r5_get_next_sensor_info(int32* cookie, r5_sensor_info*)` | One sensor per call, as `get_next_team_info()`: GPUs first (`/dev/sensors/gpu/<driver>/<n>`), then the processor (`amd_thermal`, `pch_thermal`), then ACPI zones and `/dev/sensor`. `B_BAD_VALUE` when there are no more. A sensor that does not answer is skipped, and so is a temperature below -40 °C or above 150 °C (an ACPI zone without a reading reports 429496729 °C). Each call lists the sensors again; a program that reads many uses the class |
 | `r5_sensor_info` | `device`, `label` (fixed English: "GPU", "GPU hot spot", "GPU memory", "GPU clock", "GPU memory clock", "GPU load", "CPU", or the ACPI zone's name), `source` (`B_SENSOR_SOURCE_GPU`, `_CPU`, `_ZONE`), `kind` (`B_SENSOR_TEMPERATURE`, `_TEMPERATURE_HOT_SPOT`, `_TEMPERATURE_MEMORY` in milli-°C; `B_SENSOR_CLOCK`, `_MEMORY_CLOCK` in kHz; `B_SENSOR_LOAD` in per mille), `index` (which GPU, CPU or zone), `throttle` (GPU only: `B_SENSOR_THROTTLE_THERMAL`, `_POWER`, `_CURRENT`, `_OTHER`), `value`, `time` |
-| `r5_get_gpu_activity(int32 gpu, r5_gpu_activity_info*)` | One GPU: `flags` (`B_GPU_ACCELERATED` when the GPU draws the desktop: it renders and passed its checks, or its driver's settings name `gpu_compositor true`, the rule app_server uses; since 14 Dec 2026, before only the passed checks), PCI `vendor` and `device`, the card's `name`, `node`, dedicated memory (`vram_total`, `vram_used`) and shared memory (`shared_total`, `shared_used`, the GART) in bytes, and up to `B_GPU_MAX_ENGINES` engines: `engine` (`B_GPU_ENGINE_3D`, `_COMPUTE`, `_COPY`, `_VIDEO_DECODE`, `_VIDEO_ENCODE`), `flags` (`B_GPU_ENGINE_MEASURED`: `busy_ns` is R5's own count of its jobs; `B_GPU_ENGINE_FIRMWARE`: `percent_x100` is the firmware's figure), `busy_ns` (rises only; load is its rise between two readings), `percent_x100` (-1 when there is none) |
+| `r5_get_gpu_activity(int32 gpu, r5_gpu_activity_info*)` | One GPU: `flags` (`B_GPU_ACCELERATED` when the GPU draws the desktop: it renders and passed its checks, or its driver's settings name `gpu_compositor true`, the rule app_server uses; since 14 Dec 2026, before only the passed checks), PCI `vendor` and `device`, the card's `name`, `node`, dedicated memory (`vram_total`, `vram_used`) and shared memory (`shared_total`, `shared_used`, the GART) in bytes, and up to `B_GPU_MAX_ENGINES` engines: `engine` (`B_GPU_ENGINE_3D`, `_COMPUTE`, `_COPY`, `_VIDEO_DECODE`, `_VIDEO_ENCODE`), `flags` (`B_GPU_ENGINE_MEASURED`: `busy_ns` is R5's own count of its jobs; `B_GPU_ENGINE_FIRMWARE`: `percent_x100` is the firmware's figure), `busy_ns` (rises only; load is its rise between two readings), `percent_x100` (-1 when there is none). Since 29 Dec 2026 `driver` at the end: the maker's driver that draws (`i915`, `amdgpu`), empty when it is R5's own |
 | `r5_is_gpu_accelerated()` | `true` when a GPU draws the desktop: `B_GPU_ACCELERATED` of GPU 0, or, for a driver without a sensor node, the same rule on its render node. The one place outside app_server that holds that rule (since 14 Dec 2026); Settings › Information asks it. A program that shows "hardware accelerated" calls this instead of reading the GPU capabilities itself |
+| `r5_gpu_maker_name(uint32 vendor)` | "Intel" or "AMD" for the PCI vendor of a graphics card, `NULL` for any other (29 Dec 2026). With `driver` above, Settings › Display and Device Manager say "Intel driver (i915)" |
 | `r5_get_next_gpu_client_info(int32 gpu, int32* cookie, r5_gpu_client_info*)` | One team that has the GPU open per call: `team`, `uid`, `files` (open render-node files), `busy_ns[engine - 1]` (the team's own jobs, rising), `vram_bytes` and `shared_bytes` (buffers the team made; a shared buffer counts for its maker) |
 | `BSensorRoster()`, `InitCheck()` | Takes the list of sensors and GPUs once and keeps their nodes open, so a graph reads each value without searching again |
 | `CountSensors()`, `GetSensorInfo(index, r5_sensor_info*)` | The sensors of that list, read again on every call |
@@ -1676,6 +1677,30 @@ The kernel side is private: three calls on the GPU interface (`R5_GPU_GET_SENSOR
 | `AddWait(semaphore, value, stages)`, `AddSignal(semaphore, value, stages)` | Protected, only in `Render()`: semaphores for this frame. `B_NOT_ALLOWED` elsewhere |
 
 A class that overrides `AttachedToWindow()`, `DetachedFromWindow()`, `FrameResized()`, `MessageReceived()`, `Show()` or `Hide()` calls the version of `BVulkanView` as well. Both classes have a private data pointer and reserved room; `BVulkanView` has eight reserved virtual functions. User: VulkanTeapot.
+
+`BVideoPicture` is one picture of a video. When the graphics card decoded it, it stays there. Copies of the object stand for the same picture, and the decoder gets the memory back with the last one.
+
+| Call | What it does |
+|---|---|
+| `InitCheck()` | `B_OK` when there is a picture, else `B_NO_INIT` |
+| `ReadFrom(track, header)` | The next picture of a `BMediaTrack`, as `ReadFrames()`; the two can be mixed. `B_NOT_SUPPORTED` when the decoder can only do `ReadFrames()` |
+| `SetTo(bitmap)` | A copy of a `BBitmap`, for cover art or a video that is one already |
+| `Unset()` | Lets the picture go |
+| `Width()`, `Height()`, `Aspect()`, `IsOnGPU()` | Its size in pixels, its shape on the screen, and where it is |
+
+`ReadFrom()` asks the decoder through `BMediaTrack::Perform()` with the selector `B_DECODER_READ_PICTURE` (`<DecoderPicture.h>`, private). A decoder of another add-on answers `B_NOT_SUPPORTED`. `libmedia` has no new symbol.
+
+`BVideoView` is a `BVulkanView` that shows pictures. The graphics card makes the colors and the size, with the matrix and range that the FFmpeg add-on found (`VideoColors.h`). All calls work from any thread.
+
+| Call | What it does |
+|---|---|
+| `BVideoView(frame, name, resizingMode, flags)`, `BVideoView(name, flags)` | The second one is for a layout |
+| `SetPicture(picture)` | Shows it until the next one. An empty one makes the view black. After a lost device the program gives a new picture |
+| `SetVideoFrame(rect)`, `VideoFrame()` | Where the video goes in the view. With `BRect()` it is as large as fits |
+| `SetSmooth(bool)`, `IsSmooth()` | Whether pixels go over into each other at another size. On at the start |
+| `SetOverlay(bitmap, where)` | A copy of a `B_RGBA32` or `B_RGB32` bitmap over the video, such as a subtitle; `NULL` takes it away |
+
+User: MediaPlayer, off by default (`docs/FFMPEG.md`, "Showing it without a copy").
 
 ## Network settings add-ons
 

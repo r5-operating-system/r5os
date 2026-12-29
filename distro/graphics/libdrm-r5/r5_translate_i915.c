@@ -520,11 +520,16 @@ r5_i915_getparam(int fd, struct drm_i915_getparam *param)
 		case I915_PARAM_CMD_PARSER_VERSION:
 			value = 0;
 			break;
-		/* What Linux answers on this hardware (step T trace); a probe,
-		 * so not printed on every start (step I3d). */
+		/* As Linux: 1 when it runs, 0 when it does not, and an error when
+		 * nobody asked for it. A probe, so not printed on every start (step
+		 * I3d). */
 		case I915_PARAM_HUC_STATUS:
-			r5_drm_quiet();
-			return r5_drm_fail(EOPNOTSUPP);
+			if (intel.huc == R5_GPU_INTEL_HUC_OFF) {
+				r5_drm_quiet();
+				return r5_drm_fail(EOPNOTSUPP);
+			}
+			value = intel.huc == R5_GPU_INTEL_HUC_RUNS;
+			break;
 		case I915_PARAM_PXP_STATUS:
 		case I915_PARAM_OA_TIMESTAMP_FREQUENCY:
 		case I915_PARAM_MMAP_GTT_COHERENT:

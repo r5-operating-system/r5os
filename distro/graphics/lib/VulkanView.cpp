@@ -111,6 +111,11 @@ public:
 			std::vector<VkSemaphoreSubmitInfo> fWaits;
 			std::vector<VkSemaphoreSubmitInfo> fSignals;
 			bool				fRendering;
+			void				(*fSubmitHook)(void* data, bool submitted);
+			void*				fSubmitData;
+			void				(*fHiddenHook)(void* data, uint32 slot);
+			void*				fHiddenData;
+			SharedDevice*		fShared;
 
 private:
 	static	status_t			_ThreadEntry(void* data);
@@ -128,8 +133,9 @@ private:
 			bool				_IsQuitting();
 			void				_SetStatus(status_t status);
 			status_t			_Check(VkResult result);
+			void				_Submitted(bool submitted);
+			void				_Hidden();
 
-			SharedDevice*		fShared;
 			VkSurfaceKHR		fSurface;
 			VkCommandPool		fCommandPool;
 			frame_slot			fSlots[B_VULKAN_FRAMES_IN_FLIGHT];
@@ -161,6 +167,10 @@ BVulkanView::Private::Private(BVulkanView* view, uint32 options)
 	fSurfaceStatus(B_NO_INIT),
 	fDevice(NULL),
 	fRendering(false),
+	fSubmitHook(NULL),
+	fSubmitData(NULL),
+	fHiddenHook(NULL),
+	fHiddenData(NULL),
 	fShared(NULL),
 	fSurface(VK_NULL_HANDLE),
 	fCommandPool(VK_NULL_HANDLE),
@@ -685,6 +695,7 @@ BVulkanView::Private::_Wait()
 		if (next <= system_time()) {
 			if (_IsSeen())
 				return B_OK;
+			_Hidden();
 			next = system_time() + kLookInterval;
 		}
 
@@ -795,11 +806,12 @@ BVulkanView::Private::_DrawFrame()
 	fRendering = true;
 	status = fView->Render(frame);
 	fRendering = false;
-	if (status != B_OK)
+	if (status == B_OK)
+		status = _Check(d.EndCommandBuffer(slot.commands));
+	if (status != B_OK) {
+		_Submitted(false);
 		return status;
-	status = _Check(d.EndCommandBuffer(slot.commands));
-	if (status != B_OK)
-		return status;
+	}
 
 	VkCommandBufferSubmitInfo commands = {};
 	commands.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO;
@@ -825,6 +837,7 @@ BVulkanView::Private::_DrawFrame()
 	d.ResetFences(d.fDevice, 1, &slot.done);
 	lock->Lock();
 	result = d.QueueSubmit2(queue, 1, &submit, slot.done);
+	_Submitted(result == VK_SUCCESS);
 	if (result == VK_SUCCESS) {
 		slot.submitted = true;
 		result = d.QueuePresentKHR(queue, &present);
@@ -845,6 +858,32 @@ BVulkanView::Private::_DrawFrame()
 	if (status == B_OK)
 		fSurfacesLost = 0;
 	return status;
+}
+
+
+void
+BVulkanView::Private::_Submitted(bool submitted)
+{
+	if (fSubmitHook != NULL)
+		fSubmitHook(fSubmitData, submitted);
+	fSubmitHook = NULL;
+}
+
+
+/*!	There is a frame to draw, and nobody sees it. */
+void
+BVulkanView::Private::_Hidden()
+{
+	if (fHiddenHook == NULL)
+		return;
+	SharedDevice& d = *fShared;
+	for (uint32 i = 0; i < B_VULKAN_FRAMES_IN_FLIGHT; i++) {
+		// A slot that is still busy has its turn at the next look.
+		if (!fSlots[i].submitted || d.WaitForFences(d.fDevice, 1,
+				&fSlots[i].done, VK_TRUE, 0) == VK_SUCCESS) {
+			fHiddenHook(fHiddenData, i);
+		}
+	}
 }
 
 
@@ -1129,6 +1168,31 @@ BVulkanView::AddSignal(VkSemaphore semaphore, uint64 value,
 	info.stageMask = stages;
 	fPrivate->fSignals.push_back(info);
 	return B_OK;
+}
+
+
+void
+BVulkanView::_CallAfterSubmit(void (*hook)(void* data, bool submitted),
+	void* data)
+{
+	fPrivate->fSubmitHook = hook;
+	fPrivate->fSubmitData = data;
+}
+
+
+void
+BVulkanView::_CallWhenHidden(void (*hook)(void* data, uint32 slot),
+	void* data)
+{
+	fPrivate->fHiddenHook = hook;
+	fPrivate->fHiddenData = data;
+}
+
+
+SharedDevice*
+BVulkanView::_Shared() const
+{
+	return fPrivate->fShared;
 }
 
 

@@ -10,6 +10,8 @@
 
 
 #include <GPUDevice.h>
+#include <VideoPicture.h>
+#include <VideoView.h>
 #include <VulkanView.h>
 
 

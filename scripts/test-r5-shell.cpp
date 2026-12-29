@@ -645,6 +645,7 @@ new_init(bool lists)
 {
 	gLists = lists;
 	memset(&gCoreOps, 0, sizeof(gCoreOps));
+	gCoreOps.name = "made up core";
 	gCoreOps.facts = core_facts;
 	gCoreOps.lost = core_lost;
 	gCoreOps.enter = core_enter;
@@ -2072,6 +2073,44 @@ test_destroyed()
 }
 
 
+static uint64
+simple_mark(R5Shell::File* file, uint32 op)
+{
+	r5_gpu_bo_mark in = make<r5_gpu_bo_mark>();
+	in.handle = 1;
+	in.op = op;
+	CHECK("mark", call(file, R5_GPU_BO_PRESENT_MARK, &in, sizeof(in)) == B_OK);
+	return in.sequence;
+}
+
+
+/* A picture is shown when its job on ring 0 is done, also while the video ring
+ * works on a later one. */
+static void
+test_mark()
+{
+	gHostWait = pass_time;
+	R5Shell::File* file = simple_file(3);
+	uint64 video;
+	uint64 copy;
+	CHECK("only video", simple_submit(file, 1, 0, 5, &video) == B_OK);
+	CHECK("no mark", simple_mark(file, R5_GPU_MARK_SET) == 0);
+	new_finish(video);
+	gCard->Retire();
+	CHECK("copy", simple_submit(file, 0, 0, 6, &copy) == B_OK
+		&& simple_submit(file, 1, 0, 7, &video) == B_OK && video > copy);
+	CHECK("the copy", simple_mark(file, R5_GPU_MARK_SET) == copy);
+	new_finish(copy);
+	gCard->Retire();
+	CHECK("still the copy", simple_mark(file, R5_GPU_MARK_GET) == copy
+		&& simple_wait(file, copy) == B_OK && simple_wait(file, video) != B_OK);
+	new_finish(video);
+	gCard->Retire();
+	CHECK("both", simple_wait(file, video) == B_OK);
+	gCard->Free(file);
+}
+
+
 /* Two jobs end while the shell looks for jobs that are done, the first one just
  * after the shell looked at it. The program may go on when the second one is done,
  * so the first may not come later. */
@@ -2401,6 +2440,10 @@ test_enter()
 	gNoRoom = 1;
 	CHECK("sensors", gCard->SensorControl(R5_GPU_GET_ACTIVITY, &activity,
 		sizeof(activity)) == B_NO_MEMORY);
+	activity = make<r5_gpu_activity>();
+	CHECK("the driver's name", gCard->SensorControl(R5_GPU_GET_ACTIVITY,
+		&activity, sizeof(activity)) == B_OK
+		&& strcmp(activity.driver, "made up core") == 0);
 	gNoRoom = 3;
 	gEntered = 0;
 	gCard->Free(file);
@@ -2991,6 +3034,7 @@ main(int argc, char** argv)
 	test_copies();
 	test_info();
 	test_destroyed();
+	test_mark();
 	test_both();
 	test_place();
 	test_context_in_wait();

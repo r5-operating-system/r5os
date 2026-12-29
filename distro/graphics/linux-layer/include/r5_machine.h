@@ -130,11 +130,19 @@ int stop_machine(int (*function)(void*), void* data, const void* processors);
 /* #pragma mark - calculating */
 
 /*	Between these the thread has SSE and the x87 with the settings that a program
-	starts with, and may not wait. An interrupt keeps all registers of who it
-	interrupts; a system call does not, and has the settings of the program that
-	called. They are put back at the end. */
+	starts with. An interrupt keeps all registers of who it interrupts; a system
+	call does not, and has the settings of the program that called. They are put
+	back at the end. Unlike on Linux it may wait in between: Haiku keeps the
+	settings per thread. */
 void kernel_fpu_begin(void);
 void kernel_fpu_end(void);
+
+/*	The same for AMD's screen code, which begins again within what it began. The
+	names are those of its dc_fpu.h. */
+void dc_fpu_begin(const char* function, const int line);
+void dc_fpu_end(const char* function, const int line);
+bool dc_is_fp_enabled(void);
+void dc_assert_fp_enabled(void);
 
 
 /* #pragma mark - choices that are made once */

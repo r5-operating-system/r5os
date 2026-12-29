@@ -3,9 +3,10 @@
  * SPDX-License-Identifier: MIT
  *
  * i915 under R5's shell: every entry of r5_core.h, on i915's own functions. A
- * file of the shell is a file of i915 with one address space and one context. A
- * buffer is one of i915's, and has a number in each file that used it. What a
- * file has at which address goes with each job, as Intel's own programs do it.
+ * file of the shell is a file of i915 with one address space, and in it a context
+ * for each ring. A buffer is one of i915's, and has a number in each file that used
+ * it. What a file has at which address goes with each job, as Intel's own programs
+ * do it.
  */
 
 
@@ -20,12 +21,15 @@
 #include "gem/i915_gem_ioctls.h"
 #include "gem/i915_gem_object.h"
 #include "gt/intel_engine_regs.h"
+#include "gt/intel_engine_user.h"
 #include "gt/intel_gpu_commands.h"
 #include "gt/intel_gt.h"
 #include "gt/intel_reset.h"
 #include "i915_drv.h"
 #include "i915_file_private.h"
+#include "i915_params.h"
 
+#include <lx/haiku.h>
 #include <r5_layer_haiku.h>
 
 #include "r5_i915.h"
@@ -115,9 +119,22 @@ open_card(struct drm_i915_private* i915)
 }
 
 
-/* Gives the file a context, in the place of the one that it has. */
+static void
+drop_context(struct r5_core_file* file, struct ring_context* ring)
+{
+	struct drm_i915_gem_context_destroy destroy = { .ctx_id = ring->number };
+
+	if (ring->context == NULL)
+		return;
+	i915_gem_context_destroy_ioctl(&file->card->i915->drm, &destroy,
+		file->drm);
+	i915_gem_context_put(ring->context);
+	ring->context = NULL;
+}
+
+
 static int
-new_context(struct r5_core_file* file)
+new_context(struct r5_core_file* file, struct ring_context* _ring)
 {
 	struct drm_device* device = &file->card->i915->drm;
 	struct drm_i915_file_private* own = file->drm->driver_priv;
@@ -128,9 +145,6 @@ new_context(struct r5_core_file* file)
 	struct i915_gem_context* context;
 	int status;
 
-	/*	i915 counts the mistakes of a file and gives it no context after three.
-		In R5 the shell decides that. */
-	atomic_set(&own->ban_score, 0);
 	do {
 		status = i915_gem_context_create_ioctl(device, &create, file->drm);
 	} while (try_again(status));
@@ -159,17 +173,33 @@ new_context(struct r5_core_file* file)
 		return PTR_ERR(context);
 	}
 
-	if (file->context != NULL) {
-		struct drm_i915_gem_context_destroy destroy = {
-			.ctx_id = file->contextNumber,
-		};
-
-		i915_gem_context_destroy_ioctl(device, &destroy, file->drm);
-		i915_gem_context_put(file->context);
-	}
-	file->context = context;
-	file->contextNumber = create.ctx_id;
+	_ring->context = context;
+	_ring->number = create.ctx_id;
 	return 0;
+}
+
+
+/*	Gives every ring of the file a context, in the place of the one that it has.
+	All of them, or nothing changes. */
+static int
+new_contexts(struct r5_core_file* file)
+{
+	struct drm_i915_file_private* own = file->drm->driver_priv;
+	struct ring_context fresh[R5_GPU_RING_MAX] = {};
+	int status = 0;
+	u32 i;
+
+	/*	i915 counts the mistakes of a file and gives it no context after three.
+		In R5 the shell decides that. */
+	atomic_set(&own->ban_score, 0);
+	for (i = 0; i < file->card->ringCount && status == 0; i++)
+		status = new_context(file, &fresh[i]);
+	for (i = 0; i < file->card->ringCount; i++) {
+		if (status == 0)
+			swap(file->ring[i], fresh[i]);
+		drop_context(file, &fresh[i]);
+	}
+	return status;
 }
 
 
@@ -197,7 +227,7 @@ i915_file_open(struct r5_core_card* card, struct r5_core_file** _file)
 	} while (try_again(status));
 	if (status == 0) {
 		file->addresses = addresses.vm_id;
-		status = new_context(file);
+		status = new_contexts(file);
 	}
 	if (status != 0) {
 		fput(file->file);
@@ -214,6 +244,7 @@ i915_file_close(struct r5_core_file* file)
 {
 	struct name* name;
 	struct name* next;
+	u32 i;
 
 	/* the numbers themselves go with the file */
 	mutex_lock(&file->card->lock);
@@ -222,7 +253,8 @@ i915_file_close(struct r5_core_file* file)
 		kfree(name);
 	}
 	mutex_unlock(&file->card->lock);
-	i915_gem_context_put(file->context);
+	for (i = 0; i < file->card->ringCount; i++)
+		i915_gem_context_put(file->ring[i].context);
 	fput(file->file);
 	kfree(file);
 }
@@ -231,7 +263,7 @@ i915_file_close(struct r5_core_file* file)
 static int
 i915_file_renew(struct r5_core_file* file)
 {
-	return to_answer(new_context(file));
+	return to_answer(new_contexts(file));
 }
 
 
@@ -273,6 +305,10 @@ i915_bo_create(struct r5_core_file* file, uint32_t domain, uint32_t* flags,
 		kfree(bo);
 		return to_answer(status);
 	}
+	/*	Without a cache in common the card has to look into that of the processor,
+		or a program reads what was there before. */
+	if (!HAS_LLC(i915))
+		i915_gem_object_set_cache_coherency(bo->object, I915_CACHE_LLC);
 	/*	i915 would only look for memory when a job uses the buffer. Then nobody
 		can tell the program that there is none. */
 	do {
@@ -366,13 +402,137 @@ name_of(struct r5_core_file* file, struct r5_core_bo* bo, u32* _number)
 /* #pragma mark - the card */
 
 
+/* The number that programs get for a chip. 0: is_known_id() refuses it. */
+static u32
+platform_of(struct drm_i915_private* i915)
+{
+	switch (INTEL_INFO(i915)->platform) {
+		case INTEL_BROADWELL:
+			return R5_GPU_INTEL_PLATFORM_BROADWELL;
+		case INTEL_SKYLAKE:
+			return R5_GPU_INTEL_PLATFORM_SKYLAKE;
+		case INTEL_BROXTON:
+			return R5_GPU_INTEL_PLATFORM_BROXTON;
+		case INTEL_KABYLAKE:
+			return R5_GPU_INTEL_PLATFORM_KABYLAKE;
+		case INTEL_GEMINILAKE:
+			return R5_GPU_INTEL_PLATFORM_GEMINILAKE;
+		case INTEL_COFFEELAKE:
+			return R5_GPU_INTEL_PLATFORM_COFFEELAKE;
+		case INTEL_COMETLAKE:
+			return R5_GPU_INTEL_PLATFORM_COMETLAKE;
+		case INTEL_ICELAKE:
+			return R5_GPU_INTEL_PLATFORM_ICELAKE;
+		case INTEL_ELKHARTLAKE:
+			return R5_GPU_INTEL_PLATFORM_ELKHARTLAKE;
+		case INTEL_JASPERLAKE:
+			return R5_GPU_INTEL_PLATFORM_JASPERLAKE;
+		case INTEL_TIGERLAKE:
+			return R5_GPU_INTEL_PLATFORM_TIGERLAKE;
+		case INTEL_ROCKETLAKE:
+			return R5_GPU_INTEL_PLATFORM_ROCKETLAKE;
+		case INTEL_ALDERLAKE_S:
+			return R5_GPU_INTEL_PLATFORM_ALDERLAKE_S;
+		case INTEL_ALDERLAKE_P:
+			return R5_GPU_INTEL_PLATFORM_ALDERLAKE_P;
+		default:
+			return 0;
+	}
+}
+
+
+/* Which table i915 wrote: the choice of get_mocs_settings() in intel_mocs.c. */
+static u32
+mocs_of(struct drm_i915_private* i915)
+{
+	if (IS_TIGERLAKE(i915) || IS_ROCKETLAKE(i915))
+		return R5_GPU_INTEL_MOCS_TIGERLAKE;
+	if (GRAPHICS_VER(i915) >= 12)
+		return R5_GPU_INTEL_MOCS_GEN12;
+	if (GRAPHICS_VER(i915) == 11)
+		return R5_GPU_INTEL_MOCS_GEN11;
+	if (IS_GEN9_LP(i915))
+		return R5_GPU_INTEL_MOCS_GEN9_LP;
+	return GRAPHICS_VER(i915) == 9 ? R5_GPU_INTEL_MOCS_GEN9 : 0;
+}
+
+
+/*	The rings of the shell: the engine for 3D, and with "video" those for video as
+	i915 found them on this card. */
 static void
-fill_block(struct r5_core_card* card)
+fill_rings(struct r5_core_card* card, bool video)
+{
+	struct drm_i915_private* i915 = card->i915;
+	const bool several
+		= i915->engine_uabi_class_count[I915_ENGINE_CLASS_VIDEO] > 1;
+	struct intel_engine_cs* engine;
+
+	card->ring[0].flags = I915_EXEC_RENDER;
+	card->ring[0].engineClass = R5_GPU_INTEL_ENGINE_RENDER;
+	card->ringCount = 1;
+	if (!video)
+		return;
+	for_each_uabi_engine(engine, i915) {
+		struct ring* ring = &card->ring[card->ringCount];
+
+		if (engine->uabi_class != I915_ENGINE_CLASS_VIDEO)
+			continue;
+		/*	A job can name two of them. On version 9 only the first one does
+			H.265, and nothing tells a program so. */
+		if (engine->uabi_instance >= (GRAPHICS_VER(i915) == 9 ? 1 : 2)
+				|| card->ringCount == R5_GPU_RING_MAX)
+			break;
+		ring->flags = I915_EXEC_BSD;
+		if (several) {
+			ring->flags |= engine->uabi_instance == 0
+				? I915_EXEC_BSD_RING1 : I915_EXEC_BSD_RING2;
+		}
+		ring->engineClass = R5_GPU_INTEL_ENGINE_VIDEO;
+		ring->instance = engine->uabi_instance;
+		card->ringCount++;
+	}
+}
+
+
+/*	A sentence of R5's own, also when the messages of i915 are off (gpu_debug). */
+static void
+say(const char* what, int status)
+{
+	char line[160];
+
+	snprintf(line, sizeof(line), "i915: %s (%d)\n", what, status);
+	lx_haiku_log(line);
+}
+
+
+/* The small processor for video. */
+static u32
+huc_state(struct drm_i915_private* i915, bool video)
+{
+	int status;
+
+	if (!video)
+		return R5_GPU_INTEL_HUC_OFF;
+	status = intel_huc_check_status(&to_gt(i915)->uc.huc);
+	if (status == -ENODEV || status == -EOPNOTSUPP)
+		return R5_GPU_INTEL_HUC_OFF;
+	if (status == 1) {
+		say("the firmware for H.265 runs", status);
+		return R5_GPU_INTEL_HUC_RUNS;
+	}
+	say("no H.265: the firmware for video does not run", status);
+	return R5_GPU_INTEL_HUC_FAILED;
+}
+
+
+static void
+fill_block(struct r5_core_card* card, bool video)
 {
 	struct drm_i915_private* i915 = card->i915;
 	const struct sseu_dev_info* units = &to_gt(i915)->info.sseu;
 	r5_gpu_intel_info* block = &card->block;
 	int slice, part;
+	u32 i;
 
 	block->size = sizeof(*block);
 	block->version = R5_GPU_INTEL_INFO_VERSION;
@@ -380,9 +540,9 @@ fill_block(struct r5_core_card* card)
 	block->revision = card->pci->revision;
 	block->graphics_ver = GRAPHICS_VER(i915) * 10
 		+ RUNTIME_INFO(i915)->graphics.ip.rel;
-	block->platform = IS_COMETLAKE(i915) ? R5_GPU_INTEL_PLATFORM_COMETLAKE : 0;
+	block->platform = platform_of(i915);
 	block->flags = HAS_LLC(i915) ? R5_GPU_INTEL_HAS_LLC : 0;
-	block->mocs_version = GRAPHICS_VER(i915) == 9 ? R5_GPU_INTEL_MOCS_GEN9 : 0;
+	block->mocs_version = mocs_of(i915);
 	block->max_slices = units->max_slices;
 	block->max_subslices = units->max_subslices;
 	block->max_eus_per_subslice = units->max_eus_per_subslice;
@@ -397,11 +557,15 @@ fill_block(struct r5_core_card* card)
 				R5_GPU_INTEL_MAX_SUBSLICES); part++)
 			block->eu_mask[slice][part] = units->eu_mask.hsw[slice][part];
 	}
-	block->ppgtt_bytes = 1ull << 48;
+	block->ppgtt_bytes = 1ull << RUNTIME_INFO(i915)->ppgtt_size;
 	block->ggtt_bytes = to_gt(i915)->ggtt->vm.total;
-	block->engine_count = 1;
-	block->engine[0].engine_class = R5_GPU_INTEL_ENGINE_RENDER;
-	block->engine[0].ring = R5_GPU_INTEL_RING_RENDER;
+	block->huc = huc_state(i915, video);
+	block->engine_count = card->ringCount;
+	for (i = 0; i < card->ringCount; i++) {
+		block->engine[i].engine_class = card->ring[i].engineClass;
+		block->engine[i].engine_instance = card->ring[i].instance;
+		block->engine[i].ring = i;
+	}
 }
 
 
@@ -410,6 +574,7 @@ i915_facts(struct r5_core_card* card, struct r5_core_facts* facts)
 {
 	struct drm_i915_private* i915 = card->i915;
 	const struct pci_dev* pci = card->pci;
+	u32 i;
 
 	facts->info.vendor = R5_GPU_VENDOR_INTEL;
 	facts->info.device = pci->device;
@@ -420,7 +585,7 @@ i915_facts(struct r5_core_card* card, struct r5_core_facts* facts)
 	facts->info.dev = gR5I915Host->device;
 	facts->info.func = gR5I915Host->function;
 	facts->info.va_offset = FIRST_ADDRESS;
-	facts->info.va_max = 1ull << 48;
+	facts->info.va_max = card->block.ppgtt_bytes;
 	facts->info.timestamp_hz = to_gt(i915)->clock_frequency;
 	facts->info.vendor_block_size = sizeof(card->block);
 	facts->info.vendor_block_version = R5_GPU_INTEL_INFO_VERSION;
@@ -429,11 +594,16 @@ i915_facts(struct r5_core_card* card, struct r5_core_facts* facts)
 		it takes one piece of commands in a job */
 	facts->whole_buffers = 1;
 	facts->max_ibs = 1;
-	facts->engines.ring_count = 1;
-	facts->engines.ring[0].engine = R5_GPU_ENGINE_3D;
-	facts->engines.ring[0].ring = R5_GPU_INTEL_RING_RENDER;
-	facts->engines.ring[0].address_align = 8;
-	facts->engines.ring[0].size_align = 8;
+	/*	What an engine for video can read is not in i915. The Vulkan driver knows
+		it, so the list of formats stays empty. */
+	facts->engines.ring_count = card->ringCount;
+	for (i = 0; i < card->ringCount; i++) {
+		facts->engines.ring[i].engine = i == R5_GPU_INTEL_RING_RENDER
+			? R5_GPU_ENGINE_3D : R5_GPU_ENGINE_VIDEO_DEC;
+		facts->engines.ring[i].ring = i;
+		facts->engines.ring[i].address_align = 8;
+		facts->engines.ring[i].size_align = 8;
+	}
 	scnprintf(facts->name, sizeof(facts->name), "Intel %s",
 		intel_platform_name(INTEL_INFO(i915)->platform));
 }
@@ -470,6 +640,7 @@ i915_enter(struct r5_core_card* card)
 
 
 const struct r5_core_ops kI915Core = {
+	.name = "i915",
 	.facts = i915_facts,
 	.lost = i915_lost,
 	.enter = i915_enter,
@@ -491,30 +662,30 @@ const struct r5_core_ops kI915Core = {
 /* #pragma mark - start and stop */
 
 
-/*	Whether this file knows how to use the card: the memory of the computer, seen
-	through the processor's cache, and four levels of tables. */
-static bool
-is_known(struct drm_i915_private* i915)
-{
-	return GRAPHICS_VER(i915) >= 8 && GRAPHICS_VER(i915) <= 12
-		&& HAS_LLC(i915) && !IS_DGFX(i915)
-		&& RUNTIME_INFO(i915)->ppgtt_size == 48;
-}
-
-
-/*	The same from the table of i915 alone, so that a card that cannot be used is
-	never touched. */
+/*	Whether this file knows how to use a card, from the table of i915 alone, so
+	that a card that cannot be used is never touched. It has to have the memory of
+	the computer, seen through the processor's cache, and four levels of tables.
+	Meteor Lake (12.70) has its engines for video in a second part of the card,
+	which this file does not know. */
 static bool
 is_known_id(const struct pci_device_id* entry)
 {
 	const struct intel_device_info* info = (void*)entry->driver_data;
 	const struct intel_runtime_info* first;
 
-	if (info == NULL || info->require_force_probe)
+	if (info == NULL || info->require_force_probe || info->is_dgfx)
 		return false;
 	first = &info->__runtime;
-	return first->graphics.ip.ver >= 8 && first->graphics.ip.ver <= 12
-		&& info->has_llc && !info->is_dgfx && first->ppgtt_size == 48;
+	if (first->graphics.ip.ver < 8 || first->graphics.ip.ver > 12
+			|| info->extra_gt_list != NULL)
+		return false;
+	if (info->has_llc && first->ppgtt_size == 48)
+		return true;
+	/*	Broxton and Gemini Lake have no cache in common with the processor, but can
+		look into it; Elkhart Lake and Jasper Lake have shorter addresses. They came
+		with video. Cherryview has only three levels. */
+	return gR5I915Host->video && (info->has_llc || info->has_snoop)
+		&& first->ppgtt_size > 32;
 }
 
 
@@ -529,9 +700,37 @@ release_device(struct r5_core_card* card)
 }
 
 
-static int
-start_card(struct r5_core_card* card)
+/*	Broxton behind an IOMMU, or in a virtual machine (i915_vtd_active()): i915 stops
+	all other processors to write its table of addresses, and the layer cannot do
+	that. */
+static bool
+stops_processors(struct pci_dev* pci, const struct pci_device_id* entry)
 {
+	const struct intel_device_info* info = (void*)entry->driver_data;
+
+	return info->platform == INTEL_BROXTON
+		&& (device_iommu_mapped(&pci->dev) || i915_run_as_guest());
+}
+
+
+/*	i915 only loads the firmware for video by itself on the newest cards. On the
+	older ones it has to be asked, and that does not change who gives the jobs to
+	the engines. */
+static bool
+ask_for_firmware(const struct pci_device_id* entry)
+{
+	const struct intel_device_info* info = (void*)entry->driver_data;
+
+	return info->has_gt_uc && (info->__runtime.graphics.ip.ver < 12
+		|| info->platform == INTEL_TIGERLAKE
+		|| info->platform == INTEL_ROCKETLAKE);
+}
+
+
+static int
+start_card(struct r5_core_card* card, bool video)
+{
+	const int firmware = i915_modparams.enable_guc;
 	const struct pci_device_id* entry;
 	int status;
 
@@ -545,8 +744,14 @@ start_card(struct r5_core_card* card)
 	/*	i915 expects that whoever starts it keeps the card awake, and gives that
 		back when it ends */
 	pm_runtime_get_noresume(&card->pci->dev);
-	if (entry != NULL && is_known_id(entry))
+	if (entry != NULL && is_known_id(entry)
+			&& !stops_processors(card->pci, entry)) {
+		/* i915 has a copy of its settings for each card */
+		if (video && ask_for_firmware(entry))
+			i915_modparams.enable_guc = ENABLE_GUC_LOAD_HUC;
 		status = card->driver->probe(card->pci, entry);
+		i915_modparams.enable_guc = firmware;
+	}
 	if (status != 0) {
 		release_device(card);
 		return status;
@@ -557,8 +762,6 @@ start_card(struct r5_core_card* card)
 		Here that is no use. */
 	if (intel_gt_is_wedged(to_gt(card->i915)))
 		status = -EIO;
-	else if (!is_known(card->i915))
-		status = -ENODEV;
 	if (status == 0) {
 		card->viewer = open_card(card->i915);
 		status = PTR_ERR_OR_ZERO(card->viewer);
@@ -568,7 +771,8 @@ start_card(struct r5_core_card* card)
 		release_device(card);
 		return status;
 	}
-	fill_block(card);
+	fill_rings(card, video);
+	fill_block(card, video);
 	return 0;
 }
 
@@ -598,7 +802,14 @@ r5_i915_start(const struct r5_i915_host* host, struct r5_core_card** _card)
 	status = lx_module_i915_init();
 	if (status != 0)
 		goto noModule;
-	status = start_card(card);
+	status = start_card(card, host->video != 0);
+	if (status != 0 && status != -ENODEV && host->video != 0) {
+		/*	Not once more without video: a firmware that was tried keeps its place
+			until the computer starts again, and i915 then refuses to go on without
+			it, because the card could hang (__uc_check_hw()). */
+		say("the card does not start with video. The next start of the computer "
+			"is without", status);
+	}
 	if (status == 0) {
 		*_card = card;
 		return R5_CORE_OK;

@@ -348,7 +348,6 @@ take	shared	2801	MIT text	drivers/gpu/drm/drm_modes.c
 take	shared	262	ISC text	drivers/gpu/drm/drm_modeset_helper.c
 take	shared	479	MIT text	drivers/gpu/drm/drm_modeset_lock.c
 take	shared	730	MIT text	drivers/gpu/drm/drm_panel.c
-take	shared	66	MIT text	drivers/gpu/drm/drm_pci.c
 take	shared	1879	ISC text	drivers/gpu/drm/drm_plane.c
 take	shared	1118	MIT text	drivers/gpu/drm/drm_prime.c
 take	shared	418	MIT text	drivers/gpu/drm/drm_print.c
@@ -371,6 +370,7 @@ take	shared	1565	GPL-2.0 OR MIT	drivers/gpu/drm/ttm/ttm_pool.c
 take	shared	1026	MIT text	drivers/gpu/drm/ttm/ttm_resource.c
 take	shared	49	GPL-2.0 OR MIT	drivers/gpu/drm/ttm/ttm_sys_manager.c
 take	shared	565	GPL-2.0 OR MIT	drivers/gpu/drm/ttm/ttm_tt.c
+take	shared	1921	MIT text	drivers/video/hdmi.c
 take	header	33	MIT	drivers/gpu/drm/display/drm_dp_helper_internal.h
 take	header	53	MIT text	drivers/gpu/drm/drm_crtc_helper_internal.h
 take	header	334	MIT text	drivers/gpu/drm/drm_crtc_internal.h

@@ -74,7 +74,7 @@ struct Memory {
 	uint32		domain;
 	uint32		flags;
 	uint64		bytes;
-	uint64		ready[R5_GPU_RING_MAX];		// BO_PRESENT_MARK
+	uint64		ready;						// BO_PRESENT_MARK, ring 0's job
 	uint64		exported[R5_GPU_RING_MAX];	// the exporter's last jobs then
 	File*		creator;					// NULL when that is closed
 };
@@ -250,7 +250,7 @@ private:
 									Job** _job);
 			const r5_gpu_ring*	_Ring(uint32 ring) const;
 			bool				_RingUsable(uint32 ring) const;
-			bool				_RingWorks(uint32 ring) const;
+			bool				_Works(const File* file, uint32 ring) const;
 			bool				_WaitMet(const Job* job, uint32 index,
 									r5_core_fence** fences, uint32* _count) const;
 			status_t			_WriteJob(Job* job, const char** _why);

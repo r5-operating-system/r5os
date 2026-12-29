@@ -48,7 +48,9 @@ struct rb_augment_callbacks {
 #define RB_EMPTY_ROOT(root)	(READ_ONCE((root)->rb_node) == NULL)
 /* a node that is in no tree points at itself */
 #define RB_CLEAR_NODE(node)	((node)->lx_parent = (unsigned long)(node))
-#define RB_EMPTY_NODE(node)	((node)->lx_parent == (unsigned long)(node))
+/* read once: rb_next() asks it without the lock of the tree */
+#define RB_EMPTY_NODE(node) \
+	(READ_ONCE((node)->lx_parent) == (unsigned long)(node))
 #define rb_first_cached(root)	((root)->rb_leftmost)
 
 void rb_insert_augmented(struct rb_node* node, struct rb_root* root,

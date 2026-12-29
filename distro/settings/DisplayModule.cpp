@@ -8,6 +8,7 @@
 
 
 #include "DisplayScreens.h"
+#include "GraphicsCardName.h"
 #include "NetworkPage.h"
 #include "SettingsFont.h"
 #include "SettingsMessages.h"
@@ -37,6 +38,7 @@
 #include <R5UI.h>
 #include <Screen.h>
 #include <ScreenArrangement.h>
+#include <SensorRoster.h>
 #include <Spinner.h>
 #include <String.h>
 #include <StringFormat.h>
@@ -139,6 +141,20 @@ sized_font(float size, bool bold)
 }
 
 
+//!	A line in the Graphics box. A long one is cut off, not the page made wider.
+static BStringView*
+graphics_line(const char* name)
+{
+	BStringView* view = new BStringView(name, "");
+	view->SetViewColor(network_box_fill());
+	view->SetLowColor(network_box_fill());
+	view->SetTruncation(B_TRUNCATE_END);
+	view->SetExplicitMinSize(BSize(0, B_SIZE_UNSET));
+	view->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
+	return view;
+}
+
+
 static void
 format_scale(float scale, BString& text)
 {
@@ -225,6 +241,7 @@ public:
 
 private:
 			void				_ApplySizes();
+			void				_FillGraphics();
 			void				_FillMenus();
 			void				_FillRefresh();
 			void				_FillScale();
@@ -278,6 +295,11 @@ private:
 			BGridView*			fSpinners;
 			BGroupLayout*		fWorkRow;
 			BGroupLayout*		fBoxRow;
+			BGroupLayout*		fBoxColumn;
+			BGroupView*			fGraphicsGroup;
+			BStringView*		fCardName;
+			BStringView*		fCardDriver;
+			BStringView*		fCardAccelerated;
 			BMessageRunner*		fPollRunner;
 			BString				fScreensSeen;
 			int32				fKeyIds[kMaxScreens];
@@ -1269,6 +1291,11 @@ DisplayView::DisplayView(DisplayModule* module)
 	fSpinners(NULL),
 	fWorkRow(NULL),
 	fBoxRow(NULL),
+	fBoxColumn(NULL),
+	fGraphicsGroup(NULL),
+	fCardName(NULL),
+	fCardDriver(NULL),
+	fCardAccelerated(NULL),
 	fPollRunner(NULL),
 	fKeyCount(0)
 {
@@ -1389,6 +1416,21 @@ DisplayView::DisplayView(DisplayModule* module)
 		.AddGlue();
 	fGrid->SetExplicitAlignment(BAlignment(B_ALIGN_LEFT, B_ALIGN_TOP));
 
+	BBox* graphicsBox = new FilledBox("graphics");
+	graphicsBox->SetLabel(new BoxTitle(B_TRANSLATE("Graphics")));
+	fCardName = graphics_line("card");
+	fCardDriver = graphics_line("driver");
+	fCardAccelerated = graphics_line("accelerated");
+	fCardAccelerated->SetText(B_TRANSLATE("Hardware accelerated"));
+	fGraphicsGroup = new BGroupView(B_VERTICAL, 0);
+	fGraphicsGroup->SetViewColor(network_box_fill());
+	graphicsBox->AddChild(fGraphicsGroup);
+	BLayoutBuilder::Group<>(fGraphicsGroup)
+		.Add(fCardName)
+		.Add(fCardDriver)
+		.Add(fCardAccelerated)
+		.AddGlue();
+
 	// BLayoutBuilder::Group<>(BView*) would replace the card's vertical
 	// layout with a horizontal one. Build into the layout BCard made.
 	BLayoutBuilder::Group<>(
@@ -1406,7 +1448,11 @@ DisplayView::DisplayView(DisplayModule* module)
 		.AddGroup(B_HORIZONTAL, u * 10.0f, 1.0f)
 			.GetLayout(&fBoxRow)
 			.Add(fScreenBox, 1.6f)
-			.Add(workBox, 1.0f)
+			.AddGroup(B_VERTICAL, u * 10.0f, 1.0f)
+				.GetLayout(&fBoxColumn)
+				.Add(workBox, 1.0f)
+				.Add(graphicsBox, 1.0f)
+				.End()
 			.End();
 
 	_ApplySizes();
@@ -1464,11 +1510,26 @@ DisplayView::_ApplySizes()
 		workLayout->SetInsets(side, u * 8.0f, side, u * 12.0f);
 		workLayout->SetSpacing(u * 8.0f);
 	}
+	BGroupLayout* graphicsLayout
+		= dynamic_cast<BGroupLayout*>(fGraphicsGroup->GetLayout());
+	if (graphicsLayout != NULL) {
+		graphicsLayout->SetInsets(side, u * 8.0f, side, u * 12.0f);
+		graphicsLayout->SetSpacing(u * 6.0f);
+	}
+	fCardName->SetFont(&label);
+	fCardDriver->SetFont(&label);
+	fCardAccelerated->SetFont(&label);
 
 	BFont line = sized_font(u * 11.5f, false);
 	rgb_color lineColor = quiet_color(160);
 	fWorkspaceLine->SetFontAndColor(0, fWorkspaceLine->TextLength(), &line,
 		B_FONT_ALL, &lineColor);
+	// A BBox does not pass on that this text wraps, so without room for two
+	// lines of its own the second one covered the box's border.
+	font_height height;
+	line.GetHeight(&height);
+	fWorkspaceLine->SetExplicitMinSize(BSize(B_SIZE_UNSET, 2.0f
+		* ceilf(height.ascent + height.descent + height.leading)));
 
 	BMenuBar* bars[] = {
 		fResolutionField->MenuBar(), fRefreshField->MenuBar(),
@@ -1493,6 +1554,8 @@ DisplayView::_ApplySizes()
 			layout->SetSpacing(u * 10.0f);
 			if (fBoxRow != NULL)
 				fBoxRow->SetSpacing(u * 10.0f);
+			if (fBoxColumn != NULL)
+				fBoxColumn->SetSpacing(u * 10.0f);
 		}
 	}
 }
@@ -1521,8 +1584,41 @@ DisplayView::AllAttached()
 {
 	BGroupView::AllAttached();
 	_FillMenus();
+	_FillGraphics();
 	if (fModule != NULL)
 		ShowChoice(fModule->Selected(), true);
+}
+
+
+//!	The card, the driver that draws, and whether the card draws the desktop.
+void
+DisplayView::_FillGraphics()
+{
+	BString name = graphics_card_name();
+	fCardName->SetText(name.IsEmpty() ? B_TRANSLATE("Unknown") : name.String());
+
+	// Without a maker's driver R5's own draws, on the card or in memory.
+	BString driver = B_TRANSLATE("R5 driver");
+	r5_gpu_activity_info info;
+	if (r5_get_gpu_activity(0, &info) == B_OK && info.driver[0] != '\0') {
+		const char* maker = r5_gpu_maker_name(info.vendor);
+		if (maker != NULL) {
+			driver = B_TRANSLATE_COMMENT("%maker% driver (%driver%)",
+				"For example: Intel driver (i915)");
+			driver.ReplaceFirst("%maker%", maker);
+			driver.ReplaceFirst("%driver%", info.driver);
+		} else
+			driver = info.driver;
+	}
+	fCardDriver->SetText(driver);
+
+	bool accelerated = r5_is_gpu_accelerated();
+	if (accelerated == fCardAccelerated->IsHidden(fCardAccelerated)) {
+		if (accelerated)
+			fCardAccelerated->Show();
+		else
+			fCardAccelerated->Hide();
+	}
 }
 
 
