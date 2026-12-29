@@ -12,6 +12,23 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-30 - Kernel: an interrupt takes less of the stack on processors with AVX-512 (#6451)
+
+**Problem ([#6451](https://github.com/r5-operating-system/r5os/issues/6451)).** When an interrupt came while the kernel was working, all registers of the processor went on the kernel stack. With AVX-512 that is up to 2,688 bytes each time, on a stack of 16 KiB, and it can overflow. Found by reading; no overflow was seen in R5.
+
+**What changed.**
+
+- An interrupt in the kernel saves only the x87 and SSE registers, 512 bytes. That is all the kernel uses. This is Haiku's change `517805b82c`. An interrupt in a program still saves everything.
+- The kernel's debug exception (`debug_kernel_bottom`, which Haiku does not have) does the same.
+- The kernel and its add-ons are built with `-mno-avx`, so the compiler refuses AVX in C and C++ there. The two scripts that build kernel add-ons outside jam use it too.
+- `scripts/check-kernel-avx.sh` (new) looks for AVX, AVX-512 and AMX in the built kernel and add-ons. It also finds assembly, which `-mno-avx` does not stop.
+
+**Checked before the change.** No kernel code of R5 uses AVX: 2,219 objects of the last build (the kernel, all add-ons, the Intel graphics driver), two builds of AMD's `amd_gpu`, and the four VirtualBox modules. The stubs `_vzeroall` and `_vzeroupper` are only used on the way to or from a program. Virtual machines (`nvmm`) switch to the guest's registers with interrupts off. Firmware calls (EFI) save everything themselves, also with interrupts off.
+
+**Tested.** `interrupts.S` compiles with R5's compiler, and the disassembly shows the short save and restore in both places. `sem.cpp` gives the same object with and without `-mno-avx`.
+
+**Limits.** Not built as a whole and not started yet. Every interrupt goes this way, so it needs a start on a real computer. None of the test computers has AVX-512, so the gain itself cannot be measured there.
+
 ## 2026-12-29 - Intel's own driver draws and decodes video by default on Comet Lake
 
 **Why.** The owner decided on 29 Dec 2026 that Intel's own driver may be on by default before the computer can sleep with it (#6402). After the test stick of that day ([the result](https://github.com/r5-operating-system/r5os/issues/6402#issuecomment-8201164973)) the owner said yes for Comet Lake GT2 (`8086:9b41`), with video. `intel_extreme` keeps the screen.
