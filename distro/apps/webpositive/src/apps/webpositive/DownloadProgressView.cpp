@@ -650,7 +650,9 @@ DownloadProgressView::DownloadFinished()
 	// SPDX-License-Identifier: MIT
 	// WebKit says the same for a download that is done and for one that broke
 	// off. Only the sizes tell. A server that sends no size can't be checked.
-	if (!fStarted || (fExpectedSize > 0 && fCurrentSize < fExpectedSize)) {
+	// The start can be missed: the download begins before this view listens.
+	if ((!fStarted && fCurrentSize == 0)
+		|| (fExpectedSize > 0 && fCurrentSize < fExpectedSize)) {
 		_ShowStopped(true);
 		return;
 	}
