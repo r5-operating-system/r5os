@@ -428,7 +428,7 @@ It replaces steps L1 to L4 of `GPU-DRIVER-CHOICE.md`. The numbers are guesses, i
 5. What the AMD block of `r5_gpu.h` and Mesa need per generation, also for cards with memory of their own.
 6. Which real computers can test it.
 
-**L5 on 29 Dec 2026.** `amdgpu` compiles and links on the same layer, with its screen code (`gpu-linux-core/README.md`, "AMD's core"), and is connected to the shell. The add-on `amd_gpu` starts it, off by default. It has not run. What a first start asks, and what R5 still has to write for it, is in `gpu-linux-core/AMD-START.md`.
+**L5 on 29 Dec 2026.** `amdgpu` compiles and links on the same layer, with its screen code (`gpu-linux-core/README.md`, "AMD's core"), and is connected to the shell. The add-on `amd_gpu` starts it, off by default. It has not run on a card. R5's part for the first picture is written: the node for app_server (`gpu-driver/Screen.cpp`), the engine behind `R5Display.h` (`distro/display/lib/r5_display_kernel.c`) and the accelerant `r5_screen`. Its private calls are called `R5_SCREEN_*`, because `R5_DISPLAY_*` are already numbers of app_server's accelerant hooks. What a first start asks, and what R5 still has to write for it, is in `gpu-linux-core/AMD-START.md`.
 
 It stops when L2 cannot be built without GPL code, when the screen cannot be kept apart in L4, or when the speed limit cannot be met. R5's own drivers then stay as they are, and L0 stays useful.
 

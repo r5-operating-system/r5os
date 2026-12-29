@@ -31,6 +31,9 @@
 # same with the engine for video on (step V1 of docs/design/VIDEO-DECODE.md).
 # With FILMS=FOLDER it also puts the .webm films of that folder on the stick, and
 # the command film-test, which compares them.
+# "AMD_GPU=FILE plant-m10-stick.sh amd" plants the first picture of AMD's own
+# driver (step L5 of docs/design/GPU-LINUX-CORE.md): radeon_hd is blocked, as
+# "Turn off driver" in Device Manager does it, and app_server draws in software.
 set -eu
 HAIKU=/home/nickr/r5os/haiku
 IMG="$HAIKU/generated.x86_64/r5-os-anyboot.iso"
@@ -144,9 +147,21 @@ maker|video)
 	fi
 	cp "$INTEL_GPU" "$STAGE/intel_gpu"
 	;;
+amd)
+	# Only the screen is new here, so the card does not draw the desktop.
+	# AMD_GPU is the add-on that check-linux-layer-haiku.sh -d builds from this
+	# tree, and goes where intel_gpu goes. The image must be from this tree too:
+	# app_server needs its r5_screen.accelerant.
+	[ -f "${AMD_GPU:-}" ] || { echo "plant FAIL: AMD_GPU is no file" >&2; exit 1; }
+	printf '%s\n' gpu_maker_core\ true gpu_debug\ true gpu_present\ false \
+		gpu_opengl\ false gpu_compositor\ false > "$STAGE/radeon_hd"
+	printf 'Package haiku {\n\tBlockedEntries {\n\t\t%s\n\t}\n}\n' \
+		add-ons/kernel/drivers/bin/radeon_hd > "$STAGE/packages"
+	cp "$AMD_GPU" "$STAGE/amd_gpu"
+	;;
 '') "$GIT" -C "$WINROOT" show "HEAD:distro/graphics/boot/radeon_hd" > "$STAGE/radeon_hd" ;;
 *)
-	echo "plant-m10-stick: unknown stick '$1' (none, perf1, p6, p6x1d, p6x1e, p6x1f, p6x1g, p6x1h, p7, i8, intel, maker or video)" >&2
+	echo "plant-m10-stick: unknown stick '$1' (none, perf1, p6, p6x1d, p6x1e, p6x1f, p6x1g, p6x1h, p7, i8, intel, maker, video or amd)" >&2
 	exit 1
 	;;
 esac
@@ -187,7 +202,8 @@ quit
 EOT
 	names="$names intel_extreme"
 fi
-if [ -f "$STAGE/intel_gpu" ]; then
+for gpu in intel_gpu amd_gpu; do
+	[ -f "$STAGE/$gpu" ] || continue
 	D=myfs/system/non-packaged/add-ons/kernel/drivers
 	"$BFS" --start-offset 6291456 "$IMG" <<EOT
 mkdir myfs/system/non-packaged
@@ -197,15 +213,24 @@ mkdir $D
 mkdir $D/bin
 mkdir $D/dev
 mkdir $D/dev/graphics
-rm $D/bin/intel_gpu
-rm $D/dev/graphics/intel_gpu
-cp :$STAGE/intel_gpu $D/bin/intel_gpu
-ln -s ../../bin/intel_gpu $D/dev/graphics/intel_gpu
-cp $D/bin/intel_gpu :$STAGE/intel_gpu.back
+rm $D/bin/$gpu
+rm $D/dev/graphics/$gpu
+cp :$STAGE/$gpu $D/bin/$gpu
+ln -s ../../bin/$gpu $D/dev/graphics/$gpu
+cp $D/bin/$gpu :$STAGE/$gpu.back
 ls $D/dev/graphics
 quit
 EOT
-	cmp "$STAGE/intel_gpu" "$STAGE/intel_gpu.back" || { echo "plant FAIL: intel_gpu differs" >&2; exit 1; }
+	cmp "$STAGE/$gpu" "$STAGE/$gpu.back" || { echo "plant FAIL: $gpu differs" >&2; exit 1; }
+done
+if [ -f "$STAGE/packages" ]; then
+	"$BFS" --start-offset 6291456 "$IMG" <<EOT
+rm myfs/system/settings/packages
+cp :$STAGE/packages myfs/system/settings/packages
+cp myfs/system/settings/packages :$STAGE/packages.back
+quit
+EOT
+	cmp "$STAGE/packages" "$STAGE/packages.back" || { echo "plant FAIL: packages differs" >&2; exit 1; }
 fi
 if [ "${1:-}" = video ] && [ -n "${FILMS:-}" ]; then
 	N=myfs/system/non-packaged
