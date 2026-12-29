@@ -86,7 +86,9 @@ Card::_MapAddress(File* file, const r5_gpu_va& in, const char* call,
 	if (!_MapsWhole(file, handle, in, false))
 		return _Refuse(call, "whole", B_NOT_SUPPORTED);
 	// one part of a buffer has one address
-	for (uint32 i = 0, left = handle->ranges; left > 0; i++) {
+	uint32 left = handle->ranges;
+	for (uint32 i = left > 0 ? file->FirstAfter(handle->firstVa) : 0; left > 0;
+			i++) {
 		const r5_core_mapping& other = file->fMappings[i];
 		if (other.shell != handle)
 			continue;
@@ -121,6 +123,8 @@ Card::_MapAddress(File* file, const r5_gpu_va& in, const char* call,
 			return _Refuse(call, "core", status);
 		}
 	}
+	if (handle->ranges == 0 || in.gpu_va < handle->firstVa)
+		handle->firstVa = in.gpu_va;
 	handle->ranges++;
 	return B_OK;
 }
