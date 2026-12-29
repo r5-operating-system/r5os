@@ -51,3 +51,16 @@ save_settings_file(const BMessage& settings, const char* name)
 		entry.Remove();
 	return status;
 }
+
+
+void
+truncate_file_name(BString& name)
+{
+	int32 length = B_FILE_NAME_LENGTH - 1;
+	if (name.Length() <= length)
+		return;
+	// 10xxxxxx is inside a character: go back to its first byte
+	while (length > 0 && (name.ByteAt(length) & 0xc0) == 0x80)
+		length--;
+	name.Truncate(length);
+}

@@ -92,6 +92,11 @@
 #include "CredentialsStorage.h"
 #include "IconButton.h"
 #include "NavMenu.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "SettingsFile.h"
+// SPDX-SnippetEnd
 #include "SettingsKeys.h"
 #include "SettingsMessage.h"
 #include "TabManager.h"
@@ -904,7 +909,7 @@ BrowserWindow::MessageReceived(BMessage* message)
 			// A title can hold a slash, a file name can't.
 			BString name(CurrentWebView()->MainFrameTitle());
 			name.ReplaceAll('/', '-');
-			name.Truncate(B_FILE_NAME_LENGTH - 1);
+			truncate_file_name(name);
 			fSavePanel->SetSaveText(name);
 			// SPDX-SnippetEnd
 			fSavePanel->Show();
@@ -2102,7 +2107,11 @@ BrowserWindow::_CreateBookmark(const BPath& path, BString fileName, const BStrin
 				fileName.Remove(0, leafPos + 1);
 		}
 		fileName.ReplaceAll('/', '-');
-		fileName.Truncate(B_FILE_NAME_LENGTH - 1);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		truncate_file_name(fileName);
+		// SPDX-SnippetEnd
 	}
 
 	BPath entryPath(path);

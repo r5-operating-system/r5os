@@ -28,6 +28,11 @@
 #include "BrowsingHistory.h"
 #include "IconButton.h"
 #include "IconUtils.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "SettingsFile.h"
+// SPDX-SnippetEnd
 #include "TextViewCompleter.h"
 #include "WebView.h"
 #include "WebWindow.h"
@@ -550,7 +555,11 @@ public:
 					fileName.Remove(0, leafPos + 1);
 			}
 			fileName.ReplaceAll('/', '-');
-			fileName.Truncate(B_FILE_NAME_LENGTH - 1);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			truncate_file_name(fileName);
+			// SPDX-SnippetEnd
 
 			BBitmap miniIcon(BRect(0, 0, 15, 15), B_BITMAP_NO_SERVER_LINK,
 				B_CMAP8);
