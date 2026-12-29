@@ -65,6 +65,9 @@ KNOWN = {
 	# a pointer that moves copies the state of the screen, while the picture before it
 	# still puts its list of registers away there. The copy forgets that list at once
 	("intel_atomic_commit_tail", "intel_crtc_duplicate_state"),
+	# and a look whether there is a list: then the pointer keeps a little further away
+	# from the end of the picture
+	("intel_atomic_commit_tail", "intel_color_uses_dsb"),
 }
 # goes by its own name when it calls memset()
 CLEARS = "intel_dp_test_reset"
@@ -76,7 +79,8 @@ FRAME = re.compile(r"^\s+#\d+ (.+?) (\S+?):(\d+)")
 def sides(report):
 	"""[(marked, writes, bytes, function, file)] of the two sides"""
 	found = []
-	lines = report.split("\n")
+	# a message of the driver can come between the lines of a report
+	lines = [line for line in report.split("\n") if line[:1] in ("", " ")]
 	for i, line in enumerate(lines):
 		match = SIDE.match(line)
 		if match is None:
