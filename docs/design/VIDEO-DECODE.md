@@ -17,7 +17,7 @@ Today the processor decodes every video in R5. Graphics cards have a separate pa
 
 **What people will notice, and when.** Nothing yet. The maker's drivers are off by default and in no released image, and video will be off inside them until the pictures have been compared on a real computer. After that: less work for the processor during a video, so probably less noise and a longer battery life, and 4K that plays smoothly where it does not now. None of that has been measured in R5.
 
-**What it asks of the owner.** Three sticks at most, and two of them can be the ones that the Driver Kit needs anyway. The old plan had six. The order and the firmware were decided on 29 Dec 2026 (decisions 5 to 7). A new Mesa package still needs a yes, and so does publishing a package with the firmware.
+**What it asks of the owner.** Three sticks at most, and two of them can be the ones that the Driver Kit needs anyway. The old plan had six. The order and the firmware were decided on 29 Dec 2026 (decisions 5 to 7). A new Mesa package still needs a yes, and so does publishing a new version of the firmware.
 
 "Not looked into yet" and "not known yet" in this document mean what they say: there is no source or measurement for it here.
 
@@ -267,7 +267,7 @@ Nothing changes in the Haiku API or ABI. An application that reads frames gets t
 
 ## 8. Licences and patents
 
-These are facts for the owner, not legal advice. **No firmware comes in without the owner's yes.** Decisions 6 to 8 are that yes for the cards that R5 drives. The packages are made; they are not published and not in an image yet.
+These are facts for the owner, not legal advice. **No firmware comes in without the owner's yes.** Decisions 6 to 8 are that yes for the cards that R5 drives. The packages are published and in the list of the image (29 Dec 2026).
 
 ### Firmware
 
@@ -326,7 +326,7 @@ With this choice nothing has to be fetched on a person's computer:
 
 1. **Done.** `distro/gpu-firmware/firmware.tsv` names every file, its size, its SHA-256 and its licence. `make-list.py` writes it from `WHENCE` and stops at a licence that nobody has read. Intel's names are the ones in Linux's own code, so a missing file stops it too.
 2. **Done.** `pack-gpu-firmware.sh` takes those files from one fixed commit of linux-firmware, compares each with the list and makes the packages. The files do not go into git.
-3. The packages go the way of every R5 package (`distro/packages/README.md`): a GitHub Release with a SHA-256 in `packages.sha256`. Publishing needs the owner's yes. After that they go into the list of packages of the image.
+3. **Done**, with the owner's yes of 29 Dec 2026. The packages go the way of every R5 package (`distro/packages/README.md`): a GitHub Release with a SHA-256 in `packages.sha256`. A new version needs a new yes. `distro/UserBuildConfig` installs them.
 4. The same list makes the table that the layer checks before it gives a file to a driver.
 
 **The very first start, and no internet.** With the advice these need nothing special: the files are on the stick, in the installed system and in the recovery partition. It is also the reason not to fetch: Wi-Fi may not work yet on a new computer, and people start R5 from a stick to see whether it runs.

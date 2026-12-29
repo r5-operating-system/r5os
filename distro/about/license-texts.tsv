@@ -26,7 +26,10 @@ LICENCE.rtlwifi_firmware.txt	distro/firmware/realtek/LICENCE.rtlwifi_firmware.tx
 LICENSE.amd-ucode	distro/firmware/amd-ucode/LICENSE.amd-ucode
 LICENSE.amdgpu	distro/firmware/amdgpu/LICENSE.amdgpu
 LICENSE.cirrus	distro/firmware/cirrus/LICENSE.cirrus
+LICENSE.i915	distro/gpu-firmware/licenses/LICENSE.i915
 LICENSE.intel-ucode	distro/firmware/intel-ucode/LICENSE.intel-ucode
+LICENSE.radeon	distro/gpu-firmware/licenses/LICENSE.radeon
+LICENSE.xe	distro/gpu-firmware/licenses/LICENSE.xe
 MIT-Modern-Variant	distro/third_party/harfbuzz/COPYING
 Open Tracker License	distro/icons/TRACKER_ICON_NOTICE.txt
 OpenSSL	LICENSES/aws-lc-OpenSSL-ISC.txt
