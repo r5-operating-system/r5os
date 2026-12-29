@@ -23,6 +23,12 @@
 # one start with every P6 switch on (boot-next, "HP p7h"; P6 on Intel is
 # off, #5649).
 # "plant-m10-stick.sh i8" plants the I8 stick (boot-next, "The I8 stick").
+# "plant-m10-stick.sh intel" plants a stick to use, not to measure: the
+# Intel GPU switches on by name, without a self-test or a boot-next
+# marker; the AMD laptop keeps every switch at its default.
+# "INTEL_GPU=FILE plant-m10-stick.sh maker" plants the first start of the GPU
+# Driver Kit: Intel's own core draws, on the Intel laptop only. "video" does the
+# same with the engine for video on (step V1 of docs/design/VIDEO-DECODE.md).
 set -eu
 HAIKU=/home/nickr/r5os/haiku
 IMG="$HAIKU/generated.x86_64/r5-os-anyboot.iso"
@@ -114,9 +120,31 @@ i8)
 		intel_power\ true \
 		gpu_compositor\ true gpu_i8_boot\ 1 > "$STAGE/intel_extreme"
 	;;
+intel)
+	"$GIT" -C "$WINROOT" show "HEAD:distro/graphics/boot/radeon_hd" > "$STAGE/radeon_hd"
+	printf '%s\n' intel_ring\ true intel_fence\ true intel_kernel\ true \
+		gpu_render\ true gpu_present\ true gpu_opengl\ true \
+		intel_power\ true gpu_compositor\ true > "$STAGE/intel_extreme"
+	;;
+maker|video)
+	# The first start of the GPU Driver Kit on the Intel laptop (step L4 of
+	# docs/design/GPU-LINUX-CORE.md): Intel's own core draws, so R5's own
+	# drawing side is off. INTEL_GPU is the add-on that
+	# check-linux-layer-haiku.sh -d builds from this tree. It goes in
+	# non-packaged: the boot menu's "Disable user add-ons" leaves it out.
+	[ -f "${INTEL_GPU:-}" ] || { echo "plant FAIL: INTEL_GPU is no file" >&2; exit 1; }
+	"$GIT" -C "$WINROOT" show "HEAD:distro/graphics/boot/radeon_hd" > "$STAGE/radeon_hd"
+	printf '%s\n' gpu_maker_core\ true gpu_debug\ true intel_ring\ false \
+		intel_fence\ false intel_kernel\ false gpu_present\ true \
+		gpu_opengl\ true gpu_compositor\ true > "$STAGE/intel_extreme"
+	if [ "$1" = video ]; then
+		echo 'gpu_maker_video true' >> "$STAGE/intel_extreme"
+	fi
+	cp "$INTEL_GPU" "$STAGE/intel_gpu"
+	;;
 '') "$GIT" -C "$WINROOT" show "HEAD:distro/graphics/boot/radeon_hd" > "$STAGE/radeon_hd" ;;
 *)
-	echo "plant-m10-stick: unknown stick '$1' (none, perf1, p6, p6x1d, p6x1e, p6x1f, p6x1g, p6x1h, p7 or i8)" >&2
+	echo "plant-m10-stick: unknown stick '$1' (none, perf1, p6, p6x1d, p6x1e, p6x1f, p6x1g, p6x1h, p7, i8, intel, maker or video)" >&2
 	exit 1
 	;;
 esac
@@ -156,6 +184,26 @@ cp :$STAGE/intel_extreme myfs/system/settings/kernel/drivers/intel_extreme
 quit
 EOT
 	names="$names intel_extreme"
+fi
+if [ -f "$STAGE/intel_gpu" ]; then
+	D=myfs/system/non-packaged/add-ons/kernel/drivers
+	"$BFS" --start-offset 6291456 "$IMG" <<EOT
+mkdir myfs/system/non-packaged
+mkdir myfs/system/non-packaged/add-ons
+mkdir myfs/system/non-packaged/add-ons/kernel
+mkdir $D
+mkdir $D/bin
+mkdir $D/dev
+mkdir $D/dev/graphics
+rm $D/bin/intel_gpu
+rm $D/dev/graphics/intel_gpu
+cp :$STAGE/intel_gpu $D/bin/intel_gpu
+ln -s ../../bin/intel_gpu $D/dev/graphics/intel_gpu
+cp $D/bin/intel_gpu :$STAGE/intel_gpu.back
+ls $D/dev/graphics
+quit
+EOT
+	cmp "$STAGE/intel_gpu" "$STAGE/intel_gpu.back" || { echo "plant FAIL: intel_gpu differs" >&2; exit 1; }
 fi
 # bfs_shell has no "put" (the old lines failed and still printed planted):
 # read both files back and stop when they differ.
