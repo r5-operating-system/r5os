@@ -356,6 +356,9 @@ home &lt;&lt; entry-&gt;d_name;
 				there; it gets <code class="inline">mode</code>, the owner (keep yours with
 				<code class="inline">(uid_t)-1</code>) and, if you pass one, a file type; then it is synced and renamed
 				over <code class="inline">path</code>. On an error <code class="inline">path</code> stays as it was.
+				A disk that cannot store a file type, such as FAT, gets the file without one. NTFS does not store
+				<code class="inline">mode</code>: a file that everyone may read is written there, a private one is
+				refused.
 				A program with windows usually calls <code class="inline">r5_replace_file()</code> in libr5ui, which is
 				this call with mode 0644.</p></div>
 <pre class="code"><span class="k">const char</span>* line = <span class="s">"1000\n"</span>;

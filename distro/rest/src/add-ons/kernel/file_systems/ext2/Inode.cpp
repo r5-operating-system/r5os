@@ -58,6 +58,10 @@ Inode::Inode(Volume* volume, ino_t id)
 	fOpenCount = 0;
 	fSizeChanges = 1;
 	fSyncedSizeChanges = 0;
+	fCreationListener.fInode = this;
+	fIsUncommitted = false;
+	fIsAborted = false;
+	fClearOnDisk = false;
 	// SPDX-SnippetEnd
 	recursive_lock_init(&fSmallDataLock, "ext2 inode small data");
 	memset(&fNode, 0, sizeof(fNode));
@@ -73,11 +77,16 @@ Inode::Inode(Volume* volume, ino_t id)
 			&& fNode.ExtraInodeSize() + EXT2_INODE_NORMAL_SIZE
 				== sizeof(ext2_inode));
 
-		if (IsDirectory() || (IsSymLink() && Size() < 60)) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The target of a symlink goes through the block cache.
+		if (IsDirectory() || IsSymLink()) {
 			TRACE("Inode::Inode(): Not creating the file cache\n");
 			fInitStatus = B_OK;
 		} else
 			fInitStatus = CreateFileCache();
+		// SPDX-SnippetEnd
 	} else
 		TRACE("Inode: Failed initialization\n");
 }
@@ -100,6 +109,10 @@ Inode::Inode(Volume* volume)
 	fOpenCount = 0;
 	fSizeChanges = 1;
 	fSyncedSizeChanges = 0;
+	fCreationListener.fInode = this;
+	fIsUncommitted = true;
+	fIsAborted = false;
+	fClearOnDisk = true;
 	// SPDX-SnippetEnd
 	recursive_lock_init(&fSmallDataLock, "ext2 inode small data");
 	memset(&fNode, 0, sizeof(fNode));
@@ -108,6 +121,13 @@ Inode::Inode(Volume* volume)
 		sizeof(ext2_inode), fVolume->InodeSize());
 	fNodeSize = sizeof(ext2_inode) > fVolume->InodeSize()
 		? fVolume->InodeSize() : sizeof(ext2_inode);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Create() sets the times right away. It gives the node the extra fields
+	// under the same condition.
+	fHasExtraAttributes = sizeof(ext2_inode) < fVolume->InodeSize();
+	// SPDX-SnippetEnd
 }
 
 
@@ -119,6 +139,8 @@ Inode::~Inode()
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	if (fIsAborted)
+		fVolume->RemoveAbortedInode(this);
 	mutex_destroy(&fSizeLock);
 	// SPDX-SnippetEnd
 
@@ -145,9 +167,79 @@ Inode::WriteLockInTransaction(Transaction& transaction)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	As WriteLockInTransaction(), for a caller that has it locked already. */
+void
+Inode::StayLockedInTransaction(Transaction& transaction)
+{
+	acquire_vnode(fVolume->FSVolume(), ID());
+	transaction.AddListener(this);
+}
+
+
+/*!	Somebody can have the vnode of a node that is just being made, by a number
+	from before. Whoever opens it has to call this first: it waits until the
+	transaction is over. From then on the node is complete, with its file cache,
+	or there is no such file. The caller may not have a lock of the volume.
+*/
+status_t
+Inode::WaitUntilMade()
+{
+	ReadLocker locker(fLock);
+	return fIsAborted ? B_ENTRY_NOT_FOUND : B_OK;
+}
+
+
+/*!	For a node that was just published: when the \a transaction is aborted, there
+	is no such file, so its vnode has to go as well.
+*/
+void
+Inode::RemoveIfAborted(Transaction& transaction)
+{
+	acquire_vnode(fVolume->FSVolume(), ID());
+	transaction.AddListener(&fCreationListener);
+}
+
+
+void
+Inode::CreationListener::TransactionDone(bool success)
+{
+	if (success) {
+		fInode->fIsUncommitted = false;
+		return;
+	}
+
+	// Others can have the vnode already, and keep it for as long as they like.
+	fInode->fIsAborted = true;
+	fInode->fVolume->AddAbortedInode(fInode);
+
+	// ext2_remove_vnode() leaves the disk alone, as this node is not deleted.
+	remove_vnode(fInode->fVolume->FSVolume(), fInode->ID());
+}
+
+
+void
+Inode::CreationListener::RemovedFromTransaction()
+{
+	put_vnode(fInode->fVolume->FSVolume(), fInode->ID());
+}
+// SPDX-SnippetEnd
+
+
 status_t
 Inode::WriteBack(Transaction& transaction)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The number is free on the disk, or belongs to another file by now. Every
+	// change of a node ends here, and the error takes back the rest of it.
+	if (fIsAborted)
+		return B_ENTRY_NOT_FOUND;
+	// SPDX-SnippetEnd
+
 	off_t blockNum;
 
 	status_t status = fVolume->GetInodeBlock(fID, blockNum);
@@ -172,6 +264,16 @@ Inode::WriteBack(Transaction& transaction)
 		fVolume->InodeSize(), fNodeSize, this, &fNode);
 	ext2_inode* inode = (ext2_inode*)(inodeBlockData +
 			fVolume->InodeBlockIndex(fID) * fVolume->InodeSize());
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fClearOnDisk) {
+		// Behind what we know of a node there can still be the attributes of the
+		// file that had it before. They would belong to this one now.
+		memset(inode, 0, fVolume->InodeSize());
+		fClearOnDisk = false;
+	}
+	// SPDX-SnippetEnd
 	memcpy(inode, (uint8*)&fNode, fNodeSize);
 
 	if (fVolume->HasMetaGroupChecksumFeature()) {
@@ -231,7 +333,12 @@ Inode::UpdateNodeFromDisk()
 	}
 
 	uint32 numLinks = fNode.NumLinks();
-	fUnlinked = numLinks == 0 || (IsDirectory() && numLinks == 1);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A directory with 1 link has too many subdirectories to count them.
+	fUnlinked = numLinks == 0;
+	// SPDX-SnippetEnd
 
 	return B_OK;
 }
@@ -252,20 +359,80 @@ Inode::CheckPermissions(int accessMode) const
 status_t
 Inode::FindBlock(off_t offset, fsblock_t& block, uint32 *_count)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Its blocks are free again.
+	if (fIsAborted)
+		return B_ENTRY_NOT_FOUND;
+
+	status_t status;
 	if (Flags() & EXT2_INODE_EXTENTS) {
 		ExtentStream stream(fVolume, this, &fNode.extent_stream, Size());
-		return stream.FindBlock(offset, block, _count);
+		status = stream.FindBlock(offset, block, _count);
+	} else {
+		DataStream stream(fVolume, &fNode.stream, Size());
+		status = stream.FindBlock(offset, block, _count);
 	}
-	DataStream stream(fVolume, &fNode.stream, Size());
-	return stream.FindBlock(offset, block, _count);
+	if (status != B_OK || block == 0)
+		return status;
+
+	const uint64 numBlocks = fVolume->NumBlocks();
+	if (block >= numBlocks
+		|| (_count != NULL && *_count > numBlocks - block)) {
+		ERROR("Inode::FindBlock(): inode %" B_PRIdINO " has block %" B_PRIu64
+			" for offset %" B_PRIdOFF ", the volume has %" B_PRIu64 "\n", fID,
+			block, offset, numBlocks);
+		return B_BAD_DATA;
+	}
+	return B_OK;
+	// SPDX-SnippetEnd
 }
 
 
 status_t
 Inode::ReadAt(off_t pos, uint8* buffer, size_t* _length)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!HasFileCache())
+		return B_BAD_VALUE;
+	// SPDX-SnippetEnd
+
 	return file_cache_read(FileCache(), pos, buffer, _length);
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Whether there is a block to write to for every part of the file from the
+	page of \a start up to the one of \a end. There is none in a hole, and in
+	one that Linux only reserved, data would not be found again.
+	The file cache writes whole pages, and a page can have several blocks.
+	TODO: add the blocks, or mark them as written.
+*/
+static status_t
+_check_blocks(Inode* inode, off_t start, off_t end)
+{
+	const uint32 blockSize = inode->GetVolume()->BlockSize();
+	const uint32 unit = max_c(blockSize, (uint32)B_PAGE_SIZE);
+	off_t offset = start - start % unit;
+	end = min_c((end + unit - 1) / unit * unit, inode->Size());
+	while (offset < end) {
+		fsblock_t block;
+		uint32 count = 1;
+		status_t status = inode->FindBlock(offset, block, &count);
+		if (status != B_OK)
+			return status;
+		if (block == 0)
+			return B_NOT_SUPPORTED;
+		offset += (off_t)count * blockSize;
+	}
+	return B_OK;
+}
+// SPDX-SnippetEnd
 
 
 status_t
@@ -318,9 +485,14 @@ Inode::WriteAt(Transaction& transaction, off_t pos, const uint8* buffer,
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	status_t status = B_OK;
+	if (pos < oldSize && length != 0)
+		status = _check_blocks(this, pos, end);
 	// (this writes the node back, with the new times)
-	status_t status = end > oldSize ? Resize(transaction, end)
-		: WriteBack(transaction);
+	if (status == B_OK) {
+		status = end > oldSize ? Resize(transaction, end)
+			: WriteBack(transaction);
+	}
 	const bool grown = status == B_OK && end > oldSize;
 
 	writeLocker.Unlock();
@@ -406,8 +578,24 @@ Inode::Resize(Transaction& transaction, off_t size)
 
 	off_t oldSize = Size();
 
-	if (size == oldSize)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// It has its target where a file has its block numbers.
+	if (IsSymLink() && oldSize > 0 && oldSize < EXT2_SHORT_SYMLINK_LENGTH)
+		return B_BAD_VALUE;
+
+	// An empty file can have blocks, too.
+	if (size == oldSize && (size != 0 || (Flags() & EXT2_INODE_EXTENTS) == 0))
 		return B_OK;
+
+	if (size > oldSize && HasFileCache()) {
+		// The rest of the last page gets zeros.
+		status_t status = _check_blocks(this, oldSize, oldSize);
+		if (status != B_OK)
+			return status;
+	}
+	// SPDX-SnippetEnd
 
 	TRACE("Inode::Resize(): old size: %" B_PRIdOFF ", new size: %" B_PRIdOFF
 		"\n", oldSize, size);
@@ -538,6 +726,12 @@ Inode::InitDirectory(Transaction& transaction, Inode* parent)
 
 	CachedBlock cached(fVolume);
 	uint8* block = cached.SetToWritable(transaction, blockNum, true);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (block == NULL)
+		return B_IO_ERROR;
+	// SPDX-SnippetEnd
 
 	HTreeRoot* root = (HTreeRoot*)block;
 	root->dot.inode_id = fID;
@@ -575,7 +769,12 @@ Inode::Unlink(Transaction& transaction)
 		return B_BAD_VALUE;
 	}
 
-	if ((IsDirectory() && numLinks == 2) || (numLinks == 1))  {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A directory has one name. It goes with it, also when an earlier error left
+	// its link count too high.
+	if (IsDirectory() || numLinks == 1) {
 		fUnlinked = true;
 
 		fNode.num_links = 0;
@@ -583,11 +782,76 @@ Inode::Unlink(Transaction& transaction)
 		status_t status = remove_vnode(fVolume->FSVolume(), fID);
 		if (status != B_OK)
 			return status;
-	} else if (!IsDirectory() || numLinks > 2)
+	} else
 		fNode.SetNumLinks(--numLinks);
+	// SPDX-SnippetEnd
 
 	return WriteBack(transaction);
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The number of the block with the extended attributes, 0 if there is none. */
+uint64
+Inode::AttributesBlock() const
+{
+	uint64 block = fNode.ExtendedAttributesBlock();
+	if (fVolume->Has64bitFeature()) {
+		block |= (uint64)B_LENDIAN_TO_HOST_INT16(fNode.file_access_control_high)
+			<< 32;
+	}
+	return block;
+}
+
+
+/*!	Gives up the block with the extended attributes, for a node that is about to
+	be freed. On Linux, files with the same attributes can share one.
+	When it can't be read or is damaged, it is only lost: the file still goes.
+*/
+status_t
+Inode::FreeAttributesBlock(Transaction& transaction)
+{
+	const uint64 block = AttributesBlock();
+	if (block == 0)
+		return B_OK;
+
+	fNode.SetExtendedAttributesBlock(0);
+	fNode.file_access_control_high = 0;
+
+	CachedBlock cached(fVolume);
+	const ext2_xattr_header* header = block < (uint64)fVolume->NumBlocks()
+		? (const ext2_xattr_header*)cached.SetTo(block) : NULL;
+	if (header == NULL || !header->IsValid() || header->refcount == 0) {
+		ERROR("Inode::FreeAttributesBlock(): inode %" B_PRIdINO " has block %"
+			B_PRIu64 ", which has no attributes\n", fID, block);
+		return B_OK;
+	}
+
+	const uint32 references = B_LENDIAN_TO_HOST_INT32(header->refcount);
+	if (references == 1) {
+		cached.Unset();
+		return fVolume->FreeBlocks(transaction, block, 1);
+	}
+
+	uint8* data = cached.SetToWritable(transaction, block);
+	if (data == NULL)
+		return B_IO_ERROR;
+
+	ext2_xattr_header* shared = (ext2_xattr_header*)data;
+	shared->refcount = B_HOST_TO_LENDIAN_INT32(references - 1);
+	if (fVolume->HasMetaGroupChecksumFeature()) {
+		shared->checksum = 0;
+		const uint64 number = B_HOST_TO_LENDIAN_INT64(block);
+		uint32 checksum = calculate_crc32c(fVolume->ChecksumSeed(),
+			(const uint8*)&number, sizeof(number));
+		checksum = calculate_crc32c(checksum, data, fVolume->BlockSize());
+		shared->checksum = B_HOST_TO_LENDIAN_INT32(checksum);
+	}
+	return B_OK;
+}
+// SPDX-SnippetEnd
 
 
 /*static*/ status_t
@@ -649,6 +913,13 @@ Inode::Create(Transaction& transaction, Inode* parent, const char* name,
 			if (inode->CheckPermissions(open_mode_to_access(openMode)) != B_OK)
 				return B_NOT_ALLOWED;
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if ((openMode & O_TRUNC) != 0 && !inode->IsFile())
+				return B_BAD_VALUE;
+			// SPDX-SnippetEnd
+
 			if ((openMode & O_TRUNC) != 0) {
 				// Truncate requested
 				TRACE("Inode::Create(): Truncating file\n");
@@ -689,6 +960,13 @@ Inode::Create(Transaction& transaction, Inode* parent, const char* name,
 			TRACE("Inode::Create(): (openMode & O_DIRECTORY) != 0\n");
 			return B_ENTRY_NOT_FOUND;
 		}
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The folder could not be read, so the name may be there.
+		if (status != B_ENTRY_NOT_FOUND)
+			return status;
+		// SPDX-SnippetEnd
 
 		// Return to initial position
 		TRACE("Inode::Create(): Restarting iterator\n");
@@ -701,6 +979,15 @@ Inode::Create(Transaction& transaction, Inode* parent, const char* name,
 		if (status != B_OK)
 			return status;
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (parent != NULL && S_ISDIR(mode) && !parent->IsIndexed()
+		&& parent->Node().NumLinks() >= EXT2_INODE_MAX_LINKS) {
+		return EMLINK;
+	}
+	// SPDX-SnippetEnd
 
 	TRACE("Inode::Create(): Allocating inode\n");
 	ino_t id;
@@ -717,6 +1004,15 @@ Inode::Create(Transaction& transaction, Inode* parent, const char* name,
 			ERROR("Inode::Create(): AddEntry() failed\n");
 			return status;
 		}
+
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		parent->SetTimesOfNow();
+		status = parent->WriteBack(transaction);
+		if (status != B_OK)
+			return status;
+		// SPDX-SnippetEnd
 	}
 
 	TRACE("Inode::Create(): Creating inode\n");
@@ -772,15 +1068,37 @@ Inode::Create(Transaction& transaction, Inode* parent, const char* name,
 	TRACE("Inode::Create(): Updating ID\n");
 	inode->fID = id;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Before anything of the node is written. Somebody can still have this number
+	// from the file that had it before: get_vnode() must find this vnode, or a
+	// node without links on the disk. It must never read a file that is only half
+	// made. (Not new_vnode(), which panics when there is a vnode with that number.
+	// On a damaged volume that can be an open file whose number is marked as free.
+	// InodeAllocator refuses the number of a file that has links. One without is
+	// left, and for that publish_vnode() just fails.)
+	TRACE("Inode::Create(): Creating vnode\n");
+	Vnode vnode;
+	// Locked first, so that nobody can look into it before it is complete.
+	rw_lock_write_lock(inode->Lock());
+	status = vnode.Publish(transaction, inode, vnodeOps, publishFlags);
+	if (status != B_OK) {
+		rw_lock_write_unlock(inode->Lock());
+		delete inode;
+		return status;
+	}
+	inode->StayLockedInTransaction(transaction);
+
 	if (inode->IsDirectory()) {
 		TRACE("Inode::Create(): Initializing directory\n");
 		status = inode->InitDirectory(transaction, parent);
 		if (status != B_OK) {
 			ERROR("Inode::Create(): InitDirectory() failed\n");
-			delete inode;
 			return status;
 		}
 	}
+	// SPDX-SnippetEnd
 
 	// TODO: Maybe it can be better
 	/*if (volume->HasExtendedAttributes()) {
@@ -805,28 +1123,18 @@ Inode::Create(Transaction& transaction, Inode* parent, const char* name,
 
 	TRACE("Inode::Create(): Saving inode\n");
 	status = inode->WriteBack(transaction);
-	if (status != B_OK) {
-		delete inode;
-		return status;
-	}
-
-	TRACE("Inode::Create(): Creating vnode\n");
-
-	Vnode vnode;
-	status = vnode.Publish(transaction, inode, vnodeOps, publishFlags);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if (status != B_OK)
 		return status;
 
-	if (!inode->IsSymLink()) {
-		// Vnode::Publish doesn't publish symlinks
-		if (!inode->IsDirectory()) {
-			status = inode->CreateFileCache();
-			if (status != B_OK)
-				return status;
-		}
-
-		inode->WriteLockInTransaction(transaction);
+	if (!inode->IsSymLink() && !inode->IsDirectory()) {
+		status = inode->CreateFileCache();
+		if (status != B_OK)
+			return status;
 	}
+	// SPDX-SnippetEnd
 
 	if (_created)
 		*_created = true;
@@ -859,8 +1167,12 @@ Inode::CreateFileCache()
 	TRACE("Inode::CreateFileCache(): Creating file cache: %" B_PRIu32 ", %"
 		B_PRIdINO ", %" B_PRIdOFF "\n", fVolume->ID(), ID(), Size());
 
-	fCache = file_cache_create(fVolume->ID(), ID(), Size());
-	if (fCache == NULL) {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Others may only see the two together.
+	void* cache = file_cache_create(fVolume->ID(), ID(), Size());
+	if (cache == NULL) {
 		ERROR("Inode::CreateFileCache(): Failed to create file cache\n");
 		return B_ERROR;
 	}
@@ -868,10 +1180,11 @@ Inode::CreateFileCache()
 	fMap = file_map_create(fVolume->ID(), ID(), Size());
 	if (fMap == NULL) {
 		ERROR("Inode::CreateFileCache(): Failed to create file map\n");
-		file_cache_delete(fCache);
-		fCache = NULL;
+		file_cache_delete(cache);
 		return B_ERROR;
 	}
+	fCache = cache;
+	// SPDX-SnippetEnd
 
 	TRACE("Inode::CreateFileCache(): Done\n");
 
@@ -909,6 +1222,14 @@ Inode::EnableFileCache()
 status_t
 Inode::DisableFileCache()
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A folder has none, and can be opened with O_NOCACHE as well.
+	if (!HasFileCache())
+		return B_OK;
+	// SPDX-SnippetEnd
+
 	status_t error = file_cache_disable(fCache);
 	if (error != B_OK)
 		return error;
@@ -931,9 +1252,23 @@ void
 Inode::TransactionDone(bool success)
 {
 	if (!success) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// A new node has nothing on the disk to go back to, and its vnode is
+		// about to go.
+		if (fIsUncommitted)
+			return;
+
 		// Revert any changes to the inode
+		const bool wasUnlinked = fUnlinked;
 		if (UpdateNodeFromDisk() != B_OK)
 			panic("Failed to reload inode from disk!\n");
+		else if (wasUnlinked && !fUnlinked) {
+			// Unlink() was undone, so the node has to stay.
+			unremove_vnode(fVolume->FSVolume(), fID);
+		}
+		// SPDX-SnippetEnd
 	}
 }
 
@@ -1022,7 +1357,8 @@ Inode::_ShrinkDataStream(Transaction& transaction, off_t size)
 	// SPDX-License-Identifier: MIT
 	const off_t oldEnd = (oldSize + blockSize - 1) / blockSize;
 
-	if ((size + blockSize - 1) / blockSize >= oldEnd) {
+	// (an empty file can have blocks that Linux reserved)
+	if (size != 0 && (size + blockSize - 1) / blockSize >= oldEnd) {
 		// No need to free more blocks
 		TRACE("Inode::_ShrinkDataStream(): No need to free more blocks\n");
 		TRACE("Inode::_ShrinkDataStream(): Setting size to %" B_PRIdOFF "\n",
@@ -1223,6 +1559,15 @@ Inode::_ExtentChecksum(ext2_extent_stream* stream) const
 void
 Inode::SetExtentChecksum(ext2_extent_stream* stream)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The root is in the inode, and in its checksum. It has none of its own: what
+	// follows it is the generation, which all other checksums depend on.
+	if (stream == &fNode.extent_stream)
+		return;
+	// SPDX-SnippetEnd
+
 	if (fVolume->HasMetaGroupChecksumFeature()) {
 		uint32 checksum = _ExtentChecksum(stream);
 		struct ext2_extent_tail *tail = (struct ext2_extent_tail *)

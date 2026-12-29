@@ -163,6 +163,11 @@ ObjectView::ObjectView(BRect rect, const char *name, ulong resizingMode,
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	SetFlags(Flags() | B_TOUCH_DRAGS);
+	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	// R5: the teapot draws as fast as it can by default (owner, 15 Dec
 	// 2026). "Limit FPS to refresh rate" in the Settings menu still turns
 	// the cap on; TeapotWindow marks that item from LimitFps().

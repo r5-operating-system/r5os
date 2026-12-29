@@ -852,6 +852,18 @@ CanvasCallbacks::DrawPicture(const BPoint& where, int32 token)
 void
 CanvasCallbacks::SetClippingRects(size_t numRects, const clipping_rect rects[])
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Without a region there are no rects either; an empty region has a
+	// pointer to none, and then nothing may be drawn (#5950).
+	if (numRects == 0 && rects != NULL) {
+		BRegion nothing;
+		fCanvas->SetUserClipping(&nothing);
+		fCanvas->UpdateCurrentDrawingRegion();
+		return;
+	}
+// SPDX-SnippetEnd
 	if (numRects == 0)
 		fCanvas->SetUserClipping(NULL);
 	else {
@@ -908,6 +920,12 @@ CanvasCallbacks::PopState()
 	fCanvas->PenToScreenTransform().Apply(&p);
 	fCanvas->GetDrawingEngine()->SetDrawState(fCanvas->CurrentState(),
 		(int32)p.x, (int32)p.y);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The clipping of the state that ends here does not count any more (#5950).
+	fCanvas->UpdateCurrentDrawingRegion();
+// SPDX-SnippetEnd
 }
 
 

@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: MIT
  *
  * Host unit test of R5 Sudoku's helper logic (SudokuPlay.cpp): the layout
- * and its hit testing, the counts of the number bar, full rows, columns
+ * and its hit testing, also at a display scale, the counts of the number bar, full rows, columns
  * and boxes, the square a hint fills, the time format and the moves of
  * the picked square and digit. SudokuPlay.cpp only needs the C++ standard
  * library; scripts/test-sudoku-play.sh builds it with AddressSanitizer and
@@ -15,6 +15,9 @@
 #include <stdio.h>
 #include <string.h>
 
+#include <vector>
+
+#include "GlassQuad.h"
 #include "SudokuPlay.h"
 
 
@@ -215,10 +218,57 @@ test_moves()
 }
 
 
+static Quad
+to_quad(const Frame& frame)
+{
+	Quad quad = {};
+	quad.rect[0] = frame.left;
+	quad.rect[1] = frame.top;
+	quad.rect[2] = frame.right - frame.left;
+	quad.rect[3] = frame.bottom - frame.top;
+	quad.shape[1] = kQuadGlass;
+	return quad;
+}
+
+
+// The board at a display scale: the picture is in pixels, the pointer in
+// units (docs/design/SCALING.md).
+static void
+test_hits_at_scale()
+{
+	Layout layout;
+	layout.Set(440, Layout::HeightForWidth(440), 3);
+	static const float kScales[] = { 1, 1.25f, 1.5f, 1.75f, 2, 2.5f, 3 };
+	for (float scale : kScales) {
+		std::vector<Quad> quads;
+		for (uint32_t i = 0; i < 81; i++)
+			quads.push_back(to_quad(layout.Cell(i % 9, i / 9)));
+		for (uint32_t digit = 1; digit <= 9; digit++)
+			quads.push_back(to_quad(layout.DigitTile(digit)));
+		scale_quads(quads, scale, 1024);
+		for (size_t i = 0; i < quads.size(); i++) {
+			const float* rect = quads[i].rect;
+			for (float share : { 0.02f, 0.5f, 0.98f }) {
+				float x = (rect[0] + rect[2] * share) / scale;
+				float y = (rect[1] + rect[3] * share) / scale;
+				uint32_t cellX = 9;
+				uint32_t cellY = 9;
+				if (i < 81) {
+					CHECK(layout.CellAt(x, y, cellX, cellY));
+					CHECK(cellY * 9 + cellX == i);
+				} else
+					CHECK(layout.DigitAt(x, y) == i - 80);
+			}
+		}
+	}
+}
+
+
 int
 main()
 {
 	test_layout();
+	test_hits_at_scale();
 	test_bar_fits();
 	test_counts();
 	test_groups();

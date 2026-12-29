@@ -891,39 +891,38 @@ nvmm_free_hook(void* cookie)
 
 
 static status_t
-nvmm_control_hook(void *cookie, uint32 op, void *data, size_t len)
+nvmm_control_hook(void *cookie, uint32 op, void *_data, size_t)
 {
-	len = IOCPARM_LEN(op);
-	BStackOrHeapArray<char, 128> kernel_data(len);
+	struct nvmm_owner* owner = (struct nvmm_owner *)cookie;
+
+	uint16 length = IOCPARM_LEN(op);
+	BStackOrHeapArray<char, 128> data(length);
+	if (!data.IsValid())
+		return B_NO_MEMORY;
+
+	if ((op & IOC_IN) != 0) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 Lionel Touati
+		// SPDX-License-Identifier: MIT
+		if (length > 0 && os_copy_from_user(_data, data, length) != B_OK)
+			return B_BAD_ADDRESS;
+		// SPDX-SnippetEnd
+	} else {
+		memset(data, 0, length);
+	}
+
+	status_t status = nvmm_ioctl(owner, op, data);
+
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 Lionel Touati
 	// SPDX-License-Identifier: MIT
-	if (!kernel_data.IsValid())
-		return B_NO_MEMORY;
-
-	// Copy in only what the ioctl takes in, and zero an output-only buffer,
-	// so that no kernel stack or heap contents go back to user space.
-	if (len > 0) {
-		if ((op & IOC_IN) != 0) {
-			status_t status = os_copy_from_user(data, kernel_data, len);
-			if (status < 0)
-				return status;
-		} else {
-			memset(kernel_data, 0, len);
-		}
-	}
-
-	status_t ioctl_status = nvmm_ioctl((struct nvmm_owner*)cookie, op,
-		kernel_data);
-
-	if (len > 0 && (op & IOC_OUT) != 0) {
-		status_t status = os_copy_to_user(kernel_data, data, len);
-		if (status < 0)
-			return status;
+	if (length > 0 && (op & IOC_OUT) != 0) {
+		if (os_copy_to_user(data, _data, length) != B_OK)
+			return B_BAD_ADDRESS;
 	}
 	// SPDX-SnippetEnd
 
-	return ioctl_status;
+	return status;
 }
 
 

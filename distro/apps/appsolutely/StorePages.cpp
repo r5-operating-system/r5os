@@ -172,6 +172,21 @@ app_row(const StoreApp& app)
 }
 
 
+/*!	Keeps room in \a list for a row's one button: \a install (the accent)
+	for an app that is not here, Open for one that is.
+*/
+static void
+reserve_install_or_open(AppListView* list, const char* install)
+{
+	AppRowItem installRow("", "", "");
+	installRow.AddAction(install, MSG_STORE_INSTALL, true);
+	list->ReserveActions(installRow);
+	AppRowItem openRow("", "", "");
+	openRow.AddAction(B_TRANSLATE("Open"), MSG_STORE_OPEN);
+	list->ReserveActions(openRow);
+}
+
+
 /*!	The card at the top of Categories, Installed and Updates (the mockup's
 	.ph): libr5ui's BPageHeader with its eyebrow, title and subtitle; the
 	page's own controls (\a right) at its right end.
@@ -207,7 +222,8 @@ page_header(const char* eyebrow, const char* title, BView* right = NULL)
 
 /*!	A table on a card (the mockup's .vtab, padding 6 16 12): the plain
 	column titles over the list, at the same widths (pixels at 12 points),
-	the buttons' part at the right. The list scrolls inside the card.
+	the buttons' part at the right, at least \a actionsWidth and as wide as
+	the buttons \a list has reserved. The list scrolls inside the card.
 */
 static BCard*
 table_card(AppListView* list, const char* const* titles, const float* widths,
@@ -227,7 +243,7 @@ table_card(AppListView* list, const char* const* titles, const float* widths,
 		for (int32 i = 0; i < count; i++)
 			head->AddTitle(titles[i], widths[i] > 0 ? roundf(widths[i] * u) : 0);
 		// the buttons' part, and the list's scroll bar under the titles
-		head->AddTitle("", roundf(actionsWidth * u) + B_V_SCROLL_BAR_WIDTH);
+		head->AddTitle("", list->ActionsWidth() + B_V_SCROLL_BAR_WIDTH);
 		static_cast<BGroupLayout*>(card->GetLayout())->AddView(head);
 	}
 	static_cast<BGroupLayout*>(card->GetLayout())->AddView(scroll, 1.0f);
@@ -567,6 +583,8 @@ DiscoverPage::_FillRails()
 	if (fRails->CountChildren() == 0) {
 		BStringView* empty = new BStringView(NULL, apps.empty()
 			? B_TRANSLATE("Loading apps…") : B_TRANSLATE("Nothing here yet."));
+		// a string view is at most as wide as its text, and so would be the page
+		empty->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
 		fRails->AddChild(empty);
 	}
 }
@@ -808,7 +826,8 @@ CategoriesPage::SetColumns(int32 columns)
 // The category page's columns (the mockup's .crow: 1fr 110 80 110,
 // pixels at 12 points)
 static const float kCategoryRating = 110;
-static const float kCategorySize = 80;
+static const float kCategorySize = 110;
+	// "+13 packages" under the size
 static const float kCategoryActions = 110;
 
 
@@ -912,6 +931,7 @@ CategoryPage::CategoryPage(Model* model, StoreCatalog* catalog)
 	fList->SetIconSide(40);
 	fList->SetWrapsLines(true);
 	fList->SetRowInset(10);
+	reserve_install_or_open(fList, B_TRANSLATE("Install"));
 	const char* titles[] = { B_TRANSLATE("Name"), B_TRANSLATE("Rating"),
 		B_TRANSLATE("Size") };
 	const float widths[] = { 0, kCategoryRating, kCategorySize };
@@ -964,7 +984,7 @@ CategoryPage::SetCategory(const BString& code)
 			first->SetMarked(true);
 	}
 	fCode = code;
-	Rebuild();
+	_FillList();
 	fList->ScrollTo(0, 0);
 }
 
@@ -976,8 +996,24 @@ CategoryPage::Category() const
 }
 
 
+BString
+CategoryPage::CategoryName() const
+{
+	return fNameView->Text();
+}
+
+
 void
 CategoryPage::Rebuild()
+{
+	// the same list again: the row and the scroll position stay
+	AppListPlace place(fList);
+	_FillList();
+}
+
+
+void
+CategoryPage::_FillList()
 {
 	float u = unit();
 	fList->MakeEmptyAndDelete();
@@ -1050,7 +1086,7 @@ CategoryPage::Rebuild()
 		} else
 			item->AddColumn(B_TRANSLATE("No ratings"), kCategoryRating);
 		item->AddColumn(StoreCatalog::SizeText(PackageUtils::Size(app.package)).String(),
-			kCategorySize);
+			kCategorySize, NULL, AppRowItem::COLUMN_DOWNLOAD);
 
 		// Open with "Installed" under it, or Install (.act); gray, as on the
 		// app page, when the app's source cannot install
@@ -1076,7 +1112,7 @@ CategoryPage::MessageReceived(BMessage* message)
 			int32 by;
 			if (message->FindInt32("by", &by) == B_OK)
 				fSortBy = by;
-			Rebuild();
+			_FillList();
 			break;
 		}
 		default:
@@ -1153,13 +1189,14 @@ SearchPage::SearchPage(Model* model, StoreCatalog* catalog)
 	fList = new AppListView("results", model);
 	fList->SetBusySource(catalog);
 	fList->SetShowsScreenshots(catalog);
+	reserve_install_or_open(fList, B_TRANSLATE("Get"));
 	BScrollView* scroll = new BScrollView("results scroll", fList, 0, false, true,
 		B_NO_BORDER);
 	BSummaryTitleView* head = new BSummaryTitleView("results head");
 	head->SetPlain(true);
 	head->AddTitle(B_TRANSLATE("Name"));
 	head->AddTitle(B_TRANSLATE("Screenshots"), roundf(250 * u));
-	head->AddTitle("", roundf(90 * u) + B_V_SCROLL_BAR_WIDTH);
+	head->AddTitle("", fList->ActionsWidth() + B_V_SCROLL_BAR_WIDTH);
 	fFound = new BStringView("found", "");
 	fFound->SetHighUIColor(B_DOCUMENT_TEXT_COLOR, B_LIGHTEN_1_TINT);
 	fFound->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
@@ -1210,6 +1247,8 @@ SearchPage::AttachedToWindow()
 void
 SearchPage::Rebuild()
 {
+	// the same list again: the row and the scroll position stay
+	AppListPlace place(fList);
 	_FillList();
 }
 
@@ -1372,6 +1411,27 @@ static const float kInstalledDate = 120;
 static const float kInstalledActions = 260;
 
 
+/*!	The room for the version in "Update to %version%", in pixels: what the
+	Version column has for its text.
+*/
+static float
+update_version_room()
+{
+	return roundf(kInstalledVersion * unit()) - roundf(16 * unit());
+}
+
+
+static BString
+update_label(const BString& version)
+{
+	BString shown(version);
+	be_bold_font->TruncateString(&shown, B_TRUNCATE_END, update_version_room());
+	BString label(B_TRANSLATE("Update to %version%"));
+	label.ReplaceAll("%version%", shown.String());
+	return label;
+}
+
+
 InstalledPage::InstalledPage(Model* model, StoreCatalog* catalog)
 	:
 	BGroupView("installed page", B_VERTICAL, 0),
@@ -1407,6 +1467,10 @@ InstalledPage::InstalledPage(Model* model, StoreCatalog* catalog)
 	fList = new AppListView("installed", model);
 	fList->SetBusySource(catalog);
 	fList->SetContextMenuEnabled(true);
+	AppRowItem row("", "", "");
+	row.AddAction(update_label("").String(), MSG_STORE_UPDATE, AppRowItem::ACTION_LINK);
+	row.AddAction(B_TRANSLATE("Uninstall"), MSG_STORE_REMOVE);
+	fList->ReserveActions(row, update_version_room());
 	const char* titles[] = { B_TRANSLATE("Name"), B_TRANSLATE("Version"),
 		B_TRANSLATE("Size"), B_TRANSLATE("Installed") };
 	const float widths[] = { 0, kInstalledVersion, kInstalledSize, kInstalledDate };
@@ -1465,6 +1529,15 @@ InstalledPage::AllAttached()
 void
 InstalledPage::Rebuild()
 {
+	// the same list again: the row and the scroll position stay
+	AppListPlace place(fList);
+	_FillList();
+}
+
+
+void
+InstalledPage::_FillList()
+{
 	fList->MakeEmptyAndDelete();
 
 	bool everything = fWhich->Value() == 1;
@@ -1501,9 +1574,8 @@ InstalledPage::Rebuild()
 
 		if (app.update.IsSet()) {
 			// .iupd: a link in the accent colour before Uninstall
-			BString label(B_TRANSLATE("Update to %version%"));
-			label.ReplaceAll("%version%", StoreCatalog::VersionText(app.update).String());
-			item->AddAction(label.String(), MSG_STORE_UPDATE, AppRowItem::ACTION_LINK);
+			item->AddAction(update_label(StoreCatalog::VersionText(app.update)).String(),
+				MSG_STORE_UPDATE, AppRowItem::ACTION_LINK);
 		}
 		PackageLocalInfoRef localInfo = app.package->LocalInfo();
 		bool system = localInfo.IsSet()
@@ -1531,14 +1603,14 @@ InstalledPage::MessageReceived(BMessage* message)
 {
 	switch (message->what) {
 		case kMsgWhich:
-			Rebuild();
+			_FillList();
 			break;
 		case kMsgSort:
 		{
 			int32 by;
 			if (message->FindInt32("by", &by) == B_OK)
 				fSortBy = by;
-			Rebuild();
+			_FillList();
 			break;
 		}
 		default:
@@ -1575,6 +1647,9 @@ UpdatesPage::UpdatesPage(Model* model, StoreCatalog* catalog)
 	fList = new AppListView("updates", model);
 	fList->SetBusySource(catalog);
 	fList->SetQuietColumns(true);
+	AppRowItem updateRow("", "", "");
+	updateRow.AddAction(B_TRANSLATE("Update"), MSG_STORE_UPDATE);
+	fList->ReserveActions(updateRow);
 	const char* titles[] = { B_TRANSLATE("Name"), B_TRANSLATE("Version"),
 		B_TRANSLATE("Download") };
 	const float widths[] = { 0, kUpdateVersion, kUpdateDownload };
@@ -1584,6 +1659,10 @@ UpdatesPage::UpdatesPage(Model* model, StoreCatalog* catalog)
 	fAlsoList = new AppListView("also from R5", model);
 	fAlsoList->SetBusySource(catalog);
 	fAlsoList->SetQuietColumns(true);
+	AppRowItem switchRow("", "", "");
+	switchRow.AddAction(B_TRANSLATE("Not now"), MSG_STORE_NOT_NOW);
+	switchRow.AddAction(B_TRANSLATE("Switch to R5"), MSG_STORE_SWITCH_TO_R5);
+	fAlsoList->ReserveActions(switchRow);
 	BCard* alsoCard = table_card(fAlsoList, NULL, NULL, 0, kAlsoActions, false);
 	alsoCard->SetExplicitMinSize(BSize(B_SIZE_UNSET, roundf(80 * u)));
 	alsoCard->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, roundf(200 * u)));
@@ -1603,6 +1682,16 @@ UpdatesPage::UpdatesPage(Model* model, StoreCatalog* catalog)
 
 void
 UpdatesPage::Rebuild(const std::set<BString>& notNow)
+{
+	// the same lists again: the rows and the scroll positions stay
+	AppListPlace place(fList);
+	AppListPlace alsoPlace(fAlsoList);
+	_FillLists(notNow);
+}
+
+
+void
+UpdatesPage::_FillLists(const std::set<BString>& notNow)
 {
 	fList->MakeEmptyAndDelete();
 	fAlsoList->MakeEmptyAndDelete();

@@ -69,7 +69,9 @@ All rights reserved.
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+#include <ChromeView.h>
 #include <R5UI.h>
+#include <WindowEffects.h>
 // SPDX-SnippetEnd
 #include <StackOrHeapArray.h>
 // SPDX-SnippetBegin
@@ -108,6 +110,12 @@ All rights reserved.
 #include "MountMenu.h"
 #include "NavMenu.h"
 #include "Navigator.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "TitleView.h"
+#include "TrackerLook.h"
+// SPDX-SnippetEnd
 #include "OpenWithWindow.h"
 #include "PoseView.h"
 #include "QueryContainerWindow.h"
@@ -460,8 +468,6 @@ BContainerWindow::BContainerWindow(LockingList<BWindow>* list, uint32 openFlags,
 	fMenuContainer(NULL),
 	fPoseContainer(NULL),
 	fBorderedView(NULL),
-	fVScrollBarContainer(NULL),
-	fCountContainer(NULL),
 	fShortcuts(NULL),
 	fContextMenu(NULL),
 	fPoseContextMenu(NULL),
@@ -517,9 +523,6 @@ BContainerWindow::BContainerWindow(LockingList<BWindow>* list, uint32 openFlags,
 
 		fBorderedView = new BorderedView;
 		fPoseContainer->GridLayout()->AddView(fBorderedView, 0, 1);
-
-		fCountContainer = new BGroupView(B_HORIZONTAL, 0);
-		fPoseContainer->GridLayout()->AddView(fCountContainer, 0, 2);
 	}
 
 	AddCommonFilter(new BMessageFilter(B_MOUSE_DOWN, ActivateWindowFilter));
@@ -573,11 +576,24 @@ BContainerWindow::~BContainerWindow()
 BRect
 BContainerWindow::InitialWindowRect(window_feel feel)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// made again when the plain font, and with it the spacing, changed
+	static float sSpacing = 0;
+	const float labelSpacing = be_control_look->DefaultLabelSpacing();
+	if (sSpacing != labelSpacing)
+		sNewWindRect = BRect();
+	sSpacing = labelSpacing;
+// SPDX-SnippetEnd
 	if (!sNewWindRect.IsValid()) {
-		const float labelSpacing = be_control_look->DefaultLabelSpacing();
-		// approximately (85, 50, 548, 280) with default spacing
-		sNewWindRect = BRect(labelSpacing * 14, labelSpacing * 8,
-			labelSpacing * 91, labelSpacing * 46);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// room for the four columns and ten rows
+		sNewWindRect = BRect(0, 0, tracker_px(640), tracker_px(388));
+		sNewWindRect.OffsetTo(labelSpacing * 14, labelSpacing * 8);
+// SPDX-SnippetEnd
 		sWindowStaggerBy = (int32)(labelSpacing * 3.0f);
 	}
 
@@ -701,14 +717,21 @@ void
 BContainerWindow::CreatePoseView(Model* model)
 {
 	fPoseView = NewPoseView(model, kListMode);
-	fBorderedView->GroupLayout()->AddView(fPoseView);
-	fBorderedView->GroupLayout()->SetInsets(1, 0, 1, 1);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fBorderedView->AddPoseView(fPoseView);
+// SPDX-SnippetEnd
 	fBorderedView->EnableBorderHighlight(false);
 
 	TrackerSettings settings;
 	if (settings.SingleWindowBrowse() && model->IsDirectory() && !PoseView()->IsFilePanel()) {
 		fNavigator = new BNavigator(model);
-		fPoseContainer->GridLayout()->AddView(fNavigator, 0, 0, 2);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		fPoseContainer->GridLayout()->AddView(fNavigator, 0, 0);
+// SPDX-SnippetEnd
 		if (!settings.ShowNavigator())
 			fNavigator->Hide();
 	}
@@ -866,12 +889,21 @@ BContainerWindow::Init(const BMessage* message)
 	TrackerSettings settings;
 
 	if (ShouldAddMenus()) {
-		fMenuBar = new BMenuBar("MenuBar");
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		fMenuBar = new BAppearanceKit::BChromeMenuBar("MenuBar");
+// SPDX-SnippetEnd
 		fMenuContainer->GroupLayout()->AddView(fMenuBar);
 		AddMenus();
 
 		if (ShouldHaveDraggableFolderIcon())
 			_AddFolderIcon();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		_UpdateMenuLine();
+// SPDX-SnippetEnd
 	} else {
 		// add equivalents of the menu shortcuts to the menuless
 		// desktop window
@@ -941,6 +973,14 @@ BContainerWindow::Init(const BMessage* message)
 		fBackgroundImage->Show(PoseView(), current_workspace());
 
 	Show();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (Lock()) {
+		_UpdateGlass();
+		Unlock();
+	}
+// SPDX-SnippetEnd
 
 	// done showing, turn the B_NO_WORKSPACE_ACTIVATION flag off;
 	// it was on to prevent workspace jerking during boot
@@ -948,50 +988,80 @@ BContainerWindow::Init(const BMessage* message)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 void
 BContainerWindow::InitLayout()
 {
-	fBorderedView->GroupLayout()->AddView(0, PoseView()->TitleView());
+	fBorderedView->AddParts(PoseView());
+}
 
-	fCountContainer->GroupLayout()->AddView(PoseView()->CountView(), 0.25f);
 
-	bool forFilePanel = PoseView()->IsFilePanel();
-	if (!forFilePanel) {
-		// Eliminate the extra borders
-		fPoseContainer->GridLayout()->SetInsets(-1, 0, -1, -1);
-		fCountContainer->GroupLayout()->SetInsets(0, -1, 0, 0);
+/*!	No line between the menu and the path bar in the R5 looks. Haiku's look
+	keeps it. Without a path bar it is the line above the column names, and
+	stays.
+*/
+void
+BContainerWindow::_UpdateMenuLine()
+{
+	if (fMenuBar == NULL)
+		return;
+
+	const bool line = tracker_haiku_controls() || fNavigator == NULL
+		|| fNavigator->IsHidden(fNavigator);
+	uint32 borders = BControlLook::B_ALL_BORDERS;
+	if (fDraggableIcon != NULL)
+		borders &= ~BControlLook::B_RIGHT_BORDER;
+	if (!line)
+		borders &= ~BControlLook::B_BOTTOM_BORDER;
+	if (fMenuBar->Borders() != borders) {
+		fMenuBar->SetBorders(borders);
+		fMenuBar->Invalidate();
 	}
+	if (fDraggableIcon != NULL)
+		fDraggableIcon->SetBottomLine(line);
+}
 
-	if (PoseView()->VScrollBar() != NULL) {
-		fVScrollBarContainer = new BGroupView(B_VERTICAL, 0);
-		fVScrollBarContainer->GroupLayout()->AddView(PoseView()->VScrollBar());
-		fVScrollBarContainer->GroupLayout()->SetInsets(-1, forFilePanel ? 0 : -1,
-			0, 0);
-		fPoseContainer->GridLayout()->AddView(fVScrollBarContainer, 1, 1);
+
+/*!	Glass behind the menu, the path bar, the headings and the status line. The
+	list stays opaque. When the effect is off, or without a GPU, app_server
+	shows the same parts in the panel color.
+*/
+void
+BContainerWindow::_UpdateGlass()
+{
+	if (fMenuBar == NULL || PoseView() == NULL || PoseView()->IsFilePanel())
+		return;
+
+	const bool glass = BAppearanceKit::window_effects_active()
+		&& (BAppearanceKit::window_effects()
+			& BAppearanceKit::B_WINDOW_FROSTED_GLASS) != 0;
+
+	fMenuContainer->SetViewUIColor(
+		glass ? B_PANEL_BACKGROUND_COLOR : B_MENU_BACKGROUND_COLOR);
+	BAppearanceKit::set_view_glass(fMenuContainer, glass);
+	BAppearanceKit::set_view_glass(fMenuBar, glass);
+	if (fDraggableIcon != NULL) {
+		fDraggableIcon->SetViewUIColor(fMenuContainer->ViewUIColor());
+		BAppearanceKit::set_view_glass(fDraggableIcon, glass);
+		fDraggableIcon->SetGlass(glass);
 	}
-	if (PoseView()->HScrollBar() != NULL) {
-		BGroupView* hScrollBarContainer = new BGroupView(B_VERTICAL, 0);
-		hScrollBarContainer->GroupLayout()->AddView(PoseView()->HScrollBar());
-		hScrollBarContainer->GroupLayout()->SetInsets(0, -1, 0,
-			forFilePanel ? 0 : -1);
-		fCountContainer->GroupLayout()->AddView(hScrollBarContainer);
+	if (fNavigator != NULL)
+		fNavigator->SetGlass(glass);
 
-		BSize size = PoseView()->HScrollBar()->MinSize();
-		if (forFilePanel) {
-			// Count view height is 1px smaller than scroll bar because it has
-			// no upper border.
-			size.height -= 1;
-		}
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
-		// The scrollbar's minimum width was forcing this view, and the
-		// window, to grow (Haiku #16726).
-		size.width = 32;
-// SPDX-SnippetEnd
-		PoseView()->CountView()->SetExplicitMinSize(size);
+	BTitleView* titleView = PoseView()->TitleView();
+	if (titleView != NULL) {
+		BAppearanceKit::set_view_glass(titleView, glass);
+		titleView->SetGlass(glass);
+	}
+	BCountView* countView = PoseView()->CountView();
+	if (countView != NULL) {
+		BAppearanceKit::set_view_glass(countView, glass);
+		countView->SetGlass(glass);
 	}
 }
+// SPDX-SnippetEnd
 
 
 void
@@ -1460,8 +1530,14 @@ BContainerWindow::ResizeToFit()
 
 	BRect frame(Frame());
 
-	float widthDiff = frame.Width() - PoseView()->Frame().Width();
-	float heightDiff = frame.Height() - PoseView()->Frame().Height();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// the size without scroll bars
+	const BRect area(PoseView()->Parent()->Frame());
+	float widthDiff = frame.Width() - area.Width();
+	float heightDiff = frame.Height() - area.Height();
+// SPDX-SnippetEnd
 
 	// move frame left top on screen
 	BPoint leftTop(frame.LeftTop());
@@ -1481,9 +1557,20 @@ BContainerWindow::ResizeToFit()
 	frame.OffsetTo(leftTop);
 
 	// resize to extent size
-	BRect extent(PoseView()->Extent());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	BRect extent(PoseView()->NaturalExtent());
 	frame.right = frame.left + extent.Width() + widthDiff;
 	frame.bottom = frame.top + extent.Height() + heightDiff;
+	// room for a scroll bar in the direction that does not fit
+	const BSize bars(PoseView()->ScrollBarSizes());
+	const bool tooHigh = frame.bottom > screenFrame.bottom;
+	if (frame.right > screenFrame.right)
+		frame.bottom += bars.height;
+	if (tooHigh)
+		frame.right += bars.width;
+// SPDX-SnippetEnd
 
 	// make sure entire window fits on screen
 	frame = frame & screenFrame;
@@ -1506,6 +1593,34 @@ void
 BContainerWindow::MessageReceived(BMessage* message)
 {
 	switch (message->what) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		case B_FONTS_UPDATED:
+			_RenewFolderIcon();
+			_inherited::MessageReceived(message);
+			break;
+
+		case B_COLORS_UPDATED:
+			if (message->HasInt64("r5:control_look")) {
+				// another theme, with its own left line and menu line
+				_RenewFolderIcon();
+				_UpdateMenuLine();
+				if (PoseView() != NULL)
+					PoseView()->ControlLookChanged();
+			}
+			_inherited::MessageReceived(message);
+			break;
+
+		case BAppearanceKit::B_WINDOW_EFFECTS_CHANGED:
+			// from TTracker, which gets it from app_server
+			if (fMenuBar != NULL && !PoseView()->IsFilePanel()) {
+				PostMessage(message, fMenuBar);
+				_UpdateGlass();
+			}
+			break;
+
+// SPDX-SnippetEnd
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
@@ -1846,8 +1961,13 @@ BContainerWindow::MessageReceived(BMessage* message)
 						if (settings.SingleWindowBrowse() && Navigator() == NULL
 							&& TargetModel()->IsDirectory()) {
 							fNavigator = new BNavigator(TargetModel());
-							fPoseContainer->GridLayout()->AddView(fNavigator, 0, 0, 2);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+							fPoseContainer->GridLayout()->AddView(fNavigator, 0, 0);
 							fNavigator->Hide();
+							_UpdateGlass();
+// SPDX-SnippetEnd
 							SetPathWatchingEnabled(settings.ShowNavigator()
 								|| settings.ShowFullPathInTitleBar());
 						}
@@ -3488,10 +3608,40 @@ BContainerWindow::_AddFolderIcon()
 			fMenuContainer->GroupLayout()->SetInsets(0, 0, menuLeft - 4, 0);
 		}
 		// SPDX-SnippetEnd
-		fMenuBar->SetBorders(
-			BControlLook::B_ALL_BORDERS & ~BControlLook::B_RIGHT_BORDER);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		_UpdateMenuLine();
+		if (!IsHidden())
+			_UpdateGlass();
+// SPDX-SnippetEnd
 	}
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The icon has one size from when it was made. For another plain font it is
+	made again, as in a new window.
+*/
+void
+BContainerWindow::_RenewFolderIcon()
+{
+	if (fDraggableIcon == NULL)
+		return;
+	const bool hidden = fDraggableIcon->IsHidden(fDraggableIcon);
+	fDraggableIcon->RemoveSelf();
+	delete fDraggableIcon;
+	fDraggableIcon = NULL;
+	// The bar still has the height for the font before. As in a new window
+	// it has none until the layout, so the icon takes the size for the font.
+	fMenuBar->ResizeTo(fMenuBar->Bounds().Width(), 0);
+	_AddFolderIcon();
+	if (hidden && fDraggableIcon != NULL)
+		fDraggableIcon->Hide();
+}
+// SPDX-SnippetEnd
 
 
 void
@@ -3611,17 +3761,22 @@ BContainerWindow::NewAttributesMenu(BMenu* menu)
 			kAttrRealName, B_STRING_TYPE, 145, B_ALIGN_LEFT, true, true));
 	}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// as wide as in BPoseView::SetupDefaultColumnsIfNeeded()
 	menu->AddItem(NewAttributeMenuItem (B_TRANSLATE("Size"), kAttrStatSize,
-		B_OFF_T_TYPE, 80, B_ALIGN_RIGHT, false, true));
+		B_OFF_T_TYPE, 72, B_ALIGN_RIGHT, false, true));
 
 	menu->AddItem(NewAttributeMenuItem(B_TRANSLATE("Modified"),
-		kAttrStatModified, B_TIME_TYPE, 150, B_ALIGN_LEFT, false, true));
+		kAttrStatModified, B_TIME_TYPE, 140, B_ALIGN_LEFT, false, true));
 
 	menu->AddItem(NewAttributeMenuItem(B_TRANSLATE("Created"),
-		kAttrStatCreated, B_TIME_TYPE, 150, B_ALIGN_LEFT, false, true));
+		kAttrStatCreated, B_TIME_TYPE, 140, B_ALIGN_LEFT, false, true));
 
 	menu->AddItem(NewAttributeMenuItem(B_TRANSLATE("Kind"),
-		kAttrMIMEType, B_MIME_STRING_TYPE, 145, B_ALIGN_LEFT, false, false));
+		kAttrMIMEType, B_MIME_STRING_TYPE, 128, B_ALIGN_LEFT, false, false));
+// SPDX-SnippetEnd
 
 	if (TargetModel()->IsTrash() || TargetModel()->InTrash()) {
 		menu->AddItem(NewAttributeMenuItem(B_TRANSLATE("Original name"),
@@ -4496,11 +4651,21 @@ BContainerWindow::ShowNavigator(bool show)
 
 		if (Navigator() == NULL) {
 			fNavigator = new BNavigator(TargetModel());
-			fPoseContainer->GridLayout()->AddView(fNavigator, 0, 0, 2);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			fPoseContainer->GridLayout()->AddView(fNavigator, 0, 0);
+			_UpdateGlass();
+// SPDX-SnippetEnd
 		}
 
 		if (Navigator()->IsHidden())
 			Navigator()->Show();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		_UpdateMenuLine();
+// SPDX-SnippetEnd
 
 		if (PoseView()->VScrollBar())
 			PoseView()->UpdateScrollRange();
@@ -4512,6 +4677,11 @@ BContainerWindow::ShowNavigator(bool show)
 			PoseView()->UpdateScrollRange();
 
 		fNavigator->Hide();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		_UpdateMenuLine();
+// SPDX-SnippetEnd
 	}
 }
 
@@ -4723,7 +4893,52 @@ BorderedView::BorderedView()
 	fEnableBorderHighlight(true)
 {
 	GroupLayout()->SetInsets(1);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fListArea = new BGridView(0.0f, 0.0f);
+	fListArea->SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
+		// seen between the two scroll bars
+	GroupLayout()->AddView(fListArea);
+// SPDX-SnippetEnd
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+BorderedView::AddPoseView(BView* poseView)
+{
+	fListArea->GridLayout()->AddView(poseView, 0, 0);
+}
+
+
+/*!	Everything around the list. A scroll bar sits in a view of its own that
+	BPoseView shows and hides. Only the line between the bar and the list is
+	left of the bar's border: the others would double the lines beside it.
+*/
+void
+BorderedView::AddParts(BPoseView* poseView)
+{
+	GroupLayout()->AddView(0, poseView->TitleView());
+
+	if (poseView->VScrollBar() != NULL) {
+		BGroupView* vertical = new BGroupView(B_VERTICAL, 0);
+		vertical->GroupLayout()->AddView(poseView->VScrollBar());
+		vertical->GroupLayout()->SetInsets(0, -1, -1, -1);
+		fListArea->GridLayout()->AddView(vertical, 1, 0);
+	}
+	if (poseView->HScrollBar() != NULL) {
+		BGroupView* horizontal = new BGroupView(B_VERTICAL, 0);
+		horizontal->GroupLayout()->AddView(poseView->HScrollBar());
+		horizontal->GroupLayout()->SetInsets(-1, 0, -1, -1);
+		fListArea->GridLayout()->AddView(horizontal, 0, 1);
+	}
+
+	GroupLayout()->AddView(poseView->CountView());
+}
+// SPDX-SnippetEnd
 
 
 void
@@ -4741,6 +4956,12 @@ BorderedView::WindowActivated(bool active)
 void BorderedView::EnableBorderHighlight(bool enable)
 {
 	fEnableBorderHighlight = enable;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// the line round the list of a file panel; a window's frame is enough
+	GroupLayout()->SetInsets(enable ? 1 : 0);
+// SPDX-SnippetEnd
 	PoseViewFocused(false);
 }
 
@@ -4758,14 +4979,6 @@ BorderedView::PoseViewFocused(bool focused)
 		base = B_KEYBOARD_NAVIGATION_COLOR;
 		tint = B_NO_TINT;
 	}
-
-	BScrollBar* hScrollBar = window->PoseView()->HScrollBar();
-	if (hScrollBar != NULL)
-		hScrollBar->SetBorderHighlighted(focused);
-
-	BScrollBar* vScrollBar = window->PoseView()->VScrollBar();
-	if (vScrollBar != NULL)
-		vScrollBar->SetBorderHighlighted(focused);
 
 	SetViewUIColor(base, tint);
 	Invalidate();

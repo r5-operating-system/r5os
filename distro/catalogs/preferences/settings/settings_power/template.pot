@@ -7,6 +7,10 @@ msgid "battery power sleep performance profile brightness lid display energy cpu
 msgstr ""
 
 msgctxt "Settings: Power"
+msgid "Power saver: uses less power, programs may run slower."
+msgstr ""
+
+msgctxt "Settings: Power"
 msgid "Profile"
 msgstr ""
 
@@ -15,11 +19,15 @@ msgid "Turn off the display after"
 msgstr ""
 
 msgctxt "Settings: Power"
-msgid "Wake with the mouse or touchpad"
+msgid "Sleep is off: the last wake failed."
 msgstr ""
 
 msgctxt "Settings: Power"
 msgid "Charging"
+msgstr ""
+
+msgctxt "Settings: Power"
+msgid "Require password after sleep"
 msgstr ""
 
 #. Second of two lines, one sentence with the line before
@@ -32,15 +40,23 @@ msgid "Put the computer to sleep after"
 msgstr ""
 
 msgctxt "Settings: Power"
-msgid "This computer sleeps with Modern Standby (S0ix)."
+msgid "Balanced: full speed when needed, less power when idle."
 msgstr ""
 
 msgctxt "Settings: Power"
-msgid "This processor does not let R5 change its speed."
+msgid "Sleep type: S0ix (Modern Standby)"
+msgstr ""
+
+msgctxt "Settings: Power"
+msgid "Sleep type: S3 (suspend to RAM)"
 msgstr ""
 
 msgctxt "Settings: Power"
 msgid "Sleep"
+msgstr ""
+
+msgctxt "Settings: Power"
+msgid "Turn on again"
 msgstr ""
 
 #. First of two lines, one sentence: the second line is '"Sleep" is gray in these menus.'
@@ -53,19 +69,21 @@ msgid "full in about %time%"
 msgstr ""
 
 msgctxt "Settings: Power"
-msgid "Balanced: fast when you work, slower when the computer waits. Power saver keeps the processor below its boost. Performance always allows the boost."
+msgid "R5 can't change the speed of this processor."
 msgstr ""
 
+#. The computer does not sleep for these apps
 msgctxt "Settings: Power"
-msgid "Performance: the processor always allows its boost and leans toward speed. Power saver keeps it below its boost."
+msgid "Kept awake by: %apps%"
 msgstr ""
 
 msgctxt "Settings: Power"
 msgid "Performance"
 msgstr ""
 
+#. The display stays on for these apps; %apps% is a list like 'MediaPlayer (Playing a video)'
 msgctxt "Settings: Power"
-msgid "Keep working with an external display"
+msgid "Kept on by: %apps%"
 msgstr ""
 
 msgctxt "Settings: Power"
@@ -97,10 +115,6 @@ msgid "Turn off the display"
 msgstr ""
 
 msgctxt "Settings: Power"
-msgid "This computer sleeps with Suspend to RAM (S3)."
-msgstr ""
-
-msgctxt "Settings: Power"
 msgid "Battery, performance and sleep"
 msgstr ""
 
@@ -110,6 +124,10 @@ msgstr ""
 
 msgctxt "Settings: Power"
 msgid "Never"
+msgstr ""
+
+msgctxt "Settings: Power"
+msgid "Performance: full speed, uses more power."
 msgstr ""
 
 msgctxt "Settings: Power"
@@ -129,11 +147,19 @@ msgid "Battery"
 msgstr ""
 
 msgctxt "Settings: Power"
+msgid "Allow the mouse or touchpad to wake this computer"
+msgstr ""
+
+msgctxt "Settings: Power"
 msgid "{0, plural, one{# minute} other{# minutes}}"
 msgstr ""
 
 msgctxt "Settings: Power"
 msgid "1 minute"
+msgstr ""
+
+msgctxt "Settings: Power"
+msgid "Stay awake when an external display is connected"
 msgstr ""
 
 msgctxt "Settings: Power"
@@ -153,7 +179,7 @@ msgid "When the power button is pressed"
 msgstr ""
 
 msgctxt "Settings: Power"
-msgid "Wake with the keyboard"
+msgid "Allow the keyboard to wake this computer"
 msgstr ""
 
 msgctxt "Settings: Power"
@@ -166,10 +192,6 @@ msgstr ""
 
 msgctxt "Settings: Power"
 msgid "1 hour"
-msgstr ""
-
-msgctxt "Settings: Power"
-msgid "Power saver: the processor stays below its boost and leans toward saving energy. Balanced and Performance allow the boost."
 msgstr ""
 
 msgctxt "Settings: Power"

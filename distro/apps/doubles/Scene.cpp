@@ -787,7 +787,7 @@ BoardScene::_AddTile(const TileVisual& tile, bigtime_t now, Atlas& atlas,
 		return;
 	}
 	float scale = std::min(scaleX, scaleY);
-	Quad number = image_quad(source, cx, cy, scale, alpha);
+	Quad number = image_quad(atlas, source, cx, cy, scale, alpha);
 	number.shape[2] = turn;
 	quads.push_back(number);
 }
@@ -831,7 +831,7 @@ BoardScene::_AddCard(bigtime_t now, Atlas& atlas, std::vector<Quad>& quads,
 		return;
 	}
 	float top = card.top + card.Height() * 0.24f;
-	quads.push_back(image_quad(source, cx, top, 1, alpha));
+	quads.push_back(image_quad(atlas, source, cx, top, 1, alpha));
 
 	// The R5 pebble beside "Doubles, from R5", at the size it is shown;
 	// it only fades in (docs/design/DOUBLES.md, "From R5").
@@ -844,12 +844,14 @@ BoardScene::_AddCard(bigtime_t now, Atlas& atlas, std::vector<Quad>& quads,
 		atlasFull = true;
 		return;
 	}
-	float rowWidth = pebbleSide + 6 + from.Width() + 1;
+	float fromWidth = atlas.SizeOf(from).width;
+	float rowWidth = pebbleSide + 6 + fromWidth;
 	float rowY = card.top + card.Height() * 0.48f;
 	float pebbleX = roundf(cx - rowWidth / 2 + pebbleSide / 2);
-	quads.push_back(image_quad(pebble, pebbleX, roundf(rowY), 1, alpha));
-	quads.push_back(image_quad(from, cx - rowWidth / 2 + pebbleSide + 6
-		+ (from.Width() + 1) / 2, rowY, 1, alpha * 0.8f));
+	quads.push_back(image_quad(atlas, pebble, pebbleX, roundf(rowY), 1,
+		alpha));
+	quads.push_back(image_quad(atlas, from, cx - rowWidth / 2 + pebbleSide
+		+ 6 + fromWidth / 2, rowY, 1, alpha * 0.8f));
 
 	// The buttons; the highlighted one is the accent, Enter takes it.
 	BFont label(be_bold_font);
@@ -888,7 +890,8 @@ BoardScene::_AddCard(bigtime_t now, Atlas& atlas, std::vector<Quad>& quads,
 			atlasFull = true;
 			return;
 		}
-		quads.push_back(image_quad(text, (button.left + button.right) / 2,
+		quads.push_back(image_quad(atlas, text,
+			(button.left + button.right) / 2,
 			(button.top + button.bottom) / 2, 1, alpha));
 		left += widths[i] + spacing;
 	}

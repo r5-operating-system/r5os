@@ -643,6 +643,14 @@ SkiaDrawingEngine::SetOpaque(bool opaque)
 
 
 void
+SkiaDrawingEngine::SetGlass(bool glass)
+{
+	if (fTarget != NULL)
+		fTarget->SetGlass(glass);
+}
+
+
+void
 SkiaDrawingEngine::SetTrackedBitmap(ServerBitmap* bitmap)
 {
 	fTrackedBitmap = bitmap;
@@ -1287,6 +1295,22 @@ SkiaDrawingEngine::DrawBitmap(ServerBitmap* bitmap, const BRect& bitmapRect,
 	Draw draw(this, fSkia->TransformAndClipRect(viewRect));
 	if (draw.IsDirty())
 		fSkia->DrawBitmap(bitmap, bitmapRect, viewRect, options);
+}
+
+
+void
+SkiaDrawingEngine::R5DrawBitmap(ServerBitmap* bitmap, const BRect& bitmapRect,
+	const BRect& viewRect, const BRect& realRect, uint32 options)
+{
+	skia_offscreen_sync(bitmap);
+	if (!_Gpu()) {
+		CpuTimer cpuTimer(this);
+		DrawingEngine::DrawBitmap(bitmap, bitmapRect, viewRect, options);
+		return;
+	}
+	Draw draw(this, fSkia->TransformAndClipRect(viewRect));
+	if (draw.IsDirty())
+		fSkia->R5DrawBitmap(bitmap, bitmapRect, viewRect, realRect, options);
 }
 
 

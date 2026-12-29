@@ -116,5 +116,17 @@ requires {
 #ifdef HAIKU_BUILD_FEATURE_%HAIKU_PACKAGING_ARCH%_expat_ENABLED
 	lib:libexpat
 #endif
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// Two libraries that only ffmpeg6 brought: libmidi links the first,
+// FreeType opens the second by itself.
+#ifdef HAIKU_BUILD_FEATURE_%HAIKU_PACKAGING_ARCH%_libvorbis_ENABLED
+	lib:libvorbisfile
+#endif
+#ifdef HAIKU_BUILD_FEATURE_%HAIKU_PACKAGING_ARCH%_freetype_ENABLED
+	lib:libharfbuzz
+#endif
+// SPDX-SnippetEnd
 #endif
 }

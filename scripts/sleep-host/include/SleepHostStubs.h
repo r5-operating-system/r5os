@@ -23,9 +23,18 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+#define B_INFINITE_TIMEOUT INT64_MAX
+
 typedef int32_t int32;
 typedef uint64_t uint64;
 #define B_COUNT_OF(a) (sizeof(a) / sizeof((a)[0]))
+#ifndef min_c
+#define min_c(a, b) ((a) > (b) ? (b) : (a))
+#endif
+#ifndef _PACKED
+#define _PACKED __attribute__((packed))
+#endif
+typedef uint64_t phys_addr_t;
 
 typedef uint8_t uint8;
 typedef uint16_t uint16;
@@ -35,10 +44,13 @@ typedef int64_t bigtime_t;
 typedef int32 status_t;
 typedef int32 team_id;
 typedef int32 thread_id;
+static const int B_DEV_NOT_READY = -20;
 enum { B_OK = 0, B_ERROR = -1, B_BUSY = -2, B_TIMED_OUT = -3,
-	B_WOULD_BLOCK = -4, B_NOT_ALLOWED = -5, B_BAD_PORT_ID = -6,
+	B_WOULD_BLOCK = -4, B_NOT_ALLOWED = -5, B_NOT_SUPPORTED = -30, B_BAD_PORT_ID = -6,
 	B_NO_MEMORY = -7, B_BAD_SEM_ID = -8, B_CANCELED = -9, B_IO_ERROR = -10,
-	B_DEV_NO_MEDIA = -11, B_DEV_MEDIA_CHANGED = -12 };
+	B_DEV_NO_MEDIA = -11, B_DEV_MEDIA_CHANGED = -12,
+	B_NO_INIT = -13 };
+#define B_PAGE_SIZE 4096
 enum { B_RELATIVE_TIMEOUT = 8 };
 enum { B_NORMAL_PRIORITY = 10 };
 #define B_PRId32 PRId32
@@ -350,7 +362,7 @@ const uint32 kMsgPowerChanged = 1;
 enum { B_POWER_WILL_SLEEP = 5, B_POWER_DID_WAKE = 6 };
 
 extern "C" status_t _kern_r5_sleep(uint32 operation, uint32 wakeAfter,
-	char* reason, size_t size);
+	uint32 wakeSources, char* reason, size_t size);
 
 #if !defined(__GLIBC__) || (__GLIBC__ == 2 && __GLIBC_MINOR__ < 38)
 static inline size_t

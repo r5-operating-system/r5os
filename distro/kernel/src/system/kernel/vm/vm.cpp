@@ -715,10 +715,10 @@ compute_area_page_commitment(VMArea* area)
 
 	if (area->page_protections == NULL) {
 		if ((area->protection & commitProtection) != 0)
-			return area->Size();
+			return area->Size() / B_PAGE_SIZE;
 
 		// TODO: We should also include pages in the store here!
-		return area->cache->page_count * B_PAGE_SIZE;
+		return area->cache->page_count;
 	}
 
 	const size_t bytes = area_page_protections_size(area->Size());
@@ -768,6 +768,36 @@ is_area_only_cache_user(VMArea* area)
 
 
 // SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The first page of the cache before \a keepFrom, or from \a keepEnd on, that
+	is busy, and not because it is written. The cache must be locked.
+*/
+static vm_page*
+find_page_being_read(VMCache* cache, off_t keepFrom, off_t keepEnd)
+{
+	const page_num_t keepFirstPage = keepFrom >> PAGE_SHIFT;
+	const page_num_t keepEndPage = keepEnd >> PAGE_SHIFT;
+
+	VMCachePagesTree::Iterator it = cache->pages.GetIterator();
+	while (vm_page* page = it.Next()) {
+		if (page->cache_offset >= keepFirstPage)
+			break;
+		if (page->busy && !page->busy_io)
+			return page;
+	}
+
+	it = cache->pages.GetIterator(keepEndPage, true, true);
+	while (vm_page* page = it.Next()) {
+		if (page->busy && !page->busy_io)
+			return page;
+	}
+	return NULL;
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 jmgasper
 // SPDX-License-Identifier: MIT
 /*!	Whether \a area has to move onto a cache of its own before it becomes
@@ -784,6 +814,25 @@ area_needs_copy_on_write(VMArea* area, VMCache* cache)
 	return !cache->consumers.IsEmpty()
 		&& (area->protection & B_SHARED_AREA) == 0
 		&& cache->type == CACHE_TYPE_RAM;
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Whether the area shows pages that a driver puts there when they are touched
+	(VMCache::Fault()) and may take away or replace at any time, as Linux's
+	PFN mappings do. Nobody can hold such a page in its place, so wiring one is
+	refused, and so is a protection per page, which the driver would not see.
+	Each page has its own memory type, so the area's type says nothing.
+	Every other device area is mapped completely from the start (B_FULL_LOCK).
+	The area's cache must be locked.
+*/
+static inline bool
+r5_is_driver_paged(const VMArea* area)
+{
+	return area->cache->type == CACHE_TYPE_DEVICE && area->wiring == B_NO_LOCK;
 }
 // SPDX-SnippetEnd
 
@@ -854,7 +903,7 @@ map_page(VMArea* area, vm_page* page, addr_t address, uint32 protection,
 
 
 /*!	The caller must hold the lock of the page's cache. */
-static inline bool
+static inline status_t
 unmap_page(VMArea* area, addr_t virtualAddress)
 {
 	// SPDX-SnippetBegin
@@ -1138,6 +1187,35 @@ cut_area(VMAddressSpace* addressSpace, VMArea* area, addr_t address,
 
 		return B_OK;
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (onlyCacheUser) {
+		// The pages behind the piece move to a new cache below. Wait for all
+		// that a page fault is reading from the swap space: it works with this
+		// cache until it is done. Resize() and Rebase() above wait for such
+		// pages in the same way. The fault does not need the address space for
+		// the rest, and there are no new ones, since that is write-locked.
+		// The pages in the piece count as well: Rebase() and Resize() below
+		// would wait for them with the new cache locked. The page writer can
+		// have the lock of this cache and want that one, and the fault needs
+		// this one. Neither of them removes a page of the part before the piece,
+		// so that part is skipped: it can be large.
+		// Don't wait for pages that are being written: the page writer has them
+		// together with pages of file systems, and those can wait for a program
+		// that needs this address space. See VMMovedPage for them.
+		while (vm_page* page = find_page_being_read(cache, area->cache_offset,
+				area->cache_offset + offset)) {
+			// The lock is dropped, so the lower ones have to go first.
+			cacheChainLocker.Unlock(cache);
+			cacheChainLocker.SetTo(cache);
+			cache->WaitForPageEvents(page, PAGE_EVENT_NOT_BUSY, true);
+		}
+		cacheChainLocker.LockAllSourceCaches();
+		ASSERT(is_area_only_cache_user(area));
+	}
+	// SPDX-SnippetEnd
 
 	// The tough part -- cut a piece out of the middle of the area.
 	// We do that by shrinking the area to the begin section and creating a
@@ -1426,7 +1504,8 @@ discard_area_range(VMArea* area, addr_t address, addr_t size, bool kernel)
 	if (!intersect_area(area, address, size, offset))
 		return B_OK;
 
-	if (!kernel && (area->protection_max & B_WRITE_AREA) == 0)
+	if (!kernel && area->protection_max != 0
+			&& (area->protection_max & B_WRITE_AREA) == 0)
 		return B_NOT_ALLOWED;
 
 	VMCache* cache = vm_area_get_locked_cache(area);
@@ -1437,20 +1516,22 @@ discard_area_range(VMArea* area, addr_t address, addr_t size, bool kernel)
 		return B_NOT_ALLOWED;
 	ASSERT(cache->temporary);
 
-	// TODO: If there are other consumers of the cache, we'd need to unmap those
-	// pages too.
-	if (cache->areas.First() != area || VMArea::CacheList::GetNext(area) != NULL
-		|| !cache->consumers.IsEmpty()) {
-		return B_NOT_SUPPORTED;
-	}
+	// If the cache's pages are still wired, we can't proceed, as we hold
+	// the address space's lock, so waiting for the pages to become unwired
+	// could deadlock, e.g. if they're wired elsewhere in our address space.
+	if (cache->WiredPagesCount() != 0)
+		return B_BUSY;
 
 	cacheChainLocker.LockAllSourceCaches();
 
+	// Unmap this area's pages now. If there are other mappings of them,
+	// VMCache::Discard() will take care of unmapping those.
 	unmap_pages(area, address, size);
 
 	ssize_t commitmentChange = 0;
-	if (!cache->CanOvercommit() && area->page_protections != NULL) {
-		// See if the commitment can be shrunken after the pages are discarded.
+	if (area->page_protections != NULL && !cache->CanOvercommit()
+			&& is_area_only_cache_user(area)) {
+		// See if the commitment should be shrunken after the pages are discarded.
 		const off_t areaCacheBase = area->Base() - area->cache_offset;
 		const off_t endAddress = address + size;
 		for (off_t pageAddress = address; pageAddress < endAddress; pageAddress += B_PAGE_SIZE) {
@@ -1672,6 +1753,23 @@ err1:
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+/*!	Waits for \a waiter, which lives on the caller's stack, as does its
+	condition variable: VMArea::Unwire() holds that one's spinlock when it wakes
+	us, and still has to release it. Returning before that, we would have it
+	write a zero to whatever is on the stack at that place by then.
+*/
+static inline void
+wait_until_unwired(VMAreaUnwiredWaiter& waiter)
+{
+	waiter.waitEntry.Wait();
+	waiter.condition.WaitForNotifications();
+}
+// SPDX-SnippetEnd
+
+
 /*!	Equivalent to wait_if_area_range_is_wired(area, area->Base(), area->Size(),
 	  locker1, locker2).
 */
@@ -1691,7 +1789,11 @@ wait_if_area_is_wired(VMArea* area, LockerType1* locker1, LockerType2* locker2)
 	if (locker2 != NULL)
 		locker2->Unlock();
 
-	waiter.waitEntry.Wait();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	wait_until_unwired(waiter);
+	// SPDX-SnippetEnd
 
 	return true;
 }
@@ -1734,7 +1836,11 @@ wait_if_area_range_is_wired(VMArea* area, addr_t base, size_t size,
 	if (locker2 != NULL)
 		locker2->Unlock();
 
-	waiter.waitEntry.Wait();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	wait_until_unwired(waiter);
+	// SPDX-SnippetEnd
 
 	return true;
 }
@@ -2852,6 +2958,21 @@ _vm_map_file(team_id team, const char* name, void** _address,
 		return status;
 	VnodePutter vnodePutter(vnode);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A symlink can be opened for writing, for its attributes, and some file
+	// systems have a file cache for its target. Nobody may write to that.
+	if (mapping == REGION_NO_PRIVATE_MAP && (openMode & O_ACCMODE) == O_RDWR) {
+		struct stat stat;
+		status = vfs_stat_vnode(vnode, &stat);
+		if (status != B_OK)
+			return status;
+		if (S_ISLNK(stat.st_mode))
+			return ENODEV;
+	}
+	// SPDX-SnippetEnd
+
 	// If we're going to pre-map pages, we need to reserve the pages needed by
 	// the mapping backend upfront.
 	page_num_t reservedPreMapPages = 0;
@@ -2934,22 +3055,34 @@ _vm_map_file(team_id team, const char* name, void** _address,
 
 	cache->Unlock();
 
-	if (status == B_OK) {
-		// TODO: this probably deserves a smarter solution, e.g. probably
-		// trigger prefetch somewhere else.
-
-		// Prefetch at most 10MB starting from "offset", but only if the cache
-		// doesn't already contain more pages than the prefetch size.
-		const size_t prefetch = min_c(size, 10LL * 1024 * 1024);
-		if (cache->page_count < (prefetch / B_PAGE_SIZE))
-			cache_prefetch_vnode(vnode, offset, prefetch);
-	}
-
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	if (status != B_OK)
 		return status;
 
 	area->cache_type = CACHE_TYPE_VNODE;
-	return area->id;
+	const area_id id = area->id;
+
+	// TODO: this probably deserves a smarter solution, e.g. probably
+	// trigger prefetch somewhere else.
+
+	// Prefetch at most 10MB starting from "offset", but only if the cache
+	// doesn't already contain more pages than the prefetch size.
+	const size_t prefetch = min_c(size, 10LL * 1024 * 1024);
+	const bool doPrefetch = cache->page_count < (prefetch / B_PAGE_SIZE);
+
+	// The prefetch can wait for the disk. The thread that reports finished
+	// transfers may need this very address space to get there, to unlock the
+	// memory another thread of the team reads into (IOBuffer::UnlockMemory()).
+	// (area and cache may be gone from here on)
+	locker.Unlock();
+
+	if (doPrefetch)
+		cache_prefetch_vnode(vnode, offset, prefetch);
+
+	return id;
+	// SPDX-SnippetEnd
 }
 
 
@@ -3161,6 +3294,16 @@ vm_clone_area(team_id team, const char* name, void** address,
 	VMCache* cache = cacheLocker.Get();
 
 	int protectionMax = sourceArea->protection_max;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The driver was told which rights the program has.
+	if (r5_is_driver_paged(sourceArea) && protectionMax != 0
+		&& (protection & B_USER_PROTECTION & ~protectionMax) != 0) {
+		return B_NOT_ALLOWED;
+	}
+	// SPDX-SnippetEnd
+
 	if (!kernel && sourceAddressSpace != targetAddressSpace) {
 		if ((sourceArea->protection & B_CLONEABLE_AREA) == 0) {
 #if KDEBUG
@@ -3820,6 +3963,13 @@ vm_copy_area(team_id team, const char* name, void** _address,
 		cacheLocker.SetTo(cache, true);	// already locked
 
 		sharedArea = (source->protection & B_SHARED_AREA) != 0;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// transfer_area() can take the flag away, but there is nothing to copy.
+		if (r5_is_driver_paged(source))
+			sharedArea = true;
+		// SPDX-SnippetEnd
 
 		page_num_t oldWiredPages = wiredPages;
 		wiredPages = 0;
@@ -4040,6 +4190,21 @@ vm_set_area_protection(area_id areaID, uint32 newProtection,
 	}
 
 	bool changePageProtection = true;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (r5_is_driver_paged(area)) {
+		// ProtectArea() would also give every page the type of the area, and
+		// only the driver knows the type of each page. The pages go, and come
+		// back with the new rights when they are touched.
+		VMTranslationMap* map = area->address_space->TranslationMap();
+		map->Lock();
+		map->Unmap(area->Base(), area->Base() + area->Size() - 1);
+		map->Unlock();
+		changePageProtection = false;
+	}
+	// SPDX-SnippetEnd
 
 	if (isWritable && !becomesWritable) {
 		// writable -> !writable
@@ -5205,8 +5370,7 @@ r5_oom_wait_for_memory(bigtime_t deadline, bool killable, bool failWhenHeld)
 
 	// lets the low resource handlers free caches, then try again
 	const bigtime_t wait = std::min(deadline - now, kR5OomPollInterval);
-	low_resource(B_KERNEL_RESOURCE_MEMORY, B_PAGE_SIZE, B_RELATIVE_TIMEOUT,
-		(uint32)wait);
+	low_resource(B_KERNEL_RESOURCE_MEMORY, B_PAGE_SIZE, B_RELATIVE_TIMEOUT, wait);
 	const bigtime_t minimumWait = std::min(deadline, now + 50000);
 	if (system_time() < minimumWait)
 		snooze_until(minimumWait, B_SYSTEM_TIMEBASE);
@@ -5544,7 +5708,27 @@ fault_get_page(PageFaultContext& context)
 			status_t status = cache->Read(context.cacheOffset, &vec, 1,
 				B_PHYSICAL_IO_REQUEST, &bytesRead);
 
-			cache->Lock();
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			VMCache* readCache = NULL;
+			if (cache->type != CACHE_TYPE_VNODE) {
+				// The page could've been moved to another cache while
+				// we were reading it in. Re-acquire the page's cache.
+				// Our reference to the old one goes last: the page would be
+				// freed with the cache if it was the only one left.
+				readCache = cache;
+				cache = vm_cache_acquire_locked_page_cache(page, false);
+				if (cache == NULL) {
+					// The page is gone, together with where it was needed.
+					readCache->ReleaseRef();
+					context.restart = true;
+					return B_OK;
+				}
+			} else {
+				cache->Lock();
+			}
+			// SPDX-SnippetEnd
 			DEBUG_PAGE_ACCESS_START(page);
 
 			if (status < B_OK) {
@@ -5556,7 +5740,20 @@ fault_get_page(PageFaultContext& context)
 				cache->RemovePage(page);
 				vm_page_free_etc(cache, page, &context.reservation);
 
+				if (!cache->StoreHasPage(context.cacheOffset)) {
+					// The failure could just be due to the page being
+					// removed from the store. Ignore the error and retry.
+					context.restart = true;
+					status = B_OK;
+				}
+
 				cache->ReleaseRefAndUnlock();
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				if (readCache != NULL)
+					readCache->ReleaseRef();
+				// SPDX-SnippetEnd
 				return status;
 			}
 
@@ -5574,6 +5771,12 @@ fault_get_page(PageFaultContext& context)
 			// situation might have changed. So we need to restart the whole
 			// process.
 			cache->ReleaseRefAndUnlock();
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (readCache != NULL)
+				readCache->ReleaseRef();
+			// SPDX-SnippetEnd
 			context.restart = true;
 			return B_OK;
 		}
@@ -5799,6 +6002,13 @@ r5_soft_fault(VMAddressSpace* addressSpace, addr_t originalAddress,
 			// the fault handler could be called more than once for the same
 			// reason -- the store must take this into account.
 			status = context.topCache->Fault(addressSpace, context.cacheOffset);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// It mapped the page itself, and nobody holds that page.
+			if (status == B_OK && wirePage != NULL)
+				status = B_BAD_ADDRESS;
+			// SPDX-SnippetEnd
 			if (status != B_BAD_HANDLER)
 				break;
 		}
@@ -5843,10 +6053,14 @@ r5_soft_fault(VMAddressSpace* addressSpace, addr_t originalAddress,
 			// Yep there's already a page. If it's ours, we can simply adjust
 			// its protection. Otherwise we have to unmap it.
 			if (mappedPage == context.page) {
-				context.map->ProtectPage(area, address, newProtection);
-					// Note: We assume that ProtectPage() is atomic (i.e.
-					// the page isn't temporarily unmapped), otherwise we'd have
+				// If the page already has the protections we want (because
+				// another thread took care of it already), don't re-protect.
+				if ((flags & newProtection) != newProtection) {
+					// Note: We assume that ProtectPage() is atomic (i.e. the
+					// page isn't temporarily unmapped), otherwise we'd have
 					// to make sure it isn't wired.
+					context.map->ProtectPage(area, address, newProtection);
+				}
 				mapPage = false;
 			} else
 				unmapPage = true;
@@ -5877,7 +6091,11 @@ r5_soft_fault(VMAddressSpace* addressSpace, addr_t originalAddress,
 					DEBUG_PAGE_ACCESS_END(context.page);
 
 				context.UnlockAll();
-				waiter.waitEntry.Wait();
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 jmgasper
+				// SPDX-License-Identifier: MIT
+				wait_until_unwired(waiter);
+				// SPDX-SnippetEnd
 				continue;
 			}
 
@@ -6166,6 +6384,11 @@ r5_try_reserve_pool(int64& pool, uint32 resource,
 	size_t reserve = kMemoryReserveForPriority[priority];
 	if (priority == VM_PRIORITY_USER)
 		reserve += sR5MappingReserve;
+
+	// Nobody has that much. The sums below would run over, and the largest
+	// file of all, on a ramfs, took all memory from everybody (#6253).
+	if (amount < 0 || amount > (INT64_MAX - (int64)reserve) / 2)
+		return B_NO_MEMORY;
 	// SPDX-SnippetEnd
 	const int64 amountPlusReserve = amount + reserve;
 
@@ -6365,6 +6588,16 @@ vm_set_area_memory_type(area_id id, phys_addr_t physicalBase, uint32 type)
 	if (status != B_OK)
 		return status;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	{
+		AreaCacheLocker cacheLocker(area);
+		if (r5_is_driver_paged(area))
+			return B_NOT_ALLOWED;
+	}
+	// SPDX-SnippetEnd
+
 	// nothing to do, if the type doesn't change
 	uint32 oldType = area->MemoryType();
 	if (type == oldType)
@@ -6496,6 +6729,17 @@ arch_vm_direct_map_finish(void* cookie)
 }
 
 
+extern "C" __attribute__((weak, noinline)) status_t
+arch_vm_direct_map_set_pages(const phys_addr_t* pages, uint32 count,
+	uint32 type)
+{
+	(void)pages;
+	(void)count;
+	(void)type;
+	return B_OK;
+}
+
+
 extern "C" __attribute__((weak, noinline)) void
 arch_vm_direct_map_release(struct VMArea* area)
 {
@@ -6555,7 +6799,14 @@ vm_set_area_page_memory_type(area_id id, uint32 type)
 			bool wired = area->wiring == B_FULL_LOCK
 				|| area->wiring == B_CONTIGUOUS;
 			bool special = type != 0 && type != B_WRITE_BACK_MEMORY;
-			if (type != oldType && special && !wired
+			bool driverPaged;
+			{
+				AreaCacheLocker cacheLocker(area);
+				driverPaged = r5_is_driver_paged(area);
+			}
+			if (driverPaged)
+				status = B_NOT_ALLOWED;
+			else if (type != oldType && special && !wired
 				&& area->cache_type != CACHE_TYPE_DEVICE) {
 				status = B_NOT_SUPPORTED;
 			} else if (type != oldType && area->Size() > info.size)
@@ -7032,6 +7283,17 @@ vm_wire_page(team_id team, addr_t address, bool writable,
 	// Lock the area's top cache. This is a requirement for VMArea::Wire().
 	VMCacheChainLocker cacheChainLocker(vm_area_get_locked_cache(area));
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (r5_is_driver_paged(area)) {
+		cacheChainLocker.Unlock();
+		addressSpaceLocker.Unlock();
+		addressSpace->Put();
+		return B_BAD_ADDRESS;
+	}
+	// SPDX-SnippetEnd
+
 	// mark the area range wired
 	area->Wire(&info->range);
 
@@ -7220,6 +7482,18 @@ lock_memory_etc(team_id team, void* address, size_t numBytes, uint32 flags)
 		// Lock the area's top cache. This is a requirement for VMArea::Wire().
 		VMCacheChainLocker cacheChainLocker(vm_area_get_locked_cache(area));
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (r5_is_driver_paged(area)) {
+			cacheChainLocker.Unlock();
+			range->~VMAreaWiredRange();
+			free_etc(range, mallocFlags);
+			error = B_BAD_ADDRESS;
+			break;
+		}
+		// SPDX-SnippetEnd
+
 		// mark the area range wired
 		area->Wire(range);
 
@@ -7245,11 +7519,11 @@ lock_memory_etc(team_id team, void* address, size_t numBytes, uint32 flags)
 		// iterate through the pages and wire them
 		for (; nextAddress != areaEnd; nextAddress += B_PAGE_SIZE) {
 			phys_addr_t physicalAddress;
-			uint32 flags;
+			uint32 pageFlags;
 
 			vm_page* page;
-			if (map->Query(nextAddress, &physicalAddress, &flags) == B_OK
-				&& (flags & requiredProtection) == requiredProtection
+			if (map->Query(nextAddress, &physicalAddress, &pageFlags) == B_OK
+				&& (pageFlags & requiredProtection) == requiredProtection
 				&& (page = vm_lookup_page(physicalAddress / B_PAGE_SIZE))
 					!= NULL) {
 				// Already mapped with the correct permissions -- just increment
@@ -7444,14 +7718,14 @@ unlock_memory_etc(team_id team, void* address, size_t numBytes, uint32 flags)
 		// iterate through the pages and unwire them
 		for (; nextAddress != areaEnd; nextAddress += B_PAGE_SIZE) {
 			phys_addr_t physicalAddress;
-			uint32 flags;
+			uint32 pageFlags;
 
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 jmgasper
 			// SPDX-License-Identifier: MIT
 			vm_page* page = NULL;
-			if (map->Query(nextAddress, &physicalAddress, &flags) == B_OK
-				&& (flags & PAGE_PRESENT) != 0) {
+			if (map->Query(nextAddress, &physicalAddress, &pageFlags) == B_OK
+				&& (pageFlags & PAGE_PRESENT) != 0) {
 				page = vm_lookup_page(physicalAddress / B_PAGE_SIZE);
 			} else {
 				// No longer mapped, although it is wired. cut_area() was the
@@ -7460,7 +7734,6 @@ unlock_memory_etc(team_id team, void* address, size_t numBytes, uint32 flags)
 				page = lookup_wired_cache_page(area, nextAddress);
 			}
 			if (page != NULL) {
-			// SPDX-SnippetEnd
 				decrement_page_wired_count(page);
 			} else {
 				panic("unlock_memory_etc(): Failed to unwire page: address "
@@ -7468,6 +7741,13 @@ unlock_memory_etc(team_id team, void* address, size_t numBytes, uint32 flags)
 					nextAddress);
 				error = B_BAD_VALUE;
 				break;
+			}
+			// SPDX-SnippetEnd
+
+			if (writable && (flags & B_DMA_IO) != 0) {
+				// DMA writes to physical memory likely won't have marked
+				// pages as modified, so we need to do that here.
+				page->modified = true;
 			}
 		}
 
@@ -8162,8 +8442,8 @@ _user_set_memory_protection(void* _address, size_t size, uint32 protection)
 {
 	// the flags allowed for this call
 	const uint32 userProtectionMask = B_READ_AREA | B_WRITE_AREA | B_EXECUTE_AREA;
-	const uint32 protectionMask
-		= userProtectionMask | B_KERNEL_READ_AREA | B_KERNEL_WRITE_AREA | B_KERNEL_EXECUTE_AREA;
+	const uint32 protectionMask = userProtectionMask
+		| B_KERNEL_READ_AREA | B_KERNEL_WRITE_AREA | B_KERNEL_EXECUTE_AREA;
 
 	// check address range
 	addr_t address = (addr_t)_address;
@@ -8217,6 +8497,12 @@ _user_set_memory_protection(void* _address, size_t size, uint32 protection)
 			size_t rangeSize = min_c(area->Size() - offset, sizeLeft);
 
 			AreaCacheLocker cacheLocker(area);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (r5_is_driver_paged(area))
+				return B_NOT_ALLOWED;
+			// SPDX-SnippetEnd
 			VMCache* cache = cacheLocker.Get();
 
 			// SPDX-SnippetBegin

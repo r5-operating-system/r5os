@@ -36,6 +36,11 @@ static char* sHardwareProduct = NULL;
 // SPDX-License-Identifier: MIT
 static uint8 sChassisType = 0;
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static char* sFirmwareDate = NULL;
+// SPDX-SnippetEnd
 
 struct smbios {
 	uint32		anchor_string;
@@ -119,6 +124,19 @@ struct smbios_chassis {
 	struct smbios_structure_header header;
 	uint8		manufacturer;
 	uint8		type;			// bit 7: the chassis has a lock
+} _PACKED;
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+struct smbios_bios {
+	struct smbios_structure_header header;
+	uint8		vendor;
+	uint8		version;
+	uint16		start_segment;
+	uint8		release_date;
 } _PACKED;
 // SPDX-SnippetEnd
 
@@ -252,6 +270,14 @@ smbios_scan()
 		// SPDX-License-Identifier: MIT
 		if (table->type == SMBIOS_TYPE_END)
 			break;
+		if (table->type == SMBIOS_TYPE_BIOS && sFirmwareDate == NULL
+			&& table->length >= sizeof(struct smbios_bios)
+			&& addr + sizeof(struct smbios_bios) <= tableEnd) {
+			const char* date = smbios_get_string(table, tableEnd,
+				((struct smbios_bios*)table)->release_date);
+			if (date != NULL && date < (char*)tableEnd)
+				sFirmwareDate = strndup(date, (char*)tableEnd - date);
+		}
 		// R5: the structure must also end inside the table
 		if (table->type == SMBIOS_TYPE_CHASSIS && sChassisType == 0
 			&& table->length >= sizeof(struct smbios_chassis)
@@ -305,6 +331,17 @@ smbios_chassis_type()
 // SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static const char*
+smbios_firmware_date()
+{
+	return sFirmwareDate;
+}
+// SPDX-SnippetEnd
+
+
 static status_t
 std_ops(int32 op, ...)
 {
@@ -315,6 +352,11 @@ std_ops(int32 op, ...)
 		case B_MODULE_UNINIT:
 			free(sHardwareVendor);
 			free(sHardwareProduct);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			free(sFirmwareDate);
+			// SPDX-SnippetEnd
 			return B_OK;
 		default:
 			return B_ERROR;
@@ -341,6 +383,7 @@ static smbios_module_info sSMBIOSModule = {
 
 	smbios_match_vendor_product,
 	smbios_chassis_type,
+	smbios_firmware_date,
 };
 // SPDX-SnippetEnd
 

@@ -19,6 +19,7 @@
 
 #include <AdminLock.h>
 #include <Box.h>
+#include <Button.h>
 #include <Catalog.h>
 #include <CheckBox.h>
 #include <Entry.h>
@@ -43,10 +44,13 @@
 
 #include <PowerProtocol.h>
 
+#include <algorithm>
+
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
 #include <strings.h>
+#include <syslog.h>
 
 
 #undef B_TRANSLATION_CONTEXT
@@ -55,6 +59,7 @@
 
 static const uint32 kMsgEdited = 'pwEd';
 static const uint32 kMsgBrightness = 'pwBr';
+static const uint32 kMsgTurnSleepOn = 'pwOn';
 static const char* kLidDevice = "/dev/power/acpi_lid/0";
 static const char* kDot = " \xc2\xb7 ";
 
@@ -88,7 +93,7 @@ same_settings(const BMessage& a, const BMessage& b)
 		R5_POWER_BUTTON_ACTION, NULL };
 	static const char* const kBools[] = { R5_POWER_EXTERNAL_AWAKE,
 		R5_POWER_DIM_ON_BATTERY, R5_POWER_WAKE_LID, R5_POWER_WAKE_KEYBOARD,
-		R5_POWER_WAKE_MOUSE, NULL };
+		R5_POWER_WAKE_MOUSE, R5_POWER_PASSWORD, NULL };
 	for (int32 i = 0; kNumbers[i] != NULL; i++) {
 		if (a.GetInt32(kNumbers[i], -1) != b.GetInt32(kNumbers[i], -1))
 			return false;
@@ -213,6 +218,23 @@ mark_string(BMenuField* field, const char* value)
 			item->SetMarked(true);
 			return;
 		}
+	}
+}
+
+
+// The explanation under the profile menus.
+static const char*
+profile_text(int32 profile)
+{
+	switch (profile) {
+		case B_POWER_PROFILE_SAVER:
+			return B_TRANSLATE("Power saver: uses less power, programs may "
+				"run slower.");
+		case B_POWER_PROFILE_PERFORMANCE:
+			return B_TRANSLATE("Performance: full speed, uses more power.");
+		default:
+			return B_TRANSLATE("Balanced: full speed when needed, less power "
+				"when idle.");
 	}
 }
 
@@ -344,6 +366,7 @@ private:
 			void				_UpdateBattery();
 			void				_UpdateProfileText();
 			void				_UpdateHolds();
+			void				_UpdateWakeFailed();
 			void				_SyncEnabled();
 			void				_Edited();
 
@@ -383,6 +406,9 @@ private:
 			BStringView*		fSleepNote2;
 			BStringView*		fKeptOn;
 			BStringView*		fKeptAwake;
+			BGroupView*			fWakeFailed;
+			BStringView*		fWakeFailedText;
+			BButton*			fTurnOn;
 
 			BBox*				fPerformanceBox;
 			BStringView*		fProfileColumnBattery;
@@ -399,11 +425,13 @@ private:
 			BCheckBox*			fWakeLid;
 			BCheckBox*			fWakeKeyboard;
 			BCheckBox*			fWakeMouse;
+			BCheckBox*			fPassword;
 			BStringView*		fSleepsWith;
 };
 
 
-class PowerModule : public SettingsModule {
+class PowerModule : public SettingsModule,
+	public SettingsRemadePage {
 public:
 								PowerModule();
 
@@ -536,7 +564,7 @@ PowerView::PowerView(PowerModule* module, SettingsContext* context)
 		B_TRANSLATE("When the power button is pressed"));
 	fButton = choice_field("button", kButtonLabels, kButtonValues);
 	fExternal = new BCheckBox("external",
-		B_TRANSLATE("Keep working with an external display"),
+		B_TRANSLATE("Stay awake when an external display is connected"),
 		new BMessage(kMsgEdited));
 	fSleepNote1 = hint("sleep note",
 		B_TRANSLATE_COMMENT("Sleep is not available on this computer yet. "
@@ -555,6 +583,23 @@ PowerView::PowerView(PowerModule* module, SettingsContext* context)
 	fKeptAwake->SetExplicitMinSize(BSize(0, B_SIZE_UNSET));
 	fKeptOn->Hide();
 	fKeptAwake->Hide();
+	// Only after a wake that failed: then the computer stays awake until an
+	// administrator says otherwise (docs/POWER.md, section 6).
+	fWakeFailedText = new BStringView("wake failed",
+		B_TRANSLATE("Sleep is off: the last wake failed."));
+	fWakeFailedText->SetTruncation(B_TRUNCATE_END);
+	fWakeFailedText->SetExplicitMinSize(BSize(0, B_SIZE_UNSET));
+	fWakeFailedText->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED,
+		B_SIZE_UNSET));
+		// all the room that the button leaves
+	fTurnOn = new BButton("turn on", B_TRANSLATE("Turn on again"),
+		new BMessage(kMsgTurnSleepOn));
+	fWakeFailed = new BGroupView("wake failed group", B_HORIZONTAL,
+		B_USE_DEFAULT_SPACING);
+	BLayoutBuilder::Group<>(fWakeFailed)
+		.Add(fWakeFailedText)
+		.Add(fTurnOn);
+	fWakeFailed->Hide();
 
 	BGroupView* sleep = new BGroupView(B_VERTICAL, B_USE_HALF_ITEM_SPACING);
 	BGridLayout* grid;
@@ -579,7 +624,8 @@ PowerView::PowerView(PowerModule* module, SettingsContext* context)
 		.Add(fSleepNote1)
 		.Add(fSleepNote2)
 		.Add(fKeptOn)
-		.Add(fKeptAwake);
+		.Add(fKeptAwake)
+		.Add(fWakeFailed);
 	fSleepBox->AddChild(sleep);
 
 	// Performance
@@ -599,19 +645,28 @@ PowerView::PowerView(PowerModule* module, SettingsContext* context)
 	fProfileText->SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
 	rgb_color hintColor = hint_color();
 	fProfileText->SetFontAndColor(be_plain_font, B_FONT_ALL, &hintColor);
-	// A BTextView does not ask for the height of its wrapped text in a
-	// layout: without a height the box under it was cut off in QEMU (the
-	// brightness slider and the bottom border were gone). Room for four
-	// lines, the longest explanation at the narrowest width.
-	font_height fontHeight;
-	be_plain_font->GetHeight(&fontHeight);
-	float lines = 4 * ceilf(fontHeight.ascent + fontHeight.descent
-		+ fontHeight.leading);
-	fProfileText->SetExplicitMinSize(BSize(be_plain_font->StringWidth(
-		"Balanced: fast when you work, slower when"), lines));
-	fProfileText->SetExplicitPreferredSize(BSize(B_SIZE_UNSET, lines));
+	fProfileText->SetInsets(0, 0, 0, 0);
+	// A BBox does not know that the height of a wrapped text depends on its
+	// width: it asks for the minimum height, and the layout in the box then
+	// gives the text the height it needs. Every pixel that the minimum is
+	// short, the content of the box grows over its bottom line. So the text
+	// view itself says what the longest explanation needs at the narrowest
+	// width; a wider page never needs more lines.
+	float textWidth = ceilf(be_plain_font->StringWidth(
+		"Balanced: full speed when needed, less"));
+	float textHeight = 0;
+	const int32 profiles[] = { B_POWER_PROFILE_SAVER,
+		B_POWER_PROFILE_BALANCED, B_POWER_PROFILE_PERFORMANCE };
+	for (size_t i = 0; i < B_COUNT_OF(profiles); i++) {
+		float height = 0;
+		fProfileText->SetText(profile_text(profiles[i]));
+		fProfileText->GetHeightForWidth(textWidth, &height, NULL, NULL);
+		textHeight = std::max(textHeight, ceilf(height));
+	}
+	fProfileText->SetExplicitMinSize(BSize(textWidth, textHeight));
+	fProfileText->SetExplicitPreferredSize(BSize(B_SIZE_UNSET, textHeight));
 	fNoSpeed = hint("no speed",
-		B_TRANSLATE("This processor does not let R5 change its speed."));
+		B_TRANSLATE("R5 can't change the speed of this processor."));
 	fBrightness = new BSlider("brightness", B_TRANSLATE("Brightness"),
 		new BMessage(kMsgBrightness), 0, 100, B_HORIZONTAL);
 	fBrightness->SetModificationMessage(new BMessage(kMsgBrightness));
@@ -638,18 +693,19 @@ PowerView::PowerView(PowerModule* module, SettingsContext* context)
 		B_TRANSLATE("Wake when the lid is opened"),
 		new BMessage(kMsgEdited));
 	fWakeKeyboard = new BCheckBox("wake keyboard",
-		B_TRANSLATE("Wake with the keyboard"),
+		B_TRANSLATE("Allow the keyboard to wake this computer"),
 		new BMessage(kMsgEdited));
 	fWakeMouse = new BCheckBox("wake mouse",
-		B_TRANSLATE("Wake with the mouse or touchpad"),
+		B_TRANSLATE("Allow the mouse or touchpad to wake this computer"),
+		new BMessage(kMsgEdited));
+	fPassword = new BCheckBox("password",
+		B_TRANSLATE("Require password after sleep"),
 		new BMessage(kMsgEdited));
 	const char* sleeps = B_TRANSLATE("This computer cannot sleep.");
 	if (sleepState == B_POWER_SLEEP_S0IX)
-		sleeps = B_TRANSLATE("This computer sleeps with Modern Standby "
-			"(S0ix).");
+		sleeps = B_TRANSLATE("Sleep type: S0ix (Modern Standby)");
 	else if (sleepState == B_POWER_SLEEP_S3)
-		sleeps = B_TRANSLATE("This computer sleeps with Suspend to RAM "
-			"(S3).");
+		sleeps = B_TRANSLATE("Sleep type: S3 (suspend to RAM)");
 	fSleepsWith = hint("sleeps with", sleeps);
 	BGroupView* wake = new BGroupView(B_VERTICAL, B_USE_HALF_ITEM_SPACING);
 	BLayoutBuilder::Group<>(wake)
@@ -657,6 +713,7 @@ PowerView::PowerView(PowerModule* module, SettingsContext* context)
 		.Add(fWakeLid)
 		.Add(fWakeKeyboard)
 		.Add(fWakeMouse)
+		.Add(fPassword)
 		.Add(fSleepsWith);
 	fWakeBox->AddChild(wake);
 
@@ -693,12 +750,20 @@ PowerView::PowerView(PowerModule* module, SettingsContext* context)
 	if (!fHasLid) {
 		fLidLabel->Hide();
 		fLid->Hide();
-		fWakeLid->Hide();
+		fExternal->Hide();
 	}
+	uint32 wakeSources = fRoster.WakeSources();
+	if ((wakeSources & B_POWER_WAKE_LID) == 0)
+		fWakeLid->Hide();
+	if ((wakeSources & B_POWER_WAKE_KEYBOARD) == 0)
+		fWakeKeyboard->Hide();
+	if ((wakeSources & B_POWER_WAKE_POINTER) == 0)
+		fWakeMouse->Hide();
 	if (fSleepWorks) {
 		fSleepNote1->Hide();
 		fSleepNote2->Hide();
-	}
+	} else
+		fPassword->Hide();
 	if (fCanChangeProfile)
 		fNoSpeed->Hide();
 	if (!fHasBrightness)
@@ -747,6 +812,8 @@ PowerView::AttachedToWindow()
 	fWakeLid->SetTarget(this);
 	fWakeKeyboard->SetTarget(this);
 	fWakeMouse->SetTarget(this);
+	fPassword->SetTarget(this);
+	fTurnOn->SetTarget(this);
 	fBrightness->SetTarget(this);
 	fProfileText->SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
 
@@ -754,6 +821,7 @@ PowerView::AttachedToWindow()
 	BPowerRoster::StartWatching(BMessenger(this));
 	_SyncEnabled();
 	_UpdateHolds();
+	_UpdateWakeFailed();
 }
 
 
@@ -784,6 +852,8 @@ PowerView::ShowSettings(const BMessage& settings)
 	fWakeKeyboard->SetValue(settings.GetBool(R5_POWER_WAKE_KEYBOARD, true)
 		? B_CONTROL_ON : B_CONTROL_OFF);
 	fWakeMouse->SetValue(settings.GetBool(R5_POWER_WAKE_MOUSE, false)
+		? B_CONTROL_ON : B_CONTROL_OFF);
+	fPassword->SetValue(settings.GetBool(R5_POWER_PASSWORD, true)
 		? B_CONTROL_ON : B_CONTROL_OFF);
 	fUpdating = false;
 	_UpdateProfileText();
@@ -860,25 +930,8 @@ PowerView::_UpdateProfileText()
 	// The line under the menus explains the profile in use now.
 	BMenuField* field = fHasBattery && !fRoster.IsOnAC()
 		? fProfileBattery : fProfileAC;
-	const char* text;
-	switch (marked_int(field, B_POWER_PROFILE_BALANCED)) {
-		case B_POWER_PROFILE_SAVER:
-			text = B_TRANSLATE("Power saver: the processor stays below its "
-				"boost and leans toward saving energy. Balanced and "
-				"Performance allow the boost.");
-			break;
-		case B_POWER_PROFILE_PERFORMANCE:
-			text = B_TRANSLATE("Performance: the processor always allows its "
-				"boost and leans toward speed. Power saver keeps it below "
-				"its boost.");
-			break;
-		default:
-			text = B_TRANSLATE("Balanced: fast when you work, slower when the "
-				"computer waits. Power saver keeps the processor below its "
-				"boost. Performance always allows the boost.");
-			break;
-	}
-	fProfileText->SetText(text);
+	fProfileText->SetText(profile_text(
+		marked_int(field, B_POWER_PROFILE_BALANCED)));
 	rgb_color hintColor = hint_color();
 	fProfileText->SetFontAndColor(be_plain_font, B_FONT_ALL, &hintColor);
 }
@@ -920,6 +973,8 @@ PowerView::_SyncEnabled()
 	r5_admin_enable_locked(fWakeLid, sleep, allowed);
 	r5_admin_enable_locked(fWakeKeyboard, sleep, allowed);
 	r5_admin_enable_locked(fWakeMouse, sleep, allowed);
+	r5_admin_enable_locked(fPassword, sleep, allowed);
+	r5_admin_enable_locked(fTurnOn, service, allowed);
 	set_label_enabled(fWakeTitle, fSleepWorks);
 }
 
@@ -944,17 +999,19 @@ PowerView::_Edited()
 	if (fHasLid) {
 		settings.ReplaceString(R5_POWER_LID_ACTION,
 			marked_string(fLid, "display_off"));
+		settings.ReplaceBool(R5_POWER_EXTERNAL_AWAKE,
+			fExternal->Value() == B_CONTROL_ON);
 		settings.ReplaceBool(R5_POWER_WAKE_LID,
 			fWakeLid->Value() == B_CONTROL_ON);
 	}
 	settings.ReplaceString(R5_POWER_BUTTON_ACTION,
 		marked_string(fButton, "ask"));
-	settings.ReplaceBool(R5_POWER_EXTERNAL_AWAKE,
-		fExternal->Value() == B_CONTROL_ON);
 	settings.ReplaceBool(R5_POWER_WAKE_KEYBOARD,
 		fWakeKeyboard->Value() == B_CONTROL_ON);
 	settings.ReplaceBool(R5_POWER_WAKE_MOUSE,
 		fWakeMouse->Value() == B_CONTROL_ON);
+	settings.ReplaceBool(R5_POWER_PASSWORD,
+		fPassword->Value() == B_CONTROL_ON);
 	_UpdateProfileText();
 	fModule->UserEdited(settings);
 }
@@ -1014,6 +1071,20 @@ PowerView::_UpdateHolds()
 }
 
 
+/*!	"Turn on again" is no setting: Revert and Defaults leave it alone. */
+void
+PowerView::_UpdateWakeFailed()
+{
+	bool failed = fRoster.WakeFailed();
+	if (failed == !fWakeFailed->IsHidden(fWakeFailed))
+		return;
+	if (failed)
+		fWakeFailed->Show();
+	else
+		fWakeFailed->Hide();
+}
+
+
 void
 PowerView::MessageReceived(BMessage* message)
 {
@@ -1025,6 +1096,18 @@ PowerView::MessageReceived(BMessage* message)
 		case kMsgEdited:
 			_Edited();
 			break;
+
+		case kMsgTurnSleepOn:
+		{
+			// The service checks the sender again.
+			status_t status = fRoster.AllowSleep();
+			if (status != B_OK) {
+				syslog(LOG_ERR, "Settings: sleep is not on again: %s\n",
+					strerror(status));
+			}
+			_UpdateWakeFailed();
+			break;
+		}
 
 		case kMsgBrightness:
 			if (!fUpdating && fModule != NULL)
@@ -1043,6 +1126,7 @@ PowerView::MessageReceived(BMessage* message)
 				case B_POWER_SETTINGS_CHANGED:
 					if (fModule != NULL)
 						fModule->SettingsChangedElsewhere();
+					_UpdateWakeFailed();
 					break;
 				case B_POWER_HOLDS_CHANGED:
 					_UpdateHolds();

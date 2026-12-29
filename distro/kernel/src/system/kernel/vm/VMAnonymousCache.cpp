@@ -41,6 +41,11 @@
 #include <fs_interface.h>
 #include <heap.h>
 #include <kernel_daemon.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <r5_sleep.h>
+// SPDX-SnippetEnd
 #include <slab/Slab.h>
 #include <syscalls.h>
 #include <system_info.h>
@@ -399,45 +404,71 @@ swap_hash_resizer(void*, int)
 // #pragma mark -
 
 
-class VMAnonymousCache::WriteCallback : public StackableAsyncIOCallback {
+class VMAnonymousCache::NewSlotWriteCallback : public StackableAsyncIOCallback {
 public:
-	WriteCallback(VMAnonymousCache* cache, AsyncIOCallback* callback)
+	NewSlotWriteCallback(AsyncIOCallback* callback)
 		:
-		StackableAsyncIOCallback(callback),
-		fCache(cache)
+		StackableAsyncIOCallback(callback)
 	{
 	}
 
-	void SetTo(page_num_t pageIndex, swap_addr_t slotIndex, bool newSlot)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The caller has a reference to the cache for this.
+	void SetTo(VMAnonymousCache* cache, vm_page* page, swap_addr_t slotIndex)
 	{
-		fPageIndex = pageIndex;
+		fCache = cache;
+		fPage = page;
 		fSlotIndex = slotIndex;
-		fNewSlot = newSlot;
 	}
+	// SPDX-SnippetEnd
 
 	virtual void IOFinished(status_t status, bool partialTransfer,
 		generic_size_t bytesTransferred)
 	{
-		if (fNewSlot) {
-			if (status == B_OK) {
-				fCache->_SwapBlockBuild(fPageIndex, fSlotIndex, 1);
-			} else {
-				swap_slot_dealloc(fSlotIndex, 1);
-
-				AutoLocker<VMCache> locker(fCache);
-				fCache->fAllocatedSwapSize -= B_PAGE_SIZE;
-			}
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// cut_area() can have moved the page to another cache, or taken it out
+		// of its cache, while it was written. The slot is counted in the cache
+		// that the page was in then.
+		VMCache* pageCache = vm_cache_acquire_locked_page_cache(fPage, false);
+		VMAnonymousCache* cache = dynamic_cast<VMAnonymousCache*>(pageCache);
+		const bool isUsed = cache != NULL && status == B_OK;
+		const bool hasMoved = isUsed && cache != fCache;
+		if (hasMoved) {
+			cache->fAllocatedSwapSize += B_PAGE_SIZE;
+			cache->fReservedSwapSize += B_PAGE_SIZE;
 		}
+		if (isUsed)
+			cache->_SwapBlockBuild(fPage->cache_offset, fSlotIndex, 1);
+		if (pageCache != NULL)
+			pageCache->ReleaseRefAndUnlock();
+
+		if (!isUsed)
+			swap_slot_dealloc(fSlotIndex, 1);
+
+		fCache->Lock();
+		if (!isUsed || hasMoved)
+			fCache->fAllocatedSwapSize -= B_PAGE_SIZE;
+		if (hasMoved)
+			fCache->fReservedSwapSize -= B_PAGE_SIZE;
+		fCache->ReleaseRefAndUnlock();
+		// SPDX-SnippetEnd
 
 		fNextCallback->IOFinished(status, partialTransfer, bytesTransferred);
 		delete this;
 	}
 
 private:
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	VMAnonymousCache*	fCache;
-	page_num_t			fPageIndex;
+	// SPDX-SnippetEnd
+	vm_page*			fPage;
 	swap_addr_t			fSlotIndex;
-	bool				fNewSlot;
 };
 
 
@@ -463,6 +494,15 @@ VMAnonymousCache::Init(bool canOvercommit, int32 numPrecommittedPages,
 		"numPrecommittedPages = %" B_PRId32 ", numGuardPages = %" B_PRId32
 		")\n", this, canOvercommit ? "yes" : "no", numPrecommittedPages,
 		numGuardPages);
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// (the destructor uses these, also when the next call fails)
+	fCommittedSize = 0;
+	fNoSwapPages = NULL;
+	fReservedSwapSize = 0;
+	// SPDX-SnippetEnd
 
 	status_t error = VMCache::Init("VMAnonymousCache", CACHE_TYPE_RAM, allocationFlags);
 	if (error != B_OK)
@@ -836,6 +876,9 @@ VMAnonymousCache::Read(off_t offset, const generic_io_vec* vecs, size_t count,
 
 	for (uint32 i = 0, j = 0; i < count; i = j) {
 		swap_addr_t startSlotIndex = _SwapBlockGetAddress(pageIndex + i);
+		if (startSlotIndex == SWAP_SLOT_NONE)
+			return B_BAD_INDEX;
+
 		for (j = i + 1; j < count; j++) {
 			swap_addr_t slotIndex = _SwapBlockGetAddress(pageIndex + j);
 			if (slotIndex != startSlotIndex + j - i)
@@ -959,7 +1002,7 @@ VMAnonymousCache::Write(off_t offset, const generic_io_vec* vecs, size_t count,
 status_t
 VMAnonymousCache::WriteAsync(off_t offset, const generic_io_vec* vecs,
 	size_t count, generic_size_t numBytes, uint32 flags,
-	AsyncIOCallback* _callback)
+	AsyncIOCallback* callback)
 {
 	// TODO: Currently this method is only used for single pages. Either make
 	// more flexible use of it or change the interface!
@@ -973,38 +1016,52 @@ VMAnonymousCache::WriteAsync(off_t offset, const generic_io_vec* vecs,
 
 	// If the page doesn't have any swap space yet, allocate it.
 	if (newSlot) {
-		AutoLocker<VMCache> locker(this);
-		if ((fAllocatedSwapSize + B_PAGE_SIZE) > fReservedSwapSize) {
-			if (swap_space_reserve(B_PAGE_SIZE) != B_PAGE_SIZE) {
-				_callback->IOFinished(B_ERROR, true, 0);
-				return B_ERROR;
-			}
-			fReservedSwapSize += B_PAGE_SIZE;
+		NewSlotWriteCallback* writeCallback = (flags & B_VIP_IO_REQUEST) != 0
+			? new(malloc_flags(HEAP_PRIORITY_VIP)) NewSlotWriteCallback(callback)
+			: new(std::nothrow) NewSlotWriteCallback(callback);
+		if (writeCallback == NULL) {
+			callback->IOFinished(B_NO_MEMORY, true, 0);
+			return B_NO_MEMORY;
 		}
+
+		AutoLocker<VMCache> locker(this);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		vm_page* page = pages.Lookup(pageIndex);
+		if (page != NULL && (flags & B_PHYSICAL_IO_REQUEST) != 0
+			&& page->physical_page_number != vecs[0].base / B_PAGE_SIZE) {
+			page = NULL;
+		}
+		bool hasSpace = page != NULL;
+			// else it was moved or taken out since the caller looked
+		if (hasSpace && (fAllocatedSwapSize + B_PAGE_SIZE) > fReservedSwapSize) {
+			hasSpace = swap_space_reserve(B_PAGE_SIZE) == B_PAGE_SIZE;
+			if (hasSpace)
+				fReservedSwapSize += B_PAGE_SIZE;
+		}
+		if (!hasSpace) {
+			locker.Unlock();
+			delete writeCallback;
+			callback->IOFinished(B_ERROR, true, 0);
+			return B_ERROR;
+		}
+		// SPDX-SnippetEnd
 
 		fAllocatedSwapSize += B_PAGE_SIZE;
 		slotIndex = swap_slot_alloc(1);
+
+		// We store the page itself, not this VMAnonymousCache, as the page
+		// could be moved to another cache while being written.
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// This cache is needed as well, for the size of its swap space.
+		AcquireRefLocked();
+		writeCallback->SetTo(this, page, slotIndex);
+		// SPDX-SnippetEnd
+		callback = writeCallback;
 	}
-
-	// create our callback
-	WriteCallback* callback = (flags & B_VIP_IO_REQUEST) != 0
-		? new(malloc_flags(HEAP_PRIORITY_VIP)) WriteCallback(this, _callback)
-		: new(std::nothrow) WriteCallback(this, _callback);
-	if (callback == NULL) {
-		if (newSlot) {
-			AutoLocker<VMCache> locker(this);
-			fAllocatedSwapSize -= B_PAGE_SIZE;
-			locker.Unlock();
-
-			swap_slot_dealloc(slotIndex, 1);
-		}
-		_callback->IOFinished(B_NO_MEMORY, true, 0);
-		return B_NO_MEMORY;
-	}
-	// TODO: If the page already had swap space assigned, we don't need an own
-	// callback.
-
-	callback->SetTo(pageIndex, slotIndex, newSlot);
 
 	T(WritePage(this, pageIndex, slotIndex));
 
@@ -1548,7 +1605,8 @@ swap_file_delete(const char* path)
 	if (swapFile->bmp->free_slots < swapFileSize)
 		return B_ERROR;
 
-	if (vm_try_reserve_memory_or_swap(swapFileSize, VM_PRIORITY_SYSTEM, 5 * 1000 * 1000) != B_OK)
+	if (vm_try_reserve_memory_or_swap(swapFileSize * B_PAGE_SIZE,
+			VM_PRIORITY_SYSTEM, 5 * 1000 * 1000) != B_OK)
 		return B_NO_MEMORY;
 
 	sSwapFileList.Remove(swapFile);
@@ -1827,6 +1885,29 @@ swap_total_swap_pages()
 
 
 #endif	// ENABLE_SWAP_SUPPORT
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+dev_t
+r5_swap_volume(int32 index)
+{
+#if ENABLE_SWAP_SUPPORT
+	MutexLocker locker(sSwapFileListLock);
+	for (SwapFileList::Iterator it = sSwapFileList.GetIterator();
+		swap_file* swapFile = it.Next();) {
+		if (index-- == 0) {
+			dev_t device;
+			ino_t node;
+			vfs_vnode_to_node_ref(swapFile->vnode, &device, &node);
+			return device;
+		}
+	}
+#endif
+	return -1;
+}
+// SPDX-SnippetEnd
 
 
 void

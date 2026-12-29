@@ -372,7 +372,11 @@ private:
 };
 
 
-class LanguageModule : public SettingsModule {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+class LanguageModule : public SettingsModule,
+	public SettingsRemadePage {
 public:
 								LanguageModule();
 
@@ -404,6 +408,7 @@ private:
 			LocaleState			fCurrent;
 			LocaleState			fCommitted;
 };
+// SPDX-SnippetEnd
 
 
 LanguageView::LanguageView(LanguageModule* module)

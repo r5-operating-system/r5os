@@ -36,9 +36,10 @@ BLocker ServerSettings::sLock;
 // SPDX-License-Identifier: MIT
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 
-// The R5 data server: the output of scripts/appsolutely-pages.py, served by
-// GitHub Pages.
-#define R5_DATA_BASEURL "https://r5-operating-system.github.io/appsolutely"
+// The R5 data server: the output of scripts/appsolutely-pages.py, copied to
+// R5's own server every hour. GitHub Pages keeps serving it too, for the
+// releases that have that address.
+#define R5_DATA_BASEURL "https://apps.r5os.org/appsolutely"
 
 
 struct DataServerEntry {
@@ -57,14 +58,15 @@ struct DataServerEntry {
 	const char*	language;
 		// the only language the server has, or NULL for all.
 	const char*	listedSource;
-		// the name of the source this server lists without a repository
-		// (its repository "name"), or NULL.
+		// the name of the source this server lists without a repository, or
+		// NULL. The same as that of the repository file on the image
+		// (distro/image/r5_late_image), not as in the server's data.
 };
 
 
 // In the order the store asks them: R5 first (S3).
 static const DataServerEntry kDataServers[] = {
-	{ DATA_SERVER_R5, R5_DATA_BASEURL, false, true, 1, "en", "R5" },
+	{ DATA_SERVER_R5, R5_DATA_BASEURL, false, true, 1, "en", "R5 apps" },
 	{ DATA_SERVER_HAIKU, NULL, true, false, 0, NULL, NULL }
 };
 

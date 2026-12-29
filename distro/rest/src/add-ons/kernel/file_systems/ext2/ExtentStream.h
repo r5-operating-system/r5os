@@ -19,6 +19,11 @@
 #include "Transaction.h"
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+class CachedBlock;
+// SPDX-SnippetEnd
 class Inode;
 class Volume;
 
@@ -46,6 +51,10 @@ private:
 	// SPDX-License-Identifier: MIT
 	status_t		_FreeFrom(Transaction& transaction, fileblock_t start,
 						off_t& freed, Vector<fsblock_t>* freeLater = NULL);
+	bool			_IsValid(const ext2_extent_stream* stream) const;
+	status_t		_GetChild(CachedBlock& cached,
+						const ext2_extent_stream* parent, int32 index,
+						ext2_extent_stream*& _child);
 	// SPDX-SnippetEnd
 
 	Volume*			fVolume;

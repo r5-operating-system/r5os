@@ -62,6 +62,7 @@ FIXED_FIRST = ["R5 Operating System", "R5 artwork", "Haiku"]
 SECTIONS = {
     "SDL3 and sdl2-compat": ["SDL3 and sdl2-compat"],
     "libarchive (Archive Kit)": ["libarchive"],
+    "FFmpeg (Media Kit)": ["FFmpeg"],
     "vkQuake2": ["vkQuake2"],
     "Servo (libr5servo.so)": ["Servo", "Servo bundled C libraries",
                               "FreeType (bundled in Servo)"],
@@ -69,6 +70,7 @@ SECTIONS = {
     "USB audio and MIDI behavior from RenkuOS": ["RenkuOS", "Haiku"],
     "Desktop font and text fixes from RenkuOS": ["RenkuOS", "Haiku"],
     "ActivityMonitor temperatures from RenkuOS": ["RenkuOS", "Haiku"],
+    "Registrar fix from RenkuOS": ["RenkuOS", "Haiku"],
     "USB, input and Bluetooth fixes from air/OS": ["air/OS", "Haiku"],
     "Driver, storage, network and virtio fixes from RenkuOS": ["RenkuOS",
         "Haiku"],
@@ -101,13 +103,21 @@ SECTIONS = {
     "Profiler timer": ["haiku-pi", "Haiku"],
     "Page writer runs and cached read copy, from air/OS": ["air/OS", "Haiku"],
     "Sleep and wake from air/OS": ["air/OS", "Haiku", "R5 Operating System"],
+    "Accelerometer interface from air/OS": ["air/OS", "Haiku"],
     "Time conversion, from air/OS": ["air/OS", "Haiku"],
     "Locks and polling, from air/OS": ["air/OS", "Haiku"],
     "Kernel and VM fixes from air/OS": ["air/OS", "Haiku"],
     "Memory given back, from air/OS": ["air/OS", "Haiku"],
     "Robustness from air/OS": ["air/OS", "Haiku"],
+    "NFS server errors, from RenkuOS": ["RenkuOS", "Haiku"],
+    "Package updates that fail, from RenkuOS": ["RenkuOS", "Haiku"],
+    "Damaged data and failed disk requests, from RenkuOS": ["RenkuOS",
+        "Haiku"],
     "I/O request iteration": ["haiku-pi", "Haiku"],
+    "Fragmented files and the disk, from air/OS": ["air/OS", "Haiku"],
+    "BFS indices when a file is removed, from air/OS": ["air/OS", "Haiku"],
     "Page writer flush after a timeout": ["haiku-pi", "Haiku"],
+    "Synchronous writes, from air/OS": ["air/OS", "Haiku"],
     "Wired range shrink": ["haiku-pi", "Haiku"],
     "Runtime-loader TLS generation": ["haiku-pi", "Haiku"],
     "Teapot control points": ["Teapot control points"],
@@ -121,6 +131,8 @@ SECTIONS = {
     "Intel Wi-Fi fixes from air/OS and RenkuOS": ["air/OS", "RenkuOS", "Haiku"],
     "TCP and stack fixes from air/OS": ["air/OS", "Haiku"],
     "USB devices from air/OS": ["air/OS", "Haiku"],
+    "Touch screens from air/OS, Renku Mobile and RenkuOS": ["air/OS",
+        "RenkuOS", "Haiku"],
     "Game controllers": ["Game controllers", "RenkuOS"],
     "Patience card faces": ["Patience card faces"],
     "Device Manager": ["Hardware ID lists", "Haiku"],
@@ -149,6 +161,7 @@ SECTIONS = {
     "Realtek RTL8761CU Bluetooth firmware": [
         "Realtek RTL8761CU Bluetooth firmware"],
     "FreeBSD rtlbtfw": ["Realtek Bluetooth loader tables"],
+    "FreeBSD amdsmu": ["AMD power controller tables"],
     "AMD CPU microcode": ["AMD CPU microcode"],
     "Intel CPU microcode": ["Intel CPU microcode"],
     "AMD Renoir graphics firmware": ["AMD Renoir graphics firmware"],
@@ -163,6 +176,8 @@ SECTIONS = {
 
 # Sections that do not ship on the image, with the reason.
 EXCLUDED = {
+    "Interface skill from air/OS":
+        "instructions for coding agents in the repository, not in the image",
     "Contributor Covenant": "CODE_OF_CONDUCT.md of the repository; not on "
         "the image.",
     "Mesa packet definitions": "sid.h is read on the build host by "
@@ -174,6 +189,9 @@ EXCLUDED = {
     "Godot Engine (editor and export templates)": "not on the image; the "
         "godot and godot_templates packages carry Godot's LICENSE.txt and "
         "COPYRIGHT.txt themselves.",
+    "Base of the Linux graphics layer, from air/OS and FreeBSD": "nothing "
+        "builds distro/third_party/linux-layer into the image yet; when a "
+        "driver does, it needs an entry on the page.",
 }
 
 

@@ -17,6 +17,7 @@
 
 #include "BitmapHolder.h"
 #include "Model.h"
+#include "InstallPlanner.h"
 #include "PackageInfo.h"
 #include "ScreenshotCoordinate.h"
 
@@ -70,6 +71,16 @@ struct StoreApp {
 */
 class StoreCatalog {
 public:
+	// what an app's install, update or removal does (BusyText())
+	enum busy_state {
+		BUSY_WAITING		= 0,
+		BUSY_INSTALLING		= 1,
+		BUSY_UPDATING		= 2,
+		BUSY_REMOVING		= 3,
+
+		BUSY_STATE_COUNT	= 4
+	};
+
 								StoreCatalog();
 
 			void				Rebuild(Model& model);
@@ -134,6 +145,24 @@ public:
 			// buttons are gray then. Empty clears it. Window thread only.
 			void				SetBusy(const BString& name, const BString& label);
 			BString				BusyLabel(const BString& name) const;
+			// The label of each state; the lists keep room for the widest
+			// (AppListView::ReserveActions()).
+	static	const char*			BusyText(busy_state state);
+
+			// What an app requires (InstallPlanner), kept by name; a new
+			// plan takes the place of the old one. Window thread only.
+			void				AddPlans(const InstallPlanMap& plans);
+			// The plan of an install or an update that can be made now;
+			// NULL when the app is up to date, or nothing is known.
+	const	InstallPlan*		Plan(const BString& name) const;
+			// Whether a plan can be made, and for which version.
+	static	PackageInfoRef		PlannedPackage(const StoreApp& app);
+			// The download of what comes with the app; 0 when the size of
+			// one of them is not known.
+	static	off_t				PlanSize(Model& model, const InstallPlan& plan);
+			// "+13 packages" under the size in a list; empty for an app
+			// that is on the computer or requires nothing else.
+			BString				RequiresNote(const BString& name) const;
 
 			// A screenshot the server could not give: the cards of that
 			// app show no picture's place, as an app without screenshots,
@@ -159,6 +188,7 @@ private:
 			std::set<BString>	fMissingPictures;
 			std::map<BString, BString>
 								fBusy;
+			InstallPlanMap		fPlans;
 };
 
 

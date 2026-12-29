@@ -144,7 +144,8 @@ private:
 };
 
 
-class ArchivesModule : public SettingsModule {
+class ArchivesModule : public SettingsModule,
+	public SettingsRemadePage {
 public:
 								ArchivesModule();
 

@@ -19,6 +19,7 @@
 #include <MessageRunner.h>
 #include <Messenger.h>
 #include <Picture.h>
+#include <R5Icons.h>
 #include <R5UI.h>
 #include <Region.h>
 #include <StringView.h>
@@ -56,14 +57,7 @@ unit()
 BBitmap*
 store_copy_bitmap(const BBitmap* bitmap)
 {
-	if (bitmap == NULL)
-		return NULL;
-	BBitmap* copy = new(std::nothrow) BBitmap(bitmap);
-	if (copy != NULL && copy->InitCheck() != B_OK) {
-		delete copy;
-		return NULL;
-	}
-	return copy;
+	return r5_bitmap_copy(bitmap);
 }
 
 
@@ -167,10 +161,8 @@ store_capitals(const char* text)
 float
 store_pill_radius(float height)
 {
-	// R5 Modern rounds what is round in the mockup; R5 and Classic are
-	// square (owner, docs/LIBR5.md "Following the controls").
-	if (BAppearanceKit::theme_corner_radius(BAppearanceKit::B_THEME_CORNER_CONTROL) <= 0)
-		return 0;
+	// Labels and dots are round in every theme, unlike buttons and cards
+	// (owner, 25 Dec 2026; docs/LIBR5.md "Following the controls").
 	return floorf(height / 2);
 }
 
@@ -432,11 +424,15 @@ StoreBanner::DetachedFromWindow()
 }
 
 
+/*!	The button moves here and not in FrameResized(): that message can wait
+	behind others, and until then the text would be drawn for the new size
+	and the button stand where it was.
+*/
 void
-StoreBanner::FrameResized(float width, float height)
+StoreBanner::DoLayout()
 {
-	BCard::FrameResized(width, height);
-	_PlaceButton();
+	BCard::DoLayout();
+	_MoveButton();
 }
 
 
@@ -586,10 +582,19 @@ StoreBanner::_PlaceButton()
 	fGetButton->SetMessage(message);
 	if (Window() != NULL)
 		fGetButton->SetTarget(Window());
+	_MoveButton();
+	set_view_shown(fGetButton, true);
+}
 
+
+void
+StoreBanner::_MoveButton()
+{
+	if (fGetButton == NULL || fApps.empty())
+		return;
 	float u = unit();
 	std::vector<BString> lines;
-	float top = _TextTop(app, lines);
+	float top = _TextTop(fApps[fCurrent], lines);
 	BFont kick = store_font(10.5f, true);
 	BFont title = store_font(24, true);
 	BFont plain = store_font(12.5f, false);
@@ -605,7 +610,6 @@ StoreBanner::_PlaceButton()
 	size.width = std::max(size.width, roundf(70 * u));
 	fGetButton->ResizeTo(size.width, size.height);
 	fGetButton->MoveTo(_TextFrame().left, top);
-	set_view_shown(fGetButton, true);
 }
 
 

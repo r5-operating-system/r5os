@@ -197,6 +197,14 @@ AddNewDriversToPackage power :
 	acpi_thinkpad@x86,x86_64
 	;
 # SPDX-SnippetEnd
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# The accelerometer of laptops with an AMD Sensor Fusion Hub
+AddNewDriversToPackage sensor :
+	amd_sfh@x86_64
+	;
+# SPDX-SnippetEnd
 AddNewDriversToPackage audio hmulti :
 	cs35l41@x86_64
 #	virtio_sound
@@ -467,31 +475,27 @@ AddFilesToPackage data Terminal Themes : $(terminalThemes) ;
 AddFilesToPackage data Mail ProviderInfo : $(HAIKU_PROVIDER_INFOS) ;
 # SPDX-SnippetEnd
 
-# boot module links
+# boot drivers
 AddBootModuleSymlinksToPackage
 	acpi@x86,x86_64,arm64
 	ahci
 	amd_vi@x86_64
 	ata
 	ata_adapter
-	bfs
 	dma
 	dpc
-	efi_gpt
 	generic_ide_pci
 	highpoint_ide_pci
 	hyperv@x86,x86_64
 	hyperv_scsi@x86,x86_64
 	ide_isa@x86
 	isa@x86,x86_64
-	intel
 	it8211
 	legacy_sata
 	mmc
 	mmc_disk
 	nvme_disk
 	openpic@ppc
-	packagefs
 	pci
 	<pci>designware@riscv64
 	<pci>ecam@riscv64,arm,arm64
@@ -517,6 +521,17 @@ AddBootModuleSymlinksToPackage
 	virtio_mmio@arm,arm64,riscv64
 	virtio_pci
 	virtio_scsi
+;
+
+# boot filesystems & partitioning systems
+AddBootModuleSymlinksToPackage
+	attribute_overlay
+	bfs
+	efi_gpt
+	intel
+	iso9660
+	packagefs
+	write_overlay
 ;
 
 # add-ons
@@ -604,6 +619,12 @@ AddFilesToPackage add-ons input_server filters :
 	# uid 0. input_agent runs them as the person (docs/MULTIUSER.md).
 # SPDX-SnippetEnd
 	switch_workspace
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+	# what a finger on a touch screen does (docs/design/TOUCH.md)
+	<input>touch
+# SPDX-SnippetEnd
 	;
 AddDirectoryToPackage add-ons input_server methods ;
 
@@ -660,6 +681,7 @@ AddFilesToPackage add-ons Settings :
 	settings_sound
 	settings_theme
 	settings_touchpad
+	settings_touchscreen
 	settings_tracker
 	settings_virtualmemory
 	settings_wallpaper

@@ -178,6 +178,18 @@ typedef acpi_status (*acpi_walk_callback) (acpi_handle object, uint32 nestingLev
 	void *context, void** returnValue);
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+enum {
+	R5_ACPI_PCI_FOUND		= 0x01,
+	R5_ACPI_PCI_STORAGE_D3	= 0x02,
+		/* StorageD3Enable: a disk that is shut down and loses its power */
+	R5_ACPI_PCI_CAN_WAKE	= 0x04
+		/* it can signal from D3hot, and has a _PRW: an event for it */
+};
+// SPDX-SnippetEnd
+
 struct acpi_module_info {
 	module_info info;
 
@@ -302,13 +314,42 @@ struct acpi_module_info {
 	// SPDX-SnippetCopyrightText: 2026 jmgasper
 	// SPDX-License-Identifier: MIT
 	/* Leaving a sleep state: called with interrupts disabled and
-	 * \a prepare set first, then again with interrupts enabled. */
+	 * \a prepare set first, then again with interrupts enabled. R5: the
+	 * second call also switches on the power resources that were on before
+	 * enable_wake_devices() and that the firmware left off. */
 	status_t	(*leave_sleep_state)(uint8 state, bool prepare);
 
-	/* Arms (or disarms) the lid and the power and sleep buttons that can
-	 * wake the system from \a state (their _PRW): their wake GPEs, and
-	 * _DSW/_PSW. Returns how many were armed. */
-	int32		(*enable_wake_devices)(uint8 state, bool enable);
+	/* Arms (or disarms) the devices that can wake the system from \a state
+	 * (their _PRW): their power resources, _DSW/_PSW, and their wake GPEs.
+	 * \a sources says which: R5_WAKE_* of <r5_sleep_request.h>. The others
+	 * are told not to wake it. Returns how many were armed. As in Linux,
+	 * disarm them before the second leave_sleep_state(). */
+	int32		(*enable_wake_devices)(uint8 state, bool enable,
+					uint32 sources);
+
+	/* Which R5_WAKE_* can wake the system from \a state. Not during a
+	 * sleep. */
+	uint32		(*get_wake_sources)(uint8 state);
+	// SPDX-SnippetEnd
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	/* What the firmware says about the power of a PCI function,
+	 * R5_ACPI_PCI_FOUND and those of R5_ACPI_PCI_* that are \a asked for.
+	 * The bus is that of pci_info. */
+	uint32		(*get_pci_power_flags)(uint8 bus, uint8 device,
+					uint8 function, uint32 asked);
+
+	/* The firmware's part of putting a PCI function into D3hot (\a on false)
+	 * and back, during S0ix: _PS3 or _PS0 and the power resources. With
+	 * \a wakeSources, R5_WAKE_*, the next enable_wake_devices() arms it, and
+	 * \a woken is called with them when the firmware says that it woke, in a
+	 * thread of ACPI. B_ENTRY_NOT_FOUND when the firmware does not know the
+	 * device. */
+	status_t	(*set_pci_device_power)(uint8 bus, uint8 device,
+					uint8 function, bool on, uint32 wakeSources,
+					void (*woken)(uint32 wakeSources));
 	// SPDX-SnippetEnd
 };
 

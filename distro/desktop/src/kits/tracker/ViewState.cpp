@@ -64,6 +64,11 @@ const char* kColumnAttrName = "BColumn:fAttrName";
 const char* kColumnAttrHashName = "BColumn:fAttrHash";
 const char* kColumnAttrTypeName = "BColumn:fAttrType";
 const char* kColumnDisplayAsName = "BColumn:fDisplayAs";
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static const char* kColumnGrows = "r5:grows";
+// SPDX-SnippetEnd
 const char* kColumnStatFieldName = "BColumn:fStatField";
 const char* kColumnEditableName = "BColumn:fEditable";
 
@@ -207,6 +212,35 @@ BColumn::_Scale()
 {
 	return (be_plain_font->Size() / 12.0f);
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+//!	As ArchiveToMessage() and a new column from that message would do it.
+void
+BColumn::FontSizeChanged(float before)
+{
+	if (before > 0 && before / 12.0f != _Scale())
+		fWidth = ceilf(floorf(fWidth / (before / 12.0f)) * _Scale());
+}
+
+
+bool
+BColumn::Grows() const
+{
+	return fDisplayAs == kColumnGrows;
+}
+
+
+void
+BColumn::SetGrows(bool grows)
+{
+	if (grows == Grows())
+		return;
+	fDisplayAs = grows ? kColumnGrows : "";
+}
+// SPDX-SnippetEnd
 
 
 BColumn*

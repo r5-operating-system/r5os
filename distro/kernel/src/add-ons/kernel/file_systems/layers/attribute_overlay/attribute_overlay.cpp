@@ -14,6 +14,14 @@
 #include <dirent.h>
 
 #include <util/kernel_cpp.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <lock.h>
+#include <Referenceable.h>
+#include <util/AutoLock.h>
+#include <util/DoublyLinkedList.h>
+// SPDX-SnippetEnd
 
 #include <fs_info.h>
 #include <fs_interface.h>
@@ -60,10 +68,16 @@ class AttributeFile;
 class AttributeEntry;
 
 
-struct attribute_dir_cookie {
-	AttributeFile *	file;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+struct attribute_dir_cookie : DoublyLinkedListLinkImpl<attribute_dir_cookie> {
+	AttributeFile*	file;
 	uint32			index;
 };
+
+typedef DoublyLinkedList<attribute_dir_cookie> AttributeDirCookieList;
+// SPDX-SnippetEnd
 
 
 class OverlayVolume {
@@ -73,9 +87,22 @@ public:
 
 		fs_volume *			Volume() { return fVolume; }
 		fs_volume *			SuperVolume() { return fVolume->super_volume; }
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		mutex*				Lock();
+		// SPDX-SnippetEnd
 
 private:
 		fs_volume *			fVolume;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// For everything about attributes. One for the volume, because an
+		// attribute can move to another file while it is open. It is not held
+		// while a file of the volume below is looked up or read.
+		mutex				fLock;
+		// SPDX-SnippetEnd
 };
 
 
@@ -91,6 +118,11 @@ public:
 		fs_volume *			SuperVolume() { return fVolume->SuperVolume(); }
 		fs_vnode *			SuperVnode() { return &fSuperVnode; }
 		ino_t				InodeNumber() { return fInodeNumber; }
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		mutex*				Lock() { return fVolume->Lock(); }
+		// SPDX-SnippetEnd
 
 		status_t			GetAttributeFile(AttributeFile **attributeFile);
 		status_t			WriteAttributeFile();
@@ -116,6 +148,11 @@ public:
 			ino_t				FileInode() { return fFileInode; }
 
 			status_t			CreateEmpty();
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status_t			SetTo(uint8* buffer, size_t size);
+			// SPDX-SnippetEnd
 			status_t			WriteAttributeFile(fs_volume *overlay,
 									fs_volume *volume, fs_vnode *vnode);
 			status_t			RemoveAttributeFile(fs_volume *overlay,
@@ -133,11 +170,30 @@ public:
 									int openMode, AttributeEntry **entry);
 			status_t			OpenAttribute(const char *name, int openMode,
 									AttributeEntry **entry);
-			status_t			RemoveAttribute(const char *name,
-									AttributeEntry **entry);
 			status_t			AddAttribute(AttributeEntry *entry);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status_t			RemoveAttribute(const char* name);
+			status_t			MoveAttribute(const char* name,
+									AttributeFile* target, const char* newName);
+
+			void				AddCookie(attribute_dir_cookie* cookie)
+									{ fCookies.Add(cookie); }
+			void				RemoveCookie(attribute_dir_cookie* cookie)
+									{ fCookies.Remove(cookie); }
+			// SPDX-SnippetEnd
 
 private:
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status_t			_Reserve();
+			void				_Insert(AttributeEntry* entry);
+			AttributeEntry*		_Take(uint32 index);
+			void				_Unset();
+			// SPDX-SnippetEnd
+
 			struct attribute_file {
 				uint32			magic;
 					// ATTRIBUTE_OVERLAY_FILE_MAGIC
@@ -154,10 +210,22 @@ private:
 			attribute_file *	fFile;
 			uint32				fAttributeDirIndex;
 			AttributeEntry **	fEntries;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			AttributeDirCookieList fCookies;
+
+			// The attributes of one file on the disk, all together.
+			static const off_t	kMaxFileSize = 16 * 1024 * 1024;
+			// SPDX-SnippetEnd
 };
 
 
-class AttributeEntry {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// The list of the file has a reference, and so has each open attribute.
+class AttributeEntry : public BReferenceable {
 public:
 								AttributeEntry(AttributeFile *parent,
 									uint8 *buffer);
@@ -166,9 +234,13 @@ public:
 								~AttributeEntry();
 
 			status_t			InitCheck() { return fStatus; }
+			static bool			IsValid(const uint8* buffer, size_t size);
 
 			uint8 *				Entry() { return (uint8 *)fEntry; }
-			size_t				EntrySize();
+			// The type, the size, the length of the name, and the name.
+			size_t				EntrySize()
+									{ return sizeof(attribute_entry)
+										+ fEntry->name_length; }
 			uint8 *				Data() { return fData; }
 			size_t				DataSize() { return fEntry->size; }
 
@@ -179,6 +251,8 @@ public:
 			uint32				Size() { return fEntry->size; }
 
 			status_t			SetName(const char *name);
+			status_t			CopyData();
+			void				SetParent(AttributeFile* parent);
 			const char *		Name() { return fEntry->name; }
 			uint8				NameLength() { return fEntry->name_length; }
 
@@ -202,27 +276,55 @@ private:
 				char			name[]; // 0 terminated, followed by data
 			} _PACKED;
 
-			AttributeFile *		fParent;
+			// Not the file itself: it can go away while the attribute is open,
+			// when the attribute was moved.
+			dev_t				fVolumeID;
+			ino_t				fFileInode;
 			attribute_entry *	fEntry;
 			uint8 *				fData;
 			status_t			fStatus;
 			bool				fAllocatedEntry;
 			bool				fAllocatedData;
+			// Each one is kernel memory, and any program can write one.
+			static const off_t	kMaxSize = 1024 * 1024;
 };
+// SPDX-SnippetEnd
 
 
 //	#pragma mark OverlayVolume
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+mutex*
+OverlayVolume::Lock()
+{
+	mutex* lock = &fLock;
+	return lock;
+}
+// SPDX-SnippetEnd
 
 
 OverlayVolume::OverlayVolume(fs_volume *volume)
 	:
 	fVolume(volume)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	mutex_init(&fLock, "attribute overlay");
+	// SPDX-SnippetEnd
 }
 
 
 OverlayVolume::~OverlayVolume()
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	mutex_destroy(&fLock);
+	// SPDX-SnippetEnd
 }
 
 
@@ -255,33 +357,44 @@ OverlayInode::InitCheck()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 status_t
-OverlayInode::GetAttributeFile(AttributeFile **attributeFile)
+OverlayInode::GetAttributeFile(AttributeFile** _attributeFile)
 {
+	MutexLocker locker(Lock());
 	if (fAttributeFile == NULL) {
-		fAttributeFile = new(std::nothrow) AttributeFile(Volume(),
+		locker.Unlock();
+		// This reads from the disk.
+		AttributeFile* file = new(std::nothrow) AttributeFile(Volume(),
 			SuperVolume(), &fSuperVnode);
-		if (fAttributeFile == NULL) {
+		if (file == NULL) {
 			TRACE_ALWAYS("no memory to allocate attribute file\n");
 			return B_NO_MEMORY;
 		}
-	}
 
-	status_t result = fAttributeFile->InitCheck();
-	if (result != B_OK) {
-		if (result == B_ENTRY_NOT_FOUND) {
-			// TODO: need to check if we're able to create the file
-			// but at least allow virtual attributes for now
+		// TODO: need to check if we're able to create the file
+		// but at least allow virtual attributes for now
+		status_t status = file->InitCheck();
+		if (status != B_OK)
+			status = file->CreateEmpty();
+		if (status != B_OK) {
+			delete file;
+			return status;
 		}
 
-		result = fAttributeFile->CreateEmpty();
-		if (result != B_OK)
-			return result;
+		locker.Lock();
+		if (fAttributeFile == NULL)
+			fAttributeFile = file;
+		else
+			delete file;
 	}
 
-	*attributeFile = fAttributeFile;
+	*_attributeFile = fAttributeFile;
 	return B_OK;
 }
+// SPDX-SnippetEnd
 
 
 status_t
@@ -401,6 +514,12 @@ AttributeFile::AttributeFile(fs_volume *overlay, fs_volume *volume,
 
 		OverlayInode *overlayInode = NULL;
 		fStatus = get_vnode(overlay, inodeNumber, (void **)&overlayInode);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// lookup() got us a reference as well, and one is enough
+		put_vnode(volume, inodeNumber);
+		// SPDX-SnippetEnd
 		if (fStatus != B_OK) {
 			TRACE_ALWAYS("getting vnode failed: %s\n", strerror(fStatus));
 			return;
@@ -434,22 +553,20 @@ AttributeFile::AttributeFile(fs_volume *overlay, fs_volume *volume,
 		return;
 	}
 
-	size_t readLength = stat.st_size;
-	uint8 *buffer = (uint8 *)malloc(readLength);
-	if (buffer == NULL) {
-		TRACE_ALWAYS("cannot allocate memory for read buffer\n");
-		put_vnode(volume, lastInodeNumber);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The size comes from the disk as well, and must not take all memory.
+	const bool isTooLarge = stat.st_size < 0 || stat.st_size > kMaxFileSize;
+	size_t readLength = isTooLarge ? 0 : stat.st_size;
+	uint8* buffer = isTooLarge ? NULL : (uint8*)malloc(readLength);
+	if (isTooLarge)
+		fStatus = B_FILE_TOO_LARGE;
+	else if (buffer != NULL) {
+		fStatus = currentVnode.ops->read(volume, &currentVnode, attrFileCookie,
+			0, buffer, &readLength);
+	} else
 		fStatus = B_NO_MEMORY;
-		return;
-	}
-
-	fStatus = currentVnode.ops->read(volume, &currentVnode, attrFileCookie, 0,
-		buffer, &readLength);
-	if (fStatus != B_OK) {
-		TRACE_ALWAYS("failed to read from file: %s\n", strerror(fStatus));
-		put_vnode(volume, lastInodeNumber);
-		return;
-	}
 
 	if (currentVnode.ops->close != NULL)
 		currentVnode.ops->close(volume, &currentVnode, attrFileCookie);
@@ -458,79 +575,111 @@ AttributeFile::AttributeFile(fs_volume *overlay, fs_volume *volume,
 
 	put_vnode(volume, lastInodeNumber);
 
-	fFile = (attribute_file *)buffer;
-	if (fFile->magic != ATTRIBUTE_OVERLAY_FILE_MAGIC) {
-		TRACE_ALWAYS("attribute file has bad magic\n");
-		fStatus = B_BAD_VALUE;
-		return;
+	if (fStatus == B_OK)
+		fStatus = SetTo(buffer, readLength);
+	else
+		free(buffer);
+	if (fStatus != B_OK) {
+		TRACE_ALWAYS("failed to read the attribute file: %s\n",
+			strerror(fStatus));
 	}
-
-	fEntries = (AttributeEntry **)malloc(fFile->entry_count
-		* sizeof(AttributeEntry *));
-	if (fEntries == NULL) {
-		TRACE_ALWAYS("no memory to allocate entry pointers\n");
-		fStatus = B_NO_MEMORY;
-		return;
-	}
-
-	for (uint32 i = 0; i < fFile->entry_count; i++)
-		fEntries[i] = NULL;
-
-	size_t totalSize = 0;
-	readLength -= sizeof(attribute_file) - 1;
-	for (uint32 i = 0; i < fFile->entry_count; i++) {
-		fEntries[i] = new(std::nothrow) AttributeEntry(this,
-			fFile->entries + totalSize);
-		if (fEntries[i] == NULL) {
-			TRACE_ALWAYS("no memory to allocate attribute entry\n");
-			fStatus = B_NO_MEMORY;
-			return;
-		}
-
-		totalSize += fEntries[i]->EntrySize() + fEntries[i]->DataSize();
-		if (totalSize > readLength) {
-			TRACE_ALWAYS("attribute entries are too large for buffer\n");
-			fStatus = B_BAD_VALUE;
-			return;
-		}
-	}
+	// SPDX-SnippetEnd
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 AttributeFile::~AttributeFile()
 {
-	if (fFile == NULL)
-		return;
+	_Unset();
+}
 
+
+void
+AttributeFile::_Unset()
+{
 	if (fEntries != NULL) {
 		for (uint32 i = 0; i < fFile->entry_count; i++)
-			delete fEntries[i];
-
+			fEntries[i]->ReleaseReference();
 		free(fEntries);
+		fEntries = NULL;
 	}
 
 	free(fFile);
+	fFile = NULL;
 }
+// SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 status_t
 AttributeFile::CreateEmpty()
 {
-	if (fFile == NULL) {
-		fFile = (attribute_file *)malloc(sizeof(attribute_file) - 1);
-		if (fFile == NULL) {
-			TRACE_ALWAYS("failed to allocate file buffer\n");
-			fStatus = B_NO_MEMORY;
-			return fStatus;
-		}
+	// What was read before an error is not used.
+	_Unset();
 
-		fFile->entry_count = 0;
-		fFile->magic = ATTRIBUTE_OVERLAY_FILE_MAGIC;
+	fFile = (attribute_file*)malloc(sizeof(attribute_file));
+	if (fFile == NULL) {
+		TRACE_ALWAYS("failed to allocate file buffer\n");
+		fStatus = B_NO_MEMORY;
+		return fStatus;
 	}
 
+	fFile->entry_count = 0;
+	fFile->magic = ATTRIBUTE_OVERLAY_FILE_MAGIC;
 	fStatus = B_OK;
 	return B_OK;
 }
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Takes the entries of an attribute file, and the \a buffer it is in. The file
+	comes from a disk that anybody can have made, so nothing in it is trusted.
+*/
+status_t
+AttributeFile::SetTo(uint8* buffer, size_t size)
+{
+	_Unset();
+
+	const size_t headerSize = offsetof(attribute_file, entries);
+	attribute_file* file = (attribute_file*)buffer;
+	if (size < headerSize || file->magic != ATTRIBUTE_OVERLAY_FILE_MAGIC
+		|| file->entry_count > size) {
+		free(buffer);
+		return B_BAD_VALUE;
+	}
+
+	const uint32 count = file->entry_count;
+	fFile = file;
+	fFile->entry_count = 0;
+	fEntries = (AttributeEntry**)malloc(max_c(count, 1)
+		* sizeof(AttributeEntry*));
+	if (fEntries == NULL)
+		return B_NO_MEMORY;
+
+	size_t offset = headerSize;
+	for (uint32 i = 0; i < count; i++) {
+		if (!AttributeEntry::IsValid(buffer + offset, size - offset))
+			return B_BAD_VALUE;
+
+		AttributeEntry* entry = new(std::nothrow) AttributeEntry(this,
+			buffer + offset);
+		if (entry == NULL)
+			return B_NO_MEMORY;
+
+		fEntries[fFile->entry_count++] = entry;
+		offset += entry->EntrySize() + entry->DataSize();
+	}
+
+	return B_OK;
+}
+// SPDX-SnippetEnd
 
 
 status_t
@@ -778,84 +927,161 @@ AttributeFile::FindAttribute(const char *name, uint32 *index)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The caller gets a reference to the entry, and so it does from
+	OpenAttribute().
+*/
 status_t
-AttributeFile::CreateAttribute(const char *name, type_code type, int openMode,
-	AttributeEntry **_entry)
+AttributeFile::CreateAttribute(const char* name, type_code type, int openMode,
+	AttributeEntry** _entry)
 {
-	AttributeEntry *existing = FindAttribute(name);
-	if (existing != NULL) {
+	AttributeEntry* entry = FindAttribute(name);
+	if (entry != NULL) {
 		if ((openMode & O_TRUNC) != 0)
-			existing->SetSize(0);
+			entry->SetSize(0);
 
 		// attribute already exists, only allow if the attribute type is
 		// compatible or the attribute size is 0
-		if (existing->Type() != type) {
-			if (existing->Size() != 0)
+		if (entry->Type() != type) {
+			if (entry->Size() != 0)
 				return B_FILE_EXISTS;
-			existing->SetType(type);
+			entry->SetType(type);
 		}
+	} else {
+		entry = new(std::nothrow) AttributeEntry(this, name, type);
+		if (entry == NULL)
+			return B_NO_MEMORY;
 
-		if (existing->InitCheck() == B_OK) {
-			*_entry = existing;
-			return B_OK;
+		status_t result = AddAttribute(entry);
+		if (result != B_OK) {
+			entry->ReleaseReference();
+			return result;
 		}
-
-		// we tried to change the existing item but failed, try to just
-		// remove it instead and creating a new one
-		RemoveAttribute(name, NULL);
 	}
 
-	AttributeEntry *entry = new(std::nothrow) AttributeEntry(this, name, type);
-	if (entry == NULL)
-		return B_NO_MEMORY;
-
-	status_t result = AddAttribute(entry);
-	if (result != B_OK) {
-		delete entry;
-		return result;
-	}
-
+	entry->AcquireReference();
 	*_entry = entry;
 	return B_OK;
 }
+// SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 status_t
-AttributeFile::OpenAttribute(const char *name, int openMode,
-	AttributeEntry **_entry)
+AttributeFile::OpenAttribute(const char* name, int openMode,
+	AttributeEntry** _entry)
 {
-	AttributeEntry *entry = FindAttribute(name);
+	AttributeEntry* entry = FindAttribute(name);
 	if (entry == NULL)
 		return B_ENTRY_NOT_FOUND;
 
-	if (openMode & O_TRUNC)
+	if ((openMode & O_TRUNC) != 0)
 		entry->SetSize(0);
 
+	entry->AcquireReference();
 	*_entry = entry;
 	return B_OK;
 }
+// SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 status_t
-AttributeFile::RemoveAttribute(const char *name, AttributeEntry **_entry)
+AttributeFile::RemoveAttribute(const char* name)
 {
 	uint32 index = 0;
-	AttributeEntry *entry = FindAttribute(name, &index);
-	if (entry == NULL)
+	if (FindAttribute(name, &index) == NULL)
 		return B_ENTRY_NOT_FOUND;
 
-	for (uint32 i = index + 1; i < fFile->entry_count; i++)
-		fEntries[i - 1] = fEntries[i];
-	fFile->entry_count--;
-
-	if (_entry)
-		*_entry = entry;
-	else
-		delete entry;
-
+	// A program that has it open can go on with it.
+	_Take(index)->ReleaseReference();
 	notify_attribute_changed(fVolumeID, -1, fFileInode, name, B_ATTR_REMOVED);
 	return B_OK;
 }
+
+
+/*!	Gives the attribute another name, in this file or in another one. After an
+	error nothing has changed.
+*/
+status_t
+AttributeFile::MoveAttribute(const char* name, AttributeFile* target,
+	const char* newName)
+{
+	uint32 index = 0;
+	AttributeEntry* entry = FindAttribute(name, &index);
+	if (entry == NULL)
+		return B_ENTRY_NOT_FOUND;
+
+	AttributeEntry* existing = target->FindAttribute(newName);
+	if (existing != NULL)
+		return existing == entry ? B_OK : B_FILE_EXISTS;
+
+	status_t status = target->_Reserve();
+	if (status == B_OK && target != this) {
+		// The data can still be in the buffer of this file.
+		status = entry->CopyData();
+	}
+	if (status == B_OK)
+		status = entry->SetName(newName);
+	if (status != B_OK)
+		return status;
+
+	_Take(index);
+	notify_attribute_changed(fVolumeID, -1, fFileInode, name, B_ATTR_REMOVED);
+	target->_Insert(entry);
+	return B_OK;
+}
+
+
+//!	Makes room for one entry more.
+status_t
+AttributeFile::_Reserve()
+{
+	AttributeEntry** entries = (AttributeEntry**)realloc(fEntries,
+		(fFile->entry_count + 1) * sizeof(AttributeEntry*));
+	if (entries == NULL)
+		return B_NO_MEMORY;
+
+	fEntries = entries;
+	return B_OK;
+}
+
+
+//!	There has to be room for it, see _Reserve().
+void
+AttributeFile::_Insert(AttributeEntry* entry)
+{
+	entry->SetParent(this);
+	fEntries[fFile->entry_count++] = entry;
+	notify_attribute_changed(fVolumeID, -1, fFileInode, entry->Name(),
+		B_ATTR_CREATED);
+}
+
+
+//!	Takes the entry out of the list. Its reference goes to the caller.
+AttributeEntry*
+AttributeFile::_Take(uint32 index)
+{
+	AttributeEntry* entry = fEntries[index];
+	fFile->entry_count--;
+	for (uint32 i = index; i < fFile->entry_count; i++)
+		fEntries[i] = fEntries[i + 1];
+
+	// A program that is reading the list does not miss the next one.
+	for (AttributeDirCookieList::Iterator iterator = fCookies.GetIterator();
+			attribute_dir_cookie* cookie = iterator.Next();) {
+		if (cookie->index > index)
+			cookie->index--;
+	}
+	return entry;
+}
+// SPDX-SnippetEnd
 
 
 status_t
@@ -868,17 +1094,15 @@ AttributeFile::AddAttribute(AttributeEntry *entry)
 	if (FindAttribute(entry->Name()) != NULL)
 		return B_FILE_EXISTS;
 
-	AttributeEntry **newEntries = (AttributeEntry **)realloc(fEntries,
-		(fFile->entry_count + 1) * sizeof(AttributeEntry *));
-	if (newEntries == NULL)
-		return B_NO_MEMORY;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	result = _Reserve();
+	if (result != B_OK)
+		return result;
 
-	fEntries = newEntries;
-	fEntries[fFile->entry_count++] = entry;
-
-	notify_attribute_changed(fVolumeID, -1, fFileInode, entry->Name(),
-		B_ATTR_CREATED);
-
+	_Insert(entry);
+	// SPDX-SnippetEnd
 	return B_OK;
 }
 
@@ -892,7 +1116,15 @@ AttributeFile::ReadAttributeDir(struct dirent *dirent, size_t bufferSize,
 		return B_OK;
 	}
 
-	return fEntries[(*index)++]->FillDirent(dirent, bufferSize, numEntries);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	status_t status = fEntries[*index]->FillDirent(dirent, bufferSize,
+		numEntries);
+	if (status == B_OK)
+		(*index)++;
+	return status;
+	// SPDX-SnippetEnd
 }
 
 
@@ -901,13 +1133,17 @@ AttributeFile::ReadAttributeDir(struct dirent *dirent, size_t bufferSize,
 
 AttributeEntry::AttributeEntry(AttributeFile *parent, uint8 *buffer)
 	:
-	fParent(parent),
 	fEntry(NULL),
 	fData(NULL),
 	fStatus(B_NO_INIT),
 	fAllocatedEntry(false),
 	fAllocatedData(false)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	SetParent(parent);
+	// SPDX-SnippetEnd
 	if (buffer == NULL)
 		return;
 
@@ -920,13 +1156,17 @@ AttributeEntry::AttributeEntry(AttributeFile *parent, uint8 *buffer)
 AttributeEntry::AttributeEntry(AttributeFile *parent, const char *name,
 	type_code type)
 	:
-	fParent(parent),
 	fEntry(NULL),
 	fData(NULL),
 	fStatus(B_NO_INIT),
 	fAllocatedEntry(false),
 	fAllocatedData(false)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	SetParent(parent);
+	// SPDX-SnippetEnd
 	fStatus = SetName(name);
 	if (fStatus != B_OK)
 		return;
@@ -945,11 +1185,49 @@ AttributeEntry::~AttributeEntry()
 }
 
 
-size_t
-AttributeEntry::EntrySize()
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+//!	Whether a whole entry with its data is at \a buffer.
+bool
+AttributeEntry::IsValid(const uint8* buffer, size_t size)
 {
-	return sizeof(attribute_entry) - 1 + fEntry->name_length;
+	const attribute_entry* entry = (const attribute_entry*)buffer;
+	if (size < sizeof(attribute_entry))
+		return false;
+
+	size -= sizeof(attribute_entry);
+	return entry->name_length > 0 && entry->name_length <= size
+		&& entry->name[entry->name_length - 1] == '\0'
+		&& entry->size <= size - entry->name_length;
 }
+
+
+void
+AttributeEntry::SetParent(AttributeFile* parent)
+{
+	fVolumeID = parent->VolumeID();
+	fFileInode = parent->FileInode();
+}
+
+
+//!	Afterwards the data is in memory of its own.
+status_t
+AttributeEntry::CopyData()
+{
+	if (fAllocatedData || fEntry->size == 0)
+		return B_OK;
+
+	uint8* data = (uint8*)malloc(fEntry->size);
+	if (data == NULL)
+		return B_NO_MEMORY;
+
+	memcpy(data, fData, fEntry->size);
+	fData = data;
+	fAllocatedData = true;
+	return B_OK;
+}
+// SPDX-SnippetEnd
 
 
 status_t
@@ -968,25 +1246,47 @@ AttributeEntry::SetSize(size_t size)
 		return B_OK;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if ((off_t)size > kMaxSize)
+		return E2BIG;
+	// SPDX-SnippetEnd
+
 	if (fAllocatedData) {
 		uint8 *newData = (uint8 *)realloc(fData, size);
-		if (newData == NULL) {
-			fStatus = B_NO_MEMORY;
-			return fStatus;
-		}
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (newData == NULL)
+			return B_NO_MEMORY;
+		// SPDX-SnippetEnd
 
 		fData = newData;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The new part has old kernel memory in it.
+		memset(fData + fEntry->size, 0, size - fEntry->size);
+		// SPDX-SnippetEnd
 		fEntry->size = size;
 		return B_OK;
 	}
 
 	uint8 *newData = (uint8 *)malloc(size);
-	if (newData == NULL) {
-		fStatus = B_NO_MEMORY;
-		return fStatus;
-	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (newData == NULL)
+		return B_NO_MEMORY;
+	// SPDX-SnippetEnd
 
 	memcpy(newData, fData, min_c(fEntry->size, size));
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	memset(newData + fEntry->size, 0, size - fEntry->size);
+	// SPDX-SnippetEnd
 	fEntry->size = size;
 	fAllocatedData = true;
 	fData = newData;
@@ -994,50 +1294,60 @@ AttributeEntry::SetSize(size_t size)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The name is in one buffer with the type and the size. After an error the old
+	name is still there.
+*/
 status_t
-AttributeEntry::SetName(const char *name)
+AttributeEntry::SetName(const char* name)
 {
 	size_t nameLength = strlen(name) + 1;
-	if (nameLength > 255) {
-		fStatus = B_NAME_TOO_LONG;
-		return fStatus;
+	if (nameLength > 255)
+		return B_NAME_TOO_LONG;
+
+	attribute_entry* newEntry = (attribute_entry*)malloc(
+		sizeof(attribute_entry) + nameLength);
+	if (newEntry == NULL)
+		return B_NO_MEMORY;
+
+	if (fEntry != NULL) {
+		newEntry->type = fEntry->type;
+		newEntry->size = fEntry->size;
 	}
+	newEntry->name_length = nameLength;
+	strlcpy(newEntry->name, name, nameLength);
 
-	if (!fAllocatedEntry || fEntry->name_length < nameLength) {
-		attribute_entry *newEntry = (attribute_entry *)malloc(
-			sizeof(attribute_entry) + nameLength);
-		if (newEntry == NULL) {
-			fStatus = B_NO_MEMORY;
-			return fStatus;
-		}
-
-		if (fEntry != NULL)
-			memcpy(newEntry, fEntry, sizeof(attribute_entry));
-		if (fAllocatedEntry)
-			free(fEntry);
-
-		fAllocatedEntry = true;
-		fEntry = newEntry;
-	}
-
-	fEntry->name_length = nameLength;
-	strlcpy(fEntry->name, name, nameLength);
+	if (fAllocatedEntry)
+		free(fEntry);
+	fAllocatedEntry = true;
+	fEntry = newEntry;
 	return B_OK;
 }
+// SPDX-SnippetEnd
 
 
 status_t
 AttributeEntry::FillDirent(struct dirent *dirent, size_t bufferSize,
 	uint32 *numEntries)
 {
-	dirent->d_dev = dirent->d_pdev = fParent->VolumeID();
-	dirent->d_ino = (ino_t)this;
-	dirent->d_pino = fParent->FileInode();
-	dirent->d_reclen = offsetof(struct dirent, d_name) + fEntry->name_length;
-	if (bufferSize < dirent->d_reclen) {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The buffer can be too short for the fixed fields as well.
+	const size_t length = offsetof(struct dirent, d_name)
+		+ fEntry->name_length;
+	if (bufferSize < length) {
 		*numEntries = 0;
 		return B_BAD_VALUE;
 	}
+
+	dirent->d_ino = (ino_t)this;
+	dirent->d_dev = dirent->d_pdev = fVolumeID;
+	dirent->d_pino = fFileInode;
+	dirent->d_reclen = length;
+	// SPDX-SnippetEnd
 
 	strncpy(dirent->d_name, fEntry->name, fEntry->name_length);
 	dirent->d_name[fEntry->name_length - 1] = 0;
@@ -1046,19 +1356,43 @@ AttributeEntry::FillDirent(struct dirent *dirent, size_t bufferSize,
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 status_t
-AttributeEntry::Read(off_t position, void *buffer, size_t *length)
+AttributeEntry::Read(off_t position, void* buffer, size_t* _length)
 {
-	*length = (size_t)min_c((off_t)*length, fEntry->size - position);
-	if (user_memcpy(buffer, fData + position, *length) != B_OK)
+	if (position < 0)
+		return B_BAD_VALUE;
+
+	// Behind the end there is nothing to read. That is not an error.
+	size_t length = 0;
+	if (position < (off_t)fEntry->size)
+		length = min_c(*_length, (size_t)(fEntry->size - position));
+	*_length = length;
+	if (length > 0
+		&& user_memcpy(buffer, fData + position, length) != B_OK) {
 		return B_BAD_ADDRESS;
+	}
 	return B_OK;
 }
+// SPDX-SnippetEnd
 
 
 status_t
 AttributeEntry::Write(off_t position, const void *buffer, size_t *length)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (position < 0)
+		return B_BAD_VALUE;
+	if (position > kMaxSize || *length > (size_t)(kMaxSize - position)) {
+		*length = 0;
+		return E2BIG;
+	}
+	// SPDX-SnippetEnd
+
 	size_t neededSize = position + *length;
 	if (neededSize > fEntry->size) {
 		status_t result = SetSize(neededSize);
@@ -1071,8 +1405,12 @@ AttributeEntry::Write(off_t position, const void *buffer, size_t *length)
 	if (user_memcpy(fData + position, buffer, *length) != B_OK)
 		return B_BAD_ADDRESS;
 
-	notify_attribute_changed(fParent->VolumeID(), -1, fParent->FileInode(),
-		fEntry->name, B_ATTR_CHANGED);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	notify_attribute_changed(fVolumeID, -1, fFileInode, fEntry->name,
+		B_ATTR_CHANGED);
+	// SPDX-SnippetEnd
 	return B_OK;
 }
 
@@ -1080,14 +1418,22 @@ AttributeEntry::Write(off_t position, const void *buffer, size_t *length)
 status_t
 AttributeEntry::ReadStat(struct stat *stat)
 {
-	stat->st_dev = fParent->VolumeID();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	stat->st_dev = fVolumeID;
+	// SPDX-SnippetEnd
 	stat->st_ino = (ino_t)this;
 	stat->st_nlink = 1;
 	stat->st_blksize = 512;
 	stat->st_uid = 1;
 	stat->st_gid = 1;
 	stat->st_size = fEntry->size;
-	stat->st_mode = S_ATTR | 0x0777;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	stat->st_mode = S_ATTR | 0666;
+	// SPDX-SnippetEnd
 	stat->st_type = fEntry->type;
 	stat->st_atime = stat->st_mtime = stat->st_crtime = time(NULL);
 	stat->st_blocks = (fEntry->size + DEV_BSIZE - 1) / DEV_BSIZE;
@@ -1463,14 +1809,20 @@ overlay_open_attr_dir(fs_volume *volume, fs_vnode *vnode, void **cookie)
 	if (result != B_OK)
 		return result;
 
-	attribute_dir_cookie *dirCookie = (attribute_dir_cookie *)malloc(
-		sizeof(attribute_dir_cookie));
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	attribute_dir_cookie* dirCookie = new(std::nothrow) attribute_dir_cookie;
 	if (dirCookie == NULL)
 		return B_NO_MEMORY;
 
 	dirCookie->file = attributeFile;
 	dirCookie->index = 0;
 	*cookie = dirCookie;
+
+	MutexLocker locker(node->Lock());
+	attributeFile->AddCookie(dirCookie);
+	// SPDX-SnippetEnd
 	return B_OK;
 }
 
@@ -1485,7 +1837,15 @@ overlay_close_attr_dir(fs_volume *volume, fs_vnode *vnode, void *cookie)
 static status_t
 overlay_free_attr_dir_cookie(fs_volume *volume, fs_vnode *vnode, void *cookie)
 {
-	free(cookie);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	attribute_dir_cookie* dirCookie = (attribute_dir_cookie*)cookie;
+	MutexLocker locker(((OverlayInode*)vnode->private_node)->Lock());
+	dirCookie->file->RemoveCookie(dirCookie);
+	locker.Unlock();
+	delete dirCookie;
+	// SPDX-SnippetEnd
 	return B_OK;
 }
 
@@ -1495,6 +1855,11 @@ overlay_read_attr_dir(fs_volume *volume, fs_vnode *vnode, void *cookie,
 	struct dirent *buffer, size_t bufferSize, uint32 *num)
 {
 	attribute_dir_cookie *dirCookie = (attribute_dir_cookie *)cookie;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	MutexLocker locker(((OverlayInode*)vnode->private_node)->Lock());
+	// SPDX-SnippetEnd
 	return dirCookie->file->ReadAttributeDir(buffer, bufferSize, num,
 		&dirCookie->index);
 }
@@ -1504,6 +1869,11 @@ static status_t
 overlay_rewind_attr_dir(fs_volume *volume, fs_vnode *vnode, void *cookie)
 {
 	attribute_dir_cookie *dirCookie = (attribute_dir_cookie *)cookie;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	MutexLocker locker(((OverlayInode*)vnode->private_node)->Lock());
+	// SPDX-SnippetEnd
 	dirCookie->index = 0;
 	return B_OK;
 }
@@ -1519,6 +1889,11 @@ overlay_create_attr(fs_volume *volume, fs_vnode *vnode, const char *name,
 	if (result != B_OK)
 		return result;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	MutexLocker locker(node->Lock());
+	// SPDX-SnippetEnd
 	return attributeFile->CreateAttribute(name, type, openMode,
 		(AttributeEntry **)cookie);
 }
@@ -1534,6 +1909,11 @@ overlay_open_attr(fs_volume *volume, fs_vnode *vnode, const char *name,
 	if (result != B_OK)
 		return result;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	MutexLocker locker(node->Lock());
+	// SPDX-SnippetEnd
 	return attributeFile->OpenAttribute(name, openMode,
 		(AttributeEntry **)cookie);
 }
@@ -1549,6 +1929,11 @@ overlay_close_attr(fs_volume *volume, fs_vnode *vnode, void *cookie)
 static status_t
 overlay_free_attr_cookie(fs_volume *volume, fs_vnode *vnode, void *cookie)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	((AttributeEntry*)cookie)->ReleaseReference();
+	// SPDX-SnippetEnd
 	return B_OK;
 }
 
@@ -1557,6 +1942,11 @@ static status_t
 overlay_read_attr(fs_volume *volume, fs_vnode *vnode, void *cookie, off_t pos,
 	void *buffer, size_t *length)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	MutexLocker locker(((OverlayInode*)vnode->private_node)->Lock());
+	// SPDX-SnippetEnd
 	return ((AttributeEntry *)cookie)->Read(pos, buffer, length);
 }
 
@@ -1565,6 +1955,11 @@ static status_t
 overlay_write_attr(fs_volume *volume, fs_vnode *vnode, void *cookie, off_t pos,
 	const void *buffer, size_t *length)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	MutexLocker locker(((OverlayInode*)vnode->private_node)->Lock());
+	// SPDX-SnippetEnd
 	return ((AttributeEntry *)cookie)->Write(pos, buffer, length);
 }
 
@@ -1573,6 +1968,11 @@ static status_t
 overlay_read_attr_stat(fs_volume *volume, fs_vnode *vnode, void *cookie,
 	struct stat *stat)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	MutexLocker locker(((OverlayInode*)vnode->private_node)->Lock());
+	// SPDX-SnippetEnd
 	return ((AttributeEntry *)cookie)->ReadStat(stat);
 }
 
@@ -1581,50 +1981,40 @@ static status_t
 overlay_write_attr_stat(fs_volume *volume, fs_vnode *vnode, void *cookie,
 	const struct stat *stat, int statMask)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	MutexLocker locker(((OverlayInode*)vnode->private_node)->Lock());
+	// SPDX-SnippetEnd
 	return ((AttributeEntry *)cookie)->WriteStat(stat, statMask);
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 static status_t
-overlay_rename_attr(fs_volume *volume, fs_vnode *vnode,
-	const char *fromName, fs_vnode *toVnode, const char *toName)
+overlay_rename_attr(fs_volume* volume, fs_vnode* vnode, const char* fromName,
+	fs_vnode* toVnode, const char* toName)
 {
-	OverlayInode *node = (OverlayInode *)vnode->private_node;
-	AttributeFile *attributeFile = NULL;
+	OverlayInode* node = (OverlayInode*)vnode->private_node;
+	AttributeFile* attributeFile = NULL;
 	status_t result = node->GetAttributeFile(&attributeFile);
 	if (result != B_OK)
-		return B_OK;
+		return result;
 
-	AttributeFile *toAttributeFile = attributeFile;
-	if (vnode->private_node != toVnode->private_node) {
-		OverlayInode *toNode = (OverlayInode *)toVnode->private_node;
+	AttributeFile* toAttributeFile = attributeFile;
+	OverlayInode* toNode = (OverlayInode*)toVnode->private_node;
+	if (toNode != node) {
 		result = toNode->GetAttributeFile(&toAttributeFile);
 		if (result != B_OK)
 			return result;
 	}
 
-	AttributeEntry *entry = NULL;
-	result = attributeFile->RemoveAttribute(fromName, &entry);
-	if (result != B_OK)
-		return result;
-
-	result = entry->SetName(toName);
-	if (result != B_OK) {
-		if (attributeFile->AddAttribute(entry) != B_OK)
-			delete entry;
-		return result;
-	}
-
-	result = toAttributeFile->AddAttribute(entry);
-	if (result != B_OK) {
-		if (entry->SetName(fromName) != B_OK
-			|| attributeFile->AddAttribute(entry) != B_OK)
-			delete entry;
-		return result;
-	}
-
-	return B_OK;
+	MutexLocker locker(node->Lock());
+	return attributeFile->MoveAttribute(fromName, toAttributeFile, toName);
 }
+// SPDX-SnippetEnd
 
 
 static status_t
@@ -1636,7 +2026,12 @@ overlay_remove_attr(fs_volume *volume, fs_vnode *vnode, const char *name)
 	if (result != B_OK)
 		return result;
 
-	return attributeFile->RemoveAttribute(name, NULL);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	MutexLocker locker(node->Lock());
+	return attributeFile->RemoveAttribute(name);
+	// SPDX-SnippetEnd
 }
 
 

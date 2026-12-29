@@ -9,6 +9,11 @@
 #include <vfs.h>
 #include <team.h>
 #include <thread.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <condition_variable.h>
+// SPDX-SnippetEnd
 
 
 #ifdef __cplusplus
@@ -83,6 +88,14 @@ struct file_descriptor {
 	void	*cookie;
 	int32	open_mode;
 	off_t	pos;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Whoever reads or writes a regular file at "pos" has the position until it
+	// has moved on: 0 is free, 1 taken, 2 taken and somebody may wait.
+	int32	position_lock;
+	ConditionVariable position_free;
+	// SPDX-SnippetEnd
 };
 
 
@@ -97,11 +110,15 @@ extern int new_fd_etc(struct io_context *, struct file_descriptor *,
 extern int new_fd(struct io_context *, struct file_descriptor *);
 extern struct file_descriptor *get_fd(const struct io_context *, int);
 extern struct file_descriptor *get_open_fd(const struct io_context *, int);
-extern void close_fd(struct io_context *context,
-	struct file_descriptor *descriptor);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+extern status_t close_fd(struct io_context* context,
+	struct file_descriptor* descriptor);
+// SPDX-SnippetEnd
 extern status_t close_fd_index(struct io_context *context, int fd);
 extern void put_fd(struct file_descriptor *descriptor);
-extern void disconnect_fd(struct file_descriptor *descriptor);
+extern void disconnect_fd(struct io_context *context, int fd);
 extern void inc_fd_ref_count(struct file_descriptor *descriptor);
 extern void inc_fd_open_count(struct file_descriptor *descriptor);
 extern int dup_foreign_fd(team_id fromTeam, int fd, bool kernel);
@@ -110,6 +127,11 @@ extern status_t deselect_fd(int32 fd, struct select_info *info, bool kernel);
 extern bool fd_is_valid(int fd, bool kernel);
 extern struct vnode *fd_vnode(struct file_descriptor *descriptor);
 extern bool fd_is_file(struct file_descriptor* descriptor);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+extern bool fd_is_regular_file(struct file_descriptor* descriptor);
+// SPDX-SnippetEnd
 
 extern bool fd_close_on_exec(const struct io_context *context, int fd);
 extern void fd_set_close_on_exec(struct io_context *context, int fd,

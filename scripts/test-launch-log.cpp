@@ -11,6 +11,7 @@
  * reads a removed job.
  */
 
+#include <Events.h>
 #include <Job.h>
 #include <Message.h>
 

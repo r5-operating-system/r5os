@@ -57,6 +57,8 @@ Application registrar
 	# who is signed in: r5_admin_signed_in_sessions(),
 	# r5_admin_active_session() (Registrar.cpp, TRoster.cpp)
 	libr5admin.so
+	# the sharp icons of the shutdown window (ShutdownProcess.cpp)
+	libr5icons.so
 	# SPDX-SnippetEnd
 	[ TargetLibstdc++ ]
 	localestub

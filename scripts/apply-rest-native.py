@@ -26,6 +26,9 @@ NEW_DIRECTORIES = (
 
     # air/OS e665313: the VirtIO serial driver
     "src/add-ons/kernel/drivers/misc/virtio_console",
+
+    # what a finger on a touch screen does (docs/design/TOUCH.md)
+    "src/add-ons/input_server/filters/touch",
 )
 
 

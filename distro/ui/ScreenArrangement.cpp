@@ -31,6 +31,7 @@
 #include <Deskbar.h>
 #include <LayoutUtils.h>
 #include <Message.h>
+#include <R5Icons.h>
 #include <R5UI.h>
 #include <String.h>
 #include <Window.h>
@@ -45,6 +46,8 @@ namespace BAppearanceKit {
 
 
 static const char* kClassName = "BAppearanceKit::BScreenArrangement";
+// A click whose mouse moved less than this is not a drag (as in Tracker).
+static const float kDragSlop = 3.0f;
 
 
 struct TileCopy {
@@ -64,6 +67,12 @@ struct ScreenPicture {
 };
 
 
+struct ScreenCaption {
+	int32		id;
+	BString		text;
+};
+
+
 struct BScreenArrangement::Data {
 	std::vector<TileCopy>	tiles;
 	int32					selected;
@@ -77,7 +86,19 @@ struct BScreenArrangement::Data {
 	BRect					dragFrame;
 	BPoint					dragOffset;
 	bool					placed;
+	// The size of the view the tiles were placed for.
+	BSize					placedSize;
 	std::vector<ScreenPicture>	pictures;
+	std::vector<ScreenCaption>	captions;
+
+	const char* CaptionOf(int32 id) const
+	{
+		for (size_t index = 0; index < captions.size(); index++) {
+			if (captions[index].id == id)
+				return captions[index].text.String();
+		}
+		return NULL;
+	}
 };
 
 
@@ -117,7 +138,8 @@ picture_border()
 BScreenArrangement::BScreenArrangement(const char* name,
 	BMessage* selectionMessage)
 	:
-	BView(name, B_WILL_DRAW | B_NAVIGABLE | B_FULL_UPDATE_ON_RESIZE),
+	BView(name, B_WILL_DRAW | B_NAVIGABLE | B_FULL_UPDATE_ON_RESIZE
+		| B_TOUCH_DRAGS),
 	BInvoker(selectionMessage, NULL),
 	fData(NULL)
 {
@@ -411,6 +433,7 @@ BScreenArrangement::_Place()
 	if (fData == NULL)
 		return;
 	fData->placed = true;
+	fData->placedSize = Bounds().Size();
 	const int32 count = (int32)fData->tiles.size();
 	for (int32 index = 0; index < count; index++)
 		fData->tiles[index].drawn = BRect();
@@ -422,6 +445,12 @@ BScreenArrangement::_Place()
 	BRect area = Bounds();
 	area.InsetBy(inset, inset);
 	float nameRoom = _Unit() * 16.0f;
+	for (int32 index = 0; index < count; index++) {
+		if (fData->CaptionOf(fData->tiles[index].id) != NULL) {
+			nameRoom = _Unit() * 28.0f;
+			break;
+		}
+	}
 	if (area.Height() > nameRoom + 20.0f)
 		area.bottom -= nameRoom;
 	if (area.Width() < 4.0f || area.Height() < 4.0f)
@@ -532,7 +561,8 @@ BScreenArrangement::Draw(BRect updateRect)
 	SetHighColor(picture_border());
 	StrokeRect(bounds);
 
-	if (!fData->placed)
+	// A new size comes after the message that caused it (B_FONTS_UPDATED).
+	if (!fData->placed || fData->placedSize != Bounds().Size())
 		_Place();
 
 	const float u = _Unit();
@@ -602,6 +632,16 @@ BScreenArrangement::Draw(BRect updateRect)
 			DrawString(label.String(), BPoint(
 				(tile.drawn.left + tile.drawn.right) / 2.0f - labelWidth / 2.0f,
 				tile.drawn.bottom + u * 12.0f));
+		}
+		if (const char* line = fData->CaptionOf(tile.id)) {
+			BFont lineFont(be_plain_font);
+			lineFont.SetSize(u * 10.0f);
+			SetFont(&lineFont);
+			SetHighColor(mix_color(ui_color(B_DOCUMENT_BACKGROUND_COLOR),
+				ui_color(B_DOCUMENT_TEXT_COLOR), 140));
+			DrawString(line, BPoint((tile.drawn.left + tile.drawn.right
+					- StringWidth(line)) / 2.0f,
+				tile.drawn.bottom + u * 24.0f));
 		}
 		// The content where the screen rests, also while it is dragged.
 		tile.content.OffsetBy(placed.LeftTop() - tile.drawn.LeftTop());
@@ -748,6 +788,11 @@ BScreenArrangement::MouseUp(BPoint where)
 	if (drawn.Width() > 1.0f && fData->dragFrame.Width() > 1.0f)
 		scale = fData->dragFrame.Width() / drawn.Width();
 	BPoint delta = where - fData->dragStart;
+	if (fabs(delta.x) < kDragSlop && fabs(delta.y) < kDragSlop) {
+		// only a click, or back where it was: the screen stays
+		Invalidate();
+		return;
+	}
 	BRect proposed = fData->dragFrame;
 	proposed.OffsetBy(delta.x * scale, delta.y * scale);
 	_Snap(index, proposed);
@@ -921,11 +966,9 @@ BScreenArrangement::SetScreenBitmap(int32 id, const BBitmap* bitmap)
 		return B_NO_MEMORY;
 	BBitmap* copy = NULL;
 	if (bitmap != NULL) {
-		copy = new(std::nothrow) BBitmap(bitmap);
-		if (copy == NULL || copy->InitCheck() != B_OK) {
-			delete copy;
+		copy = r5_bitmap_copy(bitmap);
+		if (copy == NULL)
 			return B_NO_MEMORY;
-		}
 	}
 	for (uint32 index = 0; index < fData->pictures.size(); index++) {
 		if (fData->pictures[index].id != id)
@@ -946,6 +989,36 @@ BScreenArrangement::SetScreenBitmap(int32 id, const BBitmap* bitmap)
 		Invalidate();
 	}
 	return B_OK;
+}
+
+
+void
+BScreenArrangement::SetScreenCaption(int32 id, const char* caption)
+{
+	if (fData == NULL)
+		return;
+	if (caption != NULL && caption[0] == '\0')
+		caption = NULL;
+	const char* before = fData->CaptionOf(id);
+	if (before == caption
+		|| (before != NULL && caption != NULL && strcmp(before, caption) == 0))
+		return;
+	for (size_t index = 0; index < fData->captions.size(); index++) {
+		if (fData->captions[index].id == id) {
+			fData->captions.erase(fData->captions.begin() + index);
+			break;
+		}
+	}
+	if (caption != NULL) {
+		ScreenCaption item;
+		item.id = id;
+		item.text = caption;
+		fData->captions.push_back(item);
+	}
+	// the screens make room for the line, but not under a drag
+	if (!fData->dragging)
+		fData->placed = false;
+	Invalidate();
 }
 
 

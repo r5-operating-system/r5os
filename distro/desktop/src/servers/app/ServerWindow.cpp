@@ -4332,26 +4332,24 @@ ServerWindow::_DispatchPictureMessage(int32 code, BPrivate::LinkReceiver& link)
 
 		case AS_VIEW_SET_CLIP_REGION:
 		{
-			int32 rectCount;
-			status_t status = link.Read<int32>(&rectCount);
-				// a negative count means no
-				// region for the current draw state,
-				// but an *empty* region is actually valid!
-				// even if it means no drawing is allowed
-
-			if (status < B_OK)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// The same layout as for drawing on the screen: whether there is
+			// a region, and then the region (#5950). An empty one is valid and
+			// means that nothing may be drawn.
+			bool hasClipRegion;
+			if (link.Read<bool>(&hasClipRegion) != B_OK)
 				break;
 
-			if (rectCount >= 0) {
-				// we are supposed to set the clipping region
+			if (hasClipRegion) {
 				BRegion region;
-				if (rectCount > 0 && link.ReadRegion(&region) < B_OK)
+				if (link.ReadRegion(&region) != B_OK)
 					break;
 				picture->WriteSetClipping(region);
-			} else {
-				// we are supposed to clear the clipping region
+			} else
 				picture->WriteClearClipping();
-			}
+// SPDX-SnippetEnd
 			break;
 		}
 
@@ -4589,6 +4587,11 @@ ServerWindow::_MessageLooper()
 		int32 messagesProcessed = 0;
 		bigtime_t processingStart = system_time();
 		bool lockedDesktopSingleWindow = false;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		bool viewsMoved = false;
+		// SPDX-SnippetEnd
 
 		while (true) {
 			if (code == AS_DELETE_WINDOW || code == kMsgQuitLooper) {
@@ -4652,6 +4655,13 @@ ServerWindow::_MessageLooper()
 			bigtime_t dispatchStart = system_time();
 #endif
 			_DispatchMessage(code, receiver);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			viewsMoved |= code == AS_VIEW_HIDE || code == AS_VIEW_SHOW
+				|| code == AS_VIEW_MOVE_TO || code == AS_VIEW_RESIZE_TO
+				|| code == AS_VIEW_SCROLL || code == AS_VIEW_DELETE;
+			// SPDX-SnippetEnd
 
 #ifdef PROFILE_MESSAGE_LOOP
 			if (code >= 0 && code < AS_LAST_CODE) {
@@ -4695,6 +4705,31 @@ ServerWindow::_MessageLooper()
 			}
 		}
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// #6055, #6007: the glass follows its views, and the mouse wheel goes to
+		// the view that is under the pointer now. Once for all the messages
+		// above, as a layout moves many views, and only when it is another one.
+		if (viewsMoved && !quitLoop) {
+			Compositor* compositor = fDesktop->GetCompositor();
+			fDesktop->LockSingleWindow();
+			const bool glassMoved = compositor != NULL
+				&& compositor->GlassAreaMoved(fWindow.Get());
+			const bool otherView
+				= fDesktop->R5OtherViewUnderMouse(fWindow.Get());
+			fDesktop->UnlockSingleWindow();
+
+			if (otherView)
+				fDesktop->R5SendFakeMouseMoved(fWindow.Get());
+			if (glassMoved) {
+				fDesktop->LockAllWindows();
+				compositor->ClippingChanged();
+				fDesktop->UnlockAllWindows();
+			}
+		}
+		// SPDX-SnippetEnd
+
 		Unlock();
 
 // SPDX-SnippetBegin
@@ -4733,6 +4768,9 @@ ServerWindow::ScreenChanged(const BMessage* message)
 		BMessage client(*message);
 		client.ReplaceRect("frame",
 			fDesktop->VirtualScreen().R5ToClient(frame));
+		// display scaling: for a program that makes its own bitmaps
+		// (r5_window_scale() in R5UI.h)
+		client.AddFloat("r5:scale", fWindow->R5Map().scale);
 		SendMessageToClient(&client);
 	} else
 		SendMessageToClient(message);
@@ -4812,7 +4850,7 @@ ServerWindow::HandleDirectConnection(int32 bufferState, int32 driverState)
 	Compositor* compositor = fDesktop->GetCompositor();
 	RenderingBuffer* directBuffer = fDesktop->HWInterface()->FrontBuffer();
 	BRegion scaledRegion;
-	if (fDesktop->VirtualScreen().R5Scale() != 1.0f) {
+	if (fDesktop->VirtualScreen().R5IsScaled()) {
 		// Display scaling (owner, 24 Dec 2026): the program gets its own
 		// memory in logical units and the compositor goes on.
 		bool starts = (bufferState & B_DIRECT_MODE_MASK) == B_DIRECT_START;
@@ -4838,7 +4876,7 @@ ServerWindow::HandleDirectConnection(int32 bufferState, int32 driverState)
 	status_t status = fDirectWindowInfo->SetState(
 		(direct_buffer_state)bufferState, (direct_driver_state)driverState,
 		directBuffer, fWindow->Frame(),
-		fDesktop->VirtualScreen().R5Scale() != 1.0f
+		fDesktop->VirtualScreen().R5IsScaled()
 			? scaledRegion : fWindow->VisibleContentRegion());
 // SPDX-SnippetEnd
 

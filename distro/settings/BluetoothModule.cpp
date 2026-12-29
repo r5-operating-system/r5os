@@ -63,6 +63,8 @@ public:
 		BGroupView::MessageReceived(message);
 	}
 
+	bool IsPairing() const { return fView->IsPairing(); }
+
 private:
 	void _SyncLock()
 	{
@@ -75,7 +77,8 @@ private:
 };
 
 
-class BluetoothModule : public SettingsModule {
+class BluetoothModule : public SettingsModule,
+	public SettingsRemadePage {
 public:
 	virtual	const char*			Identifier() const { return "bluetooth"; }
 	virtual	const char*			Name() const { return B_TRANSLATE("Bluetooth"); }
@@ -94,6 +97,13 @@ public:
 								{
 									(void)frame;
 									return new BluetoothPage(context);
+								}
+	virtual	bool				CanRemakePage(BView* page) const
+								{
+									BluetoothPage* bluetooth
+										= dynamic_cast<BluetoothPage*>(page);
+									return bluetooth == NULL
+										|| !bluetooth->IsPairing();
 								}
 	virtual	status_t			LoadSettings(SettingsContext* context)
 									{ (void)context; return B_OK; }

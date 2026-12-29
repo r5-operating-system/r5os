@@ -583,14 +583,17 @@ DrawChevron(BView* view, BRect frame, bool up)
 const BBitmap*
 Pebble(float side)
 {
-	static const int32 kSizes = 16;
+	// a scale of the desktop has its own bitmap too, for the sharp picture
+	static const int32 kSizes = 64;
 	static BLocker sLock("deskbar pebble");
 	static float sSide[kSizes];
+	static float sScale[kSizes];
 	static BBitmap* sPebble[kSizes];
 	static int32 sCount = 0;
 	BAutolock locker(sLock);
+	float scale = r5_sharp_scale();
 	for (int32 i = 0; i < sCount; i++) {
-		if (sSide[i] == side)
+		if (sSide[i] == side && sScale[i] == scale)
 			return sPebble[i];
 	}
 	if (sCount >= kSizes)
@@ -599,6 +602,7 @@ Pebble(float side)
 	if (pebble == NULL)
 		return NULL;
 	sSide[sCount] = side;
+	sScale[sCount] = scale;
 	sPebble[sCount] = pebble;
 	sCount++;
 	return pebble;

@@ -122,4 +122,25 @@ typedef status_t (*r5_display_cursor_places_hook)(int32 mainLeft,
 	int32 mainTop, const r5_display_cursor_place* places, uint32 count);
 
 
+// Whether the main screen is the panel of the computer: 1 or 0. For touch,
+// which belongs to the panel (docs/design/TOUCH.md, 2). The further outputs
+// say it with their connector ("eDP-1").
+#define R5_DISPLAY_MAIN_BUILT_IN		0x52356f09
+
+typedef int32 (*r5_display_main_built_in_hook)(void);
+
+
+// All screens off (true) for a sleep in S0ix, and on again (false) with the
+// modes, buffers and places they had. While they are off the other hooks stay
+// allowed: what they change is on the screens after the wake. An error on the
+// way to sleep: the screens are on again. When they do not come on in two tries,
+// the main screen comes on alone: B_OK, the outputs are not active, and the
+// generation changes. B_DEV_NOT_READY, either way: that did not work either, and
+// all count as off until the next (false) that works.
+// NULL: the accelerant cannot do it.
+#define R5_DISPLAY_SLEEP				0x52356f0a
+
+typedef status_t (*r5_display_sleep_hook)(bool sleep);
+
+
 #endif	// R5_DISPLAY_OUTPUTS_H

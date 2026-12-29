@@ -59,6 +59,8 @@ public:
 	// Every pixel of the image has alpha 255 (no glass views): COPY and
 	// OVER with one colour use Skia's own blending.
 			void				SetOpaque(bool opaque);
+	// The window has glass views (SkiaTarget::SetGlass()).
+			void				SetGlass(bool glass);
 			SkiaTarget*			Target() const { return fTarget; }
 
 	// A read point (part 6): everything drawn so far is in memory when
@@ -119,6 +121,10 @@ public:
 	virtual	void				DrawBitmap(ServerBitmap* bitmap,
 									const BRect& bitmapRect,
 									const BRect& viewRect, uint32 options = 0);
+	virtual	void				R5DrawBitmap(ServerBitmap* bitmap,
+									const BRect& bitmapRect,
+									const BRect& viewRect,
+									const BRect& realRect, uint32 options);
 	virtual	void				DrawArc(BRect r, const float& angle,
 									const float& span, bool filled);
 	virtual	void				DrawArc(BRect r, const float& angle,

@@ -7,6 +7,7 @@
 #define DM_MAIN_WINDOW_H
 
 
+#include <Invoker.h>
 #include <Messenger.h>
 #include <String.h>
 #include <Window.h>
@@ -22,6 +23,7 @@ class BFilePanel;
 class BMenuItem;
 class BMessageRunner;
 class BOutlineListView;
+class BScrollView;
 class DeviceItem;
 
 
@@ -32,6 +34,7 @@ public:
 
 	virtual	void				MessageReceived(BMessage* message);
 	virtual	bool				QuitRequested();
+	virtual	void				ScreenChanged(BRect frame, color_space mode);
 
 	// The data a Properties window shows, as a message.
 	static	void				DescribeDevice(const DeviceRecord* record,
@@ -39,7 +42,11 @@ public:
 
 private:
 			void				_Reload();
-			void				_Rebuild();
+			void				_Rebuild(bool showSelection = false);
+			void				_RestorePlace(const BString& topKey,
+									float offset, float value);
+			void				_RemakeIcons();
+			void				_FitList();
 			void				_AddConnection(DeviceRecord* record,
 									DeviceItem* under);
 			bool				_IsVisible(const DeviceRecord* record) const;
@@ -49,6 +56,8 @@ private:
 			void				_OpenProperties(uint32 cookie);
 			void				_UpdatePropertiesWindows();
 			void				_RequestToggle(const BString& driverPath,
+									bool enable);
+			void				_ToggleDriver(const BString& driverPath,
 									bool enable);
 			void				_ApplyToggle(const BString& driverPath,
 									bool enable);
@@ -61,6 +70,7 @@ private:
 
 			DeviceModel			fModel;
 			BOutlineListView*	fTree;
+			BScrollView*		fTreeScroll;
 			BMenuItem*			fByTypeItem;
 			BMenuItem*			fByConnectionItem;
 			BMenuItem*			fShowHiddenItem;
@@ -73,6 +83,7 @@ private:
 			bool				fShowHidden;
 
 			std::map<int32, BBitmap*> fIcons;
+			float				fSharpScale;
 			std::map<uint32, BMessenger> fPropertiesWindows;
 			std::map<BString, bool> fExpanded;
 			BMessenger			fTurnedOffWindow;
@@ -80,6 +91,8 @@ private:
 			BMessageRunner*		fReloadRunner;
 			BMessageRunner*		fPollRunner;
 			uint32				fSignature;
+
+			BInvoker			fTurnOffInvoker;
 
 			bool				fHasPending;
 			BString				fPendingPath;

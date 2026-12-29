@@ -277,6 +277,11 @@ MediaConverterApp::_RunConvert()
 	}
 
 	int32 srcIndex = 0;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	int32 failed = 0;
+// SPDX-SnippetEnd
 
 	BMediaFile *inFile(NULL), *outFile(NULL);
 	BEntry outEntry;
@@ -308,8 +313,14 @@ MediaConverterApp::_RunConvert()
 					outEntry.GetRef(&outRef);
 					outFile = new BMediaFile(&outRef, fileFormat);
 
-					BString tmp(
-						B_TRANSLATE("Output file '%filename' created"));
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+					// On a full disk there is no file.
+					BString tmp(outEntry.Exists()
+						? B_TRANSLATE("Output file '%filename' created")
+						: B_TRANSLATE("Error creating '%filename'"));
+// SPDX-SnippetEnd
 					tmp.ReplaceAll("%filename", name);
 					name = tmp;
 				} else {
@@ -335,6 +346,11 @@ MediaConverterApp::_RunConvert()
 						fWin->RemoveSourceFile(srcIndex);
 					} else {
 						srcIndex++;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+						failed++;
+// SPDX-SnippetEnd
 						BString error(
 							B_TRANSLATE("Error converting '%filename'"));
 						error.ReplaceAll("%filename", inRef.name);
@@ -343,11 +359,11 @@ MediaConverterApp::_RunConvert()
 					fWin->Unlock();
 				}
 			} else {
-				srcIndex++;
-				BString error(
-					B_TRANSLATE("Error converting '%filename'"));
-				error.ReplaceAll("%filename", inRef.name);
-				fWin->SetStatusMessage(error.String());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+				// the end of the list
+// SPDX-SnippetEnd
 				fWin->Unlock();
 				break;
 			}
@@ -356,11 +372,33 @@ MediaConverterApp::_RunConvert()
 		}
 	}
 
-	BMessenger(this).SendMessage(CONVERSION_DONE_MESSAGE);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	BMessage done(CONVERSION_DONE_MESSAGE);
+	done.AddInt32("failed", failed);
+	BMessenger(this).SendMessage(&done);
+// SPDX-SnippetEnd
 }
 
 
 // #pragma mark -
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Puts a track back at its start. A track that was converted before stands at
+	its end, and finding out its format takes the first piece of it. Not every
+	file can go back, so this is allowed to fail.
+*/
+static void
+rewind_track(BMediaTrack* track)
+{
+	bigtime_t time = 0;
+	track->SeekToTime(&time);
+}
+// SPDX-SnippetEnd
 
 
 status_t
@@ -410,7 +448,14 @@ MediaConverterApp::_ConvertFile(BMediaFile* inFile, BMediaFile* outFile,
 			outAudFormat.Clear();
 			outAudFormat.type = B_MEDIA_RAW_AUDIO;
 			raf = &(outAudFormat.u.raw_audio);
-			inTrack->DecodedFormat(&outAudFormat);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			rewind_track(inTrack);
+			ret = inTrack->DecodedFormat(&outAudFormat);
+			if (ret != B_OK)
+				break;
+// SPDX-SnippetEnd
 
 			audioBuffer = new uint8[raf->buffer_size];
 //			audioFrameSize = (raf->format & media_raw_audio_format::B_AUDIO_SIZE_MASK)
@@ -419,7 +464,15 @@ MediaConverterApp::_ConvertFile(BMediaFile* inFile, BMediaFile* outFile,
 
 			// Negociate the format with the inTrack again in case the codec
 			// made some changes to it...
-			inTrack->DecodedFormat(&outAudFormat);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			rewind_track(inTrack);
+			ret = inTrack->DecodedFormat(&outAudFormat);
+			if (ret != B_OK)
+				break;
+			rewind_track(inTrack);
+// SPDX-SnippetEnd
 
 			if (outAudTrack != NULL) {
 				if (outAudTrack->SetQuality(audioQuality / 100.0f) != B_OK
@@ -452,7 +505,14 @@ MediaConverterApp::_ConvertFile(BMediaFile* inFile, BMediaFile* outFile,
 			rvf->display.line_width = width;
 			rvf->display.line_count = height;
 
-			inVidTrack->DecodedFormat(&outVidFormat);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			rewind_track(inVidTrack);
+			ret = inVidTrack->DecodedFormat(&outVidFormat);
+			if (ret != B_OK)
+				break;
+// SPDX-SnippetEnd
 
 			if (rvf->display.format == B_RGBA32) {
 				printf("fixing color space (B_RGBA32 -> B_RGB32)");
@@ -558,6 +618,11 @@ MediaConverterApp::_ConvertFile(BMediaFile* inFile, BMediaFile* outFile,
 	int64 start;
 	int64 end;
 	int32 stat = 0;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	status_t videoStatus = B_OK;
+// SPDX-SnippetEnd
 
 	// read video from source and write to destination, if necessary
 	if (outVidTrack != NULL) {
@@ -581,6 +646,15 @@ MediaConverterApp::_ConvertFile(BMediaFile* inFile, BMediaFile* outFile,
 		for (int64 i = start; (i < end) && !fCancel; i += framesRead) {
 			if ((ret = inVidTrack->ReadFrames(videoBuffer, &framesRead,
 					&mh)) != B_OK) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+				if (ret == B_LAST_BUFFER_ERROR && i > start) {
+					// The length of a track can be an estimate.
+					ret = B_OK;
+					break;
+				}
+// SPDX-SnippetEnd
 				fprintf(stderr, "Error reading video frame %" B_PRId64 ": %s\n", i, strerror(ret));
 				status.SetToFormat(B_TRANSLATE("Error read video frame %" B_PRId64), i);
 				SetStatusMessage(status.String());
@@ -611,8 +685,20 @@ MediaConverterApp::_ConvertFile(BMediaFile* inFile, BMediaFile* outFile,
 				SetStatusMessage(status.String());
 			}
 		}
-		outVidTrack->Flush();
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// The encoder writes its last pictures here.
+		status_t flushStatus = outVidTrack->Flush();
+		if (ret == B_OK)
+			ret = flushStatus;
+// SPDX-SnippetEnd
 		inFile->ReleaseTrack(inVidTrack);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		videoStatus = ret;
+// SPDX-SnippetEnd
 	}
 
 	// read audio from source and write to destination, if necessary
@@ -638,6 +724,15 @@ MediaConverterApp::_ConvertFile(BMediaFile* inFile, BMediaFile* outFile,
 		for (int64 i = start; (i < end) && !fCancel; i += framesRead) {
 			if ((ret = inAudTrack->ReadFrames(audioBuffer, &framesRead,
 				&mh)) != B_OK) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+				if (ret == B_LAST_BUFFER_ERROR && i > start) {
+					// The length of a track can be an estimate.
+					ret = B_OK;
+					break;
+				}
+// SPDX-SnippetEnd
 				fprintf(stderr, "Error reading audio frames: %s\n", strerror(ret));
 				status.SetToFormat(B_TRANSLATE("Error read audio frame %" B_PRId64), i);
 				SetStatusMessage(status.String());
@@ -668,16 +763,36 @@ MediaConverterApp::_ConvertFile(BMediaFile* inFile, BMediaFile* outFile,
 				SetStatusMessage(status.String());
 			}
 		}
-		outAudTrack->Flush();
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		status_t flushStatus = outAudTrack->Flush();
+		if (ret == B_OK)
+			ret = flushStatus;
+// SPDX-SnippetEnd
 		inFile->ReleaseTrack(inAudTrack);
 
 	}
 
-	outFile->CloseFile();
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	status_t closeStatus = outFile->CloseFile();
+// SPDX-SnippetEnd
 	delete outFile;
 
 	delete[] videoBuffer;
 	delete[] audioBuffer;
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Sound that went well does not make up for a picture that did not.
+	if (videoStatus != B_OK)
+		return videoStatus;
+	if (ret == B_OK)
+		ret = closeStatus;
+// SPDX-SnippetEnd
 
 	return ret;
 }

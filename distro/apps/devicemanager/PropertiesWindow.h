@@ -17,7 +17,9 @@ class BButton;
 class BListView;
 class BMenuField;
 class BPopUpMenu;
+class BScrollView;
 class BStringView;
+class BTabView;
 class BTextView;
 
 namespace BAppearanceKit {
@@ -36,6 +38,7 @@ public:
 
 	virtual	void				MessageReceived(BMessage* message);
 	virtual	bool				QuitRequested();
+	virtual	void				ScreenChanged(BRect frame, color_space mode);
 
 private:
 			BView*				_Header(BAppearanceKit::BIconView*& icon,
@@ -45,18 +48,24 @@ private:
 			BView*				_DetailsTab();
 			BView*				_EventsTab();
 			void				_SetDevice(const BMessage& device);
+			void				_SetIcon();
+			void				_FitTabs();
 			void				_SetGone();
 			void				_FillDriver();
 			void				_FillProperties();
 			void				_ShowProperty(int32 index);
-			void				_FillEvents();
+			void				_StartReading();
+			void				_ShowRead(const BMessage& read);
 			void				_CopySelection();
 
 			BMessenger			fMainWindow;
 			BMessage			fDevice;
 			uint32				fCookie;
 			bool				fGone;
+			int32				fReadRequest;
 			BBitmap*			fIcon;
+			float				fSharpScale;
+			BTabView*			fTabs;
 
 			BAppearanceKit::BIconView* fGeneralIcon;
 			BStringView*		fGeneralName;
@@ -64,6 +73,7 @@ private:
 			BStringView*		fManufacturer;
 			BStringView*		fLocation;
 			BTextView*			fStatus;
+			BScrollView*		fStatusScroll;
 
 			BAppearanceKit::BIconView* fDriverIcon;
 			BStringView*		fDriverDeviceName;

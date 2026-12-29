@@ -120,6 +120,7 @@ struct vnode {
 		has the new size. If the file got shorter, until the pages it lost are written; if it got
 		longer, until the new part has its zeros and, for a write, its data. Taken before the lock
 		of this vnode; dosfs_io, dosfs_read_pages and dosfs_write_pages do not need it. */
+	int32 v_open_count; /* how many programs have the file open (FileCookie) */
 	// SPDX-SnippetEnd
 };
 
@@ -199,7 +200,13 @@ VOP_ACCESS(struct vnode* vp, accmode_t accmode, struct ucred* cred, thread_id td
 	if ((accmode & VEXEC) != 0)
 		mode |= X_OK;
 
-	return B_TO_POSIX_ERROR(_dosfs_access(bsdVolume, vp, mode));
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 David Doane (RenkuOS)
+	// SPDX-License-Identifier: MIT
+	// The lookup functions call this, also in the middle of a rename. Unlike _dosfs_access, this
+	// does not fail if the volume was found to be damaged since the rename was started.
+	return B_TO_POSIX_ERROR(_dosfs_check_permissions(bsdVolume, vp, mode));
+	// SPDX-SnippetEnd
 }
 
 

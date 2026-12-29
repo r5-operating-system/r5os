@@ -53,7 +53,10 @@
 // shared view that was drawn at its logical size. sourceX, sourceY are then
 // in pixels of the screen and offset is the scale; a whole scale repeats the
 // pixels, another one filters bilinearly (SCALING.md, V7). 0x800 in the
-// amount of mode 8: the pixel replaces what lies below.
+// amount of mode 8: the pixel replaces what lies below. 0x1000: so it does
+// with its alpha, for a window's picture on a screen with another scale: the
+// source is the window (its image with 0x10), sourceX, sourceY are signed and
+// count from the window's corner, which lies at shape[3].xy in the source.
 //
 // Compiled by scripts/gen-compositor-shaders.sh.
 
@@ -247,6 +250,8 @@ unpackSource(ivec2 at)
 {
 	ivec2 p = clamp(at, ivec2(0), ivec2(int(effect.sourceWidth) - 1,
 		int(effect.sourceHeight) - 1));
+	if (fromImage())
+		return imageTexel(p);
 	return unpack(source.pixels[uint(p.y) * effect.sourceStride
 		+ uint(p.x)]);
 }
@@ -277,18 +282,10 @@ sampleBilinear(vec2 at)
 }
 
 
-// Modes 6 and 8: the pixel of the shared view at `at`, in pixels of the
-// screen from its left top corner.
+// The enlarged source at a position in its pixels, filtered bilinearly.
 vec4
-sharePixel(ivec2 at)
+enlargedPixel(vec2 position)
 {
-	if ((effect.mode & 0x80u) == 0u)
-		return windowPixel(at);
-	vec2 position = (vec2(at) + 0.5) / effect.offset;
-	if (fract(effect.offset) == 0.0) {
-		ivec2 whole = ivec2(floor(position));
-		return unpackSource(whole);
-	}
 	vec2 centre = position - 0.5;
 	vec2 base = floor(centre);
 	vec2 f = centre - base;
@@ -297,6 +294,31 @@ sharePixel(ivec2 at)
 	vec4 bottom = mix(unpackSource(p + ivec2(0, 1)),
 		unpackSource(p + ivec2(1, 1)), f.x);
 	return mix(top, bottom, f.y);
+}
+
+
+// Modes 6 and 8: the pixel of the shared view at `at`, in pixels of the
+// screen from its left top corner.
+vec4
+sharePixel(ivec2 at)
+{
+	if ((effect.mode & 0x80u) == 0u)
+		return windowPixel(at);
+	vec2 position = (vec2(at) + 0.5) / effect.offset;
+	if ((effect.amount & 0x1000u) != 0u)
+		position += vec2(effect.shape[3].xy);
+	if (fract(effect.offset) == 0.0)
+		return unpackSource(ivec2(floor(position)));
+	if (effect.offset < 0.5) {
+		// more than two source pixels wide: four places in it, so none is
+		// left out
+		float d = 0.25 / effect.offset;
+		return (enlargedPixel(position + vec2(-d, -d))
+			+ enlargedPixel(position + vec2(d, -d))
+			+ enlargedPixel(position + vec2(-d, d))
+			+ enlargedPixel(position + vec2(d, d))) * 0.25;
+	}
+	return enlargedPixel(position);
 }
 
 
@@ -468,6 +490,10 @@ main()
 			effect.sourceY + at.y));
 		if ((effect.amount & 0x800u) != 0u) {
 			target.pixels[index] = pack(vec4(pixel.rgb, 1.0));
+			return;
+		}
+		if ((effect.amount & 0x1000u) != 0u) {
+			target.pixels[index] = pack(pixel);
 			return;
 		}
 		vec4 below = unpack(target.pixels[index]);

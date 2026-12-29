@@ -40,6 +40,7 @@ class Desktop;
 class DrawingEngine;
 class HWInterface;
 class RenderingBuffer;
+class ServerBitmap;
 class SkiaGpu;
 struct r5_scale_map;
 class View;
@@ -122,8 +123,11 @@ public:
 	// All windows locked, before the clipping is rebuilt for it.
 			void				SetScale(float scale);
 			float				Scale() const { return fScale; }
-	// The scale gpu_scale asks for, 1 where the desktop cannot be scaled:
-	// Painter draws (gpu_draw false, no Skia). Desktop sets it.
+	// The scale of the desktop's person (Desktop::_R5AdoptScale()).
+			void				SetChosenScale(float scale);
+	// False where Painter draws: Safe mode, gpu_draw false, no Skia.
+			bool				CanScale() const;
+	// The chosen scale, 1 where the desktop cannot be scaled now.
 			float				WantedScale() const;
 	// The same without a pause: the scale once it is over.
 			float				ResumeScale() const;
@@ -154,10 +158,17 @@ public:
 			bool				DebugEnabled() const { return fDebug; }
 	// All windows locked: a view of this window was marked or unmarked.
 			void				GlassViewChanged(Window* window, View* view);
+	// With the window locked: whether its glass views are elsewhere than in
+	// the last ClippingChanged(), which then has to run again.
+			bool				GlassAreaMoved(Window* window);
 	// 9 Dec 2026, from View::Draw() (window locked): a glass view of this
 	// window has a new colour; the glass effect takes the colours of its
 	// glass views again, for the edges of what is drawn on them.
 			void				GlassTintsChanged(Window* window);
+	// Display scaling, from View::Draw() (window locked): the background of
+	// a desktop window's view changed. On a screen with another scale than
+	// the main one it is drawn again in the pixels of that screen.
+			void				DrawParts(Window* window, View* view);
 
 	// The screen rectangle the window's buffer covers; false without a
 	// buffer. Drawing is limited to it, whatever the window's regions say.
@@ -335,6 +346,25 @@ private:
 									const LayerList& layers,
 									const ShareDrawList& shares,
 									bool effects);
+			// Display scaling, a scale per screen: a window on a screen
+			// with another grid than its own
+			struct WindowShape;
+			bool				_ShapeOf(Window* window,
+									const r5_scale_map& map,
+									WindowShape& shape);
+			void				_FillLayer(Layer* layer, Window* window,
+									const r5_scale_map& map,
+									const WindowShape& shape);
+			void				_AddParts(Layer* layer, Window* window,
+									const r5_scale_map& map,
+									LayerList& parts);
+			// fEntryLock held
+			WindowBuffer*		_KeepPart(const ServerBitmap* picture);
+			void				_TakePartDamage(BRegion& damage,
+									BRegion& generic);
+			void				_RecordParts(const LayerList& layers);
+	static	ShareDraw*			_ShareOn(const Layer* layer, ShareDraw* draw,
+									ShareDraw& mapped);
 			// Display scaling: the spare edge pixels (r5_seam)
 			void				_FindSeams(LayerList& layers) const;
 			void				_GrowSeams(BRegion& region,
@@ -362,7 +392,8 @@ private:
 			bool				_EnsureLevelImages();
 			void				_RecordBlurBatched(Layer* layer,
 									uint64 frame, uint32 frameStride);
-			WindowBuffer*		_AllocateDeviceBuffer(uint32 pixels);
+			WindowBuffer*		_AllocateDeviceBuffer(uint32 width,
+									uint32 height = 1);
 			void				_RecordShadow(Layer* layer,
 									const BRegion& damage, uint64 frame,
 									uint32 frameStride);
@@ -430,8 +461,10 @@ private:
 			Share*				_ShareFind(team_id team, int32 viewToken,
 									int32 shareId);
 			status_t			_ShareCheck(Share* share, uint32 index);
-			bool				_ShareReady(uint64 sequence,
-									bigtime_t* _budget = NULL);
+			bool				_ShareWait(uint64 sequence,
+									bigtime_t* _budget);
+			int					_ShareReady(uint32 importId,
+									bigtime_t* _budget, uint64* _sequence);
 			void				_ShareGive(Share* share, uint32 index);
 			void				_ShareSizeSignal(Share* share);
 			bool				_ShareHeld(Share* share, uint32 index);
@@ -652,6 +685,7 @@ private:
 	volatile int32				fStrength;
 	// display scaling: pixels per logical unit, for the effects' lengths
 			float				fScale;
+			float				fChosenScale;
 	int32						fDarkGlass;
 			BRegion				fGenericDamage;
 			bool				fEffectsLogged;

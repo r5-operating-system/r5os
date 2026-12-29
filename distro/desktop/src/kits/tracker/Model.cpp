@@ -1255,7 +1255,7 @@ Model::SupportsMimeType(const char* type, const BStringList* list,
 		ssize_t bufferLength;
 
 		if (message.FindData("types", 'CSTR', index,
-				(const void**)&mimeSignature, &bufferLength)) {
+				(const void**)&mimeSignature, &bufferLength) != B_OK) {
 			return result;
 		}
 
@@ -1333,7 +1333,7 @@ Model::IsSuperHandler() const
 		ssize_t bufferLength;
 
 		if (message.FindData("types", 'CSTR', index,
-			(const void**)&mimeSignature, &bufferLength)) {
+			(const void**)&mimeSignature, &bufferLength) != B_OK) {
 			return false;
 		}
 

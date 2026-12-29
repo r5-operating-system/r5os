@@ -336,6 +336,33 @@ TTeamMenuItem::SetIcon(BBitmap* icon) {
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+//!	The padding and the sizes of the label for the fonts as they are now.
+void
+TTeamMenuItem::FontsChanged()
+{
+	sHPad = be_control_look->ComposeSpacing(B_USE_SMALL_SPACING);
+	sVPad = ceilf(be_control_look->ComposeSpacing(B_USE_SMALL_SPACING) / 4.0f);
+	sLabelOffset = ceilf((be_control_look->DefaultLabelSpacing() / 3.0f) * 4.0f);
+
+	// use menu font (parent font not available yet)
+	menu_info info;
+	get_menu_info(&info);
+	BFont font;
+	font.SetFamilyAndStyle(info.f_family, info.f_style);
+	font.SetSize(info.font_size);
+	fLabelWidth = ceilf(font.StringWidth(Label()));
+	font_height fontHeight;
+	font.GetHeight(&fontHeight);
+	fLabelAscent = ceilf(fontHeight.ascent);
+	fLabelDescent = ceilf(fontHeight.descent + fontHeight.leading);
+	fLabelHeight = fLabelAscent + fLabelDescent;
+}
+// SPDX-SnippetEnd
+
+
 void
 TTeamMenuItem::GetContentSize(float* width, float* height)
 {
@@ -667,13 +694,6 @@ void
 TTeamMenuItem::_Init(BList* team, BBitmap* icon, char* name, char* signature,
 	float width, float height)
 {
-	if (sHPad == 0.0f) {
-		// Initialize the padding values.
-		sHPad = be_control_look->ComposeSpacing(B_USE_SMALL_SPACING);
-		sVPad = ceilf(be_control_look->ComposeSpacing(B_USE_SMALL_SPACING) / 4.0f);
-		sLabelOffset = ceilf((be_control_look->DefaultLabelSpacing() / 3.0f) * 4.0f);
-	}
-
 	fTeam = team;
 	fIcon = icon;
 	fSignature = signature;
@@ -691,18 +711,11 @@ TTeamMenuItem::_Init(BList* team, BBitmap* icon, char* name, char* signature,
 
 	fBarView = static_cast<TBarApp*>(be_app)->BarView();
 
-	// use menu font (parent font not available yet)
-	menu_info info;
-	get_menu_info(&info);
-	BFont font;
-	font.SetFamilyAndStyle(info.f_family, info.f_style);
-	font.SetSize(info.font_size);
-	fLabelWidth = ceilf(font.StringWidth(name));
-	font_height fontHeight;
-	font.GetHeight(&fontHeight);
-	fLabelAscent = ceilf(fontHeight.ascent);
-	fLabelDescent = ceilf(fontHeight.descent + fontHeight.leading);
-	fLabelHeight = fLabelAscent + fLabelDescent;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	FontsChanged();
+// SPDX-SnippetEnd
 
 	fOverriddenSelected = false;
 

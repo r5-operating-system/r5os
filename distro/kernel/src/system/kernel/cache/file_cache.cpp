@@ -404,8 +404,12 @@ read_pages_and_clear_partial(file_cache_ref* ref, off_t offset,
 
 	generic_size_t bytesEnd = *_numBytes;
 
-	if (offset + (off_t)bytesEnd > ref->cache->virtual_end)
-		bytesEnd = ref->cache->virtual_end - offset;
+	// The cache could've been resized during the read.
+	const generic_size_t cacheSize = ref->cache->virtual_end;
+	if (offset >= (off_t)cacheSize)
+		bytesEnd = 0;
+	else if ((offset + bytesEnd) > cacheSize)
+		bytesEnd = cacheSize - offset;
 
 	if (status == B_OK && bytesEnd < bytesUntouched) {
 		// Clear out any leftovers that were not touched by the above read.
@@ -621,6 +625,9 @@ write_to_cache(file_cache_ref* ref, off_t offset,
 
 		status = vfs_read_pages(ref->vnode, NULL, offset, &readVec, 1,
 			B_PHYSICAL_IO_REQUEST, &bytesRead);
+
+		if (status == B_OK && bytesRead < B_PAGE_SIZE)
+			vm_memset_physical(vecs[0].base + bytesRead, 0, B_PAGE_SIZE - bytesRead);
 	}
 
 	size_t lastPageOffset = (pageOffset + bufferSize) % B_PAGE_SIZE;
@@ -810,9 +817,16 @@ satisfy_cache_io(file_cache_ref* ref, cache_func function,
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	With \a alwaysCache the file is never read or written past the cache, also
+	not when little memory is left: that needs a buffer that can be locked.
+*/
 static status_t
 do_cache_io(void* _cacheRef, off_t offset, addr_t buffer,
-	size_t* _size, bool doWrite)
+	size_t* _size, bool doWrite, bool alwaysCache = false)
+// SPDX-SnippetEnd
 {
 	if (_cacheRef == NULL)
 		panic("cache_io() called with NULL ref!\n");
@@ -862,8 +876,14 @@ do_cache_io(void* _cacheRef, off_t offset, addr_t buffer,
 
 	auto partial = [&](status_t error) -> status_t {
 		if (lastOffset > startOffset) {
-			// don't return the error, but treat this as a partial read/write
 			*_size = lastOffset - startOffset;
+
+			if (error == B_BUSY || error == B_BAD_ADDRESS) {
+				// cache_io may be able to retry after locking
+				return error;
+			}
+
+			// don't return the error, but treat this as a partial read/write
 			return B_OK;
 		}
 
@@ -885,6 +905,13 @@ do_cache_io(void* _cacheRef, off_t offset, addr_t buffer,
 				function = doWrite ? write_to_file : read_from_file;
 			} else
 				function = doWrite ? write_to_cache : read_into_cache;
+
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (alwaysCache)
+				function = doWrite ? write_to_cache : read_into_cache;
+			// SPDX-SnippetEnd
 
 			if (doWrite) {
 				// Make sure there's enough space in the modified queue for the
@@ -1182,6 +1209,18 @@ cache_io(void* ref, off_t offset, addr_t buffer,
 		const uint32 lockFlags = doWrite ? 0 : B_READ_DEVICE;
 		const size_t lockSize = retrySize;
 		status = lock_memory((void*)retryBuffer, lockSize, lockFlags);
+		if (status == B_PERMISSION_DENIED)
+			status = B_BAD_ADDRESS;
+
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// Memory can be there and still not be locked: a driver shows a buffer of
+		// the graphics card. The disk cannot reach it, and with little memory left
+		// that is what was tried. It then goes through the cache.
+		const bool notLocked = status == B_BAD_ADDRESS
+			&& retrySize >= BYPASS_IO_SIZE;
+		// SPDX-SnippetEnd
 
 		if (status == B_OK) {
 			thread_get_current_thread()->page_fault_waits_allowed--;
@@ -1190,14 +1229,22 @@ cache_io(void* ref, off_t offset, addr_t buffer,
 
 			unlock_memory((void*)retryBuffer, lockSize, lockFlags);
 		}
-
-		if (status != B_OK) {
-			if (*_size != 0)
-				return B_OK;
-			return status;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (notLocked) {
+			thread_get_current_thread()->page_fault_waits_allowed--;
+			status = do_cache_io(ref, retryOffset, retryBuffer, &retrySize,
+				doWrite, true);
+			thread_get_current_thread()->page_fault_waits_allowed++;
 		}
+		// SPDX-SnippetEnd
 
-		*_size += retrySize;
+		if (status == B_OK || retrySize != lockSize)
+			*_size += retrySize;
+
+		if (status != B_OK && *_size != 0)
+			return B_OK;
 	}
 
 	return status;
@@ -1883,6 +1930,17 @@ file_cache_wait_for_removed_pages(void* _cacheRef)
 
 	AutoLocker<VMCache> locker(ref->cache);
 	ref->cache->WaitForRemovedPages();
+}
+
+
+extern "C" status_t
+file_cache_write_back(void* _cacheRef, PageWriteFailures* failures)
+{
+	file_cache_ref* ref = (file_cache_ref*)_cacheRef;
+	if (ref == NULL)
+		return B_BAD_VALUE;
+
+	return ref->cache->WriteBack(failures);
 }
 // SPDX-SnippetEnd
 

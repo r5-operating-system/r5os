@@ -175,7 +175,7 @@ const struct supported_device {
 	{0x5917, INTEL_MODEL_KBYM, "Kabylake Mobile GT2"},
 	{0x591b, INTEL_MODEL_KBYM, "Kabylake Halo GT2"},
 	{0x591d, INTEL_MODEL_KBY,  "Kabylake WKS GT2"},
-	{0x5926, INTEL_MODEL_KBY,  "Kabylake ULT GT3"},
+	{0x5926, INTEL_MODEL_KBYM,  "Kabylake ULT GT3"},
 	{0x5927, INTEL_MODEL_KBY,  "Kabylake ULT GT3"},
 
 	{0x3185, INTEL_MODEL_KBYM, "GeminiLake GT1"},	// Same device id for desktop and mobile.
@@ -258,6 +258,15 @@ intel_info* gDeviceInfo[MAX_CARDS];
 pci_module_info* gPCI;
 agp_gart_module_info* gGART;
 mutex gLock;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static mutex sDriverLock = MUTEX_INITIALIZER("intel extreme driver");
+static int32 sDriverUsers = 0;
+
+static status_t find_cards();
+static void forget_cards();
+// SPDX-SnippetEnd
 
 
 static status_t
@@ -418,75 +427,13 @@ init_driver(void)
 {
 	CALLED();
 
-	status_t status = get_module(B_PCI_MODULE_NAME, (module_info**)&gPCI);
-	if (status != B_OK) {
-		ERROR("pci module unavailable\n");
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	status_t status = intel_driver_get();
+	if (status != B_OK)
 		return status;
-	}
-
-	status = get_module(B_AGP_GART_MODULE_NAME, (module_info**)&gGART);
-	if (status != B_OK) {
-		ERROR("AGP GART module unavailable\n");
-		put_module(B_PCI_MODULE_NAME);
-		return status;
-	}
-
-	mutex_init(&gLock, "intel extreme ksync");
-
-	// find the PCH device (if any)
-	enum pch_info pchInfo = detect_intel_pch();
-
-	// find devices
-
-	int32 found = 0;
-
-	for (int32 cookie = 0; found < MAX_CARDS;) {
-		pci_info* info = (pci_info*)malloc(sizeof(pci_info));
-		if (info == NULL)
-			break;
-
-		uint32 type;
-		status = get_next_intel_extreme(&cookie, *info, type);
-		if (status < B_OK) {
-			free(info);
-			break;
-		}
-
-		// create device names & allocate device info structure
-
-		char name[64];
-		sprintf(name, "graphics/intel_extreme_%02x%02x%02x",
-			 info->bus, info->device,
-			 info->function);
-
-		gDeviceNames[found] = strdup(name);
-		if (gDeviceNames[found] == NULL)
-			break;
-
-		gDeviceInfo[found] = (intel_info*)malloc(sizeof(intel_info));
-		if (gDeviceInfo[found] == NULL) {
-			free(gDeviceNames[found]);
-			break;
-		}
-
-		// initialize the structure for later use
-
-		memset((void*)gDeviceInfo[found], 0, sizeof(intel_info));
-		gDeviceInfo[found]->init_status = B_NO_INIT;
-		gDeviceInfo[found]->id = found;
-		gDeviceInfo[found]->pci = info;
-		gDeviceInfo[found]->registers = info->u.h0.base_registers[0];
-		gDeviceInfo[found]->device_identifier = kSupportedDevices[type].name;
-		gDeviceInfo[found]->device_type = kSupportedDevices[type].type;
-		gDeviceInfo[found]->pch_info = pchInfo;
-
-		dprintf(DEVICE_NAME ": (%" B_PRId32 ") %s, revision = 0x%x\n", found,
-			kSupportedDevices[type].name, info->revision);
-
-		found++;
-	}
-
-	gDeviceNames[found] = NULL;
+// SPDX-SnippetEnd
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -496,7 +443,7 @@ init_driver(void)
 	// radeon_hd. Both follow the device's row (r5_gpu_checks.h): on by
 	// default only for a release-supported row, and no Intel row is one
 	// yet, so both stay opt-in.
-	if (found > 0) {
+	{
 		const intel_gpu_device* device
 			= intel_gpu_find_device(gDeviceInfo[0]->pci->device_id);
 		void* settings = load_driver_settings("intel_extreme");
@@ -541,13 +488,6 @@ init_driver(void)
 	}
 // SPDX-SnippetEnd
 
-	if (found == 0) {
-		mutex_destroy(&gLock);
-		put_module(B_AGP_GART_MODULE_NAME);
-		put_module(B_PCI_MODULE_NAME);
-		return ENODEV;
-	}
-
 	return B_OK;
 }
 
@@ -567,19 +507,9 @@ uninit_driver(void)
 	free(sR5GpuName);
 	sR5GpuName = NULL;
 	sR5Published[0] = NULL;
+
+	intel_driver_put();
 // SPDX-SnippetEnd
-
-	mutex_destroy(&gLock);
-
-	// free device related structures
-	char* name;
-	for (int32 index = 0; (name = gDeviceNames[index]) != NULL; index++) {
-		free(gDeviceInfo[index]);
-		free(name);
-	}
-
-	put_module(B_AGP_GART_MODULE_NAME);
-	put_module(B_PCI_MODULE_NAME);
 }
 
 
@@ -605,3 +535,149 @@ find_device(const char* name)
 
 	return NULL;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2006-2009, Haiku, Inc.
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static status_t
+find_cards()
+{
+	mutex_init(&gLock, "intel extreme ksync");
+
+	// find the PCH device (if any)
+	enum pch_info pchInfo = detect_intel_pch();
+
+	// find devices
+
+	int32 found = 0;
+
+	for (int32 cookie = 0; found < MAX_CARDS;) {
+		pci_info* info = (pci_info*)malloc(sizeof(pci_info));
+		if (info == NULL)
+			break;
+
+		uint32 type;
+		status_t status = get_next_intel_extreme(&cookie, *info, type);
+		if (status < B_OK) {
+			free(info);
+			break;
+		}
+
+		// create device names & allocate device info structure
+
+		char name[64];
+		sprintf(name, "graphics/intel_extreme_%02x%02x%02x",
+			info->bus, info->device,
+			info->function);
+
+		gDeviceNames[found] = strdup(name);
+		if (gDeviceNames[found] == NULL) {
+			free(info);
+			break;
+		}
+
+		gDeviceInfo[found] = (intel_info*)malloc(sizeof(intel_info));
+		if (gDeviceInfo[found] == NULL) {
+			free(gDeviceNames[found]);
+			free(info);
+			break;
+		}
+
+		// initialize the structure for later use
+
+		memset((void*)gDeviceInfo[found], 0, sizeof(intel_info));
+		gDeviceInfo[found]->init_status = B_NO_INIT;
+		gDeviceInfo[found]->vblank_sem = B_ERROR;
+		gDeviceInfo[found]->shared_area = -1;
+		mutex_init(&gDeviceInfo[found]->memory_lock, "intel extreme memory");
+		B_INITIALIZE_SPINLOCK(&gDeviceInfo[found]->master_lock);
+		gDeviceInfo[found]->id = found;
+		gDeviceInfo[found]->pci = info;
+		gDeviceInfo[found]->registers = info->u.h0.base_registers[0];
+		gDeviceInfo[found]->device_identifier = kSupportedDevices[type].name;
+		gDeviceInfo[found]->device_type = intel_device_model(info->device_id,
+			kSupportedDevices[type].type);
+		gDeviceInfo[found]->pch_info = pchInfo;
+
+		dprintf(DEVICE_NAME ": (%" B_PRId32 ") %s, revision = 0x%x\n", found,
+			kSupportedDevices[type].name, info->revision);
+
+		found++;
+	}
+
+	gDeviceNames[found] = NULL;
+
+	if (found == 0) {
+		mutex_destroy(&gLock);
+		return ENODEV;
+	}
+
+	return B_OK;
+}
+
+
+static void
+forget_cards()
+{
+	mutex_destroy(&gLock);
+
+	// free device related structures
+	char* name;
+	for (int32 index = 0; (name = gDeviceNames[index]) != NULL; index++) {
+		mutex_destroy(&gDeviceInfo[index]->memory_lock);
+		free(gDeviceInfo[index]->pci);
+		free(gDeviceInfo[index]);
+		free(name);
+	}
+}
+
+
+/*!	The kernel may load this file for the module of intel_share.cpp before it
+	asks for the driver, or the other way round. get_module() stays outside
+	the lock: the kernel holds the lock of the modules when it gets here for
+	the module.
+*/
+status_t
+intel_driver_get()
+{
+	status_t status = get_module(B_PCI_MODULE_NAME, (module_info**)&gPCI);
+	if (status != B_OK) {
+		ERROR("pci module unavailable\n");
+		return status;
+	}
+	status = get_module(B_AGP_GART_MODULE_NAME, (module_info**)&gGART);
+	if (status != B_OK) {
+		ERROR("AGP GART module unavailable\n");
+		put_module(B_PCI_MODULE_NAME);
+		return status;
+	}
+
+	mutex_lock(&sDriverLock);
+	if (sDriverUsers == 0)
+		status = find_cards();
+	if (status == B_OK)
+		sDriverUsers++;
+	mutex_unlock(&sDriverLock);
+
+	if (status != B_OK) {
+		put_module(B_AGP_GART_MODULE_NAME);
+		put_module(B_PCI_MODULE_NAME);
+	}
+	return status;
+}
+
+
+void
+intel_driver_put()
+{
+	mutex_lock(&sDriverLock);
+	if (--sDriverUsers == 0)
+		forget_cards();
+	mutex_unlock(&sDriverLock);
+
+	put_module(B_AGP_GART_MODULE_NAME);
+	put_module(B_PCI_MODULE_NAME);
+}
+// SPDX-SnippetEnd

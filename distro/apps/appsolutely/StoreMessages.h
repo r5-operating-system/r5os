@@ -29,6 +29,8 @@ enum {
 	MSG_STORE_SEE_ALL			= 'SSee',
 		// "See all": "code" a category, or "r5" true for R5's own
 
+	MSG_STORE_BACK				= 'SBck',
+		// from an app's page to where it was opened
 	MSG_STORE_PAGE_DISCOVER		= 'SPdi',
 	MSG_STORE_PAGE_CATEGORIES	= 'SPca',
 	MSG_STORE_PAGE_INSTALLED	= 'SPin',

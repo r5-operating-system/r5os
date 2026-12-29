@@ -84,6 +84,7 @@ private:
 	BooleanValueSetting* fAlignToGrid;
 	BooleanValueSetting* fAutoArrange;
 	BooleanValueSetting* fShowFileExtensions;
+	ScalarValueSetting* fListRowHeight;
 // SPDX-SnippetEnd
 
 	ScalarValueSetting* fRecentApplicationsCount;
@@ -165,6 +166,11 @@ TTrackerState::TTrackerState()
 	fInited(false),
 	fSettingsLoaded(false)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fListRowHeight = NULL;
+// SPDX-SnippetEnd
 }
 
 
@@ -203,6 +209,12 @@ TTrackerState::TTrackerState(const TTrackerState&)
 	fInited(false),
 	fSettingsLoaded(false)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fListRowHeight = NULL;
+// SPDX-SnippetEnd
+
 	// Placeholder copy constructor to prevent others from accidentally using
 	// the default copy constructor.  Note, the DEBUGGER call is for the off
 	// chance that a TTrackerState method (or friend) tries to make a copy.
@@ -261,6 +273,8 @@ TTrackerState::LoadSettingsIfNeeded()
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+	Add(fListRowHeight
+		= new ScalarValueSetting("ListRowHeight", kDefaultListRowHeight, "", ""));
 	Add(fShowFolderSizes
 		= new BooleanValueSetting("ShowFolderSizes", kDefaultShowFolderSizes));
 	Add(fAlignToGrid
@@ -516,6 +530,25 @@ TrackerSettings::SetGenerateImageThumbnails(bool enabled)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+
+
+int32
+TrackerSettings::ListRowHeight()
+{
+	// any number may stand in the settings file
+	const int32 choice = gTrackerState.fListRowHeight->Value();
+	if (choice < kListRowsCompact || choice > kListRowsSpacious)
+		return kDefaultListRowHeight;
+	return choice;
+}
+
+
+void
+TrackerSettings::SetListRowHeight(int32 choice)
+{
+	if (choice >= kListRowsCompact && choice <= kListRowsSpacious)
+		gTrackerState.fListRowHeight->ValueChanged(choice);
+}
 
 
 bool

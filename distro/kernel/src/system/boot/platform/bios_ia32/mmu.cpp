@@ -21,6 +21,12 @@
 #include <boot/stage2.h>
 #include <kernel.h>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <boot/r5_acpi_nvs.h>
+// SPDX-SnippetEnd
+
 #include "bios.h"
 #include "interrupts.h"
 
@@ -59,6 +65,14 @@
 	// Define this to print the memory map to serial debug,
 	// You also need to define ENABLE_SERIAL in serial.cpp
 	// for output to work.
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+r5_acpi_nvs_args gR5ACPINVS;
+	// for cpu.cpp, which puts it in the boot volume message
+// SPDX-SnippetEnd
 
 
 // memory structure returned by int 0x15, ax 0xe820
@@ -742,11 +756,25 @@ mmu_init(void)
 		}
 
 		uint64 initialPhysicalMemory = total_physical_memory();
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		memset(&gR5ACPINVS, 0, sizeof(gR5ACPINVS));
+		gR5ACPINVS.magic = R5_ACPI_NVS_MAGIC;
+		// SPDX-SnippetEnd
 
 		// second scan: remove everything reserved that may overlap
 		for (uint32 i = 0; i < extMemoryCount; i++) {
 			if (extMemoryBlock[i].type == 1)
 				continue;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (extMemoryBlock[i].type == 4) {
+				r5_acpi_nvs_add(&gR5ACPINVS, extMemoryBlock[i].base_addr,
+					extMemoryBlock[i].length);
+			}
+			// SPDX-SnippetEnd
 
 			uint64 base = extMemoryBlock[i].base_addr;
 			uint64 end = ROUNDUP(base + extMemoryBlock[i].length, B_PAGE_SIZE);

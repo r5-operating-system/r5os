@@ -26,6 +26,24 @@ screen; R5_MS_MAIN gives its size, 1280x800) and "rel DX DY" (relative
 steps of a second USB mouse, to reach a screen beside the main one; the
 pointer speed setting scales them).
 R5_MS_DEADLINE is the time limit in seconds (600).
+R5_MS_ROOT names a script that a launch job runs as root once the volumes
+are mounted, for what the guest may not do (the test screen's pictures in
+/tmp are app_server's own). When the guest says "fail TEXT" the run goes on
+and ends with exit 1.
+R5_MS_TEST is the size of the test screen (1280x720). R5_MS_FILE is a file
+that is put into the image as /boot/home/users/user/mstest-file.
+
+R5_MS_TOUCH=1 adds a touch screen (virtio-multitouch-pci) to the main screen;
+the mouse stays. Then the guest can also ask for:
+- "touch STEP...", one finger: "X,Y" puts it there (or moves it there at
+  once), ">X,Y,MS" slides it there in MS milliseconds, a number waits so many
+  milliseconds, "up" lifts it. A finger that is not lifted stays down.
+  More fingers: "X,Y+X2,Y2" and ">X,Y+X2,Y2,MS", and "up2" lifts the second.
+- "drag X Y X2 Y2": the same slide with the mouse and its left button.
+- "differs A B X0 Y0 X1 Y1 N" and "same A B X0 Y0 X1 Y1 N": screendumps A and B
+  must differ in at least (at most) N pixels of that part of the screen.
+A step that QEMU refuses or a comparison that does not hold makes the run
+fail. scripts/touch-guest.sh is the guest side of the touch screen test.
 """
 import json
 import os
@@ -52,6 +70,31 @@ def bfs(image, commands):
     return run.stdout + run.stderr
 
 
+def main_size():
+    return tuple(int(v) for v in os.environ.get(
+        "R5_MS_MAIN", "1280x800").split("x"))
+
+
+def pixels(text):
+    """[(1, 2), (3, 4)] of "1,2+3,4"."""
+    return [tuple(int(v) for v in place.split(","))
+            for place in text.split("+")]
+
+
+def slide(starts, ends, duration, move):
+    """Calls move() every 10 ms on the way with the place of each finger; on
+    time, also when the host is slow, because the speed is what decides whether
+    a page glides on."""
+    begin = time.monotonic()
+    done = 0.0
+    while done < 1:
+        time.sleep(0.01)
+        done = min(1.0, (time.monotonic() - begin) * 1000 / max(duration, 1))
+        move(*[(round(start[0] + (end[0] - start[0]) * done),
+                round(start[1] + (end[1] - start[1]) * done))
+               for start, end in zip(starts, ends)])
+
+
 class Qmp:
     def __init__(self, path):
         self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -64,6 +107,9 @@ class Qmp:
         self.file = self.sock.makefile("rw")
         self.file.readline()
         self.call("qmp_capabilities")
+        self.tracking = 0
+        # the fingers that are down: slot to (tracking id, x, y)
+        self.down = {}
 
     def call(self, command, **arguments):
         message = {"execute": command}
@@ -81,8 +127,7 @@ class Qmp:
                                     for part in name.split("+")])
 
     def tap(self, x, y):
-        width, height = (int(v) for v in os.environ.get(
-            "R5_MS_MAIN", "1280x800").split("x"))
+        width, height = main_size()
         self.call("input-send-event", events=[
             {"type": "abs", "data": {"axis": "x",
                                      "value": x * 32767 // (width - 1)}},
@@ -108,6 +153,88 @@ class Qmp:
                 "type": "btn", "data": {"down": down, "button": button}}])
             time.sleep(0.15)
 
+    def send(self, events, device=None):
+        """Sends input; "device" is the display a touch screen belongs to."""
+        arguments = {"events": events}
+        if device is not None:
+            arguments["device"] = device
+        reply = self.call("input-send-event", **arguments)
+        if "error" in reply:
+            raise RuntimeError(reply["error"].get("desc", "input refused"))
+
+    def fingers(self, *places):
+        """Finger 1, 2, ... at these pixels, down if they were not."""
+        width, height = main_size()
+        events = []
+        if not self.down:
+            events.append(
+                {"type": "btn", "data": {"down": True, "button": "touch"}})
+        for slot, (x, y) in enumerate(places):
+            if slot not in self.down:
+                self.tracking += 1
+                events.append({"type": "mtt", "data": {
+                    "type": "begin", "slot": slot,
+                    "tracking-id": self.tracking, "axis": "x", "value": 0}})
+            number = self.down.get(slot, (self.tracking,))[0]
+            # QEMU sends a place without its slot, so this names the finger:
+            # without it, every place goes to the finger that was named last.
+            events.append({"type": "mtt", "data": {
+                "type": "update", "slot": slot, "tracking-id": number,
+                "axis": "x", "value": 0}})
+            for axis, value in (("x", x * 32767 // (width - 1)),
+                                ("y", y * 32767 // (height - 1))):
+                events.append({"type": "mtt", "data": {
+                    "type": "data", "slot": slot, "tracking-id": number,
+                    "axis": axis, "value": value}})
+            self.down[slot] = (number, x, y)
+        self.send(events, "video0")
+
+    def lift(self, slots):
+        events = []
+        for slot in slots:
+            events.append({"type": "mtt", "data": {
+                "type": "end", "slot": slot, "tracking-id": -1, "axis": "x",
+                "value": 0}})
+            self.down.pop(slot, None)
+        if not self.down:
+            events.append(
+                {"type": "btn", "data": {"down": False, "button": "touch"}})
+        self.send(events, "video0")
+
+    def touch(self, steps):
+        for step in steps:
+            if step == "up":
+                self.lift(sorted(self.down))
+            elif step.startswith("up"):
+                self.lift([int(step[2:]) - 1])
+            elif step.startswith(">"):
+                way, duration = step[1:].rsplit(",", 1)
+                ends = pixels(way)
+                starts = [self.down[slot][1:] for slot in range(len(ends))]
+                slide(starts, ends, int(duration), self.fingers)
+            elif "," in step:
+                self.fingers(*pixels(step))
+            else:
+                time.sleep(int(step) / 1000)
+
+    def drag(self, x, y, x2, y2):
+        width, height = main_size()
+
+        def move(place):
+            px, py = place
+            self.send([
+                {"type": "abs", "data": {
+                    "axis": "x", "value": px * 32767 // (width - 1)}},
+                {"type": "abs", "data": {
+                    "axis": "y", "value": py * 32767 // (height - 1)}}])
+
+        move((x, y))
+        time.sleep(0.2)
+        self.send([{"type": "btn", "data": {"down": True, "button": "left"}}])
+        slide([(x, y)], [(x2, y2)], 300, move)
+        time.sleep(0.1)
+        self.send([{"type": "btn", "data": {"down": False, "button": "left"}}])
+
     def dump(self, path):
         self.call("screendump", filename=path)
         time.sleep(0.5)
@@ -132,6 +259,16 @@ def plain_picture(path):
         return False
     colours = Image.open(path).convert("RGB").getcolors(maxcolors=64)
     return colours is not None and len(colours) <= 2
+
+
+def changed_pixels(out, words):
+    """How many pixels of X0 Y0 X1 Y1 differ between two screendumps."""
+    from PIL import Image, ImageChops
+    box = tuple(int(v) for v in words[2:6])
+    pictures = [Image.open(os.path.join(out, name + ".png")).convert("RGB")
+                .crop(box) for name in words[:2]]
+    difference = ImageChops.difference(*pictures).convert("L")
+    return sum(difference.point(lambda v: 1 if v > 12 else 0).getdata())
 
 
 def main():
@@ -166,7 +303,8 @@ def main():
             # screen left of the main screen at start).
             "radeon_hd": (drivers + "/radeon_hd",
                           "multi_screen true\n"
-                          "multi_screen_test_output 1280x720\n"
+                          "multi_screen_test_output "
+                          + os.environ.get("R5_MS_TEST", "1280x720") + "\n"
                           + "".join(line + "\n" for line in os.environ.get(
                               "R5_MS_EXTRA", "").split("|") if line)),
             "UserBootscript": (boot + "/UserBootscript",
@@ -180,6 +318,27 @@ def main():
         with open(os.path.join(stage, name), "w", newline="\n") as f:
             f.write(text)
         commands += ["rm " + target, "cp :%s/%s %s" % (stage, name, target)]
+    if os.environ.get("R5_MS_FILE") and not plain:
+        shutil.copyfile(os.environ["R5_MS_FILE"],
+                        os.path.join(stage, "mstest-file"))
+        commands += ["cp :%s/mstest-file myfs/home/users/user/mstest-file"
+                     % stage, "chmod 644 myfs/home/users/user/mstest-file"]
+    if os.environ.get("R5_MS_ROOT") and not plain:
+        # as STAB_ROOT of qemu-stability-tests.py
+        launch = "myfs/system/settings/launch"
+        with open(os.environ["R5_MS_ROOT"], newline="") as f:
+            root = f.read().replace("\r\n", "\n")
+        job = ("job x-vnd.R5OS-ms-root {\n"
+               "\tlaunch /bin/sh /boot/home/users/user/msroot\n"
+               "\ton initial_volumes_mounted\n"
+               "}\n")
+        for name, text in (("msroot", root), ("ms-root-job", job)):
+            with open(os.path.join(stage, name), "w", newline="\n") as f:
+                f.write(text)
+        commands += ["mkdir " + launch, "rm %s/ms-root" % launch,
+                     "cp :%s/ms-root-job %s/ms-root" % (stage, launch),
+                     "rm myfs/home/users/user/msroot",
+                     "cp :%s/msroot myfs/home/users/user/msroot" % stage]
     # Try R5, as the test signs in (installer audit H1).
     r5_try_image.plant(bfs, image, stage)
     text = bfs(image, commands)
@@ -189,12 +348,18 @@ def main():
         return 1
     print("planted", ", ".join(files))
 
+    touch = os.environ.get("R5_MS_TOUCH") == "1" and not plain
+    # The touch screen is bound to the display, so that the buttons of the
+    # mouse do not end up at the touch screen.
+    display = ["-vga", "none", "-device", "VGA,id=video0",
+               "-device", "virtio-multitouch-pci,display=video0"] \
+        if touch else ["-vga", "std"]
     qemu = subprocess.Popen([
         "qemu-system-x86_64", "-name", "R5-multiscreen",
         "-machine", "pc,accel=kvm", "-cpu", "host", "-m", "2048",
         "-smp", "2", "-display", "none",
         "-drive", "file=%s,format=raw,if=ide,index=0,media=disk" % image,
-        "-vga", "std", "-usb", "-device",
+        *display, "-usb", "-device",
         os.environ.get("R5_MS_POINTER", "usb-tablet"),
         "-device", "usb-mouse",
         "-netdev", "user,id=net0", "-device", "virtio-net-pci,netdev=net0",
@@ -216,13 +381,16 @@ def main():
         else:
             seen = 0
             started = False
+            failed = False
             next_enter = start + 30
             deadline = start + int(os.environ.get("R5_MS_DEADLINE", "600"))
             while time.time() < deadline:
                 time.sleep(0.5)
                 try:
                     with open(serial, errors="replace") as f:
-                        lines = [l.strip() for l in f if "mstest:" in l]
+                        # a line the guest is still writing waits
+                        lines = [l.strip() for l in f
+                                 if "mstest:" in l and l.endswith("\n")]
                 except OSError:
                     lines = []
                 if not started and time.time() >= next_enter:
@@ -249,12 +417,31 @@ def main():
                         qmp.tap(int(words[1]), int(words[2]))
                     elif words[0] == "rel" and len(words) > 2:
                         qmp.rel(int(words[1]), int(words[2]))
+                    elif words[0] in ("touch", "drag"):
+                        try:
+                            if words[0] == "touch":
+                                qmp.touch(words[1:])
+                            else:
+                                qmp.drag(*(int(v) for v in words[1:5]))
+                        except (RuntimeError, ValueError) as error:
+                            print("FAIL %s: %s" % (words[0], error))
+                            failed = True
+                    elif words[0] in ("differs", "same"):
+                        count = changed_pixels(out, words[1:])
+                        limit = int(words[7])
+                        good = count >= limit if words[0] == "differs" \
+                            else count <= limit
+                        print("  %d pixels: %s" % (count,
+                              "ok" if good else "FAIL"))
+                        failed = failed or not good
+                    elif words[0] == "fail":
+                        failed = True
                     elif words[0] == "done":
                         done = True
                 if done:
-                    result = 0
+                    result = 1 if failed else 0
                     break
-            if result:
+            else:
                 print("FAIL the guest did not finish in time")
         qmp.call("quit")
     finally:

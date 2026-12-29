@@ -15,6 +15,11 @@
 #include <MessageFilter.h>
 #include <Messenger.h>
 #include <ObjectList.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <Referenceable.h>
+// SPDX-SnippetEnd
 
 
 class Desktop;
@@ -122,9 +127,20 @@ class EventDispatcher : public BLocker {
 		void _RemoveTemporaryListeners();
 
 		void _DeliverDragMessage();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		void _R5ShowDragBitmap(float scale);
+// SPDX-SnippetEnd
 
 		void _EventLoop();
 		void _CursorLoop();
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		void _R5TouchPointer(const BMessage* event, BPoint realWhere);
+		void _R5FingersChanged(BMessage* event);
+		// SPDX-SnippetEnd
 
 		static status_t _event_looper(void* dispatcher);
 		static status_t _cursor_looper(void* dispatcher);
@@ -138,6 +154,15 @@ class EventDispatcher : public BLocker {
 // SPDX-License-Identifier: MIT
 		int32			fUnsetting;
 // SPDX-SnippetEnd
+
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The view that gets B_PINCH_CHANGED and B_TOUCH_CHANGED, from the
+		// first finger until the next touch; B_NULL_TOKEN for none
+		BMessenger		fR5FingerWindow;
+		int32			fR5FingerView;
+		// SPDX-SnippetEnd
 
 		EventTarget*	fPreviousMouseTarget;
 		EventTarget*	fFocus;
@@ -158,6 +183,15 @@ class EventDispatcher : public BLocker {
 		BMessage		fDragMessage;
 		bool			fDraggingMessage;
 		BPoint			fDragOffset;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// Display scaling: the program's picture, and the scale of the
+		// screen the one on the pointer was made for
+		BReference<ServerBitmap>
+						fR5DragBitmap;
+		float			fR5DragScale;
+// SPDX-SnippetEnd
 
 		BLocker			fCursorLock;
 		HWInterface*	fHWInterface;

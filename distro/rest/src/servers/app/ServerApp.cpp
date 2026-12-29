@@ -560,6 +560,60 @@ ServerApp::Workspaces() const
 static const int32 kR5MaxShotScreens = 16;
 
 
+/*!	Pixels of the screens (\a real, in desktop coordinates) as width by height
+	at \a to in \a bitmap. The caller has exclusive access.
+*/
+static bool
+r5_read_pixels(Desktop* desktop, ServerBitmap* bitmap, bool drawCursor,
+	BRect real, BPoint to, int32 width, int32 height)
+{
+	::HWInterface* interface = desktop->HWInterface();
+	if (interface->R5CountOutputs() > 0) {
+		RenderingBuffer* back = interface->BackBuffer();
+		return back != NULL && r5_import_scaled(bitmap, back, real, to, width,
+			height) == B_OK;
+	}
+	RenderingBuffer* front = interface->FrontBuffer();
+	if (front == NULL)
+		return false;
+	BRect part = real & BRect(0, 0, front->Width() - 1, front->Height() - 1);
+	if (!part.IsValid())
+		return true;
+	// as many pixels as units: nothing to scale
+	if (to == B_ORIGIN && part.IntegerWidth() + 1 == width
+		&& part.IntegerHeight() + 1 == height) {
+		return desktop->GetDrawingEngine()->ReadBitmap(bitmap, drawCursor,
+			part) == B_OK;
+	}
+	BReference<UtilityBitmap> pixels(new(std::nothrow) UtilityBitmap(
+		part.OffsetToCopy(B_ORIGIN), B_RGB32, 0), true);
+	BReference<UtilityBitmap> scaled;
+	if (pixels.IsSet() && pixels->IsValid()
+		&& desktop->GetDrawingEngine()->ReadBitmap(pixels.Get(), drawCursor,
+			part) == B_OK)
+		scaled.SetTo(r5_scaled_bitmap(pixels.Get(), width, height), true);
+	return scaled.IsSet() && bitmap->ImportBits(scaled->Bits(),
+		scaled->BitsLength(), scaled->BytesPerRow(), scaled->ColorSpace(),
+		B_ORIGIN, to, width, height) == B_OK;
+}
+
+
+bool
+r5_read_desktop_pixels(Desktop* desktop, ServerBitmap* bitmap,
+	bool drawCursor, BRect real, int32 width, int32 height)
+{
+	if (desktop->HWInterface() == NULL || bitmap->Bits() == NULL)
+		return false;
+	memset(bitmap->Bits(), 0, bitmap->BitsLength());
+	if (!desktop->GetDrawingEngine()->LockExclusiveAccess())
+		return false;
+	bool success = r5_read_pixels(desktop, bitmap, drawCursor, real, B_ORIGIN,
+		width, height);
+	desktop->GetDrawingEngine()->UnlockExclusiveAccess();
+	return success;
+}
+
+
 /*!	r5_read_desktop_screen() with display scaling: each screen's pixels, made
 	as small as the logical units of bounds (desktop coordinates).
 */
@@ -567,10 +621,8 @@ static bool
 r5_read_scaled_screen(Desktop* desktop, ServerBitmap* bitmap,
 	bool drawCursor, BRect bounds)
 {
-	::HWInterface* interface = desktop->HWInterface();
-	if (interface == NULL || bitmap->Bits() == NULL)
+	if (desktop->HWInterface() == NULL || bitmap->Bits() == NULL)
 		return false;
-	bool outputs = interface->R5CountOutputs() > 0;
 	BRect logical[kR5MaxShotScreens];
 	BRect real[kR5MaxShotScreens];
 	int32 count = 0;
@@ -592,34 +644,10 @@ r5_read_scaled_screen(Desktop* desktop, ServerBitmap* bitmap,
 		return false;
 	bool success = count > 0;
 	for (int32 i = 0; i < count; i++) {
-		int32 width = logical[i].IntegerWidth() + 1;
-		int32 height = logical[i].IntegerHeight() + 1;
-		BPoint to = logical[i].LeftTop() - bounds.LeftTop();
-		if (outputs) {
-			RenderingBuffer* back = interface->BackBuffer();
-			success = back != NULL && r5_import_scaled(bitmap, back, real[i],
-				to, width, height) == B_OK && success;
-			continue;
-		}
-		RenderingBuffer* front = interface->FrontBuffer();
-		if (front == NULL) {
-			success = false;
-			break;
-		}
-		BRect part = real[i] & BRect(0, 0, front->Width() - 1,
-			front->Height() - 1);
-		if (!part.IsValid())
-			continue;
-		BReference<UtilityBitmap> pixels(new(std::nothrow) UtilityBitmap(
-			part.OffsetToCopy(B_ORIGIN), B_RGB32, 0), true);
-		BReference<UtilityBitmap> scaled;
-		if (pixels.IsSet() && pixels->IsValid()
-			&& desktop->GetDrawingEngine()->ReadBitmap(pixels.Get(),
-				drawCursor, part) == B_OK)
-			scaled.SetTo(r5_scaled_bitmap(pixels.Get(), width, height), true);
-		success = scaled.IsSet() && bitmap->ImportBits(scaled->Bits(),
-			scaled->BitsLength(), scaled->BytesPerRow(), scaled->ColorSpace(),
-			B_ORIGIN, to, width, height) == B_OK && success;
+		success = r5_read_pixels(desktop, bitmap, drawCursor, real[i],
+			logical[i].LeftTop() - bounds.LeftTop(),
+			logical[i].IntegerWidth() + 1, logical[i].IntegerHeight() + 1)
+			&& success;
 	}
 	desktop->GetDrawingEngine()->UnlockExclusiveAccess();
 	return success;
@@ -627,16 +655,16 @@ r5_read_scaled_screen(Desktop* desktop, ServerBitmap* bitmap,
 
 
 // AS_READ_BITMAP for one desktop; moved here from ServerApp::_DispatchMessage
-// so Sign in can read the shown desktop (AppServer::R5ReadShownScreen()).
+// (Sign in reads the shown desktop with AppServer::R5ReadShownScreen()).
 // The area is in client coordinates (main screen at (0, 0)).
-bool
+static bool
 r5_read_desktop_screen(Desktop* desktop, ServerBitmap* bitmap,
 	bool drawCursor, BRect bounds)
 {
 	bounds = desktop->VirtualScreen().R5FromClient(bounds);
 
 	// Display scaling: the picture has the logical size (owner, 24 Dec 2026)
-	if (desktop->VirtualScreen().R5Scale() != 1.0f)
+	if (desktop->VirtualScreen().R5IsScaled())
 		return r5_read_scaled_screen(desktop, bitmap, drawCursor, bounds);
 
 	bool success = false;
@@ -2902,15 +2930,17 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 				status = font.GetGlyphShapes(charArray, numChars, shapes);
 				if (status == B_OK) {
 					fLink.StartMessage(B_OK);
-					for (int32 i = 0; i < numChars; i++) {
-						fLink.AttachShape(*shapes[i]);
+					for (int32 i = 0; i < numChars && status == B_OK; i++) {
+						status = fLink.AttachShape(*shapes[i]);
 						delete shapes[i];
 					}
 				}
 			}
 
-			if (status != B_OK)
+			if (status != B_OK) {
+				fLink.CancelMessage();
 				fLink.StartMessage(status);
+			}
 
 			fLink.Flush();
 			break;
@@ -4080,8 +4110,8 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			// (only programs of uid 0 are on that desktop).
 			if (bitmap != NULL && fDesktop->UserID() == 0
 				&& !fDesktop->IsShown()) {
-				success = AppServer::R5ReadShownScreen(bitmap, drawCursor,
-					bounds);
+				success = AppServer::R5ReadShownScreen(fDesktop, bitmap,
+					drawCursor, bounds);
 			} else if (bitmap != NULL) {
 				success = r5_read_desktop_screen(fDesktop, bitmap, drawCursor,
 					bounds);
@@ -4572,8 +4602,7 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 					status = B_BAD_VALUE;
 				} else if (!view->Window()->IsOffscreenWindow()) {
 					// as Compositor::_ShareShape() places the images
-					r5_scale_map map = fDesktop->VirtualScreen().R5MapFor(
-						view->Window()->Frame().LeftTop());
+					r5_scale_map map = view->Window()->R5Map();
 					IntPoint origin(view->Bounds().left, view->Bounds().top);
 					view->LocalToScreenTransform().Apply(&origin);
 					BRect real = map.ToReal(BRect(origin.x, origin.y,
@@ -4589,6 +4618,79 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 				fLink.Attach<uint32>(width);
 				fLink.Attach<uint32>(height);
 			}
+			fLink.Flush();
+			break;
+		}
+
+		// Display scaling: Settings > Display and r5_screen_scale()
+		case AS_R5_GET_SCREEN_SCALE:
+		{
+			int32 id = -1;
+			status_t status = link.Read<int32>(&id);
+			float scale = 1.0f;
+			int32 chosen = 0;
+			int32 recommended = 100;
+			int32 steps[kR5ScaleStepCount];
+			int32 count = 0;
+			if (status == B_OK) {
+				status = fDesktop->R5GetScale(id, scale, chosen, recommended,
+					steps, count);
+			}
+			fLink.StartMessage(status);
+			if (status == B_OK) {
+				fLink.Attach<float>(scale);
+				fLink.Attach<int32>(chosen);
+				fLink.Attach<int32>(recommended);
+				fLink.Attach<int32>(count);
+				for (int32 i = 0; i < count; i++)
+					fLink.Attach<int32>(steps[i]);
+			}
+			fLink.Flush();
+			break;
+		}
+
+		case AS_R5_SET_SCREEN_SCALE:
+		{
+			int32 id = -1;
+			int32 percent = 0;
+			link.Read<int32>(&id);
+			status_t status = link.Read<int32>(&percent);
+			if (status == B_OK)
+				status = fDesktop->R5SetScale(id, percent);
+			fLink.StartMessage(status);
+			fLink.Flush();
+			break;
+		}
+
+		case AS_R5_SET_SHARP_BITMAP:
+		{
+			int32 token = -1;
+			int32 sharpToken = -1;
+			link.Read<int32>(&token);
+			status_t status = link.Read<int32>(&sharpToken);
+			if (status == B_OK) {
+				BReference<ServerBitmap> bitmap(GetBitmap(token), true);
+				BReference<ServerBitmap> sharp(GetBitmap(sharpToken), true);
+				if (!bitmap.IsSet() || (sharpToken >= 0 && !sharp.IsSet()))
+					status = B_BAD_VALUE;
+				else
+					status = bitmap->SetSharp(sharp);
+			}
+			fLink.StartMessage(status);
+			fLink.Flush();
+			break;
+		}
+
+		case AS_R5_CHECK_SHARP_BITMAP:
+		{
+			int32 token = -1;
+			status_t status = link.Read<int32>(&token);
+			if (status == B_OK) {
+				BReference<ServerBitmap> bitmap(GetBitmap(token), true);
+				if (!bitmap.IsSet() || !bitmap->Sharp().IsSet())
+					status = B_ENTRY_NOT_FOUND;
+			}
+			fLink.StartMessage(status);
 			fLink.Flush();
 			break;
 		}
@@ -4743,19 +4845,26 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 		}
 
 		case AS_R5_SET_WINDOW_CORNER_RADIUS:
+		case AS_R5_SET_WINDOW_CORNER_RADII:
 		{
-			// The round outline of one of this team's own windows. The
-			// window keeps its frame; its corners leave its regions.
+			// The round outline of one of this team's own windows: one
+			// radius for its four corners, or four. The window keeps its
+			// frame; its corners leave its regions.
 			int32 token = -1;
-			float radius = 0.0f;
-			link.Read<int32>(&token);
-			status_t status = link.Read<float>(&radius);
-			if (status == B_OK && !(radius >= 0.0f))
-				status = B_BAD_VALUE;
-			// compared as the window keeps it (review: a radius above the
-			// largest rebuilt the clipping at every call)
-			if (radius > R5_WINDOW_CORNER_MAX_RADIUS)
-				radius = R5_WINDOW_CORNER_MAX_RADIUS;
+			float radii[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+			status_t status = link.Read<int32>(&token);
+			for (int32 kind = 0; kind < 4 && status == B_OK; kind++) {
+				if (kind > 0 && code == AS_R5_SET_WINDOW_CORNER_RADIUS)
+					radii[kind] = radii[0];
+				else
+					status = link.Read<float>(&radii[kind]);
+				if (status == B_OK && !(radii[kind] >= 0.0f))
+					status = B_BAD_VALUE;
+				// compared as the window keeps it (review: a radius above
+				// the largest rebuilt the clipping at every call)
+				if (radii[kind] > R5_WINDOW_CORNER_MAX_RADIUS)
+					radii[kind] = R5_WINDOW_CORNER_MAX_RADIUS;
+			}
 			if (status == B_OK && !fDesktop->LockAllWindows())
 				status = B_ERROR;
 			if (status == B_OK) {
@@ -4771,7 +4880,8 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 				}
 				if (found == NULL)
 					status = B_BAD_VALUE;
-				else if (found->CornerRadius() != radius) {
+				else if (memcmp(found->CornerRadii(), radii, sizeof(radii))
+						!= 0) {
 					BRegion dirty;
 					found->GetFullRegion(&dirty);
 					// the corners of the old outline come back into the
@@ -4779,7 +4889,7 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 					// Window::ResizeBy(), step 1.5; Deskbar styles)
 					BRegion corners;
 					found->GetOutlineCorners(&corners);
-					found->SetCornerRadius(radius);
+					found->SetCornerRadii(radii);
 					BRegion after;
 					found->GetFullRegion(&after);
 					dirty.Include(&after);
@@ -4912,6 +5022,100 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			Compositor* compositor = fDesktop->GetCompositor();
 			fLink.StartMessage(B_OK);
 			fLink.Attach<bool>(compositor != NULL && compositor->IsActive());
+			fLink.Flush();
+			break;
+		}
+// SPDX-SnippetEnd
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		case AS_R5_SET_WINDOW_TAB_BUTTON:
+		{
+			// The tab of one of this team's own windows is a button of the
+			// program (libr5ui, set_window_tab_button()); 0: an ordinary
+			// tab again.
+			int32 token = -1;
+			uint32 what = 0;
+			link.Read<int32>(&token);
+			status_t status = link.Read<uint32>(&what);
+			if (status == B_OK && !fDesktop->LockAllWindows())
+				status = B_ERROR;
+			if (status == B_OK) {
+				Window* found = NULL;
+				for (Window* window = fDesktop->AllWindows().FirstWindow();
+						window != NULL;
+						window = window->NextWindow(kAllWindowList)) {
+					if (window->ServerWindow()->App() == this
+						&& window->ServerWindow()->ClientToken() == token) {
+						found = window;
+						break;
+					}
+				}
+				if (found == NULL)
+					status = B_BAD_VALUE;
+				else if ((found->TabButton() != 0) == (what != 0))
+					found->SetTabButton(what);
+				else {
+					// what it covered before and what it covers now
+					BRegion dirty;
+					found->GetFullRegion(&dirty);
+					found->SetTabButton(what);
+					BRegion after;
+					found->GetFullRegion(&after);
+					dirty.Include(&after);
+					fDesktop->RebuildAndRedrawAfterWindowChange(found, dirty);
+					found->ProcessDirtyRegion(after);
+					// out of its stack and tile group
+					if (what != 0)
+						fDesktop->NotifyWindowLookChanged(found, found->Look());
+					// its shadow goes or comes back
+					Compositor* compositor = fDesktop->GetCompositor();
+					if (compositor != NULL && compositor->IsActive()) {
+						BRegion full;
+						found->GetFullRegion(&full);
+						BRect reach = full.Frame();
+						// the largest step's shadow reaches less than this
+						reach.InsetBy(-64, -64);
+						compositor->ClippingChanged();
+						compositor->DamageLogical(BRegion(reach));
+					}
+				}
+				fDesktop->UnlockAllWindows();
+			}
+			fLink.StartMessage(status);
+			fLink.Flush();
+			break;
+		}
+
+		case AS_R5_GET_WINDOW_FRAME_RADII:
+		{
+			// The corners of the frame round one of this team's own windows
+			// (libr5ui, get_window_frame_radii())
+			int32 token = -1;
+			float radii[4];
+			status_t status = link.Read<int32>(&token);
+			if (status == B_OK && !fDesktop->LockSingleWindow())
+				status = B_ERROR;
+			if (status == B_OK) {
+				status = B_BAD_VALUE;
+				for (Window* window = fDesktop->AllWindows().FirstWindow();
+						window != NULL;
+						window = window->NextWindow(kAllWindowList)) {
+					if (window->ServerWindow()->App() == this
+						&& window->ServerWindow()->ClientToken() == token) {
+						window->GetFrameRadii(radii);
+						status = B_OK;
+						break;
+					}
+				}
+				fDesktop->UnlockSingleWindow();
+			}
+			fLink.StartMessage(status);
+			if (status == B_OK) {
+				for (int32 kind = 0; kind < 4; kind++)
+					fLink.Attach<float>(radii[kind]);
+			}
 			fLink.Flush();
 			break;
 		}

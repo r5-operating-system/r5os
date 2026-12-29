@@ -188,6 +188,11 @@ public:
 			float			TeamMenuItemHeight() const;
 			float			TabHeight() const { return fTabHeight; };
 // SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			void			FontsChanged();
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 			// Deskbar styles (DeskbarStyle.h, DeskbarStyleViews.cpp)
@@ -255,6 +260,11 @@ private:
 			BMessageFilter*	fMouseFilter;
 
 			float			fTabHeight;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			void			_MeasureTab();
+// SPDX-SnippetEnd
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT

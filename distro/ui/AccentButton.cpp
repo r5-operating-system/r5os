@@ -214,12 +214,14 @@ BAccentButton::MessageReceived(BMessage* message)
 void
 BAccentButton::GetPreferredSize(float* width, float* height)
 {
-	// As high as a plain BButton with the same label font, so an accent
-	// button and the buttons beside it line up (owner, 7 Dec 2026; it was
-	// 38 pixels at a 12 point font, taller than the others).
+	// Exactly as high as the plain BButton beside it (owner, 7 and 26 Dec
+	// 2026). The larger label of this button must not count: with it the
+	// button was 5 pixels higher than the others at a 12 point font.
 	float buttonWidth = 0;
+	BButton::GetPreferredSize(&buttonWidth, NULL);
 	float buttonHeight = 0;
-	BButton::GetPreferredSize(&buttonWidth, &buttonHeight);
+	BButton plain("plain", Label(), NULL);
+	plain.GetPreferredSize(NULL, &buttonHeight);
 	float u = unit();
 	BFont font;
 	GetFont(&font);
@@ -291,10 +293,11 @@ BAccentButton::_FaceFrame() const
 	float bottom = 0;
 	be_control_look->GetFrameInsets(BControlLook::B_BUTTON_FRAME, 0, left,
 		top, right, bottom);
-	frame.left += std::max(left - 1, 0.0f);
-	frame.top += std::max(top - 1, 0.0f);
-	frame.right -= std::max(right - 1, 0.0f);
-	frame.bottom -= std::max(bottom - 1, 0.0f);
+	// The insets grow with the text, but the edge outside the face stays 1.
+	frame.left += left > 0 ? 1 : 0;
+	frame.top += top > 0 ? 1 : 0;
+	frame.right -= right > 0 ? 1 : 0;
+	frame.bottom -= bottom > 0 ? 1 : 0;
 	return frame;
 }
 

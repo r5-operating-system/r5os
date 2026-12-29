@@ -299,17 +299,17 @@ AccelerantHWInterface::_OpenGraphicsDevice(int deviceNumber)
 	if (!use_fail_safe_video_mode()) {
 		char path[PATH_MAX];
 		if (_RecursiveScan("/dev/graphics/", deviceNumber, count, path))
-			device = open(path, B_READ_WRITE);
+			device = open(path, B_READ_WRITE | O_CLOEXEC);
 	}
 
 	// Open VESA or Framebuffer driver if we were not able to get a better one.
 	if (device == -1 && count < deviceNumber) {
-		device = open("/dev/graphics/vesa", B_READ_WRITE);
+		device = open("/dev/graphics/vesa", B_READ_WRITE | O_CLOEXEC);
 		if (device > 0) {
 			// store the device, so that we can access the planar blitter
 			fVGADevice = device;
 		} else {
-			device = open("/dev/graphics/framebuffer", B_READ_WRITE);
+			device = open("/dev/graphics/framebuffer", B_READ_WRITE | O_CLOEXEC);
 		}
 
 		if (device < 0)
@@ -1008,6 +1008,20 @@ AccelerantHWInterface::GetPreferredMode(display_mode* preferredMode)
 
 	return status;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+int32
+AccelerantHWInterface::R5BuiltIn() const
+{
+	r5_display_main_built_in_hook hook
+		= (r5_display_main_built_in_hook)R5AccelerantHook(
+			R5_DISPLAY_MAIN_BUILT_IN);
+	return hook != NULL ? hook() : -1;
+}
+// SPDX-SnippetEnd
 
 
 status_t

@@ -58,6 +58,25 @@
 #include <arch/x86/ioapic.h>
 #include <arch/x86/r5_msr.h>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <stdlib.h>
+
+#include <driver_settings.h>
+#include <drivers/smbios.h>
+
+#include <boot/r5_acpi_nvs.h>
+#include <boot_item.h>
+#include <lock.h>
+#include <r5_power_profile.h>
+#include <r5_sleep_idle.h>
+#include <util/AutoLock.h>
+
+#include "acpi_irq_routing_table.h"
+#include "r5_rtc_alarm.h"
+// SPDX-SnippetEnd
+
 
 #define INFO(x...) dprintf("sleep: " x)
 
@@ -213,6 +232,19 @@ static bool sHasFixedMTRRs;
 
 static acpi_module_info* sACPI;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static uint32 sWakeSources;
+	// what the firmware can let wake the computer from S3
+static const uint64 kNVSLimit = 0x100000000ULL;
+	// The boot loaders map all below it, whatever the memory is.
+static mutex sNVSLock = MUTEX_INITIALIZER("r5 sleep nvs");
+static const r5_acpi_nvs_args* sNVS;
+static uint8* sNVSCopy;
+	// NULL when the firmware keeps this memory itself
+// SPDX-SnippetEnd
+
 
 static inline phys_addr_t
 low_page(int32 index)
@@ -279,6 +311,11 @@ rtc_write(uint8 index, uint8 value)
 static uint32
 rtc_alarm_event(void* /*data*/)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	r5_sleep_note_wake(R5_WAKE_CLOCK);
+	// SPDX-SnippetEnd
 	return 1;
 		// ACPI_INTERRUPT_HANDLED
 }
@@ -412,6 +449,45 @@ disarm_rtc_alarm()
 	sACPI->reset_fixed_event(ACPI_EVENT_RTC);
 	sACPI->remove_fixed_event_handler(ACPI_EVENT_RTC, &rtc_alarm_event);
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The same for S0ix (r5_s2idle.cpp). There is one sleep at a time, so sACPI
+	is free then.
+*/
+bool
+r5_prepare_rtc_alarm(acpi_module_info* acpi, uint32 seconds)
+{
+	sACPI = acpi;
+	return prepare_rtc_alarm(seconds);
+}
+
+
+/*!	With interrupts off, like set_rtc_alarm(). */
+void
+r5_set_rtc_alarm(uint32 seconds)
+{
+	set_rtc_alarm(seconds);
+}
+
+
+void
+r5_disarm_rtc_alarm()
+{
+	disarm_rtc_alarm();
+}
+
+
+/*!	In the interrupt of the clock: whether its alarm was the reason. */
+bool
+r5_acknowledge_rtc_alarm()
+{
+	return (rtc_read(kRTCStatusC) & kRTCAlarmEnable) != 0;
+		// the flag is the same bit as the switch
+}
+// SPDX-SnippetEnd
 
 
 //	#pragma mark - registers
@@ -871,6 +947,98 @@ enable_sci_after_wake()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+//	#pragma mark - ACPI NVS memory
+
+
+/*!	Whether the firmware loses its ACPI NVS memory in S3. Its year tells, or
+	the line "acpi_nvs true" or "acpi_nvs false" in the settings of the sleep,
+	for a computer that is an exception.
+*/
+static bool
+firmware_loses_nvs()
+{
+	void* settings = load_driver_settings("sleep");
+	if (settings != NULL) {
+		const char* value = get_driver_parameter(settings, "acpi_nvs", NULL,
+			NULL);
+		bool keep = get_driver_boolean_parameter(settings, "acpi_nvs", false,
+			true);
+		unload_driver_settings(settings);
+		if (value != NULL)
+			return keep;
+	}
+
+	int32 year = 0;
+	smbios_module_info* smbios;
+	if (get_module(SMBIOS_MODULE_NAME, (module_info**)&smbios) == B_OK) {
+		year = r5_firmware_year(smbios->firmware_date());
+		put_module(SMBIOS_MODULE_NAME);
+	}
+	return year <= R5_ACPI_NVS_LAST_YEAR;
+}
+
+
+/*!	Gets the memory for the copy, while it can still be had. */
+static status_t
+prepare_nvs(char* reason, size_t size)
+{
+	MutexLocker locker(sNVSLock);
+	if (!firmware_loses_nvs()) {
+		free(sNVSCopy);
+		sNVSCopy = NULL;
+		return B_OK;
+	}
+	if (sNVSCopy != NULL)
+		return B_OK;
+
+	sNVS = (const r5_acpi_nvs_args*)get_boot_item(R5_ACPI_NVS_BOOT_ITEM, NULL);
+	uint64 total;
+	if (!r5_acpi_nvs_is_complete(sNVS, kNVSLimit, &total)) {
+		strlcpy(reason, "the boot loader did not say where the firmware keeps "
+			"its memory", size);
+		return B_NOT_SUPPORTED;
+	}
+	if (total == 0)
+		return B_OK;
+	sNVSCopy = (uint8*)malloc(total);
+	if (sNVSCopy == NULL) {
+		strlcpy(reason, "there is not enough memory to keep the firmware's",
+			size);
+		return B_NO_MEMORY;
+	}
+	INFO("keeps %" B_PRIu64 " bytes of the firmware's memory in %" B_PRIu32
+		" ranges\n", total, sNVS->count);
+	return B_OK;
+}
+
+
+/*!	Saves it after the firmware's _PTS, and puts it back before its _WAK. */
+static void
+copy_nvs(bool restore)
+{
+	if (sNVSCopy == NULL)
+		return;
+	uint8* copy = sNVSCopy;
+	for (uint32 i = 0; i < sNVS->count; i++) {
+		void* memory = (void*)(KERNEL_PMAP_BASE + sNVS->ranges[i].start);
+		size_t size = sNVS->ranges[i].size;
+		if (restore)
+			memcpy(memory, copy, size);
+		else
+			memcpy(copy, memory, size);
+		copy += size;
+	}
+	INFO("the firmware's memory is %s\n", restore ? "put back" : "kept");
+}
+// SPDX-SnippetEnd
+
+
+//	#pragma mark -
+
+
 status_t
 arch_sleep_init(struct kernel_args* args)
 {
@@ -901,8 +1069,32 @@ arch_sleep_init(struct kernel_args* args)
 		sVariableMTRRs = capabilities & 0xff;
 		sHasFixedMTRRs = (capabilities & kMTRRFixedSupported) != 0;
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Once, before the first sleep: the methods for it do not change.
+	acpi_module_info* acpi;
+	if ((cpu_sleep_flags() & R5_POWER_F_S3) != 0
+		&& get_module(B_ACPI_MODULE_NAME, (module_info**)&acpi) == B_OK) {
+		sWakeSources = acpi->get_wake_sources(ACPI_POWER_STATE_SLEEP_S3)
+			& R5_WAKE_CHOICES;
+		put_module(B_ACPI_MODULE_NAME);
+	}
+	// SPDX-SnippetEnd
 	return B_OK;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+uint32
+arch_sleep_wake_sources(void)
+{
+	return sWakeSources;
+}
+// SPDX-SnippetEnd
 
 
 status_t
@@ -944,15 +1136,26 @@ arch_sleep_check(char* reason, size_t size)
 		strlcpy(reason, "the firmware has no S3", size);
 		return B_NOT_SUPPORTED;
 	}
-	return B_OK;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	return prepare_nvs(reason, size);
+	// SPDX-SnippetEnd
 }
 
 
 status_t
 arch_sleep_enter(uint32 wakeAfter)
 {
-	if (get_module(B_ACPI_MODULE_NAME, (module_info**)&sACPI) != B_OK)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Its reference is the kernel's: the lock of the modules can be with a
+	// thread that waits for a disk, and the disks sleep.
+	sACPI = r5_sleep_acpi();
+	if (sACPI == NULL)
 		return B_NOT_SUPPORTED;
+	// SPDX-SnippetEnd
 
 	Thread* thread = thread_get_current_thread();
 	int32 cpuCount = smp_get_num_cpus();
@@ -985,8 +1188,14 @@ arch_sleep_enter(uint32 wakeAfter)
 	bool prepared = false;
 	bool alarm = false;
 	if (status == B_OK) {
-		// what may wake the computer: the lid and the buttons
-		sACPI->enable_wake_devices(ACPI_POWER_STATE_SLEEP_S3, true);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// what may wake the computer: the buttons, and what the Power page
+		// says of the lid, the keyboard and the mouse
+		sACPI->enable_wake_devices(ACPI_POWER_STATE_SLEEP_S3, true,
+			r5_sleep_allowed_sources());
+		// SPDX-SnippetEnd
 		armed = true;
 		if (wakeAfter != 0) {
 			alarm = prepare_rtc_alarm(wakeAfter);
@@ -1002,8 +1211,14 @@ arch_sleep_enter(uint32 wakeAfter)
 			(void (*)(void))(addr_t)low_page(kCodePage), 0);
 		prepared = true;
 			// also after an error: _PTS may have run
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		if (status != B_OK)
 			INFO("the firmware refused to prepare S3\n");
+		else
+			copy_nvs(false);
+		// SPDX-SnippetEnd
 	}
 
 	bool slept = false;
@@ -1084,6 +1299,12 @@ arch_sleep_enter(uint32 wakeAfter)
 			sACPI->leave_sleep_state(ACPI_POWER_STATE_SLEEP_S3, true);
 		}
 		if (slept) {
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			copy_nvs(true);
+			// SPDX-SnippetEnd
+
 			// The button that woke the computer is not a press for the power
 			// service. Interrupts are still off, so its handler did not run.
 			sACPI->reset_fixed_event(ACPI_EVENT_POWER_BUTTON);
@@ -1095,14 +1316,20 @@ arch_sleep_enter(uint32 wakeAfter)
 	if (message != NULL)
 		INFO("%s\n", message);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (slept)
+		r5_restore_irq_links(sACPI);
+	if (armed)
+		sACPI->enable_wake_devices(ACPI_POWER_STATE_SLEEP_S3, false, 0);
+	// SPDX-SnippetEnd
 	if (prepared)
 		sACPI->leave_sleep_state(ACPI_POWER_STATE_SLEEP_S3, false);
 	if (slept)
 		rtc_resync_from_hardware(sleepTime, wakeTime);
 	if (alarm)
 		disarm_rtc_alarm();
-	if (armed)
-		sACPI->enable_wake_devices(ACPI_POWER_STATE_SLEEP_S3, false);
 
 	if (pinned)
 		thread_unpin_from_current_cpu(thread);
@@ -1113,7 +1340,6 @@ arch_sleep_enter(uint32 wakeAfter)
 	if (!wasEnabled[0])
 		scheduler_set_cpu_enabled(0, false);
 
-	put_module(B_ACPI_MODULE_NAME);
 	INFO("%s\n", slept ? "awake again after S3" : "did not sleep");
 	return slept ? B_OK : status;
 }

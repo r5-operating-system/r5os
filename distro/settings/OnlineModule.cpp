@@ -20,7 +20,8 @@
 #define B_TRANSLATION_CONTEXT "Settings: Online accounts"
 
 
-class OnlineModule : public SettingsModule {
+class OnlineModule : public SettingsModule,
+	public SettingsRemadePage {
 public:
 	OnlineModule()
 		:
@@ -63,6 +64,25 @@ public:
 									status_t status = fPage->Revert();
 									fPage->UnlockLooper();
 									return status;
+								}
+	virtual	bool				CanRemakePage(BView* page) const
+								{
+									(void)page;
+									return fPage == NULL || !fPage->IsBusy();
+								}
+	virtual	void				SavePageState(BView* page,
+									BMessage* state) const
+								{
+									(void)page;
+									if (fPage != NULL)
+										fPage->SaveOpened(state);
+								}
+	virtual	void				RestorePageState(BView* page,
+									const BMessage& state)
+								{
+									(void)page;
+									if (fPage != NULL)
+										fPage->RestoreOpened(state);
 								}
 
 private:

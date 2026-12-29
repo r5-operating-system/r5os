@@ -23,42 +23,17 @@
 
 #include <vector>
 
+#include "GlassQuad.h"
+
+
+class Atlas;
+class BBitmap;
+class BView;
+
 
 namespace BGameKit {
 	class BPartyEffect;
 }
-
-
-enum QuadKind {
-	kQuadFill = 0,
-		// a rounded rectangle in one colour
-	kQuadGlass = 1,
-		// a tile of tinted glass: highlight over the upper half and a thin
-		// light edge; param is the strength of the edge
-	kQuadShadow = 2,
-		// a soft shadow; param is the blur in pixels
-	kQuadRing = 3,
-		// a ring with a glow outside it; param is the width
-	kQuadGlow = 4,
-		// a soft glow that fades outside the rectangle; param is the spread
-	kQuadStreak = 5,
-		// a band of light across the rectangle; uv: position 0 to 1, 0
-		// along x or 1 along y, the band's width as a share
-	kQuadImage = 6
-		// a picture of the atlas; uv: its rectangle, 0 to 1
-};
-
-
-// As the shaders read it: four vec4 per instance.
-struct Quad {
-	float				rect[4];
-		// left, top, width, height in pixels of the board
-	float				color[4];
-		// red, green, blue, alpha, 0 to 1, not premultiplied
-	float				shape[4];
-		// corner radius, kind, turn in radians, param
-	float				uv[4];
-};
 
 
 enum SceneState {
@@ -120,12 +95,19 @@ BRect					centered(float cx, float cy, float width,
 							float height);
 void					offset_quads(std::vector<Quad>& quads, size_t first,
 							float dx, float dy);
-// An atlas picture as a quad, centred, scaled by `scale`.
-Quad					image_quad(BRect source, float cx, float cy,
-							float scale, float alpha);
+// The picture at `source` in the atlas as a quad, centred, at its own size
+// (Atlas::SizeOf()) times `scale`.
+Quad					image_quad(const Atlas& atlas, BRect source,
+							float cx, float cy, float scale, float alpha);
 // Manrope ExtraBold, R5's system font for the numbers; the bold system
 // font when that face is not there.
 BFont					number_font(float size);
+
+// Draws `frame`, a bitmap with `scale` pixels to a unit, into the view from
+// its left top corner, one pixel of it on one pixel of the screen
+// (docs/design/SCALING.md). With the view's drawing mode.
+void					draw_frame(BView* view, const BBitmap* frame,
+							float scale);
 
 // The board glass behind the squares.
 void					add_board(std::vector<Quad>& quads, BRect frame,

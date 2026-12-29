@@ -66,6 +66,7 @@ public:
 			void				SetOnAC(bool onAC);
 			void				SetLidOpen(bool open);
 			void				PowerButtonPressed();
+			void				SleepButtonPressed();
 			void				Tick();
 				// from the service's timer: the display-off timeout, and
 				// the power source once more (an event can be missed)
@@ -91,23 +92,51 @@ public:
 	// Added 24 Dec 2026: PowerSleepListener, on the sleep's thread
 	virtual	void				GetSleepWatchers(
 									std::vector<BMessenger>& watchers);
-	virtual	void				DidWake(const BMessage& message);
+	virtual	bool				SleepStillWanted(sleep_cause cause);
+	virtual	void				AboutToSleep();
+	virtual	status_t			SleepScreens(bool sleep);
+	virtual	uint32				WakeSources();
+	virtual	void				DidWake(const BMessage& message,
+									sleep_cause cause);
+
+			void				SetSleep(PowerSleep* sleep);
+				// before the monitors: who puts the computer to sleep
+
+	// Added 25 Dec 2026, from the admin port
+			bool				MayAskForSleep(uid_t uid);
+				// the person on screen, as with the power button
+			status_t			RequestSleep(uint32 wakeAfter,
+									BString& reason);
+			void				SleepAllowed();
+				// an administrator turned it on again
 
 private:
 			void				_PostHoldsChanged(uid_t uid);
 			bool				_DisplayHeld();
 			void				_TellInputServer(bool everyTick);
 			void				_BroadcastHolds(uid_t uid);
-			enum lid_action {
-				kLidNothing,
-				kLidDisplayOff,
-				kLidSleep
-			};
+			lid_action			_LidAction();
+			bool				_AccountOnScreen(uid_t& uid);
+			bool				_SleepHeld();
+			void				_SleepTick(bigtime_t idle);
+			status_t			_Sleep(sleep_cause cause);
+			status_t			_Sleep(sleep_cause cause, uint32 wakeAfter,
+									BString& reason);
+			void				_NoteRefusal(sleep_cause cause,
+									status_t status, const char* reason);
+			void				_TellPerson(bigtime_t idle);
+			int32				_SendToAccount(uid_t uid,
+									const BMessage& message);
+			bool				_LockScreen();
+			void				_LidDisplayOff();
+			void				_ReadLid();
 
 			void				_ApplyProfile();
-			bool				_InitGUI();
+			status_t			_AskScreens(const bool* on,
+									bigtime_t& _idle, int32& _screens);
 			bool				_HasExternalDisplay();
-			void				_SetDisplay(bool on);
+			status_t			_SetDisplay(bool on);
+			void				_TurnDisplayOn();
 			void				_Broadcast(int32 change, int32 profile = -1);
 			void				_BroadcastMessage(const BMessage& message);
 			bool				_SleepWorks();
@@ -118,7 +147,6 @@ private:
 			BMessage			fSettings;
 			bool				fOnAC;
 			bool				fKnowSource;
-			bool				fLidClosed;
 			bool				fKnowLid;
 			int32				fProfile;
 				// the one last applied, -1 none yet
@@ -133,6 +161,14 @@ private:
 			std::set<uid_t>		fToldInputServer;
 			bool				fInputServerFailed;
 				// the last list did not reach input_server (logged once)
+			PowerSleep*			fSleep;
+			SleepDecision		fDecision;
+			SleepNotice			fNotice;
+			BString				fNoticeReason;
+			std::set<uid_t>		fToldSleepOff;
+				// who heard that the last wake failed
+			bool				fLockAfterWake;
+				// the lock screen did not come before the sleep
 };
 // SPDX-SnippetEnd
 

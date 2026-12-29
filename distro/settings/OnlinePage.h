@@ -56,12 +56,20 @@ public:
 	virtual	void				MessageReceived(BMessage* message);
 
 			status_t			Revert();
+			// An account is being added or signed in.
+			bool				IsBusy() const;
+
+			// For the page that replaces this one: the chosen account and what
+			// Revert puts back.
+			void				SaveOpened(BMessage* state) const;
+			void				RestoreOpened(const BMessage& state);
 
 private:
 			BView*				_BuildList();
 			BView*				_BuildAdd();
 			BMenuField*			_SecurityField(const char* name);
 
+			void				_SetProviderIcons();
 			void				_Reload();
 			void				_ShowSelected();
 			BString				_SelectedID() const;

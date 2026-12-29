@@ -7,6 +7,7 @@
 
 
 #include <Locker.h>
+#include <StringList.h>
 #include <SupportDefs.h>
 #include <Window.h>
 
@@ -17,6 +18,7 @@
 #include <vector>
 
 #include "DeskbarLink.h"
+#include "InstallPlanner.h"
 #include "Model.h"
 #include "PackageInfoListener.h"
 #include "ProcessCoordinator.h"
@@ -24,6 +26,7 @@
 
 
 class AppPage;
+class BButton;
 class BCardLayout;
 class BMessageRunner;
 class BScrollView;
@@ -47,7 +50,8 @@ namespace BAppearanceKit {
 	search field, Installed and Updates. The engine's processes run one at
 	a time from a queue.
 */
-class StoreWindow : public BWindow, public ProcessCoordinatorListener {
+class StoreWindow : public BWindow, public ProcessCoordinatorListener,
+	public InstallPlannerListener {
 public:
 								StoreWindow(bool firstRun);
 	virtual						~StoreWindow();
@@ -61,6 +65,10 @@ public:
 	// ProcessCoordinatorListener
 	virtual	void				CoordinatorChanged(
 									ProcessCoordinatorState& coordinatorState);
+
+	// InstallPlannerListener
+	virtual	void				PlansReady(const InstallPlanMap& plans, bool urgentDone);
+	virtual	void				PlansOutdated();
 
 			// From the model's threads.
 			void				PackagesChanged(uint32 changes);
@@ -88,6 +96,14 @@ private:
 			// what the app's row buttons say while it runs ("Installing…")
 	};
 
+	// An app's page that another app was opened from ("More like this")
+	struct AppVisit {
+		BString				packageName;
+		int32				tab;
+		int32				screenshot;
+		float				scroll;
+	};
+
 			void				_DispatchMessage(BMessage* message, BHandler* handler);
 			BView*				_BuildBottomBar();
 			BMenuBar*			_BuildMenuBar();
@@ -112,6 +128,8 @@ private:
 			void				_ShowPage(page which);
 			void				_ShowCategory(const BString& code);
 			void				_ShowApp(const BString& packageName);
+			void				_GoBack();
+			void				_UpdateBackButton();
 			void				_RebuildAll();
 			void				_RebuildPage(page which);
 			void				_UpdateColumns();
@@ -123,9 +141,15 @@ private:
 			void				_PopulateDetails(const PackageInfoRef& package);
 
 			void				_Install(const BString& name, const BString& depot,
-									const char* busyLabel = NULL);
+									const char* busyLabel = NULL,
+									const BStringList& approvedRemovals = BStringList());
+			void				_PlanInstalls();
+			void				_AskUpdateAll();
+			void				_UpdateAll(const BStringList& approvedRemovals);
+			bool				_InstallsQueued();
 			void				_SetBusy(const BString& name, const BString& label);
-			void				_Update(const BString& name);
+			void				_Update(const BString& name,
+									const BStringList& approvedRemovals = BStringList());
 			void				_SwitchToR5(const BString& name);
 			void				_Remove(const BString& name);
 			void				_Open(const BString& name);
@@ -168,10 +192,15 @@ private:
 			SearchPage*			fSearch;
 			AppPage*			fAppPage;
 			BScrollView*		fAppScroll;
+			BButton*			fAppBack;
 			InstalledPage*		fInstalled;
 			UpdatesPage*		fUpdates;
 			page				fPage;
 			page				fPageBeforeApp;
+			std::vector<AppVisit>
+								fVisits;
+				// the way back from the app shown: the apps before it, the
+				// last one first; then fPageBeforeApp
 
 			BLocker				fCoordinatorLock;
 			QueuedCoordinator	fRunning;
@@ -196,6 +225,9 @@ private:
 								fCachedScreenshots;
 				// the coordinate, archived, and its picture decoded on the
 				// engine's thread
+			InstallPlanMap		fNewPlans;
+			bool				fPlansArrived;
+			bool				fUrgentPlansDone;
 			int32				fWakePosted;
 			std::deque<BMessage>
 								fLocalMessages;
@@ -213,6 +245,13 @@ private:
 				// identifier: one that fails marks the picture missing
 			std::set<BString>	fRequestedDetails;
 			std::set<BString>	fNotNow;
+			InstallPlanner*		fPlanner;
+			bool				fPlansFresh;
+				// the plans of the updates are of what is installed now
+			bool				fUpdateAllWaits;
+				// Update all was asked for before those plans were there
+			bool				fUpdateAllAsks;
+				// its question is on the screen
 			BString				fStatus;
 };
 

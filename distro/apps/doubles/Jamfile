@@ -23,7 +23,9 @@ local sources =
 	DoublesApp.cpp
 	DoublesWindow.cpp
 	GameAbout.cpp
+	GameSettings.cpp
 	GlassBoardView.cpp
+	GlassQuad.cpp
 	GlassTiles.cpp
 	Scene.cpp
 	ScoreView.cpp
@@ -47,7 +49,7 @@ ObjectC++Flags VulkanRenderer.cpp :
 	;
 
 DoCatalogs Doubles :
-	application/x-vnd.R5-Doubles
+	x-vnd.R5-Doubles
 	:
 	$(sources)
 	;

@@ -13,6 +13,7 @@
 #include <Bitmap.h>
 #include <InterfaceDefs.h>
 #include <MessageRunner.h>
+#include <R5UI.h>
 #include <Window.h>
 
 #include <algorithm>
@@ -39,6 +40,8 @@ GlassBoardView::GlassBoardView(const char* name, const char* logName)
 	BView(name, B_WILL_DRAW | B_FRAME_EVENTS | B_NAVIGABLE),
 	fSceneLock("glass board scene"),
 	fPanel(make_color(246, 249, 253)),
+	fSceneWidth(0),
+	fSceneHeight(0),
 	fLogName(logName),
 	fThread(-1),
 	fWake(-1),
@@ -48,7 +51,8 @@ GlassBoardView::GlassBoardView(const char* name, const char* logName)
 	fMinimized(false),
 	fResized(0),
 	fFrameRunner(NULL),
-	fBuffer(NULL)
+	fBuffer(NULL),
+	fSoftwareScale(0)
 {
 	fWake = create_sem(0, "glass board wake");
 }
@@ -165,9 +169,27 @@ GlassBoardView::AttachedToWindow()
 {
 	BView::AttachedToWindow();
 	_UpdateColors();
+	_SetSceneSize(Bounds().Width() + 1, Bounds().Height() + 1);
+}
+
+
+void
+GlassBoardView::_SetSceneSize(float width, float height)
+{
 	fSceneLock.Lock();
-	SceneSizeChanged(Bounds().Width() + 1, Bounds().Height() + 1);
+	fSceneWidth = width;
+	fSceneHeight = height;
+	SceneSizeChanged(width, height);
 	fSceneLock.Unlock();
+}
+
+
+void
+GlassBoardView::_ScreenChanged()
+{
+	fSoftwareScale = 0;
+	fResized++;
+	WakeScene();
 }
 
 
@@ -193,9 +215,7 @@ GlassBoardView::_UpdateColors()
 void
 GlassBoardView::FrameResized(float width, float height)
 {
-	fSceneLock.Lock();
-	SceneSizeChanged(width + 1, height + 1);
-	fSceneLock.Unlock();
+	_SetSceneSize(width + 1, height + 1);
 	// The fallback's bitmap has the old size.
 	delete fBuffer;
 	fBuffer = NULL;
@@ -242,6 +262,7 @@ GlassBoardView::_RenderLoop(VulkanRenderer& renderer)
 {
 	std::vector<Quad> quads;
 	uint32 seenResize = fResized;
+	float scale = 1;
 	while (!fStop) {
 		if (fMinimized) {
 			acquire_sem_etc(fWake, 1, B_RELATIVE_TIMEOUT, 250000);
@@ -254,14 +275,26 @@ GlassBoardView::_RenderLoop(VulkanRenderer& renderer)
 				break;
 		}
 
+		// The swapchain has the size of the view in pixels, so it says how
+		// many pixels a unit has: also on a screen with another scale, and
+		// always the one of the images that are drawn.
+		uint32 width = renderer.Width();
+		uint32 height = renderer.Height();
 		fSceneLock.Lock();
+		scale = board_scale(width, height, fSceneWidth, fSceneHeight, scale);
+		fAtlas.SetScale(scale);
 		bigtime_t now = system_time();
 		SceneState state = BuildScene(now, fAtlas, quads);
 		rgb_color clear = fPanel;
 		fSceneLock.Unlock();
 
+		scale_quads(quads, scale, Atlas::kSize);
 		if (renderer.Draw(quads, fAtlas, clear) != B_OK)
 			break;
+		// Made again for another size: that size gets its frame at once,
+		// also when nothing moves.
+		if (renderer.Width() != width || renderer.Height() != height)
+			continue;
 
 		// FIFO paces the frames while something moves; otherwise wait for
 		// a change, or for the next step of the slow pulse.
@@ -301,13 +334,26 @@ GlassBoardView::Draw(BRect updateRect)
 		return;
 	}
 
+	if (fSoftwareScale == 0
+		&& (r5_window_scale(Window(), &fSoftwareScale) != B_OK
+			|| fSoftwareScale <= 0))
+		fSoftwareScale = 1;
+	const float scale = fSoftwareScale;
+
 	fSceneLock.Lock();
+	fAtlas.SetScale(scale);
 	SceneState state = BuildScene(system_time(), fAtlas, fSoftwareQuads);
 	fSceneLock.Unlock();
+	scale_quads(fSoftwareQuads, scale, Atlas::kSize);
 
-	// Into a bitmap first, so a frame never flickers. The bitmap is kept
-	// and made again only when the size changes.
+	// Into a bitmap first, so a frame never flickers. The bitmap has the
+	// pixels of the screen; it is kept and made again only when the size
+	// changes.
 	BRect bounds = Bounds();
+	if (scale != 1) {
+		bounds.Set(0, 0, floorf((bounds.Width() + 1) * scale) - 1,
+			floorf((bounds.Height() + 1) * scale) - 1);
+	}
 	if (fBuffer != NULL && fBuffer->Bounds() != bounds) {
 		delete fBuffer;
 		fBuffer = NULL;
@@ -335,9 +381,16 @@ GlassBoardView::Draw(BRect updateRect)
 		_DrawSoftware(view, fSoftwareQuads);
 		view->Sync();
 		fBuffer->Unlock();
-		DrawBitmap(fBuffer, B_ORIGIN);
-	} else
+		GlassTiles::draw_frame(this, fBuffer, scale);
+	} else {
+		if (scale != 1) {
+			// The quads are in pixels, this view counts in units.
+			BAffineTransform units;
+			units.ScaleBy(1 / scale);
+			SetTransform(units);
+		}
 		_DrawSoftware(this, fSoftwareQuads);
+	}
 	PopState();
 	_ScheduleFrame(state);
 }
@@ -435,6 +488,13 @@ GlassBoardView::MessageReceived(BMessage* message)
 			Invalidate();
 			break;
 		}
+
+		case B_SCREEN_CHANGED:
+			// Another scale, or the window went to a screen with another
+			// one.
+			_ScreenChanged();
+			BView::MessageReceived(message);
+			break;
 
 		case B_COLORS_UPDATED:
 			_UpdateColors();

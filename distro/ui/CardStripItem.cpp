@@ -26,6 +26,7 @@
 
 #include <Bitmap.h>
 #include <Message.h>
+#include <R5Icons.h>
 
 #include <algorithm>
 #include <new>
@@ -59,26 +60,12 @@ struct BCardStripItem::Data {
 static const char* kCardStripItemClassName = "BAppearanceKit::BCardStripItem";
 
 
-static BBitmap*
-copy_picture(const BBitmap* picture)
-{
-	if (picture == NULL || !picture->IsValid())
-		return NULL;
-	BBitmap* copy = new(std::nothrow) BBitmap(picture);
-	if (copy != NULL && !copy->IsValid()) {
-		delete copy;
-		copy = NULL;
-	}
-	return copy;
-}
-
-
 BCardStripItem::BCardStripItem(const char* title, const char* subtitle,
 	const BBitmap* picture)
 	:
 	fTitle(title),
 	fSubtitle(subtitle),
-	fPicture(copy_picture(picture)),
+	fPicture(r5_bitmap_copy(picture)),
 	fOwner(NULL),
 	fData(NULL)
 {
@@ -214,7 +201,7 @@ void
 BCardStripItem::SetPicture(const BBitmap* picture)
 {
 	delete fPicture;
-	fPicture = copy_picture(picture);
+	fPicture = r5_bitmap_copy(picture);
 	_Changed();
 }
 

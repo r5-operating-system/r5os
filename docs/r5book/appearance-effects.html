@@ -29,7 +29,7 @@
 		<section class="page-hero">
 			<span class="kit-label">libr5ui.so &middot; namespace BAppearanceKit</span>
 			<h1>Functions &amp; effects</h1>
-			<p>Small drawing helpers that Settings and Sign in share, and the calls a program uses to give its window a shadow, frosted glass or round corners.</p>
+			<p>Small drawing helpers that Settings and Sign in share, and the calls a program uses to give its window a shadow, frosted glass or round corners. The calls for the display scale are here too.</p>
 		</section>
 
 		<nav class="on-this-page" aria-label="On this page">
@@ -37,6 +37,7 @@
 			<ul>
 				<li><a href="#functions">Functions</a> &mdash; <code class="inline">r5_screen_draw()</code>, <code class="inline">r5_screen_caption()</code>, <code class="inline">r5_avatar_draw()</code>, and <code class="inline">r5_fill_round_rect()</code>.</li>
 				<li><a href="#window-effects">Window effects</a> &mdash; Desktop shadows, animations, and frosted glass hints.</li>
+				<li><a href="#scaling">Scaling</a> &mdash; How large the desktop is drawn, and how to keep your own bitmaps sharp.</li>
 			</ul>
 		</nav>
 
@@ -97,6 +98,13 @@ void r5_fill_ellipse(BView* view, BPoint center, float xRadius, float yRadius);<
 				<code class="inline">StrokeRoundRect()</code>: fill the shape in the line colour, then fill it again
 				inset by the line width (radius minus the width) in the face colour.</p></div>
 
+			<div class="member"><div class="sig">status_t r5_recent_date_string(time_t when, bool withTime, BString* _text);</div>
+				<p>Added 29 Dec 2026. A short date for a list, in the person's own format: "Today, 9:12 AM",
+				"Yesterday, 6:05 PM", "Dec 4", and "Aug 16, 2025" for another year. Without
+				<code class="inline">withTime</code> the first two are "Today" and "Yesterday". The text holds until
+				midnight, so a list that stays open asks again on another day. Show the full date where the exact time
+				matters. <code class="inline">B_BAD_VALUE</code> for a <code class="inline">NULL</code>
+				<code class="inline">_text</code> or a time that is no date.</p></div>
 			<div class="member"><div class="sig">status_t r5_replace_file(const char* path, const void* data, size_t size);</div>
 				<p>Added 30 Nov 2026. Replaces a whole file in a way that a crash or a power cut cannot leave
 				half written. The data goes to <code class="inline">path</code> plus <code class="inline">.tmp</code>
@@ -110,7 +118,8 @@ void r5_fill_ellipse(BView* view, BPoint center, float xRadius, float yRadius);<
 				file <code class="inline">mimeType</code> as its <code class="inline">BEOS:TYPE</code> before the
 				rename. The file therefore never appears in Tracker without its type, as a just-saved document with
 				the generic icon. <code class="inline">B_BAD_VALUE</code> for a <code class="inline">NULL</code> or
-				empty <code class="inline">mimeType</code>.</p></div>
+				empty <code class="inline">mimeType</code>. A disk that cannot store a type, such as a FAT stick,
+				gets the file without it.</p></div>
 <pre class="code"><span class="k">float</span> side = r5_avatar_icon_side(44);
 BBitmap* people = r5_mime_icon_bitmap(<span class="s">"application/x-vnd.Be-PEPL"</span>, side);
 r5_avatar_draw(<span class="k">this</span>, BRect(0, 0, 43, 43), people, <span class="k">true</span>);</pre>
@@ -164,7 +173,7 @@ MyWindow::MyWindow()
 
 			<div class="member"><div class="sig">status_t set_window_corner_radius(BWindow* window, float radius);</div>
 				<p>Rounds the corners of the program's own window. The radius is in pixels, from 0 (square, the
-				default) up to 64. This is meant for a window without a title tab, such as a panel or a floating
+				default) up to 64, and follows the <a href="#scaling">scale</a> by itself. This is meant for a window without a title tab, such as a panel or a floating
 				bar. A titled window already gets its corners from the decorator the user chose; Default (R5 Modern)
 				rounds every titled window with a radius of 18 at the default font size.</p>
 				<p>The window's frame is still the same rectangle. The corners are only cut out of what the window
@@ -182,6 +191,55 @@ PanelWindow::PanelWindow()
 	<span class="k">float</span> radius = roundf(18.0f * be_plain_font-&gt;Size() / 12.0f);
 	BAppearanceKit::set_window_corner_radius(<span class="k">this</span>, radius);
 }</pre>
+
+			<div class="member"><div class="sig">status_t set_window_corner_radii(BWindow* window, float leftTop, float rightTop, float leftBottom, float rightBottom);</div>
+				<p>As <code class="inline">set_window_corner_radius()</code>, with a radius for each corner. A radius
+				of 0 leaves that corner square. This is meant for a window that lies against the edge of another
+				window of the program, such as a bar on glass along the bottom.</p></div>
+
+			<div class="member"><div class="sig">status_t get_window_frame_radii(BWindow* window, float* leftTop, float* rightTop, float* leftBottom, float* rightBottom);</div>
+				<p>Gives the corners of the frame that the decorator draws round the window, in the units that
+				<code class="inline">set_window_corner_radii()</code> takes. They are 0 for a square frame and for a
+				window without a frame. A radius belongs to the outside of the frame, so take off the border for
+				something that lies inside it. A pointer may be <code class="inline">NULL</code>. Ask again when the
+				theme, the font or the look of the window changes, and when the window is activated: the user can
+				choose another decorator in Appearance, and no message tells the program.</p></div>
+
+<pre class="code"><span class="k">#include</span> &lt;WindowEffects.h&gt;
+
+<span class="k">void</span>
+GameWindow::RoundBar()
+{
+	<span class="k">float</span> left = 0;
+	<span class="k">float</span> right = 0;
+	BAppearanceKit::get_window_frame_radii(<span class="k">this</span>, NULL, NULL, &amp;left, &amp;right);
+	<span class="k">float</span> border = Frame().left - DecoratorFrame().left;
+	BAppearanceKit::set_window_corner_radii(fBar, 0, 0, std::max(0.0f, left - border),
+		std::max(0.0f, right - border));
+}</pre>
+
+			<div class="member"><div class="sig">status_t set_window_tab_button(BWindow* window, uint32 what);</div>
+				<p>Makes the tab of the program's own window a button. The decorator the user chose draws it as the
+				tab of the active window, and a click on it sends a message with <code class="inline">what</code> to
+				the window. The focus stays where it is. Nothing but the tab shows, so it can stand on the edge of
+				another window of the program. The width of the window is the most the tab can have.</p>
+				<p>A click counts when the button is released in the same part of the tab, as for the close box. The
+				close box sends the same message and no <code class="inline">B_QUIT_REQUESTED</code>. The user cannot
+				move, resize or activate such a window by its frame, or stack it with others, and it has no shadow.
+				A <code class="inline">what</code> of 0 gives the ordinary window back.</p>
+				<p>Use it when a panel without a frame needs a tab in the style of the theme: put a small titled
+				window in front of it, with its frame just inside the panel's upper edge. Give it
+				<code class="inline">B_AVOID_FOCUS</code>, so that it never gets the keyboard.</p></div>
+
+<pre class="code">BWindow* tab = <span class="k">new</span> BWindow(BRect(0, 0, 200, 20), <span class="s">"Tower"</span>, B_TITLED_WINDOW_LOOK,
+	B_FLOATING_SUBSET_WINDOW_FEEL, B_AVOID_FOCUS | B_NOT_MOVABLE | B_NOT_RESIZABLE
+		| B_NOT_ZOOMABLE | B_NOT_MINIMIZABLE);
+tab-&gt;AddToSubset(<span class="k">this</span>);
+BAppearanceKit::set_window_tab_button(tab, kMsgOpenTower);
+<span class="k">float</span> border = tab-&gt;Frame().left - tab-&gt;DecoratorFrame().left;
+tab-&gt;MoveTo(fBar-&gt;Frame().LeftTop() + BPoint(border, border));
+fBar-&gt;Show();
+tab-&gt;Show();</pre>
 
 			<div class="member"><div class="sig">status_t set_window_shadow(BWindow* window, enum window_shadow_kind kind);</div>
 				<p>Chooses the shadow of the program's own window. Shadows only show with the GPU.
@@ -242,6 +300,76 @@ BAppearanceKit::set_window_transition(window, BAppearanceKit::B_SLIDE_FROM_RIGHT
 				<strong>See also</strong>
 				<a href="haiku-additions.html#decorator">Decorator hooks</a>
 				<a href="icons-kit.html#tray-symbols">Tray symbols</a>
+			</div>
+		</section>
+
+		<section class="entry" id="scaling">
+			<div class="entry-header"><h2 class="plain">Scaling</h2><span class="kind">&lt;R5UI.h&gt;</span></div>
+			<table class="facts">
+				<tr><th>Declared in</th><td>&lt;R5UI.h&gt;</td></tr>
+				<tr><th>Library</th><td>libr5ui.so</td></tr>
+				<tr><th>First user</th><td>Display</td></tr>
+			</table>
+
+			<p>A person can have the desktop drawn larger, up to 300 %, with Scale on the Display page of Settings. A program does not have to do anything for that. A window of 400 by 300 stays 400 by 300, a font of 12 stays 12, and <code class="inline">BScreen::Frame()</code> gives the screen in the same units. <code class="inline">app_server</code> draws text, lines and shapes at their real size, so they stay sharp.</p>
+			<p>Icons stay sharp too, as long as you make them again after a change (<a href="icons-kit.html#sharp-pictures">Sharp pictures</a>). Any other bitmap is the exception. One of 32 by 32 pixels, shown at 200 %, is enlarged. If your program makes its own bitmaps, ask for the scale, make the bitmap that much larger, and draw it into a rectangle of the size it had before.</p>
+
+<pre class="code"><span class="k">#include</span> &lt;R5UI.h&gt;
+
+<span class="k">void</span>
+MyView::Draw(BRect updateRect)
+{
+	<span class="c">// fPicture was made side * fScale pixels wide and high</span>
+	DrawBitmap(fPicture, fPicture-&gt;Bounds(), BRect(0, 0, fSide - 1, fSide - 1));
+}
+
+
+<span class="k">void</span>
+MyWindow::ScreenChanged(BRect frame, color_space mode)
+{
+	<span class="k">float</span> scale;
+	<span class="k">if</span> (r5_window_scale(<span class="k">this</span>, &amp;scale) == B_OK)
+		fView-&gt;SetScale(scale);		<span class="c">// makes fPicture again</span>
+}</pre>
+
+			<p>Almost everything a program counts is in units, and one unit is one pixel only at 100 %. These are the
+			places where the difference shows:</p>
+			<table class="spec">
+				<tr><th>What</th><th>Counted in</th></tr>
+				<tr><td>Frames of windows and views, fonts, line widths, the pointer, <code class="inline">BScreen::Frame()</code>, <code class="inline">r5_screen_work_area()</code></td><td>Units</td></tr>
+				<tr><td><code class="inline">BScreen::GetMode()</code> and <code class="inline">SetMode()</code></td><td>Pixels. For the room on the desktop, use <code class="inline">Frame()</code>.</td></tr>
+				<tr><td><code class="inline">BScreen::GetBitmap()</code> and <code class="inline">ReadBitmap()</code></td><td>Units. The picture is made smaller to the size of <code class="inline">Frame()</code>.</td></tr>
+				<tr><td>A <code class="inline">BBitmap</code></td><td>One pixel of the bitmap is one unit. It is enlarged, unless it has a sharp picture.</td></tr>
+				<tr><td>The surface of a <a href="vulkan.html#present">Vulkan view</a></td><td>Pixels, so it is sharp.</td></tr>
+				<tr><td>A <code class="inline">BGLView</code> and a <code class="inline">BDirectWindow</code></td><td>Units. The result is enlarged.</td></tr>
+				<tr><td>A <code class="inline">BWindowScreen</code></td><td>Pixels. The desktop goes to 100 % while it has the screen.</td></tr>
+				<tr><td>A pattern, such as <code class="inline">B_MIXED_COLORS</code></td><td>Pixels, at every scale.</td></tr>
+			</table>
+			<p>Do not multiply your own sizes by the scale. <code class="inline">app_server</code> already does that,
+			and they would grow twice. Sizes that follow the font, such as <code class="inline">be_plain_font-&gt;Size() / 12</code>,
+			are fine: someone who chose a larger font as well asked for both. In Safe mode the scale is always 100 %.</p>
+
+			<div class="member"><div class="sig">status_t r5_screen_scale(screen_id id, float* scale);
+status_t r5_window_scale(const BWindow* window, float* scale);</div>
+				<p>The scale a screen, or the screen a window is on, is drawn at now: 1.0, 1.25, 1.5, 1.75, 2.0, 2.5
+				or 3.0. In Safe mode it is always 1.0. Call the second one from the window&rsquo;s own thread, or with
+				the window locked. Every window gets <code class="inline">B_SCREEN_CHANGED</code> when the scale changes, with the new
+				one in <code class="inline">float "r5:scale"</code>.</p>
+				<p>Two screens can have different scales. A window has the scale of the screen that holds most of
+				it, and the part that hangs over another screen is resized to fit there. When a person drags your
+				window to the other screen and lets go, it gets <code class="inline">B_SCREEN_CHANGED</code> with the new
+				scale. So ask for the scale of your window, not of the main screen.</p></div>
+			<div class="member"><div class="sig">status_t r5_screen_recommended_scale(screen_id id, float* scale);
+status_t r5_screen_scale_steps(screen_id id, float* scales, int32* count);
+status_t r5_screen_chosen_scale(screen_id id, float* scale);
+status_t r5_set_screen_scale(screen_id id, float scale);</div>
+				<p>These are for Settings. They give the step R5 recommends, the steps the screen has room for and
+				the step the person chose, and they choose another one. Each screen has its own. The choice is kept for
+				each person and each monitor, and it needs no administrator. Leave the choice to the person: a program should not change it.</p></div>
+
+			<div class="see-also">
+				<a href="appearance-controls.html#BScreenArrangement">BScreenArrangement</a>
+				<a href="icons-kit.html">Icons Kit</a>
 			</div>
 		</section>
 	</main>

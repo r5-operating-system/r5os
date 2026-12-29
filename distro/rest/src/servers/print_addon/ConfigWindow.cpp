@@ -262,6 +262,9 @@ ConfigWindow::ConfigWindow(config_setup_kind kind, const char* printer,
 // SPDX-License-Identifier: MIT
 	if (fRequest != NULL)
 		fRequest->FindMessage(kPrintSettingsAttribute, &fProgramSettings);
+	// Not a setting: it must not be kept with the printer's.
+	fDocumentPaper = fProgramSettings.GetString("r5:document_paper", "");
+	fProgramSettings.RemoveName("r5:document_paper");
 // SPDX-SnippetEnd
 	PrinterForMimeType();
 
@@ -784,6 +787,13 @@ ConfigWindow::UpdateUI()
 		} else
 			pageFormat << B_TRANSLATE("Undefined");
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// The program gives every page the size it has in the document.
+		if (fDocumentPaper.Length() > 0 && fDocumentPaper == fPrinterName)
+			pageFormat = B_TRANSLATE("As in the document");
+// SPDX-SnippetEnd
 		fPageFormatText->SetText(pageFormat.String());
 
 		// display information about job

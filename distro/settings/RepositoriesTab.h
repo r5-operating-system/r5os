@@ -65,6 +65,12 @@ public:
 			status_t			Revert();
 			status_t			ApplyDefaults();
 
+			// A repository is being turned on or refreshed.
+			bool				IsBusy() const;
+			// What Revert puts back, for the tab that replaces this one.
+			void				SaveOpened(BMessage* state) const;
+			void				RestoreOpened(const BMessage& state);
+
 	// True when a Settings search for "text" means this tab: the text is
 	// in the tab's own search words and not in "pageWords", the words of
 	// the rest of the page.

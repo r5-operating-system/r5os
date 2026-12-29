@@ -5,7 +5,7 @@
 
 What has to change so that R5 can be used with a finger or a pen: from the touch controller to the application, turning the screen, a folded computer, an on-screen keyboard, sizes, and a Settings page.
 
-This is a design only. Nothing here is built. Each step at the end gets a brief of its own.
+This is the design. What is built says so, with its date. Each step at the end gets a brief of its own.
 
 "The reference convertible" is the AMD64 test computer with a touch screen that folds all the way round. "Not yet investigated" means exactly that: nobody has looked, or what was found does not answer it.
 
@@ -98,8 +98,7 @@ air/OS's hinge driver is for another kind of hardware and was left out of R5 on 
 
 ### What is not known about the reference convertible
 
-- The exact report layout. R5 writes the descriptor to `/tmp` at each start, but it was never collected.
-- What its second tablet is. The controller publishes two, which would fit a finger and a pen, but that is a guess, and there is no pen here to test with.
+- What its second tablet is for. The recording of 25 Dec 2026 shows that it is a pen, with a report of its own; there is no pen here to test with.
 - How it reports that it is folded, and whether the firmware itself turns off the keyboard.
 - Which sensors are behind the AMD Sensor Fusion Hub. The device is present (PCI `1022:15e4`), and R5 has no driver.
 
@@ -120,6 +119,18 @@ air/OS's hinge driver is for another kind of hardware and was left out of R5 on 
 **Options.** (a) Repair these one by one in Haiku's file. (b) Take air/OS's version of both files, which already handles all fingers and the bounds, and add the fix for `screen_where` from RenkuOS.
 
 **Recommendation: b.** It is one change, it brings the fingers that 1.3 needs, and it avoids repairing code that is then replaced. Each fault above is checked in the result.
+
+**Built (step 1, 25 Dec 2026).** From the recording: the touch screen sends up to five fingers in one report of 61 bytes and says that it follows ten, so six or more come in two reports. A finger has a tip switch, a number, a width, a height and a place; there is no confidence bit and no "in range". The glass gives its size in millimetres. The faults, in the result:
+
+| Fault | Now |
+|---|---|
+| Click count 0 | The tip counts as a click; the filter of 1.2 counts taps |
+| The press before the move | The move goes first, in the tablet add-on and in the one for virtio |
+| `screen_where` of the press | app_server takes the place from the press and the release too (RenkuOS) |
+| No release when out of range | A pen that is down and goes out of range is released. A finger screen without that bit was never affected |
+| `fSwitches[5]` | Bounded. The first seven writes past it hit fields that are set right after it or are not used (pressure, range, tilt). With the five fingers of the reference convertible nothing was written past it. So it probably does not explain #2576 |
+
+One fault was not in the table and was found while reading: a report that came in while no one was waiting for it was lost. A finger and a pen share one input, so the last report, "lifted", could be the one, and the button stayed down. The driver keeps up to 32 reports for a touch screen or pen now, and 16 for the I2C touchpad, which had the same fault. The keyboard and mouse handlers wait in the same way and were left as they are.
 
 ### 1.2 Programs that only know a mouse
 
@@ -148,6 +159,21 @@ The filter cannot know on its own what is under the finger. app_server can: it k
 
 A tap must stay a real event of a device (`be:r5_event`), or windows of the system refuse it. The filter runs inside input_server, so this holds if it changes the original message instead of making a new one. This is checked in the step that builds it.
 
+**Built (step 2, 25 Dec 2026).** `distro/rest/src/add-ons/input_server/filters/touch`. `TouchGestures.cpp` decides, without messages or threads, and is tested on the host; `TouchFilter.cpp` turns that into messages. The owner's choices of 25 Dec 2026: the menu of press and hold opens **when the finger is lifted** (the circle grows once it was held long enough), and the mouse arrow **disappears** at the first touch and comes back with the mouse or the touchpad.
+
+| What | Value |
+|---|---|
+| Play before a finger scrolls | 3 mm, or 20 units when the glass does not say how large it is |
+| Press and hold | 500 ms, or 250 to 800 on the Touch screen page |
+| Second tap | Within the double-click time; it counts at the place of the first tap when it is within twice the play |
+| Glide | From 250 units a second, slower by a factor e every 0.35 s, at most 6000. A new touch stops it and clicks nothing |
+
+The filter runs in input_server and so its messages are marked as real there, like those of the device. What another program puts in is not.
+
+What is under the finger: the filter sends app_server the place of a new touch, and app_server answers over the administrator port (`r5_admin_send()`; input_server takes the answer only from uid 0). It says "drags" for a tab, an edge or a corner of a window and for a view with the flag **`B_TOUCH_DRAGS`** (bit 17, in `View.h`). Haiku's scroll bars, sliders, color controls and split views have it, and in R5 the arrangement of screens in Display, the color picker, Sound Recorder's tracks, GLTeapot, Double Pebbles, Patience and WavePebble 3D. Without an answer in 100 ms the finger scrolls.
+
+A page follows the finger exactly when it uses `BScrollBar` or reads `be:wheel_pixel_delta_y`. A program that knows only whole wheel steps scrolls in steps.
+
 ### 1.3 Several fingers and pinch
 
 **Missing.** Everything after the driver. No message for a second finger exists in Haiku.
@@ -160,7 +186,23 @@ A tap must stay a real event of a device (`be:r5_event`), or windows of the syst
 - A touch message: all fingers, each with an identity, a phase, a position and, where present, the pressure.
 - A view asks for them in the way `SetEventMask()` works. A view that receives raw touches is not filtered.
 
-Names and numbers are chosen in the step itself. They are additions to `InterfaceDefs.h` and `Input.h`; the size of `BView` and its virtual functions do not change. A view flag needs a free bit; which one is not yet investigated.
+Names and numbers are chosen in the step itself. They are additions to `InterfaceDefs.h` and `Input.h`; the size of `BView` and its virtual functions do not change. The flags of a view have bits left; 17 is `B_TOUCH_DRAGS` (1.2).
+
+**Built (step 3, 25 Dec 2026).** A view asks with `SetEventMask(B_PINCH_EVENTS)` or `SetEventMask(B_TOUCH_EVENTS)` (`View.h`). `Input.h` has the messages: `B_PINCH_CHANGED` and `B_TOUCH_CHANGED`. Unlike the other events of a mask, these only come for fingers in the view, or in a child that does not ask itself. R5Book, "B_PINCH_CHANGED" and "B_TOUCH_CHANGED", is the description for programs.
+
+| Two fingers | What happens |
+|---|---|
+| Both the same way | It scrolls, in every view |
+| Apart or together | A pinch in a view that asks; elsewhere they scroll with the point between them |
+| Resting or tapping | Nothing is clicked, no menu opens |
+| One is lifted | It ends. The other does nothing until all are up |
+| A second one while the first drags | It is ignored |
+
+Which of the two it is, is decided once: when they moved more than the play of 1.2, by whether the distance between them changed more than their middle moved. A pinch begins at scale 1 at that moment. The driver gives all fingers at once now (`MS_READ_CONTACTS`, `keyboard_mouse_driver.h`), up to ten, each with the number it keeps. There is no pressure in the message: the reference convertible does not report it.
+
+The touchpad sends the same pinch to the view under the pointer. I2C touchpads and Elan touchpads say how far apart the fingers are; PS/2 touchpads do not, and do not pinch.
+
+Aomi asks for a pinch when its engine has `r5_servo_pinch()` (r5servo 0.9.0-6). The page is enlarged around the point between the fingers, without a new layout.
 
 ### 1.4 Palms
 
@@ -168,11 +210,15 @@ Names and numbers are chosen in the step itself. They are additions to `Interfac
 
 **Recommendation: a and c.** (b) only if the test shows it is needed: thresholds guessed without a measurement are wrong on the next computer.
 
+**Built (step 3, 25 Dec 2026).** Both. A contact that the controller calls a palm does nothing, and a finger that becomes one is canceled: nothing is clicked. While a pen is near the glass or on it, fingers do nothing, and one that was down when the pen came is canceled. **The reference convertible has no confidence bit** (1.1), so there only the controller itself can leave a palm out, and the pen. Whether (b) is needed there is not yet investigated.
+
 ### 1.5 Pen
 
-**Exists.** The tablet code passes on pressure, tilt and the eraser, and Haiku programs can read `be:tablet_pressure`. **Missing.** Pen and finger are not told apart, and the button on a pen has no setting.
+**Exists.** The tablet code passes on pressure, tilt and the eraser, and Haiku programs can read `be:tablet_pressure`. **Missing.** Pen and finger are not told apart, and the button on a pen has no setting (it has one since step 4).
 
 **Recommendation.** The pen stays a precise pointer, as now: it draws, selects and drags at once, without the filter. The pen button gives a secondary click by default. Hover moves the pointer. Handwriting is not part of this design.
+
+**Built (step 3, 25 Dec 2026).** The pen is told apart from a finger by its own report and skips the filter. With the button on the pen held, the tip gives a secondary click. The button alone, without the tip, clicks too, as before. Not tried with a real pen.
 
 ## 2. The right screen
 
@@ -181,6 +227,8 @@ Names and numbers are chosen in the step itself. They are additions to `Interfac
 **Options.** (a) Always the main screen. (b) Always the built-in panel. (c) A built-in touch screen (I2C) belongs to the built-in panel; a USB touch screen gets a choice of screen.
 
 **Recommendation: c.** The choice is kept per device and per monitor, with the key that Display already uses for a monitor. A USB touch screen starts on the screen whose size in millimetres matches the report descriptor, and otherwise on the main screen. When the panel is off, its touches are ignored.
+
+**Built (25 Dec 2026)**, and since step 4 with the choice of a screen for a touch screen that is not built in (the Touch screen page). `r5_find_touch_screen()` in `distro/rest/src/servers/input/R5TouchScreenPlace.h` is the rule. A driver that cannot say which screen is built in (VESA, QEMU) gets the screen it does not know, or else the main one. A pen of a display goes with its touch screen.
 
 input_server maps the position once: device, then the turn of that screen, then the rectangle of that screen. The result is in the units programs use, so the Scaling design (`docs/design/SCALING.md`) needs one more factor in the same place and no second mapping.
 
@@ -254,6 +302,30 @@ Linux's `amd-sfh` is GPL-2.0-or-later and new R5 code is MIT, so nothing is copi
 input_server ignores the built-in keyboard and touchpad; this needs to know which keyboard is the built-in one. The state is kept by a service in the family of the Power Kit, and announced to programs with a message.
 
 **Options for who keeps the state.** (a) A new server. (b) `power_daemon`, which already watches the lid. **Recommendation: b,** because it has the lid, the chassis type and the settings already.
+
+### 4.4 What is built: the accelerometer
+
+Since 25 Dec 2026 R5 has a driver for the accelerometer behind the AMD Sensor Fusion Hub, PCI `1022:15e4` (`amd_sfh`, option a of 4.2). It has not run on a real computer yet. The facts it is written from are in `docs/specs/AMD-SFH-SPEC.md`.
+
+- **For programs:** `/dev/sensor/accelerometer/<n>` with air/OS's `accelerometer.h`. `r5_accelerometer.h` adds the raw numbers of the sensor and `r5_accelerometer_down()`, which says which edge of the screen is down.
+- **Who may open it:** the person whose desktop is shown, and root (`kR5DeviceModes` in devfs, a seat device like a joystick). When another person's desktop comes to the front, the device goes to that person; a program that has it open keeps it.
+- **`r5accel`** in the Terminal shows what is measured, `r5accel --watch` twice a second.
+- **It runs only while a program has it open.** The first open starts it, the last close stops it. A sleep stops it too, and the next read after the wake starts it again.
+- **What waits:** an open at most 1 second for the hub, normally 2 ms; the first read at most until 1 second after the start, normally 200 ms. Both end when the program gets a signal. The last close, a sleep and a shutdown wait at most 250 ms, normally 1 ms. After a start that failed, the next one is tried after 10 seconds; until then an open returns the same error at once.
+- **The memory the hub writes to** is one page, always the same one. It is not freed while the hub may still write to it. After every stop the hub loses its access to memory (PCI bus mastering).
+- **What counts as an answer:** the number of the accelerometer, no error, and the state that was asked for. The register keeps the last answer, so R5 looks at it before each command. After one stop without an answer, later ones are not believed either, because they can be the late answer to that one. The page is then kept until the next start of the computer. A register that reads all ones is a device that is gone; that ends the wait with an error.
+- **1 g is taken as 9,807.** That is a choice, not proven. The facts leave 9,807 and 10,000. At rest the values were 9 after a division by 1000, never 10, which fits 9,807 better. `r5accel` prints the raw numbers and their length, so one start of the computer settles it. The difference is 2 %, too little to matter for turning.
+- **Not used:** the gyroscope and the operating-mode sensor, which do not answer for ten seconds. Chromebooks and the HP ProBook x360 435 G7 are not supported; the last one needs interrupts. The older protocol (V1) is off: it has never been tested, and it never says that it stopped, so there the page is kept for good. `v1 true` in `/boot/system/settings/kernel/drivers/amd_sfh` turns it on; the syslog says so. The two HP ENVY x360 models for which the driver corrects the list of sensors (13-ag0xxx and 15-cp0xxx) need that setting too when their hub speaks V1.
+
+**What turning by itself (#5815, #5818) needs from it.** A program that keeps the device open while turning is allowed, reads it about five times a second, and asks `r5_accelerometer_down()`. It turns after about half a second of the same edge, and keeps the last one for "unknown" and for a flat screen. It closes the device when turning is locked or not allowed, so that the hub stops.
+
+**What one accelerometer can and cannot say about folding (#5816).** It is behind the screen, and says how the screen is held.
+
+- Top edge down fits a tent. It is also a laptop that somebody holds upside down.
+- Left or right edge down is nearly always somebody who holds it as a tablet.
+- A laptop and a stand look the same, and so do a tablet on a table and a laptop that is opened flat (180 degrees).
+
+So it can never be the reason to turn the keyboard off. The folded state needs another source.
 
 ## 5. On-screen keyboard
 
@@ -338,16 +410,26 @@ A box for hardware that is not there is left out, so a USB touch screen on a des
 
 An own icon is needed. The mockup uses the one of Display.
 
+**Built (step 4, 25 Dec 2026):** the boxes Fingers, Pen and Try it. The other three come with the steps that make them work. The owner's choices of 25 Dec 2026:
+
+- Fingers and Pen on the left, Try it on the right over the full height, until the later boxes are there.
+- The icon is the flat screen with a hand on the glass, without the wrench.
+- Try it names what was done: Tap, Double tap, Press and hold, Drag, Scroll, Pinch.
+- The subtitle is the full line at once.
+- Turning the touch screen off without a mouse or a touchpad asks first, and turns it on again after 12 seconds without an answer.
+
+The values are in `distro/rest/headers/private/input/touchscreen_settings.h`, one file per person (`Touchscreen_settings`). The page writes it and sends the values to input_server, which reads the file when another person comes on screen. Sign in uses the defaults. `docs/SETTINGS.md` describes the page.
+
 ## Steps
 
-Each step is useful by itself. "QEMU" is `usb-tablet` for one finger, `virtio-multitouch-pci` for more (present in the QEMU 10.2.1 we use), and a command that pretends the computer is folded, as air/OS's `tabletmode` does. Haiku's `virtio_input` reads one point only, so step 3 extends it first.
+Each step is useful by itself. "QEMU" is `usb-tablet` for one finger, `virtio-multitouch-pci` for more (present in the QEMU 10.2.1 we use), and a command that pretends the computer is folded, as air/OS's `tabletmode` does. Haiku's `virtio_input` knew no touch screen; step 1 added it. The test is `scripts/touch-guest.sh`.
 
 | Step | What | QEMU can test | Needs the reference convertible |
 |---|---|---|---|
 | 0 | Linux capture (below), and collect the HID descriptor from R5 | nothing | all of it, one session |
 | 1 | One finger works: the faults of 1.1, the built-in panel, no touch when the panel is off | click count, position, order, two screens | the real reports, HDMI as main screen |
 | 2 | The filter: tap, scroll, glide, press and hold, drag | everything with one finger | whether times and distances feel right |
-| 3 | More fingers, pinch, palms, pen; pinch in Aomi (#5342) | fingers and pinch; a simple pen with `usb-wacom-tablet` | palms. A real pen needs another computer |
+| 3 | More fingers, pinch, palms, pen; pinch in Aomi (#5342) | fingers and pinch. No pen: `usb-wacom-tablet` is a drawing tablet with a driver of its own | palms. A real pen needs another computer |
 | 4 | Touch screen page (#5671), with the boxes that work by then | everything | nothing extra |
 | 5 | On-screen keyboard on the desktop, then Sign in, lock screen, administrator prompt, installer and recovery | everything, including that another program cannot type | whether the size feels right |
 | 6 | Rotation by hand, with touch turned along | all four directions; with Lavapipe, CPU drawing and Safe mode | the GPU path and the pointer |
@@ -361,7 +443,7 @@ Steps 4, 5, 6 and 8 do not wait for the sensors. To save the owner's time the re
 
 ### The one Linux capture (step 0)
 
-All in one session on the reference convertible, by a script, so nothing has to be typed:
+All in one session on the reference convertible, by a script, so nothing has to be typed. The script is `scripts/hw-trace/capture-laptop.sh`, steps `fold` and `touch`, in the same start as the recording for sleep; `docs/design/SLEEP-LINUX-CAPTURE.md`, "Folding", says where each of these is saved:
 
 1. The HID report descriptors, and raw reports of one finger, five fingers and a palm.
 2. `evtest` of the touch screen, the keyboard, the touchpad and the tablet switch, while folding to tent, stand and tablet, and back.
@@ -375,7 +457,7 @@ Raw captures stay out of the repository, because they can contain serial numbers
 
 ## Open questions
 
-None for the owner. Still to be investigated, by the step that needs it: a free view flag (step 3), input methods in WebPositive and Aomi (step 5), turning in Display Core and its pointer (step 6), which keyboard is the built-in one (step 7).
+None for the owner. Still to be investigated, by the step that needs it: input methods in WebPositive and Aomi (step 5), turning in Display Core and its pointer (step 6), which keyboard is the built-in one (step 7).
 
 ## Sources
 

@@ -54,6 +54,11 @@ All rights reserved.
 #include <time.h>
 #include <unistd.h>
 #include <algorithm>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <vector>
+// SPDX-SnippetEnd
 
 #include <fs_index.h>
 #include <fs_info.h>
@@ -174,31 +179,11 @@ TReplicantTray::TReplicantTray(TBarView* barView)
 	fClockMargin(12.0f),
 	fAlignmentSupport(false)
 {
-	// scale replicants by font size
-	fMaxReplicantHeight
-		= std::max(gMinReplicantHeight, (float)static_cast<TBarApp*>(be_app)->TeamIconSize());
-	// but not bigger than TabHeight which depends on be_bold_font
-	// TODO this should only apply to mini-mode but we set it once here for all
-	fMaxReplicantHeight = std::min(fMaxReplicantHeight, fBarView->TabHeight() - 1);
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-	// The installer's pill: the Wi-Fi and battery symbols as tall as its
-	// language and keyboard items (mockup n1, about 16), not the 30 of the
-	// Compact layout's team icons (owner, 8 Dec 2026).
-	if (R5Deskbar::InstallerMode())
-		fMaxReplicantHeight = std::min(fMaxReplicantHeight, R5Deskbar::Size(18));
+	_InitSizes();
 // SPDX-SnippetEnd
-	// TODO: depends on window size... (so use something like
-	// max(129, height * 3), and restrict the minimum window width for it)
-	// Use bold font because it depends on the window tab height.
-	fMaxReplicantWidth = 129;
-
-	fMinTrayHeight = kGutter + fMaxReplicantHeight + kGutter;
-	if (fBarView != NULL && fBarView->Vertical()
-		&& (fBarView->ExpandoState() || fBarView->FullState())) {
-		fMinimumTrayWidth = gMinimumWindowWidth - kGutter - gDragRegionWidth;
-	}
 
 	// Create the time view
 	fTime = new TTimeView(fMinimumTrayWidth, fMaxReplicantHeight + 1, fBarView);
@@ -212,6 +197,103 @@ TReplicantTray::~TReplicantTray()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+//!	The sizes that come from the plain and the bold font.
+void
+TReplicantTray::_InitSizes()
+{
+	fPlainFontSize = be_plain_font->Size();
+	fMinimumTrayWidth = gMinimumTrayWidth;
+	// An item is as tall as the icon of a team, and in the tab of the window
+	// when that is lower. TabHeight() depends on the bold font.
+	const float iconSize = static_cast<TBarApp*>(be_app)->TeamIconSize();
+	fMaxReplicantHeight = std::min(std::max(gMinReplicantHeight, iconSize),
+		fBarView->TabHeight() - 1);
+	// The installer's pill: the Wi-Fi and battery symbols as tall as its
+	// language and keyboard items (mockup n1, about 16), not the 30 of the
+	// Compact layout's team icons (owner, 8 Dec 2026).
+	if (R5Deskbar::InstallerMode()) {
+		fMaxReplicantHeight = std::min(fMaxReplicantHeight,
+			R5Deskbar::Size(18));
+	}
+	fMinTrayHeight = fMaxReplicantHeight + 2 * kGutter;
+	fMaxReplicantWidth = 129;
+	if (fBarView->Vertical()
+		&& (fBarView->ExpandoState() || fBarView->FullState()))
+		fMinimumTrayWidth = gMinimumWindowWidth - kGutter - gDragRegionWidth;
+}
+
+
+void
+TReplicantTray::_InitPadding()
+{
+	fTrayPadding = ceilf(be_control_look->ComposeSpacing(kTrayPadding) / 2);
+	fClockMargin = fTrayPadding * 4;
+}
+
+
+/*!	The system fonts changed. An item is told how large it may be when it is
+	made, so the items the Deskbar loads itself are loaded again. An item that
+	a program added keeps its size until that program adds it again.
+*/
+void
+TReplicantTray::FontsChanged()
+{
+	const bool resized = fPlainFontSize != be_plain_font->Size();
+	const float heightBefore = fMaxReplicantHeight;
+	_InitSizes();
+	_InitPadding();
+#ifdef DB_ADDONS
+	if (resized || heightBefore != fMaxReplicantHeight)
+		_ReloadAddOns();
+#endif
+	RealignReplicants();
+}
+
+
+#ifdef DB_ADDONS
+//!	The list of saved items (fAddOnSettings) stays as it is.
+void
+TReplicantTray::_ReloadAddOns()
+{
+	if (fItemList == NULL)
+		return;
+
+	std::vector<entry_ref> refs;
+	for (int32 i = 0; i < fItemList->CountItems();) {
+		DeskbarItemInfo* item = (DeskbarItemInfo*)fItemList->ItemAt(i);
+		BEntry entry(&item->entryRef);
+		int32 index;
+		int32 id;
+		BView* view = NULL;
+		if (item->isAddOn && entry.InitCheck() == B_OK && entry.Exists())
+			view = ViewAt(&index, &id, item->id, false);
+		if (view == NULL) {
+			i++;
+			continue;
+		}
+
+		refs.push_back(item->entryRef);
+		if (view->Name() != NULL)
+			fHiddenByPill.Remove(view->Name());
+		watch_node(&item->nodeRef, B_STOP_WATCHING, this, Window());
+		fItemList->RemoveItem(i);
+		delete item;
+		fShelf->DeleteReplicant(index);
+	}
+
+	for (size_t i = 0; i < refs.size(); i++) {
+		BEntry entry(&refs[i]);
+		int32 id;
+		LoadAddOn(&entry, &id, false);
+	}
+}
+#endif
+// SPDX-SnippetEnd
+
+
 void
 TReplicantTray::AttachedToWindow()
 {
@@ -222,8 +304,11 @@ TReplicantTray::AttachedToWindow()
 
 	Window()->SetPulseRate(1000000);
 
-	fTrayPadding = ceilf(be_control_look->ComposeSpacing(kTrayPadding) / 2);
-	fClockMargin = fTrayPadding * 4;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	_InitPadding();
+// SPDX-SnippetEnd
 
 	clock_settings* clock = ((TBarApp*)be_app)->ClockSettings();
 	fTime->SetShowSeconds(clock->showSeconds);

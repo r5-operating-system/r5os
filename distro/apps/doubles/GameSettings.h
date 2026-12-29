@@ -15,7 +15,9 @@
 #include <Size.h>
 
 
+class BLayoutItem;
 class BMessage;
+class BView;
 class BWindow;
 
 
@@ -36,6 +38,13 @@ status_t				save_game_settings(const char* name,
 // Deskbar's edge. `maxSize` gets the largest frame size that fits there
 // with the tab and the border.
 BRect					game_window_room(BWindow* window, BSize& maxSize);
+
+// The first size of a game window: the board in `cards` at its preferred size,
+// the rest as high as it has to be, in the middle of the room on the screen.
+// BWindow::ResizeToPreferred() does not give that: a vertical layout prefers the
+// smallest height of its items (SimpleLayouter::AddConstraints()).
+void					place_new_game_window(BWindow* window, BLayoutItem* cards,
+							BView* board);
 
 // A saved frame: smaller only when the screen became smaller, then back
 // on the screen with its tab and border.

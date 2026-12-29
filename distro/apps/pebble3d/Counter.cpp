@@ -6,6 +6,8 @@
 
 #include "Counter.h"
 
+#include <algorithm>
+#include <math.h>
 #include <string.h>
 
 
@@ -42,8 +44,8 @@ const Glyph kGlyphs[] = {
 	{' ', {"000", "000", "000", "000", "000"}},
 };
 
-const float kPixel = 3;		// screen pixels per font pixel
-const float kMargin = 12;	// from the right and the bottom edge
+const float kPixelUnits = 3;	// one font pixel, in units
+const float kMarginUnits = 12;	// from the right and the bottom edge
 const float kYellow[4] = {1.0f, 0xcb / 255.0f, 0.0f, 1.0f};	// the window tab, #ffcb00
 const float kShadow[4] = {0.0f, 0.0f, 0.0f, 1.0f};
 
@@ -63,8 +65,12 @@ find_glyph(char character)
 
 int32
 counter_layout(const char* const* lines, int32 lineCount, uint32 width,
-	uint32 height, PixelRect* out, int32 maximum)
+	uint32 height, float scale, PixelRect* out, int32 maximum)
 {
+	// Whole pixels of the screen, so the squares stay sharp.
+	const float kPixel = std::max(kPixelUnits, roundf(kPixelUnits * scale));
+	const float kMargin = std::max(kMarginUnits, roundf(kMarginUnits * scale));
+
 	int32 widest = 0;
 	for (int32 l = 0; l < lineCount; l++) {
 		int32 length = (int32)strlen(lines[l]);

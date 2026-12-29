@@ -396,6 +396,16 @@ R5OutputHWInterface::R5MonitorKey(char* key, size_t size) const
 }
 
 
+int32
+R5OutputHWInterface::R5BuiltIn() const
+{
+	if (!fHardware)
+		return -1;
+	// "eDP-1": the panel, when it is not the main screen of the accelerant
+	return strncmp(fName, "eDP", 3) == 0 ? 1 : 0;
+}
+
+
 // Round 10: hot plug. The accelerant bumps its generation when an output
 // is plugged in, unplugged, started or stopped; the placement on the
 // Display page is in the settings file. Either one hands this screen to
@@ -420,10 +430,23 @@ R5OutputHWInterface::_Poll()
 		uint32 generation = fGeneration();
 		if (generation != fLastGeneration) {
 			fLastGeneration = generation;
+			// Together with SetMode(), or a head that it starts right now
+			// would seem to be off.
+			BAutolock infoLocker(fInfoLock);
 			bool wasConnected = fInfo.connected;
-			if (_ReadInfo() && wasConnected != fInfo.connected) {
+			bool read = _ReadInfo();
+			if (read && wasConnected != fInfo.connected) {
 				syslog(LOG_INFO, "app_server: screen %s %s\n", fName,
 					fInfo.connected ? "plugged in" : "unplugged");
+				changed = true;
+			} else if (read && fActive && !fInfo.active) {
+				// The accelerant turned it off by itself: after a sleep only
+				// the main screen came back (R5_DISPLAY_SLEEP). The desktop
+				// starts the head once more, or goes on without this screen;
+				// off mode, or Screen::SetMode() would skip it.
+				syslog(LOG_INFO, "app_server: screen %s went off\n", fName);
+				fActive = false;
+				r5_head_off_mode(&fMode);
 				changed = true;
 			}
 		}
