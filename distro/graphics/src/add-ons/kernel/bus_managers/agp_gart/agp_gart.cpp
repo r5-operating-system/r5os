@@ -627,11 +627,17 @@ Aperture::UnbindMemory(aperture_memory *memory)
 	addr_t start = base - Base();
 	TRACE("unbind %ld bytes at %lx\n", size, start);
 
-	for (addr_t offset = 0; offset < memory->size; offset += B_PAGE_SIZE) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// size, not memory->size: that is longer when the memory starts in the
+	// reserved part, and the pages after it belong to somebody else.
+	for (addr_t offset = 0; offset < size; offset += B_PAGE_SIZE) {
 		status_t status = fModule->unbind_page(fPrivateAperture, start + offset);
 		if (status < B_OK)
 			return status;
 	}
+// SPDX-SnippetEnd
 
 	memory->flags &= ~BIND_APERTURE;
 	fModule->flush_tlbs(fPrivateAperture);
