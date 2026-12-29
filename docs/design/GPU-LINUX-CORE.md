@@ -314,12 +314,12 @@ Searched in `distro/` for every use of an R5 GPU call outside the drivers and th
 | Place | What it needs |
 |---|---|
 | `GPUNode::IsAmd()`, `IsIntel()`; the boot check; `r5-gpu-selftest`, `r5-gpu-isolation` | The vendor, from `GET_INFO` |
-| `GPUCopy.cpp:177`, which asks `GPUNode::IsAmd()` | **The generation, in the same pull request:** graphics version 9.3 in the AMD block of `GET_INFO` (`hw_ip`). The vendor alone would switch the copy on for every AMD card. The driver's name is not enough either: `radeon_hd` may drive GFX8 one day (`GPU-GFX8.md`) |
+| `GPUCopy.cpp`, `is_graphics_9_3()` | **Done: the generation,** from the family and revision in the AMD block of `GET_INFO`, as Mesa does it. The version in `hw_ip` does not work: `radeon_hd` says 9.3 there and `amdgpu` 9.0. The vendor alone would switch the copy on for every AMD card. The driver's name is not enough either: `radeon_hd` may drive GFX8 one day (`GPU-GFX8.md`) |
 | `AccountAdmin.cpp:3619`, the drivers whose settings an administrator may write | The new driver's name, when there is one |
 | `R5OutputHWInterface.cpp`, `DisplayScreens.cpp`, `DriverSettingsAdmin.cpp`: the places of several screens are stored under `radeon_hd` | Only when the new AMD driver drives screens (L5) |
 | `user_boundary_test.cpp`; the word list of `r5_pstate_log.cpp` | The new name, when there is one |
 
-The first two rows are right without this plan too, and are a small pull request of their own.
+The first row is right without this plan too, and is a small pull request of its own.
 
 **A computer with two GPUs:** `r5_gpu_node.h` takes `radeon_hd` first and then the order of the directory, which is not a choice. Before such a computer is supported it needs a rule, for example the GPU whose screen is lit. That is not part of this plan.
 
@@ -354,7 +354,7 @@ The proof runs the same programs with both drivers on the same computer, three t
 
 ## 10. Patches found so far
 
-**P1 to P6 need no change in Linux's files** (29 Dec 2026). R5's own files do them, in `distro/graphics/linux-layer/`: they include the file of Linux as it is and give one function another name, or answer instead of a file that is not built. So a new version of Linux has nothing to patch there. Of P2, three places are in screen files that are not built, and the call for the aperture gets its answer in `r5_i915_config.h`. P7 is for `amdgpu` and not made yet.
+**P1 to P6 need no change in Linux's files** (29 Dec 2026). R5's own files do them, in `distro/graphics/linux-layer/`: they include the file of Linux as it is and give one function another name, or answer instead of a file that is not built. So a new version of Linux has nothing to patch there. Of P2, three places are in screen files that are not built, and the call for the aperture gets its answer in `r5_i915_config.h`. P7 is for `amdgpu`.
 
 | # | Core | What | Why |
 |---|---|---|---|
@@ -364,7 +364,7 @@ The proof runs the same programs with both drivers on the same computer, three t
 | P4 | `i915` | No stolen memory | It holds the first picture |
 | P5 | `i915` | No own interrupt handler; only the GT's part of reset and start, also at stop, sleep and wake-up. Done in `i915/r5_i915_irq.c` | One interrupt, one owner |
 | P6 | `i915` | An entry for a job with its list in kernel memory, which takes fences and returns one. Done in `i915/r5_i915_execbuffer.c` | No user pointers from the shell |
-| P7 | `amdgpu` | The same for its chunks | The same |
+| P7 | `amdgpu` | The same for its chunks. Done in `amdgpu/r5_amdgpu_cs.c`; `r5_amdgpu_info.c` does it for the questions about the card | The same |
 
 Points P1 to P5 all say one thing: "you are not alone on this card". Linux has that idea for guests in a virtual machine, so most of the places exist.
 
@@ -428,7 +428,7 @@ It replaces steps L1 to L4 of `GPU-DRIVER-CHOICE.md`. The numbers are guesses, i
 5. What the AMD block of `r5_gpu.h` and Mesa need per generation, also for cards with memory of their own.
 6. Which real computers can test it.
 
-**L5 on 29 Dec 2026.** `amdgpu` compiles and links on the same layer, with its screen code (`gpu-linux-core/README.md`, "AMD's core"). It has not run. What a first start asks, and what R5 still has to write for it, is in `gpu-linux-core/AMD-START.md`.
+**L5 on 29 Dec 2026.** `amdgpu` compiles and links on the same layer, with its screen code (`gpu-linux-core/README.md`, "AMD's core"), and is connected to the shell. The add-on `amd_gpu` starts it, off by default. It has not run. What a first start asks, and what R5 still has to write for it, is in `gpu-linux-core/AMD-START.md`.
 
 It stops when L2 cannot be built without GPL code, when the screen cannot be kept apart in L4, or when the speed limit cannot be met. R5's own drivers then stay as they are, and L0 stays useful.
 
