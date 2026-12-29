@@ -33,15 +33,3 @@ r5_system_call(const wchar_t* library, const char* name)
 	}
 	return function;
 }
-
-
-/*!	Before every other constructor: the C++ runtime's own ones already ask
-	for a random number (rand_s()), for which advapi32 loads cryptbase.dll. That
-	is no known DLL, and it would be taken from the program's own folder.
-*/
-__attribute__((constructor(101))) static void
-system_libraries_only()
-{
-	SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32);
-	LoadLibraryExW(L"cryptbase.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
-}

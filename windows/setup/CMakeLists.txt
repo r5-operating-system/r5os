@@ -352,7 +352,7 @@ target_include_directories(tool_download PRIVATE download system)
 target_compile_definitions(tool_download PRIVATE main=r5_download_main)
 target_compile_options(tool_download PRIVATE -Wall)
 
-add_executable(R5Setup WIN32 app/main.cpp app/SetupWindow.cpp
+add_executable(R5Setup WIN32 app/main.cpp app/Entry.cpp app/SetupWindow.cpp
 	app/SetupFlow.cpp app/Painter.cpp app/Tools.cpp app/R5Setup.rc
 	storage/StorageSession.cpp storage/RoomSpace.cpp boot/Firmware.cpp
 	state/SetupState.cpp state/UninstallEntry.cpp state/ProgramCopy.cpp
@@ -368,7 +368,7 @@ target_include_directories(R5Setup PRIVATE app storage boot state download
 target_compile_definitions(R5Setup PRIVATE _WIN32_WINNT=0x0A00
 	WINVER=0x0A00)
 target_compile_options(R5Setup PRIVATE -Wall -municode)
-target_link_options(R5Setup PRIVATE -municode)
+target_link_options(R5Setup PRIVATE -municode -Wl,--entry,r5_setup_entry)
 # Only DLLs that Windows always takes from System32 (its KnownDLLs), as the
 # build checks: the others go through R5_SYSTEM_CALL(). windowscodecs is here
 # for its GUIDs.

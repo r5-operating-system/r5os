@@ -26,8 +26,5 @@
 */
 void*	r5_system_call(const wchar_t* library, const char* name);
 
-// A program with this file in it also has its later DLLs loaded from System32
-// only, from before main() (SystemLibrary.cpp).
-
 
 #endif	// R5_SYSTEM_LIBRARY_H
