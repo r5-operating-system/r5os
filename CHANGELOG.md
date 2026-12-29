@@ -12,6 +12,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-29 - The screens of radeon_hd's accelerant in a file for every maker (#6400)
+
+- **Problem:** the accelerant `r5_screen`, for a card that its maker's own driver runs, needs what `radeon_hd` already has: more screens, flips, the pointer, the retrace semaphore, and the screens off and on. A second copy would have to be fixed twice.
+- **What changed:** that part of `radeon_hd/r5_display_core.cpp` moved to `accelerants/common/r5_screens.cpp`, with the same statements in the same order. It only calls `R5Display.h`. An accelerant gives it memory for pictures, the size of that memory, a line for the log, and a mark around a change that may hang the computer (`r5_screens.h`). Nothing changes for a person.
+- **What stayed in `radeon_hd`:** `outputs_after_boot()` and `retrace_start()`. They read the shared info and the settings of that driver.
+- **Tested:** both versions built with R5's compiler, 29 Dec 2026, and compared per function without inlining: 62 of 68 have the same instructions. The others differ in the call for memory, in the new names of two functions, and in how the compiler copies `sMain`, whose place in memory is no longer known to be a multiple of 16.
+- **Not tested:** a build with Jam, an image, and any graphics card.
+
 ## 2026-12-29 - Graphics: Mesa 26.3.2-15, Intel's Vulkan driver offers video when the kernel can
 
 **What changed.** The four Mesa packages are at -15. The only new code is in Intel's Vulkan driver: it offers video as soon as the kernel names a video engine (#6462), without a variable in the environment. The contents of `mesa`, `mesa_radv` and `mesa_lavapipe` are the same as in -14; the versions stay equal because the packages are made together.
