@@ -165,6 +165,7 @@ check_words(void)
 
 	CHECK(strscpy(small, "abcdef") == -E2BIG && strcmp(small, "abc") == 0);
 	CHECK(strscpy(small, "ab") == 2 && strscpy(small, "abcdef", 2) == -E2BIG);
+	// cppcheck-suppress staticStringCompare ; the layer's own function is tested
 	CHECK(strncasecmp("SPX", "spx\n", 3) == 0 && strncasecmp("a", "b", 1) < 0);
 	CHECK(strnstr("113-D673-X", "D673", 20) != NULL);
 	CHECK(strnstr("113-D673-X", "D673", 8) != NULL);
