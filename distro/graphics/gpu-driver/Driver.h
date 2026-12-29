@@ -41,6 +41,9 @@ struct gpu_driver_maker {
 	// R5_CORE_*. With "video" also the engines for video, where the card has them.
 	int					(*start)(bool video, r5_core_card** _core);
 	void				(*stop)(r5_core_card* core);
+	// The computer restarts or goes off, and nothing else stops the card. Or
+	// NULL: the driver of the screen does it.
+	void				(*rest)(r5_core_card* core);
 };
 
 extern const gpu_driver_maker kMaker;

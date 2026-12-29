@@ -290,6 +290,8 @@ i915_video(int seconds)
 		try_card(1, kDevices[i], INTEL_FILES_GOOD, 2, R5_GPU_INTEL_HUC_RUNS);
 	try_card(1, 0, INTEL_FILES_NONE, 2, R5_GPU_INTEL_HUC_FAILED);
 	try_card(1, 0, INTEL_FILES_VIDEO_BAD, 2, R5_GPU_INTEL_HUC_FAILED);
+	try_card(1, 0, INTEL_FILES_VIDEO_DAMAGED, 2, R5_GPU_INTEL_HUC_FAILED);
+	try_card(1, 0, INTEL_FILES_ALL_DAMAGED, 2, R5_GPU_INTEL_HUC_FAILED);
 	// i915 gives this card up, until the computer starts again
 	shell_card_video(1, 0, INTEL_FILES_CHECKER_BAD);
 	shell_card_refuses_firmware();

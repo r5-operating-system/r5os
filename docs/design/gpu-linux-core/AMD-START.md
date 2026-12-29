@@ -4,7 +4,7 @@ For step L5 of `docs/design/GPU-LINUX-CORE.md`. Read on 29 Dec 2026 in Linux 7.3
 
 ## State of the build
 
-On 29 Dec 2026 `amdgpu`, with its screen code, compiles with Haiku's compiler: 963 files, 11.6 MB of code, no file refused for its licence, no name missing in R5's kernel. There is no add-on for AMD yet, and nothing that connects `amdgpu` to R5's shell.
+On 29 Dec 2026 `amdgpu`, with its screen code, compiles with Haiku's compiler: 966 files, 11.6 MB of code, no file refused for its licence, no name missing in R5's kernel. It is connected to R5's shell (`distro/graphics/linux-layer/README.md`), and there is an add-on for it, `amd_gpu` (`distro/graphics/gpu-driver/README.md`).
 
 ## Firmware
 
@@ -32,7 +32,7 @@ A missing file stops the whole start: `amdgpu_ucode_request()` answers `-ENODEV`
 | Asked | The copyright notice, the permission and the disclaimers go with it, in the documentation or other materials. No reverse engineering, decompiling or disassembling. United States export law applies |
 | Source to offer | None |
 
-It is the licence of the twelve files that are in `distro/firmware/amdgpu` already, with its text beside them. The four would need their lines with sha256 in `THIRD_PARTY_NOTICES.md` and `docs/LICENSING.md`. Taking them in waits for the owner's yes.
+It is the licence of the twelve files that are in `distro/firmware/amdgpu` already, with its text beside them. The four would need their lines with sha256 in `THIRD_PARTY_NOTICES.md` and `docs/LICENSING.md`. The owner said yes on 29 Dec 2026, to the files of all cards: `distro/gpu-firmware` has the list and the package `r5_amd_gpu_firmware`. The seven files for this chip that R5 had already are the same in it, byte for byte.
 
 There is no file for the power firmware (SMU): the computer's own firmware loads it, and `renoir_ppt.c` has no `load_microcode`.
 
@@ -90,13 +90,12 @@ One, preferably MSI (`amdgpu_irq_init()` in `amdgpu_irq.c`). One ring for all me
 
 ## What R5 still has to write
 
-1. **The connection of `amdgpu` to the shell**, as `linux-layer/i915/r5_i915*.c` is for Intel. `amdgpu` has real address spaces, so the shell can use `va_map()` and `va_clear()`, which `i915` did not need. The tests must cover them with this core.
-2. **An add-on that takes the card instead of `radeon_hd`**, off unless a setting asks for it.
-3. **The four firmware files**, after the owner's yes.
-4. **The screen behind `R5Display.h`.** The code of AMD that it needs is in the build. R5's part of it is not written: probing, choosing a mode, showing a picture, the pointer, and telling that a cable came or went.
-5. **A place for the stack.** How deep the whole screen code goes is not measured. If less than 4 KiB stays free, it gets a thread of its own (`KERNEL-FLOAT.md`).
+The connection to the shell and the add-on that takes the card instead of `radeon_hd` are written (29 Dec 2026). Left:
 
-`radeon_hd` cannot keep the screen beside it, so a start without point 4 gives only the picture of the firmware (`framebuffer`) and a log.
+1. **The screen behind `R5Display.h`.** The code of AMD that it needs is in the build. R5's part of it is not written: probing, choosing a mode, showing a picture, the pointer, and telling that a cable came or went.
+2. **A place for the stack.** How deep the whole screen code goes is not measured. If less than 4 KiB stays free, it gets a thread of its own (`KERNEL-FLOAT.md`).
+
+`radeon_hd` cannot keep the screen beside it, so a start without point 1 gives only the picture of the firmware (`framebuffer`) and a log.
 
 ## What only a start can show
 
@@ -105,7 +104,9 @@ One start answers these, from the log and from looking:
 - The four firmware files are taken, and the security processor accepts them.
 - Memory at the real address of the video memory can be mapped, and what is written there comes back.
 - The first interrupt of the card reaches the layer.
-- A first job ends, then Vulkan draws.
+- A first job ends, then Vulkan draws. The addresses of a program (`va_map()`, `va_clear()`) have not run with this core before that.
+- A program that hangs loses its own work, and the others go on.
+- The computer restarts and goes off normally with the setting on.
 - The built-in panel shows a picture at its own size, and its brightness changes.
 - An external screen comes when the cable goes in, and goes when it comes out.
 - After a normal shutdown `radeon_hd` starts as before, with the setting off.
@@ -114,5 +115,5 @@ One start answers these, from the log and from looking:
 
 - Whether the start works after a crash without the reset.
 - What a mode 2 reset does to a lit screen.
-- Whether the four files are needed at the same version as the ones R5 has.
+- `radeon_hd` has older versions of three files for the other chips of this kind (`renoir_ce`, `_me`, `_pfp`), in the folder that the layer looks in first. The layer sees that they are not the ones of its list and takes those of the package. Whether the older ones matter for `radeon_hd` is not looked up.
 - How much of the power management runs without the screen code, which otherwise asks for clocks.

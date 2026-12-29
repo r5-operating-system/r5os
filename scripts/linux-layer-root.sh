@@ -85,6 +85,10 @@ mkdir -p $FILES/data/firmware/i915/bad.bin \
 printf 'of the system' > $FILES/data/firmware/i915/both.bin
 printf 'own' > $FILES/non-packaged/data/firmware/i915/both.bin
 printf 'one' > $FILES/data/firmware/i915/one.bin
+printf 'one' > $FILES/data/firmware/i915/stranger.bin
+printf 'own' > $FILES/data/firmware/i915/old.bin
+printf 'older' > $FILES/non-packaged/data/firmware/i915/old.bin
+printf 'other' > $FILES/data/firmware/i915/other.bin
 printf 'secret' > $FILES/data/secret
 : > $FILES/data/firmware/i915/empty.bin
 
