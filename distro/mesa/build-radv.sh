@@ -87,6 +87,7 @@ fi
 cp -f "$ROOT/distro/vulkan/include/vulkan/vk_icd.h" "$MESA/include/vulkan/vk_icd.h"
 cp -f "$ROOT/distro/vulkan/include/vulkan/vulkan_r5.h" "$MESA/include/vulkan/vulkan_r5.h"
 cp -f "$ROOT/distro/mesa/wsi/wsi_common_haiku.cpp" "$MESA/src/vulkan/wsi/wsi_common_haiku.cpp"
+cp -f "$ROOT/distro/mesa/wsi/r5_late_picture.h" "$MESA/src/vulkan/wsi/r5_late_picture.h"
 # #5548: R5's own app_server codes (AS_R5_SHARE_WAKE), which the WSI and
 # the Zink patch of EGL include as <R5ServerProtocol.h>. The shared tree's
 # headers/private/app has it only after an image build applied distro/rest,
@@ -98,6 +99,7 @@ cp -f "$ROOT/distro/rest/headers/private/app/R5ServerProtocol.h" \
 sed -i 's/\r$//' "$MESA/include/vulkan/vk_icd.h" \
 	"$MESA/include/vulkan/vulkan_r5.h" \
 	"$MESA/include/R5ServerProtocol.h" \
+	"$MESA/src/vulkan/wsi/r5_late_picture.h" \
 	"$MESA/src/vulkan/wsi/wsi_common_haiku.cpp"
 
 # The Mesa patches, in this order. Each run takes every file they touch fresh
@@ -142,6 +144,9 @@ haiku-anv-device-path.patch
 # X1 boot i7: ANV sized an imported buffer with lseek() on the R5 stand-in
 # fd (0), so app_server refused every zero-copy window on Intel.
 haiku-anv-import-size.patch
+# Intel test, 29 Dec 2026: a refused buffer stopped app_server in
+# mi_builder; and ANV halved the memory limit that R5 reports.
+haiku-anv-refused-memory.patch
 # Haiku EGL links Zink. The M9 patch below needs this one first.
 haiku-zink-link.patch
 # M9: a Zink frame is read back into the window's bitmap, and the EGL driver

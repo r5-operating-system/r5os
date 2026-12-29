@@ -2092,6 +2092,7 @@ intel_read_activity(void* info, void* buffer)
  * objects (state pools, batches, queries, every VkDeviceMemory), where
  * RADV places small objects inside larger buffers. app_server on ANV
  * reached AMD's 512 handles per file after two minutes on the desktop.
+ * Since libdrm 2.4.134-13 ANV puts small objects in 2 MB buffers (#6383).
  * Linux i915 has no handle count per file (an idr per drm_file) and no
  * buffer size cap below the memory region; the limit is the memory.
  * R5 keeps finite tables: 8192 slots, 4096 per file, the app_server

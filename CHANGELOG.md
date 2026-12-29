@@ -12,6 +12,40 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-29 - Graphics packages: libdrm 2.4.134-13 and Mesa 26.3.2-14
+
+**Problem.** On a test computer with Intel graphics and the maker's driver, app_server stopped twice, after 49 and 66 seconds. The kernel refused a new buffer (`buffer limit 512 reached`). ANV, the Intel driver of Mesa, sets an error on the command buffer then, but gives its own code the address NULL, and `mi_builder` writes there.
+
+**What changed.**
+- ANV: a refused batch or state gives memory that the GPU never reads. `vkEndCommandBuffer` returns the error (`distro/mesa/patches/haiku-anv-refused-memory.patch`).
+- app_server's compositor did not look at the result of `vkBeginCommandBuffer` and `vkEndCommandBuffer`, and would have sent commands without an end to the GPU. Such a frame now counts as failed, and the restart or the CPU mode follows.
+- ANV takes the memory limit that R5 reports as it is. It took half or three quarters of it, because Linux reports all memory. R5 reports a quarter, so programs got an eighth on a computer with little memory.
+- The packages also bring what was in the source already: the decoders of H.264 and H.265 (#6278), `HUC_STATUS` (#6428), small buffers in a large one (#6383) and the late picture (#6316).
+
+**Limits.** The limit of 512 itself is in the driver under `distro/graphics/linux-layer` and is repaired apart from this. Only the calls above are covered: ANV can still fail in another way without memory. A request over 64 KB still gets NULL.
+
+## 2026-12-28 - Intel graphics: small buffers share a large one (#6383)
+
+**Problem ([#6383](https://github.com/r5-operating-system/r5os/issues/6383)).** On a laptop with Intel graphics the desktop stopped drawing on the GPU after four minutes with several programs and a game open. The log says `buffer limit 4096 reached` for app_server: 4032 of its 4096 buffers were 64 KB or smaller. The restart of the GPU drawing then ended with "window memory", so glass and animations stayed off until the next start.
+
+**Cause.** ANV, the Intel driver of Mesa, puts small allocations together in buffers of 2 MB. It only does so when the kernel can map a part of a buffer, which it asks with `I915_PARAM_MMAP_GTT_VERSION`: 5 or more means yes. The R5 DRM library answered 4, with the comment "no partial maps". So every descriptor pool, batch and small allocation became a kernel buffer of its own. Mapping a part has worked since the R5 patch `haiku-anv-bo-cpu-map.patch`: the whole buffer is mapped once, and the driver adds the offset.
+
+**What changed.** The library answers 5 (libdrm 2.4.134-13). A batch now often starts inside a larger buffer; the library and the kernel already took `batch_start_offset`. The limit of 4096 stays. When a window gets no memory, app_server now logs its size, the window memory in use and the budget, because the old log does not say why the restart failed. The kernel logs when a file comes to hold 128, 256, 512 and more buffers, on AMD too ([#6385](https://github.com/r5-operating-system/r5os/issues/6385)).
+
+**Cost.** ANV gives no length for a batch, so the kernel checks every page up to the end of the 2 MB buffer, at most 512 for each submit, where it was a few.
+
+**Tested.** `scripts/test-r5-i915.sh`: the new answer, and a batch at an offset with and without a length. Test build 126 starts in QEMU with the new library, where Lavapipe draws. Not run on an Intel GPU yet; QEMU has none.
+
+## 2026-12-28 - Vulkan: a picture is not lost when the window is busy (#6316)
+
+**Problem ([#6316](https://github.com/r5-operating-system/r5os/issues/6316)).** Without a shared GPU image the Vulkan window code copies a picture into a bitmap and shows it under the window's lock. When the window was busy for longer than one refresh, it dropped the picture and still returned `VK_SUCCESS`. A program that draws once, such as a paused film, then kept the old picture. This was read in the code and not seen on a screen.
+
+**What changed.** The picture waits, and a thread of the swapchain shows it when the window is free (`distro/mesa/wsi/r5_late_picture.h`). A newer picture takes its place. When both images are in use, an acquire gets the waiting one back, so a program never waits for its own window. The thread is made the first time that a window is busy. A shared picture no longer needs the window either: it goes to app_server without the wait for the retrace that one time. The window code now also checks that the view still exists before it touches it.
+
+**Limits.** The Mesa packages are not rebuilt and keep their version, so the installed drivers still have the old behaviour.
+
+**Tested on the host.** `scripts/test-r5-late-picture.cpp` runs the header with real threads and locks, with address, undefined behaviour and thread sanitizers: a program that draws once, newer pictures, two images that are both in use, the end of a swapchain with the window locked, a new swapchain, a window that goes away, a picture that is taken back at the moment that it would be shown, and 24 random runs. The first test fails with the old behaviour. `wsi_common_haiku.cpp` compiles for R5 in Lavapipe, RADV and ANV. **Not tested:** the drivers themselves, in R5 or on a graphics card.
+
 ## 2026-12-29 - r5-video-test compares films from the graphics card with the processor's (step V1, #6265)
 
 - **Problem:** `r5-video-test` only listed the formats that Vulkan offers. Nothing in R5 could say whether the pictures of a card are right.
