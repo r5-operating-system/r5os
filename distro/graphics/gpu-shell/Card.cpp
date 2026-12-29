@@ -40,6 +40,9 @@ Card::Card(r5_core_card* core, const r5_core_ops* ops, const Settings& settings)
 	fHandles(0),
 	fAllMemory(NULL),
 	fMemories(0),
+	fDesktopMemories(0),
+	fDesktopMost(0),
+	fDesktopLogged(0),
 	fTokens(0),
 	fHighest(0),
 	fWaiters(NULL),
@@ -47,6 +50,7 @@ Card::Card(r5_core_card* core, const r5_core_ops* ops, const Settings& settings)
 {
 	memset(&fFacts, 0, sizeof(fFacts));
 	memset(fUsed, 0, sizeof(fUsed));
+	memset(fDesktopUsed, 0, sizeof(fDesktopUsed));
 	memset(fJobs, 0, sizeof(fJobs));
 	memset(fBusy, 0, sizeof(fBusy));
 	memset(fBusyEdge, 0, sizeof(fBusyEdge));
@@ -56,16 +60,10 @@ Card::Card(r5_core_card* core, const r5_core_ops* ops, const Settings& settings)
 	fRoom.Init(this, "r5 gpu job");
 
 	fOps->facts(fCore, &fFacts);
-	r5_share_limits_default(&fLimits);
-	r5_share_limits limits = fLimits;
-	if (fFacts.max_buffers != 0)
-		limits.max_bo = fFacts.max_buffers;
-	if (fFacts.max_file_buffers != 0)
-		limits.max_file_bo = fFacts.max_file_buffers;
-	if (fFacts.max_buffer_bytes != 0)
-		limits.max_bo_bytes = fFacts.max_buffer_bytes;
-	if (r5_share_limits_ok(&limits))
-		fLimits = limits;
+	const uint64 memory = system_memory();
+	fMemoryLimit = memory / 2;
+	fDesktopPart = min_c(kDesktopPart, fMemoryLimit / 2);
+	fMaxMemories = (uint32)min_c(memory / 32 / kBufferCost, (uint64)INT32_MAX);
 
 	// what the rest of the shell may count on
 	r5_gpu_engine_table& engines = fFacts.engines;
@@ -113,6 +111,12 @@ Card::~Card()
 status_t
 Card::Init()
 {
+	if (fMemoryLimit == 0)
+		return B_ERROR;
+	dprintf("%s: programs may hold %" B_PRIu64 " MB of the computer's memory, "
+		"app_server %" B_PRIu64 " MB more, all %" B_PRIu32 " buffers\n",
+		fSettings.driver, (fMemoryLimit - fDesktopPart) >> 20,
+		fDesktopPart >> 20, fMaxMemories);
 	fWakeUp = create_sem(0, "r5 gpu shell wake up");
 	if (fWakeUp < 0)
 		return fWakeUp;
@@ -136,11 +140,7 @@ Card::Open(File** _file)
 	File* file = new(std::nothrow) File(team, uid);
 	if (file == NULL)
 		return B_NO_MEMORY;
-	status = file->Init(fLimits.max_file_bo);
-	if (status != B_OK) {
-		delete file;
-		return status;
-	}
+	file->fDesktop = caller_is_app_server();
 
 	_Lock();
 	uint32 ofTeam = 0;
@@ -209,6 +209,11 @@ Card::Free(File* file)
 
 	for (uint32 i = 0; i < R5_SHARE_EXPORTS_PER_FILE; i++)
 		_RemoveExport(file, i);
+	// from the end, so that nothing has to move up
+	if (!r5_sched_any_live_up_to(fJobs, kMaxJobs, file->fLast)) {
+		for (uint32 i = file->fMappingCount; i > 0; i--)
+			_RemoveMapping(file, i - 1);
+	}
 	for (uint32 i = 1; i <= file->fMaxHandles && file->fHandleCount > 0; i++) {
 		if (file->HandleFor(i) != NULL)
 			_RemoveHandle(file, i);
@@ -226,6 +231,10 @@ Card::Free(File* file)
 	}
 	_Remove(file);
 	_WakeWaiters();
+	if (file->fDesktop && fDesktopMost > 0) {
+		dprintf("%s: app_server closes a file; it held %" B_PRIu64 " MB at "
+			"most\n", fSettings.driver, fDesktopMost >> 20);
+	}
 	_Unlock();
 
 	fOps->file_close(file->fCore);
