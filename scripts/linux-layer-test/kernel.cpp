@@ -94,6 +94,7 @@ enum {
 };
 static int32 sLayer = LAYER_NOT_STARTED;
 static int32 sFailed;
+static uint64 sClocks;
 static int32 sWarnings;
 static int32 sRefusals;
 static thread_id sRefusedThread = -1;
@@ -133,6 +134,13 @@ host_expect_warnings(int count)
 	if (count == 0 && atomic_get(&sWarnings) != 0)
 		host_fail("a warning did not come");
 	atomic_set(&sWarnings, count);
+}
+
+
+unsigned long long
+host_clocks(void)
+{
+	return sClocks;
 }
 
 
@@ -832,6 +840,7 @@ run_tests(const LayerTestRun& run)
 		unmap_program(area, orderArea);
 		return B_ERROR;
 	}
+	sClocks = run.clocks;
 	layer_test(run.seconds, 3, run.repeats);
 	lx_haiku_exit();
 	end_second_program();

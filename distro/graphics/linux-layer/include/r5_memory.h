@@ -41,6 +41,7 @@
 #define __GFP_RECLAIM	(__GFP_DIRECT_RECLAIM | __GFP_KSWAPD_RECLAIM)
 #define GFP_KERNEL	(__GFP_RECLAIM | __GFP_IO | __GFP_FS)
 #define GFP_USER	GFP_KERNEL
+#define GFP_KERNEL_ACCOUNT	GFP_KERNEL
 #define GFP_HIGHUSER	GFP_KERNEL
 #define GFP_NOFS	(__GFP_RECLAIM | __GFP_IO)
 #define GFP_NOIO	__GFP_RECLAIM
@@ -113,6 +114,7 @@ void* kmemdup(const void* from, size_t size, gfp_t flags);
 		r5_gfp(__VA_ARGS__)))
 #define kvzalloc_flex		kzalloc_flex
 #define kvzalloc_obj		kzalloc_obj
+#define kvmalloc_obj		kmalloc_obj
 #define kzalloc_flex(o, member, count, ...) \
 	((__typeof__(o)*)kzalloc(struct_size((__typeof__(o)*)NULL, member, count), \
 		r5_gfp(__VA_ARGS__)))

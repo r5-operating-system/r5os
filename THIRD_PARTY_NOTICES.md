@@ -898,6 +898,17 @@ Location: `distro/firmware/amdgpu`. Installed at `system/non-packaged/data/firmw
 
 The blobs are unmodified. sha256: `renoir_pfp.bin` `0c815572cc466d6c1e608e1d36ab16f35660179e19f0feeabc448b85e8158af4`, `renoir_me.bin` `38574ad3c583f3965cf1c4be84f9d0c3818511781c03733b28f07683061b1189`, `renoir_ce.bin` `b4ea0bf5d589d82ccef52e54536221f094b66b648514b14f03cf4ad50f9a4f72`, `green_sardine_pfp.bin` `94e1474b3c8d422e35661d2d584297d891464c173ebf4ad45536277bdf7bdcdc`, `green_sardine_me.bin` `671af908c8d631e659895d62db2e6bffc1d2c87d6db4c08246be0216f468fb9c`, `green_sardine_ce.bin` `3bba10cff48ec51eb63e78078456596258c9fea2e8b38d91d02be66c0aca70fd`, `green_sardine_dmcub.bin` `1c9d74c58dd14dacd6d4a330dcf9820b2263d6a7d39fa54c826636a797b4b6a8` (version `0x0101002B`, 121,608 bytes, header 1.0). `renoir_rlc.bin` and `green_sardine_rlc.bin` are the same file, `66f4397c2e9d19af245f9da290c8678eb1a51cc815fa7864a9383c2cd0db319d`. `renoir_mec.bin`, `green_sardine_mec.bin` and `green_sardine_mec2.bin` are the same file, `0e4c6712f75af494c3fd70386bc07739cab3aafd77c4fe8efb46c0bc1ae4eba6`. `LICENSE.amdgpu` is the unmodified AMD text and is installed beside them. Redistribution of the binaries is allowed when that notice stays with them. This is not an open-source license. AMD does not endorse R5. Linux loads these through the PSP unless the load type is direct. RLC is header 2.1, ucode `0x3c`, 16896 bytes. PFP, ME, and CE stay header 1.0.
 
+### Firmware for graphics cards (packages)
+
+Made by `distro/gpu-firmware/pack-gpu-firmware.sh`. Installed at `/boot/system/data/firmware/`.
+
+| Piece | Project | License |
+|---|---|---|
+| `r5_amd_gpu_firmware`: the files of `amdgpu/` and `radeon/` | Advanced Micro Devices, Inc., via linux-firmware `20261224` | `LICENSE.amdgpu`, `LICENSE.radeon`; MIT for 27 old `radeon` files |
+| `r5_intel_gpu_firmware`: the files of `i915/` and `xe/` | Intel Corporation, via linux-firmware `20261224` | `LICENSE.i915`, `LICENSE.xe` |
+
+The files are unmodified. `distro/gpu-firmware/firmware.tsv` has the licence and SHA-256 of each one. The licence texts are in the packages and in `distro/gpu-firmware/licenses`.
+
 ### AMD GFX9 clear-state table
 
 Location: `distro/graphics/src/add-ons/accelerants/radeon_hd/clearstate_defs.h` and `clearstate_gfx9.h`. Compiled into the `radeon_hd` accelerant. Not installed as a separate file.
@@ -942,6 +953,12 @@ All four files are unmodified upstream sources. sha256: `monocypher.c` `02174117
 Location: `distro/third_party/linux-layer/`. Nothing builds it into an image yet.
 
 `include/lx/` and `src/lock.c`, `sched.c`, `timer.c`, `workqueue.c`, `device.c` and `pci.c`, and `haiku/Haiku.cpp` and `haiku/Pci.cpp`, are from air/OS (airos-works/linux-drm, `haiku/compat`), commit `c3868fd`, copyright 2026 air/OS, MIT. `include/linux/dma-fence*.h` and `src/dma-fence*.c` are from FreeBSD's drm-kmod, commit `649a5d179fe9`, copyright Beckhoff Automation GmbH & Co. KG, BSD-2-Clause. So are `include/linux/dma-buf.h`, `include/linux/sync_file.h` and `src/sync_file.c`, and `src/dma-buf.c`, which is copyright 2016 Matt Macy, BSD-2-Clause. `include/linux/scatterlist.h` is from FreeBSD's `linuxkpi`, commit `a6b40d746b4b`, BSD-2-Clause, copyright 2010 Isilon Systems, Inc., 2010 iX Systems, Inc., 2010 Panasas, Inc., 2013-2017 Mellanox Technologies, Ltd., 2015 Matthew Dillon, 2016 Matthew Macy. The headers stay. R5's changes are in SPDX snippets, MIT; `distro/graphics/linux-layer/README.md` lists them. The files in `distro/graphics/linux-layer/` are R5's, MIT.
+
+### List of registers from AMD's umr
+
+Location: `distro/third_party/umr/`. Nothing builds it into an image yet.
+
+`dcn_4_1_0.reg` is from umr (https://gitlab.freedesktop.org/tomstdenis/umr), commit `5ff3c0504af2`, unmodified. MIT, copyright 2017 Advanced Micro Devices, Inc.; text in `distro/third_party/umr/LICENSE`.
 
 ## Not included
 
