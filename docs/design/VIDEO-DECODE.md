@@ -257,7 +257,11 @@ MediaPlayer gets a second way to show video:
 
 app_server does not change for this. The colours must match those of the software path for BT.601, BT.709 and BT.2020, in full and limited range.
 
-The call for step 1 is new, and applications outside R5 can use it too. It goes in an R5 library, not in `libbe` or `libmedia`, and its shape follows `BMediaTrack`. Which library and which names is decided in step A7, after an inventory table and the owner's OK (`AGENTS.md`, LibR5).
+The call for step 1 is new, and applications outside R5 can use it too. The owner chose `BVideoPicture` and `BVideoView` in the Graphics Kit for it (28 Dec 2026, `docs/design/GRAPHICS-KIT.md`, "Video"). MediaPlayer uses them for all videos, also for those that the processor decodes.
+
+In MediaPlayer the frame still goes from the producer to the consumer in a media buffer, so the timing and the dropping of late frames are those of before. The picture itself waits in the node manager under the ID of that buffer, and the buffer stays empty. The view says each moment whether it wants pictures or bitmaps. When that changes, or when there is a new device, the producer reads the current frame again, also while the film is paused.
+
+Written on 28 Dec 2026 and off by default (`docs/FFMPEG.md`, "Showing it without a copy"). The change of the present mark is a pull request of its own.
 
 Showing the video on a plane of its own in the display engine, with the graphics engine asleep, saves the most power in full screen. It depends on Display Core and is not part of this plan.
 
