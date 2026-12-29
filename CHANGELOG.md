@@ -20,6 +20,44 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Limits.** Off by default. MediaPlayer has not played a film this way. Speed, power, a hang during a film, damaged files and other cards were not tested. H.264 above level 5.1 (4K at 60 pictures per second) stays on the processor.
 
+## 2026-12-29 - Settings, Display: the driver that really draws (#6455)
+
+**Problem.** On a card that Intel's own driver draws on, Display showed "R5 driver".
+
+**Cause.** Display asks the driver on `/dev/sensors/gpu/<driver>/<n>`. Since the devices got a mode of their own (audit C1, 8 Dec 2026) only root may open a device that the table in `devfs.cpp` does not name, and this one was not in it. A program of a person got no answer, on AMD too. When the question failed, Display wrote "R5 driver".
+
+**What changed.** Everyone may read `sensors/gpu/`. The driver opens it for reading only, and gives the same answers on the render node, which was open to everyone. When the driver does not answer, Display leaves that line out.
+
+**Tested.** `DisplayModule.cpp` compiles. Not started in R5 yet, and not run on a card.
+
+**Limits.** The cause comes from the code: the log of the stick has no line about it. The missing temperature and graphics card in ActivityMonitor of 13 December may have the same cause; that is not checked. In a virtual machine, where no driver answers, Display no longer shows a driver.
+
+## 2026-12-29 - The makers' drivers: memory that was freed too early
+
+**Problem.** In a test on a PC, `i915` once wrote in memory that was free already (`signal_irq_work()`, a timeline). On a card that would damage memory of the kernel. The makers' drivers are off by default.
+
+**Cause.** Work that a driver asks for with `irq_work_queue()` begins at once on Linux, so RCU cannot free memory in between. In our layer that work runs in a thread, and on a busy computer the memory could be gone before the thread began.
+
+**What changed.** RCU now waits for all such work that was asked for before. The work has a queue of its own, because work in the other queues may wait for RCU itself.
+
+**Tested.** On a PC. A new test asks for such work while the threads are busy, in three ways; with the old code it fails in all three. The tests of the layer and of `i915` pass, with the checks for memory and for races. In the first run, with the computer very busy, four checks of times failed; they did not come back in the runs after it.
+
+**Limits.** Not run on a card. The first find came by chance and was not repeated with `i915` itself.
+
+## 2026-12-29 - AMD's own driver shows the first picture itself (step L5, #6400), off by default
+
+- **Problem:** `amd_gpu` starts AMD's own driver in the kernel, but nobody asked it for a picture. The screen would stay the one of the computer's firmware: one size, one screen.
+- **What changed:** app_server gets the screen from AMD's own screen code. It finds the panel, takes its best size and shows a picture in memory of the card. The built-in panel comes first; without one, the first screen that answers.
+- **How:** a second engine behind `R5Display.h`, which passes the calls to the driver in the kernel. New are `linux-layer/screen/r5_drm_screen.c` (on DRM's own way to change screens, no maker's name in it), `gpu-driver/Screen.cpp` (the node for app_server) and the accelerant `r5_screen`. app_server itself does not change. The calls are named `R5_SCREEN_*`; the design said `R5_DISPLAY_*`, but those names are numbers of app_server's hooks already.
+- **Not in the way of `radeon_hd`:** that driver and its Display Core do not change and stay the default. `amd_gpu` still needs `gpu_maker_core true` and a system where `radeon_hd` is turned off. `gpu_maker_screen false` leaves only the screen part out.
+- **The way back:** a start that does not reach a picture happens once. A file next to the settings is written before the start and removed when the card counts frames. When it is still there, AMD's core does not start and the firmware's picture stays. In the start that fails, the screen can be black until a restart.
+- **The stack:** every call has a thread of its own, and the lowest number of free bytes goes to the log. Counted from the compiled code, 6 to 8.5 KiB of the 16 KiB should stay free (`docs/design/gpu-linux-core/KERNEL-FLOAT.md`).
+- **Found by the test:** when a program deletes the picture that is shown, DRM keeps the screen on without a picture. R5 turns the screens off itself when its user goes.
+- **For the test stick:** `AMD_GPU=FILE scripts/plant-m10-stick.sh amd`.
+- **Limits:** one screen, one picture that app_server copies to with the processor, a pointer drawn by app_server. No cable that comes or goes, no sleep, no brightness. BWindowScreen does not work on this driver, because the accelerant has no clone.
+- **Tested:** on Linux, 29 Dec 2026. `scripts/test-linux-screen.sh` (new) runs R5's part on DRM's real code with a made-up card with three sockets, once with checks on memory and once on threads: what is there, one picture, more screens, no memory at every step, many calls at once, and a program that goes. One report about threads is known and is Linux's own (`drm_calc_timestamping_constants`). `amd_gpu` and `intel_gpu` compile and link against R5's kernel, no file refused for its licence. The tests of the layer and of `i915` still pass, because the start of `intel_gpu` changed with it. The accelerant and the engine compile with R5's compiler. `apply-display.py` ran twice on a small copy of the tree.
+- **Not tested:** a build with Jam, an image, and any graphics card. AMD's screen code has never run in R5.
+
 ## 2026-12-29 - Graphics packages: libdrm 2.4.134-13 and Mesa 26.3.2-14
 
 **Problem.** On a test computer with Intel graphics and the maker's driver, app_server stopped twice, after 49 and 66 seconds. The kernel refused a new buffer (`buffer limit 512 reached`). ANV, the Intel driver of Mesa, sets an error on the command buffer then, but gives its own code the address NULL, and `mi_builder` writes there.
