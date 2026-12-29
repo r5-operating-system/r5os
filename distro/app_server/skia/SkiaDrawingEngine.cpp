@@ -985,7 +985,10 @@ SkiaDrawingEngine::R5Map() const
 void
 SkiaDrawingEngine::R5SetClipping(const void* view, uint64 clipping)
 {
+	if (!fTarget->Lock())
+		return;
 	fSkia->SetLineClipping(view, clipping);
+	fTarget->Unlock();
 }
 
 
@@ -1155,7 +1158,16 @@ void
 SkiaDrawingEngine::ConstrainClippingRegion(const BRegion* region)
 {
 	DrawingEngine::ConstrainClippingRegion(region);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// #6460: it changes what the painter remembers of the lines, as drawing
+	// and FrameBufferChanged() do, so it takes the lock they take
+	const bool locked = fTarget != NULL && fTarget->Lock();
 	fSkia->ConstrainClipping(region);
+	if (locked)
+		fTarget->Unlock();
+// SPDX-SnippetEnd
 }
 
 

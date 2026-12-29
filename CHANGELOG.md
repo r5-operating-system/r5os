@@ -28,7 +28,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Mistakes on the way.** The first version gave the innermost line of a Classic border all spare pixels, 3 at 150 %. In R5 Modern the frame of a list no longer closed at its corners at 125 %: the square contents covered the arc, which the thicker line had hidden before. The test did not look at corners of round frames; it does now, and it fails when any of the three repairs is taken out. A limit of 256 remembered rectangles was too low: with the new tab buttons a part drawn again differed from the whole. It is 1024 now.
 
-**Tested on the host.** `scripts/test-r5-thin-lines.cpp` at all seven steps, and with address and undefined behaviour sanitizers at the four uneven ones. It fails when the old way of drawing is put back. R5's compiler read the changed files of app_server, the decorators and the control looks for errors. **Not tested:** a build, QEMU, a real screen, and the speed.
+**Tested on the host.** `scripts/test-r5-thin-lines.cpp` at all seven steps, and with address and undefined behaviour sanitizers at the four uneven ones. It fails when the old way of drawing is put back. R5's compiler read the changed files of app_server, the decorators and the control looks for errors, with the warning flags of the build. An earlier version did not compile, because a comment in `ServerWindow.cpp` had lost its end; the check then ran without `-Werror` and missed it. **Not tested:** a build, QEMU, a real screen, and the speed.
 
 ## 2026-12-29 - Test stick: MediaPlayer with films from the graphics card
 

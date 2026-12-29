@@ -214,8 +214,10 @@ set_line_clipping(DrawingEngine* engine, const View* view)
 // SPDX-SnippetEnd
 
 
-/*!	Dispatches all view drawing messages.
+//	#pragma mark -
 
+
+#ifdef PROFILE_MESSAGE_LOOP
 static int
 compare_message_profiles(const void* _a, const void* _b)
 {

@@ -39,9 +39,9 @@ public:
 									int32 maxCount);
 	virtual	bool				GetEdgeLine(rgb_color* color, float* width);
 
-protected:
 	virtual	void				UpdateColors(DesktopSettings& settings);
 
+protected:
 	virtual	void				GetComponentColors(Component component,
 									uint8 highlight, ComponentColors _colors,
 									Decorator::Tab* tab = NULL);
