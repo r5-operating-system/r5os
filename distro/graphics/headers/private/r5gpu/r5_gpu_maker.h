@@ -37,8 +37,9 @@ r5_gpu_maker_find(uint16 vendor, uint16 device)
 {
 	for (size_t i = 0; i < B_COUNT_OF(kR5TestedCards); i++) {
 		if (kR5TestedCards[i].vendor == vendor
-			&& kR5TestedCards[i].device == device)
-			return &kR5TestedCards[i];
+			&& kR5TestedCards[i].device == device) {
+			return kR5TestedCards + i;
+		}
 	}
 	return NULL;
 }
