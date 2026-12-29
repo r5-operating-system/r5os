@@ -212,6 +212,8 @@ Buffers in a program's memory lower the free memory by about 3 MiB a round. That
 | `r5_i915_irq.c` | The interrupt stays with R5's driver of the screen. The handler for the engines runs in a thread, because a lock of the layer can sleep |
 | `r5_i915_place.c` | The screen's part of the table of addresses is left alone, and so is the window on the card's memory |
 
+**Video** is there only with `video` in `struct r5_i915_host`. Then the engines for video are rings of their own, as `i915` found them on the card: the first one on graphics version 9, because only that one does H.265, and two at most on newer cards. A file has a context for each ring, with the same addresses, so a long job for video does not hold up drawing, and only sync objects give an order between the two. `enable_guc` becomes 2 while the card starts, on the cards where `i915` would not load the firmware by itself. Jobs still go to the engines in the same way. `huc` in the block of the card says whether the small processor for H.265 runs. With `video` the glue also takes Broxton, Gemini Lake, Elkhart Lake and Jasper Lake. Meteor Lake, Cherryview and Intel's separate cards stay refused.
+
 What is not as on Linux:
 
 - **A buffer has one address in a program, and all of it.** The shell refuses the rest (`whole_buffers`, `gpu-shell/README.md`).
@@ -220,9 +222,9 @@ What is not as on Linux:
 - **`ioremap_wc()` is `ioremap()`.** The kernel refuses a second mapping of the same registers with another type, and the first one is uncached.
 - **Rights are not kept.** A buffer that a program maps for reading only can be written by the card.
 
-`scripts/test-linux-i915.sh` runs it on a PC. `intel_card.c` is a made-up card with graphics version 9: registers, a table of addresses, page tables, four engines that read real rings and commands, and the interrupt. `i915_shell.cpp` has the programs: they make buffers, give jobs, share, move a buffer while a job uses it, hang, and end with work still running. It runs once with a check of the memory and once with a check for threads that get in each other's way. `races.py` reads what the second one reports. It passes a word that `i915` reads with a mark and writes without one, as Linux does in many places, and a few pairs that it names with a reason. Anything else is a fault.
+`scripts/test-linux-i915.sh` runs it on a PC. `intel_card.c` is a made-up card with graphics version 9: registers, a table of addresses, page tables, four engines that read real rings and commands, and the interrupt. `i915_shell.cpp` has the programs: they make buffers, give jobs, share, move a buffer while a job uses it, hang, and end with work still running. `intel_card_small.c` is the part that checks firmware and the one for video, with files that the test makes up; `i915_video.cpp` has jobs on both engines, the files that are missing or wrong, and four other cards of version 9. It runs once with a check of the memory and once with a check for threads that get in each other's way. `races.py` reads what the second one reports. It passes a word that `i915` reads with a mark and writes without one, as Linux does in many places, and a few pairs that it names with a reason. Anything else is a fault.
 
-**A made-up card cannot show:** the card's caches and its table of recent addresses, power and waking up, speed, faults in the design of a chip and what `i915` does about them, sensors, graphics versions 11 and 12, how long the screen waits for its interrupt, and whether `intel_extreme` and `i915` get along on one card.
+**A made-up card cannot show:** whether a picture is right, whether a real firmware file starts, the card's caches and its table of recent addresses, power and waking up, speed, faults in the design of a chip and what `i915` does about them, sensors, graphics versions 11 and 12, how long the screen waits for its interrupt, and whether `intel_extreme` and `i915` get along on one card.
 
 ## What both makers need
 
@@ -258,7 +260,7 @@ The first run of `i915` in R5. `distro/graphics/gpu-driver/` has the driver that
 
 Known and open:
 
-- `stop_machine()` does not stop the other processors. `i915` uses it for Broxton with an IOMMU, so that must not start.
+- `stop_machine()` does not stop the other processors. `i915` uses it for Broxton with an IOMMU or in a virtual machine, so `r5_i915.c` refuses that.
 - Requests to keep the processor awake (`cpu_latency_qos`) do nothing. `i915` needs them on Valleyview, so that must not start either.
 - The part of Intel's separate cards that is a device of its own (GSC) is not there, and neither is a report after a card hung.
 - `pfn_to_page()` answers NULL for memory that the layer did not give out. No file that is built asks that: `amdgpu`'s two that would are for debugging and need `pfn_valid()`, which the layer does not have.

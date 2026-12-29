@@ -108,6 +108,10 @@ lx_haiku_user_clear(void* address, unsigned long size)
 }
 
 
+/* a test with files of its own */
+int (*gHostReadFile)(const char* path, void** data, unsigned long* size);
+
+
 int
 lx_haiku_read_file(const char* path, void** data, unsigned long* size)
 {
@@ -129,6 +133,8 @@ lx_haiku_read_file(const char* path, void** data, unsigned long* size)
 	};
 	unsigned int i;
 
+	if (gHostReadFile != NULL)
+		return gHostReadFile(path, data, size);
 	for (i = 0; i < sizeof(kFiles) / sizeof(kFiles[0]); i++) {
 		if (strcmp(kFiles[i].path, path) != 0)
 			continue;

@@ -90,8 +90,12 @@ amd_give_back()
 
 
 static int
-amd_start(r5_core_card** _core)
+amd_start(bool video, r5_core_card** _core)
 {
+	// Its jobs are writes to registers, and nothing checks them yet.
+	sHost.video = 0;
+	if (video)
+		dprintf("%s: no video on AMD's own core yet\n", kMaker.name);
 	return r5_amdgpu_start(&sHost, _core);
 }
 

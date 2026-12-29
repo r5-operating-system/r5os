@@ -250,7 +250,7 @@ private:
 									Job** _job);
 			const r5_gpu_ring*	_Ring(uint32 ring) const;
 			bool				_RingUsable(uint32 ring) const;
-			bool				_RingWorks(uint32 ring) const;
+			bool				_Works(const File* file, uint32 ring) const;
 			bool				_WaitMet(const Job* job, uint32 index,
 									r5_core_fence** fences, uint32* _count) const;
 			status_t			_WriteJob(Job* job, const char** _why);
