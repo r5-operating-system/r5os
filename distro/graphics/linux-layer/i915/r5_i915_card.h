@@ -33,7 +33,6 @@ struct r5_core_card {
 	/* the jobs that were given to i915, the oldest first; also under "lock" */
 	struct list_head jobs;
 	struct delayed_work watch;	/* looks how long they run */
-	u64 jobLimit;				/* how long one may, in nanoseconds */
 	/*	For good: no job goes to i915 any more. Written with both locks. */
 	bool resting;
 	struct mutex submitting;	/* a job is on its way to i915 */
