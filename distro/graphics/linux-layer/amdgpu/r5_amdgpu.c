@@ -18,6 +18,7 @@
 #include <linux/file.h>
 
 #include "amdgpu.h"
+#include "amdgpu_discovery.h"
 #include "amdgpu_dpm.h"
 #include "amdgpu_gem.h"
 #include "amdgpu_object.h"
@@ -601,6 +602,8 @@ start_card(struct r5_core_card* card)
 	if (entry != NULL && is_known_id(entry))
 		status = card->driver->probe(card->pci, entry);
 	if (status != 0) {
+		/* amdgpu leaves this one behind, and it keeps the card */
+		amdgpu_discovery_sysfs_early_fini(card->pci);
 		r5_drm_release_card(card->pci);
 		return status;
 	}
@@ -646,6 +649,10 @@ r5_amdgpu_start(const struct r5_amdgpu_host* host, struct r5_core_card** _card)
 	/* the shell calls amdgpu's functions itself, and nothing wakes the card */
 	amdgpu_runtime_pm = 0;
 	amdgpu_dc = host->screen != 0 ? -1 : 0;
+	/* A panel that shows its own copy of a picture that stands still does not see
+	 * what app_server draws into it. */
+	amdgpu_dc_debug_mask |= DC_DISABLE_PSR | DC_DISABLE_PSR_SU
+		| DC_DISABLE_REPLAY;
 
 	status = lx_module_drm_core_init();
 	if (status != 0)

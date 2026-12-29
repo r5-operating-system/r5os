@@ -158,6 +158,12 @@ Volume::Volume(fs_volume* volume)
 	fBounceBuffer = NULL;
 	fDataLost = 0;
 	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Akakor
+	// SPDX-License-Identifier: MIT
+	fWrites = 0;
+	fFlushedWrites = 0;
+	// SPDX-SnippetEnd
 	fInodesClusterTree = new InodesClusterTree;
 	fInodesInoTree = new InodesInoTree;
 	memset(fName, 0, sizeof(fName));
@@ -619,6 +625,7 @@ exfat_store_write(void* cookie, uint64 block, const void* buffer, uint32 blocks)
 		block_cache_set_dirty(volume->BlockCache(), (off_t)(block + index),
 			true, -1);
 		block_cache_put(volume->BlockCache(), (off_t)(block + index));
+		volume->CountWrite();
 		in += volume->BlockSize();
 	}
 	return B_OK;
