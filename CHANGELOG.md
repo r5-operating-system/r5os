@@ -31,6 +31,24 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Tested on the host.** `scripts/test-r5-thin-lines.cpp` at all seven steps, and with address and undefined behaviour sanitizers at the four uneven ones. It fails when the old way of drawing is put back. R5's compiler read the changed files of app_server, the decorators and the control looks for errors, with the warning flags of the build. An earlier version did not compile, because a comment in `ServerWindow.cpp` had lost its end; the check then ran without `-Werror` and missed it. **Not tested:** a build, QEMU, a real screen, and the speed.
 
+## 2026-12-29 - The screens of radeon_hd's accelerant in a file for every maker (#6400)
+
+- **Problem:** the accelerant `r5_screen`, for a card that its maker's own driver runs, needs what `radeon_hd` already has: more screens, flips, the pointer, the retrace semaphore, and the screens off and on. A second copy would have to be fixed twice.
+- **What changed:** that part of `radeon_hd/r5_display_core.cpp` moved to `accelerants/common/r5_screens.cpp`, with the same statements in the same order. It only calls `R5Display.h`. An accelerant gives it memory for pictures, the size of that memory, a line for the log, and a mark around a change that may hang the computer (`r5_screens.h`). Nothing changes for a person.
+- **What stayed in `radeon_hd`:** `outputs_after_boot()` and `retrace_start()`. They read the shared info and the settings of that driver.
+- **Tested:** both versions built with R5's compiler, 29 Dec 2026, and compared per function without inlining: 62 of 68 have the same instructions. The others differ in the call for memory, in the new names of two functions, and in how the compiler copies `sMain`, whose place in memory is no longer known to be a multiple of 16.
+- **Not tested:** a build with Jam, an image, and any graphics card.
+
+## 2026-12-29 - Graphics: Mesa 26.3.2-15, Intel's Vulkan driver offers video when the kernel can
+
+**What changed.** The four Mesa packages are at -15. The only new code is in Intel's Vulkan driver: it offers video as soon as the kernel names a video engine (#6462), without a variable in the environment. The contents of `mesa`, `mesa_radv` and `mesa_lavapipe` are the same as in -14; the versions stay equal because the packages are made together.
+
+**For users.** Nothing changes yet. R5's kernel names a video engine only with `gpu_maker_video true`, and MediaPlayer does not use it by itself.
+
+**Tested.** Built with `distro/mesa/build-radv.sh`. The unpacked packages were compared with -14: only `libvulkan_intel.so` differs. The four files were downloaded again from GitHub and have the right checksums.
+
+**Limits.** Not started in an image yet, and not tried on an Intel card. That is for the next image and the next test stick.
+
 ## 2026-12-29 - Test stick: the log reader takes screenshots and the start marks of AMD's driver
 
 **What changed.** `scripts/read-stick-logs.py` also copies the screenshots a person made on the stick. The list of log files has the two marks that AMD's own driver writes before it starts the screen and the video engine, and the file that names turned-off drivers.

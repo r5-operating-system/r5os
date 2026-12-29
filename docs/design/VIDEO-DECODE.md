@@ -180,7 +180,7 @@ So the flag means "nobody at Mesa has said that it is finished". R5's patch `hai
 
 The patch does two more things. VP9 needs the HuC firmware, as H.265 does, because ANV's decoder of VP9 uses `HUC_*` commands and nobody has seen it work without that firmware. And the queue names the same formats as the extensions do; it named H.265 and VP9 always.
 
-The patch is in the recipe from Mesa -15 on. That package is not built yet, and the image has -14, so `r5-video-test` still sets the flag for itself.
+The patch is in Mesa from -15 on. `r5-video-test` still sets the flag for itself, so that it also works with an older package.
 
 RADV already works this way: it asks the kernel for the engine and its firmware (`radv_probe_video_decode()`), and only UVD and VCN 1 need `RADV_EXPERIMENTAL=video_decode`. Lavapipe has no video.
 
@@ -440,7 +440,7 @@ What this does not show:
 
 | # | What | Who | State |
 |---|---|---|---|
-| 1 | **Mesa has to offer video without a switch.** ANV hides it behind `ANV_DEBUG=video-decode`. The test program sets that for itself; MediaPlayer does not. A patch in ANV: on when the kernel names a video engine. It needs a new Mesa package, and publishing that needs the owner's yes | Video | Written ([#6462](https://github.com/r5-operating-system/r5os/pull/6462)); no package yet |
+| 1 | **Mesa has to offer video without a switch.** ANV hides it behind `ANV_DEBUG=video-decode`. The test program sets that for itself; MediaPlayer does not. A patch in ANV: on when the kernel names a video engine. It needs a new Mesa package, and publishing that needs the owner's yes | Video | Written ([#6462](https://github.com/r5-operating-system/r5os/pull/6462)), in the packages from Mesa 26.3.2-15 on |
 | 2 | **The card's own check** ("One code for all chips" below), so that a chip that nobody tested cannot show wrong pictures without R5 noticing | Video | Written ([#6463](https://github.com/r5-operating-system/r5os/pull/6463)); not on a real card |
 | 3 | **Playing in MediaPlayer on this card,** first with the copy and then without: jumping, a change of size, two players at once, an hour of playing, damaged files, and the power it takes against the processor | Video, stick 2 | The code is there, and never met a real card. `play-test` does most of this on the stick |
 | 4 | **A hang while a film plays.** The desktop has to go on and the processor has to finish the film. That a hang is repaired at all is still open for drawing too (`GPU-LINUX-CORE.md`, step L4) | Driver Kit, then stick 2 | Open |
