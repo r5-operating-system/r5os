@@ -291,7 +291,7 @@ check_core()
 	if [ "$driver" = amdgpu ]; then
 		r5_driver amdgpu amd_gpu "Amd Screen" "${objects[@]}"
 	elif [ "$driver" = xe ]; then
-		: # not connected to the shell yet
+		r5_driver xe intel_xe Xe "${objects[@]}"
 	elif [ -e "$SHARE_HEADER/intel_extreme_share.h" ]; then
 		r5_driver i915 intel_gpu Intel "${objects[@]}"
 	else

@@ -133,9 +133,9 @@ Two more GPL files are missing from the table because the script leaves them out
 
 | | Without the screen | With the screen |
 |---|---|---|
-| Own files, with those of `i915` that `xe` builds along | 121, 83,559 lines | 241, 231,451 lines |
+| Own files, with those of `i915` that `xe` builds along | 119, 83,128 lines | 239, 231,020 lines |
 | Shared source files, taken | 32, 27,097 lines | 71, 88,238 lines |
-| Headers taken as they are | 380 | 623 |
+| Headers taken as they are | 379 | 622 |
 | **GPL source files to replace** | **6 shared ones**, all answered for `i915` already | 12: the same as with `i915`'s screen, and `drm_gem_ttm_helper.c`, which was answered for AMD |
 
 Beside those, the script leaves these GPL files of `xe` out by name:

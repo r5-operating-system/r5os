@@ -12,6 +12,23 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-30 - Intel's driver for its newest cards starts in a test on a PC
+
+**What was missing.** R5 has no driver for Intel's newest graphics cards: Lunar Lake and the Arc B series. Linux has `xe` for them, a different driver from `i915`. This is step L6 of the plan (`docs/design/GPU-LINUX-CORE.md`, section 18, [#6398](https://github.com/r5-operating-system/r5os/issues/6398)).
+
+**What changed.**
+
+- The design answers which cards it is about, what `xe` needs, which licences its files have, and what Mesa asks.
+- `xe`, unchanged, compiles and links against R5's kernel, without its screen code. R5 has its own text for the files under the GPL. Of the list of faults in these chips, which has no licence text, R5 wrote its own.
+- `xe` runs under the same shell as `i915` and `amdgpu`, in an add-on of its own, `intel_xe`. It is off, and it is not in the image.
+- The picture that the computer's firmware left stays on the screen. `xe` without its screen code would have made the screen black; that came out while the test was made.
+- R5's library for programs says that there is no such card, so programs draw in software. It would have given the answers for `i915`, which are wrong here.
+- For all three drivers: a line in the log now always ends, also when the driver forgot that.
+
+**Tested.** On a PC, `scripts/test-linux-xe.sh`, with Intel's firmware files: a made-up Lunar Lake and a made-up Arc B with 1 GB of its own, five runs each. The driver starts, does 40 jobs that wait for each other, and stops with all memory given back. A job that never ends or writes to a wrong address costs only its own program its queue. A card whose small processor does not start or does not answer, or whose engines do nothing, is given up. The picture of the firmware was still there after every run; with that part turned off the test fails.
+
+**Limits.** Nothing of this has run on a card, and R5 has no computer with one. The made-up cards do not run the firmware and know nothing of the faults in the chips; part of R5's list of those is still open, so the driver may not be turned on for a real card yet. No screen code, no video, no Vulkan or OpenGL on these cards.
+
 ## 2026-12-29 - Test stick: play-test takes less than three minutes
 
 **What was wrong.** On its first run on an Intel card `play-test` said that MediaPlayer was gone while the film was playing. It looked for MediaPlayer in what `ps` prints. By the source of `ps` and of the kernel that line has to be there: the path and the arguments, cut at 63 characters. Why it was not found is not known. So the check that MediaPlayer closes always passed too. The run also took ten minutes of the same film, and a player that a person closed counted as a failure. Stopping the test left its settings for films behind.

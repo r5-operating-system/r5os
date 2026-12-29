@@ -4,7 +4,7 @@
 
 For the proof in `docs/design/GPU-LINUX-CORE.md`, step L2. It has run on one card, once: Comet Lake, 29 Dec 2026 (`CHANGELOG.md`). It is not in a released image, and it is off.
 
-`Driver.cpp` is the kernel add-on: it reads the settings, starts the layer and the core, puts R5's shell on top, and gives programs the node. It is the same for every maker. `Intel.cpp` is what only Intel's card needs, and that add-on is called `intel_gpu`. `Amd.cpp` is for AMD, and that one is called `amd_gpu`. **`amd_gpu` has not run anywhere yet;** it is at the end of this page, and the rest is about Intel.
+`Driver.cpp` is the kernel add-on: it reads the settings, starts the layer and the core, puts R5's shell on top, and gives programs the node. It is the same for every maker. `Intel.cpp` is what only Intel's card needs, and that add-on is called `intel_gpu`. `Amd.cpp` is for AMD, and that one is called `amd_gpu`. `Xe.cpp` is for Intel's newest cards, and that one is called `intel_xe`. **`amd_gpu` and `intel_xe` have not run on a card yet;** they are at the end of this page, and the rest is about `intel_gpu`.
 
 **The screen's driver stays the driver of the card.** `intel_gpu` takes only the drawing side, through `intel_extreme_share.h`. The nodes have the names of R5's own drawing side (`/dev/gpu/intel_extreme/0`, `/dev/sensors/gpu/intel_extreme/0`), and the settings are in the file of `intel_extreme`. So no program and no page of Settings has to know about it. The two drawing sides cannot be there together: `intel_extreme` refuses to share a card that its own has.
 
@@ -46,6 +46,19 @@ A step that fails takes back all steps before it. The screen stays, and programs
 - **Firmware** comes from the package `r5_amd_gpu_firmware` (`distro/gpu-firmware`), which has it for all these cards. Without its files a card does not start.
 
 `CORES=amdgpu` in the line below builds it. How to put it on a test stick, and what the log then says, is in `AMD-START.md`, "The stick".
+
+## Intel's newest cards
+
+`intel_xe` gives a Lunar Lake or an Arc B card to `xe`, Intel's own driver for those (`docs/design/GPU-LINUX-CORE.md`, section 18). No other driver of R5 knows these cards, so it has names of its own: the settings file is `intel_xe`, and the nodes are `/dev/gpu/intel_xe/0` and `/dev/sensors/gpu/intel_xe/0`.
+
+- **R5 has no computer with such a card.** It has run on made-up cards in a program on a PC only (`scripts/test-linux-xe.sh`).
+- **Do not turn it on yet on a real card.** Part of the list of faults in these chips is still open (`xe_wa_oob.rules` and `xe_device_wa_oob.rules`, the part marked OPEN).
+- **`gpu_maker_core true`** in `/boot/system/settings/kernel/drivers/intel_xe` turns it on.
+- **The screen** stays with the driver `framebuffer`, which shows the picture that the computer's firmware left. The driver leaves the card alone when it cannot keep that picture.
+- **Programs draw in software.** R5's library for programs does not answer the calls that Mesa makes for these cards, and says that there is no such card (`r5_translate_i915.c`).
+- **Video** is not there yet.
+
+`CORES=xe` in the line below builds it.
 
 ## Where it must be
 

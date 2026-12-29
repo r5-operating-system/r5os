@@ -792,7 +792,7 @@ The shared files that `xe` needs and `i915` does not are AMD's: the job schedule
 
 **4. The picture.** `xe` has no screen code of its own. It builds that of `i915` (`i915/display/`) with 13 files of its own around it (`display/`), and `intel_display_device.c` has the rows: display 14.1 for Arc B, 20 for Lunar Lake, 30 and 30.02 for Panther Lake and Wildcat Lake, 35 for Nova Lake. `intel_extreme` knows none of these, so there is nobody to share the card with, and the split of section 5 does not fit. It is the way of section 6: one driver has the whole card.
 
-- **First start: no screen code** (`CONFIG_DRM_XE_DISPLAY` off). The picture stays the one that the computer's firmware left, through the driver `framebuffer`. `xe` only draws.
+- **First start: no screen code** (`CONFIG_DRM_XE_DISPLAY` off). The picture stays the one that the computer's firmware left, through the driver `framebuffer`. `xe` only draws. That does not happen by itself: without its screen code `xe` empties the table of addresses that the screen reads through, and the screen would be black. `r5_xe_picture.c` sets the picture and its place in the table aside before that, and `xe` does not start when it cannot find them. On Lunar Lake a stop of the driver resets the whole chip (`needs_flr_on_fini`), so there the picture can still go when the driver stops, or when it gives up late in the start.
 - **Then `i915`'s screen code**, behind `R5Display.h`, as for the other Intel cards in step L4b. It is the same code, so that work is done once. It asks for one more firmware file per chip (`i915/bmg_dmc.bin`, `xe2lpd_dmc.bin`, `xe3lpd_dmc.bin`, `xe3lpd_3002_dmc.bin`, `xe3p_lpd_dmc.bin`).
 
 **5. The firmware** (`xe_uc_fw.c`). Without GuC `xe` does not start: jobs go to the card through it.
@@ -804,7 +804,7 @@ The shared files that `xe` needs and `i915` does not are AMD's: the job schedule
 | Panther Lake, Wildcat Lake | `xe/ptl_guc_70.bin` | `xe/ptl_huc.bin` | `xe/ptl_gsc_1.bin` |
 | Nova Lake | `xe/nvl_guc_70.bin` | None in the table | `xe/nvl_gsc_1.bin` |
 
-All of them are in the package `r5_intel_gpu_firmware` of the regular image already (`distro/gpu-firmware/firmware.tsv`), under `LICENSE.xe`, which allows passing them on unchanged. GSC needs another driver of Linux (`mei`), which R5 leaves out.
+All of them are in the package `r5_intel_gpu_firmware` of the regular image already (`distro/gpu-firmware/firmware.tsv`), under `LICENSE.xe`, which allows passing them on unchanged. GSC needs another driver of Linux (`mei`) for films with protection, which R5 leaves out. On Lunar Lake its file has to be there all the same: without it `xe` does not start.
 
 **6. Mesa and R5's interface.** `anv` speaks to `xe` with other calls than to `i915`: `src/intel/vulkan/xe/`, `src/intel/common/xe/` and `src/intel/dev/xe/` in Mesa. It asks what the card is (`DEVICE_QUERY`), makes buffers, makes an address space and says itself what goes where (`VM_BIND`), makes queues and gives them jobs (`EXEC`) that wait for sync objects and set them.
 
@@ -861,8 +861,8 @@ Not looked up yet: every register that differs per old family, and what `crocus`
 | Step | What | Passed when |
 |---|---|---|
 | L6a | The layer gets what `xe` misses; `xe` compiles and links against Haiku's kernel, without its screen code | No GPL file, no unknown symbol, and `i915` and `amdgpu` still pass their tests |
-| L6b | `xe` starts in a program on a PC, on a made-up Lunar Lake card: one job, a stop, and a clean "no" when a part does not answer. Then a made-up Arc B card | The test says so, also with the check of the memory |
-| L6c | `xe` under the shell, in the add-on for Intel cards, off by default | The shell's own tests on the made-up card |
+| L6b, done on 30 Dec 2026 | `xe` starts in a program on a PC, on a made-up Lunar Lake card: one job, a stop, and a clean "no" when a part does not answer. Then a made-up Arc B card | The test says so, also with the check of the memory |
+| L6c, half done | `xe` under the shell, in an add-on of its own, `intel_xe`, off by default. Not in the one for `i915`: both cores have Intel's screen code, with the same names, so they cannot be in one file. It links against Haiku's kernel | The shell's own tests on the made-up card. Not run yet: the test calls `xe` through the shell's list of calls (`r5_core.h`), without the shell |
 | L6d | The Intel block, `r5_translate_xe.c`, and `anv` on it | A Vulkan program on the made-up card gets its answers; drawing needs a real one |
 | L6e | The open repairs are closed | No line marked open for the chip that is started |
 | L6f | The first real card, the picture left to the firmware | The desktop is drawn by the card, for five minutes, and the computer switches off normally |
@@ -870,3 +870,5 @@ Not looked up yet: every register that differs per old family, and what `crocus`
 | L6h | The families of `i915` that are left, newest first: GuC on Alder Lake and Raptor Lake, then Meteor Lake and Arrow Lake, then Arc A with its own memory, then Ice Lake and 8 | Each starts on a real computer |
 
 L6e to L6h each need a computer that R5 does not have.
+
+**The made-up cards of L6b** (`scripts/test-linux-xe.sh`, `scripts/linux-layer-test/xe_card.c`). They answer the letters that `xe` writes to the small processors of the chip, and read the commands of a job through the page tables that `xe` wrote. Per card there are five runs: a whole one, a computer that goes off, and three with a part that does not answer. In the whole run 40 jobs wait for each other and count, one job never ends, one writes where its program has nothing, and one is still running when its program goes. They say nothing about caches, power, speed or faults of the chip, and Intel's firmware does not run in them.

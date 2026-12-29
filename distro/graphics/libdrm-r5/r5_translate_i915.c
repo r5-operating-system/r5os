@@ -197,6 +197,11 @@ r5_i915_info(int fd, r5_i915_file *file)
 		|| intel->max_subslices > R5_GPU_INTEL_MAX_SUBSLICES
 		|| intel->max_eus_per_subslice > 16)
 		return r5_drm_fail(ENODEV);
+	/* The cards of Intel's driver xe (graphics 20 and later). ANV asks them
+	 * other questions than i915's, and nothing here answers those yet, so
+	 * programs draw in software. */
+	if (intel->graphics_ver >= 200)
+		return r5_drm_fail(ENODEV);
 	memcpy(&file->info, head, sizeof(file->info));
 	memcpy(&file->intel, intel, sizeof(file->intel));
 	file->info_valid = 1;
