@@ -605,7 +605,7 @@ find_platform(const struct pci_device_id* entry)
 
 	for (i = 0; i < ARRAY_SIZE(kPlatforms); i++) {
 		if (about->platform == kPlatforms[i].its && !about->require_force_probe)
-			return &kPlatforms[i];
+			return kPlatforms + i;
 	}
 	return NULL;
 }

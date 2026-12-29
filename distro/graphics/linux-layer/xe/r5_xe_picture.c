@@ -25,7 +25,7 @@
 
 
 /* the window through which the processor sees the memory of the card, or on a chip
-   in the processor the memory that is set apart for it */
+	in the processor the memory that is set apart for it */
 #define WINDOW_BAR		2
 /* bits 51:12 of an entry */
 #define ADDRESS_OF(pte)	((pte) & GENMASK_ULL(51, 12))

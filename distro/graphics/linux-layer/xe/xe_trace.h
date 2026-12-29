@@ -28,6 +28,7 @@ r5_xe_no_trace(int first, ...)
 {
 }
 
+
 #define R5_XE_NO_TRACE(...)	r5_xe_no_trace(0, __VA_ARGS__)
 
 

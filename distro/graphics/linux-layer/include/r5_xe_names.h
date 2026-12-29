@@ -206,6 +206,8 @@ __r5_match_string(const char* const* table, size_t count, const char* text)
 	}
 	return -EINVAL;
 }
+
+
 #define sysfs_match_string(table, text) \
 	__r5_match_string(table, ARRAY_SIZE(table), text)
 
