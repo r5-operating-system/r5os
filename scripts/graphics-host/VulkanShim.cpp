@@ -738,6 +738,9 @@ shim_GetDeviceProcAddr(VkDevice device, const char* name)
 static VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL
 shim_GetInstanceProcAddr(VkInstance instance, const char* name)
 {
+	// FFmpeg gets its calls from what it is given here.
+	if (strcmp(name, "vkGetInstanceProcAddr") == 0)
+		return (PFN_vkVoidFunction)shim_GetInstanceProcAddr;
 	if (strcmp(name, "vkGetDeviceProcAddr") == 0)
 		return (PFN_vkVoidFunction)shim_GetDeviceProcAddr;
 	PFN_vkVoidFunction call = find_call(name);

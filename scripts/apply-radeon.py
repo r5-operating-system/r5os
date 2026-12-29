@@ -113,7 +113,10 @@ FILES = (
     # M12 step 5: offscreen BBitmap views and Sync().
     "src/bin/r5-offscreen-test/Jamfile",
     "src/bin/r5-offscreen-test/r5-offscreen-test.cpp",
-    # Step A4 of docs/design/VIDEO-DECODE.md: which videos the GPU decodes.
+    # Steps A4 and V1 of docs/design/VIDEO-DECODE.md: which videos the GPU
+    # decodes, and whether the pictures are right.
+    "src/bin/r5-video-test/FilmTest.cpp",
+    "src/bin/r5-video-test/FilmTest.h",
     "src/bin/r5-video-test/Jamfile",
     "src/bin/r5-video-test/r5-video-test.cpp",
 )
