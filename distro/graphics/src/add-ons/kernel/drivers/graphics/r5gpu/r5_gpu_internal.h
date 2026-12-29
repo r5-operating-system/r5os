@@ -124,8 +124,8 @@ struct gpu_backing {
 	void*			kernel;
 	/* The framebuffer. The last reference does not free the pages. */
 	bool			borrowed;
-	/* BO_PRESENT_MARK: the exporter's lastOnRing at its last present. */
-	uint64			readySequence[R5_GPU_RING_MAX];
+	/* BO_PRESENT_MARK: the exporter's lastOnRing[0] at its last present. */
+	uint64			readySequence;
 	/* BO_EXPORT: the exporter's lastOnRing then. Its jobs before the
 	 * export did not name the buffer with BO_FENCE (#5586). */
 	uint64			exportSequence[R5_GPU_RING_MAX];
