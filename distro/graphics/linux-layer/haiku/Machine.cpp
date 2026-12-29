@@ -13,12 +13,16 @@
 #include <boot/kernel_args.h>
 #include <cpu.h>
 #include <smp.h>
+#include <thread.h>
 #include <util/Random.h>
 #include <arch/x86/arch_cpu.h>
 #include <arch/x86/arch_system_info.h>
 #include <arch/x86/timer.h>
 
 #include <r5_layer_haiku.h>
+
+
+static const uint64 kStackPattern = 0x5a5a5a5a5a5a5a5a;
 
 
 struct Call {
@@ -133,4 +137,38 @@ void
 lx_haiku_flush_caches()
 {
 	call_all_cpus_sync(&flush_caches, NULL);
+}
+
+
+static uint64*
+stack_start()
+{
+	return reinterpret_cast<uint64*>(thread_get_current_thread()
+		->kernel_stack_base + KERNEL_STACK_GUARD_PAGES * B_PAGE_SIZE);
+}
+
+
+/*!	Leaves the last bytes above its own frame alone. An interrupt may use the
+	same place meanwhile, but is gone again before this goes on.
+*/
+void __attribute__((noinline))
+lx_haiku_stack_fill()
+{
+	const addr_t here = reinterpret_cast<addr_t>(__builtin_frame_address(0));
+	volatile uint64* const end
+		= reinterpret_cast<uint64*>(ROUNDDOWN(here - 256, sizeof(uint64)));
+	for (volatile uint64* word = stack_start(); word < end; word++)
+		*word = kStackPattern;
+}
+
+
+unsigned long
+lx_haiku_stack_untouched()
+{
+	const addr_t here = reinterpret_cast<addr_t>(__builtin_frame_address(0));
+	const uint64* const start = stack_start();
+	const uint64* word = start;
+	while (reinterpret_cast<addr_t>(word) < here && *word == kStackPattern)
+		word++;
+	return (word - start) * sizeof(uint64);
 }

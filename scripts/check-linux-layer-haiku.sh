@@ -284,11 +284,16 @@ fi
 # and limits goes through it.
 FROM="$ROOT/scripts/linux-layer-test"
 mkdir -p "$OUT/test" "$TESTS"
-FILES=("$FROM"/{test,names,amd,promises,memory,card,files,mmap,qemu_card}.c)
+FILES=("$FROM"/{test,names,amd,calculate,promises,memory,card,files,mmap,qemu_card}.c)
 FLAGS=(-DTEST_IN_KERNEL)
+CLOCKS=()
 if [ -n "${LINUX_SRC:-}" ]; then
 	FILES+=("$FROM"/{linux,drm,share,core,ttm,screen}.c)
 	FLAGS+=(-DR5_WITH_LINUX)
+	# the same objects for the kernel and for the program
+	amd_clocks "$OUT/clocks" "$CC" "${KERNEL_FLAGS[@]}"
+	check_licences "$OUT/clocks"
+	CLOCKS=("$OUT"/clocks/*.o)
 fi
 add_names "${FILES[@]}"
 jobs=()
@@ -299,7 +304,7 @@ done
 compile_cpp "$FROM/kernel.cpp" "$OUT/test/kernel.o" &
 jobs+=($!)
 "${CC%gcc}g++" -O2 -Wall -Werror -MMD -MF "$OUT/test/run.d" \
-	"$FROM/run.cpp" -o "$TESTS/linux_layer_run" &
+	"${FLAGS[@]}" "$FROM/run.cpp" "${CLOCKS[@]}" -o "$TESTS/linux_layer_run" &
 jobs+=($!)
 for job in "${jobs[@]}"; do
 	wait "$job" || failed=1
@@ -313,7 +318,7 @@ done
 for name in $(sed -n 's/^WRAPPED_KERNEL([^,]*, \([a-z_]*\),.*/\1/p' "$FROM/kernel.cpp"); do
 	WRAP+=("-Wl,--wrap=$name")
 done
-link linux_layer_test "${WRAP[@]}" "$OUT"/*.o "$OUT"/test/*.o
+link linux_layer_test "${WRAP[@]}" "$OUT"/*.o "$OUT"/test/*.o "${CLOCKS[@]}"
 cp "$OUT/linux_layer_test" "$TESTS/"
 # see scripts/linux-layer-root.sh
 echo yes > "$TESTS/linux_layer_repeat"

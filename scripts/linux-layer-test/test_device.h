@@ -37,6 +37,7 @@ enum {
 struct LayerTestRun {
 	int32	seconds;	// of the crowded test
 	int32	repeats;	// 0, or how often a part runs again to find a leak
+	uint64	clocks;		// amd_clocks() in this program
 };
 
 

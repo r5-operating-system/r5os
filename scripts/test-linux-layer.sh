@@ -23,7 +23,7 @@ PORTED="$ROOT/distro/third_party/linux-layer"
 OUT="$(mktemp -d)"
 trap 'rm -rf "$OUT"' EXIT
 
-TESTS=("$ROOT"/scripts/linux-layer-test/{test,names,amd,promises,memory,card,files,mmap,shell_card}.c)
+TESTS=("$ROOT"/scripts/linux-layer-test/{test,names,amd,calculate,promises,memory,card,files,mmap,shell_card}.c)
 # R5's shell, between the calls of a program and the core of a driver
 SHELL_INC=(-I"$ROOT/scripts/gpu-host" -I"$ROOT/distro/graphics/gpu-shell"
 	-I"$ROOT/distro/graphics/headers/private/r5gpu")
@@ -89,9 +89,17 @@ build()
 	for job in $(jobs -p); do
 		wait "$job"
 	done
-	g++ "$@" "$out"/*.o -lpthread -o "$out/test"
+	g++ "$@" "$out"/*.o "${CLOCKS[@]}" -lpthread -o "$out/test"
 }
 
+# without the sanitizers: AMD's own code, that only calculates
+CLOCKS=()
+if [ -n "${LINUX_SRC:-}" ]; then
+	amd_clocks "$OUT/clocks" gcc -O2
+	python3 "$ROOT/scripts/linux-core.py" deps "$OUT/clocks" \
+		--toolchain /usr/lib/gcc --toolchain /usr/include
+	CLOCKS=("$OUT"/clocks/*.o)
+fi
 build plain -fsanitize=address,undefined -fno-sanitize-recover=undefined &
 address=$!
 build races -fsanitize=thread

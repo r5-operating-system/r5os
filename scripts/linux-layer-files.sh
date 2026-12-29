@@ -23,6 +23,42 @@ mapfile -t LINUX_HEADERS < <(taken i915 header)
 
 I915="$LINUX_SRC/drivers/gpu/drm/i915"
 
+# amd_clocks <folder> <compiler and flags>: the calculation of AMD's screen code
+# that scripts/linux-layer-test/amd_clocks.c starts, in objects there. It knows
+# nothing of the layer: AMD's files with the headers of distro/display/amd.
+amd_clocks()
+{
+	local out="$1" file folder job jobs=()
+	local dc="$LINUX_SRC/drivers/gpu/drm/amd/display/dc"
+	local compat="$ROOT/distro/display/amd"
+	shift
+	mkdir -p "$out"
+	# AMD's tables for Renoir, and the licence of the file they are in
+	{
+		sed -n '1,/\*\//p' "$dc/dml/dcn20/dcn20_fpu.c"
+		sed -n '/^struct .* dcn2_1_\(ip\|soc\) = {/,/^};/{s/^struct/static const &/;p}' \
+			"$dc/dml/dcn20/dcn20_fpu.c"
+	} > "$out/amd_tables.h"
+	local flags=(-std=gnu11 -MMD -w -fno-strict-aliasing -DLITTLEENDIAN_CPU=1
+		-DATOM_BIG_ENDIAN=0 -DCONFIG_DRM_AMD_DC_FP=1 -I"$out")
+	for folder in "$compat/compat/include" "$compat/dm" "$dc/.." "$dc" \
+			"$dc/../include" "$dc/inc" "$dc/dml" "$dc/../dmub/inc" \
+			"$dc/../modules/inc" "$dc/../../include" \
+			"$dc/../../include/asic_reg" "$LINUX_SRC/include" \
+			"$LINUX_SRC/include/drm"; do
+		flags+=(-I"$folder")
+	done
+	for file in "$dc/dml/display_mode_vba.c" "$dc/dml/dcn21/display_mode_vba_21.c" \
+			"$dc/dml/calcs/dcn_calc_math.c" \
+			"$ROOT/scripts/linux-layer-test/amd_clocks.c"; do
+		"$@" "${flags[@]}" -c "$file" -o "$out/$(basename "$file" .c).o" &
+		jobs+=($!)
+	done
+	for job in "${jobs[@]}"; do
+		wait "$job" || return 1
+	done
+}
+
 # core_tree <driver>: only the listed files of it, in their own folders under
 # OUT/core, with R5's files in the place of the GPL ones. "#include" with a file's
 # own folder first can then not find Linux's. CORE_FILES is what to build.
