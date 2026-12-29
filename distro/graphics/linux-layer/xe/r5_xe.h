@@ -20,10 +20,16 @@ extern "C" {
 struct r5_xe_host {
 	/* where the card is on the bus */
 	int			bus, device, function;
+	/*	The picture that the computer's firmware left, as the processor sees it. It
+		stays on the screen; when xe cannot leave it alone, it does not start. 0
+		bytes: there is none. */
+	uint64_t	picture_start, picture_bytes;
 };
 
 extern const struct r5_core_ops kXeCore;
 
+/* whether R5 gives cards with this number (of Intel) to xe */
+int r5_xe_has_card(uint32_t device);
 /*	Starts xe on that card, without its screens. The layer must run already. One
 	card at a time. R5_CORE_NOT_SUPPORTED: not a card for this driver, or a file of
 	its firmware is missing. */

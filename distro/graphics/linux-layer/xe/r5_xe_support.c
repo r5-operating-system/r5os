@@ -2,9 +2,11 @@
  * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
  * SPDX-License-Identifier: MIT
  *
- * What the layer lacks for xe alone (r5_xe_names.h), and what xe asks of a file
- * that R5 leaves out: settings per card in a folder of Linux (xe_configfs.c). Those
- * are what xe itself takes when nobody changed anything.
+ * What the layer lacks for xe alone (r5_xe_names.h), and what xe asks of files
+ * that R5 leaves out. The settings per card in a folder of Linux (xe_configfs.c) are
+ * what xe itself takes when nobody changed anything. The security processor and the
+ * flash memory of a card (xe_heci_gsc.c, xe_nvm.c) are for other drivers of Linux,
+ * which R5 does not have.
  */
 
 
@@ -14,6 +16,8 @@
 #include <drm/drm_managed.h>
 
 #include "xe_configfs.h"
+#include "xe_heci_gsc.h"
+#include "xe_nvm.h"
 
 
 /* #pragma mark - things that go away with the device */
@@ -111,6 +115,35 @@ drm_mode_size_dumb(struct drm_device* device, struct drm_mode_create_dumb* asked
 	unsigned long lineAlign, unsigned long sizeAlign)
 {
 	return -EOPNOTSUPP;
+}
+
+
+/* #pragma mark - parts of a card for other drivers */
+
+
+int
+xe_heci_gsc_init(struct xe_device* xe)
+{
+	return 0;
+}
+
+
+void
+xe_heci_gsc_irq_handler(struct xe_device* xe, u32 reasons)
+{
+}
+
+
+void
+xe_heci_csc_irq_handler(struct xe_device* xe, u32 reasons)
+{
+}
+
+
+int
+xe_nvm_init(struct xe_device* xe)
+{
+	return 0;
 }
 
 

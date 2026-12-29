@@ -10,6 +10,7 @@
 #
 # FIRMWARE has Intel's files (lnl_*.bin and bmg_*.bin); they are not in this
 # repository, and nothing in the program runs them.
+# CARDS="lunar b" says which cards, and ONLY=<name> which of the runs.
 # WORK=<folder> keeps what was compiled. The next time a file is compiled again when
 # it or its flags are different, or all of them with ALL=1, for another header.
 
@@ -33,8 +34,9 @@ core_tree xe
 FILES=("$LAYER"/src/*.c "$PORTED"/src/*.c "${LINUX_FILES[@]}" "$LAYER"/drm/*.c
 	"$LAYER/no_screen/r5_drm_no_screen.c" "${CORE_FILES[@]}" "$FROM/xe.c")
 
-# a header that nobody has in this set is empty, as in the other tests
-for name in $(cat "${FILES[@]}" "${LINUX_HEADERS[@]}" "${CORE_HEADERS[@]}" \
+# a header that nobody has in this set is empty, as in the other tests; R5's files
+# include some of xe's
+for name in $(cat "${FILES[@]}" "$OUT"/core/drivers/gpu/drm/xe/*.c "${LINUX_HEADERS[@]}" "${CORE_HEADERS[@]}" \
 		$(find "$LAYER/include" "$PORTED/include" "$OUT/linux" -name '*.h') \
 		| sed -n 's/^#[ \t]*include[ \t]*<\([^>]*\/[^>]*\)>.*/\1/p' | sort -u); do
 	[ -e "$LAYER/include/$name" ] || [ -e "$PORTED/include/$name" ] \
@@ -121,7 +123,7 @@ run() {
 	echo "exit $?" >> "$OUT/$1.txt"
 }
 kinds=()
-for card in ${CARDS:-lunar}; do
+for card in ${CARDS:-lunar b}; do
 	for how in all:RUN=1 rest:REST=1 no-start:BROKEN=1 no-answer:BROKEN=2 no-engine:BROKEN=3; do
 		[ -z "${ONLY:-}" ] || [ "$ONLY" = "${how%%:*}" ] || continue
 		kinds+=("$card-${how%%:*}")

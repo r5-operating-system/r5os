@@ -142,6 +142,7 @@ test_jobs(struct r5_core_card* card)
 	struct r5_core_file* file = NULL;
 	struct buffer commands, data;
 	struct r5_core_fence* fence[2];
+	struct xe_card_counts before, after;
 	u32 expected = 5, i;
 
 	if (!HOLDS(kXeCore.file_open(card, &file) == R5_CORE_OK))
@@ -154,6 +155,7 @@ test_jobs(struct r5_core_card* card)
 		CHECK(look(&data, i) == 0);
 	put(&data, 100, expected);
 	put_count(&commands, DATA + 400, 7);
+	xe_card_count(&before);
 	for (i = 0; i < 20; i++) {
 		if (!HOLDS(submit(file, NULL, &fence[0]) == R5_CORE_OK))
 			return;
@@ -166,6 +168,9 @@ test_jobs(struct r5_core_card* card)
 		expected = (expected * 2 + 7) * 2 + 7;
 		CHECK(look(&data, 100) == expected);
 	}
+	/* the word is where the program asked for it */
+	xe_card_count(&after);
+	CHECK((after.own - before.own >= 40) == (xe_card_has_memory() != 0));
 	printk("xe: 40 jobs, the last word is %#x\n", expected);
 	buffer_gone(file, &data);
 	buffer_gone(file, &commands);
@@ -255,11 +260,16 @@ layer_test(int seconds, int rounds, int repeats)
 		.bus = xe_card_has_memory() ? 3 : 0,
 		.device = xe_card_has_memory() ? 0 : 2,
 	};
+	unsigned long bytes;
 	struct r5_core_card* card = NULL;
 	int status;
 
 	lx_layer_log(true);
 	xe_card_plug();
+	host.picture_start = xe_card_picture(&bytes);
+	host.picture_bytes = bytes;
+	CHECK(r5_xe_has_card(xe_card_has_memory() ? 0xe20b : 0x64a0));
+	CHECK(!r5_xe_has_card(0x9b41));
 	CHECK(lx_layer_start() == 0);
 	/* xe complains about its own job that never ends */
 	if (xe_card_broken() >= XE_CARD_NO_ANSWER)

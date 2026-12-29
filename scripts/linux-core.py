@@ -91,13 +91,15 @@ AMD_SCREEN_CONFIG = {"DRM_AMD_DC", "DRM_AMD_DC_FP"}
 
 # Parts of xe that R5 leaves out: its screen code (CUT_XE only), its tests, and the
 # GPL files. R5 has its own walker and empty trace macros (linux-layer/xe/);
-# xe_vsec and xe_amc are for sensors outside the graphics chip. Guests in a virtual
+# xe_vsec and xe_amc are for sensors outside the graphics chip, and xe_heci_gsc and
+# xe_nvm give the security processor and the flash memory of a card to two other
+# drivers of Linux. Guests in a virtual
 # machine, hwmon and performance counters are off by configuration. The layer has
 # ttm_range_manager for every core (src/r5_ttm_range.c).
 XE = "drivers/gpu/drm/xe/"
-CUT_XE = re.compile(r"xe/(display|tests)/|/xe_(trace\w*|pt_walk|vsec|amc)\.c$|"
+CUT_XE = re.compile(r"xe/(display|tests)/|/xe_(trace\w*|pt_walk|vsec|amc|heci_gsc|nvm)\.c$|"
 	r"/ttm_range_manager\.c$")
-CUT_XE_SCREEN = re.compile(r"xe/(display/)?tests/|/xe_(trace\w*|pt_walk|vsec|amc)\.c$|"
+CUT_XE_SCREEN = re.compile(r"xe/(display/)?tests/|/xe_(trace\w*|pt_walk|vsec|amc|heci_gsc|nvm)\.c$|"
 	r"/intel_(uncore|display)_trace\.c$|/ttm_range_manager\.c$")
 
 INCLUDE_DIRS = ("include", "include/uapi", "arch/x86/include",

@@ -15,6 +15,7 @@
 
 #include <drm/drm_drv.h>
 #include <drm/drm_gem.h>
+#include <drm/intel/pciids.h>
 #include <drm/xe_drm.h>
 #include <linux/file.h>
 
@@ -36,6 +37,7 @@
 
 #include "r5_drm_core.h"
 #include "r5_xe.h"
+#include "r5_xe_picture.h"
 
 
 /* page 0 has nothing, so that a program's mistake is found */
@@ -99,6 +101,14 @@ static const struct known_platform {
 	{ XE_LUNARLAKE, R5_GPU_INTEL_PLATFORM_LUNARLAKE, "Intel Lunar Lake" },
 	{ XE_BATTLEMAGE, R5_GPU_INTEL_PLATFORM_BATTLEMAGE, "Intel Arc B-Series" },
 };
+
+/* and the numbers of these cards, as Intel's own list has them */
+#define NUMBER_OF(id)	id
+static const u16 kNumbers[] = {
+	INTEL_LNL_IDS(NUMBER_OF),
+	INTEL_BMG_IDS(NUMBER_OF),
+};
+#undef NUMBER_OF
 
 static bool sInUse;
 
@@ -645,6 +655,19 @@ start_card(struct r5_core_card* card)
 
 
 int
+r5_xe_has_card(uint32_t device)
+{
+	u32 i;
+
+	for (i = 0; i < ARRAY_SIZE(kNumbers); i++) {
+		if (kNumbers[i] == device)
+			return 1;
+	}
+	return 0;
+}
+
+
+int
 r5_xe_start(const struct r5_xe_host* host, struct r5_core_card** _card)
 {
 	struct r5_core_card* card;
@@ -663,6 +686,7 @@ r5_xe_start(const struct r5_xe_host* host, struct r5_core_card** _card)
 
 	/* what of the video memory the processor sees stays as the computer set it */
 	xe_modparam.force_vram_bar_size = -1;
+	r5_xe_picture_is_at(host->picture_start, host->picture_bytes);
 
 	status = lx_module_drm_core_init();
 	if (status != 0)

@@ -49,7 +49,6 @@ take	core	131	MIT	drivers/gpu/drm/xe/xe_guc_rc.c
 take	core	971	MIT	drivers/gpu/drm/xe/xe_guc_relay.c
 take	core	3818	MIT	drivers/gpu/drm/xe/xe_guc_submit.c
 take	core	417	MIT	drivers/gpu/drm/xe/xe_guc_tlb_inval.c
-take	core	248	MIT	drivers/gpu/drm/xe/xe_heci_gsc.c
 take	core	314	MIT	drivers/gpu/drm/xe/xe_huc.c
 take	core	1262	MIT	drivers/gpu/drm/xe/xe_hw_engine.c
 take	core	682	MIT	drivers/gpu/drm/xe/xe_hw_engine_class_sysfs.c
@@ -66,7 +65,6 @@ take	core	449	MIT	drivers/gpu/drm/xe/xe_mmio.c
 take	core	262	MIT	drivers/gpu/drm/xe/xe_mmio_gem.c
 take	core	831	MIT	drivers/gpu/drm/xe/xe_mocs.c
 take	core	219	MIT	drivers/gpu/drm/xe/xe_module.c
-take	core	183	MIT	drivers/gpu/drm/xe/xe_nvm.c
 take	core	2942	MIT	drivers/gpu/drm/xe/xe_oa.c
 take	core	128	MIT	drivers/gpu/drm/xe/xe_observation.c
 take	core	158	MIT	drivers/gpu/drm/xe/xe_page_reclaim.c
@@ -526,7 +524,6 @@ take	header	123	MIT	include/linux/cgroup_dmem.h
 take	header	487	MIT text	include/linux/dma-resv.h
 take	header	299	MIT	include/linux/gpu_buddy.h
 take	header	459	MIT text	include/linux/hdmi.h
-take	header	32	MIT	include/linux/intel_dg_nvm_aux.h
 take	header	199	MIT text	include/linux/vga_switcheroo.h
 take	header	1480	MIT	include/uapi/drm/drm.h
 take	header	1961	MIT	include/uapi/drm/drm_fourcc.h
@@ -578,7 +575,6 @@ replace	header	35	GPL-2.0	include/linux/anon_inodes.h
 replace	header	28	GPL-2.0	include/linux/args.h
 replace	header	39	GPL-2.0	include/linux/ascii85.h
 replace	header	84	GPL-2.0	include/linux/atomic.h
-replace	header	295	GPL-2.0-only	include/linux/auxiliary_bus.h
 replace	header	71	GPL-2.0	include/linux/average.h
 replace	header	319	GPL-2.0-only	include/linux/bitfield.h
 replace	header	894	GPL-2.0	include/linux/bitmap.h
@@ -637,7 +633,6 @@ replace	header	207	GPL-2.0-only	include/linux/io.h
 replace	header	263	GPL-2.0-only	include/linux/iopoll.h
 replace	header	465	GPL-2.0	include/linux/ioport.h
 replace	header	511	GPL-2.0-only	include/linux/iosys-map.h
-replace	header	1308	GPL-2.0	include/linux/irq.h
 replace	header	73	GPL-2.0	include/linux/irq_work.h
 replace	header	20	GPL-2.0	include/linux/irqreturn.h
 replace	header	658	GPL-2.0	include/linux/jiffies.h
@@ -657,7 +652,6 @@ replace	header	667	GPL-2.0	include/linux/lockdep.h
 replace	header	272	GPL-2.0-or-later	include/linux/log2.h
 replace	header	211	GPL-2.0	include/linux/math.h
 replace	header	448	GPL-2.0	include/linux/math64.h
-replace	header	31	GPL-2.0	include/linux/mei_aux.h
 replace	header	59	GPL-2.0-only	include/linux/mem_encrypt.h
 replace	header	126	GPL-2.0	include/linux/mempool.h
 replace	header	310	GPL-2.0	include/linux/memremap.h

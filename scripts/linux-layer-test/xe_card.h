@@ -25,6 +25,7 @@ struct xe_card_counts {
 	unsigned int contexts;		/* that it knew at one time */
 	unsigned int faults;		/* addresses that a program did not have */
 	unsigned int resets;
+	unsigned int own;			/* words of jobs in the card's own memory */
 };
 
 /* FIRMWARE of the environment is the folder with Intel's files; CARD=b is the one
@@ -37,6 +38,8 @@ int xe_card_broken(void);
 int xe_card_only_rests(void);
 /* the end of the program, with what went wrong */
 void host_goes_off(void);
+/* where the computer's firmware left its picture */
+unsigned long long xe_card_picture(unsigned long* _bytes);
 /* a program is going to use addresses that it does not have */
 void xe_card_expect_faults(int yes);
 void xe_card_count(struct xe_card_counts* counts);

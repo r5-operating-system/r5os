@@ -53,6 +53,13 @@
 #define ENTRIES			0x3b000000ul
 #define COMPRESSION		0x3a000000ul
 
+/* the picture of the firmware: 1920 x 1080. Where it is in the card's memory, and
+   where the table has it: once all of it where xe comes, once only the end */
+#define PICTURE_BYTES	(1920ul * 1080 * 4)
+#define SMALL_PICTURE	0x900000ul
+#define SMALL_PICTURE_PLACE	0x4000000ul
+#define LARGE_PICTURE_PLACE	0x400000ul
+
 /* bits of an entry in a table of addresses */
 #define PRESENT			0x1ull
 #define OWN_DEVICE		0x2ull			/* in the card's own table */
@@ -392,6 +399,8 @@ tree_place(struct context* context, uint64_t address, bool write)
 		context->stuck = true;
 		return NULL;
 	}
+	if (write && (entry & TREE_DEVICE) != 0)
+		sCounts.own++;
 	return memory_at((entry & ADDRESS_BITS & ~((1ull << shift) - 1))
 		+ (address & ((1ull << shift) - 1)), (entry & TREE_DEVICE) != 0);
 }
@@ -1518,6 +1527,15 @@ interrupt_main(void* unused)
 /* #pragma mark - for the test */
 
 
+/* a page of the card's own memory, as a program sees it */
+static char*
+seen_by_programs(unsigned long long physical)
+{
+	return physical >= WINDOW && physical < WINDOW + sWindowSize
+		? sWindow + (physical - WINDOW) : NULL;
+}
+
+
 static int
 read_firmware(const char* path, void** data, unsigned long* size)
 {
@@ -1570,6 +1588,41 @@ int
 xe_card_only_rests(void)
 {
 	return from_environment("REST");
+}
+
+
+unsigned long long
+xe_card_picture(unsigned long* _bytes)
+{
+	*_bytes = PICTURE_BYTES;
+	return WINDOW + (sHasMemory ? 0 : SMALL_PICTURE);
+}
+
+
+/* writes the picture and its entries, or looks whether they are still there */
+static bool
+use_picture(bool write)
+{
+	const uint64_t memory = sHasMemory ? 0 : SMALL_PICTURE;
+	const uint64_t place = sHasMemory ? LARGE_PICTURE_PLACE : SMALL_PICTURE_PLACE;
+	uint64_t at;
+
+	for (at = 0; at < PICTURE_BYTES; at += PAGE) {
+		uint64_t* entry = (uint64_t*)(sRegisters + TABLE + (place + at) / PAGE
+			* 8);
+		uint32_t* word = (uint32_t*)(sWindow + memory + at);
+
+		if (write) {
+			*entry = (memory + at) | PRESENT | OWN_DEVICE;
+			word[0] = word[PAGE / 4 - 1] = 0x336698 + at;
+		} else if ((*entry & (ADDRESS_BITS | PRESENT | OWN_DEVICE))
+					!= ((memory + at) | PRESENT | OWN_DEVICE)
+				|| word[0] != 0x336698 + at
+				|| word[PAGE / 4 - 1] != 0x336698 + at) {
+			return false;
+		}
+	}
+	return true;
 }
 
 
@@ -1657,7 +1710,9 @@ xe_card_plug(void)
 		sSmall[i].contexts = calloc(CONTEXTS, sizeof(struct context));
 	}
 	set_up_registers();
+	use_picture(true);
 	gHostReadFile = read_firmware;
+	gHostCardMemory = seen_by_programs;
 	sQuit = false;
 	for (i = 0; i < 2; i++)
 		pthread_create(&sSmall[i].thread, NULL, small_main, &sSmall[i]);
@@ -1690,6 +1745,7 @@ xe_card_unplug(void)
 	munmap(registers, REGISTERS_SIZE);
 	munmap(sWindow, sWindowSize);
 	gHostReadFile = NULL;
+	gHostCardMemory = NULL;
 }
 
 
@@ -1717,6 +1773,8 @@ xe_card_show(void)
 	int i, known = 0;
 
 	pthread_mutex_lock(&sLock);
+	if (!use_picture(false))
+		host_fail("the picture of the firmware is gone");
 	for (i = 0; i < CONTEXTS; i++) {
 		known += (sSmall[0].contexts[i].known ? 1 : 0)
 			+ (sSmall[1].contexts[i].known ? 1 : 0);
