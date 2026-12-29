@@ -848,14 +848,6 @@ r5_i915_stop(struct r5_core_card* card)
 
 
 #ifdef R5_I915_SCREEN
-void
-r5_i915_rest(struct r5_core_card* card)
-{
-	lx_task_enter_wait();
-	card->driver->shutdown(card->pci);
-}
-
-
 struct drm_device*
 r5_i915_screen_device(struct r5_core_card* card)
 {

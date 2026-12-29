@@ -192,18 +192,6 @@ keep_result(status_t status)
 // #pragma mark - the log of a start without a picture
 
 
-static void
-write_log_to_disk()
-{
-	// The file is a new one when the log was full.
-	int file = open(kLog, O_RDONLY | O_CLOEXEC);
-	if (file >= 0) {
-		fsync(file);
-		close(file);
-	}
-}
-
-
 /*!	With the screen black somebody turns the power off, and the lines that say why
 	are then still in memory. So the log goes to the disk once a second, until there
 	is a picture, a minute at most.
@@ -214,24 +202,20 @@ keep_log(void* /*data*/)
 	status_t status = B_TIMED_OUT;
 	for (int32 i = 0; i < kLogTurns && status == B_TIMED_OUT; i++) {
 		status = acquire_sem_etc(sLogKept, 1, B_RELATIVE_TIMEOUT, kLogPause);
-		write_log_to_disk();
+		// The file is a new one when the log was full.
+		int file = open(kLog, O_RDONLY | O_CLOEXEC);
+		if (file >= 0) {
+			fsync(file);
+			close(file);
+		}
 	}
 	return B_OK;
 }
 
 
-/*!	Returns when the lines until now are on the disk, so there is something to read
-	even when the computer stands still at once.
-*/
 static void
 start_keeping_log()
 {
-	dprintf("%s: starts with the screens, %04x:%04x\n", kMaker.name, sFound.vendor,
-		sFound.device);
-	// for the program that writes the log
-	snooze(kLogPause);
-	write_log_to_disk();
-
 	sLogKept = create_sem(0, "gpu log kept");
 	if (sLogKept < 0)
 		return;
