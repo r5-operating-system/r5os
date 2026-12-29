@@ -12,6 +12,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-29 - The makers' drivers: memory that was freed too early
+
+**Problem.** In a test on a PC, `i915` once wrote in memory that was free already (`signal_irq_work()`, a timeline). On a card that would damage memory of the kernel. The makers' drivers are off by default.
+
+**Cause.** Work that a driver asks for with `irq_work_queue()` begins at once on Linux, so RCU cannot free memory in between. In our layer that work runs in a thread, and on a busy computer the memory could be gone before the thread began.
+
+**What changed.** RCU now waits for all such work that was asked for before. The work has a queue of its own, because work in the other queues may wait for RCU itself.
+
+**Tested.** On a PC. A new test asks for such work while the threads are busy, in three ways; with the old code it fails in all three. The tests of the layer and of `i915` pass, with the checks for memory and for races. In the first run, with the computer very busy, four checks of times failed; they did not come back in the runs after it.
+
+**Limits.** Not run on a card. The first find came by chance and was not repeated with `i915` itself.
+
 ## 2026-12-29 - AMD's own driver shows the first picture itself (step L5, #6400), off by default
 
 - **Problem:** `amd_gpu` starts AMD's own driver in the kernel, but nobody asked it for a picture. The screen would stay the one of the computer's firmware: one size, one screen.

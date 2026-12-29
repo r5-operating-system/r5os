@@ -622,6 +622,22 @@ lx_rcu_read_unlock(void)
 }
 
 
+/*	A reader that is not a thread: another one may let go of it. "who" is only a
+	number here, and what it points to may be gone. */
+int
+lx_rcu_hold(const void *who)
+{
+	return rcu_enter(who);
+}
+
+
+void
+lx_rcu_let_go(const void *who, int index, int count)
+{
+	__atomic_sub_fetch(rcu_readers(who, index), count, __ATOMIC_SEQ_CST);
+}
+
+
 void
 synchronize_rcu(void)
 {
