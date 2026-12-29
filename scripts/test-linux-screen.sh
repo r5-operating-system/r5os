@@ -101,6 +101,9 @@ memory=$!
 # Linux reads the length of a frame while a new mode writes it, and counts again
 printf 'race:%s\n' drm_calc_timestamping_constants \
 	__drm_atomic_helper_crtc_duplicate_state > "$OUT/known"
+# This one looks at a counter before it takes the lock, only for a warning. "top": what
+# it calls is still checked.
+echo race_top:drm_gem_object_handle_put_unlocked >> "$OUT/known"
 TSAN_OPTIONS="suppressions=$OUT/known" timeout "$LIMIT" "$OUT/races/test" "$SECONDS_LONG" \
 	> "$OUT/races.txt" 2>&1 || { echo "races: ended with $?" >> "$OUT/races.txt"; result=1; }
 wait "$memory" || result=1

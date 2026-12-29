@@ -181,8 +181,11 @@ find_screens()
 			return a.connected;
 		return aBuiltIn && !bBuiltIn;
 	});
+	sMainModeCount = 0;
+	if (count == 0)
+		return B_ENTRY_NOT_FOUND;
 	sMainInfo = all[0];
-	sMainModeCount = count > 0 && sMainInfo.connected
+	sMainModeCount = sMainInfo.connected
 		? r5_display_kernel_modes(sDisplay, sMainInfo.index, sMainModes,
 			kMaxModes) : 0;
 	if (sMainModeCount == 0)

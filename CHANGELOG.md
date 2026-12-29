@@ -12,6 +12,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-29 - A refused screen mode changes nothing (step L5, #6400), off by default
+
+- **Problem:** with `amd_gpu` and `intel_gpu`, a new shape for the picture in a buffer (`width`, `height`, `bytes_per_row` in `R5_SCREEN_COMMIT`) took the place of the old one before DRM had answered, also when the commit was only a question. After a refusal a flip to that buffer failed, the kernel debugger got the wrong length of a row, and deleting the buffer left the screen on. Found in a review.
+- **What changed:** a buffer gets its new picture only after a commit that went through (`keep_pictures()` in `screen/r5_drm_screen.c`). Two screens that show one buffer in the same size share a picture, and deleting a buffer takes it from every screen, also when they show it in different sizes.
+- **Also:** the accelerant `r5_screen` copied the first connector before it looked whether there was one. The copy was not used.
+- **Tested:** on Linux, `scripts/test-linux-screen.sh`, with checks on memory and on threads: a question, a refusal, a flip, a delete, and one buffer on two screens. The check on threads found one race in DRM itself, in a test that was there already: `drm_gem_object_handle_put_unlocked()` looks at a counter before it takes the lock, only for a warning. It is on the list of known ones now.
+- **Not tested:** a graphics card.
+
 ## 2026-12-29 - AMD's own driver turns the screens off and sets the brightness (step L5, #6400), off by default
 
 - **Problem:** with `amd_gpu` the screens stayed on when the timer or the lid asked for off, and the brightness of a laptop's panel could not change.
