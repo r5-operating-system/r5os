@@ -12,6 +12,15 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-29 - Graphics cards: their firmware in two packages (#6265)
+
+- **Problem:** the makers' drivers need files that the makers write for their cards. AMD's driver does not start without them. R5 had twelve files, for one chip.
+- **What changed:** `distro/gpu-firmware/pack-gpu-firmware.sh` takes the files for AMD and Intel cards from linux-firmware 20261224 and makes `r5_amd_gpu_firmware` (36.4 MB) and `r5_intel_gpu_firmware` (9.4 MB). `firmware.tsv` has the size, SHA-256 and licence of each of the 829 files. A file that is not the one of the list, or a licence that nobody has read, stops the script.
+- **Decided by the owner (29 Dec 2026):** the firmware for all cards goes into the image and is not fetched after the first start (`docs/design/VIDEO-DECODE.md`, section 8).
+- **In the image:** the packages are GitHub Release assets, published with the owner's yes, and `distro/UserBuildConfig` installs both. Settings names them under License info.
+- **Limits:** the Linux layer does not compare the files with the list yet. One file for a camera is left out, because its licence was not read.
+- **Tested:** on the build computer; no image was built with them yet. Every file in both packages is the same as in linux-firmware. A changed file and an unknown licence each stop the script. No driver has loaded a file from these packages.
+
 ## 2026-12-29 - Video on the graphics card: a new plan on the makers' own drivers (#6265, #5282)
 
 - **What changed:** documents only. `docs/design/VIDEO-DECODE.md` is rewritten for the choice of 29 Dec 2026 to go on with Linux's `i915` and `amdgpu` (`docs/design/GPU-LINUX-CORE.md`). The kernel code that R5 was going to write for the video engines (steps A3, A6, I1 and most of I2 and I4) is no longer planned. `radeon_hd` gets no video. The finished pieces above the driver stay as they are.
