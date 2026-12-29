@@ -90,7 +90,7 @@ architecture	x86_64
 summary		"Firmware for $2 graphics cards"
 description	"Files that graphics cards of $2 need to start, to save power or to play videos, for $3. $2 makes them. They are unchanged, from linux-firmware $FIRMWARE_TAG."
 packager	"R5 Operating System Contributors"
-vendor		"R5 Operating System"
+vendor		"R5OS"
 licenses {
 EOF
 		(cd "$root/data/licenses" && printf '\t"%s"\n' *)

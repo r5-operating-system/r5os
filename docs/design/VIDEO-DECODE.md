@@ -300,12 +300,12 @@ The names are from Linux 7.3.11 (`intel_uc_fw.c`, `amdgpu_vcn.c`, `amdgpu_uvd.c`
 
 | Package | Cards | Files | Unpacked | The package |
 |---|---|---|---|---|
-| `r5_amd_gpu_firmware` | `amdgpu`, and `radeon` for the cards before GCN | 775 and 4 links | 113.3 MB | 36.4 MB |
-| `r5_intel_gpu_firmware` | `i915` and `xe` | 54 | 18.0 MB | 9.4 MB |
+| `r5_amd_gpu_firmware` | `amdgpu`, and `radeon` for the cards before GCN | 985 and 4 links | 128.0 MB | 43.6 MB |
+| `r5_intel_gpu_firmware` | `i915` and `xe` | 140 and 4 links | 36.5 MB | 16.6 MB |
 
-Together 45.8 MB. The image of 29 Dec 2026 is a volume of 2147 MB with 871 MB in use, so the packages fit without making it larger. The download of the image grows by about their size, because they are compressed already.
+Together 60.2 MB. The image of 29 Dec 2026 is a volume of 2147 MB with 871 MB in use, so the packages fit without making it larger. The download of the image grows by about their size, because they are compressed already.
 
-Not in the packages: compute cards without a screen (Arcturus, Aldebaran and the later MI cards, Crescent Island), cards that are shared out to virtual machines (`*_cap`), the fans of one model of the Arc B series, and versions of Intel's files that `i915` does not ask for first. One more file is left out because of its licence: `isp_4_1_1.bin`, for a camera, is under `LICENSE.amdisp`, which nobody has read. Linux 7.3.11 also names files that linux-firmware does not have, for cards that are not for sale yet.
+The packages have every file of the four folders, also for compute cards and in older versions. One file is not in them: `isp_4_1_1.bin`, for a camera, is under `LICENSE.amdisp`, which allows it for one series of chips only, and which AMD can end. The owner chose to leave it out (29 Dec 2026). Linux 7.3.11 also names 38 files that linux-firmware does not have.
 
 The rest of this section is how the choice was made. The sizes in it are of linux-firmware of 4 Dec 2026, not compressed, read from the list of files of a mirror.
 
@@ -326,7 +326,7 @@ So all of it together is at most about 150 MB, next to an image of Alpha 1 that 
 
 With this choice nothing has to be fetched on a person's computer:
 
-1. **Done.** `distro/gpu-firmware/firmware.tsv` names every file, its size, its SHA-256 and its licence. `make-list.py` writes it from `WHENCE` and stops at a licence that nobody has read. Intel's names are the ones in Linux's own code, so a missing file stops it too.
+1. **Done.** `distro/gpu-firmware/firmware.tsv` names every file, its size, its SHA-256 and its licence. `make-list.py` writes it from `WHENCE` and stops at a licence that nobody has read. It makes no selection, and stops at a file that `WHENCE` does not name.
 2. **Done.** `pack-gpu-firmware.sh` takes those files from one fixed commit of linux-firmware, compares each with the list and makes the packages. The files do not go into git.
 3. **Done**, with the owner's yes of 29 Dec 2026. The packages go the way of every R5 package (`distro/packages/README.md`): a GitHub Release with a SHA-256 in `packages.sha256`. A new version needs a new yes. `distro/UserBuildConfig` installs them.
 4. **Done.** The same list makes the table that the layer checks before it gives a file to a driver.
