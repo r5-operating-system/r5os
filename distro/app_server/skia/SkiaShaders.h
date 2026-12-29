@@ -161,94 +161,75 @@ int4 alpha16(int4 d, int3 s, int a16, int compositeKind) {
 )SKSL";
 
 static const char* kR5BlendCompOp = R"SKSL(
-// AGG's comp_op_rgba_* (agg_pixfmt_rgba.h) as Painter's AggCompOpAdapter
-// applies them to Haiku's straight bytes; base_mask 255, base_shift 8,
-// AGG's own rounding kept (also dst_out's "+ base_shift")
-int4 scaleBy(int4 s, int cov) { return (s * cov + 255) / 256; }
+// comp_op() of comp_op.h, which Painter and the raster blend use: straight
+// colours, each counted by its weight; the weights are the alpha times 255
+int compMix(int op, int d, int s) {
+	int high = imax(s, d);
+	int low = imin(s, d);
+	if (op == 9)
+		return high - low;
+	return op == 10 ? high : low;
+}
+
 
 int4 compOp(int op, int4 d, int4 s, int cov) {
-	if (op == 0 || op == 1) {
-		// source in, source out
-		int da = op == 0 ? d.a : 255 - d.a;
-		int4 v = (s * da + 255) / 256;
-		if (cov < 255)
-			return (d * (255 - cov) + 255) / 256 + (v * cov + 255) / 256;
-		return v;
-	}
-	if (op == 2) {
+	int fromS = 0;
+	int fromD = 0;
+	int both = 0;
+	if (op == 0) {
+		// source in
+		fromS = s.a * d.a;
+	} else if (op == 1) {
+		// source out
+		fromS = s.a * (255 - d.a);
+	} else if (op == 2) {
 		// source atop
-		if (cov < 255)
-			s = scaleBy(s, cov);
-		int sa = 255 - s.a;
-		return int4((s.rgb * d.a + d.rgb * sa + 255) / 256, d.a);
-	}
-	if (op == 3) {
+		fromS = s.a * d.a;
+		fromD = d.a * (255 - s.a);
+	} else if (op == 3) {
 		// destination over
-		if (cov < 255)
-			s = scaleBy(s, cov);
-		int d1a = 255 - d.a;
-		return int4(d.rgb + (s.rgb * d1a + 255) / 256,
-			s.a + d.a - (s.a * d.a + 255) / 256);
-	}
-	if (op == 4) {
+		fromS = s.a * (255 - d.a);
+		fromD = d.a * 255;
+	} else if (op == 4) {
 		// destination in
-		int sa = s.a;
-		if (cov < 255)
-			sa = 255 - (cov * (255 - sa) + 255) / 256;
-		return (d * sa + 255) / 256;
-	}
-	if (op == 5) {
+		fromD = d.a * s.a;
+	} else if (op == 5) {
 		// destination out
-		int sa = s.a;
-		if (cov < 255)
-			sa = (sa * cov + 255) / 256;
-		sa = 255 - sa;
-		return (d * sa + 8) / 256;
-	}
-	if (op == 6) {
+		fromD = d.a * (255 - s.a);
+	} else if (op == 6) {
 		// destination atop
-		int da = 255 - d.a;
-		if (cov < 255) {
-			int3 v = (d.rgb * s.a + s.rgb * da + 255) / 256;
-			int alpha = 255 - cov;
-			return int4((d.rgb * alpha + 255) / 256 + (v * cov + 255) / 256,
-				(d.a * alpha + 255) / 256 + (s.a * cov + 255) / 256);
+		fromS = s.a * (255 - d.a);
+		fromD = d.a * s.a;
+	} else if (op != 8) {
+		// xor (7); difference (9), lighten (10) and darken (11), which mix
+		// the two colours where both are. 8 is clear: nothing stays.
+		fromS = s.a * (255 - d.a);
+		fromD = d.a * (255 - s.a);
+		if (op != 7)
+			both = s.a * d.a;
+	}
+
+	int4 r = int4(0);
+	int sum = fromS + fromD + both;
+	if (sum > 0) {
+		int3 c = s.rgb * fromS + d.rgb * fromD;
+		if (both > 0) {
+			c = c + int3(compMix(op, d.r, s.r), compMix(op, d.g, s.g),
+				compMix(op, d.b, s.b)) * both;
 		}
-		return int4((d.rgb * s.a + s.rgb * da + 255) / 256, s.a);
+		r = int4((c + sum / 2) / sum, (sum + 127) / 255);
 	}
-	if (op == 8) {
-		// clear
-		if (cov < 255)
-			return (d * (255 - cov) + 255) / 256;
+	if (cov >= 255)
+		return r;
+
+	// an edge: the result where the shape is, the destination beside it
+	int fromR = r.a * cov;
+	fromD = d.a * (255 - cov);
+	sum = fromR + fromD;
+	if (sum <= 0)
 		return int4(0);
-	}
-	if (cov < 255)
-		s = scaleBy(s, cov);
-	if (s.a == 0)
-		return d;
-	if (op == 7) {
-		// xor
-		int s1a = 255 - s.a;
-		int d1a = 255 - d.a;
-		return int4((d.rgb * s1a + s.rgb * d1a + 255) / 256,
-			s.a + d.a - (s.a * d.a + 127) / 128);
-	}
-	int alpha = s.a + d.a - (s.a * d.a + 255) / 256;
-	if (op == 9) {
-		// difference
-		int3 m = int3(imin(s.r * d.a, d.r * s.a), imin(s.g * d.a, d.g * s.a),
-			imin(s.b * d.a, d.b * s.a));
-		return int4(s.rgb + d.rgb - (2 * m + 255) / 256, alpha);
-	}
-	// lighten (10) and darken (11)
-	int d1a = 255 - d.a;
-	int s1a = 255 - s.a;
-	int3 sd = s.rgb * d.a;
-	int3 ds = d.rgb * s.a;
-	int3 m = op == 10
-		? int3(imax(sd.r, ds.r), imax(sd.g, ds.g), imax(sd.b, ds.b))
-		: int3(imin(sd.r, ds.r), imin(sd.g, ds.g), imin(sd.b, ds.b));
-	return int4((m + s.rgb * d1a + d.rgb * s1a + 255) / 256, alpha);
+	return int4((r.rgb * fromR + d.rgb * fromD + sum / 2) / sum,
+		(sum + 127) / 255);
 }
 
 
