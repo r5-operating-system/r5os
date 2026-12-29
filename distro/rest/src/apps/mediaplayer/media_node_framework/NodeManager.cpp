@@ -13,6 +13,11 @@
 #include <stdio.h>
 #include <string.h>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <Autolock.h>
+// SPDX-SnippetEnd
 #include <MediaRoster.h>
 #include <scheduler.h>
 #include <TimeSource.h>
@@ -22,6 +27,11 @@
 #include "VideoConsumer.h"
 #include "VideoProducer.h"
 #include "VideoSupplier.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "VideoTarget.h"
+// SPDX-SnippetEnd
 
 
 // debugging
@@ -284,7 +294,14 @@ void
 NodeManager::SetVideoTarget(VideoTarget* videoTarget)
 {
 	if (videoTarget != fVideoTarget) {
-		fVideoTarget = videoTarget;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		{
+			BAutolock _(fPictureLock);
+			fVideoTarget = videoTarget;
+		}
+		// SPDX-SnippetEnd
 		if (fVideoConsumer)
 			fVideoConsumer->SetTarget(fVideoTarget);
 	}
@@ -296,6 +313,43 @@ NodeManager::GetVideoTarget() const
 {
 	return fVideoTarget;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+int32
+NodeManager::WantsPictures() const
+{
+	BAutolock _(fPictureLock);
+	return fVideoTarget != NULL ? fVideoTarget->WantsPictures() : 0;
+}
+
+
+/*!	An empty picture takes away the one of the frame that used this buffer
+	before.
+*/
+void
+NodeManager::PutPicture(int32 buffer,
+	const BGraphicsKit::BVideoPicture& picture)
+{
+	BAutolock _(fPictureLock);
+	if (picture.InitCheck() == B_OK)
+		fPictures[buffer] = picture;
+	else
+		fPictures.erase(buffer);
+}
+
+
+BGraphicsKit::BVideoPicture
+NodeManager::TakePicture(int32 buffer)
+{
+	BAutolock _(fPictureLock);
+	BGraphicsKit::BVideoPicture picture = fPictures[buffer];
+	fPictures.erase(buffer);
+	return picture;
+}
+// SPDX-SnippetEnd
 
 
 void
@@ -789,5 +843,14 @@ NodeManager::_StopNodes()
 		}
 		TRACE("  all nodes stopped\n");
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	{
+		// of frames that nobody shows any more
+		BAutolock _(fPictureLock);
+		fPictures.clear();
+	}
+	// SPDX-SnippetEnd
 	TRACE("NodeManager::_StopNodes() done\n");
 }

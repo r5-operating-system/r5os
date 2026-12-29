@@ -74,7 +74,7 @@ struct Memory {
 	uint32		domain;
 	uint32		flags;
 	uint64		bytes;
-	uint64		ready[R5_GPU_RING_MAX];		// BO_PRESENT_MARK
+	uint64		ready;						// BO_PRESENT_MARK, ring 0's job
 	uint64		exported[R5_GPU_RING_MAX];	// the exporter's last jobs then
 	File*		creator;					// NULL when that is closed
 };

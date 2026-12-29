@@ -29,7 +29,8 @@
 			<code class="inline">BVulkanView</code> does that work. The program puts the view in a window and
 			writes the function that draws a frame. The Interface Kit draws through app_server; this kit draws on
 			the GPU, and without a GPU the processor does the same work. Everything is in the namespace
-			<code class="inline">BGraphicsKit</code>.</p>
+			<code class="inline">BGraphicsKit</code>. For a video there is
+			<code class="inline">BVideoView</code>, which needs no Vulkan in the program.</p>
 		</section>
 
 		<nav class="on-this-page" aria-label="On this page">
@@ -42,11 +43,13 @@
 				<li><a href="#queues">Queues</a> &mdash; Work from more than one thread.</li>
 				<li><a href="#features">What is always there</a> &mdash; Vulkan features you can use without asking.</li>
 				<li><a href="#lost">A lost device</a> &mdash; What happens when the GPU is reset.</li>
+				<li><a href="#BVideoView">BVideoView</a> &mdash; A view that shows a video.</li>
+				<li><a href="#BVideoPicture">BVideoPicture</a> &mdash; One picture of a video.</li>
 			</ul>
 		</nav>
 
 		<table class="facts">
-			<tr><th>Declared in</th><td>&lt;GPUDevice.h&gt;, &lt;VulkanView.h&gt;; &lt;GraphicsKit.h&gt; has both</td></tr>
+			<tr><th>Declared in</th><td>&lt;GPUDevice.h&gt;, &lt;VulkanView.h&gt;, &lt;VideoPicture.h&gt;, &lt;VideoView.h&gt;; &lt;GraphicsKit.h&gt; has them all</td></tr>
 			<tr><th>Library</th><td>libr5graphics.so (link be and libr5graphics.so)</td></tr>
 			<tr><th>Source</th><td>distro/graphics/lib</td></tr>
 			<tr><th>Contract</th><td>docs/LIBR5.md, docs/design/GRAPHICS-KIT.md</td></tr>
@@ -215,6 +218,51 @@ private:
 			<div class="entry-header"><h2 class="plain">A lost device</h2></div>
 			<p>A GPU that hangs is reset, and everything that was on it is gone. Every view of the program then gets <code class="inline">DeviceLost()</code> and <code class="inline">DeviceDisconnected()</code>, each in its own thread, and after that <code class="inline">DeviceConnected()</code> with a new device. A program that makes everything in <code class="inline">DeviceConnected()</code> and <code class="inline">SwapchainChanged()</code> has nothing else to do.</p>
 			<p>A <code class="inline">BGPUDevice</code> object keeps the old device, so you can still destroy what you made on it. <code class="inline">InitCheck()</code> returns <code class="inline">B_GPU_DEVICE_LOST</code> from then on; make a new object for the new device. After three lost devices in ten seconds the program goes on without the GPU.</p>
+		</section>
+
+		<section class="entry" id="BVideoView">
+			<div class="entry-header"><h2>BVideoView</h2><span class="kind">class</span></div>
+			<table class="facts">
+				<tr><th>Declared in</th><td>&lt;VideoView.h&gt;</td></tr>
+				<tr><th>Library</th><td>libr5graphics.so</td></tr>
+				<tr><th>Inherits from</th><td>BVulkanView</td></tr>
+			</table>
+			<p>Shows the pictures of a video. The GPU makes the colors and the size, and a picture that the GPU decoded is not copied. The program decides when a picture is shown: it calls <code class="inline">SetPicture()</code> at that moment. The calls below work from any thread, also before the view is in a window.</p>
+			<div class="member"><div class="sig">BVideoView(BRect frame, const char* name, uint32 resizingMode, uint32 flags);<br>BVideoView(const char* name, uint32 flags);</div>
+				<p>The second constructor is for a layout.</p></div>
+			<div class="member"><div class="sig">void SetPicture(const BVideoPicture&amp; picture);</div>
+				<p>Shows this picture until the next one. An empty one makes the view black. After a lost device the view is black until it gets a picture of the new device. <code class="inline">DeviceConnected()</code> tells you when to read one, for a film that is paused.</p></div>
+			<div class="member"><div class="sig">void SetVideoFrame(BRect frame);<br>BRect VideoFrame() const;</div>
+				<p>Where the first picture of the video goes, in the coordinates of the view. A later picture with another shape gets black bars inside that frame. With <code class="inline">BRect()</code>, as at the start, each picture is as large as fits.</p></div>
+			<div class="member"><div class="sig">void SetSmooth(bool smooth);<br>bool IsSmooth() const;</div>
+				<p>Whether pixels go over into each other when the video is shown at another size. It is on at the start.</p></div>
+			<div class="member"><div class="sig">status_t SetOverlay(const BBitmap* bitmap, BPoint where = B_ORIGIN);</div>
+				<p>Draws something over the video, such as a subtitle, with its left top at <code class="inline">where</code>. The view makes a copy of the bitmap, which is <code class="inline">B_RGBA32</code> or <code class="inline">B_RGB32</code>; another color space gives <code class="inline">B_BAD_VALUE</code>. <code class="inline">NULL</code> takes it away.</p></div>
+			<p><code class="inline">ErrorCallback()</code> is the one of <code class="inline">BVulkanView</code>. After it, show the video with <code class="inline">BMediaTrack::ReadFrames()</code> and a <code class="inline">BBitmap</code>.</p>
+		</section>
+
+		<section class="entry" id="BVideoPicture">
+			<div class="entry-header"><h2>BVideoPicture</h2><span class="kind">class</span></div>
+			<table class="facts">
+				<tr><th>Declared in</th><td>&lt;VideoPicture.h&gt;</td></tr>
+				<tr><th>Library</th><td>libr5graphics.so</td></tr>
+				<tr><th>Inherits from</th><td>&mdash;</td></tr>
+			</table>
+			<p>One picture, as the decoder made it. A copy of the object stands for the same picture and costs nothing. The decoder gets the memory back with the last copy. Do not keep many of them, because a decoder on the GPU has room for only a few pictures. One object is for one thread at a time; its copies can be in others.</p>
+			<div class="member"><div class="sig">status_t InitCheck() const;</div>
+				<p>Returns <code class="inline">B_OK</code> when there is a picture, else <code class="inline">B_NO_INIT</code>.</p></div>
+			<div class="member"><div class="sig">status_t ReadFrom(BMediaTrack* track, media_header* header = NULL);</div>
+				<p>Reads the next picture of a video track, as <code class="inline">BMediaTrack::ReadFrames()</code> does. Call <code class="inline">BMediaTrack::DecodedFormat()</code> first; the color space and size in that format do not matter here. You can go from one call to the other at any frame. Returns <code class="inline">B_NOT_SUPPORTED</code> when the decoder can only do <code class="inline">ReadFrames()</code>. After an error the object is empty.</p></div>
+			<div class="member"><div class="sig">status_t SetTo(const BBitmap* bitmap);<br>void Unset();</div>
+				<p><code class="inline">SetTo()</code> makes a copy of a bitmap, for cover art or a video that you have as bitmaps. <code class="inline">Unset()</code> makes the object empty.</p></div>
+			<div class="member"><div class="sig">uint32 Width() const;<br>uint32 Height() const;<br>float Aspect() const;<br>bool IsOnGPU() const;</div>
+				<p>The size in pixels of the video, and its width to height as it has to be on the screen. The two can differ, because the pixels of a video are not always square.</p></div>
+<pre><code>BVideoPicture picture;
+media_header header;
+while (picture.ReadFrom(track, &amp;header) == B_OK) {
+	snooze_until(start + header.start_time, B_SYSTEM_TIMEBASE);
+	view-&gt;SetPicture(picture);
+}</code></pre>
 		</section>
 	</main>
 </div>
