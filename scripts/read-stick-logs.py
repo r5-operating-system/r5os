@@ -378,6 +378,26 @@ def copy_m10(bfs, dest):
             print("missing home/%s" % stick)
 
 
+def copy_pictures(bfs, folder, dest, depth):
+    """Pictures in the folders of a home. Screenshot can save in any folder; the
+    program settings in config are left out."""
+    for entry, _block in bfs.list_dir(bfs.walk(folder)):
+        path = folder + "/" + entry
+        if entry in (".", "..", "config", "users"):
+            continue
+        inode = bfs.walk(path)
+        if inode is None:
+            continue
+        kind = bfs.mode(inode) & 0o170000
+        if kind == 0o040000 and depth > 1:
+            copy_pictures(bfs, path, dest, depth - 1)
+        elif kind == 0o100000 and bfs.i64(inode, 208) < 32 * 1024 * 1024 \
+                and entry.lower().endswith((".png", ".jpg", ".bmp", ".tga", ".webp")):
+            dest.mkdir(parents=True, exist_ok=True)
+            (dest / entry).write_bytes(bfs.read_file(inode))
+            print("copied %s" % path)
+
+
 def copy_logs(bfs, dest, list_root):
     if list_root:
         root = bfs.read_inode(bfs.block_number(*bfs.root[:2]))
@@ -424,6 +444,7 @@ def copy_logs(bfs, dest, list_root):
             data = bfs.read_file(inode)
             (dest / entry).write_bytes(data)
             print("copied %s (%u bytes) from %s" % (entry, len(data), folder))
+        copy_pictures(bfs, folder, dest / "pictures", 3)
     if "syslog" not in written and "radeon_hd" not in written:
         die("neither the syslog nor the radeon_hd settings were on the volume")
     print("logs: %s" % dest)
