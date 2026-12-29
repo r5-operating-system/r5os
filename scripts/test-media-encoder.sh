@@ -9,7 +9,8 @@
 # pictures that go from the decoder to BVideoView of the Graphics Kit without a
 # copy (test-video-view.cpp, with the window and the Vulkan of
 # test-vulkan-view.sh, on Lavapipe), and MediaPlayer's choice between those
-# and pixels (test-video-supplier.cpp). It needs an FFmpeg for the host, version 6 or 8, with the encoders aac, ac3, flac,
+# and pixels (test-video-supplier.cpp). r5-video-test compares films of the
+# card with those of the processor (test-r5-films.cpp). It needs an FFmpeg for the host, version 6 or 8, with the encoders aac, ac3, flac,
 # pcm_f32le, pcm_s16le, mjpeg, mpeg1video, mpeg2video and mpeg4. FFMPEG names
 # the folder it is installed in; without it pkg-config
 # finds the one of the computer. HAIKU names a Haiku tree, for Utilities.h.
@@ -27,6 +28,7 @@ VULKAN=$(ldconfig -p | sed -n 's/.*libvulkan.so.1 .*x86-64.* => //p' | head -1)
 KIT=$ROOT/distro/graphics/lib
 PLAYER=$ROOT/distro/rest/src/apps/mediaplayer
 HOST=$ROOT/scripts/graphics-host
+FILMS=$ROOT/distro/graphics/src/bin/r5-video-test
 include=$(pkg-config --variable=includedir libavcodec)
 libs=$(pkg-config --libs libavformat libavfilter libavcodec libswscale libswresample libavutil)
 dir=$(mktemp -d)
@@ -51,7 +53,8 @@ cp "$HAIKU/$PLUGIN/Utilities.h" "$dir/kit/"
 flags=(-I "$dir/kit" -I "$ROOT/scripts/media-host" -I "$R5"
 	-I "$ROOT/distro/media/headers/private/media" -I "$KIT" -I "$HOST" -isystem "$HEADERS"
 	-DVK_USE_PLATFORM_VIEW_RFIVE -Ddlopen=shim_dlopen -Ddlsym=shim_dlsym -isystem "$include"
-	-iquote "$PLAYER/media_node_framework/video" -iquote "$PLAYER/supplier")
+	-iquote "$PLAYER/media_node_framework/video" -iquote "$PLAYER/supplier"
+	-iquote "$FILMS")
 for lib in avcodec avfilter avformat avutil swscale swresample; do
 	flags+=(-idirafter "$include/lib$lib")
 done
@@ -86,7 +89,7 @@ decoder=(AVCodecDecoder HardwareVideo DecodedPicture)
 for source in "$KIT"/{GPUDevice,SharedDevice,VideoPicture,VideoView,VulkanView}.cpp \
 		"$HOST"/{GraphicsHostKit,VulkanShim}.cpp \
 		"$R5"/{AVCodecDecoder,AVCodecEncoder,AVFormatWriter,DecodedPicture,HardwareVideo}.cpp \
-		"$ROOT"/scripts/test-{media-encoder,media-file,media-video,video-supplier,video-view}.cpp \
+		"$ROOT"/scripts/test-{media-encoder,media-file,media-video,r5-films,video-supplier,video-view}.cpp \
 		"$PLAYER"/media_node_framework/video/VideoSupplier.cpp \
 		"$PLAYER"/supplier/{ProxyVideoSupplier,VideoTrackSupplier}.cpp; do
 	compile "$source" &
@@ -98,6 +101,8 @@ jobs+=($!)
 link test-media-file "${decoder[@]}" AVCodecEncoder AVFormatWriter &
 jobs+=($!)
 link test-media-video "${decoder[@]}" &
+jobs+=($!)
+link test-r5-films HardwareVideo &
 jobs+=($!)
 link test-video-view "${decoder[@]}" &
 jobs+=($!)
@@ -111,6 +116,8 @@ if [ $# -eq 0 ]; then
 	"$dir/test-media-file" &
 	jobs+=($!)
 	"$dir/test-video-supplier" &
+	jobs+=($!)
+	ASAN_OPTIONS=detect_leaks=0 "$dir/test-r5-films" &
 	jobs+=($!)
 	for test in $("$dir/test-video-view" --list); do
 		# Lavapipe keeps some memory when the program ends.
