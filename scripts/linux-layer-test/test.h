@@ -26,6 +26,8 @@ void host_refuse_memory(int count);
 int host_regions(void);
 /* writes down how much memory the system uses after that part */
 void host_note_memory(int round, const char* part);
+/* the heap gives back what it keeps for the next time */
+void host_empty_heap(void);
 /* whether it has memory below 4 GiB to give */
 _Bool host_has_low_memory(void);
 /* this thread is an interrupt: it may not wait */
@@ -87,7 +89,7 @@ int host_dma_left(void);
 char* host_card_sees(unsigned long long address, _Bool write);
 
 /* test.c */
-void layer_test(int seconds, int rounds);
+void layer_test(int seconds, int rounds, int repeats);
 
 /* promises.c */
 void test_promises(void);

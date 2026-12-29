@@ -8,7 +8,9 @@
 # the files host*.c in scripts/linux-layer-test stand in for Haiku, a card and a
 # program.
 # Runs in WSL or Linux, in a folder of its own.
-#   scripts/test-linux-layer.sh [seconds of the crowded test, default 5]
+#   scripts/test-linux-layer.sh [seconds of the crowded test, default 5] [repeats]
+# With repeats (2 is enough here) every part also runs again on its own, and may
+# leave nothing behind.
 # With LINUX_SRC=<Linux's source> it also builds two unchanged files of Linux
 # on the layer, both MIT: drivers/gpu/drm/drm_mm.c and drivers/dma-buf/dma-resv.c.
 # The second is what sharing a buffer stands on, so only then that is tested.
@@ -88,11 +90,13 @@ python3 "$ROOT/scripts/linux-core.py" deps "$OUT/plain" \
 
 # At the same time: one watches the memory, the other the races.
 SECONDS_LONG="${1:-5}"
-timeout $((SECONDS_LONG + 40)) "$OUT/plain/test" "$SECONDS_LONG" \
+REPEATS="${2:-0}"
+LIMIT=$((SECONDS_LONG + 40 + (REPEATS > 0 ? 400 : 0)))
+timeout "$LIMIT" "$OUT/plain/test" "$SECONDS_LONG" "$REPEATS" \
 	> "$OUT/plain.txt" 2>&1 &
 memory=$!
 result=0
-timeout $((SECONDS_LONG + 40)) "$OUT/races/test" "$SECONDS_LONG" \
+timeout "$LIMIT" "$OUT/races/test" "$SECONDS_LONG" "$REPEATS" \
 	> "$OUT/races.txt" 2>&1 || result=1
 wait "$memory" || result=1
 echo "== memory"; cat "$OUT/plain.txt"

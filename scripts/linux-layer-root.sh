@@ -9,18 +9,29 @@
 #   STAB_ROOT=scripts/linux-layer-root.sh STAB_GUEST=scripts/linux-layer-guest.sh \
 #   STAB_DRIVERS=linux_layer_test STAB_FILES=linux_layer_run \
 #   STAB_DEVICES=edu,dma_mask=0xffffffff \
-#   scripts/qemu-stability-tests.py IMAGE OUT TESTS
+#   STAB_DEADLINE=1800 scripts/qemu-stability-tests.py IMAGE OUT TESTS
+#   python3 scripts/linux-layer-memory.py OUT/serial.log
 #
 # Every line for the host starts with "stab:". A line with FAIL is a failure.
 say() { echo "stab: $*" > /dev/dprintf 2> /dev/null; }
 
-# The desktop first: the tests share the memory with a working session.
+RUN=/boot/home/users/user/stabtests/linux_layer_run
+ls /dev/misc > /dev/null
+$RUN programs
+
+# The desktop first: the tests share the memory with a working session. That
+# there is a Deskbar is not enough: on 29 Dec 2026 Tracker started in the middle
+# of the first round, and its memory looked like that of a test.
+# scripts/linux-layer-guest.sh makes the file. Then wait until nothing starts
+# any more; the log shows meanwhile what the desktop takes without a test.
 tries=0
-while ! ps | grep -q '/Deskbar$\|/Deskbar ' && [ $tries -lt 300 ]; do
+while [ ! -e /tmp/linux_layer_desktop ] && [ $tries -lt 300 ]; do
 	sleep 1
 	tries=$((tries + 1))
 done
-sleep 10
+[ -e /tmp/linux_layer_desktop ] || say "no desktop after $tries seconds"
+say "$($RUN quiet 15 2>&1 && echo the desktop is ready)"
+$RUN programs
 
 # The files of test_firmware(), in the place of /boot/system.
 FILES=/tmp/linux_layer_test
@@ -32,17 +43,18 @@ printf 'one' > $FILES/data/firmware/i915/one.bin
 printf 'secret' > $FILES/data/secret
 : > $FILES/data/firmware/i915/empty.bin
 
-RUN=/boot/home/users/user/stabtests/linux_layer_run
 before=$(sysinfo -mem 2> /dev/null | head -1)
-ls /dev/misc > /dev/null
-# The driver logs the memory after each part of each of the three rounds. A
-# leak makes the third round lose as much as the second. 0 is before the
-# tests and 4 after the program is gone.
+# The driver logs the memory after each part of each of the three rounds. 0 is
+# before the tests and 4 after the program is gone. After the rounds each part
+# runs on its own, in three stretches of the same length ("again:"), at most 100
+# times each. The kernel's heap gives back what it can before each of those
+# lines, so a leak makes "heap" or "stacks" grow with every stretch.
 $RUN memory 0
-out=$($RUN 20 2>&1)
+out=$($RUN 20 100 2>&1)
 status=$?
 sleep 5
 $RUN memory 4
+$RUN programs
 if [ $status = 0 ] && [ "$out" = passed ]; then
 	say "linux layer passed"
 else

@@ -1009,6 +1009,12 @@ host_note_memory(int round, const char* part)
 }
 
 
+void
+host_empty_heap(void)
+{
+}
+
+
 int
 main(int argc, char** argv)
 {
@@ -1016,7 +1022,7 @@ main(int argc, char** argv)
 	tThread = MAX_THREADS - 1;
 	strcpy(sThreads[tThread].name, "main");
 	ram_init();
-	layer_test(argc > 1 ? atoi(argv[1]) : 5, 2);
+	layer_test(argc > 1 ? atoi(argv[1]) : 5, 2, argc > 2 ? atoi(argv[2]) : 0);
 	if (sExitHook != NULL && sThreads[MAX_THREADS - 1].task != NULL)
 		sExitHook(sThreads[MAX_THREADS - 1].task);
 	if (host_allocations() != 0) {

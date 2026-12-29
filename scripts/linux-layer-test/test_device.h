@@ -19,12 +19,18 @@
 #define LINUX_LAYER_TEST_FILES		"/tmp/linux_layer_test"
 
 enum {
-	// Runs all tests, once. The argument is the int32 number of seconds of the
-	// crowded test. B_OK when all passed, B_ERROR when one did not.
+	// Runs all tests, once. The argument is a LayerTestRun. B_OK when all
+	// passed, B_ERROR when one did not.
 	LINUX_LAYER_TEST_RUN = B_DEVICE_OP_CODES_END + 1,
 	// Writes the use of memory to the log. The argument is the int32 number of
 	// the round it is written with.
 	LINUX_LAYER_TEST_NOTE_MEMORY
+};
+
+
+struct LayerTestRun {
+	int32	seconds;	// of the crowded test
+	int32	repeats;	// 0, or how often a part runs again to find a leak
 };
 
 

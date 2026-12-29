@@ -391,11 +391,71 @@ note_memory(int32 round)
 }
 
 
+/*!	Writes to the log which program has how many threads and semaphores. */
+static int
+list_programs()
+{
+	FILE* log = fopen("/dev/dprintf", "w");
+	if (log == NULL)
+		return 1;
+	// a line at a time, as other programs write there, too
+	setvbuf(log, NULL, _IOLBF, 512);
+
+	team_info team;
+	int32 teamCookie = 0;
+	while (get_next_team_info(&teamCookie, &team) == B_OK) {
+		int32 semaphores = 0;
+		int32 cookie = 0;
+		sem_info semaphore;
+		while (get_next_sem_info(team.team, &cookie, &semaphore) == B_OK)
+			semaphores++;
+		fprintf(log, "stab: layer program %" B_PRId32 ": %" B_PRId32
+			" threads, %" B_PRId32 " semaphores, %.60s\n", team.team,
+			team.thread_count, semaphores, team.args);
+	}
+	fclose(log);
+	return 0;
+}
+
+
+/*!	Waits until no program started or ended for so many seconds, and the number
+	of semaphores stayed about the same. Three minutes at most.
+*/
+static int
+wait_until_quiet(int seconds)
+{
+	uint32 teams = 0;
+	int64 semaphores = 0;
+	int quiet = 0;
+	for (int i = 0; i < 180; i++) {
+		if (i % 5 == 0 && note_memory(0) != 0)
+			return 1;
+		system_info info;
+		get_system_info(&info);
+		if (info.used_teams != teams
+			|| llabs(info.used_sems - semaphores) > 4) {
+			teams = info.used_teams;
+			semaphores = info.used_sems;
+			quiet = 0;
+		}
+		if (quiet++ >= seconds)
+			return 0;
+		sleep(1);
+	}
+	fprintf(stderr, "programs still start\n");
+	return 1;
+}
+
+
 int
 main(int argc, char** argv)
 {
 	if (argc > 2 && strcmp(argv[1], "memory") == 0)
 		return note_memory(atoi(argv[2]));
+	if (argc > 1 && strcmp(argv[1], "programs") == 0)
+		return list_programs();
+	if (argc > 2 && strcmp(argv[1], "quiet") == 0)
+		return wait_until_quiet(atoi(argv[2]));
 
 	// Two pages to read and write, one to read only, and none after that.
 	void* address = reinterpret_cast<void*>(TEST_USER_BASE);
@@ -429,8 +489,11 @@ main(int argc, char** argv)
 		fprintf(stderr, "FAIL the driver: %s\n", strerror(errno));
 		return 1;
 	}
-	int32 seconds = argc > 1 ? atoi(argv[1]) : 20;
-	int result = ioctl(device, LINUX_LAYER_TEST_RUN, &seconds, sizeof(seconds));
+	LayerTestRun run = {
+		argc > 1 ? atoi(argv[1]) : 20,
+		argc > 2 ? atoi(argv[2]) : 0
+	};
+	int result = ioctl(device, LINUX_LAYER_TEST_RUN, &run, sizeof(run));
 	int error = errno;
 	close(device);
 	if (result != 0) {

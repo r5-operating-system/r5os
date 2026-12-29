@@ -26,6 +26,7 @@
 #include <OS.h>
 
 #include <kernel.h>
+#include <low_resource_manager.h>
 #include <team.h>
 #include <thread.h>
 #include <arch/vm.h>
@@ -103,6 +104,13 @@ host_expect_warnings(int count)
 	if (count == 0 && atomic_get(&sWarnings) != 0)
 		host_fail("a warning did not come");
 	atomic_set(&sWarnings, count);
+}
+
+
+long
+host_allocations(void)
+{
+	return atomic_get64(&sAllocations);
 }
 
 
@@ -292,10 +300,27 @@ host_copy(void* address)
 }
 
 
+/*!	The heap keeps empty blocks, and gives an eighth of them back every ten
+	seconds. When pages are short it gives all of them at once, so that is what
+	it is told here. The kernel looks for itself again within a few seconds.
+*/
+void
+host_empty_heap(void)
+{
+	// what a thread that ended still has
+	snooze(100000);
+	// the first answer can belong to a round that was under way
+	for (int i = 0; i < 2; i++) {
+		low_resource(B_KERNEL_RESOURCE_PAGES, VM_PAGE_RESERVE_USER,
+			B_RELATIVE_TIMEOUT, 2000000);
+	}
+}
+
+
 /*!	"free" is what sysinfo says: without the pages of files that are in use.
-	"needed" is what the kernel, its heap and programs asked for; files and page
-	tables are not in it. The last three belong to the test: blocks, pages and
-	mappings of the layer.
+	"heap" is the memory in the areas of the kernel's heap, also what it keeps
+	for the next time, and "stacks" that of the kernel's threads. The last three
+	belong to the test: blocks, pages and mappings of the layer.
 */
 void
 host_note_memory(int round, const char* part)
@@ -303,13 +328,31 @@ host_note_memory(int round, const char* part)
 	system_info info;
 	if (get_system_info(&info) != B_OK)
 		return;
-	dprintf("stab: layer memory %d: free %" B_PRIu64 " KiB, cached %" B_PRIu64
-		" KiB, needed %" B_PRIu64 " KiB, %" B_PRIu32 " semaphores, %" B_PRIu32
-		" threads, layer %" B_PRId64 " %" B_PRId64 " %" B_PRId64 ", after %s\n",
-		round, (info.max_pages - info.used_pages) * (B_PAGE_SIZE / 1024),
-		info.cached_pages * (B_PAGE_SIZE / 1024), info.needed_memory / 1024,
-		info.used_sems, info.used_threads, atomic_get64(&sAllocations),
-		atomic_get64(&sFramesUsed), atomic_get64(&sRegions), part);
+
+	uint64 heap = 0;
+	uint64 stacks = 0;
+	area_info area;
+	ssize_t cookie = 0;
+	while (get_next_area_info(B_SYSTEM_TEAM, &cookie, &area) == B_OK) {
+		if ((area.protection & B_KERNEL_STACK_AREA) != 0)
+			stacks += area.ram_size;
+		else if (strcmp(area.name, "slab area") == 0
+			|| strcmp(area.name, "slab large raw allocation") == 0) {
+			heap += area.ram_size;
+		}
+	}
+
+	dprintf("stab: layer memory %d: %" B_PRId64 " ms, free %" B_PRIu64
+		" KiB, cached %" B_PRIu64 " KiB, heap %" B_PRIu64 " KiB, stacks %"
+		B_PRIu64 " KiB, %" B_PRIu32 " teams, %" B_PRIu32 " semaphores, %"
+		B_PRIu32 " threads, layer %" B_PRId64 " %" B_PRId64 " %" B_PRId64
+		", after %s\n",
+		round, system_time() / 1000,
+		(info.max_pages - info.used_pages) * (B_PAGE_SIZE / 1024),
+		info.cached_pages * (B_PAGE_SIZE / 1024), heap / 1024, stacks / 1024,
+		info.used_teams, info.used_sems, info.used_threads,
+		atomic_get64(&sAllocations), atomic_get64(&sFramesUsed),
+		atomic_get64(&sRegions), part);
 }
 
 
@@ -583,7 +626,7 @@ clone_user_area(addr_t base, void** _address)
 
 
 static status_t
-run_tests(int32 seconds)
+run_tests(const LayerTestRun& run)
 {
 	void* user = NULL;
 	area_id area = clone_user_area(TEST_USER_BASE, &user);
@@ -606,7 +649,7 @@ run_tests(int32 seconds)
 		delete_area(area);
 		return B_ERROR;
 	}
-	layer_test(seconds, 3);
+	layer_test(run.seconds, 3, run.repeats);
 	lx_haiku_exit();
 	delete_area(orderArea);
 	delete_area(area);
@@ -699,27 +742,38 @@ test_write(void* /*cookie*/, off_t /*position*/, const void* /*buffer*/,
 static status_t
 test_control(void* /*cookie*/, uint32 op, void* buffer, size_t length)
 {
-	if (op != LINUX_LAYER_TEST_RUN && op != LINUX_LAYER_TEST_NOTE_MEMORY)
+	LayerTestRun run;
+	int32 round;
+	void* argument;
+	size_t size;
+	if (op == LINUX_LAYER_TEST_RUN) {
+		argument = &run;
+		size = sizeof(run);
+	} else if (op == LINUX_LAYER_TEST_NOTE_MEMORY) {
+		argument = &round;
+		size = sizeof(round);
+	} else
 		return B_DEV_INVALID_IOCTL;
 
-	int32 seconds;
-	if (length != sizeof(seconds))
+	if (length != size)
 		return B_BAD_VALUE;
 	if (!IS_USER_ADDRESS(buffer)
-		|| user_memcpy(&seconds, buffer, sizeof(seconds)) != B_OK) {
+		|| user_memcpy(argument, buffer, size) != B_OK) {
 		return B_BAD_ADDRESS;
 	}
 	if (op == LINUX_LAYER_TEST_NOTE_MEMORY) {
-		host_note_memory(seconds, "no test runs");
+		host_note_memory(round, "no test runs");
 		return B_OK;
 	}
-	if (seconds < 1 || seconds > 600)
+	if (run.seconds < 1 || run.seconds > 600
+		|| run.repeats < 0 || run.repeats > 1000) {
 		return B_BAD_VALUE;
+	}
 
 	// The layer starts and ends once per start of the driver.
 	if (atomic_test_and_set(&sStarted, 1, 0) != 0)
 		return B_BUSY;
-	return run_tests(seconds);
+	return run_tests(run);
 }
 
 

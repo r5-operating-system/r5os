@@ -905,8 +905,51 @@ test_crowd(int seconds)
 
 /*	The parts run in rounds. What a round leaves behind once, like a cache of the
 	kernel, is not a leak; what each round leaves behind is. */
+/* What is in use after the heap gave back what it keeps grows with each stretch
+   of equal length only when the part does not give everything back. */
+static void
+repeat_test(const char* name, void (*run)(void), int repeats)
+{
+	const unsigned int kStretch = 3000;	/* ms */
+	unsigned long start = jiffies;
+	unsigned long frames;
+	char text[80];
+	long blocks;
+	int stretch, count, i;
+
+	/* the first time makes what stays for good, and shows how long it takes */
+	run();
+	count = kStretch / (jiffies_to_msecs(jiffies - start) + 1);
+	count = clamp(count, 2, repeats);
+
+	for (stretch = 0; stretch <= 3; stretch++) {
+		for (i = 0; stretch > 0 && i < count; i++)
+			run();
+		/* test_fence_groups() ends before the work of its arrays has run, and
+		   that work gives the array to RCU */
+		flush_workqueue(system_highpri_wq);
+		rcu_barrier();
+		if (stretch == 0) {
+			blocks = host_allocations();
+			frames = host_frames_used();
+		}
+		if (host_allocations() > blocks || host_frames_used() > frames) {
+			pr_info("%s, %d times: from %ld blocks and %lu pages to %ld and %lu\n",
+				name, stretch * count, blocks, frames, host_allocations(),
+				host_frames_used());
+			host_fail("a part leaves memory behind");
+		}
+		host_empty_heap();
+		snprintf(text, sizeof(text), "again: %s, %d times", name,
+			stretch * count);
+		host_note_memory(stretch, text);
+	}
+}
+
+
+/* With repeats, each part also runs on its own, up to three times that often. */
 void
-layer_test(int seconds, int rounds)
+layer_test(int seconds, int rounds, int repeats)
 {
 	int round, i;
 	const struct {
@@ -965,6 +1008,9 @@ layer_test(int seconds, int rounds)
 		rcu_barrier();
 		host_note_memory(round, "all at once");
 	}
+	for (i = 0; repeats > 0 && i < ARRAY_SIZE(kTests); i++)
+		repeat_test(kTests[i].name, kTests[i].run, repeats);
+
 	/* the program gets only one */
 	pr_info("a signal\n");
 	test_signal();
