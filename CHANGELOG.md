@@ -32,6 +32,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Limits.** Not built for R5 and not run in QEMU yet. Not tried on a real USB stick, nor with a power cut on real hardware. [#5922](https://github.com/r5-operating-system/r5os/issues/5922), [#5504](https://github.com/r5-operating-system/r5os/issues/5504) and [#6215](https://github.com/r5-operating-system/r5os/issues/6215) stay open: 1309 has no fix for them.
 
+## 2026-12-29 - Settings, Display: the driver that really draws (#6455)
+
+**Problem.** On a card that Intel's own driver draws on, Display showed "R5 driver".
+
+**Cause.** Display asks the driver on `/dev/sensors/gpu/<driver>/<n>`. Since the devices got a mode of their own (audit C1, 8 Dec 2026) only root may open a device that the table in `devfs.cpp` does not name, and this one was not in it. A program of a person got no answer, on AMD too. When the question failed, Display wrote "R5 driver".
+
+**What changed.** Everyone may read `sensors/gpu/`. The driver opens it for reading only, and gives the same answers on the render node, which was open to everyone. When the driver does not answer, Display leaves that line out.
+
+**Tested.** `DisplayModule.cpp` compiles. Not started in R5 yet, and not run on a card.
+
+**Limits.** The cause comes from the code: the log of the stick has no line about it. The missing temperature and graphics card in ActivityMonitor of 13 December may have the same cause; that is not checked. In a virtual machine, where no driver answers, Display no longer shows a driver.
+
 ## 2026-12-29 - The makers' drivers: memory that was freed too early
 
 **Problem.** In a test on a PC, `i915` once wrote in memory that was free already (`signal_irq_work()`, a timeline). On a card that would damage memory of the kernel. The makers' drivers are off by default.
