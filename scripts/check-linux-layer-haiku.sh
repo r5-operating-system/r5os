@@ -75,7 +75,10 @@ if [ -n "${LINUX_SRC:-}" ]; then
 	done
 	C+=("${LINUX_FILES[@]}" "$LAYER"/drm/*.c)
 	# i915 and the tests: intel_extreme keeps the screen. amdgpu brings its own.
-	NO_SCREEN=("$LAYER"/no_screen/*.c)
+	NO_SCREEN=("$LAYER/no_screen/r5_drm_no_screen.c")
+	case " ${CORES:-i915} " in
+		*" i915 "*) NO_SCREEN+=("$LAYER/no_screen/r5_i915_no_screen.c");;
+	esac
 fi
 # add_names <files>: the names of Linux's headers, as in
 # scripts/test-linux-layer.sh
