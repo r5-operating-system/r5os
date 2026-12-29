@@ -499,8 +499,7 @@ wait_fence(struct r5_core_file* file, const struct r5_core_job* job)
 		struct r5_core_fence* wait = job->waits[i];
 
 		/* the jobs of one context come one after the other already */
-		if (wait->context == file->context
-				|| dma_fence_is_signaled(wait->fence))
+		if (wait->context == file->context)
 			continue;
 		fences[count] = stand_in_for(wait->fence);
 		if (fences[count] == NULL)
@@ -634,7 +633,8 @@ i915_fence_state(struct r5_core_fence* fence)
 		return R5_CORE_RUNS;
 	if (status > 0)
 		return R5_CORE_DONE;
-	/*	-EINTR: it took longer than a job may. -EIO: it hung, or a job of the same
+	/*	-EINTR: it took longer than a job may, and i915 also counts the time that it
+		waited for the engine. -EIO: it hung, or a job of the same
 		context before it did; or the whole card was given up. */
 	if (status == -EINTR || (status == -EIO
 			&& atomic_read(&fence->context->guilty_count) != 0))
@@ -738,8 +738,8 @@ i915_facts(struct r5_core_card* card, struct r5_core_facts* facts)
 	facts->info.vendor_block_size = sizeof(card->block);
 	facts->info.vendor_block_version = R5_GPU_INTEL_INFO_VERSION;
 	facts->vendor_block = &card->block;
-	/* i915 has a buffer at one address in an address space, and all of it; and
-	   it takes one piece of commands in a job */
+	/*	i915 has a buffer at one address in an address space, and all of it; and
+		it takes one piece of commands in a job */
 	facts->whole_buffers = 1;
 	facts->max_ibs = 1;
 	facts->engines.ring_count = 1;
@@ -831,8 +831,8 @@ start_card(struct r5_core_card* card)
 	card->driver = lx_pci_registered_driver();
 	entry = pci_match_id(card->driver->id_table, card->pci);
 	status = -ENODEV;
-	/* i915 expects that whoever starts it keeps the card awake, and gives that
-	   back when it ends */
+	/*	i915 expects that whoever starts it keeps the card awake, and gives that
+		back when it ends */
 	pm_runtime_get_noresume(&card->pci->dev);
 	if (entry != NULL)
 		status = card->driver->probe(card->pci, entry);

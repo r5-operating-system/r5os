@@ -547,6 +547,131 @@ test_lost(Program& a, Program& b)
 }
 
 
+// #pragma mark - the core without the shell
+
+
+/* What the shell only meets now and then, because it asks at another moment. */
+struct Direct {
+	r5_core_file*	file;
+	r5_core_bo*		bo[2];		/* the commands, and the word they count in */
+	uint32*			seen[2];
+};
+
+
+static const uint32 kDirectPages = 37;
+
+
+static void
+open_direct(r5_core_card* card, Direct& a)
+{
+	CHECK(gI915Ops.file_open(card, &a.file) == R5_CORE_OK);
+	for (int i = 0; i < 2; i++) {
+		uint32 flags = 0;
+		int32_t area;
+		CHECK(gI915Ops.bo_create(a.file, R5_GPU_DOMAIN_GTT, &flags,
+			kDirectPages * B_PAGE_SIZE, &a.bo[i]) == R5_CORE_OK);
+		CHECK(gI915Ops.bo_map(a.bo[i], &area) == R5_CORE_OK);
+		a.seen[i] = (uint32*)seen(area, tHostTeam);
+	}
+}
+
+
+static r5_core_fence*
+submit_direct(Direct& a, uint32 what, uint32 number, r5_core_fence* after)
+{
+	r5_core_mapping mappings[2];
+	memset(mappings, 0, sizeof(mappings));
+	for (int i = 0; i < 2; i++) {
+		mappings[i].va = CARD_VA + i * kDirectPages * B_PAGE_SIZE;
+		mappings[i].bytes = kDirectPages * B_PAGE_SIZE;
+		mappings[i].bo = a.bo[i];
+	}
+	put_command(a.seen[0], 0, what, number, mappings[1].va, 0);
+	r5_gpu_ib ib;
+	memset(&ib, 0, sizeof(ib));
+	ib.gpu_va = CARD_VA;
+	ib.dwords = kCommandBytes / 4;
+	r5_core_job job;
+	memset(&job, 0, sizeof(job));
+	job.ib_count = 1;
+	job.ibs = &ib;
+	job.mapping_count = 2;
+	job.mappings = mappings;
+	job.wait_count = after != NULL ? 1 : 0;
+	job.waits = &after;
+	r5_core_fence* fence;
+	CHECK(gI915Ops.submit(a.file, &job, &fence) == R5_CORE_OK);
+	return fence;
+}
+
+
+static int
+end_of(r5_core_fence* fence)
+{
+	bigtime_t end = system_time() + 60000000;
+	while (gI915Ops.fence_state(fence) == R5_CORE_RUNS) {
+		CHECK(system_time() < end);
+		usleep(1000);
+	}
+	return gI915Ops.fence_state(fence);
+}
+
+
+static void
+count_hook(void* count)
+{
+	atomic_add((int32*)count, 1);
+}
+
+
+static void
+test_core()
+{
+	r5_core_card* card = shell_card_start();
+	Direct a, b;
+	be_team(30);
+	open_direct(card, a);
+	open_direct(card, b);
+	// their memory is theirs from the start, and not only once a job has it
+	CHECK(i915_may_drop(kDirectPages * B_PAGE_SIZE) == 0);
+
+	// who asks to be told after the end is told at once, and once
+	r5_core_fence* first = submit_direct(a, CARD_COUNT, 5, NULL);
+	CHECK(end_of(first) == R5_CORE_DONE);
+	int32 told = 0;
+	gI915Ops.fence_hook(first, count_hook, &told);
+	CHECK(atomic_get(&told) == 1);
+	// and a job that waits for what is done already goes
+	r5_core_fence* second = submit_direct(b, CARD_COUNT, 7, first);
+	CHECK(end_of(second) == R5_CORE_DONE);
+	CHECK(get_word(a.seen[1]) == 5 && get_word(b.seen[1]) == 7);
+	gI915Ops.fence_put(second);
+	gI915Ops.fence_put(first);
+	CHECK(atomic_get(&told) == 1);
+
+	// the card does not come back: only one of the two did that
+	shell_card_lose();
+	first = submit_direct(a, CARD_HANG, 1, NULL);
+	// not at once: the time of a job also runs while it waits for the engine
+	usleep(4000000);
+	second = submit_direct(b, CARD_COUNT, 1, NULL);
+	CHECK(end_of(first) == R5_CORE_GUILTY);
+	CHECK(end_of(second) == R5_CORE_INNOCENT);
+	gI915Ops.fence_put(second);
+	gI915Ops.fence_put(first);
+
+	for (int i = 0; i < 2; i++) {
+		gI915Ops.bo_put(a.bo[i]);
+		gI915Ops.bo_put(b.bo[i]);
+	}
+	gI915Ops.file_close(a.file);
+	gI915Ops.file_close(b.file);
+	host_team_ends(30);
+	shell_card_end();
+	CHECK(host_areas_left() == 0);
+}
+
+
 static void
 start()
 {
@@ -574,6 +699,7 @@ void
 i915_one_by_one(void)
 {
 	fill_ops();
+	test_core();
 	start();
 	Program a, b;
 	memset(&a, 0, sizeof(a));

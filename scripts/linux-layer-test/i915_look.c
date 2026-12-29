@@ -13,6 +13,7 @@
 #include "gt/intel_gt.h"
 
 int i915_keeps_screen(u64 start, u64 bytes);
+int i915_may_drop(u64 bytes);
 void i915_show(void);
 
 
@@ -35,8 +36,34 @@ i915_keeps_screen(u64 start, u64 bytes)
 		}
 	}
 	mutex_unlock(&table->vm.mutex);
+	/* i915 does this with the whole table on some cards; the card looks */
+	table->vm.clear_range(&table->vm, start, bytes);
+	table->vm.scratch_range(&table->vm, start, bytes);
 	pci_dev_put(pci);
 	return found == 1;
+}
+
+
+/*	How many buffers of this size there are whose memory i915 may give back when
+	there is little left. */
+int
+i915_may_drop(u64 bytes)
+{
+	struct pci_dev* pci = pci_get_domain_bus_and_slot(0, 0, PCI_DEVFN(2, 0));
+	struct drm_i915_private* i915 = to_i915(pci_get_drvdata(pci));
+	struct drm_i915_gem_object* object;
+	unsigned long flags;
+	int count = 0;
+
+	spin_lock_irqsave(&i915->mm.obj_lock, flags);
+	list_for_each_entry(object, &i915->mm.shrink_list, mm.link) {
+		if (object->base.size == bytes
+				&& atomic_read(&object->mm.pages_pin_count) == 0)
+			count++;
+	}
+	spin_unlock_irqrestore(&i915->mm.obj_lock, flags);
+	pci_dev_put(pci);
+	return count;
 }
 
 

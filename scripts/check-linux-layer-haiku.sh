@@ -201,8 +201,8 @@ check_core()
 {
 	local driver="$1" file object objects=()
 	core_tree "$driver"
-	# all of the folder: a file of R5 can include one of Linux
-	add_names $(find "$OUT/core/drivers/gpu/drm/$driver" -name '*.c') \
+	# all that is there: a file of R5 can include one of Linux
+	add_names $(find "$OUT/core/drivers/gpu/drm" -name '*.c') \
 		"${CORE_FILES[@]}" "${CORE_HEADERS[@]}"
 	mkdir "$OUT/$driver"
 	for file in "${CORE_FILES[@]}"; do

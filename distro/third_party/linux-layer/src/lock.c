@@ -742,13 +742,9 @@ rcu_thread_main(void *unused)
 		synchronize_rcu();
 		while (batch != NULL) {
 			struct rcu_head *next = batch->next;
-/* SPDX-SnippetBegin
- * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
- * SPDX-License-Identifier: MIT */
 			rcu_read_lock();	/* as on Linux */
 			rcu_run_callback(batch);
 			rcu_read_unlock();
-/* SPDX-SnippetEnd */
 			batch = next;
 			count++;
 		}

@@ -21,6 +21,9 @@ struct r5_core_card* shell_card_start(void);
 void shell_card_lose(void);
 int shell_card_end(void);
 
+/* i915_look.c */
+int i915_may_drop(uint64_t bytes);
+
 /* i915_shell.cpp */
 void i915_programs(int seconds);
 void i915_one_by_one(void);
