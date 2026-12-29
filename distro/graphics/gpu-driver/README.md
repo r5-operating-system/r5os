@@ -10,13 +10,35 @@ For the proof in `docs/design/GPU-LINUX-CORE.md`, step L2. It has run on one car
 
 | Setting, in `/boot/system/settings/kernel/drivers/intel_extreme` | What |
 |---|---|
-| `gpu_maker_core true` | Turns it on. Without this line the add-on goes away again before it looks at a card |
+| `gpu_maker_core true` | Turns it on. Without this line the add-on goes away again before it looks at a card, until a card is on by default (below) |
 | `gpu_maker_video true` | Names the engines for video too, and asks `i915` to load the firmware that H.265 needs. Off without this line; then nothing of it is there |
-| `gpu false` | Turns all of the GPU off, this too |
+| `gpu false` | Turns all of the GPU off, also where a maker's core is on by default. The processor draws |
 | `gpu_sensors false` | No node for sensors |
 | `gpu_debug true` | The core's own messages and every refused call go to the log. Without it there are only R5's own sentences |
 
 `intel_ring`, `intel_fence` and `intel_kernel` turn on R5's own drawing side, so they must be off.
+
+## On by default, per card
+
+**Today that is no card.** `r5_gpu_maker.h` (`distro/graphics/headers/private/r5gpu`) lists the cards on which a maker's core was tried. A row has a word that turns the core on there without a setting. The owner decides that for each card after a test stick, and it is the only thing that changes then.
+
+- **In the list, not on:** Comet Lake GT2, `8086:9b41`.
+- **A card that is not in the list**, or whose row is not on, works as before: the add-on goes away before it looks at the card, and R5's own rules decide. On an Intel card that means drawing in software, because R5's own drawing side is not on by default for any of them.
+- **On** also sets `R5_GPU_CAP_RELEASE`, so app_server uses the card without settings of its own.
+- **Never both, and no step back.** On such a card R5's own drawing side is off, whatever the settings say (`intel_gpu_switch()`): no ring, no render node, no tests at start. No setting brings it back. `intel_extreme` keeps the screen.
+- **When the core does not start**, the processor draws. The log says why, and so does Settings, Display. The add-on leaves the reason in `/boot/system/var/log/intel_extreme-maker-failed`, and takes that file away at the next good start. When the core stops later, Display says that too.
+- **Safe mode** does not start a maker's core.
+- **Before the first row can be on**, the add-on has to be in the image, with the licences of its files. Today only a test stick has it.
+
+## Shutdown, and a hang
+
+At restart and power off the card is brought to rest (`shutdown_hook()`), and the next start says in the log how long that took: `r5 previous shutdown: ... gpu at rest in N ms`.
+
+`test/r5-gpu-hang.cpp` is a program that hangs the card on purpose, as a program with a fault does, and looks whether another program goes on. It is not in the image. `check-linux-layer-haiku.sh -d` builds it, and this puts it on a test stick, with the command `gpu-check`:
+
+`INTEL_GPU=FOLDER/intel_gpu GPU_HANG=FOLDER/r5-gpu-hang scripts/plant-m10-stick.sh hang`
+
+On the stick: start, open Terminal, type `gpu-check`, and do what the last line says. It is three starts: one with four hangs, one after a restart, one after a power off. The answers are in `~/m10/gpu`.
 
 ## When something is missing
 
@@ -35,6 +57,8 @@ A step that fails takes back all steps before it. The screen stays, and programs
 - **On:** `gpu_maker_core true` and `gpu_maker_screen true` in the settings of `intel_extreme`, and the add-on in its place. `intel_extreme` then steps aside by itself. All three drivers ask the same question (`intel_maker_screen.h`), so two of them never have the card. The change works from the next start.
 - **How app_server reaches the screen** is the same as with AMD below: `Screen.cpp`, `r5_screen.accelerant`, one screen, the built-in panel first. The node is `/dev/graphics/intel_gpu_<bus, slot, function>`.
 - **A start that ends without a picture** happens once. `intel_extreme_screen_start` is written before it, and removed when a screen shows a picture. When it is still there, `intel_extreme` has the card at the next start, and `intel_gpu` draws beside it when that is installed. **In the start that fails the screen can stay black.** Restart. To try again, start once without `gpu_maker_screen true`, or delete that file.
+- **For one start:** `gpu_maker_screen_once true` next to it. Then that file stays, so `intel_extreme` has the card at the next start whatever happened. Use this for the first try on a computer: a panel can stay dark while the card counts pictures. The log goes to the disk for a whole minute (with `gpu_debug true`), and the driver's first line is there before it touches the card.
+- **On a test stick:** `INTEL_GPU_SCREEN=FOLDER/intel_gpu_screen` in front of the line of `plant-m10-stick.sh hang` above puts it beside `intel_gpu`, off. The command `intel-next screen` turns it on for one start. `intel-next` then says who has the screen and keeps the log in `~/m10/intel`.
 - **Safe mode**, and the boot menu's fail-safe video mode, always give the card to `intel_extreme` or to the firmware's picture.
 - **Not for** panels on DSI, which some tablets have: the files for them stand on GPL headers. The start ends before the screen is touched. `intel_extreme` has no part for such a panel either, so R5 does not support them; they are too rare (owner, 29 Dec 2026).
 - **Costs some battery:** the card and the panel never keep a copy of a picture that stands still (FBC and PSR), because i915 does not hear when the processor draws in it.
@@ -54,11 +78,12 @@ A step that fails takes back all steps before it. The screen stays, and programs
 - **`gpu_maker_screen false`** leaves the screen out. Then the picture stays the one of the computer's firmware, through the driver `framebuffer`: one size, one screen.
 - **A start that ends without a picture** happens once. `Driver.cpp` writes `radeon_hd_screen_start` next to the settings before the start, and removes it when a screen shows a picture and the card counts frames. A file that is still there means that the last start did not get that far. Then AMD's core does not start at all, and the firmware's picture stays. A new version of R5 or of the firmware tries again, and so does one start with `gpu_maker_screen false`. Safe mode does not start the screen part either.
 - **In the start that fails the screen can stay black**, because the core has taken the screen by then. Restart; the next one has a picture.
+- **The log of a start without a picture:** with `gpu_debug true` it goes to the disk once a second until there is a picture, a minute at most (`keep_log()` in `Driver.cpp`), because then somebody turns the power off.
 - **Back to `radeon_hd`:** turn its driver on again in Device Manager and restart. `amd_gpu` then leaves the card alone.
 - **At restart and power off** the card is brought to rest first. `radeon_hd` does that too.
 - **Firmware** comes from the package `r5_amd_gpu_firmware` (`distro/gpu-firmware`), which has it for all these cards. Without its files a card does not start.
 
-`CORES=amdgpu` in the line below builds it.
+`CORES=amdgpu` in the line below builds it. How to put it on a test stick, and what the log then says, is in `AMD-START.md`, "The stick".
 
 ## Where it must be
 

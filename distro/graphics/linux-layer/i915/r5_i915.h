@@ -52,14 +52,15 @@ int r5_i915_start(const struct r5_i915_host* host, struct r5_core_card** _card);
 /*	Whether its engines run. Without the screens a card whose engines do not start
 	is refused, so then it is always so just after the start. */
 int r5_i915_draws(struct r5_core_card* card);
+/*	For shutdown and restart: gives the card no more jobs, waits a moment for those
+	that run, and stops the engines, as Linux does. With the screens it turns those
+	off too. Nothing starts again after it, and only r5_i915_stop() may follow. */
+void r5_i915_rest(struct r5_core_card* card);
 /* every file, buffer and fence is given back already */
 void r5_i915_stop(struct r5_core_card* card);
 
 /* #pragma mark - only with the screens */
 
-/*	The computer is going to restart or go off. The card comes to rest; nothing is
-	given back, and only r5_i915_stop() may be called after it. */
-void r5_i915_rest(struct r5_core_card* card);
 /* its screens, for r5_drm_screen.h */
 struct drm_device* r5_i915_screen_device(struct r5_core_card* card);
 

@@ -73,6 +73,7 @@ FILES = (
     "headers/private/r5gpu/r5_sched.h",
     "headers/private/r5gpu/r5_hang.h",
     "headers/private/r5gpu/r5_gpu_checks.h",
+    "headers/private/r5gpu/r5_gpu_maker.h",
     "headers/private/r5gpu/r5_sha256.h",
     "headers/private/r5gpu/r5_vram_pool.h",
     # M11 step 3b: the sharing logic (r5_share.h), host-tested.
