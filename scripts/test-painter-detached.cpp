@@ -3,7 +3,8 @@
  * SPDX-License-Identifier: MIT
  */
 
-/*!	#5907: app_server's own Painter without a buffer. FillRegion() below is
+/*!	#5907: app_server's own Painter without a buffer (case 6: #6416, a
+	transparent fill under a transform). FillRegion() below is
 	the test of DrawingEngine::FillRegion(), word for word. Run by
 	scripts/test-painter-detached.sh, which links the real Painter.cpp:
 	  test-painter-detached [case]
@@ -98,6 +99,61 @@ Check(const char* what, bool ok)
 }
 
 
+static uint32
+Fill(Painter& painter, const rgb_color& color, const BAffineTransform& transform,
+	int32 x, int32 y)
+{
+	for (uint32 i = 0; i < kWidth * kHeight; i++)
+		sPixels[i] = 0xff3a7bd5;
+	painter.SetTransform(transform, 0, 0);
+	painter.SetHighColor(color);
+	painter.SetDrawingMode(B_OP_COPY);
+	painter.FillRect(BRect(4, 4, 13, 13));
+	return sPixels[y * kWidth + x];
+}
+
+
+/*!	#6416: a rectangle in the colour (0, 0, 0, 0) with B_OP_COPY makes the
+	bitmap transparent, also when the view has a transform.
+*/
+static int
+Transparent(Painter& painter, TestBuffer& pixels)
+{
+	const rgb_color nothing = { 0, 0, 0, 0 };
+	const rgb_color half = { 10, 20, 30, 128 };
+	BRegion all(BRect(0, 0, kWidth - 1, kHeight - 1));
+	painter.AttachToBuffer(&pixels);
+	painter.ConstrainClipping(&all);
+	painter.SetPattern(B_SOLID_HIGH);
+	painter.SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_COMPOSITE);
+
+	BAffineTransform none;
+	BAffineTransform moved = BAffineTransform::AffineTranslation(10, 5);
+	BAffineTransform scaled = BAffineTransform::AffineScaling(2);
+	BAffineTransform part = BAffineTransform::AffineTranslation(0.5, 0);
+	BAffineTransform turned = BAffineTransform::AffineRotation(0.1);
+	int failed = Check("transparent: no transform",
+		Fill(painter, nothing, none, 9, 9) == 0);
+	failed += Check("transparent: moved",
+		Fill(painter, nothing, moved, 19, 14) == 0);
+	failed += Check("transparent: moved, beside it nothing changes",
+		sPixels[4 * kWidth + 4] == 0xff3a7bd5);
+	failed += Check("transparent: scaled",
+		Fill(painter, nothing, scaled, 20, 20) == 0);
+	failed += Check("transparent: turned",
+		Fill(painter, nothing, turned, 9, 9) == 0);
+	uint32 edge = Fill(painter, nothing, part, 4, 9) >> 24;
+	failed += Check("transparent: half a pixel at the edge",
+		edge > 110 && edge < 145);
+	failed += Check("the mode is what it was",
+		painter.DrawingMode() == B_OP_COPY
+			&& Fill(painter, half, none, 9, 9) == 0x800a141e);
+	failed += Check("another colour is drawn as before",
+		Fill(painter, half, moved, 19, 14) == 0xff0a141e);
+	return failed;
+}
+
+
 int
 main(int argc, char** argv)
 {
@@ -167,6 +223,9 @@ main(int argc, char** argv)
 			painter.FillRoundRect(BRect(4, 4, 13, 13), 3, 3);
 			return Check("the region set while detached is used", Drawn() > 40);
 		}
+
+		case 6:
+			return Transparent(painter, pixels);
 	}
 	return 2;
 }

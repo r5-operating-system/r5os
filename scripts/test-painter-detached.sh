@@ -63,7 +63,7 @@ g++ -no-pie -o "$OUT/test-painter-detached" "$OUT/test.o" "$OUT/Painter.o" \
 	-Wl,-z,muldefs || exit 1
 
 fail=0
-for t in 0 1 2 3 4 5; do
+for t in 0 1 2 3 4 5 6; do
 	timeout 20 "$OUT/test-painter-detached" $t
 	status=$?
 	if [ $status -ne 0 ]; then

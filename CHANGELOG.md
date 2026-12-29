@@ -12,6 +12,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-29 - Drawing: a transparent fill stays transparent under a transform (#6416)
+
+- **Problem:** WebPositive showed a solid black area over r5os.org. Every CSS `filter: drop-shadow()` got a black rectangle as large as the reach of the shadow. The lead's QEMU pictures of a test page showed it from a shadow of 1 pixel on, and showed that text and web fonts were right.
+- **Cause:** WebKit makes the bitmap of a filter transparent with `FillRect()` in `B_OP_COPY` and the colour (0, 0, 0, 0), after it moved and scaled the view. `FillRect()` writes the colour with its alpha only without a transform and without a clipping mask. With one of them it takes the path of all shapes, which writes alpha 255: opaque black. `SkiaPainter` copies Painter in this, and Haiku's Painter has the same fault.
+- **What changed:** `FillRect()` with `B_OP_COPY` and exactly (0, 0, 0, 0) uses the existing "clear" blend (`B_ALPHA_COMPOSITE_CLEAR`) on that path, in Painter and in `SkiaPainter`. The red, green and blue it writes are the same as before; only the alpha changes. An opaque window image keeps alpha 255.
+- **Limits:** other colours with an alpha below 255 still become opaque there, as in Haiku, because programs may count on it. Other shapes than a rectangle are unchanged.
+- **Tested:** `scripts/test-painter-detached.sh` has a new case that runs the real `Painter.cpp` on the host: moved, scaled, turned and half a pixel at the edge. It fails with the old file and passes with the new one. The Skia part has not run yet, and WebPositive has not been looked at with this change.
+
 ## 2026-12-29 - Video on the graphics card: a new plan on the makers' own drivers (#6265, #5282)
 
 - **What changed:** documents only. `docs/design/VIDEO-DECODE.md` is rewritten for the choice of 29 Dec 2026 to go on with Linux's `i915` and `amdgpu` (`docs/design/GPU-LINUX-CORE.md`). The kernel code that R5 was going to write for the video engines (steps A3, A6, I1 and most of I2 and I4) is no longer planned. `radeon_hd` gets no video. The finished pieces above the driver stay as they are.
