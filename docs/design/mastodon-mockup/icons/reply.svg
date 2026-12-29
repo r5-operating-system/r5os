@@ -1,0 +1,30 @@
+<!-- Haiku icon, unchanged: haiku/data/artwork/icons/Mail_Reply, written as SVG for this mockup -->
+<svg width="64" height="64" viewBox="0 0 6528 6528" xmlns="http://www.w3.org/2000/svg">
+<g>
+<defs>
+<linearGradient id="reply-id1" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0.095803,0.095803,-0.255473,0.255473,6706.71,4371.73)" x1="-6528" x2="6528" y1="-6528" y2="-6528">
+<stop offset="0%" stop-color="#000000" stop-opacity="0.4" />
+<stop offset="100%" stop-color="#000000" stop-opacity="0" />
+</linearGradient>
+</defs>
+<path id="reply-shape_0" d="M 3046.81 4148.45 C 4837.81 4148.45 6289.78 4808.83 6289.78 5622.53 C 6289.78 3995.14 4837.81 2674.37 3046.81 2674.37 C 3046.81 2674.37 3046.81 1200.29 3046.81 1200.29 C 3046.81 1200.29 688.28 3411.41 688.28 3411.41 C 688.28 3411.41 3046.81 5622.53 3046.81 5622.53 C 3046.81 5622.53 3046.81 4148.45 3046.81 4148.45 Z " style="stroke-width:589.63;stroke-linejoin:round;stroke-linecap:round;stroke:url(#reply-id1);fill:none;" />
+</g>
+<g>
+<defs>
+<linearGradient id="reply-id2" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0.095803,0.095803,-0.255473,0.255473,6411.9,4076.91)" x1="-6528" x2="6528" y1="-6528" y2="-6528">
+<stop offset="0%" stop-color="#005900" />
+<stop offset="100%" stop-color="#005900" stop-opacity="0" />
+</linearGradient>
+</defs>
+<path id="reply-shape_1" d="M 2751.99 3853.63 C 4543 3853.63 5994.96 4514.02 5994.96 5327.71 C 5994.96 3700.33 4543 2379.55 2751.99 2379.55 C 2751.99 2379.55 2751.99 905.47 2751.99 905.47 C 2751.99 905.47 393.46 3116.59 393.46 3116.59 C 393.46 3116.59 2751.99 5327.71 2751.99 5327.71 C 2751.99 5327.71 2751.99 3853.63 2751.99 3853.63 Z " style="stroke-width:589.63;stroke-linejoin:round;stroke-linecap:round;stroke:url(#reply-id2);fill:none;" />
+</g>
+<g>
+<defs>
+<linearGradient id="reply-id3" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0,0.338713,-1.445176,0,9532.75,3116.59)" x1="-6528" x2="6528" y1="-6528" y2="-6528">
+<stop offset="0%" stop-color="#80ff80" />
+<stop offset="100%" stop-color="#00b300" />
+</linearGradient>
+</defs>
+<path id="reply-shape_2" d="M 2751.99 3853.63 C 4543 3853.63 5994.96 4514.02 5994.96 5327.71 C 5994.96 3700.33 4543 2379.55 2751.99 2379.55 C 2751.99 2379.55 2751.99 905.47 2751.99 905.47 C 2751.99 905.47 393.46 3116.59 393.46 3116.59 C 393.46 3116.59 2751.99 5327.71 2751.99 5327.71 C 2751.99 5327.71 2751.99 3853.63 2751.99 3853.63 Z " style="fill:url(#reply-id3);stroke:none;" />
+</g>
+</svg>

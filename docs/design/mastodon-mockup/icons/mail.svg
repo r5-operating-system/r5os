@@ -1,0 +1,16 @@
+<!-- Haiku icon, unchanged: haiku/data/artwork/icons/File_New_Mail, written as SVG for this mockup -->
+<svg width="64" height="64" viewBox="0 0 6528 6528" xmlns="http://www.w3.org/2000/svg">
+<path id="mail-shape_0" d="M 3978 5712 C 3978 5712 4284 5814 4284 5814 C 4284 5814 6324 4080 6324 3774 C 6324 3468 5304 3570 5304 3570 C 5304 3570 3978 5712 3978 5712 Z " style="fill:#010101;stroke:none;fill-opacity:0.47;" />
+<path id="mail-shape_1" d="M 204 3876 C 204 3876 3876 5712 3876 5712 C 3876 5712 5916 3672 5916 3672 C 5916 3672 2244 2142 2244 2142 C 2244 2142 204 3876 204 3876 Z " style="stroke-width:408;stroke-linejoin:round;stroke-linecap:butt;stroke:#000000;fill:none;" />
+<g>
+<defs>
+<linearGradient id="mail-id1" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0.161329,0.253682,-0.553756,0.35216,5909.45,2979.98)" x1="-6528" x2="6528" y1="-6528" y2="-6528">
+<stop offset="0%" stop-color="#fffcac" />
+<stop offset="100%" stop-color="#e6e27c" />
+</linearGradient>
+</defs>
+<path id="mail-shape_2" d="M 2244 2142 C 2244 2142 5916 3672 5916 3672 C 5916 3672 3876 5712 3876 5712 C 3876 5712 204 3876 204 3876 C 204 3876 2244 2142 2244 2142 Z " style="fill:url(#mail-id1);stroke:none;" />
+</g>
+<path id="mail-shape_3" d="M 2346 3468 C 2346 3468 306 3876 306 3876 C 306 3876 2550 3672 2550 3672 C 2550 3672 3060 3876 3060 3876 C 3060 3876 3774 5610 3774 5610 C 3774 5610 3366 4080 3366 4080 C 3366 4080 2346 3468 2346 3468 Z " style="fill:#a07d32;stroke:none;" />
+<path id="mail-shape_4" d="M 2244 2142 C 2244 2142 2448 3570 2448 3570 C 2448 3570 3264 3978 3264 3978 C 3264 3978 5916 3672 5916 3672 " style="stroke-width:204;stroke-linejoin:miter;stroke-linecap:butt;stroke:#a07d32;fill:none;" />
+</svg>
