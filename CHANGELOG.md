@@ -20,7 +20,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **What stays.** The screen side of `intel_extreme` and the module with which it shares the card, `r5gpu` for `radeon_hd`, the Intel part of the R5 DRM library, and Haiku's old ring for older cards.
 
-**Tested.** On a PC: `test-intel-share.cpp`, `test-intel-gart.cpp`, `test-intel-icelake-pll.cpp` and `test-r5-shell.cpp` passed, and `check-pre-stick.py --paper` walked every stick mode that is left. Each file of `intel_extreme`'s kernel driver compiles with the cross compiler without a warning, and no name of the removed files is left in them.
+**Tested.** On a PC: `test-intel-share.cpp`, `test-intel-gart.cpp`, `test-intel-icelake-pll.cpp` and `test-r5-shell.cpp` passed, and `check-pre-stick.py --paper` walked every stick mode that is left. `intel_extreme` and `intel_gpu` built and linked with `jam` in a copy of the Haiku tree, and no name of the removed files is left in `intel_extreme`.
 
 **Limits.** Not in an image and not on a card. Without Intel's own driver a Comet Lake computer draws with the processor after this.
 
