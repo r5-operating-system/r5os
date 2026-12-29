@@ -102,28 +102,6 @@ r5_sched_retired(const Job* jobs, uint32_t count, const Owner* owner,
 }
 
 
-/* One number that stands for a file's last job on each ring (numbers, 0
- * for none): the highest one that is not done yet, or the highest of all
- * when every one is done. A reader that asks again after each wait ends
- * with all of them done. */
-template<typename Job>
-static inline uint64_t
-r5_sched_last(const Job* jobs, uint32_t count, const uint64_t* numbers,
-	uint32_t rings, uint64_t highest)
-{
-	uint64_t last = 0;
-	uint64_t running = 0;
-	for (uint32_t i = 0; i < rings; i++) {
-		if (numbers[i] > last)
-			last = numbers[i];
-		if (numbers[i] > running
-			&& !r5_sched_done(jobs, count, numbers[i], highest))
-			running = numbers[i];
-	}
-	return running != 0 ? running : last;
-}
-
-
 /* Whether a place in the job table still holds the kernel's own job on ring 0
  * with this ring sequence. Each ring has its own numbers and the place may
  * have gone to another job, so the number alone does not say so. */
