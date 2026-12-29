@@ -12,9 +12,17 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
-## 2026-12-29 - Intel's own driver: ready for the question whether it can be on
+## 2026-12-29 - Intel's own driver draws and decodes video by default on Comet Lake
 
-**Why.** The owner decided on 29 Dec 2026 that Intel's own driver may be on by default before the computer can sleep with it (#6402). This is what had to be there first. **It is still off everywhere**; a test stick decides, and then the owner.
+**Why.** The owner decided on 29 Dec 2026 that Intel's own driver may be on by default before the computer can sleep with it (#6402). After the test stick of that day ([the result](https://github.com/r5-operating-system/r5os/issues/6402#issuecomment-8201164973)) the owner said yes for Comet Lake GT2 (`8086:9b41`), with video. `intel_extreme` keeps the screen.
+
+**On by default.**
+
+- **`intel_gpu` is in the image,** the ordinary and the minimum one, in the package with the kernel. The build of the image makes it, against the kernel of that same image. `scripts/apply-gpu-maker.py` fetches Linux 7.3.11 from kernel.org once, checks its SHA-256 and keeps the 545 files that the driver needs in `~/src/linux-7.3.11`. A source that cannot be had, a wrong checksum, a file that is not free or a failed link stops the build.
+- **The row of `8086:9b41` is on, with video** (`r5_gpu_maker.h`). No line in the settings is needed. `gpu_maker_core false` does not turn it off; `gpu false` and safe mode do, and then the processor draws.
+- **MediaPlayer uses the card for a film** when the driver names an engine for video. On every other computer nothing changes, and Vulkan is not started for a film. `hardware false` in `Media/video_decoding` keeps the processor.
+- **Licences.** `LICENSES/Linux-graphics-core-Intel.txt` has every notice of copyright and every licence text of the files. A script writes it from them, and the build stops when it does not match. It is in the image, under Settings, About R5, License info.
+- **`check-pre-stick.py`** looks in the finished image: the driver is there, it is the one of the last build, it is not older than the kernel, and the kernel has every name that it asks for.
 
 **What changed.**
 
@@ -23,14 +31,15 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **The card comes to rest at restart and power off**, as on Linux (`r5_i915_rest()`). The next start says in the log how long it took.
 - **The add-on shows only the hooks of a driver.** It showed the thousands of names of the core. The check after the link stops at any other name.
 - **`r5-gpu-hang`** hangs the card on purpose and looks whether another program goes on. It is an ordinary program, only on a test stick (`plant-m10-stick.sh hang`, command `gpu-check`). `check-pre-stick.py` knows the settings of that stick and of the one for AMD's own driver.
-- **A table of tested cards** (`r5_gpu_maker.h`) with a switch per card. No card is on. Once a card is on, R5's own drawing driver is off for it, and no setting brings that back (owner). `gpu false` still turns all use of the card off.
+- **A table of tested cards** (`r5_gpu_maker.h`) with a switch per card. Once a card is on, R5's own drawing driver is off for it, and no setting brings that back (owner). `gpu false` still turns all use of the card off.
 - **When the driver does not start or stops,** the processor draws, and Settings, Display says why: "Did not start: " with the error, or "Stopped until the next start".
 - **Clock and temperature.** Intel's driver gives the real clock of the card. AMD's also gives the temperature of the card's own memory, where it has that. Intel's core reads a temperature on separate cards only. `r5gpuinfo` shows these values, and `gpu-check` keeps them.
+- **Two small repairs** from an outside review: `i915` gets no job whose size or place in its buffer does not fit in 32 bits, and the list of devices of the driver ends with NULL.
 - **Safe mode** does not start Intel's own driver any more, as it already was for AMD's.
 
-**Tested.** On a PC. `scripts/test-linux-i915.sh`, with the check of the memory and with the check for threads: both passed. A job that waited behind others ended well, a job that goes round and round ended after about 12 seconds, one that lets nobody go first after about 3, and the card was at rest after half a second. In the first run several programs that hang held up the others for longer than the test waited, because each now has its own 10 seconds. The test waits up to 2 minutes since then. The one race that was left is a counter that Linux reads in the same way. The tests of the layer and of AMD's driver passed too, and both add-ons link against R5's kernel.
+**Tested.** On the Intel test computer (Comet Lake GT2), with a test stick of main, #6465, #6466 and Intel's screen code, four starts: three hangs of 3D and two of video ended only the job that hung, the card came to rest before a restart and a power off, and a film in H.264 at 1920x1080 was decoded by the card (#6402). On a PC: `scripts/test-linux-i915.sh`, with the check of the memory and with the check for threads, the tests of the layer and of the shell, and `scripts/test-media-encoder.sh` with FFmpeg 6.1.5 and 8.1.4. In a copy of the Haiku tree jam built the kernel and `intel_gpu` against it, in 25 seconds with six processors. With nothing changed jam does not build it again. A wrong source, no network and a link that fails each stopped the build.
 
-**Limits.** Nothing of this ran on a real card yet. No log of a test stick so far has a hang with Intel's own driver. Programs that hang at the same time share the card, so together they can hold up the others for 10 seconds each; before, the wait of all of them counted. The table is only used when the add-on is there, and that is not in the image.
+**Limits.** The stick had the driver as an extra file and turned it on in the settings. An image with the driver in its package, and the default without settings, have not started anywhere yet. Two films at once and an hour of playing were not tried. Programs that hang at the same time share the card, so together they can hold up the others for 10 seconds each. The first build on a computer fetches 160 MB. The computer does not sleep with this driver, and says why.
 
 ## 2026-12-29 - AMD's own driver: the black screen of the first start
 
