@@ -18,7 +18,58 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **What changed:** one lock around opening and closing a font (`FontManager::OpenFace()`, `OpenMemoryFace()`, `CloseFace()`). Each font has a number that is never used again (`FontStyle::UniqueID()`), and its letters are removed when it goes. R5's Skia drawing (`SkiaText.cpp`) had the same mistake for fonts loaded from a file; it uses that number too.
 - **From others:** both repairs are RenkuOS pull request 2372 by DruSatori (`THIRD_PARTY_NOTICES.md`). The Skia part and the clearing when the data of a font is replaced are R5's.
 - **Limits:** the tests of that pull request are not taken over; R5's build does not run them. A second web font with the same name as one that is open is still refused, so a site that splits a font in parts gets another font for some letters (#6417). Whether these faults caused a report about strange letters (#3327, #3548) is not looked into yet.
-- **Tested:** the changed files pass a syntax check with R5's compiler. Nothing was linked, no image was built, and none of it has run yet.
+- **Tested:** in QEMU, without a GPU, in a test image with this change: the desktop, WebPositive on r5os.org with its own web fonts, MediaPlayer and Settings ran, and app_server did not crash. **Not tested:** the crash itself, which needs programs that start and end at the same moment, a real GPU, and two programs whose fonts got the same number.
+
+## 2026-12-29 - WebPositive: remembered logins stay, and fewer crashes and lost files
+
+- **Problem:** WebPositive lost things and hid errors. The remembered web logins were written when it ended, also when they had never been read, so a session without a login prompt emptied the file. The history was written again on every page, over the old file; a power cut left half of it, and a second start emptied it. A key or a wheel turn that still waited when it quit used a page that was gone (Haiku #20105). Dragging the page icon to the bookmark bar or the desktop used the memory of a bitmap that was gone. A download that broke off said "Download finished", in green. "Save page as" failed without a word, and always for a title with a slash (Haiku #20326, #20327). A file with a space, `#` or `?` in its name did not open. "Page source" left a copy of the page in the temporary folder for everyone to read.
+- **What changed:** each of these is repaired. History, logins and the download list go through one call, `save_settings_file()`: written beside the old file, put in its place when complete, readable only by the person's own account. A login is saved when it is remembered, the history at most every five seconds. A broken download shows what a cancelled one shows: red, "Download aborted" and Restart. An address that is pasted stays when the page before it is still loading. New, both chosen by the owner: the Stop button turns into Reload when nothing loads, and Settings has "Remove finished downloads on exit", which is off. `BUrl(const BPath&)` in `libbnetapi.a` encodes the path now; WebPositive is its only user in this tree.
+- **From others:** the quit crash (Thomas Lindell), history, pasted address, Reload and the new setting (Alan Shearer), `BUrl(const BPath&)` (Ian Dumych) and the check before the logins are written (DruSatori) come from RenkuOS. `THIRD_PARTY_NOTICES.md` names the commits.
+- **Limits:** when a server gives no size, or sends the file compressed, a broken download can still say it is finished (#6417). Saving a page can't use the status that WebKit 1.10.0 returns, because it adds to a size it never set; only an empty page counts as an error of WebKit. The new message "Save page error" and the new setting are English until they are translated. The dark area on a page (#6416) is not solved here.
+- **Tested:** the eleven changed source files of WebPositive and `Url.cpp` pass a syntax check with R5's compiler and the WebKit 1.10.0 headers. Nothing was linked, no image was built, and none of it has run yet.
+
+## 2026-12-29 - Drawing: a transparent fill and see-through colours come out right (#6416)
+
+- **Problem:** WebPositive showed a solid black area over r5os.org. Every CSS `filter: drop-shadow()` got a black rectangle as large as the reach of the shadow. The lead's QEMU pictures of a test page showed it from a shadow of 1 pixel on, and showed that text and web fonts were right. On a second page a canvas that should be light blue came out as `28,61,105`.
+- **Cause 1, black:** WebKit makes the bitmap of a filter transparent with `FillRect()` in `B_OP_COPY` and the colour (0, 0, 0, 0), after it moved and scaled the view. `FillRect()` writes the colour with its alpha only without a transform and without a clipping mask. With one of them it takes the path of all shapes, which writes alpha 255: opaque black. `SkiaPainter` copies Painter in this, and Haiku's Painter has the same fault.
+- **Cause 2, wrong colours:** app_server keeps straight colours, not multiplied with their alpha. The twelve `B_ALPHA_COMPOSITE_*` functions after source-over used AGG's formulas, which want premultiplied ones. On a half transparent pixel "destination over" got more than 255, and the byte started again from 0. Haiku has this fault too.
+- **What changed:** `FillRect()` with `B_OP_COPY` and exactly (0, 0, 0, 0) uses the existing "clear" blend (`B_ALPHA_COMPOSITE_CLEAR`) on that path, in Painter and in `SkiaPainter`; an opaque window image keeps alpha 255. The twelve functions are one new file, `drawing/comp_op.h`, with the formulas for straight colours. Painter and the Skia blend on the processor use it, and the shader for the graphics card has the same lines.
+- **What a program can notice:** pixels with alpha 0 or 255 on both sides give the same colour, to one step of rounding. Half transparent ones no longer come out too dark or in another colour. "Destination in" and "destination out" with a half transparent source used to darken the colour and now only change the alpha, so on an opaque window, where nobody looks at the alpha, they no longer darken. In R5's own source no program uses these twelve; WebKit does.
+- **Limits:** other colours than (0, 0, 0, 0) with an alpha below 255 still become opaque in `B_OP_COPY` under a transform, as in Haiku, because programs may count on it. WebKit itself reads and writes these bitmaps as premultiplied. So its blur, opacity and brightness filters can still be too dark, and that needs a new WebKit package.
+- **Tested:** `scripts/test-painter-detached.sh` runs the real `Painter.cpp`, `PixelFormat.cpp` and `SkiaRasterBlend.cpp` on the host, and the shader's lines compiled as C++. All twelve functions with 4096 pairs of colours are within rounding of the W3C formulas and the same in all three. The old files fail eleven of the twelve and give `28,61,105`. The real Skia library accepts the shader. It has not run on a graphics card, and WebPositive has not been looked at with this change.
+
+## 2026-12-28 - Media: MediaPlayer shows video without the extra copy, step A7 (off by default)
+
+**What changed.** MediaPlayer can give the picture of the decoder to the graphics card, which makes the colours and the size. A picture that the card decoded stays there. This works for every video, also one that the processor decodes (owner, 28 Dec 2026). It is off. The line `show true` in `Media/video_decoding` in the person's settings folder turns it on (`docs/FFMPEG.md`).
+
+- **Graphics Kit.** The new classes `BVideoPicture` and `BVideoView` in `libr5graphics.so`. Other programs can use them. `BMediaTrack::Perform()` passes the question to the decoder; `libmedia` has no new symbol.
+- **One device.** The FFmpeg add-on now decodes on the device of `BGPUDevice`, not on one of its own.
+- **MediaPlayer** keeps its timing: a frame still travels in a media buffer, and only its pixels do not. Without a supported card, or when the card fails, it goes back to bitmaps and shows the same frame again, also while the film is paused. That frame can take long, because the decoder starts again at a key frame, so a paused film gives it a new time and it does not count as late. A view without a picture gives all its pictures back to the decoder, also when nobody sees it.
+
+**Limits.** The full-screen controls over the video, and the subtitle on a real screen, still have to be looked at. The kernel part of this step, so that a picture does not wait for the decoding of a later one, is a change of its own.
+
+**Tested on the host.** With FFmpeg 6.1.5 and 8.1.4, address and undefined behaviour sanitizers on: 342 kinds of pixels and colours against libswscale (at most 3 of 255 off) and against the BT.709 formula (at most 1), decoding on Lavapipe, a lost device after 0, 1, 2 and 5 frames, MediaPlayer's switch between pictures and bitmaps, and a film that is closed in a view that is seen and in a hidden one. The kit test also with the thread sanitizer. MediaPlayer, the add-on and the libraries compile with the R5 cross compiler.
+
+**Tested in R5** with the setting off (images b118 and b119, QEMU, no graphics card). MediaPlayer plays H.264, H.265 10-bit and VP9 films to the last picture and seeks, with menus in Dutch.
+
+**Not tested.** `show true` in R5, the new time of a paused frame, and anything of this on a graphics card.
+
+## 2026-12-28 - GPU: a finished picture does not wait for the video decoder
+
+**Problem.** When a program shows an image, the kernel records on it the last job of the program, and app_server waits for that job. It did so for every ring. A video player decodes ahead on the video ring, so a finished picture would also wait for the decoding of a later one, and come too late.
+
+**What changed.** `BO_PRESENT_MARK` records only the last job on ring 0, where everything that is shown is drawn. The layout of the call is the same, so Mesa and the R5 DRM library do not change. The shell for the makers' own drivers (`gpu-shell`, 29 Dec 2026) has the same rule. `r5_sched_last()` had no other user and is gone. This is a part of step A7 of `docs/design/VIDEO-DECODE.md`.
+
+**Limits.** Nothing uses a second ring yet, so nobody sees a difference now.
+
+**Tested on the host** with the real `r5_gpu_core.cpp`: the mark names the drawing and not a video job after it, a file that only decodes has no mark, and app_server's reader needs one wait. `scripts/test-r5-shell.cpp` gives the shell and R5's core the same calls, and has a test of its own for this rule; with the old rule in the shell it fails. The file compiles with the R5 cross compiler. In R5 (images b118 and b119, QEMU, no graphics card; those images also had #6306 and #6339) the desktop, VulkanTeapot and WavePebble 3D are as before. The call is in the driver of the graphics card, so that test does not reach the change itself. **Not tested:** on a graphics card.
+
+## 2026-12-29 - R5 Setup for Windows: the design document (#5495)
+
+- **Problem:** the design of R5 Setup for Windows was only in a pull request, and the review of the program (#5501) changed four things in it.
+- **What changed:** `docs/design/WINDOWS-SETUP.md` and its mockup, from 14 Dec 2026, with four points brought up to date: a finished install is never undone, an uninstall that stopped goes on from its own journal, every copy of the program has a name of its own, and Setup asks to turn off Fast Startup instead of saying that it does so.
+- **Limits:** the mockup itself is unchanged and still has the old line about Fast Startup. Not verified: whether SignPath accepts R5, and Artifact Signing's price and countries.
+- **Tested:** nothing; a document. The tests of the program are in the entries of #5501.
 
 ## 2026-12-29 - Video on the graphics card: a new plan on the makers' own drivers (#6265, #5282)
 

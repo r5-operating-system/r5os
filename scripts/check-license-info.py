@@ -71,6 +71,7 @@ SECTIONS = {
     "Desktop font and text fixes from RenkuOS": ["RenkuOS", "Haiku"],
     "Web font fixes from RenkuOS": ["RenkuOS", "Haiku"],
     "ActivityMonitor temperatures from RenkuOS": ["RenkuOS", "Haiku"],
+    "WebPositive fixes from RenkuOS": ["RenkuOS", "Haiku"],
     "Registrar fix from RenkuOS": ["RenkuOS", "Haiku"],
     "USB, input and Bluetooth fixes from air/OS": ["air/OS", "Haiku"],
     "Driver, storage, network and virtio fixes from RenkuOS": ["RenkuOS",
