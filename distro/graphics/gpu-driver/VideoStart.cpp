@@ -23,7 +23,7 @@ static const size_t kPathSize = 512;
 
 VideoStart::VideoStart(const char* driver, const char* file,
 	const char* const* folders, int32 folderCount, const char* maker,
-	const char* version)
+	const char* version, const char* what)
 	:
 	fDriver(driver),
 	fFile(file),
@@ -31,6 +31,7 @@ VideoStart::VideoStart(const char* driver, const char* file,
 	fFolderCount(folderCount),
 	fMaker(maker),
 	fVersion(version),
+	fWhat(what),
 	fBegan(false)
 {
 }
@@ -48,17 +49,17 @@ VideoStart::Begin(bool wanted)
 	snprintf(text, sizeof(text), "R5 %s\nfirmware %016llx\n", fVersion,
 		(unsigned long long)_Firmware());
 	if (_IsThere(text)) {
-		dprintf("%s: the last start with video did not end well, so this one is "
+		dprintf("%s: the last start with %s did not end well, so this one is "
 			"without. A new version of R5 or of the firmware is tried again\n",
-			fDriver);
+			fDriver, fWhat);
 		return false;
 	}
 
 	status_t status = _Write(text);
 	if (status != B_OK) {
 		// Without the file a card that gives up would do so at every start.
-		dprintf("%s: no video, because %s cannot be written: %s\n", fDriver,
-			fFile, strerror(status));
+		dprintf("%s: this start is without %s, because %s cannot be written: "
+			"%s\n", fDriver, fWhat, fFile, strerror(status));
 		return false;
 	}
 	fBegan = true;
@@ -70,8 +71,8 @@ void
 VideoStart::Done()
 {
 	if (fBegan && unlink(fFile) != 0) {
-		dprintf("%s: %s cannot be removed, so the next start has no video: %s\n",
-			fDriver, fFile, strerror(errno));
+		dprintf("%s: %s cannot be removed, so the next start is without %s: %s\n",
+			fDriver, fFile, fWhat, strerror(errno));
 	}
 	fBegan = false;
 }

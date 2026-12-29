@@ -90,12 +90,24 @@ One, preferably MSI (`amdgpu_irq_init()` in `amdgpu_irq.c`). One ring for all me
 
 ## What R5 still has to write
 
-The connection to the shell and the add-on that takes the card instead of `radeon_hd` are written (29 Dec 2026). Left:
+The connection to the shell, the add-on that takes the card instead of `radeon_hd`, and the first picture through `R5Display.h` are written (29 Dec 2026). None of it has run on a card. Left:
 
-1. **The screen behind `R5Display.h`.** The code of AMD that it needs is in the build. R5's part of it is not written: probing, choosing a mode, showing a picture, the pointer, and telling that a cable came or went.
-2. **A place for the stack.** How deep the whole screen code goes is not measured. If less than 4 KiB stays free, it gets a thread of its own (`KERNEL-FLOAT.md`).
+1. **Flips and the pointer.** Until then app_server copies every picture with the processor and draws the pointer itself.
+2. **More than one screen, and a cable that comes or goes.**
+3. **Other modes on purpose, sleep and brightness.**
 
-`radeon_hd` cannot keep the screen beside it, so a start without point 1 gives only the picture of the firmware (`framebuffer`) and a log.
+`radeon_hd` cannot keep the screen beside it. With `gpu_maker_screen false` there is only the picture of the firmware (`framebuffer`) and a log.
+
+## What the first picture writes in the log
+
+Every line starts with `radeon_hd: screen:`.
+
+| Line | What it says |
+|---|---|
+| `eDP-1 has a screen, N modes, best WxH, EDID N bytes` | The panel answered. The other sockets have a line each |
+| `1 on, the first WxH at N kHz, F frames in 100 ms` | The card sends a picture. At 60 Hz F is about 6. With `IT STANDS STILL` it is not |
+| `N bytes of the stack left after …` | Below 4096 it also says `TOO LITTLE`, and the thread needs a larger stack first |
+| `the core refused N screens` | No picture; app_server goes on with the next driver |
 
 ## What only a start can show
 
@@ -107,7 +119,7 @@ One start answers these, from the log and from looking:
 - A first job ends, then Vulkan draws. The addresses of a program (`va_map()`, `va_clear()`) have not run with this core before that.
 - A program that hangs loses its own work, and the others go on.
 - The computer restarts and goes off normally with the setting on.
-- The built-in panel shows a picture at its own size, and its brightness changes.
+- The built-in panel shows a picture at its own size and is lit (step 1). Its brightness changes (step 4).
 - An external screen comes when the cable goes in, and goes when it comes out.
 - After a normal shutdown `radeon_hd` starts as before, with the setting off.
 
