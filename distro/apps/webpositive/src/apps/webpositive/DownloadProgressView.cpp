@@ -188,8 +188,7 @@ DownloadProgressView::DownloadProgressView(BWebDownload* download)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	// Init() makes it
-	fIconView = NULL;
+	_ClearMembers();
 	// SPDX-SnippetEnd
 }
 
@@ -204,8 +203,7 @@ DownloadProgressView::DownloadProgressView(const BMessage* archive)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	// Init() makes it
-	fIconView = NULL;
+	_ClearMembers();
 	// SPDX-SnippetEnd
 
 	const char* string;
@@ -214,6 +212,40 @@ DownloadProgressView::DownloadProgressView(const BMessage* archive)
 	if (archive->FindString("url", &string) == B_OK)
 		fURL = string;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	For the constructors: Init() makes the views, and a view that is deleted
+	before that must not find a stray pointer.
+*/
+void
+DownloadProgressView::_ClearMembers()
+{
+	fIconView = NULL;
+	fStatusBar = NULL;
+	fBarberPole = NULL;
+	fFileNameView = NULL;
+	fInfoView = NULL;
+	fTopButton = NULL;
+	fBottomButton = NULL;
+	fStarted = false;
+	fCurrentSize = 0;
+	fExpectedSize = 0;
+	fLastSpeedReferenceSize = 0;
+	fEstimatedFinishReferenceSize = 0;
+	fLastUpdateTime = 0;
+	fLastSpeedReferenceTime = 0;
+	fProcessStartTime = 0;
+	fLastSpeedUpdateTime = 0;
+	fEstimatedFinishReferenceTime = 0;
+	fCurrentBytesPerSecondSlot = 0;
+	for (size_t i = 0; i < kBytesPerSecondSlots; i++)
+		fBytesPerSecondSlot[i] = 0.0;
+	fBytesPerSecond = 0.0;
+}
+// SPDX-SnippetEnd
 
 
 bool

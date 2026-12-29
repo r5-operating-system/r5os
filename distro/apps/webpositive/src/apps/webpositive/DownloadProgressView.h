@@ -63,6 +63,7 @@ private:
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
+			void				_ClearMembers();
 			void				_ShowStopped(bool aborted);
 			// SPDX-SnippetEnd
 
