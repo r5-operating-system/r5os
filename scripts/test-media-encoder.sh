@@ -52,7 +52,8 @@ done
 cp "$HAIKU/$PLUGIN/Utilities.h" "$dir/kit/"
 
 flags=(-I "$dir/kit" -I "$ROOT/scripts/media-host" -I "$R5"
-	-I "$ROOT/distro/media/headers/private/media" -I "$KIT" -I "$HOST" -isystem "$HEADERS"
+	-I "$ROOT/distro/media/headers/private/media"
+	-I "$ROOT/distro/graphics/headers/private/r5gpu" -I "$KIT" -I "$HOST" -isystem "$HEADERS"
 	-DVK_USE_PLATFORM_VIEW_RFIVE -Ddlopen=shim_dlopen -Ddlsym=shim_dlsym -isystem "$include"
 	-iquote "$PLAYER/media_node_framework/video" -iquote "$PLAYER/supplier"
 	-iquote "$FILMS")

@@ -261,6 +261,9 @@ fill_list(struct r5_core_file* file, const struct r5_core_job* job,
 			| EXEC_OBJECT_ASYNC;
 		if (commands->gpu_va >= mapping->va
 				&& commands->gpu_va - mapping->va < mapping->bytes) {
+			/* i915 has 32 bits for the place of the commands */
+			if (commands->gpu_va - mapping->va > U32_MAX)
+				return -EINVAL;
 			first = i;
 			exec->batch_start_offset = commands->gpu_va - mapping->va;
 		}
@@ -291,6 +294,9 @@ submit(struct r5_core_file* file, const struct r5_core_job* job,
 	if (job->ib_count != 1)
 		return R5_CORE_NOT_SUPPORTED;
 	if (job->ring >= card->ringCount)
+		return R5_CORE_BAD_VALUE;
+	/* i915 has 32 bits for the bytes, and 0 is "to the end of the buffer" */
+	if (job->ibs[0].dwords == 0 || job->ibs[0].dwords > U32_MAX / 4)
 		return R5_CORE_BAD_VALUE;
 	context = file->ring[job->ring].context;
 	exec.rsvd1 = file->ring[job->ring].number;
