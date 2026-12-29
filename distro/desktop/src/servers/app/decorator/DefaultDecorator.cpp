@@ -394,6 +394,11 @@ DefaultDecorator::_DrawFrame(BRect rect)
 			ComponentColors colors;
 			_GetComponentColors(COMPONENT_LEFT_BORDER, colors, fTopTab);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			R5FillInsideLine();
+// SPDX-SnippetEnd
 			fDrawingEngine->StrokeRect(border, colors[5]);
 			break;
 		}
@@ -658,6 +663,25 @@ DefaultDecorator::_DrawClose(Decorator::Tab* _tab, bool direct, BRect rect)
 
 	Decorator::Tab* tab = static_cast<Decorator::Tab*>(_tab);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// #6460: the bitmap has one pixel per unit; stretched by a scale that is
+	// not whole its lines are blurred. The same drawing goes to the window.
+	if (rect.IsValid() && fDrawingEngine->R5Map().IsFractional()) {
+		ComponentColors colors;
+		_GetComponentColors(COMPONENT_CLOSE_BUTTON, colors, tab);
+		bool copyToFrontEnabled = fDrawingEngine->CopyToFrontEnabled();
+		fDrawingEngine->SetCopyToFrontEnabled(direct);
+		// as large as the bitmap
+		rect.right--;
+		rect.bottom--;
+		_DrawBlendedRect(fDrawingEngine, rect, tab->closePressed, colors);
+		fDrawingEngine->SetCopyToFrontEnabled(copyToFrontEnabled);
+		return;
+	}
+// SPDX-SnippetEnd
+
 	int32 index = (tab->buttonFocus ? 0 : 1) + (tab->closePressed ? 0 : 2);
 	ServerBitmap* bitmap = tab->closeBitmaps[index];
 	if (bitmap == NULL) {
@@ -689,6 +713,30 @@ DefaultDecorator::_DrawZoom(Decorator::Tab* _tab, bool direct, BRect rect)
 		return;
 
 	Decorator::Tab* tab = static_cast<Decorator::Tab*>(_tab);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// #6460: as _DrawClose(); the two squares of _GetBitmapForButton()
+	if (fDrawingEngine->R5Map().IsFractional()) {
+		ComponentColors colors;
+		_GetComponentColors(COMPONENT_ZOOM_BUTTON, colors, tab);
+		bool copyToFrontEnabled = fDrawingEngine->CopyToFrontEnabled();
+		fDrawingEngine->SetCopyToFrontEnabled(direct);
+		const int32 width = rect.IntegerWidth();
+		rect.right--;
+		rect.bottom--;
+		BRect zoomRect(rect);
+		zoomRect.left += floorf(width / 4.0);
+		zoomRect.top += floorf(width / 4.0);
+		_DrawBlendedRect(fDrawingEngine, zoomRect, tab->zoomPressed, colors);
+		zoomRect = rect;
+		zoomRect.right -= floorf(width / 2.1);
+		zoomRect.bottom -= floorf(width / 2.1);
+		_DrawBlendedRect(fDrawingEngine, zoomRect, tab->zoomPressed, colors);
+		fDrawingEngine->SetCopyToFrontEnabled(copyToFrontEnabled);
+		return;
+	}
+// SPDX-SnippetEnd
 	int32 index = (tab->buttonFocus ? 0 : 1) + (tab->zoomPressed ? 0 : 2);
 	ServerBitmap* bitmap = tab->zoomBitmaps[index];
 	if (bitmap == NULL) {
@@ -757,10 +805,19 @@ DefaultDecorator::_DrawBlendedRect(DrawingEngine* engine, const BRect rect,
 	gradient.AddColor(startColor, 0);
 	gradient.AddColor(endColor, 255);
 
-	engine->FillRect(fillRect, gradient);
-
-	// outline
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The outline first (#6460): the fill then takes the pixels the line
+	// leaves over at a scale that is not whole. At a whole scale they do not
+	// share a pixel, so the order does not matter there.
 	engine->StrokeRect(rect, tint_color(colors[COLOR_BUTTON], B_DARKEN_2_TINT));
+
+	drawing_mode oldMode;
+	engine->SetDrawingMode(B_OP_COPY, oldMode);
+	engine->FillRect(fillRect, gradient);
+	engine->SetDrawingMode(oldMode);
+// SPDX-SnippetEnd
 }
 
 
