@@ -94,10 +94,7 @@ static int
 amd_start(bool video, bool screen, r5_core_card** _core)
 {
 	sHost.screen = screen;
-	// Its jobs are writes to registers, and nothing checks them yet.
-	sHost.video = 0;
-	if (video)
-		dprintf("%s: no video on AMD's own core yet\n", kMaker.name);
+	sHost.video = video;
 	return r5_amdgpu_start(&sHost, _core);
 }
 
