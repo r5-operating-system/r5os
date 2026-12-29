@@ -1820,7 +1820,7 @@ test_info()
 			&& info.capabilities == R5_GPU_CAP_RENDER
 			&& info.gtt_bytes == R5Shell::file_memory_limit());
 		const char* block = (char*)buffer + sizeof(info);
-		CHECK("the vendor's block", (strcmp(block, "abc") == 0)
+		CHECK("the vendor's block", (memcmp(block, "abc", 4) == 0)
 			== (length >= sizeof(info) + 4));
 		r5_gpu_engine_table table;
 		memcpy(&table, block + 4, sizeof(table));
