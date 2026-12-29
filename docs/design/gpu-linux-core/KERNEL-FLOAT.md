@@ -103,7 +103,9 @@ On a real computer only together with the first start of `amdgpu`, after the own
 
 ## Not established
 
-- How deep the whole screen code goes on the stack.
+- How deep the whole screen code goes on the stack, measured on a card. The part for the screens measures it at every call and writes the lowest number in the log (`gpu-driver/Screen.cpp`); every call already has a thread of its own (C).
+
+**Counted, not measured (29 Dec 2026):** the frames in the compiled `amd_gpu` added up along the calls. Calls through a pointer were filled in by hand, per generation. From R5's call to the calculation is about 2.6 KiB. The calculation adds 5 KiB on DCN 2.0 and 2.1, 5.5 to 6.5 KiB on DCN 3.0, 3.1, 3.5 and 4.01, and about 7.5 KiB on DCN 3.2, which has the two largest functions (5,056 and 4,368 bytes). So 6 to 8.5 KiB of the 16 should stay free, less the 2.7 KiB of an interrupt. DCN 3.2 comes closest to the limit of 4 KiB. For DCN 3.1 and 3.2 the count itself gives more, because it puts two functions under each other that run one after the other; that was judged by reading the chain, so only the log of a card proves it.
 - AVX-512. The kernel keeps those registers in an interrupt, but none of our test computers has them.
 - The one file that did not compile, `dml2_top_legacy.c`: it asks for a header that was not found.
 - `dmub_abm_cacp.c`, `dmub_abm_cacp.h` and `mod_power.h` in AMD's screen code carry no licence text. They are not read or built: `AMD-START.md` says who needs them.

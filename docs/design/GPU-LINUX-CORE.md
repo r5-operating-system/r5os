@@ -444,7 +444,7 @@ It replaces steps L1 to L4 of `GPU-DRIVER-CHOICE.md`. The numbers are guesses, i
 5. What the AMD block of `r5_gpu.h` and Mesa need per generation, also for cards with memory of their own.
 6. Which real computers can test it.
 
-**L5 on 29 Dec 2026.** `amdgpu` compiles and links on the same layer, with its screen code (`gpu-linux-core/README.md`, "AMD's core"), and is connected to the shell. The add-on `amd_gpu` starts it, off by default. It has not run. What a first start asks, and what R5 still has to write for it, is in `gpu-linux-core/AMD-START.md`.
+**L5 on 29 Dec 2026.** `amdgpu` compiles and links on the same layer, with its screen code (`gpu-linux-core/README.md`, "AMD's core"), and is connected to the shell. The add-on `amd_gpu` starts it, off by default. It has not run on a card. R5's part for the first picture is written: the node for app_server (`gpu-driver/Screen.cpp`), the engine behind `R5Display.h` (`distro/display/lib/r5_display_kernel.c`) and the accelerant `r5_screen`. Its private calls are called `R5_SCREEN_*`, because `R5_DISPLAY_*` are already numbers of app_server's accelerant hooks. What a first start asks, and what R5 still has to write for it, is in `gpu-linux-core/AMD-START.md`.
 
 It stops when L2 cannot be built without GPL code, when the screen cannot be kept apart in L4, or when the speed limit cannot be met. R5's own drivers then stay as they are, and L0 stays useful.
 
@@ -457,7 +457,7 @@ It stops when L2 cannot be built without GPL code, when the screen cannot be kep
 | Asked of L4 | State | The smallest way to show it |
 |---|---|---|
 | The picture stays, Vulkan draws | Seen | |
-| Enough buffers for a long session | The limits of `i915` are not passed on yet (64 MB for one buffer, 512 for one program) | After the repair: no "BO_CREATE refused" in the log |
+| Enough buffers for a long session | Repaired, not seen on a card yet: memory is the limit now. Before, app_server stopped at 512 buffers after 49 and 66 seconds | No "no room" and no "BO_CREATE refused" in the log |
 | Two programs are kept apart | Open | `r5-gpu-isolation`, `r5-gpu-isolation pair` |
 | The computer refuses to sleep and says why | Open | Choose Sleep once |
 | The speed against R5's own driver | Open | The same programs in two starts, the second with `gpu_maker_core false`; both with an empty pipeline cache |
