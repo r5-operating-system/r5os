@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-29 - Graphics cards: their firmware in two packages (#6265)
+
+- **Problem:** the makers' drivers need files that the makers write for their cards. AMD's driver does not start without them. R5 had twelve files, for one chip.
+- **What changed:** `distro/gpu-firmware/pack-gpu-firmware.sh` takes the files for AMD and Intel cards from linux-firmware 20261224 and makes `r5_amd_gpu_firmware` (43.6 MB) and `r5_intel_gpu_firmware` (16.6 MB). `firmware.tsv` has the size, SHA-256 and licence of each of the 1,125 files. A file that is not the one of the list, or a licence that nobody has read, stops the script.
+- **Decided by the owner (29 Dec 2026):** the firmware for all cards goes into the image and is not fetched after the first start (`docs/design/VIDEO-DECODE.md`, section 8).
+- **In the image:** the packages are GitHub Release assets, published with the owner's yes, and `distro/UserBuildConfig` installs both. Settings names them under License info.
+- **Limits:** the Linux layer does not compare the files with the list yet. One file for a camera (`isp_4_1_1.bin`) is left out: its licence allows it for one series of chips only, and AMD can end that. The owner chose to leave it out. Linux 7.3.11 names 38 files that linux-firmware does not have.
+- **Tested:** on the build computer; no image was built with them yet. Every file in both packages is the same as in linux-firmware, and only the camera file is missing. A changed file and an unknown licence each stop the script. No driver has loaded a file from these packages.
+- **Mistakes:** the first version (`20261224-1`) was a selection, while the owner had asked for all firmware. Compute cards, second names of older `radeon` files and older versions of Intel's files were left out, and five of those are files that `i915` can ask for. `make-list.py` makes no selection now, and stops at a file that `WHENCE` does not name. That version also named the wrong vendor, so the build refused it. Version `20261224-2` replaces both packages, and the step that refused them takes these.
+
 ## 2026-12-29 - Intel's own driver names the engines for video (step V1, #6265)
 
 - **Problem:** Linux's `i915` in R5 starts every engine of the card, but R5's part between it and the programs named only the one for drawing and sent every job there. H.265 also needs firmware that `i915` does not load by itself on most cards.

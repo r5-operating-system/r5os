@@ -40,6 +40,12 @@ The display code of libr5display_amd.so, from Linux 7.2.11. Copyright 2012-2026 
 License: MIT
 Source: https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git
 
+# AMD graphics card firmware
+Firmware for AMD graphics cards, unmodified. Copyright Advanced Micro Devices, Inc.
+
+License: LICENSE.amdgpu, LICENSE.radeon, MIT
+Source: https://gitlab.com/kernel-firmware/linux-firmware
+
 # AMD graphics clear-state table
 Register defaults for the radeon_hd accelerant, unmodified. Copyright 2012, 2017 Advanced Micro Devices, Inc.
 
@@ -173,6 +179,12 @@ Processor updates for Intel family 6, unmodified. Copyright 2018-2021 Intel Corp
 
 License: LICENSE.intel-ucode
 Source: https://github.com/intel/Intel-Linux-Processor-Microcode-Data-Files
+
+# Intel graphics card firmware
+Firmware for Intel graphics cards, unmodified. Copyright Intel Corporation.
+
+License: LICENSE.i915, LICENSE.xe
+Source: https://gitlab.com/kernel-firmware/linux-firmware
 
 # IPP Everywhere
 Two fixes to the print dialog of the printer drivers ("all pages" and "Pages per sheet"), from IPP Everywhere by Il Felice. Copyright 2026 Il Felice.
