@@ -1,0 +1,321 @@
+#!/bin/bash
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+#
+# Compiles the layer of docs/design/GPU-LINUX-CORE.md with Haiku's own compiler
+# and headers, the way a kernel add-on is compiled, and links it against the
+# kernel. A name that the kernel does not have stops it. It runs nothing: what
+# the layer does is tested by scripts/test-linux-layer.sh.
+#   scripts/check-linux-layer-haiku.sh [-o folder] [-d folder]
+#       [Haiku tree that was built once]
+# It only reads that tree; everything it makes is in a folder of its own.
+# With -o it also makes the driver and the program that run the tests of the
+# layer on R5 itself, for scripts/linux-layer-root.sh.
+# With -d and LINUX_SRC it leaves R5's driver with Intel's core there, intel_gpu.
+# The kernel's headers come from distro/ first, as they are in the next build. A
+# function that is new in distro/kernel is not in the kernel that was built:
+# KERNEL_NEW="name ..." allows it, and says so. What is linked that way cannot be
+# loaded ("wrong type": the name has no type), so -o and -d refuse it. They need a
+# Haiku tree whose kernel was built with this distro/kernel.
+# With LINUX_SRC=<Linux's source> the sharing of buffers, Linux's own DRM core and
+# TTM are in it too, with R5's "there is no screen", and after that the cores of
+# i915 and amdgpu. CORES="amdgpu" builds only that one.
+set -eu
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+LAYER="$ROOT/distro/graphics/linux-layer"
+PORTED="$ROOT/distro/third_party/linux-layer"
+SHELL_FILES="$ROOT/distro/graphics/gpu-shell"
+DRIVER_FILES="$ROOT/distro/graphics/gpu-driver"
+TESTS=
+DRIVERS=
+while getopts o:d: option; do
+	case "$option" in
+		o) TESTS="$OPTARG";;
+		d) DRIVERS="$OPTARG";;
+		*) exit 2;;
+	esac
+done
+shift $((OPTIND - 1))
+if [ -n "$TESTS$DRIVERS" ] && [ -n "${KERNEL_NEW:-}" ]; then
+	echo "KERNEL_NEW is set: R5 could not load what -o and -d make." \
+		"Give a Haiku tree whose kernel has $KERNEL_NEW." >&2
+	exit 2
+fi
+HAIKU="${1:-$HOME/r5os/haiku}"
+BUILT="$HAIKU/generated.x86_64"
+OBJECTS="$BUILT/objects/haiku/x86_64/release/system"
+CC="$BUILT/cross-tools-x86_64/bin/x86_64-unknown-haiku-gcc"
+KERNEL="$OBJECTS/kernel/kernel.so"
+for file in "$CC" "$KERNEL" "$OBJECTS/glue/haiku_version_glue.o"; do
+	[ -e "$file" ] || { echo "not there: $file" >&2; exit 2; }
+done
+OUT="$(mktemp -d)"
+trap 'rm -rf "$OUT"' EXIT
+
+C=()
+for file in "$LAYER"/src/*.c "$PORTED"/src/*.c; do
+	# these stand on files of Linux
+	case "$(basename "$file")" in
+		dma-buf.c|r5_drm_managed.c|r5_ttm_range.c) [ -n "${LINUX_SRC:-}" ] || continue;;
+	esac
+	C+=("$file")
+done
+mkdir "$OUT/linux" "$OUT/names"
+LINUX_HEADERS=()
+if [ -n "${LINUX_SRC:-}" ]; then
+	source "$ROOT/scripts/linux-layer-files.sh"
+	for driver in i915 amdgpu; do
+		python3 "$ROOT/scripts/linux-core.py" headers "$LINUX_SRC" \
+			"$(list_of "$driver")" "$OUT/linux"
+	done
+	C+=("${LINUX_FILES[@]}" "$LAYER"/no_screen/*.c)
+fi
+# add_names <files>: the names of Linux's headers, as in
+# scripts/test-linux-layer.sh
+add_names()
+{
+	local name
+	for name in $(sed -n 's/^#[ \t]*include[ \t]*<\([^>]*\/[^>]*\)>.*/\1/p' "$@" \
+			"${LINUX_HEADERS[@]}" \
+			$(find "$LAYER/include" "$PORTED/include" "$OUT/linux" -name '*.h') \
+			| sort -u); do
+		[ -e "$LAYER/include/$name" ] || [ -e "$PORTED/include/$name" ] \
+			|| [ -e "$OUT/linux/$name" ] || [ -e "$OUT/linux/uapi/$name" ] \
+			|| { mkdir -p "$OUT/names/$(dirname "$name")"; : > "$OUT/names/$name"; }
+	done
+}
+add_names "${C[@]}"
+
+# HAIKU_KERNEL_CCFLAGS of build/jam/ArchitectureRules
+# A thread of the kernel has 16 KiB of stack, so no function takes much of it.
+KERNEL_FLAGS=(-O2 -MMD -Wall -Werror -Wframe-larger-than=1536 -ffreestanding -finline
+	-fno-semantic-interposition -fno-tree-vectorize -fno-strict-aliasing
+	-mno-red-zone -fno-omit-frame-pointer -D_KERNEL_MODE)
+LAYER_HEADERS=(-I"$LAYER/include" -I"$PORTED/include")
+HAIKU_HEADERS=(-I"$ROOT/distro/kernel/headers/private/kernel"
+	-I"$HAIKU/build/config_headers")
+for folder in private/kernel private/libroot private/shared private/system \
+		private/system/arch/x86_64 private/kernel/arch/x86 \
+		private/kernel/boot/platform/bios_ia32 private/kernel/util private; do
+	HAIKU_HEADERS+=(-I"$HAIKU/headers/$folder")
+done
+for folder in "" add-ons device drivers kernel storage support; do
+	HAIKU_HEADERS+=(-isystem "$HAIKU/headers/os/$folder")
+done
+HAIKU_HEADERS+=(-isystem "$HAIKU/headers/posix" -isystem "$HAIKU/headers")
+
+# compile_c <file> <object> [flags]
+compile_c()
+{
+	local file="$1" object="$2"
+	shift 2
+	"$CC" -std=gnu11 "${KERNEL_FLAGS[@]}" -Wno-unused-function -nostdinc \
+		-isystem "$("$CC" -print-file-name=include)" "${LAYER_HEADERS[@]}" \
+		-I"$OUT/linux" -I"$OUT/linux/uapi" -I"$OUT/names" \
+		-include r5_linux.h "$@" \
+		$([ -z "${LINUX_SRC:-}" ] || linux_flags "$file") -c "$file" -o "$object"
+}
+
+# compile_cpp <file> <object> [flags]
+compile_cpp()
+{
+	local file="$1" object="$2"
+	shift 2
+	"$CC" "${KERNEL_FLAGS[@]}" -fno-exceptions -fno-use-cxa-atexit \
+		-Wno-multichar -Wmissing-declarations "${LAYER_HEADERS[@]}" \
+		"${HAIKU_HEADERS[@]}" "$@" -c "$file" -o "$object"
+}
+
+# link <name> <objects and flags>, as the rule KernelAddon
+link()
+{
+	local name="$1"
+	shift
+	"$CC" -shared -nostdlib -Xlinker -soname="$name" \
+		-Bsymbolic-functions -Wl,--hash-style=sysv -z max-page-size=0x1000 \
+		"$("$CC" -print-file-name=crtbeginS.o)" \
+		"$OBJECTS/glue/haiku_version_glue.o" "$@" "$KERNEL" \
+		"$("$CC" -print-file-name=crtendS.o)" -o "$OUT/$name"
+	local missing
+	missing="$("$NM" -D --undefined-only "$OUT/$name" \
+		| awk '$1 == "U" { sub("@.*", "", $2); print $2 }' | sort -u \
+		| comm -23 - "$OUT/kernel.txt" \
+		| grep -vxF -f <(printf '%s\n' ${KERNEL_NEW:-} "") || true)"
+	if [ -n "$missing" ]; then
+		echo "names that the kernel does not have:" $missing >&2
+		exit 1
+	fi
+}
+
+jobs=()
+for file in "${C[@]}"; do
+	compile_c "$file" "$OUT/$(basename "$file" .c).o" &
+	jobs+=($!)
+done
+for file in "$LAYER"/haiku/*.cpp "$PORTED"/haiku/*.cpp; do
+	compile_cpp "$file" "$OUT/$(basename "$file" .cpp).o" &
+	jobs+=($!)
+done
+# R5's shell, between the calls of a program and the core of a driver. It knows
+# nothing of the layer.
+mkdir "$OUT/shell"
+for file in "$SHELL_FILES"/*.cpp; do
+	compile_cpp "$file" "$OUT/shell/$(basename "$file" .cpp).o" \
+		-I"$ROOT/distro/graphics/headers/private/r5gpu" &
+	jobs+=($!)
+done
+failed=0
+for job in "${jobs[@]}"; do
+	wait "$job" || failed=1
+done
+[ "$failed" = 0 ] || exit 1
+
+# Linux and Haiku use some names for different things, such as add_timer().
+# For a name that both have, the kernel gives an add-on its own and says nothing
+# (elf_resolve_symbol()), so no file here may define a name of the kernel.
+NM="${CC%gcc}nm"
+"$NM" -D --defined-only "$KERNEL" | awk 'NF == 3 { sub("@.*", "", $3); print $3 }' \
+	| sort -u > "$OUT/kernel.txt"
+grep -qx mutex_init "$OUT/kernel.txt" || { echo "cannot read the kernel's names" >&2; exit 2; }
+no_name_of_the_kernel()
+{
+	local both
+	# An inline function of Haiku's C++ headers (weak, _Z...) is the same in both.
+	both="$("$NM" --defined-only -g "$@" \
+		| awk 'NF == 3 && !($2 == "W" && $3 ~ /^_Z/) { print $3 }' | sort -u \
+		| comm -12 - "$OUT/kernel.txt")"
+	if [ -n "$both" ]; then
+		echo "names that the kernel has too:" $both >&2
+		exit 1
+	fi
+}
+no_name_of_the_kernel "$OUT"/*.o "$OUT"/shell/*.o
+link gpu_shell "$OUT"/shell/*.o
+echo "the shell links against Haiku's kernel:" \
+	"$(size "$OUT/gpu_shell" | awk 'NR == 2 { print $1 }') bytes of code"
+
+# check_licences <folder>: of every file that the compiler read for the objects in
+# it. Haiku's own headers may name their licence without the text.
+check_licences()
+{
+	python3 "$ROOT/scripts/linux-core.py" deps "$1" \
+		--toolchain "$(dirname "$("$CC" -print-file-name=include)")" \
+		--toolchain "$OUT/names" --haiku "$HAIKU" \
+		--haiku "$ROOT/distro/kernel/headers"
+}
+# nothing of a core or of the tests is there yet
+check_licences "$OUT"
+link linux_layer "$OUT"/*.o
+echo "the layer links against Haiku's kernel: ${#jobs[@]} files," \
+	"$(size "$OUT/linux_layer" | awk 'NR == 2 { print $1 }') bytes of code"
+[ -z "${KERNEL_NEW:-}" ] || echo "not in the kernel that was built, allowed: $KERNEL_NEW." \
+	"R5 cannot load an add-on that was linked this way"
+
+# The driver of the screen shares the card through this header.
+SHARE_HEADER="${SHARE_HEADER:-$ROOT/distro/graphics/headers/private/graphics/intel_extreme}"
+# r5_driver <core> <name> <file for the maker> <objects>: the add-on that R5 loads
+r5_driver()
+{
+	local core="$1" name="$2" file objects=()
+	shift 2
+	mkdir "$OUT/driver_$name"
+	for file in Driver "$1"; do
+		objects+=("$OUT/driver_$name/$file.o")
+		compile_cpp "$DRIVER_FILES/$file.cpp" "$OUT/driver_$name/$file.o" \
+			-I"$ROOT/distro/graphics/headers/private/r5gpu" -I"$SHELL_FILES" \
+			-I"$LAYER/$core" -I"$SHARE_HEADER"
+	done
+	shift
+	check_licences "$OUT/driver_$name"
+	no_name_of_the_kernel "${objects[@]}"
+	link "$name" "$OUT"/*.o "$OUT"/shell/*.o "$@" "${objects[@]}"
+	echo "R5's driver $name links against Haiku's kernel:" \
+		"$(size "$OUT/$name" | awk 'NR == 2 { print $1 }') bytes of code"
+	[ -z "$DRIVERS" ] || { mkdir -p "$DRIVERS"; cp "$OUT/$name" "$DRIVERS/"; }
+}
+
+# check_core <driver>: the core of Intel's or AMD's driver on top of it, with R5's
+# files in the place of the GPL ones. Only built and linked.
+check_core()
+{
+	local driver="$1" file object objects=()
+	core_tree "$driver"
+	# all that is there: a file of R5 can include one of Linux
+	add_names $(find "$OUT/core/drivers/gpu/drm" -name '*.c') \
+		"${CORE_FILES[@]}" "${CORE_HEADERS[@]}"
+	mkdir "$OUT/$driver"
+	for file in "${CORE_FILES[@]}"; do
+		object="${file#"$OUT/core/drivers/gpu/drm/"}"
+		object="$OUT/$driver/$(echo "${object%.c}" | tr / _).o"
+		objects+=("$object")
+		# amdgpu has more files than a computer can compile at once
+		while [ "$(jobs -rp | wc -l)" -ge "$(nproc)" ]; do
+			wait -n || true
+		done
+		compile_c "$file" "$object" &
+	done
+	wait
+	# the compiler leaves no object after an error
+	for object in "${objects[@]}"; do
+		[ -e "$object" ] || failed=1
+	done
+	[ "$failed" = 0 ] || exit 1
+	check_licences "$OUT/$driver"
+	no_name_of_the_kernel "${objects[@]}"
+	link "linux_$driver" "$OUT"/*.o "$OUT"/shell/*.o "${objects[@]}"
+	echo "$driver links against Haiku's kernel: ${#objects[@]} files," \
+		"$(size "$OUT/linux_$driver" | awk 'NR == 2 { print $1 }') bytes of code"
+	[ "$driver" = i915 ] || return 0
+	if [ -e "$SHARE_HEADER/intel_extreme_share.h" ]; then
+		r5_driver i915 intel_gpu Intel "${objects[@]}"
+	else
+		echo "NOT BUILT: R5's driver intel_gpu, there is no intel_extreme_share.h"
+		[ -z "$DRIVERS" ] || exit 1
+	fi
+}
+if [ -n "${LINUX_SRC:-}" ]; then
+	for driver in ${CORES:-i915 amdgpu}; do
+		check_core "$driver"
+	done
+fi
+[ -n "$TESTS" ] || exit 0
+
+# The tests of the PC, with kernel.cpp in the place of host*.c. What it counts
+# and limits goes through it.
+FROM="$ROOT/scripts/linux-layer-test"
+mkdir -p "$OUT/test" "$TESTS"
+FILES=("$FROM"/{test,names,amd,promises,memory,card,files,mmap,qemu_card}.c)
+FLAGS=(-DTEST_IN_KERNEL)
+if [ -n "${LINUX_SRC:-}" ]; then
+	FILES+=("$FROM"/{linux,drm,share,core,ttm,screen}.c)
+	FLAGS+=(-DR5_WITH_LINUX)
+fi
+add_names "${FILES[@]}"
+jobs=()
+for file in "${FILES[@]}"; do
+	compile_c "$file" "$OUT/test/$(basename "$file" .c).o" "${FLAGS[@]}" &
+	jobs+=($!)
+done
+compile_cpp "$FROM/kernel.cpp" "$OUT/test/kernel.o" &
+jobs+=($!)
+"${CC%gcc}g++" -O2 -Wall -Werror -MMD -MF "$OUT/test/run.d" \
+	"$FROM/run.cpp" -o "$TESTS/linux_layer_run" &
+jobs+=($!)
+for job in "${jobs[@]}"; do
+	wait "$job" || failed=1
+done
+[ "$failed" = 0 ] || exit 1
+check_licences "$OUT/test"
+WRAP=()
+for name in $(sed -n 's/^WRAPPED([^,]*, \([a-z_]*\),.*/\1/p' "$FROM/kernel.cpp"); do
+	WRAP+=("-Wl,--wrap=lx_haiku_$name")
+done
+for name in $(sed -n 's/^WRAPPED_KERNEL([^,]*, \([a-z_]*\),.*/\1/p' "$FROM/kernel.cpp"); do
+	WRAP+=("-Wl,--wrap=$name")
+done
+link linux_layer_test "${WRAP[@]}" "$OUT"/*.o "$OUT"/test/*.o
+cp "$OUT/linux_layer_test" "$TESTS/"
+# see scripts/linux-layer-root.sh
+echo yes > "$TESTS/linux_layer_repeat"
+echo yes > "$TESTS/linux_layer_buffers"
+echo "the tests for R5 are in $TESTS (${#WRAP[@]} calls counted)"
