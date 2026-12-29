@@ -77,6 +77,11 @@
 
 #include <map>
 #include <stdio.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <sys/stat.h>
+// SPDX-SnippetEnd
 
 #include "AuthenticationPanel.h"
 #include "BaseURL.h"
@@ -87,6 +92,11 @@
 #include "CredentialsStorage.h"
 #include "IconButton.h"
 #include "NavMenu.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "SettingsFile.h"
+// SPDX-SnippetEnd
 #include "SettingsKeys.h"
 #include "SettingsMessage.h"
 #include "TabManager.h"
@@ -524,9 +534,14 @@ BrowserWindow::BrowserWindow(BRect frame, SettingsMessage* appSettings, const BS
 	fForwardButton->SetIcon(202);
 	fForwardButton->TrimIcon();
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+	// SPDX-License-Identifier: MIT
+	// Stop while the page loads, Reload otherwise.
 	fStopButton = new BIconButton("Stop", NULL, new BMessage(STOP));
-	fStopButton->SetIcon(204);
-	fStopButton->TrimIcon();
+	fStopButtonStops = true;
+	_UpdateStopReloadButton(false);
+	// SPDX-SnippetEnd
 
 	fHomeButton = new BIconButton("Home", NULL, new BMessage(HOME));
 	fHomeButton->SetIcon(206);
@@ -712,6 +727,30 @@ BrowserWindow::~BrowserWindow()
 void
 BrowserWindow::DispatchMessage(BMessage* message, BHandler* target)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Thomas Lindell
+	// SPDX-License-Identifier: MIT
+	if (_IsShutDown()) {
+		// QuitRequested() has already shut down all tabs, and the window only
+		// waits for its _QUIT_ message. Input events that were queued before
+		// that have no page to act on anymore: drop them.
+		switch (message->what) {
+			case B_KEY_DOWN:
+			case B_UNMAPPED_KEY_DOWN:
+			case B_KEY_UP:
+			case B_UNMAPPED_KEY_UP:
+			case B_MODIFIERS_CHANGED:
+			case B_MOUSE_DOWN:
+			case B_MOUSE_UP:
+			case B_MOUSE_MOVED:
+			case B_MOUSE_WHEEL_CHANGED:
+				return;
+		}
+		BWebWindow::DispatchMessage(message, target);
+		return;
+	}
+	// SPDX-SnippetEnd
+
 	const char* bytes;
 	int32 modifierKeys;
 	if ((message->what == B_KEY_DOWN || message->what == B_UNMAPPED_KEY_DOWN)
@@ -815,6 +854,17 @@ BrowserWindow::DispatchMessage(BMessage* message, BHandler* target)
 void
 BrowserWindow::MessageReceived(BMessage* message)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Thomas Lindell
+	// SPDX-License-Identifier: MIT
+	if (_IsShutDown()) {
+		// Commands posted before QuitRequested() shut down all tabs would act
+		// on a current web view that no longer exists.
+		BWebWindow::MessageReceived(message);
+		return;
+	}
+	// SPDX-SnippetEnd
+
 	switch (message->what) {
 		case OPEN_LOCATION:
 			_ShowInterface(true);
@@ -853,7 +903,15 @@ BrowserWindow::MessageReceived(BMessage* message)
 
 		case SAVE_PAGE:
 		{
-			fSavePanel->SetSaveText(CurrentWebView()->MainFrameTitle());
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// A title can hold a slash, a file name can't.
+			BString name(CurrentWebView()->MainFrameTitle());
+			name.ReplaceAll('/', '-');
+			truncate_file_name(name);
+			fSavePanel->SetSaveText(name);
+			// SPDX-SnippetEnd
 			fSavePanel->Show();
 			break;
 		}
@@ -865,10 +923,39 @@ BrowserWindow::MessageReceived(BMessage* message)
 
 			if (message->FindRef("directory", &ref) == B_OK
 				&& message->FindString("name", &name) == B_OK) {
-				BDirectory dir(&ref);
-				BFile output(&dir, name,
-					B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
-				CurrentWebView()->WebPage()->GetContentsAsMHTML(output);
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				// First the whole page in memory, so that an old file is only
+				// erased when there is a new one to write. The status WebKit
+				// returns can't be used: 1.10.0 adds to a size that it never
+				// set.
+				BMallocIO page;
+				CurrentWebView()->WebPage()->GetContentsAsMHTML(page);
+
+				status_t status = page.BufferLength() > 0 ? B_OK : B_ERROR;
+				if (status == B_OK) {
+					BDirectory dir(&ref);
+					BFile output(&dir, name,
+						B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
+					status = output.InitCheck();
+					if (status == B_OK) {
+						status = output.WriteExactly(page.Buffer(),
+							page.BufferLength());
+					}
+				}
+				if (status != B_OK) {
+					BString text(B_TRANSLATE_COMMENT("The page could not be "
+						"saved.\n\nError: %error", "Don't translate variable "
+						"%error"));
+					text.ReplaceFirst("%error", strerror(status));
+					BAlert* alert = new BAlert(B_TRANSLATE("Save page error"),
+						text.String(), B_TRANSLATE("OK"), NULL, NULL,
+						B_WIDTH_AS_USUAL, B_STOP_ALERT);
+					alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
+					alert->Go(NULL);
+				}
+				// SPDX-SnippetEnd
 			}
 
 			break;
@@ -1588,6 +1675,14 @@ BrowserWindow::LoadProgress(float progress, BWebView* view)
 	else if (progress == 100 && !fLoadingProgressBar->IsHidden())
 		_ShowProgressBar(false);
 	fLoadingProgressBar->SetTo(progress);
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+	// SPDX-License-Identifier: MIT
+	// WebKit reports "can stop" only when notifications are resent, not when
+	// a load starts.
+	_UpdateStopReloadButton(progress < 100);
+	// SPDX-SnippetEnd
 }
 
 
@@ -1603,6 +1698,11 @@ BrowserWindow::LoadFailed(const BString& url, BWebView* view)
 	view->WebPage()->SetStatusMessage(status);
 	if (!fLoadingProgressBar->IsHidden())
 		fLoadingProgressBar->Hide();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+	// SPDX-License-Identifier: MIT
+	_UpdateStopReloadButton(false);
+	// SPDX-SnippetEnd
 }
 
 
@@ -1805,7 +1905,11 @@ BrowserWindow::NavigationCapabilitiesChanged(bool canGoBackward,
 
 	fBackButton->SetEnabled(canGoBackward);
 	fForwardButton->SetEnabled(canGoForward);
-	fStopButton->SetEnabled(canStop);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+	// SPDX-License-Identifier: MIT
+	_UpdateStopReloadButton(canStop);
+	// SPDX-SnippetEnd
 
 	fBackMenuItem->SetEnabled(canGoBackward);
 	fForwardMenuItem->SetEnabled(canGoForward);
@@ -1915,6 +2019,17 @@ BrowserWindow::_TabGroupShouldBeVisible() const
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Thomas Lindell
+// SPDX-License-Identifier: MIT
+bool
+BrowserWindow::_IsShutDown() const
+{
+	return CurrentWebView() == NULL && fTabManager->CountTabs() == 0;
+}
+// SPDX-SnippetEnd
+
+
 void
 BrowserWindow::_ShutdownTab(int32 index)
 {
@@ -1934,6 +2049,25 @@ BrowserWindow::_TabChanged(int32 index)
 {
 	SetCurrentWebView(dynamic_cast<BWebView*>(fTabManager->ViewForTab(index)));
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+// SPDX-License-Identifier: MIT
+void
+BrowserWindow::_UpdateStopReloadButton(bool canStop)
+{
+	if (canStop == fStopButtonStops)
+		return;
+
+	fStopButtonStops = canStop;
+	fStopButton->SetIcon(canStop ? 204 : 205);
+	fStopButton->TrimIcon();
+	fStopButton->SetMessage(new BMessage(canStop ? STOP : RELOAD));
+	fStopButton->Invalidate();
+		// SetIcon() does not redraw the button.
+}
+// SPDX-SnippetEnd
 
 
 status_t
@@ -1973,7 +2107,11 @@ BrowserWindow::_CreateBookmark(const BPath& path, BString fileName, const BStrin
 				fileName.Remove(0, leafPos + 1);
 		}
 		fileName.ReplaceAll('/', '-');
-		fileName.Truncate(B_FILE_NAME_LENGTH - 1);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		truncate_file_name(fileName);
+		// SPDX-SnippetEnd
 	}
 
 	BPath entryPath(path);
@@ -2112,16 +2250,29 @@ BrowserWindow::_CreateBookmark(BMessage* message)
 			// This string is only present if the message originated from Tracker (drag and drop).
 			fileName = "";
 		}
-		const BBitmap* miniIcon = NULL;
-		const BBitmap* largeIcon = NULL;
-		originatorData.FindData("miniIcon", B_COLOR_8_BIT_TYPE,
-			reinterpret_cast<const void**>(&miniIcon), NULL);
-		originatorData.FindData("largeIcon", B_COLOR_8_BIT_TYPE,
-			reinterpret_cast<const void**>(&miniIcon), NULL);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		BBitmap* miniIcon = NULL;
+		BMessage iconArchive;
+		if (originatorData.FindMessage("miniIcon", &iconArchive) == B_OK) {
+			miniIcon = new(std::nothrow) BBitmap(&iconArchive);
+			if (miniIcon != NULL && (miniIcon->InitCheck() != B_OK
+					|| miniIcon->Bounds() != BRect(0, 0, 15, 15)
+					|| miniIcon->ColorSpace() != B_CMAP8)) {
+				delete miniIcon;
+				miniIcon = NULL;
+			}
+		}
+		// SPDX-SnippetEnd
 
 		if (validData == true) {
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			_CreateBookmark(BPath(&ref), BString(fileName), BString(title), BString(url),
-				miniIcon, largeIcon);
+				miniIcon, NULL);
+			// SPDX-SnippetEnd
 		} else {
 			BString message(B_TRANSLATE("There was an error setting up "
 				"the bookmark."));
@@ -2131,6 +2282,11 @@ BrowserWindow::_CreateBookmark(BMessage* message)
 			alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
 			alert->Go();
 		}
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		delete miniIcon;
+		// SPDX-SnippetEnd
 		return;
 }
 
@@ -2167,6 +2323,12 @@ BrowserWindow::_CreateBookmark()
 		alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
 		alert->Go();
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	delete miniIcon;
+	delete largeIcon;
+	// SPDX-SnippetEnd
 	return;
 }
 
@@ -2766,7 +2928,11 @@ BrowserWindow::_HandlePageSourceResult(const BMessage* message)
 	if (ret == B_OK && url.FindFirst("file://") == 0) {
 		// Local file
 		url.Remove(0, strlen("file://"));
-		pathToPageSource.SetTo(url.String());
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		pathToPageSource.SetTo(BUrl::UrlDecode(url, true).String());
+		// SPDX-SnippetEnd
 	} else {
 		// Something else, store it.
 		// TODO: What if it isn't HTML, but for example SVG?
@@ -2785,6 +2951,13 @@ BrowserWindow::_HandlePageSourceResult(const BMessage* message)
 			B_CREATE_FILE | B_ERASE_FILE | B_WRITE_ONLY);
 		if (ret == B_OK)
 			ret = pageSourceFile.InitCheck();
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// Everyone on this computer shares that folder.
+		if (ret == B_OK)
+			ret = pageSourceFile.SetPermissions(S_IRUSR | S_IWUSR);
+		// SPDX-SnippetEnd
 
 		if (ret == B_OK) {
 			ssize_t written = pageSourceFile.Write(source.String(),

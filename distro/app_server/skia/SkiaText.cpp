@@ -49,7 +49,7 @@
 
 static BLocker sTypefaceLock("skia typefaces");
 static std::map<std::string, sk_sp<SkTypeface>> sFileTypefaces;
-static std::unordered_map<uint32, sk_sp<SkTypeface>> sStyleTypefaces;
+static std::unordered_map<int64, sk_sp<SkTypeface>> sStyleTypefaces;
 static std::map<std::pair<uint64, long>, sk_sp<SkTypeface>> sMemoryTypefaces;
 static std::map<std::string, std::vector<sk_sp<SkTypeface>>> sFallbackTypefaces;
 // 6 Dec 2026 (audit 2.6): whether a typeface draws its glyphs in colour
@@ -148,7 +148,9 @@ typeface_for(const ServerFont& font)
 		return typeface_for(NULL, font.FaceIndex(), font.FontData(),
 			font.FontDataSize(), font.FontDataSerial());
 	}
-	uint32 styleKey = font.GetFamilyAndStyle();
+	// not the family and style IDs: two programs that each loaded a font from
+	// a file have the same ones
+	int64 styleKey = font.StyleUniqueID();
 	{
 		BAutolock _(sTypefaceLock);
 		auto found = sStyleTypefaces.find(styleKey);
