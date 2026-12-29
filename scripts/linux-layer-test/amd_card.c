@@ -113,7 +113,7 @@ static int sStarting;
 static uint64_t sPspRing;
 static uint32_t sPspWords;
 static struct {
-	int security, power, packets, copies, tables, screen;
+	int security, power, packets, copies, tables, screen, jobs;
 } sCounts;
 
 /* host.c, host_user.c */
@@ -791,7 +791,8 @@ packet(struct queue* queue, uint64_t base, uint32_t size, uint64_t at)
 			for (i = 4; i < count; i++) {
 				if ((WORD(1) >> 8 & 0xf) == 0)
 					write_register(WORD(2) + i - 4, WORD(i));
-				else
+				/* the place for a job that is put aside is in the program's own table */
+				else if (address >> 48 == 0)
 					put(address + (i - 4) * 4, WORD(i));
 			}
 			break;
@@ -821,7 +822,7 @@ packet(struct queue* queue, uint64_t base, uint32_t size, uint64_t at)
 			break;
 		case 0x33: case 0x3f:
 			if ((WORD(3) >> 24 & 0xf) != 0)
-				wrong("a job of a program", WORD(3));
+				sCounts.jobs++;
 			else {
 				run(queue, (uint64_t)WORD(2) << 32 | (WORD(1) & ~3u),
 					WORD(3) & 0xfffff, 0, WORD(3) & 0xfffff);
@@ -846,6 +847,28 @@ packet(struct queue* queue, uint64_t base, uint32_t size, uint64_t at)
 }
 
 
+/* a page at a time: a program clears hundreds of megabytes */
+static void
+fill(uint64_t to, uint32_t value, uint64_t bytes)
+{
+	while (bytes >= 4) {
+		uint64_t now = PAGE - to % PAGE;
+		uint32_t* place = card_memory(to);
+		uint64_t i;
+
+		if (now > bytes)
+			now = bytes;
+		for (i = 0; place != NULL && i < now / 4; i++) {
+			/* memory that nobody used stays unused */
+			if (place[i] != value)
+				__atomic_store_n(place + i, value, __ATOMIC_RELEASE);
+		}
+		to += now;
+		bytes -= now;
+	}
+}
+
+
 static uint32_t
 copy_packet(struct queue* queue, uint64_t base, uint32_t size, uint64_t at)
 {
@@ -858,6 +881,13 @@ copy_packet(struct queue* queue, uint64_t base, uint32_t size, uint64_t at)
 	uint32_t i, count;
 
 	sCounts.copies++;
+	if (getenv("PACKETS") != NULL) {
+		fprintf(stderr, "card: packet of %s %d at %#llx:", queue->name, queue->number,
+			(unsigned long long)at);
+		for (i = 0; i < 10; i++)
+			fprintf(stderr, " %#x", WORD(i));
+		fprintf(stderr, "\n");
+	}
 	switch (header & 0xff) {
 		case 0:
 			return 1 + (header >> 16 & 0x3fff);
@@ -876,7 +906,11 @@ copy_packet(struct queue* queue, uint64_t base, uint32_t size, uint64_t at)
 				put(address + i * 4, WORD(4 + i));
 			return 4 + count;
 		case 4:
-			run(queue, address & ~31ull, WORD(3), 0, WORD(3));
+			/* the test does not read the tables of a program */
+			if ((header >> 16 & 0xf) != 0)
+				sCounts.jobs++;
+			else
+				run(queue, address & ~31ull, WORD(3), 0, WORD(3));
 			return sKind->short_copies ? 4 : 6;
 		case 5:
 			put(address, WORD(3));
@@ -897,8 +931,7 @@ copy_packet(struct queue* queue, uint64_t base, uint32_t size, uint64_t at)
 		case 17:
 			return 5;
 		case 11:
-			for (i = 0; i < (WORD(4) & 0x3fffff) + less; i += 4)
-				put(address + i, WORD(3));
+			fill(address, WORD(3), (WORD(4) & 0x3fffff) + less);
 			return 5;
 		case 12:
 			value = (uint64_t)WORD(6) << 32 | WORD(5);
@@ -1383,9 +1416,9 @@ void
 amd_card_show(void)
 {
 	fprintf(stderr, "card: %d commands for the security processor, %d messages for "
-		"the power firmware, %d packets, %d copies, %d for the screens\n",
+		"the power firmware, %d packets, %d copies, %d for the screens, %d jobs of programs\n",
 		sCounts.security, sCounts.power, sCounts.packets, sCounts.copies,
-		sCounts.screen);
+		sCounts.screen, sCounts.jobs);
 }
 
 
@@ -1600,6 +1633,20 @@ int
 amd_card_leaves(void)
 {
 	return sKind->leaves;
+}
+
+
+unsigned long long
+amd_card_window(void)
+{
+	return sKind->own_memory ? sKind->window_size : 0;
+}
+
+
+int
+amd_card_asks_registers(void)
+{
+	return sKind->old;
 }
 
 

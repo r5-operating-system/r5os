@@ -14,6 +14,7 @@
 #include <r5_layer_haiku.h>
 
 #include "amd_card.h"
+#include "amd_program.h"
 #include "r5_amdgpu.h"
 #include "test.h"
 
@@ -47,6 +48,7 @@ layer_test(int seconds, int rounds, int repeats)
 	CHECK((status == R5_CORE_OK) == !amd_card_is_broken());
 	host_expect_warnings(0);
 	if (status == R5_CORE_OK) {
+		amd_program(card);
 		msleep(3000);
 		/* a computer that goes off: the card rests, and nothing is given back */
 		if (amd_card_only_rests()) {

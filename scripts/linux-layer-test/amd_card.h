@@ -27,6 +27,10 @@ int amd_card_warnings(void);
 int amd_card_leaves(void);
 /* false: the test has no table of clocks and voltages for this kind */
 int amd_card_sets_clocks(void);
+/* how much of a card's own memory the computer sees; 0 when it has none */
+unsigned long long amd_card_window(void);
+/* Mesa reads its registers through the driver: the cards before Vega */
+int amd_card_asks_registers(void);
 /* what the card was asked to do, one line */
 void amd_card_show(void);
 

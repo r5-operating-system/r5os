@@ -33,7 +33,7 @@ for driver in i915 amdgpu; do
 done
 core_tree amdgpu
 FILES=("$LAYER"/src/*.c "$PORTED"/src/*.c "${LINUX_FILES[@]}" "$LAYER"/drm/*.c
-	"${CORE_FILES[@]}" "$FROM/amdgpu.c")
+	"${CORE_FILES[@]}" "$FROM/amdgpu.c" "$FROM/amd_program.c")
 
 # a header that nobody has in this set is empty, as in the other tests
 for name in $(cat "${FILES[@]}" "${LINUX_HEADERS[@]}" "${CORE_HEADERS[@]}" \
@@ -96,7 +96,7 @@ for file in "${FILES[@]}"; do
 	object="${object#"$LINUX_SRC/"}"
 	object="$OBJECTS/$(echo "${object%.c}" | tr / _).o"
 	extra=()
-	[ "$file" != "$FROM/amdgpu.c" ] || extra=("${SHELL_INC[@]}")
+	case "$file" in "$FROM"/amd*) extra=("${SHELL_INC[@]}");; esac
 	# Linux wants a function of it inline, and -O1 does not do that
 	[ "${file##*/}" != sched_rq.c ] || extra=(-O2)
 	compile "$file" "$object" gcc "${flags[@]}" "${inc[@]}" -ffreestanding \
