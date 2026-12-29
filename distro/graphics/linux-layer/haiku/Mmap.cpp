@@ -16,7 +16,6 @@
 #include <new>
 #include <stdlib.h>
 #include <string.h>
-#include <unistd.h>
 
 #include <KernelExport.h>
 
@@ -706,13 +705,6 @@ void
 lx_haiku_buffer_unmap(void* buffer, unsigned long page, unsigned long count)
 {
 	static_cast<BufferCache*>(buffer)->Unmap(page, count);
-}
-
-
-int
-lx_haiku_is_root()
-{
-	return geteuid() == 0 ? 1 : 0;
 }
 
 

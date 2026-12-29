@@ -19,13 +19,31 @@
 /* addresses below this are programs', there or not; nothing of the test is */
 #define PROGRAMS_END	0x100000000ul
 
-static char sUser[TEST_USER_PAGES * PAGE];
+/* each of the two programs has its own */
+static char sUser[2][TEST_USER_PAGES * PAGE];
+
+
+/* NULL for a thread that is not one of a program's */
+static char*
+own_memory(void)
+{
+	int team = lx_haiku_current_team();
+
+	return team == HOST_FIRST_PROGRAM ? sUser[0]
+		: team == HOST_SECOND_PROGRAM ? sUser[1] : NULL;
+}
 
 
 char*
 host_user(unsigned long offset)
 {
-	return sUser + offset;
+	char* memory = own_memory();
+
+	if (memory == NULL) {
+		host_fail("a thread without a program asks for its memory");
+		return sUser[0] + offset;
+	}
+	return memory + offset;
 }
 
 
@@ -52,6 +70,7 @@ lx_haiku_user_memcpy(void* to, const void* from, unsigned long size)
 {
 	int write = is_users((unsigned long)to);
 	unsigned long user = write ? (unsigned long)to : (unsigned long)from;
+	char* memory = own_memory();
 	unsigned long i;
 
 	if (size == 0)
@@ -60,6 +79,8 @@ lx_haiku_user_memcpy(void* to, const void* from, unsigned long size)
 		host_fail("a copy between two addresses of the kernel");
 		return -EFAULT;
 	}
+	if (memory == NULL)
+		return -EFAULT;
 	for (i = 0; i < size; i++) {
 		unsigned long page = (user + i - TEST_USER_BASE) / PAGE;
 
@@ -68,11 +89,22 @@ lx_haiku_user_memcpy(void* to, const void* from, unsigned long size)
 			return -EFAULT;
 		}
 		if (write)
-			sUser[user + i - TEST_USER_BASE] = ((const char*)from)[i];
+			memory[user + i - TEST_USER_BASE] = ((const char*)from)[i];
 		else
-			((char*)to)[i] = sUser[user + i - TEST_USER_BASE];
+			((char*)to)[i] = memory[user + i - TEST_USER_BASE];
 	}
 	return 0;
+}
+
+
+int
+lx_haiku_user_clear(void* address, unsigned long size)
+{
+	static const char kZeros[TEST_USER_PAGES * PAGE];
+
+	if (size > sizeof(kZeros))
+		return -EFAULT;
+	return lx_haiku_user_memcpy(address, kZeros, size);
 }
 
 

@@ -9,8 +9,12 @@
 #define R5_TEXT_H
 
 
+#include <r5_layer_haiku.h>
+
+
 /* #pragma mark - the C library of Haiku's kernel */
 
+int isxdigit(int c);
 int strncmp(const char* a, const char* b, size_t size);
 char* strchr(const char* text, int c);
 char* strrchr(const char* text, int c);
@@ -77,8 +81,14 @@ int hex_dump_to_buffer(const void* memory, size_t size, int row, int group,
 
 /* #pragma mark - chance */
 
-/* to spread things, not to keep a secret */
-u64 get_random_u64(void);
+/* to spread things, not to keep a secret; also with a spinlock held */
+static inline u64
+get_random_u64(void)
+{
+	return lx_haiku_random();
+}
+
+
 #define get_random_u32()	((u32)(get_random_u64() >> 32))
 
 
@@ -100,8 +110,7 @@ get_random_u32_below(u32 end)
 #define le32_to_cpu(value)	((__force u32)(__le32)(value))
 #define le64_to_cpu(value)	((__force u64)(__le64)(value))
 
-/* one that is equal, or NULL */
-#define bsearch		lx_bsearch
+/* one that is equal, or NULL; Haiku's kernel has it */
 void* bsearch(const void* key, const void* base, size_t count, size_t size,
 	int (*compare)(const void* key, const void* one));
 

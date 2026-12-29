@@ -41,13 +41,21 @@ _Bool host_has_low_memory(void);
 /* this thread is an interrupt: it may not wait */
 extern __thread int gHostInterrupt;
 
+/* calls entry() on a thread that the layer takes for one of that team. It is one
+   of the kernel, so there is no program and no memory of one */
 void host_in_team(int team, void (*entry)(void));
+/* calls entry() in a second program with memory of its own at TEST_USER_BASE,
+   and answers which team that is. Everything else runs in the first one */
+int host_in_program(void (*entry)(void));
+/* only on a PC */
+#define HOST_FIRST_PROGRAM	1000
+#define HOST_SECOND_PROGRAM	1001
 
 /* host_user.c: a program's memory of four pages. The third cannot be written
    to and the fourth is not there. */
 #define TEST_USER_BASE	0x10000000ul
 #define TEST_USER_PAGES	4
-/* where the test finds what the program has at that place */
+/* where the test finds what the program that calls has at that place */
 char* host_user(unsigned long offset);
 
 /* host_mmap.c: a program does this with a buffer it sees, and the answer is how

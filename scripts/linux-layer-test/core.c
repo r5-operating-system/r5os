@@ -163,7 +163,7 @@ open_card(struct drm_minor* minor)
 }
 
 
-/* the program's data is at the start of its memory */
+/* the data is at the start of the memory of the program that calls */
 static long
 call(struct file* file, unsigned int what, void* data, size_t size)
 {
@@ -260,47 +260,111 @@ check_fences(struct file* file)
 }
 
 
-static struct file* sFirst;
-static struct file* sSecond;
+/* Two programs share a buffer. Each has its own memory, numbers for files and
+   handles; what goes between them is a file, and R5's shell takes it there. */
+static struct {
+	struct file* first;		/* the card, open in the one program */
+	struct file* second;	/* and in the other */
+	struct file* buffer;
+	u32 made;				/* the handle of the first program */
+	u32 found;				/* and of the second */
+	int number;				/* of the first */
+} sShare;
+
+/* in memory of the program that no call uses */
+#define NOTE	2048
 
 
 static void
-share_buffer(void)
+give_buffer(void)
 {
-	struct drm_gem_close close = {};
 	struct drm_prime_handle prime = { .flags = DRM_CLOEXEC };
-	u32 made = 0, found, again;
+	u32 again = 0;
 
-	CHECK(CALL(sFirst, CALL_MAKE, made) == 0 && made != 0);
+	*(u32*)host_user(NOTE) = 1;
+	CHECK(CALL(sShare.first, CALL_MAKE, sShare.made) == 0 && sShare.made != 0);
 	CHECK(atomic_read(&sBuffers) == 1);
-
-	/* from the first to the second as a file, and it is the same buffer */
-	prime.handle = made;
-	CHECK(CALL(sFirst, DRM_IOCTL_PRIME_HANDLE_TO_FD, prime) == 0);
+	prime.handle = sShare.made;
+	CHECK(CALL(sShare.first, DRM_IOCTL_PRIME_HANDLE_TO_FD, prime) == 0);
 	CHECK(prime.fd > 0);
-	prime.handle = 0;
-	CHECK(CALL(sSecond, DRM_IOCTL_PRIME_FD_TO_HANDLE, prime) == 0);
-	found = prime.handle;
-	CHECK(found != 0 && atomic_read(&sBuffers) == 1);
-	CHECK(CALL(sSecond, DRM_IOCTL_PRIME_FD_TO_HANDLE, prime) == 0);
-	again = prime.handle;
-	CHECK(again == found);
-	CHECK(close_fd(prime.fd) == 0);
-	flush_delayed_fput();
+	sShare.number = prime.fd;
+	sShare.buffer = fget(prime.fd);
+	CHECK(sShare.buffer != NULL);
 
-	close.handle = made;
-	CHECK(CALL(sFirst, DRM_IOCTL_GEM_CLOSE, close) == 0);
-	CHECK(CALL(sFirst, DRM_IOCTL_GEM_CLOSE, close) == -EINVAL);
+	/* back in the same program it is the handle that it was */
+	prime.handle = 0;
+	CHECK(CALL(sShare.first, DRM_IOCTL_PRIME_FD_TO_HANDLE, prime) == 0);
+	again = prime.handle;
+	CHECK(again == sShare.made && atomic_read(&sBuffers) == 1);
+}
+
+
+static void
+take_buffer(void)
+{
+	struct drm_prime_handle prime = { .fd = sShare.number };
+	u32 note = 1;
+	int number;
+
+	CHECK(get_user(note, (u32 __user*)USER(NOTE)) == 0 && note != 1);
+	/* the number of the other program says nothing here */
+	CHECK(CALL(sShare.second, DRM_IOCTL_PRIME_FD_TO_HANDLE, prime) == -EBADF);
+
+	number = get_unused_fd_flags(O_CLOEXEC);
+	CHECK(number > 0);
+	fd_install(number, get_file(sShare.buffer));
+	prime.fd = number;
+	CHECK(CALL(sShare.second, DRM_IOCTL_PRIME_FD_TO_HANDLE, prime) == 0);
+	sShare.found = prime.handle;
+	CHECK(sShare.found != 0 && atomic_read(&sBuffers) == 1);
+	prime.handle = 0;
+	CHECK(CALL(sShare.second, DRM_IOCTL_PRIME_FD_TO_HANDLE, prime) == 0);
+	CHECK(prime.handle == sShare.found);
+	CHECK(close_fd(number) == 0);
+	flush_delayed_fput();
+}
+
+
+/* the one that made it is done with it, and the other one still has it */
+static void
+leave_buffer(void)
+{
+	struct drm_gem_close close = { .handle = sShare.made };
+
+	fput(sShare.buffer);
+	CHECK(close_fd(sShare.number) == 0);
+	CHECK(CALL(sShare.first, DRM_IOCTL_GEM_CLOSE, close) == 0);
+	CHECK(CALL(sShare.first, DRM_IOCTL_GEM_CLOSE, close) == -EINVAL);
+	flush_delayed_fput();
 	CHECK(atomic_read(&sBuffers) == 1);
-	close.handle = found;
-	CHECK(CALL(sSecond, DRM_IOCTL_GEM_CLOSE, close) == 0);
+}
+
+
+static void
+end_buffer(void)
+{
+	struct drm_gem_close close = { .handle = sShare.found };
+	u32 made = 0;
+
+	CHECK(CALL(sShare.second, DRM_IOCTL_GEM_CLOSE, close) == 0);
 	/* the file that it was shared as goes on another thread, and the buffer with
 	   it */
 	flush_delayed_fput();
 	CHECK(atomic_read(&sBuffers) == 0);
 
 	/* this one stays, for when the program ends */
-	CHECK(CALL(sSecond, CALL_MAKE, made) == 0 && atomic_read(&sBuffers) == 1);
+	CHECK(CALL(sShare.second, CALL_MAKE, made) == 0);
+	CHECK(made != 0 && atomic_read(&sBuffers) == 1);
+}
+
+
+static void
+check_second_program(void)
+{
+	check_questions(sShare.second);
+	/* the way in for drawing never had these */
+	check_screen(sShare.second, -EACCES);
+	check_fences(sShare.second);
 }
 
 
@@ -353,28 +417,27 @@ test_drm_core(void)
 	CHECK(open_card(device->render) == ERR_PTR(-ENODEV));
 	CHECK(drm_dev_register(device, 0) == 0);
 
-	sFirst = open_card(device->primary);
-	sSecond = open_card(device->render);
-	CHECK(!IS_ERR(sFirst) && !IS_ERR(sSecond));
-	check_questions(sFirst);
-	check_questions(sSecond);
-	check_screen(sFirst, -EOPNOTSUPP);
-	/* the way in for drawing never had these */
-	check_screen(sSecond, -EACCES);
-	check_fences(sSecond);
-	host_in_team(2, share_buffer);
-	lx_files_team_gone(2);
+	sShare.first = open_card(device->primary);
+	sShare.second = open_card(device->render);
+	CHECK(!IS_ERR(sShare.first) && !IS_ERR(sShare.second));
+	check_questions(sShare.first);
+	check_screen(sShare.first, -EOPNOTSUPP);
+	host_in_program(check_second_program);
+	give_buffer();
+	host_in_program(take_buffer);
+	leave_buffer();
+	lx_files_team_gone(host_in_program(end_buffer));
 
 	/* the card goes while both have it open */
 	drm_dev_unplug(device);
-	CHECK(kFile.unlocked_ioctl(sFirst, DRM_IOCTL_VERSION, TEST_USER_BASE)
+	CHECK(kFile.unlocked_ioctl(sShare.first, DRM_IOCTL_VERSION, TEST_USER_BASE)
 		== -ENODEV);
 	file = open_card(device->render);
 	CHECK(file == ERR_PTR(-ENODEV));
 	drm_dev_put(device);
 	CHECK(sCards == 1 && sParents == 1);
-	fput(sFirst);
-	fput(sSecond);
+	fput(sShare.first);
+	fput(sShare.second);
 	flush_delayed_fput();
 	CHECK(sCards == 0 && sParents == 0 && atomic_read(&sBuffers) == 0);
 

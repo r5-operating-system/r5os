@@ -37,8 +37,12 @@ while [ ! -e /tmp/linux_layer_desktop ] && [ $tries -lt 300 ]; do
 	sleep 1
 	tries=$((tries + 1))
 done
-[ -e /tmp/linux_layer_desktop ] || say "no desktop after $tries seconds"
-say "$($RUN quiet 15 2>&1 && echo the desktop is ready)"
+if [ ! -e /tmp/linux_layer_desktop ]; then
+	say "linux layer FAIL no desktop after $tries seconds, so no test ran"
+	say "done"
+	exit 1
+fi
+say "$($RUN quiet 15 2>&1 && echo nothing starts any more)"
 $RUN programs
 
 # A program that has a buffer at a new address needs a new page table there, and

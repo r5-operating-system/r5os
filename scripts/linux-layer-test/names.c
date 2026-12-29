@@ -226,6 +226,7 @@ check_numbers(void)
 	long long signedNumber = 7;
 	u64 sum = 1000;
 	u32 rest;
+	const u32 none = 0, three = 3, four = 4, five = 5;
 	u16 half;
 	u8 byte = 9;
 	int whole = 7;
@@ -233,6 +234,15 @@ check_numbers(void)
 
 	CHECK(DIV_ROUND_CLOSEST(7, 2) == 4 && DIV_ROUND_CLOSEST(-7, 2) == -4);
 	CHECK(DIV_ROUND_CLOSEST(6, 4) == 2 && DIV_ROUND_CLOSEST(5, 4) == 1);
+	CHECK(DIV_ROUND_CLOSEST(-1, 3) == 0 && DIV_ROUND_CLOSEST(-2, 3) == -1);
+	CHECK(DIV_ROUND_CLOSEST(1, 3) == 0 && DIV_ROUND_CLOSEST(2, 3) == 1);
+	CHECK(DIV_ROUND_CLOSEST(2, -3) == -1 && DIV_ROUND_CLOSEST(-2, -3) == 1);
+	CHECK(DIV_ROUND_CLOSEST(0, 3) == 0 && DIV_ROUND_CLOSEST(0, -3) == 0);
+	/* without negative numbers */
+	CHECK(DIV_ROUND_CLOSEST(none, 3) == 0 && DIV_ROUND_CLOSEST(none, 50) == 0);
+	CHECK(DIV_ROUND_CLOSEST(0, three) == 0 && DIV_ROUND_CLOSEST(four, 3) == 1);
+	CHECK(DIV_ROUND_CLOSEST(five, three) == 2);
+	CHECK(DIV_ROUND_CLOSEST((u64)none, 3) == 0);
 	CHECK(mul_u32_u32(0xffffffff, 0xffffffff) == 0xfffffffe00000001ull);
 	CHECK(mul_u64_u32_div(1ull << 55, 1000000000, 19200000)
 		== 1876499844737706666ull);
@@ -756,7 +766,7 @@ check_processors(void)
 	ticks = ((u64)d << 32 | a) - ticks;
 	ticks = ticks * NSEC_PER_MSEC / time;
 	CHECK(tsc_khz > ticks - ticks / 50 && tsc_khz < ticks + ticks / 50);
-	CHECK(tsc_khz == tsc_khz && cpufreq_cpu_get(0) == NULL);
+	CHECK(cpufreq_cpu_get(0) == NULL);
 
 	CHECK(smp_processor_id() >= 0);
 	atomic_set(&sCalls, 0);

@@ -64,6 +64,20 @@ struct TeamCall {
 };
 
 
+// Waits in the driver, in its own thread, until there is something to do.
+struct SecondProgram {
+	sem_id		ready;
+	sem_id		request;
+	sem_id		done;
+	thread_id	thread;		// -1 when it is not there
+	team_id		team;
+	bool		taken;		// one came
+	bool		known;		// and the first one saw that
+	char*		user;
+	void		(*entry)(void);		// NULL is the end
+};
+
+
 int32 api_version = B_CUR_DRIVER_API_VERSION;
 
 static const int kLinuxENOENT = 2;
@@ -97,6 +111,7 @@ static LayerTestOrder* sOrder;
 static bool sProgramGone;
 static thread_id sKilled = -1;
 static TeamCall sTeamCall = { -1, 0, NULL };
+static SecondProgram sSecond = { -1, -1, -1, -1, -1, false, false, NULL, NULL };
 
 
 // #pragma mark - what the tests ask for
@@ -204,7 +219,7 @@ host_kill(bool killed)
 char*
 host_user(unsigned long offset)
 {
-	return sUser + offset;
+	return (find_thread(NULL) == sSecond.thread ? sSecond.user : sUser) + offset;
 }
 
 
@@ -420,6 +435,52 @@ host_in_team(int team, void (*entry)(void))
 	lx_haiku_resume(sTeamCall.thread);
 	lx_haiku_wait_for_thread(sTeamCall.thread);
 	sTeamCall.thread = -1;
+}
+
+
+/*!	Whether the second program is there. It starts at the same time as this one.
+*/
+static bool
+has_second_program()
+{
+	if (!sSecond.known) {
+		if (acquire_sem_etc(sSecond.ready, 1, B_RELATIVE_TIMEOUT, 10000000)
+				!= B_OK) {
+			return false;
+		}
+		sSecond.known = true;
+	}
+	return sSecond.thread >= 0;
+}
+
+
+int
+host_in_program(void (*entry)(void))
+{
+	if (!has_second_program()) {
+		host_fail("no second program");
+		return -1;
+	}
+	sSecond.entry = entry;
+	release_sem(sSecond.request);
+	acquire_sem(sSecond.done);
+	return sSecond.team;
+}
+
+
+/*!	After the layer has ended, because its last look at the threads that called
+	it may not cross with the end of one.
+*/
+static void
+end_second_program()
+{
+	if (!has_second_program()) {
+		host_fail("no second program at the end");
+		return;
+	}
+	sSecond.entry = NULL;
+	release_sem(sSecond.request);
+	acquire_sem(sSecond.done);
 }
 
 
@@ -761,8 +822,38 @@ run_tests(const LayerTestRun& run)
 	}
 	layer_test(run.seconds, 3, run.repeats);
 	lx_haiku_exit();
+	end_second_program();
 	unmap_program(area, orderArea);
 	return check_what_is_left();
+}
+
+
+static status_t
+be_second_program()
+{
+	if (sSecond.taken)
+		return B_BUSY;
+	sSecond.taken = true;
+
+	void* user = NULL;
+	area_id area = clone_user_area(TEST_USER_BASE, &user);
+	if (area < 0)
+		return area;
+	sSecond.user = static_cast<char*>(user);
+	sSecond.team = team_get_current_team_id();
+	sSecond.thread = find_thread(NULL);
+	release_sem(sSecond.ready);
+
+	status_t status;
+	while ((status = acquire_sem_etc(sSecond.request, 1, B_CAN_INTERRUPT, 0))
+			== B_OK && sSecond.entry != NULL) {
+		sSecond.entry();
+		release_sem(sSecond.done);
+	}
+	sSecond.thread = -1;
+	delete_area(area);
+	release_sem(sSecond.done);
+	return status;
 }
 
 
@@ -821,13 +912,22 @@ init_hardware()
 status_t
 init_driver()
 {
-	return B_OK;
+	sSecond.ready = create_sem(0, "second program ready");
+	sSecond.request = create_sem(0, "second program request");
+	sSecond.done = create_sem(0, "second program done");
+	if (sSecond.ready >= 0 && sSecond.request >= 0 && sSecond.done >= 0)
+		return B_OK;
+	uninit_driver();
+	return B_NO_MORE_SEMS;
 }
 
 
 void
 uninit_driver()
 {
+	delete_sem(sSecond.ready);
+	delete_sem(sSecond.request);
+	delete_sem(sSecond.done);
 }
 
 
@@ -883,6 +983,9 @@ test_write(void* /*cookie*/, off_t /*position*/, const void* /*buffer*/,
 static status_t
 test_control(void* /*cookie*/, uint32 op, void* buffer, size_t length)
 {
+	if (op == LINUX_LAYER_TEST_SECOND)
+		return be_second_program();
+
 	LayerTestRun run;
 	LayerTestNote note;
 	LayerTestBuffers buffers;

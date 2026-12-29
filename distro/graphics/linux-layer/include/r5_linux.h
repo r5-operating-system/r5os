@@ -109,9 +109,9 @@
 #define __r5_second(first, second, ...)	second
 #define __r5_shift_1	0,
 
-/* the address of the code that asks, for a message */
-/* the one that called this function */
+/* the address of the code that called this function, for a message */
 #define _RET_IP_	((unsigned long)__builtin_return_address(0))
+/* the address of the code that asks */
 #define _THIS_IP_	({ __label__ here; here: (unsigned long)&&here; })
 
 #define likely(x)	__builtin_expect(!!(x), 1)
@@ -151,9 +151,9 @@
 	_Static_assert(condition, text)
 #define static_assert(condition, ...) \
 	__r5_static_assert(condition, ##__VA_ARGS__, #condition)
-/* checks that it is C, and does nothing */
 #define BUILD_BUG_ON_NOT_POWER_OF_2(n) \
 	BUILD_BUG_ON((n) == 0 || ((n) & ((n) - 1)) != 0)
+/* checks that it is C, and does nothing */
 #define BUILD_BUG_ON_INVALID(e)	((void)(sizeof((long)(e))))
 #define BUILD_BUG_ON_ZERO(e)	((int)sizeof(struct { int : -!!(e); }))
 
@@ -285,11 +285,14 @@ struct rcu_head {
 
 #define DIV_ROUND_UP(n, d)	(((n) + (d) - 1) / (d))
 #define DIV_ROUND_UP_ULL(n, d)	((u64)DIV_ROUND_UP((u64)(n), (d)))
-/* a half goes away from 0 */
+#define __r5_is_unsigned(x)	((__typeof__(x))-1 > (__typeof__(x))1)
+/*	A half goes away from 0. A type without negative numbers has nothing to take
+	off: 0u - 1 is the largest number there is. */
 #define DIV_ROUND_CLOSEST(n, d) ({ \
 	__auto_type __n = (n); \
 	__auto_type __d = (d); \
-	(__n > 0) == (__d > 0) ? (__n + __d / 2) / __d : (__n - __d / 2) / __d; \
+	__r5_is_unsigned(__n) || __r5_is_unsigned(__d) || (__n > 0) == (__d > 0) \
+		? (__n + __d / 2) / __d : (__n - __d / 2) / __d; \
 })
 #define __KERNEL_DIV_ROUND_CLOSEST(n, d)	DIV_ROUND_CLOSEST(n, d)
 #define DIV_ROUND_CLOSEST_ULL(n, d)	(((u64)(n) + (d) / 2) / (d))

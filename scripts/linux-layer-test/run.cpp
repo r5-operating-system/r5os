@@ -6,7 +6,8 @@
 
 /*!	The program that starts the tests of kernel.cpp. The layer reads and writes
 	its memory and it gets a signal, as the program of a graphics driver would.
-	A second thread uses the buffers that the driver shows in its memory.
+	A second thread uses the buffers that the driver shows in its memory. A second
+	program shares buffers with it.
 	Usage: linux_layer_run [seconds of the crowded test, default 20] [repeats]
 	The other ways to use it are in scripts/linux-layer-root.sh.
 */
@@ -490,34 +491,49 @@ measure_tables(int count)
 }
 
 
-int
-main(int argc, char** argv)
+/*!	Two pages to read and write, one to read only, and none after that. */
+static bool
+make_memory()
 {
-	if (argc > 2 && strcmp(argv[1], "memory") == 0) {
-		return note_memory(atoi(argv[2]), true,
-			argc > 3 ? argv[3] : "no test runs");
-	}
-	if (argc > 2 && strcmp(argv[1], "tables") == 0)
-		return measure_tables(atoi(argv[2]));
-	const bool buffers = argc > 3 && strcmp(argv[1], "buffers") == 0;
-	if (argc > 1 && strcmp(argv[1], "programs") == 0)
-		return list_programs();
-	if (argc > 2 && strcmp(argv[1], "quiet") == 0)
-		return wait_until_quiet(atoi(argv[2]));
-
-	// Two pages to read and write, one to read only, and none after that.
 	void* address = reinterpret_cast<void*>(TEST_USER_BASE);
 	area_id area = create_area("linux layer test", &address, B_EXACT_ADDRESS,
 		(TEST_USER_PAGES - 1) * B_PAGE_SIZE, B_NO_LOCK, B_READ_AREA | B_WRITE_AREA);
 	if (area < 0) {
 		fprintf(stderr, "FAIL no memory at the place: %s\n", strerror(area));
-		return 1;
+		return false;
 	}
 	if (mprotect(static_cast<char*>(address) + 2 * B_PAGE_SIZE, B_PAGE_SIZE,
 			PROT_READ) != 0) {
 		fprintf(stderr, "FAIL mprotect: %s\n", strerror(errno));
+		return false;
+	}
+	return true;
+}
+
+
+/*!	The program that shares buffers with the first one. The driver does the work
+	in this thread.
+*/
+static int
+be_second_program()
+{
+	if (!make_memory())
+		return 1;
+	int device = open("/dev/" LINUX_LAYER_TEST_DEVICE, O_RDWR);
+	if (device < 0 || ioctl(device, LINUX_LAYER_TEST_SECOND, NULL, 0) != 0) {
+		fprintf(stderr, "FAIL the second program: %s\n", strerror(errno));
 		return 1;
 	}
+	close(device);
+	return 0;
+}
+
+
+static int
+run_tests(int argc, char** argv, bool buffers)
+{
+	if (!make_memory())
+		return 1;
 
 	struct sigaction action;
 	memset(&action, 0, sizeof(action));
@@ -563,6 +579,43 @@ main(int argc, char** argv)
 		return 1;
 	}
 	delete_sem(sOrder->request);
-	printf("passed\n");
 	return 0;
+}
+
+
+int
+main(int argc, char** argv)
+{
+	if (argc > 2 && strcmp(argv[1], "memory") == 0) {
+		return note_memory(atoi(argv[2]), true,
+			argc > 3 ? argv[3] : "no test runs");
+	}
+	if (argc > 2 && strcmp(argv[1], "tables") == 0)
+		return measure_tables(atoi(argv[2]));
+	const bool buffers = argc > 3 && strcmp(argv[1], "buffers") == 0;
+	if (argc > 1 && strcmp(argv[1], "programs") == 0)
+		return list_programs();
+	if (argc > 2 && strcmp(argv[1], "quiet") == 0)
+		return wait_until_quiet(atoi(argv[2]));
+
+	pid_t second = -1;
+	if (!buffers) {
+		second = fork();
+		if (second == 0)
+			_exit(be_second_program());
+	}
+	const int result = run_tests(argc, argv, buffers);
+	if (second >= 0) {
+		if (result != 0)
+			kill(second, SIGKILL);
+		int status = 0;
+		if (waitpid(second, &status, 0) != second
+			|| (result == 0 && (!WIFEXITED(status) || WEXITSTATUS(status) != 0))) {
+			fprintf(stderr, "FAIL the end of the second program\n");
+			return 1;
+		}
+	}
+	if (result == 0)
+		printf("passed\n");
+	return result;
 }

@@ -27,7 +27,10 @@ enum {
 	// Only the buffers in a program's memory. More programs can do it one after
 	// the other, and the layer stays until one says that it is the last. The
 	// argument is a LayerTestBuffers, the answer that of LINUX_LAYER_TEST_RUN.
-	LINUX_LAYER_TEST_BUFFERS
+	LINUX_LAYER_TEST_BUFFERS,
+	// The caller is the second program of host_in_program(). No argument. It
+	// comes back when the tests are over.
+	LINUX_LAYER_TEST_SECOND
 };
 
 

@@ -52,19 +52,9 @@ copy_to_user(void __user* to, const void* from, unsigned long size)
 unsigned long
 clear_user(void __user* to, unsigned long size)
 {
-	static const char kZeros[256];
-
-	if (!access_ok(to, size))
+	if (!access_ok(to, size) || lx_haiku_user_clear(to, size) != 0)
 		return size;
-	while (size > 0) {
-		unsigned long part = min(size, sizeof(kZeros));
-
-		if (copy_to_user(to, kZeros, part) != 0)
-			break;
-		to = (char __user*)to + part;
-		size -= part;
-	}
-	return size;
+	return 0;
 }
 
 

@@ -370,6 +370,17 @@ lx_haiku_current_team(void)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+extern "C" int
+lx_haiku_is_root(void)
+{
+	return geteuid() == 0 ? 1 : 0;
+}
+// SPDX-SnippetEnd
+
+
 extern "C" void
 lx_haiku_team_name(lx_thread_id team, char* buffer, unsigned long size)
 {
@@ -889,6 +900,17 @@ lx_haiku_user_memcpy(void* to, const void* from, unsigned long size)
 	if (is_user_address_range(to, size) == is_user_address_range(from, size))
 		return -kLinuxEFAULT;
 	return user_memcpy(to, from, size) == B_OK ? 0 : -kLinuxEFAULT;
+}
+
+
+extern "C" int
+lx_haiku_user_clear(void* address, unsigned long size)
+{
+	if (size == 0)
+		return 0;
+	if (!is_user_address_range(address, size))
+		return -kLinuxEFAULT;
+	return user_memset(address, 0, size) == B_OK ? 0 : -kLinuxEFAULT;
 }
 // SPDX-SnippetEnd
 

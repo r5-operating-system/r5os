@@ -11,19 +11,20 @@
 #define R5_MACHINE_H
 
 
+#include <r5_layer_haiku.h>
+
+
 /* #pragma mark - what they can do */
 
-/*	Where CPUID says it: the leaf, the register (b, c or d) and the bit. From
-	Intel's manual, volume 2A, CPUID. */
-#define __R5_FEATURE(leaf, place, bit)	((leaf) << 8 | (place) << 5 | (bit))
-#define X86_FEATURE_CLFLUSH		__R5_FEATURE(1, 3, 19)
-#define X86_FEATURE_XMM4_1		__R5_FEATURE(1, 2, 19)
-#define X86_FEATURE_HYPERVISOR		__R5_FEATURE(1, 2, 31)
-#define X86_FEATURE_CLFLUSHOPT		__R5_FEATURE(7, 1, 23)
+#define X86_FEATURE_CLFLUSH		LX_HAIKU_CPU_CLFLUSH
+#define X86_FEATURE_XMM4_1		LX_HAIKU_CPU_SSE4_1
+#define X86_FEATURE_HYPERVISOR		LX_HAIKU_CPU_HYPERVISOR
+#define X86_FEATURE_CLFLUSHOPT		LX_HAIKU_CPU_CLFLUSHOPT
 
-/* lx_memory_init() calls it */
+/* lx_memory_init() calls it, and it asks Haiku's kernel once */
 void lx_machine_init(void);
-bool lx_cpu_has(unsigned int feature);
+extern struct lx_haiku_cpu_info lx_cpu_info;
+#define lx_cpu_has(feature)		((lx_cpu_info.features & (feature)) != 0)
 #define boot_cpu_has(feature)		lx_cpu_has(feature)
 #define static_cpu_has(feature)		lx_cpu_has(feature)
 #define cpu_feature_enabled(feature)	lx_cpu_has(feature)
@@ -57,8 +58,7 @@ struct x86_cpu_id {
 const struct x86_cpu_id* x86_match_cpu(const struct x86_cpu_id* list);
 
 /* thousands of ticks of its counter in a second; the rated speed */
-unsigned int lx_tsc_khz(void);
-#define tsc_khz		lx_tsc_khz()
+#define tsc_khz			(lx_cpu_info.tsc_khz)
 /* Haiku does not tell a driver the highest speed; it takes the rated one */
 struct cpufreq_policy {
 	struct {

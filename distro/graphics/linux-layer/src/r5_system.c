@@ -20,14 +20,6 @@ lx_may_administer(void)
 }
 
 
-static bool
-is_hexadecimal(char c)
-{
-	return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')
-		|| (c >= 'A' && c <= 'F');
-}
-
-
 bool
 uuid_is_valid(const char* text)
 {
@@ -36,7 +28,7 @@ uuid_is_valid(const char* text)
 	for (i = 0; i < UUID_STRING_LEN; i++) {
 		bool dash = i == 8 || i == 13 || i == 18 || i == 23;
 
-		if (dash ? text[i] != '-' : !is_hexadecimal(text[i]))
+		if (dash ? text[i] != '-' : !isxdigit((unsigned char)text[i]))
 			return false;
 	}
 	return true;

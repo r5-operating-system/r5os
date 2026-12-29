@@ -228,11 +228,11 @@ struct kmsg_dumper {
 	int lx_unused;
 };
 
-/* what Linux adds to its log after a fault */
 /* what fills memory that has no value yet, or not any more */
 #define POISON_INUSE		0x5a
 #define POISON_FREE		0x6b
 
+/* what Linux adds to its log after a fault */
 #define TAINT_MACHINE_CHECK	4
 #define TAINT_USER		6
 #define TAINT_WARN		9

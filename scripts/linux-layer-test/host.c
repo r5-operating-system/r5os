@@ -9,6 +9,7 @@
 
 
 #define _GNU_SOURCE
+#include <cpuid.h>
 #include <errno.h>
 #include <execinfo.h>
 #include <pthread.h>
@@ -19,6 +20,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/random.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -54,7 +56,7 @@ static int sThreadCount = 1;
 static __thread int tThread;
 static __thread bool tKilled;
 __thread int gHostInterrupt;
-static __thread int tTeam = LX_HAIKU_KERNEL_TEAM;
+static __thread int tTeam = LX_HAIKU_KERNEL_TEAM;	/* or a program */
 static pthread_mutex_t sThreadLock = PTHREAD_MUTEX_INITIALIZER;
 static void (*sExitHook)(void*);
 static long sAllocations;
@@ -470,6 +472,60 @@ lx_haiku_is_root(void)
 }
 
 
+/* the speed is measured; Haiku's kernel does that when it starts */
+static unsigned int
+measure_ticks(void)
+{
+	struct timespec start, end;
+	unsigned long long ticks;
+
+	clock_gettime(CLOCK_MONOTONIC, &start);
+	ticks = __builtin_ia32_rdtsc();
+	usleep(50000);
+	clock_gettime(CLOCK_MONOTONIC, &end);
+	ticks = __builtin_ia32_rdtsc() - ticks;
+	return ticks * 1000000 / ((end.tv_sec - start.tv_sec) * 1000000000
+		+ end.tv_nsec - start.tv_nsec);
+}
+
+
+void
+lx_haiku_cpu_info(struct lx_haiku_cpu_info* info)
+{
+	unsigned int a, b, c, d;
+
+	memset(info, 0, sizeof(*info));
+	__cpuid(0, a, b, c, d);
+	info->intel = b == signature_INTEL_ebx;
+	__cpuid(1, a, b, c, d);
+	info->family = a >> 8 & 0xf;
+	info->model = (a >> 4 & 0xf) | (a >> 12 & 0xf0);
+	if (info->family == 15)
+		info->family += a >> 20 & 0xff;
+	info->flush_line = (b >> 8 & 0xff) * 8;
+	if ((d & 1 << 19) != 0)
+		info->features |= LX_HAIKU_CPU_CLFLUSH;
+	if ((c & bit_SSE4_1) != 0)
+		info->features |= LX_HAIKU_CPU_SSE4_1;
+	if (c >> 31 != 0)
+		info->features |= LX_HAIKU_CPU_HYPERVISOR;
+	if (__get_cpuid_count(7, 0, &a, &b, &c, &d) && (b & bit_CLFLUSHOPT) != 0)
+		info->features |= LX_HAIKU_CPU_CLFLUSHOPT;
+	info->tsc_khz = measure_ticks();
+}
+
+
+unsigned long long
+lx_haiku_random(void)
+{
+	unsigned long long value = 0;
+
+	if (getrandom(&value, sizeof(value), 0) != sizeof(value))
+		host_fail("no random number");
+	return value;
+}
+
+
 int
 lx_haiku_cpu(void)
 {
@@ -626,6 +682,14 @@ host_in_team(int team, void (*entry)(void))
 
 	lx_haiku_resume(thread);
 	lx_haiku_wait_for_thread(thread);
+}
+
+
+int
+host_in_program(void (*entry)(void))
+{
+	host_in_team(HOST_SECOND_PROGRAM, entry);
+	return HOST_SECOND_PROGRAM;
 }
 
 
@@ -1115,6 +1179,7 @@ main(int argc, char** argv)
 	/* 0 is "nobody" in a lock, so the first thread is the last number */
 	tThread = MAX_THREADS - 1;
 	strcpy(sThreads[tThread].name, "main");
+	tTeam = HOST_FIRST_PROGRAM;
 	ram_init();
 	layer_test(argc > 1 ? atoi(argv[1]) : 5, 2, argc > 2 ? atoi(argv[2]) : 0);
 	if (sExitHook != NULL && sThreads[MAX_THREADS - 1].task != NULL)

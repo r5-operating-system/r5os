@@ -74,6 +74,30 @@ void lx_haiku_buffer_unmap(void* buffer, unsigned long page,
 /* whether the calling program may do everything; the kernel may */
 int lx_haiku_is_root(void);
 
+/* What Haiku's kernel knows of the first processor. Family and model are the
+ * whole numbers, with their second parts */
+#define LX_HAIKU_CPU_CLFLUSH		0x1
+#define LX_HAIKU_CPU_CLFLUSHOPT		0x2
+#define LX_HAIKU_CPU_SSE4_1		0x4
+#define LX_HAIKU_CPU_HYPERVISOR		0x8
+struct lx_haiku_cpu_info {
+	unsigned int features;
+	int intel;
+	unsigned int family;
+	unsigned int model;
+	/* bytes that one clflush covers, or 0 */
+	unsigned int flush_line;
+	/* thousands of ticks of its counter in a second */
+	unsigned int tsc_khz;
+};
+void lx_haiku_cpu_info(struct lx_haiku_cpu_info* info);
+
+/* any number; may be asked anywhere */
+unsigned long long lx_haiku_random(void);
+
+/* zeros in the memory of the calling program */
+int lx_haiku_user_clear(void* address, unsigned long size);
+
 /* the processor that runs the caller at this moment */
 int lx_haiku_cpu(void);
 /* Calls it on every processor, with interrupts off, and waits for all */

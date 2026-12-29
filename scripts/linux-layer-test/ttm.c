@@ -73,6 +73,7 @@ static struct {
 	atomic64_t copies;
 	bool copiesItself;
 	bool slow;
+	bool held;					/* the engine stands still */
 } sCard;
 
 static atomic_t sObjects, sTables, sNotices;
@@ -94,6 +95,8 @@ copy_work(struct work_struct* work)
 	struct copy* copy = container_of(work, struct copy, work);
 	int i;
 
+	while (READ_ONCE(sCard.held))
+		msleep(1);
 	if (READ_ONCE(sCard.slow))
 		msleep(20);
 	for (i = 0; i < copy->count; i++)
@@ -540,7 +543,7 @@ card_start(bool copiesItself)
 
 	sCard.drm = plug_card(&kDriver);
 	sCard.copiesItself = copiesItself;
-	sCard.slow = false;
+	sCard.slow = sCard.held = false;
 	sCard.context = dma_fence_context_alloc(1);
 	atomic64_set(&sCard.copies, 0);
 	spin_lock_init(&sCard.lock);
@@ -750,10 +753,12 @@ test_late(void)
 	CHECK(!IS_ERR(object));
 	FILL(object, 60);
 	WRITE_ONCE(sCard.slow, true);
+	WRITE_ONCE(sCard.held, true);
 	CHECK(move_to(object, TTM_PL_TT) == 0);
 	CHECK(ttm_bo_reserve(object, false, false, NULL) == 0);
 	CHECK(ttm_bo_wait_ctx(object, &noWait) == -EBUSY);
 	ttm_bo_unreserve(object);
+	WRITE_ONCE(sCard.held, false);
 	/* back before it has arrived, and gone before that has */
 	CHECK(move_to(object, TTM_PL_VRAM) == 0);
 	CHECK(move_to(object, TTM_PL_TT) == 0);
