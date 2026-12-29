@@ -21,7 +21,9 @@ The owner, 28 Dec 2026:
 - **No Linux kernel.** R5 runs on its own kernel, from Haiku. No Linux kernel runs in it, under it or beside it, also not in a virtual machine. What this design takes from Linux is the MIT driver files, built into an R5 driver. The owner confirmed on 28 Dec 2026 that this is allowed.
 - Little work for a new card: mostly data and a test.
 
-The native points are requirements here, not wishes. The word used below:
+The owner, 29 Dec 2026: **compatibility goes before nativeness for now.** Where the two are at odds, more cards and more functions that work come first. For the boundary that means "calls of Linux, where needed" in section 3. The other points above stay. Speed is measured last, when everything works.
+
+The words used below:
 
 - **Core:** the MIT files of Linux's `i915` or `amdgpu`, and the shared DRM files they need.
 - **Layer:** the kernel calls the core expects, made from Haiku kernel calls.
@@ -34,7 +36,7 @@ The native points are requirements here, not wishes. The word used below:
 | Can `i915` leave the screen alone? | **Yes, by its source.** It has a state "this chip has no display", and then skips its display code. Four things are still shared with R5's screen driver and need a rule each, and `intel_extreme` itself has to change first: today it lets go of the card when app_server closes it (section 5). |
 | Can `amdgpu` leave the screen alone? | **It can be built without its display part,** but R5's screen code then needs services that only the owner of the card can give, and R5's screen code knows one AMD display generation. For new AMD cards that is the wrong split (section 6). |
 | Can the compositor and the sensors stay as they are? | **Almost.** The shell answers R5's own calls. Three places in R5 recognise a card by the driver's name and must ask for the vendor instead (section 8). |
-| Does anything of Linux come out of the driver? | No. An earlier idea, that the R5 DRM library hands Linux's calls on, is dropped. |
+| Does anything of Linux come out of the driver? | For programs no. Since 29 Dec 2026 the R5 DRM library and Mesa may use a call of Linux where R5's own call stands in the way (section 3). |
 | Is it as fast? | Not measured. The drawing is done by the same card and the same Mesa. Section 9 names where time can be lost and how the proof measures it. |
 
 ## 3. The shape
@@ -59,13 +61,27 @@ One kernel add-on per vendor, with core, layer and shell in it. The two add-ons 
 | Rule | How it is checked |
 |---|---|
 | The only nodes are `/dev/gpu/<driver>/<n>` and `/dev/sensors/gpu/<driver>/<n>`. No `/dev/dri` | Host test on the published names |
-| The only calls are those of `r5_gpu.h`. A DRM call number is refused | Host test that sends DRM numbers |
+| The calls are those of `r5_gpu.h`, and the calls of Linux on the list below. Every other DRM call number is refused | Host test that sends DRM numbers |
 | No program, library or other driver includes a header of the core or the layer | A policy check in `scripts/check-pr-policy.py` |
 | The add-on exports only the driver hooks and its one module | A check of the symbol table after the link |
 | Settings are R5's: `gpu false` and the like. Linux's module parameters are set in the shell's source, never read from a file | Review |
 | Log lines start with the R5 driver's name. The core's own messages come out only with `gpu_debug true` | Review |
 | The kernel gets no change that only the layer needs | Review |
 | R5 starts and draws without the add-on: with R5's own driver, or in software | Test in QEMU, with and without the package |
+
+### Calls of Linux, where needed
+
+The owner's choice, 29 Dec 2026: Mesa and the R5 DRM library may use Linux's calls directly where that is needed. Needed means that a card or a function does not work, or not well, because R5's call lacks something. What works already is not rebuilt.
+
+- **One call at a time.** Each has a line in the table below, with what did not work without it. A call that is not in the table is refused.
+- **The same node,** `/dev/gpu/<driver>/<n>`. There is still no `/dev/dri`.
+- **The same checks.** The shell takes the call first: the rights of the file, the limits on memory, every address and size that comes from a program. Only then does the core get it. A call that cannot be checked that way is not let through. Each has a host test with wrong values.
+- **Only Linux's MIT headers** describe the calls (`i915_drm.h`, `amdgpu_drm.h`, `drm.h`).
+- **Programs do not see it.** They use OpenGL, Vulkan and Haiku's kits. A program that wants to run on R5 does not call the driver itself.
+
+| Call | Maker | What did not work without it |
+|---|---|---|
+| None yet | | |
 
 ### What a person sees
 
@@ -104,7 +120,7 @@ The owner, 28 Dec 2026: R5 has to do this better than air/OS, so more native. ai
 
 | Step | What | |
 |---|---|---|
-| 1 | Everything outside the driver is R5's: the node, the calls, the settings, the names, the log. The tables above | **Required** |
+| 1 | Everything outside the driver is R5's: the node, the settings, the names, the log, and the calls but for the list above | **Required** |
 | 2 | The layer is Haiku code. Waiting, memory, timers and interrupts use what Haiku's kernel has. It holds only what the core calls, has no GPL file and has its own tests (section 17) | **Required** |
 | 3 | Sharing out memory and jobs moves from the core to R5's own code | Later, and only if a measurement shows a gain: it cuts into the core, and every update has to be fitted to it |
 | 4 | The core is written again as a Haiku driver | No: that is a driver per family again |
@@ -668,7 +684,14 @@ The core's files are fetched, not copied, as `distro/display/amd/fetch-dc.sh` do
 
 ### R5's own drivers
 
-`radeon_hd` and `intel_extreme` stay in the R5 repository. The monthly job can also list Linux's repairs for the chips they drive. Taking one over stays work per repair, with the Linux trace first (`docs/HARDWARE-BRINGUP.md`).
+**Chosen (owner, 29 Dec 2026): when the makers' drivers work, R5 goes on with those only.** R5's own drivers are phased out and kept, so that this way stays open.
+
+- **Per card, not all at once.** The old driver of a card goes when the new one meets the conditions in section 17 on the same computer. Until then the old one is the default.
+- **One release in between.** In the first release with the new driver as the default, a setting still turns the old one on.
+- **No new functions** in `radeon_hd`, `intel_extreme` and `r5gpu` from now on, only repairs. The memory limit of the shell also goes into them, after it has worked on a computer. The monthly job can list Linux's repairs for the chips they drive. Taking one over stays work per repair, with the Linux trace first (`docs/HARDWARE-BRINGUP.md`).
+- **What is kept,** in an archive of its own on GitHub: the last version that works, the image in which it was tested, and the documentation with its measurements. With it stands which R5 build and which version of `r5_gpu.h` it belongs to. Nobody builds an archive, so going back takes work.
+- **What must not go with them:** the screen code of `intel_extreme` as long as the new driver leaves the screen to it, and the test that compares the shell with R5's own core, until that test has something else to compare with.
+- **Software drawing stays** in every case.
 
 ### When
 
@@ -726,6 +749,6 @@ Every card will stand on this layer, so it gets tests of its own that need no ca
 
 1. On the same computer the new driver is as good as R5's own: speed (section 9), sleep, repair of a hang, the picture, and the GPU copy and page flip that `radeon_hd` has.
 2. The screen then goes into the core as well, behind `R5Display.h`. So the split with `intel_extreme` (P1 to P5, L2b) is for the time between. It is still worth its work: the picture is safe while the new driver is being tried.
-3. Only then R5's own code for that card goes. Software drawing always stays.
+3. Only then R5's own code for that card goes, to the archive (section 16, "R5's own drivers"). Software drawing always stays.
 
 It is less work per card, not none: every family is started once on a real computer. Two Linux drivers have not been studied yet: `xe` for the newest Intel cards (step L6) and `radeon` for the AMD cards before GCN (step L7). NVIDIA is a road of its own (`docs/design/GPU-NVIDIA.md`).
