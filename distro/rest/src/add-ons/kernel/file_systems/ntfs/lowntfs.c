@@ -953,7 +953,7 @@ ntfs_fuse_rm(struct lowntfs_context *ctx, ino_t parent, const char *name,
 		goto exit;
 	}
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 Coldfirex (RenkuOS)
+	// SPDX-SnippetCopyrightText: 2026 Alan Shearer (RenkuOS)
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: GPL-2.0-or-later
 #ifdef __HAIKU__
@@ -1077,7 +1077,7 @@ ntfs_fuse_rm(struct lowntfs_context *ctx, ino_t parent, const char *name,
 #endif
 			/* file was open, create a ghost in unlink parent */
 			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 Coldfirex (RenkuOS)
+			// SPDX-SnippetCopyrightText: 2026 Alan Shearer (RenkuOS)
 			// SPDX-License-Identifier: GPL-2.0-or-later
 			u64 ghost;
 			// SPDX-SnippetEnd
@@ -1091,7 +1091,7 @@ ntfs_fuse_rm(struct lowntfs_context *ctx, ino_t parent, const char *name,
 				ni = (ntfs_inode*)NULL;
 			}
 			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 Coldfirex (RenkuOS)
+			// SPDX-SnippetCopyrightText: 2026 Alan Shearer (RenkuOS)
 			// SPDX-License-Identifier: GPL-2.0-or-later
 			/*
 			 * Use a name that doesn't exist. After a crash there may be
@@ -1118,7 +1118,7 @@ ntfs_fuse_rm(struct lowntfs_context *ctx, ino_t parent, const char *name,
 #ifdef __HAIKU__
 			// We have to do this before the parent directory is reopened.
 			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 Coldfirex (RenkuOS)
+			// SPDX-SnippetCopyrightText: 2026 Alan Shearer (RenkuOS)
 			// SPDX-License-Identifier: GPL-2.0-or-later
 			*close_state |= CLOSE_GHOST;
 			ntfs_haiku_put_close_state(ctx, parent, name, ghost);
@@ -1291,7 +1291,7 @@ static int ntfs_fuse_safe_rename(struct lowntfs_context *ctx, ino_t ino,
 		ret = ntfs_fuse_rm(ctx, parent, name, RM_ANY | RM_NO_CHECK_OPEN);
 		if (ret) {
 			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 Coldfirex (RenkuOS)
+			// SPDX-SnippetCopyrightText: 2026 Alan Shearer (RenkuOS)
 			// SPDX-License-Identifier: GPL-2.0-or-later
 			if (ntfs_fuse_rm(ctx, newparent, newname,
 					RM_ANY | RM_NO_CHECK_OPEN))
@@ -1317,7 +1317,7 @@ cleanup:
 		 * is multithreaded)
 		 */
 		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 Coldfirex (RenkuOS)
+		// SPDX-SnippetCopyrightText: 2026 Alan Shearer (RenkuOS)
 		// SPDX-License-Identifier: GPL-2.0-or-later
 		if (ntfs_fuse_rm(ctx, newparent, tmp, RM_ANY | RM_NO_CHECK_OPEN))
 			ntfs_log_perror("Rename failed. Existing file '%s' still present "
@@ -1444,7 +1444,7 @@ int ntfs_fuse_rename(struct lowntfs_context *ctx, ino_t parent,
 
 		ret = ntfs_fuse_rm(ctx, parent, name, RM_ANY | RM_NO_CHECK_OPEN);
 		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 Coldfirex (RenkuOS)
+		// SPDX-SnippetCopyrightText: 2026 Alan Shearer (RenkuOS)
 		// SPDX-License-Identifier: GPL-2.0-or-later
 		if (ret)
 			ntfs_fuse_rm(ctx, newparent, newname, RM_ANY | RM_NO_CHECK_OPEN);

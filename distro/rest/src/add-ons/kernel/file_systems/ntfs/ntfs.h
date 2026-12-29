@@ -26,7 +26,7 @@ extern fs_vnode_ops gNtfsVnodeOps;
 
 
 // SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 Coldfirex (RenkuOS)
+// SPDX-SnippetCopyrightText: 2026 Alan Shearer (RenkuOS)
 // SPDX-License-Identifier: MIT
 struct vnode_waiter {
 	ino_t				id;
@@ -54,7 +54,7 @@ struct volume {
 	ntfs_volume*		ntfs;
 	lowntfs_context		lowntfs;
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 Coldfirex (RenkuOS)
+	// SPDX-SnippetCopyrightText: 2026 Alan Shearer (RenkuOS)
 	// SPDX-License-Identifier: MIT
 	vnode_waiter*		waiters = NULL;
 		// who waits for a busy vnode, see wait_for_busy_vnode()
@@ -91,7 +91,7 @@ typedef struct vnode {
 	int			lowntfs_close_state = 0;
 	u64			lowntfs_ghost = 0;
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 Coldfirex (RenkuOS)
+	// SPDX-SnippetCopyrightText: 2026 Alan Shearer (RenkuOS)
 	// SPDX-License-Identifier: MIT
 	u64			lowntfs_ghost_parent = 0;
 	// SPDX-SnippetEnd

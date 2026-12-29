@@ -14,7 +14,7 @@ struct lowntfs_context {
 	void* haiku_fs_volume;
 	void* current_close_state_vnode;
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 Coldfirex (RenkuOS)
+	// SPDX-SnippetCopyrightText: 2026 Alan Shearer (RenkuOS)
 	// SPDX-License-Identifier: MIT
 	u64 busy_vnode;
 		// the vnode that made an operation fail with B_BUSY, or 0
@@ -32,7 +32,7 @@ struct lowntfs_context {
 
 int* ntfs_haiku_get_close_state(struct lowntfs_context *ctx, u64 ino);
 // SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 Coldfirex (RenkuOS)
+// SPDX-SnippetCopyrightText: 2026 Alan Shearer (RenkuOS)
 // SPDX-License-Identifier: MIT
 void ntfs_haiku_put_close_state(struct lowntfs_context* ctx, u64 parent,
 	const char* name, u64 ghost);

@@ -15,7 +15,7 @@
 #include <fs_cache.h>
 #include <fs_info.h>
 // SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 Coldfirex (RenkuOS)
+// SPDX-SnippetCopyrightText: 2026 Alan Shearer (RenkuOS)
 // SPDX-License-Identifier: MIT
 #include <kernel.h>
 // SPDX-SnippetEnd
@@ -281,7 +281,7 @@ fs_mount(fs_volume* _volume, const char* device, uint32 flags,
 	volume->lowntfs.haiku_fs_volume = _volume;
 	volume->lowntfs.current_close_state_vnode = NULL;
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 Coldfirex (RenkuOS)
+	// SPDX-SnippetCopyrightText: 2026 Alan Shearer (RenkuOS)
 	// SPDX-License-Identifier: MIT
 	volume->lowntfs.busy_vnode = 0;
 	// SPDX-SnippetEnd
@@ -536,7 +536,7 @@ fs_init_vnode(fs_volume* _volume, ino_t parent, ino_t nid, vnode** _vnode, bool 
 	*_vnode = node;
 
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 Coldfirex (RenkuOS)
+	// SPDX-SnippetCopyrightText: 2026 Alan Shearer (RenkuOS)
 	// SPDX-License-Identifier: MIT
 	// tell those who are waiting for it
 	for (vnode_waiter* waiter = volume->waiters; waiter != NULL;
@@ -610,7 +610,7 @@ fs_remove_vnode(fs_volume* _volume, fs_vnode* _node, bool reenter)
 
 
 // SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 Coldfirex (RenkuOS)
+// SPDX-SnippetCopyrightText: 2026 Alan Shearer (RenkuOS)
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 /*!	get_vnode() for when the volume is locked. The VFS needs that lock to evict a
@@ -717,7 +717,7 @@ fs_can_page(fs_volume* _volume, fs_vnode* _node, void* _cookie)
 
 
 // SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 Coldfirex (RenkuOS)
+// SPDX-SnippetCopyrightText: 2026 Alan Shearer (RenkuOS)
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 /*!	Reads or writes up to \a _length bytes at \a pos, stopping at the end of
@@ -828,7 +828,7 @@ transfer_pages(fs_volume* _volume, fs_vnode* _node, off_t pos,
 
 
 // SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 Coldfirex (RenkuOS)
+// SPDX-SnippetCopyrightText: 2026 Alan Shearer (RenkuOS)
 // SPDX-License-Identifier: MIT
 static status_t
 fs_read_pages(fs_volume* _volume, fs_vnode* _node, void*,
@@ -844,7 +844,7 @@ fs_read_pages(fs_volume* _volume, fs_vnode* _node, void*,
 
 
 // SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 Coldfirex (RenkuOS)
+// SPDX-SnippetCopyrightText: 2026 Alan Shearer (RenkuOS)
 // SPDX-License-Identifier: MIT
 static status_t
 fs_write_pages(fs_volume* _volume, fs_vnode* _node, void*,
@@ -1294,7 +1294,7 @@ fs_open(fs_volume* _volume, fs_vnode* _node, int openMode, void** _cookie)
 	cookie->last_notification = system_time();
 
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 Coldfirex (RenkuOS)
+	// SPDX-SnippetCopyrightText: 2026 Alan Shearer (RenkuOS)
 	// SPDX-License-Identifier: MIT
 	// We don't actually support uncached mode; the handling of user buffers in
 	// transfer_pages() would not be enough for that.
@@ -1514,7 +1514,7 @@ fs_free_cookie(fs_volume* _volume, fs_vnode* _node, void* _cookie)
 
 
 // SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 Coldfirex (RenkuOS)
+// SPDX-SnippetCopyrightText: 2026 Alan Shearer (RenkuOS)
 // SPDX-License-Identifier: MIT
 static status_t
 generic_unlink_locked(fs_volume* _volume, fs_vnode* _directory,
@@ -1542,7 +1542,7 @@ generic_unlink_locked(fs_volume* _volume, fs_vnode* _directory,
 
 
 // SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 Coldfirex (RenkuOS)
+// SPDX-SnippetCopyrightText: 2026 Alan Shearer (RenkuOS)
 // SPDX-License-Identifier: MIT
 static status_t
 fs_generic_unlink(fs_volume* _volume, fs_vnode* _directory, const char* name,
@@ -1571,7 +1571,7 @@ fs_unlink(fs_volume* _volume, fs_vnode* _directory, const char* name)
 
 
 // SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 Coldfirex (RenkuOS)
+// SPDX-SnippetCopyrightText: 2026 Alan Shearer (RenkuOS)
 // SPDX-License-Identifier: MIT
 static status_t
 rename_locked(fs_volume* _volume, fs_vnode* _oldDir, const char* oldName,
@@ -1674,7 +1674,7 @@ rename_locked(fs_volume* _volume, fs_vnode* _oldDir, const char* oldName,
 
 
 // SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 Coldfirex (RenkuOS)
+// SPDX-SnippetCopyrightText: 2026 Alan Shearer (RenkuOS)
 // SPDX-License-Identifier: MIT
 static status_t
 fs_rename(fs_volume* _volume, fs_vnode* _oldDir, const char* oldName,
