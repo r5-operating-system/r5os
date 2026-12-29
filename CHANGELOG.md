@@ -12,6 +12,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-29 - Tracker: design for a tidier window
+
+- **What changed:** design only, no code. `docs/design/tracker-window-mockup/` has a page and pictures of the window today beside the new one: quiet headings, rows of 30 (18 and 24 as choices), the selection as a band, a Kind column, short dates, names cut at the end, a status line, and scroll bars that come only when needed. In R5, R5 Modern and Classic, light and dark, with glass and without a GPU. Its `README.md` has the owner's choices and the class each part is in.
+- **Mistake:** the first pictures showed names with their extension. Tracker hides it by default.
+- **Limits:** nothing is built or tested. Not found out yet: whether other programs count on the fixed place of Tracker's scroll bars.
+
 ## 2026-12-29 - Intel graphics: the screen can share the card with another drawing driver
 
 - **Problem:** step L2b of `docs/design/GPU-LINUX-CORE.md` needs a second kernel driver on the Intel card. `intel_extreme` took the whole card when the screen opened and turned it off when it closed: a restart of app_server would have cleared the other driver's page table entries and its interrupt.
