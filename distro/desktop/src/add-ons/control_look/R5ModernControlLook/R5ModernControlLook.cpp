@@ -1645,6 +1645,20 @@ draw_tab(BView* view, BRect rect, const rgb_color& fill,
 	view->PushState();
 	// a region is in pixels: the rect itself (external review 1.9)
 	BRegion clip(rect);
+	if (!active) {
+		// not under the line it stands on: on a scaled screen the line can
+		// be narrower than its unit
+		BRect under(rect);
+		if (side == BControlLook::B_TOP_BORDER)
+			under.top = under.bottom;
+		else if (side == BControlLook::B_BOTTOM_BORDER)
+			under.bottom = under.top;
+		else if (side == BControlLook::B_LEFT_BORDER)
+			under.left = under.right;
+		else
+			under.right = under.left;
+		clip.Exclude(under);
+	}
 	view->ConstrainClippingRegion(&clip);
 	view->SetDrawingMode(B_OP_ALPHA);
 	view->SetHighColor(line);
@@ -1656,6 +1670,8 @@ draw_tab(BView* view, BRect rect, const rgb_color& fill,
 
 	if (!active) {
 		// an inactive tab stands on the line
+		clip.Set(rect);
+		view->ConstrainClippingRegion(&clip);
 		view->SetHighColor(line);
 		if (side == BControlLook::B_TOP_BORDER)
 			view->StrokeLine(rect.LeftBottom(), rect.RightBottom());

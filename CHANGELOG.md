@@ -12,6 +12,22 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-29 - Scale: lines have the same width everywhere (#6460)
+
+**Problem ([#6460](https://github.com/r5-operating-system/r5os/issues/6460)).** At 125, 150, 175 and 250 % a line of one unit was one pixel in one place and two in another. A button, a text field or a window could have one thick side. The buttons on a window tab were enlarged bitmaps and looked soft or uneven.
+
+**What changed.**
+- A line of one unit has one width everywhere: 1 pixel at 125, 150 and 175 %, 2 at 250 %. This is done in app_server's painter, so it reaches all programs. It remembers the last lines and fills of a window, and gives the pixel that is left over next to a line to what touches it (`R5ThinLines.h`).
+- The close and zoom buttons are drawn at the real size in R5, R5 Modern and Classic. The pixel left over inside a window border of one line has the panel colour.
+- A window border that is drawn again in part is given to the decorator as a whole at these steps; the clipping leaves out the rest.
+- At 100, 200 and 300 % nothing should change.
+
+**Limits.** Points, very short lines, other pen widths, special drawing modes, transforms and masks are as before. The edge that the compositor draws along round window corners still rounds to the nearest pixel: 2 at 150 and 175 %. The table, the rule and all limits are in `docs/design/SCALING.md`, "Lines of one width".
+
+**Mistakes on the way.** The first version gave the innermost line of a Classic border all spare pixels, 3 at 150 %. A limit of 256 remembered rectangles was too low: with the new tab buttons a part drawn again differed from the whole. It is 1024 now.
+
+**Tested on the host.** `scripts/test-r5-thin-lines.cpp` at all seven steps, and with address and undefined behaviour sanitizers at the four uneven ones. It fails when the old way of drawing is put back. The changed files of app_server and the decorators were read by R5's compiler for errors. **Not tested:** a build, QEMU, a real screen, and the speed.
+
 ## 2026-12-29 - exFAT: the last fixes of RenkuOS pull request 1309
 
 **Problem.** RenkuOS pull request [1309](https://github.com/RenkuOS/Source/pull/1309) (12akakor), which began with R5's exFAT writing, had 44 commits by 29 December. R5 has or solves almost all of them already. Three small things were missing:

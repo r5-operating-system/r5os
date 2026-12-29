@@ -185,10 +185,37 @@ drop_line_array(BPrivate::LinkReceiver& link)
 // SPDX-SnippetEnd
 
 
-//	#pragma mark -
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	#6460: tells the engine which view draws, and what stands for the clipping
+	its program asked for. The region that has to be drawn again is not a part
+	of it, so a partial update gives a line the same pixels.
+*/
+static void
+set_line_clipping(DrawingEngine* engine, const View* view)
+{
+	if (!engine->R5Map().IsFractional())
+		return;
+	uint64 hash = 14695981039346656037ULL;
+	BRegion region;
+	if (view->CurrentState() != NULL
+		&& view->CurrentState()->GetCombinedClippingRegion(&region)) {
+		for (int32 i = 0; i < region.CountRects(); i++) {
+			const clipping_rect r = region.RectAtInt(i);
+			const int32 sides[4] = { r.left, r.top, r.right, r.bottom };
+			for (int32 k = 0; k < 4; k++)
+				hash = (hash ^ (uint32)sides[k]) * 1099511628211ULL;
+		}
+		hash ^= 1;
+	}
+	engine->R5SetClipping(view, hash);
+}
+// SPDX-SnippetEnd
 
 
-#ifdef PROFILE_MESSAGE_LOOP
+/*!	Dispatches all view drawing messages.
+
 static int
 compare_message_profiles(const void* _a, const void* _b)
 {
@@ -2732,6 +2759,8 @@ ServerWindow::_DispatchViewDrawingMessage(int32 code,
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+	set_line_clipping(drawingEngine, fCurrentView);
+
 	// Display scaling: a mask is made for the map of what draws. That is
 	// another one after a move, and when Painter took over or let go.
 	if (fCurrentView->GetAlphaMask() != NULL
@@ -2789,6 +2818,7 @@ ServerWindow::_DispatchViewDrawingMessage(int32 code,
 			window->_UpdateCurrentDrawingRegion();
 			pause->engine->ConstrainClippingRegion(
 				&window->fCurrentDrawingRegion);
+			set_line_clipping(pause->engine, window->fCurrentView);
 			// a layer's picture holds the view's state meanwhile
 			// (Layer::RenderToBitmap()); Canvas::BlendLayer() sets it
 			// again itself

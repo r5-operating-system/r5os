@@ -39,9 +39,9 @@ public:
 									int32 maxCount);
 	virtual	bool				GetEdgeLine(rgb_color* color, float* width);
 
+protected:
 	virtual	void				UpdateColors(DesktopSettings& settings);
 
-protected:
 	virtual	void				GetComponentColors(Component component,
 									uint8 highlight, ComponentColors _colors,
 									Decorator::Tab* tab = NULL);
@@ -96,6 +96,12 @@ private:
 									BRect rect);
 			void				_DrawGlassButton(Decorator::Tab* tab,
 									BRect rect, bool zoom, bool pressed);
+			void				_DrawGlassSquare(BRect square, rgb_color base,
+									rgb_color line, float lineAlpha,
+									float fill, float highlight,
+									BRect behind = BRect(),
+									rgb_color behindColor = rgb_color(),
+									rgb_color behindLine = rgb_color());
 
 private:
 			Desktop*			fModernDesktop;
