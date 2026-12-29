@@ -29,6 +29,8 @@
 # "INTEL_GPU=FILE plant-m10-stick.sh maker" plants the first start of the GPU
 # Driver Kit: Intel's own core draws, on the Intel laptop only. "video" does the
 # same with the engine for video on (step V1 of docs/design/VIDEO-DECODE.md).
+# With FILMS=FOLDER it also puts the .webm films of that folder on the stick, and
+# the command film-test, which compares them.
 set -eu
 HAIKU=/home/nickr/r5os/haiku
 IMG="$HAIKU/generated.x86_64/r5-os-anyboot.iso"
@@ -204,6 +206,28 @@ ls $D/dev/graphics
 quit
 EOT
 	cmp "$STAGE/intel_gpu" "$STAGE/intel_gpu.back" || { echo "plant FAIL: intel_gpu differs" >&2; exit 1; }
+fi
+if [ "${1:-}" = video ] && [ -n "${FILMS:-}" ]; then
+	N=myfs/system/non-packaged
+	cp "$ROOT/distro/graphics/boot/film-test" "$STAGE/film-test"
+	chmod 755 "$STAGE/film-test"
+	{
+		printf '%s\n' "mkdir $N/bin" "mkdir $N/data" "mkdir $N/data/r5-films" \
+			"rm $N/bin/film-test" "cp :$STAGE/film-test $N/bin/film-test"
+		for film in "$FILMS"/*.webm "$FILMS"/*.webm.framemd5; do
+			name=$(basename "$film")
+			echo "rm $N/data/r5-films/$name"
+			echo "cp :$film $N/data/r5-films/$name"
+			echo "cp $N/data/r5-films/$name :$STAGE/$name"
+		done
+		echo "ls $N/bin"
+		echo "ls $N/data/r5-films"
+		echo quit
+	} | "$BFS" --start-offset 6291456 "$IMG"
+	for film in "$FILMS"/*.webm "$FILMS"/*.webm.framemd5; do
+		cmp "$film" "$STAGE/$(basename "$film")" \
+			|| { echo "plant FAIL: $film differs" >&2; exit 1; }
+	done
 fi
 # bfs_shell has no "put" (the old lines failed and still printed planted):
 # read both files back and stop when they differ.
