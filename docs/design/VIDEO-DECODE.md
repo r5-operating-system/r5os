@@ -17,11 +17,11 @@ Today the processor decodes every video in R5. Graphics cards have a separate pa
 
 **What people will notice, and when.** Nothing yet. The maker's drivers are off by default and in no released image, and video will be off inside them until the pictures have been compared on a real computer. After that: less work for the processor during a video, so probably less noise and a longer battery life, and 4K that plays smoothly where it does not now. None of that has been measured in R5.
 
-**What it asks of the owner.** Three sticks at most, and two of them can be the ones that the Driver Kit needs anyway. The old plan had six. Also a yes for the firmware files in section 8, and one for a new Mesa package.
+**What it asks of the owner.** Three sticks at most, and two of them can be the ones that the Driver Kit needs anyway. The old plan had six. The order and the firmware were decided on 29 Dec 2026 (decisions 5 and 6). A new Mesa package still needs a yes.
 
 "Not looked into yet" and "not known yet" in this document mean what they say: there is no source or measurement for it here.
 
-## Decisions of the owner (27 Dec 2026)
+## Decisions of the owner (27 and 29 Dec 2026)
 
 | # | Decision | Now |
 |---|---|---|
@@ -29,6 +29,8 @@ Today the processor decodes every video in R5. Graphics cards have a separate pa
 | 2 | **Route.** R5 gets its own FFmpeg 8.1 with Vulkan and without the GPL parts. FFmpeg's Vulkan decoder is used; R5 does not write its own | Stands, and is built |
 | 3 | **The fixed AMD sequences.** Steps for the video engine may be added to R5's own AMD driver, without a change to an existing step | It concerned `radeon_hd`, and nothing of it was built. With the advice of section 9 nothing uses it: `radeon_hd` gets no video, its fixed sequences stay as they are, and `amdgpu` brings an order of its own. The permission stays for the day that `radeon_hd` does need video |
 | 4 | **H.265 on Intel.** The GuC and HuC firmware are part of the Intel work from the start | Stands. R5 has to ask for it, because Intel's driver leaves it off on this generation (section 4) |
+| 5 | **Order** (29 Dec 2026). Intel first, then AMD | Section 9 |
+| 6 | **Firmware** (29 Dec 2026). The four files for Comet Lake may be in R5: `kbl_guc_70.1.1`, `kbl_huc_4.0.0`, `cml_guc_70.1.1` and `cml_huc_4.0.0`. The same for AMD's video firmware: `green_sardine_vcn`, for the AMD test computer | Not added yet. Files for other chips are a new question, with the steps that bring those chips |
 
 ## 1. What there is
 
@@ -263,7 +265,7 @@ Nothing changes in the Haiku API or ABI. An application that reads frames gets t
 
 ## 8. Licences and patents
 
-These are facts for the owner, not legal advice. **No firmware was downloaded for this rewrite, and none comes in without the owner's yes.**
+These are facts for the owner, not legal advice. **No firmware was downloaded for this rewrite, and none comes in without the owner's yes.** Decision 6 is that yes for the two test computers.
 
 ### Firmware
 
@@ -284,7 +286,8 @@ The names are from Linux 7.3.11 (`intel_uc_fw.c`, `amdgpu_vcn.c`, `amdgpu_uvd.c`
 
 - `LICENSE.amdgpu` is the licence of the AMD firmware that R5 has already. `LICENSE.i915` allows passing the files on in binary form without changes, with the notice, forbids reverse engineering, and has a limited patent licence for use with an operating system under an OSI-approved licence. `LICENSE.xe` and `LICENSE.radeon` were not read.
 - On Intel "H.265" may turn out to be "H.265 and VP9" (section 10, point 4).
-- **To ask the owner now:** the two `kbl` files, and the two `cml` files for later revisions. `green_sardine_vcn` is in the question that #6413 asks already, with three others.
+- **Agreed on 29 Dec 2026:** the two `kbl` files, the two `cml` files for later revisions, and `green_sardine_vcn`. The start of AMD's core needs three more that are not for video (`green_sardine_asd`, `_ta` and `_sdma`); #6413 asks for those.
+- Each file comes in with its SHA-256 and licence in `THIRD_PARTY_NOTICES.md` and `docs/LICENSING.md`, and the licence text beside it.
 - The layer reads firmware without comparing it with a table of SHA-256 (`linux-layer/README.md`). That table has to be there before any of these files is in an image.
 
 ### The rest
@@ -327,7 +330,7 @@ This says what is no longer needed if the maker's core works. For Intel a real c
 
 ### The order: Intel first
 
-**Advice: Intel first, together with the open checks of L4. AMD right after it, on the stick of L5.**
+**Intel first (decision 5), together with the open checks of L4. AMD right after it, on the stick of L5.**
 
 - Intel's core draws on a real computer and AMD's has not started on one.
 - ANV's flag is no reason to wait. Linux gave the right pictures on the same computer with it.
