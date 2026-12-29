@@ -94,7 +94,7 @@ A video opens in MediaPlayer. A moving picture is shown still.
 
 `icons/` has them as SVG. The first line of each names its source: `haiku/data/artwork/icons` (MIT), or `icons/svg` of this repository for Notifications, Check and the warning. The cross and the dots are line glyphs. The program would draw the vector icon at 16 or 20 pixels, not these files.
 
-The program's own icon is still to be drawn. Haiku's chat icon stands in for it.
+The owner chose Postan's own five icons on 29 Dec 2026: `postan` for the program, and `postan-login`, `postan-browser`, `postan-code` and `postan-not-found` for the four sign-in windows. They are in `icons/`, written by `scripts/generate-postan-icons.py`; `docs/ICONS.md` describes them. The page reads them from there, so it needs that change in the same checkout.
 
 ## Not found out yet
 
