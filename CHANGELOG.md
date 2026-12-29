@@ -24,8 +24,8 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Stop:** the download ends at once and can go on later. A Stop up to the last step is carried out; after that there is nothing to stop and the question closes.
 - **Texts:** the PowerShell lines have the quotes and braces they need, and R5 Setup no longer says that it turns Fast Startup off by itself.
 - **Limits:** no way back to the download after "I already have the file" (#6415). `docs/design/WINDOWS-SETUP.md` is in #5496 and does not describe these changes yet.
-- **Tested:** not yet: the workflow has not run on this change when this line was written.
-- **Not tested:** on a real PC, with real firmware or BitLocker. In the window itself: Stop during the download, the screen after a power cut, and the texts after an uninstall.
+- **Tested:** in the `windows setup` workflow on GitHub's Windows (29 Dec 2026, `a669cd7f76`), with virtual disks and the firmware's variables as files. New there: an uninstall that stopped after the first partition, and one that stopped before Windows had its space back, both go on; an install that stopped after its last step is completed; a copy that runs goes at the restart and the new one stays; another system's entry with R5's number stays; every way to remove 10 elements from fs_shell's hash table; 199,955 made-up disks on which the largest size always fits; 2 GiB still to come gives 2,112 MiB less to choose; and `R5Setup.exe` works with 14 files that are no DLLs next to it. Three runs before it failed: two on `cryptbase.dll`, one on a wrong name in the build.
+- **Not tested:** on a real PC, with real firmware or BitLocker. In the window itself: Stop during the download, the screen after a power cut, and the texts after an uninstall. One of the 28 pictures of the last two runs, "Done", had a black panel; the other run of the same commit drew it well. The cause is not known yet (#6415).
 
 ## 2026-12-29 - R5 Setup for Windows: fixes after an outside review
 
