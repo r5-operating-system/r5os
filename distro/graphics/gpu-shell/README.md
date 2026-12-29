@@ -73,4 +73,4 @@ The fence page of a program stays until the program ends, also when it has no op
 `scripts/test-linux-i915.sh` puts Intel's own driver under it (`distro/graphics/linux-layer/README.md`).
 `scripts/check-linux-layer-haiku.sh` compiles the shell with Haiku's compiler and links it against the kernel.
 
-**All of this is on a PC.** The shell has not run in R5's kernel, and no real card was under it.
+**All of this is on a PC.** On a real card the shell has run once, with `i915` under it (29 Dec 2026, `CHANGELOG.md`).

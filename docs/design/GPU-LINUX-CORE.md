@@ -434,6 +434,19 @@ It stops when L2 cannot be built without GPL code, when the screen cannot be kep
 
 **L3 on 29 Dec 2026.** The shell is in `distro/graphics/gpu-shell/`; its README says how it differs from R5's own core and what it leaves out. On a PC, with a made-up card, the row above passes, but for one part. Of section 3, two tests are there: a call of Linux is refused, and `scripts/check-pr-policy.py` refuses a program that includes a header of the layer (`layer-inside`). The rest needs a driver, so it comes with step L4. The shell compiles with Haiku's compiler and links against the kernel. It has not run in R5. Since 29 Dec 2026 Linux's own `i915` runs under the shell on a PC too, with a made-up card. The part that loads it in R5 is not written yet. The optional list of buffers in `CS_SUBMIT` (section 7) is not in it yet, because that changes the interface.
 
+**L4, the first start on a real card, 29 Dec 2026.** Intel's core drew the desktop on Comet Lake (8086:9b41), at the first try, while `intel_extreme` kept the screen: about five and a half minutes, with the compositor, Skia, VulkanTeapot and Zink, and a normal shutdown. The log has no hang, reset or panic. `CHANGELOG.md` has the numbers.
+
+| Asked of L4 | State | The smallest way to show it |
+|---|---|---|
+| The picture stays, Vulkan draws | Seen | |
+| Enough buffers for a long session | The limits of `i915` are not passed on yet (64 MB for one buffer, 512 for one program) | After the repair: no "BO_CREATE refused" in the log |
+| Two programs are kept apart | Open | `r5-gpu-isolation`, `r5-gpu-isolation pair` |
+| The computer refuses to sleep and says why | Open | Choose Sleep once |
+| The speed against R5's own driver | Open | The same programs in two starts, the second with `gpu_maker_core false`; both with an empty pipeline cache |
+| A hang is repaired | Open. `gpu_hang_test` is only in R5's own core | A program that sends a job without an end; after it a normal job has to finish and the desktop has to go on |
+| app_server can start again | Open | Stop app_server from outside, as the last test; the desktop has to come back on the card |
+| No register of the screen is written by the core | Open (section 14) | A list of the writes, compared on a PC |
+
 ### All cards, old and new
 
 The goal is every AMD and Intel card (section 17). These tables say which driver knows a family, in which step it comes, and what is missing. They were read on 29 Dec 2026 in Linux 7.3.11 (`i915_pci.c`, `intel_uc_fw.c`, `xe_pci.c`, `radeon_family.h`, `amdgpu_drv.c`, `amdgpu_discovery.c`, `dc_resource.c`), in Mesa 26.3.2, in the device table of `intel_extreme`, and in its check for sharing a card (step L2b). A family counts as supported only after it has started on a real computer. "Not looked up yet" means just that.

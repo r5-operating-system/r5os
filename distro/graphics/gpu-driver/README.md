@@ -2,7 +2,7 @@
 <!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors -->
 # A driver of R5 with the maker's core
 
-For the proof in `docs/design/GPU-LINUX-CORE.md`, step L2. **It has not run on a card or in R5's kernel,** it is not in an image, and it is off.
+For the proof in `docs/design/GPU-LINUX-CORE.md`, step L2. It has run on one card, once: Comet Lake, 29 Dec 2026 (`CHANGELOG.md`). It is not in a released image, and it is off.
 
 `Driver.cpp` is the kernel add-on: it reads the settings, starts the layer and the core, puts R5's shell on top, and gives programs the node. It is the same for every maker. `Intel.cpp` is what only Intel's card needs. The add-on is called `intel_gpu`.
 
