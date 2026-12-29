@@ -110,9 +110,25 @@ static const model_bank kModelBanks[] = {
 static const uint32 kGuMiscImr = 0x444f4;
 
 
+/* Panel self refresh of an Ice Lake, behind bit 19 of DE_MISC. Whether the
+ * hardware reports it again while its own bit is set is not known; the model
+ * takes the worst case. */
+static const uint32 kPsrImr = 0x64834;
+
+
+static inline bool
+model_is_ice_lake()
+{
+	return (gModel.deviceID & 0xff00) == 0x8a00;
+}
+
+
 static uint32
 model_pending(uint32 imr)
 {
+	if (imr == 0x44464 && model_is_ice_lake()
+		&& (gModel.registers[kPsrImr + 4] & ~gModel.registers[kPsrImr]) != 0)
+		gModel.registers[imr + 4] |= (1u << 19) & ~gModel.registers[imr];
 	return gModel.registers[imr + 4] & gModel.registers[imr + 8];
 }
 
@@ -168,6 +184,8 @@ model_is_identity(uint32 reg)
 		if (reg == bank.imr + 4)
 			return true;
 	}
+	if (reg == kPsrImr + 4)
+		return model_is_ice_lake();
 	return reg == kGuMiscImr + 4 || reg == 0x190018 || reg == 0x19001c;
 }
 

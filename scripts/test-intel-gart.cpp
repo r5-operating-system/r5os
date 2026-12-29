@@ -6,6 +6,7 @@
  * on a page table that is plain memory. A second aperture is refused and
  * leaves the first one as it was; freeing memory touches its own entries only.
  */
+#include <sanitizer/lsan_interface.h>
 #include <errno.h>
 #include <map>
 #include <set>
@@ -166,6 +167,9 @@ status_t acquire_sem(sem_id) { return B_OK; }
 status_t release_sem(sem_id) { return B_OK; }
 
 
+static uint16 sBridgeID = 0x9b61, sDisplayID = 0x9b41;
+
+
 static long
 nth_pci(long index, pci_info* info)
 {
@@ -174,14 +178,14 @@ nth_pci(long index, pci_info* info)
 	if (index == 0) {
 		info->class_base = PCI_bridge;
 		info->class_sub = PCI_host;
-		info->device_id = 0x9b61;
+		info->device_id = sBridgeID;
 		return B_OK;
 	}
 	if (index != 1)
 		return B_ENTRY_NOT_FOUND;
 	info->class_base = PCI_display;
 	info->device = 2;
-	info->device_id = 0x9b41;
+	info->device_id = sDisplayID;
 	info->u.h0.base_registers[0] = kRegisters;
 	info->u.h0.base_register_sizes[0] = kBar;
 	info->u.h0.base_registers[2] = kApertureBase;
@@ -318,6 +322,26 @@ main()
 	CHECK(sAreas.empty());
 
 	gart_modules[0]->std_ops(B_MODULE_UNINIT);
+
+	/* the six Ice Lakes are graphics version 11 here too */
+	int iceLakes = 0;
+	for (const supported_device& device : kSupportedDevices) {
+		if ((device.display_id & 0xff00) != 0x8a00)
+			continue;
+		iceLakes++;
+		sBridgeID = device.bridge_id;
+		sDisplayID = device.display_id;
+		/* rows with the same bridge: Haiku's intel_init() loses the type of
+		 * each one it tries before the right one, 4 bytes at a start */
+		__lsan_disable();
+		CHECK(gart_modules[0]->std_ops(B_MODULE_INIT) == B_OK);
+		__lsan_enable();
+		CHECK(sInfo.type->InGroup(INTEL_GROUP_ICL));
+		CHECK(sInfo.type->Generation() == 11);
+		gart_modules[0]->std_ops(B_MODULE_UNINIT);
+	}
+	CHECK(iceLakes == 6);
+
 	munmap(sAperture, kAperture);
 	free(sBar);
 	if (sFailures != 0) {

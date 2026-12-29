@@ -12,6 +12,15 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-29 - Intel graphics: Ice Lake is driven as graphics version 11
+
+- **Problem:** the six Ice Lake chips stand in Haiku's device table as Coffee Lake (Haiku `7f2dcab0e6`, which gives no reason). So `intel_extreme` used the interrupt registers of graphics version 9 and never turned on the master interrupt of version 11 (`0x190010`). Without it the screen's blank interrupts should not arrive. That is read in the code; nobody has seen it on a computer.
+- **What changed:** Ice Lake has its own group, `INTEL_GROUP_ICL`, version 11, in `intel_extreme` and `intel_gart` (`intel_device_model()`; Haiku's rows stay as they are). The interrupt of panel self refresh is masked and cleared before the handler comes. Another drawing driver can now share the card (#6399 refused Ice Lake because of this table).
+- **DisplayPort:** the table alone was not enough. As version 9 the driver read the link rate from registers of Skylake, which Linux does not use on Ice Lake; as version 11 it would have assumed 2.7 Gbit/s. An external screen that works today could have gone dark. On ports A and B the driver now reads the rate from the PLL that the firmware set. On ports C to F (USB-C) it leaves the firmware's values alone.
+- **Mistake on the way:** the first report on this said that a laptop's own panel could go dark. It runs on the eDP transcoder, and the driver does not write the link values there.
+- **Limits:** an HDMI mode other than the firmware's still does not get its own clock on Ice Lake and Jasper Lake. Jasper Lake did not change. `docs/GRAPHICS.md`, "Ice Lake in intel_extreme".
+- **Tested:** no Ice Lake computer was available, so none of this has run on one. On a PC: `scripts/test-intel-share.cpp` runs every case on a model of an Ice Lake too, `scripts/test-intel-gart.cpp` starts with each of the six, and the new `scripts/test-intel-icelake-pll.cpp` reads back every DisplayPort rate from the register values in Linux's tables. Twelve faults put in on purpose were all found. The changed files pass a syntax check with R5's compiler. Nothing was linked and no image was built.
+
 ## 2026-12-29 - Intel graphics: the screen can share the card with another drawing driver
 
 - **Problem:** step L2b of `docs/design/GPU-LINUX-CORE.md` needs a second kernel driver on the Intel card. `intel_extreme` took the whole card when the screen opened and turned it off when it closed: a restart of app_server would have cleared the other driver's page table entries and its interrupt.
