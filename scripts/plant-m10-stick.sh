@@ -34,6 +34,8 @@
 # "AMD_GPU=FILE plant-m10-stick.sh amd" plants the first picture of AMD's own
 # driver (step L5 of docs/design/GPU-LINUX-CORE.md): radeon_hd is blocked, as
 # "Turn off driver" in Device Manager does it, and app_server draws in software.
+# "INTEL_GPU=FILE plant-m10-stick.sh screen" is the same for Intel's own screen code
+# (step L4b), with the add-on intel_gpu_screen. intel_extreme steps aside by itself.
 set -eu
 HAIKU=/home/nickr/r5os/haiku
 IMG="$HAIKU/generated.x86_64/r5-os-anyboot.iso"
@@ -147,6 +149,17 @@ maker|video)
 	fi
 	cp "$INTEL_GPU" "$STAGE/intel_gpu"
 	;;
+screen)
+	# As amd: only the screen is new. The image must be from this tree, because
+	# an older intel_extreme does not step aside.
+	[ -f "${INTEL_GPU:-}" ] || { echo "plant FAIL: INTEL_GPU is no file" >&2; exit 1; }
+	"$GIT" -C "$WINROOT" show "HEAD:distro/graphics/boot/radeon_hd" > "$STAGE/radeon_hd"
+	printf '%s\n' gpu_maker_core\ true gpu_maker_screen\ true gpu_debug\ true \
+		intel_ring\ false intel_fence\ false intel_kernel\ false \
+		gpu_present\ false gpu_opengl\ false gpu_compositor\ false \
+		> "$STAGE/intel_extreme"
+	cp "$INTEL_GPU" "$STAGE/intel_gpu_screen"
+	;;
 amd)
 	# Only the screen is new here, so the card does not draw the desktop.
 	# AMD_GPU is the add-on that check-linux-layer-haiku.sh -d builds from this
@@ -161,7 +174,7 @@ amd)
 	;;
 '') "$GIT" -C "$WINROOT" show "HEAD:distro/graphics/boot/radeon_hd" > "$STAGE/radeon_hd" ;;
 *)
-	echo "plant-m10-stick: unknown stick '$1' (none, perf1, p6, p6x1d, p6x1e, p6x1f, p6x1g, p6x1h, p7, i8, intel, maker, video or amd)" >&2
+	echo "plant-m10-stick: unknown stick '$1' (none, perf1, p6, p6x1d, p6x1e, p6x1f, p6x1g, p6x1h, p7, i8, intel, maker, video, screen or amd)" >&2
 	exit 1
 	;;
 esac
@@ -202,7 +215,7 @@ quit
 EOT
 	names="$names intel_extreme"
 fi
-for gpu in intel_gpu amd_gpu; do
+for gpu in intel_gpu intel_gpu_screen amd_gpu; do
 	[ -f "$STAGE/$gpu" ] || continue
 	D=myfs/system/non-packaged/add-ons/kernel/drivers
 	"$BFS" --start-offset 6291456 "$IMG" <<EOT

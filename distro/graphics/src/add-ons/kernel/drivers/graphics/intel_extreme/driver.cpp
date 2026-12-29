@@ -23,6 +23,7 @@
 #include "r5_gpu_checks.h"
 
 #include <driver_settings.h>
+#include <intel_maker_screen.h>
 // SPDX-SnippetEnd
 
 #include <AGP.h>
@@ -418,6 +419,16 @@ init_hardware(void)
 	status = get_next_intel_extreme(&cookie, info, type);
 
 	put_module(B_PCI_MODULE_NAME);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (status == B_OK && (intel_driver_is_loaded(INTEL_SCREEN_DRIVER)
+			|| intel_maker_screen_is_wanted())) {
+		dprintf(DEVICE_NAME ": the card is for Intel's own driver, "
+			INTEL_SCREEN_DRIVER "\n");
+		return B_NOT_ALLOWED;
+	}
+// SPDX-SnippetEnd
 	return status;
 }
 

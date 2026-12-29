@@ -43,6 +43,14 @@ void intel_card_count(struct intel_card_counts* counts);
 void intel_card_show(void);
 unsigned int intel_card_register(unsigned int offset);
 
+/* only for i915 with the screens (intel_card_screen.c): a panel of 1920 by 1200 */
+#define INTEL_PANEL_WIDTH	1920
+#define INTEL_PANEL_HEIGHT	1200
+/* what the panel shows there; 0xdead0001 and so on when it shows nothing */
+unsigned int intel_card_pixel(unsigned int x, unsigned int y);
+/* whether it has power, and its light in 1/1000 */
+int intel_card_panel(int* _light);
+
 /* the firmware that the system has, from before the card is plugged in */
 enum {
 	INTEL_FILES_NONE, INTEL_FILES_GOOD,

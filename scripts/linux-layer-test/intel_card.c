@@ -59,6 +59,8 @@
 #define SMALL_IN_RESET	0x1
 #define MAILBOX			0x138124
 #define MAILBOX_READY	0x80000000u
+#define SCREEN_START	0x40000		/* the engines have nothing in between */
+#define SCREEN_END		0x80000
 
 /* registers of an engine, from its base */
 #define RING_TAIL		0x30
@@ -141,7 +143,11 @@ static struct engine sEngines[INTEL_ENGINES] = {
 	{ "enhance", 0x1a000, 3, 0, 0x40, 0x10 },
 };
 
+#ifdef R5_I915_SCREEN
+enum { BRIDGE, CARD, CHIPSET, DEVICES };
+#else
 enum { BRIDGE, CARD, DEVICES };
+#endif
 
 static unsigned char sConfig[DEVICES][4096];
 static char* sRegisters;
@@ -206,6 +212,7 @@ set_masked(unsigned int offset, uint32_t value)
 
 
 #include "intel_card_small.c"
+#include "intel_card_screen.c"
 
 
 static uint32_t
@@ -224,6 +231,9 @@ master_level(void)
 	i = BANKS + SMALL_BANK * 0x10;
 	if ((get(i + 8) & get(i + 12) & SMALL_IRQ) != 0)
 		level |= SMALL_MASTER;
+#ifdef R5_I915_SCREEN
+	level |= screen_level();
+#endif
 	return level;
 }
 
@@ -356,6 +366,10 @@ register_written(unsigned int offset, uint32_t value)
 	}
 	if (small_written(offset, value))
 		return;
+#ifdef R5_I915_SCREEN
+	if (screen_written(offset, value))
+		return;
+#endif
 	switch (offset) {
 		case MASTER_IRQ:
 			set(offset, value & MASTER_ENABLE);
@@ -420,8 +434,13 @@ host_register_read(const volatile void* address, unsigned int size)
 	pthread_mutex_lock(&sLock);
 	if (offset == MASTER_IRQ)
 		value = get(offset) | master_level();
-	else if (offset % ENGINE_SPACE == RING_TIME)
+	else if (offset % ENGINE_SPACE == RING_TIME
+			&& (offset < SCREEN_START || offset >= SCREEN_END))
 		value = (uint32_t)clock_ticks();
+#ifdef R5_I915_SCREEN
+	else if (size == 4 && screen_read(offset, (uint32_t*)&value))
+		;
+#endif
 	else
 		memcpy(&value, sRegisters + offset, size);
 	pthread_mutex_unlock(&sLock);
@@ -471,6 +490,9 @@ host_register_write(volatile void* address, unsigned long long value,
 		register_written(offset + 4, value >> 32);
 	} else
 		memcpy(sRegisters + offset, &value, size);
+#ifdef R5_I915_SCREEN
+	screen_line(master_level());
+#endif
 	pthread_cond_broadcast(&sChanged);
 	pthread_mutex_unlock(&sLock);
 }
@@ -1026,6 +1048,11 @@ interrupt_main(void* unused)
 		void (*owner)(unsigned int) = sOwner;
 		uint32_t level = master_level();
 
+#ifdef R5_I915_SCREEN
+		if (!screen_interrupt(level))
+			pthread_cond_wait(&sChanged, &sLock);
+		continue;
+#endif
 		if (level == 0 || owner == NULL
 				|| (get(MASTER_IRQ) & MASTER_ENABLE) == 0) {
 			pthread_cond_wait(&sChanged, &sLock);
@@ -1094,6 +1121,13 @@ intel_card_plug(unsigned long start, unsigned long bytes)
 	set(MASTER_IRQ, MASTER_ENABLE);
 	for (i = 0; i < INTEL_ENGINES; i++)
 		pthread_create(&sEngines[i].thread, NULL, engine_main, &sEngines[i]);
+#ifdef R5_I915_SCREEN
+	/* the bridge of a Comet Lake to slow devices, by which i915 knows the rest */
+	*(uint32_t*)&sConfig[CHIPSET][0x00] = 0x02848086;
+	*(uint32_t*)&sConfig[CHIPSET][0x08] = 0x06010000;
+	*(uint32_t*)&sConfig[CARD][0xfc] = FIRMWARE_PAGE;
+	screen_plug();
+#endif
 	pthread_create(&sInterrupts, NULL, interrupt_main, NULL);
 }
 
@@ -1102,6 +1136,9 @@ void
 intel_card_set_device(unsigned short device)
 {
 	*(uint16_t*)&sConfig[CARD][0x02] = device;
+#ifdef R5_I915_SCREEN
+	screen_set_device(device);
+#endif
 }
 
 
@@ -1125,6 +1162,9 @@ intel_card_unplug(void)
 	for (i = 0; i < INTEL_ENGINES; i++)
 		pthread_join(sEngines[i].thread, NULL);
 	pthread_join(sInterrupts, NULL);
+#ifdef R5_I915_SCREEN
+	screen_unplug();
+#endif
 	if (sOwner != NULL)
 		host_fail("the driver kept the interrupt");
 	if (sMaps != 0)
@@ -1226,6 +1266,10 @@ find(int bus, int device, int function)
 {
 	if (bus == 0 && function == 0 && (device == 0 || device == 2))
 		return device == 0 ? BRIDGE : CARD;
+#ifdef R5_I915_SCREEN
+	if (bus == 0 && function == 0 && device == 0x1f)
+		return CHIPSET;
+#endif
 	return -1;
 }
 
@@ -1239,7 +1283,7 @@ lx_haiku_pci_get_nth(int index, struct lx_haiku_pci_info* info)
 		return -ENOENT;
 	config = sConfig[index];
 	memset(info, 0, sizeof(*info));
-	info->device = index == CARD ? 2 : 0;
+	info->device = index == BRIDGE ? 0 : index == CARD ? 2 : 0x1f;
 	info->vendor_id = *(const uint16_t*)&config[0x00];
 	info->device_id = *(const uint16_t*)&config[0x02];
 	info->subsystem_vendor_id = *(const uint16_t*)&config[0x2c];
@@ -1289,6 +1333,12 @@ lx_haiku_pci_write(int bus, int device, int function, int offset, int size,
 		return;
 	}
 	pthread_mutex_lock(&sLock);
+#ifdef R5_I915_SCREEN
+	/* the card is all i915's */
+	if (offset != 0x04)
+		;
+	else
+#endif
 	if (offset == 0x04 && (value & 0x6) != 0x6)
 		wrong("the driver switches the card off", NULL, value);
 	else if (offset != 0x04)
@@ -1298,6 +1348,55 @@ lx_haiku_pci_write(int bus, int device, int function, int offset, int size,
 }
 
 
+#ifdef R5_I915_SCREEN
+static bool sHasMessage;
+static void* sWindow;
+static void* sFirmware;
+
+
+int
+lx_haiku_pci_enable_msi(int bus, int device, int function)
+{
+	if (find(bus, device, function) != CARD || sHasMessage)
+		host_fail("the wrong device gets an interrupt");
+	sHasMessage = true;
+	return 24;
+}
+
+
+void
+lx_haiku_pci_disable_msi(int bus, int device, int function)
+{
+	if (!sHasMessage || sHook != NULL)
+		host_fail("the interrupt goes too early");
+	sHasMessage = false;
+}
+
+
+void*
+lx_haiku_install_interrupt(unsigned int vector, void (*hook)(void*), void* data)
+{
+	if (vector != 24 || !sHasMessage)
+		host_fail("the driver wants the interrupt of something else");
+	pthread_mutex_lock(&sLock);
+	sHookData = data;
+	sHook = hook;
+	pthread_cond_broadcast(&sChanged);
+	pthread_mutex_unlock(&sLock);
+	return &sHook;
+}
+
+
+void
+lx_haiku_remove_interrupt(void* handle)
+{
+	pthread_mutex_lock(&sLock);
+	sHook = NULL;
+	while (sHookRuns)
+		pthread_cond_wait(&sChanged, &sLock);
+	pthread_mutex_unlock(&sLock);
+}
+#else
 int
 lx_haiku_pci_enable_msi(int bus, int device, int function)
 {
@@ -1325,11 +1424,32 @@ void
 lx_haiku_remove_interrupt(void* handle)
 {
 }
+#endif
 
 
 void*
 lx_haiku_map_physical(unsigned long long physical, unsigned long size, int type)
 {
+#ifdef R5_I915_SCREEN
+	/*	The window on the card's memory. i915 asks for it, and has no reason to use
+		it here: who looks through it stops the test. */
+	if (physical == WINDOW && size <= WINDOW_SIZE) {
+		void* window = mmap(NULL, WINDOW_SIZE, PROT_NONE,
+			MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+
+		if (window == MAP_FAILED)
+			abort();
+		__atomic_add_fetch(&sMaps, 1, __ATOMIC_SEQ_CST);
+		sWindow = window;
+		return window;
+	}
+#endif
+#ifdef R5_I915_SCREEN
+	if (physical == FIRMWARE_PAGE && size == FIRMWARE_SIZE && sFirmware == NULL) {
+		__atomic_add_fetch(&sMaps, 1, __ATOMIC_SEQ_CST);
+		return sFirmware = firmware_page();
+	}
+#endif
 	if (physical < REGISTERS || physical + size > REGISTERS + REGISTERS_SIZE) {
 		wrong("the driver maps what is not its own", NULL, physical);
 		return NULL;
@@ -1343,6 +1463,15 @@ lx_haiku_map_physical(unsigned long long physical, unsigned long size, int type)
 void
 lx_haiku_unmap_physical(void* address)
 {
+#ifdef R5_I915_SCREEN
+	if (address == sWindow) {
+		munmap(sWindow, WINDOW_SIZE);
+		sWindow = NULL;
+	} else if (address == sFirmware) {
+		free(sFirmware);
+		sFirmware = NULL;
+	}
+#endif
 	__atomic_sub_fetch(&sMaps, 1, __ATOMIC_SEQ_CST);
 }
 

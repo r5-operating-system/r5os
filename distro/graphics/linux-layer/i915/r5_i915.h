@@ -3,8 +3,9 @@
  * SPDX-License-Identifier: MIT
  *
  * Intel's driver i915 as a core under R5's shell (r5_core.h), for the driver of
- * R5 that has the card: it keeps the screen, the interrupt and the settings on
- * the bus. Only plain types.
+ * R5 that has the card. It is built in two ways. Without screens R5's driver keeps
+ * the screen, the interrupt and the settings on the bus. With R5_I915_SCREEN all of
+ * the card is i915's. Only plain types.
  */
 #ifndef R5_I915_H
 #define R5_I915_H
@@ -18,10 +19,15 @@ extern "C" {
 #endif
 
 
+struct drm_device;
+
 struct r5_i915_host {
 	void*		cookie;
 	/* where the card is on the bus */
 	int			bus, device, function;
+
+	/* The rest but "video" is only for i915 without the screens. */
+
 	/*	The part of the card's table of addresses that the screen uses: whole
 		pages. i915 leaves it as it is. */
 	uint64_t	screen_start;
@@ -43,8 +49,22 @@ extern const struct r5_core_ops kI915Core;
 	"host" must stay where it is until r5_i915_stop(). R5_CORE_NOT_SUPPORTED: not
 	a card for this driver, or one that this connection does not know. */
 int r5_i915_start(const struct r5_i915_host* host, struct r5_core_card** _card);
+/*	Whether its engines run. Without the screens a card whose engines do not start
+	is refused, so then it is always so just after the start. */
+int r5_i915_draws(struct r5_core_card* card);
 /* every file, buffer and fence is given back already */
 void r5_i915_stop(struct r5_core_card* card);
+
+/* #pragma mark - only with the screens */
+
+/*	The computer is going to restart or go off. The card comes to rest; nothing is
+	given back, and only r5_i915_stop() may be called after it. */
+void r5_i915_rest(struct r5_core_card* card);
+/* its screens, for r5_drm_screen.h */
+struct drm_device* r5_i915_screen_device(struct r5_core_card* card);
+
+/* #pragma mark - only without the screens */
+
 /*	In the interrupt, and after the master interrupt was switched off; "master" is
 	what that register said. */
 void r5_i915_interrupt(uint32_t master);

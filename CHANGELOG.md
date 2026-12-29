@@ -12,6 +12,25 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-29 - Intel's own driver shows the built-in panel itself (step L4b), off by default
+
+- **Problem:** with Intel's own driver, `intel_extreme` kept the screen. R5 is weakest there on Intel: no second screen, and an external one was never tried.
+- **What changed:** a second add-on, `intel_gpu_screen`, is Linux's `i915` with all of its screen code. It has the whole card, its interrupt and its screens. app_server reaches it through the same accelerant and the same calls as AMD's (`r5_screen`). This first part is one screen, the built-in panel first, with one picture.
+- **`intel_gpu` stays as it ran on the real card,** for who leaves the screen with `intel_extreme`.
+- **On:** `gpu_maker_core true` and `gpu_maker_screen true` in the settings of `intel_extreme`. All three drivers ask one question (`intel_maker_screen.h`), so that two of them never have the card.
+- **The way back:** a start without a picture happens once. `intel_extreme_screen_start` is written before it and removed when a screen shows a picture. While it is there, `intel_extreme` has the card. In the start that fails the screen can be black until a restart. Safe mode never uses it.
+- **Engines that do not start:** the panel still shows its picture, and programs hear that there is no card to draw with. A video firmware that causes it is not tried again at the next start.
+- **GPL files:** none is in it. R5 wrote its own for the slow wires to a screen (I2C) and for what the screen code asks of ACPI. Left out are panels on DSI, protected films and sound over HDMI (#6461).
+- **A picture that would stand still:** `i915` lets the card and the panel keep a copy of the picture (FBC and PSR), and has to hear when it changes. The processor draws in it and tells nobody, so both are off with the screens. That costs some battery. Found while reading; the test's card now watches for it.
+- **A panel that would stay dark:** `i915` goes on with the light that it finds. When that is off at 0, on Linux another program raises it. R5 has none, so the driver starts it at full. Found in the test.
+- **In the layer:** a message of a driver without an end of line gets one, so the next message no longer sticks to it.
+- **Found in the test of `i915`:** the clock of "the card is lost" ran before the card had started. A slow start left no time for a job to hang, and the test failed without a fault in the driver.
+- **Found in the test of the layer:** its memory had grown to 192 MB, but its table of cache settings still counted for 64 MB. So two pages could share a place in it, and a good page looked wrong.
+- **In the scripts:** the check with Haiku's compiler builds `i915` with and without screens one after the other; the second used to fail on the files of the first. `test-linux-layer.sh` says when it ran out of time, and `LIMIT` gives it more.
+- **For the test stick:** `INTEL_GPU=FILE scripts/plant-m10-stick.sh screen`, with an image from this tree.
+- **Limits:** no second screen, no cable that comes or goes, no pointer in hardware, no change of brightness, no sleep.
+@@TESTED@@
+
 ## 2026-12-29 - Intel: Mesa offers video when the kernel has a video engine (not built yet)
 
 **Problem.** Mesa's Intel driver hides its video decoder behind `ANV_DEBUG=video-decode`. `r5-video-test` sets that for itself, so the ten films ran. MediaPlayer does not, and would never see the decoder.

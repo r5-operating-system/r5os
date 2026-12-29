@@ -53,6 +53,7 @@ static Card* sCard;
 static bool sSensors;
 static bool sVideo;
 static bool sScreen;
+static bool sDraws;
 static const char* sScreenNode;
 // while a start with the screens has not shown a picture
 static VideoStart* sScreenStart;
@@ -197,7 +198,9 @@ start_thread(void* /*data*/)
 		kMaker.name, lx_haiku_stack_untouched());
 	// A core that starts has waited for a job on each engine. One that refuses a
 	// card has not touched it.
-	if (answer == R5_CORE_OK || answer == R5_CORE_NOT_SUPPORTED)
+	sDraws = answer == R5_CORE_OK
+		&& (kMaker.draws == NULL || kMaker.draws(sCore));
+	if (sDraws || answer == R5_CORE_NOT_SUPPORTED)
 		videoStart.Done();
 	if (answer == R5_CORE_NOT_SUPPORTED)
 		gpu_driver_start_is_good();
@@ -324,13 +327,19 @@ init_driver()
 		dprintf("%s: nothing will stop the card at shutdown\n", kMaker.name);
 	}
 
-	sDevices[0] = kMaker.gpu_node;
-	int32 count = 1;
+	int32 count = 0;
+	if (sDraws)
+		sDevices[count++] = kMaker.gpu_node;
 	if (sSensors)
 		sDevices[count++] = kMaker.sensor_node;
 	sDevices[count++] = sScreenNode;
-	dprintf("%s: the maker's core draws on %04x:%04x, /dev/%s\n", kMaker.name,
-		sFound.vendor, sFound.device, kMaker.gpu_node);
+	if (sDraws) {
+		dprintf("%s: the maker's core draws on %04x:%04x, /dev/%s\n",
+			kMaker.name, sFound.vendor, sFound.device, kMaker.gpu_node);
+	} else {
+		dprintf("%s: the engines of %04x:%04x do not run, programs draw in "
+			"software\n", kMaker.name, sFound.vendor, sFound.device);
+	}
 	if (sScreenNode != NULL) {
 		dprintf("%s: the maker's core has the screens, /dev/%s\n", kMaker.name,
 			sScreenNode);

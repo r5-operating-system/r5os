@@ -83,6 +83,11 @@ long host_program(int what, void* address, unsigned long size,
 /* how the program sees that page now: LX_HAIKU_MAP_*, or -1 when it is not
    there */
 int host_page_type(void* address);
+/* the computer goes off: after all checks, and the test ends with it */
+extern void (*gHostPowerOff)(void);
+/* the pages that the kernel of the tests has */
+#define RAM_FIRST_FRAME	0x140000ul
+#define RAM_FRAMES		49152ul
 _Bool host_frame_has_type(unsigned long frame);
 /* so many times there is no memory to give frames a type; the answer is how many
    were left of the last time */

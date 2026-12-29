@@ -1,0 +1,113 @@
+/*
+ * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ */
+
+
+/*!	Gives an Intel card to Intel's own core (r5_i915.h), all of it, with the
+	screens. intel_extreme then leaves the card alone (intel_maker_screen.h).
+*/
+
+
+#include <string.h>
+
+#include <KernelExport.h>
+#include <PCI.h>
+
+#include <intel_maker_screen.h>
+
+#include "Driver.h"
+#include "r5_i915.h"
+#include "Screen.h"
+
+
+static const uint16 kVendorIntel = 0x8086;
+
+static r5_i915_host sHost;
+
+
+static status_t
+intel_take(gpu_driver_card* _card)
+{
+	if (!intel_maker_screen_is_wanted())
+		return B_NOT_ALLOWED;
+	// somebody turned the setting on while the computer runs
+	if (intel_driver_is_loaded("intel_extreme")) {
+		dprintf("%s: Intel's own driver gets the screens at the next start of "
+			"the computer\n", kMaker.name);
+		return B_BUSY;
+	}
+
+	pci_module_info* pci;
+	status_t status = get_module(B_PCI_MODULE_NAME, (module_info**)&pci);
+	if (status != B_OK)
+		return status;
+
+	// The first card, as intel_extreme's own drawing side: there is one render
+	// node.
+	pci_info info;
+	status = B_ENTRY_NOT_FOUND;
+	for (long i = 0; pci->get_nth_pci_info(i, &info) == B_OK; i++) {
+		if (info.vendor_id != kVendorIntel || info.class_base != PCI_display)
+			continue;
+		memset(&sHost, 0, sizeof(sHost));
+		sHost.bus = info.bus;
+		sHost.device = info.device;
+		sHost.function = info.function;
+		_card->vendor = info.vendor_id;
+		_card->device = info.device_id;
+		_card->bus = info.bus;
+		_card->slot = info.device;
+		_card->function = info.function;
+		status = B_OK;
+		break;
+	}
+	put_module(B_PCI_MODULE_NAME);
+	return status;
+}
+
+
+static void
+intel_give_back()
+{
+}
+
+
+static int
+intel_start(bool video, bool screen, r5_core_card** _core)
+{
+	// This core cannot leave the screens alone.
+	if (!screen)
+		return R5_CORE_NOT_SUPPORTED;
+	sHost.video = video ? 1 : 0;
+	int answer = r5_i915_start(&sHost, _core);
+	// For a card that the core refuses, intel_extreme is better than the
+	// firmware's picture. So this counts as a start without a picture, and
+	// intel_extreme has the next one.
+	return answer == R5_CORE_NOT_SUPPORTED ? R5_CORE_FAILED : answer;
+}
+
+
+static bool
+intel_draws(r5_core_card* core)
+{
+	return r5_i915_draws(core) != 0;
+}
+
+
+const gpu_driver_maker kMaker = {
+	"intel_extreme",
+	"gpu/intel_extreme/0",
+	"sensors/gpu/intel_extreme/0",
+	"i915",
+	&kI915Core,
+	intel_take,
+	intel_give_back,
+	intel_start,
+	r5_i915_stop,
+	r5_i915_rest,
+	&kScreen,
+	"graphics/intel_gpu",
+	r5_i915_screen_device,
+	intel_draws
+};

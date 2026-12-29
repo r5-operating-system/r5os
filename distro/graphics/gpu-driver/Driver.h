@@ -72,6 +72,10 @@ struct gpu_driver_maker {
 	const gpu_driver_screen*	screen;
 	const char*			screen_node;
 	drm_device*			(*screen_device)(r5_core_card* core);
+
+	// Whether the card draws. A core with the screens may start without that, so
+	// that there is a picture. NULL: a core that started draws.
+	bool				(*draws)(r5_core_card* core);
 };
 
 extern const gpu_driver_maker kMaker;
