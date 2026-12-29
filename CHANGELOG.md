@@ -12,6 +12,22 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-30 - Video by AMD's own driver, off by default
+
+**What was missing.** AMD's own driver gave programs no engine for video. A job for that engine is a list of writes to registers on VCN 2 and 3, and nothing in Linux checks that list (#6265).
+
+**What changed.**
+
+- With `gpu_maker_video true` the driver offers the video engine on cards with VCN 2 to 5. The formats, the version of the engine and that of its firmware come from `amdgpu` itself.
+- R5 checks each job before the card gets it. On VCN 2 and 3 only the five registers and the ten commands that RADV uses go through, on VCN 4 and 5 only the packages for decoding. The card runs a copy that no program can change.
+- UVD and VCN 1 get no jobs. On VCN 1 a list cannot tell a program's command from the one with which the kernel writes a register. The processor decodes there.
+- The DRM library answers RADV under the three names that AMD's engines have: `UVD`, `VCN_DEC` and `VCN_ENC`.
+- `amd-next video` turns it on for a test stick, and `plant-m10-stick.sh amd` takes `FILMS` and `PLAY`.
+
+**Tested.** On a PC, with `amdgpu` on the made-up card of VCN 2.2: jobs from two programs, jobs that must be refused, commands that change after the check, too many jobs at once, a job that hangs, and a program that ends while its jobs run. A card without a video engine starts and draws without a ring for video. The answers of the DRM library were tested for all three names. The driver compiles and links with R5's compiler.
+
+**Limits.** No card has decoded a picture this way yet, and it stays off. The made-up card has VCN 2.2 only; for the newer engines the lists were tested by themselves. Without the `vcn` firmware file AMD's driver does not start at all, as in Linux; the package has the file. What AMD's firmware does with a wrong message inside a job is not known. `docs/design/VIDEO-DECODE.md`, section 3, has the details.
+
 ## 2026-12-29 - Intel's own driver draws and decodes video by default on Comet Lake
 
 **Why.** The owner decided on 29 Dec 2026 that Intel's own driver may be on by default before the computer can sleep with it (#6402). After the test stick of that day ([the result](https://github.com/r5-operating-system/r5os/issues/6402#issuecomment-8201164973)) the owner said yes for Comet Lake GT2 (`8086:9b41`), with video. `intel_extreme` keeps the screen.
