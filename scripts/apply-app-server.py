@@ -64,12 +64,18 @@ def main() -> int:
     # Alpha 0 keeps the pixel's colour in BLEND_COMPOSITE (glass text specks).
     copy("drawing/Painter/drawing_modes/DrawingMode.h",
         app / "drawing" / "Painter" / "drawing_modes" / "DrawingMode.h")
+    # The B_ALPHA_COMPOSITE_* functions on straight colours (#6416).
+    copy("drawing/Painter/drawing_modes/PixelFormat.h",
+        app / "drawing" / "Painter" / "drawing_modes" / "PixelFormat.h")
+    copy("drawing/comp_op.h", app / "drawing" / "comp_op.h")
     copy("drawing/Painter/bitmap_painter/DrawBitmapBilinear.h",
         app / "drawing" / "Painter" / "bitmap_painter" / "DrawBitmapBilinear.h")
     copy("ServerBitmap.h", app / "ServerBitmap.h")
     copy("ServerBitmap.cpp", app / "ServerBitmap.cpp")
     copy("ServerFont.h", app / "ServerFont.h")
     copy("font/FontCache.cpp", app / "font" / "FontCache.cpp")
+    copy("font/FontCache.h", app / "font" / "FontCache.h")
+    copy("font/FontCacheEntry.h", app / "font" / "FontCacheEntry.h")
     copy("font/FontCacheEntry.cpp", app / "font" / "FontCacheEntry.cpp")
     copy("font/FontStyle.h", app / "font" / "FontStyle.h")
     copy("font/FontStyle.cpp", app / "font" / "FontStyle.cpp")
