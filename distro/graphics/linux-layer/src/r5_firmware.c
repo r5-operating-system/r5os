@@ -19,10 +19,7 @@ int
 firmware_request_nowarn(const struct firmware** _firmware, const char* name,
 	struct device* device)
 {
-	static const char* const kFolders[] = {
-		"/boot/system/non-packaged/data/firmware/",
-		"/boot/system/data/firmware/"
-	};
+	static const char* const kFolders[] = R5_FIRMWARE_FOLDERS;
 	struct firmware* firmware;
 	int error = -ENOENT;
 	int i;
