@@ -1,0 +1,38 @@
+<!-- Haiku icon, unchanged: haiku/data/artwork/icons/Action_GoUp, written as SVG for this mockup -->
+<svg width="64" height="64" viewBox="0 0 6528 6528" xmlns="http://www.w3.org/2000/svg">
+<mask id="up-id1" maskUnits="userSpaceOnUse" x="0" y="0" width="6528" height="6528">
+<path d="M 3468 1428 C 3468 1428 4896 2958 4896 2958 C 4896 2958 4182 2958 4182 2958 C 4182 2958 4182 4590 4182 4590 C 4182 4590 2754 4590 2754 4590 C 2754 4590 2754 2958 2754 2958 C 2754 2958 2040 2958 2040 2958 C 2040 2958 3468 1428 3468 1428 Z " style="stroke-width:612;stroke-linejoin:round;stroke-linecap:butt;stroke:white;fill:white;" />
+</mask>
+<rect x="0" y="0" width="6528" height="6528" fill="#010101" mask="url(#up-id1)" fill-opacity="0.29" />
+<mask id="up-id2" maskUnits="userSpaceOnUse" x="0" y="0" width="6528" height="6528">
+<path d="M 3468 1428 C 3468 1428 4896 2958 4896 2958 C 4896 2958 4182 2958 4182 2958 C 4182 2958 4182 4590 4182 4590 C 4182 4590 2754 4590 2754 4590 C 2754 4590 2754 2958 2754 2958 C 2754 2958 2040 2958 2040 2958 C 2040 2958 3468 1428 3468 1428 Z " style="stroke-width:408;stroke-linejoin:round;stroke-linecap:butt;stroke:white;fill:white;" />
+</mask>
+<rect x="0" y="0" width="6528" height="6528" fill="#010101" mask="url(#up-id2)" fill-opacity="0.29" />
+<mask id="up-id3" maskUnits="userSpaceOnUse" x="0" y="0" width="6528" height="6528">
+<path d="M 3468 1428 C 3468 1428 4896 2958 4896 2958 C 4896 2958 4182 2958 4182 2958 C 4182 2958 4182 4590 4182 4590 C 4182 4590 2754 4590 2754 4590 C 2754 4590 2754 2958 2754 2958 C 2754 2958 2040 2958 2040 2958 C 2040 2958 3468 1428 3468 1428 Z " style="stroke-width:204;stroke-linejoin:round;stroke-linecap:butt;stroke:white;fill:white;" />
+</mask>
+<rect x="0" y="0" width="6528" height="6528" fill="#010101" mask="url(#up-id3)" fill-opacity="0.29" />
+<path id="up-shape_3" d="M 3468 1428 C 3468 1428 4896 2958 4896 2958 C 4896 2958 4182 2958 4182 2958 C 4182 2958 4182 4590 4182 4590 C 4182 4590 2754 4590 2754 4590 C 2754 4590 2754 2958 2754 2958 C 2754 2958 2040 2958 2040 2958 C 2040 2958 3468 1428 3468 1428 Z " style="fill:#010101;stroke:none;fill-opacity:0.29;" />
+<path id="up-shape_4" d="M 3162 1326 C 3162 1326 4590 2856 4590 2856 C 4590 2856 3876 2856 3876 2856 C 3876 2856 3876 4488 3876 4488 C 3876 4488 2448 4488 2448 4488 C 2448 4488 2448 2856 2448 2856 C 2448 2856 1734 2856 1734 2856 C 1734 2856 3162 1326 3162 1326 Z " style="stroke-width:408;stroke-linejoin:miter;stroke-linecap:butt;stroke:#000000;fill:none;" />
+<g>
+<defs>
+<linearGradient id="up-id4" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0.140419,0.048048,-0.192226,0.561772,3609.96,1460.8)" x1="-6528" x2="6528" y1="-6528" y2="-6528">
+<stop offset="0%" stop-color="#ffd789" />
+<stop offset="100%" stop-color="#e08606" />
+</linearGradient>
+</defs>
+<path id="up-shape_5" d="M 3162 1326 C 3162 1326 4590 2856 4590 2856 C 4590 2856 3876 2856 3876 2856 C 3876 2856 3876 4488 3876 4488 C 3876 4488 2448 4488 2448 4488 C 2448 4488 2448 2856 2448 2856 C 2448 2856 1734 2856 1734 2856 C 1734 2856 3162 1326 3162 1326 Z " style="fill:url(#up-id4);stroke:none;" />
+</g>
+<g>
+<defs>
+<linearGradient id="up-id5" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0.215728,0.216869,-0.420951,0.418736,4730.44,2033.02)" x1="-6528" x2="6528" y1="-6528" y2="-6528">
+<stop offset="0%" stop-color="#ffbf44" />
+<stop offset="100%" stop-color="#ff9806" />
+</linearGradient>
+</defs>
+<mask id="up-id6" maskUnits="userSpaceOnUse" x="0" y="0" width="6528" height="6528">
+<path d="M 3162 1326 C 3162 1326 4590 2856 4590 2856 C 4590 2856 3876 2856 3876 2856 C 3876 2856 3876 4488 3876 4488 C 3876 4488 2448 4488 2448 4488 C 2448 4488 2448 2856 2448 2856 C 2448 2856 1734 2856 1734 2856 C 1734 2856 3162 1326 3162 1326 Z " style="stroke-width:408;stroke-linejoin:miter;stroke-linecap:butt;stroke:black;fill:white;" />
+</mask>
+<rect x="0" y="0" width="6528" height="6528" fill="url(#up-id5)" mask="url(#up-id6)" />
+</g>
+</svg>

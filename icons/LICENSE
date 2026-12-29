@@ -45,6 +45,7 @@ Copyright Haiku, Inc. and its contributors:
   login            the closed padlock (Haiku's Action_Logout icon)
   net_server       the globe of Haiku's net_server icon
   network          the globe of Haiku's net_server icon
+  postan-browser   the globe of Haiku's net_server icon
   networkstatus    the status light of Haiku's NetworkStatus icon
   package-hpkg     the three blocks of Haiku's application icon
   shortcuts        Haiku's Shortcuts icon, with blue keys
