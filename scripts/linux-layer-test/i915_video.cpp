@@ -180,6 +180,105 @@ try_card(int video, uint16 device, int files, uint32 rings, uint32 huc)
 }
 
 
+// #pragma mark - after a start that failed
+
+
+static char gFolder[64];
+static char gMark[96];
+
+
+static VideoStart
+video_start(const char* version)
+{
+	static const char* const kFolders[] = { gFolder, "/not/there/" };
+	return VideoStart("made up", gMark, kFolders, B_COUNT_OF(kFolders), "i915",
+		version);
+}
+
+
+static void
+write_firmware(const char* text)
+{
+	char path[128];
+	snprintf(path, sizeof(path), "%si915/checker.bin", gFolder);
+	FILE* file = fopen(path, "w");
+	CHECK(file != NULL && fputs(text, file) >= 0 && fclose(file) == 0);
+}
+
+
+static bool
+mark_is_there()
+{
+	return access(gMark, F_OK) == 0;
+}
+
+
+/*	What Driver.cpp does at a start, with the file on a real disk. The computer
+	"starts again" where a new VideoStart and a new card are made. */
+static void
+test_after_failure()
+{
+	fprintf(stderr, "i915: a start with video that failed\n");
+	strcpy(gFolder, "/tmp/r5-video-start-XXXXXX");
+	CHECK(mkdtemp(gFolder) != NULL);
+	strcat(gFolder, "/");
+	char path[128];
+	snprintf(path, sizeof(path), "%si915", gFolder);
+	CHECK(mkdir(path, 0755) == 0);
+	snprintf(gMark, sizeof(gMark), "%smark", gFolder);
+	write_firmware("one");
+
+	// the card refuses the firmware
+	VideoStart first = video_start("1");
+	CHECK(first.Begin(true) && mark_is_there());
+	shell_card_video(1, 0, INTEL_FILES_CHECKER_BAD);
+	shell_card_refuses_firmware();
+	// the next start draws, and so does the one after it
+	for (uint32 i = 0; i < 2; i++) {
+		VideoStart again = video_start("1");
+		CHECK(!again.Begin(true));
+		try_card(0, 0, INTEL_FILES_CHECKER_BAD, 1, R5_GPU_INTEL_HUC_OFF);
+		again.Done();
+		CHECK(mark_is_there());
+	}
+
+	// new firmware is one new try; the computer stops before the end of it
+	write_firmware("other");
+	VideoStart second = video_start("1");
+	CHECK(second.Begin(true) && mark_is_there());
+	shell_card_video(1, 0, INTEL_FILES_GOOD);
+	shell_card_start();
+	shell_card_end();
+	VideoStart third = video_start("1");
+	CHECK(!third.Begin(true));
+	try_card(0, 0, INTEL_FILES_GOOD, 1, R5_GPU_INTEL_HUC_OFF);
+
+	// a new R5 is one too, and this one goes well
+	VideoStart fourth = video_start("2");
+	CHECK(fourth.Begin(true));
+	try_card(1, 0, INTEL_FILES_GOOD, 2, R5_GPU_INTEL_HUC_RUNS);
+	fourth.Done();
+	CHECK(!mark_is_there());
+	// no video without a word on the disk; and half a word counts as none
+	CHECK(video_start("2").Begin(true) && mark_is_there());
+	CHECK(truncate(gMark, 5) == 0);
+	CHECK(video_start("2").Begin(true));
+	// off and on again
+	CHECK(!video_start("2").Begin(true));
+	CHECK(!video_start("2").Begin(false) && !mark_is_there());
+	CHECK(video_start("2").Begin(true));
+	CHECK(unlink(gMark) == 0);
+	CHECK(mkdir(gMark, 0755) == 0);
+	CHECK(!video_start("2").Begin(true));
+
+	CHECK(rmdir(gMark) == 0);
+	snprintf(path, sizeof(path), "%si915/checker.bin", gFolder);
+	CHECK(unlink(path) == 0);
+	*strrchr(path, '/') = '\0';
+	CHECK(rmdir(path) == 0 && rmdir(gFolder) == 0);
+}
+
+
 void
 i915_video(int seconds)
 {
@@ -195,6 +294,7 @@ i915_video(int seconds)
 	shell_card_video(1, 0, INTEL_FILES_CHECKER_BAD);
 	shell_card_refuses_firmware();
 	try_card(0, 0, INTEL_FILES_GOOD, 1, R5_GPU_INTEL_HUC_OFF);
+	test_after_failure();
 
 	shell_card_video(1, 0, INTEL_FILES_GOOD);
 	gRings = 2;
