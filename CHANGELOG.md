@@ -21,6 +21,32 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Limits:** nothing uses the module yet. Ice Lake, Cherryview, and chips outside graphics versions 8 to 12.0 are refused. The module does not read `gpu false`; the driver that calls it must.
 - **Tested:** `scripts/test-intel-share.cpp` on a PC, with the driver's own sources on a model of the card: every order of six steps, several threads, a hook taken away while it runs, an `interrupt_done()` from a thread, early, twice or never, each refusal, a start that fails halfway. It also has what the firmware may leave on, a line without MSI that another device shares, and a module put away without `release()`. `scripts/test-intel-gart.cpp` runs `agp_gart` and `intel_gart` on a page table in memory. Faults put in on purpose, 36 in the first version and 27 for the review below, were all caught. An image with it starts in QEMU, which has no Intel card, so the changed code did not run there. Not run on an Intel card.
 
+## 2026-12-29 - Graphics: small faults in the GPU calls for fences and sync objects (#6396)
+
+**Problem.** A review of the shell of the GPU Driver Kit (#6374) found three faults that R5's own GPU core has too. The repair came to a fourth. A second review found the one of `VA_CLEAR`. All were read in the code; nobody has seen them happen.
+
+**What changed.**
+
+- `SYNCOBJ_FENCE` with GET answers 0, "signalled now", for a job that is done and that the retire thread has not taken off the list yet. It answered `B_BAD_VALUE`, which `r5_gpu.h` keeps for a point that nobody submitted, so exporting a sync file could fail now and then.
+- The fence page of a program stays while the program lives. Its entry and its pages went when its last file closed, and the old mapping stayed in the program, so a program that opened the card often used more memory each time. When the table (32 programs) is full, the entry of a program without an open file still goes.
+- A job has 16 places for sync objects instead of 8: 8 for those of its submit and 8 for those that join it later. A place whose object is gone is used again. Objects of other files never get the last four.
+- A job that fails in the queue after the last context of its file was destroyed no longer loses the file. Before, a new context on that file was lost for a job of the old one, and without a new context the file could not make one any more until it was closed. The number on the fence page up to which all jobs are done now counts a job that ended in the queue.
+- `CS_SUBMIT` can wait for a place for its job. When another thread destroys the context during that wait, the call now answers `B_BAD_VALUE`, also when a new context came in its place. The job went in the queue without a context, and if it failed there, the file could not be used again until it was closed.
+- After `exec()` the new program gets fence pages of its own, unless a file from before is still open. A child of the old program can still read the old pages. The number that tells one file on a page from the next (`generation`) now counts for all programs together, so an old file cannot pass for a new one when a program gets other pages.
+- The path of app_server is now compared in one place, `r5_share_app_server_path()` in `r5_share.h`. The rule is the same.
+- `VA_CLEAR` of a part of an area without contents (`VA_PRT`) gives that part back. The page tables were emptied, but the area stayed in the list as a whole, so a new `VA_MAP` there was refused as an overlap. Clearing the middle of an area needs one more of the 32 places in that list; without one the call answers `B_NO_MEMORY` and changes nothing. All programs share those 32 places, so a `VA_CLEAR` that always worked can now be refused when they are full.
+
+**Limits.** The GPU interface did not change. After a reset of the GPU every file with a context is still lost, also when the job was of an older context. In a file with two contexts the GPU core does not know which one a job belongs to, so a job that fails in the queue still loses that file while the other context is there.
+
+**Tested.** On a PC only: `scripts/test-r5-rings.cpp`, `test-r5-sched.cpp` and `test-r5-share.cpp` have a case for each, and the faults planted in the new code are all found: twelve at first, and ten for what a second review of this change found. The case for `VA_CLEAR` fails with the code of before. The core and the two drivers compile with R5's compiler. An image with the first three commits starts in QEMU, which has no such card, so this code did not run there. Not on a graphics card.
+
+## 2026-12-29 - Kernel: the processor's clock speed is known on more processors
+
+- **Problem:** the kernel can take the speed of the time stamp counter from an MSR (AMD families 0x17 and 0x19) or from CPUID leaf 0x15 (Intel) instead of measuring it. The first way did not set `gCPUClockSpeed` at all, the second only when leaf 0x16 exists, and then to the base frequency. `get_cpu_info()` and `get_cpu_topology_info()` then give 0 as the clock speed, and the deadline timer of the APIC is not used, or counts with the base frequency.
+- **What changed:** both ways in `arch_timer.cpp` set `gCPUClockSpeed` to the speed of the counter that they found.
+- **Found by** an independent review of the GPU Driver Kit (#6374), which reads the same variable.
+- **Tested:** the kernel compiles, and an image with it started in QEMU: desktop, network, the right clock speed. QEMU does not take these two ways, and the logs that we have of real computers show a measured speed, so the repair has not been seen at work.
+
 ## 2026-12-29 - Tests: a start in QEMU that stands still says what it waits for (#5986)
 
 - **Problem:** on 29 Dec 2026 a guest stood still on the boot screen, the second time after 25 Dec (#5986). Both times nothing was recorded, so the cause is not known.

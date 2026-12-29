@@ -5,6 +5,8 @@
  * What r5_gpu_core.cpp takes from the kernel, for scripts/test-r5-rings.cpp:
  * one thread, no real lock, a clock the test sets, and user memory that is
  * the test's own. A wait lets the test go on through gHostWait.
+ *
+ * HOST_KERNEL_AREAS gives areas, teams and users as well (host_areas.h).
  */
 
 #ifndef R5_GPU_HOST_KERNEL_H
@@ -83,6 +85,8 @@ enum {
 #define B_REAL_TIME_DISPLAY_PRIORITY 100
 #define B_CURRENT_TEAM 0
 #define B_ANY_ADDRESS 0
+#define min_c(a, b) ((a) > (b) ? (b) : (a))
+#define max_c(a, b) ((a) > (b) ? (a) : (b))
 #define B_ANY_KERNEL_ADDRESS 4
 #define B_FULL_LOCK 2
 #define B_READ_AREA 1
@@ -252,6 +256,10 @@ struct device_hooks {
 	void*				writev;
 };
 
+#ifdef HOST_KERNEL_AREAS
+#include "host_areas.h"
+#else
+
 static inline bool is_user_address_range(const void* at, size_t) { return at != NULL; }
 
 
@@ -271,14 +279,6 @@ _get_team_info(team_id, team_info* info, size_t)
 }
 
 
-static inline status_t
-get_system_info(system_info* info)
-{
-	info->max_pages = 1u << 20;
-	return B_OK;
-}
-
-
 static inline area_id
 create_area(const char*, void**, uint32, size_t, uint32, uint32)
 {
@@ -294,6 +294,16 @@ static inline status_t
 get_memory_map_etc(team_id, const void*, size_t, physical_entry*, uint32*)
 {
 	return B_ERROR;
+}
+
+#endif	/* !HOST_KERNEL_AREAS */
+
+
+static inline status_t
+get_system_info(system_info* info)
+{
+	info->max_pages = 1u << 20;
+	return B_OK;
 }
 
 
