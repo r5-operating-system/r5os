@@ -32,12 +32,6 @@
 #include <vesa_info.h>
 
 #include "driver.h"
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-#include "intel_gpu.h"
-#include "intel_gpu_regs.h"
-// SPDX-SnippetEnd
 #include "power.h"
 #include "utility.h"
 
@@ -69,21 +63,9 @@ init_overlay_registers(overlay_registers* _registers)
 
 
 static void
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-read_settings(uint16 deviceID, bool& hardwareCursor, bool& renderRing,
-	bool& renderFence, bool& renderKernel)
-// SPDX-SnippetEnd
+read_settings(bool& hardwareCursor)
 {
 	hardwareCursor = false;
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-	renderRing = false;
-	renderFence = false;
-	renderKernel = false;
-// SPDX-SnippetEnd
 
 	void* settings = load_driver_settings("intel_extreme");
 	if (settings != NULL) {
@@ -92,43 +74,6 @@ read_settings(uint16 deviceID, bool& hardwareCursor, bool& renderRing,
 
 		unload_driver_settings(settings);
 	}
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-	// The three switches follow the device's row (intel_gpu_switch,
-	// r5_gpu_checks.h): off unless named, as long as no Intel row is
-	// release-supported; "gpu false" turns them off.
-	// intel_ring true keeps the render engine for the R5 GPU backend
-	// (docs/design/INTEL-GPU-PLAN.md, I1a): no legacy ring, so the
-	// accelerant offers no 2D and no overlay hooks.
-	// intel_fence true (I1b) wakes the render engine and lands one fence
-	// (intel_gpu_fence.cpp); it needs the engine, so it turns intel_ring on
-	// with it. intel_kernel true (I2b) keeps the engine running after that
-	// fence for the R5 GPU interface (intel_gpu_r5.cpp); it needs the
-	// fence, so it turns intel_fence on with it. The render node is
-	// published only when gpu_render is true as well (driver.cpp).
-	settings = load_driver_settings("intel_extreme");
-	renderRing = intel_gpu_switch(settings, deviceID, "intel_ring") != 0;
-	renderFence = intel_gpu_switch(settings, deviceID, "intel_fence") != 0;
-	renderKernel = intel_gpu_switch(settings, deviceID, "intel_kernel") != 0;
-	bool haveSettings = settings != NULL;
-	if (settings != NULL)
-		unload_driver_settings(settings);
-	if (renderKernel)
-		renderFence = true;
-	if (renderFence)
-		renderRing = true;
-	// X1 stick 1 of 15 Dec 2026: the stick had no intel_extreme file, so
-	// every switch was off and the log said nothing about the render
-	// engine. One line says what the driver read, for a device of the
-	// table (intel_gpu_device.cpp).
-	if (intel_gpu_find_device(deviceID) != NULL) {
-		ERROR("intel_gpu: switches ring %d fence %d kernel %d (%s)\n",
-			renderRing, renderFence, renderKernel,
-			haveSettings ? "intel_extreme settings"
-				: "no intel_extreme settings file: all off");
-	}
-// SPDX-SnippetEnd
 }
 
 
@@ -264,15 +209,6 @@ reset_gt_interrupts(intel_info& info)
 }
 
 
-static inline void
-gen8_note_unhandled_irq(intel_info& info, uint32 bits)
-{
-	intel_gpu* gpu = info.render_gpu;
-	if (gpu != NULL) {
-		atomic_add(&gpu->diag_disp_unhandled, 1);
-		atomic_set(&gpu->diag_disp_last_iir, (int32)bits);
-	}
-}
 // SPDX-SnippetEnd
 
 
@@ -288,8 +224,7 @@ gen8_handle_interrupts(intel_info& info, uint32 interrupt)
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 	// #5614: cap dprintf() inside the ISR so unexpected display/PCH/PCU
-	// interrupts cannot stall a CPU; every bank is acknowledged below and
-	// counted in gpu->diag_disp_unhandled for the 1/s trace line.
+	// interrupts cannot stall a CPU; every bank is acknowledged below.
 	static int32 sUnhandledLogs = 0;
 	const bool logUnhandled = sUnhandledLogs < 8;
 // SPDX-SnippetEnd
@@ -306,7 +241,6 @@ gen8_handle_interrupts(intel_info& info, uint32 interrupt)
 			if (logUnhandled && atomic_add(&sUnhandledLogs, 1) < 8)
 				dprintf("gen8_handle_interrupts unhandled interrupt on pipe A\n");
 			if (identity != 0) {
-				gen8_note_unhandled_irq(info, identity);
 				write32(info, regIdentity, identity);
 			}
 // SPDX-SnippetEnd
@@ -326,7 +260,6 @@ gen8_handle_interrupts(intel_info& info, uint32 interrupt)
 			if (logUnhandled && atomic_add(&sUnhandledLogs, 1) < 8)
 				dprintf("gen8_handle_interrupts unhandled interrupt on pipe B\n");
 			if (identity != 0) {
-				gen8_note_unhandled_irq(info, identity);
 				write32(info, regIdentity, identity);
 			}
 // SPDX-SnippetEnd
@@ -346,7 +279,6 @@ gen8_handle_interrupts(intel_info& info, uint32 interrupt)
 			if (logUnhandled && atomic_add(&sUnhandledLogs, 1) < 8)
 				dprintf("gen8_handle_interrupts unhandled interrupt on pipe C\n");
 			if (identity != 0) {
-				gen8_note_unhandled_irq(info, identity);
 				write32(info, regIdentity, identity);
 			}
 // SPDX-SnippetEnd
@@ -357,11 +289,6 @@ gen8_handle_interrupts(intel_info& info, uint32 interrupt)
 	if ((interrupt & GEN8_DE_PORT_IRQ) != 0) {
 		uint32 iir = read32(info, GEN8_DE_PORT_IIR);
 		if (iir != 0) {
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-			gen8_note_unhandled_irq(info, iir);
-// SPDX-SnippetEnd
 			write32(info, GEN8_DE_PORT_IIR, iir);
 		}
 		interrupt &= ~GEN8_DE_PORT_IRQ;
@@ -376,7 +303,6 @@ gen8_handle_interrupts(intel_info& info, uint32 interrupt)
 	if ((interrupt & GEN8_DE_MISC_IRQ) != 0) {
 		uint32 iir = read32(info, GEN8_DE_MISC_IIR);
 		if (iir != 0) {
-			gen8_note_unhandled_irq(info, iir);
 			write32(info, GEN8_DE_MISC_IIR, iir);
 		}
 		interrupt &= ~GEN8_DE_MISC_IRQ;
@@ -385,7 +311,6 @@ gen8_handle_interrupts(intel_info& info, uint32 interrupt)
 	if ((interrupt & GEN8_PCU_IRQ) != 0) {
 		uint32 iir = read32(info, GEN8_PCU_IIR);
 		if (iir != 0) {
-			gen8_note_unhandled_irq(info, iir);
 			write32(info, GEN8_PCU_IIR, iir);
 		}
 		interrupt &= ~GEN8_PCU_IRQ;
@@ -414,7 +339,6 @@ gen8_handle_interrupts(intel_info& info, uint32 interrupt)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-			gen8_note_unhandled_irq(info, iir);
 			if (logUnhandled && atomic_add(&sUnhandledLogs, 1) < 8)
 				dprintf("gen8_handle_interrupts PCH_IIR %" B_PRIx32 "\n", iir);
 // SPDX-SnippetEnd
@@ -438,7 +362,6 @@ gen8_handle_interrupts(intel_info& info, uint32 interrupt)
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 	if (interrupt != 0) {
-		gen8_note_unhandled_irq(info, interrupt);
 		if (logUnhandled && atomic_add(&sUnhandledLogs, 1) < 8)
 			dprintf("gen8_handle_interrupts unhandled %" B_PRIx32 "\n", interrupt);
 	}
@@ -629,46 +552,28 @@ static int32
 gen8_interrupt_handler(void* data)
 {
 	intel_info& info = *(intel_info*)data;
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-	intel_gpu* gpu = info.render_gpu;
-	if (gpu != NULL)
-		atomic_add(&gpu->irq_busy, 1);
-// SPDX-SnippetEnd
 
 	uint32 interrupt = gen8_enable_global_interrupts(info, false);
 	if (interrupt == 0) {
 		gen8_enable_global_interrupts(info, true);
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-		if (gpu != NULL)
-			atomic_add(&gpu->irq_busy, -1);
-// SPDX-SnippetEnd
 		return B_UNHANDLED_INTERRUPT;
 	}
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-	// GT banks: the render backend's, when it runs (intel_fence)
+	// The bits of the drawing engines go to the driver that acquired the card
+	// (intel_share.cpp).
 	int32 gtHandled = B_HANDLED_INTERRUPT;
-	if (gpu != NULL
-		&& (interrupt & INTEL_GPU_GT_MASTER_BITS) != 0) {
-		gtHandled = intel_gpu_handle_gt_interrupt(*gpu, interrupt);
-		interrupt &= ~INTEL_GPU_GT_MASTER_BITS;
-	}
-	// or the bits go to the driver that acquired the card (intel_share.cpp)
-	if (info.gt_taken && (interrupt & INTEL_GPU_GT_MASTER_BITS) != 0) {
+	if (info.gt_taken && (interrupt & INTEL_GEN8_GT_MASTER_BITS) != 0) {
 		const gt_hook_result result = call_gt_hook(info,
-			interrupt & INTEL_GPU_GT_MASTER_BITS, gtHandled);
+			interrupt & INTEL_GEN8_GT_MASTER_BITS, gtHandled);
 		if (result == GT_NO_HOOK)
 			gen8_clear_gt_identity(info);
-		interrupt &= ~INTEL_GPU_GT_MASTER_BITS;
+		interrupt &= ~INTEL_GEN8_GT_MASTER_BITS;
 		// With the master off this card does not pull its line. Without MSI
 		// another device on that line did, and "handled" would keep its
-		// handler from being asked. The own drawing side never gets here.
+		// handler from being asked.
 		if (result == GT_HOOK_BUSY && interrupt == 0)
 			return B_UNHANDLED_INTERRUPT;
 	}
@@ -683,12 +588,6 @@ gen8_interrupt_handler(void* data)
 // SPDX-SnippetEnd
 
 	gen8_enable_global_interrupts(info, true);
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-	if (gpu != NULL)
-		atomic_add(&gpu->irq_busy, -1);
-// SPDX-SnippetEnd
 	return handled;
 }
 
@@ -928,8 +827,8 @@ init_interrupt_handler(intel_info &info)
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 			// Before the handler: Gen 8 and 9 have no code that clears a GT
-			// interrupt the firmware left on. R5's own drawing side starts
-			// after this, and on an acquired card they belong to the other driver.
+			// interrupt the firmware left on. On an acquired card they belong
+			// to the other driver.
 			if (!info.gt_taken && info.device_type.Generation() < 11)
 				reset_gt_interrupts(info);
 			// The handler acknowledges GEN8_DE_EDP_PSR, but not what is behind
@@ -1171,32 +1070,12 @@ intel_free_memory(intel_info &info, addr_t base)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-	if (info.render_gpu != NULL && base == info.render_gpu->base)
-		return B_NOT_ALLOWED;
-// SPDX-SnippetEnd
-
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
 	status_t status = gGART->free_memory(info.aperture, base);
 	if (status == B_OK)
 		forget_memory(info, base);
 	return status;
 // SPDX-SnippetEnd
 }
-
-
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-status_t
-intel_free_user_memory(intel_info& info, addr_t base)
-{
-	if (intel_gpu_owns_ggtt(info, base))
-		return B_NOT_ALLOWED;
-	return intel_free_memory(info, base);
-}
-// SPDX-SnippetEnd
 
 
 // SPDX-SnippetBegin
@@ -1216,6 +1095,20 @@ intel_free_user_memory(intel_info& info, addr_t base)
  * so the run is mapped write-back (the type of the kernel's own map, no
  * alias of another type) only for the flush. */
 static void
+flush_range(const void* cpu, size_t bytes)
+{
+	// a fence, a clflush per line of 64 bytes, a fence, as Linux's
+	// drm_clflush_virt_range(); clflush is on every x86_64 CPU
+	uintptr_t start = (uintptr_t)cpu & ~(uintptr_t)63;
+	uintptr_t end = ((uintptr_t)cpu + bytes + 63) & ~(uintptr_t)63;
+	asm volatile("mfence" ::: "memory");
+	for (uintptr_t line = start; line < end; line += 64)
+		asm volatile("clflush (%0)" :: "r"((void*)line) : "memory");
+	asm volatile("mfence" ::: "memory");
+}
+
+
+static void
 intel_flush_new_run(phys_addr_t physical, size_t size)
 {
 	size_t bytes = (size + B_PAGE_SIZE - 1) & ~(size_t)(B_PAGE_SIZE - 1);
@@ -1224,11 +1117,11 @@ intel_flush_new_run(phys_addr_t physical, size_t size)
 		bytes, B_ANY_KERNEL_ADDRESS | B_WRITE_BACK_MEMORY,
 		B_KERNEL_READ_AREA | B_KERNEL_WRITE_AREA, &cpu);
 	if (area < B_OK) {
-		ERROR("intel_gpu: no mapping to flush the new run (%s)\n",
+		ERROR("no mapping to flush the new run (%s)\n",
 			strerror(area));
 		return;
 	}
-	intel_gpu_flush_range(cpu, bytes);
+	flush_range(cpu, bytes);
 	delete_area(area);
 }
 // SPDX-SnippetEnd
@@ -1303,17 +1196,9 @@ intel_extreme_init(intel_info &info)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-	bool renderRing;
-	bool renderFence;
-	bool renderKernel;
-	read_settings(info.pci->device_id, hardwareCursor, renderRing,
-		renderFence, renderKernel);
-	if (info.gt_taken) {
-		// the engines belong to who acquired the card, whatever the file says
-		renderRing = renderFence = renderKernel = false;
-	}
-	info.legacy_ring = !renderRing && !info.gt_taken;
-	info.render_gpu = NULL;
+	read_settings(hardwareCursor);
+	// the engines belong to who acquired the card
+	info.legacy_ring = !info.gt_taken;
 
 	memcpy(info.shared_info->register_blocks, info.register_blocks,
 		sizeof(info.register_blocks));
@@ -1330,12 +1215,11 @@ intel_extreme_init(intel_info &info)
 // SPDX-License-Identifier: MIT
 	ring_buffer& primary = info.shared_info->primary_ring_buffer;
 	info.ring_buffer_base = 0;
-	// With intel_ring on, the render engine belongs to the R5 GPU backend:
-	// no legacy ring is reserved, and primary.size stays 0, which tells the
-	// accelerant to leave the ring registers alone.
+	// On an acquired card no legacy ring is reserved, and primary.size stays
+	// 0, which tells the accelerant to leave the ring registers alone.
 	if (!info.legacy_ring) {
-		ERROR("intel_ring: legacy ring off, render engine kept for the %s\n",
-			info.gt_taken ? "driver that acquired it" : "R5 GPU backend");
+		ERROR("legacy ring off, the engines are of the driver that acquired "
+			"the card\n");
 	} else if (intel_allocate_memory(info, 16 * B_PAGE_SIZE, 0, 0,
 			&info.ring_buffer_base) == B_OK) {
 		primary.base = (uint8*)info.ring_buffer_base;
@@ -1505,28 +1389,6 @@ intel_extreme_init(intel_info &info)
 
 	init_interrupt_handler(info);
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-	// I1b: wake the render engine and land one fence. Generation 9 only;
-	// the device table in intel_gpu_device.cpp decides the rest. A failure
-	// is logged and leaves the display as it is.
-	// I2b: with intel_kernel the engine keeps running after the fence and
-	// the R5 GPU interface takes it over.
-	if (renderFence) {
-		if (info.device_type.Generation() == 9) {
-			if (intel_gpu_fence_start(info, renderKernel) == B_OK
-				&& renderKernel
-				&& intel_gpu_kernel_start(info) != B_OK) {
-				intel_gpu_fence_release(info);
-			}
-		} else {
-			ERROR("intel_fence: graphics version %d is not supported\n",
-				info.device_type.Generation());
-		}
-	}
-// SPDX-SnippetEnd
-
 	if (hasPCH) {
 		if (info.device_type.Generation() == 5) {
 			info.shared_info->fdi_link_frequency = (read32(info, FDI_PLL_BIOS_0)
@@ -1609,8 +1471,8 @@ intel_extreme_uninit(intel_info &info)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-	// The last user stops the interrupt before the render backend goes.
-	// Another driver keeps it: then only the display's part is masked.
+	// The last user stops the interrupt. Another driver keeps it: then only
+	// the display's part is masked.
 	if (info.card_users == 1)
 		remove_interrupt_handler(info);
 	else
@@ -1618,10 +1480,6 @@ intel_extreme_uninit(intel_info &info)
 	if (info.vblank_sem >= B_OK)
 		delete_sem(info.vblank_sem);
 	info.vblank_sem = B_ERROR;
-
-	// now the R5 GPU interface and the render backend can go
-	intel_gpu_kernel_stop(info);
-	intel_gpu_fence_stop(info);
 
 	free_screen_memory(info);
 	delete_area(info.shared_area);
@@ -1818,15 +1676,6 @@ put_card(intel_info& info)
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 //	#pragma mark - sharing the card
-
-
-bool
-intel_render_wanted(intel_info& info)
-{
-	bool cursor, ring, fence, kernel;
-	read_settings(info.pci->device_id, cursor, ring, fence, kernel);
-	return ring;
-}
 
 
 /*!	Turns the card on for another drawing driver, or joins the screen that has
