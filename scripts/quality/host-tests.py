@@ -216,6 +216,11 @@ HOST_TESTS = [
         "scripts/gpu-host",
         "distro/graphics/headers/private/r5gpu",
         "distro/graphics/src/add-ons/kernel/drivers/graphics/r5gpu"]),
+    ("scripts/test-r5-shell.cpp", [
+        "scripts/gpu-host",
+        "distro/graphics/headers/private/r5gpu",
+        "distro/graphics/src/add-ons/kernel/drivers/graphics/r5gpu",
+        "distro/graphics/gpu-shell"]),
     ("scripts/test-r5-sched.cpp", ["distro/graphics/headers/private/r5gpu"]),
     ("scripts/test-r5-vm-pool.cpp", [
         "distro/graphics/headers/private/r5gpu",

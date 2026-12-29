@@ -52,6 +52,11 @@ status_t arch_vm_direct_map_note(struct VMArea* area, void* cookie);
 status_t arch_vm_direct_map_apply(struct VMArea* area, uint32 type,
 	uint32 oldType, void* cookie);
 void arch_vm_direct_map_finish(void* cookie);
+/* The same for pages in no area, for a driver that keeps pages of one type or
+ * shows them itself. Write-back, or 0, takes back one earlier call.
+ */
+status_t arch_vm_direct_map_set_pages(const phys_addr_t* pages, uint32 count,
+	uint32 type);
 void arch_vm_direct_map_drain(void);
 void arch_vm_direct_map_flush(void* cookie);
 void arch_vm_direct_map_release(struct VMArea* area);

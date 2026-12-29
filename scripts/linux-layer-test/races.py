@@ -1,0 +1,85 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+"""Reads what the thread sanitizer said while i915 ran: races.py <output>
+
+i915 often reads a word without the lock that its writer has, and marks only the
+reading (READ_ONCE()). The sanitizer calls that a race, because the writing is not
+marked. A word is written in one piece here as on every processor of R5, so such a
+pair passes: one side marked, and the other side a write of at most 8 bytes in a
+file of i915 itself. KNOWN has the pairs of i915 where neither side is marked. A
+program's look at its fence page passes too (scripts/test-linux-layer.sh).
+Everything else is a fault, and ends with 1.
+"""
+
+import collections
+import re
+import sys
+
+SIDE = re.compile(r"^\s*(?:Previous )?((?:atomic )?)(read|write) of size (\d+)",
+	re.IGNORECASE)
+# writer and reader
+KNOWN = {
+	# the brackets in the name of a context that closes, while a message prints it
+	("set_closed_name", "vsnprintf"),
+	# where the registers of a context are: the same address once more
+	("lrc_pin", "lrc_get_runtime"),
+	# the last sign of life of an engine: when a job is stopped at the moment that
+	# this one is looked at, its memory can stay behind; so it is in Linux
+	("heartbeat", "idle_pulse"),
+}
+FRAME = re.compile(r"^\s+#\d+ (.+?) (\S+?):(\d+)")
+
+
+def sides(report):
+	"""[(marked, writes, bytes, function, file)] of the two sides"""
+	found = []
+	lines = report.split("\n")
+	for i, line in enumerate(lines):
+		match = SIDE.match(line)
+		if match is None:
+			continue
+		frame = FRAME.match(lines[i + 1]) if i + 1 < len(lines) else None
+		found.append((match[1] != "", match[2].lower() == "write",
+			int(match[3]), frame[1] if frame else "?",
+			frame[2] if frame else "?"))
+	return found
+
+
+def passes(pair):
+	if len(pair) != 2:
+		return False
+	if any("page_point" in side[3] for side in pair):
+		return True
+	writer, reader = sorted(pair, key=lambda side: not side[1])
+	if (writer[3], reader[3]) in KNOWN:
+		return True
+	plain = [side for side in pair if not side[0]]
+	if len(plain) != 1:
+		return False
+	_, writes, size, _, file = plain[0]
+	return writes and size <= 8 and "/drivers/gpu/drm/i915/" in file \
+		and "/r5_i915" not in file
+
+
+def main():
+	with open(sys.argv[1], errors="replace") as file:
+		text = file.read()
+	reports = [part for part in re.split(r"^={18}$", text, flags=re.M)
+		if "WARNING: ThreadSanitizer" in part]
+	passed = collections.Counter()
+	wrong = 0
+	for report in reports:
+		pair = sides(report)
+		if "data race" in report.split("\n", 2)[1] and passes(pair):
+			passed[" and ".join(sorted(side[3] for side in pair))] += 1
+			continue
+		wrong += 1
+		print(report)
+	print(f"{len(reports)} reports of the thread sanitizer, {wrong} not known; "
+		f"{len(passed)} pairs of i915 with one side marked")
+	return 1 if wrong else 0
+
+
+if __name__ == "__main__":
+	sys.exit(main())

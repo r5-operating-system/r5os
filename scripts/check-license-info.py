@@ -187,6 +187,9 @@ EXCLUDED = {
     "Godot Engine (editor and export templates)": "not on the image; the "
         "godot and godot_templates packages carry Godot's LICENSE.txt and "
         "COPYRIGHT.txt themselves.",
+    "Base of the Linux graphics layer, from air/OS and FreeBSD": "nothing "
+        "builds distro/third_party/linux-layer into the image yet; when a "
+        "driver does, it needs an entry on the page.",
 }
 
 

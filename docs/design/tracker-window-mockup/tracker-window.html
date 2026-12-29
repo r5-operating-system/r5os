@@ -1,0 +1,156 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MIT -->
+<!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors -->
+<html lang="en"><head><meta charset="utf-8"><title>Tracker - a tidier window (mockup)</title>
+<link rel="stylesheet" href="tracker-window.css"></head><body>
+<div id="nav"></div><div id="out"></div>
+<script>
+// Opens without a server. #<scene>-<theme>-<l|d>-<glass|flat>, for example #few-mo-l-glass; add ,shot to hide the bar.
+const IC = n => `../tracker/haiku-icons/${n}.svg`;
+// name, icon, size, kind, date today, short date (it is 29 Dec 2026)
+const FEW = [
+	["Budget 2027.odt", "text", "18.2 KB", "OpenDocument text", "Dec 28, 2026, 6:05 PM", "Yesterday, 6:05 PM"],
+	["Groceries.txt", "text", "70 bytes", "Plain text file", "Dec 29, 2026, 9:12 AM", "Today, 9:12 AM"],
+	["Holiday photos", "folder", "910 KB", "Folder", "Dec 29, 2026, 11:41 AM", "Today, 11:41 AM"],
+	["Letter.odt", "text", "1.18 KB", "OpenDocument text", "Dec 4, 2026, 2:30 PM", "Dec 4"],
+	["Market.pdf", "doc-pdf", "829 KB", "PDF document", "Dec 2, 2026, 10:07 AM", "Dec 2"],
+	["Recipes", "folder", "4.62 MB", "Folder", "Nov 21, 2026, 7:48 PM", "Nov 21"],
+	["Team photo.jpg", "image", "3.08 MB", "JPEG image", "Aug 16, 2025, 4:20 PM", "Aug 16, 2025"],
+];
+const MANY = (() => {
+	const r = [
+		["2025 taxes", "folder", "12.4 MB", "Folder", "Mar 30, 2026, 8:15 PM", "Mar 30"],
+		["Agenda January.odt", "text", "22.7 KB", "OpenDocument text", "Dec 29, 2026, 10:02 AM", "Today, 10:02 AM"],
+		["Backup.zip", "zip", "148 MB", "Zip archive", "Dec 28, 2026, 11:30 PM", "Yesterday, 11:30 PM"],
+		["Bicycle insurance.pdf", "doc-pdf", "312 KB", "PDF document", "Oct 9, 2026, 9:40 AM", "Oct 9"],
+		["Birthday video.mp4", "video", "684 MB", "MPEG-4 video", "Sep 12, 2026, 5:55 PM", "Sep 12"],
+		["Budget 2027.odt", "text", "18.2 KB", "OpenDocument text", "Dec 28, 2026, 6:05 PM", "Yesterday, 6:05 PM"],
+		["Demo song.mp3", "audio", "5.31 MB", "MP3 audio", "Dec 11, 2026, 1:22 PM", "Dec 11"],
+		["Floor plan.png", "image", "1.94 MB", "PNG image", "Nov 3, 2026, 3:18 PM", "Nov 3"],
+		["Garden", "folder", "36.0 MB", "Folder", "Jun 7, 2026, 12:44 PM", "Jun 7"],
+		["Groceries.txt", "text", "70 bytes", "Plain text file", "Dec 29, 2026, 9:12 AM", "Today, 9:12 AM"],
+		["Holiday photos", "folder", "910 KB", "Folder", "Dec 29, 2026, 11:41 AM", "Today, 11:41 AM"],
+		["House rules.txt", "text", "2.40 KB", "Plain text file", "Jan 14, 2026, 6:31 PM", "Jan 14"],
+	];
+	const d = [["Dec 26", "Dec 26, 2026"], ["Dec 25", "Dec 25, 2026"], ["Dec 24", "Dec 24, 2026"]];
+	for (let i = 1; i <= 36; i++)
+		r.push([`IMG_${2040 + i}.jpg`, "image", (2.1 + (i * 37 % 19) / 10).toFixed(2) + " MB", "JPEG image", `${d[i % 3][1]}, ${1 + i % 11}:${String(10 + i * 7 % 49)} PM`, d[i % 3][0]]);
+	return r;
+})();
+const arrow = (dir, on) => `<svg class="${on ? "" : "off"}" viewBox="0 0 18 18"><path transform="rotate(${{l: -90, r: 90, u: 0}[dir]} 9 9)" d="M9 1 17 9H12.5V17H5.5V9H1Z" fill="${on ? "#f5a81c" : "#7fae86"}" stroke="${on ? "#c97d00" : "#5c8a63"}"/></svg>`;
+const vbar = (top, h) => `<div class="v"><b></b><i style="top:max(14px,${top}%);height:calc(${h}% - 14px)"></i><b></b></div>`;
+const hbar = (l, w) => `<div class="h"><b></b><i style="left:${l}%;width:${w}%"></i><b></b></div>`;
+const items = n => n ? `${n} items` : "no items";
+
+function win(o) {
+	// Tracker hides the extension of a known type unless the person asks for it (kDefaultShowFileExtensions)
+	const rows = o.rows.map(r => [r[0].replace(/\.(odt|txt|pdf|jpg|png|zip|mp3|mp4|docx)$/, ""), ...r.slice(1)]), sel = o.sel || [], old = o.old, H = o.h - 32;
+	const row = (r, i) => {
+		const s = sel.includes(i) ? " sel" : "";
+		return old ? `<div class="row${s}"><img src="${IC(r[1])}"><span class="n">${r[0]}</span><span class="s">${r[2]}</span><span class="m">${r[4]}</span></div>`
+			: `<div class="row grid${s}"><span class="n"><img src="${IC(r[1])}"><em>${r[0]}</em></span><span>${r[2]}</span>${o.few ? "" : `<span>${r[3]}</span>`}<span>${r[5]}</span></div>`;
+	};
+	const chrome = o.panel ? 60 : 62;
+	const rh = old ? 17 : o.compact ? 18 : o.normal ? 24 : 30, room = Math.floor((H - chrome - (old ? 31 : 48) - (o.panel ? 50 : 0)) / rh);
+	const part = Math.min(100, 100 * room / Math.max(1, rows.length));
+	const list = o.icons ? `<div class="icons">${rows.map((r, i) => `<div class="ic${sel.includes(i) ? " sel" : ""}"><img src="${IC(r[1])}"><span>${r[0]}</span></div>`).join("")}</div>` : rows.map(row).join("");
+	const size = o.size ? " · " + o.size : "";
+	let core;
+	if (old) {
+		const head = o.icons ? "" : `<div class="head"><i style="left:28px"></i><u></u><span style="left:41px">Name</span><i style="left:190px"></i><span style="right:calc(100% - 280px)">Size</span><i style="left:285px"></i><span style="left:296px">Modified</span><i style="left:450px"></i></div>`;
+		const long = part < 100;
+		core = `<div class="mid"><div class="pane">${head}<div class="list">${list}</div></div>${vbar(long ? 4 : 4, long ? part * .92 : 92)}</div>
+			<div class="stat"><span class="cnt">${sel.length ? `${sel.length}/${rows.length} selected${size}` : items(rows.length)}</span>${hbar(4, 92)}<span style="width:14px"></span></div>`;
+	} else {
+		const head = o.icons ? "" : `<div class="head${part < 100 ? " bar" : ""}">${o.hot || ""}<div class="grid" style="height:23px;${o.gridStyle || ""}"><span>Name<u></u></span><span>Size</span>${o.few ? "" : "<span>Kind</span>"}<span>Modified</span></div></div>`;
+		const rowsHtml = o.gridStyle ? list.replaceAll('class="row grid', `style="${o.gridStyle}" class="row grid`) : list;
+		core = `${head}<div class="mid"><div class="list">${rowsHtml}</div>${part < 100 && !o.icons ? vbar(4, part * .9) : ""}</div>${o.hscroll ? `<div class="hrow">${hbar(3, 74)}<span style="width:15px"></span></div>` : ""}
+			<div class="stat${o.typed ? " type" : ""}">${o.typed ? o.typed : `<span>${items(rows.length)}</span>${o.panel ? "" : '<i class="pop"></i>'}`}<span class="r">${sel.length && !o.typed ? `${sel.length} selected${size}` : ""}</span></div>`;
+	}
+	const title = o.title || "Documents", path = o.path || "/boot/home/users/user/Documents";
+	const cl = O.theme === "cl", z = cl ? [184, 14, 11] : [226, 9, 12];
+	const top = o.panel ? `<div class="menu"><span>File</span><span>Window</span></div><div class="dir"><span class="mf"><img src="${IC("folder")}">Documents</span></div>`
+		: `<div class="menu"><span>File</span><span>Window</span><span>Attributes</span><img src="${IC("folder")}"></div><div class="path">${arrow("l")}${arrow("r")}${arrow("u", 1)}<div class="fld">${path}</div></div>`;
+	const inside = o.panel ? `${top}<div class="box">${core}</div><div class="btns"><span class="btn">Cancel</span><span class="btn def">Open</span></div>` : top + core;
+	const sq = cl ? `<i class="sq" style="left:6px;top:4px;width:12px;height:12px"></i><i class="sq" style="left:178px;top:4px;width:7px;height:7px"></i><i class="sq" style="left:181px;top:7px;width:10px;height:10px"></i>`
+		: `<i class="sq" style="left:10px;top:9px;width:15px;height:15px"></i><i class="sq" style="left:226px;top:8px;width:9px;height:9px"></i><i class="sq" style="left:230px;top:12px;width:12px;height:12px"></i>`;
+	return `<div class="win ${old ? "old" : "new"}${o.compact ? " compact" : ""}${o.normal ? " normal" : ""}${o.inactive ? " inact" : ""}${o.panel ? " panel" : ""}${o.middle ? " middle" : ""}" style="left:${o.x}px;top:${o.y}px;width:${o.w}px;height:${o.h}px"><div class="tab">${sq}<b>${title}</b></div><div class="body"><div class="inner">${inside}</div></div>${o.over || ""}</div>`;
+}
+const cap = (x, y, t, s = "") => `<div class="cap" style="left:${x}px;top:${y}px">${t}${s ? ` <span>${s}</span>` : ""}</div>`;
+const pair = o => cap(30, 18, "Today") + win({...o, old: 1, x: 30, y: 54, w: 640, h: o.h || 420}) + cap(700, 18, "New", o.note) + win({...o, x: 700, y: 54, w: 640, h: o.h || 420});
+let O;
+const S = {
+	few: [1370, 510, () => pair({rows: FEW, sel: [3], size: "1.18 KB"})],
+	many: [1370, 650, () => pair({rows: MANY, sel: [3, 4, 5], size: "685 MB", h: 560})],
+	empty: [1370, 440, () => pair({rows: [], h: 350, title: "Recipes", path: "/boot/home/users/user/Documents/Recipes"})],
+	icons: [1370, 440, () => pair({rows: FEW, sel: [2], size: "910 KB", icons: 1, h: 350})],
+	panel: [1370, 550, () => pair({rows: FEW, sel: [4], size: "829 KB", panel: 1, title: "Open", h: 460})],
+	rows: [1370, 650, () => ["Compact|18 per row|compact", "Normal|24 per row|normal", "Spacious|30 per row, the default|spacious"].map((t, i) => { const [a, b, c] = t.split("|"); return cap(30 + i * 445, 18, a, b) + win({rows: MANY, sel: [3, 4], size: "684 MB", x: 30 + i * 445, y: 54, w: 420, h: 560, [c]: 1, gridStyle: "grid-template-columns:minmax(0,1fr) 54px 108px;column-gap:14px", few: 1}); }).join("")],
+	states: [1370, 900, () => {
+		const g = "grid-template-columns:240px 72px 128px 140px;width:660px";
+		return cap(30, 18, "Pointer on the headings", "the lines to drag appear") + win({rows: FEW, x: 30, y: 54, w: 640, h: 370, hot: `<i class="hot" style="right:calc(var(--pad) + 288px + 10px);width:92px"></i>${[150, 298, 390].map(r => `<i class="div" style="right:calc(var(--pad) + ${r}px)"></i>`).join("")}`, over: '<i class="cursor" style="right:344px;top:96px"></i>'})
+		+ cap(700, 18, "The columns do not fit", "only then a horizontal bar") + win({rows: FEW, sel: [3], size: "1.18 KB", x: 700, y: 54, w: 520, h: 385, hscroll: 1, gridStyle: g})
+		+ cap(30, 454, "Another window is in front", "the band is gray") + win({rows: FEW, sel: [2, 3], size: "911 KB", x: 30, y: 490, w: 640, h: 370, inactive: 1})
+		+ cap(700, 454, "Typing a name", "shows in the status line, as today") + win({rows: FEW, sel: [4], x: 700, y: 490, w: 640, h: 370, typed: "mar"});
+	}],
+	size: [1370, 720, () => cap(30, 18, "100 %", "font 12") + win({rows: FEW, sel: [3], size: "1.18 KB", x: 30, y: 54, w: 500, h: 370, gridStyle: "grid-template-columns:minmax(0,1fr) 60px 112px 116px;column-gap:14px"})
+		+ cap(560, 18, "150 %", "the same lengths, times one and a half") + `<div style="position:absolute;left:0;top:0;zoom:1.5">${win({rows: FEW, sel: [3], size: "1.18 KB", x: 373, y: 36, w: 520, h: 400, gridStyle: "grid-template-columns:minmax(0,1fr) 60px 112px 116px;column-gap:14px"})}</div>`],
+};
+const th = (cls, s, st = "") => `<div class="th ${cls} ${O.fx === "glass" ? "glass fx" : ""}" style="${st}">${s}</div>`;
+const four = (x, y, sel) => win({rows: FEW, sel, size: "1.18 KB", x, y, w: 640, h: 370});
+S.themes = [1370, 900, () => cap(30, 18, "R5 Modern", "light") + th("mo l", four(30, 54, [3])) + cap(700, 18, "R5", "light") + th("r5 l", four(700, 54, [3]))
+	+ cap(30, 454, "R5 Modern", "dark") + th("mo d", four(30, 490, [3])) + cap(700, 454, "R5", "dark") + th("r5 d", four(700, 490, [3]))];
+// long names: cut at the end (owner, 29 Dec 2026); in the middle, as Tracker does today, stays for comparison
+const LONG = [
+	["Annual report of the housing association 2026, final version for the members.pdf", "doc-pdf", "2.41 MB", "PDF document", "Dec 28, 2026, 6:05 PM", "Yesterday, 6:05 PM"],
+	["Minutes of the meeting, December, part 1.docx", "text", "28.4 KB", "Microsoft Word 2007 document", "Dec 2, 2026, 9:58 AM", "Dec 2"],
+	["Holiday photos of the whole family in the mountains, summer 2026", "folder", "1.36 GB", "Folder", "Dec 29, 2026, 11:41 AM", "Today, 11:41 AM"],
+	["Letter to the council about the bicycle path behind the school, second draft.odt", "text", "18.2 KB", "OpenDocument text", "Dec 4, 2026, 2:30 PM", "Dec 4"],
+	["Minutes of the meeting, December, part 2.docx", "text", "31.0 KB", "Microsoft Word 2007 document", "Dec 2, 2026, 10:07 AM", "Dec 2"],
+	["Recipes", "folder", "4.62 MB", "Folder", "Nov 21, 2026, 7:48 PM", "Nov 21"],
+	["Team photo with everyone in the garden, edited, large.jpg", "image", "3.08 MB", "JPEG image", "Aug 16, 2025, 4:20 PM", "Aug 16, 2025"],
+];
+S.long = [1370, 1024, () => { const o = {rows: LONG, sel: [3], size: "18.2 KB", title: "Documents of the housing association", path: "/boot/home/users/user/Documents/Documents of the housing association"};
+	const two = (x, middle) => win({...o, middle, x, y: 54, w: 640, h: 330}) + win({...o, middle, x, y: 404, w: 520, h: 330, hscroll: 1}) + win({...o, middle, x, y: 754, w: 640, h: 240, icons: 1});
+	return cap(30, 18, "Cut in the middle", "as today") + two(30, 1) + cap(700, 18, "Cut at the end", "chosen") + two(700, 0); }];
+S.lines = [1370, 1770, () => [["la", "A", "all lines"], ["lb", "B", "only above and below the list"], ["lc", "C", "no lines, the colour divides"], ["ld", "D", "no lines, one colour"], ["le", "E", "only the line under the menu gone, chosen"]].map(([k, n, t], i) => {
+	const y = 18 + i * 350, o = {rows: MANY.slice(0, 9), sel: [2], size: "148 MB", y: y + 34, w: 640, h: 290};
+	return cap(30, y, `${n} - R5 Modern`, t) + th("mo " + O.mode + " " + k, win({...o, x: 30})) + cap(700, y, `${n} - R5`, t) + th("r5 " + O.mode + " " + k, win({...o, x: 700}));
+}).join("")];
+const meter = document.createElement("canvas").getContext("2d");
+function shorten() {
+	for (const e of document.querySelectorAll(".new .n em, .ic:not(.sel) span")) {
+		const full = e.dataset.full ||= e.textContent, room = e.parentNode.clientWidth - (e.tagName === "EM" ? 23 : 6);
+		meter.font = "12px Manrope";
+		const w = t => meter.measureText(t).width + 1;
+		if (w(full) <= room) { e.textContent = full; continue; }
+		let k = full.length, t;
+		if (!e.closest(".middle")) {
+			do t = full.slice(0, --k).trimEnd() + "…"; while (k > 1 && w(t) > room);
+			e.textContent = t;
+			continue;
+		}
+		do { k--; t = full.slice(0, Math.ceil(k / 2)).trimEnd() + "…" + full.slice(full.length - Math.floor(k / 2)).trimStart(); } while (k > 2 && w(t) > room);
+		e.textContent = t;
+	}
+}
+S.mixed = [1370, 440, () => cap(30, 18, "Windows R5 Modern, controls R5") + th("r5 " + O.mode, win({rows: MANY, sel: [3], size: "312 KB", x: 30, y: 54, w: 640, h: 350}), "--rw:18px;--rm:1")
+	+ cap(700, 18, "Windows R5, controls R5 Modern") + th("mo " + O.mode, win({rows: MANY, sel: [3], size: "312 KB", x: 700, y: 54, w: 640, h: 350}), "--rw:0px")];
+const T = {mo: "R5 Modern", r5: "R5", cl: "Classic"};
+function show() {
+	const [h, f] = location.hash.slice(1).split(",");
+	const p = (h || "few-mo-l-glass").split("-");
+	O = {scene: S[p[0]] ? p[0] : "few", theme: T[p[1]] ? p[1] : "mo", mode: p[2] === "d" ? "d" : "l", fx: p[3] === "flat" ? "flat" : "glass"};
+	if (O.theme === "cl") { O.mode = "l"; O.fx = "flat"; }
+	document.body.className = f === "shot" ? "shot" : "";
+	const [w, hh, draw] = S[O.scene];
+	out.innerHTML = `<div class="desk ${O.theme} ${O.theme === "cl" ? "c" : O.mode} ${O.fx === "glass" ? "glass fx" : ""}" style="width:${w}px;height:${hh}px">${draw()}</div>`;
+	shorten();
+	const b = (k, v, t) => `<button class="${O[k] === v ? "on" : ""}" onclick="go('${k}','${v}')">${t}</button>`;
+	nav.innerHTML = "<b>Scene</b>" + Object.entries({few: "Few files", many: "Many files", empty: "Empty", icons: "Icon view", panel: "Open panel", rows: "Row height", states: "States", size: "150 %", themes: "Both R5 looks", mixed: "Mixed", long: "Long names", lines: "Lines"}).map(([k, t]) => b("scene", k, t)).join("")
+		+ "<b>Theme</b>" + Object.entries(T).map(([k, t]) => b("theme", k, t)).join("") + "<b>Mode</b>" + b("mode", "l", "Light") + b("mode", "d", "Dark") + "<b>Drawn by</b>" + b("fx", "glass", "GPU, glass") + b("fx", "flat", "No GPU");
+}
+const nav = document.getElementById("nav"), out = document.getElementById("out");
+function go(k, v) { O[k] = v; location.hash = `${O.scene}-${O.theme}-${O.mode}-${O.fx}`; }
+onhashchange = show; show(); document.fonts.ready.then(shorten);
+</script></body></html>
