@@ -2758,29 +2758,6 @@ gpu_ranges_drop_contained(r5_gpu_space* vm, uint64 va, uint64 bytes)
 }
 
 
-static void
-gpu_prt_drop_contained(r5_gpu_space* vm, uint64 va, uint64 bytes)
-{
-	for (uint32 i = 0; i < kMaxPrt; i++) {
-		if (sPrt[i].live && gpu_same_vm(sPrt[i].vm, vm)
-			&& gpu_span_inside(sPrt[i].va, sPrt[i].bytes, va, bytes))
-			sPrt[i].live = false;
-	}
-}
-
-
-static void
-gpu_prt_release_tree(r5_gpu_space* vm)
-{
-	if (vm == NULL || vm == gpu_hw_shared())
-		return;
-	for (uint32 i = 0; i < kMaxPrt; i++) {
-		if (sPrt[i].live && sPrt[i].vm == vm)
-			sPrt[i].live = false;
-	}
-}
-
-
 static status_t
 gpu_prt_add(r5_gpu_space* vm, uint64 va, uint64 bytes)
 {
@@ -2796,6 +2773,61 @@ gpu_prt_add(r5_gpu_space* vm, uint64 va, uint64 bytes)
 		return B_OK;
 	}
 	return B_NO_MEMORY;
+}
+
+
+/* Takes this range out of the areas without contents. An area that goes on at
+ * both sides becomes two, and without room for those nothing changes. Areas can
+ * lie in each other, so all others go before one becomes two. */
+static bool
+gpu_prt_cut(r5_gpu_space* vm, uint64 va, uint64 bytes)
+{
+	uint32 room = 0;
+	uint32 needed = 0;
+	for (uint32 pass = 0; pass < 3; pass++) {
+		for (uint32 i = 0; i < kMaxPrt; i++) {
+			gpu_prt* prt = &sPrt[i];
+			if (!prt->live) {
+				room++;
+				continue;
+			}
+			if (!gpu_same_vm(prt->vm, vm)
+				|| !r5_range_overlap(va, bytes, prt->va, prt->bytes))
+				continue;
+			uint64 front = 0;
+			uint64 back = 0;
+			r5_range_cut(prt->va, prt->bytes, va, bytes, &front, &back);
+			const bool both = front != 0 && back != 0;
+			if (pass == 0) {
+				if (front == 0 && back == 0)
+					room++;
+				needed += both ? 1 : 0;
+				continue;
+			}
+			if (both != (pass == 2))
+				continue;
+			const uint64 end = prt->va + prt->bytes;
+			prt->live = front != 0;
+			prt->bytes = front;
+			if (back != 0)
+				gpu_prt_add(vm, end - back, back);
+		}
+		if (needed > room)
+			return false;
+	}
+	return true;
+}
+
+
+static void
+gpu_prt_release_tree(r5_gpu_space* vm)
+{
+	if (vm == NULL || vm == gpu_hw_shared())
+		return;
+	for (uint32 i = 0; i < kMaxPrt; i++) {
+		if (sPrt[i].live && sPrt[i].vm == vm)
+			sPrt[i].live = false;
+	}
 }
 
 
@@ -3085,12 +3117,13 @@ gpu_va_replace(gpu_client* client, void* buffer, size_t length, bool clearOnly)
 	if (!gpu_hw_prepare())
 		return gpu_refuse(op, "vmid", B_NO_INIT, in.handle, 0, 0, in.gpu_va,
 			in.bo_offset, in.map_bytes, in.flags);
+	if (clearOnly && !gpu_prt_cut(gpu_vm(client), in.gpu_va, in.map_bytes))
+		return gpu_refuse(op, "prt", B_NO_MEMORY, in.handle, 0, 0, in.gpu_va,
+			in.bo_offset, in.map_bytes, in.flags);
 	gpu_va_clear(gpu_vm(client), in.gpu_va, in.map_bytes);
 	gpu_ranges_drop_contained(gpu_vm(client), in.gpu_va, in.map_bytes);
-	if (clearOnly) {
-		gpu_prt_drop_contained(gpu_vm(client), in.gpu_va, in.map_bytes);
+	if (clearOnly)
 		return B_OK;
-	}
 	if (in.handle == 0) {
 		status = gpu_va_write_prt(gpu_vm(client), in.gpu_va, in.map_bytes);
 		if (status != B_OK)
