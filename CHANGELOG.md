@@ -12,6 +12,22 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-28 - Media: MediaPlayer shows video without the extra copy, step A7 (off by default)
+
+**What changed.** MediaPlayer can give the picture of the decoder to the graphics card, which makes the colours and the size. A picture that the card decoded stays there. This works for every video, also one that the processor decodes (owner, 28 Dec 2026). It is off. The line `show true` in `Media/video_decoding` in the person's settings folder turns it on (`docs/FFMPEG.md`).
+
+- **Graphics Kit.** The new classes `BVideoPicture` and `BVideoView` in `libr5graphics.so`. Other programs can use them. `BMediaTrack::Perform()` passes the question to the decoder; `libmedia` has no new symbol.
+- **One device.** The FFmpeg add-on now decodes on the device of `BGPUDevice`, not on one of its own.
+- **MediaPlayer** keeps its timing: a frame still travels in a media buffer, and only its pixels do not. Without a supported card, or when the card fails, it goes back to bitmaps and shows the same frame again, also while the film is paused. That frame can take long, because the decoder starts again at a key frame, so a paused film gives it a new time and it does not count as late. A view without a picture gives all its pictures back to the decoder, also when nobody sees it.
+
+**Limits.** The full-screen controls over the video, and the subtitle on a real screen, still have to be looked at. The kernel part of this step, so that a picture does not wait for the decoding of a later one, is a change of its own.
+
+**Tested on the host.** With FFmpeg 6.1.5 and 8.1.4, address and undefined behaviour sanitizers on: 342 kinds of pixels and colours against libswscale (at most 3 of 255 off) and against the BT.709 formula (at most 1), decoding on Lavapipe, a lost device after 0, 1, 2 and 5 frames, MediaPlayer's switch between pictures and bitmaps, and a film that is closed in a view that is seen and in a hidden one. The kit test also with the thread sanitizer. MediaPlayer, the add-on and the libraries compile with the R5 cross compiler.
+
+**Tested in R5** with the setting off (images b118 and b119, QEMU, no graphics card). MediaPlayer plays H.264, H.265 10-bit and VP9 films to the last picture and seeks, with menus in Dutch.
+
+**Not tested.** `show true` in R5, the new time of a paused frame, and anything of this on a graphics card.
+
 ## 2026-12-28 - GPU: a finished picture does not wait for the video decoder
 
 **Problem.** When a program shows an image, the kernel records on it the last job of the program, and app_server waits for that job. It did so for every ring. A video player decodes ahead on the video ring, so a finished picture would also wait for the decoding of a later one, and come too late.
