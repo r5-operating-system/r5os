@@ -80,11 +80,10 @@ _get_team_info(team_id, team_info* info, size_t)
 }
 
 
+/* With the lock. */
 static inline area_id
 host_area_add(team_id team, size_t size, host_pages* pages)
 {
-	area_id id = B_NO_MEMORY;
-	pthread_mutex_lock(&gHostAreaLock);
 	for (int i = 0; i < kHostAreas; i++) {
 		area_id at = gHostNextArea;
 		gHostNextArea = at + 1 < kHostAreas ? at + 1 : 1;
@@ -94,12 +93,10 @@ host_area_add(team_id team, size_t size, host_pages* pages)
 			gHostAreas[at].team = team;
 			gHostAreas[at].size = size;
 			gHostAreas[at].pages = pages;
-			id = at;
-			break;
+			return at;
 		}
 	}
-	pthread_mutex_unlock(&gHostAreaLock);
-	return id;
+	return B_NO_MEMORY;
 }
 
 
@@ -110,7 +107,14 @@ create_area(const char*, void** address, uint32, size_t size, uint32, uint32)
 	pages->base = aligned_alloc(B_PAGE_SIZE, size);
 	memset(pages->base, 0, size);
 	*address = pages->base;
-	return host_area_add(0, size, pages);
+	pthread_mutex_lock(&gHostAreaLock);
+	area_id area = host_area_add(0, size, pages);
+	pthread_mutex_unlock(&gHostAreaLock);
+	if (area < 0) {
+		free(pages->base);
+		free(pages);
+	}
+	return area;
 }
 
 
@@ -160,11 +164,17 @@ extern "C" inline area_id
 vm_clone_area(team_id team, const char*, void** address, uint32, uint32, uint32,
 	area_id source, bool)
 {
-	area_info info;
-	if (get_area_info(source, &info) != B_OK)
+	if (source <= 0 || source >= kHostAreas)
 		return B_BAD_VALUE;
-	*address = info.address;
-	return host_area_add(team, info.size, gHostAreas[source].pages);
+	area_id area = B_BAD_VALUE;
+	pthread_mutex_lock(&gHostAreaLock);
+	const host_area& from = gHostAreas[source];
+	if (from.live) {
+		*address = from.pages->base;
+		area = host_area_add(team, from.size, from.pages);
+	}
+	pthread_mutex_unlock(&gHostAreaLock);
+	return area;
 }
 
 

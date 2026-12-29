@@ -58,6 +58,7 @@ static __thread bool tKilled;
 __thread int gHostInterrupt;
 static __thread int tTeam = LX_HAIKU_KERNEL_TEAM;	/* or a program */
 static pthread_mutex_t sThreadLock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t sWaitsLock = PTHREAD_MUTEX_INITIALIZER;
 static void (*sExitHook)(void*);
 static long sAllocations;
 static int sWarnings;
@@ -376,6 +377,7 @@ lx_haiku_event_create(void)
 	pthread_condattr_setclock(&attributes, CLOCK_MONOTONIC);
 	pthread_mutex_init(&event->lock, NULL);
 	pthread_cond_init(&event->changed, &attributes);
+	pthread_condattr_destroy(&attributes);
 	return event;
 }
 
@@ -384,8 +386,13 @@ static __thread int tSlowSignals;
 
 
 void
-lx_haiku_event_delete(void* event)
+lx_haiku_event_delete(void* _event)
 {
+	struct event* event = _event;
+	if (event == NULL)
+		return;
+	pthread_cond_destroy(&event->changed);
+	pthread_mutex_destroy(&event->lock);
 	free(event);
 }
 
@@ -433,8 +440,11 @@ lx_haiku_event_wait_etc(void* _event, long long timeout, int interrupt)
 		event->signalled = false;
 		result = 0;
 	}
-	__atomic_store_n(&self->waits, NULL, __ATOMIC_SEQ_CST);
 	pthread_mutex_unlock(&event->lock);
+	// not with the event's lock: host_signal() takes the two the other way round
+	pthread_mutex_lock(&sWaitsLock);
+	__atomic_store_n(&self->waits, NULL, __ATOMIC_SEQ_CST);
+	pthread_mutex_unlock(&sWaitsLock);
 	return result;
 }
 
@@ -459,12 +469,15 @@ host_signal(int thread)
 {
 	struct event* event;
 	__atomic_store_n(&sThreads[thread].signal, true, __ATOMIC_SEQ_CST);
+	// as long as this lock is held that thread stays in its wait, with the event
+	pthread_mutex_lock(&sWaitsLock);
 	event = __atomic_load_n(&sThreads[thread].waits, __ATOMIC_SEQ_CST);
-	if (event == NULL)
-		return true;
-	pthread_mutex_lock(&event->lock);
-	pthread_cond_broadcast(&event->changed);
-	pthread_mutex_unlock(&event->lock);
+	if (event != NULL) {
+		pthread_mutex_lock(&event->lock);
+		pthread_cond_broadcast(&event->changed);
+		pthread_mutex_unlock(&event->lock);
+	}
+	pthread_mutex_unlock(&sWaitsLock);
 	return true;
 }
 
@@ -882,7 +895,9 @@ struct region {
 	int kind;
 };
 
-static struct region sRegions[256];
+#define REGIONS		256
+
+static struct region sRegions[REGIONS];
 
 
 static void
@@ -1042,8 +1057,12 @@ region_add(void* address, unsigned long size, int kind)
 	if (address == MAP_FAILED)
 		return NULL;
 	pthread_mutex_lock(&sRamLock);
-	for (i = 0; sRegions[i].address != NULL; i++)
+	for (i = 0; i < REGIONS && sRegions[i].address != NULL; i++)
 		;
+	if (i == REGIONS) {
+		fprintf(stderr, "host.c: more than %d regions at a time\n", REGIONS);
+		abort();
+	}
 	sRegions[i] = (struct region){ address, size, kind };
 	pthread_mutex_unlock(&sRamLock);
 	return address;

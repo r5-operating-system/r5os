@@ -167,8 +167,11 @@ def licence(path):
 		return True, "ISC text"
 	if "Redistribution and use in source and binary forms" in re.sub(r"\n[ \t*/#]*", " ", head):
 		return True, "BSD text"
-	if re.search(r"MIT License", head):
-		return True, "MIT note"
+	# The line of Haiku's own files, on a line of its own in the opening comment.
+	opening = re.match(r"\s*/\*.*?\*/", head, re.S)
+	if opening and re.search(r"^[ \t*]*Distributed under the terms of the MIT License\.[ \t]*$",
+			opening.group(), re.M):
+		return True, "MIT line"
 	if re.match(r"\s*/\*\s*Public domain\.?\s*\*/", head):
 		return True, "public domain"
 	return False, "no licence text"
@@ -458,6 +461,10 @@ def selftest():
 		("/*\n * Permission to use, copy, modify, distribute, and sell this\n */\n", True),
 		("/* Public domain. */\n", True),
 		("int gNoLicence;\n", False),
+		("/* The table comes from a project under the MIT License. */\n", False),
+		("/*\n * Copyright 2026, air/OS.\n * Distributed under the terms of the MIT License.\n */\n", True),
+		("/*\n * The table was\n * Distributed under the terms of the MIT License. Not this.\n */\n", False),
+		("/* A table. */\n/*\n * Distributed under the terms of the MIT License.\n */\n", False),
 	)
 	failed = 0
 	quiet = open(os.devnull, "w")

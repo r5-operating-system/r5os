@@ -41,7 +41,7 @@ if [ -n "${LINUX_SRC:-}" ]; then
 			"$(list_of "$driver")" "$OUT/linux"
 	done
 	TESTS+=("$ROOT"/scripts/linux-layer-test/{linux,drm,share,core,ttm,screen}.c
-		"$SHARING" "${LINUX_FILES[@]}" "$LAYER"/no_screen/*.c)
+		"${LINUX_FILES[@]}" "$LAYER"/no_screen/*.c)
 	WITH=(-DR5_WITH_LINUX)
 fi
 

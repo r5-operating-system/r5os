@@ -22,7 +22,9 @@ map_buffer(r5_core_bo* bo, int32_t* _area)
 	host_pages* pages = (host_pages*)calloc(1, sizeof(host_pages));
 	pages->base = host_area_address(area);
 	pages->gone = host_area_gone;
+	pthread_mutex_lock(&gHostAreaLock);
 	*_area = host_area_add(tHostTeam, 0, pages);
+	pthread_mutex_unlock(&gHostAreaLock);
 	return R5_CORE_OK;
 }
 
