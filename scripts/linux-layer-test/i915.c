@@ -37,6 +37,11 @@ int shell_card_end(void);
 
 static struct r5_core_card* sCard;
 static bool sLoses;
+static unsigned short sDevice;
+
+/* host_user.c */
+extern int (*gHostReadFile)(const char* path, void** data, unsigned long* size);
+void i915_video(int seconds);
 
 
 static void
@@ -54,7 +59,7 @@ interrupts_on(void* cookie)
 }
 
 
-static const struct r5_i915_host kHost = {
+static struct r5_i915_host sHost = {
 	.cookie = (void*)&kI915Core,
 	.bus = 0,
 	.device = 2,
@@ -73,7 +78,9 @@ shell_card_start(void)
 
 	CHECK(lx_layer_start() == 0);
 	intel_card_plug(SCREEN, SCREEN_SIZE);
-	status = r5_i915_start(&kHost, &sCard);
+	if (sDevice != 0)
+		intel_card_set_device(sDevice);
+	status = r5_i915_start(&sHost, &sCard);
 	if (status != R5_CORE_OK) {
 		printk("i915 does not start: %d\n", status);
 		host_fail("i915 does not start");
@@ -82,6 +89,39 @@ shell_card_start(void)
 	}
 	CHECK(i915_keeps_screen(SCREEN, SCREEN_SIZE));
 	return sCard;
+}
+
+
+/*	With a firmware that does not start there is no card, and one try is all: the
+	made-up card keeps the place of it as a real one does. */
+void
+shell_card_refuses_firmware(void)
+{
+	struct r5_core_card* card = NULL;
+	int read;
+
+	CHECK(lx_layer_start() == 0);
+	intel_card_plug(SCREEN, SCREEN_SIZE);
+	CHECK(r5_i915_start(&sHost, &card) != R5_CORE_OK);
+	CHECK(card == NULL);
+	read = intel_card_files_read();
+	CHECK(read > 0);
+	sHost.video = 0;
+	CHECK(r5_i915_start(&sHost, &card) != R5_CORE_OK);
+	CHECK(intel_card_files_read() == read);
+	intel_card_unplug();
+	lx_layer_stop();
+}
+
+
+/* for the next starts; device 0: the usual one */
+void
+shell_card_video(int video, unsigned short device, int files)
+{
+	sHost.video = video;
+	sDevice = device;
+	intel_card_files(files);
+	gHostReadFile = intel_card_read_file;
 }
 
 
@@ -137,11 +177,13 @@ look(void* unused)
 
 /*	Cards that i915 knows and that cannot be used here: Cherryview (no cache in
 	common with the processor), Haswell (graphics version 7) and DG2 (memory of
-	its own). i915 must not start on them, so nothing touches the card. */
+	its own), and without video Gemini Lake and Jasper Lake. i915 must not start on
+	them, so nothing touches the card. */
 static void
 refuse_by_id(void)
 {
-	static const unsigned short kDevices[] = { 0x22b0, 0x0412, 0x56a0 };
+	static const unsigned short kDevices[] = { 0x3185, 0x4e55, 0x22b0,
+		0x0412, 0x56a0, 0x7d55 };
 	struct r5_core_card* card = NULL;
 	int i;
 
@@ -149,10 +191,12 @@ refuse_by_id(void)
 	for (i = 0; i < ARRAY_SIZE(kDevices); i++) {
 		intel_card_plug(SCREEN, SCREEN_SIZE);
 		intel_card_set_device(kDevices[i]);
-		CHECK(r5_i915_start(&kHost, &card) == R5_CORE_NOT_SUPPORTED);
+		sHost.video = i >= 2;
+		CHECK(r5_i915_start(&sHost, &card) == R5_CORE_NOT_SUPPORTED);
 		CHECK(card == NULL && intel_card_mapped() == 0);
 		intel_card_unplug();
 	}
+	sHost.video = 0;
 	lx_layer_stop();
 }
 
@@ -177,4 +221,5 @@ layer_test(int seconds, int rounds, int repeats)
 	}
 	i915_one_by_one();
 	i915_programs(seconds);
+	i915_video(seconds);
 }
