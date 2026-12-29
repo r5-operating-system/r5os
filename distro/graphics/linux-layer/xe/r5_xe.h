@@ -1,0 +1,43 @@
+/*
+ * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ *
+ * Intel's driver xe, for Lunar Lake and the Arc B cards, as a core under R5's
+ * shell (r5_core.h), for the driver of R5 that has the card. Only plain types.
+ */
+#ifndef R5_XE_H
+#define R5_XE_H
+
+
+#include "r5_core.h"
+
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+
+struct r5_xe_host {
+	/* where the card is on the bus */
+	int			bus, device, function;
+};
+
+extern const struct r5_core_ops kXeCore;
+
+/*	Starts xe on that card, without its screens. The layer must run already. One
+	card at a time. R5_CORE_NOT_SUPPORTED: not a card for this driver, or a file of
+	its firmware is missing. */
+int r5_xe_start(const struct r5_xe_host* host, struct r5_core_card** _card);
+/* every file, buffer and fence is given back already */
+void r5_xe_stop(struct r5_core_card* card);
+/*	The computer is going to restart or go off. The card comes to rest; nothing is
+	given back, and only r5_xe_stop() may be called after it. */
+void r5_xe_rest(struct r5_core_card* card);
+
+
+#ifdef __cplusplus
+}
+#endif
+
+
+#endif	/* R5_XE_H */
