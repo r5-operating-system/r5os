@@ -12,6 +12,19 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-29 - Test stick: MediaPlayer with films from the graphics card
+
+**Problem.** The ten films were compared by a test program. MediaPlayer itself never played one from a graphics card, not for long, not two at once, and not while the card hangs.
+
+**What changed.**
+- `play-test` on the test stick does this with one command, and keeps the answers in `~/m10/video`. `plant-m10-stick.sh` puts it on a stick with `PLAY` set, and `scripts/make-play-films.sh` makes its two films of ten minutes.
+- The log says when the graphics card decodes a film, and how many pictures it gave when the film is closed.
+- Whether video on the graphics card is on by default is one line in `HardwareVideo.cpp`. It is off.
+
+**Tested.** `play-test` ran on the host with made-up programs: all good, a MediaPlayer that stops, and a card that gives no pictures. It said each time what was wrong, and put the settings back. The host tests of the add-on pass with FFmpeg 8.1.4, and it compiles with R5's compiler for FFmpeg 8 and 6.
+
+**Limits.** Not run in R5 yet. The stick needs Mesa -15, which is not built, and `r5-gpu-hang` of the Driver Kit.
+
 ## 2026-12-29 - Video: an Intel card decodes ten test films correctly in R5
 
 **What was tested.** On the Intel test computer (Comet Lake, 8086:9b41), with Intel's own driver, `gpu_maker_video true`, libdrm 2.4.134-13 and Mesa 26.3.2-14, `r5-video-test` decoded ten films with the card and with the processor: H.264 8 bit, H.265 8 and 10 bit, VP9 8 and 10 bit, each in 1080p and 2160p. In every film 120 of 120 pictures were the same, and the processor's had the recorded checksums. The firmware for H.265 loaded. The syslog has no hang, reset or panic.

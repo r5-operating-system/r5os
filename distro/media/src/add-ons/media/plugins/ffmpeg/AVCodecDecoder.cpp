@@ -244,6 +244,10 @@ AVCodecDecoder::~AVCodecDecoder()
 	_ForgetHeldPackets(fHeldPackets.size());
 	av_frame_free(&fHardwarePicture);
 	HardwareVideo::PutDevice(fHardwareDevice);
+	if (fHardware && fHardwarePictures > 0) {
+		syslog(LOG_INFO, "video: %" B_PRId32 " pictures from the graphics "
+			"card, the film is closed\n", fHardwarePictures);
+	}
 // SPDX-SnippetEnd
 
 	delete[] fExtraData;
@@ -1778,6 +1782,11 @@ AVCodecDecoder::_ReceivePicture()
 					return error;
 			}
 			fHardwarePicturesSinceSeek++;
+			if (fHardwarePictures == 1) {
+				syslog(LOG_INFO, "video: the graphics card decodes this film "
+					"(%s, %dx%d)\n", fCodec->name, fCodecContext->width,
+					fCodecContext->height);
+			}
 		}
 
 		if (_IsNewPicture((int64)(addr_t)fRawDecodedPicture->opaque))
