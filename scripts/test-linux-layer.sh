@@ -22,7 +22,7 @@ PORTED="$ROOT/distro/third_party/linux-layer"
 OUT="$(mktemp -d)"
 trap 'rm -rf "$OUT"' EXIT
 
-TESTS=("$ROOT"/scripts/linux-layer-test/{test,promises,memory,card,files,mmap}.c)
+TESTS=("$ROOT"/scripts/linux-layer-test/{test,names,promises,memory,card,files,mmap}.c)
 # these two stand on files of Linux with a free licence that are not copied here
 SHARING="$PORTED/src/dma-buf.c"
 MANAGED="$LAYER/src/r5_drm_managed.c"

@@ -58,6 +58,7 @@ static void (*sExitHook)(void*);
 static long sAllocations;
 static int sWarnings;
 static int sRefusals;
+static int sNotRoot;
 static __thread int tRefusals;
 static bool sFramesCome;
 
@@ -457,6 +458,20 @@ lx_haiku_signal_pending(int fatal)
 {
 	return tKilled
 		|| (!fatal && __atomic_load_n(&sThreads[tThread].signal, __ATOMIC_SEQ_CST));
+}
+
+
+int
+lx_haiku_is_root(void)
+{
+	return !sNotRoot;
+}
+
+
+void
+host_not_root(int notRoot)
+{
+	sNotRoot = notRoot;
 }
 
 

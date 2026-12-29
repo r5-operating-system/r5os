@@ -18,6 +18,12 @@ R5's own files are here. What comes from others, with its own notices and style,
 | `include/r5_memory.h`, `src/r5_memory.c` | Small memory, caches, pages, mappings, giving memory back | R5, MIT |
 | `include/r5_xarray.h`, `src/r5_xarray.c` | From a number to a pointer: xarray, IDR, IDA, radix tree | R5, MIT |
 | `include/r5_tree.h`, `src/r5_tree.c` | Ordered trees, trees of ranges, hash tables, lists with one link | R5, MIT |
+| `include/r5_bits.h`, `src/r5_bits.c` | Counting and finding bits, fields of a register, maps of bits | R5, MIT |
+| `include/r5_rcu_list.h` | Lists that are read without the lock | R5, MIT |
+| `include/r5_text.h`, `src/r5_text.c` | Text, numbers in text, plain memory, numbers by chance | R5, MIT |
+| `include/r5_system.h`, `src/r5_system.c` | Who calls, the numbers of calls, not too many messages, who wants to be told; and empty names for what Linux has to find faults | R5, MIT |
+| `include/drm/drm_device.h`, `drm_managed.h`, `src/r5_drm_managed.c` | The description of a graphics card, and what goes away with it | R5, MIT |
+| `include/drm/drm_lease.h`, `drm_accel.h` | Says that there are no leases of screens and no cards that only calculate | R5, MIT |
 | `include/lx/device.h`, `src/device.c` | Devices, what is given back by itself when a device goes, counted objects, who uses the card | air/OS, MIT, with repairs |
 | `include/lx/pci.h`, `src/pci.c` | Finding cards, their configuration, the bridges above them, their state over a reset | air/OS, MIT, with repairs |
 | `include/r5_pci_numbers.h` | Numbers of the PCI standard by Linux's names | R5, MIT |

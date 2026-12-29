@@ -51,13 +51,36 @@
 #define __acquires(x)
 #define __releases(x)
 #define __must_hold(x)
+/* bytes, not a text that ends with 0 */
+#define __nonstring	__attribute__((nonstring))
+#define __deprecated
 #define __init
 #define __exit
 #define __read_mostly
 #define EXPORT_SYMBOL(x)
 #define EXPORT_SYMBOL_GPL(x)
 #define MODULE_LICENSE(x)
+#define MODULE_AUTHOR(x)
+#define MODULE_DESCRIPTION(x)
+#define MODULE_FIRMWARE(x)
+#define MODULE_IMPORT_NS(x)
+#define MODULE_DEVICE_TABLE(bus, table)
+#define MODULE_PARM_DESC(name, text)
+/* a setting keeps the value that the driver gives it */
 #define module_param(name, type, perm)
+#define module_param_named(name, variable, type, perm)
+#define module_param_named_unsafe(name, variable, type, perm)
+#define module_param_cb(name, operations, variable, perm)
+#define module_param_cb_unsafe(name, operations, variable, perm)
+/*	What a file does first and last. Nobody calls it by itself: R5's shell calls
+	lx_module_<function>(), in the order that it needs. */
+#define module_init(function) \
+	int lx_module_##function(void); \
+	int lx_module_##function(void) { return function(); }
+#define module_exit(function) \
+	void lx_module_##function(void); \
+	void lx_module_##function(void) { function(); }
+#define subsys_initcall(function)	module_init(function)
 #define THIS_MODULE	((struct module*)NULL)
 /* the build of a driver says its name */
 #ifndef KBUILD_MODNAME
@@ -73,6 +96,8 @@
 #define __r5_shift_1	0,
 
 /* the address of the code that asks, for a message */
+/* the one that called this function */
+#define _RET_IP_	((unsigned long)__builtin_return_address(0))
 #define _THIS_IP_	({ __label__ here; here: (unsigned long)&&here; })
 
 #define likely(x)	__builtin_expect(!!(x), 1)
@@ -97,8 +122,21 @@
 #define R5_PASTE(a, b)		R5_PASTE_1(a, b)
 #define __UNIQUE_ID(prefix)	R5_PASTE(__unique_##prefix, __COUNTER__)
 
+/* also for what is only known after the compiler simplified it */
+#define __r5_build_bug(name, condition, text) \
+	do { \
+		extern void name(void) __attribute__((error(text))); \
+		if (condition) \
+			name(); \
+	} while (0)
+#define BUILD_BUG_ON_MSG(condition, text) \
+	__r5_build_bug(__UNIQUE_ID(build_bug), condition, text)
 #define BUILD_BUG_ON(condition) \
-	_Static_assert(!(condition), "not true: " #condition)
+	BUILD_BUG_ON_MSG(condition, "not true: " #condition)
+#define __r5_static_assert(condition, text, ...) \
+	_Static_assert(condition, text)
+#define static_assert(condition, ...) \
+	__r5_static_assert(condition, ##__VA_ARGS__, #condition)
 /* checks that it is C, and does nothing */
 #define BUILD_BUG_ON_INVALID(e)	((void)(sizeof((long)(e))))
 #define BUILD_BUG_ON_ZERO(e)	((int)sizeof(struct { int : -!!(e); }))
@@ -120,6 +158,8 @@ typedef u64 uint64_t;
 typedef long ssize_t, intptr_t, off_t;
 typedef unsigned long uintptr_t, ulong;
 typedef long long loff_t;
+/* the number of a page in a file or a buffer */
+typedef unsigned long pgoff_t;
 typedef __u16 __le16, __be16;
 typedef __u32 __le32, __be32;
 typedef __u64 __le64, __be64;
@@ -172,9 +212,23 @@ struct rcu_head {
 
 /* #pragma mark - arithmetic */
 
-#define ARRAY_SIZE(a) \
-	(sizeof(a) / sizeof((a)[0]) + BUILD_BUG_ON_ZERO( \
-		__builtin_types_compatible_p(__typeof__(a), __typeof__(&(a)[0]))))
+#define __same_type(a, b) \
+	__builtin_types_compatible_p(__typeof__(a), __typeof__(b))
+#define __must_be_array(a)	BUILD_BUG_ON_ZERO(__same_type(a, &(a)[0]))
+#define ARRAY_SIZE(a)	(sizeof(a) / sizeof((a)[0]) + __must_be_array(a))
+/* 1, or it does not compile */
+#define typecheck(type, x) \
+	(1 + BUILD_BUG_ON_ZERO(!__same_type(type, x)))
+#define is_signed_type(type)	((type)-1 < (type)1)
+#define is_unsigned_type(type)	(!is_signed_type(type))
+/*	Whether the language itself calls it a constant. Then the product is a null
+	pointer constant, which takes the type of the other side (C11, 6.5.15). */
+#define __is_constexpr(x) \
+	_Generic((1 ? (void*)((long)(x) * 0l) : (int*)0), int*: 1, void*: 0)
+
+#define typeof_member(type, member)	__typeof__(((type*)0)->member)
+#define offsetofend(type, member) \
+	(offsetof(type, member) + sizeof(((type*)0)->member))
 
 #define container_of(pointer, type, member) ({ \
 	void* __member = (void*)(pointer); \
@@ -184,6 +238,13 @@ struct rcu_head {
 		"the pointer is not of this member"); \
 	(type*)((char*)__member - offsetof(type, member)); \
 })
+
+/* const in, const out */
+#define container_of_const(pointer, type, member) \
+	_Generic(pointer, \
+		const __typeof__(*(pointer))*: \
+			(const type*)container_of(pointer, type, member), \
+		default: container_of(pointer, type, member))
 
 #define __R5_PICK(a, b, op, x, y) \
 	({ __auto_type x = (a); __auto_type y = (b); x op y ? x : y; })
@@ -203,6 +264,13 @@ struct rcu_head {
 
 #define DIV_ROUND_UP(n, d)	(((n) + (d) - 1) / (d))
 #define DIV_ROUND_UP_ULL(n, d)	((u64)DIV_ROUND_UP((u64)(n), (d)))
+/* a half goes away from 0 */
+#define DIV_ROUND_CLOSEST(n, d) ({ \
+	__auto_type __n = (n); \
+	__auto_type __d = (d); \
+	(__n > 0) == (__d > 0) ? (__n + __d / 2) / __d : (__n - __d / 2) / __d; \
+})
+#define __KERNEL_DIV_ROUND_CLOSEST(n, d)	DIV_ROUND_CLOSEST(n, d)
 #define DIV_ROUND_CLOSEST_ULL(n, d)	(((u64)(n) + (d) / 2) / (d))
 #define ALIGN(x, a)	(((x) + ((__typeof__(x))(a) - 1)) & ~((__typeof__(x))(a) - 1))
 #define ALIGN_DOWN(x, a)	((x) & ~((__typeof__(x))(a) - 1))
@@ -216,6 +284,21 @@ struct rcu_head {
 #define upper_32_bits(n)	((u32)(((u64)(n)) >> 32))
 #define div_u64(n, d)		((u64)(n) / (u32)(d))
 #define div64_u64(n, d)		((u64)(n) / (u64)(d))
+#define mul_u32_u32(a, b)	((u64)(u32)(a) * (u32)(b))
+/* n becomes the answer, and the rest is the value */
+#define do_div(n, d) ({ \
+	u32 __d = (d); \
+	u32 __rest = (u64)(n) % __d; \
+	(n) = (u64)(n) / __d; \
+	__rest; \
+})
+/* x * n / d, where x * n may be too much */
+#define mult_frac(x, n, d) ({ \
+	__typeof__(x) __x = (x); \
+	__typeof__(n) __n = (n); \
+	__typeof__(d) __d = (d); \
+	__x / __d * __n + __x % __d * __n / __d; \
+})
 
 #define check_add_overflow(a, b, d)	__builtin_add_overflow(a, b, d)
 #define check_sub_overflow(a, b, d)	__builtin_sub_overflow(a, b, d)
@@ -230,10 +313,69 @@ div64_u64_rem(u64 number, u64 divisor, u64* _rest)
 }
 
 
+static inline u64
+div_u64_rem(u64 number, u32 divisor, u32* _rest)
+{
+	*_rest = number % divisor;
+	return number / divisor;
+}
+
+
+static inline u64
+mul_u64_u32_div(u64 a, u32 b, u32 divisor)
+{
+	return (unsigned __int128)a * b / divisor;
+}
+
+
+/* Linux's own file for this may come after these */
+#define __LINUX_OVERFLOW_H
+#define type_max(type) \
+	((__typeof__(type))(is_signed_type(__typeof__(type)) \
+		? ~0ull >> (65 - sizeof(type) * 8) : ~0ull >> (64 - sizeof(type) * 8)))
+#define type_min(type)	((__typeof__(type))(is_signed_type(__typeof__(type)) \
+	? -type_max(type) - 1 : 0))
+/* whether that type cannot hold the number */
+#define overflows_type(number, type) \
+	__builtin_add_overflow_p(number, 0, (__typeof__(type))0)
+#define castable_to_type(number, type) \
+	__builtin_choose_expr(__is_constexpr(number), \
+		!overflows_type(number, type), __same_type(number, type))
+/* whether a range goes past "end"; the second one lets it start there */
+#define range_overflows(start, size, end) ({ \
+	__auto_type __start = (start); \
+	__auto_type __size = (size); \
+	__auto_type __end = (end); \
+	__start >= __end || __size > __end - __start; \
+})
+#define range_end_overflows(start, size, end) ({ \
+	__auto_type __start = (start); \
+	__auto_type __size = (size); \
+	__auto_type __end = (end); \
+	__start > __end || __size > __end - __start; \
+})
+#define range_overflows_t(type, start, size, end) \
+	range_overflows((type)(start), (type)(size), (type)(end))
+#define range_end_overflows_t(type, start, size, end) \
+	range_end_overflows((type)(start), (type)(size), (type)(end))
+
+
+#define SZ_1K		0x400
+#define SZ_2K		0x800
 #define SZ_4K		0x1000
+#define SZ_8K		0x2000
+#define SZ_16K		0x4000
+#define SZ_32K		0x8000
 #define SZ_64K		0x10000
+#define SZ_128K		0x20000
+#define SZ_256K		0x40000
+#define SZ_512K		0x80000
 #define SZ_1M		0x100000
 #define SZ_2M		0x200000
+#define SZ_4M		0x400000
+#define SZ_8M		0x800000
+#define SZ_16M		0x1000000
+#define SZ_256M		0x10000000
 #define SZ_1G		0x40000000
 #define SZ_4G		0x100000000ull
 
@@ -269,6 +411,23 @@ size_mul(size_t a, size_t b)
 #define BITS_TO_LONGS(n)	DIV_ROUND_UP(n, BITS_PER_LONG)
 #define GENMASK(high, low)	((~0ul << (low)) & (~0ul >> (63 - (high))))
 #define GENMASK_ULL(high, low)	((~0ull << (low)) & (~0ull >> (63 - (high))))
+/* of one type, and only where the bit is in it */
+#define __R5_BIT(type, n) \
+	((type)(((type)1 << (n)) + BUILD_BUG_ON_ZERO( \
+		__builtin_choose_expr(__is_constexpr(n), \
+			(n) >= sizeof(type) * BITS_PER_BYTE, 0))))
+#define BIT_U8(n)	__R5_BIT(u8, n)
+#define BIT_U16(n)	__R5_BIT(u16, n)
+#define BIT_U32(n)	__R5_BIT(u32, n)
+#define BIT_U64(n)	__R5_BIT(u64, n)
+#define __R5_GENMASK(type, high, low) \
+	((type)((type)GENMASK_ULL(high, low) + BUILD_BUG_ON_ZERO( \
+		__builtin_choose_expr(__is_constexpr((low) > (high)), \
+			(low) > (high) || (high) >= sizeof(type) * BITS_PER_BYTE, 0))))
+#define GENMASK_U8(high, low)	__R5_GENMASK(u8, high, low)
+#define GENMASK_U16(high, low)	__R5_GENMASK(u16, high, low)
+#define GENMASK_U32(high, low)	__R5_GENMASK(u32, high, low)
+#define GENMASK_U64(high, low)	__R5_GENMASK(u64, high, low)
 #define DECLARE_BITMAP(name, bits)	unsigned long name[BITS_TO_LONGS(bits)]
 
 
@@ -350,9 +509,12 @@ hash_ptr(const void* pointer, unsigned int bits)
 #define ENOENT		2
 #define EINTR		4
 #define EIO		5
+#define ENXIO		6
 #define E2BIG		7
+#define ENOEXEC		8
 #define EBADF		9
 #define EAGAIN		11
+#define EWOULDBLOCK	EAGAIN
 #define ENOMEM		12
 #define EACCES		13
 #define EFAULT		14
@@ -360,17 +522,38 @@ hash_ptr(const void* pointer, unsigned int bits)
 #define EEXIST		17
 #define ENODEV		19
 #define EINVAL		22
+#define ENOTTY		25
 #define EFBIG		27
 #define ENOSPC		28
 #define EROFS		30
+#define EPIPE		32
+#define ERANGE		34
 #define EDEADLK		35
 #define ENOSYS		38
+#define EBADSLT		57
+#define ENODATA		61
 #define ETIME		62
-#define EALREADY	114
+#define ENONET		64
+#define ENOPKG		65
+#define ENOLINK		67
+#define EPROTO		71
+#define EMULTIHOP	72
+#define EBADMSG		74
+#define EOVERFLOW	75
+#define EMSGSIZE	90
 #define EOPNOTSUPP	95
+#define EADDRINUSE	98
+#define ENOBUFS		105
+#define ENOTCONN	107
 #define ETIMEDOUT	110
+#define EALREADY	114
+#define ESTALE		116
 #define ECANCELED	125
+#define ENOKEY		126
 #define ERESTARTSYS	512
+#define EPROBE_DEFER	517
+#define ENOPARAM	519
+#define ENOTSUPP	524
 
 /* an error number can travel in a pointer: the last 4095 addresses */
 #define MAX_ERRNO	4095
@@ -427,11 +610,20 @@ void lx_panic(const char* format, ...) __printf(1, 2) __noreturn;
 void lx_warn(const char* file, int line, const char* function,
 	const char* condition);
 
+#define printk(format, ...)	_printk(format, ##__VA_ARGS__)
+#define pr_notice(format, ...)	_printk(format, ##__VA_ARGS__)
 #define pr_info(format, ...)	_printk(format, ##__VA_ARGS__)
 #define pr_warn(format, ...)	_printk(format, ##__VA_ARGS__)
 #define pr_err(format, ...)	_printk(format, ##__VA_ARGS__)
 #define pr_debug(format, ...) \
 	do { if (0) _printk(format, ##__VA_ARGS__); } while (0)
+
+#define pr_warn_once(format, ...) \
+	do { \
+		static bool __said; \
+		if (!__atomic_exchange_n(&__said, true, __ATOMIC_RELAXED)) \
+			_printk(format, ##__VA_ARGS__); \
+	} while (0)
 
 #define BUG()		lx_panic("BUG at %s:%d", __FILE__, __LINE__)
 #define BUG_ON(c)	do { if (unlikely(c)) BUG(); } while (0)
@@ -465,6 +657,9 @@ void lx_warn(const char* file, int line, const char* function,
 	__told; \
 })
 #define might_sleep()		do { } while (0)
+#define might_sleep_if(c)	((void)(c))
+#define might_alloc(flags)	((void)(flags))
+#define might_lock(lock)	((void)(lock))
 #define cant_sleep()		do { } while (0)
 
 
@@ -661,6 +856,72 @@ list_splice_init(struct list_head* list, struct list_head* head)
 }
 
 
+/* puts them behind "head", or before it; the list itself is then of no use */
+static inline void
+list_splice(struct list_head* list, struct list_head* head)
+{
+	struct list_head copy = LIST_HEAD_INIT(copy);
+
+	if (list_empty(list))
+		return;
+	list_replace(list, &copy);
+	list_splice_init(&copy, head);
+}
+
+
+#define list_splice_tail(list, head)	list_splice(list, (head)->prev)
+#define list_splice_tail_init(list, head)	list_splice_init(list, (head)->prev)
+
+
+/* "first" up to and including "last", which are in one list, before "head" */
+static inline void
+list_bulk_move_tail(struct list_head* head, struct list_head* first,
+	struct list_head* last)
+{
+	first->prev->next = last->next;
+	last->next->prev = first->prev;
+
+	head->prev->next = first;
+	first->prev = head->prev;
+	last->next = head;
+	head->prev = last;
+}
+
+
+#define list_is_first(entry, head)	((entry)->prev == (head))
+#define list_is_last(entry, head)	((entry)->next == (head))
+#define list_is_head(entry, head)	((entry) == (head))
+#define list_is_singular(head) \
+	(!list_empty(head) && (head)->next == (head)->prev)
+#define list_for_each(at, head) \
+	for (at = (head)->next; at != (head); at = at->next)
+#define list_for_each_prev(at, head) \
+	for (at = (head)->prev; at != (head); at = at->prev)
+#define list_for_each_safe(at, after, head) \
+	for (at = (head)->next, after = at->next; at != (head); \
+		at = after, after = at->next)
+
+
+static inline size_t
+list_count_nodes(struct list_head* head)
+{
+	struct list_head* at;
+	size_t count = 0;
+
+	list_for_each(at, head)
+		count++;
+	return count;
+}
+
+
+/* more than 0 when a comes after b; the same ones stay in their order */
+void list_sort(void* data, struct list_head* head,
+	int (*compare)(void* data, const struct list_head* a,
+		const struct list_head* b));
+
+/* a loop that leaves some out, and may have an "else" after it */
+#define for_each_if(condition)	if (!(condition)) { } else
+
 #define list_entry(pointer, type, member)	container_of(pointer, type, member)
 #define list_first_entry(head, type, member) \
 	list_entry((head)->next, type, member)
@@ -668,6 +929,8 @@ list_splice_init(struct list_head* list, struct list_head* head)
 	(list_empty(head) ? NULL : list_first_entry(head, type, member))
 #define list_last_entry(head, type, member) \
 	list_entry((head)->prev, type, member)
+#define list_last_entry_or_null(head, type, member) \
+	(list_empty(head) ? NULL : list_last_entry(head, type, member))
 #define list_next_entry(at, member) \
 	list_entry((at)->member.next, __typeof__(*(at)), member)
 #define list_prev_entry(at, member) \
@@ -684,6 +947,22 @@ list_splice_init(struct list_head* list, struct list_head* head)
 			after = list_next_entry(at, member); \
 		&at->member != (head); \
 		at = after, after = list_next_entry(after, member))
+#define list_for_each_entry_safe_reverse(at, before, head, member) \
+	for (at = list_last_entry(head, __typeof__(*at), member), \
+			before = list_prev_entry(at, member); \
+		&at->member != (head); \
+		at = before, before = list_prev_entry(before, member))
+/* after "at", or from it on */
+#define list_for_each_entry_continue(at, head, member) \
+	for (at = list_next_entry(at, member); &at->member != (head); \
+		at = list_next_entry(at, member))
+#define list_for_each_entry_from(at, head, member) \
+	for (; &at->member != (head); at = list_next_entry(at, member))
+#define list_for_each_entry_from_reverse(at, head, member) \
+	for (; &at->member != (head); at = list_prev_entry(at, member))
+/* in a safe loop, after the lock was let go */
+#define list_safe_reset_next(at, after, member) \
+	((void)((after) = list_next_entry(at, member)))
 
 
 /* a list with one link; the rest is in r5_tree.h */
@@ -730,11 +1009,27 @@ struct llist_node {
 	class_##name##_constructor(arguments) { type t = enter; return t; } \
 	static inline void \
 	class_##name##_destructor(class_##name##_t* p) \
-	{ class_##name##_t _T = *p; leave; }
+	{ class_##name##_t _T = *p; (void)_T; leave; }
 #define CLASS(name, variable) \
 	class_##name##_t variable __cleanup(class_##name##_destructor) \
 		= class_##name##_constructor
-#define DEFINE_FREE(...)	/* no caller yet */
+/*	"type name __free(how) = value;" gives the value back at the end of the
+	block, unless no_free_ptr() took it out */
+#define DEFINE_FREE(name, type, leave) \
+	static inline void \
+	__free_##name(void* place) { type _T = *(type*)place; (void)_T; leave; }
+#define __free(name)	__cleanup(__free_##name)
+#define no_free_ptr(variable) ({ \
+	__auto_type __pointer = (variable); \
+	(variable) = NULL; \
+	__pointer; \
+})
+#define return_ptr(variable)	return no_free_ptr(variable)
+/* holds it during the one statement that follows */
+#define scoped_guard(name, arguments...) \
+	for (class_##name##_t __scope __cleanup(class_##name##_destructor) \
+			= class_##name##_constructor(arguments), *__done = NULL; \
+		__done == NULL; __done = (class_##name##_t*)1)
 #define guard(name) \
 	class_##name##_t __UNIQUE_ID(guard) \
 		__cleanup(class_##name##_destructor) = class_##name##_constructor
@@ -814,9 +1109,11 @@ kref_put(struct kref* kref, void (*release)(struct kref* kref))
 
 #include <lx/lock.h>
 #include <lx/time.h>
+#include <r5_bits.h>
 #include <lx/sched.h>
 #include <r5_memory.h>
 #include <r5_tree.h>
+#include <r5_rcu_list.h>
 #include <r5_xarray.h>
 #include <r5_io.h>
 
@@ -839,7 +1136,9 @@ struct mm_struct {
 
 void mmdrop(struct mm_struct* mm);
 
+#include <r5_system.h>
 #include <r5_user.h>
+#include <r5_text.h>
 #include <r5_file.h>
 #include <r5_mmap.h>
 

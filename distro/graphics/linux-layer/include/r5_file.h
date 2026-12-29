@@ -31,6 +31,7 @@ typedef unsigned int __poll_t;
 #define O_WRONLY	0x1u
 #define O_RDWR		0x2u
 #define O_ACCMODE	0x3u
+#define O_EXCL		0x80u
 #define O_NONBLOCK	0x800u
 #define O_LARGEFILE	0x8000u
 #define O_CLOEXEC	0x80000u
@@ -55,6 +56,8 @@ struct address_space {
 };
 
 struct inode {
+	/* which device a file of it opens; R5's shell sets it */
+	dev_t i_rdev;
 	loff_t i_size;
 	struct address_space* i_mapping;
 	struct address_space i_data;
@@ -103,6 +106,18 @@ struct file {
 		struct rcu_head lx_rcu;
 	};
 };
+
+#define MINORBITS	20
+#define iminor(inode)		((unsigned int)(inode)->i_rdev & (BIT(MINORBITS) - 1))
+#define old_encode_dev(device)	(device)
+/* a driver stays loaded while it has files, so nobody counts its table */
+#define fops_get(operations)	(operations)
+#define replace_fops(file, operations) \
+	((void)((file)->f_op = (operations)))
+#define FOP_UNSIGNED_OFFSET	0x1u
+/* the shell opens a device through its driver, not by a number */
+#undef register_chrdev
+#define register_chrdev(number, name, operations)	((void)(operations), 0)
 
 int lx_files_init(void);
 void lx_files_exit(void);
@@ -244,6 +259,14 @@ int seq_write(struct seq_file* file, const void* data, size_t size);
 	((void)seq_write(file, &(const char) { (c) }, 1))
 #define seq_has_overflowed(file)	((file)->count == (file)->size)
 
+/* the position means nothing to the files of a driver */
+static inline loff_t
+noop_llseek(struct file* file, loff_t offset, int from)
+{
+	return file->f_pos;
+}
+
+
 ssize_t simple_read_from_buffer(void __user* to, size_t size, loff_t* position,
 	const void* from, size_t available);
 
@@ -296,6 +319,16 @@ shmem_read_mapping_page_gfp(struct address_space* mapping, unsigned long index,
 #define folio_mark_dirty(folio)		((void)(folio))
 #define folio_mark_accessed(folio)	((void)(folio))
 #define folio_mapped(folio)		((void)(folio), false)
+#define folio_lock(folio)		((void)(folio))
+#define folio_unlock(folio)		((void)(folio))
+/* nothing is ever written to a disk */
+#define folio_clear_dirty_for_io(folio)	((void)(folio), false)
+#define folio_test_writeback(folio)	((void)(folio), false)
+#define folio_set_reclaim(folio)	((void)(folio))
+#define folio_clear_reclaim(folio)	((void)(folio))
+#define folio_next_index(folio) \
+	((folio)->page.index + folio_nr_pages(folio))
+#define AOP_WRITEPAGE_ACTIVATE		0x80000
 
 #define WB_SYNC_NONE		0
 #define SWAP_CLUSTER_MAX	32

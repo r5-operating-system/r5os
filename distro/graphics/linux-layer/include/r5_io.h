@@ -274,6 +274,9 @@ struct resource {
 #define IORESOURCE_UNSET	0x20000000
 #define IORES_DESC_NONE		0
 
+/* its one child is RAM, from 0 to the last address */
+extern struct resource iomem_resource;
+
 #define DEFINE_RES_MEM(first, size) ((struct resource) { \
 	.start = (first), .end = (first) + (size) - 1, .flags = IORESOURCE_MEM \
 })

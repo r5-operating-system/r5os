@@ -27,6 +27,8 @@ void host_low_memory(int level);
 void host_refuse_memory(int count);
 /* the same for the calling thread only, and also when it may wait */
 void host_refuse_me(int count);
+/* the caller is an ordinary program */
+void host_not_root(int notRoot);
 int host_regions(void);
 /* writes down how much memory the system uses after that part */
 void host_note_memory(int round, const char* part);
@@ -139,6 +141,7 @@ void test_share(void);
 void test_memory(void);
 void test_scatterlist(void);
 void test_tree(void);
+void test_names(void);
 void test_xarray(void);
 void test_xarray_readers(void);
 

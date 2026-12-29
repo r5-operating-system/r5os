@@ -10,6 +10,7 @@
 
 #include <drm/drm_device.h>
 #include <drm/drm_managed.h>
+#include <drm/drm_accel.h>
 
 
 /* a call that comes, or memory that goes when there is no call */
@@ -21,6 +22,8 @@ struct resource_of_device {
 	unsigned char		memory[] __aligned(16);
 };
 
+
+DEFINE_XARRAY_ALLOC(accel_minors_xa);
 
 void drm_managed_release(struct drm_device* dev);
 void drmm_add_final_kfree(struct drm_device* dev, void* container);

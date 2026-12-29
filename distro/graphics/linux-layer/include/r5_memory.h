@@ -36,6 +36,7 @@
 #define __GFP_ACCOUNT		0u
 #define __GFP_NOMEMALLOC	0u
 #define __GFP_HIGH		0u
+#define __GFP_THISNODE		0u
 
 #define __GFP_RECLAIM	(__GFP_DIRECT_RECLAIM | __GFP_KSWAPD_RECLAIM)
 #define GFP_KERNEL	(__GFP_RECLAIM | __GFP_IO | __GFP_FS)
@@ -143,7 +144,23 @@ void kmem_cache_free(struct kmem_cache* cache, void* object);
 #define PHYS_PFN(x)	((unsigned long)((x) >> PAGE_SHIFT))
 #define offset_in_page(x)	((unsigned long)(x) & ~PAGE_MASK)
 #define MAX_PAGE_ORDER	10
+#define NR_PAGE_ORDERS	(MAX_PAGE_ORDER + 1)
+/* Haiku has one kind of memory, near to every processor */
 #define NUMA_NO_NODE	(-1)
+#define MAX_NUMNODES	1
+#define numa_node_id()		0
+#define page_to_nid(page)	((void)(page), 0)
+#define for_each_node(node)	for ((node) = 0; (node) < MAX_NUMNODES; (node)++)
+#define MAX_NR_ZONES	1
+struct zone {
+	int lx_unused;
+};
+typedef struct {
+	struct zone node_zones[MAX_NR_ZONES];
+} pg_data_t;
+extern pg_data_t lx_node;
+#define NODE_DATA(node)			((void)(node), &lx_node)
+#define zone_managed_pages(zone)	((void)(zone), totalram_pages())
 
 struct address_space;
 
@@ -183,6 +200,34 @@ void* vmap(struct page** pages, unsigned int count, unsigned long flags,
 void* vmap_pfn(unsigned long* pfns, unsigned int count, pgprot_t protection);
 void vunmap(const void* address);
 unsigned long totalram_pages(void);
+
+struct sysinfo {
+	unsigned long totalram;
+	unsigned long totalhigh;
+	unsigned int mem_unit;
+};
+
+
+static inline void
+si_meminfo(struct sysinfo* info)
+{
+	info->totalram = totalram_pages();
+	info->totalhigh = 0;
+	info->mem_unit = PAGE_SIZE;
+}
+
+
+/* the numbers that Linux keeps of its memory, and shows */
+#define NR_GPU_ACTIVE		0
+#define NR_GPU_RECLAIM		1
+#define mod_lruvec_page_state(page, which, change) \
+	((void)(page), (void)(which), (void)(change))
+/* Haiku's thread for low memory does not call a driver by itself; the layer
+ * does, and then this is an ordinary thread */
+#define current_is_kswapd()	false
+#define want_init_on_free()	false
+/* the pages of a "shmem" file stay in memory */
+#define get_nr_swap_pages()	0l
 
 /*	How the kernel's own view of these pages is kept. A driver asks before it
 	maps them in the same way, and takes it back before it frees them. */
@@ -263,6 +308,13 @@ page_count(struct page* page)
 #define kmap_atomic(page)	page_address(page)
 #define kunmap_atomic(address)	((void)(address))
 #define kmap_local_page(page)	page_address(page)
+#define kmap_local_page_prot(page, protection)	page_address(page)
+#define kmap_local_page_try_from_panic(page)	page_address(page)
+#define PageHighMem(page)	((void)(page), false)
+#define memcpy_from_page(to, page, offset, size) \
+	((void)memcpy(to, (char*)page_address(page) + (offset), size))
+#define memcpy_to_page(page, offset, from, size) \
+	((void)memcpy((char*)page_address(page) + (offset), from, size))
 #define kunmap_local(address)	((void)(address))
 
 /* how a mapping is cached; the numbers are the layer's own */
@@ -302,6 +354,10 @@ virt_to_page(const void* address)
 {
 	return pfn_to_page(PHYS_PFN((const char*)address - lx_physical_map));
 }
+
+
+/* asked about memory of dma_alloc_attrs(), which page_address() knows here */
+#define vmalloc_to_page(address)	virt_to_page(address)
 
 
 /*	Only for memory that a card may use: alloc_pages() and dma_alloc_coherent().
@@ -353,6 +409,7 @@ struct shrinker {
 	struct list_head lx_link;
 };
 
+#define SHRINKER_NUMA_AWARE	0x1u
 #define SHRINK_STOP	(~0ul)
 #define SHRINK_EMPTY	(~0ul - 1)
 #define DEFAULT_SEEKS	2

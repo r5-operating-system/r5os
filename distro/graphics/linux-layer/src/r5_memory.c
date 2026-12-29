@@ -247,6 +247,18 @@ struct page* lx_page_table;
 char* lx_physical_map;
 
 static unsigned long sFrames;
+static struct resource sRamResource = {
+	.name = "System RAM",
+	.flags = IORESOURCE_MEM,
+	.parent = &iomem_resource
+};
+struct resource iomem_resource = {
+	.end = ~(resource_size_t)0,
+	.name = "PCI mem",
+	.flags = IORESOURCE_MEM,
+	.child = &sRamResource
+};
+pg_data_t lx_node;
 static unsigned long* sParts;
 static DEFINE_MUTEX(sPartsLock);
 static LIST_HEAD(sShrinkers);
@@ -299,6 +311,7 @@ lx_memory_init(void)
 	unsigned long parts;
 
 	sFrames = lx_haiku_ram_frames();
+	sRamResource.end = PFN_PHYS(sFrames) - 1;
 	parts = DIV_ROUND_UP(sFrames * sizeof(struct page), PART_SIZE);
 	sParts = kcalloc(BITS_TO_LONGS(parts), sizeof(long), GFP_KERNEL);
 	lx_page_table = lx_haiku_reserve(parts * PART_SIZE);

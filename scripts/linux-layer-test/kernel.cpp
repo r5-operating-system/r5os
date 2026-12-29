@@ -82,6 +82,7 @@ static int32 sWarnings;
 static int32 sRefusals;
 static thread_id sRefusedThread = -1;
 static int32 sThreadRefusals;
+static int sNotRoot;
 static int32 sTypeRefusals;
 static int32 sFramesCome;
 static int64 sLargestBooks;
@@ -434,6 +435,19 @@ WRAPPED(lx_thread_id, current_team, (void))
 	if (sTeamCall.thread == find_thread(NULL))
 		return sTeamCall.team;
 	return __real_lx_haiku_current_team();
+}
+
+
+WRAPPED(int, is_root, (void))
+{
+	return !sNotRoot && __real_lx_haiku_is_root();
+}
+
+
+void
+host_not_root(int notRoot)
+{
+	sNotRoot = notRoot;
 }
 
 

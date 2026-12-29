@@ -25,6 +25,8 @@ enum dma_data_direction {
 #define DMA_ATTR_WRITE_COMBINE		0x0004ul
 #define DMA_ATTR_NO_KERNEL_MAPPING	0x0010ul
 #define DMA_ATTR_SKIP_CPU_SYNC		0x0020ul
+/* dma_alloc_attrs() always gives one piece */
+#define DMA_ATTR_FORCE_CONTIGUOUS	0x0040ul
 #define DMA_ATTR_NO_WARN		0x0100ul
 
 struct sg_table;

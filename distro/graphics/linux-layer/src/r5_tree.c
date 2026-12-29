@@ -272,3 +272,47 @@ rb_replace_node(struct rb_node* old, struct rb_node* node,
 		set_parent(node->rb_right, node);
 	change_child(old, node, rb_parent(old), root);
 }
+
+
+/* #pragma mark - lists */
+
+
+/*	The list goes apart into two halves, each is sorted, and they go together
+	again. The depth is that of the number of entries in base 2. */
+void
+list_sort(void* data, struct list_head* head,
+	int (*compare)(void* data, const struct list_head* a,
+		const struct list_head* b))
+{
+	LIST_HEAD(left);
+	LIST_HEAD(right);
+	struct list_head* slow = head->next;
+	struct list_head* fast = head->next;
+
+	if (list_empty(head) || list_is_singular(head))
+		return;
+	while (fast != head && fast->next != head) {
+		slow = slow->next;
+		fast = fast->next->next;
+	}
+
+	/* "slow" is where the second half begins */
+	list_replace_init(head, &left);
+	right.next = slow;
+	right.prev = left.prev;
+	left.prev = slow->prev;
+	left.prev->next = &left;
+	slow->prev = &right;
+	right.prev->next = &right;
+
+	list_sort(data, &left, compare);
+	list_sort(data, &right, compare);
+	while (!list_empty(&left) && !list_empty(&right)) {
+		if (compare(data, left.next, right.next) > 0)
+			list_move_tail(right.next, head);
+		else
+			list_move_tail(left.next, head);
+	}
+	list_splice_tail(&left, head);
+	list_splice_tail(&right, head);
+}

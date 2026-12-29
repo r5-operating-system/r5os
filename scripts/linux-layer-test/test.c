@@ -1001,6 +1001,7 @@ layer_test(int seconds, int rounds, int repeats)
 		{ "memory and pages", test_memory },
 		{ "scatter lists", test_scatterlist },
 		{ "trees", test_tree },
+		{ "bits, text and lists", test_names },
 		{ "tables", test_xarray },
 #ifdef R5_WITH_LINUX
 		{ "Linux's own drm_mm.c", test_linux },

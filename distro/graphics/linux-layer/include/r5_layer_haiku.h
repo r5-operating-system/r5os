@@ -71,6 +71,9 @@ void lx_haiku_fault_unlock(void* fault);
 void lx_haiku_buffer_unmap(void* buffer, unsigned long page,
 	unsigned long count);
 
+/* whether the calling program may do everything; the kernel may */
+int lx_haiku_is_root(void);
+
 /* Addresses for a card, of Haiku's DMA module (<DMA.h>). With "translated" the
  * card reaches only what is mapped; otherwise the address is the physical one
  * and map and unmap are not called. The status is 0 when there is no IOMMU. */
