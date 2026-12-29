@@ -70,7 +70,7 @@ TARGET_RULES = (
 	"Executable", "KernelLd", "BinCommand", "MergeObject",
 	"KernelMergeObject", "KernelStaticLibrary", "BootStaticLibrary",
 	"BootMergeObject", "BuildPlatformMain", "BuildPlatformSharedLibrary",
-	"BuildPlatformStaticLibrary", "SimpleTest", "UnitTestLib",
+	"BuildPlatformStaticLibrary", "SimpleTest", "UnitTestLib", "MakerDriver",
 )
 RULE_RE = re.compile(
 	r"^\s*(%s)\s+(\[\s*MultiArchDefaultGristFiles\s+([^\s\]]+)\s*\]|[^\s:;]+)"

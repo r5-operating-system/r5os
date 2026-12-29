@@ -54,6 +54,7 @@ struct gpu_driver_maker {
 	const char*			sensor_node;
 	// the folder with the maker's firmware, in data/firmware
 	const char*			firmware;
+	uint16				vendor;
 	const r5_core_ops*	ops;
 
 	status_t			(*take)(gpu_driver_card* _card);
@@ -86,6 +87,9 @@ status_t gpu_driver_run(status_t (*function)(void* data), void* data,
 	of the computer leaves the card alone.
 */
 void gpu_driver_start_is_good();
+
+// Tested.cpp
+bool gpu_driver_has_default_card();
 
 
 #endif	// GPU_DRIVER_H
