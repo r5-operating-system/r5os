@@ -21,6 +21,9 @@
 # TTM are in it too, with R5's "there is no screen", and after that the cores of
 # i915, of i915 with the screens (i915_screen) and of amdgpu. CORES="amdgpu" builds
 # only that one.
+# The build of the system makes intel_gpu with it as well (apply-gpu-maker.py and
+# the Jamfile of intel_gpu). That gives the compiler, the kernel and the glue of
+# the same build in R5_CC, R5_KERNEL and R5_GLUE, and R5_ONLY_DRIVER=1.
 set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 LAYER="$ROOT/distro/graphics/linux-layer"
@@ -45,9 +48,10 @@ fi
 HAIKU="${1:-$HOME/r5os/haiku}"
 BUILT="$HAIKU/generated.x86_64"
 OBJECTS="$BUILT/objects/haiku/x86_64/release/system"
-CC="$BUILT/cross-tools-x86_64/bin/x86_64-unknown-haiku-gcc"
-KERNEL="$OBJECTS/kernel/kernel.so"
-for file in "$CC" "$KERNEL" "$OBJECTS/glue/haiku_version_glue.o"; do
+CC="${R5_CC:-$BUILT/cross-tools-x86_64/bin/x86_64-unknown-haiku-gcc}"
+KERNEL="${R5_KERNEL:-$OBJECTS/kernel/kernel.so}"
+GLUE="${R5_GLUE:-$OBJECTS/glue/haiku_version_glue.o}"
+for file in "$CC" "$KERNEL" "$GLUE"; do
 	[ -e "$file" ] || { echo "not there: $file" >&2; exit 2; }
 done
 OUT="$(mktemp -d)"
@@ -66,7 +70,7 @@ LINUX_HEADERS=()
 NO_SCREEN=()
 if [ -n "${LINUX_SRC:-}" ]; then
 	source "$ROOT/scripts/linux-layer-files.sh"
-	for driver in i915_screen amdgpu; do
+	for driver in ${CORES:-i915 i915_screen amdgpu}; do
 		python3 "$ROOT/scripts/linux-core.py" headers "$LINUX_SRC" \
 			"$(list_of "$driver")" "$OUT/linux"
 	done
@@ -141,7 +145,7 @@ link()
 	"$CC" -shared -nostdlib -Xlinker -soname="$name" \
 		-Bsymbolic-functions -Wl,--hash-style=sysv -z max-page-size=0x1000 \
 		"$("$CC" -print-file-name=crtbeginS.o)" \
-		"$OBJECTS/glue/haiku_version_glue.o" "$@" "$KERNEL" \
+		"$GLUE" "$@" "$KERNEL" \
 		"$("$CC" -print-file-name=crtendS.o)" -o "$OUT/$name"
 	local missing
 	missing="$("$NM" -D --undefined-only "$OUT/$name" \
@@ -154,13 +158,25 @@ link()
 	fi
 }
 
+# wait_for_room: not more compilers at once than half the processors, because the
+# build of the system has its own next to these.
+MOST=$(( ($(nproc) + 1) / 2 ))
+wait_for_room()
+{
+	while [ "$(jobs -rp | wc -l)" -ge "$MOST" ]; do
+		sleep 0.05
+	done
+}
+
 jobs=()
 for file in "${C[@]}"; do
+	wait_for_room
 	compile_c "$file" "$OUT/$(basename "$file" .c).o" &
 	jobs+=($!)
 done
 mkdir "$OUT/no_screen"
 for file in "${NO_SCREEN[@]}"; do
+	wait_for_room
 	compile_c "$file" "$OUT/no_screen/$(basename "$file" .c).o" &
 	jobs+=($!)
 done
@@ -168,6 +184,7 @@ done
 python3 "$ROOT/distro/gpu-firmware/make-table.py" \
 	"$ROOT/distro/gpu-firmware/firmware.tsv" "$OUT/r5_firmware_rows.h"
 for file in "$LAYER"/haiku/*.cpp "$PORTED"/haiku/*.cpp; do
+	wait_for_room
 	compile_cpp "$file" "$OUT/$(basename "$file" .cpp).o" \
 		-I"$OUT" -I"$ROOT/distro/graphics/headers/private/r5gpu" &
 	jobs+=($!)
@@ -176,6 +193,7 @@ done
 # nothing of the layer.
 mkdir "$OUT/shell"
 for file in "$SHELL_FILES"/*.cpp; do
+	wait_for_room
 	compile_cpp "$file" "$OUT/shell/$(basename "$file" .cpp).o" \
 		-I"$ROOT/distro/graphics/headers/private/r5gpu" &
 	jobs+=($!)
@@ -279,10 +297,7 @@ check_core()
 		object="${file#"$OUT/core/drivers/gpu/drm/"}"
 		object="$OUT/$driver/$(echo "${object%.c}" | tr / _).o"
 		objects+=("$object")
-		# amdgpu has more files than a computer can compile at once
-		while [ "$(jobs -rp | wc -l)" -ge "$(nproc)" ]; do
-			wait -n || true
-		done
+		wait_for_room
 		compile_c "$file" "$object" &
 	done
 	wait
@@ -302,6 +317,7 @@ check_core()
 		r5_driver i915 intel_gpu_screen "IntelScreen Screen" "${objects[@]}"
 	elif [ -e "$SHARE_HEADER/intel_extreme_share.h" ]; then
 		r5_driver i915 intel_gpu Intel "${objects[@]}"
+		[ -z "${R5_ONLY_DRIVER:-}" ] || return 0
 		# for a test stick only (plant-m10-stick.sh)
 		"${CC%gcc}g++" -O2 -Wall -Wextra -Werror \
 			-I"$ROOT/distro/graphics/headers/private/r5gpu" \

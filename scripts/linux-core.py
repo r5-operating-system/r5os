@@ -468,6 +468,78 @@ def write_registers(path, out):
 	return 0
 
 
+# the last words of the licence texts, and how a notice of copyright starts
+TEXT = re.compile(r"(Permission is hereby granted|Permission to use, copy|"
+	r"Redistribution and use in source).*?"
+	r"(DEALINGS\s+IN\s+THE\s+SOFTWARE|PERFORMANCE\s+OF\s+THIS\s+SOFTWARE|"
+	r"SUCH\s+DAMAGE)\s*\.", re.S)
+NOTICE = re.compile(r"(portions )?(\(c\)|©)?\s*copyright\s*(\(c\)|©|\d)", re.I)
+
+
+def notices_of(path):
+	"""The notices of copyright and the licence texts in the opening of a file."""
+	comments = re.findall(r"/\*.*?\*/|(?:^//[^\n]*\n)+", read(path)[:8000], re.S | re.M)
+	holders = []
+	texts = []
+	for comment in comments:
+		lines = [re.sub(r"^\s*(/\*+|\*+/|\*|//)?[ \t]?", "", line).replace("*/", "").rstrip()
+			for line in comment.split("\n")]
+		holders += [re.sub(r"^SPDX-\w+: *", "", line.strip()) for line in lines
+			if NOTICE.match(re.sub(r"^SPDX-\w+: *", "", line.strip()))]
+		texts += [found.group() for found in TEXT.finditer("\n".join(lines))]
+	return holders, texts
+
+
+# What has to go with a driver: every notice of copyright once, and every text of a
+# licence once, the one that most files have first.
+def write_notices(root, path, folders, out, check):
+	files = []
+	for line in read(path).splitlines():
+		if line and not line.startswith("#"):
+			use, _part, _lines, _says, name = line.split("\t")
+			if use == "take":
+				files.append(os.path.join(root, name))
+	taken = len(files)
+	for folder in folders:
+		for where, _folders, names in sorted(os.walk(folder)):
+			files += [os.path.join(where, name) for name in sorted(names)
+				if name.endswith((".c", ".h", ".cpp"))]
+	holders = set()
+	texts = {}
+	for name in files:
+		free, says = licence(name)
+		if not free:
+			print("FAIL not free: %s (%s)" % (name, says))
+			return 1
+		some, found = notices_of(name)
+		holders.update(some)
+		for text in found:
+			key = re.sub(r"\W+", " ", text).lower()
+			count, first = texts.get(key, (0, text))
+			texts[key] = (count + 1, first)
+	ordered = sorted(texts.values(), key=lambda item: (-item[0], item[1]))
+	text = ("Written by scripts/linux-core.py notices. Do not edit.\n\n"
+		"The notices of copyright and the licence texts of the files that this driver\n"
+		"is built from: %d files of Linux (%s) and the files\n"
+		"of others in R5's layer for them. Every notice and every text is here once.\n"
+		"A file of Linux that names two licences is used under the free one. A file\n"
+		"that says only \"MIT\" is under the first text.\n\n" % (taken, os.path.basename(path)))
+	text += "\n".join(sorted(holders)) + "\n"
+	for _count, licence_text in ordered:
+		text += "\n" + "-" * 78 + "\n\n" + licence_text + "\n"
+	if check:
+		if not os.path.isfile(out) or read(out) != text:
+			print("FAIL %s is not what the files say. Write it again:\n"
+				"scripts/linux-core.py notices LINUX %s %s %s" % (out, path, out,
+				" ".join(folders)))
+			return 1
+		return 0
+	with open(out, "w", encoding="utf-8", newline="\n") as handle:
+		handle.write(text)
+	print("%s: %d notices, %d texts" % (out, len(holders), len(texts)))
+	return 0
+
+
 def inside(path, folders):
 	return any(path == folder or path.startswith(folder + os.sep) for folder in folders)
 
@@ -594,6 +666,13 @@ def main():
 	command = commands.add_parser("registers")
 	command.add_argument("list")
 	command.add_argument("out")
+	command = commands.add_parser("notices",
+		help="the notices and licence texts that go with a driver")
+	command.add_argument("linux")
+	command.add_argument("tsv")
+	command.add_argument("out")
+	command.add_argument("folders", nargs="*", help="files of others in R5")
+	command.add_argument("--check", action="store_true")
 	commands.add_parser("selftest")
 	args = parser.parse_args()
 	if args.command == "list":
@@ -610,6 +689,8 @@ def main():
 		return 0
 	if args.command == "registers":
 		return write_registers(args.list, args.out)
+	if args.command == "notices":
+		return write_notices(args.linux, args.tsv, args.folders, args.out, args.check)
 	if args.command == "deps":
 		return check_deps(args.folders, args.toolchain, args.haiku)
 	return selftest()

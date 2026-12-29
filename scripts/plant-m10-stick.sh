@@ -43,6 +43,7 @@
 # "Turn off driver" in Device Manager does it, and app_server draws in software.
 # "AMD_GPU=FILE plant-m10-stick.sh amd-flips" is the same with the card drawing
 # the desktop, and every new picture shown with a flip.
+# FILMS and PLAY work here too; "amd-next video" turns the engine for video on.
 set -eu
 HAIKU=/home/nickr/r5os/haiku
 IMG="${IMG:-$HAIKU/generated.x86_64/r5-os-anyboot.iso}"
@@ -303,7 +304,8 @@ EOT
 	cmp "$STAGE/intel-next" "$STAGE/intel-next.back" \
 		|| { echo "plant FAIL: intel-next differs" >&2; exit 1; }
 fi
-if [ "${1:-}" = video ] && [ -n "${FILMS:-}" ]; then
+if [ -n "${FILMS:-}" ] && { [ "${1:-}" = video ] || [ "${1:-}" = amd ] \
+		|| [ "${1:-}" = amd-flips ]; }; then
 	N=myfs/system/non-packaged
 	cp "$ROOT/distro/graphics/boot/film-test" "$STAGE/film-test"
 	chmod 755 "$STAGE/film-test"
