@@ -12,6 +12,15 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-29 - Intel graphics: the screen can share the card with another drawing driver
+
+- **Problem:** step L2b of `docs/design/GPU-LINUX-CORE.md` needs a second kernel driver on the Intel card. `intel_extreme` took the whole card when the screen opened and turned it off when it closed: a restart of app_server would have cleared the other driver's page table entries and its interrupt.
+- **What changed:** the aperture, the registers and the interrupt have one counter, raised by the open screen and by the new private module `drivers/bin/intel_extreme/share/v1`. The one interrupt handler passes the GT bits on to a hook, also from Gen 11 on. The master interrupt then stays off until the other driver calls `interrupt_done()`. With the card taken, the screen opens without the old ring. `docs/GRAPHICS.md`, "Sharing an Intel card", has the rules and the refusals.
+- **Also changed for the screen alone:** from Gen 11 on `GU_MISC` stays masked; Haiku switched on an event there that nothing cleared. So does pipe D on Gen 12. On Gen 8 and 9 the interrupts of the drawing engines are masked when the screen opens; one that the firmware left on would have come back without end. An interrupt that cannot be installed gives its MSI back. The blank semaphore is deleted at the last close, and the driver frees the PCI record of each card when it unloads. The clock gating is now set before the ring memory is reserved, not after.
+- **After review:** `acquire()` masks and clears the GT interrupts before the handler is on. A shared interrupt line is passed on while the master is held. `intel_gart` refuses a second aperture; a driver file replaced while the card was taken would have written over the page table. A module put away without `release()` loses its hook and keeps the card until a restart. The longest time the interrupt was held is logged. Two older Haiku faults: freeing aperture memory that begins in the reserved part also cleared the page table entries of what lies after it, and `find_cards()` lost a PCI record when memory ran out.
+- **Limits:** nothing uses the module yet. Ice Lake, Cherryview, and chips outside graphics versions 8 to 12.0 are refused. The module does not read `gpu false`; the driver that calls it must.
+- **Tested:** `scripts/test-intel-share.cpp` on a PC, with the driver's own sources on a model of the card: every order of six steps, several threads, a hook taken away while it runs, an `interrupt_done()` from a thread, early, twice or never, each refusal, a start that fails halfway. It also has what the firmware may leave on, a line without MSI that another device shares, and a module put away without `release()`. `scripts/test-intel-gart.cpp` runs `agp_gart` and `intel_gart` on a page table in memory. Faults put in on purpose, 36 in the first version and 27 for the review below, were all caught. An image with it starts in QEMU, which has no Intel card, so the changed code did not run there. Not run on an Intel card.
+
 ## 2026-12-29 - Graphics: small faults in the GPU calls for fences and sync objects (#6396)
 
 **Problem.** A review of the shell of the GPU Driver Kit (#6374) found three faults that R5's own GPU core has too. The repair came to a fourth. A second review found the one of `VA_CLEAR`. All were read in the code; nobody has seen them happen.
@@ -29,7 +38,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Limits.** The GPU interface did not change. After a reset of the GPU every file with a context is still lost, also when the job was of an older context. In a file with two contexts the GPU core does not know which one a job belongs to, so a job that fails in the queue still loses that file while the other context is there.
 
-**Tested.** On a PC only: `scripts/test-r5-rings.cpp`, `test-r5-sched.cpp` and `test-r5-share.cpp` have a case for each, and the faults planted in the new code are all found: twelve at first, and ten for what a second review of this change found. The case for `VA_CLEAR` fails with the code of before. The core and the two drivers compile with R5's compiler. Not built into an image, not in QEMU, and not on a graphics card.
+**Tested.** On a PC only: `scripts/test-r5-rings.cpp`, `test-r5-sched.cpp` and `test-r5-share.cpp` have a case for each, and the faults planted in the new code are all found: twelve at first, and ten for what a second review of this change found. The case for `VA_CLEAR` fails with the code of before. The core and the two drivers compile with R5's compiler. An image with the first three commits starts in QEMU, which has no such card, so this code did not run there. Not on a graphics card.
+
+## 2026-12-29 - Kernel: the processor's clock speed is known on more processors
+
+- **Problem:** the kernel can take the speed of the time stamp counter from an MSR (AMD families 0x17 and 0x19) or from CPUID leaf 0x15 (Intel) instead of measuring it. The first way did not set `gCPUClockSpeed` at all, the second only when leaf 0x16 exists, and then to the base frequency. `get_cpu_info()` and `get_cpu_topology_info()` then give 0 as the clock speed, and the deadline timer of the APIC is not used, or counts with the base frequency.
+- **What changed:** both ways in `arch_timer.cpp` set `gCPUClockSpeed` to the speed of the counter that they found.
+- **Found by** an independent review of the GPU Driver Kit (#6374), which reads the same variable.
+- **Tested:** the kernel compiles, and an image with it started in QEMU: desktop, network, the right clock speed. QEMU does not take these two ways, and the logs that we have of real computers show a measured speed, so the repair has not been seen at work.
 
 ## 2026-12-29 - Tests: a start in QEMU that stands still says what it waits for (#5986)
 

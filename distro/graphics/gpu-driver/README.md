@@ -29,4 +29,4 @@ A step that fails takes back all steps before it. The screen stays, and programs
 
 In `add-ons/kernel/drivers/bin`, with a link in `add-ons/kernel/drivers/dev/graphics`. Then R5 loads it when app_server looks for the screen, before it opens it. Later is too late for a screen that uses the old ring of `intel_extreme`.
 
-`LINUX_SRC=<Linux 7.3.11> CORES=i915 scripts/check-linux-layer-haiku.sh -d FOLDER` builds it and leaves it in that folder. It needs `intel_extreme_share.h`, which comes with [#6399](https://github.com/r5-operating-system/r5os/pull/6399).
+`LINUX_SRC=<Linux 7.3.11> CORES=i915 scripts/check-linux-layer-haiku.sh -d FOLDER` builds it and leaves it in that folder.

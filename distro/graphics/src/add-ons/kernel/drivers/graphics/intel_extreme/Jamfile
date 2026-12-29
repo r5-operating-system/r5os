@@ -18,6 +18,7 @@ KernelAddon intel_extreme :
 	device.cpp
 	intel_display_watch.cpp
 	intel_extreme.cpp
+	intel_share.cpp
 	power.cpp
 	intel_gpu_device.cpp
 	intel_gpu_execlists.cpp

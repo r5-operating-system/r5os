@@ -843,6 +843,16 @@ struct intel_brightness_legacy {
 
 #define GEN11_GT_INTR_DW0						0x190018
 #define GEN11_GT_INTR_DW1						0x19001c
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Linux 7.3 i915/gt/intel_gt_regs.h (MIT): the enables gen11_gt_irq_reset() clears
+#define GEN11_RENDER_COPY_INTR_ENABLE			0x190030
+#define GEN11_VCS_VECS_INTR_ENABLE				0x190034
+#define GEN11_GUC_SG_INTR_ENABLE				0x190038
+#define GEN11_GPM_WGBOXPERF_INTR_ENABLE			0x19003c
+#define GEN11_CRYPTO_RSVD_INTR_ENABLE			0x190040
+// SPDX-SnippetEnd
 
 #define GEN11_GU_MISC_IMR						0x444f4
 #define GEN11_GU_MISC_IIR						0x444f8
