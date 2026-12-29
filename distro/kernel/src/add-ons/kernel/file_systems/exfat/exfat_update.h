@@ -148,7 +148,8 @@ bool		exfat_length_ok(const exfat_disk* disk, const exfat_node* node);
 
 status_t	exfat_set_size(exfat_store* store, exfat_disk* disk,
 				exfat_node* parent, exfat_node* node, uint64 data_length,
-				uint64 valid_length, const exfat_time* now, bool stamp);
+				uint64 valid_length, const exfat_time* now, uint32 times);
+				// times: EXFAT_TIME_*, those that are set to now
 
 status_t	exfat_set_times(exfat_store* store, exfat_disk* disk,
 				const exfat_node* parent, exfat_node* node, uint32 which,

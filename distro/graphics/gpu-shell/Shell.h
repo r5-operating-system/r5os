@@ -42,6 +42,18 @@ static const uint32 kMaxUserFiles = 64;
 static const uint32 kMaxUses = 32;
 // next to R5_GPU_WAIT_*: until the point itself is there, whatever still runs
 static const uint32 kWaitForPoint = 1u << 31;
+/*	What a buffer costs the kernel next to its memory, the shell's part and the
+	core's. With i915 that is 5635 bytes for a buffer of one page that a job used
+	(scripts/linux-layer-test/i915_shell.cpp), and here two pages. All buffers
+	together may cost 1/32 of the memory, so that a program with a fault cannot
+	fill the kernel with tiny ones: 8 GB / 32 / 8 KB = 32768 buffers, of which a
+	quarter is only for app_server. */
+static const uint64 kBufferCost = 8192;
+/*	The most that is measured of app_server is 679 MB, with five programs on a
+	screen of 1920x1080 (#6383). That and half as much again. With less than 4 GB
+	of memory it is a quarter of all. */
+static const uint64 kDesktopPart = 1024ull * 1024 * 1024;
+static const uint64 kDesktopLogStep = 64ull * 1024 * 1024;
 static const bigtime_t kFreeWait = 15000000;
 static const bigtime_t kRoomWait = 100000;
 
@@ -77,6 +89,8 @@ struct Memory {
 	uint64		ready;						// BO_PRESENT_MARK, ring 0's job
 	uint64		exported[R5_GPU_RING_MAX];	// the exporter's last jobs then
 	File*		creator;					// NULL when that is closed
+	uint32		creatorHandles;				// of that file, not parked
+	bool		desktop;					// app_server made it
 };
 
 
@@ -85,6 +99,7 @@ struct Handle {
 	File*		file;			// NULL when that is closed
 	Memory*		memory;
 	uint32		ranges;			// where it is mapped
+	uint64		firstVa;		// and none of them is before this
 	area_id		area;
 	team_id		areaTeam;
 	uint64		parkedFor;		// a job
@@ -206,9 +221,8 @@ private:
 									size_t length);
 			status_t			_FreeBuffer(File* file, void* buffer,
 									size_t length);
-			status_t			_CheckRoom(File* file, uint32 domain,
-									uint64 bytes);
-			status_t			_CheckHandles(File* file, const char* call);
+			status_t			_CheckRoom(File* file, const Memory* memory);
+			void				_Count(const Memory* memory, bool add);
 			status_t			_AddHandle(File* file, Memory* memory,
 									uint32* _number);
 			void				_RemoveHandle(File* file, uint32 number);
@@ -333,7 +347,11 @@ private:
 			const r5_core_ops*	fOps;
 			Settings			fSettings;
 			r5_core_facts		fFacts;
-			r5_share_limits		fLimits;
+	// of the computer: for all programs, the part of it for app_server, and the
+	// number of buffers that is never needed
+			uint64				fMemoryLimit;
+			uint64				fDesktopPart;
+			uint32				fMaxMemories;
 
 			mutex				fLock;
 	// while a team comes or goes; never together with fLock
@@ -352,6 +370,11 @@ private:
 			Memory*				fAllMemory;
 			uint32				fMemories;
 			uint64				fUsed[R5_GPU_DOMAIN_GTT + 1];
+	// app_server's part of both
+			uint32				fDesktopMemories;
+			uint64				fDesktopUsed[R5_GPU_DOMAIN_GTT + 1];
+			uint64				fDesktopMost;
+			uint64				fDesktopLogged;
 			uint64				fTokens;
 
 			Job					fJobs[kMaxJobs];
@@ -373,8 +396,7 @@ public:
 								File(team_id team, uid_t uid);
 								~File();
 
-			status_t			Init(uint32 maxHandles);
-
+			bool				HasRoomFor(uint32 number);
 			Handle*				HandleFor(uint32 number) const;
 			SyncObject*			SyncFor(uint32 number);
 
@@ -398,6 +420,7 @@ public:
 			r5_core_file*		fCore;
 			team_id				fTeam;
 			uid_t				fUid;
+			bool				fDesktop;		// app_server opened it
 			int32				fContexts;
 	// another one each time that the first context comes
 			uint32				fContextNumber;
@@ -410,7 +433,6 @@ public:
 			uint32				fMaxHandles;
 			uint32				fHandleCount;
 			uint32				fFreeNumber;	// none below this one is free
-			uint32				fPending;		// buffers being made
 			uint64				fHeld[R5_GPU_DOMAIN_GTT + 1];
 			uint64				fMade[R5_GPU_DOMAIN_GTT + 1];
 			r5_share_export		fExports[R5_SHARE_EXPORTS_PER_FILE];
@@ -450,8 +472,8 @@ status_t copy_list_in(void* local, uint64 address, size_t bytes);
 status_t copy_list_out(uint64 address, const void* local, size_t bytes);
 status_t to_status(int answer);
 bool caller_is_app_server();
-// all the memory of the computer that one file may lock, or 0
-uint64 file_memory_limit();
+// all of the computer, or 0
+uint64 system_memory();
 
 
 }	// namespace R5Shell
