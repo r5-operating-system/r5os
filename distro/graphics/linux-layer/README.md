@@ -29,6 +29,7 @@ R5's own files are here. What comes from others, with its own notices and style,
 | `include/r5_i915_config.h` | What Linux's build would ask about `i915`, as numbers | R5, MIT |
 | `no_screen/r5_drm_no_screen.c`, `r5_i915_no_screen.c`, `i915/*.h` | "There is no screen", and empty files in the place of three GPL headers of `i915` | R5, MIT |
 | `include/r5_amdgpu_config.h`, `amdgpu/r5_amdgpu_rest.c`, `amdgpu/amdgpu_vkms.h` | The same for `amdgpu`: the numbers of its build, and what is left out of it | R5, MIT |
+| `core/r5_drm_core.c`, `i915/r5_i915*.c`, `amdgpu/r5_amdgpu.c`, `_jobs.c`, `_cs.c`, `_info.c` | The connection of a maker's driver to R5's shell, see below | R5, MIT |
 | `amdgpu/mod_power.h`, `dmub_abm_cacp.h`, `r5_amdgpu_absent.c` | In the place of three files of AMD's screen code without a licence text (`docs/design/gpu-linux-core/AMD-START.md`) | R5, MIT |
 | `drm/r5_drm_entry.c` | The entry of a card and its connectors, which Linux shows as files; here only a sign that a screen came or went | R5, MIT |
 | `screen/r5_drm_picture.c`, `include/drm/drm_gem_framebuffer_helper.h`, `drm_gem_atomic_helper.h` | For a core that drives a screen: a picture in buffers of the card, and what must be finished before it is shown | R5, MIT |
@@ -85,7 +86,7 @@ A "file" of these drivers is an object with a count and a release function. **No
 - **The pages of a file** come when they are asked for and are given back when the driver says so or the file goes. There is no swap: what a card may use stays in RAM. A driver that has to give memory back can empty a file while another thread asks for a page of it.
 - **A program's memory** is checked over the whole length, always. An address of the kernel is refused and there is no switch for it. A copy that fails leaves zeros and not what was there. The copies that may not wait for a page copy nothing; the drivers then take their other way.
 - **Sharing a buffer** stands on Linux's own `dma-resv.c`, which is MIT and comes with the core, so it is not copied here. A driver that is told when a buffer moves does not hold it in place; one that is not told does, and waits until the other driver's copies are done.
-- **Firmware** comes from `data/firmware`, first from `non-packaged`, then from the system.
+- **Firmware** comes from `data/firmware`, first from `non-packaged`, then from the system. A driver gets a file only when its name is in `distro/gpu-firmware/firmware.tsv` and its SHA-256 is the one there (`haiku/r5_firmware_list.cpp`; the build makes the table). Another file with that name is passed over, with a line in the log.
 - **Not offered:** a program's own memory as a buffer of the card (#5281). It stays off through the drivers' own build options, and they answer that they cannot.
 
 ## A buffer in a program's memory
@@ -225,11 +226,37 @@ What is not as on Linux:
 
 **A made-up card cannot show:** whether a picture is right, whether a real firmware file starts, the card's caches and its table of recent addresses, power and waking up, speed, faults in the design of a chip and what `i915` does about them, sensors, graphics versions 11 and 12, how long the screen waits for its interrupt, and whether `intel_extreme` and `i915` get along on one card.
 
+## What both makers need
+
+`core/r5_drm_core.c` has what the connections to `i915` and `amdgpu` share: opening the card as a program of Linux would, the numbers of buffers in a file, fences, and Linux's error numbers in the words of `r5_core.h`.
+
+## AMD's driver under the shell
+
+`amdgpu/` connects `amdgpu` in the same way, and Linux's files are not changed there either. **It compiles and links, and nothing of it has run.** There is no made-up card for it: `amdgpu` only starts with AMD's firmware and with a security processor that accepts it. So the first test is a real card.
+
+| File | What |
+|---|---|
+| `r5_amdgpu.h` | Where the card is, and whether `amdgpu` gets the screen |
+| `r5_amdgpu.c` | Starting, stopping and coming to rest; files, buffers, addresses, sensors |
+| `r5_amdgpu_jobs.c` | Contexts, jobs and fences |
+| `r5_amdgpu_cs.c` | A job whose list is in the kernel already |
+| `r5_amdgpu_info.c` | What `amdgpu` says about the card, into the kernel's memory |
+
+What is not as with Intel, or not as on Linux:
+
+- **Addresses are the core's.** `amdgpu` keeps what a program has where, so the shell uses `va_map()` and `va_clear()`. A buffer may be in pieces and at several addresses, and a program may have memory without contents. The card's own tables change with the next job.
+- **Every job brings all buffers that the file has used,** so that they are in place. The list is kept until a buffer comes or goes.
+- **No waiting inside a job,** with one part still open: when the memory for `amdgpu`'s own small jobs (changing page tables) is full, it waits for one of them.
+- **After a hang** the program gets a new context. The old one goes when its jobs are done.
+- **The shell has the order of jobs between programs,** so `amdgpu` does not add its own (`AMDGPU_GEM_CREATE_EXPLICIT_SYNC`).
+- **One ring,** for 3D. No calculating beside it and no copying for programs yet. The ring that decodes video, with its formats, is taken from `amdgpu` for every kind of card (`add_video()`), but the driver does not ask for it (`video` in `r5_amdgpu.h`): the jobs are writes to registers, and nothing of R5 checks them yet.
+- **The card does not go to sleep by itself** (`amdgpu_runtime_pm`).
+
 ## Still to come
 
 The first run of `i915` in R5. `distro/graphics/gpu-driver/` has the driver that takes the card from `intel_extreme` and hands it to `r5_i915_start()`; `check-linux-layer-haiku.sh -d` builds it. **`i915` has run on a PC and on a made-up card only,** not in R5's kernel. What waits until after that run is in [#6402](https://github.com/r5-operating-system/r5os/issues/6402). Two things were found by building it with Haiku's own compiler and headers: Haiku's kernel has a `cancel_timer()` too, so `i915`'s own is called `i915_cancel_timer()` in the build; and the layer did not say that it is for x86, so files of Linux left out what only that processor needs.
 
-**`amdgpu` compiles and links too, with its screen code**, 963 files with 11.6 MB of code. Nothing of it has run. What is left out and what is missing is in `docs/design/gpu-linux-core/README.md`.
+**`amdgpu` compiles and links too, with its screen code and its connection to the shell**, 966 files with 11.6 MB of code. Nothing of it has run. What is left out and what is missing is in `docs/design/gpu-linux-core/README.md`.
 
 Known and open:
 
@@ -240,7 +267,6 @@ Known and open:
 - In `i915` itself, `heartbeat()` and `idle_pulse()` change one pointer (`heartbeat.systole`) without a common lock. When a job is stopped at that moment, the memory of one request can stay behind. It is so in Linux too, and its files are not changed here.
 - `down_read_interruptible()`, `down_read_killable()` and `down_write_killable()` do not end at a signal.
 - The bitmap formats `%pb` and `%pbl` write only the address.
-- Firmware is read without comparing its SHA-256 with a table. The design asks for that; the table comes with the core (step L2).
 - A work queue has at most four threads.
 - With an IOMMU that translates, a card has 2 GiB of addresses, so a driver that maps all its memory at once can run out. That is a limit of R5's IOMMU code.
 - A graphics card cannot be reset through PCI (`pci_reset_function()`), and the size of its window cannot be changed (resizable BAR). Drivers go on without both.

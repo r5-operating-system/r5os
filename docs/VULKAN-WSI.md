@@ -71,7 +71,7 @@ Each swapchain image has its own `BBitmap`. Present copies that image's pixels i
 
 The present thread is whichever thread called `vkQueuePresentKHR`. That thread locks the window with `BMessenger::LockTargetWithTimeout` for at most one frame. The messenger was taken at surface creation. The window thread is not asked to wait. If the caller is already the window thread, the lock succeeds at once, which is how Haiku's looper works. The view is touched only after that lock has succeeded.
 
-- If the lock times out, that frame is not drawn and present returns `VK_SUCCESS`. A skipped frame is not a lost surface and not an out-of-date swapchain.
+- If the lock times out, present returns `VK_SUCCESS` and the picture waits. A thread of the swapchain shows it as soon as the window is free (`distro/mesa/wsi/r5_late_picture.h`, #6316). A newer picture takes its place, and so does an acquire that finds no other free image. A new swapchain and `vkDestroySwapchainKHR` drop it. Until the Mesa packages are built again, the installed drivers skip such a picture.
 - If the window has quit, the lock fails and present returns `VK_ERROR_SURFACE_LOST_KHR`. The deleted view is not used.
 - If the lock succeeds and the view is no longer attached, present returns `VK_ERROR_SURFACE_LOST_KHR`.
 - If the bounds differ from the swapchain's extent, that present still shows the image and returns `VK_SUBOPTIMAL_KHR`. The next present on that swapchain returns `VK_ERROR_OUT_OF_DATE_KHR` and does not draw. The application creates a new swapchain at the new size.
@@ -201,11 +201,11 @@ There is no separate "presentation support" command. Support is the surface-supp
 
 - `vkQueuePresentKHR` may run on any thread.
 - The implementation locks the window with `BMessenger::LockTargetWithTimeout` for at most one frame. It does not call a lock that waits without a limit, and it does not run the wait on the window's thread. It does not call a method on the view until that lock has succeeded.
-- If the lock times out, the frame is not drawn and that present returns `VK_SUCCESS`.
+- If the lock times out, that present returns `VK_SUCCESS` and the frame is drawn when the window is free, unless a newer one takes its place.
 - If the window has quit, or the lock succeeds and the view is no longer attached, present returns `VK_ERROR_SURFACE_LOST_KHR`. A quit window is not a use of the deleted view.
 - If the view's bounds differ from the swapchain extent, that present returns `VK_SUBOPTIMAL_KHR` and still presents. Every later present on that swapchain returns `VK_ERROR_OUT_OF_DATE_KHR` until the application creates a new swapchain.
 - Each swapchain image has its own bitmap. Present shows it with `SetViewBitmap` and `Invalidate()`, so a later expose draws the same frame. The image is available to `vkAcquireNextImageKHR` only after that draw has finished.
-- After `VK_SUCCESS` or `VK_SUBOPTIMAL_KHR`, the view shows the presented image, including when app_server asks the view to draw again, except for a frame skipped because the lock timed out.
+- After `VK_SUCCESS` or `VK_SUBOPTIMAL_KHR`, the view shows the presented image, including when app_server asks the view to draw again once the window is free, unless a newer frame took its place.
 - FIFO does not let the application reuse an image until the display has had one refresh. The wait is on the present thread.
 
 **Lost device.** A lost GPU is `VK_ERROR_DEVICE_LOST`, from the device, not from this surface. The surface can be used again with a new device. Lavapipe is that device when the fallback in section 5 applies.

@@ -445,8 +445,12 @@ r5_i915_getparam(int fd, struct drm_i915_getparam *param)
 			value = 1;
 			break;
 		case I915_PARAM_MMAP_GTT_VERSION:
-			/* 4: MMAP_OFFSET exists. Not 5: no partial maps. */
-			value = 4;
+			/* 5: a part of a buffer can be mapped. r5_bo_cpu_map() maps
+			 * the whole buffer once and i915_gem_mmap() adds the offset
+			 * (haiku-anv-bo-cpu-map.patch). Below 5 ANV makes a kernel
+			 * buffer of every small allocation instead of a part of a
+			 * 2 MB one, and app_server ran into the limit of 4096 (#6383). */
+			value = 5;
 			break;
 		case I915_PARAM_HAS_CONTEXT_ISOLATION:
 			value = 0;

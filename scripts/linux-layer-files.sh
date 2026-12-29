@@ -69,11 +69,15 @@ core_tree()
 	"core_tree_$1"
 	mapfile -t CORE_FILES < <({ taken "$1" core; more_shared "$1"; } \
 		| sed "s#^$LINUX_SRC/#$OUT/core/#")
-	[ "$1" != amdgpu ] || CORE_FILES+=(
-		"$OUT"/core/drivers/gpu/drm/amd/amdgpu/r5_amdgpu*.c
-		"$OUT"/core/drivers/gpu/drm/r5_drm_*.c)
+	cp "$LAYER"/core/r5_drm_core.* "$OUT/core/drivers/gpu/drm/"
+	CORE_FILES+=("$OUT"/core/drivers/gpu/drm/r5_drm_*.c)
+	# R5's files have some of Linux's in them (#include), with R5's own part
+	if [ "$1" = amdgpu ]; then
+		mapfile -t CORE_FILES < <(printf '%s\n' "${CORE_FILES[@]}" | grep -v \
+			-e /amdgpu/amdgpu_cs.c -e /amdgpu/amdgpu_kms.c)
+		CORE_FILES+=("$OUT"/core/drivers/gpu/drm/amd/amdgpu/r5_amdgpu*.c)
+	fi
 	if [ "$1" = i915 ]; then
-		# R5's files have these two in them (#include), with R5's own part
 		mapfile -t CORE_FILES < <(printf '%s\n' "${CORE_FILES[@]}" | grep -v \
 			-e /i915/i915_irq.c -e /i915/gem/i915_gem_execbuffer.c)
 		CORE_FILES+=("$OUT"/core/drivers/gpu/drm/i915/r5_i915*.c)
@@ -139,6 +143,10 @@ i915_includes()
 # linux_flags <file>: what else the compiler needs for it
 linux_flags()
 {
+	# r5_core.h and what R5's connections share, for R5's own files
+	local SHARED_CORE=(-I"$OUT/core/drivers/gpu/drm"
+		-I"$ROOT/distro/graphics/gpu-shell"
+		-I"$ROOT/distro/graphics/headers/private/r5gpu")
 	case "$1" in
 		"$OUT"/core/*)
 			# what sysfs would show is made and then not used
@@ -149,10 +157,13 @@ linux_flags()
 				-Wno-unused-value -fno-strict-overflow
 			case "$1" in
 				*/drm/i915/*)
-					# r5_core.h, for R5's own files there
-					echo -include r5_i915_config.h -I"$ROOT/distro/graphics/gpu-shell" \
-						-I"$ROOT/distro/graphics/headers/private/r5gpu"
+					echo -include r5_i915_config.h "${SHARED_CORE[@]}"
 					i915_includes "${1#"$OUT/core/drivers/gpu/drm/i915/"}";;
+				*/amdgpu/r5_amdgpu*.c)
+					echo -include r5_amdgpu_config.h -Wno-array-bounds \
+						"${SHARED_CORE[@]}";;
+				*/drm/r5_drm_core.c)
+					echo "${SHARED_CORE[@]}";;
 				*/display/dc/dml*)
 					# the calculations of AMD take more of the stack, as in
 					# Linux's build; KERNEL-FLOAT.md has what was measured
