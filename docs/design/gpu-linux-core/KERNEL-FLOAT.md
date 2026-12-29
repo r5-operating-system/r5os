@@ -1,6 +1,6 @@
 # Floating point in the kernel, for AMD's screen code
 
-For step L5 of `docs/design/GPU-LINUX-CORE.md`. 29 Dec 2026. **A design: nothing of it is written yet.** AMD's Display Core calculates clocks and timings with floating point. In step L5 that code runs in R5's kernel.
+For step L5 of `docs/design/GPU-LINUX-CORE.md`. 29 Dec 2026. The design, and what was built of it the same day. AMD's Display Core calculates clocks and timings with floating point. In step L5 that code runs in R5's kernel.
 
 ## In short
 
@@ -63,38 +63,39 @@ Read from the compiled code: for each function the largest frame, added along th
 **These are lower limits**: calls through a function pointer are not in them, and neither are `amdgpu_dm` and the calls above it. They say that the calculating is not the problem, not that the whole fits. Therefore:
 
 1. The build check gives a warning for a frame above 1,536 bytes today. AMD allows itself 3,072 for these files. The check gets a list of the functions above our limit, so that a new one stands out.
-2. The layer gets a measuring aid, off by default: fill the free part of the stack with a pattern at the way in, and look on the way out how much of it is gone.
+2. The layer has a measuring aid: fill the free part of the stack with a pattern at the way in, and look on the way out how much of it is gone.
 3. If less than 4 KiB stays free, the way in goes through a thread of its own (C). If that is still too little, a larger stack for that thread is a change to the kernel, with a design of its own.
 
 The registers fit the kernel's rules: the 91 files contain no AVX and no x87 instruction, only SSE.
 
-## What changes
+## What was built
 
-| File | Change |
+| File | What |
 |---|---|
 | `distro/graphics/linux-layer/src/r5_dc_fpu.c` (new, MIT) | The four functions of `dc_fpu.h`, counting per thread |
 | `distro/third_party/linux-layer/include/lx/sched.h` | One counter in the task |
-| `distro/graphics/linux-layer/include/linux/fpu.h` | The header AMD asks for, naming the pair; `kernel_fpu_available()` is yes |
-| `distro/graphics/linux-layer/src/r5_machine.c` | The comment on waiting, and the measuring aid |
-| `scripts/linux-core.py` | `dc_fpu.c` goes on the list of replaced files |
+| `distro/graphics/linux-layer/haiku/Machine.cpp` | `lx_haiku_stack_fill()` and `lx_haiku_stack_untouched()`, the measuring aid. Only the test calls it today |
+| `scripts/linux-layer-test/calculate.c`, `amd_clocks.c` | The tests |
 
-Nothing in `distro/kernel`, nothing in `radeon_hd`, and nothing that is on by default.
+Nothing in `distro/kernel`, nothing in `radeon_hd`, and nothing that is on by default. Linux's header `linux/fpu.h`, which an earlier version of this page had on the list, is not needed: only `dc_fpu.c` used what is in it.
+
+Still to do with the display part: `dc_fpu.c` goes on the list of files that ours replaces, and the build check gets AMD's larger limit for the calculating files.
 
 **Licence.** `dc_fpu.c` and `dc_fpu.h` are MIT and were read. Linux's own files for the pair (`arch/x86/include/asm/fpu`, `linux/fpu.h`) were not opened.
 
 ## Tests
 
-On the PC, with the layer's own test:
+One set, on the PC and in R5's kernel (`calculate.c`, part "calculating"):
 
-- Begin, sleep, end on another processor: the settings of the caller are back.
-- Two threads with different settings, on one processor, taking turns inside the pair: both calculate with the start values, both get their own back.
-- Nesting, and `DC_RUN_WITH_PREEMPTION_ENABLED()` inside it.
+- Twelve threads, each with its own way of rounding, begin, wait, begin again within that, stop halfway and end. Inside they always find the start values, outside always their own. The log says how often a thread was on another processor halfway.
+- An end without a begin gives a warning and changes nothing.
+- **The real calculation.** AMD's own code for DCN 2.1, with AMD's tables for that chip, calculates two screens (1920 x 1080 and 2560 x 1440). Twelve threads with different settings do it at the same time, and every bit of the answer has to be the same as in a quiet program. Without the pair, and with another way of rounding, the answer is different, so the test can see it.
 
-On R5 in QEMU, as a program that calls a test driver:
+Only in R5's kernel:
 
-- The same three, from a program that rounds down and asks for a signal at a division by zero.
-- The program reads its registers after the call: nothing of the kernel is in them.
-- **The real calculation**: the same input for AMD's DCN 2.1 code once in a program and once in the kernel, while other threads calculate. Every bit of the answer has to be the same.
+- The program and the kernel calculate with the same compiled code, and compare.
+- A second program rounds down and asks for a signal at a division by zero. The kernel divides by zero in its system call. The program then finds its settings back, and nothing of the kernel in its registers.
+- The calculation leaves at least 4 KiB of the stack untouched.
 
 On a real computer only together with the first start of `amdgpu`, after the owner's yes.
 
@@ -103,4 +104,4 @@ On a real computer only together with the first start of `amdgpu`, after the own
 - How deep the whole screen code goes on the stack.
 - AVX-512. The kernel keeps those registers in an interrupt, but none of our test computers has them.
 - The one file that did not compile, `dml2_top_legacy.c`: it asks for a header that was not found.
-- `dmub_abm_cacp.c`, `dmub_abm_cacp.h` and `mod_power.h` in AMD's screen code carry no licence text. They are not read or built until that is cleared up.
+- `dmub_abm_cacp.c`, `dmub_abm_cacp.h` and `mod_power.h` in AMD's screen code carry no licence text. They are not read or built: `AMD-START.md` says who needs them.

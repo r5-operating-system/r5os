@@ -1009,6 +1009,7 @@ layer_test(int seconds, int rounds, int repeats)
 		{ "trees", test_tree },
 		{ "bits, text and lists", test_names },
 		{ "names for amdgpu", test_amd_names },
+		{ "calculating", test_calculating },
 		{ "tables", test_xarray },
 #ifdef R5_WITH_LINUX
 		{ "Linux's own drm_mm.c", test_linux },

@@ -19,9 +19,38 @@ On 29 Dec 2026 `amdgpu`, without its screen code, compiled with Haiku's compiler
 | `vcn` | Video | `amdgpu_vcn_early_init()` | **No** |
 | `dmcub` | The screen, only with the screen code | Display Core | Yes |
 
-A missing file stops the whole start: `amdgpu_ucode_request()` answers `-ENODEV`, and only `-ENOENT` lets the start go on without that part (`amdgpu_device.c`, the loop over `early_init`). So the four are needed. The video part can be left out with `ip_block_mask`, but then its power is not managed either; that has not been looked at. Which licence `linux-firmware` gives for the four has to be checked before they come in, like the others (`docs/LICENSING.md`).
+A missing file stops the whole start: `amdgpu_ucode_request()` answers `-ENODEV`, and only `-ENOENT` lets the start go on without that part (`amdgpu_device.c`, the loop over `early_init`). So the four are needed. The video part can be left out with `ip_block_mask`, but then its power is not managed either; that has not been looked at.
+
+**The licence of the four** (looked up on 29 Dec 2026 in linux-firmware, branch `main`; nothing was downloaded into R5):
+
+| | |
+|---|---|
+| Project | linux-firmware, `gitlab.com/kernel-firmware/linux-firmware`, section "Driver: amdgpu - AMD Radeon" of its `WHENCE`, which lists all four by name |
+| Licence | `LicenseRef-LICENSE.amdgpu` ("Redistributable. See LICENSE.amdgpu for details"), text in `LICENSES/LICENSE.amdgpu` |
+| Copyright | Advanced Micro Devices, Inc., 2024 |
+| Allowed | To install, copy and pass on, free of charge, in binary form only |
+| Asked | The copyright notice, the permission and the disclaimers go with it, in the documentation or other materials. No reverse engineering, decompiling or disassembling. United States export law applies |
+| Source to offer | None |
+
+It is the licence of the twelve files that are in `distro/firmware/amdgpu` already, with its text beside them. The four would need their lines with sha256 in `THIRD_PARTY_NOTICES.md` and `docs/LICENSING.md`. Taking them in waits for the owner's yes.
 
 There is no file for the power firmware (SMU): the computer's own firmware loads it, and `renoir_ppt.c` has no `load_microcode`.
+
+## Three files of the screen code without a licence text
+
+They were not opened. What follows is from the files that use them and that have a free licence. They stay out of the build.
+
+| File, below `display/` | Who needs it | Without it |
+|---|---|---|
+| `modules/inc/mod_power.h` | `amdgpu_dm.c`, `amdgpu_dm_crtc.c`, `amdgpu_dm_connector.c`, `amdgpu_dm_backlight.c`, `amdgpu_dm_psr.h`, `amdgpu_dm_replay.h`, and all of `modules/power` | **`amdgpu_dm` does not compile.** A header of our own is needed, from what those callers use |
+| `dc/dce/dmub_abm_cacp.c`, `.h` | `dmub_abm.c` (`dmub_cacp_init()`, `_set_level()`, `_set_pause()`, `_set_pipe()`, `_set_event()`, `_set_backlight_level()`, `_enable_fractional_pwm()`) and `dcn31_hwseq.c` | Those two do not compile. The functions are only called for a panel with `cacp_supported`, or a mini LED one. Answers of our own that say no are enough for others |
+
+The first is the one that matters. Two ways, both without opening it:
+
+1. **Our own header, and `modules/power` of AMD as it is.** Its functions are in files with a free licence (`power.c`, `power_abm.c`, `power_psr.c`, `power_replay.c`), so their form is known. Everything then works. Whether the callers and those files show every field and every value is not established.
+2. **Our own header, and "there is no power module".** The start must then not be told that the memory ran out (`amdgpu_dm_init_power_module()` stops there), and three things are missing on a built-in panel: its brightness (`amdgpu_dm_backlight_set_level()` only goes through this module), and the two ways to save power while the picture stands still (PSR and Replay). External screens skip the module: without a built-in panel AMD does not start it either.
+
+Way 1 is the better one; 2 is what is left if it does not work out.
 
 ## The reset
 

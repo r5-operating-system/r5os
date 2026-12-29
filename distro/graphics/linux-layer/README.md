@@ -24,6 +24,7 @@ R5's own files are here. What comes from others, with its own notices and style,
 | `include/r5_system.h`, `src/r5_system.c` | Who calls, the numbers of calls, not too many messages, who wants to be told; and empty names for what Linux has to find faults | R5, MIT |
 | `include/drm/drm_device.h`, `drm_managed.h`, `src/r5_drm_managed.c` | The description of a graphics card, and what goes away with it | R5, MIT |
 | `include/r5_machine.h`, `src/r5_machine.c`, `include/asm/cpu_device_id.h` | The processor: what Haiku's kernel knows of it, its caches, work on every one of them, calculating with fractions | R5, MIT |
+| `src/r5_dc_fpu.c` | In the place of AMD's `dc_fpu.c`: where its screen code begins and ends to calculate, counted per thread | R5, MIT |
 | `include/r5_absent.h` | What is not there, with the answer that a driver expects then: devices inside a card with a driver of their own, Linux's logs and settings | R5, MIT |
 | `include/r5_i915_config.h` | What Linux's build would ask about `i915`, as numbers | R5, MIT |
 | `no_screen/r5_drm_no_screen.c`, `r5_i915_no_screen.c`, `i915/*.h` | "There is no screen", and empty files in the place of three GPL headers of `i915` | R5, MIT |
