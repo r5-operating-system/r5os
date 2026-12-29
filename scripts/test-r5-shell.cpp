@@ -645,6 +645,7 @@ new_init(bool lists)
 {
 	gLists = lists;
 	memset(&gCoreOps, 0, sizeof(gCoreOps));
+	gCoreOps.name = "made up core";
 	gCoreOps.facts = core_facts;
 	gCoreOps.lost = core_lost;
 	gCoreOps.enter = core_enter;
@@ -2401,6 +2402,10 @@ test_enter()
 	gNoRoom = 1;
 	CHECK("sensors", gCard->SensorControl(R5_GPU_GET_ACTIVITY, &activity,
 		sizeof(activity)) == B_NO_MEMORY);
+	activity = make<r5_gpu_activity>();
+	CHECK("the driver's name", gCard->SensorControl(R5_GPU_GET_ACTIVITY,
+		&activity, sizeof(activity)) == B_OK
+		&& strcmp(activity.driver, "made up core") == 0);
 	gNoRoom = 3;
 	gEntered = 0;
 	gCard->Free(file);

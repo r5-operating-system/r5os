@@ -22,6 +22,7 @@
 #include <Entry.h>
 #include <FindDirectory.h>
 #include <Path.h>
+#include <SensorRoster.h>
 #include <USBKit.h>
 
 #include <bus/PCI.h>
@@ -97,6 +98,13 @@ DeviceRecord::CanToggleDriver() const
 	if (driverPath.IsEmpty() || critical || driverKind == DM_DRIVER_SYSTEM)
 		return false;
 	return DriverUtils::IsPackagedDriver(driverPath);
+}
+
+
+const BString&
+DeviceRecord::DriverLabel() const
+{
+	return makerDriver.IsEmpty() ? driverName : makerDriver;
 }
 
 
@@ -292,6 +300,7 @@ DeviceModel::Scan()
 	_FindDrivers();
 	_FindBusDrivers();
 	_MatchGraphics();
+	_MatchMakerDrivers();
 	for (size_t i = 0; i < fRecords.size(); i++) {
 		_Classify(fRecords[i]);
 		_SetStatus(fRecords[i]);
@@ -700,6 +709,45 @@ DeviceModel::_MatchGraphics()
 		only->driverKind = DM_DRIVER_GRAPHICS;
 		only->driverName = genericDriver;
 		only->driverPath = _DriverFile(genericDriver);
+	}
+}
+
+
+/*!	A graphics card that is drawn on by its maker's driver. The driver of the
+	screen stays the one that names the card in the log and in the paths, so
+	driverName does not change.
+*/
+void
+DeviceModel::_MatchMakerDrivers()
+{
+	r5_gpu_activity_info info;
+	for (int32 gpu = 0; r5_get_gpu_activity(gpu, &info) == B_OK; gpu++) {
+		const char* maker = r5_gpu_maker_name(info.vendor);
+		if (info.driver[0] == '\0' || maker == NULL)
+			continue;
+
+		BString label = B_TRANSLATE_COMMENT("%maker% driver (%driver%)",
+			"For example: Intel driver (i915)");
+		label.ReplaceFirst("%maker%", maker);
+		label.ReplaceFirst("%driver%", info.driver);
+		// distro/graphics/gpu-driver names its files after the maker.
+		BString file(maker);
+		file.ToLower() << "_gpu";
+		BString path = _DriverFile(file);
+
+		for (size_t i = 0; i < fRecords.size(); i++) {
+			DeviceRecord* record = fRecords[i];
+			if (dynamic_cast<DevicePCI*>(record->device) == NULL
+				|| (uint32)atoi(record->RawValue(B_DEVICE_VENDOR_ID))
+					!= info.vendor
+				|| (uint32)atoi(record->RawValue(B_DEVICE_ID)) != info.device) {
+				continue;
+			}
+			record->makerDriver = label;
+			record->maker = maker;
+			if (!path.IsEmpty())
+				record->driverPath = path;
+		}
 	}
 }
 
