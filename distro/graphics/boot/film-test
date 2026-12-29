@@ -1,0 +1,22 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+#
+# The film stick (step V1 of docs/design/VIDEO-DECODE.md), planted by
+# "plant-m10-stick.sh video" with FILMS set. Compares the films from the graphics
+# card with those from the processor. The answers go to ~/m10/video, which
+# read-stick-logs.py copies.
+
+films=${1:-/boot/system/non-packaged/data/r5-films}
+keep=$HOME/m10/video
+mkdir -p "$keep"
+{
+	date
+	r5gpuinfo
+	r5-video-test
+	r5-video-test "$films"
+	echo "exit $?"
+	date
+} 2>&1 | tee "$keep/films-$(date +%H%M%S).txt"
+sync
+echo "Done. You can shut down now."

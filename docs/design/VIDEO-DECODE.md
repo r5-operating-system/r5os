@@ -176,7 +176,7 @@ What it asks of us:
 - H.265 was developed on Comet Lake: "Tested only on gen9 (CometLake)" ([Mesa #8700](https://gitlab.freedesktop.org/mesa/mesa/-/issues/8700)).
 - **In our own recording of Linux on the Intel test computer all ten films gave the same pictures as the processor**, with this flag and the HuC loaded.
 
-So the flag means "nobody at Mesa has said that it is finished". R5 needs a small patch: on when the kernel names a video engine, for every chip. Whether the pictures are right on a chip that nobody tested is found by the check in section 9. It can stay out of the first stick, because `r5-video-test` and the plugin can set the variable for themselves.
+So the flag means "nobody at Mesa has said that it is finished". R5 needs a small patch: on when the kernel names a video engine, for every chip. Whether the pictures are right on a chip that nobody tested is found by the check in section 9. It can stay out of the first stick, because `r5-video-test` sets the variable for itself (and `RADV_EXPERIMENTAL=video_decode` for AMD). The plugin does not yet.
 
 ### Which chips the glue takes
 
@@ -186,7 +186,7 @@ So the flag means "nobody at Mesa has said that it is finished". R5 needs a smal
 
 Made on 28 Dec 2026 on both test computers, before any code. `docs/design/VIDEO-LINUX-CAPTURE.md` says what was recorded and how, and what it has found.
 
-- **Test files.** `scripts/hw-trace/make-video-tests.sh` makes ten films from FFmpeg's test pictures, so no licence comes with them: H.264 8 bit, H.265 8 and 10 bit, VP9 8 and 10 bit, each 1920x1080 and 3840x2160, 120 pictures. FFmpeg's `framemd5` from the processor goes with them. The same files are used in R5.
+- **Test files.** `scripts/hw-trace/make-video-tests.sh` makes ten films from FFmpeg's test pictures, so no licence comes with them: H.264 8 bit, H.265 8 and 10 bit, VP9 8 and 10 bit, each 1920x1080 and 3840x2160, 120 pictures. FFmpeg's `framemd5` from the processor goes with them. The same files are used in R5: `r5-video-test <folder>` decodes each film with the card and with the processor, compares every picture, and compares the processor's with `framemd5`. It uses the add-on's `HardwareVideo`, so it takes the player's way to the card. For a wrong picture it names the number and the plane.
 - **Intel:** complete. All ten films gave the processor's pictures, with `i915.enable_guc=2`.
 - **AMD:** nine of the ten. One H.265 film with 10 bits did not start in Linux itself. Why was not looked into, and it has to be known before R5 is blamed for the same.
 - **Missing:** a sleep on AMD while a film plays.
@@ -400,10 +400,20 @@ This says what is no longer needed if the maker's core works. For Intel a real c
 
 | Step | What it gives | On a PC or in QEMU | Stick | How a mistake shows |
 |---|---|---|---|---|
-| **V1** Intel, first pictures | `gpu_maker_video true` in the settings of the screen's driver. With it the glue sets `enable_guc` to 2 and names the engine. Without it all stays as it is | The made-up card of `scripts/linux-layer-test` has a video engine: a job on each ring, order between them, a missing firmware file, a refused one | **Stick 1, the one with the open checks of L4** | **The code and the first check are done; the stick is not.** One start without video and one with it. The log names the HuC. `r5-video-test`, then the ten films compared; the number of the first picture that differs, and which plane |
+| **V1** Intel, first pictures | `gpu_maker_video true` in the settings of the screen's driver. With it the glue sets `enable_guc` to 2 and names the engine. Without it all stays as it is | The made-up card of `scripts/linux-layer-test` has a video engine: a job on each ring, order between them, a missing firmware file, a refused one | **Stick 1, the one with the open checks of L4** | **The code, the first check and the program that compares the films are done; the stick is not.** H.264 and H.265 need new Mesa and libdrm packages (below the table). One start without video and one with it. The log names the HuC. `r5-video-test`, then the ten films compared; the number of the first picture that differs, and which plane |
 | **V2** Intel, it can stay on | MediaPlayer without the copy, a hang while a film plays, two players, an hour of playing, power against the processor | The fallback with `test_fail_picture`, the look with colour bars, and the card's own check with a wrong checksum | **Stick 2.** Free for L4b too, if that is ready | The desktop has to go on; the film goes on with the processor |
 | **V3** AMD | The same for the AMD test computer: glue, firmware, the list of registers, both checks above | As V1, with a made-up AMD card, when the Driver Kit has one | **Stick 3, one of those of L5**, after the card draws | As V1 and V2. The recording is there for a start that fails |
 | **V4** More cards, on by default | Per family, when L6 and L7 bring it: UVD and VCN 1 by a patch in RADV, with the card's own check to decide; GCN 1 and 2; Arc; `xe` | | With the sticks of those steps | The same ten films on each |
+
+**Packages for V1.** The image has Mesa 26.3.2-13 and libdrm 2.4.134-12, both of 24 Dec 2026, from before the video work:
+
+| Films | What they need |
+|---|---|
+| VP9, four films | Probably nothing new. VP9 is in Mesa's default list, and that libdrm already passes the video engines on. Not tried |
+| H.264, two films | A Mesa package built with the present `build-radv.sh` (`-Dvideo-codecs=all_free,h264dec,h265dec`) |
+| H.265, four films | That Mesa, and a libdrm package with the `HUC_STATUS` answer of 29 Dec 2026. The present one always says that there is no HuC, and then ANV has no H.265 |
+
+For V3 the AMD answers in libdrm (`HW_IP_INFO`, `VIDEO_CAPS`) are newer than the package too.
 
 Three sticks, of which 1 and 3 are needed anyway. The old plan had four for AMD and two for Intel. If V1 fails, everything that differs is found in one round against the recording and fixed together, as `docs/HARDWARE-BRINGUP.md` says.
 
