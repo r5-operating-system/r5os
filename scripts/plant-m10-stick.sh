@@ -30,7 +30,9 @@
 # Driver Kit: Intel's own core draws, on the Intel laptop only. "video" does the
 # same with the engine for video on (step V1 of docs/design/VIDEO-DECODE.md).
 # With FILMS=FOLDER it also puts the .mp4 and .webm films of that folder on the
-# stick, and the command film-test, which compares them.
+# stick, and the command film-test, which compares them. With PLAY=FOLDER it puts
+# the two films of make-play-films.sh there, and the command play-test, which
+# plays them in MediaPlayer. PLAY works with "hang" too, when that has video on.
 # "AMD_GPU=FILE plant-m10-stick.sh amd" plants the first picture of AMD's own
 # driver (step L5 of docs/design/GPU-LINUX-CORE.md): radeon_hd is blocked, as
 # "Turn off driver" in Device Manager does it, and app_server draws in software.
@@ -255,6 +257,31 @@ if [ "${1:-}" = video ] && [ -n "${FILMS:-}" ]; then
 		"$FILMS"/*.webm "$FILMS"/*.webm.framemd5; do
 		[ -f "$film" ] || continue
 		cmp "$film" "$STAGE/$(basename "$film")" \
+			|| { echo "plant FAIL: $film differs" >&2; exit 1; }
+	done
+fi
+if [ -n "${PLAY:-}" ]; then
+	N=myfs/system/non-packaged
+	tr -d '\r' < "$ROOT/distro/graphics/boot/play-test" > "$STAGE/play-test"
+	chmod 755 "$STAGE/play-test"
+	for film in play-h264-1080p.mp4 play-h265-10bit-1080p.mp4; do
+		[ -f "$PLAY/$film" ] || { echo "plant FAIL: no $PLAY/$film" >&2; exit 1; }
+	done
+	{
+		printf '%s\n' "mkdir $N/bin" "mkdir $N/data" "mkdir $N/data/r5-play" \
+			"rm $N/bin/play-test" "cp :$STAGE/play-test $N/bin/play-test" \
+			"cp $N/bin/play-test :$STAGE/play-test.back"
+		for film in play-h264-1080p.mp4 play-h265-10bit-1080p.mp4; do
+			echo "rm $N/data/r5-play/$film"
+			echo "cp :$PLAY/$film $N/data/r5-play/$film"
+			echo "cp $N/data/r5-play/$film :$STAGE/$film"
+		done
+		echo quit
+	} | "$BFS" --start-offset 6291456 "$IMG"
+	cmp "$STAGE/play-test" "$STAGE/play-test.back" \
+		|| { echo "plant FAIL: play-test differs" >&2; exit 1; }
+	for film in play-h264-1080p.mp4 play-h265-10bit-1080p.mp4; do
+		cmp "$PLAY/$film" "$STAGE/$film" \
 			|| { echo "plant FAIL: $film differs" >&2; exit 1; }
 	done
 fi

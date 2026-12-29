@@ -12,6 +12,19 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-29 - Test stick: MediaPlayer with films from the graphics card
+
+**Problem.** The ten films were compared by a test program. MediaPlayer itself never played one from a graphics card, not for long, not two at once, and not while the card hangs.
+
+**What changed.**
+- `play-test` on the test stick does this with one command, and keeps the answers in `~/m10/video`. `plant-m10-stick.sh` puts it on a stick with `PLAY` set, and `scripts/make-play-films.sh` makes its two films of ten minutes.
+- The log says when the graphics card decodes a film, and how many pictures it gave when the film is closed.
+- Whether video on the graphics card is on by default is one line in `HardwareVideo.cpp`. It is off.
+
+**Tested.** `play-test` ran on the host with made-up programs: all good, a MediaPlayer that stops, and a card that gives no pictures. It said each time what was wrong, and put the settings back. The host tests of the add-on pass with FFmpeg 8.1.4, and it compiles with R5's compiler for FFmpeg 8 and 6.
+
+**Limits.** Not run in R5 yet. The stick needs Mesa -15, which is not built, and `r5-gpu-hang` of the Driver Kit.
+
 ## 2026-12-29 - Video: R5 checks a graphics card before it uses it (off by default)
 
 **Problem.** The video decoder has to work on all cards, and nobody can test every one. A card that decodes wrongly would show a broken film without any error.
