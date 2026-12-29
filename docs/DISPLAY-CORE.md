@@ -223,7 +223,7 @@ The panel and HDMI can form one desktop: windows move across, and the Display pa
 
 Comments in those files that say "step 4", "round 10" or "round 11" refer to the history of #4712.
 
-**The accelerant side is new**, in `r5_display_core.cpp`, on `libr5display`.
+**The accelerant side is new**, on `libr5display`. Since 29 Dec 2026 the part that knows nothing of AMD is in `accelerants/common/r5_screens.cpp`; `r5_display_core.cpp` has the start, the first screens and the settings.
 - **The main screen:** the panel, or the first screen of the boot commit when there is no panel. It keeps the boot frame buffer.
 - **The outputs:** every other connector (HDMI; DP over USB-C) is an output, also when nothing is plugged in.
 - **Modes:** every detailed timing of the EDID (`r5_display_edid_modes()`), the preferred one first, interlaced ones left out, at most 8.
