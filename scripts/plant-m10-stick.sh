@@ -31,10 +31,9 @@
 # same with the engine for video on (step V1 of docs/design/VIDEO-DECODE.md).
 # With FILMS=FOLDER it also puts the .mp4 and .webm films of that folder on the
 # stick, and the command film-test, which compares them.
-# "AMD_GPU=FILE plant-m10-stick.sh amd" plants the first start of AMD's own driver
-# (step L5): it shows the screen and app_server draws in software. radeon_hd is
-# turned off, and the command amd-next turns it on again.
-# docs/design/gpu-linux-core/AMD-START.md, "The stick", has the steps.
+# "AMD_GPU=FILE plant-m10-stick.sh amd" plants the first picture of AMD's own
+# driver (step L5 of docs/design/GPU-LINUX-CORE.md): radeon_hd is blocked, as
+# "Turn off driver" in Device Manager does it, and app_server draws in software.
 set -eu
 HAIKU=/home/nickr/r5os/haiku
 IMG="${IMG:-$HAIKU/generated.x86_64/r5-os-anyboot.iso}"
@@ -43,7 +42,6 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 STAGE=/tmp/m10-plant
 rm -rf "$STAGE"
 mkdir -p "$STAGE"
-addon=
 GIT="/mnt/c/Program Files/Git/bin/git.exe"
 WINROOT=$(wslpath -w "$ROOT")
 case ${1:-} in
@@ -148,23 +146,20 @@ maker|video)
 		echo 'gpu_maker_video true' >> "$STAGE/intel_extreme"
 	fi
 	cp "$INTEL_GPU" "$STAGE/intel_gpu"
-	addon=intel_gpu
 	;;
 amd)
-	# AMD's own driver takes the whole card, so radeon_hd must not be there:
-	# system/settings/packages hides it, as Device Manager does. AMD_GPU is the
-	# add-on that check-linux-layer-haiku.sh -d builds with CORES=amdgpu. The
-	# image must be from this tree too: app_server needs r5_screen.accelerant.
 	# Only the screen is new here, so the card does not draw the desktop.
+	# AMD_GPU is the add-on that check-linux-layer-haiku.sh -d builds from this
+	# tree, and goes where intel_gpu goes. The image must be from this tree too:
+	# app_server needs its r5_screen.accelerant.
 	[ -f "${AMD_GPU:-}" ] || { echo "plant FAIL: AMD_GPU is no file" >&2; exit 1; }
 	printf '%s\n' gpu_maker_core\ true gpu_debug\ true gpu_present\ false \
 		gpu_opengl\ false gpu_compositor\ false > "$STAGE/radeon_hd"
+	tr -d '\r' < "$ROOT/distro/graphics/boot/amd-next" > "$STAGE/amd-next"
+	chmod 755 "$STAGE/amd-next"
 	printf 'Package haiku {\n\tBlockedEntries {\n\t\t%s\n\t}\n}\n' \
 		add-ons/kernel/drivers/bin/radeon_hd > "$STAGE/packages"
 	cp "$AMD_GPU" "$STAGE/amd_gpu"
-	tr -d '\r' < "$ROOT/distro/graphics/boot/amd-next" > "$STAGE/amd-next"
-	chmod 755 "$STAGE/amd-next"
-	addon=amd_gpu
 	;;
 '') "$GIT" -C "$WINROOT" show "HEAD:distro/graphics/boot/radeon_hd" > "$STAGE/radeon_hd" ;;
 *)
@@ -209,7 +204,8 @@ quit
 EOT
 	names="$names intel_extreme"
 fi
-if [ -n "$addon" ]; then
+for gpu in intel_gpu amd_gpu; do
+	[ -f "$STAGE/$gpu" ] || continue
 	D=myfs/system/non-packaged/add-ons/kernel/drivers
 	"$BFS" --start-offset 6291456 "$IMG" <<EOT
 mkdir myfs/system/non-packaged
@@ -219,17 +215,17 @@ mkdir $D
 mkdir $D/bin
 mkdir $D/dev
 mkdir $D/dev/graphics
-rm $D/bin/$addon
-rm $D/dev/graphics/$addon
-cp :$STAGE/$addon $D/bin/$addon
-ln -s ../../bin/$addon $D/dev/graphics/$addon
-cp $D/bin/$addon :$STAGE/$addon.back
+rm $D/bin/$gpu
+rm $D/dev/graphics/$gpu
+cp :$STAGE/$gpu $D/bin/$gpu
+ln -s ../../bin/$gpu $D/dev/graphics/$gpu
+cp $D/bin/$gpu :$STAGE/$gpu.back
 ls $D/dev/graphics
 quit
 EOT
-	cmp "$STAGE/$addon" "$STAGE/$addon.back" || { echo "plant FAIL: $addon differs" >&2; exit 1; }
-fi
-if [ "${1:-}" = amd ]; then
+	cmp "$STAGE/$gpu" "$STAGE/$gpu.back" || { echo "plant FAIL: $gpu differs" >&2; exit 1; }
+done
+if [ -f "$STAGE/packages" ]; then
 	"$BFS" --start-offset 6291456 "$IMG" <<EOT
 rm myfs/system/settings/packages
 cp :$STAGE/packages myfs/system/settings/packages
@@ -238,8 +234,6 @@ mkdir myfs/system/non-packaged/bin
 rm myfs/system/non-packaged/bin/amd-next
 cp :$STAGE/amd-next myfs/system/non-packaged/bin/amd-next
 cp myfs/system/non-packaged/bin/amd-next :$STAGE/amd-next.back
-ls myfs/system/non-packaged/bin
-ls myfs/system/packages
 quit
 EOT
 	for name in packages amd-next; do
