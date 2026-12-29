@@ -29,7 +29,8 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **In the scripts:** the check with Haiku's compiler builds `i915` with and without screens one after the other; the second used to fail on the files of the first. `test-linux-layer.sh` says when it ran out of time, and `LIMIT` gives it more.
 - **For the test stick:** `INTEL_GPU=FILE scripts/plant-m10-stick.sh screen`, with an image from this tree.
 - **Limits:** no second screen, no cable that comes or goes, no pointer in hardware, no change of brightness, no sleep.
-@@TESTED@@
+- **Tested on a PC,** with a made-up card and panel (1920 x 1200): the picture at its corners and in the middle, the light, the screen off at a stop and at a power off, engines that do not start, and `i915`'s drawing tests with the picture on. Memory and threads were watched, for `i915` with and without screens. `intel_gpu_screen`, `intel_gpu` and `amd_gpu` link against Haiku's kernel, without a GPL file. The tests of the layer, the shell and `intel_extreme` pass.
+- **Not tested:** no image was built, and nothing ran in R5 or on a real card. A real cable, a real panel and the way back after a black start are not proven.
 
 ## 2026-12-29 - Test stick: MediaPlayer with films from the graphics card
 
