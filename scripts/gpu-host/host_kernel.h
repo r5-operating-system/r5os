@@ -85,6 +85,8 @@ enum {
 #define B_REAL_TIME_DISPLAY_PRIORITY 100
 #define B_CURRENT_TEAM 0
 #define B_ANY_ADDRESS 0
+#define min_c(a, b) ((a) > (b) ? (b) : (a))
+#define max_c(a, b) ((a) > (b) ? (a) : (b))
 #define B_ANY_KERNEL_ADDRESS 4
 #define B_FULL_LOCK 2
 #define B_READ_AREA 1
