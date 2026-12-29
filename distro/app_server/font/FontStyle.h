@@ -177,7 +177,7 @@ class FontStyle : public BReferenceable {
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 DruSatori
 		// SPDX-License-Identifier: MIT
-		const int64		fUniqueID;
+		int64			fUniqueID;
 		// SPDX-SnippetEnd
 
 		BRect			fBounds;

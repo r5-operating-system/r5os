@@ -47,11 +47,6 @@ FontStyle::FontStyle(node_ref& nodeRef, const char* path, FT_Face face,
 	fNodeRef(nodeRef),
 	fFamily(NULL),
 	fID(0),
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 DruSatori
-	// SPDX-License-Identifier: MIT
-	fUniqueID(atomic_add64(&sNextUniqueID, 1)),
-	// SPDX-SnippetEnd
 	fBounds(0, 0, 0, 0),
 	fFace(_TranslateStyleToFace(face->style_name)),
 	fFullAndHalfFixed(false),
@@ -64,6 +59,12 @@ FontStyle::FontStyle(node_ref& nodeRef, const char* path, FT_Face face,
 	// SPDX-SnippetEnd
 	fFontManager(fontManager)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 DruSatori
+	// SPDX-License-Identifier: MIT
+	fUniqueID = atomic_add64(&sNextUniqueID, 1);
+	// SPDX-SnippetEnd
+
 	fName.Truncate(B_FONT_STYLE_LENGTH);
 		// make sure this style can be found using the Be API
 

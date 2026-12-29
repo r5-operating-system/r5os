@@ -159,14 +159,14 @@ FontCacheEntry::FontCacheEntry()
 	MultiLocker("FontCacheEntry lock"),
 	fGlyphCache(new(std::nothrow) GlyphCachePool()),
 	fEngine(),
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 DruSatori
-	// SPDX-License-Identifier: MIT
-	fStyleUniqueID(-1),
-	// SPDX-SnippetEnd
 	fLastUsedTime(LONGLONG_MIN),
 	fUseCounter(0)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 DruSatori
+	// SPDX-License-Identifier: MIT
+	fStyleUniqueID = -1;
+	// SPDX-SnippetEnd
 }
 
 
