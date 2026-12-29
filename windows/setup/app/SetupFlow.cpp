@@ -14,7 +14,11 @@
 #include <string.h>
 
 
-static const int64_t kMiB = 1024LL * 1024;
+enum {
+	CANCEL_NO,
+	CANCEL_ASKED,
+	CANCEL_TOO_LATE
+};
 
 
 SetupModel::SetupModel()
@@ -95,7 +99,8 @@ SetupFlow::SetupFlow(HWND window, SetupModel& model)
 	fModel(model),
 	fThread(NULL),
 	fTask(TASK_CHECK),
-	fCancel(0)
+	fCancelEvent(CreateEventW(NULL, TRUE, FALSE, NULL)),
+	fCancel(CANCEL_NO)
 {
 }
 
@@ -107,6 +112,8 @@ SetupFlow::~SetupFlow()
 		WaitForSingleObject(fThread, INFINITE);
 		CloseHandle(fThread);
 	}
+	if (fCancelEvent != NULL)
+		CloseHandle(fCancelEvent);
 }
 
 
@@ -116,7 +123,9 @@ SetupFlow::Start(FlowTask task)
 	if (fThread != NULL)
 		return false;
 	fTask = task;
-	fCancel = 0;
+	fCancel = CANCEL_NO;
+	if (fCancelEvent != NULL)
+		ResetEvent(fCancelEvent);
 	fThread = CreateThread(NULL, 0, _Run, this, 0, NULL);
 	return fThread != NULL;
 }
@@ -134,10 +143,28 @@ SetupFlow::Joined()
 
 
 bool
-SetupFlow::_Stopped()
+SetupFlow::Cancel()
 {
-	if (InterlockedCompareExchange(&fCancel, 0, 0) == 0)
+	if (InterlockedCompareExchange(&fCancel, CANCEL_ASKED, CANCEL_NO)
+			== CANCEL_TOO_LATE) {
 		return false;
+	}
+	if (fCancelEvent != NULL)
+		SetEvent(fCancelEvent);
+	return true;
+}
+
+
+/*!	Whether the person stopped the install; posts that. After the \a last
+	time it asks, Cancel() is too late.
+*/
+bool
+SetupFlow::_Stopped(bool last)
+{
+	if (InterlockedCompareExchange(&fCancel,
+			last ? CANCEL_TOO_LATE : CANCEL_NO, CANCEL_NO) != CANCEL_ASKED) {
+		return false;
+	}
 	_Post(true, 3, L"", 0, "You stopped the installation.");
 	return true;
 }
@@ -151,6 +178,34 @@ SetupFlow::TurnOffFastStartup()
 		L"SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Power",
 		L"HiberbootEnabled", REG_DWORD, &value, sizeof(value))
 			== ERROR_SUCCESS;
+}
+
+
+bool
+SetupFlow::CompleteInstall(SetupState& state, bool& _entry)
+{
+	_entry = false;
+	if (state.InitCheck() != 0 || state.Step() < SetupState::STEP_ENTRY)
+		return false;
+	// The step before the last ends in the firmware: when the entry is there
+	// the loader and both partitions are too, whatever the journal still
+	// says.
+	char letter[2] = { SetupModel().windowsLetter, '\0' };
+	ToolResult result;
+	_entry = r5_tool_spawn({ "start", "entered", letter }, "", result)
+		&& result.exitCode == 0;
+	if (state.Step() != SetupState::STEP_DONE) {
+		if (!_entry)
+			return false;
+		if (state.SetStep(SetupState::STEP_DONE) != 0)
+			return true;
+	}
+	wchar_t program[MAX_PATH];
+	GetModuleFileNameW(NULL, program, MAX_PATH);
+	// When this fails the journal stays at its last step, for the next time.
+	bool listed;
+	state.Complete(r5_utf8(program), listed);
+	return true;
 }
 
 
@@ -229,7 +284,8 @@ SetupFlow::_Check()
 	// in it is never larger. With a file of the person's own, its size.
 	if (fModel.offlineFile.empty()) {
 		_Post(false, 0, L"Checking for the latest version", 0.1);
-		if (!r5_tool_spawn({ "download", "release" }, "", result)
+		if (!r5_tool_spawn({ "download", "release",
+				SetupState::DownloadFolder() }, "", result)
 			|| result.exitCode != 0) {
 			_Post(true, 1, L"", 0, "R5 Setup can't reach GitHub. Check the "
 				"internet connection.",
@@ -243,12 +299,18 @@ SetupFlow::_Check()
 		fModel.imageBytes = number(result.lines, "R5_IMAGE_BYTES");
 		fModel.haveRelease = fModel.imageBytes > 0;
 	}
+	// The download goes to the Windows partition before that gets smaller.
+	// Of a file of the person's own only the unpacked image does.
+	int64_t bytesToCome = fModel.offlineFile.empty()
+		? number(result.lines, "R5_BYTES_TO_COME") : fModel.imageBytes;
 
 	_Post(false, 0, L"Checking your PC", 0.4);
 	char letter[2] = { fModel.windowsLetter, '\0' };
 	char used[32];
 	snprintf(used, sizeof(used), "%lld", (long long)fModel.imageBytes);
-	if (!r5_tool_spawn({ "check", letter, used }, "", result)
+	char toCome[32];
+	snprintf(toCome, sizeof(toCome), "%lld", (long long)bytesToCome);
+	if (!r5_tool_spawn({ "check", letter, used, toCome }, "", result)
 		|| result.exitCode > 1) {
 		_Post(true, 1, L"", 0, "R5 Setup couldn't check your PC.",
 			last_error_line(result));
@@ -377,7 +439,9 @@ SetupFlow::_Install()
 	if (fModel.offlineFile.empty()) {
 		_Post(false, 0, kDownloading.text, kDownloading.start);
 		if (!r5_tool_spawn({ "download", "get", folder }, "", result,
-				onProgress) || result.exitCode != 0) {
+				onProgress, fCancelEvent) || result.exitCode != 0) {
+			if (_Stopped())
+				return 3;
 			_Post(true, 1, L"", 0, "R5 couldn't be downloaded. Nothing on "
 				"this PC has changed.", last_error_line(result));
 			return 1;
@@ -389,7 +453,10 @@ SetupFlow::_Install()
 			: own.substr(0, slash);
 		_Post(false, 0, kChecking.text, kChecking.start);
 		if (!r5_tool_spawn({ "download", "verify", ownFolder, own,
-				folder }, "", result, onProgress) || result.exitCode != 0) {
+				folder }, "", result, onProgress, fCancelEvent)
+			|| result.exitCode != 0) {
+			if (_Stopped())
+				return 3;
 			_Post(true, 1, L"", 0, "That file can't be used. Nothing on this "
 				"PC has changed.", last_error_line(result));
 			return 1;
@@ -420,6 +487,8 @@ SetupFlow::_Install()
 	std::string recoveryOffset = r5_tool_value(result.lines,
 		"RECOVERY_OFFSET");
 	std::string recoverySize = r5_tool_value(result.lines, "RECOVERY_SIZE");
+	state.SetPartitionsBytes(_strtoui64(r5Size.c_str(), NULL, 10)
+		+ _strtoui64(recoverySize.c_str(), NULL, 10));
 	if (!setStep(SetupState::STEP_WRITE))
 		return 1;
 
@@ -482,17 +551,27 @@ SetupFlow::_Install()
 			SetupState::StartJournal() }, "", result)
 		&& result.exitCode == 0;
 
-	// In Installed apps, with the size of the two partitions.
-	wchar_t program[MAX_PATH];
-	GetModuleFileNameW(NULL, program, MAX_PATH);
-	std::string error;
-	uint64_t bytes = _strtoui64(r5Size.c_str(), NULL, 10)
-		+ _strtoui64(recoverySize.c_str(), NULL, 10);
-	fModel.listed = r5_uninstall_register(r5_utf8(program), bytes, error)
-		== 0;
+	if (_Stopped(true))
+		return 3;
 
-	state.SetStep(SetupState::STEP_DONE);
-	state.Finish();
+	// R5 is installed from here on, also when the power goes now or one of
+	// these fails: CompleteInstall() does the rest at the next start.
+	std::string error;
+	fModel.listed = false;
+	if (state.SetStep(SetupState::STEP_DONE) != 0) {
+		// Without an entry nothing else knows that this install finished.
+		if (!entry) {
+			_Post(true, 1, L"", 0, "R5 Setup can't keep its journal.",
+				state.LastError());
+			return 1;
+		}
+		error = state.LastError();
+	} else {
+		wchar_t program[MAX_PATH];
+		GetModuleFileNameW(NULL, program, MAX_PATH);
+		if (state.Complete(r5_utf8(program), fModel.listed) != 0)
+			error = state.LastError();
+	}
 	// status 2: installed, but the firmware didn't take the start entry.
 	_Post(true, entry ? 0 : 2, L"", 1, "", error);
 	return 0;
@@ -508,6 +587,13 @@ SetupFlow::_TakeBack(SetupState& state, std::string& detail)
 	ToolResult result;
 	int status = 0;
 	_Post(false, 0, L"Undoing changes", 0.2);
+	// From here on it is not a finished install any more, also when the start
+	// entry can't be deleted (CompleteInstall()).
+	if (state.Step() == SetupState::STEP_ENTRY
+		&& state.SetStep(SetupState::STEP_LOADER) != 0) {
+		detail = state.LastError();
+		return 1;
+	}
 	if (state.Step() >= SetupState::STEP_LOADER
 		&& (!r5_tool_spawn({ "start", "undo", SetupState::StartJournal() },
 				"", result) || result.exitCode != 0)) {
@@ -541,6 +627,11 @@ SetupFlow::_Undo()
 			state.LastError());
 		return 0;
 	}
+	if (state.Step() == SetupState::STEP_DONE) {
+		_Post(true, 1, L"", 1, "R5 is installed. To remove it, use Settings > "
+			"Apps > Installed apps.");
+		return 1;
+	}
 	std::string detail;
 	int status = _TakeBack(state, detail);
 	// The download stays until R5 Setup closes: Try again goes on with it.
@@ -555,15 +646,24 @@ int
 SetupFlow::_Remove()
 {
 	// An install that stopped half way first, as long as its journal knows
-	// how big Windows was.
+	// how big Windows was. A finished one goes as every other.
 	SetupState state;
-	if (state.InitCheck() == 0) {
+	bool tookBack = false;
+	bool entry;
+	if (state.InitCheck() == 0 && !CompleteInstall(state, entry)) {
 		std::string detail;
+		tookBack = state.Step() >= SetupState::STEP_SHRINK;
 		if (_TakeBack(state, detail) != 0) {
 			_Post(true, 1, L"", 0, kUndoFailed, detail);
 			return 1;
 		}
 		state.Finish();
+	}
+	// Its own journal, in the same folder.
+	if (SetupState().InitCheck() == 0 || state.PrepareFolder() != 0) {
+		_Post(true, 1, L"", 0, "R5 Setup can't keep its journal. Nothing has "
+			"changed.", state.LastError());
+		return 1;
 	}
 	ToolResult result;
 	char letter[2] = { fModel.windowsLetter, '\0' };
@@ -575,15 +675,24 @@ SetupFlow::_Remove()
 		return 1;
 	}
 	_Post(false, 0, L"Removing R5 and R5 Recovery", 0.5);
-	if (!r5_tool_spawn({ "room", "remove", letter }, "", result)
+	if (!r5_tool_spawn({ "room", "remove", letter,
+			SetupState::RemovalJournal() }, "", result)
 		|| result.exitCode != 0) {
-		_Post(true, 1, L"", 0, "R5’s partitions couldn't be removed. "
-			"R5 doesn't start any more; run R5 Setup again to try once "
-			"more.", last_error_line(result));
+		bool gone = r5_tool_value(result.lines, "R5_PARTITIONS") == "gone";
+		_Post(true, 1, L"", 0, gone
+			? "R5 was removed, but Windows couldn't take its disk space back. "
+				"Choose Uninstall to try once more."
+			: "R5’s partitions couldn't be removed. R5 doesn't start any "
+				"more; choose Uninstall to try once more.",
+			last_error_line(result));
 		return 1;
 	}
+	fModel.space = r5_tool_value(result.lines, "R5_SPACE");
+	if (tookBack && fModel.space == "none")
+		fModel.space = "back";
 	std::string error;
-	r5_uninstall_unregister(error);
-	_Post(true, 0, L"", 1);
+	fModel.listed = r5_uninstall_unregister(error) != 0
+		&& r5_uninstall_registered();
+	_Post(true, 0, L"", 1, "", error);
 	return 0;
 }

@@ -39,6 +39,10 @@ r5_firmware_secure_boot()
 	unsigned char value = 0;
 	DWORD length = GetFirmwareEnvironmentVariableExW(L"SecureBoot",
 		R5_EFI_GLOBAL_GUID_W, &value, sizeof(value), NULL);
+	if (length == 0 && GetLastError() == ERROR_ENVVAR_NOT_FOUND) {
+		// UEFI firmware without Secure Boot doesn't have the variable.
+		return 0;
+	}
 	if (length != 1)
 		return -1;
 	return value != 0 ? 1 : 0;

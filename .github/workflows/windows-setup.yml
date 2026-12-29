@@ -17,6 +17,11 @@ on:
       - "windows/setup/**"
       - "distro/installcore/**"
       - "distro/artwork/brand-kit/**"
+      - "distro/kernel/headers/private/file_systems/**"
+      - "distro/kernel/headers/private/fs_shell/**"
+      - "distro/kernel/src/add-ons/kernel/file_systems/bfs/**"
+      - "distro/kernel/src/add-ons/kernel/file_systems/shared/**"
+      - "distro/kernel/src/tools/fs_shell/**"
       - ".github/workflows/windows-setup.yml"
   pull_request:
     branches: [main]
@@ -24,6 +29,11 @@ on:
       - "windows/setup/**"
       - "distro/installcore/**"
       - "distro/artwork/brand-kit/**"
+      - "distro/kernel/headers/private/file_systems/**"
+      - "distro/kernel/headers/private/fs_shell/**"
+      - "distro/kernel/src/add-ons/kernel/file_systems/bfs/**"
+      - "distro/kernel/src/add-ons/kernel/file_systems/shared/**"
+      - "distro/kernel/src/tools/fs_shell/**"
       - ".github/workflows/windows-setup.yml"
   workflow_dispatch:
 
@@ -50,7 +60,10 @@ jobs:
           sparse-checkout: |
             windows/setup
             distro/installcore
-            distro/kernel/headers/private/storage
+            distro/kernel/headers
+            distro/kernel/src/add-ons/kernel/file_systems/bfs
+            distro/kernel/src/add-ons/kernel/file_systems/shared
+            distro/kernel/src/tools/fs_shell
             distro/security/monocypher
             distro/artwork/brand-kit
             distro/release
@@ -79,8 +92,11 @@ jobs:
       - name: Build
         run: |
           set -o pipefail
-          cmake -S windows/setup -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
-            2>&1 | tail -20
+          cmake -S windows/setup -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo > cmake.log 2>&1 \
+            || { tail -40 cmake.log; exit 1; }
+          # The files of BFS and fs_shell that are R5's, not Haiku's.
+          grep "R5's own" cmake.log
           if ! cmake --build build > build.log 2>&1; then
             grep -E "error|Error" build.log | head -80
             exit 1
@@ -94,6 +110,35 @@ jobs:
           test -f build/r5-check.exe
           test -f build/r5-state.exe
           test -f build/R5Setup.exe
+          ./build/r5-hash-test.exe
+          ./build/r5-room-test.exe
+
+      # It runs as administrator from a folder like Downloads: it may only be
+      # linked to DLLs that Windows takes from System32 whatever lies next to
+      # the program (KnownDLLs, and the C library's API sets).
+      - name: No DLL from the program's own folder
+        run: |
+          set -o pipefail
+          objdump -p build/R5Setup.exe | tr -d '\r' \
+            | sed -n 's/.*DLL Name: //p' | sort -u | tee imports.txt
+          test -s imports.txt
+          if grep -vixE "(kernel32|user32|gdi32|advapi32|shell32|ole32|oleaut32|comdlg32)\.dll|api-ms-win-crt-.*\.dll" imports.txt; then
+            echo "R5Setup.exe is linked to a DLL that can lie next to it"
+            exit 1
+          fi
+          # Files that are no DLLs under the names it uses: one that is
+          # loaded stops the program.
+          mkdir planted
+          cp build/R5Setup.exe planted/
+          for name in winhttp crypt32 bcrypt d2d1 dwrite windowscodecs dwmapi \
+              oleacc icu version uxtheme propsys cryptbase profapi; do
+            echo "not a DLL" > planted/$name.dll
+          done
+          ./planted/R5Setup.exe --screenshot welcome planted/welcome.png
+          test -s planted/welcome.png
+          ./planted/R5Setup.exe --tool download release | grep "^R5_RELEASE_TAG="
+          ./planted/R5Setup.exe --tool locale | grep "^R5_TIMEZONE=."
+          rm -r planted
 
       # The program's window, one PNG per screen (with R5's shadow), for
       # the owner to compare with the approved mockup.
@@ -416,6 +461,23 @@ jobs:
             grep -q "^CHECK $name ok " check-room.out \
               || { echo "check $name did not pass"; exit 1; }
           done
+          # What the download still takes is not offered to R5, and what is
+          # offered can be made.
+          most() { grep '^R5_MOST_MIB=' "$1" | cut -d= -f2-; }
+          ./build/r5-check.exe "$ROOM_WIN" "$USED" 2147483648 | tr -d '\r' \
+            > check-less.out || true
+          MOST=$(most check-room.out)
+          LESS=$(most check-less.out)
+          echo "At most $MOST MiB, with 2 GiB to come $LESS MiB"
+          test $((MOST - LESS)) -ge 2048
+          test $((MOST - LESS)) -le 2176
+          ./build/r5-room.exe plan "$ROOM_WIN" "$MOST"
+          if ./build/r5-room.exe plan "$ROOM_WIN" $((MOST + 64)); then
+            echo "more than the largest size was planned"; exit 1
+          fi
+          ./build/r5-check.exe "$ROOM_WIN" "$USED" 99999999999 | tr -d '\r' \
+            > check-full.out || true
+          grep "^CHECK space stop .*for the download" check-full.out
           echo "The checks answer; the test disk passes disk, BitLocker, health and room."
 
       # Linux on the same disk is refused by the first check, and by the
@@ -458,8 +520,10 @@ jobs:
           $command = (Get-ItemProperty `
             "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce")."R5 Setup"
           $command
-          if ($command -ne "`"$folder\R5Setup1.exe`" --resume" -or
-              (Get-FileHash "$folder\R5Setup1.exe").Hash -ne
+          $copy = ($command -split '"')[1]
+          if ($command -ne "`"$copy`" --resume" -or
+              (Split-Path $copy) -ne $folder -or
+              (Get-FileHash $copy).Hash -ne
                 (Get-FileHash build/r5-check.exe).Hash) {
             throw "RunOnce does not start the copy in the journal's folder"
           }
@@ -614,8 +678,13 @@ jobs:
           }
           "Boot0001: the expected $($entry.Length) bytes (partition $($esp.PartitionNumber), $($esp.Guid))"
 
+          ./build/r5-start.exe entered $env:ROOM_WIN --variables vars
+          if ($LASTEXITCODE -ne 0) { throw "R5's entry is not seen" }
+
           ./build/r5-start.exe undo $startJournal --variables vars
           if ($LASTEXITCODE -ne 0) { throw "undo failed" }
+          ./build/r5-start.exe entered $env:ROOM_WIN --variables vars
+          if ($LASTEXITCODE -ne 1) { throw "R5's entry is seen after the undo" }
           if ((([IO.File]::ReadAllBytes("vars/BootOrder")) -join ",") -ne "0,0") {
             throw "BootOrder is not back"
           }
@@ -623,6 +692,34 @@ jobs:
             throw "the entry or BootNext is still there"
           }
           "The variables are as before."
+
+          # R5's entry is deleted and another system got its number: the undo
+          # leaves that entry and its place in BootOrder alone.
+          ./build/r5-start.exe loader release/r5-os-anyboot-x86_64.iso `
+            $env:ROOM_WIN $startJournal
+          if ($LASTEXITCODE -ne 0) { throw "loader failed (foreign)" }
+          ./build/r5-start.exe entry $env:ROOM_WIN $startJournal `
+            --variables vars
+          if ($LASTEXITCODE -ne 0) { throw "entry failed (foreign)" }
+          $name = [Text.Encoding]::Unicode.GetBytes("Another system`0")
+          $foreign = [byte[]](1, 0, 0, 0, 4, 0) + $name +
+            [byte[]](0x7f, 0xff, 4, 0)
+          [IO.File]::WriteAllBytes("vars/Boot0001", $foreign)
+          ./build/r5-start.exe undo $startJournal --variables vars
+          if ($LASTEXITCODE -ne 0) { throw "undo failed (foreign)" }
+          if (([IO.File]::ReadAllBytes("vars/Boot0001") -join ",") -ne
+                ($foreign -join ",") -or
+              ([IO.File]::ReadAllBytes("vars/BootOrder") -join ",") -ne
+                "1,0,0,0") {
+            throw "the undo changed another system's entry"
+          }
+          if ([IO.Directory]::Exists("$(($esp.AccessPaths |
+              Where-Object { $_ -like "\\?\Volume*" }))EFI\R5")) {
+            throw "the undo left EFI\R5"
+          }
+          Remove-Item vars/Boot0001, vars/BootNext
+          [IO.File]::WriteAllBytes("vars/BootOrder", [byte[]](0, 0))
+          "Another system's entry with R5's number stayed."
 
           # The uninstall's part without a journal: loader and entry again,
           # an R5BootMenu, then "remove" finds them on its own.
@@ -647,12 +744,14 @@ jobs:
           [IO.File]::WriteAllBytes("vars/Boot0002", [byte[]](1, 0, 0, 0) +
             [BitConverter]::GetBytes([uint16]$other.Length) + $description + $other)
           [IO.File]::WriteAllBytes("vars/R5BootMenu", [byte[]](0x52, 0x35, 0x42, 0x4d))
+          [IO.File]::WriteAllBytes("vars/R5BootTry", [byte[]](1, 0, 0, 0))
           ./build/r5-start.exe remove $env:ROOM_WIN --variables vars
           if ($LASTEXITCODE -ne 0) { throw "remove failed" }
           if ((([IO.File]::ReadAllBytes("vars/BootOrder")) -join ",") -ne "0,0") {
             throw "BootOrder still lists R5"
           }
-          foreach ($name in @("Boot0001", "BootNext", "R5BootMenu")) {
+          foreach ($name in @("Boot0001", "BootNext", "R5BootMenu",
+              "R5BootTry")) {
             if (Test-Path "vars/$name") { throw "$name is still there" }
           }
           if (-not (Test-Path vars/Boot0000)) { throw "Windows' entry is gone" }
@@ -665,7 +764,7 @@ jobs:
             throw "EFI\Microsoft is gone"
           }
           Remove-Item $startJournal -ErrorAction SilentlyContinue
-          "Remove: R5's entry, BootNext, R5BootMenu and EFI\R5 gone; Windows' entry and EFI\Microsoft kept."
+          "Remove: R5's entry, BootNext, R5BootMenu, R5BootTry and EFI\R5 gone; Windows' entry and EFI\Microsoft kept."
 
       - name: Windows' volumes are unchanged, then undo
         shell: pwsh
@@ -767,11 +866,90 @@ jobs:
             "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\R5OperatingSystem"
           "$($entry.DisplayName) / $($entry.Publisher) / $($entry.EstimatedSize) KiB / $($entry.UninstallString)"
           if ($entry.DisplayName -ne "R5 Operating System" -or
-              -not (Test-Path "$env:ProgramFiles\R5 Setup\R5Setup.exe")) {
+              -not (Test-Path $entry.DisplayIcon) -or
+              $entry.UninstallString -ne
+                "`"$($entry.DisplayIcon)`" --uninstall") {
             throw "the uninstall entry or the copy is wrong"
           }
-          ./build/r5-room.exe remove $env:ROOM_WIN
-          if ($LASTEXITCODE -ne 0) { throw "remove failed" }
+          $out = ./build/r5-room.exe remove $env:ROOM_WIN remove.journal
+          $out
+          if ($LASTEXITCODE -ne 0 -or -not ($out -contains "R5_SPACE=back") -or
+              (Test-Path remove.journal)) { throw "remove failed" }
+          $out = ./build/r5-room.exe remove $env:ROOM_WIN remove.journal
+          if ($LASTEXITCODE -ne 0 -or -not ($out -contains "R5_SPACE=none")) {
+            throw "a disk without R5 is not told apart"
+          }
+
+          # An uninstall that stopped after the first partition, and one that
+          # stopped before Windows got the space: the journal goes on.
+          $disk = Get-Disk -Number $env:ROOM_DISK_NUMBER
+          foreach ($stopped in 1, 2) {
+            ./build/r5-room.exe make $env:ROOM_WIN 4096 room3.journal
+            if ($LASTEXITCODE -ne 0) { throw "make (stopped $stopped) failed" }
+            Remove-Item room3.journal
+            $parts = @(Get-Partition -DiskNumber $disk.Number |
+              Sort-Object Offset)
+            $index = 0
+            while ($parts[$index].DriveLetter -ne $env:ROOM_WIN) { $index++ }
+            $win = $parts[$index]
+            $r5 = $parts[$index + 1]
+            $recovery = $parts[$index + 2]
+            @("disk_guid=$($disk.Guid)", "windows_guid=$($win.Guid)", "grow=1",
+              "partition=$($recovery.Guid) $($recovery.Offset)",
+              "partition=$($r5.Guid) $($r5.Offset)") |
+              Out-File -Encoding ascii remove.journal
+            $recovery | Remove-Partition -Confirm:$false
+            if ($stopped -eq 2) { $r5 | Remove-Partition -Confirm:$false }
+            $out = ./build/r5-room.exe remove $env:ROOM_WIN remove.journal
+            $out
+            if ($LASTEXITCODE -ne 0 -or (Test-Path remove.journal) -or
+                -not ($out -contains "R5_SPACE=back")) {
+              throw "the stopped uninstall did not go on ($stopped)"
+            }
+            if (@(Get-Partition -DiskNumber $disk.Number).Count -ne
+                $parts.Count - 2) {
+              throw "a partition of R5 is still there ($stopped)"
+            }
+          }
+
+          # An uninstall runs from the copy itself, which goes at the next
+          # restart. R5 installed again before that has another name.
+          $first = $entry.DisplayIcon
+          $running = [IO.File]::Open($first, "Open", "Read", "Read")
+          ./build/r5-state.exe unregister
+          if ($LASTEXITCODE -ne 0) { throw "unregister (running) failed" }
+          ./build/r5-state.exe register build/r5-check.exe 10737418240
+          if ($LASTEXITCODE -ne 0) { throw "register (2) failed" }
+          $second = (Get-ItemProperty `
+            "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\R5OperatingSystem").DisplayIcon
+          $pending = (Get-ItemProperty `
+            "HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager").PendingFileRenameOperations
+          if (-not ($pending -like "*$(Split-Path -Leaf $first)")) {
+            throw "the running copy does not go at the restart"
+          }
+          if ($first -eq $second -or -not (Test-Path $second) -or
+              ($pending -like "*$(Split-Path -Leaf $second)")) {
+            throw "the new copy goes at the restart too"
+          }
+          "At the restart $(Split-Path -Leaf $first) goes; $(Split-Path -Leaf $second) stays."
+          $running.Close()
+
+          # The power went after the last step: the rest is done at the next
+          # start, and the journal knows no install to undo any more.
+          ./build/r5-state.exe unregister
+          ./build/r5-state.exe begin build/r5-check.exe --resume
+          ./build/r5-state.exe complete build/r5-check.exe
+          if ($LASTEXITCODE -eq 0) { throw "an unfinished install was completed" }
+          ./build/r5-state.exe step 9
+          ./build/r5-state.exe complete build/r5-check.exe
+          if ($LASTEXITCODE -ne 0) { throw "the install was not completed" }
+          $state = ./build/r5-state.exe show
+          if (-not ($state -contains "R5_STATE=no") -or
+              -not ($state -contains "R5_STATE_RESUME=no") -or
+              -not ($state -contains "R5_UNINSTALL_ENTRY=yes")) {
+            $state
+            throw "the finished install is not complete"
+          }
           ./build/r5-state.exe unregister
           if ($LASTEXITCODE -ne 0) { throw "unregister failed" }
           if ((Test-Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\R5OperatingSystem") -or

@@ -6,6 +6,8 @@
 #define R5_SETUP_STATE_H
 
 
+#include <stdint.h>
+
 #include <string>
 
 
@@ -14,7 +16,10 @@
 	administrators can open, holds "state" (the step reached, never a
 	password) and the journals of r5-room and r5-start. While it exists, a
 	RunOnce entry starts R5 Setup at the next sign-in, which then offers
-	Undo or Try again. Finish() removes both.
+	Undo or Try again. Finish() removes both. A journal at STEP_DONE belongs to
+	an install that finished: Complete() does the rest, and nothing is undone.
+
+	The folder also holds the journal of an uninstall ("r5-room remove").
 
 	Steps are the design's: 3 journal, 4 shrink, 5 partitions, 6 write R5
 	and Recovery, 7 loader, 8 start entry, 9 done.
@@ -45,11 +50,21 @@ public:
 			// again. Refused while a journal exists.
 			int					Begin(const std::string& program,
 									const std::string& arguments);
+			// Only the folder, for the journal of an uninstall.
+			int					PrepareFolder();
 			// The folder for the download, in the journal's folder and
 			// with the same rights. One that R5 Setup did not make is
 			// emptied and made again.
 			int					PrepareDownloadFolder();
 			int					SetStep(int step);
+			// The size of R5's two partitions, for Installed apps; written
+			// with the next step.
+			void				SetPartitionsBytes(uint64_t bytes)
+									{ fPartitionsBytes = bytes; }
+			// What is left after STEP_DONE: R5 into Installed apps with a
+			// copy of \a program (\a _listed), then Finish().
+			int					Complete(const std::string& program,
+									bool& _listed);
 			// RunOnce runs an entry once; R5 Setup puts it back when it
 			// starts from it and the journal is still there.
 			int					KeepResume();
@@ -68,6 +83,9 @@ public:
 	static	std::string			DownloadFolder();
 	static	std::string			RoomJournal();
 	static	std::string			StartJournal();
+	static	std::string			RemovalJournal();
+			// An uninstall stopped half way; its journal is still there.
+	static	bool				RemovalStopped();
 
 private:
 			int					_Read();
@@ -82,6 +100,7 @@ private:
 private:
 			int					fInitStatus;
 			int					fStep;
+			uint64_t			fPartitionsBytes;
 			std::string			fCommand;
 			std::string			fLastError;
 };

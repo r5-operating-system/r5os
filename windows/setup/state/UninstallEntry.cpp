@@ -15,6 +15,8 @@
 
 #include <stdio.h>
 
+#include "ProgramCopy.h"
+
 
 static const wchar_t* kUninstallKey = L"SOFTWARE\\Microsoft\\Windows\\"
 	L"CurrentVersion\\Uninstall\\R5OperatingSystem";
@@ -75,8 +77,13 @@ program_folder()
 std::string
 r5_uninstall_program()
 {
-	std::string folder = program_folder();
-	return folder.empty() ? folder : folder + "\\R5Setup.exe";
+	wchar_t path[1024];
+	DWORD size = sizeof(path);
+	if (RegGetValueW(HKEY_LOCAL_MACHINE, kUninstallKey, L"DisplayIcon",
+			RRF_RT_REG_SZ, NULL, path, &size) != ERROR_SUCCESS) {
+		return std::string();
+	}
+	return narrow(path);
 }
 
 
@@ -97,29 +104,6 @@ set_number(HKEY key, const wchar_t* name, DWORD value)
 }
 
 
-/*!	Whether the two names are one file, also through another spelling. */
-static bool
-is_same_file(const std::string& a, const std::string& b)
-{
-	const std::string* names[2] = { &a, &b };
-	BY_HANDLE_FILE_INFORMATION info[2];
-	for (int i = 0; i < 2; i++) {
-		HANDLE file = CreateFileW(widen(*names[i]).c_str(), 0,
-			FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
-			OPEN_EXISTING, 0, NULL);
-		if (file == INVALID_HANDLE_VALUE)
-			return false;
-		bool ok = GetFileInformationByHandle(file, &info[i]) != 0;
-		CloseHandle(file);
-		if (!ok)
-			return false;
-	}
-	return info[0].dwVolumeSerialNumber == info[1].dwVolumeSerialNumber
-		&& info[0].nFileIndexHigh == info[1].nFileIndexHigh
-		&& info[0].nFileIndexLow == info[1].nFileIndexLow;
-}
-
-
 int
 r5_uninstall_register(const std::string& setupProgram,
 	uint64_t partitionsBytes, std::string& error)
@@ -134,13 +118,12 @@ r5_uninstall_register(const std::string& setupProgram,
 		&& GetLastError() != ERROR_ALREADY_EXISTS) {
 		return set_error(error, "the program's folder", GetLastError());
 	}
-	std::string program = r5_uninstall_program();
-	// R5 Setup may have been started from that very copy.
-	if (!is_same_file(setupProgram, program)
-		&& !CopyFileW(widen(setupProgram).c_str(), widen(program).c_str(),
-			FALSE)) {
-		return set_error(error, "the copy of R5 Setup", GetLastError());
-	}
+	std::wstring copy;
+	DWORD copyError = r5_copy_program(widen(setupProgram), widen(folder),
+		copy);
+	if (copyError != ERROR_SUCCESS)
+		return set_error(error, "the copy of R5 Setup", copyError);
+	std::string program = narrow(copy.c_str());
 
 	HKEY key;
 	LSTATUS status = RegCreateKeyExW(HKEY_LOCAL_MACHINE, kUninstallKey, 0,
@@ -171,6 +154,9 @@ r5_uninstall_register(const std::string& setupProgram,
 	RegCloseKey(key);
 	if (status != ERROR_SUCCESS)
 		return set_error(error, "the uninstall entry", status);
+	// The copies of an earlier install.
+	bool later;
+	r5_delete_programs(widen(folder), copy, later);
 	return 0;
 }
 
@@ -181,22 +167,17 @@ r5_uninstall_unregister(std::string& error)
 	LSTATUS status = RegDeleteKeyW(HKEY_LOCAL_MACHINE, kUninstallKey);
 	if (status != ERROR_SUCCESS && status != ERROR_FILE_NOT_FOUND)
 		return set_error(error, "the uninstall entry", status);
-	std::string program = r5_uninstall_program();
-	std::string folder = program_folder();
-	if (program.empty())
+	std::wstring folder = widen(program_folder());
+	if (folder.empty())
 		return 0;
-	if (!DeleteFileW(widen(program).c_str())
-		&& GetLastError() != ERROR_FILE_NOT_FOUND
-		&& GetLastError() != ERROR_PATH_NOT_FOUND) {
-		// The uninstall runs from this copy: it goes at the next restart.
-		if (!MoveFileExW(widen(program).c_str(), NULL,
-				MOVEFILE_DELAY_UNTIL_REBOOT)) {
-			return set_error(error, "the copy of R5 Setup", GetLastError());
-		}
-		MoveFileExW(widen(folder).c_str(), NULL, MOVEFILE_DELAY_UNTIL_REBOOT);
-		return 0;
-	}
-	if (!RemoveDirectoryW(widen(folder).c_str())
+	// The uninstall runs from the copy itself: that goes at the next restart,
+	// and the folder after it, unless R5 is installed again before that.
+	bool later;
+	if (!r5_delete_programs(folder, L"", later))
+		return set_error(error, "the copy of R5 Setup", GetLastError());
+	if (later)
+		MoveFileExW(folder.c_str(), NULL, MOVEFILE_DELAY_UNTIL_REBOOT);
+	else if (!RemoveDirectoryW(folder.c_str())
 		&& GetLastError() != ERROR_FILE_NOT_FOUND
 		&& GetLastError() != ERROR_PATH_NOT_FOUND) {
 		return set_error(error, "the program's folder", GetLastError());

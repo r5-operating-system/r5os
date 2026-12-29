@@ -21,8 +21,33 @@ extern "C" {
 #include "monocypher-ed25519.h"
 }
 #include "xz.h"
+#include "SystemLibrary.h"
 
 #include "Resources.h"
+
+
+// Not linked: loaded from System32 only.
+#define WinHttpCloseHandle R5_SYSTEM_CALL("winhttp.dll", WinHttpCloseHandle)
+#define WinHttpConnect R5_SYSTEM_CALL("winhttp.dll", WinHttpConnect)
+#define WinHttpCrackUrl R5_SYSTEM_CALL("winhttp.dll", WinHttpCrackUrl)
+#define WinHttpOpen R5_SYSTEM_CALL("winhttp.dll", WinHttpOpen)
+#define WinHttpOpenRequest R5_SYSTEM_CALL("winhttp.dll", WinHttpOpenRequest)
+#define WinHttpQueryHeaders R5_SYSTEM_CALL("winhttp.dll", WinHttpQueryHeaders)
+#define WinHttpReadData R5_SYSTEM_CALL("winhttp.dll", WinHttpReadData)
+#define WinHttpReceiveResponse \
+	R5_SYSTEM_CALL("winhttp.dll", WinHttpReceiveResponse)
+#define WinHttpSendRequest R5_SYSTEM_CALL("winhttp.dll", WinHttpSendRequest)
+#define WinHttpSetOption R5_SYSTEM_CALL("winhttp.dll", WinHttpSetOption)
+#define BCryptCloseAlgorithmProvider \
+	R5_SYSTEM_CALL("bcrypt.dll", BCryptCloseAlgorithmProvider)
+#define BCryptCreateHash R5_SYSTEM_CALL("bcrypt.dll", BCryptCreateHash)
+#define BCryptDestroyHash R5_SYSTEM_CALL("bcrypt.dll", BCryptDestroyHash)
+#define BCryptFinishHash R5_SYSTEM_CALL("bcrypt.dll", BCryptFinishHash)
+#define BCryptHashData R5_SYSTEM_CALL("bcrypt.dll", BCryptHashData)
+#define BCryptOpenAlgorithmProvider \
+	R5_SYSTEM_CALL("bcrypt.dll", BCryptOpenAlgorithmProvider)
+#define CryptStringToBinaryA \
+	R5_SYSTEM_CALL("crypt32.dll", CryptStringToBinaryA)
 
 
 static const wchar_t* kLatestUrl
@@ -551,6 +576,21 @@ prepare_folder(const std::string& folder, const std::string& tag,
 	if (file != INVALID_HANDLE_VALUE)
 		CloseHandle(file);
 	return ok ? 0 : 1;
+}
+
+
+int64_t
+r5_release_bytes_to_come(const ReleaseInfo& info, const std::string& folder)
+{
+	int64_t bytes = info.xzBytes + info.imageBytes;
+	std::string have;
+	if (!read_file(folder + "\\RELEASE", have, 256) || have != info.tag)
+		return bytes;
+	const std::string xz = folder + "\\" + R5_IMAGE_XZ_NAME;
+	bytes -= std::max<int64_t>(std::max(file_size(xz),
+		file_size(xz + ".part")), 0);
+	bytes -= std::max<int64_t>(file_size(folder + "\\" + R5_IMAGE_NAME), 0);
+	return std::max<int64_t>(bytes, 0);
 }
 
 

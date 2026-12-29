@@ -1,7 +1,8 @@
 /* Generic hash table
 **
-** R5: copy of Haiku's src/tools/fs_shell/hash.cpp for the Windows build
-** (LLP64); the R5 change is marked below.
+** R5: copy of distro/kernel/src/tools/fs_shell/hash.cpp (Haiku's file with
+** R5's fixes) for the Windows build (LLP64); R5's changes are marked below.
+** CMakeLists.txt says when that file has changed.
 **
 ** Copyright 2001, Travis Geiselbrecht. All rights reserved.
 ** Distributed under the terms of the NewOS License.
@@ -185,12 +186,23 @@ hash_remove_current(struct hash_table *table, struct hash_iterator *iterator)
 				} else {
 					table->table[index] = (struct hash_element *)NEXT(table,
 						element);
+					// SPDX-SnippetBegin
+					// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+					// SPDX-License-Identifier: MIT
+					// hash_next() goes on with the rest of this bucket
+					iterator->bucket = (int)index - 1;
+					// SPDX-SnippetEnd
 				}
 
 				table->num_elements--;
 				return;
 			}
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			lastElement = element;
+			// SPDX-SnippetEnd
 			element = NEXT(table, element);
 		}
 	}

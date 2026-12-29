@@ -17,6 +17,7 @@
 
 #include "Painter.h"
 #include "SetupState.h"
+#include "SystemLibrary.h"
 #include "SetupWindow.h"
 #include "Tools.h"
 
@@ -161,6 +162,7 @@ is_running()
 int WINAPI
 wWinMain(HINSTANCE, HINSTANCE, PWSTR, int show)
 {
+	r5_system_libraries_only();
 	own_as_administrators();
 	{
 		int count = 0;
@@ -203,15 +205,22 @@ wWinMain(HINSTANCE, HINSTANCE, PWSTR, int show)
 		// A journal left behind means an install stopped half way.
 		SetupScreen screen = SCREEN_WELCOME;
 		SetupState state;
-		if (count >= 2 && wcscmp(arguments[1], L"--uninstall") == 0)
+		bool resume = count >= 2 && wcscmp(arguments[1], L"--resume") == 0;
+		if ((count >= 2 && wcscmp(arguments[1], L"--uninstall") == 0)
+			|| SetupState::RemovalStopped()) {
+			// An uninstall takes the journal back itself. One that stopped
+			// goes on before anything else.
 			screen = SCREEN_REMOVE;
-		else if ((count >= 2 && wcscmp(arguments[1], L"--resume") == 0)
-			|| state.InitCheck() == 0)
-			screen = SCREEN_RESUME;
-		// RunOnce removed its entry before it started R5 Setup. An
-		// uninstall takes the journal back itself.
-		if (screen == SCREEN_RESUME && state.InitCheck() == 0)
+		} else if (state.InitCheck() == 0) {
+			// RunOnce removed its entry before it started R5 Setup.
 			state.KeepResume();
+			bool entry;
+			if (!SetupFlow::CompleteInstall(state, entry))
+				screen = SCREEN_RESUME;
+			else
+				screen = entry ? SCREEN_DONE : SCREEN_NO_ENTRY;
+		} else if (resume && state.InitCheck() < 0)
+			screen = SCREEN_RESUME;
 		SetupWindow window;
 		if (!window.Create(screen))
 			return 1;

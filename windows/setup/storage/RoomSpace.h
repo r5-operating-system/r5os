@@ -26,17 +26,42 @@ struct RoomSpace {
 };
 
 
+struct RoomPlacement {
+	int64_t			windowsSize;		// the volume's new size
+	int64_t			r5Offset;
+	int64_t			r5Size;
+	int64_t			recoveryOffset;
+	int64_t			recoverySize;
+};
+
+
 /*!	Windows' volume \a letter, its disk (GPT, not USB) and the space after
 	it, up to the next partition (often Windows' own recovery partition) or
-	the end of the disk. Returns 0, or 1 with \a error in words.
+	the end of the disk; windowsSizeMin stays 0. Returns 0, or 1 with \a error
+	in words.
+*/
+int		r5_room_disk(StorageSession& storage, char letter, RoomSpace& space,
+			std::string& error);
+
+/*!	The same, with the smallest size Windows allows. Windows cannot always
+	say that, for a volume that needs a repair for one.
 */
 int		r5_room_space(StorageSession& storage, char letter, RoomSpace& space,
 			std::string& error);
 
 /*!	The largest R5 partition when Windows shrinks as far as it allows and
-	the recovery partition takes the end; 0 when there is none.
+	the recovery partition takes the end; 0 when there is none. \a reserve
+	bytes are still going to be written to the Windows volume before it
+	shrinks. r5_room_place() has room for every size up to this one.
 */
-int64_t	r5_room_most(const RoomSpace& space);
+int64_t	r5_room_most(const RoomSpace& space, int64_t reserve = 0);
+
+/*!	Where the partitions go for an R5 partition of at least \a r5Wanted
+	bytes. Free space that is there already is used first; Windows only gives
+	the rest. False when Windows can't give that much.
+*/
+bool	r5_room_place(const RoomSpace& space, int64_t r5Wanted,
+			RoomPlacement& placement);
 
 /*!	The one EFI system partition on the disk of Windows' volume \a letter
 	and its volume path ("\\?\Volume{...}\"), shared by r5-start and

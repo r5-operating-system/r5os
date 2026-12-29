@@ -24,6 +24,7 @@
 #include <windows.h>
 #include <bcrypt.h>
 
+#include "SystemLibrary.h"
 #include "win_compat.h"
 #include "win_disk.h"
 
@@ -202,7 +203,7 @@ r5_win_create_image(const char* path, int64_t size)
 int
 r5_win_random(void* buffer, size_t size)
 {
-	return BCryptGenRandom(NULL, (PUCHAR)buffer, (ULONG)size,
+	return R5_SYSTEM_CALL("bcrypt.dll", BCryptGenRandom)(NULL, (PUCHAR)buffer, (ULONG)size,
 		BCRYPT_USE_SYSTEM_PREFERRED_RNG) == 0 ? 0 : -1;
 }
 

@@ -8,8 +8,10 @@
 #include "R5InstallAccount.h"
 #include "R5InstallLayout.h"
 #include "Resources.h"
+#include "SystemLibrary.h"
 #include "Theme.h"
 #include "Tools.h"
+#include "UninstallEntry.h"
 
 #include <commctrl.h>
 #include <commdlg.h>
@@ -129,8 +131,8 @@ static const wchar_t* kSteps[] = { L"Check", L"Disk space", L"Account",
 // The lines Windows' own firmware menu needs when it refused R5's entry.
 static const wchar_t* kBcdedit
 	= L"bcdedit /copy '{bootmgr}' /d 'R5 Operating System'\r\n"
-	L"bcdedit /set <id> path \\EFI\\R5\\R5X64.EFI\r\n"
-	L"bcdedit /set '{fwbootmgr}' displayorder <id> /addfirst";
+	L"bcdedit /set '{id}' path \\EFI\\R5\\R5X64.EFI\r\n"
+	L"bcdedit /set '{fwbootmgr}' displayorder '{id}' /addfirst";
 
 
 enum ControlKind {
@@ -384,6 +386,11 @@ SetupWindow::Create(SetupScreen screen)
 	RegisterClassExW(&sliderClass);
 
 	fScreen = screen;
+	if (screen == SCREEN_DONE) {
+		// An install of before this start (SetupFlow::CompleteInstall()):
+		// no countdown, and what Windows says about it.
+		fModel.listed = r5_uninstall_registered();
+	}
 
 	// The shadow owns the window, so the window always stays above it;
 	// the shadow never takes a click or the focus, and has no taskbar
@@ -400,7 +407,8 @@ SetupWindow::Create(SetupScreen screen)
 	if (fWindow == NULL)
 		return false;
 
-	DwmSetWindowAttribute(fWindow, kCornerPreference, &kDoNotRound,
+	// Not linked: loaded from System32 only.
+	R5_SYSTEM_CALL("dwmapi.dll", DwmSetWindowAttribute)(fWindow, kCornerPreference, &kDoNotRound,
 		sizeof(kDoNotRound));
 
 	DWORD button = WS_TABSTOP | BS_OWNERDRAW;
@@ -1077,8 +1085,10 @@ SetupWindow::_SetDefaultRoom()
 void
 SetupWindow::_SetRoom(int64_t mib)
 {
-	mib = std::max(least_room(fModel.neededMiB),
-		std::min(mib, fModel.mostMiB));
+	// The least is rounded up to a whole gigabyte, which can be more than
+	// there is.
+	mib = std::min(std::max(least_room(fModel.neededMiB), mib),
+		fModel.mostMiB);
 	if (mib == fModel.r5MiB)
 		return;
 	fModel.r5MiB = mib;
@@ -1224,7 +1234,7 @@ SetupWindow::_PaintWelcome(Painter& painter, float top)
 	static const wchar_t* kChanges[] = {
 		L"The Windows partition is made smaller to free up space for R5.",
 		L"A startup menu is added so you can choose R5 or Windows.",
-		L"Fast Startup is turned off.",
+		L"If Fast Startup is on, Setup asks you to turn it off.",
 		L"You can uninstall R5 later in Settings > Apps > Installed apps."
 	};
 	TextStyle heading(13, TEXT_BOLD, kText);
@@ -1654,9 +1664,11 @@ SetupWindow::_PaintDone(Painter& painter, float top)
 	float y = top + 10;
 	TextStyle big(15, TEXT_REGULAR, kBodyText, kTextLine);
 	TextStyle body(kTextSize, TEXT_REGULAR, kBodyText, kTextLine);
-	wchar_t line[96];
-	swprintf(line, 96, L"Your PC restarts in %d seconds and starts R5.",
-		fCountdown);
+	wchar_t line[96] = L"Restart your PC and choose R5 in the startup menu.";
+	if (fCountdown > 0) {
+		swprintf(line, 96, L"Your PC restarts in %d seconds and starts R5.",
+			fCountdown);
+	}
 	y += painter.Text(line, big, left, y, kTextWidth) + 14;
 	y += painter.Text(L"From now on, choose R5 or Windows in the startup "
 		L"menu when your PC starts.", body, left, y,
@@ -1686,9 +1698,10 @@ SetupWindow::_PaintNoEntry(Painter& painter, float top)
 	painter.Text(kBcdedit, code, left + 12, y + 10, width - 24);
 	y += height + kBodyGap;
 	TextStyle small(kSmallSize, TEXT_REGULAR, kSmallText, kSmallLine);
-	painter.Text(L"<id> is the number between braces that the first line "
-		L"shows. Or choose R5 in your PC’s own startup menu (often F12 "
-		L"while it starts).", small, left, y, width);
+	painter.Text(L"Replace {id} with what the first line shows between "
+		L"braces, and keep the braces and quotation marks. Or choose R5 in "
+		L"your PC’s own startup menu (often F12 while it starts).", small,
+		left, y, width);
 }
 
 
@@ -1730,7 +1743,22 @@ SetupWindow::_PaintRemove(Painter& painter, float top)
 		return;
 	}
 	if (fRemoved) {
-		painter.Text(L"R5 was uninstalled. Windows has its disk space back.", body, left, y, kTextWidth);
+		const wchar_t* text = L"R5 was uninstalled. Windows has its disk "
+			L"space back.";
+		if (fModel.space == "free") {
+			text = L"R5 was uninstalled. Its disk space is free, but it "
+				L"isn’t next to the Windows partition, so Windows can’t add "
+				L"it there. You can use it in Disk Management.";
+		} else if (fModel.space == "none") {
+			text = L"R5’s partitions weren’t found on the Windows disk, so no "
+				L"disk space changed. R5 is no longer in the startup menu.";
+		}
+		y += painter.Text(text, body, left, y, kTextWidth) + kBodyGap;
+		if (fModel.listed) {
+			painter.Text(L"R5 is still in Settings > Apps > Installed apps. "
+				L"Uninstall it there once more to remove it from the list.",
+				small, left, y, kTextWidth);
+		}
 		return;
 	}
 	y += painter.Text(L"Setup removes R5, R5 Recovery and the startup menu, "
@@ -1741,8 +1769,9 @@ SetupWindow::_PaintRemove(Painter& painter, float top)
 			kNoteRedBorder, kNoteRedText) + kBodyGap;
 	}
 	y += 6;
-	painter.Text(L"Fast Startup stays off. You can turn it on again in "
-		L"Control Panel > Power Options.", small, left, y, width);
+	painter.Text(L"If you turned off Fast Startup for R5, it stays off. You "
+		L"can turn it on again in Control Panel > Power Options.", small,
+		left, y, width);
 }
 
 
@@ -2264,6 +2293,9 @@ SetupWindow::_FlowEvent(FlowEvent* event)
 			fError = event->error;
 			fDetail = event->detail;
 			if (fModel.haveChecks) {
+				// The size chosen before can be too much now.
+				if (fModel.r5MiB > 0)
+					_SetRoom(fModel.r5MiB);
 				const CheckRow* bitlocker = fModel.Check("bitlocker");
 				// Windows decrypts on its own; R5 Setup goes on when done.
 				if (bitlocker != NULL && bitlocker->result == "wait")
@@ -2273,6 +2305,10 @@ SetupWindow::_FlowEvent(FlowEvent* event)
 			break;
 
 		case TASK_INSTALL:
+			// "Stop installing R5?" has nothing to stop any more.
+			ShowAlert(ALERT_NONE);
+			// The download took disk space from Windows.
+			fModel.haveChecks = false;
 			if (event->status == 0 || event->status == 2) {
 				fModel.ClearPassword();
 				SetDlgItemTextW(fWindow, IDC_PASSWORD, L"");
@@ -2366,10 +2402,8 @@ SetupWindow::_Next()
 				ShowScreen(SCREEN_RESUME);
 				break;
 			}
-			// Try again: the same choices; the account from its fields,
-			// as the install cleared the password it was given.
-			_ReadAccount();
-			ShowScreen(SCREEN_OVERVIEW);
+			// Try again: the checks first, then the same choices.
+			ShowScreen(SCREEN_CHECK);
 			break;
 		case SCREEN_DONE:
 			_Restart();
@@ -2560,10 +2594,12 @@ SetupWindow::_Command(int id, int code)
 				_StartTask(TASK_REMOVE);
 				_Layout();
 			} else if (alert == ALERT_STOP) {
-				fStopAsked = true;
-				fFlow->Cancel();
-				fFlowStep = L"Stopping";
-				_UpdateNext();
+				// Too late when R5 is just installed: Done follows.
+				if (fFlow->Cancel()) {
+					fStopAsked = true;
+					fFlowStep = L"Stopping";
+					_UpdateNext();
+				}
 			}
 			InvalidateRect(fWindow, NULL, TRUE);
 			break;

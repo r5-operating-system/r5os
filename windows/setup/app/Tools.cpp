@@ -126,10 +126,23 @@ read_errors(void* data)
 }
 
 
+static DWORD WINAPI
+end_on_cancel(void* data)
+{
+	// The process and the event
+	HANDLE* handles = (HANDLE*)data;
+	if (WaitForMultipleObjects(2, handles, FALSE, INFINITE)
+			== WAIT_OBJECT_0 + 1) {
+		TerminateProcess(handles[0], 3);
+	}
+	return 0;
+}
+
+
 bool
 r5_tool_spawn(const std::vector<std::string>& arguments,
 	const std::string& input, ToolResult& result,
-	const std::function<void(const std::string&)>& line)
+	const std::function<void(const std::string&)>& line, void* cancel)
 {
 	result.exitCode = (DWORD)-1;
 	result.lines.clear();
@@ -194,6 +207,10 @@ r5_tool_spawn(const std::vector<std::string>& arguments,
 	ErrorReader reader = { errRead, std::string() };
 	HANDLE errorThread = CreateThread(NULL, 0, read_errors, &reader, 0, NULL);
 
+	HANDLE cancelHandles[2] = { process.hProcess, cancel };
+	HANDLE cancelThread = cancel != NULL
+		? CreateThread(NULL, 0, end_on_cancel, cancelHandles, 0, NULL) : NULL;
+
 	std::string pending;
 	char buffer[4096];
 	DWORD read;
@@ -219,6 +236,10 @@ r5_tool_spawn(const std::vector<std::string>& arguments,
 
 	WaitForSingleObject(process.hProcess, INFINITE);
 	GetExitCodeProcess(process.hProcess, &result.exitCode);
+	if (cancelThread != NULL) {
+		WaitForSingleObject(cancelThread, INFINITE);
+		CloseHandle(cancelThread);
+	}
 	if (errorThread != NULL) {
 		WaitForSingleObject(errorThread, INFINITE);
 		CloseHandle(errorThread);
