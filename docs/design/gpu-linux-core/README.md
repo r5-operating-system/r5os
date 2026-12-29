@@ -9,9 +9,10 @@
 | `i915-7.3.11.tsv` | Every file of Linux 7.3.11 that `i915` needs without its screen code, with its licence: take it, or replace it |
 | `i915-7.3.11-screen.tsv` | The same with the screen code |
 | `amdgpu-7.3.11.tsv` | The same for `amdgpu`, with its screen code |
+| `xe-7.3.11.tsv` | The same for `xe`, without its screen code |
 | `i915-7.3.11-names.tsv` | The kernel names those files call, and whether air/OS, FreeBSD or OpenBSD has a free version. Written by a script that is not kept |
 
-`scripts/linux-core.py list` writes the first three (`--driver amdgpu --screen` for AMD's). `tree` copies the listed files to a folder, so that a build sees no other. `check` refuses a file that is not free. `deps` does the same for every file the compiler really read, and `selftest` shows that a planted GPL file fails. A file without a licence text is refused too, because Linux's `COPYING` puts it under GPL-2.0.
+`scripts/linux-core.py list` writes the first four (`--driver amdgpu --screen` for AMD's, `--driver xe` for that of `xe`). `tree` copies the listed files to a folder, so that a build sees no other. `check` refuses a file that is not free. `deps` does the same for every file the compiler really read, and `selftest` shows that a planted GPL file fails. A file without a licence text is refused too, because Linux's `COPYING` puts it under GPL-2.0.
 
 ## The size
 
@@ -125,6 +126,26 @@ Two more GPL files are missing from the table because the script leaves them out
 - Linux's lists of computers whose panel needs something else are not there. Such a panel can stand on its side or have a wrong brightness.
 - Protection against copying (HDCP) is not offered.
 - On an OLED or mini LED panel of newer chips AMD can lower the power with what it calls CACP. That is not done; the ordinary brightness goes another way.
+
+## Intel's second core, `xe`
+
+30 Dec 2026, for step L6. The answers to the questions of that step are in section 18 of the design.
+
+| | Without the screen | With the screen |
+|---|---|---|
+| Own files, with those of `i915` that `xe` builds along | 121, 83,559 lines | 241, 231,451 lines |
+| Shared source files, taken | 32, 27,097 lines | 71, 88,238 lines |
+| Headers taken as they are | 380 | 623 |
+| **GPL source files to replace** | **6 shared ones**, all answered for `i915` already | 12: the same as with `i915`'s screen, and `drm_gem_ttm_helper.c`, which was answered for AMD |
+
+Beside those, the script leaves these GPL files of `xe` out by name:
+
+| Linux file | What R5 does |
+|---|---|
+| `xe_pt_walk.c`, `xe_pt_walk.h` | R5's own walker through a page table, written from the MIT file that calls it, `xe_pt.c`, and from `xe_pt_types.h` |
+| `xe_trace*.c`, `xe_trace*.h` | Empty macros, as for `i915` |
+| `xe_vsec.c`, `xe_amc.c` and their headers | Sensors and parts outside the graphics chip. "Not there" |
+| `xe_wa_oob.rules`, `xe_device_wa_oob.rules` | No licence text. R5 writes its own list, and it is **not complete**: section 18, "The list of repairs" |
 
 ## What is left of L1
 
