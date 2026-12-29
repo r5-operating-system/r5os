@@ -19,31 +19,36 @@
  * Exit code: 0 when a device decodes something, 2 when none has a video
  * engine (which is no error), 1 when Vulkan itself failed.
  *
- * Decoding the test videos (scripts/hw-trace/make-video-tests.sh) and
- * comparing their checksums needs R5's own FFmpeg and comes with it.
+ * With films, or a folder of films, as arguments it decodes them and compares
+ * the pictures (step V1, FilmTest.cpp), one line per film:
+ *
+ *   video-test: <film>: 120 of 120 pictures the same, and the checksums are right
+ *   video-test: <film>: not decoded by the graphics card
+ *   video-test: FAIL <film>: <n> of <m> pictures the same, ...
+ *
+ * scripts/hw-trace/make-video-tests.sh makes the films and their checksums.
+ * The exit code is 0 when all films that the card takes are right, 2 when it
+ * takes none, and 1 when something is wrong.
  */
 
 
 #include <dlfcn.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <new>
 
 #include <vulkan/vulkan.h>
 
-
-enum {
-	kExitFormats = 0,
-	kExitFailed = 1,
-	kExitNoEngine = 2
-};
+#include "FilmTest.h"
 
 
 struct Functions {
 	PFN_vkDestroyInstance					destroyInstance;
 	PFN_vkEnumeratePhysicalDevices			enumerate;
 	PFN_vkGetPhysicalDeviceProperties		properties;
+	PFN_vkEnumerateDeviceExtensionProperties	extensions;
 	PFN_vkGetPhysicalDeviceQueueFamilyProperties2	queues;
 	PFN_vkGetPhysicalDeviceVideoCapabilitiesKHR		videoCapabilities;
 };
@@ -211,6 +216,46 @@ print_format(const Functions& vk, VkPhysicalDevice device, const Format& format)
 }
 
 
+// The decoders that the driver was built with. ANV names H.264 and H.265 at its
+// queue, and answers questions about them, also without their decoders.
+static VkVideoCodecOperationFlagsKHR
+built_operations(const Functions& vk, VkPhysicalDevice device)
+{
+	static const struct {
+		const char*							name;
+		VkVideoCodecOperationFlagBitsKHR	operation;
+	} kDecoders[] = {
+		{ VK_KHR_VIDEO_DECODE_H264_EXTENSION_NAME,
+			VK_VIDEO_CODEC_OPERATION_DECODE_H264_BIT_KHR },
+		{ VK_KHR_VIDEO_DECODE_H265_EXTENSION_NAME,
+			VK_VIDEO_CODEC_OPERATION_DECODE_H265_BIT_KHR },
+		{ VK_KHR_VIDEO_DECODE_VP9_EXTENSION_NAME,
+			VK_VIDEO_CODEC_OPERATION_DECODE_VP9_BIT_KHR },
+		{ VK_KHR_VIDEO_DECODE_AV1_EXTENSION_NAME,
+			VK_VIDEO_CODEC_OPERATION_DECODE_AV1_BIT_KHR }
+	};
+
+	uint32_t count = 0;
+	if (vk.extensions(device, NULL, &count, NULL) != VK_SUCCESS || count == 0)
+		return 0;
+	VkExtensionProperties* extensions
+		= new(std::nothrow) VkExtensionProperties[count];
+	VkVideoCodecOperationFlagsKHR operations = 0;
+	if (extensions != NULL
+		&& vk.extensions(device, NULL, &count, extensions) >= 0) {
+		for (uint32_t i = 0; i < count; i++) {
+			for (size_t j = 0; j < sizeof(kDecoders) / sizeof(kDecoders[0]);
+					j++) {
+				if (strcmp(extensions[i].extensionName, kDecoders[j].name) == 0)
+					operations |= kDecoders[j].operation;
+			}
+		}
+	}
+	delete[] extensions;
+	return operations;
+}
+
+
 // The codecs that the device's decode queues take. 0: it has no such queue.
 static VkVideoCodecOperationFlagsKHR
 decode_operations(const Functions& vk, VkPhysicalDevice device)
@@ -274,7 +319,8 @@ list_formats(const Functions& vk, VkInstance instance)
 		if (vk.videoCapabilities == NULL)
 			continue;
 		VkVideoCodecOperationFlagsKHR operations
-			= decode_operations(vk, devices[i]);
+			= decode_operations(vk, devices[i])
+				& built_operations(vk, devices[i]);
 		for (size_t j = 0; j < sizeof(kFormats) / sizeof(kFormats[0]); j++) {
 			if ((operations & kFormats[j].operation) != 0
 				&& print_format(vk, devices[i], kFormats[j]))
@@ -287,18 +333,28 @@ list_formats(const Functions& vk, VkInstance instance)
 		return kExitNoEngine;
 	}
 	printf("video-test: %d formats\n", formats);
-	return kExitFormats;
+	return kExitGood;
 }
 
 
 int
 main(int argc, char** argv)
 {
-	if (argc > 1) {
-		printf("usage: %s\nLists the videos that the graphics card decodes.\n",
+	if (argc > 1 && argv[1][0] == '-') {
+		printf("usage: %s [<film or folder> ...]\n"
+			"Lists the videos that the graphics card decodes. With films it "
+			"compares their\npictures with those of the processor.\n",
 			argv[0]);
-		return strcmp(argv[1], "--help") == 0 ? kExitFormats : kExitFailed;
+		return strcmp(argv[1], "--help") == 0 ? kExitGood : kExitFailed;
 	}
+
+	// Mesa has video behind these switches, for Intel and for older AMD cards.
+	// A test wants to see it. Mesa reads them when the driver is loaded.
+	setenv("ANV_DEBUG", "video-decode", 0);
+	setenv("RADV_EXPERIMENTAL", "video_decode", 0);
+
+	if (argc > 1)
+		return test_films(argv + 1, argc - 1);
 
 	void* library = dlopen("libvulkan.so.1", RTLD_NOW);
 	if (library == NULL)
@@ -329,12 +385,14 @@ main(int argc, char** argv)
 		"vkEnumeratePhysicalDevices");
 	vk.properties = (PFN_vkGetPhysicalDeviceProperties)get(instance,
 		"vkGetPhysicalDeviceProperties");
+	vk.extensions = (PFN_vkEnumerateDeviceExtensionProperties)get(instance,
+		"vkEnumerateDeviceExtensionProperties");
 	vk.queues = (PFN_vkGetPhysicalDeviceQueueFamilyProperties2)get(instance,
 		"vkGetPhysicalDeviceQueueFamilyProperties2");
 	vk.videoCapabilities = (PFN_vkGetPhysicalDeviceVideoCapabilitiesKHR)get(
 		instance, "vkGetPhysicalDeviceVideoCapabilitiesKHR");
 	if (vk.destroyInstance == NULL || vk.enumerate == NULL
-		|| vk.properties == NULL || vk.queues == NULL)
+		|| vk.properties == NULL || vk.extensions == NULL || vk.queues == NULL)
 		return fail("a Vulkan function is missing", 0);
 
 	int status = list_formats(vk, instance);
