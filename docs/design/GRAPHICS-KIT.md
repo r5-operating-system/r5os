@@ -80,6 +80,17 @@ Anything else is a question for `Features()` or `HasExtension()`. Known differen
 
 **Known limit.** Without a shared GPU image the driver copies the picture under the window's lock. When the window is busy for longer than one refresh, the driver skips the picture and still reports success (`wsi_common_haiku.cpp`), #6316. A moving picture does not show that. A program that draws once can miss its only frame, and it then has to ask for another one.
 
+## Video
+
+`BVideoPicture` is one picture and `BVideoView` shows it. The names of the calls follow `BMediaTrack` and `BBitmap`; there is no Haiku class that does this.
+
+- **The road to the decoder** is `BMediaTrack::Perform()`, which Haiku has for such additions. `libmedia` passes the question to the decoder add-on, which fills a `decoder_picture` (`DecoderPicture.h`, private). The add-on stays loaded as long as a picture of it exists.
+- **One device.** The FFmpeg add-on decodes on the device of `BGPUDevice`, so the view can use the image as it is. A picture of another or a lost device is not drawn.
+- **Waiting.** The view waits for the decoder with `AddWait()` on the picture's own semaphore, and holds the picture until the GPU has shown the next one.
+- **Colours.** The add-on gives a matrix with the picture, from the rule in `VideoColors.h`. The kit has no rule of its own.
+- **A picture from the processor** is copied to a texture. Colours and size are then still done by the graphics card.
+- **The subtitle** is a bitmap that the view copies and draws over the video.
+
 ## Example
 
 A view that shows one moving colour. `scripts/test-vulkan-view.cpp` draws in the same way.
@@ -160,9 +171,9 @@ private:
 
 1. This document and the headers. Done.
 2. The library with both classes, its lines in `docs/LIBR5.md` and the R5Book, and VulkanTeapot on it. Done, on Lavapipe on the host.
-3. WavePebble 3D.
-4. Doubles, with Memory and Sudoku.
-5. `BVideoPicture` and `BVideoView`, after the decoder has worked on hardware.
+3. `BVideoPicture` and `BVideoView`, with MediaPlayer on them. Written, and off by default until the decoder has worked on hardware.
+4. WavePebble 3D.
+5. Doubles, with Memory and Sudoku.
 
 ## Open points
 

@@ -10,6 +10,8 @@
 #include <string.h>
 #include <syslog.h>
 
+#include <new>
+
 #include <Autolock.h>
 #include <FindDirectory.h>
 #include <Locker.h>
@@ -17,11 +19,154 @@
 
 #include <driver_settings.h>
 
+#if LIBAVUTIL_VERSION_MAJOR >= 60
+#	include <GPUDevice.h>
+
+extern "C" {
+	#include "hwcontext_vulkan.h"
+}
+
+using namespace BGraphicsKit;
+#endif
+
 
 static BLocker sLock("hardware video");
 static AVBufferRef* sDevice;
 static int32 sUsers;
 static bool sBroken;
+
+
+#if LIBAVUTIL_VERSION_MAJOR >= 60
+
+
+/*!	FFmpeg names a queue by its family, the kit by what it is for. */
+static gpu_queue_type
+queue_type(const BGPUDevice* device, uint32_t family)
+{
+	for (int type = B_GPU_QUEUE_GRAPHICS; type < B_GPU_QUEUE_VIDEO_DECODE;
+			type++) {
+		const gpu_queue* queue = device->Queue((gpu_queue_type)type);
+		if (queue != NULL && queue->family == family)
+			return (gpu_queue_type)type;
+	}
+	return B_GPU_QUEUE_VIDEO_DECODE;
+}
+
+
+static void
+lock_queue(AVHWDeviceContext* context, uint32_t family, uint32_t)
+{
+	BGPUDevice* device = (BGPUDevice*)context->user_opaque;
+	device->LockQueue(queue_type(device, family));
+}
+
+
+static void
+unlock_queue(AVHWDeviceContext* context, uint32_t family, uint32_t)
+{
+	BGPUDevice* device = (BGPUDevice*)context->user_opaque;
+	device->UnlockQueue(queue_type(device, family));
+}
+
+
+/*!	With the last picture. */
+static void
+free_device(AVHWDeviceContext* context)
+{
+	delete (BGPUDevice*)context->user_opaque;
+}
+
+
+static AVBufferRef*
+make_device()
+{
+	BGPUDevice* device = new(std::nothrow) BGPUDevice;
+	if (device == NULL || device->InitCheck() != B_OK) {
+		delete device;
+		return NULL;
+	}
+	AVBufferRef* reference = av_hwdevice_ctx_alloc(AV_HWDEVICE_TYPE_VULKAN);
+	if (reference == NULL) {
+		delete device;
+		return NULL;
+	}
+
+	AVHWDeviceContext* context = (AVHWDeviceContext*)reference->data;
+	context->user_opaque = device;
+	context->free = &free_device;
+	AVVulkanDeviceContext* vulkan = (AVVulkanDeviceContext*)context->hwctx;
+	vulkan->get_proc_addr = (PFN_vkGetInstanceProcAddr)device->GetProcAddress(
+		"vkGetInstanceProcAddr");
+	vulkan->inst = device->Instance();
+	vulkan->phys_dev = device->PhysicalDevice();
+	vulkan->act_dev = device->Device();
+	vulkan->device_features = *device->Features();
+	int32 count;
+	vulkan->enabled_inst_extensions = device->InstanceExtensions(&count);
+	vulkan->nb_enabled_inst_extensions = count;
+	vulkan->enabled_dev_extensions = device->Extensions(&count);
+	vulkan->nb_enabled_dev_extensions = count;
+	// FFmpeg would like queues that lock themselves
+	// (VK_KHR_internally_synchronized_queues). Mesa's do not yet.
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+	vulkan->lock_queue = &lock_queue;
+	vulkan->unlock_queue = &unlock_queue;
+#pragma GCC diagnostic pop
+
+	for (int type = B_GPU_QUEUE_GRAPHICS; type <= B_GPU_QUEUE_VIDEO_DECODE;
+			type++) {
+		const gpu_queue* queue = device->Queue((gpu_queue_type)type);
+		if (queue == NULL)
+			continue;
+		bool known = false;
+		for (int i = 0; i < vulkan->nb_qf; i++)
+			known |= vulkan->qf[i].idx == (int)queue->family;
+		if (known)
+			continue;
+		AVVulkanDeviceQueueFamily& family = vulkan->qf[vulkan->nb_qf++];
+		family.idx = queue->family;
+		family.num = 1;
+		family.flags = (VkQueueFlagBits)queue->flags;
+	}
+
+	if (av_hwdevice_ctx_init(reference) < 0)
+		av_buffer_unref(&reference);
+	return reference;
+}
+
+
+/*!	Whether the device was lost. The decoders that have it go on with the
+	processor, and a new one gets a new device.
+*/
+static bool
+is_lost(const AVBufferRef* reference)
+{
+	const AVHWDeviceContext* context
+		= (const AVHWDeviceContext*)reference->data;
+	return ((const BGPUDevice*)context->user_opaque)->InitCheck() != B_OK;
+}
+
+
+#else
+
+
+// R5's FFmpeg 6 has no Vulkan.
+static AVBufferRef*
+make_device()
+{
+	return NULL;
+}
+
+
+static bool
+is_lost(const AVBufferRef*)
+{
+	return false;
+}
+
+
+#endif	// LIBAVUTIL_VERSION_MAJOR >= 60
 
 
 void
@@ -98,13 +243,13 @@ HardwareVideo::GetDevice()
 	if (sBroken)
 		return NULL;
 
+	if (sDevice != NULL && is_lost(sDevice))
+		av_buffer_unref(&sDevice);
 	if (sDevice == NULL) {
-		int error = av_hwdevice_ctx_create(&sDevice, AV_HWDEVICE_TYPE_VULKAN,
-			NULL, NULL, 0);
-		if (error < 0) {
-			syslog(LOG_INFO, "video: no Vulkan device (%d), the processor "
-				"decodes\n", error);
-			sDevice = NULL;
+		sDevice = make_device();
+		if (sDevice == NULL) {
+			syslog(LOG_INFO, "video: no Vulkan device, the processor "
+				"decodes\n");
 			sBroken = true;
 			return NULL;
 		}
