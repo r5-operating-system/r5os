@@ -47,7 +47,9 @@ unsigned int intel_card_register(unsigned int offset);
 enum {
 	INTEL_FILES_NONE, INTEL_FILES_GOOD,
 	INTEL_FILES_VIDEO_BAD,		/* the processor for video does not start */
-	INTEL_FILES_CHECKER_BAD		/* nor the one that has to check it */
+	INTEL_FILES_CHECKER_BAD,	/* nor the one that has to check it */
+	/* not the bytes that R5's list has; the card never sees them */
+	INTEL_FILES_VIDEO_DAMAGED, INTEL_FILES_ALL_DAMAGED
 };
 void intel_card_files(int files);
 int intel_card_files_read(void);
