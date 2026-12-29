@@ -1,0 +1,76 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+#
+# Faults in Intel's chips that xe works around in its code: which chip has which.
+# In the place of Linux's file of this name, which has no licence text and was not
+# opened. Linux's own tool xe_gen_wa_oob.c (MIT) makes C of it.
+#
+# Every number is one that the MIT files of xe ask for. For each group it says where
+# the chips come from. The third group is OPEN: no free file that we know says which
+# chips have the fault. Before a card is tried, those need an answer
+# (docs/design/GPU-LINUX-CORE.md, section 18).
+
+# 1. A free file says it. i915: gt/uc/intel_guc.c, gt/uc/intel_guc_ads.c,
+#    gt/intel_reset.c, gt/intel_gt.c, gt/intel_lrc.c, gt/intel_workarounds.c,
+#    gem/i915_gem_stolen.c. Mesa: src/intel/dev/mesa_defs.json. xe: a comment or
+#    another table in the file that asks.
+22012773006	GRAPHICS_VERSION_RANGE(1200, 1250)
+14014475959	PLATFORM(DG2)
+		GRAPHICS_VERSION_RANGE(1270, 1271), GRAPHICS_STEP(A0, B0)
+22011391025	PLATFORM(DG2)
+22012727170	SUBPLATFORM(DG2, G11)
+22012727685	SUBPLATFORM(DG2, G11)
+18020744125	PLATFORM(PVC)
+14018913170	GRAPHICS_VERSION_RANGE(1200, 1274)
+		MEDIA_VERSION(1300)
+16021333562	PLATFORM(DG2)
+		GRAPHICS_VERSION_RANGE(1270, 1274)
+		MEDIA_VERSION(1300)
+22016122933	MEDIA_VERSION(1300)
+14019821291	MEDIA_VERSION(1300)
+14015076503	MEDIA_VERSION(1300)
+14019789679	GRAPHICS_VERSION_RANGE(1255, 1274)
+18022495364	GRAPHICS_VERSION_RANGE(1200, 1210)
+14016712196	GRAPHICS_VERSION(1255)
+		GRAPHICS_VERSION_RANGE(1270, 1274)
+1409600907	GRAPHICS_VERSION_RANGE(1200, 1210)
+18013179988	GRAPHICS_VERSION(1255)
+		GRAPHICS_VERSION_RANGE(1270, 1274)
+16023105232	GRAPHICS_VERSION_RANGE(2001, 3005)
+		MEDIA_VERSION_RANGE(1301, 3002)
+22019338487	PLATFORM(BATTLEMAGE), GRAPHICS_VERSION_RANGE(2001, 2002)
+		PLATFORM(LUNARLAKE), MEDIA_VERSION(2000)
+16023588340	PLATFORM(BATTLEMAGE)
+
+# 2. Not known, and on for all chips from version 20: it costs some speed or some
+#    power and does no harm on a chip without the fault. Page tables that the
+#    processor writes without its cache; parts of the video engine that stay on.
+16029380221	GRAPHICS_VERSION_RANGE(2001, 3511)
+		MEDIA_VERSION_RANGE(1301, 3503)
+14020316580	MEDIA_VERSION_RANGE(1301, 3503)
+
+# 3. OPEN: off, because no free file says which chips have it.
+13011645652	FUNC(r5_xe_not_known)
+14015568240	FUNC(r5_xe_not_known)
+14018094691	FUNC(r5_xe_not_known)
+14020001231	FUNC(r5_xe_not_known)
+14022293748	FUNC(r5_xe_not_known)
+14022866841	FUNC(r5_xe_not_known)
+14025515070	FUNC(r5_xe_not_known)
+14025883347	FUNC(r5_xe_not_known)
+14025941587	FUNC(r5_xe_not_known)
+14027054324	FUNC(r5_xe_not_known)
+15015404425_disable	FUNC(r5_xe_not_known)
+1508761755	FUNC(r5_xe_not_known)
+16010904313	FUNC(r5_xe_not_known)
+16022287689	FUNC(r5_xe_not_known)
+16023683509	FUNC(r5_xe_not_known)
+16026007364	FUNC(r5_xe_not_known)
+16026508708	FUNC(r5_xe_not_known)
+16029897822	FUNC(r5_xe_not_known)
+1607983814	FUNC(r5_xe_not_known)
+18024947630	FUNC(r5_xe_not_known)
+22014953428	FUNC(r5_xe_not_known)
+22016596838	FUNC(r5_xe_not_known)
+22019794406	FUNC(r5_xe_not_known)
+22022079272	FUNC(r5_xe_not_known)

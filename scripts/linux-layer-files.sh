@@ -82,6 +82,9 @@ core_tree()
 			-e /i915/i915_irq.c -e /i915/gem/i915_gem_execbuffer.c)
 		CORE_FILES+=("$OUT"/core/drivers/gpu/drm/i915/r5_i915*.c)
 	fi
+	if [ "$1" = xe ]; then
+		CORE_FILES+=("$OUT"/core/drivers/gpu/drm/xe/r5_xe*.c)
+	fi
 	# the lists of registers of AMD's cards include nothing
 	mapfile -t CORE_HEADERS < <(find "$OUT/core/drivers" -name '*.h' \
 		-not -path '*/asic_reg/*')
@@ -127,6 +130,23 @@ core_tree_i915()
 	cp "$LAYER"/i915/r5_i915* "$i915/"
 }
 
+core_tree_xe()
+{
+	local name xe="$OUT/core/drivers/gpu/drm/xe" generated="$OUT/core/xe_generated"
+	for name in "$LAYER"/xe/xe_*.h; do
+		[ ! -e "$xe/$(basename "$name")" ] || { echo "listed: $name" >&2; return 1; }
+	done
+	cp "$LAYER"/xe/*.[ch] "$xe/"
+	# R5's lists of faults in the chips, made into C by the tool of xe itself
+	mkdir -p "$generated/generated"
+	gcc -w -o "$generated/tool" "$LINUX_SRC/drivers/gpu/drm/xe/xe_gen_wa_oob.c"
+	for name in xe_wa_oob xe_device_wa_oob; do
+		tr -d '\r' < "$LAYER/xe/$name.rules" > "$generated/$name.rules"
+		"$generated/tool" "$generated/$name.rules" "$generated/generated/$name.c" \
+			"$generated/generated/$name.h" || return 1
+	done
+}
+
 # i915_includes <file of i915>: the headers that it uses and does not ask for,
 # because it counts on another header for them. Found by the compiler with R5's
 # i915_trace.h: the file uses a name, and this is the listed header that has it.
@@ -159,6 +179,9 @@ linux_flags()
 				*/drm/i915/*)
 					echo -include r5_i915_config.h "${SHARED_CORE[@]}"
 					i915_includes "${1#"$OUT/core/drivers/gpu/drm/i915/"}";;
+				*/drm/xe/*)
+					echo -I"$OUT/core/xe_generated" -include r5_xe_config.h \
+						"${SHARED_CORE[@]}";;
 				*/amdgpu/r5_amdgpu*.c)
 					echo -include r5_amdgpu_config.h -Wno-array-bounds \
 						"${SHARED_CORE[@]}";;
