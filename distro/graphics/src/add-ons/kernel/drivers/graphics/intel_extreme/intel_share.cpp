@@ -209,8 +209,33 @@ share_release(uint32 index)
 	if (!card->gt_taken)
 		return B_NOT_ALLOWED;
 	intel_share_stop(*card);
-	SHARE_LOG("card %" B_PRIu32 " released\n", index);
+	SHARE_LOG("card %" B_PRIu32 " released, interrupt held for %" B_PRId64
+		" us at most\n", index, card->gt_held_longest);
 	return B_OK;
+}
+
+
+/*!	A driver put the module away and still has a card. Giving the card back
+	needs gLock and the lock of agp_gart; the kernel holds the lock of the
+	modules here, and both of those are held elsewhere by threads that wait for
+	it. So the hook goes, the GT is quiet, and the card stays taken. The error
+	keeps this image in memory, with the handler that is still installed.
+*/
+static status_t
+put_away()
+{
+	status_t status = B_OK;
+	for (uint32 i = 0; gDeviceNames[i] != NULL; i++) {
+		if (!gDeviceInfo[i]->gt_taken)
+			continue;
+		intel_share_abandon(*gDeviceInfo[i]);
+		SHARE_LOG("card %" B_PRIu32 " was never released: it cannot be "
+			"acquired again until a restart\n", i);
+		status = B_BUSY;
+	}
+	if (status == B_OK)
+		intel_driver_put();
+	return status;
 }
 
 
@@ -221,8 +246,7 @@ share_std_ops(int32 op, ...)
 		case B_MODULE_INIT:
 			return intel_driver_get();
 		case B_MODULE_UNINIT:
-			intel_driver_put();
-			return B_OK;
+			return put_away();
 	}
 	return B_BAD_VALUE;
 }

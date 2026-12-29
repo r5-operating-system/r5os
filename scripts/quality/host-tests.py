@@ -152,6 +152,16 @@ HOST_TESTS = [
     ("scripts/test-imap-stored-uids.cpp", [
         "scripts/bt-host",
         "distro/mail/src/add-ons/mail_daemon/inbound_protocols/imap"]),
+    ("scripts/test-intel-gart.cpp", [
+        "scripts/intel-host",
+        "distro/graphics/headers/private/graphics/intel_extreme",
+        "haiku/headers/private/graphics/intel_extreme",
+        "haiku/headers/private/graphics/common",
+        "haiku/headers/private/graphics",
+        "haiku/headers/private/shared",
+        "haiku/headers/os/add-ons/graphics",
+        "haiku/headers/os/interface",
+        "haiku/headers/os/drivers"]),
     ("scripts/test-intel-share.cpp", [
         "scripts/intel-host",
         "distro/graphics/src/add-ons/kernel/drivers/graphics/intel_extreme",

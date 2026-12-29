@@ -50,6 +50,10 @@ struct intel_model {
 	int			registerAreas = 0;
 	int			handlers = 0, installs = 0;
 	int			msi = 0;
+	bool		canMsi = true;
+	int			gtAtInstall = 0;	/* a GT bank reports when the handler comes */
+	int			allocations = 0;	/* of driver.cpp */
+	int			allocationsLeft = -1;	/* then one fails; -1: none does */
 	int			sems = 0;
 	std::set<addr_t>	memory;
 	size_t		leftAtUnmap = 0;
@@ -98,7 +102,8 @@ static const model_bank kModelBanks[] = {
 	{0x44304, 1u << 0, true}, {0x44314, 1u << 2, true},
 	{0x44324, 1u << 4, true}, {0x44334, 1u << 6, true},
 	{0x44404, 1u << 16, false}, {0x44414, 1u << 17, false},
-	{0x44424, 1u << 18, false}, {0x44444, 1u << 20, false},
+	{0x44424, 1u << 18, false}, {0x44434, 1u << 19, false},
+	{0x44444, 1u << 20, false},
 	{0x44464, 1u << 22, false}, {0x44474, 1u << 21, false},
 	{0x444e4, 1u << 30, false}, {0xc4004, 1u << 23, false},
 };
@@ -261,6 +266,8 @@ model_nth_pci(long index, pci_info* info)
 	info->class_sub = PCI_vga;
 	info->device = 2;
 	info->revision = 2;
+	info->u.h0.interrupt_pin = 1;
+	info->u.h0.interrupt_line = 11;
 	info->device_id = gModel.deviceID;
 	info->u.h0.base_registers[0] = 0xc0000000;
 	info->u.h0.base_registers[1] = 0x60;
@@ -305,7 +312,7 @@ set_pci_config(pci_info* info, uint8 offset, uint8 size, uint32 value)
 
 
 static status_t model_power(uint8, uint8, uint8, uint8) { MODEL_TRACE("D0\n"); return B_OK; }
-static uint32 model_msi_count(uint8, uint8, uint8) { return 1; }
+static uint32 model_msi_count(uint8, uint8, uint8) { return gModel.canMsi; }
 
 
 static status_t
@@ -563,6 +570,8 @@ install_io_interrupt_handler(int32, interrupt_handler handler, void* data, uint3
 		return B_ERROR;
 	std::unique_lock<std::shared_mutex> alone(gModel.handlerLock);
 	MODEL_TRACE("handler on\n");
+	if ((gModel.gen11 ? model_master11() & 3 : model_master8() & 0x7f) != 0)
+		gModel.gtAtInstall++;
 	gModel.handler = handler;
 	gModel.handlerData = data;
 	gModel.handlers++;
@@ -589,6 +598,46 @@ remove_io_interrupt_handler(int32, interrupt_handler handler, void* data)
 
 
 void* load_driver_settings(const char*) { return &gModel; }
+
+
+/* ---- memory of driver.cpp, one allocation of which may fail ---- */
+
+static bool
+model_allocation_fails()
+{
+	if (gModel.allocationsLeft < 0)
+		return false;
+	return gModel.allocationsLeft-- == 0;
+}
+
+
+static void*
+model_malloc(size_t size)
+{
+	if (model_allocation_fails())
+		return NULL;
+	gModel.allocations++;
+	return malloc(size);
+}
+
+
+static char*
+model_strdup(const char* string)
+{
+	if (model_allocation_fails())
+		return NULL;
+	gModel.allocations++;
+	return strdup(string);
+}
+
+
+static void
+model_free_memory(void* memory)
+{
+	if (memory != NULL)
+		gModel.allocations--;
+	free(memory);
+}
 
 
 /* ---- the rest of the driver ---- */

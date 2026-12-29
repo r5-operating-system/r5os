@@ -23,7 +23,13 @@
 #undef TRACE
 #undef ERROR
 #undef CALLED
+#define malloc(size) model_malloc(size)
+#define strdup(string) model_strdup(string)
+#define free(memory) model_free_memory(memory)
 #include "../distro/graphics/src/add-ons/kernel/drivers/graphics/intel_extreme/driver.cpp"
+#undef malloc
+#undef strdup
+#undef free
 #undef TRACE
 #undef ERROR
 #undef CALLED
@@ -64,6 +70,8 @@ new_card(uint16 id)
 	gModel.apertureFails = gModel.registersFail = false;
 	gModel.handlerFails = gModel.sharedFails = false;
 	gModel.ringWanted = false;
+	gModel.canMsi = true;
+	gModel.gtAtInstall = 0;
 	gModel.maps = gModel.installs = gModel.fences = 0;
 	gModel.leftAtUnmap = 0;
 	gModel.wrong = 0;
@@ -137,6 +145,7 @@ stop_driver()
 	check_off();
 	uninit_driver();
 	CHECK(gModel.modules == 0);
+	CHECK(gModel.allocations == 0);
 }
 
 
@@ -502,23 +511,240 @@ left_memory()
 }
 
 
+/* Everything the firmware may leave on. */
+static void
+firmware_leaves_all_on()
+{
+	MODEL_LOCK;
+	for (const model_bank& bank : kModelBanks) {
+		/* hot plug has a bank of its own from Gen 11 on, pipe D comes with
+		 * Gen 12 */
+		if (!gModel.gen11 && (bank.imr == 0x44474 || bank.imr == 0x44434))
+			continue;
+		if (gModel.gen11 && bank.gt)
+			continue;
+		gModel.registers[bank.imr + 8] = gModel.registers[bank.imr + 4] = ~0u;
+	}
+	gModel.registers[0x44200] = 1u << 31;
+	if (gModel.gen11) {
+		gModel.registers[kGuMiscImr + 8] = gModel.registers[kGuMiscImr + 4] = ~0u;
+		for (uint32 reg = 0x190030; reg <= 0x190040; reg += 4)
+			gModel.registers[reg] = ~0u;
+		gModel.registers[0x190018] = gModel.registers[0x19001c] = ~0u;
+		gModel.registers[0x190010] = 1u << 31;
+	}
+}
+
+
+static void
+firmware_state(uint16 id)
+{
+	/* the screen alone, acquire() alone, and the screen after acquire() */
+	for (int how = 0; how < 3; how++) {
+		sCase = how == 0 ? "left by the firmware, screen"
+			: how == 1 ? "left by the firmware, acquire"
+			: "left by the firmware, acquire and screen";
+		if (!start_driver(id))
+			return;
+		firmware_leaves_all_on();
+		intel_share_info info;
+		void* cookie = NULL;
+		if (how != 0)
+			CHECK(sShare->acquire(0, &info) == B_OK);
+		if (how != 1)
+			CHECK(open_screen(&cookie) == B_OK);
+		/* from Gen 11 on the handler clears them for the screen alone */
+		if (how != 0 || !gModel.gen11) {
+			CHECK(gModel.gtAtInstall == 0);
+			for (uint32 reg = 0x4430c; reg <= 0x4433c; reg += 0x10)
+				CHECK(gModel.gen11 || gModel.registers[reg] == 0);
+			for (uint32 reg = 0x190030; reg <= 0x190040; reg += 4)
+				CHECK(gModel.registers[reg] == 0);
+		}
+		CHECK(master_is_on());
+		CHECK(model_run_interrupts());
+		if (gModel.gen11)
+			CHECK(gModel.registers[0x4443c] == 0);
+		if (how != 1) {
+			int released = gModel.released;
+			model_event(0x44404, 1);
+			CHECK(model_run_interrupts());
+			CHECK(gModel.released == released + 1);
+			close_screen(cookie);
+		}
+		if (how != 0)
+			CHECK(sShare->release(0) == B_OK);
+		stop_driver();
+	}
+}
+
+
+/* A level-triggered line that this card shares with another device, as
+ * io_interrupt_handler() serves it: the card's handler first, and the next one
+ * only when it says "unhandled". False: the line stays up. */
+static bool
+run_shared_line(bool& other)
+{
+	for (int round = 0; round < 50; round++) {
+		if (!model_wants_interrupt() && !other)
+			return true;
+		if (gModel.handler(gModel.handlerData) == B_UNHANDLED_INTERRUPT)
+			other = false;
+	}
+	return false;
+}
+
+
+static void
+shared_line(uint16 id)
+{
+	sCase = "a line shared with another device";
+	new_card(id);
+	gModel.canMsi = false;
+	CHECK(init_driver() == B_OK);
+	intel_share_info info;
+	void* cookie;
+	CHECK(sShare->acquire(0, &info) == B_OK);
+	CHECK(!info.use_msi && info.irq == 11);
+	CHECK(open_screen(&cookie) == B_OK);
+	CHECK(gModel.msi == 0 && gModel.handlers == 1);
+	other_driver other;
+	other.thread = true;
+	CHECK(sShare->set_interrupt_hook(0, other_hook, &other) == B_OK);
+
+	bool device = true;
+	CHECK(run_shared_line(device) && other.calls == 0);
+
+	/* while the other driver works on the GT, twice */
+	gt_event();
+	device = true;
+	CHECK(run_shared_line(device) && other.calls == 1);
+	CHECK(!master_is_on());
+	device = true;
+	CHECK(run_shared_line(device) && other.calls == 1);
+
+	/* and with a blank at the same time, which the screen gets */
+	int released = gModel.released;
+	model_event(0x44404, 1);
+	device = true;
+	CHECK(run_shared_line(device));
+	CHECK(gModel.released == released + 1 && !master_is_on());
+
+	clear_gt();
+	device = true;
+	CHECK(run_shared_line(device));
+	CHECK(sShare->interrupt_done(0) == B_OK);
+	CHECK(master_is_on());
+	gt_event();
+	device = true;
+	CHECK(run_shared_line(device) && other.calls == 2);
+	CHECK(sShare->release(0) == B_OK);
+	close_screen(cookie);
+	stop_driver();
+}
+
+
+/* The module goes without release(): the hook may be gone from memory. */
+static void
+put_without_release(uint16 id)
+{
+	sCase = "module put away without release()";
+	if (!start_driver(id))
+		return;
+	CHECK(modules[0]->std_ops(B_MODULE_INIT) == B_OK);
+	intel_share_info info;
+	void* cookie;
+	CHECK(sShare->acquire(0, &info) == B_OK);
+	CHECK(open_screen(&cookie) == B_OK);
+	other_driver other;
+	other.thread = true;
+	CHECK(sShare->set_interrupt_hook(0, other_hook, &other) == B_OK);
+	gt_event();
+	CHECK(model_run_interrupts());
+	CHECK(other.calls == 1 && !master_is_on());
+
+	/* The kernel has the lock of the modules, which others wait for with
+	 * gLock held: this must come back without it. */
+	mutex_lock(&gLock);
+	CHECK(modules[0]->std_ops(B_MODULE_UNINIT) != B_OK);
+	mutex_unlock(&gLock);
+	CHECK(master_is_on());
+	gt_event();
+	CHECK(model_run_interrupts());
+	CHECK(other.calls == 1);
+	/* the screen goes on, also after a new start of app_server */
+	check_on();
+	close_screen(cookie);
+	CHECK(open_screen(&cookie) == B_OK);
+	int released = gModel.released;
+	model_event(0x44404, 1);
+	CHECK(model_run_interrupts());
+	CHECK(gModel.released == released + 1);
+	check_on();
+	close_screen(cookie);
+
+	/* The kernel never unloads the image now, and nobody gets the module
+	 * again. Here the test still can. */
+	uninit_driver();
+	CHECK(gDeviceNames[0] != NULL && gModel.modules == 2);
+	CHECK(sShare->release(0) == B_OK);
+	check_off();
+	CHECK(modules[0]->std_ops(B_MODULE_UNINIT) == B_OK);
+	CHECK(gModel.modules == 0 && gModel.allocations == 0);
+}
+
+
+static void
+held_time()
+{
+	sCase = "how long the interrupt was held";
+	if (!start_driver(kGen9))
+		return;
+	intel_share_info info;
+	other_driver other;
+	other.thread = true;
+	for (int turn = 0; turn < 2; turn++) {
+		CHECK(sShare->acquire(0, &info) == B_OK);
+		CHECK(gDeviceInfo[0]->gt_held_longest == 0);
+		CHECK(sShare->set_interrupt_hook(0, other_hook, &other) == B_OK);
+		for (int time : {20000, 0}) {
+			gt_event();
+			CHECK(model_run_interrupts());
+			usleep(time);
+			clear_gt();
+			CHECK(sShare->interrupt_done(0) == B_OK);
+		}
+		CHECK(gDeviceInfo[0]->gt_held_longest >= 20000);
+		CHECK(gDeviceInfo[0]->gt_held_longest < 10000000);
+		CHECK(sShare->release(0) == B_OK);
+	}
+	stop_driver();
+}
+
+
+/* No memory for the first, second and third piece of the first card. */
+static void
+no_memory()
+{
+	sCase = "no memory for the card";
+	for (int piece = 0; piece < 3; piece++) {
+		new_card(kGen9);
+		gModel.allocationsLeft = piece;
+		CHECK(init_driver() == ENODEV);
+		gModel.allocationsLeft = -1;
+		CHECK(gModel.allocations == 0 && gModel.modules == 0);
+	}
+	if (start_driver(kGen9))
+		stop_driver();
+}
+
+
 static void
 interrupts(uint16 id)
 {
 	sCase = id == kGen12 ? "interrupts Gen 12" : "interrupts Gen 9";
 	if (!start_driver(id))
 		return;
-	/* what the firmware may leave on */
-	{
-		MODEL_LOCK;
-		for (const model_bank& bank : kModelBanks) {
-			/* hot plug has a bank of its own from Gen 11 on */
-			if (!bank.gt && (gModel.gen11 || bank.imr != 0x44474))
-				gModel.registers[bank.imr + 8] = gModel.registers[bank.imr + 4] = ~0u;
-		}
-		if (gModel.gen11)
-			gModel.registers[kGuMiscImr + 8] = gModel.registers[kGuMiscImr + 4] = ~0u;
-	}
 	intel_share_info info;
 	CHECK(sShare->acquire(0, &info) == B_OK);
 	CHECK(model_run_interrupts());
@@ -891,6 +1117,9 @@ main()
 		held_master(id);
 		worker_thread(id);
 		many_threads(id);
+		firmware_state(id);
+		shared_line(id);
+		put_without_release(id);
 	}
 	interrupts(kGen9);
 	interrupts(kGen12);
@@ -900,6 +1129,8 @@ main()
 	broken_start("no interrupt handler", &intel_model::handlerFails, false);
 	broken_start("no shared area", &intel_model::sharedFails, true);
 	left_memory();
+	held_time();
+	no_memory();
 	module_and_driver();
 
 	if (sFailures != 0) {

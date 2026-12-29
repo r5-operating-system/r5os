@@ -23,6 +23,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/types.h>
+#include <time.h>
 #include <unistd.h>
 
 typedef int8_t int8;
@@ -52,6 +53,9 @@ typedef uint64 phys_size_t;
 #define B_PRIxADDR "lx"
 #define B_PRIxPHYSADDR "lx"
 #define B_PRIuSIZE "lu"
+#define B_PRIxSIZE "lx"
+#define B_PRId64 "ld"
+#define B_PRIdSSIZE "ld"
 
 enum {
 	B_OK = 0,
@@ -136,6 +140,15 @@ static inline int32
 atomic_get_and_set(int32* value, int32 to)
 {
 	return __atomic_exchange_n(value, to, __ATOMIC_SEQ_CST);
+}
+
+
+static inline bigtime_t
+system_time()
+{
+	timespec now;
+	clock_gettime(CLOCK_MONOTONIC, &now);
+	return now.tv_sec * 1000000ll + now.tv_nsec / 1000;
 }
 
 

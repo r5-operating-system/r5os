@@ -240,6 +240,30 @@ gen8_clear_gt_identity(intel_info& info)
 }
 
 
+/*!	Masks and clears every interrupt of the drawing engines. One that is left
+	on and that nobody clears would come again without end.
+	Linux gen8_gt_irq_reset() and the enables of gen11_gt_irq_reset().
+*/
+static void
+reset_gt_interrupts(intel_info& info)
+{
+	if (info.device_type.Generation() >= 11) {
+		write32(info, GEN11_RENDER_COPY_INTR_ENABLE, 0);
+		write32(info, GEN11_VCS_VECS_INTR_ENABLE, 0);
+		write32(info, GEN11_GPM_WGBOXPERF_INTR_ENABLE, 0);
+		write32(info, GEN11_GUC_SG_INTR_ENABLE, 0);
+		write32(info, GEN11_CRYPTO_RSVD_INTR_ENABLE, 0);
+		read32(info, GEN11_CRYPTO_RSVD_INTR_ENABLE);
+		gen11_clear_gt_identity(info, GEN11_GT_DW0_IRQ | GEN11_GT_DW1_IRQ);
+		return;
+	}
+	for (int bank = 0; bank < INTEL_GEN8_GT_BANKS; bank++) {
+		gen8_reset_irq_bank(info, INTEL_GEN8_GT_IMR(bank),
+			INTEL_GEN8_GT_IER(bank), INTEL_GEN8_GT_IIR(bank));
+	}
+}
+
+
 static inline void
 gen8_note_unhandled_irq(intel_info& info, uint32 bits)
 {
@@ -558,30 +582,41 @@ intel_clear_pipe_interrupt(intel_info& info, pipe_index pipe)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+enum gt_hook_result {
+	GT_NO_HOOK,
+	GT_HOOK_CALLED,
+	GT_HOOK_BUSY
+		// it still works on its last call, so the master was off already
+};
+
+
 /*!	Gives the GT bits of the master register to the driver that acquired the
-	card. False: nobody has a hook, and \a _handled is untouched.
+	card. Only GT_HOOK_CALLED sets \a _handled.
 	The count goes up before the switch is read, and take_hook_away() turns the
 	switch off before it reads the count, so one of the two sees the other.
 	The master is held first, because intel_gt_interrupt_done() may come before
 	the hook returns. When it is held already, this interrupt was on its way:
 	the other driver still works on the bits.
 */
-static bool
+static gt_hook_result
 call_gt_hook(intel_info& info, uint32 bits, int32& _handled)
 {
 	atomic_add(&info.gt_hook_running, 1);
-	const bool on = atomic_get(&info.gt_hook_on) != 0;
-	if (on) {
+	gt_hook_result result = GT_NO_HOOK;
+	if (atomic_get(&info.gt_hook_on) != 0) {
 		InterruptsSpinLocker locker(info.master_lock);
-		const bool call = !info.gt_held;
-		info.gt_held = true;
+		result = info.gt_held ? GT_HOOK_BUSY : GT_HOOK_CALLED;
+		if (result == GT_HOOK_CALLED) {
+			info.gt_held = true;
+			info.gt_held_since = system_time();
+		}
 		locker.Unlock();
 
-		if (call)
+		if (result == GT_HOOK_CALLED)
 			_handled = info.gt_hook(info.gt_cookie, bits);
 	}
 	atomic_add(&info.gt_hook_running, -1);
-	return on;
+	return result;
 }
 // SPDX-SnippetEnd
 
@@ -626,9 +661,16 @@ gen8_interrupt_handler(void* data)
 	}
 	// or the bits go to the driver that acquired the card (intel_share.cpp)
 	if (info.gt_taken && (interrupt & INTEL_GPU_GT_MASTER_BITS) != 0) {
-		if (!call_gt_hook(info, interrupt & INTEL_GPU_GT_MASTER_BITS, gtHandled))
+		const gt_hook_result result = call_gt_hook(info,
+			interrupt & INTEL_GPU_GT_MASTER_BITS, gtHandled);
+		if (result == GT_NO_HOOK)
 			gen8_clear_gt_identity(info);
 		interrupt &= ~INTEL_GPU_GT_MASTER_BITS;
+		// With the master off this card does not pull its line. Without MSI
+		// another device on that line did, and "handled" would keep its
+		// handler from being asked. The own drawing side never gets here.
+		if (result == GT_HOOK_BUSY && interrupt == 0)
+			return B_UNHANDLED_INTERRUPT;
 	}
 // SPDX-SnippetEnd
 
@@ -675,8 +717,14 @@ gen11_interrupt_handler(void* data)
 	// again at once.
 	int32 gtHandled = B_HANDLED_INTERRUPT;
 	const uint32 gtBits = interrupt & (GEN11_GT_DW0_IRQ | GEN11_GT_DW1_IRQ);
-	if (gtBits != 0 && !call_gt_hook(info, gtBits, gtHandled))
-		gen11_clear_gt_identity(info, gtBits);
+	if (gtBits != 0) {
+		const gt_hook_result result = call_gt_hook(info, gtBits, gtHandled);
+		if (result == GT_NO_HOOK)
+			gen11_clear_gt_identity(info, gtBits);
+		// as in gen8_interrupt_handler()
+		if (result == GT_HOOK_BUSY && (interrupt & GEN11_DISPLAY_IRQ) == 0)
+			return B_UNHANDLED_INTERRUPT;
+	}
 // SPDX-SnippetEnd
 
 	int32 handled = B_HANDLED_INTERRUPT;
@@ -808,6 +856,8 @@ mask_display_interrupts(intel_info& info)
 	gen8_enable_interrupts(info, INTEL_PIPE_A, false);
 	gen8_enable_interrupts(info, INTEL_PIPE_B, false);
 	gen8_enable_interrupts(info, INTEL_PIPE_C, false);
+	if (info.device_type.Generation() >= 12)
+		gen8_enable_interrupts(info, INTEL_PIPE_D, false);
 	gen8_reset_irq_bank(info, GEN8_DE_PORT_IMR, GEN8_DE_PORT_IER,
 		GEN8_DE_PORT_IIR);
 	gen8_reset_irq_bank(info, GEN8_DE_MISC_IMR, GEN8_DE_MISC_IER,
@@ -877,6 +927,11 @@ init_interrupt_handler(intel_info &info)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+			// Before the handler: Gen 8 and 9 have no code that clears a GT
+			// interrupt the firmware left on. R5's own drawing side starts
+			// after this, and on an acquired card they belong to the other driver.
+			if (!info.gt_taken && info.device_type.Generation() < 11)
+				reset_gt_interrupts(info);
 			status = install_interrupt_handler(info);
 // SPDX-SnippetEnd
 			if (status == B_OK) {
@@ -887,7 +942,11 @@ init_interrupt_handler(intel_info &info)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-				else {
+				// the driver does not use pipe D, and its handler would not
+				// clear it
+				if (info.device_type.Generation() >= 12)
+					gen8_enable_interrupts(info, INTEL_PIPE_D, false);
+				if (info.device_type.Generation() < 11) {
 					// Linux gen8_display_irq_reset() / gen8_irq_reset():
 					// mask and clear Pipe C, DE_PORT, DE_MISC, SDE and PCU
 					// so firmware-enabled bits cannot storm on Gen 8/9.
@@ -1773,24 +1832,36 @@ intel_share_start(intel_info& info)
 	if (status != B_OK)
 		return status;
 
-	if (!info.irq_installed) {
+	// The firmware may have left interrupts on. The GT ones first, and
+	// gt_taken with them, so that the handler never meets one it neither
+	// clears nor gives away.
+	const bool install = !info.irq_installed;
+	if (install) {
+		if (info.device_type.Generation() >= 11)
+			gen11_enable_global_interrupts(info, false);
+		gen8_enable_global_interrupts(info, false);
+		// there is no screen that wants these (or it has none to wait for)
+		mask_display_interrupts(info);
+	}
+	reset_gt_interrupts(info);
+	info.gt_taken = true;
+	info.gt_held_longest = 0;
+	info.gt_held_logged = 0;
+
+	if (install) {
 		find_interrupt_vector(info);
 		status = info.irq != 0 ? install_interrupt_handler(info) : B_ERROR;
 		if (status != B_OK) {
 			ERROR("share: no interrupt (%s)\n", strerror(status));
+			info.gt_taken = false;
 			release_msi(info);
 			put_card(info);
 			return status;
 		}
-		// The firmware may have left interrupts on, and there is no screen
-		// yet that wants them (or it has none to wait for).
-		mask_display_interrupts(info);
 		gen8_enable_global_interrupts(info, true);
 		if (info.device_type.Generation() >= 11)
 			gen11_enable_global_interrupts(info, true);
 	}
-
-	info.gt_taken = true;
 	return B_OK;
 }
 
@@ -1806,14 +1877,30 @@ master_on(intel_info& info)
 }
 
 
-//! True: a call of the hook waited for its end, and the master is still off.
+/*!	True: a call of the hook waited for its end, and the master is still off.
+	The screen waits as long as the master is off, so the longest time is kept,
+	and a new one of a millisecond or more is logged each time it doubles.
+*/
 static bool
 end_gt_interrupt(intel_info& info)
 {
-	InterruptsSpinLocker _(info.master_lock);
-	const bool held = info.gt_held;
+	InterruptsSpinLocker locker(info.master_lock);
+	if (!info.gt_held)
+		return false;
 	info.gt_held = false;
-	return held;
+	const bigtime_t held = system_time() - info.gt_held_since;
+	if (held > info.gt_held_longest)
+		info.gt_held_longest = held;
+	const bool log = held >= 1000 && held >= 2 * info.gt_held_logged;
+	if (log)
+		info.gt_held_logged = held;
+	locker.Unlock();
+
+	if (log) {
+		dprintf("intel_extreme: share: the interrupt was held for %" B_PRId64
+			" us\n", held);
+	}
+	return true;
 }
 
 
@@ -1866,26 +1953,25 @@ intel_share_stop(intel_info& info)
 	const bool held = take_hook_away(info);
 
 	// The other driver has done this already when it stopped in good order.
-	// If not, a GT interrupt nobody clears would come again without end.
-	// Linux gen8_gt_irq_reset() and the enables of gen11_gt_irq_reset().
-	if (info.device_type.Generation() >= 11) {
-		write32(info, GEN11_RENDER_COPY_INTR_ENABLE, 0);
-		write32(info, GEN11_VCS_VECS_INTR_ENABLE, 0);
-		write32(info, GEN11_GPM_WGBOXPERF_INTR_ENABLE, 0);
-		write32(info, GEN11_GUC_SG_INTR_ENABLE, 0);
-		write32(info, GEN11_CRYPTO_RSVD_INTR_ENABLE, 0);
-		read32(info, GEN11_CRYPTO_RSVD_INTR_ENABLE);
-		gen11_clear_gt_identity(info, GEN11_GT_DW0_IRQ | GEN11_GT_DW1_IRQ);
-	} else {
-		for (int bank = 0; bank < INTEL_GEN8_GT_BANKS; bank++) {
-			gen8_reset_irq_bank(info, INTEL_GEN8_GT_IMR(bank),
-				INTEL_GEN8_GT_IER(bank), INTEL_GEN8_GT_IIR(bank));
-		}
-	}
+	reset_gt_interrupts(info);
 
 	info.gt_taken = false;
 	if (held)
 		master_on(info);
 	put_card(info);
+}
+
+
+/*!	The other driver is gone without a release: its hook must not be called
+	again. The card stays on and taken, because giving it back needs locks
+	(see share_std_ops()). Takes master_lock only.
+*/
+void
+intel_share_abandon(intel_info& info)
+{
+	const bool held = take_hook_away(info);
+	reset_gt_interrupts(info);
+	if (held)
+		master_on(info);
 }
 // SPDX-SnippetEnd

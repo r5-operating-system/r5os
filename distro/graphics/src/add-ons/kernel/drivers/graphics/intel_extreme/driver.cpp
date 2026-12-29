@@ -573,12 +573,15 @@ find_cards()
 			info->function);
 
 		gDeviceNames[found] = strdup(name);
-		if (gDeviceNames[found] == NULL)
+		if (gDeviceNames[found] == NULL) {
+			free(info);
 			break;
+		}
 
 		gDeviceInfo[found] = (intel_info*)malloc(sizeof(intel_info));
 		if (gDeviceInfo[found] == NULL) {
 			free(gDeviceNames[found]);
+			free(info);
 			break;
 		}
 
