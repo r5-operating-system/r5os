@@ -173,6 +173,11 @@ private:
 			void				_UpdateTitle(const BString &title);
 			void				_UpdateTabGroupVisibility();
 			bool				_TabGroupShouldBeVisible() const;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 Thomas Lindell
+			// SPDX-License-Identifier: MIT
+			bool				_IsShutDown() const;
+			// SPDX-SnippetEnd
 			void				_ShutdownTab(int32 index);
 			void				_TabChanged(int32 index);
 
