@@ -796,7 +796,7 @@ The shared files that `xe` needs and `i915` does not are AMD's: the job schedule
 **4. The picture.** `xe` has no screen code of its own. It builds that of `i915` (`i915/display/`) with 13 files of its own around it (`display/`), and `intel_display_device.c` has the rows: display 14.1 for Arc B, 20 for Lunar Lake, 30 and 30.02 for Panther Lake and Wildcat Lake, 35 for Nova Lake. `intel_extreme` knows none of these, so there is nobody to share the card with, and the split of section 5 does not fit. It is the way of section 6: one driver has the whole card.
 
 - **First start: no screen code** (`CONFIG_DRM_XE_DISPLAY` off). The picture stays the one that the computer's firmware left, through the driver `framebuffer`. `xe` only draws. That does not happen by itself: without its screen code `xe` empties the table of addresses that the screen reads through, and the screen would be black. `r5_xe_picture.c` sets the picture and its place in the table aside before that, and `xe` does not start when it cannot find them. On Lunar Lake a stop of the driver resets the whole chip (`needs_flr_on_fini`), so there the picture can still go when the driver stops, or when it gives up late in the start.
-- **Then `i915`'s screen code**, behind `R5Display.h`, as for the other Intel cards in step L4b. It is the same code, so that work is done once. It asks for one more firmware file per chip (`i915/bmg_dmc.bin`, `xe2lpd_dmc.bin`, `xe3lpd_dmc.bin`, `xe3lpd_3002_dmc.bin`, `xe3p_lpd_dmc.bin`).
+- **Then `i915`'s screen code**, behind `R5Display.h`, as for the other Intel cards in step L4b. It is the same code, so that work is done once. A first look on 30 Dec 2026, without any work for it: of the 290 files with the screen code 180 pass the compiler. The rest first wants what `i915`'s screen code wants as well: panels on a DSI cable, the backlight by PWM, HDCP, and R5's own `intel_display_trace.h`. Nothing was linked. It asks for one more firmware file per chip (`i915/bmg_dmc.bin`, `xe2lpd_dmc.bin`, `xe3lpd_dmc.bin`, `xe3lpd_3002_dmc.bin`, `xe3p_lpd_dmc.bin`).
 
 **5. The firmware** (`xe_uc_fw.c`). Without GuC `xe` does not start: jobs go to the card through it.
 
@@ -863,7 +863,7 @@ Not looked up yet: every register that differs per old family, and what `crocus`
 
 | Step | What | Passed when |
 |---|---|---|
-| L6a | The layer gets what `xe` misses; `xe` compiles and links against Haiku's kernel, without its screen code | No GPL file, no unknown symbol, and `i915` and `amdgpu` still pass their tests |
+| L6a, done on 30 Dec 2026 | The layer gets what `xe` misses; `xe` compiles and links against Haiku's kernel, without its screen code | No GPL file, no unknown symbol, and `i915` and `amdgpu` still pass their tests |
 | L6b, done on 30 Dec 2026 | `xe` starts in a program on a PC, on a made-up Lunar Lake card: one job, a stop, and a clean "no" when a part does not answer. Then a made-up Arc B card | The test says so, also with the check of the memory |
 | L6c, done on 30 Dec 2026 | `xe` under the shell, in an add-on of its own, `intel_xe`, off by default. Not in the one for `i915`: both cores have Intel's screen code, with the same names, so they cannot be in one file. It links against Haiku's kernel | The shell's own tests on the made-up cards |
 | L6d | The Intel block, `r5_translate_xe.c`, and `anv` on it | A Vulkan program on the made-up card gets its answers; drawing needs a real one |
