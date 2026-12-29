@@ -31,6 +31,9 @@
 # same with the engine for video on (step V1 of docs/design/VIDEO-DECODE.md).
 # With FILMS=FOLDER it also puts the .mp4 and .webm films of that folder on the
 # stick, and the command film-test, which compares them.
+# "INTEL_GPU=FILE GPU_HANG=FILE plant-m10-stick.sh hang" is "maker" with the command
+# gpu-check, which hangs the card and looks at restart and power off. Both files
+# come from check-linux-layer-haiku.sh -d. HANG_VIDEO=1 turns on video as well.
 # "AMD_GPU=FILE plant-m10-stick.sh amd" plants the first picture of AMD's own
 # driver (step L5 of docs/design/GPU-LINUX-CORE.md): radeon_hd is blocked, as
 # "Turn off driver" in Device Manager does it, and app_server draws in software.
@@ -131,7 +134,7 @@ intel)
 		gpu_render\ true gpu_present\ true gpu_opengl\ true \
 		intel_power\ true gpu_compositor\ true > "$STAGE/intel_extreme"
 	;;
-maker|video)
+maker|video|hang)
 	# The first start of the GPU Driver Kit on the Intel laptop (step L4 of
 	# docs/design/GPU-LINUX-CORE.md): Intel's own core draws, so R5's own
 	# drawing side is off. INTEL_GPU is the add-on that
@@ -142,7 +145,13 @@ maker|video)
 	printf '%s\n' gpu_maker_core\ true gpu_debug\ true intel_ring\ false \
 		intel_fence\ false intel_kernel\ false gpu_present\ true \
 		gpu_opengl\ true gpu_compositor\ true > "$STAGE/intel_extreme"
-	if [ "$1" = video ]; then
+	if [ "$1" = hang ]; then
+		[ -f "${GPU_HANG:-}" ] || { echo "plant FAIL: GPU_HANG is no file" >&2; exit 1; }
+		cp "$GPU_HANG" "$STAGE/r5-gpu-hang"
+		tr -d '\r' < "$ROOT/distro/graphics/boot/gpu-check" > "$STAGE/gpu-check"
+		chmod 755 "$STAGE/r5-gpu-hang" "$STAGE/gpu-check"
+	fi
+	if [ "$1" = video ] || [ -n "${HANG_VIDEO:-}" ]; then
 		echo 'gpu_maker_video true' >> "$STAGE/intel_extreme"
 	fi
 	cp "$INTEL_GPU" "$STAGE/intel_gpu"
@@ -163,7 +172,7 @@ amd)
 	;;
 '') "$GIT" -C "$WINROOT" show "HEAD:distro/graphics/boot/radeon_hd" > "$STAGE/radeon_hd" ;;
 *)
-	echo "plant-m10-stick: unknown stick '$1' (none, perf1, p6, p6x1d, p6x1e, p6x1f, p6x1g, p6x1h, p7, i8, intel, maker, video or amd)" >&2
+	echo "plant-m10-stick: unknown stick '$1' (none, perf1, p6, p6x1d, p6x1e, p6x1f, p6x1g, p6x1h, p7, i8, intel, maker, video, hang or amd)" >&2
 	exit 1
 	;;
 esac
@@ -237,6 +246,23 @@ cp myfs/system/non-packaged/bin/amd-next :$STAGE/amd-next.back
 quit
 EOT
 	for name in packages amd-next; do
+		cmp "$STAGE/$name" "$STAGE/$name.back" \
+			|| { echo "plant FAIL: $name differs" >&2; exit 1; }
+	done
+fi
+if [ -f "$STAGE/gpu-check" ]; then
+	N=myfs/system/non-packaged/bin
+	"$BFS" --start-offset 6291456 "$IMG" <<EOT
+mkdir $N
+rm $N/gpu-check
+rm $N/r5-gpu-hang
+cp :$STAGE/gpu-check $N/gpu-check
+cp :$STAGE/r5-gpu-hang $N/r5-gpu-hang
+cp $N/gpu-check :$STAGE/gpu-check.back
+cp $N/r5-gpu-hang :$STAGE/r5-gpu-hang.back
+quit
+EOT
+	for name in gpu-check r5-gpu-hang; do
 		cmp "$STAGE/$name" "$STAGE/$name.back" \
 			|| { echo "plant FAIL: $name differs" >&2; exit 1; }
 	done

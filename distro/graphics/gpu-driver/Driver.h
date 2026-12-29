@@ -87,5 +87,9 @@ status_t gpu_driver_run(status_t (*function)(void* data), void* data,
 */
 void gpu_driver_start_is_good();
 
+// Tested.cpp: the cards where the core is on when no setting says otherwise.
+bool gpu_driver_is_default(uint16 vendor, uint16 device);
+bool gpu_driver_has_default_card();
+
 
 #endif	// GPU_DRIVER_H

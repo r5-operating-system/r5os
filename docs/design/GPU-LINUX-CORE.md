@@ -177,7 +177,7 @@ Read in `i915/display/intel_display_device.c`: `intel_display_device_probe()` ju
 - A GPU reset leaves the screen alone from Gen 5 on. Only the tables for Gen 2, 3 and 4 have `gpu_reset_clobbers_display`. **This split is for Gen 8 up to 12.0.** Older chips are refused: their page table and their start work differently.
 - `intel_extreme` stays the owner of the PCI device and turns it on.
 - **Sleep.** R5's kernel has a hook for old-style drivers, `r5_register_sleep_hook()`, and `radeon_hd` uses it. `intel_extreme` has none, and then the kernel refuses to sleep and says why (`PCI::_CheckSleep()`). That is safe, and it stays so until `intel_extreme` can bring its own screen back. Only then does the order matter: screen off, core asleep; core awake, screen on.
-- **Shutdown.** The core stops in `r5_register_shutdown_hook()`, before the screen driver.
+- **Shutdown.** The core stops in `r5_register_shutdown_hook()`, before the screen driver. Both cores do now (`r5_amdgpu_rest()`, `r5_i915_rest()`).
 - The mailbox to the power controller (PCODE) is used by the core. `intel_extreme` writes it on mobile Sandy Bridge and Ivy Bridge only (`intel_en_downclock()`), which are older than Gen 8.
 - Runtime power-off of the whole device stays off, because the core does not know that a screen is lit.
 
@@ -453,6 +453,8 @@ It stops when L2 cannot be built without GPL code, when the screen cannot be kep
 **L3 on 29 Dec 2026.** The shell is in `distro/graphics/gpu-shell/`; its README says how it differs from R5's own core and what it leaves out. On a PC, with a made-up card, the row above passes, but for one part. Of section 3, two tests are there: a call of Linux is refused, and `scripts/check-pr-policy.py` refuses a program that includes a header of the layer (`layer-inside`). The rest needs a driver, so it comes with step L4. The shell compiles with Haiku's compiler and links against the kernel. It has not run in R5. Since 29 Dec 2026 Linux's own `i915` runs under the shell on a PC too, with a made-up card. The part that loads it in R5 is not written yet. The optional list of buffers in `CS_SUBMIT` (section 7) is not in it yet, because that changes the interface.
 
 **L4, the first start on a real card, 29 Dec 2026.** Intel's core drew the desktop on Comet Lake (8086:9b41), at the first try, while `intel_extreme` kept the screen: about five and a half minutes, with the compositor, Skia, VulkanTeapot and Zink, and a normal shutdown. The log has no hang, reset or panic. `CHANGELOG.md` has the numbers.
+
+**On by default.** The owner, 29 Dec 2026: Intel's own driver does not have to wait for sleep. The switch is per card (`distro/graphics/gpu-driver/Tested.cpp`) and no card is on. A test stick with hangs, a restart and a power off comes first (`distro/graphics/gpu-driver/README.md`).
 
 | Asked of L4 | State | The smallest way to show it |
 |---|---|---|
