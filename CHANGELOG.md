@@ -20,6 +20,25 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Tested:** both versions built with R5's compiler, 29 Dec 2026, and compared per function without inlining: 62 of 68 have the same instructions. The others differ in the call for memory, in the new names of two functions, and in how the compiler copies `sMain`, whose place in memory is no longer known to be a multiple of 16.
 - **Not tested:** a build with Jam, an image, and any graphics card.
 
+## 2026-12-29 - Test stick: the log reader takes screenshots and the start marks of AMD's driver
+
+**What changed.** `scripts/read-stick-logs.py` also copies the screenshots a person made on the stick. The list of log files has the two marks that AMD's own driver writes before it starts the screen and the video engine, and the file that names turned-off drivers.
+
+**Tested.** Used on two test sticks on 29 December: the screenshot of the lines at 125 % and the mark of the AMD start came along.
+
+## 2026-12-29 - Test stick: MediaPlayer with films from the graphics card
+
+**Problem.** The ten films were compared by a test program. MediaPlayer itself never played one from a graphics card, not for long, not two at once, and not while the card hangs.
+
+**What changed.**
+- `play-test` on the test stick does this with one command, and keeps the answers in `~/m10/video`. `plant-m10-stick.sh` puts it on a stick with `PLAY` set, and `scripts/make-play-films.sh` makes its two films of ten minutes.
+- The log says when the graphics card decodes a film, and how many pictures it gave when the film is closed.
+- Whether video on the graphics card is on by default is one line in `HardwareVideo.cpp`. It is off.
+
+**Tested.** `play-test` ran on the host with made-up programs: all good, a MediaPlayer that stops, and a card that gives no pictures. It said each time what was wrong, and put the settings back. The host tests of the add-on pass with FFmpeg 8.1.4, and it compiles with R5's compiler for FFmpeg 8 and 6.
+
+**Limits.** Not run in R5 yet. The stick needs Mesa -15, which is not built, and `r5-gpu-hang` of the Driver Kit.
+
 ## 2026-12-29 - Video: R5 checks a graphics card before it uses it (off by default)
 
 **Problem.** The video decoder has to work on all cards, and nobody can test every one. A card that decodes wrongly would show a broken film without any error.

@@ -40,6 +40,9 @@ system/settings/kernel/drivers/radeon_hd	radeon_hd
 system/settings/kernel/drivers/radeon_hd_display_core_report	display-core-report
 system/settings/kernel/drivers/radeon_hd_display_core_report.prev	display-core-report.prev
 system/settings/kernel/drivers/radeon_hd_display_core_marker	display-core-marker
+system/settings/kernel/drivers/radeon_hd_screen_start	radeon-screen-start
+system/settings/kernel/drivers/radeon_hd_video_start	radeon-video-start
+system/settings/packages	packages-settings
 system/settings/kernel/drivers/radeon_hd_display_core_once	display-core-once
 # CS35L41 speaker stick: boot-next cs35l41 writes it (#4482).
 system/settings/kernel/drivers/cs35l41	cs35l41-home
