@@ -597,7 +597,8 @@ find_cards()
 		gDeviceInfo[found]->pci = info;
 		gDeviceInfo[found]->registers = info->u.h0.base_registers[0];
 		gDeviceInfo[found]->device_identifier = kSupportedDevices[type].name;
-		gDeviceInfo[found]->device_type = kSupportedDevices[type].type;
+		gDeviceInfo[found]->device_type = intel_device_model(info->device_id,
+			kSupportedDevices[type].type);
 		gDeviceInfo[found]->pch_info = pchInfo;
 
 		dprintf(DEVICE_NAME ": (%" B_PRId32 ") %s, revision = 0x%x\n", found,
