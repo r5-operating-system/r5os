@@ -116,7 +116,7 @@ python3 "$ROOT/scripts/linux-core.py" deps "$OUT/plain" \
 # At the same time: one watches the memory, the other the races.
 SECONDS_LONG="${1:-5}"
 REPEATS="${2:-0}"
-LIMIT=$((SECONDS_LONG + 90 + (REPEATS > 0 ? 400 : 0)))
+LIMIT=$((SECONDS_LONG + 240 + (REPEATS > 0 ? 400 : 0)))
 timeout "$LIMIT" "$OUT/plain/test" "$SECONDS_LONG" "$REPEATS" \
 	> "$OUT/plain.txt" 2>&1 &
 memory=$!

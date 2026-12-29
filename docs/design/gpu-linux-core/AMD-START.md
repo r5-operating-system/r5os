@@ -90,15 +90,13 @@ One, preferably MSI (`amdgpu_irq_init()` in `amdgpu_irq.c`). One ring for all me
 
 ## What R5 still has to write
 
-The connection to the shell, the add-on that takes the card instead of `radeon_hd`, and the first picture through `R5Display.h` are written (29 Dec 2026). None of it has run on a card. Left:
+The connection to the shell, the add-on that takes the card instead of `radeon_hd`, the first picture through `R5Display.h`, flips, the pointer, more screens, hot plug, screens off and on, and brightness are written (29 Dec 2026). None of it has run on a card. Left:
 
-1. **Flips and the pointer.** Until then app_server copies every picture with the processor and draws the pointer itself.
-2. **More than one screen, and a cable that comes or goes.**
-3. **Other modes on purpose, sleep and brightness.**
+- **The sleep of the whole computer.** `amdgpu` has its own way to sleep and wake (`amdgpu_device_suspend()`), and the layer does not call it. The kernel keeps a computer awake when its graphics driver has no part for sleep (`docs/POWER.md`), so with this driver it does not sleep.
 
 `radeon_hd` cannot keep the screen beside it. With `gpu_maker_screen false` there is only the picture of the firmware (`framebuffer`) and a log.
 
-## What the first picture writes in the log
+## What the screen writes in the log
 
 Every line starts with `radeon_hd: screen:`.
 
@@ -107,6 +105,9 @@ Every line starts with `radeon_hd: screen:`.
 | `eDP-1 has a screen, N modes, best WxH, EDID N bytes` | The panel answered. The other sockets have a line each |
 | `1 on, the first WxH at N kHz, F frames in 100 ms` | The card sends a picture. At 60 Hz F is about 6. With `IT STANDS STILL` it is not |
 | `N bytes of the stack left after …` | Below 4096 it also says `TOO LITTLE`, and the thread needs a larger stack first |
+| `the card draws the pointer, 64x64` | The first image of the pointer was taken |
+| `the core refused the pointer: …` | At the first image app_server goes on and draws it itself. Later it is a move that was refused |
+| `the first flip: No error` | A picture that the card drew is shown without a copy. Only with `gpu_page_flip true` |
 | `the core refused N screens` | No picture; app_server goes on with the next driver |
 
 ## What only a start can show
@@ -120,6 +121,7 @@ One start answers these, from the log and from looking:
 - A program that hangs loses its own work, and the others go on.
 - The computer restarts and goes off normally with the setting on.
 - The built-in panel shows a picture at its own size and is lit (step 1). Its brightness changes (step 4).
+- The pointer has the right shape and place, and moves without traces (step 2). With flips a moving window does not tear.
 - An external screen comes when the cable goes in, and goes when it comes out.
 - After a normal shutdown `radeon_hd` starts as before, with the setting off.
 
