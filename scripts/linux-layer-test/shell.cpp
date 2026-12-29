@@ -14,11 +14,14 @@
 #define HOST_KERNEL_THREADS
 #include "host_kernel.h"
 
+#include "Addresses.cpp"
 #include "Buffers.cpp"
 #include "Card.cpp"
 #include "FencePage.cpp"
+#include "File.cpp"
 #include "Info.cpp"
 #include "Jobs.cpp"
+#include "Queue.cpp"
 #include "Sync.cpp"
 
 extern "C" {

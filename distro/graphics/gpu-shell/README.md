@@ -11,8 +11,11 @@ A program talks to a graphics card with the calls in `r5_gpu.h`. In R5's own dri
 | `r5_core.h` | What the shell asks of a core, in plain C. It names nothing of Linux and nothing of Haiku |
 | `Shell.h` | The classes: `Card`, `File` (one time that a program opened it), `Job`, `Memory`, `SyncObject` |
 | `Card.cpp` | Opening, closing, contexts, the thread that looks after what is done |
-| `Buffers.cpp` | Buffers, their addresses, and sharing |
-| `Jobs.cpp` | The queue in front of the core |
+| `File.cpp` | An open file, and copies from and to its program |
+| `Buffers.cpp` | Buffers, and sharing |
+| `Addresses.cpp` | Which buffer a file has at which address |
+| `Jobs.cpp` | Taking a job from a program |
+| `Queue.cpp` | The queue in front of the core, and what happens when a job is done |
 | `Sync.cpp` | Waiting and sync objects |
 | `FencePage.cpp` | The page where a program reads how far its jobs are, without a call |
 | `Info.cpp` | What the card is and how busy it is |

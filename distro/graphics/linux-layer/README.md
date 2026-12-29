@@ -10,13 +10,13 @@ R5's own files are here. What comes from others, with its own notices and style,
 
 | File | What | From |
 |---|---|---|
-| `include/r5_linux.h` | Types, bits, lists, errors: what the small Linux headers have. Included first, so those header names can be empty files | R5, MIT |
+| `include/r5_linux.h` | Types, errors, messages: what the small Linux headers have. Included first, so those header names can be empty files. It includes `r5_compiler.h`, `r5_math.h` (arithmetic, bits) and `r5_list.h` | R5, MIT |
 | `include/lx/haiku.h` | The few functions that the rest needs from Haiku | air/OS, MIT |
 | `include/lx/`, `src/lock.c`, `sched.c`, `timer.c`, `workqueue.c` | Locks, threads, timers, tasklets | air/OS, MIT, with repairs |
 | `include/linux/dma-fence*.h`, `src/dma-fence*.c` | Fences | FreeBSD, BSD-2-Clause, with the names Linux 7.3 added |
 | `include/linux/scatterlist.h` | Lists of pieces of memory for a card | FreeBSD, BSD-2-Clause |
-| `include/r5_memory.h`, `src/r5_memory.c` | Small memory, caches, pages, mappings, giving memory back | R5, MIT |
-| `include/r5_xarray.h`, `src/r5_xarray.c` | From a number to a pointer: xarray, IDR, IDA, radix tree | R5, MIT |
+| `include/r5_memory.h`, `src/r5_memory.c`, `r5_small_memory.c`, `r5_mapping.c`, `r5_shrinker.c` | Pages; small memory and caches; mappings; giving memory back | R5, MIT |
+| `include/r5_xarray.h`, `src/r5_xarray.c`, `r5_idr.c` | From a number to a pointer: xarray; IDR, IDA and radix tree | R5, MIT |
 | `include/r5_tree.h`, `src/r5_tree.c` | Ordered trees, trees of ranges, hash tables, lists with one link | R5, MIT |
 | `include/r5_bits.h`, `src/r5_bits.c` | Counting and finding bits, fields of a register, maps of bits | R5, MIT |
 | `include/r5_rcu_list.h` | Lists that are read without the lock | R5, MIT |
@@ -42,12 +42,12 @@ R5's own files are here. What comes from others, with its own notices and style,
 | `include/r5_dma.h`, `src/r5_dma.c` | Addresses of memory for a card | R5, MIT |
 | `include/r5_irq.h`, `src/r5_irq.c` | Interrupts | R5, MIT |
 | `include/r5_user.h`, `src/r5_user.c` | Copies from and to the memory of the program that calls | R5, MIT |
-| `include/r5_file.h`, `src/r5_file.c` | Files as drivers know them, their pages, numbers for them, firmware | R5, MIT |
+| `include/r5_file.h`, `src/r5_file.c`, `r5_seq_file.c`, `r5_firmware.c` | Files as drivers know them, their pages, numbers for them; text for a reader; firmware | R5, MIT |
 | `include/r5_mmap.h`, `src/r5_mmap.c` | Buffers in a program's memory | R5, MIT |
 | `include/linux/dma-buf.h`, `sync_file.h`, `src/dma-buf.c`, `sync_file.c` | Sharing a buffer or a fence | FreeBSD, BSD-2-Clause, changed |
 | `include/r5_layer_haiku.h` | What the memory and the addresses for a card need from Haiku, on top of `lx/haiku.h` | R5, MIT |
 | `src/r5_wait.c` | Wait queues, completions | R5, MIT |
-| `src/r5_work.c` | Work queues, delayed work, workers with one thread | R5, MIT |
+| `src/r5_work.c`, `r5_kthread_worker.c` | Work queues, delayed work; workers with one thread | R5, MIT |
 | `src/r5_support.c`, `r5_format.c` | Messages and text, and the formats that only Linux writes (`%pe`, `%pV`, `%*ph`) | R5, MIT |
 | `haiku/Haiku.cpp`, `Pci.cpp` in `distro/third_party/linux-layer/` | `lx/haiku.h` on Haiku's kernel: locks, waiting, threads, PCI, interrupts, firmware | air/OS, MIT, with repairs |
 | `haiku/Memory.cpp`, `Dma.cpp`, `Mmap.cpp`, `Machine.cpp` | The same: pages, mappings, addresses for a card, start and end, buffers in a program's memory, processors | R5, MIT |
@@ -192,7 +192,8 @@ Buffers in a program's memory lower the free memory by about 3 MiB a round. That
 | File | What |
 |---|---|
 | `r5_i915.h` | What R5's driver of the card gives and gets: where the card is, which part of the table of addresses the screen uses, and the interrupt |
-| `r5_i915.c` | Starting and stopping, files, buffers, addresses, jobs and fences |
+| `r5_i915.c` | Starting and stopping, files, buffers, addresses |
+| `r5_i915_jobs.c` | Jobs and fences |
 | `r5_i915_execbuffer.c` | A job whose list of buffers is in the kernel already |
 | `r5_i915_irq.c` | The interrupt stays with R5's driver of the screen. The handler for the engines runs in a thread, because a lock of the layer can sleep |
 | `r5_i915_place.c` | The screen's part of the table of addresses is left alone, and so is the window on the card's memory |

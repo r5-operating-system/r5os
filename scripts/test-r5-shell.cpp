@@ -27,11 +27,14 @@
 #define private public
 #include "Shell.h"
 #undef private
+#include "Addresses.cpp"
 #include "Buffers.cpp"
 #include "Card.cpp"
 #include "FencePage.cpp"
+#include "File.cpp"
 #include "Info.cpp"
 #include "Jobs.cpp"
+#include "Queue.cpp"
 #include "Sync.cpp"
 
 #include <map>
