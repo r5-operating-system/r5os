@@ -75,6 +75,8 @@ FILES = (
     "headers/private/r5gpu/r5_gpu_checks.h",
     "headers/private/r5gpu/r5_gpu_maker.h",
     "headers/private/r5gpu/r5_sha256.h",
+    # What a driver writes before a start that can go wrong.
+    "headers/private/r5gpu/r5_start_mark.h",
     "headers/private/r5gpu/r5_vram_pool.h",
     # M11 step 3b: the sharing logic (r5_share.h), host-tested.
     "headers/private/r5gpu/r5_share.h",

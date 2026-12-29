@@ -1177,8 +1177,14 @@ HANG_ALWAYS = ["gpu_maker_core true", "gpu_debug true", "intel_ring false",
     "intel_fence false", "intel_kernel false"]
 HANG_START = HANG_ALWAYS + ["gpu_present true", "gpu_opengl true",
     "gpu_compositor true", "gpu_maker_screen false"]
-SCREEN_START = HANG_ALWAYS + ["gpu_present false", "gpu_opengl false",
-    "gpu_compositor false", "gpu_maker_screen true", "gpu_maker_screen_once true"]
+SCREEN_SWITCHES = ["gpu_present", "gpu_opengl", "gpu_compositor",
+    "gpu_compositor_scanout", "gpu_page_flip"]
+
+
+def screen_start(draws: str) -> list[str]:
+    """The settings after "intel-next screen" (true) and "... screen cpu"."""
+    return HANG_ALWAYS + [f"{name} {draws}" for name in SCREEN_SWITCHES] + [
+        "gpu_maker_screen true", "gpu_maker_screen_once true"]
 
 
 def check_intel_next(commit: str) -> None:
@@ -1214,7 +1220,8 @@ def check_intel_next(commit: str) -> None:
         ": > $d/intel_extreme_screen_start",
         "say intel_gpu_000200 runs", "say framebuffer failed",
         "say intel_extreme_000200 after", 'echo "== twice"',
-        "sh $N screen > $T/o; cat $d/intel_extreme", 'echo "== end"']) + "\n",
+        "sh $N screen > $T/o; cat $d/intel_extreme", 'echo "== cpu"',
+        "sh $N screen cpu > $T/o; cat $d/intel_extreme", 'echo "== end"']) + "\n",
         encoding="utf-8", newline="\n")
     path = wsl(f"wslpath -u '{run}'").strip()
     out = wsl(f"sh '{path}'")
@@ -1223,9 +1230,10 @@ def check_intel_next(commit: str) -> None:
         text = out.split(f"== {name}\n", 1)[1].split("\n== ", 1)[0]
         return text.strip().splitlines()
 
-    for name in ("settings", "twice"):
-        if part(name) != SCREEN_START:
-            die(f"intel-next screen ({name}) writes {part(name)}, want {SCREEN_START}")
+    for name, draws in (("settings", "true"), ("twice", "true"), ("cpu", "false")):
+        if part(name) != screen_start(draws):
+            die(f"intel-next screen ({name}) writes {part(name)}, "
+                f"want {screen_start(draws)}")
     if part("mark") != ["intel_extreme"]:
         die(f"intel-next screen leaves {part('mark')}")
     for name, want in (("before", "intel_extreme has the screen."),

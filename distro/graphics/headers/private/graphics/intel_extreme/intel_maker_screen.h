@@ -20,8 +20,11 @@
 
 #include <driver_settings.h>
 #include <image.h>
+#include <ksystem_info.h>
 #include <OS.h>
 #include <safemode.h>
+
+#include <r5_start_mark.h>
 
 
 #define INTEL_SCREEN_DRIVER	"intel_gpu_screen"
@@ -39,6 +42,23 @@ intel_file_is_there(const char* path)
 		return false;
 	close(file);
 	return true;
+}
+
+
+/*!	Whether the last start with it showed no picture, and nothing is new since. The
+	mark of an older R5, or from before other firmware, does not count: then
+	intel_gpu_screen tries once more, and writes a new one.
+*/
+static inline bool
+intel_screen_start_failed(const char* mark)
+{
+	static const char* const kFolders[] = R5_FIRMWARE_FOLDERS;
+	if (!intel_file_is_there(mark))
+		return false;
+	char text[R5_START_MARK_SIZE];
+	r5_start_mark_text(text, get_haiku_revision(), kFolders,
+		sizeof(kFolders) / sizeof(kFolders[0]), "i915");
+	return r5_start_mark_is_there(mark, text);
 }
 
 
@@ -81,7 +101,7 @@ intel_maker_screen_is_wanted()
 	}
 	if (get_safemode_boolean(B_SAFEMODE_SAFE_MODE, false)
 		|| get_safemode_boolean(B_SAFEMODE_FAIL_SAFE_VIDEO_MODE, false)
-		|| intel_file_is_there(INTEL_SCREEN_MARK))
+		|| intel_screen_start_failed(INTEL_SCREEN_MARK))
 		return false;
 
 	const bool user = !get_safemode_boolean(B_SAFEMODE_DISABLE_USER_ADD_ONS,

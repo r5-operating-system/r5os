@@ -722,9 +722,11 @@ Compositor::Create(Desktop* desktop, HWInterface* screen, bool startHidden)
 		if (sShared.options.noCull)
 			log_line("compose culling off (setting)");
 		// #5629 / #5649: P6 switches stay off on Intel (screen corruption and
-		// slower on X1) even if set in intel_extreme settings.
+		// slower on X1) even if set in intel_extreme settings. The scanout is
+		// for Intel's own driver, which takes it out of the caches.
 		if (GPUNode::IsIntel()) {
-			sShared.options.scanout = false;
+			sShared.options.scanout = sShared.options.scanout
+				&& GPUCopy::SharesOnly();
 			if (sShared.options.rectCompose || sShared.options.leanBarriers
 				|| sShared.options.drawTwoRuns
 				|| sShared.options.shareWaitUs != 0) {

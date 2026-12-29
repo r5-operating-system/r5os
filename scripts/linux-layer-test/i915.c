@@ -137,6 +137,8 @@ show_a_picture(void)
 			(void*)(unsigned long)sPictures[i].address, sPictures[i].bytes,
 			1000 + i) == 0);
 	}
+	/* what app_server draws into */
+	sCommit.main_buffer = sPictures[1].number;
 	for (i = 0; i < 4; i++) {
 		sCommit.outputs[0].buffer = sPictures[i % 2].number;
 		CHECK(r5_drm_screen_commit(sScreen, &sCommit, 1) == R5_CORE_OK);
@@ -152,6 +154,71 @@ show_a_picture(void)
 	for (i = 0; i < 100 && r5_drm_screen_frames(sScreen) < 4; i++)
 		lx_haiku_snooze(20000);
 	CHECK(r5_drm_screen_frames(sScreen) >= 4);
+}
+
+
+/* what app_server's accelerant does: show another picture, and wait for it */
+int
+i915_flip(unsigned int number)
+{
+	const u32 panel = sCommit.outputs[0].connector;
+	const int status = r5_drm_screen_flip(sScreen, panel,
+		number != 0 ? number : sPictures[1].number);
+	int i;
+
+	for (i = 0; i < 1000 && r5_drm_screen_flip_pending(sScreen, panel) == 1; i++)
+		lx_haiku_snooze(1000);
+	CHECK(r5_drm_screen_flip_pending(sScreen, panel) == 0);
+	return status;
+}
+
+
+/* the card draws the pointer over the picture, also while that flips */
+void
+i915_pointer(void)
+{
+	struct r5_screen_cursor pointer = {
+		.connector = sCommit.outputs[0].connector, .width = 64, .height = 64
+	};
+	struct r5_screen_buffer images[2];
+	struct r5_screen_info info;
+	unsigned int is;
+	int x, y, side, i;
+
+	r5_drm_screen_info(sScreen, &info);
+	CHECK(info.max_cursor == 256);
+	for (i = 0; i < 2; i++) {
+		images[i] = (struct r5_screen_buffer){ .width = 64, .height = 64 };
+		CHECK(r5_drm_screen_buffer_create(sScreen, &images[i]) == R5_CORE_OK);
+		CHECK(host_program(PROGRAM_FILL, (void*)(unsigned long)images[i].address,
+			images[i].bytes, 5000 + i) == 0);
+	}
+	for (i = 0; i < 40; i++) {
+		pointer.buffer = images[i / 5 % 2].number;
+		pointer.x = i * 45 - 20;
+		pointer.y = i * 30 - 10;
+		CHECK(r5_drm_screen_cursor(sScreen, &pointer) == R5_CORE_OK);
+		is = intel_card_pointer(&x, &y, &side);
+		if (is != 5000 + i / 5 % 2 || x != pointer.x || y != pointer.y
+				|| side != 64) {
+			printk("i915: pointer %d is %u at %d, %d, side %d\n", i, is, x, y,
+				side);
+			host_fail("the pointer is not right");
+		}
+		if (i % 3 == 0) {
+			CHECK(i915_flip(sPictures[i / 3 % 2].number) == R5_CORE_OK);
+			see(&sPictures[i / 3 % 2], 1000 + i / 3 % 2);
+		}
+	}
+	pointer.buffer = 0;
+	CHECK(r5_drm_screen_cursor(sScreen, &pointer) == R5_CORE_OK);
+	CHECK(intel_card_pointer(&x, &y, &side) == 0 && side == 0);
+	CHECK(i915_flip(0) == R5_CORE_OK);
+	for (i = 0; i < 2; i++) {
+		CHECK(r5_drm_screen_buffer_delete(sScreen, images[i].number)
+			== R5_CORE_OK);
+		host_area_gone((void*)(unsigned long)images[i].address);
+	}
 }
 
 

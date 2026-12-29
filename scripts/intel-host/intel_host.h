@@ -247,6 +247,8 @@ static inline bool get_driver_boolean_parameter(void*, const char*, bool unknown
 #	define B_SYSTEM_TEAM 1
 #endif
 struct image_info { char name[1024]; };
+extern const char* gRevision;
+static inline const char* get_haiku_revision() { return gRevision; }
 static inline bool get_safemode_boolean(const char*, bool byDefault) { return byDefault; }
 static inline status_t get_next_image_info(int32, int32*, image_info*) { return B_BAD_VALUE; }
 static inline void* get_boot_item(const char*, size_t*) { return NULL; }
