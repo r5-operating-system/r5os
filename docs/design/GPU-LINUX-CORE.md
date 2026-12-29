@@ -21,7 +21,9 @@ The owner, 28 Dec 2026:
 - **No Linux kernel.** R5 runs on its own kernel, from Haiku. No Linux kernel runs in it, under it or beside it, also not in a virtual machine. What this design takes from Linux is the MIT driver files, built into an R5 driver. The owner confirmed on 28 Dec 2026 that this is allowed.
 - Little work for a new card: mostly data and a test.
 
-The native points are requirements here, not wishes. The word used below:
+The owner, 29 Dec 2026: **compatibility goes before nativeness for now.** Where the two are at odds, more cards and more functions that work come first. For the boundary that means "calls of Linux, where needed" in section 3. The other points above stay. Speed is measured last, when everything works.
+
+The words used below:
 
 - **Core:** the MIT files of Linux's `i915` or `amdgpu`, and the shared DRM files they need.
 - **Layer:** the kernel calls the core expects, made from Haiku kernel calls.
@@ -34,7 +36,7 @@ The native points are requirements here, not wishes. The word used below:
 | Can `i915` leave the screen alone? | **Yes, by its source.** It has a state "this chip has no display", and then skips its display code. Four things are still shared with R5's screen driver and need a rule each, and `intel_extreme` itself has to change first: today it lets go of the card when app_server closes it (section 5). |
 | Can `amdgpu` leave the screen alone? | **It can be built without its display part,** but R5's screen code then needs services that only the owner of the card can give, and R5's screen code knows one AMD display generation. For new AMD cards that is the wrong split (section 6). |
 | Can the compositor and the sensors stay as they are? | **Almost.** The shell answers R5's own calls. Three places in R5 recognise a card by the driver's name and must ask for the vendor instead (section 8). |
-| Does anything of Linux come out of the driver? | No. An earlier idea, that the R5 DRM library hands Linux's calls on, is dropped. |
+| Does anything of Linux come out of the driver? | For programs no. Since 29 Dec 2026 the R5 DRM library and Mesa may use a call of Linux where R5's own call stands in the way (section 3). |
 | Is it as fast? | Not measured. The drawing is done by the same card and the same Mesa. Section 9 names where time can be lost and how the proof measures it. |
 
 ## 3. The shape
@@ -59,13 +61,27 @@ One kernel add-on per vendor, with core, layer and shell in it. The two add-ons 
 | Rule | How it is checked |
 |---|---|
 | The only nodes are `/dev/gpu/<driver>/<n>` and `/dev/sensors/gpu/<driver>/<n>`. No `/dev/dri` | Host test on the published names |
-| The only calls are those of `r5_gpu.h`. A DRM call number is refused | Host test that sends DRM numbers |
+| The calls are those of `r5_gpu.h`, and the calls of Linux on the list below. Every other DRM call number is refused | Host test that sends DRM numbers |
 | No program, library or other driver includes a header of the core or the layer | A policy check in `scripts/check-pr-policy.py` |
 | The add-on exports only the driver hooks and its one module | A check of the symbol table after the link |
 | Settings are R5's: `gpu false` and the like. Linux's module parameters are set in the shell's source, never read from a file | Review |
 | Log lines start with the R5 driver's name. The core's own messages come out only with `gpu_debug true` | Review |
 | The kernel gets no change that only the layer needs | Review |
 | R5 starts and draws without the add-on: with R5's own driver, or in software | Test in QEMU, with and without the package |
+
+### Calls of Linux, where needed
+
+The owner's choice, 29 Dec 2026: Mesa and the R5 DRM library may use Linux's calls directly where that is needed. Needed means that a card or a function does not work, or not well, because R5's call lacks something. What works already is not rebuilt.
+
+- **One call at a time.** Each has a line in the table below, with what did not work without it. A call that is not in the table is refused.
+- **The same node,** `/dev/gpu/<driver>/<n>`. There is still no `/dev/dri`.
+- **The same checks.** The shell takes the call first: the rights of the file, the limits on memory, every address and size that comes from a program. Only then does the core get it. A call that cannot be checked that way is not let through. Each has a host test with wrong values.
+- **Only Linux's MIT headers** describe the calls (`i915_drm.h`, `amdgpu_drm.h`, `drm.h`).
+- **Programs do not see it.** They use OpenGL, Vulkan and Haiku's kits. A program that wants to run on R5 does not call the driver itself.
+
+| Call | Maker | What did not work without it |
+|---|---|---|
+| None yet | | |
 
 ### What a person sees
 
@@ -104,7 +120,7 @@ The owner, 28 Dec 2026: R5 has to do this better than air/OS, so more native. ai
 
 | Step | What | |
 |---|---|---|
-| 1 | Everything outside the driver is R5's: the node, the calls, the settings, the names, the log. The tables above | **Required** |
+| 1 | Everything outside the driver is R5's: the node, the settings, the names, the log, and the calls but for the list above | **Required** |
 | 2 | The layer is Haiku code. Waiting, memory, timers and interrupts use what Haiku's kernel has. It holds only what the core calls, has no GPL file and has its own tests (section 17) | **Required** |
 | 3 | Sharing out memory and jobs moves from the core to R5's own code | Later, and only if a measurement shows a gain: it cuts into the core, and every update has to be fitted to it |
 | 4 | The core is written again as a Haiku driver | No: that is a driver per family again |
