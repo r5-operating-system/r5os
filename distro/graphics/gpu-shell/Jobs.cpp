@@ -460,19 +460,25 @@ Card::_RetireJobs()
 	}
 	if (!ended)
 		return;
-
-	// now that all of them are off the list
-	for (File* file = fFiles; file != NULL; file = file->fNext) {
-		if (file->fFinished <= file->fRetired)
-			continue;
-		uint64 retired = r5_sched_retired(fJobs, kMaxJobs, file,
-			file->fFinished);
-		if (retired > file->fRetired) {
-			file->fRetired = retired;
-			file->fDirty = true;
-		}
-	}
+	for (File* file = fFiles; file != NULL; file = file->fNext)
+		_UpdateRetired(file);
 	_WakeWaiters();
+}
+
+
+/*!	The number up to which all jobs of the file are done, for its fence page. When
+	the jobs that ended are off the list.
+*/
+void
+Card::_UpdateRetired(File* file)
+{
+	if (file->fFinished <= file->fRetired)
+		return;
+	uint64 retired = r5_sched_retired(fJobs, kMaxJobs, file, file->fFinished);
+	if (retired > file->fRetired) {
+		file->fRetired = retired;
+		file->fDirty = true;
+	}
 }
 
 
@@ -576,7 +582,10 @@ Card::_EndQueue(File* file, uint64 last)
 			continue;
 		_SetPoints(&job);
 		_EndJob(&job);
+		if (job.sched > file->fFinished)
+			file->fFinished = job.sched;
 	}
+	_UpdateRetired(file);
 	_WakeWaiters();
 }
 

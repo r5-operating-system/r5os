@@ -69,6 +69,7 @@ r5_gpu_backend_ops gR5GpuOps;
 static bool gUsable = true;
 static bool gFull;
 static bool gFails;
+static bool gComparing;		// the jobs of the two are the same
 
 
 extern "C" void
@@ -515,7 +516,11 @@ core_submit(r5_core_file* file, const r5_core_job* job, r5_core_fence** _fence)
 {
 	if (job->ring == 1 && gFull)
 		return R5_CORE_BUSY;
-	if (job->ring == 1 && gFails)
+	// R5's own core still keeps a job that waits, so the ring cannot refuse it.
+	bool waits = false;
+	for (uint32 i = 0; i < job->wait_count; i++)
+		waits |= job->waits[i]->state == R5_CORE_RUNS;
+	if (job->ring == 1 && gFails && !waits)
 		return R5_CORE_FAILED;
 	if (file->lost)
 		return R5_CORE_LOST;
@@ -655,6 +660,24 @@ new_job(uint64 sched)
 }
 
 
+/* R5's own core ended this one after 15 seconds in its queue. The shell had
+ * already given it to the card. */
+static uint64
+given_up(const r5_core_fence* fence)
+{
+	uint64 sched = 0;
+	for (uint32 i = 0; i < R5Shell::kMaxJobs; i++) {
+		if (gCard->fJobs[i].live && gCard->fJobs[i].fence == fence)
+			sched = gCard->fJobs[i].sched;
+	}
+	for (uint32 i = 0; i < kMaxJob; i++) {
+		if (sJobs[i].live && sJobs[i].sched == sched)
+			return 0;
+	}
+	return sched;
+}
+
+
 static void
 new_finish(uint64 sched, int state = R5_CORE_DONE)
 {
@@ -672,6 +695,9 @@ new_finish(uint64 sched, int state = R5_CORE_DONE)
 	for (uint32 i = 0; i < job->waitCount; i++)
 		timeline |= !job->waits[i].binary;
 	for (r5_core_fence* wait : job->fence->waits) {
+		if (gComparing && !timeline && wait->state == R5_CORE_RUNS
+			&& given_up(wait) != 0)
+			new_finish(given_up(wait));
 		CHECK("a job starts after what it waits for",
 			timeline || wait->state != R5_CORE_RUNS);
 	}
@@ -690,8 +716,10 @@ new_queue_waiting()
 }
 
 
-/* The same jobs wait in the queues of both, and none for another file: that
- * could go on when the job of the other fails. */
+/* The same jobs wait in the queues of both, and none could go on when another
+ * one fails: not for another file, and not after a job of a context that is gone.
+ * It may wait for a job that runs. The shell then gives it to the card, and R5's
+ * own core also ends that one after 15 seconds. */
 static bool
 same_queues()
 {
@@ -704,8 +732,18 @@ same_queues()
 	}
 	for (uint32 i = 0; i < R5Shell::kMaxJobs; i++) {
 		const R5Shell::Job& job = gCard->fJobs[i];
-		for (uint32 k = 0; job.live && k < job.signalCount; k++) {
+		if (!job.live)
+			continue;
+		for (uint32 k = 0; k < job.signalCount; k++) {
 			if (job.signals[k] != NULL && job.signals[k]->owner != job.owner)
+				return false;
+		}
+		if (job.written || job.sched > job.owner->fOldContext)
+			continue;
+		for (uint32 k = 0; k < R5Shell::kMaxJobs; k++) {
+			const R5Shell::Job& next = gCard->fJobs[k];
+			if (next.live && !next.written && next.owner == job.owner
+				&& next.sched > job.owner->fOldContext)
 				return false;
 		}
 	}
@@ -720,7 +758,6 @@ struct Pair {
 	gpu_client*		old;
 	R5Shell::File*	neu;
 	team_id			team;
-	bool			lost;		/* once */
 	std::map<uint32, uint32>	handles;		/* old: new */
 	std::vector<uint32>			olds;
 	std::vector<uint64>			sequences;
@@ -749,11 +786,24 @@ static bool gSecond;
 static uint32 gWaitRandom;
 
 
+/* R5's own core gives a job up when its ring is full for 100 ms. The shell does
+ * not while the ring works, so here the ring was never full for so long. */
+static void
+old_ring_works()
+{
+	for (uint32 i = 0; i < kMaxJob; i++) {
+		if (sJobs[i].live && !sJobs[i].written && sJobs[i].roomSince != 0)
+			sJobs[i].roomSince = gHostNow;
+	}
+}
+
+
 static void
 during_wait(bigtime_t timeout)
 {
 	gHostNow += timeout < 1000000 ? max_c(timeout, 1) : 1000000;
 	gFull = false;
+	old_ring_works();
 	if (!gSecond) {
 		gWaitRandom = gWaitRandom * 1103515245 + 12345;
 		uint64 done = old_finish((gWaitRandom >> 8) & 1);
@@ -1380,13 +1430,8 @@ compare_pages()
 			&& old->version == neu->version && old->flags == neu->flags
 			&& old->generation == neu->generation
 			&& old->slot_count == neu->slot_count);
-		// R5's own core forgets this when a job ends in a queue, or when
-		// another file's job was the last one it waited for.
-		pair->lost |= pair->neu->fLost;
-		CHECK("the last job", neu->retired == pair->neu->fRetired
-			&& (old->retired == neu->retired
-				|| (old->retired < neu->retired && (pair->lost
-					|| pair->old->retired == neu->retired))));
+		CHECK("the last job", old->retired == neu->retired
+			&& neu->retired == pair->neu->fRetired);
 		for (uint32 i = 0; i < R5_GPU_FENCE_SLOTS; i++) {
 			CHECK("a slot of the page", memcmp(&old->slot[i], &neu->slot[i],
 				sizeof(old->slot[i])) == 0);
@@ -1480,6 +1525,7 @@ random_calls(int steps)
 			gCard->Retire();
 			if (same_queues()) {
 				gHostNow += kFreeWaitUs + 1;
+				old_ring_works();
 				dprintf("the clock jumps\n");
 			}
 			for (int i = 0; i < 2; i++) {
@@ -1820,6 +1866,10 @@ simple_file(team_id team)
 
 
 /* "wait" and "signal" are points of object 1 and 2; 0 is none. */
+/* For the wait of simple_submit(): the last job of object 1. */
+static const uint64 kLast = ~0ull;
+
+
 static status_t
 simple_submit(R5Shell::File* file, uint32 ring, uint64 wait, uint64 signal,
 	uint64* _sequence = NULL)
@@ -1833,7 +1883,7 @@ simple_submit(R5Shell::File* file, uint32 ring, uint64 wait, uint64 signal,
 	memset(&waits, 0, sizeof(waits));
 	memset(&signals, 0, sizeof(signals));
 	waits.handle = 1;
-	waits.point = wait;
+	waits.point = wait != kLast ? wait : 0;
 	signals.handle = 2;
 	signals.point = signal;
 	r5_gpu_cs cs = make<r5_gpu_cs>();
@@ -2233,6 +2283,7 @@ test_old_context()
 	gHostNow += R5Shell::kRoomWait;
 	gCard->Retire();
 	CHECK("only the old ones ended", !file->fLost && live_jobs(false) == 1
+		&& file->fRetired == third - 1
 		&& new_job(third) != NULL && file->fSyncs[1].point == 12);
 	gFull = false;
 	CHECK("its turn", simple_sync(file, R5_GPU_SYNCOBJ_SIGNAL, 1, 9) == B_OK);
@@ -2521,6 +2572,23 @@ test_details()
 		== B_OK);
 	gCard->Free(other);
 
+	// a job that waits for the last one of an object
+	CHECK("a job", simple_submit(file, 0, 0, 0, &job[0]) == B_OK
+		&& simple_follow(file, 1, job[0]) == B_OK
+		&& simple_submit(file, 1, kLast, 0, &job[1]) == B_OK);
+	CHECK("the card knows", new_job(job[1])->fence->waits.size() == 1
+		&& new_job(job[1])->fence->waits[0] == new_job(job[0])->fence);
+	finish(job[0]);
+	finish(job[1]);
+	CHECK("nobody gave it one", simple_sync(file, R5_GPU_SYNCOBJ_RESET, 1, 0)
+			== B_OK
+		&& simple_submit(file, 1, kLast, 0, &job[0]) == B_OK
+		&& live_jobs(false) == 1);
+	CHECK("now it runs", simple_sync(file, R5_GPU_SYNCOBJ_SIGNAL, 1, 1) == B_OK);
+	gCard->Retire();
+	CHECK("and is with the card", live_jobs(false) == 0);
+	finish(job[0]);
+
 	// a job that is done, before the shell looked
 	// (points above every job, which object 2 followed before)
 	const uint64 point = 1ull << 40;
@@ -2680,8 +2748,10 @@ main(int argc, char** argv)
 		gRandom = seed + i;
 		new_init(i % 4 == 3);
 		gCard->fHighest = sHighestSched;
+		gComparing = true;
 		random_calls(12000);
 		close_all();
+		gComparing = false;
 		delete gCard;
 		gCard = NULL;
 		for (team_id team = 3; team < 6; team++)

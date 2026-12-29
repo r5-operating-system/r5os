@@ -252,6 +252,7 @@ private:
 			uint32				_Pump();
 			void				_FindEnded();
 			void				_RetireJobs();
+			void				_UpdateRetired(File* file);
 			void				_CountBusy(uint32 ring);
 			uint64				_BusyNow(uint32 ring, bigtime_t now) const;
 			void				_SetPoints(Job* job);
