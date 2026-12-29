@@ -660,6 +660,11 @@ VMCache::VMCache()
 	:
 	fCacheRef(NULL)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fLiveCount = NULL;
+	// SPDX-SnippetEnd
 }
 
 
@@ -786,7 +791,14 @@ VMCache::Delete()
 
 	rw_lock_write_unlock(&sCacheListLock);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	int32* liveCount = fLiveCount;
 	DeleteObject();
+	if (liveCount != NULL)
+		atomic_add(liveCount, -1);
+	// SPDX-SnippetEnd
 }
 
 

@@ -1,0 +1,622 @@
+/*
+ * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ *
+ * The card and its open files: they come, call and go.
+ */
+
+
+#include "Shell.h"
+
+#include <errno.h>
+#include <new>
+#include <string.h>
+
+#include <kernel.h>
+#include <KernelExport.h>
+#include <team.h>
+
+
+namespace R5Shell {
+
+
+// #pragma mark - Card
+
+
+Card::Card(r5_core_card* core, const r5_core_ops* ops, const Settings& settings)
+	:
+	fCore(core),
+	fOps(ops),
+	fSettings(settings),
+	fTeamUses(NULL),
+	fWakeUp(-1),
+	fAwake(0),
+	fWakes(0),
+	fThread(-1),
+	fQuit(0),
+	fLost(false),
+	fFiles(NULL),
+	fParked(NULL),
+	fHandles(0),
+	fAllMemory(NULL),
+	fMemories(0),
+	fTokens(0),
+	fHighest(0),
+	fWaiters(NULL),
+	fAllDirty(false)
+{
+	memset(&fFacts, 0, sizeof(fFacts));
+	memset(fUsed, 0, sizeof(fUsed));
+	memset(fJobs, 0, sizeof(fJobs));
+	memset(fBusy, 0, sizeof(fBusy));
+	memset(fBusyEdge, 0, sizeof(fBusyEdge));
+	memset(fFenceTeams, 0, sizeof(fFenceTeams));
+	mutex_init(&fLock, "r5 gpu shell");
+	mutex_init(&fTeamLock, "r5 gpu shell teams");
+	fRoom.Init(this, "r5 gpu job");
+
+	fOps->facts(fCore, &fFacts);
+	r5_share_limits_default(&fLimits);
+	r5_share_limits limits = fLimits;
+	if (fFacts.max_buffers != 0)
+		limits.max_bo = fFacts.max_buffers;
+	if (fFacts.max_file_buffers != 0)
+		limits.max_file_bo = fFacts.max_file_buffers;
+	if (fFacts.max_buffer_bytes != 0)
+		limits.max_bo_bytes = fFacts.max_buffer_bytes;
+	if (r5_share_limits_ok(&limits))
+		fLimits = limits;
+
+	// what the rest of the shell may count on
+	r5_gpu_engine_table& engines = fFacts.engines;
+	uint32 rings = min_c(engines.ring_count, R5_GPU_RING_MAX);
+	engines.ring_count = 0;
+	for (uint32 i = 0; i < rings; i++) {
+		if (engines.ring[i].ring < R5_GPU_RING_MAX && engines.ring[i].engine > 0
+			&& engines.ring[i].engine <= R5_GPU_ENGINE_MAX)
+			engines.ring[engines.ring_count++] = engines.ring[i];
+	}
+	engines.format_count = min_c(engines.format_count,
+		R5_GPU_VIDEO_FORMAT_MAX);
+}
+
+
+Card::~Card()
+{
+	atomic_set(&fQuit, 1);
+	if (fThread >= 0) {
+		_Wake();
+		wait_for_thread(fThread, NULL);
+	}
+
+	_WaitToEnter();
+	// What still runs is the core's; it stops the card after this.
+	_Lock();
+	for (uint32 i = 0; i < kMaxJobs; i++) {
+		if (fJobs[i].live)
+			_EndJob(&fJobs[i]);
+	}
+	_ReleaseParked();
+	for (uint32 i = 0; i < kFenceTeams; i++) {
+		if (fFenceTeams[i].live)
+			_DropPages(&fFenceTeams[i]);
+	}
+	_Unlock();
+
+	if (fWakeUp >= 0)
+		delete_sem(fWakeUp);
+	mutex_destroy(&fTeamLock);
+	mutex_destroy(&fLock);
+}
+
+
+status_t
+Card::Init()
+{
+	fWakeUp = create_sem(0, "r5 gpu shell wake up");
+	if (fWakeUp < 0)
+		return fWakeUp;
+	// as the core of R5's own drivers (kRetirePriorityDefault)
+	fThread = spawn_kernel_thread(_RetireThread, "r5 gpu shell", 20, this);
+	if (fThread < 0)
+		return fThread;
+	return resume_thread(fThread);
+}
+
+
+status_t
+Card::Open(File** _file)
+{
+	status_t status = _Enter();
+	if (status != B_OK)
+		return status;
+
+	team_id team = team_get_current_team_id();
+	uid_t uid = geteuid();
+	File* file = new(std::nothrow) File(team, uid);
+	if (file == NULL)
+		return B_NO_MEMORY;
+	status = file->Init(fLimits.max_file_bo);
+	if (status != B_OK) {
+		delete file;
+		return status;
+	}
+
+	_Lock();
+	uint32 ofTeam = 0;
+	uint32 ofUser = 0;
+	for (File* other = fFiles; other != NULL; other = other->fNext) {
+		if (other->fUid != uid)
+			continue;
+		ofUser++;
+		if (other->fTeam == team)
+			ofTeam++;
+	}
+	if (uid != 0 && (ofTeam >= kMaxTeamFiles || ofUser >= kMaxUserFiles)) {
+		_Unlock();
+		delete file;
+		return _Refuse("open", "files", B_NO_MORE_FDS);
+	}
+	file->fNext = fFiles;
+	fFiles = file;
+	_Unlock();
+
+	status = _JoinTeam(file, team);
+	if (status == B_OK) {
+		status = to_status(fOps->file_open(fCore, &file->fCore));
+		if (status != B_OK)
+			_LeaveTeams(file);
+	}
+	if (status != B_OK) {
+		_Lock();
+		_Remove(file);
+		_Unlock();
+		delete file;
+		return _Refuse("open", "core", status);
+	}
+	*_file = file;
+	return B_OK;
+}
+
+
+void
+Card::Free(File* file)
+{
+	_WaitToEnter();
+	_Lock();
+	_ClosePage(file);
+
+	// what waits in its queue does not run any more
+	for (uint32 i = 0; i < kMaxJobs; i++) {
+		if (fJobs[i].live && !fJobs[i].written && fJobs[i].owner == file) {
+			_SetPoints(&fJobs[i]);
+			_EndJob(&fJobs[i]);
+		}
+	}
+	_RetireJobs();
+	// An object may follow the job of another file (SYNCOBJ_FENCE).
+	for (uint32 i = 0; i < kMaxJobs; i++) {
+		Job& job = fJobs[i];
+		if (!job.live)
+			continue;
+		if (job.owner == file)
+			job.owner = NULL;
+		for (uint32 k = 0; k < job.signalCount; k++) {
+			if (job.signals[k] != NULL && job.signals[k]->owner == file)
+				job.signals[k] = NULL;
+		}
+	}
+
+	for (uint32 i = 0; i < R5_SHARE_EXPORTS_PER_FILE; i++)
+		_RemoveExport(file, i);
+	for (uint32 i = 1; i <= file->fMaxHandles && file->fHandleCount > 0; i++) {
+		if (file->HandleFor(i) != NULL)
+			_RemoveHandle(file, i);
+	}
+	// The addresses go with the core's file.
+	for (Handle* handle = fParked; handle != NULL; handle = handle->next) {
+		if (handle->file == file) {
+			handle->file = NULL;
+			handle->ranges = 0;
+		}
+	}
+	for (Memory* memory = fAllMemory; memory != NULL; memory = memory->next) {
+		if (memory->creator == file)
+			memory->creator = NULL;
+	}
+	_Remove(file);
+	_WakeWaiters();
+	_Unlock();
+
+	fOps->file_close(file->fCore);
+	_LeaveTeams(file);
+	delete file;
+}
+
+
+status_t
+Card::Control(File* file, uint32 op, void* buffer, size_t length)
+{
+	status_t status = _Enter();
+	if (status != B_OK)
+		return status;
+
+	// a child that got the file with fork()
+	const team_id team = team_get_current_team_id();
+	if (team != file->fTeam) {
+		status = _JoinTeam(file, team);
+		if (status != B_OK)
+			return status;
+	}
+
+	switch (op) {
+		case R5_GPU_GET_INFO:
+			return _Info(file, buffer, length);
+		case R5_GPU_GET_COUNTERS:
+			return _Counters(file, buffer, length);
+		case R5_GPU_RING_FILL:
+			return _RingFill(buffer, length);
+		case R5_GPU_IH_COUNTS:
+			return _InterruptCounts(buffer, length);
+		case R5_GPU_GET_SENSORS:
+		case R5_GPU_GET_ACTIVITY:
+		case R5_GPU_GET_CLIENTS:
+			return SensorControl(op, buffer, length);
+	}
+	if (!fSettings.render)
+		return B_NOT_ALLOWED;
+
+	switch (op) {
+		// these need no lock, or not all of the time
+		case R5_GPU_READ_REG:
+			return _ReadRegister(buffer, length);
+		case R5_GPU_BO_CREATE:
+			return _CreateBuffer(file, buffer, length);
+	}
+	_Lock();
+	status = _Dispatch(file, op, buffer, length);
+	_Unlock();
+	return status;
+}
+
+
+status_t
+Card::SensorControl(uint32 op, void* buffer, size_t length)
+{
+	if (!fSettings.sensors)
+		return B_NOT_ALLOWED;
+	status_t status = _Enter();
+	if (status != B_OK)
+		return status;
+	switch (op) {
+		case R5_GPU_GET_SENSORS:
+			return _Sensors(buffer, length);
+		case R5_GPU_GET_ACTIVITY:
+			return _Activity(buffer, length);
+		case R5_GPU_GET_CLIENTS:
+			return _Clients(buffer, length);
+	}
+	return B_NOT_ALLOWED;
+}
+
+
+bigtime_t
+Card::Retire()
+{
+	atomic_add(&fWakes, 1);
+	_Lock();
+	if (!fLost && fOps->lost(fCore) != 0)
+		_LoseCard();
+	_RetireJobs();
+	if (_Pump() > 0)
+		_RetireJobs();
+	_ReleaseParked();
+	bool exports = _PurgeExports(system_time());
+
+	bigtime_t again = exports ? 1000000 : B_INFINITE_TIMEOUT;
+	for (uint32 i = 0; i < kMaxJobs; i++) {
+		if (!fJobs[i].live)
+			continue;
+		// It may wait for room, which nobody says; or for too long.
+		if (!fJobs[i].written) {
+			again = 2000;
+			break;
+		}
+		// A card that is gone does not say so either.
+		again = 1000000;
+	}
+	_Unlock();
+	return again;
+}
+
+
+//! Before a thread calls the core, which may have to make something for it.
+status_t
+Card::_Enter()
+{
+	return fOps->enter != NULL ? to_status(fOps->enter(fCore)) : B_OK;
+}
+
+
+//! The same where the caller cannot hear that there is no memory.
+void
+Card::_WaitToEnter()
+{
+	while (_Enter() != B_OK)
+		snooze(10000);
+}
+
+
+void
+Card::_Lock()
+{
+	mutex_lock(&fLock);
+}
+
+
+/*!	Before anybody else can have the lock, every fence page shows what it leaves
+	behind.
+*/
+void
+Card::_Unlock()
+{
+	for (File* file = fFiles; file != NULL; file = file->fNext) {
+		if (file->fFenceTeam == NULL || (!fAllDirty && !file->fDirty))
+			continue;
+		file->fDirty = false;
+		_PublishPage(file);
+	}
+	fAllDirty = false;
+	mutex_unlock(&fLock);
+}
+
+
+/*! From anywhere, also with interrupts off. */
+void
+Card::_Wake()
+{
+	if (atomic_get_and_set(&fAwake, 1) == 0)
+		release_sem_etc(fWakeUp, 1, B_DO_NOT_RESCHEDULE);
+}
+
+
+/*static*/ void
+Card::_FenceHook(void* cookie)
+{
+	((Card*)cookie)->_Wake();
+}
+
+
+/*static*/ status_t
+Card::_RetireThread(void* data)
+{
+	Card* card = (Card*)data;
+	card->_WaitToEnter();
+	bigtime_t timeout = 0;
+	while (atomic_get(&card->fQuit) == 0) {
+		acquire_sem_etc(card->fWakeUp, 1, B_RELATIVE_TIMEOUT, timeout);
+		// before it looks: what is done from now on wakes it again
+		atomic_set(&card->fAwake, 0);
+		if (atomic_get(&card->fQuit) == 0)
+			timeout = card->Retire();
+	}
+	return B_OK;
+}
+
+
+status_t
+Card::_Refuse(const char* call, const char* why, status_t status)
+{
+	if (fSettings.debug) {
+		dprintf("%s: %s refused, %s: %s\n", fSettings.driver, call, why,
+			strerror(status));
+	}
+	return status;
+}
+
+
+bool
+Card::_Gone(const File* file) const
+{
+	return fLost || file->fLost;
+}
+
+
+/*! An older R5 DRM library would read our numbers as something else. */
+bool
+Card::_OldVersion(File* file, const char* call, uint32 version)
+{
+	if (r5_sched_version_ok(version, R5_GPU_SEQUENCE_VERSION))
+		return false;
+	if (!file->fVersionLogged) {
+		file->fVersionLogged = true;
+		dprintf("%s: %s version %" B_PRIu32 " of an older R5 DRM library "
+			"refused\n", fSettings.driver, call, version);
+	}
+	return true;
+}
+
+
+status_t
+Card::_Dispatch(File* file, uint32 op, void* buffer, size_t length)
+{
+	switch (op) {
+		case R5_GPU_BO_FREE:
+			return _FreeBuffer(file, buffer, length);
+		case R5_GPU_BO_MAP:
+			return _MapBuffer(file, buffer, length);
+		case R5_GPU_VA_MAP:
+			return _MapCall(file, buffer, length);
+		case R5_GPU_VA_UNMAP:
+			return _UnmapCall(file, buffer, length);
+		case R5_GPU_VA_REPLACE:
+			return _ReplaceCall(file, buffer, length, false);
+		case R5_GPU_VA_CLEAR:
+			return _ReplaceCall(file, buffer, length, true);
+		case R5_GPU_BO_EXPORT:
+			return _Export(file, buffer, length);
+		case R5_GPU_BO_IMPORT:
+			return _Import(file, buffer, length);
+		case R5_GPU_BO_PRESENT_MARK:
+			return _Mark(file, buffer, length);
+		case R5_GPU_BO_FENCE:
+			return _BufferFence(file, buffer, length);
+	}
+
+	// the others may change what is on its fence page
+	file->fDirty = true;
+	switch (op) {
+		case R5_GPU_CTX_CREATE:
+			return _CreateContext(file, buffer, length);
+		case R5_GPU_CTX_DESTROY:
+			return _DestroyContext(file, buffer, length);
+		case R5_GPU_CS_SUBMIT:
+			return _Submit(file, buffer, length);
+		case R5_GPU_FENCE_WAIT:
+			return _WaitFence(file, buffer, length);
+		case R5_GPU_FENCE_PAGE:
+			return _FencePage(file, buffer, length);
+		case R5_GPU_SYNCOBJ_CREATE:
+		case R5_GPU_SYNCOBJ_DESTROY:
+		case R5_GPU_SYNCOBJ_WAIT:
+		case R5_GPU_SYNCOBJ_SIGNAL:
+		case R5_GPU_SYNCOBJ_RESET:
+		case R5_GPU_SYNCOBJ_QUERY:
+			return _SyncCall(file, op, buffer, length);
+		case R5_GPU_SYNCOBJ_WAIT_LIST:
+			return _WaitList(file, buffer, length);
+		case R5_GPU_SYNCOBJ_BATCH:
+			return _SyncBatch(file, buffer, length);
+		case R5_GPU_SYNCOBJ_TRANSFER:
+			return _Transfer(file, buffer, length);
+		case R5_GPU_SYNCOBJ_FENCE:
+			return _SyncFence(file, buffer, length);
+
+		// These look inside R5's own drivers, or show a picture.
+		case R5_GPU_SCANOUT_BO:
+		case R5_GPU_SELFTEST:
+		case R5_GPU_STAGE_P:
+		case R5_GPU_STAGE_R1:
+		case R5_GPU_DEBUG_SWITCH:
+		case R5_GPU_LOG_REGS:
+			return B_NOT_SUPPORTED;
+	}
+	return B_UNSUPPORTED;
+}
+
+
+void
+Card::_Remove(File* file)
+{
+	File** link = &fFiles;
+	while (*link != file)
+		link = &(*link)->fNext;
+	*link = file->fNext;
+}
+
+
+/*! From now on team_gone() is not for this team before the file is closed. */
+status_t
+Card::_JoinTeam(File* file, team_id team)
+{
+	if (fOps->team_gone == NULL)
+		return B_OK;
+	status_t status = B_OK;
+	mutex_lock(&fTeamLock);
+	TeamUse* use = fTeamUses;
+	while (use != NULL && (use->file != file || use->team != team))
+		use = use->next;
+	if (use == NULL) {
+		use = new(std::nothrow) TeamUse;
+		if (use != NULL) {
+			use->next = fTeamUses;
+			use->file = file;
+			use->team = team;
+			fTeamUses = use;
+		} else
+			status = B_NO_MEMORY;
+	}
+	mutex_unlock(&fTeamLock);
+	return status;
+}
+
+
+/*!	The file is closed for the core. The lock stays until the core has forgotten
+	the teams that have no other one, so none of them can come back meanwhile.
+*/
+void
+Card::_LeaveTeams(File* file)
+{
+	mutex_lock(&fTeamLock);
+	TeamUse** link = &fTeamUses;
+	while (*link != NULL) {
+		TeamUse* use = *link;
+		if (use->file != file) {
+			link = &use->next;
+			continue;
+		}
+		*link = use->next;
+		const TeamUse* other = fTeamUses;
+		while (other != NULL && other->team != use->team)
+			other = other->next;
+		if (other == NULL)
+			fOps->team_gone(fCore, use->team);
+		delete use;
+	}
+	mutex_unlock(&fTeamLock);
+}
+
+
+/*! A lost file without a context works again, when the core can do that. */
+void
+Card::_Renew(File* file)
+{
+	if (fLost || fOps->file_renew(file->fCore) != R5_CORE_OK)
+		return;
+	file->fLost = false;
+	file->fGuilty = false;
+	file->fStale = false;
+}
+
+
+status_t
+Card::_CreateContext(File* file, void* buffer, size_t length)
+{
+	r5_gpu_ctx in;
+	status_t status = copy_in(buffer, length, &in, sizeof(in));
+	if (status != B_OK)
+		return status;
+	if (file->fLost && file->fContexts == 0)
+		_Renew(file);
+	if (_Gone(file))
+		return ECANCELED;
+	in.context = 1;
+	status = copy_out(buffer, length, &in, sizeof(in));
+	if (status == B_OK && file->fContexts++ == 0)
+		file->fContextNumber++;
+	return status;
+}
+
+
+/*!	A file that was lost works again after its last context is gone. */
+status_t
+Card::_DestroyContext(File* file, void* buffer, size_t length)
+{
+	r5_gpu_ctx in;
+	status_t status = copy_in(buffer, length, &in, sizeof(in));
+	if (status != B_OK)
+		return status;
+	if (in.context != 1 || file->fContexts <= 0)
+		return B_BAD_VALUE;
+
+	file->fContexts--;
+	if (file->fContexts == 0) {
+		file->fOldContext = file->fLast;
+		if (file->fLost)
+			_Renew(file);
+	}
+	return B_OK;
+}
+
+
+}	// namespace R5Shell

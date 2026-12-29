@@ -126,7 +126,10 @@ from it, as in the policy checks:
   warnings and portability problems (uninitialised variables, null pointers,
   buffer overruns, leaks, use after free, mismatched allocation, overflowing
   shifts). When cppcheck cannot read part of a file without its headers, the
-  run lists that file as only partly checked.
+  run lists that file as only partly checked. A C file gets
+  `cppcheck-names.h` first: the macros that make memory or walk a list in
+  `distro/graphics/linux-layer`, which cppcheck would take for the use of a
+  pointer without a value.
 - **clang-tidy** on the changed files that `host-tests.py` built, with its
   `compile_commands.json`: the clang static analyzer and a few `bugprone`
   checks. A changed header is analysed through a built file that includes it
