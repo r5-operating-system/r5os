@@ -925,10 +925,8 @@ ntfs_fuse_rm(struct lowntfs_context *ctx, ino_t parent, const char *name,
 	enum RM_TYPES rm_type)
 {
 	ntfschar *uname = NULL;
-	ntfschar *ugname;
 	ntfs_inode *dir_ni = NULL, *ni = NULL;
 	int res = 0, uname_len;
-	int ugname_len;
 	u64 iref;
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -936,7 +934,6 @@ ntfs_fuse_rm(struct lowntfs_context *ctx, ino_t parent, const char *name,
 	ino_t ino = 0;
 #ifdef __HAIKU__
 	int* close_state = NULL;
-	u64 close_ghost = (u64)-1;
 	BOOL is_directory = FALSE;
 #endif
 // SPDX-SnippetEnd
@@ -955,6 +952,30 @@ ntfs_fuse_rm(struct lowntfs_context *ctx, ino_t parent, const char *name,
 		res = -EPERM;
 		goto exit;
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Coldfirex (RenkuOS)
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: GPL-2.0-or-later
+#ifdef __HAIKU__
+	if (!no_check_open) {
+		/* If the vnode isn't in memory, this loads it, which opens the file and
+		   the directories above it. An inode must not be opened twice, so this
+		   has to be done before they are opened here. */
+		u64 target = ntfs_fuse_inode_lookup(ctx, parent, name);
+		if (target == (u64)-1) {
+			res = -errno;
+			goto exit;
+		}
+		if (target >= FILE_first_user) {
+			close_state = ntfs_haiku_get_close_state(ctx, target);
+			if (close_state == NULL) {
+				res = -errno;
+				goto exit;
+			}
+		}
+	}
+#endif
+	// SPDX-SnippetEnd
 	/* Open parent directory. */
 	dir_ni = ntfs_inode_open(ctx->vol, INODE(parent));
 	if (!dir_ni) {
@@ -1051,13 +1072,15 @@ ntfs_fuse_rm(struct lowntfs_context *ctx, ino_t parent, const char *name,
 // SPDX-License-Identifier: MIT
 	is_directory = (ni->mrec->flags & MFT_RECORD_IS_DIRECTORY) != 0;
 	if (!no_check_open) {
-		close_state = ntfs_haiku_get_close_state(ctx, ino);
 		if (!is_directory && close_state && (*close_state & CLOSE_GHOST) == 0) {
 // SPDX-SnippetEnd
 #endif
 			/* file was open, create a ghost in unlink parent */
-			ntfs_inode *gni;
-			u64 gref;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 Coldfirex (RenkuOS)
+			// SPDX-License-Identifier: GPL-2.0-or-later
+			u64 ghost;
+			// SPDX-SnippetEnd
 
 			/* ni has to be closed for linking ghost */
 			if (ni) {
@@ -1067,38 +1090,26 @@ ntfs_fuse_rm(struct lowntfs_context *ctx, ino_t parent, const char *name,
 				}
 				ni = (ntfs_inode*)NULL;
 			}
-			*close_state |= CLOSE_GHOST;
-			u64 ghost = ++ctx->latest_ghost;
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-			close_ghost = ghost;
-// SPDX-SnippetEnd
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 Coldfirex (RenkuOS)
+			// SPDX-License-Identifier: GPL-2.0-or-later
+			/*
+			 * Use a name that doesn't exist. After a crash there may be
+			 * old ghosts, and one can even be the file to be removed.
+			 */
+			do {
+				ghost = ++ctx->latest_ghost;
+				sprintf(ghostname, ghostformat, ghost);
+			} while (ntfs_inode_lookup_by_mbsname(dir_ni, ghostname)
+				!= (u64)-1);
 
-			sprintf(ghostname,ghostformat,ghost);
-				/* Generate unicode filename. */
-			ugname = (ntfschar*)NULL;
-			ugname_len = ntfs_mbstoucs(ghostname, &ugname);
-			if (ugname_len < 0) {
+			if (ntfs_inode_close(dir_ni)) {
+				dir_ni = (ntfs_inode*)NULL;
 				res = -errno;
-				goto exit;
+				goto out;
 			}
-			/* sweep existing ghost if any, ignoring errors */
-			gref = ntfs_inode_lookup_by_mbsname(dir_ni, ghostname);
-			if (gref != (u64)-1) {
-				gni = ntfs_inode_open(ctx->vol, MREF(gref));
-				ntfs_delete(ctx->vol, (char*)NULL, gni, dir_ni,
-					 ugname, ugname_len);
-				/* ntfs_delete() always closes gni and dir_ni */
-				dir_ni = (ntfs_inode*)NULL;
-			} else {
-				if (ntfs_inode_close(dir_ni)) {
-					res = -errno;
-					goto out;
-				}
-				dir_ni = (ntfs_inode*)NULL;
-			}
-			free(ugname);
+			dir_ni = (ntfs_inode*)NULL;
+			// SPDX-SnippetEnd
 			res = ntfs_fuse_newlink(ctx, ino, parent, ghostname,
 					(struct fuse_entry_param*)NULL);
 			if (res)
@@ -1106,8 +1117,13 @@ ntfs_fuse_rm(struct lowntfs_context *ctx, ino_t parent, const char *name,
 
 #ifdef __HAIKU__
 			// We have to do this before the parent directory is reopened.
-			ntfs_haiku_put_close_state(ctx, ino, ghost);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 Coldfirex (RenkuOS)
+			// SPDX-License-Identifier: GPL-2.0-or-later
+			*close_state |= CLOSE_GHOST;
+			ntfs_haiku_put_close_state(ctx, parent, name, ghost);
 			close_state = NULL;
+			// SPDX-SnippetEnd
 #endif
 
 				/* now reopen then parent directory */
@@ -1160,7 +1176,7 @@ out :
 		   without recursively creating or deleting a ghost first. */
 		if (is_directory && res == 0)
 			*close_state |= CLOSE_UNLINKED;
-		ntfs_haiku_put_close_state(ctx, ino, close_ghost);
+		ntfs_haiku_put_close_state(ctx, parent, name, (u64)-1);
 	}
 // SPDX-SnippetEnd
 #endif
@@ -1274,8 +1290,13 @@ static int ntfs_fuse_safe_rename(struct lowntfs_context *ctx, ino_t ino,
 
 		ret = ntfs_fuse_rm(ctx, parent, name, RM_ANY | RM_NO_CHECK_OPEN);
 		if (ret) {
-			if (ntfs_fuse_rm(ctx, newparent, newname, RM_ANY))
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 Coldfirex (RenkuOS)
+			// SPDX-License-Identifier: GPL-2.0-or-later
+			if (ntfs_fuse_rm(ctx, newparent, newname,
+					RM_ANY | RM_NO_CHECK_OPEN))
 				goto err;
+			// SPDX-SnippetEnd
 			goto restore;
 		}
 	}
@@ -1295,9 +1316,13 @@ cleanup:
 		 * fail (unless concurrent access to directories when fuse
 		 * is multithreaded)
 		 */
-		if (ntfs_fuse_rm(ctx, newparent, tmp, RM_ANY) < 0)
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 Coldfirex (RenkuOS)
+		// SPDX-License-Identifier: GPL-2.0-or-later
+		if (ntfs_fuse_rm(ctx, newparent, tmp, RM_ANY | RM_NO_CHECK_OPEN))
 			ntfs_log_perror("Rename failed. Existing file '%s' still present "
 				"as '%s'", newname, tmp);
+		// SPDX-SnippetEnd
 	}
 	return	ret;
 }
@@ -1418,8 +1443,12 @@ int ntfs_fuse_rename(struct lowntfs_context *ctx, ino_t parent,
 			goto out;
 
 		ret = ntfs_fuse_rm(ctx, parent, name, RM_ANY | RM_NO_CHECK_OPEN);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 Coldfirex (RenkuOS)
+		// SPDX-License-Identifier: GPL-2.0-or-later
 		if (ret)
-			ntfs_fuse_rm(ctx, newparent, newname, RM_ANY);
+			ntfs_fuse_rm(ctx, newparent, newname, RM_ANY | RM_NO_CHECK_OPEN);
+		// SPDX-SnippetEnd
 	}
 out:
 #ifndef __HAIKU__

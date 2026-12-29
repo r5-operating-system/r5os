@@ -15,6 +15,11 @@
 #include <fs_cache.h>
 #include <fs_info.h>
 // SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Coldfirex (RenkuOS)
+// SPDX-License-Identifier: MIT
+#include <kernel.h>
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include <file_cache.h>
@@ -275,6 +280,11 @@ fs_mount(fs_volume* _volume, const char* device, uint32 flags,
 	// construct lowntfs_context
 	volume->lowntfs.haiku_fs_volume = _volume;
 	volume->lowntfs.current_close_state_vnode = NULL;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Coldfirex (RenkuOS)
+	// SPDX-License-Identifier: MIT
+	volume->lowntfs.busy_vnode = 0;
+	// SPDX-SnippetEnd
 
 	volume->lowntfs.vol = volume->ntfs;
 	volume->ntfs->abs_mnt_point = volume->lowntfs.abs_mnt_point = mountpoint;
@@ -524,6 +534,18 @@ fs_init_vnode(fs_volume* _volume, ino_t parent, ino_t nid, vnode** _vnode, bool 
 
 	vnodeDeleter.Detach();
 	*_vnode = node;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Coldfirex (RenkuOS)
+	// SPDX-License-Identifier: MIT
+	// tell those who are waiting for it
+	for (vnode_waiter* waiter = volume->waiters; waiter != NULL;
+			waiter = waiter->next) {
+		if (waiter->id == nid)
+			atomic_set(&waiter->loaded, 1);
+	}
+	// SPDX-SnippetEnd
+
 	return B_OK;
 }
 
@@ -575,8 +597,8 @@ fs_remove_vnode(fs_volume* _volume, fs_vnode* _node, bool reenter)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	int result = ntfs_fuse_release(&volume->lowntfs, node->parent_inode, node->inode,
-			node->lowntfs_close_state, node->lowntfs_ghost);
+	int result = ntfs_fuse_release(&volume->lowntfs, node->lowntfs_ghost_parent,
+			node->inode, node->lowntfs_close_state, node->lowntfs_ghost);
 	if (result != 0)
 		return ntfs_error(result);
 	// SPDX-SnippetEnd
@@ -587,44 +609,104 @@ fs_remove_vnode(fs_volume* _volume, fs_vnode* _node, bool reenter)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Coldfirex (RenkuOS)
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	get_vnode() for when the volume is locked. The VFS needs that lock to evict a
+	vnode (to write back its pages and to free it) and to load one, so this
+	cannot succeed for such a vnode. Then it returns B_BUSY, and the caller has to
+	give up what it is doing, and to call wait_for_busy_vnode().
+*/
+static status_t
+get_vnode_locked(fs_volume* _volume, ino_t id, vnode** _node)
+{
+	volume* volume = (struct volume*)_volume->private_volume;
+	ASSERT_LOCKED_MUTEX(&volume->lock);
+
+	status_t status = get_vnode(_volume, id, (void**)_node);
+	if (status == B_BUSY)
+		volume->lowntfs.busy_vnode = id;
+	return status;
+}
+
+
+/*!	Waits without the lock of the volume until the vnode that made an operation
+	fail is gone or loaded. Writing back a large file can take long; the limit of
+	10 minutes only prevents waiting forever.
+	Returns whether the operation shall be tried again.
+*/
+static bool
+wait_for_busy_vnode(fs_volume* _volume, MutexLocker& locker, int32& retries)
+{
+	volume* volume = (struct volume*)_volume->private_volume;
+	const ino_t id = volume->lowntfs.busy_vnode;
+	volume->lowntfs.busy_vnode = 0;
+	if (id == 0 || retries-- <= 0)
+		return false;
+
+	vnode_waiter waiter = {id, 0, volume->waiters};
+	volume->waiters = &waiter;
+	locker.Unlock();
+
+	const bigtime_t timeout = system_time() + 10 * 60 * 1000000LL;
+	while (get_vnode_removed(_volume, id, NULL) == B_OK
+		&& atomic_get(&waiter.loaded) == 0 && system_time() < timeout) {
+		snooze(5000);
+	}
+
+	locker.Lock();
+	vnode_waiter** link = &volume->waiters;
+	while (*link != &waiter)
+		link = &(*link)->next;
+	*link = waiter.next;
+	return true;
+}
+
+
 int*
-ntfs_haiku_get_close_state(struct lowntfs_context *ctx, u64 ino)
+ntfs_haiku_get_close_state(struct lowntfs_context* ctx, u64 ino)
 {
 	if (ctx->current_close_state_vnode != NULL)
 		panic("NTFS current_close_state_vnode should be NULL!");
 
 	vnode* node = NULL;
-	if (get_vnode((fs_volume*)ctx->haiku_fs_volume, ino, (void**)&node) != B_OK)
+	status_t status = get_vnode_locked((fs_volume*)ctx->haiku_fs_volume, ino,
+		&node);
+	if (status != B_OK) {
+		errno = status;
 		return NULL;
+	}
 	ctx->current_close_state_vnode = node;
 	return &node->lowntfs_close_state;
 }
 
 
 void
-ntfs_haiku_put_close_state(struct lowntfs_context *ctx, u64 ino, u64 ghost)
+ntfs_haiku_put_close_state(struct lowntfs_context* ctx, u64 parent,
+	const char* name, u64 ghost)
 {
 	vnode* node = (vnode*)ctx->current_close_state_vnode;
 	if (node == NULL)
 		return;
 
-	node->lowntfs_ghost = ghost;
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
+	if (ghost != (u64)-1) {
+		node->lowntfs_ghost = ghost;
+		node->lowntfs_ghost_parent = parent;
+	}
 	if ((node->lowntfs_close_state & (CLOSE_GHOST | CLOSE_UNLINKED)) != 0) {
 		fs_volume* _volume = (fs_volume*)ctx->haiku_fs_volume;
-		entry_cache_remove(_volume->id, node->parent_inode, node->name);
+		entry_cache_remove(_volume->id, parent, name);
 		if ((node->mode & S_IFDIR) != 0)
 			entry_cache_remove(_volume->id, node->inode, "..");
-		notify_entry_removed(_volume->id, node->parent_inode, node->name, node->inode);
+		notify_entry_removed(_volume->id, parent, name, node->inode);
 		remove_vnode(_volume, node->inode);
 	}
-// SPDX-SnippetEnd
 
 	ctx->current_close_state_vnode = NULL;
 	put_vnode((fs_volume*)ctx->haiku_fs_volume, node->inode);
 }
+// SPDX-SnippetEnd
 
 
 static bool
@@ -634,112 +716,162 @@ fs_can_page(fs_volume* _volume, fs_vnode* _node, void* _cookie)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Coldfirex (RenkuOS)
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Reads or writes up to \a _length bytes at \a pos, stopping at the end of
+	the file; at or after its end, \a _length is set to 0. \a buffer must be in
+	the kernel: it is accessed with the volume locked, and without a fault
+	handler.
+*/
+static status_t
+transfer_data(fs_volume* _volume, fs_vnode* _node, off_t pos, char* buffer,
+	size_t* _length, bool write)
+{
+	volume* volume = (struct volume*)_volume->private_volume;
+	MutexLocker lock(volume->lock);
+	vnode* node = (vnode*)_node->private_node;
+
+	const size_t length = *_length;
+	*_length = 0;
+
+	ntfs_inode* ni = ntfs_inode_open(volume->ntfs, node->inode);
+	if (ni == NULL)
+		return B_IO_ERROR;
+	NtfsInodeCloser niCloser(ni);
+
+	if (pos < 0)
+		return B_BAD_VALUE;
+	if (pos >= ni->data_size)
+		return B_OK;
+
+	const size_t ioSize = min_c((off_t)length, ni->data_size - pos);
+	const int transferred = write
+		? ntfs_fuse_write(&volume->lowntfs, ni, buffer, ioSize, pos)
+		: ntfs_fuse_read(ni, pos, buffer, ioSize);
+	if (transferred < 0)
+		return ntfs_error(transferred);
+
+	*_length = transferred;
+	if (size_t(transferred) != ioSize)
+		return B_IO_ERROR;
+
+	return B_OK;
+}
+
+
+/*!	Implements the read_pages() and write_pages() hooks.
+	When memory is low, the file cache passes on the buffer of the caller, which
+	may be in userland. Such a buffer is copied while the volume is not locked,
+	as accessing it can cause a page fault that needs this volume.
+*/
+static status_t
+transfer_pages(fs_volume* _volume, fs_vnode* _node, off_t pos,
+	const iovec* vecs, size_t count, size_t* _numBytes, bool write)
+{
+	size_t bytesLeft = *_numBytes;
+	*_numBytes = 0;
+
+	size_t bounceSize = 64 * 1024;
+	char* bounceBuffer = NULL;
+	MemoryDeleter bounceDeleter;
+
+	for (size_t i = 0; i < count && bytesLeft > 0; i++) {
+		char* buffer = (char*)vecs[i].iov_base;
+		size_t vecLeft = min_c(bytesLeft, vecs[i].iov_len);
+		const bool isUser = IS_USER_ADDRESS(buffer);
+
+		if (isUser && bounceBuffer == NULL) {
+			bounceBuffer = (char*)malloc(bounceSize);
+			if (bounceBuffer == NULL) {
+				bounceSize = B_PAGE_SIZE;
+				bounceBuffer = (char*)malloc(bounceSize);
+				if (bounceBuffer == NULL)
+					return B_NO_MEMORY;
+			}
+			bounceDeleter.SetTo(bounceBuffer);
+		}
+
+		while (vecLeft > 0) {
+			const size_t ioSize = isUser ? min_c(vecLeft, bounceSize) : vecLeft;
+			if (isUser && write
+				&& user_memcpy(bounceBuffer, buffer, ioSize) != B_OK)
+				return B_BAD_ADDRESS;
+
+			size_t transferred = ioSize;
+			status_t status = transfer_data(_volume, _node, pos,
+				isUser ? bounceBuffer : buffer, &transferred, write);
+
+			if (isUser && !write && transferred > 0
+				&& user_memcpy(buffer, bounceBuffer, transferred) != B_OK)
+				return B_BAD_ADDRESS;
+
+			*_numBytes += transferred;
+			if (status != B_OK)
+				return status;
+			if (*_numBytes == 0)
+				return B_BAD_VALUE;
+			if (transferred != ioSize)
+				return B_OK;
+
+			pos += transferred;
+			buffer += transferred;
+			bytesLeft -= transferred;
+			vecLeft -= transferred;
+		}
+	}
+
+	return B_OK;
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Coldfirex (RenkuOS)
+// SPDX-License-Identifier: MIT
 static status_t
 fs_read_pages(fs_volume* _volume, fs_vnode* _node, void*,
 	off_t pos, const iovec* vecs, size_t count, size_t* _numBytes)
 {
-	volume* volume = (struct volume*)_volume->private_volume;
-	MutexLocker lock(volume->lock);
-	vnode* node = (vnode*)_node->private_node;
-
 	TRACE("read_pages inode: %" B_PRIdINO", pos: %" B_PRIdOFF "; vecs: %p; "
-		"count: %" B_PRIuSIZE "; numBytes: %" B_PRIuSIZE "\n", node->inode, pos,
-		vecs, count, *_numBytes);
+		"count: %" B_PRIuSIZE "; numBytes: %" B_PRIuSIZE "\n",
+		((vnode*)_node->private_node)->inode, pos, vecs, count, *_numBytes);
 
-	ntfs_inode* ni = ntfs_inode_open(volume->ntfs, node->inode);
-	if (ni == NULL)
-		return B_IO_ERROR;
-	NtfsInodeCloser niCloser(ni);
-
-	if (pos < 0 || pos >= ni->data_size)
-		return B_BAD_VALUE;
-
-	size_t bytesLeft = min_c(*_numBytes, size_t(ni->data_size - pos));
-	*_numBytes = 0;
-	for (size_t i = 0; i < count && bytesLeft > 0; i++) {
-		const size_t ioSize = min_c(bytesLeft, vecs[i].iov_len);
-		const int read = ntfs_fuse_read(ni, pos, (char*)vecs[i].iov_base, ioSize);
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
-		if (read < 0)
-			return ntfs_error(read);
-		// SPDX-SnippetEnd
-
-		pos += read;
-		*_numBytes += read;
-		bytesLeft -= read;
-
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
-		if (size_t(read) != ioSize)
-			return B_IO_ERROR;
-		// SPDX-SnippetEnd
-	}
-
-	return B_OK;
+	return transfer_pages(_volume, _node, pos, vecs, count, _numBytes, false);
 }
+// SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Coldfirex (RenkuOS)
+// SPDX-License-Identifier: MIT
 static status_t
 fs_write_pages(fs_volume* _volume, fs_vnode* _node, void*,
 	off_t pos, const iovec* vecs, size_t count, size_t* _numBytes)
 {
-	volume* volume = (struct volume*)_volume->private_volume;
-	MutexLocker lock(volume->lock);
-	vnode* node = (vnode*)_node->private_node;
-
 	TRACE("write_pages inode: %" B_PRIdINO", pos: %" B_PRIdOFF "; vecs: %p; "
-		"count: %" B_PRIuSIZE "; numBytes: %" B_PRIuSIZE "\n", node->inode, pos,
-		vecs, count, *_numBytes);
+		"count: %" B_PRIuSIZE "; numBytes: %" B_PRIuSIZE "\n",
+		((vnode*)_node->private_node)->inode, pos, vecs, count, *_numBytes);
 
-	ntfs_inode* ni = ntfs_inode_open(volume->ntfs, node->inode);
-	if (ni == NULL)
-		return B_IO_ERROR;
-	NtfsInodeCloser niCloser(ni);
-
-	if (pos < 0 || pos >= ni->data_size)
-		return B_BAD_VALUE;
-
-	size_t bytesLeft = min_c(*_numBytes, size_t(ni->data_size - pos));
-	*_numBytes = 0;
-	for (size_t i = 0; i < count && bytesLeft > 0; i++) {
-		const size_t ioSize = min_c(bytesLeft, vecs[i].iov_len);
-		const int written = ntfs_fuse_write(&volume->lowntfs, ni, (char*)vecs[i].iov_base, ioSize, pos);
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
-		if (written < 0)
-			return ntfs_error(written);
-		// SPDX-SnippetEnd
-
-		pos += written;
-		*_numBytes += written;
-		bytesLeft -= written;
-
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
-		if (size_t(written) != ioSize)
-			return B_IO_ERROR;
-		// SPDX-SnippetEnd
-	}
-
-	return B_OK;
+	return transfer_pages(_volume, _node, pos, vecs, count, _numBytes, true);
 }
+// SPDX-SnippetEnd
 
 
 //	#pragma mark -
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 static status_t
-fs_lookup(fs_volume* _volume, fs_vnode* _directory, const char* name,
+lookup_locked(fs_volume* _volume, fs_vnode* _directory, const char* name,
 	ino_t* _vnodeID)
+// SPDX-SnippetEnd
 {
 	TRACE("fs_lookup: name address: %p (%s)\n", name, name);
 	volume* volume = (struct volume*)_volume->private_volume;
-	MutexLocker lock(volume->lock);
 	vnode* directory = (vnode*)_directory->private_node;
 
 	status_t result;
@@ -773,13 +905,17 @@ fs_lookup(fs_volume* _volume, fs_vnode* _directory, const char* name,
 	}
 
 	vnode* node = NULL;
-	result = get_vnode(_volume, *_vnodeID, (void**)&node);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	result = get_vnode_locked(_volume, *_vnodeID, &node);
+	// SPDX-SnippetEnd
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	// A remembered parent can name a file that was deleted while open. The
 	// directory's FILE_NAME attribute still names the real parent.
-	if (result != B_OK && strcmp(name, "..") == 0) {
+	if (result != B_OK && result != B_BUSY && strcmp(name, "..") == 0) {
 		ntfs_inode* ni = ntfs_inode_open(volume->ntfs, directory->inode);
 		u64 diskParent = (u64)-1;
 		if (ni != NULL) {
@@ -789,7 +925,7 @@ fs_lookup(fs_volume* _volume, fs_vnode* _directory, const char* name,
 		if (diskParent != (u64)-1 && diskParent != (u64)*_vnodeID) {
 			*_vnodeID = diskParent;
 			directory->parent_inode = diskParent;
-			result = get_vnode(_volume, *_vnodeID, (void**)&node);
+			result = get_vnode_locked(_volume, *_vnodeID, &node);
 		}
 	}
 	// SPDX-SnippetEnd
@@ -819,6 +955,27 @@ fs_lookup(fs_volume* _volume, fs_vnode* _directory, const char* name,
 	TRACE("fs_lookup: ID %" B_PRIdINO "\n", *_vnodeID);
 	return B_OK;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static status_t
+fs_lookup(fs_volume* _volume, fs_vnode* _directory, const char* name,
+	ino_t* _vnodeID)
+{
+	volume* volume = (struct volume*)_volume->private_volume;
+	MutexLocker lock(volume->lock);
+
+	int32 retries = 2;
+	status_t status;
+	do {
+		status = lookup_locked(_volume, _directory, name, _vnodeID);
+	} while (status == B_BUSY && wait_for_busy_vnode(_volume, lock, retries));
+
+	return status;
+}
+// SPDX-SnippetEnd
 
 
 static status_t
@@ -1136,8 +1293,12 @@ fs_open(fs_volume* _volume, fs_vnode* _node, int openMode, void** _cookie)
 	cookie->last_size = node->size;
 	cookie->last_notification = system_time();
 
-	// We don't actually support uncached mode; it would require us to handle
-	// passing user buffers to libntfs, among other things.
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Coldfirex (RenkuOS)
+	// SPDX-License-Identifier: MIT
+	// We don't actually support uncached mode; the handling of user buffers in
+	// transfer_pages() would not be enough for that.
+	// SPDX-SnippetEnd
 #if 0
 	if ((openMode & O_NOCACHE) != 0 && node->file_cache != NULL) {
 		status_t status = file_cache_disable(node->file_cache);
@@ -1352,11 +1513,15 @@ fs_free_cookie(fs_volume* _volume, fs_vnode* _node, void* _cookie)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Coldfirex (RenkuOS)
+// SPDX-License-Identifier: MIT
 static status_t
-fs_generic_unlink(fs_volume* _volume, fs_vnode* _directory, const char* name, RM_TYPES type)
+generic_unlink_locked(fs_volume* _volume, fs_vnode* _directory,
+	const char* name, RM_TYPES type)
+// SPDX-SnippetEnd
 {
 	volume* volume = (struct volume*)_volume->private_volume;
-	MutexLocker lock(volume->lock);
 	vnode* directory = (vnode*)_directory->private_node;
 
 	status_t status = fs_access(_volume, _directory, W_OK);
@@ -1376,6 +1541,27 @@ fs_generic_unlink(fs_volume* _volume, fs_vnode* _directory, const char* name, RM
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Coldfirex (RenkuOS)
+// SPDX-License-Identifier: MIT
+static status_t
+fs_generic_unlink(fs_volume* _volume, fs_vnode* _directory, const char* name,
+	RM_TYPES type)
+{
+	volume* volume = (struct volume*)_volume->private_volume;
+	MutexLocker lock(volume->lock);
+
+	int32 retries = 2;
+	status_t status;
+	do {
+		status = generic_unlink_locked(_volume, _directory, name, type);
+	} while (status == B_BUSY && wait_for_busy_vnode(_volume, lock, retries));
+
+	return status;
+}
+// SPDX-SnippetEnd
+
+
 static status_t
 fs_unlink(fs_volume* _volume, fs_vnode* _directory, const char* name)
 {
@@ -1384,13 +1570,15 @@ fs_unlink(fs_volume* _volume, fs_vnode* _directory, const char* name)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Coldfirex (RenkuOS)
+// SPDX-License-Identifier: MIT
 static status_t
-fs_rename(fs_volume* _volume, fs_vnode* _oldDir, const char* oldName,
+rename_locked(fs_volume* _volume, fs_vnode* _oldDir, const char* oldName,
 	fs_vnode* _newDir, const char* newName)
+// SPDX-SnippetEnd
 {
-	CALLED();
 	volume* volume = (struct volume*)_volume->private_volume;
-	MutexLocker lock(volume->lock);
 
 	vnode* old_directory = (vnode*)_oldDir->private_node;
 	vnode* new_directory = (vnode*)_newDir->private_node;
@@ -1404,12 +1592,20 @@ fs_rename(fs_volume* _volume, fs_vnode* _oldDir, const char* oldName,
 	if (status != B_OK)
 		return status;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	const u64 oldIno = ntfs_fuse_inode_lookup(&volume->lowntfs, old_directory->inode, oldName);
+	if (oldIno == (u64)-1)
+		return B_ENTRY_NOT_FOUND;
+
+	// Two names of the same file: POSIX wants nothing to happen.
+	if (ntfs_fuse_inode_lookup(&volume->lowntfs, new_directory->inode, newName) == oldIno)
+		return B_OK;
+	// SPDX-SnippetEnd
+
 	// Prevent moving a directory into one of its own children.
 	if (old_directory != new_directory) {
-		u64 oldIno = ntfs_fuse_inode_lookup(&volume->lowntfs, old_directory->inode, oldName);
-		if (oldIno == (u64)-1)
-			return B_ENTRY_NOT_FOUND;
-
 		ino_t parent = new_directory->inode;
 		const ino_t root = FILE_root;
 
@@ -1420,8 +1616,13 @@ fs_rename(fs_volume* _volume, fs_vnode* _oldDir, const char* oldName,
 				break;
 
 			vnode* parentNode;
-			if (get_vnode(_volume, parent, (void**)&parentNode) != B_OK)
-				return B_ERROR;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status = get_vnode_locked(_volume, parent, &parentNode);
+			if (status != B_OK)
+				return status == B_BUSY ? status : B_ERROR;
+			// SPDX-SnippetEnd
 
 			parent = parentNode->parent_inode;
 			put_vnode(_volume, parentNode->inode);
@@ -1431,24 +1632,32 @@ fs_rename(fs_volume* _volume, fs_vnode* _oldDir, const char* oldName,
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	int result = ntfs_fuse_rename(&volume->lowntfs, old_directory->inode, oldName,
-			new_directory->inode, newName);
-	if (result != 0)
-		return ntfs_error(result);
-	// SPDX-SnippetEnd
+	// All that can fail comes before the rename, or the program would get an
+	// error for something that is on the disk already.
+	char* nodeName = strdup(newName);
+	if (nodeName == NULL)
+		return B_NO_MEMORY;
+	MemoryDeleter nameDeleter(nodeName);
 
-	u64 ino = ntfs_fuse_inode_lookup(&volume->lowntfs, new_directory->inode, newName);
-	if (ino == (u64)-1)
-		return B_ENTRY_NOT_FOUND;
-
+	const ino_t ino = oldIno;
 	vnode* node;
-	status = get_vnode(_volume, ino, (void**)&node);
+	status = get_vnode_locked(_volume, ino, &node);
 	if (status != B_OK)
 		return status;
 
+	int result = ntfs_fuse_rename(&volume->lowntfs, old_directory->inode, oldName,
+			new_directory->inode, newName);
+	if (result != 0) {
+		status = ntfs_error(result);
+		put_vnode(_volume, ino);
+		return status;
+	}
+
 	free(node->name);
-	node->name = strdup(newName);
+	node->name = nodeName;
+	nameDeleter.Detach();
 	node->parent_inode = new_directory->inode;
+	// SPDX-SnippetEnd
 
 	if ((node->mode & S_IFDIR) != 0)
 		entry_cache_add(_volume->id, ino, "..", new_directory->inode);
@@ -1462,6 +1671,28 @@ fs_rename(fs_volume* _volume, fs_vnode* _oldDir, const char* oldName,
 
 	return B_OK;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Coldfirex (RenkuOS)
+// SPDX-License-Identifier: MIT
+static status_t
+fs_rename(fs_volume* _volume, fs_vnode* _oldDir, const char* oldName,
+	fs_vnode* _newDir, const char* newName)
+{
+	CALLED();
+	volume* volume = (struct volume*)_volume->private_volume;
+	MutexLocker lock(volume->lock);
+
+	int32 retries = 2;
+	status_t status;
+	do {
+		status = rename_locked(_volume, _oldDir, oldName, _newDir, newName);
+	} while (status == B_BUSY && wait_for_busy_vnode(_volume, lock, retries));
+
+	return status;
+}
+// SPDX-SnippetEnd
 
 
 static status_t

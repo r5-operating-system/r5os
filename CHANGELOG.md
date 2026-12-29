@@ -12,6 +12,26 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-30 - NTFS: saving over a file and little memory no longer stop the system (#6446, #6447)
+
+**Problem ([#6446](https://github.com/r5-operating-system/r5os/issues/6446)).** Renaming a file over another one, as many programs do to save, could end in the kernel panic `ntfs_inode_close: N already in cache!`. The driver opened the folder and the file, and then asked the VFS for the vnode of that file. If it was not in memory, loading it opened both a second time, which the NTFS library does not allow. Removing a file or an empty folder took the same path.
+
+**Problem ([#6447](https://github.com/r5-operating-system/r5os/issues/6447)).** With little free memory the file cache hands the memory of the program to the file system. The driver used it with a plain `memcpy()` while the volume was locked: a "SMAP violation" panic, or a lock taken twice when that memory is a mapped file on the same volume.
+
+**What changed.**
+
+- The vnode is fetched before anything is opened.
+- A vnode that is just being evicted or loaded needs the lock of the volume. The operation now gives up, lets go of the lock until the vnode is gone or loaded, and starts again, two times at most. This holds for removing, renaming and looking up. The last two gave the program an error before, and a rename could give one after it was done on the disk.
+- The memory of a program is copied through a buffer of the kernel, 64 KiB at a time, with `user_memcpy()` and without the lock.
+- An open file that is removed keeps a hidden name (`.ghost-ntfs-3g-...`) until it is closed. That name stayed on the disk; now it goes. A new hidden name no longer deletes a file that has that name already.
+- Renaming one name of a file to another name of the same file does nothing, as POSIX asks.
+
+Ported from RenkuOS pull requests 2383 and 2403 by Coldfirex and fitted to R5's driver. The new start for a look-up, the fetching of the source before a rename, and the rename between two names of one file are R5's.
+
+**Tested.** On a PC, `scripts/test-ntfs.sh` (new): the whole driver with its NTFS library on a small volume in a file, with a made-up VFS around it. The driver from before this change stops there with both panics of the issues; this one passes all six parts. The two changed source files compile with R5's compiler.
+
+**Limits.** Not run in R5 yet. While a vnode is evicted or loaded, an operation on that same file still holds the volume for up to ten seconds before it lets go. Hidden names that a crash or an older R5 left on a disk stay until somebody removes them.
+
 ## 2026-12-29 - Test stick: play-test takes less than three minutes
 
 **What was wrong.** On its first run on an Intel card `play-test` said that MediaPlayer was gone while the film was playing. It looked for MediaPlayer in what `ps` prints. By the source of `ps` and of the kernel that line has to be there: the path and the arguments, cut at 63 characters. Why it was not found is not known. So the check that MediaPlayer closes always passed too. The run also took ten minutes of the same film, and a player that a person closed counted as a failure. Stopping the test left its settings for films behind.
