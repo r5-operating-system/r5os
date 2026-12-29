@@ -180,7 +180,7 @@ So the flag means "nobody at Mesa has said that it is finished". R5's patch `hai
 
 The patch does two more things. VP9 needs the HuC firmware, as H.265 does, because ANV's decoder of VP9 uses `HUC_*` commands and nobody has seen it work without that firmware. And the queue names the same formats as the extensions do; it named H.265 and VP9 always.
 
-The patch is in the recipe from Mesa -15 on. That package is not built yet, and the image has -14, so `r5-video-test` still sets the flag for itself.
+The patch is in Mesa from -15 on. `r5-video-test` still sets the flag for itself, so that it also works with an older package.
 
 RADV already works this way: it asks the kernel for the engine and its firmware (`radv_probe_video_decode()`), and only UVD and VCN 1 need `RADV_EXPERIMENTAL=video_decode`. Lavapipe has no video.
 

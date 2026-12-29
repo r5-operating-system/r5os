@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-29 - Graphics: Mesa 26.3.2-15, Intel's Vulkan driver offers video when the kernel can
+
+**What changed.** The four Mesa packages are at -15. The only new code is in Intel's Vulkan driver: it offers video as soon as the kernel names a video engine (#6462), without a variable in the environment. The contents of `mesa`, `mesa_radv` and `mesa_lavapipe` are the same as in -14; the versions stay equal because the packages are made together.
+
+**For users.** Nothing changes yet. R5's kernel names a video engine only with `gpu_maker_video true`, and MediaPlayer does not use it by itself.
+
+**Tested.** Built with `distro/mesa/build-radv.sh`. The unpacked packages were compared with -14: only `libvulkan_intel.so` differs. The four files were downloaded again from GitHub and have the right checksums.
+
+**Limits.** Not started in an image yet, and not tried on an Intel card. That is for the next image and the next test stick.
+
 ## 2026-12-29 - Video: R5 checks a graphics card before it uses it (off by default)
 
 **Problem.** The video decoder has to work on all cards, and nobody can test every one. A card that decodes wrongly would show a broken film without any error.

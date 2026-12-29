@@ -46,7 +46,7 @@ MESA_VERSION = "26.3.2"
 # Mesa -14: the decoders of H.264 and H.265 (#6278), a late picture is kept
 # (#6316), and ANV goes on when the kernel refuses memory.
 # Mesa -15: ANV offers video when the kernel names a video engine, without
-# ANV_DEBUG=video-decode. Not built yet: the image has -14.
+# ANV_DEBUG=video-decode.
 MESA_REVISION = "15"
 LIBDRM_VERSION = "2.4.134"
 LIBDRM_REVISION = "13"
