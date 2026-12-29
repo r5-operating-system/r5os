@@ -454,9 +454,9 @@ It stops when L2 cannot be built without GPL code, when the screen cannot be kep
 
 **L4, the first start on a real card, 29 Dec 2026.** Intel's core drew the desktop on Comet Lake (8086:9b41), at the first try, while `intel_extreme` kept the screen: about five and a half minutes, with the compositor, Skia, VulkanTeapot and Zink, and a normal shutdown. The log has no hang, reset or panic. `CHANGELOG.md` has the numbers.
 
-**Video on the same card, 29 Dec 2026.** With `gpu_maker_video true` the video engine decoded ten test films: H.264 with 8 bits, and H.265 and VP9 with 8 and 10 bits, each in 1920x1080 and 3840x2160. All 120 pictures of every film were the same as the processor's, while the card also drew the desktop. It is off by default, and MediaPlayer has not used it yet. What is left is in `VIDEO-DECODE.md`, section 9, "What is left before MediaPlayer uses it by itself".
+**Video on the same card, 29 Dec 2026.** With `gpu_maker_video true` the video engine decoded ten test films: H.264 with 8 bits, and H.265 and VP9 with 8 and 10 bits, each in 1920x1080 and 3840x2160. All 120 pictures of every film were the same as the processor's, while the card also drew the desktop. Since then it is on by default on this card. What was left is in `VIDEO-DECODE.md`, section 9, "What is left before MediaPlayer uses it by itself".
 
-**On by default.** The owner, 29 Dec 2026: Intel's own driver does not have to wait for sleep. The switch is per card (`r5_gpu_maker.h`, section 16) and no card is on. A test stick with hangs, a restart and a power off comes first (`distro/graphics/gpu-driver/README.md`).
+**On by default.** The owner, 29 Dec 2026: Intel's own driver does not have to wait for sleep. The switch is per card (`r5_gpu_maker.h`, section 16). A test stick with hangs, a restart and a power off came first; after it the owner said yes to Comet Lake (8086:9b41), with video. Since then `intel_gpu` is built with the image and is part of it (`distro/graphics/gpu-driver/README.md`).
 
 | Asked of L4 | State | The smallest way to show it |
 |---|---|---|
@@ -464,18 +464,17 @@ It stops when L2 cannot be built without GPL code, when the screen cannot be kep
 | Enough buffers for a long session | Repaired, not seen on a card yet: memory is the limit now. Before, app_server stopped at 512 buffers after 49 and 66 seconds | No "no room" and no "BO_CREATE refused" in the log |
 | Two programs are kept apart | Open | `r5-gpu-isolation`, `r5-gpu-isolation pair` |
 | The computer refuses to sleep and says why | Open | Choose Sleep once |
-| The speed against R5's own driver | Open | The same programs in two starts, the second with `gpu_maker_core false`; both with an empty pipeline cache |
-| A hang is repaired | Open. `gpu_hang_test` is only in R5's own core | A program that sends a job without an end; after it a normal job has to finish and the desktop has to go on |
+| The speed against R5's own driver | Not possible any more on Comet Lake: R5's own driver is off there, and no setting brings it back | |
+| A hang is repaired | Seen on a test stick, 29 Dec 2026: three hangs of 3D and two of video, and each time only the program that hung was stopped | A program that sends a job without an end; after it a normal job has to finish and the desktop has to go on |
 | app_server can start again | Open | Stop app_server from outside, as the last test; the desktop has to come back on the card |
 | No register of the screen is written by the core | Open (section 14) | A list of the writes, compared on a PC |
 
-**One start for the open rows,** in this order, so that a failure costs as little as possible. The image is a normal one with `gpu_maker_core true`.
+**One start for the open rows,** in this order, so that a failure costs as little as possible. A normal image will do, because the driver is on by default on this card.
 
 1. Use the desktop, then run `r5-gpu-isolation` and `r5-gpu-isolation pair`. Both have to say that they passed.
 2. Choose Sleep once. The computer stays on and says why.
-3. Note the speed of GLTeapot without its limit and of one Vulkan program. Do the same in a second start with `gpu_maker_core false`.
-4. Run the program with a job without an end. The desktop has to go on, and a job after it has to finish. **This program does not exist yet.**
-5. Stop app_server from outside. The desktop has to come back on the card. Then shut down normally.
+3. Note the speed of GLTeapot without its limit and of one Vulkan program.
+4. Stop app_server from outside. The desktop has to come back on the card. Then shut down normally.
 
 The log must have no "BO_CREATE refused" and no panic. The writes to registers of the screen are compared on a PC and need no start.
 

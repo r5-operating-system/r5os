@@ -20,7 +20,8 @@ extern "C" {
 
 // "Media/video_decoding" in the person's settings folder, in the format of
 // the driver settings. It is read for every video that is opened. Without the
-// file the processor decodes. The names that start with "test_" are for tests.
+// file the graphics card decodes when its driver names an engine for video, and
+// the processor otherwise. The names that start with "test_" are for tests.
 struct hardware_video_settings {
 	bool	enabled;
 		// hardware: use the graphics card

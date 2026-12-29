@@ -62,6 +62,10 @@ BUILT = {
         f"{GENERATED}/objects/haiku/x86_64/release/add-ons/kernel/drivers/graphics/radeon_hd/radeon_hd",
         "add-ons/kernel/drivers/dev/graphics/radeon_hd",
     ),
+    "intel_gpu": (
+        f"{GENERATED}/objects/haiku/x86_64/release/add-ons/kernel/drivers/graphics/intel_gpu/intel_gpu",
+        "add-ons/kernel/drivers/dev/graphics/intel_gpu",
+    ),
     "app_server": (
         f"{GENERATED}/objects/haiku/x86_64/release/servers/app/app_server",
         "servers/app_server",
@@ -559,6 +563,44 @@ def check_p6_boots(commit: str) -> None:
 INTEL_MAKER = ["gpu_maker_core true", "gpu_debug true", "gpu_present true",
     "gpu_opengl true", "gpu_compositor true"]
 INTEL_MAKER_VIDEO = "gpu_maker_video true"
+
+
+# the functions that a driver shows
+DRIVER_HOOKS = {"api_version", "find_device", "init_driver", "init_hardware",
+    "publish_devices", "uninit_driver"}
+NM = f"{GENERATED}/cross-tools-x86_64/bin/x86_64-unknown-haiku-nm"
+
+
+def check_intel_gpu(out: str) -> None:
+    """Intel's own driver in the image belongs to the kernel there:
+    it was made after that kernel, and the kernel has every name that it asks
+    for. check_image() compared it with the one of the last build already."""
+    built, relative = BUILT["intel_gpu"]
+    linked = f"{GENERATED}/objects/haiku/x86_64/release/system/kernel/kernel.so"
+    wsl(f"test ! '{linked}' -nt '{built}' "
+        "|| { echo 'intel_gpu is older than the kernel of the last build'; exit 1; }")
+
+    def names(path: str, which: str) -> dict[str, str]:
+        found = {}
+        for line in wsl(f"'{NM}' -D {which} '{path}'").splitlines():
+            kind, name = line.split()[-2:]
+            found[name.split("@")[0]] = kind
+        return found
+
+    driver = f"{out}/haiku/{relative}"
+    kernel = names(f"{out}/haiku/kernel_x86_64", "--defined-only")
+    asked = [name for name, kind in names(driver, "--undefined-only").items()
+        if kind == "U"]
+    if len(kernel) < 1000 or not asked:
+        die(f"cannot read the names: kernel {len(kernel)}, intel_gpu {len(asked)}")
+    missing = sorted(name for name in asked if name not in kernel)
+    if missing:
+        die(f"intel_gpu does not belong to this kernel, which has no {missing}")
+    shown = {name for name in names(driver, "--defined-only")
+        if not name.startswith("_gSharedObject")}
+    if shown != DRIVER_HOOKS:
+        die(f"intel_gpu shows {sorted(shown)}")
+    print(f"intel_gpu belongs to the kernel: {len(asked)} names of it")
 
 
 def check_maker(commit: str) -> None:
@@ -1083,6 +1125,7 @@ def check_image(commit: str, iso: str) -> None:
         if key not in kernel or kernel[kernel.index(key) + 1] != value:
             die(f"planted kernel settings have no {key} {value}: {kernel}")
     print("home kernel syslog_buffer_size 262144")
+    check_intel_gpu(out)
     check_m11_image(out)
 
 

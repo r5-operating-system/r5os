@@ -141,8 +141,8 @@ read_settings(R5Shell::Settings& settings)
 		true);
 	settings.debug = get_driver_boolean_parameter(handle, "gpu_debug", false,
 		true);
-	sVideo = get_driver_boolean_parameter(handle, "gpu_maker_video", false,
-		false);
+	bool video = r5_gpu_maker_has_video(sFound.vendor, sFound.device);
+	sVideo = get_driver_boolean_parameter(handle, "gpu_maker_video", video, true);
 	sScreen = kMaker.screen != NULL && get_driver_boolean_parameter(handle,
 		"gpu_maker_screen", true, false);
 	if (handle != NULL)
@@ -486,7 +486,9 @@ init_driver()
 	int32 count = 1;
 	if (sSensors)
 		sDevices[count++] = kMaker.sensor_node;
-	sDevices[count++] = sScreenNode;
+	if (sScreenNode != NULL)
+		sDevices[count++] = sScreenNode;
+	sDevices[count] = NULL;
 	dprintf("%s: the maker's core draws on %04x:%04x, /dev/%s\n", kMaker.name,
 		sFound.vendor, sFound.device, kMaker.gpu_node);
 	if (sScreenNode != NULL) {
