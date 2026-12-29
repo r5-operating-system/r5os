@@ -1597,10 +1597,14 @@ DisplayView::_FillGraphics()
 	BString name = graphics_card_name();
 	fCardName->SetText(name.IsEmpty() ? B_TRANSLATE("Unknown") : name.String());
 
-	// Without a maker's driver R5's own draws, on the card or in memory.
-	BString driver = B_TRANSLATE("R5 driver");
+	// Without a maker's driver R5's own draws. When the driver does not
+	// answer, the page does not know which one it is, and names none.
+	BString driver;
 	r5_gpu_activity_info info;
-	if (r5_get_gpu_activity(0, &info) == B_OK && info.driver[0] != '\0') {
+	status_t status = r5_get_gpu_activity(0, &info);
+	if (status == B_OK && info.driver[0] == '\0')
+		driver = B_TRANSLATE("R5 driver");
+	else if (status == B_OK) {
 		const char* maker = r5_gpu_maker_name(info.vendor);
 		if (maker != NULL) {
 			driver = B_TRANSLATE_COMMENT("%maker% driver (%driver%)",
@@ -1611,6 +1615,12 @@ DisplayView::_FillGraphics()
 			driver = info.driver;
 	}
 	fCardDriver->SetText(driver);
+	if (driver.IsEmpty() != fCardDriver->IsHidden(fCardDriver)) {
+		if (driver.IsEmpty())
+			fCardDriver->Hide();
+		else
+			fCardDriver->Show();
+	}
 
 	bool accelerated = r5_is_gpu_accelerated();
 	if (accelerated == fCardAccelerated->IsHidden(fCardAccelerated)) {
