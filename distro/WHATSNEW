@@ -1,3 +1,7 @@
+R5 2026.1-alpha1 Build 10128 - WebPositive keeps your logins
+
+WebPositive forgot saved logins and sometimes lost your history. Now both are still there the next time you open it. There is a button to reload a page, and websites with their own fonts or shadows look right.
+
 R5 2026.1-alpha1 Build 10127 - Tidier folders
 
 Your folders look calmer. The rows have more room, a selected file gets a soft blue band, and dates are short, like "Today, 9:12 AM". You can see what kind of file something is too. Want more files in view? Choose a smaller row height on the Tracker page in Settings.
