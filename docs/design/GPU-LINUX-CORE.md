@@ -457,7 +457,7 @@ It stops when L2 cannot be built without GPL code, when the screen cannot be kep
 | Asked of L4 | State | The smallest way to show it |
 |---|---|---|
 | The picture stays, Vulkan draws | Seen | |
-| Enough buffers for a long session | The limits of `i915` are not passed on yet (64 MB for one buffer, 512 for one program) | After the repair: no "BO_CREATE refused" in the log |
+| Enough buffers for a long session | Repaired, not seen on a card yet: memory is the limit now. Before, app_server stopped at 512 buffers after 49 and 66 seconds | No "no room" and no "BO_CREATE refused" in the log |
 | Two programs are kept apart | Open | `r5-gpu-isolation`, `r5-gpu-isolation pair` |
 | The computer refuses to sleep and says why | Open | Choose Sleep once |
 | The speed against R5's own driver | Open | The same programs in two starts, the second with `gpu_maker_core false`; both with an empty pipeline cache |
