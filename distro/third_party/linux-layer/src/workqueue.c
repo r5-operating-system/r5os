@@ -21,32 +21,50 @@ struct workqueue_struct *system_freezable_power_efficient_wq;
 /* SPDX-SnippetBegin
  * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
  * SPDX-License-Identifier: MIT */
+/*	Of its own: a grace period waits for what is in it, and an item of another
+	queue may wait for a grace period. */
+static struct workqueue_struct *sIrqWorkQueue;
+
+
 /*	On Linux this runs in an interrupt, and that is an RCU reader. The same goes
 	for a tasklet and a timer. i915 counts on it. */
 void
 lx_irq_work_fn(struct work_struct *work)
 {
 	struct irq_work *irq_work = container_of(work, struct irq_work, work);
+	int readers[2];
+	int i;
 
+	/*	All that asked until now: this run does their work too. func() may free
+		the memory of irq_work. */
+	for (i = 0; i < 2; i++)
+		readers[i] = atomic_xchg(&irq_work->lx_readers[i], 0);
 	rcu_read_lock();
 	irq_work->func(irq_work);
 	rcu_read_unlock();
+	for (i = 0; i < 2; i++)
+		lx_rcu_let_go(irq_work, i, readers[i]);
 }
 
 
 static void
 queue_irq_work(void *w)
 {
-	queue_work(system_highpri_wq, &((struct irq_work *)w)->work);
+	queue_work(sIrqWorkQueue, &((struct irq_work *)w)->work);
 }
 
 
+/*	On Linux the work begins as soon as interrupts are on again on this processor,
+	so no grace period ends between the two. What the caller took out of RCU's
+	sight before is still there for func(). Here a grace period waits for it. */
 bool
 irq_work_queue(struct irq_work *w)
 {
+	/*	First, and also when it is queued already: then that run lets go of it. */
+	atomic_inc(&w->lx_readers[lx_rcu_hold(w)]);
 	if (lx_after_interrupt(queue_irq_work, w))
 		return !work_pending(&w->work);
-	return queue_work(system_highpri_wq, &w->work);
+	return queue_work(sIrqWorkQueue, &w->work);
 }
 /* SPDX-SnippetEnd */
 
@@ -230,6 +248,7 @@ lx_workqueue_init(void)
 	}
 
 	sTaskletQueue = alloc_workqueue("linux tasklets", WQ_HIGHPRI, 2);
+	sIrqWorkQueue = alloc_workqueue("linux irq work", WQ_HIGHPRI, 2);
 	system_wq = alloc_workqueue("linux events", 0, 4);
 	system_highpri_wq = alloc_workqueue("linux events high", WQ_HIGHPRI, 2);
 	system_long_wq = alloc_workqueue("linux events long", 0, 2);
@@ -239,7 +258,7 @@ lx_workqueue_init(void)
 	system_freezable_power_efficient_wq = system_wq;
 	if (system_wq != NULL && system_highpri_wq != NULL
 		&& system_long_wq != NULL && system_unbound_wq != NULL
-		&& sTaskletQueue != NULL) {
+		&& sTaskletQueue != NULL && sIrqWorkQueue != NULL) {
 		return 0;
 	}
 	lx_rcu_exit();
@@ -256,6 +275,11 @@ lx_workqueue_exit(void)
 	destroy_workqueue(sTaskletQueue);
 	destroy_workqueue(system_unbound_wq);
 	destroy_workqueue(system_long_wq);
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+	destroy_workqueue(sIrqWorkQueue);
+/* SPDX-SnippetEnd */
 	destroy_workqueue(system_highpri_wq);
 	destroy_workqueue(system_wq);
 }
