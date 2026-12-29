@@ -7,6 +7,17 @@
 
 
 #include <lx/haiku.h>
+#include <r5_layer_haiku.h>
+
+
+static bool sSilent;
+
+
+void
+lx_layer_log(int on)
+{
+	WRITE_ONCE(sSilent, !on);
+}
 
 
 int
@@ -16,6 +27,8 @@ _printk(const char* format, ...)
 	va_list args;
 	int length;
 
+	if (READ_ONCE(sSilent))
+		return 0;
 	/* Linux puts the level in front: a 1 and one character */
 	if (format[0] == '\1' && format[1] != '\0')
 		format += 2;
@@ -46,6 +59,8 @@ lx_panic(const char* format, ...)
 void
 lx_warn(const char* file, int line, const char* function, const char* condition)
 {
+	if (READ_ONCE(sSilent))
+		return;
 	_printk("warning at %s:%d %s(): %s\n", file, line, function, condition);
 	lx_haiku_dump_stack();
 }
@@ -56,6 +71,8 @@ refcount_warn_saturate(refcount_t* count, enum refcount_saturation_type type)
 {
 	/* stays far from zero, so the object leaks instead of being freed twice */
 	refcount_set(count, REFCOUNT_SATURATED);
+	if (READ_ONCE(sSilent))
+		return;
 	_printk("reference count wrong (%d)\n", (int)type);
 	lx_haiku_dump_stack();
 }

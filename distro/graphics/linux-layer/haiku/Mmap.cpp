@@ -99,6 +99,7 @@ protected:
 
 private:
 			void				_Close();
+			int					_Ask(Request& request);
 			int					_HoldType(page_num_t page,
 									const unsigned long* frames,
 									unsigned long count, uint32 type);
@@ -294,6 +295,18 @@ BufferCache::DeleteObject()
 }
 
 
+/*!	The driver shows the page. The thread may be one that it does not know yet. */
+int
+BufferCache::_Ask(Request& request)
+{
+	if (lx_task_enter() != 0) {
+		request.refused = true;
+		return -kLinuxENOMEM;
+	}
+	return lx_mmap_fault(fArea, request.page, &request);
+}
+
+
 /*!	A program touched a page that is not there. */
 status_t
 BufferCache::Fault(VMAddressSpace* addressSpace, off_t offset)
@@ -311,7 +324,7 @@ BufferCache::Fault(VMAddressSpace* addressSpace, off_t offset)
 	Unlock();
 
 	Request request = { this, addressSpace, page };
-	int error = lx_mmap_fault(fArea, page, &request);
+	int error = _Ask(request);
 
 	// The heap does not wait inside the driver, so it can refuse while there is
 	// memory enough. B_NO_MEMORY would make the kernel close a program.
@@ -335,7 +348,7 @@ BufferCache::Fault(VMAddressSpace* addressSpace, off_t offset)
 		else if (thread_get_current_thread()->fault_handler != NULL) {
 			if (system_time() < deadline) {
 				request = { this, addressSpace, page };
-				error = lx_mmap_fault(fArea, page, &request);
+				error = _Ask(request);
 				refused = request.refused && !request.shown;
 				continue;
 			}

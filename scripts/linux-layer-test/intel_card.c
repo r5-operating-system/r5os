@@ -145,6 +145,8 @@ enum { BRIDGE, CARD, DEVICES };
 static unsigned char sConfig[DEVICES][4096];
 static char* sRegisters;
 static int sMaps;
+/* how often a driver asked for its registers since it was plugged in */
+static int sMapped;
 static int sTables;
 static unsigned long sScreen, sScreenEnd;
 static bool sQuit, sIgnoreResets;
@@ -1044,6 +1046,7 @@ intel_card_plug(unsigned long start, unsigned long bytes)
 		abort();
 	memset(sConfig, 0, sizeof(sConfig));
 	memset(&sCounts, 0, sizeof(sCounts));
+	sMapped = 0;
 	*(uint32_t*)&sConfig[BRIDGE][0x00] = 0x9b618086;
 	*(uint32_t*)&sConfig[BRIDGE][0x08] = 0x0600000c;
 	*(uint32_t*)&sConfig[CARD][0x00] = 0x9b418086;
@@ -1077,6 +1080,20 @@ intel_card_plug(unsigned long start, unsigned long bytes)
 	for (i = 0; i < INTEL_ENGINES; i++)
 		pthread_create(&sEngines[i].thread, NULL, engine_main, &sEngines[i]);
 	pthread_create(&sInterrupts, NULL, interrupt_main, NULL);
+}
+
+
+void
+intel_card_set_device(unsigned short device)
+{
+	*(uint16_t*)&sConfig[CARD][0x02] = device;
+}
+
+
+int
+intel_card_mapped(void)
+{
+	return __atomic_load_n(&sMapped, __ATOMIC_SEQ_CST);
 }
 
 
@@ -1303,6 +1320,7 @@ lx_haiku_map_physical(unsigned long long physical, unsigned long size, int type)
 		return NULL;
 	}
 	__atomic_add_fetch(&sMaps, 1, __ATOMIC_SEQ_CST);
+	__atomic_add_fetch(&sMapped, 1, __ATOMIC_SEQ_CST);
 	return sRegisters + (physical - REGISTERS);
 }
 

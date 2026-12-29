@@ -321,6 +321,8 @@ The first two rows are right without this plan too, and are a small pull request
 
 **A computer with two GPUs:** `r5_gpu_node.h` takes `radeon_hd` first and then the order of the directory, which is not a choice. Before such a computer is supported it needs a rule, for example the GPU whose screen is lit. That is not part of this plan.
 
+**As built for Intel (29 Dec 2026):** the new driver uses the nodes and the settings file of `intel_extreme` (`distro/graphics/gpu-driver/README.md`), so none of the places above has to change for it. The two drawing sides are never there together.
+
 **Two nodes for one card must never exist.** `r5_gpu_node.h` takes `radeon_hd` first and then the first other driver it finds. `acquire()` refuses a card on which R5's own drawing side runs, and that side does not start on a card that is taken.
 
 ### Sensors

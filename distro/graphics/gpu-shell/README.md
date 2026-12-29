@@ -20,7 +20,9 @@ A program talks to a graphics card with the calls in `r5_gpu.h`. In R5's own dri
 | `FencePage.cpp` | The page where a program reads how far its jobs are, without a call |
 | `Info.cpp` | What the card is and how busy it is |
 
-A driver makes a `Card` with its core's `r5_core_ops`, calls `Init()`, and passes on open, free and control.
+A driver makes a `Card` with its core's `r5_core_ops`, calls `Init()`, and passes on open, free and control (`distro/graphics/gpu-driver/`).
+
+A core may have to make something for each thread that calls it. The shell asks for that first (`enter()`), where a call comes in. Without memory the call says `B_NO_MEMORY`; closing a file waits.
 
 ## The queue
 

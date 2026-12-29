@@ -11,6 +11,11 @@
 	a spurious wakeup, which Linux's wait loops tolerate. */
 
 #include <lx/haiku.h>
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+#include <r5_layer_haiku.h>
+/* SPDX-SnippetEnd */
 
 
 struct lx_task_private {
@@ -178,6 +183,16 @@ lx_task_create(lx_thread_id thread, bool kernel_thread)
 		/* Haiku's own kernel threads have no mm, as Linux kernel threads */
 		if (task->tgid != LX_HAIKU_KERNEL_TEAM)
 			task->mm = lx_team_mm_get(task->tgid);
+		/* SPDX-SnippetBegin
+		 * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		 * SPDX-License-Identifier: MIT */
+		/* it would count as a thread of the kernel */
+		if (pid == NULL
+			|| (task->tgid != LX_HAIKU_KERNEL_TEAM && task->mm == NULL)) {
+			put_task_struct(task);
+			return NULL;
+		}
+		/* SPDX-SnippetEnd */
 	}
 	lx_haiku_thread_name(thread, task->comm, sizeof(task->comm));
 	if (!kernel_thread)
@@ -206,26 +221,57 @@ lx_sched_init(void)
 /* SPDX-SnippetEnd */
 
 
-struct task_struct *
-lx_get_current(void)
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+/*	Of the thread that calls, or NULL when there is no memory for it. */
+static struct task_struct *
+lx_task_of_caller(void)
 {
 	lx_thread_id thread = lx_haiku_current_thread();
 	struct task_struct *task = lx_haiku_task_lookup(thread);
+
 	if (likely(task != NULL))
 		return task;
-
 	task = lx_task_create(thread, false);
-	if (task == NULL)
-		lx_haiku_panic("linux compat: no memory for a task");
-	/* SPDX-SnippetBegin
-	 * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	 * SPDX-License-Identifier: MIT */
 	/* unknown, it would be another task the next time, without its flags */
-	if (lx_haiku_task_register(thread, task) != 0)
-		lx_haiku_panic("linux compat: no memory for a task");
-	/* SPDX-SnippetEnd */
+	if (task != NULL && lx_haiku_task_register(thread, task) != 0) {
+		put_task_struct(task);
+		return NULL;
+	}
 	return task;
 }
+
+
+/*	Where a thread comes in that may be new here. After a 0 lx_get_current()
+	always has a task for it. */
+int
+lx_task_enter(void)
+{
+	return lx_task_of_caller() != NULL ? 0 : -ENOMEM;
+}
+
+
+/*	The same where nobody can be told that it failed. */
+void
+lx_task_enter_wait(void)
+{
+	while (lx_task_enter() != 0)
+		lx_haiku_snooze(10000);
+}
+
+
+struct task_struct *
+lx_get_current(void)
+{
+	struct task_struct *task = lx_task_of_caller();
+
+	/* a way in that does not call lx_task_enter() */
+	if (task == NULL)
+		lx_haiku_panic("gpu layer: no memory for a task");
+	return task;
+}
+/* SPDX-SnippetEnd */
 
 
 /* #pragma mark - sleeping and waking */

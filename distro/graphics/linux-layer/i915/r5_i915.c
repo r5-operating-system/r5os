@@ -462,9 +462,17 @@ i915_read_reg(struct r5_core_card* card, uint32_t offset, uint32_t* _value)
 }
 
 
+static int
+i915_enter(struct r5_core_card* card)
+{
+	return to_answer(lx_task_enter());
+}
+
+
 const struct r5_core_ops kI915Core = {
 	.facts = i915_facts,
 	.lost = i915_lost,
+	.enter = i915_enter,
 	.file_open = i915_file_open,
 	.file_close = i915_file_close,
 	.file_renew = i915_file_renew,
@@ -491,6 +499,22 @@ is_known(struct drm_i915_private* i915)
 	return GRAPHICS_VER(i915) >= 8 && GRAPHICS_VER(i915) <= 12
 		&& HAS_LLC(i915) && !IS_DGFX(i915)
 		&& RUNTIME_INFO(i915)->ppgtt_size == 48;
+}
+
+
+/*	The same from the table of i915 alone, so that a card that cannot be used is
+	never touched. */
+static bool
+is_known_id(const struct pci_device_id* entry)
+{
+	const struct intel_device_info* info = (void*)entry->driver_data;
+	const struct intel_runtime_info* first;
+
+	if (info == NULL || info->require_force_probe)
+		return false;
+	first = &info->__runtime;
+	return first->graphics.ip.ver >= 8 && first->graphics.ip.ver <= 12
+		&& info->has_llc && !info->is_dgfx && first->ppgtt_size == 48;
 }
 
 
@@ -521,7 +545,7 @@ start_card(struct r5_core_card* card)
 	/*	i915 expects that whoever starts it keeps the card awake, and gives that
 		back when it ends */
 	pm_runtime_get_noresume(&card->pci->dev);
-	if (entry != NULL)
+	if (entry != NULL && is_known_id(entry))
 		status = card->driver->probe(card->pci, entry);
 	if (status != 0) {
 		release_device(card);
@@ -557,6 +581,8 @@ r5_i915_start(const struct r5_i915_host* host, struct r5_core_card** _card)
 
 	if (gR5I915Host != NULL)
 		return R5_CORE_BUSY;
+	if (lx_task_enter() != 0)
+		return R5_CORE_NO_MEMORY;
 	card = kzalloc_obj(*card);
 	if (card == NULL)
 		return R5_CORE_NO_MEMORY;
@@ -595,6 +621,7 @@ noDrm:
 void
 r5_i915_stop(struct r5_core_card* card)
 {
+	lx_task_enter_wait();
 	fput(card->viewer);
 	flush_delayed_fput();
 	card->driver->remove(card->pci);

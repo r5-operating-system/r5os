@@ -1049,7 +1049,8 @@ def check_gpu_core(report: Report, blobs: Blobs, head: str) -> None:
 
 GPU_LAYERS = ("distro/graphics/linux-layer/",
 	"distro/third_party/linux-layer/")
-GPU_SHELL = "distro/graphics/gpu-shell/"
+# the shell, and the driver that puts the layer, a core and the shell together
+GPU_SHELL = ("distro/graphics/gpu-shell/", "distro/graphics/gpu-driver/")
 GPU_LAYER_HEADER = re.compile(r"^include/((?:lx/|r5_)[^/]*\.h)$")
 
 
@@ -1069,7 +1070,7 @@ def check_layer_inside(report: Report, blobs: Blobs, head: str) -> None:
 		head, "--", "distro", check=False)).splitlines()
 	for entry in found:
 		path, line, text = entry[len(head) + 1:].split(":", 2)
-		if path.startswith(GPU_LAYERS + (GPU_SHELL,)):
+		if path.startswith(GPU_LAYERS + GPU_SHELL):
 			continue
 		match = GPU_INCLUDE.match(text)
 		if match and match.group(1) in hidden:

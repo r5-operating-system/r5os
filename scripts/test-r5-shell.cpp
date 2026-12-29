@@ -620,6 +620,22 @@ core_fence_put(r5_core_fence* fence)
 }
 
 
+// how many calls of core_enter() find no memory
+static int gNoRoom;
+static int gEntered;
+
+
+static int
+core_enter(r5_core_card*)
+{
+	gEntered++;
+	if (gNoRoom == 0)
+		return R5_CORE_OK;
+	gNoRoom--;
+	return R5_CORE_NO_MEMORY;
+}
+
+
 static r5_core_ops gCoreOps;
 static R5Shell::Card* gCard;
 
@@ -631,6 +647,7 @@ new_init(bool lists)
 	memset(&gCoreOps, 0, sizeof(gCoreOps));
 	gCoreOps.facts = core_facts;
 	gCoreOps.lost = core_lost;
+	gCoreOps.enter = core_enter;
 	gCoreOps.file_open = core_open;
 	gCoreOps.file_close = core_close;
 	gCoreOps.file_renew = core_renew;
@@ -2363,6 +2380,34 @@ test_old_context()
 }
 
 
+/* No memory for the thread of a program: the call fails and nothing else, and
+ * closing waits. */
+static void
+test_enter()
+{
+	R5Shell::File* file = simple_file(3);
+	R5Shell::File* second;
+	r5_gpu_syncobj sync = make<r5_gpu_syncobj>();
+	const uint32 before = file->fHandleCount;
+
+	gNoRoom = 1;
+	CHECK("open", gCard->Open(&second) == B_NO_MEMORY);
+	gNoRoom = 1;
+	CHECK("call", call(file, R5_GPU_SYNCOBJ_CREATE, &sync, sizeof(sync))
+		== B_NO_MEMORY && file->fHandleCount == before && !file->fLost);
+	CHECK("call again", call(file, R5_GPU_SYNCOBJ_CREATE, &sync, sizeof(sync))
+		== B_OK);
+	r5_gpu_activity activity = make<r5_gpu_activity>();
+	gNoRoom = 1;
+	CHECK("sensors", gCard->SensorControl(R5_GPU_GET_ACTIVITY, &activity,
+		sizeof(activity)) == B_NO_MEMORY);
+	gNoRoom = 3;
+	gEntered = 0;
+	gCard->Free(file);
+	CHECK("closing waits", gNoRoom == 0 && gEntered == 4);
+}
+
+
 /* The core hears once that a team has nothing left. */
 static void
 test_teams()
@@ -2952,6 +2997,7 @@ main(int argc, char** argv)
 	test_full();
 	test_hang();
 	test_old_context();
+	test_enter();
 	test_teams();
 	test_pages();
 	test_details();

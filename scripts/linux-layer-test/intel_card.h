@@ -27,6 +27,10 @@ struct intel_card_counts {
 	The test fails when that part of the table changes. */
 void intel_card_plug(unsigned long start, unsigned long bytes);
 void intel_card_unplug(void);
+/* another device number, for a card that must be refused */
+void intel_card_set_device(unsigned short device);
+/* how often a driver asked for the registers */
+int intel_card_mapped(void);
 /*	The driver that has the card's interrupt: called with what the master register
 	said, after it was switched off. */
 void intel_card_owner(void (*hook)(unsigned int master));

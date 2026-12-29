@@ -316,4 +316,5 @@ Card::_Engines(r5_gpu_engine_table* table) const
 	}
 }
 
+
 }	// namespace R5Shell

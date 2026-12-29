@@ -298,7 +298,7 @@ lx_haiku_reserve_free(void* base)
 {
 	Reservation* reservation = find_reservation(base, true);
 	if (reservation == NULL) {
-		dprintf("linux layer: nothing is reserved at %p\n", base);
+		dprintf("gpu layer: nothing is reserved at %p\n", base);
 		return;
 	}
 
@@ -386,7 +386,7 @@ lx_haiku_vmap(const unsigned long long* physical, unsigned long count,
 			type == LX_HAIKU_MAP_WC ? B_WRITE_COMBINING_MEMORY
 				: B_UNCACHED_MEMORY);
 		if (status != B_OK) {
-			dprintf("linux layer: no %s mapping: %s\n",
+			dprintf("gpu layer: no %s mapping: %s\n",
 				type == LX_HAIKU_MAP_WC ? "write-combined" : "uncached",
 				strerror(status));
 			delete_area(area);
@@ -405,7 +405,7 @@ lx_haiku_vunmap(void* address)
 	if (area < 0 || get_area_info(area, &info) != B_OK
 		|| info.address != address || (strcmp(info.name, kMappedName) != 0
 			&& strcmp(info.name, kMappedTypeName) != 0)) {
-		dprintf("linux layer: nothing is mapped at %p\n", address);
+		dprintf("gpu layer: nothing is mapped at %p\n", address);
 		return;
 	}
 
@@ -416,7 +416,7 @@ lx_haiku_vunmap(void* address)
 		// delete_area() looks for an MTRR that it never had.
 		status_t status = vm_set_area_page_memory_type(area, 0);
 		if (status != B_OK) {
-			dprintf("linux layer: %p keeps its type of memory: %s\n", address,
+			dprintf("gpu layer: %p keeps its type of memory: %s\n", address,
 				strerror(status));
 		}
 	}
@@ -431,7 +431,7 @@ int
 lx_haiku_init(const char* driver)
 {
 	if (vm_page_max_address() >= KERNEL_PMAP_SIZE) {
-		dprintf("linux layer: more memory than the kernel's map of it\n");
+		dprintf("gpu layer: more memory than the kernel's map of it\n");
 		return -kLinuxENOMEM;
 	}
 
@@ -450,7 +450,7 @@ lx_haiku_exit(void)
 {
 	int left = lx_haiku_tasks_free();
 	if (left != 0)
-		dprintf("linux layer: %d threads were never stopped\n", left);
+		dprintf("gpu layer: %d threads were never stopped\n", left);
 	lx_haiku_dma_exit();
 	lx_haiku_pci_exit();
 }

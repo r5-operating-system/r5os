@@ -104,7 +104,7 @@ lx_haiku_dma_unmap(void* handle, unsigned long long address,
 	status_t status = sDMA->unmap_physical(static_cast<dma_device>(handle),
 		address, size);
 	if (status != B_OK) {
-		dprintf("linux layer: %#llx, %lu bytes, stays mapped for the card: "
+		dprintf("gpu layer: %#llx, %lu bytes, stays mapped for the card: "
 			"%s\n", address, size, strerror(status));
 	}
 }

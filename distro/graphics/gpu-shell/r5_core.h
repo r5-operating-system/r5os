@@ -94,6 +94,11 @@ struct r5_core_ops {
 	/*	True once the card is gone for good: then no fence comes any more. */
 	int		(*lost)(struct r5_core_card* card);
 
+	/*	The thread that calls is going to make other calls, and may be new to the
+		core. R5_CORE_NO_MEMORY: it may make none now. Without the lock. Or
+		NULL. */
+	int		(*enter)(struct r5_core_card* card);
+
 	/*	Without the lock. */
 	int		(*file_open)(struct r5_core_card* card, struct r5_core_file** _file);
 	/*	Jobs that run may go on. Without the lock. */

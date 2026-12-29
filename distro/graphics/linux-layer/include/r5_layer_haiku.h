@@ -26,6 +26,19 @@ int lx_haiku_dma_init(const char* driver);
 void lx_haiku_dma_exit(void);
 int lx_haiku_tasks_free(void);
 
+/* The layer itself, after lx_haiku_init() and before lx_haiku_exit(). When it
+ * does not start, nothing of it is left */
+int lx_layer_start(void);
+void lx_layer_stop(void);
+/* whether what Linux's code says goes to the log; it does until this says 0 */
+void lx_layer_log(int on);
+
+/* A thread that may be new here calls one of these before anything else, once
+ * for each time that it comes in. The first says -ENOMEM; the second waits, for
+ * where nobody can be told */
+int lx_task_enter(void);
+void lx_task_enter_wait(void);
+
 /* where the kernel sees physical address 0 */
 void* lx_haiku_physical_map(void);
 

@@ -12,15 +12,11 @@
 #include <linux/delay.h>
 
 #include <lx/haiku.h>
+#include <r5_layer_haiku.h>
 
 #include "intel_card.h"
 #include "r5_i915.h"
 #include "test.h"
-
-int lx_workqueue_init(void);
-void lx_workqueue_exit(void);
-void lx_timer_exit(void);
-void lx_rcu_exit(void);
 
 /* i915_shell.cpp */
 void i915_programs(int seconds);
@@ -75,9 +71,7 @@ shell_card_start(void)
 {
 	int status;
 
-	CHECK(lx_workqueue_init() == 0);
-	CHECK(lx_memory_init() == 0);
-	CHECK(lx_files_init() == 0);
+	CHECK(lx_layer_start() == 0);
 	intel_card_plug(SCREEN, SCREEN_SIZE);
 	status = r5_i915_start(&kHost, &sCard);
 	if (status != R5_CORE_OK) {
@@ -114,12 +108,7 @@ shell_card_end(void)
 		"engine, %d of all\n", counts.batches, counts.switches,
 		counts.interrupts, counts.resets, counts.fullResets);
 	intel_card_unplug();
-	lx_files_exit();
-	rcu_barrier();
-	lx_memory_exit();
-	lx_rcu_exit();
-	lx_workqueue_exit();
-	lx_timer_exit();
+	lx_layer_stop();
 	return i915_teams_gone();
 }
 
@@ -146,6 +135,28 @@ look(void* unused)
 }
 
 
+/*	Cards that i915 knows and that cannot be used here: Cherryview (no cache in
+	common with the processor), Haswell (graphics version 7) and DG2 (memory of
+	its own). i915 must not start on them, so nothing touches the card. */
+static void
+refuse_by_id(void)
+{
+	static const unsigned short kDevices[] = { 0x22b0, 0x0412, 0x56a0 };
+	struct r5_core_card* card = NULL;
+	int i;
+
+	CHECK(lx_layer_start() == 0);
+	for (i = 0; i < ARRAY_SIZE(kDevices); i++) {
+		intel_card_plug(SCREEN, SCREEN_SIZE);
+		intel_card_set_device(kDevices[i]);
+		CHECK(r5_i915_start(&kHost, &card) == R5_CORE_NOT_SUPPORTED);
+		CHECK(card == NULL && intel_card_mapped() == 0);
+		intel_card_unplug();
+	}
+	lx_layer_stop();
+}
+
+
 void
 layer_test(int seconds, int rounds, int repeats)
 {
@@ -159,6 +170,7 @@ layer_test(int seconds, int rounds, int repeats)
 			i915_programs(seconds);
 		return;
 	}
+	refuse_by_id();
 	for (i = 0; i < 2; i++) {
 		shell_card_start();
 		shell_card_end();

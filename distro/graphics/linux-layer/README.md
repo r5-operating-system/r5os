@@ -2,7 +2,7 @@
 <!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors -->
 # The layer under a Linux graphics core
 
-For the proof in `docs/design/GPU-LINUX-CORE.md`. It is not in an image and no driver uses it yet. AMD and Intel use the same layer; NVIDIA's driver has its own.
+For the proof in `docs/design/GPU-LINUX-CORE.md`. It is not in an image. `distro/graphics/gpu-driver/` is the driver that starts it, and that is off. AMD and Intel use the same layer; NVIDIA's driver has its own.
 
 A driver file of Linux asks for headers and functions of Linux's kernel. The layer answers, and does the work with Haiku's kernel. **No file here, and no file it includes, is under the GPL.**
 
@@ -48,6 +48,7 @@ R5's own files are here. What comes from others, with its own notices and style,
 | `include/r5_layer_haiku.h` | What the memory and the addresses for a card need from Haiku, on top of `lx/haiku.h` | R5, MIT |
 | `src/r5_wait.c` | Wait queues, completions | R5, MIT |
 | `src/r5_work.c`, `r5_kthread_worker.c` | Work queues, delayed work; workers with one thread | R5, MIT |
+| `include/r5_layer_haiku.h`, `src/r5_layer.c` | Starting and stopping the layer, and what a thread does that comes in for the first time | R5, MIT |
 | `src/r5_support.c`, `r5_format.c` | Messages and text, and the formats that only Linux writes (`%pe`, `%pV`, `%*ph`) | R5, MIT |
 | `haiku/Haiku.cpp`, `Pci.cpp` in `distro/third_party/linux-layer/` | `lx/haiku.h` on Haiku's kernel: locks, waiting, threads, PCI, interrupts, firmware | air/OS, MIT, with repairs |
 | `haiku/Memory.cpp`, `Dma.cpp`, `Mmap.cpp`, `Machine.cpp` | The same: pages, mappings, addresses for a card, start and end, buffers in a program's memory, processors | R5, MIT |
@@ -212,7 +213,7 @@ What is not as on Linux:
 
 ## Still to come
 
-The rest of step L2: `i915` as a driver that R5 can load. `check-linux-layer-haiku.sh` compiles and links it against Haiku's kernel. **It has run on a PC and on a made-up card only,** not in R5's kernel. What is missing is the side of R5: `intel_extreme` must share the card (step L2b), and a driver must hand it to `r5_i915_start()`. Two things were found by building it with Haiku's own compiler and headers: Haiku's kernel has a `cancel_timer()` too, so `i915`'s own is called `i915_cancel_timer()` in the build; and the layer did not say that it is for x86, so files of Linux left out what only that processor needs.
+The first run of `i915` in R5. `distro/graphics/gpu-driver/` has the driver that takes the card from `intel_extreme` and hands it to `r5_i915_start()`; `check-linux-layer-haiku.sh -d` builds it. **`i915` has run on a PC and on a made-up card only,** not in R5's kernel. What waits until after that run is in [#6402](https://github.com/r5-operating-system/r5os/issues/6402). Two things were found by building it with Haiku's own compiler and headers: Haiku's kernel has a `cancel_timer()` too, so `i915`'s own is called `i915_cancel_timer()` in the build; and the layer did not say that it is for x86, so files of Linux left out what only that processor needs.
 
 **`amdgpu` compiles and links too**, 370 files with 4.7 MB of code, of which 363 are Linux's own files of it. Nothing of it has run, and step L5 comes after the Intel test. What is left out and what is missing is in `docs/design/gpu-linux-core/README.md`.
 

@@ -1,0 +1,32 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors -->
+# A driver of R5 with the maker's core
+
+For the proof in `docs/design/GPU-LINUX-CORE.md`, step L2. **It has not run on a card or in R5's kernel,** it is not in an image, and it is off.
+
+`Driver.cpp` is the kernel add-on: it reads the settings, starts the layer and the core, puts R5's shell on top, and gives programs the node. It is the same for every maker. `Intel.cpp` is what only Intel's card needs. The add-on is called `intel_gpu`.
+
+**The screen's driver stays the driver of the card.** `intel_gpu` takes only the drawing side, through `intel_extreme_share.h`. The nodes have the names of R5's own drawing side (`/dev/gpu/intel_extreme/0`, `/dev/sensors/gpu/intel_extreme/0`), and the settings are in the file of `intel_extreme`. So no program and no page of Settings has to know about it. The two drawing sides cannot be there together: `intel_extreme` refuses to share a card that its own has.
+
+| Setting, in `/boot/system/settings/kernel/drivers/intel_extreme` | What |
+|---|---|
+| `gpu_maker_core true` | Turns it on. Without this line the add-on goes away again before it looks at a card |
+| `gpu false` | Turns all of the GPU off, this too |
+| `gpu_sensors false` | No node for sensors |
+| `gpu_debug true` | The core's own messages and every refused call go to the log. Without it there are only R5's own sentences |
+
+`intel_ring`, `intel_fence` and `intel_kernel` turn on R5's own drawing side, so they must be off.
+
+## When something is missing
+
+A step that fails takes back all steps before it. The screen stays, and programs draw in software. The log says why, in one line that starts with `intel_extreme:`.
+
+- A card that the core cannot use here is refused by its number, before the core looks at it.
+- When there is no memory for the thread of a program, its call says `B_NO_MEMORY`. Closing a file and deleting a buffer wait instead, because nobody can be told.
+- The computer refuses to sleep while this driver runs.
+
+## Where it must be
+
+In `add-ons/kernel/drivers/bin`, with a link in `add-ons/kernel/drivers/dev/graphics`. Then R5 loads it when app_server looks for the screen, before it opens it. Later is too late for a screen that uses the old ring of `intel_extreme`.
+
+`LINUX_SRC=<Linux 7.3.11> CORES=i915 scripts/check-linux-layer-haiku.sh -d FOLDER` builds it and leaves it in that folder. It needs `intel_extreme_share.h`, which comes with [#6399](https://github.com/r5-operating-system/r5os/pull/6399).

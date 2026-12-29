@@ -307,6 +307,8 @@ lx_mmap_end(void* _area)
 	struct vm_area_struct* area = _area;
 	struct address_space* mapping = area->lx_mapping;
 
+	/* any thread that deletes an area */
+	lx_task_enter_wait();
 	/* also waits for who takes its pages away */
 	down_write(&mapping->lx_areas_lock);
 	areas_remove(area, &mapping->lx_areas);

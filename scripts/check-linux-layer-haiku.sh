@@ -6,10 +6,12 @@
 # and headers, the way a kernel add-on is compiled, and links it against the
 # kernel. A name that the kernel does not have stops it. It runs nothing: what
 # the layer does is tested by scripts/test-linux-layer.sh.
-#   scripts/check-linux-layer-haiku.sh [-o folder] [Haiku tree that was built once]
+#   scripts/check-linux-layer-haiku.sh [-o folder] [-d folder]
+#       [Haiku tree that was built once]
 # It only reads that tree; everything it makes is in a folder of its own.
 # With -o it also makes the driver and the program that run the tests of the
 # layer on R5 itself, for scripts/linux-layer-root.sh.
+# With -d and LINUX_SRC it leaves R5's driver with Intel's core there, intel_gpu.
 # The kernel's headers come from distro/ first, as they are in the next build. A
 # function that is new in distro/kernel is not in the kernel that was built:
 # KERNEL_NEW="name ..." allows it, and says so.
@@ -21,11 +23,17 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 LAYER="$ROOT/distro/graphics/linux-layer"
 PORTED="$ROOT/distro/third_party/linux-layer"
 SHELL_FILES="$ROOT/distro/graphics/gpu-shell"
+DRIVER_FILES="$ROOT/distro/graphics/gpu-driver"
 TESTS=
-if [ "${1:-}" = -o ]; then
-	TESTS="$2"
-	shift 2
-fi
+DRIVERS=
+while getopts o:d: option; do
+	case "$option" in
+		o) TESTS="$OPTARG";;
+		d) DRIVERS="$OPTARG";;
+		*) exit 2;;
+	esac
+done
+shift $((OPTIND - 1))
 HAIKU="${1:-$HOME/r5os/haiku}"
 BUILT="$HAIKU/generated.x86_64"
 OBJECTS="$BUILT/objects/haiku/x86_64/release/system"
@@ -195,8 +203,31 @@ echo "the layer links against Haiku's kernel: ${#jobs[@]} files," \
 	"$(size "$OUT/linux_layer" | awk 'NR == 2 { print $1 }') bytes of code"
 [ -z "${KERNEL_NEW:-}" ] || echo "not in the kernel that was built, allowed: $KERNEL_NEW"
 
+# The driver of the screen shares the card through this header.
+SHARE_HEADER="${SHARE_HEADER:-$ROOT/distro/graphics/headers/private/graphics/intel_extreme}"
+# r5_driver <core> <name> <file for the maker> <objects>: the add-on that R5 loads
+r5_driver()
+{
+	local core="$1" name="$2" file objects=()
+	shift 2
+	mkdir "$OUT/driver_$name"
+	for file in Driver "$1"; do
+		objects+=("$OUT/driver_$name/$file.o")
+		compile_cpp "$DRIVER_FILES/$file.cpp" "$OUT/driver_$name/$file.o" \
+			-I"$ROOT/distro/graphics/headers/private/r5gpu" -I"$SHELL_FILES" \
+			-I"$LAYER/$core" -I"$SHARE_HEADER"
+	done
+	shift
+	check_licences "$OUT/driver_$name"
+	no_name_of_the_kernel "${objects[@]}"
+	link "$name" "$OUT"/*.o "$OUT"/shell/*.o "$@" "${objects[@]}"
+	echo "R5's driver $name links against Haiku's kernel:" \
+		"$(size "$OUT/$name" | awk 'NR == 2 { print $1 }') bytes of code"
+	[ -z "$DRIVERS" ] || { mkdir -p "$DRIVERS"; cp "$OUT/$name" "$DRIVERS/"; }
+}
+
 # check_core <driver>: the core of Intel's or AMD's driver on top of it, with R5's
-# files in the place of the GPL ones. Only built and linked: nothing starts it yet.
+# files in the place of the GPL ones. Only built and linked.
 check_core()
 {
 	local driver="$1" file object objects=()
@@ -226,6 +257,13 @@ check_core()
 	link "linux_$driver" "$OUT"/*.o "$OUT"/shell/*.o "${objects[@]}"
 	echo "$driver links against Haiku's kernel: ${#objects[@]} files," \
 		"$(size "$OUT/linux_$driver" | awk 'NR == 2 { print $1 }') bytes of code"
+	[ "$driver" = i915 ] || return 0
+	if [ -e "$SHARE_HEADER/intel_extreme_share.h" ]; then
+		r5_driver i915 intel_gpu Intel "${objects[@]}"
+	else
+		echo "NOT BUILT: R5's driver intel_gpu, there is no intel_extreme_share.h"
+		[ -z "$DRIVERS" ] || exit 1
+	fi
 }
 if [ -n "${LINUX_SRC:-}" ]; then
 	for driver in ${CORES:-i915 amdgpu}; do

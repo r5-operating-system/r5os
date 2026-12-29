@@ -178,6 +178,8 @@ public:
 			bigtime_t			Retire();
 
 private:
+			status_t			_Enter();
+			void				_WaitToEnter();
 			void				_Lock();
 			void				_Unlock();
 			void				_Wake();

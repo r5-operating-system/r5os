@@ -647,7 +647,7 @@ lx_haiku_set_task_exit_hook(void (*hook)(void*))
 				"threads", THREAD_REMOVED, *listener) != B_OK) {
 			delete listener;
 			sTaskExitHook = NULL;
-			dprintf("linux layer: nobody tells when a thread ends\n");
+			dprintf("gpu layer: nobody tells when a thread ends\n");
 			return -kLinuxENOMEM;
 		}
 		sTaskExitListener = listener;
@@ -880,7 +880,7 @@ lx_haiku_unmap_physical(void* address)
 	if (area >= 0)
 		delete_area(area);
 	else
-		dprintf("linux layer: %p is no mapping of registers\n", address);
+		dprintf("gpu layer: %p is no mapping of registers\n", address);
 }
 // SPDX-SnippetEnd
 

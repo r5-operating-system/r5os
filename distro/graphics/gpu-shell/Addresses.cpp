@@ -237,4 +237,5 @@ Card::_RemoveMapping(File* file, uint32 index)
 		_Refuse("VA_UNMAP", "core", B_ERROR);
 }
 
+
 }	// namespace R5Shell

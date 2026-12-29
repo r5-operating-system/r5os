@@ -89,6 +89,7 @@ Card::~Card()
 		wait_for_thread(fThread, NULL);
 	}
 
+	_WaitToEnter();
 	// What still runs is the core's; it stops the card after this.
 	_Lock();
 	for (uint32 i = 0; i < kMaxJobs; i++) {
@@ -126,12 +127,16 @@ Card::Init()
 status_t
 Card::Open(File** _file)
 {
+	status_t status = _Enter();
+	if (status != B_OK)
+		return status;
+
 	team_id team = team_get_current_team_id();
 	uid_t uid = geteuid();
 	File* file = new(std::nothrow) File(team, uid);
 	if (file == NULL)
 		return B_NO_MEMORY;
-	status_t status = file->Init(fLimits.max_file_bo);
+	status = file->Init(fLimits.max_file_bo);
 	if (status != B_OK) {
 		delete file;
 		return status;
@@ -177,6 +182,7 @@ Card::Open(File** _file)
 void
 Card::Free(File* file)
 {
+	_WaitToEnter();
 	_Lock();
 	_ClosePage(file);
 
@@ -231,10 +237,14 @@ Card::Free(File* file)
 status_t
 Card::Control(File* file, uint32 op, void* buffer, size_t length)
 {
+	status_t status = _Enter();
+	if (status != B_OK)
+		return status;
+
 	// a child that got the file with fork()
 	const team_id team = team_get_current_team_id();
 	if (team != file->fTeam) {
-		status_t status = _JoinTeam(file, team);
+		status = _JoinTeam(file, team);
 		if (status != B_OK)
 			return status;
 	}
@@ -264,7 +274,7 @@ Card::Control(File* file, uint32 op, void* buffer, size_t length)
 			return _CreateBuffer(file, buffer, length);
 	}
 	_Lock();
-	status_t status = _Dispatch(file, op, buffer, length);
+	status = _Dispatch(file, op, buffer, length);
 	_Unlock();
 	return status;
 }
@@ -275,6 +285,9 @@ Card::SensorControl(uint32 op, void* buffer, size_t length)
 {
 	if (!fSettings.sensors)
 		return B_NOT_ALLOWED;
+	status_t status = _Enter();
+	if (status != B_OK)
+		return status;
 	switch (op) {
 		case R5_GPU_GET_SENSORS:
 			return _Sensors(buffer, length);
@@ -314,6 +327,23 @@ Card::Retire()
 	}
 	_Unlock();
 	return again;
+}
+
+
+//! Before a thread calls the core, which may have to make something for it.
+status_t
+Card::_Enter()
+{
+	return fOps->enter != NULL ? to_status(fOps->enter(fCore)) : B_OK;
+}
+
+
+//! The same where the caller cannot hear that there is no memory.
+void
+Card::_WaitToEnter()
+{
+	while (_Enter() != B_OK)
+		snooze(10000);
 }
 
 
@@ -361,6 +391,7 @@ Card::_FenceHook(void* cookie)
 Card::_RetireThread(void* data)
 {
 	Card* card = (Card*)data;
+	card->_WaitToEnter();
 	bigtime_t timeout = 0;
 	while (atomic_get(&card->fQuit) == 0) {
 		acquire_sem_etc(card->fWakeUp, 1, B_RELATIVE_TIMEOUT, timeout);
