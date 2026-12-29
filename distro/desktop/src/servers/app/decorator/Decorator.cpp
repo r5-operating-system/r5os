@@ -976,6 +976,29 @@ Decorator::UIColor(color_which which)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	#6460: at a scale that is not whole the border has a pixel more than its
+	line at some places. That pixel, inside the line, has the colour of the
+	window's background; the clipping leaves the contents alone. For
+	_DrawFrame() of a border of one line, before the line.
+*/
+void
+Decorator::R5FillInsideLine()
+{
+	if (!fDrawingEngine->R5Map().IsFractional())
+		return;
+	// not UIColor(): the caller holds fLocker already
+	DesktopSettings settings(fDesktop);
+	bool menu = fTopTab != NULL && fTopTab->look == B_BORDERED_WINDOW_LOOK
+		&& (fTopTab->flags & B_AVOID_FOCUS) != 0;
+	fDrawingEngine->FillRect(fBorderRect, settings.UIColor(menu
+		? B_MENU_BACKGROUND_COLOR : B_PANEL_BACKGROUND_COLOR));
+}
+// SPDX-SnippetEnd
+
+
 float
 Decorator::BorderWidth()
 {

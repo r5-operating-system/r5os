@@ -333,6 +333,8 @@ R5Decorator::_DrawFrame(BRect rect)
 	if (!rect.Intersects(fBorderRect))
 		return;
 
+	R5FillInsideLine();
+
 	// The line Haiku draws for a bordered window. M11 review: each side
 	// has its own highlight (a resize or stack-and-tile highlight is per
 	// border), as DefaultDecorator::_DrawFrame does.

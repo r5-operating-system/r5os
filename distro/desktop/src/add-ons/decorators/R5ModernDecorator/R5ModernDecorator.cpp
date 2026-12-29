@@ -453,6 +453,8 @@ R5ModernDecorator::_DrawFrame(BRect rect)
 	if (!rect.Intersects(fBorderRect))
 		return;
 
+	R5FillInsideLine();
+
 	// The line, light or plain; a side that is highlighted (resize, stack
 	// and tile) keeps Haiku's highlight colour, as in Default (R5).
 	const BRect& r = fBorderRect;
@@ -1058,16 +1060,6 @@ R5ModernDecorator::_DrawGlassButton(Decorator::Tab* tab, BRect rect,
 	int32 height = rect.IntegerHeight() + 1;
 	if (width <= 0 || height <= 0)
 		return;
-	rgb_color* pixels = new (std::nothrow) rgb_color[width * height];
-	if (pixels == NULL)
-		return;
-
-	for (int32 y = 0; y < height; y++) {
-		rgb_color color = _TabColorAt(tab, rect.top + y);
-		for (int32 x = 0; x < width; x++)
-			pixels[y * width + x] = color;
-	}
-
 	bool active = tab->buttonFocus;
 	// board 4: rgba(90, 65, 0, .35) over Haiku's yellow, the tab colour
 	// 65 % towards black
@@ -1094,18 +1086,53 @@ R5ModernDecorator::_DrawGlassButton(Decorator::Tab* tab, BRect rect,
 		highlight = 0;
 	}
 
+	const int32 size = min_c(width, height);
+	const int32 back = min_c((int32)roundf(kZoomBack * _Scale()), size);
+	const int32 front = min_c((int32)roundf(kZoomFront * _Scale()), size);
+
+	// #6460: at a scale that is not whole the squares are lines and
+	// rectangles, not runs of one unit, so that app_server gives the lines
+	// one width. The colour of a square is that of its middle row.
+	if (fDrawingEngine->R5Map().IsFractional()) {
+		for (int32 y = 0; y < height; y++) {
+			fDrawingEngine->FillRect(BRect(rect.left, rect.top + y,
+				rect.right, rect.top + y), _TabColorAt(tab, rect.top + y));
+		}
+		if (!zoom) {
+			_DrawGlassSquare(BRect(rect.left, rect.top, rect.left + size - 1,
+					rect.top + size - 1),
+				_TabColorAt(tab, rect.top + size / 2), line, lineAlpha, fill,
+				highlight);
+			return;
+		}
+		BRect behind(rect.left, rect.top, rect.left + back - 1,
+			rect.top + back - 1);
+		rgb_color base = _TabColorAt(tab, rect.top + back / 2);
+		_DrawGlassSquare(behind, base, line, lineAlpha, backFill, 0);
+		rgb_color behindColor = mix_color(base, kWhite, backFill);
+		_DrawGlassSquare(BRect(rect.left + size - front,
+				rect.top + size - front, rect.left + size - 1,
+				rect.top + size - 1),
+			_TabColorAt(tab, rect.top + size - front / 2), line, lineAlpha,
+			fill, highlight, behind, behindColor,
+			mix_color(behindColor, line, lineAlpha));
+		return;
+	}
+
+	rgb_color* pixels = new (std::nothrow) rgb_color[width * height];
+	if (pixels == NULL)
+		return;
+
+	for (int32 y = 0; y < height; y++) {
+		rgb_color color = _TabColorAt(tab, rect.top + y);
+		for (int32 x = 0; x < width; x++)
+			pixels[y * width + x] = color;
+	}
+
 	if (!zoom) {
-		paint_glass_square(pixels, width, 0, 0, min_c(width, height), line,
-			lineAlpha, fill, highlight);
+		paint_glass_square(pixels, width, 0, 0, size, line, lineAlpha, fill,
+			highlight);
 	} else {
-		float scale = _Scale();
-		int32 size = min_c(width, height);
-		int32 back = (int32)roundf(kZoomBack * scale);
-		int32 front = (int32)roundf(kZoomFront * scale);
-		if (back > size)
-			back = size;
-		if (front > size)
-			front = size;
 		paint_glass_square(pixels, width, 0, 0, back, line, lineAlpha,
 			backFill, 0);
 		paint_glass_square(pixels, width, size - front, size - front, front,
@@ -1117,6 +1144,42 @@ R5ModernDecorator::_DrawGlassButton(Decorator::Tab* tab, BRect rect,
 			(int32)rect.left, (int32)rect.top + y);
 	}
 	delete[] pixels;
+}
+
+
+/*!	paint_glass_square() with drawing calls, over the colour \a base. A square
+	\a behind it, in its colours, shows through.
+*/
+void
+R5ModernDecorator::_DrawGlassSquare(BRect square, rgb_color base,
+	rgb_color line, float lineAlpha, float fill, float highlight,
+	BRect behind, rgb_color behindColor, rgb_color behindLine)
+{
+	const rgb_color face = mix_color(base, kWhite, fill);
+	fDrawingEngine->StrokeRect(square, mix_color(face, line, lineAlpha));
+	BRect inside(square.InsetByCopy(1, 1));
+	if (!inside.IsValid())
+		return;
+	fDrawingEngine->FillRect(inside, face);
+
+	BRect shared(inside & behind);
+	if (behind.IsValid() && shared.IsValid()) {
+		const rgb_color edge = mix_color(behindLine, kWhite, fill);
+		fDrawingEngine->StrokeLine(shared.RightTop(), shared.RightBottom(),
+			edge);
+		fDrawingEngine->StrokeLine(shared.LeftBottom(), shared.RightBottom(),
+			edge);
+		shared.right--;
+		shared.bottom--;
+		if (shared.IsValid()) {
+			fDrawingEngine->FillRect(shared,
+				mix_color(behindColor, kWhite, fill));
+		}
+	}
+	if (highlight > 0) {
+		fDrawingEngine->StrokeLine(inside.LeftTop(), inside.RightTop(),
+			mix_color(face, kWhite, highlight));
+	}
 }
 
 
