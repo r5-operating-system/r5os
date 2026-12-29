@@ -20,6 +20,19 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Tested:** both versions built with R5's compiler, 29 Dec 2026, and compared per function without inlining: 62 of 68 have the same instructions. The others differ in the call for memory, in the new names of two functions, and in how the compiler copies `sMain`, whose place in memory is no longer known to be a multiple of 16.
 - **Not tested:** a build with Jam, an image, and any graphics card.
 
+## 2026-12-29 - Intel: Mesa offers video when the kernel has a video engine (not built yet)
+
+**Problem.** Mesa's Intel driver hides its video decoder behind `ANV_DEBUG=video-decode`. `r5-video-test` sets that for itself, so the ten films ran. MediaPlayer does not, and would never see the decoder.
+
+**What changed.**
+- `distro/mesa/patches/haiku-anv-video-engine.patch`: ANV offers video when the kernel names a video engine. R5's kernel does that only with `gpu_maker_video true`. The flag still works.
+- VP9 is offered only with the HuC firmware, because its decoder uses commands of the HuC. H.265 already was. The video queue names the same formats as the extensions.
+- The recipe is Mesa -15.
+
+**Tested.** The patch applies to the full recipe, and the two changed files compile with R5's compiler. ANV with this patch, built for Linux, was asked what it offers on a made-up Comet Lake and Tiger Lake. Without a video engine: no video. With an engine: H.264, and AV1 on Tiger Lake. With the HuC as well: H.265 and VP9 too. `ANV_DEBUG=video-decode` still works. A device could be made in all twelve cases.
+
+**Limits.** No package is built or published, so the image still has -14 and nothing changes for anyone yet. Not tried on a real card.
+
 ## 2026-12-29 - exFAT: the last fixes of RenkuOS pull request 1309
 
 **Problem.** RenkuOS pull request [1309](https://github.com/RenkuOS/Source/pull/1309) (12akakor), which began with R5's exFAT writing, had 44 commits by 29 December. R5 has or solves almost all of them already. Three small things were missing:
