@@ -548,10 +548,13 @@ own_place(const struct engine* engine, uint64_t address)
 
 
 static char*
-page_place(const struct engine* engine, uint64_t entry, uint64_t physical)
+page_place(const struct engine* engine, uint64_t entry, uint64_t physical,
+	bool writes)
 {
 #ifdef R5_I915_SCREEN
-	check_caches(engine, entry, physical);
+	/* it looks at the whole picture, so not for each word that is read */
+	if (writes)
+		check_caches(engine, entry, physical);
 #endif
 	return memory_at(engine, physical);
 }
@@ -559,7 +562,7 @@ page_place(const struct engine* engine, uint64_t entry, uint64_t physical)
 
 /* an address of a program, through four tables of 512 */
 static char*
-tree_place(const struct engine* engine, uint64_t address)
+tree_place(const struct engine* engine, uint64_t address, bool writes)
 {
 	uint64_t table = engine->tree;
 	int shift;
@@ -575,18 +578,18 @@ tree_place(const struct engine* engine, uint64_t address)
 		if (shift == 21 && (entry & 0x80) != 0) {
 			/* one page of 2 MB */
 			return page_place(engine, entry, (entry & ADDRESS_BITS & ~0x1fffffull)
-				+ address % 0x200000);
+				+ address % 0x200000, writes);
 		}
 		if (shift == 21 && (entry & 0x800) != 0) {
 			/* its table has pages of 64 KB: one entry in sixteen counts */
 			index = address >> 12 & 511 & ~15;
 			entry = entry_at(engine, (entry & ADDRESS_BITS) + index * 8);
 			return page_place(engine, entry, (entry & ADDRESS_BITS)
-				+ address % 0x10000);
+				+ address % 0x10000, writes);
 		}
 		if (shift == 12) {
 			return page_place(engine, entry, (entry & ADDRESS_BITS)
-				+ address % PAGE);
+				+ address % PAGE, writes);
 		}
 		table = entry & ADDRESS_BITS;
 	}
@@ -597,7 +600,7 @@ static uint32_t
 load(const struct engine* engine, uint64_t address, bool own)
 {
 	uint32_t* place = (uint32_t*)(own ? own_place(engine, address)
-		: tree_place(engine, address));
+		: tree_place(engine, address, false));
 
 	return place != NULL ? __atomic_load_n(place, __ATOMIC_ACQUIRE) : 0;
 }
@@ -607,7 +610,7 @@ static void
 store(const struct engine* engine, uint64_t address, bool own, uint32_t value)
 {
 	uint32_t* place = (uint32_t*)(own ? own_place(engine, address)
-		: tree_place(engine, address));
+		: tree_place(engine, address, true));
 
 	if (place != NULL)
 		__atomic_store_n(place, value, __ATOMIC_RELEASE);

@@ -62,9 +62,14 @@ KNOWN = {
 	# may miss a node then, and makes a new one
 	("change_child", "reuse_idle_barrier"),
 	("rb_link_node", "reuse_idle_barrier"),
+	# a pointer that moves copies the state of the screen, while the picture before it
+	# still puts its list of registers away there. The copy forgets that list at once
+	("intel_atomic_commit_tail", "intel_crtc_duplicate_state"),
 }
 # goes by its own name when it calls memset()
 CLEARS = "intel_dp_test_reset"
+# the same for memcpy(), two calls up
+COPIES = "intel_crtc_duplicate_state"
 FRAME = re.compile(r"^\s+#\d+ (.+?) (\S+?):(\d+)")
 
 
@@ -81,6 +86,11 @@ def sides(report):
 			for line in lines[i + 2:i + 4]:
 				caller = FRAME.match(line)
 				if caller and caller[1] == CLEARS:
+					frame = caller
+		if frame and frame[1] == "memcpy":
+			for line in lines[i + 2:i + 5]:
+				caller = FRAME.match(line)
+				if caller and caller[1] == COPIES:
 					frame = caller
 		found.append((match[1] != "", match[2].lower() == "write",
 			int(match[3]), frame[1] if frame else "?",
