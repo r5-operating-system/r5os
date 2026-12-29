@@ -10,8 +10,11 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 VULKAN_HEADERS=${VULKAN_HEADERS:-$HOME/r5os/mesa-build/vulkan-headers-r5/install/include}
 dir=$(mktemp -d)
 trap 'rm -rf "${dir:?}"' EXIT
+# The films are tested by test-media-encoder.sh, which has an FFmpeg.
+echo 'int test_films(char**, int) { return 1; }' > "$dir/films.cpp"
 g++ -Wall -Wextra -Werror -g -fsanitize=address,undefined -isystem "$VULKAN_HEADERS" \
-	-o "$dir/test" "$ROOT/distro/graphics/src/bin/r5-video-test/r5-video-test.cpp" -ldl
+	-o "$dir/test" "$ROOT/distro/graphics/src/bin/r5-video-test/r5-video-test.cpp" \
+	"$dir/films.cpp" -ldl
 g++ -Wall -Wextra -Werror -g -shared -fPIC -isystem "$VULKAN_HEADERS" \
 	-o "$dir/libvulkan.so.1" "$ROOT/scripts/test-r5-video-test.cpp"
 bad=0
@@ -45,5 +48,9 @@ video-test: h265 8 bit up to 8192x4352, level 6.1, 17 pictures kept
 video-test: h265 10 bit up to 8192x4352, level 6.1, 17 pictures kept
 video-test: vp9 8 bit up to 8192x4352, level 6.1, 17 pictures kept
 video-test: 4 formats
+destroyed"
+expect free 0 "$device
+video-test: vp9 8 bit up to 8192x4352, level 6.1, 17 pictures kept
+video-test: 1 formats
 destroyed"
 exit $bad
