@@ -4,7 +4,7 @@
 
 For the proof in `docs/design/GPU-LINUX-CORE.md`, step L2. It has run on one card, once: Comet Lake, 29 Dec 2026 (`CHANGELOG.md`). It is not in a released image, and it is off.
 
-`Driver.cpp` is the kernel add-on: it reads the settings, starts the layer and the core, puts R5's shell on top, and gives programs the node. It is the same for every maker. `Intel.cpp` is what only Intel's card needs. The add-on is called `intel_gpu`.
+`Driver.cpp` is the kernel add-on: it reads the settings, starts the layer and the core, puts R5's shell on top, and gives programs the node. It is the same for every maker. `Intel.cpp` is what only Intel's card needs, and that add-on is called `intel_gpu`. `Amd.cpp` is for AMD, and that one is called `amd_gpu`. **`amd_gpu` has not run anywhere yet;** it is at the end of this page, and the rest is about Intel.
 
 **The screen's driver stays the driver of the card.** `intel_gpu` takes only the drawing side, through `intel_extreme_share.h`. The nodes have the names of R5's own drawing side (`/dev/gpu/intel_extreme/0`, `/dev/sensors/gpu/intel_extreme/0`), and the settings are in the file of `intel_extreme`. So no program and no page of Settings has to know about it. The two drawing sides cannot be there together: `intel_extreme` refuses to share a card that its own has.
 
@@ -24,6 +24,18 @@ A step that fails takes back all steps before it. The screen stays, and programs
 - A card that the core cannot use here is refused by its number, before the core looks at it.
 - When there is no memory for the thread of a program, its call says `B_NO_MEMORY`. Closing a file and deleting a buffer wait instead, because nobody can be told.
 - The computer refuses to sleep while this driver runs.
+
+## AMD
+
+`amd_gpu` gives the whole card to AMD's own driver, because `radeon_hd` cannot keep the screen beside it (`docs/design/gpu-linux-core/AMD-START.md`). It has the nodes and the settings file of `radeon_hd`, so programs see no difference.
+
+- **Two things turn it on:** `gpu_maker_core true` in `/boot/system/settings/kernel/drivers/radeon_hd`, and a system where `radeon_hd` is turned off (Device Manager, "Turn off driver"). While `radeon_hd` is there, `amd_gpu` leaves the card alone and says so in the log. `radeon_hd` itself is not changed for this.
+- **Cards:** only the chips with graphics 9.3. app_server and R5's library for programs know a card by the name `radeon_hd`, and give it the commands of that generation.
+- **The screen** stays the picture that the computer's firmware made, through the driver `framebuffer`: one size, one screen, no brightness. R5's part for AMD's screen code is not written.
+- **At restart and power off** the card is brought to rest first. `radeon_hd` does that too.
+- **Four files of firmware are missing** in R5 (`AMD-START.md`), and without them it does not start.
+
+`CORES=amdgpu` in the line below builds it.
 
 ## Where it must be
 

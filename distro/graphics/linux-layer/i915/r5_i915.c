@@ -47,72 +47,7 @@ void lx_module_i915_exit(void);
 const struct r5_i915_host* gR5I915Host;
 
 
-int
-to_answer(int status)
-{
-	switch (status) {
-		case 0:
-			return R5_CORE_OK;
-		case -EAGAIN:
-		case -EBUSY:
-		case -ENOSPC:
-			return R5_CORE_BUSY;
-		case -ENOMEM:
-			return R5_CORE_NO_MEMORY;
-		case -EINVAL:
-		case -E2BIG:
-			return R5_CORE_BAD_VALUE;
-		case -EIO:
-			return R5_CORE_LOST;
-		case -ENODEV:
-		case -EOPNOTSUPP:
-			return R5_CORE_NOT_SUPPORTED;
-		default:
-			return R5_CORE_FAILED;
-	}
-}
-
-
-/*	i915 may give up a wait for a lock when a signal came. The program does not
-	ask again then, as it does on Linux; so this does. A program that is being
-	killed needs no answer. */
-bool
-try_again(int status)
-{
-	if (status != -EINTR && status != -ERESTARTSYS)
-		return false;
-	if (fatal_signal_pending(current))
-		return false;
-	usleep_range(50, 100);
-	return true;
-}
-
-
 /* #pragma mark - files */
-
-
-static struct file*
-open_card(struct drm_i915_private* i915)
-{
-	static const struct file_operations kNeverOpen = {};
-	struct drm_minor* minor = i915->drm.render;
-	const struct file_operations* calls = i915->drm.driver->fops;
-	struct file* file = anon_inode_getfile("i915", calls, NULL,
-		O_RDWR | O_NONBLOCK);
-	int status;
-
-	if (IS_ERR(file))
-		return file;
-	file->f_inode->i_rdev = MKDEV(DRM_MAJOR, minor->index);
-	status = calls->open(file->f_inode, file);
-	if (status == 0)
-		return file;
-
-	/* it was never open, so it is not closed either */
-	file->f_op = &kNeverOpen;
-	fput(file);
-	return ERR_PTR(status);
-}
 
 
 /* Gives the file a context, in the place of the one that it has. */
@@ -120,7 +55,7 @@ static int
 new_context(struct r5_core_file* file)
 {
 	struct drm_device* device = &file->card->i915->drm;
-	struct drm_i915_file_private* own = file->drm->driver_priv;
+	struct drm_i915_file_private* own = file->own.drm->driver_priv;
 	struct drm_i915_gem_context_create_ext create = {
 		.flags = I915_CONTEXT_CREATE_FLAGS_SINGLE_TIMELINE,
 	};
@@ -132,20 +67,20 @@ new_context(struct r5_core_file* file)
 		In R5 the shell decides that. */
 	atomic_set(&own->ban_score, 0);
 	do {
-		status = i915_gem_context_create_ioctl(device, &create, file->drm);
-	} while (try_again(status));
+		status = i915_gem_context_create_ioctl(device, &create, file->own.drm);
+	} while (r5_drm_try_again(status));
 	if (status != 0)
 		return status;
 
 	set.ctx_id = create.ctx_id;
 	set.param = I915_CONTEXT_PARAM_VM;
 	set.value = file->addresses;
-	status = i915_gem_context_setparam_ioctl(device, &set, file->drm);
+	status = i915_gem_context_setparam_ioctl(device, &set, file->own.drm);
 	if (status == 0) {
 		/* after a mistake all of its jobs end, and it takes no new ones */
 		set.param = I915_CONTEXT_PARAM_RECOVERABLE;
 		set.value = 0;
-		status = i915_gem_context_setparam_ioctl(device, &set, file->drm);
+		status = i915_gem_context_setparam_ioctl(device, &set, file->own.drm);
 	}
 	context = ERR_PTR(status);
 	if (status == 0)
@@ -155,7 +90,7 @@ new_context(struct r5_core_file* file)
 			.ctx_id = create.ctx_id,
 		};
 
-		i915_gem_context_destroy_ioctl(device, &destroy, file->drm);
+		i915_gem_context_destroy_ioctl(device, &destroy, file->own.drm);
 		return PTR_ERR(context);
 	}
 
@@ -164,7 +99,7 @@ new_context(struct r5_core_file* file)
 			.ctx_id = file->contextNumber,
 		};
 
-		i915_gem_context_destroy_ioctl(device, &destroy, file->drm);
+		i915_gem_context_destroy_ioctl(device, &destroy, file->own.drm);
 		i915_gem_context_put(file->context);
 	}
 	file->context = context;
@@ -183,26 +118,23 @@ i915_file_open(struct r5_core_card* card, struct r5_core_file** _file)
 	if (file == NULL)
 		return R5_CORE_NO_MEMORY;
 	file->card = card;
-	INIT_LIST_HEAD(&file->names);
-	file->file = open_card(card->i915);
-	if (IS_ERR(file->file)) {
-		status = PTR_ERR(file->file);
+	status = r5_drm_file_open(&card->i915->drm, &file->own);
+	if (status != 0) {
 		kfree(file);
-		return to_answer(status);
+		return r5_drm_answer(status);
 	}
-	file->drm = file->file->private_data;
 	do {
 		status = i915_gem_vm_create_ioctl(&card->i915->drm, &addresses,
-			file->drm);
-	} while (try_again(status));
+			file->own.drm);
+	} while (r5_drm_try_again(status));
 	if (status == 0) {
 		file->addresses = addresses.vm_id;
 		status = new_context(file);
 	}
 	if (status != 0) {
-		fput(file->file);
+		fput(file->own.file);
 		kfree(file);
-		return to_answer(status);
+		return r5_drm_answer(status);
 	}
 	*_file = file;
 	return R5_CORE_OK;
@@ -212,18 +144,11 @@ i915_file_open(struct r5_core_card* card, struct r5_core_file** _file)
 static void
 i915_file_close(struct r5_core_file* file)
 {
-	struct name* name;
-	struct name* next;
-
-	/* the numbers themselves go with the file */
 	mutex_lock(&file->card->lock);
-	list_for_each_entry_safe(name, next, &file->names, ofFile) {
-		list_del(&name->ofBuffer);
-		kfree(name);
-	}
+	r5_drm_forget_file(&file->own);
 	mutex_unlock(&file->card->lock);
 	i915_gem_context_put(file->context);
-	fput(file->file);
+	fput(file->own.file);
 	kfree(file);
 }
 
@@ -231,7 +156,7 @@ i915_file_close(struct r5_core_file* file)
 static int
 i915_file_renew(struct r5_core_file* file)
 {
-	return to_answer(new_context(file));
+	return r5_drm_answer(new_context(file));
 }
 
 
@@ -266,23 +191,24 @@ i915_bo_create(struct r5_core_file* file, uint32_t domain, uint32_t* flags,
 	if (bo == NULL)
 		return R5_CORE_NO_MEMORY;
 	bo->card = file->card;
-	INIT_LIST_HEAD(&bo->names);
+	INIT_LIST_HEAD(&bo->own.names);
 	bo->object = __i915_gem_object_create_user(i915, bytes, &memory, 1);
 	if (IS_ERR(bo->object)) {
 		status = PTR_ERR(bo->object);
 		kfree(bo);
-		return to_answer(status);
+		return r5_drm_answer(status);
 	}
 	/*	i915 would only look for memory when a job uses the buffer. Then nobody
 		can tell the program that there is none. */
 	do {
 		status = i915_gem_object_pin_pages_unlocked(bo->object);
-	} while (try_again(status));
+	} while (r5_drm_try_again(status));
 	if (status != 0) {
 		i915_gem_object_put(bo->object);
 		kfree(bo);
-		return to_answer(status);
+		return r5_drm_answer(status);
 	}
+	bo->own.object = &bo->object->base;
 	*_bo = bo;
 	return R5_CORE_OK;
 }
@@ -291,15 +217,8 @@ i915_bo_create(struct r5_core_file* file, uint32_t domain, uint32_t* flags,
 static void
 i915_bo_put(struct r5_core_bo* bo)
 {
-	struct name* name;
-	struct name* next;
-
 	mutex_lock(&bo->card->lock);
-	list_for_each_entry_safe(name, next, &bo->names, ofBuffer) {
-		list_del(&name->ofFile);
-		drm_gem_handle_delete(name->file->drm, name->number);
-		kfree(name);
-	}
+	r5_drm_forget_bo(&bo->own);
 	mutex_unlock(&bo->card->lock);
 	/* a job that runs has the buffer too, and its pages */
 	i915_gem_object_unpin_pages(bo->object);
@@ -320,7 +239,7 @@ i915_bo_map(struct r5_core_bo* bo, int32_t* _area)
 
 	status = drm_gem_handle_create(viewer, &bo->object->base, &place.handle);
 	if (status != 0)
-		return to_answer(status);
+		return r5_drm_answer(status);
 	status = i915_gem_mmap_offset_ioctl(&card->i915->drm, &place, viewer);
 	if (status == 0) {
 		status = lx_haiku_mmap(card->viewer, place.offset,
@@ -329,37 +248,7 @@ i915_bo_map(struct r5_core_bo* bo, int32_t* _area)
 	/* what the program sees now keeps the buffer */
 	drm_gem_handle_delete(viewer, place.handle);
 	*_area = area;
-	return to_answer(status);
-}
-
-
-/* The number of a buffer in a file; it gets one when it has none. */
-int
-name_of(struct r5_core_file* file, struct r5_core_bo* bo, u32* _number)
-{
-	struct name* name;
-	int status;
-
-	list_for_each_entry(name, &bo->names, ofBuffer) {
-		if (name->file == file) {
-			*_number = name->number;
-			return 0;
-		}
-	}
-	name = kzalloc_obj(*name);
-	if (name == NULL)
-		return -ENOMEM;
-	name->file = file;
-	status = drm_gem_handle_create(file->drm, &bo->object->base,
-		&name->number);
-	if (status != 0) {
-		kfree(name);
-		return status;
-	}
-	list_add(&name->ofBuffer, &bo->names);
-	list_add(&name->ofFile, &file->names);
-	*_number = name->number;
-	return 0;
+	return r5_drm_answer(status);
 }
 
 
@@ -465,7 +354,7 @@ i915_read_reg(struct r5_core_card* card, uint32_t offset, uint32_t* _value)
 static int
 i915_enter(struct r5_core_card* card)
 {
-	return to_answer(lx_task_enter());
+	return r5_drm_answer(lx_task_enter());
 }
 
 
@@ -518,17 +407,6 @@ is_known_id(const struct pci_device_id* entry)
 }
 
 
-/*	What the bus of Linux does when a driver leaves a card: what the driver asked
-	for as long as it has the card goes now. */
-static void
-release_device(struct r5_core_card* card)
-{
-	devres_release_all(&card->pci->dev);
-	pm_runtime_put_noidle(&card->pci->dev);
-	pci_dev_put(card->pci);
-}
-
-
 static int
 start_card(struct r5_core_card* card)
 {
@@ -548,7 +426,7 @@ start_card(struct r5_core_card* card)
 	if (entry != NULL && is_known_id(entry))
 		status = card->driver->probe(card->pci, entry);
 	if (status != 0) {
-		release_device(card);
+		r5_drm_release_card(card->pci);
 		return status;
 	}
 	card->i915 = to_i915((struct drm_device*)pci_get_drvdata(card->pci));
@@ -560,12 +438,12 @@ start_card(struct r5_core_card* card)
 	else if (!is_known(card->i915))
 		status = -ENODEV;
 	if (status == 0) {
-		card->viewer = open_card(card->i915);
+		card->viewer = r5_drm_open(&card->i915->drm);
 		status = PTR_ERR_OR_ZERO(card->viewer);
 	}
 	if (status != 0) {
 		card->driver->remove(card->pci);
-		release_device(card);
+		r5_drm_release_card(card->pci);
 		return status;
 	}
 	fill_block(card);
@@ -614,7 +492,7 @@ noDrm:
 	lx_pci_exit();
 	gR5I915Host = NULL;
 	kfree(card);
-	return to_answer(status);
+	return r5_drm_answer(status);
 }
 
 
@@ -625,7 +503,7 @@ r5_i915_stop(struct r5_core_card* card)
 	fput(card->viewer);
 	flush_delayed_fput();
 	card->driver->remove(card->pci);
-	release_device(card);
+	r5_drm_release_card(card->pci);
 	rcu_barrier();
 	lx_module_i915_exit();
 	lx_module_gpu_buddy_module_exit();

@@ -116,7 +116,7 @@ wait_fence(struct r5_core_file* file, const struct r5_core_job* job)
 		/* the jobs of one context come one after the other already */
 		if (wait->context == file->context)
 			continue;
-		fences[count] = stand_in_for(wait->fence);
+		fences[count] = stand_in_for(wait->own.fence);
 		if (fences[count] == NULL)
 			goto noMemory;
 		count++;
@@ -165,7 +165,7 @@ fill_list(struct r5_core_file* file, const struct r5_core_job* job,
 				|| bo->lastJob == number)
 			return -EOPNOTSUPP;
 		bo->lastJob = number;
-		status = name_of(file, bo, &list[i].handle);
+		status = r5_drm_name_of(&file->own, &bo->own, &list[i].handle);
 		if (status != 0)
 			return status;
 		list[i].offset = gen8_canonical_addr(mapping->va);
@@ -222,11 +222,11 @@ i915_submit(struct r5_core_file* file, const struct r5_core_job* job,
 		one. The next job waits for what is in it, and puts its own there. */
 	drm_syncobj_replace_fence(file->context->syncobj, wait);
 	do {
-		status = r5_i915_execbuffer(&card->i915->drm, file->drm, &exec, list);
-	} while (try_again(status));
+		status = r5_i915_execbuffer(&card->i915->drm, file->own.drm, &exec, list);
+	} while (r5_drm_try_again(status));
 	if (status != 0)
 		goto out;
-	fence->fence = drm_syncobj_fence_get(file->context->syncobj);
+	fence->own.fence = drm_syncobj_fence_get(file->context->syncobj);
 	fence->context = i915_gem_context_get(file->context);
 	*_fence = fence;
 	fence = NULL;
@@ -235,14 +235,14 @@ out:
 	dma_fence_put(wait);
 	kvfree(list);
 	kfree(fence);
-	return to_answer(status);
+	return r5_drm_answer(status);
 }
 
 
 int
 i915_fence_state(struct r5_core_fence* fence)
 {
-	int status = dma_fence_get_status(fence->fence);
+	int status = dma_fence_get_status(fence->own.fence);
 
 	if (status == 0)
 		return R5_CORE_RUNS;
@@ -258,34 +258,18 @@ i915_fence_state(struct r5_core_fence* fence)
 }
 
 
-static void
-fence_done(struct dma_fence* unused, struct dma_fence_cb* callback)
-{
-	struct r5_core_fence* fence = container_of(callback, struct r5_core_fence,
-		callback);
-
-	fence->hook(fence->cookie);
-}
-
-
 void
 i915_fence_hook(struct r5_core_fence* fence, void (*hook)(void* cookie),
 	void* cookie)
 {
-	fence->hook = hook;
-	fence->cookie = cookie;
-	if (dma_fence_add_callback(fence->fence, &fence->callback, fence_done)
-			!= 0)
-		hook(cookie);
+	r5_drm_fence_hook(&fence->own, hook, cookie);
 }
 
 
 void
 i915_fence_put(struct r5_core_fence* fence)
 {
-	if (fence->hook != NULL)
-		dma_fence_remove_callback(fence->fence, &fence->callback);
-	dma_fence_put(fence->fence);
+	r5_drm_fence_put(&fence->own);
 	i915_gem_context_put(fence->context);
 	kfree(fence);
 }

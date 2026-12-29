@@ -279,8 +279,9 @@ check_core()
 	link "linux_$driver" "$OUT"/*.o "${screen[@]}" "$OUT"/shell/*.o "${objects[@]}"
 	echo "$driver links against Haiku's kernel: ${#objects[@]} files," \
 		"$(size "$OUT/linux_$driver" | awk 'NR == 2 { print $1 }') bytes of code"
-	[ "$driver" = i915 ] || return 0
-	if [ -e "$SHARE_HEADER/intel_extreme_share.h" ]; then
+	if [ "$driver" = amdgpu ]; then
+		r5_driver amdgpu amd_gpu Amd "${objects[@]}"
+	elif [ -e "$SHARE_HEADER/intel_extreme_share.h" ]; then
 		r5_driver i915 intel_gpu Intel "${objects[@]}"
 	else
 		echo "NOT BUILT: R5's driver intel_gpu, there is no intel_extreme_share.h"

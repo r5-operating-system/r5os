@@ -20,6 +20,7 @@
 #include <driver_settings.h>
 #include <KernelExport.h>
 
+#include <r5_shutdown.h>
 #include <r5_sleep.h>
 
 #include "Driver.h"
@@ -152,6 +153,16 @@ sleep_check(void* /*cookie*/, char* reason, size_t size)
 }
 
 
+/*!	In a thread of the kernel that is there for this, which waits 20 seconds at
+	most.
+*/
+static void
+shutdown_hook(bool /*reboot*/, void* /*cookie*/)
+{
+	kMaker.rest(sCore);
+}
+
+
 static status_t
 start_card()
 {
@@ -207,6 +218,11 @@ init_driver()
 		return status;
 	}
 
+	if (kMaker.rest != NULL
+		&& r5_register_shutdown_hook(shutdown_hook, NULL) != B_OK) {
+		dprintf("%s: nothing will stop the card at shutdown\n", kMaker.name);
+	}
+
 	sDevices[0] = kMaker.gpu_node;
 	sDevices[1] = sSensors ? kMaker.sensor_node : NULL;
 	dprintf("%s: the maker's core draws on %04x:%04x, /dev/%s\n", kMaker.name,
@@ -219,6 +235,7 @@ init_driver()
 void
 uninit_driver()
 {
+	r5_unregister_shutdown_hook(shutdown_hook, NULL);
 	r5_unregister_sleep_check(sleep_check, NULL);
 	delete sCard;
 	sCard = NULL;

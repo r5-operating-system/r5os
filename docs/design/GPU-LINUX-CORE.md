@@ -354,7 +354,7 @@ The proof runs the same programs with both drivers on the same computer, three t
 
 ## 10. Patches found so far
 
-**P1 to P6 need no change in Linux's files** (29 Dec 2026). R5's own files do them, in `distro/graphics/linux-layer/`: they include the file of Linux as it is and give one function another name, or answer instead of a file that is not built. So a new version of Linux has nothing to patch there. Of P2, three places are in screen files that are not built, and the call for the aperture gets its answer in `r5_i915_config.h`. P7 is for `amdgpu` and not made yet.
+**P1 to P6 need no change in Linux's files** (29 Dec 2026). R5's own files do them, in `distro/graphics/linux-layer/`: they include the file of Linux as it is and give one function another name, or answer instead of a file that is not built. So a new version of Linux has nothing to patch there. Of P2, three places are in screen files that are not built, and the call for the aperture gets its answer in `r5_i915_config.h`. P7 is for `amdgpu`.
 
 | # | Core | What | Why |
 |---|---|---|---|
@@ -364,7 +364,7 @@ The proof runs the same programs with both drivers on the same computer, three t
 | P4 | `i915` | No stolen memory | It holds the first picture |
 | P5 | `i915` | No own interrupt handler; only the GT's part of reset and start, also at stop, sleep and wake-up. Done in `i915/r5_i915_irq.c` | One interrupt, one owner |
 | P6 | `i915` | An entry for a job with its list in kernel memory, which takes fences and returns one. Done in `i915/r5_i915_execbuffer.c` | No user pointers from the shell |
-| P7 | `amdgpu` | The same for its chunks | The same |
+| P7 | `amdgpu` | The same for its chunks. Done in `amdgpu/r5_amdgpu_cs.c`; `r5_amdgpu_info.c` does it for the questions about the card | The same |
 
 Points P1 to P5 all say one thing: "you are not alone on this card". Linux has that idea for guests in a virtual machine, so most of the places exist.
 
@@ -428,7 +428,7 @@ It replaces steps L1 to L4 of `GPU-DRIVER-CHOICE.md`. The numbers are guesses, i
 5. What the AMD block of `r5_gpu.h` and Mesa need per generation, also for cards with memory of their own.
 6. Which real computers can test it.
 
-**L5 on 29 Dec 2026.** `amdgpu` compiles and links on the same layer, with its screen code (`gpu-linux-core/README.md`, "AMD's core"). It has not run. What a first start asks, and what R5 still has to write for it, is in `gpu-linux-core/AMD-START.md`.
+**L5 on 29 Dec 2026.** `amdgpu` compiles and links on the same layer, with its screen code (`gpu-linux-core/README.md`, "AMD's core"), and is connected to the shell. The add-on `amd_gpu` starts it, off by default. It has not run. What a first start asks, and what R5 still has to write for it, is in `gpu-linux-core/AMD-START.md`.
 
 It stops when L2 cannot be built without GPL code, when the screen cannot be kept apart in L4, or when the speed limit cannot be met. R5's own drivers then stay as they are, and L0 stays useful.
 

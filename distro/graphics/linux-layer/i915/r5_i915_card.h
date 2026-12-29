@@ -9,8 +9,7 @@
 #define R5_I915_CARD_H
 
 
-#include <linux/dma-fence.h>
-
+#include "r5_drm_core.h"
 #include "r5_i915.h"
 
 
@@ -29,42 +28,24 @@ struct r5_core_card {
 
 struct r5_core_file {
 	struct r5_core_card* card;
-	struct file* file;
-	struct drm_file* drm;
+	struct r5_drm_file own;
 	u32 addresses;			/* i915's number of the address space */
 	u32 contextNumber;
 	struct i915_gem_context* context;
-	struct list_head names;	/* of buffers, under the card's lock */
-};
-
-/* the number that a buffer has in one file */
-struct name {
-	struct list_head ofBuffer;
-	struct list_head ofFile;
-	struct r5_core_file* file;
-	u32 number;
 };
 
 struct r5_core_bo {
 	struct r5_core_card* card;
 	struct drm_i915_gem_object* object;
-	struct list_head names;
+	struct r5_drm_bo own;
 	u64 lastJob;			/* the last one that lists it */
 };
 
 struct r5_core_fence {
-	struct dma_fence* fence;
-	struct dma_fence_cb callback;
+	struct r5_drm_fence own;
 	struct i915_gem_context* context;
-	void (*hook)(void* cookie);
-	void* cookie;
 };
 
-
-/* r5_i915.c */
-int to_answer(int status);
-bool try_again(int status);
-int name_of(struct r5_core_file* file, struct r5_core_bo* bo, u32* _number);
 
 /* r5_i915_jobs.c */
 int i915_submit(struct r5_core_file* file, const struct r5_core_job* job,
