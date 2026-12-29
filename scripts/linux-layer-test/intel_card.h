@@ -43,6 +43,16 @@ void intel_card_count(struct intel_card_counts* counts);
 void intel_card_show(void);
 unsigned int intel_card_register(unsigned int offset);
 
+/* the firmware that the system has, from before the card is plugged in */
+enum {
+	INTEL_FILES_NONE, INTEL_FILES_GOOD,
+	INTEL_FILES_VIDEO_BAD,		/* the processor for video does not start */
+	INTEL_FILES_CHECKER_BAD		/* nor the one that has to check it */
+};
+void intel_card_files(int files);
+int intel_card_files_read(void);
+int intel_card_read_file(const char* path, void** data, unsigned long* size);
+
 #ifdef __cplusplus
 }
 #endif

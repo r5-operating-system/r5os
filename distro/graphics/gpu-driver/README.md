@@ -11,6 +11,7 @@ For the proof in `docs/design/GPU-LINUX-CORE.md`, step L2. It has run on one car
 | Setting, in `/boot/system/settings/kernel/drivers/intel_extreme` | What |
 |---|---|
 | `gpu_maker_core true` | Turns it on. Without this line the add-on goes away again before it looks at a card |
+| `gpu_maker_video true` | Names the engines for video too, and asks `i915` to load the firmware that H.265 needs. Off without this line; then nothing of it is there |
 | `gpu false` | Turns all of the GPU off, this too |
 | `gpu_sensors false` | No node for sensors |
 | `gpu_debug true` | The core's own messages and every refused call go to the log. Without it there are only R5's own sentences |
@@ -21,6 +22,7 @@ For the proof in `docs/design/GPU-LINUX-CORE.md`, step L2. It has run on one car
 
 A step that fails takes back all steps before it. The screen stays, and programs draw in software. The log says why, in one line that starts with `intel_extreme:`.
 
+- Without the files for video (`gpu_maker_video`) there is no H.265, and the rest works. **With a file that the card does not start, there is no drawing on the card at all** until the setting is off and the computer has started again: `i915` does not go on without a firmware that it tried, because the card could hang.
 - A card that the core cannot use here is refused by its number, before the core looks at it.
 - When there is no memory for the thread of a program, its call says `B_NO_MEMORY`. Closing a file and deleting a buffer wait instead, because nobody can be told.
 - The computer refuses to sleep while this driver runs.

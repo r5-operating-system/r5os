@@ -27,6 +27,18 @@ KNOWN = {
 	# the last sign of life of an engine: when a job is stopped at the moment that
 	# this one is looked at, its memory can stay behind; so it is in Linux
 	("heartbeat", "idle_pulse"),
+	# the last job of an engine that goes to sleep comes into the list without the
+	# lock of the list; switch_to_kernel_context() says why that is right
+	("__r5_list_link_rcu", "retire_requests"),
+	# execlists_dequeue() lets go of its lock before it gives the jobs to the card,
+	# and one of them may have run before already. When that one ends at this moment,
+	# the next job of the program can prepare the same context meanwhile. Both write
+	# where the registers are and how far the ring is filled
+	("lrc_pin", "execlists_update_context"),
+	("execlists_update_context", "lrc_pin"),
+	("lrc_update_regs", "execlists_update_context"),
+	("execlists_update_context", "lrc_update_regs"),
+	("intel_ring_set_tail", "lrc_pin"),
 }
 FRAME = re.compile(r"^\s+#\d+ (.+?) (\S+?):(\d+)")
 
