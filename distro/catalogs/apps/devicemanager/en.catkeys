@@ -1,4 +1,4 @@
-1	english	x-vnd.R5-DeviceManager	2241344470
+1	english	x-vnd.R5-DeviceManager	49196958
 Device Manager	MainWindow		Device Manager
 Value:	PropertiesWindow		Value:
 Events are not available.	PropertiesWindow		Events are not available.
@@ -36,8 +36,8 @@ Close	TurnedOffWindow		Close
 Device paths	PropertiesWindow		Device paths
 Properties	MainWindow		Properties
 No driver is installed for this device. If you turned its driver off, Action ▸ Turned-off drivers turns it on again.	DeviceModel		No driver is installed for this device. If you turned its driver off, Action ▸ Turned-off drivers turns it on again.
-The driver is turned on. It loads after a restart.	MainWindow		The driver is turned on. It loads after a restart.
 Unknown	PropertiesWindow		Unknown
+The driver is turned on. It loads after a restart.	MainWindow		The driver is turned on. It loads after a restart.
 Device tree.txt	MainWindow		Device tree.txt
 Close	PropertiesWindow		Close
 This driver is needed to start the system.	PropertiesWindow		This driver is needed to start the system.
@@ -103,10 +103,11 @@ None	PropertiesWindow		None
 Turn on	TurnedOffWindow		Turn on
 Other devices	DeviceModel		Other devices
 Hidden device	Report		Hidden device
-View	MainWindow		View
 Scan for hardware changes	MainWindow		Scan for hardware changes
-File size:	PropertiesWindow		File size:
+%maker% driver (%driver%)	DeviceModel	For example: Intel driver (i915)	%maker% driver (%driver%)
+View	MainWindow		View
 This device is no longer connected.	PropertiesWindow		This device is no longer connected.
+File size:	PropertiesWindow		File size:
 Export device tree	MainWindow		Export device tree
 [!] no driver, [off] driver turned off	Report		[!] no driver, [off] driver turned off
 PCI bus %bus%, device %device%, function %function%	DeviceModel		PCI bus %bus%, device %device%, function %function%
@@ -117,6 +118,7 @@ Processors	DeviceModel		Processors
 Turn off driver	PropertiesWindow		Turn off driver
 Driver details…	PropertiesWindow		Driver details…
 Hardware names	AboutWindow		Hardware names
+Provider:	PropertiesWindow		Provider:
 Date modified:	PropertiesWindow		Date modified:
 Sound, video and game controllers	DeviceModel		Sound, video and game controllers
 A driver you turn on loads after a restart.	TurnedOffWindow		A driver you turn on loads after a restart.

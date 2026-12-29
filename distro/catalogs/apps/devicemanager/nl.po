@@ -54,7 +54,6 @@ msgid "Turn on driver"
 msgstr "Stuurprogramma inschakelen"
 
 #, fuzzy
-#| msgid "(your packages)"
 msgctxt "TurnedOffWindow"
 msgid "%package% (your packages)"
 msgstr "(je pakketten)"
@@ -76,7 +75,6 @@ msgid "Properties"
 msgstr "Eigenschappen"
 
 #, fuzzy
-#| msgid "Turned-off drivers…"
 msgctxt "MainWindow"
 msgid "Turned-off drivers"
 msgstr "Uitgeschakelde stuurprogramma's…"
@@ -153,13 +151,13 @@ msgctxt "DeviceModel"
 msgid "No driver is installed for this device. If you turned its driver off, Action ▸ Turned-off drivers turns it on again."
 msgstr "Er is geen stuurprogramma voor dit apparaat geïnstalleerd. Als je het stuurprogramma hebt uitgeschakeld, schakel je het weer in via Actie ▸ Uitgeschakelde stuurprogramma's."
 
-msgctxt "MainWindow"
-msgid "The driver is turned on. It loads after a restart."
-msgstr "Het stuurprogramma is ingeschakeld. Het wordt na een herstart geladen."
-
 msgctxt "PropertiesWindow"
 msgid "Unknown"
 msgstr "Onbekend"
+
+msgctxt "MainWindow"
+msgid "The driver is turned on. It loads after a restart."
+msgstr "Het stuurprogramma is ingeschakeld. Het wordt na een herstart geladen."
 
 msgctxt "MainWindow"
 msgid "Device tree.txt"
@@ -290,7 +288,6 @@ msgid "USB bus"
 msgstr "USB-bus"
 
 #, fuzzy
-#| msgid "© 2026 R5OS Contributors"
 msgctxt "AboutWindow"
 msgid "© 2026 R5 Operating System Contributors"
 msgstr "© 2026 R5OS Contributors"
@@ -477,23 +474,29 @@ msgstr "Verborgen apparaat"
 
 #, fuzzy
 msgctxt "MainWindow"
-msgid "View"
-msgstr "Beeld"
-
-#, fuzzy
-msgctxt "MainWindow"
 msgid "Scan for hardware changes"
 msgstr "Zoeken naar gewijzigde hardware"
 
+#. For example: Intel driver (i915)
 #, fuzzy
-msgctxt "PropertiesWindow"
-msgid "File size:"
-msgstr "Bestandsgrootte:"
+msgctxt "DeviceModel"
+msgid "%maker% driver (%driver%)"
+msgstr "Stuurprogramma van %maker% (%driver%)"
+
+#, fuzzy
+msgctxt "MainWindow"
+msgid "View"
+msgstr "Beeld"
 
 #, fuzzy
 msgctxt "PropertiesWindow"
 msgid "This device is no longer connected."
 msgstr "Dit apparaat is niet meer aangesloten."
+
+#, fuzzy
+msgctxt "PropertiesWindow"
+msgid "File size:"
+msgstr "Bestandsgrootte:"
 
 #, fuzzy
 msgctxt "MainWindow"
@@ -506,7 +509,6 @@ msgid "[!] no driver, [off] driver turned off"
 msgstr "[!] geen stuurprogramma, [off] stuurprogramma uitgeschakeld"
 
 #, fuzzy
-#| msgid "PCI bus %s, device %s, function %s"
 msgctxt "DeviceModel"
 msgid "PCI bus %bus%, device %device%, function %function%"
 msgstr "PCI-bus %s, apparaat %s, functie %s"
@@ -545,6 +547,11 @@ msgstr "Details stuurprogramma…"
 msgctxt "AboutWindow"
 msgid "Hardware names"
 msgstr "Hardwarenamen"
+
+#, fuzzy
+msgctxt "PropertiesWindow"
+msgid "Provider:"
+msgstr "Leverancier:"
 
 #, fuzzy
 msgctxt "PropertiesWindow"

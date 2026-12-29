@@ -1072,7 +1072,9 @@ typedef struct {
 	uint64_t	shared_total;	/* out: GART the GPU may use, bytes */
 	uint64_t	shared_used;
 	char		name[64];	/* out: the card, from the device table */
-	uint8_t		_reserved[32];
+	/* out: the maker's driver that draws, "i915" or "amdgpu"; empty when
+	 * R5's own driver draws. Since 29 Dec 2026; reserved and 0 before. */
+	char		driver[32];
 	r5_gpu_engine_activity	engine[R5_GPU_ENGINE_MAX];
 } r5_gpu_activity;
 

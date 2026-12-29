@@ -640,6 +640,7 @@ i915_enter(struct r5_core_card* card)
 
 
 const struct r5_core_ops kI915Core = {
+	.name = "i915",
 	.facts = i915_facts,
 	.lost = i915_lost,
 	.enter = i915_enter,

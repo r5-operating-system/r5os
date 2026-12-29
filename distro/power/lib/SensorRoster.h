@@ -135,6 +135,9 @@ typedef struct {
 	uint32		engine_count;
 	uint32		_pad;
 	r5_gpu_engine_info engine[B_GPU_MAX_ENGINES];
+	char		driver[32];
+		// the maker's driver that draws ("i915", "amdgpu"); empty when it is
+		// R5's own
 } r5_gpu_activity_info;
 
 typedef struct {
@@ -178,6 +181,10 @@ status_t	_r5_get_next_gpu_client_info(int32 gpu, int32* cookie,
 // Whether a GPU draws the desktop: B_GPU_ACCELERATED of GPU 0, or, for a
 // driver without a sensor node, the same rule on the render node.
 bool		r5_is_gpu_accelerated(void);
+
+// The maker of a graphics card from its PCI vendor: "Intel" or "AMD". NULL
+// for any other. The names are not translated.
+const char*	r5_gpu_maker_name(uint32 vendor);
 
 #ifdef __cplusplus
 }

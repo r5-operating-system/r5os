@@ -42,8 +42,7 @@ static BString
 driver_line(const DeviceRecord* record)
 {
 	BString line;
-	if (!record->driverName.IsEmpty())
-		line << record->driverName;
+	line << record->DriverLabel();
 	if (!record->driverPath.IsEmpty()) {
 		if (!line.IsEmpty())
 			line << " ";
@@ -96,7 +95,7 @@ write_tree(const DeviceRecord* record, int32 depth, bool showHidden,
 		for (int32 i = 0; i < depth; i++)
 			out << "  ";
 		out << status_mark(record) << record->name;
-		BString driver = record->driverName;
+		BString driver = record->DriverLabel();
 		if (!driver.IsEmpty())
 			out << "  \xE2\x80\x94 " << driver;
 		out << "\n";
