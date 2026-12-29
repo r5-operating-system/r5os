@@ -469,7 +469,7 @@ Inode::_Init()
 	fDamaged = false;
 	fDeleted = false;
 	fDataDirty = false;
-	fTimeKept = false;
+	fKeptTimes = 0;
 	fChanges = 0;
 	mutex_init(&fWriterLock, "exfat writer");
 	atomic_set(&fWriter, -1);
