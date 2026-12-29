@@ -232,12 +232,13 @@ Step L1 of `docs/design/GPU-LINUX-CORE.md`. **Nothing of it is in the repository
 
 ### Linux graphics core, AMD (GPU Driver Kit), report of 29 Dec 2026
 
-The same as for Intel, with these differences. **Nothing of it is in the repository or in an image**; it was only built to see whether it fits.
+The same as for Intel, with these differences. **No file of Linux's `amdgpu` is in the repository or in an image**; it was only built to see whether it fits. Since the same day the build has AMD's screen code too.
 
 1. **Source and list.** The same Linux 7.3.11; `docs/design/gpu-linux-core/amdgpu-7.3.11.tsv` has every file.
-2. **Licences.** Of the 363 files of `amdgpu` itself, 315 carry the MIT text, 42 say MIT and 6 say "GPL-2.0 OR MIT", which R5 takes under MIT. The GPL files are replaced by the same BSD-2-Clause and MIT files as for Intel. R5 wrote its own for `ttm_range_manager.c`, `drm_gem_ttm_helper.h` and the header of `amdgpu_vkms.c`, without opening Linux's.
-3. **Copyright holders.** Advanced Micro Devices, Inc. in 1,315 of the 1,427 files taken; ATI Technologies, Jerome Glisse and Raptor Engineering besides the names above.
-4. **Firmware.** Every AMD card needs AMD's firmware, under AMD's own licence. Which files, and whether R5 may ship them, is looked at before the first start (step L5).
+2. **Licences.** Of the 918 files of `amdgpu` itself, 658 carry the MIT text, 254 say MIT and 6 say "GPL-2.0 OR MIT", which R5 takes under MIT. The GPL files are replaced by the same BSD-2-Clause and MIT files as for Intel. R5 wrote its own for `ttm_range_manager.c`, `drm_gem_ttm_helper.h`, `drm_gem_framebuffer_helper.c`, `drm_gem_atomic_helper.c`, `drm_writeback.c`, `drm_sysfs.c`, `drm_hdcp_helper.c` and the header of `amdgpu_vkms.c`, without opening Linux's. Four files of the screen code have no licence text and are not used (`docs/design/gpu-linux-core/AMD-START.md`).
+3. **Copyright holders.** Advanced Micro Devices, Inc. in about 2,600 of the 2,782 files taken; ATI Technologies, Jerome Glisse, Raptor Engineering, Mauro Rossi and Dave Airlie, among others, besides the names above. The full list is made before anything ships.
+4. **Firmware.** Every AMD card needs AMD's firmware, under AMD's own licence. Which files, and whether R5 may ship them, is in `AMD-START.md`; the four that R5 does not have wait for the owner's yes.
+5. **umr's list of registers.** `distro/third_party/umr/dcn_4_1_0.reg`, from https://gitlab.freedesktop.org/tomstdenis/umr, commit `5ff3c0504af2`. MIT, copyright 2017 Advanced Micro Devices, Inc. Data, unmodified, read by a script when the driver is built. The notice stays with it; there is no source to offer. MIT goes with the rest of the driver.
 
 ### EasyList and EasyPrivacy (Aomi's content blocker), report of 13 Dec 2026
 

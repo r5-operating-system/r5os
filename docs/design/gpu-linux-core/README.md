@@ -8,10 +8,10 @@
 |---|---|
 | `i915-7.3.11.tsv` | Every file of Linux 7.3.11 that `i915` needs without its screen code, with its licence: take it, or replace it |
 | `i915-7.3.11-screen.tsv` | The same with the screen code |
-| `amdgpu-7.3.11.tsv` | The same for `amdgpu`, without its screen code |
+| `amdgpu-7.3.11.tsv` | The same for `amdgpu`, with its screen code |
 | `i915-7.3.11-names.tsv` | The kernel names those files call, and whether air/OS, FreeBSD or OpenBSD has a free version. Written by a script that is not kept |
 
-`scripts/linux-core.py list` writes the first three (`--driver amdgpu` for AMD's). `tree` copies the listed files to a folder, so that a build sees no other. `check` refuses a file that is not free. `deps` does the same for every file the compiler really read, and `selftest` shows that a planted GPL file fails. A file without a licence text is refused too, because Linux's `COPYING` puts it under GPL-2.0.
+`scripts/linux-core.py list` writes the first three (`--driver amdgpu --screen` for AMD's). `tree` copies the listed files to a folder, so that a build sees no other. `check` refuses a file that is not free. `deps` does the same for every file the compiler really read, and `selftest` shows that a planted GPL file fails. A file without a licence text is refused too, because Linux's `COPYING` puts it under GPL-2.0.
 
 ## The size
 
@@ -86,23 +86,26 @@ air/OS's column counts only files that carry their own licence text. Of its 285 
 
 ## AMD's core
 
-Built on 29 Dec 2026, before step L4, to see whether the same layer carries it. It compiles with Haiku's compiler and links against Haiku's kernel. **Nothing of it has run.** On new cards AMD's driver runs the screen as well (owner, 29 Dec 2026; section 6 of the design). That part is not in this build yet.
+Built on 29 Dec 2026, before step L4, to see whether the same layer carries it. It compiles with Haiku's compiler and links against Haiku's kernel. **Nothing of it has run.** On new cards AMD's driver runs the screen as well (owner, 29 Dec 2026; section 6 of the design), so since 29 Dec 2026 its screen code, Display Core, is in the build: 963 files, 11.6 MB of code, no file refused of the 2,794 that the compiler read.
 
-| | Without the screen |
-|---|---|
-| Own files of `amdgpu` | 363, 393,875 lines |
-| Shared source files, taken | 31, 23,891 lines: the 25 of Intel's list, and AMD's scheduler |
-| Headers taken as they are | 1,033, most of them lists of registers |
-| **GPL source files to replace** | **7**, all of them answered for Intel already (`dma-fence-unwrap.c` is in this list and not in Intel's) |
-| Headers the layer answers for | 185 |
+| | Without the screen (before) | With it |
+|---|---|---|
+| Own files of `amdgpu` | 363, 393,875 lines | 918, 890,823 lines |
+| Shared source files, taken | 31, 23,891 lines: the 25 of Intel's list, and AMD's scheduler | 67, 81,687 lines: DRM's screen half comes along |
+| Headers taken as they are | 1,033, most of them lists of registers | 1,797 |
+| **GPL source files to replace** | **7**, all of them answered for Intel already (`dma-fence-unwrap.c` is in this list and not in Intel's) | **13**: also `drm_sysfs.c`, `drm_writeback.c`, `drm_gem_atomic_helper.c`, `drm_gem_framebuffer_helper.c`, `drm_gem_ttm_helper.c` and `drm_hdcp_helper.c` |
+| Headers the layer answers for | 185 | 213 |
 
 Two more GPL files are missing from the table because the script leaves them out by name or does not see the call: `amdgpu_vkms.c`, a screen that is not real, and `ttm_range_manager.c`, which gives out addresses in a row. The second has a version of R5's own, `src/r5_ttm_range.c`, on Linux's MIT `drm_mm.c`. It is written from the MIT header and from how `amdgpu_gtt_mgr.c` does the same.
 
-**What is left out, and why.** `CUT_AMD` in `scripts/linux-core.py` has the names.
+**What is left out, and why.** `CUT_AMD_SCREEN` in `scripts/linux-core.py` has the names.
 
 | Part | Reason |
 |---|---|
-| Display Core, and the screen code of before it | Comes in step L5 (section 6 of the design). Until then a block with the name "no_screen" takes its place, so that the core still finds one |
+| The screen code of before Display Core (`dce_v*.c`, `atombios_crtc.c` and what goes with it) | Only for old cards, and only when Display Core is off. **Step L7 has to look at it for analog screens on old cards** |
+| `amdgpu_dm_wb.c`, `amdgpu_dm_debugfs.c` | A screen that is memory, and files to find faults |
+| `dmub_abm_cacp.c` | No licence text (`AMD-START.md`) |
+| `dc_fpu.c` | Counts per processor; R5's `r5_dc_fpu.c` counts per thread (`KERNEL-FLOAT.md`) |
 | `amdkfd` | Programs that calculate through `/dev/kfd`. R5 has no such call |
 | `amdgpu_pm.c` | Only files in sysfs. The clocks themselves are in `pm/` and are built |
 | The cards from before 2015 (SI, CIK) | Off in Linux's own build too, unless one asks |
@@ -119,6 +122,9 @@ Two more GPL files are missing from the table because the script leaves them out
 - A card in partitions, as in servers, is refused.
 - Memory of a program that the card uses directly (`userptr`) is refused. The shell does not offer it.
 - Sleep is not built, as for Intel.
+- Linux's lists of computers whose panel needs something else are not there. Such a panel can stand on its side or have a wrong brightness.
+- Protection against copying (HDCP) is not offered.
+- On an OLED or mini LED panel of newer chips AMD can lower the power with what it calls CACP. That is not done; the ordinary brightness goes another way.
 
 ## What is left of L1
 

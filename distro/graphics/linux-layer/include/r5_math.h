@@ -58,6 +58,9 @@
 })
 /* for a constant, so plain; the arguments are used twice */
 #define MIN(a, b)	((a) < (b) ? (a) : (b))
+#define MAX_T(type, a, b)	((type)(a) > (type)(b) ? (type)(a) : (type)(b))
+/* true only when the compiler knows it */
+#define const_true(x)	__builtin_choose_expr(__is_constexpr(x), x, false)
 #define MAX(a, b)	((a) > (b) ? (a) : (b))
 #define abs(x) ({ \
 	__typeof__(x) __abs = (x); \
@@ -70,6 +73,8 @@
 #define min3(a, b, c)		min(min(a, b), c)
 #define max3(a, b, c)		max(max(a, b), c)
 #define clamp(value, low, high)	min(max(value, low), high)
+#define clamp_val(value, low, high) \
+	clamp_t(__typeof__(value), value, low, high)
 #define clamp_t(type, value, low, high) \
 	clamp((type)(value), (type)(low), (type)(high))
 #define swap(a, b) \
@@ -77,6 +82,7 @@
 
 #define DIV_ROUND_UP(n, d)	(((n) + (d) - 1) / (d))
 #define DIV_ROUND_DOWN_ULL(n, d)	((u64)(n) / (d))
+#define DIV64_U64_ROUND_UP(n, d)	DIV_ROUND_UP((u64)(n), (u64)(d))
 #define DIV_ROUND_UP_ULL(n, d)	((u64)DIV_ROUND_UP((u64)(n), (d)))
 #define __r5_is_unsigned(x)	((__typeof__(x))-1 > (__typeof__(x))1)
 /*	A half goes away from 0. A type without negative numbers has nothing to take
@@ -102,6 +108,7 @@
 #define lower_32_bits(n)	((u32)((n) & 0xffffffffu))
 #define upper_32_bits(n)	((u32)(((u64)(n)) >> 32))
 #define div_u64(n, d)		((u64)(n) / (u32)(d))
+#define div_s64(n, d)		((s64)(n) / (s32)(d))
 #define div64_u64(n, d)		((u64)(n) / (u64)(d))
 #define div64_s64(n, d)		((s64)(n) / (s64)(d))
 #define div64_ul(n, d)		div64_u64(n, d)
@@ -194,6 +201,7 @@ mul_u64_u32_div(u64 a, u32 b, u32 divisor)
 
 #define SZ_1		0x1
 #define SZ_4		0x4
+#define SZ_8		0x8
 #define SZ_256		0x100
 #define SZ_1K		0x400
 #define SZ_2K		0x800
