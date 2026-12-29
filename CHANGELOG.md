@@ -12,6 +12,15 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-29 - Online accounts: signing in at a Mastodon server, and two crashes by hostile answers
+
+- **Problem:** Postan, the Mastodon program that is being written, needs a sign-in at a server that the person chooses. The Online Accounts Kit knew only providers with a fixed address and a token that is refreshed. Two parts below it were not safe for an answer from any server: `BJson` calls itself for each object or array inside another, so a small text of only `[` used up the stack of the thread and crashed the program. `BHttpRequest` kept reading headers that never end, kept a whole chunk in memory whatever size the server named, and never stopped, at full processor use, when a server closed the connection in the middle of a line or a chunk.
+- **What changed:** `libr5online.so` has `BServerSignInRequest`, `r5_online_server_name()`, `r5_online_get_server_token()` and `r5_online_sign_out()` (`docs/LIBR5.md`, "Online accounts"). Nothing that shipped changed its meaning. The token and the name of its server are one key in the key store. Settings › Online accounts shows such an account, signs it in again and removes it; it is added in the program. `BJson` refuses more than 256 objects and arrays inside each other. `BHttpRequest` takes 256 KB of headers at most, hands a chunk on in parts, and ends with `B_IO_ERROR` when the connection was closed too early.
+- **Decision:** `HtmlToText` of Sendan stays where it is. It makes plain text of a letter and drops the links, and posts are links, names and tags. Postan reads the short list of tags of a post itself.
+- **Limits:** The sign-in is not in a program yet. When the network is unreachable while an account is removed, closing Settings can wait up to 15 seconds. The mail sign-ins of Microsoft and Google still wait for R5's registration.
+- **Tested:** `scripts/test-online.sh` on Linux: the kit with the real `BHttpRequest` and `BJson` against a made-up server on `127.0.0.1`, 30 names of servers, and 26 servers that are good, broken or hostile. With the old `BHttpRequest` the same test does not end, with the old `BJson` it crashes. The changed files compile for AMD64. No Mastodon server was contacted.
+- **Not tested:** Nothing was built or started in R5 yet. The test has no TLS, so the check of certificates is `BSecureSocket`'s, unchanged.
+
 ## 2026-12-28 - GPU Driver Kit: the design (#4597)
 
 - **Problem:** The website announces the GPU Driver Kit, but there was only a short plan. The owner wants a card to need as little work as possible, without borrowing laptops: a Linux stick, its data, the driver, and it works.

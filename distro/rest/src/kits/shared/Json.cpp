@@ -247,6 +247,15 @@ private:
 };
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static const int32 kMaximumDepth = 256;
+	// Objects and arrays inside each other. The parser calls itself for each,
+	// so a text from the network could use up the stack of the thread.
+// SPDX-SnippetEnd
+
+
 /*! This class carries state around the parsing process. */
 
 class JsonParseContext {
@@ -260,6 +269,11 @@ public:
 		fHasPushbackChar(false),
 		fAssemblyBuffer(new JsonParseAssemblyBuffer())
 	{
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		fDepth = 0;
+		// SPDX-SnippetEnd
 	}
 
 
@@ -317,6 +331,27 @@ public:
 		return fAssemblyBuffer;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	//!	False, with an error for the listener, when it is too deep.
+	bool Enter()
+	{
+		if (fDepth >= kMaximumDepth) {
+			fListener->HandleError(B_BAD_DATA, fLineNumber,
+				"too many objects and arrays inside each other");
+			return false;
+		}
+		fDepth++;
+		return true;
+	}
+
+	void Leave()
+	{
+		fDepth--;
+	}
+	// SPDX-SnippetEnd
+
 
 private:
 	BJsonEventListener*		fListener;
@@ -326,6 +361,11 @@ private:
 	bool					fHasPushbackChar;
 	JsonParseAssemblyBuffer*
 							fAssemblyBuffer;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	int32					fDepth;
+	// SPDX-SnippetEnd
 };
 
 
@@ -453,11 +493,31 @@ BJson::ParseAny(JsonParseContext& jsonParseContext)
 		case '"':
 			return ParseString(jsonParseContext, B_JSON_STRING);
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		case '{':
-			return ParseObject(jsonParseContext);
+		{
+			if (!jsonParseContext.Enter())
+				return false;
+			bool result = ParseObject(jsonParseContext);
+			jsonParseContext.Leave();
+			return result;
+		}
+		// SPDX-SnippetEnd
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		case '[':
-			return ParseArray(jsonParseContext);
+		{
+			if (!jsonParseContext.Enter())
+				return false;
+			bool result = ParseArray(jsonParseContext);
+			jsonParseContext.Leave();
+			return result;
+		}
+		// SPDX-SnippetEnd
 
 		case '+':
 		case '-':

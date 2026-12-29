@@ -37,8 +37,10 @@
 				<li><a href="#BOnlineAccountRoster">BOnlineAccountRoster</a> &mdash; The accounts of this person; adding, changing and removing them.</li>
 				<li><a href="#watching">Watching the list</a> &mdash; A message when an account changes in any program.</li>
 				<li><a href="#BSignInRequest">BSignInRequest</a> &mdash; Signing in through the browser.</li>
+				<li><a href="#BServerSignInRequest">BServerSignInRequest</a> &mdash; Signing in at a server the person chose.</li>
 				<li><a href="#r5_online_get_password">r5_online_get_password</a> &mdash; The password of an account, right before you sign in.</li>
 				<li><a href="#r5_online_get_access_token">r5_online_get_access_token</a> &mdash; A token for an account that signed in through the browser.</li>
+				<li><a href="#server-functions">Functions for a server the person chose</a> &mdash; Its name, its token and signing out.</li>
 				<li><a href="#secrets">Where the secrets are</a> &mdash; What is in the settings file and what is in the key store.</li>
 				<li><a href="#settings">Where users see it</a> &mdash; The Online accounts page in Settings.</li>
 			</ul>
@@ -270,6 +272,59 @@ status_t status = fRequest-&gt;InitCheck();
 			</div>
 		</section>
 
+		<section class="entry" id="BServerSignInRequest">
+			<div class="entry-header"><h2>BServerSignInRequest</h2><span class="kind">class</span></div>
+			<table class="facts">
+				<tr><th>Declared in</th><td>&lt;OnlineAccounts.h&gt;, namespace BOnlineKit</td></tr>
+				<tr><th>Library</th><td>libr5online.so</td></tr>
+				<tr><th>Derived from</th><td>none</td></tr>
+				<tr><th>First user</th><td>Postan</td></tr>
+			</table>
+			<p>Mastodon is not one service but many servers, and people know which one their account is at. A
+			<code class="inline">BServerSignInRequest</code> takes the name of that server and signs in there, in the browser. It
+			makes your program known at the server by itself, so there is nothing to register.</p>
+			<div class="member"><div class="sig">BServerSignInRequest(const char* provider, const char* server,
+	const char* accountID = NULL);
+~BServerSignInRequest();
+status_t InitCheck() const;
+const char* Server() const;</div>
+				<p><code class="inline">provider</code> is <code class="inline">B_ONLINE_PROVIDER_MASTODON</code>. <code class="inline">server</code> may be what the person
+				typed: a name, the address of a page, or <code class="inline">@name@server</code>. <code class="inline">InitCheck()</code> gives
+				<code class="inline">B_BAD_VALUE</code> when there is no name of a server in it. With an account id the account signs
+				in again at its own server.</p></div>
+			<div class="member"><div class="sig">void SetApplication(const char* name, const char* website);</div>
+				<p>The name of your program. The server shows it on the sign-in page and with the posts that are
+				written with it. Call it before <code class="inline">Go()</code>.</p></div>
+			<div class="member"><div class="sig">status_t Go(BInvoker* invoker);
+status_t Go(BMessage* answer = NULL);
+void Cancel();</div>
+				<p>These work like the ones of <a href="#BSignInRequest">BSignInRequest</a>. Deleting the request can
+				wait for the network to stop, so cancel it from a window, and delete it when the answer came.</p></div>
+			<div class="member"><div class="sig">status_t ShowCode();
+status_t SetCode(const char* code);</div>
+				<p>For a browser that cannot bring the answer back to this computer. During the sign-in,
+				<code class="inline">ShowCode()</code> opens the server's page once more, and that page then ends with a code. Give the
+				code that the person enters to <code class="inline">SetCode()</code>.</p></div>
+			<table class="spec">
+				<tr><th>Status</th><th>When</th></tr>
+				<tr><td><code>B_SERVER_NOT_FOUND</code></td><td>No server answered at that name over a safe connection.</td></tr>
+				<tr><td><code>B_NOT_SUPPORTED</code></td><td>There is a server, but it does not answer like Mastodon.</td></tr>
+				<tr><td><code>B_BUSY</code></td><td>The server has trouble or wants fewer requests. Or an earlier sign-in of this request is still going.</td></tr>
+				<tr><td><code>B_NOT_ALLOWED</code></td><td>The server did not accept the code. When signing in again, also when somebody else signed in.</td></tr>
+				<tr><td><code>B_CANCELED</code></td><td><code class="inline">Cancel()</code> was called, or the person refused on the server's page.</td></tr>
+				<tr><td><code>B_TIMED_OUT</code></td><td>No answer from the browser within ten minutes, or none from the server within 30 seconds.</td></tr>
+			</table>
+<pre class="code">fRequest = <span class="k">new</span> BServerSignInRequest(B_ONLINE_PROVIDER_MASTODON,
+	fServerField-&gt;Text());
+fRequest-&gt;SetApplication(<span class="s">"Postan"</span>, <span class="s">"https://www.r5os.org/"</span>);
+status_t status = fRequest-&gt;Go(
+	<span class="k">new</span> BInvoker(<span class="k">new</span> BMessage(kMsgSignedIn), <span class="k">this</span>));</pre>
+			<div class="see-also">
+				<strong>See also</strong>
+				<a href="#server-functions">r5_online_get_server_token()</a>
+			</div>
+		</section>
+
 		<section class="entry" id="r5_online_get_password">
 			<div class="entry-header"><h2>r5_online_get_password</h2><span class="kind">function</span></div>
 			<p>Gives the password of an account that signs in with one. Ask for it right before you sign in to the
@@ -323,6 +378,24 @@ int32 length = password.Length();
 				<tr><td><code>B_NOT_SUPPORTED</code></td><td>The account signs in with a password, or R5 is not registered with the provider.</td></tr>
 				<tr><td><code>B_TIMED_OUT</code></td><td>The provider did not answer in time.</td></tr>
 			</table>
+		</section>
+
+		<section class="entry" id="server-functions">
+			<div class="entry-header"><h2 class="plain">Functions for a server the person chose</h2><span class="kind">functions</span></div>
+			<div class="member"><div class="sig">status_t r5_online_server_name(const char* text, BString* server);</div>
+				<p>The name of a server out of what a person typed, or <code class="inline">B_BAD_VALUE</code>. It asks no server, so
+				you can call it while the person types.</p></div>
+			<div class="member"><div class="sig">status_t r5_online_get_server_token(const char* accountID,
+	const char* service, BString* address, BString* token);</div>
+				<p>The token of the account, and the start of the address it belongs to, such as
+				<code class="inline">https://mastodon.example</code>. Send the token to that address only. Do not follow a redirect with
+				it: turn that off with <code class="inline">SetFollowLocation(false)</code>. The call gives <code class="inline">B_NOT_ALLOWED</code> when
+				the person has to sign in again. Wipe the token after use.</p></div>
+			<div class="member"><div class="sig">status_t r5_online_sign_out(const char* accountID, bool* _revoked = NULL);</div>
+				<p>Removes the account from this computer and tells the server that the token ends. It can wait 15
+				seconds for the server, so call it from a thread of your own. <code class="inline">B_OK</code> means that the account is
+				gone here; <code class="inline">_revoked</code> says whether the server ended the token too. For other accounts it does
+				the same as <code class="inline">RemoveAccount()</code>.</p></div>
 		</section>
 
 		<section class="entry" id="secrets">
