@@ -66,6 +66,11 @@ msgstr "Niet hoofd-/kleine lettergevoelig"
 
 #, fuzzy
 msgctxt "FindPanel"
+msgid "Save as query template:"
+msgstr "Opslaan als zoekopdracht-sjabloon:"
+
+#, fuzzy
+msgctxt "FindPanel"
 msgid "Save query:"
 msgstr "Zoekopdracht opslaan:"
 
@@ -78,11 +83,6 @@ msgstr "Stoppen"
 msgctxt "Tracker"
 msgid "Network shares…"
 msgstr "Gedeelde netwerkmappen…"
-
-#, fuzzy
-msgctxt "FindPanel"
-msgid "Save as query template:"
-msgstr "Opslaan als zoekopdracht-sjabloon:"
 
 #, fuzzy
 msgctxt "ConflictAlert"
@@ -708,6 +708,10 @@ msgctxt "FindPanel"
 msgid "Create a Query template"
 msgstr "Maak een Zoekopdracht-sjabloon"
 
+msgctxt "AutoMounterSettings"
+msgid "All Be File System disks"
+msgstr "Alle Be File System-schijven"
+
 #, fuzzy
 msgctxt "NetworkSharesSettings"
 msgid "Remove"
@@ -813,12 +817,6 @@ msgstr "%name info"
 msgctxt "FSUtils"
 msgid "If you move the home folder, %osName may not behave properly!\n\nAre you sure you want to do this?\n\nTo move the home folder anyway, hold down the Shift key and click \"Move\"."
 msgstr "Als de thuismap verplaatst wordt, dan functioneert %osName mogelijk niet goed meer!\n\nWeet u zeker dat u wilt doorgaan?\n\nOm de thuismap niettemin te verplaatsen, houd de Shift-knop ingedrukt en klik op \"Verplaatsen\"."
-
-#. Number of selected items out of a total: "10/30 selected"
-#, fuzzy
-msgctxt "CountView"
-msgid "{0, plural, other{#/%total selected}}"
-msgstr "{0, plural, other{#/%total geselecteerd}}"
 
 msgctxt "AttributesView"
 msgid "Property info"
@@ -1050,13 +1048,13 @@ msgctxt "WidgetAttributeText"
 msgid "Sorry, you cannot edit that attribute."
 msgstr "Sorry, je kunt dit attribuut niet wijzigen."
 
-msgctxt "OpenWithWindow"
-msgid "Cancel"
-msgstr "Annuleren"
-
 msgctxt "AttributesView"
 msgid "Memory pointer"
 msgstr "Geheugenverwijzing"
+
+msgctxt "OpenWithWindow"
+msgid "Cancel"
+msgstr "Annuleren"
 
 msgctxt "PoseView"
 msgid "Files cannot be moved or deleted from a read-only volume."
@@ -1438,12 +1436,6 @@ msgctxt "ContainerWindow"
 msgid "Select all"
 msgstr "Alles selecteren"
 
-#. Number of selected items from a filtered set: "10/30 view"
-#, fuzzy
-msgctxt "CountView"
-msgid "{0, plural, other{#/%total %filter}}"
-msgstr "{0, plural, other{#/%total %filter}}"
-
 msgctxt "B_APPS_DIRECTORY"
 msgid "apps"
 msgstr "apps"
@@ -1486,6 +1478,10 @@ msgstr "Alle schijven koppelen"
 msgctxt "NetworkSharesSettings"
 msgid "The share is in use."
 msgstr "De gedeelde map is in gebruik."
+
+msgctxt "PoseView"
+msgid "Kind"
+msgstr "Soort"
 
 msgctxt "AttributesView"
 msgid "Atom reference"
@@ -2067,10 +2063,6 @@ msgctxt "NetworkSharesSettings"
 msgid "Mount"
 msgstr "Koppelen"
 
-msgctxt "AutoMounterSettings"
-msgid "All Be File System disks"
-msgstr "Alle Be File System-schijven"
-
 msgctxt "ContainerWindow"
 msgid "Close all"
 msgstr "Alles sluiten"
@@ -2259,6 +2251,10 @@ msgctxt "RenameMany"
 msgid "OK"
 msgstr "OK"
 
+msgctxt "StatusWindow"
+msgid "Working on files"
+msgstr ""
+
 #, fuzzy
 msgctxt "NetworkSharesSettings"
 msgid "The name or the address of the machine that has the share."
@@ -2291,6 +2287,11 @@ msgstr "Expressie te lang."
 msgctxt "AttributesView"
 msgid "Color"
 msgstr "Kleur"
+
+#. Number of selected items in the status line: "3 selected"
+msgctxt "CountView"
+msgid "{0, plural, one{# selected} other{# selected}}"
+msgstr "{0, plural, one{# geselecteerd} other{# geselecteerd}}"
 
 msgctxt "ContainerWindow"
 msgid "Copy layout"

@@ -45,6 +45,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 PATHS = ("distro", "windows", "scripts")
 EXTENSIONS = (".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx")
 
+# What cppcheck has to know of macros in headers that it does not read.
+CPPCHECK_NAMES = pathlib.Path(__file__).resolve().with_name("cppcheck-names.h")
 # cppcheck messages about cppcheck itself, or about code it could not read
 # without the headers: not findings.
 CPPCHECK_IGNORED = {
@@ -182,6 +184,7 @@ def run_cppcheck(path: str) -> ToolResult:
         "--inline-suppr", "--max-configs=1", f"--language={language}",
         "--std=c11" if language == "c" else "--std=c++17",
         "-D__GNUC__", "-D__x86_64__", "-D__HAIKU__",
+        *([f"--include={CPPCHECK_NAMES}"] if language == "c" else []),
         "--template={file}\x1f{line}\x1f{severity}\x1f{id}\x1f{message}",
         path]
     try:

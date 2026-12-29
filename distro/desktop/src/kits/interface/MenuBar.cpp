@@ -294,8 +294,15 @@ BMenuBar::Draw(BRect updateRect)
 	rgb_color base = LowColor();
 	uint32 flags = 0;
 
-	be_control_look->DrawBorder(this, rect, updateRect, base,
-		B_PLAIN_BORDER, flags, BControlLook::B_BOTTOM_BORDER);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// SetBorders() decides about this line too.
+	if ((fBorders & BControlLook::B_BOTTOM_BORDER) != 0) {
+		be_control_look->DrawBorder(this, rect, updateRect, base,
+			B_PLAIN_BORDER, flags, BControlLook::B_BOTTOM_BORDER);
+	}
+// SPDX-SnippetEnd
 
 	be_control_look->DrawMenuBarBackground(this, rect, updateRect, base,
 		0, fBorders);
