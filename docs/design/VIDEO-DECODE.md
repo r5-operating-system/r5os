@@ -317,6 +317,18 @@ With the advice nothing has to be fetched on a person's computer. The build does
 3. The packages go the way of every R5 package (`distro/packages/README.md`): a GitHub Release with a SHA-256 in `packages.sha256`. Publishing needs the owner's yes.
 4. The same list makes the table that the layer checks before it gives a file to a driver.
 
+**The very first start, and no internet.** With the advice these need nothing special: the files are on the stick, in the installed system and in the recovery partition. It is also the reason not to fetch: Wi-Fi may not work yet on a new computer, and people start R5 from a stick to see whether it runs.
+
+**A card without its file must still show a picture,** whatever is chosen. A file can be missing, damaged, or not made yet for a brand-new card.
+
+| Card | What happens without the file | What the person sees |
+|---|---|---|
+| Intel up to version 11, Tiger Lake, Rocket Lake, Alder Lake-S | The drawing side starts without it (`uc_expand_default_options()`). Only H.265 is gone, and perhaps VP9 | Nothing, but the processor plays those films |
+| Intel that needs the GuC to draw: DG1, Alder Lake-P, Raptor Lake and later | The core gives up the drawing side | The same picture. `intel_extreme` or the computer's own firmware makes it, and R5 draws in software |
+| AMD | `amdgpu` stops while it collects its files, before it starts an engine (`early_init`, `amdgpu_ucode_request()`) | The picture that the computer's own firmware made has to stay, and R5 draws in software in it. For AMD the screen part is in the same driver, so the resolution cannot be changed then |
+
+For AMD this is read in the code and not seen. It becomes a test of the first AMD stick or of the made-up card: take one file away, and the desktop has to come. The person gets a message that says which card has no firmware, and that R5 works without it. Where that message belongs is a question for the Driver Kit.
+
 One thing has to be solved: the update service never brings a new package to a computer that has R5 already (section 7). Either it learns to, or the files go into a package that every computer has.
 
 This is for all firmware of the makers' drivers and not only for video, so the Driver Kit has to agree with it.
