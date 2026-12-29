@@ -5450,6 +5450,9 @@ BPoseView::_LabelOverlayRect(BPose* pose, BRect* rect, BStringList* lines)
 	float width = ceilf(widest) + 4;
 	rect->left = roundf(location.x) + roundf((IconSizeInt() - width) / 2.f);
 	rect->right = rect->left + width - 1;
+	// never narrower than the short name it covers
+	rect->left = std::min(rect->left, floorf(textRect.left));
+	rect->right = std::max(rect->right, ceilf(textRect.right));
 	rect->top = textRect.top;
 	rect->bottom = rect->top + lines->CountStrings() * FontHeight() - 1;
 	return true;

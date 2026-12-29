@@ -587,9 +587,13 @@ BContainerWindow::InitialWindowRect(window_feel feel)
 	sSpacing = labelSpacing;
 // SPDX-SnippetEnd
 	if (!sNewWindRect.IsValid()) {
-		// approximately (85, 50, 548, 280) with default spacing
-		sNewWindRect = BRect(labelSpacing * 14, labelSpacing * 8,
-			labelSpacing * 91, labelSpacing * 46);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// room for the four columns and ten rows
+		sNewWindRect = BRect(0, 0, tracker_px(640), tracker_px(388));
+		sNewWindRect.OffsetTo(labelSpacing * 14, labelSpacing * 8);
+// SPDX-SnippetEnd
 		sWindowStaggerBy = (int32)(labelSpacing * 3.0f);
 	}
 
