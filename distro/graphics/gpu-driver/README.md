@@ -30,10 +30,12 @@ A step that fails takes back all steps before it. The screen stays, and programs
 `amd_gpu` gives the whole card to AMD's own driver, because `radeon_hd` cannot keep the screen beside it (`docs/design/gpu-linux-core/AMD-START.md`). It has the nodes and the settings file of `radeon_hd`, so programs see no difference.
 
 - **Two things turn it on:** `gpu_maker_core true` in `/boot/system/settings/kernel/drivers/radeon_hd`, and a system where `radeon_hd` is turned off (Device Manager, "Turn off driver"). While `radeon_hd` is there, `amd_gpu` leaves the card alone and says so in the log. `radeon_hd` itself is not changed for this.
-- **Cards:** only the chips with graphics 9.3. app_server and R5's library for programs know a card by the name `radeon_hd`, and give it the commands of that generation.
+- **Cards:** every card that `amdgpu` knows, from Vega on. Which engines and formats a card has comes from `amdgpu`, not from a list of ours. Older cards (step L7) start in `amdgpu` too, but R5's library for programs does not answer what Mesa asks about them.
+- **No card has been tried.** app_server copies pictures with the card only on graphics 9.3, where that was tested; elsewhere the processor does it.
+- **Video** is off: nothing checks the jobs for that engine yet (`docs/design/VIDEO-DECODE.md`, section 3, point 4).
 - **The screen** stays the picture that the computer's firmware made, through the driver `framebuffer`: one size, one screen, no brightness. R5's part for AMD's screen code is not written.
 - **At restart and power off** the card is brought to rest first. `radeon_hd` does that too.
-- **Four files of firmware are missing** in R5 (`AMD-START.md`), and without them it does not start.
+- **Firmware** comes from the package `r5_amd_gpu_firmware` (`distro/gpu-firmware`), which has it for all these cards. Without its files a card does not start.
 
 `CORES=amdgpu` in the line below builds it.
 

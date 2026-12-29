@@ -42,6 +42,9 @@ for name in $(sed -n 's/^#[ \t]*include[ \t]*<\([^>]*\/[^>]*\)>.*/\1/p' \
 		|| { mkdir -p "$OUT/names/$(dirname "$name")"; : > "$OUT/names/$name"; }
 done
 
+python3 "$ROOT/distro/gpu-firmware/make-table.py" \
+	"$ROOT/scripts/linux-layer-test/firmware.tsv" "$OUT/r5_firmware_rows.h"
+
 # build <kind> <flags>: every object of a kind in a folder of its own
 build()
 {
@@ -71,6 +74,9 @@ build()
 	g++ -std=c++17 -g -O1 -Wall -Wextra \
 		-Werror -Wno-unused-function -Wno-tsan -fno-omit-frame-pointer "$@" \
 		"${SHELL_INC[@]}" -c "$FROM/i915_shell.cpp" -o "$out/i915_shell.o" &
+	g++ -std=c++17 -g -O1 -Wall -Wextra -Werror "$@" -I"$OUT" -I"$LAYER/include" \
+		-I"$ROOT/distro/graphics/headers/private/r5gpu" -c \
+		"$LAYER/haiku/r5_firmware_list.cpp" -o "$out/r5_firmware_list.o" &
 	for file in host host_user host_mmap intel_card; do
 		gcc "${flags[@]}" -Werror -I"$PORTED/include" -I"$LAYER/include" -c \
 			"$FROM/$file.c" -o "$out/$file.o" &

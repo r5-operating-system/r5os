@@ -86,7 +86,7 @@ A "file" of these drivers is an object with a count and a release function. **No
 - **The pages of a file** come when they are asked for and are given back when the driver says so or the file goes. There is no swap: what a card may use stays in RAM. A driver that has to give memory back can empty a file while another thread asks for a page of it.
 - **A program's memory** is checked over the whole length, always. An address of the kernel is refused and there is no switch for it. A copy that fails leaves zeros and not what was there. The copies that may not wait for a page copy nothing; the drivers then take their other way.
 - **Sharing a buffer** stands on Linux's own `dma-resv.c`, which is MIT and comes with the core, so it is not copied here. A driver that is told when a buffer moves does not hold it in place; one that is not told does, and waits until the other driver's copies are done.
-- **Firmware** comes from `data/firmware`, first from `non-packaged`, then from the system.
+- **Firmware** comes from `data/firmware`, first from `non-packaged`, then from the system. A driver gets a file only when its name is in `distro/gpu-firmware/firmware.tsv` and its SHA-256 is the one there (`haiku/r5_firmware_list.cpp`; the build makes the table). Another file with that name is passed over, with a line in the log.
 - **Not offered:** a program's own memory as a buffer of the card (#5281). It stays off through the drivers' own build options, and they answer that they cannot.
 
 ## A buffer in a program's memory
@@ -247,7 +247,7 @@ What is not as with Intel, or not as on Linux:
 - **No waiting inside a job,** with one part still open: when the memory for `amdgpu`'s own small jobs (changing page tables) is full, it waits for one of them.
 - **After a hang** the program gets a new context. The old one goes when its jobs are done.
 - **The shell has the order of jobs between programs,** so `amdgpu` does not add its own (`AMDGPU_GEM_CREATE_EXPLICIT_SYNC`).
-- **One ring,** for 3D. No calculating beside it, no copying and no video for programs yet.
+- **One ring,** for 3D. No calculating beside it and no copying for programs yet. The ring that decodes video, with its formats, is taken from `amdgpu` for every kind of card (`add_video()`), but the driver does not ask for it (`video` in `r5_amdgpu.h`): the jobs are writes to registers, and nothing of R5 checks them yet.
 - **The card does not go to sleep by itself** (`amdgpu_runtime_pm`).
 
 ## Still to come
@@ -265,7 +265,6 @@ Known and open:
 - In `i915` itself, `heartbeat()` and `idle_pulse()` change one pointer (`heartbeat.systole`) without a common lock. When a job is stopped at that moment, the memory of one request can stay behind. It is so in Linux too, and its files are not changed here.
 - `down_read_interruptible()`, `down_read_killable()` and `down_write_killable()` do not end at a signal.
 - The bitmap formats `%pb` and `%pbl` write only the address.
-- Firmware is read without comparing its SHA-256 with a table. The design asks for that; the table comes with the core (step L2).
 - A work queue has at most four threads.
 - With an IOMMU that translates, a card has 2 GiB of addresses, so a driver that maps all its memory at once can run out. That is a limit of R5's IOMMU code.
 - A graphics card cannot be reset through PCI (`pci_reset_function()`), and the size of its window cannot be changed (resizable BAR). Drivers go on without both.

@@ -290,7 +290,7 @@ The names are from Linux 7.3.11 (`intel_uc_fw.c`, `amdgpu_vcn.c`, `amdgpu_uvd.c`
 - On Intel "H.265" may turn out to be "H.265 and VP9" (section 10, point 4).
 - **Agreed on 29 Dec 2026:** the two `kbl` files, the two `cml` files for later revisions, `green_sardine_vcn`, and the three that AMD's core needs to start and that are not for video (`green_sardine_asd`, `_ta` and `_sdma`). That answers the question in #6413.
 - Each file comes in with its SHA-256 and licence in `THIRD_PARTY_NOTICES.md` and `docs/LICENSING.md`, and the licence text beside it.
-- The layer reads firmware without comparing it with a table of SHA-256 (`linux-layer/README.md`). That table has to be there before any of these files is in an image.
+- The layer gives a driver only the files of that list, each with the SHA-256 that is there (`linux-layer/README.md`).
 
 ### How the firmware gets into R5
 
@@ -327,7 +327,7 @@ With this choice nothing has to be fetched on a person's computer:
 1. **Done.** `distro/gpu-firmware/firmware.tsv` names every file, its size, its SHA-256 and its licence. `make-list.py` writes it from `WHENCE` and stops at a licence that nobody has read. Intel's names are the ones in Linux's own code, so a missing file stops it too.
 2. **Done.** `pack-gpu-firmware.sh` takes those files from one fixed commit of linux-firmware, compares each with the list and makes the packages. The files do not go into git.
 3. **Done**, with the owner's yes of 29 Dec 2026. The packages go the way of every R5 package (`distro/packages/README.md`): a GitHub Release with a SHA-256 in `packages.sha256`. A new version needs a new yes. `distro/UserBuildConfig` installs them.
-4. The same list makes the table that the layer checks before it gives a file to a driver.
+4. **Done.** The same list makes the table that the layer checks before it gives a file to a driver.
 
 **The very first start, and no internet.** With the advice these need nothing special: the files are on the stick, in the installed system and in the recovery partition. It is also the reason not to fetch: Wi-Fi may not work yet on a new computer, and people start R5 from a stick to see whether it runs.
 
@@ -427,9 +427,9 @@ A work list, smallest first. None of it is in this pull request.
 3. Intel, in `r5_i915.c`: the engines in `fill_block()` and `i915_facts()`, `ring_usable()`, and the state of the HuC.
 4. Intel, in `r5_i915_jobs.c`: the engine from `job->ring`, and a context per engine.
 5. Intel: `enable_guc` set to 2 before `i915` starts, only with `gpu_maker_video true`.
-6. The table of SHA-256 in the layer (section 8). The list of firmware and the packages are made, in `distro/gpu-firmware`.
+6. **Done.** The table of SHA-256 in the layer (section 8). The list of firmware and the packages are in `distro/gpu-firmware`.
 7. Two engines on the made-up card of the test, with a program that uses both.
-8. AMD's glue, when it is written: the first video ring with its version, firmware version and formats, and jobs through `amdgpu_cs.c`.
+8. **Done, and off** (`add_video()` in `r5_amdgpu.c`). AMD's glue: the first video ring with its version, firmware version and formats, and jobs through `amdgpu_cs.c`, for UVD, VCN 1 to 3, and VCN 4 and later. It needs the lists of registers and the setting before it may be on. `amdgpu` does not say which formats have 10 bits, so the table says 8.
 9. Intel, all chips: `platform` and `mocs_version` for more than Comet Lake and version 9, and Broxton, Gemini Lake, Elkhart Lake and Jasper Lake, which `is_known()` refuses (section 4).
 
 Items 3, 4, 5 and 7 can also be done by the video work, when the Driver Kit agrees. They touch files that it is not working in now.
