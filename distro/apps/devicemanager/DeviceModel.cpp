@@ -22,7 +22,11 @@
 #include <Entry.h>
 #include <FindDirectory.h>
 #include <Path.h>
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 #include <SensorRoster.h>
+// SPDX-SnippetEnd
 #include <USBKit.h>
 
 #include <bus/PCI.h>
@@ -101,11 +105,15 @@ DeviceRecord::CanToggleDriver() const
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 const BString&
 DeviceRecord::DriverLabel() const
 {
 	return makerDriver.IsEmpty() ? driverName : makerDriver;
 }
+// SPDX-SnippetEnd
 
 
 // #pragma mark - helpers
@@ -300,7 +308,11 @@ DeviceModel::Scan()
 	_FindDrivers();
 	_FindBusDrivers();
 	_MatchGraphics();
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	_MatchMakerDrivers();
+	// SPDX-SnippetEnd
 	for (size_t i = 0; i < fRecords.size(); i++) {
 		_Classify(fRecords[i]);
 		_SetStatus(fRecords[i]);
@@ -713,6 +725,9 @@ DeviceModel::_MatchGraphics()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 /*!	A graphics card that is drawn on by its maker's driver. The driver of the
 	screen stays the one that names the card in the log and in the paths, so
 	driverName does not change.
@@ -750,6 +765,7 @@ DeviceModel::_MatchMakerDrivers()
 		}
 	}
 }
+// SPDX-SnippetEnd
 
 
 /*static*/ BString
