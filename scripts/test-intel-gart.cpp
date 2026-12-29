@@ -43,8 +43,6 @@ static status_t get_area_info(area_id, area_info*) { return B_ERROR; }
 
 #define modules agp_modules
 #define sPCI agp_sPCI
-#define get_pci_config agp_get_pci_config
-#define set_pci_config agp_set_pci_config
 #include "../distro/graphics/src/add-ons/kernel/bus_managers/agp_gart/agp_gart.cpp"
 #undef modules
 #undef sPCI
