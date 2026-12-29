@@ -3128,6 +3128,109 @@ test_room()
 }
 
 
+/* The same rule in R5's own core (#6444), with small numbers: a buffer has real
+ * memory here. */
+static gpu_client*
+old_file(team_id team, const char* args, uid_t user)
+{
+	tHostTeam = team;
+	tHostArgs = args;
+	tHostUser = user;
+	void* cookie = NULL;
+	CHECK("open", gpu_open("", 0, &cookie) == B_OK);
+	tHostArgs = "/bin/test";
+	tHostUser = 1000;
+	return (gpu_client*)cookie;
+}
+
+
+static uint32
+old_fill(gpu_client* file, uint64 bytes, uint32 most = ~0u)
+{
+	uint32 count = 0;
+	r5_gpu_bo bo = make<r5_gpu_bo>();
+	bo.domain = R5_GPU_DOMAIN_GTT;
+	bo.bytes = bytes;
+	while (count < most) {
+		status_t status = gpu_control(file, R5_GPU_BO_CREATE, &bo, sizeof(bo));
+		CHECK("made or full", status == B_OK || status == B_NO_MEMORY);
+		if (status != B_OK)
+			break;
+		count++;
+	}
+	return count;
+}
+
+
+static void
+test_old_room()
+{
+	const uint64 kMB = 1 << 20;
+	const char* kServer = "/system/servers/app_server";
+	CHECK("half of 4 GB", sMemoryLimit == 2048 * kMB
+		&& sDesktopPart == 1024 * kMB && sBufferLimits.max_bo == 16384);
+	CHECK("nothing yet", sMemories == 0 && sBoLive == 0);
+	const r5_share_limits limits = sBufferLimits;
+	const uint64 part = sDesktopPart;
+	const uint64 all = sMemoryLimit;
+	sMemoryLimit = 64 * kMB;
+	sDesktopPart = 32 * kMB;
+	sBufferLimits.max_bo = 3000;
+	sBufferLimits.reserve = 750;
+	sBufferLimits.max_file_bo = 2250;
+
+	// many small ones: the tables grow, and what is there stays there
+	gpu_client* file = old_file(3, "/bin/test", 1000);
+	CHECK("one", old_fill(file, 4096, 1) == 1);
+	const gpu_bo* first = gpu_bo_get(file, 1);
+	CHECK("its place", first != NULL);
+	CHECK("until the reserve", old_fill(file, 4096) == 2249);
+	CHECK("grown", sMaxBo >= 2250 && sMaxBo <= 3000
+		&& gpu_bo_get(file, 1) == first && first->live
+		&& gpu_bo_get(file, 2250) != NULL && file->handleCount == 2250);
+	gpu_client* server = old_file(5, kServer, 0);
+	CHECK("app_server has the rest", server->desktop
+		&& old_fill(server, 4096) == 750 && sMaxBo == 3000);
+	gpu_free(server);
+	tHostTeam = 3;
+	gpu_free(file);
+	CHECK("all back", sMemories == 0 && sDesktopMemories == 0
+		&& sMemoryUsed[R5_GPU_DOMAIN_GTT] == 0 && sBoLive == 0
+		&& sBackingLive == 0);
+
+	// large ones: a program meets the part of app_server
+	file = old_file(3, "/bin/test", 1000);
+	CHECK("a program", gpu_gtt_limit(file) == 32 * kMB
+		&& old_fill(file, 1 * kMB) == 31);
+	gpu_client* liar = old_file(6, kServer, 1000);
+	CHECK("not app_server", !liar->desktop && old_fill(liar, 1 * kMB) == 0);
+	server = old_file(5, kServer, 0);
+	CHECK("app_server", gpu_gtt_limit(server) == 64 * kMB
+		&& old_fill(server, 1 * kMB) == 32);
+	tHostTeam = 6;
+	CHECK("not its child", old_fill(server, 1 * kMB, 1) == 0);
+	tHostTeam = 3;
+	gpu_free(file);
+	tHostTeam = 6;
+	gpu_free(liar);
+	tHostTeam = 5;
+	CHECK("what is free", old_fill(server, 1 * kMB) == 31);
+	r5_gpu_bo bo = make<r5_gpu_bo>();
+	bo.domain = R5_GPU_DOMAIN_GTT;
+	bo.bytes = 1ull << 50;
+	CHECK("no memory, so that a program tries another way",
+		gpu_control(server, R5_GPU_BO_CREATE, &bo, sizeof(bo)) == B_NO_MEMORY);
+	gpu_free(server);
+	CHECK("nothing left", sMemories == 0 && sDesktopMemories == 0
+		&& sMemoryUsed[R5_GPU_DOMAIN_GTT] == 0
+		&& sDesktopUsed[R5_GPU_DOMAIN_GTT] == 0 && sBackingLive == 0);
+	sBufferLimits = limits;
+	sDesktopPart = part;
+	sMemoryLimit = all;
+	tHostTeam = 1;
+}
+
+
 int
 main(int argc, char** argv)
 {
@@ -3161,6 +3264,7 @@ main(int argc, char** argv)
 	gCard->fHighest = sHighestSched;
 	test_copies();
 	test_info();
+	test_old_room();
 	test_destroyed();
 	test_mark();
 	test_both();
