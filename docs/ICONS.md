@@ -499,7 +499,7 @@ Postan, the Mastodon client (`docs/design/mastodon-mockup`, pull request r5os#64
 
 ## The icon set in icons/
 
-The icons R5 drew or changed are also in `icons/` at the top of the repository, for use outside R5 (owner, 21 and 26 Dec 2026): `icons/hvif/<name>.hvif`, the same icon as SVG in `icons/svg/<name>.svg`, `icons/overview.png` with all of them, and `icons/LICENSE` (MIT), which names every icon with a Haiku part. There are 143: programs, settings, disks, the servers and daemons, file types, the apps and games of the repository r5-apps, Postan with its sign-in windows, and the 37 icons in TowerUp. Not in it: everything with the pebble, and the System, Downloads, Videos and Shared folders, whose folder has the Open Tracker license. `scripts/export-icons.py` copies the icons from their sources and writes the SVG; `--check` fails when one differs, `--overview` writes the overview again, `--apps <checkout of r5-apps>` also reads the store apps. After a change to one of these icons, run it; a new icon gets a line in its `ICONS` table, in `icons/README.md` and, with a Haiku part, in `icons/LICENSE`. `appsolutely-installed` and the `towerup-` files in `icons/hvif/` are their own source.
+The icons R5 drew or changed are also in `icons/` at the top of the repository, for use outside R5 (owner, 21 and 26 Dec 2026): `icons/hvif/<name>.hvif`, the same icon as SVG in `icons/svg/<name>.svg`, `icons/overview.png` with all of them, and `icons/LICENSE` (MIT), which names every icon with a Haiku part. There are 151: programs, settings, disks, the servers and daemons, file types, the apps and games of the repository r5-apps, Postan with its sign-in windows, and the 37 icons in TowerUp. Not in it: everything with the pebble, and the System, Downloads, Videos and Shared folders, whose folder has the Open Tracker license. `scripts/export-icons.py` copies the icons from their sources and writes the SVG; `--check` fails when one differs, `--overview` writes the overview again, `--apps <checkout of r5-apps>` also reads the store apps. After a change to one of these icons, run it; a new icon gets a line in its `ICONS` table, in `icons/README.md` and, with a Haiku part, in `icons/LICENSE`. `appsolutely-installed` and the `towerup-` files in `icons/hvif/` are their own source.
 
 ## Standard folder icons
 
@@ -548,6 +548,20 @@ Since 23 Dec 2026 (owner, `docs/design/ICON-PERSPECTIVE.md`, section 31): a soft
 
 Since 23 Dec 2026 (owner, `docs/design/ICON-PERSPECTIVE.md`, section 32): an archive is Haiku's folder with the back in a color of its own, a light front, and the letters of the format on the front, because Tracker opens an archive as a folder. Twelve types have it: ZIP, 7Z, RAR, TAR, GZ, BZ2, XZ, ZST, LZ, LHA, XAR and CAB. LZ, LHA and XAR have it to match, although they still open in Expander. `scripts/generate-archive-icons.py` writes them into `distro/mime_db`; `--check` compares. The Archives page of Settings shows the ZIP icon. A new archive type gets a line in `FORMATS` of that script.
 
+## Fonts, e-books, old Office files and Recovery
+
+Since 29 Dec 2026 (owner, `docs/design/ICON-PERSPECTIVE.md`, section 35). These file types had no icon of their own and showed Haiku's empty sheet, or were not known at all:
+
+| Type | Picture |
+|---|---|
+| TrueType, OpenType and web fonts (`x-font-ttf`, `x-font-otf`, `font-woff`, `font-woff2`) | Haiku's empty sheet with the blue A of FontDemo, which is also on the Fonts folder, and a purple label TTF, OTF or WOFF |
+| E-book (`epub+zip`) | A thick blue book with a red ribbon |
+| DOC, XLS, PPT (`msword`, `vnd.ms-excel`, `vnd.ms-powerpoint`) | Haiku's sheet of DOCX, XLSX and PPTX, with a label in place of the flag |
+
+Recovery is Haiku's drive with a green arrow back. `scripts/generate-file-type-icons.py` writes them into `distro/mime_db` and `Recovery.rdef`; `--check` compares.
+
+`x-font-otf`, `font-woff2` and `epub+zip` are new types of R5. R5 looks at the contents of a file before its name, so two rules matter: an EPUB is known before ZIP, and DOC, XLS and PPT, which start with the same eight bytes, each look at their own first sector. An old Office file without that mark is known by its extension. Before, all of them were Word documents.
+
 ## Document icons
 
 Added 4 Dec 2026 (owner). The document icons of Writan are the base for every R5 document icon. A new document type that R5 gives its own icon uses the same look.
@@ -555,7 +569,7 @@ Added 4 Dec 2026 (owner). The document icons of Writan are the base for every R5
 - The sheet is Haiku's own PDF document icon (`src/data/mime_db/application/pdf`, MIT) with its PDF flag left out; the rest of its shapes are unchanged.
 - A level label at the lower right names the format in white capitals on one colour.
 - At 16 and 22 pixels only the colour of the label shows, without letters.
-- One colour per format. Taken so far: DOCX blue `#2B6CD6`, ODT green `#1F9D55`, RTF purple `#7C5CC4`, TXT grey `#6B7280`, PDF red `#D63A2F` (the label on a PDF thumbnail; the PDF file icon stays Haiku's own). A new format takes a colour that is not in this list yet, and gets a line here.
+- One colour per format. Taken so far: DOCX blue `#2B6CD6`, ODT green `#1F9D55`, RTF purple `#7C5CC4`, TXT grey `#6B7280`, DOC blue as DOCX, XLS green `#18843E`, PPT orange `#E27014`, fonts purple `#963EAA`, PDF red `#D63A2F` (the label on a PDF thumbnail; the PDF file icon stays Haiku's own). A new format takes a colour that is not in this list yet, and gets a line here.
 
 The four icons are generated, not drawn by hand: `scripts/generate-writan-icons.py` reads Haiku's PDF icon from git and writes the HVIF files to `distro/artwork/writan-document-*.hvif`. Add a new format to that script's `DOCUMENTS` table instead of drawing a second icon. The sketch with Haiku's old icons beside them is `docs/design/writan-mockup/writan-icons.png`. Unlike the rest of `distro/artwork/`, these files are MIT: Haiku's MIT icon with an R5 label (`docs/LICENSING.md`).
 
