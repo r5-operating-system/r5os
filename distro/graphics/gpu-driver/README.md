@@ -2,7 +2,7 @@
 <!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors -->
 # A driver of R5 with the maker's core
 
-For the proof in `docs/design/GPU-LINUX-CORE.md`, step L2. It has run on one card, once: Comet Lake, 29 Dec 2026 (`CHANGELOG.md`). It is not in a released image, and it is off.
+For the proof in `docs/design/GPU-LINUX-CORE.md`, step L2. `intel_gpu` is in the image and on by default for one card, Comet Lake, since 29 Dec 2026 (`CHANGELOG.md`).
 
 `Driver.cpp` is the kernel add-on: it reads the settings, starts the layer and the core, puts R5's shell on top, and gives programs the node. It is the same for every maker. `Intel.cpp` is what only Intel's card needs, and that add-on is called `intel_gpu`. `Amd.cpp` is for AMD, and that one is called `amd_gpu`. **`amd_gpu` has not run anywhere yet;** it is at the end of this page, and the rest is about Intel.
 
@@ -10,13 +10,35 @@ For the proof in `docs/design/GPU-LINUX-CORE.md`, step L2. It has run on one car
 
 | Setting, in `/boot/system/settings/kernel/drivers/intel_extreme` | What |
 |---|---|
-| `gpu_maker_core true` | Turns it on. Without this line the add-on goes away again before it looks at a card |
-| `gpu_maker_video true` | Names the engines for video too, and asks `i915` to load the firmware that H.265 needs. Off without this line; then nothing of it is there |
-| `gpu false` | Turns all of the GPU off, this too |
+| `gpu_maker_core true` | Turns it on for a card that is not on by default (below). `false` is the same as no line: it does not turn a card off that is on |
+| `gpu_maker_video` | `true` names the engines for video too, and asks `i915` to load the firmware that H.265 needs. With `false` nothing of that is there. Without this line the table below decides |
+| `gpu false` | Turns all of the GPU off, also where a maker's core is on by default. The processor draws |
 | `gpu_sensors false` | No node for sensors |
 | `gpu_debug true` | The core's own messages and every refused call go to the log. Without it there are only R5's own sentences |
 
 `intel_ring`, `intel_fence` and `intel_kernel` turn on R5's own drawing side, so they must be off.
+
+## On by default, per card
+
+`r5_gpu_maker.h` (`distro/graphics/headers/private/r5gpu`) lists the cards on which a maker's core was tried. A row has a word that turns the core on there without a setting, and one that turns on the engine for video. The owner decides both for each card after a test stick.
+
+- **On, with video:** Comet Lake GT2, `8086:9b41` (owner, 29 Dec 2026).
+- **A card that is not in the list**, or whose row is not on, works as before: the add-on goes away before it looks at the card, and R5's own rules decide. On an Intel card that means drawing in software, because R5's own drawing side is not on by default for any of them.
+- **On** also sets `R5_GPU_CAP_RELEASE`, so app_server uses the card without settings of its own.
+- **Never both, and no step back.** On such a card R5's own drawing side is off, whatever the settings say (`intel_gpu_switch()`): no ring, no render node, no tests at start. No setting brings it back. `intel_extreme` keeps the screen.
+- **When the core does not start**, the processor draws. The log says why, and so does Settings, Display. The add-on leaves the reason in `/boot/system/var/log/intel_extreme-maker-failed`, and takes that file away at the next good start. When the core stops later, Display says that too.
+- **Safe mode** does not start a maker's core.
+- **`intel_gpu` is in the image,** in the package with the kernel. The build of the image makes it (`scripts/apply-gpu-maker.py` and the Jamfile of `intel_gpu`), against the kernel of that same image. A new kernel, a changed file of R5 or another release of Linux makes jam build it again; a failure stops the build. `check-pre-stick.py` looks at both in the finished image. `amd_gpu` is not in the image.
+
+## Shutdown, and a hang
+
+At restart and power off the card is brought to rest (`shutdown_hook()`), and the next start says in the log how long that took: `r5 previous shutdown: ... gpu at rest in N ms`.
+
+`test/r5-gpu-hang.cpp` is a program that hangs the card on purpose, as a program with a fault does, and looks whether another program goes on. It is not in the image. `check-linux-layer-haiku.sh -d` builds it, and this puts it on a test stick, with the command `gpu-check`:
+
+`INTEL_GPU=FOLDER/intel_gpu GPU_HANG=FOLDER/r5-gpu-hang scripts/plant-m10-stick.sh hang`
+
+On the stick: start, open Terminal, type `gpu-check`, and do what the last line says. It is three starts: one with four hangs, one after a restart, one after a power off. The answers are in `~/m10/gpu`.
 
 ## When something is missing
 

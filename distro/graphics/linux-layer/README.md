@@ -220,7 +220,8 @@ What is not as on Linux:
 
 - **A buffer has one address in a program, and all of it.** The shell refuses the rest (`whole_buffers`, `gpu-shell/README.md`).
 - **No waiting inside a job.** Where `i915` would wait for another job to make room, the shell hears "busy" and asks again later.
-- **A job ends after 10 seconds** (`CONFIG_DRM_I915_REQUEST_TIMEOUT`), as in R5's own drivers. Linux takes 20. A job that lets nobody go first ends after about 3 seconds. **Still open:** `i915` begins to count when the job could go, not when it runs. A job that waits more than 10 seconds for the engine behind other long jobs is ended too, and the program hears that it was its own fault. Linux has the same with 20 seconds.
+- **A job ends after 10 seconds on an engine**, as in R5's own drivers. Linux takes 20, and also counts the time that a job waits for its turn. Here that does not count: `i915_watch_jobs()` in `r5_i915_jobs.c` asks `i915` once a second how long the context of a job was on an engine, so a job ends after 10 to 13 seconds, and `CONFIG_DRM_I915_REQUEST_TIMEOUT` is 0. A job that lets nobody go first ends after about 3 seconds; `i915` finds that itself.
+- **At shutdown and restart** `r5_i915_rest()` stops the jobs and calls what Linux calls then.
 - **`ioremap_wc()` is `ioremap()`.** The kernel refuses a second mapping of the same registers with another type, and the first one is uncached.
 - **Rights are not kept.** A buffer that a program maps for reading only can be written by the card.
 

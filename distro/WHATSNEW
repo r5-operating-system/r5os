@@ -1,3 +1,7 @@
+R5 2026.1-alpha1 Build 10131 - Intel graphics with Intel's own driver
+
+On some laptops with Intel graphics, R5 now uses the driver that Intel makes itself. It draws your desktop and plays your films, so the processor has less to do.
+
 R5 2026.1-alpha1 Build 10130 - See your graphics card
 
 Want to know which graphics card is in your computer? The Display page in Settings now shows its name and its driver, and whether it does the drawing.

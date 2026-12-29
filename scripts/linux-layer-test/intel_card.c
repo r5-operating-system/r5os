@@ -103,6 +103,7 @@
 #define CONTEXT_RING	11
 #define CONTEXT_BATCH_HIGH	13
 #define CONTEXT_BATCH	15
+#define CONTEXT_CLOCK	0x23		/* how long this context ran, in ticks */
 #define CONTEXT_TREE_HIGH	0x31
 #define CONTEXT_TREE	0x33
 #define CONTEXT_NUMBERS	0x380		/* where a real card keeps other things */
@@ -131,6 +132,7 @@ struct engine {
 	uint64_t batch;
 	bool mayStop;				/* between commands, for another context */
 	uint64_t number[16];
+	uint64_t countedFrom;		/* ticks; when this context came, or was saved */
 	unsigned int lastEvent;
 };
 
@@ -611,10 +613,14 @@ static void
 context_save(struct engine* engine)
 {
 	uint32_t* words = context_words(engine);
+	uint64_t now = clock_ticks();
 	int i;
 
 	if (words == NULL)
 		return;
+	__atomic_store_n(&words[CONTEXT_CLOCK], words[CONTEXT_CLOCK]
+		+ (uint32_t)(now - engine->countedFrom), __ATOMIC_RELAXED);
+	engine->countedFrom = now;
 	words[CONTEXT_CONTROL] &= ~1u;
 	words[CONTEXT_HEAD] = get(engine->base + RING_HEAD);
 	words[CONTEXT_BATCH] = engine->inBatch
@@ -636,6 +642,7 @@ context_load(struct engine* engine)
 
 	engine->mayStop = true;
 	engine->inBatch = false;
+	engine->countedFrom = clock_ticks();
 	if (words == NULL)
 		return;
 	set(engine->base + RING_HEAD, words[CONTEXT_HEAD]);
@@ -1168,6 +1175,20 @@ intel_card_ignore_resets(int ignore)
 	pthread_mutex_lock(&sLock);
 	sIgnoreResets = ignore != 0;
 	pthread_mutex_unlock(&sLock);
+}
+
+
+int
+intel_card_idle(void)
+{
+	int busy = 0;
+	int i;
+
+	pthread_mutex_lock(&sLock);
+	for (i = 0; i < INTEL_ENGINES; i++)
+		busy += sEngines[i].running || sEngines[i].waiting;
+	pthread_mutex_unlock(&sLock);
+	return busy == 0;
 }
 
 
