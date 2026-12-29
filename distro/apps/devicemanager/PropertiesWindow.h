@@ -56,6 +56,8 @@ private:
 			void				_ShowProperty(int32 index);
 			void				_StartReading();
 			void				_ShowRead(const BMessage& read);
+			BString				_DriverProvider(const BMessage& read,
+									const char* unknown) const;
 			void				_CopySelection();
 
 			BMessenger			fMainWindow;
@@ -78,6 +80,7 @@ private:
 			BAppearanceKit::BIconView* fDriverIcon;
 			BStringView*		fDriverDeviceName;
 			BStringView*		fDriverName;
+			BStringView*		fDriverProvider;
 			BStringView*		fDriverFile;
 			BStringView*		fDriverSize;
 			BStringView*		fDriverDate;

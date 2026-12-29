@@ -305,7 +305,9 @@ fScreenHold = NULL;</code></pre>
 				dedicated and shared memory in use, and its engines. An engine with
 				<code class="inline">B_GPU_ENGINE_MEASURED</code> has a <code class="inline">busy_ns</code> that only
 				rises: the load is its rise between two readings, divided by the time between them, as for a CPU's
-				active time.</p></div>
+				active time. <code class="inline">driver</code> names the driver of the card's maker when that one draws
+				("i915", "amdgpu"), and is empty when R5's own driver does. <code class="inline">r5_gpu_maker_name()</code>
+				gives the maker for a PCI vendor.</p></div>
 			<div class="member"><div class="sig">status_t GetNextGPUClient(int32 gpu, int32* cookie, r5_gpu_client_info* info) const;</div>
 				<p>One program that has the GPU open per call, starting with <code class="inline">*cookie</code> 0,
 				like <code class="inline">get_next_team_info()</code>. Its <code class="inline">busy_ns</code> per

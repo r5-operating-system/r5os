@@ -371,6 +371,8 @@ MainWindow::DescribeDevice(const DeviceRecord* record, BMessage& out)
 	out.AddString("status text", DeviceModel::StatusSentence(record));
 	out.AddInt32("driver kind", record->driverKind);
 	out.AddString("driver name", record->driverName);
+	out.AddString("driver label", record->DriverLabel());
+	out.AddString("driver maker", record->maker);
 	out.AddString("driver path", record->driverPath);
 	out.AddString("device paths", record->devicePaths);
 	out.AddBool("critical", record->critical);

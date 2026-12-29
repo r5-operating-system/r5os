@@ -84,6 +84,10 @@ struct DeviceRecord {
 			int32				driverKind;
 			BString				driverPath;
 			BString				driverName;
+			// The driver of the card's maker that draws, as people read it,
+			// and that maker. Empty for every other driver.
+			BString				makerDriver;
+			BString				maker;
 
 			bool				hidden;
 			// A node that only carries a driver (driver node, legacy
@@ -99,6 +103,8 @@ struct DeviceRecord {
 			BString				modulePath;
 			bool				HasDriver() const;
 			bool				CanToggleDriver() const;
+			// The driver as people read it.
+			const BString&		DriverLabel() const;
 };
 
 
@@ -129,6 +135,7 @@ private:
 			void				_Classify(DeviceRecord* record);
 			void				_FindDrivers();
 			void				_MatchGraphics();
+			void				_MatchMakerDrivers();
 			void				_FindBusDrivers();
 	static	BString				_DriverFile(const BString& name);
 			void				_SetStatus(DeviceRecord* record);
