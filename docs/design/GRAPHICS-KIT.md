@@ -78,7 +78,7 @@ Anything else is a question for `Features()` or `HasExtension()`. Known differen
 
 **A window that nobody sees.** While the view is hidden or the window is minimised, the kit does not call `Render()`. It draws one frame when the window comes back. Nothing tells a view that its window was hidden or minimised, so the drawing thread looks ten times a second, and only while a frame is asked for. A program that asks for nothing costs nothing.
 
-**Known limit.** Without a shared GPU image the driver copies the picture under the window's lock. When the window is busy for longer than one refresh, the driver skips the picture and still reports success (`wsi_common_haiku.cpp`), #6316. A moving picture does not show that. A program that draws once can miss its only frame, and it then has to ask for another one.
+**A busy window.** Without a shared GPU image the driver copies the picture under the window's lock. When the window is busy for longer than one refresh, the driver keeps the picture and shows it as soon as the window is free (`distro/mesa/wsi/r5_late_picture.h`, #6316), so a program that draws once does not have to ask for another frame. Until the Mesa packages are built again, the installed drivers still skip such a picture.
 
 ## Video
 
