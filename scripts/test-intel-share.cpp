@@ -1,0 +1,740 @@
+/*
+ * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ *
+ * intel_extreme shares its card with another drawing driver: the real driver
+ * sources (driver.cpp, device.cpp, intel_extreme.cpp, power.cpp,
+ * intel_share.cpp) on a model of one card, scripts/intel-host/driver_model.h.
+ *
+ * Proven here: what is on after every order of open, acquire, release and
+ * close, from one thread and from several; that the last one out turns the
+ * card off once; that a hook is never called after it was taken away; every
+ * refusal; that no interrupt is left that comes back for ever.
+ * Not proven: anything about a real card, its timing or the picture. The
+ * model has no page table: it counts how often intel_gart would write one.
+ */
+#include "driver_model.h"
+
+#include "../distro/graphics/src/add-ons/kernel/drivers/graphics/intel_extreme/power.cpp"
+#undef TRACE
+#undef ERROR
+#undef CALLED
+#include "../distro/graphics/src/add-ons/kernel/drivers/graphics/intel_extreme/intel_extreme.cpp"
+#undef TRACE
+#undef ERROR
+#undef CALLED
+#include "../distro/graphics/src/add-ons/kernel/drivers/graphics/intel_extreme/driver.cpp"
+#undef TRACE
+#undef ERROR
+#undef CALLED
+#include "../distro/graphics/src/add-ons/kernel/drivers/graphics/intel_extreme/device.cpp"
+#include "../distro/graphics/src/add-ons/kernel/drivers/graphics/intel_extreme/intel_share.cpp"
+
+#include <atomic>
+#include <thread>
+#include <vector>
+
+
+static int sFailures = 0;
+static const char* sCase = "";
+
+#define CHECK(x) \
+	do { \
+		if (!(x)) { \
+			printf("FAIL %s: line %d: %s\n", sCase, __LINE__, #x); \
+			sFailures++; \
+		} \
+	} while (0)
+
+static const uint16 kGen8 = 0x1616, kGen9 = 0x9b41, kGen12 = 0x9a49;
+static const uint16 kGen7 = 0x0166, kIceLake = 0x8a52;
+
+static intel_share_module_info* sShare = (intel_share_module_info*)modules[0];
+
+
+static void
+new_card(uint16 id)
+{
+	gModel.registers.clear();
+	gModel.deviceID = id;
+	gModel.pchID = id == kGen12 ? 0xa082 : id == kGen9 ? 0x0284 : 0x9cc3;
+	gModel.gen11 = id == kGen12;
+	gModel.gmch = 3 << 6;
+	gModel.aperture = kModelAperture;
+	gModel.apertureFails = gModel.registersFail = false;
+	gModel.handlerFails = gModel.sharedFails = false;
+	gModel.ringWanted = false;
+	gModel.maps = gModel.installs = gModel.fences = 0;
+	gModel.leftAtUnmap = 0;
+	gModel.wrong = 0;
+	gModel.released = 0;
+}
+
+
+static void
+check_off()
+{
+	CHECK(gModel.mapped == 0);
+	CHECK(gModel.registerAreas == 0);
+	CHECK(gModel.handlers == 0);
+	CHECK(gModel.msi == 0);
+	CHECK(gModel.sems == 0);
+	CHECK(gModel.memory.empty());
+	CHECK(gModel.leftAtUnmap == 0);
+	CHECK(gAreas.empty());
+	CHECK(gModel.wrong == 0);
+}
+
+
+static void
+check_on()
+{
+	CHECK(gModel.mapped == 1);
+	CHECK(gModel.registerAreas == 1);
+	CHECK(gModel.handlers == 1);
+	CHECK(gModel.msi == 1);
+	CHECK(gModel.wrong == 0);
+}
+
+
+static status_t
+open_screen(void** _cookie)
+{
+	return gDeviceHooks.open(gDeviceNames[0], 0, _cookie);
+}
+
+
+static void
+close_screen(void* cookie)
+{
+	gDeviceHooks.close(cookie);
+	gDeviceHooks.free(cookie);
+}
+
+
+static bool
+start_driver(uint16 id)
+{
+	new_card(id);
+	status_t status = init_driver();
+	CHECK(status == B_OK);
+	return status == B_OK;
+}
+
+
+static void
+stop_driver()
+{
+	check_off();
+	uninit_driver();
+	CHECK(gModel.modules == 0);
+}
+
+
+/* ---- the other driver ---- */
+
+struct other_driver {
+	std::atomic<int>	calls{0};
+	std::atomic<bool>	allowed{true};
+	std::atomic<bool>	inside{false};
+	std::atomic<bool>	hold{false};
+	std::atomic<int>	late{0};
+	std::atomic<uint32>	bits{0};
+	int32				answer = B_HANDLED_INTERRUPT;
+};
+
+
+static int32
+other_hook(void* cookie, uint32 bits)
+{
+	other_driver& other = *(other_driver*)cookie;
+	other.inside = true;
+	if (!other.allowed)
+		other.late++;
+	other.calls++;
+	other.bits |= bits;
+	while (other.hold)
+		usleep(50);
+
+	/* acknowledges as the real one has to */
+	if (gModel.gen11) {
+		model_write(0x190018, ~0u);
+		model_write(0x19001c, ~0u);
+	} else {
+		for (int bank = 0; bank < 4; bank++)
+			model_write(0x44308 + bank * 0x10, ~0u);
+	}
+	other.inside = false;
+	return other.answer;
+}
+
+
+static void
+gt_event()
+{
+	MODEL_LOCK;
+	if (gModel.gen11)
+		gModel.registers[0x190018] |= 1;
+	else {
+		gModel.registers[0x44304] = 0;
+		gModel.registers[0x4430c] = ~0u;
+		model_event(0x44304, 1);
+	}
+}
+
+
+/* ---- cases ---- */
+
+/* Runs a string of steps: o/c open and close, a/r acquire and release. */
+static void
+run_order(uint16 id, const std::string& steps)
+{
+	std::string name = std::to_string(id) + " " + steps;
+	sCase = name.c_str();
+	if (!start_driver(id))
+		return;
+
+	std::vector<void*> cookies;
+	other_driver other;
+	bool taken = false;
+	bool oldRing = false;		/* the open screen runs its own ring */
+	int expectedMaps = 0;
+	for (char step : steps) {
+		const bool wasOn = taken || !cookies.empty();
+		const bool firstOpen = cookies.empty();
+		std::map<uint32, uint32> gt;
+		for (uint32 reg = 0x44300; reg < 0x44340; reg += 4)
+			gt[reg] = gModel.registers[reg];
+		for (uint32 reg = 0x190030; reg <= 0x190044; reg += 4)
+			gt[reg] = gModel.registers[reg];
+
+		void* cookie;
+		intel_share_info info;
+		switch (step) {
+			case 'o':
+				CHECK(open_screen(&cookie) == B_OK);
+				cookies.push_back(cookie);
+				if (firstOpen)
+					oldRing = !taken;
+				CHECK(gDeviceInfo[0]->legacy_ring == oldRing);
+				if (firstOpen && taken) {
+					CHECK(gDeviceInfo[0]->shared_info->primary_ring_buffer.size
+						== 0);
+				}
+				break;
+			case 'c':
+				close_screen(cookies.back());
+				cookies.pop_back();
+				break;
+			case 'a':
+			{
+				status_t status = sShare->acquire(0, &info);
+				if (!cookies.empty() && oldRing) {
+					CHECK(status == B_BUSY);
+					break;
+				}
+				CHECK(status == B_OK);
+				taken = true;
+				CHECK(info.device_id == id && info.device == 2);
+				CHECK(info.registers == kModelRegisters);
+				CHECK(info.registers_size == kModelBar);
+				CHECK(info.ggtt_screen_size == kModelAperture);
+				CHECK(info.ggtt_size == 4096ull << 20);
+				CHECK(sShare->set_interrupt_hook(0, other_hook, &other) == B_OK);
+				/* the other driver turns its interrupts on */
+				for (uint32 reg = 0x190030; reg <= 0x190044; reg += 4)
+					gModel.registers[reg] = 0x12340000 | reg;
+				gModel.registers[0x44304] = 0;
+				gModel.registers[0x4430c] = 0x101;
+				break;
+			}
+			case 'r':
+				if (!taken) {
+					CHECK(sShare->release(0) == B_NOT_ALLOWED);
+					break;
+				}
+				CHECK(sShare->release(0) == B_OK);
+				taken = false;
+				/* nothing of the GT is left on */
+				CHECK(gModel.registers[id == kGen12 ? 0x190030 : 0x4430c] == 0);
+				break;
+		}
+		if (taken && (step == 'o' || step == 'c')) {
+			for (auto& entry : gt)
+				CHECK(gModel.registers[entry.first] == entry.second);
+		}
+
+		const bool on = taken || !cookies.empty();
+		if (on && !wasOn)
+			expectedMaps++;
+		CHECK(gModel.maps == expectedMaps);
+		CHECK(gModel.installs == expectedMaps);
+		if (!on) {
+			check_off();
+			continue;
+		}
+		check_on();
+		CHECK(gModel.sems == (cookies.empty() ? 0 : 1));
+		CHECK(gModel.memory.empty() == cookies.empty());
+		if (cookies.empty()) {
+			/* pipes A, B and C are quiet without a screen */
+			for (uint32 reg = 0x4440c; reg <= 0x4442c; reg += 0x10)
+				CHECK(gModel.registers[reg] == 0);
+		}
+
+		/* a blank reaches the screen, and only when there is one */
+		int released = gModel.released;
+		model_event(0x44404, 1);
+		CHECK(model_run_interrupts());
+		CHECK((gModel.released > released) == !cookies.empty());
+		if (taken) {
+			int calls = other.calls;
+			gt_event();
+			CHECK(model_run_interrupts());
+			CHECK(other.calls == calls + 1);
+		}
+		/* an opregion event stays masked */
+		model_event(kGuMiscImr, 1 << 27);
+		CHECK(model_run_interrupts());
+	}
+	stop_driver();
+}
+
+
+static void
+orders(uint16 id, std::string steps, int open, bool taken, bool oldRing,
+	size_t length)
+{
+	if (steps.size() == length) {
+		/* both ways out */
+		std::string closes(open, 'c');
+		run_order(id, steps + closes + (taken ? "r" : ""));
+		if (taken && open > 0)
+			run_order(id, steps + "r" + closes);
+		return;
+	}
+	if (open < 2) {
+		orders(id, steps + 'o', open + 1, taken, open == 0 ? !taken : oldRing,
+			length);
+	}
+	if (open > 0)
+		orders(id, steps + 'c', open - 1, taken, oldRing, length);
+	if (!taken)
+		orders(id, steps + 'a', open, open == 0 || !oldRing, oldRing, length);
+	else
+		orders(id, steps + 'r', open, false, oldRing, length);
+}
+
+
+static void
+refused(const char* name, uint16 id, status_t expected, void (*change)() = NULL)
+{
+	sCase = name;
+	if (!start_driver(id))
+		return;
+	if (change != NULL)
+		change();
+	intel_share_info info;
+	status_t status = sShare->acquire(0, &info);
+	if (status != expected)
+		printf("     %s: status %d\n", name, status);
+	CHECK(status == expected);
+	CHECK(gModel.maps == 0 && gModel.registers.empty());
+	CHECK(sShare->set_interrupt_hook(0, other_hook, NULL) == B_NOT_ALLOWED);
+	CHECK(sShare->release(0) == B_NOT_ALLOWED);
+	check_off();
+
+	/* the screen does not notice */
+	void* cookie;
+	CHECK(open_screen(&cookie) == B_OK);
+	CHECK(gDeviceInfo[0]->legacy_ring == !gModel.ringWanted);
+	check_on();
+	CHECK(gModel.fences == (gModel.ringWanted ? 1 : 0));
+	close_screen(cookie);
+	stop_driver();
+}
+
+
+static void
+refusals()
+{
+	refused("Gen 7", kGen7, B_NOT_SUPPORTED);
+	/* the driver's table has these rows switched off */
+	refused("Cherryview", kGen8, B_NOT_SUPPORTED,
+		[] { gDeviceInfo[0]->device_type = DeviceType(INTEL_MODEL_CHVM); });
+	refused("Ice Lake", kIceLake, B_NOT_SUPPORTED);
+	refused("table as small as the aperture", kGen9, B_NOT_SUPPORTED,
+		[] { gModel.gmch = 1 << 6; gDeviceInfo[0]->pci->u.h0
+			.base_register_sizes[2] = 1u << 30; });
+	refused("no table", kGen9, B_NOT_SUPPORTED, [] { gModel.gmch = 0; });
+	refused("R5's own side is wanted", kGen9, B_BUSY,
+		[] { gModel.ringWanted = true; });
+
+	sCase = "R5's own side runs";
+	if (start_driver(kGen9)) {
+		gModel.ringWanted = true;
+		void* cookie;
+		CHECK(open_screen(&cookie) == B_OK);
+		gModel.ringWanted = false;
+		intel_share_info info;
+		CHECK(sShare->acquire(0, &info) == B_BUSY);
+		close_screen(cookie);
+		stop_driver();
+	}
+
+	sCase = "arguments";
+	if (start_driver(kGen9)) {
+		intel_share_info info;
+		CHECK(sShare->acquire(0, NULL) == B_BAD_VALUE);
+		CHECK(sShare->acquire(1, &info) == B_BAD_INDEX);
+		CHECK(sShare->acquire(~0u, &info) == B_BAD_INDEX);
+		CHECK(sShare->release(1) == B_BAD_INDEX);
+		CHECK(sShare->set_interrupt_hook(1, NULL, NULL) == B_BAD_INDEX);
+		CHECK(sShare->acquire(0, &info) == B_OK);
+		CHECK(sShare->acquire(0, &info) == B_BUSY);
+		CHECK(gDeviceInfo[0]->card_users == 1);
+		other_driver other;
+		CHECK(sShare->set_interrupt_hook(0, other_hook, &other) == B_OK);
+		CHECK(sShare->set_interrupt_hook(0, other_hook, &other) == B_BUSY);
+		CHECK(sShare->set_interrupt_hook(0, NULL, NULL) == B_OK);
+		CHECK(sShare->set_interrupt_hook(0, other_hook, &other) == B_OK);
+		/* release takes a forgotten hook away */
+		CHECK(sShare->release(0) == B_OK);
+		CHECK(sShare->release(0) == B_NOT_ALLOWED);
+		CHECK(gDeviceInfo[0]->gt_hook == NULL);
+		stop_driver();
+	}
+}
+
+
+/* A card that does not come up leaves nothing on, and works the next time. */
+static void
+broken_start(const char* name, bool intel_model::*what, bool screenFails)
+{
+	sCase = name;
+	if (!start_driver(kGen9))
+		return;
+	gModel.*what = true;
+	intel_share_info info;
+	CHECK((sShare->acquire(0, &info) == B_OK) == (what == &intel_model::sharedFails));
+	if (gDeviceInfo[0]->gt_taken)
+		CHECK(sShare->release(0) == B_OK);
+	check_off();
+	void* cookie;
+	status_t status = open_screen(&cookie);
+	CHECK((status != B_OK) == screenFails);
+	if (status == B_OK) {
+		CHECK(gModel.sems == 0 && gModel.msi == 0);
+		close_screen(cookie);
+	}
+	check_off();
+
+	/* the screen fails while the other driver has the card */
+	gModel.*what = false;
+	CHECK(sShare->acquire(0, &info) == B_OK);
+	gModel.*what = true;
+	status = open_screen(&cookie);
+	CHECK((status != B_OK) == (what == &intel_model::sharedFails));
+	if (status == B_OK)
+		close_screen(cookie);
+	check_on();
+	gModel.*what = false;
+	CHECK(open_screen(&cookie) == B_OK);
+	CHECK(sShare->release(0) == B_OK);
+	check_on();
+	close_screen(cookie);
+	stop_driver();
+}
+
+
+static void
+left_memory()
+{
+	sCase = "memory app_server left behind";
+	if (!start_driver(kGen9))
+		return;
+	intel_share_info info;
+	CHECK(sShare->acquire(0, &info) == B_OK);
+	for (int start = 0; start < 3; start++) {
+		void* cookie;
+		CHECK(open_screen(&cookie) == B_OK);
+		size_t before = gModel.memory.size();
+		intel_allocate_graphics_memory memory = {};
+		memory.magic = INTEL_PRIVATE_DATA_MAGIC;
+		memory.size = 1 << 20;
+		for (int i = 0; i < 3; i++) {
+			CHECK(gDeviceHooks.control(cookie, INTEL_ALLOCATE_GRAPHICS_MEMORY,
+				&memory, sizeof(memory)) == B_OK);
+		}
+		intel_free_graphics_memory gone = {};
+		gone.magic = INTEL_PRIVATE_DATA_MAGIC;
+		gone.buffer_base = memory.buffer_base;
+		CHECK(gDeviceHooks.control(cookie, INTEL_FREE_GRAPHICS_MEMORY, &gone,
+			sizeof(gone)) == B_OK);
+		CHECK(gModel.memory.size() == before + 2);
+		close_screen(cookie);
+		CHECK(gModel.memory.empty());
+	}
+	CHECK(gModel.maps == 1);
+	CHECK(sShare->release(0) == B_OK);
+	stop_driver();
+}
+
+
+static void
+interrupts(uint16 id)
+{
+	sCase = id == kGen12 ? "interrupts Gen 12" : "interrupts Gen 9";
+	if (!start_driver(id))
+		return;
+	/* what the firmware may leave on */
+	{
+		MODEL_LOCK;
+		for (const model_bank& bank : kModelBanks) {
+			/* hot plug has a bank of its own from Gen 11 on */
+			if (!bank.gt && (gModel.gen11 || bank.imr != 0x44474))
+				gModel.registers[bank.imr + 8] = gModel.registers[bank.imr + 4] = ~0u;
+		}
+		if (gModel.gen11)
+			gModel.registers[kGuMiscImr + 8] = gModel.registers[kGuMiscImr + 4] = ~0u;
+	}
+	intel_share_info info;
+	CHECK(sShare->acquire(0, &info) == B_OK);
+	CHECK(model_run_interrupts());
+	other_driver other;
+	other.answer = B_INVOKE_SCHEDULER;
+	CHECK(sShare->set_interrupt_hook(0, other_hook, &other) == B_OK);
+	gt_event();
+	CHECK(gModel.handler(gModel.handlerData) == B_INVOKE_SCHEDULER);
+	CHECK(other.calls == 1);
+	/* the hook sees GT bits alone */
+	CHECK((other.bits & ~(gModel.gen11 ? 3u : 0x7fu)) == 0 && other.bits != 0);
+	CHECK(gModel.handler(gModel.handlerData) == B_UNHANDLED_INTERRUPT);
+	CHECK(other.calls == 1);
+
+	/* a screen's blank and the GT in one interrupt */
+	void* cookie;
+	CHECK(open_screen(&cookie) == B_OK);
+	int released = gModel.released;
+	model_event(0x44404, 1);
+	gt_event();
+	CHECK(model_run_interrupts());
+	CHECK(other.calls == 2 && gModel.released == released + 1);
+
+	CHECK(sShare->set_interrupt_hook(0, NULL, NULL) == B_OK);
+	if (gModel.gen11) {
+		gt_event();
+		CHECK(model_run_interrupts());
+	}
+	CHECK(other.calls == 2);
+	CHECK(sShare->release(0) == B_OK);
+	model_event(0x44404, 1);
+	CHECK(model_run_interrupts());
+	CHECK(gModel.released == released + 2);
+	close_screen(cookie);
+	stop_driver();
+}
+
+
+static void
+hook_leaves_while_it_runs(uint16 id, bool release)
+{
+	sCase = release ? "release during the hook" : "hook removed during the hook";
+	if (!start_driver(id))
+		return;
+	intel_share_info info;
+	CHECK(sShare->acquire(0, &info) == B_OK);
+	other_driver other;
+	other.hold = true;
+	CHECK(sShare->set_interrupt_hook(0, other_hook, &other) == B_OK);
+	gt_event();
+	std::thread cpu([] { model_run_interrupts(); });
+	while (!other.inside)
+		usleep(50);
+	std::atomic<bool> back{false};
+	std::thread remover([&] {
+		if (release)
+			sShare->release(0);
+		else
+			sShare->set_interrupt_hook(0, NULL, NULL);
+		CHECK(!other.inside);
+		back = true;
+	});
+	usleep(20000);
+	CHECK(!back);
+	other.hold = false;
+	remover.join();
+	cpu.join();
+	if (!release)
+		CHECK(sShare->release(0) == B_OK);
+	stop_driver();
+}
+
+
+static void
+hook_storm(uint16 id)
+{
+	sCase = "hook on and off under interrupts";
+	if (!start_driver(id))
+		return;
+	intel_share_info info;
+	CHECK(sShare->acquire(0, &info) == B_OK);
+	other_driver other;
+	other.allowed = false;
+	sLinger = true;
+	std::atomic<bool> stop{false};
+	std::vector<std::thread> cpus;
+	for (int i = 0; i < 3; i++) {
+		cpus.emplace_back([&] {
+			while (!stop) {
+				gt_event();
+				std::shared_lock<std::shared_mutex> running(gModel.handlerLock);
+				if (gModel.handler != NULL)
+					gModel.handler(gModel.handlerData);
+			}
+		});
+	}
+	int turns = 0;
+	while (turns < 2000 || other.calls == 0) {
+		other.allowed = true;
+		sShare->set_interrupt_hook(0, other_hook, &other);
+		if ((turns & 7) == 0)
+			usleep(10);
+		sShare->set_interrupt_hook(0, NULL, NULL);
+		other.allowed = false;
+		if (++turns > 200000)
+			break;
+	}
+	stop = true;
+	for (std::thread& cpu : cpus)
+		cpu.join();
+	sLinger = false;
+	CHECK(other.calls > 0);
+	CHECK(other.late == 0);
+	CHECK(sShare->release(0) == B_OK);
+	stop_driver();
+}
+
+
+static void
+many_threads(uint16 id)
+{
+	sCase = "open, acquire, release and close from several threads";
+	if (!start_driver(id))
+		return;
+	std::atomic<bool> stop{false};
+	std::atomic<int> shared{0}, opened{0};
+	std::vector<std::thread> threads;
+	for (int i = 0; i < 3; i++) {
+		threads.emplace_back([&] {
+			for (int turn = 0; turn < 300; turn++) {
+				void* cookie;
+				if (open_screen(&cookie) != B_OK) {
+					stop = true;
+					continue;
+				}
+				opened++;
+				intel_allocate_graphics_memory memory = {};
+				memory.magic = INTEL_PRIVATE_DATA_MAGIC;
+				memory.size = 4096;
+				gDeviceHooks.control(cookie, INTEL_ALLOCATE_GRAPHICS_MEMORY,
+					&memory, sizeof(memory));
+				if ((turn & 3) == 0)
+					usleep(20);
+				close_screen(cookie);
+				usleep(30);
+			}
+		});
+	}
+	for (int i = 0; i < 2; i++) {
+		threads.emplace_back([&] {
+			other_driver other;
+			for (int turn = 0; turn < 600 || (shared == 0 && turn < 100000);
+					turn++) {
+				intel_share_info info;
+				if (sShare->acquire(0, &info) != B_OK) {
+					usleep(5);
+					continue;
+				}
+				shared++;
+				sShare->set_interrupt_hook(0, other_hook, &other);
+				usleep(20);
+				sShare->release(0);
+			}
+		});
+	}
+	std::atomic<bool> done{false};
+	std::thread cpu([&] {
+		while (!done) {
+			model_event(0x44404, 1);
+			model_run_interrupts();
+			usleep(5);
+		}
+	});
+	for (std::thread& thread : threads)
+		thread.join();
+	done = true;
+	cpu.join();
+	CHECK(!stop);
+	CHECK(shared > 0 && opened == 900);
+	CHECK(gModel.maps == gModel.installs);
+	stop_driver();
+}
+
+
+static void
+module_and_driver()
+{
+	sCase = "module and driver, either first";
+	new_card(kGen9);
+	for (int first = 0; first < 2; first++) {
+		CHECK((first == 0 ? modules[0]->std_ops(B_MODULE_INIT)
+			: init_driver()) == B_OK);
+		intel_info* card = gDeviceInfo[0];
+		CHECK((first == 1 ? modules[0]->std_ops(B_MODULE_INIT)
+			: init_driver()) == B_OK);
+		CHECK(card == gDeviceInfo[0]);
+		if (first == 0)
+			modules[0]->std_ops(B_MODULE_UNINIT);
+		else
+			uninit_driver();
+		CHECK(card == gDeviceInfo[0]);
+		CHECK(gModel.modules == 2);
+		if (first == 1)
+			modules[0]->std_ops(B_MODULE_UNINIT);
+		else
+			uninit_driver();
+		CHECK(gModel.modules == 0);
+	}
+	CHECK(modules[1] == NULL);
+	CHECK(strcmp(modules[0]->name, INTEL_EXTREME_SHARE_MODULE_NAME) == 0);
+}
+
+
+int
+main()
+{
+	for (uint16 id : {kGen8, kGen9, kGen12}) {
+		orders(id, "", 0, false, false, 6);
+		hook_leaves_while_it_runs(id, false);
+		hook_leaves_while_it_runs(id, true);
+		hook_storm(id);
+		many_threads(id);
+	}
+	interrupts(kGen9);
+	interrupts(kGen12);
+	refusals();
+	broken_start("no aperture", &intel_model::apertureFails, true);
+	broken_start("no registers", &intel_model::registersFail, true);
+	broken_start("no interrupt handler", &intel_model::handlerFails, false);
+	broken_start("no shared area", &intel_model::sharedFails, true);
+	left_memory();
+	module_and_driver();
+
+	if (sFailures != 0) {
+		printf("test-intel-share: %d checks failed\n", sFailures);
+		return 1;
+	}
+	printf("test-intel-share: all passed\n");
+	return 0;
+}

@@ -19,6 +19,11 @@
 #include <boot_item.h>
 #include <driver_settings.h>
 #include <util/AreaKeeper.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <util/AutoLock.h>
+// SPDX-SnippetEnd
 #include <util/kernel_cpp.h>
 
 #include <vesa_info.h>
@@ -28,6 +33,7 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include "intel_gpu.h"
+#include "intel_gpu_regs.h"
 // SPDX-SnippetEnd
 #include "power.h"
 #include "utility.h"
@@ -189,6 +195,17 @@ gen8_reset_irq_bank(intel_info& info, uint32 imr, uint32 ier, uint32 iir)
 	read32(info, iir);
 	write32(info, iir, ~0u);
 	read32(info, iir);
+}
+
+
+// GEN11_GT_INTR_DW0 and _DW1 are cleared by writing back what was read.
+static void
+gen11_clear_gt_identity(intel_info& info, uint32 gtBits)
+{
+	if ((gtBits & GEN11_GT_DW0_IRQ) != 0)
+		write32(info, GEN11_GT_INTR_DW0, read32(info, GEN11_GT_INTR_DW0));
+	if ((gtBits & GEN11_GT_DW1_IRQ) != 0)
+		write32(info, GEN11_GT_INTR_DW1, read32(info, GEN11_GT_INTR_DW1));
 }
 
 
@@ -507,6 +524,27 @@ intel_clear_pipe_interrupt(intel_info& info, pipe_index pipe)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Gives the GT bits of the master register to the driver that acquired the
+	card. False: nobody has a hook, and \a _handled is untouched.
+	The count goes up before the switch is read, and intel_set_gt_hook() turns
+	the switch off before it reads the count, so one of the two sees the other.
+*/
+static bool
+call_gt_hook(intel_info& info, uint32 bits, int32& _handled)
+{
+	atomic_add(&info.gt_hook_running, 1);
+	bool called = atomic_get(&info.gt_hook_on) != 0;
+	if (called)
+		_handled = info.gt_hook(info.gt_cookie, bits);
+	atomic_add(&info.gt_hook_running, -1);
+	return called;
+}
+// SPDX-SnippetEnd
+
+
 /*!
 	Interrupt routine for Gen8 and Gen9.
 	See Gen12 Display Engine: Interrupt Service Routine chapter.
@@ -545,6 +583,10 @@ gen8_interrupt_handler(void* data)
 		gtHandled = intel_gpu_handle_gt_interrupt(*gpu, interrupt);
 		interrupt &= ~INTEL_GPU_GT_MASTER_BITS;
 	}
+	// or the bits go to the driver that acquired the card (intel_share.cpp)
+	if (gpu == NULL && (interrupt & INTEL_GPU_GT_MASTER_BITS) != 0
+		&& call_gt_hook(info, interrupt & INTEL_GPU_GT_MASTER_BITS, gtHandled))
+		interrupt &= ~INTEL_GPU_GT_MASTER_BITS;
 // SPDX-SnippetEnd
 
 	int32 handled = gen8_handle_interrupts(info, interrupt);
@@ -582,9 +624,27 @@ gen11_interrupt_handler(void* data)
 		return B_UNHANDLED_INTERRUPT;
 	}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The GT first, as Linux's gen11_irq_handler() does. Without a driver for
+	// them the bits are cleared, or the master register would report them
+	// again at once.
+	int32 gtHandled = B_HANDLED_INTERRUPT;
+	const uint32 gtBits = interrupt & (GEN11_GT_DW0_IRQ | GEN11_GT_DW1_IRQ);
+	if (gtBits != 0 && !call_gt_hook(info, gtBits, gtHandled))
+		gen11_clear_gt_identity(info, gtBits);
+// SPDX-SnippetEnd
+
 	int32 handled = B_HANDLED_INTERRUPT;
 	if ((interrupt & GEN11_DISPLAY_IRQ) != 0)
 		handled = gen8_handle_interrupts(info, read32(info, GEN11_DISPLAY_INT_CTL));
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (gtHandled == B_INVOKE_SCHEDULER)
+		handled = B_INVOKE_SCHEDULER;
+// SPDX-SnippetEnd
 
 	gen11_enable_global_interrupts(info, true);
 	return handled;
@@ -633,6 +693,102 @@ intel_interrupt_handler(void* data)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static void
+release_msi(intel_info& info)
+{
+	if (!info.use_msi)
+		return;
+	gPCI->disable_msi(info.pci->bus, info.pci->device, info.pci->function);
+	gPCI->unconfigure_msi(info.pci->bus, info.pci->device,
+		info.pci->function);
+	info.use_msi = false;
+}
+
+
+static interrupt_handler
+interrupt_handler_of(intel_info& info)
+{
+	if (info.device_type.Generation() >= 11)
+		return gen11_interrupt_handler;
+	if (info.device_type.Generation() >= 8)
+		return gen8_interrupt_handler;
+	return intel_interrupt_handler;
+}
+
+
+//! The one handler of the card, for the screen and for who acquired it.
+static status_t
+install_interrupt_handler(intel_info& info)
+{
+	if (info.irq_installed)
+		return B_OK;
+
+	status_t status = install_io_interrupt_handler(info.irq,
+		interrupt_handler_of(info), (void*)&info, 0);
+	info.irq_installed = status == B_OK;
+	return status;
+}
+
+
+static void
+remove_interrupt_handler(intel_info& info)
+{
+	if (!info.irq_installed)
+		return;
+
+	// disable interrupt generation
+	if (info.device_type.Generation() >= 8) {
+		if (info.device_type.Generation() >= 11)
+			gen11_enable_global_interrupts(info, false);
+		gen8_enable_global_interrupts(info, false);
+	} else {
+		write32(info, find_reg(info, INTEL_INTERRUPT_ENABLED), 0);
+		write32(info, find_reg(info, INTEL_INTERRUPT_MASK), ~0);
+	}
+	remove_io_interrupt_handler(info.irq, interrupt_handler_of(info), &info);
+	info.irq_installed = false;
+	release_msi(info);
+}
+
+
+/*!	Masks and clears everything of the display, for a card that is on without
+	a screen. Gen 8 and later; the GT banks and the master are not touched.
+*/
+static void
+mask_display_interrupts(intel_info& info)
+{
+	gen8_enable_interrupts(info, INTEL_PIPE_A, false);
+	gen8_enable_interrupts(info, INTEL_PIPE_B, false);
+	gen8_enable_interrupts(info, INTEL_PIPE_C, false);
+	gen8_reset_irq_bank(info, GEN8_DE_PORT_IMR, GEN8_DE_PORT_IER,
+		GEN8_DE_PORT_IIR);
+	gen8_reset_irq_bank(info, GEN8_DE_MISC_IMR, GEN8_DE_MISC_IER,
+		GEN8_DE_MISC_IIR);
+	gen8_reset_irq_bank(info, GEN8_PCU_IMR, GEN8_PCU_IER, GEN8_PCU_IIR);
+	if (info.device_type.Generation() >= 11) {
+		gen8_reset_irq_bank(info, GEN11_DE_HPD_IMR, GEN11_DE_HPD_IER,
+			GEN11_DE_HPD_IIR);
+		gen8_reset_irq_bank(info, GEN11_GU_MISC_IMR, GEN11_GU_MISC_IER,
+			GEN11_GU_MISC_IIR);
+	}
+	if (info.device_type.Generation() < 11 || info.pch_info >= INTEL_PCH_ICP)
+		gen8_reset_irq_bank(info, SDEIMR, SDEIER, SDEIIR);
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static status_t get_card(intel_info& info);
+static void put_card(intel_info& info);
+static void find_interrupt_vector(intel_info& info);
+// SPDX-SnippetEnd
+
+
 static void
 init_interrupt_handler(intel_info &info)
 {
@@ -661,27 +817,11 @@ init_interrupt_handler(intel_info &info)
 		status = B_ERROR;
 	}
 
-	// Find the right interrupt vector, using MSIs if available.
-	info.irq = 0;
-	info.use_msi = false;
-	if (info.pci->u.h0.interrupt_pin != 0x00) {
-		info.irq = info.pci->u.h0.interrupt_line;
-		if (info.irq == 0xff)
-			info.irq = 0;
-	}
-	// MSI is known to work from Gen5
-	if (info.device_type.Generation() >= 5
-		&& gPCI->get_msi_count(info.pci->bus, info.pci->device, info.pci->function) >= 1) {
-		uint32 msiVector = 0;
-		if (gPCI->configure_msi(info.pci->bus, info.pci->device,
-				info.pci->function, 1, &msiVector) == B_OK
-			&& gPCI->enable_msi(info.pci->bus, info.pci->device,
-				info.pci->function) == B_OK) {
-			TRACE("using message signaled interrupts\n");
-			info.irq = msiVector;
-			info.use_msi = true;
-		}
-	}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	find_interrupt_vector(info);
+// SPDX-SnippetEnd
 
 	if (status == B_OK && info.irq != 0) {
 		// we've gotten an interrupt line for us to use
@@ -689,11 +829,11 @@ init_interrupt_handler(intel_info &info)
 		info.fake_interrupts = false;
 
 		if (info.device_type.Generation() >= 8) {
-			interrupt_handler handler = &gen8_interrupt_handler;
-			if (info.device_type.Generation() >= 11)
-				handler = &gen11_interrupt_handler;
-			status = install_io_interrupt_handler(info.irq,
-				handler, (void*)&info, 0);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			status = install_interrupt_handler(info);
+// SPDX-SnippetEnd
 			if (status == B_OK) {
 				gen8_enable_interrupts(info, INTEL_PIPE_A, true);
 				gen8_enable_interrupts(info, INTEL_PIPE_B, true);
@@ -744,10 +884,15 @@ init_interrupt_handler(intel_info &info)
 					write32(info, GEN8_DE_MISC_IMR, ~GEN8_DE_EDP_PSR);
 					read32(info, GEN8_DE_MISC_IMR);
 
-					read32(info, GEN11_GU_MISC_IIR);
-					write32(info, GEN11_GU_MISC_IER, GEN11_GU_MISC_GSE);
-					write32(info, GEN11_GU_MISC_IMR, ~GEN11_GU_MISC_GSE);
-					read32(info, GEN11_GU_MISC_IMR);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+					// Haiku switches GEN11_GU_MISC_GSE on here, and nothing ever
+					// clears it: once it comes, the master register reports it
+					// for good. R5 has no use for it.
+					gen8_reset_irq_bank(info, GEN11_GU_MISC_IMR,
+						GEN11_GU_MISC_IER, GEN11_GU_MISC_IIR);
+// SPDX-SnippetEnd
 
 					read32(info, GEN11_DE_HPD_IIR);
 					write32(info, GEN11_DE_HPD_IER,
@@ -795,8 +940,11 @@ init_interrupt_handler(intel_info &info)
 				}
 			}
 		} else {
-			status = install_io_interrupt_handler(info.irq,
-				&intel_interrupt_handler, (void*)&info, 0);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			status = install_interrupt_handler(info);
+// SPDX-SnippetEnd
 			if (status == B_OK) {
 				g35_clear_interrupt_status(info, INTEL_PIPE_A);
 				g35_clear_interrupt_status(info, INTEL_PIPE_B);
@@ -821,6 +969,12 @@ init_interrupt_handler(intel_info &info)
 
 	if (status < B_OK) {
 // SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		if (!info.irq_installed)
+			release_msi(info);
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 Kevin Adams (RenkuOS)
 // SPDX-License-Identifier: MIT
 		delete_sem(info.vblank_sem);
@@ -832,6 +986,63 @@ init_interrupt_handler(intel_info &info)
 
 
 //	#pragma mark -
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Unmapping the aperture used to free what app_server's accelerant left
+	behind. The aperture may now stay, so the driver remembers each piece.
+*/
+static status_t
+remember_memory(intel_info& info, addr_t base)
+{
+	intel_aperture_memory* memory
+		= (intel_aperture_memory*)malloc(sizeof(intel_aperture_memory));
+	if (memory == NULL) {
+		gGART->free_memory(info.aperture, base);
+		return B_NO_MEMORY;
+	}
+	memory->base = base;
+
+	MutexLocker _(info.memory_lock);
+	memory->next = info.memory;
+	info.memory = memory;
+	return B_OK;
+}
+
+
+static void
+forget_memory(intel_info& info, addr_t base)
+{
+	MutexLocker _(info.memory_lock);
+	for (intel_aperture_memory** link = &info.memory; *link != NULL;
+			link = &(*link)->next) {
+		intel_aperture_memory* memory = *link;
+		if (memory->base == base) {
+			*link = memory->next;
+			free(memory);
+			return;
+		}
+	}
+}
+
+
+static void
+free_screen_memory(intel_info& info)
+{
+	MutexLocker _(info.memory_lock);
+	while (info.memory != NULL) {
+		intel_aperture_memory* memory = info.memory;
+		info.memory = memory->next;
+		gGART->free_memory(info.aperture, memory->base);
+		free(memory);
+	}
+	info.ring_buffer_base = 0;
+	info.cursor_memory_base = 0;
+	info.overlay_registers = NULL;
+}
+// SPDX-SnippetEnd
 
 
 status_t
@@ -853,7 +1064,14 @@ intel_free_memory(intel_info &info, addr_t base)
 		return B_NOT_ALLOWED;
 // SPDX-SnippetEnd
 
-	return gGART->free_memory(info.aperture, base);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	status_t status = gGART->free_memory(info.aperture, base);
+	if (status == B_OK)
+		forget_memory(info, base);
+	return status;
+// SPDX-SnippetEnd
 }
 
 
@@ -912,19 +1130,23 @@ intel_allocate_memory(intel_info &info, size_t size, size_t alignment,
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-	if ((flags & B_APERTURE_NEED_PHYSICAL) != 0) {
-		phys_addr_t physical = 0;
-		status_t status = gGART->allocate_memory(info.aperture, size,
-			alignment, flags, _base, &physical);
-		if (status == B_OK)
-			intel_flush_new_run(physical, size);
-		if (_physicalBase != NULL)
-			*_physicalBase = physical;
-		return status;
-	}
+	// _base may point into shared_info, which app_server can write: the list
+	// gets the driver's own copy of the address.
+	addr_t base = 0;
+	phys_addr_t physical = 0;
+	const bool needPhysical = (flags & B_APERTURE_NEED_PHYSICAL) != 0;
+	status_t status = gGART->allocate_memory(info.aperture, size, alignment,
+		flags, &base, needPhysical ? &physical : _physicalBase);
+	if (status == B_OK && needPhysical)
+		intel_flush_new_run(physical, size);
+	if (needPhysical && _physicalBase != NULL)
+		*_physicalBase = physical;
+	if (status == B_OK)
+		status = remember_memory(info, base);
+	if (status == B_OK)
+		*_base = base;
+	return status;
 // SPDX-SnippetEnd
-	return gGART->allocate_memory(info.aperture, size, alignment,
-		flags, _base, _physicalBase);
 }
 
 
@@ -932,13 +1154,14 @@ status_t
 intel_extreme_init(intel_info &info)
 {
 	CALLED();
-	info.aperture = gGART->map_aperture(info.pci->bus, info.pci->device,
-		info.pci->function, 0, &info.aperture_base);
-	if (info.aperture < B_OK) {
-		ERROR("error: could not map GART aperture! (%s)\n",
-			strerror(info.aperture));
-		return info.aperture;
-	}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	status_t cardStatus = get_card(info);
+	if (cardStatus != B_OK)
+		return cardStatus;
+	const bool hasPCH = info.pch_info != INTEL_PCH_NONE;
+// SPDX-SnippetEnd
 
 	AreaKeeper sharedCreator;
 	info.shared_area = sharedCreator.Create("intel extreme shared info",
@@ -948,13 +1171,13 @@ intel_extreme_init(intel_info &info)
 		B_KERNEL_READ_AREA | B_KERNEL_WRITE_AREA | B_CLONEABLE_AREA);
 	if (info.shared_area < B_OK) {
 		ERROR("error: could not create shared area!\n");
-		gGART->unmap_aperture(info.aperture);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		put_card(info);
+// SPDX-SnippetEnd
 		return info.shared_area;
 	}
-
-	// enable power
-	gPCI->set_powerstate(info.pci->bus, info.pci->device, info.pci->function,
-		PCI_pm_state_d0);
 
 	memset((void*)info.shared_info, 0, sizeof(intel_shared_info));
 // SPDX-SnippetBegin
@@ -962,13 +1185,6 @@ intel_extreme_init(intel_info &info)
 // SPDX-License-Identifier: MIT
 	info.vblank_sem = B_ERROR;
 // SPDX-SnippetEnd
-
-	int mmioIndex = 1;
-	if (info.device_type.Generation() >= 3) {
-		// For some reason Intel saw the need to change the order of the
-		// mappings with the introduction of the i9xx family
-		mmioIndex = 0;
-	}
 
 	// evaluate driver settings, if any
 
@@ -981,101 +1197,20 @@ intel_extreme_init(intel_info &info)
 	bool renderKernel;
 	read_settings(info.pci->device_id, hardwareCursor, renderRing,
 		renderFence, renderKernel);
-	info.legacy_ring = !renderRing;
+	if (info.gt_taken) {
+		// the engines belong to who acquired the card, whatever the file says
+		renderRing = renderFence = renderKernel = false;
+	}
+	info.legacy_ring = !renderRing && !info.gt_taken;
 	info.render_gpu = NULL;
 // SPDX-SnippetEnd
 
-	// memory mapped I/O
-
-	// TODO: registers are mapped twice (by us and intel_gart), maybe we
-	// can share it between the drivers
-
-	phys_addr_t addr = info.pci->u.h0.base_registers[mmioIndex];
-	uint64 barSize = info.pci->u.h0.base_register_sizes[mmioIndex];
-	if ((info.pci->u.h0.base_register_flags[mmioIndex] & PCI_address_type) == PCI_address_type_64) {
-		addr |= (uint64)info.pci->u.h0.base_registers[mmioIndex + 1] << 32;
-		barSize |= (uint64)info.pci->u.h0.base_register_sizes[mmioIndex + 1] << 32;
-	}
-	AreaKeeper mmioMapper;
-	info.registers_area = mmioMapper.Map("intel extreme mmio", addr, barSize,
-		B_ANY_KERNEL_ADDRESS,
-		B_KERNEL_READ_AREA | B_KERNEL_WRITE_AREA | B_CLONEABLE_AREA,
-		(void**)&info.registers);
-	if (mmioMapper.InitCheck() < B_OK) {
-		ERROR("error: could not map memory I/O!\n");
-		gGART->unmap_aperture(info.aperture);
-		return info.registers_area;
-	}
-
-	bool hasPCH = (info.pch_info != INTEL_PCH_NONE);
-
-	ERROR("Init Intel generation %d GPU %s PCH split.\n",
-		info.device_type.Generation(), hasPCH ? "with" : "without");
-
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-	// The kernel's own copy; shared_info gets a copy for the accelerant
-	// below, and the kernel never reads that one back.
-	uint32* blocks = info.register_blocks;
-// SPDX-SnippetEnd
-	blocks[REGISTER_BLOCK(REGS_FLAT)] = 0;
-
-	// setup the register blocks for the different architectures
-	if (hasPCH) {
-		// PCH based platforms (IronLake through ultra-low-power Broadwells)
-		blocks[REGISTER_BLOCK(REGS_NORTH_SHARED)]
-			= PCH_NORTH_SHARED_REGISTER_BASE;
-		blocks[REGISTER_BLOCK(REGS_NORTH_PIPE_AND_PORT)]
-			= PCH_NORTH_PIPE_AND_PORT_REGISTER_BASE;
-		blocks[REGISTER_BLOCK(REGS_NORTH_PLANE_CONTROL)]
-			= PCH_NORTH_PLANE_CONTROL_REGISTER_BASE;
-		blocks[REGISTER_BLOCK(REGS_SOUTH_SHARED)]
-			= PCH_SOUTH_SHARED_REGISTER_BASE;
-		blocks[REGISTER_BLOCK(REGS_SOUTH_TRANSCODER_PORT)]
-			= PCH_SOUTH_TRANSCODER_AND_PORT_REGISTER_BASE;
-	} else {
-		// (G)MCH/ICH based platforms
-		blocks[REGISTER_BLOCK(REGS_NORTH_SHARED)]
-			= MCH_SHARED_REGISTER_BASE;
-		blocks[REGISTER_BLOCK(REGS_NORTH_PIPE_AND_PORT)]
-			= MCH_PIPE_AND_PORT_REGISTER_BASE;
-		blocks[REGISTER_BLOCK(REGS_NORTH_PLANE_CONTROL)]
-			= MCH_PLANE_CONTROL_REGISTER_BASE;
-		blocks[REGISTER_BLOCK(REGS_SOUTH_SHARED)]
-			= ICH_SHARED_REGISTER_BASE;
-		blocks[REGISTER_BLOCK(REGS_SOUTH_TRANSCODER_PORT)]
-			= ICH_PORT_REGISTER_BASE;
-	}
-
-	// Everything in the display PRM gets +0x180000
-	if (info.device_type.InGroup(INTEL_GROUP_VLV) || info.device_type.InGroup(INTEL_GROUP_CHV)) {
-		// "I nearly got violent with the hw guys when they told me..."
-		blocks[REGISTER_BLOCK(REGS_SOUTH_SHARED)] += VLV_DISPLAY_BASE;
-		blocks[REGISTER_BLOCK(REGS_SOUTH_TRANSCODER_PORT)] += VLV_DISPLAY_BASE;
-	}
-
-	TRACE("REGS_NORTH_SHARED: 0x%" B_PRIx32 "\n",
-		blocks[REGISTER_BLOCK(REGS_NORTH_SHARED)]);
-	TRACE("REGS_NORTH_PIPE_AND_PORT: 0x%" B_PRIx32 "\n",
-		blocks[REGISTER_BLOCK(REGS_NORTH_PIPE_AND_PORT)]);
-	TRACE("REGS_NORTH_PLANE_CONTROL: 0x%" B_PRIx32 "\n",
-		blocks[REGISTER_BLOCK(REGS_NORTH_PLANE_CONTROL)]);
-	TRACE("REGS_SOUTH_SHARED: 0x%" B_PRIx32 "\n",
-		blocks[REGISTER_BLOCK(REGS_SOUTH_SHARED)]);
-	TRACE("REGS_SOUTH_TRANSCODER_PORT: 0x%" B_PRIx32 "\n",
-		blocks[REGISTER_BLOCK(REGS_SOUTH_TRANSCODER_PORT)]);
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 	memcpy(info.shared_info->register_blocks, info.register_blocks,
 		sizeof(info.register_blocks));
 // SPDX-SnippetEnd
-
-	// make sure bus master, memory-mapped I/O, and frame buffer is enabled
-	set_pci_config(info.pci, PCI_command, 2, get_pci_config(info.pci,
-		PCI_command, 2) | PCI_command_io | PCI_command_memory
-		| PCI_command_master);
 
 	// reserve ring buffer memory (currently, this memory is placed in
 	// the graphics memory), but this could bring us problems with
@@ -1094,8 +1229,8 @@ intel_extreme_init(intel_info &info)
 	// no legacy ring is reserved, and primary.size stays 0, which tells the
 	// accelerant to leave the ring registers alone.
 	if (!info.legacy_ring) {
-		ERROR("intel_ring: legacy ring off, render engine kept for the "
-			"R5 GPU backend\n");
+		ERROR("intel_ring: legacy ring off, render engine kept for the %s\n",
+			info.gt_taken ? "driver that acquired it" : "R5 GPU backend");
 	} else
 // SPDX-SnippetEnd
 // SPDX-SnippetBegin
@@ -1110,15 +1245,8 @@ intel_extreme_init(intel_info &info)
 		primary.offset = (addr_t)primary.base - info.aperture_base;
 	}
 
-	// Enable clock gating
-	intel_en_gating(info);
-
-	// Enable automatic gpu downclocking if we can to save power
-	intel_en_downclock(info);
-
 	// no errors, so keep areas and mappings
 	sharedCreator.Detach();
-	mmioMapper.Detach();
 
 	aperture_info apertureInfo;
 	gGART->get_aperture_info(info.aperture, &apertureInfo);
@@ -1379,45 +1507,306 @@ intel_extreme_uninit(intel_info &info)
 	CALLED();
 
 // SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 Kevin Adams (RenkuOS)
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-	if (!info.fake_interrupts && info.vblank_sem > 0) {
-// SPDX-SnippetEnd
-		// disable interrupt generation
-		if (info.device_type.Generation() >= 8) {
-			if (info.device_type.Generation() >= 11) {
-				gen11_enable_global_interrupts(info, false);
-			}
-			gen8_enable_global_interrupts(info, false);
-			interrupt_handler handler = &gen8_interrupt_handler;
-			if (info.device_type.Generation() >= 11)
-				handler = &gen11_interrupt_handler;
-			remove_io_interrupt_handler(info.irq, handler, &info);
-		} else {
-			write32(info, find_reg(info, INTEL_INTERRUPT_ENABLED), 0);
-			write32(info, find_reg(info, INTEL_INTERRUPT_MASK), ~0);
-			remove_io_interrupt_handler(info.irq, intel_interrupt_handler, &info);
-		}
+	// The last user stops the interrupt before the render backend goes.
+	// Another driver keeps it: then only the display's part is masked.
+	if (info.card_users == 1)
+		remove_interrupt_handler(info);
+	else
+		mask_display_interrupts(info);
+	if (info.vblank_sem >= B_OK)
+		delete_sem(info.vblank_sem);
+	info.vblank_sem = B_ERROR;
 
-		if (info.use_msi) {
-			gPCI->disable_msi(info.pci->bus,
-				info.pci->device, info.pci->function);
-			gPCI->unconfigure_msi(info.pci->bus,
-				info.pci->device, info.pci->function);
+	// now the R5 GPU interface and the render backend can go
+	intel_gpu_kernel_stop(info);
+	intel_gpu_fence_stop(info);
+
+	free_screen_memory(info);
+	delete_area(info.shared_area);
+	info.shared_area = -1;
+	info.shared_info = NULL;
+	put_card(info);
+// SPDX-SnippetEnd
+}
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2006-2018, Haiku, Inc.
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+//	#pragma mark - the card itself
+
+
+static void
+find_interrupt_vector(intel_info& info)
+{
+	// already found, by the screen or by acquire()
+	if (info.irq_installed)
+		return;
+
+	// Find the right interrupt vector, using MSIs if available.
+	info.irq = 0;
+	info.use_msi = false;
+	if (info.pci->u.h0.interrupt_pin != 0x00) {
+		info.irq = info.pci->u.h0.interrupt_line;
+		if (info.irq == 0xff)
+			info.irq = 0;
+	}
+	// MSI is known to work from Gen5
+	if (info.device_type.Generation() >= 5
+		&& gPCI->get_msi_count(info.pci->bus, info.pci->device, info.pci->function) >= 1) {
+		uint32 msiVector = 0;
+		if (gPCI->configure_msi(info.pci->bus, info.pci->device,
+				info.pci->function, 1, &msiVector) == B_OK
+			&& gPCI->enable_msi(info.pci->bus, info.pci->device,
+				info.pci->function) == B_OK) {
+			TRACE("using message signaled interrupts\n");
+			info.irq = msiVector;
+			info.use_msi = true;
 		}
 	}
+}
+
+
+/*!	What the card needs whoever uses it: aperture, power, registers. Nothing of
+	the screen. get_card() and put_card() count.
+*/
+static status_t
+start_card(intel_info& info)
+{
+	info.aperture = gGART->map_aperture(info.pci->bus, info.pci->device,
+		info.pci->function, 0, &info.aperture_base);
+	if (info.aperture < B_OK) {
+		ERROR("error: could not map GART aperture! (%s)\n",
+			strerror(info.aperture));
+		return info.aperture;
+	}
+
+	// enable power
+	gPCI->set_powerstate(info.pci->bus, info.pci->device, info.pci->function,
+		PCI_pm_state_d0);
+
+	int mmioIndex = 1;
+	if (info.device_type.Generation() >= 3) {
+		// For some reason Intel saw the need to change the order of the
+		// mappings with the introduction of the i9xx family
+		mmioIndex = 0;
+	}
+
+	// memory mapped I/O
+
+	// TODO: registers are mapped twice (by us and intel_gart), maybe we
+	// can share it between the drivers
+
+	phys_addr_t addr = info.pci->u.h0.base_registers[mmioIndex];
+	uint64 barSize = info.pci->u.h0.base_register_sizes[mmioIndex];
+	if ((info.pci->u.h0.base_register_flags[mmioIndex] & PCI_address_type) == PCI_address_type_64) {
+		addr |= (uint64)info.pci->u.h0.base_registers[mmioIndex + 1] << 32;
+		barSize |= (uint64)info.pci->u.h0.base_register_sizes[mmioIndex + 1] << 32;
+	}
+	AreaKeeper mmioMapper;
+	info.registers_area = mmioMapper.Map("intel extreme mmio", addr, barSize,
+		B_ANY_KERNEL_ADDRESS,
+		B_KERNEL_READ_AREA | B_KERNEL_WRITE_AREA | B_CLONEABLE_AREA,
+		(void**)&info.registers);
+	if (mmioMapper.InitCheck() < B_OK) {
+		ERROR("error: could not map memory I/O!\n");
+		gGART->unmap_aperture(info.aperture);
+		return info.registers_area;
+	}
+
+	bool hasPCH = (info.pch_info != INTEL_PCH_NONE);
+
+	ERROR("Init Intel generation %d GPU %s PCH split.\n",
+		info.device_type.Generation(), hasPCH ? "with" : "without");
+
+	// The kernel's own copy; shared_info gets a copy for the accelerant
+	// below, and the kernel never reads that one back.
+	uint32* blocks = info.register_blocks;
+	blocks[REGISTER_BLOCK(REGS_FLAT)] = 0;
+
+	// setup the register blocks for the different architectures
+	if (hasPCH) {
+		// PCH based platforms (IronLake through ultra-low-power Broadwells)
+		blocks[REGISTER_BLOCK(REGS_NORTH_SHARED)]
+			= PCH_NORTH_SHARED_REGISTER_BASE;
+		blocks[REGISTER_BLOCK(REGS_NORTH_PIPE_AND_PORT)]
+			= PCH_NORTH_PIPE_AND_PORT_REGISTER_BASE;
+		blocks[REGISTER_BLOCK(REGS_NORTH_PLANE_CONTROL)]
+			= PCH_NORTH_PLANE_CONTROL_REGISTER_BASE;
+		blocks[REGISTER_BLOCK(REGS_SOUTH_SHARED)]
+			= PCH_SOUTH_SHARED_REGISTER_BASE;
+		blocks[REGISTER_BLOCK(REGS_SOUTH_TRANSCODER_PORT)]
+			= PCH_SOUTH_TRANSCODER_AND_PORT_REGISTER_BASE;
+	} else {
+		// (G)MCH/ICH based platforms
+		blocks[REGISTER_BLOCK(REGS_NORTH_SHARED)]
+			= MCH_SHARED_REGISTER_BASE;
+		blocks[REGISTER_BLOCK(REGS_NORTH_PIPE_AND_PORT)]
+			= MCH_PIPE_AND_PORT_REGISTER_BASE;
+		blocks[REGISTER_BLOCK(REGS_NORTH_PLANE_CONTROL)]
+			= MCH_PLANE_CONTROL_REGISTER_BASE;
+		blocks[REGISTER_BLOCK(REGS_SOUTH_SHARED)]
+			= ICH_SHARED_REGISTER_BASE;
+		blocks[REGISTER_BLOCK(REGS_SOUTH_TRANSCODER_PORT)]
+			= ICH_PORT_REGISTER_BASE;
+	}
+
+	// Everything in the display PRM gets +0x180000
+	if (info.device_type.InGroup(INTEL_GROUP_VLV) || info.device_type.InGroup(INTEL_GROUP_CHV)) {
+		// "I nearly got violent with the hw guys when they told me..."
+		blocks[REGISTER_BLOCK(REGS_SOUTH_SHARED)] += VLV_DISPLAY_BASE;
+		blocks[REGISTER_BLOCK(REGS_SOUTH_TRANSCODER_PORT)] += VLV_DISPLAY_BASE;
+	}
+
+	TRACE("REGS_NORTH_SHARED: 0x%" B_PRIx32 "\n",
+		blocks[REGISTER_BLOCK(REGS_NORTH_SHARED)]);
+	TRACE("REGS_NORTH_PIPE_AND_PORT: 0x%" B_PRIx32 "\n",
+		blocks[REGISTER_BLOCK(REGS_NORTH_PIPE_AND_PORT)]);
+	TRACE("REGS_NORTH_PLANE_CONTROL: 0x%" B_PRIx32 "\n",
+		blocks[REGISTER_BLOCK(REGS_NORTH_PLANE_CONTROL)]);
+	TRACE("REGS_SOUTH_SHARED: 0x%" B_PRIx32 "\n",
+		blocks[REGISTER_BLOCK(REGS_SOUTH_SHARED)]);
+	TRACE("REGS_SOUTH_TRANSCODER_PORT: 0x%" B_PRIx32 "\n",
+		blocks[REGISTER_BLOCK(REGS_SOUTH_TRANSCODER_PORT)]);
+
+	// make sure bus master, memory-mapped I/O, and frame buffer is enabled
+	set_pci_config(info.pci, PCI_command, 2, get_pci_config(info.pci,
+		PCI_command, 2) | PCI_command_io | PCI_command_memory
+		| PCI_command_master);
+
+	// Enable clock gating
+	intel_en_gating(info);
+
+	// Enable automatic gpu downclocking if we can to save power
+	intel_en_downclock(info);
+
+	mmioMapper.Detach();
+	return B_OK;
+}
+
+
+static status_t
+get_card(intel_info& info)
+{
+	if (info.card_users == 0) {
+		status_t status = start_card(info);
+		if (status != B_OK)
+			return status;
+	}
+	info.card_users++;
+	return B_OK;
+}
+
+
+static void
+put_card(intel_info& info)
+{
+	if (--info.card_users > 0)
+		return;
+
+	remove_interrupt_handler(info);
+	gGART->unmap_aperture(info.aperture);
+	delete_area(info.registers_area);
+}
+// SPDX-SnippetEnd
+
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-	// the interrupt handler is gone; now the R5 GPU interface and the
-	// render backend can go
-	intel_gpu_kernel_stop(info);
-	intel_gpu_fence_stop(info);
-// SPDX-SnippetEnd
+//	#pragma mark - sharing the card
 
-	gGART->unmap_aperture(info.aperture);
 
-	delete_area(info.registers_area);
-	delete_area(info.shared_area);
+bool
+intel_render_wanted(intel_info& info)
+{
+	bool cursor, ring, fence, kernel;
+	read_settings(info.pci->device_id, cursor, ring, fence, kernel);
+	return ring;
 }
+
+
+/*!	Turns the card on for another drawing driver, or joins the screen that has
+	it on already.
+*/
+status_t
+intel_share_start(intel_info& info)
+{
+	status_t status = get_card(info);
+	if (status != B_OK)
+		return status;
+
+	if (!info.irq_installed) {
+		find_interrupt_vector(info);
+		status = info.irq != 0 ? install_interrupt_handler(info) : B_ERROR;
+		if (status != B_OK) {
+			ERROR("share: no interrupt (%s)\n", strerror(status));
+			release_msi(info);
+			put_card(info);
+			return status;
+		}
+		// The firmware may have left interrupts on, and there is no screen
+		// yet that wants them (or it has none to wait for).
+		mask_display_interrupts(info);
+		gen8_enable_global_interrupts(info, true);
+		if (info.device_type.Generation() >= 11)
+			gen11_enable_global_interrupts(info, true);
+	}
+
+	info.gt_taken = true;
+	return B_OK;
+}
+
+
+status_t
+intel_set_gt_hook(intel_info& info, intel_gt_interrupt_hook hook, void* cookie)
+{
+	if (hook != NULL) {
+		if (atomic_get(&info.gt_hook_on) != 0)
+			return B_BUSY;
+		info.gt_hook = hook;
+		info.gt_cookie = cookie;
+		atomic_get_and_set(&info.gt_hook_on, 1);
+		return B_OK;
+	}
+
+	// call_gt_hook() has the other half of this
+	atomic_get_and_set(&info.gt_hook_on, 0);
+	while (atomic_get(&info.gt_hook_running) != 0)
+		snooze(20);
+	info.gt_hook = NULL;
+	info.gt_cookie = NULL;
+	return B_OK;
+}
+
+
+void
+intel_share_stop(intel_info& info)
+{
+	intel_set_gt_hook(info, NULL, NULL);
+
+	// The other driver has done this already when it stopped in good order.
+	// If not, a GT interrupt nobody clears would come again without end.
+	// Linux gen8_gt_irq_reset() and the enables of gen11_gt_irq_reset().
+	if (info.device_type.Generation() >= 11) {
+		write32(info, GEN11_RENDER_COPY_INTR_ENABLE, 0);
+		write32(info, GEN11_VCS_VECS_INTR_ENABLE, 0);
+		write32(info, GEN11_GPM_WGBOXPERF_INTR_ENABLE, 0);
+		write32(info, GEN11_GUC_SG_INTR_ENABLE, 0);
+		write32(info, GEN11_CRYPTO_RSVD_INTR_ENABLE, 0);
+		read32(info, GEN11_CRYPTO_RSVD_INTR_ENABLE);
+		gen11_clear_gt_identity(info, GEN11_GT_DW0_IRQ | GEN11_GT_DW1_IRQ);
+	} else {
+		for (int bank = 0; bank < INTEL_GEN8_GT_BANKS; bank++) {
+			gen8_reset_irq_bank(info, INTEL_GEN8_GT_IMR(bank),
+				INTEL_GEN8_GT_IER(bank), INTEL_GEN8_GT_IIR(bank));
+		}
+	}
+
+	info.gt_taken = false;
+	put_card(info);
+}
+// SPDX-SnippetEnd
