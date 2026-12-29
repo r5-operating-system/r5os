@@ -24,6 +24,9 @@ KNOWN = {
 	("set_closed_name", "vsnprintf"),
 	# where the registers of a context are: the same address once more
 	("lrc_pin", "lrc_get_runtime"),
+	# how long a context was on an engine, for whoever wants to know; Linux reads it
+	# without a lock for its statistics too. An old number is a second late at most
+	("lrc_update_runtime", "intel_context_get_total_runtime_ns"),
 	# the last sign of life of an engine: when a job is stopped at the moment that
 	# this one is looked at, its memory can stay behind; so it is in Linux
 	("heartbeat", "idle_pulse"),
