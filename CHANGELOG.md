@@ -12,6 +12,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-29 - Postan: design for a Mastodon client of R5's own
+
+- **What changed:** design only, no code. `docs/design/mastodon-mockup/` has a page and pictures of signing in, the timeline, a conversation, writing, notifications, a profile, the menus, and the empty, loading and offline states. In R5, R5 Modern and Classic, light and dark, with glass and without a GPU, in English, Dutch and German. Its `README.md` has the owner's choices, the facts about Mastodon's API, what R5 already has and what is missing.
+- **License:** the labels are Mastodon's own, AGPL-3.0-or-later. `words.js` keeps that license. Nothing of it is in the image.
+- **Mistake:** the first pictures had line drawings for icons and a heading above the timeline. The owner asked for Haiku's icons and no heading.
+- **Limits:** nothing is built, and no Mastodon server was contacted.
+
 ## 2026-12-29 - Postan: its icon and the icons of its sign-in windows (#6409)
 
 - **Problem:** The design of Postan, the Mastodon client, had Haiku's chat icon in place of an icon of its own, in all four sign-in windows too.

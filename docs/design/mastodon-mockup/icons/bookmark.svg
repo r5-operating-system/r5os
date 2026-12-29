@@ -1,0 +1,66 @@
+<!-- Haiku icon, unchanged: haiku/data/artwork/icons/File_Bookmark, written as SVG for this mockup -->
+<svg width="64" height="64" viewBox="0 0 6528 6528" xmlns="http://www.w3.org/2000/svg">
+<path id="bookmark-shape_0" d="M 3060 6528 C 3060 6528 3570 6528 3570 6528 C 3570 6528 4692 5304 4692 5304 C 4692 5304 5100 5712 5100 5712 C 5100 5712 5304 5712 5304 5712 C 5304 5712 5712 5304 5712 5304 C 5712 5304 5304 4896 5304 4896 C 5304 4896 5304 4692 5304 4692 C 5304 4692 6528 4284 6528 3468 C 6528 3468 6120 3264 6120 3264 C 6120 3264 3060 3264 3060 3264 C 3060 3264 3060 6528 3060 6528 Z " style="fill:#010000;stroke:none;fill-opacity:0.42;" />
+<path id="bookmark-shape_1" d="M 204 4386 C 204 4386 204 4896 204 4896 C 204 4896 3060 6324 3060 6324 C 3060 6324 5916 3468 5916 3468 C 5916 3468 5916 2958 5916 2958 C 5916 2958 3060 2040 3060 2040 C 3060 2040 204 4386 204 4386 Z M 3060 5202 C 3468 4998 3672 4284 4488 4284 C 4488 4284 1632 3060 1632 3060 C 1020 3060 612 3672 204 3876 C 204 3876 3060 5202 3060 5202 Z M 1836 2856 C 1836 1836 2754 1428 2754 1428 C 2754 1428 5610 2142 5610 2142 C 5610 2142 4488 2856 4488 4284 C 4488 4284 1836 2856 1836 2856 Z " style="stroke-width:408;stroke-linejoin:miter;stroke-linecap:butt;stroke:#010000;fill:none;" />
+<g>
+<defs>
+<linearGradient id="bookmark-id1" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0.212,-0.459089,0.28371,0.131012,2726.33,5598.4)" x1="-6528" x2="6528" y1="-6528" y2="-6528">
+<stop offset="0%" stop-color="#7d7d7d" />
+<stop offset="100%" stop-color="#bbbbbb" />
+</linearGradient>
+</defs>
+<path id="bookmark-shape_2" d="M 5916 2958 C 5916 2958 5916 3468 5916 3468 C 5916 3468 3060 6324 3060 6324 C 3060 6324 3060 5712 3060 5712 C 3570 5202 3978 4386 4488 4335 C 4692 3876 5610 3264 5916 2958 Z " style="fill:url(#bookmark-id1);stroke:none;" />
+</g>
+<g>
+<defs>
+<linearGradient id="bookmark-id2" gradientUnits="userSpaceOnUse" gradientTransform="matrix(-0.15,-0.199999,0.199999,-0.15,1672.8,6242.4)" x1="-6528" x2="6528" y1="-6528" y2="-6528">
+<stop offset="0%" stop-color="#d8d8d8" />
+<stop offset="100%" stop-color="#ececec" />
+</linearGradient>
+</defs>
+<path id="bookmark-shape_3" d="M 3060 6324 C 3060 6324 204 4896 204 4896 C 204 4896 204 4386 204 4386 C 204 4386 3060 5712 3060 5712 C 3060 5712 3060 6324 3060 6324 Z " style="fill:url(#bookmark-id2);stroke:none;" />
+</g>
+<g>
+<defs>
+<linearGradient id="bookmark-id3" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0.120036,-0.257418,0.257418,0.120036,4740.39,4455.55)" x1="-6528" x2="6528" y1="-6528" y2="-6528">
+<stop offset="0.39%" stop-color="#fafafa" />
+<stop offset="10.98%" stop-color="#8c8c8c" />
+<stop offset="47.45%" stop-color="#343434" />
+<stop offset="100%" stop-color="#c2c2c2" />
+</linearGradient>
+</defs>
+<path id="bookmark-shape_4" d="M 204 4386 C 204 4386 3060 5712 3060 5712 C 3570 5202 3978 4386 4488 4335 C 4692 3876 5610 3264 5916 2958 C 5916 2958 3060 2040 3060 2040 C 3060 2040 204 4386 204 4386 Z " style="fill:url(#bookmark-id3);stroke:none;" />
+</g>
+<g>
+<defs>
+<linearGradient id="bookmark-id4" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0.055476,-0.118968,0.118968,0.055476,4372.88,2876.82)" x1="-6528" x2="6528" y1="-6528" y2="-6528">
+<stop offset="0%" stop-color="#b6b6b6" />
+<stop offset="51.76%" stop-color="#fafafa" />
+<stop offset="100%" stop-color="#d2d2d2" />
+</linearGradient>
+</defs>
+<path id="bookmark-shape_5" d="M 1836 2856 C 1836 1836 2754 1428 2754 1428 C 2754 1428 5610 2142 5610 2142 C 5610 2142 4488 2856 4488 4284 C 4488 4284 1836 2856 1836 2856 Z " style="fill:url(#bookmark-id4);stroke:none;" />
+</g>
+<g>
+<defs>
+<linearGradient id="bookmark-id5" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0.053872,-0.107742,0.107742,0.053872,3074.18,4382.36)" x1="-6528" x2="6528" y1="-6528" y2="-6528">
+<stop offset="0.39%" stop-color="#cccccc" />
+<stop offset="85.1%" stop-color="#fafafa" />
+<stop offset="100%" stop-color="#c8c8c8" />
+</linearGradient>
+</defs>
+<path id="bookmark-shape_6" d="M 3060 5202 C 3468 4998 3672 4284 4488 4284 C 4488 4284 1632 3060 1632 3060 C 1020 3060 612 3672 204 3876 C 204 3876 3060 5202 3060 5202 Z " style="fill:url(#bookmark-id5);stroke:none;" />
+</g>
+<path id="bookmark-shape_7" d="M 2040 5661 C 2040 5661 3060 6222 3060 6222 C 3060 6222 3672 5559 3672 5559 C 3672 5559 3060 6120 3060 6120 C 3060 6120 2040 5661 2040 5661 Z M 2550 5661 C 2550 5661 3060 6018 3060 6018 C 3060 6018 3417 5559 3417 5559 C 3417 5559 3060 5865 3060 5865 C 3060 5865 2550 5661 2550 5661 Z M 204 4794 C 204 4794 612 4947 612 4947 C 612 4947 204 4692 204 4692 C 204 4692 204 4794 204 4794 Z M 204 4590 C 204 4590 918 4896 918 4896 C 918 4896 204 4488 204 4488 C 204 4488 204 4590 204 4590 Z M 5916 3468 C 5916 3468 5355 3927 5355 3927 C 5355 3927 5916 3315 5916 3315 C 5916 3315 5916 3468 5916 3468 Z M 5916 3264 C 5916 3264 5559 3570 5559 3570 C 5559 3570 5916 3162 5916 3162 C 5916 3162 5916 3264 5916 3264 Z " style="fill:#010000;stroke:none;" />
+<path id="bookmark-shape_8" d="M 1632 2958 C 1632 2958 1632 2652 1632 2652 C 2040 2861 3945 3553 4386 3774 C 4794 3978 4794 4182 4896 4488 C 4998 4794 5143 5091 5406 5202 C 5406 5202 5100 5202 5100 5202 C 5100 5202 5100 5610 5100 5610 C 4896 5508 4692 5100 4590 4896 C 4488 4692 4570 4356 4376 4218 C 4376 4218 1632 2958 1632 2958 Z " style="stroke-width:408;stroke-linejoin:round;stroke-linecap:round;stroke:#010000;fill:none;" />
+<g>
+<defs>
+<linearGradient id="bookmark-id6" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0.181032,0.181032,-0.181032,0.181032,4049.82,4335.12)" x1="-6528" x2="6528" y1="-6528" y2="-6528">
+<stop offset="0%" stop-color="#ff0606" />
+<stop offset="49.8%" stop-color="#ff7575" />
+<stop offset="100%" stop-color="#7e0303" />
+</linearGradient>
+</defs>
+<path id="bookmark-shape_9" d="M 1632 2958 C 1632 2958 1632 2652 1632 2652 C 2040 2861 3945 3553 4386 3774 C 4794 3978 4794 4182 4896 4488 C 4998 4794 5143 5091 5406 5202 C 5406 5202 5100 5202 5100 5202 C 5100 5202 5100 5610 5100 5610 C 4896 5508 4692 5100 4590 4896 C 4488 4692 4570 4356 4376 4218 C 4376 4218 1632 2958 1632 2958 Z " style="fill:url(#bookmark-id6);stroke:none;" />
+</g>
+</svg>

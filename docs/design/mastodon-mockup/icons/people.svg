@@ -1,0 +1,169 @@
+<!-- Haiku icon, unchanged: haiku/data/artwork/icons/App_People, written as SVG for this mockup -->
+<svg width="64" height="64" viewBox="0 0 6528 6528" xmlns="http://www.w3.org/2000/svg">
+<path id="people-shape_0" d="M 3468 6528 C 3468 6528 4080 6528 4590 6528 C 5100 6528 5202 6426 5712 6324 C 6512.15 6163.97 6426 5916 6120 5712 C 5770.08 5478.72 6381.76 5521.51 6222 5202 C 6120 4998 5304 4794 5304 4794 C 5304 4794 4284 5712 4284 5712 C 4284 5712 3468 6528 3468 6528 Z " style="fill:#010101;stroke:none;fill-opacity:0.42;" />
+<path id="people-shape_1" d="M 3264 1530 C 3264 1530 3264 3264 3264 3264 C 3264 3264 3468 3468 3468 3468 C 3468 3468 3468 5202 3468 5202 C 3468 5202 3876.06 5406.03 3876.06 5406.03 C 3876.06 5406.03 4080.05 5406.02 4080.05 5406.02 C 4080.05 5406.02 4080.03 5508.02 4080.03 5508.02 C 4080.03 5508.02 4488 5712 4488 5712 C 4488 5712 5100 5100 5100 5100 C 5100 5100 5100 3672 5100 3672 C 5100 3672 5304 3468 5304 3468 C 5304 3468 5304 1734 5304 1734 C 5304 1734 3978 1122 3978 1122 C 3978 1122 3264 1530 3264 1530 Z " style="stroke-width:408;stroke-linejoin:miter;stroke-linecap:butt;stroke:#000000;fill:none;" />
+<g>
+<defs>
+<linearGradient id="people-id1" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0.218821,0.250194,-0.752724,0.658336,7388.83,516.96)" x1="-6528" x2="6528" y1="-6528" y2="-6528">
+<stop offset="0%" stop-color="#ee9bb0" />
+<stop offset="100%" stop-color="#cc5876" />
+</linearGradient>
+</defs>
+<path id="people-shape_2" d="M 3264 1530 C 3264 1530 3264 3162 3264 3162 C 3264 3162 3468 3468 3468 3468 C 3468 3468 3468 5202 3468 5202 C 3468 5202 3876.06 5406.03 3876.06 5406.03 C 3876.06 5406.03 4080.05 5406.02 4080.05 5406.02 C 4080.05 5406.02 4080.03 5508.02 4080.03 5508.02 C 4080.03 5508.02 4488 5712 4488 5712 C 4488 5712 4488 3978 4488 3978 C 4488 3978 4692 3978 4692 3978 C 4692 3978 4692 2142 4692 2142 C 4692 2142 3264 1530 3264 1530 Z " style="fill:url(#people-id1);stroke:none;" />
+</g>
+<g>
+<defs>
+<linearGradient id="people-id2" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0.149557,-0.140401,0.684438,0.729071,2590.51,-133.34)" x1="-6528" x2="6528" y1="-6528" y2="-6528">
+<stop offset="0%" stop-color="#ffe3ea" />
+<stop offset="99.62%" stop-color="#f0a8bb" />
+</linearGradient>
+</defs>
+<path id="people-shape_3" d="M 3264 1530 C 3264 1530 4692 2142 4692 2142 C 4692 2142 5304 1734 5304 1734 C 5304 1734 4284 1632 4284 1632 C 4284 1632 4691.79 1427.9 4691.79 1427.9 C 4691.79 1427.9 3978 1122 3978 1122 C 3978 1122 3264 1530 3264 1530 Z " style="fill:url(#people-id2);stroke:none;" />
+</g>
+<g>
+<defs>
+<linearGradient id="people-id3" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0.1688,0.051861,-0.293686,0.955902,6043.13,803.81)" x1="-6528" x2="6528" y1="-6528" y2="-6528">
+<stop offset="0%" stop-color="#a02646" />
+<stop offset="100%" stop-color="#d53961" />
+</linearGradient>
+</defs>
+<path id="people-shape_4" d="M 4692 3978 C 4692 3978 4488 3978 4488 3978 C 4488 3978 4488 5712 4488 5712 C 4488 5712 5100 5100 5100 5100 C 5100 5100 5100 3672 5100 3672 C 5100 3672 5304 3468 5304 3468 C 5304 3468 5304 1734 5304 1734 C 5304 1734 4692 2142 4692 2142 C 4692 2142 4692 3978 4692 3978 Z " style="fill:url(#people-id3);stroke:none;" />
+</g>
+<path id="people-shape_5" d="M 4488 3978 C 4488 3978 4488 4590 4488 4590 C 4488 4590 5100 3672 5100 3672 C 5100 3672 4692 3978 4692 3978 C 4692 3978 4488 3978 4488 3978 Z " style="fill:#71152d;stroke:none;" />
+<g>
+<defs>
+<linearGradient id="people-id4" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0.079365,0,0,1,4692,-918)" x1="-6528" x2="6528" y1="-6528" y2="-6528">
+<stop offset="0%" stop-color="#ab123a" />
+<stop offset="100%" stop-color="#dd718d" />
+</linearGradient>
+</defs>
+<path id="people-shape_6" d="M 4284 1632 C 4284 1632 5304 1734 5304 1734 C 5304 1734 4692 1428 4692 1428 C 4692 1428 4284 1632 4284 1632 Z " style="fill:url(#people-id4);stroke:none;" />
+</g>
+<path id="people-shape_7" d="M 4386 408 C 4131 408 3876 663 3876 918 C 3876 1173 4131 1428 4386 1428 C 4641 1428 4896 1173 4896 918 C 4896 663 4641 408 4386 408 Z " style="stroke-width:408;stroke-linejoin:miter;stroke-linecap:butt;stroke:#000000;fill:none;" />
+<g>
+<defs>
+<radialGradient id="people-id5" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0.170766,0,0,0.169404,4340.4,660.38)" cx="0" cy="0" r="6528">
+<stop offset="0%" stop-color="#f2f2f2" />
+<stop offset="100%" stop-color="#bca184" />
+<stop offset="67.42%" stop-color="#7d7a7a" />
+</radialGradient>
+</defs>
+<path id="people-shape_8" d="M 4386 408 C 4131 408 3876 663 3876 918 C 3876 1173 4131 1428 4386 1428 C 4641 1428 4896 1173 4896 918 C 4896 663 4641 408 4386 408 Z " style="fill:url(#people-id5);stroke:none;" />
+</g>
+<path id="people-shape_9" d="M 612 1530 C 612 1530 612 3264 612 3264 C 612 3264 816 3468 816 3468 C 816 3468 816 5202 816 5202 C 816 5202 1224.06 5406.03 1224.06 5406.03 C 1224.06 5406.03 1428.05 5406.02 1428.05 5406.02 C 1428.05 5406.02 1428.03 5508.02 1428.03 5508.02 C 1428.03 5508.02 1836 5712 1836 5712 C 1836 5712 2448 5100 2448 5100 C 2448 5100 2448 3672 2448 3672 C 2448 3672 2652 3468 2652 3468 C 2652 3468 2652 1734 2652 1734 C 2652 1734 1326 1122 1326 1122 C 1326 1122 612 1530 612 1530 Z " style="stroke-width:408;stroke-linejoin:miter;stroke-linecap:butt;stroke:#000000;fill:none;" />
+<g>
+<defs>
+<linearGradient id="people-id6" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0.334939,0.382961,-0.752724,0.658336,4386.81,364.25)" x1="-6528" x2="6528" y1="-6528" y2="-6528">
+<stop offset="0%" stop-color="#d5dcff" />
+<stop offset="100%" stop-color="#9d9bd5" />
+</linearGradient>
+</defs>
+<path id="people-shape_10" d="M 612 1530 C 612 1530 612 3162 612 3162 C 612 3162 816 3468 816 3468 C 816 3468 816 5202 816 5202 C 816 5202 1224.06 5406.03 1224.06 5406.03 C 1224.06 5406.03 1428.05 5406.02 1428.05 5406.02 C 1428.05 5406.02 1428.03 5508.02 1428.03 5508.02 C 1428.03 5508.02 1836 5712 1836 5712 C 1836 5712 1836 3978 1836 3978 C 1836 3978 2040 3978 2040 3978 C 2040 3978 2040 2142 2040 2142 C 2040 2142 612 1530 612 1530 Z " style="fill:url(#people-id6);stroke:none;" />
+</g>
+<g>
+<defs>
+<linearGradient id="people-id7" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0.149557,-0.140401,0.684438,0.729071,-61.49,-133.34)" x1="-6528" x2="6528" y1="-6528" y2="-6528">
+<stop offset="0%" stop-color="#ffffff" />
+<stop offset="99.62%" stop-color="#a4a3d7" />
+</linearGradient>
+</defs>
+<path id="people-shape_11" d="M 612 1530 C 612 1530 2040 2142 2040 2142 C 2040 2142 2652 1734 2652 1734 C 2652 1734 1632 1632 1632 1632 C 1632 1632 2039.79 1427.9 2039.79 1427.9 C 2039.79 1427.9 1326 1122 1326 1122 C 1326 1122 612 1530 612 1530 Z " style="fill:url(#people-id7);stroke:none;" />
+</g>
+<g>
+<defs>
+<linearGradient id="people-id8" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0.1688,0.051861,-0.293686,0.955902,3289.13,701.81)" x1="-6528" x2="6528" y1="-6528" y2="-6528">
+<stop offset="0%" stop-color="#373583" />
+<stop offset="100%" stop-color="#6967c0" />
+</linearGradient>
+</defs>
+<path id="people-shape_12" d="M 2040 3978 C 2040 3978 1836 3978 1836 3978 C 1836 3978 1836 5712 1836 5712 C 1836 5712 2448 5100 2448 5100 C 2448 5100 2448 3672 2448 3672 C 2448 3672 2652 3468 2652 3468 C 2652 3468 2652 1734 2652 1734 C 2652 1734 2040 2142 2040 2142 C 2040 2142 2040 3978 2040 3978 Z " style="fill:url(#people-id8);stroke:none;" />
+</g>
+<path id="people-shape_13" d="M 1836 3978 C 1836 3978 1836 4590 1836 4590 C 1836 4590 2448 3672 2448 3672 C 2448 3672 2040 3978 2040 3978 C 2040 3978 1836 3978 1836 3978 Z " style="fill:#252382;stroke:none;" />
+<g>
+<defs>
+<linearGradient id="people-id9" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0.079365,0,0,1,2040,-816)" x1="-6528" x2="6528" y1="-6528" y2="-6528">
+<stop offset="0%" stop-color="#33318c" />
+<stop offset="100%" stop-color="#a4a3d7" />
+</linearGradient>
+</defs>
+<path id="people-shape_14" d="M 1632 1632 C 1632 1632 2652 1734 2652 1734 C 2652 1734 2040 1428 2040 1428 C 2040 1428 1632 1632 1632 1632 Z " style="fill:url(#people-id9);stroke:none;" />
+</g>
+<path id="people-shape_15" d="M 1530 408 C 1275 408 1020 663 1020 918 C 1020 1173 1275 1428 1530 1428 C 1785 1428 2040 1173 2040 918 C 2040 663 1785 408 1530 408 Z " style="stroke-width:408;stroke-linejoin:miter;stroke-linecap:butt;stroke:#000000;fill:none;" />
+<g>
+<defs>
+<radialGradient id="people-id10" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0.170766,0,0,0.169404,1484.4,660.38)" cx="0" cy="0" r="6528">
+<stop offset="0%" stop-color="#f2f2f2" />
+<stop offset="100%" stop-color="#bca184" />
+<stop offset="67.42%" stop-color="#7d7a7a" />
+</radialGradient>
+</defs>
+<path id="people-shape_16" d="M 1530 408 C 1275 408 1020 663 1020 918 C 1020 1173 1275 1428 1530 1428 C 1785 1428 2040 1173 2040 918 C 2040 663 1785 408 1530 408 Z " style="fill:url(#people-id10);stroke:none;" />
+</g>
+<g>
+<defs>
+<linearGradient id="people-id11" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0.1688,0.051861,-0.293686,0.955902,3289.13,701.81)" x1="-6528" x2="6528" y1="-6528" y2="-6528">
+<stop offset="0%" stop-color="#373583" />
+<stop offset="100%" stop-color="#6967c0" />
+</linearGradient>
+</defs>
+<path id="people-shape_17" d="M 1224 5406 C 1224 5406 1428 5406 1428 5406 C 1428 5406 1428 3978 1428 3978 C 1428 3978 1224 3876 1224 3876 C 1224 3876 1224 5406 1224 5406 Z " style="fill:url(#people-id11);stroke:none;" />
+</g>
+<path id="people-shape_18" d="M 2244 2142 C 2244 2142 2244 3876 2244 3876 C 2244 3876 2448 4080 2448 4080 C 2448 4080 2448 5814 2448 5814 C 2448 5814 2856.06 6018.03 2856.06 6018.03 C 2856.06 6018.03 3060.05 6018.02 3060.05 6018.02 C 3060.05 6018.02 3060.03 6120.02 3060.03 6120.02 C 3060.03 6120.02 3468 6324 3468 6324 C 3468 6324 4080 5712 4080 5712 C 4080 5712 4080 4284 4080 4284 C 4080 4284 4284 4080 4284 4080 C 4284 4080 4284 2346 4284 2346 C 4284 2346 2958 1734 2958 1734 C 2958 1734 2244 2142 2244 2142 Z " style="stroke-width:408;stroke-linejoin:miter;stroke-linecap:butt;stroke:#000000;fill:none;" />
+<g>
+<defs>
+<linearGradient id="people-id12" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0.334939,0.382961,-0.752724,0.658336,6018.81,976.25)" x1="-6528" x2="6528" y1="-6528" y2="-6528">
+<stop offset="0%" stop-color="#ffdb97" />
+<stop offset="100%" stop-color="#fcaf29" />
+</linearGradient>
+</defs>
+<path id="people-shape_19" d="M 2244 2142 C 2244 2142 2244 3774 2244 3774 C 2244 3774 2448 4080 2448 4080 C 2448 4080 2448 5814 2448 5814 C 2448 5814 2856.06 6018.03 2856.06 6018.03 C 2856.06 6018.03 3060.05 6018.02 3060.05 6018.02 C 3060.05 6018.02 3060.03 6120.02 3060.03 6120.02 C 3060.03 6120.02 3468 6324 3468 6324 C 3468 6324 3468 4590 3468 4590 C 3468 4590 3672 4590 3672 4590 C 3672 4590 3672 2754 3672 2754 C 3672 2754 2244 2142 2244 2142 Z " style="fill:url(#people-id12);stroke:none;" />
+</g>
+<g>
+<defs>
+<linearGradient id="people-id13" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0.149557,-0.140401,0.684438,0.729071,1570.51,478.66)" x1="-6528" x2="6528" y1="-6528" y2="-6528">
+<stop offset="0%" stop-color="#fff7ea" />
+<stop offset="99.62%" stop-color="#fdd17b" />
+</linearGradient>
+</defs>
+<path id="people-shape_20" d="M 2244 2142 C 2244 2142 3672 2754 3672 2754 C 3672 2754 4284 2346 4284 2346 C 4284 2346 3264 2244 3264 2244 C 3264 2244 3671.79 2039.9 3671.79 2039.9 C 3671.79 2039.9 2958 1734 2958 1734 C 2958 1734 2244 2142 2244 2142 Z " style="fill:url(#people-id13);stroke:none;" />
+</g>
+<g>
+<defs>
+<linearGradient id="people-id14" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0.1688,0.051861,-0.293686,0.955902,4819.13,1313.81)" x1="-6528" x2="6528" y1="-6528" y2="-6528">
+<stop offset="0%" stop-color="#c85805" />
+<stop offset="100%" stop-color="#f06306" />
+</linearGradient>
+</defs>
+<path id="people-shape_21" d="M 3672 4590 C 3672 4590 3468 4590 3468 4590 C 3468 4590 3468 6324 3468 6324 C 3468 6324 4080 5712 4080 5712 C 4080 5712 4080 4284 4080 4284 C 4080 4284 4284 4080 4284 4080 C 4284 4080 4284 2346 4284 2346 C 4284 2346 3672 2754 3672 2754 C 3672 2754 3672 4590 3672 4590 Z " style="fill:url(#people-id14);stroke:none;" />
+</g>
+<path id="people-shape_22" d="M 3468 4590 C 3468 4590 3468 5202 3468 5202 C 3468 5202 4080 4284 4080 4284 C 4080 4284 3672 4590 3672 4590 C 3672 4590 3468 4590 3468 4590 Z " style="fill:#a32904;stroke:none;" />
+<g>
+<defs>
+<linearGradient id="people-id15" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0.079365,0,0,1,3570,-204)" x1="-6528" x2="6528" y1="-6528" y2="-6528">
+<stop offset="0%" stop-color="#c85804" />
+<stop offset="100%" stop-color="#dc952f" />
+</linearGradient>
+</defs>
+<path id="people-shape_23" d="M 3264 2244 C 3264 2244 4284 2346 4284 2346 C 4284 2346 3672 2040 3672 2040 C 3672 2040 3264 2244 3264 2244 Z " style="fill:url(#people-id15);stroke:none;" />
+</g>
+<path id="people-shape_24" d="M 3264 816 C 2958 816 2652 1122 2652 1428 C 2652 1734 2958 2040 3264 2040 C 3570 2040 3876 1734 3876 1428 C 3876 1122 3570 816 3264 816 Z " style="stroke-width:408;stroke-linejoin:miter;stroke-linecap:butt;stroke:#000000;fill:none;" />
+<g>
+<defs>
+<radialGradient id="people-id16" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0.170766,0,0,0.169404,3116.4,1272.38)" cx="0" cy="0" r="6528">
+<stop offset="0%" stop-color="#f2f2f2" />
+<stop offset="100%" stop-color="#bca184" />
+<stop offset="67.42%" stop-color="#7d7a7a" />
+</radialGradient>
+</defs>
+<path id="people-shape_25" d="M 3264 816 C 2958 816 2652 1122 2652 1428 C 2652 1734 2958 2040 3264 2040 C 3570 2040 3876 1734 3876 1428 C 3876 1122 3570 816 3264 816 Z " style="fill:url(#people-id16);stroke:none;" />
+</g>
+<g>
+<defs>
+<linearGradient id="people-id17" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0.1688,0.051861,-0.293686,0.955902,4819.13,1313.81)" x1="-6528" x2="6528" y1="-6528" y2="-6528">
+<stop offset="0%" stop-color="#c85805" />
+<stop offset="100%" stop-color="#f06306" />
+</linearGradient>
+</defs>
+<path id="people-shape_26" d="M 2856 6018 C 2856 6018 3060 6018 3060 6018 C 3060 6018 3060 4590 3060 4590 C 3060 4590 2856 4488 2856 4488 C 2856 4488 2856 6018 2856 6018 Z " style="fill:url(#people-id17);stroke:none;" />
+</g>
+</svg>
