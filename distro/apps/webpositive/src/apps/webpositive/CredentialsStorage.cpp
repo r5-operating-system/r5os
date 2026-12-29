@@ -17,6 +17,11 @@
 #include <Path.h>
 
 #include "BrowserApp.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "SettingsFile.h"
+// SPDX-SnippetEnd
 
 
 Credentials::Credentials()
@@ -135,7 +140,11 @@ CredentialsStorage::CredentialsStorage(bool persistent)
 
 CredentialsStorage::~CredentialsStorage()
 {
-	_SaveSettings();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// PutCredentials() has saved them already.
+	// SPDX-SnippetEnd
 }
 
 
@@ -172,7 +181,16 @@ CredentialsStorage::PutCredentials(const HashString& key,
 {
 	BAutolock _(this);
 
-	return fCredentialMap.Put(key, credentials);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Saved right away: a crash later must not lose them. This does nothing for
+	// the ones that are only for this session.
+	status_t status = fCredentialMap.Put(key, credentials);
+	if (status == B_OK)
+		_SaveSettings();
+	return status;
+	// SPDX-SnippetEnd
 }
 
 
@@ -227,27 +245,25 @@ CredentialsStorage::_SaveSettings() const
 		return;
 	// SPDX-SnippetEnd
 
-	BFile settingsFile;
-	if (_OpenSettingsFile(settingsFile,
-			B_CREATE_FILE | B_ERASE_FILE | B_WRITE_ONLY)) {
-		BMessage settingsArchive;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	BMessage settingsArchive;
+	CredentialMap::Iterator iterator = fCredentialMap.GetIterator();
+	while (iterator.HasNext()) {
+		const CredentialMap::Entry& entry = iterator.Next();
 		BMessage credentialsArchive;
-		CredentialMap::Iterator iterator = fCredentialMap.GetIterator();
-		while (iterator.HasNext()) {
-			const CredentialMap::Entry& entry = iterator.Next();
-			if (entry.value.Archive(&credentialsArchive) != B_OK
-				|| credentialsArchive.AddString("key",
-					entry.key.GetString()) != B_OK) {
-				break;
-			}
-			if (settingsArchive.AddMessage("credentials",
-					&credentialsArchive) != B_OK) {
-				break;
-			}
-			credentialsArchive.MakeEmpty();
+		if (entry.value.Archive(&credentialsArchive) != B_OK
+			|| credentialsArchive.AddString("key",
+				entry.key.GetString()) != B_OK
+			|| settingsArchive.AddMessage("credentials",
+				&credentialsArchive) != B_OK) {
+			// rather the old file than half of the new one
+			return;
 		}
-		settingsArchive.Flatten(&settingsFile);
 	}
+	save_settings_file(settingsArchive, "CredentialsStorage");
+	// SPDX-SnippetEnd
 }
 
 

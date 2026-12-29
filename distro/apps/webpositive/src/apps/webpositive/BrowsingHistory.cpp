@@ -27,6 +27,11 @@
 #include <Path.h>
 
 #include "BrowserApp.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "SettingsFile.h"
+// SPDX-SnippetEnd
 
 
 BrowsingHistoryItem::BrowsingHistoryItem(const BString& url)
@@ -404,10 +409,6 @@ BrowsingHistory::_SaveSettings()
 {
 	fSaveScheduled = false;
 
-	BPath path;
-	if (!_SettingsPath(path))
-		return;
-
 	BMessage settingsArchive;
 	if (settingsArchive.AddInt32("max history item age", fMaxHistoryItemAge)
 			!= B_OK) {
@@ -425,32 +426,7 @@ BrowsingHistory::_SaveSettings()
 		historyItemArchive.MakeEmpty();
 	}
 
-	// Write to a temporary file and rename it over the old one, so that a
-	// crash or power loss during the write can't leave a truncated history.
-	BString tempPath(path.Path());
-	tempPath << ".tmp";
-	BFile tempFile(tempPath.String(),
-		B_CREATE_FILE | B_ERASE_FILE | B_WRITE_ONLY);
-	BEntry tempEntry(tempPath.String());
-	if (tempFile.InitCheck() != B_OK
-		|| settingsArchive.Flatten(&tempFile) != B_OK
-		|| tempFile.Sync() != B_OK) {
-		tempEntry.Remove();
-		return;
-	}
-	tempFile.Unset();
-
-	if (tempEntry.Rename(path.Leaf(), true) != B_OK)
-		tempEntry.Remove();
-}
-
-
-bool
-BrowsingHistory::_SettingsPath(BPath& path) const
-{
-	return find_directory(B_USER_SETTINGS_DIRECTORY, &path) == B_OK
-		&& path.Append(kApplicationName) == B_OK
-		&& path.Append("BrowsingHistory") == B_OK;
+	save_settings_file(settingsArchive, "BrowsingHistory");
 }
 // SPDX-SnippetEnd
 
@@ -459,12 +435,11 @@ bool
 BrowsingHistory::_OpenSettingsFile(BFile& file, uint32 mode)
 {
 	BPath path;
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 Alan Shearer
-	// SPDX-License-Identifier: MIT
-	if (!_SettingsPath(path))
+	if (find_directory(B_USER_SETTINGS_DIRECTORY, &path) != B_OK
+		|| path.Append(kApplicationName) != B_OK
+		|| path.Append("BrowsingHistory") != B_OK) {
 		return false;
-	// SPDX-SnippetEnd
+	}
 	return file.SetTo(path.Path(), mode) == B_OK;
 }
 

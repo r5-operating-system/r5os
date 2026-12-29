@@ -20,11 +20,6 @@
 // SPDX-SnippetEnd
 
 class BFile;
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 Alan Shearer
-// SPDX-License-Identifier: MIT
-class BPath;
-// SPDX-SnippetEnd
 
 
 class BrowsingHistoryItem {
@@ -102,11 +97,6 @@ private:
 			void				_ScheduleSave();
 			// SPDX-SnippetEnd
 			void				_SaveSettings();
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 Alan Shearer
-			// SPDX-License-Identifier: MIT
-			bool				_SettingsPath(BPath& path) const;
-			// SPDX-SnippetEnd
 			bool				_OpenSettingsFile(BFile& file, uint32 mode);
 
 private:

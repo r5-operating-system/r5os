@@ -23,9 +23,8 @@ def main() -> None:
     for path in files:
         relative = path.relative_to(source)
         destination = haiku / relative
-        # every one of these replaces a file of Haiku
-        if not destination.is_file():
-            raise SystemExit(f"missing {destination}")
+        if not destination.parent.is_dir():
+            raise SystemExit(f"missing {destination.parent}")
         shutil.copyfile(path, destination)
         print(f"copied {relative.as_posix()}")
 
