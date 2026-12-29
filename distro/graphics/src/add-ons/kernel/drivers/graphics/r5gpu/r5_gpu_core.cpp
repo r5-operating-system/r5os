@@ -3697,13 +3697,35 @@ gpu_job_end(gpu_job* job, const char* why)
 			client->fenceDirty = true;
 		}
 	}
+	/* It is done, also for the number on the fence page. */
+	if (client != NULL && job->sched > client->finished)
+		client->finished = job->sched;
 	job->live = false;
+}
+
+
+/* The highest number of each file with nothing older still live, when the jobs
+ * that ended are off the list. */
+static void
+gpu_retired_update()
+{
+	for (gpu_client* scan = sClientList; scan != NULL; scan = scan->next) {
+		if (scan->finished <= scan->retired)
+			continue;
+		uint64 retired = r5_sched_retired(sJobs, kMaxJob, scan,
+			scan->finished);
+		if (retired > scan->retired) {
+			scan->retired = retired;
+			scan->fenceDirty = true;
+		}
+	}
 }
 
 
 static void
 gpu_queue_wake()
 {
+	gpu_retired_update();
 	gpu_wake_fence_waiters(gpu_hw_seen());
 	if (sEopWaiters > 0)
 		sEop.NotifyAll();
@@ -6253,15 +6275,8 @@ r5_gpu_eop()
 		job->live = false;
 	}
 	/* After the loop, when every job that retires now is off the list. */
-	for (gpu_client* scan = finished ? sClientList : NULL; scan != NULL;
-			scan = scan->next) {
-		if (scan->finished <= scan->retired)
-			continue;
-		uint64 retired = r5_sched_retired(sJobs, kMaxJob, scan,
-			scan->finished);
-		if (retired > scan->retired)
-			scan->retired = retired;
-	}
+	if (finished)
+		gpu_retired_update();
 	gpu_wake_fence_waiters(seen.ring[0]);
 	if (sEopWaiters > 0)
 		sEop.NotifyAll();
