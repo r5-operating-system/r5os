@@ -1,6 +1,6 @@
 # The Linux graphics layer in R5: the parts from others
 
-What it is, what R5 changed and how it is tested: `distro/graphics/linux-layer/README.md`. No image has it yet.
+What it is, what R5 changed and how it is tested: `distro/graphics/linux-layer/README.md`. It is part of the driver `intel_gpu`, which is in the image since 29 Dec 2026.
 
 | | |
 |---|---|

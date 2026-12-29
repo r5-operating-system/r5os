@@ -6,9 +6,13 @@
 
 #include "HardwareVideo.h"
 
+#include <fcntl.h>
+#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/ioctl.h>
 #include <syslog.h>
+#include <unistd.h>
 
 #include <new>
 
@@ -18,6 +22,9 @@
 #include <Path.h>
 
 #include <driver_settings.h>
+
+#include <r5_gpu.h>
+#include <r5_gpu_node.h>
 
 #if LIBAVUTIL_VERSION_MAJOR >= 60
 #	include <GPUDevice.h>
@@ -29,11 +36,6 @@ extern "C" {
 using namespace BGraphicsKit;
 #endif
 
-
-// Whether the graphics card decodes video when the person's file does not say
-// so. The owner of R5 decides when this becomes true (docs/design/VIDEO-DECODE.md,
-// "What is left before MediaPlayer uses it by itself").
-static const bool kEnabledByDefault = false;
 
 static BLocker sLock("hardware video");
 static AVBufferRef* sDevice;
@@ -174,10 +176,54 @@ is_lost(const AVBufferRef*)
 #endif	// LIBAVUTIL_VERSION_MAJOR >= 60
 
 
+/*!	Whether the driver of the graphics card names an engine that decodes video.
+	Without one Vulkan is not started for a film at all.
+*/
+static bool
+card_has_video()
+{
+	char path[PATH_MAX];
+	if (r5_gpu_render_node(path, sizeof(path), NULL, 0) != 0)
+		return false;
+	int card = open(path, O_RDWR | O_CLOEXEC);
+	if (card < 0)
+		return false;
+
+	uint8 answer[sizeof(r5_gpu_info) + sizeof(r5_gpu_amd_info)
+		+ sizeof(r5_gpu_intel_info) + sizeof(r5_gpu_engine_table)] = {};
+	r5_gpu_info info = {};
+	info.size = sizeof(info);
+	info.version = 1;
+	memcpy(answer, &info, sizeof(info));
+	bool known = ioctl(card, R5_GPU_GET_INFO, answer, sizeof(answer)) == 0;
+	close(card);
+	if (!known)
+		return false;
+
+	// The table comes after the part of the card's maker.
+	memcpy(&info, answer, sizeof(info));
+	size_t offset = sizeof(info) + (size_t)info.vendor_block_size;
+	r5_gpu_engine_table table;
+	if (offset > sizeof(answer) - sizeof(table))
+		return false;
+	memcpy(&table, answer + offset, sizeof(table));
+	if (table.size != sizeof(table) || table.ring_count > R5_GPU_RING_MAX)
+		return false;
+	for (uint32 i = 0; i < table.ring_count; i++) {
+		if (table.ring[i].engine == R5_GPU_ENGINE_VIDEO_DEC
+			&& (table.ring[i].flags & R5_GPU_RING_USABLE) != 0) {
+			return true;
+		}
+	}
+	return false;
+}
+
+
 void
 HardwareVideo::GetSettings(hardware_video_settings& settings)
 {
-	settings.enabled = kEnabledByDefault;
+	const bool byDefault = card_has_video();
+	settings.enabled = byDefault;
 	settings.testAnyCodec = false;
 	settings.testPretend = false;
 	settings.testFailPicture = 0;
@@ -192,7 +238,7 @@ HardwareVideo::GetSettings(hardware_video_settings& settings)
 		return;
 
 	settings.enabled = get_driver_boolean_parameter(handle, "hardware",
-		kEnabledByDefault, true);
+		byDefault, true);
 	settings.testAnyCodec = get_driver_boolean_parameter(handle,
 		"test_any_codec", false, true);
 	settings.testPretend = get_driver_boolean_parameter(handle, "test_pretend",

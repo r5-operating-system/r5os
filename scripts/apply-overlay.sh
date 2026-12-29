@@ -189,6 +189,10 @@ fi
 # time. pin-mesa-packages.sh (jam-r5-raw.sh) runs it again and keeps it.
 bash "$ROOT/scripts/pin-haikuports-list.sh" "$ROOT/haiku"
 
+# intel_gpu, with Intel's own core from Linux. After all others: its list of
+# inputs has the headers of the tree in it.
+python3 "$ROOT/scripts/apply-gpu-maker.py" "$ROOT/haiku"
+
 # Every file of distro/kernel has to be in the tree now.
 python3 "$ROOT/scripts/check-applied.py" "$ROOT/haiku"
 
