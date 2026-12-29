@@ -50,6 +50,12 @@ unsigned int intel_card_register(unsigned int offset);
 #define INTEL_PANEL_HEIGHT	1200
 /* what the panel shows there; 0xdead0001 and so on when it shows nothing */
 unsigned int intel_card_pixel(unsigned int x, unsigned int y);
+/*	The pointer that the card draws over it: the first pixel of its image, or 0 when
+	there is none. Its image is a square of "side". */
+unsigned int intel_card_pointer(int* _x, int* _y, int* _side);
+/*	From now on, or no longer: what a program draws into the picture that is shown
+	must go past the caches, because the beam does not look in them. */
+void intel_card_picture_uncached(int checks);
 /* whether it has power, and its light in 1/1000 */
 int intel_card_panel(int* _light);
 

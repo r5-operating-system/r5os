@@ -547,6 +547,16 @@ own_place(const struct engine* engine, uint64_t address)
 }
 
 
+static char*
+page_place(const struct engine* engine, uint64_t entry, uint64_t physical)
+{
+#ifdef R5_I915_SCREEN
+	check_caches(engine, entry, physical);
+#endif
+	return memory_at(engine, physical);
+}
+
+
 /* an address of a program, through four tables of 512 */
 static char*
 tree_place(const struct engine* engine, uint64_t address)
@@ -564,18 +574,20 @@ tree_place(const struct engine* engine, uint64_t address)
 		}
 		if (shift == 21 && (entry & 0x80) != 0) {
 			/* one page of 2 MB */
-			return memory_at(engine, (entry & ADDRESS_BITS & ~0x1fffffull)
+			return page_place(engine, entry, (entry & ADDRESS_BITS & ~0x1fffffull)
 				+ address % 0x200000);
 		}
 		if (shift == 21 && (entry & 0x800) != 0) {
 			/* its table has pages of 64 KB: one entry in sixteen counts */
 			index = address >> 12 & 511 & ~15;
 			entry = entry_at(engine, (entry & ADDRESS_BITS) + index * 8);
-			return memory_at(engine, (entry & ADDRESS_BITS)
+			return page_place(engine, entry, (entry & ADDRESS_BITS)
 				+ address % 0x10000);
 		}
-		if (shift == 12)
-			return memory_at(engine, (entry & ADDRESS_BITS) + address % PAGE);
+		if (shift == 12) {
+			return page_place(engine, entry, (entry & ADDRESS_BITS)
+				+ address % PAGE);
+		}
 		table = entry & ADDRESS_BITS;
 	}
 }

@@ -6,19 +6,14 @@
 
 #include "VideoStart.h"
 
-#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
-#include <stdio.h>
 #include <string.h>
-#include <sys/stat.h>
 #include <unistd.h>
 
 #include <KernelExport.h>
 
-
-static const size_t kTextSize = 256;
-static const size_t kPathSize = 512;
+#include <r5_start_mark.h>
 
 
 VideoStart::VideoStart(const char* driver, const char* file,
@@ -45,10 +40,9 @@ VideoStart::Begin(bool wanted)
 		return false;
 	}
 
-	char text[kTextSize];
-	snprintf(text, sizeof(text), "R5 %s\nfirmware %016llx\n", fVersion,
-		(unsigned long long)_Firmware());
-	if (_IsThere(text)) {
+	char text[R5_START_MARK_SIZE];
+	r5_start_mark_text(text, fVersion, fFolders, fFolderCount, fMaker);
+	if (r5_start_mark_is_there(fFile, text)) {
 		dprintf("%s: the last start with %s did not end well, so this one is "
 			"without. A new version of R5 or of the firmware is tried again\n",
 			fDriver, fWhat);
@@ -75,53 +69,6 @@ VideoStart::Done()
 			fDriver, fFile, fWhat, strerror(errno));
 	}
 	fBegan = false;
-}
-
-
-/*!	One number for all files of the maker: their names, sizes and times. The order
-	in which a folder gives them does not count.
-*/
-uint64
-VideoStart::_Firmware() const
-{
-	uint64 sum = 0;
-	for (int32 i = 0; i < fFolderCount; i++) {
-		char path[kPathSize];
-		snprintf(path, sizeof(path), "%s%s", fFolders[i], fMaker);
-		DIR* folder = opendir(path);
-		if (folder == NULL)
-			continue;
-		while (struct dirent* entry = readdir(folder)) {
-			struct stat info;
-			if (snprintf(path, sizeof(path), "%s%s/%s", fFolders[i], fMaker,
-					entry->d_name) >= (int)sizeof(path)
-				|| stat(path, &info) != 0 || !S_ISREG(info.st_mode))
-				continue;
-			char line[kPathSize + 64];
-			snprintf(line, sizeof(line), "%s %lld %lld", path,
-				(long long)info.st_size, (long long)info.st_mtime);
-			// FNV-1a
-			uint64 hash = 0xcbf29ce484222325ull;
-			for (const char* c = line; *c != '\0'; c++)
-				hash = (hash ^ (uint8)*c) * 0x100000001b3ull;
-			sum += hash;
-		}
-		closedir(folder);
-	}
-	return sum;
-}
-
-
-bool
-VideoStart::_IsThere(const char* text) const
-{
-	int fd = open(fFile, O_RDONLY | O_CLOEXEC);
-	if (fd < 0)
-		return false;
-	char there[kTextSize];
-	ssize_t length = read(fd, there, sizeof(there));
-	close(fd);
-	return length == (ssize_t)strlen(text) && memcmp(there, text, length) == 0;
 }
 
 

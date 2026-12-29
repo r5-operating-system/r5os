@@ -43,6 +43,9 @@
 #define PANEL_KEEPS_2	0x6f900
 #define FRAMES			0x70040
 #define PANEL_PIPE		0x7f008
+#define POINTER_CONTROL	0x70080
+#define POINTER_ADDRESS	0x70084
+#define POINTER_PLACE	0x70088
 #define PLANE_CONTROL	0x70180
 #define PLANE_ROW		0x70188
 #define PLANE_SIZE		0x70190
@@ -84,6 +87,8 @@ static struct {
 	bool isNew;
 	pthread_t beam;
 } sPanel;
+
+static bool sPictureUncached;
 
 /* it has both numbers of the light in one register, 16 bits each */
 static bool sOldBridge;
@@ -376,6 +381,28 @@ screen_read(unsigned int offset, uint32_t* _value)
 /* #pragma mark - the beam */
 
 
+/*	A program uses this place through its own table. With both bits for the caches off
+	the card keeps what is written there. */
+static void
+check_caches(const struct engine* engine, uint64_t entry, uint64_t physical)
+{
+	const struct picture* shown = &sPanel.shown;
+	unsigned long long place;
+
+	if (!sPictureUncached || (entry & 0x18) != 0
+			|| (shown->control & BIT(31)) == 0)
+		return;
+	for (place = 0; place < (unsigned long long)shown->row
+			* ((shown->size >> 16) + 1); place += PAGE) {
+		const uint64_t of = __atomic_load_n((uint64_t*)(sRegisters + TABLE
+			+ (shown->address + place) / PAGE * 8), __ATOMIC_ACQUIRE);
+
+		if ((of & ADDRESS_BITS) / PAGE == physical / PAGE)
+			wrong("the picture on the screen stays in the caches", engine, entry);
+	}
+}
+
+
 static void
 end_of_frame(void)
 {
@@ -559,6 +586,38 @@ intel_card_pixel(unsigned int x, unsigned int y)
 	}
 	pthread_mutex_unlock(&sLock);
 	return value;
+}
+
+
+unsigned int
+intel_card_pointer(int* _x, int* _y, int* _side)
+{
+	const char* first = NULL;
+	unsigned int value = 0;
+	uint32_t control, place;
+
+	pthread_mutex_lock(&sLock);
+	control = get(POINTER_CONTROL);
+	place = get(POINTER_PLACE);
+	*_side = (control & 0x27) == 0x27 ? 64 : (control & 0x27) == 0x22 ? 128
+		: (control & 0x27) == 0x23 ? 256 : 0;
+	*_x = (int)(place & 0x7fff) * ((place & BIT(15)) != 0 ? -1 : 1);
+	*_y = (int)(place >> 16 & 0x7fff) * ((place & BIT(31)) != 0 ? -1 : 1);
+	if (*_side != 0)
+		first = own_place(NULL, get(POINTER_ADDRESS) & ~0xfffu);
+	if (first != NULL)
+		value = *(const volatile unsigned int*)first;
+	pthread_mutex_unlock(&sLock);
+	return value;
+}
+
+
+void
+intel_card_picture_uncached(int checks)
+{
+	pthread_mutex_lock(&sLock);
+	sPictureUncached = checks != 0;
+	pthread_mutex_unlock(&sLock);
 }
 
 

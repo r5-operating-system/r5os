@@ -38,6 +38,8 @@
 
 #include <atomic>
 #include <thread>
+
+const char* gRevision = "r5-10000";
 #include <vector>
 
 
@@ -1123,6 +1125,32 @@ many_threads(uint16 id)
 }
 
 
+/*	The mark of a start that showed nothing counts for the R5 that wrote it. */
+static void
+mark_of_the_screen()
+{
+	sCase = "the mark of Intel's own screen code";
+	static const char* const kFolders[] = R5_FIRMWARE_FOLDERS;
+	char file[] = "/tmp/r5-screen-mark-XXXXXX";
+	int fd = mkstemp(file);
+	CHECK(fd >= 0);
+	// one that was not written to its end does not count either
+	CHECK(!intel_screen_start_failed(file));
+	char text[R5_START_MARK_SIZE];
+	r5_start_mark_text(text, gRevision, kFolders, 2, "i915");
+	CHECK(write(fd, text, strlen(text)) == (ssize_t)strlen(text));
+	close(fd);
+	CHECK(intel_screen_start_failed(file));
+	const char* before = gRevision;
+	gRevision = "a newer one";
+	CHECK(!intel_screen_start_failed(file));
+	gRevision = before;
+	CHECK(intel_screen_start_failed(file));
+	unlink(file);
+	CHECK(!intel_screen_start_failed(file));
+}
+
+
 static void
 module_and_driver()
 {
@@ -1209,6 +1237,7 @@ main()
 	held_time();
 	no_memory();
 	module_and_driver();
+	mark_of_the_screen();
 
 	if (sFailures != 0) {
 		printf("test-intel-share: %d checks failed\n", sFailures);

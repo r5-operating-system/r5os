@@ -33,6 +33,12 @@ void i915_programs(int seconds);
 void i915_one_by_one(void);
 void i915_video(int seconds);
 int i915_teams_gone(void);
+
+#ifdef R5_I915_SCREEN
+/* i915.c: shows what R5_GPU_SCANOUT_BO gave, or 0 for app_server's own */
+int i915_flip(unsigned int number);
+void i915_pointer(void);
+#endif
 }
 
 #define CARD_VA		0x100000000ull
