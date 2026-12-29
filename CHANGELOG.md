@@ -12,6 +12,20 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-29 - Video: MediaPlayer uses the graphics card where a driver offers video
+
+**What changed.** MediaPlayer lets the graphics card decode H.264, H.265, VP9 and AV1 without a line in `Media/video_decoding`. The owner said yes to this on 29 December, together with Intel's own driver on Comet Lake (`8086:9b41`).
+
+- There is no list of cards in the player. It asks the kernel whether a card has a video engine that takes work now. Only a maker's driver with video on says yes.
+- Without such an engine no Vulkan driver is loaded and the log gets no line, so opening a film is as before. That goes for other cards, Lavapipe, Safe mode and `gpu false`.
+- R5's own check of the card with a short film, and the way back to the processor, are as they were.
+- Other programs, such as the one that makes thumbnails, use the processor unless the file says `hardware true`. `hardware false` turns the card off for every program.
+- Showing the picture without a copy (`show`) stays off.
+
+**Tested.** On a PC: who gets the card by default, with and without a line in the file, and nine answers of a kernel, from no driver at all to a driver with a video engine. Only a usable video engine makes the player load Vulkan. With a driver that turns out not to have H.264, no picture is lost. Asking took 30 microseconds. All tests of the add-on pass with FFmpeg 8.1.4 and 6.1.5, and it compiles with R5's compiler for both.
+
+**Limits.** Not run in R5 yet. On the Intel card one film played for a minute with `hardware true`. Two films at once, a hang during a film, an hour of playing, jumping, a change of size and the power it takes were not tried there.
+
 ## 2026-12-29 - AMD's own driver: the black screen of the first start
 
 **What was wrong.** On its first start on a card, AMD's own driver gave a black screen, and the computer stood still. The log ended before the first line of the driver. `amdgpu`, unchanged and with R5's layer, now also runs on a made-up card in a program on a PC, and there every start with the screens failed at the same place. The layer refused `component_add()`, with which `amdgpu` offers the sound of a screen to a sound driver. `amdgpu` then gives up its screens, after the first picture is gone, and its way out read address 0. In R5's kernel that stops the computer. This fits what was seen; a card has not confirmed it yet.
