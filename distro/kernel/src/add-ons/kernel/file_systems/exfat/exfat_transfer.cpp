@@ -146,6 +146,13 @@ exfat_device_transfer(Volume* volume, Inode* inode, off_t pos,
 	if (status == B_ENTRY_NOT_FOUND && done > 0)
 		status = B_OK;
 	*_numBytes = done;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Akakor
+	// SPDX-License-Identifier: MIT
+	// (also after an error: a part of it can be written)
+	if (write)
+		volume->CountWrite();
+	// SPDX-SnippetEnd
 	if (status != B_OK) {
 		static int32 sTransferReport = 0;
 		if (atomic_add(&sTransferReport, 1) == 0) {
