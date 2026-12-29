@@ -41,7 +41,19 @@ main()
 		close(fd);
 		return 1;
 	}
+	r5_gpu_sensors sensors;
+	memset(&sensors, 0, sizeof(sensors));
+	sensors.size = (uint32_t)sizeof(sensors);
+	sensors.version = R5_GPU_SENSORS_VERSION;
+	if (ioctl(fd, R5_GPU_GET_SENSORS, &sensors, sizeof(sensors)) != 0
+		|| sensors.count > R5_GPU_SENSOR_MAX)
+		sensors.count = 0;
 	close(fd);
+	// kinds and units: R5_GPU_SENSOR_* in r5_gpu.h
+	for (uint32_t i = 0; i < sensors.count; i++) {
+		printf("r5gpuinfo: sensor %u value %lld\n", sensors.sensor[i].kind,
+			(long long)sensors.sensor[i].value);
+	}
 	printf("r5gpuinfo: api %u.%u vendor %04x device %04x rev %u cap %08x\n",
 		info->api_major, info->api_minor, info->vendor, info->device,
 		info->revision, info->capabilities);

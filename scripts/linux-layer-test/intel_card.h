@@ -38,6 +38,8 @@ void intel_card_owner(void (*hook)(unsigned int master));
 void intel_card_interrupts_on(void);
 /* from now on, or no longer, a reset is asked for and never done */
 void intel_card_ignore_resets(int ignore);
+/* no engine has anything to do any more, or was told to stop */
+int intel_card_idle(void);
 void intel_card_count(struct intel_card_counts* counts);
 /* prints what every engine is doing */
 void intel_card_show(void);
