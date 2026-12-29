@@ -116,8 +116,16 @@ python3 "$ROOT/scripts/linux-core.py" deps "$OUT/plain" \
 # At the same time: one watches the memory, the other the races.
 SECONDS_LONG="${1:-5}"
 REPEATS="${2:-0}"
-LIMIT=$((SECONDS_LONG + 90 + (REPEATS > 0 ? 400 : 0)))
-timeout "$LIMIT" "$OUT/plain/test" "$SECONDS_LONG" "$REPEATS" \
+# LIMIT=<seconds> for a PC that is busy with something else
+LIMIT="${LIMIT:-$((SECONDS_LONG + 90 + (REPEATS > 0 ? 400 : 0)))}"
+ran()
+{
+	"$@" && return
+	local code=$?
+	[ "$code" != 124 ] || echo "FAIL: not done after $LIMIT seconds"
+	return "$code"
+}
+ran timeout "$LIMIT" "$OUT/plain/test" "$SECONDS_LONG" "$REPEATS" \
 	> "$OUT/plain.txt" 2>&1 &
 memory=$!
 # TTM copies a whole buffer object and then empties the part that another thread
@@ -127,7 +135,8 @@ echo race:ttm_buffer_object_transfer > "$OUT/known"
 # when the number on it changed.
 echo race:page_point >> "$OUT/known"
 result=0
-TSAN_OPTIONS="suppressions=$OUT/known" timeout "$LIMIT" "$OUT/races/test" "$SECONDS_LONG" "$REPEATS" \
+export TSAN_OPTIONS="suppressions=$OUT/known"
+ran timeout "$LIMIT" "$OUT/races/test" "$SECONDS_LONG" "$REPEATS" \
 	> "$OUT/races.txt" 2>&1 || result=1
 wait "$memory" || result=1
 echo "== memory"; cat "$OUT/plain.txt"

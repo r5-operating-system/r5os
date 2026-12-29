@@ -8,6 +8,8 @@
 # What only a real card can show is not seen here.
 # Runs in WSL or Linux, in a folder of its own. It needs Linux's source:
 #   LINUX_SRC=<Linux 7.3.11> scripts/test-linux-i915.sh [seconds, default 5]
+# CORE=i915_screen is i915 with its screen code, and a made-up panel
+# (scripts/linux-layer-test/intel_card_screen.c); all else is the same then.
 # KINDS="memory" or "races" runs only one of the two. KEEP=<folder> only builds, and
 # leaves the programs there.
 set -eu
@@ -24,12 +26,19 @@ trap 'rm -rf "$OUT"' EXIT
 mkdir "$OUT/linux" "$OUT/names"
 
 source "$ROOT/scripts/linux-layer-files.sh"
-python3 "$ROOT/scripts/linux-core.py" headers "$LINUX_SRC" "$(list_of i915)" \
+CORE="${CORE:-i915}"
+CARD_FLAGS=()
+NO_SCREEN=("$LAYER"/no_screen/*.c)
+[ "$CORE" = i915 ] || { CARD_FLAGS=(-DR5_I915_SCREEN) NO_SCREEN=()
+	# R5's part of the screens is written for amdgpu's list too
+	python3 "$ROOT/scripts/linux-core.py" headers "$LINUX_SRC" \
+		"$(list_of amdgpu)" "$OUT/linux"; }
+python3 "$ROOT/scripts/linux-core.py" headers "$LINUX_SRC" "$(list_of "$CORE")" \
 	"$OUT/linux"
-core_tree i915
+core_tree "$CORE"
 cp "$FROM/i915_look.c" "$OUT/core/drivers/gpu/drm/i915/"
 FILES=("$LAYER"/src/*.c "$PORTED"/src/*.c "${LINUX_FILES[@]}"
-	"$LAYER"/drm/*.c "$LAYER"/no_screen/*.c "${CORE_FILES[@]}"
+	"$LAYER"/drm/*.c "${NO_SCREEN[@]}" "${CORE_FILES[@]}"
 	"$OUT/core/drivers/gpu/drm/i915/i915_look.c" "$FROM/i915.c")
 
 # the names of Linux's headers, as in scripts/test-linux-layer.sh
@@ -65,16 +74,17 @@ build()
 		done
 		gcc "${flags[@]}" -Werror "${inc[@]}" -ffreestanding \
 			$(linux_flags "$file") $([ "$file" != "$FROM/i915.c" ] \
-				|| echo "${SHELL_INC[@]:1}" -I"$LAYER/i915") \
+				|| echo "${SHELL_INC[@]:1}" -I"$LAYER/i915" -I"$LAYER/screen" \
+					"${CARD_FLAGS[@]}") \
 			-c "$file" -o "$object" &
 		count=$((count + 1))
 	done
 	g++ -std=c++17 -g -O1 -Wall -Wextra \
 		-Werror -Wno-unused-function -Wno-tsan -fno-omit-frame-pointer "$@" \
-		"${SHELL_INC[@]}" -c "$FROM/i915_shell.cpp" -o "$out/i915_shell.o" &
+		"${SHELL_INC[@]}" "${CARD_FLAGS[@]}" -c "$FROM/i915_shell.cpp" -o "$out/i915_shell.o" &
 	for file in host host_user host_mmap intel_card; do
-		gcc "${flags[@]}" -Werror -I"$PORTED/include" -I"$LAYER/include" -c \
-			"$FROM/$file.c" -o "$out/$file.o" &
+		gcc "${flags[@]}" -Werror -I"$PORTED/include" -I"$LAYER/include" \
+			"${CARD_FLAGS[@]}" -c "$FROM/$file.c" -o "$out/$file.o" &
 	done
 	wait
 	g++ "$@" "$out"/*.o -lpthread -o "$out/test"

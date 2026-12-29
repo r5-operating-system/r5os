@@ -45,6 +45,12 @@
 #define cancel_timer	i915_cancel_timer
 
 
+/*	With R5_I915_SCREEN the core has the screens and the whole card. Without it R5's
+	driver of the screen keeps them, and the rest of this file is about that. */
+#ifdef R5_I915_SCREEN
+#	include "r5_i915_screen.h"
+#else
+
 /*	The interrupt of the card and the right to choose it belong to R5's driver of
 	the screen. i915 only writes in the log that it did not get a message. */
 #undef pci_enable_msi
@@ -69,6 +75,8 @@
 int r5_i915_leave_window(struct pci_dev* card);
 #define aperture_remove_conflicting_pci_devices(card, name) \
 	r5_i915_leave_window(card)
+
+#endif	/* R5_I915_SCREEN */
 
 
 #endif	/* R5_I915_CONFIG_H */

@@ -19,7 +19,8 @@
 # Haiku tree whose kernel was built with this distro/kernel.
 # With LINUX_SRC=<Linux's source> the sharing of buffers, Linux's own DRM core and
 # TTM are in it too, with R5's "there is no screen", and after that the cores of
-# i915 and amdgpu. CORES="amdgpu" builds only that one.
+# i915, of i915 with the screens (i915_screen) and of amdgpu. CORES="amdgpu" builds
+# only that one.
 set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 LAYER="$ROOT/distro/graphics/linux-layer"
@@ -65,7 +66,7 @@ LINUX_HEADERS=()
 NO_SCREEN=()
 if [ -n "${LINUX_SRC:-}" ]; then
 	source "$ROOT/scripts/linux-layer-files.sh"
-	for driver in i915 amdgpu; do
+	for driver in i915_screen amdgpu; do
 		python3 "$ROOT/scripts/linux-core.py" headers "$LINUX_SRC" \
 			"$(list_of "$driver")" "$OUT/linux"
 	done
@@ -284,6 +285,8 @@ check_core()
 		"$(size "$OUT/linux_$driver" | awk 'NR == 2 { print $1 }') bytes of code"
 	if [ "$driver" = amdgpu ]; then
 		r5_driver amdgpu amd_gpu "Amd Screen" "${objects[@]}"
+	elif [ "$driver" = i915_screen ]; then
+		r5_driver i915 intel_gpu_screen "IntelScreen Screen" "${objects[@]}"
 	elif [ -e "$SHARE_HEADER/intel_extreme_share.h" ]; then
 		r5_driver i915 intel_gpu Intel "${objects[@]}"
 	else
@@ -292,7 +295,7 @@ check_core()
 	fi
 }
 if [ -n "${LINUX_SRC:-}" ]; then
-	for driver in ${CORES:-i915 amdgpu}; do
+	for driver in ${CORES:-i915 i915_screen amdgpu}; do
 		check_core "$driver"
 	done
 fi

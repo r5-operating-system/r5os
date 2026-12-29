@@ -238,6 +238,17 @@ status_t remove_io_interrupt_handler(int32 vector, interrupt_handler, void* data
 void* load_driver_settings(const char*);
 static inline status_t unload_driver_settings(void*) { return B_OK; }
 static inline bool get_driver_boolean_parameter(void*, const char*, bool unknown, bool) { return unknown; }
+
+// for intel_maker_screen.h: no safe mode, and no other driver in the kernel
+#define B_SAFEMODE_SAFE_MODE "safemode"
+#define B_SAFEMODE_FAIL_SAFE_VIDEO_MODE "fail_safe_video_mode"
+#define B_SAFEMODE_DISABLE_USER_ADD_ONS "disable_user_addons"
+#ifndef B_SYSTEM_TEAM
+#	define B_SYSTEM_TEAM 1
+#endif
+struct image_info { char name[1024]; };
+static inline bool get_safemode_boolean(const char*, bool byDefault) { return byDefault; }
+static inline status_t get_next_image_info(int32, int32*, image_info*) { return B_BAD_VALUE; }
 static inline void* get_boot_item(const char*, size_t*) { return NULL; }
 static inline uint64 parse_expression(const char*) { return 0; }
 static inline int add_debugger_command(const char*, int (*)(int, char**), const char*) { return 0; }

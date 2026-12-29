@@ -30,6 +30,14 @@ KNOWN = {
 	# the last job of an engine that goes to sleep comes into the list without the
 	# lock of the list; switch_to_kernel_context() says why that is right
 	("__r5_list_link_rcu", "retire_requests"),
+	# and what is in that job, for the same reason
+	("memset", "retire_requests"),
+	("dma_fence_init", "__i915_request_is_complete"),
+	# with the screens: a look at a cable that moved asks whether a test of the maker
+	# runs, while a new look at the screen says that there is none
+	("intel_dp_test_reset", "intel_dp_test_phy"),
+	# and two such looks at once both say it, with the same zeros
+	("intel_dp_test_reset", "intel_dp_test_reset"),
 	# execlists_dequeue() lets go of its lock before it gives the jobs to the card,
 	# and one of them may have run before already. When that one ends at this moment,
 	# the next job of the program can prepare the same context meanwhile. Both write
@@ -52,6 +60,8 @@ KNOWN = {
 	("change_child", "reuse_idle_barrier"),
 	("rb_link_node", "reuse_idle_barrier"),
 }
+# goes by its own name when it calls memset()
+CLEARS = "intel_dp_test_reset"
 FRAME = re.compile(r"^\s+#\d+ (.+?) (\S+?):(\d+)")
 
 
@@ -64,6 +74,11 @@ def sides(report):
 		if match is None:
 			continue
 		frame = FRAME.match(lines[i + 1]) if i + 1 < len(lines) else None
+		if frame and frame[1] == "memset":
+			for line in lines[i + 2:i + 4]:
+				caller = FRAME.match(line)
+				if caller and caller[1] == CLEARS:
+					frame = caller
 		found.append((match[1] != "", match[2].lower() == "write",
 			int(match[3]), frame[1] if frame else "?",
 			frame[2] if frame else "?"))

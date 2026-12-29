@@ -4,7 +4,7 @@
 
 For the proof in `docs/design/GPU-LINUX-CORE.md`, step L2. It has run on one card, once: Comet Lake, 29 Dec 2026 (`CHANGELOG.md`). It is not in a released image, and it is off.
 
-`Driver.cpp` is the kernel add-on: it reads the settings, starts the layer and the core, puts R5's shell on top, and gives programs the node. It is the same for every maker. `Intel.cpp` is what only Intel's card needs, and that add-on is called `intel_gpu`. `Amd.cpp` is for AMD, and that one is called `amd_gpu`. **`amd_gpu` has not run anywhere yet;** it is at the end of this page, and the rest is about Intel.
+`Driver.cpp` is the kernel add-on: it reads the settings, starts the layer and the core, puts R5's shell on top, and gives programs the node. It is the same for every maker. `Intel.cpp` is what only Intel's card needs, and that add-on is called `intel_gpu`. `IntelScreen.cpp` is for the same card with its screens. `Amd.cpp` is for AMD, and that one is called `amd_gpu`. **`amd_gpu` has not run anywhere yet;** it is at the end of this page, and the rest is about Intel.
 
 **The screen's driver stays the driver of the card.** `intel_gpu` takes only the drawing side, through `intel_extreme_share.h`. The nodes have the names of R5's own drawing side (`/dev/gpu/intel_extreme/0`, `/dev/sensors/gpu/intel_extreme/0`), and the settings are in the file of `intel_extreme`. So no program and no page of Settings has to know about it. The two drawing sides cannot be there together: `intel_extreme` refuses to share a card that its own has.
 
@@ -27,6 +27,20 @@ A step that fails takes back all steps before it. The screen stays, and programs
 - A card that the core cannot use here is refused by its number, before the core looks at it.
 - When there is no memory for the thread of a program, its call says `B_NO_MEMORY`. Closing a file and deleting a buffer wait instead, because nobody can be told.
 - The computer refuses to sleep while this driver runs.
+
+## Intel, with the screen
+
+`intel_gpu_screen` is a second add-on for Intel. It gives the whole card to Intel's own driver, with the screens (`IntelScreen.cpp`, step L4b). **It has not run on a card yet.** `intel_gpu` above stays for who leaves the screen with `intel_extreme`.
+
+- **On:** `gpu_maker_core true` and `gpu_maker_screen true` in the settings of `intel_extreme`, and the add-on in its place. `intel_extreme` then steps aside by itself. All three drivers ask the same question (`intel_maker_screen.h`), so two of them never have the card. The change works from the next start.
+- **How app_server reaches the screen** is the same as with AMD below: `Screen.cpp`, `r5_screen.accelerant`, one screen, the built-in panel first. The node is `/dev/graphics/intel_gpu_<bus, slot, function>`.
+- **A start that ends without a picture** happens once. `intel_extreme_screen_start` is written before it, and removed when a screen shows a picture. When it is still there, `intel_extreme` has the card at the next start, and `intel_gpu` draws beside it when that is installed. **In the start that fails the screen can stay black.** Restart. To try again, start once without `gpu_maker_screen true`, or delete that file.
+- **Safe mode**, and the boot menu's fail-safe video mode, always give the card to `intel_extreme` or to the firmware's picture.
+- **Not for** panels on DSI, which some tablets have: the files for them stand on GPL headers. The start ends before the screen is touched. `intel_extreme` has no part for such a panel either, so R5 does not support them; they are too rare (owner, 29 Dec 2026).
+- **Costs some battery:** the card and the panel never keep a copy of a picture that stands still (FBC and PSR), because i915 does not hear when the processor draws in it.
+- **Not there yet:** what is missing for AMD, and sound over HDMI and DisplayPort (#6461).
+
+`CORES=i915_screen` in the line at the end builds it.
 
 ## AMD
 

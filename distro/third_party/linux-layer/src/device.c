@@ -424,9 +424,14 @@ _dev_printk(const char *level, const struct device *dev, const char *fmt, ...)
 {
 	char line[256];
 	va_list args;
+	size_t length;
 	va_start(args, fmt);
-	vsnprintf(line, sizeof(line), fmt, args);
+	vsnprintf(line, sizeof(line) - 1, fmt, args);
 	va_end(args);
+	/* Linux begins a new line for each message, and not every one ends its own */
+	length = strlen(line);
+	if (length == 0 || line[length - 1] != '\n')
+		strcpy(line + length, "\n");
 	if (dev == NULL)
 		_printk("%s", line);
 	else

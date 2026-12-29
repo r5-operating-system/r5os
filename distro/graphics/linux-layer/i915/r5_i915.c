@@ -19,6 +19,10 @@
 
 #include "gem/i915_gem_context.h"
 #include "gem/i915_gem_ioctls.h"
+#ifdef R5_I915_SCREEN
+#	include "display/intel_display_core.h"
+#	include "display/intel_display_types.h"
+#endif
 #include "gem/i915_gem_object.h"
 #include "gt/intel_engine_regs.h"
 #include "gt/intel_engine_user.h"
@@ -606,6 +610,57 @@ ask_for_firmware(const struct pci_device_id* entry)
 }
 
 
+#ifdef R5_I915_SCREEN
+extern int* const r5_i915_setting_enable_fbc;
+extern int* const r5_i915_setting_enable_psr;
+extern int* const r5_i915_setting_enable_panel_replay;
+
+
+/*	The card can show a copy of the picture that it made smaller (FBC), and a panel
+	can show the last one that it got (PSR and Panel Replay). Both have to hear that
+	the picture is another one. The processor draws in it and tells nobody, so
+	without this the screen would stand still. */
+static void
+always_read_the_picture(void)
+{
+	*r5_i915_setting_enable_fbc = 0;
+	*r5_i915_setting_enable_psr = 0;
+	*r5_i915_setting_enable_panel_replay = 0;
+}
+
+
+/*	i915 goes on with the light that the firmware left behind the panel. When it is
+	off at 0, the panel would stay dark: on Linux another program sets the light, and
+	R5 has none. i915 itself leaves it so when it stops. */
+static void
+light_the_panel(struct drm_i915_private* i915)
+{
+	struct intel_display* display = i915->display;
+	struct drm_connector_list_iter all;
+	struct drm_connector* connector;
+
+	drm_connector_list_iter_begin(&i915->drm, &all);
+	drm_for_each_connector_iter(connector, &all) {
+		struct intel_panel* panel = &to_intel_connector(connector)->panel;
+
+		mutex_lock(&display->backlight.lock);
+		if (panel->backlight.present && !panel->backlight.enabled
+				&& panel->backlight.level <= panel->backlight.min) {
+			panel->backlight.level = panel->backlight.max;
+			if (panel->backlight.device != NULL) {
+				panel->backlight.device->props.brightness
+					= panel->backlight.device->props.max_brightness;
+			}
+		}
+		mutex_unlock(&display->backlight.lock);
+	}
+	drm_connector_list_iter_end(&all);
+}
+
+
+#endif
+
+
 static int
 start_card(struct r5_core_card* card, bool video)
 {
@@ -628,6 +683,9 @@ start_card(struct r5_core_card* card, bool video)
 		/* i915 has a copy of its settings for each card */
 		if (video && ask_for_firmware(entry))
 			i915_modparams.enable_guc = ENABLE_GUC_LOAD_HUC;
+#ifdef R5_I915_SCREEN
+		always_read_the_picture();
+#endif
 		status = card->driver->probe(card->pci, entry);
 		i915_modparams.enable_guc = firmware;
 	}
@@ -638,9 +696,14 @@ start_card(struct r5_core_card* card, bool video)
 	card->i915 = to_i915((struct drm_device*)pci_get_drvdata(card->pci));
 
 	/*	i915 goes on without its engines when they do not start, for the screen.
-		Here that is no use. */
-	if (intel_gt_is_wedged(to_gt(card->i915)))
+		Where that is another driver's it is no use. */
+	if (intel_gt_is_wedged(to_gt(card->i915))) {
+#ifdef R5_I915_SCREEN
+		say("the engines do not start, only the screens", -EIO);
+#else
 		status = -EIO;
+#endif
+	}
 	if (status == 0) {
 		card->viewer = r5_drm_open(&card->i915->drm);
 		status = PTR_ERR_OR_ZERO(card->viewer);
@@ -650,6 +713,9 @@ start_card(struct r5_core_card* card, bool video)
 		r5_drm_release_card(card->pci);
 		return status;
 	}
+#ifdef R5_I915_SCREEN
+	light_the_panel(card->i915);
+#endif
 	fill_rings(card, video);
 	fill_block(card, video);
 	return 0;
@@ -708,6 +774,13 @@ noDrm:
 }
 
 
+int
+r5_i915_draws(struct r5_core_card* card)
+{
+	return !intel_gt_is_wedged(to_gt(card->i915));
+}
+
+
 void
 r5_i915_stop(struct r5_core_card* card)
 {
@@ -724,3 +797,22 @@ r5_i915_stop(struct r5_core_card* card)
 	gR5I915Host = NULL;
 	kfree(card);
 }
+
+
+#ifdef R5_I915_SCREEN
+void
+r5_i915_rest(struct r5_core_card* card)
+{
+	lx_task_enter_wait();
+	card->driver->shutdown(card->pci);
+}
+
+
+struct drm_device*
+r5_i915_screen_device(struct r5_core_card* card)
+{
+	return pci_get_drvdata(card->pci);
+}
+
+
+#endif

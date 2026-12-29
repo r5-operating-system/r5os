@@ -1,0 +1,100 @@
+/*
+ * Copyright 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ */
+#ifndef INTEL_MAKER_SCREEN_H
+#define INTEL_MAKER_SCREEN_H
+
+
+/*!	Which driver has an Intel card with all its screens: intel_extreme, or
+	intel_gpu_screen with Intel's own core (docs/design/GPU-LINUX-CORE.md, step
+	L4b). Both ask here, and so does intel_gpu, which shares the card with
+	intel_extreme. So they always give the same answer, in whatever order the
+	kernel loads them. Not for applications.
+*/
+
+
+#include <fcntl.h>
+#include <string.h>
+#include <unistd.h>
+
+#include <driver_settings.h>
+#include <image.h>
+#include <OS.h>
+#include <safemode.h>
+
+
+#define INTEL_SCREEN_DRIVER	"intel_gpu_screen"
+/*	intel_gpu_screen writes this file before it starts, and removes it when a
+	screen shows a picture (Driver.cpp of the GPU drivers). */
+#define INTEL_SCREEN_MARK \
+	"/boot/system/settings/kernel/drivers/intel_extreme_screen_start"
+
+
+static inline bool
+intel_file_is_there(const char* path)
+{
+	int file = open(path, O_RDONLY | O_CLOEXEC);
+	if (file < 0)
+		return false;
+	close(file);
+	return true;
+}
+
+
+/*!	Whether the kernel has a driver of this name in memory. One that did not take
+	a card is not there any more.
+*/
+static inline bool
+intel_driver_is_loaded(const char* name)
+{
+	image_info info;
+	int32 cookie = 0;
+	while (get_next_image_info(B_SYSTEM_TEAM, &cookie, &info) == B_OK) {
+		const char* leaf = strrchr(info.name, '/');
+		if (strcmp(leaf != NULL ? leaf + 1 : info.name, name) == 0)
+			return true;
+	}
+	return false;
+}
+
+
+/*!	False too when the last start with it showed no picture, in safe mode, and when
+	a file is missing. Then intel_extreme has the card, as always. Turning the
+	setting off for one start lets the next one try again.
+*/
+static inline bool
+intel_maker_screen_is_wanted()
+{
+	void* settings = load_driver_settings("intel_extreme");
+	if (settings == NULL)
+		return false;
+	const bool wanted
+		= get_driver_boolean_parameter(settings, "gpu", true, true)
+		&& get_driver_boolean_parameter(settings, "gpu_maker_core", false, false)
+		&& get_driver_boolean_parameter(settings, "gpu_maker_screen", false,
+			false);
+	unload_driver_settings(settings);
+	if (!wanted) {
+		unlink(INTEL_SCREEN_MARK);
+		return false;
+	}
+	if (get_safemode_boolean(B_SAFEMODE_SAFE_MODE, false)
+		|| get_safemode_boolean(B_SAFEMODE_FAIL_SAFE_VIDEO_MODE, false)
+		|| intel_file_is_there(INTEL_SCREEN_MARK))
+		return false;
+
+	const bool user = !get_safemode_boolean(B_SAFEMODE_DISABLE_USER_ADD_ONS,
+		false);
+	return (intel_file_is_there("/boot/system/add-ons/kernel/drivers/dev/"
+				"graphics/" INTEL_SCREEN_DRIVER)
+			|| (user && intel_file_is_there("/boot/system/non-packaged/add-ons/"
+				"kernel/drivers/dev/graphics/" INTEL_SCREEN_DRIVER)))
+		&& (intel_file_is_there("/boot/system/add-ons/accelerants/"
+				"r5_screen.accelerant")
+			|| (user && intel_file_is_there("/boot/system/non-packaged/add-ons/"
+				"accelerants/r5_screen.accelerant")));
+}
+
+
+#endif	/* INTEL_MAKER_SCREEN_H */
