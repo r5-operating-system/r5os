@@ -20,6 +20,9 @@ Optional, for another round of tests with the same harness:
   STAB_FILES  the programs to plant from TESTS, space-separated
   STAB_ROOT   a script run as root by a launch job once the volumes are
               mounted (for calls that need root)
+  STAB_SESSION   seconds from boot until the session is there, default 400;
+                 then the kernel debugger says what the start waits for, in
+                 OUT/kdl-no-session.log
   STAB_DEADLINE  seconds from boot before the run is stopped
   STAB_CPU    the QEMU -cpu value instead of "host", e.g.
               "host,+smap,+smep"
@@ -96,6 +99,7 @@ import sys
 import time
 import wave
 import r5_try_image
+from r5_kdl import kdl_dump
 
 sys.stdout.reconfigure(line_buffering=True)
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -711,6 +715,7 @@ def main():
                        for part in ("rounds", "stopped")}
         elif not sleep_test:
             missing = set()
+        session_limit = int(os.environ.get("STAB_SESSION", "400"))
         # STAB_DEADLINE: seconds from boot for a guest script that runs
         # longer than the stress time plus 15 minutes
         deadline = time.time() + int(
@@ -788,9 +793,13 @@ def main():
                 if time.time() >= next_enter and not is_suspended(qmp):
                     qmp.key("ret")
                     next_enter = time.time() + 15
-                if time.time() - boot > 400:
+                if time.time() - boot > session_limit:
                     qmp.shot(os.path.join(out, "no-session.ppm"))
-                    print("FAIL no session after 400 s")
+                    print("FAIL no session after %d s" % session_limit)
+                    # what the programs of a start wait for (issue 5986)
+                    print(kdl_dump(qmp.call, serial, out, "no-session", (
+                        "app_server", "launch_daemon", "registrar", "Login",
+                        "FirstBootPrompt")))
                     return 1
             try:
                 with open(serial, errors="replace") as handle:
