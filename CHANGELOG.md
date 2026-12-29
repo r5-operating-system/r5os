@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-29 - AMD's own driver: the black screen of the first start
+
+**What was wrong.** On its first start on a card, AMD's own driver gave a black screen, and the computer stood still. The log ended before the first line of the driver. `amdgpu`, unchanged and with R5's layer, now also runs on a made-up card in a program on a PC, and there every start with the screens failed at the same place. The layer refused `component_add()`, with which `amdgpu` offers the sound of a screen to a sound driver. `amdgpu` then gives up its screens, after the first picture is gone, and its way out read address 0. In R5's kernel that stops the computer. This fits what was seen; a card has not confirmed it yet.
+
+**What changed.** The layer answers as Linux does without a sound driver. A start that fails no longer touches screens that did not start. Objects that live inside each other go in the right order, and the list of parts is given back after a failed start. A panel no longer shows its own copy of the picture. With `gpu_debug true` each step of the start is written to `/boot/system/var/log/r5-gpu/start.txt` before it begins, by a thread of its own, and `amd-next` shows the last one. Nothing changes in the normal image, where this driver is not used.
+
+**Tested.** On a PC, `scripts/test-linux-amdgpu.sh`, with the video BIOS and the firmware of this chip: a whole start and stop, one without the screens, one that only rests, and one where the video engine does not answer. Four of four passed with the check of the memory, and four of four compiled as the driver is; the deepest thread used 5,312 bytes of its stack. With the old answer put back, the start failed as before and no longer read address 0. @@
+
+**Limits.** Not started on R5 or on a card since this change. The made-up card has no screen and does not run its firmware, so it says nothing about a picture. `start.txt` has not been written on R5 yet.
+
 ## 2026-12-29 - Test stick: AMD's own driver, and back
 
 **What changed.** `scripts/plant-m10-stick.sh amd` puts AMD's own driver (`amd_gpu`) on a test stick, turns it on and hides `radeon_hd`, because the two cannot be on one card. The command `amd-next` says which driver runs, keeps the log, and changes between the two for the next start. The steps and the lines of the log are in `docs/design/gpu-linux-core/AMD-START.md`, "The stick". The desktop is drawn by the processor on that stick, so that only the screen is new.
@@ -20,7 +30,91 @@ With `gpu_debug true` the driver now also writes the log to the disk once a seco
 
 **Tested.** On a PC: the script on a small empty disk image, in the mode `amd`, and before the merge with the screen part also `maker`, and `amd-next` with a stand-in for `r5-machine-file`, also when the administrator says no.
 
-**Limits.** No stick was made, and `amd_gpu` has not started on a computer yet. The writing of the log has only been compiled. It keeps what R5 wrote up to a second before a freeze, not more.
+**Limits.** When this was written no stick had been made; the first start on a card is in the entry above. The writing of the log has only been compiled. It keeps what R5 wrote up to a second before a freeze, not more.
+
+## 2026-12-29 - The screens of radeon_hd's accelerant in a file for every maker (#6400)
+
+- **Problem:** the accelerant `r5_screen`, for a card that its maker's own driver runs, needs what `radeon_hd` already has: more screens, flips, the pointer, the retrace semaphore, and the screens off and on. A second copy would have to be fixed twice.
+- **What changed:** that part of `radeon_hd/r5_display_core.cpp` moved to `accelerants/common/r5_screens.cpp`, with the same statements in the same order. It only calls `R5Display.h`. An accelerant gives it memory for pictures, the size of that memory, a line for the log, and a mark around a change that may hang the computer (`r5_screens.h`). Nothing changes for a person.
+- **What stayed in `radeon_hd`:** `outputs_after_boot()` and `retrace_start()`. They read the shared info and the settings of that driver.
+- **Tested:** both versions built with R5's compiler, 29 Dec 2026, and compared per function without inlining: 62 of 68 have the same instructions. The others differ in the call for memory, in the new names of two functions, and in how the compiler copies `sMain`, whose place in memory is no longer known to be a multiple of 16.
+- **Not tested:** a build with Jam, an image, and any graphics card.
+
+## 2026-12-29 - Graphics: Mesa 26.3.2-15, Intel's Vulkan driver offers video when the kernel can
+
+**What changed.** The four Mesa packages are at -15. The only new code is in Intel's Vulkan driver: it offers video as soon as the kernel names a video engine (#6462), without a variable in the environment. The contents of `mesa`, `mesa_radv` and `mesa_lavapipe` are the same as in -14; the versions stay equal because the packages are made together.
+
+**For users.** Nothing changes yet. R5's kernel names a video engine only with `gpu_maker_video true`, and MediaPlayer does not use it by itself.
+
+**Tested.** Built with `distro/mesa/build-radv.sh`. The unpacked packages were compared with -14: only `libvulkan_intel.so` differs. The four files were downloaded again from GitHub and have the right checksums.
+
+**Limits.** Not started in an image yet, and not tried on an Intel card. That is for the next image and the next test stick.
+
+## 2026-12-29 - Test stick: the log reader takes screenshots and the start marks of AMD's driver
+
+**What changed.** `scripts/read-stick-logs.py` also copies the screenshots a person made on the stick. The list of log files has the two marks that AMD's own driver writes before it starts the screen and the video engine, and the file that names turned-off drivers.
+
+**Tested.** Used on two test sticks on 29 December: the screenshot of the lines at 125 % and the mark of the AMD start came along.
+
+## 2026-12-29 - Test stick: MediaPlayer with films from the graphics card
+
+**Problem.** The ten films were compared by a test program. MediaPlayer itself never played one from a graphics card, not for long, not two at once, and not while the card hangs.
+
+**What changed.**
+- `play-test` on the test stick does this with one command, and keeps the answers in `~/m10/video`. `plant-m10-stick.sh` puts it on a stick with `PLAY` set, and `scripts/make-play-films.sh` makes its two films of ten minutes.
+- The log says when the graphics card decodes a film, and how many pictures it gave when the film is closed.
+- Whether video on the graphics card is on by default is one line in `HardwareVideo.cpp`. It is off.
+
+**Tested.** `play-test` ran on the host with made-up programs: all good, a MediaPlayer that stops, and a card that gives no pictures. It said each time what was wrong, and put the settings back. The host tests of the add-on pass with FFmpeg 8.1.4, and it compiles with R5's compiler for FFmpeg 8 and 6.
+
+**Limits.** Not run in R5 yet. The stick needs Mesa -15, which is not built, and `r5-gpu-hang` of the Driver Kit.
+
+## 2026-12-29 - Video: R5 checks a graphics card before it uses it (off by default)
+
+**Problem.** The video decoder has to work on all cards, and nobody can test every one. A card that decodes wrongly would show a broken film without any error.
+
+**What changed.**
+- The first time a card is used for a format, the FFmpeg add-on lets it decode a film of 12 small pictures and compares each with a known checksum. There are seven: H.264, H.265, VP9 and AV1 with 8 bits, and the last three with 10 bits.
+- When something is wrong the processor decodes that format. The person sees nothing of it, and the log has one line with the reason.
+- The answer is kept per person. The check is done again when R5, Mesa, the card or its firmware changes. A check that never ended, because the computer stopped, counts as failed.
+- `scripts/make-video-check.sh` makes the films, from FFmpeg's own test pictures.
+
+**Tested.** On the host with `scripts/test-media-encoder.sh`, with FFmpeg 8.1.4 and 6.1.5. FFV1 on Lavapipe stands in for a card there: a good card, a wrong picture, a missing picture, a damaged film, a lost device, a check that did not end, another R5, another program that is busy and a folder that is not there. With a card that fails, the program gets every picture from the processor. FFmpeg's own decoders give the checksums of the films of H.264, H.265 and VP9. The add-on compiles with R5's compiler for both versions of FFmpeg.
+
+**Limits.** Not tried on a real card. The two films of AV1 were decoded only by the library that made them. A film of one kind cannot show every fault. Kinds without a film, such as 4:4:4, go to the processor. Video on the graphics card is still off by default.
+
+## 2026-12-29 - Intel: Mesa offers video when the kernel has a video engine (not built yet)
+
+**Problem.** Mesa's Intel driver hides its video decoder behind `ANV_DEBUG=video-decode`. `r5-video-test` sets that for itself, so the ten films ran. MediaPlayer does not, and would never see the decoder.
+
+**What changed.**
+- `distro/mesa/patches/haiku-anv-video-engine.patch`: ANV offers video when the kernel names a video engine. R5's kernel does that only with `gpu_maker_video true`. The flag still works.
+- VP9 is offered only with the HuC firmware, because its decoder uses commands of the HuC. H.265 already was. The video queue names the same formats as the extensions.
+- The recipe is Mesa -15.
+
+**Tested.** The patch applies to the full recipe, and the two changed files compile with R5's compiler. ANV with this patch, built for Linux, was asked what it offers on a made-up Comet Lake and Tiger Lake. Without a video engine: no video. With an engine: H.264, and AV1 on Tiger Lake. With the HuC as well: H.265 and VP9 too. `ANV_DEBUG=video-decode` still works. A device could be made in all twelve cases.
+
+**Limits.** No package is built or published, so the image still has -14 and nothing changes for anyone yet. Not tried on a real card.
+
+## 2026-12-29 - exFAT: the last fixes of RenkuOS pull request 1309
+
+**Problem.** RenkuOS pull request [1309](https://github.com/RenkuOS/Source/pull/1309) (12akakor), which began with R5's exFAT writing, had 44 commits by 29 December. R5 has or solves almost all of them already. Three small things were missing:
+
+- The kernel calls `fsync()` for every file and folder it forgets. `exfat_fsync()` flushed the write cache of the stick each time, also for files that were only read.
+- When a program set only the access time of an open file that still had data to write, closing the file replaced that time with the current one.
+- When a program still used a removed folder, and the folder above it was removed too, making, moving or removing a file there gave the error of the missing folder above, not `B_ENTRY_NOT_FOUND`.
+
+**What changed.**
+
+- The volume counts its writes (from `cc068c0dc2`). `exfat_fsync()` does nothing when nothing was written since the last successful flush. R5 reads the counter after the entry is written, so a second `fsync()` costs nothing either.
+- An access time that a program sets is kept when the file is closed. The modification time still becomes that of the write: the inode remembers for each of the two whether it was set after the last write.
+- `hold_folder_above()` in `exfat_vfs.cpp` replaces four copies of the same code, and gives `B_ENTRY_NOT_FOUND` for a removed folder (from `943051ba6b`).
+
+**The two points of the last review of 1309.** R5 already had both right. When a rename fails while the old name is taken away, R5 restores the old entry, or stops writing to the volume and leaves the new entry (`deactivate_set()`, `exfat_rename()`). A file opened with `O_NOCACHE` gets its file cache back when it is closed (`exfat_free_cookie()`). The first one now has a test of its own.
+
+**Tested.** The steps of `scripts/exfat-write-test.sh` with exfatprogs 1.3.2, on a disk in memory and on image files: all 68 driver tests pass. fsck reports errors on two images that their tests damage on purpose, and the optional 5 GiB step fails. All of that is the same without this change ([#6456](https://github.com/r5-operating-system/r5os/issues/6456)). New tests: `access-time`, `removed-folder-above`, `rename-rollback` and `fsync-read-only`. Each fails when its mistake is put back; for `O_NOCACHE`, `user-memory` does. The older test `names` failed before this change too: it changed the table of capital letters as if it was not packed, and exfatprogs 1.3.2 packs it. The test now looks at the size of the table first.
+
+**Limits.** Not built for R5 and not run in QEMU yet. Not tried on a real USB stick, nor with a power cut on real hardware. [#5922](https://github.com/r5-operating-system/r5os/issues/5922), [#5504](https://github.com/r5-operating-system/r5os/issues/5504) and [#6215](https://github.com/r5-operating-system/r5os/issues/6215) stay open: 1309 has no fix for them.
 
 ## 2026-12-29 - Video: an Intel card decodes ten test films correctly in R5
 

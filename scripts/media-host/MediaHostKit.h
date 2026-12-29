@@ -255,16 +255,33 @@ struct BString : std::string {
 // The settings file of the video decoder. The test fills this in.
 extern std::map<std::string, std::string> gHostSettings;
 
-enum { B_USER_SETTINGS_DIRECTORY };
+// The folder that all others are in. A test that needs none leaves it empty.
+inline std::string gHostFolder;
+
+enum directory_which {
+	B_USER_SETTINGS_DIRECTORY,
+	B_USER_CACHE_DIRECTORY,
+	B_SYSTEM_DATA_DIRECTORY,
+	B_SYSTEM_NONPACKAGED_DATA_DIRECTORY
+};
 
 struct BPath {
-	const char* Path() const { return ""; }
-	status_t Append(const char*) { return B_OK; }
+	std::string path;
+
+	const char* Path() const { return path.c_str(); }
+
+	status_t Append(const char* leaf)
+	{
+		path = path + "/" + leaf;
+		return B_OK;
+	}
 };
 
 inline status_t
-find_directory(int, BPath*)
+find_directory(directory_which which, BPath* path, bool = false)
 {
+	static const char* const kNames[] = {"settings", "cache", "data", "own"};
+	path->path = gHostFolder + "/" + kNames[which];
 	return B_OK;
 }
 

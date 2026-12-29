@@ -16,6 +16,7 @@
 #include <sched.h>
 #include <semaphore.h>
 #include <stdbool.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -49,10 +50,12 @@ struct thread {
 	bool owned;
 	bool signal;
 	struct event* waits;
+	uintptr_t stack;			/* where the look at its stack begins */
 };
 
 static struct thread sThreads[MAX_THREADS];
 static int sThreadCount = 1;
+static int sLeaves;
 static __thread int tThread;
 static __thread bool tKilled;
 __thread int gHostInterrupt;
@@ -514,6 +517,10 @@ measure_ticks(void)
 }
 
 
+/* a card that is not lent to a virtual machine */
+bool gHostIsNoGuest;
+
+
 void
 lx_haiku_cpu_info(struct lx_haiku_cpu_info* info)
 {
@@ -533,7 +540,7 @@ lx_haiku_cpu_info(struct lx_haiku_cpu_info* info)
 		info->features |= LX_HAIKU_CPU_CLFLUSH;
 	if ((c & bit_SSE4_1) != 0)
 		info->features |= LX_HAIKU_CPU_SSE4_1;
-	if (c >> 31 != 0)
+	if (c >> 31 != 0 && !gHostIsNoGuest)
 		info->features |= LX_HAIKU_CPU_HYPERVISOR;
 	if (__get_cpuid_count(7, 0, &a, &b, &c, &d) && (b & bit_CLFLUSHOPT) != 0)
 		info->features |= LX_HAIKU_CPU_CLFLUSHOPT;
@@ -542,12 +549,18 @@ lx_haiku_cpu_info(struct lx_haiku_cpu_info* info)
 }
 
 
+/* a test with a table of its own */
+const void* (*gHostAcpiTable)(const char* name, unsigned int number);
+
+
 /* a made-up table, the second one with the name "R5TT" */
 const void*
 lx_haiku_acpi_table(const char* name, unsigned int number)
 {
 	static const char kTable[36] = { 'R', '5', 'T', 'T', 36 };
 
+	if (gHostAcpiTable != NULL)
+		return gHostAcpiTable(name, number);
 	return strcmp(name, "R5TT") == 0 && number == 1 ? kTable : NULL;
 }
 
@@ -645,11 +658,54 @@ host_kill(bool killed)
 /* #pragma mark - threads */
 
 
+/*	How deep each thread goes: R5's kernel gives a thread 16 KiB, and an interrupt
+	comes on top. Only in a build without the checks, which make every step larger. */
+#ifndef __SANITIZE_ADDRESS__
+#define STACK_LOOK	(64 * 1024)
+#define STACK_FILL	0xcccccccccccccccc
+
+
+__attribute__((noinline)) static void
+stack_fill(struct thread* thread)
+{
+	volatile uint64_t area[STACK_LOOK / 8];
+	size_t i;
+
+	for (i = 0; i < STACK_LOOK / 8; i++)
+		area[i] = STACK_FILL;
+	thread->stack = (uintptr_t)area;
+}
+
+
+static void
+stack_show(void)
+{
+	int i;
+
+	for (i = 0; i < MAX_THREADS; i++) {
+		const volatile uint64_t* word = (uint64_t*)sThreads[i].stack;
+		size_t left = 0;
+
+		if (word == NULL)
+			continue;
+		while (left < STACK_LOOK / 8 && word[left] == STACK_FILL)
+			left++;
+		fprintf(stderr, "stack: %zu bytes, thread %s\n", STACK_LOOK - left * 8,
+			sThreads[i].name);
+	}
+}
+#else
+#define stack_fill(thread)	((void)(thread))
+#define stack_show()		((void)0)
+#endif
+
+
 static void*
 thread_main(void* _thread)
 {
 	struct thread* thread = _thread;
 	tThread = thread - sThreads;
+	stack_fill(thread);
 	sem_wait(&thread->start);
 	thread->entry(thread->argument);
 	if (thread->task != NULL && !thread->owned && sExitHook != NULL)
@@ -932,6 +988,15 @@ unsigned long
 host_frames_used(void)
 {
 	return __atomic_load_n(&sFramesUsed, __ATOMIC_SEQ_CST);
+}
+
+
+/* a card may use only what the driver has */
+int
+host_frame_is_used(unsigned long frame)
+{
+	return frame >= FIRST_FRAME && frame < FIRST_FRAME + FRAMES
+		&& __atomic_load_n(&sUsed[frame - FIRST_FRAME], __ATOMIC_SEQ_CST);
 }
 
 
@@ -1259,6 +1324,25 @@ host_empty_heap(void)
 }
 
 
+/* so many blocks of somebody else's code may stay */
+void
+host_leaves(int blocks)
+{
+	sLeaves = blocks;
+}
+
+
+/* the computer goes off: what is not given back does not matter */
+void
+host_goes_off(void)
+{
+	stack_show();
+	printf("linux layer: %s\n", sFailed == 0 ? "passed" : "FAILED");
+	fflush(stdout);
+	_exit(sFailed != 0);
+}
+
+
 int
 main(int argc, char** argv)
 {
@@ -1267,10 +1351,11 @@ main(int argc, char** argv)
 	strcpy(sThreads[tThread].name, "main");
 	tTeam = HOST_FIRST_PROGRAM;
 	ram_init();
+	stack_fill(&sThreads[tThread]);
 	layer_test(argc > 1 ? atoi(argv[1]) : 5, 2, argc > 2 ? atoi(argv[2]) : 0);
 	if (sExitHook != NULL && sThreads[MAX_THREADS - 1].task != NULL)
 		sExitHook(sThreads[MAX_THREADS - 1].task);
-	if (host_allocations() != 0) {
+	if (host_allocations() > sLeaves) {
 		fprintf(stderr, "%ld blocks not freed\n", host_allocations());
 		host_fail("memory left");
 	}

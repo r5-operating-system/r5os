@@ -279,6 +279,12 @@ inline int32 atomic_or(int32* value, int32 bits)
 }
 inline int32 atomic_get(int32* value) { return *value; }
 inline void atomic_set(int32* value, int32 to) { *value = to; }
+inline int64 atomic_add64(int64* value, int64 add)
+{
+	int64 old = *value;
+	*value += add;
+	return old;
+}
 inline int64 atomic_get64(int64* value) { return *value; }
 inline void atomic_set64(int64* value, int64 to) { *value = to; }
 

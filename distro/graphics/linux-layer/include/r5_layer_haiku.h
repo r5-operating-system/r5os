@@ -32,6 +32,12 @@ int lx_layer_start(void);
 void lx_layer_stop(void);
 /* whether what Linux's code says goes to the log; it does until this says 0 */
 void lx_layer_log(int on);
+/* Somebody who wants each line of that log as well, or NULL. It is called where
+ * the line is said, which can be an interrupt. After NULL nobody is in it */
+void lx_layer_log_also(void (*hook)(const char* line));
+/* A line for that hook alone: what a core is about to do */
+void lx_layer_step(const char* format, ...)
+	__attribute__((__format__(__printf__, 1, 2)));
 
 /* A thread that may be new here calls one of these before anything else, once
  * for each time that it comes in. The first says -ENOMEM; the second waits, for

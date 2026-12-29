@@ -147,6 +147,8 @@ haiku-anv-import-size.patch
 # Intel test, 29 Dec 2026: a refused buffer stopped app_server in
 # mi_builder; and ANV halved the memory limit that R5 reports.
 haiku-anv-refused-memory.patch
+# Video on Intel without ANV_DEBUG: when the kernel names a video engine.
+haiku-anv-video-engine.patch
 # Haiku EGL links Zink. The M9 patch below needs this one first.
 haiku-zink-link.patch
 # M9: a Zink frame is read back into the window's bitmap, and the EGL driver

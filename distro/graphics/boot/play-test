@@ -1,0 +1,212 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+#
+# MediaPlayer with films from the graphics card (step V2 of
+# docs/design/VIDEO-DECODE.md), planted by plant-m10-stick.sh with PLAY set.
+#   play-test          everything: about ten minutes, and then an hour of playing
+#   play-test short    without the hour
+#   play-test hour 20  only the hour, here 20 minutes of it
+# It needs the films of scripts/make-play-films.sh. The answers go to
+# ~/m10/video, which read-stick-logs.py copies.
+
+films=${R5_FILMS:-/boot/system/non-packaged/data/r5-play}
+log=${R5_SYSLOG:-/boot/system/var/log/syslog}
+player=${R5_PLAYER:-/boot/system/apps/MediaPlayer}
+signature=application/x-vnd.Haiku-MediaPlayer
+minute=${R5_MINUTE:-60}
+one=$films/play-h264-1080p.mp4
+two=$films/play-h265-10bit-1080p.mp4
+keep=$HOME/m10/video
+settings=$(finddir B_USER_SETTINGS_DIRECTORY)/Media/video_decoding
+mkdir -p "$keep" "${settings%/*}"
+answers=$keep/play-$(date +%H%M%S).txt
+failed=0
+
+say() {
+	echo "$*" | tee -a "$answers"
+}
+
+check() {
+	if [ "$1" = 0 ]; then
+		say "PASS $2"
+	else
+		say "FAIL $2"
+		failed=1
+	fi
+}
+
+running() {
+	ps | grep -v grep | grep -q "$player"
+}
+
+# lines of the decoder in the log since the part began
+lines() {
+	all=$(grep -ac 'video: ' "$log")
+	# the log starts anew when it is full
+	[ "$all" -ge "$before" ] || before=0
+	grep -a 'video: ' "$log" | tail -n +$((before + 1))
+}
+
+# begin <what> <settings...>: one setting on each line
+begin() {
+	say ""
+	say "== $(date +%T) $1"
+	shift
+	printf '%s\n' "$@" > "$settings"
+	before=$(grep -ac 'video: ' "$log")
+}
+
+measure() {
+	listarea system 2> /dev/null | grep '^memory:' | tee -a "$answers"
+	r5gpuinfo 2>&1 | grep -i sensor | tee -a "$answers"
+	sync
+}
+
+# end <seconds>: lets it play, and closes MediaPlayer
+end() {
+	sleep "$1"
+	measure
+	running
+	check $? "MediaPlayer is still there"
+	quit $signature > /dev/null 2>&1
+	i=0
+	while running && [ $i -lt 20 ]; do
+		sleep 1
+		i=$((i + 1))
+	done
+	! running
+	check $? "MediaPlayer closes"
+	sleep 2
+	lines > "$keep/play-lines.txt"
+	tee -a "$answers" < "$keep/play-lines.txt"
+	sync
+}
+
+# on_card <films>: so many films came from the graphics card, to the end
+on_card() {
+	count=$(grep -c 'the graphics card decodes this film' "$keep/play-lines.txt")
+	[ "$count" -ge "$1" ]
+	check $? "$count films from the graphics card, $1 or more expected"
+	! grep -q 'processor' "$keep/play-lines.txt"
+	check $? "the processor did not have to help"
+}
+
+short() {
+	begin "one film from the graphics card" "hardware true"
+	"$player" "$one" > /dev/null 2>&1 &
+	end $minute
+	on_card 1
+
+	begin "one film, shown without a copy" "hardware true" "show true"
+	"$player" "$one" > /dev/null 2>&1 &
+	end $minute
+	on_card 1
+
+	begin "two films at once" "hardware true"
+	"$player" "$one" > /dev/null 2>&1 &
+	sleep 5
+	"$player" "$two" > /dev/null 2>&1 &
+	end $((3 * minute))
+	on_card 2
+
+	begin "the card stops after 300 pictures; the film goes on" "hardware true" \
+		"test_fail_picture 300"
+	"$player" "$one" > /dev/null 2>&1 &
+	end $minute
+	grep -q 'processor goes on after 300 pictures' "$keep/play-lines.txt"
+	check $? "the processor goes on"
+
+	if command -v r5-gpu-hang > /dev/null; then
+		begin "another program hangs the engine for video; the film goes on" \
+			"hardware true"
+		"$player" "$one" > /dev/null 2>&1 &
+		sleep 10
+		r5-gpu-hang video stubborn 2 > "$keep/play-hang.txt" 2>&1
+		result=$?
+		tee -a "$answers" < "$keep/play-hang.txt"
+		check $result "only the program that hangs was stopped"
+		end $((minute / 2))
+		# 40 seconds of film are 1200 pictures; some may be late
+		count=$(sed -n 's/.*video: \([0-9]*\) pictures from.*/\1/p' \
+			"$keep/play-lines.txt" | head -n 1)
+		[ "${count:-0}" -ge 900 ] \
+			|| grep -q 'processor goes on' "$keep/play-lines.txt"
+		check $? "the film went on (${count:-no} pictures from the graphics card)"
+		say "Did you see it go on by itself? Write that down."
+	else
+		say "not tested: r5-gpu-hang is not on this stick"
+	fi
+
+	begin "the same film from the processor, to compare" "hardware false"
+	"$player" "$one" > /dev/null 2>&1 &
+	end $minute
+	! grep -q 'the graphics card decodes this film' "$keep/play-lines.txt"
+	check $? "the graphics card had no part in it"
+}
+
+# hour <minutes>: the film of ten minutes over and over
+hour() {
+	begin "$1 minutes of playing" "hardware true"
+	set -- "$1" "$one" "$one" "$one" "$one" "$one" "$one" "$one" "$one"
+	minutes=$1
+	shift
+	"$player" "$@" > /dev/null 2>&1 &
+	gone=0
+	while [ $gone -lt "$minutes" ]; do
+		sleep $((5 * minute))
+		gone=$((gone + 5))
+		say "after $gone minutes:"
+		measure
+		if ! running; then
+			break
+		fi
+	done
+	end 1
+	# each time the film begins; the last one is not at its end
+	on_card $((minutes / 10))
+}
+
+for film in "$one" "$two"; do
+	if [ ! -f "$film" ]; then
+		echo "$film is not on this stick."
+		exit 1
+	fi
+done
+if running; then
+	echo "Close MediaPlayer first."
+	exit 1
+fi
+[ ! -f "$settings" ] || cp "$settings" "$keep/video_decoding.before"
+
+say "play-test, $(date)"
+case ${1:-all} in
+all)
+	echo "Watch the films for ten minutes. After that one film plays for an hour,"
+	echo "and you can leave the computer alone. Leave the windows as they are."
+	short
+	hour 60
+	;;
+short)
+	short
+	;;
+hour)
+	hour "${2:-60}"
+	;;
+*)
+	echo "usage: play-test [short | hour [minutes]]"
+	exit 1
+	;;
+esac
+
+if [ -f "$keep/video_decoding.before" ]; then
+	mv "$keep/video_decoding.before" "$settings"
+else
+	rm -f "$settings"
+fi
+grep -a 'video: \|intel_extreme\|i915\|gpu layer' "$log" | tail -n 2000 \
+	> "${answers%.txt}-log.txt"
+sync
+echo
+[ $failed = 0 ] && echo "All good." || echo "Something failed; the answers are kept."
+echo "Done. You can shut down now."

@@ -116,9 +116,10 @@ public:
 							{ fLastCluster = cluster; fLastIndex = index; }
 			bool		IsDataDirty() const { return fDataDirty; }
 			void		SetDataDirty(bool dirty) { fDataDirty = dirty; }
-			// The modification time was set after the last write.
-			bool		IsTimeKept() const { return fTimeKept; }
-			void		SetTimeKept(bool kept) { fTimeKept = kept; }
+			// The times that were set after the last write, EXFAT_TIME_*.
+			uint32		KeptTimes() const { return fKeptTimes; }
+			void		KeepTimes(uint32 times) { fKeptTimes |= times; }
+			void		ClearKeptTimes() { fKeptTimes = 0; }
 			bool		NeedsCommit() const
 							{ return IsFile() && !IsDeleted()
 								&& (fDataDirty
@@ -218,7 +219,7 @@ private:
 			bool		fDamaged;
 			bool		fDeleted;
 			bool		fDataDirty;
-			bool		fTimeKept;
+			uint32		fKeptTimes;
 			uint32		fChanges;
 			mutex		fWriterLock;
 			int32		fWriter;

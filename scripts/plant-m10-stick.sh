@@ -30,7 +30,9 @@
 # Driver Kit: Intel's own core draws, on the Intel laptop only. "video" does the
 # same with the engine for video on (step V1 of docs/design/VIDEO-DECODE.md).
 # With FILMS=FOLDER it also puts the .mp4 and .webm films of that folder on the
-# stick, and the command film-test, which compares them.
+# stick, and the command film-test, which compares them. With PLAY=FOLDER it puts
+# the two films of make-play-films.sh there, and the command play-test, which
+# plays them in MediaPlayer. PLAY works with "hang" too, when that has video on.
 # "INTEL_GPU=FILE GPU_HANG=FILE plant-m10-stick.sh hang" is "maker" with the command
 # gpu-check, which hangs the card and looks at restart and power off. Both files
 # come from check-linux-layer-haiku.sh -d. HANG_VIDEO=1 turns on video as well.
@@ -166,6 +168,9 @@ amd)
 		gpu_opengl\ false gpu_compositor\ false > "$STAGE/radeon_hd"
 	tr -d '\r' < "$ROOT/distro/graphics/boot/amd-next" > "$STAGE/amd-next"
 	chmod 755 "$STAGE/amd-next"
+	# The file of the start's steps (StartTrail.cpp), at its full length already: a
+	# file that a start makes can be gone when the power is cut.
+	head -c 262144 /dev/zero | tr '\0' '\n' > "$STAGE/start.txt"
 	printf 'Package haiku {\n\tBlockedEntries {\n\t\t%s\n\t}\n}\n' \
 		add-ons/kernel/drivers/bin/radeon_hd > "$STAGE/packages"
 	cp "$AMD_GPU" "$STAGE/amd_gpu"
@@ -243,9 +248,15 @@ mkdir myfs/system/non-packaged/bin
 rm myfs/system/non-packaged/bin/amd-next
 cp :$STAGE/amd-next myfs/system/non-packaged/bin/amd-next
 cp myfs/system/non-packaged/bin/amd-next :$STAGE/amd-next.back
+mkdir myfs/system/var
+mkdir myfs/system/var/log
+mkdir myfs/system/var/log/r5-gpu
+rm myfs/system/var/log/r5-gpu/start.txt
+cp :$STAGE/start.txt myfs/system/var/log/r5-gpu/start.txt
+cp myfs/system/var/log/r5-gpu/start.txt :$STAGE/start.txt.back
 quit
 EOT
-	for name in packages amd-next; do
+	for name in packages amd-next start.txt; do
 		cmp "$STAGE/$name" "$STAGE/$name.back" \
 			|| { echo "plant FAIL: $name differs" >&2; exit 1; }
 	done
@@ -290,6 +301,31 @@ if [ "${1:-}" = video ] && [ -n "${FILMS:-}" ]; then
 		"$FILMS"/*.webm "$FILMS"/*.webm.framemd5; do
 		[ -f "$film" ] || continue
 		cmp "$film" "$STAGE/$(basename "$film")" \
+			|| { echo "plant FAIL: $film differs" >&2; exit 1; }
+	done
+fi
+if [ -n "${PLAY:-}" ]; then
+	N=myfs/system/non-packaged
+	tr -d '\r' < "$ROOT/distro/graphics/boot/play-test" > "$STAGE/play-test"
+	chmod 755 "$STAGE/play-test"
+	for film in play-h264-1080p.mp4 play-h265-10bit-1080p.mp4; do
+		[ -f "$PLAY/$film" ] || { echo "plant FAIL: no $PLAY/$film" >&2; exit 1; }
+	done
+	{
+		printf '%s\n' "mkdir $N/bin" "mkdir $N/data" "mkdir $N/data/r5-play" \
+			"rm $N/bin/play-test" "cp :$STAGE/play-test $N/bin/play-test" \
+			"cp $N/bin/play-test :$STAGE/play-test.back"
+		for film in play-h264-1080p.mp4 play-h265-10bit-1080p.mp4; do
+			echo "rm $N/data/r5-play/$film"
+			echo "cp :$PLAY/$film $N/data/r5-play/$film"
+			echo "cp $N/data/r5-play/$film :$STAGE/$film"
+		done
+		echo quit
+	} | "$BFS" --start-offset 6291456 "$IMG"
+	cmp "$STAGE/play-test" "$STAGE/play-test.back" \
+		|| { echo "plant FAIL: play-test differs" >&2; exit 1; }
+	for film in play-h264-1080p.mp4 play-h265-10bit-1080p.mp4; do
+		cmp "$PLAY/$film" "$STAGE/$film" \
 			|| { echo "plant FAIL: $film differs" >&2; exit 1; }
 	done
 fi
