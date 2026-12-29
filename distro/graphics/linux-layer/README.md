@@ -112,9 +112,10 @@ A program that maps a buffer gets an ordinary area of Haiku. It is empty at firs
 
 ## There is a screen, for AMD
 
-`amdgpu` is built with its own screen code, Display Core, and with DRM's screen half. **It compiles and links; nothing of it has run.** `no_screen/` is not in that build.
+`amdgpu` is built with its own screen code, Display Core, and with DRM's screen half. **It compiles and links; nothing of it has run on a card.** `no_screen/` is not in that build.
 
-- **What it cannot do yet:** nobody asks it for a picture. R5 has to do that through `R5Display.h` (step L5).
+- **`screen/r5_drm_screen.c` asks it for a picture.** It stands on DRM's own way to change screens (`drm_atomic_commit()`) and names no maker. It can say what there is, look for a screen, make a picture that a program and the card both see, calculate a change without doing it, and do it. `scripts/test-linux-screen.sh` runs it on this PC, with DRM's real code and a made-up card with three sockets.
+- **When its user goes, all screens go off** before the pictures are given back.
 - **Protection against copying (HDCP) is not offered.** Linux's file for it is GPL, and without the property no program can ask for it.
 - **A screen that is memory** (writeback) is not there. AMD's code goes on without it.
 - **No computer is known by its name.** Linux has lists of models with a panel on its side or a light that works in another way. The layer answers that there is none.
@@ -163,6 +164,7 @@ Only for x86_64, where the kernel sees all memory at one place. A card is looked
 - **A tasklet that was asked for while it was off** never ran again when the driver counted it back by itself and then asked again, as `i915` does after a reset. Its end then waited for ever. Asking queues it now, whatever was asked before.
 - **Walking a tree without its lock**, as `i915` does, read a link twice, and it could have changed in between. Each link is read once now.
 - **Memory that was freed too early.** On Linux the holder of a spinlock, an interrupt handler, a tasklet, `irq_work` and a timer all count as RCU readers, and so does code with interrupts or preemption off. Here only `rcu_read_lock()` did. `i915` gives up a timeline as soon as its last fence is marked, while the code that marked it is still busy with it; that memory could be free by then. All of them count now, each in one of 64 places, so that they do not wait for each other.
+- **`irq_work` that was asked for and had not begun.** On Linux it begins as soon as interrupts are on again on the same processor, so no RCU grace period ends in between. Here it runs in a thread, and on a busy computer the memory that it needs could be freed first: the address checker found `signal_irq_work()` of `i915` writing in a timeline that was gone (29 Dec 2026, once, on a PC). A grace period now waits for each `irq_work` that was asked for before it. Those have a queue of their own, because work in another queue may wait for a grace period. For a tasklet Linux promises no such thing, because it can hand tasklets to a thread too.
 - **Delayed work.** `flush_delayed_work()` took an item that was already in the queue out of it, so who waited for it with `flush_work()` went on too early, and in a queue that was being emptied the work was lost. An item in the queue stays there now. When `mod_delayed_work()` gives an item another time, who waits for it goes on: Linux promises only the end of what was queued when the wait began.
 - **Tables without memory.** `xa_store()` and the others asked for memory with the lock of the table, and a driver that gives memory back may need that lock. They ask without it now, and look again. The forms with `__` do the same, as Linux says; IDR and radix trees stay with the caller's own lock.
 - **Pages without memory.** The list of pages waited for memory, also for a caller that may not wait.

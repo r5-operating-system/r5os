@@ -679,6 +679,13 @@ noDrm:
 }
 
 
+struct drm_device*
+r5_amdgpu_screen_device(struct r5_core_card* card)
+{
+	return adev_to_drm(card->amd);
+}
+
+
 void
 r5_amdgpu_rest(struct r5_core_card* card)
 {
