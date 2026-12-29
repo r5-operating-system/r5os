@@ -7,8 +7,8 @@
 /*!	Starts a maker's core under R5's shell and gives programs its node. The settings
 	of the screen's driver decide: "gpu_maker_core true". Without that line it is on for
 	the cards of r5_gpu_maker.h that say so; today that is none. "gpu false" turns it off
-	everywhere. The engines for video stay off until they also say "gpu_maker_video true", and after a start with
-	them that did not end well (VideoStart.h).
+	everywhere. The engines for video stay off until they also say "gpu_maker_video true",
+	and after a start with them that did not end well (VideoStart.h).
 
 	Where the core has the screens too (Screen.cpp), the picture of the computer's
 	firmware is gone once it starts. So a start that never got as far as a picture is
