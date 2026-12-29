@@ -196,6 +196,23 @@ public:
 			uint8*				BounceBuffer() { return fBounceBuffer; }
 			// Data of a file could not be written and is gone.
 			void				SetDataLost() { atomic_set(&fDataLost, 1); }
+			// SPDX-SnippetEnd
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 Akakor
+			// SPDX-License-Identifier: MIT
+			// Counts what was given to the block cache or to the disk, after it
+			// was given. exfat_fsync() reads it before it flushes the drive, and
+			// has nothing to do when nothing was written since.
+			void				CountWrite() { atomic_add64(&fWrites, 1); }
+			int64				Writes() { return atomic_get64(&fWrites); }
+			int64				FlushedWrites()
+								{ return atomic_get64(&fFlushedWrites); }
+			void				SetFlushedWrites(int64 writes)
+								{ atomic_set64(&fFlushedWrites, writes); }
+			// SPDX-SnippetEnd
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			void				RegisterInode(Inode* inode);
 			void				UnregisterInode(Inode* inode);
 			// exFAT keeps no owners: the whole volume belongs to one person.
@@ -241,6 +258,12 @@ private:
 			mutex				fBounceLock;
 			uint8*				fBounceBuffer;
 			int32				fDataLost;
+			// SPDX-SnippetEnd
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 Akakor
+			// SPDX-License-Identifier: MIT
+			int64				fWrites;
+			int64				fFlushedWrites;
 			// SPDX-SnippetEnd
 };
 
