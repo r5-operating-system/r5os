@@ -3736,7 +3736,7 @@ id	r5_status	branch	commit	notes
 20097	open			
 20099	fixed			One menu bar closes the other before tracking (apply-deskbar-bugs.py)
 20101	open			
-20105	open			
+20105	fixed	claude/webpositive-fixes-ba81fb	2d413e86e7	Keys and wheel turns that still wait when WebPositive quits no longer reach a view that is gone. Found by reading; the crash was not reproduced.
 20106	open			
 20108	open			
 20114	open			
@@ -3854,8 +3854,8 @@ id	r5_status	branch	commit	notes
 20322	open			
 20323	fixed	main	5440628b7e	SetAltInterface uses the caller's alternate pointer. Guest USB audio test reported good 3 Nov 2026 11:49 Europe/Amsterdam. PR #4072.
 20325	open			
-20326	open			
-20327	open			
+20326	fixed	claude/webpositive-fixes-ba81fb	2d413e86e7	WebPositive shows an error when a page cannot be saved. Saving pages works in QEMU; a folder that cannot be written was not tried.
+20327	fixed	claude/webpositive-fixes-ba81fb	2d413e86e7	A slash in the page title becomes a dash in the proposed file name. Tried in QEMU.
 20328	open			
 20329	open			
 20330	open			

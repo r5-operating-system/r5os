@@ -40,9 +40,14 @@ MESA_VERSION = "26.3.2"
 # lost, so app_server's restart stays on the GPU (#5907).
 # Mesa -13: a Vulkan view has the size of its pixels when the desktop is
 # drawn larger (#5934).
-MESA_REVISION = "13"
+# libdrm -13: the Intel front end says that a part of a buffer can be
+# mapped, so ANV puts small buffers together (#6383), and HUC_STATUS says
+# whether the firmware for H.265 runs (#6428).
+# Mesa -14: the decoders of H.264 and H.265 (#6278), a late picture is kept
+# (#6316), and ANV goes on when the kernel refuses memory.
+MESA_REVISION = "14"
 LIBDRM_VERSION = "2.4.134"
-LIBDRM_REVISION = "12"
+LIBDRM_REVISION = "13"
 LLVM_MAJOR = "23"
 # VK_HEADER_VERSION of Mesa 26.3.2 include/vulkan/vulkan_core.h.
 VULKAN_API = "1.4.363"

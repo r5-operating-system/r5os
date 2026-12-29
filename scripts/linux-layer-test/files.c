@@ -593,6 +593,15 @@ test_firmware(void)
 	CHECK(firmware_request_nowarn(&firmware, "i915/none.bin", NULL) == -ENOENT);
 	CHECK(firmware == NULL);
 	CHECK(firmware_request_nowarn(&firmware, "i915/bad.bin", NULL) == -EIO);
+	/* there, but not on the list; not the contents of the list; and the same in
+	   the first folder only */
+	CHECK(firmware_request_nowarn(&firmware, "i915/stranger.bin", NULL)
+		== -ENOENT);
+	CHECK(firmware_request_nowarn(&firmware, "i915/other.bin", NULL) == -EINVAL);
+	CHECK(firmware == NULL);
+	CHECK(request_firmware(&firmware, "i915/old.bin", NULL) == 0);
+	CHECK(firmware->size == 3 && memcmp(firmware->data, "own", 3) == 0);
+	release_firmware(firmware);
 	CHECK(firmware_request_nowarn(&firmware, "i915/empty.bin", NULL) == -EINVAL);
 	CHECK(firmware_request_nowarn(&firmware, "../secret", NULL) == -EINVAL);
 	CHECK(firmware_request_nowarn(&firmware, "", NULL) == -EINVAL);
