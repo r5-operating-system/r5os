@@ -5,8 +5,9 @@
  * A stand-in libvulkan.so.1 for scripts/test-r5-video-test.sh. FAKE_VIDEO
  * says what its one device is: "none" (no video queue), "off" (a video queue
  * without a codec), "nocall" (a loader without the video calls), "fail"
- * (vkCreateInstance fails), "empty" (no device), or "vcn" (H.264, H.265 and
- * VP9, but no 10 bit VP9).
+ * (vkCreateInstance fails), "empty" (no device), "vcn" (H.264, H.265 and VP9,
+ * but no 10 bit VP9), or "free" (the same card with a driver that was built
+ * without H.264 and H.265).
  */
 
 
@@ -66,6 +67,22 @@ get_properties(VkPhysicalDevice, VkPhysicalDeviceProperties* properties)
 }
 
 
+static VkResult
+get_extensions(VkPhysicalDevice, const char*, uint32_t* count,
+	VkExtensionProperties* extensions)
+{
+	static const char* const kNames[] = {
+		VK_KHR_VIDEO_DECODE_VP9_EXTENSION_NAME,
+		VK_KHR_VIDEO_DECODE_H264_EXTENSION_NAME,
+		VK_KHR_VIDEO_DECODE_H265_EXTENSION_NAME
+	};
+	*count = is("free") ? 1 : 3;
+	for (uint32_t i = 0; extensions != NULL && i < *count; i++)
+		strcpy(extensions[i].extensionName, kNames[i]);
+	return VK_SUCCESS;
+}
+
+
 static void
 get_queues(VkPhysicalDevice, uint32_t* count, VkQueueFamilyProperties2* families)
 {
@@ -76,7 +93,7 @@ get_queues(VkPhysicalDevice, uint32_t* count, VkQueueFamilyProperties2* families
 				= VK_QUEUE_VIDEO_DECODE_BIT_KHR;
 			VkQueueFamilyVideoPropertiesKHR* video
 				= (VkQueueFamilyVideoPropertiesKHR*)families[1].pNext;
-			if (is("vcn")) {
+			if (is("vcn") || is("free")) {
 				video->videoCodecOperations
 					= VK_VIDEO_CODEC_OPERATION_DECODE_H264_BIT_KHR
 						| VK_VIDEO_CODEC_OPERATION_DECODE_H265_BIT_KHR
@@ -133,6 +150,8 @@ vkGetInstanceProcAddr(VkInstance, const char* name)
 		return (PFN_vkVoidFunction)enumerate;
 	if (strcmp(name, "vkGetPhysicalDeviceProperties") == 0)
 		return (PFN_vkVoidFunction)get_properties;
+	if (strcmp(name, "vkEnumerateDeviceExtensionProperties") == 0)
+		return (PFN_vkVoidFunction)get_extensions;
 	if (strcmp(name, "vkGetPhysicalDeviceQueueFamilyProperties2") == 0)
 		return (PFN_vkVoidFunction)get_queues;
 	if (strcmp(name, "vkGetPhysicalDeviceVideoCapabilitiesKHR") == 0
