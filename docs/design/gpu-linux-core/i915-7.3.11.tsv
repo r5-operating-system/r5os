@@ -47,7 +47,6 @@ take	core	328	MIT	drivers/gpu/drm/i915/gt/intel_engine_user.c
 take	core	4177	MIT	drivers/gpu/drm/i915/gt/intel_execlists_submission.c
 take	core	1682	MIT	drivers/gpu/drm/i915/gt/intel_ggtt.c
 take	core	930	MIT	drivers/gpu/drm/i915/gt/intel_ggtt_fencing.c
-take	core	140	MIT	drivers/gpu/drm/i915/gt/intel_ggtt_gmch.c
 take	core	321	MIT	drivers/gpu/drm/i915/gt/intel_gsc.c
 take	core	1066	MIT	drivers/gpu/drm/i915/gt/intel_gt.c
 take	core	249	MIT	drivers/gpu/drm/i915/gt/intel_gt_buffer_pool.c

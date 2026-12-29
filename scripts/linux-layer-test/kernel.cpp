@@ -284,6 +284,17 @@ host_page_type(void* address)
 }
 
 
+/*!	In the kernel's own view of all memory, where a frame without a type is
+	cached like any other.
+*/
+bool
+host_frame_has_type(unsigned long frame)
+{
+	const addr_t memory = reinterpret_cast<addr_t>(lx_haiku_physical_map());
+	return type_of_page(memory + frame * B_PAGE_SIZE) != LX_HAIKU_MAP_WB;
+}
+
+
 int
 host_refuse_types(int count)
 {

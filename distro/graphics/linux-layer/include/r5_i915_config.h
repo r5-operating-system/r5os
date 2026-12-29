@@ -32,4 +32,9 @@
 #define CONFIG_DRM_I915_USERFAULT_AUTOSUSPEND	250
 
 
+/*	A function of i915_utils.c that Haiku's kernel has too. An add-on would get
+	the kernel's, without a word. */
+#define cancel_timer	i915_cancel_timer
+
+
 #endif	/* R5_I915_CONFIG_H */

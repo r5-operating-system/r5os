@@ -145,23 +145,52 @@ done
 # For a name that both have, the kernel gives an add-on its own and says nothing
 # (elf_resolve_symbol()), so no file here may define a name of the kernel.
 NM="${CC%gcc}nm"
-# An inline function of Haiku's C++ headers (weak, _Z...) is the same in both.
-"$NM" --defined-only -g "$OUT"/*.o \
-	| awk 'NF == 3 && !($2 == "W" && $3 ~ /^_Z/) { print $3 }' | sort -u \
-	> "$OUT/ours.txt"
 "$NM" -D --defined-only "$KERNEL" | awk 'NF == 3 { sub("@.*", "", $3); print $3 }' \
 	| sort -u > "$OUT/kernel.txt"
 grep -qx mutex_init "$OUT/kernel.txt" || { echo "cannot read the kernel's names" >&2; exit 2; }
-both="$(comm -12 "$OUT/ours.txt" "$OUT/kernel.txt")"
-if [ -n "$both" ]; then
-	echo "names that the kernel has too:" $both >&2
-	exit 1
-fi
+no_name_of_the_kernel()
+{
+	local both
+	# An inline function of Haiku's C++ headers (weak, _Z...) is the same in both.
+	both="$("$NM" --defined-only -g "$@" \
+		| awk 'NF == 3 && !($2 == "W" && $3 ~ /^_Z/) { print $3 }' | sort -u \
+		| comm -12 - "$OUT/kernel.txt")"
+	if [ -n "$both" ]; then
+		echo "names that the kernel has too:" $both >&2
+		exit 1
+	fi
+}
+no_name_of_the_kernel "$OUT"/*.o
 
 link linux_layer "$OUT"/*.o
 echo "the layer links against Haiku's kernel: ${#jobs[@]} files," \
 	"$(size "$OUT/linux_layer" | awk 'NR == 2 { print $1 }') bytes of code"
 [ -z "${KERNEL_NEW:-}" ] || echo "not in the kernel that was built, allowed: $KERNEL_NEW"
+
+# Intel's core on top of it, with R5's files in the place of the GPL ones. Only
+# built and linked: nothing starts it yet.
+if [ -n "${LINUX_SRC:-}" ]; then
+	core_tree
+	add_names "${CORE_FILES[@]}" "${CORE_HEADERS[@]}"
+	mkdir "$OUT/i915"
+	jobs=()
+	for file in "${CORE_FILES[@]}"; do
+		object="${file#"$OUT/core/drivers/gpu/drm/i915/"}"
+		compile_c "$file" "$OUT/i915/$(echo "${object%.c}" | tr / _).o" &
+		jobs+=($!)
+	done
+	for job in "${jobs[@]}"; do
+		wait "$job" || failed=1
+	done
+	[ "$failed" = 0 ] || exit 1
+	python3 "$ROOT/scripts/linux-core.py" deps "$OUT/i915" \
+		--toolchain "$(dirname "$("$CC" -print-file-name=include)")" \
+		--toolchain "$OUT/names"
+	no_name_of_the_kernel "$OUT"/i915/*.o
+	link linux_i915 "$OUT"/*.o "$OUT"/i915/*.o
+	echo "i915 links against Haiku's kernel: ${#jobs[@]} files," \
+		"$(size "$OUT/linux_i915" | awk 'NR == 2 { print $1 }') bytes of code"
+fi
 [ -n "$TESTS" ] || exit 0
 
 # The tests of the PC, with kernel.cpp in the place of host*.c. What it counts
@@ -171,7 +200,7 @@ mkdir -p "$OUT/test" "$TESTS"
 FILES=("$FROM"/{test,names,promises,memory,card,files,mmap,qemu_card}.c)
 FLAGS=(-DTEST_IN_KERNEL)
 if [ -n "${LINUX_SRC:-}" ]; then
-	FILES+=("$FROM"/{linux,drm,share,core,screen}.c)
+	FILES+=("$FROM"/{linux,drm,share,core,ttm,screen}.c)
 	FLAGS+=(-DR5_WITH_LINUX)
 fi
 add_names "${FILES[@]}"

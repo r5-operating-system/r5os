@@ -2,7 +2,7 @@
 <!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors -->
 # Step L1: what the Intel core needs
 
-28 Dec 2026, for `docs/design/GPU-LINUX-CORE.md`. Everything here is read or counted, unless it says otherwise. The lists are by name; the build in L2 decides whether they are complete. A first build by hand on 29 Dec 2026 found three files that the lists missed: `buddy.c`, `ttm_module.c` and `ttm_sys_manager.c`. Files of one module call each other without `EXPORT_SYMBOL`, and the script looked only at that. It is repaired, and the lists are written again.
+28 Dec 2026, for `docs/design/GPU-LINUX-CORE.md`. Everything here is read or counted, unless it says otherwise. The lists are by name; the build in L2 decides whether they are complete. A first build by hand on 29 Dec 2026 found three files that the lists missed: `buddy.c`, `ttm_module.c` and `ttm_sys_manager.c`. Files of one module call each other without `EXPORT_SYMBOL`, and the script looked only at that. It is repaired, and the lists are written again. `gt/intel_ggtt_gmch.c` is left out since the same day: it is for cards from before 2010 and needs Linux's AGP code.
 
 | File | What it is |
 |---|---|
@@ -10,13 +10,13 @@
 | `i915-7.3.11-screen.tsv` | The same with the screen code |
 | `i915-7.3.11-names.tsv` | The kernel names those files call, and whether air/OS, FreeBSD or OpenBSD has a free version. Written by a script that is not kept |
 
-`scripts/linux-core.py list` writes the first two. `check` refuses a file that is not free. `deps` does the same for every file the compiler really read, and `selftest` shows that a planted GPL file fails. A file without a licence text is refused too, because Linux's `COPYING` puts it under GPL-2.0.
+`scripts/linux-core.py list` writes the first two. `tree` copies the listed files to a folder, so that a build sees no other. `check` refuses a file that is not free. `deps` does the same for every file the compiler really read, and `selftest` shows that a planted GPL file fails. A file without a licence text is refused too, because Linux's `COPYING` puts it under GPL-2.0.
 
 ## The size
 
 | | Without the screen | With the screen |
 |---|---|---|
-| Own files of `i915` | 159, 112,398 lines | 306, 287,665 lines |
+| Own files of `i915` | 158, 112,258 lines | 306, 287,665 lines |
 | Shared source files, taken | 25, 20,305 lines | 64, 79,591 lines |
 | Headers taken as they are | 362 | 550 |
 | **GPL source files to replace** | **6** | **11** |
@@ -58,9 +58,11 @@ Seven names of `dma-fence.h` are in none of the free versions and are written by
 
 `dma_buf_fd_install()` is new in 7.3 as well. `include/drm/drm_device.h` has no licence text, so R5 has its own (`distro/graphics/linux-layer/include/drm/`), written from what the MIT files use. Done on 29 Dec 2026: a script listed the fields that `i915`, `amdgpu`, TTM and the shared files use, with and without the screen, and `amdgpu` needs none that the others do not. None of the 181 source files of the list complains about a field when it is compiled. The first 30 lines of Linux's file were opened during this step, to look for a licence; whoever writes the new one does not open it.
 
-`i915_trace.h` and `intel_uncore_trace.h` become empty macros. The second is done (`distro/graphics/linux-layer/i915/`), written from the calls in `intel_uncore.c`.
+`i915_trace.h` and `intel_uncore_trace.h` are empty macros (`distro/graphics/linux-layer/i915/`). `intel_uncore_trace.h` is written from the calls in `intel_uncore.c`.
 
-**The first has to be written by somebody else.** On 29 Dec 2026 the session that writes the layer opened the first 40 and the last 30 lines of Linux's `i915_trace.h`, which is GPL-2.0. That was a mistake against the rule of this proof, so that session does not write the replacement. Whoever does needs only the 42 names `trace_i915_*` and `trace_intel_*` that the MIT files call, and those files for the arguments. The same session also opened the first two lines of the three `Kconfig` files of `i915`; `r5_i915_config.h` has its names from the MIT files that use them. Since then a script shows Linux's files and refuses one that is not free.
+**`i915_trace.h` was written by another session**, the one that leads this work, on 29 Dec 2026. It wrote the names and arguments from the calls in the MIT files of the list, did not open Linux's file, and did not have it in its folder. The file is in the tree as it was delivered. On 29 Dec 2026 the session that writes the layer opened the first 40 and the last 30 lines of Linux's `i915_trace.h`, which is GPL-2.0. That was a mistake against the rule of this proof, so that session did not write the replacement and does not change it. The same session also opened the first two lines of the three `Kconfig` files of `i915`; `r5_i915_config.h` has its names from the MIT files that use them. Since then a script shows Linux's files and refuses one that is not free.
+
+Five files of `i915` counted on Linux's `i915_trace.h` for another header: `gem/i915_gem_shrinker.c`, `gt/gen6_ppgtt.c`, `gt/gen8_ppgtt.c`, `gt/intel_gtt.c` and `gt/intel_ppgtt.c`. They use `struct drm_i915_private` and names such as `GRAPHICS_VER()`, and `i915_drv.h` is the MIT header that defines those. The build gives it to these five (`-include`, in `scripts/linux-layer-files.sh`). `intel_ips.h`, about a chip of 2010, is an empty file.
 
 ## The kernel names
 
@@ -88,4 +90,5 @@ air/OS's column counts only files that carry their own licence text. Of its 285 
 - **Done on 28 Dec 2026: the part that reaches a card,** devices, PCI, registers, addresses of memory for a card and interrupts, tested on a PC with a made-up card. The addresses go through Haiku's `<DMA.h>`: air/OS gives a card the plain address in RAM, which stops working when the IOMMU is on, and R5 wants that on by default later. No real card was used.
 - **Done on 29 Dec 2026: the rest of the layer:** files, sharing buffers, buffers in a program's memory, the side that calls Haiku's kernel, and the small names.
 - **Done on 29 Dec 2026: "there is no screen",** in `distro/graphics/linux-layer/no_screen/`. Linux's own DRM core runs on it on a PC. `i915` compiles and links with it, and has not run.
-- The replacement for `i915_trace.h`, by somebody else (see above).
+- **Done on 29 Dec 2026: the replacement for `i915_trace.h`** (see above). All 158 files of `i915` now compile with Haiku's compiler from this repository's scripts and link against Haiku's kernel. Nothing of `i915` has run.
+- **Done on 29 Dec 2026: tests of TTM,** on a PC.

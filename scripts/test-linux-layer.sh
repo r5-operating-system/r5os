@@ -34,7 +34,7 @@ if [ -n "${LINUX_SRC:-}" ]; then
 	python3 "$ROOT/scripts/linux-core.py" headers "$LINUX_SRC" \
 		"$ROOT/docs/design/gpu-linux-core/i915-7.3.11.tsv" "$OUT/linux"
 	source "$ROOT/scripts/linux-layer-files.sh"
-	TESTS+=("$ROOT"/scripts/linux-layer-test/{linux,drm,share,core,screen}.c
+	TESTS+=("$ROOT"/scripts/linux-layer-test/{linux,drm,share,core,ttm,screen}.c
 		"$SHARING" "${LINUX_FILES[@]}" "$LAYER"/no_screen/*.c)
 	WITH=(-DR5_WITH_LINUX)
 fi
@@ -81,7 +81,7 @@ build()
 	gcc "$@" "$out"/*.o -lpthread -o "$out/test"
 }
 
-build plain -fsanitize=address,undefined &
+build plain -fsanitize=address,undefined -fno-sanitize-recover=undefined &
 address=$!
 build races -fsanitize=thread
 wait "$address"
@@ -95,8 +95,11 @@ LIMIT=$((SECONDS_LONG + 90 + (REPEATS > 0 ? 400 : 0)))
 timeout "$LIMIT" "$OUT/plain/test" "$SECONDS_LONG" "$REPEATS" \
 	> "$OUT/plain.txt" 2>&1 &
 memory=$!
+# TTM copies a whole buffer object and then empties the part that another thread
+# may be changing at that moment (drm_vma_node_reset()).
+echo race:ttm_buffer_object_transfer > "$OUT/known"
 result=0
-timeout "$LIMIT" "$OUT/races/test" "$SECONDS_LONG" "$REPEATS" \
+TSAN_OPTIONS="suppressions=$OUT/known" timeout "$LIMIT" "$OUT/races/test" "$SECONDS_LONG" "$REPEATS" \
 	> "$OUT/races.txt" 2>&1 || result=1
 wait "$memory" || result=1
 echo "== memory"; cat "$OUT/plain.txt"

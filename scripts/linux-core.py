@@ -18,6 +18,10 @@ licence text counts as GPL-2.0, as Linux's own COPYING says.
                                         copies the listed headers of Linux's
                                         include folder; refuses one that is not
                                         free, and then copies none
+  linux-core.py tree LINUX LIST.tsv OUT
+                                        the same for all listed files, in their
+                                        own folders, so that a build can not
+                                        meet a file that is not on the list
   linux-core.py selftest                shows that a planted GPL file fails
 
 "list" follows Linux's own Makefiles, the names that EXPORT_SYMBOL gives out
@@ -41,11 +45,13 @@ CONFIG = {"X86", "X86_64", "64BIT", "PCI", "ACPI", "DRM", "DRM_TTM", "DRM_EXEC",
 	"DRM_BUDDY", "GPU_BUDDY", "DRM_I915", "DMA_SHARED_BUFFER", "SYNC_FILE"}
 
 # Parts of i915 that R5 leaves out: the screen (intel_extreme's), guests in a
-# virtual machine, and Linux's own doors (sysfs, hwmon, debugfs, 32 bit).
+# virtual machine, Linux's own doors (sysfs, hwmon, debugfs, 32 bit), and the
+# way to the memory of cards from before 2010, which needs Linux's AGP code.
 CUT_CORE = re.compile(r"i915/display/|i915/gvt/|/intel_gvt|/i915_(overlay|"
 	r"initial_plane|fb_pin|dpt|dsb_buffer|hdcp_gsc|display_pc8|switcheroo|bo|"
 	r"vgpu|sysfs|hwmon|ioc32|debugfs\w*|trace_points)\.c$|"
-	r"frontbuffer\.c$|/intel_uncore_trace\.c$")
+	r"frontbuffer\.c$|/intel_uncore_trace\.c$|"
+	r"/intel_ggtt_gmch\.c$")
 
 # Shared files that are drawn in. The rest of drivers/gpu/drm is the screen
 # half; the names wanted from it are printed, so that nothing goes unseen.
@@ -302,7 +308,7 @@ def check_list(root, path):
 	return report(bad, seen)
 
 
-def copy_headers(root, path, out):
+def copy_files(root, path, out, prefix):
 	bad = check_list(root, path)
 	if bad:
 		return bad
@@ -310,10 +316,9 @@ def copy_headers(root, path, out):
 		if not line or line.startswith("#"):
 			continue
 		use, _part, _lines, _says, name = line.split("\t")
-		if use != "take" or not name.startswith("include/"):
+		if use != "take" or not name.startswith(prefix):
 			continue
-		# OUT/uapi is a second place to look, as in Linux's own build
-		target = os.path.join(out, name[len("include/"):])
+		target = os.path.join(out, name[len(prefix):])
 		os.makedirs(os.path.dirname(target), exist_ok=True)
 		shutil.copyfile(os.path.join(root, name), target)
 	return 0
@@ -423,10 +428,11 @@ def main():
 		if name == "list":
 			command.add_argument("--screen", action="store_true",
 				help="with Linux's own screen code")
-	command = commands.add_parser("headers")
-	command.add_argument("linux")
-	command.add_argument("tsv")
-	command.add_argument("out")
+	for name in ("headers", "tree"):
+		command = commands.add_parser(name)
+		command.add_argument("linux")
+		command.add_argument("tsv")
+		command.add_argument("out")
 	command = commands.add_parser("deps")
 	command.add_argument("folders", nargs="+")
 	command.add_argument("--toolchain", action="append", default=[],
@@ -440,7 +446,10 @@ def main():
 	if args.command == "check":
 		return check_list(args.linux, args.tsv)
 	if args.command == "headers":
-		return copy_headers(args.linux, args.tsv, args.out)
+		# OUT/uapi is a second place to look, as in Linux's own build
+		return copy_files(args.linux, args.tsv, args.out, "include/")
+	if args.command == "tree":
+		return copy_files(args.linux, args.tsv, args.out, "")
 	if args.command == "deps":
 		return check_deps(args.folders, args.toolchain, args.haiku)
 	return selftest()

@@ -219,6 +219,29 @@ free:
 }
 
 
+#ifdef R5_WITH_LINUX
+/* the card finds the page that TTM says, and writes in it */
+static void
+look_at_page(dma_addr_t address, void* memory)
+{
+	static u32 sNumber;
+	u32* words = memory;
+	int wrong = 0;
+	int i;
+
+	sNumber += 1000;
+	for (i = 0; i < 16; i++)
+		words[i] = sNumber + i;
+	wmb();
+	copy(address, CARD_BUFFER, 64, 0);
+	copy(CARD_BUFFER, address + PAGE_SIZE / 2, 64, COPY_TO_MEMORY);
+	for (i = 0; i < 16; i++)
+		wrong += words[PAGE_SIZE / 8 + i] != sNumber + i;
+	CHECK(wrong == 0);
+}
+#endif
+
+
 void
 test_qemu_card(void)
 {
@@ -257,6 +280,9 @@ test_qemu_card(void)
 	test_card_pages(card, pgprot_noncached(PAGE_KERNEL));
 	/* the same place in another order of types */
 	test_card_pages(card, PAGE_KERNEL);
+#ifdef R5_WITH_LINUX
+	test_ttm_addresses(&card->dev, true, look_at_page);
+#endif
 	free_irq(irq, &sCard);
 	pci_free_irq_vectors(card);
 	iounmap(sCard.registers);

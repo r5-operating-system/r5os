@@ -166,7 +166,7 @@ struct ctl_table {
 #define pci_bus_alloc_resource(bus, place, size, align, first, mask, function, \
 		data) \
 	((void)(bus), (void)(place), (void)(function), (void)(data), -ENOMEM)
-#define release_resource(place)	((void)(place), 0)
+#define release_resource(place)	({ (void)(place); 0; })
 #define pnp_range_reserved(first, end)	((void)(first), (void)(end), 0)
 #define pci_rebar_size_supported(device, bar, size) \
 	((void)(device), (void)(bar), (void)(size), false)

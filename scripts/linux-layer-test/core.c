@@ -15,6 +15,7 @@
 #include <drm/drm_ioctl.h>
 #include <linux/gpu_buddy.h>
 
+#include "drm_test.h"
 #include "test.h"
 
 #define USER(offset)	((void __user*)(TEST_USER_BASE + (offset)))
@@ -23,9 +24,7 @@
 /* the driver's own call: makes a buffer and answers its number */
 #define CALL_MAKE		DRM_IOR(DRM_COMMAND_BASE, u32)
 
-/* of drm_drv.c and buddy.c; R5's shell calls them, too */
-int lx_module_drm_core_init(void);
-void lx_module_drm_core_exit(void);
+/* of buddy.c; R5's shell calls them, too */
 int lx_module_gpu_buddy_module_init(void);
 void lx_module_gpu_buddy_module_exit(void);
 
@@ -68,7 +67,7 @@ make_buffer(struct drm_device* device, void* data, struct drm_file* file)
 }
 
 
-static void
+void
 card_gone(struct drm_device* device)
 {
 	sCards--;
@@ -119,8 +118,8 @@ parent_gone(struct device* device)
 }
 
 
-static struct drm_device*
-plug(const struct drm_driver* driver)
+struct drm_device*
+plug_card(const struct drm_driver* driver)
 {
 	struct device* parent = kzalloc_obj(*parent);
 	struct drm_device* device;
@@ -144,15 +143,16 @@ plug(const struct drm_driver* driver)
 
 
 /* what R5's shell does for a program that opens the card */
-static struct file*
+struct file*
 open_card(struct drm_minor* minor)
 {
-	struct file* file = anon_inode_getfile("card", &kFile, NULL, O_RDWR);
+	const struct file_operations* calls = minor->dev->driver->fops;
+	struct file* file = anon_inode_getfile("card", calls, NULL, O_RDWR);
 	int status;
 
 	BUG_ON(IS_ERR(file));
 	file->f_inode->i_rdev = MKDEV(DRM_MAJOR, minor->index);
-	status = kFile.open(file->f_inode, file);
+	status = calls->open(file->f_inode, file);
 	if (status == 0)
 		return file;
 
@@ -344,7 +344,7 @@ test_drm_core(void)
 
 	CHECK(lx_module_drm_core_init() == 0);
 
-	device = plug(&kDriver);
+	device = plug_card(&kDriver);
 	CHECK(strcmp(dev_name(device->primary->kdev), "card0") == 0);
 	CHECK(strcmp(dev_name(device->render->kdev), "renderD128") == 0);
 	CHECK(device->primary->kdev->parent == device->dev);
@@ -379,7 +379,7 @@ test_drm_core(void)
 	CHECK(sCards == 0 && sParents == 0 && atomic_read(&sBuffers) == 0);
 
 	/* a card for many */
-	sCrowded = plug(&kDriver);
+	sCrowded = plug_card(&kDriver);
 	CHECK(drm_dev_register(sCrowded, 0) == 0);
 	run_threads(8, crowd);
 	flush_delayed_fput();
@@ -389,11 +389,11 @@ test_drm_core(void)
 	CHECK(sCards == 0 && sParents == 0);
 
 	/* who wants a screen does not start */
-	device = plug(&kScreenDriver);
+	device = plug_card(&kScreenDriver);
 	CHECK(drm_dev_register(device, 0) == -EOPNOTSUPP);
 	drm_dev_put(device);
 	/* and does when the card says that it has none */
-	device = plug(&kScreenDriver);
+	device = plug_card(&kScreenDriver);
 	device->driver_features &= ~DRIVER_MODESET;
 	CHECK(drm_dev_register(device, 0) == 0);
 	drm_dev_unregister(device);

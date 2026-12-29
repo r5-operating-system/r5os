@@ -438,6 +438,15 @@ test_registers(void)
 /* #pragma mark - memory for the card */
 
 
+#ifdef R5_WITH_LINUX
+static void
+look_at_page(dma_addr_t address, void* memory)
+{
+	CHECK(host_card_sees(address, true) == memory);
+}
+#endif
+
+
 static void
 test_dma_mode(int mode)
 {
@@ -487,6 +496,10 @@ test_dma_mode(int mode)
 	CHECK(memory != NULL && memory[8 * SZ_1M - 1] == 0);
 	dma_free_coherent(device, 8 * SZ_1M, memory, address);
 	CHECK(dma_alloc_coherent(device, ~0ul, &address, GFP_KERNEL) == NULL);
+
+#ifdef R5_WITH_LINUX
+	test_ttm_addresses(device, false, look_at_page);
+#endif
 
 	/* a list of pieces, and one that stops halfway */
 	CHECK(sg_alloc_table(&table, 200, GFP_KERNEL) == 0);

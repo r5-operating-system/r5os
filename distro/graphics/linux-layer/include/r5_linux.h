@@ -221,6 +221,11 @@ struct rcu_head {
 #define SIZE_MAX	ULONG_MAX
 
 #define CONFIG_HZ	1000
+/*	What the layer is for. Without these a file of Linux still builds, but it
+	leaves out what only this processor needs, such as emptying its caches. */
+#define CONFIG_X86		1
+#define CONFIG_X86_64	1
+#define CONFIG_64BIT	1
 #define BITS_PER_LONG	64
 #define BITS_PER_LONG_LONG	64
 #define BITS_PER_BYTE	8

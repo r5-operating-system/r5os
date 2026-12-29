@@ -284,10 +284,11 @@ int pcie_set_readrq(struct pci_dev *dev, int size);
 bool lx_pci_irq_is_message(unsigned int irq);
 /* after the last driver: forgets every device */
 void lx_pci_exit(void);
+/* the card stays on */
+#define pci_set_power_state(dev, state)	({ (void)(dev); 0; })
 /* SPDX-SnippetEnd */
 #define pci_restore_msi_state(dev)	do { } while (0)
 #define pci_restore_config_space(dev)	do { } while (0)
-#define pci_set_power_state(dev, state)	0
 #define pci_wake_from_d3(dev, enable)	0
 #define pci_prepare_to_sleep(dev)	0
 #define pci_back_from_sleep(dev)	0

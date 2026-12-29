@@ -60,7 +60,8 @@ fls64(u64 value)
 /* the first bit is 0, and there has to be one */
 #define __ffs(value)		((unsigned long)__builtin_ctzl(value))
 #define __ffs64(value)		__ffs(value)
-#define __fls(value)		((unsigned long)(63 - __builtin_clzl(value)))
+/* the last bit makes no difference, but for 0, which TTM asks for: 0 */
+#define __fls(value)		((unsigned long)(63 - __builtin_clzl((value) | 1ul)))
 #define ffz(value)		__ffs(~(unsigned long)(value))
 
 #define rounddown_pow_of_two(n)	(1ul << ilog2(n))

@@ -139,9 +139,10 @@ void test_drm_device(void);
 void test_vma_manager(void);
 void test_share(void);
 
-/* core.c and screen.c */
+/* core.c, ttm.c and screen.c */
 void test_drm_core(void);
 void test_buddy(void);
+void test_ttm(void);
 void test_no_screen(void);
 
 /* memory.c */
@@ -159,6 +160,10 @@ void test_xarray_readers(void);
 		if (!(c)) \
 			host_fail(__FILE_NAME__ ":" __stringify(__LINE__) ": " #c); \
 	} while (0)
+
+/* ttm.c: shows the pages that TTM gives a card, one by one; low: below 4 GiB */
+void test_ttm_addresses(struct device* device, bool low,
+	void (*look)(dma_addr_t address, void* memory));
 #endif
 
 
