@@ -233,6 +233,7 @@ test_waiting(Program& a, Program& b)
 }
 
 
+#ifndef R5_I915_SCREEN
 /* The computer goes off while a program draws. */
 static void
 test_rest(Program& a)
@@ -250,6 +251,7 @@ test_rest(Program& a)
 	CHECK(submit_commands(a, CARD_VA, kCommandBytes, 1) == ECANCELED);
 	leave(a);
 }
+#endif
 
 
 /* A buffer at a place where another one was, while a job still has that one. */
@@ -867,10 +869,13 @@ i915_one_by_one(void)
 	test_lost(a, b);
 	stop();
 
+#ifndef R5_I915_SCREEN
+	// with the screens i915.c does this as its last thing, power_off()
 	start();
 	memset(&a, 0, sizeof(a));
 	test_rest(a);
 	stop();
+#endif
 }
 
 

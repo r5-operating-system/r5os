@@ -94,6 +94,9 @@ using R5Shell::File;
 
 static const int kPrograms = 6;
 static const uint32 kChain = 24;		/* jobs of one program */
+/* A job may use the engine for 10 seconds, and programs that hang at the same time
+ * share it. Four of them needed 45 seconds, and the rest waits behind them. */
+static const bigtime_t kLongest = 120000000;
 static const uint32 kShares = 32;
 static const uint64 kData = CARD_VA + 4 * B_PAGE_SIZE;
 
@@ -280,7 +283,7 @@ Program::Buffer(uint32 pages, uint64 va, uint32* _handle)
 	in.map_bytes = bo.bytes;
 	bigtime_t start = system_time();
 	while (Call(R5_GPU_VA_MAP, &in, sizeof(in)) != B_OK) {
-		CHECK(system_time() - start < 20000000);
+		CHECK(system_time() - start < kLongest);
 		usleep(100);
 	}
 	CHECK(Call(R5_GPU_BO_MAP, &bo, sizeof(bo)) == B_OK);
@@ -427,18 +430,18 @@ Program::Chain(bool hang)
 	status_t status;
 	switch (random_below(3)) {
 		case 0:
-			status = Sync(R5_GPU_SYNCOBJ_WAIT, 1, first + kChain, 20000000);
+			status = Sync(R5_GPU_SYNCOBJ_WAIT, 1, first + kChain, kLongest);
 			break;
 		case 1:
 		{
 			r5_gpu_fence in = make<r5_gpu_fence>();
 			in.version = R5_GPU_SEQUENCE_VERSION;
 			in.sequence = last;
-			in.timeout_us = 20000000;
+			in.timeout_us = kLongest;
 			status = Call(R5_GPU_FENCE_WAIT, &in, sizeof(in));
 			if (status == B_OK) {
 				status = Sync(R5_GPU_SYNCOBJ_WAIT, 1, first + kChain,
-					20000000);
+					kLongest);
 			}
 			break;
 		}
@@ -449,7 +452,7 @@ Program::Chain(bool hang)
 			uint32 flags;
 			while (page_point(page, 1, &flags) < first + kChain
 				&& (flags & R5_GPU_FENCE_GONE) == 0) {
-				CHECK(system_time() - start < 20000000);
+				CHECK(system_time() - start < kLongest);
 				usleep(50);
 			}
 			status = (flags & R5_GPU_FENCE_GONE) != 0 ? ECANCELED : B_OK;
@@ -513,7 +516,7 @@ Program::GiveAway(uint32 expected)
 		}
 		pthread_mutex_unlock(&gShareLock);
 	}
-	status = Sync(R5_GPU_SYNCOBJ_WAIT, 1, kChain + 10, 20000000);
+	status = Sync(R5_GPU_SYNCOBJ_WAIT, 1, kChain + 10, kLongest);
 	CHECK(status == B_OK || (status == ECANCELED && card_goes()));
 }
 
@@ -528,7 +531,7 @@ Program::Renew()
 	r5_gpu_fence in = make<r5_gpu_fence>();
 	in.version = R5_GPU_SEQUENCE_VERSION;
 	in.sequence = last;
-	in.timeout_us = 20000000;
+	in.timeout_us = kLongest;
 	status_t status = Call(R5_GPU_FENCE_WAIT, &in, sizeof(in));
 	if (status == B_OK)
 		status = Call(R5_GPU_CTX_CREATE, &context, sizeof(context));
@@ -570,7 +573,7 @@ kill(Program* program)
 	}
 	bigtime_t start = system_time();
 	host_interrupt(tHostTeam, true);
-	status_t status = program->Sync(R5_GPU_SYNCOBJ_WAIT, 1, 900, 20000000);
+	status_t status = program->Sync(R5_GPU_SYNCOBJ_WAIT, 1, 900, kLongest);
 	CHECK(status == B_INTERRUPTED || status == ECANCELED);
 	lx_haiku_wait_for_thread(program->helper);
 	CHECK(system_time() - start < 5000000);
@@ -657,7 +660,7 @@ app_server_main(void*)
 		r5_gpu_fence wait = make<r5_gpu_fence>();
 		wait.version = R5_GPU_SEQUENCE_VERSION;
 		wait.sequence = busy.sequence;
-		wait.timeout_us = 20000000;
+		wait.timeout_us = kLongest;
 		status_t status = self.Call(R5_GPU_FENCE_WAIT, &wait, sizeof(wait));
 		CHECK(status == B_OK || (status == ECANCELED && card_goes()));
 		r5_gpu_bo bo = make<r5_gpu_bo>();
