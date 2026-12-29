@@ -113,33 +113,6 @@ jobs:
           ./build/r5-hash-test.exe
           ./build/r5-room-test.exe
 
-      # It runs as administrator from a folder like Downloads: it may only be
-      # linked to DLLs that Windows takes from System32 whatever lies next to
-      # the program (KnownDLLs, and the C library's API sets).
-      - name: No DLL from the program's own folder
-        run: |
-          set -o pipefail
-          objdump -p build/R5Setup.exe | tr -d '\r' \
-            | sed -n 's/.*DLL Name: //p' | sort -u | tee imports.txt
-          test -s imports.txt
-          if grep -vixE "(kernel32|user32|gdi32|advapi32|shell32|ole32|oleaut32|comdlg32)\.dll|api-ms-win-crt-.*\.dll" imports.txt; then
-            echo "R5Setup.exe is linked to a DLL that can lie next to it"
-            exit 1
-          fi
-          # Files that are no DLLs under the names it uses: one that is
-          # loaded stops the program.
-          mkdir planted
-          cp build/R5Setup.exe planted/
-          for name in winhttp crypt32 bcrypt d2d1 dwrite windowscodecs dwmapi \
-              oleacc icu version uxtheme propsys cryptbase profapi; do
-            echo "not a DLL" > planted/$name.dll
-          done
-          ./planted/R5Setup.exe --screenshot welcome planted/welcome.png
-          test -s planted/welcome.png
-          ./planted/R5Setup.exe --tool download release | grep "^R5_RELEASE_TAG="
-          ./planted/R5Setup.exe --tool locale | grep "^R5_TIMEZONE=."
-          rm -r planted
-
       # The program's window, one PNG per screen (with R5's shadow), for
       # the owner to compare with the approved mockup.
       - name: Screens of the program
@@ -971,3 +944,30 @@ jobs:
             throw "a file on an NTFS volume changed after the undo"
           }
           "After the undo the disk is as it was, files unchanged."
+
+      # It runs as administrator from a folder like Downloads: it may only be
+      # linked to DLLs that Windows takes from System32 whatever lies next to
+      # the program (KnownDLLs, and the C library's API sets).
+      - name: No DLL from the program's own folder
+        run: |
+          set -o pipefail
+          objdump -p build/R5Setup.exe | tr -d '\r' \
+            | sed -n 's/.*DLL Name: //p' | sort -u | tee imports.txt
+          test -s imports.txt
+          if grep -vixE "(kernel32|user32|gdi32|advapi32|shell32|ole32|oleaut32|comdlg32)\.dll|api-ms-win-crt-.*\.dll" imports.txt; then
+            echo "R5Setup.exe is linked to a DLL that can lie next to it"
+            exit 1
+          fi
+          # Files that are no DLLs under the names it uses: one that is
+          # loaded stops the program.
+          mkdir planted
+          cp build/R5Setup.exe planted/
+          for name in winhttp crypt32 bcrypt d2d1 dwrite windowscodecs dwmapi \
+              oleacc icu version uxtheme propsys cryptbase profapi; do
+            echo "not a DLL" > planted/$name.dll
+          done
+          ./planted/R5Setup.exe --screenshot welcome planted/welcome.png
+          test -s planted/welcome.png
+          ./planted/R5Setup.exe --tool download release | grep "^R5_RELEASE_TAG="
+          ./planted/R5Setup.exe --tool locale | grep "^R5_TIMEZONE=."
+          rm -r planted
