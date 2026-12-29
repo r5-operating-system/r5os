@@ -10,14 +10,34 @@
 #define GPU_DRIVER_H
 
 
+#include <Drivers.h>
 #include <OS.h>
 
 #include "r5_core.h"
+
+struct drm_device;
 
 
 struct gpu_driver_card {
 	uint16		vendor;
 	uint16		device;
+	// where it is on the bus
+	uint8		bus;
+	uint8		slot;
+	uint8		function;
+};
+
+
+/*	The screens of a card whose core runs them (Screen.cpp). Start() comes after
+	the core's, and gives the name of the node. The node closes before the core
+	stops.
+*/
+struct gpu_driver_screen {
+	// whether all is there that app_server needs for it
+	bool				(*can_be_used)();
+	const char*			(*start)(const gpu_driver_card& card,
+							r5_core_card* core);
+	device_hooks*		hooks;
 };
 
 
@@ -39,14 +59,33 @@ struct gpu_driver_maker {
 	status_t			(*take)(gpu_driver_card* _card);
 	void				(*give_back)();
 	// R5_CORE_*. With "video" also the engines for video, where the card has them.
-	int					(*start)(bool video, r5_core_card** _core);
+	// With "screen" the core runs the screens too, and the picture of the
+	// computer's firmware goes.
+	int					(*start)(bool video, bool screen, r5_core_card** _core);
 	void				(*stop)(r5_core_card* core);
 	// The computer restarts or goes off, and nothing else stops the card. Or
 	// NULL: the driver of the screen does it.
 	void				(*rest)(r5_core_card* core);
+
+	// These are NULL when another driver has the screens of the card. The node is
+	// "screen_node" and the place on the bus.
+	const gpu_driver_screen*	screen;
+	const char*			screen_node;
+	drm_device*			(*screen_device)(r5_core_card* core);
 };
 
 extern const gpu_driver_maker kMaker;
+
+
+/*!	Runs the function in a thread of the kernel of its own, waits for it, and
+	gives its answer.
+*/
+status_t gpu_driver_run(status_t (*function)(void* data), void* data,
+	const char* name);
+/*!	A screen shows a picture of this driver. Until somebody says so, the next start
+	of the computer leaves the card alone.
+*/
+void gpu_driver_start_is_good();
 
 
 #endif	// GPU_DRIVER_H
