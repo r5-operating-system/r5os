@@ -22,8 +22,45 @@
 #include <GraphicsDefs.h>
 
 #include "AggCompOpAdapter.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "comp_op.h"
+// SPDX-SnippetEnd
 
 class PatternHandler;
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+
+/*!	comp_op() in the form of AGG's comp_op_rgba_*, for AggCompOpAdapter. AGG's
+	own are for premultiplied colours, and the ones here are straight (#6416).
+*/
+template<int kOp, typename ColorType, typename Order>
+struct StraightCompOp {
+	typedef ColorType						color_type;
+	typedef Order							order_type;
+	typedef typename ColorType::value_type	value_type;
+
+	static void
+	blend_pix(value_type* p, unsigned red, unsigned green, unsigned blue,
+		unsigned alpha, unsigned cover)
+	{
+		const comp_op_pixel source = { (int32)red, (int32)green, (int32)blue,
+			(int32)alpha };
+		const comp_op_pixel destination = { p[Order::R], p[Order::G],
+			p[Order::B], p[Order::A] };
+		const comp_op_pixel result = comp_op(kOp, destination, source,
+			(int32)cover);
+		p[Order::R] = (value_type)result.r;
+		p[Order::G] = (value_type)result.g;
+		p[Order::B] = (value_type)result.b;
+		p[Order::A] = (value_type)result.a;
+	}
+};
+
+// SPDX-SnippetEnd
 
 class PixelFormat {
  public:
@@ -32,19 +69,34 @@ class PixelFormat {
 	typedef agg::rendering_buffer::row_data	row_data;
 	typedef agg::order_bgra					order_type;
 
-	typedef agg::comp_op_rgba_src_in<color_type, order_type>	comp_src_in;
-	typedef agg::comp_op_rgba_src_out<color_type, order_type>	comp_src_out;
-	typedef agg::comp_op_rgba_src_atop<color_type, order_type>	comp_src_atop;
-	typedef agg::comp_op_rgba_dst_over<color_type, order_type>	comp_dst_over;
-	typedef agg::comp_op_rgba_dst_in<color_type, order_type>	comp_dst_in;
-	typedef agg::comp_op_rgba_dst_out<color_type, order_type>	comp_dst_out;
-	typedef agg::comp_op_rgba_dst_atop<color_type, order_type>	comp_dst_atop;
-	typedef agg::comp_op_rgba_xor<color_type, order_type>		comp_xor;
-	typedef agg::comp_op_rgba_clear<color_type, order_type>		comp_clear;
-	typedef agg::comp_op_rgba_difference<color_type, order_type>
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	typedef StraightCompOp<COMP_OP_SOURCE_IN, color_type, order_type>
+		comp_src_in;
+	typedef StraightCompOp<COMP_OP_SOURCE_OUT, color_type, order_type>
+		comp_src_out;
+	typedef StraightCompOp<COMP_OP_SOURCE_ATOP, color_type, order_type>
+		comp_src_atop;
+	typedef StraightCompOp<COMP_OP_DESTINATION_OVER, color_type, order_type>
+		comp_dst_over;
+	typedef StraightCompOp<COMP_OP_DESTINATION_IN, color_type, order_type>
+		comp_dst_in;
+	typedef StraightCompOp<COMP_OP_DESTINATION_OUT, color_type, order_type>
+		comp_dst_out;
+	typedef StraightCompOp<COMP_OP_DESTINATION_ATOP, color_type, order_type>
+		comp_dst_atop;
+	typedef StraightCompOp<COMP_OP_XOR, color_type, order_type>
+		comp_xor;
+	typedef StraightCompOp<COMP_OP_CLEAR, color_type, order_type>
+		comp_clear;
+	typedef StraightCompOp<COMP_OP_DIFFERENCE, color_type, order_type>
 		comp_difference;
-	typedef agg::comp_op_rgba_lighten<color_type, order_type>	comp_lighten;
-	typedef agg::comp_op_rgba_darken<color_type, order_type>	comp_darken;
+	typedef StraightCompOp<COMP_OP_LIGHTEN, color_type, order_type>
+		comp_lighten;
+	typedef StraightCompOp<COMP_OP_DARKEN, color_type, order_type>
+		comp_darken;
+	// SPDX-SnippetEnd
 
 	typedef AggCompOpAdapter<comp_src_in, agg_buffer>		alpha_src_in;
 	typedef AggCompOpAdapter<comp_src_out, agg_buffer>		alpha_src_out;

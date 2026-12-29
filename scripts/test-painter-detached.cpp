@@ -4,7 +4,8 @@
  */
 
 /*!	#5907: app_server's own Painter without a buffer (case 6: #6416, a
-	transparent fill under a transform). FillRegion() below is
+	transparent fill under a transform; case 7: #6416, the B_ALPHA_COMPOSITE_*
+	functions in Painter, the Skia raster blend and the shader). FillRegion() is
 	the test of DrawingEngine::FillRegion(), word for word. Run by
 	scripts/test-painter-detached.sh, which links the real Painter.cpp:
 	  test-painter-detached [case]
@@ -15,6 +16,8 @@
 #include "Painter.h"
 #include "RenderingBuffer.h"
 #include "ServerFont.h"
+#include "SkiaRasterBlend.h"
+#include "comp_op.h"
 
 #include <Region.h>
 
@@ -154,6 +157,221 @@ Transparent(Painter& painter, TestBuffer& pixels)
 }
 
 
+// The shader's types, as far as compOp() uses them.
+struct int3 {
+	int	r, g, b;
+
+	int3(int red, int green, int blue) : r(red), g(green), b(blue) {}
+	int3 operator+(const int3& o) const
+		{ return int3(r + o.r, g + o.g, b + o.b); }
+	int3 operator+(int i) const { return int3(r + i, g + i, b + i); }
+	int3 operator*(int i) const { return int3(r * i, g * i, b * i); }
+	int3 operator/(int i) const { return int3(r / i, g / i, b / i); }
+};
+
+
+struct int4 {
+	union {
+		struct {
+			int	r, g, b;
+		};
+		int3	rgb;
+	};
+	int	a;
+
+	int4(int all) : rgb(all, all, all), a(all) {}
+	int4(const int3& color, int alpha) : rgb(color), a(alpha) {}
+	int4(const int4& o) : rgb(o.rgb), a(o.a) {}
+	int4& operator=(const int4& o) { rgb = o.rgb; a = o.a; return *this; }
+};
+
+
+static inline int imin(int a, int b) { return a < b ? a : b; }
+static inline int imax(int a, int b) { return a > b ? a : b; }
+
+#include "shader_comp_op.h"
+
+
+static bool
+Near(double a, double b, double limit)
+{
+	return a - b <= limit && b - a <= limit;
+}
+
+
+/*!	The Porter-Duff and blend formulas of W3C Compositing and Blending 1, on
+	premultiplied colours from 0 to 1. Returns the premultiplied result.
+*/
+static double
+Reference(int op, double d, double da, double s, double sa)
+{
+	double dp = d * da;
+	double sp = s * sa;
+	switch (op) {
+		case COMP_OP_SOURCE_IN: return sp * da;
+		case COMP_OP_SOURCE_OUT: return sp * (1 - da);
+		case COMP_OP_SOURCE_ATOP: return sp * da + dp * (1 - sa);
+		case COMP_OP_DESTINATION_OVER: return dp + sp * (1 - da);
+		case COMP_OP_DESTINATION_IN: return dp * sa;
+		case COMP_OP_DESTINATION_OUT: return dp * (1 - sa);
+		case COMP_OP_DESTINATION_ATOP: return dp * sa + sp * (1 - da);
+		case COMP_OP_XOR: return sp * (1 - da) + dp * (1 - sa);
+		case COMP_OP_CLEAR: return 0;
+	}
+	double high = s > d ? s : d;
+	double low = s > d ? d : s;
+	double mix = op == COMP_OP_DIFFERENCE ? high - low
+		: op == COMP_OP_LIGHTEN ? high : low;
+	return sp * (1 - da) + dp * (1 - sa) + mix * sa * da;
+}
+
+
+static uint32
+Pack(const comp_op_pixel& c)
+{
+	return ((uint32)c.a << 24) | ((uint32)c.r << 16) | ((uint32)c.g << 8)
+		| (uint32)c.b;
+}
+
+
+static uint32
+RasterBlend(int op, uint32 destination, const rgb_color& source)
+{
+	r5_raster_blend blend;
+	blend.mode = 10;
+	blend.alphaKind = op + 4;
+	blend.solid = 1;
+	blend.high[0] = source.red;
+	blend.high[1] = source.green;
+	blend.high[2] = source.blue;
+	blend.high[3] = source.alpha;
+	uint32 row[16];
+	for (int i = 0; i < 16; i++)
+		row[i] = destination;
+	r5_raster_plane plane;
+	plane.bits = (const uint8*)row;
+	plane.bytesPerRow = sizeof(row);
+	plane.width = 16;
+	plane.height = 1;
+	r5_raster_blend_rect(blend, plane, 0, 0, 15, 0);
+	return row[7];
+}
+
+
+static uint32
+PainterBlend(Painter& painter, alpha_function function, uint32 destination,
+	const rgb_color& source)
+{
+	for (uint32 i = 0; i < kWidth * kHeight; i++)
+		sPixels[i] = destination;
+	painter.SetHighColor(source);
+	painter.SetDrawingMode(B_OP_ALPHA);
+	painter.SetBlendingMode(B_PIXEL_ALPHA, function);
+	painter.FillRect(BRect(4, 4, 13, 13));
+	return sPixels[9 * kWidth + 9];
+}
+
+
+/*!	#6416: the B_ALPHA_COMPOSITE_* functions on straight colours, the same in
+	Painter, the Skia raster blend and the shader.
+*/
+static int
+Composite(Painter& painter, TestBuffer& pixels)
+{
+	static const struct {
+		alpha_function	function;
+		const char*		name;
+	} kOps[] = {
+		{ B_ALPHA_COMPOSITE_SOURCE_IN, "source in" },
+		{ B_ALPHA_COMPOSITE_SOURCE_OUT, "source out" },
+		{ B_ALPHA_COMPOSITE_SOURCE_ATOP, "source atop" },
+		{ B_ALPHA_COMPOSITE_DESTINATION_OVER, "destination over" },
+		{ B_ALPHA_COMPOSITE_DESTINATION_IN, "destination in" },
+		{ B_ALPHA_COMPOSITE_DESTINATION_OUT, "destination out" },
+		{ B_ALPHA_COMPOSITE_DESTINATION_ATOP, "destination atop" },
+		{ B_ALPHA_COMPOSITE_XOR, "xor" },
+		{ B_ALPHA_COMPOSITE_CLEAR, "clear" },
+		{ B_ALPHA_COMPOSITE_DIFFERENCE, "difference" },
+		{ B_ALPHA_COMPOSITE_LIGHTEN, "lighten" },
+		{ B_ALPHA_COMPOSITE_DARKEN, "darken" }
+	};
+	static const int kValues[] = { 0, 1, 58, 127, 128, 200, 254, 255 };
+	const int kCount = sizeof(kValues) / sizeof(kValues[0]);
+
+	BRegion all(BRect(0, 0, kWidth - 1, kHeight - 1));
+	painter.AttachToBuffer(&pixels);
+	painter.ConstrainClipping(&all);
+	painter.SetPattern(B_SOLID_HIGH);
+
+	int failed = 0;
+	for (int op = 0; op < 12; op++) {
+		int formula = 0;
+		int shader = 0;
+		int raster = 0;
+		int inPainter = 0;
+		for (int i = 0; i < kCount * kCount * kCount * kCount; i++) {
+			int dc = kValues[i % kCount];
+			int da = kValues[i / kCount % kCount];
+			int sc = kValues[i / kCount / kCount % kCount];
+			int sa = kValues[i / kCount / kCount / kCount];
+			comp_op_pixel d = { dc, 255 - dc, 77, da };
+			comp_op_pixel s = { sc, 255 - sc, 31, sa };
+			for (int cov = 0; cov < 256; cov += 51) {
+				comp_op_pixel r = comp_op(op, d, s, cov);
+				double c = cov / 255.0;
+				double want = Reference(op, dc / 255.0, da / 255.0,
+					sc / 255.0, sa / 255.0) * c + dc / 255.0 * da / 255.0
+						* (1 - c);
+				double wantAlpha = Reference(op, 1, da / 255.0, 1, sa / 255.0);
+				if (op == COMP_OP_DIFFERENCE) {
+					// two whites have no difference, the alpha is the union
+					wantAlpha = (da + sa - da * sa / 255.0) / 255.0;
+				}
+				wantAlpha = wantAlpha * c + da / 255.0 * (1 - c);
+				// rounded twice at an edge
+				if (r.r < 0 || r.r > 255 || r.a < 0 || r.a > 255
+					|| !Near(r.a / 255.0, wantAlpha, 1.6 / 255)
+					|| !Near(r.r * r.a / 65025.0, want, 2.2 / 255))
+					formula++;
+				int4 g = compOp(op, int4(int3(d.r, d.g, d.b), d.a),
+					int4(int3(s.r, s.g, s.b), s.a), cov);
+				if (g.r != r.r || g.g != r.g || g.b != r.b || g.a != r.a)
+					shader++;
+			}
+			uint32 want = Pack(comp_op(op, d, s, 255));
+			rgb_color color = { (uint8)s.r, (uint8)s.g, (uint8)s.b,
+				(uint8)s.a };
+			if (RasterBlend(op, Pack(d), color) != want)
+				raster++;
+			if (PainterBlend(painter, kOps[op].function, Pack(d), color)
+					!= want)
+				inPainter++;
+		}
+		printf("%s %s: wrong: formula %d, shader %d, raster %d, Painter %d\n",
+			formula + shader + raster + inPainter == 0 ? "ok" : "FAILED",
+			kOps[op].name, formula, shader, raster, inPainter);
+		failed += formula + shader + raster + inPainter;
+	}
+
+	// steps 4 and 7 of the page: half white in a blue box, blue behind it
+	const rgb_color blue = { 58, 123, 213, 255 };
+	const rgb_color halfWhite = { 255, 255, 255, 128 };
+	uint32 r = RasterBlend(COMP_OP_SOURCE_IN, 0xff3a7bd5, halfWhite);
+	uint32 p = PainterBlend(painter, B_ALPHA_COMPOSITE_SOURCE_IN, 0xff3a7bd5,
+		halfWhite);
+	printf("half white in the box: raster %08x, Painter %08x\n", r, p);
+	failed += Check("half white in the box is ffffff, alpha 80",
+		r == 0x80ffffff && p == r);
+	r = RasterBlend(COMP_OP_DESTINATION_OVER, 0x80ffffff, blue);
+	p = PainterBlend(painter, B_ALPHA_COMPOSITE_DESTINATION_OVER, 0x80ffffff,
+		blue);
+	printf("blue behind it: raster %08x, Painter %08x\n", r, p);
+	failed += Check("blue behind half white is light blue",
+		r == 0xff9dbdea && p == r);
+	return failed != 0;
+}
+
+
 int
 main(int argc, char** argv)
 {
@@ -226,6 +444,9 @@ main(int argc, char** argv)
 
 		case 6:
 			return Transparent(painter, pixels);
+
+		case 7:
+			return Composite(painter, pixels);
 	}
 	return 2;
 }

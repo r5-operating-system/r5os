@@ -2575,7 +2575,7 @@ int
 SkiaPainter::_AlphaKind() const
 {
 	// PixelFormat::SetDrawingMode(): overlay and composite per alpha
-	// source; the other functions are AGG's comp ops (pixel alpha)
+	// source; the other functions are comp_op.h's (pixel alpha)
 	switch (fAlphaFncMode) {
 		case B_ALPHA_OVERLAY:
 			return fAlphaSrcMode == B_CONSTANT_ALPHA ? 0 : 2;

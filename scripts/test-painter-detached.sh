@@ -24,6 +24,7 @@ CXX=$G/cross-tools-x86_64/bin/x86_64-unknown-haiku-g++
 A=$W/distro/app_server
 S=$H/src/servers/app
 mkdir -p "$OUT"
+rm -f "$OUT"/*.o
 
 I=()
 for d in $A/drawing/Painter $A/drawing/Painter/bitmap_painter \
@@ -46,14 +47,27 @@ compile() {
 	"$CXX" -O1 -g -c -w -fPIC -ffunction-sections -fdata-sections \
 		-DARCH_x86_64 "${I[@]}" "$1" -o "$2" || exit 1
 }
+# from the output folder, so that it includes this checkout's PixelFormat.h
+cp "$S/drawing/Painter/drawing_modes/PixelFormat.cpp" "$OUT/PixelFormat.cpp"
+# compMix() and compOp() of the GPU's shader, as C++ for case 7
+awk '/^int compMix\(/ { on = 1 } /^\)SKSL";/ { on = 0 } on' \
+	"$A/skia/SkiaShaders.h" | sed 's/^int4* comp/static &/' \
+	> "$OUT/shader_comp_op.h"
+grep -q 'compOp(int op' "$OUT/shader_comp_op.h" || exit 1
+I+=(-iquote "$A/skia" -iquote "$OUT")
 compile "$PAINTER" "$OUT/Painter.o" &
+compile "$OUT/PixelFormat.cpp" "$OUT/PixelFormat.o" &
+compile "$A/skia/SkiaRasterBlend.cpp" "$OUT/SkiaRasterBlend.o" &
 compile "$W/scripts/test-painter-detached.cpp" "$OUT/test.o" &
 wait
-[ -f "$OUT/Painter.o" ] && [ -f "$OUT/test.o" ] || exit 1
+for o in Painter PixelFormat SkiaRasterBlend test; do
+	[ -f "$OUT/$o.o" ] || exit 1
+done
 
 # Painter's text and bitmap code asks for the rest of app_server; the test
 # never calls it, so those names stay without an address.
 g++ -no-pie -o "$OUT/test-painter-detached" "$OUT/test.o" "$OUT/Painter.o" \
+	"$OUT/PixelFormat.o" "$OUT/SkiaRasterBlend.o" \
 	"$O"/servers/app/drawing/Painter/libpainter.a \
 	"$O"/servers/app/drawing/PatternHandler.o \
 	"$O"/kits/interface/{Region,RegionSupport,Rect,Point,Size,AffineTransform}.o \
@@ -63,7 +77,7 @@ g++ -no-pie -o "$OUT/test-painter-detached" "$OUT/test.o" "$OUT/Painter.o" \
 	-Wl,-z,muldefs || exit 1
 
 fail=0
-for t in 0 1 2 3 4 5 6; do
+for t in 0 1 2 3 4 5 6 7; do
 	timeout 20 "$OUT/test-painter-detached" $t
 	status=$?
 	if [ $status -ne 0 ]; then
