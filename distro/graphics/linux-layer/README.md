@@ -226,7 +226,7 @@ What is not as on Linux:
 
 `scripts/test-linux-i915.sh` runs it on a PC. `intel_card.c` is a made-up card with graphics version 9: registers, a table of addresses, page tables, four engines that read real rings and commands, and the interrupt. `i915_shell.cpp` has the programs: they make buffers, give jobs, share, move a buffer while a job uses it, hang, and end with work still running. `intel_card_small.c` is the part that checks firmware and the one for video, with files that the test makes up; `i915_video.cpp` has jobs on both engines, the files that are missing or wrong, and four other cards of version 9. It runs once with a check of the memory and once with a check for threads that get in each other's way. `races.py` reads what the second one reports. It passes a word that `i915` reads with a mark and writes without one, as Linux does in many places, and a few pairs that it names with a reason. Anything else is a fault.
 
-`scripts/test-linux-amdgpu.sh` does the same for `amdgpu`, with the made-up card of `amd_card.c` (graphics 9.3, screens DCN 2.1). It needs `VFCT`, the video BIOS as the firmware of a computer gives it, and `FIRMWARE`, the folder with the files of the package; neither is in the repository. It runs four starts at the same time: a whole one, one without the screens, one that only rests, and one where the video engine does not answer. `STACK=1` says how much of its stack each thread needed.
+`scripts/test-linux-amdgpu.sh` does the same for `amdgpu`, with the made-up card of `amd_card.c` (graphics 9.3, screens DCN 2.1). It needs `VFCT`, the video BIOS as the firmware of a computer gives it, and `FIRMWARE`, the folder with the files of the package; neither is in the repository. It runs seven starts at the same time: a whole one, one without the screens, one that only rests, one where the video engine does not answer, one with programs that decode video, one on a card without that engine, and one without the firmware for it. The programs (`amdgpu_video.c`) give good jobs, jobs that may not go, and jobs that hang, and one changes its commands after they were checked. The made-up card reads those jobs through the program's own tables of addresses, and makes no picture. `STACK=1` says how much of its stack each thread needed.
 
 **A made-up card cannot show:** whether a picture is right, whether a real firmware file starts, the card's caches and its table of recent addresses, power and waking up, speed, faults in the design of a chip and what `i915` does about them, sensors, graphics versions 11 and 12, how long the screen waits for its interrupt, and whether `intel_extreme` and `i915` get along on one card.
 
@@ -236,7 +236,7 @@ What is not as on Linux:
 
 ## AMD's driver under the shell
 
-`amdgpu/` connects `amdgpu` in the same way, and Linux's files are not changed there either. **It compiles and links, and nothing of it has run.** There is no made-up card for it: `amdgpu` only starts with AMD's firmware and with a security processor that accepts it. So the first test is a real card.
+`amdgpu/` connects `amdgpu` in the same way, and Linux's files are not changed there either. It runs on the made-up card of `amd_card.c`. **No card has run a job through it yet.** Of the jobs, the test on a PC has only those for video; drawing needs a real card.
 
 | File | What |
 |---|---|
@@ -244,6 +244,7 @@ What is not as on Linux:
 | `r5_amdgpu.c` | Starting, stopping and coming to rest; files, buffers, addresses, sensors |
 | `r5_amdgpu_jobs.c` | Contexts, jobs and fences |
 | `r5_amdgpu_cs.c` | A job whose list is in the kernel already |
+| `r5_amdgpu_video.c`, `r5_amdgpu_video.h` | What a job for video may have in it, and the copy that the card runs |
 | `r5_amdgpu_info.c` | What `amdgpu` says about the card, into the kernel's memory |
 
 What is not as with Intel, or not as on Linux:
@@ -253,7 +254,9 @@ What is not as with Intel, or not as on Linux:
 - **No waiting inside a job,** with one part still open: when the memory for `amdgpu`'s own small jobs (changing page tables) is full, it waits for one of them.
 - **After a hang** the program gets a new context. The old one goes when its jobs are done.
 - **The shell has the order of jobs between programs,** so `amdgpu` does not add its own (`AMDGPU_GEM_CREATE_EXPLICIT_SYNC`).
-- **One ring,** for 3D. No calculating beside it and no copying for programs yet. The ring that decodes video, with its formats, is taken from `amdgpu` for every kind of card (`add_video()`), but the driver does not ask for it (`video` in `r5_amdgpu.h`): the jobs are writes to registers, and nothing of R5 checks them yet.
+- **One ring for 3D, and one for video.** No calculating beside it and no copying for programs yet. The ring that decodes video is there only with `video` in `r5_amdgpu.h`, with the formats that `amdgpu` names for the chip.
+- **Jobs for video are checked and copied.** On VCN 2 and 3 a job is a list of writes to registers. One register takes a command, and the kernel's own ring uses that same register with a command that writes any register of the card. Linux leaves the difference to the engine. R5 lets only the registers and the commands through that Mesa uses, and on VCN 4 and 5, where a job is a list of packages, only the packages for decoding. The check reads a copy, and the card runs that copy: at an address that a program cannot map, and that the card may only read. A program can have eight of these jobs waiting.
+- **Of two video engines a program gets the first.** The second one does not decode every format, and `amdgpu` would wait inside a job to change over.
 - **The card does not go to sleep by itself** (`amdgpu_runtime_pm`).
 
 ## Still to come
