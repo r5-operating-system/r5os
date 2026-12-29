@@ -11,8 +11,6 @@
 
 #include "r5_screens.h"
 
-#include <Accelerant.h>
-#include <OS.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <string.h>
