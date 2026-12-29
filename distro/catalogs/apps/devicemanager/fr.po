@@ -67,7 +67,6 @@ msgid "Turn on driver"
 msgstr "Activer le pilote"
 
 #, fuzzy
-#| msgid "(your packages)"
 msgctxt "TurnedOffWindow"
 msgid "%package% (your packages)"
 msgstr "(vos paquets)"
@@ -93,7 +92,6 @@ msgid "Properties"
 msgstr "Propriétés"
 
 #, fuzzy
-#| msgid "Turned-off drivers…"
 msgctxt "MainWindow"
 msgid "Turned-off drivers"
 msgstr "Pilotes désactivés…"
@@ -189,14 +187,14 @@ msgid "No driver is installed for this device. If you turned its driver off, Act
 msgstr "Aucun pilote n'est installé pour ce périphérique. Si vous avez désactivé son pilote, Action ▸ Pilotes désactivés permet de le réactiver."
 
 #, fuzzy
-msgctxt "MainWindow"
-msgid "The driver is turned on. It loads after a restart."
-msgstr "Le pilote est activé. Il se charge après un redémarrage."
-
-#, fuzzy
 msgctxt "PropertiesWindow"
 msgid "Unknown"
 msgstr "Inconnu"
+
+#, fuzzy
+msgctxt "MainWindow"
+msgid "The driver is turned on. It loads after a restart."
+msgstr "Le pilote est activé. Il se charge après un redémarrage."
 
 #, fuzzy
 msgctxt "MainWindow"
@@ -337,7 +335,6 @@ msgid "USB bus"
 msgstr "Bus USB"
 
 #, fuzzy
-#| msgid "© 2026 R5OS Contributors"
 msgctxt "AboutWindow"
 msgid "© 2026 R5 Operating System Contributors"
 msgstr "© 2026 R5OS Contributors"
@@ -448,7 +445,6 @@ msgid "MIT. Other systems may use and change it."
 msgstr "MIT. D'autres systèmes peuvent l'utiliser et le modifier."
 
 #, fuzzy
-#| msgid "About Device Manager"
 msgctxt "AboutWindow"
 msgid "Device Manager"
 msgstr "À propos du Gestionnaire de périphériques"
@@ -525,23 +521,29 @@ msgstr "Périphérique caché"
 
 #, fuzzy
 msgctxt "MainWindow"
-msgid "View"
-msgstr "Affichage"
-
-#, fuzzy
-msgctxt "MainWindow"
 msgid "Scan for hardware changes"
 msgstr "Rechercher les modifications matérielles"
 
+#. For example: Intel driver (i915)
 #, fuzzy
-msgctxt "PropertiesWindow"
-msgid "File size:"
-msgstr "Taille du fichier :"
+msgctxt "DeviceModel"
+msgid "%maker% driver (%driver%)"
+msgstr "Pilote %maker% (%driver%)"
+
+#, fuzzy
+msgctxt "MainWindow"
+msgid "View"
+msgstr "Affichage"
 
 #, fuzzy
 msgctxt "PropertiesWindow"
 msgid "This device is no longer connected."
 msgstr "Ce périphérique n'est plus connecté."
+
+#, fuzzy
+msgctxt "PropertiesWindow"
+msgid "File size:"
+msgstr "Taille du fichier :"
 
 #, fuzzy
 msgctxt "MainWindow"
@@ -554,7 +556,6 @@ msgid "[!] no driver, [off] driver turned off"
 msgstr "[!] aucun pilote, [off] pilote désactivé"
 
 #, fuzzy
-#| msgid "PCI bus %s, device %s, function %s"
 msgctxt "DeviceModel"
 msgid "PCI bus %bus%, device %device%, function %function%"
 msgstr "Bus PCI %s, périphérique %s, fonction %s"
@@ -593,6 +594,11 @@ msgstr "Détails du pilote…"
 msgctxt "AboutWindow"
 msgid "Hardware names"
 msgstr "Noms du matériel"
+
+#, fuzzy
+msgctxt "PropertiesWindow"
+msgid "Provider:"
+msgstr "Fournisseur :"
 
 #, fuzzy
 msgctxt "PropertiesWindow"

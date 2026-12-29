@@ -195,6 +195,8 @@ Card::_Activity(void* buffer, size_t length)
 	out.vram_total = fFacts.info.vram_bytes;
 	out.shared_total = file_memory_limit() * 2;
 	strlcpy(out.name, fFacts.name, sizeof(out.name));
+	if (fOps->name != NULL)
+		strlcpy(out.driver, fOps->name, sizeof(out.driver));
 	r5_gpu_engine_table engines;
 
 	bigtime_t now = system_time();

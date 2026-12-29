@@ -439,6 +439,8 @@ gpu_activity(int fd, int32 gpu, const BString& node,
 	activity.name[sizeof(activity.name) - 1] = '\0';
 	strlcpy(info->name, activity.name, sizeof(info->name));
 	strlcpy(info->node, node.String(), sizeof(info->node));
+	activity.driver[sizeof(activity.driver) - 1] = '\0';
+	strlcpy(info->driver, activity.driver, sizeof(info->driver));
 	info->time = (bigtime_t)activity.time;
 	info->vram_total = activity.vram_total;
 	info->vram_used = activity.vram_used;
@@ -602,6 +604,19 @@ r5_is_gpu_accelerated(void)
 	bool ok = ioctl(fd, R5_GPU_GET_INFO, &info, sizeof(info)) == 0;
 	close(fd);
 	return ok && gpu_draws(info.capabilities, driver);
+}
+
+
+const char*
+r5_gpu_maker_name(uint32 vendor)
+{
+	switch (vendor) {
+		case 0x8086:
+			return "Intel";
+		case 0x1002:
+			return "AMD";
+	}
+	return NULL;
 }
 
 
