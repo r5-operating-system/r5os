@@ -38,11 +38,6 @@
 #include "r5_i915_private.h"
 
 
-/*	How long a job may run, in milliseconds, as in R5's own drivers. The time that
-	it waits for the engine, or for another job, does not count. */
-#define JOB_LIMIT	10000
-
-
 /* page 0 has nothing, so that a program's mistake is found */
 #define FIRST_ADDRESS	0x1000ull
 
@@ -700,8 +695,6 @@ r5_i915_start(const struct r5_i915_host* host, struct r5_core_card** _card)
 	mutex_init(&card->submitting);
 	INIT_LIST_HEAD(&card->jobs);
 	INIT_DELAYED_WORK(&card->watch, i915_watch_jobs);
-	card->jobLimit = (u64)(host->job_limit != 0 ? host->job_limit : JOB_LIMIT)
-		* NSEC_PER_MSEC;
 	gR5I915Host = host;
 
 	status = lx_module_drm_core_init();

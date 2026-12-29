@@ -29,9 +29,6 @@ struct r5_i915_host {
 	/*	Also the engines for video, with the firmware that they need, and the
 		cards that came with that. 0: only the engine for 3D. */
 	int			video;
-	/*	How long a job may run, in milliseconds. 0: 10 seconds, as in R5's own
-		drivers. Another number is for tests. */
-	int			job_limit;
 	/*	On: from now on r5_i915_interrupt() may be called. Off: it is not, and no
 		call of it runs any more when this returns. */
 	void		(*take_interrupts)(void* cookie, int on);
