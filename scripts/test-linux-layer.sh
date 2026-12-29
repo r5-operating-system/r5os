@@ -56,6 +56,9 @@ for name in $(sed -n 's/^#include <\([^>]*\/[^>]*\)>.*/\1/p' \
 		|| { mkdir -p "$OUT/names/$(dirname "$name")"; : > "$OUT/names/$name"; }
 done
 
+python3 "$ROOT/distro/gpu-firmware/make-table.py" \
+	"$ROOT/scripts/linux-layer-test/firmware.tsv" "$OUT/r5_firmware_rows.h"
+
 build()
 {
 	local out="$OUT/$1"
@@ -81,6 +84,9 @@ build()
 		-Wno-tsan \
 		-fno-omit-frame-pointer "$@" "${SHELL_INC[@]}" -c \
 		"$ROOT/scripts/linux-layer-test/shell.cpp" -o "$out/shell.o" &
+	g++ -std=c++17 -g -O1 -Wall -Wextra -Werror "$@" -I"$OUT" -I"$LAYER/include" \
+		-I"$ROOT/distro/graphics/headers/private/r5gpu" -c \
+		"$LAYER/haiku/r5_firmware_list.cpp" -o "$out/r5_firmware_list.o" &
 	for file in host host_card host_user host_mmap; do
 		gcc "${flags[@]}" -Werror -I"$PORTED/include" -I"$LAYER/include" -c \
 			"$ROOT/scripts/linux-layer-test/$file.c" -o "$out/$file.o" &

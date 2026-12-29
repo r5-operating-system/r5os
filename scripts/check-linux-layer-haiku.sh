@@ -163,8 +163,12 @@ for file in "${NO_SCREEN[@]}"; do
 	compile_c "$file" "$OUT/no_screen/$(basename "$file" .c).o" &
 	jobs+=($!)
 done
+# the firmware that R5 has, for r5_firmware_list.cpp
+python3 "$ROOT/distro/gpu-firmware/make-table.py" \
+	"$ROOT/distro/gpu-firmware/firmware.tsv" "$OUT/r5_firmware_rows.h"
 for file in "$LAYER"/haiku/*.cpp "$PORTED"/haiku/*.cpp; do
-	compile_cpp "$file" "$OUT/$(basename "$file" .cpp).o" &
+	compile_cpp "$file" "$OUT/$(basename "$file" .cpp).o" \
+		-I"$OUT" -I"$ROOT/distro/graphics/headers/private/r5gpu" &
 	jobs+=($!)
 done
 # R5's shell, between the calls of a program and the core of a driver. It knows
@@ -279,8 +283,9 @@ check_core()
 	link "linux_$driver" "$OUT"/*.o "${screen[@]}" "$OUT"/shell/*.o "${objects[@]}"
 	echo "$driver links against Haiku's kernel: ${#objects[@]} files," \
 		"$(size "$OUT/linux_$driver" | awk 'NR == 2 { print $1 }') bytes of code"
-	[ "$driver" = i915 ] || return 0
-	if [ -e "$SHARE_HEADER/intel_extreme_share.h" ]; then
+	if [ "$driver" = amdgpu ]; then
+		r5_driver amdgpu amd_gpu Amd "${objects[@]}"
+	elif [ -e "$SHARE_HEADER/intel_extreme_share.h" ]; then
 		r5_driver i915 intel_gpu Intel "${objects[@]}"
 	else
 		echo "NOT BUILT: R5's driver intel_gpu, there is no intel_extreme_share.h"
@@ -316,6 +321,12 @@ for file in "${FILES[@]}"; do
 	jobs+=($!)
 done
 compile_cpp "$FROM/kernel.cpp" "$OUT/test/kernel.o" &
+jobs+=($!)
+# with the list of the test, as on the PC
+python3 "$ROOT/distro/gpu-firmware/make-table.py" "$FROM/firmware.tsv" \
+	"$OUT/test/r5_firmware_rows.h"
+compile_cpp "$LAYER/haiku/r5_firmware_list.cpp" "$OUT/r5_firmware_list.o" \
+	-I"$OUT/test" -I"$ROOT/distro/graphics/headers/private/r5gpu" &
 jobs+=($!)
 "${CC%gcc}g++" -O2 -Wall -Werror -MMD -MF "$OUT/test/run.d" \
 	"${FLAGS[@]}" "$FROM/run.cpp" "${CLOCKS[@]}" -o "$TESTS/linux_layer_run" &
