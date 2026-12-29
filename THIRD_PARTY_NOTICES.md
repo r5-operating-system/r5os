@@ -116,6 +116,12 @@ Location: `distro/rest/src/apps/activitymonitor` (`DataSource.cpp`, `DataSource.
 
 The files stay Haiku's, MIT, copyright the authors named in each file. The per-instance data sources (`CountInstances()`, `CopyForInstance()`, `Instance()`) and one temperature line per sensor follow RenkuOS (RenkuOS/Source, MIT) commit `2dc8ae6026`; the fixes to the thermal reader follow `99bfc39cd5` and `b62cf03e32`. Copyright atomozero. R5 reads the values through its own `BSensorRoster` instead of the thermal drivers, so the reader itself is not taken. The R5 lines are in SPDX snippets, MIT.
 
+### WebPositive fixes from RenkuOS
+
+Location: `distro/apps/webpositive/src/apps/webpositive` (`BrowserWindow.cpp`, `BrowserWindow.h`, `BrowserApp.cpp`, `BrowsingHistory.cpp`, `BrowsingHistory.h`, `URLInputGroup.cpp`, `CredentialsStorage.cpp`, `support/SettingsFile.cpp`, `support/SettingsFile.h`) and `distro/rest/src/kits/support/Url.cpp`.
+
+The files stay Haiku's, MIT, copyright the authors named in each file. Ported from RenkuOS (RenkuOS/Source, MIT), marked in SPDX snippets: `85e43bfff8` copyright 2026 Thomas Lindell (first in Krakty/Errata `c25a3352fe`), `bc3edeb23e` and `1bdef1c106` copyright 2026 Alan Shearer, `ce3712e4b4` copyright 2026 Ian Dumych, and `2dcfc0541` (#2346) copyright 2026 DruSatori. `SettingsFile.cpp` and `SettingsFile.h` are R5's, MIT; the way they replace a file follows `bc3edeb23e`.
+
 ### Registrar fix from RenkuOS
 
 Location: `distro/desktop/src/servers/registrar` (`TRoster.cpp`, `TRoster.h`) and `distro/desktop/src/tests/servers/registrar` (`is_app_registered_test.cpp`, `Jamfile`).
