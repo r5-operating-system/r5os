@@ -110,6 +110,12 @@ Location: `distro/desktop/src/servers/app` (`Desktop.cpp`, `DesktopSettings.cpp`
 
 The files stay Haiku's, MIT, copyright the authors named in each file. Ported from RenkuOS (RenkuOS/Source, MIT) commits `4147bce250` (#1229), `f39dfec79d` (#1231), `faebac4fc1` (#1232), `5b780e6053` (#1233), `5a1b4470b8` (#1255) and `9e006dea62` (#1230), copyright Ian (GitHub `idumych`), and `8ed3ee1e94`, copyright 2026 Ian Dumych. Those lines are in SPDX snippets with that copyright, MIT.
 
+### Web font fixes from RenkuOS
+
+Location: `distro/app_server` (`ServerFont.h`, `font/FontCache.cpp`, `font/FontCache.h`, `font/FontCacheEntry.cpp`, `font/FontCacheEntry.h`, `font/FontStyle.cpp`, `font/FontStyle.h`) and `distro/rest/src/servers/app/font` (`AppFontManager.cpp`, `FontManager.cpp`, `FontManager.h`, `GlobalFontManager.cpp`).
+
+The files stay Haiku's, MIT, copyright the authors named in each file. Ported from RenkuOS (RenkuOS/Source, MIT) commits `774c292e2b` and `afb1b2df0e` (#2372), copyright 2026 DruSatori, marked in SPDX snippets.
+
 ### ActivityMonitor temperatures from RenkuOS
 
 Location: `distro/rest/src/apps/activitymonitor` (`DataSource.cpp`, `DataSource.h`, `ActivityView.cpp`, `SystemInfo.cpp`, `SystemInfoHandler.cpp`).
