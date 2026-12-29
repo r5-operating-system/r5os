@@ -33,6 +33,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Tested:** `scripts/test-linux-i915.sh` with Linux 7.3.11 on the made-up card, once with the check of the memory and once with the one for threads. The card has two engines that take jobs now, and a small processor that checks firmware. Covered: a job on each engine, a long job that does not hold up the other engine, a job that waits for one on the other engine, a buffer that moves while the other engine uses it, a hang on the engine for video while a second program works on, random programs on both engines, the firmware there, missing, wrong for video, and refused; Skylake, Kaby Lake, Coffee Lake, Comet Lake and Gemini Lake; and the start without the setting. `scripts/test-r5-i915.sh`, `scripts/test-linux-layer.sh` and `scripts/test-r5-shell.cpp` pass. `scripts/check-linux-layer-haiku.sh` builds and links `intel_gpu` against Haiku's kernel. Earlier runs showed pairs of threads that `i915` has in Linux too; `races.py` names them now, with the reason, and six more runs of that test pass. One of them can read a job just after it was let go (#6430). One more was in R5's own layer: `rb_next()` read a word without protection that another thread can write at that moment. It reads it once now.
 - **Not tested:** a real card, a real firmware file and a decoded picture. Broxton and graphics versions 11 and 12 ran on no card, made up or real.
 
+## 2026-12-28 - GPU: a finished picture does not wait for the video decoder
+
+**Problem.** When a program shows an image, the kernel records on it the last job of the program, and app_server waits for that job. It did so for every ring. A video player decodes ahead on the video ring, so a finished picture would also wait for the decoding of a later one, and come too late.
+
+**What changed.** `BO_PRESENT_MARK` records only the last job on ring 0, where everything that is shown is drawn. The layout of the call is the same, so Mesa and the R5 DRM library do not change. The shell for the makers' own drivers (`gpu-shell`, 29 Dec 2026) has the same rule. `r5_sched_last()` had no other user and is gone. This is a part of step A7 of `docs/design/VIDEO-DECODE.md`.
+
+**Limits.** Nothing uses a second ring yet, so nobody sees a difference now.
+
+**Tested on the host** with the real `r5_gpu_core.cpp`: the mark names the drawing and not a video job after it, a file that only decodes has no mark, and app_server's reader needs one wait. `scripts/test-r5-shell.cpp` gives the shell and R5's core the same calls, and has a test of its own for this rule; with the old rule in the shell it fails. The file compiles with the R5 cross compiler. In R5 (images b118 and b119, QEMU, no graphics card; those images also had #6306 and #6339) the desktop, VulkanTeapot and WavePebble 3D are as before. The call is in the driver of the graphics card, so that test does not reach the change itself. **Not tested:** on a graphics card.
+
 ## 2026-12-29 - R5 Setup for Windows: the design document (#5495)
 
 - **Problem:** the design of R5 Setup for Windows was only in a pull request, and the review of the program (#5501) changed four things in it.
