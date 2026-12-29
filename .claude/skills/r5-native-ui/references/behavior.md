@@ -9,6 +9,36 @@ SPDX-License-Identifier: MIT
 What a Haiku window is expected to do, for the points that R5's own documents do
 not cover.
 
+## Lists, and the lines of a window
+
+The owner chose these rules for Tracker and for the lists of every program (29
+Dec 2026). The sizes are in `docs/LOOK.md`, "Tracker". They are for the plain
+font at 12 points and grow with it.
+
+- **Rows** are 30 high. A program that offers a choice has the same three as
+  Tracker: Compact (18), Normal (24) and Spacious (30).
+- **Column headings** are flat: 24 high, one line under them, no boxes. The
+  lines between columns show only while the pointer is on the headings.
+- **The selection** is a band from edge to edge in a light tint of the accent
+  color, gray in a window that is not active. It does not invert the text.
+- **Text beside the name** is lighter than the name, and the same in every
+  column. Dates come from `r5_recent_date_string()`. A long name ends in "…".
+- **One left line** for the first menu, the headings, the icons and the status
+  text.
+- **Scroll bars** are the theme's own, and are there only when something does
+  not fit. A window opens wide enough for its columns.
+- **The menu and the navigation or tool bar under it are one block.** No line
+  between them, one line under the last. A window with only a menu keeps the
+  line under the menu: `BMenuBar::SetBorders()` without `B_BOTTOM_BORDER` leaves
+  it out. Classic keeps every line of Haiku.
+- **With glass**, the menu, bar, headings and status line are glass. The list
+  never is.
+
+The code for this is in `src/kits/tracker/TrackerLook.h`, private to Tracker. Do
+not copy it into a second program: move what that program needs to `libr5ui`
+first, and let Tracker use it from there. An older program gets these rules when
+its window is worked on anyway.
+
 ## Menus
 
 A window with commands has a `BMenuBar`. The order is File, Edit, View, the
