@@ -524,7 +524,12 @@ heap_used()
 static void
 test_many_buffers(Program& a)
 {
+#ifdef __SANITIZE_THREAD__
+	// It compares every lock with all others that are held: minutes with 1000.
+	const uint32 kMany = 100;
+#else
 	const uint32 kMany = 5000;
+#endif
 	const uint64 va = CARD_VA + 0x10000000;
 	go_on(a, 20);
 	CHECK(a.Chain(false));
