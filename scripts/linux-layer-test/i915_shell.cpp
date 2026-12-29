@@ -118,7 +118,9 @@ test_answers(Program& a)
 
 	// the clock and nothing else: this card has no temperature of its own
 	r5_gpu_sensors sensors = make<r5_gpu_sensors>();
-	CHECK(a.Call(R5_GPU_GET_SENSORS, &sensors, sizeof(sensors)) == B_OK);
+	sensors.version = R5_GPU_SENSORS_VERSION;
+	CHECK(gCard->SensorControl(R5_GPU_GET_SENSORS, &sensors, sizeof(sensors))
+		== B_OK);
 	CHECK(sensors.count == 1
 		&& sensors.sensor[0].kind == R5_GPU_SENSOR_CLOCK_GFX);
 	CHECK(sensors.sensor[0].value >= 0 && sensors.sensor[0].value < 3000000);
