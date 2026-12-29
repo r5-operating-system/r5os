@@ -60,6 +60,8 @@ struct r5_core_bo {
 	struct drm_i915_gem_object* object;
 	struct r5_drm_bo own;
 	u64 lastJob;			/* the last one that lists it */
+	bool isForScreen;		/* no cache keeps what is written */
+	bool isOffered;			/* to the screens, r5_drm_screen.h */
 };
 
 struct r5_core_fence {
