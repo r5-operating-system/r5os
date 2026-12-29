@@ -29,6 +29,9 @@ struct r5_i915_host {
 	/*	Also the engines for video, with the firmware that they need, and the
 		cards that came with that. 0: only the engine for 3D. */
 	int			video;
+	/*	How long a job may run, in milliseconds. 0: 10 seconds, as in R5's own
+		drivers. Another number is for tests. */
+	int			job_limit;
 	/*	On: from now on r5_i915_interrupt() may be called. Off: it is not, and no
 		call of it runs any more when this returns. */
 	void		(*take_interrupts)(void* cookie, int on);
@@ -43,6 +46,9 @@ extern const struct r5_core_ops kI915Core;
 	"host" must stay where it is until r5_i915_stop(). R5_CORE_NOT_SUPPORTED: not
 	a card for this driver, or one that this connection does not know. */
 int r5_i915_start(const struct r5_i915_host* host, struct r5_core_card** _card);
+/*	For shutdown and restart: gives the card no more jobs, waits a moment for those
+	that run, and stops the engines, as Linux does. Nothing starts again after it. */
+void r5_i915_rest(struct r5_core_card* card);
 /* every file, buffer and fence is given back already */
 void r5_i915_stop(struct r5_core_card* card);
 /*	In the interrupt, and after the master interrupt was switched off; "master" is

@@ -100,7 +100,7 @@ python3 "$ROOT/scripts/linux-core.py" deps "$OUT/${kind%% *}" \
 	exit 0; }
 for kind in ${KINDS:-memory races}; do
 	# races.py says which of the races count
-	TSAN_OPTIONS="exitcode=0" timeout $((SECONDS_LONG * 4 + 180)) \
+	TSAN_OPTIONS="exitcode=0" timeout $((SECONDS_LONG * 4 + 420)) \
 		"$OUT/$kind/test" "$SECONDS_LONG" > "$OUT/$kind.txt" 2>&1 &
 	eval "job_$kind=$!"
 done

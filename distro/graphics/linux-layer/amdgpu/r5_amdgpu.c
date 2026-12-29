@@ -504,6 +504,8 @@ amdgpu_core_read_sensors(struct r5_core_card* card, r5_gpu_sensors* sensors)
 	} kSensors[] = {
 		{ AMDGPU_PP_SENSOR_EDGE_TEMP, R5_GPU_SENSOR_TEMP_EDGE, 1 },
 		{ AMDGPU_PP_SENSOR_HOTSPOT_TEMP, R5_GPU_SENSOR_TEMP_JUNCTION, 1 },
+		/* only a card with memory of its own */
+		{ AMDGPU_PP_SENSOR_MEM_TEMP, R5_GPU_SENSOR_TEMP_MEMORY, 1 },
 		/* from 10 kHz */
 		{ AMDGPU_PP_SENSOR_GFX_SCLK, R5_GPU_SENSOR_CLOCK_GFX, 10 },
 		{ AMDGPU_PP_SENSOR_GFX_MCLK, R5_GPU_SENSOR_CLOCK_MEMORY, 10 },

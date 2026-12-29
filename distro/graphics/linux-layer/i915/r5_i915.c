@@ -25,6 +25,7 @@
 #include "gt/intel_gpu_commands.h"
 #include "gt/intel_gt.h"
 #include "gt/intel_reset.h"
+#include "gt/intel_rps.h"
 #include "i915_drv.h"
 #include "i915_file_private.h"
 #include "i915_params.h"
@@ -35,6 +36,11 @@
 #include "r5_i915.h"
 #include "r5_i915_card.h"
 #include "r5_i915_private.h"
+
+
+/*	How long a job may run, in milliseconds, as in R5's own drivers. The time that
+	it waits for the engine, or for another job, does not count. */
+#define JOB_LIMIT	10000
 
 
 /* page 0 has nothing, so that a program's mistake is found */
@@ -502,7 +508,7 @@ i915_facts(struct r5_core_card* card, struct r5_core_facts* facts)
 static int
 i915_lost(struct r5_core_card* card)
 {
-	return intel_gt_is_wedged(to_gt(card->i915));
+	return READ_ONCE(card->resting) || intel_gt_is_wedged(to_gt(card->i915));
 }
 
 
@@ -516,6 +522,8 @@ i915_read_reg(struct r5_core_card* card, uint32_t offset, uint32_t* _value)
 	if (offset != R5_GPU_INTEL_REG_TIMESTAMP
 			&& offset != R5_GPU_INTEL_REG_TIMESTAMP_HI)
 		return R5_CORE_BAD_VALUE;
+	if (READ_ONCE(card->resting))
+		return R5_CORE_LOST;
 	with_intel_runtime_pm(&i915->runtime_pm, wakeref)
 		*_value = intel_uncore_read(&i915->uncore, _MMIO(offset));
 	return R5_CORE_OK;
@@ -526,6 +534,24 @@ static int
 i915_enter(struct r5_core_card* card)
 {
 	return r5_drm_answer(lx_task_enter());
+}
+
+
+/*	The clock, and 0 while the engines sleep, as Linux says it. i915 reads a
+	temperature on separate cards only (DG1, DG2); graphics inside the processor
+	have the processor's. */
+static void
+i915_read_sensors(struct r5_core_card* card, r5_gpu_sensors* sensors)
+{
+	r5_gpu_sensor* sensor;
+
+	if (READ_ONCE(card->resting) || sensors->count >= R5_GPU_SENSOR_MAX)
+		return;
+	sensor = &sensors->sensor[sensors->count++];
+	sensor->kind = R5_GPU_SENSOR_CLOCK_GFX;
+	sensor->flags = 0;
+	sensor->value = (s64)intel_rps_read_actual_frequency(
+		&to_gt(card->i915)->rps) * 1000;
 }
 
 
@@ -546,6 +572,7 @@ const struct r5_core_ops kI915Core = {
 	.fence_hook = i915_fence_hook,
 	.fence_put = i915_fence_put,
 	.read_reg = i915_read_reg,
+	.read_sensors = i915_read_sensors,
 };
 
 
@@ -670,6 +697,11 @@ r5_i915_start(const struct r5_i915_host* host, struct r5_core_card** _card)
 	if (card == NULL)
 		return R5_CORE_NO_MEMORY;
 	mutex_init(&card->lock);
+	mutex_init(&card->submitting);
+	INIT_LIST_HEAD(&card->jobs);
+	INIT_DELAYED_WORK(&card->watch, i915_watch_jobs);
+	card->jobLimit = (u64)(host->job_limit != 0 ? host->job_limit : JOB_LIMIT)
+		* NSEC_PER_MSEC;
 	gR5I915Host = host;
 
 	status = lx_module_drm_core_init();
@@ -708,10 +740,33 @@ noDrm:
 }
 
 
+/*	No job goes to i915 from here on, and nobody looks how long they run. */
+static void
+stop_jobs(struct r5_core_card* card)
+{
+	mutex_lock(&card->submitting);
+	mutex_lock(&card->lock);
+	WRITE_ONCE(card->resting, true);
+	mutex_unlock(&card->lock);
+	mutex_unlock(&card->submitting);
+	cancel_delayed_work_sync(&card->watch);
+}
+
+
+void
+r5_i915_rest(struct r5_core_card* card)
+{
+	lx_task_enter_wait();
+	stop_jobs(card);
+	card->driver->shutdown(card->pci);
+}
+
+
 void
 r5_i915_stop(struct r5_core_card* card)
 {
 	lx_task_enter_wait();
+	stop_jobs(card);
 	fput(card->viewer);
 	flush_delayed_fput();
 	card->driver->remove(card->pci);

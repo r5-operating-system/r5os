@@ -26,7 +26,9 @@
 #define CONFIG_DRM_I915_PREEMPT_TIMEOUT_COMPUTE	7500
 #define CONFIG_DRM_I915_TIMESLICE_DURATION	1
 #define CONFIG_DRM_I915_STOP_TIMEOUT		100
-#define CONFIG_DRM_I915_REQUEST_TIMEOUT		10000
+/*	Off: i915 would also count the time that a job waits behind others.
+	i915/r5_i915_jobs.c has R5's own limit. */
+#define CONFIG_DRM_I915_REQUEST_TIMEOUT		0
 #define CONFIG_DRM_I915_MAX_REQUEST_BUSYWAIT	8000
 /*	How long a job waits for a fence that is not i915's own; 0 is without an end.
 	R5's jobs wait for those of other programs with such fences

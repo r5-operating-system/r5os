@@ -62,6 +62,11 @@ i915_teams_gone(void)
 // #pragma mark - one thing after the other
 
 
+static status_t submit_commands(Program& a, uint64 va, uint32 bytes,
+	uint32 count);
+static void wait_for_last(Program& a);
+
+
 /* The caller goes on as this program. */
 static void
 go_on(Program& program, team_id team)
@@ -110,6 +115,15 @@ test_answers(Program& a)
 	CHECK(clock.value - first >= 120000);
 	clock.offset = 0x2030;
 	CHECK(a.Call(R5_GPU_READ_REG, &clock, sizeof(clock)) != B_OK);
+
+	// the clock and nothing else: this card has no temperature of its own
+	r5_gpu_sensors sensors = make<r5_gpu_sensors>();
+	sensors.version = R5_GPU_SENSORS_VERSION;
+	CHECK(gCard->SensorControl(R5_GPU_GET_SENSORS, &sensors, sizeof(sensors))
+		== B_OK);
+	CHECK(sensors.count == 1
+		&& sensors.sensor[0].kind == R5_GPU_SENSOR_CLOCK_GFX);
+	CHECK(sensors.sensor[0].value >= 0 && sensors.sensor[0].value < 3000000);
 }
 
 
@@ -187,6 +201,56 @@ test_hang(Program& a, Program& b, uint32 kind)
 	CHECK(a.Submit(0, 0, 1, 3) == ECANCELED);
 	a.Renew();
 	CHECK(a.Chain(false));
+}
+
+
+/* Only the time on the engine counts for the limit of a job. Two programs share the
+ * engine for 14 seconds, and the second job of one of them has to wait before that:
+ * nobody ran for 10 seconds, so nobody is ended. */
+static void
+test_waiting(Program& a, Program& b)
+{
+	go_on(b, 21);
+	hold_command(b.command, 0, false);
+	put_command(b.command, 0, CARD_COUNT, 1, kData, 0);
+	hold_command(b.command, 0, true);
+	CHECK(submit_commands(b, CARD_VA, kCommandBytes, 1) == B_OK);
+	go_on(a, 20);
+	for (uint32 i = 0; i < 2; i++) {
+		put_command(a.command, i, CARD_COUNT, 1, kData, 0);
+		hold_command(a.command, i, true);
+		CHECK(submit_commands(a, CARD_VA + i * kCommandBytes, kCommandBytes, 1)
+			== B_OK);
+	}
+	usleep(8000000);
+	hold_command(a.command, 0, false);
+	usleep(6000000);
+	hold_command(a.command, 1, false);
+	wait_for_last(a);
+	CHECK(a.Chain(false));
+	be_team(21);
+	hold_command(b.command, 0, false);
+	wait_for_last(b);
+	CHECK(b.Chain(false));
+}
+
+
+/* The computer goes off while a program draws. */
+static void
+test_rest(Program& a)
+{
+	go_on(a, 20);
+	CHECK(a.Chain(false));
+	put_command(a.command, 0, CARD_HANG, 0, kData, 0);
+	CHECK(submit_commands(a, CARD_VA, kCommandBytes, 1) == B_OK);
+	usleep(5000);
+	bigtime_t start = system_time();
+	shell_card_rest();
+	fprintf(stderr, "i915: the card was at rest after %d ms\n",
+		(int)((system_time() - start) / 1000));
+	CHECK(system_time() - start < 5000000);
+	CHECK(submit_commands(a, CARD_VA, kCommandBytes, 1) == ECANCELED);
+	leave(a);
 }
 
 
@@ -789,6 +853,7 @@ i915_one_by_one(void)
 	test_hang_often(a);
 	test_hang(a, b, 1);
 	test_hang(a, b, 0);
+	test_waiting(a, b);
 	test_close_while_busy(a, b, 1);
 	memset(gHostTeamGone, 0, sizeof(gHostTeamGone));
 	test_close_while_busy(a, b, 0);
@@ -803,6 +868,24 @@ i915_one_by_one(void)
 	memset(&b, 0, sizeof(b));
 	test_lost(a, b);
 	stop();
+
+	start();
+	memset(&a, 0, sizeof(a));
+	test_rest(a);
+	stop();
+}
+
+
+/*	Programs that hang share the engine, so with the usual limit each of them goes
+	on for 10 seconds times their number. No other program waits so long here.
+	test_hang() has the usual limit. */
+static void
+run_together(int seconds)
+{
+	shell_card_job_limit(1000);
+	run_programs(seconds * 1000000, false);
+	run_programs(500000, true);
+	shell_card_job_limit(0);
 }
 
 
@@ -811,8 +894,7 @@ i915_programs(int seconds)
 {
 	fill_ops();
 	run_openers();
-	run_programs(seconds * 1000000, false);
-	run_programs(500000, true);
+	run_together(seconds);
 }
 
 
