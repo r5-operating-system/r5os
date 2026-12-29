@@ -11,9 +11,10 @@
 #   scripts/test-linux-layer.sh [seconds of the crowded test, default 5] [repeats]
 # With repeats (2 is enough here) every part also runs again on its own, and may
 # leave nothing behind.
-# With LINUX_SRC=<Linux's source> it also builds two unchanged files of Linux
-# on the layer, both MIT: drivers/gpu/drm/drm_mm.c and drivers/dma-buf/dma-resv.c.
-# The second is what sharing a buffer stands on, so only then that is tested.
+# With LINUX_SRC=<Linux's source> it also builds unchanged files of Linux on the
+# layer, under a free licence: drm_mm.c, drm_vma_manager.c and dma-resv.c. The
+# last is what sharing a buffer stands on, and R5's struct drm_device needs
+# Linux's headers of the screen, so only then those two are tested.
 set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 LAYER="$ROOT/distro/graphics/linux-layer"
@@ -21,37 +22,32 @@ PORTED="$ROOT/distro/third_party/linux-layer"
 OUT="$(mktemp -d)"
 trap 'rm -rf "$OUT"' EXIT
 
-# Every Linux header name that a file asks for and the layer does not have
-# is an empty file: r5_linux.h comes first and has it all.
-mkdir -p "$OUT/names/linux/sched" "$OUT/names/sys"
-for name in $(sed -n 's/^#include <\(\(linux\|sys\)\/[^>]*\)>.*/\1/p' \
-		"$LAYER"/src/*.c "$LAYER"/include/*.h "$PORTED"/src/*.c \
-		"$PORTED"/include/*/*.h "$ROOT"/scripts/linux-layer-test/{test,promises,memory,card,files,mmap,share}.c \
-		| sort -u); do
-	[ -e "$PORTED/include/$name" ] || : > "$OUT/names/$name"
-done
-
 TESTS=("$ROOT"/scripts/linux-layer-test/{test,promises,memory,card,files,mmap}.c)
-# stands on Linux's dma-resv.c, which has a free licence and is not copied here
+# these two stand on files of Linux with a free licence that are not copied here
 SHARING="$PORTED/src/dma-buf.c"
+MANAGED="$LAYER/src/r5_drm_managed.c"
+mkdir "$OUT/linux" "$OUT/names"
 WITH=()
 if [ -n "${LINUX_SRC:-}" ]; then
-	mkdir -p "$OUT/names/drm"
-	cp "$LINUX_SRC/include/drm/drm_mm.h" "$OUT/names/drm/"
-	cp "$LINUX_SRC/include/linux/dma-resv.h" "$OUT/names/linux/"
-	echo 'struct drm_printer; void drm_printf(struct drm_printer*, const char*, ...);' \
-		> "$OUT/names/drm/drm_print.h"
-	for name in $(sed -n 's/^#include <\(linux\/[^>]*\)>.*/\1/p' \
-			"$LINUX_SRC/drivers/gpu/drm/drm_mm.c" "$OUT/names/drm/drm_mm.h" \
-			"$LINUX_SRC/drivers/dma-buf/dma-resv.c" "$LINUX_SRC/include/linux/dma-resv.h"); do
-		[ -e "$PORTED/include/$name" ] || [ -s "$OUT/names/$name" ] || : > "$OUT/names/$name"
-	done
-	TESTS+=("$ROOT/scripts/linux-layer-test/linux.c"
-		"$LINUX_SRC/drivers/gpu/drm/drm_mm.c"
+	python3 "$ROOT/scripts/linux-core.py" headers "$LINUX_SRC" \
+		"$ROOT/docs/design/gpu-linux-core/i915-7.3.11.tsv" "$OUT/linux"
+	TESTS+=("$ROOT"/scripts/linux-layer-test/{linux,drm}.c
+		"$LINUX_SRC"/drivers/gpu/drm/{drm_mm,drm_vma_manager}.c
 		"$ROOT/scripts/linux-layer-test/share.c" "$SHARING"
 		"$LINUX_SRC/drivers/dma-buf/dma-resv.c")
 	WITH=(-DR5_WITH_LINUX)
 fi
+
+# Every Linux header name that a file asks for and that neither the layer nor
+# the list has is an empty file: r5_linux.h comes first and has it all.
+for name in $(sed -n 's/^#include <\([^>]*\/[^>]*\)>.*/\1/p' \
+		"$LAYER"/src/*.c "$PORTED"/src/*.c "${TESTS[@]}" \
+		$(find "$LAYER/include" "$PORTED/include" "$OUT/linux" -name '*.h') \
+		| sort -u); do
+	[ -e "$LAYER/include/$name" ] || [ -e "$PORTED/include/$name" ] \
+		|| [ -e "$OUT/linux/$name" ] || [ -e "$OUT/linux/uapi/$name" ] \
+		|| { mkdir -p "$OUT/names/$(dirname "$name")"; : > "$OUT/names/$name"; }
+done
 
 build()
 {
@@ -61,11 +57,14 @@ build()
 	local flags=(-std=gnu11 -g -O1 -MMD -Wall -Wno-unused-function
 		-fno-strict-aliasing -fno-omit-frame-pointer "$@")
 	local inc=(-nostdinc -isystem "$(gcc -print-file-name=include)"
-		-I"$LAYER/include" -I"$PORTED/include" -I"$OUT/names" -include r5_linux.h)
+		-I"$LAYER/include" -I"$PORTED/include" -I"$OUT/linux" -I"$OUT/linux/uapi" -I"$OUT/names"
+		-include r5_linux.h)
 	local file
 	for file in "$LAYER"/src/*.c "$PORTED"/src/*.c \
 			"${TESTS[@]}"; do
-		[ "$file" != "$SHARING" ] || [ -n "${LINUX_SRC:-}" ] || continue
+		case "$file" in
+			"$SHARING"|"$MANAGED") [ -n "${LINUX_SRC:-}" ] || continue;;
+		esac
 		gcc "${flags[@]}" "${WITH[@]}" -Werror "${inc[@]}" -ffreestanding -c "$file" \
 			-o "$out/$(basename "$file" .c).o" &
 	done
@@ -85,13 +84,12 @@ address=$!
 build races -fsanitize=thread
 wait "$address"
 python3 "$ROOT/scripts/linux-core.py" deps "$OUT/plain" \
-	--toolchain /usr/lib/gcc --toolchain /usr/include --toolchain "$OUT/names" \
-	${LINUX_SRC:+--toolchain "$LINUX_SRC"}
+	--toolchain /usr/lib/gcc --toolchain /usr/include --toolchain "$OUT/names"
 
 # At the same time: one watches the memory, the other the races.
 SECONDS_LONG="${1:-5}"
 REPEATS="${2:-0}"
-LIMIT=$((SECONDS_LONG + 40 + (REPEATS > 0 ? 400 : 0)))
+LIMIT=$((SECONDS_LONG + 90 + (REPEATS > 0 ? 400 : 0)))
 timeout "$LIMIT" "$OUT/plain/test" "$SECONDS_LONG" "$REPEATS" \
 	> "$OUT/plain.txt" 2>&1 &
 memory=$!

@@ -14,6 +14,10 @@ licence text counts as GPL-2.0, as Linux's own COPYING says.
   linux-core.py deps DIR... [--toolchain DIR] [--haiku DIR]
                                         the same for every file the compiler
                                         really read (its .d files, -MMD or -M)
+  linux-core.py headers LINUX LIST.tsv OUT
+                                        copies the listed headers of Linux's
+                                        include folder; refuses one that is not
+                                        free, and then copies none
   linux-core.py selftest                shows that a planted GPL file fails
 
 "list" follows Linux's own Makefiles, the names that EXPORT_SYMBOL gives out
@@ -26,6 +30,7 @@ import argparse
 import collections
 import os
 import re
+import shutil
 import sys
 import tempfile
 
@@ -287,6 +292,23 @@ def check_list(root, path):
 	return report(bad, seen)
 
 
+def copy_headers(root, path, out):
+	bad = check_list(root, path)
+	if bad:
+		return bad
+	for line in read(path).splitlines():
+		if not line or line.startswith("#"):
+			continue
+		use, _part, _lines, _says, name = line.split("\t")
+		if use != "take" or not name.startswith("include/"):
+			continue
+		# OUT/uapi is a second place to look, as in Linux's own build
+		target = os.path.join(out, name[len("include/"):])
+		os.makedirs(os.path.dirname(target), exist_ok=True)
+		shutil.copyfile(os.path.join(root, name), target)
+	return 0
+
+
 def inside(path, folders):
 	return any(path == folder or path.startswith(folder + os.sep) for folder in folders)
 
@@ -391,6 +413,10 @@ def main():
 		if name == "list":
 			command.add_argument("--screen", action="store_true",
 				help="with Linux's own screen code")
+	command = commands.add_parser("headers")
+	command.add_argument("linux")
+	command.add_argument("tsv")
+	command.add_argument("out")
 	command = commands.add_parser("deps")
 	command.add_argument("folders", nargs="+")
 	command.add_argument("--toolchain", action="append", default=[],
@@ -403,6 +429,8 @@ def main():
 		return list_files(args.linux, args.tsv, args.screen)
 	if args.command == "check":
 		return check_list(args.linux, args.tsv)
+	if args.command == "headers":
+		return copy_headers(args.linux, args.tsv, args.out)
 	if args.command == "deps":
 		return check_deps(args.folders, args.toolchain, args.haiku)
 	return selftest()

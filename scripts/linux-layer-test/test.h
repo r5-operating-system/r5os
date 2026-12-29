@@ -25,6 +25,8 @@ void host_frames_come(void);
 void host_low_memory(int level);
 /* so many requests for memory that may not wait fail */
 void host_refuse_memory(int count);
+/* the same for the calling thread only, and also when it may wait */
+void host_refuse_me(int count);
 int host_regions(void);
 /* writes down how much memory the system uses after that part */
 void host_note_memory(int round, const char* part);
@@ -127,8 +129,10 @@ void test_lru(void);
 void test_mmap(void);
 void test_mmap_often(void);
 
-/* linux.c and share.c */
+/* linux.c, drm.c and share.c */
 void test_linux(void);
+void test_drm_device(void);
+void test_vma_manager(void);
 void test_share(void);
 
 /* memory.c */

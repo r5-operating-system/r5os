@@ -1004,6 +1004,8 @@ layer_test(int seconds, int rounds, int repeats)
 		{ "tables", test_xarray },
 #ifdef R5_WITH_LINUX
 		{ "Linux's own drm_mm.c", test_linux },
+		{ "what goes with a card", test_drm_device },
+		{ "Linux's own drm_vma_manager.c", test_vma_manager },
 #endif
 		{ "locks", test_locks },
 		{ "waiting", test_waiting },

@@ -34,24 +34,34 @@ done
 OUT="$(mktemp -d)"
 trap 'rm -rf "$OUT"' EXIT
 
-C=("$LAYER"/src/*.c)
-for file in "$PORTED"/src/*.c; do
-	# stands on Linux's dma-resv.c
-	[ "$(basename "$file")" != dma-buf.c ] || [ -n "${LINUX_SRC:-}" ] || continue
+C=()
+for file in "$LAYER"/src/*.c "$PORTED"/src/*.c; do
+	# these stand on files of Linux
+	case "$(basename "$file")" in
+		dma-buf.c|r5_drm_managed.c) [ -n "${LINUX_SRC:-}" ] || continue;;
+	esac
 	C+=("$file")
 done
-mkdir -p "$OUT/names/linux/sched" "$OUT/names/sys"
+mkdir "$OUT/linux" "$OUT/names"
 if [ -n "${LINUX_SRC:-}" ]; then
-	cp "$LINUX_SRC/include/linux/dma-resv.h" "$OUT/names/linux/"
+	python3 "$ROOT/scripts/linux-core.py" headers "$LINUX_SRC" \
+		"$ROOT/docs/design/gpu-linux-core/i915-7.3.11.tsv" "$OUT/linux"
 	C+=("$LINUX_SRC/drivers/dma-buf/dma-resv.c")
 fi
-# the names of Linux's headers, as in scripts/test-linux-layer.sh
-for name in $(sed -n 's/^#include <\(\(linux\|sys\)\/[^>]*\)>.*/\1/p' \
-		"${C[@]}" "$LAYER"/include/*.h "$PORTED"/include/*/*.h \
-		$(find "$OUT/names" -type f) | sort -u); do
-	[ -e "$PORTED/include/$name" ] || [ -s "$OUT/names/$name" ] \
-		|| : > "$OUT/names/$name"
-done
+# add_names <files>: the names of Linux's headers, as in
+# scripts/test-linux-layer.sh
+add_names()
+{
+	local name
+	for name in $(sed -n 's/^#include <\([^>]*\/[^>]*\)>.*/\1/p' "$@" \
+			$(find "$LAYER/include" "$PORTED/include" "$OUT/linux" -name '*.h') \
+			| sort -u); do
+		[ -e "$LAYER/include/$name" ] || [ -e "$PORTED/include/$name" ] \
+			|| [ -e "$OUT/linux/$name" ] || [ -e "$OUT/linux/uapi/$name" ] \
+			|| { mkdir -p "$OUT/names/$(dirname "$name")"; : > "$OUT/names/$name"; }
+	done
+}
+add_names "${C[@]}"
 
 # HAIKU_KERNEL_CCFLAGS of build/jam/ArchitectureRules
 # A thread of the kernel has 16 KiB of stack, so no function takes much of it.
@@ -78,7 +88,8 @@ compile_c()
 	shift 2
 	"$CC" -std=gnu11 "${KERNEL_FLAGS[@]}" -Wno-unused-function -nostdinc \
 		-isystem "$("$CC" -print-file-name=include)" "${LAYER_HEADERS[@]}" \
-		-I"$OUT/names" -include r5_linux.h "$@" -c "$file" -o "$object"
+		-I"$OUT/linux" -I"$OUT/linux/uapi" -I"$OUT/names" \
+		-include r5_linux.h "$@" -c "$file" -o "$object"
 }
 
 # compile_cpp <file> <object>
@@ -155,18 +166,11 @@ mkdir -p "$OUT/test" "$TESTS"
 FILES=("$FROM"/{test,promises,memory,card,files,mmap,qemu_card}.c)
 FLAGS=(-DTEST_IN_KERNEL)
 if [ -n "${LINUX_SRC:-}" ]; then
-	mkdir -p "$OUT/names/drm"
-	cp "$LINUX_SRC/include/drm/drm_mm.h" "$OUT/names/drm/"
-	echo 'struct drm_printer; void drm_printf(struct drm_printer*, const char*, ...);' \
-		> "$OUT/names/drm/drm_print.h"
-	FILES+=("$FROM"/{linux,share}.c "$LINUX_SRC/drivers/gpu/drm/drm_mm.c")
+	FILES+=("$FROM"/{linux,drm,share}.c
+		"$LINUX_SRC"/drivers/gpu/drm/{drm_mm,drm_vma_manager}.c)
 	FLAGS+=(-DR5_WITH_LINUX)
 fi
-for name in $(sed -n 's/^#include <\(linux\/[^>]*\)>.*/\1/p' "${FILES[@]}" \
-		$(find "$OUT/names/drm" -type f 2>/dev/null) | sort -u); do
-	[ -e "$PORTED/include/$name" ] || [ -s "$OUT/names/$name" ] \
-		|| : > "$OUT/names/$name"
-done
+add_names "${FILES[@]}"
 jobs=()
 for file in "${FILES[@]}"; do
 	compile_c "$file" "$OUT/test/$(basename "$file" .c).o" "${FLAGS[@]}" &

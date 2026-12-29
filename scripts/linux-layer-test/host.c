@@ -58,6 +58,7 @@ static void (*sExitHook)(void*);
 static long sAllocations;
 static int sWarnings;
 static int sRefusals;
+static __thread int tRefusals;
 static bool sFramesCome;
 
 
@@ -636,11 +637,22 @@ host_refuse_memory(int count)
 }
 
 
+void
+host_refuse_me(int count)
+{
+	tRefusals = count;
+}
+
+
 static bool
 refused(int wait)
 {
 	int left = __atomic_load_n(&sRefusals, __ATOMIC_SEQ_CST);
 
+	if (tRefusals > 0) {
+		tRefusals--;
+		return true;
+	}
 	while (!wait && left > 0) {
 		if (__atomic_compare_exchange_n(&sRefusals, &left, left - 1, false,
 				__ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST)) {

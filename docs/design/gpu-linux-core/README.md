@@ -47,7 +47,7 @@ The price is five more GPL files and the DRM screen half in the layer. Only one 
 | `dma-fence-unwrap.c` (called by `drm_syncobj.c` through a macro, so not in the list) | | FreeBSD, 194 | BSD-2-Clause |
 | `sync_file.c` | 407 | FreeBSD, without its calls for programs. Done | BSD-2-Clause |
 | `dma-buf.c` | 1,876 | FreeBSD, changed and without its calls for programs. Done. Mapping for the CPU is R5's own: FreeBSD's text of that is almost Linux's, word for word | BSD-2-Clause, MIT |
-| `drm_managed.c` | 321 | OpenBSD's own version | Public domain. FreeBSD's file has no licence text and is not used |
+| `drm_managed.c`, `drm_managed.h` | 321, 153 | R5's own, `r5_drm_managed.c`. Done. OpenBSD's version (public domain) was read, but it has no lock while the device goes away. FreeBSD's file has no licence text and is not used | MIT |
 | With the screen: `drm_gem_atomic_helper.c`, `intel_acpi.c` | 456, 363 | FreeBSD's and OpenBSD's versions, 33 and 12 lines. They do less, so they are checked against what `i915` calls | Public domain |
 | With the screen: `drm_sysfs.c` | 623 | R5's hotplug message; FreeBSD has one of 402 lines | MIT, or BSD-2-Clause |
 | With the screen: `drm_hdcp_helper.c`, `drm_writeback.c` | 421, 599 | **None free.** Both are left out: copy protection of films, and writing the picture back to memory. Their callers get "not supported" | MIT |
@@ -56,7 +56,7 @@ A free licence at the top is not enough by itself: some functions in FreeBSD's f
 
 Seven names of `dma-fence.h` are in none of the free versions and are written by R5: `dma_fence_enable_signaling()`, `dma_fence_driver_name()`, `dma_fence_timeline_name()`, `dma_fence_lock_irqsave()`, `dma_fence_unlock_irqrestore()`, `dma_fence_spinlock()` and `dma_fence_assert_held()`. Section 17 of the design named three, of which two are not called here.
 
-`dma_buf_fd_install()` is new in 7.3 as well. `include/drm/drm_device.h` has no licence text, so R5 writes its own from what the MIT files use. The first 30 lines of Linux's file were opened during this step, to look for a licence; whoever writes the new one does not open it.
+`dma_buf_fd_install()` is new in 7.3 as well. `include/drm/drm_device.h` has no licence text, so R5 has its own (`distro/graphics/linux-layer/include/drm/`), written from what the MIT files use. Done on 29 Dec 2026: a script listed the fields that `i915`, `amdgpu`, TTM and the shared files use, with and without the screen, and `amdgpu` needs none that the others do not. None of the 181 source files of the list complains about a field when it is compiled. The first 30 lines of Linux's file were opened during this step, to look for a licence; whoever writes the new one does not open it.
 
 `i915_trace.h` and `intel_uncore_trace.h` become empty macros. The two Linux tests in them are not built.
 

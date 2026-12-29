@@ -80,6 +80,8 @@ static int32 sLayer = LAYER_NOT_STARTED;
 static int32 sFailed;
 static int32 sWarnings;
 static int32 sRefusals;
+static thread_id sRefusedThread = -1;
+static int32 sThreadRefusals;
 static int32 sTypeRefusals;
 static int32 sFramesCome;
 static int64 sLargestBooks;
@@ -162,6 +164,16 @@ void
 host_refuse_memory(int count)
 {
 	atomic_set(&sRefusals, count);
+}
+
+
+/*!	Only one thread at a time asks for this. */
+void
+host_refuse_me(int count)
+{
+	atomic_set(&sRefusedThread, -1);
+	sThreadRefusals = count;
+	atomic_set(&sRefusedThread, count > 0 ? find_thread(NULL) : -1);
 }
 
 
@@ -439,10 +451,15 @@ WRAPPED(int, low_memory_hook, (void (*hook)(int level)))
 }
 
 
-/*!	Whether a request for memory that may not wait has to fail. */
+/*!	Whether a request for memory has to fail. */
 static bool
 refused(int wait)
 {
+	if (atomic_get(&sRefusedThread) == find_thread(NULL)
+		&& sThreadRefusals > 0) {
+		sThreadRefusals--;
+		return true;
+	}
 	if (wait != 0 || atomic_get(&sRefusals) <= 0)
 		return false;
 	if (atomic_add(&sRefusals, -1) > 0)

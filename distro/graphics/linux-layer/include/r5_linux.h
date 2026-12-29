@@ -18,6 +18,10 @@
 #include <stddef.h>
 
 
+/* a header that programs use, too, such as drm.h, asks for it */
+#define __KERNEL__
+
+
 /* #pragma mark - compiler */
 
 #define __always_inline	inline __attribute__((__always_inline__))
@@ -67,6 +71,9 @@
 #define __r5_enabled_value(shift)	__r5_second(shift 1, 0)
 #define __r5_second(first, second, ...)	second
 #define __r5_shift_1	0,
+
+/* the address of the code that asks, for a message */
+#define _THIS_IP_	({ __label__ here; here: (unsigned long)&&here; })
 
 #define likely(x)	__builtin_expect(!!(x), 1)
 #define unlikely(x)	__builtin_expect(!!(x), 0)
@@ -123,6 +130,10 @@ typedef s64 ktime_t, time64_t;
 typedef struct { unsigned long pgprot; } pgprot_t;
 typedef unsigned short umode_t;
 typedef u32 dev_t;
+typedef int pid_t;
+typedef unsigned long __kernel_size_t;
+/* a saved call stack, for finding faults; nothing here saves one */
+typedef u32 depot_stack_handle_t;
 
 enum { false = 0, true = 1 };
 

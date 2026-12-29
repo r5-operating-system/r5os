@@ -132,7 +132,7 @@ With `-o <folder>` it makes two more things: a driver with the same tests, and a
 
 ## Still to come
 
-R5's own `drm_device.h` and `drm_managed.c`, and the rest of the names in `docs/design/gpu-linux-core/i915-7.3.11-names.tsv`.
+The rest of the names in `docs/design/gpu-linux-core/i915-7.3.11-names.tsv`, and the file that says "there is no screen".
 
 Known and open:
 
