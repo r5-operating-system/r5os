@@ -86,7 +86,7 @@ amdgpu_file_close(struct r5_core_file* file)
 	r5_drm_forget_file(&file->own);
 	mutex_unlock(&file->card->lock);
 	amdgpu_old_contexts_put(file, true);
-	dma_fence_put(file->last);
+	amdgpu_last_put(file->last);
 	fput(file->own.file);
 	kfree(file);
 }
@@ -275,6 +275,75 @@ amdgpu_va_clear(struct r5_core_file* file, uint64_t va, uint64_t bytes)
 /* #pragma mark - the card */
 
 
+static void
+add_ring(struct r5_core_card* card, u32 engine, u32 kind)
+{
+	r5_gpu_engine_table* engines = &card->engines;
+	r5_amdgpu_info_hw_ip* about = &card->block.hw_ip[kind];
+	r5_gpu_ring* ring = &engines->ring[engines->ring_count];
+
+	about->available_rings = 1;
+	ring->engine = engine;
+	ring->ring = engines->ring_count;
+	ring->address_align = about->ib_start_alignment;
+	ring->size_align = about->ib_size_alignment;
+	card->kind[engines->ring_count++] = kind;
+}
+
+
+/*	The engine that decodes, with the formats that amdgpu names for this chip. Newer
+	cards do it on the engine that also makes video. */
+static void
+add_video(struct r5_core_card* card)
+{
+	static const u32 kKinds[] = {
+		AMDGPU_HW_IP_UVD, AMDGPU_HW_IP_VCN_DEC, AMDGPU_HW_IP_VCN_ENC
+	};
+	static const struct {
+		u32 number;
+		u32 codec;
+	} kCodecs[] = {
+		{ AMDGPU_INFO_VIDEO_CAPS_CODEC_IDX_MPEG4_AVC, R5_GPU_VIDEO_H264 },
+		{ AMDGPU_INFO_VIDEO_CAPS_CODEC_IDX_HEVC, R5_GPU_VIDEO_H265 },
+		{ AMDGPU_INFO_VIDEO_CAPS_CODEC_IDX_VP9, R5_GPU_VIDEO_VP9 },
+		{ AMDGPU_INFO_VIDEO_CAPS_CODEC_IDX_AV1, R5_GPU_VIDEO_AV1 },
+	};
+	struct drm_amdgpu_info question = {};
+	struct drm_amdgpu_info_video_caps caps;
+	r5_gpu_engine_table* engines = &card->engines;
+	u32 i;
+
+	question.query = AMDGPU_INFO_VIDEO_CAPS;
+	question.video_cap.type = AMDGPU_INFO_VIDEO_CAPS_DECODE;
+	if (r5_amdgpu_info(card, &question, &caps, sizeof(caps)) != 0)
+		return;
+	for (i = 0; i < ARRAY_SIZE(kKinds); i++) {
+		if (card->block.hw_ip[kKinds[i]].available_rings != 0)
+			break;
+	}
+	if (i == ARRAY_SIZE(kKinds))
+		return;
+	add_ring(card, R5_GPU_ENGINE_VIDEO_DEC, kKinds[i]);
+
+	for (i = 0; i < ARRAY_SIZE(kCodecs); i++) {
+		const struct drm_amdgpu_info_video_codec_info* codec
+			= &caps.codec_info[kCodecs[i].number];
+		r5_gpu_video_format* format = &engines->format[engines->format_count];
+
+		if (codec->valid == 0)
+			continue;
+		format->codec = kCodecs[i].codec;
+		format->engine = R5_GPU_ENGINE_VIDEO_DEC;
+		/* amdgpu does not say which have 10 bits; Mesa knows it by the engine */
+		format->bits = R5_GPU_VIDEO_8BIT;
+		format->max_width = codec->max_width;
+		format->max_height = codec->max_height;
+		format->max_level = codec->max_level;
+		engines->format_count++;
+	}
+}
+
+
 static int
 fill_block(struct r5_core_card* card)
 {
@@ -314,7 +383,7 @@ fill_block(struct r5_core_card* card)
 		r5_amdgpu_info(card, &question, &block->firmware[i],
 			sizeof(block->firmware[i]));
 	}
-	for (i = R5_AMDGPU_HW_IP_GFX; i <= R5_AMDGPU_HW_IP_COMPUTE; i++) {
+	for (i = 0; i < R5_AMDGPU_HW_IP_COUNT; i++) {
 		question.query = AMDGPU_INFO_HW_IP_INFO;
 		memset(&question.query_hw_ip, 0, sizeof(question.query_hw_ip));
 		question.query_hw_ip.type = i;
@@ -326,8 +395,19 @@ fill_block(struct r5_core_card* card)
 	/* without an engine for 3D there is nothing for the shell */
 	if (block->hw_ip[R5_AMDGPU_HW_IP_GFX].available_rings == 0)
 		return -ENODEV;
-	block->hw_ip[R5_AMDGPU_HW_IP_GFX].available_rings = 1;
-	block->hw_ip[R5_AMDGPU_HW_IP_COMPUTE].available_rings = 0;
+	add_ring(card, R5_GPU_ENGINE_3D, AMDGPU_HW_IP_GFX);
+	if (card->host.video != 0)
+		add_video(card);
+
+	/* a program sees no engine that takes no jobs from it */
+	for (i = 0; i < R5_AMDGPU_HW_IP_COUNT; i++) {
+		u32 ring = 0;
+
+		while (ring < card->engines.ring_count && card->kind[ring] != i)
+			ring++;
+		if (ring == card->engines.ring_count)
+			block->hw_ip[i].available_rings = 0;
+	}
 	return 0;
 }
 
@@ -355,12 +435,7 @@ amdgpu_core_facts(struct r5_core_card* card, struct r5_core_facts* facts)
 	facts->info.vendor_block_size = sizeof(*block);
 	facts->info.vendor_block_version = block->version;
 	facts->vendor_block = block;
-	facts->engines.ring_count = 1;
-	facts->engines.ring[0].engine = R5_GPU_ENGINE_3D;
-	facts->engines.ring[0].address_align
-		= block->hw_ip[R5_AMDGPU_HW_IP_GFX].ib_start_alignment;
-	facts->engines.ring[0].size_align
-		= block->hw_ip[R5_AMDGPU_HW_IP_GFX].ib_size_alignment;
+	facts->engines = card->engines;
 	strscpy(facts->name, "AMD Radeon Graphics", sizeof(facts->name));
 }
 
@@ -496,12 +571,13 @@ const struct r5_core_ops kAmdgpuCore = {
 
 
 /*	From amdgpu's own table alone, so that a card that cannot be used is never
-	touched. Only the chips with graphics 9.3: app_server and the library for
-	programs give a card with this name the commands of that generation. */
+	touched. Every card from Vega on. For an older one Mesa asks for registers that
+	R5's library for programs refuses (r5_amdgpu_info() there), so nothing could
+	draw on it; those come in step L7. */
 static bool
 is_known_id(const struct pci_device_id* entry)
 {
-	return (entry->driver_data & AMD_ASIC_MASK) == CHIP_RENOIR;
+	return (entry->driver_data & AMD_ASIC_MASK) >= CHIP_VEGA10;
 }
 
 

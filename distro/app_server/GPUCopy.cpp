@@ -143,6 +143,38 @@ release_default()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+/*!	The copy and its registers were tested on graphics 9.3 only. Other AMD cards
+	can have a render node with the same name (docs/design/GPU-LINUX-CORE.md,
+	section 8). The numbers are Mesa's for that generation.
+*/
+bool
+is_graphics_9_3()
+{
+	const uint32 kFamilyRaven = 142;
+	const uint32 kFirstRenoir = 0x91;
+
+	struct {
+		r5_gpu_info		info;
+		r5_gpu_amd_info	amd;
+	} answer;
+	memset(&answer, 0, sizeof(answer));
+	answer.info.size = sizeof(answer.info);
+	answer.info.version = 1;
+	int fd = open(GPUNode::Path(), O_RDWR);
+	if (fd < 0)
+		return false;
+	bool ok = ioctl(fd, R5_GPU_GET_INFO, &answer, sizeof(answer)) == 0;
+	close(fd);
+	return ok && answer.info.vendor_block_size == sizeof(answer.amd)
+		&& answer.amd.device.family == kFamilyRaven
+		&& answer.amd.device.external_rev >= kFirstRenoir;
+}
+// SPDX-SnippetEnd
+
+
 void
 load_settings()
 {
@@ -174,12 +206,12 @@ load_settings()
 	// I7: the copy is an AMD packet (PM4 DMA_DATA), so on another GPU the
 	// CPU copy stays, and the compositor's scanout with it, which imports
 	// this back buffer (docs/design/INTEL-GPU-PLAN.md, I7; #5649).
-	if (sWant && !GPUNode::IsAmd()) {
+	if (sWant && (!GPUNode::IsAmd() || !is_graphics_9_3())) {
 		sWant = false;
-		fprintf(stderr, "app_server: gpu copy not on %s: AMD only, CPU "
-			"copy\n", GPUNode::Driver());
-		syslog(LOG_INFO, "app_server: gpu copy not on %s: AMD only, "
-			"CPU copy\n", GPUNode::Driver());
+		fprintf(stderr, "app_server: gpu copy not on %s: AMD graphics "
+			"9.3 only, CPU copy\n", GPUNode::Driver());
+		syslog(LOG_INFO, "app_server: gpu copy not on %s: AMD graphics "
+			"9.3 only, CPU copy\n", GPUNode::Driver());
 	}
 }
 

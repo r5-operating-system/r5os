@@ -16,11 +16,36 @@
 struct old_context {
 	struct list_head link;
 	u32 number;
-	struct dma_fence* last;
+	struct dma_fence* last[R5_GPU_RING_MAX];
 };
 
 
 /* #pragma mark - contexts */
+
+
+static bool
+is_done(struct dma_fence** last)
+{
+	u32 i;
+
+	for (i = 0; i < R5_GPU_RING_MAX; i++) {
+		if (last[i] != NULL && !dma_fence_is_signaled(last[i]))
+			return false;
+	}
+	return true;
+}
+
+
+void
+amdgpu_last_put(struct dma_fence** last)
+{
+	u32 i;
+
+	for (i = 0; i < R5_GPU_RING_MAX; i++) {
+		dma_fence_put(last[i]);
+		last[i] = NULL;
+	}
+}
 
 
 static void
@@ -44,12 +69,12 @@ amdgpu_old_contexts_put(struct r5_core_file* file, bool all)
 	struct old_context* next;
 
 	list_for_each_entry_safe(context, next, &file->old, link) {
-		if (!all && !dma_fence_is_signaled(context->last))
+		if (!all && !is_done(context->last))
 			continue;
 		list_del(&context->link);
 		if (!all)
 			free_context(file, context->number);
-		dma_fence_put(context->last);
+		amdgpu_last_put(context->last);
 		kfree(context);
 	}
 }
@@ -64,7 +89,7 @@ amdgpu_new_context(struct r5_core_file* file)
 	int status;
 
 	amdgpu_old_contexts_put(file, false);
-	if (file->last != NULL) {
+	if (!is_done(file->last)) {
 		old = kzalloc_obj(*old);
 		if (old == NULL)
 			return -ENOMEM;
@@ -79,11 +104,14 @@ amdgpu_new_context(struct r5_core_file* file)
 	}
 	if (old != NULL) {
 		old->number = file->context;
-		old->last = file->last;
-		file->last = NULL;
+		memcpy(old->last, file->last, sizeof(old->last));
+		memset(file->last, 0, sizeof(file->last));
 		list_add(&old->link, &file->old);
-	} else if (file->context != 0)
-		free_context(file, file->context);
+	} else {
+		amdgpu_last_put(file->last);
+		if (file->context != 0)
+			free_context(file, file->context);
+	}
 	file->context = call.out.alloc.ctx_id;
 	return 0;
 }
@@ -137,8 +165,8 @@ amdgpu_submit(struct r5_core_file* file, const struct r5_core_job* job,
 
 	if (amdgpu_core_lost(card))
 		return R5_CORE_LOST;
-	/* the shell gives no other ring: the facts have one */
-	if (job->ring != 0)
+	/* the shell gives no ring that the facts do not have */
+	if (job->ring >= card->engines.ring_count)
 		return R5_CORE_NOT_SUPPORTED;
 	fence = kzalloc_obj(*fence);
 	if (fence == NULL)
@@ -156,8 +184,8 @@ amdgpu_submit(struct r5_core_file* file, const struct r5_core_job* job,
 		/* the card was reset and its memory is gone: a new context */
 		return status == -ECANCELED ? R5_CORE_LOST : r5_drm_answer(status);
 	}
-	dma_fence_put(file->last);
-	file->last = dma_fence_get(fence->own.fence);
+	dma_fence_put(file->last[job->ring]);
+	file->last[job->ring] = dma_fence_get(fence->own.fence);
 	*_fence = fence;
 	return R5_CORE_OK;
 }
