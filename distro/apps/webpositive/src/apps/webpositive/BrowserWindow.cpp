@@ -2158,16 +2158,29 @@ BrowserWindow::_CreateBookmark(BMessage* message)
 			// This string is only present if the message originated from Tracker (drag and drop).
 			fileName = "";
 		}
-		const BBitmap* miniIcon = NULL;
-		const BBitmap* largeIcon = NULL;
-		originatorData.FindData("miniIcon", B_COLOR_8_BIT_TYPE,
-			reinterpret_cast<const void**>(&miniIcon), NULL);
-		originatorData.FindData("largeIcon", B_COLOR_8_BIT_TYPE,
-			reinterpret_cast<const void**>(&miniIcon), NULL);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		BBitmap* miniIcon = NULL;
+		BMessage iconArchive;
+		if (originatorData.FindMessage("miniIcon", &iconArchive) == B_OK) {
+			miniIcon = new(std::nothrow) BBitmap(&iconArchive);
+			if (miniIcon != NULL && (miniIcon->InitCheck() != B_OK
+					|| miniIcon->Bounds() != BRect(0, 0, 15, 15)
+					|| miniIcon->ColorSpace() != B_CMAP8)) {
+				delete miniIcon;
+				miniIcon = NULL;
+			}
+		}
+		// SPDX-SnippetEnd
 
 		if (validData == true) {
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			_CreateBookmark(BPath(&ref), BString(fileName), BString(title), BString(url),
-				miniIcon, largeIcon);
+				miniIcon, NULL);
+			// SPDX-SnippetEnd
 		} else {
 			BString message(B_TRANSLATE("There was an error setting up "
 				"the bookmark."));
@@ -2177,6 +2190,11 @@ BrowserWindow::_CreateBookmark(BMessage* message)
 			alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
 			alert->Go();
 		}
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		delete miniIcon;
+		// SPDX-SnippetEnd
 		return;
 }
 
@@ -2213,6 +2231,12 @@ BrowserWindow::_CreateBookmark()
 		alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
 		alert->Go();
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	delete miniIcon;
+	delete largeIcon;
+	// SPDX-SnippetEnd
 	return;
 }
 

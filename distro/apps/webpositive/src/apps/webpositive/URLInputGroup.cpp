@@ -570,7 +570,14 @@ public:
 				// The title may differ from the validated filename
 			if (fPageIconSet == true) {
 				// Don't bother sending the placeholder web icon, if that is all we have.
-				data.AddData("miniIcon", B_COLOR_8_BIT_TYPE, &miniIcon, sizeof(miniIcon));
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				// The picture itself: miniIcon is gone when the drop arrives.
+				BMessage iconArchive;
+				if (miniIcon.Archive(&iconArchive) == B_OK)
+					data.AddMessage("miniIcon", &iconArchive);
+				// SPDX-SnippetEnd
 			}
 			drag.AddMessage("be:originator-data", &data);
 

@@ -325,14 +325,27 @@ BookmarkBar::MessageReceived(BMessage* message)
 			BMenuItem* selectedItem = NULL;
 			message->FindPointer("item", (void**)&selectedItem);
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// The bookmark can be gone by now, and its item with it.
+			if (selectedItem == NULL || (IndexOf(selectedItem) < 0
+					&& fOverflowMenu->IndexOf(selectedItem) < 0)) {
+				break;
+			}
+			// SPDX-SnippetEnd
+
 			// Rename the bookmark file
 			entry_ref ref;
 			if (selectedItem->Message()->FindRef("refs", &ref) == B_OK) {
 				BEntry entry(&ref);
-				entry.Rename(newName.String());
-
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
 				// Update the menu item label
-				selectedItem->SetLabel(newName);
+				if (entry.Rename(newName.String()) == B_OK)
+					selectedItem->SetLabel(newName);
+				// SPDX-SnippetEnd
 			}
 			break;
 		}
