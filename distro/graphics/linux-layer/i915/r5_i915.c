@@ -368,6 +368,8 @@ i915_scanout(struct r5_core_file* file, int own, struct r5_core_picture* picture
 	*_bo = bo;
 	return R5_CORE_OK;
 }
+
+
 #endif
 
 
