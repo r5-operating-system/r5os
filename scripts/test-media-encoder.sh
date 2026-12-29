@@ -12,7 +12,7 @@
 # and pixels (test-video-supplier.cpp). r5-video-test compares films of the
 # card with those of the processor (test-r5-films.cpp), and the add-on checks a
 # card with short films first (test-media-video.cpp --check). It needs an FFmpeg for the host, version 6 or 8, with the encoders aac, ac3, flac,
-# pcm_f32le, pcm_s16le, mjpeg, mpeg1video, mpeg2video and mpeg4. FFMPEG names
+# pcm_f32le, pcm_s16le, mjpeg, mpeg1video, mpeg2video, mpeg4 and ffv1. FFMPEG names
 # the folder it is installed in; without it pkg-config
 # finds the one of the computer. HAIKU names a Haiku tree, for Utilities.h.
 # VULKAN_HEADERS and LVP_ICD are the ones of test-vulkan-view.sh.

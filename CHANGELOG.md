@@ -12,6 +12,20 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-29 - Video: R5 checks a graphics card before it uses it (off by default)
+
+**Problem.** The video decoder has to work on all cards, and nobody can test every one. A card that decodes wrongly would show a broken film without any error.
+
+**What changed.**
+- The first time a card is used for a format, the FFmpeg add-on lets it decode a film of 12 small pictures and compares each with a known checksum. There are seven: H.264, H.265, VP9 and AV1 with 8 bits, and the last three with 10 bits.
+- When something is wrong the processor decodes that format. The person sees nothing of it, and the log has one line with the reason.
+- The answer is kept per person. The check is done again when R5, Mesa, the card or its firmware changes. A check that never ended, because the computer stopped, counts as failed.
+- `scripts/make-video-check.sh` makes the films, from FFmpeg's own test pictures.
+
+**Tested.** On the host with `scripts/test-media-encoder.sh`, with FFmpeg 8.1.4 and 6.1.5. FFV1 on Lavapipe stands in for a card there: a good card, a wrong picture, a missing picture, a damaged film, a lost device, a check that did not end, another R5, another program that is busy and a folder that is not there. With a card that fails, the program gets every picture from the processor. FFmpeg's own decoders give the checksums of the films of H.264, H.265 and VP9. The add-on compiles with R5's compiler for both versions of FFmpeg.
+
+**Limits.** Not tried on a real card. The two films of AV1 were decoded only by the library that made them. A film of one kind cannot show every fault. Kinds without a film, such as 4:4:4, go to the processor. Video on the graphics card is still off by default.
+
 ## 2026-12-29 - Video: an Intel card decodes ten test films correctly in R5
 
 **What was tested.** On the Intel test computer (Comet Lake, 8086:9b41), with Intel's own driver, `gpu_maker_video true`, libdrm 2.4.134-13 and Mesa 26.3.2-14, `r5-video-test` decoded ten films with the card and with the processor: H.264 8 bit, H.265 8 and 10 bit, VP9 8 and 10 bit, each in 1080p and 2160p. In every film 120 of 120 pictures were the same, and the processor's had the recorded checksums. The firmware for H.265 loaded. The syslog has no hang, reset or panic.
