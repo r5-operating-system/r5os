@@ -22,6 +22,26 @@ With `gpu_debug true` the driver now also writes the log to the disk once a seco
 
 **Limits.** No stick was made, and `amd_gpu` has not started on a computer yet. The writing of the log has only been compiled. It keeps what R5 wrote up to a second before a freeze, not more.
 
+## 2026-12-29 - Video: an Intel card decodes ten test films correctly in R5
+
+**What was tested.** On the Intel test computer (Comet Lake, 8086:9b41), with Intel's own driver, `gpu_maker_video true`, libdrm 2.4.134-13 and Mesa 26.3.2-14, `r5-video-test` decoded ten films with the card and with the processor: H.264 8 bit, H.265 8 and 10 bit, VP9 8 and 10 bit, each in 1080p and 2160p. In every film 120 of 120 pictures were the same, and the processor's had the recorded checksums. The firmware for H.265 loaded. The syslog has no hang, reset or panic.
+
+**What changed.** Only text: `docs/design/VIDEO-DECODE.md` has the result and a list of what is left before MediaPlayer uses the card by itself, and `docs/design/GPU-LINUX-CORE.md` points to it.
+
+**Limits.** Off by default. MediaPlayer has not played a film this way. Speed, power, a hang during a film, damaged files and other cards were not tested. H.264 above level 5.1 (4K at 60 pictures per second) stays on the processor.
+
+## 2026-12-29 - Settings, Display: the driver that really draws (#6455)
+
+**Problem.** On a card that Intel's own driver draws on, Display showed "R5 driver".
+
+**Cause.** Display asks the driver on `/dev/sensors/gpu/<driver>/<n>`. Since the devices got a mode of their own (audit C1, 8 Dec 2026) only root may open a device that the table in `devfs.cpp` does not name, and this one was not in it. A program of a person got no answer, on AMD too. When the question failed, Display wrote "R5 driver".
+
+**What changed.** Everyone may read `sensors/gpu/`. The driver opens it for reading only, and gives the same answers on the render node, which was open to everyone. When the driver does not answer, Display leaves that line out.
+
+**Tested.** `DisplayModule.cpp` compiles. Not started in R5 yet, and not run on a card.
+
+**Limits.** The cause comes from the code: the log of the stick has no line about it. The missing temperature and graphics card in ActivityMonitor of 13 December may have the same cause; that is not checked. In a virtual machine, where no driver answers, Display no longer shows a driver.
+
 ## 2026-12-29 - The makers' drivers: memory that was freed too early
 
 **Problem.** In a test on a PC, `i915` once wrote in memory that was free already (`signal_irq_work()`, a timeline). On a card that would damage memory of the kernel. The makers' drivers are off by default.
