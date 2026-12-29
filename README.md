@@ -71,6 +71,12 @@ You'll find the image in `haiku/generated.x86_64/`. Choose the type of image tha
 
 To run R5 in a virtual machine, and to find your way in the source code, see [Working on R5](docs/DEVELOPING.md).
 
+## Icons
+
+You can use the R5 icons in your own projects. They're in the [`icons`](icons/) folder as HVIF and SVG files, under the MIT license. You can also find some of them on [HVIF Store](https://hvif-store.art/), in the "R5 OS Icons" collection.
+
+<p align="center"><a href="icons/"><img src="icons/overview.png" alt="Overview of the R5 icons" width="800"></a></p>
+
 ## Contribute
 
 - [Report a problem](https://github.com/r5-operating-system/r5os/issues)
@@ -88,4 +94,4 @@ R5 is developed with the help of AI tools. The Haiku Project doesn't accept cont
 
 ## License
 
-New R5 code is available under the MIT license. Code from Haiku and other projects keeps its own license, and the R5 artwork is GPL-3.0-or-later. For more information, see [Licensing](docs/LICENSING.md) and [Third-party notices](THIRD_PARTY_NOTICES.md).
+New R5 code is available under the MIT license. Code from Haiku and other projects keeps its own license, and the R5 logo and artwork are GPL-3.0-or-later, except the icons, which are MIT. For more information, see [Licensing](docs/LICENSING.md) and [Third-party notices](THIRD_PARTY_NOTICES.md).
