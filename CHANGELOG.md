@@ -41,6 +41,23 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Limits.** The stick had the driver as an extra file and turned it on in the settings. An image with the driver in its package, and the default without settings, have not started anywhere yet. Two films at once and an hour of playing were not tried. Programs that hang at the same time share the card, so together they can hold up the others for 10 seconds each. The first build on a computer fetches 160 MB. The computer does not sleep with this driver, and says why.
 
+## 2026-12-29 - Test stick: play-test takes less than three minutes
+
+**What was wrong.** On its first run on an Intel card `play-test` said that MediaPlayer was gone while the film was playing. It looked for MediaPlayer in what `ps` prints. By the source of `ps` and of the kernel that line has to be there: the path and the arguments, cut at 63 characters. Why it was not found is not known. So the check that MediaPlayer closes always passed too. The run also took ten minutes of the same film, and a player that a person closed counted as a failure. Stopping the test left its settings for films behind.
+
+**What changed.**
+
+- `play-test` keeps the number of each MediaPlayer it starts and asks the kernel whether that program is still there. With two players it asks both to quit; `quit` reaches only one at a time.
+- The six parts take less than three minutes in all. The hour is only in `play-test hour`. The test says at the start how long it takes and that nobody has to watch.
+- A player closed by hand is written down as that, and the next part starts at once. A MediaPlayer that ends with an error is still a failure.
+- Ctrl+C closes the players and puts the settings for films back. A next start also finds the settings that a cut-off start left behind.
+
+**From that first run.** One H.264 film of 1920x1080 played for a minute in MediaPlayer from the Intel card: 1777 pictures, without help of the processor.
+
+**Tested.** On a PC with made-up programs, also with a player closed by hand (one, and one of two), a MediaPlayer that crashes, a card that gives no pictures, and Ctrl+C in three places. The six parts took 133 seconds.
+
+**Limits.** This version has not run on R5 yet.
+
 ## 2026-12-29 - AMD's own driver: the black screen of the first start
 
 **What was wrong.** On its first start on a card, AMD's own driver gave a black screen, and the computer stood still. The log ended before the first line of the driver. `amdgpu`, unchanged and with R5's layer, now also runs on a made-up card in a program on a PC, and there every start with the screens failed at the same place. The layer refused `component_add()`, with which `amdgpu` offers the sound of a screen to a sound driver. `amdgpu` then gives up its screens, after the first picture is gone, and its way out read address 0. In R5's kernel that stops the computer. This fits what was seen; a card has not confirmed it yet.

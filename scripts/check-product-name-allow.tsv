@@ -41,3 +41,4 @@ distro/rest/src/add-ons/translators/sgi/SGIImage.cpp	Haiku SGITranslator	written
 distro/graphics/src/bin/r5-draw-compare/r5-draw-compare.cpp	Haiku R5 gq	letters that a test draws
 distro/graphics/src/bin/r5-effects-test/r5-effects-test.cpp	Haiku's own close and zoom buttons	output of a test
 distro/sdl3/*	Haiku	SDL's own names for its Haiku part
+games/bebattle/BeBattle.cpp	for BeOS in	who made the first BeBattle, in About
