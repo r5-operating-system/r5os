@@ -32,6 +32,25 @@ With `gpu_debug true` the driver now also writes the log to the disk once a seco
 
 **Limits.** When this was written no stick had been made; the first start on a card is in the entry above. The writing of the log has only been compiled. It keeps what R5 wrote up to a second before a freeze, not more.
 
+## 2026-12-29 - Scale: lines have the same width everywhere (#6460)
+
+**Problem ([#6460](https://github.com/r5-operating-system/r5os/issues/6460)).** At 125, 150, 175 and 250 % a line of one unit was one pixel in one place and two in another. A button, a text field or a window could have one thick side. The buttons on a window tab were enlarged bitmaps and looked soft or uneven.
+
+**What changed.**
+- A line of one unit has one width everywhere: 1 pixel at 125, 150 and 175 %, 2 at 250 %. This is done in app_server's painter, so it reaches all programs. It remembers the last lines and fills of a window, and gives the pixel that is left over next to a line to what touches it (`R5ThinLines.h`).
+- The close and zoom buttons are drawn at the real size in R5, R5 Modern and Classic. The pixel left over inside a window border of one line has the panel colour.
+- Round corners: the line is as thick in the arc as on the sides, and a small corner (up to three units, such as the frame of a list in R5 Modern) closes. The round corners of the active tab in Classic follow too.
+- The compositor's edge along round window corners has the same width as the other lines. It was 2 pixels at 150 and 175 % and 3 at 250 %.
+- A line that is made of two fills, a shape in the colour of the line and a smaller one over it, has one width too. The cards of Settings are drawn so.
+- A window border that is drawn again in part is given to the decorator as a whole at these steps; the clipping leaves out the rest.
+- At 100, 200 and 300 % nothing should change.
+
+**Limits.** Points, very short lines, other pen widths, special drawing modes, transforms and masks are as before. The table, the rule and all limits are in `docs/design/SCALING.md`, "Lines of one width".
+
+**Mistakes on the way.** The first version gave the innermost line of a Classic border all spare pixels, 3 at 150 %. In R5 Modern the frame of a list no longer closed at its corners at 125 %: the square contents covered the arc, which the thicker line had hidden before. The test did not look at corners of round frames; it does now, and it fails when any of the three repairs is taken out. In QEMU at 125 %, in the R5 theme, the lower line of the title block in Settings was still 2 pixels, and on Display the upper line of the Arrangement card. Those cards are two fills. The painter knew that way of drawing for round shapes only, and the test drew the square one as a round shape with radius 0, which is another call. It uses the right call now, and it fails at the four uneven steps without the repair. A limit of 256 remembered rectangles was too low: with the new tab buttons a part drawn again differed from the whole. It is 1024 now.
+
+**Tested on the host.** `scripts/test-r5-thin-lines.cpp` at all seven steps, and with address and undefined behaviour sanitizers at the four uneven ones. It fails when the old way of drawing is put back. R5's compiler read the changed files of app_server, the decorators and the control looks for errors, with the warning flags of the build. An earlier version did not compile, because a comment in `ServerWindow.cpp` had lost its end; the check then ran without `-Werror` and missed it. **Not tested:** a build, QEMU, a real screen, and the speed.
+
 ## 2026-12-29 - The screens of radeon_hd's accelerant in a file for every maker (#6400)
 
 - **Problem:** the accelerant `r5_screen`, for a card that its maker's own driver runs, needs what `radeon_hd` already has: more screens, flips, the pointer, the retrace semaphore, and the screens off and on. A second copy would have to be fixed twice.

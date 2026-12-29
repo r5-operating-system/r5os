@@ -16,6 +16,7 @@
 #include "CompositorScanout.h"
 
 #include "GPUNode.h"
+#include "R5ThinLines.h"
 #include "ServerBitmap.h"
 #include "r5_span_avx.h"
 
@@ -1863,6 +1864,10 @@ Compositor::_FillLayer(Layer* layer, Window* window, const r5_scale_map& map,
 				| ((uint32)edgeColor.red << 16)
 				| ((uint32)edgeColor.alpha << 24);
 			round.edgeWidth = map.Length((int32)ceilf(edgeWidth));
+			// a line of one unit has the width of all others, on the sides
+			// the decorator draws it
+			if (edgeWidth <= 1)
+				round.edgeWidth = R5ThinLines::Width(map.scale);
 		}
 	}
 	// what hides the windows below: the shape without the arc
