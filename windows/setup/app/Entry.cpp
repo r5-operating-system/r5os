@@ -19,7 +19,8 @@
 #include <windows.h>
 
 
-extern "C" int wWinMainCRTStartup(void);
+// MinGW-w64 gives its Unicode start (-municode) this name too.
+extern "C" int WinMainCRTStartup(void);
 
 
 extern "C" int
@@ -27,5 +28,5 @@ r5_setup_entry(void)
 {
 	SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32);
 	LoadLibraryExW(L"cryptbase.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
-	return wWinMainCRTStartup();
+	return WinMainCRTStartup();
 }
