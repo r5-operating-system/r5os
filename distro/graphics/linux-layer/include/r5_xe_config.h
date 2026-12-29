@@ -13,6 +13,7 @@
 
 
 #include <r5_kunit.h>
+#include <r5_xe_names.h>
 
 
 /* no card is tried that the driver itself calls unfinished */
@@ -29,9 +30,6 @@
 #define CONFIG_DRM_XE_PREEMPT_TIMEOUT	640000
 #define CONFIG_DRM_XE_PREEMPT_TIMEOUT_MAX	10000000
 #define CONFIG_DRM_XE_PREEMPT_TIMEOUT_MIN	1
-
-/*	The layer counts who uses the card; it never goes to sleep by itself. */
-#define CONFIG_PM	1
 
 
 struct xe_device;

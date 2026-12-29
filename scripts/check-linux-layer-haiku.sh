@@ -19,7 +19,7 @@
 # Haiku tree whose kernel was built with this distro/kernel.
 # With LINUX_SRC=<Linux's source> the sharing of buffers, Linux's own DRM core and
 # TTM are in it too, with R5's "there is no screen", and after that the cores of
-# i915 and amdgpu. CORES="amdgpu" builds only that one.
+# i915, amdgpu and xe. CORES="amdgpu" builds only that one.
 set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 LAYER="$ROOT/distro/graphics/linux-layer"
@@ -65,7 +65,7 @@ LINUX_HEADERS=()
 NO_SCREEN=()
 if [ -n "${LINUX_SRC:-}" ]; then
 	source "$ROOT/scripts/linux-layer-files.sh"
-	for driver in i915 amdgpu; do
+	for driver in i915 amdgpu xe; do
 		python3 "$ROOT/scripts/linux-core.py" headers "$LINUX_SRC" \
 			"$(list_of "$driver")" "$OUT/linux"
 	done
@@ -75,7 +75,7 @@ if [ -n "${LINUX_SRC:-}" ]; then
 fi
 # add_names <files>: the names of Linux's headers, as in
 # scripts/test-linux-layer.sh
-# AMD's Display Core has a <> around one header of its own
+# AMD's Display Core and Intel's xe have a <> around a header of their own
 AMD_DC=drivers/gpu/drm/amd/display/dc
 add_names()
 {
@@ -87,6 +87,8 @@ add_names()
 		[ -e "$LAYER/include/$name" ] || [ -e "$PORTED/include/$name" ] \
 			|| [ -e "$OUT/linux/$name" ] || [ -e "$OUT/linux/uapi/$name" ] \
 			|| [ -e "$OUT/core/$AMD_DC/$name" ] \
+			|| [ -e "$OUT/core/drivers/gpu/drm/xe/$name" ] \
+			|| [ -e "$OUT/core/xe_generated/$name" ] \
 			|| { mkdir -p "$OUT/names/$(dirname "$name")"; : > "$OUT/names/$name"; }
 	done
 }
@@ -255,7 +257,11 @@ r5_driver()
 check_core()
 {
 	local driver="$1" file object objects=() screen=()
-	[ "$driver" != i915 ] || screen=("${NO_SCREEN[@]}")
+	case "$driver" in
+		i915) screen=("${NO_SCREEN[@]}");;
+		# xe without its screen code: only what DRM asks for
+		xe) screen=("$OUT/no_screen/r5_drm_no_screen.o");;
+	esac
 	core_tree "$driver"
 	# all that is there: a file of R5 can include one of Linux
 	add_names $(find "$OUT/core/drivers/gpu/drm" -name '*.c') \
@@ -266,7 +272,7 @@ check_core()
 		object="$OUT/$driver/$(echo "${object%.c}" | tr / _).o"
 		objects+=("$object")
 		# amdgpu has more files than a computer can compile at once
-		while [ "$(jobs -rp | wc -l)" -ge "$(nproc)" ]; do
+		while [ "$(jobs -rp | wc -l)" -ge "${JOBS:-$(nproc)}" ]; do
 			wait -n || true
 		done
 		compile_c "$file" "$object" &
@@ -284,6 +290,8 @@ check_core()
 		"$(size "$OUT/linux_$driver" | awk 'NR == 2 { print $1 }') bytes of code"
 	if [ "$driver" = amdgpu ]; then
 		r5_driver amdgpu amd_gpu "Amd Screen" "${objects[@]}"
+	elif [ "$driver" = xe ]; then
+		: # not connected to the shell yet
 	elif [ -e "$SHARE_HEADER/intel_extreme_share.h" ]; then
 		r5_driver i915 intel_gpu Intel "${objects[@]}"
 	else
@@ -292,7 +300,7 @@ check_core()
 	fi
 }
 if [ -n "${LINUX_SRC:-}" ]; then
-	for driver in ${CORES:-i915 amdgpu}; do
+	for driver in ${CORES:-i915 amdgpu xe}; do
 		check_core "$driver"
 	done
 fi

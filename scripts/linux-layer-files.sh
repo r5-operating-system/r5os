@@ -137,6 +137,8 @@ core_tree_xe()
 		[ ! -e "$xe/$(basename "$name")" ] || { echo "listed: $name" >&2; return 1; }
 	done
 	cp "$LAYER"/xe/*.[ch] "$xe/"
+	mkdir -p "$xe/tests"
+	mv "$xe/xe_test.h" "$xe/tests/"
 	# R5's lists of faults in the chips, made into C by the tool of xe itself
 	mkdir -p "$generated/generated"
 	gcc -w -o "$generated/tool" "$LINUX_SRC/drivers/gpu/drm/xe/xe_gen_wa_oob.c"
@@ -144,6 +146,9 @@ core_tree_xe()
 		tr -d '\r' < "$LAYER/xe/$name.rules" > "$generated/$name.rules"
 		"$generated/tool" "$generated/$name.rules" "$generated/generated/$name.c" \
 			"$generated/generated/$name.h" || return 1
+		# the licence of the list that they were made from
+		sed -i '1i /* SPDX-License-Identifier: MIT */' \
+			"$generated/generated/$name".[ch]
 	done
 }
 
@@ -182,6 +187,9 @@ linux_flags()
 				*/drm/xe/*)
 					echo -I"$OUT/core/xe_generated" -include r5_xe_config.h \
 						"${SHARED_CORE[@]}";;
+				*/drm/drm_gpuvm.c)
+					# only xe has it
+					echo -include r5_xe_config.h;;
 				*/amdgpu/r5_amdgpu*.c)
 					echo -include r5_amdgpu_config.h -Wno-array-bounds \
 						"${SHARED_CORE[@]}";;
