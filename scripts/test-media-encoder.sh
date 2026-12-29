@@ -10,7 +10,8 @@
 # copy (test-video-view.cpp, with the window and the Vulkan of
 # test-vulkan-view.sh, on Lavapipe), and MediaPlayer's choice between those
 # and pixels (test-video-supplier.cpp). r5-video-test compares films of the
-# card with those of the processor (test-r5-films.cpp). It needs an FFmpeg for the host, version 6 or 8, with the encoders aac, ac3, flac,
+# card with those of the processor (test-r5-films.cpp), and the add-on checks a
+# card with short films first (test-media-video.cpp --check). It needs an FFmpeg for the host, version 6 or 8, with the encoders aac, ac3, flac,
 # pcm_f32le, pcm_s16le, mjpeg, mpeg1video, mpeg2video and mpeg4. FFMPEG names
 # the folder it is installed in; without it pkg-config
 # finds the one of the computer. HAIKU names a Haiku tree, for Utilities.h.
@@ -85,10 +86,10 @@ together() {
 }
 
 kit=(GPUDevice SharedDevice VideoPicture VideoView VulkanView GraphicsHostKit VulkanShim)
-decoder=(AVCodecDecoder HardwareVideo DecodedPicture)
+decoder=(AVCodecDecoder DecodedPicture HardwareVideo VideoCheck VideoChecksum)
 for source in "$KIT"/{GPUDevice,SharedDevice,VideoPicture,VideoView,VulkanView}.cpp \
 		"$HOST"/{GraphicsHostKit,VulkanShim}.cpp \
-		"$R5"/{AVCodecDecoder,AVCodecEncoder,AVFormatWriter,DecodedPicture,HardwareVideo}.cpp \
+		"$R5"/{AVCodecDecoder,AVCodecEncoder,AVFormatWriter,DecodedPicture,HardwareVideo,VideoCheck,VideoChecksum}.cpp \
 		"$ROOT"/scripts/test-{media-encoder,media-file,media-video,r5-films,video-supplier,video-view}.cpp \
 		"$PLAYER"/media_node_framework/video/VideoSupplier.cpp \
 		"$PLAYER"/supplier/{ProxyVideoSupplier,VideoTrackSupplier}.cpp; do
@@ -100,7 +101,8 @@ link test-media-encoder AVCodecEncoder &
 jobs+=($!)
 link test-media-file "${decoder[@]}" AVCodecEncoder AVFormatWriter &
 jobs+=($!)
-link test-media-video "${decoder[@]}" &
+# This one includes HardwareVideo.cpp and VideoCheck.cpp.
+link test-media-video AVCodecDecoder DecodedPicture VideoChecksum &
 jobs+=($!)
 link test-r5-films HardwareVideo &
 jobs+=($!)
@@ -124,6 +126,11 @@ if [ $# -eq 0 ]; then
 		ASAN_OPTIONS=detect_leaks=0 timeout 100 "$dir/test-video-view" "$test" &
 		jobs+=($!)
 	done
+	if pkg-config --atleast-version=60 libavutil; then
+		mkdir "$dir/check"
+		ASAN_OPTIONS=detect_leaks=0 "$dir/test-media-video" --check "$dir/check" &
+		jobs+=($!)
+	fi
 fi
 "$dir/test-media-video" "$@" &
 jobs+=($!)
