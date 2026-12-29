@@ -60,55 +60,32 @@ All rights reserved.
 #include "Commands.h"
 #include "ContainerWindow.h"
 #include "PoseView.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "TrackerLook.h"
+// SPDX-SnippetEnd
 #include "Utilities.h"
 
 
 #define APP_SERVER_CLEARS_BACKGROUND 1
 
 
-static const float kMinFontSize = 8.0f;
-static const float kMinTitleHeight = 13.0f;
-static const float kTitleSpacing = 1.4f;
-
-
-static void
-_DrawLine(BPoseView* view, BPoint from, BPoint to)
-{
-	float tint = B_NO_TINT;
-	color_which highColor = view->HighUIColor(&tint);
 // SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-	float lineTint = view->LowColor().IsLight() ? B_DARKEN_1_TINT : B_LIGHTEN_1_TINT;
-	view->SetHighUIColor(view->LowUIColor(), lineTint);
+static const float kMinFontSize = 8.0f;
+static const float kTriangleSpace = 14.0f;
+	// after a title that sorts: 6, and the triangle
+
+
+static rgb_color
+_WithAlpha(rgb_color color, uint8 alpha)
+{
+	color.alpha = alpha;
+	return color;
+}
 // SPDX-SnippetEnd
-	view->StrokeLine(from, to);
-	view->SetHighUIColor(highColor, tint);
-}
-
-
-static void
-_UndrawLine(BPoseView* view, BPoint from, BPoint to)
-{
-	if (!view->TargetVolumeIsReadOnly())
-		view->SetLowUIColor(view->LowUIColor());
-	else
-		view->SetLowUIColor(view->LowUIColor(), ReadOnlyTint(view->LowUIColor()));
-	view->StrokeLine(from, to, B_SOLID_LOW);
-}
-
-
-static void
-_DrawOutline(BView* view, BRect where)
-{
-	where.right++;
-	where.bottom--;
-	float tint = B_NO_TINT;
-	color_which highColor = view->HighUIColor(&tint);
-	view->SetHighUIColor(B_CONTROL_HIGHLIGHT_COLOR);
-	view->StrokeRect(where);
-	view->SetHighUIColor(highColor, tint);
-}
 
 
 //	#pragma mark - BTitleView
@@ -135,6 +112,10 @@ BTitleView::BTitleView(BPoseView* view)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+	fPressedTitle = NULL;
+	fHoverTitle = NULL;
+	fHover = false;
+	fGlass = false;
 	_FollowPlainFont();
 // SPDX-SnippetEnd
 
@@ -151,16 +132,59 @@ BTitleView::~BTitleView()
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-//!	The titles are smaller than the plain font, and the row is as high as they.
+//!	The titles are smaller than the plain font, in a row of a fixed height.
 void
 BTitleView::_FollowPlainFont()
 {
 	const float size
-		= std::max(kMinFontSize, floorf(be_plain_font->Size() * 0.75f));
+		= std::max(kMinFontSize, tracker_px(kTrackerSmallText));
 	BFont titleFont(be_plain_font);
 	titleFont.SetSize(size);
 	SetFont(&titleFont);
-	fPreferredHeight = std::max(kMinTitleHeight, ceilf(size * kTitleSpacing));
+	font_height height;
+	titleFont.GetHeight(&height);
+	fPreferredHeight = std::max(tracker_px(kTrackerHeadingHeight) - 1,
+		ceilf(height.ascent + height.descent) + 2);
+}
+
+
+void
+BTitleView::SetTracking(const BColumnTitle* pressed, BRect outline)
+{
+	if (fPressedTitle == pressed && fOutline == outline)
+		return;
+	fPressedTitle = pressed;
+	fOutline = outline;
+	Invalidate();
+}
+
+
+void
+BTitleView::SetGlass(bool glass)
+{
+	if (fGlass == glass)
+		return;
+	fGlass = glass;
+	Invalidate();
+}
+
+
+bool
+BTitleView::IsFirst(const BColumnTitle* title) const
+{
+	// by the columns: the titles are not in their order after a move
+	return title->Column() == fPoseView->FirstColumn();
+}
+
+
+void
+BTitleView::_SetHover(bool hover, const BColumnTitle* title)
+{
+	if (fHover == hover && fHoverTitle == title)
+		return;
+	fHover = hover;
+	fHoverTitle = title;
+	Invalidate();
 }
 
 
@@ -180,6 +204,12 @@ BTitleView::MessageReceived(BMessage* message)
 void
 BTitleView::Reset()
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fPressedTitle = NULL;
+	fHoverTitle = NULL;
+// SPDX-SnippetEnd
 	fTitleList.MakeEmpty();
 
 	for (int32 index = 0; ; index++) {
@@ -221,6 +251,17 @@ BTitleView::RemoveTitle(BColumn* column)
 	for (int32 index = 0; index < count; index++) {
 		BColumnTitle* title = fTitleList.ItemAt(index);
 		if (title->Column() == column) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// the list deletes it
+			if (fPressedTitle == title)
+				fPressedTitle = NULL;
+			if (fHoverTitle == title)
+				fHoverTitle = NULL;
+			if (fPreviouslyClickedColumnTitle == title)
+				fPreviouslyClickedColumnTitle = NULL;
+// SPDX-SnippetEnd
 			fTitleList.RemoveItem(title);
 			break;
 		}
@@ -244,85 +285,40 @@ BTitleView::MaxSize()
 }
 
 
-void
-BTitleView::Draw(BRect rect)
-{
-	Draw(rect, false);
-}
-
-
-void
-BTitleView::Draw(BRect /*updateRect*/, bool useOffscreen, bool updateOnly,
-	const BColumnTitle* pressedColumn,
-	void (*trackRectBlitter)(BView*, BRect), BRect passThru)
-{
-	BRect bounds(Bounds());
-	BView* view;
-
-	if (useOffscreen) {
-		ASSERT(sOffscreen);
-		BRect frame(bounds);
-		frame.right += frame.left;
-			// ToDo: this is kind of messy way of avoiding being clipped
-			// by the amount the title is scrolled to the left
-		view = sOffscreen->BeginUsing(frame);
-		view->SetOrigin(-bounds.left, 0);
-		view->SetLowColor(LowColor());
-		view->SetHighColor(HighColor());
-		BFont font;
-		GetFont(&font);
-		view->SetFont(&font);
-	} else
-		view = this;
-
-	view->SetHighUIColor(B_PANEL_BACKGROUND_COLOR, B_DARKEN_2_TINT);
-	view->StrokeLine(bounds.LeftBottom(), bounds.RightBottom());
-	bounds.bottom--;
-
 // SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-	rgb_color baseColor = ui_color(B_PANEL_BACKGROUND_COLOR);
-// SPDX-SnippetEnd
-	be_control_look->DrawButtonBackground(view, bounds, bounds, baseColor, 0,
-		BControlLook::B_TOP_BORDER | BControlLook::B_BOTTOM_BORDER);
+/*!	Quiet headings: the panel, or glass, with the titles and one line under
+	them. The line above belongs to what is above. Everything is drawn with
+	alpha, because on glass the rest of the view is transparent.
+*/
+void
+BTitleView::Draw(BRect updateRect)
+{
+	const BRect bounds(Bounds());
 
-	int32 count = fTitleList.CountItems();
-	float minx = bounds.right;
-	float maxx = bounds.left;
+	SetDrawingMode(B_OP_ALPHA);
+	SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_COMPOSITE);
+
+	const int32 count = fTitleList.CountItems();
 	for (int32 index = 0; index < count; index++) {
 		BColumnTitle* title = fTitleList.ItemAt(index);
-		title->Draw(view, title == pressedColumn);
-		BRect titleBounds(title->Bounds());
-		if (titleBounds.left < minx)
-			minx = titleBounds.left;
-		if (titleBounds.right > maxx)
-			maxx = titleBounds.right;
+		if (title->Bounds().Intersects(updateRect))
+			title->Draw(this, title == fPressedTitle, title == fHoverTitle);
 	}
 
-	bounds = Bounds();
-	minx--;
-	view->SetHighUIColor(B_PANEL_BACKGROUND_COLOR, B_DARKEN_1_TINT);
-	view->StrokeLine(BPoint(minx, bounds.top),
-		BPoint(minx, bounds.bottom - 1));
+	SetHighColor(tracker_line_color());
+	StrokeLine(bounds.LeftBottom(), bounds.RightBottom());
 
-#if !(APP_SERVER_CLEARS_BACKGROUND)
-	FillRect(BRect(bounds.left, bounds.top + 1, minx - 1, bounds.bottom - 1),
-		B_SOLID_LOW);
-	FillRect(BRect(maxx + 1, bounds.top + 1, bounds.right, bounds.bottom - 1),
-		B_SOLID_LOW);
-#endif
-
-	if (useOffscreen) {
-		if (trackRectBlitter)
-			(trackRectBlitter)(view, passThru);
-
-		view->Sync();
-		DrawBitmap(sOffscreen->Bitmap());
-		sOffscreen->DoneUsing();
-	} else if (trackRectBlitter)
-		(trackRectBlitter)(view, passThru);
+	if (fOutline.IsValid()) {
+		BRect outline(fOutline);
+		outline.bottom--;
+		SetHighColor(_WithAlpha(ui_color(B_CONTROL_HIGHLIGHT_COLOR), 255));
+		StrokeRect(outline);
+	}
+	SetDrawingMode(B_OP_COPY);
 }
+// SPDX-SnippetEnd
 
 
 void
@@ -423,6 +419,13 @@ BTitleView::MouseMoved(BPoint where, uint32 code, const BMessage* dragMessage)
 
 	switch (code) {
 		default:
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// nothing to press in a window that is not in front
+			_SetHover(window->IsActive() && dragMessage == NULL,
+				FindColumnTitle(where));
+// SPDX-SnippetEnd
 			if (InColumnResizeArea(where) && window->IsActive())
 				SetViewCursor(&fHorizontalResizeCursor);
 			else
@@ -430,6 +433,11 @@ BTitleView::MouseMoved(BPoint where, uint32 code, const BMessage* dragMessage)
 			break;
 
 		case B_EXITED_VIEW:
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			_SetHover(false, NULL);
+// SPDX-SnippetEnd
 			SetViewCursor(B_CURSOR_SYSTEM_DEFAULT);
 			break;
 	}
@@ -502,114 +510,101 @@ BColumnTitle::InColumnResizeArea(BPoint where) const
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 BRect
 BColumnTitle::Bounds() const
 {
-	BRect bounds(fColumn->Offset() - kTitleColumnLeftExtraMargin, 0, 0,
-		fParent->Bounds().Height());
-	bounds.right = bounds.left + fColumn->Width() + kTitleColumnExtraMargin;
+	// Half of the space between two columns on each side; the first title
+	// starts at the edge, over the icons.
+	const float margin = tracker_column_margin();
+	BRect bounds(fColumn->Offset() - margin, 0, 0, fParent->Bounds().Height());
+	bounds.right = fColumn->Offset() + fColumn->Width() + margin;
+	if (fParent->IsFirst(this))
+		bounds.left = 0;
 
 	return bounds;
 }
 
 
 void
-BColumnTitle::Draw(BView* view, bool pressed)
+BColumnTitle::Draw(BView* view, bool pressed, bool hovered)
 {
-	BRect bounds(Bounds());
+	const BRect bounds(Bounds());
+	const rgb_color text = ui_color(B_PANEL_TEXT_COLOR);
 
-	font_height fontHeight;
-	view->GetFontHeight(&fontHeight);
-
-	float baseline = floor(bounds.top + fontHeight.ascent
-		+ (bounds.Height() + 1 - (fontHeight.ascent + fontHeight.descent)) / 2);
-	BPoint titleLocation(0, baseline);
-
-	rgb_color baseColor = ui_color(B_PANEL_BACKGROUND_COLOR);
-
-	if (pressed) {
-		bounds.bottom--;
-		BRect rect(bounds);
-		rect.right--;
-		baseColor = tint_color(baseColor, B_DARKEN_1_TINT);
-
-		be_control_look->DrawButtonBackground(view, rect, rect, baseColor, 0,
-			BControlLook::B_TOP_BORDER | BControlLook::B_BOTTOM_BORDER);
+	if (pressed || hovered) {
+		// a light plate; the line under the titles stays free
+		BRect plate(bounds);
+		plate.right--;
+		plate.bottom--;
+		view->SetHighColor(_WithAlpha(text, pressed ? 36 : 18));
+		view->FillRect(plate);
 	}
+
+	BPoseView* poseView = fParent->PoseView();
+	const bool secondary = fColumn->AttrHash() == poseView->SecondarySort();
+	const bool sorts = secondary
+		|| fColumn->AttrHash() == poseView->PrimarySort();
+
+	// The title starts and ends where the text of its rows does. The first
+	// one starts over the icons.
+	const float left = fParent->IsFirst(this)
+		? poseView->ListOffset() : fColumn->Offset();
+	const float right = fColumn->Offset() + fColumn->Width();
+	const float triangleSpace = sorts ? tracker_px(kTriangleSpace) : 0;
 
 	BString titleString(fColumn->Title());
 	view->TruncateString(&titleString, B_TRUNCATE_END,
-		bounds.Width() - kTitleColumnExtraMargin);
-	float resultingWidth = view->StringWidth(titleString.String());
+		std::max(right - left - triangleSpace, 0.0f));
+	const float width = ceilf(view->StringWidth(titleString.String()));
 
+	font_height fontHeight;
+	view->GetFontHeight(&fontHeight);
+	BPoint location(left, floorf((bounds.Height()
+		+ fontHeight.ascent - fontHeight.descent) / 2));
 	switch (fColumn->Alignment()) {
-		case B_ALIGN_LEFT:
-		default:
-			titleLocation.x = bounds.left + 1 + kTitleColumnLeftExtraMargin;
-			break;
-
 		case B_ALIGN_CENTER:
-			titleLocation.x = bounds.left + (bounds.Width() / 2)
-				- (resultingWidth / 2);
+			location.x = floorf(left
+				+ (right - left - width - triangleSpace) / 2);
 			break;
 
 		case B_ALIGN_RIGHT:
-			titleLocation.x = bounds.right - resultingWidth
-				- kTitleColumnRightExtraMargin;
+			location.x = right - width - triangleSpace;
+			break;
+
+		default:
 			break;
 	}
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
-	view->SetHighUIColor(B_DOCUMENT_TEXT_COLOR, pressed ? B_DARKEN_1_TINT : 1.0f);
-// SPDX-SnippetEnd
-	view->SetLowColor(baseColor);
-	view->DrawString(titleString.String(), titleLocation);
+	// opaque: where the parts of a letter overlap a translucent color shows
+	// darker specks
+	const rgb_color ink = pressed ? _WithAlpha(text, 255)
+		: tracker_panel_text_color(fParent->IsOnGlass());
+	view->SetHighColor(ink);
+	view->DrawString(titleString.String(), location);
 
-	// show sort columns
-	bool secondary
-		= (fColumn->AttrHash() == fParent->PoseView()->SecondarySort());
-	if (secondary
-		|| (fColumn->AttrHash() == fParent->PoseView()->PrimarySort())) {
-
-		BPoint center(titleLocation.x - 6,
-			roundf((bounds.top + bounds.bottom) / 2.0));
-		BPoint triangle[3];
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
-		bool reverse = secondary
-			? fParent->PoseView()->ReverseSecondarySort()
-			: fParent->PoseView()->ReverseSort();
-		if (reverse) {
-// SPDX-SnippetEnd
-			triangle[0] = center + BPoint(-3.5, 1.5);
-			triangle[1] = center + BPoint(3.5, 1.5);
-			triangle[2] = center + BPoint(0.0, -2.0);
-		} else {
-			triangle[0] = center + BPoint(-3.5, -1.5);
-			triangle[1] = center + BPoint(3.5, -1.5);
-			triangle[2] = center + BPoint(0.0, 2.0);
-		}
-
-		uint32 flags = view->Flags();
-		view->SetFlags(flags | B_SUBPIXEL_PRECISE);
-
-		if (secondary) {
-			view->SetHighUIColor(B_PANEL_BACKGROUND_COLOR, 1.3);
-			view->FillTriangle(triangle[0], triangle[1], triangle[2]);
-		} else {
-			view->SetHighUIColor(B_PANEL_BACKGROUND_COLOR, 1.6);
-			view->FillTriangle(triangle[0], triangle[1], triangle[2]);
-		}
-
-		view->SetFlags(flags);
+	if (sorts) {
+		// the way it sorts, after the title; the second column that sorts
+		// is lighter
+		const bool reverse = secondary
+			? poseView->ReverseSecondarySort() : poseView->ReverseSort();
+		const BPoint center(location.x + width + tracker_px(kTrackerArrowSpace)
+				+ tracker_px(kTrackerArrowWidth) / 2,
+			floorf(bounds.Height() / 2));
+		tracker_draw_arrow(view, center, reverse,
+			_WithAlpha(text, secondary ? 110 : 255));
 	}
 
-	view->SetHighUIColor(B_PANEL_BACKGROUND_COLOR, B_DARKEN_1_TINT);
-	view->StrokeLine(bounds.RightTop(), bounds.RightBottom());
+	if (fParent->IsHovered()) {
+		// where the column ends, and can be dragged
+		view->SetHighColor(_WithAlpha(text, 76));
+		view->StrokeLine(BPoint(bounds.right, tracker_px(4)),
+			BPoint(bounds.right, bounds.bottom - 1 - tracker_px(4)));
+	}
 }
+// SPDX-SnippetEnd
 
 
 //	#pragma mark - ColumnTrackState
@@ -662,11 +657,14 @@ ColumnResizeState::ColumnResizeState(BTitleView* view, BColumnTitle* title,
 		BPoint where, bigtime_t pastClickTime)
 	:
 	ColumnTrackState(view, title, where, pastClickTime),
-	fLastLineDrawPos(-1),
 	fInitialTrackOffset((title->fColumn->Offset() + title->fColumn->Width())
 		- where.x)
 {
-	DrawLine();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	view->PoseView()->SetColumnLine(title->Bounds().right);
+// SPDX-SnippetEnd
 }
 
 
@@ -690,61 +688,38 @@ ColumnResizeState::Moved(BPoint where, uint32)
 	if (newWidth < kMinColumnWidth)
 		newWidth = kMinColumnWidth;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The Name column gives up following the window from here on: this is a
+	// width the person sets. The rest is drawn by the update that follows.
 	BPoseView* poseView = fTitleView->PoseView();
-
-	//bool shrink = (newWidth < fTitle->fColumn->Width());
-
-	// resize the column
-	poseView->ResizeColumn(fTitle->fColumn, newWidth, &fLastLineDrawPos, _DrawLine, _UndrawLine);
-
-	BRect bounds(fTitleView->Bounds());
-	bounds.left = fTitle->fColumn->Offset();
-
-	// force title redraw
-	fTitleView->Draw(bounds, true, false);
+	poseView->ResizeColumn(fTitle->fColumn, newWidth);
+	poseView->SetColumnLine(fTitle->Bounds().right);
+// SPDX-SnippetEnd
 }
 
 
 void
 ColumnResizeState::Done(BPoint /*where*/)
 {
-	UndrawLine();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fTitleView->PoseView()->ClearColumnLine();
+	fTitleView->PoseView()->UpdateScrollRange();
+// SPDX-SnippetEnd
 }
 
 
 void
 ColumnResizeState::Clicked(BPoint /*where*/)
 {
-	UndrawLine();
-}
-
-
-void
-ColumnResizeState::DrawLine()
-{
-	BPoseView* poseView = fTitleView->PoseView();
-	ASSERT(!poseView->IsDesktopView());
-
-	BRect poseViewBounds(poseView->Bounds());
-	// remember the line location
-	poseViewBounds.left = fTitle->Bounds().right;
-	fLastLineDrawPos = poseViewBounds.left;
-
-	// draw the line in the new location
-	_DrawLine(poseView, poseViewBounds.LeftTop(), poseViewBounds.LeftBottom());
-}
-
-
-void
-ColumnResizeState::UndrawLine()
-{
-	if (fLastLineDrawPos < 0)
-		return;
-
-	BRect poseViewBounds(fTitleView->PoseView()->Bounds());
-	poseViewBounds.left = fLastLineDrawPos;
-
-	_UndrawLine(fTitleView->PoseView(), poseViewBounds.LeftTop(), poseViewBounds.LeftBottom());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fTitleView->PoseView()->ClearColumnLine();
+// SPDX-SnippetEnd
 }
 
 
@@ -950,28 +925,26 @@ ColumnDragState::ValueChanged(BPoint)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 void
 ColumnDragState::DrawPressNoOutline()
 {
-	fTitleView->Draw(fTitleView->Bounds(), true, false, fTitle);
+	fTitleView->SetTracking(fTitle);
 }
 
 
 void
 ColumnDragState::DrawOutline(float pos)
 {
-	BRect outline(fTitle->Bounds());
-	outline.OffsetBy(pos, 0);
-	fTitleView->Draw(fTitleView->Bounds(), true, false, fTitle, _DrawOutline,
-		outline);
+	fTitleView->SetTracking(fTitle, fTitle->Bounds().OffsetByCopy(pos, 0));
 }
 
 
 void
 ColumnDragState::UndrawOutline()
 {
-	fTitleView->Draw(fTitleView->Bounds(), true, false);
+	fTitleView->SetTracking(NULL);
 }
-
-
-OffscreenBitmap* BTitleView::sOffscreen = new OffscreenBitmap;
+// SPDX-SnippetEnd
