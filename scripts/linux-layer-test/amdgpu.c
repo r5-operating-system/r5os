@@ -18,6 +18,10 @@
 #include "test.h"
 
 
+/* amdgpu_drv.c: the blocks that start, one bit for each */
+extern unsigned int amdgpu_ip_block_mask;
+
+
 void
 layer_test(int seconds, int rounds, int repeats)
 {
@@ -27,11 +31,13 @@ layer_test(int seconds, int rounds, int repeats)
 
 	lx_layer_log(true);
 	amd_card_plug();
+	amdgpu_ip_block_mask &= ~amd_card_leaves_out();
 	CHECK(lx_layer_start() == 0);
-	/*	The made-up card gives no clocks of its memory: one warning of the screens.
+	/*	The made-up card gives no clocks of its memory: one warning of the screens
+		where they ask for it.
 		After a start that fails, amdgpu itself puts back fifteen interrupts that it
 		had not turned on yet; in Linux that gives the same lines. */
-	host_expect_warnings((host.screen ? 1 : 0) + (amd_card_is_broken() ? 15 : 0));
+	host_expect_warnings((host.screen ? amd_card_warnings() : 0) + (amd_card_is_broken() ? 15 : 0));
 	status = r5_amdgpu_start(&host, &card);
 	printk("amdgpu: the start said %d\n", status);
 	amd_card_show();
@@ -52,5 +58,5 @@ layer_test(int seconds, int rounds, int repeats)
 	lx_layer_stop();
 	/*	What amdgpu 7.3 never frees, by name in test-linux-amdgpu.sh: a few kilobytes
 		once, when the driver stops. */
-	host_leaves(20);
+	host_leaves(amd_card_leaves());
 }

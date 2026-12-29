@@ -10,7 +10,8 @@
 #		scripts/test-linux-amdgpu.sh
 #
 # VFCT is the ACPI table with the video BIOS of a computer with such a card, and
-# FIRMWARE has AMD's files (green_sardine_*.bin). Neither is in this repository.
+# FIRMWARE has AMD's files. Neither is in this repository. The card can be of
+# another kind too (amd_kinds.c); it then has the same video BIOS with other tables.
 # WORK=<folder> keeps what was compiled. The next time a file is compiled again when
 # it or its flags are different, or all of them with ALL=1, for another header.
 
@@ -71,7 +72,9 @@ compile()
 	local file="$1" object="$2" sum
 	shift 2
 	objects+=("$object")
-	sum="$({ echo "${*//"$OUT"/}"; cat "$file"; } | md5sum)"
+	# the headers of the test change together with it, those of Linux do not
+	sum="$({ echo "${*//"$OUT"/}"; cat "$file"
+		case "$file" in "$FROM"/*) cat "$FROM"/*.h;; esac; } | md5sum)"
 	if [ -e "$object" ] && [ -z "${ALL:-}" ]; then
 		[ -z "${SEED:-}" ] || [ -e "$object.sum" ] || echo "$sum" > "$object.sum"
 		[ "$(cat "$object.sum" 2>/dev/null)" != "$sum" ] || return 0
@@ -99,9 +102,11 @@ for file in "${FILES[@]}"; do
 	compile "$file" "$object" gcc "${flags[@]}" "${inc[@]}" -ffreestanding \
 		$(linux_flags "$file") "${extra[@]}"
 done
-for file in host host_user host_mmap amd_card; do
+for file in host host_user host_mmap amd_card amd_kinds amd_bios amd_navi21 \
+		amd_navi31 amd_navi48; do
 	compile "$FROM/$file.c" "$OBJECTS/$file.o" gcc "${flags[@]}" \
-		-I"$PORTED/include" -I"$LAYER/include"
+		-I"$PORTED/include" -I"$LAYER/include" \
+		-idirafter "$OUT/core/drivers/gpu/drm/amd/include"
 done
 compile "$LAYER/haiku/r5_firmware_list.cpp" "$OBJECTS/r5_firmware_list.o" \
 	g++ -std=c++17 -g1 -O1 "${SANITIZE[@]}" -I"$OUT" -I"$LAYER/include" \
@@ -121,15 +126,25 @@ leak:amdgpu_ras_register_ras_block
 leak:amdgpu_fence_driver_init_ring
 leak:drm_sched_init
 leak:smu_early_init
+leak:amdgpu_cgs_create_device
+leak:smu_v14_0_init_smc_tables
 END
 run() {
-	env "$2" LSAN_OPTIONS="suppressions=$OUT/known" timeout "${LIMIT:-60}" "$OUT/test" > "$OUT/$1.txt" 2>&1
+	env $2 LSAN_OPTIONS="suppressions=$OUT/known" timeout "${LIMIT:-60}" "$OUT/test" > "$OUT/$1.txt" 2>&1
 	echo "exit $?" >> "$OUT/$1.txt"
 }
 run all RUN=1 & run no-screen SCREEN=0 & run rest REST=1 & run broken BROKEN=1 &
 wait
+# the other kinds of cards: each has its own registers, firmware and video BIOS
+run raven KIND=raven & run navi21 KIND=navi21 &
+run navi31 KIND=navi31 & run navi48 KIND=navi48 &
+wait
+run navi21-rest "KIND=navi21 REST=1" & run navi31-rest "KIND=navi31 REST=1" &
+run navi48-rest "KIND=navi48 REST=1" & run raven-rest "KIND=raven REST=1" &
+wait
 failed=0
-for kind in all no-screen rest broken; do
+for kind in all no-screen rest broken raven navi21 navi31 navi48 raven-rest navi21-rest \
+		navi31-rest navi48-rest; do
 	echo "===== $kind"
 	cat "$OUT/$kind.txt"
 	tail -1 "$OUT/$kind.txt" | grep -q "^exit 0$" || failed=1

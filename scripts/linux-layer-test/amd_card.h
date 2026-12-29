@@ -19,6 +19,12 @@ int amd_card_only_rests(void);
 int amd_card_is_broken(void);
 /* the end of the program, with what went wrong */
 void host_goes_off(void);
+/* blocks of the driver that this kind of card does not start, as bits */
+unsigned int amd_card_leaves_out(void);
+/* how many warnings the driver gives at a start of this kind */
+int amd_card_warnings(void);
+/* how many blocks of memory the driver never frees for it */
+int amd_card_leaves(void);
 /* what the card was asked to do, one line */
 void amd_card_show(void);
 
