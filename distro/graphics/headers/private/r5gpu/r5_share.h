@@ -185,14 +185,33 @@ r5_share_slot_check(uint32_t live, uint32_t handles, int callerIsAppServer)
 }
 
 
+/* Whether args, the args of a team_info, name app_server. Roster resolves
+ * /system to /boot/system. Only half of the check: see below. */
+static inline int
+r5_share_app_server_path(const char* args)
+{
+	static const char* const kPaths[] = {
+		"/system/servers/app_server",
+		"/boot/system/servers/app_server"
+	};
+	for (uint32_t i = 0; i < sizeof(kPaths) / sizeof(kPaths[0]); i++) {
+		size_t length = strlen(kPaths[i]);
+		if (strncmp(args, kPaths[i], length) == 0
+			&& (args[length] == '\0' || args[length] == ' '))
+			return 1;
+	}
+	return 0;
+}
+
+
 /* Only app_server may import, and take the scanout. The path in the team
  * info is argv[0], which any program chooses with execv, so it is only
  * the second check: the calling team must also run with effective uid 0.
  * (Found in M11 step 3b; R5_GPU_SCANOUT_BO had the same hole since M8.) */
 static inline int
-r5_share_compositor_caller(uint32_t effectiveUid, int pathIsAppServer)
+r5_share_compositor_caller(uint32_t effectiveUid, const char* args)
 {
-	return effectiveUid == 0 && pathIsAppServer;
+	return effectiveUid == 0 && r5_share_app_server_path(args);
 }
 
 

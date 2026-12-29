@@ -142,6 +142,18 @@ r5_range_overlap(uint64_t start, uint64_t bytes, uint64_t other,
 	return start < otherEnd && other < end;
 }
 
+/* What is left of a range when another one is cut out of it: so many bytes at its
+ * start and so many at its end. A range that is not touched is all in one. */
+static inline void
+r5_range_cut(uint64_t start, uint64_t bytes, uint64_t cut, uint64_t cutBytes,
+	uint64_t* _front, uint64_t* _back)
+{
+	uint64_t end = start + bytes;
+	uint64_t cutEnd = cut + cutBytes;
+	*_front = cut <= start ? 0 : cut < end ? cut - start : bytes;
+	*_back = cutEnd >= end ? 0 : cutEnd > start ? end - cutEnd : bytes;
+}
+
 /* A free row for r5_span_add(). Asked before new memory is taken, so a
  * full table never leaves memory that no row records. */
 static inline int
