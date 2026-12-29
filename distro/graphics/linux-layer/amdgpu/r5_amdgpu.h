@@ -22,6 +22,10 @@ struct r5_amdgpu_host {
 	int			bus, device, function;
 	/*	0: amdgpu leaves the screen as the firmware of the computer lit it. */
 	int			screen;
+	/*	1: programs get the engine that decodes video, where the card has one. Its
+		jobs are lists of writes to registers, and nothing of R5 checks them yet
+		(docs/design/VIDEO-DECODE.md, section 3). */
+	int			video;
 };
 
 extern const struct r5_core_ops kAmdgpuCore;

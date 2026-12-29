@@ -23,6 +23,9 @@ struct r5_core_card {
 	const struct pci_driver* driver;
 	struct r5_amdgpu_host host;
 	r5_gpu_amd_info block;
+	/* what programs may use, and amdgpu's kind of engine (AMDGPU_HW_IP_*) of each */
+	r5_gpu_engine_table engines;
+	u32 kind[R5_GPU_RING_MAX];
 	u64 videoMemory;
 	/*	The numbers of buffers: open, close and new buffers come without the lock
 		of the shell. */
@@ -36,7 +39,8 @@ struct r5_core_file {
 	struct r5_core_card* card;
 	struct r5_drm_file own;
 	u32 context;			/* amdgpu's number of it */
-	struct dma_fence* last;	/* of the last job in that context */
+	/* of the last job in that context, for each ring */
+	struct dma_fence* last[R5_GPU_RING_MAX];
 	/* contexts of before a mistake, until their jobs are done */
 	struct list_head old;
 	/*	Every buffer that has a number in the file, as amdgpu wants them with a
@@ -70,6 +74,7 @@ int r5_amdgpu_cs(struct r5_core_file* file, const struct r5_core_job* job,
 int amdgpu_new_context(struct r5_core_file* file);
 void amdgpu_old_contexts_put(struct r5_core_file* file, bool all);
 void amdgpu_list_put(struct r5_core_file* file);
+void amdgpu_last_put(struct dma_fence** last);
 int amdgpu_submit(struct r5_core_file* file, const struct r5_core_job* job,
 	struct r5_core_fence** _fence);
 int amdgpu_core_fence_state(struct r5_core_fence* fence);

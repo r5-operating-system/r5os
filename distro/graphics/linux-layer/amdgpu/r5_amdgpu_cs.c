@@ -93,8 +93,8 @@ give_job(struct amdgpu_cs_parser* parser, union drm_amdgpu_cs* list,
 	int status;
 	u32 i;
 
-	status = amdgpu_ctx_get_entity(parser->ctx, AMDGPU_HW_IP_GFX, 0, 0,
-		&entity);
+	status = amdgpu_ctx_get_entity(parser->ctx, file->card->kind[job->ring], 0,
+		0, &entity);
 	if (status != 0)
 		return status;
 	if (is_full(parser->ctx, entity))
@@ -147,7 +147,7 @@ r5_amdgpu_cs(struct r5_core_file* file, const struct r5_core_job* job,
 	for (i = 0; i < job->ib_count; i++) {
 		if (job->ibs[i].dwords > U32_MAX / 4)
 			return -EINVAL;
-		pieces[i].ip_type = AMDGPU_HW_IP_GFX;
+		pieces[i].ip_type = file->card->kind[job->ring];
 		pieces[i].va_start = job->ibs[i].gpu_va;
 		pieces[i].ib_bytes = job->ibs[i].dwords * 4;
 		chunks[i].chunk_id = AMDGPU_CHUNK_ID_IB;
