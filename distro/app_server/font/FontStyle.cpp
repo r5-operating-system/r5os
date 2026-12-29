@@ -10,6 +10,11 @@
 /**	Classes to represent font styles and families */
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 DruSatori
+// SPDX-License-Identifier: MIT
+#include "FontCache.h"
+// SPDX-SnippetEnd
 #include "FontFamily.h"
 #include "FontManager.h"
 #include "ServerFont.h"
@@ -20,6 +25,11 @@
 
 
 static BLocker sFontLock("font lock");
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 DruSatori
+// SPDX-License-Identifier: MIT
+static int64 sNextUniqueID = 0;
+// SPDX-SnippetEnd
 
 
 /*!
@@ -37,6 +47,11 @@ FontStyle::FontStyle(node_ref& nodeRef, const char* path, FT_Face face,
 	fNodeRef(nodeRef),
 	fFamily(NULL),
 	fID(0),
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 DruSatori
+	// SPDX-License-Identifier: MIT
+	fUniqueID(atomic_add64(&sNextUniqueID, 1)),
+	// SPDX-SnippetEnd
 	fBounds(0, 0, 0, 0),
 	fFace(_TranslateStyleToFace(face->style_name)),
 	fFullAndHalfFixed(false),
@@ -118,6 +133,10 @@ FontStyle::~FontStyle()
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 DruSatori
 	// SPDX-License-Identifier: MIT
+	// The cache entries of a memory font read from fFontData. Nobody can create
+	// new ones: that takes a ServerFont, which would hold a reference to us.
+	FontCache::Default()->RemoveEntriesFor(this);
+
 	FontManager::CloseFace(fFreeTypeFace);
 	// SPDX-SnippetEnd
 
@@ -309,8 +328,15 @@ FontStyle::SetFontData(FT_Byte* location, uint32 size)
 	// SPDX-SnippetEnd
 
 	// if memory was already allocated here, we should free it so it's not leaked
-	if (fFontData != NULL)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The glyph cache reads from that memory too.
+	if (fFontData != NULL) {
+		FontCache::Default()->RemoveEntriesFor(this);
 		free(fFontData);
+	}
+	// SPDX-SnippetEnd
 
 	fFontDataSize = size;
 	fFontData = location;

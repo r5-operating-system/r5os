@@ -159,6 +159,11 @@ FontCacheEntry::FontCacheEntry()
 	MultiLocker("FontCacheEntry lock"),
 	fGlyphCache(new(std::nothrow) GlyphCachePool()),
 	fEngine(),
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 DruSatori
+	// SPDX-License-Identifier: MIT
+	fStyleUniqueID(-1),
+	// SPDX-SnippetEnd
 	fLastUsedTime(LONGLONG_MIN),
 	fUseCounter(0)
 {
@@ -176,6 +181,12 @@ FontCacheEntry::Init(const ServerFont& font, bool forceVector)
 {
 	if (!fGlyphCache.IsSet())
 		return false;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 DruSatori
+	// SPDX-License-Identifier: MIT
+	fStyleUniqueID = font.StyleUniqueID();
+	// SPDX-SnippetEnd
 
 	glyph_rendering renderingType = _RenderTypeFor(font, forceVector);
 
@@ -466,10 +477,16 @@ FontCacheEntry::GenerateSignature(char* signature, size_t signatureSize,
 // SPDX-License-Identifier: MIT
 	// The whole size: sizes that round alike can still differ in the
 	// pixel size and the advances the engine takes from them.
-	snprintf(signature, signatureSize, "%" B_PRId32 ",%p,%u,%d,%d,%.9g,%d,%d",
 // SPDX-SnippetEnd
-		font.GetFamilyAndStyle(), font.Manager(), charMap,
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 DruSatori
+	// SPDX-License-Identifier: MIT
+	// Not the family and style IDs: those of application fonts start over in
+	// each application.
+	snprintf(signature, signatureSize, "%" B_PRId64 ",%u,%d,%d,%.9g,%d,%d",
+		font.StyleUniqueID(), charMap,
 		font.Face(), int(renderingType), font.Size(), hinting, averageWeight);
+	// SPDX-SnippetEnd
 }
 
 

@@ -130,6 +130,12 @@ class FontCacheEntry : public MultiLocker, public BReferenceable {
 									const ServerFont& font, bool forceVector);
 
 	// private to FontCache class:
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 DruSatori
+			// SPDX-License-Identifier: MIT
+			int64				StyleUniqueID() const
+									{ return fStyleUniqueID; }
+			// SPDX-SnippetEnd
 			void				UpdateUsage();
 			bigtime_t			LastUsed() const
 									{ return fLastUsedTime; }
@@ -148,6 +154,11 @@ class FontCacheEntry : public MultiLocker, public BReferenceable {
 			ObjectDeleter<GlyphCachePool>
 								fGlyphCache;
 			FontEngine			fEngine;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 DruSatori
+			// SPDX-License-Identifier: MIT
+			int64				fStyleUniqueID;
+			// SPDX-SnippetEnd
 
 	static	BLocker				sUsageUpdateLock;
 			bigtime_t			fLastUsedTime;

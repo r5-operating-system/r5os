@@ -27,6 +27,11 @@ class FontCache : public MultiLocker {
 			FontCacheEntry*		FontCacheEntryFor(const ServerFont& font,
 									bool forceVector);
 			void				Recycle(FontCacheEntry* entry);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 DruSatori
+			// SPDX-License-Identifier: MIT
+			void				RemoveEntriesFor(const FontStyle* style);
+			// SPDX-SnippetEnd
 
  private:
 			void				_ConstrainEntryCount();
