@@ -782,24 +782,22 @@ BHttpRequest::_MakeRequest()
 			// the server choose how much memory this program uses.
 			// SPDX-SnippetEnd
 			if (readByChunks) {
-				// SPDX-SnippetBegin
-				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-				// SPDX-License-Identifier: MIT
-				if (chunkEnds && fInputBuffer.Size() >= 2) {
-					char lineEnd[2];
-					fInputBuffer.RemoveData(lineEnd, 2);
-					chunkEnds = false;
-					chunkSize = -1;
-				}
-				// SPDX-SnippetEnd
-
 				if (chunkSize >= 0) {
 					// SPDX-SnippetBegin
 					// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 					// SPDX-License-Identifier: MIT
-					bytesRead = std::min(chunkSize,
-						std::min((ssize_t)fInputBuffer.Size(), inputTempSize));
-					if (bytesRead > 0 && !chunkEnds) {
+					bytesRead = -1;
+						// not enough data, try again later
+					if (chunkEnds) {
+						if (fInputBuffer.Size() >= 2) {
+							char lineEnd[2];
+							fInputBuffer.RemoveData(lineEnd, 2);
+							chunkEnds = false;
+							chunkSize = -1;
+						}
+					} else if (fInputBuffer.Size() > 0) {
+						bytesRead = std::min(chunkSize, std::min(
+							(ssize_t)fInputBuffer.Size(), inputTempSize));
 						if (inputTempBuffer == NULL) {
 							readError = B_NO_MEMORY;
 							break;
@@ -807,9 +805,6 @@ BHttpRequest::_MakeRequest()
 						fInputBuffer.RemoveData(inputTempBuffer, bytesRead);
 						chunkSize -= bytesRead;
 						chunkEnds = chunkSize == 0;
-					} else {
-						// Not enough data, try again later
-						bytesRead = -1;
 					}
 					// SPDX-SnippetEnd
 				} else {
