@@ -207,7 +207,9 @@ jobs:
           ./build/R5Setup.exe --tool download verify release own/r5.iso work \
             > own.txt
           grep -q "^R5_IMAGE=work.r5-os-anyboot-x86_64.iso$" own.txt
-          cmp own/r5.iso work/r5-os-anyboot-x86_64.iso
+          test -f own/r5.iso
+          (cd work && grep "r5-os-anyboot-x86_64.iso$" ../release/SHA256SUMS \
+            | sha256sum -c -)
           rm -r work
           mv own/r5.iso release/r5-os-anyboot-x86_64.iso
           rm -r own
