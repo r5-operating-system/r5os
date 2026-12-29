@@ -74,6 +74,13 @@ void lx_haiku_buffer_unmap(void* buffer, unsigned long page,
 /* whether the calling program may do everything; the kernel may */
 int lx_haiku_is_root(void);
 
+/* the processor that runs the caller at this moment */
+int lx_haiku_cpu(void);
+/* Calls it on every processor, with interrupts off, and waits for all */
+void lx_haiku_on_each_cpu(void (*function)(void*), void* data);
+/* every processor writes back and forgets all of its caches */
+void lx_haiku_flush_caches(void);
+
 /* Addresses for a card, of Haiku's DMA module (<DMA.h>). With "translated" the
  * card reaches only what is mapped; otherwise the address is the physical one
  * and map and unmap are not called. The status is 0 when there is no IOMMU. */

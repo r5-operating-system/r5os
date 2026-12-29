@@ -251,6 +251,25 @@ anon_inode_getfile(const char* name, const struct file_operations* operations,
 }
 
 
+int
+anon_inode_getfd(const char* name, const struct file_operations* operations,
+	void* data, int flags)
+{
+	struct file* file;
+	int number = get_unused_fd_flags(flags);
+
+	if (number < 0)
+		return number;
+	file = anon_inode_getfile(name, operations, data, flags);
+	if (IS_ERR(file)) {
+		put_unused_fd(number);
+		return PTR_ERR(file);
+	}
+	fd_install(number, file);
+	return number;
+}
+
+
 static const struct file_operations kMemoryFile = {
 	.write_iter = memory_write,
 };

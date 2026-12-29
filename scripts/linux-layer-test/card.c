@@ -84,6 +84,7 @@ test_managed(void)
 {
 	struct device device = { .release = release_device };
 	struct device child = { .parent = &device };
+	struct resource* place;
 	void* group;
 	char* text;
 
@@ -96,6 +97,10 @@ test_managed(void)
 	text = devm_kasprintf(&device, GFP_KERNEL, "%d and %s", 5, "six");
 	CHECK(strcmp(text, "5 and six") == 0);
 	CHECK(devm_kzalloc(&device, 100, GFP_KERNEL) != NULL);
+	place = devm_request_mem_region(&device, 0x1000, 0x800, "a part");
+	CHECK(place != NULL && place->start == 0x1000 && place->end == 0x17ff);
+	CHECK(devm_request_mem_region(&device, 0x1000, 0, "none") == NULL);
+	CHECK(devm_request_mem_region(&device, ~0ull, 2, "too far") == NULL);
 	group = devres_open_group(&device, NULL, GFP_KERNEL);
 	CHECK(group != NULL);
 	CHECK(devm_add_action(&device, note, (void*)2) == 0);
@@ -373,6 +378,15 @@ test_registers(void)
 	iounmap(NULL);
 	CHECK(ioremap(bar, 0) == NULL && ioremap(~0ull - 100, 200) == NULL);
 	CHECK(ioremap(bar + 0x10000, PAGE_SIZE) == NULL);
+
+	/* a part of one, and no more than there is */
+	part = pci_iomap_range(card, 0, 0x1234, 4);
+	CHECK(part != NULL && readl(part) == readl(registers + 0x1234));
+	pci_iounmap(card, part);
+	part = pci_iomap_range(card, 0, 0x1000, 0);
+	CHECK(part != NULL && readl(part + 0x234) == readl(registers + 0x1234));
+	pci_iounmap(card, part);
+	CHECK(pci_iomap_range(card, 0, pci_resource_len(card, 0), 4) == NULL);
 
 	CHECK(io_mapping_init_wc(&window, pci_resource_start(card, 2), 0x100000)
 		== &window);

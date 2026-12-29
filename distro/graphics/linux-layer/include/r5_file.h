@@ -60,6 +60,7 @@ struct inode {
 	dev_t i_rdev;
 	loff_t i_size;
 	struct address_space* i_mapping;
+	void* i_private;
 	struct address_space i_data;
 	atomic_t i_count;
 };
@@ -130,6 +131,10 @@ void fput(struct file* file);
 void flush_delayed_fput(void);
 /* the file that "place" points to, or NULL when it is on its way out */
 struct file* get_file_active(struct file** place);
+
+/* the same with a number for it, or the error */
+int anon_inode_getfd(const char* name, const struct file_operations* operations,
+	void* data, int flags);
 
 #define file_inode(file)	((file)->f_inode)
 #define file_count(file)	atomic_long_read(&(file)->f_count)

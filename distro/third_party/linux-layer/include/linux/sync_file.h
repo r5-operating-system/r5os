@@ -29,6 +29,12 @@
 #define _LINUX_SYNC_FILE_H_
 
 #include <linux/dma-fence.h>
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+/* i915 has this file for both */
+#include <linux/dma-fence-array.h>
+/* SPDX-SnippetEnd */
 
 struct sync_file {
 	struct file		*file;

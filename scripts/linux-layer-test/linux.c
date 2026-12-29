@@ -21,12 +21,6 @@ static struct drm_mm_node sNodes[NODES];
 static u8 sMap[SPACE];
 
 
-void
-drm_printf(struct drm_printer* printer, const char* format, ...)
-{
-}
-
-
 /* the places where a range fits; the lowest and the highest one */
 static int
 places(int size, int alignment, int start, int end, int* _low, int* _high)

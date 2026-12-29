@@ -29,6 +29,8 @@ void host_refuse_memory(int count);
 void host_refuse_me(int count);
 /* the caller is an ordinary program */
 void host_not_root(int notRoot);
+/* on how many processors a call for all of them runs */
+int host_cpus(void);
 int host_regions(void);
 /* writes down how much memory the system uses after that part */
 void host_note_memory(int round, const char* part);
@@ -136,6 +138,11 @@ void test_linux(void);
 void test_drm_device(void);
 void test_vma_manager(void);
 void test_share(void);
+
+/* core.c and screen.c */
+void test_drm_core(void);
+void test_buddy(void);
+void test_no_screen(void);
 
 /* memory.c */
 void test_memory(void);

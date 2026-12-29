@@ -152,6 +152,8 @@ check_maps(void)
 #define FIELD		GENMASK(11, 4)
 static const u32 kInitial = FIELD_PREP(FIELD, 0x5a);
 static_assert(FIELD_MAX(FIELD) == 0xff);
+/* one that goes up to the last bit */
+static_assert(FIELD_MAX(GENMASK(63, 1)) == ~0ul >> 1);
 static_assert(BIT_U32(31) == 0x80000000 && GENMASK_U32(31, 28) == 0xf0000000);
 static_assert(__same_type(BIT_U8(7), u8) && GENMASK_U64(63, 0) == U64_MAX);
 
@@ -234,6 +236,9 @@ check_numbers(void)
 	CHECK(mul_u32_u32(0xffffffff, 0xffffffff) == 0xfffffffe00000001ull);
 	CHECK(mul_u64_u32_div(1ull << 55, 1000000000, 19200000)
 		== 1876499844737706666ull);
+	CHECK(mul_u64_u32_div(U64_MAX, U32_MAX, U32_MAX) == U64_MAX);
+	/* only the lower half of an answer that is too long */
+	CHECK(mul_u64_u32_div(1ull << 63, 6, 2) == 1ull << 63);
 	CHECK(mult_frac(0xffffffffu, 3u, 4u) == 0xbfffffffu);
 	CHECK(do_div(sum, 7) == 6 && sum == 142);
 	CHECK(div_u64_rem(1000, 7, &rest) == 142 && rest == 6);
@@ -655,6 +660,215 @@ check_system(void)
 }
 
 
+/* #pragma mark - the processors */
+
+
+static atomic_t sCalls;
+
+
+static void
+count_call(void* data)
+{
+	atomic_add(*(int*)data, &sCalls);
+}
+
+
+static int
+stopped(void* data)
+{
+	return ++*(int*)data;
+}
+
+
+static void
+calculating_settings(u32* _mxcsr, u16* _control)
+{
+	asm volatile("stmxcsr %0" : "=m" (*_mxcsr));
+	asm volatile("fnstcw %0" : "=m" (*_control));
+}
+
+
+static void
+check_calculating(void)
+{
+	/* rounds down and tells about a division by zero, as a program might */
+	const u32 odd = 0x3d80;
+	const u16 oddControl = 0x067f;
+	u32 before, mxcsr;
+	u16 beforeControl, control;
+
+	calculating_settings(&before, &beforeControl);
+	asm volatile("ldmxcsr %0" : : "m" (odd));
+	asm volatile("fldcw %0" : : "m" (oddControl));
+	kernel_fpu_begin();
+	calculating_settings(&mxcsr, &control);
+	CHECK(mxcsr == 0x1f80 && control == 0x037f);
+	/* leaves a mark of an error behind */
+	asm volatile("xorps %%xmm0, %%xmm0\n\tdivss %%xmm0, %%xmm0" ::: "xmm0");
+	kernel_fpu_end();
+	calculating_settings(&mxcsr, &control);
+	CHECK(mxcsr == odd && control == oddControl);
+	/* and the next one can begin */
+	kernel_fpu_begin();
+	kernel_fpu_end();
+	asm volatile("ldmxcsr %0" : : "m" (before));
+	asm volatile("fldcw %0" : : "m" (beforeControl));
+}
+
+
+static void
+check_processors(void)
+{
+	static const struct x86_cpu_id none[] = { X86_MATCH_VFM(1, NULL), { } };
+	DEFINE_STATIC_KEY_FALSE(key) = { };
+	char line[256];
+	int step = 3, stops = 5;
+	u32 a, b, c, d;
+	u64 ticks, time;
+
+	CHECK(boot_cpu_has(X86_FEATURE_CLFLUSH));
+	CHECK(is_power_of_2(boot_cpu_data.x86_clflush_size)
+		&& boot_cpu_data.x86_clflush_size >= 16);
+	/* what the compiler's own question says */
+	asm volatile("cpuid" : "=a" (a), "=b" (b), "=c" (c), "=d" (d)
+		: "a" (1), "c" (0));
+	CHECK(cpu_feature_enabled(X86_FEATURE_XMM4_1) == ((c >> 19 & 1) != 0));
+	CHECK(hypervisor_is_type(X86_HYPER_NATIVE) == ((c >> 31) == 0));
+	CHECK(x86_match_cpu(none) == NULL);
+
+	memset(line, 0x5a, sizeof(line));
+	for (a = 0; a < sizeof(line); a += boot_cpu_data.x86_clflush_size)
+		clflushopt(line + a);
+	mb();
+	CHECK(memchr_inv(line, 0x5a, sizeof(line)) == NULL);
+
+	CHECK(!static_branch_unlikely(&key));
+	static_branch_enable(&key);
+	CHECK(static_branch_likely(&key));
+
+	/* the rated speed, against a longer look at both clocks */
+	time = ktime_get();
+	asm volatile("rdtsc" : "=a" (a), "=d" (d));
+	ticks = (u64)d << 32 | a;
+	msleep(100);
+	time = ktime_get() - time;
+	asm volatile("rdtsc" : "=a" (a), "=d" (d));
+	ticks = ((u64)d << 32 | a) - ticks;
+	ticks = ticks * NSEC_PER_MSEC / time;
+	CHECK(tsc_khz > ticks - ticks / 50 && tsc_khz < ticks + ticks / 50);
+	CHECK(tsc_khz == tsc_khz && cpufreq_cpu_get(0) == NULL);
+
+	CHECK(smp_processor_id() >= 0);
+	atomic_set(&sCalls, 0);
+	on_each_cpu(&count_call, &step, 1);
+	CHECK(atomic_read(&sCalls) == 3 * host_cpus());
+	wbinvd_on_all_cpus();
+	CHECK(stop_machine(&stopped, &stops, NULL) == 6 && stops == 6);
+
+	check_calculating();
+}
+
+
+/* #pragma mark - what the layer does not have, and small things */
+
+
+#define KNOWN(text)	uuid_is_valid(text)
+
+
+static int
+compare_ints(const void* a, const void* b)
+{
+	return *(const int*)a - *(const int*)b;
+}
+
+
+static void
+check_finding(void)
+{
+	int sorted[] = { 2, 3, 5, 7, 11, 13, 17 };
+	int count, i, wanted;
+
+	/* every length, and everything that is in it, between and outside */
+	for (count = 0; count <= ARRAY_SIZE(sorted); count++) {
+		for (wanted = 0; wanted < 20; wanted++) {
+			int* found = bsearch(&wanted, sorted, count, sizeof(int),
+				compare_ints);
+
+			for (i = 0; i < count && sorted[i] != wanted; i++)
+				;
+			CHECK(found == (i < count ? &sorted[i] : NULL));
+		}
+	}
+}
+
+
+static DECLARE_WAIT_QUEUE_HEAD(sEarly);
+
+
+static void
+check_early(void)
+{
+	DEFINE_WAIT_FUNC(wait, woken_wake_function);
+	DEFINE_SPINLOCK(lock);
+	refcount_t count = REFCOUNT_INIT(2);
+	unsigned long flags;
+
+	CHECK(!refcount_dec_and_lock_irqsave(&count, &lock, &flags));
+	CHECK(refcount_read(&count) == 1 && spin_trylock(&lock));
+	spin_unlock(&lock);
+	CHECK(refcount_dec_and_lock_irqsave(&count, &lock, &flags));
+	CHECK(refcount_read(&count) == 0);
+	spin_unlock_irqrestore(&lock, flags);
+
+	/* a wake-up before the sleep is not lost */
+	add_wait_queue(&sEarly, &wait);
+	CHECK((wait.flags & WQ_FLAG_WOKEN) == 0);
+	wake_up_all(&sEarly);
+	CHECK((wait.flags & WQ_FLAG_WOKEN) != 0);
+	remove_wait_queue(&sEarly, &wait);
+}
+
+
+static void
+check_the_rest(void)
+{
+	struct resource all = DEFINE_RES_MEM(0x1000, 0x1000);
+	struct resource part = DEFINE_RES_MEM(0x1800, 0x800);
+	struct mm_struct* mm = NULL;
+	struct vm_area_struct* area = (struct vm_area_struct*)&all;
+	struct auxiliary_device other = { };
+	char* pointer = (char*)0x1001;
+	VMA_ITERATOR(places, mm, 0);
+	int i = 0;
+
+	CHECK(KNOWN("01234567-89ab-cdef-ABCD-EF0123456789"));
+	CHECK(KNOWN("01234567-89ab-cdef-ABCD-EF0123456789 and more"));
+	CHECK(!KNOWN("01234567-89ab-cdef-ABCD-EF012345678"));
+	CHECK(!KNOWN("0123456-789ab-cdef-ABCD-EF0123456789"));
+	CHECK(!KNOWN("01234567-89ab-cdef-ABCD-EF012345678g") && !KNOWN(""));
+
+	CHECK(resource_contains(&all, &part) && !resource_contains(&part, &all));
+	CHECK(resource_contains(&all, &all));
+	part.end++;
+	CHECK(!resource_contains(&all, &part));
+	part.end--;
+	part.flags = IORESOURCE_IO;
+	CHECK(!resource_contains(&all, &part));
+
+	CHECK(CIRC_CNT(3, 6, 8) == 5 && CIRC_SPACE(3, 6, 8) == 2);
+	CHECK(CIRC_CNT(4, 4, 8) == 0 && CIRC_SPACE(4, 4, 8) == 7);
+	CHECK(PTR_ALIGN(pointer, 16) == (char*)0x1010);
+	CHECK(PCI_DEVID(3, PCI_DEVFN(2, 1)) == 0x311);
+	CHECK(time_after32(5, 0xfffffff0u) && !time_after32(0xfffffff0u, 5));
+
+	for_each_vma_range(places, area, 0x1000)
+		i++;
+	CHECK(i == 0 && area == NULL);
+	CHECK(auxiliary_device_init(&other) == -ENODEV && irq_alloc_desc(0) < 0);
+	CHECK(register_oom_notifier(NULL) == 0);
+}
+
+
 void
 test_names(void)
 {
@@ -666,4 +880,8 @@ test_names(void)
 	check_last();
 	check_scopes();
 	check_system();
+	check_processors();
+	check_finding();
+	check_early();
+	check_the_rest();
 }

@@ -161,6 +161,7 @@ take	core	416	MIT	drivers/gpu/drm/i915/pxp/intel_pxp_tee.c
 take	core	239	MIT	drivers/gpu/drm/i915/vlv_iosf_sb.c
 take	core	482	MIT	drivers/gpu/drm/i915/vlv_suspend.c
 take	shared	818	MIT	drivers/dma-buf/dma-resv.c
+take	shared	1633	MIT	drivers/gpu/buddy.c
 take	shared	450	MIT text	drivers/gpu/drm/drm_auth.c
 take	shared	72	MIT	drivers/gpu/drm/drm_buddy.c
 take	shared	353	MIT text	drivers/gpu/drm/drm_cache.c
@@ -179,8 +180,10 @@ take	shared	1556	GPL-2.0 OR MIT	drivers/gpu/drm/ttm/ttm_bo.c
 take	shared	1194	GPL-2.0 OR MIT	drivers/gpu/drm/ttm/ttm_bo_util.c
 take	shared	514	GPL-2.0 OR MIT	drivers/gpu/drm/ttm/ttm_bo_vm.c
 take	shared	319	GPL-2.0 OR MIT	drivers/gpu/drm/ttm/ttm_device.c
+take	shared	92	GPL-2.0 OR MIT	drivers/gpu/drm/ttm/ttm_module.c
 take	shared	1565	GPL-2.0 OR MIT	drivers/gpu/drm/ttm/ttm_pool.c
 take	shared	1026	MIT text	drivers/gpu/drm/ttm/ttm_resource.c
+take	shared	49	GPL-2.0 OR MIT	drivers/gpu/drm/ttm/ttm_sys_manager.c
 take	shared	565	GPL-2.0 OR MIT	drivers/gpu/drm/ttm/ttm_tt.c
 take	header	334	MIT text	drivers/gpu/drm/drm_crtc_internal.h
 take	header	294	MIT text	drivers/gpu/drm/drm_internal.h
@@ -414,6 +417,7 @@ take	header	733	MIT text	drivers/gpu/drm/i915/i915_request.h
 take	header	240	MIT	drivers/gpu/drm/i915/i915_scatterlist.h
 take	header	109	MIT	drivers/gpu/drm/i915/i915_scheduler.h
 take	header	205	MIT	drivers/gpu/drm/i915/i915_scheduler_types.h
+take	header	145	MIT text	drivers/gpu/drm/i915/i915_selftest.h
 take	header	123	MIT	drivers/gpu/drm/i915/i915_sw_fence.h
 take	header	67	MIT	drivers/gpu/drm/i915/i915_sw_fence_work.h
 take	header	14	MIT	drivers/gpu/drm/i915/i915_switcheroo.h
@@ -564,6 +568,7 @@ replace	header	85	GPL-2.0	include/drm/drm_accel.h
 replace	header	406	no licence text	include/drm/drm_device.h
 replace	header	39	GPL-2.0-or-later	include/drm/drm_lease.h
 replace	header	153	GPL-2.0	include/drm/drm_managed.h
+replace	header	17	GPL-2.0	include/drm/drm_sysfs.h
 replace	header	41	GPL-2.0	include/drm/intel/intel-gtt.h
 replace	header	97	GPL-2.0	include/kunit/test-bug.h
 replace	header	1684	GPL-2.0-or-later	include/linux/acpi.h

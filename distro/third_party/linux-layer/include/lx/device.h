@@ -132,7 +132,12 @@ int sysfs_emit_at(char *buf, int at, const char *fmt, ...) __printf(3, 4);
 #define kobj_to_dev(k)	container_of(k, struct device, kobj)
 #define kobject_set_name(kobj, fmt, ...)	0
 #define kobject_uevent(kobj, action)	0
-#define kobject_uevent_env(kobj, action, envp)	0
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+#define kobject_uevent_env(kobj, action, envp) \
+	({ (void)(kobj); (void)(envp); 0; })
+/* SPDX-SnippetEnd */
 #define kobject_create_and_add(name, parent)	((struct kobject *)NULL)
 #define kobject_name(kobj)		((kobj)->name)
 #define KOBJ_CHANGE		2
@@ -481,6 +486,12 @@ struct dev_pm_domain {
 	int (*set_performance_state)(struct device *dev, unsigned int state);
 };
 #define dev_pm_domain_set(dev, pd)	do { } while (0)
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+#define PM_EVENT_FREEZE		1
+#define PM_EVENT_SUSPEND	2
+/* SPDX-SnippetEnd */
 #define PMSG_SUSPEND	((struct pm_message) { .event = 2 })
 #define PMSG_FREEZE		((struct pm_message) { .event = 1 })
 #define PMSG_HIBERNATE	((struct pm_message) { .event = 4 })

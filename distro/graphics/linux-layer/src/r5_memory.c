@@ -310,6 +310,7 @@ lx_memory_init(void)
 {
 	unsigned long parts;
 
+	lx_machine_init();
 	sFrames = lx_haiku_ram_frames();
 	sRamResource.end = PFN_PHYS(sFrames) - 1;
 	parts = DIV_ROUND_UP(sFrames * sizeof(struct page), PART_SIZE);

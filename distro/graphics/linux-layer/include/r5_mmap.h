@@ -102,6 +102,11 @@ struct vm_area_struct {
 #define vm_get_page_prot(flags)		((void)(flags), PAGE_KERNEL)
 #define pgprot_decrypted(protection)	(protection)
 #define pgprot_encrypted(protection)	(protection)
+/*	These bits of an entry choose a type of memory on x86 (Intel's manual, volume
+	3A, 4.9). A card of Intel has them at the same places. */
+#define _PAGE_PWT			0x08ul
+#define _PAGE_PCD			0x10ul
+#define _PAGE_PAT			0x80ul
 /* the bits that say how the processor keeps it */
 #define _PAGE_CACHE_MASK		0x3ul
 /* a processor of x86_64 has no caches by address */
@@ -192,6 +197,15 @@ void mmap_read_unlock(struct mm_struct* mm);
 #define vm_mmap(file, address, size, protection, flags, offset) \
 	((void)(file), (void)(address), (void)(size), (void)(protection), \
 		(void)(flags), (void)(offset), (unsigned long)-ENODEV)
+/*	What a program has in its memory is Haiku's to know. This finds nothing, so
+	a driver that looks there says -EFAULT. */
+struct vma_iterator {
+	struct mm_struct* mm;
+};
+#define VMA_ITERATOR(name, space, address) \
+	struct vma_iterator name = { .mm = ((void)(address), (space)) }
+#define for_each_vma_range(name, area, end) \
+	for ((area) = NULL; (void)&(name), (void)(end), (area) != NULL; )
 #define find_vma(mm, address) \
 	((void)(mm), (void)(address), (struct vm_area_struct*)NULL)
 

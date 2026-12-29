@@ -90,4 +90,20 @@ get_random_u32_below(u32 end)
 }
 
 
+/* #pragma mark - order of bytes, and finding in what is sorted */
+
+/* x86_64 has the least of a number first, as the cards do */
+#define cpu_to_le16(value)	((__force __le16)(u16)(value))
+#define cpu_to_le32(value)	((__force __le32)(u32)(value))
+#define cpu_to_le64(value)	((__force __le64)(u64)(value))
+#define le16_to_cpu(value)	((__force u16)(__le16)(value))
+#define le32_to_cpu(value)	((__force u32)(__le32)(value))
+#define le64_to_cpu(value)	((__force u64)(__le64)(value))
+
+/* one that is equal, or NULL */
+#define bsearch		lx_bsearch
+void* bsearch(const void* key, const void* base, size_t count, size_t size,
+	int (*compare)(const void* key, const void* one));
+
+
 #endif	/* R5_TEXT_H */

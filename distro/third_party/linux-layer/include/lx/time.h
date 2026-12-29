@@ -29,6 +29,11 @@ static inline unsigned long lx_jiffies(void)
 #define INITIAL_JIFFIES	0
 
 #define time_after(a, b)		((long)((b) - (a)) < 0)
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+#define time_after32(a, b)	((s32)((u32)(b) - (u32)(a)) < 0)
+/* SPDX-SnippetEnd */
 #define time_before(a, b)		time_after(b, a)
 #define time_after_eq(a, b)		((long)((a) - (b)) >= 0)
 #define time_before_eq(a, b)	time_after_eq(b, a)

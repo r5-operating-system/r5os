@@ -132,6 +132,10 @@ def licence(path):
 	return False, "no licence text"
 
 
+# the name of a function at the start of a line, unless it is only for that file
+FUNCTION = r"^(?!static\b)(?:[A-Za-z_][\w \t*]*[ \t*\n])?([a-z_]\w+)\([^;{]*\)\s*\{"
+
+
 class Linux:
 	def __init__(self, root):
 		self.root = root
@@ -203,6 +207,7 @@ def list_files(root, out, screen):
 	core = [name for name in linux.objects("drivers/gpu/drm/i915/Makefile", ["i915"])
 		if not cut.search(name)]
 	exported = {}
+	inside_module = {}
 	for makefile in ("drivers/gpu/drm/Makefile", "drivers/gpu/drm/ttm/Makefile",
 			"drivers/gpu/drm/display/Makefile", "drivers/dma-buf/Makefile",
 			"drivers/gpu/Makefile"):
@@ -211,6 +216,10 @@ def list_files(root, out, screen):
 		for name in linux.objects(makefile):
 			for symbol in re.findall(r"EXPORT_SYMBOL\w*\(\s*(\w+)", linux.text(name)):
 				exported[symbol] = name
+			# files of one module also call each other without that
+			if licence(linux.path(name))[0]:
+				for symbol in re.findall(FUNCTION, linux.code(name), re.M):
+					inside_module[os.path.dirname(name), symbol] = name
 
 	files = dict.fromkeys(core, "core")
 	free = {}
@@ -224,7 +233,7 @@ def list_files(root, out, screen):
 		# a GPL include stands for a file the layer answers: not followed
 		for include in re.findall(r'^\s*#\s*include\s*[<"]([^">]+)[">]',
 				linux.text(name), re.M):
-			if "selftest" in include:
+			if "selftest" in include and not include.endswith("i915_selftest.h"):
 				continue
 			for folder in (os.path.dirname(name),) + INCLUDE_DIRS:
 				found = os.path.normpath(folder + "/" + include).replace("\\", "/")
@@ -236,7 +245,8 @@ def list_files(root, out, screen):
 		if not name.endswith(".c"):
 			continue
 		for symbol in set(re.findall(r"\b[a-z_]\w+\b", linux.code(name))):
-			other = exported.get(symbol)
+			other = exported.get(symbol,
+				inside_module.get((os.path.dirname(name), symbol)))
 			if other is None or other == name or other in files:
 				continue
 			if shared.search(other):

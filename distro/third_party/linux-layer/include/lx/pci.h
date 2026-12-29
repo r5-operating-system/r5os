@@ -15,6 +15,11 @@
 #define PCI_ERROR_RESPONSE	(~0ULL)
 #define PCI_SET_ERROR_RESPONSE(val)	(*(val) = ((typeof(*(val)))PCI_ERROR_RESPONSE))
 #define PCI_POSSIBLE_ERROR(val)	((val) == ((typeof(val))PCI_ERROR_RESPONSE))
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+#define PCI_DEVID(bus, devfn)	((u16)(bus) << 8 | (devfn))
+/* SPDX-SnippetEnd */
 #define PCI_DEVFN(slot, func)	((((slot) & 0x1f) << 3) | ((func) & 0x07))
 #define PCI_SLOT(devfn)		(((devfn) >> 3) & 0x1f)
 #define PCI_FUNC(devfn)		((devfn) & 0x07)
@@ -306,6 +311,14 @@ void lx_pci_exit(void);
 #define pci_enable_atomic_ops_to_root(dev, mask)	(-EINVAL)
 #define pci_p2pdma_distance(provider, client, verbose)	(-1)
 #define pci_p2pdma_distance_many(provider, clients, n, verbose)	(-1)
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+/* registers of a card from there on, at most "size" bytes; 0 is all */
+void __iomem *pci_iomap_range(struct pci_dev *dev, int bar,
+	unsigned long offset, unsigned long size);
+#define pci_iounmap(dev, address)	((void)(dev), iounmap(address))
+/* SPDX-SnippetEnd */
 void __iomem *pci_map_rom(struct pci_dev *pdev, size_t *size);
 void pci_unmap_rom(struct pci_dev *pdev, void __iomem *rom);
 #define pci_platform_rom(pdev, size)	NULL

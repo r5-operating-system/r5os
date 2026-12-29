@@ -10,10 +10,36 @@
 #include <r5_layer_haiku.h>
 
 
+const char power_group_name[] = "power";
+
+
 bool
 lx_may_administer(void)
 {
 	return lx_haiku_is_root() != 0;
+}
+
+
+static bool
+is_hexadecimal(char c)
+{
+	return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')
+		|| (c >= 'A' && c <= 'F');
+}
+
+
+bool
+uuid_is_valid(const char* text)
+{
+	int i;
+
+	for (i = 0; i < UUID_STRING_LEN; i++) {
+		bool dash = i == 8 || i == 13 || i == 18 || i == 23;
+
+		if (dash ? text[i] != '-' : !is_hexadecimal(text[i]))
+			return false;
+	}
+	return true;
 }
 
 

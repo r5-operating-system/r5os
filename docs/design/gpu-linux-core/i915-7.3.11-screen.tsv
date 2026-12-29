@@ -308,6 +308,7 @@ take	core	416	MIT	drivers/gpu/drm/i915/pxp/intel_pxp_tee.c
 take	core	239	MIT	drivers/gpu/drm/i915/vlv_iosf_sb.c
 take	core	482	MIT	drivers/gpu/drm/i915/vlv_suspend.c
 take	shared	818	MIT	drivers/dma-buf/dma-resv.c
+take	shared	1633	MIT	drivers/gpu/buddy.c
 take	shared	537	MIT text	drivers/gpu/drm/display/drm_dp_dual_mode_helper.c
 take	shared	4917	ISC text	drivers/gpu/drm/display/drm_dp_helper.c
 take	shared	6207	ISC text	drivers/gpu/drm/display/drm_dp_mst_topology.c
@@ -327,8 +328,11 @@ take	shared	919	ISC text	drivers/gpu/drm/drm_color_mgmt.c
 take	shared	669	MIT	drivers/gpu/drm/drm_colorop.c
 take	shared	3844	ISC text	drivers/gpu/drm/drm_connector.c
 take	shared	999	ISC text	drivers/gpu/drm/drm_crtc.c
+take	shared	1064	ISC text	drivers/gpu/drm/drm_crtc_helper.c
 take	shared	336	GPL-2.0 OR MIT	drivers/gpu/drm/drm_damage_helper.c
+take	shared	204	MIT	drivers/gpu/drm/drm_displayid.c
 take	shared	1303	MIT text	drivers/gpu/drm/drm_drv.c
+take	shared	302	ISC text	drivers/gpu/drm/drm_dumb_buffers.c
 take	shared	7725	MIT text	drivers/gpu/drm/drm_edid.c
 take	shared	378	ISC text	drivers/gpu/drm/drm_encoder.c
 take	shared	1081	MIT text	drivers/gpu/drm/drm_file.c
@@ -344,6 +348,7 @@ take	shared	2801	MIT text	drivers/gpu/drm/drm_modes.c
 take	shared	262	ISC text	drivers/gpu/drm/drm_modeset_helper.c
 take	shared	479	MIT text	drivers/gpu/drm/drm_modeset_lock.c
 take	shared	730	MIT text	drivers/gpu/drm/drm_panel.c
+take	shared	66	MIT text	drivers/gpu/drm/drm_pci.c
 take	shared	1879	ISC text	drivers/gpu/drm/drm_plane.c
 take	shared	1118	MIT text	drivers/gpu/drm/drm_prime.c
 take	shared	418	MIT text	drivers/gpu/drm/drm_print.c
@@ -361,8 +366,10 @@ take	shared	1556	GPL-2.0 OR MIT	drivers/gpu/drm/ttm/ttm_bo.c
 take	shared	1194	GPL-2.0 OR MIT	drivers/gpu/drm/ttm/ttm_bo_util.c
 take	shared	514	GPL-2.0 OR MIT	drivers/gpu/drm/ttm/ttm_bo_vm.c
 take	shared	319	GPL-2.0 OR MIT	drivers/gpu/drm/ttm/ttm_device.c
+take	shared	92	GPL-2.0 OR MIT	drivers/gpu/drm/ttm/ttm_module.c
 take	shared	1565	GPL-2.0 OR MIT	drivers/gpu/drm/ttm/ttm_pool.c
 take	shared	1026	MIT text	drivers/gpu/drm/ttm/ttm_resource.c
+take	shared	49	GPL-2.0 OR MIT	drivers/gpu/drm/ttm/ttm_sys_manager.c
 take	shared	565	GPL-2.0 OR MIT	drivers/gpu/drm/ttm/ttm_tt.c
 take	header	33	MIT	drivers/gpu/drm/display/drm_dp_helper_internal.h
 take	header	53	MIT text	drivers/gpu/drm/drm_crtc_helper_internal.h
@@ -754,6 +761,7 @@ take	header	733	MIT text	drivers/gpu/drm/i915/i915_request.h
 take	header	240	MIT	drivers/gpu/drm/i915/i915_scatterlist.h
 take	header	109	MIT	drivers/gpu/drm/i915/i915_scheduler.h
 take	header	205	MIT	drivers/gpu/drm/i915/i915_scheduler_types.h
+take	header	145	MIT text	drivers/gpu/drm/i915/i915_selftest.h
 take	header	123	MIT	drivers/gpu/drm/i915/i915_sw_fence.h
 take	header	67	MIT	drivers/gpu/drm/i915/i915_sw_fence_work.h
 take	header	14	MIT	drivers/gpu/drm/i915/i915_switcheroo.h
@@ -826,10 +834,12 @@ take	header	178	ISC text	include/drm/drm_color_mgmt.h
 take	header	486	MIT	include/drm/drm_colorop.h
 take	header	2793	ISC text	include/drm/drm_connector.h
 take	header	1373	MIT text	include/drm/drm_crtc.h
+take	header	65	MIT text	include/drm/drm_crtc_helper.h
 take	header	84	GPL-2.0 OR MIT	include/drm/drm_damage_helper.h
 take	header	197	MIT text	include/drm/drm_debugfs.h
 take	header	80	MIT text	include/drm/drm_debugfs_crc.h
 take	header	593	MIT text	include/drm/drm_drv.h
+take	header	14	MIT	include/drm/drm_dumb_buffers.h
 take	header	494	MIT text	include/drm/drm_edid.h
 take	header	164	MIT	include/drm/drm_eld.h
 take	header	350	ISC text	include/drm/drm_encoder.h

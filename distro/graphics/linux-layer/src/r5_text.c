@@ -230,3 +230,25 @@ get_random_u64(void)
 	value = (value ^ (value >> 27)) * 0x94d049bb133111ebull;
 	return value ^ (value >> 31);
 }
+
+
+void*
+bsearch(const void* key, const void* base, size_t count, size_t size,
+	int (*compare)(const void* key, const void* one))
+{
+	const char* first = base;
+
+	while (count > 0) {
+		const char* middle = first + count / 2 * size;
+		int order = compare(key, middle);
+
+		if (order == 0)
+			return (void*)middle;
+		if (order > 0) {
+			first = middle + size;
+			count -= count / 2 + 1;
+		} else
+			count /= 2;
+	}
+	return NULL;
+}

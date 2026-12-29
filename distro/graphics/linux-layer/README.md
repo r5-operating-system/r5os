@@ -23,6 +23,10 @@ R5's own files are here. What comes from others, with its own notices and style,
 | `include/r5_text.h`, `src/r5_text.c` | Text, numbers in text, plain memory, numbers by chance | R5, MIT |
 | `include/r5_system.h`, `src/r5_system.c` | Who calls, the numbers of calls, not too many messages, who wants to be told; and empty names for what Linux has to find faults | R5, MIT |
 | `include/drm/drm_device.h`, `drm_managed.h`, `src/r5_drm_managed.c` | The description of a graphics card, and what goes away with it | R5, MIT |
+| `include/r5_machine.h`, `src/r5_machine.c`, `include/asm/cpu_device_id.h` | The processor: what it can, its caches, its clock, work on every one of them, calculating with fractions | R5, MIT |
+| `include/r5_absent.h` | What is not there, with the answer that a driver expects then: devices inside a card with a driver of their own, Linux's logs and settings | R5, MIT |
+| `include/r5_i915_config.h` | What Linux's build would ask about `i915`, as numbers | R5, MIT |
+| `no_screen/r5_drm_no_screen.c`, `r5_i915_no_screen.c`, `i915/intel_uncore_trace.h` | "There is no screen" | R5, MIT |
 | `include/drm/drm_lease.h`, `drm_accel.h` | Says that there are no leases of screens and no cards that only calculate | R5, MIT |
 | `include/lx/device.h`, `src/device.c` | Devices, what is given back by itself when a device goes, counted objects, who uses the card | air/OS, MIT, with repairs |
 | `include/lx/pci.h`, `src/pci.c` | Finding cards, their configuration, the bridges above them, their state over a reset | air/OS, MIT, with repairs |
@@ -39,7 +43,7 @@ R5's own files are here. What comes from others, with its own notices and style,
 | `src/r5_work.c` | Work queues, delayed work, workers with one thread | R5, MIT |
 | `src/r5_support.c`, `r5_format.c` | Messages and text, and the formats that only Linux writes (`%pe`, `%pV`, `%*ph`) | R5, MIT |
 | `haiku/Haiku.cpp`, `Pci.cpp` in `distro/third_party/linux-layer/` | `lx/haiku.h` on Haiku's kernel: locks, waiting, threads, PCI, interrupts, firmware | air/OS, MIT, with repairs |
-| `haiku/Memory.cpp`, `Dma.cpp`, `Mmap.cpp` | The same: pages, mappings, addresses for a card, start and end, buffers in a program's memory | R5, MIT |
+| `haiku/Memory.cpp`, `Dma.cpp`, `Mmap.cpp`, `Machine.cpp` | The same: pages, mappings, addresses for a card, start and end, buffers in a program's memory, processors | R5, MIT |
 
 A Linux "spinlock" is a Haiku mutex here, because no code of the core runs inside an interrupt: the interrupt wakes a thread.
 
@@ -84,9 +88,17 @@ A program that maps a buffer gets an ordinary area of Haiku. It is empty at firs
 - **Refused:** a lock between programs in such a buffer, uncached disk access to it, a debugger's look at it, and other rights for a part of it. Those need a page that stays where it is. A program that touches a page that the driver does not have gets `SIGSEGV`, not `SIGBUS`. A driver that maps everything when the program asks, without a handler, is refused with a warning; AMD's and Intel's do not.
 - **Not checked:** whether a page that is shown with the usual type has another type elsewhere.
 
+## There is no screen
+
+`intel_extreme` and `radeon_hd` keep the screen, so the screen half of DRM and the screen code of `i915` are not built. Two files answer the names that the rest calls. Both are compiled with Linux's own headers, so the compiler compares every declaration.
+
+- **`r5_drm_no_screen.c`** is for every driver. A program that asks about a screen hears `EOPNOTSUPP`, as Linux says for a card without one. A driver that still says it has a screen (`DRIVER_MODESET`) is refused with a line in the log.
+- **`r5_i915_no_screen.c`** is for `i915`, which knows cards without a screen. It does the same as Linux's code then: an empty description, and `DRIVER_MODESET` off. There is no code here that can write a register. The memory that the firmware keeps for graphics is reported as empty, because R5's first picture is in it.
+- **The screen's interrupts are not answered here.** `intel_extreme` keeps the only handler of the card (design, section 5). `i915`'s own handler must not be installed next to this: a screen interrupt would come again and again. That is for step L3.
+
 ## Haiku's side
 
-The C files know nothing of Haiku. They call `lx_haiku_*()`, and only the five C++ files in the two `haiku/` folders know its kernel. A driver calls `lx_haiku_init()` first and `lx_haiku_exit()` last. Five things are not as in air/OS:
+The C files know nothing of Haiku. They call `lx_haiku_*()`, and only the six C++ files in the two `haiku/` folders know its kernel. A driver calls `lx_haiku_init()` first and `lx_haiku_exit()` last. Five things are not as in air/OS:
 
 - **An allocation does not wait for pages.** Haiku's call for a run of pages waits until there are enough. The layer wants to hear "no", because it then asks the drivers to give memory back. So it first asks whether the pages are there. If others take them in between, it still waits.
 - **Pages count as memory in use.** Without that Haiku promises programs memory that a card already has.
@@ -130,18 +142,29 @@ Only for x86_64, where the kernel sees all memory at one place. A card is looked
 
 The trees and tables do thousands of random steps next to a plain array that must give the same answers. With `LINUX_SRC=<Linux's source>` the script also builds unchanged files of Linux 7.3 on the layer, all under a free licence, and tests what stands on them. `drm_mm.c` gives out a card's addresses for Intel and AMD, and its answers are compared in the same way. `dma-resv.c` keeps the lock and the fences of a buffer; two made-up drivers share one on it. **Sharing a buffer is only tested with `LINUX_SRC`.** These files are not in this repository.
 
+All 25 shared files of the list are in it: DRM without its screen half, TTM and `buddy.c`. A made-up driver runs on DRM (`core.c`): the card comes, programs open it, ask what it is, make buffers and fences, pass a buffer to each other, and the card goes while they have it open. Eight threads do that at once. TTM is only built and linked; no test calls it.
+
 `promises.c` tests what a driver counts on without a word about it: that something has really stopped, that a wait ends in time, that nothing runs twice at once. Eleven of the repairs were taken out again one by one, and the tests failed each time.
 
 `scripts/check-linux-layer-haiku.sh` compiles the layer with Haiku's compiler and headers and links it against the kernel, as an add-on. It stops at a call that the kernel does not have and at a name that both have. It also stops at a function that takes more than 1.5 KiB of the 16 KiB of stack that a thread of the kernel has.
 
-With `-o <folder>` it makes two more things: a driver with the same tests, and a program that starts them. They run in R5's own kernel, on Haiku's side of the layer. The kernel has to be of this branch or later. `kernel.cpp` counts what the layer takes and gives back, `run.cpp` is the program whose memory is read, that gets a signal and that uses the buffers, and `qemu_card.c` drives the `edu` card of QEMU: registers, 200 interrupts, and copies to and from memory of all three types. `scripts/linux-layer-root.sh` says how to start it in QEMU. On 28 Dec 2026 all tests of that day passed there, once without an IOMMU and once with an AMD IOMMU that translates the card. The part for buffers in a program's memory passed there on 29 Dec 2026, in the same two ways. All tests ran there in three rounds; the memory of the layer did not grow from round to round. Two longer runs are off by default: one repeats every part on its own to find a leak, the other measures only what buffers in a program's memory leave behind. `scripts/linux-layer-root.sh` says how to choose them, and `scripts/linux-layer-memory.py` reads the numbers from the log. Intel's IOMMU and a real card have not been tried.
+With `-o <folder>` it makes two more things: a driver with the same tests, and a program that starts them. They run in R5's own kernel, on Haiku's side of the layer. The kernel has to be of this branch or later. `kernel.cpp` counts what the layer takes and gives back, `run.cpp` is the program whose memory is read, that gets a signal and that uses the buffers, and `qemu_card.c` drives the `edu` card of QEMU: registers, 200 interrupts, and copies to and from memory of all three types. `scripts/linux-layer-root.sh` says how to start it in QEMU. On 28 Dec 2026 all tests of that day passed there, once without an IOMMU and once with an AMD IOMMU that translates the card. The part for buffers in a program's memory passed there on 29 Dec 2026, in the same two ways. All tests ran there in three rounds; the memory of the layer did not grow from round to round. R5's own `drm_device.h` and `r5_drm_managed.c` and Linux's own `drm_vma_manager.c` passed there on the same day. What the small names of `names.c` do, the processor's side and the driver on Linux's DRM have only been tested on a PC. Two longer runs are off by default: one repeats every part on its own to find a leak, the other measures only what buffers in a program's memory leave behind. `scripts/linux-layer-root.sh` says how to choose them, and `scripts/linux-layer-memory.py` reads the numbers from the log. Intel's IOMMU and a real card have not been tried.
+
+Buffers in a program's memory lower the free memory by about 3 MiB a round. That is not the layer: it is page tables of the program. Haiku gives each new area an address of its own, a table of 4 KiB covers 2 MiB of addresses, and the kernel frees a table only when the program ends. The short run in QEMU on 29 Dec 2026 showed it with areas that the layer had nothing to do with, and all of it came back when the program was gone. The numbers are in `CHANGELOG.md`; the kernel's side is [#6393](https://github.com/r5-operating-system/r5os/issues/6393).
 
 ## Still to come
 
-The rest of the names in `docs/design/gpu-linux-core/i915-7.3.11-names.tsv`, and the file that says "there is no screen".
+The build of `i915` itself (step L2). Tried by hand on 29 Dec 2026, with a PC's compiler: its 158 files, the 25 shared ones and the layer compile and link into one piece, and only functions of Haiku stay open. Nothing of `i915` has run. Three things of that trial are not in this repository:
+
+- a replacement for `i915_trace.h`. The trial had a list of empty macros made by a script;
+- an empty file in the place of `intel_ips.h`, which is about a chip of 2010;
+- `gt/intel_ggtt_gmch.c` is left out, because it is for cards from before 2010 and needs Linux's AGP code.
 
 Known and open:
 
+- `stop_machine()` does not stop the other processors. `i915` uses it for Broxton with an IOMMU, so that must not start.
+- Requests to keep the processor awake (`cpu_latency_qos`) do nothing. `i915` needs them on Valleyview, so that must not start either.
+- The part of Intel's separate cards that is a device of its own (GSC) is not there, and neither is a report after a card hung.
 - `down_read_interruptible()`, `down_read_killable()` and `down_write_killable()` do not end at a signal.
 - The bitmap formats `%pb` and `%pbl` write only the address.
 - Firmware is read without comparing its SHA-256 with a table. The design asks for that; the table comes with the core (step L2).

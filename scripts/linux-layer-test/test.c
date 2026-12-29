@@ -1033,6 +1033,9 @@ layer_test(int seconds, int rounds, int repeats)
 		{ "lists of what may go", test_lru },
 #ifdef R5_WITH_LINUX
 		{ "sharing, on Linux's own dma-resv.c", test_share },
+		{ "a driver on Linux's own DRM core", test_drm_core },
+		{ "a card's memory, on Linux's own buddy.c", test_buddy },
+		{ "i915 without a screen", test_no_screen },
 #endif
 	};
 

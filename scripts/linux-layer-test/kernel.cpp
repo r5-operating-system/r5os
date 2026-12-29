@@ -27,6 +27,7 @@
 
 #include <kernel.h>
 #include <low_resource_manager.h>
+#include <smp.h>
 #include <team.h>
 #include <thread.h>
 #include <arch/vm.h>
@@ -441,6 +442,13 @@ WRAPPED(lx_thread_id, current_team, (void))
 WRAPPED(int, is_root, (void))
 {
 	return !sNotRoot && __real_lx_haiku_is_root();
+}
+
+
+int
+host_cpus(void)
+{
+	return smp_get_num_cpus();
 }
 
 

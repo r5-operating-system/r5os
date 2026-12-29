@@ -117,9 +117,12 @@ __test_and_clear_bit(long bit, volatile unsigned long* words)
 #define __bf_shf(mask)		(__builtin_ffsll(mask) - 1)
 #define __r5_field_max(mask) \
 	((__typeof__(mask))((mask) >> __bf_shf(mask)))
+/*	Adding the lowest bit carries through the whole field when it is in one piece.
+	Without __bf_shf(): for a field up to bit 63 GCC 13 does not count that as a
+	constant here. */
 #define __r5_check_mask(mask) \
-	BUILD_BUG_ON_ZERO((mask) == 0 || ((__r5_field_max(mask) \
-		& ((u64)__r5_field_max(mask) + 1)) != 0))
+	BUILD_BUG_ON_ZERO((mask) == 0 || ((u64)(mask) \
+		& ((u64)(mask) + ((u64)(mask) & (~(u64)(mask) + 1)))) != 0)
 #define FIELD_MAX(mask)		(__r5_field_max(mask) + __r5_check_mask(mask))
 #define FIELD_FIT(mask, value) \
 	(((((__typeof__(mask))(value)) << __bf_shf(mask)) & ~(mask)) == 0)

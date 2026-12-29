@@ -80,6 +80,8 @@ __r5_dec_and_lock(atomic_t* count, spinlock_t* lock)
 #define atomic_dec_and_lock(count, lock)	__r5_dec_and_lock(count, lock)
 #define atomic_dec_and_lock_irqsave(count, lock, flags) \
 	((flags) = 0, __r5_dec_and_lock(count, lock))
+#define refcount_dec_and_lock_irqsave(count, lock, flags) \
+	(*(flags) = 0, __r5_dec_and_lock(&(count)->refs, lock))
 #define raw_spin_trylock_irqsave(lock, flags)	spin_trylock_irqsave(lock, flags)
 
 

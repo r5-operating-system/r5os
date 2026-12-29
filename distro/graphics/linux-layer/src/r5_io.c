@@ -51,3 +51,20 @@ io_mapping_fini(struct io_mapping* mapping)
 	iounmap(mapping->iomem);
 	mapping->iomem = NULL;
 }
+
+
+struct resource*
+devm_request_mem_region(struct device* device, resource_size_t start,
+	resource_size_t size, const char* name)
+{
+	struct resource* place;
+
+	if (size == 0 || start + size - 1 < start)
+		return NULL;
+	place = devm_kzalloc(device, sizeof(*place), GFP_KERNEL);
+	if (place == NULL)
+		return NULL;
+	*place = DEFINE_RES_MEM(start, size);
+	place->name = name;
+	return place;
+}

@@ -10,6 +10,9 @@
 #define R5_IO_H
 
 
+/* an error number in a pointer to a card's memory */
+#define IOMEM_ERR_PTR(error)	((void __iomem*)ERR_PTR(error))
+
 /*	One access of exactly this size. x86 keeps uncached accesses in order; the
 	compiler must keep them in order with memory as well. */
 #define __R5_REGISTER(suffix, type) \
@@ -276,6 +279,25 @@ struct resource {
 
 /* its one child is RAM, from 0 to the last address */
 extern struct resource iomem_resource;
+
+
+/* whether all of the second is in the first */
+static inline bool
+resource_contains(const struct resource* one, const struct resource* other)
+{
+	return (one->flags & (IORESOURCE_IO | IORESOURCE_MEM))
+			== (other->flags & (IORESOURCE_IO | IORESOURCE_MEM))
+		&& ((one->flags | other->flags) & IORESOURCE_UNSET) == 0
+		&& one->start <= other->start && one->end >= other->end;
+}
+
+
+/*	Says who uses these addresses, until the device goes. Haiku keeps no list of
+	that, so nobody else is ever found there. */
+struct device;
+struct resource* devm_request_mem_region(struct device* device,
+	resource_size_t start, resource_size_t size, const char* name);
+
 
 #define DEFINE_RES_MEM(first, size) ((struct resource) { \
 	.start = (first), .end = (first) + (size) - 1, .flags = IORESOURCE_MEM \

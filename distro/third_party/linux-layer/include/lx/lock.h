@@ -549,6 +549,11 @@ void lx_synchronize_srcu(struct srcu_struct *srcu);
 #define srcu_read_lock(s)			lx_srcu_read_lock(s)
 #define srcu_read_unlock(s, idx)	lx_srcu_read_unlock((s), (idx))
 #define synchronize_srcu(s)			lx_synchronize_srcu(s)
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+#define synchronize_srcu_expedited(s)	lx_synchronize_srcu(s)
+/* SPDX-SnippetEnd */
 
 /* #pragma mark - reference counts with locks */
 

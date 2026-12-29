@@ -138,6 +138,22 @@ int atomic_notifier_call_chain(struct atomic_notifier_head* chain,
 	unsigned long what, void* data);
 
 
+/* #pragma mark - names of 128 bits */
+
+#define UUID_STRING_LEN		36
+/* whether the text begins with one: 8-4-4-4-12 hexadecimal digits */
+bool uuid_is_valid(const char* text);
+/* the folder of a device where Linux shows what it does with power */
+extern const char power_group_name[];
+
+
+/* #pragma mark - a ring with a size that is a power of two */
+
+#define CIRC_CNT(head, tail, size)	(((head) - (tail)) & ((size) - 1))
+/* one place stays empty, because a full ring would look like an empty one */
+#define CIRC_SPACE(head, tail, size)	CIRC_CNT(tail, (head) + 1, size)
+
+
 /* #pragma mark - finding faults */
 
 /*	Linux shows files with the state of a driver in a file system of its own.
@@ -155,11 +171,24 @@ struct debugfs_regset32 {
 	struct device* dev;
 };
 
-#define debugfs_create_dir(name, parent) \
-	((void)(parent), (struct dentry*)ERR_PTR(-ENODEV))
-#define debugfs_create_file(name, mode, parent, data, operations) \
-	((void)(parent), (void)(data), (void)(operations), \
-		(struct dentry*)ERR_PTR(-ENODEV))
+struct file_operations;
+
+
+static inline struct dentry*
+debugfs_create_dir(const char* name, struct dentry* parent)
+{
+	return ERR_PTR(-ENODEV);
+}
+
+
+static inline struct dentry*
+debugfs_create_file(const char* name, umode_t mode, struct dentry* parent,
+	void* data, const struct file_operations* operations)
+{
+	return ERR_PTR(-ENODEV);
+}
+
+
 #define debugfs_create_atomic_t(name, mode, parent, value) \
 	((void)(parent), (void)(value))
 #define debugfs_remove(entry)	((void)(entry))
@@ -173,6 +202,9 @@ struct ref_tracker_dir {
 #define ref_tracker_dir_init(place, quarantine, ...)	((void)(place))
 #define ref_tracker_dir_exit(place)		((void)(place))
 #define ref_tracker_dir_print(place, limit)	((void)(place))
+#define ref_tracker_dir_print_locked(place, limit)	((void)(place))
+#define ref_tracker_dir_snprint(place, text, size) \
+	((void)(place), (void)(text), (void)(size), 0)
 
 
 static inline int

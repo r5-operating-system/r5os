@@ -401,7 +401,7 @@ llist_add_batch(struct llist_node* first, struct llist_node* last,
 	llist_add_batch(__added, __added, head); \
 })
 #define llist_del_all(head) \
-	__atomic_exchange_n(&(head)->first, NULL, __ATOMIC_ACQ_REL)
+	({ __atomic_exchange_n(&(head)->first, NULL, __ATOMIC_ACQ_REL); })
 #define llist_for_each_safe(at, after, node) \
 	for (at = (node); at != NULL && ({ after = at->next; 1; }); at = after)
 #define llist_for_each_entry(at, node, member) \

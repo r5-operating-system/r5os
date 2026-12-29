@@ -712,6 +712,24 @@ pci_irq_vector(struct pci_dev *dev, unsigned int nr)
 /* #pragma mark - expansion ROM */
 
 
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+void __iomem *
+pci_iomap_range(struct pci_dev *dev, int bar, unsigned long offset,
+	unsigned long size)
+{
+	resource_size_t all = pci_resource_len(dev, bar);
+
+	if (offset >= all || (pci_resource_flags(dev, bar) & IORESOURCE_MEM) == 0)
+		return NULL;
+	if (size == 0 || size > all - offset)
+		size = all - offset;
+	return ioremap(pci_resource_start(dev, bar) + offset, size);
+}
+/* SPDX-SnippetEnd */
+
+
 void __iomem *
 pci_map_rom(struct pci_dev *pdev, size_t *size)
 {

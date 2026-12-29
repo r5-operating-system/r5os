@@ -12,9 +12,10 @@
 # With repeats (2 is enough here) every part also runs again on its own, and may
 # leave nothing behind.
 # With LINUX_SRC=<Linux's source> it also builds unchanged files of Linux on the
-# layer, under a free licence: drm_mm.c, drm_vma_manager.c and dma-resv.c. The
-# last is what sharing a buffer stands on, and R5's struct drm_device needs
-# Linux's headers of the screen, so only then those two are tested.
+# layer: every shared file that docs/design/gpu-linux-core/i915-7.3.11.tsv takes,
+# so the whole of DRM without its screen half, TTM and dma-resv.c. A made-up
+# driver runs on it. Sharing a buffer and R5's struct drm_device need Linux's own
+# headers, so only then those are tested.
 set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 LAYER="$ROOT/distro/graphics/linux-layer"
@@ -28,20 +29,20 @@ SHARING="$PORTED/src/dma-buf.c"
 MANAGED="$LAYER/src/r5_drm_managed.c"
 mkdir "$OUT/linux" "$OUT/names"
 WITH=()
+LINUX_HEADERS=()
 if [ -n "${LINUX_SRC:-}" ]; then
 	python3 "$ROOT/scripts/linux-core.py" headers "$LINUX_SRC" \
 		"$ROOT/docs/design/gpu-linux-core/i915-7.3.11.tsv" "$OUT/linux"
-	TESTS+=("$ROOT"/scripts/linux-layer-test/{linux,drm}.c
-		"$LINUX_SRC"/drivers/gpu/drm/{drm_mm,drm_vma_manager}.c
-		"$ROOT/scripts/linux-layer-test/share.c" "$SHARING"
-		"$LINUX_SRC/drivers/dma-buf/dma-resv.c")
+	source "$ROOT/scripts/linux-layer-files.sh"
+	TESTS+=("$ROOT"/scripts/linux-layer-test/{linux,drm,share,core,screen}.c
+		"$SHARING" "${LINUX_FILES[@]}" "$LAYER"/no_screen/*.c)
 	WITH=(-DR5_WITH_LINUX)
 fi
 
 # Every Linux header name that a file asks for and that neither the layer nor
 # the list has is an empty file: r5_linux.h comes first and has it all.
 for name in $(sed -n 's/^#include <\([^>]*\/[^>]*\)>.*/\1/p' \
-		"$LAYER"/src/*.c "$PORTED"/src/*.c "${TESTS[@]}" \
+		"$LAYER"/src/*.c "$PORTED"/src/*.c "${TESTS[@]}" "${LINUX_HEADERS[@]}" \
 		$(find "$LAYER/include" "$PORTED/include" "$OUT/linux" -name '*.h') \
 		| sort -u); do
 	[ -e "$LAYER/include/$name" ] || [ -e "$PORTED/include/$name" ] \
@@ -65,7 +66,8 @@ build()
 		case "$file" in
 			"$SHARING"|"$MANAGED") [ -n "${LINUX_SRC:-}" ] || continue;;
 		esac
-		gcc "${flags[@]}" "${WITH[@]}" -Werror "${inc[@]}" -ffreestanding -c "$file" \
+		gcc "${flags[@]}" "${WITH[@]}" -Werror "${inc[@]}" -ffreestanding \
+			$([ -z "${LINUX_SRC:-}" ] || linux_flags "$file") -c "$file" \
 			-o "$out/$(basename "$file" .c).o" &
 	done
 	for file in host host_card host_user host_mmap; do

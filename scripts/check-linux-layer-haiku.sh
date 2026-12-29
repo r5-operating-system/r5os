@@ -13,7 +13,8 @@
 # The kernel's headers come from distro/ first, as they are in the next build. A
 # function that is new in distro/kernel is not in the kernel that was built:
 # KERNEL_NEW="name ..." allows it, and says so.
-# With LINUX_SRC=<Linux's source> the sharing of buffers is in it too.
+# With LINUX_SRC=<Linux's source> the sharing of buffers, Linux's own DRM core and
+# TTM are in it too, with R5's "there is no screen".
 set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 LAYER="$ROOT/distro/graphics/linux-layer"
@@ -43,10 +44,12 @@ for file in "$LAYER"/src/*.c "$PORTED"/src/*.c; do
 	C+=("$file")
 done
 mkdir "$OUT/linux" "$OUT/names"
+LINUX_HEADERS=()
 if [ -n "${LINUX_SRC:-}" ]; then
 	python3 "$ROOT/scripts/linux-core.py" headers "$LINUX_SRC" \
 		"$ROOT/docs/design/gpu-linux-core/i915-7.3.11.tsv" "$OUT/linux"
-	C+=("$LINUX_SRC/drivers/dma-buf/dma-resv.c")
+	source "$ROOT/scripts/linux-layer-files.sh"
+	C+=("${LINUX_FILES[@]}" "$LAYER"/no_screen/*.c)
 fi
 # add_names <files>: the names of Linux's headers, as in
 # scripts/test-linux-layer.sh
@@ -54,6 +57,7 @@ add_names()
 {
 	local name
 	for name in $(sed -n 's/^#include <\([^>]*\/[^>]*\)>.*/\1/p' "$@" \
+			"${LINUX_HEADERS[@]}" \
 			$(find "$LAYER/include" "$PORTED/include" "$OUT/linux" -name '*.h') \
 			| sort -u); do
 		[ -e "$LAYER/include/$name" ] || [ -e "$PORTED/include/$name" ] \
@@ -89,7 +93,8 @@ compile_c()
 	"$CC" -std=gnu11 "${KERNEL_FLAGS[@]}" -Wno-unused-function -nostdinc \
 		-isystem "$("$CC" -print-file-name=include)" "${LAYER_HEADERS[@]}" \
 		-I"$OUT/linux" -I"$OUT/linux/uapi" -I"$OUT/names" \
-		-include r5_linux.h "$@" -c "$file" -o "$object"
+		-include r5_linux.h "$@" \
+		$([ -z "${LINUX_SRC:-}" ] || linux_flags "$file") -c "$file" -o "$object"
 }
 
 # compile_cpp <file> <object>
@@ -166,8 +171,7 @@ mkdir -p "$OUT/test" "$TESTS"
 FILES=("$FROM"/{test,names,promises,memory,card,files,mmap,qemu_card}.c)
 FLAGS=(-DTEST_IN_KERNEL)
 if [ -n "${LINUX_SRC:-}" ]; then
-	FILES+=("$FROM"/{linux,drm,share}.c
-		"$LINUX_SRC"/drivers/gpu/drm/{drm_mm,drm_vma_manager}.c)
+	FILES+=("$FROM"/{linux,drm,share,core,screen}.c)
 	FLAGS+=(-DR5_WITH_LINUX)
 fi
 add_names "${FILES[@]}"

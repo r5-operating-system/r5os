@@ -54,6 +54,8 @@ char* strndup_user(const char __user* from, long size);
 	((void)(to), (void)(from), (unsigned long)(size))
 #define __copy_from_user_inatomic_nontemporal(to, from, size) \
 	__copy_from_user_inatomic(to, from, size)
+#define copy_from_user_inatomic_nontemporal(to, from, size) \
+	__copy_from_user_inatomic(to, from, size)
 #define __copy_to_user_inatomic(to, from, size) \
 	((void)(to), (void)(from), (unsigned long)(size))
 #define pagefault_disable()	do { } while (0)

@@ -37,7 +37,7 @@ void enable_irq(unsigned int irq);
 
 #define request_irq(irq, handler, flags, name, data) \
 	request_threaded_irq(irq, handler, NULL, flags, name, data)
-#define synchronize_hardirq(irq)	(synchronize_irq(irq), true)
+#define synchronize_hardirq(irq)	({ synchronize_irq(irq); true; })
 
 
 #endif	/* R5_IRQ_H */

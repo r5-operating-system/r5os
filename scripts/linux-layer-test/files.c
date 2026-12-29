@@ -334,6 +334,14 @@ number_fence(void)
 	CHECK(close_fd(number) == 0 && sync_file_get_fence(number) == NULL);
 	/* a file of another kind */
 	CHECK(sync_file_get_fence(sNumber) == NULL);
+	/* both at once */
+	number = anon_inode_getfd("both", &kPlainFile, NULL, O_CLOEXEC);
+	CHECK(number > 0 && number != sNumber);
+	{
+		CLASS(fd, f)(number);
+		CHECK(!fd_empty(f) && fd_file(f)->f_op == &kPlainFile);
+	}
+	CHECK(close_fd(number) == 0);
 	dma_fence_put(fence);
 }
 

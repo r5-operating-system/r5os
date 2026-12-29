@@ -66,6 +66,8 @@ void vfree(const void* pointer);
 void kvfree(const void* pointer);
 bool is_vmalloc_addr(const void* pointer);
 
+/* what kmalloc() gives is at least at a multiple of this */
+#define ARCH_KMALLOC_MINALIGN	8
 #define kzalloc(size, flags)	kmalloc(size, (flags) | __GFP_ZERO)
 void* kmemdup(const void* from, size_t size, gfp_t flags);
 #define kmalloc_array(count, size, flags)	kmalloc(size_mul(count, size), flags)

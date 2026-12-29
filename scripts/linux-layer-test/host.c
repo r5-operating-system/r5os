@@ -28,6 +28,8 @@
 #include "test.h"
 
 #define MAX_THREADS	4096
+/* so many processors it says it has */
+#define HOST_CPUS	4
 
 struct event {
 	pthread_mutex_t lock;
@@ -465,6 +467,57 @@ int
 lx_haiku_is_root(void)
 {
 	return !sNotRoot;
+}
+
+
+int
+lx_haiku_cpu(void)
+{
+	return sched_getcpu();
+}
+
+
+/* a thread for each of four processors */
+struct call {
+	void (*function)(void*);
+	void* data;
+};
+
+
+static void*
+call_function(void* _call)
+{
+	struct call* call = _call;
+	call->function(call->data);
+	return NULL;
+}
+
+
+void
+lx_haiku_on_each_cpu(void (*function)(void*), void* data)
+{
+	struct call call = { function, data };
+	pthread_t threads[HOST_CPUS];
+	int i;
+
+	for (i = 0; i < HOST_CPUS; i++)
+		pthread_create(&threads[i], NULL, &call_function, &call);
+	for (i = 0; i < HOST_CPUS; i++)
+		pthread_join(threads[i], NULL);
+}
+
+
+int
+host_cpus(void)
+{
+	return HOST_CPUS;
+}
+
+
+/* a program may not do that; what it is for has no test on a PC */
+void
+lx_haiku_flush_caches(void)
+{
 }
 
 

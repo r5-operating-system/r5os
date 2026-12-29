@@ -62,6 +62,14 @@ struct task_struct {
 	int lx_rcu_index;			/* R5: the counter it is in */
 	refcount_t lx_usage;		/* R5: one for the thread itself */
 	struct lx_fault *lx_fault;	/* R5: the page of a program it looks for */
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+	/* between kernel_fpu_begin() and _end(): what was there before */
+	bool lx_fpu_used;
+	u16 lx_x87_control;
+	u32 lx_mxcsr;
+/* SPDX-SnippetEnd */
 };
 
 struct task_struct *lx_get_current(void);
@@ -165,6 +173,7 @@ void put_pid(struct pid *pid);
 /* the second also keeps the task */
 struct task_struct *pid_task(struct pid *pid, enum pid_type type);
 struct task_struct *get_pid_task(struct pid *pid, enum pid_type type);
+#define get_task_pid(task, type)	((void)(type), get_pid((task)->thread_pid))
 /* SPDX-SnippetEnd */
 #define find_get_pid(nr)	NULL
 #define task_active_pid_ns(t)	NULL
@@ -184,6 +193,14 @@ int autoremove_wake_function(struct wait_queue_entry *wq_entry, unsigned mode,
 #define WQ_FLAG_CUSTOM		0x04
 #define WQ_FLAG_DONE		0x08
 #define WQ_FLAG_PRIORITY	0x10
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+/* the wake-up is remembered here, for who was not asleep yet */
+#define WQ_FLAG_WOKEN		0x02
+int woken_wake_function(struct wait_queue_entry *wq_entry, unsigned mode,
+	int flags, void *key);
+/* SPDX-SnippetEnd */
 
 struct wait_queue_entry {
 	unsigned int flags;
@@ -416,6 +433,15 @@ do { \
 } while (0)
 #define wait_var_event(var, condition) \
 	wait_event(*lx_var_waitqueue(var), condition)
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+#define __var_waitqueue(var)	lx_var_waitqueue(var)
+#define ___wait_var_event(var, condition, state, exclusive, ret, cmd) \
+	___wait_event(*lx_var_waitqueue(var), condition, state, exclusive, ret, cmd)
+#define __init_waitqueue_head(wq_head, name, key) \
+	((void)(name), (void)(key), ({ init_waitqueue_head(wq_head); }))
+/* SPDX-SnippetEnd */
 #define wait_var_event_timeout(var, condition, timeout) \
 	wait_event_timeout(*lx_var_waitqueue(var), condition, timeout)
 #define wait_var_event_killable(var, condition) \

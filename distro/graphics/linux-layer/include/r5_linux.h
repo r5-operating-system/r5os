@@ -54,6 +54,16 @@
 /* bytes, not a text that ends with 0 */
 #define __nonstring	__attribute__((nonstring))
 #define __deprecated
+#define __r5_pragma(...)	_Pragma(#__VA_ARGS__)
+#define __diag_push()	__r5_pragma(GCC diagnostic push)
+#define __diag_pop()	__r5_pragma(GCC diagnostic pop)
+#define __diag_ignore_all(warning, why)	__r5_pragma(GCC diagnostic ignored warning)
+/* an array without a size where the language has no place for one */
+#define DECLARE_FLEX_ARRAY(type, name) \
+	struct { \
+		struct { } __before_##name; \
+		type name[]; \
+	}
 #define __init
 #define __exit
 #define __read_mostly
@@ -90,6 +100,10 @@
 /*	1 when the option is defined as 1, and 0 when it is not defined: an option
 	that is 1 makes two arguments of the one, and moves the 1 to second place */
 #define IS_ENABLED(option)	__r5_enabled(option)
+/* there is one add-on, so what is enabled can be reached */
+#define IS_REACHABLE(option)	IS_ENABLED(option)
+/* the pointer, or NULL when the option is off */
+#define PTR_IF(condition, pointer)	((condition) ? (pointer) : NULL)
 #define __r5_enabled(value)	__r5_enabled_value(__r5_shift_##value)
 #define __r5_enabled_value(shift)	__r5_second(shift 1, 0)
 #define __r5_second(first, second, ...)	second
@@ -138,6 +152,8 @@
 #define static_assert(condition, ...) \
 	__r5_static_assert(condition, ##__VA_ARGS__, #condition)
 /* checks that it is C, and does nothing */
+#define BUILD_BUG_ON_NOT_POWER_OF_2(n) \
+	BUILD_BUG_ON((n) == 0 || ((n) & ((n) - 1)) != 0)
 #define BUILD_BUG_ON_INVALID(e)	((void)(sizeof((long)(e))))
 #define BUILD_BUG_ON_ZERO(e)	((int)sizeof(struct { int : -!!(e); }))
 
@@ -218,7 +234,7 @@ struct rcu_head {
 #define ARRAY_SIZE(a)	(sizeof(a) / sizeof((a)[0]) + __must_be_array(a))
 /* 1, or it does not compile */
 #define typecheck(type, x) \
-	(1 + BUILD_BUG_ON_ZERO(!__same_type(type, x)))
+	({ _Static_assert(__same_type(type, x), "another type"); 1; })
 #define is_signed_type(type)	((type)-1 < (type)1)
 #define is_unsigned_type(type)	(!is_signed_type(type))
 /*	Whether the language itself calls it a constant. Then the product is a null
@@ -273,6 +289,8 @@ struct rcu_head {
 #define __KERNEL_DIV_ROUND_CLOSEST(n, d)	DIV_ROUND_CLOSEST(n, d)
 #define DIV_ROUND_CLOSEST_ULL(n, d)	(((u64)(n) + (d) / 2) / (d))
 #define ALIGN(x, a)	(((x) + ((__typeof__(x))(a) - 1)) & ~((__typeof__(x))(a) - 1))
+#define PTR_ALIGN(pointer, a) \
+	((__typeof__(pointer))ALIGN((unsigned long)(pointer), a))
 #define ALIGN_DOWN(x, a)	((x) & ~((__typeof__(x))(a) - 1))
 #define IS_ALIGNED(x, a)	(((x) & ((__typeof__(x))(a) - 1)) == 0)
 #define round_up(x, a)		ALIGN(x, a)
@@ -324,7 +342,18 @@ div_u64_rem(u64 number, u32 divisor, u32* _rest)
 static inline u64
 mul_u64_u32_div(u64 a, u32 b, u32 divisor)
 {
-	return (unsigned __int128)a * b / divisor;
+	/*	The product can take more than 64 bits. Dividing 128 bits in C calls a
+		function of the compiler that Haiku's kernel does not have, and the
+		processor does it in one step. The rest of the upper half goes first, so
+		the answer always fits: only its lower 64 bits count. */
+	u64 low;
+	u64 high;
+	u64 answer;
+
+	asm("mulq %3" : "=a"(low), "=d"(high) : "a"(a), "rm"((u64)b) : "cc");
+	asm("divq %4" : "=a"(answer), "=d"(high)
+		: "a"(low), "d"(high % divisor), "rm"((u64)divisor) : "cc");
+	return answer;
 }
 
 
@@ -684,6 +713,9 @@ int lx_vsnprintf(char* buffer, size_t size, const char* format, va_list args)
 	__printf(3, 0);
 #define snprintf	lx_snprintf
 #define vsnprintf	lx_vsnprintf
+/* only for text of which the caller knows that it is short */
+#define sprintf(buffer, format, ...) \
+	lx_snprintf(buffer, PAGE_SIZE, format, ##__VA_ARGS__)
 
 /* a message with its values, for %pV */
 struct va_format {
@@ -1141,6 +1173,8 @@ void mmdrop(struct mm_struct* mm);
 #include <r5_text.h>
 #include <r5_file.h>
 #include <r5_mmap.h>
+#include <r5_machine.h>
+#include <r5_absent.h>
 
 
 #endif	/* R5_LINUX_H */

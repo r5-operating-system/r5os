@@ -164,6 +164,17 @@ default_wake_function(struct wait_queue_entry* entry, unsigned int mode,
 
 
 int
+woken_wake_function(struct wait_queue_entry* entry, unsigned int mode,
+	int flags, void* key)
+{
+	/* what the caller changed before the wake-up is seen by who sees the mark */
+	smp_mb();
+	entry->flags |= WQ_FLAG_WOKEN;
+	return default_wake_function(entry, mode, flags, key);
+}
+
+
+int
 autoremove_wake_function(struct wait_queue_entry* entry, unsigned int mode,
 	int flags, void* key)
 {
