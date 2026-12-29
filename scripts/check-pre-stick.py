@@ -431,6 +431,9 @@ PERF1_CHECK = {"R2": "m10 2", "R3": "m10 3", "done": "m10 1"}
 P6_HP1 = b"gpu_debug true\ngpu_p6_boot 1\n"
 # What plant-m10-stick.sh p6x1h plants as the HP's start h1 (stick 10).
 P6_HP_H1 = b"gpu_debug true\ngpu_p6_boot h1\n"
+# The stick for AMD's own driver (plant-m10-stick.sh amd).
+AMD_MAKER = (b"gpu_maker_core true\ngpu_debug true\ngpu_present false\n"
+    b"gpu_opengl false\ngpu_compositor false\n")
 # The I8 stick (plant-m10-stick.sh i8): the AMD laptop's start, and the
 # Intel laptop's starts 1 to 6 as boot-next writes them
 I8_HP = b"gpu_debug true\ngpu_i8_boot r\n"
@@ -1664,6 +1667,8 @@ def check_image(commit: str, iso: str) -> None:
         print(f"home radeon_hd {settings} (p6 start HP h1)")
     elif settings == sha256(I8_HP):
         print(f"home radeon_hd {settings} (I8 stick, AMD start r)")
+    elif settings == sha256(AMD_MAKER):
+        print(f"home radeon_hd {settings} (AMD's own driver)")
     elif settings == sha256(P6_HP_P7H):
         print(f"home radeon_hd {settings} (p7 start HP p7h)")
     elif settings != wanted:
