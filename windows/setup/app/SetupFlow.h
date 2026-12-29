@@ -67,6 +67,10 @@ struct SetupModel {
 	std::wstring	password;
 	bool			backup;
 
+	// Where R5's disk space is after an uninstall: "back" (in Windows'
+	// partition), "free" or "none" (there were no R5 partitions)
+	std::string		space;
+
 	// R5 is in Windows' Installed apps (after an install)
 	bool			listed;
 
@@ -112,12 +116,20 @@ public:
 			// Called by the window when it got a done event.
 			void		Joined();
 			// Stop: the install ends after the step it is doing (status 3);
-			// a step that writes is never cut off.
-			void		Cancel() { InterlockedExchange(&fCancel, 1); }
+			// the download ends at once and can go on later, a step that
+			// writes to the disk is never cut off. False when it is too
+			// late: R5 is installed.
+			bool		Cancel();
 
 			// Turns Fast Startup off (HiberbootEnabled 0), as the button on
 			// the check screen asks.
 	static	bool		TurnOffFastStartup();
+
+			// When \a state is that of an install that finished, which
+			// only a power cut or an error kept in the journal: does the
+			// rest of it. R5 may be in use, so it is never undone.
+			// \a _entry: the startup menu entry is there.
+	static	bool		CompleteInstall(SetupState& state, bool& _entry);
 
 private:
 	static	DWORD WINAPI _Run(void* data);
@@ -129,13 +141,15 @@ private:
 			int			_Undo();
 			int			_TakeBack(SetupState& state, std::string& detail);
 			int			_Remove();
-			bool		_Stopped();
+			bool		_Stopped(bool last = false);
 
 			HWND		fWindow;
 			SetupModel&	fModel;
 			HANDLE		fThread;
 			FlowTask	fTask;
+			HANDLE		fCancelEvent;
 			LONG volatile fCancel;
+				// CANCEL_NO, ...
 };
 
 

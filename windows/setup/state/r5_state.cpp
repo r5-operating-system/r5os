@@ -14,6 +14,8 @@
 	r5-state show
 	r5-state resume		(RunOnce started R5 Setup: the entry back)
 	r5-state done
+	r5-state complete <R5 Setup program>
+						(what is left of an install at step 9)
 	r5-state register <R5 Setup program> <bytes of the two partitions>
 	r5-state unregister
 */
@@ -32,8 +34,8 @@ main(int argc, char** argv)
 {
 	if (argc < 2) {
 		fprintf(stderr, "Usage: %s begin <program> <arguments> | download | "
-			"step <n> | show | "
-			"resume | done | register <program> <bytes> | unregister\n", argv[0]);
+			"step <n> | show | resume | done | complete <program> | "
+			"register <program> <bytes> | unregister\n", argv[0]);
 		return 2;
 	}
 	if (strcmp(argv[1], "register") == 0 && argc == 4) {
@@ -83,6 +85,9 @@ main(int argc, char** argv)
 		printf("R5_STATE_FOLDER=%s\n", SetupState::Folder().c_str());
 		printf("R5_ROOM_JOURNAL=%s\n", SetupState::RoomJournal().c_str());
 		printf("R5_START_JOURNAL=%s\n", SetupState::StartJournal().c_str());
+		printf("R5_REMOVE_JOURNAL=%s\n",
+			SetupState::RemovalJournal().c_str());
+		printf("R5_UNINSTALL_PROGRAM=%s\n", r5_uninstall_program().c_str());
 		printf("R5_STATE_RESUME=%s\n", state.HasResume() ? "yes" : "no");
 		printf("R5_UNINSTALL_ENTRY=%s\n",
 			r5_uninstall_registered() ? "yes" : "no");
@@ -92,14 +97,19 @@ main(int argc, char** argv)
 			return 0;
 		}
 		status = state.KeepResume();
+	} else if (strcmp(argv[1], "complete") == 0 && argc == 3) {
+		bool listed;
+		status = state.Complete(argv[2], listed);
+		if (status == 0)
+			printf("The install is complete\n");
 	} else if (strcmp(argv[1], "done") == 0 && argc == 2) {
 		status = state.Finish();
 		if (status == 0)
 			printf("Journal and RunOnce entry removed\n");
 	} else {
 		fprintf(stderr, "Usage: %s begin <program> <arguments> | download | "
-			"step <n> | show | "
-			"resume | done | register <program> <bytes> | unregister\n", argv[0]);
+			"step <n> | show | resume | done | complete <program> | "
+			"register <program> <bytes> | unregister\n", argv[0]);
 		return 2;
 	}
 	if (status != 0) {

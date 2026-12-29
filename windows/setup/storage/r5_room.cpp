@@ -14,7 +14,7 @@
 	r5-room plan <drive letter> <R5 size in MiB>
 	r5-room make <drive letter> <R5 size in MiB> <journal file>
 	r5-room undo <journal file>
-	r5-room remove <drive letter>
+	r5-room remove <drive letter> <journal file>
 
 	"make" writes the journal before each change, so "undo" (and a failed
 	"make", which undoes at once) knows what was made. Undo finds the
@@ -23,11 +23,13 @@
 	partition's type, then gives the Windows volume its old size. Without a
 	journal nothing was changed, and there is nothing to undo.
 
-	"remove" is the uninstall's step 4 and 5 (section 7) without a journal:
-	on the disk of the Windows volume, every R5 partition that the recovery
-	partition directly follows (the pair R5 Setup and the installer make;
-	a BFS partition alone, another Haiku say, stays), then the Windows
-	volume grows back when the freed space follows it directly.
+	"remove" is the uninstall's step 4 and 5 (section 7), without the journal
+	of the install: on the disk of the Windows volume, every R5 partition that
+	the recovery partition directly follows (the pair R5 Setup and the
+	installer make; a BFS partition alone, another Haiku say, stays), then the
+	Windows volume grows back when the freed space follows it directly. Its own
+	journal names those partitions before the first one goes; with it, "remove"
+	goes on where it stopped.
 */
 
 
@@ -35,6 +37,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -59,7 +62,6 @@ struct Plan {
 	PartitionInfo	windows;
 	uint64_t		windowsSizeMin;
 	int64_t			windowsNewSize;
-	int64_t			spaceEnd;
 	int64_t			r5Offset;
 	int64_t			r5Size;
 	int64_t			recoveryOffset;
@@ -174,33 +176,18 @@ make_plan(StorageSession& storage, char letter, int64_t r5Wanted, Plan& plan)
 	plan.disk = space.disk;
 	plan.windows = space.windows;
 	plan.windowsSizeMin = space.windowsSizeMin;
-	plan.spaceEnd = space.spaceEnd;
-	int64_t windowsEnd = plan.windows.offset + plan.windows.size;
-
-	// Free space already there is used first; Windows only gives the rest.
-	int64_t needed = r5_install_align_up(r5Wanted) + R5_RECOVERY_PARTITION_SIZE;
-	plan.windowsNewSize = plan.windows.size;
-	if (plan.spaceEnd - r5_install_align_up(windowsEnd) < needed) {
-		int64_t newEnd = plan.spaceEnd - needed;
-		// Whole MiB in size too, for a volume that does not start on one:
-		// Windows then has nothing to round to its clusters.
-		plan.windowsNewSize = r5_install_align_down(newEnd
-			- (int64_t)plan.windows.offset);
-		if (plan.windowsNewSize < (int64_t)plan.windowsSizeMin) {
-			fprintf(stderr, "Windows can give R5 at most %lld MiB; %lld MiB "
-				"were asked for\n", (long long)(r5_room_most(space) / kMiB),
-				(long long)(r5Wanted / kMiB));
-			return 1;
-		}
-	}
-
-	int64_t spaceStart = plan.windows.offset + plan.windowsNewSize;
-	if (!r5_install_place_next_to_recovery(spaceStart,
-			plan.spaceEnd - spaceStart, plan.r5Offset, plan.r5Size,
-			plan.recoveryOffset, plan.recoverySize)) {
-		fprintf(stderr, "no room for R5\n");
+	RoomPlacement placement;
+	if (!r5_room_place(space, r5Wanted, placement)) {
+		fprintf(stderr, "Windows can give R5 at most %lld MiB; %lld MiB "
+			"were asked for\n", (long long)(r5_room_most(space) / kMiB),
+			(long long)(r5Wanted / kMiB));
 		return 1;
 	}
+	plan.windowsNewSize = placement.windowsSize;
+	plan.r5Offset = placement.r5Offset;
+	plan.r5Size = placement.r5Size;
+	plan.recoveryOffset = placement.recoveryOffset;
+	plan.recoverySize = placement.recoverySize;
 
 	printf("Disk %u: %lld bytes, GPT\n", plan.disk.number,
 		(long long)plan.disk.size);
@@ -420,19 +407,96 @@ make(StorageSession& storage, const Plan& plan, const char* journalPath)
 }
 
 
-static int
-remove_r5(StorageSession& storage, char letter)
-{
-	RoomSpace space;
-	std::string error;
-	if (r5_room_space(storage, letter, space, error) != 0) {
-		fprintf(stderr, "%s\n", error.c_str());
-		return 1;
+// What an uninstall is removing. Written before the first partition goes, so
+// one that stopped half way (a power cut, an error of Windows) can go on:
+// after the recovery partition is gone nothing on the disk says that the BFS
+// partition before it was R5's, and after both nothing says that the free
+// space belongs to Windows.
+struct Removal {
+	Removal()
+		:
+		grow(false)
+	{
 	}
+
+	struct Part {
+		std::string	guid;
+		int64_t		offset;
+	};
+
+	std::string	diskGuid;
+	std::string	windowsGuid;
+	bool		grow;
+		// The space follows the Windows volume directly.
+	std::vector<Part> parts;
+		// In the order in which they go.
+};
+
+
+static bool
+write_removal(const char* path, const Removal& removal)
+{
+	std::string temporary = std::string(path) + ".new";
+	FILE* file = fopen(temporary.c_str(), "w");
+	if (file == NULL)
+		return false;
+	fprintf(file, "disk_guid=%s\nwindows_guid=%s\ngrow=%d\n",
+		removal.diskGuid.c_str(), removal.windowsGuid.c_str(), removal.grow);
+	for (const Removal::Part& part : removal.parts) {
+		fprintf(file, "partition=%s %lld\n", part.guid.c_str(),
+			(long long)part.offset);
+	}
+	bool ok = fflush(file) == 0 && ferror(file) == 0
+		&& FlushFileBuffers((HANDLE)_get_osfhandle(_fileno(file)));
+	ok = fclose(file) == 0 && ok;
+	return ok && r5_replace_file(temporary, path);
+}
+
+
+static bool
+read_removal(const char* path, Removal& removal)
+{
+	FILE* file = fopen(path, "r");
+	if (file == NULL)
+		return false;
+	char line[128];
+	while (fgets(line, sizeof(line), file) != NULL) {
+		line[strcspn(line, "\r\n")] = '\0';
+		char* value = strchr(line, '=');
+		if (value == NULL)
+			continue;
+		*value++ = '\0';
+		if (strcmp(line, "disk_guid") == 0)
+			removal.diskGuid = value;
+		else if (strcmp(line, "windows_guid") == 0)
+			removal.windowsGuid = value;
+		else if (strcmp(line, "grow") == 0)
+			removal.grow = atoi(value) != 0;
+		else if (strcmp(line, "partition") == 0) {
+			char* offset = strchr(value, ' ');
+			if (offset == NULL)
+				continue;
+			*offset++ = '\0';
+			Removal::Part part = { value, atoll(offset) };
+			removal.parts.push_back(part);
+		}
+	}
+	bool ok = !ferror(file);
+	fclose(file);
+	return ok && !removal.diskGuid.empty() && !removal.windowsGuid.empty()
+		&& !removal.parts.empty();
+}
+
+
+/*!	The pairs that R5 Setup and the installer make on the disk of \a space:
+	an R5 partition and the recovery partition directly after it.
+*/
+static void
+find_pairs(const RoomSpace& space, Removal& removal)
+{
 	int64_t windowsEnd = space.windows.offset + space.windows.size;
-	bool followsWindows = false;
-	int pairs = 0;
-	int result = 0;
+	removal.diskGuid = space.disk.guid;
+	removal.windowsGuid = space.windows.guid;
 	for (size_t i = 0; i + 1 < space.partitions.size(); i++) {
 		const PartitionInfo& r5 = space.partitions[i];
 		const PartitionInfo& recovery = space.partitions[i + 1];
@@ -446,50 +510,136 @@ remove_r5(StorageSession& storage, char letter)
 			// is another system's.
 			continue;
 		}
-		bool first = true;
+		bool first = (int64_t)r5.offset >= windowsEnd;
 		for (size_t j = 0; j < space.partitions.size(); j++) {
 			if ((int64_t)space.partitions[j].offset >= windowsEnd
 				&& space.partitions[j].offset < r5.offset) {
 				first = false;
 			}
 		}
-		if (storage.DeletePartition(recovery) != 0
-			|| storage.DeletePartition(r5) != 0) {
-			fprintf(stderr, "%s\n", storage.LastError().c_str());
-			result = 1;
-			break;
-		}
-		pairs++;
-		if (first && (int64_t)r5.offset >= windowsEnd)
-			followsWindows = true;
-		printf("Removed R5's partition at %llu and the recovery partition at "
-			"%llu\n", (unsigned long long)r5.offset,
-			(unsigned long long)recovery.offset);
+		if (first)
+			removal.grow = true;
+		Removal::Part parts[] = {
+			{ recovery.guid, (int64_t)recovery.offset },
+			{ r5.guid, (int64_t)r5.offset }
+		};
+		removal.parts.insert(removal.parts.end(), parts, parts + 2);
 		i++;
 	}
-	if (result == 0 && pairs == 0)
-		printf("No R5 partitions on the disk of %c:\n", letter);
+}
 
-	if (result == 0 && followsWindows) {
-		PartitionInfo windows;
-		uint64_t sizeMin;
-		uint64_t sizeMax;
-		if (storage.FindPartition(letter, windows) != 0
-			|| storage.GetSupportedSize(windows, sizeMin, sizeMax) != 0
-			|| (sizeMax > windows.size
-				&& storage.Resize(windows, sizeMax) != 0)) {
-			fprintf(stderr, "the Windows volume did not grow back: %s\n",
-				storage.LastError().c_str());
+
+/*!	Removes R5's partitions and gives their space to the Windows volume when
+	it follows that directly. Goes on where the removal in \a journalPath
+	stopped. "R5_SPACE=" says where the space is at the end: "back" (part of
+	the Windows volume), "free" (some of it isn't) or "none" (there was nothing
+	to remove).
+*/
+static int
+remove_r5(StorageSession& storage, char letter, const char* journalPath)
+{
+	Removal removal;
+	if (r5_file_there(journalPath)) {
+		if (!read_removal(journalPath, removal)) {
+			fprintf(stderr, "cannot read the journal %s\n", journalPath);
 			return 1;
 		}
-		printf("Windows volume %c: %llu bytes\n", letter,
-			(unsigned long long)(sizeMax > windows.size ? sizeMax
-				: windows.size));
-	} else if (result == 0 && pairs > 0) {
-		printf("The space is not right after %c:; it stays free (Disk "
-			"Management can add it)\n", letter);
+		printf("Going on with a removal that stopped\n");
+	} else {
+		RoomSpace space;
+		std::string error;
+		if (r5_room_disk(storage, letter, space, error) != 0) {
+			fprintf(stderr, "%s\n", error.c_str());
+			return 1;
+		}
+		find_pairs(space, removal);
+		if (removal.parts.empty()) {
+			printf("No R5 partitions on the disk of %c:\nR5_SPACE=none\n",
+				letter);
+			return 0;
+		}
+		bool named = !removal.diskGuid.empty() && !removal.windowsGuid.empty();
+		for (const Removal::Part& part : removal.parts)
+			named = named && !part.guid.empty();
+		if (!named) {
+			fprintf(stderr, "Windows does not say which disk this is\n");
+			return 1;
+		}
+		if (!write_removal(journalPath, removal)) {
+			fprintf(stderr, "cannot write the journal %s\n", journalPath);
+			return 1;
+		}
 	}
-	return result;
+
+	DiskInfo disk;
+	std::vector<PartitionInfo> partitions;
+	if (storage.FindDisk(removal.diskGuid, disk) != 0
+		|| storage.GetPartitions(disk.number, partitions) != 0) {
+		fprintf(stderr, "%s\n", storage.LastError().c_str());
+		return 1;
+	}
+	for (const Removal::Part& part : removal.parts) {
+		for (const PartitionInfo& partition : partitions) {
+			// Its own GUID: another partition at that place is not R5's.
+			if (partition.guid != part.guid
+				|| (partition.gptType != R5_BFS_PARTITION_GUID_STRING
+					&& partition.gptType
+						!= R5_RECOVERY_PARTITION_GUID_STRING)) {
+				continue;
+			}
+			if (storage.DeletePartition(partition) != 0) {
+				fprintf(stderr, "%s\n", storage.LastError().c_str());
+				return 1;
+			}
+			printf("Removed the partition at %llu\n",
+				(unsigned long long)partition.offset);
+		}
+	}
+	printf("R5_PARTITIONS=gone\n");
+
+	if (storage.GetPartitions(disk.number, partitions) != 0) {
+		fprintf(stderr, "%s\n", storage.LastError().c_str());
+		return 1;
+	}
+	int64_t windowsEnd = 0;
+	for (const PartitionInfo& partition : partitions) {
+		if (partition.guid != removal.windowsGuid)
+			continue;
+		uint64_t size = partition.size;
+		if (removal.grow) {
+			// Asked for only now: Windows can't always say it, and that is no
+			// reason to keep R5.
+			uint64_t sizeMin;
+			uint64_t sizeMax;
+			if (storage.GetSupportedSize(partition, sizeMin, sizeMax) != 0
+				|| (sizeMax > size
+					&& storage.Resize(partition, sizeMax) != 0)) {
+				fprintf(stderr, "the Windows volume did not grow back: %s\n",
+					storage.LastError().c_str());
+				return 1;
+			}
+			size = std::max(size, sizeMax);
+		}
+		windowsEnd = partition.offset + size;
+		printf("Windows volume %c: %llu bytes\n", letter,
+			(unsigned long long)size);
+	}
+	if (removal.grow && windowsEnd == 0) {
+		fprintf(stderr, "the Windows volume was not found\n");
+		return 1;
+	}
+	bool back = true;
+	for (const Removal::Part& part : removal.parts)
+		back = back && removal.grow && part.offset < windowsEnd;
+
+	DeleteFileA((std::string(journalPath) + ".new").c_str());
+	if (!DeleteFileA(journalPath)) {
+		fprintf(stderr, "cannot remove the journal %s (%lu)\n", journalPath,
+			GetLastError());
+		return 1;
+	}
+	printf("R5_SPACE=%s\n", back ? "back" : "free");
+	return 0;
 }
 
 
@@ -499,7 +649,7 @@ usage(const char* name)
 	fprintf(stderr, "Usage: %s plan <drive letter> <R5 size in MiB>\n"
 		"       %s make <drive letter> <R5 size in MiB> <journal file>\n"
 		"       %s undo <journal file>\n"
-		"       %s remove <drive letter>\n", name, name, name, name);
+		"       %s remove <drive letter> <journal file>\n", name, name, name, name);
 }
 
 
@@ -538,13 +688,13 @@ main(int argc, char** argv)
 	if (strcmp(command, "undo") == 0 && argc == 3)
 		return undo(storage, argv[2]);
 
-	if (strcmp(command, "remove") == 0 && argc == 3) {
+	if (strcmp(command, "remove") == 0 && argc == 4) {
 		char letter = drive_letter(argv[2]);
 		if (letter == '\0') {
 			usage(argv[0]);
 			return 2;
 		}
-		return remove_r5(storage, letter);
+		return remove_r5(storage, letter, argv[3]);
 	}
 
 	bool doMake = strcmp(command, "make") == 0 && argc == 5;

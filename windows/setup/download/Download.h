@@ -43,6 +43,12 @@ typedef std::function<void(const char* step, int64_t done, int64_t total)>
 */
 int		r5_release_latest(ReleaseInfo& info, std::string& error);
 
+/*!	What r5_release_download() and r5_release_verify() still write into
+	\a folder: the .xz and the image, without what is there of this release.
+*/
+int64_t	r5_release_bytes_to_come(const ReleaseInfo& info,
+			const std::string& folder);
+
 /*!	Downloads the release's three files into \a folder, each continuing
 	where an earlier download of the same release stopped (HTTP ranges);
 	files of another release in \a folder are deleted first. The partial file

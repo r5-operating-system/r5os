@@ -56,7 +56,7 @@ progress(const char* step, int64_t done, int64_t total)
 int
 usage(const char* name)
 {
-	fprintf(stderr, "Usage: %s release\n"
+	fprintf(stderr, "Usage: %s release [<folder>]\n"
 		"       %s get <folder>\n"
 		"       %s verify <folder> <file> [<work folder>]\n", name, name,
 		name);
@@ -72,13 +72,17 @@ main(int argc, char** argv)
 	if (argc < 2)
 		return usage(argv[0]);
 	std::string error;
-	if (strcmp(argv[1], "release") == 0 && argc == 2) {
+	if (strcmp(argv[1], "release") == 0 && argc <= 3) {
 		ReleaseInfo info;
 		if (r5_release_latest(info, error) != 0) {
 			fprintf(stderr, "%s\n", error.c_str());
 			return 1;
 		}
 		print_info(info);
+		if (argc == 3) {
+			printf("R5_BYTES_TO_COME=%lld\n",
+				(long long)r5_release_bytes_to_come(info, argv[2]));
+		}
 		return 0;
 	}
 	if (strcmp(argv[1], "get") == 0 && argc == 3) {

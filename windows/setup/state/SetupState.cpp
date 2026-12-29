@@ -20,6 +20,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "ProgramCopy.h"
+#include "UninstallEntry.h"
+
 
 static const wchar_t* kRunOnceKey
 	= L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\RunOnce";
@@ -32,9 +35,6 @@ static const wchar_t* kRunOnceValue = L"R5 Setup";
 static const wchar_t* kFolderSecurity
 	= L"O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)";
 static const char* kStateName = "state";
-static const wchar_t* kProgramPattern = L"R5Setup*.exe";
-// Copies of R5 Setup that still wait for a restart to be deleted.
-static const int kMostPrograms = 100;
 static const int kStateVersion = 1;
 
 
@@ -143,7 +143,8 @@ make_folder(const std::wstring& path)
 SetupState::SetupState()
 	:
 	fInitStatus(-1),
-	fStep(0)
+	fStep(0),
+	fPartitionsBytes(0)
 {
 	fInitStatus = _Read();
 }
@@ -184,11 +185,27 @@ SetupState::StartJournal()
 }
 
 
+std::string
+SetupState::RemovalJournal()
+{
+	return Folder() + "\\remove.journal";
+}
+
+
+bool
+SetupState::RemovalStopped()
+{
+	return _FolderTrusted()
+		&& GetFileAttributesW(widen(RemovalJournal()).c_str())
+			!= INVALID_FILE_ATTRIBUTES;
+}
+
+
 /*!	Deletes the files in \a folder that match \a pattern, and with
 	\a remove the folder too. Folders in it stay: R5 Setup makes none. A
-	link in the folder's place is removed, not followed. A program that still
-	runs goes at the next restart, and with it the folder. True when
-	everything is gone, or will be.
+	link in the folder's place is removed, not followed. Nothing here is left
+	for the next restart: the same names are used again. True when everything
+	is gone.
 */
 static bool
 delete_files(const std::wstring& folder, const wchar_t* pattern, bool remove)
@@ -199,41 +216,29 @@ delete_files(const std::wstring& folder, const wchar_t* pattern, bool remove)
 	if ((attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
 		return RemoveDirectoryW(folder.c_str()) != 0;
 
-	bool ok = true;
-	bool later = false;
+	DWORD error = ERROR_SUCCESS;
 	WIN32_FIND_DATAW entry;
 	HANDLE find = FindFirstFileW((folder + L"\\" + pattern).c_str(), &entry);
 	if (find != INVALID_HANDLE_VALUE) {
 		do {
 			if ((entry.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0)
 				continue;
-			std::wstring path = folder + L"\\" + entry.cFileName;
-			if (DeleteFileW(path.c_str()))
-				continue;
-			if (MoveFileExW(path.c_str(), NULL, MOVEFILE_DELAY_UNTIL_REBOOT))
-				later = true;
-			else
-				ok = false;
+			if (!DeleteFileW((folder + L"\\" + entry.cFileName).c_str()))
+				error = GetLastError();
 		} while (FindNextFileW(find, &entry));
 		FindClose(find);
 	}
-	if (!remove || !ok)
-		return ok;
-	if (later) {
-		return MoveFileExW(folder.c_str(), NULL, MOVEFILE_DELAY_UNTIL_REBOOT)
-			!= 0;
+	if (error != ERROR_SUCCESS) {
+		SetLastError(error);
+		return false;
 	}
-	return RemoveDirectoryW(folder.c_str()) != 0;
+	return !remove || RemoveDirectoryW(folder.c_str()) != 0;
 }
 
 
 int
-SetupState::Begin(const std::string& program, const std::string& arguments)
+SetupState::PrepareFolder()
 {
-	if (fInitStatus == 0) {
-		fLastError = "an install is already in the journal";
-		return -1;
-	}
 	std::string folder = Folder();
 	if (folder.empty()) {
 		fLastError = "ProgramData was not found";
@@ -251,6 +256,23 @@ SetupState::Begin(const std::string& program, const std::string& arguments)
 		}
 	} else if (error != ERROR_SUCCESS)
 		return _SetError("the journal's folder", error);
+	return 0;
+}
+
+
+int
+SetupState::Begin(const std::string& program, const std::string& arguments)
+{
+	if (fInitStatus == 0) {
+		fLastError = "an install is already in the journal";
+		return -1;
+	}
+	if (PrepareFolder() != 0)
+		return -1;
+	if (RemovalStopped()) {
+		fLastError = "an uninstall did not finish";
+		return -1;
+	}
 	// Old journals say nothing about this install.
 	if (!_Empty(true))
 		return _SetError("the journal's folder", GetLastError());
@@ -269,22 +291,17 @@ SetupState::Begin(const std::string& program, const std::string& arguments)
 
 /*!	RunOnce starts this copy with an administrator's rights. The program
 	itself is often in Downloads, where every program of that person can
-	replace it. An earlier copy may still wait for the restart that deletes
-	it, so the copy gets a name that is not in use.
+	replace it.
 */
 int
 SetupState::_CopyProgram(const std::string& program, std::string& copy)
 {
-	for (int i = 1; i <= kMostPrograms; i++) {
-		char name[32];
-		snprintf(name, sizeof(name), "\\R5Setup%d.exe", i);
-		copy = Folder() + name;
-		if (CopyFileW(widen(program).c_str(), widen(copy).c_str(), TRUE))
-			return 0;
-		if (GetLastError() != ERROR_FILE_EXISTS)
-			break;
-	}
-	return _SetError("the copy of R5 Setup", GetLastError());
+	std::wstring path;
+	DWORD error = r5_copy_program(widen(program), widen(Folder()), path);
+	if (error != ERROR_SUCCESS)
+		return _SetError("the copy of R5 Setup", error);
+	copy = narrow(path.c_str());
+	return 0;
 }
 
 
@@ -295,9 +312,10 @@ bool
 SetupState::_Empty(bool keepDownload)
 {
 	std::wstring folder = widen(Folder());
+	bool later;
 	return (keepDownload
 			|| delete_files(widen(DownloadFolder()), L"*", true))
-		&& delete_files(folder, kProgramPattern, false)
+		&& r5_delete_programs(folder, L"", later)
 		&& delete_files(folder, L"*.journal*", false)
 		&& delete_files(folder, L"state*", false);
 }
@@ -385,10 +403,33 @@ SetupState::Finish(bool keepDownload)
 	}
 	fInitStatus = 1;
 	fStep = 0;
-	if (!_Empty(keepDownload)
-		|| (!keepDownload
-			&& !delete_files(widen(Folder()), kProgramPattern, true))) {
+	if (!_Empty(keepDownload))
 		return _SetError("the journal's folder", GetLastError());
+	std::wstring folder = widen(Folder());
+	if (!keepDownload && !RemoveDirectoryW(folder.c_str())
+		&& GetLastError() != ERROR_FILE_NOT_FOUND) {
+		// The copy of R5 Setup in it still runs. Windows removes the folder
+		// after it, unless something was put in it since.
+		MoveFileExW(folder.c_str(), NULL, MOVEFILE_DELAY_UNTIL_REBOOT);
+	}
+	return 0;
+}
+
+
+int
+SetupState::Complete(const std::string& program, bool& _listed)
+{
+	if (fInitStatus != 0 || fStep != STEP_DONE) {
+		fLastError = "no finished install in the journal";
+		return -1;
+	}
+	std::string error;
+	_listed = r5_uninstall_register(program, fPartitionsBytes, error) == 0;
+	if (Finish() != 0)
+		return -1;
+	if (!_listed) {
+		fLastError = error;
+		return -1;
 	}
 	return 0;
 }
@@ -398,7 +439,8 @@ void
 SetupState::CleanUp()
 {
 	SetupState state;
-	if (state.InitCheck() == 1 && _FolderTrusted())
+	// The journal of an uninstall that stopped is still needed.
+	if (state.InitCheck() == 1 && _FolderTrusted() && !RemovalStopped())
 		state.Finish();
 }
 
@@ -432,6 +474,8 @@ SetupState::_Read()
 			version = atoi(value);
 		else if (strcmp(line, "step") == 0)
 			fStep = atoi(value);
+		else if (strcmp(line, "bytes") == 0)
+			fPartitionsBytes = strtoull(value, NULL, 10);
 		else if (strcmp(line, "command") == 0)
 			fCommand = value;
 	}
@@ -455,8 +499,8 @@ SetupState::_Write()
 	FILE* file = _wfopen(widen(temporary).c_str(), L"wb");
 	if (file == NULL)
 		return _SetError("the journal", GetLastError());
-	fprintf(file, "version=%d\nstep=%d\ncommand=%s\n", kStateVersion, fStep,
-		fCommand.c_str());
+	fprintf(file, "version=%d\nstep=%d\nbytes=%llu\ncommand=%s\n", kStateVersion,
+		fStep, (unsigned long long)fPartitionsBytes, fCommand.c_str());
 	bool ok = fflush(file) == 0 && ferror(file) == 0
 		&& FlushFileBuffers((HANDLE)_get_osfhandle(_fileno(file)));
 	ok = fclose(file) == 0 && ok;

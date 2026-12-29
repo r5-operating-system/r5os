@@ -4,6 +4,8 @@
  */
 #include "Painter.h"
 
+#include "SystemLibrary.h"
+
 #include <wincodec.h>
 
 #include <math.h>
@@ -31,11 +33,17 @@ Painter::Init()
 {
 	if (sFactory != NULL)
 		return true;
-	if (FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED,
-			&sFactory)))
+	// Not linked: loaded from System32 only. d2d1.h has more functions of
+	// this name, so its type is written out.
+	typedef HRESULT (WINAPI *CreateFactory)(D2D1_FACTORY_TYPE, REFIID,
+		const D2D1_FACTORY_OPTIONS*, void**);
+	CreateFactory createFactory = (CreateFactory)r5_system_call(L"d2d1.dll",
+		"D2D1CreateFactory");
+	if (FAILED(createFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED,
+			__uuidof(ID2D1Factory), NULL, (void**)&sFactory)))
 		return false;
-	if (FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED,
-			__uuidof(IDWriteFactory),
+	if (FAILED(R5_SYSTEM_CALL("dwrite.dll", DWriteCreateFactory)(
+			DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
 			reinterpret_cast<IUnknown**>(&sWriteFactory))))
 		return false;
 	if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, NULL,

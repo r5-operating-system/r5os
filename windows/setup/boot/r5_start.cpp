@@ -15,11 +15,16 @@
 	r5-start loader <R5 image> <drive letter> <journal>
 	r5-start entry <drive letter> <journal> [--variables <folder>]
 	r5-start undo <journal> [--variables <folder>]
+	r5-start remove <drive letter> [--variables <folder>]
+	r5-start entered <drive letter> [--variables <folder>]
 	r5-start firmware
 
 	The loader is the one of the image's EFI partition (EFI\BOOT\
 	BOOTX64.EFI in the anyboot image's FAT partition, MBR type 0xef), the
 	same haiku_loader.efi the installer copies from the system package.
+	"entered" says whether the firmware can start R5: exit 0 when BootOrder
+	lists R5's entry, 1 when it doesn't, 2 when that can't be read. An install
+	that stopped after that point is a finished one.
 	--variables keeps the firmware's variables as files in a folder (a
 	test, as the design's test plan asks); "firmware" only reads BootOrder,
 	to show that the firmware answers.
@@ -55,6 +60,8 @@ static const wchar_t* kGlobalGuid = R5_EFI_GLOBAL_GUID_W;
 // (r5_boot_menu.h).
 static const wchar_t* kR5VendorGuid = L"{83004FC5-24E6-4807-A24B-1F64EA99FEE0}";
 static const char* kBootMenuName = "R5BootMenu";
+// R5_BOOT_TRY_NAME: how often the boot loader tries a new build.
+static const char* kBootTryName = "R5BootTry";
 // The numbers searched for R5's entries besides those in BootOrder:
 // r5-start and the installer take the lowest free number.
 static const uint32_t kOptionSearchEnd = 0x100;
@@ -87,6 +94,10 @@ struct Journal {
 	bool		entryWritten;
 	uint16_t	entryNumber;
 	bool		entryMade;
+	R5Bytes		newEntry;
+		// What R5 Setup writes, and the hard drive node in it: the firmware
+		// may keep the entry in a longer form.
+	R5Bytes		newNode;
 	R5Bytes		oldEntry;
 	bool		orderExisted;
 	R5Bytes		oldOrder;
@@ -128,11 +139,13 @@ write_journal(const char* path, const Journal& journal)
 		return false;
 	fprintf(file, "esp_volume=%s\nloader_written=%d\nfolder_made=%d\n"
 		"old_loader_kept=%d\nentry_written=%d\nentry_number=%u\n"
-		"entry_made=%d\nold_entry=%s\norder_existed=%d\nold_order=%s\n"
+		"entry_made=%d\nnew_entry=%s\nnew_node=%s\nold_entry=%s\n"
+		"order_existed=%d\nold_order=%s\n"
 		"new_order=%s\nboot_next_existed=%d\nold_boot_next=%s\n",
 		journal.espVolume.c_str(), journal.loaderWritten, journal.folderMade,
 		journal.oldLoaderKept, journal.entryWritten, journal.entryNumber,
-		journal.entryMade, to_hex(journal.oldEntry).c_str(),
+		journal.entryMade, to_hex(journal.newEntry).c_str(),
+		to_hex(journal.newNode).c_str(), to_hex(journal.oldEntry).c_str(),
 		journal.orderExisted, to_hex(journal.oldOrder).c_str(),
 		to_hex(journal.newOrder).c_str(), journal.bootNextExisted,
 		to_hex(journal.oldBootNext).c_str());
@@ -188,6 +201,10 @@ read_journal(const char* path, Journal& journal)
 			journal.entryNumber = (uint16_t)atoi(value);
 		else if (key == "entry_made")
 			journal.entryMade = atoi(value) != 0;
+		else if (key == "new_entry")
+			journal.newEntry = from_hex(value);
+		else if (key == "new_node")
+			journal.newNode = from_hex(value);
 		else if (key == "old_entry")
 			journal.oldEntry = from_hex(value);
 		else if (key == "order_existed")
@@ -890,6 +907,8 @@ write_entry(StorageSession& storage, char letter, const char* journalPath,
 	journal.entryWritten = true;
 	journal.entryNumber = number;
 	journal.entryMade = !found;
+	journal.newEntry = option;
+	journal.newNode.assign(node, node + sizeof(node));
 	journal.oldEntry = existing;
 	journal.orderExisted = status == 0;
 	journal.oldOrder = orderBytes;
@@ -974,6 +993,26 @@ undo(const char* journalPath, Variables& variables)
 		}
 		std::string optionName = r5_efi_option_name(journal.entryNumber);
 		R5Bytes value;
+		// Only while the entry with that number is R5's. Windows or the
+		// firmware's own menu may have deleted it and given the number to
+		// another system since.
+		int status = variables.Get(optionName, value);
+		if (status < 0) {
+			fprintf(stderr, "%s cannot be read\n", optionName.c_str());
+			return 1;
+		}
+		if (status == 0 && !(value == journal.newEntry
+				|| (journal.newNode.size() == R5_EFI_HARD_DRIVE_NODE_SIZE
+					&& is_r5_entry(value, journal.newEntry,
+						&journal.newNode[0])))) {
+			printf("%s is not R5's any more; left alone\n",
+				optionName.c_str());
+			journal.entryWritten = false;
+		}
+	}
+	if (journal.entryWritten) {
+		std::string optionName = r5_efi_option_name(journal.entryNumber);
+		R5Bytes value;
 		// BootNext only when it still points at R5.
 		int status = variables.Get("BootNext", value);
 		if (status < 0)
@@ -1043,8 +1082,8 @@ undo(const char* journalPath, Variables& variables)
 /*!	Uninstall, steps 2 and 3 (docs/design/WINDOWS-SETUP.md, section 7),
 	without a journal: every start entry that starts R5's loader on this
 	EFI partition with R5's description (R5 Setup's or the stick
-	installer's), taken out of BootOrder and BootNext; R5BootMenu; and the
-	folder EFI\R5. EFI\Microsoft and EFI\BOOT are not touched.
+	installer's), taken out of BootOrder and BootNext; R5BootMenu and
+	R5BootTry; and the folder EFI\R5. EFI\Microsoft and EFI\BOOT are not touched.
 */
 static int
 remove_r5(StorageSession& storage, char letter, Variables& variables)
@@ -1130,10 +1169,13 @@ remove_r5(StorageSession& storage, char letter, Variables& variables)
 		// The loader stays while an entry still starts it.
 		return result;
 	}
-	R5Bytes menu;
-	if (variables.Get(kBootMenuName, menu, NULL, kR5VendorGuid) == 0) {
-		if (variables.Set(kBootMenuName, NULL, kR5VendorGuid))
-			printf("%s removed\n", kBootMenuName);
+	const char* const own[] = { kBootMenuName, kBootTryName };
+	for (const char* name : own) {
+		R5Bytes value;
+		if (variables.Get(name, value, NULL, kR5VendorGuid) != 0)
+			continue;
+		if (variables.Set(name, NULL, kR5VendorGuid))
+			printf("%s removed\n", name);
 		else
 			result = 1;
 	}
@@ -1170,6 +1212,44 @@ remove_r5(StorageSession& storage, char letter, Variables& variables)
 }
 
 
+/*!	Whether BootOrder lists R5's entry: 0, 1 when it doesn't, 2 when that
+	cannot be read.
+*/
+static int
+entered(StorageSession& storage, char letter, Variables& variables)
+{
+	Esp esp;
+	uint8_t node[R5_EFI_HARD_DRIVE_NODE_SIZE];
+	R5Bytes option;
+	R5Bytes orderBytes;
+	std::vector<uint16_t> order;
+	if ((variables.InFirmware() && !r5_firmware_enable_privilege())
+		|| find_esp(storage, letter, esp) != 0
+		|| hard_drive_node(esp, node) != 0
+		|| !r5_efi_build_load_option(node, R5_EFI_LOADER_PATH_X64,
+			R5_EFI_DESCRIPTION, option)
+		|| variables.Get("BootOrder", orderBytes) < 0
+		|| (!orderBytes.empty()
+			&& !r5_efi_order_from_bytes(orderBytes, order))) {
+		fprintf(stderr, "the firmware's start entries cannot be read\n");
+		return 2;
+	}
+	int result = 1;
+	for (size_t i = 0; i < order.size(); i++) {
+		R5Bytes value;
+		int status = variables.Get(r5_efi_option_name(order[i]), value);
+		if (status == 0 && is_r5_entry(value, option, node)) {
+			printf("%s starts R5\n", r5_efi_option_name(order[i]).c_str());
+			return 0;
+		}
+		if (status < 0)
+			result = 2;
+	}
+	printf("No entry in BootOrder starts R5\n");
+	return result;
+}
+
+
 static int
 show_firmware()
 {
@@ -1200,7 +1280,8 @@ usage(const char* name)
 		"       %s entry <drive letter> <journal> [--variables <folder>]\n"
 		"       %s undo <journal> [--variables <folder>]\n"
 		"       %s remove <drive letter> [--variables <folder>]\n"
-		"       %s firmware\n", name, name, name, name, name);
+		"       %s entered <drive letter> [--variables <folder>]\n"
+		"       %s firmware\n", name, name, name, name, name, name);
 }
 
 
@@ -1253,14 +1334,16 @@ main(int argc, char** argv)
 		}
 		return write_loader(storage, argv[2], letter, argv[4]);
 	}
-	if (strcmp(command, "remove") == 0 && argc == 3) {
+	bool isEntered = strcmp(command, "entered") == 0;
+	if ((isEntered || strcmp(command, "remove") == 0) && argc == 3) {
 		char letter = drive_letter(argv[2]);
 		if (letter == 0) {
 			usage(argv[0]);
 			return 2;
 		}
 		Variables variables(folder);
-		return remove_r5(storage, letter, variables);
+		return isEntered ? entered(storage, letter, variables)
+			: remove_r5(storage, letter, variables);
 	}
 	if (strcmp(command, "entry") == 0 && argc == 4) {
 		char letter = drive_letter(argv[2]);

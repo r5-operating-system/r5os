@@ -12,13 +12,13 @@
 
 
 /*!	R5 in Settings > Apps > Installed apps (docs/design/WINDOWS-SETUP.md,
-	section 7): R5 Setup copied to %ProgramFiles%\R5 Setup\R5Setup.exe and
+	section 7): a copy of R5 Setup in %ProgramFiles%\R5 Setup (ProgramCopy.h) and
 	the key HKLM\Software\Microsoft\Windows\CurrentVersion\Uninstall\
 	R5OperatingSystem, whose UninstallString starts that copy with
 	--uninstall. Functions return 0, or -1 with \a error in words.
 */
 
-// The program R5 Setup's copy is (R5Setup.exe in %ProgramFiles%\R5 Setup).
+// The copy of R5 Setup that uninstalls R5, or empty when R5 is not listed.
 std::string	r5_uninstall_program();
 
 /*!	Copies \a setupProgram there and writes the key; \a partitionsBytes is

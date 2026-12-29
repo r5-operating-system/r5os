@@ -64,6 +64,10 @@ r5_bfs_check(const char* mountPoint, BFSCheckResult& checkResult)
 	if (status != B_OK)
 		return status;
 
+	if ((result.errors & BFS_CHECK_INCOMPLETE) != 0) {
+		fssh_dprintf("checkfs: not every node could be read\n");
+		checkResult.nodesWithErrors++;
+	}
 	checkResult.missing = result.stats.missing;
 	checkResult.alreadySet = result.stats.already_set;
 	checkResult.freed = result.stats.freed;

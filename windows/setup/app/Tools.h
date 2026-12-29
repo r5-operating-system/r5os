@@ -37,11 +37,13 @@ struct ToolResult {
 	written to its standard input and the pipe closed (the password for
 	r5-bfs-copy --install: never on a command line). \a line is called
 	for each line it prints, on the calling thread, as it comes. Returns
-	false when the process could not be started.
+	false when the process could not be started. When the event \a cancel is
+	set the tool is ended where it is: only for one that can go on later.
 */
 bool	r5_tool_spawn(const std::vector<std::string>& arguments,
 			const std::string& input, ToolResult& result,
-			const std::function<void(const std::string&)>& line = nullptr);
+			const std::function<void(const std::string&)>& line = nullptr,
+			void* cancel = nullptr);
 
 
 /*!	The value of "KEY=value" in \a lines, or empty. */

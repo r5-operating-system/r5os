@@ -8,7 +8,10 @@
 	WINDOWS-SETUP.md, section 2). It only reads; the window shows one line
 	per check with a tick (ok), a question (ask) or a cross (stop).
 
-	r5-check <drive letter> <bytes the medium uses>
+	r5-check <drive letter> <bytes the medium uses> [<bytes to come>]
+
+	The bytes to come are the download's: they go to the Windows volume before
+	it shrinks, so R5 can't get that space.
 
 	One line per check: "CHECK <name> <ok|ask|wait|stop> <what to tell>"
 	(wait: Windows is still decrypting, R5_DECRYPTED_PERCENT says how far),
@@ -48,6 +51,9 @@ static const int64_t kMiB = 1024LL * 1024;
 static const int64_t kGiB = 1024LL * kMiB;
 // R5's loader is a few MB (section 2).
 static const uint64_t kEspFreeNeeded = 8ULL * 1024 * 1024;
+// What NTFS itself writes for a few large files, and what Windows writes
+// meanwhile.
+static const int64_t kDownloadMargin = 64 * kMiB;
 static const uint16_t kMachineAmd64 = 0x8664;
 static const uint32_t kFullyDecrypted = 0;
 static const uint32_t kDecryptionInProgress = 3;
@@ -301,16 +307,25 @@ check_health(StorageSession& storage, char letter, const RoomSpace& space,
 
 
 static void
-check_space(const RoomSpace& space, bool haveSpace, int64_t mediumUsed)
+check_space(const RoomSpace& space, bool haveSpace, int64_t mediumUsed,
+	int64_t toCome, int64_t freeBytes)
 {
+	if (toCome > 0)
+		toCome += kDownloadMargin;
 	int64_t needed = r5_install_minimum_next_to_windows(mediumUsed);
-	int64_t most = haveSpace ? r5_room_most(space) : 0;
+	int64_t most = haveSpace ? r5_room_most(space, toCome) : 0;
 	printf("R5_NEEDED_MIB=%lld\nR5_MOST_MIB=%lld\n",
 		(long long)(needed / kMiB), (long long)(most / kMiB));
 	if (haveSpace) {
 		printf("R5_DISK_MIB=%lld\nR5_WINDOWS_MIB=%lld\n",
 			(long long)(space.disk.size / kMiB),
 			(long long)(space.windows.size / kMiB));
+	}
+	if (freeBytes >= 0 && freeBytes < toCome) {
+		report("space", "stop", "Windows needs " + gigabytes(toCome + kGiB - 1)
+			+ " of free space for the download, and has "
+			+ gigabytes(freeBytes) + ". Free up disk space and try again.");
+		return;
 	}
 	if (most < needed) {
 		report("space", "stop", "Windows can give R5 at most "
@@ -370,14 +385,15 @@ check_update()
 int
 main(int argc, char** argv)
 {
-	if (argc != 3 || !isalpha((unsigned char)argv[1][0])) {
-		fprintf(stderr, "Usage: %s <drive letter> <bytes the medium uses>\n",
-			argv[0]);
+	if ((argc != 3 && argc != 4) || !isalpha((unsigned char)argv[1][0])) {
+		fprintf(stderr, "Usage: %s <drive letter> <bytes the medium uses> "
+			"[<bytes to come>]\n", argv[0]);
 		return 2;
 	}
 	char letter = (char)toupper((unsigned char)argv[1][0]);
 	int64_t mediumUsed = strtoll(argv[2], NULL, 10);
-	if (mediumUsed <= 0) {
+	int64_t toCome = argc == 4 ? strtoll(argv[3], NULL, 10) : 0;
+	if (mediumUsed <= 0 || toCome < 0) {
 		fprintf(stderr, "the medium's size is not a number\n");
 		return 2;
 	}
@@ -395,13 +411,14 @@ main(int argc, char** argv)
 	check_secure_boot();
 	check_fast_startup();
 	check_health(storage, letter, space, haveSpace);
-	check_space(space, haveSpace, mediumUsed);
 	char root[] = { letter, ':', '\\', '\0' };
-	ULARGE_INTEGER freeBytes;
-	if (GetDiskFreeSpaceExA(root, &freeBytes, NULL, NULL)) {
-		printf("R5_WINDOWS_FREE_MIB=%lld\n",
-			(long long)(freeBytes.QuadPart / kMiB));
+	ULARGE_INTEGER available;
+	int64_t freeBytes = -1;
+	if (GetDiskFreeSpaceExA(root, &available, NULL, NULL)) {
+		freeBytes = (int64_t)available.QuadPart;
+		printf("R5_WINDOWS_FREE_MIB=%lld\n", (long long)(freeBytes / kMiB));
 	}
+	check_space(space, haveSpace, mediumUsed, toCome, freeBytes);
 	check_power();
 	check_update();
 	return sStops > 0 ? 1 : 0;
