@@ -928,6 +928,16 @@ Made by `distro/gpu-firmware/pack-gpu-firmware.sh`. Installed at `/boot/system/d
 
 The files are unmodified. `distro/gpu-firmware/firmware.tsv` has the licence and SHA-256 of each one. The licence texts are in the packages and in `distro/gpu-firmware/licenses`.
 
+### Firmware for Intel Wi-Fi cards (package)
+
+Made by `distro/wifi-firmware/pack-wifi-firmware.sh`. Installed at `/boot/system/data/firmware/`. It replaces the HaikuPorts package of the same name.
+
+| Piece | Project | License |
+|---|---|---|
+| `intel_wifi_firmwares`: 53 files for the drivers `iaxwifi200`, `idualwifi7260`, `iprowifi3945` and `iprowifi4965` | Intel Corporation, via linux-firmware `20261224` and older commits of it | `LICENCE.iwlwifi_firmware`; the older cards have their own texts beside the files |
+
+The files are unmodified, only their names are the ones the drivers ask for. `distro/wifi-firmware/firmware.tsv` has the name, the commit and the SHA-256 of each one. Redistribution is allowed in binary form without modification, with the copyright notice and the disclaimer. Reverse engineering is not allowed. This is not an open-source license. Intel does not endorse R5.
+
 ### AMD GFX9 clear-state table
 
 Location: `distro/graphics/src/add-ons/accelerants/radeon_hd/clearstate_defs.h` and `clearstate_gfx9.h`. Compiled into the `radeon_hd` accelerant. Not installed as a separate file.
