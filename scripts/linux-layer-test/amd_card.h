@@ -17,6 +17,16 @@ int amd_card_has_screen(void);
 int amd_card_only_rests(void);
 /* BROKEN=1: the video engine does not answer, so the start fails near its end */
 int amd_card_is_broken(void);
+/*	VIDEO in the environment. 1: programs get the engine that decodes video. The
+	others: they would, but this card has no such engine, or its firmware is not
+	there. */
+#define AMD_CARD_NO_ENGINE	2
+#define AMD_CARD_NO_FILE	3
+int amd_card_video(void);
+/* a message with this word keeps that engine until another word is there */
+#define AMD_CARD_WAITS	0x3a175000
+/* how many jobs of programs that engine did */
+int amd_card_films(void);
 /* the end of the program, with what went wrong */
 void host_goes_off(void);
 /* what the card was asked to do, one line */
