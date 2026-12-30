@@ -19,6 +19,8 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include <Referenceable.h>
+
+#include "WaitingEvents.h"
 // SPDX-SnippetEnd
 
 
@@ -174,6 +176,12 @@ class EventDispatcher : public BLocker {
 						fKeyboardFilter;
 
 		BObjectList<EventTarget> fTargets;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		WaitingEvents	fWaitingEvents;
+			// only used by the event loop
+// SPDX-SnippetEnd
 
 		BMessage*		fNextLatestMouseMoved;
 		BPoint			fLastCursorPosition;

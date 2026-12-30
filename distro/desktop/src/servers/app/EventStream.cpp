@@ -29,6 +29,11 @@
 
 EventStream::EventStream()
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 DruSatori
+// SPDX-License-Identifier: MIT
+	fEventTimeout = B_INFINITE_TIMEOUT;
+// SPDX-SnippetEnd
 }
 
 
@@ -206,7 +211,15 @@ InputServerStream::GetNextEvent(BMessage** _event)
 	while (fEvents.IsEmpty()) {
 		// wait for new events
 		BMessage* event;
-		status_t status = _MessageFromPort(&event);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 DruSatori
+// SPDX-License-Identifier: MIT
+		status_t status = _MessageFromPort(&event, fEventTimeout);
+		if (status == B_TIMED_OUT) {
+			*_event = NULL;
+			return true;
+		}
+// SPDX-SnippetEnd
 		if (status == B_OK) {
 			if (event->what == B_MOUSE_MOVED)
 				fLatestMouseMoved = event;

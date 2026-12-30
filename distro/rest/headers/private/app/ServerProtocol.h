@@ -468,6 +468,10 @@ enum {
 	// set_window_tab_button()).
 	AS_R5_SET_WINDOW_TAB_BUTTON,
 
+	// Whether a graphics card renders the desktop now (libr5power,
+	// r5_is_gpu_accelerated()).
+	AS_R5_GPU_RENDERS_DESKTOP,
+
 	AS_LAST_CODE
 // SPDX-SnippetEnd
 };

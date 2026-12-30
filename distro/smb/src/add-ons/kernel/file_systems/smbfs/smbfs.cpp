@@ -1315,9 +1315,19 @@ mime_type_for(const char* path)
 	if (guessed.Type() != NULL && strcmp(guessed.Type(), B_FILE_MIME_TYPE) != 0)
 		type = guessed.Type();
 
-	pthread_mutex_lock(&sLock);
-	sTypes[extension] = type;
-	pthread_mutex_unlock(&sLock);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The names come from the server, so the list is not kept without end:
+	// no real extension is that long, and a full list starts again.
+	if (extension.length() <= 32) {
+		pthread_mutex_lock(&sLock);
+		if (sTypes.size() >= 1024)
+			sTypes.clear();
+		sTypes[extension] = type;
+		pthread_mutex_unlock(&sLock);
+	}
+	// SPDX-SnippetEnd
 	return type;
 }
 

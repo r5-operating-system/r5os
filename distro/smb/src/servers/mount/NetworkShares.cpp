@@ -790,7 +790,8 @@ NetworkShares::_ReadSettings()
 		kSettingsLimit);
 	if (status != B_OK)
 		return status;
-	if (file.Write("", 1) != 1)
+	// The position is at the start after the read: the 0 goes behind the text.
+	if (file.WriteAt(file.BufferLength(), "", 1) != 1)
 		return B_NO_MEMORY;
 
 	void* handle = parse_driver_settings_string(
