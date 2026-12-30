@@ -419,7 +419,7 @@ def copy_logs(bfs, dest, list_root):
         print("copied %s (%u bytes) from %s" % (name, len(data), path))
     copy_m10(bfs, dest)
     # X1 boot 54: the slow pipelines app_server wrote (gpu_debug) for
-    # scripts/anv-replay-wsl.sh, and gpu-profile's profile (boot-next i7p)
+    # scripts/anv-replay-wsl.sh, and gpu-profile's profile
     total = copy_tree(bfs, "system/var/log/r5-gpu", dest / "r5-gpu")
     if total:
         print("copied %u files from /boot/system/var/log/r5-gpu into %s"

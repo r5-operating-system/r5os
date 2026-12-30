@@ -6,7 +6,7 @@
 # 10 s of one cold pipeline on ANV: in Intel's compiler (which pass) or in
 # libroot (malloc). Started at boot by the launch job gpu-profile.launch;
 # it does something only when the intel_extreme settings say
-# "intel_profile true" (boot-next i7p). Haiku's profile then samples every
+# "intel_profile true". Haiku's profile then samples every
 # thread of every team for the first 90 s, once a millisecond, with the
 # whole call stack (-f: a function counts once per sample it is on the
 # stack, so a compiler pass shows with everything it calls), and writes the
