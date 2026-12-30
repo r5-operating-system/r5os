@@ -76,7 +76,7 @@ core_tree()
 	mapfile -t CORE_FILES < <({ taken "$1" core; more_shared "$1"; } \
 		| sed "s#^$LINUX_SRC/#$OUT/core/#")
 	cp "$LAYER"/core/r5_drm_core.* "$OUT/core/drivers/gpu/drm/"
-	CORE_FILES+=("$OUT"/core/drivers/gpu/drm/r5_drm_*.c)
+	CORE_FILES+=("$OUT/core/drivers/gpu/drm/r5_drm_core.c")
 	# R5's files have some of Linux's in them (#include), with R5's own part
 	if [ "$1" = amdgpu ]; then
 		mapfile -t CORE_FILES < <(printf '%s\n' "${CORE_FILES[@]}" | grep -v \

@@ -149,6 +149,8 @@ haiku-anv-import-size.patch
 haiku-anv-refused-memory.patch
 # Video on Intel without ANV_DEBUG: when the kernel names a video engine.
 haiku-anv-video-engine.patch
+# Step L6d: ANV on the cards of Intel's driver xe. Needs haiku-anv-map-keep.patch.
+haiku-anv-xe.patch
 # Haiku EGL links Zink. The M9 patch below needs this one first.
 haiku-zink-link.patch
 # M9: a Zink frame is read back into the window's bitmap, and the EGL driver

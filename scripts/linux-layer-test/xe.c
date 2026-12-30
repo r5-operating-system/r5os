@@ -30,6 +30,8 @@
 /* xe_shell.cpp */
 void xe_shell(int seconds, int lose);
 int i915_teams_gone(void);
+/* and its test of R5's library */
+void xe_shell_library(void);
 
 struct buffer {
 	struct r5_core_bo* bo;
@@ -326,12 +328,19 @@ layer_test(int seconds, int rounds, int repeats)
 	CHECK(r5_xe_has_card(xe_card_has_memory() ? 0xe20b : 0x64a0));
 	CHECK(!r5_xe_has_card(0x9b41));
 	if (xe_card_only_programs()) {
-		xe_shell(seconds, xe_card_only_programs() == 2);
+		if (xe_card_only_programs() == 3)
+			xe_shell_library();
+		else
+			xe_shell(seconds, xe_card_only_programs() == 2);
 		return;
 	}
 	/* xe complains about its own job that never ends */
-	if (xe_card_broken() >= XE_CARD_NO_ANSWER)
+	if (xe_card_broken() >= XE_CARD_NO_ANSWER) {
 		host_expect_warnings(1);
+		/*	and sometimes that the card stops before the fence of that job is gone; it
+			ends the fence itself then (xe_hw_fence_irq_finish()) */
+		host_allow_warnings(1);
+	}
 	status = start(&card);
 	host_expect_warnings(0);
 	printk("xe: the start said %d\n", status);

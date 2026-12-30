@@ -12,6 +12,87 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-30 - What Vulkan asks about Intel's newest cards gets an answer
+
+**What was missing.** Intel's driver `xe` ran under R5's shell on a PC, but no program could use it: Mesa asks these cards other questions than the older ones, and R5's library said that there was no such card (#6398, step L6d).
+
+**What changed.**
+
+- The R5 DRM library has a third front end, `r5_translate_xe.c`. It turns the calls that Intel's Vulkan driver makes to `xe` into R5's own.
+- Three additions to R5's GPU interface, no new call: the type of memory of a mapping, a buffer that no program looks into, and a buffer taken away from all its addresses at once. `docs/GPU-ARCHITECTURE.md` has them.
+- `xe` under the shell tells what the card is in full: the masks of its parts, the version of its firmware, how much of its memory the processor sees, and Intel's table of facts. A buffer that no program looks into may now be in the part of an Arc B's memory that the processor does not see.
+- A patch for Mesa, `haiku-anv-xe.patch`, for what R5 does in another way than Linux: seeing a buffer, memory of the program itself, and sparse resources.
+- `r5gpuinfo` reads an answer of any size, and prints the line about AMD's chip only for AMD.
+
+**Mistakes on the way.** The made-up card took all 64 bits of an address, while Intel's manual says that the card leaves out the upper 16. Mesa sets those bits, so its jobs would have failed there and not on a real card.
+
+**Tested.** On a PC with the made-up cards: `scripts/test-linux-xe.sh` passed all 16 runs, eight per card. New is "library": a program with Mesa's calls, in Mesa's order, through R5's real library, R5's shell and the real `xe`; its jobs count, wait for each other, and one hangs. `test-linux-i915.sh` (with its check for threads), `test-linux-amdgpu.sh`, `test-r5-i915.sh` and `test-r5-fence-page.sh` passed too. All three drivers link against Haiku's kernel, and the library and `r5gpuinfo` compile with Haiku's compiler. The three files of Mesa that the patch changes compile as well.
+
+**Limits.** Mesa itself has not run on it, only its calls, and no card has. No package of libdrm or Mesa was built, so the image does not have this. The processor sees all memory of the made-up Arc B, so buffers in the part that it does not see are compiled and not tried. One engine, for drawing, does everything. The driver stays off, and twelve repairs for faults of the chips are open (below).
+
+## 2026-12-30 - Fewer open questions about faults in Intel's newest cards
+
+**What was missing.** Of 29 repairs for faults in Intel's chips nobody knew whether Lunar Lake and Arc B need them, because the list in Linux has no licence text and R5 does not open it ([#6398](https://github.com/r5-operating-system/r5os/issues/6398)).
+
+**What changed.**
+
+- 17 of the 29 have an answer from a free source, and the lists say which. Three are on for a chip where `xe` or `i915` says so, two are on for all new chips because they do no harm, and twelve stay off because these chips do not need them.
+- Twelve are open for these two chips. `docs/design/GPU-LINUX-CORE.md`, section 18, says what each could do on a card and where we looked. Intel has not published a manual for these chips.
+- When the start of a card fails on a job that hangs, the driver cleans up on another thread for a moment longer. R5 took the driver's memory away in that time, which could crash the computer. It waits now, at most 30 seconds, for `i915` and `amdgpu` too.
+
+**Mistakes on the way.** The entry below says that seven runs per card passed. They did, but not every time: with a busy PC two of them failed now and then, before this change too. One was the clean-up above. The other was the made-up card, which went on reading a queue that the driver had taken away; the real one only looks after a signal.
+
+**Tested.** On a PC with the made-up cards: `test-linux-xe.sh` passed all 14 runs (seven for each kind of card), and before that 112 runs of its hardest parts, sixteen at a time, passed too. `test-linux-amdgpu.sh` passed. `check-linux-layer-haiku.sh` linked `intel_gpu` and `amd_gpu` against Haiku's kernel, and then stopped at `intel_xe`: AMD's files for the screen were still in the folder and went along. The script now takes only the files of the driver itself. With that all three link, tested together with the next step of this work. `test-linux-i915.sh` passed its programs and then stopped in the check for threads, on two places in Intel's own `i915` that use the error of a job at the same time (`i915_request_set_error_once` and `__i915_request_submit`). That check stopped now and then on `main` as well, on other pairs (#6402).
+
+**Limits.** Nothing of this has run on a card, and R5 has no computer with one. The driver stays off, and it may not be turned on for a real card while the twelve are open.
+
+## 2026-12-30 - NTFS: saving over a file and little memory no longer stop the system (#6446, #6447)
+
+**Problem ([#6446](https://github.com/r5-operating-system/r5os/issues/6446)).** Renaming a file over another one, as many programs do to save, could end in the kernel panic `ntfs_inode_close: N already in cache!`. The driver opened the folder and the file, and then asked the VFS for the vnode of that file. If it was not in memory, loading it opened both a second time, which the NTFS library does not allow. Removing a file or an empty folder took the same path.
+
+**Problem ([#6447](https://github.com/r5-operating-system/r5os/issues/6447)).** With little free memory the file cache hands the memory of the program to the file system. The driver used it with a plain `memcpy()` while the volume was locked: a "SMAP violation" panic, or a lock taken twice when that memory is a mapped file on the same volume.
+
+**What changed.**
+
+- The vnode is fetched before anything is opened.
+- A vnode that is just being evicted or loaded needs the lock of the volume. The operation now gives up at once, lets go of the lock until the vnode is gone or loaded, and starts again, for at most ten minutes. This holds for removing, renaming and looking up. The last two gave the program an error before, and a rename could give one after it was done on the disk.
+- The memory of a program is copied through a buffer of the kernel, 64 KiB at a time, with `user_memcpy()` and without the lock.
+- An open file that is removed keeps a hidden name (`.ghost-ntfs-3g-...`) until it is closed. That name stayed on the disk; now it goes. A new hidden name no longer deletes a file that has that name already.
+- A file with more than one name (a hard link, which Windows can make) lost data that was not on the disk yet when one of its names was removed or replaced: the driver told the VFS that the file itself was gone. The same happened when a removal or a rename over a file failed halfway. Now only the last name makes a file go, and only after it is removed. A short 8.3 name does not count as one.
+- When a removal fails, the hidden name goes again. When it is not sure that the old name is still there, the hidden name stays, so the data can still be found.
+- Renaming one name of a file to another name of the same file does nothing, as POSIX asks.
+
+**Also repaired, found in three reviews of this change.**
+
+- A stick that is pulled out, or another forced unmount, during a rename could block every later mount and unmount: the driver gave back a vnode while it had locked the volume, and the VFS then wrote its pages, which needs that lock. Such a vnode now waits until the lock is free. A removed one still goes at once, because nothing of it is written.
+- A file more than 20 folders deep, or with a path of more than 255 bytes, could not be opened, because the driver built the whole path to get the last name. With the change above it could not be removed or moved either. The driver reads only the name now.
+- `rmdir()` on a file deleted the file, `unlink()` removed an empty folder, and a folder could be renamed over a file. They get "not a directory" and "is a directory" now, as on BFS.
+- A file made by Windows can have a long and a short name, which are removed together. The entry cache of the VFS kept the other one, which could lead to another file later. Both leave it.
+- On a full disk there can be no room for the hidden name, and then nothing could be removed. The file now goes without it when no program has it open and it is not mapped. (A running program has its file mapped, not open, so "not open" is not enough.)
+- A file that is replaced gets such a hidden name from the start. It was called `<name>.ntfs-3g-<number>`, could be seen after a failure, could be met again after a mount, and was too long for names of more than 236 characters.
+- `$MFT` and the other files of the volume itself cannot be renamed or replaced.
+- When the driver cannot find out whether a name is still there after an error, it leaves everything as it is.
+- The NTFS library can delete a file and still return an error. The driver then kept the vnode of a file that was gone. It now looks whether the file still exists.
+- A hidden name that a program had looked up stayed in the entry cache after the file was gone, and could lead to another file later.
+- Asking for the name of a file during a rename could read memory that was free already.
+- A file called `.ghost-ntfs-3g-18446744073709551615` stayed after it was removed: the driver uses that number for "no hidden name".
+
+Ported from RenkuOS pull requests 2383 and 2403 by Coldfirex and fitted to R5's driver. The new start for a look-up, the fetching of the source before a rename, and the rename between two names of one file are R5's.
+
+**Tested.** On a PC, `scripts/test-ntfs.sh` (new): the whole driver with its NTFS library on a small volume in a file, with a made-up VFS around it. The driver from before this change stops there with both panics of the issues; this one passes all thirteen parts. They include two names, a short name, and removals and renames that fail at each step, all with data that is not on the disk yet. The version of this change without the repair for several names fails 27 of those checks. The version before the last review fails in all five new parts: a forced unmount during a rename (the lock is taken twice), long and deep paths, files and folders mixed up, short names, and a full disk. The version before the third review fails in the thirteenth part, which is about its four findings. The two changed source files compile with R5's compiler.
+
+**Limits.** Not run in R5 yet. A file that the driver cannot load can no longer be removed; before, that was possible for some damaged files. Hidden names (`.ghost-ntfs-3g-<number>`) that a crash or an older R5 left on a disk stay there. After a power cut in the middle of replacing a file, the old file can be there only under such a name, which does not say which file it was. So look inside before you delete one. When only the short name of a file could be removed because of a disk error, R5 cannot delete the file by its long name. Replacing a file still needs room for its hidden name, so on a disk that is completely full it can be refused. An open or mapped file cannot be removed there either.
+
+## 2026-12-30 - AMD's own driver does not start on a card that cannot copy
+
+**What was wrong.** Two seconds after a start `amdgpu` sends a job through each ring of the card. When the rings that copy do not do it, it only writes that down, and R5 counted the start as good. Without those rings nobody can fill the tables of a program, so every job of every program failed. On a card with two of them, opening the node ran into a NULL pointer, which stops the kernel.
+
+**What changed.** The start waits for that test. When no ring that copies does its work, the start fails, the log says so, and the processor draws. A good start is the same as before and takes as long.
+
+**Tested.** On a PC with a made-up card: `scripts/test-linux-amdgpu.sh` has a card whose ring answers and does no job. Before the change the start was good and the jobs of a program failed; now the start fails and leaves nothing behind. The NULL pointer was seen on a made-up card of GCN 2 (#6488).
+
+**Limits.** No real card has shown this. The driver is off by default.
+
 ## 2026-12-30 - Intel's driver for its newest cards starts in a test on a PC
 
 **What was missing.** R5 has no driver for Intel's newest graphics cards: Lunar Lake and the Arc B series. Linux has `xe` for them, a different driver from `i915`. This is step L6 of the plan (`docs/design/GPU-LINUX-CORE.md`, section 18, [#6398](https://github.com/r5-operating-system/r5os/issues/6398)).
@@ -100,6 +181,13 @@ Ported from RenkuOS pull request 2351 by Alan Shearer and fitted to R5, which al
 **Tested.** On a PC, `scripts/test-disk-image.sh` (new) runs `KFileDiskDevice.cpp` with real files: no memory, renamed, replaced, deleted, the volume gone. The file from before this change fails ten checks there, this one none. The three changed source files compile with R5's compiler.
 
 **Limits.** Not run in R5 yet. The lookup in `KDiskDeviceManager.cpp` is only compiled and read. A file system that never tells the VFS about a removed file would keep the disk of a deleted image. After an image was renamed, `_kern_unregister_file_device()` no longer finds it by its old path, only by the new path or its number. `diskimage` and DriveSetup still compare the old path, so removing a renamed image there needs its number.
+
+## 2026-12-30 - Test stick: one copy of a graphics driver, not two
+
+- **Problem:** since #6474 the image has `intel_gpu` in its own package, and `plant-m10-stick.sh` put a second one in `non-packaged`. The kernel loads the first, and 0.2 seconds later the other ("devfs: reload driver"). On a real card Intel's driver would have started, stopped and started again. Found on the image of 30 Dec, before a stick ran with it.
+- **What changed:** the script looks in the package of the image. When the driver is there, that one is used and the given file is left out. `OWN_COPY=intel_gpu` plants a file that differs after all, and blocks the one of the image. It works the same for `amd_gpu` when that is in the image one day.
+- **`check-pre-stick.py`** refuses an image with two that can both start, and one where the only copy is blocked.
+- **Tested** on a copy of the image of 30 Dec, on a PC: with and without a file, with `OWN_COPY`, one stick after another on the same image, and an image with two copies, which is refused. No computer started from it.
 
 ## 2026-12-29 - Intel's own driver draws the desktop on the panel that it runs itself (step L4b), off by default
 

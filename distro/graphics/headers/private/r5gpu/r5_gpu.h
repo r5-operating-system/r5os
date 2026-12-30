@@ -154,6 +154,11 @@ typedef struct {
 #define R5_GPU_DOMAIN_VRAM 1u
 #define R5_GPU_DOMAIN_GTT 2u
 
+/* AMDGPU_GEM_CREATE_NO_CPU_ACCESS, bit 1. No program looks into this VRAM,
+ * so it may be where the processor cannot see it. BO_MAP of it may fail. The
+ * kernel clears the flag when it puts all VRAM where the processor sees it. */
+#define R5_GPU_BO_NO_CPU 2u
+
 /* AMDGPU_GEM_CREATE_CPU_GTT_USWC, bit 2. On a release-supported GPU the
  * kernel makes that GTT area write-combined unless gfx9_wc_gtt is false.
  * Every other GPU stays cached unless the setting is true. The GPU page
@@ -169,6 +174,10 @@ typedef struct {
 #define R5_GPU_VA_EXEC 4u
 /* Linux AMDGPU_VM_PAGE_PRT. Handle 0 is valid only with this flag. */
 #define R5_GPU_VA_PRT 8u
+/* memory_type says how the card keeps this memory in its caches, as a number
+ * of the card's own table (Intel's PAT index). Only a driver whose vendor
+ * block says memory_types takes it. Without the flag the driver chooses. */
+#define R5_GPU_VA_MEMORY_TYPE 16u
 
 /* v6.18 amdgpu_vm.h:175
  *   #define AMDGPU_VA_RESERVED_TRAP_SIZE (2ULL << 12)
@@ -364,8 +373,10 @@ typedef struct {
 	uint64_t	bo_offset;
 	uint64_t	map_bytes;
 	uint32_t	flags;
-	uint32_t	_pad;
+	uint32_t	memory_type;	/* with R5_GPU_VA_MEMORY_TYPE */
 } r5_gpu_va;
+/* VA_UNMAP with gpu_va, bo_offset and map_bytes 0 takes the buffer away from
+ * every address it has. */
 
 typedef struct {
 	uint64_t	gpu_va;
@@ -988,6 +999,37 @@ typedef struct {
 	uint32_t	huc;			/* R5_GPU_INTEL_HUC_* */
 	r5_gpu_intel_engine	engine[R5_GPU_INTEL_MAX_ENGINES];
 } r5_gpu_intel_info;
+
+/* The cards of Intel's driver xe, graphics 20 and later (30 Dec 2026,
+ * docs/design/GPU-LINUX-CORE.md, section 18): vendor_block_version is
+ * R5_GPU_INTEL_XE_INFO_VERSION, and the block is r5_gpu_intel_xe_info with a
+ * table of table_bytes after it. It begins with r5_gpu_intel_info, whose
+ * version is the same. The masks have one bit for each part that the card has;
+ * eu_mask is about every such part. */
+#define R5_GPU_INTEL_XE_INFO_VERSION 2u
+
+/* flags */
+#define R5_GPU_INTEL_XE_HAS_L3_MASK 1u	/* l3_mask is known */
+#define R5_GPU_INTEL_XE_EU_SIMD16 2u	/* a bit of eu_mask is a wide unit */
+
+typedef struct {
+	r5_gpu_intel_info	common;
+	uint32_t	flags;			/* R5_GPU_INTEL_XE_* */
+	uint32_t	graphics_major;		/* what the card itself says it is */
+	uint32_t	graphics_minor;
+	uint32_t	graphics_revision;
+	uint32_t	va_bits;		/* of an address on the card */
+	uint32_t	min_alignment;		/* of the size of a buffer, in bytes */
+	uint32_t	memory_types;		/* numbers for r5_gpu_va.memory_type */
+	uint32_t	submission_version[3];	/* of the card's own program for jobs */
+	uint64_t	visible_vram_bytes;	/* what the processor sees of its memory */
+	uint32_t	geometry_mask[4];
+	uint32_t	compute_mask[4];
+	uint32_t	l3_mask[2];
+	uint32_t	eu_mask[2];
+	uint32_t	_pad;
+	uint32_t	table_bytes;		/* Intel's table about the chip */
+} r5_gpu_intel_xe_info;
 
 /* READ_REG on Intel: the render engine's timestamp, low and high half
  * (i915's RING_TIMESTAMP and RING_TIMESTAMP_UDW of RENDER_RING_BASE). The

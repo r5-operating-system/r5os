@@ -170,6 +170,7 @@ struct engine {
 struct context {
 	bool known, enabled;
 	bool stuck;							/* it did what it may not */
+	bool rung;							/* the driver said that there is work */
 	uint64_t place;						/* of its own pages */
 	const struct engine* engine;
 	uint64_t number[16];
@@ -360,7 +361,8 @@ own_place(uint64_t address)
 }
 
 
-/* an address of a program, through five tables of 512 */
+/* An address of a program, through five tables of 512. It has 48 bits; Mesa sets
+   those above it when the highest is set, and the card does not look at them. */
 static char*
 tree_place(struct context* context, uint64_t address, bool write)
 {
@@ -369,6 +371,7 @@ tree_place(struct context* context, uint64_t address, bool write)
 	uint64_t entry;
 	int shift;
 
+	address &= (1ull << 48) - 1;
 	for (shift = 48; ; shift -= 9) {
 		uint64_t* place = (uint64_t*)memory_at(
 			table + (address >> shift & 511) * 8, sHasMemory);
@@ -546,13 +549,16 @@ do_letter(struct small* small, uint32_t action, const uint32_t* word,
 	sCounts.letters++;
 	switch (action) {
 		case LETTER_RUN:
-			context_of(small, word[0]);
+			context = context_of(small, word[0]);
+			if (context != NULL)
+				context->rung = true;
 			break;
 		case LETTER_MODE:
 			context = context_of(small, word[0]);
 			if (context == NULL)
 				break;
 			context->enabled = word[1] != 0;
+			context->rung = context->enabled;
 			send_event(small, LETTER_MODE_DONE, word[0], word[1], 2);
 			break;
 		case LETTER_CONTEXT:
@@ -668,6 +674,10 @@ read_registers(struct small* small)
 			}
 			break;
 		case LETTER_GOODBYE:
+			/* it forgets every context; after this their memory goes */
+			small->on = false;
+			for (i = 0; i < CONTEXTS; i++)
+				small->contexts[i].known = false;
 			break;
 		case LETTER_SWITCH_ON:
 			small->on = word[1] != 0;
@@ -1361,12 +1371,15 @@ do_turn(struct small* small, int number)
 	int turn;
 	bool any = false;
 
-	if (sBroken == XE_CARD_NO_ENGINE || context->stuck)
+	/*	Nobody looks at a context without work: the driver may take the memory of one
+		that is done, without a letter (free_resources() in xe_gsc.c). */
+	if (sBroken == XE_CARD_NO_ENGINE || context->stuck || !context->rung)
 		return false;
 	head = own_load(words + CONTEXT_HEAD * 4) & 0x1ffffc;
 	tail = own_load(words + CONTEXT_TAIL * 4) & 0x1ffff8;
 	if (head == tail && !context->inBatch) {
 		context->busy = false;
+		context->rung = false;
 		return false;
 	}
 	ring = own_load(words + CONTEXT_START * 4);

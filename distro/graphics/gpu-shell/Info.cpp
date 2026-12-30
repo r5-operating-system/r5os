@@ -68,6 +68,8 @@ Card::_Info(File* file, void* buffer, size_t length)
 	if (user_memcpy(buffer, &out, bytes) != B_OK)
 		return B_BAD_ADDRESS;
 	uint8* to = (uint8*)buffer + sizeof(out);
+	// All of the block or nothing: a library that does not know the longer block
+	// of a new card would take its first part for the one of an older card.
 	if (length < sizeof(out) + out.vendor_block_size)
 		return B_OK;
 	if (user_memcpy(to, fFacts.vendor_block, out.vendor_block_size) != B_OK)
