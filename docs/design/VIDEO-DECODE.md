@@ -5,7 +5,7 @@ A design. First written on 27 Dec 2026, and rewritten on 29 Dec 2026, when the o
 
 ## In plain words
 
-Without this work the processor decodes every video in R5. Graphics cards have a separate part for that work, which R5 leaves off.
+Today the processor decodes every video in R5. Graphics cards have a separate part for that work, which R5 leaves off.
 
 **What gets easier.** We were going to write the code that starts that part ourselves, for one AMD chip and one Intel chip. That was the hardest and most risky half of this plan. The driver of the card's maker already contains it, for nearly every card they made, and it is already in what we build. What is left for us is small: pass the video work on to it, and tell programs that it is there.
 
@@ -15,7 +15,7 @@ Without this work the processor decodes every video in R5. Graphics cards have a
 
 **Which cards.** Newer cards get the most: AMD from 2019 (Radeon RX 5000 and Ryzen chips of that time) and Intel from 2015 (Skylake). AMD's older cards, from about 2012, can probably play H.264 and some of them H.265, but Mesa calls that experimental, so we have to compare the pictures first. For Intel chips from before Skylake, and AMD cards from before 2012, there is no Vulkan video at all. There the processor goes on doing the work. A second way exists for some of them. It costs a lot, and this plan does not advise it now.
 
-**What people will notice, and when.** On a computer with Comet Lake graphics from the next release on, and elsewhere nothing yet. When it is on: less work for the processor during a video, so probably less noise and a longer battery life, and 4K that plays smoothly where it does not now. None of that has been measured in R5.
+**What people will notice, and when.** Nothing yet. The maker's drivers are off by default and in no released image, and video is off inside them. When both are on: less work for the processor during a video, so probably less noise and a longer battery life, and 4K that plays smoothly where it does not now. None of that has been measured in R5.
 
 **What it asks of the owner.** Three sticks at most, and two of them can be the ones that the Driver Kit needs anyway. The old plan had six. The order and the firmware were decided on 29 Dec 2026 (decisions 5 to 7). A new Mesa package still needs a yes, and so does publishing a new version of the firmware.
 
@@ -47,7 +47,7 @@ Without this work the processor decodes every video in R5. Graphics cards have a
 | R5 DRM library, Intel | Passes the video engine on when the kernel names one, and the state of the HuC | `r5_translate_i915.c`: `r5_i915_query_engines()`, `r5_i915_exec_ring()`, `I915_PARAM_HUC_STATUS` |
 | R5 DRM library, AMD | Answers `HW_IP_COUNT`, `HW_IP_INFO`, `MAX_IBS` and `VIDEO_CAPS`, only for the engine name `VCN_DEC` | `r5_translate.c`: `r5_ring_of()`, `r5_video_caps()`, `r5_amdgpu_info()` |
 | Shell | Knows more than one ring: the table, the queue per ring, the activity | `r5_core.h`: `r5_core_facts.engines`, `r5_core_job.ring`, `ring_usable()`; `Card.cpp`, the constructor |
-| Glue, Intel | On a card that has video on (`r5_gpu_maker.h`), or with `gpu_maker_video true`, it names the video engine too, and sends each job to its own engine. Without it only the render engine | `r5_i915.c`, `r5_i915_jobs.c`; section 4 |
+| Glue, Intel | With `gpu_maker_video true` it names the video engine too, and sends each job to its own engine. Without it only the render engine | `r5_i915.c`, `r5_i915_jobs.c`; section 4 |
 | Glue, AMD | **Does not exist yet** | `distro/graphics/linux-layer/amdgpu` holds only the "no screen" files |
 | Core, Intel | Starts every engine that the chip has, and runs a job on each before it is ready | `gt/intel_gt.c`, `__engines_record_defaults()`: `for_each_engine` |
 | Core, AMD | The files for UVD 5 to 7 and VCN 1 to 5 are in the build. Those for UVD 3 and 4 (GCN 1 and 2) are not, because Linux leaves those cards out unless asked | `gpu-linux-core/amdgpu-7.3.11.tsv`; `amdgpu_device.c` 2016, 2028 |
@@ -467,7 +467,7 @@ QEMU has no video engine, and Lavapipe has no video decoder. FFmpeg can decode F
 Decision 7. The test computers prove the code; they do not limit it.
 
 - **Nothing in our code names one chip.** The glue takes the engines, the versions and the formats from the maker's driver, which knows them for each chip. Two places in Intel's glue do name one now: `block->platform` knows only Comet Lake and `block->mocs_version` only version 9 (`fill_block()`). Drawing needs those for the other chips as well, so they are on the list of the Driver Kit below.
-- **The setting is the same on every card.** `gpu_maker_video true` does not ask which chip it is; only its default is per card. A chip for which the driver names no engine gets no video, and the processor plays the film.
+- **The setting is the same on every card.** `gpu_maker_video` does not ask which chip it is. A chip for which the driver names no engine gets no video, and the processor plays the film.
 - **R5 checks the card itself.** Nobody can bring a computer with every chip. So the first time a card is used for a format, the plugin lets it decode a very short film that is in R5, and compares each picture with the known checksums. When they are the same, the card is used for that format from then on. When not, the processor does it, and the log says so. The result is kept with the chip and the versions of the driver, Mesa and the firmware, and the check is done again when one of those changes. The code is `VideoCheck.cpp` in the FFmpeg add-on (`docs/FFMPEG.md`, "Video on the graphics card"); it did not meet a real card yet. It finds wrong pictures, not every fault: a film with other features can still go wrong.
 - **We say what was tested.** A card that no one has tried is "not tested" in our texts, also when the code is there for it.
 - **What this cannot do:** chips without a Vulkan video driver (section 2) and cards that the makers' drivers do not drive in R5 yet (steps L6 and L7).
