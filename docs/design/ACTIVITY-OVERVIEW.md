@@ -2,11 +2,18 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Activity Monitor: what the graphics card does
 
-A design, 30 Dec 2026. **Nothing is built, and the owner has not chosen yet.** Read in the source at `aa195a4997`; nothing here was tried on a computer. It adds to `GPU-SENSORS.md`, whose decisions stay.
+A design, 30 Dec 2026. **Nothing is built; the owner wants to see the changed mockup first.** Read in the source at `aa195a4997`; nothing here was tried on a computer. It adds to `GPU-SENSORS.md`, whose decisions stay.
 
 Mockup: [`activitymonitor-mockup/overview.html`](activitymonitor-mockup/overview.html), pictures in `activitymonitor-mockup/shots/`. All numbers in it are made up.
 
 Short paths: **SR** `distro/power/lib/SensorRoster.cpp`, **AM** `distro/rest/src/apps/activitymonitor/`, **RHD** `distro/graphics/src/add-ons/kernel/drivers/graphics/radeon_hd/r5_gpu.cpp`, **FF** `distro/media/src/add-ons/media/plugins/ffmpeg/`.
+
+## Chosen by the owner, 30 Dec 2026
+
+1. Overview is a page of its own. The window opens on Graphs, as it does today.
+2. The decoder reports what it does, so that a film on the processor shows too.
+3. Vulkan and Video say "Hardware". The opposite, "Software", is our proposal.
+4. Extra: Copy, battery and power use, screen, running for, and disk. Not: "Slowed down by heat" and "Kept awake by".
 
 ## Inventory
 
@@ -57,11 +64,11 @@ The sensors sort by the driver's name, so `intel_extreme` is card 0 (SR:120). ap
 
 ## The window
 
-Two pages, Overview and Graphs, 720 wide. Overview opens first; Graphs is today's window. What a computer does not have is not there.
+Two pages, Graphs and Overview, in one window of 720 by 636 (today 640 by 620). Graphs opens first and is today's window. Copy is on Overview. What a computer does not have is not there.
 
 | Piece | Existing class |
 |---|---|
-| Overview and Graphs | `BAppearanceKit::BSegmentedControl` |
+| Graphs and Overview | `BAppearanceKit::BSegmentedControl` |
 | Cards | `BAppearanceKit::BCard` (`B_CARD_DOCUMENT`), bold `BStringView` |
 | Dot before the answer | `r5_fill_ellipse()`; the words say the same |
 | Load | `BStatusBar` |
@@ -69,7 +76,7 @@ Two pages, Overview and Graphs, 720 wide. Overview opens first; Graphs is today'
 | Copy | `BButton`; the text as `add_copy_line()` makes it on Information (`InformationModule.cpp:1485`) |
 | Glass, menu bar | As today: `set_window_glass()`, `BChromeMenuBar` |
 
-The picture of MediaPlayer in the mockup is that of a film file. The other way, the three answers above the graphs, is `shots/strip-r5-l-glass.png`.
+The picture of MediaPlayer in the mockup is that of a film file.
 
 Information says "Drawn by the processor (software)" (`InformationModule.cpp:362`). That becomes the same text as here: "Rendered by the processor".
 
@@ -78,8 +85,8 @@ Information says "Drawn by the processor (software)" (`InformationModule.cpp:362
 | Idea | Source | State |
 |---|---|---|
 | Copy everything as text, for a report | The values on the page | Ready |
-| Slowed down by heat | `r5_sensor_info::throttle` | R5's own AMD driver; AMD's own driver needs a few lines |
-| Kept awake by | `BPowerRoster::GetHolds()` | Ready |
+| Slowed down by heat | `r5_sensor_info::throttle` | Not chosen |
+| Kept awake by | `BPowerRoster::GetHolds()` | Not chosen |
 | Battery and time left | `BPowerRoster::GetBatteryInfo()` | Ready |
 | Power use in watts, on battery | `current_rate`, `PowerBattery.h:45` | Read, but `power_battery_info` does not pass it on |
 | Resolution and refresh rate | `BScreen::GetMode()` | Ready |

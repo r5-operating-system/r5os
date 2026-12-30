@@ -12,30 +12,30 @@ const ICPU = {n:"Intel Core i5-1135G7", load:46, clock:"2.9 GHz", cores:"4"};
 const MEM = {used:"6.2 of 32 GiB", p:19, cache:"9.1 GiB", swap:"0 of 32 GiB"}, MEM2 = {used:"5.1 of 16 GiB", p:32, cache:"4.4 GiB", swap:"0 of 16 GiB"};
 const C = {
  card:{note:"The graphics card does everything",
-  s:[["ok","Hardware accelerated","Radeon RX 6600","AMD driver (amdgpu)"],["ok","On the graphics card","Radeon RX 6600","Version 1.4, Mesa 26.3.2"],["ok","On the graphics card","MediaPlayer","H.265, 3840 × 2160"]],
+  s:[["ok","Hardware accelerated","Radeon RX 6600","AMD driver (amdgpu)"],["ok","Hardware","Radeon RX 6600","Version 1.4, Mesa 26.3.2"],["ok","Hardware","MediaPlayer","H.265, 3840 × 2160"]],
   cpu:CPU, gpu:[RADEON], mem:MEM,
-  sys:[["Network","1.3 MiB/s in, 84 KiB/s out"],["Screen","2560 × 1440, 60 Hz"],["Running for","3 h 12 min"],["Disk","212 of 931 GiB used"],["Kept awake by","MediaPlayer"]],
-  p:[["video","MediaPlayer","3 %","212 MiB","9 %","Graphics card"],["app_server","Desktop","2 %","148 MiB","14 %",""],["aomi","Aomi","4 %","486 MiB","11 %",""],["tracker","Tracker","0 %","31 MiB","",""]]},
+  sys:[["Network","1.3 MiB/s in, 84 KiB/s out"],["Screen","2560 × 1440, 60 Hz"],["Running for","3 h 12 min"],["Disk","212 of 931 GiB used"]],
+  p:[["video","MediaPlayer","3 %","212 MiB","9 %","Hardware"],["app_server","Desktop","2 %","148 MiB","14 %",""],["aomi","Aomi","4 %","486 MiB","11 %",""],["tracker","Tracker","0 %","31 MiB","",""],["writan", "Writan", "0 %", "71 MiB", "", ""],["terminal", "Terminal", "0 %", "14 MiB", "", ""]]},
  mixed:{note:"The card renders, the processor decodes the film",
-  s:[["ok","Hardware accelerated","Intel Iris Xe Graphics","Intel driver (i915)"],["ok","On the graphics card","Intel Iris Xe Graphics","Version 1.4, Mesa 26.3.2"],["cpu","On the processor","MediaPlayer","MPEG-2, 1920 × 1080"]],
+  s:[["ok","Hardware accelerated","Intel Iris Xe Graphics","Intel driver (i915)"],["ok","Hardware","Intel Iris Xe Graphics","Version 1.4, Mesa 26.3.2"],["cpu","Software","MediaPlayer","MPEG-2, 1920 × 1080"]],
   cpu:{...ICPU,load:46}, gpu:[{n:"Intel Iris Xe Graphics",load:12,mem:"412 MiB",clock:"650 MHz"}], mem:MEM2,
-  sys:[["Network","12 KiB/s in, 3 KiB/s out"],["Screen","1920 × 1200, 60 Hz"],["Running for","48 min"],["Battery","71 %, 2 h 40 min left"],["Power use","14.2 W"],["Kept awake by","MediaPlayer"]],
-  p:[["video","MediaPlayer","38 %","264 MiB","4 %","Processor"],["app_server","Desktop","3 %","121 MiB","8 %",""],["tracker","Tracker","0 %","29 MiB","",""],["terminal","Terminal","0 %","14 MiB","",""]]},
+  sys:[["Network","12 KiB/s in, 3 KiB/s out"],["Screen","1920 × 1200, 60 Hz"],["Running for","48 min"],["Battery","71 %, 2 h 40 min left"],["Power use","14.2 W"]],
+  p:[["video","MediaPlayer","38 %","264 MiB","4 %","Software"],["app_server","Desktop","3 %","121 MiB","8 %",""],["tracker","Tracker","0 %","29 MiB","",""],["terminal","Terminal","0 %","14 MiB","",""],["aomi", "Aomi", "1 %", "344 MiB", "2 %", ""],["writan", "Writan", "0 %", "68 MiB", "", ""]]},
  none:{note:"No card that R5 can use",
-  s:[["cpu","Rendered by the processor","Radeon HD 4670",""],["cpu","On the processor","Version 1.4, Mesa 26.3.2",""],["","No video playing","",""]],
+  s:[["cpu","Rendered by the processor","Radeon HD 4670",""],["cpu","Software","Version 1.4, Mesa 26.3.2",""],["","No video playing","",""]],
   cpu:{n:"Intel Core i5-2400",load:27,clock:"3.1 GHz",cores:"4"}, gpu:[], mem:{used:"2.3 of 8.0 GiB",p:29,cache:"2.0 GiB",swap:"0 of 8.0 GiB"},
   sys:[["Network","0 KiB/s in, 0 KiB/s out"],["Screen","1680 × 1050, 60 Hz"],["Running for","1 h 5 min"],["Disk","38 of 232 GiB used"]],
-  p:[["app_server","Desktop","16 %","188 MiB"],["aomi","Aomi","9 %","402 MiB"],["tracker","Tracker","0 %","28 MiB"],["writan","Writan","0 %","66 MiB"]]},
+  p:[["app_server","Desktop","16 %","188 MiB"],["aomi","Aomi","9 %","402 MiB"],["tracker","Tracker","0 %","28 MiB"],["writan","Writan","0 %","66 MiB"],["terminal", "Terminal", "0 %", "14 MiB"]]},
  two:{note:"Two graphics cards",
-  s:[["ok","Hardware accelerated","Radeon RX 6600","AMD driver (amdgpu)"],["ok","On the graphics card","Radeon RX 6600","Version 1.4, Mesa 26.3.2"],["ok","On the graphics card","MediaPlayer","H.264, 1920 × 1080"]],
-  cpu:{n:"Intel Core i7-8700",load:14,clock:"3.4 GHz",cores:"6"}, gpu:[{...RADEON,load:71,hot:1,temp:"94 °C",clock:"1,240 MHz"},{n:"Intel UHD Graphics 630",load:0,mem:"24 MiB",clock:"350 MHz"}], mem:MEM2,
-  sys:[["Network","1.3 MiB/s in, 84 KiB/s out"],["Screen","2560 × 1440, 60 Hz"],["Running for","2 days, 4 h"],["Disk","612 of 931 GiB used"],["Kept awake by","MediaPlayer"]],
-  p:[["video","MediaPlayer","2 %","198 MiB","6 %","Graphics card"],["app_server","Desktop","2 %","152 MiB","18 %",""],["aomi","Aomi","6 %","512 MiB","47 %",""],["writan","Writan","0 %","71 MiB","",""]]}
+  s:[["ok","Hardware accelerated","Radeon RX 6600","AMD driver (amdgpu)"],["ok","Hardware","Radeon RX 6600","Version 1.4, Mesa 26.3.2"],["ok","Hardware","MediaPlayer","H.264, 1920 × 1080"]],
+  cpu:{n:"Intel Core i7-8700",load:14,clock:"3.4 GHz",cores:"6"}, gpu:[{...RADEON,load:71,temp:"71 °C",clock:"2,310 MHz"},{n:"Intel UHD Graphics 630",load:0,mem:"24 MiB",clock:"350 MHz"}], mem:MEM2,
+  sys:[["Network","1.3 MiB/s in, 84 KiB/s out"],["Screen","2560 × 1440, 60 Hz"],["Running for","2 days, 4 h"],["Disk","612 of 931 GiB used"]],
+  p:[["video","MediaPlayer","2 %","198 MiB","6 %","Hardware"],["app_server","Desktop","2 %","152 MiB","18 %",""],["aomi","Aomi","6 %","512 MiB","47 %",""],["writan","Writan","0 %","71 MiB","",""],["tracker", "Tracker", "0 %", "31 MiB", "", ""]]}
 };
 const kv=(k,v)=>v?`<div class="kv"><span>${k}</span><b>${v}</b></div>`:"";
 const sb=p=>`<div class="sb"><i style="width:${p}%"></i></div>`;
 const status=c=>`<div class="cards">${c.s.map((s,i)=>`<div class="card" style="height:88px"><h3>${["Desktop","Vulkan","Video"][i]}</h3><p class="st ${s[0]}"><i></i>${s[1]}</p><p>${s[2]}</p><p>${s[3]}</p></div>`).join("")}</div>`;
-const gcard=(g,i,n)=>`<div class="card"><h3>${n>1?`Graphics card ${i+1}`:"Graphics card"}</h3><p>${g.n}</p>${kv("Load",g.load+" %")}${sb(g.load)}${kv("Memory",g.mem)}${kv("Clock",g.clock)}${kv("Temperature",g.temp)}${g.hot?'<p class="hot"><i></i>Slowed down by heat</p>':""}</div>`;
+const gcard=(g,i,n)=>`<div class="card"><h3>${n>1?`Graphics card ${i+1}`:"Graphics card"}</h3><p>${g.n}</p>${kv("Load",g.load+" %")}${sb(g.load)}${kv("Memory",g.mem)}${kv("Clock",g.clock)}${kv("Temperature",g.temp)}</div>`;
 function overview(c){
  const m=c.mem;
  const mem=`<div class="card"><h3>Memory</h3><p>${m.used.split(" of ")[1]}</p>${kv("Used",m.used.split(" of ")[0]+" GiB")}${sb(m.p)}${kv("Cached",m.cache)}${kv("Swap",m.swap.split(" of ")[0]+" GiB")}</div>`;
@@ -51,19 +51,19 @@ const COL=["var(--accent)","#2fa84f","#e8892b"];
 const graphs=()=>`<div class="graphs">${G.map((g,k)=>`<div class="card"><h3>${g[0]}</h3><div class="graph"><svg viewBox="0 0 100 100" preserveAspectRatio="none">${g[1].map((l,i)=>`<path d="${line(k*7+i*3+5,l[2],l[3])}" fill="none" stroke="${COL[i]}" stroke-width="1.5" vector-effect="non-scaling-stroke" style="stroke:${COL[i]}"/>`).join("")}</svg></div><div class="lg">${g[1].map((l,i)=>`<div><i style="background:${COL[i]}"></i>${l[0]}<b>${l[1]}</b></div>`).join("")}</div></div>`).join("")}</div>`;
 function win(kind,c){
  const sq=`<i class="sq" style="left:10px;top:9px;width:15px;height:15px"></i><i class="sq" style="left:226px;top:8px;width:9px;height:9px"></i><i class="sq" style="left:230px;top:12px;width:12px;height:12px"></i>`;
- const bar=kind==="strip"?"":`<div class="bar"><div class="seg"><span class="${kind==="graphs"?"":"on"}">Overview</span><span class="${kind==="graphs"?"on":""}">Graphs</span></div><span class="btn">Copy</span></div>`;
- const page=kind==="graphs"?`<div class="page">${graphs()}</div>`:kind==="strip"?`<div class="page" style="padding-top:10px">${status(c)}${graphs()}</div>`:overview(c);
- return `<div class="win new am" id="w" style="left:280px;top:60px;width:720px;${kind==="graphs"||kind==="strip"?"height:"+(kind==="strip"?690:H)+"px":""}"><div class="tab">${sq}<b>ActivityMonitor</b></div><div class="body" style="position:relative;top:0;margin-top:32px;height:calc(100% - 32px)"><div class="inner"><div class="menu"><span>File</span><span>Settings</span></div>${bar}${page}</div></div></div>`;
+ const bar=`<div class="bar"><div class="seg"><span class="${kind==="graphs"?"on":""}">Graphs</span><span class="${kind==="graphs"?"":"on"}">Overview</span></div>${kind==="graphs"?"":'<span class="btn">Copy</span>'}</div>`;
+ const page=kind==="graphs"?`<div class="page">${graphs()}</div>`:overview(c);
+ return `<div class="win new am" id="w" style="left:280px;top:60px;width:720px;height:${H}px"><div class="tab">${sq}<b>ActivityMonitor</b></div><div class="body" style="position:relative;top:0;margin-top:32px;height:calc(100% - 32px)"><div class="inner"><div class="menu"><span>File</span><span>Settings</span></div>${bar}${page}</div></div></div>`;
 }
 const H=636;
 function show(){
- const [k,shot]=(location.hash.slice(1)||"card-r5-l-glass").split(","), [name,theme,mode,fx]=k.split("-");
+ const [k,shot]=(location.hash.slice(1)||"graphs-r5-l-glass").split(","), [name,theme,mode,fx]=k.split("-");
  document.body.className=shot?"shot":"";
  const c=C[name]||C.card, kind=C[name]?"over":name;
- const label=C[name]?c.note:name==="strip"?"Other way: the three answers above the graphs":"The second page: the graphs of today";
+ const label=C[name]?c.note:"Opens first: the graphs of today";
  root.innerHTML=`<div class="desk ${theme} ${mode} ${fx==="glass"?"glass fx":"flat"}" style="width:1280px;height:800px">${win(kind,c)}<div class="note">${label} <span>${{r5:"R5",mo:"R5 Modern"}[theme]}, ${mode==="l"?"light":"dark"}${fx==="glass"?", glass":", without glass"}</span></div></div>`;
  const opt=(i,list)=>list.map(([v,t])=>{const p=[name,theme,mode,fx];p[i]=v;return `<button class="${[name,theme,mode,fx][i]===v?"on":""}" onclick="location.hash='${p.join("-")}'">${t}</button>`}).join("");
- nav.innerHTML="<b>Case</b>"+opt(0,[["card","Card does all"],["mixed","Processor decodes"],["none","No card"],["two","Two cards"],["graphs","Graphs"],["strip","Other way"]])+"<b>Theme</b>"+opt(1,[["r5","R5"],["mo","R5 Modern"]])+"<b>Mode</b>"+opt(2,[["l","Light"],["d","Dark"]])+"<b>Glass</b>"+opt(3,[["glass","On"],["flat","Off"]]);
+ nav.innerHTML="<b>Case</b>"+opt(0,[["graphs","Graphs"],["card","Card does all"],["mixed","Processor decodes"],["none","No card"],["two","Two cards"]])+"<b>Theme</b>"+opt(1,[["r5","R5"],["mo","R5 Modern"]])+"<b>Mode</b>"+opt(2,[["l","Light"],["d","Dark"]])+"<b>Glass</b>"+opt(3,[["glass","On"],["flat","Off"]]);
 }
 onhashchange=show;show();
 </script></html>
