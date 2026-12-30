@@ -97,7 +97,7 @@ MediaPlayer can let the graphics card show the video as well, through `BVideoVie
 show true
 ```
 
-MediaPlayer reads this when its window opens. Without a graphics card, or when the card stops working, it goes back to bitmaps by itself. `test_show_software true` accepts the processor as a graphics card, for a test on a computer without one.
+MediaPlayer reads this when its window opens. Without a graphics card, or when the card stops working, it goes back to bitmaps by itself. The card can still decode then, also when `gpu_present false` keeps it out of windows; each picture is copied. The log says which of the two it is. `test_show_software true` accepts the processor as a graphics card, for a test on a computer without one.
 
 `AVCodecDecoder::Perform()` answers `B_DECODER_READ_PICTURE` with the planes of the picture, in memory or as a Vulkan image, and what is needed to draw them (`DecodedPicture.cpp`). A format that the Graphics Kit cannot draw is converted to `BGR0` first. The interlaced filter stays on the processor. `scripts/test-media-encoder.sh` runs `test-video-view.cpp`, which compares the pictures with libswscale and with the formula, and `test-video-supplier.cpp` for MediaPlayer's switch between pictures and bitmaps.
 

@@ -541,7 +541,9 @@ test_films(char** paths, int count)
 		films.insert(films.end(), found.begin(), found.end());
 	}
 
-	AVBufferRef* device = HardwareVideo::GetDevice();
+	hardware_video_settings settings = {};
+	settings.testAnyCodec = true;
+	AVBufferRef* device = HardwareVideo::GetDevice(settings);
 	if (device == NULL) {
 		printf("video-test: FAIL no Vulkan device for FFmpeg\n");
 		return kExitFailed;

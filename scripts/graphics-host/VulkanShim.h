@@ -29,6 +29,8 @@ struct shim_settings {
 	std::atomic<bool>	pretendGPU{false};
 		// the first device says that it is a GPU
 	std::atomic<bool>	gpuCannotPresent{false};
+	std::atomic<bool>	gpuDecodes{false};
+		// its queue says that it decodes video
 	std::atomic<bool>	transparent{false};
 	std::atomic<int>	loseAfter{-1};
 		// submits until the device is lost

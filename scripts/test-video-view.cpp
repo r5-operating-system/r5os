@@ -878,7 +878,7 @@ test_lost(const Video& video, int after)
 	gShim.loseAfter = -1;
 	delete track;
 
-	// A seek, or the next video.
+	// The next video: this program does not try the card again.
 	track = new DecoderTrack(video);
 	for (int i = 0; i < 3; i++)
 		picture.ReadFrom(track);
@@ -889,9 +889,45 @@ test_lost(const Video& video, int after)
 		light += (pixel & 0xffffff) != 0;
 	const std::string name = "lost after " + std::to_string(after);
 	check(light > 1000, name + ": black after a new device");
-	check(picture.IsOnGPU(), name + ": the new device does not decode");
+	check(!picture.IsOnGPU(), name + ": the card is tried again");
 	delete track;
 	printf("%s submits: %d of %zu pictures\n", name.c_str(), count, video.packets.size());
+	gHostSettings.clear();
+}
+#endif
+
+
+#if LIBAVUTIL_VERSION_MAJOR >= 60
+/*!	The decoder has a card that may not render in windows. The view is on
+	software, and gets the pictures in memory. */
+static void
+test_other_device()
+{
+	gHostSettings["hardware"] = "true";
+	gHostSettings["test_any_codec"] = "true";
+	gShim.pretendGPU = true;
+	gShim.gpuCannotPresent = true;
+	Video video;
+	make_video(video, AV_CODEC_ID_FFV1, AV_PIX_FMT_YUV420P, 320, 192, 6);
+	DecoderTrack* track = new DecoderTrack(video);
+	BVideoPicture picture;
+	for (int i = 0; i < 3; i++)
+		picture.ReadFrom(track);
+	check(picture.IsOnGPU(), "not on the GPU before there is a view");
+	{
+		Screen screen(128, 96);
+		screen.view->SetPicture(BVideoPicture());
+		screen.Look();
+		check(picture.ReadFrom(track) == B_OK && !picture.IsOnGPU(),
+			"a picture that the view cannot show");
+		screen.view->SetPicture(picture);
+		int light = 0;
+		for (uint32 pixel : screen.Look().pixels)
+			light += (pixel & 0xffffff) != 0;
+		check(light > 1000, "black with another device");
+	}
+	picture.Unset();
+	delete track;
 	gHostSettings.clear();
 }
 #endif
@@ -1004,6 +1040,7 @@ static const Test kTests[] = {
 	{"processor", &test_processor},
 #if LIBAVUTIL_VERSION_MAJOR >= 60
 	{"gpu", &test_gpu},
+	{"other-device", &test_other_device},
 	{"lost-0", &test_lost<0>},
 	{"lost-1", &test_lost<1>},
 	{"lost-2", &test_lost<2>},

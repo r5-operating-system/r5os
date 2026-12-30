@@ -1660,7 +1660,7 @@ AVCodecDecoder::_TryHardware()
 		if (!fHardwareSettings.testAnyCodec && !HardwareVideo::HasEngine())
 			return;
 		if (fHardwareDevice == NULL)
-			fHardwareDevice = HardwareVideo::GetDevice();
+			fHardwareDevice = HardwareVideo::GetDevice(fHardwareSettings);
 		if (fHardwareDevice == NULL)
 			return;
 		if (fHardwarePicture == NULL)
@@ -1798,7 +1798,7 @@ AVCodecDecoder::_ReceivePicture()
 			}
 			// The deinterlace filter works on the processor.
 			if (fRawDecodedPicture->format == AV_PIX_FMT_VULKAN
-				&& (!fKeepOnCard
+				&& (!fKeepOnCard || HardwareVideo::NeedsCopy(fHardwareDevice)
 					|| (fRawDecodedPicture->flags & AV_FRAME_FLAG_INTERLACED)
 						!= 0
 					|| !DecodedPicture::IsSupported(fRawDecodedPicture))) {
