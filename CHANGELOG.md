@@ -16,7 +16,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 - **Problem:** about 110 scripts had one fixed home folder in them, so they only worked for one login name.
 - **What changed:** scripts that run in WSL use `$HOME`. `check-pre-stick.py`, `publish-release.py`, `write-stick.py` and `run-vbox-r5.ps1` run on Windows and ask WSL for it. The machine files of Mesa name the folders with `@R5_HAIKU@` and so on, and `build-radv.sh` fills them in as `build-libdrm.sh` already did. The documents say `~`.
-- **Checked:** the machine files for Mesa come out with the same text as before, so nothing is built again for this. Every changed script parses, and the three Windows scripts in Python find the same folders. RESULT
+- **Checked:** the machine files for Mesa come out with the same text as before, so nothing is built again for this. Every changed script parses, and the three Windows scripts in Python find the same folders. The first image built with it is noted in the pull request.
 
 ## 2026-12-31 - The commits since 26 October have new numbers
 
