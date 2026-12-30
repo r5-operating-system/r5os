@@ -78,7 +78,7 @@ finish() {
 		rm -f "$settings"
 	fi
 	rm -f "$keep/video_decoding.before"
-	grep -a 'video: \|intel_extreme\|i915\|gpu layer' "$log" | tail -n 2000 \
+	grep -a 'video: \|intel_extreme\|i915\|radeon_hd\|amdgpu\|gpu layer' "$log" | tail -n 2000 \
 		> "${answers%.txt}-log.txt"
 	sync
 }
