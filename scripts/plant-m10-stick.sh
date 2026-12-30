@@ -37,6 +37,10 @@
 # "AMD_GPU=FILE plant-m10-stick.sh amd-flips" is the same with the card drawing
 # the desktop, and every new picture shown with a flip.
 # FILMS and PLAY work here too; "amd-next video" turns the engine for video on.
+# When the image has a driver in its own package already (intel_gpu since #6474), that
+# one is used and FILE is left out: with two, R5 loads the first and starts the other
+# 0.2 s later ("devfs: reload driver"). FILE is not needed then. OWN_COPY="intel_gpu"
+# plants a FILE that differs after all, and blocks the one of the image.
 set -eu
 HAIKU=/home/nickr/r5os/haiku
 IMG="${IMG:-$HAIKU/generated.x86_64/r5-os-anyboot.iso}"
@@ -45,6 +49,10 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 STAGE=/tmp/m10-plant
 rm -rf "$STAGE"
 mkdir -p "$STAGE"
+PACKAGE="$HAIKU/generated.x86_64/objects/linux/x86_64/release/tools/package/package"
+# the driver that the stick is about, and the files that the image must not load
+wants=
+blocked=
 GIT="/mnt/c/Program Files/Git/bin/git.exe"
 WINROOT=$(wslpath -w "$ROOT")
 case ${1:-} in
@@ -62,7 +70,7 @@ maker|video|hang)
 	# docs/design/GPU-LINUX-CORE.md): Intel's own core draws. INTEL_GPU is the
 	# add-on that check-linux-layer-haiku.sh -d builds from this tree. It goes in
 	# non-packaged: the boot menu's "Disable user add-ons" leaves it out.
-	[ -f "${INTEL_GPU:-}" ] || { echo "plant FAIL: INTEL_GPU is no file" >&2; exit 1; }
+	wants=intel_gpu
 	"$GIT" -C "$WINROOT" show "HEAD:distro/graphics/boot/radeon_hd" > "$STAGE/radeon_hd"
 	printf '%s\n' gpu_maker_core\ true gpu_debug\ true gpu_present\ true \
 		gpu_opengl\ true gpu_compositor\ true > "$STAGE/intel_extreme"
@@ -82,14 +90,14 @@ maker|video|hang)
 	if [ "$1" = video ] || [ -n "${HANG_VIDEO:-}" ]; then
 		echo 'gpu_maker_video true' >> "$STAGE/intel_extreme"
 	fi
-	cp "$INTEL_GPU" "$STAGE/intel_gpu"
+	[ -z "${INTEL_GPU:-}" ] || cp "$INTEL_GPU" "$STAGE/intel_gpu"
 	;;
 amd | amd-flips)
 	# With "amd" only the screen is new, so the card does not draw the desktop.
 	# AMD_GPU is the add-on that check-linux-layer-haiku.sh -d builds from this
 	# tree, and goes where intel_gpu goes. The image must be from this tree too:
 	# app_server needs its r5_screen.accelerant.
-	[ -f "${AMD_GPU:-}" ] || { echo "plant FAIL: AMD_GPU is no file" >&2; exit 1; }
+	wants=amd_gpu
 	draws=false
 	[ "$1" = amd ] || draws=true
 	printf '%s\n' gpu_maker_core\ true gpu_debug\ true gpu_present\ $draws \
@@ -100,9 +108,8 @@ amd | amd-flips)
 	# The file of the start's steps (StartTrail.cpp), at its full length already: a
 	# file that a start makes can be gone when the power is cut.
 	head -c 262144 /dev/zero | tr '\0' '\n' > "$STAGE/start.txt"
-	printf 'Package haiku {\n\tBlockedEntries {\n\t\t%s\n\t}\n}\n' \
-		add-ons/kernel/drivers/bin/radeon_hd > "$STAGE/packages"
-	cp "$AMD_GPU" "$STAGE/amd_gpu"
+	blocked=add-ons/kernel/drivers/bin/radeon_hd
+	[ -z "${AMD_GPU:-}" ] || cp "$AMD_GPU" "$STAGE/amd_gpu"
 	;;
 '') "$GIT" -C "$WINROOT" show "HEAD:distro/graphics/boot/radeon_hd" > "$STAGE/radeon_hd" ;;
 *)
@@ -110,6 +117,57 @@ amd | amd-flips)
 	exit 1
 	;;
 esac
+# One copy of each driver: the image's, or FILE with the image's blocked.
+D=myfs/system/non-packaged/add-ons/kernel/drivers
+if [ -n "$wants" ]; then
+	mkdir "$STAGE/haiku"
+	name=$(printf 'ls myfs/system/packages\nquit\n' \
+		| "$BFS" --start-offset 6291456 "$IMG" 2> /dev/null \
+		| grep -o 'haiku-r1~[^ ]*-x86_64\.hpkg' | sort -u)
+	[ "$(echo "$name" | wc -w)" = 1 ] \
+		|| { echo "plant FAIL: which package is the system? '$name'" >&2; exit 1; }
+	printf 'cp myfs/system/packages/%s :%s\nquit\n' "$name" "$STAGE/haiku.hpkg" \
+		| "$BFS" --start-offset 6291456 "$IMG" > /dev/null
+	LD_LIBRARY_PATH="$HAIKU/generated.x86_64/objects/linux/lib" "$PACKAGE" extract \
+		-C "$STAGE/haiku" "$STAGE/haiku.hpkg" add-ons/kernel/drivers/bin
+	rm "$STAGE/haiku.hpkg"
+	[ -f "$STAGE/haiku/add-ons/kernel/drivers/bin/radeon_hd" ] \
+		|| { echo "plant FAIL: no drivers in $name" >&2; exit 1; }
+fi
+for gpu in intel_gpu intel_gpu_screen amd_gpu; do
+	own="$STAGE/haiku/add-ons/kernel/drivers/bin/$gpu"
+	if [ ! -f "$own" ]; then
+		[ "$gpu" != "$wants" ] || [ -f "$STAGE/$gpu" ] || {
+			echo "plant FAIL: the image has no $gpu, and no file was given" >&2
+			exit 1
+		}
+		continue
+	fi
+	if [ -f "$STAGE/$gpu" ] && ! cmp -s "$STAGE/$gpu" "$own"; then
+		case " ${OWN_COPY:-} " in
+		*" $gpu "*)
+			echo "$gpu: your file, and the image's own is blocked"
+			blocked="$blocked add-ons/kernel/drivers/bin/$gpu"
+			blocked="$blocked add-ons/kernel/drivers/dev/graphics/$gpu"
+			continue
+			;;
+		esac
+		echo "$gpu: your file DIFFERS from the image's own and is left out" \
+			"(OWN_COPY=$gpu plants it)"
+	fi
+	echo "$gpu: the image's own"
+	rm -f "$STAGE/$gpu"
+	# of an earlier run on this image
+	printf 'rm %s\nrm %s\nquit\n' "$D/dev/graphics/$gpu" "$D/bin/$gpu" \
+		| "$BFS" --start-offset 6291456 "$IMG" > /dev/null 2>&1
+done
+if [ -n "$blocked" ]; then
+	{
+		printf 'Package haiku {\n\tBlockedEntries {\n'
+		printf '\t\t%s\n' $blocked
+		printf '\t}\n}\n'
+	} > "$STAGE/packages"
+fi
 # Haiku's own switches (kernel debug.cpp, syslog_daemon syslog_output.cpp):
 # a time on every syslog line, and room for a whole stick run (round 5 lost
 # boot 1 when the 512 KiB log rotated). "true" must be written out.
@@ -143,7 +201,6 @@ EOT
 fi
 for gpu in intel_gpu intel_gpu_screen amd_gpu; do
 	[ -f "$STAGE/$gpu" ] || continue
-	D=myfs/system/non-packaged/add-ons/kernel/drivers
 	"$BFS" --start-offset 6291456 "$IMG" <<EOT
 mkdir myfs/system/non-packaged
 mkdir myfs/system/non-packaged/add-ons
@@ -162,11 +219,23 @@ quit
 EOT
 	cmp "$STAGE/$gpu" "$STAGE/$gpu.back" || { echo "plant FAIL: $gpu differs" >&2; exit 1; }
 done
+# an image has none of its own; one of an earlier run would block a driver
+"$BFS" --start-offset 6291456 "$IMG" <<EOT
+rm myfs/system/settings/packages
+quit
+EOT
 if [ -f "$STAGE/packages" ]; then
 	"$BFS" --start-offset 6291456 "$IMG" <<EOT
-rm myfs/system/settings/packages
 cp :$STAGE/packages myfs/system/settings/packages
 cp myfs/system/settings/packages :$STAGE/packages.back
+quit
+EOT
+	cmp "$STAGE/packages" "$STAGE/packages.back" \
+		|| { echo "plant FAIL: packages differs" >&2; exit 1; }
+fi
+if [ -f "$STAGE/amd-next" ]; then
+	"$BFS" --start-offset 6291456 "$IMG" <<EOT
+mkdir myfs/system/non-packaged
 mkdir myfs/system/non-packaged/bin
 rm myfs/system/non-packaged/bin/amd-next
 cp :$STAGE/amd-next myfs/system/non-packaged/bin/amd-next
@@ -179,7 +248,7 @@ cp :$STAGE/start.txt myfs/system/var/log/r5-gpu/start.txt
 cp myfs/system/var/log/r5-gpu/start.txt :$STAGE/start.txt.back
 quit
 EOT
-	for name in packages amd-next start.txt; do
+	for name in amd-next start.txt; do
 		cmp "$STAGE/$name" "$STAGE/$name.back" \
 			|| { echo "plant FAIL: $name differs" >&2; exit 1; }
 	done

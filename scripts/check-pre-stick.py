@@ -686,6 +686,51 @@ def check_intel_gpu(out: str) -> None:
     print(f"intel_gpu belongs to the kernel: {len(asked)} names of it")
 
 
+# The drivers that plant-m10-stick.sh puts beside the image's package.
+STICK_DRIVERS = ("intel_gpu", "intel_gpu_screen", "intel_xe", "amd_gpu")
+
+
+def two_copies(planted: set[str], packaged: set[str], packages: str) -> list[str]:
+    """What is wrong with the drivers of a stick. With a copy in the package and
+    one in non-packaged, the kernel starts the first and then the other."""
+    blocked = set(re.findall(
+        r"^\s*add-ons/kernel/drivers/bin/(\S+)\s*$", packages, re.M))
+    wrong = []
+    for name in STICK_DRIVERS:
+        if name in planted and name in packaged - blocked:
+            wrong.append(f"{name} is in the image's package and in non-packaged")
+        if name in packaged & blocked and name not in planted:
+            wrong.append(f"{name} is blocked, and there is no other one")
+    return wrong
+
+
+def check_two_copies() -> None:
+    """two_copies() itself."""
+    both = {"intel_gpu"}
+    text = "Package haiku {\n\tBlockedEntries {\n\t\tadd-ons/kernel/drivers/bin/%s\n\t}\n}\n"
+    for planted, packaged, packages, wrong in (
+            (set(), both, "", 0), (both, set(), "", 0), (both, both, "", 1),
+            (both, both, text % "intel_gpu", 0), (set(), both, text % "intel_gpu", 1),
+            (both, both, text % "intel_gpu_screen", 1),
+            (set(), both, text % "radeon_hd", 0)):
+        if len(two_copies(planted, packaged, packages)) != wrong:
+            die(f"two_copies({planted}, {packaged}, {packages!r}) is wrong")
+    print("one copy of each driver: the check works")
+
+
+def check_one_copy(out: str) -> None:
+    found = wsl(f"cd {out}; for d in planted haiku/add-ons/kernel/drivers/bin; do "
+        "echo \"== $d\"; ls $d; done; echo '== end'; cat packages 2> /dev/null || true")
+    planted, rest = found.split("== planted\n", 1)[1].split("== haiku", 1)
+    packaged, packages = rest.split("\n", 1)[1].split("== end\n", 1)
+    if "radeon_hd" not in packaged.split():
+        die("cannot read which drivers are in the image's package")
+    wrong = two_copies(set(planted.split()), set(packaged.split()), packages)
+    if wrong:
+        die("; ".join(wrong))
+    print(f"one copy of each driver; planted: {' '.join(planted.split()) or 'none'}")
+
+
 def check_maker(commit: str) -> None:
     """The settings of the stick for Intel's own driver. radeon_hd is the usual
     one there, which check_image() compares."""
@@ -1108,13 +1153,17 @@ def extract(iso_wsl: str, out: str) -> None:
         f"test -s {out}/haiku/apps/Login\n"
         f"test -s {out}/haiku/add-ons/kernel/drivers/dev/graphics/radeon_hd\n"
         f"test -s {out}/teapot/bin/r5-wsi-window-test.sh\n"
-        f"mkdir -p {out}/home {out}/bin\n"
+        f"mkdir -p {out}/home {out}/bin {out}/planted\n"
         f"'{BFS}' --start-offset {OFFSET} '{iso_wsl}' <<EOF\n"
         + "".join(
             f"cp myfs/home/{name} :{out}/home/{name}\n" for name in HOME)
         + "".join(
             f"cp myfs/system/non-packaged/bin/{name} :{out}/bin/{name}\n"
             for name in SCRIPTS)
+        + "".join(
+            f"cp myfs/system/non-packaged/add-ons/kernel/drivers/bin/{name}"
+            f" :{out}/planted/{name}\n" for name in STICK_DRIVERS)
+        + f"cp myfs/system/settings/packages :{out}/packages\n"
         + f"cp myfs/system/settings/kernel/drivers/radeon_hd :{out}/home/radeon_hd\n"
         + f"cp myfs/system/settings/kernel/drivers/kernel :{out}/home/kernel\n"
         "quit\nEOF\n"
@@ -1209,6 +1258,7 @@ def check_image(commit: str, iso: str) -> None:
             die(f"planted kernel settings have no {key} {value}: {kernel}")
     print("home kernel syslog_buffer_size 262144")
     check_intel_gpu(out)
+    check_one_copy(out)
     check_m11_image(out)
 
 
@@ -1253,6 +1303,7 @@ def main() -> int:
     check_p6_boots(commit)
     check_intel_next(commit)
     check_maker(commit)
+    check_two_copies()
     if sys.argv[1] == "--paper":
         # M11: the lines and the settings per boot, before an image exists.
         print(f"pre-stick paper ok {commit}")

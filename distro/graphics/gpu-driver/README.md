@@ -34,7 +34,9 @@ At restart and power off the card is brought to rest (`shutdown_hook()`), and th
 
 `test/r5-gpu-hang.cpp` is a program that hangs the card on purpose, as a program with a fault does, and looks whether another program goes on. It is not in the image. `check-linux-layer-haiku.sh -d` builds it, and this puts it on a test stick, with the command `gpu-check`:
 
-`INTEL_GPU=FOLDER/intel_gpu GPU_HANG=FOLDER/r5-gpu-hang scripts/plant-m10-stick.sh hang`
+`GPU_HANG=FOLDER/r5-gpu-hang scripts/plant-m10-stick.sh hang`
+
+The stick uses the `intel_gpu` of the image. A second one in `non-packaged` would start the driver twice: R5 loads the first, and 0.2 s later stops it and starts the other. To test a driver that the image does not have, `OWN_COPY=intel_gpu INTEL_GPU=FOLDER/intel_gpu` in front of the line puts it on the stick and blocks the one of the image. `check-pre-stick.py` refuses an image with two that can both start.
 
 On the stick: start, open Terminal, type `gpu-check`, and do what the last line says. It is three starts: one with four hangs, one after a restart, one after a power off. The answers are in `~/m10/gpu`.
 
