@@ -401,6 +401,36 @@ fail:
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Ian Dumych
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Tells \a ssl who must be at the other end: a name, or an IP address. An
+	address is compared with the addresses in the certificate, not with its
+	names, and is not sent to the server (RFC 6066, section 3).
+*/
+static bool
+set_expected_peer(SSL* ssl, const char* host)
+{
+	// Only for the comparison: an IPv6 address can come in brackets, as in an
+	// URL, and with a zone, which only means something on this machine.
+	BString address(host);
+	if (address.StartsWith("[") && address.EndsWith("]"))
+		address.Remove(address.Length() - 1, 1).Remove(0, 1);
+	const int32 zone = address.FindFirst('%');
+	if (zone >= 0 && address.FindFirst(':') >= 0)
+		address.Truncate(zone);
+
+	X509_VERIFY_PARAM* parameters = SSL_get0_param(ssl);
+	if (X509_VERIFY_PARAM_set1_ip_asc(parameters, address.String()) == 1)
+		return true;
+
+	return SSL_set_tlsext_host_name(ssl, host) == 1
+		&& X509_VERIFY_PARAM_set1_host(parameters, host, 0) == 1;
+}
+// SPDX-SnippetEnd
+
+
 // # pragma mark - BSecureSocket
 
 
@@ -621,8 +651,7 @@ BSecureSocket::_SetupCommon(const char* host)
 		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 		// SPDX-License-Identifier: MIT
 		// Ported from RenkuOS f3b0660967.
-		if (SSL_set_tlsext_host_name(fPrivate->fSSL, host) != 1
-			|| X509_VERIFY_PARAM_set1_host(SSL_get0_param(fPrivate->fSSL), host, 0) != 1) {
+		if (!set_expected_peer(fPrivate->fSSL, host)) {
 			SSL_free(fPrivate->fSSL);
 			fPrivate->fSSL = NULL;
 			// SSL_free() also released the BIO passed to SSL_set_bio(). Clear

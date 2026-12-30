@@ -512,32 +512,52 @@ KDiskDeviceManager::FindPartition(partition_id id)
 }
 
 
-KFileDiskDevice*
-KDiskDeviceManager::FindFileDevice(const char* filePath)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+// SPDX-License-Identifier: MIT
+/*!	Returns whether \a filePath leads to the file of \a device. A file that was
+	looked up before the manager was locked may have been deleted since, and its
+	node used for another image. The one of \a device cannot, as it is open.
+*/
+static bool
+is_path_of(const char* filePath, KFileDiskDevice* device)
 {
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
-	// A device whose file was replaced by another one is not the one meant.
 	struct stat st;
-	const bool fileExists = stat(filePath, &st) == 0;
-	// SPDX-SnippetEnd
+	return stat(filePath, &st) == 0 && device->IsForFile(st.st_dev, st.st_ino);
+}
 
+
+/*!	Finds the device of a file. The file counts, not its path: an image may have
+	been renamed since, and another one may have got its name.
+*/
+KFileDiskDevice*
+KDiskDeviceManager::FindFileDevice(dev_t volume, ino_t node)
+{
 	for (int32 cookie = 0; KDiskDevice* device = NextDevice(&cookie); ) {
 		KFileDiskDevice* fileDevice = dynamic_cast<KFileDiskDevice*>(device);
-		if (fileDevice && fileDevice->FilePath()
-			&& !strcmp(filePath, fileDevice->FilePath())) {
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
-			if (fileExists && !fileDevice->IsForFile(st.st_dev, st.st_ino))
-				continue;
-			// SPDX-SnippetEnd
+		if (fileDevice != NULL && fileDevice->IsForFile(volume, node))
+			return fileDevice;
+	}
+	return NULL;
+}
+
+
+/*!	Finds the device of a deleted file that had the path \a filePath.
+*/
+KFileDiskDevice*
+KDiskDeviceManager::_FindDeletedFileDevice(const char* filePath)
+{
+	for (int32 cookie = 0; KDiskDevice* device = NextDevice(&cookie); ) {
+		KFileDiskDevice* fileDevice = dynamic_cast<KFileDiskDevice*>(device);
+		if (fileDevice != NULL && fileDevice->FilePath() != NULL
+			&& strcmp(filePath, fileDevice->FilePath()) == 0
+			&& fileDevice->IsFileRemoved()) {
 			return fileDevice;
 		}
 	}
 	return NULL;
 }
+// SPDX-SnippetEnd
 
 
 KDiskDevice*
@@ -627,12 +647,26 @@ KDiskDeviceManager::RegisterPartition(partition_id id)
 KFileDiskDevice*
 KDiskDeviceManager::RegisterFileDevice(const char* filePath)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+	// SPDX-License-Identifier: MIT
+	if (filePath == NULL)
+		return NULL;
+
+	// look up the path before locking the manager, as this may take a while
+	struct stat st;
+	const bool exists = stat(filePath, &st) == 0;
+
 	if (ManagerLocker locker = this) {
-		if (KFileDiskDevice* device = FindFileDevice(filePath)) {
+		KFileDiskDevice* device = exists
+			? FindFileDevice(st.st_dev, st.st_ino)
+			: _FindDeletedFileDevice(filePath);
+		if (device != NULL && (!exists || is_path_of(filePath, device))) {
 			device->Register();
 			return device;
 		}
 	}
+	// SPDX-SnippetEnd
 	return NULL;
 }
 
@@ -847,15 +881,31 @@ KDiskDeviceManager::CreateFileDevice(const char* filePath, bool* newlyCreated)
 	RemoveReplacedFileDevices(filePath);
 	// SPDX-SnippetEnd
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+	// SPDX-License-Identifier: MIT
+	struct stat st;
+	if (stat(filePath, &st) != 0)
+		return errno;
+	// SPDX-SnippetEnd
+
 	KFileDiskDevice* device = NULL;
 	if (ManagerLocker locker = this) {
 		// check, if the device does already exist
-		if ((device = FindFileDevice(filePath))) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+		// SPDX-License-Identifier: MIT
+		device = FindFileDevice(st.st_dev, st.st_ino);
+		if (device != NULL) {
+			if (!is_path_of(filePath, device))
+				return B_ENTRY_NOT_FOUND;
+
 			if (newlyCreated)
 				*newlyCreated = false;
 
 			return device->ID();
 		}
+		// SPDX-SnippetEnd
 
 		// allocate a KFileDiskDevice
 		device = new(nothrow) KFileDiskDevice;
@@ -864,6 +914,15 @@ KDiskDeviceManager::CreateFileDevice(const char* filePath, bool* newlyCreated)
 
 		// initialize and add the device
 		error = device->SetTo(filePath);
+
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+		// SPDX-License-Identifier: MIT
+		// If the path leads to another file by now, that one may already have a
+		// device, and could then be mounted twice.
+		if (error == B_OK && !device->IsForFile(st.st_dev, st.st_ino))
+			error = B_ENTRY_NOT_FOUND;
+		// SPDX-SnippetEnd
 
 		// Note: Here we are allowed to lock a device although already having
 		// the manager locked, since it is not yet added to the manager.
@@ -899,9 +958,9 @@ KDiskDeviceManager::CreateFileDevice(const char* filePath, bool* newlyCreated)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-/*!	Removes the devices that were made for a file at \a filePath which is not
-	the one that is there now. One that has a mounted volume stays: that volume
-	still works on the old file.
+/*!	Removes the devices of deleted files that were at \a filePath, where another
+	file is now. One that has a mounted volume stays: the check of the media
+	unmounts that volume. The device of a file that was renamed also stays.
 */
 void
 KDiskDeviceManager::RemoveReplacedFileDevices(const char* filePath)
@@ -923,7 +982,8 @@ KDiskDeviceManager::RemoveReplacedFileDevices(const char* filePath)
 		KFileDiskDevice* fileDevice = dynamic_cast<KFileDiskDevice*>(device);
 		if (fileDevice == NULL || fileDevice->FilePath() == NULL
 			|| strcmp(filePath, fileDevice->FilePath()) != 0
-			|| fileDevice->IsForFile(st.st_dev, st.st_ino)) {
+			|| fileDevice->IsForFile(st.st_dev, st.st_ino)
+			|| !fileDevice->IsFileRemoved()) {
 			continue;
 		}
 
