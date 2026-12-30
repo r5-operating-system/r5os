@@ -12,6 +12,24 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-30 - Secure connections to an IP address accept the right certificate (#6450)
+
+**Problem ([#6450](https://github.com/r5-operating-system/r5os/issues/6450)).** For a connection such as `https://192.0.2.1/`, `BSecureSocket` looked for the address among the DNS names in the certificate. IP addresses have their own place there, so a certificate that was right was refused. The address was also sent to the server as its name, which RFC 6066 does not allow.
+
+**What changed.** An IP address is compared with the addresses in the certificate, and is not sent as a name. An IPv6 address may come in brackets, or with a zone (`fe80::1%2`); the zone is not compared. Host names work as before. `BProxySecureSocket`, mail with STARTTLS and printing over TLS use the same code.
+
+**Different from before.** A certificate that has the IP address only as a DNS name or as its common name was accepted, and is refused now. That is what the standard asks and what browsers do. A program that shows a question about a certificate it cannot check, still shows it.
+
+Ported from RenkuOS pull request 2388 by Ian Dumych. In R5 it is a function of its own, so that it can be tested apart.
+
+**Tested.** On a PC, `scripts/test-secure-socket.sh` (new) makes 22 TLS connections in memory with the real OpenSSL and certificates made for the test: addresses, names, and names that look like an address. All 22 go as they should; the code from before this change gets 11 of them wrong. The changed file compiles with R5's compiler.
+
+**Limits.** Not run in R5 yet, and not tried with a real router or NAS. A `BNetworkAddress` that was made from a bare socket address has no host name, and then no name or address is checked, as before.
+
+- A server at home whose certificate comes from an authority of its own, and has the address only as a name, worked before when that authority was installed. It needs a certificate with the address in it now.
+- A printer over `ipps://` that was added by its address is refused when it also sends the certificate of its own authority, and its own certificate has the address only as a name. R5 then sees two certificates without a known authority and keeps only one per printer, on purpose (#5273). "Trust new certificate" does not help there. A printer that made its certificate itself works as before.
+- An address with a port in the host name, and an IPv6 address in an URL, fail for another reason that was already there (#6489).
+
 ## 2026-12-30 - USB floppy drives: one status request per command (#6449)
 
 **Problem ([#6449](https://github.com/r5-operating-system/r5os/issues/6449)).** A USB floppy drive reports the end of each command on an interrupt endpoint. `usb_disk` asked for that report twice per command, once for the command and once more when a report came in. So one request stayed behind after every command. The xHCI driver takes eight for an endpoint and then refuses, which `usb_disk` did not notice. A command could get the report of an earlier one. RenkuOS saw waits of ten seconds, and on UHCI a drive that stopped answering during the second read of a disk.
