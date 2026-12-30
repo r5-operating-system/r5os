@@ -44,6 +44,9 @@ REQUIRED = (
     "src/add-ons/accelerants/common/create_display_modes.cpp",
     "src/add-ons/accelerants/common/r5_screens.cpp",
     "src/add-ons/accelerants/common/r5_screens.h",
+    "src/add-ons/accelerants/common/Jamfile",
+    "src/add-ons/accelerants/common/pci_card_name.cpp",
+    "src/add-ons/accelerants/common/pci_card_name.h",
     "src/add-ons/kernel/busses/agp_gart/intel_gart.cpp",
     "src/add-ons/kernel/bus_managers/agp_gart/agp_gart.cpp",
 )

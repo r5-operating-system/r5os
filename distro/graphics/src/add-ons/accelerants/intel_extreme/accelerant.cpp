@@ -11,6 +11,11 @@
 #include "accelerant.h"
 
 #include "utility.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "pci_card_name.h"
+// SPDX-SnippetEnd
 
 #include <Debug.h>
 #include <errno.h>
@@ -637,7 +642,12 @@ intel_get_accelerant_device_info(accelerant_device_info* info)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-	strcpy(info->name, gInfo->shared_info->device_type.CardName());
+	const intel_shared_info& shared = *gInfo->shared_info;
+	const char* name = shared.device_type.CardName();
+	if (name != NULL)
+		strlcpy(info->name, name, sizeof(info->name));
+	else if (!pci_card_name(VENDOR_ID_INTEL, shared.pci_device_id, info->name))
+		strlcpy(info->name, "Intel", sizeof(info->name));
 // SPDX-SnippetEnd
 
 	strcpy(info->chipset, gInfo->shared_info->device_identifier);

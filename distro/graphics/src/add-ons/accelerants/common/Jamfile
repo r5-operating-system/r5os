@@ -1,0 +1,53 @@
+SubDir HAIKU_TOP src add-ons accelerants common ;
+
+SetSubDirSupportedPlatforms haiku haiku_host libbe_test ;
+
+UsePrivateHeaders graphics ;
+UsePrivateHeaders [ FDirName graphics radeon ] ;
+UsePrivateHeaders [ FDirName graphics common ] ;
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+UsePrivateHeaders shared ;
+
+# Intel's and AMD's part of pci.ids, without the makers of the boards, as a header.
+# Haiku's own script makes it, the one of Device Manager and the pci module.
+rule GraphicsPCIHeaderGen
+{
+	SEARCH on $(2) = [ FDirName $(HAIKU_TOP) src data ids ] ;
+	SEARCH on $(3) = [ FDirName $(HAIKU_TOP) src apps devices ] ;
+
+	Depends $(1) : $(2) $(3) ;
+	MakeLocateArch $(<) ;
+	GraphicsPCIHeaderGen1 $(1) : $(2) $(3) ;
+	LocalClean clean : $(<) ;
+}
+
+actions GraphicsPCIHeaderGen1
+{
+	awk '/^[0-9a-f]/ { take = $1 == "1002" || $1 == "8086" } /^C / { take = 1 }
+		take && ( /^[0-9a-fC]/ || /^\t[0-9a-f]/ )' $(2[1]) \
+		| $(HOST_AWK) -v HEADERFILE=$(1) -f $(2[2])
+}
+
+GraphicsPCIHeaderGen [ FGristFiles graphics_pcihdr.h ] : pci.ids : pci-header.awk ;
+# SPDX-SnippetEnd
+
+StaticLibrary libaccelerantscommon.a :
+	compute_display_timing.cpp
+	create_display_modes.cpp
+	ddc.c
+	decode_edid.c
+	dp.cpp
+	dump_edid.c
+	i2c.c
+	pci_card_name.cpp
+	validate_display_mode.cpp
+	video_configuration.cpp
+;
+
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+Includes [ FGristFiles pci_card_name.cpp ] : [ FGristFiles graphics_pcihdr.h ] ;
+# SPDX-SnippetEnd

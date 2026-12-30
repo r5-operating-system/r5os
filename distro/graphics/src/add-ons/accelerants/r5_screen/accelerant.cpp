@@ -30,6 +30,7 @@
 #include <R5DisplayKernel.h>
 
 #include "card_name.h"
+#include "pci_card_name.h"
 
 
 static const uint32 kMaxModes = 64;
@@ -247,6 +248,8 @@ get_device_info(accelerant_device_info* info)
 		name = intel_card_name(device);
 	if (name != NULL)
 		strlcpy(info->name, name, sizeof(info->name));
+	else if (vendor == 0x1002 || vendor == 0x8086)
+		pci_card_name(vendor, device, info->name);
 	strlcpy(info->chipset, r5_display_engine_name(sScreen->display),
 		sizeof(info->chipset));
 	strlcpy(info->serial_no, "None", sizeof(info->serial_no));

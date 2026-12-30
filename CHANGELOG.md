@@ -12,19 +12,20 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
-## 2026-12-30 - Settings names the graphics card with the maker's screen code too
+## 2026-12-30 - Settings names the graphics card, also with the maker's screen code
 
-**Problem.** With Intel's own screen code, Settings showed "R5 screen" where the name of the card belongs, on Display and on Information. `r5_screen.accelerant` gave that text for every card.
+**Problem.** With Intel's own screen code, Settings showed "R5 screen" where the name of the card belongs, on Display and on Information. `r5_screen.accelerant` gave that text for every card. `intel_extreme` gave only "Intel" for every card from Skylake on, and called Broadwell an Atom.
 
 **What changed.**
 
-- `r5_screen.accelerant` gives the name that the card has with R5's own driver: the names of `radeon_hd` for AMD, those of `intel_extreme` for Intel. It asks the driver for the PCI numbers of the card, with the new `r5_display_kernel_card()` in `R5DisplayKernel.h`.
-- There is still one table for each maker. Both moved, row for row the same, from `driver.cpp` to a header (`radeon_hd_devices.h`, `intel_extreme_devices.h`). The five names of `intel_extreme` moved from its accelerant to `DeviceType::CardName()`.
-- A card that is in neither table gets no name, and both pages say "Unknown", as for every card without one.
+- **Haiku's list of PCI devices names the card,** the list that Device Manager shows (`src/data/ids/pci.ids`). `pci_card_name()` in `accelerants/common` takes the short name from it, for `intel_extreme` and for `r5_screen.accelerant`: Comet Lake (`8086:9b41`) is "Intel UHD Graphics" now. The build makes the header with Haiku's own script, from Intel's and AMD's part of the list. There is no table of R5.
+- **Names that were there stay.** All of `radeon_hd` (`1002:15e7` is "Radeon Renoir (Barcelo)"), and "Intel GMA", "Intel HD/Iris" and the like for the older families. The maker's screen code gives the same names, because both tables moved, row for row the same, from `driver.cpp` to a header (`radeon_hd_devices.h`, `intel_extreme_devices.h`).
+- `r5_screen.accelerant` asks the driver for the PCI numbers of the card with the new `r5_display_kernel_card()` in `R5DisplayKernel.h`. `intel_extreme` puts the number in its shared memory.
+- A card that is in none of these gets no name, and both pages say "Unknown", as before.
 
-**Limits.** `intel_extreme` has only a few broad names: from Skylake on every card is called "Intel", so on Comet Lake Settings shows "Intel". Newer cards that only the maker's driver knows, such as RDNA 3 and Raptor Lake, show "Unknown".
+**Limits.** Many cards can have one PCI number, and there are 31 letters: a long name keeps the first ones ("Radeon RX 7900 XT/7900 XTX"). The two accelerants grow by about 360 KB each.
 
-**Tested.** On a PC: `r5_screen.accelerant`, `r5_display_kernel.c`, the accelerant of `intel_extreme` and `driver.cpp` of both drivers compile for R5. The new lookup gives the right name for 13 cards, or none. `test-linux-layer.sh` (with the test of the screens), `test-intel-share.cpp` and `test-r5-gpu.cpp` pass. **Not tested:** an image, a graphics card, and the pages themselves.
+**Tested.** On a PC: everything that changed compiles for R5, and the build's own `jam` ran the new rule. The lookup gave the expected name for 31 cards, and none of the 7037 names in the list is too long. `test-linux-layer.sh` (with the test of the screens), `test-intel-share.cpp` and `test-r5-gpu.cpp` pass. **Not tested:** an image, a graphics card, and the pages themselves.
 
 ## 2026-12-30 - AMD's own driver knows every card from 2012 on, off by default
 
