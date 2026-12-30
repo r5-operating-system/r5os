@@ -811,17 +811,17 @@ All of them are in the package `r5_intel_gpu_firmware` of the regular image alre
 
 **6. Mesa and R5's interface.** `anv` speaks to `xe` with other calls than to `i915`: `src/intel/vulkan/xe/`, `src/intel/common/xe/` and `src/intel/dev/xe/` in Mesa. It asks what the card is (`DEVICE_QUERY`), makes buffers, makes an address space and says itself what goes where (`VM_BIND`), makes queues and gives them jobs (`EXEC`) that wait for sync objects and set them.
 
-**R5's interface follows `xe` and not `i915` here, and that needs no new call.** `VA_MAP` and `VA_CLEAR` are what `VM_BIND` does, and the shell already works that way for `amdgpu`. The road of `i915` in the shell, a list of buffers with every job, exists because `i915` has no such call. Taking it for `xe` would mean that every job hands over all addresses again, for nothing. The names of Linux's calls stay outside R5.
+**R5's interface follows `xe` and not `i915` here, and that needed no new call.** `VA_MAP` and `VA_CLEAR` are what `VM_BIND` does, and the shell already works that way for `amdgpu`. The road of `i915` in the shell, a list of buffers with every job, exists because `i915` has no such call. Taking it for `xe` would mean that every job hands over all addresses again, for nothing. The names of Linux's calls stay outside R5.
 
-What has to be made:
+What was made in step L6d ("The road for Mesa" below):
 
 | Part | What |
 |---|---|
 | `r5_gpu.h`, the Intel block | Numbers for the new chips; the table of memory types that goes with them (PAT index, which `VA_MAP` has to carry per mapping); the topology with more subslices and with masks for geometry and compute; how much memory of its own the card has and how much of that the processor can see; the hardware's own table of facts (hwconfig), which `anv` reads for these chips |
 | The R5 DRM library | A front end that answers `xe`'s calls, `r5_translate_xe.c`, beside the one for `i915` |
-| Mesa | Its present path chosen by the name `xe` that the driver gives; nothing else is known to need a change. Not tried |
+| Mesa | Its present path chosen by the name `xe` that the driver gives, with one small patch, `haiku-anv-xe.patch` |
 
-Answers that may be "no" for a start, because `anv` then turns the feature off: memory of a program (`MAP_USERPTR`), counters (`OBSERVATION`), protected content (PXP). Not looked up yet: whether `anv` runs without a second context (R5 has one per file), and what it does without the compute and copy engines.
+Answers that are "no", because `anv` then turns the feature off: memory of a program (`MAP_USERPTR`), counters (`OBSERVATION`), protected content (PXP). `anv` runs with only the engine for drawing: read in its code, it then has one kind of queue and needs no second one beside it.
 
 **7. Which computers.** None. The first needs one with Lunar Lake or Panther Lake, or a desktop computer with an Arc B card.
 
@@ -871,6 +871,30 @@ R5 has its own two lists (`distro/graphics/linux-layer/xe/`). The names come fro
 
 **Ways to close them.** A manual from Intel for these chips; a question to Intel, who could also put its MIT line on two files where it seems to be forgotten; or somebody who writes down only the numbers and the chips from the list, which is a question of licence. All of these are the owner's choice, and nothing has been sent.
 
+### The road for Mesa
+
+Step L6d, 30 Dec 2026. `anv` finds the driver's name `xe` and asks what it asks Linux's `xe`; `r5_translate_xe.c` in the R5 DRM library turns each question into R5's own calls. **Mesa itself has not run on it.** What ran is a program with `anv`'s calls, through the real library, R5's shell and the real `xe`, on the made-up cards.
+
+| `anv` asks | R5 does |
+|---|---|
+| `DEVICE_QUERY` | Answers from the block `r5_gpu_intel_xe_info` of `GET_INFO`: the version that the card gives itself, the masks of its parts, the version of GuC, the memory, and Intel's table of facts, which the card gives and R5 passes on unread |
+| `VM_CREATE`, `EXEC_QUEUE_CREATE` | A file of R5 has one address space and one queue of jobs. So there is one VM, and all queues of a program are the same one behind it |
+| `VM_BIND` | `VA_REPLACE`, `VA_CLEAR` and `VA_UNMAP`, one by one. It waits first for what has to be waited for, and signals when it is done; the kernel lets every later job wait for the change |
+| `EXEC` | `CS_SUBMIT` with one address. More than 8 things to wait for or to signal go around it, because one call takes 8 |
+| Is my queue still alive? | The fence page, without a call to the kernel. Only when that says "gone" the kernel is asked |
+
+**Three additions to R5's interface**, none of them a new call (`docs/GPU-ARCHITECTURE.md`): a mapping can name its type of memory (`R5_GPU_VA_MEMORY_TYPE`), because these cards take from it how they keep and compress the memory; a buffer can say that no program looks into it (`R5_GPU_BO_NO_CPU`), so all of the card's memory can be used and not only the part that the processor sees; and `VA_UNMAP` can take a buffer away from every address it has.
+
+**What Mesa does without on these cards:**
+
+- **More than one engine.** Drawing, computing and copying all go to the engine for drawing, one after the other.
+- **Sparse resources through the kernel.** `anv` would give each page an address of its own, and R5's kernel keeps a few per buffer. The patch lets `anv` use the card's own table for it, as it does on `i915`.
+- **Memory of the program itself as a buffer, counters, protected content, and a list of page faults.**
+
+**Not tried, only compiled:** a buffer in the memory that the processor does not see. It sees all memory of the made-up Arc B.
+
+**Before anybody turns `intel_xe` on,** the libdrm and Mesa of the image have to be built again with this. The ones of today do not know these cards.
+
 ### The families that are left
 
 What `i915` needs for each, read in `i915_pci.c`, `gt/` and `gt/uc/intel_uc.c` of Linux. "Shell" is R5's side, `linux-layer/i915/`.
@@ -896,7 +920,7 @@ Not looked up yet: every register that differs per old family, and what `crocus`
 | L6a, done on 30 Dec 2026 | The layer gets what `xe` misses; `xe` compiles and links against Haiku's kernel, without its screen code | No GPL file, no unknown symbol, and `i915` and `amdgpu` still pass their tests |
 | L6b, done on 30 Dec 2026 | `xe` starts in a program on a PC, on a made-up Lunar Lake card: one job, a stop, and a clean "no" when a part does not answer. Then a made-up Arc B card | The test says so, also with the check of the memory |
 | L6c, done on 30 Dec 2026 | `xe` under the shell, in an add-on of its own, `intel_xe`, off by default. Not in the one for `i915`: both cores have Intel's screen code, with the same names, so they cannot be in one file. It links against Haiku's kernel | The shell's own tests on the made-up cards |
-| L6d | The Intel block, `r5_translate_xe.c`, and `anv` on it | A Vulkan program on the made-up card gets its answers; drawing needs a real one |
+| L6d, the library done on 30 Dec 2026; Mesa compiled, not run | The Intel block, `r5_translate_xe.c`, and `anv` on it | `anv`'s calls get their answers on the made-up card. Open: `anv` itself, which needs new packages of libdrm and Mesa. Drawing needs a real card |
 | L6e | The open repairs are closed | No line marked open for the chip that is started |
 | L6f | The first real card, the picture left to the firmware | The desktop is drawn by the card, for five minutes, and the computer switches off normally |
 | L6g | `i915`'s screen code for these chips, after L4b | As L4b |
@@ -904,4 +928,4 @@ Not looked up yet: every register that differs per old family, and what `crocus`
 
 L6e to L6h each need a computer that R5 does not have.
 
-**The made-up cards of L6b** (`scripts/test-linux-xe.sh`, `scripts/linux-layer-test/xe_card.c`). They answer the letters that `xe` writes to the small processors of the chip, and read the commands of a job through the page tables that `xe` wrote. Per card there are seven runs: a whole one, a computer that goes off, two under R5's shell, and three with a part that does not answer. In the whole run 40 jobs wait for each other and count, one job never ends, one writes where its program has nothing, and one is still running when its program goes. Under the shell six programs and an app_server use the card at the same time, with the programs that `i915` is tested with: they share buffers, hang and end in the middle, and in the last run the card stops answering while they use it. They say nothing about caches, power, speed or faults of the chip, and Intel's firmware does not run in them.
+**The made-up cards of L6b** (`scripts/test-linux-xe.sh`, `scripts/linux-layer-test/xe_card.c`). They answer the letters that `xe` writes to the small processors of the chip, and read the commands of a job through the page tables that `xe` wrote. Per card there are eight runs: a whole one, a computer that goes off, two under R5's shell, one with R5's library for Mesa, and three with a part that does not answer. In the whole run 40 jobs wait for each other and count, one job never ends, one writes where its program has nothing, and one is still running when its program goes. Under the shell six programs and an app_server use the card at the same time, with the programs that `i915` is tested with: they share buffers, hang and end in the middle, and in the last run the card stops answering while they use it. They say nothing about caches, power, speed or faults of the chip, and Intel's firmware does not run in them.

@@ -77,7 +77,7 @@ A step that fails takes back all steps before it. The screen stays, and programs
 - **Do not turn it on yet on a real card.** Of twelve repairs for faults in chips it is not known whether these need them (`xe_wa_oob.rules`, the part marked OPEN). What each could do is in section 18, "The list of repairs".
 - **`gpu_maker_core true`** in `/boot/system/settings/kernel/drivers/intel_xe` turns it on.
 - **The screen** stays with the driver `framebuffer`, which shows the picture that the computer's firmware left. The driver leaves the card alone when it cannot keep that picture.
-- **Programs draw in software.** R5's library for programs does not answer the calls that Mesa makes for these cards, and says that there is no such card (`r5_translate_i915.c`).
+- **Build libdrm and Mesa again before it is turned on.** R5's library answers what Mesa asks about these cards since 30 Dec 2026 (`r5_translate_xe.c`), but the packages in the image are older and do not know them. Mesa itself has not run on it yet.
 - **Video** is not there yet.
 
 `CORES=xe` in the line below builds it.
