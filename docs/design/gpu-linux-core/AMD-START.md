@@ -186,7 +186,7 @@ Two other lines of boot 63 are harmless:
 
 ## The desktop that the card renders
 
-The path of `amd-flips`, read in the source on 30 Dec 2026. **It has not run on this card.**
+The path of `amd-flips`, read in the source on 30 Dec 2026. It ran on a card the same day (boot 64).
 
 1. **Settings.** The compositor runs with RADV because the driver says that the card can be used. A flip needs more: app_server's buffer on the card (`gpu_app_server`), the copy with Vulkan (`gpu_compositor_scanout`) and `gpu_page_flip`. The first two are on by themselves only for a card of the release, which this driver does not say of this card. The stick had only the third, so there would have been no flip. `plant-m10-stick.sh` and `amd-next flips` set all of them now.
 2. **app_server** renders windows, shadows and glass with RADV into its own buffer, and copies what changed into the picture that is not shown. It waits for the end of that job before it asks for the flip. There is no retrace semaphore, so the clock gives the pace, and each frame waits until the last flip is on the screen.
@@ -204,7 +204,7 @@ The path of `amd-flips`, read in the source on 30 Dec 2026. **It has not run on 
 
 ## The stick
 
-The first one gave the black screen above, and the second a picture (boot 63). The next has the desktop rendered by the card: `plant-m10-stick.sh amd-flips` in step 2.
+The first one gave the black screen above, and the second a picture (boot 63). The third had the desktop rendered by the card with page flips, and that worked (boot 64, `CHANGELOG.md`): `plant-m10-stick.sh amd-flips` in step 2.
 
 **To make it,** after an image from this repository (the regular one, which has the package `r5_amd_gpu_firmware`):
 
