@@ -23,7 +23,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Flips** (`gpu_page_flip`) are on by default on an AMD card of the release with one screen. That is only this driver now.
 - **The build:** compiling and linking are two steps. `amd_gpu` took 80 seconds to compile here, `intel_gpu` 13, and only when an input changed; a new kernel links them again in less than a second. The driver is 13.6 MB, about 4.9 MB packed (an estimate with zlib).
 - **The stick:** `plant-m10-stick.sh amd-default` and the command `amd-check`. `check-pre-stick.py` knows the settings of `amd`, `amd-flips` and `amd-default`: it only knew an older version of `amd`.
-- **Tested on a PC:** see the pull request. **Not tested:** the driver from its package on a card, the default without settings, a second screen, the cable, the brightness, the screens off and on, a film without a copy, and a hang of an AMD card.
+- **Tested on a PC:** see pull request #6551. **Not tested:** the driver from its package on a card, the default without settings, a second screen, the cable, the brightness, the screens off and on, a film without a copy, and a hang of an AMD card.
 - **Limits:** every computer reads the 13.6 MB once at the start, because the kernel asks each graphics driver whether it knows a card; how long that takes was not measured. The minimum image has no firmware for it, so there this card gets the firmware's picture.
 
 ## 2026-12-30 - Video from AMD's own driver: right on the card, and one repair
