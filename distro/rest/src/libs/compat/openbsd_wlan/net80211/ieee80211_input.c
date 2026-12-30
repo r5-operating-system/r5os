@@ -2912,6 +2912,21 @@ ieee80211_recv_assoc_resp(struct ieee80211com *ic, struct mbuf *m,
 			vhtop = NULL; /* invalid VHTOP */
 	}
 	ieee80211_vht_negotiate(ic, ni);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	/*
+	 * The answer decides about HE. Without HE capabilities in it, or with
+	 * broken ones, the access point does not use HE with us, whatever its
+	 * beacon said. The basic rates of the beacon stay: the answer does not
+	 * set them. (HT and VHT keep the beacon's elements: some access points
+	 * leave those out of the answer and use them all the same.) HE we did
+	 * not ask for is not used either.
+	 */
+	if (!ieee80211_he_offered(ic, ni))
+		hecaps = NULL;
+	ni->ni_flags &= ~(IEEE80211_NODE_HE | IEEE80211_NODE_HECAP);
+	// SPDX-SnippetEnd
 	if (hecaps)
 		ieee80211_setup_hecaps(ni, hecaps + 3, hecaps[1] - 1);
 	if (heop && !ieee80211_setup_heop(ni, heop + 3, heop[1] - 1, 0))

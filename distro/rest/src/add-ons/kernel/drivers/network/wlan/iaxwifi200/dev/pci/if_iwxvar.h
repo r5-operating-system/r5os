@@ -484,26 +484,20 @@ struct iwx_device_cfg {
 #define IWX_SO_A_GF4_A_PNVM	"iwx-so-a0-gf4-a0.pnvm"
 #define IWX_SO_A_HR_B_FW	"iwx-so-a0-hr-b0-77"
 #define IWX_SO_A_JF_B_FW	"iwx-so-a0-jf-b0-77"
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-/*
- * Version 83 and not OpenBSD's 89: the firmware package of this release
- * (intel_wifi_firmwares-2025_02_11) has 83.
- */
-#define IWX_MA_B_HR_B_FW	"iwx-ma-b0-hr-b0-83"
-#define IWX_MA_B_GF_A_FW	"iwx-ma-b0-gf-a0-83"
+#define IWX_MA_B_HR_B_FW	"iwx-ma-b0-hr-b0-89"
+#define IWX_MA_B_GF_A_FW	"iwx-ma-b0-gf-a0-89"
 #define IWX_MA_B_GF_A_PNVM	"iwx-ma-b0-gf-a0.pnvm"
-#define IWX_MA_B_GF4_A_FW	"iwx-ma-b0-gf4-a0-83"
-// SPDX-SnippetEnd
+#define IWX_MA_B_GF4_A_FW	"iwx-ma-b0-gf4-a0-89"
 #define IWX_MA_B_GF4_A_PNVM	"iwx-ma-b0-gf4-a0.pnvm"
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-/* 83 as before. The package has no file for this one, in any version. */
-#define IWX_MA_A_FM_A_FW	"iwx-ma-a0-fm-a0-83"
+/*
+ * OpenBSD also names iwx-ma-a0-fm-a0-89 here. Intel never published that file,
+ * so iwx_attach() refuses the card. distro/wifi-firmware/check-names.py
+ * checks that the package has every file that is named in this list.
+ */
 // SPDX-SnippetEnd
-#define IWX_MA_A_FM_A_PNVM	"iwx-ma-a0-fm-a0.pnvm"
 #define IWX_BZ_B_GF_A_FW	"iwx-bz-b0-gf-a0-100"
 #define IWX_BZ_B_GF_A_PNVM	"iwx-bz-b0-gf-a0.pnvm"
 
@@ -606,11 +600,6 @@ const struct iwx_device_cfg iwx_cfg_ma_b0_gf_a0 = {
 const struct iwx_device_cfg iwx_cfg_ma_b0_gf4_a0 = {
 	.fw_name = IWX_MA_B_GF4_A_FW,
 	.pnvm_name = IWX_MA_B_GF4_A_PNVM,
-};
-
-const struct iwx_device_cfg iwx_cfg_ma_a0_fm_a0 = {
-	.fw_name = IWX_MA_A_FM_A_FW,
-	.pnvm_name = IWX_MA_A_FM_A_PNVM,
 };
 
 #define IWX_CFG_ANY (~0)
@@ -770,6 +759,11 @@ struct iwx_softc {
 	int n_cmd_versions;
 	int sc_rate_n_flags_version;
 	int sc_use_mld_api;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	int sc_channel_switch;	/* the restart is for a channel switch */
+	// SPDX-SnippetEnd
 
 	int sc_intmask;
 	int sc_flags;

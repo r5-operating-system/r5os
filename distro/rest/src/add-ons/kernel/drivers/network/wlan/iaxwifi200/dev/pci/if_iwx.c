@@ -141,22 +141,6 @@
 
 #define IC2IFP(_ic_) (&(_ic_)->ic_if)
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 jmgasper
-// SPDX-License-Identifier: MIT
-/* Keep HE association switchable while the firmware rate path is tested. */
-// SPDX-SnippetEnd
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-/*
- * R5: off. Association with HE (station context, 11AX filter, HE rate
- * control) has never been tried on a card. docs/design/WIFI6-COMPARE.md says
- * what is left to do.
- */
-#define IWX_ENABLE_HE_ASSOCIATION 0
-// SPDX-SnippetEnd
-
 #define le16_to_cpup(_a_) (le16toh(*(const uint16_t *)(_a_)))
 #define le32_to_cpup(_a_) (le32toh(*(const uint32_t *)(_a_)))
 
@@ -485,7 +469,7 @@ uint16_t iwx_rs_vht_rates(struct iwx_softc *, struct ieee80211_node *, int);
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 jmgasper
 // SPDX-License-Identifier: MIT
-uint16_t iwx_rs_he_rates(struct iwx_softc *, struct ieee80211_node *, int);
+uint16_t iwx_rs_he_rates(struct iwx_softc *, struct ieee80211_node *, int, int);
 // SPDX-SnippetEnd
 int	iwx_rs_init_v3(struct iwx_softc *, struct iwx_node *);
 int	iwx_rs_init_v4(struct iwx_softc *, struct iwx_node *);
@@ -577,6 +561,54 @@ iwx_lookup_cmd_ver(struct iwx_softc *sc, uint8_t grp, uint8_t cmd)
 
 	return IWX_FW_CMD_VER_UNKNOWN;
 }
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*
+ * The version of STA_HE_CTXT_CMD, or 0 when the firmware has one we do not
+ * know. The rule for version 1 is the one of Linux: without this API flag the
+ * firmware takes the command without the fields for multiple BSSIDs.
+ */
+static uint8_t
+iwx_he_ctxt_ver(struct iwx_softc *sc)
+{
+	uint8_t ver = iwx_lookup_cmd_ver(sc, IWX_DATA_PATH_GROUP,
+	    IWX_STA_HE_CTXT_CMD);
+
+	if (ver == IWX_FW_CMD_VER_UNKNOWN)
+		ver = 2;
+	if (!isset(sc->sc_ucode_api, IWX_UCODE_TLV_API_MBSSID_HE))
+		ver = 1;
+	return ver <= 3 ? ver : 0;
+}
+
+/*
+ * Whether we use HE (802.11ax): the card says that it can, and we know how to
+ * tell its firmware about a network with HE. The firmware for MA and BZ has it
+ * in the link and station commands instead of STA_HE_CTXT_CMD.
+ */
+static int
+iwx_he_supported(struct iwx_softc *sc)
+{
+	return sc->sc_nvm.sku_cap_11ax_enable && sc->sc_nvm.sku_cap_11n_enable &&
+	    (sc->sc_use_mld_api || iwx_he_ctxt_ver(sc) != 0);
+}
+
+/*
+ * Whether the antennas are set with RLC_CONFIG_CMD instead of in the PHY
+ * context. That is so from version 2 on; the firmware of BZ has version 3,
+ * which only adds fields we leave zero.
+ */
+static int
+iwx_has_rlc_cmd(struct iwx_softc *sc)
+{
+	uint8_t ver = iwx_lookup_cmd_ver(sc, IWX_DATA_PATH_GROUP,
+	    IWX_RLC_CONFIG_CMD);
+
+	return ver != IWX_FW_CMD_VER_UNKNOWN && ver >= 2;
+}
+// SPDX-SnippetEnd
 
 uint8_t
 iwx_lookup_notif_ver(struct iwx_softc *sc, uint8_t grp, uint8_t cmd)
@@ -3285,8 +3317,7 @@ iwx_init_channel_map(struct iwx_softc *sc, uint16_t *channel_profile_v3,
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 jmgasper
 		// SPDX-License-Identifier: MIT
-		if (IWX_ENABLE_HE_ASSOCIATION && data->sku_cap_11ax_enable &&
-		    data->sku_cap_11n_enable)
+		if (iwx_he_supported(sc))
 			channel->ic_xflags |= IEEE80211_CHANX_HE;
 		// SPDX-SnippetEnd
 	}
@@ -3379,6 +3410,37 @@ iwx_setup_vht_rates(struct iwx_softc *sc)
 }
 
 // SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/* The part of iwx_setup_he_rates() that depends on the receiver. */
+static void
+iwx_setup_he_receiver(struct iwx_softc *sc)
+{
+	struct ieee80211com *ic = &sc->sc_ic;
+	int n;
+
+	/*
+	 * What the receiver of these cards needs from the access point, as
+	 * Linux says it: 16 us of padding after a trigger frame and at the end
+	 * of an HE frame.
+	 */
+	ic->ic_he_mac_cap[1] = 0x08; /* TF MAC padding 16 us */
+	ic->ic_he_phy_cap[9] = 2 << 6; /* nominal packet padding 16 us */
+
+	/* 160 MHz where the card has it for VHT, which sets the width. */
+	ic->ic_he_rxmcs_160 = ic->ic_he_txmcs_160 = 0;
+	for (n = 1; n <= IEEE80211_CHAN_MAX; n++) {
+		if ((ic->ic_channels[n].ic_xflags & IEEE80211_CHANX_160MHZ) == 0)
+			continue;
+		ic->ic_he_phy_cap[0] |= IEEE80211_HE_PHYCAP0_CHAN_WIDTH_160_IN_5G;
+		ic->ic_he_rxmcs_160 = ic->ic_he_rxmcs_80;
+		ic->ic_he_txmcs_160 = ic->ic_he_txmcs_80;
+		break;
+	}
+}
+// SPDX-SnippetEnd
+
+// SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 jmgasper
 // SPDX-License-Identifier: MIT
 void
@@ -3391,9 +3453,9 @@ iwx_setup_he_rates(struct iwx_softc *sc)
 	    ((rx_ant & IWX_ANT_BC) == IWX_ANT_BC));
 	int n;
 
-	/* Conservative STA capabilities: HE 80 MHz, LDPC, and MCS 0-11.
+	/* Conservative STA capabilities: LDPC and MCS 0-11.
 	 * The local Linux AX210 inventory reports these capabilities. Avoid
-	 * advertising PPE, trigger, or control features the host does not set up. */
+	 * advertising trigger or control features the host does not set up. */
 	memset(ic->ic_he_mac_cap, 0, sizeof(ic->ic_he_mac_cap));
 	memset(ic->ic_he_phy_cap, 0, sizeof(ic->ic_he_phy_cap));
 	ic->ic_he_mac_cap[0] = 0x01; /* HTC HE */
@@ -3409,6 +3471,7 @@ iwx_setup_he_rates(struct iwx_softc *sc)
 		ic->ic_he_rxmcs_80 |= IEEE80211_HE_MCS_SS_NOT_SUPP <<
 		    IEEE80211_HE_MCS_FOR_SS_SHIFT(n);
 	ic->ic_he_txmcs_80 = ic->ic_he_rxmcs_80;
+	iwx_setup_he_receiver(sc);
 }
 // SPDX-SnippetEnd
 
@@ -5823,8 +5886,10 @@ iwx_phy_ctxt_cmd_uhb_v3_v4(struct iwx_softc *sc, struct iwx_phy_ctxt *ctxt,
 		cmd.ci.ctrl_pos = IWX_PHY_VHT_CTRL_POS_1_BELOW;
 	}
 
-	if (iwx_lookup_cmd_ver(sc, IWX_DATA_PATH_GROUP,
-	    IWX_RLC_CONFIG_CMD) != 2) {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!iwx_has_rlc_cmd(sc)) {
 		idle_cnt = chains_static;
 		active_cnt = chains_dynamic;
 		cmd.rxchain_info = htole32(iwx_fw_valid_rx_ant(sc) <<
@@ -5834,6 +5899,7 @@ iwx_phy_ctxt_cmd_uhb_v3_v4(struct iwx_softc *sc, struct iwx_phy_ctxt *ctxt,
 		cmd.rxchain_info |= htole32(active_cnt <<
 		    IWX_PHY_RX_CHAIN_MIMO_CNT_POS);
 	}
+	// SPDX-SnippetEnd
 
 	return iwx_send_cmd_pdu(sc, IWX_PHY_CONTEXT_CMD, 0, sizeof(cmd), &cmd);
 }
@@ -5886,8 +5952,10 @@ iwx_phy_ctxt_cmd_v3_v4(struct iwx_softc *sc, struct iwx_phy_ctxt *ctxt,
 		cmd.ci.ctrl_pos = IWX_PHY_VHT_CTRL_POS_1_BELOW;
 	}
 
-	if (iwx_lookup_cmd_ver(sc, IWX_DATA_PATH_GROUP,
-	    IWX_RLC_CONFIG_CMD) != 2) {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!iwx_has_rlc_cmd(sc)) {
 		idle_cnt = chains_static;
 		active_cnt = chains_dynamic;
 		cmd.rxchain_info = htole32(iwx_fw_valid_rx_ant(sc) <<
@@ -5897,6 +5965,7 @@ iwx_phy_ctxt_cmd_v3_v4(struct iwx_softc *sc, struct iwx_phy_ctxt *ctxt,
 		cmd.rxchain_info |= htole32(active_cnt <<
 		    IWX_PHY_RX_CHAIN_MIMO_CNT_POS);
 	}
+	// SPDX-SnippetEnd
 
 	return iwx_send_cmd_pdu(sc, IWX_PHY_CONTEXT_CMD, 0, sizeof(cmd), &cmd);
 }
@@ -6942,6 +7011,100 @@ iwx_disable_beacon_filter(struct iwx_softc *sc)
 	return err;
 }
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+static uint8_t
+iwx_he_ppe_value(const uint8_t *ppe, int bit)
+{
+	uint16_t value = ppe[bit / 8];
+	if (bit % 8 > 5)
+		value |= (uint16_t)ppe[bit / 8 + 1] << 8;
+	return (value >> (bit % 8)) & 7;
+}
+
+/* The packet extension the access point needs. Returns 0 if it says nothing. */
+static int
+iwx_he_pkt_ext(const struct ieee80211_node *ni,
+    struct iwx_he_pkt_ext_v2 *pkt_ext)
+{
+	int ss, bw, bit;
+
+	/* Seven is the firmware API's "none" packet extension threshold. */
+	memset(pkt_ext, 7, sizeof(*pkt_ext));
+	if (ni->ni_he_ppe_len != 0) {
+		const uint8_t *ppe = ni->ni_he_ppe;
+		int nss = (ppe[0] & 7) + 1;
+		uint8_t ru_mask = (ppe[0] >> 3) & 0xf;
+		bit = 7;
+		for (ss = 0; ss < nss; ss++) {
+			for (bw = 0; bw < 4; bw++) {
+				if ((ru_mask & (1 << bw)) == 0)
+					continue;
+				uint8_t high = iwx_he_ppe_value(ppe, bit);
+				bit += 3;
+				uint8_t low = iwx_he_ppe_value(ppe, bit);
+				bit += 3;
+				if (ss < MAX_HE_SUPP_NSS) {
+					pkt_ext->pkt_ext_qam_th[ss][bw][0] = low;
+					pkt_ext->pkt_ext_qam_th[ss][bw][1] = high;
+				}
+			}
+		}
+		return 1;
+	} else {
+		uint8_t nominal = (ni->ni_he_phy_cap[9] >> 6) & 3;
+		if (nominal != 3) {
+			for (ss = 0; ss < MAX_HE_SUPP_NSS; ss++) {
+				for (bw = 0; bw < MAX_CHANNEL_BW_INDX_API_D_VER_3;
+				    bw++) {
+					if (nominal == 1)
+						pkt_ext->pkt_ext_qam_th[ss][bw][0] = 0;
+					else if (nominal == 2)
+						pkt_ext->pkt_ext_qam_th[ss][bw][1] = 0;
+				}
+			}
+			return 1;
+		}
+	}
+	return 0;
+}
+// SPDX-SnippetEnd
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/* The kinds of HT Control field in HE frames that the access point takes. */
+static uint32_t
+iwx_he_htc_flags(const struct ieee80211_node *ni)
+{
+	const uint8_t *cap = ni->ni_he_mac_cap;
+	uint32_t flags = 0;
+
+	if (cap[0] & 0x01)	/* +HTC-HE */
+		flags |= IWX_HE_HTC_SUPPORT;
+	if (cap[2] & 0x08)	/* BSR */
+		flags |= IWX_HE_HTC_BSR_SUPP;
+	if (cap[3] & 0x02)	/* OM Control */
+		flags |= IWX_HE_HTC_OMI_SUPP;
+	if (cap[4] & 0x04)	/* BQR */
+		flags |= IWX_HE_HTC_BQR_SUPP;
+	return flags;
+}
+
+/*
+ * The largest aggregate for an access point with HE. Its HE capabilities have
+ * an extension of the exponent in the VHT or HT ones, up to 4 MB.
+ */
+static uint32_t
+iwx_he_aggsize(const struct ieee80211_node *ni, uint32_t aggsize)
+{
+	aggsize += (ni->ni_he_mac_cap[3] >> 3) & 3;
+	return MIN(aggsize, IWX_STA_FLG_MAX_AGG_SIZE_4M >>
+	    IWX_STA_FLG_MAX_AGG_SIZE_SHIFT);
+}
+// SPDX-SnippetEnd
+
 int
 iwx_add_sta_cmd(struct iwx_softc *sc, struct iwx_node *in, int update)
 {
@@ -7070,8 +7233,14 @@ iwx_add_sta_cmd(struct iwx_softc *sc, struct iwx_node *in, int update)
 			aggsize = (in->in_ni.ni_ampdu_param &
 			    IEEE80211_AMPDU_PARAM_LE);
 		}
-		if (aggsize > max_aggsize)
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (in->in_ni.ni_flags & IEEE80211_NODE_HE)
+			aggsize = iwx_he_aggsize(&in->in_ni, aggsize);
+		else if (aggsize > max_aggsize)
 			aggsize = max_aggsize;
+		// SPDX-SnippetEnd
 		add_sta_cmd.station_flags |= htole32((aggsize <<
 		    IWX_STA_FLG_MAX_AGG_SIZE_SHIFT) &
 		    IWX_STA_FLG_MAX_AGG_SIZE_MSK);
@@ -7300,6 +7469,12 @@ iwx_mld_add_sta_cmd(struct iwx_softc *sc, struct iwx_node *in, int update)
 			aggsize = (in->in_ni.ni_ampdu_param &
 			    IEEE80211_AMPDU_PARAM_LE);
 		}
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (in->in_ni.ni_flags & IEEE80211_NODE_HE)
+			aggsize = iwx_he_aggsize(&in->in_ni, aggsize);
+		// SPDX-SnippetEnd
 		if (aggsize > max_aggsize)
 			aggsize = max_aggsize;
 
@@ -7315,6 +7490,17 @@ iwx_mld_add_sta_cmd(struct iwx_softc *sc, struct iwx_node *in, int update)
 		    htole32(iwx_uapsd_sp_length(&in->in_ni));
 		sta_cmd.uapsd_acs = htole32(iwx_uapsd_acs(&in->in_ni));
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (update && (in->in_ni.ni_flags & IEEE80211_NODE_HE)) {
+		iwx_he_pkt_ext(&in->in_ni, &sta_cmd.pkt_ext);
+		sta_cmd.htc_flags = htole32(iwx_he_htc_flags(&in->in_ni));
+		if (in->in_ni.ni_he_mac_cap[2] & 0x80) /* Ack-Enabled */
+			sta_cmd.ack_enabled = htole32(1);
+	}
+	// SPDX-SnippetEnd
 
 	return iwx_send_cmd_pdu(sc,
 	    IWX_WIDE_ID(IWX_MAC_CONF_GROUP, IWX_STA_CONFIG_CMD),
@@ -8306,6 +8492,13 @@ iwx_mld_mac_ctxt_cmd(struct iwx_softc *sc, struct iwx_node *in,
 	if (assoc && (ni->ni_flags & IEEE80211_NODE_HE))
 		cmd.he_support = htole16(1);
 	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	/* we do not claim Ack-Enabled aggregates */
+	if (ic->ic_opmode == IEEE80211_M_STA)
+		cmd.nic_not_ack_enabled = htole32(1);
+	// SPDX-SnippetEnd
 
 	cmd.filter_flags = htole32(IWX_MAC_CFG_FILTER_ACCEPT_GRP);
 	if (ic->ic_opmode == IEEE80211_M_MONITOR) {
@@ -8762,12 +8955,15 @@ iwx_rs_vht_rates(struct iwx_softc *sc, struct ieee80211_node *ni, int num_ss)
 // SPDX-SnippetCopyrightText: 2026 jmgasper
 // SPDX-License-Identifier: MIT
 uint16_t
-iwx_rs_he_rates(struct iwx_softc *sc, struct ieee80211_node *ni, int num_ss)
+iwx_rs_he_rates(struct iwx_softc *sc, struct ieee80211_node *ni, int num_ss,
+    int width)
 {
 	struct ieee80211com *ic = &sc->sc_ic;
 	int shift = IEEE80211_HE_MCS_FOR_SS_SHIFT(num_ss);
-	int peer = (ni->ni_he_rxmcs_80 >> shift) & 3;
-	int local = (ic->ic_he_txmcs_80 >> shift) & 3;
+	int peer = ((width == 160 ? ni->ni_he_rxmcs_160 :
+	    ni->ni_he_rxmcs_80) >> shift) & 3;
+	int local = ((width == 160 ? ic->ic_he_txmcs_160 :
+	    ic->ic_he_txmcs_80) >> shift) & 3;
 	int max_mcs;
 
 	if (peer == IEEE80211_HE_MCS_SS_NOT_SUPP ||
@@ -8778,6 +8974,29 @@ iwx_rs_he_rates(struct iwx_softc *sc, struct ieee80211_node *ni, int num_ss)
 	max_mcs = peer == IEEE80211_HE_MCS_0_7 ? 7 :
 	    (peer == IEEE80211_HE_MCS_0_9 ? 9 : 11);
 	return (1 << (max_mcs + 1)) - 1;
+}
+// SPDX-SnippetEnd
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*
+ * The widest frames for the firmware's rate control with HE: as wide as the
+ * network, unless the access point has no HE for that width.
+ */
+static uint8_t
+iwx_rs_he_width(struct ieee80211_node *ni)
+{
+	switch (ieee80211_node_he_width(ni)) {
+	case 160:
+		return IWX_TLC_MNG_CH_WIDTH_160MHZ;
+	case 80:
+		return IWX_TLC_MNG_CH_WIDTH_80MHZ;
+	case 40:
+		return IWX_TLC_MNG_CH_WIDTH_40MHZ;
+	default:
+		return IWX_TLC_MNG_CH_WIDTH_20MHZ;
+	}
 }
 // SPDX-SnippetEnd
 
@@ -8843,10 +9062,24 @@ iwx_rs_init_v3(struct iwx_softc *sc, struct iwx_node *in)
 		if ((ni->ni_he_phy_cap[1] & sc->sc_ic.ic_he_phy_cap[1] & 0x20) != 0)
 			cfg_cmd.flags |= htole16(IWX_TLC_MNG_CFG_FLAGS_LDPC_MSK);
 		cfg_cmd.ht_rates[IWX_TLC_NSS_1][IWX_TLC_MCS_PER_BW_80] =
-		    htole16(iwx_rs_he_rates(sc, ni, 1));
+		    htole16(iwx_rs_he_rates(sc, ni, 1, 80));
 		if (iwx_mimo_enabled(sc)) {
 			cfg_cmd.ht_rates[IWX_TLC_NSS_2][IWX_TLC_MCS_PER_BW_80] =
-			    htole16(iwx_rs_he_rates(sc, ni, 2));
+			    htole16(iwx_rs_he_rates(sc, ni, 2, 80));
+		}
+	}
+	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if ((ni->ni_flags & IEEE80211_NODE_HE) &&
+	    ieee80211_node_he_width(ni) == 160) {
+		cfg_cmd.ht_rates[IWX_TLC_NSS_1][IWX_TLC_MCS_PER_BW_160] =
+		    htole16(iwx_rs_he_rates(sc, ni, 1, 160));
+		if (iwx_mimo_enabled(sc)) {
+			cfg_cmd.ht_rates[IWX_TLC_NSS_2]
+			    [IWX_TLC_MCS_PER_BW_160] =
+			    htole16(iwx_rs_he_rates(sc, ni, 2, 160));
 		}
 	}
 	// SPDX-SnippetEnd
@@ -8877,7 +9110,7 @@ iwx_rs_init_v3(struct iwx_softc *sc, struct iwx_node *in)
 	// SPDX-SnippetCopyrightText: 2026 jmgasper
 	// SPDX-License-Identifier: MIT
 	if (ni->ni_flags & IEEE80211_NODE_HE)
-		cfg_cmd.max_mpdu_len = 0;
+		cfg_cmd.max_ch_width = iwx_rs_he_width(ni);
 	// SPDX-SnippetEnd
 	if (iwx_fw_num_ant(iwx_fw_valid_tx_ant(sc)) > 1) {
 		if ((ni->ni_flags & IEEE80211_NODE_VHT) &&
@@ -8886,6 +9119,17 @@ iwx_rs_init_v3(struct iwx_softc *sc, struct iwx_node *in)
 		else if ((ni->ni_flags & IEEE80211_NODE_HT) &&
 		    (ni->ni_htcaps & IEEE80211_HTCAP_RXSTBC_MASK))
 			cfg_cmd.flags |= htole16(IWX_TLC_MNG_CFG_FLAGS_STBC_MSK);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		/* with HE it is the HE capability that counts */
+		if (ni->ni_flags & IEEE80211_NODE_HE) {
+			cfg_cmd.flags &= htole16(~IWX_TLC_MNG_CFG_FLAGS_STBC_MSK);
+			if (ni->ni_he_phy_cap[2] & 0x08) /* STBC Rx <= 80 MHz */
+				cfg_cmd.flags |=
+				    htole16(IWX_TLC_MNG_CFG_FLAGS_STBC_MSK);
+		}
+		// SPDX-SnippetEnd
 	}
 	if (ni->ni_flags & IEEE80211_NODE_HT) {
 		if (ieee80211_node_supports_ht_sgi20(ni)) {
@@ -8978,10 +9222,24 @@ iwx_rs_init_v4(struct iwx_softc *sc, struct iwx_node *in)
 		if ((ni->ni_he_phy_cap[1] & sc->sc_ic.ic_he_phy_cap[1] & 0x20) != 0)
 			cfg_cmd.flags |= htole16(IWX_TLC_MNG_CFG_FLAGS_LDPC_MSK);
 		cfg_cmd.ht_rates[IWX_TLC_NSS_1][IWX_TLC_MCS_PER_BW_80] =
-		    htole16(iwx_rs_he_rates(sc, ni, 1));
+		    htole16(iwx_rs_he_rates(sc, ni, 1, 80));
 		if (iwx_mimo_enabled(sc)) {
 			cfg_cmd.ht_rates[IWX_TLC_NSS_2][IWX_TLC_MCS_PER_BW_80] =
-			    htole16(iwx_rs_he_rates(sc, ni, 2));
+			    htole16(iwx_rs_he_rates(sc, ni, 2, 80));
+		}
+	}
+	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if ((ni->ni_flags & IEEE80211_NODE_HE) &&
+	    ieee80211_node_he_width(ni) == 160) {
+		cfg_cmd.ht_rates[IWX_TLC_NSS_1][IWX_TLC_MCS_PER_BW_160] =
+		    htole16(iwx_rs_he_rates(sc, ni, 1, 160));
+		if (iwx_mimo_enabled(sc)) {
+			cfg_cmd.ht_rates[IWX_TLC_NSS_2]
+			    [IWX_TLC_MCS_PER_BW_160] =
+			    htole16(iwx_rs_he_rates(sc, ni, 2, 160));
 		}
 	}
 	// SPDX-SnippetEnd
@@ -9012,7 +9270,7 @@ iwx_rs_init_v4(struct iwx_softc *sc, struct iwx_node *in)
 	// SPDX-SnippetCopyrightText: 2026 jmgasper
 	// SPDX-License-Identifier: MIT
 	if (ni->ni_flags & IEEE80211_NODE_HE)
-		cfg_cmd.max_mpdu_len = 0;
+		cfg_cmd.max_ch_width = iwx_rs_he_width(ni);
 	// SPDX-SnippetEnd
 	if (iwx_fw_num_ant(iwx_fw_valid_tx_ant(sc)) > 1) {
 		if ((ni->ni_flags & IEEE80211_NODE_VHT) &&
@@ -9021,6 +9279,17 @@ iwx_rs_init_v4(struct iwx_softc *sc, struct iwx_node *in)
 		else if ((ni->ni_flags & IEEE80211_NODE_HT) &&
 		    (ni->ni_htcaps & IEEE80211_HTCAP_RXSTBC_MASK))
 			cfg_cmd.flags |= htole16(IWX_TLC_MNG_CFG_FLAGS_STBC_MSK);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		/* with HE it is the HE capability that counts */
+		if (ni->ni_flags & IEEE80211_NODE_HE) {
+			cfg_cmd.flags &= htole16(~IWX_TLC_MNG_CFG_FLAGS_STBC_MSK);
+			if (ni->ni_he_phy_cap[2] & 0x08) /* STBC Rx <= 80 MHz */
+				cfg_cmd.flags |=
+				    htole16(IWX_TLC_MNG_CFG_FLAGS_STBC_MSK);
+		}
+		// SPDX-SnippetEnd
 	}
 	if (ni->ni_flags & IEEE80211_NODE_HT) {
 		if (ieee80211_node_supports_ht_sgi20(ni)) {
@@ -9316,10 +9585,13 @@ iwx_phy_ctxt_update(struct iwx_softc *sc, struct iwx_phy_ctxt *phyctxt,
 	phyctxt->sco = sco;
 	phyctxt->vht_chan_width = vht_chan_width;
 
-	if (iwx_lookup_cmd_ver(sc, IWX_DATA_PATH_GROUP,
-	    IWX_RLC_CONFIG_CMD) == 2)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (iwx_has_rlc_cmd(sc))
 		return iwx_phy_send_rlc(sc, phyctxt,
 		    chains_static, chains_dynamic);
+	// SPDX-SnippetEnd
 
 	return 0;
 }
@@ -9360,8 +9632,10 @@ iwx_auth(struct iwx_softc *sc)
 	}
 	sc->sc_flags |= IWX_FLAG_PHY_ACTIVE;
 
-	if (iwx_lookup_cmd_ver(sc, IWX_DATA_PATH_GROUP,
-	    IWX_RLC_CONFIG_CMD) == 2) {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (iwx_has_rlc_cmd(sc)) {
 		err = iwx_phy_send_rlc(sc, &sc->sc_phyctxt[0], 1, 1);
 		if (err) {
 			printf("%s: could not configure RLC for PHY "
@@ -9369,6 +9643,7 @@ iwx_auth(struct iwx_softc *sc)
 			goto rm_phy_ctxt;
 		}
 	}
+	// SPDX-SnippetEnd
 
 	in->in_phyctxt = &sc->sc_phyctxt[0];
 	IEEE80211_ADDR_COPY(in->in_macaddr, in->in_ni.ni_macaddr);
@@ -9505,17 +9780,46 @@ iwx_deauth(struct iwx_softc *sc)
 }
 
 // SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*
+ * The part of the HE operation element that MA and BZ take in the link
+ * command, once the MAC context says that we are associated.
+ */
+static int
+iwx_mld_cfg_he_link(struct iwx_softc *sc, struct iwx_node *in)
+{
+	struct ieee80211_node *ni = &in->in_ni;
+	const uint8_t *params = ni->ni_he_oper_params;
+	struct iwx_link_config_cmd cmd;
+	uint8_t ver;
+
+	memset(&cmd, 0, sizeof(cmd));
+	iwx_mld_modify_link_fill(sc, in, &cmd,
+	    IWX_LINK_CONTEXT_MODIFY_HE_PARAMS, 1);
+	cmd.htc_trig_based_pkt_ext = params[0] & 0x7;
+	cmd.frame_time_rts_th =
+	    htole16(((params[0] | (params[1] << 8)) >> 4) & 0x3ff);
+	cmd.bss_color = params[3] & 0x3f;
+	if (params[3] & 0x80) /* BSS Color Disabled */
+		cmd.flags = htole32(IWX_LINK_FLG_BSS_COLOR_DIS);
+	/* version 6 has no mask any more */
+	ver = iwx_lookup_cmd_ver(sc, IWX_MAC_CONF_GROUP, IWX_LINK_CONFIG_CMD);
+	if (ver == IWX_FW_CMD_VER_UNKNOWN || ver < 6)
+		cmd.flags_mask = cmd.flags;
+	/* OM Control UL MU Data Disable, in a byte this struct has as reserved */
+	if (ni->ni_he_mac_cap[5] & 0x10)
+		cmd.reserved = 1;
+
+	return iwx_send_cmd_pdu(sc,
+	    IWX_WIDE_ID(IWX_MAC_CONF_GROUP, IWX_LINK_CONFIG_CMD),
+	    0, sizeof(cmd), &cmd);
+}
+// SPDX-SnippetEnd
+
+// SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 jmgasper
 // SPDX-License-Identifier: MIT
-static uint8_t
-iwx_he_ppe_value(const uint8_t *ppe, int bit)
-{
-	uint16_t value = ppe[bit / 8];
-	if (bit % 8 > 5)
-		value |= (uint16_t)ppe[bit / 8 + 1] << 8;
-	return (value >> (bit % 8)) & 7;
-}
-
 static int
 iwx_cfg_he_sta(struct iwx_softc *sc, struct iwx_node *in)
 {
@@ -9523,64 +9827,23 @@ iwx_cfg_he_sta(struct iwx_softc *sc, struct iwx_node *in)
 	struct iwx_he_sta_context_cmd_v3 cmd3;
 	struct iwx_he_sta_context_cmd_v2 cmd2;
 	uint8_t ver;
-	uint32_t flags = 0, htc_flags = 0, he_op;
+	uint32_t flags = 0, he_op;
 	uint16_t size;
 	void *cmd;
-	int ss, bw, bit;
+	int ss, bw;
 
 	if ((ni->ni_flags & IEEE80211_NODE_HE) == 0)
 		return 0;
 
-	ver = iwx_lookup_cmd_ver(sc, IWX_DATA_PATH_GROUP,
-	    IWX_STA_HE_CTXT_CMD);
-	if (ver == IWX_FW_CMD_VER_UNKNOWN)
-		ver = 2;
-	if (!isset(sc->sc_enabled_capa, IWX_UCODE_TLV_API_MBSSID_HE))
-		ver = 1;
-	if (ver < 1 || ver > 3) {
-		printf("%s: unsupported HE station context version %u\n",
-		    DEVNAME(sc), ver);
-		return EOPNOTSUPP;
-	}
+	if (sc->sc_use_mld_api)
+		return iwx_mld_cfg_he_link(sc, in);
+
+	/* iwx_he_supported() has seen that we know this version. */
+	ver = iwx_he_ctxt_ver(sc);
 
 	memset(&cmd3, 0, sizeof(cmd3));
-	/* Seven is the firmware API's "none" packet extension threshold. */
-	memset(&cmd3.pkt_ext, 7, sizeof(cmd3.pkt_ext));
-	if (ni->ni_he_ppe_len != 0) {
-		const uint8_t *ppe = ni->ni_he_ppe;
-		int nss = (ppe[0] & 7) + 1;
-		uint8_t ru_mask = (ppe[0] >> 3) & 0xf;
-		bit = 7;
-		for (ss = 0; ss < nss; ss++) {
-			for (bw = 0; bw < 4; bw++) {
-				if ((ru_mask & (1 << bw)) == 0)
-					continue;
-				uint8_t high = iwx_he_ppe_value(ppe, bit);
-				bit += 3;
-				uint8_t low = iwx_he_ppe_value(ppe, bit);
-				bit += 3;
-				if (ss < MAX_HE_SUPP_NSS) {
-					cmd3.pkt_ext.pkt_ext_qam_th[ss][bw][0] = low;
-					cmd3.pkt_ext.pkt_ext_qam_th[ss][bw][1] = high;
-				}
-			}
-		}
+	if (iwx_he_pkt_ext(ni, &cmd3.pkt_ext))
 		flags |= (1U << 8); /* STA_CTXT_HE_PACKET_EXT */
-	} else {
-		uint8_t nominal = (ni->ni_he_phy_cap[9] >> 6) & 3;
-		if (nominal != 3) {
-			for (ss = 0; ss < MAX_HE_SUPP_NSS; ss++) {
-				for (bw = 0; bw < MAX_CHANNEL_BW_INDX_API_D_VER_3;
-				    bw++) {
-					if (nominal == 1)
-						cmd3.pkt_ext.pkt_ext_qam_th[ss][bw][0] = 0;
-					else if (nominal == 2)
-						cmd3.pkt_ext.pkt_ext_qam_th[ss][bw][1] = 0;
-				}
-			}
-			flags |= (1U << 8);
-		}
-	}
 	cmd3.sta_id = IWX_STATION_ID;
 	cmd3.tid_limit = IWX_MAX_TID_COUNT;
 	he_op = ni->ni_he_oper_params[0] |
@@ -9595,10 +9858,13 @@ iwx_cfg_he_sta(struct iwx_softc *sc, struct iwx_node *in)
 		flags |= (1U << 5); /* STA_CTXT_HE_BSS_COLOR_DIS */
 	if (ni->ni_he_oper_params[3] & 0x40)
 		flags |= (1U << 6); /* STA_CTXT_HE_PARTIAL_BSS_COLOR */
-	if (ni->ni_he_mac_cap[0] & 0x01)
-		htc_flags |= 1; /* IWL_HE_HTC_SUPPORT */
+	if (ni->ni_he_mac_cap[2] & 0x20) /* 32-bit BA bitmap */
+		flags |= (1U << 7); /* STA_CTXT_HE_32BIT_BA_BITMAP */
+	if (ni->ni_he_mac_cap[2] & 0x80) /* Ack-Enabled */
+		flags |= (1U << 11); /* STA_CTXT_HE_ACK_ENABLED */
+	flags |= (1U << 13); /* STA_CTXT_HE_NIC_NOT_ACK_ENABLED */
 	cmd3.flags = htole32(flags);
-	cmd3.htc_flags = htole32(htc_flags);
+	cmd3.htc_flags = htole32(iwx_he_htc_flags(ni));
 
 	if (ver == 3) {
 		cmd = &cmd3;
@@ -9642,7 +9908,7 @@ iwx_log_association(struct iwx_softc *sc, struct iwx_node *in)
 	struct ieee80211com *ic = &sc->sc_ic;
 	struct ieee80211_node *ni = &in->in_ni;
 	const char *mode = "legacy";
-	int width = 20;
+	int width = 20, streams = 1;
 
 	if (ni->ni_flags & IEEE80211_NODE_HE)
 		mode = "HE (802.11ax)";
@@ -9663,13 +9929,27 @@ iwx_log_association(struct iwx_softc *sc, struct iwx_node *in)
 			width = 40;
 	}
 
-	printf("%s: associated on channel %u, %s, %d MHz, power save %s%s%s%s\n",
+	/* what both sides can do; the rate control chooses per frame */
+	if (iwx_mimo_enabled(sc)) {
+		if (ni->ni_flags & IEEE80211_NODE_HE)
+			streams += iwx_rs_he_rates(sc, ni, 2, 80) != 0;
+		else if (ni->ni_flags & IEEE80211_NODE_VHT)
+			streams += iwx_rs_vht_rates(sc, ni, 2) != 0;
+		else if (ni->ni_flags & IEEE80211_NODE_HT)
+			streams += ni->ni_rxmcs[1] != 0;
+	}
+
+	printf("%s: associated on channel %u, %s, %d MHz, streams %d, "
+	    "firmware %s, power save %s%s%s%s\n",
 	    DEVNAME(sc), ieee80211_chan2ieee(ic, ni->ni_chan), mode, width,
+	    streams, sc->sc_fwver,
 	    (ic->ic_flags & IEEE80211_F_PMGTON) != 0 ? "on" : "off",
 	    (ni->ni_flags & IEEE80211_NODE_UAPSD) != 0 ? " (uAPSD)" : "",
 	    sc->sc_use_mld_api ? ", MLD commands" : "",
-	    (ni->ni_flags & IEEE80211_NODE_HECAP) != 0
-	    && (ni->ni_flags & IEEE80211_NODE_HE) == 0 ? " (AP has HE)" : "");
+	    (ni->ni_flags & IEEE80211_NODE_HEOFF) != 0 ?
+	    ", without HE after it failed here" :
+	    (ni->ni_flags & IEEE80211_NODE_HECAP) != 0 &&
+	    (ni->ni_flags & IEEE80211_NODE_HE) == 0 ? " (AP has HE)" : "");
 }
 // SPDX-SnippetEnd
 
@@ -10826,7 +11106,7 @@ iwx_init(struct ifnet *ifp)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 jmgasper
 	// SPDX-License-Identifier: MIT
-	if (IWX_ENABLE_HE_ASSOCIATION && sc->sc_nvm.sku_cap_11ax_enable)
+	if (iwx_he_supported(sc))
 		iwx_setup_he_rates(sc);
 	// SPDX-SnippetEnd
 
@@ -11948,6 +12228,12 @@ iwx_rx_pkt(struct iwx_softc *sc, struct iwx_rx_data *data, struct mbuf_list *ml)
 				    "notification 0x%x\n",
 				    DEVNAME(sc), code);
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			/* not a failure of the card, see iwx_init_task() */
+			sc->sc_channel_switch = 1;
+			// SPDX-SnippetEnd
 			if ((sc->sc_flags & IWX_FLAG_SHUTDOWN) == 0)
 				task_add(systq, &sc->init_task);
 			break;
@@ -12828,11 +13114,6 @@ static const struct iwx_dev_info iwx_dev_info_table[] = {
 		      IWX_CFG_RF_TYPE_GF, IWX_CFG_ANY,
 		      IWX_CFG_ANY, IWX_CFG_ANY, IWX_CFG_CDB,
 		      IWX_CFG_ANY, iwx_cfg_ma_b0_gf4_a0), /* ax211 */
-	_IWX_DEV_INFO(IWX_CFG_ANY, IWX_CFG_ANY,
-		      IWX_CFG_MAC_TYPE_MA, IWX_CFG_ANY,
-		      IWX_CFG_RF_TYPE_FM, IWX_CFG_ANY,
-		      IWX_CFG_ANY, IWX_CFG_ANY, IWX_CFG_NO_CDB,
-		      IWX_CFG_ANY, iwx_cfg_ma_a0_fm_a0), /* ax231 */
 };
 
 int
@@ -12889,7 +13170,7 @@ iwx_preinit(struct iwx_softc *sc)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 jmgasper
 	// SPDX-License-Identifier: MIT
-	if (IWX_ENABLE_HE_ASSOCIATION && sc->sc_nvm.sku_cap_11ax_enable)
+	if (iwx_he_supported(sc))
 		iwx_setup_he_rates(sc);
 	// SPDX-SnippetEnd
 
@@ -13275,6 +13556,17 @@ iwx_attach(struct device *parent, struct device *self, void *aux)
 		sc->sc_imr_enabled = 1;
 		break;
 	case PCI_PRODUCT_INTEL_WL_22500_14:
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		/* Intel never published firmware for this pair (if_iwxvar.h). */
+		if (IWX_CSR_HW_RFID_TYPE(sc->sc_hw_rf_id) ==
+		    IWX_CFG_RF_TYPE_FM) {
+			printf("%s: no firmware exists for radio type 0x%x\n",
+			    DEVNAME(sc), IWX_CSR_HW_RFID_TYPE(sc->sc_hw_rf_id));
+			goto fail;
+		}
+		// SPDX-SnippetEnd
 		sc->sc_fwname = IWX_MA_B_GF_A_FW;
 		sc->sc_pnvm_name = IWX_MA_B_GF_A_PNVM;
 		sc->sc_device_family = IWX_DEVICE_FAMILY_AX210;
@@ -13603,6 +13895,15 @@ iwx_init_task(void *arg1)
 		if (iwx_hw_error_may_restart(sc))
 			fatal = 0;
 	}
+	// SPDX-SnippetEnd
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	/* If this was with HE, join that network without it next. */
+	if (!fatal && !sc->sc_channel_switch)
+		ieee80211_he_join_failed(&sc->sc_ic);
+	sc->sc_channel_switch = 0;
 	// SPDX-SnippetEnd
 
 	if (ifp->if_flags & IFF_RUNNING)

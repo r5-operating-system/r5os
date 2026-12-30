@@ -1329,13 +1329,30 @@ ieee80211_add_vhtcaps(u_int8_t *frm, struct ieee80211com *ic)
  * This uses the Extension element format (EID 255) with the
  * IEEE80211_ELEMID_EXT_HECAPS extension ID.
  */
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 u_int8_t *
-ieee80211_add_hecaps(u_int8_t *frm, struct ieee80211com *ic)
+ieee80211_add_hecaps(u_int8_t *frm, struct ieee80211com *ic,
+    const struct ieee80211_node *ni)
+// SPDX-SnippetEnd
 {
 	u_int8_t phycap0;
 	int mcslen;
 
 	phycap0 = ic->ic_he_phy_cap[0];
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	/*
+	 * Each band has its own width bits and the others are reserved. The
+	 * ones of 160 MHz also say how long the element is.
+	 */
+	if (ni->ni_chan != NULL && IEEE80211_IS_CHAN_2GHZ(ni->ni_chan))
+		phycap0 &= IEEE80211_HE_PHYCAP0_CHAN_WIDTH_40_IN_2G;
+	else
+		phycap0 &= ~IEEE80211_HE_PHYCAP0_CHAN_WIDTH_40_IN_2G;
+	// SPDX-SnippetEnd
 	mcslen = IEEE80211_HE_MCS_NSS_SIZE(phycap0);
 
 	*frm++ = IEEE80211_ELEMID_EXTENSION;
@@ -1345,6 +1362,11 @@ ieee80211_add_hecaps(u_int8_t *frm, struct ieee80211com *ic)
 	memcpy(frm, ic->ic_he_mac_cap, IEEE80211_HE_MAC_CAPS_LEN);
 	frm += IEEE80211_HE_MAC_CAPS_LEN;
 	memcpy(frm, ic->ic_he_phy_cap, IEEE80211_HE_PHY_CAPS_LEN);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	frm[0] = phycap0;
+	// SPDX-SnippetEnd
 	frm += IEEE80211_HE_PHY_CAPS_LEN;
 
 	LE_WRITE_2(frm, ic->ic_he_rxmcs_80); frm += 2;
@@ -1454,8 +1476,12 @@ ieee80211_get_probe_req(struct ieee80211com *ic, struct ieee80211_node *ni)
 	}
 	if (addvht)
 		frm = ieee80211_add_vhtcaps(frm, ic);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if (hecapslen)
-		frm = ieee80211_add_hecaps(frm, ic);
+		frm = ieee80211_add_hecaps(frm, ic, ni);
+	// SPDX-SnippetEnd
 
 	m->m_pkthdr.len = m->m_len = frm - mtod(m, u_int8_t *);
 
@@ -1631,6 +1657,13 @@ ieee80211_get_assoc_req(struct ieee80211com *ic, struct ieee80211_node *ni,
 	if ((ni->ni_flags & IEEE80211_NODE_HECAP) == 0)
 		hecapslen = 0;
 	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	/* See ieee80211_he_join_start(). */
+	if ((ni->ni_flags & IEEE80211_NODE_HEOFF) != 0)
+		hecapslen = 0;
+	// SPDX-SnippetEnd
 
 	/* Keep QoS Capability aligned with ieee80211_add_wme_info(). */
 	addwme = (ni->ni_flags & IEEE80211_NODE_QOS) &&
@@ -1691,8 +1724,12 @@ ieee80211_get_assoc_req(struct ieee80211com *ic, struct ieee80211_node *ni,
 		frm = ieee80211_add_wme_info(frm, ic);
 	if (addvht)
 		frm = ieee80211_add_vhtcaps(frm, ic);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if (hecapslen)
-		frm = ieee80211_add_hecaps(frm, ic);
+		frm = ieee80211_add_hecaps(frm, ic, ni);
+	// SPDX-SnippetEnd
 
 	m->m_pkthdr.len = m->m_len = frm - mtod(m, u_int8_t *);
 

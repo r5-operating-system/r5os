@@ -82,6 +82,8 @@ static int sFailures;
 static int sChecks;
 static int sSetKeyError;
 static int sAggregateError;
+static int sRequests;
+static bool sRequestHadHE;
 static uint64_t sRandom = 0x9e3779b97f4a7c15ULL;
 
 static const uint8_t kStation[6] = { 0x02, 0x52, 0x35, 0, 0, 1 };
@@ -336,6 +338,34 @@ node_alloc(struct ieee80211com* ic)
 }
 
 
+// Whether the last association request had HE capabilities.
+static void
+look_at_request(struct mbuf* m)
+{
+	const uint8_t* data = mtod(m, const uint8_t*);
+	int type = data[0] & 0xfc, at = 24 + 4;
+	if (type != IEEE80211_FC0_SUBTYPE_ASSOC_REQ
+		&& type != IEEE80211_FC0_SUBTYPE_REASSOC_REQ)
+		return;
+	if (type == IEEE80211_FC0_SUBTYPE_REASSOC_REQ)
+		at += 6;
+	CHECK(m->m_len == m->m_pkthdr.len);
+	sRequests++;
+	sRequestHadHE = false;
+	for (; at + 2 < m->m_len; at += 2 + data[at + 1]) {
+		if (data[at] == 255 && data[at + 2] == 35) {
+			// as long as its width bits say, and no PPE thresholds
+			CHECK(data[at + 1] == 1 + 6 + 11 + 4
+				+ ((data[at + 9] & 0x08) != 0 ? 4 : 0));
+			// the 2.4 GHz bit is not for this band
+			CHECK((data[at + 9] & 0x02) == 0);
+			sRequestHadHE = true;
+		}
+	}
+	CHECK(at == m->m_len);
+}
+
+
 static void
 drain(void)
 {
@@ -345,6 +375,8 @@ drain(void)
 	for (i = 0; i < 2; i++) {
 		while ((m = mq_dequeue(queues[i])) != NULL) {
 			struct ieee80211_node* node = m->m_pkthdr.ph_cookie;
+			if (i == 0)
+				look_at_request(m);
 			if (node != NULL)
 				ieee80211_release_node(sIC, node);
 			m_freem(m);
@@ -450,6 +482,8 @@ to_state(enum ieee80211_state state, bool secure)
 	ieee80211_new_state(sIC, IEEE80211_S_INIT, -1);
 	drain();
 	sIC->ic_flags &= ~IEEE80211_F_RSNON;
+	// forget earlier joins that these tests did not finish
+	memset(sIC->ic_he_joins, 0, sizeof(sIC->ic_he_joins));
 	if (state == IEEE80211_S_INIT)
 		return;
 	// a driver tunes its card before it scans
@@ -633,6 +667,274 @@ test_association(void)
 	CHECK(sIC->ic_state == IEEE80211_S_RUN);
 	CHECK((sIC->ic_bss->ni_flags & IEEE80211_NODE_HE) == 0);
 	CHECK(sIC->ic_curmode == IEEE80211_MODE_11AC);
+}
+
+
+// Joins the access point as heard in beacon, up to the association request.
+static struct ieee80211_node*
+join(const struct frame* beacon)
+{
+	struct ieee80211_node* node;
+
+	ieee80211_new_state(sIC, IEEE80211_S_INIT, -1);
+	drain();
+	sIC->ic_bss->ni_chan = &sIC->ic_channels[36];
+	ieee80211_new_state(sIC, IEEE80211_S_SCAN, -1);
+	drain();
+	receive(beacon, 0);
+	node = scan_node();
+	CHECK(node != NULL);
+	if (node == NULL)
+		return sIC->ic_bss;
+	ieee80211_node_join_bss(sIC, node);
+	drain();
+	CHECK(sIC->ic_state == IEEE80211_S_AUTH);
+	sRequests = 0;
+	ieee80211_new_state(sIC, IEEE80211_S_ASSOC, -1);
+	drain();
+	CHECK(sRequests == 1);
+	return sIC->ic_bss;
+}
+
+
+static void
+plain_beacon(struct frame* frame)
+{
+	beacon_head(frame, IEEE80211_FC0_SUBTYPE_BEACON);
+	common_elements(frame, 36);
+	ht_elements(frame, 36);
+	vht_elements(frame, 1, 42, 50);
+}
+
+
+static void
+test_he_answer(void)
+{
+	static const int kWidths[] = { 0x04, 0x0c, 0x1c };
+	struct ieee80211_node* bss;
+	struct frame frame, plain, with;
+	int i, cut, before;
+
+	plain_beacon(&plain);
+	full_beacon(&with, IEEE80211_FC0_SUBTYPE_BEACON);
+
+	// The beacon has HE and the answer has not: no HE.
+	to_state(IEEE80211_S_INIT, false);
+	bss = join(&with);
+	CHECK(sRequestHadHE);
+	CHECK(bss->ni_he_basic_mcs == 0xfffa);
+	association_response(&frame, false);
+	receive(&frame, 0);
+	CHECK(sIC->ic_state == IEEE80211_S_RUN);
+	CHECK((bss->ni_flags & (IEEE80211_NODE_HE | IEEE80211_NODE_HECAP)) == 0);
+	CHECK((bss->ni_flags & IEEE80211_NODE_VHT) != 0);
+	CHECK(sIC->ic_curmode == IEEE80211_MODE_11AC);
+
+	// a whole element, and one that is a byte shorter each time
+	for (i = 0; i < 3; i++) {
+		for (cut = 0; cut <= 6 + 11 + 4 * (i + 1) + 1; cut++) {
+			int claim;
+			for (claim = 0; claim < 2; claim++) {
+				to_state(IEEE80211_S_INIT, false);
+				bss = join(&with);
+				association_response(&frame, false);
+				before = frame.length;
+				he_capabilities(&frame, kWidths[i], -1, cut);
+				if (claim != 0)
+					frame.data[before + 1] = 200;
+				receive(&frame, 0);
+				CHECK((sIC->ic_state == IEEE80211_S_RUN
+					&& (bss->ni_flags & IEEE80211_NODE_HE) != 0)
+						== (cut == 0 && claim == 0));
+				CHECK((bss->ni_flags & IEEE80211_NODE_HECAP) == 0
+					|| cut == 0);
+			}
+		}
+	}
+
+	// An access point without HE gets no HE request, and HE in its answer
+	// all the same is not used.
+	to_state(IEEE80211_S_INIT, false);
+	bss = join(&plain);
+	CHECK(!sRequestHadHE);
+	association_response(&frame, true);
+	receive(&frame, 0);
+	CHECK(sIC->ic_state == IEEE80211_S_RUN);
+	CHECK((bss->ni_flags & IEEE80211_NODE_HE) == 0);
+
+	// It gets HE: on the next join, and not under a running link.
+	receive(&with, 0);
+	CHECK((bss->ni_flags & IEEE80211_NODE_HE) == 0);
+	bss = join(&with);
+	CHECK(sRequestHadHE);
+	association_response(&frame, true);
+	receive(&frame, 0);
+	CHECK((bss->ni_flags & IEEE80211_NODE_HE) != 0);
+	CHECK(sIC->ic_curmode == IEEE80211_MODE_11AX);
+
+	// and loses it again
+	receive(&plain, 0);
+	CHECK((bss->ni_flags & IEEE80211_NODE_HE) != 0);
+	bss = join(&plain);
+	CHECK(!sRequestHadHE);
+	association_response(&frame, false);
+	receive(&frame, 0);
+	CHECK((bss->ni_flags & IEEE80211_NODE_HE) == 0);
+	CHECK(sIC->ic_curmode == IEEE80211_MODE_11AC);
+}
+
+
+static void
+test_he_width(void)
+{
+	static const struct {
+		int		phy0;		// of the access point
+		int		vhtWidth, center0, center1;
+		bool	above;		// the network has a second 20 MHz channel
+		int		expected;
+	} kCases[] = {
+		{ 0x0c, 1, 42, 50, true, 160 },
+		{ 0x0c, 1, 42, 0, true, 80 },
+		{ 0x0c, 0, 0, 0, true, 40 },
+		{ 0x0c, 0, 0, 0, false, 20 },
+		{ 0x04, 1, 42, 50, true, 80 },
+		{ 0x04, 0, 0, 0, true, 40 },
+		{ 0x00, 1, 42, 50, true, 20 },
+		// the bit for 40 MHz in the other band
+		{ 0x02, 1, 42, 0, true, 20 },
+	};
+	struct ieee80211_node* bss;
+	struct frame frame;
+	unsigned i;
+
+	for (i = 0; i < sizeof(kCases) / sizeof(kCases[0]); i++) {
+		int at;
+		to_state(IEEE80211_S_ASSOC, false);
+		bss = sIC->ic_bss;
+		management(&frame, IEEE80211_FC0_SUBTYPE_ASSOC_RESP, kStation, 9);
+		add_bytes(&frame, 6, 0x11, 0, 0, 0, 0x01, 0xc0);
+		add_bytes(&frame, 10, 1, 8, 0x8c, 0x12, 0x98, 0x24, 0xb0, 0x48, 0x60,
+			0x6c);
+		at = frame.length;
+		ht_elements(&frame, 36);
+		if (!kCases[i].above)
+			frame.data[at + 28 + 3] = 0;
+		vht_elements(&frame, kCases[i].vhtWidth, kCases[i].center0,
+			kCases[i].center1);
+		he_capabilities(&frame, kCases[i].phy0, -1, 0);
+		receive(&frame, 0);
+		CHECK(sIC->ic_state == IEEE80211_S_RUN);
+		CHECK((bss->ni_flags & IEEE80211_NODE_HE) != 0);
+		if (ieee80211_node_he_width(bss) != kCases[i].expected)
+			host_printf("case %u: %d MHz\n", i, ieee80211_node_he_width(bss));
+		CHECK(ieee80211_node_he_width(bss) == kCases[i].expected);
+	}
+
+	// 2.4 GHz has a bit of its own
+	to_state(IEEE80211_S_RUN, false);
+	bss = sIC->ic_bss;
+	bss->ni_chan = &sIC->ic_channels[1];
+	bss->ni_vht_chan_width = IEEE80211_VHTOP0_CHAN_WIDTH_HT;
+	bss->ni_he_phy_cap[0] = 0x0c;
+	CHECK(ieee80211_node_he_width(bss) == 20);
+	bss->ni_chan = &sIC->ic_channels[36];
+}
+
+
+// The way back to Wi-Fi 5 when a join with HE gives no link.
+static void
+test_he_fallback(void)
+{
+	struct ieee80211_node* bss;
+	struct frame frame, with;
+	int i, round;
+
+	full_beacon(&with, IEEE80211_FC0_SUBTYPE_BEACON);
+	to_state(IEEE80211_S_INIT, false);
+
+	// No answer at all: with, with, without, and then again with HE.
+	for (round = 0; round < 2; round++) {
+		join(&with);
+		CHECK(sRequestHadHE);
+		join(&with);
+		CHECK(sRequestHadHE);
+		join(&with);
+		CHECK(!sRequestHadHE);
+	}
+
+	// Without HE it works, so it stays like that for this access point.
+	for (i = 0; i < 3; i++) {
+		association_response(&frame, false);
+		receive(&frame, 0);
+		CHECK(sIC->ic_state == IEEE80211_S_RUN);
+		CHECK((sIC->ic_bss->ni_flags & IEEE80211_NODE_HE) == 0);
+		CHECK((sIC->ic_bss->ni_flags & IEEE80211_NODE_VHT) != 0);
+		CHECK(sIC->ic_curmode == IEEE80211_MODE_11AC);
+		join(&with);
+		CHECK(!sRequestHadHE);
+	}
+	association_response(&frame, true);
+	receive(&frame, 0);
+	CHECK((sIC->ic_bss->ni_flags & IEEE80211_NODE_HE) == 0);
+
+	// An hour later HE gets another chance.
+	for (i = 0; i < IEEE80211_HE_JOIN_APS; i++)
+		sIC->ic_he_joins[i].hj_time -= IEEE80211_HE_JOIN_FORGET + 1;
+	bss = join(&with);
+	CHECK(sRequestHadHE);
+	association_response(&frame, true);
+	receive(&frame, 0);
+	CHECK((bss->ni_flags & IEEE80211_NODE_HE) != 0);
+
+	// A link clears the count: any number of joins that work keep HE.
+	for (i = 0; i < 5; i++) {
+		bss = join(&with);
+		CHECK(sRequestHadHE);
+		association_response(&frame, true);
+		receive(&frame, 0);
+		CHECK((bss->ni_flags & IEEE80211_NODE_HE) != 0);
+	}
+
+	// The card stops while it uses HE: the next join is without.
+	ieee80211_he_join_failed(sIC);
+	bss = join(&with);
+	CHECK(!sRequestHadHE);
+	association_response(&frame, false);
+	receive(&frame, 0);
+	CHECK(sIC->ic_state == IEEE80211_S_RUN);
+
+	// With WPA the association is not the link yet, the keys are.
+	to_state(IEEE80211_S_INIT, false);
+	for (i = 0; i < 3; i++) {
+		bss = join(&with);
+		CHECK(sRequestHadHE == (i < 2));
+		sIC->ic_flags |= IEEE80211_F_RSNON;
+		association_response(&frame, sRequestHadHE);
+		receive(&frame, 0);
+		CHECK(sIC->ic_state == IEEE80211_S_RUN);
+		if (i < 2)
+			sIC->ic_flags &= ~IEEE80211_F_RSNON;
+	}
+	ieee80211_set_link_state(sIC, LINK_STATE_UP);
+	sIC->ic_flags &= ~IEEE80211_F_RSNON;
+	join(&with);
+	CHECK(!sRequestHadHE);
+
+	// More access points than places: the oldest one is forgotten.
+	to_state(IEEE80211_S_INIT, false);
+	join(&with);
+	join(&with);
+	for (i = 0; i < IEEE80211_HE_JOIN_APS; i++) {
+		struct ieee80211_node other = *sIC->ic_bss;
+		other.ni_bssid[5] = 100 + i;
+		ieee80211_he_join_start(sIC, &other);
+		CHECK((other.ni_flags & IEEE80211_NODE_HEOFF) == 0);
+		// the test takes no time, so make the others newer
+		sIC->ic_he_joins[(i + 1) % IEEE80211_HE_JOIN_APS].hj_time += i + 1;
+	}
+	join(&with);
+	CHECK(sRequestHadHE);
+	to_state(IEEE80211_S_INIT, false);
 }
 
 
@@ -1070,6 +1372,9 @@ main(int argc, char** argv)
 		{ "he", test_he_elements },
 		{ "association", test_association },
 		{ "width", test_vht_width },
+		{ "he answer", test_he_answer },
+		{ "he width", test_he_width },
+		{ "he fallback", test_he_fallback },
 		{ "reorder", test_reorder },
 		{ "disassociation", test_disassociation_in_reorder },
 		{ "timers", test_due_timers },

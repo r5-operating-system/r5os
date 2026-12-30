@@ -482,6 +482,11 @@ struct ieee80211_node {
 #define IEEE80211_NODE_HECAP		0x400000 /* claims to support HE */
 #define IEEE80211_NODE_CSA		0x800000 /* channel switch announced */
 #define IEEE80211_NODE_UAPSD		0x1000000 /* uAPSD negotiated */
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#define IEEE80211_NODE_HEOFF		0x2000000 /* join without HE, HE failed here */
+// SPDX-SnippetEnd
 
 	/* If not NULL, this function gets called when ni_refcnt hits zero. */
 	void			(*ni_unref_cb)(struct ieee80211com *,
@@ -734,6 +739,11 @@ int ieee80211_setup_vhtop(struct ieee80211_node *, const uint8_t *,
 void ieee80211_setup_hecaps(struct ieee80211_node *, const uint8_t *,
     uint8_t);
 void ieee80211_clear_hecaps(struct ieee80211_node *);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+int ieee80211_node_he_width(struct ieee80211_node *);
+// SPDX-SnippetEnd
 int ieee80211_setup_heop(struct ieee80211_node *, const uint8_t *,
     uint8_t, int);
 int ieee80211_setup_rates(struct ieee80211com *,

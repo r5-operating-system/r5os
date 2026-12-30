@@ -2,7 +2,7 @@
 
 30 Dec 2026, r5os#6328. This is the comparison that the Haiku merge of 27 Dec (r5os#6376) left for its own round.
 
-**The result in short.** R5's copies now have everything from Haiku's new version, and R5's own work on top. Two repairs that OpenBSD made on 26 Dec, and that Haiku does not have yet, are in too. Wi-Fi 6 stays off, as it was. None of this has been on a real Wi-Fi card.
+**The result in short.** R5's copies now have everything from Haiku's new version, and R5's own work on top. Two repairs that OpenBSD made on 26 Dec, and that Haiku does not have yet, are in too. The image gets newer Intel firmware, and Wi-Fi 6 is on for a card that says it can do it (both decided by the owner on 30 Dec). **None of this has been on a real Wi-Fi card, and Wi-Fi 6 has never run on an Intel card.**
 
 ## What was compared
 
@@ -54,7 +54,7 @@ These come first. The access point, or somebody who acts like one, decides what 
 | Channel switch announced by the access point | Ignored | A beacon that announces one is not used to join, and the driver handles the rest | Haiku | source |
 | Probe request | Tested the HT capabilities before it added the VHT ones | Tests the right ones | Haiku | source |
 | Power save per kind of traffic (uAPSD) | No | Yes | Haiku | source |
-| 2.4 GHz protection with a Wi-Fi 6 mode | Not handled | Handled | Haiku | Only matters when Wi-Fi 6 is on |
+| 2.4 GHz protection with a Wi-Fi 6 mode | Not handled | Handled | Haiku | source |
 | Element 36 "supported channels", flag `0x40` | Wrong numbers | The numbers of the standard | Haiku | OpenBSD `9760210ebc19` |
 | WPA with 802.1X and SHA-256 in the list of networks | Tests the wrong constant | Right one | Haiku | OpenBSD `0b38266f65ea` |
 | Join (`SIOCS80211JOIN`) | Whole WPA setting in one call | Adds the network first, then resets | Both | Haiku's order, R5's settings |
@@ -68,9 +68,9 @@ These come first. The access point, or somebody who acts like one, decides what 
 | Part | R5 before | New Haiku (the same as OpenBSD) | Chosen | Why |
 |---|---|---|---|---|
 | Power save | Off | On, level 3 | Haiku | Linux has it on too, unless its power scheme is "always on". **New on this hardware**, so it is on the test card |
-| Newer firmware commands: scan 17, station 2, alive 7, statistics | No | Yes | Haiku | Needed by newer firmware. The files in the image use scan 15 and 16, station 1 and alive 6, which the driver still speaks |
-| Wi-Fi 7 cards `0x7740`, `0x4d40` (Bz) | No | Yes, only with radio type GF | Haiku, corrected | Haiku has the check on the radio in `iwx_match()`, which only OpenBSD compiles. R5 has it in `iwx_attach()`. The cards need firmware that R5's package does not have, see "Open" |
-| Name of the firmware for `ma` cards | `iwx-ma-a0-hr-b0-83` | Version 89 | R5, corrected | The package in the image (2025_02_11) has `iwx-ma-b0-hr-b0-83`, not the old name and no 89. For `ma-a0-fm-a0` it has no file at all, so that name stays at 83 |
+| Newer firmware commands: scan 17, station 2, alive 7, statistics | No | Yes | Haiku | Needed by newer firmware. The table under "Firmware" says which file uses what |
+| Wi-Fi 7 cards `0x7740`, `0x4d40` (Bz) | No | Yes, only with radio type GF | Haiku, corrected | Haiku has the check on the radio in `iwx_match()`, which only OpenBSD compiles. R5 has it in `iwx_attach()`. The firmware for them is in the package now (`iwx-bz-b0-gf-a0-100`) |
+| Name of the firmware for `ma` cards | `iwx-ma-a0-hr-b0-83` | Version 89 | Haiku | R5's own firmware package has 89. Intel never published a file for `ma-a0-fm-a0`, so the driver no longer claims a card with that radio |
 | Two antennas (MIMO), STBC, longer packets | Assumed | Only when card and firmware have it | Haiku, also for R5's Wi-Fi 6 rates | source |
 | Channel context | Kept | Added when it joins, removed when it leaves | Haiku | source |
 | Width of the channel | Changed at once | Rates down before the channel gets narrower, up after it gets wider | Haiku | source |
@@ -81,7 +81,8 @@ These come first. The access point, or somebody who acts like one, decides what 
 | Restart after a hardware error (3 in 300 s) and after a stuck queue (3) | Yes | No | R5 | Haiku's new flag had the same value as R5's (`0x800`), so R5's is `0x1000` now |
 | Width value for a station on 80 MHz | Exactly 80 | 40 and 80 together, which is the value of 160 | R5 | Linux 6.12 sends what OpenBSD sends (`mvm/sta.c:163-178`). `sta.h` calls it "up to". Nothing shows that either is better, so what ran on the test computer stays |
 | Which mode, width and power save were agreed | One line in the log | Not there | R5, longer | It is what the test card reads |
-| Wi-Fi 6 association (`IWX_ENABLE_HE_ASSOCIATION`) | Off | No Wi-Fi 6 association | R5, off | Never tried on a card. The reason in the old comment (#5614) is gone: that freeze was the processor's power control |
+| Setting the antennas (`RLC_CONFIG_CMD`) | Only for version 2 of the command | The same | R5, new | The firmware for Bz has version 3, so nobody would tell it which antennas to use. Linux sends the command from version 2 on (`mvm/phy-ctxt.c`) |
+| Wi-Fi 6 association | Off | No Wi-Fi 6 association | R5, on | By what the card reports, see "Wi-Fi 6" |
 
 An independent review of the result found three more things in the driver. All are repaired:
 
@@ -102,11 +103,58 @@ R5 cannot join a network that only takes WPA3 with an Intel card. A network with
 
 OpenBSD finished WPA3 on 6 Dec 2026 (`13850e13b5ad`, `f6e45581fe8b`, and `38f7d67bb4aa` after it). It takes 17 files, changes to the calls between programs and driver, and code for an elliptic curve in the kernel. Haiku took one file of it, without the rest. It is new work and not a difference to choose between, so it gets an issue of its own.
 
-## Before Wi-Fi 6 is turned on
+## Firmware
 
-- When an association answer has no HE element, the one from the beacon stays.
-- Wi-Fi 6 stops at 80 MHz, while Wi-Fi 5 can now use 160. The two have to agree.
-- It needs a card, both bands, and an hour of traffic.
+HaikuPorts' package `intel_wifi_firmwares` is from February 2025. R5 makes its own under the same name in `distro/wifi-firmware`, so it takes the place of the old one. The files come unchanged from linux-firmware `20261224`; `firmware.tsv` has the commit and the SHA-256 of each. `check-names.py` takes every name in the driver and stops the packing when a file is missing.
+
+- A card that worked keeps the same file, byte for byte.
+- `ma` cards go from 83 to 89, the version OpenBSD's driver is written for. Bz gets 100. Both have their `.pnvm` file.
+
+What the files say about their commands, read from the files themselves:
+
+| Command | Qu, QuZ, cc (77) | so, ty (77) | ma (89) | Bz (100) | The driver |
+|---|---|---|---|---|---|
+| Scan | 15 | 15 | 17 | 17 | all |
+| PHY context | 4 | 4 | 4 | 4 | 3 and 4 |
+| Antennas (RLC) | 2 | 2 | 2 | 3 | from 2 on, repaired |
+| Send a frame | 9 | 10 | 10 | 10 | all |
+| Country (group 1, `0xc8`) | 5 | 5 or 6 | 5 or 6 | 6 | one layout for both |
+| Alive | 6 | 6 | 6 | 7 | both |
+| Station, MAC and link | not used | not used | 1, 2, 2 | 2, 3, 7 | all; the later versions only use bytes that were reserved |
+| Wi-Fi 6 station (`STA_HE_CTXT_CMD`) | 2 | 2 | not there | not there | 1 to 3, or the link and station commands |
+| Rate control | 4 | 4 | 4 | 4 | 3 and 4 |
+
+## Wi-Fi 6
+
+Haiku and OpenBSD can read the Wi-Fi 6 elements, but have no Wi-Fi 6 association for these cards. What is here is jmgasper's code (air/OS) with R5's changes, compared with Linux 6.12 and 7.0.
+
+**When it is on.** The card's own memory says that it has 802.11ax, and the firmware has a command for it that the driver knows. There is no list of computers or cards. A card without it goes the same way as before.
+
+**What the access point says counts.**
+
+- A request offers Wi-Fi 6 only when the beacon or probe answer had it.
+- The association answer decides. Without a whole and valid HE element in it, the network becomes one of Wi-Fi 5 or 4. OpenBSD leaves the element of the beacon in force there; Linux turns HE off, as R5 does now.
+- HE that was not asked for is not used.
+
+**160 MHz.** Wi-Fi 6 offers it when the card has a channel for it, which is the same rule as for Wi-Fi 5. The two share one width. When an access point has 160 MHz for Wi-Fi 5 and not for Wi-Fi 6, the frames stop at 80.
+
+**The way back.** Neither Haiku nor OpenBSD has one, so this is new (`ieee80211_he_join_start()`).
+
+1. A join counts as failed until there is a link: with a password that is when the keys are in, without one when the association is.
+2. After two failed joins in a row, the third request to that access point has no Wi-Fi 6 in it. The log says so.
+3. When that gives a link, Wi-Fi 6 stays off for that access point for an hour, for the last eight access points. When it fails too, Wi-Fi 6 was not the reason (a wrong password, for example), and the next join offers it again.
+4. When the card or its firmware stops while it uses Wi-Fi 6, the next join is without it at once.
+
+It does not see a link that is there but slow or loses packets.
+
+**Repaired in the code that was off:**
+
+- The driver looked for `API_MBSSID_HE` in the wrong list, so it sent the short form of the Wi-Fi 6 command to firmware that wants the long one. All the files in the image have that flag.
+- `ma` and Bz have no such command. The driver sent it all the same. They get the settings in the link and station commands, as in Linux.
+- The rate control was told that packets have length 0, and used the Wi-Fi 5 flag for STBC.
+- The card did not tell the access point how much time it needs after a frame (16 µs), and did not pass on what the access point can take: a block ack of 32 bits, control fields, longer aggregates.
+
+**Not offered to the access point:** target wake time, MU-EDCA values, multiple BSSIDs in one beacon. 6 GHz is not there either; the network code has no numbers for those channels.
 
 ## Touchpads: Haiku's GPIO drivers and I2C interrupts
 
@@ -140,7 +188,7 @@ Reasons not to take them, all from reading the source:
 
 `scripts/test-wifi-openbsd.sh`, in WSL, compiles the whole stack with the files of this checkout and sends it made-up frames, with AddressSanitizer and UBSan.
 
-- Ten tests: HE elements, association, channel width, reordering, a connection that ends during reordering, timers that are due while something else has the lock, packets of packets, decryption, saved networks, rates.
+- Thirteen tests: HE elements in a beacon and in an association answer (whole, a byte shorter each time, with a wrong length), an access point that gets or loses Wi-Fi 6, 20, 40, 80 and 160 MHz with it, the way back after a failed join, association, channel width, reordering, a connection that ends during reordering, timers that are due while something else has the lock, packets of packets, decryption, saved networks, rates.
 - Random frames from a beacon, an association answer, action, data, key and block ack frames with bytes changed or cut off, in every state, with timers and failing keys.
 
 Not in it: the driver. A made-up card for it does not exist, so the driver was only compiled and read.
@@ -148,6 +196,6 @@ Not in it: the driver. A made-up card for it does not exist, so the driver was o
 ## Open
 
 - Real Wi-Fi: everything. The test card is in the pull request.
-- Firmware for Bz cards and version 89 for `ma` cards: a newer firmware package.
+- Wi-Fi 6 on a card: it has only been compiled, read, and tested in the network code with made-up frames.
 - WPA3 for Intel cards.
 - Not looked into: access point mode and ad-hoc mode, which R5 does not offer; `iwm` (`idualwifi7260`) and `wpi`, which use the same stack and were only compiled.

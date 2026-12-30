@@ -5231,6 +5231,19 @@ struct iwx_he_sta_context_cmd_v3 {
 } __packed;
 // SPDX-SnippetEnd
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/* in htc_flags of the HE station context and of the station command */
+#define IWX_HE_HTC_SUPPORT		(1 << 0)
+#define IWX_HE_HTC_BSR_SUPP		(1 << 4)
+#define IWX_HE_HTC_OMI_SUPP		(1 << 5)
+#define IWX_HE_HTC_BQR_SUPP		(1 << 6)
+
+/* in flags of the link command */
+#define IWX_LINK_FLG_BSS_COLOR_DIS	(1 << 0)
+// SPDX-SnippetEnd
+
 /**
  * struct iwx_mvm_sta_cfg_cmd - cmd structure to add a peer sta to the uCode's
  *	station table

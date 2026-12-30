@@ -238,6 +238,25 @@ struct ieee80211_defrag {
 
 struct ieee80211_node_switch_bss_arg;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*
+ * How joining an access point with HE went. HE is new and access points
+ * differ: after IEEE80211_HE_JOIN_TRIES joins in a row that did not lead to a
+ * working link, the next one is without HE.
+ */
+#define IEEE80211_HE_JOIN_TRIES		2
+#define IEEE80211_HE_JOIN_APS		8
+#define IEEE80211_HE_JOIN_FORGET	3600	/* in seconds */
+
+struct ieee80211_he_join {
+	int64_t			hj_time;	/* last use, in seconds */
+	u_int8_t		hj_bssid[IEEE80211_ADDR_LEN];
+	u_int8_t		hj_tries;	/* joins without a link so far */
+};
+// SPDX-SnippetEnd
+
 struct ieee80211com {
 	struct {
 		struct 	ifnet ac_if;
@@ -418,6 +437,11 @@ struct ieee80211com {
 	uint16_t		ic_he_txmcs_80p80;
 
 	TAILQ_HEAD(, ieee80211_ess)	 ic_ess;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	struct ieee80211_he_join	ic_he_joins[IEEE80211_HE_JOIN_APS];
+	// SPDX-SnippetEnd
 };
 #define	ic_if		ic_ac.ac_if
 #define	ic_softc	ic_if.if_softc

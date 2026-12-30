@@ -3092,6 +3092,47 @@ ieee80211_clear_hecaps(struct ieee80211_node *ni)
 }
 // SPDX-SnippetEnd
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*
+ * The widest frames, in MHz, for an access point we use HE with: the width of
+ * the network, as far as its HE capabilities have that width in this band.
+ */
+int
+ieee80211_node_he_width(struct ieee80211_node *ni)
+{
+	const uint8_t phycap0 = ni->ni_he_phy_cap[0];
+	int width = 20;
+
+	switch (ieee80211_node_vht_channel_width(ni)) {
+	case IEEE80211_VHTOP0_CHAN_WIDTH_160:
+		width = 160;
+		break;
+	case IEEE80211_VHTOP0_CHAN_WIDTH_80:
+		width = 80;
+		break;
+	default:
+		if (ieee80211_node_ht_secondary_channel_offset(ni) !=
+		    IEEE80211_HTOP0_SCO_SCN)
+			width = 40;
+		break;
+	}
+
+	if (IEEE80211_IS_CHAN_2GHZ(ni->ni_chan)) {
+		if ((phycap0 & IEEE80211_HE_PHYCAP0_CHAN_WIDTH_40_IN_2G) == 0)
+			width = 20;
+		return width;
+	}
+	if (width == 160 &&
+	    (phycap0 & IEEE80211_HE_PHYCAP0_CHAN_WIDTH_160_IN_5G) == 0)
+		width = 80;
+	if ((phycap0 & IEEE80211_HE_PHYCAP0_CHAN_WIDTH_40_80_IN_5G) == 0)
+		width = 20;
+	return width;
+}
+// SPDX-SnippetEnd
+
 #ifndef IEEE80211_STA_ONLY
 /* 
  * Handle nodes switching from 11ac into legacy modes.

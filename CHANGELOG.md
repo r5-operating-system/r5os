@@ -20,15 +20,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 - **A crash repaired.** When a connection ended while frames were waiting for an earlier one, a timer went on in memory that was then wiped. Haiku had this repair. A timer that was already due could still run after the end; that one Haiku and OpenBSD have too, and it is repaired here.
 - **Memory that was lost** at the end of a connection, and with every encrypted frame that is refused, is freed now. The first is a repair of OpenBSD of 26 Dec that Haiku does not have yet.
-- **New from Haiku:** channels of 160 MHz, power save (on by default), newer firmware commands, more kinds of hardware errors, and the first Wi-Fi 7 cards. Those need firmware that is not in the image.
-- **R5's own work stays:** roaming, joining, scanning, the restart after an error, the checks on Wi-Fi 6 data. Wi-Fi 6 stays off.
-- **The firmware name for one kind of card was wrong** (`iwx-ma-a0-hr-b0-83`, which is not in the package). It is `iwx-ma-b0-hr-b0-83` now.
-- When it joins, the log says which mode, width and power save were agreed.
+- **New from Haiku:** channels of 160 MHz, power save (on by default), newer firmware commands, more kinds of hardware errors, and the first Wi-Fi 7 cards, with their firmware.
+- **R5's own work stays:** roaming, joining, scanning, the restart after an error, the checks on Wi-Fi 6 data.
+- **Newer Intel firmware (owner).** R5 packs its own `intel_wifi_firmwares` from linux-firmware `20261224` (`distro/wifi-firmware`). Cards of the kind `ma` go from version 83 to 89, Bz gets 100, and every other card keeps the file it had. The packing stops when the driver asks for a file that is not there.
+- **Wi-Fi 6 is on for Intel cards that report it (owner),** up to 160 MHz. The access point's answer decides, not its beacon. When two joins in a row give no link, the next one is without Wi-Fi 6, and that stays so for an hour. The code that was off had faults that would have stopped it: a command in the wrong form, and one that newer firmware does not have.
+- The antennas are set on Bz cards too. Their firmware has a newer version of that command, and the driver skipped it.
+- **The firmware name for one kind of card was wrong** (`iwx-ma-a0-hr-b0-83`, which was not in the package).
+- When it joins, the log says which mode, width, streams and power save were agreed, and which firmware runs.
 - **Haiku's GPIO drivers stay out of the image.** They make no touchpad work that does not work today.
 
-**Tested.** On a PC only. `scripts/test-wifi-openbsd.sh` is new: ten tests and 1.5 million random frames in the last run through the whole network code, with a memory checker, without an error. The code from before fails it. The stack and its three drivers compile with Haiku's compiler (36 files). All 15 Intel firmware files of the image fit what the driver reads.
+**Tested.** On a PC only. `scripts/test-wifi-openbsd.sh` is new: thirteen tests and 4.6 million random frames in the last run through the whole network code, with a memory checker, without an error. The code from before fails it. The stack and its three drivers compile with Haiku's compiler (36 files). The Intel firmware files of the new package fit what the driver reads.
 
-**Limits.** Not tried on a real Wi-Fi card, and QEMU has none. Power save is new on this hardware. The driver itself was only compiled and read. An Intel card still cannot join a network that only takes WPA3.
+**Limits.** Not tried on a real Wi-Fi card, and QEMU has none. Wi-Fi 6 has never run on an Intel card, and power save is new on this hardware. The new firmware package has to be published before an image can be built with it. The driver itself was only compiled and read. An Intel card still cannot join a network that only takes WPA3.
 
 ## 2026-12-30 - AMD's own driver knows every card from 2012 on, off by default
 

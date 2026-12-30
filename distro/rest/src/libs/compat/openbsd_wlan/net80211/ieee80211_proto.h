@@ -142,7 +142,12 @@ extern	u_int8_t *ieee80211_add_xrates(u_int8_t *,
 extern	u_int8_t *ieee80211_add_htcaps(u_int8_t *, struct ieee80211com *);
 extern	u_int8_t *ieee80211_add_htop(u_int8_t *, struct ieee80211com *);
 extern	u_int8_t *ieee80211_add_vhtcaps(u_int8_t *, struct ieee80211com *);
-extern	u_int8_t *ieee80211_add_hecaps(u_int8_t *, struct ieee80211com *);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+extern	u_int8_t *ieee80211_add_hecaps(u_int8_t *, struct ieee80211com *,
+    const struct ieee80211_node *);
+// SPDX-SnippetEnd
 extern	u_int8_t *ieee80211_add_tie(u_int8_t *, u_int8_t, u_int32_t);
 
 extern	int ieee80211_parse_rsn(struct ieee80211com *, const u_int8_t *,
@@ -177,6 +182,16 @@ extern	void ieee80211_vht_negotiate(struct ieee80211com *,
     struct ieee80211_node *);
 extern	void ieee80211_he_negotiate(struct ieee80211com *,
     struct ieee80211_node *);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+extern	int ieee80211_he_offered(struct ieee80211com *,
+    const struct ieee80211_node *);
+extern	void ieee80211_he_join_start(struct ieee80211com *,
+    struct ieee80211_node *);
+extern	void ieee80211_he_join_done(struct ieee80211com *);
+extern	void ieee80211_he_join_failed(struct ieee80211com *);
+// SPDX-SnippetEnd
 extern	void ieee80211_tx_ba_timeout(void *);
 extern	void ieee80211_rx_ba_timeout(void *);
 extern	int ieee80211_addba_request(struct ieee80211com *,
