@@ -361,7 +361,8 @@ own_place(uint64_t address)
 }
 
 
-/* an address of a program, through five tables of 512 */
+/* An address of a program, through five tables of 512. It has 48 bits; Mesa sets
+   those above it when the highest is set, and the card does not look at them. */
 static char*
 tree_place(struct context* context, uint64_t address, bool write)
 {
@@ -370,6 +371,7 @@ tree_place(struct context* context, uint64_t address, bool write)
 	uint64_t entry;
 	int shift;
 
+	address &= (1ull << 48) - 1;
 	for (shift = 48; ; shift -= 9) {
 		uint64_t* place = (uint64_t*)memory_at(
 			table + (address >> shift & 511) * 8, sHasMemory);

@@ -20,6 +20,7 @@
 #include <linux/file.h>
 
 #include "regs/xe_engine_regs.h"
+#include "regs/xe_gt_regs.h"
 #include "xe_bo.h"
 #include "xe_device.h"
 #include "xe_exec.h"
@@ -27,10 +28,12 @@
 #include "xe_force_wake.h"
 #include "xe_gt.h"
 #include "xe_gt_topology.h"
+#include "xe_guc_hwconfig.h"
 #include "xe_mmio.h"
 #include "xe_module.h"
 #include "xe_pat.h"
 #include "xe_pci_types.h"
+#include "xe_ttm_vram_mgr.h"
 #include "xe_vm.h"
 
 #include <r5_layer_haiku.h>
@@ -64,7 +67,8 @@ struct r5_core_card {
 	const struct pci_driver* driver;
 	const struct known_platform* platform;
 	struct r5_xe_host host;
-	r5_gpu_intel_info block;
+	/* with Intel's table about the chip after it */
+	r5_gpu_intel_xe_info* block;
 	/*	The numbers of buffers: open, close and new buffers come without the lock
 		of the shell. */
 	struct mutex lock;
@@ -85,6 +89,7 @@ struct r5_core_file {
 struct r5_core_bo {
 	struct r5_core_card* card;
 	struct r5_drm_bo own;
+	bool hidden;				/* no program looks into it */
 };
 
 struct r5_core_fence {
@@ -210,6 +215,13 @@ xe_core_team_gone(struct r5_core_card* card, int32_t team)
 /* #pragma mark - buffers */
 
 
+static u64
+video_memory(struct xe_device* xe)
+{
+	return IS_DGFX(xe) ? ttm_manager_type(&xe->ttm, XE_PL_VRAM0)->size : 0;
+}
+
+
 static int
 xe_core_bo_create(struct r5_core_file* file, uint32_t domain, uint32_t* flags,
 	uint64_t bytes, struct r5_core_bo** _bo)
@@ -227,9 +239,12 @@ xe_core_bo_create(struct r5_core_file* file, uint32_t domain, uint32_t* flags,
 	if (domain == R5_GPU_DOMAIN_VRAM && IS_DGFX(xe)) {
 		/* the computer's memory when it is full */
 		create.placement |= VIDEO_MEMORY;
-		create.flags = DRM_XE_GEM_CREATE_FLAG_NEEDS_VISIBLE_VRAM;
 		create.cpu_caching = DRM_XE_GEM_CPU_CACHING_WC;
-		*flags &= R5_GPU_BO_VRAM_CLEARED;
+		*flags &= R5_GPU_BO_VRAM_CLEARED | R5_GPU_BO_NO_CPU;
+		if (file->card->block->visible_vram_bytes >= video_memory(xe))
+			*flags &= ~R5_GPU_BO_NO_CPU;
+		if ((*flags & R5_GPU_BO_NO_CPU) == 0)
+			create.flags = DRM_XE_GEM_CREATE_FLAG_NEEDS_VISIBLE_VRAM;
 	} else if (domain == R5_GPU_DOMAIN_GTT) {
 		*flags &= R5_GPU_BO_WC;
 		if (*flags != 0)
@@ -241,6 +256,8 @@ xe_core_bo_create(struct r5_core_file* file, uint32_t domain, uint32_t* flags,
 	if (bo == NULL)
 		return R5_CORE_NO_MEMORY;
 	bo->card = file->card;
+	bo->hidden = domain == R5_GPU_DOMAIN_VRAM
+		&& (*flags & R5_GPU_BO_NO_CPU) != 0;
 	INIT_LIST_HEAD(&bo->own.names);
 	do {
 		status = xe_gem_create_ioctl(&xe->drm, &create, file->own.drm);
@@ -282,6 +299,8 @@ xe_core_bo_map(struct r5_core_bo* bo, int32_t* _area)
 	int area = -1;
 	int status;
 
+	if (bo->hidden)
+		return R5_CORE_NOT_SUPPORTED;
 	status = drm_gem_handle_create(viewer, bo->own.object, &place.handle);
 	if (status != 0)
 		return r5_drm_answer(status);
@@ -346,6 +365,9 @@ xe_core_va_map(struct r5_core_file* file, const struct r5_core_mapping* mapping)
 	change.bind.obj_offset = mapping->offset;
 	if ((mapping->flags & R5_GPU_VA_WRITE) == 0)
 		change.bind.flags = DRM_XE_VM_BIND_FLAG_READONLY;
+	/* xe refuses a type that does not go with how the processor sees the buffer */
+	if ((mapping->flags & R5_GPU_VA_MEMORY_TYPE) != 0)
+		change.bind.pat_index = mapping->memory_type;
 
 	mutex_lock(&file->card->lock);
 	status = r5_drm_name_of(&file->own, &mapping->bo->own, &change.bind.obj);
@@ -421,7 +443,9 @@ xe_core_submit(struct r5_core_file* file, const struct r5_core_job* job,
 	for (i = 0; i < job->wait_count; i++)
 		syncs[exec.num_syncs++].addr = (uintptr_t)job->waits[i]->own.fence;
 	exec.syncs = (uintptr_t)syncs;
-	exec.address = job->ibs[0].gpu_va;
+	/* as Mesa gives it to xe: the highest bit of the address goes on to the top */
+	exec.address = xe_device_canonicalize_addr(file->card->xe,
+		job->ibs[0].gpu_va);
 	do {
 		status = xe_exec_ioctl(&file->card->xe->drm, &exec, file->own.drm);
 	} while (r5_drm_try_again(status));
@@ -473,20 +497,75 @@ xe_core_fence_put(struct r5_core_fence* fence)
 /* #pragma mark - the card */
 
 
+/*	What xe answers to the questions of Mesa (xe_query.c). R5's library makes the
+	same answers of it. */
 static void
+fill_answers(struct r5_core_card* card, r5_gpu_intel_xe_info* block)
+{
+	struct xe_device* xe = card->xe;
+	struct xe_gt* gt = xe_root_mmio_gt(xe);
+	const struct xe_uc_fw_version* version
+		= &gt->uc.guc.fw.versions.found[XE_UC_FW_VER_COMPATIBILITY];
+
+	BUILD_BUG_ON(sizeof(gt->fuse_topo.g_dss_mask) > sizeof(block->geometry_mask));
+	BUILD_BUG_ON(sizeof(gt->fuse_topo.c_dss_mask) > sizeof(block->compute_mask));
+	BUILD_BUG_ON(sizeof(gt->fuse_topo.l3_bank_mask) > sizeof(block->l3_mask));
+	BUILD_BUG_ON(sizeof(gt->fuse_topo.eu_mask_per_dss) > sizeof(block->eu_mask));
+
+	block->graphics_major = REG_FIELD_GET(GMD_ID_ARCH_MASK, gt->info.gmdid);
+	block->graphics_minor = REG_FIELD_GET(GMD_ID_RELEASE_MASK, gt->info.gmdid);
+	block->graphics_revision = REG_FIELD_GET(GMD_ID_REVID, gt->info.gmdid);
+	block->va_bits = xe->info.va_bits;
+	block->min_alignment = xe->info.vram_flags & XE_VRAM_FLAGS_NEED64K
+		? SZ_64K : SZ_4K;
+	block->memory_types = xe->pat.n_entries;
+	block->submission_version[0] = version->major;
+	block->submission_version[1] = version->minor;
+	block->submission_version[2] = version->patch;
+	if (IS_DGFX(xe)) {
+		block->visible_vram_bytes = xe_ttm_vram_get_cpu_visible_size(
+			ttm_manager_type(&xe->ttm, XE_PL_VRAM0));
+	}
+	memcpy(block->geometry_mask, gt->fuse_topo.g_dss_mask,
+		sizeof(gt->fuse_topo.g_dss_mask));
+	memcpy(block->compute_mask, gt->fuse_topo.c_dss_mask,
+		sizeof(gt->fuse_topo.c_dss_mask));
+	memcpy(block->eu_mask, gt->fuse_topo.eu_mask_per_dss,
+		sizeof(gt->fuse_topo.eu_mask_per_dss));
+	if (gt->fuse_topo.eu_type == XE_GT_EU_TYPE_SIMD16)
+		block->flags |= R5_GPU_INTEL_XE_EU_SIMD16;
+	if (xe_gt_topology_report_l3(gt)) {
+		memcpy(block->l3_mask, gt->fuse_topo.l3_bank_mask,
+			sizeof(gt->fuse_topo.l3_bank_mask));
+		block->flags |= R5_GPU_INTEL_XE_HAS_L3_MASK;
+	}
+	if (block->table_bytes != 0)
+		xe_guc_hwconfig_copy(&gt->uc.guc, block + 1);
+}
+
+
+static int
 fill_block(struct r5_core_card* card)
 {
 	struct xe_device* xe = card->xe;
 	struct xe_gt* gt = xe_root_mmio_gt(xe);
-	r5_gpu_intel_info* block = &card->block;
+	const u32 table = xe_guc_hwconfig_size(&gt->uc.guc);
+	r5_gpu_intel_info* block;
 	const u32 units = bitmap_weight(gt->fuse_topo.eu_mask_per_dss,
 		XE_MAX_EU_FUSE_BITS);
 	const u32 perSlice = min_t(u32, gt->steering_dss_per_grp,
 		R5_GPU_INTEL_MAX_SUBSLICES);
 	unsigned int part;
 
-	block->size = sizeof(*block);
-	block->version = R5_GPU_INTEL_INFO_VERSION;
+	card->block = kzalloc(sizeof(*card->block) + table, GFP_KERNEL);
+	if (card->block == NULL)
+		return -ENOMEM;
+	card->block->table_bytes = table;
+	fill_answers(card, card->block);
+
+	block = &card->block->common;
+	block->size = sizeof(*card->block) + table;
+	block->version = R5_GPU_INTEL_XE_INFO_VERSION;
 	block->device_id = card->pci->device;
 	block->revision = card->pci->revision;
 	/* 20.04 is 204 */
@@ -512,6 +591,7 @@ fill_block(struct r5_core_card* card)
 	block->huc = R5_GPU_INTEL_HUC_OFF;
 	block->engine_count = 1;
 	block->engine[0].engine_class = R5_GPU_INTEL_ENGINE_RENDER;
+	return 0;
 }
 
 
@@ -529,17 +609,15 @@ xe_core_facts(struct r5_core_card* card, struct r5_core_facts* facts)
 	facts->info.bus = card->host.bus;
 	facts->info.dev = card->host.device;
 	facts->info.func = card->host.function;
-	if (IS_DGFX(xe)) {
-		facts->info.vram_bytes
-			= ttm_manager_type(&xe->ttm, XE_PL_VRAM0)->size;
-	}
+	facts->info.vram_bytes = video_memory(xe);
 	facts->info.va_offset = FIRST_ADDRESS;
-	facts->info.va_max = card->block.ppgtt_bytes;
+	facts->info.va_max = card->block->common.ppgtt_bytes;
 	facts->info.timestamp_hz = xe_root_mmio_gt(xe)->info.reference_clock;
-	facts->info.vendor_block_size = sizeof(card->block);
-	facts->info.vendor_block_version = R5_GPU_INTEL_INFO_VERSION;
-	facts->vendor_block = &card->block;
+	facts->info.vendor_block_size = card->block->common.size;
+	facts->info.vendor_block_version = R5_GPU_INTEL_XE_INFO_VERSION;
+	facts->vendor_block = card->block;
 	facts->max_ibs = 1;
+	facts->memory_types = card->block->memory_types;
 	facts->engines.ring_count = 1;
 	facts->engines.ring[0].engine = R5_GPU_ENGINE_3D;
 	facts->engines.ring[0].address_align = 8;
@@ -642,6 +720,8 @@ start_card(struct r5_core_card* card)
 	card->xe->devcoredump.captured = true;
 
 	status = xe_core_lost(card) || xe_root_mmio_gt(card->xe) == NULL ? -EIO : 0;
+	if (status == 0)
+		status = fill_block(card);
 	if (status == 0) {
 		card->viewer = r5_drm_open(&card->xe->drm);
 		status = PTR_ERR_OR_ZERO(card->viewer);
@@ -649,10 +729,8 @@ start_card(struct r5_core_card* card)
 	if (status != 0) {
 		card->driver->remove(card->pci);
 		r5_drm_release_card(card->pci);
-		return status;
 	}
-	fill_block(card);
-	return 0;
+	return status;
 }
 
 
@@ -718,6 +796,7 @@ noBuddy:
 	lx_module_drm_core_exit();
 noDrm:
 	lx_pci_exit();
+	kfree(card->block);
 	kfree(card);
 	sInUse = false;
 	return r5_drm_answer(status);
@@ -748,6 +827,7 @@ r5_xe_stop(struct r5_core_card* card)
 	lx_module_gpu_buddy_module_exit();
 	lx_module_drm_core_exit();
 	lx_pci_exit();
+	kfree(card->block);
 	kfree(card);
 	sInUse = false;
 }
