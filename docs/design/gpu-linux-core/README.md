@@ -18,11 +18,11 @@
 
 | | Without the screen | With the screen |
 |---|---|---|
-| Own files of `i915` | 158, 112,258 lines | 306, 287,665 lines |
-| Shared source files, taken | 25, 20,305 lines | 64, 79,591 lines |
-| Headers taken as they are | 362 | 550 |
-| **GPL source files to replace** | **6** | **11** |
-| Headers the layer answers for | 182 | 228 |
+| Own files of `i915` | 158, 112,258 lines | 294, 276,418 lines |
+| Shared source files, taken | 25, 20,305 lines | 64, 79,646 lines |
+| Headers taken as they are | 362 | 543 |
+| **GPL source files to replace** | **6** | **10** |
+| Headers the layer answers for | 182 | 220 |
 
 ## The screen: left out first, then taken along
 
@@ -39,6 +39,18 @@ More than half of `i915` is screen code. The rest of `i915` uses 90 of its funct
 
 The price is five more GPL files and the DRM screen half in the layer. Only one of the two may drive the screen at a time, so `intel_extreme` steps aside for that card, and the driver falls back to it when the start fails.
 
+**Built on 29 Dec 2026 (step L4b, first part): the built-in panel with one picture.** It is a second add-on, `intel_gpu_screen`, next to `intel_gpu`, which ran on the real card without the screen and stays as it was. It has not run on a card. How to turn it on and what happens when it fails is in `distro/graphics/gpu-driver/README.md`. The PC test has a made-up panel (`distro/graphics/linux-layer/README.md`).
+
+**Left out, and why.** `CUT_SCREEN` in `scripts/linux-core.py` has the names; `i915_screen/r5_i915_left_out.c` answers for them. What has to come still is in [#6461](https://github.com/r5-operating-system/r5os/issues/6461).
+
+| What | Why | What a person notices |
+|---|---|---|
+| Protected films (HDCP), 4 files and the shared one | DRM's helper for it is GPL and has no free version | A film that asks for protection does not play in full quality. The picture is there |
+| Panels on DSI, 6 files | `drm_mipi_dsi.h` is GPL | Some tablets and small laptops. This driver says so and leaves the screen alone. `intel_extreme` has no part for these panels either, so R5 does not support them, and they are no reason to keep R5's own screen code. They are too rare to build it (owner, 29 Dec 2026) |
+| `intel_lpe_audio.c` | Sound of Valleyview and Cherryview, which R5 does not start here | Nothing |
+| `intel_ggtt_gmch.c` | Cards from before 2010 | Nothing: they are not started here |
+| The memory that the firmware keeps for graphics | R5's first picture is in it. `i915` hears that there is none | No compressed picture in memory (FBC), so a little more power used |
+
 ## The GPL files and what takes their place
 
 | Linux file | Lines | Replacement | Licence |
@@ -50,8 +62,8 @@ The price is five more GPL files and the DRM screen half in the layer. Only one 
 | `sync_file.c` | 407 | FreeBSD, without its calls for programs. Done | BSD-2-Clause |
 | `dma-buf.c` | 1,876 | FreeBSD, changed and without its calls for programs. Done. Mapping for the CPU is R5's own: FreeBSD's text of that is almost Linux's, word for word | BSD-2-Clause, MIT |
 | `drm_managed.c`, `drm_managed.h` | 321, 153 | R5's own, `r5_drm_managed.c`. Done. OpenBSD's version (public domain) was read, but it has no lock while the device goes away. FreeBSD's file has no licence text and is not used | MIT |
-| With the screen: `drm_gem_atomic_helper.c`, `intel_acpi.c` | 456, 363 | FreeBSD's and OpenBSD's versions, 33 and 12 lines. They do less, so they are checked against what `i915` calls | Public domain |
-| With the screen: `drm_sysfs.c` | 623 | R5's hotplug message; FreeBSD has one of 402 lines | MIT, or BSD-2-Clause |
+| With the screen: `drm_gem_atomic_helper.c`, `intel_acpi.c` | 456, 363 | R5's own: `screen/r5_drm_picture.c`, and `i915_screen/r5_i915_left_out.c`. The second only gives names of screens to the firmware, which R5 does not use. Done | MIT |
+| With the screen: `drm_sysfs.c` | 623 | R5's own, `drm/r5_drm_entry.c`. Done | MIT |
 | With the screen: `drm_hdcp_helper.c`, `drm_writeback.c` | 421, 599 | **None free.** Both are left out: copy protection of films, and writing the picture back to memory. Their callers get "not supported" | MIT |
 
 A free licence at the top is not enough by itself: some functions in FreeBSD's files stand almost word for word in Linux's. R5 wrote its own for those (`distro/third_party/linux-layer/README.R5.md`).

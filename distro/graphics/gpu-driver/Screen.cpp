@@ -7,10 +7,11 @@
 /*!	Gives app_server the screens of the card. The accelerant r5_screen.accelerant
 	makes the calls; the core behind r5_drm_screen.h does the work.
 
-	Everything but making a buffer runs in a thread of the kernel of its own: the
-	calculations for a mode take much of the stack, and the call may come in with
-	half of it used. How much was left is measured each time, and the lowest goes
-	to the log.
+	Everything but making a buffer runs in a thread of the kernel of its own, one
+	call after the other: the calculations for a mode take much of the stack, and the
+	call may come in with half of it used. How much was left is measured each time,
+	and the lowest goes to the log. Moving the pointer does not wait for that thread:
+	it takes the last place when it gets there.
 */
 
 
@@ -27,6 +28,7 @@
 #include <frame_buffer_console.h>
 #include <lock.h>
 #include <util/AutoLock.h>
+#include <util/atomic.h>
 
 #include "r5_drm_screen.h"
 #include "r5_screen_calls.h"
@@ -52,14 +54,22 @@ struct Job {
 		r5_screen_connector		connector;
 		r5_screen_buffer		buffer;
 		r5_screen_commit		commit;
+		r5_screen_flip			flip;
+		r5_screen_cursor		cursor;
+		uint32					changes;
+		r5_screen_brightness	brightness;
 	};
+	status_t					result;
 };
 
 // not a call: the last file is closed
 static const uint32 kClose = 0;
+// the same when no screen was opened
+static const uint32 kNothing = 1;
 
 static drm_device* sDevice;
 static gpu_driver_card sCard;
+static bool sPointer;
 static char sNode[B_DEV_NAME_LENGTH];
 static mutex sLock = MUTEX_INITIALIZER("gpu screen");
 static r5_drm_screen* sScreen;
@@ -69,6 +79,21 @@ static unsigned long sStackLeft;
 static uint32 sBufferShown;
 // what the log said last of each connector: 0 nothing yet, 1 empty, 2 connected
 static uint8 sSaid[R5_SCREEN_MAX_CONNECTORS];
+static bool sSaidFlip;
+static bool sSaidPointer;
+static bool sSaidNoPointer;
+static bool sSaidBrightness[2];
+
+// The thread, from the first call on until the last file closes. "sJob" and
+// "sDone" are for whoever has "sLock".
+static thread_id sWorker = -1;
+static Job* sJob;
+static sem_id sDone = -1;
+// where the pointer has to go; after sLock when somebody needs both
+static mutex sMoveLock = MUTEX_INITIALIZER("gpu pointer");
+static sem_id sWork = -1;
+static r5_screen_cursor sMoves[R5_SCREEN_MAX_CONNECTORS];
+static uint32 sMoved;			// a bit for each connector
 
 
 // #pragma mark - what goes to the log
@@ -102,6 +127,18 @@ note_connector(const r5_screen_connector& connector)
 		"%" B_PRIu32 " bytes\n", kMaker.name, connector.name,
 		connector.mode_count, connector.modes[0].h_active,
 		connector.modes[0].v_active, connector.edid_size);
+}
+
+
+static void
+note_brightness(bool sets, int answer, const r5_screen_brightness& brightness)
+{
+	if (sSaidBrightness[sets])
+		return;
+	sSaidBrightness[sets] = true;
+	dprintf("%s: screen: brightness %s: %s, %" B_PRIu32 "\n", kMaker.name,
+		sets ? "set" : "found", strerror(R5Shell::to_status(answer)),
+		brightness.level);
 }
 
 
@@ -164,14 +201,52 @@ commit(const r5_screen_commit& what)
 }
 
 
-static status_t
-work_thread(void* _job)
+static int
+move_pointer(const r5_screen_cursor& cursor)
 {
-	Job* job = (Job*)_job;
+	int answer = r5_drm_screen_cursor(sScreen, &cursor);
+	note_stack("the pointer");
+	if (answer == R5_CORE_OK) {
+		if (cursor.buffer != 0 && !sSaidPointer) {
+			sSaidPointer = true;
+			dprintf("%s: screen: the card draws the pointer, %" B_PRIu32 "x%"
+				B_PRIu32 "\n", kMaker.name, cursor.width, cursor.height);
+		}
+	} else if (!sSaidNoPointer) {
+		sSaidNoPointer = true;
+		dprintf("%s: screen: the core refused the pointer: %s\n", kMaker.name,
+			strerror(R5Shell::to_status(answer)));
+	}
+	return answer;
+}
+
+
+static void
+move_pointers()
+{
+	while (true) {
+		mutex_lock(&sMoveLock);
+		uint32 index = 0;
+		while (index < R5_SCREEN_MAX_CONNECTORS && (sMoved & (1 << index)) == 0)
+			index++;
+		if (index == R5_SCREEN_MAX_CONNECTORS) {
+			mutex_unlock(&sMoveLock);
+			return;
+		}
+		sMoved &= ~(1 << index);
+		r5_screen_cursor cursor = sMoves[index];
+		mutex_unlock(&sMoveLock);
+		lx_haiku_stack_fill();
+		move_pointer(cursor);
+	}
+}
+
+
+static status_t
+do_job(Job* job)
+{
 	int answer = R5_CORE_BAD_VALUE;
 
-	if (lx_task_enter() != 0)
-		return B_NO_MEMORY;
 	lx_haiku_stack_fill();
 	switch (job->op) {
 		case R5_SCREEN_GET_INFO:
@@ -183,6 +258,8 @@ work_thread(void* _job)
 			r5_drm_screen_info(sScreen, &job->info);
 			job->info.vendor = sCard.vendor;
 			job->info.device = sCard.device;
+			if (!sPointer)
+				job->info.max_cursor = 0;
 			break;
 		case R5_SCREEN_DETECT:
 			answer = r5_drm_screen_detect(sScreen, &job->connector);
@@ -197,7 +274,32 @@ work_thread(void* _job)
 			note_stack("deleting a picture");
 			break;
 		case R5_SCREEN_COMMIT:
+			// places from before it; the accelerant gives them again
+			mutex_lock(&sMoveLock);
+			sMoved = 0;
+			mutex_unlock(&sMoveLock);
 			answer = commit(job->commit);
+			break;
+		case R5_SCREEN_FLIP:
+			answer = r5_drm_screen_flip(sScreen, job->flip.connector,
+				job->flip.buffer);
+			note_stack("a flip");
+			if (!sSaidFlip) {
+				sSaidFlip = true;
+				dprintf("%s: screen: the first flip: %s\n", kMaker.name,
+					strerror(R5Shell::to_status(answer)));
+			}
+			break;
+		case R5_SCREEN_CURSOR:
+			answer = move_pointer(job->cursor);
+			break;
+		case R5_SCREEN_GET_BRIGHTNESS:
+		case R5_SCREEN_SET_BRIGHTNESS:
+			answer = r5_drm_screen_brightness(sScreen, &job->brightness,
+				job->op == R5_SCREEN_SET_BRIGHTNESS);
+			note_stack("the brightness");
+			note_brightness(job->op == R5_SCREEN_SET_BRIGHTNESS, answer,
+				job->brightness);
 			break;
 		case kClose:
 			tell_debugger(0, NULL);
@@ -208,6 +310,96 @@ work_thread(void* _job)
 			break;
 	}
 	return R5Shell::to_status(answer);
+}
+
+
+static status_t
+work_thread(void* /*data*/)
+{
+	const bool entered = lx_task_enter() == 0;
+	bool goesOn = true;
+	while (goesOn && acquire_sem(sWork) == B_OK) {
+		Job* job = atomic_pointer_get_and_set(&sJob, (Job*)NULL);
+		if (job != NULL) {
+			goesOn = job->op != kClose && job->op != kNothing;
+			job->result = entered ? do_job(job) : B_NO_MEMORY;
+			release_sem(sDone);
+		}
+		if (entered && goesOn && sScreen != NULL)
+			move_pointers();
+	}
+	return B_OK;
+}
+
+
+// #pragma mark - the thread; the caller has sLock
+
+
+static void
+stop_worker()
+{
+	if (sWorker >= 0) {
+		status_t status;
+		while (wait_for_thread(sWorker, &status) == B_INTERRUPTED)
+			;
+	}
+	sWorker = -1;
+	MutexLocker locker(sMoveLock);
+	delete_sem(sWork);
+	delete_sem(sDone);
+	sWork = sDone = -1;
+	sMoved = 0;
+}
+
+
+static status_t
+start_worker()
+{
+	if (sWorker >= 0)
+		return B_OK;
+	sem_id done = create_sem(0, "gpu screens done");
+	sem_id work = create_sem(0, "gpu screens work");
+	mutex_lock(&sMoveLock);
+	sDone = done;
+	sWork = work;
+	mutex_unlock(&sMoveLock);
+	status_t status = B_NO_MORE_SEMS;
+	if (sDone >= 0 && sWork >= 0) {
+		status = sWorker = spawn_kernel_thread(work_thread, "gpu screens",
+			B_DISPLAY_PRIORITY, NULL);
+	}
+	if (status < 0) {
+		stop_worker();
+		return status;
+	}
+	return resume_thread(sWorker);
+}
+
+
+static status_t
+run_job(Job* job)
+{
+	atomic_pointer_set(&sJob, job);
+	release_sem(sWork);
+	while (acquire_sem(sDone) == B_INTERRUPTED)
+		;
+	return job->result;
+}
+
+
+/*!	The last place counts; the ones before it are never shown. */
+static status_t
+move_later(const r5_screen_cursor& cursor)
+{
+	if (cursor.connector >= R5_SCREEN_MAX_CONNECTORS)
+		return B_BAD_VALUE;
+	MutexLocker locker(sMoveLock);
+	if (sWork < 0)
+		return B_NO_INIT;
+	const bool wakes = sMoved == 0;
+	sMoves[cursor.connector] = cursor;
+	sMoved |= 1 << cursor.connector;
+	return wakes ? release_sem_etc(sWork, 1, B_DO_NOT_RESCHEDULE) : B_OK;
 }
 
 
@@ -241,17 +433,17 @@ screen_free(void* /*cookie*/)
 {
 	MutexLocker locker(sLock);
 	if (sScreen != NULL) {
-		Job* job = new(std::nothrow) Job;
 		// Nobody can be told, and the card must not go on reading memory that
 		// is given back.
+		Job* job = new(std::nothrow) Job;
 		while (job == NULL) {
 			snooze(100000);
 			job = new(std::nothrow) Job;
 		}
 		job->op = kClose;
-		while (gpu_driver_run(work_thread, job, "gpu screens close") != B_OK)
-			snooze(100000);
+		run_job(job);
 		delete job;
+		stop_worker();
 	}
 	sIsOpen = false;
 	return B_OK;
@@ -271,9 +463,48 @@ size_of(uint32 op)
 			return sizeof(r5_screen_buffer);
 		case R5_SCREEN_COMMIT:
 			return sizeof(r5_screen_commit);
+		case R5_SCREEN_FLIP:
+		case R5_SCREEN_FLIP_PENDING:
+			return sizeof(r5_screen_flip);
+		case R5_SCREEN_CURSOR:
+			return sizeof(r5_screen_cursor);
+		case R5_SCREEN_CHANGES:
+			return sizeof(uint32);
+		case R5_SCREEN_GET_BRIGHTNESS:
+		case R5_SCREEN_SET_BRIGHTNESS:
+			return sizeof(r5_screen_brightness);
 		default:
 			return 0;
 	}
+}
+
+
+static bool
+has_answer(uint32 op)
+{
+	return op == R5_SCREEN_GET_INFO || op == R5_SCREEN_DETECT
+		|| op == R5_SCREEN_BUFFER_CREATE || op == R5_SCREEN_FLIP_PENDING
+		|| op == R5_SCREEN_CHANGES || op == R5_SCREEN_GET_BRIGHTNESS;
+}
+
+
+/*!	These are short, or have to be in the program that calls. */
+static status_t
+do_here(Job* job)
+{
+	if (job->op == R5_SCREEN_CHANGES) {
+		job->changes = r5_drm_screen_changes();
+		return B_OK;
+	}
+	if (lx_task_enter() != 0)
+		return B_NO_MEMORY;
+	if (job->op == R5_SCREEN_BUFFER_CREATE) {
+		return R5Shell::to_status(r5_drm_screen_buffer_create(sScreen,
+			&job->buffer));
+	}
+	int pending = r5_drm_screen_flip_pending(sScreen, job->flip.connector);
+	job->flip.pending = pending > 0;
+	return pending < 0 ? B_BAD_VALUE : B_OK;
 }
 
 
@@ -290,6 +521,13 @@ screen_control(void* /*cookie*/, uint32 op, void* buffer, size_t length)
 		return B_DEV_INVALID_IOCTL;
 	if (length != size)
 		return B_BAD_VALUE;
+	if (op == R5_SCREEN_CURSOR) {
+		r5_screen_cursor cursor;
+		if (user_memcpy(&cursor, buffer, size) != B_OK)
+			return B_BAD_ADDRESS;
+		if ((cursor.flags & R5_SCREEN_CURSOR_LATER) != 0)
+			return move_later(cursor);
+	}
 	Job* job = new(std::nothrow) Job;
 	if (job == NULL)
 		return B_NO_MEMORY;
@@ -300,15 +538,28 @@ screen_control(void* /*cookie*/, uint32 op, void* buffer, size_t length)
 		MutexLocker locker(sLock);
 		if (sScreen == NULL && op != R5_SCREEN_GET_INFO)
 			status = B_NO_INIT;
-		else if (op == R5_SCREEN_BUFFER_CREATE) {
-			// here, because it gets into the memory of the caller
-			status = lx_task_enter() != 0 ? B_NO_MEMORY : R5Shell::to_status(
-				r5_drm_screen_buffer_create(sScreen, &job->buffer));
-		} else
-			status = gpu_driver_run(work_thread, job, "gpu screens");
+		else if (op == R5_SCREEN_BUFFER_CREATE || op == R5_SCREEN_FLIP_PENDING
+			|| op == R5_SCREEN_CHANGES)
+			status = do_here(job);
+		else {
+			if (op == R5_SCREEN_CURSOR
+				&& job->cursor.connector < R5_SCREEN_MAX_CONNECTORS) {
+				// an older place must not come after this one
+				MutexLocker moveLocker(sMoveLock);
+				sMoved &= ~(1 << job->cursor.connector);
+			}
+			status = start_worker();
+			if (status == B_OK)
+				status = run_job(job);
+			// without a screen the last file has nothing to close
+			if (sScreen == NULL && sWorker >= 0) {
+				job->op = kNothing;
+				run_job(job);
+				stop_worker();
+			}
+		}
 	}
-	if (status == B_OK && op != R5_SCREEN_COMMIT
-		&& op != R5_SCREEN_BUFFER_DELETE)
+	if (status == B_OK && has_answer(op))
 		status = user_memcpy(buffer, &job->info, size);
 	delete job;
 	return status;
@@ -362,12 +613,14 @@ screen_can_be_used()
 
 
 static const char*
-screen_start(const gpu_driver_card& card, r5_core_card* core)
+screen_start(const gpu_driver_card& card, r5_core_card* core, bool pointer)
 {
 	sCard = card;
+	sPointer = pointer;
 	sDevice = kMaker.screen_device(core);
 	sWorked = false;
 	sStackLeft = 0;
+	sSaidFlip = sSaidPointer = sSaidNoPointer = false;
 	memset(sSaid, 0, sizeof(sSaid));
 	snprintf(sNode, sizeof(sNode), "%s_%02x%02x%02x", kMaker.screen_node,
 		card.bus, card.slot, card.function);

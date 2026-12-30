@@ -7,8 +7,8 @@
 /*!	Starts a maker's core under R5's shell and gives programs its node. The settings
 	of the screen's driver decide: "gpu_maker_core true". Without that line it is on for
 	the cards of r5_gpu_maker.h that say so; today that is none. "gpu false" turns it off
-	everywhere. The engines for video stay off until they also say "gpu_maker_video
-	true", and after a start with them that did not end well (VideoStart.h).
+	everywhere. The engines for video stay off until they also say "gpu_maker_video true",
+	and after a start with them that did not end well (VideoStart.h).
 
 	Where the core has the screens too (Screen.cpp), the picture of the computer's
 	firmware is gone once it starts. So a start that never got as far as a picture is
@@ -62,6 +62,10 @@ static Card* sCard;
 static bool sSensors;
 static bool sVideo;
 static bool sScreen;
+// the screens for this start only, on a test stick
+static bool sScreenOnce;
+static bool sDraws;
+static bool sPointer;
 static const char* sScreenNode;
 // while a start with the screens has not shown a picture
 static VideoStart* sScreenStart;
@@ -143,8 +147,12 @@ read_settings(R5Shell::Settings& settings)
 		true);
 	bool video = r5_gpu_maker_has_video(sFound.vendor, sFound.device);
 	sVideo = get_driver_boolean_parameter(handle, "gpu_maker_video", video, true);
+	sScreenOnce = get_driver_boolean_parameter(handle, "gpu_maker_screen_once",
+		false, false);
 	sScreen = kMaker.screen != NULL && get_driver_boolean_parameter(handle,
 		"gpu_maker_screen", true, false);
+	sPointer = get_driver_boolean_parameter(handle, "hardware_cursor", true,
+		true);
 	if (handle != NULL)
 		unload_driver_settings(handle);
 }
@@ -328,7 +336,9 @@ start_thread(void* /*data*/)
 		: "R5: the core did not start\n");
 	// A core that starts has waited for a job on each engine. One that refuses a
 	// card has not touched it.
-	if (answer == R5_CORE_OK || answer == R5_CORE_NOT_SUPPORTED)
+	sDraws = answer == R5_CORE_OK
+		&& (kMaker.draws == NULL || kMaker.draws(sCore));
+	if (sDraws || answer == R5_CORE_NOT_SUPPORTED)
 		videoStart.Done();
 	if (answer == R5_CORE_NOT_SUPPORTED)
 		gpu_driver_start_is_good();
@@ -343,6 +353,10 @@ start_thread(void* /*data*/)
 void
 gpu_driver_start_is_good()
 {
+	// The card counts frames, but the panel can still be dark. So the mark stays, the
+	// next start is without the screens, and the log is kept for its whole minute.
+	if (sScreenOnce)
+		return;
 	if (sScreenStart != NULL)
 		sScreenStart->Done();
 	if (sLogKept >= 0)
@@ -419,7 +433,8 @@ start_card()
 			sSensors = settings.sensors;
 			start_trail_add("R5: programs can use the card\n");
 			if (sScreen)
-				sScreenNode = kMaker.screen->start(sFound, sCore);
+				sScreenNode = kMaker.screen->start(sFound, sCore,
+					sPointer);
 			return B_OK;
 		}
 		delete sCard;
@@ -446,6 +461,8 @@ status_t
 init_driver()
 {
 	status_t status = kMaker.take(&sFound);
+	if (status == GPU_DRIVER_NOT_ITS_TURN)
+		return B_NOT_ALLOWED;
 	if (status == B_OK && read_choice() != kOn
 		&& !r5_gpu_maker_is_default(sFound.vendor, sFound.device)) {
 		// another card of this computer is the one that is on
@@ -482,15 +499,21 @@ init_driver()
 		dprintf("%s: nothing will stop the card at shutdown\n", kMaker.name);
 	}
 
-	sDevices[0] = kMaker.gpu_node;
-	int32 count = 1;
+	int32 count = 0;
+	if (sDraws)
+		sDevices[count++] = kMaker.gpu_node;
 	if (sSensors)
 		sDevices[count++] = kMaker.sensor_node;
 	if (sScreenNode != NULL)
 		sDevices[count++] = sScreenNode;
 	sDevices[count] = NULL;
-	dprintf("%s: the maker's core draws on %04x:%04x, /dev/%s\n", kMaker.name,
-		sFound.vendor, sFound.device, kMaker.gpu_node);
+	if (sDraws) {
+		dprintf("%s: the maker's core draws on %04x:%04x, /dev/%s\n",
+			kMaker.name, sFound.vendor, sFound.device, kMaker.gpu_node);
+	} else {
+		dprintf("%s: the engines of %04x:%04x do not run, programs draw in "
+			"software\n", kMaker.name, sFound.vendor, sFound.device);
+	}
 	if (sScreenNode != NULL) {
 		dprintf("%s: the maker's core has the screens, /dev/%s\n", kMaker.name,
 			sScreenNode);

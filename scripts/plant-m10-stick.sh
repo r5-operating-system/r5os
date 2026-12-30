@@ -29,9 +29,13 @@
 # "INTEL_GPU=FILE GPU_HANG=FILE plant-m10-stick.sh hang" is "maker" with the command
 # gpu-check, which hangs the card and looks at restart and power off. Both files
 # come from check-linux-layer-haiku.sh -d. HANG_VIDEO=1 turns on video as well.
+# INTEL_GPU_SCREEN=FILE adds intel_gpu_screen, which has Intel's own screen code too
+# (step L4b), and the command intel-next that turns it on for the next start.
 # "AMD_GPU=FILE plant-m10-stick.sh amd" plants the first picture of AMD's own
 # driver (step L5 of docs/design/GPU-LINUX-CORE.md): radeon_hd is blocked, as
 # "Turn off driver" in Device Manager does it, and app_server draws in software.
+# "AMD_GPU=FILE plant-m10-stick.sh amd-flips" is the same with the card drawing
+# the desktop, and every new picture shown with a flip.
 # FILMS and PLAY work here too; "amd-next video" turns the engine for video on.
 set -eu
 HAIKU=/home/nickr/r5os/haiku
@@ -67,20 +71,30 @@ maker|video|hang)
 		cp "$GPU_HANG" "$STAGE/r5-gpu-hang"
 		tr -d '\r' < "$ROOT/distro/graphics/boot/gpu-check" > "$STAGE/gpu-check"
 		chmod 755 "$STAGE/r5-gpu-hang" "$STAGE/gpu-check"
+		if [ -n "${INTEL_GPU_SCREEN:-}" ]; then
+			# off until "intel-next screen", after the last start of gpu-check
+			echo 'gpu_maker_screen false' >> "$STAGE/intel_extreme"
+			cp "$INTEL_GPU_SCREEN" "$STAGE/intel_gpu_screen"
+			tr -d '\r' < "$ROOT/distro/graphics/boot/intel-next" > "$STAGE/intel-next"
+			chmod 755 "$STAGE/intel-next"
+		fi
 	fi
 	if [ "$1" = video ] || [ -n "${HANG_VIDEO:-}" ]; then
 		echo 'gpu_maker_video true' >> "$STAGE/intel_extreme"
 	fi
 	cp "$INTEL_GPU" "$STAGE/intel_gpu"
 	;;
-amd)
-	# Only the screen is new here, so the card does not draw the desktop.
+amd | amd-flips)
+	# With "amd" only the screen is new, so the card does not draw the desktop.
 	# AMD_GPU is the add-on that check-linux-layer-haiku.sh -d builds from this
 	# tree, and goes where intel_gpu goes. The image must be from this tree too:
 	# app_server needs its r5_screen.accelerant.
 	[ -f "${AMD_GPU:-}" ] || { echo "plant FAIL: AMD_GPU is no file" >&2; exit 1; }
-	printf '%s\n' gpu_maker_core\ true gpu_debug\ true gpu_present\ false \
-		gpu_opengl\ false gpu_compositor\ false > "$STAGE/radeon_hd"
+	draws=false
+	[ "$1" = amd ] || draws=true
+	printf '%s\n' gpu_maker_core\ true gpu_debug\ true gpu_present\ $draws \
+		gpu_opengl\ $draws gpu_compositor\ $draws gpu_page_flip\ $draws \
+		> "$STAGE/radeon_hd"
 	tr -d '\r' < "$ROOT/distro/graphics/boot/amd-next" > "$STAGE/amd-next"
 	chmod 755 "$STAGE/amd-next"
 	# The file of the start's steps (StartTrail.cpp), at its full length already: a
@@ -92,7 +106,7 @@ amd)
 	;;
 '') "$GIT" -C "$WINROOT" show "HEAD:distro/graphics/boot/radeon_hd" > "$STAGE/radeon_hd" ;;
 *)
-	echo "plant-m10-stick: unknown stick '$1' (none, perf1, p6, p7, maker, video, hang or amd)" >&2
+	echo "plant-m10-stick: unknown stick '$1' (none, perf1, p6, p7, maker, video, hang, amd or amd-flips)" >&2
 	exit 1
 	;;
 esac
@@ -127,7 +141,7 @@ quit
 EOT
 	names="$names intel_extreme"
 fi
-for gpu in intel_gpu amd_gpu; do
+for gpu in intel_gpu intel_gpu_screen amd_gpu; do
 	[ -f "$STAGE/$gpu" ] || continue
 	D=myfs/system/non-packaged/add-ons/kernel/drivers
 	"$BFS" --start-offset 6291456 "$IMG" <<EOT
@@ -187,7 +201,19 @@ EOT
 			|| { echo "plant FAIL: $name differs" >&2; exit 1; }
 	done
 fi
-if [ -n "${FILMS:-}" ] && { [ "${1:-}" = video ] || [ "${1:-}" = amd ]; }; then
+if [ -f "$STAGE/intel-next" ]; then
+	N=myfs/system/non-packaged/bin
+	"$BFS" --start-offset 6291456 "$IMG" <<EOT
+rm $N/intel-next
+cp :$STAGE/intel-next $N/intel-next
+cp $N/intel-next :$STAGE/intel-next.back
+quit
+EOT
+	cmp "$STAGE/intel-next" "$STAGE/intel-next.back" \
+		|| { echo "plant FAIL: intel-next differs" >&2; exit 1; }
+fi
+if [ -n "${FILMS:-}" ] && { [ "${1:-}" = video ] || [ "${1:-}" = amd ] \
+		|| [ "${1:-}" = amd-flips ]; }; then
 	N=myfs/system/non-packaged
 	cp "$ROOT/distro/graphics/boot/film-test" "$STAGE/film-test"
 	chmod 755 "$STAGE/film-test"

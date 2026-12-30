@@ -19,7 +19,8 @@
 # Haiku tree whose kernel was built with this distro/kernel.
 # With LINUX_SRC=<Linux's source> the sharing of buffers, Linux's own DRM core and
 # TTM are in it too, with R5's "there is no screen", and after that the cores of
-# i915, amdgpu and xe. CORES="amdgpu" builds only that one.
+# i915, of i915 with the screens (i915_screen), of amdgpu and of xe. CORES="amdgpu"
+# builds only that one.
 # The build of the system makes intel_gpu with it as well (apply-gpu-maker.py and
 # the Jamfile of intel_gpu). That gives the compiler, the kernel and the glue of
 # the same build in R5_CC, R5_KERNEL and R5_GLUE, and R5_ONLY_DRIVER=1.
@@ -69,7 +70,7 @@ LINUX_HEADERS=()
 NO_SCREEN=()
 if [ -n "${LINUX_SRC:-}" ]; then
 	source "$ROOT/scripts/linux-layer-files.sh"
-	for driver in ${CORES:-i915 amdgpu xe}; do
+	for driver in ${CORES:-i915 i915_screen amdgpu xe}; do
 		python3 "$ROOT/scripts/linux-core.py" headers "$LINUX_SRC" \
 			"$(list_of "$driver")" "$OUT/linux"
 	done
@@ -114,7 +115,7 @@ for folder in private/kernel private/libroot private/shared private/system \
 		private/kernel/boot/platform/bios_ia32 private/kernel/util private; do
 	HAIKU_HEADERS+=(-I"$HAIKU/headers/$folder")
 done
-for folder in "" add-ons device drivers kernel storage support; do
+for folder in "" add-ons device drivers interface kernel storage support; do
 	HAIKU_HEADERS+=(-isystem "$HAIKU/headers/os/$folder")
 done
 HAIKU_HEADERS+=(-isystem "$HAIKU/headers/posix" -isystem "$HAIKU/headers")
@@ -321,6 +322,8 @@ check_core()
 		"$(size "$OUT/linux_$driver" | awk 'NR == 2 { print $1 }') bytes of code"
 	if [ "$driver" = amdgpu ]; then
 		r5_driver amdgpu amd_gpu "Amd Screen" "${objects[@]}"
+	elif [ "$driver" = i915_screen ]; then
+		r5_driver i915 intel_gpu_screen "IntelScreen Screen" "${objects[@]}"
 	elif [ "$driver" = xe ]; then
 		r5_driver xe intel_xe Xe "${objects[@]}"
 	elif [ -e "$SHARE_HEADER/intel_extreme_share.h" ]; then
@@ -337,7 +340,7 @@ check_core()
 	fi
 }
 if [ -n "${LINUX_SRC:-}" ]; then
-	for driver in ${CORES:-i915 amdgpu xe}; do
+	for driver in ${CORES:-i915 i915_screen amdgpu xe}; do
 		check_core "$driver"
 	done
 fi

@@ -8,44 +8,98 @@
 	code of the card's maker. It knows nothing of the card: which screens there are
 	and what they can do comes from the driver, through libr5display.
 
-	For now it shows one screen, the built-in one if there is one. It has no hooks
-	for a program that wants the screen for itself (BWindowScreen): such a program
-	may not open the driver's node.
+	What app_server does with the screens is in r5_screens.cpp, which radeon_hd has
+	too. Here is the start, the main screen, its modes and its brightness. The main
+	screen is the built-in one, or else the first that is there. Haiku's hooks for a
+	program that wants the screen for itself (BWindowScreen) are not here: such a
+	program may not open the driver's node.
 */
 
 
+#include "r5_screens.h"
+
 #include <errno.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <syslog.h>
 
-#include <new>
-
-#include <Accelerant.h>
-#include <OS.h>
+#include <algorithm>
 
 #include <edid.h>
-#include <R5Display.h>
 #include <R5DisplayKernel.h>
+#include <r5_screen_calls.h>
 
 
 static const uint32 kMaxModes = 64;
+// a row of a picture in memory from the driver, before a screen shows it
+static const uint32 kRowPixels = 4096;
 
-struct Screen {
-	int							node;
-	r5_display_host				host;
-	r5_display*					display;
-	r5_display_connector_info	main;
-	r5_display_mode				modes[kMaxModes];
-	uint32						modeCount;
-	// what is shown; "area" is -1 before the first mode
-	r5_display_output			shown;
-	area_id						area;
-	void*						bits;
-};
+static int sNode = -1;
+static r5_display_host sHost;
+static r5_display_connector_info sMainInfo;
+static r5_display_mode sMainModes[kMaxModes];
+static uint32 sMainModeCount;
+static uint8* sMainBits;
 
-static Screen* sScreen;
+
+// #pragma mark - what r5_screens.cpp asks for
+
+
+void
+report(const char* format, ...)
+{
+	char line[512];
+	va_list args;
+	va_start(args, format);
+	vsnprintf(line, sizeof(line), format, args);
+	va_end(args);
+	syslog(LOG_INFO, "r5_screen: %s\n", line);
+}
+
+
+void
+output_marker(bool /*running*/)
+{
+	// the driver has one of its own (radeon_hd_screen_start)
+}
+
+
+/*!	The driver's number of a picture is its address here. Closing the node gives
+	the memory back.
+*/
+status_t
+r5_screens_memory(uint64 bytes, uint64 /*alignment*/, uint64* _offset,
+	uint8** _cpu)
+{
+	r5_display_buffer buffer;
+	area_id area;
+	const uint32 rowBytes = kRowPixels * 4;
+	status_t status = r5_display_kernel_buffer_create(sNode, kRowPixels,
+		(bytes + rowBytes - 1) / rowBytes, &buffer, (void**)_cpu, &area);
+	if (status == B_OK)
+		*_offset = buffer.gpuAddress;
+	return status;
+}
+
+
+uint64
+r5_screens_memory_size()
+{
+	// every number there can be: the driver knows its own
+	return 1ull << 32;
+}
+
+
+uint32
+r5_screens_modes(const core_output& output, r5_display_mode* modes, uint32 max)
+{
+	return r5_display_kernel_modes(sDisplay, output.connector, modes, max);
+}
+
+
+// #pragma mark - the main screen
 
 
 static void
@@ -56,40 +110,16 @@ log_line(void* /*cookie*/, int level, const char* line)
 }
 
 
-static void
-to_display_mode(const r5_display_mode& from, display_mode* mode)
-{
-	memset(mode, 0, sizeof(*mode));
-	mode->timing.pixel_clock = from.pixelClockKHz;
-	mode->timing.h_display = from.hActive;
-	mode->timing.h_sync_start = from.hActive + from.hFrontPorch;
-	mode->timing.h_sync_end = mode->timing.h_sync_start + from.hSync;
-	mode->timing.h_total = from.hTotal;
-	mode->timing.v_display = from.vActive;
-	mode->timing.v_sync_start = from.vActive + from.vFrontPorch;
-	mode->timing.v_sync_end = mode->timing.v_sync_start + from.vSync;
-	mode->timing.v_total = from.vTotal;
-	if ((from.flags & R5_DISPLAY_MODE_HSYNC_POSITIVE) != 0)
-		mode->timing.flags |= B_POSITIVE_HSYNC;
-	if ((from.flags & R5_DISPLAY_MODE_VSYNC_POSITIVE) != 0)
-		mode->timing.flags |= B_POSITIVE_VSYNC;
-	mode->space = B_RGB32;
-	mode->virtual_width = from.hActive;
-	mode->virtual_height = from.vActive;
-	mode->flags = B_8_BIT_DAC;
-}
-
-
-/*!	The mode of the screen that app_server means: of that size, with the clock that
-	is nearest. The driver takes only the screen's own modes.
+/*!	The mode of the main screen that app_server means: of that size, with the clock
+	that is nearest. The driver takes only the screen's own modes.
 */
 static const r5_display_mode*
 find_mode(const display_mode& wanted)
 {
 	const r5_display_mode* best = NULL;
 	int64 bestDifference = 0;
-	for (uint32 i = 0; i < sScreen->modeCount; i++) {
-		const r5_display_mode& mode = sScreen->modes[i];
+	for (uint32 i = 0; i < sMainModeCount; i++) {
+		const r5_display_mode& mode = sMainModes[i];
 		if (mode.hActive != wanted.timing.h_display
 			|| mode.vActive != wanted.timing.v_display)
 			continue;
@@ -104,71 +134,82 @@ find_mode(const display_mode& wanted)
 }
 
 
-/*!	The built-in screen, or else the first one that is there.
+/*!	With another size the picture is black, and else it stays: app_server's part
+	that draws with the card keeps it then.
 */
 static status_t
-find_main()
+show_main(const r5_display_mode& mode)
 {
-	bool found = false;
-	uint32 count = r5_display_connector_count(sScreen->display);
-	for (uint32 i = 0; i < count; i++) {
-		r5_display_connector_info info;
-		if (r5_display_detect(sScreen->display, i, &info) != 0
-			|| !info.connected)
-			continue;
-		if (found && info.type != R5_DISPLAY_CONNECTOR_EDP)
-			continue;
-		r5_display_mode modes[kMaxModes];
-		uint32 modeCount = r5_display_kernel_modes(sScreen->display, i, modes,
-			kMaxModes);
-		if (modeCount == 0)
-			continue;
-		bool wasBuiltIn = found
-			&& sScreen->main.type == R5_DISPLAY_CONNECTOR_EDP;
-		if (wasBuiltIn)
-			continue;
-		sScreen->main = info;
-		sScreen->modeCount = modeCount;
-		memcpy(sScreen->modes, modes, sizeof(modes));
-		found = true;
+	r5_display_output main;
+	memset(&main, 0, sizeof(main));
+	main.connector = sMainInfo.index;
+	main.mode = mode;
+	main.buffer.gpuAddress = sMainOwnAddress;
+	main.buffer.width = mode.hActive;
+	main.buffer.height = mode.vActive;
+	main.buffer.bytesPerRow = r5_screens_row_bytes(mode);
+	main.buffer.format = R5_DISPLAY_FORMAT_XRGB8888;
+	if (!sHaveMain || sMain.buffer.width != main.buffer.width
+		|| sMain.buffer.height != main.buffer.height) {
+		memset(sMainBits, 0, (size_t)main.buffer.bytesPerRow
+			* main.buffer.height);
 	}
-	return found ? B_OK : B_ENTRY_NOT_FOUND;
+	return r5_screens_set_main(main);
 }
 
 
-/*!	Shows a new, black picture in this mode. When it cannot, what was shown stays.
+/*!	Looks at every connector, and gives the main screen memory for the largest of
+	its modes.
 */
 static status_t
-show(const r5_display_mode& mode)
+find_screens()
 {
-	r5_display_output next;
-	memset(&next, 0, sizeof(next));
-	next.connector = sScreen->main.index;
-	next.mode = mode;
-	void* bits;
-	area_id area;
-	status_t status = r5_display_kernel_buffer_create(sScreen->node, mode.hActive,
-		mode.vActive, &next.buffer, &bits, &area);
-	if (status != B_OK) {
-		syslog(LOG_ERR, "r5_screen: no picture of %ux%u: %s\n", mode.hActive,
-			mode.vActive, strerror(status));
-		return status;
+	r5_display_connector_info all[R5_SCREEN_MAX_CONNECTORS];
+	uint32 count = 0;
+	for (uint32 i = 0; i < r5_display_connector_count(sDisplay)
+			&& i < R5_SCREEN_MAX_CONNECTORS; i++) {
+		if (r5_display_detect(sDisplay, i, &all[count]) == 0)
+			count++;
 	}
-	if (r5_display_commit(sScreen->display, &next, 1) != 0) {
-		syslog(LOG_ERR, "r5_screen: the driver refused %ux%u\n", mode.hActive,
-			mode.vActive);
-		r5_display_kernel_buffer_delete(sScreen->node, &next.buffer);
-		delete_area(area);
-		return B_ERROR;
-	}
+	// The built-in screen first, then what is there: there are not more outputs
+	// than kMaxOutputs.
+	std::stable_sort(all, all + count, [](const r5_display_connector_info& a,
+			const r5_display_connector_info& b) {
+		bool aBuiltIn = a.type == R5_DISPLAY_CONNECTOR_EDP;
+		bool bBuiltIn = b.type == R5_DISPLAY_CONNECTOR_EDP;
+		if (a.connected != b.connected)
+			return a.connected;
+		return aBuiltIn && !bBuiltIn;
+	});
+	sMainModeCount = 0;
+	if (count == 0)
+		return B_ENTRY_NOT_FOUND;
+	sMainInfo = all[0];
+	sMainModeCount = sMainInfo.connected
+		? r5_display_kernel_modes(sDisplay, sMainInfo.index, sMainModes,
+			kMaxModes) : 0;
+	if (sMainModeCount == 0)
+		return B_ENTRY_NOT_FOUND;
 
-	if (sScreen->area >= 0) {
-		r5_display_kernel_buffer_delete(sScreen->node, &sScreen->shown.buffer);
-		delete_area(sScreen->area);
+	uint64 bytes = 0;
+	for (uint32 i = 0; i < sMainModeCount; i++) {
+		bytes = std::max(bytes, (uint64)r5_screens_row_bytes(sMainModes[i])
+			* sMainModes[i].vActive);
 	}
-	sScreen->shown = next;
-	sScreen->area = area;
-	sScreen->bits = bits;
+	status_t status = r5_screens_memory(bytes, 0, &sMainOwnAddress, &sMainBits);
+	if (status != B_OK)
+		return status;
+	r5_display_kernel_set_main(sDisplay, (uint32)sMainOwnAddress);
+
+	for (uint32 i = 0; i < count; i++) {
+		output_note_connector(all[i]);
+		if (i == 0 || sOutputCount == kMaxOutputs)
+			continue;
+		core_output& output = sOutputs[sOutputCount++];
+		output.connector = all[i].index;
+		output.type = all[i].type;
+		output_take_edid(output, all[i]);
+	}
 	return B_OK;
 }
 
@@ -179,52 +220,51 @@ show(const r5_display_mode& mode)
 static void
 uninit_accelerant_hook()
 {
-	if (sScreen == NULL)
-		return;
-	r5_display_close(sScreen->display);
-	// the driver turns the screen off when the node closes
-	if (sScreen->area >= 0) {
-		r5_display_kernel_buffer_delete(sScreen->node, &sScreen->shown.buffer);
-		delete_area(sScreen->area);
-	}
-	delete sScreen;
-	sScreen = NULL;
+	r5_screens_stop();
+	// the driver turns the screens off when the node closes, and its memory goes
+	// with the program
+	r5_display_close(sDisplay);
+	sDisplay = NULL;
+	sHaveMain = false;
+	sOutputsReady = false;
 }
 
 
 static status_t
 init_accelerant_hook(int node)
 {
-	sScreen = new(std::nothrow) Screen;
-	if (sScreen == NULL)
-		return B_NO_MEMORY;
-	memset(sScreen, 0, sizeof(*sScreen));
-	sScreen->node = node;
-	sScreen->area = -1;
-	sScreen->host.size = sizeof(sScreen->host);
-	sScreen->host.log = log_line;
-
+	sNode = node;
+	sHost.size = sizeof(sHost);
+	sHost.log = log_line;
 	r5_display_device device;
 	memset(&device, 0, sizeof(device));
 	device.kernelNode = node;
 	r5_display_register_engine(&r5_display_engine_kernel);
-	sScreen->display = r5_display_open(&sScreen->host, &device);
-	status_t status = sScreen->display != NULL
-		&& r5_display_start(sScreen->display) == 0 ? find_main() : B_ERROR;
-	if (status == B_OK) {
-		// Now, and not when app_server asks for a mode: from here on it would
-		// not go on to another driver.
-		status = show(sScreen->modes[0]);
-	}
+	sDisplay = r5_display_open(&sHost, &device);
+	status_t status = sDisplay != NULL && r5_display_start(sDisplay) == 0
+		? find_screens() : B_ERROR;
+	// Now, and not when app_server asks for a mode: from here on it would not go
+	// on to another driver.
+	if (status == B_OK)
+		status = show_main(sMainModes[0]);
 	if (status != B_OK) {
-		syslog(LOG_ERR, "r5_screen: no screen can be used: %s\n",
-			strerror(status));
+		report("no screen can be used: %s", strerror(status));
 		uninit_accelerant_hook();
 		return status;
 	}
-	syslog(LOG_INFO, "r5_screen: %s shows %ux%u\n",
-		r5_display_engine_name(sScreen->display), sScreen->shown.mode.hActive,
-		sScreen->shown.mode.vActive);
+	sHardwareCursor = r5_display_cursor_max(sDisplay) != 0;
+	sOutputsReady = true;
+	report("%s shows %ux%u on %s, %" B_PRIu32 " more connectors",
+		r5_display_engine_name(sDisplay), sMain.mode.hActive,
+		sMain.mode.vActive, r5_display_kernel_name(sDisplay, sMainInfo.index),
+		sOutputCount);
+	if (sOutputCount > 0) {
+		sOutputPollSem = create_sem(0, "r5_screen cables");
+		sOutputPollThread = spawn_thread(outputs_poll_thread, "r5_screen cables",
+			B_LOW_PRIORITY, NULL);
+		if (sOutputPollThread >= 0)
+			resume_thread(sOutputPollThread);
+	}
 	return B_OK;
 }
 
@@ -235,7 +275,7 @@ get_device_info(accelerant_device_info* info)
 	memset(info, 0, sizeof(*info));
 	info->version = B_ACCELERANT_VERSION;
 	strlcpy(info->name, "R5 screen", sizeof(info->name));
-	strlcpy(info->chipset, r5_display_engine_name(sScreen->display),
+	strlcpy(info->chipset, r5_display_engine_name(sDisplay),
 		sizeof(info->chipset));
 	strlcpy(info->serial_no, "None", sizeof(info->serial_no));
 	return B_OK;
@@ -255,15 +295,15 @@ retrace_semaphore()
 static uint32
 mode_count()
 {
-	return sScreen->modeCount;
+	return sMainModeCount;
 }
 
 
 static status_t
 list_modes(display_mode* modes)
 {
-	for (uint32 i = 0; i < sScreen->modeCount; i++)
-		to_display_mode(sScreen->modes[i], &modes[i]);
+	for (uint32 i = 0; i < sMainModeCount; i++)
+		output_display_mode(sMainModes[i], &modes[i]);
 	return B_OK;
 }
 
@@ -271,7 +311,7 @@ list_modes(display_mode* modes)
 static status_t
 get_preferred_mode(display_mode* mode)
 {
-	to_display_mode(sScreen->modes[0], mode);
+	output_display_mode(sMainModes[0], mode);
 	return B_OK;
 }
 
@@ -284,10 +324,11 @@ set_mode(display_mode* mode)
 		? find_mode(*mode) : NULL;
 	if (found == NULL)
 		return B_BAD_VALUE;
-	status_t status = memcmp(found, &sScreen->shown.mode, sizeof(*found)) == 0
-		? B_OK : show(*found);
+	status_t status = B_OK;
+	if (memcmp(found, &sMain.mode, sizeof(*found)) != 0)
+		status = show_main(*found);
 	if (status == B_OK)
-		to_display_mode(*found, mode);
+		output_display_mode(*found, mode);
 	return status;
 }
 
@@ -295,7 +336,7 @@ set_mode(display_mode* mode)
 static status_t
 get_mode(display_mode* mode)
 {
-	to_display_mode(sScreen->shown.mode, mode);
+	output_display_mode(sMain.mode, mode);
 	return B_OK;
 }
 
@@ -303,9 +344,9 @@ get_mode(display_mode* mode)
 static status_t
 get_frame_buffer(frame_buffer_config* config)
 {
-	config->frame_buffer = sScreen->bits;
+	config->frame_buffer = sMainBits;
 	config->frame_buffer_dma = NULL;
-	config->bytes_per_row = sScreen->shown.buffer.bytesPerRow;
+	config->bytes_per_row = sMain.buffer.bytesPerRow;
 	return B_OK;
 }
 
@@ -325,13 +366,40 @@ get_clock_limits(display_mode* mode, uint32* _low, uint32* _high)
 static status_t
 get_edid(void* info, size_t size, uint32* _version)
 {
-	if (sScreen->main.edidSize < sizeof(edid1_raw))
+	if (sMainInfo.edidSize < sizeof(edid1_raw))
 		return B_ENTRY_NOT_FOUND;
 	if (size < sizeof(edid1_info))
 		return B_BUFFER_OVERFLOW;
-	edid_decode((edid1_info*)info, (const edid1_raw*)sScreen->main.edid);
+	edid_decode((edid1_info*)info, (const edid1_raw*)sMainInfo.edid);
 	*_version = EDID_VERSION_1;
 	return B_OK;
+}
+
+
+static uint32
+dpms_capabilities_hook()
+{
+	return B_DPMS_ON | B_DPMS_OFF;
+}
+
+
+static status_t
+get_brightness_hook(float* brightness)
+{
+	if (brightness == NULL)
+		return B_BAD_VALUE;
+	return r5_display_kernel_get_brightness(sNode, sMainInfo.index, brightness)
+		== 0 ? B_OK : B_NOT_SUPPORTED;
+}
+
+
+static status_t
+set_brightness_hook(float brightness)
+{
+	if (!(brightness >= 0 && brightness <= 1))
+		return B_BAD_VALUE;
+	return r5_display_kernel_set_brightness(sNode, sMainInfo.index, brightness)
+		== 0 ? B_OK : B_ERROR;
 }
 
 
@@ -367,7 +435,18 @@ get_accelerant_hook(uint32 feature, void* /*data*/)
 			return (void*)get_clock_limits;
 		case B_GET_EDID_INFO:
 			return (void*)get_edid;
-		default:
+
+		case B_DPMS_CAPABILITIES:
+			return (void*)dpms_capabilities_hook;
+		case B_GET_BRIGHTNESS:
+			return (void*)get_brightness_hook;
+		case B_SET_BRIGHTNESS:
+			return (void*)set_brightness_hook;
+
+		case R5_DISPLAY_SLEEP:
+			// the driver has no part for the sleep of the whole computer
 			return NULL;
+		default:
+			return r5_screens_hook(feature);
 	}
 }

@@ -4,7 +4,7 @@
 
 For the proof in `docs/design/GPU-LINUX-CORE.md`, step L2. `intel_gpu` is in the image and on by default for one card, Comet Lake, since 29 Dec 2026 (`CHANGELOG.md`).
 
-`Driver.cpp` is the kernel add-on: it reads the settings, starts the layer and the core, puts R5's shell on top, and gives programs the node. It is the same for every maker. `Intel.cpp` is what only Intel's card needs, and that add-on is called `intel_gpu`. `Amd.cpp` is for AMD, and that one is called `amd_gpu`. `Xe.cpp` is for Intel's newest cards, and that one is called `intel_xe`. **`amd_gpu` and `intel_xe` have not run on a card yet;** they are at the end of this page, and the rest is about `intel_gpu`.
+`Driver.cpp` is the kernel add-on: it reads the settings, starts the layer and the core, puts R5's shell on top, and gives programs the node. It is the same for every maker. `Intel.cpp` is what only Intel's card needs, and that add-on is called `intel_gpu`. `IntelScreen.cpp` is for the same card with its screens. `Amd.cpp` is for AMD, and that one is called `amd_gpu`. `Xe.cpp` is for Intel's newest cards, and that one is called `intel_xe`. **`amd_gpu` and `intel_xe` have not run on a card yet;** they are at the end of this page, and the rest is about `intel_gpu`.
 
 **The screen's driver stays the driver of the card.** `intel_gpu` takes only the drawing side, through `intel_extreme_share.h`. The nodes have the name of the screen's driver (`/dev/gpu/intel_extreme/0`, `/dev/sensors/gpu/intel_extreme/0`), and the settings are in the file of `intel_extreme`. So no program and no page of Settings has to know about it.
 
@@ -26,7 +26,7 @@ For the proof in `docs/design/GPU-LINUX-CORE.md`, step L2. `intel_gpu` is in the
 - **No step back.** R5's own drawing driver for Intel is gone (`docs/GRAPHICS.md`). `intel_extreme` keeps the screen.
 - **When the core does not start**, the processor draws. The log says why, and so does Settings, Display. The add-on leaves the reason in `/boot/system/var/log/intel_extreme-maker-failed`, and takes that file away at the next good start. When the core stops later, Display says that too.
 - **Safe mode** does not start a maker's core.
-- **`intel_gpu` is in the image,** in the package with the kernel. The build of the image makes it (`scripts/apply-gpu-maker.py` and the Jamfile of `intel_gpu`), against the kernel of that same image. A new kernel, a changed file of R5 or another release of Linux makes jam build it again; a failure stops the build. `check-pre-stick.py` looks at both in the finished image. `amd_gpu` is not in the image.
+- **`intel_gpu` is in the image,** in the package with the kernel. The build of the image makes it (`scripts/apply-gpu-maker.py` and the Jamfile of `intel_gpu`), against the kernel of that same image. A new kernel, a changed file of R5 or another release of Linux makes jam build it again; a failure stops the build. `check-pre-stick.py` looks at both in the finished image. `amd_gpu` and `intel_gpu_screen` are not in the image.
 
 ## Shutdown, and a hang
 
@@ -48,6 +48,24 @@ A step that fails takes back all steps before it. The screen stays, and programs
 - When there is no memory for the thread of a program, its call says `B_NO_MEMORY`. Closing a file and deleting a buffer wait instead, because nobody can be told.
 - The computer refuses to sleep while this driver runs.
 
+## Intel, with the screen
+
+`intel_gpu_screen` is a second add-on for Intel. It gives the whole card to Intel's own driver, with the screens (`IntelScreen.cpp`, step L4b). **It has not run on a card yet.** `intel_gpu` above stays for who leaves the screen with `intel_extreme`.
+
+- **On:** `gpu_maker_core true` and `gpu_maker_screen true` in the settings of `intel_extreme`, and the add-on in its place. `intel_extreme` then steps aside by itself. All three drivers ask the same question (`intel_maker_screen.h`), so two of them never have the card. The change works from the next start.
+- **How app_server reaches the screen** is the same as with AMD below: `Screen.cpp`, `r5_screen.accelerant`, one screen, the built-in panel first. The node is `/dev/graphics/intel_gpu_<bus, slot, function>`.
+- **A start that ends without a picture** happens once. `intel_extreme_screen_start` is written before it, and removed when a screen shows a picture. When it is still there, `intel_extreme` has the card at the next start, and `intel_gpu` draws beside it when that is installed. **In the start that fails the screen can stay black.** Restart. The file has the versions of R5 and of the firmware, as the one for video: with a new one of either it is tried again, once. To try sooner, start once without `gpu_maker_screen true`, or delete that file.
+- **For one start:** `gpu_maker_screen_once true` next to it. Then that file stays, so `intel_extreme` has the card at the next start whatever happened. Use this for the first try on a computer: a panel can stay dark while the card counts pictures. The log goes to the disk for a whole minute (with `gpu_debug true`).
+- **The card draws too** with `gpu_present true`, `gpu_opengl true` and `gpu_compositor true`. With `gpu_compositor_scanout true` the compositor's Vulkan copy goes straight into what the screen shows, and with `gpu_page_flip true` into a second picture that comes on the screen at the next blank. Both are off without these lines. `i915` keeps the memory of such a picture out of the caches, because the screen does not look in them. On `intel_extreme` the two lines do nothing (#5649).
+- **The pointer** is drawn by the card; `hardware_cursor false` lets app_server draw it.
+- **On a test stick:** `INTEL_GPU_SCREEN=FOLDER/intel_gpu_screen` in front of the line of `plant-m10-stick.sh hang` above puts it beside `intel_gpu`, off. The command `intel-next screen` turns it on for one start in which the card draws, and `intel-next screen cpu` for one in which the processor draws. `intel-next` then says who has the screen, keeps the log in `~/m10/intel`, and puts the usual settings back: `intel_extreme` has the screen, and the card draws. None of the three changes the engine for video.
+- **Safe mode**, and the boot menu's fail-safe video mode, always give the card to `intel_extreme` or to the firmware's picture.
+- **Not for** panels on DSI, which some tablets have: the files for them stand on GPL headers. The start ends before the screen is touched. `intel_extreme` has no part for such a panel either, so R5 does not support them; they are too rare (owner, 29 Dec 2026).
+- **Costs some battery:** the card and the panel never keep a copy of a picture that stands still (FBC and PSR), because i915 does not hear when the processor draws in it.
+- **Not there yet:** what is missing for AMD, and sound over HDMI and DisplayPort (#6461).
+
+`CORES="i915 i915_screen"` in the line at the end builds it, with `intel_gpu` and `r5-gpu-hang`, which the test stick needs too.
+
 ## AMD
 
 `amd_gpu` gives the whole card to AMD's own driver, because `radeon_hd` cannot keep the screen beside it (`docs/design/gpu-linux-core/AMD-START.md`). It has the nodes and the settings file of `radeon_hd`, so programs see no difference.
@@ -56,7 +74,9 @@ A step that fails takes back all steps before it. The screen stays, and programs
 - **Cards:** every card that `amdgpu` knows, from Vega on. Which engines and formats a card has comes from `amdgpu`, not from a list of ours. Older cards (step L7) start in `amdgpu` too, but R5's library for programs does not answer what Mesa asks about them.
 - **No card has been tried.** app_server copies pictures with the card only on graphics 9.3, where that was tested; elsewhere the processor does it.
 - **Video** is off until the settings also say `gpu_maker_video true`. Then programs get the engine that decodes video on cards with VCN 2 or newer. R5 checks each job first (`../linux-layer/amdgpu/r5_amdgpu_video.c`). Older engines get no jobs, and the processor decodes there. A start with video that does not get to its end turns video off, as with Intel.
-- **The screen** is AMD's own work too, in the kernel (`Screen.cpp`, `../linux-layer/screen`). app_server reaches it through `/dev/graphics/amd_gpu_<bus, slot, function>` and `r5_screen.accelerant`, behind the same `R5Display.h` as the screens of `radeon_hd`. Today it shows one screen, the built-in panel first, at its best size. Not there yet: showing a picture that the card drew without a copy, a pointer in hardware, a cable that comes or goes, a second screen, sleep and brightness.
+- **The screen** is AMD's own work too, in the kernel (`Screen.cpp`, `../linux-layer/screen`). app_server reaches it through `/dev/graphics/amd_gpu_<bus, slot, function>` and `r5_screen.accelerant`, behind the same `R5Display.h` as the screens of `radeon_hd`. The main screen is the built-in panel, or else the first one that is there, at its best size. Every other connector is a further screen of app_server, also when nothing is plugged in; a cable that comes or goes is seen within half a second. The screens can go off and on (`B_SET_DPMS_MODE`), and the light of the panel follows `B_SET_BRIGHTNESS`. Not there yet: the sleep of the whole computer.
+- **The pointer** is drawn by the card. Moving it waits for nobody: only the last place counts. `hardware_cursor false` gives it back to app_server. (`radeon_hd` has the same setting, off by default there.)
+- **Flips** need nothing here. app_server uses them with `gpu_page_flip true` and the compositor, both off by default. While another picture than app_server's own is shown, the kernel's debugger draws in one that nobody sees.
 - **`gpu_maker_screen false`** leaves the screen out. Then the picture stays the one of the computer's firmware, through the driver `framebuffer`: one size, one screen.
 - **A start that ends without a picture** happens once. `Driver.cpp` writes `radeon_hd_screen_start` next to the settings before the start, and removes it when a screen shows a picture and the card counts frames. A file that is still there means that the last start did not get that far. Then AMD's core does not start at all, and the firmware's picture stays. A new version of R5 or of the firmware tries again, and so does one start with `gpu_maker_screen false`. Safe mode does not start the screen part either.
 - **In the start that fails the screen can stay black**, because the core has taken the screen by then. Restart; the next one has a picture.

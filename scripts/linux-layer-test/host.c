@@ -947,8 +947,8 @@ lx_haiku_free(void* memory)
 	frame is full of kFree, and must still be when it is given out again. */
 
 #define PAGE		4096ul
-#define FIRST_FRAME	0x140000ul
-#define FRAMES		49152ul
+#define FIRST_FRAME	RAM_FIRST_FRAME
+#define FRAMES		RAM_FRAMES
 
 static const unsigned char kFree = 0xdd;
 static int sRam;
@@ -1116,7 +1116,7 @@ lx_haiku_frames_free(unsigned long frame, unsigned long count)
 	for (i = 0; i < count; i++) {
 		if (!sUsed[frame + i])
 			host_fail("a page is freed twice");
-		if (host_frame_has_type(frame + i))
+		if (host_frame_has_type(FIRST_FRAME + frame + i))
 			host_fail("a page is freed with a type of its own");
 		sUsed[frame + i] = 0;
 	}
@@ -1324,6 +1324,11 @@ host_empty_heap(void)
 }
 
 
+/* what comes last of all: nothing is cleaned up after it, as in a computer that goes
+ * off */
+void (*gHostPowerOff)(void);
+
+
 /* so many blocks of somebody else's code may stay */
 void
 host_leaves(int blocks)
@@ -1355,12 +1360,19 @@ main(int argc, char** argv)
 	layer_test(argc > 1 ? atoi(argv[1]) : 5, 2, argc > 2 ? atoi(argv[2]) : 0);
 	if (sExitHook != NULL && sThreads[MAX_THREADS - 1].task != NULL)
 		sExitHook(sThreads[MAX_THREADS - 1].task);
+	sThreads[MAX_THREADS - 1].task = NULL;
 	if (host_allocations() > sLeaves) {
 		fprintf(stderr, "%ld blocks not freed\n", host_allocations());
 		host_fail("memory left");
 	}
 	if (host_frames_used() != 0 || host_regions() != 0)
 		host_fail("pages or mappings left");
+	if (gHostPowerOff != NULL)
+		gHostPowerOff();
 	printf("linux layer: %s\n", sFailed == 0 ? "passed" : "FAILED");
+	fflush(NULL);
+	/* threads of a driver that only rests still run */
+	if (gHostPowerOff != NULL)
+		_exit(sFailed != 0);
 	return sFailed != 0;
 }

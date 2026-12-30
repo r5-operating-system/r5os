@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import ast
 import hashlib
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -558,11 +559,93 @@ def check_p6_boots(commit: str) -> None:
     check_p7(commit, stage)
 
 
+# "INTEL_GPU_SCREEN=FILE plant-m10-stick.sh hang": Intel's own driver, and after
+# "intel-next screen" one start with Intel's own screen code.
+HANG_ALWAYS = ["gpu_maker_core true", "gpu_debug true"]
 # What plant-m10-stick.sh maker, video and hang plant for Intel's own driver, and
 # the line that video, and hang with HANG_VIDEO=1, add.
-INTEL_MAKER = ["gpu_maker_core true", "gpu_debug true", "gpu_present true",
-    "gpu_opengl true", "gpu_compositor true"]
+INTEL_MAKER = HANG_ALWAYS + ["gpu_present true", "gpu_opengl true",
+    "gpu_compositor true"]
 INTEL_MAKER_VIDEO = "gpu_maker_video true"
+HANG_START = INTEL_MAKER + ["gpu_maker_screen false"]
+SCREEN_SWITCHES = ["gpu_present", "gpu_opengl", "gpu_compositor",
+    "gpu_compositor_scanout", "gpu_page_flip"]
+
+
+def screen_start(draws: str) -> list[str]:
+    """The settings after "intel-next screen" (true) and "... screen cpu"."""
+    return HANG_ALWAYS + [f"{name} {draws}" for name in SCREEN_SWITCHES] + [
+        "gpu_maker_screen true", "gpu_maker_screen_once true"]
+
+
+def check_intel_next(commit: str) -> None:
+    """What the hang stick plants for the Intel laptop, what intel-next makes of
+    it, and what intel-next says in each kind of start."""
+    stage = ROOT / "generated" / "_pre-stick-intel-next"
+    stage.mkdir(parents=True, exist_ok=True)
+    (stage / "intel-next").write_bytes(blob(commit,
+        "distro/graphics/boot/intel-next").replace(b"\r\n", b"\n"))
+    plant = blob(commit, "scripts/plant-m10-stick.sh").decode().replace("\r\n", "\n")
+    block = plant.split("\nmaker|video|hang)", 1)[1].split(";;", 1)[0]
+    planted = block.split("printf '%s\\n' ", 1)[1].split(" > ", 1)[0]
+    lines = planted.replace("\\\n", " ").replace("\\ ", "~").split()
+    got = [line.replace("~", " ") for line in lines]
+    got += re.findall(r"echo '(gpu_maker_screen \w+)'", block)
+    if got != HANG_START:
+        die(f"plant-m10-stick.sh hang plants {got}, want {HANG_START}")
+    run = stage / "run.sh"
+    run.write_text("\n".join([
+        "#!/bin/sh", "set -u", "T=$(mktemp -d)", "trap 'rm -rf $T' EXIT",
+        'N="$(dirname "$0")/intel-next"',
+        "export HOME=$T/home R5_SYSTEM_SETTINGS=$T/s R5_SYSLOG=$T/syslog",
+        "export R5_GRAPHICS=$T/nodes", "d=$T/s/kernel/drivers",
+        "mkdir -p $HOME $T/nodes $d", ": > $T/syslog",
+        "say() { rm -f $T/nodes/*; [ -z \"$1\" ] || : > $T/nodes/$1; "
+        "echo \"== $2\"; sh $N; }",
+        "printf '%s\\n' " + " ".join(f"'{line}'" for line in HANG_START)
+        + " > $d/intel_extreme",
+        "say intel_extreme_000200 before",
+        ": > $d/intel_extreme_screen_start",
+        'echo "== screen"', "sh $N screen", 'echo "== settings"',
+        "cat $d/intel_extreme", 'echo "== mark"', "ls $d",
+        "cp $d/intel_extreme $T/screen",
+        'echo "== early"', "sh $N > $T/o; cat $d/intel_extreme",
+        ": > $d/intel_extreme_screen_start",
+        "again() { cp $T/screen $d/intel_extreme; }",
+        "say intel_gpu_000200 runs", "again", "say framebuffer failed", "again",
+        "say intel_extreme_000200 after",
+        'echo "== back"', "cat $d/intel_extreme", 'echo "== twice"',
+        "sh $N screen > $T/o; cat $d/intel_extreme", 'echo "== cpu"',
+        "sh $N screen cpu > $T/o; cat $d/intel_extreme", 'echo "== cpuback"',
+        ": > $d/intel_extreme_screen_start",
+        "sh $N > $T/o; cat $d/intel_extreme", 'echo "== end"']) + "\n",
+        encoding="utf-8", newline="\n")
+    path = wsl(f"wslpath -u '{run}'").strip()
+    out = wsl(f"sh '{path}'")
+
+    def part(name: str) -> list[str]:
+        text = out.split(f"== {name}\n", 1)[1].split("\n== ", 1)[0]
+        return text.strip().splitlines()
+
+    for name, draws in (("settings", "true"), ("twice", "true"), ("cpu", "false")):
+        if part(name) != screen_start(draws):
+            die(f"intel-next screen ({name}) writes {part(name)}, "
+                f"want {screen_start(draws)}")
+    # typed too early it changes nothing; after that start the usual ones are back
+    if part("early") != screen_start("true"):
+        die(f"intel-next before the start writes {part('early')}")
+    for name in ("back", "cpuback"):
+        if part(name) != HANG_START:
+            die(f"intel-next ({name}) leaves {part(name)}, want {HANG_START}")
+    if part("mark") != ["intel_extreme"]:
+        die(f"intel-next screen leaves {part('mark')}")
+    for name, want in (("before", "intel_extreme has the screen."),
+            ("runs", "Intel's own screen code runs."),
+            ("failed", "Intel's own screen code does not run."),
+            ("after", "intel_extreme has the screen again.")):
+        if not part(name)[0].startswith(want):
+            die(f"intel-next, {name}: {part(name)}")
+    print("intel-next ok: the planted settings, one start with the screen, and back")
 
 
 # the functions that a driver shows
@@ -1168,6 +1251,7 @@ def main() -> int:
     check_r3_boots(commit)
     check_perf1_boots(commit)
     check_p6_boots(commit)
+    check_intel_next(commit)
     check_maker(commit)
     if sys.argv[1] == "--paper":
         # M11: the lines and the settings per boot, before an image exists.

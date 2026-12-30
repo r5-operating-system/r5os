@@ -19,6 +19,10 @@
 
 #include "gem/i915_gem_context.h"
 #include "gem/i915_gem_ioctls.h"
+#ifdef R5_I915_SCREEN
+#	include "display/intel_display_core.h"
+#	include "display/intel_display_types.h"
+#endif
 #include "gem/i915_gem_object.h"
 #include "gt/intel_engine_regs.h"
 #include "gt/intel_engine_user.h"
@@ -36,6 +40,9 @@
 #include "r5_i915.h"
 #include "r5_i915_card.h"
 #include "r5_i915_private.h"
+#ifdef R5_I915_SCREEN
+#	include "r5_drm_screen.h"
+#endif
 
 
 /* page 0 has nothing, so that a program's mistake is found */
@@ -206,25 +213,37 @@ i915_team_gone(struct r5_core_card* card, int32_t team)
 /* #pragma mark - buffers */
 
 
+/*	i915 would only look for memory when a job uses the buffer. Then nobody can tell
+	the program that there is none. */
 static int
-i915_bo_create(struct r5_core_file* file, uint32_t domain, uint32_t* flags,
-	uint64_t bytes, struct r5_core_bo** _bo)
+keep_pages(struct drm_i915_gem_object* object)
 {
-	struct drm_i915_private* i915 = file->card->i915;
-	struct intel_memory_region* memory
-		= i915->mm.regions[INTEL_REGION_SMEM];
-	struct r5_core_bo* bo;
 	int status;
 
-	/* there is no memory of its own, and all of it is cached */
-	if (domain != R5_GPU_DOMAIN_GTT)
-		return R5_CORE_NOT_SUPPORTED;
-	*flags &= ~(R5_GPU_BO_WC | R5_GPU_BO_VRAM_CLEARED);
+	do {
+		status = i915_gem_object_pin_pages_unlocked(object);
+	} while (r5_drm_try_again(status));
+	return status;
+}
 
-	bo = kzalloc_obj(*bo);
+
+/*	A screen reads the memory, not the caches. i915 stops using them for a buffer
+	when a screen shows it for the first time, and takes it from every address for
+	that. A buffer for a screen is so from the start, and nothing has to wait. */
+static int
+make_buffer(struct r5_core_card* card, uint64_t bytes, bool isForScreen,
+	struct r5_core_bo** _bo)
+{
+	struct drm_i915_private* i915 = card->i915;
+	struct intel_memory_region* memory
+		= i915->mm.regions[INTEL_REGION_SMEM];
+	struct r5_core_bo* bo = kzalloc_obj(*bo);
+	int status;
+
 	if (bo == NULL)
 		return R5_CORE_NO_MEMORY;
-	bo->card = file->card;
+	bo->card = card;
+	bo->isForScreen = isForScreen;
 	INIT_LIST_HEAD(&bo->own.names);
 	bo->object = __i915_gem_object_create_user(i915, bytes, &memory, 1);
 	if (IS_ERR(bo->object)) {
@@ -234,13 +253,12 @@ i915_bo_create(struct r5_core_file* file, uint32_t domain, uint32_t* flags,
 	}
 	/*	Without a cache in common the card has to look into that of the processor,
 		or a program reads what was there before. */
-	if (!HAS_LLC(i915))
+	if (isForScreen) {
+		i915_gem_object_set_cache_coherency(bo->object,
+			HAS_WT(i915) ? I915_CACHE_WT : I915_CACHE_NONE);
+	} else if (!HAS_LLC(i915))
 		i915_gem_object_set_cache_coherency(bo->object, I915_CACHE_LLC);
-	/*	i915 would only look for memory when a job uses the buffer. Then nobody
-		can tell the program that there is none. */
-	do {
-		status = i915_gem_object_pin_pages_unlocked(bo->object);
-	} while (r5_drm_try_again(status));
+	status = keep_pages(bo->object);
 	if (status != 0) {
 		i915_gem_object_put(bo->object);
 		kfree(bo);
@@ -252,12 +270,28 @@ i915_bo_create(struct r5_core_file* file, uint32_t domain, uint32_t* flags,
 }
 
 
+static int
+i915_bo_create(struct r5_core_file* file, uint32_t domain, uint32_t* flags,
+	uint64_t bytes, struct r5_core_bo** _bo)
+{
+	/* there is no memory of its own, and all of it is cached */
+	if (domain != R5_GPU_DOMAIN_GTT)
+		return R5_CORE_NOT_SUPPORTED;
+	*flags &= ~(R5_GPU_BO_WC | R5_GPU_BO_VRAM_CLEARED);
+	return make_buffer(file->card, bytes, false, _bo);
+}
+
+
 static void
 i915_bo_put(struct r5_core_bo* bo)
 {
 	mutex_lock(&bo->card->lock);
 	r5_drm_forget_bo(&bo->own);
 	mutex_unlock(&bo->card->lock);
+#ifdef R5_I915_SCREEN
+	if (bo->isOffered)
+		r5_drm_screen_withdraw(&bo->object->base);
+#endif
 	/* a job that runs has the buffer too, and its pages */
 	i915_gem_object_unpin_pages(bo->object);
 	i915_gem_object_put(bo->object);
@@ -270,7 +304,9 @@ i915_bo_map(struct r5_core_bo* bo, int32_t* _area)
 {
 	struct r5_core_card* card = bo->card;
 	struct drm_file* viewer = card->viewer->private_data;
-	struct drm_i915_gem_mmap_offset place = { .flags = I915_MMAP_OFFSET_WB };
+	struct drm_i915_gem_mmap_offset place = {
+		.flags = bo->isForScreen ? I915_MMAP_OFFSET_WC : I915_MMAP_OFFSET_WB
+	};
 	void* address = NULL;
 	int area = -1;
 	int status;
@@ -288,6 +324,53 @@ i915_bo_map(struct r5_core_bo* bo, int32_t* _area)
 	*_area = area;
 	return r5_drm_answer(status);
 }
+
+
+#ifdef R5_I915_SCREEN
+static int
+i915_scanout(struct r5_core_file* file, int own, struct r5_core_picture* picture,
+	struct r5_core_bo** _bo)
+{
+	struct drm_gem_object* object;
+	struct r5_core_bo* bo;
+	int status;
+
+	if (own == 0) {
+		status = make_buffer(file->card, picture->bytes, true, &bo);
+		if (status != R5_CORE_OK)
+			return status;
+		status = r5_drm_screen_offer(&bo->object->base, picture);
+		if (status != R5_CORE_OK) {
+			i915_bo_put(bo);
+			return status;
+		}
+		bo->isOffered = true;
+		*_bo = bo;
+		return R5_CORE_OK;
+	}
+
+	/* A screen showed it already, so i915 has stopped using the caches for it. */
+	object = r5_drm_screen_own(&file->card->i915->drm, picture);
+	if (object == NULL)
+		return R5_CORE_NOT_SUPPORTED;
+	bo = kzalloc_obj(*bo);
+	status = bo != NULL ? keep_pages(to_intel_bo(object)) : -ENOMEM;
+	if (status != 0) {
+		drm_gem_object_put(object);
+		kfree(bo);
+		return r5_drm_answer(status);
+	}
+	bo->card = file->card;
+	bo->isForScreen = true;
+	INIT_LIST_HEAD(&bo->own.names);
+	bo->object = to_intel_bo(object);
+	bo->own.object = object;
+	*_bo = bo;
+	return R5_CORE_OK;
+}
+
+
+#endif
 
 
 /* #pragma mark - the card */
@@ -562,6 +645,9 @@ const struct r5_core_ops kI915Core = {
 	.bo_create = i915_bo_create,
 	.bo_put = i915_bo_put,
 	.bo_map = i915_bo_map,
+#ifdef R5_I915_SCREEN
+	.scanout = i915_scanout,
+#endif
 	.submit = i915_submit,
 	.fence_state = i915_fence_state,
 	.fence_hook = i915_fence_hook,
@@ -628,6 +714,58 @@ ask_for_firmware(const struct pci_device_id* entry)
 }
 
 
+#ifdef R5_I915_SCREEN
+extern int* const r5_i915_setting_enable_fbc;
+extern int* const r5_i915_setting_enable_psr;
+extern int* const r5_i915_setting_enable_panel_replay;
+
+
+/*	The card can show a copy of the picture that it made smaller (FBC), and a panel
+	can show the last one that it got (PSR and Panel Replay). Both have to hear that
+	the picture is another one. app_server draws in the one that is shown, with the
+	processor or the card, and tells nobody, so without this the screen would stand
+	still. */
+static void
+always_read_the_picture(void)
+{
+	*r5_i915_setting_enable_fbc = 0;
+	*r5_i915_setting_enable_psr = 0;
+	*r5_i915_setting_enable_panel_replay = 0;
+}
+
+
+/*	i915 goes on with the light that the firmware left behind the panel. When it is
+	off at 0, the panel would stay dark: on Linux another program sets the light, and
+	R5 has none. i915 itself leaves it so when it stops. */
+static void
+light_the_panel(struct drm_i915_private* i915)
+{
+	struct intel_display* display = i915->display;
+	struct drm_connector_list_iter all;
+	struct drm_connector* connector;
+
+	drm_connector_list_iter_begin(&i915->drm, &all);
+	drm_for_each_connector_iter(connector, &all) {
+		struct intel_panel* panel = &to_intel_connector(connector)->panel;
+
+		mutex_lock(&display->backlight.lock);
+		if (panel->backlight.present && !panel->backlight.enabled
+				&& panel->backlight.level <= panel->backlight.min) {
+			panel->backlight.level = panel->backlight.max;
+			if (panel->backlight.device != NULL) {
+				panel->backlight.device->props.brightness
+					= panel->backlight.device->props.max_brightness;
+			}
+		}
+		mutex_unlock(&display->backlight.lock);
+	}
+	drm_connector_list_iter_end(&all);
+}
+
+
+#endif
+
+
 static int
 start_card(struct r5_core_card* card, bool video)
 {
@@ -650,6 +788,9 @@ start_card(struct r5_core_card* card, bool video)
 		/* i915 has a copy of its settings for each card */
 		if (video && ask_for_firmware(entry))
 			i915_modparams.enable_guc = ENABLE_GUC_LOAD_HUC;
+#ifdef R5_I915_SCREEN
+		always_read_the_picture();
+#endif
 		status = card->driver->probe(card->pci, entry);
 		i915_modparams.enable_guc = firmware;
 	}
@@ -660,9 +801,14 @@ start_card(struct r5_core_card* card, bool video)
 	card->i915 = to_i915((struct drm_device*)pci_get_drvdata(card->pci));
 
 	/*	i915 goes on without its engines when they do not start, for the screen.
-		Here that is no use. */
-	if (intel_gt_is_wedged(to_gt(card->i915)))
+		Where that is another driver's it is no use. */
+	if (intel_gt_is_wedged(to_gt(card->i915))) {
+#ifdef R5_I915_SCREEN
+		say("the engines do not start, only the screens", -EIO);
+#else
 		status = -EIO;
+#endif
+	}
 	if (status == 0) {
 		card->viewer = r5_drm_open(&card->i915->drm);
 		status = PTR_ERR_OR_ZERO(card->viewer);
@@ -672,6 +818,9 @@ start_card(struct r5_core_card* card, bool video)
 		r5_drm_release_card(card->pci);
 		return status;
 	}
+#ifdef R5_I915_SCREEN
+	light_the_panel(card->i915);
+#endif
 	fill_rings(card, video);
 	fill_block(card, video);
 	return 0;
@@ -733,6 +882,13 @@ noDrm:
 }
 
 
+int
+r5_i915_draws(struct r5_core_card* card)
+{
+	return !intel_gt_is_wedged(to_gt(card->i915));
+}
+
+
 /*	No job goes to i915 from here on, and nobody looks how long they run. */
 static void
 stop_jobs(struct r5_core_card* card)
@@ -772,3 +928,14 @@ r5_i915_stop(struct r5_core_card* card)
 	gR5I915Host = NULL;
 	kfree(card);
 }
+
+
+#ifdef R5_I915_SCREEN
+struct drm_device*
+r5_i915_screen_device(struct r5_core_card* card)
+{
+	return pci_get_drvdata(card->pci);
+}
+
+
+#endif

@@ -285,7 +285,12 @@ i915_video(int seconds)
 	fill_ops();
 	// Skylake, Kaby Lake, Coffee Lake, and Gemini Lake, which has no cache in common
 	// with the processor. Broxton is refused in a virtual machine, so not here.
-	static const uint16 kDevices[] = { 0, 0x1916, 0x5916, 0x3e9b, 0x3185 };
+	static const uint16 kDevices[] = { 0, 0x1916, 0x5916, 0x3e9b,
+#ifndef R5_I915_SCREEN
+		// its screens are made in another way than those of the made-up card
+		0x3185
+#endif
+	};
 	for (uint32 i = 0; i < B_COUNT_OF(kDevices); i++)
 		try_card(1, kDevices[i], INTEL_FILES_GOOD, 2, R5_GPU_INTEL_HUC_RUNS);
 	try_card(1, 0, INTEL_FILES_NONE, 2, R5_GPU_INTEL_HUC_FAILED);
