@@ -189,11 +189,27 @@ public:
 			status_t			SensorControl(uint32 op, void* buffer,
 									size_t length);
 
+	// The computer restarts or goes off, and programs still run. From here on
+	// every call is refused and every wait ends. B_OK: no call is in the core any
+	// more, and none comes. What the files have stays as it is.
+			status_t			Rest(bigtime_t end);
+
 	// Looks at all jobs. Answers after how much time it has to again; before
 	// that the core says so. The card's own thread does this.
 			bigtime_t			Retire();
 
 private:
+	// Whether it may go to the core. If so, _Leave() afterwards.
+			bool				_ComeIn();
+			void				_Leave();
+	// what the calls above do then
+			status_t			_Open(File** _file);
+			void				_Free(File* file);
+			status_t			_Control(File* file, uint32 op, void* buffer,
+									size_t length);
+			status_t			_SensorControl(uint32 op, void* buffer,
+									size_t length);
+			bigtime_t			_Retire();
 			status_t			_Enter();
 			void				_WaitToEnter();
 			void				_Lock();
@@ -352,6 +368,8 @@ private:
 private:
 	static	const uint32		kFenceTeams = 32;
 	static	const uint32		kFenceBlocks = 4;
+	// in fInside when the card is at rest, above any number of calls
+	static	const int32			kResting = 1 << 30;
 
 			r5_core_card*		fCore;
 			const r5_core_ops*	fOps;
@@ -373,6 +391,7 @@ private:
 			thread_id			fThread;
 			int32				fQuit;
 			bool				fLost;
+			int32				fInside;		// calls that may use the core
 
 			File*				fFiles;
 			Handle*				fParked;

@@ -36,6 +36,7 @@ struct r5_core_card {
 	atomic_t ofTeam[TEAMS];		/* open files */
 	bool refuses;
 	bool lost;
+	bool rests;
 };
 
 struct r5_core_bo {
@@ -72,6 +73,13 @@ struct r5_core_fence {
 };
 
 static struct r5_core_card sCard;
+
+
+static void
+called(void)
+{
+	CHECK(!READ_ONCE(sCard.rests));
+}
 
 
 /* #pragma mark - buffers and files */
@@ -111,6 +119,7 @@ card_open(struct r5_core_card* card, struct r5_core_file** _file)
 {
 	struct r5_core_file* file;
 
+	called();
 	/* now and then there is no room */
 	if (atomic_inc_return(&card->opened) % 64 == 63 && card->refuses)
 		return R5_CORE_NO_MEMORY;
@@ -132,6 +141,7 @@ card_close(struct r5_core_file* file)
 {
 	int i;
 
+	called();
 	for (i = 0; i < CARD_PAGES; i++)
 		bo_drop(file->page[i]);
 	atomic_dec(&file->card->ofTeam[file->team % TEAMS]);
@@ -165,6 +175,7 @@ card_bo_create(struct r5_core_file* file, uint32_t domain, uint32_t* flags,
 {
 	struct r5_core_bo* bo = kzalloc(sizeof(*bo), GFP_KERNEL);
 
+	called();
 	if (bo == NULL)
 		return R5_CORE_NO_MEMORY;
 	kref_init(&bo->ref);
@@ -199,6 +210,7 @@ card_scanout(struct r5_core_file* file, int own, struct r5_core_picture* picture
 static void
 card_bo_put(struct r5_core_bo* bo)
 {
+	called();
 	bo_drop(bo);
 }
 
@@ -334,6 +346,7 @@ card_submit(struct r5_core_file* file, const struct r5_core_job* in,
 	struct r5_core_fence* job;
 	u32 i;
 
+	called();
 	if (READ_ONCE(file->lost) || READ_ONCE(card->lost))
 		return R5_CORE_LOST;
 	if (atomic_read(&card->jobs[in->ring]) >= ROOM)
@@ -376,6 +389,7 @@ card_state(struct r5_core_fence* job)
 {
 	int status = dma_fence_get_status(&job->fence);
 
+	called();
 	if (status == 0)
 		return R5_CORE_RUNS;
 	if (status > 0)
@@ -438,6 +452,7 @@ card_facts(struct r5_core_card* card, struct r5_core_facts* facts)
 static int
 card_lost(struct r5_core_card* card)
 {
+	called();
 	return READ_ONCE(card->lost);
 }
 
@@ -486,6 +501,13 @@ void
 shell_card_lose(void)
 {
 	WRITE_ONCE(sCard.lost, true);
+}
+
+
+void
+shell_card_rest(bool rests)
+{
+	WRITE_ONCE(sCard.rests, rests);
 }
 
 

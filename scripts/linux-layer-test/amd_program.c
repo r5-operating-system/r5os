@@ -86,6 +86,20 @@ job(struct r5_core_file* file, uint32_t ring)
 }
 
 
+/* amdgpu itself refuses this one, after it has begun with it: commands longer than a
+ * card can take. */
+static void
+refused_job(struct r5_core_file* file)
+{
+	r5_gpu_ib commands = { .gpu_va = PLACE, .dwords = 0x3ffffff };
+	struct r5_core_job job = { .ib_count = 1, .ibs = &commands };
+	struct r5_core_fence* fence = NULL;
+
+	CHECK(kAmdgpuCore.submit(file, &job, &fence) == R5_CORE_BAD_VALUE);
+	CHECK(fence == NULL);
+}
+
+
 void
 amd_program(struct r5_core_card* card)
 {
@@ -124,6 +138,8 @@ amd_program(struct r5_core_card* card)
 	at_address(file, large, PLACE + 0x40000000ull,
 		window != 0 ? window + (64ull << 20) : 64ull << 20, 0);
 	job(file, 0);
+	/* nothing stays locked after it */
+	refused_job(file);
 	job(file, 0);
 
 	/* GB_TILE_MODE0, which Mesa reads on the cards before Vega; and none that is not
