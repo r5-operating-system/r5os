@@ -177,7 +177,7 @@ Haiku programs keep working unchanged; they see only their own person's apps. Th
 - Each person has their own Deskbar and Tracker, started by `r5-desktop` as now, made possible by 5.4.
 - "Switch user…" is added to the shipped menu block after "Lock screen" (`DeskbarMenu.cpp:398-425`). It goes to Login through `r5_admin_send()` like Lock.
 - The team list, "Show desktop" and the front app use the registrar's list for that uid (5.4). Deskbar's code does not change for this.
-- **Tray icons from system servers** (AirPlay, Bluetooth, Login's tray) are added to each person's Deskbar when that Deskbar starts. The servers' own "Deskbar is back" watch already does this for one Deskbar; it is extended to every Deskbar.
+- **Tray icons from system servers** (Bluetooth, Login's tray; AirPlay's server is one for each person since 30 Dec 2026) are added to each person's Deskbar when that Deskbar starts. The servers' own "Deskbar is back" watch already does this for one Deskbar; it is extended to every Deskbar.
 
 ### 5.7 Shutdown and restart
 

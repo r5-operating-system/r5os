@@ -141,8 +141,6 @@ keep_team(const app_info& info, team_id self)
 		return true;
 	if (strcmp(signature, "application/x-vnd.Be-TSKB") == 0)
 		return true;
-	if (strcmp(signature, "application/x-vnd.R5OS-airplay") == 0)
-		return true;
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
@@ -1256,6 +1254,14 @@ LoginApp::TryLogin(BMessage* message)
 						_LaunchSessionAppFor(login, "/system/apps/r5-tray");
 						_LaunchSessionAppFor(login, "/system/bin/desklink",
 							"--add-volume");
+						// One for each person, so not as root and not
+						// before anyone signs in. It receives while this
+						// desktop is on screen (_NotifySessionVisible()).
+						// Not in Safe mode, which has no network.
+						if (!is_safe_mode()) {
+							_LaunchSessionAppFor(login,
+								"/system/servers/airplay_server");
+						}
 						_LaunchSessionAppFor(login,
 							"/system/servers/airplay_deskbar");
 						if (access("/system/servers/bluetooth_deskbar", X_OK)
@@ -3141,19 +3147,24 @@ LoginApp::_NotifySessionVisible(uid_t uid, bool visible)
 {
 	if (uid < kMinPersonUid)
 		return;
-	BList teams;
-	be_roster->GetAppList("application/x-vnd.Haiku-notification_server",
-		&teams);
-	for (int32 i = 0; i < teams.CountItems(); i++) {
-		team_id team = (team_id)(addr_t)teams.ItemAt(i);
-		team_info info;
-		if (get_team_info(team, &info) != B_OK || info.uid != uid)
-			continue;
-		BMessage req('r5sv');
-		req.AddBool("visible", visible);
-		BMessage reply;
-		r5_admin_send(BMessenger(NULL, team), &req, &reply, 2000000LL);
-		break;
+	static const char* const kSignatures[] = {
+		"application/x-vnd.Haiku-notification_server",
+		"application/x-vnd.R5OS-airplay"
+	};
+	for (size_t s = 0; s < B_COUNT_OF(kSignatures); s++) {
+		BList teams;
+		be_roster->GetAppList(kSignatures[s], &teams);
+		for (int32 i = 0; i < teams.CountItems(); i++) {
+			team_id team = (team_id)(addr_t)teams.ItemAt(i);
+			team_info info;
+			if (get_team_info(team, &info) != B_OK || info.uid != uid)
+				continue;
+			BMessage req('r5sv');
+			req.AddBool("visible", visible);
+			BMessage reply;
+			r5_admin_send(BMessenger(NULL, team), &req, &reply, 2000000LL);
+			break;
+		}
 	}
 }
 
