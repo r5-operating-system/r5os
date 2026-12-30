@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT
 
 # Play on a Chromecast
 
-Status: research, plan and mockup, 30 Dec 2026. No program code is written, and no device on any network was contacted. The owner chooses first ("Questions for the owner").
+Status: research, plan and mockup, 30 Dec 2026. No program code is written, and no device on any network was contacted. What is chosen and what is open: "What the owner decided".
 
 The wish of the owner: send something from R5 to a Chromecast. R5 is the sender, never the receiver.
 
@@ -62,7 +62,8 @@ The Default Media Receiver may play less than this page says: Google writes that
 | Main button, notes | `BAccentButton`, `BNote` with `B_NOTE_ERROR` | `BNote` holds text only; the two buttons stand beside it |
 | Glass | `set_window_glass()`, `BChromeView`, `BChromeMenuBar` | MediaPlayer does not use them yet |
 | Keep awake | `BPowerKit::BPowerHold` with `B_HOLD_SYSTEM_AWAKE`: the screen may go off, the computer stays awake | Nothing |
-| Symbol | `R5_GLYPH_AIRPLAY` | A symbol of our own: a screen with a play sign. New number at the end of `enum r5_glyph` |
+| Symbol | `R5_GLYPH_AIRPLAY`, for the button and the Deskbar item (owner, 30 Dec 2026) | A plain screen on a foot, for a TV in the list. New number at the end of `enum r5_glyph` |
+| The pebble on the TV | `r5_pebble_bitmap()` (`R5Pebble.h`) and the PNG translator | Nothing |
 | Pictures | ShowImage | A menu item "Play on…" |
 | Which kinds a file has | `BMediaFile`, `BMediaTrack::GetCodecInfo()` | A table with what each model plays. The profile and level of H.264 are not looked up yet; when R5 does not know, it tries, and shows the answer of the TV |
 
@@ -105,10 +106,18 @@ Playlists on the TV, subtitles, speaker groups, joining something that a phone s
 
 1. The person presses the button in MediaPlayer. "Play on" opens and searches while it is open. The list fills as answers come.
 2. They choose a device and press Play. MediaPlayer pauses, and gives `cast_server` the file and the place in it.
-3. `cast_server` opens the file as the person, starts the file server, connects, sends LAUNCH and then LOAD with that place.
+3. `cast_server` opens the file as the person, starts the file server, connects and sends LAUNCH. It shows the pebble first (below), then sends LOAD with the film and that place.
 4. MediaPlayer shows "Playing on Living room TV" where the film was. Its controls send PLAY, PAUSE, SEEK and STOP. The volume slider is the volume of the device.
 5. "This computer" in "Play on" brings the film back, at the same place.
 6. Stop, the end of the film, or Log out ends it: STOP to the device, file server closed, `cast_server` quits.
+
+**First the pebble (owner, 30 Dec 2026).** Before the first film, the TV shows the R5 pebble, without text, on a dark background. It is an ordinary picture: a PNG of 1280 x 720 that R5 makes with `r5_pebble_bitmap()`, sent with a LOAD of its own. About two seconds later the LOAD of the film follows.
+
+- Once for each connection. Not between songs or pictures, and not after seek.
+- The film starts about two seconds later because of it. If the picture does not come up, R5 goes on with the film.
+- The receiver of Google decides how one picture changes into the next, and may show its own loading screen first and in between. R5 cannot make it fade. What the TCL and the Metz show has to come from the test.
+- The file server then hands out two things: this picture and the film, each with a random part of its own.
+- The other way is a receiver of our own at Google ("Styled Media Receiver"), with our logo while it starts and waits. It needs an account at Google (5 dollars, once), a style sheet on r5os.org, and a yes to the SDK terms. Those forbid casting without the SDK (3.4.2), which is what R5 does. So: not now.
 
 **The TV goes away.** No answer for some seconds, or the connection closes. MediaPlayer keeps the last known time, and offers Try again and Play here. The number of seconds has to come from the test.
 
@@ -123,7 +132,7 @@ The TV fetches the file from R5, so R5 opens a port on the home network while it
 | Question | Answer |
 |---|---|
 | As whom does it run | The signed-in person, never root. It starts from their session |
-| What it hands out | One file that is already open. There is no path in the address, so no other file can be asked for |
+| What it hands out | One file that is already open, and the picture with the pebble. There is no path in the address, so no other file can be asked for |
 | Who can fetch it | Only the address of the chosen device. Others are closed before anything is read. The address also has a random part of 128 bits, new for each film |
 | Where it listens | On the one network address that reaches the TV, not on all. The system chooses the port |
 | What it accepts | GET and HEAD, with a byte range. No writing, no list of files |
@@ -164,7 +173,9 @@ This is what the pages say on 30 Dec 2026, and what is not clear. It is not lega
 
 **The names.** "Chromecast" is on Google's [trademark list](https://about.google/brand-resource-center/trademark-list/). Its [guidance](https://about.google/brand-resource-center/guidance/) allows a product name in plain text to inform people. It forbids a Google name in a product name, and anything that suggests that Google supports it. "Google Cast-enabled" and the badge are for programs that follow the SDK terms, so R5 does not use them.
 
-**The icon.** The Cast button comes with the SDK, and the terms give its use to programs that follow them. R5 uses a symbol of its own.
+**The icon.** The Cast button is not for R5 as it is built here. The terms describe it as the button of a program with the SDK (5.1.1), and Google keeps every right to its brand features that it does not give away in them (5.3). No page was found that gives the icon to a program without the SDK. Asking Google is possible, and is up to the owner.
+
+**The owner chose the symbol of the AirPlay item (30 Dec 2026).** Doubt 3: that symbol, a screen with a triangle, looks like Apple's icon for AirPlay video. [Apple's guidelines](https://developer.apple.com/design/human-interface-guidelines/airplay) say not to use the AirPlay icon in custom buttons, and to use it only where nothing can be pressed. That already touches the Deskbar item of today. The guidelines are written for people who make apps for Apple's systems; what they mean for R5 was not looked up. A symbol of our own would take the doubt away in both places.
 
 **Proposal:** the function is called "Play on". "Chromecast" is only used where it is the model of a device, and once in What's new and the help: "works with Chromecast". `THIRD_PARTY_NOTICES.md` gets the line "Chromecast and Google Cast are trademarks of Google LLC."
 
@@ -191,7 +202,7 @@ Texts, also for the translators: "Play on", "Choose where to play this film.", "
 
 **With a real device** (the owner, on R5, after a yes), on the TCL and on the Metz:
 
-1. Every TV is in the list within a few seconds, with its own name, and the film goes to the one that was chosen.
+1. Every TV is in the list within a few seconds, with its own name, and the film goes to the one that was chosen. First the pebble, then the film: how long, and what the TV shows in between.
 2. An MP4 with H.264, one with H.265, an MP3 and a JPEG.
 3. Pause, seek forward and back, volume, stop.
 4. Play on the TV from the middle, and bring it back.
@@ -208,9 +219,14 @@ Texts, also for the translators: "Play on", "Choose where to play this film.", "
 - How long a device keeps a paused film.
 - Networks that keep devices apart (guest Wi-Fi). R5 then finds nothing. The text in the window has to help there.
 
-## Questions for the owner
+## What the owner decided
 
-1. **Where does it start?** A button in MediaPlayer that opens the window "Play on", and one Deskbar item for AirPlay and the TV together (proposal). Or a Deskbar item of its own for the TV.
-2. **When the screen is locked:** the film on the TV plays on until Log out (proposal), or it stops, as AirPlay does.
-3. **The name:** "Play on", with "Chromecast" only as the model of a device (proposal), or "Chromecast" on the button and in the menu.
-4. **Which device is it?** Answered on 30 Dec 2026: Google TVs of TCL and Metz. R5 contacts them only after a yes.
+30 Dec 2026:
+
+1. **Where it starts:** open. The proposal is a button in MediaPlayer that opens the window "Play on", and one Deskbar item for AirPlay and the TV together.
+2. **When the screen is locked:** the film on the TV plays on, until Stop or Log out.
+3. **The name:** "Play on", with "Chromecast" only as the model of a device. The symbol is the one of the AirPlay item.
+4. **The devices:** Google TVs of TCL and Metz. R5 contacts them only after a yes.
+5. **On the TV:** first the pebble, without text, then the film.
+
+Open as well: the yes to build A.

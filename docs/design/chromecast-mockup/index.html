@@ -44,6 +44,8 @@
 .btn.no{opacity:.45}
 .err{flex:none;margin:10px 10px 0;padding:9px 12px;border:1px solid var(--errline);background:var(--err);color:var(--errink);border-radius:var(--cr);display:flex;align-items:center;gap:8px}
 .err div{flex:1}.err b{display:block}
+/* the picture on the TV: 16 by 9, the same in every theme */
+.tv{position:absolute;left:104px;top:92px;width:1072px;height:603px;background:#0d1320;border:10px solid #050608;border-radius:8px;box-sizing:content-box;margin:-10px;display:flex;align-items:center;justify-content:center}
 /* Deskbar */
 .dbar{position:absolute;left:290px;bottom:10px;width:700px;height:40px;background:var(--panel);border:1px solid var(--edge);border-radius:20px;display:flex;align-items:center;justify-content:flex-end;gap:12px;padding:0 18px}
 .fx .dbar,.fx .pop2{box-shadow:0 5px 16px rgba(0,0,0,.3)}
@@ -58,8 +60,9 @@
 <div id="nav"></div><div id="root"></div>
 <script>
 // #<case>-<theme>-<mode>-<fx>[,shot]   e.g. #choose-r5-l-glass,shot      All names are made up.
-// R5's own symbol: a screen on a foot with a play sign. It is not Google's Cast button.
-const TV='<svg class="g" viewBox="0 0 24 24"><path d="M3 4H21V17H3ZM8 20.5H16"/><path class="f" d="M10 7.5V13.5L15 10.5Z"/></svg>';
+// The button and the Deskbar show AIR, the symbol of the AirPlay item today (owner, 30 Dec 2026): the lines of R5_GLYPH_AIRPLAY.
+// TV is a plain screen on a foot, for a device in the list. Neither is Google's Cast button.
+const TV='<svg class="g" viewBox="0 0 24 24"><path d="M3 4H21V17H3ZM8 20.5H16"/></svg>';
 const PC='<svg class="g" viewBox="0 0 24 24"><path d="M5 5H19V15H5ZM2.5 19H21.5"/></svg>';
 const SPK='<svg class="g" viewBox="0 0 24 24"><path d="M6 3H18V21H6Z"/><circle cx="12" cy="14.5" r="3.4"/><circle class="f" cx="12" cy="7" r="1"/></svg>';
 const AIR='<svg class="g" viewBox="0 0 24 24"><path d="M6 17H3V4H21V17H18"/><path class="f" d="M12 14.5L17 20.5H7Z"/></svg>';
@@ -70,6 +73,7 @@ const PLAY=s("M2 0L12 6L2 12Z"),PAUSE=s("M1 0H5V12H1ZM7 0H11V12H7Z"),STOP=s("M1 
 const NAME="Harbour lights.mp4", DEV="Living room TV";
 const CASES={
  choose:["Choose where to play","The window asks once. The list fills while R5 searches"],
+ logo:["The TV, first the logo","The TV shows this for about two seconds, then the film. How it changes is up to the TV"],
  play:["Playing on the TV","The same controls now work the TV"],
  none:["No device found","It keeps searching while the window is open"],
  gone:["The TV went away","The film keeps its place"],
@@ -85,7 +89,7 @@ function player(o){
  <div class="ctl"><div class="seek ${o.off?"dim":""}"><div class="trk"><i style="width:${p}%"></i><u style="left:${p}%"></u></div><span class="time">0:41:12 / 1:38:05</span></div>
  <div class="keys"><div class="grp ${o.off?"dim":""}"><span>${PREV}</span><span>${RW}</span><span>${o.playing?PAUSE:PLAY}</span><span>${STOP}</span><span>${FF}</span><span>${NEXT}</span></div>
  <span class="${o.off?"dim":""}" style="margin-left:8px">${VOL}</span><div class="trk ${o.off?"dim":""}" style="flex:none;width:130px"><i style="width:55%"></i><u style="left:55%"></u></div>
- <span class="ib ${o.on?"on":""}">${TV}</span></div></div>`,o);
+ <span class="ib ${o.on?"on":""}">${AIR}</span></div></div>`,o);
 }
 const row=(i,n,k,c)=>`<div class="${c||""}">${i}${n}<span>${k}</span></div>`;
 const ask=(list,foot)=>win(450,210,380,316,"Play on",`<div class="ask"><p>Choose where to play this film.</p>${list}<div class="foot">${foot}</div></div>`,{dialog:1});
@@ -94,10 +98,11 @@ const err=(t,p,b)=>`<div class="err"><div><b>${t}</b>${p}</div>${b}</div>`;
 const SC={
  choose:()=>player({pos:42,inact:1})+ask(`<div class="lst">${row(PC,"This computer","")}${row(TV,DEV,"Chromecast","sel")}${row(TV,"Bedroom TV","Google TV Streamer")}${row(SPK,"Kitchen","Sound only","dim")}</div>`,busy+'<span class="btn">Cancel</span><span class="btn acc">Play</span>'),
  none:()=>player({pos:42,inact:1})+ask(`<div class="lst empty"><b>No devices found</b>Turn on the TV, and connect it to the same network as this computer.</div>`,busy+'<span class="btn">Cancel</span><span class="btn acc no">Play</span>'),
- play:()=>player({pos:42,on:1,playing:1,film:`<div class="film">${TV}<b>Playing on ${DEV}</b><span>Harbour lights</span></div>`}),
- gone:()=>player({pos:42,off:1,err:err(`${DEV} can't be reached`,"The film stopped at 0:41:12.",'<span class="btn">Play here</span><span class="btn acc">Try again</span>'),film:`<div class="film">${TV}<b>Not connected</b><span>Harbour lights</span></div>`}),
+ play:()=>player({pos:42,on:1,playing:1,film:`<div class="film">${AIR}<b>Playing on ${DEV}</b><span>Harbour lights</span></div>`}),
+ gone:()=>player({pos:42,off:1,err:err(`${DEV} can't be reached`,"The film stopped at 0:41:12.",'<span class="btn">Play here</span><span class="btn acc">Try again</span>'),film:`<div class="film">${AIR}<b>Not connected</b><span>Harbour lights</span></div>`}),
  format:()=>player({pos:42,err:err(`${DEV} can't play this file`,"It has a kind of video that the TV doesn't know.",'<span class="btn">Choose another device</span><span class="btn acc">Play here</span>')}),
- deskbar:()=>`<div class="pop2"><div class="hd">${DEV}</div><div class="q">Harbour lights, 0:41:12</div><div>Pause</div><div>Stop</div><hr><div class="hd">Play this computer's sound on</div><div class="ck">This computer</div><div>Study speaker (AirPlay)</div><hr><div class="q">AirPlay can play on this computer</div></div><div class="dbar"><span class="hit">${TV}</span>${NET}${VOL}<span>21:14</span></div>`
+ logo:()=>`<div class="tv"><img src="../../../distro/artwork/r5-symbol.svg" width="220" height="220" alt="R5"></div>`,
+ deskbar:()=>`<div class="pop2"><div class="hd">${DEV}</div><div class="q">Harbour lights, 0:41:12</div><div>Pause</div><div>Stop</div><hr><div class="hd">Play this computer's sound on</div><div class="ck">This computer</div><div>Study speaker (AirPlay)</div><hr><div class="q">AirPlay can play on this computer</div></div><div class="dbar"><span class="hit">${AIR}</span>${NET}${VOL}<span>21:14</span></div>`
 };
 function show(){
  const [k,shot]=(location.hash.slice(1)||"choose-r5-l-glass").split(","),v=k.split("-"),[name,theme,mode,fx]=v;
