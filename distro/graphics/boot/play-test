@@ -171,6 +171,14 @@ short() {
 	start "$one"
 	if end 20; then
 		on_card 1
+		if grep -q 'no graphics card renders in windows now' \
+				"$keep/play-lines.txt"; then
+			say "without a copy is not judged: the card does not render in" \
+				"windows in this start (gpu_present)"
+		else
+			grep -q 'renders the film in the window' "$keep/play-lines.txt"
+			check $? "the graphics card showed the film"
+		fi
 	fi
 
 	begin "3 of 6: two films at once" "hardware true"

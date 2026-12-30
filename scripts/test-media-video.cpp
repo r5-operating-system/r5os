@@ -719,9 +719,10 @@ test_default(const char* folder)
 	asks("too many rings", false);
 	sEngines.ring_count = 2;
 
-	// a card that says it has the engine, and a driver that has no H.264
-	compare(video, expected, decode(video, none), "a driver without H.264");
-	check(!sBroken, "a driver without H.264 counts as broken");
+	// a card that says it has the engine, and a driver that has no video
+	compare(video, expected, decode(video, none), "a driver without video");
+	check(sBroken, "a driver without video is asked for every film");
+	sBroken = false;
 
 	const bigtime_t start = system_time();
 	for (int i = 0; i < 1000; i++)
@@ -800,7 +801,9 @@ ask(BString& fault, AVPixelFormat pixels = AV_PIX_FMT_YUV420P)
 	sAnswers.clear();
 	sBroken = false;
 	fault = BString();
-	AVBufferRef* device = HardwareVideo::GetDevice();
+	hardware_video_settings settings = {};
+	settings.testAnyCodec = true;
+	AVBufferRef* device = HardwareVideo::GetDevice(settings);
 	if (device == NULL) {
 		printf("FAIL no Vulkan device\n");
 		exit(1);
