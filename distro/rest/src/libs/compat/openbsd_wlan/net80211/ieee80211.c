@@ -1,4 +1,4 @@
-/*	$OpenBSD: ieee80211.c,v 1.91 2025/08/01 20:39:26 stsp Exp $	*/
+/*	$OpenBSD: ieee80211.c,v 1.92 2026/03/19 16:50:32 chris Exp $	*/
 /*	$NetBSD: ieee80211.c,v 1.19 2004/06/06 05:45:29 dyoung Exp $	*/
 
 /*-
@@ -152,12 +152,8 @@ ieee80211_channel_init(struct ifnet *ifp)
 				ic->ic_modecaps |= 1<<IEEE80211_MODE_11N;
 			if (IEEE80211_IS_CHAN_AC(c))
 				ic->ic_modecaps |= 1<<IEEE80211_MODE_11AC;
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 jmgasper
-			// SPDX-License-Identifier: MIT
 			if (IEEE80211_CHAN_HE(c))
 				ic->ic_modecaps |= 1<<IEEE80211_MODE_11AX;
-			// SPDX-SnippetEnd
 		}
 	}
 	/* validate ic->ic_curmode */
@@ -630,7 +626,19 @@ ieee80211_media_change(struct ifnet *ifp)
 		i = -1;
 	} else if (IFM_SUBTYPE(ime->ifm_media) == IFM_IEEE80211_VHT) {
 #else
-	if (IFM_SUBTYPE(ime->ifm_media) >= IFM_IEEE80211_VHT_MCS0 &&
+	if (IFM_SUBTYPE(ime->ifm_media) >= IFM_IEEE80211_HE_MCS0 &&
+	    IFM_SUBTYPE(ime->ifm_media) <=
+	    IFM_IEEE80211_HE_MCS0 + IEEE80211_HE_NUM_MCS - 1) {
+		if ((ic->ic_modecaps & (1 << IEEE80211_MODE_11AX)) == 0)
+			return EINVAL;
+		if (newphymode != IEEE80211_MODE_AUTO &&
+		    newphymode != IEEE80211_MODE_11AX)
+			return EINVAL;
+		i = ieee80211_media2mcs(ime->ifm_media);
+		/* TODO: Obtain HE MCS information from HE CAP IE. */
+		if (i == -1 /* || !he_mcs_supported */)
+			return EINVAL;
+	} else if (IFM_SUBTYPE(ime->ifm_media) >= IFM_IEEE80211_VHT_MCS0 &&
 	    IFM_SUBTYPE(ime->ifm_media) <= IFM_IEEE80211_VHT_MCS9) {
 #endif
 // SPDX-SnippetEnd
@@ -716,7 +724,9 @@ ieee80211_media_change(struct ifnet *ifp)
 	 */
 	if (newopmode == IEEE80211_M_HOSTAP &&
 	    newphymode == IEEE80211_MODE_AUTO) {
-		if (ic->ic_modecaps & (1 << IEEE80211_MODE_11AC))
+		if (ic->ic_modecaps & (1 << IEEE80211_MODE_11AX))
+			newphymode = IEEE80211_MODE_11AX;
+		else if (ic->ic_modecaps & (1 << IEEE80211_MODE_11AC))
 			newphymode = IEEE80211_MODE_11AC;
 		else if (ic->ic_modecaps & (1 << IEEE80211_MODE_11N))
 			newphymode = IEEE80211_MODE_11N;
@@ -742,18 +752,17 @@ ieee80211_media_change(struct ifnet *ifp)
 	/*
 	 * Committed to changes, install the MCS/rate setting.
 	 */
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 jmgasper
-	// SPDX-License-Identifier: MIT
-	ic->ic_flags &= ~(IEEE80211_F_HTON | IEEE80211_F_VHTON |
-	    IEEE80211_F_HEON);
+	ic->ic_flags &= ~(IEEE80211_F_HTON | IEEE80211_F_VHTON | IEEE80211_F_HEON);
 	ieee80211_configure_ampdu_tx(ic, 0);
 	if ((ic->ic_modecaps & (1 << IEEE80211_MODE_11AX)) &&
 	    (newphymode == IEEE80211_MODE_AUTO ||
 	    newphymode == IEEE80211_MODE_11AX)) {
-		ic->ic_flags |= IEEE80211_F_HEON | IEEE80211_F_HTON;
+		ic->ic_flags |= IEEE80211_F_HEON;
+		ic->ic_flags |= IEEE80211_F_HTON;
 		if (ic->ic_modecaps & (1 << IEEE80211_MODE_11AC))
 			ic->ic_flags |= IEEE80211_F_VHTON;
+		if (ic->ic_caps & IEEE80211_C_QOS)
+			ic->ic_flags |= IEEE80211_F_QOS;
 		ieee80211_configure_ampdu_tx(ic, 1);
 	} else if ((ic->ic_modecaps & (1 << IEEE80211_MODE_11AC)) &&
 	    (newphymode == IEEE80211_MODE_AUTO ||
@@ -767,8 +776,8 @@ ieee80211_media_change(struct ifnet *ifp)
 		ic->ic_flags |= IEEE80211_F_HTON;
 		ieee80211_configure_ampdu_tx(ic, 1);
 	}
-	if ((ic->ic_flags & (IEEE80211_F_HTON | IEEE80211_F_VHTON |
-	    IEEE80211_F_HEON)) == 0) {
+	if ((ic->ic_flags &
+	    (IEEE80211_F_HTON | IEEE80211_F_VHTON | IEEE80211_F_HEON)) == 0) {
 		ic->ic_fixed_mcs = -1;
 	    	if (ic->ic_fixed_rate != i) {
 			ic->ic_fixed_rate = i;		/* set fixed tx rate */
@@ -781,7 +790,6 @@ ieee80211_media_change(struct ifnet *ifp)
 			error = ENETRESET;
 		}
 	}
-	// SPDX-SnippetEnd
 
 	/*
 	 * Handle operating mode change.
@@ -1160,29 +1168,27 @@ int
 ieee80211_setmode(struct ieee80211com *ic, enum ieee80211_phymode mode)
 {
 	struct ifnet *ifp = &ic->ic_if;
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 jmgasper
-	// SPDX-License-Identifier: MIT
-	static const u_int chanflags[] = {
+	static const u_int16_t chanflags[] = {
 		0,			/* IEEE80211_MODE_AUTO */
 		IEEE80211_CHAN_A,	/* IEEE80211_MODE_11A */
 		IEEE80211_CHAN_B,	/* IEEE80211_MODE_11B */
 		IEEE80211_CHAN_PUREG,	/* IEEE80211_MODE_11G */
 		IEEE80211_CHAN_HT,	/* IEEE80211_MODE_11N */
 		IEEE80211_CHAN_VHT,	/* IEEE80211_MODE_11AC */
-		0,			/* IEEE80211_MODE_11AX uses xflags */
+		0,			/* IEEE80211_MODE_11AX */
 	};
-	static const u_int chanxflags[] = {
-		0, 0, 0, 0, 0, 0, IEEE80211_CHANX_HE
+	static const u_int32_t chanxflags[] = {
+		0,			/* IEEE80211_MODE_AUTO */
+		0,			/* IEEE80211_MODE_11A */
+		0,			/* IEEE80211_MODE_11B */
+		0,			/* IEEE80211_MODE_11G */
+		0,			/* IEEE80211_MODE_11N */
+		0,			/* IEEE80211_MODE_11AC */
+		IEEE80211_CHANX_HE,	/* IEEE80211_MODE_11AX */
 	};
-	// SPDX-SnippetEnd
 	const struct ieee80211_channel *c;
-	u_int modeflags;
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 jmgasper
-	// SPDX-License-Identifier: MIT
-	u_int modexflags;
-	// SPDX-SnippetEnd
+	u_int16_t modeflags;
+	u_int32_t modexflags;
 	int i;
 
 	/* validate new mode */
@@ -1199,11 +1205,7 @@ ieee80211_setmode(struct ieee80211com *ic, enum ieee80211_phymode mode)
 	if (mode >= nitems(chanflags))
 		panic("%s: unexpected mode %u", __func__, mode);
 	modeflags = chanflags[mode];
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 jmgasper
-	// SPDX-License-Identifier: MIT
 	modexflags = chanxflags[mode];
-	// SPDX-SnippetEnd
 	for (i = 0; i <= IEEE80211_CHAN_MAX; i++) {
 		c = &ic->ic_channels[i];
 		// SPDX-SnippetBegin
@@ -1311,13 +1313,14 @@ ieee80211_next_mode(struct ifnet *ifp)
 		 * Skip over 11ac mode. Its set of channels is the set
 		 * of all channels supported by 11a.
 		 */
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 jmgasper
-		// SPDX-License-Identifier: MIT
-		if (mode == IEEE80211_MODE_11AC ||
-		    mode == IEEE80211_MODE_11AX)
+		if (mode == IEEE80211_MODE_11AC)
 			continue;
-		// SPDX-SnippetEnd
+		/*
+		 * Skip over 11ax mode. Its set of channels is the superset
+		 * of all channels supported by the other modes.
+		 */
+		if (mode == IEEE80211_MODE_11AX)
+			continue;
 
 		/* Start over if we have already tried all modes. */
 		if (mode == IEEE80211_MODE_MAX) {
@@ -1397,6 +1400,11 @@ ieee80211_media2mcs(uint64_t mword)
 	if (subtype >= IFM_IEEE80211_VHT_MCS0 &&
 	    subtype <= IFM_IEEE80211_VHT_MCS9)
 		return (int)(subtype - IFM_IEEE80211_VHT_MCS0);
+
+	if (subtype >= IFM_IEEE80211_HE_MCS0 &&
+	    subtype <= IFM_IEEE80211_HE_MCS0 + IEEE80211_HE_NUM_MCS - 1)
+		return (int)(subtype - IFM_IEEE80211_HE_MCS0);
+		
 #endif
 
 	return -1;

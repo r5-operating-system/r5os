@@ -33,8 +33,8 @@ It follows the BeOS and Haiku way. An application sees kits and messages, never 
 
 ### The AX201 on the X1 (`iaxwifi200`)
 
-- Source: `haiku/src/add-ons/kernel/drivers/network/wlan/iaxwifi200/dev/pci/if_iwx.c`, OpenBSD `if_iwx.c` v1.198 (line 1), ISC (copyright genua gmbh, Fixup Software Ltd., Stefan Sperling; lines 3–5). Built on Haiku's `openbsd_wlan` compat, and in the regular image (`haiku/build/jam/images/definitions/regular` line 323). Not in `distro/`.
-- PCI IDs for the AX201: `0x02f0`, `0xa0f0`, `0x06f0`, `0x43f0` (lines 11052–11056). Which one the X1 Carbon Gen 8 has is not checked; `listdev` on the X1 shows it.
+- Source: `distro/rest/src/add-ons/kernel/drivers/network/wlan/iaxwifi200/dev/pci/if_iwx.c`, Haiku's copy of OpenBSD `if_iwx.c` v1.230 (line 1) with R5's changes, compared part by part in `docs/design/WIFI6-COMPARE.md`. ISC (copyright genua gmbh, Fixup Software Ltd., Stefan Sperling; lines 3–5). Built on Haiku's `openbsd_wlan` compat, and in the regular image (`haiku/build/jam/images/definitions/regular` line 323). Its Wi-Fi stack is tested on a PC with `scripts/test-wifi-openbsd.sh`.
+- PCI IDs for the AX201: `0x02f0`, `0xa0f0`, `0x06f0`, `0x43f0` (the table before `iwx_match()`). Which one the X1 Carbon Gen 8 has is not checked; `listdev` on the X1 shows it.
 - What it offers: `ic_caps` with A-MPDU, ADDBA offload, RSN and `IEEE80211_C_MFP` (lines 12001–12011); HT 20/40 MHz with short guard interval (lines 12013–12016); VHT 80 MHz (lines 12021–12026). So the X1 does Wi-Fi 5 and PMF already on paper. No 802.11ax: OpenBSD net80211 has modes up to `IEEE80211_MODE_11AC` (`openbsd_wlan/net80211/ieee80211_var.h` lines 92–98). The driver skips 6 GHz channels: "net80211 cannot handle 6 GHz channel numbers yet" (line 3087). That this all works on the X1 under R5 is not tested.
 
 ### The two wireless stacks

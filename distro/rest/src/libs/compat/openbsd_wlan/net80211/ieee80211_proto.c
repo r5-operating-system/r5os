@@ -1,4 +1,4 @@
-/*	$OpenBSD: ieee80211_proto.c,v 1.111 2025/12/01 16:05:11 stsp Exp $	*/
+/*	$OpenBSD: ieee80211_proto.c,v 1.113 2026/05/28 10:50:47 kirill Exp $	*/
 /*	$NetBSD: ieee80211_proto.c,v 1.8 2004/04/30 23:58:20 dyoung Exp $	*/
 
 /*-
@@ -589,7 +589,7 @@ ieee80211_ht_negotiate(struct ieee80211com *ic, struct ieee80211_node *ni)
 	}
 
 	if (ic->ic_opmode == IEEE80211_M_STA) {
-		/* We must support the AP's basic MCS set. */
+		/* We must support the AP's basic MCS set */
 		for (i = 0; i < IEEE80211_HT_NUM_MCS; i++) {
 			if (isset(ni->ni_basic_mcs, i) &&
 			    !isset(ic->ic_sup_mcs, i)) {
@@ -640,6 +640,11 @@ ieee80211_vht_negotiate(struct ieee80211com *ic, struct ieee80211_node *ni)
 	if ((ic->ic_flags & IEEE80211_F_VHTON) == 0)
 		return;
 
+	/* VHT (802.11ac) applies to 5 GHz channels only. */
+	if (ni->ni_chan == NULL || !IEEE80211_IS_CHAN_5GHZ(ni->ni_chan) ||
+	    !IEEE80211_IS_CHAN_AC(ni->ni_chan))
+		return;
+
 	/*
 	 * Check if the peer supports VHT.
 	 * MCS 0-7 for a single spatial stream are mandatory.
@@ -676,40 +681,61 @@ ieee80211_vht_negotiate(struct ieee80211com *ic, struct ieee80211_node *ni)
 		ni->ni_flags |= IEEE80211_NODE_VHT_SGI160;
 }
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 jmgasper
-// SPDX-License-Identifier: MIT
+
 void
 ieee80211_he_negotiate(struct ieee80211com *ic, struct ieee80211_node *ni)
 {
+	int n;
+
 	ni->ni_flags &= ~IEEE80211_NODE_HE;
-	if ((ic->ic_modecaps & (1 << IEEE80211_MODE_11AX)) == 0 ||
-	    (ic->ic_flags & (IEEE80211_F_HEON | IEEE80211_F_HTON)) !=
-	    (IEEE80211_F_HEON | IEEE80211_F_HTON) ||
-	    ni->ni_chan == NULL || !IEEE80211_CHAN_HE(ni->ni_chan) ||
-	    (ni->ni_flags & IEEE80211_NODE_HT) == 0 ||
-	    !ieee80211_node_supports_he(ni))
+
+	/* Check if we support HE. */
+	if ((ic->ic_modecaps & (1 << IEEE80211_MODE_11AX)) == 0)
 		return;
 
+	/* Check if HE support has been explicitly disabled. */
+	if ((ic->ic_flags & IEEE80211_F_HEON) == 0)
+		return;
+
+	/* Check that the channel supports HE. */
+	if (ni->ni_chan == NULL || !IEEE80211_CHAN_HE(ni->ni_chan))
+		return;
+
+	/* HE builds upon HT; require HT to be enabled and negotiated. */
+	if ((ic->ic_flags & IEEE80211_F_HTON) == 0)
+		return;
+	if ((ni->ni_flags & IEEE80211_NODE_HT) == 0)
+		return;
+
+	/* Check that we support HE MCS for a single spatial stream. */
 	if (((ic->ic_he_rxmcs_80 & IEEE80211_HE_MCS_FOR_SS_MASK(1)) >>
 	    IEEE80211_HE_MCS_FOR_SS_SHIFT(1)) == IEEE80211_HE_MCS_SS_NOT_SUPP)
 		return;
 
+	/*
+	 * Check if the peer supports HE.
+	 * MCS 0-7 for a single spatial stream are mandatory.
+	 */
+	if (!ieee80211_node_supports_he(ni))
+		return;
+
 	if (ic->ic_opmode == IEEE80211_M_STA) {
-		for (int n = 1; n <= IEEE80211_HE_NUM_SS; n++) {
-			uint16_t basic = (ni->ni_he_basic_mcs &
+		/* We must support the AP's basic MCS set. */
+		for (n = 1; n <= IEEE80211_HE_NUM_SS; n++) {
+			uint16_t basic_mcs = (ni->ni_he_basic_mcs &
 			    IEEE80211_HE_MCS_FOR_SS_MASK(n)) >>
 			    IEEE80211_HE_MCS_FOR_SS_SHIFT(n);
-			uint16_t rx = (ic->ic_he_rxmcs_80 &
+			uint16_t rx_mcs = (ic->ic_he_rxmcs_80 &
 			    IEEE80211_HE_MCS_FOR_SS_MASK(n)) >>
 			    IEEE80211_HE_MCS_FOR_SS_SHIFT(n);
-			if (basic != IEEE80211_HE_MCS_SS_NOT_SUPP && basic > rx)
+			if (basic_mcs != IEEE80211_HE_MCS_SS_NOT_SUPP &&
+			    basic_mcs > rx_mcs)
 				return;
 		}
 	}
+
 	ni->ni_flags |= IEEE80211_NODE_HE;
 }
-// SPDX-SnippetEnd
 
 void
 ieee80211_tx_ba_timeout(void *arg)
@@ -1361,7 +1387,7 @@ justcleanup:
 				else
 					printf(" start %u%sMb",
 					    rate / 2, (rate & 1) ? ".5" : "");
-				printf(" %s preamble %s slot time%s%s%s\n",
+				printf(" %s preamble %s slot time%s%s%s%s\n",
 				    (ic->ic_flags & IEEE80211_F_SHPREAMBLE) ?
 					"short" : "long",
 				    (ic->ic_flags & IEEE80211_F_SHSLOT) ?
@@ -1371,7 +1397,12 @@ justcleanup:
 				    (ni->ni_flags & IEEE80211_NODE_HT) ?
 					" HT enabled" : "",
 				    (ni->ni_flags & IEEE80211_NODE_VHT) ?
-					" VHT enabled" : "");
+					" VHT enabled" : "",
+				    ic->ic_uapsd_ac != 0 ?
+					((ni->ni_flags & IEEE80211_NODE_UAPSD) ?
+					    " uAPSD enabled" :
+					    " uAPSD disabled") :
+					"");
 			}
 			if (!(ic->ic_flags & IEEE80211_F_RSNON)) {
 				/*
