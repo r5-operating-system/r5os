@@ -68,6 +68,13 @@ static const char* sScreenNode;
 static VideoStart* sScreenStart;
 static bool sTrail;
 static const char* sDevices[4];
+// the least that a program's call left of its stack, with "gpu_debug"
+static int32 sStackLeft = INT32_MAX;
+// less than this, and the next card may have too little
+static const int32 kStackLow = 4096;
+
+// of the 20 seconds that a shutdown has for all of it, so that the card has 10
+static const bigtime_t kRestPatience = 5000000;
 
 // what the first start with the screens leaves behind (keep_log())
 static const char* const kLog = "/boot/system/var/log/syslog";
@@ -385,13 +392,31 @@ sleep_check(void* /*cookie*/, char* reason, size_t size)
 }
 
 
+static void
+note_rest(const char* what, status_t status)
+{
+	if (status == B_OK)
+		return;
+	dprintf("%s: %s: %s\n", kMaker.name, what, strerror(status));
+	r5_shutdown_trail(what, false);
+}
+
+
 /*!	In a thread of the kernel that is there for this, which waits 20 seconds at
-	most.
+	most. app_server and other programs still run, so first nobody can get at the
+	core any more. A call that does not end gets no more time than its part: the
+	card then goes to rest anyway, as without this.
 */
 static void
 shutdown_hook(bool /*reboot*/, void* /*cookie*/)
 {
 	bigtime_t start = system_time();
+	if (sScreenNode != NULL) {
+		note_rest("gpu: a call for the screens does not end",
+			kMaker.screen->rest(start + kRestPatience));
+	}
+	note_rest("gpu: a call of a program does not end",
+		sCard->Rest(system_time() + kRestPatience));
 	kMaker.rest(sCore);
 	char step[64];
 	snprintf(step, sizeof(step), "gpu at rest in %" B_PRId64 " ms",
@@ -559,10 +584,36 @@ gpu_free(void* cookie)
 }
 
 
+/*!	A program's call runs on the stack of its thread in the kernel, which is not
+	larger than that of the threads here (Screen.cpp measures those).
+*/
+static void
+note_stack(uint32 op)
+{
+	const int32 left = lx_haiku_stack_untouched();
+	int32 before = atomic_get(&sStackLeft);
+	while (left < before) {
+		const int32 found = atomic_test_and_set(&sStackLeft, left, before);
+		if (found == before) {
+			dprintf("%s: a program's call %" B_PRIu32 " left %" B_PRId32
+				" bytes of the stack%s\n", kMaker.name, op - R5_GPU_GET_INFO, left,
+				left < kStackLow ? ", TOO LITTLE" : "");
+			return;
+		}
+		before = found;
+	}
+}
+
+
 static status_t
 gpu_control(void* cookie, uint32 op, void* buffer, size_t length)
 {
-	return sCard->Control((File*)cookie, op, buffer, length);
+	if (sTrail)
+		lx_haiku_stack_fill();
+	status_t status = sCard->Control((File*)cookie, op, buffer, length);
+	if (sTrail)
+		note_stack(op);
+	return status;
 }
 
 

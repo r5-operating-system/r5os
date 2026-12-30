@@ -20,6 +20,26 @@
 namespace R5Shell {
 
 
+/*!	Rest() and the calls count in one number, so there is no moment between looking
+	and coming in.
+*/
+bool
+Card::_ComeIn()
+{
+	if (atomic_add(&fInside, 1) < kResting)
+		return true;
+	_Leave();
+	return false;
+}
+
+
+void
+Card::_Leave()
+{
+	atomic_add(&fInside, -1);
+}
+
+
 // #pragma mark - Card
 
 
@@ -35,6 +55,7 @@ Card::Card(r5_core_card* core, const r5_core_ops* ops, const Settings& settings)
 	fThread(-1),
 	fQuit(0),
 	fLost(false),
+	fInside(0),
 	fFiles(NULL),
 	fParked(NULL),
 	fHandles(0),
@@ -131,6 +152,17 @@ Card::Init()
 status_t
 Card::Open(File** _file)
 {
+	if (!_ComeIn())
+		return ECANCELED;
+	status_t status = _Open(_file);
+	_Leave();
+	return status;
+}
+
+
+status_t
+Card::_Open(File** _file)
+{
 	status_t status = _Enter();
 	if (status != B_OK)
 		return status;
@@ -179,8 +211,21 @@ Card::Open(File** _file)
 }
 
 
+/*!	At rest the file stays: the computer goes off, and its buffers may be on a
+	screen or in a job.
+*/
 void
 Card::Free(File* file)
+{
+	if (!_ComeIn())
+		return;
+	_Free(file);
+	_Leave();
+}
+
+
+void
+Card::_Free(File* file)
 {
 	_WaitToEnter();
 	_Lock();
@@ -246,6 +291,17 @@ Card::Free(File* file)
 status_t
 Card::Control(File* file, uint32 op, void* buffer, size_t length)
 {
+	if (!_ComeIn())
+		return ECANCELED;
+	status_t status = _Control(file, op, buffer, length);
+	_Leave();
+	return status;
+}
+
+
+status_t
+Card::_Control(File* file, uint32 op, void* buffer, size_t length)
+{
 	status_t status = _Enter();
 	if (status != B_OK)
 		return status;
@@ -270,7 +326,7 @@ Card::Control(File* file, uint32 op, void* buffer, size_t length)
 		case R5_GPU_GET_SENSORS:
 		case R5_GPU_GET_ACTIVITY:
 		case R5_GPU_GET_CLIENTS:
-			return SensorControl(op, buffer, length);
+			return _SensorControl(op, buffer, length);
 	}
 	if (!fSettings.render)
 		return B_NOT_ALLOWED;
@@ -294,6 +350,17 @@ Card::Control(File* file, uint32 op, void* buffer, size_t length)
 status_t
 Card::SensorControl(uint32 op, void* buffer, size_t length)
 {
+	if (!_ComeIn())
+		return ECANCELED;
+	status_t status = _SensorControl(op, buffer, length);
+	_Leave();
+	return status;
+}
+
+
+status_t
+Card::_SensorControl(uint32 op, void* buffer, size_t length)
+{
 	if (!fSettings.sensors)
 		return B_NOT_ALLOWED;
 	status_t status = _Enter();
@@ -311,13 +378,50 @@ Card::SensorControl(uint32 op, void* buffer, size_t length)
 }
 
 
+status_t
+Card::Rest(bigtime_t end)
+{
+	atomic_add(&fInside, kResting);
+	status_t status = _Enter();
+	if (status != B_OK)
+		return status;
+	// Whoever has the lock may be in the core.
+	status = mutex_lock_with_timeout(&fLock, B_ABSOLUTE_TIMEOUT, end);
+	if (status != B_OK)
+		return status;
+	// Every call that waits hears that the card is gone.
+	if (!fLost)
+		_LoseCard();
+	_Unlock();
+	while (atomic_get(&fInside) > kResting) {
+		if (system_time() >= end)
+			return B_TIMED_OUT;
+		snooze(1000);
+	}
+	return B_OK;
+}
+
+
 bigtime_t
 Card::Retire()
 {
+	if (!_ComeIn())
+		return B_INFINITE_TIMEOUT;
+	bigtime_t again = _Retire();
+	_Leave();
+	return again;
+}
+
+
+bigtime_t
+Card::_Retire()
+{
 	atomic_add(&fWakes, 1);
 	_Lock();
-	if (!fLost && fOps->lost(fCore) != 0)
+	if (!fLost && fOps->lost(fCore) != 0) {
+		dprintf("%s: the card is off until the next start\n", fSettings.driver);
 		_LoseCard();
+	}
 	_RetireJobs();
 	if (_Pump() > 0)
 		_RetireJobs();

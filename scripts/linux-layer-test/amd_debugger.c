@@ -9,10 +9,26 @@
 
 #include "amdgpu.h"
 #include "r5_amdgpu.h"
+#include "r5_drm_core.h"
 #include "r5_drm_screen.h"
 
 #include "amd_program.h"
 #include "test.h"
+
+
+/* "Not a card for this driver" takes away the mark of a start without a picture, so it
+ * must not come from a driver that had the card. */
+static void
+late_failure(struct pci_dev* taken)
+{
+	struct pci_dev* untouched = kzalloc_obj(*untouched);
+
+	CHECK(r5_drm_start_failed(untouched, -ENODEV) == -ENODEV);
+	CHECK(r5_drm_start_failed(taken, -ENODEV) == -EIO);
+	CHECK(r5_drm_start_failed(taken, -EOPNOTSUPP) == -EIO);
+	CHECK(r5_drm_start_failed(taken, -ENOMEM) == -ENOMEM);
+	kfree(untouched);
+}
 
 
 /* What the kernel's debugger writes in stays in its place, also when no screen shows
@@ -27,6 +43,7 @@ amd_debugger(struct r5_core_card* card)
 	u32 bytesPerRow = 0;
 	u64 before, pinned;
 
+	late_failure(amd->pdev);
 	CHECK(r5_drm_screen_open(device, &screen) == R5_CORE_OK);
 	if (screen == NULL)
 		return;

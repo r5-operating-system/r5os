@@ -729,6 +729,7 @@ start_card(struct r5_core_card* card)
 	if (entry != NULL)
 		status = card->driver->probe(card->pci, entry);
 	if (status != 0) {
+		status = r5_drm_start_failed(card->pci, status);
 		/* amdgpu leaves this one behind, and it keeps the card */
 		amdgpu_discovery_sysfs_early_fini(card->pci);
 		r5_drm_release_card(card->pci);
@@ -749,6 +750,7 @@ start_card(struct r5_core_card* card)
 		}
 	}
 	if (status != 0) {
+		status = r5_drm_start_failed(card->pci, status);
 		card->driver->remove(card->pci);
 		r5_drm_release_card(card->pci);
 	}
@@ -827,7 +829,8 @@ void
 r5_amdgpu_rest(struct r5_core_card* card)
 {
 	lx_task_enter_wait();
-	/* from here on the shell gives it no jobs */
+	/* the shell and the screens let nobody in any more; this is for a call that
+	 * did not end in time */
 	WRITE_ONCE(card->lost, true);
 	card->driver->shutdown(card->pci);
 }

@@ -29,6 +29,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **The accelerant for the makers' drivers:** when a card refuses a mode, the picture that was there is no longer cleared; an output has the driver's own name, so a monitor in DP-2 is DP-2 also when it is alone; and the memory for the pictures goes back when the start fails.
 - The accelerant's Jamfile did not name the directory of `r5_screen_calls.h`.
 
+**What two more reviews found, repaired.**
+
+- **With `gpu_debug` each new mode took a second longer from the second minute on.** The log of a start ends after a minute, but the screens still waited half a second for each of its lines. After the end nobody waits, and the last lines are still written.
+- **At a restart, programs could still call a card that was being stopped.** app_server asks for its screens twice a second until the end. Now the screens and the calls of programs are closed first, for Intel's drivers too, and only then does the card stop. That waits ten seconds at most.
+- **A start that failed late could count as "not a card for this driver".** Then nothing remembered the failure, and each start would fail in the same way without a picture. That answer is only given now when the card was not touched. The drivers `i915` and `xe` had the same.
+- **`amd-next` said that the next start is with AMD's driver, also after a No** at the administrator prompt, when the mark of a failed start was still there. It stops with an error now.
+- With `gpu_debug` the log says how much of the stack a program's call left. That was only known for the start and the screens.
+
 `docs/design/gpu-linux-core/AMD-START.md` has the comparison with Linux, the path of the desktop with flips, and why the streaks of Intel's screen cannot come from the copy here.
 
 **Tested on a PC:** the driver compiles for R5, and the tests of the layer, the screens and the made-up cards pass. **Not tested:** the longer wait and the new lines on a card, a desktop that the card renders, flips, an external screen.

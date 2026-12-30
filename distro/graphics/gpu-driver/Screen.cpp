@@ -74,6 +74,9 @@ static char sNode[B_DEV_NAME_LENGTH];
 static mutex sLock = MUTEX_INITIALIZER("gpu screen");
 static r5_drm_screen* sScreen;
 static bool sIsOpen;
+// The computer goes off: nobody gets at the core any more.
+static int32 sRests;
+static Job sLastJob;
 static bool sWorked;
 static unsigned long sStackLeft;
 static uint32 sBufferShown;
@@ -381,14 +384,17 @@ start_worker()
 }
 
 
+/*!	B_TIMED_OUT, only with an "end": the thread still has the job. */
 static status_t
-run_job(Job* job)
+run_job(Job* job, bigtime_t end = B_INFINITE_TIMEOUT)
 {
 	atomic_pointer_set(&sJob, job);
 	release_sem(sWork);
-	while (acquire_sem(sDone) == B_INTERRUPTED)
-		;
-	return job->result;
+	status_t status;
+	do {
+		status = acquire_sem_etc(sDone, 1, B_ABSOLUTE_TIMEOUT, end);
+	} while (status == B_INTERRUPTED);
+	return status == B_TIMED_OUT ? status : job->result;
 }
 
 
@@ -399,6 +405,8 @@ move_later(const r5_screen_cursor& cursor)
 	if (cursor.connector >= R5_SCREEN_MAX_CONNECTORS)
 		return B_BAD_VALUE;
 	MutexLocker locker(sMoveLock);
+	if (atomic_get(&sRests) != 0)
+		return ECANCELED;
 	if (sWork < 0)
 		return B_NO_INIT;
 	const bool wakes = sMoved == 0;
@@ -437,7 +445,8 @@ static status_t
 screen_free(void* /*cookie*/)
 {
 	MutexLocker locker(sLock);
-	if (sScreen != NULL) {
+	// at rest the core turns the screens off itself
+	if (sScreen != NULL && atomic_get(&sRests) == 0) {
 		// Nobody can be told, and the card must not go on reading memory that
 		// is given back.
 		Job* job = new(std::nothrow) Job;
@@ -526,6 +535,8 @@ screen_control(void* /*cookie*/, uint32 op, void* buffer, size_t length)
 		return B_DEV_INVALID_IOCTL;
 	if (length != size)
 		return B_BAD_VALUE;
+	if (atomic_get(&sRests) != 0)
+		return ECANCELED;
 	if (op == R5_SCREEN_CURSOR) {
 		r5_screen_cursor cursor;
 		if (user_memcpy(&cursor, buffer, size) != B_OK)
@@ -541,7 +552,10 @@ screen_control(void* /*cookie*/, uint32 op, void* buffer, size_t length)
 	status_t status = user_memcpy(&job->info, buffer, size);
 	if (status == B_OK) {
 		MutexLocker locker(sLock);
-		if (sScreen == NULL && op != R5_SCREEN_GET_INFO)
+		// again, now that nobody else is at work
+		if (atomic_get(&sRests) != 0)
+			status = ECANCELED;
+		else if (sScreen == NULL && op != R5_SCREEN_GET_INFO)
 			status = B_NO_INIT;
 		else if (op == R5_SCREEN_BUFFER_CREATE || op == R5_SCREEN_FLIP_PENDING
 			|| op == R5_SCREEN_CHANGES)
@@ -624,6 +638,7 @@ screen_start(const gpu_driver_card& card, r5_core_card* core, bool pointer)
 	sPointer = pointer;
 	sDevice = kMaker.screen_device(core);
 	sWorked = false;
+	atomic_set(&sRests, 0);
 	sStackLeft = 0;
 	sSaidFlip = sSaidPointer = sSaidNoPointer = false;
 	memset(sSaid, 0, sizeof(sSaid));
@@ -633,8 +648,36 @@ screen_start(const gpu_driver_card& card, r5_core_card* core, bool pointer)
 }
 
 
+/*!	Every call for the core has "sLock", or leaves the work to the thread. So with
+	the lock, and the thread gone, nobody is in there; and who comes later sees
+	"sRests". A job or a flip that does not end keeps this waiting, but not for ever.
+*/
+static status_t
+screen_rest(bigtime_t end)
+{
+	atomic_set(&sRests, 1);
+	status_t status = mutex_lock_with_timeout(&sLock, B_ABSOLUTE_TIMEOUT, end);
+	if (status != B_OK)
+		return status;
+	if (sWorker >= 0) {
+		mutex_lock(&sMoveLock);
+		sMoved = 0;
+		mutex_unlock(&sMoveLock);
+		sLastJob.op = kNothing;
+		status = run_job(&sLastJob, end);
+		if (status != B_TIMED_OUT) {
+			status = B_OK;
+			stop_worker();
+		}
+	}
+	mutex_unlock(&sLock);
+	return status;
+}
+
+
 const gpu_driver_screen kScreen = {
 	screen_can_be_used,
 	screen_start,
-	&sHooks
+	&sHooks,
+	screen_rest
 };

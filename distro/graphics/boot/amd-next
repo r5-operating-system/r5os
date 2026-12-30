@@ -83,6 +83,10 @@ amd|flips|video)
 		else
 			r5-machine-file --remove "kernel/drivers/${left##*/}"
 		fi
+		if [ -e "$left" ]; then
+			echo "FAIL: $left is still there, so AMD's driver would not start. Run this again and choose Yes."
+			exit 1
+		fi
 	done
 	if ! is_off; then
 		r5-machine-file --block "$driver"
