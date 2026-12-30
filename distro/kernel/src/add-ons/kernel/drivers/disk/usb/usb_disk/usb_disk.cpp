@@ -142,6 +142,12 @@ disk_device_s::disk_device_s()
 	start_buffer = NULL;
 	transfer_timeout = USB_DISK_TIMEOUT;
 	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 David Beckman
+	// SPDX-License-Identifier: MIT
+	interruptStatus = B_OK;
+	interruptLength = 0;
+	// SPDX-SnippetEnd
 }
 
 
@@ -337,29 +343,24 @@ usb_disk_transfer_data(disk_device* device, bool directionIn, void* buffer, size
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 David Beckman
+// SPDX-License-Identifier: MIT
 static void
 usb_disk_callback_interrupt(void* cookie, int32 status, void* data, size_t dataLength)
 {
 	disk_device* device = (disk_device*)cookie;
 
-	// We release the lock even if the interrupt is invalid. This way there
-	// is at least a chance for the driver to terminate properly.
+	// Only receive_csw_interrupt() queues the status transfer, once per
+	// command: an interrupt endpoint keeps its data until the host asks for
+	// it. Queuing the next one here as well left one more transfer pending
+	// after every command, until the controller refused more (xHCI takes 8
+	// per endpoint) and a status could be collected by the wrong command.
+	device->interruptStatus = status;
+	device->interruptLength = dataLength;
 	release_sem(device->interruptLock);
-
-	if (dataLength != 2) {
-		TRACE_ALWAYS("interrupt of length %" B_PRIuSIZE "! (expected 2)\n",
-			dataLength);
-		// In this case we do not reschedule the interrupt. This means the
-		// driver will be locked. The interrupt should perhaps be scheduled
-		// when starting a transfer instead. But getting there means something
-		// is really broken, so...
-		return;
-	}
-
-	// Reschedule the interrupt for next time
-	gUSBModule->queue_interrupt(device->interrupt, device->interruptBuffer, 2,
-		usb_disk_callback_interrupt, cookie);
 }
+// SPDX-SnippetEnd
 
 
 static status_t
@@ -367,8 +368,17 @@ receive_csw_interrupt(disk_device* device, interrupt_status_wrapper* status)
 {
 	TRACE("Waiting for result...\n");
 
-	gUSBModule->queue_interrupt(device->interrupt,
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 David Beckman
+	// SPDX-License-Identifier: MIT
+	status_t result = gUSBModule->queue_interrupt(device->interrupt,
 		device->interruptBuffer, 2, usb_disk_callback_interrupt, device);
+	if (result != B_OK) {
+		TRACE_ALWAYS("failed to queue the status interrupt: %s\n",
+			strerror(result));
+		return result;
+	}
+	// SPDX-SnippetEnd
 
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -376,19 +386,31 @@ receive_csw_interrupt(disk_device* device, interrupt_status_wrapper* status)
 	// With the limit of a data transfer, and unlocked like that one: a drive
 	// that does not answer can be pulled out.
 	mutex_unlock(&device->lock);
-	status_t result = acquire_sem_etc(device->interruptLock, 1,
-		B_RELATIVE_TIMEOUT, 10 * 1000 * 1000);
+	result = acquire_sem_etc(device->interruptLock, 1, B_RELATIVE_TIMEOUT,
+		USB_DISK_TIMEOUT);
 	if (result != B_OK) {
 		gUSBModule->cancel_queued_transfers(device->interrupt);
 		while (acquire_sem_etc(device->interruptLock, 1, B_RELATIVE_TIMEOUT, 0)
 				== B_OK) {
-			// each canceled transfer released it
+			// The canceled transfer released it, or one that ended just now.
 		}
 	}
 	mutex_lock(&device->lock);
 	if (result != B_OK) {
 		TRACE_ALWAYS("no status from the drive: %s\n", strerror(result));
 		return result;
+	}
+	// SPDX-SnippetEnd
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 David Beckman
+	// SPDX-License-Identifier: MIT
+	if (device->interruptStatus != B_OK)
+		return device->interruptStatus;
+	if (device->interruptLength != 2) {
+		TRACE_ALWAYS("interrupt of length %" B_PRIuSIZE "! (expected 2)\n",
+			device->interruptLength);
+		return B_IO_ERROR;
 	}
 	// SPDX-SnippetEnd
 
@@ -474,21 +496,17 @@ usb_disk_operation_interrupt(device_lun* lun, uint8* operation,
 		interrupt_status_wrapper status;
 		result = receive_csw_interrupt(device, &status);
 		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-SnippetCopyrightText: 2026 David Beckman
 		// SPDX-License-Identifier: MIT
-		if (result == B_TIMED_OUT) {
-			// a drive that was silent for ten seconds is not asked again
-			usb_disk_reset_recovery(device, _action);
-			return result;
+		if (result == B_DEV_STALLED) {
+			// The interrupt pipe stalled: clear that pipe and go on to
+			// REQUEST SENSE, which decides the result. The status bytes are
+			// not used.
+			TRACE("stall on the status interrupt\n");
+			usb_disk_clear_halt(device->interrupt);
+			result = B_OK;
 		}
 		// SPDX-SnippetEnd
-		if (result != B_OK) {
-			// in case of a stall or error clear the stall and try again
-			TRACE("Error receiving interrupt: %s. Retrying...\n",
-				strerror(result));
-			usb_disk_clear_halt(device->bulk_in);
-			result = receive_csw_interrupt(device, &status);
-		}
 
 		if (result != B_OK) {
 			TRACE_ALWAYS("receiving the command status interrupt failed\n");

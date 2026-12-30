@@ -181,7 +181,7 @@ Read in `i915/display/intel_display_device.c`: `intel_display_device_probe()` ju
 - The mailbox to the power controller (PCODE) is used by the core. `intel_extreme` writes it on mobile Sandy Bridge and Ivy Bridge only (`intel_en_downclock()`), which are older than Gen 8.
 - Runtime power-off of the whole device stays off, because the core does not know that a screen is lit.
 
-**5. The render engine.** Unless `intel_ring` is on, `intel_extreme` reserves the old ring (`info.legacy_ring = !renderRing`), and the accelerant then starts it (`setup_ring_buffer()`). That is the engine the core drives. When the core is chosen for a card, `legacy_ring` is false; the accelerant already leaves the engine alone then. This is settled when the driver starts, before app_server opens the screen.
+**5. The render engine.** Unless the card is taken, `intel_extreme` reserves the old ring (`info.legacy_ring = !info.gt_taken`), and the accelerant then starts it (`setup_ring_buffer()`). That is the engine the core drives. When the core is chosen for a card, `legacy_ring` is false; the accelerant already leaves the engine alone then. This is settled when the driver starts, before app_server opens the screen.
 
 ### A fault in `intel_extreme` itself
 
@@ -203,7 +203,7 @@ This changes a driver that works today, so it is a step of its own (L2b), tested
 
 | Call | Meaning |
 |---|---|
-| `acquire(index, &info)` | Raises the counter, and takes the card when nobody has yet. PCI address, mapped registers, the reserved GGTT range, the interrupt vector. Refused when R5's own drawing side runs on that card |
+| `acquire(index, &info)` | Raises the counter, and takes the card when nobody has yet. PCI address, mapped registers, the reserved GGTT range, the interrupt vector. Refused when another driver has the card, or when the screen runs the old ring |
 | `set_interrupt_hook(index, hook, cookie)` | The function for the GT bits. It is called with the master interrupt off, and the master stays off until `interrupt_done()` |
 | `interrupt_done(index)` | The core's thread has cleared the interrupt registers of the GT; the master may go on. Once for each call of the hook, from any thread |
 | `release(index)` | Hook gone, no handler still running, counter down |
@@ -214,7 +214,7 @@ So the screen works when the core is missing, refuses the card or fails to start
 
 ### Which cards that gives
 
-Cards that `i915` knows and whose screen `intel_extreme` drives. R5's own drawing side knows one of them today, `9b41`. Tiger Lake and older need no GuC firmware (`uc_expand_default_options()`); newer chips such as Alder Lake-P do. The screen code of `intel_extreme` has been tested by R5 on one computer; for the others Haiku's experience counts.
+Cards that `i915` knows and whose screen `intel_extreme` drives. R5's own drawing side knew one of them, `9b41`, until it was taken out. Tiger Lake and older need no GuC firmware (`uc_expand_default_options()`); newer chips such as Alder Lake-P do. The screen code of `intel_extreme` has been tested by R5 on one computer; for the others Haiku's experience counts.
 
 This first step leaves out everything before graphics version 8, Cherryview, Ice Lake, the chips that `intel_extreme` has no row for, and everything from version 12.10 on: DG1, the first Arc cards, Meteor Lake, Arrow Lake, and all that needs `xe`. They come back in step L6 (section 12, "All cards, old and new").
 
@@ -341,7 +341,7 @@ The first row is right without this plan too, and is a small pull request of its
 
 **As built for Intel (29 Dec 2026):** the new driver uses the nodes and the settings file of `intel_extreme` (`distro/graphics/gpu-driver/README.md`), so none of the places above has to change for it. The two drawing sides are never there together.
 
-**Two nodes for one card must never exist.** `r5_gpu_node.h` takes `radeon_hd` first and then the first other driver it finds. `acquire()` refuses a card on which R5's own drawing side runs, and that side does not start on a card that is taken.
+**Two nodes for one card must never exist.** `r5_gpu_node.h` takes `radeon_hd` first and then the first other driver it finds. `acquire()` refuses a card that another driver has.
 
 ### Sensors
 
@@ -693,7 +693,7 @@ The core's files are fetched, not copied, as `distro/display/amd/fetch-dc.sh` do
 - **Per card, not all at once.** The old driver of a card goes when the new one meets the conditions in section 17 on the same computer. Until then the old one is the default.
 - **Never both, and no setting to go back** (owner, 29 Dec 2026). The table in `r5_gpu_maker.h` says per card whether the maker's driver is the default. From that moment R5's own drawing driver is off for that card. When the maker's driver does not start or stops, the processor draws, and the log and Settings, Display say why. `gpu false` turns all use of the card off.
 - **Then the old drawing driver of that card leaves R5,** in a change of its own right after, and goes to the archive. There is no release in between. First the archive, then the removal.
-- **On Intel that is one step.** R5's own drawing side knows one Intel card, Comet Lake `9b41` (`intel_gpu_device.cpp`). When that card goes over, the old way of drawing on Intel is off everywhere.
+- **On Intel that is one step.** R5's own drawing side knew one Intel card, Comet Lake `9b41`. When that card went over, all of it left `intel_extreme`.
 - **No new functions** in `radeon_hd`, `intel_extreme` and `r5gpu` from now on, only repairs. The memory limit of the shell also goes into them, after it has worked on a computer. The monthly job can list Linux's repairs for the chips they drive. Taking one over stays work per repair, with the Linux trace first (`docs/HARDWARE-BRINGUP.md`).
 - **What is kept,** in an archive of its own on GitHub: the last version that works, the image in which it was tested, and the documentation with its measurements. With it stands which R5 build and which version of `r5_gpu.h` it belongs to. Nobody builds an archive, so going back takes work.
 - **What must not go with them:** the screen code of `intel_extreme` as long as the new driver leaves the screen to it, what `r5gpu` has that `radeon_hd` needs, and the test that compares the shell with R5's own core, until that test has something else to compare with.
