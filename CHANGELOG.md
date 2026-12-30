@@ -12,6 +12,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-30 - Terminal: other people on the computer cannot write into it
+
+- **Problem (#6512):** `grantpt()` gave a Terminal's device to the person with write access for the group. POSIX asks for that, for the programs `write` and `wall`. In R5 all accounts have the same first group, so another account could put text in someone's Terminal.
+- **What changed:** the device is for the person only (`0600`). R5 does not have `write`, `wall` or `mesg`, and nothing else uses the right of the group. Linux makes these devices `0600` too, unless the system asks for something else.
+- **Looked at as well:** Terminal, Expander, `sudo`, `telnetd` and `openpty()` all get their device through this call, and the person who owns it opens it. The other devices that R5 gives to a person were `0600` already.
+- **Tested:** `pty/driver.cpp` compiles with R5's compiler without warnings. Not started in R5 yet.
+
 ## 2026-12-30 - Documents: `docs/` says again what is in R5
 
 **Why.** The owner asked which documents still hold, checked against the code. Many said "design only, nothing is built" about things that shipped weeks ago, and some described R5 of early November.

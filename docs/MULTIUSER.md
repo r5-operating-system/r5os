@@ -49,7 +49,7 @@ Haiku is single-user: every device node was published `0644`, devfs never enforc
   | Path under `/dev` | Mode | Why |
   |---|---|---|
   | `null`, `zero`, `random`, `urandom`, `dprintf`, `tty`, `ptmx`, `pt/*` | `0666` | everyone; a pty master belongs to whoever opens it |
-  | `tt/*` | `0600` root, `0620` the account after `grantpt()` | the pty driver gives the slave (`devfs_set_device_owner()`), and takes it back when a new master opens |
+  | `tt/*` | `0600` root, `0600` the account after `grantpt()` | the pty driver gives the slave (`devfs_set_device_owner()`), and takes it back when a new master opens. POSIX lets the group write too (`0620`), for `write` and `wall`; R5 has neither, and accounts share a group (30 Dec 2026, #6512) |
   | `gpu/*` (the R5 GPU interface render node) | `0666` | every Vulkan and OpenGL program; the driver keeps them apart |
   | `sensors/gpu/*` | `0644` | the temperature, the use and the driver of a graphics card, for ActivityMonitor and Settings; the driver opens it for reading only, and answers the same questions on the render node |
   | `power/*` (not `power/button/*`), `misc/r5_pstate` | `0644` | battery, lid, thermal and CPU speed for the account's programs; the self-test ioctl of `r5_pstate` needs root |
