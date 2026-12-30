@@ -45,15 +45,37 @@ typedef struct fssh_timespec fssh_timespec;
 // AutoDeleter.h calls it
 extern "C" void debugger(const char* message);
 #	include <AutoDeleter.h>
-#else
+#endif
+
+#ifndef __cplusplus
 // lowntfs.c sets it, and shares it with libntfs.
 #	undef errno
 #	define errno (*__errno_location())
+#elif defined(HAVE_CONFIG_H)
+// kernel_interface.cpp shares it as well. What libntfs leaves there is an error
+// of the host, which is above zero; an error of Haiku is below.
+struct SharedErrno {
+	operator int() const
+	{
+		return *__errno_location() > 0 ? fssh_get_errno() : *__errno_location();
+	}
+
+	SharedErrno& operator=(int error)
+	{
+		*__errno_location() = error;
+		return *this;
+	}
+};
+#	undef errno
+#	define errno (SharedErrno())
 #endif
 
 
 #ifndef ASSERT
 #	define ASSERT(x) do { if (!(x)) panic("assert failed: " #x); } while (0)
+#endif
+#ifndef B_COUNT_OF
+#	define B_COUNT_OF(a) (sizeof(a) / sizeof((a)[0]))
 #endif
 #define STATIC_ASSERT(x) static_assert(x, #x)
 
@@ -62,8 +84,57 @@ extern "C" void debugger(const char* message);
 #define FIOSEEKHOLE 0x7fff0002
 #define IS_KERNEL_ADDRESS(x) true
 #define is_user_address_range(a, b) false
+#ifndef IS_USER_ADDRESS
+#	define IS_USER_ADDRESS(x) false
+#endif
 
 #ifdef __cplusplus
+// haiku/src/tools/fs_shell/vfs.h
+namespace FSShell {
+fssh_status_t vfs_get_vnode(fssh_mount_id mountID, fssh_vnode_id vnodeID,
+	void** _vnode);
+void vfs_put_vnode(void* vnode);
+}
+
+
+static inline status_t
+vfs_get_vnode(dev_t mountID, ino_t id, bool, struct vnode** _vnode)
+{
+	return FSShell::vfs_get_vnode(mountID, id, (void**)_vnode);
+}
+
+
+static inline void
+vfs_put_vnode(struct vnode* vnode)
+{
+	FSShell::vfs_put_vnode(vnode);
+}
+
+
+// NTFS asks whether a file is mapped. Nothing is, in fs_shell;
+// scripts/test-ntfs.sh tests what happens when a file is.
+struct VMCache {
+	struct List {
+		bool IsEmpty() const { return true; }
+	};
+
+	List	areas;
+	List	consumers;
+
+	void Lock() {}
+	void ReleaseRefAndUnlock() {}
+};
+
+
+static inline status_t
+vfs_get_vnode_cache(struct vnode*, VMCache** _cache, bool)
+{
+	static VMCache sCache;
+	*_cache = &sCache;
+	return B_OK;
+}
+
+
 // NTFS asks for its mount point, for symbolic links.
 static inline status_t
 vfs_get_mount_point(dev_t, dev_t* _device, ino_t* _node)

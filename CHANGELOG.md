@@ -350,6 +350,27 @@ Ported from RenkuOS pull request 2388 by Ian Dumych. In R5 it is a function of i
 - A printer over `ipps://` that was added by its address is refused when it also sends the certificate of its own authority, and its own certificate has the address only as a name. R5 then sees two certificates without a known authority and keeps only one per printer, on purpose (#5273). "Trust new certificate" does not help there. A printer that made its certificate itself works as before.
 - An address with a port in the host name, and an IPv6 address in an URL, fail for another reason that was already there (#6489).
 
+## 2026-12-30 - NTFS: its test on a PC runs again, now on GitHub too
+
+**Problem.** The NTFS part of the host tests (`removed_pages.py`) did not
+compile any more since #6480. The driver asks more of the kernel since then,
+and the stand-in for the kernel did not have it: `VMCache` and the vnode calls
+of the VFS, `IS_USER_ADDRESS()` and `B_COUNT_OF()`. GitHub did not notice: the
+quality checks fetch only a part of `haiku/`, NTFS was not in it, and the test
+then prints "skipped" and passes.
+
+**What changed.** The stand-in has them. The driver also sets `errno` itself
+now. It shares that with its NTFS library, which leaves the errors of Linux
+there, so the stand-in translates them. Without that two tests failed on a
+driver that is right. `quality-checks.yml` fetches the NTFS folder. The driver
+did not change.
+
+**Tested.** On a PC: the NTFS part passes, 11 cases, and so does
+`scripts/test-ntfs.sh`, 13 parts.
+
+**Limits.** ext2 is still skipped on GitHub. It takes four minutes on a PC, and
+the job there needs eight of its fifteen already.
+
 ## 2026-12-30 - USB floppy drives: one status request per command (#6449)
 
 **Problem ([#6449](https://github.com/r5-operating-system/r5os/issues/6449)).** A USB floppy drive reports the end of each command on an interrupt endpoint. `usb_disk` asked for that report twice per command, once for the command and once more when a report came in. So one request stayed behind after every command. The xHCI driver takes eight for an endpoint and then refuses, which `usb_disk` did not notice. A command could get the report of an earlier one. RenkuOS saw waits of ten seconds, and on UHCI a drive that stopped answering during the second read of a disk.
