@@ -40,8 +40,8 @@ FFMPEG_DEPS=(
 
 # The header files of Vulkan 1.4.367, as distro/vulkan/build-loader.sh put
 # them there. Only to build; FFmpeg opens libvulkan at run time.
-FFMPEG_VULKAN_HEADERS=${FFMPEG_VULKAN_HEADERS:-/home/nickr/r5os/mesa-build/Vulkan-Headers-1.4.367/include}
+FFMPEG_VULKAN_HEADERS=${FFMPEG_VULKAN_HEADERS:-$HOME/r5os/mesa-build/Vulkan-Headers-1.4.367/include}
 
 # Build folder in WSL, outside the Haiku tree.
-FFMPEG_WORK=${FFMPEG_WORK:-/home/nickr/r5os/ffmpeg-build}
-HAIKU=${HAIKU:-/home/nickr/r5os/haiku}
+FFMPEG_WORK=${FFMPEG_WORK:-$HOME/r5os/ffmpeg-build}
+HAIKU=${HAIKU:-$HOME/r5os/haiku}

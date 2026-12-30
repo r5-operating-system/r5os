@@ -11,7 +11,7 @@ from __future__ import annotations
 import pathlib
 import sys
 
-ROOT = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else "/home/nickr/r5-wpa-src")
+ROOT = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else pathlib.Path.home() / "r5-wpa-src")
 MARK = "R5_HAIKU_SAE"
 
 

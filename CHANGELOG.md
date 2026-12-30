@@ -12,6 +12,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-31 - The build scripts look up the home folder themselves (#5037)
+
+- **Problem:** about 110 scripts had one fixed home folder in them, so they only worked for one login name.
+- **What changed:** scripts that run in WSL use `$HOME`. `check-pre-stick.py`, `publish-release.py`, `write-stick.py` and `run-vbox-r5.ps1` run on Windows and ask WSL for it. The machine files of Mesa name the folders with `@R5_HAIKU@` and so on, and `build-radv.sh` fills them in as `build-libdrm.sh` already did. The documents say `~`.
+- **Checked:** the machine files for Mesa come out with the same text as before, so nothing is built again for this. Every changed script parses, and the three Windows scripts in Python find the same folders. RESULT
+
 ## 2026-12-31 - The commits since 26 October have new numbers
 
 - **What changed:** the history of this repository was written again on 31 December 2026. Every commit since 26 October has a new number, with the same files and dates. The commits of Haiku itself did not change. The commit numbers in the documents, the tracker and the comments are now the new ones, also in the archived changelogs; no other word in them changed.

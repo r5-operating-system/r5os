@@ -36,7 +36,7 @@
 # the desktop, and every new picture shown with a flip.
 # FILMS and PLAY work here too; "amd-next video" turns the engine for video on.
 set -eu
-HAIKU=/home/nickr/r5os/haiku
+HAIKU=$HOME/r5os/haiku
 IMG="${IMG:-$HAIKU/generated.x86_64/r5-os-anyboot.iso}"
 BFS="$HAIKU/generated.x86_64/objects/linux/x86_64/release/tools/bfs_shell/bfs_shell"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

@@ -27,9 +27,9 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
 HERE="$ROOT/distro/apps/pebble3d"
-HAIKU=${HAIKU:-/home/nickr/r5os/haiku}
-SRCROOT=${SRCROOT:-/home/nickr/r5os/mesa-build}
-WORKROOT=${WORKROOT:-/home/nickr/r5os/wavepebble3d-build}
+HAIKU=${HAIKU:-$HOME/r5os/haiku}
+SRCROOT=${SRCROOT:-$HOME/r5os/mesa-build}
+WORKROOT=${WORKROOT:-$HOME/r5os/wavepebble3d-build}
 
 VER=1.0.0
 # SPDX-SnippetBegin

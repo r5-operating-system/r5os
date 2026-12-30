@@ -6,10 +6,10 @@
 # GLSL next to it. Run in WSL. The header is never edited by hand.
 # glslang is a host build tool, built from the 16.6.0 source tag
 # (sha256 9c09b901149c729df745057dafa815278aaa101b84d2b6e14f16a42de52f97f2)
-# into /home/nickr/r5os/mesa-build/glslang-16.6.0; nothing of it ships.
+# into ~/r5os/mesa-build/glslang-16.6.0; nothing of it ships.
 set -euo pipefail
 
-GLSLANG="${GLSLANG:-/home/nickr/r5os/mesa-build/glslang-16.6.0/bin/glslang}"
+GLSLANG="${GLSLANG:-$HOME/r5os/mesa-build/glslang-16.6.0/bin/glslang}"
 DIR="$(cd "$(dirname "$0")/../distro/app_server/compositor" && pwd)"
 OUT="$DIR/compositor_shaders.h"
 TMP="$(mktemp)"

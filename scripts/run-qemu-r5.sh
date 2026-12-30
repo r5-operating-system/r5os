@@ -6,7 +6,7 @@ set -uo pipefail
 killall -q qemu-system-x86_64 || true
 sleep 1
 export DISPLAY="${DISPLAY:-:0}"
-cd /home/nickr/r5os/haiku/generated.x86_64
+cd $HOME/r5os/haiku/generated.x86_64
 ls -lh r5-os.image
 
 accel=tcg
