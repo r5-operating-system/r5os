@@ -52,6 +52,9 @@ status_t init_mbufs(void);
 struct mbuf* ieee80211_input_hwdecrypt(struct ieee80211com* ic,
 	struct ieee80211_node* node, struct mbuf* m, struct ieee80211_rxinfo* info);
 void run_timers(int chance);
+void take_timer(struct callout* timer);
+void take_any_timer(void);
+bool run_taken_timer(void);
 uint32_t random_number(void);
 
 
@@ -78,6 +81,7 @@ static struct ieee80211com* sIC;
 static int sFailures;
 static int sChecks;
 static int sSetKeyError;
+static int sAggregateError;
 static uint64_t sRandom = 0x9e3779b97f4a7c15ULL;
 
 static const uint8_t kStation[6] = { 0x02, 0x52, 0x35, 0, 0, 1 };
@@ -307,7 +311,7 @@ delete_key(struct ieee80211com* ic, struct ieee80211_node* node,
 static int
 rx_aggregate(struct ieee80211com* ic, struct ieee80211_node* node, uint8_t tid)
 {
-	return 0;
+	return sAggregateError;
 }
 
 
@@ -704,6 +708,89 @@ test_disassociation_in_reorder(void)
 }
 
 
+// Leaves frame 0 out, so the gap timer runs for the frames behind it.
+static void
+wait_for_a_frame(void)
+{
+	struct frame frame;
+	uint8_t payload[20] = {};
+	int i;
+	for (i = 1; i < 6; i++) {
+		data_frame(&frame, 0, i, false, 0x0800, payload, sizeof(payload));
+		receive(&frame, 0);
+	}
+}
+
+
+// A timer is due, but the code that ends the agreement has the lock first. The
+// timer is not pending any more, and must not run after that.
+static void
+test_due_timers(void)
+{
+	int kind;
+
+	for (kind = 0; kind < 5; kind++) {
+		struct ieee80211_node* bss;
+		struct ieee80211_rx_ba* ba;
+		struct frame frame;
+
+		to_state(IEEE80211_S_RUN, false);
+		bss = sIC->ic_bss;
+		ba = &bss->ni_rx_ba[0];
+		if (kind == 4) {
+			// the driver is still busy with the request
+			sAggregateError = EBUSY;
+			agree_block_ack(0, 32, 0);
+			sAggregateError = 0;
+			CHECK(ba->ba_state == IEEE80211_BA_REQUESTED);
+		} else {
+			agree_block_ack(0, 32, 0);
+			CHECK(ba->ba_state == IEEE80211_BA_AGREED);
+		}
+		wait_for_a_frame();
+		CHECK(timeout_pending(&ba->ba_gap_to));
+		take_timer(&ba->ba_gap_to.c);
+		CHECK(!timeout_pending(&ba->ba_gap_to));
+
+		switch (kind) {
+			case 0:
+				// nothing in between: it runs, and lets the frames go
+				gReceived = 0;
+				CHECK(run_taken_timer());
+				CHECK(gReceived == 5);
+				continue;
+			case 1:
+				ieee80211_ba_del(bss);
+				break;
+			case 2:
+			{
+				// joining another network writes over the node, and the timer
+				struct ieee80211_node* other
+					= ieee80211_find_node(sIC, kAccessPoint);
+				CHECK(other != NULL && other != bss);
+				if (other != NULL)
+					(*sIC->ic_node_copy)(sIC, bss, other);
+				break;
+			}
+			case 3:
+				management(&frame, IEEE80211_FC0_SUBTYPE_ACTION, kStation, 8);
+				add_bytes(&frame, 6, 3, 2, 0, 0x08, 1, 0);
+				receive(&frame, 0);
+				break;
+			case 4:
+				ieee80211_addba_req_refuse(sIC, bss, 0);
+				break;
+		}
+		CHECK(ba->ba_state == IEEE80211_BA_INIT);
+		CHECK(ba->ba_buf == NULL);
+		gReceived = 0;
+		// after a copy it may still be called, and then does nothing
+		CHECK(run_taken_timer() == (kind == 2));
+		CHECK(gReceived == 0);
+	}
+}
+
+
 static void
 test_aggregates(void)
 {
@@ -816,18 +903,26 @@ static void
 test_vht_width(void)
 {
 	static const struct {
-		int	width, center0, center1, expected;
+		int		width, center0, center1;
+		int		primary;
+		bool	allow160;
+		int		expected, expectedCenter;
 	} kCases[] = {
-		{ 0, 0, 0, 0 },
-		{ 1, 42, 0, 1 },
-		{ 1, 42, 50, 2 },
-		{ 1, 42, 255, 1 },
-		{ 9, 42, 0, 2 },		// not valid: the width of the beacon stays
+		{ 0, 0, 0, 36, true, 0, 0 },
+		{ 1, 42, 0, 36, true, 1, 42 },
+		{ 1, 42, 50, 36, true, 2, 50 },
+		{ 1, 42, 50, 36, false, 1, 42 },
+		{ 1, 42, 255, 36, true, 1, 42 },
+		// the old way to announce 160 MHz
+		{ 2, 50, 0, 36, true, 2, 50 },
+		{ 2, 50, 0, 36, false, 1, 42 },
+		{ 2, 50, 0, 60, false, 1, 58 },
+		{ 9, 42, 0, 36, true, 2, 50 },	// not valid: the beacon's width stays
 	};
 	struct frame frame;
-	int i;
+	unsigned i;
 
-	for (i = 0; i < 5; i++) {
+	for (i = 0; i < sizeof(kCases) / sizeof(kCases[0]); i++) {
 		struct ieee80211_node* bss;
 		int width = 0;
 		to_state(IEEE80211_S_ASSOC, false);
@@ -835,10 +930,13 @@ test_vht_width(void)
 		add_bytes(&frame, 6, 0x11, 0, 0, 0, 0x01, 0xc0);
 		add_bytes(&frame, 10, 1, 8, 0x8c, 0x12, 0x98, 0x24, 0xb0, 0x48, 0x60,
 			0x6c);
-		ht_elements(&frame, 36);
+		ht_elements(&frame, kCases[i].primary);
 		vht_elements(&frame, kCases[i].width, kCases[i].center0,
 			kCases[i].center1);
+		if (!kCases[i].allow160)
+			sIC->ic_channels[36].ic_xflags &= ~IEEE80211_CHANX_160MHZ;
 		receive(&frame, 0);
+		sIC->ic_channels[36].ic_xflags |= IEEE80211_CHANX_160MHZ;
 		bss = sIC->ic_bss;
 		CHECK(sIC->ic_state == IEEE80211_S_RUN);
 		if (ieee80211_node_supports_vht_chan80(bss))
@@ -846,6 +944,7 @@ test_vht_width(void)
 		if (ieee80211_node_supports_vht_chan160(bss))
 			width = 2;
 		CHECK(width == kCases[i].expected);
+		CHECK(bss->ni_vht_chan_center_freq_idx0 == kCases[i].expectedCenter);
 	}
 }
 
@@ -948,6 +1047,11 @@ fuzz(int seconds)
 			frames++;
 			if (random_number() % 32 == 0)
 				run_timers(2);
+			else if (random_number() % 4 == 0) {
+				// one timer is due, and the next frame has the lock first
+				run_taken_timer();
+				take_any_timer();
+			}
 			drain();
 		}
 	}
@@ -968,6 +1072,7 @@ main(int argc, char** argv)
 		{ "width", test_vht_width },
 		{ "reorder", test_reorder },
 		{ "disassociation", test_disassociation_in_reorder },
+		{ "timers", test_due_timers },
 		{ "aggregates", test_aggregates },
 		{ "decryption", test_hardware_decryption },
 		{ "networks", test_known_networks },

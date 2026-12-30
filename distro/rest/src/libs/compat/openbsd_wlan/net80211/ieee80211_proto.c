@@ -775,10 +775,19 @@ ieee80211_rx_ba_timeout(void *arg)
 {
 	struct ieee80211_rx_ba *ba = arg;
 	struct ieee80211_node *ni = ba->ba_ni;
-	struct ieee80211com *ic = ni->ni_ic;
+	struct ieee80211com *ic;
 	u_int8_t tid;
 	int s;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	/* the agreement ended while this timer waited for the lock */
+	if (ba->ba_state == IEEE80211_BA_INIT)
+		return;
+	// SPDX-SnippetEnd
+
+	ic = ni->ni_ic;
 	ic->ic_stats.is_ht_rx_ba_timeout++;
 
 	s = splnet();

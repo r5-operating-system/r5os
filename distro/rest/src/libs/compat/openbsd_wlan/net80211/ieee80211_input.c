@@ -1040,8 +1040,12 @@ ieee80211_input_ba_flush(struct ieee80211com *ic, struct ieee80211_node *ni,
 	}
 	ba->ba_winend = (ba->ba_winstart + ba->ba_winsize - 1) & 0xfff;
 
-	if (timeout_pending(&ba->ba_gap_to))
-		timeout_del(&ba->ba_gap_to);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	/* also when it is due and waits for the lock: not pending then */
+	timeout_del(&ba->ba_gap_to);
+	// SPDX-SnippetEnd
 	if (ba->ba_gapwait)
 		timeout_add_msec(&ba->ba_gap_to, IEEE80211_BA_GAP_TIMEOUT);
 	ieee80211_release_node(ic, ni);
@@ -1075,9 +1079,18 @@ ieee80211_input_ba_gap_timeout(void *arg)
 {
 	struct ieee80211_rx_ba *ba = arg;
 	struct ieee80211_node *ni = ba->ba_ni;
-	struct ieee80211com *ic = ni->ni_ic;
+	struct ieee80211com *ic;
 	int s, skipped;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	/* the agreement ended while this timer waited for the lock */
+	if (ba->ba_state == IEEE80211_BA_INIT || ba->ba_buf == NULL)
+		return;
+	// SPDX-SnippetEnd
+
+	ic = ni->ni_ic;
 	ic->ic_stats.is_ht_rx_ba_window_gap_timeout++;
 
 	s = splnet();
@@ -3267,6 +3280,20 @@ ieee80211_addba_req_refuse(struct ieee80211com *ic, struct ieee80211_node *ni,
 {
 	struct ieee80211_rx_ba *ba = &ni->ni_rx_ba[tid];
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	/* frames may have come in, and set a timer, while the driver was busy */
+	timeout_del(&ba->ba_to);
+	timeout_del(&ba->ba_gap_to);
+	ba->ba_gapwait = 0;
+	if (ba->ba_buf != NULL) {
+		int i;
+
+		for (i = 0; i < IEEE80211_BA_MAX_WINSZ; i++)
+			m_freem(ba->ba_buf[i].m);
+	}
+	// SPDX-SnippetEnd
 	free(ba->ba_buf, M_DEVBUF,
 	    IEEE80211_BA_MAX_WINSZ * sizeof(*ba->ba_buf));
 	ba->ba_buf = NULL;

@@ -60,6 +60,11 @@
 
 struct ieee80211_node *ieee80211_node_alloc(struct ieee80211com *);
 void ieee80211_node_free(struct ieee80211com *, struct ieee80211_node *);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void ieee80211_input_ba_gap_timeout(void *);
+// SPDX-SnippetEnd
 void ieee80211_node_copy(struct ieee80211com *, struct ieee80211_node *,
     const struct ieee80211_node *);
 void ieee80211_choose_rsnparams(struct ieee80211com *);
@@ -2026,6 +2031,25 @@ ieee80211_node_set_timeouts(struct ieee80211_node *ni)
 	    ieee80211_node_addba_request_tid7, ni);
 	for (i = 0; i < nitems(ni->ni_addba_req_intval); i++)
 		ni->ni_addba_req_intval[i] = 1;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	/*
+	 * ieee80211_node_copy() writes over the timers of the agreements. One
+	 * that is due and waits for the lock would then have no function.
+	 */
+	for (i = 0; i < nitems(ni->ni_rx_ba); i++) {
+		timeout_set(&ni->ni_rx_ba[i].ba_to, ieee80211_rx_ba_timeout,
+		    &ni->ni_rx_ba[i]);
+		timeout_set(&ni->ni_rx_ba[i].ba_gap_to,
+		    ieee80211_input_ba_gap_timeout, &ni->ni_rx_ba[i]);
+	}
+	for (i = 0; i < nitems(ni->ni_tx_ba); i++) {
+		ni->ni_tx_ba[i].ba_ni = ni;
+		timeout_set(&ni->ni_tx_ba[i].ba_to, ieee80211_tx_ba_timeout,
+		    &ni->ni_tx_ba[i]);
+	}
+	// SPDX-SnippetEnd
 }
 
 void
@@ -2295,8 +2319,12 @@ ieee80211_node_tx_ba_clear(struct ieee80211_node *ni, int tid)
 	struct ieee80211_tx_ba *ba = &ni->ni_tx_ba[tid];
 
 	if (ba->ba_state != IEEE80211_BA_INIT) {
-		if (timeout_pending(&ba->ba_to))
-			timeout_del(&ba->ba_to);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		/* also when it is due and waits for the lock: not pending then */
+		timeout_del(&ba->ba_to);
+		// SPDX-SnippetEnd
 		ba->ba_state = IEEE80211_BA_INIT;
 	}
 }
@@ -2309,10 +2337,16 @@ ieee80211_ba_del(struct ieee80211_node *ni)
 	for (tid = 0; tid < nitems(ni->ni_rx_ba); tid++) {
 		struct ieee80211_rx_ba *ba = &ni->ni_rx_ba[tid];
 		if (ba->ba_state != IEEE80211_BA_INIT) {
-			if (timeout_pending(&ba->ba_to))
-				timeout_del(&ba->ba_to);
-			if (timeout_pending(&ba->ba_gap_to))
-				timeout_del(&ba->ba_gap_to);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			/*
+			 * Also when they are due and wait for the lock: such a
+			 * timer is not pending, but it still runs.
+			 */
+			timeout_del(&ba->ba_to);
+			timeout_del(&ba->ba_gap_to);
+			// SPDX-SnippetEnd
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 Stefan Sperling <stsp@openbsd.org>
@@ -2940,10 +2974,19 @@ ieee80211_setup_vhtop(struct ieee80211_node *ni, const uint8_t *data,
 			}
 		} else if (width == IEEE80211_VHTOP0_CHAN_WIDTH_160) {
 			if (!local_supports_160) {
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				/*
+				 * The centers of the two halves are 8 channel
+				 * numbers from the center of the 160 MHz:
+				 * 42 and 58 for 50.
+				 */
 				if (ni->ni_primary_chan < ccfs0)
-					ni->ni_vht_chan_center_freq_idx0 = ccfs0 - 4;
+					ni->ni_vht_chan_center_freq_idx0 = ccfs0 - 8;
 				else if (ni->ni_primary_chan > ccfs0)
-					ni->ni_vht_chan_center_freq_idx0 = ccfs0 + 4;
+					ni->ni_vht_chan_center_freq_idx0 = ccfs0 + 8;
+				// SPDX-SnippetEnd
 				width = IEEE80211_VHTOP0_CHAN_WIDTH_80;
 			}
 			ni->ni_vht_chan_center_freq_idx1 = 0;

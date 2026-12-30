@@ -47,6 +47,8 @@ void* gBufferModule;
 struct taskqueue* taskqueue_fast;
 
 static struct callout* sTimers[4096];
+// due and out of the list, and waiting for the lock
+static struct callout* sTakenTimer;
 
 
 void
@@ -76,16 +78,60 @@ if_input(struct ifnet* ifp, struct mbuf* m)
 }
 
 
+// The first half of what Haiku's callout thread does with a timer that is due.
+// The code under test may run before the second half, as it has the lock.
+void
+take_timer(struct callout* timer)
+{
+	int i;
+	for (i = 0; i < 4096; i++) {
+		if (sTimers[i] != NULL && sTimers[i] == timer) {
+			sTimers[i] = NULL;
+			timer->c_due = 0;
+			sTakenTimer = timer;
+		}
+	}
+}
+
+
+void
+take_any_timer(void)
+{
+	int i, at = random_number() % 4096;
+	for (i = 0; i < 4096; i++) {
+		struct callout* timer = sTimers[(at + i) % 4096];
+		if (timer != NULL) {
+			take_timer(timer);
+			return;
+		}
+	}
+}
+
+
+// The second half: it has the lock now. Returns whether the timer ran.
+bool
+run_taken_timer(void)
+{
+	struct callout* timer = sTakenTimer;
+	bool run = timer != NULL && timer->c_due == 0;
+	if (run) {
+		timer->c_due = -1;
+		timer->c_func(timer->c_arg);
+	}
+	sTakenTimer = NULL;
+	return run;
+}
+
+
 void
 run_timers(int chance)
 {
 	int i;
+	run_taken_timer();
 	for (i = 0; i < 4096; i++) {
-		struct callout* timer = sTimers[i];
-		if (timer != NULL && random_number() % chance == 0) {
-			sTimers[i] = NULL;
-			timer->c_due = 0;
-			timer->c_func(timer->c_arg);
+		if (sTimers[i] != NULL && random_number() % chance == 0) {
+			take_timer(sTimers[i]);
+			run_taken_timer();
 		}
 	}
 }
@@ -95,6 +141,9 @@ void
 callout_init_mtx(struct callout* timer, struct mtx* mutex, int flags)
 {
 	timer->c_due = 0;
+	timer->c_func = NULL;
+	timer->c_arg = NULL;
+	timer->c_mtx = mutex;
 }
 
 
@@ -106,7 +155,8 @@ _callout_stop_safe(struct callout* timer, int safe)
 		if (sTimers[i] == timer)
 			sTimers[i] = NULL;
 	}
-	timer->c_due = 0;
+	if (timer->c_due > 0 || (timer == sTakenTimer && timer->c_mtx != NULL))
+		timer->c_due = -1;
 	return 0;
 }
 
@@ -136,7 +186,7 @@ callout_reset(struct callout* timer, int ticks, void (*function)(void*),
 	timer->c_arg = argument;
 	// as in Haiku's callout.cpp: a negative time prepares the timer only
 	if (ticks < 0)
-		return _callout_stop_safe(timer, 0);
+		return timer->c_due > 0 ? _callout_stop_safe(timer, 0) : 0;
 	return callout_schedule(timer, ticks);
 }
 
@@ -144,7 +194,7 @@ callout_reset(struct callout* timer, int ticks, void (*function)(void*),
 int
 callout_pending(struct callout* timer)
 {
-	return timer->c_due != 0;
+	return timer->c_due > 0;
 }
 
 

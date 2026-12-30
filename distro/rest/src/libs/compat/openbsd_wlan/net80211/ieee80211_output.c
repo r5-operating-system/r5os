@@ -1431,13 +1431,6 @@ ieee80211_get_probe_req(struct ieee80211com *ic, struct ieee80211_node *ni)
 		hecapslen = 2 + 1 + IEEE80211_HE_CAPS_FIXED_LEN +
 		    IEEE80211_HE_MCS_NSS_SIZE(ic->ic_he_phy_cap[0]);
 	}
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 jmgasper
-	// SPDX-License-Identifier: MIT
-	/* An access point without HE gets no HE capabilities. */
-	if ((ni->ni_flags & IEEE80211_NODE_HECAP) == 0)
-		hecapslen = 0;
-	// SPDX-SnippetEnd
 
 	m = ieee80211_getmgmt(M_DONTWAIT, MT_DATA,
 	    2 + ic->ic_des_esslen +
@@ -1631,6 +1624,13 @@ ieee80211_get_assoc_req(struct ieee80211com *ic, struct ieee80211_node *ni,
 		hecapslen = 2 + 1 + IEEE80211_HE_CAPS_FIXED_LEN +
 		    IEEE80211_HE_MCS_NSS_SIZE(ic->ic_he_phy_cap[0]);
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	/* An access point without HE gets no HE capabilities. */
+	if ((ni->ni_flags & IEEE80211_NODE_HECAP) == 0)
+		hecapslen = 0;
+	// SPDX-SnippetEnd
 
 	/* Keep QoS Capability aligned with ieee80211_add_wme_info(). */
 	addwme = (ni->ni_flags & IEEE80211_NODE_QOS) &&

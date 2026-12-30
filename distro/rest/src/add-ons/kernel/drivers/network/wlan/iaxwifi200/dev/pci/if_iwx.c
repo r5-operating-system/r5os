@@ -8805,20 +8805,7 @@ iwx_rs_init_v3(struct iwx_softc *sc, struct iwx_node *in)
 		cfg_cmd.non_ht_rates |= (1 << idx);
 	}
 
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 jmgasper
-	// SPDX-License-Identifier: MIT
-	if (ni->ni_flags & IEEE80211_NODE_HE) {
-		cfg_cmd.mode = IWX_TLC_MNG_MODE_HE;
-		if ((ni->ni_he_phy_cap[1] & sc->sc_ic.ic_he_phy_cap[1] & 0x20) != 0)
-			cfg_cmd.flags |= htole16(IWX_TLC_MNG_CFG_FLAGS_LDPC_MSK);
-		cfg_cmd.ht_rates[IWX_TLC_NSS_1][IWX_TLC_MCS_PER_BW_80] =
-		    htole16(iwx_rs_he_rates(sc, ni, 1));
-		if (iwx_mimo_enabled(sc)) {
-			cfg_cmd.ht_rates[IWX_TLC_NSS_2][IWX_TLC_MCS_PER_BW_80] =
-			    htole16(iwx_rs_he_rates(sc, ni, 2));
-		}
-	} else if (ni->ni_flags & IEEE80211_NODE_VHT) {
+	if (ni->ni_flags & IEEE80211_NODE_VHT) {
 		cfg_cmd.mode = IWX_TLC_MNG_MODE_VHT;
 		cfg_cmd.ht_rates[IWX_TLC_NSS_1][IWX_TLC_MCS_PER_BW_80] =
 		    htole16(iwx_rs_vht_rates(sc, ni, 1));
@@ -8846,6 +8833,22 @@ iwx_rs_init_v3(struct iwx_softc *sc, struct iwx_node *in)
 		}
 	} else
 		cfg_cmd.mode = IWX_TLC_MNG_MODE_NON_HT;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	if (ni->ni_flags & IEEE80211_NODE_HE) {
+		/* in place of the VHT rates */
+		memset(cfg_cmd.ht_rates, 0, sizeof(cfg_cmd.ht_rates));
+		cfg_cmd.mode = IWX_TLC_MNG_MODE_HE;
+		if ((ni->ni_he_phy_cap[1] & sc->sc_ic.ic_he_phy_cap[1] & 0x20) != 0)
+			cfg_cmd.flags |= htole16(IWX_TLC_MNG_CFG_FLAGS_LDPC_MSK);
+		cfg_cmd.ht_rates[IWX_TLC_NSS_1][IWX_TLC_MCS_PER_BW_80] =
+		    htole16(iwx_rs_he_rates(sc, ni, 1));
+		if (iwx_mimo_enabled(sc)) {
+			cfg_cmd.ht_rates[IWX_TLC_NSS_2][IWX_TLC_MCS_PER_BW_80] =
+			    htole16(iwx_rs_he_rates(sc, ni, 2));
+		}
+	}
 	// SPDX-SnippetEnd
 
 	cfg_cmd.sta_id = IWX_STATION_ID;
@@ -8864,17 +8867,17 @@ iwx_rs_init_v3(struct iwx_softc *sc, struct iwx_node *in)
 		cfg_cmd.chains = IWX_TLC_MNG_CHAIN_A_MSK | IWX_TLC_MNG_CHAIN_B_MSK;
 	else
 		cfg_cmd.chains = IWX_TLC_MNG_CHAIN_A_MSK;
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 jmgasper
-	// SPDX-License-Identifier: MIT
-	if (ni->ni_flags & IEEE80211_NODE_HE)
-		cfg_cmd.max_mpdu_len = 0;
-	else if (ni->ni_flags & IEEE80211_NODE_VHT)
+	if (ni->ni_flags & IEEE80211_NODE_VHT)
 		cfg_cmd.max_mpdu_len = htole16(3895);
 	else if (ni->ni_flags & IEEE80211_NODE_HT)
 		cfg_cmd.max_mpdu_len = htole16(3839);
 	else
 		cfg_cmd.max_mpdu_len = IEEE80211_MAX_LEN;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	if (ni->ni_flags & IEEE80211_NODE_HE)
+		cfg_cmd.max_mpdu_len = 0;
 	// SPDX-SnippetEnd
 	if (iwx_fw_num_ant(iwx_fw_valid_tx_ant(sc)) > 1) {
 		if ((ni->ni_flags & IEEE80211_NODE_VHT) &&
@@ -8884,11 +8887,7 @@ iwx_rs_init_v3(struct iwx_softc *sc, struct iwx_node *in)
 		    (ni->ni_htcaps & IEEE80211_HTCAP_RXSTBC_MASK))
 			cfg_cmd.flags |= htole16(IWX_TLC_MNG_CFG_FLAGS_STBC_MSK);
 	}
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 jmgasper
-	// SPDX-License-Identifier: MIT
-	if ((ni->ni_flags & (IEEE80211_NODE_HT | IEEE80211_NODE_HE)) ==
-	    IEEE80211_NODE_HT) {
+	if (ni->ni_flags & IEEE80211_NODE_HT) {
 		if (ieee80211_node_supports_ht_sgi20(ni)) {
 			cfg_cmd.sgi_ch_width_supp |= (1 <<
 			    IWX_TLC_MNG_CH_WIDTH_20MHZ);
@@ -8899,14 +8898,18 @@ iwx_rs_init_v3(struct iwx_softc *sc, struct iwx_node *in)
 		}
 	}
 	if ((ni->ni_flags & IEEE80211_NODE_VHT) &&
-	    (ni->ni_flags & IEEE80211_NODE_HE) == 0 &&
 	    ieee80211_node_supports_vht_sgi80(ni))
 		cfg_cmd.sgi_ch_width_supp |= (1 << IWX_TLC_MNG_CH_WIDTH_80MHZ);
 	if ((ni->ni_flags & IEEE80211_NODE_VHT) &&
-	    (ni->ni_flags & IEEE80211_NODE_HE) == 0 &&
 	    vht_chan_width == IEEE80211_VHTOP0_CHAN_WIDTH_160 &&
 	    ieee80211_node_supports_vht_sgi160(ni))
 		cfg_cmd.sgi_ch_width_supp |= (1 << IWX_TLC_MNG_CH_WIDTH_160MHZ);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	/* HE has guard intervals of its own */
+	if (ni->ni_flags & IEEE80211_NODE_HE)
+		cfg_cmd.sgi_ch_width_supp = 0;
 	// SPDX-SnippetEnd
 
 	cmd_id = iwx_cmd_id(IWX_TLC_MNG_CONFIG_CMD, IWX_DATA_PATH_GROUP, 0);
@@ -8937,20 +8940,7 @@ iwx_rs_init_v4(struct iwx_softc *sc, struct iwx_node *in)
 		cfg_cmd.non_ht_rates |= (1 << idx);
 	}
 
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 jmgasper
-	// SPDX-License-Identifier: MIT
-	if (ni->ni_flags & IEEE80211_NODE_HE) {
-		cfg_cmd.mode = IWX_TLC_MNG_MODE_HE;
-		if ((ni->ni_he_phy_cap[1] & sc->sc_ic.ic_he_phy_cap[1] & 0x20) != 0)
-			cfg_cmd.flags |= htole16(IWX_TLC_MNG_CFG_FLAGS_LDPC_MSK);
-		cfg_cmd.ht_rates[IWX_TLC_NSS_1][IWX_TLC_MCS_PER_BW_80] =
-		    htole16(iwx_rs_he_rates(sc, ni, 1));
-		if (iwx_mimo_enabled(sc)) {
-			cfg_cmd.ht_rates[IWX_TLC_NSS_2][IWX_TLC_MCS_PER_BW_80] =
-			    htole16(iwx_rs_he_rates(sc, ni, 2));
-		}
-	} else if (ni->ni_flags & IEEE80211_NODE_VHT) {
+	if (ni->ni_flags & IEEE80211_NODE_VHT) {
 		cfg_cmd.mode = IWX_TLC_MNG_MODE_VHT;
 		cfg_cmd.ht_rates[IWX_TLC_NSS_1][IWX_TLC_MCS_PER_BW_80] =
 		    htole16(iwx_rs_vht_rates(sc, ni, 1));
@@ -8978,6 +8968,22 @@ iwx_rs_init_v4(struct iwx_softc *sc, struct iwx_node *in)
 		}
 	} else
 		cfg_cmd.mode = IWX_TLC_MNG_MODE_NON_HT;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	if (ni->ni_flags & IEEE80211_NODE_HE) {
+		/* in place of the VHT rates */
+		memset(cfg_cmd.ht_rates, 0, sizeof(cfg_cmd.ht_rates));
+		cfg_cmd.mode = IWX_TLC_MNG_MODE_HE;
+		if ((ni->ni_he_phy_cap[1] & sc->sc_ic.ic_he_phy_cap[1] & 0x20) != 0)
+			cfg_cmd.flags |= htole16(IWX_TLC_MNG_CFG_FLAGS_LDPC_MSK);
+		cfg_cmd.ht_rates[IWX_TLC_NSS_1][IWX_TLC_MCS_PER_BW_80] =
+		    htole16(iwx_rs_he_rates(sc, ni, 1));
+		if (iwx_mimo_enabled(sc)) {
+			cfg_cmd.ht_rates[IWX_TLC_NSS_2][IWX_TLC_MCS_PER_BW_80] =
+			    htole16(iwx_rs_he_rates(sc, ni, 2));
+		}
+	}
 	// SPDX-SnippetEnd
 
 	cfg_cmd.sta_id = IWX_STATION_ID;
@@ -8996,17 +9002,17 @@ iwx_rs_init_v4(struct iwx_softc *sc, struct iwx_node *in)
 		cfg_cmd.chains = IWX_TLC_MNG_CHAIN_A_MSK | IWX_TLC_MNG_CHAIN_B_MSK;
 	else
 		cfg_cmd.chains = IWX_TLC_MNG_CHAIN_A_MSK;
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 jmgasper
-	// SPDX-License-Identifier: MIT
-	if (ni->ni_flags & IEEE80211_NODE_HE)
-		cfg_cmd.max_mpdu_len = 0;
-	else if (ni->ni_flags & IEEE80211_NODE_VHT)
+	if (ni->ni_flags & IEEE80211_NODE_VHT)
 		cfg_cmd.max_mpdu_len = htole16(3895);
 	else if (ni->ni_flags & IEEE80211_NODE_HT)
 		cfg_cmd.max_mpdu_len = htole16(3839);
 	else
 		cfg_cmd.max_mpdu_len = IEEE80211_MAX_LEN;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	if (ni->ni_flags & IEEE80211_NODE_HE)
+		cfg_cmd.max_mpdu_len = 0;
 	// SPDX-SnippetEnd
 	if (iwx_fw_num_ant(iwx_fw_valid_tx_ant(sc)) > 1) {
 		if ((ni->ni_flags & IEEE80211_NODE_VHT) &&
@@ -9016,11 +9022,7 @@ iwx_rs_init_v4(struct iwx_softc *sc, struct iwx_node *in)
 		    (ni->ni_htcaps & IEEE80211_HTCAP_RXSTBC_MASK))
 			cfg_cmd.flags |= htole16(IWX_TLC_MNG_CFG_FLAGS_STBC_MSK);
 	}
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 jmgasper
-	// SPDX-License-Identifier: MIT
-	if ((ni->ni_flags & (IEEE80211_NODE_HT | IEEE80211_NODE_HE)) ==
-	    IEEE80211_NODE_HT) {
+	if (ni->ni_flags & IEEE80211_NODE_HT) {
 		if (ieee80211_node_supports_ht_sgi20(ni)) {
 			cfg_cmd.sgi_ch_width_supp |= (1 <<
 			    IWX_TLC_MNG_CH_WIDTH_20MHZ);
@@ -9031,14 +9033,18 @@ iwx_rs_init_v4(struct iwx_softc *sc, struct iwx_node *in)
 		}
 	}
 	if ((ni->ni_flags & IEEE80211_NODE_VHT) &&
-	    (ni->ni_flags & IEEE80211_NODE_HE) == 0 &&
 	    ieee80211_node_supports_vht_sgi80(ni))
 		cfg_cmd.sgi_ch_width_supp |= (1 << IWX_TLC_MNG_CH_WIDTH_80MHZ);
 	if ((ni->ni_flags & IEEE80211_NODE_VHT) &&
-	    (ni->ni_flags & IEEE80211_NODE_HE) == 0 &&
 	    vht_chan_width == IEEE80211_VHTOP0_CHAN_WIDTH_160 &&
 	    ieee80211_node_supports_vht_sgi160(ni))
 		cfg_cmd.sgi_ch_width_supp |= (1 << IWX_TLC_MNG_CH_WIDTH_160MHZ);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	/* HE has guard intervals of its own */
+	if (ni->ni_flags & IEEE80211_NODE_HE)
+		cfg_cmd.sgi_ch_width_supp = 0;
 	// SPDX-SnippetEnd
 
 	cmd_id = iwx_cmd_id(IWX_TLC_MNG_CONFIG_CMD, IWX_DATA_PATH_GROUP, 0);
@@ -10541,6 +10547,13 @@ iwx_send_update_mcc_cmd(struct iwx_softc *sc, const char *alpha2)
 
 	resp_version = iwx_lookup_notif_ver(sc, IWX_LONG_GROUP,
 	    IWX_MCC_UPDATE_CMD);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	/* a firmware file without this entry is an old one, not a newer one */
+	if (resp_version == IWX_FW_CMD_VER_UNKNOWN)
+		resp_version = 0;
+	// SPDX-SnippetEnd
 	if (resp_version >= 8) {
 		printf("%s: unsupported MCC update command response "
 		    "version %u\n", DEVNAME(sc), resp_version);
@@ -13274,6 +13287,20 @@ iwx_attach(struct device *parent, struct device *self, void *aux)
 		break;
 	case PCI_PRODUCT_INTEL_WL_22500_18:
 	case PCI_PRODUCT_INTEL_WL_22500_19:
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		/*
+		 * Only with radio type GF, as iwx_match() has it. That is not
+		 * compiled here, and iwx_probe() knows the PCI ID only.
+		 */
+		if (IWX_CSR_HW_RFID_TYPE(sc->sc_hw_rf_id) !=
+		    IWX_CFG_RF_TYPE_GF) {
+			printf("%s: unsupported radio type 0x%x\n", DEVNAME(sc),
+			    IWX_CSR_HW_RFID_TYPE(sc->sc_hw_rf_id));
+			goto fail;
+		}
+		// SPDX-SnippetEnd
 		sc->sc_fwname = IWX_BZ_B_GF_A_FW;
 		sc->sc_pnvm_name = IWX_BZ_B_GF_A_PNVM;
 		sc->sc_device_family = IWX_DEVICE_FAMILY_BZ;

@@ -39,7 +39,7 @@ These come first. The access point, or somebody who acts like one, decides what 
 | `ieee80211_40mhz_valid_secondary_below()` | Signed type for a channel number | `uint8_t` | Haiku | source |
 | HE capabilities (Wi-Fi 6), the PPE table | Checks each length before it reads, keeps the raw element | Reads less, does not keep the table | R5 | test: `he`, 352 checks |
 | HE capabilities of the last beacon | Cleared before each beacon is read | Not cleared | R5 | source |
-| Channel list from the firmware (MCC answer, version 4) | Does not know it | Length checked against the number of channels, exactly | Haiku | source |
+| Channel list from the firmware (the MCC answer) | Reads the layout of version 4 only, with the length checked against the number of channels | The same, refuses version 8 and newer, and reads every answer with that one layout | Haiku, corrected | A firmware file that does not name its version counted as 99, so as too new. It counts as old now. All 15 files in the image name version 5 or 6, so none was refused |
 | Firmware file: more capability words than the driver has room for | Reads no further and starts anyway | Refuses the file. It has room for 5 words now, it was 4 | Haiku | All 15 firmware files in the image's package have 4 words, so none is refused |
 | `wlan_control()`: addresses and lengths from programs | Checked | Address check only | R5 | source |
 
@@ -68,14 +68,16 @@ These come first. The access point, or somebody who acts like one, decides what 
 | Part | R5 before | New Haiku (the same as OpenBSD) | Chosen | Why |
 |---|---|---|---|---|
 | Power save | Off | On, level 3 | Haiku | Linux has it on too, unless its power scheme is "always on". **New on this hardware**, so it is on the test card |
-| Newer firmware commands: scan 17, station 2, channel list 4, alive 7, statistics | No | Yes | Haiku | Needed by newer firmware. The files in the image use scan 15 and 16, station 1 and alive 6, which the driver still speaks |
-| Wi-Fi 7 cards `0x7740`, `0x4d40` (Bz) | No | Yes, only with radio type GF | Haiku | Needs firmware that R5's package does not have, see "Open" |
-| Name of the firmware for `ma` cards | `iwx-ma-a0-hr-b0-83` | Version 89 | R5, corrected | The package in the image (2025_02_11) has `iwx-ma-b0-hr-b0-83`, not the old name and no 89 |
+| Newer firmware commands: scan 17, station 2, alive 7, statistics | No | Yes | Haiku | Needed by newer firmware. The files in the image use scan 15 and 16, station 1 and alive 6, which the driver still speaks |
+| Wi-Fi 7 cards `0x7740`, `0x4d40` (Bz) | No | Yes, only with radio type GF | Haiku, corrected | Haiku has the check on the radio in `iwx_match()`, which only OpenBSD compiles. R5 has it in `iwx_attach()`. The cards need firmware that R5's package does not have, see "Open" |
+| Name of the firmware for `ma` cards | `iwx-ma-a0-hr-b0-83` | Version 89 | R5, corrected | The package in the image (2025_02_11) has `iwx-ma-b0-hr-b0-83`, not the old name and no 89. For `ma-a0-fm-a0` it has no file at all, so that name stays at 83 |
 | Two antennas (MIMO), STBC, longer packets | Assumed | Only when card and firmware have it | Haiku, also for R5's Wi-Fi 6 rates | source |
 | Channel context | Kept | Added when it joins, removed when it leaves | Haiku | source |
 | Width of the channel | Changed at once | Rates down before the channel gets narrower, up after it gets wider | Haiku | source |
-| Reorder buffer | Own timer, and a way around old numbers | Both gone; the stack does it | Haiku | source |
-| Errors of newer cards (`SW_ERR_V2`, `TOP_FATAL_ERR`), a failed channel switch | Not seen | Handled | Haiku | source |
+| Reorder buffer | Own timer, and a way around old numbers | Both gone. The driver still puts the frames in order, and the firmware says how far it may go (NSSN) and which frames are old or double. The stack skips its own reordering for these frames | Haiku | source |
+| Errors of newer cards (`SW_ERR_V2`), a failed channel switch | Not seen | Handled | Haiku | source |
+| `TOP_FATAL_ERR` | Not there | The code is there, but nothing turns this cause on in `iwx_conf_msix_hw()`, so it cannot run. OpenBSD is the same | Haiku | source |
+| 160 MHz on a card that is sold without it | No 160 MHz | Offered on every card. Only the channel flags in the card's own memory limit it; `IWX_SUBDEVICE_NO_160` only helps to choose the firmware | Haiku | OpenBSD does exactly this. Linux 6.12 looks at the same channel flags (`iwl-nvm-parse.c:440-444`, `517`), and offers it only when a channel has the flag |
 | Restart after a hardware error (3 in 300 s) and after a stuck queue (3) | Yes | No | R5 | Haiku's new flag had the same value as R5's (`0x800`), so R5's is `0x1000` now |
 | Width value for a station on 80 MHz | Exactly 80 | 40 and 80 together, which is the value of 160 | R5 | Linux 6.12 sends what OpenBSD sends (`mvm/sta.c:163-178`). `sta.h` calls it "up to". Nothing shows that either is better, so what ran on the test computer stays |
 | Which mode, width and power save were agreed | One line in the log | Not there | R5, longer | It is what the test card reads |
@@ -84,8 +86,15 @@ These come first. The access point, or somebody who acts like one, decides what 
 An independent review of the result found three more things in the driver. All are repaired:
 
 - The width of the last network stayed in the channel context, so a station could start with it, and the log could show it. It starts at 20 MHz again.
-- The new `TOP_FATAL_ERR` restarted the card without R5's limit of 3 in 300 seconds.
+- The code for `TOP_FATAL_ERR` restarted the card without R5's limit of 3 in 300 seconds.
 - A block ack request that was waiting when the connection ended stopped the next one for the same kind of traffic. OpenBSD has this too.
+
+A second look found four faults in the stack. Haiku and OpenBSD have the same code, and all four are repaired:
+
+- A timer of a block ack agreement that is due, but still waits for the lock, no longer counts as pending. `ieee80211_ba_del()`, `ieee80211_node_tx_ba_clear()` and `ieee80211_input_ba_flush()` stopped only a pending one, so it could run after its buffer was gone. They always stop it now, and the timer looks first whether there is still an agreement.
+- `ieee80211_node_copy()` writes over those timers when a network is joined. One that was waiting then had no function to call.
+- `ieee80211_addba_req_refuse()` lost the frames that had come in while the driver was busy, and left the timers on.
+- When an access point announces 160 MHz in the old way and the channel does not allow it here, the center of the 80 MHz was 4 channel numbers off.
 
 ## WPA3
 
@@ -131,7 +140,7 @@ Reasons not to take them, all from reading the source:
 
 `scripts/test-wifi-openbsd.sh`, in WSL, compiles the whole stack with the files of this checkout and sends it made-up frames, with AddressSanitizer and UBSan.
 
-- Nine tests: HE elements, association, channel width, reordering, a connection that ends during reordering, packets of packets, decryption, saved networks, rates.
+- Ten tests: HE elements, association, channel width, reordering, a connection that ends during reordering, timers that are due while something else has the lock, packets of packets, decryption, saved networks, rates.
 - Random frames from a beacon, an association answer, action, data, key and block ack frames with bytes changed or cut off, in every state, with timers and failing keys.
 
 Not in it: the driver. A made-up card for it does not exist, so the driver was only compiled and read.

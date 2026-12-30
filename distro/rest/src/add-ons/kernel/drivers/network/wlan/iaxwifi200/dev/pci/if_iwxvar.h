@@ -497,7 +497,12 @@ struct iwx_device_cfg {
 #define IWX_MA_B_GF4_A_FW	"iwx-ma-b0-gf4-a0-83"
 // SPDX-SnippetEnd
 #define IWX_MA_B_GF4_A_PNVM	"iwx-ma-b0-gf4-a0.pnvm"
-#define IWX_MA_A_FM_A_FW	"iwx-ma-a0-fm-a0-89"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/* 83 as before. The package has no file for this one, in any version. */
+#define IWX_MA_A_FM_A_FW	"iwx-ma-a0-fm-a0-83"
+// SPDX-SnippetEnd
 #define IWX_MA_A_FM_A_PNVM	"iwx-ma-a0-fm-a0.pnvm"
 #define IWX_BZ_B_GF_A_FW	"iwx-bz-b0-gf-a0-100"
 #define IWX_BZ_B_GF_A_PNVM	"iwx-bz-b0-gf-a0.pnvm"
