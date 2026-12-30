@@ -44,6 +44,7 @@ public:
 
 	RdnssList()
 		:
+		fServers(),
 		fCount(0)
 	{
 	}
