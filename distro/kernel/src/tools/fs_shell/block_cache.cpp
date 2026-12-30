@@ -770,8 +770,9 @@ get_cached_block(block_cache* cache, fssh_off_t blockNumber, bool* _allocated,
 			blockNumber * blockSize, block->current_data, blockSize);
 		if (bytesRead < blockSize) {
 			// A short read does not set errno.
-			const fssh_status_t error = bytesRead < 0
-				&& fssh_errno != FSSH_B_OK ? fssh_errno : FSSH_B_IO_ERROR;
+			fssh_status_t error = bytesRead < 0 ? fssh_errno : FSSH_B_OK;
+			if (error == FSSH_B_OK)
+				error = FSSH_B_IO_ERROR;
 			cache->RemoveBlock(block);
 			FATAL(("could not read block %" FSSH_B_PRIdOFF "\n", blockNumber));
 			return error;
