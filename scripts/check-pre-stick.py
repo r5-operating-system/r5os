@@ -25,7 +25,15 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-HAIKU = "/home/nickr/r5os/haiku"
+
+
+def wsl_home() -> str:
+    """The home folder in WSL: this script runs on Windows."""
+    return subprocess.run(["wsl", "-e", "sh", "-c", 'printf %s "$HOME"'],
+        capture_output=True, text=True, check=True).stdout
+
+
+HAIKU = f"{wsl_home()}/r5os/haiku"
 GENERATED = f"{HAIKU}/generated.x86_64"
 BFS = f"{GENERATED}/objects/linux/x86_64/release/tools/bfs_shell/bfs_shell"
 PKG = f"{GENERATED}/objects/linux/x86_64/release/tools/package/package"

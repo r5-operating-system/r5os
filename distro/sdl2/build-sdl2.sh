@@ -7,9 +7,9 @@
 set -eu
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-HAIKU=/home/nickr/r5os/haiku
-MESAROOT=/home/nickr/r5os/mesa-build
-SRCROOT=/home/nickr/r5os/sdl-build
+HAIKU=$HOME/r5os/haiku
+MESAROOT=$HOME/r5os/mesa-build
+SRCROOT=$HOME/r5os/sdl-build
 VER=2.32.74
 REV=1
 LIBVER=0.3200.74
@@ -44,8 +44,8 @@ export PATH="$MESAROOT/cmake-3.31.8-linux-x86_64/bin:$MESAROOT:$PATH"
 
 mkdir -p "$SRCROOT"
 if [[ ! -f "$TARBALL" ]]; then
-	if [[ -f "/home/nickr/r5os/sdl-research/sdl2-compat-${VER}.tar.gz" ]]; then
-		cp -f "/home/nickr/r5os/sdl-research/sdl2-compat-${VER}.tar.gz" "$TARBALL"
+	if [[ -f "$HOME/r5os/sdl-research/sdl2-compat-${VER}.tar.gz" ]]; then
+		cp -f "$HOME/r5os/sdl-research/sdl2-compat-${VER}.tar.gz" "$TARBALL"
 	else
 		curl -fsSL -o "$TARBALL" "$URL"
 	fi
@@ -110,7 +110,7 @@ if [[ ! -f "$LIBSO" ]]; then
 	exit 1
 fi
 "$CXX_BIN/x86_64-unknown-haiku-strip" --strip-unneeded "$LIBSO"
-if strings "$LIBSO" | grep -q '/home/nickr'; then
+if strings "$LIBSO" | grep -q "$HOME"; then
 	echo "ERROR: host build path leaked into $LIBSO" >&2
 	exit 1
 fi
@@ -169,7 +169,7 @@ if [[ -f "$STAGE_DEV/lib/cmake/SDL2/SDL2mainTargets-release.cmake" ]]; then
 		"$STAGE_DEV/lib/cmake/SDL2/SDL2mainTargets-release.cmake"
 fi
 
-if grep -rn '/home/nickr' "$STAGE_DEV/develop/lib/pkgconfig" "$STAGE_DEV/lib/cmake" "$STAGE_DEV/bin/sdl2-config"; then
+if grep -rn "$HOME" "$STAGE_DEV/develop/lib/pkgconfig" "$STAGE_DEV/lib/cmake" "$STAGE_DEV/bin/sdl2-config"; then
 	echo "ERROR: host build path leaked into libsdl2_devel metadata" >&2
 	exit 1
 fi

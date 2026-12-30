@@ -34,7 +34,7 @@ Safety:
 After a write that matched, it removes older stick copies, so they do not
 pile up (9 Nov 2026: 75 GB of old sticks). That is every .iso, .img,
 .image or .xz whose name contains "stick", in the image's own directory and in
-the WSL folder \\\\wsl.localhost\\Ubuntu\\home\\nickr\\r5os. The image just
+the WSL folder ~/r5os. The image just
 written stays, and so does every .write.log. The build outputs
 (r5-os-anyboot.iso, r5-os.img, r5-os.image, r5-os.vdi) have no "stick" in
 their names and are never touched. --keep-old skips this step.
@@ -461,7 +461,17 @@ def write_and_check(drive, image_path, size, expected):
 
 
 STICK_SUFFIXES = (".iso", ".img", ".image", ".xz")
-WSL_STICK_DIR = r"\\wsl.localhost\Ubuntu\home\nickr\r5os"
+
+
+def wsl_stick_dir():
+	"""The folder r5os in the WSL home, as Windows sees it, or None."""
+	try:
+		path = subprocess.run(["wsl", "-e", "sh", "-c",
+				'wslpath -w "$HOME/r5os"'], capture_output=True, text=True,
+			timeout=60).stdout.strip()
+	except (OSError, subprocess.SubprocessError):
+		return None
+	return path if path and os.path.isdir(path) else None
 
 
 def remove_old_sticks(written_path):
@@ -470,8 +480,9 @@ def remove_old_sticks(written_path):
 	image just written is kept."""
 	written = os.path.normcase(os.path.abspath(written_path))
 	folders = [os.path.dirname(os.path.abspath(written_path))]
-	if os.path.isdir(WSL_STICK_DIR):
-		folders.append(WSL_STICK_DIR)
+	wsl_folder = wsl_stick_dir()
+	if wsl_folder:
+		folders.append(wsl_folder)
 	freed = 0
 	for folder in folders:
 		for path in glob.glob(os.path.join(folder, "*stick*")):

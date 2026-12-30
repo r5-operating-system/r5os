@@ -8,7 +8,7 @@
 set -e
 HERE=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
 . "$HERE/pins.sh"
-HAIKU=${HAIKU:-/home/nickr/r5os/haiku}
+HAIKU=${HAIKU:-$HOME/r5os/haiku}
 CROSS=$HAIKU/generated.x86_64/cross-tools-x86_64
 CC="$CROSS/bin/x86_64-unknown-haiku-gcc"
 CXX="$CROSS/bin/x86_64-unknown-haiku-g++"

@@ -14,7 +14,7 @@ import hashlib
 import pathlib
 import sys
 
-HAIKU = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else "/home/nickr/r5os/haiku")
+HAIKU = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else pathlib.Path.home() / "r5os/haiku")
 MARK = "# r5CirrusFw"
 PROGRAM = "halo_cspl_RAM_revB2_29.63.1.wmfw"
 PROGRAM_ALIAS = "cs35l41-dsp1-spk-prot-103c8a29.wmfw"

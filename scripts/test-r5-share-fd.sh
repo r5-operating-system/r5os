@@ -6,7 +6,7 @@
 # any Linux host. Uses the libdrm headers of the R5 sysroot (read only),
 # builds into a temp folder, and never touches the shared Haiku tree.
 set -eu
-ROOT=/home/nickr/r5os
+ROOT=$HOME/r5os
 SYSROOT=${R5_SYSROOT:-$ROOT/r5-sysroot/include}
 WIN="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="$(mktemp -d)"

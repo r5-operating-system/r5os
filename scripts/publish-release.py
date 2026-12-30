@@ -77,9 +77,17 @@ PACKAGE_FILE = re.compile(r"^[A-Za-z0-9_.~+\-]{1,250}\.hpkg$")
 PACKAGE_TAR = "r5-update-packages.tar"
 # kMaxListSize in distro/update/server/Channel.h.
 MAX_LIST = 1024 * 1024
+
+
+def wsl_home() -> str:
+    """The home folder in WSL: this script runs on Windows."""
+    return subprocess.run(["wsl", "-e", "sh", "-c", 'printf %s "$HOME"'],
+        capture_output=True, text=True, check=True).stdout
+
+
 # The host tools of the shared WSL tree, as scripts/check-pre-stick.py uses
 # them, and where BFS starts in the anyboot image.
-WSL_TOOLS = ("/home/nickr/r5os/haiku/generated.x86_64/objects/linux/x86_64"
+WSL_TOOLS = (f"{wsl_home()}/r5os/haiku/generated.x86_64/objects/linux/x86_64"
     "/release/tools")
 BFS_SHELL = WSL_TOOLS + "/bfs_shell/bfs_shell"
 PACKAGE_TOOL = WSL_TOOLS + "/package/package"
