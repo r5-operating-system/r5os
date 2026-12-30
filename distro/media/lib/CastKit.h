@@ -146,6 +146,8 @@ public:
 
 			const char*			DeviceName() const;
 			const char*			Title() const;
+			// A picture has no position and no pause.
+			bool				IsPicture() const;
 
 private:
 	virtual	void				_ReservedCastStatus1();
@@ -160,6 +162,7 @@ private:
 			bool				fMuted;
 			BString				fDeviceName;
 			BString				fTitle;
+			bool				fIsPicture;
 			uint32				_reserved[2];
 };
 

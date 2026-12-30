@@ -394,6 +394,7 @@ BCastStatus::BCastStatus()
 	fDuration(0),
 	fVolume(0),
 	fMuted(false),
+	fIsPicture(false),
 	_reserved()
 {
 }
@@ -410,6 +411,7 @@ BCastStatus::BCastStatus(const BMessage& message)
 	fMuted(message.GetBool("muted", false)),
 	fDeviceName(message.GetString("device name", "")),
 	fTitle(message.GetString("title", "")),
+	fIsPicture(message.GetBool("picture", false)),
 	_reserved()
 {
 }
@@ -488,6 +490,13 @@ const char*
 BCastStatus::Title() const
 {
 	return fTitle.String();
+}
+
+
+bool
+BCastStatus::IsPicture() const
+{
+	return fIsPicture;
 }
 
 

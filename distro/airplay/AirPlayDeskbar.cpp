@@ -169,7 +169,7 @@ private:
 		AddItem(new HeadingItem(name.TruncateChars(kMaxLabelLength)));
 		BString title(status.Title());
 		title.TruncateChars(kMaxLabelLength);
-		if (status.Position() > 0) {
+		if (!status.IsPicture() && status.Position() > 0) {
 			char time[64];
 			const int32 seconds = (int32)(status.Position() / 1000000);
 			snprintf(time, sizeof(time), ", %" B_PRId32 ":%02" B_PRId32 ":%02"
@@ -181,11 +181,14 @@ private:
 		AddItem(item);
 
 		const bool paused = status.State() == BCastKit::B_CAST_PAUSED;
-		item = paused
-			? new BMenuItem(B_TRANSLATE("Play"), new BMessage(kMsgTVPlay))
-			: new BMenuItem(B_TRANSLATE("Pause"), new BMessage(kMsgTVPause));
-		item->SetTarget(fOwner);
-		AddItem(item);
+		if (!status.IsPicture()) {
+			item = paused
+				? new BMenuItem(B_TRANSLATE("Play"), new BMessage(kMsgTVPlay))
+				: new BMenuItem(B_TRANSLATE("Pause"),
+					new BMessage(kMsgTVPause));
+			item->SetTarget(fOwner);
+			AddItem(item);
+		}
 		item = new BMenuItem(B_TRANSLATE("Stop"), new BMessage(kMsgTVStop));
 		item->SetTarget(fOwner);
 		AddItem(item);

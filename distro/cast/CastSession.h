@@ -141,6 +141,7 @@ private:
 			BObjectList<BMessage, true> fRequests;
 			CastFile*			fNextFile;
 			int32				fSessionID;
+			bool				fIsPicture;
 			BCastKit::cast_state fState;
 			BCastKit::cast_failure fFailure;
 			bigtime_t			fPosition;

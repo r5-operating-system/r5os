@@ -422,12 +422,18 @@ MainWin::MainWin(bool isFirstWindow, BMessage* message)
 	AddShortcut('z', B_COMMAND_KEY | B_SHIFT_KEY, new BMessage(B_REDO));
 	AddShortcut('y', B_COMMAND_KEY | B_SHIFT_KEY, new BMessage(B_REDO));
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Before Show(), which unlocks the window.
+	_SetGlass();
+	// SPDX-SnippetEnd
+
 	Hide();
 	Show();
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	_SetGlass();
 	// cast_server says goodbye itself, unless it crashes.
 	be_roster->StartWatching(BMessenger(this), B_REQUEST_QUIT);
 	// SPDX-SnippetEnd

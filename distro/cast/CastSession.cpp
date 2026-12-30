@@ -231,6 +231,7 @@ CastSession::CastSession(const BCastDevice& device, const std::string& picture,
 	fRequests(8),
 	fNextFile(NULL),
 	fSessionID(-1),
+	fIsPicture(false),
 	fState(B_CAST_CONNECTING),
 	fFailure(B_CAST_NO_FAILURE),
 	fPosition(0),
@@ -294,6 +295,7 @@ CastSession::Load(CastFile* file)
 	fRequests.MakeEmpty();
 	fSessionID = file->session;
 	fTitle = file->title;
+	fIsPicture = file->type.StartsWith("image/");
 	fState = fPictureShown ? B_CAST_LOADING : B_CAST_CONNECTING;
 	fFailure = B_CAST_NO_FAILURE;
 	fPosition = file->position;
@@ -357,6 +359,7 @@ CastSession::GetStatus(BMessage* status)
 	status->AddBool("muted", fMuted);
 	status->AddString("device name", fDevice.Name());
 	status->AddString("title", fTitle);
+	status->AddBool("picture", fIsPicture);
 }
 
 

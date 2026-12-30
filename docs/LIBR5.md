@@ -1041,7 +1041,7 @@ What was checked first: `BSoundPlayer` for the names of the calls, `BAlert` and 
 | `BCastDevice` | One device: `ID()` (stays the same when the name or the address changes), `Name()`, `Model()`, `Address()`, `Port()`, `HasDisplay()`; `Archive()` and the constructor with a `BMessage` |
 | `BCastRoster` | `Update(timeout)` asks the network and waits that long, so call it from a thread; `CountDevices()`, `DeviceAt()`, by name |
 | `BCastPlayer` | `Load(device, ref, position, &session)`, `Play()`, `Pause()`, `SeekTo()`, `SetVolume()`, `SetMuted()`, `Stop()`, `GetStatus(&status, timeout)` (a menu gives a short time). An object holds nothing, so any program of the person can show and stop what another started. `StartWatching(target)` sends `B_CAST_STATUS_CHANGED` at each change and once a second while the TV plays |
-| `BCastStatus` | What the TV does: `Session()`, `State()`, `Failure()`, `Position()`, `Duration()`, `Volume()`, `DeviceName()`, `Title()`. Another session than `Load()` gave: another window has the TV now |
+| `BCastStatus` | What the TV does: `Session()`, `State()`, `Failure()`, `Position()`, `Duration()`, `Volume()`, `DeviceName()`, `Title()`, `IsPicture()` (no time and no pause). Another session than `Load()` gave: another window has the TV now |
 | `BCastRequest(ref, currentDevice)` | The window "Play on": `Go(&answer)`, or `Go(invoker)`, which returns at once. The answer has `"status"` (`B_OK` or `B_CANCELED`) and `"device"`, or no `"device"` for this computer. `SetParent()`, `Cancel()` |
 
 ```cpp
