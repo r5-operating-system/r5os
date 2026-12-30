@@ -68,9 +68,10 @@ Card::_Info(File* file, void* buffer, size_t length)
 	if (user_memcpy(buffer, &out, bytes) != B_OK)
 		return B_BAD_ADDRESS;
 	uint8* to = (uint8*)buffer + sizeof(out);
-	if (length < sizeof(out) + out.vendor_block_size)
+	if (length <= sizeof(out))
 		return B_OK;
-	if (user_memcpy(to, fFacts.vendor_block, out.vendor_block_size) != B_OK)
+	bytes = min_c(length - sizeof(out), (size_t)out.vendor_block_size);
+	if (user_memcpy(to, fFacts.vendor_block, bytes) != B_OK)
 		return B_BAD_ADDRESS;
 	to += out.vendor_block_size;
 	if (length < sizeof(out) + out.vendor_block_size + sizeof(engines))
