@@ -7,4 +7,4 @@
 # opened from Tracker, production builds without LTO, and no unused
 # exporter constant outside R5 (step E4).
 GODOT_R5_URL=https://github.com/r5-operating-system/godot-r5.git
-GODOT_R5_COMMIT=2e94225a549374bd0300a090eccbc2cfd17185e8
+GODOT_R5_COMMIT=1f08851d24a35791f36127e7cb46f62a800805ee
