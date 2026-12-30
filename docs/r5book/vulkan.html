@@ -32,7 +32,7 @@
 		<section class="page-hero">
 			<span class="kit-label">VK_RFIVE_view_surface</span>
 			<h1>Vulkan in a window</h1>
-			<p>A Vulkan program on R5 draws into an ordinary <code class="inline">BView</code> in a
+			<p>A Vulkan program on R5 renders into an ordinary <code class="inline">BView</code> in a
 			<code class="inline">BWindow</code>. The window can be resized, moved between workspaces, minimised and
 			closed like any other. R5 has its own Vulkan extension for this, registered with Khronos.</p>
 		</section>
@@ -151,7 +151,7 @@ VkResult result = vkCreateViewSurfaceRFIVE(instance, &amp;info, NULL, &amp;surfa
 			<p>A view surface offers <code class="inline">VK_PRESENT_MODE_FIFO_KHR</code>,
 			<code class="inline">VK_PRESENT_MODE_MAILBOX_KHR</code> and
 			<code class="inline">VK_PRESENT_MODE_IMMEDIATE_KHR</code>. Only FIFO waits for the screen's retrace,
-			and it does so on the present thread. Use MAILBOX with three images to draw as fast as the GPU
+			and it does so on the present thread. Use MAILBOX with three images to render as fast as the GPU
 			allows while the screen still shows whole frames; <code class="inline">VulkanTeapot --mailbox</code>
 			does that, with two frames in flight. A mode the query did not return fails with
 			<code class="inline">VK_ERROR_INITIALIZATION_FAILED</code>, so pick from what

@@ -67,7 +67,7 @@ CUT_AMD = re.compile(r"amd/(display|amdkfd|acp)/|/dce_v\w+\.c$|"
 # half; the names wanted from it are printed, so that nothing goes unseen.
 SHARED = re.compile(r"drivers/dma-buf/dma-resv\.c$|drivers/gpu/drm/ttm/|"
 	r"drivers/gpu/(buddy|drm/drm_(drv|file|ioctl|print|cache|mm|syncobj|gem|"
-	r"prime|auth|vma_manager|buddy|exec|suballoc|timeout|managed))\.c$|"
+	r"prime|auth|vma_manager|buddy|exec|gpuvm|suballoc|timeout|managed))\.c$|"
 	r"drivers/gpu/drm/scheduler/|"
 	r"drivers/dma-buf/(dma-buf|dma-fence\S*|sync_file)\.c$")
 
@@ -87,7 +87,23 @@ CUT_AMD_SCREEN = re.compile(r"amd/(amdkfd|acp)/|/dce_v\w+\.c$|"
 	r"/amdgpu_(acpi|atpx_handler|connectors|pm|encoders|i2c|afmt|pll|vkms|isp|"
 	r"trace_points|amdkfd_\w+|ioc32|pmu)\.c$|/dmub_abm_cacp\.c$|"
 	r"/amdgpu_dm/dc_fpu\.c$|/amdgpu_dm_(wb|debugfs)\.c$")
-AMD_SCREEN_CONFIG = {"DRM_AMD_DC", "DRM_AMD_DC_FP"}
+# r5_amdgpu_config.h has the same names, for the compiler. DCE is the screen of every
+# card of before 2018.
+AMD_SCREEN_CONFIG = {"DRM_AMD_DC", "DRM_AMD_DC_FP", "DRM_AMD_DC_DCE",
+	"DRM_AMD_DC_SI"}
+
+# Parts of xe that R5 leaves out: its screen code (CUT_XE only), its tests, and the
+# GPL files. R5 has its own walker and empty trace macros (linux-layer/xe/);
+# xe_vsec and xe_amc are for sensors outside the graphics chip, and xe_heci_gsc and
+# xe_nvm give the security processor and the flash memory of a card to two other
+# drivers of Linux. Guests in a virtual
+# machine, hwmon and performance counters are off by configuration. The layer has
+# ttm_range_manager for every core (src/r5_ttm_range.c).
+XE = "drivers/gpu/drm/xe/"
+CUT_XE = re.compile(r"xe/(display|tests)/|/xe_(trace\w*|pt_walk|vsec|amc|heci_gsc|nvm)\.c$|"
+	r"/ttm_range_manager\.c$")
+CUT_XE_SCREEN = re.compile(r"xe/(display/)?tests/|/xe_(trace\w*|pt_walk|vsec|amc|heci_gsc|nvm)\.c$|"
+	r"/intel_(uncore|display)_trace\.c$|/ttm_range_manager\.c$")
 
 INCLUDE_DIRS = ("include", "include/uapi", "arch/x86/include",
 	"arch/x86/include/uapi")
@@ -122,7 +138,8 @@ DRIVERS = {
 	"i915": Driver("drivers/gpu/drm/i915/Makefile", "i915", {"DRM_I915"}, CUT_CORE,
 		("drivers/gpu/drm/i915",), CUT_SCREEN),
 	# the folders of the -I in amdgpu's Makefile and in pm/Makefile
-	"amdgpu": Driver(AMD + "amdgpu/Makefile", "amdgpu", {"DRM_AMDGPU", "DRM_SCHED"},
+	"amdgpu": Driver(AMD + "amdgpu/Makefile", "amdgpu", {"DRM_AMDGPU", "DRM_SCHED",
+		"DRM_AMDGPU_SI", "DRM_AMDGPU_CIK"},
 		CUT_AMD, tuple(AMD + folder for folder in ("include/asic_reg", "include",
 			"amdgpu", "pm/inc", "acp/include", "display", "display/include",
 			"display/modules/inc", "display/dc", "display/amdgpu_dm", "amdkfd",
@@ -133,6 +150,9 @@ DRIVERS = {
 			"pm/legacy-dpm", "ras/core")) + tuple(
 			AMD + "display/" + folder for folder in AMD_SCREEN_DIRS), CUT_AMD_SCREEN,
 		AMD_SCREEN_CONFIG),
+	"xe": Driver(XE + "Makefile", "xe", {"DRM_XE", "DRM_SCHED", "DRM_GPUVM"}, CUT_XE,
+		(XE[:-1], XE + "compat-i915-headers", "drivers/gpu/drm/i915",
+			"drivers/gpu/drm/i915/display"), CUT_XE_SCREEN, {"DRM_XE_DISPLAY"}),
 }
 
 
@@ -305,6 +325,8 @@ class Linux:
 							or stem + "-objs" in values):
 						add(stem)
 					else:
+						# xe builds the screen code of i915, and calls it that way
+						stem = re.sub(r"^i915-(soc|display)/", r"../i915/\1/", stem)
 						file = os.path.normpath(os.path.join(folder, stem + ".c"))
 						files.append(file.replace("\\", "/"))
 
@@ -367,7 +389,8 @@ def list_files(root, out, driver, screen):
 		for symbol in set(re.findall(r"\b[a-z_]\w+\b", linux.code(name))):
 			other = exported.get(symbol,
 				inside_module.get((os.path.dirname(name), symbol)))
-			if other is None or other == name or other in files:
+			if (other is None or other == name or other in files
+					or cut.search(other)):
 				continue
 			if shared.match(other):
 				files[other] = "shared"
@@ -457,6 +480,78 @@ def write_registers(path, out):
 			name = register + "__" + words[0]
 			handle.write("#define %s__SHIFT 0x%x\n#define %s_MASK 0x%08XL\n" % (name,
 				first, name, ((1 << (last - first + 1)) - 1) << first))
+	return 0
+
+
+# the last words of the licence texts, and how a notice of copyright starts
+TEXT = re.compile(r"(Permission is hereby granted|Permission to use, copy|"
+	r"Redistribution and use in source).*?"
+	r"(DEALINGS\s+IN\s+THE\s+SOFTWARE|PERFORMANCE\s+OF\s+THIS\s+SOFTWARE|"
+	r"SUCH\s+DAMAGE)\s*\.", re.S)
+NOTICE = re.compile(r"(portions )?(\(c\)|©)?\s*copyright\s*(\(c\)|©|\d)", re.I)
+
+
+def notices_of(path):
+	"""The notices of copyright and the licence texts in the opening of a file."""
+	comments = re.findall(r"/\*.*?\*/|(?:^//[^\n]*\n)+", read(path)[:8000], re.S | re.M)
+	holders = []
+	texts = []
+	for comment in comments:
+		lines = [re.sub(r"^\s*(/\*+|\*+/|\*|//)?[ \t]?", "", line).replace("*/", "").rstrip()
+			for line in comment.split("\n")]
+		holders += [re.sub(r"^SPDX-\w+: *", "", line.strip()) for line in lines
+			if NOTICE.match(re.sub(r"^SPDX-\w+: *", "", line.strip()))]
+		texts += [found.group() for found in TEXT.finditer("\n".join(lines))]
+	return holders, texts
+
+
+# What has to go with a driver: every notice of copyright once, and every text of a
+# licence once, the one that most files have first.
+def write_notices(root, path, folders, out, check):
+	files = []
+	for line in read(path).splitlines():
+		if line and not line.startswith("#"):
+			use, _part, _lines, _says, name = line.split("\t")
+			if use == "take":
+				files.append(os.path.join(root, name))
+	taken = len(files)
+	for folder in folders:
+		for where, _folders, names in sorted(os.walk(folder)):
+			files += [os.path.join(where, name) for name in sorted(names)
+				if name.endswith((".c", ".h", ".cpp"))]
+	holders = set()
+	texts = {}
+	for name in files:
+		free, says = licence(name)
+		if not free:
+			print("FAIL not free: %s (%s)" % (name, says))
+			return 1
+		some, found = notices_of(name)
+		holders.update(some)
+		for text in found:
+			key = re.sub(r"\W+", " ", text).lower()
+			count, first = texts.get(key, (0, text))
+			texts[key] = (count + 1, first)
+	ordered = sorted(texts.values(), key=lambda item: (-item[0], item[1]))
+	text = ("Written by scripts/linux-core.py notices. Do not edit.\n\n"
+		"The notices of copyright and the licence texts of the files that this driver\n"
+		"is built from: %d files of Linux (%s) and the files\n"
+		"of others in R5's layer for them. Every notice and every text is here once.\n"
+		"A file of Linux that names two licences is used under the free one. A file\n"
+		"that says only \"MIT\" is under the first text.\n\n" % (taken, os.path.basename(path)))
+	text += "\n".join(sorted(holders)) + "\n"
+	for _count, licence_text in ordered:
+		text += "\n" + "-" * 78 + "\n\n" + licence_text + "\n"
+	if check:
+		if not os.path.isfile(out) or read(out) != text:
+			print("FAIL %s is not what the files say. Write it again:\n"
+				"scripts/linux-core.py notices LINUX %s %s %s" % (out, path, out,
+				" ".join(folders)))
+			return 1
+		return 0
+	with open(out, "w", encoding="utf-8", newline="\n") as handle:
+		handle.write(text)
+	print("%s: %d notices, %d texts" % (out, len(holders), len(texts)))
 	return 0
 
 
@@ -586,6 +681,13 @@ def main():
 	command = commands.add_parser("registers")
 	command.add_argument("list")
 	command.add_argument("out")
+	command = commands.add_parser("notices",
+		help="the notices and licence texts that go with a driver")
+	command.add_argument("linux")
+	command.add_argument("tsv")
+	command.add_argument("out")
+	command.add_argument("folders", nargs="*", help="files of others in R5")
+	command.add_argument("--check", action="store_true")
 	commands.add_parser("selftest")
 	args = parser.parse_args()
 	if args.command == "list":
@@ -602,6 +704,8 @@ def main():
 		return 0
 	if args.command == "registers":
 		return write_registers(args.list, args.out)
+	if args.command == "notices":
+		return write_notices(args.linux, args.tsv, args.folders, args.out, args.check)
 	if args.command == "deps":
 		return check_deps(args.folders, args.toolchain, args.haiku)
 	return selftest()

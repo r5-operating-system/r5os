@@ -175,8 +175,6 @@ HOST_TESTS = [
     ("scripts/test-intel-share.cpp", [
         "scripts/intel-host",
         "distro/graphics/src/add-ons/kernel/drivers/graphics/intel_extreme",
-        "distro/graphics/src/add-ons/kernel/drivers/graphics/r5gpu",
-        "distro/graphics/headers/private/r5gpu",
         "distro/graphics/headers/private/graphics/intel_extreme",
         "haiku/headers/private/graphics/intel_extreme",
         "haiku/headers/private/graphics/common",
@@ -223,6 +221,9 @@ HOST_TESTS = [
         "distro/desktop/headers/private/interface",
         "distro/desktop/src/servers/app",
         "distro/rest/src/servers/input"]),
+    ("scripts/test-r5-thin-lines.cpp", [
+        "scripts/r5-scale-host",
+        "distro/desktop/src/servers/app"]),
     ("scripts/test-r5-rings.cpp", [
         "scripts/gpu-host",
         "distro/graphics/headers/private/r5gpu",

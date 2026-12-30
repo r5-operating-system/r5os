@@ -30,6 +30,12 @@ struct r5_core_card {
 	/*	The numbers of buffers: open, close and new buffers come without the lock
 		of the shell. */
 	struct mutex lock;
+	/* the jobs that were given to i915, the oldest first; also under "lock" */
+	struct list_head jobs;
+	struct delayed_work watch;	/* looks how long they run */
+	/*	For good: no job goes to i915 any more. Written with both locks. */
+	bool resting;
+	struct mutex submitting;	/* a job is on its way to i915 */
 	/* shows buffers to programs; no job goes through it */
 	struct file* viewer;
 	u64 submitted;			/* under the shell's lock */
@@ -57,8 +63,13 @@ struct r5_core_bo {
 };
 
 struct r5_core_fence {
+	struct r5_core_card* card;
 	struct r5_drm_fence own;
 	struct i915_gem_context* context;
+	struct list_head link;	/* in "jobs" of the card */
+	u64 ranBefore;			/* of its context, when its turn came */
+	bool hasTurn;
+	bool ranTooLong;		/* the last time that somebody looked */
 };
 
 
@@ -69,6 +80,7 @@ int i915_fence_state(struct r5_core_fence* fence);
 void i915_fence_hook(struct r5_core_fence* fence, void (*hook)(void* cookie),
 	void* cookie);
 void i915_fence_put(struct r5_core_fence* fence);
+void i915_watch_jobs(struct work_struct* work);
 
 
 #endif	/* R5_I915_CARD_H */

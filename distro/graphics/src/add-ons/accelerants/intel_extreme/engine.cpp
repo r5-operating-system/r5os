@@ -157,9 +157,9 @@ QueueCommands::Write(uint32 data)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-/*!	The kernel driver leaves the legacy ring out (size 0) when the intel_ring
-	setting keeps the render engine for the R5 GPU backend, or when it could
-	not reserve the ring. Then nothing may touch the ring registers, and the
+/*!	The kernel driver leaves the legacy ring out (size 0) when another
+	driver has the drawing engines (intel_share.cpp), or when it could not
+	reserve the ring. Then nothing may touch the ring registers, and the
 	2D and overlay hooks, which queue commands there, are not offered.
 	Before B_INIT_ACCELERANT there is no shared info yet; Haiku's answer
 	stands then.

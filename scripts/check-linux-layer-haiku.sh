@@ -19,7 +19,10 @@
 # Haiku tree whose kernel was built with this distro/kernel.
 # With LINUX_SRC=<Linux's source> the sharing of buffers, Linux's own DRM core and
 # TTM are in it too, with R5's "there is no screen", and after that the cores of
-# i915 and amdgpu. CORES="amdgpu" builds only that one.
+# i915, amdgpu and xe. CORES="amdgpu" builds only that one.
+# The build of the system makes intel_gpu with it as well (apply-gpu-maker.py and
+# the Jamfile of intel_gpu). That gives the compiler, the kernel and the glue of
+# the same build in R5_CC, R5_KERNEL and R5_GLUE, and R5_ONLY_DRIVER=1.
 set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 LAYER="$ROOT/distro/graphics/linux-layer"
@@ -44,9 +47,10 @@ fi
 HAIKU="${1:-$HOME/r5os/haiku}"
 BUILT="$HAIKU/generated.x86_64"
 OBJECTS="$BUILT/objects/haiku/x86_64/release/system"
-CC="$BUILT/cross-tools-x86_64/bin/x86_64-unknown-haiku-gcc"
-KERNEL="$OBJECTS/kernel/kernel.so"
-for file in "$CC" "$KERNEL" "$OBJECTS/glue/haiku_version_glue.o"; do
+CC="${R5_CC:-$BUILT/cross-tools-x86_64/bin/x86_64-unknown-haiku-gcc}"
+KERNEL="${R5_KERNEL:-$OBJECTS/kernel/kernel.so}"
+GLUE="${R5_GLUE:-$OBJECTS/glue/haiku_version_glue.o}"
+for file in "$CC" "$KERNEL" "$GLUE"; do
 	[ -e "$file" ] || { echo "not there: $file" >&2; exit 2; }
 done
 OUT="$(mktemp -d)"
@@ -65,17 +69,20 @@ LINUX_HEADERS=()
 NO_SCREEN=()
 if [ -n "${LINUX_SRC:-}" ]; then
 	source "$ROOT/scripts/linux-layer-files.sh"
-	for driver in i915 amdgpu; do
+	for driver in ${CORES:-i915 amdgpu xe}; do
 		python3 "$ROOT/scripts/linux-core.py" headers "$LINUX_SRC" \
 			"$(list_of "$driver")" "$OUT/linux"
 	done
 	C+=("${LINUX_FILES[@]}" "$LAYER"/drm/*.c)
 	# i915 and the tests: intel_extreme keeps the screen. amdgpu brings its own.
-	NO_SCREEN=("$LAYER"/no_screen/*.c)
+	NO_SCREEN=("$LAYER/no_screen/r5_drm_no_screen.c")
+	case " ${CORES:-i915} " in
+		*" i915 "*) NO_SCREEN+=("$LAYER/no_screen/r5_i915_no_screen.c");;
+	esac
 fi
 # add_names <files>: the names of Linux's headers, as in
 # scripts/test-linux-layer.sh
-# AMD's Display Core has a <> around one header of its own
+# AMD's Display Core and Intel's xe have a <> around a header of their own
 AMD_DC=drivers/gpu/drm/amd/display/dc
 add_names()
 {
@@ -87,6 +94,8 @@ add_names()
 		[ -e "$LAYER/include/$name" ] || [ -e "$PORTED/include/$name" ] \
 			|| [ -e "$OUT/linux/$name" ] || [ -e "$OUT/linux/uapi/$name" ] \
 			|| [ -e "$OUT/core/$AMD_DC/$name" ] \
+			|| [ -e "$OUT/core/drivers/gpu/drm/xe/$name" ] \
+			|| [ -e "$OUT/core/xe_generated/$name" ] \
 			|| { mkdir -p "$OUT/names/$(dirname "$name")"; : > "$OUT/names/$name"; }
 	done
 }
@@ -96,7 +105,7 @@ add_names "${C[@]}" "${NO_SCREEN[@]}"
 # A thread of the kernel has 16 KiB of stack, so no function takes much of it.
 KERNEL_FLAGS=(-O2 -MMD -Wall -Werror -Wframe-larger-than=1536 -ffreestanding -finline
 	-fno-semantic-interposition -fno-tree-vectorize -fno-strict-aliasing
-	-mno-red-zone -fno-omit-frame-pointer -D_KERNEL_MODE)
+	-mno-red-zone -mno-avx -fno-omit-frame-pointer -D_KERNEL_MODE)
 LAYER_HEADERS=(-I"$LAYER/include" -I"$PORTED/include")
 HAIKU_HEADERS=(-I"$ROOT/distro/kernel/headers/private/kernel"
 	-I"$HAIKU/build/config_headers")
@@ -140,7 +149,7 @@ link()
 	"$CC" -shared -nostdlib -Xlinker -soname="$name" \
 		-Bsymbolic-functions -Wl,--hash-style=sysv -z max-page-size=0x1000 \
 		"$("$CC" -print-file-name=crtbeginS.o)" \
-		"$OBJECTS/glue/haiku_version_glue.o" "$@" "$KERNEL" \
+		"$GLUE" "$@" "$KERNEL" \
 		"$("$CC" -print-file-name=crtendS.o)" -o "$OUT/$name"
 	local missing
 	missing="$("$NM" -D --undefined-only "$OUT/$name" \
@@ -153,13 +162,25 @@ link()
 	fi
 }
 
+# wait_for_room: not more compilers at once than half the processors, because the
+# build of the system has its own next to these.
+MOST=$(( ($(nproc) + 1) / 2 ))
+wait_for_room()
+{
+	while [ "$(jobs -rp | wc -l)" -ge "$MOST" ]; do
+		sleep 0.05
+	done
+}
+
 jobs=()
 for file in "${C[@]}"; do
+	wait_for_room
 	compile_c "$file" "$OUT/$(basename "$file" .c).o" &
 	jobs+=($!)
 done
 mkdir "$OUT/no_screen"
 for file in "${NO_SCREEN[@]}"; do
+	wait_for_room
 	compile_c "$file" "$OUT/no_screen/$(basename "$file" .c).o" &
 	jobs+=($!)
 done
@@ -167,6 +188,7 @@ done
 python3 "$ROOT/distro/gpu-firmware/make-table.py" \
 	"$ROOT/distro/gpu-firmware/firmware.tsv" "$OUT/r5_firmware_rows.h"
 for file in "$LAYER"/haiku/*.cpp "$PORTED"/haiku/*.cpp; do
+	wait_for_room
 	compile_cpp "$file" "$OUT/$(basename "$file" .cpp).o" \
 		-I"$OUT" -I"$ROOT/distro/graphics/headers/private/r5gpu" &
 	jobs+=($!)
@@ -175,6 +197,7 @@ done
 # nothing of the layer.
 mkdir "$OUT/shell"
 for file in "$SHELL_FILES"/*.cpp; do
+	wait_for_room
 	compile_cpp "$file" "$OUT/shell/$(basename "$file" .cpp).o" \
 		-I"$ROOT/distro/graphics/headers/private/r5gpu" &
 	jobs+=($!)
@@ -230,13 +253,15 @@ echo "the layer links against Haiku's kernel: ${#jobs[@]} files," \
 
 # The driver of the screen shares the card through this header.
 SHARE_HEADER="${SHARE_HEADER:-$ROOT/distro/graphics/headers/private/graphics/intel_extreme}"
+DRIVER_NAMES="api_version find_device init_driver init_hardware publish_devices
+	uninit_driver _gSharedObjectHaikuABI _gSharedObjectHaikuVersion"
 # r5_driver <core> <name> <files for the maker> <objects>: the add-on that R5 loads
 r5_driver()
 {
 	local core="$1" name="$2" maker="$3" file objects=()
 	shift 3
 	mkdir "$OUT/driver_$name"
-	for file in Driver VideoStart $maker; do
+	for file in Driver StartTrail Tested VideoStart $maker; do
 		objects+=("$OUT/driver_$name/$file.o")
 		compile_cpp "$DRIVER_FILES/$file.cpp" "$OUT/driver_$name/$file.o" \
 			-I"$ROOT/distro/graphics/headers/private/r5gpu" -I"$SHELL_FILES" \
@@ -244,7 +269,18 @@ r5_driver()
 	done
 	check_licences "$OUT/driver_$name"
 	no_name_of_the_kernel "${objects[@]}"
-	link "$name" "$OUT"/*.o "${screen[@]}" "$OUT"/shell/*.o "$@" "${objects[@]}"
+	# The kernel looks up the names of an add-on in the add-on itself, and the core
+	# has thousands. Only the hooks of a driver and what the kernel reads are shown.
+	printf '{ global: %s local: *; };\n' "$(printf '%s; ' $DRIVER_NAMES)" \
+		> "$OUT/driver_$name/names"
+	link "$name" -Wl,--version-script="$OUT/driver_$name/names" "$OUT"/*.o \
+		"${screen[@]}" "$OUT"/shell/*.o "$@" "${objects[@]}"
+	local shown
+	shown="$("$NM" -D --defined-only "$OUT/$name" | awk '{ print $NF }' | sort)"
+	if [ "$shown" != "$(printf '%s\n' $DRIVER_NAMES | sort)" ]; then
+		echo "$name shows other names than the hooks of a driver:" $shown >&2
+		exit 1
+	fi
 	echo "R5's driver $name links against Haiku's kernel:" \
 		"$(size "$OUT/$name" | awk 'NR == 2 { print $1 }') bytes of code"
 	[ -z "$DRIVERS" ] || { mkdir -p "$DRIVERS"; cp "$OUT/$name" "$DRIVERS/"; }
@@ -255,7 +291,11 @@ r5_driver()
 check_core()
 {
 	local driver="$1" file object objects=() screen=()
-	[ "$driver" != i915 ] || screen=("${NO_SCREEN[@]}")
+	case "$driver" in
+		i915) screen=("${NO_SCREEN[@]}");;
+		# xe without its screen code: only what DRM asks for
+		xe) screen=("$OUT/no_screen/r5_drm_no_screen.o");;
+	esac
 	core_tree "$driver"
 	# all that is there: a file of R5 can include one of Linux
 	add_names $(find "$OUT/core/drivers/gpu/drm" -name '*.c') \
@@ -265,10 +305,7 @@ check_core()
 		object="${file#"$OUT/core/drivers/gpu/drm/"}"
 		object="$OUT/$driver/$(echo "${object%.c}" | tr / _).o"
 		objects+=("$object")
-		# amdgpu has more files than a computer can compile at once
-		while [ "$(jobs -rp | wc -l)" -ge "$(nproc)" ]; do
-			wait -n || true
-		done
+		wait_for_room
 		compile_c "$file" "$object" &
 	done
 	wait
@@ -284,15 +321,23 @@ check_core()
 		"$(size "$OUT/linux_$driver" | awk 'NR == 2 { print $1 }') bytes of code"
 	if [ "$driver" = amdgpu ]; then
 		r5_driver amdgpu amd_gpu "Amd Screen" "${objects[@]}"
+	elif [ "$driver" = xe ]; then
+		r5_driver xe intel_xe Xe "${objects[@]}"
 	elif [ -e "$SHARE_HEADER/intel_extreme_share.h" ]; then
 		r5_driver i915 intel_gpu Intel "${objects[@]}"
+		[ -z "${R5_ONLY_DRIVER:-}" ] || return 0
+		# for a test stick only (plant-m10-stick.sh)
+		"${CC%gcc}g++" -O2 -Wall -Wextra -Werror \
+			-I"$ROOT/distro/graphics/headers/private/r5gpu" \
+			"$DRIVER_FILES/test/r5-gpu-hang.cpp" -o "$OUT/r5-gpu-hang"
+		[ -z "$DRIVERS" ] || cp "$OUT/r5-gpu-hang" "$DRIVERS/"
 	else
 		echo "NOT BUILT: R5's driver intel_gpu, there is no intel_extreme_share.h"
 		[ -z "$DRIVERS" ] || exit 1
 	fi
 }
 if [ -n "${LINUX_SRC:-}" ]; then
-	for driver in ${CORES:-i915 amdgpu}; do
+	for driver in ${CORES:-i915 amdgpu xe}; do
 		check_core "$driver"
 	done
 fi

@@ -64,23 +64,33 @@ amd_clocks()
 # own folder first can then not find Linux's. CORE_FILES is what to build.
 core_tree()
 {
+	local file
 	python3 "$ROOT/scripts/linux-core.py" tree "$LINUX_SRC" "$(list_of "$1")" \
 		"$OUT/core" > /dev/null
 	"core_tree_$1"
 	mapfile -t CORE_FILES < <({ taken "$1" core; more_shared "$1"; } \
 		| sed "s#^$LINUX_SRC/#$OUT/core/#")
 	cp "$LAYER"/core/r5_drm_core.* "$OUT/core/drivers/gpu/drm/"
-	CORE_FILES+=("$OUT"/core/drivers/gpu/drm/r5_drm_*.c)
+	CORE_FILES+=("$OUT/core/drivers/gpu/drm/r5_drm_core.c")
 	# R5's files have some of Linux's in them (#include), with R5's own part
 	if [ "$1" = amdgpu ]; then
 		mapfile -t CORE_FILES < <(printf '%s\n' "${CORE_FILES[@]}" | grep -v \
 			-e /amdgpu/amdgpu_cs.c -e /amdgpu/amdgpu_kms.c)
 		CORE_FILES+=("$OUT"/core/drivers/gpu/drm/amd/amdgpu/r5_amdgpu*.c)
+		# and those for the screen; they stay in the folder for the next driver
+		for file in "$LAYER"/screen/*.c; do
+			CORE_FILES+=("$OUT/core/drivers/gpu/drm/$(basename "$file")")
+		done
 	fi
 	if [ "$1" = i915 ]; then
 		mapfile -t CORE_FILES < <(printf '%s\n' "${CORE_FILES[@]}" | grep -v \
 			-e /i915/i915_irq.c -e /i915/gem/i915_gem_execbuffer.c)
 		CORE_FILES+=("$OUT"/core/drivers/gpu/drm/i915/r5_i915*.c)
+	fi
+	if [ "$1" = xe ]; then
+		mapfile -t CORE_FILES < <(printf '%s\n' "${CORE_FILES[@]}" | grep -v \
+			-e /xe/xe_exec_queue.c -e /xe/xe_sync.c -e /xe/xe_device.c)
+		CORE_FILES+=("$OUT"/core/drivers/gpu/drm/xe/r5_xe*.c)
 	fi
 	# the lists of registers of AMD's cards include nothing
 	mapfile -t CORE_HEADERS < <(find "$OUT/core/drivers" -name '*.h' \
@@ -127,6 +137,28 @@ core_tree_i915()
 	cp "$LAYER"/i915/r5_i915* "$i915/"
 }
 
+core_tree_xe()
+{
+	local name xe="$OUT/core/drivers/gpu/drm/xe" generated="$OUT/core/xe_generated"
+	for name in "$LAYER"/xe/xe_*.h; do
+		[ ! -e "$xe/$(basename "$name")" ] || { echo "listed: $name" >&2; return 1; }
+	done
+	cp "$LAYER"/xe/*.[ch] "$xe/"
+	mkdir -p "$xe/tests"
+	mv "$xe/xe_test.h" "$xe/tests/"
+	# R5's lists of faults in the chips, made into C by the tool of xe itself
+	mkdir -p "$generated/generated"
+	gcc -w -o "$generated/tool" "$LINUX_SRC/drivers/gpu/drm/xe/xe_gen_wa_oob.c"
+	for name in xe_wa_oob xe_device_wa_oob; do
+		tr -d '\r' < "$LAYER/xe/$name.rules" > "$generated/$name.rules"
+		"$generated/tool" "$generated/$name.rules" "$generated/generated/$name.c" \
+			"$generated/generated/$name.h" || return 1
+		# the licence of the list that they were made from
+		sed -i '1i /* SPDX-License-Identifier: MIT */' \
+			"$generated/generated/$name".[ch]
+	done
+}
+
 # i915_includes <file of i915>: the headers that it uses and does not ask for,
 # because it counts on another header for them. Found by the compiler with R5's
 # i915_trace.h: the file uses a name, and this is the listed header that has it.
@@ -159,6 +191,12 @@ linux_flags()
 				*/drm/i915/*)
 					echo -include r5_i915_config.h "${SHARED_CORE[@]}"
 					i915_includes "${1#"$OUT/core/drivers/gpu/drm/i915/"}";;
+				*/drm/xe/*)
+					echo -I"$OUT/core/xe_generated" -include r5_xe_config.h \
+						"${SHARED_CORE[@]}";;
+				*/drm/drm_gpuvm.c)
+					# only xe has it
+					echo -include r5_xe_config.h;;
 				*/amdgpu/r5_amdgpu*.c)
 					echo -include r5_amdgpu_config.h -Wno-array-bounds \
 						"${SHARED_CORE[@]}";;
@@ -176,6 +214,21 @@ linux_flags()
 				*/amdgpu/amdgpu_bios.c)
 					# only here: it reads the BIOS of a card from an ACPI table
 					echo -include r5_amdgpu_config.h -DCONFIG_ACPI;;
+				*/amdgpu/amdgpu_device.c)
+					# each step is said before it happens, here and below
+					echo -include r5_amdgpu_config.h -include r5_amdgpu_device.h \
+						-include r5_amdgpu_steps.h -DR5_AMDGPU_POWER \
+						-Wno-array-bounds;;
+				*/swsmu/amdgpu_smu.c|*/amd/pm/amdgpu_dpm.c)
+					echo -DR5_AMDGPU_POWER -include r5_amdgpu_config.h \
+						-Wno-array-bounds;;
+				*/amdgpu/amdgpu_psp.c|*/swsmu/smu_cmn.c \
+					|*/amdgpu/gfx_v*_0.c|*/amdgpu/sdma_v*.c)
+					echo -include r5_amdgpu_config.h -include r5_amdgpu_steps.h \
+						-Wno-array-bounds;;
+				*/amdgpu_dm/amdgpu_dm.c|*/amdgpu_dm/amdgpu_dm_dmub.c)
+					echo -include r5_amdgpu_config.h \
+						-include r5_amdgpu_dm_steps.h -Wno-array-bounds;;
 				*/drm/amd/*)
 					# a table in the card is longer than its struct says
 					echo -include r5_amdgpu_config.h -Wno-array-bounds;;

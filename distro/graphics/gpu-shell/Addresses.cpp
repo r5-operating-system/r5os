@@ -30,6 +30,15 @@ Card::_AddressFits(uint64 va, uint64 bytes) const
 }
 
 
+/*! Memory without contents has no type. */
+bool
+Card::_TypeFits(const r5_gpu_va& in) const
+{
+	return (in.flags & R5_GPU_VA_MEMORY_TYPE) == 0
+		|| (in.handle != 0 && in.memory_type < fFacts.memory_types);
+}
+
+
 /*!	For a core that has a buffer at one address in a file (whole_buffers). The
 	program may have two handles of one buffer, when it took back what it gave
 	away. "replaces": what is between the two addresses now will be gone.
@@ -65,6 +74,8 @@ Card::_MapAddress(File* file, const r5_gpu_va& in, const char* call,
 {
 	if (in.context != 1 || !_AddressFits(in.gpu_va, in.map_bytes))
 		return _Refuse(call, "fit", B_BAD_VALUE);
+	if (!_TypeFits(in))
+		return _Refuse(call, "type", B_BAD_VALUE);
 	if (in.handle == 0) {
 		if ((in.flags & R5_GPU_VA_PRT) == 0 || in.bo_offset != 0)
 			return _Refuse(call, "bo", B_BAD_VALUE);
@@ -85,8 +96,8 @@ Card::_MapAddress(File* file, const r5_gpu_va& in, const char* call,
 		return _Refuse(call, "offset", B_BAD_VALUE);
 	if (!_MapsWhole(file, handle, in, false))
 		return _Refuse(call, "whole", B_NOT_SUPPORTED);
-	// one part of a buffer has one address
-	uint32 left = handle->ranges;
+	// one part of a buffer has one address, unless the core takes more
+	uint32 left = fFacts.more_addresses == 0 ? handle->ranges : 0;
 	for (uint32 i = left > 0 ? file->FirstAfter(handle->firstVa) : 0; left > 0;
 			i++) {
 		const r5_core_mapping& other = file->fMappings[i];
@@ -110,6 +121,7 @@ Card::_MapAddress(File* file, const r5_gpu_va& in, const char* call,
 	mapping.bytes = in.map_bytes;
 	mapping.offset = in.bo_offset;
 	mapping.bo = handle->memory->bo;
+	mapping.memory_type = in.memory_type;
 	mapping.flags = in.flags != 0
 		? in.flags : R5_GPU_VA_READ | R5_GPU_VA_WRITE;
 	mapping.shell = handle;
@@ -178,6 +190,8 @@ Card::_ReplaceCall(File* file, void* buffer, size_t length, bool clearOnly)
 	if (!clearOnly && (in.handle == 0 ? (in.flags & R5_GPU_VA_PRT) == 0
 			: file->HandleFor(in.handle) == NULL))
 		return _Refuse(call, "bo", B_BAD_VALUE);
+	if (!clearOnly && !_TypeFits(in))
+		return _Refuse(call, "type", B_BAD_VALUE);
 	if (file->Cuts(in.gpu_va, in.map_bytes))
 		return _Refuse(call, "overlap", B_BAD_VALUE);
 	if (!clearOnly && in.handle != 0
@@ -216,6 +230,18 @@ Card::_UnmapCall(File* file, void* buffer, size_t length)
 	Handle* handle = file->HandleFor(in.handle);
 	if (handle == NULL || in.context != 1)
 		return _Refuse("VA_UNMAP", "bo", B_BAD_VALUE);
+
+	if (in.gpu_va == 0 && in.map_bytes == 0 && in.bo_offset == 0) {
+		// all of its addresses
+		uint32 at = handle->ranges > 0 ? file->FirstAfter(handle->firstVa) : 0;
+		while (handle->ranges > 0) {
+			if (file->fMappings[at].shell == handle)
+				_RemoveMapping(file, at);
+			else
+				at++;
+		}
+		return B_OK;
+	}
 
 	uint32 index = file->FirstAfter(in.gpu_va);
 	if (index >= file->fMappingCount)

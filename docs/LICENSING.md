@@ -218,16 +218,16 @@ Issue #5254: R5 takes ideas and small pieces of code from the IPP Everywhere pri
 
 ### Linux graphics core, Intel (GPU Driver Kit), report of 28 Dec 2026
 
-Step L1 of `docs/design/GPU-LINUX-CORE.md`. **Nothing of it is in the repository or in an image.** This report comes before the first file does.
+Step L1 of `docs/design/GPU-LINUX-CORE.md`. This report was there before the first file. **Since 29 Dec 2026 the driver is in the image** (the owner said yes after a test stick): the build fetches Linux's files and makes `intel_gpu` from them. No file of Linux is in the repository.
 
 1. **Project and source.** Linux 7.3.11, https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.11.tar.xz, sha256 `8113b22d40f3b971283e134e5c666b3ad7f3874d9c1e9bbc0356ca3ff6cfc65e`. For the replacements: FreeBSD `drm-kmod` `649a5d179fe9`, FreeBSD `linuxkpi` `48c2de450fcd`, OpenBSD `sys/dev/pci/drm` `755ec73e95b0`, and air/OS `linux-drm` `c3868fd` (only the directory `haiku/`).
 2. **Licences**, read per file by `scripts/linux-core.py`; the lists are in `docs/design/gpu-linux-core/`. Linux: only files under MIT, X11, ISC or BSD, or with one of those by choice next to the GPL. No GPL-only file, and no file without a licence text. The `drm-kmod` fence files are BSD-2-Clause, OpenBSD's `drm_managed.c` is in the public domain, air/OS's layer is MIT except `linux/string.h` (GPL-2.0, not used).
 3. **Copyright holders**, as the files name them: Intel Corporation in most; Red Hat, Advanced Micro Devices, VMware, VA Linux Systems, Precision Insight, Tungsten Graphics, Code Aurora Forum, Valve Corporation, Canonical, Collabora, Keith Packard, Dave Airlie, David Herrmann, Daniel Vetter and others in the shared files. `drm-kmod`: Beckhoff Automation GmbH & Co. KG and Matt Macy. air/OS: "Copyright 2026, air/OS".
 4. **Dependencies.** None outside the list. The kernel calls come from R5's layer.
-5. **Integration.** Built into one R5 kernel driver, off by default and not in a released image, under the temporary exception in `AGENTS.md`. The source is fetched by hash when it is built.
+5. **Integration.** Built into one R5 kernel driver, under the temporary exception in `AGENTS.md`. The source is fetched by hash when the image is built (`scripts/apply-gpu-maker.py`). It is in the regular and the minimum image, and on for the cards in `r5_gpu_maker.h`.
 6. **Compatibility.** All of it is permissive, so the driver has no GPL part. The build runs `linux-core.py deps`, which reads what the compiler read and stops at a GPL file or one without a licence text.
 7. **Patents, firmware, trademarks.** No patent search was made. The Intel test computer's chip needs no firmware for drawing. Newer chips do; Intel's firmware licence is looked at before the first of them. "Intel" and "Linux" are named only to say what something is.
-8. **What a binary release must ship.** The copyright and licence texts of the files in it. No source offer.
+8. **What a binary release must ship.** The copyright and licence texts of the files in it: `LICENSES/Linux-graphics-core-Intel.txt`, which is also in the image and under Settings, About R5, License info. A script writes it from the files, and the build stops when it does not match. No source offer.
 9. **Lawyer.** Worth asking once before such a driver is in a release, about one question: a driver whose files are all permissive, but which copies the way Linux's kernel calls look. This report is not a legal review.
 
 ### Linux graphics core, AMD (GPU Driver Kit), report of 29 Dec 2026
@@ -239,6 +239,15 @@ The same as for Intel, with these differences. **No file of Linux's `amdgpu` is 
 3. **Copyright holders.** Advanced Micro Devices, Inc. in about 2,600 of the 2,782 files taken; ATI Technologies, Jerome Glisse, Raptor Engineering, Mauro Rossi and Dave Airlie, among others, besides the names above. The full list is made before anything ships.
 4. **Firmware.** Every AMD card needs AMD's firmware, under AMD's own licence. Which files, and whether R5 may ship them, is in `AMD-START.md`; the four that R5 does not have wait for the owner's yes.
 5. **umr's list of registers.** `distro/third_party/umr/dcn_4_1_0.reg`, from https://gitlab.freedesktop.org/tomstdenis/umr, commit `5ff3c0504af2`. MIT, copyright 2017 Advanced Micro Devices, Inc. Data, unmodified, read by a script when the driver is built. The notice stays with it; there is no source to offer. MIT goes with the rest of the driver.
+
+### Linux graphics core, Intel's `xe` (GPU Driver Kit), report of 30 Dec 2026
+
+The same as for Intel's `i915`, with these differences. **No file of Linux's `xe` is in the repository or in an image.**
+
+1. **Source and list.** The same Linux 7.3.11; `docs/design/gpu-linux-core/xe-7.3.11.tsv` has every file.
+2. **Licences.** `xe`'s own files that R5 takes say MIT; `xe_i2c.c` and `xe_res_cursor.h` say "GPL-2.0 OR MIT", which R5 takes under MIT. `xe_pt_walk`, `xe_trace*`, `xe_vsec` and `xe_amc` are GPL-2.0 and are not used. The two lists `xe_wa_oob.rules` and `xe_device_wa_oob.rules` have no licence text, so they fall under Linux's `COPYING` (GPL-2.0) and are not used. R5 wrote its own walker, macros and lists without opening those files. The 20 files that say "GPL-2.0 AND MIT" are tests and are not built.
+3. **Copyright holders.** Intel Corporation, and those named above in the shared files. The full list is made before anything ships.
+4. **Firmware.** `LICENSE.xe`, for files that are in the package `r5_intel_gpu_firmware` already.
 
 ### EasyList and EasyPrivacy (Aomi's content blocker), report of 13 Dec 2026
 

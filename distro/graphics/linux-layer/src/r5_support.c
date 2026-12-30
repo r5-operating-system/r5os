@@ -11,12 +11,52 @@
 
 
 static bool sSilent;
+static void (*sHook)(const char* line);
+static atomic_t sInHook = ATOMIC_INIT(0);
 
 
 void
 lx_layer_log(int on)
 {
 	WRITE_ONCE(sSilent, !on);
+}
+
+
+void
+lx_layer_log_also(void (*hook)(const char* line))
+{
+	smp_store_mb(sHook, hook);
+	while (hook == NULL && atomic_read_acquire(&sInHook) != 0)
+		lx_haiku_yield();
+}
+
+
+static void
+tell_hook(const char* line)
+{
+	void (*hook)(const char* line);
+
+	atomic_inc(&sInHook);
+	smp_mb__after_atomic();
+	hook = READ_ONCE(sHook);
+	if (hook != NULL)
+		hook(line);
+	atomic_dec_return_release(&sInHook);
+}
+
+
+void
+lx_layer_step(const char* format, ...)
+{
+	char line[160];
+	va_list args;
+
+	if (READ_ONCE(sHook) == NULL)
+		return;
+	va_start(args, format);
+	vsnprintf(line, sizeof(line), format, args);
+	va_end(args);
+	tell_hook(line);
 }
 
 
@@ -35,10 +75,16 @@ _printk(const char* format, ...)
 	va_start(args, format);
 	length = vsnprintf(line, sizeof(line), format, args);
 	va_end(args);
-	/* also when the end did not fit */
-	if (length >= (int)sizeof(line))
-		line[sizeof(line) - 2] = '\n';
+	/* a line of its own, also when its end did not fit or the driver forgot it */
+	if (length > (int)sizeof(line) - 2)
+		length = sizeof(line) - 2;
+	if (length > 0 && line[length - 1] != '\n') {
+		line[length++] = '\n';
+		line[length] = '\0';
+	}
 	lx_haiku_log(line);
+	if (READ_ONCE(sHook) != NULL)
+		tell_hook(line);
 	return length;
 }
 

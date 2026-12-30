@@ -60,7 +60,7 @@ The same calls get the same answers, except here:
 - A job that hangs after its context was destroyed does not lose the file. The next context works. In R5's own core a hang loses every file that has a context at that moment. When the core has to make its own context again and cannot, `CTX_CREATE` says `ECANCELED` and tries again the next time.
 - `FENCE_WAIT` and `SYNCOBJ_WAIT` end when the program is killed.
 - The 32 areas without contents (`VA_PRT`) are counted per file.
-- Buffers have other limits, see above. A buffer that is too large for them is `B_NO_MEMORY`, so that Mesa tries another way, and not `B_BAD_VALUE`.
+- The limits on memory are the same rule. R5's own core also counts the handles of shared buffers as places.
 - The core finds out that the card hangs, not the shell.
 - `RING_FILL` always gives a ring of 1024 dwords. The shell does not know the real one.
 - `IH_COUNTS` only counts how often the shell was woken. The interrupts belong to the core.

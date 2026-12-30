@@ -13,8 +13,12 @@
 #include "r5_drm_core.h"
 
 struct amdgpu_bo_list;
+struct amdgpu_cs_parser;
 struct amdgpu_device;
+struct drm_sched_entity;
 struct drm_amdgpu_info;
+struct r5_amdgpu_commands;
+struct r5_amdgpu_registers;
 
 
 struct r5_core_card {
@@ -27,6 +31,11 @@ struct r5_core_card {
 	r5_gpu_engine_table engines;
 	u32 kind[R5_GPU_RING_MAX];
 	u64 videoMemory;
+	u64 visibleMemory;		/* the part that the computer sees; 0: all of it */
+	/*	r5_amdgpu_video.c: what a job for video may write to (NULL: it has packages),
+		and where the card reads it. 0: there is no ring for video. */
+	const struct r5_amdgpu_registers* videoRegisters;
+	u64 videoCommands;
 	/*	The numbers of buffers: open, close and new buffers come without the lock
 		of the shell. */
 	struct mutex lock;
@@ -46,6 +55,8 @@ struct r5_core_file {
 	/*	Every buffer that has a number in the file, as amdgpu wants them with a
 		job. NULL: to be made. Under the card's lock. */
 	struct amdgpu_bo_list* list;
+	/* NULL when the card has no ring for video */
+	struct r5_amdgpu_commands* commands;
 };
 
 struct r5_core_bo {
@@ -70,6 +81,18 @@ int r5_amdgpu_info(struct r5_core_card* card, struct drm_amdgpu_info* question,
 	another job: -EBUSY says that it would have to. */
 int r5_amdgpu_cs(struct r5_core_file* file, const struct r5_core_job* job,
 	struct dma_fence** _fence);
+
+/*	r5_amdgpu_video.c. "known": R5 can check the jobs for this kind of engine, and
+	keeps a piece of the addresses for them. "take" comes before amdgpu's own check
+	of a job, and "sent" after the job has gone. */
+bool r5_amdgpu_video_known(struct r5_core_card* card, u32 kind);
+int r5_amdgpu_video_open(struct r5_core_file* file);
+void r5_amdgpu_video_close(struct r5_core_file* file);
+void r5_amdgpu_video_engine(struct r5_core_file* file, u32 kind,
+	struct drm_sched_entity* entity);
+int r5_amdgpu_video_take(struct r5_core_file* file,
+	struct amdgpu_cs_parser* parser);
+void r5_amdgpu_video_sent(struct r5_core_file* file, struct dma_fence* fence);
 
 /* r5_amdgpu_jobs.c */
 int amdgpu_new_context(struct r5_core_file* file);

@@ -24,6 +24,9 @@ KNOWN = {
 	("set_closed_name", "vsnprintf"),
 	# where the registers of a context are: the same address once more
 	("lrc_pin", "lrc_get_runtime"),
+	# how long a context was on an engine, for whoever wants to know; Linux reads it
+	# without a lock for its statistics too. An old number is a second late at most
+	("lrc_update_runtime", "intel_context_get_total_runtime_ns"),
 	# the last sign of life of an engine: when a job is stopped at the moment that
 	# this one is looked at, its memory can stay behind; so it is in Linux
 	("heartbeat", "idle_pulse"),
@@ -47,6 +50,9 @@ KNOWN = {
 	# lock; issue #6430
 	("heartbeat", "next_heartbeat"),
 	("intel_engine_park_heartbeat", "next_heartbeat"),
+	# whether a job has an error, asked just before it goes to the card: the answer is
+	# the one of just before or just after. Seen once, on 30 Dec 2026
+	("i915_request_set_error_once", "bad_request"),
 	# reuse_idle_barrier() looks through the tree without its lock, and says so. It
 	# may miss a node then, and makes a new one
 	("change_child", "reuse_idle_barrier"),

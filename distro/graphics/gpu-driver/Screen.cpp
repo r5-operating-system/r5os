@@ -33,6 +33,7 @@
 #include "r5_drm_screen.h"
 #include "r5_screen_calls.h"
 #include "Shell.h"
+#include "StartTrail.h"
 
 #include <r5_layer_haiku.h>
 
@@ -166,9 +167,11 @@ static int
 commit(const r5_screen_commit& what)
 {
 	// First only the calculation. A core that refuses has not touched a screen.
+	start_trail_add("R5: calculate a mode\n");
 	int answer = r5_drm_screen_commit(sScreen, &what, 1);
 	note_stack("the calculation of a mode");
 	if (answer == R5_CORE_OK) {
+		start_trail_add("R5: show a picture\n");
 		answer = r5_drm_screen_commit(sScreen, &what, 0);
 		note_stack("showing a picture");
 	}
@@ -191,6 +194,7 @@ commit(const r5_screen_commit& what)
 		mode.v_active, mode.clock, frames, frames == 0 ? ", IT STANDS STILL" : "");
 	if (frames > 0 && !sWorked) {
 		sWorked = true;
+		start_trail_add("R5: the screen shows it, the start is good\n");
 		gpu_driver_start_is_good();
 	}
 	return answer;
