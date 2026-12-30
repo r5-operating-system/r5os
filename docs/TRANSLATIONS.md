@@ -30,6 +30,10 @@ R5's own programs keep their translations in `distro/catalogs/<folder>/<language
 | `apps/sudoku` | Sudoku (Haiku's program, R5's window and code; nl, de and fr only, the other languages stay Haiku's catalogs) | `x-vnd.Haiku-Sudoku` |
 | `servers/airplay/airplay_deskbar` | the "Play on" item in the Deskbar (a TV and AirPlay) | `x-vnd.R5OS-airplay-tray` |
 | `apps/deskbar` | the Deskbar: its menu, window list and preferences (Haiku's program, R5's code; nl, de and fr only, the other languages stay Haiku's catalogs) | `x-vnd.Be-TSKB` |
+| `apps/mediaplayer` | MediaPlayer (Haiku's program, R5's code; nl, de and fr only, the other languages stay Haiku's catalogs) | `x-vnd.Haiku-MediaPlayer` |
+| `apps/showimage` | ShowImage (Haiku's program, R5's code; nl, de and fr only, the other languages stay Haiku's catalogs) | `x-vnd.Haiku-ShowImage` |
+| `libs/r5media` | `libr5media.so`: the window "Play on" | `x-vnd.R5OS-libr5media` |
+| `servers/cast` | `cast_server`, which plays a file on a TV | `x-vnd.R5OS-cast` |
 | `apps/aomi` | Aomi, the browser | `x-vnd.R5-Aomi` |
 | `apps/writan` | Writan, the word processor | `x-vnd.R5-Writan` |
 | `preferences/media` | Media | `x-vnd.Haiku-Media` |

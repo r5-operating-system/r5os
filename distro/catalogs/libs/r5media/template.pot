@@ -1,0 +1,46 @@
+msgid ""
+msgstr "Project-Id-Version: x-vnd.R5OS-libr5media\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+
+msgctxt "libr5media: Play on"
+msgid "Cancel"
+msgstr ""
+
+msgctxt "libr5media: Play on"
+msgid "Choose where to play this film."
+msgstr ""
+
+msgctxt "libr5media: Play on"
+msgid "Searching…"
+msgstr ""
+
+msgctxt "libr5media: Play on"
+msgid "Play"
+msgstr ""
+
+msgctxt "libr5media: Play on"
+msgid "Choose where to play this song."
+msgstr ""
+
+msgctxt "libr5media: Play on"
+msgid "Sound only"
+msgstr ""
+
+msgctxt "libr5media: Play on"
+msgid "Choose where to show this picture."
+msgstr ""
+
+msgctxt "libr5media: Play on"
+msgid "This computer"
+msgstr ""
+
+msgctxt "libr5media: Play on"
+msgid "Play on"
+msgstr ""
+
+msgctxt "libr5media: Play on"
+msgid "Turn on the TV, and connect it to the same network as this computer."
+msgstr ""
+
+msgctxt "libr5media: Play on"
+msgid "No devices found"
+msgstr ""
