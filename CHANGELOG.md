@@ -12,6 +12,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-30 - Intel: no more streaks when the card draws straight to the screen
+
+- **Problem:** with Intel's own screen code and the card drawing (`intel-next screen`), everything that was just drawn had short horizontal streaks on the panel: a menu, an icon, the blue button. Seen on the test stick of 30 Dec. The logs of that start show no error; drawing, page flips and the pointer worked.
+- **Cause, read in the source of Mesa 26.3.2:** `vk_common_CmdCopyBuffer2()` turns a copy between two buffers into a copy between two addresses. ANV then no longer knows that the target came from outside (`anv_address.bo` is NULL), and `anv_mocs()` chooses the last cache for it. That choice overrules the page table, where the kernel had the cache off for this buffer. Intel's screen reads memory and not that cache.
+- **What changed:** `haiku-anv-copy-buffer.patch` gives ANV an `anv_CmdCopyBuffer2()` that keeps the buffer. It goes into the next Mesa package (-16).
+- **An older fault may be the same one:** #5649 of 17 Dec has the same streaks, with the same copy, on `intel_extreme`. Not checked there.
+- **Tested:** the changed file compiles for R5. **Not tested:** no package has it yet, and no card has run it. The next Intel stick has to show that the streaks are gone.
+
 ## 2026-12-30 - Appsolutely: BeBattle, Abombniball and 4 Wins
 
 - **What changed:** three games are in the store: BeBattle 2.1.r5.1, Abombniball 1.0 and 4 Wins 1.0. They are new versions of games of 1999 and 2001 (r5-apps pull requests 23, 24 and 25). What's new has a section (build 10132). The games need build 10121 or newer.
