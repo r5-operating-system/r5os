@@ -1157,8 +1157,10 @@ fssh_cache_end_transaction(void* _cache, int32_t id,
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	// Write back the changes of earlier transactions first, as the kernel does.
-	// After an error the transaction is still open, and has no listener.
+	// Write back the changes of earlier transactions first, in the order the
+	// kernel has (which takes the blocks out of the earlier transaction
+	// instead, see its supersede_blocks_in_previous_transaction()). After an
+	// error the transaction is still open, and has no listener.
 	for (cached_block* block = transaction->first_block; block != NULL;
 			block = block->transaction_next) {
 		if (block->previous_transaction != NULL) {
