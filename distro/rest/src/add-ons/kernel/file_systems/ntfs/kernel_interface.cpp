@@ -805,11 +805,17 @@ fs_remove_vnode(fs_volume* _volume, fs_vnode* _node, bool reenter)
 	// SPDX-License-Identifier: MIT
 	int result = ntfs_fuse_release(&volume->lowntfs, node->lowntfs_ghost_parent,
 			node->inode, node->lowntfs_close_state, node->lowntfs_ghost);
-	// The VFS forgets the vnode in any case.
+	if (result != 0) {
+		// the VFS forgets the vnode in any case
+		file_cache_delete(node->file_cache);
+		delete node;
+		return ntfs_error(result);
+	}
+	// SPDX-SnippetEnd
+
 	file_cache_delete(node->file_cache);
 	delete node;
-	return result != 0 ? ntfs_error(result) : B_OK;
-	// SPDX-SnippetEnd
+	return B_OK;
 }
 
 
