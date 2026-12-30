@@ -12,6 +12,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-30 - Tracker: click anywhere in a row to select the file
+
+- **Problem:** in a list the whole row is blue when a file is selected, but only the icon and the text itself reacted to a click (`BPose::PointInPose()`).
+- **What changed:** a click or a double click counts in the whole row (`BPoseView::FindPoseInRow()`). From the name up to and including the size, a press that moves drags the file and the right button opens the menu of the file. In the empty part after that, a press that moves draws the selection rectangle and the right button opens the menu of the window, as before. A name is still only renamed by a click on the name. With Shift or Command, a click in the empty part counts when the button is let go, so a rectangle from there still adds to the selection. An open or save panel drags no files, so there the rectangle still starts right after a name.
+- **Unchanged on purpose:** a drop still asks `FindPose()`. In a full list, a file dropped next to a name goes to the folder of the window and not into the folder of that row.
+- **Tested in QEMU** with b162 and b163: a click and a double click on an empty part and on a date, Shift and Command, the right button, the rectangle, dragging, renaming, and the file window of MediaPlayer. All as described. **Not tried:** a real computer.
+
 ## 2026-12-31 - The commits since 26 October have new numbers
 
 - **What changed:** the history of this repository was written again on 31 December 2026. Every commit since 26 October has a new number, with the same files and dates. The commits of Haiku itself did not change. The commit numbers in the documents, the tracker and the comments are now the new ones, also in the archived changelogs; no other word in them changed.
