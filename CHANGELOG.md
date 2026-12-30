@@ -31,13 +31,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Limits.** No card of these families has been started. GCN 1, Vega 10 to 20, RDNA 1 and RDNA 3.5 are only compiled. The made-up card draws nothing and does not read the tables of a program. app_server copies with the card on GFX 9.3 only. Nothing changed for a computer that does not turn AMD's own driver on.
 
-## 2026-12-30 - Intel: no more streaks when the card draws straight to the screen
+## 2026-12-30 - Intel: one fault in the copy to the screen repaired, the streaks are still there
 
 - **Problem:** with Intel's own screen code and the card drawing (`intel-next screen`), everything that was just drawn had short horizontal streaks on the panel: a menu, an icon, the blue button. Seen on the test stick of 30 Dec. The logs of that start show no error; drawing, page flips and the pointer worked.
-- **Cause, read in the source of Mesa 26.3.2:** `vk_common_CmdCopyBuffer2()` turns a copy between two buffers into a copy between two addresses. ANV then no longer knows that the target came from outside (`anv_address.bo` is NULL), and `anv_mocs()` chooses the last cache for it. That choice overrules the page table, where the kernel had the cache off for this buffer. Intel's screen reads memory and not that cache.
+- **A fault, read in the source of Mesa 26.3.2 (not the whole cause, see Tested):** `vk_common_CmdCopyBuffer2()` turns a copy between two buffers into a copy between two addresses. ANV then no longer knows that the target came from outside (`anv_address.bo` is NULL), and `anv_mocs()` chooses the last cache for it. That choice overrules the page table, where the kernel had the cache off for this buffer. Intel's screen reads memory and not that cache.
 - **What changed:** `haiku-anv-copy-buffer.patch` gives ANV an `anv_CmdCopyBuffer2()` that keeps the buffer. It goes into the next Mesa package (-16).
 - **An older fault may be the same one:** #5649 of 17 Dec has the same streaks, with the same copy, on `intel_extreme`. Not checked there.
-- **Tested:** the changed file compiles for R5. **Not tested:** no package has it yet, and no card has run it. The next Intel stick has to show that the streaks are gone.
+- **Tested on 30 Dec (boot 60), with Mesa 26.3.2-16: the streaks are still there.** The compositor copied through Vulkan and flipped in that start, so the repaired copy ran. The repair stays, because Linux chooses the cache the same way for such a buffer. The rest of the cause is not known. The next start measures it: what the screen reads, before and after each cache is emptied.
 
 ## 2026-12-30 - Appsolutely: BeBattle, Abombniball and 4 Wins
 
