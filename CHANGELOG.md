@@ -12,6 +12,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-29 - R5's own drawing driver for Intel leaves R5
+
+**Why.** The owner decided on 29 Dec 2026: when Intel's own driver works on a card and is on by default, R5's own drawing driver for that card goes to the archive. It knew one card, Comet Lake (`8086:9b41`), so all of it goes. The archive has the source of 29 Dec 2026, its documents and a test image of the day before.
+
+**What goes.** The ring, the R5 GPU interface, reset, power and page tables of `intel_extreme` (`intel_gpu*`), its tests at the start, the settings `intel_ring`, `intel_fence`, `intel_kernel` and `intel_power`, the stick modes `i8`, `intel` and `p6x1d` to `p6x1h`, and their checks. A setting that is still in someone's file does nothing.
+
+**What stays.** The screen side of `intel_extreme` and the module with which it shares the card, `r5gpu` for `radeon_hd`, the Intel part of the R5 DRM library, and Haiku's old ring for older cards.
+
+**Tested.** On a PC: `test-intel-share.cpp`, `test-intel-gart.cpp`, `test-intel-icelake-pll.cpp` and `test-r5-shell.cpp` passed, and `check-pre-stick.py --paper` walked every stick mode that is left. `intel_extreme` and `intel_gpu` built and linked with `jam` in a copy of the Haiku tree, and no name of the removed files is left in `intel_extreme`.
+
+**Limits.** Not in an image and not on a card. Without Intel's own driver a Comet Lake computer draws with the processor after this.
+
 ## 2026-12-30 - AMD: memory limits a program, not 512 buffers
 
 **Why.** `radeon_hd` let one program hold 512 buffers and all programs together 1024, and at most a quarter of the computer's memory (#6385, #6444). app_server makes more buffers with every window. On Intel the desktop ran into such a number and stopped drawing on the GPU (#6383). On AMD that has not been seen.
@@ -28,6 +40,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 **Tested.** On a PC: `test-r5-shell.cpp` gives R5's own core and the shell the same calls and now also runs the limits of the core (tables that grow, the part of app_server, a program that says it is app_server, a child of app_server). `test-r5-share.cpp`, `test-r5-gpu.cpp`, `test-r5-gpu-checks.cpp`, `test-r5-rings.cpp`, `test-r5-hang.cpp`, `test-r5-sched.cpp` and `test-r5-vm-pool.cpp` passed. `radeon_hd` and `intel_extreme` built and linked with `jam` in a copy of the Haiku tree.
 
 **Limits.** Not in an image and not on a card. One program can use about 2 GB of the computer's memory at the same time on AMD, because its page tables have 1024 pages; that was so. Memory of the card (VRAM) keeps its own limit.
+
 ## 2026-12-30 - Video by AMD's own driver, off by default
 
 **What was missing.** AMD's own driver gave programs no engine for video. A job for that engine is a list of writes to registers on VCN 2 and 3, and nothing in Linux checks that list (#6265).
@@ -43,18 +56,6 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 **Tested.** On a PC, with `amdgpu` on the made-up card of VCN 2.2: jobs from two programs, jobs that must be refused, commands that change after the check, too many jobs at once, a job that hangs, and a program that ends while its jobs run. A card without a video engine starts and draws without a ring for video. The answers of the DRM library were tested for all three names. The driver compiles and links with R5's compiler.
 
 **Limits.** No card has decoded a picture this way yet, and it stays off. The made-up card has VCN 2.2 only; for the newer engines the lists were tested by themselves. Without the `vcn` firmware file AMD's driver does not start at all, as in Linux; the package has the file. What AMD's firmware does with a wrong message inside a job is not known. `docs/design/VIDEO-DECODE.md`, section 3, has the details.
-
-## 2026-12-29 - R5's own drawing driver for Intel leaves R5
-
-**Why.** The owner decided on 29 Dec 2026: when Intel's own driver works on a card and is on by default, R5's own drawing driver for that card goes to the archive. It knew one card, Comet Lake (`8086:9b41`), so all of it goes. The archive has the source of 29 Dec 2026, its documents and a test image of the day before.
-
-**What goes.** The ring, the R5 GPU interface, reset, power and page tables of `intel_extreme` (`intel_gpu*`), its tests at the start, the settings `intel_ring`, `intel_fence`, `intel_kernel` and `intel_power`, the stick modes `i8`, `intel` and `p6x1d` to `p6x1h`, and their checks. A setting that is still in someone's file does nothing.
-
-**What stays.** The screen side of `intel_extreme` and the module with which it shares the card, `r5gpu` for `radeon_hd`, the Intel part of the R5 DRM library, and Haiku's old ring for older cards.
-
-**Tested.** On a PC: `test-intel-share.cpp`, `test-intel-gart.cpp`, `test-intel-icelake-pll.cpp` and `test-r5-shell.cpp` passed, and `check-pre-stick.py --paper` walked every stick mode that is left. `intel_extreme` and `intel_gpu` built and linked with `jam` in a copy of the Haiku tree, and no name of the removed files is left in `intel_extreme`.
-
-**Limits.** Not in an image and not on a card. Without Intel's own driver a Comet Lake computer draws with the processor after this.
 
 ## 2026-12-29 - Intel's own driver draws and decodes video by default on Comet Lake
 
