@@ -1383,6 +1383,12 @@ fssh_cache_abort_sub_transaction(void* _cache, int32_t id)
 				// transaction did - we need to revert from the original data
 				fssh_memcpy(block->current_data, block->original_data,
 					cache->block_size);
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 Augustin Cavalier (Haiku commit 188dac8a88)
+				// SPDX-License-Identifier: MIT
+				cache->Free(block->original_data);
+				block->original_data = NULL;
+				// SPDX-SnippetEnd
 			}
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -1400,8 +1406,6 @@ fssh_cache_abort_sub_transaction(void* _cache, int32_t id)
 			transaction->num_blocks--;
 
 			if (block->previous_transaction == NULL) {
-				cache->Free(block->original_data);
-				block->original_data = NULL;
 				block->is_dirty = false;
 
 				if (block->ref_count == 0) {

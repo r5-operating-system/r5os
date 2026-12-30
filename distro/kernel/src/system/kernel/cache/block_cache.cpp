@@ -3996,6 +3996,12 @@ cache_abort_sub_transaction(void* _cache, int32 id)
 				// The block might not have original data if was empty
 				memcpy(block->current_data, block->original_data,
 					cache->block_size);
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 Augustin Cavalier (Haiku commit 188dac8a88)
+				// SPDX-License-Identifier: MIT
+				cache->Free(block->original_data);
+				block->original_data = NULL;
+				// SPDX-SnippetEnd
 			}
 
 			if (last != NULL)
@@ -4008,8 +4014,6 @@ cache_abort_sub_transaction(void* _cache, int32 id)
 			transaction->num_blocks--;
 
 			if (block->previous_transaction == NULL) {
-				cache->Free(block->original_data);
-				block->original_data = NULL;
 				// SPDX-SnippetBegin
 				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 				// SPDX-License-Identifier: MIT

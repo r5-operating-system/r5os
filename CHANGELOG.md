@@ -12,6 +12,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-30 - Block cache: a change that was taken back leaves no old copy behind
+
+- **Problem (#6504):** a file system can start a small change inside a larger one and take only the small one back. The block cache then put the old contents back, but kept its own copy of them when the block also belonged to an earlier change that was not on the disk yet. The next change of that block then found an old copy already there and made no new one, so taking *that* change back could put back contents that were too old. Also, the block stayed "to be written" after it was written: it went to the disk again at the next sync, and could not be freed when memory was low.
+- **What changed:** `cache_abort_sub_transaction()` frees the copy directly after it is put back, whether or not there is an earlier change. This is Haiku's own repair, commit 188dac8a88 by Augustin Cavalier. `fs_shell` has a copy of the block cache with the same fault, and the same repair.
+- **Why it is safe:** after the copy is put back, the current contents are the same as the copy, so the earlier change still writes the right thing. Nobody else reads the copy at that moment: the abort waits until no write is busy.
+- **Tested:** on a PC, with `bfs_shell` on both block caches: a new test (`r5cacheabort`) fails on the code from before this and passes now, and so do the other BFS tests, power cuts included (359 parts). `block_cache.cpp` compiles with R5's compiler without warnings.
+- **Limits:** not started on a computer or in QEMU yet.
+
 ## 2026-12-30 - AMD's own driver knows every card from 2012 on, off by default
 
 **What was missing.** AMD's own driver was only looked at for the graphics chip of the test computer. For other cards R5 refused some questions, or gave a wrong answer (#6400).

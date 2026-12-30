@@ -49,6 +49,9 @@
 										and when it does that again
 		r5cachesplit <image>			splits a transaction of the block cache, with
 										that file as the disk
+		r5cacheabort <image>			takes a change of the block cache back, to a
+										block that waits to be written, with that
+										file as the disk
 */
 
 
@@ -902,6 +905,76 @@ command_cache_split(int argc, const char* const* argv)
 }
 
 
+/*!	The block cache alone, with \a argv[1] as the disk. A block of a finished
+	change, which is not written yet, is changed in a sub transaction, and that one
+	is aborted. The disk has to get what the finished change wrote, once: with that,
+	the block has no changes any more. So a second sync must leave alone what is put
+	on the disk in between.
+*/
+static status_t
+command_cache_abort(int argc, const char* const* argv)
+{
+	if (argc != 2)
+		return B_BAD_VALUE;
+
+	const size_t size = 2048;
+	const off_t number = 3;
+	int fd = open(argv[1], O_RDWR);
+	if (fd < 0)
+		return errno;
+	void* cache = block_cache_create(fd, 16, size, false);
+	if (cache == NULL) {
+		close(fd);
+		return B_NO_MEMORY;
+	}
+
+	int32 written = 0;
+	int32 id = cache_start_transaction(cache);
+	void* block = block_cache_get_writable(cache, number, id);
+	if (block != NULL) {
+		memset(block, 'p', size);
+		block_cache_put(cache, number);
+	}
+	cache_end_transaction(cache, id, cache_split_written, &written);
+
+	id = cache_start_transaction(cache);
+	cache_start_sub_transaction(cache, id);
+	block = block_cache_get_writable(cache, number, id);
+	if (block != NULL) {
+		memset(block, 's', size);
+		block_cache_put(cache, number);
+	}
+	cache_abort_sub_transaction(cache, id);
+
+	char inCache = 0;
+	const void* reverted = block_cache_get(cache, number);
+	if (reverted != NULL) {
+		inCache = *(const char*)reverted;
+		block_cache_put(cache, number);
+	}
+
+	char first = 0;
+	char second = 0;
+	const char other = 'o';
+	block_cache_sync(cache);
+	read_pos(fd, number * size, &first, 1);
+	write_pos(fd, number * size, &other, 1);
+	block_cache_sync(cache);
+	read_pos(fd, number * size, &second, 1);
+
+	// (the shell's own cache only forgets a listener that has a hook)
+	int32 rest = 0;
+	cache_end_transaction(cache, id, cache_split_written, &rest);
+	block_cache_delete(cache, true);
+	close(fd);
+
+	printf("r5cacheabort: %d in the cache, %d after a sync, %d after another, "
+		"told %d times\n", inCache, first, second, (int)written);
+	return inCache == 'p' && first == 'p' && second == other && written == 1
+		? B_OK : B_BAD_DATA;
+}
+
+
 static status_t
 command_stop_check(int argc, const char* const* argv)
 {
@@ -1043,6 +1116,7 @@ static struct RegisterLogCommands {
 			command_not_root, "r5notroot", "ask what only root may ask",
 			command_stop_check, "r5stopcheck", "start a check and stop it",
 			command_cache_split, "r5cachesplit", "split a change in the cache",
+			command_cache_abort, "r5cacheabort", "take a change back",
 			NULL);
 	}
 } sRegisterLogCommands;
