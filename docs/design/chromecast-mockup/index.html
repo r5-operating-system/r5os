@@ -1,0 +1,110 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+     SPDX-License-Identifier: MIT -->
+<html lang="en"><meta charset="utf-8"><title>Play on a TV (mockup)</title>
+<link rel="stylesheet" href="../tracker-window-mockup/tracker-window.css">
+<style>
+/* The window frame and the colours come from ../tracker-window-mockup/tracker-window.css. 1:1 at font size 12. */
+.d{--trk:rgba(255,255,255,.16);--err:#4a2b30;--errline:#8a4a52;--errink:#ffd9dc;--menubg:rgba(44,50,62,.8)}
+.l{--trk:rgba(20,20,20,.16);--err:#fdecec;--errline:#e3a5a8;--errink:#7c1d22;--menubg:rgba(247,248,250,.8)}
+.mo{--cr:8px;--mr:10px}.r5{--cr:0;--mr:0}
+.win .body{position:relative;top:0;margin-top:32px;height:calc(100% - 32px)}
+.g{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linejoin:round;stroke-linecap:round;flex:none;display:block}
+.g .f{fill:currentColor}
+/* MediaPlayer: black behind the film in every theme, as today */
+.film{flex:1;background:#000;color:#fff;position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;overflow:hidden;min-height:0}
+.film.pic{background:radial-gradient(circle at 72% 34%,#ffe2a8 0 26px,transparent 27px),linear-gradient(#2b2350 0,#8c4a6b 38%,#f0935a 60%,#22314f 60.4%,#0e1a30 100%)}
+.film .g{width:56px;height:56px;stroke-width:1.1;margin-bottom:8px;opacity:.9}
+.film b{font-size:15px;line-height:20px}.film span{color:#b9c0cc}
+.ctl{flex:none;padding:8px 10px 10px;background:var(--panel)}
+.glass .ctl{background:none}
+.seek,.keys{display:flex;align-items:center;gap:10px}.seek{height:20px;margin-bottom:6px}
+.trk{height:6px;background:var(--trk);position:relative;border-radius:3px;flex:1}
+.trk i{position:absolute;left:0;top:0;bottom:0;background:var(--accent);border-radius:3px}
+.trk u{position:absolute;top:-4px;width:14px;height:14px;margin-left:-7px;border-radius:50%;background:var(--ctl);border:1px solid var(--ctlline)}
+.d .trk u{background:#e4e9f1;border-color:#e4e9f1}
+.time{white-space:nowrap;font-variant-numeric:tabular-nums;color:var(--ink)}
+.grp{display:flex}.grp span,.ib{width:34px;height:26px;border:1px solid var(--ctlline);background:var(--ctl);display:flex;align-items:center;justify-content:center;color:var(--ink)}
+.grp span+span{border-left:0}.grp span:first-child{border-radius:var(--rf) 0 0 var(--rf)}.grp span:last-child{border-radius:0 var(--rf) var(--rf) 0}
+.grp svg{width:12px;height:12px;fill:currentColor}
+.ib{border-radius:var(--rf);margin-left:auto}.ib.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.dim{opacity:.4}
+/* the window that asks where to play */
+.ask{padding:14px;display:flex;flex-direction:column;gap:10px;flex:1;min-height:0}
+.ask p{margin:0;color:var(--sub)}.glass .ask p{color:var(--ink)}
+.lst{flex:1;min-height:0;border:1px solid var(--field);background:var(--doc);border-radius:var(--cr);overflow:hidden}
+.lst div{height:30px;display:flex;align-items:center;gap:9px;padding:0 12px;white-space:nowrap}
+.lst div span{margin-left:auto;color:var(--sub)}.lst .sel{background:var(--band)}
+.lst.empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;text-align:center;color:var(--sub);padding:0 26px}
+.lst.empty b{color:var(--ink)}
+.foot{display:flex;gap:8px;justify-content:flex-end;align-items:center}
+.foot .busy{margin-right:auto;color:var(--sub);display:flex;gap:8px;align-items:center}.glass .foot .busy{color:var(--ink)}
+.spin{width:12px;height:12px;border:2px solid var(--trk);border-top-color:var(--accent);border-radius:50%}
+.btn{white-space:nowrap;color:var(--ink)}.btn.acc{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:700}
+.btn.no{opacity:.45}
+.err{flex:none;margin:10px 10px 0;padding:9px 12px;border:1px solid var(--errline);background:var(--err);color:var(--errink);border-radius:var(--cr);display:flex;align-items:center;gap:8px}
+.err div{flex:1}.err b{display:block}
+/* Deskbar */
+.dbar{position:absolute;left:290px;bottom:10px;width:700px;height:40px;background:var(--panel);border:1px solid var(--edge);border-radius:20px;display:flex;align-items:center;justify-content:flex-end;gap:12px;padding:0 18px}
+.fx .dbar,.fx .pop2{box-shadow:0 5px 16px rgba(0,0,0,.3)}
+.glass .dbar{background:var(--glass);backdrop-filter:blur(14px) saturate(1.2)}
+.dbar .hit{padding:4px;margin:-4px;border-radius:6px;background:color-mix(in srgb,var(--ink) 14%,transparent)}
+.pop2{position:absolute;right:300px;bottom:58px;width:290px;background:var(--chrome);border:1px solid var(--ctlline);border-radius:var(--mr);padding:5px 0}
+.glass .pop2{background:var(--menubg);backdrop-filter:blur(14px) saturate(1.2)}
+.pop2 div{height:24px;display:flex;align-items:center;padding:0 14px 0 30px;position:relative;white-space:nowrap}
+.pop2 .hd{padding-left:14px;font-weight:700}.pop2 .q{color:var(--sub)}.glass .pop2 .q{color:color-mix(in srgb,var(--ink) 75%,transparent)}
+.pop2 hr{border:0;border-top:1px solid var(--hair);margin:5px 0}.pop2 .ck:before{content:"";position:absolute;left:13px;top:6px;width:4px;height:8px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg)}
+</style>
+<div id="nav"></div><div id="root"></div>
+<script>
+// #<case>-<theme>-<mode>-<fx>[,shot]   e.g. #choose-r5-l-glass,shot      All names are made up.
+// R5's own symbol: a screen on a foot with a play sign. It is not Google's Cast button.
+const TV='<svg class="g" viewBox="0 0 24 24"><path d="M3 4H21V17H3ZM8 20.5H16"/><path class="f" d="M10 7.5V13.5L15 10.5Z"/></svg>';
+const PC='<svg class="g" viewBox="0 0 24 24"><path d="M5 5H19V15H5ZM2.5 19H21.5"/></svg>';
+const SPK='<svg class="g" viewBox="0 0 24 24"><path d="M6 3H18V21H6Z"/><circle cx="12" cy="14.5" r="3.4"/><circle class="f" cx="12" cy="7" r="1"/></svg>';
+const AIR='<svg class="g" viewBox="0 0 24 24"><path d="M6 17H3V4H21V17H18"/><path class="f" d="M12 14.5L17 20.5H7Z"/></svg>';
+const VOL='<svg class="g" viewBox="0 0 24 24"><path d="M4 9.5H7.5L12 5.5V18.5L7.5 14.5H4ZM15 9.5Q17 12 15 14.5M17.8 7Q21.5 12 17.8 17"/></svg>';
+const NET='<svg class="g" viewBox="0 0 24 24"><path d="M3 9.5Q12 2 21 9.5M6 13Q12 8 18 13M9 16.4Q12 14 15 16.4"/><circle class="f" cx="12" cy="19.2" r=".9"/></svg>';
+const s=d=>`<svg viewBox="0 0 12 12"><path d="${d}"/></svg>`;
+const PLAY=s("M2 0L12 6L2 12Z"),PAUSE=s("M1 0H5V12H1ZM7 0H11V12H7Z"),STOP=s("M1 1H11V11H1Z"),PREV=s("M0 0H2V12H0ZM12 0V12L3 6Z"),NEXT=s("M10 0H12V12H10ZM0 0V12L9 6Z"),RW=s("M6 0V12L0 6ZM12 0V12L6 6Z"),FF=s("M0 0V12L6 6ZM6 0V12L12 6Z");
+const NAME="Harbour lights.mp4", DEV="Living room TV";
+const CASES={
+ choose:["Choose where to play","The window asks once. The list fills while R5 searches"],
+ play:["Playing on the TV","The same controls now work the TV"],
+ none:["No device found","It keeps searching while the window is open"],
+ gone:["The TV went away","The film keeps its place"],
+ format:["The TV can't play this file","R5 says so before it sends anything, when it can know"],
+ deskbar:["From the Deskbar","One place for the TV and for AirPlay, also after MediaPlayer is closed"]};
+const sq=w=>`<i class="sq" style="left:10px;top:9px;width:15px;height:15px"></i>`+(w?`<i class="sq" style="left:226px;top:8px;width:9px;height:9px"></i><i class="sq" style="left:230px;top:12px;width:12px;height:12px"></i>`:"");
+function win(x,y,w,h,title,inner,o={}){
+ return `<div class="win new ${o.inact?"inact":""}" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px"><div class="tab">${sq(!o.dialog)}<b>${title}</b></div><div class="body"><div class="inner">${inner}</div></div></div>`;
+}
+function player(o){
+ const film=o.film||`<div class="film pic"></div>`, p=o.pos;
+ return win(280,70,720,560,NAME,`<div class="menu"><span>MediaPlayer</span><span>Audio</span><span>Video</span><span>Attributes</span></div>${o.err||""}${o.err?'<div style="height:10px;flex:none"></div>':""}${film}
+ <div class="ctl"><div class="seek ${o.off?"dim":""}"><div class="trk"><i style="width:${p}%"></i><u style="left:${p}%"></u></div><span class="time">0:41:12 / 1:38:05</span></div>
+ <div class="keys"><div class="grp ${o.off?"dim":""}"><span>${PREV}</span><span>${RW}</span><span>${o.playing?PAUSE:PLAY}</span><span>${STOP}</span><span>${FF}</span><span>${NEXT}</span></div>
+ <span class="${o.off?"dim":""}" style="margin-left:8px">${VOL}</span><div class="trk ${o.off?"dim":""}" style="flex:none;width:130px"><i style="width:55%"></i><u style="left:55%"></u></div>
+ <span class="ib ${o.on?"on":""}">${TV}</span></div></div>`,o);
+}
+const row=(i,n,k,c)=>`<div class="${c||""}">${i}${n}<span>${k}</span></div>`;
+const ask=(list,foot)=>win(450,210,380,316,"Play on",`<div class="ask"><p>Choose where to play this film.</p>${list}<div class="foot">${foot}</div></div>`,{dialog:1});
+const busy='<span class="busy"><i class="spin"></i>Searching…</span>';
+const err=(t,p,b)=>`<div class="err"><div><b>${t}</b>${p}</div>${b}</div>`;
+const SC={
+ choose:()=>player({pos:42,inact:1})+ask(`<div class="lst">${row(PC,"This computer","")}${row(TV,DEV,"Chromecast","sel")}${row(TV,"Bedroom TV","Google TV Streamer")}${row(SPK,"Kitchen","Sound only","dim")}</div>`,busy+'<span class="btn">Cancel</span><span class="btn acc">Play</span>'),
+ none:()=>player({pos:42,inact:1})+ask(`<div class="lst empty"><b>No devices found</b>Turn on the TV, and connect it to the same network as this computer.</div>`,busy+'<span class="btn">Cancel</span><span class="btn acc no">Play</span>'),
+ play:()=>player({pos:42,on:1,playing:1,film:`<div class="film">${TV}<b>Playing on ${DEV}</b><span>Harbour lights</span></div>`}),
+ gone:()=>player({pos:42,off:1,err:err(`${DEV} can't be reached`,"The film stopped at 0:41:12.",'<span class="btn">Play here</span><span class="btn acc">Try again</span>'),film:`<div class="film">${TV}<b>Not connected</b><span>Harbour lights</span></div>`}),
+ format:()=>player({pos:42,err:err(`${DEV} can't play this file`,"It has a kind of video that the TV doesn't know.",'<span class="btn">Choose another device</span><span class="btn acc">Play here</span>')}),
+ deskbar:()=>`<div class="pop2"><div class="hd">${DEV}</div><div class="q">Harbour lights, 0:41:12</div><div>Pause</div><div>Stop</div><hr><div class="hd">Play this computer's sound on</div><div class="ck">This computer</div><div>Study speaker (AirPlay)</div><hr><div class="q">AirPlay can play on this computer</div></div><div class="dbar"><span class="hit">${TV}</span>${NET}${VOL}<span>21:14</span></div>`
+};
+function show(){
+ const [k,shot]=(location.hash.slice(1)||"choose-r5-l-glass").split(","),v=k.split("-"),[name,theme,mode,fx]=v;
+ document.body.className=shot?"shot":"";
+ root.innerHTML=`<div class="desk ${theme} ${mode} ${fx==="glass"?"glass fx":"flat"}" style="width:1280px;height:800px">${SC[name]()}<div class="cap" style="left:16px;top:14px">${CASES[name][0]} <span>${CASES[name][1]}. ${{r5:"R5",mo:"R5 Modern"}[theme]}, ${mode==="l"?"light":"dark"}, ${fx==="glass"?"glass":"without a graphics card"}</span></div></div>`;
+ const opt=(i,l)=>l.map(([x,t])=>{const p=[...v];p[i]=x;return `<button class="${v[i]===x?"on":""}" onclick="location.hash='${p.join("-")}'">${t}</button>`}).join("");
+ nav.innerHTML="<b>Case</b>"+opt(0,Object.keys(CASES).map(c=>[c,CASES[c][0]]))+"<b>Theme</b>"+opt(1,[["r5","R5"],["mo","R5 Modern"]])+"<b>Mode</b>"+opt(2,[["l","Light"],["d","Dark"]])+"<b>Glass</b>"+opt(3,[["glass","On"],["flat","No graphics card"]]);
+}
+onhashchange=show;show();
+</script></html>

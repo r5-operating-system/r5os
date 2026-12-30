@@ -12,6 +12,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-30 - Play on a Chromecast: research, plan and mockup
+
+**What was missing.** R5 can send the sound of the computer to an AirPlay speaker. It cannot play a film, song or picture on a Chromecast. The owner asked for that.
+
+**What changed.** Only documents: `docs/design/CHROMECAST.md` with how casting works, what R5 has and misses, the licences, Google's terms, the safety of a small file server on the home network, a plan in steps and a test plan. The mockup is `docs/design/chromecast-mockup/index.html`.
+
+**Limits.** No program code. No device was contacted. What a real device asks from the file server, and what Google's terms mean for a sender without its SDK, is open; the document says so.
+
 ## 2026-12-30 - Network shares: the password is in your own key store, and a share runs as you
 
 - **Problem (#5151):** a network share with a user name and a password could not be saved ("Permission denied"). The mount server runs as uid 0 and asked the key store of the person who is signed in, which only answers that person. `smbfs` would have been refused in the same way, and what a server sends was read as uid 0.
