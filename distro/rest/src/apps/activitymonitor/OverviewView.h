@@ -15,7 +15,6 @@
 
 
 class BColumn;
-class BColumnListView;
 class BGroupLayout;
 class BRow;
 
@@ -32,7 +31,6 @@ public:
 	virtual	void				AttachedToWindow();
 	virtual	void				DetachedFromWindow();
 	virtual	void				MessageReceived(BMessage* message);
-	virtual	void				FrameResized(float width, float height);
 
 			// Nothing is read while the page is not on the screen.
 			void				SetActive(bool active);
@@ -42,13 +40,13 @@ private:
 			class StatusCard;
 			class ValueCard;
 			class SystemCard;
+			class ProgramList;
 
 			void				_Update();
 			void				_UpdateStatus(const OverviewData& data);
 			void				_UpdateParts(const OverviewData& data);
 			void				_UpdateSystem(const OverviewData& data);
 			void				_UpdatePrograms(const OverviewData& data);
-			void				_FitColumns();
 
 			OverviewReader*		fReader;
 			bool				fActive;
@@ -62,7 +60,7 @@ private:
 			ValueCard*			fMemory;
 			SystemCard*			fSystem;
 
-			BColumnListView*	fPrograms;
+			ProgramList*		fPrograms;
 			std::vector<BColumn*> fColumns;
 			std::map<team_id, BRow*> fRows;
 			bool				fHasCards;

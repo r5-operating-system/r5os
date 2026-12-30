@@ -581,7 +581,7 @@ void
 ActivityWindow::_AddCard(ActivityView* view)
 {
 	BAppearanceKit::BCard* card = new BAppearanceKit::BCard("graph",
-		BAppearanceKit::B_CARD_PANEL);
+		BAppearanceKit::B_CARD_DOCUMENT);
 	BGroupLayout* cardLayout = dynamic_cast<BGroupLayout*>(card->GetLayout());
 
 	BStringView* title = new BStringView("title", "");

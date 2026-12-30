@@ -122,6 +122,32 @@ team_memory(team_id team, bool isAppServer)
 }
 
 
+/*!	The times of a team of someone else are only for root, those of its
+	threads are for everyone. Adds what the threads did since the last call to
+	\a busy, so that it does not go down when a thread ends.
+*/
+static bool
+add_thread_times(team_id team, std::map<thread_id, bigtime_t>& threads,
+	bigtime_t& busy)
+{
+	std::map<thread_id, bigtime_t> now;
+	int32 cookie = 0;
+	thread_info info;
+	while (get_next_thread_info(team, &cookie, &info) == B_OK) {
+		bigtime_t time = info.user_time + info.kernel_time;
+		now[info.thread] = time;
+		std::map<thread_id, bigtime_t>::iterator before
+			= threads.find(info.thread);
+		busy += before == threads.end() ? time
+			: max_c((bigtime_t)0, time - before->second);
+	}
+	if (now.empty())
+		return false;
+	threads.swap(now);
+	return true;
+}
+
+
 static team_id
 find_app_server()
 {
@@ -508,11 +534,6 @@ OverviewReader::_ReadProgram(OverviewData& data, team_id team,
 			return;
 	}
 
-	team_usage_info usage;
-	if (get_team_usage_info(team, B_TEAM_USAGE_SELF, &usage) != B_OK)
-		return;
-	bigtime_t busy = usage.user_time + usage.kernel_time;
-
 	std::map<team_id, Program>::iterator found = fPrograms.find(team);
 	bool isNew = found == fPrograms.end();
 	if (isNew) {
@@ -527,12 +548,20 @@ OverviewReader::_ReadProgram(OverviewData& data, team_id team,
 				program.name = app.ref.name;
 			}
 		}
-		program.busy = busy;
+		program.busy = 0;
 		program.cardBusy = 0;
 		found = fPrograms.insert(std::make_pair(team, program)).first;
 	}
 	Program& program = found->second;
 	program.seen = true;
+
+	bigtime_t busy = program.busy;
+	team_usage_info usage;
+	bool hasTimes = true;
+	if (get_team_usage_info(team, B_TEAM_USAGE_SELF, &usage) == B_OK)
+		busy = usage.user_time + usage.kernel_time;
+	else
+		hasTimes = add_thread_times(team, program.threads, busy);
 
 	OverviewProgram entry;
 	entry.team = team;
@@ -542,7 +571,7 @@ OverviewReader::_ReadProgram(OverviewData& data, team_id team,
 	entry.video = OVERVIEW_NONE;
 	entry.memory = team_memory(team, isDesktop);
 	entry.load = -1;
-	if (!isNew && fPreviousTime != 0 && fTime > fPreviousTime
+	if (hasTimes && !isNew && fPreviousTime != 0 && fTime > fPreviousTime
 		&& busy >= program.busy) {
 		// of all processors, so that the programs add up to the load above
 		entry.load = min_c(1.0f, float(double(busy - program.busy)

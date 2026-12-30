@@ -8,6 +8,7 @@
 
 #include <math.h>
 #include <string.h>
+#include <strings.h>
 
 #include <Application.h>
 #include <Bitmap.h>
@@ -15,7 +16,6 @@
 #include <Clipboard.h>
 #include <ColumnListView.h>
 #include <ColumnTypes.h>
-#include <ControlLook.h>
 #include <DurationFormat.h>
 #include <GridLayout.h>
 #include <GroupLayout.h>
@@ -28,6 +28,7 @@
 #include <Window.h>
 
 #include <Card.h>
+#include <OverlayScrollView.h>
 #include <PowerRoster.h>
 #include <R5Icons.h>
 #include <R5UI.h>
@@ -325,12 +326,27 @@ private:
 // #pragma mark - the list
 
 
+/*!	The second order: by name, then the oldest first. Without it programs with
+	the same load change places at every reading.
+*/
+static int
+compare_programs(const char* firstName, team_id first, const char* secondName,
+	team_id second)
+{
+	int order = strcasecmp(firstName, secondName);
+	if (order != 0)
+		return order;
+	return first < second ? -1 : first > second ? 1 : 0;
+}
+
+
 class IconField : public BStringField {
 public:
-	IconField(const char* text, BBitmap* icon)
+	IconField(const char* text, BBitmap* icon, team_id team)
 		:
 		BStringField(text),
-		fIcon(icon)
+		fIcon(icon),
+		fTeam(team)
 	{
 	}
 
@@ -340,9 +356,11 @@ public:
 	}
 
 	const BBitmap* Icon() const { return fIcon; }
+	team_id Team() const { return fTeam; }
 
 private:
 	BBitmap*	fIcon;
+	team_id		fTeam;
 };
 
 
@@ -372,23 +390,38 @@ public:
 	{
 		return BStringColumn::GetPreferredWidth(field, parent) + px(22);
 	}
+
+	virtual int CompareFields(BField* first, BField* second)
+	{
+		IconField* a = static_cast<IconField*>(first);
+		IconField* b = static_cast<IconField*>(second);
+		return compare_programs(a->String(), a->Team(), b->String(),
+			b->Team());
+	}
 };
 
 
 //! A text that sorts by the number behind it.
 class NumberField : public BStringField {
 public:
-	NumberField(const char* text, double number)
+	NumberField(const char* text, double number, const char* program,
+		team_id team)
 		:
 		BStringField(text),
-		fNumber(number)
+		fNumber(number),
+		fProgram(program),
+		fTeam(team)
 	{
 	}
 
 	double Number() const { return fNumber; }
+	const char* Program() const { return fProgram.String(); }
+	team_id Team() const { return fTeam; }
 
 private:
 	double	fNumber;
+	BString	fProgram;
+	team_id	fTeam;
 };
 
 
@@ -403,9 +436,14 @@ public:
 
 	virtual int CompareFields(BField* first, BField* second)
 	{
-		double a = static_cast<NumberField*>(first)->Number();
-		double b = static_cast<NumberField*>(second)->Number();
-		return a < b ? -1 : a > b ? 1 : 0;
+		NumberField* a = static_cast<NumberField*>(first);
+		NumberField* b = static_cast<NumberField*>(second);
+		if (a->Number() != b->Number())
+			return a->Number() < b->Number() ? -1 : 1;
+		// The other way around: the list turns it over when the highest
+		// number is first, and then the names go from A to Z.
+		return compare_programs(b->Program(), b->Team(), a->Program(),
+			a->Team());
 	}
 };
 
@@ -622,12 +660,60 @@ private:
 };
 
 
+// #pragma mark - ProgramList
+
+
+//! The names get the width that the numbers leave.
+class OverviewView::ProgramList : public BColumnListView {
+public:
+	ProgramList()
+		:
+		BColumnListView("programs", B_NAVIGABLE, B_PLAIN_BORDER, false)
+	{
+	}
+
+	virtual void DoLayout()
+	{
+		BColumnListView::DoLayout();
+		FitColumns();
+	}
+
+	void FitColumns()
+	{
+		if (CountColumns() == 0)
+			return;
+		// The rows begin after the latch margin, and the list keeps 8 pixels
+		// at the right (kRightMargin in ColumnListView.cpp).
+		float width = ScrollView()->Bounds().Width() - LatchWidth() - 8;
+		BColumn* name = NULL;
+		for (int32 i = 0; i < CountColumns(); i++) {
+			BColumn* column = ColumnAt(i);
+			if (column->LogicalFieldNum() == kNameColumn)
+				name = column;
+			else if (column->IsVisible())
+				width -= column->Width() + 1;
+		}
+		if (name == NULL)
+			return;
+		width = max_c(name->MinWidth(), floorf(width));
+		if (width == name->Width())
+			return;
+		name->SetWidth(width);
+		// Not Refresh(): that draws at once, and this can be in a layout.
+		BView* title = FindView("title_view");
+		if (title != NULL)
+			title->Invalidate();
+		ScrollView()->Invalidate();
+	}
+};
+
+
 // #pragma mark - OverviewView
 
 
 OverviewView::OverviewView()
 	:
-	BView("overview", B_FRAME_EVENTS),
+	BView("overview", 0),
 	fReader(NULL),
 	fActive(false),
 	fHasCards(false)
@@ -674,8 +760,7 @@ OverviewView::OverviewView()
 	fSystem->AddRow(B_TRANSLATE("Power use"));
 	layout->AddView(fSystem, 0);
 
-	fPrograms = new BColumnListView("programs", B_NAVIGABLE, B_PLAIN_BORDER,
-		false);
+	fPrograms = new ProgramList();
 	fPrograms->SetExplicitMinSize(BSize(0, px(100)));
 	fPrograms->SetExplicitPreferredSize(BSize(0, px(140)));
 	fPrograms->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNLIMITED));
@@ -690,7 +775,9 @@ OverviewView::OverviewView()
 	fPrograms->SetColumnVisible(fColumns[kCardColumn], false);
 	fPrograms->SetColumnVisible(fColumns[kVideoColumn], false);
 	fPrograms->SetSortColumn(fColumns[kLoadColumn], false, false);
-	layout->AddView(fPrograms, 1);
+	// Its bar shows only when there is something to scroll.
+	layout->AddView(new BAppearanceKit::BOverlayScrollView("programs scroll",
+		fPrograms, 0, false, true, B_NO_BORDER), 1);
 }
 
 
@@ -707,7 +794,6 @@ OverviewView::AttachedToWindow()
 	if (fReader == NULL)
 		fReader = new OverviewReader(BMessenger(this));
 	fReader->SetActive(fActive);
-	_FitColumns();
 }
 
 
@@ -738,14 +824,6 @@ OverviewView::MessageReceived(BMessage* message)
 			BView::MessageReceived(message);
 			break;
 	}
-}
-
-
-void
-OverviewView::FrameResized(float width, float height)
-{
-	BView::FrameResized(width, height);
-	_FitColumns();
 }
 
 
@@ -1007,20 +1085,24 @@ OverviewView::_UpdatePrograms(const OverviewData& data)
 		fHasCards = hasCards;
 		fPrograms->SetColumnVisible(fColumns[kCardColumn], hasCards);
 		fPrograms->SetColumnVisible(fColumns[kVideoColumn], hasCards);
-		_FitColumns();
+		fPrograms->FitColumns();
 	}
 
 	std::map<team_id, BRow*> gone(fRows);
 	for (size_t i = 0; i < data.programs.size(); i++) {
 		const OverviewProgram& program = data.programs[i];
 		gone.erase(program.team);
+		const char* name = program.isDesktop ? B_TRANSLATE("Desktop")
+			: program.name.String();
 
 		struct {
 			BString	text;
 			double	number;
 		} values[] = {
 			{ percent_text(program.load), roundf(program.load * 100) },
-			{ size_text(program.memory), (double)program.memory },
+			// nothing for a team of root: its areas are not for this user
+			{ program.memory > 0 ? size_text(program.memory) : BString(),
+				(double)program.memory },
 			{ percent_text(program.cardLoad),
 				roundf(program.cardLoad * 100) },
 			{ answer_text(program.video), (double)program.video }
@@ -1031,10 +1113,8 @@ OverviewView::_UpdatePrograms(const OverviewData& data)
 		bool isNew = row == NULL;
 		if (isNew) {
 			row = new BRow(px(22));
-			const char* name = program.isDesktop ? B_TRANSLATE("Desktop")
-				: program.name.String();
 			row->SetField(new IconField(name, r5_file_icon_bitmap(
-				program.path, px(16))), kNameColumn);
+				program.path, px(16)), program.team), kNameColumn);
 			fRows[program.team] = row;
 		}
 
@@ -1046,7 +1126,8 @@ OverviewView::_UpdatePrograms(const OverviewData& data)
 			if (field != NULL && text == field->String())
 				continue;
 			row->SetField(new NumberField(text,
-				values[column - kLoadColumn].number), column);
+				values[column - kLoadColumn].number, name, program.team),
+				column);
 			changed = true;
 		}
 		if (isNew)
@@ -1061,22 +1142,4 @@ OverviewView::_UpdatePrograms(const OverviewData& data)
 		delete old->second;
 		fRows.erase(old->first);
 	}
-}
-
-
-//! The names get the width that the numbers leave.
-void
-OverviewView::_FitColumns()
-{
-	float width = fPrograms->Bounds().Width() - be_control_look->GetScrollBarWidth(B_VERTICAL)
-		- px(4);
-	for (int32 i = kLoadColumn; i < fPrograms->CountColumns(); i++) {
-		if (fColumns[i]->IsVisible())
-			width -= fColumns[i]->Width() + 1;
-	}
-	width = max_c(px(80), floorf(width));
-	if (width == fColumns[kNameColumn]->Width())
-		return;
-	fColumns[kNameColumn]->SetWidth(width);
-	fPrograms->Refresh();
 }

@@ -129,6 +129,8 @@ private:
 				BString			name;
 				BString			path;
 				bigtime_t		busy;
+				std::map<thread_id, bigtime_t> threads;
+					// only of a team whose own times are not for this user
 				uint64			cardBusy;
 				bool			seen;
 			};

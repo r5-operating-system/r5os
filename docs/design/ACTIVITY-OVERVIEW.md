@@ -97,6 +97,8 @@ What to know:
 - A program's processor load is its part of all processors, so the programs add up to the load above. ProcessController counts per processor.
 - The load of a card is that of its busiest engine.
 - Memory of a program is what it can write to, as in ProcessController.
+- The desktop is a program of root. The kernel gives its own times and its memory only to root, so its load comes from the times of its threads, and its memory stays empty.
+- Programs with the same load are in the order of their names. The list has the overlay scroll bar (`BOverlayScrollView`).
 - A row that had a value keeps its place: a resting Intel card gives no clock, and the row shows a dash.
 - Intel has no temperature for the processor: the sensor there is that of the chipset, and it is left out.
 - A program that decodes films itself, without the Media Kit, is not under Video.
