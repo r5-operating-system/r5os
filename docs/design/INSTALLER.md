@@ -1,6 +1,8 @@
 # R5 installer: design and technical design
 
-Design only, 7 Dec 2026. Nothing here is built. The owner's choices of 23 Nov 2026 are in `docs/design/INSTALL-UPDATE.md`; the answers of 7 Dec 2026 below win where they differ (one is different: the layout). The mockup is `docs/design/installer-mockup/installer.html`: today's screens, every new screen, glass and Safe mode, the pill, the erase alert and the boot menu.
+**Built.** The installer (`distro/rest/src/apps/installer`, `distro/installcore`) came out with Alpha 1 on 11 Dec 2026, the recovery system is `distro/rest/src/apps/recovery`, and installing next to Windows followed on 14 and 23 Dec. This is the design of 7 Dec 2026; the mockup stays the specification. "Today" and "not built" below are of the date of their section.
+
+The owner's choices of 23 Nov 2026 are in `docs/design/INSTALL-UPDATE.md`; the answers of 7 Dec 2026 below win where they differ (one is different: the layout). The mockup is `docs/design/installer-mockup/installer.html`: today's screens, every new screen, glass and Safe mode, the pill, the erase alert and the boot menu.
 
 Every fact below carries a file. "Not found" means a search of `origin/main` at `a8427d41a4b` found nothing; it does not mean it cannot exist.
 
@@ -156,7 +158,7 @@ Order of looking: R5 libraries, then Haiku kits and apps, then new. "New" is onl
 | Save the log to the stick | `BFile` copy of the installer log to the stick's volume (the boot volume) | Haiku | Exists. The installer does not keep a log file today (`printf`/`ERR` only): writing one is new |
 | Carry language | `BLocaleRoster` writes `Locale settings` (`haiku/src/kits/locale/LocaleRosterData.cpp:452`) | Haiku Locale Kit | Exists; the installer copies that file to the target's user settings |
 | Carry keyboard | `Key_map` in the user settings (`haiku/src/preferences/keymap/Keymap.cpp:350`) | Haiku | Exists; copy the file |
-| Carry Wi-Fi | `BNetworkRoster::AddPersistentNetwork()` (`distro/network/netapi/NetworkRoster.cpp:233`) writes through net_server | `distro/network` | Exists for the running system; for the target, copy net_server's settings file. Which file and where the password is stored: to read before building (Wi-Fi password storage is plain text today, `docs/VPN-KIT.md`) |
+| Carry Wi-Fi | `BNetworkRoster::AddPersistentNetwork()` (`distro/network/netapi/NetworkRoster.cpp:233`) writes through net_server | `distro/network` | Exists for the running system; for the target, copy net_server's settings file. Which file and where the password is stored: to read before building |
 | Pill | Deskbar's Compact layout, `R5Deskbar::kLayoutCompact` | `distro/desktop/src/apps/deskbar/DeskbarStyle.h:57`, `DeskbarStyleViews.cpp` | Exists, inside Deskbar (app-private) |
 | Pill menu place | `TDeskbarMenu::_ModernLocation()`: beside the pebble, on the side facing the screen, tops level, 8 apart | `DeskbarStyleViews.cpp:1325` | Exists |
 | Wi-Fi, battery, clock in the pill | Tray replicants `NetworkStatusView`, `PowerStatusView`, the clock in `StatusView` | `distro/rest/src/apps/networkstatus`, `distro/desktop/src/apps/powerstatus`, `distro/desktop/src/apps/deskbar/StatusView.cpp` | Exist |
@@ -227,7 +229,7 @@ Nothing goes into `libbe`.
 | BitLocker (round 2) | Read the boot sector of every NTFS partition; with BitLocker R5 never opens it for writing and shows the Disk Management steps |
 | Hibernated Windows or Fast Startup (round 2) | `libntfs` already detects a hibernated volume; the check screen explains Shift + Shut down |
 | ntfsresize licence (round 2) | GPL-2.0-or-later, as a separate program started by the installer; source, `LICENSES/GPL-2.0`, `THIRD_PARTY_NOTICES.md` and `docs/LICENSING.md` in the same PR; never pasted into MIT code. Owner's go first. The existing gap: R5's NTFS driver (also ntfs-3g, GPL-2.0-or-later) is not in the notices yet |
-| Password in the clear | The account password goes only in a `BMessage` to `sudo_server` and is hashed there; the Wi-Fi password is stored as today (plain text, `docs/VPN-KIT.md`) and the overview does not show it |
+| Password in the clear | The account password goes only in a `BMessage` to `sudo_server` and is hashed there; the Wi-Fi password goes to the key store, which is encrypted since 24 Nov 2026 (`distro/keystore`), and the overview does not show it |
 | Restart while the stick is in | `BootNext` (step 3). Since 8 Dec 2026 the installer sets `BootNext`, so a restart with the stick still in starts the new disk on a UEFI computer; Done counts down 10 seconds and restarts, without waiting for the stick (answer 27) |
 
 ## 8. Decided after the design (owner, 7 Dec 2026)
@@ -398,7 +400,7 @@ Open, for the owner before the build brief:
 
 ### How recovery works (technical design, 8 Dec 2026)
 
-Design only. Lines marked *exists* name code that is in the tree today; everything else is new work. Nothing here has been built or tested.
+The design of 8 Dec 2026, built since (`distro/rest/src/apps/recovery`). Lines marked *exists* name code that was in the tree before it.
 
 **1. The partition (installer).**
 - `r5_prepare_whole_disk()` (`distro/rest/src/apps/installer/DiskPreparation.cpp`, *exists*) makes GPT, the EFI partition (FAT32) and one BFS partition. It gets one more step: a BFS partition of 6 GB (14 GB until 10 Dec 2026) at the end of the disk, named "R5 Recovery", with the R5 data in the BFS partition before it. "Choose a partition myself" asks for a second partition of at least 6 GB, or for 6 GB of free space next to the chosen one.

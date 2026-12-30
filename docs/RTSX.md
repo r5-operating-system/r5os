@@ -38,7 +38,7 @@ name once at attach: `rtsx: RTS5228 (10ec:5228), …` for the tested chip,
 
 | PCI id | Chip | Source | Level on R5 |
 |---|---|---|---|
-| `10ec:5228` | RTS5228 | clean-room spec | buildable; the 5625U boots are still to do |
+| `10ec:5228` | RTS5228 | clean-room spec | tested on the 5625U (stick 76, 22 Nov 2026): a card is found, taken out and found again (`docs/changelog/2026-W47.md`) |
 | `10ec:5209` | RTS5209 | OpenBSD | experimental: buildable, not tested on R5 |
 | `10ec:5227` | RTS5227 | OpenBSD | experimental: buildable, not tested on R5 |
 | `10ec:5229` | RTS5229 | OpenBSD | experimental: buildable, not tested on R5 |

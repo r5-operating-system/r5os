@@ -3,7 +3,7 @@
 
 # The Godot editor on R5 Operating System
 
-Design only, 14 Dec 2026. No code, no build. It works out step G8 of `docs/design/GODOT.md` ("The editor") and the steps G9 and G10 that hang off it: what the Godot editor (`target=editor`) needs beyond the game template that G0-G2 built, what R5 and Haiku already have for it, what is missing, and the steps to get there. The owner's four choices of 14 Dec 2026 are at the end.
+Design, 14 Dec 2026. **Built since:** the editor is an R5 package (20 Dec 2026, `distro/godot`), in Appsolutely. It works out step G8 of `docs/design/GODOT.md` ("The editor") and the steps G9 and G10 that hang off it: what the Godot editor (`target=editor`) needs beyond the game template that G0-G2 built, what R5 and Haiku already have for it, what is missing, and the steps to get there. The owner's four choices of 14 Dec 2026 are at the end.
 
 Sources. "GR:" is the fork `r5-operating-system/godot-r5`, branch `r5-4.8`, commit `98ebb13` (the G2 head; the pin in `distro/godot/godot-r5.ref` was `6ec13d0` when this was written and moves to the G2 commits with PR #5503). Paths under `platform/` other than `platform/r5`, and under `editor/`, `main/`, `core/`, `servers/`, `scene/`, `modules/` are Godot 4.8-stable code, unchanged in the fork. "HK:" is the Haiku tree in this repository (`haiku/`). Repository paths without a prefix are in this repository. Where something was not checked it says **not checked**.
 
