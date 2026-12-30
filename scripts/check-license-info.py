@@ -70,6 +70,7 @@ SECTIONS = {
     "USB audio and MIDI behavior from RenkuOS": ["RenkuOS", "Haiku"],
     "Desktop font and text fixes from RenkuOS": ["RenkuOS", "Haiku"],
     "Web font fixes from RenkuOS": ["RenkuOS", "Haiku"],
+    "Picture and text request fixes from RenkuOS": ["RenkuOS", "Haiku"],
     "ActivityMonitor temperatures from RenkuOS": ["RenkuOS", "Haiku"],
     "WebPositive fixes from RenkuOS": ["RenkuOS", "Haiku"],
     "Registrar fix from RenkuOS": ["RenkuOS", "Haiku"],

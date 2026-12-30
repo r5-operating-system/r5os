@@ -116,6 +116,12 @@ Location: `distro/app_server` (`ServerFont.h`, `font/FontCache.cpp`, `font/FontC
 
 The files stay Haiku's, MIT, copyright the authors named in each file. Ported from RenkuOS (RenkuOS/Source, MIT) commits `774c292e2b` and `afb1b2df0e` (#2372), copyright 2026 DruSatori, marked in SPDX snippets.
 
+### Picture and text request fixes from RenkuOS
+
+Location: `distro/rest/src/servers/app` (`ServerPicture.cpp`, `ServerPicture.h`, `ServerApp.cpp`) and `distro/desktop/src/servers/app/ServerWindow.cpp`.
+
+The files stay Haiku's, MIT, copyright the authors named in each file. Ported from RenkuOS (RenkuOS/Source, MIT) commits `89d3310e68` (#2433) and `ad6dd7ac1a` (#2462), copyright 2026 DruSatori, marked in SPDX snippets.
+
 ### ActivityMonitor temperatures from RenkuOS
 
 Location: `distro/rest/src/apps/activitymonitor` (`DataSource.cpp`, `DataSource.h`, `ActivityView.cpp`, `SystemInfo.cpp`, `SystemInfoHandler.cpp`).

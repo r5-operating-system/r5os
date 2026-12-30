@@ -66,6 +66,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Limits.** No card of these families has been started. GCN 1, Vega 10 to 20, RDNA 1 and RDNA 3.5 are only compiled. The made-up card draws nothing and does not read the tables of a program. app_server copies with the card on GFX 9.3 only. Nothing changed for a computer that does not turn AMD's own driver on.
 
+## 2026-12-30 - A copied picture or a broken text request no longer crashes the desktop
+
+- **Problem (#6503, found by RenkuOS):** a program could crash app_server, and the desktop with it. A copy of a picture did not have the pictures nested in it: what they draw was missing, and clipping to one of them read a list that was not there. In a request for the bounds of several strings, a string that was missing in the message was freed all the same. And a count below zero or far too large stopped app_server in the same way in other requests.
+- **Pictures:** a copy now has copies of its nested pictures. Pictures can be nested 64 levels deep, and one copy takes along at most 4096 pictures: the same picture nested twice on each level doubles the number each time. A picture that a program sends no longer stays in app_server until the program quits, and one that arrives incomplete is dropped.
+- **Requests:** `ServerApp.cpp` and `ServerWindow.cpp` check counts before they make an array of that size, for strings, glyphs, polygons and shapes, and answer with an error when the text is missing. The same goes for the size of a mouse pointer and of a bitmap that a program connects again, and for the font names of the menu settings. The path of a font that a program adds was never freed; it is now.
+- **Where it comes from:** pictures and the bounds of strings follow DruSatori's pull requests 2433 and 2462 of RenkuOS (MIT). The other checks are R5's.
+- **Tested:** `scripts/test-server-picture.sh` runs app_server's own `ServerPicture.cpp` on a PC. With the code from before this, clipping to a missing picture crashes and a copy does not play its nested pictures; now all cases pass. The changed files compile without a warning.
+- **Tested in QEMU:** the desktop, a picture inside a picture, clipping to a picture and a program's own pointer.
+- **Not tested:** the checks of the requests, which are only read and compiled.
+
 ## 2026-12-30 - Intel: one fault in the copy to the screen repaired, the streaks are still there
 
 - **Problem:** with Intel's own screen code and the card drawing (`intel-next screen`), everything that was just drawn had short horizontal streaks on the panel: a menu, an icon, the blue button. Seen on the test stick of 30 Dec. The logs of that start show no error; drawing, page flips and the pointer worked.
