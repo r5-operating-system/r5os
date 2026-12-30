@@ -120,6 +120,9 @@ status_t r5_screens_memory(uint64 bytes, uint64 alignment, uint64* _offset,
  * Returns how many, at most max. */
 uint32 r5_screens_modes(const core_output& output, r5_display_mode* modes,
 	uint32 max);
+/* The driver's name of the connector, as "DP-2", or "": then the outputs of a kind get
+ * numbers in the order of the list. */
+const char* r5_screens_name(const core_output& output);
 /* A picture for a flip ends before this offset. */
 uint64 r5_screens_memory_size();
 

@@ -177,9 +177,13 @@ lx_haiku_snooze(long long us)
 void
 lx_haiku_spin(long long us)
 {
-	long long end = lx_haiku_system_time() + us;
-	while (lx_haiku_system_time() < end)
-		;
+	/* to the nanosecond, as in Haiku.cpp */
+	struct timespec start, time;
+	clock_gettime(CLOCK_MONOTONIC, &start);
+	do {
+		clock_gettime(CLOCK_MONOTONIC, &time);
+	} while ((time.tv_sec - start.tv_sec) * 1000000000ll
+		+ time.tv_nsec - start.tv_nsec < us * 1000);
 }
 
 

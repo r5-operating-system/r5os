@@ -10,6 +10,8 @@ struct r5_core_card;
 
 /* a program that draws: what it asks of the driver */
 void amd_program(struct r5_core_card* card);
+/* the picture of the kernel's debugger; only with the screens */
+void amd_debugger(struct r5_core_card* card);
 
 
 #endif /* AMD_PROGRAM_H */

@@ -42,6 +42,9 @@ static r5_display_connector_info sMainInfo;
 static r5_display_mode sMainModes[kMaxModes];
 static uint32 sMainModeCount;
 static uint8* sMainBits;
+// of all memory from the driver, under the lock of r5_screens.cpp once it runs
+static area_id sAreas[32];
+static uint32 sAreaCount;
 
 
 // #pragma mark - what r5_screens.cpp asks for
@@ -78,9 +81,20 @@ r5_screens_memory(uint64 bytes, uint64 /*alignment*/, uint64* _offset,
 	const uint32 rowBytes = kRowPixels * 4;
 	status_t status = r5_display_kernel_buffer_create(sNode, kRowPixels,
 		(bytes + rowBytes - 1) / rowBytes, &buffer, (void**)_cpu, &area);
-	if (status == B_OK)
-		*_offset = buffer.gpuAddress;
-	return status;
+	if (status != B_OK)
+		return status;
+	// one that does not fit in the list goes with the program
+	if (sAreaCount < B_COUNT_OF(sAreas))
+		sAreas[sAreaCount++] = area;
+	*_offset = buffer.gpuAddress;
+	return B_OK;
+}
+
+
+const char*
+r5_screens_name(const core_output& output)
+{
+	return r5_display_kernel_name(sDisplay, output.connector);
 }
 
 
@@ -135,7 +149,8 @@ find_mode(const display_mode& wanted)
 
 
 /*!	With another size the picture is black, and else it stays: app_server's part
-	that draws with the card keeps it then.
+	that draws with the card keeps it then. When the driver refuses the mode, what is
+	shown stays, so nothing is cleared before it has accepted.
 */
 static status_t
 show_main(const r5_display_mode& mode)
@@ -149,12 +164,14 @@ show_main(const r5_display_mode& mode)
 	main.buffer.height = mode.vActive;
 	main.buffer.bytesPerRow = r5_screens_row_bytes(mode);
 	main.buffer.format = R5_DISPLAY_FORMAT_XRGB8888;
-	if (!sHaveMain || sMain.buffer.width != main.buffer.width
-		|| sMain.buffer.height != main.buffer.height) {
+	const bool changes = !sHaveMain || sMain.buffer.width != main.buffer.width
+		|| sMain.buffer.height != main.buffer.height;
+	const status_t status = r5_screens_set_main(main);
+	if (status == B_OK && changes) {
 		memset(sMainBits, 0, (size_t)main.buffer.bytesPerRow
 			* main.buffer.height);
 	}
-	return r5_screens_set_main(main);
+	return status;
 }
 
 
@@ -221,10 +238,13 @@ static void
 uninit_accelerant_hook()
 {
 	r5_screens_stop();
-	// the driver turns the screens off when the node closes, and its memory goes
-	// with the program
+	// The driver turns the screens off when the node closes. Its memory goes when
+	// nobody sees it any more either.
 	r5_display_close(sDisplay);
 	sDisplay = NULL;
+	while (sAreaCount > 0)
+		delete_area(sAreas[--sAreaCount]);
+	sMainBits = NULL;
 	sHaveMain = false;
 	sOutputsReady = false;
 }

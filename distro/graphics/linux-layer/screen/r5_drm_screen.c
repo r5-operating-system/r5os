@@ -99,6 +99,9 @@ static struct {
 	u32 number;
 	u32 width, height, bytesPerRow;
 } sOwn;
+/* of a core whose memory can move, or NULL */
+static int (*sPin)(struct drm_gem_object* memory);
+static void (*sUnpin)(struct drm_gem_object* memory);
 
 
 /* #pragma mark - connectors */
@@ -447,13 +450,26 @@ set_own(const struct buffer* buffer)
 }
 
 
+static void
+unmap(struct buffer* buffer)
+{
+	struct drm_gem_object* memory = buffer->picture->obj[0];
+
+	if (!buffer->isMapped)
+		return;
+	drm_gem_vunmap(memory, &buffer->kernel);
+	if (sUnpin != NULL)
+		sUnpin(memory);
+	buffer->isMapped = false;
+}
+
+
 /* after this DRM still has the picture, which goes by its number or with the
  * file */
 static void
 forget_buffer(struct buffer* buffer)
 {
-	if (buffer->isMapped)
-		drm_gem_vunmap(buffer->picture->obj[0], &buffer->kernel);
+	unmap(buffer);
 	drm_framebuffer_put(buffer->picture);
 	list_del(&buffer->ofScreen);
 	kfree(buffer);
@@ -576,9 +592,17 @@ r5_drm_screen_kernel_address(struct r5_drm_screen* screen, uint32_t number,
 
 	mutex_lock(&screen->lock);
 	buffer = buffer_of(screen, number);
-	if (buffer != NULL && !buffer->isMapped)
-		buffer->isMapped = drm_gem_vmap(buffer->picture->obj[0],
-			&buffer->kernel) == 0;
+	if (buffer != NULL && !buffer->isMapped) {
+		struct drm_gem_object* memory = buffer->picture->obj[0];
+
+		/* drm_gem_vmap() does not keep the memory in its place (ttm_bo_vmap()), and
+		 * a screen does that only while it shows the buffer */
+		if (sPin == NULL || sPin(memory) == 0) {
+			buffer->isMapped = drm_gem_vmap(memory, &buffer->kernel) == 0;
+			if (!buffer->isMapped && sUnpin != NULL)
+				sUnpin(memory);
+		}
+	}
 	if (buffer != NULL && buffer->isMapped) {
 		address = buffer->kernel.is_iomem
 			? (void __force*)buffer->kernel.vaddr_iomem : buffer->kernel.vaddr;
@@ -586,6 +610,19 @@ r5_drm_screen_kernel_address(struct r5_drm_screen* screen, uint32_t number,
 	}
 	mutex_unlock(&screen->lock);
 	return address;
+}
+
+
+void
+r5_drm_screen_kernel_forget(struct r5_drm_screen* screen, uint32_t number)
+{
+	struct buffer* buffer;
+
+	mutex_lock(&screen->lock);
+	buffer = buffer_of(screen, number);
+	if (buffer != NULL)
+		unmap(buffer);
+	mutex_unlock(&screen->lock);
 }
 
 
@@ -955,6 +992,15 @@ out:
 
 
 /* #pragma mark - with the part that draws */
+
+
+void
+r5_drm_screen_set_pin(int (*pin)(struct drm_gem_object* memory),
+	void (*unpin)(struct drm_gem_object* memory))
+{
+	sPin = pin;
+	sUnpin = unpin;
+}
 
 
 int
