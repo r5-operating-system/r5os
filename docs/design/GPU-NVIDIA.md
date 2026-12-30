@@ -167,7 +167,7 @@ The temporary exception in `AGENTS.md` is for Linux's `i915` and `amdgpu`. It do
 
 ## 10. The review of 28 Dec 2026
 
-An outside reviewer read commit `b0ea7d7ba3`. Each finding was checked in the source.
+An outside reviewer read commit `5336c22b81`. Each finding was checked in the source.
 
 | # | Finding | Checked | What was done |
 |---|---|---|---|

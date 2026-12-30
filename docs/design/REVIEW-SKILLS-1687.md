@@ -167,7 +167,7 @@ Done in the same pull request:
   `scripts/test-check-pr-policy.py`.
 
 Sizing before the check went in: run over every C/C++ file of `distro/` at
-`origin/main` (`eaef97eb38`), with every line counted as added, it finds 9
+`origin/main` (`a8de0cd147`), with every line counted as added, it finds 9
 lines in 5 files. None is a hole today:
 
 | Where | What | Verdict |

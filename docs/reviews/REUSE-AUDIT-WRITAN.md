@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT
 
 # Reuse Audit — Writan, the Document Kit, and the Spelling Kit
 
-Audit of `distro/apps/writan/` (excluding `test/`), `distro/translators/r5document/` (`DocumentText`, `EmbeddedPicture`, `Measure`, `ZipName`, `ZipRead`, `DocumentConfigView`), `distro/doc/` (where relevant to XML/UTF-8/page defaults), and `distro/spelling/` (`SpellChecker`, `AffixDictionary`, `HyphenPatterns`, `R5Spelling.h`) against existing R5 libraries (`libr5ui.so`, `libr5icons.so`, `libr5archive.so`, `libr5admin.so`), shipped R5 code, and the Haiku tree (`/home/nickr/r5os/haiku`). All line numbers reflect `origin/main` (`2a50722011e7`) as of 7 Dec 2026.
+Audit of `distro/apps/writan/` (excluding `test/`), `distro/translators/r5document/` (`DocumentText`, `EmbeddedPicture`, `Measure`, `ZipName`, `ZipRead`, `DocumentConfigView`), `distro/doc/` (where relevant to XML/UTF-8/page defaults), and `distro/spelling/` (`SpellChecker`, `AffixDictionary`, `HyphenPatterns`, `R5Spelling.h`) against existing R5 libraries (`libr5ui.so`, `libr5icons.so`, `libr5archive.so`, `libr5admin.so`), shipped R5 code, and the Haiku tree (`/home/nickr/r5os/haiku`). All line numbers reflect `origin/main` (`78adf9c1d4e8`) as of 7 Dec 2026.
 
 **Out of scope (per brief):**
 - Hostile-input tests (`distro/apps/writan/test/`).

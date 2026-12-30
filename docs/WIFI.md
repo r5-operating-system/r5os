@@ -2,7 +2,7 @@
 
 This is the plan for faster and safer Wi-Fi on R5 Operating System: Wi-Fi 4 and 5 (802.11n and 802.11ac) first, then WPA3, then Wi-Fi 6 (802.11ax), and Wi-Fi 6E and Wi-Fi 7 (802.11be) once there is hardware for them. It says what is already in the tree, where each part goes, and the steps that get there. Each step is its own small pull request with a pass rule. The choices in section 5 are the owner's.
 
-**Where it stands (30 Dec 2026).** Steps 1 to 5 are built for the MT7921 (`mt7922wifi`). Wi-Fi 4, 5 and 6 are on by default since 1 Dec 2026, after a test with a Wi-Fi 6 router (#4668), and WPA3 joined on a computer in November. The speed measurement is still open. Step 6 is paper. The steps below are the plan as it was written; the line numbers in them were checked on 16 Nov 2026 against `main` at `43999e006c`.
+**Where it stands (30 Dec 2026).** Steps 1 to 5 are built for the MT7921 (`mt7922wifi`). Wi-Fi 4, 5 and 6 are on by default since 1 Dec 2026, after a test with a Wi-Fi 6 router (#4668), and WPA3 joined on a computer in November. The speed measurement is still open. Step 6 is paper. The steps below are the plan as it was written; the line numbers in them were checked on 16 Nov 2026 against `main` at `97fe743df7`.
 
 It follows the BeOS and Haiku way. An application sees kits and messages, never an ioctl or a driver structure: the Network Kit (`libbnetapi.so`, `BNetworkDevice`, `BNetworkRoster`, `wireless_network`) for joining, and the R5 Wi-Fi Kit (`libr5wifi.so`, `<R5WiFi.h>`) for the panel, the state and the link. FreeBSD net80211 and the driver stay under the hood.
 

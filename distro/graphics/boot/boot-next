@@ -32,7 +32,7 @@
 # Boot 1 is Skia on RADV (gpu_draw true), boot 2 Painter under the
 # compositor, boot 3 Skia on Lavapipe. Boot 4 is M11's boot 4 again,
 # with M11's settings and note, so check and boot-next treat it as M11
-# (the hang while composed, never re-run after the fix in 6829434c46).
+# (the hang while composed, never re-run after the fix in fe67acc094).
 #
 # M13 stick (generated/m13/STICK-PLAN.md): "boot-next m13" starts it, and
 # a settings file with a gpu_m13_boot line continues it: 1, 2, 3, 4, then no

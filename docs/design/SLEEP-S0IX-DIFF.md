@@ -3,7 +3,7 @@
 
 The full comparison for round 3, second part (#4669, `docs/POWER.md` section 6). It was written before the code, as `AGENTS.md` asks for hardware work: every firmware call, register and power state between "go to sleep" and "awake again", decoded, on the same two computers. "AMD" and "Intel" below are those two; nothing in R5 looks at their model.
 
-**Where it comes from.** Linux 7.3.6, recorded with `scripts/hw-trace/capture-laptop.sh`: the AMD computer on 25 Dec 2026, the Intel computer in two starts. The recordings themselves are not in this repository. The firmware tables in them were taken apart with `iasl`. R5 is `main` of 26 Dec 2026 (`95b731f6fd`). "Not in the recording" means exactly that; nothing was filled in from memory. Where another source says what Linux does, that source is named.
+**Where it comes from.** Linux 7.3.6, recorded with `scripts/hw-trace/capture-laptop.sh`: the AMD computer on 25 Dec 2026, the Intel computer in two starts. The recordings themselves are not in this repository. The firmware tables in them were taken apart with `iasl`. R5 is `main` of 26 Dec 2026 (`01e05a942c`). "Not in the recording" means exactly that; nothing was filled in from memory. Where another source says what Linux does, that source is named.
 
 **What became of each difference:** *A* = built in the pull request with the firmware calls and the counters, *B* = built in the pull request with the power states of the devices, *G* = designed in `docs/GRAPHICS.md`, "GPU and display around S0ix"; built for AMD since (#6160 and #6161, 27 Dec 2026), not for Intel, *same* = no difference that matters, *no* = left out, with the reason.
 

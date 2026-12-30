@@ -4,7 +4,7 @@
 
 The owner's choices of 23 Nov 2026 are in `docs/design/INSTALL-UPDATE.md`; the answers of 7 Dec 2026 below win where they differ (one is different: the layout). The mockup is `docs/design/installer-mockup/installer.html`: today's screens, every new screen, glass and Safe mode, the pill, the erase alert and the boot menu.
 
-Every fact below carries a file. "Not found" means a search of `origin/main` at `a8427d41a4b` found nothing; it does not mean it cannot exist.
+Every fact below carries a file. "Not found" means a search of `origin/main` at `9a9fd35ac33` found nothing; it does not mean it cannot exist.
 
 ## 0. The mockup is the specification (owner, 7 Dec 2026)
 

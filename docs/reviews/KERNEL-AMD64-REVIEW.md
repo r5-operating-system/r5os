@@ -4,7 +4,7 @@
 -->
 # Review of the AMD64 kernel (12 Nov 2026)
 
-For Cursor. Read-only review of what the kernel does on the Ryzen 5 5625U, and what is still missing. Sources: `origin/main` at `d988322049` (`docs/KERNEL.md`, `docs/ROADMAP.md`, the stick logs under `generated/boot-5625u-*`) and the WSL Haiku tree at `4aae8640c9`, which already contains the R5 `r5_pstate` publish and the TSC guards. Stick 33 is the boot that still has the early CPU lines. Stick 41 is the frequency sample. Sticks 42 and later are mentioned in `CHANGELOG.md`; their log folders are not in `origin/main`, so they are not used here. Nothing was built or booted for this review.
+For Cursor. Read-only review of what the kernel does on the Ryzen 5 5625U, and what is still missing. Sources: `origin/main` at `928a1c3017` (`docs/KERNEL.md`, `docs/ROADMAP.md`, the stick logs under `generated/boot-5625u-*`) and the WSL Haiku tree at `4aae8640c9`, which already contains the R5 `r5_pstate` publish and the TSC guards. Stick 33 is the boot that still has the early CPU lines. Stick 41 is the frequency sample. Sticks 42 and later are mentioned in `CHANGELOG.md`; their log folders are not in `origin/main`, so they are not used here. Nothing was built or booted for this review.
 
 The other forks were not cloned. The first version took what they have from `docs/ROADMAP.md` and `generated/haiku-pi/REVIEW-1.md` only, and said none of them had a Zen SMT fix. That was wrong. On review, the commit history of the same kernel files was read on GitHub (12 Nov 2026), see “What the other forks already have” below. air/OS has fixes for findings 1, 2, 5 and 6. RenkuOS has the deep-idle hold. haiku-pi has no change to these files beyond upstream.
 
