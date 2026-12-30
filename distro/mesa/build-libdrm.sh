@@ -82,6 +82,10 @@ if [ "$count" -eq 0 ]; then
 	echo "build-libdrm: $lib has no i915 strings: no Intel front end" >&2
 	exit 1
 fi
+if ! strings "$lib" | grep -q DRM_IOCTL_XE_VM_BIND; then
+	echo "build-libdrm: $lib has no front end for Intel's driver xe" >&2
+	exit 1
+fi
 # The render node rule for every vendor: the call, and the header Mesa's
 # WSI and EGL include (docs/GPU-ARCHITECTURE.md, "Finding the render node").
 if ! strings "$lib" | grep -qx r5_drm_render_node \

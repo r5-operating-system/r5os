@@ -37,7 +37,7 @@ int xe_card_broken(void);
 /* REST=1: the driver only brings the card to rest, as when the computer goes off */
 int xe_card_only_rests(void);
 /* PROGRAMS=1: R5's shell with many programs at the same time; 2: and the card is
-   lost in the middle of it */
+   lost in the middle of it; 3: one program with R5's library for Mesa */
 int xe_card_only_programs(void);
 /* the end of the program, with what went wrong */
 void host_goes_off(void);

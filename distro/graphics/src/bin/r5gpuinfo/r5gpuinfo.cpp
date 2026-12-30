@@ -16,6 +16,8 @@
 #include <fcntl.h>
 #include <sys/ioctl.h>
 
+#include <vector>
+
 
 int
 main()
@@ -30,13 +32,19 @@ main()
 		printf("r5gpuinfo: node absent\n");
 		return 1;
 	}
-	uint8_t bytes[sizeof(r5_gpu_info) + sizeof(r5_gpu_amd_info)
-		+ sizeof(r5_gpu_intel_info) + sizeof(r5_gpu_engine_table)];
-	memset(bytes, 0, sizeof(bytes));
-	r5_gpu_info* info = (r5_gpu_info*)bytes;
-	info->size = (uint32_t)sizeof(r5_gpu_info);
-	info->version = 1;
-	if (ioctl(fd, R5_GPU_GET_INFO, bytes, sizeof(bytes)) != 0) {
+	// The block of the vendor has a size of its own, on some cards with a
+	// table of the chip in it.
+	r5_gpu_info first;
+	memset(&first, 0, sizeof(first));
+	first.size = (uint32_t)sizeof(first);
+	first.version = 1;
+	bool answered = ioctl(fd, R5_GPU_GET_INFO, &first, sizeof(first)) == 0;
+	std::vector<uint8_t> bytes(sizeof(first) + (size_t)first.vendor_block_size
+		+ sizeof(r5_gpu_engine_table));
+	memcpy(bytes.data(), &first, sizeof(first));
+	r5_gpu_info* info = (r5_gpu_info*)bytes.data();
+	if (!answered
+		|| ioctl(fd, R5_GPU_GET_INFO, bytes.data(), bytes.size()) != 0) {
 		printf("r5gpuinfo: GET_INFO failed\n");
 		close(fd);
 		return 1;
@@ -62,8 +70,10 @@ main()
 		(unsigned long long)info->va_max,
 		(unsigned long long)info->high_va_offset,
 		(unsigned long long)info->high_va_max);
-	if (sizeof(bytes) >= sizeof(r5_gpu_info) + sizeof(r5_gpu_amd_info)) {
-		r5_gpu_amd_info* amd = (r5_gpu_amd_info*)(bytes + sizeof(r5_gpu_info));
+	if (info->vendor != R5_GPU_VENDOR_INTEL
+		&& info->vendor_block_size >= sizeof(r5_gpu_amd_info)) {
+		r5_gpu_amd_info* amd
+			= (r5_gpu_amd_info*)(bytes.data() + sizeof(r5_gpu_info));
 		printf("r5gpuinfo: family %u cu %u external %x\n",
 			amd->device.family, amd->device.cu_active_number,
 			amd->device.external_rev);
@@ -71,9 +81,9 @@ main()
 	// The rings and video formats follow the vendor block (r5_gpu.h). A
 	// driver without that table leaves its size 0.
 	size_t offset = sizeof(r5_gpu_info) + (size_t)info->vendor_block_size;
-	if (offset <= sizeof(bytes) - sizeof(r5_gpu_engine_table)) {
+	if (offset <= bytes.size() - sizeof(r5_gpu_engine_table)) {
 		r5_gpu_engine_table engines;
-		memcpy(&engines, bytes + offset, sizeof(engines));
+		memcpy(&engines, bytes.data() + offset, sizeof(engines));
 		if (engines.size != sizeof(engines)
 			|| engines.ring_count > R5_GPU_RING_MAX
 			|| engines.format_count > R5_GPU_VIDEO_FORMAT_MAX)

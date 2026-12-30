@@ -232,6 +232,7 @@ private:
 			status_t			_MapBuffer(File* file, void* buffer,
 									size_t length);
 			bool				_AddressFits(uint64 va, uint64 bytes) const;
+			bool				_TypeFits(const r5_gpu_va& in) const;
 			bool				_MapsWhole(const File* file,
 									const Handle* handle, const r5_gpu_va& in,
 									bool replaces) const;

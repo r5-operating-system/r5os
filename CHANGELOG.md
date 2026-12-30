@@ -12,6 +12,24 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-30 - What Vulkan asks about Intel's newest cards gets an answer
+
+**What was missing.** Intel's driver `xe` ran under R5's shell on a PC, but no program could use it: Mesa asks these cards other questions than the older ones, and R5's library said that there was no such card (#6398, step L6d).
+
+**What changed.**
+
+- The R5 DRM library has a third front end, `r5_translate_xe.c`. It turns the calls that Intel's Vulkan driver makes to `xe` into R5's own.
+- Three additions to R5's GPU interface, no new call: the type of memory of a mapping, a buffer that no program looks into, and a buffer taken away from all its addresses at once. `docs/GPU-ARCHITECTURE.md` has them.
+- `xe` under the shell tells what the card is in full: the masks of its parts, the version of its firmware, how much of its memory the processor sees, and Intel's table of facts. A buffer that no program looks into may now be in the part of an Arc B's memory that the processor does not see.
+- A patch for Mesa, `haiku-anv-xe.patch`, for what R5 does in another way than Linux: seeing a buffer, memory of the program itself, and sparse resources.
+- `r5gpuinfo` reads an answer of any size, and prints the line about AMD's chip only for AMD.
+
+**Mistakes on the way.** The made-up card took all 64 bits of an address, while Intel's manual says that the card leaves out the upper 16. Mesa sets those bits, so its jobs would have failed there and not on a real card.
+
+**Tested.** On a PC with the made-up cards: `scripts/test-linux-xe.sh` passed all 16 runs, eight per card. New is "library": a program with Mesa's calls, in Mesa's order, through R5's real library, R5's shell and the real `xe`; its jobs count, wait for each other, and one hangs. `test-linux-i915.sh` (with its check for threads), `test-linux-amdgpu.sh`, `test-r5-i915.sh` and `test-r5-fence-page.sh` passed too. All three drivers link against Haiku's kernel, and the library and `r5gpuinfo` compile with Haiku's compiler. The three files of Mesa that the patch changes compile as well.
+
+**Limits.** Mesa itself has not run on it, only its calls, and no card has. No package of libdrm or Mesa was built, so the image does not have this. The processor sees all memory of the made-up Arc B, so buffers in the part that it does not see are compiled and not tried. One engine, for drawing, does everything. The driver stays off, and twelve repairs for faults of the chips are open (below).
+
 ## 2026-12-30 - Fewer open questions about faults in Intel's newest cards
 
 **What was missing.** Of 29 repairs for faults in Intel's chips nobody knew whether Lunar Lake and Arc B need them, because the list in Linux has no licence text and R5 does not open it ([#6398](https://github.com/r5-operating-system/r5os/issues/6398)).
