@@ -52,6 +52,12 @@ Register defaults for the radeon_hd accelerant, unmodified. Copyright 2012, 2017
 License: MIT
 Source: https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git
 
+# AMD graphics driver
+AMD's own driver for graphics cards: amdgpu with its screen code, and the shared DRM files, from Linux 7.3.11, with parts of air/OS and FreeBSD and a list of registers from umr. Copyright Advanced Micro Devices, Inc., ATI Technologies Inc., Red Hat, Intel Corporation, VMware, Valve Corporation, VA Linux Systems, Precision Insight, Tungsten Graphics, Raptor Engineering, Google, The Linux Foundation, Jerome Glisse, Dave Airlie, Keith Packard and others; 2026 air/OS; Beckhoff Automation GmbH & Co. KG and Matt Macy. All notices are in the last text.
+
+License: MIT, BSD (2-clause), AMD graphics driver notices
+Source: https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.11.tar.xz
+
 # AMD power controller tables
 The registers and messages of the power controller of AMD processors, for sleep, from FreeBSD amdsmu. Copyright 2025 The FreeBSD Foundation, developed by Aymeric Wibo.
 

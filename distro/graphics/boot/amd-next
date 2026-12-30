@@ -62,6 +62,13 @@ fail_driver() {
 
 case ${1:-} in
 r5)
+	# r5_gpu_maker.h: on such a card radeon_hd never starts (cap: r5_gpu.h, 16)
+	cap=$(r5gpuinfo 2> /dev/null | sed -n 's/.* cap \([0-9a-f]*\).*/\1/p' | head -n 1)
+	if [ $((0x${cap:-0} & 16)) != 0 ] && [ -e "$node" ] \
+		&& ls /dev/graphics | grep -q '^amd_gpu_'; then
+		echo "On this card AMD's own driver is the default. R5's own does not start here."
+		exit 1
+	fi
 	put_settings false false
 	if is_off; then
 		r5-machine-file --unblock "$driver"
