@@ -199,6 +199,7 @@ rm $S/kernel/drivers/radeon_hd_screen_start
 rm $S/kernel/drivers/radeon_hd_video_start
 rm $N/add-ons/kernel/drivers/bin/amd_gpu
 rm $N/add-ons/kernel/drivers/dev/graphics/amd_gpu
+mkdir $N
 mkdir $N/bin
 rm $N/bin/amd-next
 rm $N/bin/amd-check
