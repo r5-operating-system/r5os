@@ -105,6 +105,8 @@ private:
 			status_t	_SwitchToProcessor(int error);
 			int			_ReceivePicture();
 			int			_CopyFromHardware();
+			void		_ReportVideo();
+			void		_SendVideoReport(int32 width, int32 height);
 			status_t	_SendNextVideoPacket();
 			AVPacket*	_HoldPacket();
 			void		_ForgetHeldPackets(size_t count);
@@ -255,6 +257,13 @@ private:
 			int32				fHardwareErrors;
 									// since the start or the last seek
 			int32				fHardwarePicturesSinceSeek;
+
+			// what the media server tells other programs about this film
+			int32				fReportNumber;
+			int32				fPicturesToReport;
+									// before the first report
+			bigtime_t			fNextReportTime;
+			bool				fReported;
 
 			std::deque<held_packet>	fHeldPackets;
 			size_t				fHeldSize;

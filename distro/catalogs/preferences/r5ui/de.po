@@ -304,3 +304,14 @@ msgstr ""
 msgctxt "libr5ui: Format bar"
 msgid "Rust"
 msgstr ""
+
+#, fuzzy
+msgctxt "libr5ui: Graphics card"
+msgid "R5 driver"
+msgstr "R5-Treiber"
+
+#. For example: Intel driver (i915)
+#, fuzzy
+msgctxt "libr5ui: Graphics card"
+msgid "%maker% driver (%driver%)"
+msgstr "%maker%-Treiber (%driver%)"
