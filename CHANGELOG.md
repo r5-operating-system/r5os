@@ -12,13 +12,6 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
-## 2026-12-30 - Printing: the old way to find network printers is gone
-
-- **Problem (#6511):** the IPP add-on of the print server listened on UDP port 631 for the messages in which older CUPS servers told the network about their printers. It kept every address it was sent, without a limit, and two threads used that list without a lock.
-- **What changed:** it is removed. CUPS stopped sending these messages in version 1.6, of 2012. Printers and today's CUPS servers say that they are there with mDNS, and R5 finds them that way (`_ipp._tcp`, `_ipps._tcp`, and AirPrint).
-- **Tested:** `Ipp.cpp` compiles with R5's compiler without warnings. Not started in R5 yet.
-- **Limits:** a CUPS server from before 2012 is no longer found by itself. Its printer can still be added with its address.
-
 ## 2026-12-30 - Documents: `docs/` says again what is in R5
 
 **Why.** The owner asked which documents still hold, checked against the code. Many said "design only, nothing is built" about things that shipped weeks ago, and some described R5 of early November.
@@ -150,6 +143,13 @@ Ported from RenkuOS pull requests 2383 and 2403 by Coldfirex and fitted to R5's 
 **Tested.** On a PC with a made-up card: `scripts/test-linux-amdgpu.sh` has a card whose ring answers and does no job. Before the change the start was good and the jobs of a program failed; now the start fails and leaves nothing behind. The NULL pointer was seen on a made-up card of GCN 2 (#6488).
 
 **Limits.** No real card has shown this. The driver is off by default.
+
+## 2026-12-30 - Printing: the old way to find network printers is gone
+
+- **Problem (#6511):** the IPP add-on of the print server listened on UDP port 631 for the messages in which older CUPS servers told the network about their printers. It kept every address it was sent, without a limit, and two threads used that list without a lock.
+- **What changed:** it is removed. CUPS stopped sending these messages in version 1.6, of 2012. Printers and today's CUPS servers say that they are there with mDNS, and R5 finds them that way (`_ipp._tcp`, `_ipps._tcp`, and AirPrint).
+- **Tested:** `Ipp.cpp` compiles with R5's compiler without warnings. In QEMU nothing listens on UDP port 631 any more. Not tried with a printer.
+- **Limits:** a CUPS server from before 2012 is no longer found by itself. Its printer can still be added with its address.
 
 ## 2026-12-30 - Intel's driver for its newest cards starts in a test on a PC
 
