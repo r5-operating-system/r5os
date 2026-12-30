@@ -5025,6 +5025,18 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			fLink.Flush();
 			break;
 		}
+
+		case AS_R5_GPU_RENDERS_DESKTOP:
+		{
+			// False on Lavapipe too, where the effects show but the processor
+			// does the work.
+			Compositor* compositor = fDesktop->GetCompositor();
+			fLink.StartMessage(B_OK);
+			fLink.Attach<bool>(compositor != NULL
+				&& compositor->OnGraphicsCard());
+			fLink.Flush();
+			break;
+		}
 // SPDX-SnippetEnd
 
 // SPDX-SnippetBegin

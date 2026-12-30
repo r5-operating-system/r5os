@@ -344,3 +344,14 @@ msgstr "Cursief"
 msgctxt "libr5ui: Format bar"
 msgid "Rust"
 msgstr "Roestbruin"
+
+#, fuzzy
+msgctxt "libr5ui: Graphics card"
+msgid "R5 driver"
+msgstr "Stuurprogramma van R5"
+
+#. For example: Intel driver (i915)
+#, fuzzy
+msgctxt "libr5ui: Graphics card"
+msgid "%maker% driver (%driver%)"
+msgstr "Stuurprogramma van %maker% (%driver%)"

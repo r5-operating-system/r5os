@@ -95,9 +95,9 @@ enum gpu_engine_flags {
 
 enum gpu_flags {
 	B_GPU_ACCELERATED			= 0x01
-		// the GPU draws the desktop: it passed its checks, or its driver's
+		// the GPU renders the desktop: it passed its checks, or its driver's
 		// settings name gpu_compositor true; otherwise the processor
-		// draws (software)
+		// renders (software)
 };
 
 #define B_GPU_MAX_ENGINES 8
@@ -136,7 +136,7 @@ typedef struct {
 	uint32		_pad;
 	r5_gpu_engine_info engine[B_GPU_MAX_ENGINES];
 	char		driver[32];
-		// the maker's driver that draws ("i915", "amdgpu"); empty when it is
+		// the maker's driver that renders ("i915", "amdgpu"); empty when it is
 		// R5's own
 } r5_gpu_activity_info;
 
@@ -178,8 +178,9 @@ status_t	_r5_get_next_gpu_client_info(int32 gpu, int32* cookie,
 #define r5_get_next_gpu_client_info(gpu, cookie, info) \
 	_r5_get_next_gpu_client_info((gpu), (cookie), (info), sizeof(*(info)))
 
-// Whether a GPU draws the desktop: B_GPU_ACCELERATED of GPU 0, or, for a
-// driver without a sensor node, the same rule on the render node.
+// Whether a graphics card renders the desktop now, asked of app_server. In a
+// program without a BApplication: what the state of the card's driver
+// promises (B_GPU_ACCELERATED of GPU 0).
 bool		r5_is_gpu_accelerated(void);
 
 // The maker of a graphics card from its PCI vendor: "Intel" or "AMD". NULL

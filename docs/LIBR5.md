@@ -178,6 +178,17 @@ Added 29 Dec 2026 (Tracker), at the end of `<R5UI.h>`:
 
 The clock follows the 12 or 24 hour choice in Settings. Use it in a list, where people look for what is recent, and give the full date where the exact time matters, as Tracker's Get info does. The text holds until midnight: a list that stays open asks again on another day.
 
+## Graphics card and driver names
+
+Added 30 Dec 2026, at the end of `<R5UI.h>`, moved here from Settings so that every program uses the same words:
+
+| Call | What it does |
+|---|---|
+| `status_t r5_graphics_card_name(BString* _name)` | The name of the graphics card of the main screen. `B_NAME_NOT_FOUND` when its driver does not know it; `_name` is then unchanged |
+| `status_t r5_graphics_driver_name(const char* maker, const char* driver, BString* _name)` | The driver that renders, as a person reads it: "Intel driver (i915)", or "R5 driver" when `driver` is `NULL` or empty. `maker` is `r5_gpu_maker_name()`, `driver` is `r5_gpu_activity_info::driver`, both from `<SensorRoster.h>`. Without a maker it is only the name of the driver |
+
+Users: Settings (Display and Information), Device Manager, Activity Monitor.
+
 ## Screen picture
 
 `r5_screen_draw()` draws the frame Settings uses for a screen. Notifications, Desktop and Deskbar, and Display all call it. The caller draws anything that sits on the glass, and any label outside the frame.
@@ -1005,6 +1016,7 @@ What was checked first (`AGENTS.md`, LibR5): `BMediaRoster` has `GetDormantNodes
 | `r5_media_restart_services()` | Media's "Restart media services": `shutdown_media_server()`, after which launch_daemon starts the media server again (`B_MEDIA_SERVER_STARTED`). It blocks for some seconds; call it from a thread of its own |
 | `r5_media_get_equalizer(r5_media_equalizer* equalizer)` | Added 23 Dec 2026 (#5687). The equalizer between the system mixer and the output: on, bypass, the gain and ten bands in dB, whether the sound goes through it now (`active`) and, when it does not, why (`status`) |
 | `r5_media_set_equalizer(const r5_media_equalizer& equalizer)` | Added 23 Dec 2026 (#5687). Changes it for the whole computer. The media server keeps the setting (`Media/MEqualizer` in root's home), connects the equalizer itself and does so again after a restart and with another output. An output that does not take it keeps its plain sound. `B_NOT_ALLOWED` unless the caller is the person on screen or an administrator, as for the default devices |
+| `r5_media_get_video_decoders(r5_media_video_decoder* decoders, int32* count)` | Added 30 Dec 2026. The films that all programs decode now with the Media Kit: `team`, `hardware` (the graphics card does it), `width`, `height`, `format` ("H.264"). The decoder tells media_server every two seconds while it gives pictures, after 10 pictures and one second, so a thumbnail is not in the list; a film that is paused leaves it after 6 seconds. The kernel names the team. A program with its own decoder is not in it. `count` is the room in `decoders`; 16 is always enough. It waits for the media server: not for the thread of a window. User: Activity Monitor |
 
 ```
 Application Example :
@@ -1609,7 +1621,7 @@ Added 16 Dec 2026 for Memory, at the end, in `<GameTime.h>`: the clock text of a
 | Call | What it does |
 |---|---|
 | `BPowerRoster()` | Finds the batteries under `/dev/power` (ACPI `_BST`, `_BIX`/`_BIF`) |
-| `CountBatteries()`, `GetBatteryInfo(index, power_battery_info*)` | The batteries, read again on every call: `state` (`B_POWER_BATTERY_DISCHARGING`, `_CHARGING`, `_CRITICAL`, `_NOT_CHARGING`), `percent`, `time_left` in seconds (to empty or to full), `health` (full charge in percent of the design capacity), `capacity`, `full_capacity`, `design_capacity`, `in_mah`. -1 is "not reported" |
+| `CountBatteries()`, `GetBatteryInfo(index, power_battery_info*)` | The batteries, read again on every call: `state` (`B_POWER_BATTERY_DISCHARGING`, `_CHARGING`, `_CRITICAL`, `_NOT_CHARGING`), `percent`, `time_left` in seconds (to empty or to full), `health` (full charge in percent of the design capacity), `capacity`, `full_capacity`, `design_capacity`, `in_mah`, and since 30 Dec 2026 `rate` (how fast it empties or fills now, in mW, or in mA with `in_mah`; in a field that was reserved). -1 is "not reported" |
 | `IsOnAC()` | The ACPI AC adapter (`/dev/power/acpi_ac/0`); without one, true unless a battery discharges |
 | `Profile()`, `CanChangeProfile()` | `B_POWER_PROFILE_SAVER`, `_BALANCED`, `_PERFORMANCE`, from the kernel (`_kern_r5_get_power_info()`); false when the processor offers no speed control |
 | `CanSleep(power_sleep_state*)` | Whether the computer sleeps by itself and Settings offers Sleep (the driver settings file `sleep` with `automatic true` and a sleep state that is on; `docs/POWER.md`, section 6), and the state the firmware offers: `B_POWER_SLEEP_S0IX`, `_S3`, `_NONE` |
@@ -1636,11 +1648,12 @@ Added 13 Dec 2026 (`docs/design/GPU-SENSORS.md`, #4716), in the same library, he
 | `r5_get_next_sensor_info(int32* cookie, r5_sensor_info*)` | One sensor per call, as `get_next_team_info()`: GPUs first (`/dev/sensors/gpu/<driver>/<n>`), then the processor (`amd_thermal`, `pch_thermal`), then ACPI zones and `/dev/sensor`. `B_BAD_VALUE` when there are no more. A sensor that does not answer is skipped, and so is a temperature below -40 °C or above 150 °C (an ACPI zone without a reading reports 429496729 °C). Each call lists the sensors again; a program that reads many uses the class |
 | `r5_sensor_info` | `device`, `label` (fixed English: "GPU", "GPU hot spot", "GPU memory", "GPU clock", "GPU memory clock", "GPU load", "CPU", or the ACPI zone's name), `source` (`B_SENSOR_SOURCE_GPU`, `_CPU`, `_ZONE`), `kind` (`B_SENSOR_TEMPERATURE`, `_TEMPERATURE_HOT_SPOT`, `_TEMPERATURE_MEMORY` in milli-°C; `B_SENSOR_CLOCK`, `_MEMORY_CLOCK` in kHz; `B_SENSOR_LOAD` in per mille), `index` (which GPU, CPU or zone), `throttle` (GPU only: `B_SENSOR_THROTTLE_THERMAL`, `_POWER`, `_CURRENT`, `_OTHER`), `value`, `time` |
 | `r5_get_gpu_activity(int32 gpu, r5_gpu_activity_info*)` | One GPU: `flags` (`B_GPU_ACCELERATED` when the GPU draws the desktop: it renders and passed its checks, or its driver's settings name `gpu_compositor true`, the rule app_server uses; since 14 Dec 2026, before only the passed checks), PCI `vendor` and `device`, the card's `name`, `node`, dedicated memory (`vram_total`, `vram_used`) and shared memory (`shared_total`, `shared_used`, the GART) in bytes, and up to `B_GPU_MAX_ENGINES` engines: `engine` (`B_GPU_ENGINE_3D`, `_COMPUTE`, `_COPY`, `_VIDEO_DECODE`, `_VIDEO_ENCODE`), `flags` (`B_GPU_ENGINE_MEASURED`: `busy_ns` is R5's own count of its jobs; `B_GPU_ENGINE_FIRMWARE`: `percent_x100` is the firmware's figure), `busy_ns` (rises only; load is its rise between two readings), `percent_x100` (-1 when there is none). Since 29 Dec 2026 `driver` at the end: the maker's driver that draws (`i915`, `amdgpu`), empty when it is R5's own |
-| `r5_is_gpu_accelerated()` | `true` when a GPU draws the desktop: `B_GPU_ACCELERATED` of GPU 0, or, for a driver without a sensor node, the same rule on its render node. The one place outside app_server that holds that rule (since 14 Dec 2026); Settings › Information asks it. A program that shows "hardware accelerated" calls this instead of reading the GPU capabilities itself |
+| `r5_is_gpu_accelerated()` | `true` when a GPU renders the desktop. Since 30 Dec 2026 it asks app_server, which also knows when it went on with the processor during a session. In a program without a `BApplication` it is what the driver promises: `B_GPU_ACCELERATED` of GPU 0, or, for a driver without a sensor node, the same rule on its render node. A program that shows "hardware accelerated" calls this instead of reading the GPU capabilities itself |
 | `r5_gpu_maker_name(uint32 vendor)` | "Intel" or "AMD" for the PCI vendor of a graphics card, `NULL` for any other (29 Dec 2026). With `driver` above, Settings › Display and Device Manager say "Intel driver (i915)" |
 | `r5_get_next_gpu_client_info(int32 gpu, int32* cookie, r5_gpu_client_info*)` | One team that has the GPU open per call: `team`, `uid`, `files` (open render-node files), `busy_ns[engine - 1]` (the team's own jobs, rising), `vram_bytes` and `shared_bytes` (buffers the team made; a shared buffer counts for its maker) |
 | `BSensorRoster()`, `InitCheck()` | Takes the list of sensors and GPUs once and keeps their nodes open, so a graph reads each value without searching again |
 | `CountSensors()`, `GetSensorInfo(index, r5_sensor_info*)` | The sensors of that list, read again on every call |
+| Order of the GPUs | Since 30 Dec 2026 that of `r5_gpu_node.h`: GPU 0 is the one that app_server and programs use. Before, it was the order of the names of the drivers, so with two cards the wrong one could be first |
 | `CountGPUs()`, `GetGPUActivity(gpu, r5_gpu_activity_info*)`, `GetNextGPUClient(gpu, int32* cookie, r5_gpu_client_info*)` | The same as the C calls, on the kept nodes |
 | `static StartWatching(BMessenger)`, `static StopWatching(BMessenger)` | `kMsgSensorChanged` (`'r5sn'`) with int32 `"change"`: `B_SENSOR_THROTTLE_CHANGED` (int32 `"index"`, the GPU, and uint32 `"throttle"`) or `B_SENSOR_LIST_CHANGED`. The power service reads once a second while someone watches. There is no message for a new temperature: a graph reads the value. `B_NO_INIT` without the service (Safe mode) |
 
