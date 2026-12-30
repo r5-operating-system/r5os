@@ -189,10 +189,10 @@ Texts, also for the translators: "Play on", "Choose where to play this film.", "
 
 **In QEMU:** the windows in both themes, light and dark, with and without glass, against the made-up receiver. QEMU's own network cannot find a device: it has no multicast.
 
-**With a real device** (the owner, on R5, after a yes):
+**With a real device** (the owner, on R5, after a yes), on the TCL and on the Metz:
 
-1. The device is in the list within a few seconds, with its own name.
-2. An MP4 with H.264, an MP3 and a JPEG.
+1. Every TV is in the list within a few seconds, with its own name, and the film goes to the one that was chosen.
+2. An MP4 with H.264, one with H.265, an MP3 and a JPEG.
 3. Pause, seek forward and back, volume, stop.
 4. Play on the TV from the middle, and bring it back.
 5. Unplug the device while it plays.
@@ -202,7 +202,7 @@ Texts, also for the translators: "Play on", "Choose where to play this film.", "
 
 ## Not looked up yet
 
-- Which device the owner has. That decides which formats to test.
+- What the owner's TVs play: Google TVs of TCL and Metz (owner, 30 Dec 2026). Google's page lists its own devices and no TVs of other makers, so H.265, VP9 and AV1 have to be tried on both. The models are not known yet.
 - What a device asks from the file server exactly: ranges, HEAD, how many connections. Google has no page about it; catt answers ranges.
 - Whether a speaker group fetches from one address. If not, the rule "only the chosen device" is too narrow for groups.
 - How long a device keeps a paused film.
@@ -213,4 +213,4 @@ Texts, also for the translators: "Play on", "Choose where to play this film.", "
 1. **Where does it start?** A button in MediaPlayer that opens the window "Play on", and one Deskbar item for AirPlay and the TV together (proposal). Or a Deskbar item of its own for the TV.
 2. **When the screen is locked:** the film on the TV plays on until Log out (proposal), or it stops, as AirPlay does.
 3. **The name:** "Play on", with "Chromecast" only as the model of a device (proposal), or "Chromecast" on the button and in the menu.
-4. **Which device is it?** It decides which formats to test. R5 contacts it only after a yes.
+4. **Which device is it?** Answered on 30 Dec 2026: Google TVs of TCL and Metz. R5 contacts them only after a yes.
