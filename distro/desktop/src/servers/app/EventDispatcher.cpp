@@ -389,6 +389,13 @@ EventDispatcher::_Unset()
 status_t
 EventDispatcher::_Run()
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// events may wait since the stream before this one
+	fStream->SetEventTimeout(fWaitingEvents.Timeout());
+
+// SPDX-SnippetEnd
 	fThread = spawn_thread(_event_looper, "event loop",
 		B_REAL_TIME_DISPLAY_PRIORITY - 10, this);
 	if (fThread < B_OK)
@@ -762,10 +769,8 @@ EventDispatcher::SetDesktop(Desktop* desktop)
 /*!
 	\brief Sends \a message to the provided \a messenger.
 
-	TODO: the following feature is not yet implemented:
-	If the message could not be delivered immediately, it is included
-	in a waiting message queue with a fixed length - the least important
-	messages are removed first when that gets full.
+	If the message could not be delivered immediately, it waits in
+	fWaitingEvents.
 
 	Returns "false" if the target port does not exist anymore, "true"
 	if it doesn't.
@@ -774,10 +779,12 @@ bool
 EventDispatcher::_SendMessage(BMessenger& messenger, BMessage* message,
 	float importance)
 {
-	// TODO: add failed messages to a queue, and start dropping them by importance
-	//	(and use the same mechanism in ServerWindow::SendMessageToClient())
-
-	status_t status = messenger.SendMessage(message, (BHandler*)NULL, 0);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	status_t status = fWaitingEvents.Send(messenger, message);
+	fStream->SetEventTimeout(fWaitingEvents.Timeout());
+// SPDX-SnippetEnd
 	if (status != B_OK) {
 		printf("EventDispatcher: failed to send message '%.4s' to target: %s\n",
 			(char*)&message->what, strerror(status));
@@ -893,6 +900,16 @@ EventDispatcher::_EventLoop()
 	BMessage* event;
 	while (fStream->GetNextEvent(&event)) {
 		BAutolock _(this);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 DruSatori
+// SPDX-License-Identifier: MIT
+
+		fWaitingEvents.SendWaiting();
+		fStream->SetEventTimeout(fWaitingEvents.Timeout());
+		if (event == NULL)
+			continue;
+
+// SPDX-SnippetEnd
 		fLastUpdate = system_time();
 
 // SPDX-SnippetBegin

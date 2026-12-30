@@ -100,6 +100,17 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **An older fault may be the same one:** #5649 of 17 Dec has the same streaks, with the same copy, on `intel_extreme`. Not checked there.
 - **Tested on 30 Dec (boot 60), with Mesa 26.3.2-16: the streaks are still there.** The compositor copied through Vulkan and flipped in that start, so the repaired copy ran. The repair stays, because Linux chooses the cache the same way for such a buffer. The rest of the cause is not known. The next start measures it: what the screen reads, before and after each cache is emptied.
 
+## 2026-12-30 - A key or mouse button no longer stays down when a program is busy
+
+- **Problem (#6505, found by RenkuOS):** app_server does not wait for a program that is busy. When the program's message port was full, the event was thrown away. If that was the release of a key or a mouse button, the program thought that it was still down.
+- **What changed:** such an event now waits in app_server (`WaitingEvents.h`) and goes out when there is room, in order. Of mouse moves only the last one waits, and scrolling is still dropped. A pinch or a touch always gets its end. The drop at the end of a drag waits as well.
+- **A program that never reads:** it keeps at most 128 events, all programs together 1024. Presses get half of that room, so a key that repeats cannot take the place of its release. app_server tries again after 20 ms, and after 320 ms at most when that does not help. When the window or the program is gone, its events are dropped at the next try. No other program waits for it.
+- **The same mistake one step earlier:** input_server threw an event away when app_server's own port was full. It now waits up to a second for a release or a key, once: when app_server hangs, the next events do not wait.
+- **Where it comes from:** the way the events wait follows DruSatori's pull request 2456 of RenkuOS (MIT). What is kept of moves, pinches and touches, the limit for all programs together, the longer pauses and input_server are R5's.
+- **Tested:** `scripts/test-waiting-events.sh` runs `WaitingEvents.h` on a PC with libbe's own messages and made-up ports: order, limits, a program that is gone, moves, pinches, touches and the pauses. The changed files compile without a warning.
+- **Tested in QEMU:** StyledEdit was stopped for 40 seconds and got 300 keys and 40 clicks. After that no key or button stayed down, and typing went on as usual. The keys over the limit are dropped.
+- **Not tested:** input_server's wait.
+
 ## 2026-12-30 - Appsolutely: BeBattle, Abombniball and 4 Wins
 
 - **What changed:** three games are in the store: BeBattle 2.1.r5.1, Abombniball 1.0 and 4 Wins 1.0. They are new versions of games of 1999 and 2001 (r5-apps pull requests 23, 24 and 25). What's new has a section (build 10132). The games need build 10121 or newer.

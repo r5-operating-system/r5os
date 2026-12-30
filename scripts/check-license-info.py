@@ -73,6 +73,7 @@ SECTIONS = {
     "Picture and text request fixes from RenkuOS": ["RenkuOS", "Haiku"],
     "ActivityMonitor temperatures from RenkuOS": ["RenkuOS", "Haiku"],
     "WebPositive fixes from RenkuOS": ["RenkuOS", "Haiku"],
+    "Input events for busy programs, from RenkuOS": ["RenkuOS", "Haiku"],
     "Registrar fix from RenkuOS": ["RenkuOS", "Haiku"],
     "USB, input and Bluetooth fixes from air/OS": ["air/OS", "Haiku"],
     "Driver, storage, network and virtio fixes from RenkuOS": ["RenkuOS",
