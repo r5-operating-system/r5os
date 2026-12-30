@@ -29,7 +29,6 @@
 #include <sys/ioctl.h>
 #include <unistd.h>
 
-#include <image.h>
 #include <OS.h>
 
 #include <emmintrin.h>
@@ -43,9 +42,6 @@
 #include "r5_screen_test.h"
 
 
-// The driver gives pictures for a screen to app_server only: root, with this name
-// (r5_share_compositor_caller()).
-static const char* const kAppServer = "/system/servers/app_server";
 static const char* const kSettings
 	= "/boot/system/settings/kernel/drivers/intel_extreme";
 static const bigtime_t kNodeLimit = 120000000;
@@ -1220,20 +1216,8 @@ main(int argc, char** argv)
 		fprintf(stderr, "usage: r5-screen-test <log file>\n");
 		return 2;
 	}
-	if (strcmp(argv[0], kAppServer) != 0) {
-		if (!is_wanted())
-			return 0;
-		image_info own;
-		int32 cookie = 0;
-		while (get_next_image_info(B_CURRENT_TEAM, &cookie, &own) == B_OK) {
-			if (own.type != B_APP_IMAGE)
-				continue;
-			char* const arguments[] = { (char*)kAppServer, argv[1], NULL };
-			execv(own.name, arguments);
-		}
-		fprintf(stderr, "r5-screen-test: %s\n", strerror(errno));
-		return 1;
-	}
+	if (!is_wanted())
+		return 0;
 
 	sLog = fopen(argv[1], "w");
 	if (sLog == NULL)

@@ -260,12 +260,16 @@ DRIVER_NAMES="api_version find_device init_driver init_hardware publish_devices
 # r5_driver <core> <name> <files for the maker> <objects>: the add-on that R5 loads
 r5_driver()
 {
-	local core="$1" name="$2" maker="$3" file objects=()
+	local core="$1" name="$2" maker="$3" file objects=() shell=("$OUT"/shell/*.o)
 	shift 3
 	mkdir "$OUT/driver_$name"
 	# with what only a test stick has (linux-layer-files.sh)
 	case " ${I915_FLAGS[*]} " in
-		*" -DR5_SCREEN_TEST "*) maker="$maker ScreenTest";;
+		*" -DR5_SCREEN_TEST "*) maker="$maker ScreenTest"
+			# and this one lets r5-screen-test make pictures for the screen
+			compile_cpp "$SHELL_FILES/File.cpp" "$OUT/driver_$name/File.o" \
+				-I"$ROOT/distro/graphics/headers/private/r5gpu" "${I915_FLAGS[@]}"
+			shell=("${shell[@]/#"$OUT/shell/File.o"/"$OUT/driver_$name/File.o"}");;
 	esac
 	for file in Driver StartTrail Tested VideoStart $maker; do
 		objects+=("$OUT/driver_$name/$file.o")
@@ -280,7 +284,7 @@ r5_driver()
 	printf '{ global: %s local: *; };\n' "$(printf '%s; ' $DRIVER_NAMES)" \
 		> "$OUT/driver_$name/names"
 	link "$name" -Wl,--version-script="$OUT/driver_$name/names" "$OUT"/*.o \
-		"${screen[@]}" "$OUT"/shell/*.o "$@" "${objects[@]}"
+		"${screen[@]}" "${shell[@]}" "$@" "${objects[@]}"
 	local shown
 	shown="$("$NM" -D --defined-only "$OUT/$name" | awk '{ print $NF }' | sort)"
 	if [ "$shown" != "$(printf '%s\n' $DRIVER_NAMES | sort)" ]; then
