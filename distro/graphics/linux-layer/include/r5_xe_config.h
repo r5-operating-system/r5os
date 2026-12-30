@@ -45,4 +45,14 @@ r5_xe_not_known(const struct xe_device* xe, const struct xe_gt* gt,
 }
 
 
+/* a fault that does not matter for the chips that R5 takes, or for what R5 does with
+	them (xe/xe_wa_oob.rules) */
+static inline bool
+r5_xe_not_needed(const struct xe_device* xe, const struct xe_gt* gt,
+	const struct xe_hw_engine* engine)
+{
+	return false;
+}
+
+
 #endif	/* R5_XE_CONFIG_H */

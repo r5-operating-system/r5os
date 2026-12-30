@@ -74,7 +74,7 @@ A step that fails takes back all steps before it. The screen stays, and programs
 `intel_xe` gives a Lunar Lake or an Arc B card to `xe`, Intel's own driver for those (`docs/design/GPU-LINUX-CORE.md`, section 18). No other driver of R5 knows these cards, so it has names of its own: the settings file is `intel_xe`, and the nodes are `/dev/gpu/intel_xe/0` and `/dev/sensors/gpu/intel_xe/0`.
 
 - **R5 has no computer with such a card.** It has run on made-up cards in a program on a PC only (`scripts/test-linux-xe.sh`).
-- **Do not turn it on yet on a real card.** Part of the list of faults in these chips is still open (`xe_wa_oob.rules` and `xe_device_wa_oob.rules`, the part marked OPEN).
+- **Do not turn it on yet on a real card.** Of twelve repairs for faults in chips it is not known whether these need them (`xe_wa_oob.rules`, the part marked OPEN). What each could do is in section 18, "The list of repairs".
 - **`gpu_maker_core true`** in `/boot/system/settings/kernel/drivers/intel_xe` turns it on.
 - **The screen** stays with the driver `framebuffer`, which shows the picture that the computer's firmware left. The driver leaves the card alone when it cannot keep that picture.
 - **Programs draw in software.** R5's library for programs does not answer the calls that Mesa makes for these cards, and says that there is no such card (`r5_translate_i915.c`).

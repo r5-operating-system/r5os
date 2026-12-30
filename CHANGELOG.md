@@ -12,6 +12,22 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-30 - Fewer open questions about faults in Intel's newest cards
+
+**What was missing.** Of 29 repairs for faults in Intel's chips nobody knew whether Lunar Lake and Arc B need them, because the list in Linux has no licence text and R5 does not open it ([#6398](https://github.com/r5-operating-system/r5os/issues/6398)).
+
+**What changed.**
+
+- 17 of the 29 have an answer from a free source, and the lists say which. Three are on for a chip where `xe` or `i915` says so, two are on for all new chips because they do no harm, and twelve stay off because these chips do not need them.
+- Twelve are open for these two chips. `docs/design/GPU-LINUX-CORE.md`, section 18, says what each could do on a card and where we looked. Intel has not published a manual for these chips.
+- When the start of a card fails on a job that hangs, the driver cleans up on another thread for a moment longer. R5 took the driver's memory away in that time, which could crash the computer. It waits now, at most 30 seconds, for `i915` and `amdgpu` too.
+
+**Mistakes on the way.** The entry below says that seven runs per card passed. They did, but not every time: with a busy PC two of them failed now and then, before this change too. One was the clean-up above. The other was the made-up card, which went on reading a queue that the driver had taken away; the real one only looks after a signal.
+
+**Tested.** On a PC with the made-up cards: `test-linux-xe.sh` passed all 14 runs (seven for each kind of card), and before that 112 runs of its hardest parts, sixteen at a time, passed too. `test-linux-amdgpu.sh` passed. `check-linux-layer-haiku.sh` linked all the drivers against Haiku's kernel. `test-linux-i915.sh` passed its programs and then stopped in the check for threads, on two places in Intel's own `i915` that use the error of a job at the same time (`i915_request_set_error_once` and `__i915_request_submit`). That check stopped now and then on `main` as well, on other pairs (#6402).
+
+**Limits.** Nothing of this has run on a card, and R5 has no computer with one. The driver stays off, and it may not be turned on for a real card while the twelve are open.
+
 ## 2026-12-30 - Intel's driver for its newest cards starts in a test on a PC
 
 **What was missing.** R5 has no driver for Intel's newest graphics cards: Lunar Lake and the Arc B series. Linux has `xe` for them, a different driver from `i915`. This is step L6 of the plan (`docs/design/GPU-LINUX-CORE.md`, section 18, [#6398](https://github.com/r5-operating-system/r5os/issues/6398)).
