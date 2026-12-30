@@ -818,6 +818,24 @@ TTracker::MessageReceived(BMessage* message)
 			SelectRefs(message);
 			break;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		case kSelectChildSoon:
+		{
+			entry_ref parent;
+			const node_ref* child;
+			ssize_t size;
+			if (message->FindRef("parent", &parent) == B_OK
+				&& message->FindData("child", B_RAW_TYPE,
+					(const void**)&child, &size) == B_OK
+				&& size == (ssize_t)sizeof(node_ref)) {
+				SelectChildInParentSoon(&parent, child);
+			}
+			break;
+		}
+// SPDX-SnippetEnd
+
 		case kCloseWindowAndChildren:
 		{
 			const node_ref* itemNode;
@@ -2166,8 +2184,8 @@ TTracker::SelectPoseAtLocationInParent(node_ref parent, BPoint pointInPose)
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 	// This runs with the lock of the task loop held, and a window that
-	// starts a task waits for that lock. So a task never waits for a
-	// window: when the window is busy, the task runs again later.
+	// starts a task waits for that lock, for example a query's. So a task
+	// never waits for a window: when it is busy, the task runs again later.
 	if (parentWindow != NULL) {
 		if (parentWindow->LockWithTimeout(0) != B_OK) {
 			SelectPoseAtLocationSoon(parent, pointInPose);
