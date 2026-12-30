@@ -138,6 +138,8 @@ HOST_TESTS = [
         "haiku/headers/os/drivers",
         "haiku/headers/private/drivers"]),
     ("scripts/test-dying-stack.cpp", []),
+    ("scripts/test-mdns-rules.cpp", ["distro/zeroconf"]),
+    ("scripts/test-rdnss-list.cpp", ["distro/network"]),
     ("scripts/test-fault-signal.cpp", []),
     ("scripts/test-first-boot-file.cpp", ["distro/rest/src/servers/package"]),
     ("scripts/test-fw-stem.cpp", [
