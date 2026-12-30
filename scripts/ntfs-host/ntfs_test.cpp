@@ -184,6 +184,9 @@ static std::map<ino_t, Vnode*> sVnodes;
 static fs_volume sVolume;
 static std::vector<std::string> sRemovedNames;
 static const int kBusyTries = 2000;
+static bool sUnmounting = false;
+static std::map<std::pair<ino_t, std::string>, ino_t> sEntries;
+static std::map<ino_t, VMCache> sCaches;
 
 
 struct VnodeLocker {
@@ -264,9 +267,12 @@ get_vnode(fs_volume*, ino_t id, void** _node)
 }
 
 
+// As in the VFS: while the volume is being unmounted, the last reference writes
+// back what is unsaved and frees the vnode, in the thread that gives it back.
 static void
 put_vnode_etc(ino_t id, bool reenter)
 {
+	bool removed;
 	Vnode* vnode;
 	{
 		VnodeLocker locker;
@@ -275,11 +281,17 @@ put_vnode_etc(ino_t id, bool reenter)
 			panic("put_vnode(%ld): no reference", (long)id);
 			return;
 		}
-		if (--vnode->refs > 0 || !vnode->removed)
+		if (--vnode->refs > 0 || (!vnode->removed && !sUnmounting))
 			return;
 		vnode->busy = true;
+		removed = vnode->removed;
 	}
-	vnode->ops->remove_vnode(&sVolume, vnode, reenter);
+	if (removed)
+		vnode->ops->remove_vnode(&sVolume, vnode, reenter);
+	else {
+		vnode->ops->fsync(&sVolume, vnode, true);
+		vnode->ops->put_vnode(&sVolume, vnode, reenter);
+	}
 	VnodeLocker locker;
 	sVnodes.erase(id);
 	delete vnode;
@@ -320,6 +332,10 @@ unremove_vnode(fs_volume*, ino_t id)
 status_t
 vfs_get_vnode(dev_t, ino_t id, bool canWait, struct vnode** _vnode)
 {
+	// Waiting can load a vnode, while the one who has the lock of the volume makes
+	// a file with the same number.
+	if (canWait)
+		panic("vfs_get_vnode() that waits");
 	return get_vnode_etc(id, (Vnode**)_vnode, false, canWait);
 }
 
@@ -328,6 +344,14 @@ void
 vfs_put_vnode(struct vnode* vnode)
 {
 	put_vnode_etc(vnode_ids()[(Vnode*)vnode], false);
+}
+
+
+status_t
+vfs_get_vnode_cache(struct vnode* vnode, VMCache** _cache, bool)
+{
+	*_cache = &sCaches[vnode_ids()[(Vnode*)vnode]];
+	return B_OK;
 }
 
 
@@ -401,8 +425,22 @@ evict_all()
 }
 
 
-status_t entry_cache_add(dev_t, ino_t, const char*, ino_t) { return B_OK; }
-status_t entry_cache_remove(dev_t, ino_t, const char*) { return B_OK; }
+status_t
+entry_cache_add(dev_t, ino_t dir, const char* name, ino_t id)
+{
+	sEntries[{dir, name}] = id;
+	return B_OK;
+}
+
+
+status_t
+entry_cache_remove(dev_t, ino_t dir, const char* name)
+{
+	sEntries.erase({dir, name});
+	return B_OK;
+}
+
+
 void notify_entry_created(dev_t, ino_t, const char*, ino_t) {}
 void notify_entry_moved(dev_t, ino_t, const char*, ino_t, const char*, ino_t) {}
 void notify_stat_changed(dev_t, ino_t, ino_t, uint32) {}
@@ -927,6 +965,8 @@ extern "C" int test_short_name(void* privateVolume, ino_t file, ino_t dir,
 	const char* name);
 extern int gFailDelete;
 extern int gFailLink;
+extern int gFailLookup;
+extern int gLinkError;
 
 
 // Writes to a file that has a name less at the end, or nearly: what is not on
@@ -1223,6 +1263,288 @@ test_user_memory()
 }
 
 
+static void
+test_unmounting()
+{
+	sKeepUnsaved = true;
+	sTest = "a forced unmount during an operation";
+	ino_t dir = make_dir(kRoot, "h");
+	ino_t other = make_dir(dir, "other");
+
+	// Each needs a vnode that nobody else uses, with data that is not saved.
+	make_file(dir, "one", "one unsaved");
+	sUnmounting = true;
+	CHECK(rename_entry(dir, "one", dir, "moved") == B_OK);
+	sUnmounting = false;
+	CHECK(contents(dir, "moved") == "one unsaved");
+
+	make_file(dir, "new", "new unsaved");
+	ino_t id = make_file(dir, "two", "two unsaved");
+	CHECK(test_link(sVolume.private_volume, id, other, "keeps") == 0);
+	sUnmounting = true;
+	CHECK(rename_entry(dir, "new", dir, "two") == B_OK);
+	sUnmounting = false;
+	CHECK(contents(dir, "two") == "new unsaved");
+	CHECK(contents(other, "keeps") == "two unsaved");
+
+	id = make_file(dir, "three", "three unsaved");
+	CHECK(test_link(sVolume.private_volume, id, other, "three") == 0);
+	sUnmounting = true;
+	CHECK(remove_entry(dir, "three") == B_OK);
+	sUnmounting = false;
+	CHECK(contents(other, "three") == "three unsaved");
+
+	for (int call = 1; call <= 2; call++) {
+		make_file(dir, "new", "new unsaved");
+		make_file(dir, "target", "old unsaved");
+		sUnmounting = true;
+		gFailDelete = call;
+		CHECK(rename_entry(dir, "new", dir, "target") != B_OK);
+		sUnmounting = false;
+		CHECK(contents(dir, "new") == "new unsaved");
+		CHECK(contents(dir, "target") == "old unsaved");
+		sUnmounting = true;
+		CHECK(rename_entry(dir, "new", dir, "target") == B_OK);
+		sUnmounting = false;
+		CHECK(contents(dir, "target") == "new unsaved");
+		sUnmounting = true;
+		CHECK(remove_entry(dir, "target") == B_OK);
+		sUnmounting = false;
+	}
+
+	make_file(dir, "file", "not a folder");
+	sUnmounting = true;
+	CHECK(remove_entry(dir, "file", true) == B_NOT_A_DIRECTORY);
+	CHECK(rename_entry(dir, "other", dir, "file") == B_NOT_A_DIRECTORY);
+	CHECK(make_dir(dir, "made") != (ino_t)-1);
+	CHECK(remove_entry(dir, "made", true) == B_OK);
+	sUnmounting = false;
+	CHECK(contents(dir, "file") == "not a folder");
+	CHECK(list(dir) == Names({"file", "moved", "other", "two"}));
+	evict_all();
+	sKeepUnsaved = false;
+}
+
+
+static void
+test_paths()
+{
+	const std::string longName(200, 'n');
+	for (int kind = 0; kind < 2; kind++) {
+		sTest = kind == 0 ? "a path of 25 levels" : "a path of 1000 bytes";
+		ino_t top = make_dir(kRoot, kind == 0 ? "i" : "j");
+		ino_t dir = top;
+		for (int level = 0; level < (kind == 0 ? 25 : 5); level++)
+			dir = make_dir(dir, kind == 0 ? "x" : longName.c_str());
+		make_file(dir, "one", "1");
+		make_file(dir, "two", "2");
+		make_file(dir, "three", "3");
+		make_dir(dir, "folder");
+		evict_all();
+		CHECK(contents(dir, "one") == "1");
+		evict_all();
+		CHECK(remove_entry(dir, "one") == B_OK);
+		evict_all();
+		CHECK(rename_entry(dir, "two", dir, "three") == B_OK);
+		evict_all();
+		CHECK(rename_entry(dir, "three", top, "up") == B_OK);
+		CHECK(contents(top, "up") == "2");
+		CHECK(rename_entry(kRoot, kind == 0 ? "i" : "j", dir, "loop")
+			== B_BAD_VALUE);
+		CHECK(remove_entry(dir, "folder", true) == B_OK);
+		CHECK(list(dir).empty());
+	}
+
+	sTest = "the name of a vnode";
+	char name[64];
+	ino_t id = lookup(lookup(kRoot, "i"), "up");
+	Vnode* vnode;
+	CHECK(get_vnode_etc(id, &vnode, false) == B_OK);
+	CHECK(vnode->ops->get_vnode_name(&sVolume, vnode, name, sizeof(name)) == B_OK
+		&& strcmp(name, "up") == 0);
+	put_vnode_etc(id, false);
+
+	sTest = "replace a file with a name of 255 characters";
+	ino_t dir = lookup(kRoot, "j");
+	const std::string longest(255, 'l');
+	make_file(dir, longest.c_str(), "old");
+	CHECK(rename_entry(dir, "up", dir, longest.c_str()) == B_OK);
+	CHECK(contents(dir, longest.c_str()) == "2");
+}
+
+
+static void
+test_rules()
+{
+	sTest = "files are not folders";
+	ino_t dir = make_dir(kRoot, "k");
+	make_file(dir, "file", "a file");
+	make_dir(dir, "folder");
+	for (int loaded = 0; loaded < 2; loaded++) {
+		if (loaded == 0)
+			evict_all();
+		CHECK(remove_entry(dir, "file", true) == B_NOT_A_DIRECTORY);
+		CHECK(remove_entry(dir, "folder") == B_IS_A_DIRECTORY);
+		CHECK(rename_entry(dir, "folder", dir, "file") == B_NOT_A_DIRECTORY);
+		CHECK(rename_entry(dir, "file", dir, "folder") == B_IS_A_DIRECTORY);
+	}
+	CHECK(contents(dir, "file") == "a file");
+	CHECK(list(dir) == Names({"file", "folder"}));
+
+	sTest = "the files of the volume itself";
+	const char* const names[] = {"$MFT", "$Bitmap", "$Extend", "."};
+	for (const char* name : names) {
+		CHECK(rename_entry(kRoot, name, dir, "taken") != B_OK);
+		CHECK(rename_entry(dir, "file", kRoot, name) != B_OK);
+		CHECK(remove_entry(kRoot, name) != B_OK);
+		CHECK(remove_entry(kRoot, name, true) != B_OK);
+	}
+	CHECK(rename_entry(dir, "file", 11, "file") == B_NOT_ALLOWED);
+	CHECK(rename_entry(11, "$Reparse", dir, "taken") != B_OK);
+	CHECK(list(dir) == Names({"file", "folder"}));
+	CHECK(remove_entry(dir, "folder", true) == B_OK);
+
+	sTest = "the answer after a failure is not known";
+	make_file(dir, "new", "new data");
+	make_file(dir, "target", "old data");
+	gFailDelete = 2;
+	gFailLookup = 1;
+	CHECK(rename_entry(dir, "new", dir, "target") != B_OK);
+	CHECK(gFailDelete == 0 && gFailLookup == 0);
+	evict_all();
+	CHECK(contents(dir, "new") == "new data");
+	bool found = false;
+	for (const std::string& name : list(dir))
+		found |= contents(dir, name.c_str()) == "old data";
+	CHECK(found);
+	for (const std::string& name : list(dir))
+		CHECK(remove_entry(dir, name.c_str()) == B_OK);
+	CHECK(list(dir).empty());
+}
+
+
+static void
+test_short_names()
+{
+	ino_t dir = make_dir(kRoot, "l");
+	const char* const names[] = {"A long name.text", "ALONGN~1.TEX"};
+	for (int used = 0; used < 2; used++) {
+		for (int action = 0; action < 3; action++) {
+			sTest = action == 0 ? "remove a file with a short name"
+				: action == 1 ? "move a file with a short name"
+				: "replace a file with a short name";
+			ino_t id = make_file(dir, names[0], "data");
+			CHECK(test_short_name(sVolume.private_volume, id, dir, names[1])
+				== 0);
+			CHECK(lookup(dir, names[0]) == id);
+			CHECK(lookup(dir, names[1]) == id);
+			if (action == 0)
+				CHECK(remove_entry(dir, names[used]) == B_OK);
+			else if (action == 1)
+				CHECK(rename_entry(dir, names[used], dir, "moved") == B_OK);
+			else {
+				make_file(dir, "new", "new data");
+				CHECK(rename_entry(dir, "new", dir, names[used]) == B_OK);
+			}
+			// what the VFS remembers must be what is on the disk
+			for (const char* name : names) {
+				std::map<std::pair<ino_t, std::string>, ino_t>::iterator entry
+					= sEntries.find({dir, name});
+				const ino_t remembered = entry == sEntries.end() ? (ino_t)-1
+					: entry->second;
+				const ino_t real = lookup(dir, name);
+				CHECK(remembered == (ino_t)-1 || remembered == real);
+				CHECK((real != (ino_t)-1) == (action == 2 && name == names[used]));
+			}
+			for (const std::string& name : list(dir))
+				CHECK(remove_entry(dir, name.c_str()) == B_OK);
+		}
+	}
+}
+
+
+static void
+test_full()
+{
+	sTest = "no space for a hidden name";
+	ino_t dir = make_dir(kRoot, "m");
+	gLinkError = ENOSPC;
+	make_file(dir, "file", "data");
+	gFailLink = 1;
+	CHECK(remove_entry(dir, "file") == B_OK);
+	CHECK(gFailLink == 0);
+	evict_all();
+	CHECK(list(dir).empty());
+
+	ino_t id = make_file(dir, "file", "data");
+	File file = open_file(dir, "file");
+	gFailLink = 1;
+	CHECK(remove_entry(dir, "file") == -ENOSPC);
+	CHECK(read_file(file) == "data");
+	close_file(file);
+	sCaches[id].consumers.used = true;
+	gFailLink = 1;
+	CHECK(remove_entry(dir, "file") == -ENOSPC);
+	sCaches[id].consumers.used = false;
+	CHECK(contents(dir, "file") == "data");
+
+	// the replaced file has its hidden name by then
+	make_file(dir, "new", "new data");
+	file = open_file(dir, "file");
+	gFailLink = 3;
+	CHECK(rename_entry(dir, "new", dir, "file") == B_OK);
+	CHECK(gFailLink == 1);
+	gFailLink = 0;
+	gLinkError = EIO;
+	CHECK(read_file(file) == "data");
+	close_file(file);
+	CHECK(contents(dir, "file") == "new data");
+	CHECK(list(dir) == Names({"file"}));
+
+	sTest = "a full disk";
+	file = open_file(dir, "file");
+	std::string chunk(4 * 1024 * 1024, 'x');
+	off_t offset = 0;
+	while (chunk.size() >= 4096) {
+		size_t size = chunk.size();
+		if (file.vnode->ops->write(&sVolume, file.vnode, file.cookie, offset,
+				chunk.data(), &size) == B_OK) {
+			offset += size;
+		} else
+			chunk.resize(chunk.size() / 2);
+	}
+	CHECK(offset > 30 * 1024 * 1024);
+	close_file(file);
+
+	Vnode* directory;
+	get_vnode_etc(dir, &directory, false);
+	std::vector<std::string> names;
+	status_t status = B_OK;
+	while (names.size() < 100000) {
+		const std::string name = std::to_string(names.size())
+			+ std::string(100, 'f');
+		void* cookie;
+		status = directory->ops->create(&sVolume, directory, name.c_str(), O_RDWR,
+			0644, &cookie, &id);
+		if (status != B_OK)
+			break;
+		File made = {find_vnode(id), id, cookie};
+		close_file(made);
+		names.push_back(name);
+	}
+	put_vnode_etc(dir, false);
+	CHECK(status == -ENOSPC);
+	printf("full with %zu small files\n", names.size());
+	evict_all();
+	int refused = 0;
+	for (const std::string& name : names)
+		refused += remove_entry(dir, name.c_str()) != B_OK;
+	CHECK(refused == 0);
+	CHECK(remove_entry(dir, "file") == B_OK);
+	CHECK(list(dir).empty());
+}
+
+
 int
 main(int, char** args)
 {
@@ -1249,6 +1571,11 @@ main(int, char** args)
 		{"unsaved", &test_unsaved},
 		{"busy", &test_busy},
 		{"user", &test_user_memory},
+		{"unmount", &test_unmounting},
+		{"paths", &test_paths},
+		{"rules", &test_rules},
+		{"short", &test_short_names},
+		{"full", &test_full},
 	};
 	int ran = 0;
 	for (size_t i = 0; i < sizeof(tests) / sizeof(tests[0]); i++) {
@@ -1262,7 +1589,8 @@ main(int, char** args)
 		sTest = "after mounting again";
 		unmount_volume();
 		mount_volume();
-		CHECK(list(kRoot) == Names({"a", "b", "c", "d", "e", "f", "g"}));
+		CHECK(list(kRoot) == Names({"a", "b", "c", "d", "e", "f", "g", "h", "i",
+			"j", "k", "l", "m"}));
 		CHECK(contents(lookup(kRoot, "a"), "same") == "299");
 		CHECK(contents(lookup(kRoot, "e"), "renamed") == "new data");
 		CHECK(contents(lookup(kRoot, "e"), "stays") == "2");

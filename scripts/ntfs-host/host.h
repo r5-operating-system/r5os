@@ -23,6 +23,7 @@
 typedef int32_t status_t, int32, partition_id, disk_job_id;
 typedef uint32_t uint32;
 typedef uint8_t uint8;
+typedef uint64_t uint64;
 typedef int64_t int64, bigtime_t;
 
 enum {
@@ -53,6 +54,7 @@ enum {
 #define O_NOCACHE 0x40000000
 #define O_RWMASK O_ACCMODE
 #define ACCESSPERMS 0777
+#define B_COUNT_OF(a) (sizeof(a) / sizeof(a[0]))
 #define min_c(a, b) ((a) > (b) ? (b) : (a))
 
 typedef struct {
@@ -77,6 +79,7 @@ void dprintf_kernel(const char* format, ...);
 
 #define B_PRId32 "d"
 #define B_PRIu32 "u"
+#define B_PRIu64 "lu"
 #define B_PRIdINO "ld"
 #define B_PRIdOFF "ld"
 #define B_PRIuSIZE "zu"
@@ -267,6 +270,20 @@ struct vnode;
 status_t vfs_get_vnode(dev_t mount, ino_t id, bool canWait,
 	struct vnode** _vnode);
 void vfs_put_vnode(struct vnode* vnode);
+
+// what the driver looks at to know whether a file is mapped
+struct VMCache {
+	struct List {
+		bool used = false;
+		bool IsEmpty() const { return !used; }
+	};
+	List	areas;
+	List	consumers;
+	void Lock() {}
+	void ReleaseRefAndUnlock() {}
+};
+status_t vfs_get_vnode_cache(struct vnode* vnode, VMCache** _cache,
+	bool allocate);
 status_t publish_vnode(fs_volume* volume, ino_t id, void* node,
 	fs_vnode_ops* ops, int type, uint32 flags);
 

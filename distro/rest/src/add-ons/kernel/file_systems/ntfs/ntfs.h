@@ -47,6 +47,9 @@ struct volume {
 	// SPDX-License-Identifier: MIT
 	thread_id			loading_thread = -1;
 		// holds the lock and is in get_vnode_locked()
+	ino_t				later_puts[4];
+	int32				later_put_count = 0;
+		// vnodes to put once the lock is free, see OperationLocker
 	// SPDX-SnippetEnd
 };
 

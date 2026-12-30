@@ -11,7 +11,8 @@
 #   scripts/test-ntfs.sh -s <dir>         kernel_interface.cpp, lowntfs.c, lowntfs.h
 #                                         and ntfs.h from <dir>
 #   scripts/test-ntfs.sh ... <part>       one part: memory, folders, open, names,
-#                                         unsaved, busy or user
+#                                         unsaved, busy, user, unmount, paths, rules,
+#                                         short or full
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 haiku=${HAIKU:-$HOME/r5os/haiku}
@@ -37,9 +38,9 @@ mkdir "$out/stubs/sys" "$out/stubs/linux"
 for header in sys/mount.h linux/hdreg.h linux/fs.h linux/fd.h; do
 	: > "$out/stubs/$header"
 done
-mkdir -p "$out/stubs-cpp/util" "$out/stubs-cpp/file_systems"
+mkdir -p "$out/stubs-cpp/util" "$out/stubs-cpp/file_systems" "$out/stubs-cpp/vm"
 for header in dirent.h util/kernel_cpp.h util/AutoLock.h fs_cache.h fs_info.h \
-		kernel.h file_cache.h vfs.h lock.h fs_volume.h NodeMonitor.h \
+		kernel.h vm/VMCache.h file_cache.h vfs.h lock.h fs_volume.h NodeMonitor.h \
 		file_systems/DeviceOpener.h file_systems/fs_ops_support.h; do
 	echo '#include "host.h"' > "$out/stubs-cpp/$header"
 done
@@ -72,6 +73,6 @@ END
 	echo "$root/scripts/ntfs-host/ntfs_test.cpp"
 	echo "$root/scripts/ntfs-host/link.cpp"
 } | xargs -P 4 -n 1 bash "$out/compile"
-g++ -Wl,--wrap=ntfs_delete,--wrap=ntfs_link -o "$out/ntfs_test" "$out"/o/*.o -lpthread
+g++ -Wl,--wrap=ntfs_delete,--wrap=ntfs_link,--wrap=ntfs_inode_lookup_by_name -o "$out/ntfs_test" "$out"/o/*.o -lpthread
 truncate -s 64M "$out/image"
 timeout 120 "$out/ntfs_test" "$out/image" "$@"

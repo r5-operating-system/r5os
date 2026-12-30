@@ -23,6 +23,7 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include <file_cache.h>
+#include <vm/VMCache.h>
 // SPDX-SnippetEnd
 #include <vfs.h>
 #include <NodeMonitor.h>
@@ -95,6 +96,111 @@ ntfs_file_name_parent(ntfs_inode* ni)
 	}
 	ntfs_attr_put_search_ctx(ctx);
 	return parent;
+}
+
+
+/*!	The name of a file without its path. When it has more than one, a long name
+	goes before a short (DOS) one. The caller frees it; NULL when there is none.
+*/
+static char*
+ntfs_own_name(ntfs_inode* ni)
+{
+	ntfs_attr_search_ctx* ctx = ntfs_attr_get_search_ctx(ni, NULL);
+	if (ctx == NULL)
+		return NULL;
+
+	char* found = NULL;
+	int foundType = FILE_NAME_WIN32_AND_DOS;
+	while (ntfs_attr_lookup(AT_FILE_NAME, AT_UNNAMED, 0, CASE_SENSITIVE, 0, NULL,
+			0, ctx) == 0) {
+		const FILE_NAME_ATTR* name = (const FILE_NAME_ATTR*)((u8*)ctx->attr
+			+ le16_to_cpu(ctx->attr->value_offset));
+		const int type = name->file_name_type;
+		if (found != NULL && type > foundType)
+			continue;
+
+		char* converted = NULL;
+		if (ntfs_ucstombs(name->file_name, name->file_name_length, &converted, 0)
+				< 0) {
+			// not a valid name: the file can still be used
+			char number[32];
+			snprintf(number, sizeof(number), "<MFT%" B_PRIu64 ">",
+				(uint64)ni->mft_no);
+			converted = strdup(number);
+		}
+		if (converted == NULL)
+			continue;
+		free(found);
+		found = converted;
+		foundType = type;
+	}
+	ntfs_attr_put_search_ctx(ctx);
+	if (found == NULL)
+		errno = B_NO_MEMORY;
+	return found;
+}
+
+
+/*!	A file made by Windows can have a long and a short (DOS) name in a folder.
+	They are removed together. When \a name is one of them, this sets \a _other to
+	the other one, which the caller frees, and else to NULL.
+*/
+static status_t
+ntfs_other_name(ntfs_volume* ntfs, u64 file, u64 directory, const char* name,
+	char** _other)
+{
+	*_other = NULL;
+
+	ntfs_inode* ni = ntfs_inode_open(ntfs, file);
+	if (ni == NULL)
+		return errno;
+	ntfs_attr_search_ctx* ctx = ntfs_attr_get_search_ctx(ni, NULL);
+	if (ctx == NULL) {
+		const status_t status = errno;
+		ntfs_inode_close(ni);
+		return status;
+	}
+
+	char* longName = NULL;
+	char* shortName = NULL;
+	status_t status = B_OK;
+	while (status == B_OK && ntfs_attr_lookup(AT_FILE_NAME, AT_UNNAMED, 0,
+			CASE_SENSITIVE, 0, NULL, 0, ctx) == 0) {
+		const FILE_NAME_ATTR* attribute = (const FILE_NAME_ATTR*)((u8*)ctx->attr
+			+ le16_to_cpu(ctx->attr->value_offset));
+		if (MREF_LE(attribute->parent_directory) != directory)
+			continue;
+
+		char** target = NULL;
+		if (attribute->file_name_type == FILE_NAME_WIN32)
+			target = &longName;
+		else if (attribute->file_name_type == FILE_NAME_DOS)
+			target = &shortName;
+		if (target != NULL && *target == NULL
+			&& ntfs_ucstombs(attribute->file_name, attribute->file_name_length,
+				target, 0) < 0
+			&& errno == ENOMEM) {
+			// (nobody can use a name that is not valid)
+			status = errno;
+		}
+	}
+	if (status == B_OK && errno != ENOENT)
+		status = errno;
+	ntfs_attr_put_search_ctx(ctx);
+	ntfs_inode_close(ni);
+
+	if (status == B_OK && longName != NULL && shortName != NULL) {
+		if (strcmp(name, longName) == 0) {
+			*_other = shortName;
+			shortName = NULL;
+		} else if (strcmp(name, shortName) == 0) {
+			*_other = longName;
+			longName = NULL;
+		}
+	}
+	free(longName);
+	free(shortName);
+	return status;
 }
 // SPDX-SnippetEnd
 
@@ -453,6 +559,91 @@ private:
 	s64		fSize;
 	bool	fShorter;
 };
+
+
+/*!	Holds the lock of the volume for an operation that gives back references to
+	vnodes (put_vnode_locked()). While the volume is being unmounted, giving back
+	the last one writes what is unsaved in the file and frees the vnode, in this
+	thread, and both need the lock. So that waits until the lock is free.
+*/
+class OperationLocker {
+public:
+	OperationLocker(fs_volume* volume)
+		:
+		fVolume(volume),
+		fLocked(false)
+	{
+		Lock();
+	}
+
+	~OperationLocker()
+	{
+		Unlock();
+	}
+
+	void Lock()
+	{
+		mutex_lock(&_Volume()->lock);
+		fLocked = true;
+	}
+
+	void Unlock()
+	{
+		if (!fLocked)
+			return;
+
+		volume* volume = _Volume();
+		ino_t ids[B_COUNT_OF(volume->later_puts)];
+		const int32 count = volume->later_put_count;
+		memcpy(ids, volume->later_puts, sizeof(ids));
+		volume->later_put_count = 0;
+		mutex_unlock(&volume->lock);
+		fLocked = false;
+
+		for (int32 i = 0; i < count; i++) {
+			// put_vnode() would tell our hooks that this thread has the lock.
+			// The other call does not, but it wants the VFS's own vnode.
+			struct vnode* vfsNode;
+			const status_t status = vfs_get_vnode(fVolume->id, ids[i], false,
+				&vfsNode);
+			put_vnode(fVolume, ids[i]);
+			if (status == B_OK)
+				vfs_put_vnode(vfsNode);
+		}
+	}
+
+private:
+	volume* _Volume() const
+	{
+		return (struct volume*)fVolume->private_volume;
+	}
+
+	fs_volume*	fVolume;
+	bool		fLocked;
+};
+
+
+/*!	put_vnode() for when an OperationLocker has locked the volume. A removed vnode
+	goes at once: nothing of it is written any more, and the number of a folder
+	is free already, so nobody may make a file before the vnode is gone.
+*/
+static void
+put_vnode_locked(fs_volume* _volume, ino_t id)
+{
+	volume* volume = (struct volume*)_volume->private_volume;
+	ASSERT_LOCKED_MUTEX(&volume->lock);
+
+	bool removed = false;
+	if (get_vnode_removed(_volume, id, &removed) == B_OK && removed) {
+		put_vnode(_volume, id);
+		return;
+	}
+	if (volume->later_put_count >= (int32)B_COUNT_OF(volume->later_puts)) {
+		panic("NTFS: too many vnodes to put");
+		return;
+	}
+	volume->later_puts[volume->later_put_count++] = id;
+}
 // SPDX-SnippetEnd
 
 
@@ -506,10 +697,13 @@ fs_init_vnode(fs_volume* _volume, ino_t parent, ino_t nid, vnode** _vnode, bool 
 	node->size = statbuf.st_size;
 
 	// cache the node's name
-	char path[B_FILE_NAME_LENGTH];
-	if (utils_inode_get_name(ni, path, sizeof(path)) == 0)
-		return B_NO_MEMORY;
-	node->name = strdup(strrchr(path, '/') + 1);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	node->name = ntfs_own_name(ni);
+	if (node->name == NULL)
+		return errno;
+	// SPDX-SnippetEnd
 
 	if (publish) {
 		status_t status = publish_vnode(_volume, node->inode, node, &gNtfsVnodeOps, node->mode, 0);
@@ -542,11 +736,6 @@ fs_init_vnode(fs_volume* _volume, ino_t parent, ino_t nid, vnode** _vnode, bool 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-// How often an operation starts again after a busy vnode. A move can meet one
-// after the other: folders above the target, the file, and the one it replaces.
-static const int32 kBusyRetries = 16;
-
-
 /*!	Whether a hook of the VFS has to lock the volume. Not when the driver itself
 	is the cause of the call: that thread has the lock.
 */
@@ -633,8 +822,7 @@ fs_remove_vnode(fs_volume* _volume, fs_vnode* _node, bool reenter)
 /*!	get_vnode() for when the volume is locked. The VFS needs that lock to evict a
 	vnode (to write back its pages and to free it) and to load one, so waiting
 	here for such a vnode would be in vain. This returns B_BUSY at once instead,
-	and the caller has to give up what it is doing, and to call
-	wait_for_busy_vnode().
+	and the caller has to give up what it is doing, and to call BusyWait::Again().
 */
 static status_t
 get_vnode_locked(fs_volume* _volume, ino_t id, vnode** _node)
@@ -653,43 +841,47 @@ get_vnode_locked(fs_volume* _volume, ino_t id, vnode** _node)
 	if (status != B_OK)
 		return status;
 
-	// With that reference the vnode is not busy.
+	// With that reference the vnode is not busy, and this is not the last one.
 	status = get_vnode(_volume, id, (void**)_node);
 	put_vnode(_volume, id);
 	return status;
 }
 
 
-/*!	Waits without the lock of the volume until the vnode that made an operation
-	fail can be used, or is gone. Writing back a large file can take long; the
-	limit of 10 minutes only prevents waiting forever.
-	Returns whether the operation shall be tried again.
+/*!	Decides whether an operation that failed with B_BUSY shall be tried again, and
+	waits before that without the lock of the volume. It does not ask for the vnode
+	itself: that would load it when it is gone by now, and the one who has the lock
+	could be making a file with the same number.
+	Writing back a large file can take long; the limit of 10 minutes only prevents
+	waiting forever. The VFS logs each attempt, so the waits get longer.
 */
-static bool
-wait_for_busy_vnode(fs_volume* _volume, MutexLocker& locker, int32& retries)
-{
-	volume* volume = (struct volume*)_volume->private_volume;
-	const ino_t id = volume->lowntfs.busy_vnode;
-	volume->lowntfs.busy_vnode = 0;
-	if (id == 0 || retries-- <= 0)
-		return false;
-
-	locker.Unlock();
-
-	const bigtime_t timeout = system_time() + 10 * 60 * 1000000LL;
-	while (true) {
-		struct vnode* vfsNode;
-		status_t status = vfs_get_vnode(_volume->id, id, true, &vfsNode);
-		if (status == B_OK)
-			vfs_put_vnode(vfsNode);
-		if (status != B_BUSY || system_time() >= timeout)
-			break;
-		snooze(5000);
+class BusyWait {
+public:
+	BusyWait()
+		:
+		fEnd(system_time() + 10 * 60 * 1000000LL),
+		fDelay(5000)
+	{
 	}
 
-	locker.Lock();
-	return true;
-}
+	bool Again(volume* volume, OperationLocker& locker)
+	{
+		const bool isBusy = volume->lowntfs.busy_vnode != 0;
+		volume->lowntfs.busy_vnode = 0;
+		if (!isBusy || system_time() >= fEnd)
+			return false;
+
+		locker.Unlock();
+		snooze(fDelay);
+		fDelay = min_c(fDelay * 2, 500000);
+		locker.Lock();
+		return true;
+	}
+
+private:
+	bigtime_t	fEnd;
+	bigtime_t	fDelay;
+};
 
 
 int*
@@ -733,7 +925,35 @@ ntfs_haiku_put_close_state(struct lowntfs_context* ctx, BOOL removed,
 	}
 
 	ctx->current_close_state_vnode = NULL;
+	put_vnode_locked(_volume, node->inode);
+}
+
+
+/*!	Whether something can still use the data of the file: a program that has it open,
+	or memory it is mapped to. A running program has its file mapped, not open.
+*/
+BOOL
+ntfs_haiku_is_used(struct lowntfs_context* ctx)
+{
+	fs_volume* _volume = (fs_volume*)ctx->haiku_fs_volume;
+	vnode* node = (vnode*)ctx->current_close_state_vnode;
+	if (atomic_get(&node->open_count) != 0)
+		return true;
+
+	struct vnode* vfsNode;
+	if (vfs_get_vnode(_volume->id, node->inode, false, &vfsNode) != B_OK)
+		return true;
+
+	bool used = false;
+	VMCache* cache;
+	if (vfs_get_vnode_cache(vfsNode, &cache, false) == B_OK) {
+		cache->Lock();
+		used = !cache->areas.IsEmpty() || !cache->consumers.IsEmpty();
+		cache->ReleaseRefAndUnlock();
+	}
+	// not the last one: ntfs_haiku_get_close_state() has another
 	put_vnode(_volume, node->inode);
+	return used;
 }
 // SPDX-SnippetEnd
 
@@ -976,7 +1196,7 @@ lookup_locked(fs_volume* _volume, fs_vnode* _directory, const char* name,
 	// On failure the reference from get_vnode() is given back.
 	result = entry_cache_add(_volume->id, directory->inode, name, *_vnodeID);
 	if (result != B_OK) {
-		put_vnode(_volume, *_vnodeID);
+		put_vnode_locked(_volume, *_vnodeID);
 		return result;
 	}
 	// SPDX-SnippetEnd
@@ -994,13 +1214,13 @@ fs_lookup(fs_volume* _volume, fs_vnode* _directory, const char* name,
 	ino_t* _vnodeID)
 {
 	volume* volume = (struct volume*)_volume->private_volume;
-	MutexLocker lock(volume->lock);
+	OperationLocker lock(_volume);
 
-	int32 retries = kBusyRetries;
+	BusyWait wait;
 	status_t status;
 	do {
 		status = lookup_locked(_volume, _directory, name, _vnodeID);
-	} while (status == B_BUSY && wait_for_busy_vnode(_volume, lock, retries));
+	} while (status == B_BUSY && wait.Again(volume, lock));
 
 	return status;
 }
@@ -1563,9 +1783,30 @@ generic_unlink_locked(fs_volume* _volume, fs_vnode* _directory,
 	const u64 id = ntfs_fuse_inode_lookup(&volume->lowntfs, directory->inode, name);
 	if (id == (u64)-1)
 		return errno;
+	if (id < FILE_first_user)
+		return B_NOT_ALLOWED;
+
+	char* otherName;
+	status = ntfs_other_name(volume->ntfs, id, directory->inode, name, &otherName);
+	if (status != B_OK)
+		return status;
+	MemoryDeleter otherNameDeleter(otherName);
+
+	vnode* node;
+	status = get_vnode_locked(_volume, id, &node);
+	if (status != B_OK)
+		return status;
+	const bool isDirectory = S_ISDIR(node->mode);
+	if (isDirectory != (type == RM_DIR)) {
+		put_vnode_locked(_volume, id);
+		return isDirectory ? B_IS_A_DIRECTORY : B_NOT_A_DIRECTORY;
+	}
 
 	int result = ntfs_fuse_rm(&volume->lowntfs, directory->inode, name, type);
 	entry_cache_remove(_volume->id, directory->inode, name);
+	if (otherName != NULL)
+		entry_cache_remove(_volume->id, directory->inode, otherName);
+	put_vnode_locked(_volume, id);
 	if (result != 0)
 		return ntfs_error(result);
 	notify_entry_removed(_volume->id, directory->inode, name, id);
@@ -1584,13 +1825,13 @@ fs_generic_unlink(fs_volume* _volume, fs_vnode* _directory, const char* name,
 	RM_TYPES type)
 {
 	volume* volume = (struct volume*)_volume->private_volume;
-	MutexLocker lock(volume->lock);
+	OperationLocker lock(_volume);
 
-	int32 retries = kBusyRetries;
+	BusyWait wait;
 	status_t status;
 	do {
 		status = generic_unlink_locked(_volume, _directory, name, type);
-	} while (status == B_BUSY && wait_for_busy_vnode(_volume, lock, retries));
+	} while (status == B_BUSY && wait.Again(volume, lock));
 
 	return status;
 }
@@ -1638,32 +1879,38 @@ rename_locked(fs_volume* _volume, fs_vnode* _oldDir, const char* oldName,
 	const u64 targetIno = ntfs_fuse_inode_lookup(&volume->lowntfs, new_directory->inode, newName);
 	if (targetIno == oldIno)
 		return B_OK;
+
+	// the volume's own files, such as $MFT
+	if (oldIno < FILE_first_user || targetIno < FILE_first_user
+		|| old_directory->inode == FILE_Extend
+		|| new_directory->inode == FILE_Extend) {
+		return B_NOT_ALLOWED;
+	}
 	// SPDX-SnippetEnd
 
 	// Prevent moving a directory into one of its own children.
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if (old_directory != new_directory) {
-		ino_t parent = new_directory->inode;
-		const ino_t root = FILE_root;
-
-		while (true) {
+		// This asks the disk, not the vnodes: they need not be in memory. A path has
+		// at most 32767 characters, so more folders than that are a circle.
+		u64 parent = new_directory->inode;
+		for (int32 depth = 0; parent != FILE_root && parent != old_directory->inode;
+				depth++) {
 			if (parent == oldIno)
 				return B_BAD_VALUE;
-			else if (parent == root || parent == old_directory->inode)
-				break;
 
-			vnode* parentNode;
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
-			status = get_vnode_locked(_volume, parent, &parentNode);
-			if (status != B_OK)
-				return status == B_BUSY ? status : B_ERROR;
-			// SPDX-SnippetEnd
-
-			parent = parentNode->parent_inode;
-			put_vnode(_volume, parentNode->inode);
+			ntfs_inode* ni = ntfs_inode_open(volume->ntfs, parent);
+			if (ni == NULL)
+				return errno;
+			parent = ntfs_file_name_parent(ni);
+			ntfs_inode_close(ni);
+			if (parent == (u64)-1 || depth > 32767)
+				return B_ERROR;
 		}
 	}
+	// SPDX-SnippetEnd
 
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -1674,6 +1921,22 @@ rename_locked(fs_volume* _volume, fs_vnode* _oldDir, const char* oldName,
 	if (nodeName == NULL)
 		return B_NO_MEMORY;
 	MemoryDeleter nameDeleter(nodeName);
+
+	char* oldOtherName;
+	status = ntfs_other_name(volume->ntfs, oldIno, old_directory->inode, oldName,
+		&oldOtherName);
+	if (status != B_OK)
+		return status;
+	MemoryDeleter oldOtherNameDeleter(oldOtherName);
+
+	char* targetOtherName = NULL;
+	if (targetIno != (u64)-1) {
+		status = ntfs_other_name(volume->ntfs, targetIno, new_directory->inode,
+			newName, &targetOtherName);
+		if (status != B_OK)
+			return status;
+	}
+	MemoryDeleter targetOtherNameDeleter(targetOtherName);
 
 	const ino_t ino = oldIno;
 	vnode* node;
@@ -1687,25 +1950,35 @@ rename_locked(fs_volume* _volume, fs_vnode* _oldDir, const char* oldName,
 		vnode* target;
 		status = get_vnode_locked(_volume, targetIno, &target);
 		if (status != B_OK) {
-			put_vnode(_volume, ino);
+			put_vnode_locked(_volume, ino);
 			return status;
+		}
+		const bool isDirectory = S_ISDIR(target->mode);
+		if (isDirectory != S_ISDIR(node->mode)) {
+			put_vnode_locked(_volume, targetIno);
+			put_vnode_locked(_volume, ino);
+			return isDirectory ? B_IS_A_DIRECTORY : B_NOT_A_DIRECTORY;
 		}
 	}
 
 	int result = ntfs_fuse_rename(&volume->lowntfs, old_directory->inode, oldName,
 			new_directory->inode, newName);
 	entry_cache_remove(_volume->id, new_directory->inode, newName);
+	if (targetOtherName != NULL)
+		entry_cache_remove(_volume->id, new_directory->inode, targetOtherName);
+	if (oldOtherName != NULL)
+		entry_cache_remove(_volume->id, old_directory->inode, oldOtherName);
 	if (targetIno != (u64)-1) {
 		if (result == 0) {
 			notify_entry_removed(_volume->id, new_directory->inode, newName,
 				targetIno);
 		}
-		put_vnode(_volume, targetIno);
+		put_vnode_locked(_volume, targetIno);
 	}
 	if (result != 0) {
 		status = ntfs_error(result);
 		entry_cache_remove(_volume->id, old_directory->inode, oldName);
-		put_vnode(_volume, ino);
+		put_vnode_locked(_volume, ino);
 		return status;
 	}
 
@@ -1724,7 +1997,11 @@ rename_locked(fs_volume* _volume, fs_vnode* _oldDir, const char* oldName,
 	if ((node->mode & S_IFDIR) != 0)
 		entry_cache_add(_volume->id, ino, "..", new_directory->inode);
 
-	put_vnode(_volume, ino);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	put_vnode_locked(_volume, ino);
+	// SPDX-SnippetEnd
 
 	entry_cache_remove(_volume->id, old_directory->inode, oldName);
 	entry_cache_add(_volume->id, new_directory->inode, newName, ino);
@@ -1744,13 +2021,13 @@ fs_rename(fs_volume* _volume, fs_vnode* _oldDir, const char* oldName,
 {
 	CALLED();
 	volume* volume = (struct volume*)_volume->private_volume;
-	MutexLocker lock(volume->lock);
+	OperationLocker lock(_volume);
 
-	int32 retries = kBusyRetries;
+	BusyWait wait;
 	status_t status;
 	do {
 		status = rename_locked(_volume, _oldDir, oldName, _newDir, newName);
-	} while (status == B_BUSY && wait_for_busy_vnode(_volume, lock, retries));
+	} while (status == B_BUSY && wait.Again(volume, lock));
 
 	return status;
 }
@@ -1797,8 +2074,11 @@ static status_t
 fs_create_dir(fs_volume* _volume, fs_vnode* _directory, const char* name, int mode)
 {
 	CALLED();
-	volume* volume = (struct volume*)_volume->private_volume;
-	MutexLocker lock(volume->lock);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	OperationLocker lock(_volume);
+	// SPDX-SnippetEnd
 	vnode* directory = (vnode*)_directory->private_node;
 
 	status_t status = fs_access(_volume, _directory, W_OK);
@@ -1810,7 +2090,11 @@ fs_create_dir(fs_volume* _volume, fs_vnode* _directory, const char* name, int mo
 	if (status != B_OK)
 		return status;
 
-	put_vnode(_volume, inode);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	put_vnode_locked(_volume, inode);
+	// SPDX-SnippetEnd
 	return B_OK;
 }
 
