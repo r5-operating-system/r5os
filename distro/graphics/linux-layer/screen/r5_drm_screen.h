@@ -37,6 +37,11 @@ int r5_drm_screen_detect(struct r5_drm_screen* screen,
 	struct r5_screen_connector* connector);
 int r5_drm_screen_buffer_create(struct r5_drm_screen* screen,
 	struct r5_screen_buffer* buffer);
+/* The light behind a panel. NOT_SUPPORTED: this screen has none. */
+int r5_drm_screen_brightness(struct r5_drm_screen* screen,
+	struct r5_screen_brightness* asked, int sets);
+/* Another number after each change: a cable went in or out. Any thread. */
+uint32_t r5_drm_screen_changes(void);
 /* a screen that shows it goes black */
 int r5_drm_screen_buffer_delete(struct r5_drm_screen* screen, uint32_t number);
 
@@ -46,10 +51,50 @@ int r5_drm_screen_commit(struct r5_drm_screen* screen,
 /*	How many pictures the first screen of the last commit has drawn in about 100
 	ms, counted by the card's interrupts: 0 when it stands still. */
 int r5_drm_screen_frames(struct r5_drm_screen* screen);
-/*	Where the kernel sees a buffer, for its debugger. NULL when it cannot. It stays
-	until the buffer goes, and is only right while a screen shows the buffer. */
+/*	Where the kernel sees a buffer, for its debugger. NULL when it cannot. The memory
+	does not move and the address stays right, also while no screen shows the buffer,
+	until kernel_forget() or until the buffer goes. */
 void* r5_drm_screen_kernel_address(struct r5_drm_screen* screen,
 	uint32_t number, uint32_t* _bytesPerRow);
+void r5_drm_screen_kernel_forget(struct r5_drm_screen* screen, uint32_t number);
+
+/*	Shows another picture of the same size in the same mode, from the next blank on.
+	It waits only when the flip before is not done yet. */
+int r5_drm_screen_flip(struct r5_drm_screen* screen, uint32_t connector,
+	uint32_t number);
+/*	1 while the last flip is not shown yet, 0 when it is, -1: no picture there. Any
+	thread. */
+int r5_drm_screen_flip_pending(struct r5_drm_screen* screen,
+	uint32_t connector);
+/* R5_CORE_NOT_SUPPORTED: the pipe has no pointer of its own */
+int r5_drm_screen_cursor(struct r5_drm_screen* screen,
+	const struct r5_screen_cursor* cursor);
+
+
+/*	For the core that draws on the same card (r5_core.h, scanout()). Its buffers are
+	known to the screens by a number. None of these needs an open screen. */
+struct drm_gem_object;
+
+/*	For a core whose memory can move while the kernel has an address of it. The first
+	answers 0 or an error of Linux. Before the first screen opens. */
+void r5_drm_screen_set_pin(int (*pin)(struct drm_gem_object* memory),
+	void (*unpin)(struct drm_gem_object* memory));
+
+/*	The number goes in the picture. The core takes the buffer back before it gives it
+	away; a screen that still shows it keeps the memory. */
+int r5_drm_screen_offer(struct drm_gem_object* memory,
+	struct r5_core_picture* picture);
+void r5_drm_screen_withdraw(struct drm_gem_object* memory);
+/*	The main buffer of the last commit, whether it is shown or not, with
+	a reference for the caller. NULL: there is none. */
+struct drm_gem_object* r5_drm_screen_own(struct drm_device* device,
+	struct r5_core_picture* picture);
+
+
+/* r5_drm_light.c, for r5_drm_screen_brightness() */
+struct drm_connector;
+int r5_drm_light(struct drm_connector* connector,
+	struct r5_screen_brightness* asked, int sets);
 
 
 #ifdef __cplusplus

@@ -14,6 +14,9 @@
 #define HOST_KERNEL_THREADS
 #include "host_kernel.h"
 
+#define private public
+#include "Shell.h"
+#undef private
 #include "Addresses.cpp"
 #include "Buffers.cpp"
 #include "Card.cpp"
@@ -788,10 +791,269 @@ run_openers()
 
 #ifndef SHELL_I915
 
+/* The buffers for a screen, which only app_server gets. */
+static void
+run_pictures(uint64 vram)
+{
+	gShellCardVram = vram;
+	R5Shell::Settings settings = { "made up", true, false, false, true, true };
+	gCard = new Card(shell_card_start(), CARD_OPS, settings);
+	CHECK(gCard->Init() == B_OK);
+	be_team(9);
+	Program self;
+	memset(&self, 0, sizeof(self));
+	self.team = tHostTeam;
+	CHECK(gCard->Open(&self.file) == B_OK);
+
+	r5_gpu_scanout own = make<r5_gpu_scanout>();
+	own.which = R5_GPU_SCANOUT_MAIN;
+	uid_t user = tHostUser;
+	const char* args = tHostArgs;
+	CHECK(self.Call(R5_GPU_SCANOUT_BO, &own, sizeof(own)) == B_NOT_ALLOWED);
+	tHostUser = 0;
+	tHostArgs = "/boot/system/servers/app_server";
+	CHECK(self.Call(R5_GPU_SCANOUT_BO, &own, sizeof(own)) == B_OK);
+	CHECK(own.width == 128 && own.height == 32 && own.bytes_per_row == 512
+		&& own.bytes == 4 * B_PAGE_SIZE && own.display_offset == 8
+		&& own.gpu_va == CARD_VA && own.handle != 0);
+
+	/* the next place is past the addresses of this card */
+	r5_gpu_scanout next = make<r5_gpu_scanout>();
+	next.which = R5_GPU_SCANOUT_NEW;
+	next.width = 128;
+	next.height = 32;
+	next.bytes_per_row = 512;
+	CHECK(self.Call(R5_GPU_SCANOUT_BO, &next, sizeof(next)) == B_BAD_VALUE);
+	r5_gpu_bo gone = make<r5_gpu_bo>();
+	gone.handle = own.handle;
+	CHECK(self.Call(R5_GPU_BO_FREE, &gone, sizeof(gone)) == B_OK);
+	CHECK(self.Call(R5_GPU_SCANOUT_BO, &next, sizeof(next)) == B_OK);
+	CHECK(next.display_offset == 7 && next.gpu_va == CARD_VA
+		&& next.bytes == 4 * B_PAGE_SIZE);
+	r5_gpu_info info = make<r5_gpu_info>();
+	CHECK(self.Call(R5_GPU_GET_INFO, &info, sizeof(info)) == B_OK);
+	CHECK(info.vram_usage == (vram != 0 ? next.bytes : 0)
+		&& info.gtt_usage == (vram != 0 ? 0 : next.bytes));
+	/* it can be given away as every other buffer */
+	r5_gpu_bo_export out = make<r5_gpu_bo_export>();
+	out.version = 1;
+	out.handle = next.handle;
+	out.target = R5_GPU_SHARE_COMPOSITOR;
+	CHECK(self.Call(R5_GPU_BO_EXPORT, &out, sizeof(out)) == B_OK);
+
+	next.which = 3;
+	CHECK(self.Call(R5_GPU_SCANOUT_BO, &next, sizeof(next)) == B_BAD_VALUE);
+	next.which = R5_GPU_SCANOUT_NEW;
+	next.bytes_per_row = 516;
+	CHECK(self.Call(R5_GPU_SCANOUT_BO, &next, sizeof(next)) == B_BAD_VALUE);
+	next.bytes_per_row = 256;
+	CHECK(self.Call(R5_GPU_SCANOUT_BO, &next, sizeof(next)) == B_BAD_VALUE);
+	next.width = next.height = 16384;
+	next.bytes_per_row = 65536;
+	CHECK(self.Call(R5_GPU_SCANOUT_BO, &next, sizeof(next)) == B_BAD_VALUE);
+	next.width = 100;		/* the core has no room */
+	next.height = 32;
+	next.bytes_per_row = 512;
+	CHECK(self.Call(R5_GPU_SCANOUT_BO, &next, sizeof(next)) == B_NO_MEMORY);
+
+	/* the last one goes with the file */
+	gCard->Free(self.file);
+	host_team_ends(tHostTeam);
+	tHostUser = user;
+	tHostArgs = args;
+	delete gCard;
+	gCard = NULL;
+	CHECK(shell_card_end() == 1);
+	CHECK(host_areas_left() == 0);
+}
+
+
+static File* gGuessed;
+static bool gGuessing;
+
+
+/* Frees every number that the other thread may just have got, and has a buffer of its
+ * own in between. */
+static int
+guess_main(void*)
+{
+	be_team(9);
+	while (__atomic_load_n(&gGuessing, __ATOMIC_SEQ_CST)) {
+		for (uint32 i = 1; i <= 3; i++) {
+			r5_gpu_bo bo = make<r5_gpu_bo>();
+			bo.handle = i;
+			CHECK(gCard->Control(gGuessed, R5_GPU_BO_FREE, &bo, sizeof(bo))
+				== B_BAD_VALUE);
+		}
+		r5_gpu_bo bo = make<r5_gpu_bo>();
+		bo.domain = R5_GPU_DOMAIN_GTT;
+		bo.bytes = B_PAGE_SIZE;
+		CHECK(gCard->Control(gGuessed, R5_GPU_BO_CREATE, &bo, sizeof(bo))
+			== B_OK);
+		CHECK(gCard->Control(gGuessed, R5_GPU_BO_FREE, &bo, sizeof(bo))
+			== B_OK);
+	}
+	return 0;
+}
+
+
+/* The program does not get the number of its new buffer, because its memory may only be
+ * read. The buffer goes again, and no other thread can free it before that. */
+static int
+read_only_main(void*)
+{
+	be_team(9);
+	tHostUser = 0;
+	tHostArgs = "/boot/system/servers/app_server";
+	for (int i = 0; i < 40000; i++) {
+		if (i % 2 == 0) {
+			r5_gpu_bo bo = make<r5_gpu_bo>();
+			bo.domain = R5_GPU_DOMAIN_GTT;
+			bo.bytes = B_PAGE_SIZE;
+			memcpy(gHostReadOnly, &bo, sizeof(bo));
+			CHECK(gCard->Control(gGuessed, R5_GPU_BO_CREATE, gHostReadOnly,
+				sizeof(bo)) == B_BAD_ADDRESS);
+		} else {
+			r5_gpu_scanout picture = make<r5_gpu_scanout>();
+			picture.which = R5_GPU_SCANOUT_NEW;
+			picture.width = 128;
+			picture.height = 32;
+			picture.bytes_per_row = 512;
+			memcpy(gHostReadOnly, &picture, sizeof(picture));
+			CHECK(gCard->Control(gGuessed, R5_GPU_SCANOUT_BO, gHostReadOnly,
+				sizeof(picture)) == B_BAD_ADDRESS);
+		}
+	}
+	__atomic_store_n(&gGuessing, false, __ATOMIC_SEQ_CST);
+	return 0;
+}
+
+
+static void
+run_guesses()
+{
+	R5Shell::Settings settings = { "made up", true, false, false, true, true };
+	gCard = new Card(shell_card_start(), CARD_OPS, settings);
+	CHECK(gCard->Init() == B_OK);
+	be_team(9);
+	CHECK(gCard->Open(&gGuessed) == B_OK);
+	gGuessing = true;
+	int32 threads[2] = {
+		lx_haiku_spawn(guess_main, "guesses", 10, NULL),
+		lx_haiku_spawn(read_only_main, "reads only", 10, NULL)
+	};
+	for (int i = 0; i < 2; i++)
+		lx_haiku_resume(threads[i]);
+	for (int i = 0; i < 2; i++)
+		lx_haiku_wait_for_thread(threads[i]);
+	r5_gpu_info info = make<r5_gpu_info>();
+	CHECK(gCard->Control(gGuessed, R5_GPU_GET_INFO, &info, sizeof(info)) == B_OK);
+	CHECK(info.vram_usage == 0 && info.gtt_usage == 0);
+	gCard->Free(gGuessed);
+	host_team_ends(tHostTeam);
+	delete gCard;
+	gCard = NULL;
+	shell_card_end();
+	CHECK(host_areas_left() == 0);
+}
+
+
+static const int kLive = 4;
+static Program gLive[kLive];
+static int32 gStarted;
+
+
+/* A program that is at work when the computer goes off, in calls with the lock of the
+ * shell and without it. Its helper waits for ever. */
+static int
+live_main(void* _index)
+{
+	Program* program = &gLive[(addr_t)_index];
+	tRandom = (uint32)(addr_t)_index;
+	be_team(20 + (addr_t)_index);
+	CHECK(program->Start());
+	atomic_add(&gStarted, 1);
+	status_t status = B_OK;
+	for (uint64 i = 1; status == B_OK; i++) {
+		r5_gpu_bo bo = make<r5_gpu_bo>();
+		bo.domain = R5_GPU_DOMAIN_GTT;
+		bo.bytes = B_PAGE_SIZE;
+		status = program->Call(R5_GPU_BO_CREATE, &bo, sizeof(bo));
+		if (status == B_OK)
+			status = program->Call(R5_GPU_BO_FREE, &bo, sizeof(bo));
+		if (status != B_OK)
+			break;
+		put_command(program->command, 0, CARD_COUNT, 1, kData, 200);
+		status = program->Submit(0, 0, i - 1, i);
+		if (status == B_OK)
+			status = program->Sync(R5_GPU_SYNCOBJ_WAIT, 1, i, kLongest);
+	}
+	CHECK(status == ECANCELED);
+	lx_haiku_wait_for_thread(program->helper);
+	/* the program ends, and nothing of it goes back to the core */
+	gCard->Free(program->file);
+	return 0;
+}
+
+
+/* The computer goes off while programs run. */
+static void
+run_shutdown()
+{
+	R5Shell::Settings settings = { "made up", true, false, false, true, true };
+	gCard = new Card(shell_card_start(), CARD_OPS, settings);
+	CHECK(gCard->Init() == B_OK);
+	memset(gLive, 0, sizeof(gLive));
+	memset(gHostKilled, 0, sizeof(gHostKilled));
+	gStarted = 0;
+	int32 threads[kLive];
+	for (int i = 0; i < kLive; i++) {
+		threads[i] = lx_haiku_spawn(live_main, "live", 10, (void*)(addr_t)i);
+		lx_haiku_resume(threads[i]);
+	}
+	while (atomic_get(&gStarted) < kLive)
+		usleep(1000);
+	usleep(20000);
+
+	bigtime_t start = system_time();
+	CHECK(gCard->Rest(start + 5000000) == B_OK);
+	shell_card_rest(true);
+	CHECK(system_time() - start < 2000000);
+	File* file;
+	CHECK(gCard->Open(&file) == ECANCELED);
+	r5_gpu_sensors sensors = make<r5_gpu_sensors>();
+	CHECK(gCard->SensorControl(R5_GPU_GET_SENSORS, &sensors, sizeof(sensors))
+		== ECANCELED);
+	for (int i = 0; i < kLive; i++)
+		lx_haiku_wait_for_thread(threads[i]);
+	fprintf(stderr, "shell: at rest in %d us, with %d programs at work\n",
+		(int)(system_time() - start), kLive);
+
+	/* only here: the computer goes on, and then all of it can go */
+	usleep(20000);
+	shell_card_rest(false);
+	atomic_set(&gCard->fInside, 0);
+	for (int i = 0; i < kLive; i++) {
+		be_team(20 + i);
+		gCard->Free(gLive[i].file);
+		host_team_ends(tHostTeam);
+	}
+	delete gCard;
+	gCard = NULL;
+	CHECK(shell_card_end() == kLive);
+	CHECK(host_areas_left() == 0);
+}
+
+
 void
 test_shell(void)
 {
+	/* also as a card inside a processor, without memory of its own */
+	run_pictures(0);
+	run_pictures(64ull << 20);
+	run_guesses();
 	run_openers();
+	run_shutdown();
 	run_programs(2000000, false);
 	for (int i = 0; i < 5; i++)
 		run_programs(100000 + i * 20000, true);

@@ -50,6 +50,15 @@ r5_drm_answer(int status)
 }
 
 
+int
+r5_drm_start_failed(struct pci_dev* pci, int status)
+{
+	/* every driver leaves its device here as soon as it has turned the card on */
+	return pci_get_drvdata(pci) != NULL
+		&& r5_drm_answer(status) == R5_CORE_NOT_SUPPORTED ? -EIO : status;
+}
+
+
 bool
 r5_drm_try_again(int status)
 {

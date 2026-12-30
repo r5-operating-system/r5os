@@ -66,7 +66,8 @@ user_memcpy(void* to, const void* from, size_t bytes)
 {
 	if (host_inside(to, bytes, gHostReadOnly, sizeof(gHostReadOnly)))
 		return B_BAD_ADDRESS;
-	memcpy(to, from, bytes);
+	if (bytes > 0)
+		memcpy(to, from, bytes);
 	return B_OK;
 }
 
