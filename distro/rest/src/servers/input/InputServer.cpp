@@ -4413,10 +4413,26 @@ InputServer::_DispatchEvent(BMessage* event)
 	if (appServerPort < 0)
 		return B_BAD_PORT_ID;
 
+	// app_server reads its port all the time, but can be late when it is
+	// busy. A release or a key that got lost then would leave a button or a key
+	// down (#6505), so this waits for room, except for what comes again
+	// anyway. When app_server hangs, it waits only once. Only the event loop
+	// comes here.
+	static bool sWait = true;
+	bigtime_t timeout = sWait ? 1000000 : 0;
+	if (event->what == B_MOUSE_MOVED || event->what == B_MOUSE_IDLE
+		|| event->what == B_MOUSE_WHEEL_CHANGED)
+		timeout = 0;
+
 	BMessenger reply;
 	BMessage::Private messagePrivate(event);
-	return messagePrivate.SendMessage(appServerPort, appServerTeam, 0, 0,
-		false, reply);
+	status_t status = messagePrivate.SendMessage(appServerPort, appServerTeam,
+		0, timeout, false, reply);
+	if (status == B_OK)
+		sWait = true;
+	else if (timeout > 0)
+		sWait = false;
+	return status;
 // SPDX-SnippetEnd
 }
 

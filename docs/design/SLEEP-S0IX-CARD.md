@@ -3,7 +3,7 @@
 
 For round 3, second part (#4669, `docs/POWER.md` section 6). One stick, first the AMD laptop, then the Intel one. About five minutes each.
 
-**What this stick can show, and what not.** No laptop sleeps with it, and that is right: R5 that was started from a USB disk stays awake ([#5941](https://github.com/r5-operating-system/r5os/issues/5941)), and so does a computer whose graphics driver cannot sleep yet. The check before a sleep looks at everything, though, and only then says no. So the stick shows:
+**What this stick can show, and what not.** No laptop sleeps with it, and that is right: R5 that was started from a USB disk stays awake ([#5941](https://github.com/r5-operating-system/r5os/issues/5941)), and so does a computer whose graphics driver cannot sleep yet (Intel; the AMD driver can since 27 Dec 2026, #6161, not tested on a computer). The check before a sleep looks at everything, though, and only then says no. So the stick shows:
 
 - whether R5 finds the functions of the firmware, and which;
 - on AMD whether the power controller is where R5 looks for it, and answers;

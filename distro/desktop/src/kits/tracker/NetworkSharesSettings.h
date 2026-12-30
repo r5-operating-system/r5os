@@ -116,6 +116,12 @@ private:
 			BButton*			fSaveButton;
 
 			BMessenger			fTarget;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			BMessage			fShare;
+				// as it was, empty for a new one
+// SPDX-SnippetEnd
 			int32				fID;
 			BString				fPath;
 			bool				fNameIsShare;

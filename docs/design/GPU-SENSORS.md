@@ -2,7 +2,7 @@
 <!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors -->
 # GPU sensors: one way to read GPU temperatures on every card
 
-Design, 13 Dec 2026. Built the same day in one round (PR #5351, not booted yet); "As built" below lists where the code differs from this text and why. GitHub: #4716. The owner answered questions 1 to 10 on 13 Dec 2026 (table below). The owner then added GPU activity, ActivityMonitor, its fixes and its look, saw the mockup and answered questions 11 to 22 the same day. Every decision is in the table below.
+Design, 13 Dec 2026. Built the same day in one round (PR #5351; first run on a computer on 13 Dec 2026, `docs/changelog/2026-W50.md`); "As built" below lists where the code differs from this text and why. GitHub: #4716. The owner answered questions 1 to 10 on 13 Dec 2026 (table below). The owner then added GPU activity, ActivityMonitor, its fixes and its look, saw the mockup and answered questions 11 to 22 the same day. Every decision is in the table below.
 
 ## In plain words
 
@@ -417,7 +417,7 @@ Mockup: [`docs/design/activitymonitor-mockup/index.html`](activitymonitor-mockup
 | Tab, frame, corners | The theme's decorator (R5 Modern rounds a titled window) | Nothing |
 | Glass behind the window | `BAppearanceKit::set_window_glass()` (`<WindowEffects.h>`). Shown only in the GPU mode with frosted glass on; otherwise the plain theme panel (CPU mode, Safe mode, glass off) | One call in `ActivityWindow`'s constructor (question 21) |
 | Menu bar | `BAppearanceKit::BChromeMenuBar` (`<ChromeView.h>`), which draws only its titles on glass | Replaces Haiku's `BMenuBar` in `ActivityWindow` |
-| One card per graph view | `BAppearanceKit::BCard`, `B_CARD_PANEL` (`<Card.h>`): theme colours, one-pixel border, radius from the font size | Each `ActivityView` sits in a card. Content stays opaque on glass, as the R5Book says |
+| One card per graph view | `BAppearanceKit::BCard`, `B_CARD_DOCUMENT` since 30 Dec 2026, as on Overview (it was `B_CARD_PANEL`) (`<Card.h>`): theme colours, one-pixel border, radius from the font size | Each `ActivityView` sits in a card. Content stays opaque on glass, as the R5Book says |
 | Card title | A bold `BStringView` (the box-title rule in `AGENTS.md`) | The view's name ("Processor", "AMD Radeon Graphics: memory") |
 | Equal cards in columns | Haiku's `BGridLayout` | A grid of equal cells instead of the stacked views (question 19) |
 | The graph and its history | Haiku's `ActivityView` (history, scale, the R5 dark background since #5208) | Grid lines and text in `ui_color()` colours |

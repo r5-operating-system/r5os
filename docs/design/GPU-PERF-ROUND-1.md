@@ -3,6 +3,8 @@
 
 # GPU performance, round 1: verified findings and plan
 
+**This round is finished; the page is kept as history.**
+
 Source: Gemini's answer to the round 1 audit (15 Dec 2026). 44 findings: K1–K13, D1–D7,
 M1–M3, A1–A14, I1–I4, C1–C3, plus 6 open hardware items.
 
@@ -153,7 +155,7 @@ Each step names the boot, the switches, and the line to read from
 
 ## Stick plan (P1)
 
-Superseded for the stick by `docs/design/GPU-ROUND1-STICK1.md` (15 Dec 2026): the same boots plus the P3 switches on B, then a power off and a cold start F, and the Bluetooth steps of #5550 on F. The table below is the P1 part.
+Superseded for the stick by `docs/archive/GPU-ROUND1-STICK1.md` (15 Dec 2026): the same boots plus the P3 switches on B, then a power off and a cold start F, and the Bluetooth steps of #5550 on F. The table below is the P1 part.
 
 One stick, the AMD reference machine, four boots (five with a bisect), with the settings changed only by
 `boot-next perf1` (lead's answer, 15 Dec 2026: no boot per switch). Each step saves the

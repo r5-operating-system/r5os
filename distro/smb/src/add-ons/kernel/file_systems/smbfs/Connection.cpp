@@ -103,6 +103,18 @@ Connection::EnsureConnected()
 
 	smb2_set_timeout(fContext, fOptions->timeout);
 	smb2_set_security_mode(fContext, SMB2_NEGOTIATE_SIGNING_ENABLED);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!fOptions->password.empty()) {
+		// Who signs in with a password gets a session in which every answer
+		// is signed, so that nobody on the way can change one. Encryption
+		// takes the place of that, where it is asked for.
+		smb2_set_security_mode(fContext, SMB2_NEGOTIATE_SIGNING_ENABLED
+			| SMB2_NEGOTIATE_SIGNING_REQUIRED);
+		smb2_set_sign(fContext, 1);
+	}
+	// SPDX-SnippetEnd
 	if (fOptions->encrypt)
 		smb2_set_seal(fContext, 1);
 
@@ -153,6 +165,13 @@ Connection::EnsureConnected()
 			case SMB2_STATUS_BAD_NETWORK_PATH:
 				status = -ENOENT;
 				break;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			case SMB2_STATUS_INVALID_SIGNATURE:
+				status = -EBADMSG;
+				break;
+			// SPDX-SnippetEnd
 		}
 
 		syslog(LOG_ERR, "smbfs: //%s/%s: connection %d failed: %s (%s)\n",

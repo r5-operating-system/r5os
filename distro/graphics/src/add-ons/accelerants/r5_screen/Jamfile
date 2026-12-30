@@ -5,10 +5,14 @@
 # code of the card's maker (docs/design/GPU-LINUX-CORE.md, section 6).
 SubDir HAIKU_TOP src add-ons accelerants r5_screen ;
 
-UsePrivateHeaders graphics r5display shared ;
+SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src add-ons accelerants common ] ;
+
+UseHeaders [ FDirName $(HAIKU_TOP) src add-ons accelerants common ] ;
+UsePrivateHeaders graphics r5display r5gpu shared ;
 UsePrivateHeaders [ FDirName graphics common ] ;
 
 Addon r5_screen.accelerant :
 	accelerant.cpp
+	r5_screens.cpp
 	: be libaccelerantscommon.a libr5display.so
 ;

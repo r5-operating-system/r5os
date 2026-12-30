@@ -40,6 +40,7 @@ def copy_sources() -> None:
         "IPv6DadPacket.h",
         "DHCPv6Client.cpp",
         "DHCPv6Client.h",
+        "RdnssList.h",
     ):
         shutil.copy2(SRC / name, dest / name)
         print(f"copied {name} -> {dest}")

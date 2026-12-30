@@ -12,7 +12,7 @@
 # the end instead.
 # Run in WSL after the anyboot jam, before write-stick.py.
 # "plant-m10-stick.sh perf1" plants boot A of the GPU performance round 1
-# stick instead (docs/design/GPU-ROUND1-STICK1.md): gpu_debug true and the
+# stick instead (docs/archive/GPU-ROUND1-STICK1.md): gpu_debug true and the
 # marker r5_perf1_boot A, so a plain boot-next goes on with boot B.
 # "plant-m10-stick.sh p6" plants sticks 2 and 3 of that round (boot-next,
 # "GPU performance round 1, stick 3"; the same first starts): start 1 in
@@ -32,6 +32,8 @@
 # "AMD_GPU=FILE plant-m10-stick.sh amd" plants the first picture of AMD's own
 # driver (step L5 of docs/design/GPU-LINUX-CORE.md): radeon_hd is blocked, as
 # "Turn off driver" in Device Manager does it, and app_server draws in software.
+# "AMD_GPU=FILE plant-m10-stick.sh amd-flips" is the same with the card drawing
+# the desktop, and every new picture shown with a flip.
 # FILMS and PLAY work here too; "amd-next video" turns the engine for video on.
 set -eu
 HAIKU=/home/nickr/r5os/haiku
@@ -73,14 +75,20 @@ maker|video|hang)
 	fi
 	cp "$INTEL_GPU" "$STAGE/intel_gpu"
 	;;
-amd)
-	# Only the screen is new here, so the card does not draw the desktop.
+amd | amd-flips)
+	# With "amd" only the screen is new, so the card does not draw the desktop.
 	# AMD_GPU is the add-on that check-linux-layer-haiku.sh -d builds from this
 	# tree, and goes where intel_gpu goes. The image must be from this tree too:
 	# app_server needs its r5_screen.accelerant.
 	[ -f "${AMD_GPU:-}" ] || { echo "plant FAIL: AMD_GPU is no file" >&2; exit 1; }
-	printf '%s\n' gpu_maker_core\ true gpu_debug\ true gpu_present\ false \
-		gpu_opengl\ false gpu_compositor\ false > "$STAGE/radeon_hd"
+	# A flip needs app_server's buffer on the card and the copy with Vulkan. Both are
+	# on by themselves only for a card of the release. amd-next has the same names.
+	draws=false
+	[ "$1" = amd ] || draws=true
+	printf '%s\n' gpu_maker_core\ true gpu_debug\ true gpu_present\ $draws \
+		gpu_opengl\ $draws gpu_compositor\ $draws gpu_app_server\ $draws \
+		gpu_compositor_scanout\ $draws gpu_page_flip\ $draws \
+		> "$STAGE/radeon_hd"
 	tr -d '\r' < "$ROOT/distro/graphics/boot/amd-next" > "$STAGE/amd-next"
 	chmod 755 "$STAGE/amd-next"
 	# The file of the start's steps (StartTrail.cpp), at its full length already: a
@@ -92,7 +100,7 @@ amd)
 	;;
 '') "$GIT" -C "$WINROOT" show "HEAD:distro/graphics/boot/radeon_hd" > "$STAGE/radeon_hd" ;;
 *)
-	echo "plant-m10-stick: unknown stick '$1' (none, perf1, p6, p7, maker, video, hang or amd)" >&2
+	echo "plant-m10-stick: unknown stick '$1' (none, perf1, p6, p7, maker, video, hang, amd or amd-flips)" >&2
 	exit 1
 	;;
 esac
@@ -187,7 +195,7 @@ EOT
 			|| { echo "plant FAIL: $name differs" >&2; exit 1; }
 	done
 fi
-if [ -n "${FILMS:-}" ] && { [ "${1:-}" = video ] || [ "${1:-}" = amd ]; }; then
+if [ -n "${FILMS:-}" ] && { [ "${1:-}" = video ] || [ -f "$STAGE/amd_gpu" ]; }; then
 	N=myfs/system/non-packaged
 	cp "$ROOT/distro/graphics/boot/film-test" "$STAGE/film-test"
 	chmod 755 "$STAGE/film-test"

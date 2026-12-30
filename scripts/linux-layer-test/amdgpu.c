@@ -26,6 +26,17 @@ extern int amdgpu_dpm;
 void test_video(struct r5_core_card* card);
 
 
+/* In a thread of its own, so that STACK=1 (test-linux-amdgpu.sh) says how much of its
+ * stack a program's calls take, apart from the start of the card. */
+static int
+program_thread(void* card)
+{
+	CHECK(kAmdgpuCore.enter(card) == R5_CORE_OK);
+	amd_program(card);
+	return 0;
+}
+
+
 void
 layer_test(int seconds, int rounds, int repeats)
 {
@@ -58,7 +69,10 @@ layer_test(int seconds, int rounds, int repeats)
 	CHECK((status == R5_CORE_OK) == good);
 	host_expect_warnings(0);
 	if (status == R5_CORE_OK) {
-		amd_program(card);
+		int32_t program = lx_haiku_spawn(program_thread, "a program", 10, card);
+
+		lx_haiku_resume(program);
+		lx_haiku_wait_for_thread(program);
 		if (amd_card_video() != 0)
 			test_video(card);
 		else

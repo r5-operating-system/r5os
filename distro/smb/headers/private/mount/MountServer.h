@@ -17,7 +17,7 @@ const uint32 kUnmountVolume			= 'umnt';
 
 // Network shares, which the mount server keeps a list of and mounts when the
 // system starts. The password of a share is in the key store, and never in a
-// reply.
+// request or a reply.
 //
 // A share is a message with these fields:
 //	"id"				int32	what the others below tell the share by
@@ -40,8 +40,7 @@ const uint32 kUnmountVolume			= 'umnt';
 //
 // kGetNetworkShares is answered with all shares, as "share" messages.
 // kSetNetworkShare takes the fields of a share: with an "id" that share is
-// changed, without one it is added. A "password" (string) replaces the one
-// that was stored, none leaves it. With "mount" (bool) the share is mounted
+// changed, without one it is added. With "mount" (bool) the share is mounted
 // then; one that is mounted and no longer is what it was mounted as is
 // mounted anew in any case.
 // The other three take an "id".
@@ -69,6 +68,18 @@ const uint32 kUnmountVolume			= 'umnt';
 // open. A share from before 9 Dec 2026 has no owner: only an administrator
 // (r5_admin_sender_allowed()) sees it, and it becomes theirs when they save
 // it; until then it is not mounted.
+// Since 30 Dec 2026 (#5151) the password is in the key store of the person,
+// who puts it there themself before they send kSetNetworkShare: in the
+// keyring kNetworkShareKeyring, under network_share_key() and the user name
+// (NetworkShareRules.h). The request says "has password" (bool) when that
+// changed, and "new password" (bool) when it is another one now, so that a
+// share that is mounted is mounted anew. "mount at startup" is when its person
+// signs in, and all of a person's shares are unmounted when they log out. The
+// errors of mounting B_NO_INIT and B_CANCELED are about the password: the key
+// store is not open, and the password is not in there or was not allowed out.
+// kReleaseNetworkShares, only from uid 0, unmounts the shares of the person
+// "uid" (int32), who logs out. It is answered at once; when it is done,
+// nothing is mounted in the folders "<uid>-<id>" of kNetworkShareFolder.
 // kSetAutomounterParams and kMountAllNow need r5_admin_sender_elevated().
 // kMountVolume and kUnmountVolume do too, but for a USB stick or memory card
 // of the person whose desktop is shown, and a volume of theirs.
@@ -79,6 +90,13 @@ const uint32 kRemoveNetworkShare	= 'rnsh';
 const uint32 kMountNetworkShare		= 'mnsh';
 const uint32 kUnmountNetworkShare	= 'unsh';
 const uint32 kNetworkShareReply		= 'nsrp';
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+const uint32 kReleaseNetworkShares	= 'rlsh';
+
+#define kNetworkShareFolder "/boot/system/var/r5-shares"
+// SPDX-SnippetEnd
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors

@@ -1,6 +1,6 @@
 # R5 Setup for Windows: design
 
-Design only, 14 Dec 2026, issue [#5495](https://github.com/r5-operating-system/r5os/issues/5495). The owner approved this document's choices (section 0) and the mockup of section 9 that day. The program is built in [#5501](https://github.com/r5-operating-system/r5os/pull/5501). Sections 5, 7 and 9 were brought up to date with it on 29 Dec 2026: when an install counts as finished, an uninstall that stops, the program's copies and the Fast Startup texts.
+Design, 14 Dec 2026, issue [#5495](https://github.com/r5-operating-system/r5os/issues/5495). The owner approved this document's choices (section 0) and the mockup of section 9 that day. **Built:** the program came in [#6436](https://github.com/r5-operating-system/r5os/pull/6436) (29 Dec 2026, `windows/setup`); its first version was [#5501](https://github.com/r5-operating-system/r5os/pull/5501), which was closed. Sections 5, 7 and 9 were brought up to date with it on 29 Dec 2026: when an install counts as finished, an uninstall that stops, the program's copies and the Fast Startup texts.
 
 R5 Setup for Windows is a normal Windows program that installs R5 next to Windows on a real partition. It does the preparation people now do by hand before they use the installer on a stick (#5472): turn off Fast Startup, make room, write R5, add the start entry. The stick installer stays; this is a second way in.
 

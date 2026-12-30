@@ -30,6 +30,156 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Limits.** The repair has not run in R5 or on a card yet. Whether AMD's card shows a film without a copy is still open: that needs a start with `gpu_present` on.
 
+## 2026-12-30 - AMD's own driver renders the desktop on a real card, off by default
+
+- **On the card (boot 64, 30 Dec 2026, an image of `main` with #6470 and #6509):** three starts. In the first two the card rendered the desktop, with shadow and glass, and showed it with page flips (`scanout through vulkan 1920x1080`, `the first flip: No error`). None of the flips in 21 measurements of 10 seconds came late. The card shows the pointer itself.
+- **The screen firmware:** no `DMCUB error` any more, now that `udelay()` waits the whole time.
+- **Resolution:** 1680x1050 and back. How long the change took was not measured.
+- **Restart:** twice with programs open. The card was at rest in 397 and 410 ms and no call was left behind. app_server logs "device lost" when that happens; the card refuses calls then on purpose.
+- **Stack:** a program's call left 9,848 bytes at least, the screen code 10,312.
+- **Not tested on a card:** a second screen, pulling a cable, the brightness, screens off and on, sleep, and a film in a window without a copy.
+
+## 2026-12-30 - AMD's own driver shows the picture on a real card, off by default
+
+**Tested on a card (boot 63, 30 Dec 2026, `main` `aa195a4997`).** The black screen of 29 Dec is gone. The driver started three times in a row, each time with a picture of 1920x1080 on the built-in panel, and both restarts went well. Ten films of ten were the same as from the processor, 120 of 120 pictures each. In those starts the processor rendered the desktop.
+
+**What was found in the logs, and what changed.**
+
+- **"DMCUB error" in each start.** The screen's firmware refused nothing: a command took longer than Display Core waits. The times point to "panel power off", which took up to 133 ms in the recording of Linux. R5's layer waited shorter than Linux, because `udelay(1)` ended at the next whole microsecond. It waits the full time now, also for Intel's drivers. That the line goes away is not shown yet; the steps of a start now name each command and the long waits.
+- **"Failed to create cec notifier" and "BO_CREATE refused, vram" are harmless:** R5 has no remote control over HDMI, and a film that does not fit in video memory goes to the computer's memory.
+- **The next stick would have shown no flip.** `plant-m10-stick.sh amd-flips` turned `gpu_page_flip` on, but not the two settings it needs. It does now. `amd-next flips` is new, `amd-next amd` lets the processor render the desktop, and `amd-next r5` takes the test lines for the desktop away.
+
+**What an independent review found, repaired.**
+
+- **A program could crash the kernel.** Between making a buffer and giving the program its number, the lock of the card was free for a moment. When that last step failed, another thread could free the same number, or get it for a buffer of its own that then went away. It was only on this branch. Making, giving the number and taking it back are one step again. A test with two threads crashes with the code from before and passes now.
+- **The kernel's debugger could write in memory that was no longer the screen's.** amdgpu keeps a picture in its place only while a screen shows it. The debugger's picture now stays in its place for as long as the debugger has the address.
+- **The accelerant for the makers' drivers:** when a card refuses a mode, the picture that was there is no longer cleared; an output has the driver's own name, so a monitor in DP-2 is DP-2 also when it is alone; and the memory for the pictures goes back when the start fails.
+- The accelerant's Jamfile did not name the directory of `r5_screen_calls.h`.
+
+**What two more reviews found, repaired.**
+
+- **With `gpu_debug` each new mode took a second longer from the second minute on.** The log of a start ends after a minute, but the screens still waited half a second for each of its lines. After the end nobody waits, and the last lines are still written.
+- **At a restart, programs could still call a card that was being stopped.** app_server asks for its screens twice a second until the end. Now the screens and the calls of programs are closed first, for Intel's drivers too, and only then does the card stop. That waits ten seconds at most.
+- **A start that failed late could count as "not a card for this driver".** Then nothing remembered the failure, and each start would fail in the same way without a picture. That answer is only given now when the card was not touched. The drivers `i915` and `xe` had the same.
+- **`amd-next` said that the next start is with AMD's driver, also after a No** at the administrator prompt, when the mark of a failed start was still there. It stops with an error now.
+- With `gpu_debug` the log says how much of the stack a program's call left. That was only known for the start and the screens.
+
+`docs/design/gpu-linux-core/AMD-START.md` has the comparison with Linux, the path of the desktop with flips, and why the streaks of Intel's screen cannot come from the copy here.
+
+**Tested on a PC:** the driver compiles for R5, and the tests of the layer, the screens and the made-up cards pass. **Not tested:** the longer wait and the new lines on a card, a desktop that the card renders, flips, an external screen.
+
+## 2026-12-29 - A refused screen mode changes nothing (step L5, #6400), off by default
+
+- **Problem:** with `amd_gpu` and `intel_gpu`, a new shape for the picture in a buffer (`width`, `height`, `bytes_per_row` in `R5_SCREEN_COMMIT`) took the place of the old one before DRM had answered, also when the commit was only a question. After a refusal a flip to that buffer failed, the kernel debugger got the wrong length of a row, and deleting the buffer left the screen on. Found in a review.
+- **What changed:** a buffer gets its new picture only after a commit that went through (`keep_pictures()` in `screen/r5_drm_screen.c`). Two screens that show one buffer in the same size share a picture, and deleting a buffer takes it from every screen, also when they show it in different sizes.
+- **Also:** the accelerant `r5_screen` copied the first connector before it looked whether there was one. The copy was not used.
+- **Tested:** on Linux, `scripts/test-linux-screen.sh`, with checks on memory and on threads: a question, a refusal, a flip, a delete, and one buffer on two screens. The check on threads found one race in DRM itself, in a test that was there already: `drm_gem_object_handle_put_unlocked()` looks at a counter before it takes the lock, only for a warning. It is on the list of known ones now.
+- **Not tested:** a graphics card.
+
+## 2026-12-29 - AMD's own driver turns the screens off and sets the brightness (step L5, #6400), off by default
+
+- **Problem:** with `amd_gpu` the screens stayed on when the timer or the lid asked for off, and the brightness of a laptop's panel could not change.
+- **The same code as `radeon_hd`:** the accelerant `r5_screen` now uses `accelerants/common/r5_screens.cpp` for the outputs, the flips, the pointer and the screens off and on. Its own file has the start, the main screen and its modes, and the brightness.
+- **Screens off and on:** a change to no screens at all, as `radeon_hd` with Display Core does it. The light and the power of the panel go too. What app_server changes meanwhile comes on the screens later. When they do not come on together, the main screen comes on alone, and app_server starts the others again.
+- **Brightness:** AMD's code gives the light of the panel to Linux's class for it. R5 keeps it there (`screen/r5_drm_light.c`) and finds it by the connector. The lowest value is the lowest light that AMD's code allows for the panel, not off. A panel that is off keeps the value for later.
+- **No self refresh of the panel:** AMD's code can let the panel show its own copy of the picture (PSR and Panel Replay, on by default on the newer chips). Such a panel does not see what app_server draws into a picture that stands still, so it is off (`amdgpu_dc_debug_mask` in `amdgpu/r5_amdgpu.c`).
+- **Limits:** only the main screen has a brightness. The sleep of the whole computer is not there. The kernel keeps a computer awake when its graphics driver has no part for sleep (`docs/POWER.md`).
+- **Tested:** on Linux, 29 Dec 2026. `scripts/test-linux-screen.sh` sets and reads the light of a made-up panel and turns two screens off and on, with checks on memory and on threads. `amd_gpu` and `intel_gpu` compile and link against R5's kernel, and the accelerant and the engine compile with R5's compiler.
+- **First start on a card, 29 Dec 2026 (the version of #6445, one screen):** black screen, and the computer stood still within about a second. The log has no line of the driver, so the cause is not known. The firmware's picture always goes away halfway through AMD's start, so a black screen does not say which part stopped. `gpu_maker_screen false` leaves the screen part out and keeps the firmware's picture.
+- **Not tested:** the accelerant with app_server, a build with Jam, an image, and any graphics card.
+
+## 2026-12-29 - AMD's own driver shows more screens and sees a cable come and go (step L5, #6400), off by default
+
+- **Problem:** `amd_gpu` showed one screen. A monitor on another connector stayed dark.
+- **What changed:** every connector of the card is a screen for app_server, as with `radeon_hd`. The main screen is the built-in panel, or else the first one that is there. The extended desktop, the Display page and the places of the screens work through the same hooks (`r5_display_outputs.h`), and app_server does not change. Another mode is a mode from the screen's own list.
+- **A cable:** AMD's code hears of it from the card and tells DRM. R5 counts that, and the accelerant asks for the count twice a second. Only when it is another number does it ask the driver what is there. A screen whose cable is out goes off; the others stay as they are.
+- **What app_server draws into is named:** it was the first screen of the last change. Now the accelerant says which buffer it is (`main_buffer` in `R5_SCREEN_COMMIT`), also while a flip shows another one.
+- **Another screen's mode and flips:** a change on one screen keeps what the others were flipped to. The driver remembers the last picture of each screen, so this also works when the program that drew it has given the buffer back.
+- **Limits:** at most four screens on at once. When the main screen itself is unplugged, app_server keeps it; it lights again when the same screen comes back. A screen behind a dock or another screen that splits one DisplayPort cable (MST) is not found: DRM makes a connector for it later, and R5 looks for connectors once. No sleep and no brightness.
+- **Tested:** on Linux, 29 Dec 2026. `scripts/test-linux-screen.sh` runs two screens with flips on both, one that goes while the other flips, and a cable that comes and goes, with checks on memory and on threads. The accelerant, the engine and `Screen.cpp` compile with R5's compiler.
+- **Not tested:** the accelerant with app_server, a build with Jam, an image, and any graphics card.
+
+## 2026-12-29 - AMD's own driver draws the pointer and shows pictures without a copy (step L5, #6400), off by default
+
+- **Problem:** with `amd_gpu` on the screen, app_server drew the pointer itself and copied every picture to the screen. A frame could show half old and half new.
+- **What changed:** the card draws the pointer over the picture. app_server can have the screen show a picture that the card drew, from the next blank on.
+- **How the pointer works:** three images take turns, as with `radeon_hd`. A new image waits for the driver's answer, so app_server can draw the pointer itself when the card refuses. A move waits for nobody, and only the last place counts. `hardware_cursor false` turns it off.
+- **How a flip works:** `R5_GPU_SCANOUT_BO` now works with a maker's own driver. The core makes the buffer (`scanout()`, new in `gpu-shell/r5_core.h`) and the shell gives it an address. app_server's side does not change. A card inside the processor without memory of its own gets the buffer in the computer's memory. It flips only with `gpu_page_flip true` and the compositor, both off by default.
+- **One thread for the screens:** every call had a new thread of the kernel. Now one thread takes them one after the other, because flips and the pointer come many times in a second.
+- **One piece of memory for the main screen:** it is made once, for the largest mode, so app_server keeps its buffer when the mode changes. With a new one the part that draws would have gone on in the old buffer. The accelerant says at each change how the picture lies in the memory.
+- **Found by the test:** DRM leaves the pointer of a screen that goes off where it is, and its memory with it. R5 now takes it off.
+- **A flip right after another change:** DRM refuses a flip while the change before it is not on the screen, also when that was a new mode. app_server gives flips up after a refusal. The driver now waits for that change, for a second at most.
+- **For the test stick:** `AMD_GPU=FILE scripts/plant-m10-stick.sh amd` for the pointer; `amd-flips` also lets the card draw the desktop and flips every picture.
+- **Limits:** one screen. During a flip the kernel's debugger draws in a picture that nobody sees. There is no retrace semaphore, so the compositor keeps its pace by the clock.
+- **Tested:** on Linux, 29 Dec 2026. `scripts/test-linux-screen.sh` runs flips, the pointer and both at once on DRM's real code with a made-up card, with checks on memory and on threads. A second report about threads is known and is Linux's own (`__drm_atomic_helper_crtc_duplicate_state`). `scripts/test-linux-layer.sh` asks the shell for buffers for a screen, also in vain. `amd_gpu` and `intel_gpu` compile and link against R5's kernel, and the accelerant and the engine compile with R5's compiler. The tests of `i915` still pass.
+- **Not tested:** a build with Jam, an image, and any graphics card.
+
+## 2026-12-30 - Network shares: the password is in your own key store, and a share runs as you
+
+- **Problem (#5151):** a network share with a user name and a password could not be saved ("Permission denied"). The mount server runs as uid 0 and asked the key store of the person who is signed in, which only answers that person. `smbfs` would have been refused in the same way, and what a server sends was read as uid 0.
+- **The password:** Tracker puts it in the person's own key store, in the keyring "Network shares". The mount server never gets it: a request only says whether there is one. No exception was made in the key store. It asks the person first, with "Allow always" as one of the answers: the mount server once, Settings once for each kind of access (add, read, remove), and again after an update of those programs.
+- **How `smbfs` gets it:** not by itself, as was the plan in #5151. The kernel mounts and unmounts nothing else during a mount, so a question that nobody answers would have held up every disk. The mount server starts itself once more before the mount. That program becomes the person, asks their key store, and hands the password over through a FIFO that only uid 0 can open. It is not an argument, and not in a log or a settings file.
+- **`smbfs` runs as the person** (`r5_admin_become()`) before it sends anything, with one server for each share. As such a server can be changed by the person it runs as, the kernel ignores set-uid and set-gid on every userlandfs volume. That holds for archives too.
+- **When it is mounted:** "Mount when the system starts" now happens after Sign in, and is tried again for 15 minutes, also while the key store is not open yet. Each person has a thread of their own in the mount server, so a question to one does not hold up another.
+- **Log out:** Login has the shares of that person unmounted before it stops their programs, by force when something still has them open, and waits 10 seconds at most. Switching to another person and locking leave them mounted; only their owner can open them. A notification about a share only appears for its owner.
+- **Changing a share:** when the server, the share or the user name changes, the password moves along. A password that no share uses any more is removed, and when the share could not be saved, the old password is put back.
+- **Shares from before:** they stay in the list. Their password was in uid 0's key store, which nothing opens since the stores are encrypted, so it has to be entered again: Edit, type the password, Save. A share without an owner is not mounted until an administrator saves it, as before; then it is theirs.
+- **The list was empty after a restart:** since 9 Dec 2026 `mount_server` wrote the list of shares, but put the closing zero on the first character when it read it back. Every share was gone after a restart, with or without a password, and the next change wrote over the file. The zero goes behind the text now.
+- **Tested in QEMU** with a Samba server, by an administrator and a standard person: a wrong password and then the right one, a signed and an encrypted share, a guest share, a file open at Log out, opening a zip archive while the key store waits for an answer, and switching to another person, who cannot open the share. After a restart and Sign in both shares come back without a question. Removing a share removes its password. The password is not in the syslog.
+- **Tested on a PC:** `scripts/test-network-share-rules.cpp` (new, in `host-tests.py`): Tracker and the mount server make the same key of every way to write an address, and who came and who left. The changed files compile with R5's compiler.
+- **Limits:** not run on a computer, and not tried with Windows or a NAS. A share from before that had no owner was not tried. An empty folder can stay behind after a restart (#6541). A server that does not answer still holds up other mounts until `smbfs` gives up, as before. The new sentences of Settings are in the catalogs, but not translated yet.
+
+## 2026-12-30 - Activity Monitor shows what the graphics card does
+
+**What was missing.** Nothing in R5 showed in one place whether the graphics card renders the desktop, runs Vulkan and decodes the film that is playing. The owner asked for that, in the program that is there.
+
+**What changed.**
+
+- **Activity Monitor has a second page, Overview.** It says for the desktop, Vulkan and video whether the card or the processor does it, with the card, the driver, the version and the film. Below are the processor, each graphics card, memory, network, screen, disk and battery, and a list of the programs with their share of the processor and the card. Copy puts all of it on the clipboard. Graphs opens first; its cards are white now, as those on Overview. The first window is 720 by 636, it was 640 by 620.
+- **The answer about the desktop comes from app_server.** `r5_is_gpu_accelerated()` worked it out from the driver, and could still say yes after app_server had gone on with the processor. Settings uses the same call.
+- **A film says what decodes it.** The decoder tells media_server, and `r5_media_get_video_decoders()` in `libr5media` gives the list.
+- **With two graphics cards** Settings named the driver of the wrong one: the sensors were sorted by the name of the driver. They now have the order that app_server uses.
+- **A bar that got shorter kept two thin lines of its old length,** in every program with the R5 or R5 Modern look. `BStatusBar` had only the inside of the bar drawn again, and these looks fill it to the edge. It now has the whole bar drawn again.
+- `power_battery_info` has the power use (`rate`), and the names of the card and its driver moved from Settings to `libr5ui`. Information says "Rendered by the processor".
+
+**Limits.** A program with a decoder of its own is not under Video. An Intel processor has no temperature here, because its sensor is that of the chipset. A second card of the same maker is still not seen. The desktop has no memory in the list: the kernel tells that only to root. The new texts have no translation yet: Activity Monitor uses Haiku's catalogs.
+
+**Tested.** The first version in QEMU, 30 Dec 2026, light and dark with glass: both pages, Copy and "Add graph", and "Rendered by the processor" in Settings. That run found six faults: no row for the desktop, a last column under the scroll bar, a scroll bar with nothing to scroll, rows that changed places, the lines in the bar, and gray cards on Graphs. All six are repaired and looked at again in QEMU, also in R5 Modern, dark. **Not tested:** a film, a graphics card, a battery. How long the question to Vulkan takes was not measured.
+
+## 2026-12-30 - Documents: `docs/` says again what is in R5
+
+**Why.** The owner asked which documents still hold, checked against the code. Many said "design only, nothing is built" about things that shipped weeks ago, and some described R5 of early November.
+
+**What changed.**
+
+- **Brought up to date:** the roadmap, and the documents that were wrong about what is built, on by default or tested. Mostly a status line; the design under it stays as history. The contracts (`GRAPHICS.md`, `GPU-ARCHITECTURE.md`, `ICONS.md`, `LIBR5.md`, `SETTINGS.md`) got new status text only; nothing changed in the fixed GFX9 sections, except the path of one document.
+- **Moved to `docs/archive/`:** `GPU-M6`, `M13-PLAN`, `R5-VS-HAIKU`, `LADYBIRD-PORT`, `GPU-ROUND1-STICK1`, the brief `INSTALL-UPDATE`, and the first plan for Aomi (WebKit), which was in `AOMI.md`. What M13 left open is on #4501.
+- **Removed:** `AMD64-PROMPTS`, `REVIEW-PROMPTS`, `WEBSITE-IDEAS`, `briefs/drivers/rtsx`, and 213 old screenshots that no document, script or changelog names. They stay in git's history.
+- `POWER.md` had the section "The screens (26 Dec 2026)" twice. The older copy, which said that turning the display off does nothing on AMD, is gone.
+- One comment in the code and four in scripts name the new places. No code changed.
+
+**`AGENTS.md`** (the owner's go, 30 Dec 2026): there is a page Fonts and no page Appearance, four preference programs only open their page, the other R5 libraries are named, and two pointers say what is really there.
+
+**Limits.** Where no test is recorded, the document says so. Nothing was built or run for this.
+
+**Checked.** Links between the documents, the old paths in the whole tree, and `scripts/check-pr-policy.py`.
+
+## 2026-12-30 - Block cache: a change that was taken back leaves nothing behind
+
+- **Problem (#6504):** a file system can start a small change inside a larger one and take only the small one back. The block cache then put the old contents back, but kept its own copy of them when the block also belonged to an earlier change that was not on the disk yet. The contents stayed right. But the block stayed "to be written" after it was written: it went to the disk again at the next sync, and could not be freed when memory was low until then.
+- **Correction:** the first text here said that a later change could then be taken back to contents that were too old. That is not so: the copy that was kept was the same as the block.
+- **Older faults beside it,** found by the review and by reading, none of them seen on a computer:
+  - Without memory for the copy of a block that the larger change had changed, taking the small one back also lost what the larger one did to that block. The memory for the copies is taken first now, and without it nothing changes, in both caches. A block that was discarded also stays discarded then.
+  - In `fs_shell`, a block of a change that was taken back whole stayed "to be written". A sync could then write it over the data of a file that had got the block.
+  - In both caches, such a block was not put with the unused ones, so it was not freed when memory was low.
+  - In `fs_shell`, the end of a change ignored it when an earlier change of a block could not be written, and the block came into two lists. The error is returned now, before anything has changed, and the change can end later. The kernel has that order already, but takes the block out of the earlier change instead.
+- **And one more in `fs_shell`,** found by the check on GitHub: a read that ends too soon, at the end of a disk that is cut off, does not set an error number. The cache could then say that all was well and hand out a block that is not there. It gives an I/O error now, as the kernel does already.
+- **Where from:** the first repair is Haiku's own, commit 188dac8a88 by Augustin Cavalier. The others are not in Haiku (looked up on 30 Dec), and are R5's.
+- **Windows:** `windows/setup` has a third copy of this cache, with the same repairs.
+- **Tested:** on a PC, with `bfs_shell` on both block caches: `r5cacheabort` (new) fails on the old code of both and passes now, and so does the whole BFS run, power cuts included (359 checks; only "ntfs, removed pages" did not compile, which #6532 repairs). The kernel's file compiles with R5's compiler without warnings.
+- **Tested in QEMU:** 10,007 files copied to a BFS volume are the same after a restart, and a volume of 40 MB that was filled and emptied three times has no faults in `checkfs`.
+- **Limits:** not tried on a computer. In the kernel, "no memory for a copy" still stops in the kernel debugger first, as before (`FATAL`). In the real `bfs_shell` and in the program for Windows, `FATAL` ends the program: there a failed write or no memory still stops it before the repaired part is reached. Only the test goes on. What a file system did not write in a new block before it took the change back can still be read from the cache until the block is freed, as before.
+
 ## 2026-12-30 - AMD's own driver knows every card from 2012 on, off by default
 
 **What was missing.** AMD's own driver was only looked at for the graphics chip of the test computer. For other cards R5 refused some questions, or gave a wrong answer (#6400).
@@ -49,6 +199,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Limits.** No card of these families has been started. GCN 1, Vega 10 to 20, RDNA 1 and RDNA 3.5 are only compiled. The made-up card draws nothing and does not read the tables of a program. app_server copies with the card on GFX 9.3 only. Nothing changed for a computer that does not turn AMD's own driver on.
 
+## 2026-12-30 - A copied picture or a broken text request no longer crashes the desktop
+
+- **Problem (#6503, found by RenkuOS):** a program could crash app_server, and the desktop with it. A copy of a picture did not have the pictures nested in it: what they draw was missing, and clipping to one of them read a list that was not there. In a request for the bounds of several strings, a string that was missing in the message was freed all the same. And a count below zero or far too large stopped app_server in the same way in other requests.
+- **Pictures:** a copy now has copies of its nested pictures. Pictures can be nested 64 levels deep, and one copy takes along at most 4096 pictures: the same picture nested twice on each level doubles the number each time. A picture that a program sends no longer stays in app_server until the program quits, and one that arrives incomplete is dropped.
+- **Requests:** `ServerApp.cpp` and `ServerWindow.cpp` check counts before they make an array of that size, for strings, glyphs, polygons and shapes, and answer with an error when the text is missing. The same goes for the size of a mouse pointer and of a bitmap that a program connects again, and for the font names of the menu settings. The path of a font that a program adds was never freed; it is now.
+- **Where it comes from:** pictures and the bounds of strings follow DruSatori's pull requests 2433 and 2462 of RenkuOS (MIT). The other checks are R5's.
+- **Tested:** `scripts/test-server-picture.sh` runs app_server's own `ServerPicture.cpp` on a PC. With the code from before this, clipping to a missing picture crashes and a copy does not play its nested pictures; now all cases pass. The changed files compile without a warning.
+- **Tested in QEMU:** the desktop, a picture inside a picture, clipping to a picture and a program's own pointer.
+- **Not tested:** the checks of the requests, which are only read and compiled.
+
 ## 2026-12-30 - Intel: one fault in the copy to the screen repaired, the streaks are still there
 
 - **Problem:** with Intel's own screen code and the card drawing (`intel-next screen`), everything that was just drawn had short horizontal streaks on the panel: a menu, an icon, the blue button. Seen on the test stick of 30 Dec. The logs of that start show no error; drawing, page flips and the pointer worked.
@@ -57,11 +217,32 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **An older fault may be the same one:** #5649 of 17 Dec has the same streaks, with the same copy, on `intel_extreme`. Not checked there.
 - **Tested on 30 Dec (boot 60), with Mesa 26.3.2-16: the streaks are still there.** The compositor copied through Vulkan and flipped in that start, so the repaired copy ran. The repair stays, because Linux chooses the cache the same way for such a buffer. The rest of the cause is not known. The next start measures it: what the screen reads, before and after each cache is emptied.
 
+## 2026-12-30 - A key or mouse button no longer stays down when a program is busy
+
+- **Problem (#6505, found by RenkuOS):** app_server does not wait for a program that is busy. When the program's message port was full, the event was thrown away. If that was the release of a key or a mouse button, the program thought that it was still down.
+- **What changed:** such an event now waits in app_server (`WaitingEvents.h`) and goes out when there is room, in order. Of mouse moves only the last one waits, and scrolling is still dropped. A pinch or a touch always gets its end. The drop at the end of a drag waits as well.
+- **A program that never reads:** it keeps at most 128 events, all programs together 1024. Presses get half of that room, so a key that repeats cannot take the place of its release. app_server tries again after 20 ms, and after 320 ms at most when that does not help. When the window or the program is gone, its events are dropped at the next try. No other program waits for it.
+- **The same mistake one step earlier:** input_server threw an event away when app_server's own port was full. It now waits up to a second for a release or a key, once: when app_server hangs, the next events do not wait.
+- **Where it comes from:** the way the events wait follows DruSatori's pull request 2456 of RenkuOS (MIT). What is kept of moves, pinches and touches, the limit for all programs together, the longer pauses and input_server are R5's.
+- **Tested:** `scripts/test-waiting-events.sh` runs `WaitingEvents.h` on a PC with libbe's own messages and made-up ports: order, limits, a program that is gone, moves, pinches, touches and the pauses. The changed files compile without a warning.
+- **Tested in QEMU:** StyledEdit was stopped for 40 seconds and got 300 keys and 40 clicks. After that no key or button stayed down, and typing went on as usual. The keys over the limit are dropped.
+- **Not tested:** input_server's wait.
+
 ## 2026-12-30 - Appsolutely: BeBattle, Abombniball and 4 Wins
 
 - **What changed:** three games are in the store: BeBattle 2.1.r5.1, Abombniball 1.0 and 4 Wins 1.0. They are new versions of games of 1999 and 2001 (r5-apps pull requests 23, 24 and 25). What's new has a section (build 10132). The games need build 10121 or newer.
 - **Licences:** the programs, pictures and sounds are R5's own, MIT. BeBattle follows the rules of the original, whose author allows that; nothing of the other two originals is used. The reports are in `docs/LICENSING.md` of r5-apps.
 - **Tested:** in QEMU with software drawing, the published packages: each game started and played for a few turns, in English and Dutch, and in R5 light; earlier builds of the same games in R5 Modern dark, and 4 Wins in Classic. Their sounds reach the sound card (peaks measured in QEMU's recording). **Not tested:** how they sound, a game controller, German and French, and a real graphics card.
+
+## 2026-12-30 - Lines, gradients and bitmaps land in the right place inside a layer
+
+- **Problem (#6506, found by RenkuOS):** a layer (`BView::BeginLayer()`) has a bitmap that is only as large as what is drawn in it, so it starts somewhere inside the view. Painter's fast paths did not count with that. A straight line, the outline of a rectangle, a vertical gradient, an inverted or see-through rectangle and a bitmap came out too far to the right and down, or not at all. They could also write outside the layer's memory, which can crash app_server.
+- **What changed:** all those paths in `Painter.cpp` and the ones for bitmaps count with the start of the layer, and so does `Painter::Bounds()`. Masks made of a picture or a shape are drawn the same way, so they are right now as well.
+- **Skia was right already:** it places everything through the origin of its target and does not use this offset. In QEMU, a build without this change renders the test window on an ordinary desktop at 100 % exactly as R5 does now. The fault is in Painter's own path, which Safe mode uses.
+- **Where it comes from:** DruSatori's pull request 2453 of RenkuOS (MIT). A bitmap at its own size and a rectangle in a given colour had the same mistake and are not in that change; those two are R5's.
+- **Tested:** case 8 of `scripts/test-painter-detached.sh` draws 15 things with app_server's own Painter, once in the whole picture and once in a layer, and compares every pixel. With the code from before this, lines, outlines, the filled region and the gradient are wrong, and the test crashes at the inverted rectangle. Now all 15 are the same, and the older cases still pass.
+- **Tested in QEMU:** a window with lines, outlines, gradients, bitmaps and pictures in layers, at 100 %, at 150 % and in Safe mode. Everything is in the right place.
+- **Limits:** text in a layer is a little lighter than outside one, and at 150 % the outline of a rectangle is two pixels wide in a layer and one outside it.
 
 ## 2026-12-30 - What Vulkan asks about Intel's newest cards gets an answer
 
@@ -81,6 +262,20 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Limits.** Mesa itself has not run on it, only its calls, and no card has. No package of libdrm or Mesa was built, so the image does not have this. The processor sees all memory of the made-up Arc B, so buffers in the part that it does not see are compiled and not tried. One engine, for drawing, does everything. The driver stays off, and twelve repairs for faults of the chips are open (below).
 
+## 2026-12-30 - AirPlay: receiving runs as the person at the screen, with limits
+
+- **Problem (#6510):** the AirPlay receiver was a service of the system. It ran as root, from the start of the computer, also before anyone signed in, and read what anybody on the network sent. There was no limit on the number of connections, and none on the time that one could stay open without a word.
+- **It stays on (owner, 30 Dec 2026).** Receiving is on by default and there is no new switch.
+- **As the person:** Login starts `airplay_server` for each person who signs in, next to the AirPlay item of the Deskbar, and no longer launch_daemon. In Safe mode it does not start, as before.
+- **One person at a time:** there is one port, so only the person whose desktop is on the screen receives. Login already told the notification server when a desktop comes on the screen or leaves it, and now tells AirPlay too. At the lock screen, at a switch and at log out, the port closes and the music stops. Sending to a speaker stops then as well: it sends the sound of the whole computer.
+- **Limits:** at most 8 connections. 30 seconds without a word when nothing plays. The connection that plays may be silent for hours, so there it counts from the last sound: 120 seconds. A request has to be complete in 10 seconds, and an answer has to be taken in 10. A header or a body that does not fit, or a body that stops halfway, ends the connection.
+- **Sound ends with its connection.** Before, a sender that vanished without saying goodbye left its session open.
+- **The Deskbar item:** the server also put it there, once a second until it worked. `airplay_deskbar` does that for each person already, so that part is gone.
+- **Sending has its own thread.** A speaker that did not answer could hold the whole server.
+- **Tested:** on a PC, `scripts/test-airplay-connections.cpp` (in `host-tests.py --only scripts`): the limits above, with short times. The changed files compile with R5's compiler without warnings.
+- **Tested in QEMU:** the server runs as the person who signed in, once for each person, and answers after Sign in. It closes the ninth connection and quiet ones, refuses within a second when the screen is locked, and is gone after Log out. Not tried with a phone or a computer that plays music.
+- **Limits:** not started in R5 yet, and no real sender or speaker was used. The computer still shows its AirPlay name on the network while nobody is signed in or the screen is locked; a phone that picks it then gets no connection.
+
 ## 2026-12-30 - Fewer open questions about faults in Intel's newest cards
 
 **What was missing.** Of 29 repairs for faults in Intel's chips nobody knew whether Lunar Lake and Arc B need them, because the list in Linux has no licence text and R5 does not open it ([#6398](https://github.com/r5-operating-system/r5os/issues/6398)).
@@ -96,6 +291,15 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 **Tested.** On a PC with the made-up cards: `test-linux-xe.sh` passed all 14 runs (seven for each kind of card), and before that 112 runs of its hardest parts, sixteen at a time, passed too. `test-linux-amdgpu.sh` passed. `check-linux-layer-haiku.sh` linked `intel_gpu` and `amd_gpu` against Haiku's kernel, and then stopped at `intel_xe`: AMD's files for the screen were still in the folder and went along. The script now takes only the files of the driver itself. With that all three link, tested together with the next step of this work. `test-linux-i915.sh` passed its programs and then stopped in the check for threads, on two places in Intel's own `i915` that use the error of a job at the same time (`i915_request_set_error_once` and `__i915_request_submit`). That check stopped now and then on `main` as well, on other pairs (#6402).
 
 **Limits.** Nothing of this has run on a card, and R5 has no computer with one. The driver stays off, and it may not be turned on for a real card while the twelve are open.
+
+## 2026-12-30 - Network: getting an address no longer pauses for a minute
+
+- **Problem (#6507):** without an answer, R5 asked for an address seven times in the first 16 seconds, and then said nothing for a whole minute. A router or a Wi-Fi network that was ready one second later was only noticed after that minute. The long wait is meant for a computer that has an address and wants to keep it (RFC 2131, section 4.4.5). After a round without an answer came another silent minute before the next one.
+- **What changed:** without an address, the time between two questions keeps doubling, up to 32 seconds, within the 64 seconds of a round (RFC 2131, section 4.1). The next round starts after 10 seconds, not 60. The client also went from "no answer" to asking for a longer lease, which it did not have; now it starts over. A lease is renewed at the same times as before.
+- **From RenkuOS:** commit 32bf4413c8 by Alan Shearer, MIT. The 10 seconds are R5's. The two rules are in a file of their own, `DHCPTiming.h`, so a PC can test them.
+- **Tested:** on a PC, `scripts/test-dhcp-timing.cpp` (in `host-tests.py --only scripts`): 9 questions in a round, at most 32 seconds apart, and at most one a minute for a renewal. The changed files compile with R5's compiler without warnings.
+- **Tested in QEMU:** started without a network cable, R5 had an address within five seconds after the cable went in.
+- **Limits:** not tried with a router that answers late. The first round still ends after 64 seconds, and only then the computer gives itself an address (169.254.x.x).
 
 ## 2026-12-30 - NTFS: saving over a file and little memory no longer stop the system (#6446, #6447)
 
@@ -134,6 +338,13 @@ Ported from RenkuOS pull requests 2383 and 2403 by Coldfirex and fitted to R5's 
 
 **Limits.** Not run in R5 yet. A file that the driver cannot load can no longer be removed; before, that was possible for some damaged files. Hidden names (`.ghost-ntfs-3g-<number>`) that a crash or an older R5 left on a disk stay there. After a power cut in the middle of replacing a file, the old file can be there only under such a name, which does not say which file it was. So look inside before you delete one. When only the short name of a file could be removed because of a disk error, R5 cannot delete the file by its long name. Replacing a file still needs room for its hidden name, so on a disk that is completely full it can be refused. An open or mapped file cannot be removed there either.
 
+## 2026-12-30 - Terminal: other people on the computer cannot write into it
+
+- **Problem (#6512):** `grantpt()` gave a Terminal's device to the person with write access for the group. POSIX asks for that, for the programs `write` and `wall`. In R5 all accounts have the same first group, so another account could put text in someone's Terminal.
+- **What changed:** the device is for the person only (`0600`). R5 does not have `write`, `wall` or `mesg`, and nothing else uses the right of the group. Linux makes these devices `0600` too, unless the system asks for something else.
+- **Looked at as well:** Terminal, Expander, `sudo`, `telnetd` and `openpty()` all get their device through this call, and the person who owns it opens it. The other devices that R5 gives to a person were `0600` already.
+- **Tested:** `pty/driver.cpp` compiles with R5's compiler without warnings. In QEMU, a second person cannot write into the Terminal of the first, and `su`, `sudo` and Terminal itself work.
+
 ## 2026-12-30 - AMD's own driver does not start on a card that cannot copy
 
 **What was wrong.** Two seconds after a start `amdgpu` sends a job through each ring of the card. When the rings that copy do not do it, it only writes that down, and R5 counted the start as good. Without those rings nobody can fill the tables of a program, so every job of every program failed. On a card with two of them, opening the node ran into a NULL pointer, which stops the kernel.
@@ -143,6 +354,13 @@ Ported from RenkuOS pull requests 2383 and 2403 by Coldfirex and fitted to R5's 
 **Tested.** On a PC with a made-up card: `scripts/test-linux-amdgpu.sh` has a card whose ring answers and does no job. Before the change the start was good and the jobs of a program failed; now the start fails and leaves nothing behind. The NULL pointer was seen on a made-up card of GCN 2 (#6488).
 
 **Limits.** No real card has shown this. The driver is off by default.
+
+## 2026-12-30 - Printing: the old way to find network printers is gone
+
+- **Problem (#6511):** the IPP add-on of the print server listened on UDP port 631 for the messages in which older CUPS servers told the network about their printers. It kept every address it was sent, without a limit, and two threads used that list without a lock.
+- **What changed:** it is removed. CUPS stopped sending these messages in version 1.6, of 2012. Printers and today's CUPS servers say that they are there with mDNS, and R5 finds them that way (`_ipp._tcp`, `_ipps._tcp`, and AirPrint).
+- **Tested:** `Ipp.cpp` compiles with R5's compiler without warnings. In QEMU nothing listens on UDP port 631 any more. Not tried with a printer.
+- **Limits:** a CUPS server from before 2012 is no longer found by itself. Its printer can still be added with its address.
 
 ## 2026-12-30 - Intel's driver for its newest cards starts in a test on a PC
 
@@ -161,6 +379,52 @@ Ported from RenkuOS pull requests 2383 and 2403 by Coldfirex and fitted to R5's 
 
 **Limits.** Nothing of this has run on a card, and R5 has no computer with one. The made-up cards do not run the firmware and know nothing of the faults in the chips; part of R5's list of those is still open, so the driver may not be turned on for a real card yet. No screen code, no video, no Vulkan or OpenGL on these cards.
 
+## 2026-12-30 - Network: names, DNS servers and lists from the network are checked (#6513)
+
+**Problem.** From the network audit of December; read again in the code of
+`main` on 30 December, all still there:
+
+- N13: `MdnsService.cpp` answered every question for this computer's name at
+  once, on every network, however fast the questions came.
+- N16: `r5_mdns.c` put the host name and the resource path that a printer
+  announces in its address as they were. The three record counts of an answer
+  were added in 16 bits.
+- N17: `SLAACClient.cpp` took the DNS servers that a router announces without
+  looking at their lifetime, so a server that was taken back stayed, and
+  without the address check that DHCPv6 has.
+- N18: the answer of a printer had no limit in all, and was kept whole with
+  the printer. The build id in the list of the update site was only checked
+  for its length, and it becomes part of a file name.
+- N14, second half: `smbfs` remembered a file type for every extension a
+  server showed, without end.
+
+**What changed.**
+
+- `MdnsPacing.h` (new): at least a second between two answers (RFC 6762
+  section 6). A question that comes sooner is answered when that second is
+  over, and one answer serves everyone who asked in the meantime.
+- `MdnsNames.h` (new): a host name is letters, digits, `-`, `_`, dots and
+  UTF-8; a path has no control character, space, `?`, `#`, `@`, `\` or `..`,
+  also not written as `%xx`. A printer that announces anything else is not
+  listed. A value with a control character in it counts as empty, so an LPR
+  queue name cannot carry a line end either.
+- `RdnssList.h` (new): every DNS server from a router has the lifetime its
+  router gave it (RFC 8106). When it is over, or is 0, `NetServer` takes only
+  that line out of `resolv.conf`. DHCPv6 uses the same address check.
+- An IPP answer is at most 1 MiB, and at most 256 KiB of it is kept with the
+  printer. A build id is letters, digits, `.`, `_` and `-`.
+- `smbfs` remembers at most 1024 extensions of at most 32 characters.
+
+**Limits.** SMB signing (the first half of N14) is a pull request of its own.
+A DNS server that both the router and DHCPv6 gave goes when the router takes
+it back, until DHCPv6 renews.
+
+**Tested.** New host tests `test-mdns-rules.cpp` and `test-rdnss-list.cpp`.
+`scripts/dhcpv6-host-test` did not compile any more (two headers had no
+stand-in); it does again and passes. Every changed file compiles with R5's
+compiler. In QEMU, names are found and websites load. Not tried on a network
+with printers or with DNS servers over IPv6.
+
 ## 2026-12-30 - Kernel: an interrupt takes less of the stack on processors with AVX-512 (#6451)
 
 **Problem ([#6451](https://github.com/r5-operating-system/r5os/issues/6451)).** When an interrupt came while the kernel was working, all registers of the processor went on the kernel stack. With AVX-512 that is up to 2,688 bytes each time, on a stack of 16 KiB, and it can overflow. Found by reading; no overflow was seen in R5.
@@ -177,6 +441,40 @@ Ported from RenkuOS pull requests 2383 and 2403 by Coldfirex and fitted to R5's 
 **Tested.** `interrupts.S` compiles with R5's compiler, and the disassembly shows the short save and restore in both places. `sem.cpp` gives the same object with and without `-mno-avx`.
 
 **Limits.** Not built as a whole and not started yet. Every interrupt goes this way, so it needs a start on a real computer. None of the test computers has AVX-512, so the gain itself cannot be measured there.
+
+## 2026-12-30 - Kernel: buffers of programs, and Bluetooth keyboards and mice (#6515)
+
+**Problem.** Points K13 and K14 of the audit of the kernel boundary (December).
+
+- K13 says that calls which look only at the start of a program's buffer can
+  run into the kernel on ARM64 and RISC-V. For the seven files it names that
+  is not so: they copy with `user_memcpy()`, and `validate_memory_range()` in
+  `vm.cpp` refuses a range that wraps around or that starts in a program and
+  ends in the kernel. ARM64 and RISC-V do have a gap between the two as well
+  (`USER_TOP` and `KERNEL_BASE` in their `arch_kernel.h`). A search of all of
+  `distro/` (347 checks of a start address) found four places where that
+  protection does not see the whole buffer:
+  - `usb_raw.cpp`, isochronous transfer: the buffer goes to the USB stack as
+    it is. There, `Transfer::InitKernelAccess()` compared start plus length,
+    which a very large length makes wrap around.
+  - `usb_raw.cpp`, reading a stream: copied in pieces.
+  - `thread.cpp`, `_user_get_thread_affinity()`: the mask and the zeros behind
+    it are two copies.
+  - `Stream.cpp` of USB audio: the copy starts further on than the address
+    that was checked.
+- K14: `bluetooth_hid` looked at the user only when its control file was
+  opened. When the answer to "create a device" could not be written back, the
+  device stayed until the file was closed. Both were still so.
+
+**What changed.** Those four places check the whole buffer with
+`is_user_address_range()`, and `Transfer.cpp` compares without adding.
+`bluetooth_hid` asks for uid 0 at every request on its control file, and
+removes a device whose ID could not be given to the caller. The other files
+that K13 names are unchanged.
+
+**Tested.** The five changed files compile with R5's compiler for AMD64
+without warnings. R5 starts and works in QEMU with them. Not tried with a
+Bluetooth keyboard or mouse, and not compiled for ARM64 or RISC-V.
 
 ## 2026-12-30 - Secure connections to an IP address accept the right certificate (#6450)
 
@@ -196,6 +494,27 @@ Ported from RenkuOS pull request 2388 by Ian Dumych. In R5 it is a function of i
 - A printer over `ipps://` that was added by its address is refused when it also sends the certificate of its own authority, and its own certificate has the address only as a name. R5 then sees two certificates without a known authority and keeps only one per printer, on purpose (#5273). "Trust new certificate" does not help there. A printer that made its certificate itself works as before.
 - An address with a port in the host name, and an IPv6 address in an URL, fail for another reason that was already there (#6489).
 
+## 2026-12-30 - NTFS: its test on a PC runs again, now on GitHub too
+
+**Problem.** The NTFS part of the host tests (`removed_pages.py`) did not
+compile any more since #6480. The driver asks more of the kernel since then,
+and the stand-in for the kernel did not have it: `VMCache` and the vnode calls
+of the VFS, `IS_USER_ADDRESS()` and `B_COUNT_OF()`. GitHub did not notice: the
+quality checks fetch only a part of `haiku/`, NTFS was not in it, and the test
+then prints "skipped" and passes.
+
+**What changed.** The stand-in has them. The driver also sets `errno` itself
+now. It shares that with its NTFS library, which leaves the errors of Linux
+there, so the stand-in translates them. Without that two tests failed on a
+driver that is right. `quality-checks.yml` fetches the NTFS folder. The driver
+did not change.
+
+**Tested.** On a PC: the NTFS part passes, 11 cases, and so does
+`scripts/test-ntfs.sh`, 13 parts.
+
+**Limits.** ext2 is still skipped on GitHub. It takes four minutes on a PC, and
+the job there needs eight of its fifteen already.
+
 ## 2026-12-30 - USB floppy drives: one status request per command (#6449)
 
 **Problem ([#6449](https://github.com/r5-operating-system/r5os/issues/6449)).** A USB floppy drive reports the end of each command on an interrupt endpoint. `usb_disk` asked for that report twice per command, once for the command and once more when a report came in. So one request stayed behind after every command. The xHCI driver takes eight for an endpoint and then refuses, which `usb_disk` did not notice. A command could get the report of an earlier one. RenkuOS saw waits of ten seconds, and on UHCI a drive that stopped answering during the second read of a disk.
@@ -212,6 +531,18 @@ Ported from RenkuOS pull request 1171 by David Beckman, fitted to R5's wait, whi
 **Tested.** On a PC, `scripts/test-usb-floppy.sh` (new) runs this part of the driver with a made-up drive. For 320 reads the old driver has 312 requests refused and 319 commands with the status of another one; the new one has none of either. The changed file compiles with R5's compiler.
 
 **Limits.** Not run in R5, and not tried with a real USB floppy drive: there was none here. USB sticks and CD drives do not use this code.
+
+## 2026-12-30 - Network shares: with a password, every answer of the server is checked
+
+- **Problem (#6513):** `smbfs` checked the signature of an answer only when the answer said that it had one, and did not ask the server to sign. Someone on the same network could change what a share gave, or pretend to be the server. A server could also turn a sign-in with a name and a password into a guest session, and nothing said so.
+- **Now, with a password:** the session has to be signed. An answer without a valid signature is refused, the last one of the sign-in and every part of a chain included. Not checked are only the three that MS-SMB2 3.2.5.1.3 leaves out: encrypted, a notification (message id -1), and "pending". A guest session is refused as a wrong name or password.
+- **With encryption asked for:** an answer that is not encrypted is refused, and so is a server without SMB 3. An encrypted answer in a session that is not encrypted is refused too.
+- **As before:** a guest, or a name without a password, works without signatures. There is no setting to turn the check off.
+- **Older fault beside it:** a signed chain of answers that came in more than one read was called wrong. That was rare, as few servers were asked to sign. The header is looked up now.
+- **In words:** Tracker's Network shares and the notification say that the answers are not signed correctly, or that the name or password was not accepted. The new sentence has no translation yet: `catalogs.py export` after a build adds it.
+- **Tested:** on a PC, `scripts/test-smb-signing.c` (new, in `host-tests.py`): the real library against a made-up server, 33 cases, with SMB 2.1, 3.0.2 and 3.1.1. The old library fails 21 of them. The changed files compile with R5's compiler.
+- **Tested with Samba 4.23:** the same library on a PC signs in and reads with SMB 2.1, 3.0, 3.0.2 and 3.1.1, also encrypted, and refuses a wrong password. In QEMU, R5 opens a share without a password.
+- **Limits:** not tried with Windows or a NAS. In R5 a share with a password cannot be added yet, because the password cannot be saved ([#5151](https://github.com/r5-operating-system/r5os/issues/5151)). With SMB 3.0 and 3.0.2 the client does not ask the server to confirm the version it chose (`VALIDATE_NEGOTIATE_INFO`); with 3.1.1 the sign-in covers that.
 
 ## 2026-12-30 - Disk images: one in use is no longer unmounted when memory is short (#6448)
 

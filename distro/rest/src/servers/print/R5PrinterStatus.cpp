@@ -41,6 +41,8 @@ static const bigtime_t kConnectTimeout = 3000000;
 static const bigtime_t kTickInterval = 5000000;
 static const uint32 kMsgTick = 'r5sT';
 static const uint32 kMsgWatch = 'r5sW';
+// What a printer says of itself is tens of KB. More is not kept with it.
+static const ssize_t kMaxStoredAttributes = 256 * 1024;
 static const char* kInkToldAttr = "r5:ink-told";
 
 // Only plain values: a collection (media-col-database) would come out of
@@ -316,7 +318,8 @@ R5PrinterStatus::_Poll(const BString& name, const BString& folder,
 		}
 
 		ssize_t size = ipp.FlattenedSize();
-		char* buffer = new(std::nothrow) char[size];
+		char* buffer = size > 0 && size <= kMaxStoredAttributes
+			? new(std::nothrow) char[size] : NULL;
 		if (buffer != NULL && ipp.Flatten(buffer, size) == B_OK) {
 			node.WriteAttr(R5_PSRV_PRINTER_ATTR_IPP, B_MESSAGE_TYPE, 0,
 				buffer, size);

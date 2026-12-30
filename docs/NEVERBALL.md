@@ -23,9 +23,11 @@ Sources: [SDL_haikujoystick.cc](https://github.com/libsdl-org/SDL/blob/main/src/
 **R5.**
 
 - OpenGL: `BGLView` goes through libglvnd and Mesa's Haiku EGL driver (`docs/GPU-OPENGL.md`). On the 5625U that is Zink on RADV, so Neverball does show the Vulkan path (`egl: opengl zink: …`). Without a GPU (VirtualBox, QEMU) the table in `docs/GPU-OPENGL.md` gives **llvmpipe**, OpenGL straight on the CPU, not Zink on Lavapipe. The rest of the desktop is composed on Lavapipe there. Neverball's GL 1.x is light enough for llvmpipe (not measured).
-- The compositor pauses for every window with direct access (`app_server: compositor paused: direct window`, `ServerWindow::HandleDirectConnection()`); shadows and frosted glass then go off on the whole desktop (GLTeapot and Chart are `BDirectWindow`s). SDL's window is a plain `BWindow`, so Neverball should not pause it. The bridge keeps it that way: no `BDirectWindow`, no direct access. The general fix is M13 step 6b (`BDirectWindow` under the compositor, `docs/M13-PLAN.md`).
+- The compositor pauses for every window with direct access (`app_server: compositor paused: direct window`, `ServerWindow::HandleDirectConnection()`); shadows and frosted glass then go off on the whole desktop (GLTeapot and Chart are `BDirectWindow`s). SDL's window is a plain `BWindow`, so Neverball should not pause it. The bridge keeps it that way: no `BDirectWindow`, no direct access. The general fix is M13 step 6b (`BDirectWindow` under the compositor, `docs/archive/M13-PLAN.md`).
 - Game Kit on `main`: `BGameController` with the standard layout in SDL's order, vendor and product ID, `Connection()`, `BatteryLevel()`, `StartWatching()` for plug and unplug, the saved setup and chosen layout from Settings (`docs/LIBR5.md`, "Game Kit").
 - Game Kit in progress (branch `claude/game-controllers-feel`, not merged): `CanRumble()`, `SetRumble(strong, weak, duration)`, `StopRumble()`; `HasTriggerEffects()`, `SetTriggerEffect()` (DualSense and Edge); `HasMotion()`, `SetMotionEnabled()`, `GetMotion()` with acceleration in g and rotation in degrees per second (DualSense, Edge, DualShock 4, USB and Bluetooth); rumble through HID PID force feedback. Not there: the light bar, player lights, the touchpad as a surface.
+
+SDL is in R5 since this plan: R5's own recipes are `distro/sdl2` and `distro/sdl3`.
 
 ## 2. Licenses
 
