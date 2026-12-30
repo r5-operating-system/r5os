@@ -24,7 +24,9 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - `POWER.md` had the section "The screens (26 Dec 2026)" twice. The older copy, which said that turning the display off does nothing on AMD, is gone.
 - One comment in the code and four in scripts name the new places. No code changed.
 
-**Limits.** `AGENTS.md` is not changed. Where no test is recorded, the document says so. Nothing was built or run for this.
+**`AGENTS.md`** (the owner's go, 30 Dec 2026): there is a page Fonts and no page Appearance, four preference programs only open their page, the other R5 libraries are named, and two pointers say what is really there.
+
+**Limits.** Where no test is recorded, the document says so. Nothing was built or run for this.
 
 **Checked.** Links between the documents, the old paths in the whole tree, and `scripts/check-pr-policy.py`.
 
