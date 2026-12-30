@@ -7,12 +7,13 @@ How an OpenGL program on R5 Operating System reaches the GPU, and how it falls b
 ```
 program (BGLView, EGL, GL)
   -> libglvnd 1.7.0 (libGL, libEGL)
-  -> libEGL_mesa (package mesa 25.3.6-3), Haiku EGL driver
-       -> llvmpipe (software, the default)
+  -> libEGL_mesa (package mesa), Haiku EGL driver
+       -> llvmpipe (software)
        -> Zink -> Vulkan loader -> RADV -> R5 DRM library -> /dev/gpu/radeon_hd/<n>
 ```
 
-- llvmpipe stays installed and stays the default. radeonsi is not built.
+- Zink is the default when the GPU passed its checks at boot (M10); otherwise llvmpipe. llvmpipe always stays installed. radeonsi is not built.
+- R5 has Mesa 26.3.2 since 11 Dec 2026. Where this page names 25.3.6, it describes the build of that time.
 - Zink is a Mesa driver that turns OpenGL into Vulkan. On the GPU it runs on RADV. Without a GPU it can run on Lavapipe, the Vulkan software driver; QEMU uses that to test the window path.
 
 ## What happened before M9 (recorded 12 Nov 2026)
@@ -53,7 +54,7 @@ Once per process, in `haiku_initialize_impl()`, in this order:
 | 7 | Zink cannot start | llvmpipe | `egl: opengl llvmpipe: zink failed` |
 | 8 | otherwise | Zink | `egl: opengl zink: <renderer>` |
 
-- The settings are the radeon_hd driver settings, read with `load_driver_settings()`: `/boot/system/settings/kernel/drivers/radeon_hd`, then `/boot/system/settings/kernel/drivers/radeon_hd` (the order the R5 DRM library uses). The first file that exists is used. A file that exists but cannot be read, such as the administrator's file for a standard account, means "not set"; the system file is not read in its place. Not tested as a standard account.
+- The settings are the radeon_hd driver settings, read with `load_driver_settings()` from `/boot/system/settings/kernel/drivers/radeon_hd`. The R5 DRM library reads the same file, and until R5 2027.1 the old place in `/boot/home/config` when the computer has no file there. A file that exists but cannot be read, such as the administrator's file for a standard account, means "not set"; the system file is not read in its place. Not tested as a standard account.
 - M10: with no `gpu_opengl` in the settings, the availability bit decides, so a standard account that cannot read the administrator's file gets Zink like the administrator. Only an explicit `gpu_opengl false`, `gpu false` or `gpu_opengl_fail` in the administrator's private file is not seen by a standard account. The R5 DRM library's `gpu_debug` has the same limit.
 - A key without a value (`gpu_opengl` alone) means true, as for every R5 kernel switch.
 - M10: Zink is the default when the bit is set. The kernel sets it after the four checks at boot (`docs/GPU-ARCHITECTURE.md`, "Which path is used"). `gpu_opengl true` forces case 5's line on a machine with no GPU; on a GPU without the bit it still gets llvmpipe. The patch is `distro/mesa/patches/haiku-zink-available.patch`, on top of `haiku-zink-present.patch`.

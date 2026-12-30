@@ -1,6 +1,8 @@
 # air/OS features for R5: groups, licences, order and tests
 
-Design round, 14 Dec 2026. No code, no build, no boot in this round. Nothing here is ported until the owner says so (owner's choice of 14 Dec: the five fix pull requests first, then almost all features, a design section per group first; not the bosch_accel hinge).
+**Since then:** the fix pull requests #5467, #5469, #5471, #5474, #5476, #5478 and #5481 were merged on 14 Dec 2026, and the laptop keys (group 6, `AIROS-G6-KEYS.md`) the same day in #5497. #5470 (the Linux recordings) is open. What else of the groups is in R5 has not been compared line by line.
+
+Design round, 14 Dec 2026. No code, no build, no boot in this round (owner's choice of 14 Dec: the five fix pull requests first, then almost all features, a design section per group first; not the bosch_accel hinge).
 
 Source: air/OS (`github.com/airos-works/haiku`, branch `master`), commits from 1 Nov 2026 on, read in a local read-only copy. The fix rounds are in `generated/AIROS-FIXES-2026-12-14.md` (local) and in the five pull requests "fixes from air/OS" (storage, kernel and VM, network, USB/input/Bluetooth, libroot/sound/hardware).
 

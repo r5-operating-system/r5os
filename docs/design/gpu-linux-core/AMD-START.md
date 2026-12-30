@@ -1,6 +1,6 @@
 # What amdgpu needs to start on the AMD test computer
 
-For step L5 of `docs/design/GPU-LINUX-CORE.md`. Read on 29 Dec 2026 in Linux 7.3.11, in files with a free licence only. The first start on a card was on 29 Dec 2026, and its screen stayed black ("The black screen" below). Paths are below `drivers/gpu/drm/amd/amdgpu/` unless they say otherwise. The chip is Renoir's family: graphics 9.3.0, `0x15e7`, `0x1636`, `0x1638` and `0x164c` (`amdgpu_drv.c`).
+For step L5 of `docs/design/GPU-LINUX-CORE.md`. Read on 29 Dec 2026 in Linux 7.3.11, in files with a free licence only. The first start on a card was on 29 Dec 2026, and its screen stayed black. Since 30 Dec 2026 it shows the picture ("The black screen" below). Paths are below `drivers/gpu/drm/amd/amdgpu/` unless they say otherwise. The chip is Renoir's family: graphics 9.3.0, `0x15e7`, `0x1636`, `0x1638` and `0x164c` (`amdgpu_drv.c`).
 
 ## State of the build
 
@@ -90,7 +90,7 @@ One, preferably MSI (`amdgpu_irq_init()` in `amdgpu_irq.c`). One ring for all me
 
 ## What R5 still has to write
 
-The connection to the shell, the add-on that takes the card instead of `radeon_hd`, the first picture through `R5Display.h`, flips, the pointer, more screens, hot plug, screens off and on, and brightness are written (29 Dec 2026). Whether it shows a picture on a card is not known yet. Left:
+The connection to the shell, the add-on that takes the card instead of `radeon_hd`, the first picture through `R5Display.h`, flips, the pointer, more screens, hot plug, screens off and on, and brightness are written (29 Dec 2026). Whether any of it works on a card is not known yet. Left:
 
 - **The sleep of the whole computer.** `amdgpu` has its own way to sleep and wake (`amdgpu_device_suspend()`), and the layer does not call it. The kernel keeps a computer awake when its graphics driver has no part for sleep (`docs/POWER.md`), so with this driver it does not sleep.
 
@@ -105,9 +105,10 @@ Every line starts with `radeon_hd: screen:`.
 | `eDP-1 has a screen, N modes, best WxH, EDID N bytes` | The panel answered. The other sockets have a line each |
 | `1 on, the first WxH at N kHz, F frames in 100 ms` | The card sends a picture. At 60 Hz F is about 6. With `IT STANDS STILL` it is not |
 | `N bytes of the stack left after …` | Below 4096 it also says `TOO LITTLE`, and the thread needs a larger stack first |
+| `a program's call N left M bytes of the stack` | The same for the calls of programs, with `gpu_debug`: a job and an address change run on the stack of the program's own thread. N is the number of the call in `r5_gpu.h`, counted from `R5_GPU_GET_INFO`. Only a new lowest is written, so the last line counts |
 | `the card draws the pointer, 64x64` | The first image of the pointer was taken |
 | `the core refused the pointer: …` | At the first image app_server goes on and renders it itself. Later it is a move that was refused |
-| `the first flip: No error` | A picture that the card rendered is shown without a copy. Only with `gpu_page_flip true` |
+| `the first flip: No error` | app_server's two pictures change places. Only with `amd-flips` or `amd-next flips` |
 | `the core refused N screens` | No picture; app_server goes on with the next driver |
 
 ## What only a start can show
@@ -134,7 +135,7 @@ On 29 Dec 2026 the driver ran on a card for the first time. R5's boot screen cam
 1. The layer answered "no such device" when `amdgpu` put itself on the list for the sound of a screen (`component_add()`). In Linux that goes well without a sound driver too. `amdgpu` ends the start of its screens after an error there, and by then the picture of the firmware is gone.
 2. The way out then turned the screens off through a Display Core that was gone already, and read address 0. In R5's kernel that stops the computer.
 
-That fits what was seen. **A card has not confirmed it yet.**
+**Confirmed on the card on 30 Dec 2026** (boot 63, `main` `0d11435923`). With the repairs below the driver started three times in a row, each time with a picture of 1920x1080 on the built-in panel, and both restarts went well. Ten films of ten came from the card the same as from the processor, 120 of 120 pictures each. Not tried yet: an external screen, and a desktop that the card renders.
 
 | Repaired | Where |
 |---|---|
@@ -146,13 +147,64 @@ That fits what was seen. **A card has not confirmed it yet.**
 
 The other answers "not here" in `r5_absent.h` and `r5_screen.h` were read one by one, at each place where `amdgpu` uses them. In those places it goes on.
 
-**What the made-up card shows:** all parts start, with the screen's own firmware; each engine does the test jobs of `amdgpu`; the driver stops, rests as at a shutdown, and gives up cleanly when a part does not answer. Its thread needed 5.3 KB of the 16 KB of stack. **What it does not show:** a picture. It has no screen, its firmware is not really run, and it only answers what it was taught.
+**What the made-up card shows:** all parts start, with the screen's own firmware; each engine does the test jobs of `amdgpu`; the driver stops, rests as at a shutdown, and gives up cleanly when a part does not answer. Its thread needed 5.3 KB of the 16 KB of stack, and a program's calls at most 4.5 KB (`STACK=1`; without R5's shell above them). **What it does not show:** a picture. It has no screen, its firmware is not really run, and it only answers what it was taught.
 
 **The steps of a start are on the disk now.** With `gpu_debug true`, `StartTrail.cpp` writes each step to `/boot/system/var/log/r5-gpu/start.txt` before it begins, and the start waits for the disk. The last line is the step that did not end. The start before it is in `start-before.txt`.
 
+## The error of the screen's firmware
+
+Every start of boot 63 has this line, 0.29 s after R5 asked for the mode, and the picture came 0.8 s later:
+
+`dc_dmub_srv_log_diagnostic_data: DMCUB error - collecting diagnostic data`
+
+**What it says.** Display Core gives the firmware a command and looks 100000 times whether it is done, with `udelay(1)` between. After that it writes this line and goes on. So the firmware was still busy when the time was up. A command that cannot be given to it has another line, "Error queueing DMUB command".
+
+**Which command, as far as the times tell.** The recording of Linux on this chip has the time of each command. In Linux "panel power off" (`0f`, `0d`) is given 180 ms after the first command of the mode, and the next command follows 133 ms later, with nothing between them but the wait for the firmware. In R5 the error is at 285 to 288 ms: 180 ms and the limit of 100 ms. No other command of the recording fits that moment.
+
+**The 0.8 s after it are not lost time.** The panel must stay without power for half a second before it goes on again. From the first command to the light Linux needs 1.03 s, and R5 1.1 s to the end of the change.
+
+**A difference in R5's layer, repaired:** R5's `udelay(1)` ended at the next whole microsecond, so the 100000 looks took 100 ms with the reads of the card in them. In Linux the reads come on top of that. The wait is exact now.
+
+| | Linux 7.2.11, the recording | R5, boot 63 |
+|---|---|---|
+| Display Core | 3.2.384 | 3.2.392 (Linux 7.3.11) |
+| Screens | The panel and one on HDMI | The panel |
+| Panel's own copy of the picture | Allowed | Off, on purpose |
+| Limit for a command | 100 ms and the reads | 100 ms; now as Linux |
+| First command to "panel power off" | 180 ms | Not recorded |
+| From the start of the change to its end | 1.03 s, to the light | 1.1 s |
+| HDMI remote control (CEC) | There | Not there |
+
+**Proven:** what the line means, the short wait, and that the picture comes. **Not proven:** that it is "panel power off", because the log of R5 did not name the command; that the line goes away with the longer wait; whether Linux shows it on this chip when nothing is recorded, because recording makes its reads slower; and that the commands of R5 are the same ones as in Linux.
+
+**The next start tells.** With `gpu_debug true`, `start.txt` has each command (`screen firmware: 80 0f 00 00, 0d ...`), in the bytes of `scripts/hw-trace/dmub-commands.py`, and how long a wait took when it was 10 ms or more, or in vain (`NOT done after ... us`). Those lines can be laid beside the recording.
+
+Two other lines of boot 63 are harmless:
+
+- **`Failed to create cec notifier`:** R5 has no remote control over HDMI; `amdgpu` does not look at the answer, and later skips a socket without it.
+- **`BO_CREATE refused, vram: Out of memory`:** the 512 MB of video memory were full with a film of 2160p; the R5 DRM library then takes the computer's memory ("vram full, ... bytes in gtt"), and those films were right.
+
+## The desktop that the card renders
+
+The path of `amd-flips`, read in the source on 30 Dec 2026. It ran on a card the same day (boot 64).
+
+1. **Settings.** The compositor runs with RADV because the driver says that the card can be used. A flip needs more: app_server's buffer on the card (`gpu_app_server`), the copy with Vulkan (`gpu_compositor_scanout`) and `gpu_page_flip`. The first two are on by themselves only for a card of the release, which this driver does not say of this card. The stick had only the third, so there would have been no flip. `plant-m10-stick.sh` and `amd-next flips` set all of them now.
+2. **app_server** renders windows, shadows and glass with RADV into its own buffer, and copies what changed into the picture that is not shown. It waits for the end of that job before it asks for the flip. There is no retrace semaphore, so the clock gives the pace, and each frame waits until the last flip is on the screen.
+3. **The accelerant** `r5_screen` gives the number of the picture to the driver, which calls DRM's `page_flip()`. The picture changes at the next blank. The pointer is a plane of its own, and flips are only used with it.
+4. **When a flip is refused,** app_server shows the first picture again and copies as before. When a job does not end, the compositor starts again, and then goes on with the processor.
+
+**Caches (the streaks on Intel, #5649).** The same fault cannot come from a copy on this chip. Mesa turns the copy into one between addresses here too, but `amdgpu` ends every job with a write of the whole second cache to memory (`gfx_v9_0_ring_emit_fence()`, `EOP_TC_WB_ACTION_EN`), and the flip comes after that. Pictures that may be in the computer's memory are mapped without the processor's cache (`AMDGPU_GEM_CREATE_CPU_GTT_USWC`), and app_server's second picture is in video memory. Read in the source, not measured.
+
+**The way back.** The driver's own mark (`radeon_hd_screen_start`) helps only until the first picture. After it a desktop that stays black or wrong comes again at the next start. Then:
+
+- With a desktop that can be used: `amd-next amd` (the processor renders, AMD's driver keeps the screen) or `amd-next r5`, and restart. `r5` also takes the lines for the desktop out of the settings.
+- Without one: hold Shift at the start and turn on "Disable user add-ons" in the safe mode options. That leaves `amd_gpu` out, and the picture is that of the firmware. Then `amd-next r5`.
+
+**Good lines in the log:** `gpu compositor on radv`, `scanout through vulkan 1920x1080`, `page flip on`, `the first flip: No error`. `amd-next` shows them.
+
 ## The stick
 
-The first one gave the black screen above. The owner decides when there is another.
+The first one gave the black screen above, and the second a picture (boot 63). The third had the desktop rendered by the card with page flips, and that worked (boot 64, `CHANGELOG.md`): `plant-m10-stick.sh amd-flips` in step 2.
 
 **To make it,** after an image from this repository (the regular one, which has the package `r5_amd_gpu_firmware`):
 
@@ -162,7 +214,7 @@ The first one gave the black screen above. The owner decides when there is anoth
 The image must be from the same tree: app_server needs `r5_screen.accelerant`. The mode puts these things on the stick:
 
 - `amd_gpu`, in `non-packaged`;
-- in the settings of `radeon_hd`: `gpu_maker_core true` and `gpu_debug true`, and `gpu_present`, `gpu_opengl` and `gpu_compositor` off, so that the desktop is drawn by the processor and only the screen is new;
+- in the settings of `radeon_hd`: `gpu_maker_core true` and `gpu_debug true`, and the six lines for the desktop (`gpu_present`, `gpu_opengl`, `gpu_compositor`, `gpu_app_server`, `gpu_compositor_scanout`, `gpu_page_flip`) off, so that the processor renders the desktop and only the screen is new. `amd-flips` turns them on;
 - the line that hides `radeon_hd`;
 - the command `amd-next`;
 - an empty `start.txt` at its full length, so that the steps of the first start are safe.

@@ -25,6 +25,7 @@
 // SPDX-SnippetBegin
 // SPDX-License-Identifier: MIT
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+#include <R5UI.h>
 #include <SensorRoster.h>
 // SPDX-SnippetEnd
 #include <USBKit.h>
@@ -741,10 +742,8 @@ DeviceModel::_MatchMakerDrivers()
 		if (info.driver[0] == '\0' || maker == NULL)
 			continue;
 
-		BString label = B_TRANSLATE_COMMENT("%maker% driver (%driver%)",
-			"For example: Intel driver (i915)");
-		label.ReplaceFirst("%maker%", maker);
-		label.ReplaceFirst("%driver%", info.driver);
+		BString label;
+		r5_graphics_driver_name(maker, info.driver, &label);
 		// distro/graphics/gpu-driver names its files after the maker.
 		BString file(maker);
 		file.ToLower() << "_gpu";

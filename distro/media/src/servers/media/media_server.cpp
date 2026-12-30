@@ -84,6 +84,11 @@ char __dont_remove_copyright_from_binary[] = "Copyright (c) 2002, 2003 "
 #include "NodeManager.h"
 #include "NotificationManager.h"
 #include "ServerInterface.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "VideoDecoders.h"
+// SPDX-SnippetEnd
 #include "media_server.h"
 
 
@@ -125,6 +130,7 @@ private:
 
 			// the request being handled, as the kernel saw it
 			port_message_info	fSender;
+			VideoDecoders		fVideoDecoders;
 // SPDX-SnippetEnd
 
 			BLocker				fLocker;
@@ -900,6 +906,28 @@ ServerApp::_HandleMessage(int32 code, const void* data, size_t size)
 			for (int32 i = 0; i < kEqualizerBands; i++)
 				values.bands[i] = request->values.bands[i];
 			gNodeManager->Defaults()->SetEqualizer(values);
+			request->SendReply(B_OK, &reply, sizeof(reply));
+			break;
+		}
+
+		case SERVER_REPORT_VIDEO_DECODER:
+		{
+			const server_video_decoder_command* command;
+			if (!validate_message_size(data, size, command))
+				break;
+			fVideoDecoders.Report(fSender.sender_team, *command);
+			break;
+		}
+
+		case SERVER_GET_VIDEO_DECODERS:
+		{
+			const server_get_video_decoders_request* request;
+			if (!validate_message_size(data, size, request))
+				break;
+			server_get_video_decoders_reply reply;
+			memset(reply.decoders, 0, sizeof(reply.decoders));
+			reply.count = fVideoDecoders.Get(reply.decoders,
+				kMaxVideoDecoders);
 			request->SendReply(B_OK, &reply, sizeof(reply));
 			break;
 		}

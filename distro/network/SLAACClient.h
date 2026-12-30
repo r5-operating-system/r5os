@@ -7,6 +7,7 @@
 
 
 #include "AutoconfigClient.h"
+#include "RdnssList.h"
 
 #include <Locker.h>
 #include <NetworkInterface.h>
@@ -63,8 +64,10 @@ private:
 									int hopLimit);
 			status_t			_ApplyDefaultRoute(const sockaddr_in6& from,
 									uint32 ifIndex);
-			void				_ApplyResolver(BMessage& resolver,
-									int32 nameservers);
+			void				_ApplyResolver();
+			void				_WithdrawResolver(const in6_addr& server);
+			void				_SendResolver(BMessage& resolver);
+			void				_ExpireResolvers();
 			void				_BuildSlaacAddress(const in6_addr& prefix,
 									in6_addr& out, uint8 dadCounter) const;
 			BString				_ToString(const in6_addr& address) const;
@@ -102,6 +105,7 @@ private:
 			sockaddr_in6		fDefaultGateway;
 			RouterRecord		fRouters[8];
 			PrefixRecord		fPrefixes[8];
+			RdnssList			fNameservers;
 			int32				fPublishedRaFlags;
 };
 

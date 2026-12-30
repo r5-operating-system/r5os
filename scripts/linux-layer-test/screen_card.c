@@ -1151,6 +1151,72 @@ test_light(struct card* card, struct r5_drm_screen* screen)
 }
 
 
+static int sPins;
+static bool sPinFails;
+
+static int
+pin(struct drm_gem_object* memory)
+{
+	if (sPinFails)
+		return -ENOMEM;
+	sPins++;
+	return 0;
+}
+
+
+static void
+unpin(struct drm_gem_object* memory)
+{
+	sPins--;
+}
+
+
+/* memory that can move stays in its place as long as the debugger has its address */
+static void
+test_debugger(struct card* card, struct r5_drm_screen* screen)
+{
+	struct r5_screen_buffer main = make_buffer(screen, 1920, 1200);
+	struct r5_screen_buffer other = make_buffer(screen, 1920, 1200);
+	struct r5_screen_commit commit = { .count = 1, .main_buffer = main.number };
+	u32 bytesPerRow = 0;
+	void* address;
+
+	/* make_buffer() looked at them */
+	r5_drm_screen_kernel_forget(screen, main.number);
+	r5_drm_screen_kernel_forget(screen, other.number);
+	r5_drm_screen_set_pin(pin, unpin);
+	commit.outputs[0].mode = detect(screen, 1);
+	commit.outputs[0].connector = 1;
+	commit.outputs[0].buffer = main.number;
+	CHECK(r5_drm_screen_commit(screen, &commit, 0) == R5_CORE_OK);
+	sPinFails = true;
+	CHECK(r5_drm_screen_kernel_address(screen, main.number, &bytesPerRow)
+		== NULL && sPins == 0);
+	sPinFails = false;
+	address = r5_drm_screen_kernel_address(screen, main.number, &bytesPerRow);
+	CHECK(address != NULL && sPins == 1);
+	/* also after a flip to another one, and while all are off */
+	CHECK(r5_drm_screen_flip(screen, 1, other.number) == R5_CORE_OK);
+	wait_for_flip(screen, 1);
+	CHECK(sPins == 1);
+	commit.count = 0;
+	CHECK(r5_drm_screen_commit(screen, &commit, 0) == R5_CORE_OK);
+	CHECK(sPins == 1 && r5_drm_screen_kernel_address(screen, main.number,
+		&bytesPerRow) == address && sPins == 1);
+	r5_drm_screen_kernel_forget(screen, main.number);
+	CHECK(sPins == 0);
+	r5_drm_screen_kernel_forget(screen, main.number);
+	r5_drm_screen_kernel_forget(screen, other.number + 1);
+	CHECK(sPins == 0);
+	CHECK(r5_drm_screen_kernel_address(screen, other.number, &bytesPerRow)
+		!= NULL && sPins == 1);
+	drop_buffer(screen, &other);
+	CHECK(sPins == 0);
+	drop_buffer(screen, &main);
+	r5_drm_screen_set_pin(NULL, NULL);
+}
+
+
 /*	A commit that the card refuses, or that only asks, leaves a buffer as it was: for a
 	flip, for the kernel's debugger, for the part that draws and when it goes. */
 static void
@@ -1568,6 +1634,7 @@ layer_test(int seconds, int rounds, int repeats)
 	test_more_screens(card, screen);
 	test_flips(card, screen);
 	test_refused(card, screen);
+	test_debugger(card, screen);
 	test_kept(card, screen);
 	test_cable(card, screen);
 	test_light(card, screen);

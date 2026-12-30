@@ -165,8 +165,16 @@ create_device(device_cookie* owner, void* userBuffer, size_t length)
 
 	devfs_rescan_driver(DRIVER_NAME);
 
-	if (user_memcpy(userBuffer, &request, sizeof(request)) != B_OK)
+	if (user_memcpy(userBuffer, &request, sizeof(request)) != B_OK) {
+		// The caller does not learn the ID, so nobody would remove it.
+		MutexLocker locker(sDriverLock);
+		if (sDevices[request.id] != NULL
+			&& sDevices[request.id]->Owner() == owner)
+			remove_device_locked(request.id);
+		locker.Unlock();
+		devfs_rescan_driver(DRIVER_NAME);
 		return B_BAD_ADDRESS;
+	}
 	return B_OK;
 }
 
@@ -446,6 +454,10 @@ bluetooth_hid_control(void* _cookie, uint32 op, void* buffer, size_t length)
 		atomic_add(&cookie->users, -1);
 		return status;
 	}
+
+	// Also here: a program can be given a file that a service opened.
+	if (geteuid() != 0)
+		return B_PERMISSION_DENIED;
 
 	switch (op) {
 		case R5_BTHID_CREATE:

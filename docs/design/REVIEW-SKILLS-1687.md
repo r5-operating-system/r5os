@@ -5,8 +5,9 @@ SPDX-License-Identifier: MIT
 
 # Pre-PR review skills from RenkuOS (#1687): what R5 can use
 
-Design note, 20 Dec 2026. Paper only: no skill file, check or rule is added
-until the owner chooses. Every claim names its source; "not yet known" means
+**Carried out:** choice B (`docs/REVIEW-RULES.md`, `.claude/skills/r5-native-ui`). Kept as history.
+
+Design note, 20 Dec 2026. Every claim names its source; "not yet known" means
 it was not found.
 
 ## 1. What RenkuOS proposes
@@ -166,7 +167,7 @@ Done in the same pull request:
   `scripts/test-check-pr-policy.py`.
 
 Sizing before the check went in: run over every C/C++ file of `distro/` at
-`origin/main` (`eaef97eb38`), with every line counted as added, it finds 9
+`origin/main` (`a8de0cd147`), with every line counted as added, it finds 9
 lines in 5 files. None is a hole today:
 
 | Where | What | Verdict |

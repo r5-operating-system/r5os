@@ -110,7 +110,8 @@ namespace BGraphicsKit {
 
 
 enum {
-	kQueueTypes		= B_GPU_QUEUE_VIDEO_DECODE + 1
+	kQueueTypes		= B_GPU_QUEUE_VIDEO_DECODE + 1,
+	kAnyQueue		= -1
 };
 
 
@@ -118,7 +119,10 @@ class SharedDevice {
 public:
 	// The device of this program, or a new one when there is none that works.
 	// The caller calls Put() when it is done with it.
-	static	status_t			Get(SharedDevice** _device);
+	// With a type it has a queue for that, and it need not be the one of the
+	// views.
+	static	status_t			Get(SharedDevice** _device,
+									int32 type = kAnyQueue);
 			void				Put();
 
 			bool				IsLost() const;
@@ -126,6 +130,7 @@ public:
 			// The driver refuses to show pictures in a window. The next Get()
 			// takes another one.
 			void				SetCannotPresent();
+			bool				IsForViews() const;
 
 			// This semaphore is released when the device is lost.
 			status_t			AddWatcher(sem_id sem);
@@ -161,9 +166,10 @@ private:
 								SharedDevice();
 								~SharedDevice();
 
-			status_t			_Init();
+			status_t			_Init(int32 type, bool& _forViews);
 			status_t			_MakeInstance();
-			status_t			_MakeDevice(VkPhysicalDevice physicalDevice);
+			status_t			_MakeDevice(VkPhysicalDevice physicalDevice,
+									int32 type);
 			void				_DestroyDevice();
 			void				_FindQueues(
 									const std::vector<VkQueueFamilyProperties>&

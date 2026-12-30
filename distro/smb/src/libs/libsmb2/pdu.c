@@ -627,7 +627,12 @@ smb2_queue_pdu(struct smb2_context *smb2, struct smb2_pdu *pdu)
                         }
                 }
                 smb2_encode_header(smb2, &p->out.iov[0], &p->header);
-                if (smb2->sign ||
+                /* SPDX-SnippetBegin
+                 * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+                 * SPDX-License-Identifier: MIT
+                 */
+                /* What is encrypted is not signed as well. */
+                if ((smb2->sign && !(smb2->seal && p->seal)) ||
                     (p->header.command == SMB2_TREE_CONNECT && smb2->dialect == SMB2_VERSION_0311 && !smb2->seal)) {
                         if (smb2_pdu_add_signature(smb2, p) < 0) {
                                 smb2_set_error(smb2, "Failure to add "
@@ -635,6 +640,7 @@ smb2_queue_pdu(struct smb2_context *smb2, struct smb2_pdu *pdu)
                                                smb2_get_error(smb2));
                         }
                 }
+                /* SPDX-SnippetEnd */
         }
 
         smb3_encrypt_pdu(smb2, pdu);

@@ -70,6 +70,10 @@ def main() -> int:
     copy("drawing/comp_op.h", app / "drawing" / "comp_op.h")
     copy("drawing/Painter/bitmap_painter/DrawBitmapBilinear.h",
         app / "drawing" / "Painter" / "bitmap_painter" / "DrawBitmapBilinear.h")
+    # Bitmaps in a layer, whose buffer starts at an offset (#6506).
+    for name in ("DrawBitmapNoScale.h", "DrawBitmapNearestNeighbor.h"):
+        copy("drawing/Painter/bitmap_painter/" + name,
+            app / "drawing" / "Painter" / "bitmap_painter" / name)
     copy("ServerBitmap.h", app / "ServerBitmap.h")
     copy("ServerBitmap.cpp", app / "ServerBitmap.cpp")
     copy("ServerFont.h", app / "ServerFont.h")

@@ -51,6 +51,7 @@ struct thread {
 	bool signal;
 	struct event* waits;
 	uintptr_t stack;			/* where the look at its stack begins */
+	size_t stackUsed;			/* once it has ended */
 };
 
 static struct thread sThreads[MAX_THREADS];
@@ -177,9 +178,13 @@ lx_haiku_snooze(long long us)
 void
 lx_haiku_spin(long long us)
 {
-	long long end = lx_haiku_system_time() + us;
-	while (lx_haiku_system_time() < end)
-		;
+	/* to the nanosecond, as in Haiku.cpp */
+	struct timespec start, time;
+	clock_gettime(CLOCK_MONOTONIC, &start);
+	do {
+		clock_gettime(CLOCK_MONOTONIC, &time);
+	} while ((time.tv_sec - start.tv_sec) * 1000000000ll
+		+ time.tv_nsec - start.tv_nsec < us * 1000);
 }
 
 
@@ -688,24 +693,37 @@ stack_fill(struct thread* thread)
 }
 
 
+/* A thread that ends does this itself: its stack goes with it. */
+static void
+stack_look(struct thread* thread)
+{
+	const volatile uint64_t* word = (uint64_t*)thread->stack;
+	size_t left = 0;
+
+	if (word == NULL)
+		return;
+	thread->stack = 0;
+	while (left < STACK_LOOK / 8 && word[left] == STACK_FILL)
+		left++;
+	thread->stackUsed = STACK_LOOK - left * 8;
+}
+
+
 static void
 stack_show(void)
 {
 	int i;
 
 	for (i = 0; i < MAX_THREADS; i++) {
-		const volatile uint64_t* word = (uint64_t*)sThreads[i].stack;
-		size_t left = 0;
-
-		if (word == NULL)
-			continue;
-		while (left < STACK_LOOK / 8 && word[left] == STACK_FILL)
-			left++;
-		fprintf(stderr, "stack: %zu bytes, thread %s\n", STACK_LOOK - left * 8,
-			sThreads[i].name);
+		stack_look(&sThreads[i]);
+		if (sThreads[i].stackUsed != 0) {
+			fprintf(stderr, "stack: %zu bytes, thread %s\n",
+				sThreads[i].stackUsed, sThreads[i].name);
+		}
 	}
 }
 #else
+#define stack_look(thread)	((void)(thread))
 #define stack_fill(thread)	((void)(thread))
 #define stack_show()		((void)0)
 #endif
@@ -721,6 +739,7 @@ thread_main(void* _thread)
 	thread->entry(thread->argument);
 	if (thread->task != NULL && !thread->owned && sExitHook != NULL)
 		sExitHook(thread->task);
+	stack_look(thread);
 	return NULL;
 }
 

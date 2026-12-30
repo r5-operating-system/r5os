@@ -2,7 +2,7 @@
 
 This is the plan for Bluetooth on R5 Operating System: what is already in the tree, where each part goes, and the steps that get there. Each step is its own small pull request with a pass rule. The owner approved this plan; the choices in section 4 are the owner's.
 
-Nothing in this document is built yet unless it says so.
+**Where it stands (30 Dec 2026).** The server, the kit `libr5bt.so`, the Settings page, Classic HID, Low Energy with HID, A2DP and HFP are built (`distro/bluetooth`, `distro/kernel`, `distro/media/bluetooth_audio`). A DualSense over USB, an 8BitDo M30 and a mouse worked on a computer on 18 Nov 2026 (`docs/changelog/2026-W47.md`). "As built" under a step says what differs from its plan. The microphone of a headset stays off until it is tested.
 
 ## 0. Before step 0: VirtualBox USB passthrough and test hardware
 
@@ -69,7 +69,7 @@ Tracker, changelog and release files:
 | R5 Bluetooth Kit | `distro/bluetooth/lib/` (`libr5bt.so`, `<R5Bluetooth.h>`) | R5 (MIT) | Top-level classes, like `<R5WiFi.h>` (not in `namespace BAppearanceKit`): `BluetoothState`, `BluetoothDeviceInfo`, `BluetoothController`, `BluetoothView` (uses `BAppearanceKit::BCard` inside) |
 | Deskbar replicant | `distro/bluetooth/server/` (replicant) | R5 (MIT) | Talks to `bluetooth_server` only through `BMessenger` and `BMessage`. It never loads the server into Deskbar with `load_add_on` |
 
-`distro/media/bluetooth_audio/` exists since step 5; `distro/input/` does not exist yet. Classic HID went into a driver instead (step 4, "As built"). `distro/bluetooth/` has the server, the kit additions, the tests and, since step 3a, `lib/` (`libr5bt.so`).
+`distro/media/bluetooth_audio/` exists since step 5; `distro/input/` was never made: Classic HID went into a driver instead (step 4, "As built"). `distro/bluetooth/` has the server, the kit additions, the tests and, since step 3a, `lib/` (`libr5bt.so`).
 
 **Settings page.** Under the `Devices` category (`distro/settings/SettingsWindow.cpp`), in alphabetical order, so Bluetooth is first under Devices. The icon comes from `module_icon()` with `r5_settings_apply_prefs_overlay()`. Checked: there is already a legacy item `bluetooth` under `devices` in `distro/settings/LegacyPages.cpp` (line 205) that opens the old Bluetooth program. Step 3a replaces that item with the real page, in the same place.
 

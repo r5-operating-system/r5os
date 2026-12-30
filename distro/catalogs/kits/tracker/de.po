@@ -169,6 +169,10 @@ msgctxt "AttributesView"
 msgid "Type"
 msgstr "Typ"
 
+msgctxt "NetworkSharesSettings"
+msgid "The password could not be read from your key store. Allow it when you are asked, or edit the share and enter the password again."
+msgstr ""
+
 msgctxt "PoseView"
 msgid "Error in regular expression:\n\n'%errstring'"
 msgstr "Fehler im regulären Ausdruck:\n\n'%errstring'"
@@ -640,6 +644,10 @@ msgctxt "FindPanel"
 msgid "Save query template:"
 msgstr "Query-Vorlage speichern:"
 
+msgctxt "NetworkSharesSettings"
+msgid "Your key store is not open, so the password could not be read."
+msgstr ""
+
 msgctxt "ContainerWindow"
 msgid "Increase size"
 msgstr "Vergrößern"
@@ -1003,13 +1011,13 @@ msgctxt "WidgetAttributeText"
 msgid "Sorry, you cannot edit that attribute."
 msgstr "Dieses Attribut kann leider nicht bearbeitet werden."
 
-msgctxt "AttributesView"
-msgid "Memory pointer"
-msgstr "Speicherzeiger"
-
 msgctxt "OpenWithWindow"
 msgid "Cancel"
 msgstr "Abbrechen"
+
+msgctxt "AttributesView"
+msgid "Memory pointer"
+msgstr "Speicherzeiger"
 
 msgctxt "PoseView"
 msgid "Files cannot be moved or deleted from a read-only volume."
@@ -1198,6 +1206,10 @@ msgstr "Punkt"
 msgctxt "PoseView"
 msgid "You can't move or copy items to read-only volumes."
 msgstr "Auf schreibgeschützte Datenträger kann nichts verschoben oder kopiert werden."
+
+msgctxt "NetworkSharesSettings"
+msgid "The answers are not signed correctly. They may not come from the server itself."
+msgstr ""
 
 msgctxt "B_USER_DIRECTORY"
 msgid "home"
@@ -1976,6 +1988,10 @@ msgstr "Pausiert: Klicken zum Fortfahren oder Abbrechen"
 msgctxt "QueryPoseView"
 msgid "Name"
 msgstr "Name"
+
+msgctxt "NetworkSharesSettings"
+msgid "The password could not be put in your key store."
+msgstr ""
 
 msgctxt "ContainerWindow"
 msgid "Error %error loading add-On %name."

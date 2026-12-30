@@ -37,11 +37,11 @@ Earlier decisions (24 Nov 2026, #4597) stay: GPU only; for R5 and outside author
 | 4 | What is made first | The driver side (contracts, template, tests), then the recording stick | Owner, 28 Dec 2026 |
 | 5 | A GitHub issue is public, so how do 1 and 2 fit | The stick makes the result itself. Only that small file goes to GitHub. The whole recording stays on the person's stick | Owner, 28 Dec 2026 |
 | 6 | Must R5 own a card before its driver starts | No. A volunteer who has the card and runs the sticks counts too. A card is on by default only after a passed report from a real computer | Owner, 28 Dec 2026 |
-| 7 | R5's own driver per family, or Linux's drivers | First a separate comparison: `GPU-DRIVER-CHOICE.md`, done, choice open. Until then this design assumes R5's own drivers, as `docs/GPU-ARCHITECTURE.md`, decision 4 | Owner, 28 Dec 2026 |
+| 7 | R5's own driver per family, or Linux's drivers | First a separate comparison: `GPU-DRIVER-CHOICE.md`. Chosen on 29 Dec 2026: the makers' own drivers from Linux, Intel first, then AMD | Owner, 28 and 29 Dec 2026 |
 
 Decision 6 changes a sentence of `docs/GPU-ARCHITECTURE.md`: "A new backend starts only when there is hardware to test it on." The first pull request of the kit changes it there.
 
-## What exists (28 Dec 2026, `main` at 77058a618b)
+## What exists (28 Dec 2026, `main` at bd5b686d2c)
 
 | Part | Exists | Missing | Needs a card |
 |---|---|---|---|
@@ -278,9 +278,9 @@ Arch or Debian is decided in step R1. Arch is what all recordings used, and its 
 
 ## Own drivers or Linux's (decision 7)
 
-The comparison is in `docs/design/GPU-DRIVER-CHOICE.md`. Its advice: Linux's MIT files for cards that R5 has no driver for, R5's own drivers where they work, and first a proof on the two test computers. The technical design is `docs/design/GPU-LINUX-CORE.md`. A further way, taking over a native driver that already works, is in `docs/design/GPU-GFX8.md`. The owner has not chosen yet.
+The comparison is in `docs/design/GPU-DRIVER-CHOICE.md`. Its advice: Linux's MIT files for cards that R5 has no driver for, R5's own drivers where they work, and first a proof on the two test computers. The technical design is `docs/design/GPU-LINUX-CORE.md`. A further way, taking over a native driver that already works, is in `docs/design/GPU-GFX8.md`. The owner chose on 29 Dec 2026 to go on with the makers' own drivers, for AMD too.
 
-If that way is chosen, the R5 test stick (T1) and the conformance tool (K3) move forward, import and replay (B1) wait, and the contracts and the template (K1, K2) are for outside authors only. Until then the steps below assume R5's own drivers.
+With that, the R5 test stick (T1) and the conformance tool (K3) move forward, import and replay (B1) wait, and the contracts and the template (K1, K2) are for outside authors only. The steps below were written before the choice and assume R5's own drivers.
 
 ## The work, in pull requests
 

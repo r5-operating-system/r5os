@@ -1,8 +1,8 @@
 # Audit of Skia drawing and the compositor (Claude, 6 Dec 2026)
 
 Independent audit after `generated/SKIA-COMPOSITOR-AUDIT-BRIEF.md`. Base:
-`origin/main` at `fff0355c119` with open PR #4939
-(`claude/skia-followups-a0aacc`, head `a01064a25b7`) applied. Line numbers
+`origin/main` at `2aa19e3e1f0` with open PR #4939
+(`claude/skia-followups-a0aacc`, head `de5cbb74fbe`) applied. Line numbers
 of `distro/app_server/skia/SkiaPainter.cpp` and
 `distro/app_server/drawing/AlphaMask.cpp` are those of the #4939 branch;
 every other line number is `origin/main`. Findings only: no code changed,
@@ -186,7 +186,7 @@ and per copy is paid in CPU time and memory bandwidth.
   (`CompositorVulkan.cpp` beyond the slot locks), shared images
   (`CompositorShare.cpp` beyond its lock), `SkiaOffscreen.cpp`, the GPU
   self-tests, the libbe side, and the hostile-input checks added on 3 and
-  4 Dec (`3bf6b1f63d7`, `b328c8d3fca`, `349167d53c4`), which were not
+  4 Dec (`9d3763955b6`, `0bc476119e8`, `b5f61ffbb4b`), which were not
   re-read.
 - Nothing here was built, booted or measured. Every "gain" is a proposal
   to measure.

@@ -417,7 +417,7 @@ def check_m13f_boots(commit: str) -> None:
         print(f"m13f boot {boot} settings ok")
 
 
-# GPU performance round 1, stick 1 (docs/design/GPU-ROUND1-STICK1.md):
+# GPU performance round 1, stick 1 (docs/archive/GPU-ROUND1-STICK1.md):
 # the settings boot-next writes after the planted boot A.
 # What "plant-m10-stick.sh perf1" plants as boot A, byte for byte.
 PERF1_A = b"gpu_debug true\nr5_perf1_boot A\n"

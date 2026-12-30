@@ -3,7 +3,7 @@
 
 # Check of Writan round 8 (draft PR #4937)
 
-Reviewed `origin/r5/writan-round8` at `c6560c3b976` (9 commits on `origin/main`). Source inspection only; nothing was built or booted. Areas 5 and 6 of `#4933` are skipped as requested.
+Reviewed `origin/r5/writan-round8` at `a7bfd0f8c9f` (9 commits on `origin/main`). Source inspection only; nothing was built or booted. Areas 5 and 6 of `#4933` are skipped as requested.
 
 Summary of `#4933` Areas 1–4 (82 IDs): **73 fixed**, **4 partly fixed** (`2.17`, `2.18`, `3.11`, `4.5`), **2 fixed but a new bug** (`3.4`, `4.21`), **2 agree** (`2.19`, `3.6`; also agree on `3.7` span part and `4.21` footnote picture), **1 disagree** (`1.23`).
 
@@ -13,7 +13,7 @@ New findings in round 8: **47** (15 lost or damaged work, 10 hostile files, 7 cr
 
 ## 1. Check of `#4933` fixes (Areas 1 to 4)
 
-| id | verdict | file:line (`c6560c3b976`) | notes | confirmed / plausible |
+| id | verdict | file:line (`a7bfd0f8c9f`) | notes | confirmed / plausible |
 |---|---|---|---|---|
 | 1.1 | fixed | `distro/doc/DocumentEdit.cpp:1196-1197` | Uses `firstBlock`/`lastBlock`. | confirmed |
 | 1.2 | fixed | `distro/doc/Document.cpp:509-512` | `_CopyShared()` copies `kept`, `nextKept`, `equations`, `nextEquation`. | confirmed |

@@ -796,6 +796,7 @@ start_card(struct r5_core_card* card, bool video)
 		i915_modparams.enable_guc = firmware;
 	}
 	if (status != 0) {
+		status = r5_drm_start_failed(card->pci, status);
 		r5_drm_release_card(card->pci);
 		return status;
 	}
@@ -815,6 +816,7 @@ start_card(struct r5_core_card* card, bool video)
 		status = PTR_ERR_OR_ZERO(card->viewer);
 	}
 	if (status != 0) {
+		status = r5_drm_start_failed(card->pci, status);
 		card->driver->remove(card->pci);
 		r5_drm_release_card(card->pci);
 		return status;

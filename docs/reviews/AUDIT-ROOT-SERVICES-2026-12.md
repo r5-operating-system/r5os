@@ -3,7 +3,7 @@
 
 # Deep Security Audit: System Services Running as Root (`uid 0`) Acting for a Person
 
-- **Target:** `origin/main` (`6ad037b049`) of `r5-operating-system/r5os`
+- **Target:** `origin/main` (`b1817e6e70`) of `r5-operating-system/r5os`
 - **Date:** 2026-12-09
 - **Mode:** Review only. No code was modified, no build was run, no PR was opened, and nothing was posted on GitHub.
 - **Threat Model:** A signed-in standard user (or Guest), or an unprivileged program run by that user (or by the non-root administrator `user` without an elevation prompt), interacting with `uid 0` system services, their windows, their IPC ports, their add-ons, and the files they read or write.
@@ -36,7 +36,7 @@ The following issues were already audited on 9 December 2026 or are already bein
 | **High** | 5 | R12, R13, R14, R15, R16 |
 | **Medium** | 3 | R17, R18, R19 |
 | **Low** | 0 | — |
-| **Total** | **19** | All 19 **Verified in code** on `origin/main` (`6ad037b049`) |
+| **Total** | **19** | All 19 **Verified in code** on `origin/main` (`b1817e6e70`) |
 
 Six systemic root causes account for nearly all 19 findings:
 1. **Unrestricted `load_add_on()` in `uid 0` services (R1, R4, R8):** `app_server` (`AS_SET_DECORATOR`, `AS_PREVIEW_DECORATOR`, `AS_SET_CONTROL_LOOK`), `print_addon_server` (`PrinterDriverAddOn`), `print_server` (`Transport::Scan`), `libprint` (`Transport`), `media_addon_server` (`AddAddOnDirectories`, `vst_host`), `screen_blanker` (`ScreenSaverRunner`), and `BTranslatorRoster::Default()` (called by `Login` and `PDFWriter`) load shared libraries from caller-supplied paths or from `/boot/home/config/{non-packaged/,}add-ons` as `uid 0`.

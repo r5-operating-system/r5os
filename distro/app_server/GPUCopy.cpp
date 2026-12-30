@@ -807,6 +807,10 @@ GPUCopy::Copy(const BRegion& region, RenderingBuffer* back,
 		off("submit");
 		return false;
 	}
+	// AMD's own driver only takes a multiple of 8 words (Linux 7.3
+	// amdgpu_kms.c, ib_size_alignment 32). This is a NOP of one word.
+	while (words % 8 != 0)
+		((uint32*)sIbBits)[words++] = 0xffff1000;
 	if (sForceFail) {
 		off("forced failure");
 		return false;

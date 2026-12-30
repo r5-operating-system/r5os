@@ -259,6 +259,9 @@ linux_flags()
 				*/amdgpu_dm/amdgpu_dm.c|*/amdgpu_dm/amdgpu_dm_dmub.c)
 					echo -include r5_amdgpu_config.h \
 						-include r5_amdgpu_dm_steps.h -Wno-array-bounds;;
+				*/display/dc/dc_dmub_srv.c)
+					echo -include r5_amdgpu_config.h \
+						-include r5_amdgpu_dmub_steps.h -Wno-array-bounds;;
 				*/drm/amd/*)
 					# a table in the card is longer than its struct says
 					echo -include r5_amdgpu_config.h -Wno-array-bounds;;

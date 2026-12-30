@@ -182,6 +182,12 @@ struct smb2_context {
 
         uint8_t seal:1;
         uint8_t sign:1;
+        /* SPDX-SnippetBegin
+         * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+         * SPDX-License-Identifier: MIT
+         */
+        uint8_t verify_sign:1; /* every answer has to be signed */
+        /* SPDX-SnippetEnd */
         uint8_t signing_key[SMB2_KEY_SIZE];
         uint8_t serverin_key[SMB2_KEY_SIZE];
         uint8_t serverout_key[SMB2_KEY_SIZE];

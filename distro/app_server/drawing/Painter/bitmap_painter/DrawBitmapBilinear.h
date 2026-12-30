@@ -144,7 +144,15 @@ struct DrawBitmapBilinearOptimized {
 				continue;
 
 			// buffer offset into destination
-			fDestination = aggInterface.fBuffer.row_ptr(y1) + x1 * 4;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 DruSatori
+// SPDX-License-Identifier: MIT
+			// The buffer of a layer starts at an offset (#6506).
+			int bufferX = x1;
+			int bufferY = y1;
+			baseRenderer.translate_to_base_ren(bufferX, bufferY);
+			fDestination = aggInterface.fBuffer.row_ptr(bufferY) + bufferX * 4;
+// SPDX-SnippetEnd
 
 			// x and y are needed as indices into the weight arrays, so the
 			// offset into the target buffer needs to be compensated

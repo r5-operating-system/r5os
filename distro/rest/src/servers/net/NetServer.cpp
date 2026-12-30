@@ -1070,6 +1070,28 @@ r5_copy_nameserver(const char* nameserver, const char* device, char* out,
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+/*!	Whether \a update takes back \a server, as it is written in the block of
+	\a device in resolv.conf.
+*/
+static bool
+is_withdrawn(const BMessage& update, const char* device, const char* server)
+{
+	const char* withdrawn;
+	for (int32 i = 0; update.FindString("withdrawn nameserver", i, &withdrawn)
+			== B_OK; i++) {
+		char text[96];
+		if (r5_copy_nameserver(withdrawn, device, text, sizeof(text))
+			&& strcmp(text, server) == 0)
+			return true;
+	}
+	return false;
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 /*!	Whether the network a block of resolv.conf came from leads outside. The
 	servers of one that does come first: those of a network without a way out
 	(a second card to another computer) often answer nothing, and every
@@ -1152,7 +1174,10 @@ NetServer::_ConfigureResolver(BMessage& resolverConfiguration)
 	}
 	// Each IPv4 network keeps its own block: with one tag for all of them,
 	// two networks (cable and Wi-Fi) replaced each other's servers.
-	bool ipv4Update = !anyIPv6;
+	// A router took DNS servers back, or their time is over (SLAACClient):
+	// only those lines go, the rest of the block stays.
+	bool withdrawal = resolverConfiguration.HasString("withdrawn nameserver");
+	bool ipv4Update = !anyIPv6 && !withdrawal;
 	char ipv4Device[64];
 	ipv4Device[0] = '\0';
 	if (ipv4Update) {
@@ -1195,6 +1220,11 @@ NetServer::_ConfigureResolver(BMessage& resolverConfiguration)
 						&& strcmp(currentTag, ipv4Device) == 0
 						&& strncmp(line, "nameserver ", 11) == 0
 						&& strchr(line + 11, ':') == NULL);
+			}
+			if (withdrawal && ours) {
+				ours = strncmp(line, "nameserver ", 11) == 0
+					&& is_withdrawn(resolverConfiguration, deviceName,
+						line + 11);
 			}
 			if (strncmp(line, "domain ", 7) == 0) {
 				if (!ours && line[7] != '\0' && nKeptDomains < 4) {
