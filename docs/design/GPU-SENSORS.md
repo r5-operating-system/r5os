@@ -402,7 +402,7 @@ These go in with the implementation round. Searched on 13 Dec 2026: open issues 
 | F10 | Code reading, `SystemInfoHandler` constructor | `fThermalFD <= 0` treats descriptor 0 as a failure; on a failed `open()` the destructor calls `close(-1)` | `< 0`, and close only a valid descriptor | Yes |
 | F11 | Code reading, `ThermalDataSource::NextValue()` | No sensor shows "0 °C" | Rule above: hide, or "unavailable" | Yes |
 | — | Haiku `upstream/master` (12 Dec 2026) | Every ActivityMonitor commit up to `7a8abde99b` (17 May 2026, window size limits) | — | Already in R5: the files under `haiku/src/apps/activitymonitor` are identical to `upstream/master` |
-| — | R5 issues | No open R5 issue about ActivityMonitor apart from the Haiku tickets above. R5's own change so far is the dark-mode graph background (`c02b2dcfba`, #5208) | — | Kept |
+| — | R5 issues | No open R5 issue about ActivityMonitor apart from the Haiku tickets above. R5's own change so far is the dark-mode graph background (`c623924096`, #5208) | — | Kept |
 
 RenkuOS also shows GPU temperatures through a port of Linux amdgpu. That code is GPL-2.0-only and against R5's design, so it is not taken.
 

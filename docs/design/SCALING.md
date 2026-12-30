@@ -517,7 +517,7 @@ B is the smallest and the only one that changes nothing but the sharpness, so it
 
 ### The place in pixels
 
-The first version (`5d32a3a8c39`) was sharp only when the scale divides the size of the screen. The lead session found in QEMU that at 2560x1440 and 150 % no pixel was right. Tracker's place is in whole units: that screen is 1707 by 960 units, which is 2560.5 pixels wide, and Fill then made the picture 961 units high, one unit too high up. One screen, or the main one, at such a size had the same error.
+The first version (`4ba8e89fbfe`) was sharp only when the scale divides the size of the screen. The lead session found in QEMU that at 2560x1440 and 150 % no pixel was right. Tracker's place is in whole units: that screen is 1707 by 960 units, which is 2560.5 pixels wide, and Fill then made the picture 961 units high, one unit too high up. One screen, or the main one, at such a size had the same error.
 
 - Tracker, and the installer's background, send the fit with the picture (`R5_VIEW_BITMAP_FIT_MASK`). For Fill, Fit, Stretch and Span, `View::R5PicturePlace()` works the place out again with the same `r5_wallpaper_destination()`, now in the pixels of the screen. It is one place in the code for the main screen and the others. At 100 % Tracker's own place is used as before.
 - Span goes over all screens in pixels while they have one scale. With different scales the screens together are only one rectangle in units; its outer edges are those of the screens.

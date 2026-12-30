@@ -3,7 +3,7 @@
 Archived on 30 Dec 2026. This is the state of 7 Dec 2026 and is not kept up to date; scaling and sleep, for example, were built after it.
 
 Scope: every merged pull request on `r5-operating-system/r5os` from #1 (26 Oct 2026) to #4993
-(`origin/main` 53f487e3e64, 7 Dec 2026): 764 merged PRs, plus the installer design #4990 merged later that day. Haiku side: `upstream/master`
+(`origin/main` 19e9ee58366, 7 Dec 2026): 764 merged PRs, plus the installer design #4990 merged later that day. Haiku side: `upstream/master`
 c8998989a8b (5 Dec 2026).
 
 Sources: `gh pr list --state merged` (titles), `CHANGELOG.md` and `docs/changelog/2026-W44`–`W49`,

@@ -258,7 +258,7 @@ def close_comment(ticket_id: str, notes: str) -> str:
 def pending_comment(ticket_id: str, notes: str) -> str:
     how = notes or "The local status row has no longer note."
     return "\n".join([
-        "A fix is in daily build 10019 (`bffaeb4967` on `cursor/tracker-deskbar-batch`).",
+        "A fix is in daily build 10019 (`a43bc7e109` on `cursor/tracker-deskbar-batch`).",
         "That commit is not on `main` yet. The image was jammed on 1 Nov 2026 and was not booted.",
         "",
         how,
