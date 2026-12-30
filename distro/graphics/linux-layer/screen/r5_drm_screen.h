@@ -51,6 +51,8 @@ int r5_drm_screen_commit(struct r5_drm_screen* screen,
 /*	How many pictures the first screen of the last commit has drawn in about 100
 	ms, counted by the card's interrupts: 0 when it stands still. */
 int r5_drm_screen_frames(struct r5_drm_screen* screen);
+/*	Whether any screen that is on draws pictures; takes about 100 ms. */
+int r5_drm_screen_moves(struct r5_drm_screen* screen);
 /*	Where the kernel sees a buffer, for its debugger. NULL when it cannot. It stays
 	until the buffer goes, and is only right while a screen shows the buffer. */
 void* r5_drm_screen_kernel_address(struct r5_drm_screen* screen,

@@ -37,6 +37,8 @@ Card::Card(r5_core_card* core, const r5_core_ops* ops, const Settings& settings)
 	fLost(false),
 	fRests(false),
 	fAsleep(0),
+	fAsleepSince(0),
+	fSlept(0),
 	fFiles(NULL),
 	fParked(NULL),
 	fHandles(0),
@@ -367,8 +369,10 @@ Card::Sleep()
 		for (uint32 i = 0; i < kMaxJobs; i++)
 			runs = runs || (fJobs[i].live && fJobs[i].written);
 		const bool lost = fLost;
-		if (!runs && !lost)
+		if (!runs && !lost) {
 			atomic_set(&fAsleep, 1);
+			fAsleepSince = system_time();
+		}
 		_Unlock();
 		if (!runs && !lost)
 			return B_OK;
@@ -388,9 +392,22 @@ Card::WakeUp()
 {
 	_Lock();
 	fRests = false;
-	atomic_set(&fAsleep, 0);
+	if (atomic_get(&fAsleep) != 0) {
+		fSlept += system_time() - fAsleepSince;
+		atomic_set(&fAsleep, 0);
+	}
 	_Unlock();
 	_Wake();
+}
+
+
+/*!	The clock may go on while the computer sleeps, and a program could not do then
+	what its job waits for. So the limits of those waits leave a sleep out.
+*/
+bigtime_t
+Card::_AwakeTime() const
+{
+	return system_time() - fSlept;
 }
 
 

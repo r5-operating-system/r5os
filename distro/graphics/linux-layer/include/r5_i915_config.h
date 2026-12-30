@@ -41,12 +41,18 @@
 #define CONFIG_PM	1
 
 /*	i915 asks the rest of Linux only one thing about sleep: whether the card loses
-	its power (i915/r5_i915.c). */
+	its power (i915/r5_i915.c). The engines ask in the words of the kernel, and the
+	screens in those of ACPI. */
 #define CONFIG_SUSPEND	1
 #define CONFIG_PM_SLEEP	1
 extern int r5_i915_sleep_target;
 #undef pm_suspend_target_state
 #define pm_suspend_target_state	r5_i915_sleep_target
+#define CONFIG_ACPI_SLEEP	1
+#define ACPI_STATE_S0	0
+#define ACPI_STATE_S3	3
+#define acpi_target_system_state() \
+	(r5_i915_sleep_target == PM_SUSPEND_MEM ? ACPI_STATE_S3 : ACPI_STATE_S0)
 
 /*	A function of i915_utils.c that Haiku's kernel has too. An add-on would get
 	the kernel's, without a word. */

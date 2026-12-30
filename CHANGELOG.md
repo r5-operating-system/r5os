@@ -20,14 +20,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 - **`intel_gpu_screen` has a sleep hook.** It waits for the last job, holds back the calls of app_server, and lets `i915` do Linux's own steps: screens off and engines to rest, and after the wake the same picture, mode and light. That goes for S3, where the card loses its power, and for S0ix.
 - **The computer stays awake and says why** when a job does not end within 5 seconds, or when the card was given up after a hang.
-- **After the wake** the driver counts frames. A picture that moved before and stands still now restarts the computer. When only the engines fail, programs render in software.
+- **After the wake** the driver counts frames. When a screen moved before and none does now, the computer restarts. When only the engines fail, programs render in software.
 - The part for the screens (`Screen.cpp`) and the shell (`Card::Sleep()`) is the same for every maker. AMD's own driver still refuses: its two calls are not written.
 
 **Defaults.** Nothing changes: sleep, `gpu_maker_core` and `gpu_maker_screen` stay off, and this driver is not in the normal image.
 
-**Limits.** `intel_gpu` beside `intel_extreme` still refuses to sleep, and so does `intel_extreme`. When the screen was already off before the sleep, the driver cannot tell afterwards whether it works. Sound over HDMI and DisplayPort is not there (#6461).
+**Limits.** `intel_gpu` beside `intel_extreme` still refuses to sleep, and so does `intel_extreme`. When the screen was already off before the sleep, the driver cannot tell afterwards whether it works. In S0ix the card stays in D0, where Linux uses D3hot; what that costs is not measured. Sound over HDMI and DisplayPort is not there (#6461).
 
-**Tested.** On a PC, with a made-up Comet Lake: @@T@@
+**Tested.** On a PC, with a made-up Comet Lake: it sleeps six times, four of them without power, and shows the same picture with the same light again; programs and their jobs go on. A job that hangs is ended first. While the card sleeps nothing touches it, and the screen and the panel are off then. `test-r5-shell.cpp` has the waiting jobs, also after a long sleep. All three drivers link against R5's kernel.
 **Not tested:** an image, QEMU, and any real computer.
 
 ## 2026-12-30 - Intel: a shader that writes to the screen's picture keeps out of the L3

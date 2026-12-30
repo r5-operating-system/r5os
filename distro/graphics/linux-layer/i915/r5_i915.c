@@ -915,13 +915,14 @@ r5_i915_rest(struct r5_core_card* card)
 /* #pragma mark - sleep */
 
 
-/* what intel_gt_suspend_late() looks at, and nothing else here */
+/* what intel_gt_suspend_late() and suspend_to_idle() look at (r5_i915_config.h) */
 suspend_state_t r5_i915_sleep_target = PM_SUSPEND_TO_IDLE;
 
 
 /*	The steps of i915's own pm_ops, in the order in which Linux calls them for one
 	card (drivers/base/power/main.c). The part of the PCI bus is not here: R5's
-	bus manager does it for every device. */
+	bus manager keeps the configuration. It leaves a graphics card in D0, where Linux
+	uses D3hot. */
 int
 r5_i915_resume(struct r5_core_card* card)
 {

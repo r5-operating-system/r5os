@@ -116,7 +116,7 @@ struct Job {
 	uint64			sched;
 	File*			owner;			// NULL when that is closed
 	r5_core_fence*	fence;
-	bigtime_t		queued;
+	bigtime_t		queued;			// this and the next in _AwakeTime()
 	bigtime_t		roomSince;
 	bigtime_t		submitted;
 
@@ -203,6 +203,7 @@ public:
 
 private:
 			status_t			_Enter();
+			bigtime_t			_AwakeTime() const;
 			void				_WaitToEnter();
 			void				_Lock();
 			void				_Unlock();
@@ -382,6 +383,8 @@ private:
 			bool				fLost;
 			bool				fRests;		// no job goes to the core
 			int32				fAsleep;	// nothing does
+			bigtime_t			fAsleepSince;
+			bigtime_t			fSlept;		// in all
 
 			File*				fFiles;
 			Handle*				fParked;

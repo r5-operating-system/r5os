@@ -2662,10 +2662,19 @@ test_sleep()
 
 	// a job from just before waits until it wakes
 	CHECK("taken", simple_submit(file, 0, 0, 10, &third) == B_OK);
-	CHECK("not given", live_jobs(false) == 1 && live_jobs(true) == 0);
+	// and one for a point that nobody has given yet; the clock goes on
+	uint64 waits;
+	CHECK("taken, too", simple_submit(file, 0, 90, 0, &waits) == B_OK);
+	CHECK("not given", live_jobs(false) == 2 && live_jobs(true) == 0);
+	gHostNow += 3 * R5Shell::kFreeWait;
 	gCard->WakeUp();
 	gCard->Retire();
 	CHECK("given", live_jobs(true) == 1);
+	CHECK("the other still waits", live_jobs(false) == 1 && !file->fLost);
+	CHECK("its point", simple_sync(file, R5_GPU_SYNCOBJ_SIGNAL, 1, 90) == B_OK);
+	gCard->Retire();
+	CHECK("given, too", live_jobs(true) == 2);
+	core_finish(new_job(waits)->fence, R5_CORE_DONE);
 	core_finish(new_job(third)->fence, R5_CORE_DONE);
 	gCard->Retire();
 	CHECK("done", simple_wait(file, third) == B_OK);

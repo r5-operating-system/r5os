@@ -414,6 +414,17 @@ sleep_check(void* /*cookie*/, char* reason, size_t size)
 }
 
 
+/*!	Without a picture nobody can use the computer. That goes for a sleep that
+	stopped halfway too: the kernel then restarts when it is over.
+*/
+static void
+wake_screen()
+{
+	if (sScreenNode != NULL && !kMaker.screen->wake())
+		r5_sleep_restart("the screens did not come back");
+}
+
+
 /*!	First nothing asks the core for anything any more, neither for the engines nor
 	for the screens. Then it does its own steps.
 */
@@ -429,8 +440,7 @@ sleep_thread(void* /*data*/)
 	int answer = kMaker.sleep(sCore);
 	sStackLeft = lx_haiku_stack_untouched();
 	if (answer != R5_CORE_OK) {
-		if (sScreenNode != NULL)
-			kMaker.screen->wake();
+		wake_screen();
 		sCard->WakeUp();
 	}
 	return R5Shell::to_status(answer);
@@ -438,8 +448,7 @@ sleep_thread(void* /*data*/)
 
 
 /*!	Without its engines the card still shows pictures, and programs render in
-	software: the shell finds that the card is lost. Without a picture nobody can
-	use the computer.
+	software: the shell finds that the card is lost.
 */
 static status_t
 wake_thread(void* _runs)
@@ -448,10 +457,8 @@ wake_thread(void* _runs)
 	lx_haiku_stack_fill();
 	int answer = kMaker.wake(sCore);
 	sStackLeft = lx_haiku_stack_untouched();
-	bool shows = sScreenNode == NULL || kMaker.screen->wake();
+	wake_screen();
 	sCard->WakeUp();
-	if (!shows)
-		r5_sleep_restart("the screens did not come back");
 	return R5Shell::to_status(answer);
 }
 

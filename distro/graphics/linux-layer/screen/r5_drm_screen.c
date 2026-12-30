@@ -821,6 +821,34 @@ r5_drm_screen_frames(struct r5_drm_screen* screen)
 }
 
 
+int
+r5_drm_screen_moves(struct r5_drm_screen* screen)
+{
+	u64 before[ARRAY_SIZE(screen->pipes)];
+	bool counts[ARRAY_SIZE(screen->pipes)];
+	int moves = 0;
+	int i;
+
+	mutex_lock(&screen->lock);
+	for (i = 0; i < ARRAY_SIZE(screen->pipes); i++) {
+		counts[i] = screen->pipes[i] != NULL
+			&& drm_crtc_vblank_get(screen->pipes[i]) == 0;
+		if (counts[i])
+			before[i] = drm_crtc_vblank_count(screen->pipes[i]);
+	}
+	msleep(100);
+	for (i = 0; i < ARRAY_SIZE(screen->pipes); i++) {
+		if (!counts[i])
+			continue;
+		if (drm_crtc_vblank_count(screen->pipes[i]) != before[i])
+			moves = 1;
+		drm_crtc_vblank_put(screen->pipes[i]);
+	}
+	mutex_unlock(&screen->lock);
+	return moves;
+}
+
+
 /* #pragma mark - flips and the pointer */
 
 

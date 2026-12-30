@@ -341,16 +341,17 @@ do_job(Job* job)
 				job->brightness);
 			break;
 		case kSleep:
-			sMovedBefore = r5_drm_screen_frames(sScreen) > 0;
+			sMovedBefore = r5_drm_screen_moves(sScreen) != 0;
 			sAsleep = true;
 			return B_OK;
 		case kWake:
 		{
 			sAsleep = false;
-			int frames = r5_drm_screen_frames(sScreen);
-			dprintf("%s: screen: after the sleep %d frames in 100 ms%s\n",
-				kMaker.name, frames, sMovedBefore ? "" : ", it was off before");
-			return frames > 0 || !sMovedBefore ? B_OK : B_ERROR;
+			bool moves = r5_drm_screen_moves(sScreen) != 0;
+			dprintf("%s: screen: after the sleep %s%s\n", kMaker.name,
+				moves ? "there is a picture" : "NO SCREEN MOVES",
+				sMovedBefore ? "" : ", it was off before");
+			return moves || !sMovedBefore ? B_OK : B_ERROR;
 		}
 		case kClose:
 			tell_debugger(0, NULL);
