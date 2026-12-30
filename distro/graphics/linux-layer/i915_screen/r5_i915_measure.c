@@ -54,13 +54,24 @@
 #define CRC_STEADY		3
 #define CRC_MOST		20
 
-/* the entries that the test may change, and what they were */
-static struct {
+/*	The entries that the test may change, and what i915 has there (skl_mocs_table in
+	gt/intel_mocs.c). 62 only shares a register with 63. What was there is not
+	read by the processor: it gets the L3 part from one chosen part of the card
+	(mcr_range() in gt/intel_workarounds.c), and on 30 Dec 2026 that was not what the
+	card had. The card itself reads all of them, and so each change is checked. */
+static const struct {
 	u32 index;
 	u32 control;
 	u32 l3;
-	bool isChanged;
-} sEntries[] = { { .index = I915_MOCS_PTE }, { .index = 63 } };
+} kEntries[] = {
+	{ I915_MOCS_UNCACHED, 0x09, 0x10 },
+	{ I915_MOCS_PTE, 0x30, 0x30 },
+	{ 62, 0x30, 0x30 },
+	{ 63, 0x37, 0x10 }
+};
+/* the whole table with the changes; only these entries are filled in */
+static u32 sWanted[ALL_WORDS];
+static bool sIsChanged;
 
 
 struct text {
@@ -280,14 +291,14 @@ mocs_register(u32 word)
 
 
 /*	In a job of that context, because a context can have its own copy of these
-	registers. First it writes what "sEntries" says, or with "back" what was there;
-	then it reads all of them. "seen" is where the card puts them. */
+	registers. First it writes the entries of the test, when it "writes"; then it reads
+	all of them. "seen" is where the card puts them. */
 static int
 use_context(struct intel_context* context, struct i915_vma* seen, bool writes,
 	const u32* values)
 {
 	struct i915_request* job = intel_context_create_request(context);
-	const u32 count = 2 * ARRAY_SIZE(sEntries);
+	const u32 count = 2 * ARRAY_SIZE(kEntries);
 	u32 word, i;
 	u32* commands;
 	int status = 0;
@@ -302,8 +313,8 @@ use_context(struct intel_context* context, struct i915_vma* seen, bool writes,
 		}
 		if (status == 0) {
 			*commands++ = MI_LOAD_REGISTER_IMM(count);
-			for (i = 0; i < ARRAY_SIZE(sEntries); i++) {
-				const u32 index = sEntries[i].index;
+			for (i = 0; i < ARRAY_SIZE(kEntries); i++) {
+				const u32 index = kEntries[i].index;
 
 				*commands++ = i915_mmio_reg_offset(GEN9_GFX_MOCS(index));
 				*commands++ = values[index];
@@ -340,20 +351,24 @@ use_context(struct intel_context* context, struct i915_vma* seen, bool writes,
 }
 
 
-/*	Whether the card has the entries that the test changed. */
+/*	Whether the card has the entries of the test as they have to be. */
 static bool
-has_entries(const u32* now, const u32* values)
+has_entries(const u32* now, const u32* values, struct text* text)
 {
+	bool isRight = true;
 	u32 i;
 
-	for (i = 0; i < ARRAY_SIZE(sEntries); i++) {
-		const u32 index = sEntries[i].index;
+	for (i = 0; i < ARRAY_SIZE(kEntries); i++) {
+		const u32 index = kEntries[i].index;
 		const u32 pair = MOCS_ENTRIES + index / 2;
 
-		if (now[index] != values[index] || now[pair] != values[pair])
-			return false;
+		if (now[index] == values[index] && now[pair] == values[pair])
+			continue;
+		add(text, "MOCS entry %u: %08x, L3 pair %08x; it has to be %08x and %08x\n",
+			index, now[index], now[pair], values[index], values[pair]);
+		isRight = false;
 	}
-	return true;
+	return isRight;
 }
 
 
@@ -377,11 +392,12 @@ context_for_3d(struct i915_gem_context* context)
 }
 
 
-/*	For every program that draws: changes the entries when "values" is not NULL, and
-	says which table it has then. A program with an error of its own does not count,
-	only the last one that began: that is the test. */
+/*	For every program that renders: changes the entries when it "writes", compares them
+	when "values" is not NULL, and says which table it has then. One whose job
+	fails counts, because it may still have another table; but not a program that the
+	card stopped, which never runs again. */
 static int
-use_all_contexts(struct drm_i915_private* i915, const u32* values,
+use_all_contexts(struct drm_i915_private* i915, const u32* values, bool writes,
 	struct text* text)
 {
 	struct i915_gem_context* context;
@@ -392,6 +408,7 @@ use_all_contexts(struct drm_i915_private* i915, const u32* values,
 	u32 count = 0, differ = 0, i;
 	bool isBusy = false;
 	bool hasFirst = false;
+	bool isOther = false;
 	int status = 0;
 
 	seen = __vm_create_scratch_for_read_pinned(&to_gt(i915)->ggtt->vm, PAGE_SIZE);
@@ -414,13 +431,18 @@ use_all_contexts(struct drm_i915_private* i915, const u32* values,
 		spin_unlock(&i915->gem.contexts.lock);
 		own = i915_gem_context_is_closed(context) ? NULL
 			: context_for_3d(context);
+		if (own != NULL && !intel_context_is_schedulable(own)) {
+			intel_context_put(own);
+			own = NULL;
+		}
 		if (own != NULL) {
 			memset(now, 0, ALL_WORDS * sizeof(u32));
-			answer = use_context(own, seen, values != NULL, values);
+			answer = use_context(own, seen, writes, values);
 			intel_context_put(own);
-			if (answer == 0 && values != NULL && !has_entries(now, values))
-				answer = -EIO;
-			status = answer;
+			if (status == 0)
+				status = answer;
+			if (answer == 0 && values != NULL)
+				isOther |= !has_entries(now, values, text);
 			isBusy |= answer == -ETIMEDOUT;
 			if (answer != 0)
 				add(text, "MOCS of program %u: %d\n", count, answer);
@@ -436,6 +458,9 @@ use_all_contexts(struct drm_i915_private* i915, const u32* values,
 		i915_gem_context_put(context);
 	}
 	spin_unlock(&i915->gem.contexts.lock);
+	/* not -EIO, that is a card that was reset */
+	if (status == 0 && values != NULL && (isOther || !hasFirst))
+		status = -ENXIO;
 
 	add(text, "MOCS, as %u programs have it, %u of them another than this:", count,
 		differ);
@@ -466,14 +491,14 @@ write_entries(struct drm_i915_private* i915, const u32* values, struct text* tex
 
 	/* the card goes on when this takes too long: then only a frame is odd */
 	intel_gt_wait_for_idle(to_gt(i915), HZ / 5);
-	for (i = 0; i < ARRAY_SIZE(sEntries); i++) {
-		const u32 index = sEntries[i].index;
+	for (i = 0; i < ARRAY_SIZE(kEntries); i++) {
+		const u32 index = kEntries[i].index;
 
 		intel_uncore_write(uncore, GEN9_GFX_MOCS(index), values[index]);
 		intel_uncore_write(uncore, GEN9_LNCFCMOCS(index / 2),
 			values[MOCS_ENTRIES + index / 2]);
 	}
-	return use_all_contexts(i915, values, text);
+	return use_all_contexts(i915, values, true, text);
 }
 
 
@@ -485,48 +510,51 @@ with_half(u32 pair, u32 index, u32 half)
 }
 
 
-/*	"test" NULL: all back. */
+static void
+set_entry(u32* values, u32 index, u32 control, u32 l3)
+{
+	u32* pair = &values[MOCS_ENTRIES + index / 2];
+
+	values[index] = control;
+	*pair = with_half(*pair, index, l3 & 0xffff);
+}
+
+
+/*	One entry more is changed; "test" NULL: all back. -ENXIO: the card does not have
+	the table that it should have, and "text" says where. */
 static int
 change_mocs(struct drm_i915_private* i915, const struct r5_screen_test* test,
 	struct text* text)
 {
-	struct intel_uncore* uncore = &i915->uncore;
-	u32 values[ALL_WORDS] = {};
-	bool any = test != NULL;
+	u32 before[ALL_WORDS] = {};
 	bool isKnown = false;
-	u32 i;
 	int status;
+	u32 i;
 
-	for (i = 0; i < ARRAY_SIZE(sEntries); i++) {
-		const u32 index = sEntries[i].index;
-		u32 control = intel_uncore_read(uncore, GEN9_GFX_MOCS(index));
-		u32 pair = intel_uncore_read(uncore, GEN9_LNCFCMOCS(index / 2));
-
-		if (sEntries[i].isChanged && test == NULL) {
-			control = sEntries[i].control;
-			pair = sEntries[i].l3;
-			any = true;
-		} else if (test != NULL && test->index == index) {
-			if (!sEntries[i].isChanged) {
-				sEntries[i].control = control;
-				sEntries[i].l3 = pair;
-				sEntries[i].isChanged = true;
-			}
-			control = test->control;
-			pair = with_half(pair, index, test->l3 & 0xffff);
-			isKnown = true;
-		}
-		values[index] = control;
-		values[MOCS_ENTRIES + index / 2] = pair;
+	for (i = 0; i < ARRAY_SIZE(kEntries); i++) {
+		set_entry(before, kEntries[i].index, kEntries[i].control, kEntries[i].l3);
+		isKnown |= test != NULL && test->index == kEntries[i].index;
 	}
-	if (test != NULL && !isKnown)
+	if (test == NULL) {
+		if (!sIsChanged)
+			return 0;
+		status = write_entries(i915, before, text);
+		sIsChanged = status != 0;
+		return status;
+	}
+	if (!isKnown)
 		return -EINVAL;
-	if (!any)
-		return 0;
-	status = write_entries(i915, values, text);
-	for (i = 0; i < ARRAY_SIZE(sEntries) && test == NULL && status == 0; i++)
-		sEntries[i].isChanged = false;
-	return status;
+	if (!sIsChanged) {
+		/* a card with another table could not get its own back */
+		status = use_all_contexts(i915, before, false, text);
+		if (status != 0)
+			return status;
+		text->used = 0;
+		memcpy(sWanted, before, sizeof(sWanted));
+		sIsChanged = true;
+	}
+	set_entry(sWanted, test->index, test->control, test->l3);
+	return write_entries(i915, sWanted, text);
 }
 
 
@@ -630,7 +658,7 @@ r5_i915_measure(struct r5_drm_screen* screen, uint32_t connector, uint32_t op,
 		case R5_SCREEN_TEST_LOOK:
 			look_at_memory(i915, picture, &text);
 			look_at_screen(i915, to_intel_crtc(pipe), &text);
-			status = use_all_contexts(i915, NULL, &text);
+			status = use_all_contexts(i915, NULL, false, &text);
 			break;
 		default:
 			status = -EINVAL;

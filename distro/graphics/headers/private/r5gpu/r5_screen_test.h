@@ -25,7 +25,8 @@ enum {
 									 * out: first, crc, frames, is_steady */
 	R5_SCREEN_TEST_WRITE_BACK,		/* buffer, out of the processor's caches */
 	R5_SCREEN_TEST_BLIT,			/* from "from" to "buffer", by the blitter */
-	R5_SCREEN_TEST_MOCS,			/* index, control, l3 */
+	R5_SCREEN_TEST_MOCS,			/* index, control, l3; on top of the ones before.
+									 * B_ERROR: the card has another table, see text */
 	R5_SCREEN_TEST_MOCS_BACK,		/* all as they were before MOCS */
 	R5_SCREEN_TEST_LOOK				/* buffer, or 0: what is shown; out: text */
 };
@@ -39,7 +40,7 @@ struct r5_screen_test {
 	uint32_t	buffer;
 	uint32_t	from;
 	uint32_t	source;
-	uint32_t	index;				/* of a MOCS entry: 1 or 63 */
+	uint32_t	index;				/* of a MOCS entry: 0, 1 or 63 */
 	uint32_t	control;			/* as in the register GFX_MOCS */
 	uint32_t	l3;					/* as in LNCFCMOCS, 16 bits */
 	uint32_t	width;

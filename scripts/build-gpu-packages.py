@@ -55,7 +55,9 @@ MESA_VERSION = "26.3.2"
 # and a copy between two buffers keeps the cache that the kernel chose, so the
 # screen has no streaks (haiku-anv-copy-buffer.patch, #6496).
 # RADV has no change: it offers video by itself when the kernel names an engine.
-MESA_REVISION = "16"
+# Mesa -17: a shader that writes into a buffer from outside keeps out of the L3
+# on Intel (haiku-anv-outside-write.patch, #5649, #6493).
+MESA_REVISION = "17"
 LIBDRM_VERSION = "2.4.134"
 LIBDRM_REVISION = "14"
 LLVM_MAJOR = "23"

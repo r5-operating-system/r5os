@@ -236,8 +236,9 @@ test_control(void* /*cookie*/, uint32 op, void* buffer, size_t length)
 		Call call = { op, test };
 		status = gpu_screen_run(do_call, &call);
 	}
-	if (status == B_OK)
-		status = user_memcpy(buffer, test, length);
+	// also after an error: the text says what is wrong
+	if (user_memcpy(buffer, test, length) != B_OK && status == B_OK)
+		status = B_BAD_ADDRESS;
 	delete test;
 	return status;
 }

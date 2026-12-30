@@ -71,11 +71,21 @@ A step that fails takes back all steps before it. The screen stays, and programs
 
 ### The test for streaks
 
-A driver for a test stick has one more node, `/dev/misc/r5_screen_test`, with `gpu_screen_test true` (`ScreenTest.cpp`, `../linux-layer/i915_screen/r5_i915_measure.c`). It is compiled in with `R5_SCREEN_TEST`, which the build of the image never sets. `r5-screen-test` holds the screen with it, for at most 110 seconds. The driver gives the screen back when the program ends in whatever way, when a new mode is set, or after twenty seconds without a call.
+A driver for a test stick has one more node, `/dev/misc/r5_screen_test`, with `gpu_screen_test true` (`ScreenTest.cpp`, `../linux-layer/i915_screen/r5_i915_measure.c`). It is compiled in with `R5_SCREEN_TEST`, which the build of the image never sets. `r5-screen-test` holds the screen with it, for at most 95 seconds. The driver gives the screen back when the program ends in whatever way, when a new mode is set, or after twenty seconds without a call.
 
-The program lets the card compose a picture into a back buffer, copies that to a picture for the screen, shows it, and reads the CRC of the pipe: what the screen really gets. The right CRC comes from the same picture written by the processor. First it checks that one wrong pixel gives another CRC. Then, eight times for each way to copy, it reads the CRC after five steps. The number behind each step is how often it was right:
+The program lets the card compose a picture into a back buffer, copies that to a picture for the screen, shows it, and reads the CRC of the pipe: what the screen really gets. The right CRC comes from the same picture written by the processor. First it checks that one wrong pixel gives another CRC. Then it copies in several ways.
 
-| The first step that is right 8 times | Where the new picture was |
+Three ways get 100 pictures each, in turns of 20, so that all three are measured on the same warm or cold card. For these it reads only the first frame and the frame that stays:
+
+- **"compute, as app_server now":** the Mesa of this start. The log says at the top whether that has the repair, which is in `mesa_anv-26.3.2-17` and newer.
+- **"compute, before the repair":** the same copy, while entry 0 of the MOCS table has the values of entry 1. The repaired Mesa writes by entry 0, so it then writes as the old one did.
+- **"before, entry 63 without a cache":** the same, and what the L3 writes out does not go to the last cache.
+
+The lines that start with ANSWER say what that means. When the old way is wrong fewer than five times, that can be chance, and the test says nothing about the repair.
+
+The other ways were settled on 30 December 2026 and get four rounds. For these it reads the CRC after five steps. The number behind each step is how often it was right:
+
+| The first step that is right every time | Where the new picture was |
 |---|---|
 | copied | nowhere else: this way is good |
 | waited | somewhere for less than a second; it came by itself |
@@ -88,9 +98,10 @@ The program lets the card compose a picture into a back buffer, copies that to a
 
 And between the ways:
 
-- **"The processor, from the back" is right and "compute, as app_server" is not:** the back buffer and Intel's screen code are good, and the copy by the card is the fault. Both wrong: it is in the screen code or in the pictures for the screen.
+- **"The processor, from the back" is right and "compute, as app_server now" is not:** the back buffer and Intel's screen code are good, and the copy by the card is the fault. Both wrong: it is in the screen code or in the pictures for the screen.
 - **3D, a shader, the blitter:** which part of the card can copy well.
-- **"Without L3" or "without any cache" is right:** the write goes wrong in the card's L3. **"Entry 63 without a cache" is right:** what L3 throws out goes to the last cache by entry 63 of the MOCS table, whatever the page table says.
+- **"Before, without L3" is right and "before the repair" is not:** the write goes wrong in the card's L3. **"Before, entry 63 without a cache" is right too:** what the L3 writes out goes to the last cache by entry 63 of the MOCS table, whatever the page table says.
+- **STOPPED:** the card did not get the MOCS table that was asked for, or not its own one back. The card reads its table after each change, in every program that renders. The test ends then, because the rest would say nothing.
 - **All right:** the fault did not show in this test. That is no proof that it is gone.
 
 The blitter reads from uncached memory and not from the back buffer, because only pictures for a screen have a number in the driver. "THE BACK BUFFER IS WRONG" means that the processor found something else there than what was composed. The log also has the MOCS table of every program that renders, the private PAT, the entries in the page tables, and the registers of the plane, the pointer, FBC, PSR and underruns.

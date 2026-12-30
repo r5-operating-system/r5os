@@ -19,6 +19,7 @@
 */
 
 
+#include <dirent.h>
 #include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -48,9 +49,15 @@ static const bigtime_t kNodeLimit = 120000000;
 static const bigtime_t kDesktopLimit = 300000000;
 static const bigtime_t kQuietTime = 15000000;
 static const bigtime_t kHoldLimit = 30000000;
-static const bigtime_t kLastWay = 90000000;		// none begins after that
-static const uint32 kMostSeconds = 110;
-static const int kRounds = 8;
+static const bigtime_t kLastWay = 75000000;		// none begins after that
+static const uint32 kMostSeconds = 95;
+// How often: a way whose answer counts, and one that was settled on 30 Dec 2026. All
+// can be divided by four: then both pictures for the screen have the same one again.
+static const int kMany = 100;
+static const int kTurn = 20;					// of the many, then the next way
+static const int kFew = 4;
+// So often wrong in one of two ways and never in the other is no chance: 1 in 32.
+static const int kEnough = 5;
 static const uint32 kScreens = 2;
 static const uint32 kPictures = 2;
 
@@ -58,8 +65,10 @@ static const uint32 kPictures = 2;
 static const uint32 kPageTable = 0x30;		// LE_0_PAGETABLE, LRU 3
 static const uint32 kNoCache = 0x09;		// LE_1_UC, LLC and eLLC
 static const uint32 kNoL3 = 0x10;			// L3_1_UC
+static const uint32 kInL3 = 0x30;			// L3_3_WB
 
 static FILE* sLog;
+static bool sHasRepair;				// the Mesa of this start
 
 
 static void
@@ -880,32 +889,52 @@ enum Step {
 	kSteps
 };
 
+struct Entry {
+	uint32		index;
+	uint32		control;
+	uint32		l3;
+};
+
+/*	Mesa writes by entry 0 since haiku-anv-outside-write.patch. With what entry 1 has in
+	entry 0, the same Mesa writes as it did before that patch.
+*/
+static const Entry kAsBefore = { 0, kPageTable, kInL3 };
+
 struct Trial {
 	const char*	name;
 	Way			way;
-	uint32		index;				// of the MOCS entry that is changed, or 0
-	uint32		control;
-	uint32		l3;
+	int			rounds;				// kMany: only the first step
+	Entry		entries[2];			// of MOCS, for this way; control 0: none
 	// the answer
-	bool		done;
+	int			tried;
 	int			right[kSteps];
 	int			flashes;			// wrong in the first frame, then right
 	int			restless;			// CRCs that did not stand still
 	int			backWrong;
+
+	bool		IsDone() const { return tried == rounds; }
+	int			Steps() const { return rounds == kMany ? 1 : kSteps; }
+};
+
+enum {
+	kBefore,
+	kNow,
+	kEntry63,
+	kManyTrials
 };
 
 static Trial sTrials[] = {
-	{ "compute, as app_server", kCompute },
-	{ "compute, a piece of each row", kComputeRows },
-	{ "3D", k3D },
-	{ "a shader that writes", kShader },
-	{ "the blitter", kBlitter },
-	{ "the processor, from the back", kProcessor },
-	{ "compute, without L3", kCompute, 1, kPageTable, kNoL3 },
-	{ "compute, without any cache", kCompute, 1, kNoCache, kNoL3 },
+	{ "compute, before the repair", kCompute, kMany, { kAsBefore } },
+	{ "compute, as app_server now", kCompute, kMany },
 	// "used by the L3 for all of its evictions", intel_mocs.c
-	{ "compute, entry 63 without a cache", kCompute, 63, kNoCache, kNoL3 },
-	{ "compute, as at the start", kCompute }
+	{ "before, entry 63 without a cache", kCompute, kMany,
+		{ kAsBefore, { 63, kNoCache, kNoL3 } } },
+	{ "compute, a piece of each row", kComputeRows, kFew },
+	{ "3D", k3D, kFew },
+	{ "a shader that writes", kShader, kFew },
+	{ "the blitter", kBlitter, kFew },
+	{ "the processor, from the back", kProcessor, kFew },
+	{ "before, without L3", kCompute, kFew, { { 0, kPageTable, kNoL3 } } }
 };
 
 
@@ -923,48 +952,68 @@ clean()
 
 
 static bool
-try_way(Trial& trial)
+one_round(Trial& trial)
 {
 	const Way way = trial.way;
+	// each of the two on the screen gets the other picture every time
+	const Picture& to = sScreens[trial.tried % kScreens];
+	const uint32 picture = trial.tried / kScreens % kPictures;
+	Seen seen[kSteps];
+	if (!copy(way, picture, to) || !crc(&to, &seen[kCopied]))
+		return false;
+	if (trial.Steps() == kSteps && (!crc(NULL, &seen[kWaited])
+		|| !empty_caches() || !crc(NULL, &seen[kEmptied])
+		|| !write_back(to) || !crc(NULL, &seen[kWrittenBack])
+		|| !copy(way, picture, to) || !crc(NULL, &seen[kCopiedAgain])))
+		return false;
 	if (!clean())
 		return false;
-	for (int round = 0; round < kRounds; round++) {
-		// each of the two on the screen gets the other picture every time
-		const Picture& to = sScreens[round % kScreens];
-		const uint32 picture = round / kScreens % kPictures;
-		Seen seen[kSteps];
-		if (!copy(way, picture, to) || !crc(&to, &seen[kCopied])
-			|| !crc(NULL, &seen[kWaited])
-			|| !empty_caches() || !crc(NULL, &seen[kEmptied])
-			|| !write_back(to) || !crc(NULL, &seen[kWrittenBack])
-			|| !copy(way, picture, to) || !crc(NULL, &seen[kCopiedAgain])
-			|| !clean()) {
-			say("%s: no answer, in round %d\n", trial.name, round + 1);
+	// one that does not stand still is an answer too: not right
+	for (int step = 0; step < trial.Steps(); step++) {
+		trial.right[step] += seen[step].isSteady
+			&& seen[step].last == sRight[picture];
+		trial.restless += !seen[step].isSteady;
+	}
+	trial.flashes += seen[kCopied].isSteady && seen[kCopied].last == sRight[picture]
+		&& seen[kCopied].first != sRight[picture];
+	if (memcmp(sBack.bits, sSources[picture].bits, picture_bytes()) != 0)
+		trial.backWrong++;
+	trial.tried++;
+	return true;
+}
+
+
+static void
+say_trial(const Trial& trial)
+{
+	say("%-34s right: copied %d", trial.name, trial.right[kCopied]);
+	if (trial.Steps() == kSteps) {
+		say(", waited %d, card emptied %d, written back %d, copied again %d",
+			trial.right[kWaited], trial.right[kEmptied], trial.right[kWrittenBack],
+			trial.right[kCopiedAgain]);
+	}
+	say(" of %d; %d wrong for a moment, %d not steady%s\n", trial.tried, trial.flashes,
+		trial.restless, trial.backWrong > 0 ? "; THE BACK BUFFER IS WRONG" : "");
+}
+
+
+static bool
+try_way(Trial& trial, int rounds)
+{
+	if (!clean())
+		return false;
+	for (int i = 0; i < rounds; i++) {
+		if (!one_round(trial)) {
+			say("%s: no answer, in round %d\n", trial.name, trial.tried + 1);
 			return false;
 		}
-		// one that does not stand still is an answer too: not right
-		for (int step = 0; step < kSteps; step++) {
-			trial.right[step] += seen[step].isSteady
-				&& seen[step].last == sRight[picture];
-			trial.restless += !seen[step].isSteady;
-		}
-		trial.flashes += seen[kCopied].isSteady
-			&& seen[kCopied].last == sRight[picture]
-			&& seen[kCopied].first != sRight[picture];
-		if (memcmp(sBack.bits, sSources[picture].bits, picture_bytes()) != 0)
-			trial.backWrong++;
 	}
-	trial.done = true;
-	say("%-34s right: copied %d, waited %d, card emptied %d, written back %d, "
-		"copied again %d of %d; %d wrong for a moment, %d not steady%s\n",
-		trial.name, trial.right[kCopied], trial.right[kWaited],
-		trial.right[kEmptied], trial.right[kWrittenBack],
-		trial.right[kCopiedAgain], kRounds, trial.flashes, trial.restless,
-		trial.backWrong > 0 ? "; THE BACK BUFFER IS WRONG" : "");
-	if (trial.right[kCopied] < kRounds && way != kBlitter) {
+	say_trial(trial);
+	if (trial.IsDone() && trial.right[kCopied] < trial.rounds
+		&& trial.way != kBlitter) {
 		// Once more, only to see where. Looking may itself write the caches back.
 		const Picture& to = sScreens[0];
-		if (copy(way, 0, to))
+		if (copy(trial.way, 0, to))
 			wrong_pixels(to.bits, 0, true);
 		// both have picture 1 when the next way starts
 		if (!clean())
@@ -976,17 +1025,29 @@ try_way(Trial& trial)
 }
 
 
+/*!	The driver lets the card read the table after each change, and says no when it is
+	not what was asked.
+*/
 static bool
-set_mocs(uint32 index, uint32 control, uint32 l3)
+set_mocs(const Entry& entry, bool tells)
 {
 	sScreen.ask.buffer = 0;
-	sScreen.ask.index = index;
-	sScreen.ask.control = control;
-	sScreen.ask.l3 = l3;
-	if (!sScreen.Do(R5_SCREEN_TEST_MOCS, "MOCS"))
+	sScreen.ask.index = entry.index;
+	sScreen.ask.control = entry.control;
+	sScreen.ask.l3 = entry.l3;
+	sScreen.ask.text[0] = '\0';
+	if (!sScreen.Do(R5_SCREEN_TEST_MOCS, "MOCS")) {
+		if (!sScreen.isLost) {
+			say("STOPPED: the card did not get the MOCS table that was asked for, "
+				"entry %u as %02x, L3 %02x\n%s", entry.index, entry.control, entry.l3,
+				sScreen.ask.text);
+		}
 		return false;
-	say("-- MOCS entry %u is now %02x, L3 %02x\n%s", index, control, l3,
-		sScreen.ask.text);
+	}
+	if (tells) {
+		say("-- MOCS entry %u is now %02x, L3 %02x\n%s", entry.index, entry.control,
+			entry.l3, sScreen.ask.text);
+	}
 	return true;
 }
 
@@ -995,14 +1056,49 @@ static bool
 mocs_back()
 {
 	sScreen.ask.buffer = 0;
-	return sScreen.Do(R5_SCREEN_TEST_MOCS_BACK, "MOCS back");
+	sScreen.ask.text[0] = '\0';
+	if (sScreen.Do(R5_SCREEN_TEST_MOCS_BACK, "MOCS back"))
+		return true;
+	if (!sScreen.isLost)
+		say("STOPPED: the MOCS table is not as it was\n%s", sScreen.ask.text);
+	return false;
+}
+
+
+/*!	"goesOn" false: the next ones would say nothing.
+*/
+static bool
+try_with_entries(Trial& trial, int rounds, bool* goesOn)
+{
+	bool isChanged = false;
+	bool ok = true;
+	for (uint32 i = 0; i < B_COUNT_OF(trial.entries) && ok; i++) {
+		if (trial.entries[i].control == 0)
+			break;
+		isChanged = true;
+		ok = set_mocs(trial.entries[i], trial.tried == 0);
+	}
+	*goesOn = ok;
+	ok = ok && try_way(trial, rounds);
+	if (isChanged && !mocs_back())
+		*goesOn = false;
+	return ok && *goesOn;
 }
 
 
 static bool
 always(const Trial& trial, Step step)
 {
-	return trial.right[step] == kRounds;
+	return trial.right[step] == trial.tried;
+}
+
+
+/*!	How often the screen did not get the right picture at once.
+*/
+static int
+wrong_times(const Trial& trial)
+{
+	return trial.tried - trial.right[kCopied] + trial.flashes;
 }
 
 
@@ -1011,39 +1107,43 @@ always(const Trial& trial, Step step)
 static void
 conclude()
 {
-	const Trial& first = sTrials[0];
-	const Trial& rows = sTrials[1];
-	const Trial& bad = first.done && always(first, kCopied) ? rows : first;
-	if (first.backWrong > 0)
+	const Trial& before = sTrials[kBefore];
+	const Trial& now = sTrials[kNow];
+	const Trial& entry63 = sTrials[kEntry63];
+	bool backWrong = false;
+	for (uint32 i = 0; i < B_COUNT_OF(sTrials); i++)
+		backWrong |= sTrials[i].backWrong > 0;
+	if (backWrong)
 		say("ANSWER: the back buffer is already wrong, before the copy\n");
-	if (!first.done)
-		say("ANSWER: none about app_server's way, that did not get to its end\n");
-	else if (!bad.done)
-		say("ANSWER: a copy of the whole screen is right, a part was not tried\n");
-	else if (always(bad, kCopied) && first.flashes + rows.flashes > 0) {
-		say("ANSWER: app_server's way shows old picture for a moment, %d of %d "
-			"times; then it is right\n", first.flashes + rows.flashes, 2 * kRounds);
-	} else if (always(bad, kCopied)) {
-		say("ANSWER: no old picture in this test, the way app_server copies\n");
-	} else {
-		const char* where = "NOT in a cache: the copy does not write it, or the "
-			"screen does not read it";
-		if (always(bad, kWaited))
-			where = "somewhere for less than a second, then it is there";
-		else if (always(bad, kEmptied))
-			where = "in the caches of the card itself, which are emptied too late";
-		else if (always(bad, kWrittenBack))
-			where = "in the last cache, which card and processor have in common";
-		else if (always(bad, kCopiedAgain))
-			where = "in the back buffer as the card read it: the copy had old data";
-		say("ANSWER: app_server's way is wrong %d of %d times; the new picture "
-			"stays %s\n", kRounds - bad.right[kCopied], kRounds, where);
+	if (!before.IsDone() || !now.IsDone())
+		say("ANSWER: none about the repair, the test did not get that far\n");
+	else {
+		say("ANSWER: a wrong picture %d of %d times before the repair, %d of %d "
+			"times now: %s\n", wrong_times(before), before.tried, wrong_times(now),
+			now.tried, backWrong ? "not of use, see above"
+			: !sHasRepair ? "this Mesa does not have the repair"
+			: wrong_times(now) > 0 ? "the repair is NOT enough"
+			: wrong_times(before) >= kEnough ? "the repair works"
+			: "too seldom to say anything about the repair");
+	}
+	if (before.IsDone() && entry63.IsDone() && !backWrong
+		&& wrong_times(before) >= kEnough) {
+		say("ANSWER: with entry 63 without a cache, before the repair, %d of %d "
+			"times: %s\n", wrong_times(entry63), entry63.tried,
+			wrong_times(entry63) == 0 ? "the L3 writes out by entry 63"
+			: "entry 63 alone is not the cause");
 	}
 	for (uint32 i = 0; i < B_COUNT_OF(sTrials); i++) {
 		const Trial& trial = sTrials[i];
-		say("ANSWER: %-34s %s\n", trial.name, !trial.done ? "not done"
-			: !always(trial, kCopied) ? "WRONG"
-			: trial.flashes > 0 ? "wrong for a moment" : "always right");
+		say("ANSWER: %-34s ", trial.name);
+		if (!trial.IsDone())
+			say("not done, %d of %d\n", trial.tried, trial.rounds);
+		else if (!always(trial, kCopied))
+			say("WRONG, %d of %d\n", wrong_times(trial), trial.tried);
+		else if (trial.flashes > 0)
+			say("wrong for a moment, %d of %d\n", trial.flashes, trial.tried);
+		else
+			say("always right, %d of %d\n", trial.tried, trial.tried);
 	}
 }
 
@@ -1066,9 +1166,37 @@ warm_up()
 }
 
 
+/*!	"compute, as app_server now" is only about the repair with the Mesa that has it, and
+	Vulkan does not tell the number of a package.
+*/
+static void
+say_mesa()
+{
+	DIR* packages = opendir("/boot/system/packages");
+	if (packages == NULL)
+		return;
+	while (dirent* entry = readdir(packages)) {
+		int version[4];
+		if (sscanf(entry->d_name, "mesa_anv-%d.%d.%d-%d", &version[0], &version[1],
+				&version[2], &version[3]) != 4)
+			continue;
+		// the first package with haiku-anv-outside-write.patch
+		const int first[4] = { 26, 3, 2, 17 };
+		int i = 0;
+		while (i < 3 && version[i] == first[i])
+			i++;
+		sHasRepair = version[i] >= first[i];
+		say("Mesa: %s, %s the repair\n", entry->d_name,
+			sHasRepair ? "with" : "WITHOUT");
+	}
+	closedir(packages);
+}
+
+
 static bool
 prepare()
 {
+	say_mesa();
 	char path[B_PATH_NAME_LENGTH];
 	char driver[64];
 	if (r5_gpu_render_node(path, sizeof(path), driver, sizeof(driver)) != 0
@@ -1115,25 +1243,36 @@ measure(bigtime_t end)
 		if (!find_right_numbers())
 			return false;
 	}
+	// The three in turns, and each turn another one first: what changes while the test
+	// runs, a card that gets warm for example, is the same for all three then.
 	bool all = true;
-	for (uint32 i = 0; i < B_COUNT_OF(sTrials) && !sScreen.isLost; i++) {
-		Trial& trial = sTrials[i];
+	bool goesOn = true;
+	for (int turn = 0; turn < kMany / kTurn && goesOn; turn++) {
+		for (int i = 0; i < kManyTrials && goesOn; i++) {
+			Trial& trial = sTrials[(turn + i) % kManyTrials];
+			if (system_time() > end) {
+				say("%s: no time left\n", trial.name);
+				all = false;
+				continue;
+			}
+			all &= try_with_entries(trial, kTurn, &goesOn);
+			goesOn = goesOn && !sScreen.isLost;
+		}
+		if (turn == 0 && goesOn)
+			look("a picture of this test, after that", sScreens[0].number);
+	}
+	for (uint32 i = kManyTrials; i < B_COUNT_OF(sTrials) && goesOn; i++) {
 		if (system_time() > end) {
-			say("%s: no time left\n", trial.name);
+			say("%s: no time left\n", sTrials[i].name);
 			all = false;
 			continue;
 		}
-		bool ok = trial.index == 0
-			|| set_mocs(trial.index, trial.control, trial.l3);
-		ok = ok && try_way(trial);
-		if (trial.index != 0 && !mocs_back())
-			return false;		// the next ones would say nothing
-		all &= ok;
-		if (i == 0)
-			look("a picture of this test, after that", sScreens[0].number);
+		all &= try_with_entries(sTrials[i], kFew, &goesOn);
+		goesOn = goesOn && !sScreen.isLost;
 	}
-	look("at the end", sScreens[0].number);
-	return all && !sScreen.isLost;
+	if (!sScreen.isLost)
+		look("at the end", sScreens[0].number);
+	return all && goesOn && !sScreen.isLost;
 }
 
 
@@ -1238,10 +1377,13 @@ main(int argc, char** argv)
 		sBytesPerRow = sScreen.ask.bytes_per_row;
 		say("screen: %ux%u, %u bytes per row\n", sWidth, sHeight, sBytesPerRow);
 		ok = make_pictures() && measure(start + kLastWay);
-		if (sScreen.isLost && !sTrials[0].done) {
+		if (sScreen.isLost && !sTrials[kNow].IsDone()) {
 			say("app_server took the screen back; once more\n");
-			memset(sTrials[0].right, 0, sizeof(sTrials[0].right));
-			sTrials[0].flashes = sTrials[0].restless = sTrials[0].backWrong = 0;
+			for (uint32 i = 0; i < B_COUNT_OF(sTrials); i++) {
+				Trial& trial = sTrials[i];
+				trial.tried = trial.flashes = trial.restless = trial.backWrong = 0;
+				memset(trial.right, 0, sizeof(trial.right));
+			}
 			ok = hold() && measure(start + kLastWay);
 		}
 		sScreen.Do(R5_SCREEN_TEST_GIVE_BACK, "give back");
