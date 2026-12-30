@@ -97,7 +97,7 @@ How M10 builds it (PR C):
 
 Today the GFX9 ring is **opt-in** on every GPU that is not release-supported. The GPU becomes the default per GPU family, as soon as that family reaches `release-supported` for GPU rendering. Until then the opt-in stays. The first family is GC 9.3 (Renoir, Barcelo, Cezanne) on the reference machine. On a release-supported GPU the ring is already the default (`AGENTS.md`).
 
-**How a family becomes the default, for every vendor (13 Dec 2026).** Each vendor driver has one device table: `radeon_hd` in `driver.cpp`, `intel_extreme` in `intel_gpu_device.cpp`. Each row has a support level (`R5_GPU_LEVEL_*`, `r5_gpu_checks.h`). Only a row at `R5_GPU_LEVEL_RELEASE` gets the GPU by default: the driver gives the level to the core (`r5_gpu_set_level()`), and every GPU switch of that vendor follows one rule (`r5_gpu_switch()`): "gpu false" turns it off, a named value wins, otherwise it is on only for a release row. The four checks at boot (`r5_gpu_check_reason()`) and the release bit in `GET_INFO` (`R5_GPU_CAP_RELEASE`, which app_server's GPUCopy and the compositor's scanout read) come from the same level. So a family moves to the default by raising its row, in one change, after it has met the steps above on its hardware; nothing else changes. Today only AMD's `0x15e7` row is release-supported. Intel's switches (`intel_ring`, `intel_fence`, `intel_kernel`, `intel_power`, `gpu_render`) follow its row the same way (`intel_gpu_switch()`), and no Intel row is release-supported, so they stay opt-in. On Intel, "gpu false" now also turns off `intel_ring`, `intel_fence` and `intel_kernel`, as it does on AMD.
+**How a family becomes the default, for every vendor (13 Dec 2026).** `radeon_hd` has one device table, in `driver.cpp`. Each row has a support level (`R5_GPU_LEVEL_*`, `r5_gpu_checks.h`). Only a row at `R5_GPU_LEVEL_RELEASE` gets the GPU by default: the driver gives the level to the core (`r5_gpu_set_level()`), and every GPU switch follows one rule (`r5_gpu_switch()`): "gpu false" turns it off, a named value wins, otherwise it is on only for a release row. The four checks at boot (`r5_gpu_check_reason()`) and the release bit in `GET_INFO` (`R5_GPU_CAP_RELEASE`, which app_server's GPUCopy and the compositor's scanout read) come from the same level. So a family moves to the default by raising its row, in one change, after it has met the steps above on its hardware; nothing else changes. Today only AMD's `0x15e7` row is release-supported. Cards that a maker's own driver draws on have a table of their own, `r5_gpu_maker.h` (`docs/design/GPU-LINUX-CORE.md`, section 16). R5's own drawing driver for Intel left R5 after 29 Dec 2026.
 
 Skia drawing is the default as of 19 Nov 2026 (M13 step 5): on RADV when the GPU passed its checks. Without a supported GPU (since 7 Dec 2026, #4939, owner 6 Dec 2026) Skia draws with its CPU raster backend straight into each window's memory, and Lavapipe only composes (shadow, glass); `gpu_draw_raster false` keeps the older Lavapipe drawing as a test switch, not a user setting. `gpu_draw false` turns it off. Painter draws only in Safe mode.
 
@@ -105,7 +105,7 @@ Skia drawing is the default as of 19 Nov 2026 (M13 step 5): on RADV when the GPU
 
 ### Device node
 
-`/dev/gpu/<driver>/<n>`: `/dev/gpu/radeon_hd/<n>` for AMD (decided), and `/dev/gpu/intel_extreme/<n>` for Intel (since step I2b, opt-in). Deliberately **not** under `/dev/graphics/`. app_server opens every device in `/dev/graphics/` as a screen. The render node is for applications and libraries; the existing `/dev/graphics/radeon_hd_*` stays for app_server and the accelerant.
+`/dev/gpu/<driver>/<n>`: `/dev/gpu/radeon_hd/<n>` for AMD (decided), and `/dev/gpu/intel_extreme/<n>` for Intel (Intel's own driver, `intel_gpu`). Deliberately **not** under `/dev/graphics/`. app_server opens every device in `/dev/graphics/` as a screen. The render node is for applications and libraries; the existing `/dev/graphics/radeon_hd_*` stays for app_server and the accelerant.
 
 ### Finding the render node
 
@@ -381,6 +381,8 @@ Why it fits the plan:
 - Mesa has ANV (Vulkan) and iris (OpenGL). OpenGL follows the AMD decision: Zink on ANV first.
 
 The work, after M4 on AMD:
+
+**The driver of steps I1 to I8 left R5 after 29 Dec 2026,** when Intel's own driver took its place (`docs/GRAPHICS.md`, "R5's own drawing driver for Intel"). Step I3, the Intel front end of the R5 DRM library and ANV, is in use. The table says how far it was.
 
 | # | Step | Proof | Status |
 |---|---|---|---|
