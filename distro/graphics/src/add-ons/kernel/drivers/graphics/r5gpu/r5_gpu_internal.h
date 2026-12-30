@@ -28,10 +28,9 @@
 #include <benaphore.h>
 
 /* M11 step 3b (docs/APP-SERVER-COMPOSITOR.md, "Limits on buffer slots").
- * Intel boot i7 (14 Dec 2026): the limits come from the vendor driver
- * (r5_gpu_backend_ops.buffer_limits, r5_share_limits); without one they
- * are AMD's, R5_SHARE_MAX_BO and R5_SHARE_MAX_FILE_BO. sMaxBo is the
- * number of slots in sBo and sBacking, set by r5_gpu_init(); 0 before. */
+ * #6444: the limits follow from the memory of the computer
+ * (r5_share_limits_for()). sMaxBo is the number of slots in sBo and sBacking
+ * now. It grows to sBufferLimits.max_bo; 0 before r5_gpu_init(). */
 extern uint32 sMaxBo;
 extern r5_share_limits sBufferLimits;
 static const uint32 kMaxSync = 128;
@@ -133,6 +132,10 @@ struct gpu_backing {
 	 * with BO_CREATE, for GET_CLIENTS. NULL for the framebuffer, and once
 	 * that file is closed. */
 	struct gpu_client*	creator;
+	/* The domain in which gpu_memory_count() counted it; 0 is not counted. */
+	uint32			counted;
+	/* app_server made it, so it may use the part that is only for that. */
+	bool			desktop;
 };
 
 
@@ -218,8 +221,9 @@ static const uint32 kMaxIbCache = 32;
 
 struct gpu_client {
 	void*			info;
-	/* sBufferLimits.max_file_bo entries, allocated at open. */
+	/* Room for handleRoom handles; grows in gpu_slot_take(). */
 	uint32*			handles;
+	uint32			handleRoom;
 	uint32			handleCount;
 	/* Kernel audit K2: BO_CREATE drops the GPU lock while it clears VRAM.
 	 * A handle it will add is counted here until then, so a second
@@ -228,6 +232,8 @@ struct gpu_client {
 	/* Kernel audit K10: who opened this file, for the open limits. */
 	team_id			team;
 	uid_t			uid;
+	/* app_server opened it (gpu_caller_is_app_server()). */
+	bool			desktop;
 	int32			contexts;
 	/* K14: the scheduler number of this file's last submit. */
 	uint64			lastSequence;
@@ -343,9 +349,9 @@ void gpu_log_bo(uint32 domain, uint32 requested, uint32 used, uint64 bytes,
 void gpu_log_cu(uint32 cc, uint32 user, uint32 active, uint32 bitmap);
 bool gpu_dump_begin();
 bool gpu_dump_line();
-// A file's GTT limit (a quarter of system memory), also what GET_INFO
-// reports as gtt_bytes. 0 when the system memory is unknown.
-uint64 gpu_gtt_limit();
+// The computer's memory that this file may hold in buffers, also what GET_INFO
+// reports as gtt_bytes. 0 when the size of the memory is unknown.
+uint64 gpu_gtt_limit(const gpu_client* client);
 bool gpu_render_enabled();
 bool gpu_selftest_enabled();
 void gpu_lock();
