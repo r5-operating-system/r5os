@@ -277,7 +277,7 @@ main()
 
 	r5_isolation_fill_ib(words, 0x80000000ull, 0x80000100ull);
 	begin("isolation");
-	dump(words, 14);
+	dump(words, R5_ISOLATION_AMD_DWORDS);
 
 	r5_selftest_fill_ib(words, 0x80001040ull);
 	begin("selftest-ib");
