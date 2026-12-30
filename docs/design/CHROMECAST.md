@@ -120,7 +120,7 @@ Where it differs from the plan:
 
 ### What A leaves out
 
-Playlists on the TV, subtitles, speaker groups, "Play on…" in Tracker's menu, joining something that a phone started, and Internet addresses such as YouTube or Netflix. Those services have receivers of their own, and R5 cannot start them with a file.
+Playlists on the TV, subtitles, speaker groups, "Play on…" in Tracker's menu, joining something that a phone started, and Internet addresses such as YouTube or Netflix. Those services have receivers of their own, and R5 cannot start them with a file. The issues: files in another wrapper [#6547](https://github.com/r5-operating-system/r5os/issues/6547), other video and the desktop [#6548](https://github.com/r5-operating-system/r5os/issues/6548), Tracker [#6549](https://github.com/r5-operating-system/r5os/issues/6549).
 
 ## How A works
 
