@@ -818,6 +818,8 @@ The view-surface file in Lavapipe, `wsi_common_haiku.cpp`, is R5's own code, MIT
 
 libdrm 2.4.134 is built in this tree and installed as `libdrm.so.2` and `libdrm_amdgpu.so.1`. `xf86drm.c` is MIT, copyright 1999 Precision Insight, Inc. and 2000 VA Linux Systems, Inc. `amdgpu/amdgpu.h` is MIT, copyright 2014 Advanced Micro Devices, Inc. `data/amdgpu.ids` ships unmodified. Its first lines are a syntax comment and `1.0.0`. They name no copyright holder. The libdrm tree was not audited file by file.
 
+`distro/graphics/libdrm-r5/xe_drm.h` is `include/drm-uapi/xe_drm.h` of Mesa 26.3.2, unchanged: the calls of Intel's driver `xe`, which libdrm 2.4.134 does not have. MIT, copyright 2023 Intel Corporation. It is only compiled into libdrm, not installed.
+
 ### Manrope
 
 Location: `distro/fonts/manrope`. Installed on the image at `data/settings/fonts` and loaded by Settings only.
