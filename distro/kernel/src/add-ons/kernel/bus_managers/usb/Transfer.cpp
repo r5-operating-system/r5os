@@ -196,11 +196,16 @@ Transfer::InitKernelAccess()
 	for (size_t i = 0; i < fVectorCount; i++) {
 		vector[i].base = vector[i].base - (addr_t)areaInfo.address;
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// not base + length: a large length would wrap around
 		if (vector[i].base > areaInfo.size
-				|| (vector[i].base + vector[i].length) > areaInfo.size) {
+				|| vector[i].length > areaInfo.size - vector[i].base) {
 			TRACE_ERROR("data buffer spans across multiple areas!\n");
 			return B_BAD_ADDRESS;
 		}
+		// SPDX-SnippetEnd
 	}
 	return B_OK;
 }

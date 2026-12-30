@@ -354,6 +354,7 @@ usb_raw_callback(void *cookie, status_t status, void *data, size_t actualLength)
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 // A stream that nobody reads from is stopped after this long, so that a
 // program that died does not leave the device streaming for ever.
@@ -650,6 +651,11 @@ usb_raw_stream_read(raw_device *device, void *userData, size_t *_length,
 {
 	size_t capacity = *_length;
 	*_length = 0;
+
+	// The packets are copied in pieces, so user_memcpy() does not see the
+	// whole buffer.
+	if (!is_user_address_range(userData, capacity))
+		return B_BAD_ADDRESS;
 
 	mutex_lock(&device->stream_lock);
 	raw_stream *stream = device->stream;
@@ -1330,6 +1336,17 @@ usb_raw_ioctl(void *cookie, uint32 op, void *buffer, size_t length)
 			if (op == B_USB_RAW_COMMAND_ISOCHRONOUS_TRANSFER) {
 				if (length < sizeof(command.isochronous))
 					return B_BUFFER_OVERFLOW;
+
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				// This buffer goes to the USB stack as it is, not through
+				// user_memcpy(), which refuses one that ends in the kernel.
+				if (!is_user_address_range(command.isochronous.data,
+						command.isochronous.length)) {
+					return B_BAD_ADDRESS;
+				}
+				// SPDX-SnippetEnd
 
 				descriptorsSize = sizeof(usb_iso_packet_descriptor)
 					* command.isochronous.packet_count;
