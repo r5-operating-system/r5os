@@ -228,6 +228,18 @@ shim_GetPhysicalDeviceProperties(VkPhysicalDevice device,
 }
 
 
+static VKAPI_ATTR void VKAPI_CALL
+shim_GetPhysicalDeviceQueueFamilyProperties(VkPhysicalDevice device,
+	uint32_t* _count, VkQueueFamilyProperties* families)
+{
+	vkGetPhysicalDeviceQueueFamilyProperties(device, _count, families);
+	if (families != NULL && *_count > 0 && gShim.gpuDecodes
+		&& is_pretended(device)) {
+		families[0].queueFlags |= VK_QUEUE_VIDEO_DECODE_BIT_KHR;
+	}
+}
+
+
 // #pragma mark - the surface
 
 
@@ -711,6 +723,7 @@ find_call(const char* name)
 	CALL(EnumeratePhysicalDevices)
 	CALL(GetDeviceQueue)
 	CALL(GetPhysicalDeviceProperties)
+	CALL(GetPhysicalDeviceQueueFamilyProperties)
 	CALL(GetPhysicalDeviceSurfaceCapabilitiesKHR)
 	CALL(GetPhysicalDeviceSurfaceFormatsKHR)
 	CALL(GetPhysicalDeviceSurfacePresentModesKHR)

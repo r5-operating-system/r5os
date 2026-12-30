@@ -136,13 +136,16 @@ has_video_engine(const char* driver)
 
 
 static AVBufferRef*
-make_device()
+make_device(bool anyDevice, status_t& _status)
 {
-	BGPUDevice* device = new(std::nothrow) BGPUDevice;
-	if (device == NULL || device->InitCheck() != B_OK) {
+	BGPUDevice* device = anyDevice ? new(std::nothrow) BGPUDevice
+		: new(std::nothrow) BGPUDevice(B_GPU_QUEUE_VIDEO_DECODE);
+	_status = device != NULL ? device->InitCheck() : B_NO_MEMORY;
+	if (_status != B_OK) {
 		delete device;
 		return NULL;
 	}
+	_status = B_ERROR;
 	AVBufferRef* reference = av_hwdevice_ctx_alloc(AV_HWDEVICE_TYPE_VULKAN);
 	if (reference == NULL) {
 		delete device;
@@ -190,7 +193,18 @@ make_device()
 
 	if (av_hwdevice_ctx_init(reference) < 0)
 		av_buffer_unref(&reference);
+	else
+		_status = B_OK;
 	return reference;
+}
+
+
+static const BGPUDevice*
+device_of(const AVBufferRef* reference)
+{
+	const AVHWDeviceContext* context
+		= (const AVHWDeviceContext*)reference->data;
+	return (const BGPUDevice*)context->user_opaque;
 }
 
 
@@ -200,9 +214,7 @@ make_device()
 static bool
 is_lost(const AVBufferRef* reference)
 {
-	const AVHWDeviceContext* context
-		= (const AVHWDeviceContext*)reference->data;
-	return ((const BGPUDevice*)context->user_opaque)->InitCheck() != B_OK;
+	return device_of(reference)->InitCheck() != B_OK;
 }
 
 
@@ -211,8 +223,9 @@ is_lost(const AVBufferRef* reference)
 
 // R5's FFmpeg 6 has no Vulkan.
 static AVBufferRef*
-make_device()
+make_device(bool, status_t& _status)
 {
+	_status = B_NOT_SUPPORTED;
 	return NULL;
 }
 
@@ -310,7 +323,7 @@ HardwareVideo::FindDecoder(AVCodecID codec,
 
 
 AVBufferRef*
-HardwareVideo::GetDevice()
+HardwareVideo::GetDevice(const hardware_video_settings& settings)
 {
 	BAutolock locker(sLock);
 	if (sBroken)
@@ -319,10 +332,11 @@ HardwareVideo::GetDevice()
 	if (sDevice != NULL && is_lost(sDevice))
 		av_buffer_unref(&sDevice);
 	if (sDevice == NULL) {
-		sDevice = make_device();
+		status_t status;
+		sDevice = make_device(settings.testAnyCodec, status);
 		if (sDevice == NULL) {
-			syslog(LOG_INFO, "video: no Vulkan device, the processor "
-				"decodes\n");
+			syslog(LOG_INFO, "video: no Vulkan device that decodes video, the "
+				"processor decodes (%s)\n", strerror(status));
 			sBroken = true;
 			return NULL;
 		}
@@ -348,6 +362,18 @@ HardwareVideo::PutDevice(AVBufferRef*& device)
 	// The add-on can be unloaded after the last decoder, so nothing stays.
 	if (--sUsers == 0)
 		av_buffer_unref(&sDevice);
+}
+
+
+bool
+HardwareVideo::NeedsCopy(const AVBufferRef* device)
+{
+#if LIBAVUTIL_VERSION_MAJOR >= 60
+	// The pictures of a lost device are gone, also for a copy.
+	return !is_lost(device) && !device_of(device)->IsForViews();
+#else
+	return true;
+#endif
 }
 
 
