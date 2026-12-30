@@ -333,6 +333,54 @@
 			"released": "2026-12-26"
 		},
 		{
+			"name": "bebattle",
+			"title": "BeBattle",
+			"summary": "Lead your fighters over the board",
+			"description": "Robots, bulls, wizards, genies and gremlins fight for the board, blue against red. Each of them has moves of its own. A wizard throws fireballs, and a robot can send its head flying. After a big move a fighter needs a longer rest, so look at who comes next.\n\nPlay against the computer or with two, with 5, 10 or 15 fighters on each side. If you stop halfway, the game waits for you.\n\nJonathan Villemure made the first BeBattle in 1999. This is a new version for R5. If you miss the old look, choose Look of 1999 in the menu.",
+			"categories": [
+				"games"
+			],
+			"icon": "r5-apps:games/bebattle/BeBattle.rdef",
+			"screenshots": [
+				"distro/appsolutely/screenshots/bebattle-1.png"
+			],
+			"desktop": true,
+			"prominence": 472,
+			"released": "2026-12-30"
+		},
+		{
+			"name": "abombniball",
+			"title": "Abombniball",
+			"summary": "Defuse the bombs before the floor is gone",
+			"description": "Roll the ball to the bomb that is ticking, then to the next one. Be quick, because time runs out. And think ahead: the floor falls away behind you.\n\nThere are 24 levels, with tiles that hold twice, arrows that push you and arrows that make you jump. Each level keeps its own high scores.\n\nMartin Donlon made the first Abombniball in 2001. This is a new version for R5.",
+			"categories": [
+				"games"
+			],
+			"icon": "r5-apps:games/abombniball/Abombniball.rdef",
+			"screenshots": [
+				"distro/appsolutely/screenshots/abombniball-1.png"
+			],
+			"desktop": true,
+			"prominence": 474,
+			"released": "2026-12-30"
+		},
+		{
+			"name": "fourwins",
+			"title": "4 Wins",
+			"summary": "Be the first with four in a row",
+			"description": "Drop your discs into the board and make a row of four: across, up or diagonal. The computer tries to do the same, and on Hard it doesn't let much slip.\n\nYou can also play with two. Not sure where to go? Ask for a hint, or take your turn back.\n\nMichael Pfeiffer made a 4 Wins in 1999. This is a new version for R5.",
+			"categories": [
+				"games"
+			],
+			"icon": "r5-apps:games/fourwins/FourWins.rdef",
+			"screenshots": [
+				"distro/appsolutely/screenshots/fourwins-1.png"
+			],
+			"desktop": true,
+			"prominence": 476,
+			"released": "2026-12-30"
+		},
+		{
 			"name": "towerup",
 			"title": "TowerUp",
 			"summary": "Build a tower in the city and watch it live",
