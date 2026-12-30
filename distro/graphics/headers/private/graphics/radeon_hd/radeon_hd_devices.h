@@ -3,6 +3,7 @@
  * Copyright 2004-2016 Haiku, Inc. All rights reserved.
  * Copyright 2026 R5 Operating System Contributors
  * Distributed under the terms of the MIT License.
+ * SPDX-License-Identifier: MIT
  *
  * Authors:
  *		Thomas Kurschel
@@ -532,7 +533,8 @@ const struct supported_device {
 	{0x9877, 11, 0, RADEON_CARRIZO, CHIP_APU, "Radeon Carrizo", RHD_DISPLAY_DCE, 11, 0, 0},
 	{0x98e4, 11, 0, RADEON_STONEY, CHIP_APU, "Radeon Stoney Ridge", RHD_DISPLAY_DCE, 11, 0, 0},
 	// Polaris 10/11/12 and Vega M: dce_v11_2. Vega M is DCE 11.22 in the DC enum.
-	{0x67c0, 11, 2, RADEON_POLARIS10, CHIP_STD, "Radeon Pro WX 7100 Mobile", RHD_DISPLAY_DCE, 11, 2, 0},
+	{0x67c0, 11, 2, RADEON_POLARIS10, CHIP_STD, "Radeon Pro WX 7100 Mobile",
+		RHD_DISPLAY_DCE, 11, 2, 0},
 	{0x67c1, 11, 2, RADEON_POLARIS10, CHIP_STD, "Radeon Polaris 10", RHD_DISPLAY_DCE, 11, 2, 0},
 	{0x67c2, 11, 2, RADEON_POLARIS10, CHIP_STD, "Radeon Pro V7300X", RHD_DISPLAY_DCE, 11, 2, 0},
 	{0x67c4, 11, 2, RADEON_POLARIS10, CHIP_STD, "Radeon Pro WX 7100", RHD_DISPLAY_DCE, 11, 2, 0},
@@ -543,7 +545,8 @@ const struct supported_device {
 	{0x67cc, 11, 2, RADEON_POLARIS10, CHIP_STD, "Radeon Polaris 10", RHD_DISPLAY_DCE, 11, 2, 0},
 	{0x67cf, 11, 2, RADEON_POLARIS10, CHIP_STD, "Radeon Polaris 10", RHD_DISPLAY_DCE, 11, 2, 0},
 	{0x67d0, 11, 2, RADEON_POLARIS10, CHIP_STD, "Radeon Pro V7300X", RHD_DISPLAY_DCE, 11, 2, 0},
-	{0x67df, 11, 2, RADEON_POLARIS10, CHIP_STD, "Radeon RX 470/480/570/580/590", RHD_DISPLAY_DCE, 11, 2, 0},
+	{0x67df, 11, 2, RADEON_POLARIS10, CHIP_STD, "Radeon RX 470/480/570/580/590",
+		RHD_DISPLAY_DCE, 11, 2, 0},
 	{0x67e0, 11, 2, RADEON_POLARIS11, CHIP_STD, "Radeon Pro WX 4170", RHD_DISPLAY_DCE, 11, 2, 0},
 	{0x67e3, 11, 2, RADEON_POLARIS11, CHIP_STD, "Radeon Pro WX 4100", RHD_DISPLAY_DCE, 11, 2, 0},
 	{0x67e8, 11, 2, RADEON_POLARIS11, CHIP_STD, "Radeon Pro WX 4130", RHD_DISPLAY_DCE, 11, 2, 0},

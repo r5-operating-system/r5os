@@ -2,6 +2,7 @@
  * Copyright 2006-2009, Haiku, Inc. All Rights Reserved.
  * Copyright 2026 R5 Operating System Contributors
  * Distributed under the terms of the MIT License.
+ * SPDX-License-Identifier: MIT
  *
  * Authors:
  *		Axel Dörfler, axeld@pinc-software.de
@@ -123,8 +124,8 @@ const struct supported_device {
 	{0x190a, INTEL_MODEL_SKYS, "Skylake GT1"},
 	{0x190b, INTEL_MODEL_SKY,  "Skylake GT1"},
 	{0x190e, INTEL_MODEL_SKYM, "Skylake GT1"},
-	{0x1912, INTEL_MODEL_SKY,  "Skylake GT2"}, //confirmed OK
-	{0x1916, INTEL_MODEL_SKYM, "Skylake GT2"}, //confirmed native mode panel OK
+	{0x1912, INTEL_MODEL_SKY,  "Skylake GT2"}, // confirmed OK
+	{0x1916, INTEL_MODEL_SKYM, "Skylake GT2"}, // confirmed native mode panel OK
 	{0x191a, INTEL_MODEL_SKYS, "Skylake GT2"},
 	{0x191b, INTEL_MODEL_SKY,  "Skylake GT2"},
 	{0x191d, INTEL_MODEL_SKY,  "Skylake GT2"},
