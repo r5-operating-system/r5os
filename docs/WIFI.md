@@ -2,7 +2,7 @@
 
 This is the plan for faster and safer Wi-Fi on R5 Operating System: Wi-Fi 4 and 5 (802.11n and 802.11ac) first, then WPA3, then Wi-Fi 6 (802.11ax), and Wi-Fi 6E and Wi-Fi 7 (802.11be) once there is hardware for them. It says what is already in the tree, where each part goes, and the steps that get there. Each step is its own small pull request with a pass rule. The choices in section 5 are the owner's.
 
-Nothing in this document is built yet unless it says so. Line numbers were checked on 16 Nov 2026 against `main` at `43999e006c`.
+**Where it stands (30 Dec 2026).** Steps 1 to 5 are built for the MT7921 (`mt7922wifi`). Wi-Fi 4, 5 and 6 are on by default since 1 Dec 2026, after a test with a Wi-Fi 6 router (#4668), and WPA3 joined on a computer in November. The speed measurement is still open. Step 6 is paper. The steps below are the plan as it was written; the line numbers in them were checked on 16 Nov 2026 against `main` at `43999e006c`.
 
 It follows the BeOS and Haiku way. An application sees kits and messages, never an ioctl or a driver structure: the Network Kit (`libbnetapi.so`, `BNetworkDevice`, `BNetworkRoster`, `wireless_network`) for joining, and the R5 Wi-Fi Kit (`libr5wifi.so`, `<R5WiFi.h>`) for the panel, the state and the link. FreeBSD net80211 and the driver stay under the hood.
 
@@ -26,7 +26,7 @@ It follows the BeOS and Haiku way. An application sees kits and messages, never 
 - The comments name Linux mt76 as the source of the hardware knowledge (for example `if_mtk.c` line 57, `mtk_sta.c` line 9: "Every layout here is Linux's, from mt76_connac_mcu.c and mt7921/mcu.c"). Layouts and register numbers are facts, not copied code; section 2 has the license rule.
 - PCI IDs: `0x14c3:0x7961` "MediaTek MT7921 802.11ax" (`if_mtk.c` line 122), plus `0x7922` and `0x0616` for the MT7922 (lines 120, 124).
 - `scripts/apply-wireless.py` copies the driver into the Haiku tree (lines 89–94) and adds the firmware (lines 46–47): `distro/firmware/mediatek/WIFI_MT7961_patch_mcu_1_2_hdr.bin` and `WIFI_RAM_CODE_MT7961_1.bin`, with `LICENCE.mediatek`.
-- What it offers today: `mtk_getradiocaps()` sets only `IEEE80211_MODE_11B` and `11G` on 2.4 GHz and `IEEE80211_MODE_11A` on 5 GHz (`if_mtk.c` lines 364, 365, 370). `ic_caps` is `STA | SHPREAMBLE | SHSLOT | WPA | WME` (lines 1141–1145): no `ic_htcaps`, no `ic_vhtcaps`, no `IEEE80211_C_TX_AMPDU`, no `IEEE80211_C_MFP`. So the card, which is a Wi-Fi 6 card, now talks like a 2003 card (54 Mbit/s at most).
+- What it offers since 1 Dec 2026: Wi-Fi 4, 5 and 6 (`if_mtk.c`, `mtk_getradiocaps()` and `mtk_ht_on()`; `ht_vht false` or `he false` in the `mt7922wifi` settings turns one off). Before this plan, `mtk_getradiocaps()` set only `IEEE80211_MODE_11B` and `11G` on 2.4 GHz and `IEEE80211_MODE_11A` on 5 GHz (`if_mtk.c` lines 364, 365, 370). `ic_caps` is `STA | SHPREAMBLE | SHSLOT | WPA | WME` (lines 1141–1145): no `ic_htcaps`, no `ic_vhtcaps`, no `IEEE80211_C_TX_AMPDU`, no `IEEE80211_C_MFP`. So the card, which is a Wi-Fi 6 card, talked like a 2003 card (54 Mbit/s at most).
 - Receive path: `mtk_rxwork()` (`if_mtk.c` line 819) → `mtk_receive()` (`mtk_tx.c` line 554) → `mtk_receive_frame()` (`mtk_tx.c` line 261), which reads the RX descriptor words and hands the frame to net80211.
 - Firmware commands already wait at most 2 s for a reply (`mtk_mcu.c` line 230, `mtk_wait_reply(..., 2000)`).
 - Tested: stick 51, a WPA2 join with the MT7921, "Wi-Fi works", no panic (`CHANGELOG.md` line 702). No syslog, no DHCP record and no speed are on record for that boot.
@@ -50,13 +50,13 @@ The beacon and element parsers that a nearby access point reaches without any pa
 
 - Built in this tree. `distro/wpa_supplicant/build-wpa.sh` fetches haiku/wpa_supplicant commit `bdf3144` (the HaikuPorts 2.11.haiku.1 source, sha256 in `pins.sh`) and packs `wpa_supplicant-2.11.r5.6-1`. `scripts/pin-haikuports-list.sh` points the image at that package instead of `wpa_supplicant-2.11.haiku.1-1`. SAE and OWE require management protection. A passphrase does not ask for it. The HaikuPorts binary had all three off.
 - wpa_supplicant is `BSD-3-Clause`.
-- The Network Kit asks it to join through `BNetworkDevice::JoinNetwork()` (`haiku/headers/os/net/NetworkDevice.h` lines 122–126). The authentication modes stop at `B_NETWORK_AUTHENTICATION_WPA2` and `EAP` (lines 15–19), the key modes at `B_KEY_MODE_WPS` (lines 34–41). There is `B_NETWORK_CIPHER_AES_128_CMAC` (line 29), but no WPA3 or SAE value yet.
+- The Network Kit asks it to join through `BNetworkDevice::JoinNetwork()` (`haiku/headers/os/net/NetworkDevice.h` lines 122–126). Haiku's authentication modes stop at `B_NETWORK_AUTHENTICATION_WPA2` and `EAP`, the key modes at `B_KEY_MODE_WPS`. R5 added `B_NETWORK_AUTHENTICATION_WPA3`, `B_KEY_MODE_SAE` and `B_KEY_MODE_OWE` (`distro/network/netapi/NetworkDevice.cpp`).
 
 ### The Wi-Fi Kit and the pages
 
 - `libr5wifi.so`, `distro/wifi/lib/`, from air/OS (MIT, `docs/LIBR5.md` line 17 and the "Wi-Fi Kit" section from line 376). The Settings page is `distro/settings/WiFiModule.cpp`; the WiFi program in `distro/wifi/app` only opens that page (a launcher since 10 Dec 2026, #4615).
 - `WiFiLinkDetails` in `<R5WiFi.h>` already has `phyMode`, `channel`, `frequency`, `dBm`, `txKbps` ("Last transmit rate, 0 when the driver does not report it") and `txDetails` ("For example "HE MCS 11, 2 streams, 80 MHz"") (`R5WiFi.h` lines 102–112).
-- `WiFiController::ReadTxRate()` asks the driver with `IEEE80211_IOC_HAIKU_TX_RATE` (`WiFiController.cpp` lines 255–275; the number `0x6003` and `struct ieee80211_haiku_tx_rate` in R5's `ieee80211_ioctl.h` lines 806–807). **Nothing in the kernel answers that request yet** (no handler in `distro/` or `haiku/`), so `txKbps` is always 0 today. `phyMode` comes from the interface media word (`WiFiController.cpp` lines 742–744).
+- `WiFiController::ReadTxRate()` asks the driver with `IEEE80211_IOC_HAIKU_TX_RATE` (`WiFiController.cpp` lines 255–275; the number `0x6003` and `struct ieee80211_haiku_tx_rate` in R5's `ieee80211_ioctl.h` lines 806–807). `ieee80211_ioctl.c` passes it to the driver, and `mt7922wifi` answers it (`if_mtk.c`). A driver without an answer gives 0. `phyMode` comes from the interface media word (`WiFiController.cpp` lines 742–744).
 
 ### Where new and changed files go
 

@@ -2,7 +2,7 @@
 
 M7 step 0, written 10 Nov 2026. This is the design. Step 1 adds the loader recipe and the two headers. The Mesa surface is not in that step.
 
-M7 shows a Vulkan picture in an ordinary window: VulkanTeapot and `vkcube`, through RADV on the Ryzen 5 5625U and through Lavapipe in VirtualBox. The window can be resized, moved between workspaces, minimised and closed. If the GPU cannot present, the same program draws through Lavapipe. app_server still paints the window on the CPU. Sharing a GPU buffer with app_server is M8.
+M7 shows a Vulkan picture in an ordinary window: VulkanTeapot and `vkcube`, through RADV on the Ryzen 5 5625U and through Lavapipe in VirtualBox. The window can be resized, moved between workspaces, minimised and closed. If the GPU cannot present, the same program draws through Lavapipe. That was M7. Since M11 the compositor takes the program's GPU buffer without a copy through the CPU (`docs/APP-SERVER-COMPOSITOR.md`).
 
 The choices below are the ones made on 10 Nov 2026. The names, the queries, the files and the settings are the ones in the M7 brief.
 
@@ -88,7 +88,7 @@ FIFO waits for the display on the present thread, not on the window thread. The 
 
 ## 5. The fallback
 
-Lavapipe always reports that it can present to a view surface. That answer is true only for a software device. RADV lists `VK_KHR_surface` only when `RADV_USE_WSI_PLATFORM` is set. That define includes `VK_USE_PLATFORM_VIEW_RFIVE`, the same way Lavapipe does. RADV's answer stays false until step 5 reads the `radeon_hd` setting `gpu_present` and the present path can be built. The query is `vkGetPhysicalDeviceSurfaceSupportKHR`. `r5-wsi-test` and `VulkanTeapot --window` then pick a device that supports the surface, in vkcube's order: discrete, integrated, virtual, then CPU. `vkcube` already uses that order.
+Lavapipe always reports that it can present to a view surface. That answer is true only for a software device. RADV lists `VK_KHR_surface` only when `RADV_USE_WSI_PLATFORM` is set. That define includes `VK_USE_PLATFORM_VIEW_RFIVE`, the same way Lavapipe does. RADV's answer follows the `radeon_hd` setting `gpu_present`, or the availability bit (below). The query is `vkGetPhysicalDeviceSurfaceSupportKHR`. `r5-wsi-test` and `VulkanTeapot --window` then pick a device that supports the surface, in vkcube's order: discrete, integrated, virtual, then CPU. `vkcube` already uses that order.
 
 When the settings do not name `gpu_present`, the GPU's availability bit decides (`R5_GPU_CAP_AVAILABLE`, `docs/GPU-ARCHITECTURE.md`): on a GPU that passed its checks RADV presents into the window, and elsewhere the window is on Lavapipe. `gpu_present false` keeps every window on Lavapipe; `gpu_present true` asks for RADV. `gpu_present_fail true` forces the RADV answer to false, so the fallback can be tested. It stays off except in that test.
 
@@ -120,7 +120,7 @@ This is the behaviour. An implementation that follows it, on any system that has
 
 **Spec version.** 1
 
-**Contact.** R5 Operating System. The author ID `RFIVE` and extension 732 are requested in [KhronosGroup/Vulkan-Docs#2851](https://github.com/KhronosGroup/Vulkan-Docs/issues/2851). That request is not merged. The header keeps the placeholder until it is.
+**Contact.** R5 Operating System. The author ID `RFIVE` and extension 732 are registered: [KhronosGroup/Vulkan-Docs#2851](https://github.com/KhronosGroup/Vulkan-Docs/issues/2851), 11 Nov 2026. The header uses the number that goes with it, `1000731000` (`vulkan_r5.h`).
 
 **New command.**
 

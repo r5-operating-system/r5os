@@ -6,6 +6,8 @@ The scripts in `distro/graphics/boot/` (`check`, `check.sh`, `boot-next`, `boot2
 
 `plant-m10-stick.sh amd` is the stick with AMD's own driver, and `amd-next` its command: which driver runs, its log, the change between the two drivers, and `amd-next video` for the engine that decodes video (`docs/design/gpu-linux-core/AMD-START.md`, "The stick").
 
+`film-test` compares films decoded by the graphics card with those of the processor, `play-test` plays films in MediaPlayer (both for `docs/design/VIDEO-DECODE.md`), and `gpu-check` is the stick that asks whether a maker's own driver can be on by default: it hangs the card, and looks at the restart and the power off. The comment at the top of each script says how it is used.
+
 ## Where they come from
 
 The image installs them from source, like the rest of R5:
@@ -22,4 +24,4 @@ Since the home layout of 9 Dec 2026 the driver settings are the computer's: `/bo
 
 ## The old copies in mesa_radv
 
-Until 2 Dec 2026 the tools reached the image only inside the pinned `mesa_radv-25.3.6-14` package, packed by `distro/mesa/pack-radv.py`. A change on `main` stayed out of the stick until Mesa was packed again. That package still carries those old copies in `/boot/system/bin`. They do no harm: Haiku's `PATH` (`SetupEnvironment`) puts `/boot/system/non-packaged/bin` before `/bin`, so typing `check` or `boot-next` runs the image copy. Call the tools by name, not as `/boot/system/bin/<tool>`. `pack-radv.py` no longer packed them. Mesa 26.3.2 (`mesa_radv-26.3.2-1`, #5248) is packed new by `scripts/build-gpu-packages.py` and has no `bin/` at all.
+Until 2 Dec 2026 the tools reached the image only inside the pinned `mesa_radv-25.3.6-14` package, packed by `distro/mesa/pack-radv.py` (gone since). A change on `main` stayed out of the stick until Mesa was packed again. That package still carries those old copies in `/boot/system/bin`. They do no harm: Haiku's `PATH` (`SetupEnvironment`) puts `/boot/system/non-packaged/bin` before `/bin`, so typing `check` or `boot-next` runs the image copy. Call the tools by name, not as `/boot/system/bin/<tool>`. `pack-radv.py` no longer packed them. Mesa 26.3.2 (`mesa_radv-26.3.2-1`, #5248) is packed new by `scripts/build-gpu-packages.py` and has no `bin/` at all.

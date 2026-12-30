@@ -43,7 +43,7 @@ Interactive mockup for the Sign in window (`sign-in.html`), adapting the Setting
 
 ## `R5-MODERN-DECORATOR.md`
 
-The build brief for **Default (R5 Modern)**, the round R5 window decorator chosen on 22 Nov 2026 after the sign-in reference above: a soft yellow tab behind the window, 18 px corners, Haiku's close and zoom buttons in glass, close on the left and zoom on the right. It sits next to Default (R5) and Classic (Haiku). Step 0 of the brief is a report; nothing is built before the owner's go.
+The build brief for **Default (R5 Modern)**, the round R5 window decorator chosen on 22 Nov 2026 after the sign-in reference above: a soft yellow tab behind the window, 18 px corners, Haiku's close and zoom buttons in glass, close on the left and zoom on the right. It sits next to Default (R5) and Classic (Haiku). Built, and kept as history.
 
 ## `DESKBAR-STYLES.md`
 
@@ -53,11 +53,11 @@ The mockups for both are private design canvases of the owner, linked from the b
 
 ## `FAST-USER-SWITCHING.md` and `fus-mockup/`
 
-The design for fast user switching (25 Nov 2026), with the owner's choices, the research with file and line, the steps and the open questions. The mockup is built on the shipped Sign in and lock windows. Not built yet.
+The design for fast user switching (25 Nov 2026), with the owner's choices, the research with file and line, the steps and the open questions. The mockup is made on the shipped Sign in and lock windows. Built (build 10074).
 
 ## `WRITAN.md` and `writan-mockup/`
 
-The design for Writan, the R5 word processor (2 Dec 2026): the owner's choices (one toolbar row and a side panel, one window per document, R5's own text layout on HarfBuzz), the building blocks with the gaps found, and the steps. Not built yet.
+The design for Writan, the R5 word processor (2 Dec 2026): the owner's choices (one toolbar row and a side panel, one window per document, R5's own text layout on HarfBuzz), the building blocks with the gaps found, and the steps. Built; `docs/WRITAN.md` says how it works.
 
 ## `TRACKER-2027.md` and `tracker/`
 
@@ -65,24 +65,24 @@ The design for four Tracker improvements (4 Dec 2026): quick preview with a prev
 
 ## `MAIL.md` and `mail-mockup/`
 
-Sendan, R5's mail program, and the Online accounts page in Settings. Design only, decided with the owner on 9 Dec 2026; nothing is built until the owner approves it.
+Sendan, R5's mail program, and the Online accounts page in Settings. Decided with the owner on 9 Dec 2026. Built; Sendan is not in the menu yet.
 
 ## `TOUCH.md` and `touch-mockup/`
 
-Touch screens and convertibles (23 Dec 2026): from a finger to the application, the right screen, turning the picture, a folded computer, the on-screen keyboard in Haiku's keyboard drawing, sizes for a finger, and the Touch screen page in Settings. It has the owner's choices, what exists in R5, Haiku and other Haiku-based systems, and the steps with what QEMU can test. Not built yet.
+Touch screens and convertibles (23 Dec 2026): from a finger to the application, the right screen, turning the picture, a folded computer, the on-screen keyboard in Haiku's keyboard drawing, sizes for a finger, and the Touch screen page in Settings. It has the owner's choices, what exists in R5, Haiku and other Haiku-based systems, and the steps with what QEMU can test. Steps 1 to 4 are built (25 Dec 2026): scrolling, pinch, the pen and the Settings page.
 
 ## `PEBBLE-3D.md` and `pebble3d-mockup/`
 
-WavePebble 3D, a demo app with the R5 wave pebble as a glass stone on Vulkan that you can throw around (13 Dec 2026): the owner's choices, how the stone comes from the pebble generator, rendering, physics (Jolt) and input, and open questions. The mockup is playable in a browser; serve the repository root to open it. Not built yet.
+WavePebble 3D, a demo app with the R5 wave pebble as a glass stone on Vulkan that you can throw around (13 Dec 2026): the owner's choices, how the stone comes from the pebble generator, rendering, physics (Jolt) and input, and open questions. The mockup is playable in a browser; serve the repository root to open it. Built.
 
 ## `tracker-window-mockup/`
 
-A tidier Tracker window (29 Dec 2026): quiet headings, higher rows, the selection as a band, a status line, and scroll bars only when needed. Its `README.md` has the owner's choices and what changes in which class. Not built yet.
+A tidier Tracker window (29 Dec 2026): quiet headings, higher rows, the selection as a band, a status line, and scroll bars only when needed. Its `README.md` has the owner's choices and what changes in which class. Built on 29 Dec 2026.
 
 ## `mastodon-mockup/`
 
-Postan, a Mastodon client in R5's own look (29 Dec 2026): the list with the timeline, the side that opens on a click, writing, notifications, the menus, and Mastodon's own words in three languages. Its `README.md` has the owner's choices, the facts about the API and what R5 already has. Not built yet.
+Postan, a Mastodon client in R5's own look (29 Dec 2026): the list with the timeline, the side that opens on a click, writing, notifications, the menus, and Mastodon's own words in three languages. Its `README.md` has the owner's choices, the facts about the API and what R5 already has. Built: Postan is in Appsolutely.
 
 ## `SNAP.md` and `snap-mockup/`
 
-Window snapping (24 Dec 2026, #4878): halves and quarters at the edges of the screen, the bar with layouts at the top edge, the keys, the area without the Deskbar, how it is drawn with and without a GPU, and the box Windows on the Desktop and Deskbar page. It has the owner's choices, what exists, and the steps with their tests. Not built yet.
+Window snapping (24 Dec 2026, #4878): halves and quarters at the edges of the screen, the bar with layouts at the top edge, the keys, the area without the Deskbar, how it is drawn with and without a GPU, and the box Windows on the Desktop and Deskbar page. It has the owner's choices, what exists, and the steps with their tests. Step 1 has code (section 12 of the document); the other steps do not.

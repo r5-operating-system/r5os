@@ -5,7 +5,7 @@
 
 R5's own design for display scaling (HiDPI, fractional, per monitor). The owner chose it on 12 Dec 2026, in nine questions (V1 to V9 below). It is not a port of RenkuOS/Source #1228. That draft takes the font-size route, and the research on it is in the git-ignored `generated/RENKU-1228-SCALING.md`. This design follows "Scaling later" in `docs/APP-SERVER-GPU-DRAWING.md` (15 Nov 2026), which kept a scale factor open in Skia and the compositor for this work.
 
-Each phase below gets a brief of its own. Phases 1 to 3 are written (24 Dec 2026); how they work is in "Phase 1 as built", "Phase 2 as built" and "Phase 3 as built" at the end. Phases 4 and 5 are design only.
+Each phase below gets a brief of its own. All five are built (24 and 25 Dec 2026); how they work is in the parts "Phase … as built" at the end, and for phase 5, how a program deals with a larger desktop, in `CHANGELOG.md` (25 Dec 2026).
 
 Mockup: `docs/design/scaling-mockup/display-scale.html`. It shows the Display page with the Scale menu open in two states: frosted glass with a GPU, and the plain theme panel without one.
 

@@ -3,7 +3,7 @@
 
 # The Deskbar menu: search, pinned apps, recent, All apps and the account
 
-Status: design, 18 Dec 2026, with the owner's choices. Nothing is built. Mockups are in `deskbar-menu/`: `menu.png` (all boards and the notes, from `menu.html`), and real-size pictures on R5 screenshots: `light-glass.png`, `light-allapps.png`, `dark.png`, `dark-allapps.png` (from the HTML files of the same name). `account-variants.html` keeps the account layouts that were tried and not chosen.
+Status: design, 18 Dec 2026, with the owner's choices. **Built** in #5697 (19 Dec 2026, `distro/desktop/src/apps/deskbar/DeskbarMenuPanel.cpp`). Mockups are in `deskbar-menu/`: `menu.png` (all boards and the notes, from `menu.html`), and real-size pictures on R5 screenshots: `light-glass.png`, `light-allapps.png`, `dark.png`, `dark-allapps.png` (from the HTML files of the same name). `account-variants.html` keeps the account layouts that were tried and not chosen.
 
 ## What changes
 

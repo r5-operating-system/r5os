@@ -91,6 +91,8 @@ Earlier, 16 Nov 2026: not inside the Bluetooth steps (option B is for USB contro
 
 ## 6. As built (step 8, 17 Nov 2026, while the owner slept; open to change)
 
+Tested on a computer on 18 Nov 2026: a DualSense over USB (buttons, sticks, rumble, triggers and motion) and an 8BitDo M30 over USB and Bluetooth. Not tested on a computer: the DualSense over Bluetooth, the DualShock 4, the DualSense Edge, and the Switch and Xbox controllers (`docs/changelog/2026-W47.md`).
+
 The first part of option B: steps 1 to 4 of section 5 without the battery in Deskbar. Calls and limits are in `docs/LIBR5.md`, "Game Kit"; the page in `docs/SETTINGS.md`, "Game controllers".
 
 - **RenkuOS fixes.** `244bf43292` (libdevice, `distro/game/kit/Joystick.cpp`) and `823649eb6e` (hid_shared and `joystick_driver.h`) by atomozero, read from the RenkuOS repository and taken as they are. Both MIT, on Haiku files, signed off; credited in `THIRD_PARTY_NOTICES.md` and `docs/LICENSING.md`.
