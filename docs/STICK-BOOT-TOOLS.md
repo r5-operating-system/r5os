@@ -6,7 +6,7 @@ The scripts in `distro/graphics/boot/` (`check`, `check.sh`, `boot-next`, `boot2
 
 `boot-next i8` (`plant-m10-stick.sh i8`) is the I8 stick for Intel graphics: one start on the AMD laptop and six on the Intel laptop (`docs/design/INTEL-GPU-PLAN.md`, "The I8 stick"). `boot-next` runs `check` itself, notes a start that froze and goes on with the next. Results are in `~/i8`, `~/p6/i5` and `~/p6/i6`.
 
-`plant-m10-stick.sh amd` is the stick with AMD's own driver, and `amd-next` its command: which driver runs, its log, and the change between the two drivers (`docs/design/gpu-linux-core/AMD-START.md`, "The stick").
+`plant-m10-stick.sh amd` is the stick with AMD's own driver, and `amd-next` its command: which driver runs, its log, the change between the two drivers, and `amd-next video` for the engine that decodes video (`docs/design/gpu-linux-core/AMD-START.md`, "The stick").
 
 ## Where they come from
 

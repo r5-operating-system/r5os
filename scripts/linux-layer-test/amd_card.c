@@ -119,8 +119,14 @@ static int sFarCount;
 static uint32_t sSmuHigh, sSmuLow;
 static uint64_t sPspRing;
 static uint32_t sPspWords;
+/* where the driver is with each ring for video */
+static uint32_t sVideoEnd[4];
+/* what the registers of the engine that decodes hold */
 static struct {
-	int security, power, packets, copies, tables, screen;
+	uint32_t low, high, third, value, table, piece_low, piece_high;
+} sDecode;
+static struct {
+	int security, power, packets, copies, tables, screen, films;
 } sCounts;
 
 /* host.c, host_user.c */
@@ -220,6 +226,57 @@ get(uint64_t address)
 	uint32_t* place = card_memory(address);
 
 	return place != NULL ? __atomic_load_n(place, __ATOMIC_ACQUIRE) : 0;
+}
+
+
+/* a table of a program is in video memory or in the computer's */
+static void*
+entry_memory(uint64_t entry)
+{
+	const uint64_t address = entry & 0xffffffffffc0ull;
+
+	if ((entry & 2) != 0)
+		return system_memory(address);
+	if (address - VIDEO < VIDEO_SIZE)
+		return sVideo + (address - VIDEO);
+	wrong("a program's table is in no memory", entry);
+	return NULL;
+}
+
+
+/*	Memory of the program with that number, through its own tables: four of them,
+	nine bits each. "rights" are those the entry must have, and no others of the
+	two for reading and writing when "only" says so. */
+static uint32_t*
+program_memory(uint32_t number, uint64_t address, uint32_t rights, bool only)
+{
+	uint64_t entry;
+	uint64_t* table;
+	int shift;
+
+	if (number == 0)
+		return card_memory(address);
+	entry = (uint64_t)sRegisters[HUB + 0x72c + number * 2] << 32
+		| sRegisters[HUB + 0x72b + number * 2];
+	for (shift = 39; shift >= 12; shift -= 9) {
+		table = entry_memory(entry);
+		if (table == NULL)
+			return NULL;
+		entry = table[address >> shift & 0x1ff];
+		if ((entry & 1) == 0) {
+			wrong("a program has nothing at that address", address);
+			return NULL;
+		}
+		if (shift == 12 || (entry >> 54 & 1) != 0)
+			break;
+	}
+	if ((entry & rights) != rights || (only && (entry & 0x60) != rights)) {
+		wrong("a program has other rights there", entry);
+		return NULL;
+	}
+	table = entry_memory(entry & ~0xffcull);
+	return table == NULL ? NULL
+		: (uint32_t*)((char*)table + (address & ((1ull << shift) - 1)));
 }
 
 
@@ -443,6 +500,11 @@ write_register(uint32_t index, uint32_t value)
 		|| (index >= DCN + 0xa1 && index <= DCN + 0xa5
 			&& (index & 1) != (DCN & 1)))
 		sRegisters[index + 1] = (value >> 8 & 1) << 31;
+	/* the driver sets the end of a ring for video in a register too */
+	for (i = 0; i < 4; i++) {
+		if (kVideo[i].kind != PHOTO && index == kVideo[i].at + 1)
+			sVideoEnd[i] = value;
+	}
 	/* a flush of addresses is done at once */
 	if (index >= GC0 + 0x8a3 && index <= GC0 + 0x8b4)
 		sRegisters[index + 0x12] = value & 0xffff;
@@ -493,7 +555,16 @@ host_register_write(volatile void* address, unsigned long long value,
 	unsigned int size)
 {
 	long index = index_of(address);
+	unsigned long doorbell = (volatile char*)address - sDoorbells;
+	int i;
 
+	for (i = 0; i < 4; i++) {
+		if (index < 0 && doorbell == kVideo[i].doorbell * 4) {
+			pthread_mutex_lock(&sLock);
+			sVideoEnd[i] = value;
+			pthread_mutex_unlock(&sLock);
+		}
+	}
 	if (index < 0) {
 		switch (size) {
 			case 1:
@@ -737,17 +808,74 @@ run(struct queue* queue, uint64_t base, uint32_t size, uint64_t at, uint64_t end
 }
 
 
-/* the register that the video engine itself calls "index" */
-static void
+/*	A job for the engine that decodes. It makes no picture: a message with
+	AMD_CARD_WAITS in it keeps the engine until another word is there, and "write a
+	word" does that. False: the engine waits. */
+static bool
+run_film(uint32_t count)
+{
+	const uint32_t table = sDecode.table;
+	const uint64_t start = (uint64_t)sDecode.piece_high << 32 | sDecode.piece_low;
+	uint32_t* place;
+	uint32_t i, what, value;
+
+	for (i = 0; i < count; i += 2) {
+		/* no program can write what the card runs */
+		place = program_memory(table, start + i * 4, 0x20, true);
+		if (place == NULL)
+			return true;
+		what = __atomic_load_n(place, __ATOMIC_ACQUIRE);
+		value = __atomic_load_n(place + 1, __ATOMIC_ACQUIRE);
+		switch (what) {
+			case 0x504:
+				sDecode.low = value;
+				continue;
+			case 0x505:
+				sDecode.high = value;
+				continue;
+			case 0x54c:
+				sDecode.third = value;
+				continue;
+			case 0x506: case 0x53f: case 0x81ff:
+				continue;
+			case 0x503:
+				break;
+			default:
+				wrong("a job for video writes to that register", what);
+				return true;
+		}
+		if (value >> 31 != 0 || (value & 1) != 0) {
+			wrong("a job for video has a command of the kernel", value);
+			return true;
+		}
+		if (value >> 1 != 0 && value >> 1 != 0x800)
+			continue;
+		place = program_memory(table, (uint64_t)sDecode.high << 32 | sDecode.low,
+			value == 0 ? 0x20 : 0x40, false);
+		if (place == NULL)
+			continue;
+		if (value != 0)
+			__atomic_store_n(place, sDecode.third, __ATOMIC_RELEASE);
+		else if (__atomic_load_n(place, __ATOMIC_ACQUIRE) == AMD_CARD_WAITS)
+			return false;
+	}
+	if (table != 0)
+		sCounts.films++;
+	return true;
+}
+
+
+/*	The register that the video engine itself calls "index". False: the engine is
+	not done with that. */
+static bool
 video_register(uint32_t index, uint32_t value)
 {
-	static uint32_t sLow, sHigh, sValue;
 	uint64_t address;
 	uint32_t i;
 
 	if (index >= 0xc000) {
 		write_register(VIDEO1 + index - 0xc000, value);
-		return;
+		return true;
 	}
 	if (index >= 0x4000) {
 		uint32_t* photo = sRegisters + VIDEO0 + 0x80;
@@ -765,25 +893,39 @@ video_register(uint32_t index, uint32_t value)
 				}
 			}
 		}
-		return;
+		return true;
 	}
 	switch (index) {
 		case 0x1fd:
-			sValue = value;
+			sDecode.value = value;
 			break;
 		case 0x504:
-			sLow = value;
+			sDecode.low = value;
 			break;
 		case 0x505:
-			sHigh = value;
+			sDecode.high = value;
 			break;
 		case 0x503:
 			if ((value & 0xfffffff) == 0)
-				put((uint64_t)sHigh << 32 | sLow, sValue);
+				put((uint64_t)sDecode.high << 32 | sDecode.low, sDecode.value);
 			if ((value & 0xfffffff) == 2)
 				interrupt(0x10, 124, 0);
+			if ((value & 0xfffffff) == 8)
+				write_register(sDecode.low >> 2, sDecode.high);
 			break;
+		case 0x1e1:
+			sDecode.table = value & 0xf;
+			break;
+		case 0x5a7:
+			sDecode.piece_low = value;
+			break;
+		case 0x5a6:
+			sDecode.piece_high = value;
+			break;
+		case 0x1e2:
+			return run_film(value);
 	}
+	return true;
 }
 
 
@@ -793,8 +935,7 @@ look_at_video(const struct video_ring* ring)
 	uint64_t base = (uint64_t)sRegisters[ring->high] << 32 | sRegisters[ring->low];
 	uint32_t size = sRegisters[ring->size];
 	uint32_t at = sRegisters[ring->at];
-	uint32_t end = __atomic_load_n((uint32_t*)(sDoorbells + ring->doorbell * 4),
-		__ATOMIC_ACQUIRE);
+	uint32_t end = sVideoEnd[ring - kVideo];
 
 	#define WORD(n) get(base + (at + (n)) % size * 4)
 	if (ring->kind == DECODE)
@@ -817,15 +958,14 @@ look_at_video(const struct video_ring* ring)
 				put((uint64_t)WORD(2) << 32 | WORD(1), WORD(3));
 			if (word == 4)
 				interrupt(0x10, ring->doorbell == 0x1f2 ? 119 : 120, 0);
-		} else if (word >> 28 == 0)
-			video_register(word & 0x3ffff, WORD(1));
-		else if (ring->kind == PHOTO && word >> 28 == 7)
+		} else if (word >> 28 == 0) {
+			if (!video_register(word & 0x3ffff, WORD(1)))
+				break;
+		} else if (ring->kind == PHOTO && word >> 28 == 7)
 			interrupt(0x10, 153, 0);
 		at = (at + length) % size;
 	}
-	sRegisters[ring->at] = end;
-	if (ring->kind != PHOTO)
-		sRegisters[ring->at + 1] = end;
+	sRegisters[ring->at] = at;
 	#undef WORD
 }
 
@@ -990,7 +1130,7 @@ write_table(void)
 	uint8_t* table = (uint8_t*)sVideo + VIDEO_SIZE - TABLE;
 	uint8_t* parts = table + 0x100;
 	uint8_t* at = parts + 80;
-	unsigned int i, j;
+	unsigned int i, j, length;
 
 	*(uint16_t*)(at + 0) = 0;
 	*(uint16_t*)(at + 2) = sizeof(kParts) / sizeof(kParts[0]);
@@ -1008,13 +1148,24 @@ write_table(void)
 	*(uint16_t*)(parts + 6) = at - parts;
 	*(uint16_t*)(parts + 12) = 1;
 	*(uint16_t*)(parts + 16) = 0x100 + 80;
+	length = at - parts;
+	if (amd_card_video() == AMD_CARD_NO_ENGINE) {
+		/* the list of what is turned off for good: the engine for video */
+		*(uint16_t*)(parts + 4) = 3;
+		memcpy(at, "HARV", 4);
+		*(uint16_t*)(at + 8) = 12;
+		*(uint16_t*)(table + 28) = at - table;
+		*(uint16_t*)(table + 30) = sum(at, 8 + 32 * 4);
+		*(uint16_t*)(table + 32) = 8 + 32 * 4;
+		at += 8 + 32 * 4;
+	}
 
 	*(uint32_t*)table = 0x28211407;
 	*(uint16_t*)(table + 4) = 1;
 	*(uint16_t*)(table + 10) = at - table;
 	*(uint16_t*)(table + 12) = 0x100;
-	*(uint16_t*)(table + 14) = sum(parts, at - parts);
-	*(uint16_t*)(table + 16) = at - parts;
+	*(uint16_t*)(table + 14) = sum(parts, length);
+	*(uint16_t*)(table + 16) = length;
 	*(uint16_t*)(table + 8) = sum(table + 10, at - table - 10);
 }
 
@@ -1045,7 +1196,8 @@ read_firmware(const char* path, void** data, unsigned long* size)
 	char own[512];
 
 	snprintf(own, sizeof(own), "%s%s", getenv("FIRMWARE"), name);
-	*data = whole_file(own, size);
+	*data = amd_card_video() == AMD_CARD_NO_FILE && strstr(name, "_vcn") != NULL ? NULL
+		: whole_file(own, size);
 	fprintf(stderr, "card: firmware%s: %s\n", name, *data != NULL ? "yes" : "no");
 	return *data != NULL ? 0 : -ENOENT;
 }
@@ -1160,6 +1312,27 @@ amd_card_has_screen(void)
 	const char* screen = getenv("SCREEN");
 
 	return screen == NULL || strcmp(screen, "0") != 0;
+}
+
+
+int
+amd_card_video(void)
+{
+	const char* video = getenv("VIDEO");
+
+	return video == NULL ? 0 : atoi(video);
+}
+
+
+int
+amd_card_films(void)
+{
+	int films;
+
+	pthread_mutex_lock(&sLock);
+	films = sCounts.films;
+	pthread_mutex_unlock(&sLock);
+	return films;
 }
 
 
