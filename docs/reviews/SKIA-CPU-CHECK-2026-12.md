@@ -1,6 +1,6 @@
 # Skia CPU - review
 
-Code review of PR #4939 (`aea7121aab9`, diff `aea7121aab9^1..aea7121aab9`). Static inspection only; no builds or runtime tests were run.
+Code review of PR #4939 (`0dbdfb3132c`, diff `0dbdfb3132c^1..0dbdfb3132c`). Static inspection only; no builds or runtime tests were run.
 
 `SkiaRasterBlend.cpp` matches `kR5BlendSkSL` and `kR5GradientSkSL` across all blend modes, gradient types, alpha 0/255 endpoints, coverage/mask paths, and row ends (no `wrong drawing` findings). `DrawPause` preserves user clipping, draw state, and alpha mask geometry across pauses and invalidates moved or re-clipped windows; the GPU failure ladder terminates in at most two restarts without looping.
 

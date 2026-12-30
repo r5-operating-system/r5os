@@ -1,6 +1,6 @@
 # Review of PR #5000: Installer step 1
 
-- **PR reviewed:** `r5-operating-system/r5os#5000` ("Installer - a new installer that can erase a disk and set up your account"), head commit `a6413f2f2423` (`claude/installer-build-9e647b`).
+- **PR reviewed:** `r5-operating-system/r5os#5000` ("Installer - a new installer that can erase a disk and set up your account"), head commit `5afc6a917f85` (`claude/installer-build-9e647b`).
 - **Scope:** Code review only. No code in PR #5000 was modified, built, or booted.
 - **Specification checked against:** `AGENTS.md`, `docs/design/INSTALLER.md` (including section 0 and section 15), `docs/design/installer-mockup/installer.html` and `screens/n0`–`n6`, `n4a`, `n5e`, `docs/LIBR5.md`, `docs/APPEARANCE-KIT.md`, `docs/r5book/`, and Haiku's storage/VFS/installer implementation.
 

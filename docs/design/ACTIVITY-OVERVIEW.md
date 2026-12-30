@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Activity Monitor: what the graphics card does
 
-A design, 30 Dec 2026. **The owner said yes to the mockup, and the code is written** (see As built). The inventory was read in the source at `aa195a4997`, before the change. It adds to `GPU-SENSORS.md`, whose decisions stay.
+A design, 30 Dec 2026. **The owner said yes to the mockup, and the code is written** (see As built). The inventory was read in the source at `0d11435923`, before the change. It adds to `GPU-SENSORS.md`, whose decisions stay.
 
 Mockup: [`activitymonitor-mockup/overview.html`](activitymonitor-mockup/overview.html), pictures in `activitymonitor-mockup/shots/`. All numbers in it are made up.
 

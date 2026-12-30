@@ -311,7 +311,7 @@ After those frames, `syslog` (the file after the rotate) prints `fence timeout` 
 
 `vkQueueWaitIdle` waits on the job's sync object. The object is signalled in `r5_gpu_eop()` (`distro/graphics/src/add-ons/kernel/drivers/graphics/r5gpu/r5_gpu_core.cpp`). That function reads the user fence and then wakes every waiter.
 
-The only thread that calls it on a timer is `gpu_retire_thread` in the same file (line 325 on `origin/main` `a7670e3f73`). It sleeps here:
+The only thread that calls it on a timer is `gpu_retire_thread` in the same file (line 325 on `origin/main` `529c83a630`). It sleeps here:
 
 ```
 acquire_sem_etc(sRetireSem, 1, B_RELATIVE_TIMEOUT, 1000000);

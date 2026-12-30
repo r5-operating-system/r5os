@@ -5,7 +5,7 @@
 
 Drag a window to an edge of the screen and it takes half of it; drag it to a corner and it takes a quarter. At the top edge a small bar shows the layouts to choose from. The feature was agreed with the owner in [#4878](https://github.com/r5-operating-system/r5os/issues/4878) on 4 Dec 2026. [#3741](https://github.com/r5-operating-system/r5os/issues/3741) (Haiku #19900) asks for the same thing with Ctrl+Alt.
 
-The owner approved this design on 24 Dec 2026. Step 1 has code since that day (section 12); the other steps do not. Nothing is measured yet. File and line numbers are those of `main` at 7910debfea.
+The owner approved this design on 24 Dec 2026. Step 1 has code since that day (section 12); the other steps do not. Nothing is measured yet. File and line numbers are those of `main` at eedb92bc75.
 
 Mockup: `docs/design/snap-mockup/`. `index.html` shows every picture, and the PNG files are drawn from it.
 

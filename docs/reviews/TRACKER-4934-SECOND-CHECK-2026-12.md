@@ -1,15 +1,15 @@
 <!-- SPDX-License-Identifier: MIT -->
 <!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors -->
 
-# Second check: #4935 fixes in PR #4934 (`r5/tracker-grid` @ `19217852fab`)
+# Second check: #4935 fixes in PR #4934 (`r5/tracker-grid` @ `48d8a58b639`)
 
-Checked commits `82639966b5a` and `19217852fab` on `r5/tracker-grid` against all 32 findings from PR #4935 (`docs/reviews/TRACKER-4934-2026-12.md`). Code read only; nothing built or booted.
+Checked commits `8e7cbb70a99` and `48d8a58b639` on `r5/tracker-grid` against all 32 findings from PR #4935 (`docs/reviews/TRACKER-4934-2026-12.md`). Code read only; nothing built or booted.
 
 **Totals:** 29 `fixed`, 1 `partly fixed` (`O4`), 2 `fixed but a new bug` (`Q3`, `Q5`), 0 `not fixed`. All 4 data-loss findings (`F1`, `F2`, `F3`, `O1`) are fixed. No new bugs were found in `FSUndoRedo.cpp`, `FSUtils.cpp`, `DiskQueue.cpp`, or `PoseView.cpp`.
 
 ## Status of all 32 findings from #4935
 
-| id | status | file:line (`19217852fab`) | note |
+| id | status | file:line (`48d8a58b639`) | note |
 |----|--------|---------------------------|------|
 | F1 | fixed | `FSUtils.cpp:2776, 2799`, `FSUndoRedo.cpp:357, 653` | `MoveItem` calls `undo.SetTarget(ref, now)` after `MoveTo`/`RecursiveMove`, so Undo moves the Keep both / Trash target, not the pre-existing file. |
 | F2 | fixed | `FSUtils.cpp:2270, 2372, 2817-2820` | `CopyFolder` sets `*_made` only after `CreateDirectory` succeeds or `kMerge` opens the folder; `MoveItem` sets `*created = made`. |
@@ -46,7 +46,7 @@ Checked commits `82639966b5a` and `19217852fab` on `r5/tracker-grid` against all
 
 ## New findings introduced by the #4935 fixes
 
-| id | severity | file:line (`19217852fab`) | trigger | what happens | proposed fix | confirmed or plausible |
+| id | severity | file:line (`48d8a58b639`) | trigger | what happens | proposed fix | confirmed or plausible |
 |----|----------|---------------------------|---------|--------------|--------------|------------------------|
 | N1 | crash or hang | `distro/apps/quickpreview/PreviewWindow.cpp:711, 724, 779` (`haiku/src/system/kernel/port.cpp:446, 1561`) | Preview any text file or styled document whose `"plain"` or `"styled"` payload exceeds ~255 KiB (up to `kMaxPlainText` = 4 MiB). | `_LoadThread` copies up to 4 MiB into `BMessage result` via `result.AddData(...)` and sends it over a kernel port (`job->target.SendMessage(&result)`). Haiku rejects port messages larger than `PORT_MAX_MESSAGE_SIZE` (`256 * 1024`) with `B_BAD_VALUE`. `_Loaded` never runs, so `fLoading` stays `true` forever and Quick Preview is permanently stuck (arrow keys and new Space presses never start another load until the window is closed). | Pass a heap-allocated `BMallocIO*` / `BString*` via `result.AddPointer(...)` (same pattern as `BBitmap*`), deleting it if `SendMessage` fails. | confirmed |
 | N2 | wrong result | `distro/apps/quickpreview/PreviewWindow.cpp:707-730` | Preview an empty plain-text file (`0` bytes, `text/plain`). | `styled.BufferLength() > 0` and `st.st_size > 0` are both false, so `done` stays `false` and `kind` falls back to `kOther`, showing a generic icon instead of an empty text view. | When `plainType && st.st_size == 0`, set `done = true` (empty text) and let `_Loaded` show the empty `fText` view. | confirmed |

@@ -363,7 +363,7 @@ public:
 		// 6 Dec 2026 (audit A1-1): this runs inside a message, with the
 		// Desktop's read lock and the window's parallel access held, so
 		// it never waits here with them. 7 Dec 2026 (lead's review of
-		// 4919c5f3712): the memory guard of one long message (a long
+		// da2664d6e24): the memory guard of one long message (a long
 		// BPicture, the app_quit_stress blocker) waits between two of its
 		// drawing calls with those locks let go (_PauseAndWait()); a
 		// message that cannot let go of them waits after it

@@ -101,7 +101,7 @@ This is the sequence in the code after the test scaffolding came out. The 08:11 
 7. Before the ME is unhalted, the driver reads those registers back. Every mismatch is logged as `GFX9 ring contract:`. A mismatch restores the ring and does not ring the doorbell. `VM_L2_CNTL` is compared with mask `0x03fc0103` and expected `0x00080003`, which is the set of bits step 5 writes. `SH_MEM_BASES` is in that readback as well. The doorbell range upper is written `0x0ffffffc` and is not part of the readback mask.
 8. One doorbell of write pointer 914. Success leaves the CP and MEC running.
 
-The fence page is not cleared as a page. Programming the ring stores 0 at `+256` (read-pointer writeback, 64 bit) and `+512` (poll, 64 bit). Since the owner OK of 20 Nov 2026 it also stores 0 at `+2048` (user fence, 64 bit) and `+2064` (irq fence, 32 bit), before the same visible flush of that page. The cond-exec dword at `+2080` is not written. The sequence slot at `+1088` is not cleared here. `r5_next_sequence` returns one more than the low 32 bits it finds, and K1, the K2 DMA and the K2 indirect buffer each take one. A zero page ends at 3 (sticks 60 and 62). All ones wrap in those 32 bits, so the first boot ends at 2 and each later boot that keeps the page adds 3: stick 64 was 2, then 5, 8 and 11. Stick 61 ended at 16843012 (`0x01010104`, three above `0x01010101`). Stick 63 ended at 3132733624 (`0xBABABAB8`). On every stick 64 boot the user fence read `0xffffffffffffffff` before any user job. The first pipeline sync waits for 0 there. Stick 65 (20 Nov 2026, merge `3aa387f809` of #4475) booted it on the 5625U: on all five `boot-next m13f` boots K1 was ok, scratch `0xDEADBEEF` landed and the K2 fence landed. The first boot started at sequence 16777218, so the page still held old values, and RADV did not stall.
+The fence page is not cleared as a page. Programming the ring stores 0 at `+256` (read-pointer writeback, 64 bit) and `+512` (poll, 64 bit). Since the owner OK of 20 Nov 2026 it also stores 0 at `+2048` (user fence, 64 bit) and `+2064` (irq fence, 32 bit), before the same visible flush of that page. The cond-exec dword at `+2080` is not written. The sequence slot at `+1088` is not cleared here. `r5_next_sequence` returns one more than the low 32 bits it finds, and K1, the K2 DMA and the K2 indirect buffer each take one. A zero page ends at 3 (sticks 60 and 62). All ones wrap in those 32 bits, so the first boot ends at 2 and each later boot that keeps the page adds 3: stick 64 was 2, then 5, 8 and 11. Stick 61 ended at 16843012 (`0x01010104`, three above `0x01010101`). Stick 63 ended at 3132733624 (`0xBABABAB8`). On every stick 64 boot the user fence read `0xffffffffffffffff` before any user job. The first pipeline sync waits for 0 there. Stick 65 (20 Nov 2026, merge `b1b9b92f0b` of #4475) booted it on the 5625U: on all five `boot-next m13f` boots K1 was ok, scratch `0xDEADBEEF` landed and the K2 fence landed. The first boot started at sequence 16777218, so the page still held old values, and RADV did not stall.
 
 The ring is off unless `/boot/system/settings/kernel/drivers/radeon_hd` contains `gfx9_ring true`. Userland `load_driver_settings("radeon_hd")` opens `B_USER_SETTINGS_DIRECTORY` plus `/kernel/drivers/` plus the driver name (`src/system/libroot/os/driver_settings.cpp`). The image does not ship that file. Tonga through Vega 20 are not claimed. The IP-discovery row is not compiled in. A DCN chip with no boot framebuffer returns `B_ERROR` from `radeon_hd_init`. `device_open` returns that error. `AccelerantHWInterface` then asks for the next graphics device, and once the index passes the published devices it opens VESA or the framebuffer.
 
@@ -465,27 +465,27 @@ The R5 command-submit ioctl has no GDS chunk, so the six values are 0. That is t
 
 | # | Linux | R5 | Setting | Commit |
 |---|---|---|---|---|
-| H1 | `gfxhub_v1_0_program_invalidation` | read of engines 0 and 17 always; write of all 18 engines after VMID setup | `gfx9_inv_range` on unless the line says false | `b5c0df3d66` |
-| H2 | `init_tlb_regs` | the value already matches the field set | none | `2a619add46` names |
-| H3 | `init_cache_regs` | already written | none | `2a619add46` names |
-| H4 | `init_system_aperture_regs` | AGP base 0, identity offsets 0, migration retry. AGP bot and top are not written | `gfx9_hub_linux` off | `6226ff8f85` |
+| H1 | `gfxhub_v1_0_program_invalidation` | read of engines 0 and 17 always; write of all 18 engines after VMID setup | `gfx9_inv_range` on unless the line says false | `b25e196098` |
+| H2 | `init_tlb_regs` | the value already matches the field set | none | `672e6c9df3` names |
+| H3 | `init_cache_regs` | already written | none | `672e6c9df3` names |
+| H4 | `init_system_aperture_regs` | AGP base 0, identity offsets 0, migration retry. AGP bot and top are not written | `gfx9_hub_linux` off | `fde3a3132f` |
 | H5 | `enable_system_domain` | VMID 0 stays the K2 contract | none | unchanged |
-| H6 | `disable_identity_aperture` | the physical offsets are the hub setting | `gfx9_hub_linux` off | `6226ff8f85` |
-| H7 | `setup_vmid_config` | VMIDs 1–15 | `gfx9_vmids` off | `06480f993f` |
+| H6 | `disable_identity_aperture` | the physical offsets are the hub setting | `gfx9_hub_linux` off | `fde3a3132f` |
+| H7 | `setup_vmid_config` | VMIDs 1–15 | `gfx9_vmids` off | `d2e9f225ae` |
 | J1 | pipeline sync | unchanged | none | — |
 | J2 | `emit_vm_flush` | 26 dwords, unchanged | none | — |
-| J3 | fence after the VM flush | `RELEASE_MEM` then the job takes the next sequence | `gfx9_flush_fence` off | `98b0f8dd21` |
-| J4 | two `SWITCH_BUFFER` after that fence | they move with J3 | `gfx9_flush_fence` off | `98b0f8dd21` |
-| J5 | `COND_EXEC` and the DE meta | `COND_EXEC` only. The meta needs `AMDGPU_IB_FLAG_PREEMPT` and the CSA | `gfx9_cond_exec` off | `0dd5c153b6` |
+| J3 | fence after the VM flush | `RELEASE_MEM` then the job takes the next sequence | `gfx9_flush_fence` off | `b49632fb70` |
+| J4 | two `SWITCH_BUFFER` after that fence | they move with J3 | `gfx9_flush_fence` off | `b49632fb70` |
+| J5 | `COND_EXEC` and the DE meta | `COND_EXEC` only. The meta needs `AMDGPU_IB_FLAG_PREEMPT` and the CSA | `gfx9_cond_exec` off | `28e815fb01` |
 | J6 | HDP flush | no packet on this APU, same as Linux | none | — |
-| J7 | `dma_fence_context_alloc` | a counter that only goes up. 0 is the kernel | always | `c7304b3ae0` |
+| J7 | `dma_fence_context_alloc` | a counter that only goes up. 0 is the kernel | always | `59705e78d0` |
 | J8 | frame, user fence, ring fence | unchanged when the new settings are off | none | — |
-| J9 | `emit_gds_switch` | four `WRITE_DATA`s, once, sizes 0 | `gfx9_gds_switch` off | `cbee68e33d` |
+| J9 | `emit_gds_switch` | four `WRITE_DATA`s, once, sizes 0 | `gfx9_gds_switch` off | `617c76e9e7` |
 | J10 | `emit_mem_sync` | IB flags stay rejected | none | — |
-| J11 | `emit_pasid_mapping` | one PASID per open, LUT write when it changes | always | `040026c7c9` |
-| P1 | `amdgpu_vmid_grab` | the allocator is tested and not called | not read | `52a1f44b64` |
-| P2 | root and PASID per file | PASID is J11. The root is still one | not read | `040026c7c9`, `52a1f44b64` |
-| P3 | `amdgpu_vm_clear_freed` | VRAM offset waits for the next flush fence | `gfx9_deferred_free` off | `64f47ab138` |
+| J11 | `emit_pasid_mapping` | one PASID per open, LUT write when it changes | always | `674841eaed` |
+| P1 | `amdgpu_vmid_grab` | the allocator is tested and not called | not read | `b7e4434253` |
+| P2 | root and PASID per file | PASID is J11. The root is still one | not read | `674841eaed`, `b7e4434253` |
+| P3 | `amdgpu_vm_clear_freed` | VRAM offset waits for the next flush fence | `gfx9_deferred_free` off | `1f41b75c8f` |
 
 ## GFXHUB invalidation range (fixed)
 

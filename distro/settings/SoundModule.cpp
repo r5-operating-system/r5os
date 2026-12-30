@@ -979,7 +979,7 @@ SoundView::_SetInitialVisibility()
 /*!	One label column on Output and Input, as wide as the widest label and
 	without extra space, so the controls of both tabs start at one x (the
 	File types page's way). Weight 0 alone left Input's label column wider
-	(lead's QEMU shots of 79e605440e: controls at x 657 against 496), so the
+	(lead's QEMU shots of 2ecd1a5ac9: controls at x 657 against 496), so the
 	column also gets that width as its maximum.
 */
 void

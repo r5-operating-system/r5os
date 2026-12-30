@@ -41,7 +41,7 @@ Earlier decisions (24 Nov 2026, #4597) stay: GPU only; for R5 and outside author
 
 Decision 6 changes a sentence of `docs/GPU-ARCHITECTURE.md`: "A new backend starts only when there is hardware to test it on." The first pull request of the kit changes it there.
 
-## What exists (28 Dec 2026, `main` at 77058a618b)
+## What exists (28 Dec 2026, `main` at bd5b686d2c)
 
 | Part | Exists | Missing | Needs a card |
 |---|---|---|---|
