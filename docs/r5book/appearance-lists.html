@@ -173,7 +173,7 @@ sources-&gt;AddUnder(inbox, account);</pre>
 
 			<div class="member"><div class="sig">BSummaryListView(const char* name, list_view_type type = B_SINGLE_SELECTION_LIST);</div></div>
 			<div class="member"><div class="sig">void SetRowLayout(summary_list_layout layout);
-summary_list_layout RowLayout() const;</div><p><code class="inline">B_SUMMARY_TWO_LINES</code> or <code class="inline">B_SUMMARY_COMPACT</code>. The names keep <code class="inline">BView::SetLayout()</code> visible.</p></div>
+summary_list_layout RowLayout() const;</div><p><code class="inline">B_SUMMARY_TWO_LINES</code>, <code class="inline">B_SUMMARY_COMPACT</code> or, since 30 Dec 2026, <code class="inline">B_SUMMARY_ONE_LINE</code>: an icon, the title and at the right the detail, for a short list of things to choose from. The names keep <code class="inline">BView::SetLayout()</code> visible.</p></div>
 			<div class="member"><div class="sig">int32 AddHoverAction(BMessage* message, const BBitmap* icon, const char* toolTip,
 	const BBitmap* alternateIcon = NULL, const char* alternateTip = NULL);
 void SetHoverActionEnabled(int32 action, bool enabled);

@@ -572,6 +572,14 @@ Location: `distro/airplay`.
 
 Copyright, URLs, and what was not copied (AirPlay 2 pairing, NQPTP, FairPlay) are in `distro/airplay/THIRD_PARTY.md`.
 
+### Play on a TV (cast_server)
+
+Location: `distro/cast`.
+
+R5's own code, MIT. The numbers of the seven fields of a message come from `cast/common/channel/proto/cast_channel.proto` of [Open Screen](https://chromium.googlesource.com/openscreen/), commit `7113726c`. Copyright 2019 The Chromium Authors. License: BSD-3-Clause, text `LICENSES/BSD-3-Clause.txt`. No other code of it is used, and Google's Cast SDK is not used. Details: `distro/cast/THIRD_PARTY.md`.
+
+Chromecast and Google Cast are trademarks of Google LLC.
+
 ### SMB client library
 
 Location: `distro/smb/src/libs/libsmb2`, public headers `distro/smb/headers/libs/libsmb2`.

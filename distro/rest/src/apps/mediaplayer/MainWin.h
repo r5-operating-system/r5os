@@ -32,6 +32,7 @@
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+#include <CastKit.h>
 #include <PowerRoster.h>
 // SPDX-SnippetEnd
 
@@ -39,6 +40,12 @@
 class ControllerObserver;
 class PlaylistObserver;
 class PlaylistWindow;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+class PlayOnNote;
+class PlayOnView;
+// SPDX-SnippetEnd
 
 
 class MainWin : public BWindow {
@@ -142,6 +149,21 @@ private:
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 			void				_UpdateScreenHold(uint32 state);
+
+			// "Play on" (docs/design/CHROMECAST.md)
+			bool				_GetCastRef(entry_ref& ref);
+			void				_ChooseCastDevice();
+			void				_CastDeviceChosen(BMessage* message);
+			void				_CastFrom(bigtime_t position);
+			void				_CastStatusChanged(BMessage* message);
+			void				_EndCasting();
+			void				_CastFailed(const char* text,
+									bool again);
+			void				_ShowCastNote(const char* text,
+									bool again);
+			void				_HideCastNote();
+			void				_ShowCastView();
+			void				_SetGlass();
 // SPDX-SnippetEnd
 
 private:
@@ -213,6 +235,19 @@ private:
 // SPDX-License-Identifier: MIT
 			BPowerKit::BPowerHold* fScreenHold;
 				// while a video plays (docs/design/KEEP-SCREEN-ON.md)
+
+			BCastKit::BCastRequest* fCastRequest;
+				// "Play on" is open
+			BCastKit::BCastPlayer fCastPlayer;
+			BCastKit::BCastDevice fCastDevice;
+			int32				fCastSession;
+				// -1: nothing of this window plays on a TV
+			bigtime_t			fCastPosition;
+				// where Try again goes on
+			PlayOnView*			fCastView;
+			PlayOnNote*			fCastNote;
+			int					fCastNoteHeight;
+				// 0 while it is hidden
 // SPDX-SnippetEnd
 
 	static	int					sNoVideoWidth;

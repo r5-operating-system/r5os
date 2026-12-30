@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT
 
 # Play on a Chromecast
 
-Status: research, plan and mockup, 30 Dec 2026. No program code is written, and no device on any network was contacted. What is chosen and what is open: "What the owner decided".
+Status: A is written, 30 Dec 2026. It has not run in R5 yet, and no device on any network was contacted. "A as written" says where it differs from the plan. What the owner chose: "What the owner decided".
 
 The wish of the owner: send something from R5 to a Chromecast. R5 is the sender, never the receiver.
 
@@ -98,9 +98,29 @@ The numbers are sessions of work, not days. Waiting for a build and for a test c
 
 **Recommendation: A, then B1.** Decide about B2 and C after that, together, because they need the same encoder.
 
+### A as written
+
+| Part | Where |
+|---|---|
+| The messages, the file server, the connection, the service | `distro/cast` (`CastMessage`, `CastFileServer`, `CastSession`, `CastServer`) |
+| The Cast Kit and the window "Play on" | `distro/media/lib` (`CastKit`, `CastRequest`), `docs/LIBR5.md`, "Cast Kit" |
+| MediaPlayer | The button, "Playing on" and the red note: `interface/PlayOn`. `Controller` works the TV, so the buttons, keys, menus and scripts all do |
+| The Deskbar item for AirPlay and the TV | `distro/airplay/AirPlayDeskbar.cpp` |
+| ShowImage | "Play on…" in the File menu |
+| Settings › Discovery | One more kind of device in the list |
+| The made-up TV for the test in QEMU | `scripts/cast-test-receiver.py` |
+
+Where it differs from the plan:
+
+- The list of devices is a `BSummaryListView` with a new row of one line. Settings › Discovery keeps its own row.
+- The Deskbar item searches for AirPlay speakers in a thread and adds them to the open menu. It does not search for TVs: it shows what plays, and "Play on" in a program chooses.
+- A device that the network does not show can be written in `~/config/settings/r5_cast_devices`, for the test and for a network that keeps mDNS out.
+- A picture that a phone or the remote stops, or another program that takes the TV, brings no alert in ShowImage.
+- When another window plays something else on the TV, MediaPlayer says "Something else plays on %device% now".
+
 ### What A leaves out
 
-Playlists on the TV, subtitles, speaker groups, joining something that a phone started, and Internet addresses such as YouTube or Netflix. Those services have receivers of their own, and R5 cannot start them with a file.
+Playlists on the TV, subtitles, speaker groups, "Play on…" in Tracker's menu, joining something that a phone started, and Internet addresses such as YouTube or Netflix. Those services have receivers of their own, and R5 cannot start them with a file.
 
 ## How A works
 
@@ -156,7 +176,7 @@ What stays open, and has to be known:
 | [catt](https://github.com/skorokithakis/catt), commit `73529dde` | BSD-2-Clause (`LICENSE` read) | 2016 Stavros Korokithakis | Read to learn what a device asks from the file server. No code |
 | [Google's Cast pages](https://developers.google.com/cast/docs/media/messages) | A public web page | Google LLC | The names in the JSON messages |
 
-Our own code is MIT. We write the reader and writer of `CastMessage` ourselves, so R5 needs no protobuf library. When the first code lands, Open Screen gets its entry in `THIRD_PARTY_NOTICES.md` and `docs/LICENSING.md`, with the commit trailers `Ported-from:` and `Ported-from-license:`. Google's SDK is not used: it exists for Android, iOS and the web.
+Our own code is MIT. We write the reader and writer of `CastMessage` ourselves, so R5 needs no protobuf library. Open Screen has its entry in `THIRD_PARTY_NOTICES.md` and `docs/LICENSING.md`, with the commit trailers `Ported-from:` and `Ported-from-license:`. Google's SDK is not used: it exists for Android, iOS and the web.
 
 Using all of Open Screen was looked at. It is the right base for C. For A it brings a build system and libraries for one small message.
 
@@ -223,10 +243,9 @@ Texts, also for the translators: "Play on", "Choose where to play this film.", "
 
 30 Dec 2026:
 
-1. **Where it starts:** open. The proposal is a button in MediaPlayer that opens the window "Play on", and one Deskbar item for AirPlay and the TV together.
+1. **Where it starts:** a button in MediaPlayer that opens the window "Play on", and one Deskbar item "Play on" for AirPlay and the TV together. No program of its own in the Applications menu.
 2. **When the screen is locked:** the film on the TV plays on, until Stop or Log out.
 3. **The name:** "Play on", with "Chromecast" only as the model of a device. The symbol is the one of the AirPlay item.
 4. **The devices:** Google TVs of TCL and Metz. R5 contacts them only after a yes.
 5. **On the TV:** first the pebble, without text, then the film.
-
-Open as well: the yes to build A.
+6. **Build A:** yes, without Google's SDK. The doubts under "Google's terms and names" are known.

@@ -12,6 +12,26 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-30 - Play a film, a song or a picture on a TV
+
+**What was missing.** R5 could send the sound of the computer to an AirPlay speaker, and nothing to a TV.
+
+**What changed.**
+
+- **MediaPlayer** has a button "Play on" beside the volume. The window finds the Chromecasts and TVs with Google TV in the home network. The film goes on there at the same place, and the controls, keys and menus of MediaPlayer work the TV. "This computer" brings it back.
+- **On the TV** the R5 pebble comes first, once for each connection, and then the film.
+- **When it goes wrong** a red note says why: the TV can't be reached, can't play the file, or something else plays on it. It offers Try again, Play here or Choose another device.
+- **ShowImage** has "Play on…" in the File menu.
+- **The Deskbar item of AirPlay is now "Play on".** It shows what the TV plays, with Pause and Stop, and below it where the sound of the computer goes. Its menu opens at once. Before, it searched for 0.9 seconds first, in the Deskbar itself.
+- **Settings, Discovery** also finds these devices.
+- **For programs:** the Cast Kit in `libr5media.so` (`<CastKit.h>`), `B_SUMMARY_ONE_LINE` for `BSummaryListView`, and three symbols: a TV, a computer and a speaker.
+
+**How it works.** The TV fetches the file itself. `cast_server` hands out that one open file, only to the address of the TV, under an address with 128 random bits, and only while it plays. It runs as the person, never as root, and quits when the TV is done. The code is our own; the field numbers of a message come from Open Screen (BSD-3-Clause). Google's SDK is not used.
+
+**Tested on a PC.** `scripts/test-cast-message.cpp` and `scripts/test-cast-file-server.cpp` (new, in `host-tests.py`), with 60 seconds of broken messages. The made-up TV `scripts/cast-test-receiver.py` with a small made-up sender. Every changed file was read by R5's compiler, without linking.
+
+**Limits.** Not built and not started in R5 yet, and no TV was contacted. Only files that the TV can play as they are: no `.mkv` or `.avi`. The film goes over the home network without encryption. No playlists on the TV, no subtitles. The design: `docs/design/CHROMECAST.md`.
+
 ## 2026-12-30 - Play on a Chromecast: research, plan and mockup
 
 **What was missing.** R5 can send the sound of the computer to an AirPlay speaker. It cannot play a film, song or picture on a Chromecast. The owner asked for that.

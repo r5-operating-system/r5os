@@ -28,7 +28,7 @@ R5's own programs keep their translations in `distro/catalogs/<folder>/<language
 | `apps/patience` | Patience, the card game | `x-vnd.R5-Patience` |
 | `apps/memory` | Memory, find the pairs | `x-vnd.R5-Memory` |
 | `apps/sudoku` | Sudoku (Haiku's program, R5's window and code; nl, de and fr only, the other languages stay Haiku's catalogs) | `x-vnd.Haiku-Sudoku` |
-| `servers/airplay/airplay_deskbar` | the AirPlay item in the Deskbar | `x-vnd.R5OS-airplay-tray` |
+| `servers/airplay/airplay_deskbar` | the "Play on" item in the Deskbar (a TV and AirPlay) | `x-vnd.R5OS-airplay-tray` |
 | `apps/deskbar` | the Deskbar: its menu, window list and preferences (Haiku's program, R5's code; nl, de and fr only, the other languages stay Haiku's catalogs) | `x-vnd.Be-TSKB` |
 | `apps/aomi` | Aomi, the browser | `x-vnd.R5-Aomi` |
 | `apps/writan` | Writan, the word processor | `x-vnd.R5-Writan` |

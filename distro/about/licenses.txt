@@ -28,6 +28,12 @@ The AirPlay audio receiver. Protocol flow from Shairport and Shairport Sync, the
 License: MIT, Unlicense, Apache-2.0
 Source: https://github.com/mikebrady/shairport-sync
 
+# Play on a TV
+R5's own program. The numbers of the fields of a message come from Open Screen. Copyright 2019 The Chromium Authors. Chromecast and Google Cast are trademarks of Google LLC.
+
+License: BSD-3-Clause
+Source: https://chromium.googlesource.com/openscreen/
+
 # AMD CPU microcode
 Processor updates for AMD families 15h to 1Ah, unmodified. Copyright 2010-2025 Advanced Micro Devices, Inc.
 
