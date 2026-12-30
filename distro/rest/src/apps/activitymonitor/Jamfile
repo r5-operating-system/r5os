@@ -31,8 +31,8 @@ Application ActivityMonitor :
 		# chrome menu bar and glass (docs/design/GPU-SENSORS.md).
 		libr5power.so libr5ui.so
 		# The page Overview (docs/design/ACTIVITY-OVERVIEW.md): icons of the
-		# programs, the films that are decoded, and Vulkan.
-		libr5icons.so libr5media.so libr5graphics.so
+		# programs, the films that are decoded, Vulkan, and the list.
+		libr5icons.so libr5media.so libr5graphics.so libcolumnlistview.a
 		# SPDX-SnippetEnd
 	: ActivityMonitor.rdef
 ;
