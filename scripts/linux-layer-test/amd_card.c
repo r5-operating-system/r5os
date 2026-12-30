@@ -953,7 +953,7 @@ copy_packet(struct queue* queue, uint64_t base, uint32_t size, uint64_t at)
 
 	sCounts.copies++;
 	if (getenv("PACKETS") != NULL) {
-		fprintf(stderr, "card: packet of %s %d at %#llx:", queue->name, queue->number,
+		fprintf(stderr, "card: packet of %s %u at %#llx:", queue->name, queue->number,
 			(unsigned long long)at);
 		for (i = 0; i < 10; i++)
 			fprintf(stderr, " %#x", WORD(i));
