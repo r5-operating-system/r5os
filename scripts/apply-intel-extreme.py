@@ -39,6 +39,7 @@ REQUIRED = (
     "src/add-ons/accelerants/intel_extreme/engine.cpp",
     "src/add-ons/accelerants/intel_extreme/hooks.cpp",
     "headers/private/graphics/intel_extreme/intel_extreme.h",
+    "headers/private/graphics/intel_extreme/intel_extreme_devices.h",
     "src/add-ons/accelerants/common/decode_edid.c",
     "src/add-ons/accelerants/common/create_display_modes.cpp",
     "src/add-ons/accelerants/common/r5_screens.cpp",

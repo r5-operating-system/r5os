@@ -250,3 +250,13 @@ r5_display_kernel_modes(struct r5_display* display, uint32_t connector,
 		to_mode(&from->modes[count], &modes[count]);
 	return count;
 }
+
+
+void
+r5_display_kernel_card(struct r5_display* display, uint16_t* _vendor,
+	uint16_t* _device)
+{
+	bool isOpen = display != NULL && sEngine != NULL;
+	*_vendor = isOpen ? sEngine->info.vendor : 0;
+	*_device = isOpen ? sEngine->info.device : 0;
+}

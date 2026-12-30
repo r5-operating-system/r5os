@@ -29,6 +29,8 @@
 #include <R5Display.h>
 #include <R5DisplayKernel.h>
 
+#include "card_name.h"
+
 
 static const uint32 kMaxModes = 64;
 
@@ -234,7 +236,17 @@ get_device_info(accelerant_device_info* info)
 {
 	memset(info, 0, sizeof(*info));
 	info->version = B_ACCELERANT_VERSION;
-	strlcpy(info->name, "R5 screen", sizeof(info->name));
+	// without a name the field stays empty, and programs say that they do not know it
+	uint16 vendor;
+	uint16 device;
+	r5_display_kernel_card(sScreen->display, &vendor, &device);
+	const char* name = NULL;
+	if (vendor == 0x1002)
+		name = amd_card_name(device);
+	else if (vendor == 0x8086)
+		name = intel_card_name(device);
+	if (name != NULL)
+		strlcpy(info->name, name, sizeof(info->name));
 	strlcpy(info->chipset, r5_display_engine_name(sScreen->display),
 		sizeof(info->chipset));
 	strlcpy(info->serial_no, "None", sizeof(info->serial_no));

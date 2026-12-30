@@ -88,6 +88,7 @@ FILES = (
     "src/add-ons/kernel/drivers/graphics/radeon_hd/Jamfile",
     "src/add-ons/kernel/drivers/graphics/radeon_hd/radeon_hd_private.h",
     "headers/private/graphics/radeon_hd/radeon_hd.h",
+    "headers/private/graphics/radeon_hd/radeon_hd_devices.h",
     "headers/private/graphics/r5_display_outputs.h",
     "headers/private/graphics/r5_monitor_key.h",
     "src/bin/gfxinfo/Jamfile",

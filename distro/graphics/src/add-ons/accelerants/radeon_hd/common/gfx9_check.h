@@ -290,7 +290,7 @@ r5_gfx9_ih_parse(const uint8_t raw[32])
 	return entry;
 }
 
-/* The four ids in the radeon_hd device table (driver.cpp). 1636 and
+/* The four ids in the radeon_hd device table (radeon_hd_devices.h). 1636 and
  * 164c load renoir. 15e7 Barcelo and 1638 Cezanne load green_sardine.
  * Anything else is not a stem. */
 static inline const char*

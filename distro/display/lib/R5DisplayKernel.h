@@ -40,6 +40,10 @@ void r5_display_kernel_buffer_delete(int node,
 uint32_t r5_display_kernel_modes(struct r5_display* display, uint32_t connector,
 	struct r5_display_mode* modes, uint32_t max);
 
+/* The PCI numbers of the card, 0 when nothing is open. */
+void r5_display_kernel_card(struct r5_display* display, uint16_t* _vendor,
+	uint16_t* _device);
+
 #ifdef __cplusplus
 }
 #endif

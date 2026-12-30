@@ -634,18 +634,11 @@ intel_get_accelerant_device_info(accelerant_device_info* info)
 
 	info->version = B_ACCELERANT_VERSION;
 
-	DeviceType* type = &gInfo->shared_info->device_type;
-
-	if (type->InFamily(INTEL_FAMILY_8xx))
-		strcpy(info->name, "Intel Extreme");
-	else if (type->InFamily(INTEL_FAMILY_9xx))
-		strcpy(info->name, "Intel GMA");
-	else if (type->InFamily(INTEL_FAMILY_SOC0))
-		strcpy(info->name, "Intel Atom");
-	else if (type->InFamily(INTEL_FAMILY_SER5))
-		strcpy(info->name, "Intel HD/Iris");
-	else
-		strcpy(info->name, "Intel");
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	strcpy(info->name, gInfo->shared_info->device_type.CardName());
+// SPDX-SnippetEnd
 
 	strcpy(info->chipset, gInfo->shared_info->device_identifier);
 	strcpy(info->serial_no, "None");

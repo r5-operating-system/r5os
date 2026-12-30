@@ -262,6 +262,24 @@ struct DeviceType {
 		// Generation 0 means something is wrong :-)
 		return 0;
 	}
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// what a program shows; the text was in the accelerant
+	const char* CardName() const
+	{
+		if (InFamily(INTEL_FAMILY_8xx))
+			return "Intel Extreme";
+		if (InFamily(INTEL_FAMILY_9xx))
+			return "Intel GMA";
+		if (InFamily(INTEL_FAMILY_SOC0))
+			return "Intel Atom";
+		if (InFamily(INTEL_FAMILY_SER5))
+			return "Intel HD/Iris";
+		return "Intel";
+	}
+// SPDX-SnippetEnd
 };
 
 // SPDX-SnippetBegin
