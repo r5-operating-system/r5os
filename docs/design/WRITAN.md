@@ -3,7 +3,7 @@
 
 # Writan: the R5 word processor
 
-Design only, 2 Dec 2026. Nothing is built. Building waits for the owner's explicit go. The mockup is `writan-mockup/`.
+**Built** (`distro/apps/writan`); `docs/WRITAN.md` says how it works. This is the design of 2 Dec 2026. The mockup is `writan-mockup/`.
 
 R5 has StyledEdit (too simple) and can run LibreOffice (not native). Writan sits between them: a native R5 program in C++ on the Be API, MIT, owned and developed by R5. It is not a port of WordCraft, AbiWord or LibreOffice. It starts at about the level of AbiWord and grows from there.
 

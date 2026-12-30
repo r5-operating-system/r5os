@@ -6,7 +6,8 @@ SPDX-License-Identifier: MIT
 # Keep the screen on (issue #5531)
 
 Status: chosen by the owner on 15 Dec 2026 (option A, see "Decisions") and
-built in the same pull request. Not yet tested in QEMU.
+built in the same pull request (#5537, merged on 15 Dec 2026). No test in QEMU is
+recorded.
 
 ## The problem
 

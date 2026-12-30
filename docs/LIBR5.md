@@ -29,6 +29,8 @@ The R5Book (`docs/r5book/index.html`) shows each part with a picture, what it is
 | `libr5update.so` | `<R5Update.h>` | `distro/update/lib` | The client side of the R5 update service (`update_service`, uid 0): check now, the service's state, and Login's "this start reached Sign in". R5's own, MIT. Both images. It links `libr5admin.so`. See "Update service" below |
 | `libr5networksettings.so` | `<NetworkSettingsAddOn.h>` | `distro/network/settings` | The classes and views the network settings add-ons share (added 24 Dec 2026, #5911). Haiku's code, MIT, moved out of the Network program. Both images. See "Network settings add-ons" below |
 
+`libr5display.so` (`distro/display`, `docs/DISPLAY-CORE.md`) is not in this table: its header is private, and only the screen drivers use it.
+
 `scripts/apply-icons.py` and `scripts/apply-r5ui.py` copy the sources into the Haiku tree, copy the header to `headers/os/interface/`, and add the library to the regular image and the minimum image. On a running system the files are `/system/lib/libr5icons.so` and `/system/lib/libr5ui.so`. The soname is the file name, with no version suffix, the same way `libbe.so` is named.
 
 ```

@@ -23,11 +23,9 @@ Use these. Do not write a second one (`AGENTS.md`, LibR5).
 | URL handlers | `application/x-vnd.Be.URL.<scheme>` | A `r5vpn:` link can open the provider add-on after a browser login (later) |
 | Messaging | `BMessage`, `BMessenger` | All traffic between the page, the add-ons and `vpn_server` |
 
-### Gap: the key store is not encrypted
+### The key store is encrypted
 
-`Keyring::_EncryptToFlatBuffer()` has `// TODO: Actually encrypt the flat buffer...`. The keyrings are written in plain text to `~/config/settings/system/keystore/keystore_database`. The only protection is the 0700 home. Uid 0 can read it.
-
-Fix this before the VPN Kit ships secrets: encrypt the keyring with a key from the sign-in password, unlocked by Login at Sign in. That also helps Wi-Fi passwords and mail. It is its own change, in `distro/` as a copy of `keystore_server` with SPDX-Snippet markings. Until then, the VPN page says a token is as safe as the home folder, no more.
+Since 24 Nov 2026 R5's own `keystore_server` (`distro/keystore`) encrypts the key store of each account with a random master key, which the sign-in password protects. Login unlocks it at Sign in. Without a password at Sign in (the guest) it stays locked and answers `B_NOT_ALLOWED`; the VPN page has to say so. `docs/changelog/2026-W48.md`, "Encrypted key store".
 
 ## Two kinds of add-ons
 

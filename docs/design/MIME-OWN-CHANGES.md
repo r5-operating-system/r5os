@@ -3,7 +3,7 @@
 
 # File types: an account keeps only its own changes
 
-Status: the owner said yes on 23 Dec 2026 and the code is written. Not built and not run in QEMU yet. The text below is the design, corrected where the code differs, and after the two reviews of the same day.
+Status: the owner said yes on 23 Dec 2026 and **built** (#5806). In QEMU all 89 checks passed (`CHANGELOG.md`, 23 Dec 2026). The text below is the design, corrected where the code differs, and after the two reviews of the same day.
 
 Everything below comes from reading the code at `d0c2dfeca7`. What was not looked at is marked **not yet investigated**.
 
