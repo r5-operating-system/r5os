@@ -49,9 +49,8 @@
 										and when it does that again
 		r5cachesplit <image>			splits a transaction of the block cache, with
 										that file as the disk
-		r5cacheabort <image>			takes a change of the block cache back, to a
-										block that waits to be written, with that
-										file as the disk
+		r5cacheabort <image>			takes changes of the block cache back, or
+										lets them fail, with that file as the disk
 */
 
 
@@ -76,6 +75,9 @@
 
 // a member of fs_vnode_ops here
 #undef open_dir
+// not in fs_shell, its files are those of the host
+#undef dup2
+extern "C" int dup2(int oldFD, int newFD);
 
 
 namespace FSShell {
@@ -905,11 +907,225 @@ command_cache_split(int argc, const char* const* argv)
 }
 
 
-/*!	The block cache alone, with \a argv[1] as the disk. A block of a finished
-	change, which is not written yet, is changed in a sub transaction, and that one
-	is aborted. The disk has to get what the finished change wrote, once: with that,
-	the block has no changes any more. So a second sync must leave alone what is put
-	on the disk in between.
+// The block cache cannot get memory of this size.
+static size_t sNoMemorySize;
+
+extern "C" void* __real_malloc(size_t size);
+
+extern "C" void*
+__wrap_malloc(size_t size)
+{
+	return sNoMemorySize != 0 && size == sNoMemorySize
+		? NULL : __real_malloc(size);
+}
+
+
+static const size_t kCacheBlockSize = 2048;
+
+
+/*!	Fills the block with \a value in the transaction, and puts it back. */
+static bool
+change_block(void* cache, off_t number, int32 id, char value,
+	bool empty = false)
+{
+	void* block = empty ? block_cache_get_empty(cache, number, id)
+		: block_cache_get_writable(cache, number, id);
+	if (block == NULL)
+		return false;
+	memset(block, value, kCacheBlockSize);
+	block_cache_put(cache, number);
+	return true;
+}
+
+
+static bool
+change_without_memory(void* cache, off_t number, int32 id)
+{
+	sNoMemorySize = kCacheBlockSize;
+	bool changed = change_block(cache, number, id, 'n');
+	sNoMemorySize = 0;
+	return changed;
+}
+
+
+static char
+value_in_cache(void* cache, off_t number)
+{
+	const void* block = block_cache_get(cache, number);
+	if (block == NULL)
+		return '?';
+	char value = *(const char*)block;
+	block_cache_put(cache, number);
+	return value;
+}
+
+
+static char
+value_on_disk(int fd, off_t number)
+{
+	char value = '?';
+	read_pos(fd, number * kCacheBlockSize, &value, 1);
+	return value;
+}
+
+
+static void
+write_to_disk(int fd, off_t number, char value)
+{
+	write_pos(fd, number * kCacheBlockSize, &value, 1);
+}
+
+
+static bool
+is_right(const char* what, bool right)
+{
+	if (!right)
+		printf("r5cacheabort: wrong: %s\n", what);
+	return right;
+}
+
+
+/*!	A block of a finished change, which is not written yet, is changed in a sub
+	transaction, and that one is aborted, twice. The disk has to get what the
+	finished change wrote, once: with that, the block has no changes any more. So a
+	second sync must leave alone what is put on the disk in between.
+*/
+static bool
+check_abort_of_waiting_block(void* cache, int fd)
+{
+	const off_t number = 3;
+	int32 written = 0;
+	int32 id = cache_start_transaction(cache);
+	change_block(cache, number, id, 'p');
+	cache_end_transaction(cache, id, cache_split_written, &written);
+
+	bool right = true;
+	id = cache_start_transaction(cache);
+	for (int i = 0; i < 2; i++) {
+		cache_start_sub_transaction(cache, id);
+		change_block(cache, number, id, 's');
+		cache_abort_sub_transaction(cache, id);
+		right &= is_right("waiting block, in the cache",
+			value_in_cache(cache, number) == 'p');
+	}
+
+	block_cache_sync(cache);
+	right &= is_right("waiting block, on the disk",
+		value_on_disk(fd, number) == 'p' && written == 1);
+	write_to_disk(fd, number, 'o');
+	block_cache_sync(cache);
+	right &= is_right("waiting block, written twice",
+		value_on_disk(fd, number) == 'o');
+
+	// (the shell's own cache only forgets a listener that has a hook)
+	int32 rest = 0;
+	cache_end_transaction(cache, id, cache_split_written, &rest);
+	return right;
+}
+
+
+/*!	A new block of a transaction that is aborted can get the data of a file. It
+	may not be written after that, and nobody uses it: when it is discarded, the
+	cache has to forget it.
+*/
+static bool
+check_abort_of_new_block(void* cache, int fd)
+{
+	const off_t number = 4;
+	int32 id = cache_start_transaction(cache);
+	change_block(cache, number, id, 'e', true);
+	cache_abort_transaction(cache, id);
+	write_to_disk(fd, number, 'f');
+	block_cache_sync(cache);
+	bool right = is_right("new block, written after the abort",
+		value_on_disk(fd, number) == 'f');
+	block_cache_discard(cache, number, 1);
+	return is_right("new block, kept after the abort",
+		value_in_cache(cache, number) == 'f') && right;
+}
+
+
+/*!	There is no memory for the old contents of a block. The block has to stay as
+	the parent transaction left it.
+*/
+static bool
+check_abort_without_memory(void* cache, int fd)
+{
+	const off_t number = 5;
+	const off_t unchanged = 6;
+	const off_t discarded = 7;
+	value_in_cache(cache, unchanged);
+
+	int32 id = cache_start_transaction(cache);
+	change_block(cache, number, id, 'q');
+	change_block(cache, discarded, id, 'd');
+	bool right = is_right("no memory, a block that is not changed",
+		!change_without_memory(cache, unchanged, id)
+			&& cache_blocks_in_transaction(cache, id) == 2);
+
+	cache_start_sub_transaction(cache, id);
+	right &= is_right("no memory for the parent",
+		!change_without_memory(cache, number, id));
+	cache_abort_sub_transaction(cache, id);
+	right &= is_right("no memory, what the parent changed",
+		value_in_cache(cache, number) == 'q'
+			&& cache_blocks_in_transaction(cache, id) == 2);
+
+	cache_start_sub_transaction(cache, id);
+	block_cache_discard(cache, discarded, 1);
+	right &= is_right("no memory for a discarded block",
+		!change_without_memory(cache, discarded, id));
+
+	int32 written = 0;
+	cache_end_transaction(cache, id, cache_split_written, &written);
+	block_cache_sync(cache);
+	right &= is_right("no memory, on the disk",
+		value_on_disk(fd, number) == 'q' && written == 1);
+	return is_right("no memory, a discarded block is written",
+		value_on_disk(fd, discarded) == 0) && right;
+}
+
+
+/*!	A block of an earlier transaction cannot be written when the next one ends.
+	Either that one does not need it, or it stays open and can end later.
+*/
+static bool
+check_end_with_write_error(void* cache, int fd, const char* path)
+{
+	const off_t number = 8;
+	int32 earlier = 0;
+	int32 later = 0;
+	int32 id = cache_start_transaction(cache);
+	change_block(cache, number, id, 'a');
+	cache_end_transaction(cache, id, cache_split_written, &earlier);
+
+	id = cache_start_transaction(cache);
+	change_block(cache, number, id, 'b');
+
+	const int writable = dup(fd);
+	const int readOnly = open(path, O_RDONLY);
+	dup2(readOnly, fd);
+	status_t status = cache_end_transaction(cache, id, cache_split_written,
+		&later);
+	dup2(writable, fd);
+	close(writable);
+	close(readOnly);
+
+	if (status != B_OK)
+		status = cache_end_transaction(cache, id, cache_split_written, &later);
+	block_cache_sync(cache);
+	bool right = is_right("write error at the end",
+		status == B_OK && value_on_disk(fd, number) == 'b' && earlier == 1
+			&& later == 1);
+	write_to_disk(fd, number, 'o');
+	block_cache_sync(cache);
+	return is_right("write error at the end, written twice",
+		value_on_disk(fd, number) == 'o') && right;
+}
+
+
+/*!	The block cache alone, with \a argv[1] as the disk: what is left of a change
+	that is taken back, or that fails.
 */
 static status_t
 command_cache_abort(int argc, const char* const* argv)
@@ -917,61 +1133,23 @@ command_cache_abort(int argc, const char* const* argv)
 	if (argc != 2)
 		return B_BAD_VALUE;
 
-	const size_t size = 2048;
-	const off_t number = 3;
 	int fd = open(argv[1], O_RDWR);
 	if (fd < 0)
 		return errno;
-	void* cache = block_cache_create(fd, 16, size, false);
+	void* cache = block_cache_create(fd, 16, kCacheBlockSize, false);
 	if (cache == NULL) {
 		close(fd);
 		return B_NO_MEMORY;
 	}
 
-	int32 written = 0;
-	int32 id = cache_start_transaction(cache);
-	void* block = block_cache_get_writable(cache, number, id);
-	if (block != NULL) {
-		memset(block, 'p', size);
-		block_cache_put(cache, number);
-	}
-	cache_end_transaction(cache, id, cache_split_written, &written);
+	bool right = check_abort_of_waiting_block(cache, fd);
+	right &= check_abort_of_new_block(cache, fd);
+	right &= check_abort_without_memory(cache, fd);
+	right &= check_end_with_write_error(cache, fd, argv[1]);
 
-	id = cache_start_transaction(cache);
-	cache_start_sub_transaction(cache, id);
-	block = block_cache_get_writable(cache, number, id);
-	if (block != NULL) {
-		memset(block, 's', size);
-		block_cache_put(cache, number);
-	}
-	cache_abort_sub_transaction(cache, id);
-
-	char inCache = 0;
-	const void* reverted = block_cache_get(cache, number);
-	if (reverted != NULL) {
-		inCache = *(const char*)reverted;
-		block_cache_put(cache, number);
-	}
-
-	char first = 0;
-	char second = 0;
-	const char other = 'o';
-	block_cache_sync(cache);
-	read_pos(fd, number * size, &first, 1);
-	write_pos(fd, number * size, &other, 1);
-	block_cache_sync(cache);
-	read_pos(fd, number * size, &second, 1);
-
-	// (the shell's own cache only forgets a listener that has a hook)
-	int32 rest = 0;
-	cache_end_transaction(cache, id, cache_split_written, &rest);
 	block_cache_delete(cache, true);
 	close(fd);
-
-	printf("r5cacheabort: %d in the cache, %d after a sync, %d after another, "
-		"told %d times\n", inCache, first, second, (int)written);
-	return inCache == 'p' && first == 'p' && second == other && written == 1
-		? B_OK : B_BAD_DATA;
+	return right ? B_OK : B_BAD_DATA;
 }
 
 

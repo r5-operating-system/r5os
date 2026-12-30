@@ -61,7 +61,14 @@
 
 // This macro is used for fatal situations that are acceptable in a running
 // system, like out of memory situations - should only panic for debugging.
-#define FATAL(x) panic x
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// scripts/quality/host-tests.py has its own, to go on without memory
+#ifndef FATAL
+#	define FATAL(x) panic x
+#endif
+// SPDX-SnippetEnd
 
 static const bigtime_t kTransactionIdleTime = 2000000LL;
 	// a transaction is considered idle after 2 seconds of inactivity
@@ -2770,6 +2777,11 @@ get_writable_cached_block(block_cache* cache, off_t blockNumber,
 		wait_for_busy_writing_block(cache, block);
 	// SPDX-SnippetEnd
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	const bool wasDiscarded = block->discard;
+	// SPDX-SnippetEnd
 	block->discard = false;
 
 	// if there is no transaction support, we just return the current block
@@ -2838,7 +2850,31 @@ get_writable_cached_block(block_cache* cache, off_t blockNumber,
 			put_cached_block(cache, block);
 			return B_BAD_VALUE;
 		}
+	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Get the memory for the old contents first. Without it the block stays as
+	// it is: a parent_data of NULL says that the parent did not change it, and
+	// what was discarded must not be written.
+	const bool needsOriginal = !(allocated && cleared)
+		&& block->original_data == NULL;
+	const bool needsParent = block->parent_data == block->current_data;
+	void* originalData = needsOriginal ? cache->Allocate() : NULL;
+	void* parentData = needsParent ? cache->Allocate() : NULL;
+	if ((needsOriginal && originalData == NULL)
+		|| (needsParent && parentData == NULL)) {
+		TB(Error(cache, blockNumber, "allocate old contents failed"));
+		FATAL(("could not allocate the old contents\n"));
+		cache->Free(originalData);
+		cache->Free(parentData);
+		block->discard = wasDiscarded;
+		put_cached_block(cache, block);
+		return B_NO_MEMORY;
+	}
+
+	if (wasUnchanged) {
 		block->transaction = transaction;
 
 		// attach the block to the transaction block list
@@ -2846,18 +2882,16 @@ get_writable_cached_block(block_cache* cache, off_t blockNumber,
 		transaction->first_block = block;
 		transaction->num_blocks++;
 	}
+	// SPDX-SnippetEnd
 	if (transaction != NULL)
 		transaction->last_used = system_time();
 
-	if (!(allocated && cleared) && block->original_data == NULL) {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (needsOriginal) {
 		// we already have data, so we need to preserve it
-		block->original_data = cache->Allocate();
-		if (block->original_data == NULL) {
-			TB(Error(cache, blockNumber, "allocate original failed"));
-			FATAL(("could not allocate original_data\n"));
-			put_cached_block(cache, block);
-			return B_NO_MEMORY;
-		}
+		block->original_data = originalData;
 
 		mark_block_busy_reading(cache, block);
 		rw_lock_write_unlock(&cache->lock);
@@ -2867,17 +2901,9 @@ get_writable_cached_block(block_cache* cache, off_t blockNumber,
 		rw_lock_write_lock(&cache->lock);
 		mark_block_unbusy_reading(cache, block);
 	}
-	if (block->parent_data == block->current_data) {
+	if (needsParent) {
 		// remember any previous contents for the parent transaction
-		block->parent_data = cache->Allocate();
-		if (block->parent_data == NULL) {
-			// TODO: maybe we should just continue the current transaction in
-			// this case...
-			TB(Error(cache, blockNumber, "allocate parent failed"));
-			FATAL(("could not allocate parent\n"));
-			put_cached_block(cache, block);
-			return B_NO_MEMORY;
-		}
+		block->parent_data = parentData;
 
 		mark_block_busy_reading(cache, block);
 		rw_lock_write_unlock(&cache->lock);
@@ -2891,6 +2917,7 @@ get_writable_cached_block(block_cache* cache, off_t blockNumber,
 	} else if (transaction != NULL && transaction->has_sub_transaction
 		&& block->parent_data == NULL && wasUnchanged)
 		transaction->sub_num_blocks++;
+	// SPDX-SnippetEnd
 
 	if (cleared) {
 		mark_block_busy_reading(cache, block);
@@ -3788,12 +3815,20 @@ cache_abort_transaction(void* _cache, int32 id)
 		block->transaction_next = NULL;
 		block->transaction = NULL;
 		block->discard = false;
-		if (block->previous_transaction == NULL)
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (block->previous_transaction == NULL) {
 			unmark_block_dirty(cache, block);
-			// SPDX-SnippetEnd
+
+			if (block->ref_count == 0) {
+				// Move the block into the unused list, nobody else does it
+				block->unused = true;
+				cache->unused_blocks.Add(block);
+				cache->unused_block_count++;
+			}
+		}
+		// SPDX-SnippetEnd
 	}
 
 	cache->transaction_hash.Remove(transaction);
