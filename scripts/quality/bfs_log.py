@@ -545,6 +545,20 @@ def cache_split(host, binary: pathlib.Path, work: pathlib.Path, env: dict) \
     return problems
 
 
+def cache_abort(host, binary: pathlib.Path, work: pathlib.Path, env: dict) \
+        -> list[str]:
+    """The block cache alone: a change to a block that waits to be written is
+    taken back, and the block is written once (#6504)."""
+    work = work / f"cache-abort-{binary.name}"
+    work.mkdir()
+    shutil.copy2(work.parent / "small.img", work / "volume.img")
+    with open(work / "disk.img", "wb") as image:
+        image.truncate(16 * BLOCK_SIZE)
+    problems, _ = host.fssh_session(binary, work, env, "abort",
+        [("r5cacheabort disk.img", False), ("quit", False)])
+    return problems
+
+
 def shrink(host, binary: pathlib.Path, work: pathlib.Path, env: dict) \
         -> list[str]:
     """Freed blocks that wait for the log, and then a smaller volume: the
@@ -1094,6 +1108,9 @@ def parts(host, binary: pathlib.Path) -> list:
         host.check(f"block cache of {cache}: a block given back in a split",
             other(cache_split, shell),
             "look at write_discarded_blocks_of_parent()")
+        for cache, shell in shells] + [
+        host.check(f"block cache of {cache}: a change taken back",
+            other(cache_abort, shell), "look at cache_abort_sub_transaction()")
         for cache, shell in shells] + [
         host.check(f"bfs: {name}", other(test, binary), hint)
         for name, test, hint in (

@@ -255,7 +255,7 @@ def build_shell(host, build: pathlib.Path, name: str, cc: str, cxx: str,
             ",--wrap=fssh_wait_for_thread"
     if name == "bfs":
         wraps += ",--wrap=_ZN7Journal6UnlockEP11Transactionb" \
-            ",--wrap=fssh_rw_lock_write_unlock"
+            ",--wrap=fssh_rw_lock_write_unlock,--wrap=malloc"
     status, output = host.run_compile([cxx, *host.SANITIZE,
         *sorted(str(p) for p in parts), f"-Wl,{wraps}", "-o", str(binary),
         "-lpthread"], folder)
