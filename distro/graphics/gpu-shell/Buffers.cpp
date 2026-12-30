@@ -65,16 +65,18 @@ Card::_CreateBuffer(File* file, void* buffer, size_t length)
 
 	in.area = -1;
 	status = copy_out(buffer, length, &in, sizeof(in));
-	if (status != B_OK) {
-		// then the program does not know its number
-		_Lock();
+	// then the program does not know its number
+	if (status != B_OK)
 		_RemoveHandle(file, in.handle);
-		_Unlock();
-	}
+	_Unlock();
 	return status;
 }
 
 
+/*!	When it returns B_OK the caller has the lock. It must not let go of it before
+	the program has the number, or the buffer is gone again: another thread of the
+	program can guess the number and free it, and then it may be another buffer's.
+*/
 status_t
 Card::_MakeBuffer(File* file, const char* call, uint32 domain, uint32* flags,
 	uint64* _bytes, r5_core_picture* picture, bool own, uint32* _number)
@@ -134,7 +136,8 @@ Card::_MakeBuffer(File* file, const char* call, uint32 domain, uint32* flags,
 	fAllMemory = memory;
 
 	status = _AddHandle(file, memory, _number);
-	_Unlock();
+	if (status != B_OK)
+		_Unlock();
 	return status;
 }
 
@@ -188,7 +191,6 @@ Card::_Scanout(File* file, void* buffer, size_t length)
 	map.context = 1;
 	map.handle = in.handle;
 	map.map_bytes = in.bytes;
-	_Lock();
 	map.gpu_va = 4ull << 30;
 	while (file->Overlaps(map.gpu_va, map.map_bytes)
 		|| file->OverlapsEmpty(map.gpu_va, map.map_bytes))

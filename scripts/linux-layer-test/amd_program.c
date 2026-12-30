@@ -138,6 +138,8 @@ amd_program(struct r5_core_card* card)
 	kAmdgpuCore.bo_put(shared);
 	kAmdgpuCore.bo_put(small);
 	kAmdgpuCore.file_close(file);
+	if (amd_card_has_screen())
+		amd_debugger(card);
 
 out:
 	kfree(facts);

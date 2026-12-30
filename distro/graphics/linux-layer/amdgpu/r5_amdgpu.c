@@ -7,8 +7,6 @@
  * context. A buffer is one of amdgpu's, and has a number in each file that used it.
  * amdgpu knows what a file has at which address, and gets the list of the file's
  * buffers with each job.
- *
- * Nothing of this has run on a card yet.
  */
 
 
@@ -19,6 +17,7 @@
 
 #include "amdgpu.h"
 #include "amdgpu_discovery.h"
+#include "amdgpu_display.h"
 #include "amdgpu_dpm.h"
 #include "amdgpu_gem.h"
 #include "amdgpu_object.h"
@@ -266,6 +265,35 @@ amdgpu_core_scanout(struct r5_core_file* file, int own,
 	}
 	*_bo = bo;
 	return R5_CORE_OK;
+}
+
+
+/* For the kernel's debugger. A screen that shows the buffer has a pin of its own; this
+ * one asks for the same places (amdgpu_display_supported_domains()). */
+static int
+pin_for_kernel(struct drm_gem_object* memory)
+{
+	struct amdgpu_bo* bo = gem_to_amdgpu_bo(memory);
+	int status = amdgpu_bo_reserve(bo, true);
+
+	if (status != 0)
+		return status;
+	status = amdgpu_bo_pin(bo, amdgpu_display_supported_domains(
+		amdgpu_ttm_adev(bo->tbo.bdev), bo->flags));
+	amdgpu_bo_unreserve(bo);
+	return status;
+}
+
+
+static void
+unpin_for_kernel(struct drm_gem_object* memory)
+{
+	struct amdgpu_bo* bo = gem_to_amdgpu_bo(memory);
+
+	if (amdgpu_bo_reserve(bo, true) != 0)
+		return;
+	amdgpu_bo_unpin(bo);
+	amdgpu_bo_unreserve(bo);
 }
 
 
@@ -752,6 +780,7 @@ r5_amdgpu_start(const struct r5_amdgpu_host* host, struct r5_core_card** _card)
 	 * what app_server draws into it. */
 	amdgpu_dc_debug_mask |= DC_DISABLE_PSR | DC_DISABLE_PSR_SU
 		| DC_DISABLE_REPLAY;
+	r5_drm_screen_set_pin(pin_for_kernel, unpin_for_kernel);
 
 	status = lx_module_drm_core_init();
 	if (status != 0)

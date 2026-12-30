@@ -81,10 +81,13 @@ amd | amd-flips)
 	# tree, and goes where intel_gpu goes. The image must be from this tree too:
 	# app_server needs its r5_screen.accelerant.
 	[ -f "${AMD_GPU:-}" ] || { echo "plant FAIL: AMD_GPU is no file" >&2; exit 1; }
+	# A flip needs app_server's buffer on the card and the copy with Vulkan. Both are
+	# on by themselves only for a card of the release. amd-next has the same names.
 	draws=false
 	[ "$1" = amd ] || draws=true
 	printf '%s\n' gpu_maker_core\ true gpu_debug\ true gpu_present\ $draws \
-		gpu_opengl\ $draws gpu_compositor\ $draws gpu_page_flip\ $draws \
+		gpu_opengl\ $draws gpu_compositor\ $draws gpu_app_server\ $draws \
+		gpu_compositor_scanout\ $draws gpu_page_flip\ $draws \
 		> "$STAGE/radeon_hd"
 	tr -d '\r' < "$ROOT/distro/graphics/boot/amd-next" > "$STAGE/amd-next"
 	chmod 755 "$STAGE/amd-next"

@@ -865,12 +865,103 @@ run_pictures(uint64 vram)
 }
 
 
+static File* gGuessed;
+static bool gGuessing;
+
+
+/* Frees every number that the other thread may just have got, and has a buffer of its
+ * own in between. */
+static int
+guess_main(void*)
+{
+	be_team(9);
+	while (__atomic_load_n(&gGuessing, __ATOMIC_SEQ_CST)) {
+		for (uint32 i = 1; i <= 3; i++) {
+			r5_gpu_bo bo = make<r5_gpu_bo>();
+			bo.handle = i;
+			CHECK(gCard->Control(gGuessed, R5_GPU_BO_FREE, &bo, sizeof(bo))
+				== B_BAD_VALUE);
+		}
+		r5_gpu_bo bo = make<r5_gpu_bo>();
+		bo.domain = R5_GPU_DOMAIN_GTT;
+		bo.bytes = B_PAGE_SIZE;
+		CHECK(gCard->Control(gGuessed, R5_GPU_BO_CREATE, &bo, sizeof(bo))
+			== B_OK);
+		CHECK(gCard->Control(gGuessed, R5_GPU_BO_FREE, &bo, sizeof(bo))
+			== B_OK);
+	}
+	return 0;
+}
+
+
+/* The program does not get the number of its new buffer, because its memory may only be
+ * read. The buffer goes again, and no other thread can free it before that. */
+static int
+read_only_main(void*)
+{
+	be_team(9);
+	tHostUser = 0;
+	tHostArgs = "/boot/system/servers/app_server";
+	for (int i = 0; i < 40000; i++) {
+		if (i % 2 == 0) {
+			r5_gpu_bo bo = make<r5_gpu_bo>();
+			bo.domain = R5_GPU_DOMAIN_GTT;
+			bo.bytes = B_PAGE_SIZE;
+			memcpy(gHostReadOnly, &bo, sizeof(bo));
+			CHECK(gCard->Control(gGuessed, R5_GPU_BO_CREATE, gHostReadOnly,
+				sizeof(bo)) == B_BAD_ADDRESS);
+		} else {
+			r5_gpu_scanout picture = make<r5_gpu_scanout>();
+			picture.which = R5_GPU_SCANOUT_NEW;
+			picture.width = 128;
+			picture.height = 32;
+			picture.bytes_per_row = 512;
+			memcpy(gHostReadOnly, &picture, sizeof(picture));
+			CHECK(gCard->Control(gGuessed, R5_GPU_SCANOUT_BO, gHostReadOnly,
+				sizeof(picture)) == B_BAD_ADDRESS);
+		}
+	}
+	__atomic_store_n(&gGuessing, false, __ATOMIC_SEQ_CST);
+	return 0;
+}
+
+
+static void
+run_guesses()
+{
+	R5Shell::Settings settings = { "made up", true, false, false, true, true };
+	gCard = new Card(shell_card_start(), CARD_OPS, settings);
+	CHECK(gCard->Init() == B_OK);
+	be_team(9);
+	CHECK(gCard->Open(&gGuessed) == B_OK);
+	gGuessing = true;
+	int32 threads[2] = {
+		lx_haiku_spawn(guess_main, "guesses", 10, NULL),
+		lx_haiku_spawn(read_only_main, "reads only", 10, NULL)
+	};
+	for (int i = 0; i < 2; i++)
+		lx_haiku_resume(threads[i]);
+	for (int i = 0; i < 2; i++)
+		lx_haiku_wait_for_thread(threads[i]);
+	r5_gpu_info info = make<r5_gpu_info>();
+	CHECK(gCard->Control(gGuessed, R5_GPU_GET_INFO, &info, sizeof(info)) == B_OK);
+	CHECK(info.vram_usage == 0 && info.gtt_usage == 0);
+	gCard->Free(gGuessed);
+	host_team_ends(tHostTeam);
+	delete gCard;
+	gCard = NULL;
+	shell_card_end();
+	CHECK(host_areas_left() == 0);
+}
+
+
 void
 test_shell(void)
 {
 	/* also as a card inside a processor, without memory of its own */
 	run_pictures(0);
 	run_pictures(64ull << 20);
+	run_guesses();
 	run_openers();
 	run_programs(2000000, false);
 	for (int i = 0; i < 5; i++)

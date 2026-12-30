@@ -12,6 +12,27 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-30 - AMD's own driver shows the picture on a real card, off by default
+
+**Tested on a card (boot 63, 30 Dec 2026, `main` `aa195a4997`).** The black screen of 29 Dec is gone. The driver started three times in a row, each time with a picture of 1920x1080 on the built-in panel, and both restarts went well. Ten films of ten were the same as from the processor, 120 of 120 pictures each. In those starts the processor rendered the desktop.
+
+**What was found in the logs, and what changed.**
+
+- **"DMCUB error" in each start.** The screen's firmware refused nothing: a command took longer than Display Core waits. The times point to "panel power off", which took up to 133 ms in the recording of Linux. R5's layer waited shorter than Linux, because `udelay(1)` ended at the next whole microsecond. It waits the full time now, also for Intel's drivers. That the line goes away is not shown yet; the steps of a start now name each command and the long waits.
+- **"Failed to create cec notifier" and "BO_CREATE refused, vram" are harmless:** R5 has no remote control over HDMI, and a film that does not fit in video memory goes to the computer's memory.
+- **The next stick would have shown no flip.** `plant-m10-stick.sh amd-flips` turned `gpu_page_flip` on, but not the two settings it needs. It does now. `amd-next flips` is new, `amd-next amd` lets the processor render the desktop, and `amd-next r5` takes the test lines for the desktop away.
+
+**What an independent review found, repaired.**
+
+- **A program could crash the kernel.** Between making a buffer and giving the program its number, the lock of the card was free for a moment. When that last step failed, another thread could free the same number, or get it for a buffer of its own that then went away. It was only on this branch. Making, giving the number and taking it back are one step again. A test with two threads crashes with the code from before and passes now.
+- **The kernel's debugger could write in memory that was no longer the screen's.** amdgpu keeps a picture in its place only while a screen shows it. The debugger's picture now stays in its place for as long as the debugger has the address.
+- **The accelerant for the makers' drivers:** when a card refuses a mode, the picture that was there is no longer cleared; an output has the driver's own name, so a monitor in DP-2 is DP-2 also when it is alone; and the memory for the pictures goes back when the start fails.
+- The accelerant's Jamfile did not name the directory of `r5_screen_calls.h`.
+
+`docs/design/gpu-linux-core/AMD-START.md` has the comparison with Linux, the path of the desktop with flips, and why the streaks of Intel's screen cannot come from the copy here.
+
+**Tested on a PC:** the driver compiles for R5, and the tests of the layer, the screens and the made-up cards pass. **Not tested:** the longer wait and the new lines on a card, a desktop that the card renders, flips, an external screen.
+
 ## 2026-12-30 - AMD's own driver knows every card from 2012 on, off by default
 
 **What was missing.** AMD's own driver was only looked at for the graphics chip of the test computer. For other cards R5 refused some questions, or gave a wrong answer (#6400).

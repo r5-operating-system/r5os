@@ -145,12 +145,15 @@ note_brightness(bool sets, int answer, const r5_screen_brightness& brightness)
 // #pragma mark - the work, in a thread of the kernel
 
 
-/*!	The kernel's debugger draws in the picture that is shown. Without a picture it
-	gets back the one of the computer's firmware.
+/*!	The kernel's debugger draws in this picture, whose memory stays in its place as
+	long as the debugger has the address. app_server may flip to another picture in
+	between; then the text of the debugger is right but not on the screen. Without a
+	picture the debugger gets back the one of the computer's firmware.
 */
 static void
 tell_debugger(uint32 number, const r5_screen_mode* mode)
 {
+	const uint32 before = sBufferShown;
 	uint32 bytesPerRow;
 	void* address = number != 0
 		? r5_drm_screen_kernel_address(sScreen, number, &bytesPerRow) : NULL;
@@ -160,6 +163,8 @@ tell_debugger(uint32 number, const r5_screen_mode* mode)
 	} else
 		frame_buffer_update(0, 0, 0, 0, 0);
 	sBufferShown = address != NULL ? number : 0;
+	if (before != 0 && before != sBufferShown)
+		r5_drm_screen_kernel_forget(sScreen, before);
 }
 
 

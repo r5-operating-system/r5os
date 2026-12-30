@@ -124,11 +124,20 @@ lx_haiku_snooze(long long us)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*	Not spin(): that counts whole microseconds from the one that has begun already,
+	so spin(1) may end at once. 100000 turns of "read the card, udelay(1)" then last
+	100 ms, where Linux needs that and the time of all the reads. */
 extern "C" void
 lx_haiku_spin(long long us)
 {
-	spin(us);
+	nanotime_t end = system_time_nsecs() + us * 1000;
+	while (system_time_nsecs() < end)
+		cpu_pause();
 }
+// SPDX-SnippetEnd
 
 
 // #pragma mark - locks
