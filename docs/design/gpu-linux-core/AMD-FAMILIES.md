@@ -13,7 +13,7 @@ Files of `amdgpu` are in `drivers/gpu/drm/amd/amdgpu/`, files of `radeon` in `dr
 
 1. One driver, `amdgpu`, covers every card from GCN 1 (2012) on. All its families are now in R5's build. Seven kinds start and stop on the PC, and a small program draws on each.
 2. The firmware for all of them is in the image already, in the package `r5_amd_gpu_firmware`. Nothing has to be added, except for four new chips whose files AMD has not published yet.
-3. `radeon`, for the cards before GCN, should not be taken over as `amdgpu` was. Section 6 says why.
+3. `radeon`, for the cards before GCN, is not taken over (the owner, 30 Dec 2026). Those cards, from before 2012, keep the picture they have now, and the processor draws. Section 2 says why.
 4. What is missing now is computers. R5 has one with an AMD card.
 
 ## 1. The families
@@ -75,7 +75,7 @@ The ten lists were not opened. Without them no job of a program can be checked, 
 
 It is no large list. The layer is not what stands in the way.
 
-**What stands in the way is how a program's work gets to the card.** Before Cayman a card has no address space per program (`.vm` in `radeon_asic.c` starts at `cayman_asic`). The kernel reads each job word by word, checks it against the lists above, and writes the real addresses into it (`r100_cs_parse()`, `r300_cs_parse()`, `r600_cs_parse()`, `evergreen_cs_parse()`). R5's calls work with addresses that a program chooses, on every card. These cards need a second kind of job, with a list of places to fill in, and a third front end in R5's DRM library.
+**What stands in the way is how a program's work gets to the card.** Before Cayman a card has no address space per program (`.vm` in `radeon_asic.c` starts at `cayman_asic`). The kernel reads each job word by word, checks it against the lists above, and writes the real addresses into it (`r100_cs_parse()`, `r300_cs_parse()`, `r600_cs_parse()`, `evergreen_cs_parse()`). R5's calls work with addresses that a program chooses, on every card. These cards need a second kind of job, with a list of places to fill in, and a front end of their own in R5's DRM library.
 
 **Mesa.** R100 and R200: none. R300 to R500: `r300`. R600 to Northern Islands, Aruba too: `r600` (`amd_family.h`, `src/gallium/drivers`). Both give OpenGL only and speak `radeon`'s own calls (`winsys/radeon/drm`). There is no Vulkan, so app_server's Skia, the compositor and Zink cannot use such a card.
 
@@ -93,7 +93,7 @@ It is no large list. The layer is not what stands in the way.
 | Barts, Turks, Caicos, Cayman | DCE 5 |
 | Aruba | DCE 6.1 |
 
-**Advice: do not take `radeon` over.** The cards are from 2000 to about 2012, the result would be OpenGL only, and three things have to be made: the lists, a second kind of job, and a third front end. `radeon_hd` keeps the picture on these cards as it does today, and the processor draws. That is the answer that L7 asks for ("or it says here why not"); the owner can decide otherwise.
+**Decided: `radeon` is not taken over** (the owner, 30 Dec 2026). The cards are from 2000 to about 2012, the result would be OpenGL only, and three things would have to be made: the lists, a second kind of job, and one more front end. For somebody with such a card nothing changes: `radeon_hd` keeps the picture as it does today, and the processor draws. That is the answer that L7 asks for ("or it says here why not").
 
 ## 3. GCN 1 and 2: which driver
 
@@ -139,7 +139,7 @@ The files with a number are divided by that number. The table on the card decide
 
 **Proposal: keep it as it is.** The regular image has `r5_amd_gpu_firmware` 20261224-2: 985 files and 4 links for both drivers, 128.0 MB, packed 43.6 MB. A card without its files does not start, and a person cannot fetch them without a network. One package for every card is also what makes "take the disk to another computer" work. Two ways to make it smaller, if the size of the image matters later:
 
-- Without the 247 files for `radeon` and the 46 for compute cards: about 16 MB less, before packing. That fits the advice in section 2.
+- Without the 247 files for `radeon` and the 46 for compute cards: about 16 MB less, before packing. That fits the decision in section 2.
 - One package per generation, with the installer choosing. It saves more, but a new card in an old computer then has no firmware. Not advised.
 
 A new chip needs a newer linux-firmware, so the package follows each update of Linux (`../GPU-LINUX-CORE.md`, section 16).
@@ -190,4 +190,4 @@ A tester with such a card can do it with the same stick as the one for step L5.
 | L7.5 | app_server's copies on GFX 10 to 12, tested on those cards | The same cards |
 | L7.6 | GCN 4, RDNA 4, Raven, Strix, GCN 2 and 1, as computers come | The same |
 | L7.7 | Per family: on by default, by the table of tested cards (`r5_gpu_maker.h`), after a passed start | The owner's yes |
-| L7.8 | `radeon`: the owner decides on the advice in section 2 | A decision |
+| L7.8 | `radeon`: not taken over, see section 2 | Decided by the owner, 30 Dec 2026 |

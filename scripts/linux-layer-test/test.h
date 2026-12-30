@@ -13,6 +13,7 @@
 /* host.c: seen by both sides, so only plain C types */
 void host_fail(const char* what);
 void host_expect_warnings(int count);
+void host_allow_warnings(int count);
 void host_leaves(int blocks);
 /* false: this thread takes no signals, as in Haiku's kernel */
 _Bool host_signal(int thread);
@@ -43,6 +44,8 @@ void host_empty_heap(void);
 _Bool host_has_low_memory(void);
 /* this thread is an interrupt: it may not wait */
 extern __thread int gHostInterrupt;
+/* memory that a card has itself, where a program may see it; NULL is the computer's */
+extern char* (*gHostCardMemory)(unsigned long long physical);
 
 /* calls entry() on a thread that the layer takes for one of that team. It is one
    of the kernel, so there is no program and no memory of one */

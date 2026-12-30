@@ -365,34 +365,17 @@ STATIC_FUNCTION(debug_kernel_bottom):
 1:
 	lfence
 
-	andq	$~63, %rsp
-	movq	(gFPUSaveLength), %rcx
-	subq	%rcx, %rsp
-	cmpq	$576, %rcx
-	jb		2f
-	leaq	512(%rsp), %rdi
-	movq	$8, %rcx
-	xorl	%eax, %eax
-	rep stosq
-2:
-	movl	(gXsaveMask), %eax
-	movl	(gXsaveMask+4), %edx
-	movq	%rsp, %rdi
-	CODEPATCH_START
-	fxsaveq	(%rdi)
-	CODEPATCH_END(ALTCODEPATCH_TAG_XSAVE)
+	// Only the x87 and SSE state, as in intr_bottom.
+	subq	$512, %rsp
+	andq	$~15, %rsp
+	fxsaveq	(%rsp)
 
 	// Call the #DB handler.
 	movq	%rbp, %rdi
 	movq	IFRAME_vector(%rbp), %rax
 	call	*gInterruptHandlerTable(, %rax, 8)
 
-	movl	(gXsaveMask), %eax
-	movl	(gXsaveMask+4), %edx
-	movq	%rsp, %rdi
-	CODEPATCH_START
-	fxrstorq	(%rdi)
-	CODEPATCH_END(ALTCODEPATCH_TAG_XRSTOR)
+	fxrstorq	(%rsp)
 	movq	%rbp, %rsp
 
 	// Paranoid GS exit: restore user GS if we swapped on entry.
@@ -432,46 +415,24 @@ STATIC_FUNCTION(intr_bottom):
 	orq		$X86_EFLAGS_RESUME, IFRAME_flags(%rbp)
 
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-SnippetCopyrightText: 2026 Augustin Cavalier
 	// SPDX-License-Identifier: MIT
-	// xsave needs a 64-byte alignment; only the 64-byte XSAVE header needs zeroing
+	// We don't use AVX in kernel mode; only save x87/SSE state.
+	subq	$512, %rsp
+	andq	$~15, %rsp
+	fxsaveq	(%rsp)
 	// SPDX-SnippetEnd
-	andq	$~63, %rsp
-	movq	(gFPUSaveLength), %rcx
-	subq	%rcx, %rsp
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-	// SPDX-License-Identifier: MIT
-	cmpq	$576, %rcx
-	jb		1f
-	leaq	512(%rsp), %rdi
-	movq	$8, %rcx
-	xorl	%eax, %eax
-	// SPDX-SnippetEnd
-	rep stosq
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
-1:
-// SPDX-SnippetEnd
-	movl	(gXsaveMask), %eax
-	movl	(gXsaveMask+4), %edx
-	movq	%rsp, %rdi
-	CODEPATCH_START
-	fxsaveq	(%rdi)
-	CODEPATCH_END(ALTCODEPATCH_TAG_XSAVE)
 
 	// Call the interrupt handler.
 	movq	%rbp, %rdi
 	movq	IFRAME_vector(%rbp), %rax
 	call	*gInterruptHandlerTable(, %rax, 8)
 
-	movl	(gXsaveMask), %eax
-	movl	(gXsaveMask+4), %edx
-	movq	%rsp, %rdi
-	CODEPATCH_START
-	fxrstorq	(%rdi)
-	CODEPATCH_END(ALTCODEPATCH_TAG_XRSTOR)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Augustin Cavalier
+	// SPDX-License-Identifier: MIT
+	fxrstorq	(%rsp)
+	// SPDX-SnippetEnd
 	movq	%rbp, %rsp
 
 	// Restore the saved registers.

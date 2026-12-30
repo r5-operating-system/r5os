@@ -1,0 +1,366 @@
+/*
+ * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ *
+ * Intel's own driver for its newest cards, unchanged, on the made-up card of
+ * xe_card.c: this side starts it, gives it jobs as R5's shell would, and stops it.
+ */
+
+
+#include <linux/kernel.h>
+#include <linux/delay.h>
+
+#include <lx/haiku.h>
+#include <r5_layer_haiku.h>
+
+#include "r5_xe.h"
+#include "test.h"
+#include "xe_card.h"
+
+#define COMMANDS	0x100000000ull
+#define DATA		0x200000000ull
+#define BYTES		0x10000
+
+/* registers of the engine for drawing that count */
+#define NUMBER(n)	(0x2600 + (n) * 8)
+#define LOAD(to, n)	(0x080u << 20 | (to) << 10 | (n))
+#define ADD			(0x100u << 20)
+#define STORE(n)	(0x180u << 20 | (n) << 10 | 0x31)
+
+/* xe_shell.cpp */
+void xe_shell(int seconds, int lose);
+int i915_teams_gone(void);
+/* and its test of R5's library */
+void xe_shell_library(void);
+
+struct buffer {
+	struct r5_core_bo* bo;
+	u32* words;					/* where the program sees it */
+	u64 place;
+};
+
+
+static void
+put(struct buffer* buffer, u32 at, u32 value)
+{
+	CHECK(host_word(buffer->words + at, &value, true));
+}
+
+
+static u32
+look(struct buffer* buffer, u32 at)
+{
+	u32 value = 0;
+
+	CHECK(host_word_meanwhile(buffer->words + at, &value, false));
+	return value;
+}
+
+
+static bool
+new_buffer(struct r5_core_file* file, u32 domain, u64 place,
+	struct buffer* buffer)
+{
+	struct r5_core_mapping mapping = {
+		.va = place,
+		.bytes = BYTES,
+		.flags = R5_GPU_VA_READ | R5_GPU_VA_WRITE | R5_GPU_VA_EXEC,
+	};
+	u32 flags = 0;
+	int area = -1;
+
+	if (!HOLDS(kXeCore.bo_create(file, domain, &flags, BYTES, &buffer->bo)
+			== R5_CORE_OK))
+		return false;
+	mapping.bo = buffer->bo;
+	buffer->place = place;
+	CHECK(kXeCore.va_map(file, &mapping) == R5_CORE_OK);
+	if (!HOLDS(kXeCore.bo_map(buffer->bo, &area) == R5_CORE_OK))
+		return false;
+	buffer->words = host_area_address(area);
+	return true;
+}
+
+
+static void
+buffer_gone(struct r5_core_file* file, struct buffer* buffer)
+{
+	host_area_gone(buffer->words);
+	CHECK(kXeCore.va_clear(file, buffer->place, BYTES) == R5_CORE_OK);
+	kXeCore.bo_put(buffer->bo);
+}
+
+
+/* the word at "target" doubled, and a number added to it */
+static void
+put_count(struct buffer* commands, u64 target, u32 number)
+{
+	const u32 words[] = {
+		0x22u << 23 | 5, NUMBER(0) + 4, 0, NUMBER(1), number, NUMBER(1) + 4, 0,
+		0x29u << 23 | 2, NUMBER(0), lower_32_bits(target), upper_32_bits(target),
+		0x1au << 23 | 7, LOAD(0x20, 0), LOAD(0x21, 0), ADD, STORE(2),
+		LOAD(0x20, 2), LOAD(0x21, 1), ADD, STORE(2),
+		0x24u << 23 | 2, NUMBER(2), lower_32_bits(target), upper_32_bits(target),
+		0x0au << 23, 0
+	};
+	u32 i;
+
+	for (i = 0; i < ARRAY_SIZE(words); i++)
+		put(commands, i, words[i]);
+}
+
+
+static int
+submit(struct r5_core_file* file, struct r5_core_fence* const* wait,
+	struct r5_core_fence** _fence)
+{
+	const r5_gpu_ib commands = { .gpu_va = COMMANDS, .dwords = 64 };
+	const struct r5_core_job job = {
+		.ib_count = 1,
+		.ibs = &commands,
+		.wait_count = wait != NULL ? 1 : 0,
+		.waits = wait,
+	};
+
+	return kXeCore.submit(file, &job, _fence);
+}
+
+
+static int
+wait_for(struct r5_core_fence* fence, int ms)
+{
+	int state = R5_CORE_RUNS;
+
+	for (; ms > 0 && state == R5_CORE_RUNS; ms -= 5) {
+		state = kXeCore.fence_state(fence);
+		if (state == R5_CORE_RUNS)
+			msleep(5);
+	}
+	return state;
+}
+
+
+static void
+test_jobs(struct r5_core_card* card)
+{
+	const u32 own = xe_card_has_memory() ? R5_GPU_DOMAIN_VRAM
+		: R5_GPU_DOMAIN_GTT;
+	struct r5_core_file* file = NULL;
+	struct buffer commands, data;
+	struct r5_core_fence* fence[2];
+	struct xe_card_counts before, after;
+	u32 expected = 5, i;
+
+	if (!HOLDS(kXeCore.file_open(card, &file) == R5_CORE_OK))
+		return;
+	if (!new_buffer(file, R5_GPU_DOMAIN_GTT, COMMANDS, &commands)
+			|| !new_buffer(file, own, DATA, &data))
+		return;
+	/* what a program gets is empty */
+	for (i = 0; i < BYTES / 4; i += 97)
+		CHECK(look(&data, i) == 0);
+	put(&data, 100, expected);
+	put_count(&commands, DATA + 400, 7);
+	xe_card_count(&before);
+	for (i = 0; i < 20; i++) {
+		if (!HOLDS(submit(file, NULL, &fence[0]) == R5_CORE_OK))
+			return;
+		if (!HOLDS(submit(file, &fence[0], &fence[1]) == R5_CORE_OK))
+			return;
+		CHECK(wait_for(fence[1], 2000) == R5_CORE_DONE);
+		CHECK(kXeCore.fence_state(fence[0]) == R5_CORE_DONE);
+		kXeCore.fence_put(fence[0]);
+		kXeCore.fence_put(fence[1]);
+		expected = (expected * 2 + 7) * 2 + 7;
+		CHECK(look(&data, 100) == expected);
+	}
+	/* the word is where the program asked for it */
+	xe_card_count(&after);
+	CHECK((after.own - before.own >= 40) == (xe_card_has_memory() != 0));
+	printk("xe: 40 jobs, the last word is %#x\n", expected);
+	buffer_gone(file, &data);
+	buffer_gone(file, &commands);
+	kXeCore.file_close(file);
+}
+
+
+/*	A job that never ends, and one that writes where the program has nothing. Only
+	that program loses its queue, and gets a new one; the other one goes on. */
+static void
+test_bad_jobs(struct r5_core_card* card)
+{
+	static const char* const kNames[] = { "never ends", "goes astray",
+		"is left behind" };
+	struct r5_core_file* file[2] = {};
+	struct buffer commands[2], data[2];
+	struct r5_core_fence* fence;
+	u32 how, i;
+
+	for (i = 0; i < 2; i++) {
+		if (!HOLDS(kXeCore.file_open(card, &file[i]) == R5_CORE_OK)
+				|| !new_buffer(file[i], R5_GPU_DOMAIN_GTT, COMMANDS, &commands[i])
+				|| !new_buffer(file[i], R5_GPU_DOMAIN_GTT, DATA, &data[i]))
+			return;
+	}
+	put_count(&commands[1], DATA, 1);
+	for (how = 0; how < 3; how++) {
+		struct r5_core_fence* other;
+		int state;
+
+		if (how == 1) {
+			put_count(&commands[0], DATA + 0x10000000, 1);
+			xe_card_expect_faults(true);
+		} else {
+			/* the end of the batch is its begin */
+			put(&commands[0], 0, 0x31u << 23 | 1 << 8 | 1);
+			put(&commands[0], 1, lower_32_bits(COMMANDS));
+			put(&commands[0], 2, upper_32_bits(COMMANDS));
+		}
+		if (!HOLDS(submit(file[0], NULL, &fence) == R5_CORE_OK))
+			return;
+		/* the other program does not wait for it */
+		put(&data[1], 0, 20);
+		if (!HOLDS(submit(file[1], NULL, &other) == R5_CORE_OK))
+			return;
+		CHECK(wait_for(other, 2000) == R5_CORE_DONE);
+		CHECK(look(&data[1], 0) == 41);
+		kXeCore.fence_put(other);
+		if (how == 2)
+			break;
+		state = wait_for(fence, 20000);
+		printk("xe: a job that %s: %d\n", kNames[how], state);
+		CHECK(state == R5_CORE_GUILTY);
+		kXeCore.fence_put(fence);
+		CHECK(submit(file[0], NULL, &fence) == R5_CORE_LOST);
+		CHECK(!kXeCore.lost(card));
+		CHECK(kXeCore.file_renew(file[0]) == R5_CORE_OK);
+		put_count(&commands[0], DATA, 3);
+		put(&data[0], 0, 1);
+		if (!HOLDS(submit(file[0], NULL, &fence) == R5_CORE_OK))
+			return;
+		CHECK(wait_for(fence, 2000) == R5_CORE_DONE);
+		CHECK(look(&data[0], 0) == 5);
+		kXeCore.fence_put(fence);
+		xe_card_expect_faults(false);
+	}
+	/* the program is gone while its job runs, and the shell still has the fence */
+	buffer_gone(file[0], &data[0]);
+	host_area_gone(commands[0].words);
+	kXeCore.bo_put(commands[0].bo);
+	kXeCore.file_close(file[0]);
+	/* it was the one that ran */
+	CHECK(wait_for(fence, 20000) == R5_CORE_GUILTY);
+	printk("xe: a job that %s: ended\n", kNames[2]);
+	kXeCore.fence_put(fence);
+	buffer_gone(file[1], &data[1]);
+	buffer_gone(file[1], &commands[1]);
+	kXeCore.file_close(file[1]);
+	CHECK(!kXeCore.lost(card));
+}
+
+
+static int
+start(struct r5_core_card** _card)
+{
+	struct r5_xe_host host = {
+		.bus = xe_card_has_memory() ? 3 : 0,
+		.device = xe_card_has_memory() ? 0 : 2,
+	};
+	unsigned long bytes;
+
+	xe_card_plug();
+	host.picture_start = xe_card_picture(&bytes);
+	host.picture_bytes = bytes;
+	CHECK(lx_layer_start() == 0);
+	return r5_xe_start(&host, _card);
+}
+
+
+/*	What the programs of shell.cpp ask of a card (i915_programs.h). */
+
+static struct r5_core_card* sCard;
+static bool sLoses;
+
+
+struct r5_core_card*
+shell_card_start(void)
+{
+	int status = start(&sCard);
+
+	if (status != R5_CORE_OK) {
+		printk("xe: the start said %d\n", status);
+		host_fail("xe does not start");
+		BUG();
+	}
+	return sCard;
+}
+
+
+void
+shell_card_lose(void)
+{
+	sLoses = true;
+	xe_card_lose();
+}
+
+
+int
+shell_card_end(void)
+{
+	/* a job hung, and the card did not come back from it */
+	CHECK((kXeCore.lost(sCard) != 0) == sLoses);
+	sLoses = false;
+	r5_xe_stop(sCard);
+	xe_card_show();
+	xe_card_unplug();
+	lx_layer_stop();
+	return i915_teams_gone();
+}
+
+
+void
+layer_test(int seconds, int rounds, int repeats)
+{
+	struct r5_core_card* card = NULL;
+	int status;
+
+	lx_layer_log(true);
+	CHECK(r5_xe_has_card(xe_card_has_memory() ? 0xe20b : 0x64a0));
+	CHECK(!r5_xe_has_card(0x9b41));
+	if (xe_card_only_programs()) {
+		if (xe_card_only_programs() == 3)
+			xe_shell_library();
+		else
+			xe_shell(seconds, xe_card_only_programs() == 2);
+		return;
+	}
+	/* xe complains about its own job that never ends */
+	if (xe_card_broken() >= XE_CARD_NO_ANSWER) {
+		host_expect_warnings(1);
+		/*	and sometimes that the card stops before the fence of that job is gone; it
+			ends the fence itself then (xe_hw_fence_irq_finish()) */
+		host_allow_warnings(1);
+	}
+	status = start(&card);
+	host_expect_warnings(0);
+	printk("xe: the start said %d\n", status);
+	xe_card_show();
+	CHECK((status == R5_CORE_OK) == (xe_card_broken() == XE_CARD_WHOLE));
+	if (status == R5_CORE_OK) {
+		test_jobs(card);
+		xe_card_show();
+		/* a computer that goes off: the card rests, and nothing is given back */
+		if (xe_card_only_rests()) {
+			r5_xe_rest(card);
+			printk("xe: at rest\n");
+			xe_card_show();
+			host_goes_off();
+		}
+		test_bad_jobs(card);
+		r5_xe_stop(card);
+	}
+	xe_card_show();
+	xe_card_unplug();
+	lx_layer_stop();
+	host_leaves(0);
+}

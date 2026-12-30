@@ -50,6 +50,9 @@ KNOWN = {
 	# lock; issue #6430
 	("heartbeat", "next_heartbeat"),
 	("intel_engine_park_heartbeat", "next_heartbeat"),
+	# whether a job has an error, asked just before it goes to the card: the answer is
+	# the one of just before or just after. Seen once, on 30 Dec 2026
+	("i915_request_set_error_once", "bad_request"),
 	# reuse_idle_barrier() looks through the tree without its lock, and says so. It
 	# may miss a node then, and makes a new one
 	("change_child", "reuse_idle_barrier"),

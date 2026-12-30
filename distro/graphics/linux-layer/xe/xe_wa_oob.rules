@@ -1,0 +1,118 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+#
+# Faults in Intel's chips that xe works around in its code: which chip has which.
+# In the place of Linux's file of this name, which has no licence text and was not
+# opened. Linux's own tool xe_gen_wa_oob.c (MIT) makes C of it.
+#
+# Every number is one that the MIT files of xe ask for. For each group it says where
+# the chips come from. The last group is OPEN: no free file that we know says which
+# chips have the fault. Before a card is tried, those need an answer
+# (docs/design/GPU-LINUX-CORE.md, section 18, which also says where we looked).
+
+# 1. A free file says it. i915: gt/uc/intel_guc.c, gt/uc/intel_guc_ads.c,
+#    gt/intel_reset.c, gt/intel_gt.c, gt/intel_lrc.c, gt/intel_workarounds.c,
+#    gem/i915_gem_stolen.c. Mesa: src/intel/dev/mesa_defs.json. xe: a comment or
+#    another table in the file that asks.
+22012773006	GRAPHICS_VERSION_RANGE(1200, 1250)
+14014475959	PLATFORM(DG2)
+		GRAPHICS_VERSION_RANGE(1270, 1271), GRAPHICS_STEP(A0, B0)
+22011391025	PLATFORM(DG2)
+22012727170	SUBPLATFORM(DG2, G11)
+22012727685	SUBPLATFORM(DG2, G11)
+18020744125	PLATFORM(PVC)
+14018913170	GRAPHICS_VERSION_RANGE(1200, 1274)
+		MEDIA_VERSION(1300)
+16021333562	PLATFORM(DG2)
+		GRAPHICS_VERSION_RANGE(1270, 1274)
+		MEDIA_VERSION(1300)
+22016122933	MEDIA_VERSION(1300)
+14019821291	MEDIA_VERSION(1300)
+14015076503	MEDIA_VERSION(1300)
+14019789679	GRAPHICS_VERSION_RANGE(1255, 1274)
+18022495364	GRAPHICS_VERSION_RANGE(1200, 1210)
+14016712196	GRAPHICS_VERSION(1255)
+		GRAPHICS_VERSION_RANGE(1270, 1274)
+1409600907	GRAPHICS_VERSION_RANGE(1200, 1210)
+18013179988	GRAPHICS_VERSION(1255)
+		GRAPHICS_VERSION_RANGE(1270, 1274)
+16023105232	GRAPHICS_VERSION_RANGE(2001, 3005)
+		MEDIA_VERSION_RANGE(1301, 3002)
+22019338487	PLATFORM(BATTLEMAGE), GRAPHICS_VERSION_RANGE(2001, 2002)
+		PLATFORM(LUNARLAKE), MEDIA_VERSION(2000)
+16023588340	PLATFORM(BATTLEMAGE)
+# i915_perf.c; only for counting inside the card
+1508761755	PLATFORM(DG2)
+# intel_guc_ads.c does it on every chip that it knows. The registers are gone from
+# version 20 on (HAS_LNCF_MOCS in xe_mocs.c).
+1607983814	GRAPHICS_VERSION_RANGE(1200, 1274)
+# gen12_emit_timestamp_wa() in intel_lrc.c, on every engine of version 12. Whether
+# version 20 has the fault is OPEN, see the last group.
+16010904313	GRAPHICS_VERSION_RANGE(1200, 1274)
+		MEDIA_VERSION(1300)
+
+# 2. Not known, and on for all chips from version 20: it costs some speed or some
+#    power and does no harm on a chip without the fault. Page tables that the
+#    processor writes without its cache; parts of the video engine that stay on.
+16029380221	GRAPHICS_VERSION_RANGE(2001, 3511)
+		MEDIA_VERSION_RANGE(1301, 3503)
+14020316580	MEDIA_VERSION_RANGE(1301, 3503)
+#    Before GuC, the small processor that hands out the jobs, is reset: wait until it
+#    has put its memory away. The reset undoes what is written for it.
+14025883347	GRAPHICS_VERSION_RANGE(2001, 3511)
+		MEDIA_VERSION_RANGE(1301, 3503)
+#    An engine waits at least 5 microseconds before it counts as idle. On the chips of
+#    16023105232 only, because that one keeps the time below its limit.
+14025941587	GRAPHICS_VERSION_RANGE(2001, 3005)
+		MEDIA_VERSION_RANGE(1301, 3002)
+
+# 3. Off, because R5 does not need it on the chips that it takes (Lunar Lake and
+#    Arc B: graphics 20.01 to 20.04, video 13.01 and 20.00).
+#    Only for the counters inside the card (xe_oa.c, xe_eu_stall.c). They start with
+#    the call OBSERVATION, which R5 does not have.
+14015568240	FUNC(r5_xe_not_needed)
+14027054324	FUNC(r5_xe_not_needed)
+22016596838	FUNC(r5_xe_not_needed)
+#    For protected films, which R5 does not have: "PXP won't work, which is not
+#    fatal" (xe_gsc.c).
+14018094691	FUNC(r5_xe_not_needed)
+#    Only for a chip with has_indirect_ring_state: 35.10 and 35.11 (xe_pci.c).
+14025515070	FUNC(r5_xe_not_needed)
+#    For a card that is shared out among virtual machines ("on VF switch",
+#    guc_klvs_abi.h). R5 never does that.
+16026508708	FUNC(r5_xe_not_needed)
+#    A spare page behind every empty address. Mesa leaves it out on purpose from
+#    version 20 on (has_scratch_page in anv_physical_device.c), and with it a
+#    program's wrong address would go unseen.
+22014953428	FUNC(r5_xe_not_needed)
+#    Turns 15015404425 off again where the chip is good. Leaving that on costs time.
+15015404425_disable	FUNC(r5_xe_not_needed)
+
+# 4. OPEN: off, because no free file says which chips have it. On for all is
+#    no way out: these are requests to GuC, and it has an answer for one that it finds
+#    wrong, after which the card does not start
+#    (XE_GUC_LOAD_STATUS_KLV_WORKAROUND_INIT_ERROR in xe_guc.c). What each one does is
+#    read from the name of the request in guc_klvs_abi.h; more is not said anywhere.
+#    Two resets of the drawing engine, soon after each other
+14022293748	FUNC(r5_xe_not_known)
+22019794406	FUNC(r5_xe_not_known)
+#    GuC wakes a part of the chip before it writes to it
+14022866841	FUNC(r5_xe_not_known)
+#    After sleep: register 0xb04 is written again
+13011645652	FUNC(r5_xe_not_known)
+#    After sleep: a register of the video side is put back
+16026007364	FUNC(r5_xe_not_known)
+#    After deep sleep: registers of the memory are put back
+16023683509	FUNC(r5_xe_not_known)
+#    Going to sleep: some interrupts off, and on again afterwards
+14020001231	FUNC(r5_xe_not_known)
+#    GuC asks whether a queue of page faults has moved
+18024947630	FUNC(r5_xe_not_known)
+#    No stop in the middle of a thread for jobs of the compute engine
+16022287689	FUNC(r5_xe_not_known)
+#    Forgetting addresses: GuC changes a request for a range
+22022079272	FUNC(r5_xe_not_known)
+#    GuC does not trust a register with a 64-bit token
+16029897822	FUNC(r5_xe_not_known)
+#    16010904313 (group 1) for version 20: the clock of a job is read again after a
+#    switch

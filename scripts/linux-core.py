@@ -67,7 +67,7 @@ CUT_AMD = re.compile(r"amd/(display|amdkfd|acp)/|/dce_v\w+\.c$|"
 # half; the names wanted from it are printed, so that nothing goes unseen.
 SHARED = re.compile(r"drivers/dma-buf/dma-resv\.c$|drivers/gpu/drm/ttm/|"
 	r"drivers/gpu/(buddy|drm/drm_(drv|file|ioctl|print|cache|mm|syncobj|gem|"
-	r"prime|auth|vma_manager|buddy|exec|suballoc|timeout|managed))\.c$|"
+	r"prime|auth|vma_manager|buddy|exec|gpuvm|suballoc|timeout|managed))\.c$|"
 	r"drivers/gpu/drm/scheduler/|"
 	r"drivers/dma-buf/(dma-buf|dma-fence\S*|sync_file)\.c$")
 
@@ -91,6 +91,19 @@ CUT_AMD_SCREEN = re.compile(r"amd/(amdkfd|acp)/|/dce_v\w+\.c$|"
 # card of before 2018.
 AMD_SCREEN_CONFIG = {"DRM_AMD_DC", "DRM_AMD_DC_FP", "DRM_AMD_DC_DCE",
 	"DRM_AMD_DC_SI"}
+
+# Parts of xe that R5 leaves out: its screen code (CUT_XE only), its tests, and the
+# GPL files. R5 has its own walker and empty trace macros (linux-layer/xe/);
+# xe_vsec and xe_amc are for sensors outside the graphics chip, and xe_heci_gsc and
+# xe_nvm give the security processor and the flash memory of a card to two other
+# drivers of Linux. Guests in a virtual
+# machine, hwmon and performance counters are off by configuration. The layer has
+# ttm_range_manager for every core (src/r5_ttm_range.c).
+XE = "drivers/gpu/drm/xe/"
+CUT_XE = re.compile(r"xe/(display|tests)/|/xe_(trace\w*|pt_walk|vsec|amc|heci_gsc|nvm)\.c$|"
+	r"/ttm_range_manager\.c$")
+CUT_XE_SCREEN = re.compile(r"xe/(display/)?tests/|/xe_(trace\w*|pt_walk|vsec|amc|heci_gsc|nvm)\.c$|"
+	r"/intel_(uncore|display)_trace\.c$|/ttm_range_manager\.c$")
 
 INCLUDE_DIRS = ("include", "include/uapi", "arch/x86/include",
 	"arch/x86/include/uapi")
@@ -137,6 +150,9 @@ DRIVERS = {
 			"pm/legacy-dpm", "ras/core")) + tuple(
 			AMD + "display/" + folder for folder in AMD_SCREEN_DIRS), CUT_AMD_SCREEN,
 		AMD_SCREEN_CONFIG),
+	"xe": Driver(XE + "Makefile", "xe", {"DRM_XE", "DRM_SCHED", "DRM_GPUVM"}, CUT_XE,
+		(XE[:-1], XE + "compat-i915-headers", "drivers/gpu/drm/i915",
+			"drivers/gpu/drm/i915/display"), CUT_XE_SCREEN, {"DRM_XE_DISPLAY"}),
 }
 
 
@@ -309,6 +325,8 @@ class Linux:
 							or stem + "-objs" in values):
 						add(stem)
 					else:
+						# xe builds the screen code of i915, and calls it that way
+						stem = re.sub(r"^i915-(soc|display)/", r"../i915/\1/", stem)
 						file = os.path.normpath(os.path.join(folder, stem + ".c"))
 						files.append(file.replace("\\", "/"))
 
@@ -371,7 +389,8 @@ def list_files(root, out, driver, screen):
 		for symbol in set(re.findall(r"\b[a-z_]\w+\b", linux.code(name))):
 			other = exported.get(symbol,
 				inside_module.get((os.path.dirname(name), symbol)))
-			if other is None or other == name or other in files:
+			if (other is None or other == name or other in files
+					or cut.search(other)):
 				continue
 			if shared.match(other):
 				files[other] = "shared"

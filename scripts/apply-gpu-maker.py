@@ -52,7 +52,8 @@ INPUTS = (
 	"scripts/linux-core.py",
 	"scripts/linux-layer-files.sh",
 )
-LEFT_OUT = ("distro/graphics/linux-layer/amdgpu/", "distro/graphics/gpu-driver/test/")
+LEFT_OUT = ("distro/graphics/linux-layer/amdgpu/", "distro/graphics/linux-layer/xe/",
+	"distro/graphics/gpu-driver/test/")
 # The headers of the Haiku tree that a kernel add-on reads.
 HEADERS = ("headers/os", "headers/posix", "headers/private/kernel",
 	"headers/private/libroot", "headers/private/shared", "headers/private/system",

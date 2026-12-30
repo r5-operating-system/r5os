@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: MIT
  *
  * Inside the R5 DRM library: what the common part (r5_translate.c) and a
- * vendor front end (r5_translate_i915.c) give each other. Not exported:
+ * vendor front end (r5_translate_i915.c, r5_translate_xe.c) give each other. Not exported:
  * libdrm builds with hidden visibility, and none of these is drm_public.
  */
 #ifndef R5_TRANSLATE_PRIVATE_H
@@ -78,5 +78,16 @@ int r5_i915_ioctl(int fd, unsigned long request, void *arg, size_t size);
 #define R5_I915_DRIVER_DESC "R5 Intel"
 #define R5_I915_VERSION_MAJOR 1
 #define R5_I915_VERSION_MINOR 6
+
+/* The front end for the cards of Intel's driver xe (r5_translate_xe.c), by the
+ * same rules. r5_translate.c sends a file here whose vendor block is
+ * r5_gpu_intel_xe_info. */
+int r5_xe_ioctl(int fd, unsigned long request, void *arg, size_t size);
+
+/* What Linux's xe answers to DRM_IOCTL_VERSION. */
+#define R5_XE_DRIVER_NAME "xe"
+#define R5_XE_DRIVER_DESC "R5 Intel xe"
+#define R5_XE_VERSION_MAJOR 1
+#define R5_XE_VERSION_MINOR 1
 
 #endif

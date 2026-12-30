@@ -47,9 +47,15 @@ MESA_VERSION = "26.3.2"
 # (#6316), and ANV goes on when the kernel refuses memory.
 # Mesa -15: ANV offers video when the kernel names a video engine, without
 # ANV_DEBUG=video-decode.
-MESA_REVISION = "15"
+# libdrm -14: r5_gpu_info and r5_gpu_read_reg are 8 bytes longer, so an older
+# library has no use of a card with this kernel (#6400); what AMD's cards of
+# other kinds need (#6400) and the names of their video engines (#6483); and
+# the front end for Intel's driver xe (#6492).
+# Mesa -16: ANV on the cards of Intel's driver xe (haiku-anv-xe.patch, #6492).
+# RADV has no change: it offers video by itself when the kernel names an engine.
+MESA_REVISION = "16"
 LIBDRM_VERSION = "2.4.134"
-LIBDRM_REVISION = "13"
+LIBDRM_REVISION = "14"
 LLVM_MAJOR = "23"
 # VK_HEADER_VERSION of Mesa 26.3.2 include/vulkan/vulkan_core.h.
 VULKAN_API = "1.4.363"

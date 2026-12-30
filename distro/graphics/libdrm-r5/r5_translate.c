@@ -7,9 +7,10 @@
  * fail once with ENOSYS.
  *
  * Step I3a (docs/design/INTEL-GPU-PLAN.md): this file is also the common
- * part for the Intel front end (r5_translate_i915.c). A file's vendor comes
- * from GET_INFO; on an Intel file every driver-private number goes to that
- * front end, so the AMDGPU translation below never sees one.
+ * part for the Intel front ends (r5_translate_i915.c, r5_translate_xe.c). A
+ * file's vendor comes from GET_INFO; on an Intel file every driver-private
+ * number goes to its front end, so the AMDGPU translation below never sees
+ * one.
  */
 
 #include "r5_translate.h"
@@ -248,6 +249,9 @@ r5_drm_quiet(void)
  * Every call on that file fails with ENODEV, so Mesa does not use the
  * device and renders in software. */
 #define R5_VENDOR_OTHER_API 0xfffffffeu
+/* A card of Intel's driver xe: it has a front end of its own. PCI has no
+ * vendor with this number. */
+#define R5_VENDOR_INTEL_XE (R5_GPU_VENDOR_INTEL | 0x10000u)
 
 static uint32_t sFdVendor[R5_VENDOR_FDS];
 
@@ -284,6 +288,9 @@ r5_vendor_ask(int fd)
 	}
 	if (r5_api_mismatch(&info))
 		return R5_VENDOR_OTHER_API;
+	if (info.vendor == R5_GPU_VENDOR_INTEL
+		&& info.vendor_block_version >= R5_GPU_INTEL_XE_INFO_VERSION)
+		return R5_VENDOR_INTEL_XE;
 	return info.vendor != 0 ? info.vendor : R5_VENDOR_NONE;
 }
 
@@ -482,13 +489,18 @@ r5_version(void *arg, uint32_t vendor)
 	version->version_major = 3;
 	version->version_minor = 59;
 	version->version_patchlevel = 0;
-	/* Step I3a: ANV takes a file whose driver is "i915" (and "xe", which
-	 * R5 is not). 1.6.0 is what Linux's i915 answers (trace of step T). */
+	/* Step I3a: ANV takes a file whose driver is "i915" or "xe". 1.6.0 is
+	 * what Linux's i915 answers (trace of step T). */
 	if (vendor == R5_GPU_VENDOR_INTEL) {
 		name = R5_I915_DRIVER_NAME;
 		desc = R5_I915_DRIVER_DESC;
 		version->version_major = R5_I915_VERSION_MAJOR;
 		version->version_minor = R5_I915_VERSION_MINOR;
+	} else if (vendor == R5_VENDOR_INTEL_XE) {
+		name = R5_XE_DRIVER_NAME;
+		desc = R5_XE_DRIVER_DESC;
+		version->version_major = R5_XE_VERSION_MAJOR;
+		version->version_minor = R5_XE_VERSION_MINOR;
 	}
 	{
 		size_t len = version->name_len;
@@ -3209,6 +3221,10 @@ r5_drm_ioctl_body(int fd, unsigned long request, void *arg, size_t size)
 		if (nr >= DRM_COMMAND_BASE && nr < DRM_COMMAND_END)
 			sIoctlName = "DRM_IOCTL_I915";
 		ret = r5_i915_ioctl(fd, request, arg, size);
+		if (ret != R5_DRM_PASS)
+			return ret;
+	} else if (r5_fd_vendor(fd) == R5_VENDOR_INTEL_XE) {
+		int ret = r5_xe_ioctl(fd, request, arg, size);
 		if (ret != R5_DRM_PASS)
 			return ret;
 	}

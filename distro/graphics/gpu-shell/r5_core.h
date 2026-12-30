@@ -49,7 +49,7 @@ struct r5_core_mapping {
 	uint64_t			offset;
 	struct r5_core_bo*	bo;
 	uint32_t			flags;		/* R5_GPU_VA_* */
-	uint32_t			_pad;
+	uint32_t			memory_type;	/* with R5_GPU_VA_MEMORY_TYPE */
 	void*				shell;		/* not for the core */
 };
 
@@ -83,6 +83,9 @@ struct r5_core_facts {
 		on every AMD card but those of GFX 9. */
 	uint32_t			more_addresses;
 	uint32_t			max_ibs;		/* in one job; 0: as many as R5 takes */
+	/*	How many numbers there are for the type of memory. 0: a program cannot
+		choose one. */
+	uint32_t			memory_types;
 };
 
 /*	A call may sleep, unless its line says otherwise. The shell holds the lock of

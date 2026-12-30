@@ -75,9 +75,13 @@ _printk(const char* format, ...)
 	va_start(args, format);
 	length = vsnprintf(line, sizeof(line), format, args);
 	va_end(args);
-	/* also when the end did not fit */
-	if (length >= (int)sizeof(line))
-		line[sizeof(line) - 2] = '\n';
+	/* a line of its own, also when its end did not fit or the driver forgot it */
+	if (length > (int)sizeof(line) - 2)
+		length = sizeof(line) - 2;
+	if (length > 0 && line[length - 1] != '\n') {
+		line[length++] = '\n';
+		line[length] = '\0';
+	}
 	lx_haiku_log(line);
 	if (READ_ONCE(sHook) != NULL)
 		tell_hook(line);

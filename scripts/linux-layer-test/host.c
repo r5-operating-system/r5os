@@ -64,7 +64,7 @@ static pthread_mutex_t sThreadLock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t sWaitsLock = PTHREAD_MUTEX_INITIALIZER;
 static void (*sExitHook)(void*);
 static long sAllocations;
-static int sWarnings;
+static int sWarnings, sMoreWarnings;
 static int sRefusals;
 static int sNotRoot;
 static __thread int tRefusals;
@@ -110,6 +110,15 @@ host_expect_warnings(int count)
 	if (count == 0 && sWarnings != 0)
 		host_fail("a warning did not come");
 	sWarnings = count;
+	sMoreWarnings = 0;
+}
+
+
+/* and so many more may come, which depends on who is first */
+void
+host_allow_warnings(int count)
+{
+	sMoreWarnings = count;
 }
 
 
@@ -118,6 +127,8 @@ lx_haiku_dump_stack(void)
 {
 	if (sWarnings > 0)
 		sWarnings--;
+	else if (sMoreWarnings > 0)
+		sMoreWarnings--;
 	else
 		host_fail("a warning of the layer");
 }
