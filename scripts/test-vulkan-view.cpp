@@ -566,6 +566,65 @@ test_cannot_present()
 }
 
 
+/*!	The same GPU, for a program that asks for its video engine. */
+static void
+test_decoder()
+{
+	gShim.pretendGPU = true;
+	gShim.gpuCannotPresent = true;
+	{
+		BGPUDevice none(B_GPU_QUEUE_VIDEO_DECODE);
+		check(none.InitCheck() == B_NOT_SUPPORTED, "a GPU without the engine");
+		BGPUDevice wrong((gpu_queue_type)17);
+		check(wrong.InitCheck() == B_BAD_VALUE, "a type from the future");
+	}
+	gShim.gpuDecodes = true;
+	BGPUDevice* first = new BGPUDevice(B_GPU_QUEUE_VIDEO_DECODE);
+	check(first->InitCheck() == B_OK && !first->IsSoftware()
+		&& first->IsForViews(), "the GPU, before there is a view");
+
+	ColorView* view = new ColorView;
+	TestWindow* window = new TestWindow({view});
+	check(wait_until([&] { return view->frames > 0; }), "the first frame");
+	check(view->software, "not on Lavapipe");
+	check(!first->IsForViews(), "the GPU is not the one of the views");
+	{
+		BGPUDevice plain;
+		check(plain.IsSoftware() && plain.IsForViews(), "the one of the views");
+		BGPUDevice second(B_GPU_QUEUE_VIDEO_DECODE);
+		check(second.InitCheck() == B_OK && second.Device() == first->Device(),
+			"one GPU for two decoders");
+		BGPUDevice graphics(B_GPU_QUEUE_GRAPHICS);
+		check(graphics.Device() == plain.Device(),
+			"a queue that the first one has");
+	}
+	delete first;
+	{
+		// as MediaPlayer: the decoder comes after the view
+		BGPUDevice later(B_GPU_QUEUE_VIDEO_DECODE);
+		check(later.InitCheck() == B_OK && !later.IsSoftware()
+			&& !later.IsForViews(), "the GPU, after the view");
+		later.SetLost();
+		BGPUDevice next(B_GPU_QUEUE_VIDEO_DECODE);
+		check(next.InitCheck() == B_OK && next.Device() != later.Device(),
+			"a new GPU after a lost one");
+	}
+	const int frames = view->frames;
+	view->RequestFrame();
+	check(wait_until([&] { return view->frames > frames; }) && view->lost == 0,
+		"the view goes on");
+	close_and_wait(window, view);
+	delete view;
+	{
+		BGPUDevice alone(B_GPU_QUEUE_VIDEO_DECODE);
+		check(alone.InitCheck() == B_OK && !alone.IsForViews(),
+			"still not for views");
+		BGPUDevice plain;
+		check(plain.IsSoftware() && plain.IsForViews(), "and a view later");
+	}
+}
+
+
 static void
 test_no_vulkan()
 {
@@ -855,6 +914,7 @@ static const std::pair<const char*, void (*)()> kTests[] = {
 	{"lost_in_hook", test_lost_in_hook},
 	{"software", test_software},
 	{"cannot_present", test_cannot_present},
+	{"decoder", test_decoder},
 	{"no_vulkan", test_no_vulkan},
 	{"errors", test_errors},
 	{"semaphores", test_semaphores},

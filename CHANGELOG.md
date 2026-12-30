@@ -12,6 +12,24 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-30 - Video from AMD's own driver: right on the card, and one repair
+
+**Seen on the card.** On an AMD test computer (VCN 2.2) AMD's own driver decoded ten of ten test films right, 120 of 120 pictures each: H.264, H.265 and VP9, with 8 and 10 bits, 1080p and 2160p. In MediaPlayer one film gave 598 pictures from the card. When the card stopped after 300 pictures, the processor went on. Two films at once was closed by hand and is not judged. The hang was not tested.
+
+**What was wrong.** The part of `play-test` that shows a film without a copy failed: the film came from the processor, and the log said "not a format of the graphics card". That was not the reason. The settings of that start kept the card out of windows (`gpu_present false`), so the window got software rendering. The Graphics Kit then gave the whole program that software device, the decoder too, and it has no video.
+
+**What changed.**
+
+- A program can ask the Graphics Kit for a device with a certain queue: `BGPUDevice(B_GPU_QUEUE_VIDEO_DECODE)`. It gets the card, also when the card does not render in windows. The FFmpeg add-on does this now.
+- `BGPUDevice::IsForViews()` says whether the windows of the program can show an image of that device. When they cannot, the add-on copies the picture. Before, such a picture would have been black.
+- The log says whether the card renders the film in the window or each picture is copied, and that a card's Vulkan driver has no video when that is the reason.
+- `play-test` judges "without a copy" by that line. When the card does not render in windows it says so and does not judge that part, but the film still has to come from the card.
+- **Two refused jobs in the same log** were not from a film. They came 28 seconds after `amd-next` in the start before, where the test plan has `r5-gpu-isolation`. It sends two lists of 14 words, and AMD's own driver only takes a multiple of 8. The list has 16 words now, and the test accepts a job that goes on after its fault, as long as it has not seen the other program's page. app_server's copy to the screen had the same fault and would have fallen back to the processor; it is filled up to a multiple of 8 too. The log now says "size or place of the commands" for this and not "mapped".
+
+**Tested.** On a PC, with software in the place of the card: the Graphics Kit with a card that decodes and does not render in windows, and the FFmpeg add-on with a window on another device. The kit, the add-on (FFmpeg 8.1 and 6.1) and MediaPlayer's view compile with R5's compiler. `play-test` ran on a PC with a made-up player, once for each answer. Four tests of a lost card failed before this change too, because they expected the card to be tried again in the same program. The design says it is not, so the tests follow the design now.
+
+**Limits.** The repair ran on the card on 30 Dec 2026, in a start with video on: 563 and 592 pictures, and the check passed. That start had `gpu_present` off, so whether AMD's card shows a film without a copy is still open.
+
 ## 2026-12-30 - AMD's own driver renders the desktop on a real card, off by default
 
 - **On the card (boot 64, 30 Dec 2026, an image of `main` with #6470 and #6509):** three starts. In the first two the card rendered the desktop, with shadow and glass, and showed it with page flips (`scanout through vulkan 1920x1080`, `the first flip: No error`). None of the flips in 21 measurements of 10 seconds came late. The card shows the pointer itself.

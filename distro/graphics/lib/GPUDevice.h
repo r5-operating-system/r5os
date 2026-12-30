@@ -56,10 +56,19 @@ struct gpu_queue {
 
 	After a lost device an object keeps the old VkDevice, so what was made on
 	it can still be destroyed. A new object gets a new device.
+
+	A GPU can be turned off for windows. The views then have Lavapipe, and so
+	does an object that is made after them. A program that only needs a queue
+	asks for it by its type, and gets the GPU all the same.
 */
 class BGPUDevice {
 public:
 								BGPUDevice();
+								// The same device when it has a queue for
+								// this. Otherwise another one that has it,
+								// also a GPU that does not show pictures in
+								// a window. B_NOT_SUPPORTED without one.
+	explicit					BGPUDevice(gpu_queue_type type);
 								~BGPUDevice();
 
 			// B_OK, B_GPU_DEVICE_LOST, or why there is no Vulkan. Only
@@ -103,6 +112,10 @@ public:
 
 			// The program saw VK_ERROR_DEVICE_LOST: tells the others.
 			void				SetLost();
+
+			// The views of this program render on this device, so they can
+			// show an image of it as it is. When not, copy it to memory.
+			bool				IsForViews() const;
 
 private:
 	friend class BVulkanView;
