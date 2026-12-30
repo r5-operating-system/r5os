@@ -335,6 +335,7 @@ public:
 				if (message->FindMessenger("menu", &fMenu) == B_OK
 					&& fSearch < 0) {
 					// The search was done before the menu was there.
+					fSpeakers.what = kMsgSpeakersFound;
 					fMenu.SendMessage(&fSpeakers, (BHandler*)NULL, 0);
 				}
 				break;
