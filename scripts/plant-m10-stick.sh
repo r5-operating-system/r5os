@@ -85,6 +85,13 @@ maker|video|hang)
 			cp "$INTEL_GPU_SCREEN" "$STAGE/intel_gpu_screen"
 			tr -d '\r' < "$ROOT/distro/graphics/boot/intel-next" > "$STAGE/intel-next"
 			chmod 755 "$STAGE/intel-next"
+			# "intel-next streaks": the test that the same build makes beside it
+			test="$(dirname "$INTEL_GPU_SCREEN")/r5-screen-test"
+			[ -f "$test" ] || { echo "plant FAIL: no $test" >&2; exit 1; }
+			cp "$test" "$STAGE/r5-screen-test"
+			chmod 755 "$STAGE/r5-screen-test"
+			tr -d '\r' < "$ROOT/distro/graphics/boot/r5-screen-test.launch" \
+				> "$STAGE/r5-screen-test.launch"
 		fi
 	fi
 	if [ "$1" = video ] || [ -n "${HANG_VIDEO:-}" ]; then
@@ -276,10 +283,20 @@ if [ -f "$STAGE/intel-next" ]; then
 rm $N/intel-next
 cp :$STAGE/intel-next $N/intel-next
 cp $N/intel-next :$STAGE/intel-next.back
+rm $N/r5-screen-test
+cp :$STAGE/r5-screen-test $N/r5-screen-test
+cp $N/r5-screen-test :$STAGE/r5-screen-test.back
+mkdir myfs/system/non-packaged/data
+mkdir myfs/system/non-packaged/data/launch
+rm myfs/system/non-packaged/data/launch/r5-screen-test.launch
+cp :$STAGE/r5-screen-test.launch myfs/system/non-packaged/data/launch/r5-screen-test.launch
+cp myfs/system/non-packaged/data/launch/r5-screen-test.launch :$STAGE/r5-screen-test.launch.back
 quit
 EOT
-	cmp "$STAGE/intel-next" "$STAGE/intel-next.back" \
-		|| { echo "plant FAIL: intel-next differs" >&2; exit 1; }
+	for name in intel-next r5-screen-test r5-screen-test.launch; do
+		cmp "$STAGE/$name" "$STAGE/$name.back" \
+			|| { echo "plant FAIL: $name differs" >&2; exit 1; }
+	done
 fi
 if [ -n "${FILMS:-}" ] && { [ "${1:-}" = video ] || [ "${1:-}" = amd ] \
 		|| [ "${1:-}" = amd-flips ]; }; then

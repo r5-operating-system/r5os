@@ -252,6 +252,7 @@ echo "the layer links against Haiku's kernel: ${#jobs[@]} files," \
 [ -z "${KERNEL_NEW:-}" ] || echo "not in the kernel that was built, allowed: $KERNEL_NEW." \
 	"R5 cannot load an add-on that was linked this way"
 
+VULKAN_HEADERS="${VULKAN_HEADERS:-$HOME/r5os/mesa-build/vulkan-headers-r5/install/include}"
 # The driver of the screen shares the card through this header.
 SHARE_HEADER="${SHARE_HEADER:-$ROOT/distro/graphics/headers/private/graphics/intel_extreme}"
 DRIVER_NAMES="api_version find_device init_driver init_hardware publish_devices
@@ -262,11 +263,15 @@ r5_driver()
 	local core="$1" name="$2" maker="$3" file objects=()
 	shift 3
 	mkdir "$OUT/driver_$name"
+	# with what only a test stick has (linux-layer-files.sh)
+	case " ${I915_FLAGS[*]} " in
+		*" -DR5_SCREEN_TEST "*) maker="$maker ScreenTest";;
+	esac
 	for file in Driver StartTrail Tested VideoStart $maker; do
 		objects+=("$OUT/driver_$name/$file.o")
 		compile_cpp "$DRIVER_FILES/$file.cpp" "$OUT/driver_$name/$file.o" \
 			-I"$ROOT/distro/graphics/headers/private/r5gpu" -I"$SHELL_FILES" \
-			-I"$LAYER/$core" -I"$LAYER/screen" -I"$SHARE_HEADER"
+			-I"$LAYER/$core" -I"$LAYER/screen" -I"$SHARE_HEADER" "${I915_FLAGS[@]}"
 	done
 	check_licences "$OUT/driver_$name"
 	no_name_of_the_kernel "${objects[@]}"
@@ -324,6 +329,16 @@ check_core()
 		r5_driver amdgpu amd_gpu "Amd Screen" "${objects[@]}"
 	elif [ "$driver" = i915_screen ]; then
 		r5_driver i915 intel_gpu_screen "IntelScreen Screen" "${objects[@]}"
+		# for a test stick only, with the headers of Vulkan that app_server has
+		if [ -z "${R5_ONLY_DRIVER:-}" ] && [ -d "$VULKAN_HEADERS" ]; then
+			"${CC%gcc}g++" -O2 -Wall -Wextra -Wno-missing-field-initializers -Werror \
+				-I"$ROOT/distro/graphics/headers/private/r5gpu" \
+				-I"$ROOT/distro/app_server/compositor" -I"$VULKAN_HEADERS" \
+				"$DRIVER_FILES/test/r5-screen-test.cpp" -o "$OUT/r5-screen-test"
+			[ -z "$DRIVERS" ] || cp "$OUT/r5-screen-test" "$DRIVERS/"
+		elif [ -z "${R5_ONLY_DRIVER:-}" ]; then
+			echo "NOT BUILT: r5-screen-test, there is no $VULKAN_HEADERS"
+		fi
 	elif [ "$driver" = xe ]; then
 		r5_driver xe intel_xe Xe "${objects[@]}"
 	elif [ -e "$SHARE_HEADER/intel_extreme_share.h" ]; then

@@ -42,6 +42,9 @@
 #include <r5_sleep.h>
 
 #include "Driver.h"
+#ifdef R5_SCREEN_TEST
+#	include "ScreenTest.h"
+#endif
 #include "Shell.h"
 #include "StartTrail.h"
 #include "VideoStart.h"
@@ -70,7 +73,10 @@ static const char* sScreenNode;
 // while a start with the screens has not shown a picture
 static VideoStart* sScreenStart;
 static bool sTrail;
-static const char* sDevices[4];
+static const char* sDevices[5];
+#ifdef R5_SCREEN_TEST
+static bool sScreenTest;
+#endif
 
 // what the first start with the screens leaves behind (keep_log())
 static const char* const kLog = "/boot/system/var/log/syslog";
@@ -153,6 +159,10 @@ read_settings(R5Shell::Settings& settings)
 		"gpu_maker_screen", true, false);
 	sPointer = get_driver_boolean_parameter(handle, "hardware_cursor", true,
 		true);
+#ifdef R5_SCREEN_TEST
+	sScreenTest = get_driver_boolean_parameter(handle, "gpu_screen_test", false,
+		false);
+#endif
 	if (handle != NULL)
 		unload_driver_settings(handle);
 }
@@ -506,12 +516,16 @@ init_driver()
 		sDevices[count++] = kMaker.sensor_node;
 	if (sScreenNode != NULL)
 		sDevices[count++] = sScreenNode;
+#ifdef R5_SCREEN_TEST
+	if (sScreenNode != NULL && sScreenTest)
+		sDevices[count++] = kScreenTestNode;
+#endif
 	sDevices[count] = NULL;
 	if (sDraws) {
 		dprintf("%s: the maker's core draws on %04x:%04x, /dev/%s\n",
 			kMaker.name, sFound.vendor, sFound.device, kMaker.gpu_node);
 	} else {
-		dprintf("%s: the engines of %04x:%04x do not run, programs draw in "
+		dprintf("%s: the engines of %04x:%04x do not run, programs render in "
 			"software\n", kMaker.name, sFound.vendor, sFound.device);
 	}
 	if (sScreenNode != NULL) {
@@ -659,5 +673,9 @@ find_device(const char* name)
 		hooks = &sSensorHooks;
 	else if (sScreenNode != NULL && strcmp(name, sScreenNode) == 0)
 		hooks = kMaker.screen->hooks;
+#ifdef R5_SCREEN_TEST
+	else if (sScreenTest && strcmp(name, kScreenTestNode) == 0)
+		hooks = &gScreenTestHooks;
+#endif
 	return hooks;
 }

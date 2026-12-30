@@ -16,6 +16,10 @@
 #include "r5_core.h"
 
 struct drm_device;
+#ifdef R5_SCREEN_TEST
+struct r5_drm_screen;
+struct r5_screen_test;
+#endif
 
 
 struct gpu_driver_card {
@@ -83,6 +87,12 @@ struct gpu_driver_maker {
 	// Whether the card draws. A core with the screens may start without that, so
 	// that there is a picture. NULL: a core that started draws.
 	bool				(*draws)(r5_core_card* core);
+
+#ifdef R5_SCREEN_TEST
+	// What r5-screen-test asks of the card (ScreenTest.cpp).
+	int					(*measure)(r5_drm_screen* screen, uint32 connector,
+							uint32 op, r5_screen_test* test);
+#endif
 };
 
 extern const gpu_driver_maker kMaker;

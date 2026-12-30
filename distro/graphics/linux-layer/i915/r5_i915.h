@@ -64,6 +64,15 @@ void r5_i915_stop(struct r5_core_card* card);
 /* its screens, for r5_drm_screen.h */
 struct drm_device* r5_i915_screen_device(struct r5_core_card* card);
 
+#ifdef R5_SCREEN_TEST
+struct r5_drm_screen;
+struct r5_screen_test;
+/*	One call of r5_screen_test.h, but not those that hold or show: for a test stick.
+	In the thread of the screens. */
+int r5_i915_measure(struct r5_drm_screen* screen, uint32_t connector, uint32_t op,
+	struct r5_screen_test* test);
+#endif
+
 /* #pragma mark - only without the screens */
 
 /*	In the interrupt, and after the master interrupt was switched off; "master" is

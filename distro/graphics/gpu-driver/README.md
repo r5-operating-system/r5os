@@ -56,17 +56,44 @@ A step that fails takes back all steps before it. The screen stays, and programs
 
 - **On:** `gpu_maker_core true` and `gpu_maker_screen true` in the settings of `intel_extreme`, and the add-on in its place. `intel_extreme` then steps aside by itself. All three drivers ask the same question (`intel_maker_screen.h`), so two of them never have the card. The change works from the next start.
 - **How app_server reaches the screen** is the same as with AMD below: `Screen.cpp`, `r5_screen.accelerant`, one screen, the built-in panel first. The node is `/dev/graphics/intel_gpu_<bus, slot, function>`.
-- **A start that ends without a picture** happens once. `intel_extreme_screen_start` is written before it, and removed when a screen shows a picture. When it is still there, `intel_extreme` has the card at the next start, and `intel_gpu` draws beside it when that is installed. **In the start that fails the screen can stay black.** Restart. The file has the versions of R5 and of the firmware, as the one for video: with a new one of either it is tried again, once. To try sooner, start once without `gpu_maker_screen true`, or delete that file.
+- **A start that ends without a picture** happens once. `intel_extreme_screen_start` is written before it, and removed when a screen shows a picture. When it is still there, `intel_extreme` has the card at the next start, and `intel_gpu` renders beside it when that is installed. **In the start that fails the screen can stay black.** Restart. The file has the versions of R5 and of the firmware, as the one for video: with a new one of either it is tried again, once. To try sooner, start once without `gpu_maker_screen true`, or delete that file.
 - **For one start:** `gpu_maker_screen_once true` next to it. Then that file stays, so `intel_extreme` has the card at the next start whatever happened. Use this for the first try on a computer: a panel can stay dark while the card counts pictures. The log goes to the disk for a whole minute (with `gpu_debug true`).
-- **The card draws too** with `gpu_present true`, `gpu_opengl true` and `gpu_compositor true`. With `gpu_compositor_scanout true` the compositor's Vulkan copy goes straight into what the screen shows, and with `gpu_page_flip true` into a second picture that comes on the screen at the next blank. Both are off without these lines. `i915` keeps the memory of such a picture out of the caches, because the screen does not look in them. On `intel_extreme` the two lines do nothing (#5649).
-- **The pointer** is drawn by the card; `hardware_cursor false` lets app_server draw it.
-- **On a test stick:** `INTEL_GPU_SCREEN=FOLDER/intel_gpu_screen` in front of the line of `plant-m10-stick.sh hang` above puts it beside `intel_gpu`, off. The command `intel-next screen` turns it on for one start in which the card draws, and `intel-next screen cpu` for one in which the processor draws. `intel-next` then says who has the screen, keeps the log in `~/m10/intel`, and puts the usual settings back: `intel_extreme` has the screen, and the card draws. None of the three changes the engine for video.
+- **The card renders too** with `gpu_present true`, `gpu_opengl true` and `gpu_compositor true`. With `gpu_compositor_scanout true` the compositor's Vulkan copy goes straight into what the screen shows, and with `gpu_page_flip true` into a second picture that comes on the screen at the next blank. Both are off without these lines. `i915` keeps the memory of such a picture out of the caches, because the screen does not look in them. On `intel_extreme` the two lines do nothing (#5649).
+- **The pointer** is shown by the card; `hardware_cursor false` lets app_server render it.
+- **On a test stick:** `INTEL_GPU_SCREEN=FOLDER/intel_gpu_screen` in front of the line of `plant-m10-stick.sh hang` above puts it beside `intel_gpu`, off. The command `intel-next screen` turns it on for one start in which the card renders, and `intel-next screen cpu` for one in which the processor renders. `intel-next` then says who has the screen, keeps the log in `~/m10/intel`, and puts the usual settings back: `intel_extreme` has the screen, and the card renders. None of the three changes the engine for video.
+- **Streaks (#5649):** `intel-next streaks` is a start as `intel-next screen` in which `test/r5-screen-test.cpp` finds out by itself where old picture stays. See "The test for streaks" below.
 - **Safe mode**, and the boot menu's fail-safe video mode, always give the card to `intel_extreme` or to the firmware's picture.
 - **Not for** panels on DSI, which some tablets have: the files for them stand on GPL headers. The start ends before the screen is touched. `intel_extreme` has no part for such a panel either, so R5 does not support them; they are too rare (owner, 29 Dec 2026).
-- **Costs some battery:** the card and the panel never keep a copy of a picture that stands still (FBC and PSR), because i915 does not hear when the processor draws in it.
+- **Costs some battery:** the card and the panel never keep a copy of a picture that stands still (FBC and PSR), because i915 does not hear when the processor renders in it.
 - **Not there yet:** what is missing for AMD, and sound over HDMI and DisplayPort (#6461).
 
 `CORES="i915 i915_screen"` in the line at the end builds it, with `intel_gpu` and `r5-gpu-hang`, which the test stick needs too.
+
+### The test for streaks
+
+A driver for a test stick has one more node, `/dev/misc/r5_screen_test`, with `gpu_screen_test true` (`ScreenTest.cpp`, `../linux-layer/i915_screen/r5_i915_measure.c`). It is compiled in with `R5_SCREEN_TEST`, which the build of the image never sets. `r5-screen-test` holds the screen with it, for at most 110 seconds. The driver gives the screen back when the program ends in whatever way, when a new mode is set, or after twenty seconds without a call.
+
+The program lets the card compose a picture into a back buffer, copies that to a picture for the screen, shows it, and reads the CRC of the pipe: what the screen really gets. The right CRC comes from the same picture written by the processor. First it checks that one wrong pixel gives another CRC. Then, eight times for each way to copy, it reads the CRC after five steps. The number behind each step is how often it was right:
+
+| The first step that is right 8 times | Where the new picture was |
+|---|---|
+| copied | nowhere else: this way is good |
+| waited | somewhere for less than a second; it came by itself |
+| card emptied | in the caches of the card itself |
+| written back | in the last cache, that card and processor share |
+| copied again | still in the back buffer: the card had read old data there |
+| none | no cache: the copy does not write it, or the plane does not read it |
+
+"Wrong for a moment" counts the times that the first frame was wrong and the ones after it right. "Not steady" counts the CRCs that kept changing for 20 frames; those count as not right. Between two rounds all caches are written back, so that one copy cannot spoil the next.
+
+And between the ways:
+
+- **"The processor, from the back" is right and "compute, as app_server" is not:** the back buffer and Intel's screen code are good, and the copy by the card is the fault. Both wrong: it is in the screen code or in the pictures for the screen.
+- **3D, a shader, the blitter:** which part of the card can copy well.
+- **"Without L3" or "without any cache" is right:** the write goes wrong in the card's L3. **"Entry 63 without a cache" is right:** what L3 throws out goes to the last cache by entry 63 of the MOCS table, whatever the page table says.
+- **All right:** the fault did not show in this test. That is no proof that it is gone.
+
+The blitter reads from uncached memory and not from the back buffer, because only pictures for a screen have a number in the driver. "THE BACK BUFFER IS WRONG" means that the processor found something else there than what was composed. The log also has the MOCS table of every program that renders, the private PAT, the entries in the page tables, and the registers of the plane, the pointer, FBC, PSR and underruns.
 
 ## AMD
 
@@ -77,8 +104,8 @@ A step that fails takes back all steps before it. The screen stays, and programs
 - **No card has been tried.** app_server copies pictures with the card only on graphics 9.3, where that was tested; elsewhere the processor does it.
 - **Video** is off until the settings also say `gpu_maker_video true`. Then programs get the engine that decodes video on cards with VCN 2 or newer. R5 checks each job first (`../linux-layer/amdgpu/r5_amdgpu_video.c`). Older engines get no jobs, and the processor decodes there. A start with video that does not get to its end turns video off, as with Intel.
 - **The screen** is AMD's own work too, in the kernel (`Screen.cpp`, `../linux-layer/screen`). app_server reaches it through `/dev/graphics/amd_gpu_<bus, slot, function>` and `r5_screen.accelerant`, behind the same `R5Display.h` as the screens of `radeon_hd`. The main screen is the built-in panel, or else the first one that is there, at its best size. Every other connector is a further screen of app_server, also when nothing is plugged in; a cable that comes or goes is seen within half a second. The screens can go off and on (`B_SET_DPMS_MODE`), and the light of the panel follows `B_SET_BRIGHTNESS`. Not there yet: the sleep of the whole computer.
-- **The pointer** is drawn by the card. Moving it waits for nobody: only the last place counts. `hardware_cursor false` gives it back to app_server. (`radeon_hd` has the same setting, off by default there.)
-- **Flips** need nothing here. app_server uses them with `gpu_page_flip true` and the compositor, both off by default. While another picture than app_server's own is shown, the kernel's debugger draws in one that nobody sees.
+- **The pointer** is shown by the card. Moving it waits for nobody: only the last place counts. `hardware_cursor false` gives it back to app_server. (`radeon_hd` has the same setting, off by default there.)
+- **Flips** need nothing here. app_server uses them with `gpu_page_flip true` and the compositor, both off by default. While another picture than app_server's own is shown, the kernel's debugger renders in one that nobody sees.
 - **`gpu_maker_screen false`** leaves the screen out. Then the picture stays the one of the computer's firmware, through the driver `framebuffer`: one size, one screen.
 - **A start that ends without a picture** happens once. `Driver.cpp` writes `radeon_hd_screen_start` next to the settings before the start, and removes it when a screen shows a picture and the card counts frames. A file that is still there means that the last start did not get that far. Then AMD's core does not start at all, and the firmware's picture stays. A new version of R5 or of the firmware tries again, and so does one start with `gpu_maker_screen false`. Safe mode does not start the screen part either.
 - **In the start that fails the screen can stay black**, because the core has taken the screen by then. Restart; the next one has a picture.

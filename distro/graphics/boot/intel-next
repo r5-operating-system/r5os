@@ -7,8 +7,10 @@
 #   intel-next              keep the log of this start, and say who has the screen;
 #                           after a start of "screen", put the settings back
 #   intel-next screen       Intel's own screen code at the next start, once; the card
-#                           draws the desktop, films and 3D
-#   intel-next screen cpu   the same, but the processor draws
+#                           renders the desktop, films and 3D
+#   intel-next screen cpu   the same, but the processor renders
+#   intel-next streaks      as "screen", and in that start r5-screen-test finds out by
+#                           itself where old picture stays (#5649)
 # As an administrator it asks for a Yes. The start after that one is with
 # intel_extreme again by itself, so a screen that stays black costs one start.
 
@@ -17,15 +19,17 @@ log=${R5_SYSLOG:-/boot/system/var/log/syslog}
 file=$settings/kernel/drivers/intel_extreme
 mark=$settings/kernel/drivers/intel_extreme_screen_start
 nodes=${R5_GRAPHICS:-/dev/graphics}
+own=${R5_NON_PACKAGED:-/boot/system/non-packaged}
+answers=${R5_SCREEN_ANSWERS:-/boot/system/var/log/r5-screen-test.txt}
 keep=$HOME/m10/intel
 mkdir -p "$keep"
 
 other_settings() {
 	grep -v '^gpu_maker_screen\|^gpu_present \|^gpu_opengl \|^gpu_compositor' \
-		"$file" 2> /dev/null | grep -v '^gpu_page_flip '
+		"$file" 2> /dev/null | grep -v '^gpu_page_flip \|^gpu_screen_test '
 }
 
-# the usual ones of the stick: intel_extreme has the screen, and the card draws
+# the usual ones of the stick: intel_extreme has the screen, and the card renders
 usual_settings() {
 	other_settings
 	echo "gpu_present true"
@@ -34,7 +38,7 @@ usual_settings() {
 	echo "gpu_maker_screen false"
 }
 
-# $1: whether the card draws. Then it also draws straight into what the screen shows,
+# $1: whether the card renders. Then it also renders straight into what the screen shows,
 # and shows each picture with a flip. Else app_server copies its picture there.
 screen_settings() {
 	other_settings
@@ -45,6 +49,7 @@ screen_settings() {
 	echo "gpu_page_flip $1"
 	echo "gpu_maker_screen true"
 	echo "gpu_maker_screen_once true"
+	[ "$2" != streaks ] || echo "gpu_screen_test true"
 }
 
 # writes what the function with its arguments says
@@ -66,10 +71,14 @@ has_node() {
 }
 
 case "$*" in
-screen | 'screen cpu')
+screen | 'screen cpu' | streaks)
 	draws=true
 	[ $# = 1 ] || draws=false
-	put_settings screen_settings "$draws"
+	if [ "$1" = streaks ] && [ ! -e "$own/bin/r5-screen-test" ]; then
+		echo "FAIL: this stick was made without r5-screen-test."
+		exit 1
+	fi
+	put_settings screen_settings "$draws" "$1"
 	# left by the last try; with it there is no new one
 	if [ -e "$mark" ]; then
 		if [ -w "$settings/kernel/drivers" ]; then
@@ -82,10 +91,15 @@ screen | 'screen cpu')
 			exit 1
 		fi
 	fi
-	if [ "$draws" = true ]; then
-		echo "In the next start the card draws."
+	if [ "$1" = streaks ]; then
+		echo "In the next start: sign in when it asks for that, and then do not touch"
+		echo "anything. The test begins by itself, about 15 seconds after the desktop"
+		echo "comes. The screen shows coloured dots for one to two minutes. The test is"
+		echo "over when the desktop is back."
+	elif [ "$draws" = true ]; then
+		echo "In the next start the card renders."
 	else
-		echo "In the next start the processor draws."
+		echo "In the next start the processor renders."
 	fi
 	echo "Restart now: that one start is with Intel's own screen code. Then type"
 	echo "intel-next. When the screen stays black for a minute, hold the power button"
@@ -118,15 +132,30 @@ screen | 'screen cpu')
 		echo "intel_extreme has the screen."
 	fi
 	echo "The log is in $name."
+	# of the last start with Intel's own screen code, not of one before it
+	if [ -e "$mark" ] && [ "$answers" -nt "$mark" ]; then
+		test=$keep/streaks-$(date +%Y%m%d-%H%M%S).txt
+		cat "$answers" > "$test"
+		grep '^ANSWER' "$test"
+		if grep -q '^done after' "$test"; then
+			echo "The test is done."
+		else
+			echo "The test did NOT get to its end:"
+			tail -1 "$test"
+		fi
+		echo "Its log is in $test."
+	elif grep -q '^gpu_screen_test true' "$file" && [ -e "$mark" ]; then
+		echo "The test did NOT run."
+	fi
 	# The mark is there from that one start on. Without it the start is still to come.
 	if [ -e "$mark" ] && grep -q '^gpu_maker_screen_once true' "$file"; then
 		put_settings usual_settings
 		echo "The usual settings are back for the next start: intel_extreme has the"
-		echo "screen, and the card draws."
+		echo "screen, and the card renders."
 	fi
 	;;
 *)
-	echo "usage: intel-next [screen [cpu]]"
+	echo "usage: intel-next [screen [cpu] | streaks]"
 	exit 1
 	;;
 esac

@@ -6,7 +6,7 @@ The scripts in `distro/graphics/boot/` (`check`, `check.sh`, `boot-next`, `boot2
 
 `plant-m10-stick.sh amd` is the stick with AMD's own driver, and `amd-next` its command: which driver runs, its log, the change between the two drivers, and `amd-next video` for the engine that decodes video (`docs/design/gpu-linux-core/AMD-START.md`, "The stick").
 
-`plant-m10-stick.sh hang` with `INTEL_GPU_SCREEN` has `intel-next` too: Intel's own screen code for one start, after the starts of `gpu-check`. The card draws in that start (`intel-next screen`), or the processor does (`intel-next screen cpu`). See `distro/graphics/gpu-driver/README.md`, "Intel, with the screen". `check-pre-stick.py` runs it on paper.
+`plant-m10-stick.sh hang` with `INTEL_GPU_SCREEN` has `intel-next` too: Intel's own screen code for one start, after the starts of `gpu-check`. The card renders in that start (`intel-next screen`), or the processor does (`intel-next screen cpu`). With `intel-next streaks` the job `r5-screen-test.launch` runs `r5-screen-test` in that start, which measures by itself where streaks on the panel come from (#5649). See `distro/graphics/gpu-driver/README.md`, "Intel, with the screen". `check-pre-stick.py` runs it on paper.
 
 ## Where they come from
 

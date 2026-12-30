@@ -154,6 +154,8 @@ core_tree_i915_screen()
 	cp "$LAYER"/i915_screen/* "$i915/"
 	mv "$i915/intel_display_trace.h" "$i915/display/"
 	I915_FLAGS=(-DR5_I915_SCREEN)
+	# what r5-screen-test needs, never in the driver of an image
+	[ -n "${R5_ONLY_DRIVER:-}" ] || I915_FLAGS+=(-DR5_SCREEN_TEST)
 	cp "$LAYER"/screen/* "$OUT/core/drivers/gpu/drm/"
 }
 
@@ -227,7 +229,7 @@ linux_flags()
 					echo -include r5_amdgpu_config.h -Wno-array-bounds \
 						"${SHARED_CORE[@]}";;
 				*/drm/r5_drm_core.c|*/drm/r5_drm_screen.c|*/drm/r5_drm_light.c)
-					echo "${SHARED_CORE[@]}";;
+					echo "${SHARED_CORE[@]}" "${I915_FLAGS[@]}";;
 				*/drm/drm_panel.c)
 					echo -DCONFIG_DRM_PANEL;;
 				*/display/dc/dml*)

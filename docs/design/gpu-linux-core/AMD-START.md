@@ -106,8 +106,8 @@ Every line starts with `radeon_hd: screen:`.
 | `1 on, the first WxH at N kHz, F frames in 100 ms` | The card sends a picture. At 60 Hz F is about 6. With `IT STANDS STILL` it is not |
 | `N bytes of the stack left after …` | Below 4096 it also says `TOO LITTLE`, and the thread needs a larger stack first |
 | `the card draws the pointer, 64x64` | The first image of the pointer was taken |
-| `the core refused the pointer: …` | At the first image app_server goes on and draws it itself. Later it is a move that was refused |
-| `the first flip: No error` | A picture that the card drew is shown without a copy. Only with `gpu_page_flip true` |
+| `the core refused the pointer: …` | At the first image app_server goes on and renders it itself. Later it is a move that was refused |
+| `the first flip: No error` | A picture that the card rendered is shown without a copy. Only with `gpu_page_flip true` |
 | `the core refused N screens` | No picture; app_server goes on with the next driver |
 
 ## What only a start can show

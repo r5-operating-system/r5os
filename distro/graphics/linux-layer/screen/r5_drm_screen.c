@@ -910,6 +910,37 @@ r5_drm_screen_flip_pending(struct r5_drm_screen* screen, uint32_t connector)
 }
 
 
+#ifdef R5_SCREEN_TEST
+int
+r5_drm_screen_look(struct r5_drm_screen* screen, uint32_t connector,
+	uint32_t number, struct drm_crtc** _pipe, struct drm_framebuffer** _picture)
+{
+	struct drm_framebuffer* picture = NULL;
+	struct drm_crtc* pipe;
+
+	if (connector >= R5_SCREEN_MAX_CONNECTORS)
+		return R5_CORE_BAD_VALUE;
+	mutex_lock(&screen->lock);
+	pipe = screen->pipes[connector];
+	if (pipe != NULL && number != 0)
+		picture = picture_of(screen, number);
+	else if (pipe != NULL) {
+		drm_modeset_lock(&pipe->primary->mutex, NULL);
+		picture = pipe->primary->state->fb;
+		if (picture != NULL)
+			drm_framebuffer_get(picture);
+		drm_modeset_unlock(&pipe->primary->mutex);
+	}
+	mutex_unlock(&screen->lock);
+	*_pipe = pipe;
+	*_picture = picture;
+	return picture != NULL ? R5_CORE_OK : R5_CORE_BAD_VALUE;
+}
+
+
+#endif
+
+
 int
 r5_drm_screen_cursor(struct r5_drm_screen* screen,
 	const struct r5_screen_cursor* cursor)

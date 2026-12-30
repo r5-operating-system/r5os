@@ -122,14 +122,14 @@ A program that maps a buffer gets an ordinary area of Haiku. It is empty at firs
 | `r5_i915_wires.c` | The slow two wires to a screen (I2C) by hand, when the card's own part for it fails. Written from the I2C rules, because Linux's file is GPL |
 | `r5_i915_left_out.c` | "Not there" for protected films (HDCP), panels on DSI, the sound of Valleyview and `intel_acpi.c`. A computer with a panel on DSI is refused before the screen is touched |
 
-`CORE=i915_screen scripts/test-linux-i915.sh` runs it on this PC with a made-up built-in panel (`scripts/linux-layer-test/intel_card_screen.c`). The panel answers over DisplayPort's thin wires, and a thread reads the picture through the card's table 60 times a second. The test looks at the corners of the picture and at the light behind it. The card says it when i915 lets the panel or itself keep a copy of the picture: R5 turns that off (`always_read_the_picture()`), because nobody tells i915 when the processor draws. It costs some battery. How a real cable is trained and how long a real panel takes is not seen there.
+`CORE=i915_screen scripts/test-linux-i915.sh` runs it on this PC with a made-up built-in panel (`scripts/linux-layer-test/intel_card_screen.c`). The panel answers over DisplayPort's thin wires, and a thread reads the picture through the card's table 60 times a second. The test looks at the corners of the picture and at the light behind it. The card says it when i915 lets the panel or itself keep a copy of the picture: R5 turns that off (`always_read_the_picture()`), because nobody tells i915 when the processor renders. It costs some battery. How a real cable is trained and how long a real panel takes is not seen there.
 
 ## There is a screen, for AMD
 
 `amdgpu` is built with its own screen code, Display Core, and with DRM's screen half. **It compiles and links; nothing of it has run on a card.** `no_screen/` is not in that build.
 
 - **`screen/r5_drm_screen.c` asks it for a picture.** It stands on DRM's own way to change screens (`drm_atomic_commit()`) and names no maker. It can say what there is, look for a screen, make a picture that a program and the card both see, calculate a change without doing it, and do it. `scripts/test-linux-screen.sh` runs it on this PC, with DRM's real code and a made-up card with three sockets.
-- **Flips and the pointer** use DRM's own calls too (`page_flip()`, `drm_mode_cursor2_ioctl()`). A flip shows a picture from the next blank on. A buffer of the part that draws gets a number, so that app_server can have the screen show it; the screen keeps the memory as long as it shows it.
+- **Flips and the pointer** use DRM's own calls too (`page_flip()`, `drm_mode_cursor2_ioctl()`). A flip shows a picture from the next blank on. A buffer of the part that renders gets a number, so that app_server can have the screen show it; the screen keeps the memory as long as it shows it.
 - **DRM leaves the pointer of a screen that goes off.** R5 takes it off itself.
 - **When its user goes, all screens go off** before the pictures are given back.
 - **Protection against copying (HDCP) is not offered.** Linux's file for it is GPL, and without the property no program can ask for it.

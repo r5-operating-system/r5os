@@ -599,7 +599,8 @@ def check_intel_next(commit: str) -> None:
         'N="$(dirname "$0")/intel-next"',
         "export HOME=$T/home R5_SYSTEM_SETTINGS=$T/s R5_SYSLOG=$T/syslog",
         "export R5_GRAPHICS=$T/nodes", "d=$T/s/kernel/drivers",
-        "mkdir -p $HOME $T/nodes $d", ": > $T/syslog",
+        "export R5_NON_PACKAGED=$T/own R5_SCREEN_ANSWERS=$T/answers",
+        "mkdir -p $HOME $T/nodes $d $T/own/bin", ": > $T/syslog",
         "say() { rm -f $T/nodes/*; [ -z \"$1\" ] || : > $T/nodes/$1; "
         "echo \"== $2\"; sh $N; }",
         "printf '%s\\n' " + " ".join(f"'{line}'" for line in HANG_START)
@@ -618,7 +619,19 @@ def check_intel_next(commit: str) -> None:
         "sh $N screen > $T/o; cat $d/intel_extreme", 'echo "== cpu"',
         "sh $N screen cpu > $T/o; cat $d/intel_extreme", 'echo "== cpuback"',
         ": > $d/intel_extreme_screen_start",
-        "sh $N > $T/o; cat $d/intel_extreme", 'echo "== end"']) + "\n",
+        "sh $N > $T/o; cat $d/intel_extreme",
+        'echo "== noprogram"', "sh $N streaks",
+        ": > $T/own/bin/r5-screen-test",
+        'echo "== streaks"', "sh $N streaks > $T/o; cat $d/intel_extreme",
+        "cp $d/intel_extreme $T/screen",
+        # answers of an earlier start do not count
+        "echo 'ANSWER: old' > $T/answers",
+        "touch -d '1 hour ago' $T/answers", ": > $d/intel_extreme_screen_start",
+        "say intel_gpu_000200 old", "again",
+        "printf 'ANSWER: new\\ndone after 1.0 s\\n' > $T/answers",
+        "touch -d '1 minute ago' $d/intel_extreme_screen_start",
+        "say intel_extreme_000200 new", 'echo "== streaksback"',
+        "cat $d/intel_extreme", 'echo "== end"']) + "\n",
         encoding="utf-8", newline="\n")
     path = wsl(f"wslpath -u '{run}'").strip()
     out = wsl(f"sh '{path}'")
@@ -637,6 +650,16 @@ def check_intel_next(commit: str) -> None:
     for name in ("back", "cpuback"):
         if part(name) != HANG_START:
             die(f"intel-next ({name}) leaves {part(name)}, want {HANG_START}")
+    if part("noprogram") != ["FAIL: this stick was made without r5-screen-test."]:
+        die(f"intel-next streaks without the program: {part('noprogram')}")
+    if part("streaks") != screen_start("true") + ["gpu_screen_test true"]:
+        die(f"intel-next streaks writes {part('streaks')}")
+    if "The test did NOT run." not in part("old") or "ANSWER: old" in part("old"):
+        die(f"intel-next with old answers: {part('old')}")
+    if not {"ANSWER: new", "The test is done."} <= set(part("new")):
+        die(f"intel-next with answers: {part('new')}")
+    if part("streaksback") != HANG_START:
+        die(f"intel-next after streaks leaves {part('streaksback')}")
     if part("mark") != ["intel_extreme"]:
         die(f"intel-next screen leaves {part('mark')}")
     for name, want in (("before", "intel_extreme has the screen."),

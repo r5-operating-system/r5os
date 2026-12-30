@@ -109,5 +109,8 @@ const gpu_driver_maker kMaker = {
 	&kScreen,
 	"graphics/intel_gpu",
 	r5_i915_screen_device,
-	intel_draws
+	intel_draws,
+#ifdef R5_SCREEN_TEST
+	r5_i915_measure
+#endif
 };

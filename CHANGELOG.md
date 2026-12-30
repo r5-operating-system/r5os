@@ -12,6 +12,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-30 - A test that finds where the streaks on Intel's screen come from
+
+- **Problem:** in boot 60 the card rendered with Intel's own screen code and the new Mesa (-16), and the owner still saw short streaks of old picture. So the change of the entry below is not the whole answer (#5649). The first start of that boot was clean: `intel_extreme` had the screen there, and the processor copied the back buffer to it.
+- **What changed:** `intel-next streaks` on a test stick. In the next start `r5-screen-test` copies pictures to the screen in ten ways and reads the CRC of the pipe, which is what the screen really gets. Nobody has to look. It takes about two minutes. `distro/graphics/gpu-driver/README.md`, "The test for streaks", says how to read the log.
+- **What it may find, from the source and not proven:** in compute mode ANV copies through the card's L3, and Linux's `intel_mocs.c` says that L3 uses entry 63 of the MOCS table for what it throws out. That entry allows the last cache, whatever the page table says, and the screen does not read that cache.
+- **Not in the image:** the node and the program are only in what `check-linux-layer-haiku.sh` builds for a stick, and the node is off without `gpu_screen_test true`.
+- **Tested:** TESTED_HERE **Not tested:** no card has run it.
+
 ## 2026-12-30 - Intel: no more streaks when the card draws straight to the screen
 
 - **Problem:** with Intel's own screen code and the card drawing (`intel-next screen`), everything that was just drawn had short horizontal streaks on the panel: a menu, an icon, the blue button. Seen on the test stick of 30 Dec. The logs of that start show no error; drawing, page flips and the pointer worked.
@@ -203,18 +211,18 @@ Ported from RenkuOS pull request 2351 by Alan Shearer and fitted to R5, which al
 - **`check-pre-stick.py`** refuses an image with two that can both start, and one where the only copy is blocked.
 - **Tested** on a copy of the image of 30 Dec, on a PC: with and without a file, with `OWN_COPY`, one stick after another on the same image, and an image with two copies, which is refused. No computer started from it.
 
-## 2026-12-29 - Intel's own driver draws the desktop on the panel that it runs itself (step L4b), off by default
+## 2026-12-29 - Intel's own driver renders the desktop on the panel that it runs itself (step L4b), off by default
 
-- **Problem:** Intel's own screen code showed R5 on a real panel, but the processor drew. With the card drawing too, app_server would have copied each picture to the screen with the processor.
+- **Problem:** Intel's own screen code showed R5 on a real panel, but the processor rendered. With the card rendering too, app_server would have copied each picture to the screen with the processor.
 - **What changed:** `i915` now answers `R5_GPU_SCANOUT_BO`, as AMD's core does. The compositor's Vulkan copy goes straight into what the panel shows, or into a second picture that comes on the panel with a flip. The accelerant and the screen part are the ones for every maker.
 - **The caches:** Intel's screen reads memory and does not look in the caches. A buffer for the screen is made without them from the start, which is what Linux does when it shows one. The scanout of 15 Dec on `intel_extreme` had damaged pictures (#5649). Its cause was not proven, so there it stays off.
-- **When:** `gpu_compositor_scanout true` and `gpu_page_flip true` in the settings, and only where the maker's own driver draws. app_server asks the driver for that. Without these lines nothing changes. The copy with a packet for AMD's graphics 9.3 is still only for that.
-- **The pointer:** the card draws it, through the same calls as with AMD.
+- **When:** `gpu_compositor_scanout true` and `gpu_page_flip true` in the settings, and only where the maker's own driver renders. app_server asks the driver for that. Without these lines nothing changes. The copy with a packet for AMD's graphics 9.3 is still only for that.
+- **The pointer:** the card shows it, through the same calls as with AMD.
 - **After a black start:** `intel_extreme` only looked whether the mark of it was there, so a new version of R5 or of the firmware was never tried again, while the text in the log says it is. The mark's contents now have one rule (`r5_start_mark.h`), for the driver that writes it and for those that read it (#6402).
 - **"failed to add audio component (-19)":** read in the source of `i915`. It writes the line and goes on; only the part for sound is not there. AMD's driver gave up its screens at the same answer (#6471), `i915` does not.
-- **For the test stick:** `intel-next screen` is now one start with the card drawing. `intel-next screen cpu` is the one with the processor. `intel-next` also shows the lines about the compositor, the flips and the pointer. After that one start it puts the usual settings back, so that a test with the processor does not leave the card off.
+- **For the test stick:** `intel-next screen` is now one start with the card rendering. `intel-next screen cpu` is the one with the processor. `intel-next` also shows the lines about the compositor, the flips and the pointer. After that one start it puts the usual settings back, so that a test with the processor does not leave the card off.
 - **Found in the test:** the hook that hears of a cable was read without a mark while the start wrote it (`r5_drm_entry.c`, also for AMD). The first version of the check on caches made the made-up card so slow that a flip took a second; it now looks only at what is written.
-- **Tested on a PC,** with the made-up card and panel: the card draws in the picture on the panel and in one that flips to it, a picture that goes while it is shown, and the pointer that moves, changes and stays right during flips. The made-up card fails the test when a program writes to the shown picture through the caches. `i915` with and without screens passes with memory checks and with thread checks, and so do the tests of the layer, the shell and `intel_extreme`. The three drivers link against Haiku's kernel, and the two changed files of app_server compile with Haiku's compiler.
+- **Tested on a PC,** with the made-up card and panel: the card renders in the picture on the panel and in one that flips to it, a picture that goes while it is shown, and the pointer that moves, changes and stays right during flips. The made-up card fails the test when a program writes to the shown picture through the caches. `i915` with and without screens passes with memory checks and with thread checks, and so do the tests of the layer, the shell and `intel_extreme`. The three drivers link against Haiku's kernel, and the two changed files of app_server compile with Haiku's compiler.
 - **Not tested:** no image was built. The card and the panel together did not run on a real computer, and the speed is not measured.
 
 ## 2026-12-29 - Intel's own driver shows the built-in panel itself (step L4b), off by default
@@ -224,9 +232,9 @@ Ported from RenkuOS pull request 2351 by Alan Shearer and fitted to R5, which al
 - **`intel_gpu` stays as it ran on the real card,** for who leaves the screen with `intel_extreme`.
 - **On:** `gpu_maker_core true` and `gpu_maker_screen true` in the settings of `intel_extreme`. All three drivers ask one question (`intel_maker_screen.h`), so that two of them never have the card.
 - **The way back:** a start without a picture happens once. `intel_extreme_screen_start` is written before it and removed when a screen shows a picture. While it is there, `intel_extreme` has the card. In the start that fails the screen can be black until a restart. Safe mode never uses it.
-- **Engines that do not start:** the panel still shows its picture, and programs hear that there is no card to draw with. A video firmware that causes it is not tried again at the next start.
+- **Engines that do not start:** the panel still shows its picture, and programs hear that there is no card to render with. A video firmware that causes it is not tried again at the next start.
 - **GPL files:** none is in it. R5 wrote its own for the slow wires to a screen (I2C) and for what the screen code asks of ACPI. Left out are panels on DSI, protected films and sound over HDMI (#6461).
-- **A picture that would stand still:** `i915` lets the card and the panel keep a copy of the picture (FBC and PSR), and has to hear when it changes. The processor draws in it and tells nobody, so both are off with the screens. That costs some battery. Found while reading; the test's card now watches for it.
+- **A picture that would stand still:** `i915` lets the card and the panel keep a copy of the picture (FBC and PSR), and has to hear when it changes. The processor renders in it and tells nobody, so both are off with the screens. That costs some battery. Found while reading; the test's card now watches for it.
 - **A panel that would stay dark:** `i915` goes on with the light that it finds. When that is off at 0, on Linux another program raises it. R5 has none, so the driver starts it at full. Found in the test.
 - **In the layer:** a message of a driver without an end of line gets one, so the next message no longer sticks to it.
 - **Found in the test of `i915`:** the clock of "the card is lost" ran before the card had started. A slow start left no time for a job to hang, and the test failed without a fault in the driver.
@@ -237,7 +245,7 @@ Ported from RenkuOS pull request 2351 by Alan Shearer and fitted to R5, which al
 - **Found on the way:** programs that hang at the same time share the engine, so the ten seconds that each may take add up. Four of them needed 45 seconds on the PC. A healthy program behind them was told after 15 seconds that the card is busy. Now it waits as long as the ring works.
 - **Two add-ons for one card:** the one whose turn it is not no longer writes in the log and for Settings that the driver failed.
 - **Limits:** no second screen, no cable that comes or goes, no pointer in hardware, no change of brightness, no sleep.
-- **Tested on a PC,** with a made-up card and panel (1920 x 1200): the picture at its corners and in the middle, the light, the screen off at a stop and at a power off, engines that do not start, and `i915`'s drawing tests with the picture on. Memory and threads were watched, for `i915` with and without screens. `intel_gpu_screen`, `intel_gpu` and `amd_gpu` link against Haiku's kernel, without a GPL file. The tests of the layer, the shell and `intel_extreme` pass.
+- **Tested on a PC,** with a made-up card and panel (1920 x 1200): the picture at its corners and in the middle, the light, the screen off at a stop and at a power off, engines that do not start, and `i915`'s rendering tests with the picture on. Memory and threads were watched, for `i915` with and without screens. `intel_gpu_screen`, `intel_gpu` and `amd_gpu` link against Haiku's kernel, without a GPL file. The tests of the layer, the shell and `intel_extreme` pass.
 - **Not tested:** no image was built, and nothing ran in R5 or on a real card. A real cable, a real panel and the way back after a black start are not proven.
 
 ## 2026-12-29 - A refused screen mode changes nothing (step L5, #6400), off by default
@@ -254,7 +262,7 @@ Ported from RenkuOS pull request 2351 by Alan Shearer and fitted to R5, which al
 - **The same code as `radeon_hd`:** the accelerant `r5_screen` now uses `accelerants/common/r5_screens.cpp` for the outputs, the flips, the pointer and the screens off and on. Its own file has the start, the main screen and its modes, and the brightness.
 - **Screens off and on:** a change to no screens at all, as `radeon_hd` with Display Core does it. The light and the power of the panel go too. What app_server changes meanwhile comes on the screens later. When they do not come on together, the main screen comes on alone, and app_server starts the others again.
 - **Brightness:** AMD's code gives the light of the panel to Linux's class for it. R5 keeps it there (`screen/r5_drm_light.c`) and finds it by the connector. The lowest value is the lowest light that AMD's code allows for the panel, not off. A panel that is off keeps the value for later.
-- **No self refresh of the panel:** AMD's code can let the panel show its own copy of the picture (PSR and Panel Replay, on by default on the newer chips). Such a panel does not see what app_server draws into a picture that stands still, so it is off (`amdgpu_dc_debug_mask` in `amdgpu/r5_amdgpu.c`).
+- **No self refresh of the panel:** AMD's code can let the panel show its own copy of the picture (PSR and Panel Replay, on by default on the newer chips). Such a panel does not see what app_server renders into a picture that stands still, so it is off (`amdgpu_dc_debug_mask` in `amdgpu/r5_amdgpu.c`).
 - **Limits:** only the main screen has a brightness. The sleep of the whole computer is not there. The kernel keeps a computer awake when its graphics driver has no part for sleep (`docs/POWER.md`).
 - **Tested:** on Linux, 29 Dec 2026. `scripts/test-linux-screen.sh` sets and reads the light of a made-up panel and turns two screens off and on, with checks on memory and on threads. `amd_gpu` and `intel_gpu` compile and link against R5's kernel, and the accelerant and the engine compile with R5's compiler.
 - **First start on a card, 29 Dec 2026 (the version of #6445, one screen):** black screen, and the computer stood still within about a second. The log has no line of the driver, so the cause is not known. The firmware's picture always goes away halfway through AMD's start, so a black screen does not say which part stopped. `gpu_maker_screen false` leaves the screen part out and keeps the firmware's picture.
@@ -265,24 +273,24 @@ Ported from RenkuOS pull request 2351 by Alan Shearer and fitted to R5, which al
 - **Problem:** `amd_gpu` showed one screen. A monitor on another connector stayed dark.
 - **What changed:** every connector of the card is a screen for app_server, as with `radeon_hd`. The main screen is the built-in panel, or else the first one that is there. The extended desktop, the Display page and the places of the screens work through the same hooks (`r5_display_outputs.h`), and app_server does not change. Another mode is a mode from the screen's own list.
 - **A cable:** AMD's code hears of it from the card and tells DRM. R5 counts that, and the accelerant asks for the count twice a second. Only when it is another number does it ask the driver what is there. A screen whose cable is out goes off; the others stay as they are.
-- **What app_server draws into is named:** it was the first screen of the last change. Now the accelerant says which buffer it is (`main_buffer` in `R5_SCREEN_COMMIT`), also while a flip shows another one.
-- **Another screen's mode and flips:** a change on one screen keeps what the others were flipped to. The driver remembers the last picture of each screen, so this also works when the program that drew it has given the buffer back.
+- **What app_server renders into is named:** it was the first screen of the last change. Now the accelerant says which buffer it is (`main_buffer` in `R5_SCREEN_COMMIT`), also while a flip shows another one.
+- **Another screen's mode and flips:** a change on one screen keeps what the others were flipped to. The driver remembers the last picture of each screen, so this also works when the program that rendered it has given the buffer back.
 - **Limits:** at most four screens on at once. When the main screen itself is unplugged, app_server keeps it; it lights again when the same screen comes back. A screen behind a dock or another screen that splits one DisplayPort cable (MST) is not found: DRM makes a connector for it later, and R5 looks for connectors once. No sleep and no brightness.
 - **Tested:** on Linux, 29 Dec 2026. `scripts/test-linux-screen.sh` runs two screens with flips on both, one that goes while the other flips, and a cable that comes and goes, with checks on memory and on threads. The accelerant, the engine and `Screen.cpp` compile with R5's compiler.
 - **Not tested:** the accelerant with app_server, a build with Jam, an image, and any graphics card.
 
-## 2026-12-29 - AMD's own driver draws the pointer and shows pictures without a copy (step L5, #6400), off by default
+## 2026-12-29 - AMD's own driver shows the pointer and shows pictures without a copy (step L5, #6400), off by default
 
-- **Problem:** with `amd_gpu` on the screen, app_server drew the pointer itself and copied every picture to the screen. A frame could show half old and half new.
-- **What changed:** the card draws the pointer over the picture. app_server can have the screen show a picture that the card drew, from the next blank on.
-- **How the pointer works:** three images take turns, as with `radeon_hd`. A new image waits for the driver's answer, so app_server can draw the pointer itself when the card refuses. A move waits for nobody, and only the last place counts. `hardware_cursor false` turns it off.
+- **Problem:** with `amd_gpu` on the screen, app_server rendered the pointer itself and copied every picture to the screen. A frame could show half old and half new.
+- **What changed:** the card shows the pointer over the picture. app_server can have the screen show a picture that the card rendered, from the next blank on.
+- **How the pointer works:** three images take turns, as with `radeon_hd`. A new image waits for the driver's answer, so app_server can render the pointer itself when the card refuses. A move waits for nobody, and only the last place counts. `hardware_cursor false` turns it off.
 - **How a flip works:** `R5_GPU_SCANOUT_BO` now works with a maker's own driver. The core makes the buffer (`scanout()`, new in `gpu-shell/r5_core.h`) and the shell gives it an address. app_server's side does not change. A card inside the processor without memory of its own gets the buffer in the computer's memory. It flips only with `gpu_page_flip true` and the compositor, both off by default.
 - **One thread for the screens:** every call had a new thread of the kernel. Now one thread takes them one after the other, because flips and the pointer come many times in a second.
-- **One piece of memory for the main screen:** it is made once, for the largest mode, so app_server keeps its buffer when the mode changes. With a new one the part that draws would have gone on in the old buffer. The accelerant says at each change how the picture lies in the memory.
+- **One piece of memory for the main screen:** it is made once, for the largest mode, so app_server keeps its buffer when the mode changes. With a new one the part that renders would have gone on in the old buffer. The accelerant says at each change how the picture lies in the memory.
 - **Found by the test:** DRM leaves the pointer of a screen that goes off where it is, and its memory with it. R5 now takes it off.
 - **A flip right after another change:** DRM refuses a flip while the change before it is not on the screen, also when that was a new mode. app_server gives flips up after a refusal. The driver now waits for that change, for a second at most.
-- **For the test stick:** `AMD_GPU=FILE scripts/plant-m10-stick.sh amd` for the pointer; `amd-flips` also lets the card draw the desktop and flips every picture.
-- **Limits:** one screen. During a flip the kernel's debugger draws in a picture that nobody sees. There is no retrace semaphore, so the compositor keeps its pace by the clock.
+- **For the test stick:** `AMD_GPU=FILE scripts/plant-m10-stick.sh amd` for the pointer; `amd-flips` also lets the card render the desktop and flips every picture.
+- **Limits:** one screen. During a flip the kernel's debugger renders in a picture that nobody sees. There is no retrace semaphore, so the compositor keeps its pace by the clock.
 - **Tested:** on Linux, 29 Dec 2026. `scripts/test-linux-screen.sh` runs flips, the pointer and both at once on DRM's real code with a made-up card, with checks on memory and on threads. A second report about threads is known and is Linux's own (`__drm_atomic_helper_crtc_duplicate_state`). `scripts/test-linux-layer.sh` asks the shell for buffers for a screen, also in vain. `amd_gpu` and `intel_gpu` compile and link against R5's kernel, and the accelerant and the engine compile with R5's compiler. The tests of `i915` still pass.
 - **Not tested:** a build with Jam, an image, and any graphics card.
 

@@ -64,6 +64,14 @@ int r5_drm_screen_flip(struct r5_drm_screen* screen, uint32_t connector,
 	thread. */
 int r5_drm_screen_flip_pending(struct r5_drm_screen* screen,
 	uint32_t connector);
+#ifdef R5_SCREEN_TEST
+/*	For a test stick: the pipe of a connector, and the picture with this number, with a
+	reference; 0: the one that is shown. */
+struct drm_crtc;
+struct drm_framebuffer;
+int r5_drm_screen_look(struct r5_drm_screen* screen, uint32_t connector,
+	uint32_t number, struct drm_crtc** _pipe, struct drm_framebuffer** _picture);
+#endif
 /* R5_CORE_NOT_SUPPORTED: the pipe has no pointer of its own */
 int r5_drm_screen_cursor(struct r5_drm_screen* screen,
 	const struct r5_screen_cursor* cursor);
