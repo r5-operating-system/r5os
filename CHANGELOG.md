@@ -57,6 +57,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **What changed:** the window asks for the selection with a message (`kSelectChildSoon`) and no longer starts the task itself while it is locked. The three tasks of Tracker's task loop (`SelectChildInParent()`, `CloseParentWaitingForChild()`, `SelectPoseAtLocationInParent()`) no longer wait for a window. When it is busy they run again a moment later. The way into a folder starts no task any more.
 - **Tested in QEMU:** into a folder and up with the arrow, 58 times on two guests, with 0.05 to 1.2 seconds in between. Tracker went on every time and the folder that was left is selected, with Alt+Up too. After Delete the next item is selected. Not run on a computer yet.
 
+## 2026-12-30 - Tracker: click anywhere in a row to select the file
+
+- **Problem:** in a list the whole row is blue when a file is selected, but only the icon and the text itself reacted to a click (`BPose::PointInPose()`).
+- **What changed:** a click or a double click counts in the whole row (`BPoseView::FindPoseInRow()`). From the name up to and including the size, a press that moves drags the file and the right button opens the menu of the file. In the empty part after that, a press that moves draws the selection rectangle and the right button opens the menu of the window, as before. A name is still only renamed by a click on the name.
+- **Unchanged on purpose:** a drop still asks `FindPose()`. In a full list, a file dropped next to a name goes to the folder of the window and not into the folder of that row.
+- **Tested in QEMU:** RESULT
+
 ## 2026-12-29 - A refused screen mode changes nothing (step L5, #6400), off by default
 
 - **Problem:** with `amd_gpu` and `intel_gpu`, a new shape for the picture in a buffer (`width`, `height`, `bytes_per_row` in `R5_SCREEN_COMMIT`) took the place of the old one before DRM had answered, also when the commit was only a question. After a refusal a flip to that buffer failed, the kernel debugger got the wrong length of a row, and deleting the buffer left the screen on. Found in a review.

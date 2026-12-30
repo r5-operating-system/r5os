@@ -9362,7 +9362,11 @@ BPoseView::ShowContextMenu(BPoint where)
 
 	// handle pose selection
 	int32 index;
-	BPose* clickedPose = FindPose(where, &index);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	BPose* clickedPose = FindPoseInRow(where, &index, false);
+// SPDX-SnippetEnd
 	if (clickedPose != NULL) {
 		if (!clickedPose->IsSelected()) {
 			ClearSelection();
@@ -9640,10 +9644,10 @@ BPoseView::MouseDragged(const BMessage* message)
 	bool extendSelection = (modifiers() & B_COMMAND_KEY) != 0 && fMultipleSelection;
 
 	int32 index;
-	BPose* clickedPose = FindPose(where, &index);
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	BPose* clickedPose = FindPoseInRow(where, &index, false);
 	if (previewPress && clickedPose == NULL)
 		clickedPose = _PreviewButtonPose(&index);
 	// SPDX-SnippetEnd
@@ -9655,8 +9659,17 @@ BPoseView::MouseDragged(const BMessage* message)
 	// A rectangle selects many poses; where only one may be selected (an
 	// open panel without multiple selection) there is no rectangle, as
 	// Shift and Command do not extend the selection there either.
-	else if (buttons == B_PRIMARY_MOUSE_BUTTON && fMultipleSelection)
+	else if (buttons == B_PRIMARY_MOUSE_BUTTON && fMultipleSelection) {
+		// The press selected the row it was on. The rectangle starts from
+		// what was selected before that, or from nothing.
+		BPose* pressedPose = FindPoseInRow(where, &index, true);
+		if ((modifiers() & (B_COMMAND_KEY | B_SHIFT_KEY)) == 0)
+			ClearSelection();
+		else if (pressedPose != NULL && extendSelection)
+			AddRemovePoseFromSelection(pressedPose, index, !pressedPose->IsSelected());
+		fLastClickedPose = NULL;
 		_BeginSelectionRect(where, extendSelection);
+	}
 // SPDX-SnippetEnd
 }
 
@@ -9758,7 +9771,13 @@ BPoseView::MouseDown(BPoint where)
 
 // SPDX-SnippetEnd
 	int32 index;
-	BPose* clickedPose = FindPose(where, &index);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// the right button still opens the menu of the window in the empty part
+	// after the size
+	BPose* clickedPose = FindPoseInRow(where, &index, !secondaryMouseButtonDown);
+// SPDX-SnippetEnd
 	if (clickedPose != NULL) {
 		if (!clickedPose->IsSelected() || !secondaryMouseButtonDown)
 			AddRemoveSelectionRange(where, extendSelection, clickedPose);
@@ -10025,7 +10044,11 @@ BPoseView::MouseUp(BPoint where)
 	// SPDX-SnippetEnd
 
 	int32 index;
-	BPose* clickedPose = FindPose(where, &index);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	BPose* clickedPose = FindPoseInRow(where, &index, !fTrackRightMouseUp);
+// SPDX-SnippetEnd
 	if (clickedPose != NULL && fLastClickedPose != NULL) {
 		// This handy field has been added by the tracking filter.
 		// We need to know last buttons for context-click mouse up tracking,
@@ -10832,6 +10855,31 @@ BPoseView::FindPose(BPoint where, int32* poseIndex) const
 
 	return NULL;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+BPose*
+BPoseView::FindPoseInRow(BPoint where, int32* index, bool wholeRow) const
+{
+	BPose* pose = FindPose(where, index);
+	if (pose != NULL || ViewMode() != kListMode || where.x < 0 || where.y < 0)
+		return pose;
+
+	pose = CurrentPoseList()->ItemAt((int32)(where.y / fListElemHeight));
+	if (pose == NULL || wholeRow)
+		return pose;
+
+	// the name, and the size when that is the column next to it
+	const BColumn* last = ColumnAt(0);
+	const BColumn* next = ColumnAt(1);
+	if (next != NULL && next->AttrHash() == AttrHashString(kAttrStatSize, B_OFF_T_TYPE))
+		last = next;
+
+	return last != NULL && where.x <= last->Offset() + last->Width() ? pose : NULL;
+}
+// SPDX-SnippetEnd
 
 
 // SPDX-SnippetBegin

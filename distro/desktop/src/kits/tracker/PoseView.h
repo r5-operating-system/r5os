@@ -329,6 +329,15 @@ public:
 		// return pose at location h, v (search list starting from
 		// bottom so drawing and hit detection reflect the same pose
 		// ordering)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	BPose* FindPoseInRow(BPoint where, int32* index, bool wholeRow) const;
+		// for a click: in list mode the empty part of a row counts too, the
+		// whole row or only from the name up to and including the size. A
+		// drop asks FindPose(), so files can still be dropped in the folder
+		// itself when the list is full.
+// SPDX-SnippetEnd
 	BPose* FindPose(const Model*, int32* index = NULL) const;
 	BPose* FindPose(const node_ref*, int32* index = NULL) const;
 	BPose* FindPose(const entry_ref*, int32* index = NULL) const;
