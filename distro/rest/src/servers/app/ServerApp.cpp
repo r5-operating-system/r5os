@@ -559,6 +559,23 @@ ServerApp::Workspaces() const
 // SPDX-License-Identifier: MIT
 static const int32 kR5MaxShotScreens = 16;
 
+// The most strings one request can hold: a message has at most 64 KiB
+// (link_message.h), and each string takes at least its length.
+static const int32 kMaxStringCount = 64 * 1024 / (int32)sizeof(int32);
+
+static const int32 kMaxGlyphShapes = 64 * 1024;
+
+
+/*!	Whether a program's pointer has a size that fits the 32 bit sizes of
+	ServerBitmap, with 8 bytes per pixel.
+*/
+static bool
+valid_cursor_size(const BRect& frame)
+{
+	return frame.left <= frame.right && frame.top <= frame.bottom
+		&& frame.right - frame.left < 8192 && frame.bottom - frame.top < 8192;
+}
+
 
 /*!	Pixels of the screens (\a real, in desktop coordinates) as width by height
 	at \a to in \a bitmap. The caller has exclusive access.
@@ -742,10 +759,16 @@ ServerPicture*
 ServerApp::CreatePicture(const ServerPicture* original)
 {
 	BReference<ServerPicture> picture;
-	if (original != NULL)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 DruSatori
+// SPDX-License-Identifier: MIT
+	if (original != NULL) {
 		picture.SetTo(new(std::nothrow) ServerPicture(*original), true);
-	else
+		if (picture != NULL && !picture->NestCopies(*original, this))
+			return NULL;
+	} else
 		picture.SetTo(new(std::nothrow) ServerPicture(), true);
+// SPDX-SnippetEnd
 
 	if (picture != NULL && !picture->SetOwner(this))
 		return NULL;
@@ -1224,20 +1247,32 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			STRACE(("ServerApp %s: Create Picture\n", Signature()));
 			status_t status = B_NO_MEMORY;
 
-			BReference<ServerPicture> picture(CreatePicture());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 DruSatori
+// SPDX-License-Identifier: MIT
+			BReference<ServerPicture> picture(CreatePicture(), true);
 			if (picture != NULL) {
+				bool nested = true;
 				int32 subPicturesCount = 0;
 				link.Read<int32>(&subPicturesCount);
 				for (int32 i = 0; i < subPicturesCount; i++) {
 					int32 token = -1;
-					link.Read<int32>(&token);
+					if (link.Read<int32>(&token) != B_OK)
+						break;
 
 					BAutolock _(fMapLocker);
-					if (ServerPicture* subPicture = _FindPicture(token))
-						picture->NestPicture(subPicture);
+					if (ServerPicture* subPicture = _FindPicture(token)) {
+						if (picture->NestPicture(subPicture) < 0)
+							nested = false;
+					}
 				}
 				status = picture->ImportData(link);
+				if (status == B_OK && !nested)
+					status = B_ERROR;
+				if (status != B_OK)
+					picture->SetOwner(NULL);
 			}
+// SPDX-SnippetEnd
 			if (status == B_OK) {
 				fLink.StartMessage(B_OK);
 				fLink.Attach<int32>(picture->Token());
@@ -1550,8 +1585,19 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 				if (!byteArray.IsValid()) {
 					status = B_NO_MEMORY;
 				} else if (link.Read(byteArray, size) == B_OK) {
-					cursor = fDesktop->GetCursorManager().CreateCursor(
-						fClientTeam, cursorRect, colorspace, 0, hotspot);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+					if (valid_cursor_size(cursorRect)) {
+						cursor = fDesktop->GetCursorManager().CreateCursor(
+							fClientTeam, cursorRect, colorspace, 0, hotspot);
+					}
+					if (cursor != NULL && cursor->Bits() == NULL) {
+						// an unknown color space, or no memory
+						fDesktop->GetCursorManager().RemoveCursor(cursor);
+						cursor = NULL;
+					}
+// SPDX-SnippetEnd
 					if (cursor == NULL)
 						status = B_NO_MEMORY;
 					else
@@ -1779,6 +1825,12 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			STRACE(("ServerApp %s: Set menu info\n", Signature()));
 			menu_info info;
 			if (link.Read<menu_info>(&info) == B_OK) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+				info.f_family[sizeof(info.f_family) - 1] = '\0';
+				info.f_style[sizeof(info.f_style) - 1] = '\0';
+// SPDX-SnippetEnd
 				LockedDesktopSettings settings(fDesktop);
 				settings.SetMenuInfo(info);
 					// TODO: SetMenuInfo() should do some validity check, so
@@ -2000,12 +2052,20 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			uint16 familyID, styleID;
 			char* fontPath;
 			uint16 index, instance;
-			link.ReadString(&fontPath);
-			link.Read<uint16>(&index);
-			link.Read<uint16>(&instance);
-
-			status_t status = fAppFontManager->AddUserFontFromFile(fontPath, index, instance,
-				familyID, styleID);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			status_t status = link.ReadString(&fontPath);
+			if (status == B_OK) {
+				link.Read<uint16>(&index);
+				status = link.Read<uint16>(&instance);
+				if (status == B_OK) {
+					status = fAppFontManager->AddUserFontFromFile(fontPath,
+						index, instance, familyID, styleID);
+				}
+				free(fontPath);
+			}
+// SPDX-SnippetEnd
 
 			if (status != B_OK) {
 				fLink.StartMessage(status);
@@ -2565,6 +2625,15 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 				size = 0.0f;
 			}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (numStrings > kMaxStringCount) {
+				numStrings = 0;
+				size = 0.0f;
+			}
+// SPDX-SnippetEnd
+
 			BStackOrHeapArray<float, 64> widthArray(numStrings);
 			BStackOrHeapArray<size_t, 64> lengthArray(numStrings);
 			BStackOrHeapArray<char*, 64> stringArray(numStrings);
@@ -2901,6 +2970,12 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 				fLink.Flush();
 				break;
 			}
+			// A shape is made for each character, also past the end of the text.
+			if (numChars > kMaxGlyphShapes) {
+				fLink.StartMessage(B_BAD_DATA);
+				fLink.Flush();
+				break;
+			}
 			// one more byte to terminate the characters, so that reading
 			// them stops in the array
 			BStackOrHeapArray<char, 256> charArray(numBytes + 1);
@@ -2913,7 +2988,15 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 				break;
 			}
 
-			link.Read(charArray, numBytes);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (link.Read(charArray, numBytes) != B_OK) {
+				fLink.StartMessage(B_BAD_DATA);
+				fLink.Flush();
+				break;
+			}
+// SPDX-SnippetEnd
 			charArray[numBytes] = '\0';
 
 			ServerFont font;
@@ -2986,7 +3069,15 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 				break;
 			}
 
-			link.Read(charArray, numBytes);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (link.Read(charArray, numBytes) != B_OK) {
+				fLink.StartMessage(B_BAD_DATA);
+				fLink.Flush();
+				break;
+			}
+// SPDX-SnippetEnd
 			charArray[numBytes] = '\0';
 
 			bool useFallbacks;
@@ -3051,7 +3142,15 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 				break;
 			}
 
-			link.Read(charArray, numBytes);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (link.Read(charArray, numBytes) != B_OK) {
+				fLink.StartMessage(B_BAD_DATA);
+				fLink.Flush();
+				break;
+			}
+// SPDX-SnippetEnd
 			charArray[numBytes] = '\0';
 
 			ServerFont font;
@@ -3143,7 +3242,16 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 				break;
 			}
 
-			link.Read(charArray, numBytes);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (link.Read(charArray, numBytes) != B_OK) {
+				delete[] offsets;
+				fLink.StartMessage(B_BAD_DATA);
+				fLink.Flush();
+				break;
+			}
+// SPDX-SnippetEnd
 			charArray[numBytes] = '\0';
 
 			ServerFont font;
@@ -3240,7 +3348,15 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 				break;
 			}
 
-			link.Read(charArray, numBytes);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (link.Read(charArray, numBytes) != B_OK) {
+				fLink.StartMessage(B_BAD_DATA);
+				fLink.Flush();
+				break;
+			}
+// SPDX-SnippetEnd
 			charArray[numBytes] = '\0';
 
 			// figure out escapements
@@ -3341,7 +3457,15 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 				break;
 			}
 
-			link.Read(charArray, numBytes);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (link.Read(charArray, numBytes) != B_OK) {
+				fLink.StartMessage(B_BAD_DATA);
+				fLink.Flush();
+				break;
+			}
+// SPDX-SnippetEnd
 			charArray[numBytes] = '\0';
 
 			// figure out escapements
@@ -3414,8 +3538,17 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			link.Read<uint32>(&flags);
 			link.Read<font_metric_mode>(&mode);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 DruSatori
+// SPDX-License-Identifier: MIT
 			int32 numStrings;
-			link.Read<int32>(&numStrings);
+			if (link.Read<int32>(&numStrings) != B_OK || numStrings < 0
+				|| numStrings > kMaxStringCount) {
+				fLink.StartMessage(B_BAD_DATA);
+				fLink.Flush();
+				break;
+			}
+// SPDX-SnippetEnd
 
 			BStackOrHeapArray<escapement_delta, 64> deltaArray(numStrings);
 			BStackOrHeapArray<char*, 64> stringArray(numStrings);
@@ -3428,17 +3561,29 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 				break;
 			}
 
-			for (int32 i = 0; i < numStrings; i++) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 DruSatori
+// SPDX-License-Identifier: MIT
+			status_t status = B_OK;
+			int32 stringsRead = 0;
+			while (stringsRead < numStrings) {
 				// This version of ReadString allocates the strings, we free
-				// them below
-				link.ReadString(&stringArray[i], &lengthArray[i]);
+				// them below. It leaves the string alone when it fails.
+				status = link.ReadString(&stringArray[stringsRead],
+					&lengthArray[stringsRead]);
+				if (status != B_OK)
+					break;
+				stringsRead++;
 			}
-			for (int32 i = 0; i < numStrings; i++)
-				link.Read<escapement_delta>(&deltaArray[i]);
+			for (int32 i = 0; status == B_OK && i < numStrings; i++)
+				status = link.Read<escapement_delta>(&deltaArray[i]);
 
 			ServerFont font;
-			status_t status = font.SetFamilyAndStyle(familyID, styleID,
-				fAppFontManager);
+			if (status == B_OK) {
+				status = font.SetFamilyAndStyle(familyID, styleID,
+					fAppFontManager);
+			}
+// SPDX-SnippetEnd
 
 			if (status == B_OK) {
 				font.SetSize(ptsize);
@@ -3456,8 +3601,12 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 				}
 			}
 
-			for (int32 i = 0; i < numStrings; i++)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 DruSatori
+// SPDX-License-Identifier: MIT
+			for (int32 i = 0; i < stringsRead; i++)
 				free(stringArray[i]);
+// SPDX-SnippetEnd
 
 			if (status != B_OK)
 				fLink.StartMessage(status);
