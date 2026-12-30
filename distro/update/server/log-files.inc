@@ -86,4 +86,5 @@ home/users/user/r5-hardware.txt	r5-hardware.txt
 home/r5-amd64-check.txt	r5-amd64-check.txt
 home/users/user/r5-amd64-check.txt	r5-amd64-check.txt
 system/settings/kernel/drivers/kernel	kernel-settings
+system/var/log/r5-screen-test.txt	r5-screen-test.txt
 )R5"
