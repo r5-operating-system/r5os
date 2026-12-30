@@ -1,6 +1,8 @@
 # The GPU draws the windows (M12 design)
 
-This is the design for M12, step 0, on paper. It follows `generated/gpu-m12/BRIEF.md` (updated 15 Nov 2026), `generated/gpu-m12/SAFE-MODE.md`, `docs/APP-SERVER-COMPOSITOR.md` (the compositor as built in M11) and `docs/GPU-ARCHITECTURE.md`. Nothing here is built. Nothing of Skia is in the repository; that is step 1, after the user approves Skia. Where this design differs from the brief or `AGENTS.md`, the point is under [Open questions for the user](#open-questions-for-the-user) and the rest goes on.
+**Built.** Skia renders the desktop, on the GPU or with the processor, and is the default since 19 Nov 2026 (`distro/app_server/skia`). Safe mode keeps the Painter. Sections 1 to 10 are the design of 15 Nov 2026, kept for the reasons and the tolerances; what was built differently is under "Built in steps 2 to 5" and later.
+
+This is the design for M12, step 0. It follows `generated/gpu-m12/BRIEF.md` (updated 15 Nov 2026), `generated/gpu-m12/SAFE-MODE.md`, `docs/APP-SERVER-COMPOSITOR.md` (the compositor as built in M11) and `docs/GPU-ARCHITECTURE.md`. Where this design differs from the brief or `AGENTS.md`, the point is under [Open questions for the user](#open-questions-for-the-user) and the rest goes on.
 
 Source read, 15 Nov 2026:
 
@@ -543,7 +545,7 @@ The user answered the open questions:
 Not designed here. The user wants it designed in step 1 or later, starting with a mockup that the user reviews before any code.
 
 - **Scaling gets a setting** in the Settings window, when scaling is built. Which page it goes on is a question for the scaling brief.
-- **The look and feel settings need a redesign**, in the Settings window and in the separate Appearance program, for everything added since Haiku: the "Window effects" box (shadow, frosted glass, strength, animations, M11), the antialiasing choices after Q5, Q12 and Q13 (Skia's subpixel text, grey shapes, the hidden average weight slider), and later scaling. The shared sources are in `distro/settings/` (`LookAndFeelSettingsView.cpp`, `WindowEffectsBox.cpp`, `AntialiasingSettingsView.cpp`, `FontView.cpp`, `ColorsView.cpp`, `LookModule.cpp`, `FontsModule.cpp`).
+- **The look and feel settings need a redesign**, in the Settings window and in the separate Appearance program, for everything added since Haiku: the "Window effects" box (shadow, frosted glass, strength, animations, M11), the antialiasing choices after Q5, Q12 and Q13 (Skia's subpixel text, grey shapes, the hidden average weight slider), and later scaling. The shared sources are in `distro/settings/` (`LookAndFeelSettingsView.cpp`, `WindowEffectsBox.cpp`, `AntialiasingSettingsView.cpp`, `FontView.cpp`, `ColorsView.cpp`, `ThemeModule.cpp`, `FontsModule.cpp`). The Theme and Fonts pages came out of this.
 - **Seen while reading, to settle first:** `AGENTS.md` describes one Appearance page with the tabs Fonts, Colors, Look and feel and Antialiasing, while `docs/SETTINGS.md` describes two pages, Fonts and Look and Feel, with no tabs, Antialiasing and Colors as boxes. The two disagree. The redesign starts by asking the user which one holds; neither is changed here.
 - The fixed Settings layout in `AGENTS.md` stays as it is until the user approves the redesign.
 

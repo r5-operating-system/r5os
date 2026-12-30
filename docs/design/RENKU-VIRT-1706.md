@@ -3,7 +3,9 @@
 
 # Virtualization: fixes from RenkuOS that R5 can take over (design, 20 Dec 2026)
 
-Desk research only. No code is ported until the owner says yes. Every claim names its source; where
+**Carried out** in #5720 (20 Dec 2026, `docs/changelog/2026-W51.md`); kept for the sources and licences.
+
+Desk research. Every claim names its source; where
 something was not checked it says "not yet known".
 
 ## 1. What RenkuOS issue #1706 is

@@ -33,7 +33,7 @@ The HD Audio driver calls, for a codec with an analog output:
 | headphone jack sense changes (speakers muted while a jack is in) | `set_mute(subsystem, mute)` |
 | codec closes | `stop()` and `unprepare()` |
 
-The module keeps the last `set_mute()` per subsystem, so an amplifier that registers later starts in the same state. `set_gain()`, `suspend()` and `resume()` exist for later phases; the HD Audio driver does not call them yet.
+The module keeps the last `set_mute()` per subsystem, so an amplifier that registers later starts in the same state. The HD Audio driver calls `suspend()` and `resume()` around a sleep (`hda_multi_audio.cpp`); `cs35l41` has neither yet, and then the answer is `B_NOT_SUPPORTED`. `set_gain()` exists for a later phase.
 
 Every hook may sleep. They run in thread context, never with interrupts off or a spinlock held. A hook that fails only affects its own amplifier; the codec keeps playing.
 
@@ -54,7 +54,7 @@ The HP ENVY x360 15 (Ryzen 5 5625U, HDA subsystem `103c:8a31`) has two CS35L41 a
 
 ## CS35L41, phase 2: speaker protection firmware
 
-Off by default until a boot proves it. A driver settings file `cs35l41` (in `/boot/system/settings/kernel/drivers` or `/boot/system/settings/kernel/drivers`) with the line
+Off by default until a boot proves it. A driver settings file `cs35l41` (in `/boot/system/settings/kernel/drivers`) with the line
 
 ```
 cs35l41_firmware true
