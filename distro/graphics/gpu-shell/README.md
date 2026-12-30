@@ -70,7 +70,9 @@ The same calls get the same answers, except here:
 
 **One limit is the same, and it is a weak one.** A job that waits in the queue takes one of the places of its ring: 16 on ring 1, 48 on ring 0 when there are two rings. A file may have 16 waiting on each. So a program that gives 16 jobs that wait for something that never comes keeps ring 1 from every other program, until the oldest has waited 15 seconds and the file is lost. Three such files do it to ring 0. The test with threads ran into it. Another rule here would have to go into R5's own core as well.
 
-Left out for now: sleeping and waking up, the picture on the screen (`SCANOUT_BO`), and the list of buffers with a job that the design wants for `i915`. Without it every job of `i915` names all buffers of the file. That is right, and slower with many buffers. The list changes `r5_gpu.h`, so it comes only when it is measured.
+**A picture for the screen** (`SCANOUT_BO`) comes from the core, when the core has the screen (`scanout()` in `r5_core.h`). The shell checks that app_server asks, counts the buffer like every other and gives it an address. `i915` has no screen here, so it answers `B_NOT_SUPPORTED`.
+
+Left out for now: sleeping and waking up, and the list of buffers with a job that the design wants for `i915`. Without it every job of `i915` names all buffers of the file. That is right, and slower with many buffers. The list changes `r5_gpu.h`, so it comes only when it is measured.
 
 ## Programs that come and go
 
@@ -78,11 +80,15 @@ A core may keep something per program. `team_gone()` tells it that a program has
 
 The fence page of a program stays until the program ends, also when it has no open file. A program that opens and closes the card many times keeps one area.
 
+## When the computer goes off
+
+app_server and other programs still run when the drivers are told that the computer restarts or goes off. `Rest()` closes the shell before the core stops the card: every new call says `ECANCELED`, every wait ends as when the card is gone, and it answers when no call is in the core any more. It waits until the time that the driver gives, and not longer. A file that a program closes after that is left as it is. The driver closes the node of the screens in the same way (`Screen.cpp`).
+
 ## Tests
 
 `scripts/test-r5-shell.cpp` gives the same random calls to R5's own core and to the shell, each on a made-up card, and compares every answer, every fence page and every counter. After that it tries by itself what the two do differently, and what happens at a hang, when the card is gone, with addresses that are not the program's, and at the limits. It runs with the other host tests.
 
-`scripts/linux-layer-test/shell.cpp` has six programs with threads of their own and an app_server, on a card made with the layer. They give chains of jobs on two rings and know what their buffer must hold afterwards. About half of them end in the middle of it, some jobs hang, and in the last rounds the card goes. At the end no file, buffer, fence or area may be left. Before that, one program opens and closes the card on two threads, sometimes in vain, and the card checks that the program really has nothing when it hears so. It runs with `scripts/test-linux-layer.sh`, once with a check of the memory and once with a check for races.
+`scripts/linux-layer-test/shell.cpp` has six programs with threads of their own and an app_server, on a card made with the layer. They give chains of jobs on two rings and know what their buffer must hold afterwards. About half of them end in the middle of it, some jobs hang, and in the last rounds the card goes. At the end no file, buffer, fence or area may be left. Once the computer goes off while four programs are at work, and after that a call to the card is a fault. Before that, one program opens and closes the card on two threads, sometimes in vain, and the card checks that the program really has nothing when it hears so. It runs with `scripts/test-linux-layer.sh`, once with a check of the memory and once with a check for races.
 
 `scripts/test-linux-i915.sh` puts Intel's own driver under it (`distro/graphics/linux-layer/README.md`).
 `scripts/check-linux-layer-haiku.sh` compiles the shell with Haiku's compiler and links it against the kernel.

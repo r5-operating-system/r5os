@@ -62,6 +62,7 @@ struct r5_core_file {
 struct r5_core_bo {
 	struct r5_core_card* card;
 	struct r5_drm_bo own;
+	bool isOffered;			/* to the screens */
 };
 
 struct r5_core_fence {

@@ -30,6 +30,8 @@
 #include <linux/iosys-map.h>
 #include <linux/pci.h>
 
+#include <uapi/drm/drm_mode.h>
+
 #include "drm_crtc_internal.h"
 
 #include <r5_layer_haiku.h>
@@ -48,10 +50,9 @@
 
 struct buffer {
 	struct list_head ofScreen;
-	u32 number;						/* of the picture */
+	u32 number;
 	u32 handle;						/* of its memory */
-	u32 width, height;
-	struct drm_framebuffer* picture;
+	struct drm_framebuffer* picture;	/* as it was shown last */
 	struct iosys_map kernel;		/* set while "isMapped" */
 	bool isMapped;
 };
@@ -63,8 +64,44 @@ struct r5_drm_screen {
 	u32 connectorCount;
 	struct drm_connector* connectors[R5_SCREEN_MAX_CONNECTORS];
 	struct list_head buffers;
+	/* by the number of the connector, since the last commit */
+	struct drm_crtc* pipes[R5_SCREEN_MAX_CONNECTORS];
+	struct drm_crtc_commit* flips[R5_SCREEN_MAX_CONNECTORS];
+	u32 cursors[R5_SCREEN_MAX_CONNECTORS];	/* the buffer, 0: not known */
+	/* What each showed last, also while all are off. The part that draws may give a
+	 * buffer back while a screen shows it. */
+	struct drm_framebuffer* shown[R5_SCREEN_MAX_CONNECTORS];
+	u32 shownNumbers[R5_SCREEN_MAX_CONNECTORS];
 	struct drm_crtc* first;			/* of the last commit, or NULL */
 };
+
+/* a buffer of the part that draws */
+struct offered {
+	struct list_head ofAll;
+	struct drm_gem_object* memory;
+	u32 number;
+	u32 width, height, bytesPerRow;
+	struct drm_framebuffer* picture;	/* once it was shown */
+};
+
+/* Numbers go up by 256: app_server's flips take them for addresses in the memory of
+ * the card, which have to be a multiple of that. */
+#define NUMBER_STEP	256u
+#define OFFERED		0x80000000u
+
+/* What both parts know. Whoever has "sLock" may take a lock of the driver, not
+ * the lock of a screen. */
+static DEFINE_MUTEX(sLock);
+static LIST_HEAD(sOffered);
+static u32 sLastNumber;
+static struct {
+	struct drm_gem_object* memory;
+	u32 number;
+	u32 width, height, bytesPerRow;
+} sOwn;
+/* of a core whose memory can move, or NULL */
+static int (*sPin)(struct drm_gem_object* memory);
+static void (*sUnpin)(struct drm_gem_object* memory);
 
 
 /* #pragma mark - connectors */
@@ -183,6 +220,16 @@ r5_drm_screen_detect(struct r5_drm_screen* screen,
 }
 
 
+int
+r5_drm_screen_brightness(struct r5_drm_screen* screen,
+	struct r5_screen_brightness* asked, int sets)
+{
+	if (asked->connector >= screen->connectorCount)
+		return R5_CORE_BAD_VALUE;
+	return r5_drm_light(screen->connectors[asked->connector], asked, sets);
+}
+
+
 /* #pragma mark - buffers */
 
 
@@ -199,13 +246,230 @@ buffer_of(struct r5_drm_screen* screen, u32 number)
 }
 
 
+static u32
+next_number(void)
+{
+	u32 number;
+
+	mutex_lock(&sLock);
+	sLastNumber = (sLastNumber + NUMBER_STEP) & ~OFFERED;
+	if (sLastNumber == 0)
+		sLastNumber = NUMBER_STEP;
+	number = sLastNumber;
+	mutex_unlock(&sLock);
+	return number;
+}
+
+
+/* a picture in memory that "file" has a handle for; the size is checked */
+static struct drm_framebuffer*
+make_picture(struct drm_device* device, struct drm_file* file, u32 handle,
+	u64 bytes, u32 width, u32 height, u32 bytesPerRow)
+{
+	struct drm_mode_fb_cmd2 wanted = {
+		.width = width,
+		.height = height,
+		.pixel_format = DRM_FORMAT_XRGB8888,
+		.handles[0] = handle,
+		.pitches[0] = bytesPerRow
+	};
+
+	if (width == 0 || height == 0 || bytesPerRow / 4 < width
+			|| (u64)bytesPerRow * height > bytes)
+		return ERR_PTR(-EINVAL);
+	return drm_internal_framebuffer_create(device, &wanted, file);
+}
+
+
+static bool
+has_shape(const struct drm_framebuffer* picture,
+	const struct r5_screen_output* output)
+{
+	return (output->width == 0 && output->height == 0
+			&& output->bytes_per_row == 0)
+		|| (picture->width == output->width && picture->height == output->height
+			&& picture->pitches[0] == output->bytes_per_row);
+}
+
+
+/* the picture with this number, with a reference, or NULL */
+static struct drm_framebuffer*
+picture_of(struct r5_drm_screen* screen, u32 number)
+{
+	struct drm_file* file = screen->file.drm;
+	struct drm_framebuffer* picture = NULL;
+	struct buffer* buffer = buffer_of(screen, number);
+	struct offered* offered;
+
+	if (buffer != NULL) {
+		drm_framebuffer_get(buffer->picture);
+		return buffer->picture;
+	}
+	mutex_lock(&sLock);
+	list_for_each_entry(offered, &sOffered, ofAll) {
+		u32 handle;
+
+		if (offered->number != number
+				|| offered->memory->dev != screen->device)
+			continue;
+		if (offered->picture == NULL && drm_gem_handle_create(file,
+				offered->memory, &handle) == 0) {
+			picture = make_picture(screen->device, file, handle,
+				offered->memory->size, offered->width, offered->height,
+				offered->bytesPerRow);
+			/* the picture itself keeps the memory */
+			drm_gem_handle_delete(file, handle);
+			if (!IS_ERR(picture))
+				offered->picture = picture;
+		}
+		picture = offered->picture;
+		if (picture != NULL)
+			drm_framebuffer_get(picture);
+		break;
+	}
+	mutex_unlock(&sLock);
+	return picture;
+}
+
+
+/*	What a commit shows on an output, with a reference, or NULL. A buffer keeps the
+	picture that it has until keep_pictures(): the commit may be refused, or a test. */
+static struct drm_framebuffer*
+picture_for(struct r5_drm_screen* screen, const struct r5_screen_commit* commit,
+	const struct drm_mode_set* sets, u32 which)
+{
+	const struct r5_screen_output* output = &commit->outputs[which];
+	struct buffer* buffer = buffer_of(screen, output->buffer);
+	struct drm_framebuffer* picture;
+	u32 i;
+
+	if (buffer != NULL && !has_shape(buffer->picture, output)) {
+		/* two screens that show the same have one picture */
+		for (i = 0; i < commit->count; i++) {
+			if (sets[i].fb != NULL
+					&& commit->outputs[i].buffer == output->buffer
+					&& has_shape(sets[i].fb, output)) {
+				drm_framebuffer_get(sets[i].fb);
+				return sets[i].fb;
+			}
+		}
+		picture = make_picture(screen->device, screen->file.drm, buffer->handle,
+			buffer->picture->obj[0]->size, output->width, output->height,
+			output->bytes_per_row);
+		return IS_ERR(picture) ? NULL : picture;
+	}
+	picture = picture_of(screen, output->buffer);
+	if (picture != NULL || output->buffer < OFFERED)
+		return picture;
+	/* The part that draws gave it back after a flip. The screen still has it. */
+	if (screen->shownNumbers[output->connector] == output->buffer)
+		picture = screen->shown[output->connector];
+	if (picture != NULL)
+		drm_framebuffer_get(picture);
+	else if (which == 0 && commit->main_buffer != 0)
+		picture = picture_of(screen, commit->main_buffer);
+	return picture;
+}
+
+
+/* after a commit: the buffers have the pictures that the screens show now */
+static void
+keep_pictures(struct r5_drm_screen* screen, const struct r5_screen_commit* commit,
+	const struct drm_mode_set* sets)
+{
+	u32 i;
+
+	/* the main screen last: with two sizes of one buffer, its size stays */
+	for (i = commit->count; i-- > 0;) {
+		struct buffer* buffer = buffer_of(screen, commit->outputs[i].buffer);
+		struct drm_framebuffer* before;
+
+		if (buffer == NULL || buffer->picture == sets[i].fb)
+			continue;
+		before = buffer->picture;
+		drm_framebuffer_get(sets[i].fb);
+		buffer->picture = sets[i].fb;
+		drm_framebuffer_put(before);
+	}
+}
+
+
+/* "picture" may be NULL */
+static void
+note_shown(struct r5_drm_screen* screen, u32 connector, u32 number,
+	struct drm_framebuffer* picture)
+{
+	struct drm_framebuffer* before = screen->shown[connector];
+
+	if (picture != NULL)
+		drm_framebuffer_get(picture);
+	screen->shown[connector] = picture;
+	screen->shownNumbers[connector] = number;
+	if (before != NULL)
+		drm_framebuffer_put(before);
+}
+
+
+static atomic_t sChanges;
+
+
+static void
+screens_changed(struct drm_device* device)
+{
+	atomic_inc(&sChanges);
+}
+
+
+uint32_t
+r5_drm_screen_changes(void)
+{
+	return atomic_read(&sChanges);
+}
+
+
+/* what app_server draws into on its main screen: "buffer", or NULL */
+static void
+set_own(const struct buffer* buffer)
+{
+	struct drm_gem_object* before;
+
+	mutex_lock(&sLock);
+	before = sOwn.memory;
+	memset(&sOwn, 0, sizeof(sOwn));
+	if (buffer != NULL) {
+		sOwn.memory = buffer->picture->obj[0];
+		drm_gem_object_get(sOwn.memory);
+		sOwn.number = buffer->number;
+		sOwn.width = buffer->picture->width;
+		sOwn.height = buffer->picture->height;
+		sOwn.bytesPerRow = buffer->picture->pitches[0];
+	}
+	mutex_unlock(&sLock);
+	if (before != NULL)
+		drm_gem_object_put(before);
+}
+
+
+static void
+unmap(struct buffer* buffer)
+{
+	struct drm_gem_object* memory = buffer->picture->obj[0];
+
+	if (!buffer->isMapped)
+		return;
+	drm_gem_vunmap(memory, &buffer->kernel);
+	if (sUnpin != NULL)
+		sUnpin(memory);
+	buffer->isMapped = false;
+}
+
+
 /* after this DRM still has the picture, which goes by its number or with the
  * file */
 static void
 forget_buffer(struct buffer* buffer)
 {
-	if (buffer->isMapped)
-		drm_gem_vunmap(buffer->picture->obj[0], &buffer->kernel);
+	unmap(buffer);
 	drm_framebuffer_put(buffer->picture);
 	list_del(&buffer->ofScreen);
 	kfree(buffer);
@@ -223,11 +487,7 @@ r5_drm_screen_buffer_create(struct r5_drm_screen* screen,
 		.height = about->height,
 		.bpp = 32
 	};
-	struct drm_mode_fb_cmd2 picture = {
-		.width = about->width,
-		.height = about->height,
-		.pixel_format = DRM_FORMAT_XRGB8888
-	};
+	struct drm_framebuffer* picture;
 	struct buffer* buffer;
 	void* address = NULL;
 	int area = -1;
@@ -242,9 +502,9 @@ r5_drm_screen_buffer_create(struct r5_drm_screen* screen,
 	status = drm_mode_create_dumb(device, &memory, file);
 	if (status != 0)
 		goto noMemory;
-	picture.handles[0] = memory.handle;
-	picture.pitches[0] = memory.pitch;
-	status = drm_mode_addfb2(device, &picture, file);
+	picture = make_picture(device, file, memory.handle, memory.size,
+		about->width, about->height, memory.pitch);
+	status = PTR_ERR_OR_ZERO(picture);
 	if (status != 0)
 		goto noPicture;
 
@@ -262,11 +522,9 @@ r5_drm_screen_buffer_create(struct r5_drm_screen* screen,
 	if (status != 0)
 		goto noMapping;
 
-	buffer->number = picture.fb_id;
+	buffer->number = next_number();
 	buffer->handle = memory.handle;
-	buffer->width = about->width;
-	buffer->height = about->height;
-	buffer->picture = drm_framebuffer_lookup(device, file, picture.fb_id);
+	buffer->picture = picture;
 	mutex_lock(&screen->lock);
 	list_add(&buffer->ofScreen, &screen->buffers);
 	mutex_unlock(&screen->lock);
@@ -279,7 +537,7 @@ r5_drm_screen_buffer_create(struct r5_drm_screen* screen,
 	return R5_CORE_OK;
 
 noMapping:
-	drm_mode_rmfb(device, picture.fb_id, file);
+	drm_framebuffer_put(picture);
 noPicture:
 	drm_gem_handle_delete(file, memory.handle);
 noMemory:
@@ -293,6 +551,7 @@ r5_drm_screen_buffer_delete(struct r5_drm_screen* screen, uint32_t number)
 {
 	struct buffer* buffer;
 	u32 handle;
+	u32 i;
 
 	mutex_lock(&screen->lock);
 	buffer = buffer_of(screen, number);
@@ -301,8 +560,22 @@ r5_drm_screen_buffer_delete(struct r5_drm_screen* screen, uint32_t number)
 		return R5_CORE_BAD_VALUE;
 	}
 	handle = buffer->handle;
+	if (sOwn.number == number)
+		set_own(NULL);
+	/* A screen that shows it goes off; each removal takes one reference. Two screens
+	 * may show it in different sizes. */
+	for (i = 0; i < R5_SCREEN_MAX_CONNECTORS; i++) {
+		if (screen->shownNumbers[i] != number)
+			continue;
+		if (screen->shown[i] != NULL) {
+			drm_framebuffer_get(screen->shown[i]);
+			drm_framebuffer_remove(screen->shown[i]);
+		}
+		note_shown(screen, i, 0, NULL);
+	}
+	drm_framebuffer_get(buffer->picture);
+	drm_framebuffer_remove(buffer->picture);
 	forget_buffer(buffer);
-	drm_mode_rmfb(screen->device, number, screen->file.drm);
 	mutex_unlock(&screen->lock);
 	/* what a program still sees keeps the memory */
 	drm_gem_handle_delete(screen->file.drm, handle);
@@ -319,9 +592,17 @@ r5_drm_screen_kernel_address(struct r5_drm_screen* screen, uint32_t number,
 
 	mutex_lock(&screen->lock);
 	buffer = buffer_of(screen, number);
-	if (buffer != NULL && !buffer->isMapped)
-		buffer->isMapped = drm_gem_vmap(buffer->picture->obj[0],
-			&buffer->kernel) == 0;
+	if (buffer != NULL && !buffer->isMapped) {
+		struct drm_gem_object* memory = buffer->picture->obj[0];
+
+		/* drm_gem_vmap() does not keep the memory in its place (ttm_bo_vmap()), and
+		 * a screen does that only while it shows the buffer */
+		if (sPin == NULL || sPin(memory) == 0) {
+			buffer->isMapped = drm_gem_vmap(memory, &buffer->kernel) == 0;
+			if (!buffer->isMapped && sUnpin != NULL)
+				sUnpin(memory);
+		}
+	}
 	if (buffer != NULL && buffer->isMapped) {
 		address = buffer->kernel.is_iomem
 			? (void __force*)buffer->kernel.vaddr_iomem : buffer->kernel.vaddr;
@@ -329,6 +610,19 @@ r5_drm_screen_kernel_address(struct r5_drm_screen* screen, uint32_t number,
 	}
 	mutex_unlock(&screen->lock);
 	return address;
+}
+
+
+void
+r5_drm_screen_kernel_forget(struct r5_drm_screen* screen, uint32_t number)
+{
+	struct buffer* buffer;
+
+	mutex_lock(&screen->lock);
+	buffer = buffer_of(screen, number);
+	if (buffer != NULL)
+		unmap(buffer);
+	mutex_unlock(&screen->lock);
 }
 
 
@@ -378,13 +672,42 @@ pipe_for(struct drm_connector* connector, u32 taken)
 }
 
 
+/* the last flips are shown, or do not matter any more */
+static void
+forget_flips(struct r5_drm_screen* screen)
+{
+	u32 i;
+
+	for (i = 0; i < R5_SCREEN_MAX_CONNECTORS; i++) {
+		if (screen->flips[i] != NULL)
+			drm_crtc_commit_put(screen->flips[i]);
+		screen->flips[i] = NULL;
+	}
+}
+
+
+/* DRM leaves the pointer of a pipe that goes off where it is */
+static int
+take_pointer_off(struct drm_atomic_commit* state, struct drm_crtc* pipe)
+{
+	struct drm_plane_state* pointer;
+
+	if (pipe->cursor == NULL || pipe->cursor->state->fb == NULL)
+		return 0;
+	pointer = drm_atomic_get_plane_state(state, pipe->cursor);
+	if (IS_ERR(pointer))
+		return PTR_ERR(pointer);
+	drm_atomic_set_fb_for_plane(pointer, NULL);
+	return drm_atomic_set_crtc_for_plane(pointer, NULL);
+}
+
+
 /*	Describes the whole of it to DRM: a mode, a connector and a picture for each
 	pipe in use, and nothing for the others. All locks are held. */
 static int
 describe(struct r5_drm_screen* screen, const struct r5_screen_commit* commit,
-	struct drm_atomic_commit* state, struct drm_crtc** _first)
+	struct drm_atomic_commit* state, struct drm_mode_set* sets)
 {
-	struct drm_mode_set sets[R5_SCREEN_MAX_OUTPUTS] = {};
 	struct drm_connector* connectors[R5_SCREEN_MAX_OUTPUTS];
 	struct drm_crtc* pipe;
 	u32 taken = 0;
@@ -396,7 +719,6 @@ describe(struct r5_drm_screen* screen, const struct r5_screen_commit* commit,
 		const u32 which = i % commit->count;
 		const struct r5_screen_output* output = &commit->outputs[which];
 		struct drm_connector* connector;
-		struct buffer* buffer;
 		struct drm_mode_set* set = &sets[which];
 
 		if (output->connector >= screen->connectorCount)
@@ -405,13 +727,12 @@ describe(struct r5_drm_screen* screen, const struct r5_screen_commit* commit,
 		if ((connector->state->crtc != NULL) != (i < commit->count))
 			continue;
 		connectors[which] = connector;
-		buffer = buffer_of(screen, output->buffer);
+		set->fb = picture_for(screen, commit, sets, which);
 		set->mode = mode_of(connector, &output->mode);
-		if (set->mode == NULL || buffer == NULL
-				|| buffer->width < set->mode->hdisplay
-				|| buffer->height < set->mode->vdisplay)
+		if (set->mode == NULL || set->fb == NULL
+				|| set->fb->width < set->mode->hdisplay
+				|| set->fb->height < set->mode->vdisplay)
 			return -EINVAL;
-		set->fb = buffer->picture;
 		set->connectors = &connectors[which];
 		set->num_connectors = 1;
 		set->crtc = pipe_for(connector, taken);
@@ -427,15 +748,18 @@ describe(struct r5_drm_screen* screen, const struct r5_screen_commit* commit,
 		if ((taken & drm_crtc_mask(pipe)) != 0)
 			continue;
 		status = __drm_atomic_helper_set_config(&off, state);
+		if (status == 0)
+			status = take_pointer_off(state, pipe);
 		if (status != 0)
 			return status;
 	}
 	for (i = 0; i < commit->count; i++) {
 		status = __drm_atomic_helper_set_config(&sets[i], state);
+		if (status == 0 && connectors[i]->state->crtc != sets[i].crtc)
+			status = take_pointer_off(state, sets[i].crtc);
 		if (status != 0)
 			return status;
 	}
-	*_first = commit->count > 0 ? sets[0].crtc : NULL;
 	return 0;
 }
 
@@ -446,13 +770,15 @@ r5_drm_screen_commit(struct r5_drm_screen* screen,
 {
 	struct drm_device* device = screen->device;
 	struct drm_modeset_acquire_ctx locks;
-	struct drm_crtc* first = NULL;
+	struct drm_mode_set sets[R5_SCREEN_MAX_OUTPUTS] = {};
 	int status = 0;
 	u32 i, j;
 
 	if (commit->count > R5_SCREEN_MAX_OUTPUTS)
 		return R5_CORE_BAD_VALUE;
 	for (i = 0; i < commit->count; i++) {
+		if (commit->outputs[i].connector >= screen->connectorCount)
+			return R5_CORE_BAD_VALUE;
 		for (j = 0; j < i; j++) {
 			if (commit->outputs[i].connector == commit->outputs[j].connector)
 				return R5_CORE_BAD_VALUE;
@@ -467,20 +793,46 @@ r5_drm_screen_commit(struct r5_drm_screen* screen,
 		struct drm_atomic_commit* state = drm_atomic_commit_alloc(device);
 
 		status = -ENOMEM;
+		memset(sets, 0, sizeof(sets));
 		if (state != NULL) {
 			state->acquire_ctx = &locks;
-			status = describe(screen, commit, state, &first);
+			status = describe(screen, commit, state, sets);
 			if (status == 0) {
 				status = test != 0 ? drm_atomic_check_only(state)
 					: drm_atomic_commit(state);
 			}
 			drm_atomic_commit_put(state);
 		}
+		if (status == 0 && test == 0)
+			keep_pictures(screen, commit, sets);
+		/* all off: they show the same again later */
+		for (i = 0; status == 0 && test == 0 && commit->count > 0
+				&& i < screen->connectorCount; i++) {
+			for (j = 0; j < commit->count; j++) {
+				if (commit->outputs[j].connector == i)
+					break;
+			}
+			if (j < commit->count)
+				note_shown(screen, i, commit->outputs[j].buffer, sets[j].fb);
+			else
+				note_shown(screen, i, 0, NULL);
+		}
+		for (i = 0; i < R5_SCREEN_MAX_OUTPUTS; i++) {
+			if (sets[i].fb != NULL)
+				drm_framebuffer_put(sets[i].fb);
+		}
 	}
 	DRM_MODESET_LOCK_ALL_END(device, locks, status);
 	mutex_unlock(&device->mode_config.mutex);
-	if (status == 0 && test == 0)
-		screen->first = first;
+	if (status == 0 && test == 0) {
+		forget_flips(screen);
+		memset(screen->pipes, 0, sizeof(screen->pipes));
+		memset(screen->cursors, 0, sizeof(screen->cursors));
+		for (i = 0; i < commit->count; i++)
+			screen->pipes[commit->outputs[i].connector] = sets[i].crtc;
+		screen->first = sets[0].crtc;
+		set_own(buffer_of(screen, commit->main_buffer));
+	}
 	mutex_unlock(&screen->lock);
 	return r5_drm_answer(status);
 }
@@ -506,6 +858,212 @@ r5_drm_screen_frames(struct r5_drm_screen* screen)
 }
 
 
+/* #pragma mark - flips and the pointer */
+
+
+/*	DRM refuses a flip while the change before it is not on the screen, also when that
+	was a new mode. The caller has the lock of the pipe; nothing that has to happen
+	first needs it. app_server gives up flips after a refusal, so on a busy computer
+	a late flip is better. */
+static int
+wait_for_change(const struct drm_crtc* pipe)
+{
+	struct drm_crtc_commit* before = pipe->state->commit;
+
+	return before == NULL || wait_for_completion_timeout(&before->flip_done,
+		msecs_to_jiffies(1000)) != 0 ? 0 : -EBUSY;
+}
+
+
+int
+r5_drm_screen_flip(struct r5_drm_screen* screen, uint32_t connector,
+	uint32_t number)
+{
+	struct drm_modeset_acquire_ctx locks;
+	struct drm_framebuffer* picture = NULL;
+	struct drm_crtc* pipe;
+	int status = -EINVAL;
+
+	if (connector >= R5_SCREEN_MAX_CONNECTORS)
+		return R5_CORE_BAD_VALUE;
+	mutex_lock(&screen->lock);
+	pipe = screen->pipes[connector];
+	if (pipe != NULL)
+		picture = picture_of(screen, number);
+	if (picture == NULL)
+		goto out;
+
+	drm_modeset_acquire_init(&locks, 0);
+	for (;;) {
+		status = drm_modeset_lock(&pipe->mutex, &locks);
+		if (status == 0)
+			status = drm_modeset_lock(&pipe->primary->mutex, &locks);
+		if (status == 0) {
+			const struct drm_framebuffer* now = pipe->primary->state->fb;
+
+			if (now == NULL || picture->width != now->width
+					|| picture->height != now->height)
+				status = -EINVAL;
+			else
+				status = wait_for_change(pipe);
+			if (status == 0)
+				status = pipe->funcs->page_flip(pipe, picture, NULL, 0, &locks);
+		}
+		if (status != -EDEADLK)
+			break;
+		drm_modeset_backoff(&locks);
+	}
+	if (status == 0) {
+		note_shown(screen, connector, number, picture);
+		if (screen->flips[connector] != NULL)
+			drm_crtc_commit_put(screen->flips[connector]);
+		screen->flips[connector] = drm_crtc_commit_get(pipe->state->commit);
+	}
+	drm_modeset_drop_locks(&locks);
+	drm_modeset_acquire_fini(&locks);
+
+out:
+	if (picture != NULL)
+		drm_framebuffer_put(picture);
+	mutex_unlock(&screen->lock);
+	return r5_drm_answer(status);
+}
+
+
+int
+r5_drm_screen_flip_pending(struct r5_drm_screen* screen, uint32_t connector)
+{
+	int pending = -1;
+
+	if (connector >= R5_SCREEN_MAX_CONNECTORS)
+		return -1;
+	mutex_lock(&screen->lock);
+	if (screen->pipes[connector] != NULL) {
+		pending = screen->flips[connector] != NULL
+			&& !completion_done(&screen->flips[connector]->flip_done);
+	}
+	mutex_unlock(&screen->lock);
+	return pending;
+}
+
+
+int
+r5_drm_screen_cursor(struct r5_drm_screen* screen,
+	const struct r5_screen_cursor* cursor)
+{
+	struct drm_mode_cursor2 to = {
+		.flags = DRM_MODE_CURSOR_MOVE,
+		.x = cursor->x,
+		.y = cursor->y,
+		.width = cursor->width,
+		.height = cursor->height
+	};
+	const struct buffer* buffer = NULL;
+	struct drm_crtc* pipe;
+	int status = -EINVAL;
+
+	if (cursor->connector >= R5_SCREEN_MAX_CONNECTORS)
+		return R5_CORE_BAD_VALUE;
+	mutex_lock(&screen->lock);
+	pipe = screen->pipes[cursor->connector];
+	if (cursor->buffer != 0)
+		buffer = buffer_of(screen, cursor->buffer);
+	if (pipe == NULL || (cursor->buffer != 0 && (buffer == NULL
+			|| cursor->width > screen->device->mode_config.cursor_width
+			|| cursor->height > screen->device->mode_config.cursor_height
+			|| (u64)cursor->width * 4 * cursor->height
+				> buffer->picture->obj[0]->size)))
+		goto out;
+	if (pipe->cursor == NULL) {
+		status = -EOPNOTSUPP;
+		goto out;
+	}
+	to.crtc_id = pipe->base.id;
+	if (buffer == NULL || screen->cursors[cursor->connector] != cursor->buffer) {
+		to.flags |= DRM_MODE_CURSOR_BO;
+		to.handle = buffer != NULL ? buffer->handle : 0;
+	}
+	status = drm_mode_cursor2_ioctl(screen->device, &to, screen->file.drm);
+	screen->cursors[cursor->connector] = status == 0 ? cursor->buffer : 0;
+out:
+	mutex_unlock(&screen->lock);
+	return r5_drm_answer(status);
+}
+
+
+/* #pragma mark - with the part that draws */
+
+
+void
+r5_drm_screen_set_pin(int (*pin)(struct drm_gem_object* memory),
+	void (*unpin)(struct drm_gem_object* memory))
+{
+	sPin = pin;
+	sUnpin = unpin;
+}
+
+
+int
+r5_drm_screen_offer(struct drm_gem_object* memory,
+	struct r5_core_picture* picture)
+{
+	struct offered* offered = kzalloc_obj(*offered);
+
+	if (offered == NULL)
+		return R5_CORE_NO_MEMORY;
+	offered->memory = memory;
+	offered->width = picture->width;
+	offered->height = picture->height;
+	offered->bytesPerRow = picture->bytes_per_row;
+	offered->number = OFFERED | next_number();
+	mutex_lock(&sLock);
+	list_add(&offered->ofAll, &sOffered);
+	mutex_unlock(&sLock);
+	picture->number = offered->number;
+	return R5_CORE_OK;
+}
+
+
+void
+r5_drm_screen_withdraw(struct drm_gem_object* memory)
+{
+	struct offered* offered;
+	struct offered* next;
+
+	mutex_lock(&sLock);
+	list_for_each_entry_safe(offered, next, &sOffered, ofAll) {
+		if (offered->memory != memory)
+			continue;
+		list_del(&offered->ofAll);
+		if (offered->picture != NULL)
+			drm_framebuffer_put(offered->picture);
+		kfree(offered);
+	}
+	mutex_unlock(&sLock);
+}
+
+
+struct drm_gem_object*
+r5_drm_screen_own(struct drm_device* device, struct r5_core_picture* picture)
+{
+	struct drm_gem_object* memory;
+
+	mutex_lock(&sLock);
+	memory = sOwn.memory;
+	if (memory != NULL && memory->dev == device) {
+		drm_gem_object_get(memory);
+		picture->width = sOwn.width;
+		picture->height = sOwn.height;
+		picture->bytes_per_row = sOwn.bytesPerRow;
+		picture->number = sOwn.number;
+		picture->bytes = memory->size;
+	} else
+		memory = NULL;
+	mutex_unlock(&sLock);
+	return memory;
+}
+
+
 /* #pragma mark - the user */
 
 
@@ -520,6 +1078,8 @@ r5_drm_screen_info(struct r5_drm_screen* screen, struct r5_screen_info* info)
 	info->max_width = device->mode_config.max_width;
 	info->max_height = device->mode_config.max_height;
 	strscpy(info->core, device->driver->name, sizeof(info->core));
+	info->max_cursor = min(device->mode_config.cursor_width,
+		device->mode_config.cursor_height);
 }
 
 
@@ -543,6 +1103,8 @@ r5_drm_screen_open(struct drm_device* device, struct r5_drm_screen** _screen)
 		return r5_drm_answer(status);
 	}
 	find_connectors(screen);
+	/* it stays: it only counts */
+	WRITE_ONCE(device->lx_screens_changed, screens_changed);
 	*_screen = screen;
 	return R5_CORE_OK;
 }
@@ -553,12 +1115,27 @@ r5_drm_screen_close(struct r5_drm_screen* screen)
 {
 	struct buffer* buffer;
 	struct buffer* next;
+	struct offered* offered;
 	static const struct r5_screen_commit kNothing = {};
 	u32 i;
 
 	/* DRM itself would leave them on, without a picture */
 	if (r5_drm_screen_commit(screen, &kNothing, 0) != R5_CORE_OK)
 		drm_err(screen->device, "the screens do not go off\n");
+	forget_flips(screen);
+	for (i = 0; i < R5_SCREEN_MAX_CONNECTORS; i++)
+		note_shown(screen, i, 0, NULL);
+	set_own(NULL);
+	/* the part that draws may stay */
+	mutex_lock(&sLock);
+	list_for_each_entry(offered, &sOffered, ofAll) {
+		if (offered->picture != NULL
+				&& offered->picture->dev == screen->device) {
+			drm_framebuffer_put(offered->picture);
+			offered->picture = NULL;
+		}
+	}
+	mutex_unlock(&sLock);
 	list_for_each_entry_safe(buffer, next, &screen->buffers, ofScreen)
 		forget_buffer(buffer);
 	fput(screen->file.file);

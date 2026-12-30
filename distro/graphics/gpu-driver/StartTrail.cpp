@@ -47,14 +47,19 @@ static bigtime_t sStart;
 static thread_id sWriter = -1;
 static sem_id sWork = -1;
 static bool sEnds;
+// nothing is written any more; under the lock of the text
+static bool sHasEnded;
 static ConditionVariable sKept;
 static int32 sLines;
 static int32 sLinesKept;
 static spinlock sTextLock = B_SPINLOCK_INITIALIZER;
 
 
+/*!	"last": nobody adds a line after these. Both in one step, so that each line is
+	either written here or never waited for.
+*/
 static void
-write_lines()
+write_lines(bool last)
 {
 	cpu_status state = disable_interrupts();
 	acquire_spinlock(&sTextLock);
@@ -62,6 +67,7 @@ write_lines()
 	int32 lines = sLines;
 	memcpy(sCopy, sText, length);
 	sLength = 0;
+	sHasEnded = last;
 	release_spinlock(&sTextLock);
 	restore_interrupts(state);
 
@@ -83,10 +89,10 @@ write_trail(void* /*data*/)
 {
 	while (!sEnds && system_time() - sStart < kLength) {
 		acquire_sem_etc(sWork, 1, B_RELATIVE_TIMEOUT, kPause);
-		write_lines();
+		write_lines(false);
 	}
 	lx_layer_log_also(NULL);
-	write_lines();
+	write_lines(true);
 	return B_OK;
 }
 
@@ -132,6 +138,7 @@ start_trail_begin(const char* driver)
 	sCopy = (char*)malloc(kWaiting);
 	sLines = sLinesKept = 0;
 	sEnds = false;
+	sHasEnded = false;
 	sKept.Init(&sLines, "gpu start trail");
 	sWork = create_sem(0, "gpu start trail");
 	status_t status = sText != NULL && sCopy != NULL && sWork >= 0
@@ -167,6 +174,11 @@ start_trail_add(const char* line)
 	bool mayWait = are_interrupts_enabled();
 	cpu_status state = disable_interrupts();
 	acquire_spinlock(&sTextLock);
+	if (sHasEnded) {
+		release_spinlock(&sTextLock);
+		restore_interrupts(state);
+		return;
+	}
 	if (sLength + timeLength + length <= kWaiting) {
 		memcpy(sText + sLength, time, timeLength);
 		memcpy(sText + sLength + timeLength, line, length);

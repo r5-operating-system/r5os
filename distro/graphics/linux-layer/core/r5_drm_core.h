@@ -51,6 +51,11 @@ struct r5_drm_fence {
 
 /* R5_CORE_* for an error number of Linux */
 int r5_drm_answer(int status);
+/*	What a start answers when the driver of Linux did not get through it. "Not a card
+	for this driver" says that nobody touched the card, so it is only passed on when
+	the driver never had it; after that the same number is a failure. Before the card
+	is given back. */
+int r5_drm_start_failed(struct pci_dev* pci, int status);
 /*	The driver gave up a wait for a lock because a signal came. A program of R5
 	does not ask again then, as it does on Linux; so the caller does. False when
 	the program is being killed: it needs no answer. */
