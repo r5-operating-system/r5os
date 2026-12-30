@@ -6,13 +6,13 @@ For the proof in `docs/design/GPU-LINUX-CORE.md`, step L2. `intel_gpu` is in the
 
 `Driver.cpp` is the kernel add-on: it reads the settings, starts the layer and the core, puts R5's shell on top, and gives programs the node. It is the same for every maker. `Intel.cpp` is what only Intel's card needs, and that add-on is called `intel_gpu`. `IntelScreen.cpp` is for the same card with its screens. `Amd.cpp` is for AMD, and that one is called `amd_gpu`. `Xe.cpp` is for Intel's newest cards, and that one is called `intel_xe`. **`amd_gpu` and `intel_xe` have not run on a card yet;** they are at the end of this page, and the rest is about `intel_gpu`.
 
-**The screen's driver stays the driver of the card.** `intel_gpu` takes only the drawing side, through `intel_extreme_share.h`. The nodes have the name of the screen's driver (`/dev/gpu/intel_extreme/0`, `/dev/sensors/gpu/intel_extreme/0`), and the settings are in the file of `intel_extreme`. So no program and no page of Settings has to know about it.
+**The screen's driver stays the driver of the card.** `intel_gpu` takes only the rendering side, through `intel_extreme_share.h`. The nodes have the name of the screen's driver (`/dev/gpu/intel_extreme/0`, `/dev/sensors/gpu/intel_extreme/0`), and the settings are in the file of `intel_extreme`. So no program and no page of Settings has to know about it.
 
 | Setting, in `/boot/system/settings/kernel/drivers/intel_extreme` | What |
 |---|---|
 | `gpu_maker_core true` | Turns it on for a card that is not on by default (below). `false` is the same as no line: it does not turn a card off that is on |
 | `gpu_maker_video` | `true` names the engines for video too, and asks `i915` to load the firmware that H.265 needs. With `false` nothing of that is there. Without this line the table below decides |
-| `gpu false` | Turns all of the GPU off, also where a maker's core is on by default. The processor draws |
+| `gpu false` | Turns all of the GPU off, also where a maker's core is on by default. The processor renders |
 | `gpu_sensors false` | No node for sensors |
 | `gpu_debug true` | The core's own messages and every refused call go to the log. Without it there are only R5's own sentences |
 
@@ -21,10 +21,10 @@ For the proof in `docs/design/GPU-LINUX-CORE.md`, step L2. `intel_gpu` is in the
 `r5_gpu_maker.h` (`distro/graphics/headers/private/r5gpu`) lists the cards on which a maker's core was tried. A row has a word that turns the core on there without a setting, and one that turns on the engine for video. The owner decides both for each card after a test stick.
 
 - **On, with video:** Comet Lake GT2, `8086:9b41` (owner, 29 Dec 2026).
-- **A card that is not in the list**, or whose row is not on, works as before: the add-on goes away before it looks at the card. An Intel card then draws in software; `radeon_hd` follows its own rules.
+- **A card that is not in the list**, or whose row is not on, works as before: the add-on goes away before it looks at the card. An Intel card then renders in software; `radeon_hd` follows its own rules.
 - **On** also sets `R5_GPU_CAP_RELEASE`, so app_server uses the card without settings of its own.
-- **No step back.** R5's own drawing driver for Intel is gone (`docs/GRAPHICS.md`). `intel_extreme` keeps the screen.
-- **When the core does not start**, the processor draws. The log says why, and so does Settings, Display. The add-on leaves the reason in `/boot/system/var/log/intel_extreme-maker-failed`, and takes that file away at the next good start. When the core stops later, Display says that too.
+- **No step back.** R5's own rendering driver for Intel is gone (`docs/GRAPHICS.md`). `intel_extreme` keeps the screen.
+- **When the core does not start**, the processor renders. The log says why, and so does Settings, Display. The add-on leaves the reason in `/boot/system/var/log/intel_extreme-maker-failed`, and takes that file away at the next good start. When the core stops later, Display says that too.
 - **Safe mode** does not start a maker's core.
 - **`intel_gpu` is in the image,** in the package with the kernel. The build of the image makes it (`scripts/apply-gpu-maker.py` and the Jamfile of `intel_gpu`), against the kernel of that same image. A new kernel, a changed file of R5 or another release of Linux makes jam build it again; a failure stops the build. `check-pre-stick.py` looks at both in the finished image. `amd_gpu` and `intel_gpu_screen` are not in the image.
 
@@ -42,9 +42,9 @@ On the stick: start, open Terminal, type `gpu-check`, and do what the last line 
 
 ## When something is missing
 
-A step that fails takes back all steps before it. The screen stays, and programs draw in software. The log says why, in one line that starts with `intel_extreme:`.
+A step that fails takes back all steps before it. The screen stays, and programs render in software. The log says why, in one line that starts with `intel_extreme:`.
 
-- Without the files for video (`gpu_maker_video`) there is no H.265, and the rest works. A damaged file, or one that is not on R5's list (`distro/gpu-firmware/firmware.tsv`), counts as missing: the card never gets it. **With a file that the card does not start, there is no drawing on the card until the computer starts again**: `i915` does not go on without a firmware that it tried, because the card could hang. The next start is without video, and the card draws (`VideoStart.cpp`).
+- Without the files for video (`gpu_maker_video`) there is no H.265, and the rest works. A damaged file, or one that is not on R5's list (`distro/gpu-firmware/firmware.tsv`), counts as missing: the card never gets it. **With a file that the card does not start, there is no rendering on the card until the computer starts again**: `i915` does not go on without a firmware that it tried, because the card could hang. The next start is without video, and the card renders (`VideoStart.cpp`).
 - `VideoStart` writes `intel_extreme_video_start` next to the settings before a start with video, and removes it when the core is up. `i915` has then waited for a job on every engine. A file that is still there means that the last start did not end well. Then there is no video until R5 or the firmware has a new version, or somebody turns the setting off for one start. When the file cannot be written, there is no video either. A power cut during the start looks the same as a failure.
 - A card that the core cannot use here is refused by its number, before the core looks at it.
 - When there is no memory for the thread of a program, its call says `B_NO_MEMORY`. Closing a file and deleting a buffer wait instead, because nobody can be told.
@@ -101,7 +101,7 @@ The blitter reads from uncached memory and not from the back buffer, because onl
 
 - **Two things turn it on:** `gpu_maker_core true` in `/boot/system/settings/kernel/drivers/radeon_hd`, and a system where `radeon_hd` is turned off (Device Manager, "Turn off driver"). While `radeon_hd` is there, `amd_gpu` leaves the card alone and says so in the log. `radeon_hd` itself is not changed for this.
 - **Cards:** every card that `amdgpu` knows, from GCN 1 (2012) on. Which engines and formats a card has comes from `amdgpu`, not from a list of ours. `docs/design/gpu-linux-core/AMD-FAMILIES.md` has the families, and which of them started on a PC with a made-up card.
-- **A card whose rings that copy do no job** is not used: the start fails, and the processor draws. Linux says that such a card works.
+- **A card whose rings that copy do no job** is not used: the start fails, and the processor renders. Linux says that such a card works.
 - **No card has been tried.** app_server copies pictures with the card only on graphics 9.3, where that was tested; elsewhere the processor does it.
 - **Video** is off until the settings also say `gpu_maker_video true`. Then programs get the engine that decodes video on cards with VCN 2 or newer. R5 checks each job first (`../linux-layer/amdgpu/r5_amdgpu_video.c`). Older engines get no jobs, and the processor decodes there. A start with video that does not get to its end turns video off, as with Intel.
 - **The screen** is AMD's own work too, in the kernel (`Screen.cpp`, `../linux-layer/screen`). app_server reaches it through `/dev/graphics/amd_gpu_<bus, slot, function>` and `r5_screen.accelerant`, behind the same `R5Display.h` as the screens of `radeon_hd`. The main screen is the built-in panel, or else the first one that is there, at its best size. Every other connector is a further screen of app_server, also when nothing is plugged in; a cable that comes or goes is seen within half a second. The screens can go off and on (`B_SET_DPMS_MODE`), and the light of the panel follows `B_SET_BRIGHTNESS`. Not there yet: the sleep of the whole computer.
