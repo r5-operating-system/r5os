@@ -2,13 +2,15 @@
 
 Long-term plan for a physical GPU. The architecture (kernel interface, RADV, default and fallback, Mesa updates) is `docs/GPU-ARCHITECTURE.md`. VirtualBox guest devices are `docs/VBOX-GUEST.md`. A framebuffer mode is not GPU acceleration. A Vulkan loader that only finds Lavapipe is not GPU acceleration.
 
-On the Ryzen 5 5625U the USB boots at 17:38 and 18:11 Europe/Amsterdam on 3 Nov 2026 reached the desktop through `radeon_hd`. That driver claimed `1002:15e7` and mapped the firmware framebuffer, `1920x1080`, pitch `7680`. It did not modeset DCN. The 18:11 syslog also has `skip encoder DPMS`, `command ring stays off`, and `CONFIG_MEMSIZE unused`. Acceleration below has not been shown. The desktop is software painting in `app_server`.
+**Where it stands (30 Dec 2026).** On the 5625U the GPU renders the desktop, OpenGL and Vulkan, and Display Core sets the screens (M0 to M13, `docs/GPU-ARCHITECTURE.md`). On Comet Lake GT2 Intel's own driver renders (`docs/design/GPU-LINUX-CORE.md`). Much of the text up to "GFX9 ring" was written in November 2026, before that, and is kept as the record.
+
+In the beginning, on the Ryzen 5 5625U, the USB boots at 17:38 and 18:11 Europe/Amsterdam on 3 Nov 2026 reached the desktop through `radeon_hd`. That driver claimed `1002:15e7` and mapped the firmware framebuffer, `1920x1080`, pitch `7680`. It did not modeset DCN. The 18:11 syslog also has `skip encoder DPMS`, `command ring stays off`, and `CONFIG_MEMSIZE unused`. At that time the processor still rendered everything.
 
 ## What the daily image has
 
 R5 has Mesa 26.3.2 with LLVM 23 since 11 Dec 2026. Where this document names Mesa 25.3.6 or LLVM 21, it describes the build of that time.
 
-Build 10018. OpenGL on that disk is libglvnd 1.7.0 plus Mesa 25.3.6. Jam compiles OpenGL apps against that devel package. Mesa 22 is not the pin and is not on the image.
+The rest of this section describes build 10018 (November 2026). OpenGL on that disk is libglvnd 1.7.0 plus Mesa 25.3.6. Jam compiles OpenGL apps against that devel package. Mesa 22 is not the pin and is not on the image.
 
 | Piece | Role here |
 |---|---|
@@ -24,7 +26,7 @@ Build 10018. OpenGL on that disk is libglvnd 1.7.0 plus Mesa 25.3.6. Jam compile
 | libglvnd 1.7.0 + Mesa 25.3.6 | `libGL.so.1` and llvmpipe. Headers come from `mesa_devel` 25.3.6. |
 | Lavapipe + Vulkan loader 1.4.367 | Installed. Not shown as the library an OpenGL app loaded. |
 
-There is no libdrm and no amdgpu/i915/nouveau kernel driver. OpenGL, where it runs, is Mesa software. A QEMU probe of an earlier test image reported `llvmpipe (LLVM 21.1.8, 128 bits)` and `Mesa 25.3.6`. On 2026-11-01 the VirtualBox daily showed GLTeapot drawing a teapot. That boot did not print a renderer string. It is not a GPU result.
+Build 10018 had no libdrm and no amdgpu, i915 or nouveau kernel driver. OpenGL was Mesa software there. A QEMU probe of an earlier test image reported `llvmpipe (LLVM 21.1.8, 128 bits)` and `Mesa 25.3.6`. On 2026-11-01 the VirtualBox daily showed GLTeapot drawing a teapot. That boot did not print a renderer string. It is not a GPU result.
 
 The device table that Haiku had inside `#if 0` is compiled. Linux `amdgpu_drv.c` from v6.12 is the PCI reference, and every explicit ID in that list is in the table. `1002:15e7`, `1636`, `1638` and `164c` are Renoir, DCN 2.1. `15e7` is the GPU on the Ryzen 5 5625U. DCE rows keep their DCE version. DCN rows store that version separately and leave the DCE generation at 0. After Beige Goby, Linux matches any AMD VGA, display-other, or processing-accelerator device as `CHIP_IP_DISCOVERY`. The table does the same and leaves the display version at 0. It does not read the GPU IP table. A DCN row, and the IP-discovery row, is a claim, not a modeset: the firmware scanout stays. A DCE row is a modeset. Tonga, Fiji, Carrizo, Stoney, Polaris, Vega M and Vega 10, 12 and 20 were inside `#if 0` in Haiku. They now run the DCE modeset and the Evergreen memory-controller setup. None of those families has been tested. The IP-discovery row also claims an AMD display-other device that does not drive the panel, such as the dGPU in a hybrid laptop. That case has not been tested either.
 
@@ -45,7 +47,7 @@ Reuse before rewriting. Do not paste Linux `amdgpu` into the kernel.
 - **HaikuPorts Mesa 25.3.6** is the llvmpipe already on the image, plus Lavapipe. Lavapipe is a software Vulkan implementation. A headless Lavapipe demo has been shown by Haiku developers; that is CPU Vulkan, and it was not what the OpenGL probe loaded.
 - **Vulkan loader** 1.4.367 is on the image. Loader presence is not a GPU.
 - **radeon_hd** (kallisti5 and others) is the display driver to extend for AMD, not a second modesetting stack.
-- **RADV** needs a kernel that can allocate GPU memory, submit rings, and signal fences. Haiku does not have that for Vega. Porting RADV alone cannot light the GPU.
+- **RADV** needs a kernel that can allocate GPU memory, submit rings, and signal fences. Haiku does not have that for Vega; R5 has it since M4 (`docs/GPU-ARCHITECTURE.md`).
 - **Intel `intel_extreme`** can mean a picture on older and some recent Intel iGPUs. ANV (Mesa Vulkan) is a separate kernel interface. A working panel is not 3D.
 - **NVIDIA.** The in-tree driver is the old one. Experimental Haiku work that talks about NVK or Zink is not in this tree and is not a supported path. Do not treat a forum driver as production, and do not mix it with the Mesa package until the license and the kernel boundary are written down.
 - **Zink** (OpenGL on Vulkan) is useful after a real Vulkan device exists. It does not create one.
@@ -74,6 +76,8 @@ QEMU and VirtualBox may test the software path and `virtio_gpu` / VESA / `vboxvi
 
 ## Order
 
+All seven steps are done on the reference machine. The text says how it went.
+
 1. **Name the device.** On the 5625U, record the VGA PCI ID from `r5-hardware.txt` on the anyboot EFI partition (FAT, Windows can open it; `listdev` is in that file). Confirm whether this tree’s `radeon_hd` table contains it. No driver change before that.
 2. **Picture, software stack unchanged.** If the ID matches, boot the panel with `radeon_hd` (or VESA if it does not). Desktop still painted by `app_server` on the CPU. This is the display milestone, and it is not acceleration.
 3. **Software Vulkan.** Done as a CPU test. Lavapipe’s manifest is `add-ons/vulkan/icd.d/lvp_icd.json`. On 1 Nov 2026 the user ran `vulkaninfo --summary` on the 21:36 VirtualBox image. The device was `PHYSICAL_DEVICE_TYPE_CPU`, name `llvmpipe (LLVM 21.1.8, 256 bits)`, driver `llvmpipe`, driver info `Mesa 25.3.6 (LLVM 21.1.8)`. Lavapipe is the ICD; the device string is llvmpipe, not the word Lavapipe. Keep this as the API test and the fallback. vkcube and the Vulkan-Tools mock ICD are not required for this step.
@@ -82,7 +86,7 @@ QEMU and VirtualBox may test the software path and `virtio_gpu` / VESA / `vboxvi
 6. **Present.** The same triangle on the panel, vsync noted, fallback to the software bitmap if init fails.
 7. **Desktop.** Only after (5) and (6). app_server keeps its design and its API. It gets a GPU mode next to the CPU mode, never mixed in one session: first the last copy (M8), then compositing on the GPU (M11), then the GPU drawing everything through Skia (M12). The CPU mode (Painter) stays as the fallback. Plan and rules: `docs/GPU-ARCHITECTURE.md`, "2D in app_server".
 
-OpenGL apps keep the Mesa 25 / libglvnd path. Experimental ICDs are not required to boot.
+OpenGL apps keep the Mesa and libglvnd path. Experimental ICDs are not required to boot.
 
 ## GFX9 ring on GC 9.3 (fixed)
 
@@ -165,7 +169,7 @@ The DMA packet and the check both use `kK2Pattern` (`0xA5A5A5A5`). The CPU first
 
 The ring is 2048 dwords (1024 before 15 Dec 2026). The write pointer keeps counting. Dword `i` of a submission is stored at `(wptr + i) & (dwords - 1)`. The doorbell and the poll slot receive that continuing write pointer. Space is `ringDwords - (wptr - rptr) - 1`. The read pointer is `CP_RB0_RPTR`, since 20 Nov 2026: the 64-bit writeback at the fence page plus 256 stayed at the kernel-stage value on sticks 61 and 63 while the register moved, and a stale value masked into the ring can sit ahead of the real read pointer. The writeback is still programmed, and the `gpu_debug` room line prints it. The first fill of 914 dwords is not rewritten. The host test checks the twelve indexes from 1022: 1022, 1023, then 0 through 9.
 
-`radeon_hd_uninit` calls `r5_gfx9_kernel_stop` before any `delete_area`. Stop halts the command processor (ME, PFP and CE) and the MEC, writes the saved `VM_CONTEXT0_CNTL` when K2 stored one, issues the same TLB invalidate, clears `IH_RB_CNTL` and `CP_INT_CNTL_RING0`, removes the interrupt handler, turns MSI off, and then deletes the system area and the pool mapping. Linux v6.18 also stops the RLC, disables all 16 VM contexts, and asks the PSP to release the TMR and its ring. That comparison is `docs/GPU-M6.md`. The stop order here is unchanged.
+`radeon_hd_uninit` calls `r5_gfx9_kernel_stop` before any `delete_area`. Stop halts the command processor (ME, PFP and CE) and the MEC, writes the saved `VM_CONTEXT0_CNTL` when K2 stored one, issues the same TLB invalidate, clears `IH_RB_CNTL` and `CP_INT_CNTL_RING0`, removes the interrupt handler, turns MSI off, and then deletes the system area and the pool mapping. Linux v6.18 also stops the RLC, disables all 16 VM contexts, and asks the PSP to release the TMR and its ring. That comparison is `docs/archive/GPU-M6.md`. The stop order here is unchanged.
 
 These keys stay opt-in. GC 9.3 is not `release-supported`, and the GPU is not the default.
 
@@ -240,7 +244,7 @@ An error in 1 or 2 changes nothing in the hardware: the GPU goes on, the compute
 
 Not known: whether the values of R5 differ from those of Linux where it matters for the sleep, because R5 leaves the MMHUB as the firmware set it up. They go back as they were in any case.
 
-## GFX9 stop at shutdown on GC 9.3 (draft)
+## GFX9 stop at shutdown on GC 9.3
 
 An addition after the reset; it changes no step above. Haiku's `system_shutdown()` calls no driver: after `sync()` it restarts or powers off at once. The command processor, the PSP ring and the interrupts then ran on into the firmware's start (the 5625U's caps lock blinked after a restart from R5). Linux stops them in `amdgpu_pci_shutdown()` (`amdgpu_device_ip_suspend`).
 
@@ -264,9 +268,9 @@ Not yet booted on the 5625U (17 Nov 2026). Proof: a restart and a power off from
 
 ## GPU and display around S0ix (design)
 
-**The design (26 Dec 2026, #4669). Steps 1 and 2 are built in pull requests of their own, #6160 and #6161, and not tested on a computer. Step 3 waits for the owner's go, step 4 for a recording (#6162). Nothing of the fixed sequences above changes.** What Linux does comes from the recording of 25 Dec 2026 on the AMD computer (Linux 7.3.6, register trace of a whole sleep). The rest of the sleep is in `docs/POWER.md`, section 6.
+**The design (26 Dec 2026, #4669). Steps 1 and 2 are built (#6160 and #6161, merged on 27 Dec 2026; "The GPU around S0ix" above) and not tested on a computer. Step 3 waits for the owner's go, step 4 for a recording (#6162). Nothing of the fixed sequences above changes.** What Linux does comes from the recording of 25 Dec 2026 on the AMD computer (Linux 7.3.6, register trace of a whole sleep). The rest of the sleep is in `docs/POWER.md`, section 6.
 
-**Until this is built the computer stays awake.** `radeon_hd` and `intel_extreme` have no sleep hook, so the check before a sleep names the graphics card, nothing is turned off, and the person gets the notification with the reason. That is on purpose: a GPU that loses its registers without anybody setting them up again gives a black screen after the wake.
+**A graphics driver without a sleep hook keeps the computer awake.** `radeon_hd` has one since 27 Dec 2026, `intel_extreme` has none. Without it the check before a sleep names the graphics card, nothing is turned off, and the person gets the notification with the reason. That is on purpose: a GPU that loses its registers without anybody setting them up again gives a black screen after the wake.
 
 ### What Linux does
 
@@ -390,7 +394,7 @@ Haiku has the six Ice Lake chips (`0x8a51` to `0x8a5c`) in its table as Coffee L
 
 ## Sharing an Intel card (draft)
 
-Step L2b of `docs/design/GPU-LINUX-CORE.md`. `intel_extreme` keeps the screen while another kernel driver has the drawing engines of the same card. Nothing in R5 uses this yet, and without a second driver the screen side works as before.
+Step L2b of `docs/design/GPU-LINUX-CORE.md`. `intel_extreme` keeps the screen while another kernel driver has the drawing engines of the same card. Intel's own driver uses it since 29 Dec 2026, and without a second driver the screen side works as before.
 
 - **The way in.** `intel_extreme` has a private kernel module, `drivers/bin/intel_extreme/share/v1` (`intel_extreme_share.h`): `acquire()`, `set_interrupt_hook()`, `interrupt_done()` and `release()`. The version is in the name; there is no power call. It is the same image as the driver, so it shares the driver's lock and its cards. Whichever comes first, the driver or the module, finds the cards; the last one to go forgets them.
 - **One counter.** The aperture, the register mapping and the interrupt belong to the card. Opening the screen and `acquire()` each take one count, and the last one out turns the card off. So a second start of app_server maps no aperture (which would write every entry of the page table) and does not touch the GT interrupt registers. The shared area, the cursor, the overlay, the blank semaphore and all aperture memory of the screen go when the screen closes. The driver keeps a list of that memory, because unmapping the aperture used to free what the accelerant left behind.

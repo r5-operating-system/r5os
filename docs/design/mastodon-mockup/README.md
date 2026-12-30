@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Postan, a Mastodon client for R5
 
-Design only, 29 Dec 2026. Nothing is built, and no Mastodon server was contacted. The people, posts and servers in the pictures are invented.
+The design of 29 Dec 2026. **Built:** Postan 1.0 came out in Appsolutely the same day (#6432). No Mastodon server was contacted for the design. The people, posts and servers in the pictures are invented.
 
 Open `mastodon.html` in a browser: every picture, in R5 Modern, R5 and Classic, light and dark, with glass and without a GPU, in English, Dutch and German. The PNG files are the same page at 1:1.
 

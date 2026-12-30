@@ -5,8 +5,9 @@ SPDX-License-Identifier: MIT
 
 # Pre-PR review skills from RenkuOS (#1687): what R5 can use
 
-Design note, 20 Dec 2026. Paper only: no skill file, check or rule is added
-until the owner chooses. Every claim names its source; "not yet known" means
+**Carried out:** choice B (`docs/REVIEW-RULES.md`, `.claude/skills/r5-native-ui`). Kept as history.
+
+Design note, 20 Dec 2026. Every claim names its source; "not yet known" means
 it was not found.
 
 ## 1. What RenkuOS proposes

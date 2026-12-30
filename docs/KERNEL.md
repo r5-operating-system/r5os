@@ -522,7 +522,7 @@ Nothing of this changes the disk. The log has the same format, the superblock ha
 
 Round 1 of #4719 (December 2026). Design and the register-by-register comparison with Linux: `docs/design/IOMMU-RESEARCH.md`, sections 7 and 8. For driver writers: the R5Book page "DMA for drivers" (`docs/r5book/dma-for-drivers.html`).
 
-**Off by default.** The IOMMU is turned on only by a line in the kernel settings file, `/boot/system/settings/kernel/drivers/kernel` (the boot loader reads it before the boot volume is mounted; a line in `/boot/system/settings/kernel/drivers/kernel` does nothing):
+**Off by default.** The IOMMU is turned on only by a line in the kernel settings file, `/boot/system/settings/kernel/drivers/kernel` (the boot loader reads that folder on the boot volume, `load_driver_settings.cpp`; a file in a person's home does nothing):
 
 ```
 iommu true

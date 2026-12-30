@@ -1,6 +1,6 @@
 # Appsolutely: R5's app store, design choices
 
-Owner decisions, 23 Nov 2026. On the roadmap since 23 Nov 2026 (`docs/ROADMAP.md`, Near term item 10, and the Named products row). Nothing is built.
+Owner decisions, 23 Nov 2026. On the roadmap since 23 Nov 2026 (`docs/ROADMAP.md`, Near term item 10, and the Named products row). **Built** in December 2026 (`distro/apps/appsolutely`).
 
 ## Decided
 
@@ -40,6 +40,8 @@ Mockup: `docs/design/appsolutely/dependencies-mockup.html` (owner, 25 Dec 2026).
 - "Install other version…" does not show what that version requires; it asks when something goes away, as every install.
 
 ## Facts and open points
+
+Written on 23 Nov 2026, before the build. R5's own apps have their data and packages from R5's own server since 25 Dec 2026 (`CHANGELOG.md`). HaikuDepot is still in the image, without a menu item.
 
 - HaikuDepot already has a "featured" list driven by the server's prominence value (`haiku/src/apps/haikudepot/HaikuDepotConstants.h:124`, `packagemodel/PackageClassificationInfo.cpp`).
 - Haiku's server only knows Haiku and HaikuPorts packages. R5's own apps need their description, screenshots and category from the R5 package repository; ratings for them have no source yet.
