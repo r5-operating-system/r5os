@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-30 - A key or mouse button no longer stays down when a program is busy
+
+- **Problem (#6505, found by RenkuOS):** app_server does not wait for a program that is busy. When the program's message port was full, the event was thrown away. If that was the release of a key or a mouse button, the program thought that it was still down.
+- **What changed:** such an event now waits in app_server (`WaitingEvents.h`) and goes out when there is room, in order. Of mouse moves only the last one waits, and scrolling is still dropped. A pinch or a touch always gets its end. The drop at the end of a drag waits as well.
+- **A program that never reads:** it keeps at most 128 events, all programs together 1024. Presses get half of that room, so a key that repeats cannot take the place of its release. app_server tries again after 20 ms, and after 320 ms at most when that does not help. When the window or the program is gone, its events are dropped at the next try. No other program waits for it.
+- **The same mistake one step earlier:** input_server threw an event away when app_server's own port was full. It now waits up to a second for a release or a key, once: when app_server hangs, the next events do not wait.
+- **Where it comes from:** the way the events wait follows DruSatori's pull request 2456 of RenkuOS (MIT). What is kept of moves, pinches and touches, the limit for all programs together, the longer pauses and input_server are R5's.
+- **Tested:** `scripts/test-waiting-events.sh` runs `WaitingEvents.h` on a PC with libbe's own messages and made-up ports: order, limits, a program that is gone, moves, pinches, touches and the pauses. The changed files compile without a warning.
+- **Not tested:** the whole in R5 with a real busy program, and input_server's wait.
+
 ## 2026-12-30 - AMD's own driver knows every card from 2012 on, off by default
 
 **What was missing.** AMD's own driver was only looked at for the graphics chip of the test computer. For other cards R5 refused some questions, or gave a wrong answer (#6400).
