@@ -12,6 +12,15 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-30 - Lines, gradients and bitmaps land in the right place inside a layer
+
+- **Problem (#6506, found by RenkuOS):** a layer (`BView::BeginLayer()`) has a bitmap that is only as large as what is drawn in it, so it starts somewhere inside the view. Painter's fast paths did not count with that. A straight line, the outline of a rectangle, a vertical gradient, an inverted or see-through rectangle and a bitmap came out too far to the right and down, or not at all. They could also write outside the layer's memory, which can crash app_server.
+- **What changed:** all those paths in `Painter.cpp` and the ones for bitmaps count with the start of the layer, and so does `Painter::Bounds()`. Masks made of a picture or a shape are drawn the same way, so they are right now as well.
+- **Skia was right already:** it places everything through the origin of its target and does not use this offset. Painter draws layers on a screen at 100 % and in Safe mode, so the fault was there on an ordinary desktop too.
+- **Where it comes from:** DruSatori's pull request 2453 of RenkuOS (MIT). A bitmap at its own size and a rectangle in a given colour had the same mistake and are not in that change; those two are R5's.
+- **Tested:** case 8 of `scripts/test-painter-detached.sh` draws 15 things with app_server's own Painter, once in the whole picture and once in a layer, and compares every pixel. With the code from before this, lines, outlines, the filled region and the gradient are wrong, and the test crashes at the inverted rectangle. Now all 15 are the same, and the older cases still pass.
+- **Not tested:** the whole in R5.
+
 ## 2026-12-30 - AMD's own driver knows every card from 2012 on, off by default
 
 **What was missing.** AMD's own driver was only looked at for the graphics chip of the test computer. For other cards R5 refused some questions, or gave a wrong answer (#6400).

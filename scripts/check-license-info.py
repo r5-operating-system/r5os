@@ -113,6 +113,7 @@ SECTIONS = {
     "Robustness from air/OS": ["air/OS", "Haiku"],
     "NFS server errors, from RenkuOS": ["RenkuOS", "Haiku"],
     "Package updates that fail, from RenkuOS": ["RenkuOS", "Haiku"],
+    "Drawing in layers, from RenkuOS": ["RenkuOS", "Haiku"],
     "Damaged data and failed disk requests, from RenkuOS": ["RenkuOS",
         "Haiku"],
     "I/O request iteration": ["haiku-pi", "Haiku"],
