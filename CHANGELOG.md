@@ -12,6 +12,17 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-30 - Network shares: with a password, every answer of the server is checked
+
+- **Problem (#6513):** `smbfs` checked the signature of an answer only when the answer said that it had one, and did not ask the server to sign. Someone on the same network could change what a share gave, or pretend to be the server. A server could also turn a sign-in with a name and a password into a guest session, and nothing said so.
+- **Now, with a password:** the session has to be signed. An answer without a valid signature is refused, the last one of the sign-in and every part of a chain included. Not checked are only the three that MS-SMB2 3.2.5.1.3 leaves out: encrypted, a notification (message id -1), and "pending". A guest session is refused as a wrong name or password.
+- **With encryption asked for:** an answer that is not encrypted is refused, and so is a server without SMB 3. An encrypted answer in a session that is not encrypted is refused too.
+- **As before:** a guest, or a name without a password, works without signatures. There is no setting to turn the check off.
+- **Older fault beside it:** a signed chain of answers that came in more than one read was called wrong. That was rare, as few servers were asked to sign. The header is looked up now.
+- **In words:** Tracker's Network shares and the notification say that the answers are not signed correctly, or that the name or password was not accepted. The new sentence has no translation yet: `catalogs.py export` after a build adds it.
+- **Tested:** on a PC, `scripts/test-smb-signing.c` (new, in `host-tests.py`): the real library against a made-up server, 33 cases, with SMB 2.1, 3.0.2 and 3.1.1. The old library fails 21 of them. The changed files compile with R5's compiler.
+- **Limits:** not tried with a real server (Windows, Samba, a NAS), in QEMU, or on a computer. The sign-in itself has a stand-in in the test. Signing costs some speed, which was not measured. With SMB 3.0 and 3.0.2 the client does not ask the server to confirm the version it chose (`VALIDATE_NEGOTIATE_INFO`); with 3.1.1 the sign-in covers that.
+
 ## 2026-12-30 - Documents: `docs/` says again what is in R5
 
 **Why.** The owner asked which documents still hold, checked against the code. Many said "design only, nothing is built" about things that shipped weeks ago, and some described R5 of early November.
