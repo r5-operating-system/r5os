@@ -312,6 +312,8 @@ change_addresses(struct r5_core_file* file, struct drm_xe_vm_bind* change)
 	change->vm_id = file->addresses;
 	change->num_binds = 1;
 	change->num_syncs = 1;
+	/* read only during the call below; every caller drops "change" after it */
+	// cppcheck-suppress autoVariables
 	change->syncs = (uintptr_t)&done;
 	do {
 		status = xe_vm_bind_ioctl(&file->card->xe->drm, change, file->own.drm);
