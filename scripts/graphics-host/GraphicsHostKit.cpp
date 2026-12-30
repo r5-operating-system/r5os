@@ -493,9 +493,10 @@ BMessenger::SendMessage(BMessage* message, BHandler*, bigtime_t timeout) const
 // #pragma mark - BApplication
 
 
-BApplication::BApplication(const char*)
+BApplication::BApplication(const char* signature)
 	:
-	fQuit(false)
+	fQuit(false),
+	fSignature(signature)
 {
 	be_app = this;
 }

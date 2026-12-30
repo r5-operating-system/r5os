@@ -140,7 +140,7 @@ r5_avatar_draw(<span class="k">this</span>, BRect(0, 0, 43, 43), people, <span c
 				<tr><th>First user</th><td>Appearance (Look and feel), Settings</td></tr>
 			</table>
 
-			<p>Window shadows and frosted glass are drawn only when the GPU composes the screen. The calls are free functions in <code class="inline">BAppearanceKit</code>, like <code class="inline">ui_color()</code>, and each one sends a single message to <code class="inline">app_server</code>.</p>
+			<p>Window shadows and frosted glass are rendered only when the GPU composes the screen. The calls are free functions in <code class="inline">BAppearanceKit</code>, like <code class="inline">ui_color()</code>, and each one sends a single message to <code class="inline">app_server</code>.</p>
 			<p>In CPU mode app_server still accepts and stores every call, but the screen does not change. <code class="inline">B_TRANSPARENT_COLOR</code> still means "do not erase" and never turns into glass. The user picks the effects in the "Window effects" box on Look and feel, both in Settings and in the Appearance program.</p>
 
 			<div class="member"><div class="sig">uint32 window_effects();

@@ -4,9 +4,9 @@
 #
 # MediaPlayer with films from the graphics card (step V2 of
 # docs/design/VIDEO-DECODE.md), planted by plant-m10-stick.sh with PLAY set.
-#   play-test          everything: about ten minutes, and then an hour of playing
-#   play-test short    without the hour
-#   play-test hour 20  only the hour, here 20 minutes of it
+#   play-test          six short parts, less than three minutes in all
+#   play-test hour     one film for an hour
+#   play-test hour 20  the same for 20 minutes
 # It needs the films of scripts/make-play-films.sh. The answers go to
 # ~/m10/video, which read-stick-logs.py copies.
 
@@ -14,6 +14,8 @@ films=${R5_FILMS:-/boot/system/non-packaged/data/r5-play}
 log=${R5_SYSLOG:-/boot/system/var/log/syslog}
 player=${R5_PLAYER:-/boot/system/apps/MediaPlayer}
 signature=application/x-vnd.Haiku-MediaPlayer
+# the tests on a PC make a second and a minute shorter
+second=${R5_SECOND:-1}
 minute=${R5_MINUTE:-60}
 one=$films/play-h264-1080p.mp4
 two=$films/play-h265-10bit-1080p.mp4
@@ -22,6 +24,8 @@ settings=$(finddir B_USER_SETTINGS_DIRECTORY)/Media/video_decoding
 mkdir -p "$keep" "${settings%/*}"
 answers=$keep/play-$(date +%H%M%S).txt
 failed=0
+pids=
+byhand=0
 
 say() {
 	echo "$*" | tee -a "$answers"
@@ -36,8 +40,47 @@ check() {
 	fi
 }
 
-running() {
-	ps | grep -v grep | grep -q "$player"
+# start <film...>: MediaPlayer, with its number kept. Looking for it in what ps
+# prints did not find it on R5.
+start() {
+	"$player" "$@" > /dev/null 2>&1 &
+	pids="$pids $!"
+}
+
+# count of the players of this part that are still there
+alive() {
+	n=0
+	for pid in $pids; do
+		! kill -0 "$pid" 2> /dev/null || n=$((n + 1))
+	done
+	echo $n
+}
+
+# asks the players of this part to quit; quit reaches one of them at a time
+close_players() {
+	i=0
+	while [ "$(alive)" -gt 0 ] && [ $i -lt 20 ]; do
+		quit $signature > /dev/null 2>&1
+		sleep "$second"
+		i=$((i + 1))
+	done
+	[ "$(alive)" = 0 ]
+}
+
+# Also after Ctrl+C: no player stays open, and the settings are as they were.
+finish() {
+	trap '' INT TERM HUP
+	trap - EXIT
+	close_players
+	if [ -s "$keep/video_decoding.before" ]; then
+		cp "$keep/video_decoding.before" "$settings"
+	else
+		rm -f "$settings"
+	fi
+	rm -f "$keep/video_decoding.before"
+	grep -a 'video: \|intel_extreme\|i915\|radeon_hd\|amdgpu\|gpu layer' "$log" | tail -n 2000 \
+		> "${answers%.txt}-log.txt"
+	sync
 }
 
 # lines of the decoder in the log since the part began
@@ -55,6 +98,36 @@ begin() {
 	shift
 	printf '%s\n' "$@" > "$settings"
 	before=$(grep -ac 'video: ' "$log")
+	pids=
+	byhand=0
+}
+
+# watch <seconds>: lets it play. Stops at once when a player is gone; then
+# byhand is 1 when a person closed it.
+watch() {
+	total=$(echo $pids | wc -w)
+	i=0
+	while [ $i -lt "$1" ]; do
+		sleep "$second"
+		i=$((i + 1))
+		if [ "$(alive)" -lt "$total" ]; then
+			for pid in $pids; do
+				kill -0 "$pid" 2> /dev/null && continue
+				wait "$pid"
+				status=$?
+				if [ $status = 0 ]; then
+					byhand=1
+				else
+					byhand=0
+					say "FAIL MediaPlayer stopped by itself ($status)"
+					failed=1
+					return 1
+				fi
+			done
+			say "closed by hand after $i seconds, this part is not judged"
+			return 1
+		fi
+	done
 }
 
 measure() {
@@ -63,24 +136,19 @@ measure() {
 	sync
 }
 
-# end <seconds>: lets it play, and closes MediaPlayer
+# end <seconds>: lets it play, and closes MediaPlayer. 1 when a player was gone
+# before that; its part is not judged then.
 end() {
-	sleep "$1"
+	watch "$1"
+	gone=$?
 	measure
-	running
-	check $? "MediaPlayer is still there"
-	quit $signature > /dev/null 2>&1
-	i=0
-	while running && [ $i -lt 20 ]; do
-		sleep 1
-		i=$((i + 1))
-	done
-	! running
+	close_players
 	check $? "MediaPlayer closes"
-	sleep 2
+	sleep "$second"
 	lines > "$keep/play-lines.txt"
 	tee -a "$answers" < "$keep/play-lines.txt"
 	sync
+	return $gone
 }
 
 # on_card <films>: so many films came from the graphics card, to the end
@@ -93,120 +161,140 @@ on_card() {
 }
 
 short() {
-	begin "one film from the graphics card" "hardware true"
-	"$player" "$one" > /dev/null 2>&1 &
-	end $minute
-	on_card 1
-
-	begin "one film, shown without a copy" "hardware true" "show true"
-	"$player" "$one" > /dev/null 2>&1 &
-	end $minute
-	on_card 1
-
-	begin "two films at once" "hardware true"
-	"$player" "$one" > /dev/null 2>&1 &
-	sleep 5
-	"$player" "$two" > /dev/null 2>&1 &
-	end $((3 * minute))
-	on_card 2
-
-	begin "the card stops after 300 pictures; the film goes on" "hardware true" \
-		"test_fail_picture 300"
-	"$player" "$one" > /dev/null 2>&1 &
-	end $minute
-	grep -q 'processor goes on after 300 pictures' "$keep/play-lines.txt"
-	check $? "the processor goes on"
-
-	if command -v r5-gpu-hang > /dev/null; then
-		begin "another program hangs the engine for video; the film goes on" \
-			"hardware true"
-		"$player" "$one" > /dev/null 2>&1 &
-		sleep 10
-		r5-gpu-hang video stubborn 2 > "$keep/play-hang.txt" 2>&1
-		result=$?
-		tee -a "$answers" < "$keep/play-hang.txt"
-		check $result "only the program that hangs was stopped"
-		end $((minute / 2))
-		# 40 seconds of film are 1200 pictures; some may be late
-		count=$(sed -n 's/.*video: \([0-9]*\) pictures from.*/\1/p' \
-			"$keep/play-lines.txt" | head -n 1)
-		[ "${count:-0}" -ge 900 ] \
-			|| grep -q 'processor goes on' "$keep/play-lines.txt"
-		check $? "the film went on (${count:-no} pictures from the graphics card)"
-		say "Did you see it go on by itself? Write that down."
-	else
-		say "not tested: r5-gpu-hang is not on this stick"
+	begin "1 of 6: one film from the graphics card" "hardware true"
+	start "$one"
+	if end 20; then
+		on_card 1
 	fi
 
-	begin "the same film from the processor, to compare" "hardware false"
-	"$player" "$one" > /dev/null 2>&1 &
-	end $minute
-	! grep -q 'the graphics card decodes this film' "$keep/play-lines.txt"
-	check $? "the graphics card had no part in it"
+	begin "2 of 6: one film, shown without a copy" "hardware true" "show true"
+	start "$one"
+	if end 20; then
+		on_card 1
+	fi
+
+	begin "3 of 6: two films at once" "hardware true"
+	start "$one"
+	start "$two"
+	if end 25; then
+		on_card 2
+	fi
+
+	begin "4 of 6: the card stops after 300 pictures; the film goes on" \
+		"hardware true" "test_fail_picture 300"
+	start "$one"
+	if end 18; then
+		grep -q 'processor goes on after 300 pictures' "$keep/play-lines.txt"
+		check $? "the processor goes on"
+	fi
+
+	if command -v r5-gpu-hang > /dev/null; then
+		begin "5 of 6: another program hangs the engine for video; the film goes on" \
+			"hardware true"
+		start "$one"
+		if watch 5; then
+			r5-gpu-hang video stubborn 2 > "$keep/play-hang.txt" 2>&1
+			result=$?
+			tee -a "$answers" < "$keep/play-hang.txt"
+			check $result "only the program that hangs was stopped"
+			if end 15; then
+				# 150 pictures were shown before the hang, 450 come after it;
+				# some may be late
+				count=$(sed -n 's/.*video: \([0-9]*\) pictures from.*/\1/p' \
+					"$keep/play-lines.txt" | head -n 1)
+				[ "${count:-0}" -ge 400 ] \
+					|| grep -q 'processor goes on' "$keep/play-lines.txt"
+				check $? "the film went on (${count:-no} pictures from the graphics card)"
+			fi
+		fi
+	else
+		say ""
+		say "5 of 6 is not tested: r5-gpu-hang is not on this stick"
+	fi
+
+	begin "6 of 6: the same film from the processor, to compare" "hardware false"
+	start "$one"
+	if end 15; then
+		! grep -q 'the graphics card decodes this film' "$keep/play-lines.txt"
+		check $? "the graphics card had no part in it"
+	fi
 }
 
 # hour <minutes>: the film of ten minutes over and over
 hour() {
 	begin "$1 minutes of playing" "hardware true"
-	set -- "$1" "$one" "$one" "$one" "$one" "$one" "$one" "$one" "$one"
 	minutes=$1
-	shift
-	"$player" "$@" > /dev/null 2>&1 &
-	gone=0
-	while [ $gone -lt "$minutes" ]; do
-		sleep $((5 * minute))
-		gone=$((gone + 5))
-		say "after $gone minutes:"
+	start "$one" "$one" "$one" "$one" "$one" "$one" "$one" "$one"
+	played=0
+	while [ $((played + 5)) -lt "$minutes" ]; do
+		watch $((5 * minute)) || break
+		played=$((played + 5))
+		say "after $played minutes:"
 		measure
-		if ! running; then
-			break
-		fi
 	done
-	end 1
-	# each time the film begins; the last one is not at its end
-	on_card $((minutes / 10))
+	if [ "$(alive)" = 0 ]; then
+		end 0
+	elif end $(((minutes - played) * minute)); then
+		# each time the film begins; the last one is not at its end
+		on_card $(((minutes - 1) / 10 + 1))
+	fi
 }
 
+mode=${1:-short}
+case $mode in
+short)
+	;;
+hour)
+	# MediaPlayer gets the film eight times
+	if ! [ "${2:-60}" -ge 1 ] 2> /dev/null || [ "${2:-60}" -gt 75 ]; then
+		echo "play-test hour takes 1 to 75 minutes."
+		exit 1
+	fi
+	;;
+*)
+	echo "usage: play-test [hour [minutes]]"
+	exit 1
+	;;
+esac
 for film in "$one" "$two"; do
 	if [ ! -f "$film" ]; then
 		echo "$film is not on this stick."
 		exit 1
 	fi
 done
-if running; then
+if roster | grep -aq $signature; then
 	echo "Close MediaPlayer first."
 	exit 1
 fi
-[ ! -f "$settings" ] || cp "$settings" "$keep/video_decoding.before"
+# A start that was cut off left the person's own settings here: keep those. An
+# empty file says that there were none.
+if [ ! -f "$keep/video_decoding.before" ]; then
+	if [ -f "$settings" ]; then
+		cp "$settings" "$keep/video_decoding.before"
+	else
+		: > "$keep/video_decoding.before"
+	fi
+fi
+trap finish EXIT
+trap 'echo; say "stopped with Ctrl+C"; exit 130' INT
+trap 'exit 143' TERM HUP
 
 say "play-test, $(date)"
-case ${1:-all} in
-all)
-	echo "Watch the films for ten minutes. After that one film plays for an hour,"
-	echo "and you can leave the computer alone. Leave the windows as they are."
-	short
-	hour 60
-	;;
-short)
-	short
-	;;
-hour)
-	hour "${2:-60}"
-	;;
-*)
-	echo "usage: play-test [short | hour [minutes]]"
-	exit 1
-	;;
-esac
-
-if [ -f "$keep/video_decoding.before" ]; then
-	mv "$keep/video_decoding.before" "$settings"
+if [ "$mode" = hour ]; then
+	echo "This takes ${2:-60} minutes."
 else
-	rm -f "$settings"
+	echo "This takes less than three minutes, in six parts. Each part starts the"
+	echo "same film again."
 fi
-grep -a 'video: \|intel_extreme\|i915\|gpu layer' "$log" | tail -n 2000 \
-	> "${answers%.txt}-log.txt"
-sync
+echo "The players open and close by themselves. Nobody has to watch."
+echo "Ctrl+C stops the test."
+if [ "$mode" = hour ]; then
+	hour "${2:-60}"
+else
+	short
+fi
+
+finish
 echo
-[ $failed = 0 ] && echo "All good." || echo "Something failed; the answers are kept."
+[ $failed = 0 ] && echo "Nothing failed." || echo "Something failed; the answers are kept."
 echo "Done. You can shut down now."

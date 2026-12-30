@@ -144,7 +144,7 @@ Each phase ends in its own PR, build, QEMU check and, for phase 1 and phase 4, a
 
 ## Risks to settle in the briefs
 
-- **Fractional steps and thin lines.** At 125 % a 1-unit line is 1 or 2 real pixels, depending on its position. Windows has the same effect. The alignment helpers round in real pixels, so a line stays crisp but can differ by one pixel. The compare set shows it.
+- **Fractional steps and thin lines.** At 125 % a 1-unit line was 1 or 2 real pixels, depending on its position. Settled on 29 Dec 2026: see "Lines of one width".
 - **Programs that size by pixels and also scale by the font size.** They grow twice, once by the font and once by the factor. That is correct: a person who set font 18 and 150 % asked for both.
 - **`BDirectWindow`, `BWindowScreen`, OpenGL and Vulkan views.** A Vulkan or GL surface must be created in real pixels, or it will be enlarged. Mesa's swapchain size and `BVulkanView` are checked in phase 1.
 - **Speed without a GPU.** 150 % has 2.25 times as many pixels. On Lavapipe that is CPU time. It is measured and reported, not a reason to change the path.
@@ -209,13 +209,89 @@ The nine that became ok are `clip-picture`, `clip-shape`, their inverses and `cl
 
 ### Known limits
 
-- A border of one unit can be one pixel on one side of a window and two on the other at 125, 150, 175 and 250 %.
+- Lines of one unit have one width ([#6460](https://github.com/r5-operating-system/r5os/issues/6460)); what that does not reach is under "Lines of one width".
 - Every window has a grid of its own, so a moved window keeps its pixels (owner, 24 Dec 2026). Where two windows touch in units, or a window touches the edge of the screen, the two grids can leave one pixel between them at 125, 150, 175 and 250 %. The compositor then shows the last pixel of a window there once more (`r5_find_seam()`, `Compositor::_FindSeams()`), so its border is one pixel thicker in that place. Nothing is drawn again by the program. Two windows can also lie over each other by one pixel; that stays. A window that opens or closes gets the pixel when its animation is done. `scripts/test-r5-scale.cpp` checks that no gap is left and counts the overlaps.
 - The mouse counts on the grid of the screen. At 125, 150, 175 and 250 % the unit a click reports can be the one beside the unit shown there, so a click on the outermost pixel of a button can miss it, and one just beside it can hit. At 100, 200 and 300 % it is always the same unit. app_server could use the grid of the window for its events, but `input_server` turns the place a program gives to `set_mouse_position()` into a pixel on the grid of the screen, and it knows no windows. A program that puts the pointer back after every move, as many games do, would then read a unit more or less each time and keep turning. Both have to change together.
 - A window over two screens can be one pixel off the grid of the second one.
 - A pattern (`B_MIXED_COLORS`, a program's own) stays 8 by 8 pixels of the screen at every scale, so it looks finer when the desktop is larger. Its dots are single pixels. Enlarged by 1.25, 1.5 or 1.75 some would be one pixel and some two, and an even grey would show stripes.
 - A pointer larger than the hardware can show is drawn by the software pointer.
 - A drag that is going on while the scale changes keeps its picture.
+
+## Lines of one width (29 Dec 2026, #6460)
+
+At 125, 150, 175 and 250 % one unit has a pixel more in some places than in others. A line of one unit took all of its unit, so a button could have a thin top and a thick bottom. Now every line of one unit has the same width: the scale rounded down, and at least one pixel. That is 1 pixel at 125, 150 and 175 % and 2 at 250 %. At 100, 200 and 300 % nothing changes.
+
+The width is rounded down because a wider line does not always fit in its unit. It would then lie over its neighbour, and a part that is drawn again could leave a rest of it. Chromium also rounds the width of a border down ([its change](https://chromium.googlesource.com/chromium/src/+/d1b0fc8e45dcbe00e9060a3dba87c398425ae178), which says that Firefox and WebKit do so too). No code was taken. What WPF does was not looked up.
+
+### Who draws lines
+
+The number of places in the source that call each function, 29 Dec 2026:
+
+| Part | `StrokeLine` | `AddLine` | `StrokeRect` | `FillRect` | Round rectangles |
+|---|---|---|---|---|---|
+| Classic controls (`HaikuControlLook`) | 21 | 55 | 1 | 31 | 2 |
+| R5 and R5 Modern controls (`R5ModernControlLook`) | 16 | 4 | 5 | 16 | 22 |
+| `BeControlLook` | 19 | 270 | 8 | 21 | 0 |
+| `FlatControlLook` | 9 | 32 | 1 | 21 | 1 |
+| Classic window border and tab, R5's tab (`DefaultDecorator`) | 25 | 0 | 2 | 5 | 0 |
+| R5 window border (`R5Decorator`) | 1, for four sides | 0 | 0 | 0 | 0 |
+| R5 Modern window border and tab | 4 | 0 | 0 | 3, in rows | 0 |
+| Interface Kit | 45 | 59 | 9 | 50 | not counted |
+| Tracker | 8 | 14 | 11 | 19 | not counted |
+| Deskbar | 14 | 11 | 4 | 15 | not counted |
+| Settings | 29 | 0 | 8 | 28 | not counted |
+| libr5ui | 30 | 0 | 11 | 27 | not counted |
+
+All of these go through app_server's `SkiaPainter`, so the change is there and reaches every program. A horizontal or vertical line, a line array, the outline of a rectangle, a round rectangle or an ellipse with a pen of 1, and a filled rectangle of one unit wide or high all follow it.
+
+### The rule
+
+Thinner lines alone are not enough: next to each line a pixel is left over, and it would show what was there before. No fixed rule for one drawing call can say which side of the unit that pixel is on. "Fill, then draw the outline of the same rectangle" needs the other side than "draw the outline, then fill the inside".
+
+So the painter remembers the last lines and fills of a window (`src/servers/app/R5ThinLines.h`, where the whole rule is written down). In short:
+
+- A line lies at the left or top of its unit. The right side and the bottom of a frame lie at the right or bottom, so a frame keeps its size.
+- A fill or a line that touches a line starts where that line ends, and so takes the pixel that is left over.
+- If nothing touches it, the pixel shows what was painted there before. If nothing was painted there, the line covers it, as it did before this change. No pixel is left unpainted.
+- Three to five lines next to each other on nothing, the border of a Classic window, share their spare pixels. The first and last keep the width of a line and the middle one gets the rest.
+- A frame closes at its round corners. The two arcs of a line have one centre, so the line is as thick there as on its sides. A corner of at most three units counts in widths of a line and looks as at 100 %: 3 pixels at 125, 150 and 175 %, 6 at 250 %. With a larger one the square contents of a scroll view cover the inside of the arc, and a hole was left.
+- A line can also be what two fills leave: the whole shape in the colour of the line, and a face one unit smaller over it. The cards of libr5ui (`r5ui_fill_framed()`) and the choices in the account dialogs of Settings are drawn so. A fill inside another fill or inside a round rectangle therefore leaves the width of a line at each side where one unit is left. With two units left all round it leaves twice the scale, rounded down: 2 pixels at 125 %, 3 at 150 and 175 %, 5 at 250 %. Three rings inside each other are even; a further one can be a pixel wider, so that the inside stays near its place.
+- An update of a part of a window gives the same pixels as drawing all of it. app_server passes the painter the view and the clipping that the program asked for, apart from the part that is dirty. A line outside that part is still remembered.
+
+Other ways that were looked at: thinner lines without a memory (gaps in the colour of the background), a pen rounded to the nearest pixel (lies over its neighbour), a separate pass at the end of an update (does not know which fill belongs to which line), and changing each control look and program (many places, and programs of others would not be reached).
+
+### Window borders and tabs
+
+Some things around the painter had to change, only at these four steps:
+
+- The spare pixel inside the line of a window border has the panel colour (the menu colour for a menu). Next to white contents that can be seen as one pixel of the panel colour.
+- The close and zoom buttons of R5 and Classic were a bitmap of one pixel per unit, which was enlarged and looked soft. They are drawn at the real size now.
+- The glass buttons of R5 Modern were made of small runs of one colour per unit. They are lines and rectangles now, and a square has the colour of its middle row.
+
+- The compositor draws the edge along round window corners. An edge of one unit now has the width of the other lines. A wider one is rounded to the nearest pixel, as before.
+
+The round corners of the active tab in Classic (`HaikuControlLook`) use one clipping for the frame and the bevel, so the two know each other. The inactive tab of a tab view in R5 Modern no longer draws its face under its line. At a whole scale both should give the same pixels.
+
+### Limits
+
+- A single point, a line shorter than three units and a pen other than 1 are as before. So are the inverting and other special drawing modes, a view with a transform, and an alpha mask.
+- The seams between windows are as before.
+- A view that is one unit wide and has only a view colour is as before, because nothing is painted under it. The line beside the filters on the search page of Appsolutely is one.
+- The spare pixel inside a window border also ends a line that runs up to it. At 150 % the line under the tabs of a tab view can stop one pixel before the right border.
+- The rule for small corners goes up to three units. With a larger font the frame of a scroll view has a larger radius, and its corners can be thin, at 100 % too.
+- An outline drawn after a gradient that lies inside it can still be a pixel wider in some places.
+- The painter remembers 64 lines, 16 fills and 1024 painted rectangles. Above the last number it forgets them all, and lines can be wider again until the next update.
+- A program that leaves out a neighbour because it lies outside the update rectangle can leave one pixel in an older colour.
+
+### Checks
+
+`scripts/test-r5-thin-lines.cpp` draws the calls of the three looks on the host, at every position and all seven steps. It checks the width, that no pixel is left over, that parts that touch still touch, that a line between two fills has one width, square and round, that a frame closes at its corners as well as at 100 % (or for about a half, as an arc between two pixels), that a part drawn again gives the same pixels, and that nothing changes at 100, 200 and 300 %. With the old way of drawing it fails at each of the four steps. It uses the class of app_server, but not Skia or the server around it.
+
+![Before and after at 125 %](scale-lines-125.png)
+
+![Before and after at 150 %](scale-lines-150.png)
+
+The pictures come from that test, not from a screen.
 
 ## Phase 2 as built (24 Dec 2026)
 

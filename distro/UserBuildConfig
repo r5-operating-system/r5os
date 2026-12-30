@@ -126,7 +126,7 @@ switch $(HAIKU_BUILD_PROFILE) {
 		r5BootTools = $(r5BootTools:G=r5-boot-tool) ;
 		SEARCH on $(r5BootTools) = [ FDirName $(HAIKU_TOP) data r5_boot_tools ] ;
 		AddFilesToHaikuImage system non-packaged bin : $(r5BootTools) ;
-		# X1 boot 54: the boot job that starts gpu-profile (boot-next i7p);
+		# X1 boot 54: the boot job that starts gpu-profile;
 		# the system launch_daemon reads non-packaged/data/launch too
 		local r5BootJobs = gpu-profile.launch ;
 		r5BootJobs = $(r5BootJobs:G=r5-boot-tool) ;

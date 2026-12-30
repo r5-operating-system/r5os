@@ -2,21 +2,41 @@
 <!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors -->
 # A driver of R5 with the maker's core
 
-For the proof in `docs/design/GPU-LINUX-CORE.md`, step L2. It has run on one card, once: Comet Lake, 29 Dec 2026 (`CHANGELOG.md`). It is not in a released image, and it is off.
+For the proof in `docs/design/GPU-LINUX-CORE.md`, step L2. `intel_gpu` is in the image and on by default for one card, Comet Lake, since 29 Dec 2026 (`CHANGELOG.md`).
 
-`Driver.cpp` is the kernel add-on: it reads the settings, starts the layer and the core, puts R5's shell on top, and gives programs the node. It is the same for every maker. `Intel.cpp` is what only Intel's card needs, and that add-on is called `intel_gpu`. `Amd.cpp` is for AMD, and that one is called `amd_gpu`. **`amd_gpu` has not run anywhere yet;** it is at the end of this page, and the rest is about Intel.
+`Driver.cpp` is the kernel add-on: it reads the settings, starts the layer and the core, puts R5's shell on top, and gives programs the node. It is the same for every maker. `Intel.cpp` is what only Intel's card needs, and that add-on is called `intel_gpu`. `Amd.cpp` is for AMD, and that one is called `amd_gpu`. `Xe.cpp` is for Intel's newest cards, and that one is called `intel_xe`. **`amd_gpu` and `intel_xe` have not run on a card yet;** they are at the end of this page, and the rest is about `intel_gpu`.
 
-**The screen's driver stays the driver of the card.** `intel_gpu` takes only the drawing side, through `intel_extreme_share.h`. The nodes have the names of R5's own drawing side (`/dev/gpu/intel_extreme/0`, `/dev/sensors/gpu/intel_extreme/0`), and the settings are in the file of `intel_extreme`. So no program and no page of Settings has to know about it. The two drawing sides cannot be there together: `intel_extreme` refuses to share a card that its own has.
+**The screen's driver stays the driver of the card.** `intel_gpu` takes only the drawing side, through `intel_extreme_share.h`. The nodes have the name of the screen's driver (`/dev/gpu/intel_extreme/0`, `/dev/sensors/gpu/intel_extreme/0`), and the settings are in the file of `intel_extreme`. So no program and no page of Settings has to know about it.
 
 | Setting, in `/boot/system/settings/kernel/drivers/intel_extreme` | What |
 |---|---|
-| `gpu_maker_core true` | Turns it on. Without this line the add-on goes away again before it looks at a card |
-| `gpu_maker_video true` | Names the engines for video too, and asks `i915` to load the firmware that H.265 needs. Off without this line; then nothing of it is there |
-| `gpu false` | Turns all of the GPU off, this too |
+| `gpu_maker_core true` | Turns it on for a card that is not on by default (below). `false` is the same as no line: it does not turn a card off that is on |
+| `gpu_maker_video` | `true` names the engines for video too, and asks `i915` to load the firmware that H.265 needs. With `false` nothing of that is there. Without this line the table below decides |
+| `gpu false` | Turns all of the GPU off, also where a maker's core is on by default. The processor draws |
 | `gpu_sensors false` | No node for sensors |
 | `gpu_debug true` | The core's own messages and every refused call go to the log. Without it there are only R5's own sentences |
 
-`intel_ring`, `intel_fence` and `intel_kernel` turn on R5's own drawing side, so they must be off.
+## On by default, per card
+
+`r5_gpu_maker.h` (`distro/graphics/headers/private/r5gpu`) lists the cards on which a maker's core was tried. A row has a word that turns the core on there without a setting, and one that turns on the engine for video. The owner decides both for each card after a test stick.
+
+- **On, with video:** Comet Lake GT2, `8086:9b41` (owner, 29 Dec 2026).
+- **A card that is not in the list**, or whose row is not on, works as before: the add-on goes away before it looks at the card. An Intel card then draws in software; `radeon_hd` follows its own rules.
+- **On** also sets `R5_GPU_CAP_RELEASE`, so app_server uses the card without settings of its own.
+- **No step back.** R5's own drawing driver for Intel is gone (`docs/GRAPHICS.md`). `intel_extreme` keeps the screen.
+- **When the core does not start**, the processor draws. The log says why, and so does Settings, Display. The add-on leaves the reason in `/boot/system/var/log/intel_extreme-maker-failed`, and takes that file away at the next good start. When the core stops later, Display says that too.
+- **Safe mode** does not start a maker's core.
+- **`intel_gpu` is in the image,** in the package with the kernel. The build of the image makes it (`scripts/apply-gpu-maker.py` and the Jamfile of `intel_gpu`), against the kernel of that same image. A new kernel, a changed file of R5 or another release of Linux makes jam build it again; a failure stops the build. `check-pre-stick.py` looks at both in the finished image. `amd_gpu` is not in the image.
+
+## Shutdown, and a hang
+
+At restart and power off the card is brought to rest (`shutdown_hook()`), and the next start says in the log how long that took: `r5 previous shutdown: ... gpu at rest in N ms`.
+
+`test/r5-gpu-hang.cpp` is a program that hangs the card on purpose, as a program with a fault does, and looks whether another program goes on. It is not in the image. `check-linux-layer-haiku.sh -d` builds it, and this puts it on a test stick, with the command `gpu-check`:
+
+`INTEL_GPU=FOLDER/intel_gpu GPU_HANG=FOLDER/r5-gpu-hang scripts/plant-m10-stick.sh hang`
+
+On the stick: start, open Terminal, type `gpu-check`, and do what the last line says. It is three starts: one with four hangs, one after a restart, one after a power off. The answers are in `~/m10/gpu`.
 
 ## When something is missing
 
@@ -33,20 +53,35 @@ A step that fails takes back all steps before it. The screen stays, and programs
 `amd_gpu` gives the whole card to AMD's own driver, because `radeon_hd` cannot keep the screen beside it (`docs/design/gpu-linux-core/AMD-START.md`). It has the nodes and the settings file of `radeon_hd`, so programs see no difference.
 
 - **Two things turn it on:** `gpu_maker_core true` in `/boot/system/settings/kernel/drivers/radeon_hd`, and a system where `radeon_hd` is turned off (Device Manager, "Turn off driver"). While `radeon_hd` is there, `amd_gpu` leaves the card alone and says so in the log. `radeon_hd` itself is not changed for this.
-- **Cards:** every card that `amdgpu` knows, from Vega on. Which engines and formats a card has comes from `amdgpu`, not from a list of ours. Older cards (step L7) start in `amdgpu` too, but R5's library for programs does not answer what Mesa asks about them.
+- **Cards:** every card that `amdgpu` knows, from GCN 1 (2012) on. Which engines and formats a card has comes from `amdgpu`, not from a list of ours. `docs/design/gpu-linux-core/AMD-FAMILIES.md` has the families, and which of them started on a PC with a made-up card.
+- **A card whose rings that copy do no job** is not used: the start fails, and the processor draws. Linux says that such a card works.
 - **No card has been tried.** app_server copies pictures with the card only on graphics 9.3, where that was tested; elsewhere the processor does it.
-- **Video** is off: nothing checks the jobs for that engine yet (`docs/design/VIDEO-DECODE.md`, section 3, point 4).
+- **Video** is off until the settings also say `gpu_maker_video true`. Then programs get the engine that decodes video on cards with VCN 2 or newer. R5 checks each job first (`../linux-layer/amdgpu/r5_amdgpu_video.c`). Older engines get no jobs, and the processor decodes there. A start with video that does not get to its end turns video off, as with Intel.
 - **The screen** is AMD's own work too, in the kernel (`Screen.cpp`, `../linux-layer/screen`). app_server reaches it through `/dev/graphics/amd_gpu_<bus, slot, function>` and `r5_screen.accelerant`, behind the same `R5Display.h` as the screens of `radeon_hd`. The main screen is the built-in panel, or else the first one that is there, at its best size. Every other connector is a further screen of app_server, also when nothing is plugged in; a cable that comes or goes is seen within half a second. The screens can go off and on (`B_SET_DPMS_MODE`), and the light of the panel follows `B_SET_BRIGHTNESS`. Not there yet: the sleep of the whole computer.
 - **The pointer** is drawn by the card. Moving it waits for nobody: only the last place counts. `hardware_cursor false` gives it back to app_server. (`radeon_hd` has the same setting, off by default there.)
 - **Flips** need nothing here. app_server uses them with `gpu_page_flip true` and the compositor, both off by default. While another picture than app_server's own is shown, the kernel's debugger draws in one that nobody sees.
 - **`gpu_maker_screen false`** leaves the screen out. Then the picture stays the one of the computer's firmware, through the driver `framebuffer`: one size, one screen.
 - **A start that ends without a picture** happens once. `Driver.cpp` writes `radeon_hd_screen_start` next to the settings before the start, and removes it when a screen shows a picture and the card counts frames. A file that is still there means that the last start did not get that far. Then AMD's core does not start at all, and the firmware's picture stays. A new version of R5 or of the firmware tries again, and so does one start with `gpu_maker_screen false`. Safe mode does not start the screen part either.
 - **In the start that fails the screen can stay black**, because the core has taken the screen by then. Restart; the next one has a picture.
+- **The log of a start without a picture:** with `gpu_debug true` it goes to the disk once a second until there is a picture, a minute at most (`keep_log()` in `Driver.cpp`), because then somebody turns the power off.
 - **Back to `radeon_hd`:** turn its driver on again in Device Manager and restart. `amd_gpu` then leaves the card alone.
 - **At restart and power off** the card is brought to rest first. `radeon_hd` does that too.
 - **Firmware** comes from the package `r5_amd_gpu_firmware` (`distro/gpu-firmware`), which has it for all these cards. Without its files a card does not start.
 
-`CORES=amdgpu` in the line below builds it.
+`CORES=amdgpu` in the line below builds it. How to put it on a test stick, and what the log then says, is in `AMD-START.md`, "The stick".
+
+## Intel's newest cards
+
+`intel_xe` gives a Lunar Lake or an Arc B card to `xe`, Intel's own driver for those (`docs/design/GPU-LINUX-CORE.md`, section 18). No other driver of R5 knows these cards, so it has names of its own: the settings file is `intel_xe`, and the nodes are `/dev/gpu/intel_xe/0` and `/dev/sensors/gpu/intel_xe/0`.
+
+- **R5 has no computer with such a card.** It has run on made-up cards in a program on a PC only (`scripts/test-linux-xe.sh`).
+- **Do not turn it on yet on a real card.** Of twelve repairs for faults in chips it is not known whether these need them (`xe_wa_oob.rules`, the part marked OPEN). What each could do is in section 18, "The list of repairs".
+- **`gpu_maker_core true`** in `/boot/system/settings/kernel/drivers/intel_xe` turns it on.
+- **The screen** stays with the driver `framebuffer`, which shows the picture that the computer's firmware left. The driver leaves the card alone when it cannot keep that picture.
+- **Build libdrm and Mesa again before it is turned on.** R5's library answers what Mesa asks about these cards since 30 Dec 2026 (`r5_translate_xe.c`), but the packages in the image are older and do not know them. Mesa itself has not run on it yet.
+- **Video** is not there yet.
+
+`CORES=xe` in the line below builds it.
 
 ## Where it must be
 

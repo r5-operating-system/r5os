@@ -1,0 +1,90 @@
+R5 (docs/design/GPU-LINUX-CORE.md, section 18, step L6d, MIT): ANV on the
+cards of Intel's driver xe, by the R5 DRM library (r5_translate_xe.c). Three
+things that xe has and R5 has not:
+
+- xe_gem_mmap() maps through r5_bo_cpu_map(), as i915_gem_mmap() does since
+  haiku-anv-bo-cpu-map.patch, and the buffer keeps that address, as since
+  haiku-anv-map-keep.patch. Needs both patches first.
+- No buffers of the application's own memory (VK_EXT_external_memory_host).
+- Sparse resources by the card's own table (TR-TT), as on i915, because R5's
+  kernel has room for a few addresses of a buffer, not for one per page.
+
+Compiled only. No package has it, and no card has run it.
+
+diff --git a/src/intel/dev/xe/intel_device_info.c b/src/intel/dev/xe/intel_device_info.c
+--- a/src/intel/dev/xe/intel_device_info.c
++++ b/src/intel/dev/xe/intel_device_info.c
+@@ -367,7 +367,12 @@
+    devinfo->has_partial_mmap_offset = true;
+    devinfo->has_caching_uapi = false;
+    devinfo->has_set_pat_uapi = true;
++#if defined(__HAIKU__)
++   /* The R5 GPU interface has no buffers of the application's own memory. */
++   devinfo->has_userptr_uapi = false;
++#else
+    devinfo->has_userptr_uapi = true;
++#endif
+ 
+    return true;
+ }
+diff --git a/src/intel/vulkan/anv_physical_device.c b/src/intel/vulkan/anv_physical_device.c
+--- a/src/intel/vulkan/anv_physical_device.c
++++ b/src/intel/vulkan/anv_physical_device.c
+@@ -3202,10 +3202,15 @@
+    /* While xe.ko can use both vm_bind and TR-TT, i915.ko only has TR-TT. */
+    if (!ANV_DEBUG(NO_SPARSE)) {
+       if (device->info.kmd_type == INTEL_KMD_TYPE_XE) {
++#if defined(__HAIKU__)
++         /* R5's kernel gives a buffer a few addresses, not one per page. */
++         device->sparse_type = ANV_SPARSE_TYPE_TRTT;
++#else
+          if (ANV_DEBUG(SPARSE_TRTT))
+             device->sparse_type = ANV_SPARSE_TYPE_TRTT;
+          else
+             device->sparse_type = ANV_SPARSE_TYPE_VM_BIND;
++#endif
+       } else {
+          if (device->info.ver >= 12)
+             device->sparse_type = ANV_SPARSE_TYPE_TRTT;
+diff --git a/src/intel/vulkan/xe/anv_kmd_backend.c b/src/intel/vulkan/xe/anv_kmd_backend.c
+--- a/src/intel/vulkan/xe/anv_kmd_backend.c
++++ b/src/intel/vulkan/xe/anv_kmd_backend.c
+@@ -32,6 +32,13 @@
+ #include "drm-uapi/gpu_scheduler.h"
+ #include "drm-uapi/xe_drm.h"
+ 
++#if defined(__HAIKU__)
++/* As in i915/anv_kmd_backend.c: the area is the kernel's, one per buffer and
++ * team, and goes with the buffer.
++ */
++extern int r5_bo_cpu_map(int fd, unsigned int handle, void **cpu, int *area);
++#endif
++
+ static bool
+ is_slab_parent_memory_mapped_placeable(struct anv_device *device,
+                                        enum anv_bo_alloc_flags alloc_flags)
+@@ -148,6 +155,24 @@
+ xe_gem_mmap(struct anv_device *device, struct anv_bo *bo, uint64_t offset,
+             uint64_t size, void *placed_addr)
+ {
++#if defined(__HAIKU__)
++   /* Haiku cannot mmap() a buffer through the render node. The real buffer
++    * keeps its first map; two threads may both ask for it, and both store the
++    * same address.
++    */
++   if (placed_addr != NULL)
++      return MAP_FAILED;
++   struct anv_bo *real = anv_bo_get_real(bo);
++   void *cpu = __atomic_load_n(&real->r5_map, __ATOMIC_RELAXED);
++   if (cpu != NULL)
++      return (char *)cpu + offset;
++   int area = -1;
++   if (r5_bo_cpu_map(device->fd, bo->gem_handle, &cpu, &area) != 0)
++      return MAP_FAILED;
++   __atomic_store_n(&real->r5_map, cpu, __ATOMIC_RELAXED);
++   return (char *)cpu + offset;
++#endif
++
+    struct drm_xe_gem_mmap_offset args = {
+       .handle = bo->gem_handle,
+    };

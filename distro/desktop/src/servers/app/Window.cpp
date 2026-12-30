@@ -2258,7 +2258,20 @@ Window::_DrawBorder()
 		bool copyToFrontEnabled = engine->CopyToFrontEnabled();
 		engine->SetCopyToFrontEnabled(false);
 
-		decorator->Draw(dirtyBorderRegion->Frame());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// #6460: lines of one width (R5ThinLines.h) need all sides of the
+		// frame; the clipping leaves out what is not dirty
+		BRect borderFrame(dirtyBorderRegion->Frame());
+		if (engine->R5Map().IsFractional()) {
+			engine->R5StartDrawing(*dirtyBorderRegion);
+			BRegion border;
+			GetBorderRegion(&border);
+			borderFrame = border.Frame();
+		}
+		decorator->Draw(borderFrame);
+// SPDX-SnippetEnd
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
@@ -2423,6 +2436,12 @@ Window::BeginUpdate(BPrivate::PortLink& link)
 	fDrawingEngine->SetCopyToFrontEnabled(false);
 
 	if (fDrawingEngine->LockParallelAccess()) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// #6460
+		fDrawingEngine->R5StartDrawing(*dirty);
+// SPDX-SnippetEnd
 		fTopView->Draw(GetDrawingEngine(), dirty, &fContentRegion, true);
 
 		fDrawingEngine->UnlockParallelAccess();

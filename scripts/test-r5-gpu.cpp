@@ -501,14 +501,8 @@ main()
 			return fail("span room full");
 	}
 	{
-		// the GTT limit also counts exports whose buffer was freed
-		static char room[16000];
-		if (snippet("distro/graphics/src/add-ons/kernel/drivers/graphics/"
-				"r5gpu/r5_gpu_core.cpp",
-				"gpu_gtt_room(gpu_client* client, const r5_gpu_bo& in, "
-				"uint64 bytes,",
-				"\n}\n", room, sizeof(room)) != 0)
-			return 1;
+		// The memory is counted before the lock is free, so another file
+		// cannot take the same room. test-r5-shell.cpp runs the limits.
 		static char fill[16000];
 		if (snippet("distro/graphics/src/add-ons/kernel/drivers/graphics/"
 				"r5gpu/r5_gpu_core.cpp",
@@ -516,24 +510,18 @@ main()
 				"uint64 bytes)",
 				"\n}\n", fill, sizeof(fill)) != 0)
 			return 1;
-		if (strstr(room, "gpu_export_only(client, R5_GPU_DOMAIN_GTT)") == NULL
-				|| strstr(fill, "gpu_export_only(client, R5_GPU_DOMAIN_VRAM)")
-					== NULL)
-			return fail("export-only memory in the limits");
-		if (strstr(room, "sBacking[i].domain == R5_GPU_DOMAIN_GTT") == NULL
-				|| strstr(room, "r5_gtt_fits(limit * 2, total, bytes)") == NULL)
-			return fail("system-wide gtt limit");
-		// the area is made with the lock free, so the limit is asked for
-		// before it and again after it
-		const char* asked[] = {
-			"gpu_gtt_room(client, in, bytes, bo->backing)",
+		if (strstr(fill, "held += gpu_export_only(client)") == NULL)
+			return fail("export-only memory in the VRAM limit");
+		const char* counted[] = {
+			"gpu_memory_room(client, in, bo->backing",
+			"gpu_memory_count(bo->backing, R5_GPU_DOMAIN_GTT)",
+			"gpu_unlock()",
 			"create_area(\"r5 gpu gtt\"",
 			"gpu_lock()",
-			"gpu_gtt_room(client, in, bytes, bo->backing)",
 			"bo->backing->kernelArea = area"
 		};
-		if (text_order(fill, asked, 5) != 0)
-			return fail("gtt limit asked again");
+		if (text_order(fill, counted, 6) != 0)
+			return fail("memory counted before the lock is free");
 	}
 	{
 		// a too large free block without a row for its rest does not hide

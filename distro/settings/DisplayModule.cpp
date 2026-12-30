@@ -47,6 +47,7 @@
 
 #include <driver_settings.h>
 #include <drivers/safemode_settings.h>
+#include <r5_gpu_maker.h>
 
 #include <math.h>
 #include <stdio.h>
@@ -1421,7 +1422,6 @@ DisplayView::DisplayView(DisplayModule* module)
 	fCardName = graphics_line("card");
 	fCardDriver = graphics_line("driver");
 	fCardAccelerated = graphics_line("accelerated");
-	fCardAccelerated->SetText(B_TRANSLATE("Hardware accelerated"));
 	fGraphicsGroup = new BGroupView(B_VERTICAL, 0);
 	fGraphicsGroup->SetViewColor(network_box_fill());
 	graphicsBox->AddChild(fGraphicsGroup);
@@ -1590,6 +1590,50 @@ DisplayView::AllAttached()
 }
 
 
+//!	"Intel driver (i915)", or only the name of the driver.
+static BString
+maker_driver_name(uint32 vendor, const char* name)
+{
+	const char* maker = r5_gpu_maker_name(vendor);
+	if (maker == NULL)
+		return name;
+	BString driver = B_TRANSLATE_COMMENT("%maker% driver (%driver%)",
+		"For example: Intel driver (i915)");
+	driver.ReplaceFirst("%maker%", maker);
+	driver.ReplaceFirst("%driver%", name);
+	return driver;
+}
+
+
+/*!	Whether a maker's driver should draw on this computer and did not start. Its
+	name goes to _driver, and the reason to _error.
+*/
+static bool
+maker_driver_failed(BString* _driver, status_t* _error)
+{
+	static const char* const kScreenDrivers[] = { "intel_extreme", "radeon_hd" };
+	for (size_t i = 0; i < B_COUNT_OF(kScreenDrivers); i++) {
+		BString path;
+		path.SetToFormat(R5_GPU_MAKER_FAILED_FILE, kScreenDrivers[i]);
+		FILE* file = fopen(path.String(), "r");
+		if (file == NULL)
+			continue;
+		unsigned int vendor;
+		char name[32];
+		int32 error;
+		bool complete = fscanf(file, R5_GPU_MAKER_FAILED_READ, &vendor, name,
+			&error) == 3;
+		fclose(file);
+		if (complete) {
+			*_driver = maker_driver_name(vendor, name);
+			*_error = error;
+			return true;
+		}
+	}
+	return false;
+}
+
+
 //!	The card, the driver that draws, and whether the card draws the desktop.
 void
 DisplayView::_FillGraphics()
@@ -1604,16 +1648,23 @@ DisplayView::_FillGraphics()
 	status_t status = r5_get_gpu_activity(0, &info);
 	if (status == B_OK && info.driver[0] == '\0')
 		driver = B_TRANSLATE("R5 driver");
-	else if (status == B_OK) {
-		const char* maker = r5_gpu_maker_name(info.vendor);
-		if (maker != NULL) {
-			driver = B_TRANSLATE_COMMENT("%maker% driver (%driver%)",
-				"For example: Intel driver (i915)");
-			driver.ReplaceFirst("%maker%", maker);
-			driver.ReplaceFirst("%driver%", info.driver);
-		} else
-			driver = info.driver;
+	else if (status == B_OK)
+		driver = maker_driver_name(info.vendor, info.driver);
+
+	// When the card does not draw while a maker's driver should: why.
+	BString speed;
+	status_t error;
+	if (r5_is_gpu_accelerated())
+		speed = B_TRANSLATE("Hardware accelerated");
+	else if (status == B_OK && info.driver[0] != '\0')
+		speed = B_TRANSLATE("Stopped until the next start");
+	else if (status != B_OK && maker_driver_failed(&driver, &error)) {
+		speed = B_TRANSLATE_COMMENT("Did not start: %error%",
+			"For example: Did not start: Out of memory");
+		speed.ReplaceFirst("%error%", strerror(error));
 	}
+	fCardAccelerated->SetText(speed);
+
 	fCardDriver->SetText(driver);
 	if (driver.IsEmpty() != fCardDriver->IsHidden(fCardDriver)) {
 		if (driver.IsEmpty())
@@ -1622,12 +1673,11 @@ DisplayView::_FillGraphics()
 			fCardDriver->Show();
 	}
 
-	bool accelerated = r5_is_gpu_accelerated();
-	if (accelerated == fCardAccelerated->IsHidden(fCardAccelerated)) {
-		if (accelerated)
-			fCardAccelerated->Show();
-		else
+	if (speed.IsEmpty() != fCardAccelerated->IsHidden(fCardAccelerated)) {
+		if (speed.IsEmpty())
 			fCardAccelerated->Hide();
+		else
+			fCardAccelerated->Show();
 	}
 }
 

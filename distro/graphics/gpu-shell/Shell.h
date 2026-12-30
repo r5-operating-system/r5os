@@ -33,6 +33,7 @@ class File;
 static const uint32 kMaxSync = R5_GPU_FENCE_SLOTS;
 static const uint32 kMaxJobs = 64;
 static const uint32 kMaxList = 8;
+static const uint32 kDomains = R5_GPU_DOMAIN_OA + 1;
 static const uint32 kMaxSignals = kMaxList + R5_JOB_FOLLOWERS;
 static const uint32 kMaxRanges = 8;		// per buffer
 static const uint32 kMaxEmptyRanges = 32;	// per file, without a buffer
@@ -239,6 +240,7 @@ private:
 			status_t			_MapBuffer(File* file, void* buffer,
 									size_t length);
 			bool				_AddressFits(uint64 va, uint64 bytes) const;
+			bool				_TypeFits(const r5_gpu_va& in) const;
 			bool				_MapsWhole(const File* file,
 									const Handle* handle, const r5_gpu_va& in,
 									bool replaces) const;
@@ -376,10 +378,10 @@ private:
 			uint32				fHandles;		// with the parked ones
 			Memory*				fAllMemory;
 			uint32				fMemories;
-			uint64				fUsed[R5_GPU_DOMAIN_GTT + 1];
+			uint64				fUsed[kDomains];
 	// app_server's part of both
 			uint32				fDesktopMemories;
-			uint64				fDesktopUsed[R5_GPU_DOMAIN_GTT + 1];
+			uint64				fDesktopUsed[kDomains];
 			uint64				fDesktopMost;
 			uint64				fDesktopLogged;
 			uint64				fTokens;
@@ -440,8 +442,8 @@ public:
 			uint32				fMaxHandles;
 			uint32				fHandleCount;
 			uint32				fFreeNumber;	// none below this one is free
-			uint64				fHeld[R5_GPU_DOMAIN_GTT + 1];
-			uint64				fMade[R5_GPU_DOMAIN_GTT + 1];
+			uint64				fHeld[kDomains];
+			uint64				fMade[kDomains];
 			r5_share_export		fExports[R5_SHARE_EXPORTS_PER_FILE];
 			Memory*				fExported[R5_SHARE_EXPORTS_PER_FILE];
 

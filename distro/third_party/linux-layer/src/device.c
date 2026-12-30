@@ -598,12 +598,23 @@ kobject_release(struct kref *kref)
 	struct kobject *kobj = container_of(kref, struct kobject, kref);
 	const struct kobj_type *ktype = kobj->ktype;
 	const char *name = kobj->lx_own_name ? kobj->name : NULL;
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+	/* an object may live inside its parent, so the parent goes after it */
+	struct kobject *parent = kobject_get(kobj->parent);
+/* SPDX-SnippetEnd */
 	if (kobj->state_in_sysfs)
 		kobject_del(kobj);
 	if (ktype != NULL && ktype->release != NULL)
 		ktype->release(kobj);
 	/* device names belong to the device */
 	kfree(name);
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+	kobject_put(parent);
+/* SPDX-SnippetEnd */
 }
 
 
@@ -643,6 +654,19 @@ kset_register(struct kset *kset)
 	spin_lock_init(&kset->list_lock);
 	if (!kset->kobj.state_initialized)
 		kobject_init(&kset->kobj, kset->kobj.ktype);
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+	/* a set is an object in a set or under a parent, like any other */
+	if (kset->kobj.parent == NULL && kset->kobj.kset != NULL)
+		kset->kobj.parent = &kset->kobj.kset->kobj;
+	kobject_get(kset->kobj.parent);
+	if (kset->kobj.kset != NULL) {
+		spin_lock(&kset->kobj.kset->list_lock);
+		list_add_tail(&kset->kobj.entry, &kset->kobj.kset->list);
+		spin_unlock(&kset->kobj.kset->list_lock);
+	}
+/* SPDX-SnippetEnd */
 	kset->kobj.state_in_sysfs = 1;
 	return 0;
 }

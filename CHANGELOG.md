@@ -12,6 +12,353 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-30 - AMD's own driver knows every card from 2012 on, off by default
+
+**What was missing.** AMD's own driver was only looked at for the graphics chip of the test computer. For other cards R5 refused some questions, or gave a wrong answer (#6400).
+
+**What changed.**
+
+- **Every family of `amdgpu` is in the build,** with the cards of GCN 1 and 2 and the screen code for all cards before Raven, which was missing.
+- **A card with memory of its own:** it ran at the limits for a battery, because R5 did not say that it has mains power. Programs heard that the processor sees all of its memory, where that can be 256 MB. Both are right now.
+- **Cards before Vega:** Mesa asks how pictures lie in memory, and R5 refused that. The questions now go to `amdgpu`, which has the list of what may be read. A buffer may have more than one address, as RADV needs on GCN 1 and 2.
+- **GFX 11** gets its counters for streamout, and from GFX 10 on "do not cache this" is passed on.
+- **The interface grew, so libdrm needs a new package** from the same source: 2.4.134-14. Mesa goes to 26.3.2-16 with it, for Intel's newest cards (#6492) and for the streaks on Intel's screen (#6496). RADV needs no change, also not for AMD video. `r5_gpu_info` and `r5_gpu_read_reg` are 8 bytes longer, for every driver. With the libdrm package from before this, programs are drawn in software on AMD and on Intel. `radeon_hd` gives the same answers as before; `docs/GPU-ARCHITECTURE.md` says what changed.
+- `docs/design/gpu-linux-core/AMD-FAMILIES.md` has all families with their driver, screens, firmware, licences and sizes, and the steps in order. `radeon`, the driver for the cards from before 2012, is not taken over (the owner's decision): those cards keep the picture they have now, and the processor draws.
+
+**Mistakes on the way.** "Do not cache this" and Intel's "type of memory" (#6492) had the same number in the interface, from two branches at the same time. Git saw it only because the lines are next to each other. It is 32 now, and 16 is Intel's.
+
+**Tested.** On a PC only, with made-up cards: `scripts/test-linux-amdgpu.sh` starts, uses, stops and rests seven kinds (GCN 2, GCN 4, Raven, Renoir, RDNA 2, 3 and 4). On each a program gets memory, puts one buffer at two addresses, and its jobs end. The tests of the shell and of the DRM library have cases for these cards.
+
+**Limits.** No card of these families has been started. GCN 1, Vega 10 to 20, RDNA 1 and RDNA 3.5 are only compiled. The made-up card draws nothing and does not read the tables of a program. app_server copies with the card on GFX 9.3 only. Nothing changed for a computer that does not turn AMD's own driver on.
+
+## 2026-12-30 - Intel: one fault in the copy to the screen repaired, the streaks are still there
+
+- **Problem:** with Intel's own screen code and the card drawing (`intel-next screen`), everything that was just drawn had short horizontal streaks on the panel: a menu, an icon, the blue button. Seen on the test stick of 30 Dec. The logs of that start show no error; drawing, page flips and the pointer worked.
+- **A fault, read in the source of Mesa 26.3.2 (not the whole cause, see Tested):** `vk_common_CmdCopyBuffer2()` turns a copy between two buffers into a copy between two addresses. ANV then no longer knows that the target came from outside (`anv_address.bo` is NULL), and `anv_mocs()` chooses the last cache for it. That choice overrules the page table, where the kernel had the cache off for this buffer. Intel's screen reads memory and not that cache.
+- **What changed:** `haiku-anv-copy-buffer.patch` gives ANV an `anv_CmdCopyBuffer2()` that keeps the buffer. It goes into the next Mesa package (-16).
+- **An older fault may be the same one:** #5649 of 17 Dec has the same streaks, with the same copy, on `intel_extreme`. Not checked there.
+- **Tested on 30 Dec (boot 60), with Mesa 26.3.2-16: the streaks are still there.** The compositor copied through Vulkan and flipped in that start, so the repaired copy ran. The repair stays, because Linux chooses the cache the same way for such a buffer. The rest of the cause is not known. The next start measures it: what the screen reads, before and after each cache is emptied.
+
+## 2026-12-30 - Appsolutely: BeBattle, Abombniball and 4 Wins
+
+- **What changed:** three games are in the store: BeBattle 2.1.r5.1, Abombniball 1.0 and 4 Wins 1.0. They are new versions of games of 1999 and 2001 (r5-apps pull requests 23, 24 and 25). What's new has a section (build 10132). The games need build 10121 or newer.
+- **Licences:** the programs, pictures and sounds are R5's own, MIT. BeBattle follows the rules of the original, whose author allows that; nothing of the other two originals is used. The reports are in `docs/LICENSING.md` of r5-apps.
+- **Tested:** in QEMU with software drawing, the published packages: each game started and played for a few turns, in English and Dutch, and in R5 light; earlier builds of the same games in R5 Modern dark, and 4 Wins in Classic. Their sounds reach the sound card (peaks measured in QEMU's recording). **Not tested:** how they sound, a game controller, German and French, and a real graphics card.
+
+## 2026-12-30 - What Vulkan asks about Intel's newest cards gets an answer
+
+**What was missing.** Intel's driver `xe` ran under R5's shell on a PC, but no program could use it: Mesa asks these cards other questions than the older ones, and R5's library said that there was no such card (#6398, step L6d).
+
+**What changed.**
+
+- The R5 DRM library has a third front end, `r5_translate_xe.c`. It turns the calls that Intel's Vulkan driver makes to `xe` into R5's own.
+- Three additions to R5's GPU interface, no new call: the type of memory of a mapping, a buffer that no program looks into, and a buffer taken away from all its addresses at once. `docs/GPU-ARCHITECTURE.md` has them.
+- `xe` under the shell tells what the card is in full: the masks of its parts, the version of its firmware, how much of its memory the processor sees, and Intel's table of facts. A buffer that no program looks into may now be in the part of an Arc B's memory that the processor does not see.
+- A patch for Mesa, `haiku-anv-xe.patch`, for what R5 does in another way than Linux: seeing a buffer, memory of the program itself, and sparse resources.
+- `r5gpuinfo` reads an answer of any size, and prints the line about AMD's chip only for AMD.
+
+**Mistakes on the way.** The made-up card took all 64 bits of an address, while Intel's manual says that the card leaves out the upper 16. Mesa sets those bits, so its jobs would have failed there and not on a real card.
+
+**Tested.** On a PC with the made-up cards: `scripts/test-linux-xe.sh` passed all 16 runs, eight per card. New is "library": a program with Mesa's calls, in Mesa's order, through R5's real library, R5's shell and the real `xe`; its jobs count, wait for each other, and one hangs. `test-linux-i915.sh` (with its check for threads), `test-linux-amdgpu.sh`, `test-r5-i915.sh` and `test-r5-fence-page.sh` passed too. All three drivers link against Haiku's kernel, and the library and `r5gpuinfo` compile with Haiku's compiler. The three files of Mesa that the patch changes compile as well.
+
+**Limits.** Mesa itself has not run on it, only its calls, and no card has. No package of libdrm or Mesa was built, so the image does not have this. The processor sees all memory of the made-up Arc B, so buffers in the part that it does not see are compiled and not tried. One engine, for drawing, does everything. The driver stays off, and twelve repairs for faults of the chips are open (below).
+
+## 2026-12-30 - Fewer open questions about faults in Intel's newest cards
+
+**What was missing.** Of 29 repairs for faults in Intel's chips nobody knew whether Lunar Lake and Arc B need them, because the list in Linux has no licence text and R5 does not open it ([#6398](https://github.com/r5-operating-system/r5os/issues/6398)).
+
+**What changed.**
+
+- 17 of the 29 have an answer from a free source, and the lists say which. Three are on for a chip where `xe` or `i915` says so, two are on for all new chips because they do no harm, and twelve stay off because these chips do not need them.
+- Twelve are open for these two chips. `docs/design/GPU-LINUX-CORE.md`, section 18, says what each could do on a card and where we looked. Intel has not published a manual for these chips.
+- When the start of a card fails on a job that hangs, the driver cleans up on another thread for a moment longer. R5 took the driver's memory away in that time, which could crash the computer. It waits now, at most 30 seconds, for `i915` and `amdgpu` too.
+
+**Mistakes on the way.** The entry below says that seven runs per card passed. They did, but not every time: with a busy PC two of them failed now and then, before this change too. One was the clean-up above. The other was the made-up card, which went on reading a queue that the driver had taken away; the real one only looks after a signal.
+
+**Tested.** On a PC with the made-up cards: `test-linux-xe.sh` passed all 14 runs (seven for each kind of card), and before that 112 runs of its hardest parts, sixteen at a time, passed too. `test-linux-amdgpu.sh` passed. `check-linux-layer-haiku.sh` linked `intel_gpu` and `amd_gpu` against Haiku's kernel, and then stopped at `intel_xe`: AMD's files for the screen were still in the folder and went along. The script now takes only the files of the driver itself. With that all three link, tested together with the next step of this work. `test-linux-i915.sh` passed its programs and then stopped in the check for threads, on two places in Intel's own `i915` that use the error of a job at the same time (`i915_request_set_error_once` and `__i915_request_submit`). That check stopped now and then on `main` as well, on other pairs (#6402).
+
+**Limits.** Nothing of this has run on a card, and R5 has no computer with one. The driver stays off, and it may not be turned on for a real card while the twelve are open.
+
+## 2026-12-30 - NTFS: saving over a file and little memory no longer stop the system (#6446, #6447)
+
+**Problem ([#6446](https://github.com/r5-operating-system/r5os/issues/6446)).** Renaming a file over another one, as many programs do to save, could end in the kernel panic `ntfs_inode_close: N already in cache!`. The driver opened the folder and the file, and then asked the VFS for the vnode of that file. If it was not in memory, loading it opened both a second time, which the NTFS library does not allow. Removing a file or an empty folder took the same path.
+
+**Problem ([#6447](https://github.com/r5-operating-system/r5os/issues/6447)).** With little free memory the file cache hands the memory of the program to the file system. The driver used it with a plain `memcpy()` while the volume was locked: a "SMAP violation" panic, or a lock taken twice when that memory is a mapped file on the same volume.
+
+**What changed.**
+
+- The vnode is fetched before anything is opened.
+- A vnode that is just being evicted or loaded needs the lock of the volume. The operation now gives up at once, lets go of the lock until the vnode is gone or loaded, and starts again, for at most ten minutes. This holds for removing, renaming and looking up. The last two gave the program an error before, and a rename could give one after it was done on the disk.
+- The memory of a program is copied through a buffer of the kernel, 64 KiB at a time, with `user_memcpy()` and without the lock.
+- An open file that is removed keeps a hidden name (`.ghost-ntfs-3g-...`) until it is closed. That name stayed on the disk; now it goes. A new hidden name no longer deletes a file that has that name already.
+- A file with more than one name (a hard link, which Windows can make) lost data that was not on the disk yet when one of its names was removed or replaced: the driver told the VFS that the file itself was gone. The same happened when a removal or a rename over a file failed halfway. Now only the last name makes a file go, and only after it is removed. A short 8.3 name does not count as one.
+- When a removal fails, the hidden name goes again. When it is not sure that the old name is still there, the hidden name stays, so the data can still be found.
+- Renaming one name of a file to another name of the same file does nothing, as POSIX asks.
+
+**Also repaired, found in three reviews of this change.**
+
+- A stick that is pulled out, or another forced unmount, during a rename could block every later mount and unmount: the driver gave back a vnode while it had locked the volume, and the VFS then wrote its pages, which needs that lock. Such a vnode now waits until the lock is free. A removed one still goes at once, because nothing of it is written.
+- A file more than 20 folders deep, or with a path of more than 255 bytes, could not be opened, because the driver built the whole path to get the last name. With the change above it could not be removed or moved either. The driver reads only the name now.
+- `rmdir()` on a file deleted the file, `unlink()` removed an empty folder, and a folder could be renamed over a file. They get "not a directory" and "is a directory" now, as on BFS.
+- A file made by Windows can have a long and a short name, which are removed together. The entry cache of the VFS kept the other one, which could lead to another file later. Both leave it.
+- On a full disk there can be no room for the hidden name, and then nothing could be removed. The file now goes without it when no program has it open and it is not mapped. (A running program has its file mapped, not open, so "not open" is not enough.)
+- A file that is replaced gets such a hidden name from the start. It was called `<name>.ntfs-3g-<number>`, could be seen after a failure, could be met again after a mount, and was too long for names of more than 236 characters.
+- `$MFT` and the other files of the volume itself cannot be renamed or replaced.
+- When the driver cannot find out whether a name is still there after an error, it leaves everything as it is.
+- The NTFS library can delete a file and still return an error. The driver then kept the vnode of a file that was gone. It now looks whether the file still exists.
+- A hidden name that a program had looked up stayed in the entry cache after the file was gone, and could lead to another file later.
+- Asking for the name of a file during a rename could read memory that was free already.
+- A file called `.ghost-ntfs-3g-18446744073709551615` stayed after it was removed: the driver uses that number for "no hidden name".
+
+Ported from RenkuOS pull requests 2383 and 2403 by Coldfirex and fitted to R5's driver. The new start for a look-up, the fetching of the source before a rename, and the rename between two names of one file are R5's.
+
+**Tested.** On a PC, `scripts/test-ntfs.sh` (new): the whole driver with its NTFS library on a small volume in a file, with a made-up VFS around it. The driver from before this change stops there with both panics of the issues; this one passes all thirteen parts. They include two names, a short name, and removals and renames that fail at each step, all with data that is not on the disk yet. The version of this change without the repair for several names fails 27 of those checks. The version before the last review fails in all five new parts: a forced unmount during a rename (the lock is taken twice), long and deep paths, files and folders mixed up, short names, and a full disk. The version before the third review fails in the thirteenth part, which is about its four findings. The two changed source files compile with R5's compiler.
+
+**Limits.** Not run in R5 yet. A file that the driver cannot load can no longer be removed; before, that was possible for some damaged files. Hidden names (`.ghost-ntfs-3g-<number>`) that a crash or an older R5 left on a disk stay there. After a power cut in the middle of replacing a file, the old file can be there only under such a name, which does not say which file it was. So look inside before you delete one. When only the short name of a file could be removed because of a disk error, R5 cannot delete the file by its long name. Replacing a file still needs room for its hidden name, so on a disk that is completely full it can be refused. An open or mapped file cannot be removed there either.
+
+## 2026-12-30 - AMD's own driver does not start on a card that cannot copy
+
+**What was wrong.** Two seconds after a start `amdgpu` sends a job through each ring of the card. When the rings that copy do not do it, it only writes that down, and R5 counted the start as good. Without those rings nobody can fill the tables of a program, so every job of every program failed. On a card with two of them, opening the node ran into a NULL pointer, which stops the kernel.
+
+**What changed.** The start waits for that test. When no ring that copies does its work, the start fails, the log says so, and the processor draws. A good start is the same as before and takes as long.
+
+**Tested.** On a PC with a made-up card: `scripts/test-linux-amdgpu.sh` has a card whose ring answers and does no job. Before the change the start was good and the jobs of a program failed; now the start fails and leaves nothing behind. The NULL pointer was seen on a made-up card of GCN 2 (#6488).
+
+**Limits.** No real card has shown this. The driver is off by default.
+
+## 2026-12-30 - Intel's driver for its newest cards starts in a test on a PC
+
+**What was missing.** R5 has no driver for Intel's newest graphics cards: Lunar Lake and the Arc B series. Linux has `xe` for them, a different driver from `i915`. This is step L6 of the plan (`docs/design/GPU-LINUX-CORE.md`, section 18, [#6398](https://github.com/r5-operating-system/r5os/issues/6398)).
+
+**What changed.**
+
+- The design answers which cards it is about, what `xe` needs, which licences its files have, and what Mesa asks.
+- `xe`, unchanged, compiles and links against R5's kernel, without its screen code. R5 has its own text for the files under the GPL. Of the list of faults in these chips, which has no licence text, R5 wrote its own.
+- `xe` runs under the same shell as `i915` and `amdgpu`, in an add-on of its own, `intel_xe`. It is off, and it is not in the image.
+- The picture that the computer's firmware left stays on the screen. `xe` without its screen code would have made the screen black; that came out while the test was made.
+- R5's library for programs says that there is no such card, so programs draw in software. It would have given the answers for `i915`, which are wrong here.
+- For all three drivers: a line in the log now always ends, also when the driver forgot that.
+
+**Tested.** On a PC, `scripts/test-linux-xe.sh`, with Intel's firmware files: a made-up Lunar Lake and a made-up Arc B with 1 GB of its own, seven runs each. The driver starts, does 40 jobs that wait for each other, and stops with all memory given back. A job that never ends or writes to a wrong address costs only its own program its queue. A card whose small processor does not start or does not answer, or whose engines do nothing, is given up. Under R5's shell six programs use the card at the same time, share buffers, hang, and end in the middle; when the card stops answering under them, each of them hears it. The picture of the firmware was still there after every run; with that part turned off the test fails.
+
+**Limits.** Nothing of this has run on a card, and R5 has no computer with one. The made-up cards do not run the firmware and know nothing of the faults in the chips; part of R5's list of those is still open, so the driver may not be turned on for a real card yet. No screen code, no video, no Vulkan or OpenGL on these cards.
+
+## 2026-12-30 - Kernel: an interrupt takes less of the stack on processors with AVX-512 (#6451)
+
+**Problem ([#6451](https://github.com/r5-operating-system/r5os/issues/6451)).** When an interrupt came while the kernel was working, all registers of the processor went on the kernel stack. With AVX-512 that is up to 2,688 bytes each time, on a stack of 16 KiB, and it can overflow. Found by reading; no overflow was seen in R5.
+
+**What changed.**
+
+- An interrupt in the kernel saves only the x87 and SSE registers, 512 bytes. That is all the kernel uses. This is Haiku's change `517805b82c`. An interrupt in a program still saves everything.
+- The kernel's debug exception (`debug_kernel_bottom`, which Haiku does not have) does the same.
+- The kernel and its add-ons are built with `-mno-avx`, so the compiler refuses AVX in C and C++ there. The two scripts that build kernel add-ons outside jam use it too.
+- `scripts/check-kernel-avx.sh` (new) looks for AVX, AVX-512 and AMX in the built kernel and add-ons. It also finds assembly, which `-mno-avx` does not stop. `scripts/jam-r5-raw.sh` runs it after each image, and the build fails when it finds any. It took 17 seconds here. The VirtualBox modules are built elsewhere and need their path given.
+
+**Checked before the change.** No kernel code of R5 uses AVX: 2,219 objects of the last build (the kernel, all add-ons, the Intel graphics driver), two builds of AMD's `amd_gpu`, and the four VirtualBox modules. The stubs `_vzeroall` and `_vzeroupper` are only used on the way to or from a program. Virtual machines (`nvmm`) switch to the guest's registers with interrupts off. Firmware calls (EFI) save everything themselves, also with interrupts off.
+
+**Tested.** `interrupts.S` compiles with R5's compiler, and the disassembly shows the short save and restore in both places. `sem.cpp` gives the same object with and without `-mno-avx`.
+
+**Limits.** Not built as a whole and not started yet. Every interrupt goes this way, so it needs a start on a real computer. None of the test computers has AVX-512, so the gain itself cannot be measured there.
+
+## 2026-12-30 - Secure connections to an IP address accept the right certificate (#6450)
+
+**Problem ([#6450](https://github.com/r5-operating-system/r5os/issues/6450)).** For a connection such as `https://192.0.2.1/`, `BSecureSocket` looked for the address among the DNS names in the certificate. IP addresses have their own place there, so a certificate that was right was refused. The address was also sent to the server as its name, which RFC 6066 does not allow.
+
+**What changed.** An IP address is compared with the addresses in the certificate, and is not sent as a name. An IPv6 address may come in brackets, or with a zone (`fe80::1%2`); the zone is not compared. Host names work as before. `BProxySecureSocket`, mail with STARTTLS and printing over TLS use the same code.
+
+**Different from before.** A certificate that has the IP address only as a DNS name or as its common name was accepted, and is refused now. That is what the standard asks and what browsers do. A program that shows a question about a certificate it cannot check, still shows it.
+
+Ported from RenkuOS pull request 2388 by Ian Dumych. In R5 it is a function of its own, so that it can be tested apart.
+
+**Tested.** On a PC, `scripts/test-secure-socket.sh` (new) makes 22 TLS connections in memory with the real OpenSSL and certificates made for the test: addresses, names, and names that look like an address. All 22 go as they should; the code from before this change gets 11 of them wrong. The changed file compiles with R5's compiler.
+
+**Limits.** Not run in R5 yet, and not tried with a real router or NAS. A `BNetworkAddress` that was made from a bare socket address has no host name, and then no name or address is checked, as before.
+
+- A server at home whose certificate comes from an authority of its own, and has the address only as a name, worked before when that authority was installed. It needs a certificate with the address in it now.
+- A printer over `ipps://` that was added by its address is refused when it also sends the certificate of its own authority, and its own certificate has the address only as a name. R5 then sees two certificates without a known authority and keeps only one per printer, on purpose (#5273). "Trust new certificate" does not help there. A printer that made its certificate itself works as before.
+- An address with a port in the host name, and an IPv6 address in an URL, fail for another reason that was already there (#6489).
+
+## 2026-12-30 - USB floppy drives: one status request per command (#6449)
+
+**Problem ([#6449](https://github.com/r5-operating-system/r5os/issues/6449)).** A USB floppy drive reports the end of each command on an interrupt endpoint. `usb_disk` asked for that report twice per command, once for the command and once more when a report came in. So one request stayed behind after every command. The xHCI driver takes eight for an endpoint and then refuses, which `usb_disk` did not notice. A command could get the report of an earlier one. RenkuOS saw waits of ten seconds, and on UHCI a drive that stopped answering during the second read of a disk.
+
+**What changed.**
+
+- Only the command itself asks, once.
+- How the transfer ended is kept. A failed, canceled or short one is an error now and no longer an answer, and a request that the controller refuses is an error at once.
+- When the interrupt endpoint stalls, that endpoint is cleared (it was the one for data) and the drive is asked what went wrong.
+- After another error the drive is reset, without asking a second time.
+
+Ported from RenkuOS pull request 1171 by David Beckman, fitted to R5's wait, which already let go of the device. The other drivers that listen on an interrupt endpoint (network, serial, MIDI, HID, tablet, Bluetooth) were read: each has one request at a time, so they do not have this fault.
+
+**Tested.** On a PC, `scripts/test-usb-floppy.sh` (new) runs this part of the driver with a made-up drive. For 320 reads the old driver has 312 requests refused and 319 commands with the status of another one; the new one has none of either. The changed file compiles with R5's compiler.
+
+**Limits.** Not run in R5, and not tried with a real USB floppy drive: there was none here. USB sticks and CD drives do not use this code.
+
+## 2026-12-30 - Disk images: one in use is no longer unmounted when memory is short (#6448)
+
+**Problem ([#6448](https://github.com/r5-operating-system/r5os/issues/6448)).** Every second the kernel checks whether the file of a disk image is still there, by looking up its path. That can fail while the file is there, for example when a folder on the way has to be read again and there is no memory for it. The kernel then took the disk for removed and unmounted the volume by force, also in the middle of a write. Renaming a mounted image did the same.
+
+**What changed.**
+
+- The virtual disk keeps its file open and asks the VFS whether that file was removed. This needs no memory and no disk. It counts when it is seen twice in a row, because a file system can mark a file as removed and take that back.
+- A virtual disk belongs to the file and no longer to the path. A renamed image keeps its disk, and a program that asks for the disk of a file gets the right one, also by another path.
+- A new file with the name of a deleted image still gets a disk of its own (#6180). The disk of an image that was only renamed is now left alone.
+- When a path leads to another file by the time the disk is made, that is an error and no longer a disk for the wrong file.
+- `_kern_unregister_file_device()` with a path works with a relative path, and for a deleted image whose folder is gone too.
+
+**Different from before.** When the file of a mounted image is deleted, its volume is unmounted within about two seconds, now also when a new file with the same name was made at once. Before, the volume stayed then.
+
+Ported from RenkuOS pull request 2351 by Alan Shearer and fitted to R5, which already knew the node of the file. The check for a removed file in `RemoveReplacedFileDevices()` and the check for a regular file after opening are R5's.
+
+**Tested.** On a PC, `scripts/test-disk-image.sh` (new) runs `KFileDiskDevice.cpp` with real files: no memory, renamed, replaced, deleted, the volume gone. The file from before this change fails ten checks there, this one none. The three changed source files compile with R5's compiler.
+
+**Limits.** Not run in R5 yet. The lookup in `KDiskDeviceManager.cpp` is only compiled and read. A file system that never tells the VFS about a removed file would keep the disk of a deleted image. After an image was renamed, `_kern_unregister_file_device()` no longer finds it by its old path, only by the new path or its number. `diskimage` and DriveSetup still compare the old path, so removing a renamed image there needs its number.
+
+## 2026-12-29 - R5's own drawing driver for Intel leaves R5
+
+**Why.** The owner decided on 29 Dec 2026: when Intel's own driver works on a card and is on by default, R5's own drawing driver for that card goes to the archive. It knew one card, Comet Lake (`8086:9b41`), so all of it goes. The archive has the source of 29 Dec 2026, its documents and a test image of the day before.
+
+**What goes.** The ring, the R5 GPU interface, reset, power and page tables of `intel_extreme` (`intel_gpu*`), its tests at the start, the settings `intel_ring`, `intel_fence`, `intel_kernel` and `intel_power`, the stick modes `i8`, `intel` and `p6x1d` to `p6x1h`, and their checks. A setting that is still in someone's file does nothing.
+
+**What stays.** The screen side of `intel_extreme` and the module with which it shares the card, `r5gpu` for `radeon_hd`, the Intel part of the R5 DRM library, and Haiku's old ring for older cards.
+
+**Tested.** On a PC: `test-intel-share.cpp`, `test-intel-gart.cpp`, `test-intel-icelake-pll.cpp` and `test-r5-shell.cpp` passed, and `check-pre-stick.py --paper` walked every stick mode that is left. `intel_extreme` and `intel_gpu` built and linked with `jam` in a copy of the Haiku tree, and no name of the removed files is left in `intel_extreme`.
+
+**Limits.** Not in an image and not on a card. Without Intel's own driver a Comet Lake computer draws with the processor after this.
+
+## 2026-12-30 - AMD: memory limits a program, not 512 buffers
+
+**Why.** `radeon_hd` let one program hold 512 buffers and all programs together 1024, and at most a quarter of the computer's memory (#6385, #6444). app_server makes more buffers with every window. On Intel the desktop ran into such a number and stopped drawing on the GPU (#6383). On AMD that has not been seen.
+
+**What changed.**
+
+- **The rule of a maker's own driver** (#6425) is now also in R5's own GPU core. All programs together may hold half of the memory. The last 1 GB of that half is only for app_server (with less than 4 GB in the computer a quarter of all), so a program that asks too much is refused and not the desktop.
+- **The number of buffers follows from the memory.** A buffer counts 8 KB for what it costs the kernel. A computer with 8 GB has 32768 places, a quarter of them only for app_server.
+- **The tables grow** by 1024 places at a time, and a slot stays where it is. A start takes no more memory than before.
+- **A buffer that is too large is "no memory", not "a wrong size"**, so that Mesa tries another way.
+- **The log** says once what the limits are, once per file that it met one, and each time that app_server holds 64 MB more than ever before.
+- `buffer_limits` is gone from the driver's hooks. R5's own Intel driver was the only one that used it, and now has the same limits.
+
+**Tested.** On a PC: `test-r5-shell.cpp` gives R5's own core and the shell the same calls and now also runs the limits of the core (tables that grow, the part of app_server, a program that says it is app_server, a child of app_server). `test-r5-share.cpp`, `test-r5-gpu.cpp`, `test-r5-gpu-checks.cpp`, `test-r5-rings.cpp`, `test-r5-hang.cpp`, `test-r5-sched.cpp` and `test-r5-vm-pool.cpp` passed. `radeon_hd` and `intel_extreme` built and linked with `jam` in a copy of the Haiku tree.
+
+**Limits.** Not in an image and not on a card. One program can use about 2 GB of the computer's memory at the same time on AMD, because its page tables have 1024 pages; that was so. Memory of the card (VRAM) keeps its own limit.
+
+## 2026-12-30 - Video by AMD's own driver, off by default
+
+**What was missing.** AMD's own driver gave programs no engine for video. A job for that engine is a list of writes to registers on VCN 2 and 3, and nothing in Linux checks that list (#6265).
+
+**What changed.**
+
+- With `gpu_maker_video true` the driver offers the video engine on cards with VCN 2 to 5. The formats, the version of the engine and that of its firmware come from `amdgpu` itself.
+- R5 checks each job before the card gets it. On VCN 2 and 3 only the five registers and the ten commands that RADV uses go through, on VCN 4 and 5 only the packages for decoding. The card runs a copy that no program can change.
+- UVD and VCN 1 get no jobs. On VCN 1 a list cannot tell a program's command from the one with which the kernel writes a register. The processor decodes there.
+- The DRM library answers RADV under the three names that AMD's engines have: `UVD`, `VCN_DEC` and `VCN_ENC`.
+- `amd-next video` turns it on for a test stick, and `plant-m10-stick.sh amd` takes `FILMS` and `PLAY`.
+
+**Tested.** On a PC, with `amdgpu` on the made-up card of VCN 2.2: jobs from two programs, jobs that must be refused, commands that change after the check, too many jobs at once, a job that hangs, and a program that ends while its jobs run. A card without a video engine starts and draws without a ring for video. The answers of the DRM library were tested for all three names. The driver compiles and links with R5's compiler.
+
+**Limits.** No card has decoded a picture this way yet, and it stays off. The made-up card has VCN 2.2 only; for the newer engines the lists were tested by themselves. Without the `vcn` firmware file AMD's driver does not start at all, as in Linux; the package has the file. What AMD's firmware does with a wrong message inside a job is not known. `docs/design/VIDEO-DECODE.md`, section 3, has the details.
+
+## 2026-12-29 - Intel's own driver draws and decodes video by default on Comet Lake
+
+**Why.** The owner decided on 29 Dec 2026 that Intel's own driver may be on by default before the computer can sleep with it (#6402). After the test stick of that day ([the result](https://github.com/r5-operating-system/r5os/issues/6402#issuecomment-8201164973)) the owner said yes for Comet Lake GT2 (`8086:9b41`), with video. `intel_extreme` keeps the screen.
+
+**On by default.**
+
+- **`intel_gpu` is in the image,** the ordinary and the minimum one, in the package with the kernel. The build of the image makes it, against the kernel of that same image. `scripts/apply-gpu-maker.py` fetches Linux 7.3.11 from kernel.org once, checks its SHA-256 and keeps the 545 files that the driver needs in `~/src/linux-7.3.11`. A source that cannot be had, a wrong checksum, a file that is not free or a failed link stops the build.
+- **The row of `8086:9b41` is on, with video** (`r5_gpu_maker.h`). No line in the settings is needed. `gpu_maker_core false` does not turn it off; `gpu false` and safe mode do, and then the processor draws.
+- **MediaPlayer uses the card for a film** when the driver names an engine for video. On every other computer nothing changes, and Vulkan is not started for a film. `hardware false` in `Media/video_decoding` keeps the processor.
+- **Licences.** `LICENSES/Linux-graphics-core-Intel.txt` has every notice of copyright and every licence text of the files. A script writes it from them, and the build stops when it does not match. It is in the image, under Settings, About R5, License info.
+- **`check-pre-stick.py`** looks in the finished image: the driver is there, it is the one of the last build, it is not older than the kernel, and the kernel has every name that it asks for.
+
+**What changed.**
+
+- **The limit of 10 seconds counts only the time that a job runs.** `i915` also counted the time that it waited behind others, so a job could be ended for the work of another program, and its program heard that it was its own fault. R5 now asks `i915` once a second how long the context of a job was on an engine (`i915_watch_jobs()`); Linux's own limit is off.
+- **A program can wait longer for a place.** When all 64 places for jobs were taken, a new job was refused after 15 seconds. Now it waits for as long as the card still works on the jobs before it. This is the shell, so it goes for AMD's own driver too.
+- **The card comes to rest at restart and power off**, as on Linux (`r5_i915_rest()`). The next start says in the log how long it took.
+- **The add-on shows only the hooks of a driver.** It showed the thousands of names of the core. The check after the link stops at any other name.
+- **`r5-gpu-hang`** hangs the card on purpose and looks whether another program goes on. It is an ordinary program, only on a test stick (`plant-m10-stick.sh hang`, command `gpu-check`). `check-pre-stick.py` knows the settings of that stick and of the one for AMD's own driver.
+- **A table of tested cards** (`r5_gpu_maker.h`) with a switch per card. Once a card is on, R5's own drawing driver is off for it, and no setting brings that back (owner). `gpu false` still turns all use of the card off.
+- **When the driver does not start or stops,** the processor draws, and Settings, Display says why: "Did not start: " with the error, or "Stopped until the next start".
+- **Clock and temperature.** Intel's driver gives the real clock of the card. AMD's also gives the temperature of the card's own memory, where it has that. Intel's core reads a temperature on separate cards only. `r5gpuinfo` shows these values, and `gpu-check` keeps them.
+- **Two small repairs** from an outside review: `i915` gets no job whose size or place in its buffer does not fit in 32 bits, and the list of devices of the driver ends with NULL.
+- **Safe mode** does not start Intel's own driver any more, as it already was for AMD's.
+
+**Tested.** On the Intel test computer (Comet Lake GT2), with a test stick of main, #6465, #6466 and Intel's screen code, four starts: three hangs of 3D and two of video ended only the job that hung, the card came to rest before a restart and a power off, and a film in H.264 at 1920x1080 was decoded by the card (#6402). On a PC: `scripts/test-linux-i915.sh`, with the check of the memory and with the check for threads, the tests of the layer and of the shell, and `scripts/test-media-encoder.sh` with FFmpeg 6.1.5 and 8.1.4. In a copy of the Haiku tree jam built the kernel and `intel_gpu` against it, in 25 seconds with six processors. With nothing changed jam does not build it again. A wrong source, no network and a link that fails each stopped the build.
+
+**Limits.** The stick had the driver as an extra file and turned it on in the settings. An image with the driver in its package, and the default without settings, have not started anywhere yet. Two films at once and an hour of playing were not tried. Programs that hang at the same time share the card, so together they can hold up the others for 10 seconds each. The first build on a computer fetches 160 MB. The computer does not sleep with this driver, and says why.
+
+## 2026-12-29 - Video: MediaPlayer uses the graphics card where a driver offers video
+
+**What changed.** MediaPlayer lets the graphics card decode H.264, H.265, VP9 and AV1 without a line in `Media/video_decoding`. The owner said yes to this on 29 December, together with Intel's own driver on Comet Lake (`8086:9b41`).
+
+- There is no list of cards in the player. It asks the kernel whether a card has a video engine that takes work now. Only a maker's driver with video on says yes.
+- Without such an engine no Vulkan driver is loaded and the log gets no line, so opening a film is as before. That goes for other cards, Lavapipe, Safe mode and `gpu false`.
+- R5's own check of the card with a short film, and the way back to the processor, are as they were.
+- Other programs, such as the one that makes thumbnails, use the processor unless the file says `hardware true`. `hardware false` turns the card off for every program.
+- Showing the picture without a copy (`show`) stays off.
+
+**Tested.** On a PC: who gets the card by default, with and without a line in the file, and nine answers of a kernel, from no driver at all to a driver with a video engine. Only a usable video engine makes the player load Vulkan. With a driver that turns out not to have H.264, no picture is lost. Asking took 30 microseconds. All tests of the add-on pass with FFmpeg 8.1.4 and 6.1.5, and it compiles with R5's compiler for both.
+
+**Limits.** Not run in R5 yet. On the Intel card one film played for a minute with `hardware true`. Two films at once, a hang during a film, an hour of playing, jumping, a change of size and the power it takes were not tried there.
+
+## 2026-12-29 - Test stick: play-test takes less than three minutes
+
+**What was wrong.** On its first run on an Intel card `play-test` said that MediaPlayer was gone while the film was playing. It looked for MediaPlayer in what `ps` prints. By the source of `ps` and of the kernel that line has to be there: the path and the arguments, cut at 63 characters. Why it was not found is not known. So the check that MediaPlayer closes always passed too. The run also took ten minutes of the same film, and a player that a person closed counted as a failure. Stopping the test left its settings for films behind.
+
+**What changed.**
+
+- `play-test` keeps the number of each MediaPlayer it starts and asks the kernel whether that program is still there. With two players it asks both to quit; `quit` reaches only one at a time.
+- The six parts take less than three minutes in all. The hour is only in `play-test hour`. The test says at the start how long it takes and that nobody has to watch.
+- A player closed by hand is written down as that, and the next part starts at once. A MediaPlayer that ends with an error is still a failure.
+- Ctrl+C closes the players and puts the settings for films back. A next start also finds the settings that a cut-off start left behind.
+
+**From that first run.** One H.264 film of 1920x1080 played for a minute in MediaPlayer from the Intel card: 1777 pictures, without help of the processor.
+
+**Tested.** On a PC with made-up programs, also with a player closed by hand (one, and one of two), a MediaPlayer that crashes, a card that gives no pictures, and Ctrl+C in three places. The six parts took 133 seconds.
+
+**Limits.** This version has not run on R5 yet.
+
+## 2026-12-29 - AMD's own driver: the black screen of the first start
+
+**What was wrong.** On its first start on a card, AMD's own driver gave a black screen, and the computer stood still. The log ended before the first line of the driver. `amdgpu`, unchanged and with R5's layer, now also runs on a made-up card in a program on a PC, and there every start with the screens failed at the same place. The layer refused `component_add()`, with which `amdgpu` offers the sound of a screen to a sound driver. `amdgpu` then gives up its screens, after the first picture is gone, and its way out read address 0. In R5's kernel that stops the computer. This fits what was seen; a card has not confirmed it yet.
+
+**What changed.** The layer answers as Linux does without a sound driver. A start that fails no longer touches screens that did not start. Objects that live inside each other go in the right order, and the list of parts is given back after a failed start. A panel no longer shows its own copy of the picture. With `gpu_debug true` each step of the start is written to `/boot/system/var/log/r5-gpu/start.txt` before it begins, by a thread of its own, and `amd-next` shows the last one. Nothing changes in the normal image, where this driver is not used.
+
+**Tested.** On a PC, `scripts/test-linux-amdgpu.sh`, with the video BIOS and the firmware of this chip: a whole start and stop, one without the screens, one that only rests, and one where the video engine does not answer. Four of four passed with the check of the memory, and four of four compiled as the driver is; the deepest thread used 5,312 bytes of its stack. With the old answer put back, the start failed as before and no longer read address 0. The tests of the layer and of R5's screen part pass, and the add-on `amd_gpu` links against R5's kernel.
+
+**Limits.** Not started on R5 or on a card since this change. The made-up card has no screen and does not run its firmware, so it says nothing about a picture. `start.txt` has not been written on R5 yet.
+
+## 2026-12-29 - Test stick: AMD's own driver, and back
+
+**What changed.** `scripts/plant-m10-stick.sh amd` puts AMD's own driver (`amd_gpu`) on a test stick, turns it on and hides `radeon_hd`, because the two cannot be on one card. The command `amd-next` says which driver runs, keeps the log, and changes between the two for the next start. The steps and the lines of the log are in `docs/design/gpu-linux-core/AMD-START.md`, "The stick". The desktop is drawn by the processor on that stick, so that only the screen is new.
+
+With `gpu_debug true` the driver now also writes the log to the disk once a second until there is a picture, a minute at most. Otherwise the log of a start with a black screen is lost when somebody turns the power off. Nothing changes in the normal image.
+
+**Tested.** On a PC: the script on a small empty disk image, in the mode `amd`, and before the merge with the screen part also `maker`, and `amd-next` with a stand-in for `r5-machine-file`, also when the administrator says no.
+
+**Limits.** When this was written no stick had been made; the first start on a card is in the entry above. The writing of the log has only been compiled. It keeps what R5 wrote up to a second before a freeze, not more.
+
+## 2026-12-29 - Scale: lines have the same width everywhere (#6460)
+
+**Problem ([#6460](https://github.com/r5-operating-system/r5os/issues/6460)).** At 125, 150, 175 and 250 % a line of one unit was one pixel in one place and two in another. A button, a text field or a window could have one thick side. The buttons on a window tab were enlarged bitmaps and looked soft or uneven.
+
+**What changed.**
+- A line of one unit has one width everywhere: 1 pixel at 125, 150 and 175 %, 2 at 250 %. This is done in app_server's painter, so it reaches all programs. It remembers the last lines and fills of a window, and gives the pixel that is left over next to a line to what touches it (`R5ThinLines.h`).
+- The close and zoom buttons are drawn at the real size in R5, R5 Modern and Classic. The pixel left over inside a window border of one line has the panel colour.
+- Round corners: the line is as thick in the arc as on the sides, and a small corner (up to three units, such as the frame of a list in R5 Modern) closes. The round corners of the active tab in Classic follow too.
+- The compositor's edge along round window corners has the same width as the other lines. It was 2 pixels at 150 and 175 % and 3 at 250 %.
+- A line that is made of two fills, a shape in the colour of the line and a smaller one over it, has one width too. The cards of Settings are drawn so.
+- A window border that is drawn again in part is given to the decorator as a whole at these steps; the clipping leaves out the rest.
+- At 100, 200 and 300 % nothing should change.
+
+**Limits.** Points, very short lines, other pen widths, special drawing modes, transforms and masks are as before. The table, the rule and all limits are in `docs/design/SCALING.md`, "Lines of one width".
+
+**Mistakes on the way.** The first version gave the innermost line of a Classic border all spare pixels, 3 at 150 %. In R5 Modern the frame of a list no longer closed at its corners at 125 %: the square contents covered the arc, which the thicker line had hidden before. The test did not look at corners of round frames; it does now, and it fails when any of the three repairs is taken out. In QEMU at 125 %, in the R5 theme, the lower line of the title block in Settings was still 2 pixels, and on Display the upper line of the Arrangement card. Those cards are two fills. The painter knew that way of drawing for round shapes only, and the test drew the square one as a round shape with radius 0, which is another call. It uses the right call now, and it fails at the four uneven steps without the repair. A limit of 256 remembered rectangles was too low: with the new tab buttons a part drawn again differed from the whole. It is 1024 now.
+
+**Tested on the host.** `scripts/test-r5-thin-lines.cpp` at all seven steps, and with address and undefined behaviour sanitizers at the four uneven ones. It fails when the old way of drawing is put back. R5's compiler read the changed files of app_server, the decorators and the control looks for errors, with the warning flags of the build. An earlier version did not compile, because a comment in `ServerWindow.cpp` had lost its end; the check then ran without `-Werror` and missed it. **Not tested:** a build, QEMU, a real screen, and the speed.
+
 ## 2026-12-29 - A refused screen mode changes nothing (step L5, #6400), off by default
 
 - **Problem:** with `amd_gpu` and `intel_gpu`, a new shape for the picture in a buffer (`width`, `height`, `bytes_per_row` in `R5_SCREEN_COMMIT`) took the place of the old one before DRM had answered, also when the commit was only a question. After a refusal a flip to that buffer failed, the kernel debugger got the wrong length of a row, and deleting the buffer left the screen on. Found in a review.
@@ -65,6 +412,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **What stayed in `radeon_hd`:** `outputs_after_boot()` and `retrace_start()`. They read the shared info and the settings of that driver.
 - **Tested:** both versions built with R5's compiler, 29 Dec 2026, and compared per function without inlining: 62 of 68 have the same instructions. The others differ in the call for memory, in the new names of two functions, and in how the compiler copies `sMain`, whose place in memory is no longer known to be a multiple of 16.
 - **Not tested:** a build with Jam, an image, and any graphics card.
+
+## 2026-12-29 - Graphics: Mesa 26.3.2-15, Intel's Vulkan driver offers video when the kernel can
+
+**What changed.** The four Mesa packages are at -15. The only new code is in Intel's Vulkan driver: it offers video as soon as the kernel names a video engine (#6462), without a variable in the environment. The contents of `mesa`, `mesa_radv` and `mesa_lavapipe` are the same as in -14; the versions stay equal because the packages are made together.
+
+**For users.** Nothing changes yet. R5's kernel names a video engine only with `gpu_maker_video true`, and MediaPlayer does not use it by itself.
+
+**Tested.** Built with `distro/mesa/build-radv.sh`. The unpacked packages were compared with -14: only `libvulkan_intel.so` differs. The four files were downloaded again from GitHub and have the right checksums.
+
+**Limits.** Not started in an image yet, and not tried on an Intel card. That is for the next image and the next test stick.
 
 ## 2026-12-29 - Test stick: the log reader takes screenshots and the start marks of AMD's driver
 

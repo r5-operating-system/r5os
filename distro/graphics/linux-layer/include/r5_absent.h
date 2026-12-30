@@ -42,8 +42,10 @@ struct component_ops {
 };
 #define component_add_typed(device, operations, type) \
 	((void)(device), (void)(operations), (void)(type), -ENODEV)
+/*	As in Linux without a driver for the sound of a screen: the driver is on the list,
+	and nobody ever binds to it. amdgpu does not start its screens after an error. */
 #define component_add(device, operations) \
-	((void)(device), (void)(operations), -ENODEV)
+	((void)(device), (void)(operations), 0)
 #define component_del(device, operations) \
 	((void)(device), (void)(operations))
 
@@ -272,7 +274,7 @@ struct hmm_range {
 };
 #define hmm_pfn_to_page(frame)	pfn_to_page(frame)
 struct dev_pagemap {
-	int lx_unused;
+	void* owner;
 };
 
 /* looking for memory that nobody gave back */

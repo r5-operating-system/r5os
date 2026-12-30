@@ -56,7 +56,9 @@ Card::_Info(File* file, void* buffer, size_t length)
 			out.capabilities |= R5_GPU_CAP_GUILTY;
 	}
 	out.vram_usage = fUsed[R5_GPU_DOMAIN_VRAM];
-	out.visible_vram_usage = out.vram_usage;
+	// which part of it is where the computer sees it, changes all the time
+	out.visible_vram_usage = out.visible_vram_bytes != 0
+		? min_c(out.vram_usage, out.visible_vram_bytes) : out.vram_usage;
 	out.gtt_usage = fUsed[R5_GPU_DOMAIN_GTT];
 	_Engines(&engines);
 	_Unlock();
@@ -68,6 +70,8 @@ Card::_Info(File* file, void* buffer, size_t length)
 	if (user_memcpy(buffer, &out, bytes) != B_OK)
 		return B_BAD_ADDRESS;
 	uint8* to = (uint8*)buffer + sizeof(out);
+	// All of the block or nothing: a library that does not know the longer block
+	// of a new card would take its first part for the one of an older card.
 	if (length < sizeof(out) + out.vendor_block_size)
 		return B_OK;
 	if (user_memcpy(to, fFacts.vendor_block, out.vendor_block_size) != B_OK)
@@ -147,7 +151,8 @@ Card::_ReadRegister(void* buffer, size_t length)
 		return status;
 	if (fOps->read_reg == NULL)
 		return B_NOT_SUPPORTED;
-	status = to_status(fOps->read_reg(fCore, in.offset, &in.value));
+	status = to_status(fOps->read_reg(fCore, in.offset, in.instance,
+		&in.value));
 	if (status != B_OK)
 		return status;
 	return copy_out(buffer, length, &in, sizeof(in));

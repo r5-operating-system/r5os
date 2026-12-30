@@ -7,9 +7,10 @@
  * fail once with ENOSYS.
  *
  * Step I3a (docs/design/INTEL-GPU-PLAN.md): this file is also the common
- * part for the Intel front end (r5_translate_i915.c). A file's vendor comes
- * from GET_INFO; on an Intel file every driver-private number goes to that
- * front end, so the AMDGPU translation below never sees one.
+ * part for the Intel front ends (r5_translate_i915.c, r5_translate_xe.c). A
+ * file's vendor comes from GET_INFO; on an Intel file every driver-private
+ * number goes to its front end, so the AMDGPU translation below never sees
+ * one.
  */
 
 #include "r5_translate.h"
@@ -248,6 +249,9 @@ r5_drm_quiet(void)
  * Every call on that file fails with ENODEV, so Mesa does not use the
  * device and renders in software. */
 #define R5_VENDOR_OTHER_API 0xfffffffeu
+/* A card of Intel's driver xe: it has a front end of its own. PCI has no
+ * vendor with this number. */
+#define R5_VENDOR_INTEL_XE (R5_GPU_VENDOR_INTEL | 0x10000u)
 
 static uint32_t sFdVendor[R5_VENDOR_FDS];
 
@@ -284,6 +288,9 @@ r5_vendor_ask(int fd)
 	}
 	if (r5_api_mismatch(&info))
 		return R5_VENDOR_OTHER_API;
+	if (info.vendor == R5_GPU_VENDOR_INTEL
+		&& info.vendor_block_version >= R5_GPU_INTEL_XE_INFO_VERSION)
+		return R5_VENDOR_INTEL_XE;
 	return info.vendor != 0 ? info.vendor : R5_VENDOR_NONE;
 }
 
@@ -482,13 +489,18 @@ r5_version(void *arg, uint32_t vendor)
 	version->version_major = 3;
 	version->version_minor = 59;
 	version->version_patchlevel = 0;
-	/* Step I3a: ANV takes a file whose driver is "i915" (and "xe", which
-	 * R5 is not). 1.6.0 is what Linux's i915 answers (trace of step T). */
+	/* Step I3a: ANV takes a file whose driver is "i915" or "xe". 1.6.0 is
+	 * what Linux's i915 answers (trace of step T). */
 	if (vendor == R5_GPU_VENDOR_INTEL) {
 		name = R5_I915_DRIVER_NAME;
 		desc = R5_I915_DRIVER_DESC;
 		version->version_major = R5_I915_VERSION_MAJOR;
 		version->version_minor = R5_I915_VERSION_MINOR;
+	} else if (vendor == R5_VENDOR_INTEL_XE) {
+		name = R5_XE_DRIVER_NAME;
+		desc = R5_XE_DRIVER_DESC;
+		version->version_major = R5_XE_VERSION_MAJOR;
+		version->version_minor = R5_XE_VERSION_MINOR;
 	}
 	{
 		size_t len = version->name_len;
@@ -537,6 +549,25 @@ r5_info_static(int fd, r5_gpu_info *info, r5_gpu_amd_info *amd)
 }
 
 
+/* Which of amdgpu's engines decodes video on this card: UVD on cards of up to
+ * Vega, VCN_DEC on VCN 1 to 3, VCN_ENC on newer ones, where one engine does
+ * both. RADV goes by the same version. The driver chose it, and its vendor
+ * block has a ring for that one only. AMDGPU_HW_IP_NUM: none. */
+static uint32_t
+r5_video_engine(const r5_gpu_amd_info *amd)
+{
+	static const uint32_t kEngines[] = {
+		AMDGPU_HW_IP_UVD, AMDGPU_HW_IP_VCN_DEC, AMDGPU_HW_IP_VCN_ENC
+	};
+	uint32_t i;
+	for (i = 0; i < sizeof(kEngines) / sizeof(kEngines[0]); i++) {
+		if (amd->hw_ip[kEngines[i]].available_rings != 0)
+			return kEngines[i];
+	}
+	return AMDGPU_HW_IP_NUM;
+}
+
+
 /* The ring that CS_SUBMIT takes for an amdgpu engine, or -1 when R5 has
  * none for it. Graphics is always ring 0; Compute has no ring of its own
  * (HW_IP_INFO says so). Whether the ring is usable now is the kernel's
@@ -549,7 +580,8 @@ r5_ring_of(int fd, uint32_t ipType)
 	uint32_t i;
 	if (ipType == AMDGPU_HW_IP_GFX)
 		return 0;
-	if (ipType != AMDGPU_HW_IP_VCN_DEC || r5_info_static(fd, &info, &amd) != 0)
+	if (ipType >= AMDGPU_HW_IP_NUM || r5_info_static(fd, &info, &amd) != 0
+		|| ipType != r5_video_engine(&amd))
 		return -1;
 	for (i = 0; i < sStaticEngines.ring_count; i++) {
 		if (sStaticEngines.ring[i].engine == R5_GPU_ENGINE_VIDEO_DEC)
@@ -619,6 +651,15 @@ r5_video_caps(const r5_gpu_engine_table *engines,
 }
 
 
+/* The part of the video memory that the computer sees. */
+static uint64_t
+r5_visible_vram(const r5_gpu_info *info)
+{
+	return info->visible_vram_bytes != 0
+		? info->visible_vram_bytes : info->vram_bytes;
+}
+
+
 static int
 r5_amdgpu_info(int fd, struct drm_amdgpu_info *query)
 {
@@ -636,7 +677,8 @@ r5_amdgpu_info(int fd, struct drm_amdgpu_info *query)
 	/* Whether the video engine runs can change, so not from the cache. */
 	if ((query->query == AMDGPU_INFO_HW_IP_COUNT
 			|| query->query == AMDGPU_INFO_HW_IP_INFO)
-		&& query->query_hw_ip.type == AMDGPU_HW_IP_VCN_DEC)
+		&& query->query_hw_ip.type != AMDGPU_HW_IP_GFX
+		&& query->query_hw_ip.type != AMDGPU_HW_IP_COMPUTE)
 		isStatic = 0;
 	if (isStatic ? r5_info_static(fd, &info, &amd) != 0
 			: r5_info_all(fd, &info, &amd, &engines) != 0)
@@ -664,7 +706,7 @@ r5_amdgpu_info(int fd, struct drm_amdgpu_info *query)
 		uint32_t type = query->query_hw_ip.type;
 		if (type >= R5_AMDGPU_HW_IP_COUNT)
 			return r5_fail(EINVAL);
-		if (type == AMDGPU_HW_IP_VCN_DEC) {
+		if (type == r5_video_engine(&amd)) {
 			/* The driver gives the version of the engine in its vendor
 			 * block, the table says whether there is a ring. */
 			const r5_gpu_ring *ring = r5_video_ring(&engines);
@@ -683,31 +725,42 @@ r5_amdgpu_info(int fd, struct drm_amdgpu_info *query)
 		uint32_t count = 0;
 		if (query->query_hw_ip.type == AMDGPU_HW_IP_GFX
 			|| query->query_hw_ip.type == AMDGPU_HW_IP_COMPUTE
-			|| (query->query_hw_ip.type == AMDGPU_HW_IP_VCN_DEC
+			|| (query->query_hw_ip.type < AMDGPU_HW_IP_NUM
+				&& query->query_hw_ip.type == r5_video_engine(&amd)
 				&& r5_video_ring(&engines) != NULL))
 			count = 1;
 		return r5_copy_out(out, query->return_size, &count, sizeof(count));
 	}
 	if (query->query == AMDGPU_INFO_READ_MMR_REG) {
 		uint32_t offset = query->read_mmr_reg.dword_offset;
+		uint32_t count = query->read_mmr_reg.count;
+		uint32_t values[32];
+		uint32_t i;
 		if (offset == 0x263eu)
 			offset = 0x063eu;
-		if (offset != 0x063eu || query->read_mmr_reg.count != 1)
-			return r5_fail(EPERM);
-		r5_gpu_read_reg reg;
-		memset(&reg, 0, sizeof(reg));
-		reg.size = (uint32_t)sizeof(reg);
-		reg.version = 1;
-		reg.offset = offset;
-		if (r5_call(fd, R5_GPU_READ_REG, &reg, sizeof(reg)) != 0)
-			return -1;
-		return r5_copy_out(out, query->return_size, &reg.value, sizeof(reg.value));
+		/* The driver has the list of what may be read. Mesa asks for at most 32
+		 * at a time, and only on a card of before Vega for more than one. */
+		if (count == 0 || count > sizeof(values) / sizeof(values[0]))
+			return r5_fail(EINVAL);
+		for (i = 0; i < count; i++) {
+			r5_gpu_read_reg reg;
+			memset(&reg, 0, sizeof(reg));
+			reg.size = (uint32_t)sizeof(reg);
+			reg.version = 1;
+			reg.offset = offset + i;
+			reg.instance = query->read_mmr_reg.instance;
+			if (r5_call(fd, R5_GPU_READ_REG, &reg, sizeof(reg)) != 0)
+				return -1;
+			values[i] = reg.value;
+		}
+		return r5_copy_out(out, query->return_size, values,
+			count * (uint32_t)sizeof(values[0]));
 	}
 	if (query->query == AMDGPU_INFO_VRAM_GTT) {
 		struct drm_amdgpu_info_vram_gtt heap;
 		memset(&heap, 0, sizeof(heap));
 		heap.vram_size = info.vram_bytes;
-		heap.vram_cpu_accessible_size = info.vram_bytes;
+		heap.vram_cpu_accessible_size = r5_visible_vram(&info);
 		heap.gtt_size = info.gtt_bytes;
 		return r5_copy_out(out, query->return_size, &heap, sizeof(heap));
 	}
@@ -724,8 +777,9 @@ r5_amdgpu_info(int fd, struct drm_amdgpu_info *query)
 		uint32_t maxibs[AMDGPU_HW_IP_NUM];
 		memset(maxibs, 0, sizeof(maxibs));
 		maxibs[AMDGPU_HW_IP_GFX] = 8;
-		if (r5_video_ring(&engines) != NULL)
-			maxibs[AMDGPU_HW_IP_VCN_DEC] = 8;
+		uint32_t video = r5_video_engine(&amd);
+		if (video < AMDGPU_HW_IP_NUM && r5_video_ring(&engines) != NULL)
+			maxibs[video] = 8;
 		return r5_copy_out(out, query->return_size, maxibs, sizeof(maxibs));
 	}
 	if (query->query == AMDGPU_INFO_VIDEO_CAPS) {
@@ -752,6 +806,10 @@ r5_amdgpu_info(int fd, struct drm_amdgpu_info *query)
 		memory.vram.usable_heap_size = vram;
 		memory.vram.max_allocation = vram < cap ? vram : cap;
 		memory.cpu_accessible_vram = memory.vram;
+		vram = r5_visible_vram(&info);
+		memory.cpu_accessible_vram.total_heap_size = vram;
+		memory.cpu_accessible_vram.usable_heap_size = vram;
+		memory.cpu_accessible_vram.max_allocation = vram < cap ? vram : cap;
 		memory.gtt.total_heap_size = gtt;
 		memory.gtt.usable_heap_size = gtt;
 		memory.gtt.max_allocation = gtt < cap ? gtt : cap;
@@ -764,8 +822,11 @@ r5_amdgpu_info(int fd, struct drm_amdgpu_info *query)
 static uint32_t
 r5_domain(uint64_t domains)
 {
-	/* GDS, GWS and OA are no memory R5 has: refused (r5_gem_create()),
-	 * not silently GTT. GFX9 RADV does not ask for them. */
+	/* GDS and GWS are no memory R5 has: refused (r5_gem_create()), not
+	 * silently GTT. RADV does not use them. It asks for OA on GFX 11, to write
+	 * down what a shader makes; only the driver with AMD's own core has it. */
+	if (domains == AMDGPU_GEM_DOMAIN_OA)
+		return R5_GPU_DOMAIN_OA;
 	if ((domains & AMDGPU_GEM_DOMAIN_VRAM) != 0)
 		return R5_GPU_DOMAIN_VRAM;
 	return R5_GPU_DOMAIN_GTT;
@@ -785,11 +846,17 @@ r5_gem_create(int fd, union drm_amdgpu_gem_create *gem)
 	memset(&bo, 0, sizeof(bo));
 	bo.size = (uint32_t)sizeof(bo);
 	bo.version = 1;
-	if ((gem->in.domains & (AMDGPU_GEM_DOMAIN_GDS | AMDGPU_GEM_DOMAIN_GWS
-			| AMDGPU_GEM_DOMAIN_OA)) != 0)
+	if ((gem->in.domains & (AMDGPU_GEM_DOMAIN_GDS | AMDGPU_GEM_DOMAIN_GWS)) != 0
+		|| ((gem->in.domains & AMDGPU_GEM_DOMAIN_OA) != 0
+			&& (gem->in.domains != AMDGPU_GEM_DOMAIN_OA
+				|| gem->in.bo_size > 16)))
 		return r5_fail(EINVAL);
 	bo.domain = r5_domain(gem->in.domains);
 	bo.bytes = gem->in.bo_size;
+	if (bo.domain == R5_GPU_DOMAIN_OA)
+		bo.bytes *= 4096;
+	if ((gem->in.domain_flags & AMDGPU_GEM_CREATE_CPU_ACCESS_REQUIRED) != 0)
+		bo.flags |= R5_GPU_BO_CPU_ACCESS;
 	if ((gem->in.domain_flags & AMDGPU_GEM_CREATE_CPU_GTT_USWC) != 0)
 		bo.flags |= R5_GPU_BO_WC;
 	if (r5_call(fd, R5_GPU_BO_CREATE, &bo, sizeof(bo)) != 0) {
@@ -1559,6 +1626,8 @@ r5_va_flags(uint32_t flags)
 		out |= R5_GPU_VA_EXEC;
 	if ((flags & AMDGPU_VM_PAGE_PRT) != 0)
 		out |= R5_GPU_VA_PRT;
+	if ((flags & AMDGPU_VM_MTYPE_MASK) == AMDGPU_VM_MTYPE_UC)
+		out |= R5_GPU_VA_UNCACHED;
 	if ((out & (R5_GPU_VA_READ | R5_GPU_VA_WRITE | R5_GPU_VA_EXEC)) == 0
 		&& (out & R5_GPU_VA_PRT) == 0)
 		out = R5_GPU_VA_READ | R5_GPU_VA_WRITE;
@@ -3152,6 +3221,10 @@ r5_drm_ioctl_body(int fd, unsigned long request, void *arg, size_t size)
 		if (nr >= DRM_COMMAND_BASE && nr < DRM_COMMAND_END)
 			sIoctlName = "DRM_IOCTL_I915";
 		ret = r5_i915_ioctl(fd, request, arg, size);
+		if (ret != R5_DRM_PASS)
+			return ret;
+	} else if (r5_fd_vendor(fd) == R5_VENDOR_INTEL_XE) {
+		int ret = r5_xe_ioctl(fd, request, arg, size);
 		if (ret != R5_DRM_PASS)
 			return ret;
 	}

@@ -187,8 +187,13 @@ Card::_WaitForPlace(File* file, uint32 ring, Job** _job)
 		}
 
 		bigtime_t now = system_time();
-		if (now >= deadline)
-			return B_BUSY;
+		if (now >= deadline) {
+			// Full of the jobs of others that hang, while the ring works: the core
+			// ends each of them, so there will be a place.
+			if (!_Works(file, ring))
+				return B_BUSY;
+			deadline = now + kFreeWait;
+		}
 		ConditionVariableEntry entry;
 		fRoom.Add(&entry);
 		_Unlock();
@@ -199,6 +204,9 @@ Card::_WaitForPlace(File* file, uint32 ring, Job** _job)
 			return ECANCELED;
 		if (status == B_INTERRUPTED)
 			return status;
+		// A job ended, so the card goes on with those of others.
+		if (status == B_OK)
+			deadline = system_time() + kFreeWait;
 		if (!_RingUsable(ring))
 			return B_BAD_VALUE;
 	}
