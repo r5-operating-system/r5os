@@ -805,13 +805,11 @@ fs_remove_vnode(fs_volume* _volume, fs_vnode* _node, bool reenter)
 	// SPDX-License-Identifier: MIT
 	int result = ntfs_fuse_release(&volume->lowntfs, node->lowntfs_ghost_parent,
 			node->inode, node->lowntfs_close_state, node->lowntfs_ghost);
-	if (result != 0)
-		return ntfs_error(result);
-	// SPDX-SnippetEnd
-
+	// The VFS forgets the vnode in any case.
 	file_cache_delete(node->file_cache);
 	delete node;
-	return B_OK;
+	return result != 0 ? ntfs_error(result) : B_OK;
+	// SPDX-SnippetEnd
 }
 
 
@@ -926,6 +924,13 @@ ntfs_haiku_put_close_state(struct lowntfs_context* ctx, BOOL removed,
 
 	ctx->current_close_state_vnode = NULL;
 	put_vnode_locked(_volume, node->inode);
+}
+
+
+void
+ntfs_haiku_forget_name(struct lowntfs_context* ctx, u64 parent, const char* name)
+{
+	entry_cache_remove(((fs_volume*)ctx->haiku_fs_volume)->id, parent, name);
 }
 
 
@@ -1233,6 +1238,14 @@ fs_get_vnode_name(fs_volume* _volume, fs_vnode* _node, char* buffer, size_t buff
 	// CALLED();
 	vnode* node = (vnode*)_node->private_node;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A rename replaces the name. The VFS and the attribute layer ask for it only
+	// outside of the driver's hooks, so nobody has the lock here already.
+	volume* volume = (struct volume*)_volume->private_volume;
+	MutexLocker lock(volume->lock);
+	// SPDX-SnippetEnd
 	if (strlcpy(buffer, node->name, bufferSize) >= bufferSize)
 		return B_BUFFER_OVERFLOW;
 	return B_OK;

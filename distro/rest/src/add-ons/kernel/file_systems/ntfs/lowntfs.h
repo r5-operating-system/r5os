@@ -42,6 +42,9 @@ void ntfs_haiku_put_close_state(struct lowntfs_context* ctx, BOOL removed,
 // SPDX-License-Identifier: MIT
 BOOL ntfs_haiku_is_used(struct lowntfs_context* ctx);
 	/* the file of ntfs_haiku_get_close_state() */
+void ntfs_haiku_forget_name(struct lowntfs_context* ctx, u64 parent,
+	const char* name);
+	/* the VFS must not remember which file had this name */
 // SPDX-SnippetEnd
 
 enum {

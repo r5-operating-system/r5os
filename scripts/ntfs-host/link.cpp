@@ -51,6 +51,8 @@ test_short_name(void* privateVolume, ino_t file, ino_t dir, const char* name)
 int gFailDelete = 0;
 int gFailLink = 0;
 int gFailLookup = 0;
+int gFailAfterDelete = 0;
+int gFailIndexRemove = 0;
 	// which call from now on fails, or 0
 int gLinkError = EIO;
 
@@ -71,7 +73,29 @@ __wrap_ntfs_delete(ntfs_volume* volume, const char* path, ntfs_inode* node,
 		errno = EIO;
 		return -1;
 	}
-	return __real_ntfs_delete(volume, path, node, directory, name, length);
+	const int result = __real_ntfs_delete(volume, path, node, directory, name,
+		length);
+	if (gFailAfterDelete > 0 && --gFailAfterDelete == 0) {
+		errno = EIO;
+		return -1;
+	}
+	return result;
+}
+
+
+extern "C" int __real_ntfs_index_remove(ntfs_inode* directory, ntfs_inode* node,
+	const void* key, const int length);
+
+
+extern "C" int
+__wrap_ntfs_index_remove(ntfs_inode* directory, ntfs_inode* node, const void* key,
+	const int length)
+{
+	if (gFailIndexRemove > 0 && --gFailIndexRemove == 0) {
+		errno = EIO;
+		return -1;
+	}
+	return __real_ntfs_index_remove(directory, node, key, length);
 }
 
 

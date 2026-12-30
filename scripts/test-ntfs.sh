@@ -12,7 +12,7 @@
 #                                         and ntfs.h from <dir>
 #   scripts/test-ntfs.sh ... <part>       one part: memory, folders, open, names,
 #                                         unsaved, busy, user, unmount, paths, rules,
-#                                         short or full
+#                                         short, full or last
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 haiku=${HAIKU:-$HOME/r5os/haiku}
@@ -73,6 +73,6 @@ END
 	echo "$root/scripts/ntfs-host/ntfs_test.cpp"
 	echo "$root/scripts/ntfs-host/link.cpp"
 } | xargs -P 4 -n 1 bash "$out/compile"
-g++ -Wl,--wrap=ntfs_delete,--wrap=ntfs_link,--wrap=ntfs_inode_lookup_by_name -o "$out/ntfs_test" "$out"/o/*.o -lpthread
+g++ -Wl,--wrap=ntfs_delete,--wrap=ntfs_link,--wrap=ntfs_inode_lookup_by_name,--wrap=ntfs_index_remove -o "$out/ntfs_test" "$out"/o/*.o -lpthread
 truncate -s 64M "$out/image"
 timeout 120 "$out/ntfs_test" "$out/image" "$@"

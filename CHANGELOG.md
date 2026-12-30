@@ -28,7 +28,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - When a removal fails, the hidden name goes again. When it is not sure that the old name is still there, the hidden name stays, so the data can still be found.
 - Renaming one name of a file to another name of the same file does nothing, as POSIX asks.
 
-**Also repaired, found in two reviews of this change.**
+**Also repaired, found in three reviews of this change.**
 
 - A stick that is pulled out, or another forced unmount, during a rename could block every later mount and unmount: the driver gave back a vnode while it had locked the volume, and the VFS then wrote its pages, which needs that lock. Such a vnode now waits until the lock is free. A removed one still goes at once, because nothing of it is written.
 - A file more than 20 folders deep, or with a path of more than 255 bytes, could not be opened, because the driver built the whole path to get the last name. With the change above it could not be removed or moved either. The driver reads only the name now.
@@ -38,12 +38,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - A file that is replaced gets such a hidden name from the start. It was called `<name>.ntfs-3g-<number>`, could be seen after a failure, could be met again after a mount, and was too long for names of more than 236 characters.
 - `$MFT` and the other files of the volume itself cannot be renamed or replaced.
 - When the driver cannot find out whether a name is still there after an error, it leaves everything as it is.
+- The NTFS library can delete a file and still return an error. The driver then kept the vnode of a file that was gone. It now looks whether the file still exists.
+- A hidden name that a program had looked up stayed in the entry cache after the file was gone, and could lead to another file later.
+- Asking for the name of a file during a rename could read memory that was free already.
+- A file called `.ghost-ntfs-3g-18446744073709551615` stayed after it was removed: the driver uses that number for "no hidden name".
 
 Ported from RenkuOS pull requests 2383 and 2403 by Coldfirex and fitted to R5's driver. The new start for a look-up, the fetching of the source before a rename, and the rename between two names of one file are R5's.
 
-**Tested.** On a PC, `scripts/test-ntfs.sh` (new): the whole driver with its NTFS library on a small volume in a file, with a made-up VFS around it. The driver from before this change stops there with both panics of the issues; this one passes all twelve parts. They include two names, a short name, and removals and renames that fail at each step, all with data that is not on the disk yet. The version of this change without the repair for several names fails 27 of those checks. The version before the last review fails in all five new parts: a forced unmount during a rename (the lock is taken twice), long and deep paths, files and folders mixed up, short names, and a full disk. The two changed source files compile with R5's compiler.
+**Tested.** On a PC, `scripts/test-ntfs.sh` (new): the whole driver with its NTFS library on a small volume in a file, with a made-up VFS around it. The driver from before this change stops there with both panics of the issues; this one passes all thirteen parts. They include two names, a short name, and removals and renames that fail at each step, all with data that is not on the disk yet. The version of this change without the repair for several names fails 27 of those checks. The version before the last review fails in all five new parts: a forced unmount during a rename (the lock is taken twice), long and deep paths, files and folders mixed up, short names, and a full disk. The version before the third review fails in the thirteenth part, which is about its four findings. The two changed source files compile with R5's compiler.
 
-**Limits.** Not run in R5 yet. A file that the driver cannot load can no longer be removed; before, that was possible for some damaged files. Hidden names that a crash or an older R5 left on a disk stay until somebody removes them. Replacing a file still needs room for its hidden name, so on a disk that is completely full it can be refused. An open or mapped file cannot be removed there either.
+**Limits.** Not run in R5 yet. A file that the driver cannot load can no longer be removed; before, that was possible for some damaged files. Hidden names (`.ghost-ntfs-3g-<number>`) that a crash or an older R5 left on a disk stay there. After a power cut in the middle of replacing a file, the old file can be there only under such a name, which does not say which file it was. So look inside before you delete one. When only the short name of a file could be removed because of a disk error, R5 cannot delete the file by its long name. Replacing a file still needs room for its hidden name, so on a disk that is completely full it can be refused. An open or mapped file cannot be removed there either.
 
 ## 2026-12-30 - Video by AMD's own driver, off by default
 

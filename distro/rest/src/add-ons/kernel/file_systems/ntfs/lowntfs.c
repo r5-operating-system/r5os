@@ -972,7 +972,28 @@ has_name(struct lowntfs_context *ctx, ino_t parent, const char *name, ino_t ino)
 }
 
 
-/* Whether this is the name of a ghost, and which one. */
+/* Whether a file is gone after a removal that failed: ntfs_delete() can free it and
+   still return an error. The name alone does not tell: a short name goes first, and
+   the file can still have the long one. Neither of the two may be open. */
+static BOOL
+is_gone(struct lowntfs_context *ctx, ino_t parent, const char *name, ino_t ino)
+{
+	BOOL gone;
+	ntfs_inode *ni;
+	if (has_name(ctx, parent, name, ino) != 0)
+		return FALSE;
+
+	ni = ntfs_inode_open(ctx->vol, INODE(ino));
+	if (!ni)
+		return errno == ENOENT;
+	gone = ni->mrec->link_count == const_cpu_to_le16(0);
+	ntfs_inode_close(ni);
+	return gone;
+}
+
+
+/* Whether this is the name of a ghost, and which one. (u64)-1 is none: it stands for
+   "no ghost". */
 static BOOL
 is_ghost_name(const char *name, u64 *ghost)
 {
@@ -984,7 +1005,7 @@ is_ghost_name(const char *name, u64 *ghost)
 		return FALSE;
 	number = strtoull(name + prefix, NULL, 10);
 	sprintf(ghostname, ghostformat, number);
-	if (strcmp(name, ghostname) != 0)
+	if (number == (u64)-1 || strcmp(name, ghostname) != 0)
 		return FALSE;
 	*ghost = number;
 	return TRUE;
@@ -1242,9 +1263,13 @@ exit:
 		/* Only now is it sure that the file has no name any more. This can
 		   delete it, so nothing may be open here. Directories do not need a
 		   ghost: there is no file data to preserve for an open file. */
-		const BOOL removed = res == 0 && last_name;
-		if (removed)
-			*close_state |= ghost == (u64)-1 ? CLOSE_UNLINKED : CLOSE_GHOST;
+		const BOOL removed = last_name && (res == 0
+			|| (ghost == (u64)-1 && is_gone(ctx, parent, name, ino)));
+		if (removed && ghost == (u64)-1) {
+			/* nothing is left that has to be done at the release */
+			*close_state = CLOSE_UNLINKED;
+		} else if (removed)
+			*close_state |= CLOSE_GHOST;
 		ntfs_haiku_put_close_state(ctx, removed, parent, ghost);
 	}
 // SPDX-SnippetEnd
@@ -1314,6 +1339,12 @@ out:
 		if (state & CLOSE_GHOST) {
 			sprintf(ghostname,ghostformat,ghost);
 			ntfs_fuse_rm(ctx, parent, ghostname, RM_ANY | RM_NO_CHECK_OPEN);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			/* a program can have looked it up meanwhile */
+			ntfs_haiku_forget_name(ctx, parent, ghostname);
+			// SPDX-SnippetEnd
 		}
 #ifndef __HAIKU__
 			/* remove from open files list */
@@ -1430,7 +1461,8 @@ static int ntfs_fuse_rename_existing_dest(struct lowntfs_context *ctx, ino_t ino
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	/* The replaced file gets a ghost for its name. It can stay that way until
-	   nobody uses the file, and what a crash leaves is hidden. */
+	   nobody uses the file. After a crash in between, the old file is only there
+	   under that name. */
 	char tmp[GHOSTLTH];
 	ntfs_inode *newdir_ni;
 

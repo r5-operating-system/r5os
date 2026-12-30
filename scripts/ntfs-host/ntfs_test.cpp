@@ -8,12 +8,14 @@
 
 #include "host.h"
 
+#include <atomic>
 #include <map>
 #include <set>
 #include <signal.h>
 #include <stdarg.h>
 #include <string>
 #include <sys/mman.h>
+#include <thread>
 #include <time.h>
 #include <vector>
 
@@ -966,6 +968,8 @@ extern "C" int test_short_name(void* privateVolume, ino_t file, ino_t dir,
 extern int gFailDelete;
 extern int gFailLink;
 extern int gFailLookup;
+extern int gFailAfterDelete;
+extern int gFailIndexRemove;
 extern int gLinkError;
 
 
@@ -1545,6 +1549,94 @@ test_full()
 }
 
 
+static void
+test_last_review()
+{
+	sTest = "a hidden name that somebody looked up";
+	ino_t dir = make_dir(kRoot, "n");
+	ino_t id = make_file(dir, "file", "data");
+	File file = open_file(dir, "file");
+	CHECK(remove_entry(dir, "file") == B_OK);
+	Names names = list(dir);
+	CHECK(names.size() == 1);
+	const std::string ghost = names.empty() ? "" : *names.begin();
+	CHECK(lookup(dir, ghost.c_str()) == id);
+	CHECK(sEntries.count({dir, ghost}) == 1);
+	close_file(file);
+	CHECK(list(dir).empty());
+	CHECK(sEntries.count({dir, ghost}) == 0);
+
+	sTest = "a file with the name that means no hidden name";
+	const char* const last = ".ghost-ntfs-3g-18446744073709551615";
+	make_file(dir, last, "last");
+	file = open_file(dir, last);
+	CHECK(remove_entry(dir, last) == B_OK);
+	CHECK(lookup(dir, last) == (ino_t)-1);
+	CHECK(read_file(file) == "last");
+	close_file(file);
+	CHECK(list(dir).empty());
+
+	sTest = "removed, and an error all the same";
+	gLinkError = ENOSPC;
+	id = make_file(dir, "file", "data");
+	gFailLink = 1;
+	gFailAfterDelete = 1;
+	CHECK(remove_entry(dir, "file") != B_OK);
+	CHECK(gFailLink == 0 && gFailAfterDelete == 0);
+	CHECK(find_vnode(id) == NULL);
+	CHECK(list(dir).empty());
+	id = make_dir(dir, "folder");
+	gFailAfterDelete = 1;
+	CHECK(remove_entry(dir, "folder", true) != B_OK);
+	CHECK(find_vnode(id) == NULL);
+	CHECK(list(dir).empty());
+	make_file(dir, "again", "again");
+	CHECK(contents(dir, "again") == "again");
+	CHECK(remove_entry(dir, "again") == B_OK);
+
+	// the short name goes first, and then the long one cannot be removed
+	sTest = "half removed";
+	sKeepUnsaved = true;
+	id = make_file(dir, "A long name.text", "unsaved");
+	CHECK(test_short_name(sVolume.private_volume, id, dir, "ALONGN~1.TEX") == 0);
+	gFailLink = 1;
+	gFailIndexRemove = 2;
+	CHECK(remove_entry(dir, "ALONGN~1.TEX") != B_OK);
+	CHECK(gFailLink == 0 && gFailIndexRemove == 0);
+	gLinkError = EIO;
+	evict_all();
+	sKeepUnsaved = false;
+	// It stays: the library cannot remove a long name that lost its short one.
+	CHECK(find_vnode(id) == NULL);
+	CHECK(contents(dir, "A long name.text") == "unsaved");
+
+	sTest = "ask for a name during renames";
+	id = make_file(dir, "first", "data");
+	Vnode* vnode;
+	CHECK(get_vnode_etc(id, &vnode, false) == B_OK);
+	std::atomic<bool> done(false);
+	std::atomic<int> wrong(0);
+	std::thread reader([&]() {
+		while (!done) {
+			char name[64];
+			if (vnode->ops->get_vnode_name(&sVolume, vnode, name, sizeof(name))
+					!= B_OK
+				|| (strcmp(name, "first") != 0 && strcmp(name, "second") != 0))
+				wrong++;
+		}
+	});
+	for (int i = 0; i < 300; i++) {
+		CHECK(rename_entry(dir, i % 2 == 0 ? "first" : "second", dir,
+			i % 2 == 0 ? "second" : "first") == B_OK);
+	}
+	done = true;
+	reader.join();
+	CHECK(wrong == 0);
+	put_vnode_etc(id, false);
+	CHECK(remove_entry(dir, "first") == B_OK);
+}
+
+
 int
 main(int, char** args)
 {
@@ -1576,6 +1668,7 @@ main(int, char** args)
 		{"rules", &test_rules},
 		{"short", &test_short_names},
 		{"full", &test_full},
+		{"last", &test_last_review},
 	};
 	int ran = 0;
 	for (size_t i = 0; i < sizeof(tests) / sizeof(tests[0]); i++) {
@@ -1590,12 +1683,13 @@ main(int, char** args)
 		unmount_volume();
 		mount_volume();
 		CHECK(list(kRoot) == Names({"a", "b", "c", "d", "e", "f", "g", "h", "i",
-			"j", "k", "l", "m"}));
+			"j", "k", "l", "m", "n"}));
 		CHECK(contents(lookup(kRoot, "a"), "same") == "299");
 		CHECK(contents(lookup(kRoot, "e"), "renamed") == "new data");
 		CHECK(contents(lookup(kRoot, "e"), "stays") == "2");
 		CHECK(contents(lookup(kRoot, "f"), "file").size() == 300078);
 		CHECK(contents(lookup(kRoot, "g"), "file") == "not removed");
+		CHECK(contents(lookup(kRoot, "n"), "A long name.text") == "unsaved");
 	}
 	unmount_volume();
 
