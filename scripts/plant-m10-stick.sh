@@ -39,6 +39,7 @@
 # "AMD_GPU=FILE plant-m10-stick.sh amd" plants the first picture of AMD's own
 # driver (step L5 of docs/design/GPU-LINUX-CORE.md): radeon_hd is blocked, as
 # "Turn off driver" in Device Manager does it, and app_server draws in software.
+# FILMS and PLAY work here too; "amd-next video" turns the engine for video on.
 set -eu
 HAIKU=/home/nickr/r5os/haiku
 IMG="${IMG:-$HAIKU/generated.x86_64/r5-os-anyboot.iso}"
@@ -278,7 +279,7 @@ EOT
 			|| { echo "plant FAIL: $name differs" >&2; exit 1; }
 	done
 fi
-if [ "${1:-}" = video ] && [ -n "${FILMS:-}" ]; then
+if [ -n "${FILMS:-}" ] && { [ "${1:-}" = video ] || [ "${1:-}" = amd ]; }; then
 	N=myfs/system/non-packaged
 	cp "$ROOT/distro/graphics/boot/film-test" "$STAGE/film-test"
 	chmod 755 "$STAGE/film-test"

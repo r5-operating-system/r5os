@@ -89,14 +89,18 @@ static int
 give_job(struct amdgpu_cs_parser* parser, union drm_amdgpu_cs* list,
 	struct r5_core_file* file, const struct r5_core_job* job)
 {
+	const u32 kind = file->card->kind[job->ring];
+	const bool video = file->card->engines.ring[job->ring].engine
+		== R5_GPU_ENGINE_VIDEO_DEC;
 	struct drm_sched_entity* entity;
 	int status;
 	u32 i;
 
-	status = amdgpu_ctx_get_entity(parser->ctx, file->card->kind[job->ring], 0,
-		0, &entity);
+	status = amdgpu_ctx_get_entity(parser->ctx, kind, 0, 0, &entity);
 	if (status != 0)
 		return status;
+	if (video)
+		r5_amdgpu_video_engine(file, kind, entity);
 	if (is_full(parser->ctx, entity))
 		return -EBUSY;
 
@@ -117,6 +121,11 @@ give_job(struct amdgpu_cs_parser* parser, union drm_amdgpu_cs* list,
 	status = amdgpu_cs_parser_bos(parser, list);
 	if (status != 0)
 		return status;
+	if (video) {
+		status = r5_amdgpu_video_take(file, parser);
+		if (status != 0)
+			return status;
+	}
 	status = amdgpu_cs_patch_jobs(parser);
 	if (status != 0)
 		return status;
@@ -166,8 +175,10 @@ r5_amdgpu_cs(struct r5_core_file* file, const struct r5_core_job* job,
 	if (status != 0)
 		return status;
 	status = give_job(&parser, &list, file, job);
-	if (status == 0)
+	if (status == 0) {
 		*_fence = dma_fence_get(parser.fence);
+		r5_amdgpu_video_sent(file, parser.fence);
+	}
 	amdgpu_cs_parser_fini(&parser);
 	return status;
 }
