@@ -306,7 +306,7 @@ if [ -e "$APP" ]; then
 fi
 
 # Both exports first, before any installed game has run: the third run on
-# 15 Dec 2026 (8158c39) exported the embedded package after two games had
+# 15 Dec 2026 (258dd88) exported the embedded package after two games had
 # run, and the editor could not enter its folders (chdir() back to its
 # working folder failed, so every change_dir() failed). The late export at
 # the end repeats it after the games, with the state logged around it.

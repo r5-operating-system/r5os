@@ -3,7 +3,7 @@
 
 # Deep audit of the R5 installer and recovery (9 December 2026)
 
-- **Target audited:** `origin/main` of `r5-operating-system/r5os` at commit `640f18142e` (9 Dec 2026).
+- **Target audited:** `origin/main` of `r5-operating-system/r5os` at commit `52aef2e29b` (9 Dec 2026).
 - **Method:** Static code audit only. No code was modified, no build was run, no PR was opened, and nothing was posted on GitHub. Every claim below is marked **Verified in code** (read directly on `origin/main`) or **Suspected** (inferred from code paths without a runtime trace).
 - **Out of scope (known, not reported as findings):** Restore stub (`"This version of recovery cannot do this yet"`), gray `"Install next to Windows"` / unwired NTFS resize, no glass in Safe mode, 8-colour EFI console.
 
@@ -273,7 +273,7 @@
 
 ---
 
-## Earlier reviews checked on `origin/main` (`640f18142e`)
+## Earlier reviews checked on `origin/main` (`52aef2e29b`)
 
 ### 1. `docs/reviews/INSTALLER-5000-2026-12.md` (10 findings)
 
@@ -376,7 +376,7 @@
 
 ## Scope file inventory
 
-Every file in scope was read directly on `origin/main` (`640f18142e`):
+Every file in scope was read directly on `origin/main` (`52aef2e29b`):
 
 ### Installer (`distro/rest/src/apps/installer/`)
 - `distro/rest/src/apps/installer/DiskList.h` — read

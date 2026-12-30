@@ -135,7 +135,7 @@ On 29 Dec 2026 the driver ran on a card for the first time. R5's boot screen cam
 1. The layer answered "no such device" when `amdgpu` put itself on the list for the sound of a screen (`component_add()`). In Linux that goes well without a sound driver too. `amdgpu` ends the start of its screens after an error there, and by then the picture of the firmware is gone.
 2. The way out then turned the screens off through a Display Core that was gone already, and read address 0. In R5's kernel that stops the computer.
 
-**Confirmed on the card on 30 Dec 2026** (boot 63, `main` `aa195a4997`). With the repairs below the driver started three times in a row, each time with a picture of 1920x1080 on the built-in panel, and both restarts went well. Ten films of ten came from the card the same as from the processor, 120 of 120 pictures each. Not tried yet: an external screen, and a desktop that the card renders.
+**Confirmed on the card on 30 Dec 2026** (boot 63, `main` `0d11435923`). With the repairs below the driver started three times in a row, each time with a picture of 1920x1080 on the built-in panel, and both restarts went well. Ten films of ten came from the card the same as from the processor, 120 of 120 pictures each. Not tried yet: an external screen, and a desktop that the card renders.
 
 | Repaired | Where |
 |---|---|

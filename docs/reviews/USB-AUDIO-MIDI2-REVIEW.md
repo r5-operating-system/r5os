@@ -1,6 +1,6 @@
 # Review of USB audio and MIDI 2.0 (12 Nov 2026)
 
-For Cursor. Read-only review of `origin/main` at `9880d5346d`: the `usb_audio` driver (`distro/media/src/add-ons/kernel/drivers/audio/usb/`), the `usb_midi` driver (`.../drivers/midi/usb_midi/`), the MIDI 2.0 kit (`distro/media/src/kits/midi2/`, `headers/os/midi2/`) and `midi_server` (`distro/media/src/servers/midi/PortDrivers.cpp`). Checked against the Haiku tree in WSL (`upstream/master`, `libroot/posix/unistd/ioctl.c`, `bus_managers/usb/Device.cpp`) and the USB-MIDI 2.0 and UMP specifications.
+For Cursor. Read-only review of `origin/main` at `5821c9b9a3`: the `usb_audio` driver (`distro/media/src/add-ons/kernel/drivers/audio/usb/`), the `usb_midi` driver (`.../drivers/midi/usb_midi/`), the MIDI 2.0 kit (`distro/media/src/kits/midi2/`, `headers/os/midi2/`) and `midi_server` (`distro/media/src/servers/midi/PortDrivers.cpp`). Checked against the Haiku tree in WSL (`upstream/master`, `libroot/posix/unistd/ioctl.c`, `bus_managers/usb/Device.cpp`) and the USB-MIDI 2.0 and UMP specifications.
 
 Nothing was built or run for this review. No USB audio or MIDI device was attached. Every point below is from reading the code.
 
@@ -10,7 +10,7 @@ Nothing was built or run for this review. No USB audio or MIDI device was attach
 
 **Verdict: two points break things that worked before (1, 4). MIDI 2.0 over USB cannot switch on with a real device yet (2, 3).** Fix 1 first, in its own PR: it stops MIDI input from every MIDI device, also USB MIDI 1.0 keyboards. Then 2+3, then 4+5, then 6–10. The rest can wait for a later round.
 
-Line numbers are from `9880d5346d`.
+Line numbers are from `5821c9b9a3`.
 
 ## 1. `midi_server` stops reading every MIDI device (blocking)
 
@@ -124,7 +124,7 @@ Both are also wrong in Haiku. R5 now uses the table in `send_ump_as_midi1` (`:12
 - **Recording latency grows.** `usb_audio_compact_record` (`usb_audio_packets.h:213-220`) keeps up to a whole buffer in the carry before it drops frames. A device clock that runs fast adds up to one buffer (43 ms at 2048 frames, 48 kHz) of latency before the first drop. Keep the carry to a few packets.
 - **`padded` is unused.** `usb_audio_compact_record` takes `padded` and ignores it, and `fPadded` is never counted. Remove the parameter, or count something.
 - **Product name.** `Device::_ReadProductString` (`Device.cpp:602-607`) takes the low byte of each UTF-16 character. A name with é or ü becomes invalid UTF-8 in Media. Convert to UTF-8.
-- **Log level.** `ProgramClock` logs every successful rate change with `TRACE(ERR, ...)` (`Stream.cpp:595`, `:607`). That goes against the work in `df06704e6b` that stopped logging USB events that are not faults.
+- **Log level.** `ProgramClock` logs every successful rate change with `TRACE(ERR, ...)` (`Stream.cpp:595`, `:607`). That goes against the work in `c7376ebe84` that stopped logging USB events that are not faults.
 - **One rate list for all alternates.** `_QueryClockRates` (`Stream.cpp:289-299`) writes the rates of this stream's clock into every alternate of the interface. Fine while they share one clock, which is normal, but it is not checked.
 - **`new` without a check.** `Device::_SetupEndpoints` (`Device.cpp:1018-1020`, Haiku code) calls `stream->Init()` on the result of `new(std::nothrow)` without checking for `NULL`.
 - **Licensing marks.** Most of the R5 UMP code in `usb_midi.cpp` (`push_ump_packet`, `deliver_ump_packet`, `read_ump_as_midi1`, `send_ump_as_midi1`, `send_ump_words`, `write_sysex_as_ump`, the `B_MIDI_*_UMP` cases, the new fields in `usb_midi.h`) is not inside SPDX snippet tags. The file has 3 snippets. `CHANGELOG.md` (around line 1762) says the R5 parts are marked. Add the snippet tags; do not change the MIT header. `usb_midi_parse.h` says `Copyright 2026, R5OS`, other new files say `R5OS Contributors`; use one form.

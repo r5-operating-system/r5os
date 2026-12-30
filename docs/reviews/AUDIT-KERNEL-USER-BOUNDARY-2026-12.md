@@ -1,6 +1,6 @@
 # R5 Kernel User-Boundary Security Audit (December 2026)
 
-- **Target:** `origin/main` (`2c198eaef9`) of `r5-operating-system/r5os`
+- **Target:** `origin/main` (`7d1b45c594`) of `r5-operating-system/r5os`
 - **Scope:** Every R5-added or R5-modified kernel entry point reachable from user space (syscalls, generic syscalls, `device_hooks`, `driver_module_info`, `file_system_module_info`, `net_protocol_module_info`, and driver settings).
 - **Method:** Direct source code inspection only. No code was modified. Every claim is backed by `file:line`; paths not traced to completion are explicitly marked `not checked` with the reason.
 - **Severity scale:**

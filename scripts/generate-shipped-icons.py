@@ -30,7 +30,7 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = ROOT / "distro/users/ShippedIcons.h"
-COMMIT = "ce1ec933d0"
+COMMIT = "a397ace019"
 B_VECTOR_ICON_TYPE = int.from_bytes(b"VICN", "big")
 
 ICON = re.compile(rb"resource\s*(\([^)]*\))?\s*(?:vector_icon|#'VICN')\s*"

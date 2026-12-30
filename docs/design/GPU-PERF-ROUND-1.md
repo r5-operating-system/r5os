@@ -8,9 +8,9 @@
 Source: Gemini's answer to the round 1 audit (15 Dec 2026). 44 findings: K1–K13, D1–D7,
 M1–M3, A1–A14, I1–I4, C1–C3, plus 6 open hardware items.
 
-Each finding below was checked against `origin/main` at `4ef1ac5b6e` and the open pull
+Each finding below was checked against `origin/main` at `bb3d632ffe` and the open pull
 requests #5547 (Intel X1 on Mesa 26), #5552 (frame time, #5548) and #5550 (Bluetooth).
-Line numbers are on `4ef1ac5b6e` unless the row says #5547. Gemini read #5547's head for
+Line numbers are on `bb3d632ffe` unless the row says #5547. Gemini read #5547's head for
 the GPU core and the compositor, so several of its line numbers are #5547 lines.
 
 The Linux reference is v6.18 (`drivers/gpu/drm/amd/amdgpu`, `drivers/gpu/drm/i915`) and

@@ -74,7 +74,7 @@ These gains are expected, not measured. Step 0 measures them.
 ### Priority 1 - the M13 architecture (GPU to GPU)
 
 - **Compose `VkImage` directly (SkiaTarget to Compositor).** Remove `asyncRescaleAndReadPixels()` and `WindowTarget::Deliver()` from the normal drawing path. `compose.comp` and `effects.comp` sample `VkImage` with a `VkSampler` (`VK_FILTER_LINEAR`). `compose compare` must still pass.
-- **Semaphore between SkiaGpu and the compositor.** Replace `SubmitInfo::fSync = SyncToCpu::kYes` in `SkiaGpu::RunWork()` with a `VkSemaphore` passed to `Compositor::_Compose()`. One shared `VkQueue` lock (commit `4bf5c86a22` added one lock for the GPU queue; reuse it) if `_DrawThread` keeps running apart.
+- **Semaphore between SkiaGpu and the compositor.** Replace `SubmitInfo::fSync = SyncToCpu::kYes` in `SkiaGpu::RunWork()` with a `VkSemaphore` passed to `Compositor::_Compose()`. One shared `VkQueue` lock (commit `6bfc157235` added one lock for the GPU queue; reuse it) if `_DrawThread` keeps running apart.
 - **Plain rectangles without a compute shader.** `vkCmdCopyImage` (transfer copy) for windows without shadow, glass or animation, instead of one pixel per compute thread in `compose.comp`.
 - **Direct scanout by default on RADV (`gpu_compositor_scanout`).** Removes the last present `memcpy` (202 µs in boot 1). Hardware rule: this becomes the default only when it meets "From opt-in to default" in `docs/GPU-ARCHITECTURE.md` (stick, step 3).
 

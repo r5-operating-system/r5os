@@ -610,7 +610,7 @@ Decision 4 of `docs/GPU-ARCHITECTURE.md` and the GPU part of `AGENTS.md` say tha
 
 ## 15. The review of 28 Dec 2026
 
-An outside reviewer read commit `7bf4e91bb6`. Each finding was checked in the source before anything was changed.
+An outside reviewer read commit `0bd7166a77`. Each finding was checked in the source before anything was changed.
 
 | # | Finding | Checked | What was done |
 |---|---|---|---|
@@ -627,7 +627,7 @@ An outside reviewer read commit `7bf4e91bb6`. Each finding was checked in the so
 
 ### The second review
 
-It read commit `0fd9716409`, R5's own code first. Checked in the same way. It found the first corrections right. Its points about this document:
+It read commit `821ed5a970`, R5's own code first. Checked in the same way. It found the first corrections right. Its points about this document:
 
 | # | Finding | Checked | What was done |
 |---|---|---|---|
@@ -641,7 +641,7 @@ Findings 1, 3, 5 and 9 are about `docs/design/GPU-GFX8.md`, which says there wha
 
 ### The third review
 
-It read commit `b0ea7d7ba3`, and found that this design meets the owner's four requirements. About this document:
+It read commit `5336c22b81`, and found that this design meets the owner's four requirements. About this document:
 
 | # | Finding | Checked | What was done |
 |---|---|---|---|
