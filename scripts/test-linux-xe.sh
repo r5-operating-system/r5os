@@ -12,7 +12,9 @@
 # repository, and nothing in the program runs them.
 # In the run "programs" the driver is under R5's shell, and programs of all kinds use
 # the card at the same time; some hang and some end in the middle. In "lost" the card
-# goes while they use it.
+# goes while they use it. In "library" one program asks what Mesa asks, by the library
+# that it has on R5 (distro/graphics/libdrm-r5). R5_SYSROOT=<folder> has the headers of
+# libdrm, as for test-r5-i915.sh.
 # CARDS="lunar b" says which cards, and ONLY=<name> which of the runs.
 # WORK=<folder> keeps what was compiled. The next time a file is compiled again when
 # it or its flags are different, or all of them with ALL=1, for another header.
@@ -68,6 +70,13 @@ inc=(-nostdinc -isystem "$(gcc -print-file-name=include)" -I"$LAYER/include"
 	-DR5_REGISTER_HOOKS -include r5_linux.h)
 SHELL_INC=(-I"$ROOT/scripts/gpu-host" -I"$ROOT/distro/graphics/gpu-shell"
 	-I"$ROOT/distro/graphics/headers/private/r5gpu" -I"$LAYER/xe")
+LIBRARY="$ROOT/distro/graphics/libdrm-r5"
+: "${R5_SYSROOT:=$HOME/r5os/r5-sysroot/include}"
+LIBRARY_INC=(-I"$LIBRARY" -I"$OUT/library" -I"$R5_SYSROOT/libdrm" -idirafter "$R5_SYSROOT"
+	-DR5_HOST_TEST -D_GNU_SOURCE)
+# libdrm's own build gives this one
+mkdir -p "$OUT/library"
+echo '#define drm_public' > "$OUT/library/libdrm_macros.h"
 objects=()
 
 # compile <file> <object> <compiler and flags>, unless it was done before
@@ -111,6 +120,15 @@ done
 compile "$FROM/xe_shell.cpp" "$OBJECTS/xe_shell.o" \
 	g++ -std=c++17 -g1 -O1 -Wall -Wextra -Wno-unused-function \
 	-fno-omit-frame-pointer "${SANITIZE[@]}" "${SHELL_INC[@]}"
+compile "$FROM/xe_library.cpp" "$OBJECTS/xe_library.o" \
+	g++ -std=c++17 -g1 -O1 -Wall -Wextra -Wno-unused-function \
+	-fno-omit-frame-pointer "${SANITIZE[@]}" "${LIBRARY_INC[@]}" "${SHELL_INC[@]}"
+for file in r5_translate r5_translate_i915 r5_translate_xe; do
+	compile "$LIBRARY/$file.c" "$OBJECTS/library_$file.o" \
+		gcc -std=c11 -g1 -O1 -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare \
+		-Wno-missing-field-initializers "${SANITIZE[@]}" "${LIBRARY_INC[@]}" \
+		-I"$ROOT/distro/graphics/headers/private/r5gpu"
+done
 compile "$LAYER/haiku/r5_firmware_list.cpp" "$OBJECTS/r5_firmware_list.o" \
 	g++ -std=c++17 -g1 -O1 "${SANITIZE[@]}" -I"$OUT" -I"$LAYER/include" \
 	-I"$ROOT/distro/graphics/headers/private/r5gpu"
@@ -130,7 +148,7 @@ run() {
 }
 kinds=()
 for card in ${CARDS:-lunar b}; do
-	for how in all:RUN=1 rest:REST=1 programs:PROGRAMS=1 lost:PROGRAMS=2 no-start:BROKEN=1 no-answer:BROKEN=2 no-engine:BROKEN=3; do
+	for how in all:RUN=1 rest:REST=1 programs:PROGRAMS=1 lost:PROGRAMS=2 library:PROGRAMS=3 no-start:BROKEN=1 no-answer:BROKEN=2 no-engine:BROKEN=3; do
 		[ -z "${ONLY:-}" ] || [ "$ONLY" = "${how%%:*}" ] || continue
 		kinds+=("$card-${how%%:*}")
 		run "$card-${how%%:*}" "${how#*:}" &
