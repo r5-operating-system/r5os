@@ -32,8 +32,7 @@ struct r5_amdgpu_host {
 extern const struct r5_core_ops kAmdgpuCore;
 
 /*	Starts amdgpu on that card. The layer must run already. One card at a time.
-	R5_CORE_NOT_SUPPORTED: not a card for this driver, or a file of its firmware is
-	missing. */
+	R5_CORE_NOT_SUPPORTED: not a card for this driver, and nothing touched it. */
 int r5_amdgpu_start(const struct r5_amdgpu_host* host,
 	struct r5_core_card** _card);
 /* every file, buffer and fence is given back already */

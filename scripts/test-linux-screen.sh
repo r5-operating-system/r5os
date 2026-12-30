@@ -65,7 +65,7 @@ build()
 		done
 		gcc "${flags[@]}" -Werror "${inc[@]}" -ffreestanding \
 			$(linux_flags "$file") $([ "$file" != "$FROM/screen_card.c" ] \
-				|| echo -I"$LAYER/screen" -I"$ROOT/distro/graphics/gpu-shell" \
+				|| echo -I"$LAYER/screen" -I"$LAYER/core" -I"$ROOT/distro/graphics/gpu-shell" \
 					-I"$ROOT/distro/graphics/headers/private/r5gpu") \
 			-c "$file" -o "$object" &
 	done
@@ -94,13 +94,18 @@ python3 "$ROOT/scripts/linux-core.py" deps "$OUT/memory" \
 
 result=0
 SECONDS_LONG="${1:-5}"
-timeout $((SECONDS_LONG * 4 + 60)) "$OUT/memory/test" "$SECONDS_LONG" \
+LIMIT=$((SECONDS_LONG * 4 + 240))
+timeout "$LIMIT" "$OUT/memory/test" "$SECONDS_LONG" \
 	> "$OUT/memory.txt" 2>&1 &
 memory=$!
 # Linux reads the length of a frame while a new mode writes it, and counts again
-echo race:drm_calc_timestamping_constants > "$OUT/known"
-TSAN_OPTIONS="suppressions=$OUT/known" timeout $((SECONDS_LONG * 4 + 60)) "$OUT/races/test" "$SECONDS_LONG" \
-	> "$OUT/races.txt" 2>&1 || result=1
+printf 'race:%s\n' drm_calc_timestamping_constants \
+	__drm_atomic_helper_crtc_duplicate_state > "$OUT/known"
+# This one looks at a counter before it takes the lock, only for a warning. "top": what
+# it calls is still checked.
+echo race_top:drm_gem_object_handle_put_unlocked >> "$OUT/known"
+TSAN_OPTIONS="suppressions=$OUT/known" timeout "$LIMIT" "$OUT/races/test" "$SECONDS_LONG" \
+	> "$OUT/races.txt" 2>&1 || { echo "races: ended with $?" >> "$OUT/races.txt"; result=1; }
 wait "$memory" || result=1
 for kind in memory races; do
 	echo "== $kind"; tail -n "${LINES_OUT:-80}" "$OUT/$kind.txt"

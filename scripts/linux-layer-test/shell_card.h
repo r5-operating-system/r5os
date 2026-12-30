@@ -32,9 +32,13 @@ extern "C" {
 
 /* shell_card.c */
 extern const struct r5_core_ops kShellCard;
+/* its own memory in bytes, before a start; 0: it has none */
+extern uint64_t gShellCardVram;
 struct r5_core_card* shell_card_start(void);
 void shell_card_refuse(void);
 void shell_card_lose(void);
+/* "rests": from now on a call is a fault */
+void shell_card_rest(bool rests);
 /* checks that nothing is left; the answer is how many programs ended */
 int shell_card_end(void);
 

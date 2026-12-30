@@ -35,9 +35,14 @@ struct gpu_driver_card {
 struct gpu_driver_screen {
 	// whether all is there that app_server needs for it
 	bool				(*can_be_used)();
+	// "pointer": the card may draw it
 	const char*			(*start)(const gpu_driver_card& card,
-							r5_core_card* core);
+							r5_core_card* core, bool pointer);
 	device_hooks*		hooks;
+	// The computer restarts or goes off, and app_server still runs. From here on
+	// every call is refused, and when this says B_OK none is in the core. It waits
+	// until "end" at most.
+	status_t			(*rest)(bigtime_t end);
 };
 
 
@@ -64,8 +69,9 @@ struct gpu_driver_maker {
 	// computer's firmware goes.
 	int					(*start)(bool video, bool screen, r5_core_card** _core);
 	void				(*stop)(r5_core_card* core);
-	// The computer restarts or goes off, and nothing else stops the card. Or
-	// NULL: the driver of the screen does it.
+	// The computer restarts or goes off, and nothing else stops the card. Its
+	// screens and its shell are at rest by then. Or NULL: the driver of the
+	// screen does it.
 	void				(*rest)(r5_core_card* core);
 
 	// These are NULL when another driver has the screens of the card. The node is
