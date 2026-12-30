@@ -71,6 +71,8 @@ struct vm_operations_struct {
 	void (*open)(struct vm_area_struct* area);
 	void (*close)(struct vm_area_struct* area);
 	vm_fault_t (*fault)(struct vm_fault* fault);
+	/* not called either: nothing is split, see above */
+	int (*may_split)(struct vm_area_struct* area, unsigned long address);
 	/* for a debugger; not called */
 	int (*access)(struct vm_area_struct* area, unsigned long address,
 		void* buffer, int size, int write);

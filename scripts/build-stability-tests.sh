@@ -301,7 +301,7 @@ for folder in private/kernel private/kernel/arch/x86 private/libroot \
 	includes="$includes -I$HAIKU/headers/$folder"
 done
 "$CXX" -O2 -Wall -Wno-multichar -ffreestanding -fno-exceptions \
-	-fno-use-cxa-atexit -fno-strict-aliasing -mno-red-zone \
+	-fno-use-cxa-atexit -fno-strict-aliasing -mno-red-zone -mno-avx \
 	-fno-omit-frame-pointer -fPIC -D_KERNEL_MODE -DARCH_x86_64 \
 	-I"$HAIKU/build/config_headers" $includes \
 	-shared -nostdlib -Xlinker --no-undefined -Xlinker -soname=r5_sleep_test \
