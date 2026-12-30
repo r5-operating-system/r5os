@@ -670,7 +670,9 @@ struct server_set_own_vst_plugins_reply : reply_data {
 // Codes of their own between SERVER_MESSAGE_START and NODE_MESSAGE_START.
 enum {
 	SERVER_GET_EQUALIZER = 0x180,
-	SERVER_SET_EQUALIZER
+	SERVER_SET_EQUALIZER,
+	SERVER_REPORT_VIDEO_DECODER,
+	SERVER_GET_VIDEO_DECODERS
 };
 
 // The gain and the bands are in dB. Only the person
@@ -698,6 +700,38 @@ struct server_set_equalizer_request : request_data {
 };
 
 struct server_set_equalizer_reply : reply_data {
+};
+
+// The films that programs decode now, and whether the graphics card does it
+// (docs/design/ACTIVITY-OVERVIEW.md). A decoder reports itself at this interval
+// while it gives pictures. The server takes the team from the kernel.
+const bigtime_t kVideoDecoderReportInterval = 2000000;
+const int32 kMaxVideoDecoders = 16;
+
+struct server_video_decoder_command : command_data {
+	int32			decoder;
+		// tells the decoders of one team apart
+	int32			width;
+	int32			height;
+		// 0 when the decoder is gone
+	bool			hardware;
+	char			format[32];
+};
+
+struct server_video_decoder {
+	team_id			team;
+	int32			width;
+	int32			height;
+	bool			hardware;
+	char			format[32];
+};
+
+struct server_get_video_decoders_request : request_data {
+};
+
+struct server_get_video_decoders_reply : reply_data {
+	int32			count;
+	server_video_decoder decoders[kMaxVideoDecoders];
 };
 // SPDX-SnippetEnd
 

@@ -224,8 +224,13 @@ get_output_hook(uint32 index, r5_display_output_info* info)
 		if (sOutputs[i].type == output.type)
 			number++;
 	}
-	snprintf(info->connector, sizeof(info->connector), "%s-%" B_PRIu32, kind,
-		number);
+	const char* name = r5_screens_name(output);
+	if (name[0] != '\0')
+		strlcpy(info->connector, name, sizeof(info->connector));
+	else {
+		snprintf(info->connector, sizeof(info->connector), "%s-%" B_PRIu32, kind,
+			number);
+	}
 	info->connected = output.connected;
 	info->active = output.active;
 	info->hasEdid = output.connected;

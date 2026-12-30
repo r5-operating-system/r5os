@@ -40,7 +40,7 @@ R5 uses Manrope (`../distro/fonts/manrope/`, OFL-1.1) for the words in the locku
 
 Product pictures do not contain a version or a build number. Example cards in the brand kit read `../distro/VERSION` and `../distro/BUILD` and are labeled `example`.
 
-About R5 shows `Version YYYY.N-dev • architecture` in the header. `Build N` is smaller gray text under the system information. Both come from `r5_os_version.h` and stay visible on every tab, including What's new.
+About R5 shows `Version <version> • <architecture> • Build <N>` in its header card (`distro/settings/AboutModule.cpp`), from `r5_os_version.h`. What's new begins with the version and the build of the newest section.
 
 ## 4. What the system uses
 
@@ -108,4 +108,4 @@ Het product heet **R5 Operating System**, kort **R5**. Het script [`../scripts/g
 
 In het image komen alleen de Deskbar-knop, het logo, de splash, de voortgangsiconen, en het symbool voor About R5. Op de opstartschijf staat geen badge meer (keuze van de eigenaar, 20 dec 2026). De previews in de brand kit blijven erbuiten. De splash is 372×96 op wit (`#FFFFFF`), met donkere tekst en zonder rand. De voortgangsiconen zijn de zeven Haiku-SVG's in `distro/artwork/boot_splash/icons-src/`. Een icoon vervangen: dezelfde bestandsnaam, één keer `rsvg-convert -w 160 -h 160` naar `icons-src/png/N.png`, daarna `python3 scripts/generate-r5-artwork.py --install`. De boot leest de ingecheckte header, niet `data/artwork`. De Deskbar gebruikt de dikkere golf van 16 pixels, verticaal gecentreerd.
 
-About R5 toont in de kop `Version YYYY.N-dev • architectuur`. `Build N` staat kleiner en grijs onder de systeeminformatie. Beide komen uit `r5_os_version.h` en blijven zichtbaar op elk tabblad, ook bij What's new.
+About R5 toont in de kop `Version <versie> • <architectuur> • Build <N>` (`distro/settings/AboutModule.cpp`), uit `r5_os_version.h`. What's new begint met de versie en de build van het nieuwste stuk.

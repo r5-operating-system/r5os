@@ -114,8 +114,6 @@ SOURCES = (
     "SettingsWindow.cpp",
     "SettingsWindow.h",
     "WallpaperModule.cpp",
-    "GraphicsCardName.cpp",
-    "GraphicsCardName.h",
     "InformationModule.cpp",
     "DisplayModule.cpp",
     "DisplayScreens.cpp",

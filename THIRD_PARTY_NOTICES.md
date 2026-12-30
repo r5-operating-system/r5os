@@ -116,6 +116,12 @@ Location: `distro/app_server` (`ServerFont.h`, `font/FontCache.cpp`, `font/FontC
 
 The files stay Haiku's, MIT, copyright the authors named in each file. Ported from RenkuOS (RenkuOS/Source, MIT) commits `774c292e2b` and `afb1b2df0e` (#2372), copyright 2026 DruSatori, marked in SPDX snippets.
 
+### Picture and text request fixes from RenkuOS
+
+Location: `distro/rest/src/servers/app` (`ServerPicture.cpp`, `ServerPicture.h`, `ServerApp.cpp`) and `distro/desktop/src/servers/app/ServerWindow.cpp`.
+
+The files stay Haiku's, MIT, copyright the authors named in each file. Ported from RenkuOS (RenkuOS/Source, MIT) commits `89d3310e68` (#2433) and `ad6dd7ac1a` (#2462), copyright 2026 DruSatori, marked in SPDX snippets.
+
 ### ActivityMonitor temperatures from RenkuOS
 
 Location: `distro/rest/src/apps/activitymonitor` (`DataSource.cpp`, `DataSource.h`, `ActivityView.cpp`, `SystemInfo.cpp`, `SystemInfoHandler.cpp`).
@@ -128,11 +134,23 @@ Location: `distro/apps/webpositive/src/apps/webpositive` (`BrowserWindow.cpp`, `
 
 The files stay Haiku's, MIT, copyright the authors named in each file. Ported from RenkuOS (RenkuOS/Source, MIT), marked in SPDX snippets: `85e43bfff8` copyright 2026 Thomas Lindell (first in Krakty/Errata `c25a3352fe`), `bc3edeb23e`, `1bdef1c106`, `b51073eaf0` and `16a76a6612` copyright 2026 Alan Shearer, `ce3712e4b4` copyright 2026 Ian Dumych, and `2dcfc0541` (#2346) copyright 2026 DruSatori. `SettingsFile.cpp` and `SettingsFile.h` are R5's, MIT; the way they replace a file follows `bc3edeb23e`.
 
+### Input events for busy programs, from RenkuOS
+
+Location: `distro/desktop/src/servers/app` (`EventDispatcher.cpp`, `EventStream.cpp`, `EventStream.h`, `WaitingEvents.h`) and `distro/rest/src/servers/app/drawing/interface/remote` (`RemoteEventStream.cpp`).
+
+The files stay Haiku's, MIT, copyright the authors named in each file; `WaitingEvents.h` is R5's, MIT. Ported from RenkuOS (RenkuOS/Source, MIT) commit `63cfc1278e` (#2456), copyright 2026 DruSatori, marked in SPDX snippets.
+
 ### Registrar fix from RenkuOS
 
 Location: `distro/desktop/src/servers/registrar` (`TRoster.cpp`, `TRoster.h`) and `distro/desktop/src/tests/servers/registrar` (`is_app_registered_test.cpp`, `Jamfile`).
 
 The files stay Haiku's, MIT, copyright the authors named in each file. Ported from RenkuOS (RenkuOS/Source, MIT) commit `602a10be67`, copyright 2026 Ian Dumych. The test is new in that commit and keeps its header, MIT. The other lines are in SPDX snippets with that copyright, MIT.
+
+### Drawing in layers, from RenkuOS
+
+Location: `distro/app_server/drawing/Painter/Painter.cpp` and `distro/app_server/drawing/Painter/bitmap_painter` (`DrawBitmapBilinear.h`, `DrawBitmapNearestNeighbor.h`).
+
+The files stay Haiku's, MIT, copyright the authors named in each file. Ported from RenkuOS (RenkuOS/Source, MIT) commit `0c74d90b31` (#2453), copyright 2026 DruSatori, marked in SPDX snippets.
 
 ### Damaged data and failed disk requests, from RenkuOS
 
@@ -179,11 +197,13 @@ The files stay Haiku's, MIT, copyright the authors named in each file; the `libn
 - Disk images (`distro/kernel/src/system/kernel/disk_device_manager`: `KFileDiskDevice.cpp`, `KDiskDeviceManager.cpp`, `ddm_userland_interface.cpp`, and their two headers): pull request #2351, still open when taken, `ea3046699b`, copyright 2026 Alan Shearer.
 - Virtio: `b2ab3f6a02`, `5ab36413dd`, `b277828cf7`.
 - Network: `c661e7e8e8`, `b381984d56`, `db14653c97`, `6ef458411a`, `a30bcf446e`, `6ca99e503c`, `49198d35c8`, `40b4de98f5`, `7e33c614ae`, `aa77dace05`, `dbc37bfa94`, `89c02f568d`, `6acfbd175d`, `ca6f9600ae`, `8d791fb501`, `3a9e209c1a`, `6e438c2fa1`.
+- DHCP without a lease keeps asking (`distro/rest/src/servers/net/DHCPTiming.h`): `32bf4413c8`, copyright 2026 Alan Shearer.
 - USB floppy drives (`usb_disk.cpp`, `usb_disk.h`): pull request #1171, `b5109479ef` (merged as `a9dd97a717`), copyright 2026 David Beckman.
 - Idle, I2C and scheduler (`cpu.cpp`, `cpu.h`, `x86_cstates.cpp`, `acpi_cpuidle.cpp`, `scheduler.cpp`, `locks/lock.cpp`, `thread.cpp`, `thread_types.h`, `busses/i2c/pch`, and an R5 copy of `drivers/nvmm/nvmm_haiku.cpp` in `distro/rest`): single commits `a432cb2650`, `3fc13fe606`, `72cee9ae21`, `0aed7ba4c7`, `97066a1940`, `3b17b584a2`, `75322b3ca0`, `3478475dfe` by Akakor (GitHub `12akakor`). The stuck-bus recovery in `pch_i2c_transfer.cpp` follows the idea of `b7f0b646e1` by Alan Shearer, written for R5's own transfer code (R5 snippet).
 - Certificates for an IP address (`distro/rest/src/kits/network/libnetapi/SecureSocket.cpp`): pull request #2388, still open when taken, `b9c63c4b5f`, copyright 2026 Ian Dumych.
 - x86_64 debug exception IST stack (`headers/private/kernel/arch/x86/arch_cpu.h`, `arch_cpu.cpp`, `64/descriptors.cpp`, `64/interrupts.S`): commit `ff544186d2` (GHSA-vvvj-mwr9-grf5), copyright 2026 David Beckman, MIT.
 - x86_64 interrupts in the kernel save only x87 and SSE (`64/interrupts.S`, `distro/jam/ArchitectureRules`): Haiku `517805b82c`, copyright 2026 Augustin Cavalier, MIT.
+- The block cache frees the old copy of a block when a sub transaction is aborted (`cache/block_cache.cpp`, and the copy in `src/tools/fs_shell`): Haiku `188dac8a88`, copyright 2026 Augustin Cavalier, MIT.
 
 Authors, as their commits give them: atomozero, jmgasper, David Beckman, wainohito, Alan Shearer, Janos Szenfner, Dru Satori, Russ Blaisdell, Ian (idumych), Michael Spanier and Akakor. Those lines are in SPDX snippets with that copyright, MIT, also inside the BSD-3-Clause `libnvme` files. `scripts/apply-kernel-bugs.py` copies the kernel files that had no R5 copy before.
 

@@ -108,9 +108,10 @@ SANITIZE = [
     "-fsanitize=address,undefined",
 ]
 
-# Each host test: source, include folders, the arguments to run it with, and
-# patterns of other source files that belong to it. They run from the
-# repository root, because some read files of the tree.
+# Each host test: source, include folders, the arguments to run it with,
+# patterns of other source files that belong to it, and compiler flags for all
+# of them. They run from the repository root, because some read files of the
+# tree.
 HOST_TESTS = [
     ("distro/apps/sendan/tests/html_to_text_test.cpp", [
         "distro/apps/sendan/tests/host", "distro/apps/sendan"]),
@@ -126,7 +127,10 @@ HOST_TESTS = [
         "distro/graphics/src/add-ons/accelerants/radeon_hd/common",
         "distro/graphics/src/bin/r5-gpu-isolation",
         "distro/graphics/src/bin/r5-gpu-selftest"]),
+    ("scripts/test-airplay-connections.cpp", ["distro/airplay"]),
     ("scripts/test-compose-period.cpp", []),
+    ("scripts/test-network-share-rules.cpp", []),
+    ("scripts/test-dhcp-timing.cpp", ["distro/rest/src/servers/net"]),
     ("scripts/test-disk-errors.cpp", [
         ".",
         "scripts/disk-host",
@@ -136,6 +140,8 @@ HOST_TESTS = [
         "haiku/headers/os/drivers",
         "haiku/headers/private/drivers"]),
     ("scripts/test-dying-stack.cpp", []),
+    ("scripts/test-mdns-rules.cpp", ["distro/zeroconf"]),
+    ("scripts/test-rdnss-list.cpp", ["distro/network"]),
     ("scripts/test-fault-signal.cpp", []),
     ("scripts/test-first-boot-file.cpp", ["distro/rest/src/servers/package"]),
     ("scripts/test-fw-stem.cpp", [
@@ -276,6 +282,14 @@ HOST_TESTS = [
         "scripts/bt-host",
         "distro/kernel/src/add-ons/kernel/drivers/bluetooth/h2/h2generic"],
         ["distro/firmware/realtek"]),
+    ("scripts/test-smb-signing.c", [
+        "distro/smb/src/libs/libsmb2",
+        "distro/smb/headers/libs/libsmb2",
+        "distro/smb/headers/libs/libsmb2/smb2"], [],
+        # (not ntlmssp.c, the test has its own)
+        ["distro/smb/src/libs/libsmb2/[!n]*.c"],
+        ["-D_GNU_SOURCE", "-DHAVE_CONFIG_H",
+            "-include", "scripts/smb-host/config.h"]),
 ]
 
 # Host tests in scripts/ that are left out, and why. Printed on every run so
@@ -611,6 +625,7 @@ def build_bfs(build: pathlib.Path, cc: str, cxx: str, workers: int,
     jobs.append((base + ["-std=gnu++14", *fs_defines, *defines,
         *flags_for(kernel_cache), f"-I{stubs}", *fs_includes,
         f"-I{h / 'private/shared'}",
+        "-DFATAL(x)=fssh_dprintf x",
         "-include", str(QUALITY / "kernel_block_cache.h"), str(kernel_cache),
         "-o", str(kernel_object)], tree, path_map(str(kernel_cache))))
 
@@ -641,7 +656,7 @@ def build_bfs(build: pathlib.Path, cc: str, cxx: str, workers: int,
             "-Wl,--wrap=_ZN6Volume17UpdateLiveQueriesEP5InodePKciPKhmS5_m",
             "-Wl,--wrap=fssh_block_cache_get,--wrap=fssh_file_cache_read",
             "-Wl,--wrap=fssh_block_cache_get_etc",
-            "-Wl,--wrap=fssh_geteuid",
+            "-Wl,--wrap=fssh_geteuid,--wrap=malloc",
             "-Wl,--wrap=fssh_block_cache_get_writable",
             "-Wl,--wrap=fssh_block_cache_get_writable_etc",
             "-Wl,--wrap=fssh_block_cache_make_writable",
@@ -2803,6 +2818,7 @@ def build_scripts(build: pathlib.Path, cc: str, cxx: str, workers: int,
         args = entry[2] if len(entry) > 2 else []
         others = [str(path.relative_to(ROOT)) for pattern in entry[3:4]
             for part in pattern for path in sorted(ROOT.glob(part))]
+        flags = entry[4] if len(entry) > 4 else []
         is_c = source.endswith(".c")
         binary = objects / pathlib.Path(source).stem
         if others:
@@ -2815,8 +2831,13 @@ def build_scripts(build: pathlib.Path, cc: str, cxx: str, workers: int,
             for part, target in zip((source, *others), parts):
                 if target not in compiled:
                     compiled.add(target)
-                    jobs.append(([cxx, "-c", "-std=gnu++17", *SANITIZE,
-                        *warning_flags(True, False),
+                    c_part = part.endswith(".c")
+                    # (a library in C is someone else's, its warnings too)
+                    jobs.append(([cc if c_part else cxx, "-c",
+                        "-std=gnu11" if c_part else "-std=gnu++17",
+                        *SANITIZE, *flags,
+                        *(["-w"] if c_part and part != source
+                            else warning_flags(True, c_part)),
                         *[f"-I{i}" for i in includes], part, "-o",
                         str(target)], ROOT, part))
             links.append(([cxx, *SANITIZE, *map(str, parts), "-o",

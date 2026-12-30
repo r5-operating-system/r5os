@@ -330,7 +330,13 @@ static int smb2_read_data(struct smb2_context *smb2, read_func func,
         struct iovec *tmpiov;
         int i, niov, is_chained;
         size_t num_done;
-        size_t iov_offset = 0;
+        /* SPDX-SnippetBegin
+         * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+         * SPDX-License-Identifier: MIT
+         */
+        size_t iov_offset;
+        int check_signature;
+        /* SPDX-SnippetEnd */
         static char smb3tfrm[4] = {0xFD, 'S', 'M', 'B'};
         struct smb2_pdu *pdu = smb2->pdu;
         ssize_t count;
@@ -403,6 +409,22 @@ read_more_data:
                 goto read_more_data;
         case SMB2_RECV_HEADER:
                 if (!memcmp(smb2->in.iov[smb2->in.niov - 1].buf, smb3tfrm, 4)) {
+                        /* SPDX-SnippetBegin
+                         * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+                         * SPDX-License-Identifier: MIT
+                         */
+                        /* Without a session that is encrypted there is no key
+                         * for this, and it would not be checked either.
+                         */
+                        if (!smb2_is_server(smb2) &&
+                            (!smb2->seal || smb2->session_key == NULL)) {
+                                smb2_set_nterror(smb2,
+                                                 SMB2_STATUS_INVALID_SIGNATURE,
+                                                 "Received an encrypted PDU in "
+                                                 "a session that is not");
+                                return -1;
+                        }
+                        /* SPDX-SnippetEnd */
                         smb2->in.iov[smb2->in.niov - 1].len = 52;
                         len = smb2->spl - 52;
                         smb2->in.total_size -= 12;
@@ -703,27 +725,67 @@ read_more_data:
                 return 0;
         }
 
+        /* SPDX-SnippetBegin
+         * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+         * SPDX-License-Identifier: MIT
+         */
+        /* Where the header of this answer is. In a chain of answers it is not
+         * the first vector, and the chain can come in more than one read.
+         */
+        for (iov_offset = smb2->in.niov - 1; iov_offset > 0; iov_offset--) {
+                if (smb2->in.iov[iov_offset].buf == &smb2->header[0]) {
+                        break;
+                }
+        }
+
         /* We don't yet have the signing key until later, once session
          * setup has completed, so we can not yet verify the signature
-         * of the final leg of session setup.
+         * of the final leg of session setup. session_setup_cb() does that.
          */
-        if (smb2->sign &&
-            (smb2->hdr.flags & SMB2_FLAGS_SIGNED) &&
-            (smb2->hdr.command != SMB2_SESSION_SETUP) ) {
+        check_signature = smb2->sign &&
+                (smb2->hdr.flags & SMB2_FLAGS_SIGNED) &&
+                smb2->hdr.command != SMB2_SESSION_SETUP;
+
+        /* MS-SMB2 3.2.5.1.3: a client leaves out what was encrypted, what has
+         * the message id -1, and what is pending (see above). Nothing else.
+         */
+        if (!smb2_is_server(smb2)) {
+                if (has_xfrmhdr || smb2->hdr.message_id == UINT64_MAX) {
+                        check_signature = 0;
+                } else if (pdu->seal && smb2->seal &&
+                           smb2->session_key != NULL) {
+                        smb2_set_nterror(smb2, SMB2_STATUS_INVALID_SIGNATURE,
+                                         "Received a PDU that is not "
+                                         "encrypted");
+                        return -1;
+                } else if (smb2->verify_sign) {
+                        if (!(smb2->hdr.flags & SMB2_FLAGS_SIGNED)) {
+                                smb2_set_nterror(smb2,
+                                                 SMB2_STATUS_INVALID_SIGNATURE,
+                                                 "Received a PDU that is not "
+                                                 "signed");
+                                return -1;
+                        }
+                        check_signature = 1;
+                }
+        }
+
+        if (check_signature) {
                 uint8_t signature[16] _U_;
-                memcpy(&signature[0], &smb2->in.iov[1 + iov_offset].buf[48], 16);
-                if (smb2_calc_signature(smb2, &smb2->in.iov[1 + iov_offset].buf[48],
-                                        &smb2->in.iov[1 + iov_offset],
-                                        smb2->in.niov - 1 - iov_offset) < 0) {
+                memcpy(&signature[0], &smb2->in.iov[iov_offset].buf[48], 16);
+                if (smb2_calc_signature(smb2, &smb2->in.iov[iov_offset].buf[48],
+                                        &smb2->in.iov[iov_offset],
+                                        smb2->in.niov - iov_offset) < 0) {
                         smb2_set_error(smb2, "Signature calc failed.");
                         return -1;
                 }
-                if (memcmp(&signature[0], &smb2->in.iov[1 + iov_offset].buf[48], 16)) {
-                        smb2_set_error(smb2, "Wrong signature in received "
-                                       "PDU");
+                if (memcmp(&signature[0], &smb2->in.iov[iov_offset].buf[48], 16)) {
+                        smb2_set_nterror(smb2, SMB2_STATUS_INVALID_SIGNATURE,
+                                         "Wrong signature in received PDU");
                         return -1;
                 }
         }
+        /* SPDX-SnippetEnd */
 
         is_chained = smb2->hdr.next_command;
 
@@ -741,8 +803,6 @@ read_more_data:
         }
 
         if (is_chained) {
-                /* Record at which iov we ended in this loop so we know where to start in the next */
-                iov_offset = smb2->in.niov - 1;
                 smb2->recv_state = SMB2_RECV_HEADER;
                 smb2_add_iovector(smb2, &smb2->in, &smb2->header[0],
                                   SMB2_HEADER_SIZE, NULL);

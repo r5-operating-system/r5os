@@ -12,7 +12,7 @@
 # the end instead.
 # Run in WSL after the anyboot jam, before write-stick.py.
 # "plant-m10-stick.sh perf1" plants boot A of the GPU performance round 1
-# stick instead (docs/design/GPU-ROUND1-STICK1.md): gpu_debug true and the
+# stick instead (docs/archive/GPU-ROUND1-STICK1.md): gpu_debug true and the
 # marker r5_perf1_boot A, so a plain boot-next goes on with boot B.
 # "plant-m10-stick.sh p6" plants sticks 2 and 3 of that round (boot-next,
 # "GPU performance round 1, stick 3"; the same first starts): start 1 in
@@ -105,10 +105,13 @@ amd | amd-flips)
 	# tree, and goes where intel_gpu goes. The image must be from this tree too:
 	# app_server needs its r5_screen.accelerant.
 	wants=amd_gpu
+	# A flip needs app_server's buffer on the card and the copy with Vulkan. Both are
+	# on by themselves only for a card of the release. amd-next has the same names.
 	draws=false
 	[ "$1" = amd ] || draws=true
 	printf '%s\n' gpu_maker_core\ true gpu_debug\ true gpu_present\ $draws \
-		gpu_opengl\ $draws gpu_compositor\ $draws gpu_page_flip\ $draws \
+		gpu_opengl\ $draws gpu_compositor\ $draws gpu_app_server\ $draws \
+		gpu_compositor_scanout\ $draws gpu_page_flip\ $draws \
 		> "$STAGE/radeon_hd"
 	tr -d '\r' < "$ROOT/distro/graphics/boot/amd-next" > "$STAGE/amd-next"
 	chmod 755 "$STAGE/amd-next"
@@ -298,8 +301,7 @@ EOT
 			|| { echo "plant FAIL: $name differs" >&2; exit 1; }
 	done
 fi
-if [ -n "${FILMS:-}" ] && { [ "${1:-}" = video ] || [ "${1:-}" = amd ] \
-		|| [ "${1:-}" = amd-flips ]; }; then
+if [ -n "${FILMS:-}" ] && { [ "${1:-}" = video ] || [ -f "$STAGE/amd-next" ]; }; then
 	N=myfs/system/non-packaged
 	cp "$ROOT/distro/graphics/boot/film-test" "$STAGE/film-test"
 	chmod 755 "$STAGE/film-test"

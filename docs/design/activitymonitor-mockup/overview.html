@@ -1,0 +1,69 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+     SPDX-License-Identifier: MIT -->
+<html lang="en"><meta charset="utf-8"><title>Activity Monitor: overview (mockup)</title>
+<link rel="stylesheet" href="../tracker-window-mockup/tracker-window.css"><link rel="stylesheet" href="overview.css">
+<div id="nav"></div><div id="root"></div>
+<script>
+// #<case>-<theme>-<mode>-<fx>[,shot]   e.g. #card-r5-l-glass,shot      All numbers are made up.
+const RADEON = {n:"Radeon RX 6600", load:34, mem:"1.4 of 8.0 GB", clock:"1,850 MHz", temp:"58 °C"};
+const CPU = {n:"AMD Ryzen 7 5800X", load:11, clock:"3.8 GHz", temp:"52 °C", cores:"8"};
+const ICPU = {n:"Intel Core i5-1135G7", load:46, clock:"2.9 GHz", cores:"4"};
+const MEM = {used:"6.2 of 32 GB", p:19, cache:"9.1 GB", swap:"0 of 32 GB"}, MEM2 = {used:"5.1 of 16 GB", p:32, cache:"4.4 GB", swap:"0 of 16 GB"};
+const C = {
+ card:{note:"The graphics card does everything",
+  s:[["ok","Hardware accelerated","Radeon RX 6600","AMD driver (amdgpu)"],["ok","Hardware","Radeon RX 6600","Version 1.4, Mesa 26.3.2"],["ok","Hardware","MediaPlayer","H.265, 3840 × 2160"]],
+  cpu:CPU, gpu:[RADEON], mem:MEM,
+  sys:[["Network","1.3 MB/s in, 84 KB/s out"],["Screen","2560 × 1440, 60 Hz"],["Running for","3 h 12 min"],["Disk","212 of 931 GB used"]],
+  p:[["video","MediaPlayer","3 %","212 MB","9 %","Hardware"],["app_server","Desktop","2 %","148 MB","14 %",""],["aomi","Aomi","4 %","486 MB","11 %",""],["tracker","Tracker","0 %","31 MB","",""],["writan", "Writan", "0 %", "71 MB", "", ""],["terminal", "Terminal", "0 %", "14 MB", "", ""]]},
+ mixed:{note:"The card renders, the processor decodes the film",
+  s:[["ok","Hardware accelerated","Intel Iris Xe Graphics","Intel driver (i915)"],["ok","Hardware","Intel Iris Xe Graphics","Version 1.4, Mesa 26.3.2"],["cpu","Software","MediaPlayer","MPEG-2, 1920 × 1080"]],
+  cpu:{...ICPU,load:46}, gpu:[{n:"Intel Iris Xe Graphics",load:12,mem:"412 MB",clock:"650 MHz"}], mem:MEM2,
+  sys:[["Network","12 KB/s in, 3 KB/s out"],["Screen","1920 × 1200, 60 Hz"],["Running for","48 min"],["Battery","71 %, 2 h 40 min left"],["Power use","14.2 W"]],
+  p:[["video","MediaPlayer","38 %","264 MB","4 %","Software"],["app_server","Desktop","3 %","121 MB","8 %",""],["tracker","Tracker","0 %","29 MB","",""],["terminal","Terminal","0 %","14 MB","",""],["aomi", "Aomi", "1 %", "344 MB", "2 %", ""],["writan", "Writan", "0 %", "68 MB", "", ""]]},
+ none:{note:"No card that R5 can use",
+  s:[["cpu","Rendered by the processor","Radeon HD 4670",""],["cpu","Software","Version 1.4, Mesa 26.3.2",""],["","No video playing","",""]],
+  cpu:{n:"Intel Core i5-2400",load:27,clock:"3.1 GHz",cores:"4"}, gpu:[], mem:{used:"2.3 of 8.0 GB",p:29,cache:"2.0 GB",swap:"0 of 8.0 GB"},
+  sys:[["Network","0 KB/s in, 0 KB/s out"],["Screen","1680 × 1050, 60 Hz"],["Running for","1 h 5 min"],["Disk","38 of 232 GB used"]],
+  p:[["app_server","Desktop","16 %","188 MB"],["aomi","Aomi","9 %","402 MB"],["tracker","Tracker","0 %","28 MB"],["writan","Writan","0 %","66 MB"],["terminal", "Terminal", "0 %", "14 MB"]]},
+ two:{note:"Two graphics cards",
+  s:[["ok","Hardware accelerated","Radeon RX 6600","AMD driver (amdgpu)"],["ok","Hardware","Radeon RX 6600","Version 1.4, Mesa 26.3.2"],["ok","Hardware","MediaPlayer","H.264, 1920 × 1080"]],
+  cpu:{n:"Intel Core i7-8700",load:14,clock:"3.4 GHz",cores:"6"}, gpu:[{...RADEON,load:71,temp:"71 °C",clock:"2,310 MHz"},{n:"Intel UHD Graphics 630",load:0,mem:"24 MB",clock:"350 MHz"}], mem:MEM2,
+  sys:[["Network","1.3 MB/s in, 84 KB/s out"],["Screen","2560 × 1440, 60 Hz"],["Running for","2 days, 4 h"],["Disk","612 of 931 GB used"]],
+  p:[["video","MediaPlayer","2 %","198 MB","6 %","Hardware"],["app_server","Desktop","2 %","152 MB","18 %",""],["aomi","Aomi","6 %","512 MB","47 %",""],["writan","Writan","0 %","71 MB","",""],["tracker", "Tracker", "0 %", "31 MB", "", ""]]}
+};
+const kv=(k,v)=>v?`<div class="kv"><span>${k}</span><b>${v}</b></div>`:"";
+const sb=p=>`<div class="sb"><i style="width:${p}%"></i></div>`;
+const status=c=>`<div class="cards">${c.s.map((s,i)=>`<div class="card" style="height:88px"><h3>${["Desktop","Vulkan","Video"][i]}</h3><p class="st ${s[0]}"><i></i>${s[1]}</p><p>${s[2]}</p><p>${s[3]}</p></div>`).join("")}</div>`;
+const gcard=(g,i,n)=>`<div class="card"><h3>${n>1?`Graphics card ${i+1}`:"Graphics card"}</h3><p>${g.n}</p>${kv("Load",g.load+" %")}${sb(g.load)}${kv("Memory",g.mem)}${kv("Clock",g.clock)}${kv("Temperature",g.temp)}</div>`;
+function overview(c){
+ const m=c.mem;
+ const mem=`<div class="card"><h3>Memory</h3><p>${m.used.split(" of ")[1]}</p>${kv("Used",m.used.split(" of ")[0]+" GB")}${sb(m.p)}${kv("Cached",m.cache)}${kv("Swap",m.swap.split(" of ")[0]+" GB")}</div>`;
+ const v=c.p[0].length>4;
+ return `<div class="page">${status(c)}
+ <div class="cards"><div class="card"><h3>Processor</h3><p>${c.cpu.n}</p>${kv("Load",c.cpu.load+" %")}${sb(c.cpu.load)}${kv("Clock",c.cpu.clock)}${kv("Temperature",c.cpu.temp)}${kv("Cores",c.cpu.cores)}</div>${c.gpu.map((g,i)=>gcard(g,i,c.gpu.length)).join("")}${mem}</div>
+ <div class="card"><h3>System</h3><div class="sys">${c.sys.map(x=>kv(...x)).join("")}</div></div>
+ <div class="plist"><div class="pr hd" ${v?"":'style="grid-template-columns:minmax(0,1fr) 84px 84px"'}><span>Program</span><span>Processor</span><span>Memory</span>${v?"<span>Graphics card</span><span>Video</span>":""}</div>${c.p.map(p=>`<div class="pr" ${v?"":'style="grid-template-columns:minmax(0,1fr) 84px 84px"'}><span class="n"><img src="img/${p[0]}.svg">${p[1]}</span>${p.slice(2).map(x=>`<span>${x}</span>`).join("")}</div>`).join("")}</div></div>`;
+}
+function line(seed,base,amp){let x=seed,s="";for(let i=0;i<70;i++){x=(x*9301+49297)%233280;base=Math.max(4,Math.min(94,base+(x/233280-.5)*amp));s+=`${i?"L":"M"}${i*100/69} ${100-base}`}return s}
+const G=[["Memory",[["Used memory","6.2 GB",20,1],["Cached memory","9.1 GB",30,1],["Swap space","0 bytes",4,0]]],["Processor",[["CPU usage","11.0 %",14,16]]],["Network",[["Receiving","1.3 MB/s",40,26],["Sending","84 KB/s",9,8]]],["Temperature",[["CPU","52 °C",50,4],["GPU","58 °C",57,4]]],["Radeon RX 6600: activity",[["3D","34.0 %",34,18],["Video decode","9.0 %",10,5]]],["Radeon RX 6600: memory",[["Dedicated","1.4 GB",18,1],["Shared","96 MB",6,1]]]];
+const COL=["var(--accent)","#2fa84f","#e8892b"];
+const graphs=()=>`<div class="graphs">${G.map((g,k)=>`<div class="card"><h3>${g[0]}</h3><div class="graph"><svg viewBox="0 0 100 100" preserveAspectRatio="none">${g[1].map((l,i)=>`<path d="${line(k*7+i*3+5,l[2],l[3])}" fill="none" stroke="${COL[i]}" stroke-width="1.5" vector-effect="non-scaling-stroke" style="stroke:${COL[i]}"/>`).join("")}</svg></div><div class="lg">${g[1].map((l,i)=>`<div><i style="background:${COL[i]}"></i>${l[0]}<b>${l[1]}</b></div>`).join("")}</div></div>`).join("")}</div>`;
+function win(kind,c){
+ const sq=`<i class="sq" style="left:10px;top:9px;width:15px;height:15px"></i><i class="sq" style="left:226px;top:8px;width:9px;height:9px"></i><i class="sq" style="left:230px;top:12px;width:12px;height:12px"></i>`;
+ const bar=`<div class="bar"><div class="seg"><span class="${kind==="graphs"?"on":""}">Graphs</span><span class="${kind==="graphs"?"":"on"}">Overview</span></div>${kind==="graphs"?"":'<span class="btn">Copy</span>'}</div>`;
+ const page=kind==="graphs"?`<div class="page">${graphs()}</div>`:overview(c);
+ return `<div class="win new am" id="w" style="left:280px;top:60px;width:720px;height:${H}px"><div class="tab">${sq}<b>ActivityMonitor</b></div><div class="body" style="position:relative;top:0;margin-top:32px;height:calc(100% - 32px)"><div class="inner"><div class="menu"><span>File</span><span>Settings</span></div>${bar}${page}</div></div></div>`;
+}
+const H=636;
+function show(){
+ const [k,shot]=(location.hash.slice(1)||"graphs-r5-l-glass").split(","), [name,theme,mode,fx]=k.split("-");
+ document.body.className=shot?"shot":"";
+ const c=C[name]||C.card, kind=C[name]?"over":name;
+ const label=C[name]?c.note:"Opens first: the graphs of today";
+ root.innerHTML=`<div class="desk ${theme} ${mode} ${fx==="glass"?"glass fx":"flat"}" style="width:1280px;height:800px">${win(kind,c)}<div class="note">${label} <span>${{r5:"R5",mo:"R5 Modern"}[theme]}, ${mode==="l"?"light":"dark"}${fx==="glass"?", glass":", without glass"}</span></div></div>`;
+ const opt=(i,list)=>list.map(([v,t])=>{const p=[name,theme,mode,fx];p[i]=v;return `<button class="${[name,theme,mode,fx][i]===v?"on":""}" onclick="location.hash='${p.join("-")}'">${t}</button>`}).join("");
+ nav.innerHTML="<b>Case</b>"+opt(0,[["graphs","Graphs"],["card","Card does all"],["mixed","Processor decodes"],["none","No card"],["two","Two cards"]])+"<b>Theme</b>"+opt(1,[["r5","R5"],["mo","R5 Modern"]])+"<b>Mode</b>"+opt(2,[["l","Light"],["d","Dark"]])+"<b>Glass</b>"+opt(3,[["glass","On"],["flat","Off"]]);
+}
+onhashchange=show;show();
+</script></html>

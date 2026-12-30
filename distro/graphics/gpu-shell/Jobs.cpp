@@ -23,6 +23,14 @@
 namespace R5Shell {
 
 
+/*!	For the log: what _CheckJob() found. */
+static const char*
+why_not(status_t status)
+{
+	return status == B_BAD_VALUE ? "size or place of the commands" : "mapped";
+}
+
+
 status_t
 Card::_Submit(File* file, void* buffer, size_t length)
 {
@@ -62,7 +70,7 @@ Card::_Submit(File* file, void* buffer, size_t length)
 	}
 	status = _CheckJob(file, in.ring, ibs, in.ib_count);
 	if (status != B_OK)
-		return _Refuse("CS_SUBMIT", "mapped", status);
+		return _Refuse("CS_SUBMIT", why_not(status), status);
 
 	const uint32 context = file->fContextNumber;
 	Job* job = NULL;
@@ -85,7 +93,7 @@ Card::_Submit(File* file, void* buffer, size_t length)
 			return _Refuse("CS_SUBMIT", "job", status);
 		status = _CheckJob(file, in.ring, ibs, in.ib_count);
 		if (status != B_OK)
-			return _Refuse("CS_SUBMIT", "mapped", status);
+			return _Refuse("CS_SUBMIT", why_not(status), status);
 	}
 
 	// the wait for a place has shown what was new until then
@@ -332,8 +340,8 @@ Card::_WriteJob(Job* job, const char** _why)
 	if (!_RingUsable(job->ring))
 		return B_ERROR;
 	// the program may have changed it since
-	*_why = "mapped";
 	status_t status = _CheckJob(file, job->ring, job->ibs, job->ibCount);
+	*_why = why_not(status);
 	if (status != B_OK)
 		return status;
 

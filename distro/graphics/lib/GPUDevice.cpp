@@ -30,6 +30,18 @@ BGPUDevice::BGPUDevice()
 }
 
 
+BGPUDevice::BGPUDevice(gpu_queue_type type)
+	:
+	fPrivate(new(std::nothrow) Private)
+{
+	if (fPrivate == NULL)
+		return;
+	fPrivate->device = NULL;
+	fPrivate->status = (uint32)type < kQueueTypes
+		? SharedDevice::Get(&fPrivate->device, type) : B_BAD_VALUE;
+}
+
+
 BGPUDevice::~BGPUDevice()
 {
 	if (fPrivate != NULL && fPrivate->device != NULL)
@@ -170,6 +182,13 @@ void
 BGPUDevice::SetLost()
 {
 	fPrivate->device->SetLost();
+}
+
+
+bool
+BGPUDevice::IsForViews() const
+{
+	return fPrivate->device->IsForViews();
 }
 
 

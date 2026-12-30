@@ -1,6 +1,6 @@
 # Review of M8 stick 43, boot 1 (11 Nov 2026)
 
-For Cursor. Branch `cursor/m8-stick` (`5bc72190d4`). Checked against the stick 43 capture (`check.txt`, `syslog.txt`, `r5-gpu-selftest.txt`, `gpu.txt`, `m8-run.txt`), a photo of the screen, and the code on that branch.
+For Cursor. Branch `cursor/m8-stick` (`ce41aa2cfa`). Checked against the stick 43 capture (`check.txt`, `syslog.txt`, `r5-gpu-selftest.txt`, `gpu.txt`, `m8-run.txt`), a photo of the screen, and the code on that branch.
 
 **Earlier findings (`M8-GPU-COPY-REVIEW.md`, stick 41):** both bugs are fixed on `cursor/m8-stick` and confirmed by this boot. The scanout call now uses the BAR offset (`scanout bar+0x0`, `gpu copy on scanout`). The back buffer has the scanout pitch (`pitch 7680` on both sides). The syslog rotation that hid the early lines is fixed too (`boot marker` passes). Nothing from that review stays open.
 

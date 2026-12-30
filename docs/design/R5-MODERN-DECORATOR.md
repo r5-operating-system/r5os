@@ -1,8 +1,9 @@
 # Brief: Default (R5 Modern), the round R5 decorator
 
 Status, 22 Nov 2026: steps 1 and 2 are on `main` (the window outline, PRs #4557 and #4559). Step 3 (the
-decorator `R5ModernDecorator`, its name in Appearance, hit testing on the round corners) is built on the
-branch `claude/r5-modern-decorator-aa4e66`, for the owner's review; `CHANGELOG.md` has what was tested.
+decorator `R5ModernDecorator`, its name in Appearance, hit testing on the round corners) is on `main` too
+(`distro/desktop/src/add-ons/decorators/R5ModernDecorator`; `docs/changelog/2026-W48.md` has what was
+tested). Kept as history.
 
 Owner decision, 22 Nov 2026. Design: Design canvas "R5 window decorators – mockup", board 4 "Soft"
 (https://claude.ai/artifact/GYVvNRWPUHqCnpKiwAZ1dD#artboard-Soft). Board 5 (button studies) was

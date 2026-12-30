@@ -45,12 +45,26 @@ class EventStream {
 		// SPDX-SnippetEnd
 
 		virtual bool GetNextEvent(BMessage** _event) = 0;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 DruSatori
+// SPDX-License-Identifier: MIT
+			// _event is NULL when there was none within the timeout
+		void SetEventTimeout(bigtime_t timeout) { fEventTimeout = timeout; }
+// SPDX-SnippetEnd
 		virtual status_t GetNextCursorPosition(BPoint& where,
 				bigtime_t timeout = B_INFINITE_TIMEOUT);
 
 		virtual status_t InsertEvent(BMessage* event) = 0;
 
 		virtual BMessage* PeekLatestMouseMoved() = 0;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 DruSatori
+// SPDX-License-Identifier: MIT
+
+	protected:
+		// only used by the event loop
+		bigtime_t fEventTimeout;
+// SPDX-SnippetEnd
 };
 
 

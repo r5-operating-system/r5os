@@ -266,7 +266,6 @@ Card::_OldJobsRun(const File* file) const
 void
 Card::_LoseCard()
 {
-	dprintf("%s: the card is off until the next start\n", fSettings.driver);
 	fLost = true;
 	fAllDirty = true;
 	for (File* file = fFiles; file != NULL; file = file->fNext)

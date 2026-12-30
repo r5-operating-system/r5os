@@ -50,11 +50,6 @@ msgstr "De schermmodus kon niet worden ingesteld.\n"
 
 #, fuzzy
 msgctxt "Settings: Display"
-msgid "R5 driver"
-msgstr "Stuurprogramma van R5"
-
-#, fuzzy
-msgctxt "Settings: Display"
 msgid "Colors:"
 msgstr "Kleuren:"
 
@@ -114,12 +109,6 @@ msgstr ""
 msgctxt "Settings: Display"
 msgid "%resolution% (recommended)"
 msgstr "%resolution% (aanbevolen)"
-
-#. For example: Intel driver (i915)
-#, fuzzy
-msgctxt "Settings: Display"
-msgid "%maker% driver (%driver%)"
-msgstr "Stuurprogramma van %maker% (%driver%)"
 
 #, fuzzy
 msgctxt "Settings: Display"

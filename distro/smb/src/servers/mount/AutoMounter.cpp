@@ -66,6 +66,11 @@
 // SPDX-SnippetEnd
 #include "MountServer.h"
 #include "NetworkShares.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "NetworkSharePassword.h"
+// SPDX-SnippetEnd
 
 #include "Utilities.h"
 
@@ -851,10 +856,14 @@ AutoMounter::ReadyToRun()
 
 	// The shares do not hold up anyone: they are mounted when they can be,
 	// which is not before there is a network.
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// And not before their person is signed in, see _UpdateVolumeOwners().
+	// SPDX-SnippetEnd
 	if (fNetworkShares != NULL) {
 		start_watching_network(B_WATCH_NETWORK_INTERFACE_CHANGES
 			| B_WATCH_NETWORK_LINK_CHANGES, this);
-		fNetworkShares->MountAtStartup();
 	}
 }
 
@@ -1204,14 +1213,17 @@ AutoMounter::_UpdateVolumeOwners()
 	// and unregistered (#4977), also when nobody is shown (Sign in). The
 	// person shown is always signed in; nobody signed in while someone is
 	// shown is a list that could not be read, and then nothing is done.
-	if (fDiskImages != NULL) {
+	// The network shares follow the same list (#5151).
+	if (fDiskImages != NULL)
 		fDiskImages->CleanUp();
-		if (count > 0 || !shown) {
-			int32 people = count;
-			if (shown)
-				signedIn[people++] = uid;
+	if (count > 0 || !shown) {
+		int32 people = count;
+		if (shown)
+			signedIn[people++] = uid;
+		if (fDiskImages != NULL)
 			fDiskImages->KeepSignedIn(signedIn, people);
-		}
+		if (fNetworkShares != NULL)
+			fNetworkShares->SetSignedIn(signedIn, people);
 	}
 
 	if (!shown)
@@ -1298,6 +1310,7 @@ AutoMounter::_AdminRequest(BMessage* request, const r5_admin_sender& sender,
 		case kRemoveNetworkShare:
 		case kMountNetworkShare:
 		case kUnmountNetworkShare:
+		case kReleaseNetworkShares:
 			if (self->fNetworkShares == NULL) {
 				reply->AddInt32("error", B_NO_INIT);
 				return;
@@ -1765,6 +1778,13 @@ AutoMounter::_SuggestMountFlags(const BPartition* partition, uint32* _flags)
 int
 main(int argc, char* argv[])
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (NetworkSharePassword::IsHelper(argc, argv))
+		return NetworkSharePassword::RunHelper();
+	// SPDX-SnippetEnd
+
 	AutoMounter app;
 
 	app.Run();

@@ -182,6 +182,20 @@ drop_line_array(BPrivate::LinkReceiver& link)
 		&& strcmp(info.name, "LinkSenderArea") == 0)
 		delete_area(area);
 }
+
+
+/*!	Whether a program may ask for \a count elements: with a count below 0 or
+	too large, new[] throws, also the nothrow one, and app_server stops.
+*/
+static inline bool
+valid_count(int32 count, size_t elementSize)
+{
+	return count > 0 && count <= (int32)(INT32_MAX / elementSize);
+}
+
+
+// Leaves room to terminate a string and to round up the size of its buffer.
+static const int32 kMaxStringLength = INT32_MAX - 64;
 // SPDX-SnippetEnd
 
 
@@ -2441,8 +2455,15 @@ fDesktop->LockSingleWindow();
 			link.Read<bool>(&inverse);
 
 			shape_data shape;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 			link.Read<int32>(&shape.opCount);
-			link.Read<int32>(&shape.ptCount);
+			if (link.Read<int32>(&shape.ptCount) != B_OK
+				|| !valid_count(shape.opCount, sizeof(uint32))
+				|| !valid_count(shape.ptCount, sizeof(BPoint)))
+				break;
+// SPDX-SnippetEnd
 			shape.opSize = shape.opCount * sizeof(uint32);
 			shape.ptSize = shape.ptCount * sizeof(BPoint);
 			shape.opList = new(nothrow) uint32[shape.opCount];
@@ -3241,7 +3262,13 @@ ServerWindow::_DispatchViewDrawingMessage(int32 code,
 			link.Read<BRect>(&polyFrame);
 			if (code == AS_STROKE_POLYGON)
 				link.Read<bool>(&isClosed);
-			link.Read<int32>(&pointCount);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (link.Read<int32>(&pointCount) != B_OK
+				|| !valid_count(pointCount, sizeof(BPoint)))
+				break;
+// SPDX-SnippetEnd
 
 			const SimpleTransform transform =
 				fCurrentView->PenToScreenTransform();
@@ -3269,7 +3296,13 @@ ServerWindow::_DispatchViewDrawingMessage(int32 code,
 			link.Read<BRect>(&polyFrame);
 			if (code == AS_STROKE_POLYGON_GRADIENT)
 				link.Read<bool>(&isClosed);
-			link.Read<int32>(&pointCount);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (link.Read<int32>(&pointCount) != B_OK
+				|| !valid_count(pointCount, sizeof(BPoint)))
+				break;
+// SPDX-SnippetEnd
 
 			const SimpleTransform transform =
 				fCurrentView->PenToScreenTransform();
@@ -3301,8 +3334,15 @@ ServerWindow::_DispatchViewDrawingMessage(int32 code,
 			int32 ptCount;
 
 			link.Read<BRect>(&shapeFrame);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 			link.Read<int32>(&opCount);
-			link.Read<int32>(&ptCount);
+			if (link.Read<int32>(&ptCount) != B_OK
+				|| !valid_count(opCount, sizeof(uint32))
+				|| !valid_count(ptCount, sizeof(BPoint)))
+				break;
+// SPDX-SnippetEnd
 
 			uint32* opList = new(nothrow) uint32[opCount];
 			BPoint* ptList = new(nothrow) BPoint[ptCount];
@@ -3340,8 +3380,15 @@ ServerWindow::_DispatchViewDrawingMessage(int32 code,
 			int32 ptCount;
 
 			link.Read<BRect>(&shapeFrame);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 			link.Read<int32>(&opCount);
-			link.Read<int32>(&ptCount);
+			if (link.Read<int32>(&ptCount) != B_OK
+				|| !valid_count(opCount, sizeof(uint32))
+				|| !valid_count(ptCount, sizeof(BPoint)))
+				break;
+// SPDX-SnippetEnd
 
 			uint32* opList = new(nothrow) uint32[opCount];
 			BPoint* ptList = new(nothrow) BPoint[ptCount];
@@ -3466,6 +3513,12 @@ ServerWindow::_DispatchViewDrawingMessage(int32 code,
 				|| info.stringLength <= 0) {
 				break;
 			}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (info.stringLength > kMaxStringLength)
+				break;
+// SPDX-SnippetEnd
 
 			// NOTE: Careful, the + 1 is for termination!
 			BStackOrHeapArray<char, 4096> string(
@@ -3503,10 +3556,22 @@ ServerWindow::_DispatchViewDrawingMessage(int32 code,
 			int32 stringLength;
 			if (link.Read<int32>(&stringLength) != B_OK || stringLength <= 0)
 				break;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (stringLength > kMaxStringLength)
+				break;
+// SPDX-SnippetEnd
 
 			int32 glyphCount;
 			if (link.Read<int32>(&glyphCount) != B_OK || glyphCount <= 0)
 				break;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (!valid_count(glyphCount, sizeof(BPoint)))
+				break;
+// SPDX-SnippetEnd
 
 			// NOTE: Careful, the + 1 is for termination!
 			BStackOrHeapArray<char, 512> string(
@@ -3898,7 +3963,13 @@ ServerWindow::_DispatchPictureMessage(int32 code, BPrivate::LinkReceiver& link)
 			link.Read<BRect>(&polyFrame);
 			if (code == AS_STROKE_POLYGON)
 				link.Read<bool>(&isClosed);
-			link.Read<int32>(&pointCount);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (link.Read<int32>(&pointCount) != B_OK
+				|| !valid_count(pointCount, sizeof(BPoint)))
+				break;
+// SPDX-SnippetEnd
 
 			BPoint* pointList = new(nothrow) BPoint[pointCount];
 			if (link.Read(pointList, pointCount * sizeof(BPoint)) >= B_OK) {
@@ -4037,7 +4108,13 @@ ServerWindow::_DispatchPictureMessage(int32 code, BPrivate::LinkReceiver& link)
 			link.Read<BRect>(&polyFrame);
 			if (code == AS_STROKE_POLYGON_GRADIENT)
 				link.Read<bool>(&isClosed);
-			link.Read<int32>(&pointCount);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (link.Read<int32>(&pointCount) != B_OK
+				|| !valid_count(pointCount, sizeof(BPoint)))
+				break;
+// SPDX-SnippetEnd
 
 			ArrayDeleter<BPoint> pointList(new(nothrow) BPoint[pointCount]);
 			if (link.Read(pointList.Get(), pointCount * sizeof(BPoint)) != B_OK)
@@ -4061,8 +4138,15 @@ ServerWindow::_DispatchPictureMessage(int32 code, BPrivate::LinkReceiver& link)
 			int32 ptCount;
 
 			link.Read<BRect>(&shapeFrame);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 			link.Read<int32>(&opCount);
-			link.Read<int32>(&ptCount);
+			if (link.Read<int32>(&ptCount) != B_OK
+				|| !valid_count(opCount, sizeof(uint32))
+				|| !valid_count(ptCount, sizeof(BPoint)))
+				break;
+// SPDX-SnippetEnd
 
 			ArrayDeleter<uint32> opList(new(std::nothrow) uint32[opCount]);
 			ArrayDeleter<BPoint> ptList(new(std::nothrow) BPoint[ptCount]);
@@ -4214,6 +4298,12 @@ ServerWindow::_DispatchPictureMessage(int32 code, BPrivate::LinkReceiver& link)
 			ViewDrawStringInfo info;
 			if (link.Read<ViewDrawStringInfo>(&info) != B_OK)
 				break;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (info.stringLength <= 0 || info.stringLength > kMaxStringLength)
+				break;
+// SPDX-SnippetEnd
 
 			char* string = (char*)malloc(info.stringLength + 1);
 			if (string == NULL)
@@ -4256,10 +4346,22 @@ ServerWindow::_DispatchPictureMessage(int32 code, BPrivate::LinkReceiver& link)
 			int32 stringLength;
 			if (link.Read<int32>(&stringLength) != B_OK || stringLength <= 0)
 				break;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (stringLength > kMaxStringLength)
+				break;
+// SPDX-SnippetEnd
 
 			int32 glyphCount;
 			if (link.Read<int32>(&glyphCount) != B_OK || glyphCount <= 0)
 				break;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (!valid_count(glyphCount, sizeof(BPoint)))
+				break;
+// SPDX-SnippetEnd
 
 			// NOTE: Careful, the + 1 is for termination!
 			BStackOrHeapArray<char, 512> string(
@@ -4309,8 +4411,15 @@ ServerWindow::_DispatchPictureMessage(int32 code, BPrivate::LinkReceiver& link)
 			int32 ptCount;
 
 			link.Read<BRect>(&shapeFrame);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 			link.Read<int32>(&opCount);
-			link.Read<int32>(&ptCount);
+			if (link.Read<int32>(&ptCount) != B_OK
+				|| !valid_count(opCount, sizeof(uint32))
+				|| !valid_count(ptCount, sizeof(BPoint)))
+				break;
+// SPDX-SnippetEnd
 
 			BStackOrHeapArray<uint32, 512> opList(opCount);
 			BStackOrHeapArray<BPoint, 512> ptList(ptCount);
@@ -4353,8 +4462,11 @@ ServerWindow::_DispatchPictureMessage(int32 code, BPrivate::LinkReceiver& link)
 				if (pictureToDraw != NULL) {
 					// We need to make a copy of the picture, since it can
 					// change after it has been drawn
-					BReference<ServerPicture> copy(App()->CreatePicture(pictureToDraw), true);
-					int32 subPictureIndex = picture->NestPicture(copy);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 DruSatori
+// SPDX-License-Identifier: MIT
+					int32 subPictureIndex = picture->NestCopy(pictureToDraw, App());
+// SPDX-SnippetEnd
 					if (subPictureIndex >= 0)
 						picture->WriteDrawPicture(where, subPictureIndex);
 				}
@@ -4403,8 +4515,11 @@ ServerWindow::_DispatchPictureMessage(int32 code, BPrivate::LinkReceiver& link)
 			if (pictureToClip != NULL) {
 				// We need to make a copy of the picture, since it can
 				// change after it has been drawn
-				BReference<ServerPicture> copy(App()->CreatePicture(pictureToClip), true);
-				int32 subPictureIndex = picture->NestPicture(copy);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 DruSatori
+// SPDX-License-Identifier: MIT
+				int32 subPictureIndex = picture->NestCopy(pictureToClip, App());
+// SPDX-SnippetEnd
 				if (subPictureIndex >= 0)
 					picture->WriteClipToPicture(subPictureIndex, where, inverse);
 			}
@@ -4428,8 +4543,15 @@ ServerWindow::_DispatchPictureMessage(int32 code, BPrivate::LinkReceiver& link)
 			link.Read<bool>(&inverse);
 
 			shape_data shape;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 			link.Read<int32>(&shape.opCount);
-			link.Read<int32>(&shape.ptCount);
+			if (link.Read<int32>(&shape.ptCount) != B_OK
+				|| !valid_count(shape.opCount, sizeof(uint32))
+				|| !valid_count(shape.ptCount, sizeof(BPoint)))
+				break;
+// SPDX-SnippetEnd
 			shape.opSize = shape.opCount * sizeof(uint32);
 			shape.ptSize = shape.ptCount * sizeof(BPoint);
 			shape.opList = new(nothrow) uint32[shape.opCount];
