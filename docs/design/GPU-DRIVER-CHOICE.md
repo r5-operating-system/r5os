@@ -2,7 +2,9 @@
 <!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors -->
 # R5's own graphics drivers, or Linux's
 
-Comparison, 28 Dec 2026. Step C1 of `docs/design/GPU-DRIVER-KIT.md`, decision 7. Desk work: nothing was built or started. The choice is the owner's and has not been made.
+**Chosen (owner, 29 Dec 2026):** the makers' own drivers from Linux inside an R5 driver, for Intel first and for AMD too, after the proof in `docs/design/GPU-LINUX-CORE.md` (sections 6 and 16; the limits are in `AGENTS.md`, "GPU"). This page is kept for the reasons.
+
+Comparison, 28 Dec 2026. Step C1 of `docs/design/GPU-DRIVER-KIT.md`, decision 7. Desk work: nothing was built or started. The choice was the owner's.
 
 The goal it is measured against (owner, 28 Dec 2026): a Linux stick gives data, the data goes into the AMD, Intel or NVIDIA driver, and the card works. As little work per card as possible, no borrowed laptops, and no licence that spoils R5.
 

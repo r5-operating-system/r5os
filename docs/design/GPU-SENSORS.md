@@ -2,7 +2,7 @@
 <!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors -->
 # GPU sensors: one way to read GPU temperatures on every card
 
-Design, 13 Dec 2026. Built the same day in one round (PR #5351, not booted yet); "As built" below lists where the code differs from this text and why. GitHub: #4716. The owner answered questions 1 to 10 on 13 Dec 2026 (table below). The owner then added GPU activity, ActivityMonitor, its fixes and its look, saw the mockup and answered questions 11 to 22 the same day. Every decision is in the table below.
+Design, 13 Dec 2026. Built the same day in one round (PR #5351; first run on a computer on 13 Dec 2026, `docs/changelog/2026-W50.md`); "As built" below lists where the code differs from this text and why. GitHub: #4716. The owner answered questions 1 to 10 on 13 Dec 2026 (table below). The owner then added GPU activity, ActivityMonitor, its fixes and its look, saw the mockup and answered questions 11 to 22 the same day. Every decision is in the table below.
 
 ## In plain words
 

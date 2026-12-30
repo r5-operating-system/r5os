@@ -3,7 +3,7 @@
 
 # Sendan: a native R5 email client (design)
 
-Status: design. The owner set the plan in question rounds on 9 Dec 2026 (round 1: the plan, round 2: the look of every window, feature parity, Graph). Nothing here is built. No code starts until the owner approves this document and the mockup (`mail-mockup/`).
+Status: design. The owner set the plan in question rounds on 9 Dec 2026 (round 1: the plan, round 2: the look of every window, feature parity, Graph). **Built since:** Sendan (`distro/apps/sendan`) and the Online accounts page (`distro/online`). Sendan is not in the menu yet, on purpose (owner, 19 Dec 2026).
 
 Sendan is R5's email program. It looks and feels a bit like Mail on Windows (folders, list and reading pane side by side), but it is built the BeOS way. Every message is a file on BFS with `MAIL:` attributes, so Tracker queries, the Deskbar and other programs keep working. Fetching and sending stay with Haiku's `mail_daemon`. Accounts live in one Settings page that the Cloud Kit can use later.
 

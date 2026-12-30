@@ -12,6 +12,24 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-30 - Documents: `docs/` says again what is in R5
+
+**Why.** The owner asked which documents still hold, checked against the code. Many said "design only, nothing is built" about things that shipped weeks ago, and some described R5 of early November.
+
+**What changed.**
+
+- **Brought up to date:** the roadmap, and the documents that were wrong about what is built, on by default or tested. Mostly a status line; the design under it stays as history. The contracts (`GRAPHICS.md`, `GPU-ARCHITECTURE.md`, `ICONS.md`, `LIBR5.md`, `SETTINGS.md`) got new status text only; nothing changed in the fixed GFX9 sections, except the path of one document.
+- **Moved to `docs/archive/`:** `GPU-M6`, `M13-PLAN`, `R5-VS-HAIKU`, `LADYBIRD-PORT`, `GPU-ROUND1-STICK1`, the brief `INSTALL-UPDATE`, and the first plan for Aomi (WebKit), which was in `AOMI.md`. What M13 left open is on #4501.
+- **Removed:** `AMD64-PROMPTS`, `REVIEW-PROMPTS`, `WEBSITE-IDEAS`, `briefs/drivers/rtsx`, and 213 old screenshots that no document, script or changelog names. They stay in git's history.
+- `POWER.md` had the section "The screens (26 Dec 2026)" twice. The older copy, which said that turning the display off does nothing on AMD, is gone.
+- One comment in the code and four in scripts name the new places. No code changed.
+
+**`AGENTS.md`** (the owner's go, 30 Dec 2026): there is a page Fonts and no page Appearance, four preference programs only open their page, the other R5 libraries are named, and two pointers say what is really there.
+
+**Limits.** Where no test is recorded, the document says so. Nothing was built or run for this.
+
+**Checked.** Links between the documents, the old paths in the whole tree, and `scripts/check-pr-policy.py`.
+
 ## 2026-12-30 - AMD's own driver knows every card from 2012 on, off by default
 
 **What was missing.** AMD's own driver was only looked at for the graphics chip of the test computer. For other cards R5 refused some questions, or gave a wrong answer (#6400).
