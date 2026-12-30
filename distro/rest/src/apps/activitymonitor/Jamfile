@@ -32,7 +32,7 @@ Application ActivityMonitor :
 		libr5power.so libr5ui.so
 		# The page Overview (docs/design/ACTIVITY-OVERVIEW.md): icons of the
 		# programs, the films that are decoded, Vulkan, and the list.
-		libr5icons.so libr5media.so libr5graphics.so libcolumnlistview.a
+		libcolumnlistview.a libr5icons.so libr5media.so libr5graphics.so
 		# SPDX-SnippetEnd
 	: ActivityMonitor.rdef
 ;
