@@ -46,7 +46,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 - Small dashes stayed in the volume slider where the knob had been. The round knob of R5 Modern is one pixel larger than `BSlider::ThumbFrame()` and has a shadow under it, and `BSlider::SetValue()` redrew only that frame. It now redraws two pixels more on each side. That is in `libbe`, so it holds for every slider with this knob. `BChannelSlider` always redraws everything.
 
-**Catalogs.** MediaPlayer, ShowImage, `libr5media.so` and `cast_server` are new in `distro/catalogs`, in Dutch, German and French. Haiku's translations are kept. The new texts are drafts, marked "Needs editing", so they stay English until someone checks them.
+**Catalogs.** MediaPlayer, ShowImage, `libr5media.so` and `cast_server` are new in `distro/catalogs`, in Dutch, German and French. Haiku's translations are kept. The new texts are drafts, marked "Needs editing", so they stay English until someone checks them. A text in a catalog may end in a space, such as "Error: ", so `scripts/check-pr-policy.py` lets that pass in a `.catkeys` file.
 
 **Limits.** Two windows, a song, and lock and log out while a film plays on the TV were not tried in R5 yet, and no real TV was contacted. Only files that the TV can play as they are: no `.mkv` or `.avi`. The film goes over the home network without encryption. No playlists on the TV, no subtitles. The design: `docs/design/CHROMECAST.md`.
 
