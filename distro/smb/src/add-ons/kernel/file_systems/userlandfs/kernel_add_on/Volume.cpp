@@ -1987,6 +1987,15 @@ Volume::ReadStat(void* node, struct stat* st)
 
 		error = B_OK;
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A server can run as a person (archivefs, smbfs), and a person can change
+	// what a program of theirs says. A file in here is never a program that
+	// runs as someone else, so nobody becomes uid 0 with one.
+	if (error == B_OK)
+		st->st_mode &= ~(S_ISUID | S_ISGID);
+	// SPDX-SnippetEnd
 	return error;
 }
 

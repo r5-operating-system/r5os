@@ -20,6 +20,7 @@
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 #include <AdminLock.h>
+#include <MountServer.h>
 #include <R5Admin.h>
 #include <r5_active_audio.h>
 #include <R5Security.h>
@@ -81,6 +82,7 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include <ctype.h>
+#include <dirent.h>
 // SPDX-SnippetEnd
 #include <errno.h>
 #include <fcntl.h>
@@ -195,6 +197,11 @@ team_named(const char* needle)
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 static void stop_teams_of_uid(uid_t uid);
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static void release_shares_of_uid(uid_t uid);
 // SPDX-SnippetEnd
 
 
@@ -1326,6 +1333,7 @@ LoginApp::TryLogin(BMessage* message)
 					// desktop 0 (the Sign in screen).
 					if (targetUid >= kMinPersonUid) {
 						_QuitUserAppsFor(targetUid);
+						release_shares_of_uid(targetUid);
 						stop_teams_of_uid(targetUid);
 					}
 					if (createdDesktop)
@@ -1628,6 +1636,9 @@ LoginApp::Logout(uid_t targetUid)
 		_WaitGoneFor("application/x-vnd.Be-TSKB", loggedOutUid);
 		// Issue #4642: what the roster does not list stops too. Only the
 		// uid of the person who logs out — never another signed-in person.
+		// Before that, their network shares: the server of a share runs as
+		// them (#5151).
+		release_shares_of_uid(loggedOutUid);
 		stop_teams_of_uid(loggedOutUid);
 	}
 
@@ -2783,6 +2794,66 @@ login_local_message(uint32 what)
 // only stops a person's uid, so nothing is kept by name any more.
 
 
+// Whether the person has a network share folder, and in "_mounted" whether one
+// of theirs is mounted. Reads the folder of uid 0 they are in, never a share:
+// its server may not answer.
+static bool
+has_share_folder(uid_t uid, bool& _mounted)
+{
+	_mounted = false;
+	bool found = false;
+	DIR* directory = opendir(kNetworkShareFolder);
+	if (directory == NULL)
+		return false;
+
+	struct stat st;
+	const BString prefix = BString() << (uint32)uid << "-";
+	if (fstat(dirfd(directory), &st) == 0) {
+		while (struct dirent* entry = readdir(directory)) {
+			if (strncmp(entry->d_name, prefix.String(), prefix.Length()) != 0)
+				continue;
+			found = true;
+			if (entry->d_dev != st.st_dev)
+				_mounted = true;
+		}
+	}
+	closedir(directory);
+	return found;
+}
+
+
+// Has the mount server unmount the network shares of someone who logs out
+// (#5151). When it does not get that done in time, the servers of the shares
+// are stopped with the person's other teams, and nobody can read them either.
+static void
+release_shares_of_uid(uid_t uid)
+{
+	bool mounted;
+	if (uid < kMinPersonUid || !has_share_folder(uid, mounted))
+		return;
+
+	BMessage request(kReleaseNetworkShares);
+	request.AddInt32("uid", (int32)uid);
+	BMessage reply;
+	status_t status = r5_admin_send(BMessenger(kMountServerSignature),
+		&request, &reply);
+	if (status == B_OK)
+		status = reply.GetInt32("error", B_ERROR);
+
+	const bigtime_t deadline = system_time() + 10000000LL;
+	while (status == B_OK && has_share_folder(uid, mounted) && mounted) {
+		if (system_time() >= deadline)
+			status = B_TIMED_OUT;
+		else
+			snooze(50000);
+	}
+	if (status != B_OK) {
+		r5_session_log("logout: network shares of uid %d: %s", (int)uid,
+			strerror(status));
+	}
+}
+
+
 // Stops every team of "uid" by the uid the kernel gives the team, not by
 // the roster: SIGTERM, then after a second kill_team(). Only that uid: a
 // person uid, never uid 0, never another signed-in person.
@@ -3266,6 +3337,7 @@ LoginApp::_PerformShutdown(bool reboot, bool confirm, uid_t requesterUid)
 		if (keepShownDesktop && pwd->pw_uid == requesterUid && !isGuest)
 			continue;
 		_QuitUserAppsFor(pwd->pw_uid);
+		release_shares_of_uid(pwd->pw_uid);
 		stop_teams_of_uid(pwd->pw_uid);
 		if (pwd->pw_uid == shownUid) {
 			_NotifySessionVisible(shownUid, false);

@@ -18,6 +18,12 @@ Addon smbfs :
 	[ MultiArchDefaultGristFiles libposix_error_mapper.a ]
 	libuserlandfs_fuse.so
 	be
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+	# r5_admin_become()
+	libr5admin.so
+# SPDX-SnippetEnd
 	$(TARGET_NETWORK_LIBS)
 	[ TargetLibstdc++ ]
 ;

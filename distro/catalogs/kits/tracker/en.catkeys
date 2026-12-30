@@ -1,4 +1,4 @@
-1	english	x-vnd.Haiku-libtracker	3693520404
+1	english	x-vnd.Haiku-libtracker	3165086935
 mounted	NetworkSharesSettings		mounted
 Created	ContainerWindow		Created
 Icon	AttributesView		Icon
@@ -41,6 +41,7 @@ Size	QueryPoseView		Size
 Disk mount	TrackerSettingsWindow		Disk mount
 For shares of Windows, Samba and NAS servers.	NetworkSharesSettings		For shares of Windows, Samba and NAS servers.
 Type	AttributesView		Type
+The password could not be read from your key store. Allow it when you are asked, or edit the share and enter the password again.	NetworkSharesSettings		The password could not be read from your key store. Allow it when you are asked, or edit the share and enter the password again.
 Error in regular expression:\n\n'%errstring'	PoseView		Error in regular expression:\n\n'%errstring'
 Small bitmap icon	AttributesView		Small bitmap icon
 Would you like to find a suitable application to open the file?	FSUtils		Would you like to find a suitable application to open the file?
@@ -158,6 +159,7 @@ All files and folders	FindPanel		All files and folders
 Add-ons	ContainerWindow		Add-ons
 Too many parenthesis.	libtracker		Too many parenthesis.
 Save query template:	FindPanel		Save query template:
+Your key store is not open, so the password could not be read.	NetworkSharesSettings		Your key store is not open, so the password could not be read.
 Increase size	ContainerWindow		Increase size
 \nShould this be fixed?	FSUtils		\nShould this be fixed?
 URL	Bookmark Query Columns		URL
@@ -248,8 +250,8 @@ Search	FindPanel		Search
 Modified:	InfoWindow		Modified:
 Cancel	FilePanelPriv		Cancel
 Sorry, you cannot edit that attribute.	WidgetAttributeText		Sorry, you cannot edit that attribute.
-Memory pointer	AttributesView		Memory pointer
 Cancel	OpenWithWindow		Cancel
+Memory pointer	AttributesView		Memory pointer
 Files cannot be moved or deleted from a read-only volume.	PoseView		Files cannot be moved or deleted from a read-only volume.
 There was an error deleting \"%name\":\n\t%error	FSUtils		There was an error deleting \"%name\":\n\t%error
 Resize to fit	ContainerWindow		Resize to fit
@@ -296,6 +298,7 @@ Finish: after several years	StatusWindow		Finish: after several years
 Favorites	FilePanelPriv		Favorites
 Point	AttributesView		Point
 You can't move or copy items to read-only volumes.	PoseView		You can't move or copy items to read-only volumes.
+The answers are not signed correctly. They may not come from the server itself.	NetworkSharesSettings		The answers are not signed correctly. They may not come from the server itself.
 home	B_USER_DIRECTORY		home
 Tracker New Templates	B_USER_SETTINGS_DIRECTORY/Tracker/Tracker New Templates		Tracker New Templates
 Disk mounting during boot	AutoMounterSettings		Disk mounting during boot
@@ -489,6 +492,7 @@ Mount	NetworkSharesSettings		Mount
 Close all	ContainerWindow		Close all
 Paused: click to resume or stop	StatusWindow		Paused: click to resume or stop
 Name	QueryPoseView		Name
+The password could not be put in your key store.	NetworkSharesSettings		The password could not be put in your key store.
 Error %error loading add-On %name.	ContainerWindow		Error %error loading add-On %name.
 Does not handle file	OpenWithWindow		Does not handle file
 E-mail	Person Query Columns		E-mail

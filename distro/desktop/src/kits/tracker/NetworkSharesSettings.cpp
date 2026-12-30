@@ -35,6 +35,7 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include "MountServerRequest.h"
+#include "NetworkShareRequest.h"
 // SPDX-SnippetEnd
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -119,6 +120,13 @@ describe_error(status_t error)
 		case EBADMSG:
 			return B_TRANSLATE("The answers are not signed correctly. They may "
 				"not come from the server itself.");
+		case B_NO_INIT:
+			return B_TRANSLATE("Your key store is not open, so the password "
+				"could not be read.");
+		case B_CANCELED:
+			return B_TRANSLATE("The password could not be read from your key "
+				"store. Allow it when you are asked, or edit the share and "
+				"enter the password again.");
 		// SPDX-SnippetEnd
 	}
 
@@ -369,8 +377,24 @@ NetworkSharesSettingsView::MessageReceived(BMessage* message)
 				B_TRANSLATE("Cancel"), B_TRANSLATE("Remove"), NULL,
 				B_WIDTH_AS_USUAL, B_WARNING_ALERT);
 			alert->SetShortcut(0, B_ESCAPE);
-			if (alert->Go() == 1)
-				_Send(kRemoveNetworkShare, share.GetInt32("id", -1));
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (alert->Go() != 1)
+				break;
+
+			// its password goes too (#5151)
+			BMessage request(kRemoveNetworkShare);
+			request.AddInt32("id", share.GetInt32("id", -1));
+			if (NetworkShareRequest::Start(request, &share, NULL,
+					BMessenger(this)) != B_OK) {
+				fStatusView->SetText(
+					B_TRANSLATE("The mount server could not be contacted."));
+				break;
+			}
+			fBusy = share.GetInt32("id", -1);
+			_ShowSelection();
+			// SPDX-SnippetEnd
 			break;
 		}
 
@@ -466,10 +490,17 @@ NetworkSharesSettingsView::_HandleReply(const BMessage* reply)
 		}
 		text.ReplaceFirst("%name%", reply->GetString("name", ""));
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		if (request == kMountNetworkShare)
 			text << "\n\n" << describe_error(error);
-		else
+		else if (reply->GetBool("key store", false)) {
+			text << "\n\n" << B_TRANSLATE("The password could not be put in "
+				"your key store.");
+		} else
 			text << "\n\n" << strerror(error);
+		// SPDX-SnippetEnd
 
 		BAlert* alert = new BAlert(B_TRANSLATE("Network shares"), text,
 			B_TRANSLATE("OK"), NULL, NULL, B_WIDTH_AS_USUAL, B_STOP_ALERT);
@@ -665,6 +696,11 @@ NetworkShareWindow::NetworkShareWindow(BWindow* parent, const BMessage* share,
 	fStartupCheckBox->SetValue(B_CONTROL_ON);
 
 	if (share != NULL) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		fShare = *share;
+		// SPDX-SnippetEnd
 		fID = share->GetInt32("id", -1);
 		fPath = share->GetString("path", "");
 
@@ -824,10 +860,6 @@ NetworkShareWindow::_Save()
 	request.AddString("name", fNameControl->Text());
 	request.AddString("user", fUserControl->Text());
 	request.AddString("domain", fDomainControl->Text());
-	// Only one that was entered: that none is shown does not mean there is
-	// none, the mount server may not have got to know yet.
-	if (fPasswordEdited)
-		request.AddString("password", fPasswordControl->Text());
 	request.AddBool("mount at startup",
 		fStartupCheckBox->Value() == B_CONTROL_ON);
 	request.AddBool("read only", fReadOnlyCheckBox->Value() == B_CONTROL_ON);
@@ -840,10 +872,12 @@ NetworkShareWindow::_Save()
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	// on the mount server's admin port (root services audit R11); the
-	// answer goes to the list
-	if (send_mount_server_request_async(request, NULL, &fTarget) != B_OK) {
-	// SPDX-SnippetEnd
+	// The password goes to the person's key store, the rest to the mount
+	// server (#5151). The answer goes to the list. A password only when one
+	// was entered: the field is empty when there is one, too.
+	if (NetworkShareRequest::Start(request, fID >= 0 ? &fShare : NULL,
+			fPasswordEdited ? fPasswordControl->Text() : NULL, fTarget)
+				!= B_OK) {
 		BAlert* alert = new BAlert(B_TRANSLATE("Network shares"),
 			B_TRANSLATE("The mount server could not be contacted."),
 			B_TRANSLATE("OK"), NULL, NULL, B_WIDTH_AS_USUAL, B_STOP_ALERT);
@@ -851,6 +885,7 @@ NetworkShareWindow::_Save()
 		alert->Go(NULL);
 		return;
 	}
+	// SPDX-SnippetEnd
 
 	PostMessage(B_QUIT_REQUESTED);
 }

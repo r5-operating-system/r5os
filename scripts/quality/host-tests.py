@@ -129,6 +129,7 @@ HOST_TESTS = [
         "distro/graphics/src/bin/r5-gpu-selftest"]),
     ("scripts/test-airplay-connections.cpp", ["distro/airplay"]),
     ("scripts/test-compose-period.cpp", []),
+    ("scripts/test-network-share-rules.cpp", []),
     ("scripts/test-dhcp-timing.cpp", ["distro/rest/src/servers/net"]),
     ("scripts/test-disk-errors.cpp", [
         ".",
