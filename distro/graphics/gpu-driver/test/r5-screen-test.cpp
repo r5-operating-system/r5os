@@ -1214,7 +1214,9 @@ wait_for_desktop()
 int
 main(int argc, char** argv)
 {
-	if (argc != 2) {
+	// BRoster takes a program without a file type for a document, and adds its path
+	// behind the arguments of the launch job.
+	if (argc < 2) {
 		fprintf(stderr, "usage: r5-screen-test <log file>\n");
 		return 2;
 	}
