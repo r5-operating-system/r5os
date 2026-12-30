@@ -62,6 +62,10 @@ BUILT = {
         f"{GENERATED}/objects/haiku/x86_64/release/add-ons/kernel/drivers/graphics/radeon_hd/radeon_hd",
         "add-ons/kernel/drivers/dev/graphics/radeon_hd",
     ),
+    "intel_gpu": (
+        f"{GENERATED}/objects/haiku/x86_64/release/add-ons/kernel/drivers/graphics/intel_gpu/intel_gpu",
+        "add-ons/kernel/drivers/dev/graphics/intel_gpu",
+    ),
     "app_server": (
         f"{GENERATED}/objects/haiku/x86_64/release/servers/app/app_server",
         "servers/app_server",
@@ -431,6 +435,9 @@ PERF1_CHECK = {"R2": "m10 2", "R3": "m10 3", "done": "m10 1"}
 P6_HP1 = b"gpu_debug true\ngpu_p6_boot 1\n"
 # What plant-m10-stick.sh p6x1h plants as the HP's start h1 (stick 10).
 P6_HP_H1 = b"gpu_debug true\ngpu_p6_boot h1\n"
+# The stick for AMD's own driver (plant-m10-stick.sh amd).
+AMD_MAKER = (b"gpu_maker_core true\ngpu_debug true\ngpu_present false\n"
+    b"gpu_opengl false\ngpu_compositor false\n")
 # The I8 stick (plant-m10-stick.sh i8): the AMD laptop's start, and the
 # Intel laptop's starts 1 to 6 as boot-next writes them
 I8_HP = b"gpu_debug true\ngpu_i8_boot r\n"
@@ -1167,6 +1174,71 @@ def check_i8_boots(commit: str) -> None:
     print("i8 starts r and 1 to 6 ok")
 
 
+# What plant-m10-stick.sh maker, video and hang plant for Intel's own driver, and
+# the line that video, and hang with HANG_VIDEO=1, add.
+INTEL_MAKER = ["gpu_maker_core true", "gpu_debug true", "intel_ring false",
+    "intel_fence false", "intel_kernel false", "gpu_present true",
+    "gpu_opengl true", "gpu_compositor true"]
+INTEL_MAKER_VIDEO = "gpu_maker_video true"
+
+
+# the functions that a driver shows
+DRIVER_HOOKS = {"api_version", "find_device", "init_driver", "init_hardware",
+    "publish_devices", "uninit_driver"}
+NM = f"{GENERATED}/cross-tools-x86_64/bin/x86_64-unknown-haiku-nm"
+
+
+def check_intel_gpu(out: str) -> None:
+    """Intel's own driver in the image belongs to the kernel there:
+    it was made after that kernel, and the kernel has every name that it asks
+    for. check_image() compared it with the one of the last build already."""
+    built, relative = BUILT["intel_gpu"]
+    linked = f"{GENERATED}/objects/haiku/x86_64/release/system/kernel/kernel.so"
+    wsl(f"test ! '{linked}' -nt '{built}' "
+        "|| { echo 'intel_gpu is older than the kernel of the last build'; exit 1; }")
+
+    def names(path: str, which: str) -> dict[str, str]:
+        found = {}
+        for line in wsl(f"'{NM}' -D {which} '{path}'").splitlines():
+            kind, name = line.split()[-2:]
+            found[name.split("@")[0]] = kind
+        return found
+
+    driver = f"{out}/haiku/{relative}"
+    kernel = names(f"{out}/haiku/kernel_x86_64", "--defined-only")
+    asked = [name for name, kind in names(driver, "--undefined-only").items()
+        if kind == "U"]
+    if len(kernel) < 1000 or not asked:
+        die(f"cannot read the names: kernel {len(kernel)}, intel_gpu {len(asked)}")
+    missing = sorted(name for name in asked if name not in kernel)
+    if missing:
+        die(f"intel_gpu does not belong to this kernel, which has no {missing}")
+    shown = {name for name in names(driver, "--defined-only")
+        if not name.startswith("_gSharedObject")}
+    if shown != DRIVER_HOOKS:
+        die(f"intel_gpu shows {sorted(shown)}")
+    print(f"intel_gpu belongs to the kernel: {len(asked)} names of it")
+
+
+def check_maker(commit: str) -> None:
+    """The settings of the stick for Intel's own driver. radeon_hd is the usual
+    one there, which check_image() compares."""
+    plant = blob(commit, "scripts/plant-m10-stick.sh").decode().replace("\r\n", "\n")
+    block = plant.split("\nmaker|video|hang)", 1)[1].split("\n\t;;", 1)[0]
+    planted = block.split("printf '%s\\n' ", 1)[1].split(" > ", 1)[0]
+    lines = [line.replace("~", " ") for line in
+        planted.replace("\\\n", " ").replace("\\ ", "~").split()]
+    if lines != INTEL_MAKER:
+        die(f"plant-m10-stick.sh hang plants {lines}, want {INTEL_MAKER}")
+    video = ('if [ "$1" = video ] || [ -n "${HANG_VIDEO:-}" ]; then\n'
+        f"\t\techo '{INTEL_MAKER_VIDEO}' >> \"$STAGE/intel_extreme\"\n")
+    if video not in block:
+        die(f"plant-m10-stick.sh: HANG_VIDEO does not add '{INTEL_MAKER_VIDEO}'")
+    if "boot/radeon_hd" not in block:
+        die("plant-m10-stick.sh hang does not plant the usual radeon_hd")
+    print("maker, video and hang settings ok")
+
+
 def check_p7(commit: str, stage: Path) -> None:
     """#5567 P6 stick: "plant-m10-stick.sh p7" plants the HP's p7h only
     (h1 with every P6 switch on and gpu_debug; P6 on Intel is off, #5649).
@@ -1664,6 +1736,8 @@ def check_image(commit: str, iso: str) -> None:
         print(f"home radeon_hd {settings} (p6 start HP h1)")
     elif settings == sha256(I8_HP):
         print(f"home radeon_hd {settings} (I8 stick, AMD start r)")
+    elif settings == sha256(AMD_MAKER):
+        print(f"home radeon_hd {settings} (AMD's own driver)")
     elif settings == sha256(P6_HP_P7H):
         print(f"home radeon_hd {settings} (p7 start HP p7h)")
     elif settings != wanted:
@@ -1679,6 +1753,7 @@ def check_image(commit: str, iso: str) -> None:
         if key not in kernel or kernel[kernel.index(key) + 1] != value:
             die(f"planted kernel settings have no {key} {value}: {kernel}")
     print("home kernel syslog_buffer_size 262144")
+    check_intel_gpu(out)
     check_m11_image(out)
 
 
@@ -1722,6 +1797,7 @@ def main() -> int:
     check_perf1_boots(commit)
     check_p6_boots(commit)
     check_i8_boots(commit)
+    check_maker(commit)
     if sys.argv[1] == "--paper":
         # M11: the lines and the settings per boot, before an image exists.
         print(f"pre-stick paper ok {commit}")
