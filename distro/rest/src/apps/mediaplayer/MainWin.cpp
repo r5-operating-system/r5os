@@ -657,7 +657,7 @@ MainWin::MessageReceived(BMessage* msg)
 			break;
 		case B_SOME_APP_QUIT:
 			if (fCastSession >= 0 && strcmp(msg->GetString("be:signature", ""),
-					kCastServerSignature) == 0) {
+					kCastServerSignature) == 0 && !_IsCastAlive()) {
 				BString text(B_TRANSLATE("%device% can't be reached"));
 				text.ReplaceFirst("%device%", fCastDevice.Name());
 				_CastFailed(text, true);
@@ -3237,7 +3237,32 @@ MainWin::_ChooseCastDevice()
 		fCastRequest->SetParent(this);
 	}
 	// Brings the window to the front when it is open.
-	fCastRequest->Go(new BInvoker(new BMessage(M_CAST_CHOSEN), this));
+	const status_t status = fCastRequest->Go(
+		new BInvoker(new BMessage(M_CAST_CHOSEN), this));
+	if (status == B_OK || status == B_BUSY)
+		return;
+	// No answer comes.
+	delete fCastRequest;
+	fCastRequest = NULL;
+	BString text(B_TRANSLATE("This file can't be played on another device."));
+	text << "\n" << strerror(status);
+	BAlert* alert = new BAlert(B_TRANSLATE("Play on"), text,
+		B_TRANSLATE("OK"), NULL, NULL, B_WIDTH_AS_USUAL, B_WARNING_ALERT);
+	alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
+	alert->Go(NULL);
+}
+
+
+/*!	Another cast_server quit than the one that has our file, when this file is
+	still on the TV. One that is too busy to answer has not quit.
+*/
+bool
+MainWin::_IsCastAlive()
+{
+	BCastKit::BCastStatus status;
+	const status_t result = fCastPlayer.GetStatus(&status, 500000);
+	return result == B_TIMED_OUT || result == B_WOULD_BLOCK
+		|| (result == B_OK && status.Session() == fCastSession);
 }
 
 

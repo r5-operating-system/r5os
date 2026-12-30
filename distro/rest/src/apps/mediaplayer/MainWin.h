@@ -153,6 +153,7 @@ private:
 			// "Play on" (docs/design/CHROMECAST.md)
 			bool				_GetCastRef(entry_ref& ref);
 			void				_ChooseCastDevice();
+			bool				_IsCastAlive();
 			void				_CastDeviceChosen(BMessage* message);
 			void				_CastFrom(bigtime_t position);
 			void				_CastStatusChanged(BMessage* message);

@@ -189,8 +189,10 @@ public:
 			status_t			SetMuted(bool muted);
 			status_t			Stop();
 
-			// B_NAME_NOT_FOUND: no TV plays.
-			status_t			GetStatus(BCastStatus* status);
+			// B_NAME_NOT_FOUND: no TV plays. "timeout" is for each of the two
+			// questions that this takes; a menu gives a short one.
+			status_t			GetStatus(BCastStatus* status,
+									bigtime_t timeout = 3000000);
 
 			// The target gets B_CAST_STATUS_CHANGED until cast_server quits,
 			// which it does some seconds after the TV is done.
@@ -205,7 +207,8 @@ private:
 			BCastPlayer&		operator=(const BCastPlayer&);
 
 			status_t			_Post(BMessage& request);
-			status_t			_Call(BMessage& request, BMessage& reply);
+			status_t			_Call(BMessage& request, BMessage& reply,
+									bigtime_t timeout);
 
 			uint32				_reserved[4];
 };

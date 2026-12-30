@@ -512,12 +512,15 @@ BCastRequest::Go(BInvoker* invoker)
 	// The request takes the invoker in every case, like BAlert::Go().
 	status_t status = InitCheck();
 	if (status == B_OK && fWindow.IsValid()) {
-		BLooper* looper = NULL;
-		fWindow.Target(&looper);
-		BWindow* window = dynamic_cast<BWindow*>(looper);
-		if (window != NULL && window->LockWithTimeout(500000) == B_OK) {
-			window->Activate();
-			window->Unlock();
+		// Locked first: the window may close itself at any moment.
+		if (fWindow.LockTargetWithTimeout(500000) == B_OK) {
+			BLooper* looper = NULL;
+			fWindow.Target(&looper);
+			BWindow* window = dynamic_cast<BWindow*>(looper);
+			if (window != NULL)
+				window->Activate();
+			if (looper != NULL)
+				looper->Unlock();
 		}
 		status = B_BUSY;
 	}

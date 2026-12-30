@@ -163,7 +163,7 @@ private:
 	{
 		BCastKit::BCastPlayer player;
 		BCastKit::BCastStatus status;
-		if (player.GetStatus(&status) != B_OK || !status.IsActive())
+		if (player.GetStatus(&status, 300000) != B_OK || !status.IsActive())
 			return;
 		BString name(status.DeviceName());
 		AddItem(new HeadingItem(name.TruncateChars(kMaxLabelLength)));

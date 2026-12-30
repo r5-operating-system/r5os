@@ -38,6 +38,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <math.h>
+#include <signal.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
@@ -127,7 +128,9 @@ private:
 	static	void				_HandleRequest(BMessage* request,
 									const r5_admin_sender& sender,
 									BMessage* reply, void* self);
-			status_t			_Load(BMessage* request, BMessage* reply);
+	static	status_t			_OpenFile(BMessage* request, CastFile*& _file);
+			status_t			_Load(BMessage* request, CastFile* file,
+									BMessage* reply);
 			void				_Watch(BMessage* request, bool watch);
 			void				_Tell();
 			void				_LookAtSession();
@@ -281,12 +284,17 @@ CastServer::_HandleRequest(BMessage* request, const r5_admin_sender& sender,
 		return;
 	}
 	CastServer* self = (CastServer*)_self;
+	// Without the lock: a disk that does not answer must not hold up the rest.
+	CastFile* file = NULL;
+	status_t status = B_OK;
+	if (request->what == kMsgCastLoad)
+		status = _OpenFile(request, file);
 	BAutolock _(self->fLock);
 
-	status_t status = B_OK;
 	switch (request->what) {
 		case kMsgCastLoad:
-			status = self->_Load(request, reply);
+			if (status == B_OK)
+				status = self->_Load(request, file, reply);
 			break;
 		case kMsgCastWatch:
 		case kMsgCastUnwatch:
@@ -318,29 +326,20 @@ CastServer::_HandleRequest(BMessage* request, const r5_admin_sender& sender,
 }
 
 
-status_t
-CastServer::_Load(BMessage* request, BMessage* reply)
+/*static*/ status_t
+CastServer::_OpenFile(BMessage* request, CastFile*& _file)
 {
-	if (fQuitting)
-		return B_SHUTTING_DOWN;
-	BMessage archive;
 	entry_ref ref;
 	const char* type;
-	if (request->FindMessage("device", &archive) != B_OK
-		|| request->FindRef("refs", &ref) != B_OK
+	if (request->FindRef("refs", &ref) != B_OK
 		|| request->FindString("type", &type) != B_OK) {
 		return B_BAD_VALUE;
 	}
-	const BCastDevice device(archive);
-	status_t status = device.InitCheck();
-	if (status != B_OK)
-		return status;
-
 	// The name of the type goes into a header of the file server.
 	if (strpbrk(type, "\r\n") != NULL)
 		return B_BAD_VALUE;
 	BPath path;
-	status = BEntry(&ref, true).GetPath(&path);
+	status_t status = BEntry(&ref, true).GetPath(&path);
 	if (status != B_OK)
 		return status;
 	CastFile* file = new(std::nothrow) CastFile;
@@ -355,6 +354,25 @@ CastServer::_Load(BMessage* request, BMessage* reply)
 	file->type = type;
 	file->title = request->GetString("title", ref.name);
 	file->position = request->GetInt64("position", 0);
+	_file = file;
+	return B_OK;
+}
+
+
+/*!	With the lock held. Takes the file. */
+status_t
+CastServer::_Load(BMessage* request, CastFile* file, BMessage* reply)
+{
+	BMessage archive;
+	status_t status = fQuitting ? B_SHUTTING_DOWN
+		: request->FindMessage("device", &archive);
+	const BCastDevice device(archive);
+	if (status == B_OK)
+		status = device.InitCheck();
+	if (status != B_OK) {
+		delete file;
+		return status;
+	}
 	file->session = ++fLastID;
 
 	if (fSession != NULL && fSession->CanLoad()
@@ -428,7 +446,7 @@ CastServer::_Tell()
 void
 CastServer::_LookAtSession()
 {
-	BAutolock _(fLock);
+	BAutolock locker(fLock);
 	_DeleteOld(false);
 	if (fSession == NULL)
 		return;
@@ -437,8 +455,14 @@ CastServer::_LookAtSession()
 	BMessage message;
 	fSession->GetStatus(&message);
 	const bool active = BCastStatus(message).IsActive() && !fSession->IsGone();
-	if (active) {
+	const bool gone = fSession->IsGone();
+	if (active)
 		fIdleSince = -1;
+	else if (!gone && fIdleSince < 0)
+		fIdleSince = system_time();
+	// The rest asks another server, and only this thread uses fHold.
+	locker.Unlock();
+	if (active) {
 		if (fHold == NULL) {
 			// The screen may go off, but the TV needs this computer.
 			fHold = new(std::nothrow) BPowerKit::BPowerHold(B_HOLD_SYSTEM_AWAKE,
@@ -448,11 +472,10 @@ CastServer::_LookAtSession()
 	}
 	delete fHold;
 	fHold = NULL;
-	if (fSession->IsGone()) {
+	if (gone) {
 		// Who watches has the last status already.
 		PostMessage(kMsgQuitWhenIdle);
-	} else if (fIdleSince < 0)
-		fIdleSince = system_time();
+	}
 }
 
 
@@ -479,6 +502,10 @@ main()
 			"in\n");
 		return 1;
 	}
+	// A TV that is gone must not end the server: OpenSSL writes to its socket
+	// without MSG_NOSIGNAL.
+	signal(SIGPIPE, SIG_IGN);
+
 	CastServer server;
 	server.Run();
 	return 0;

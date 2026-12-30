@@ -503,7 +503,8 @@ void BCastStatus::_ReservedCastStatus2() {}
 	is never handed to somebody else's server.
 */
 static status_t
-find_server(BMessenger& _server, port_id& _port)
+find_server(BMessenger& _server, port_id& _port,
+	bigtime_t timeout = kRequestTimeout)
 {
 	const team_id team = be_roster->TeamFor(kCastServerSignature);
 	if (team < 0)
@@ -517,8 +518,7 @@ find_server(BMessenger& _server, port_id& _port)
 		return B_NAME_NOT_FOUND;
 	BMessage request(kR5AdminPortRequest);
 	BMessage reply;
-	status_t status = _server.SendMessage(&request, &reply, kRequestTimeout,
-		kRequestTimeout);
+	status_t status = _server.SendMessage(&request, &reply, timeout, timeout);
 	if (status != B_OK)
 		return status;
 	_port = reply.GetInt32("port", -1);
@@ -584,7 +584,7 @@ BCastPlayer::Load(const BCastDevice& device, const entry_ref& ref,
 	const bigtime_t end = system_time() + kStartTimeout;
 	BMessage reply;
 	do {
-		status = _Call(request, reply);
+		status = _Call(request, reply, kRequestTimeout);
 		if (status == B_OK)
 			status = reply.GetInt32("error", B_ERROR);
 		else if (status != B_TIMED_OUT && status != B_NO_MEMORY)
@@ -596,6 +596,11 @@ BCastPlayer::Load(const BCastDevice& device, const entry_ref& ref,
 			return launched;
 		snooze(50000);
 	} while (system_time() < end);
+	if (status == B_TIMED_OUT) {
+		// The disk of the file does not answer. The server may still get to it:
+		// then the TV must not play what the caller gave up on.
+		Stop();
+	}
 	if (status == B_OK && _session != NULL)
 		*_session = reply.GetInt32("session", -1);
 	return status;
@@ -654,13 +659,13 @@ BCastPlayer::Stop()
 
 
 status_t
-BCastPlayer::GetStatus(BCastStatus* status)
+BCastPlayer::GetStatus(BCastStatus* status, bigtime_t timeout)
 {
 	if (status == NULL)
 		return B_BAD_VALUE;
 	BMessage request(kMsgCastGetStatus);
 	BMessage reply;
-	status_t result = _Call(request, reply);
+	status_t result = _Call(request, reply, timeout);
 	if (result == B_OK)
 		result = reply.GetInt32("error", B_ERROR);
 	if (result == B_OK)
@@ -700,15 +705,15 @@ BCastPlayer::_Post(BMessage& request)
 
 
 status_t
-BCastPlayer::_Call(BMessage& request, BMessage& reply)
+BCastPlayer::_Call(BMessage& request, BMessage& reply, bigtime_t timeout)
 {
 	BMessenger server;
 	port_id port;
-	status_t status = find_server(server, port);
+	status_t status = find_server(server, port, timeout);
 	if (status != B_OK)
 		return status;
 	return r5_admin_wire_call(port, server.Team(), &request, &reply,
-		kRequestTimeout, NULL);
+		timeout, NULL);
 }
 
 

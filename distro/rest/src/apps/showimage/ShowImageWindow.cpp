@@ -1894,7 +1894,16 @@ ShowImageWindow::_ChooseCastDevice()
 		fCastRequest->SetParent(this);
 	}
 	// Brings the window to the front when it is open.
-	fCastRequest->Go(new BInvoker(new BMessage(kMsgPlayOnChosen), this));
+	const status_t status = fCastRequest->Go(
+		new BInvoker(new BMessage(kMsgPlayOnChosen), this));
+	if (status == B_OK || status == B_BUSY)
+		return;
+	// No answer comes.
+	delete fCastRequest;
+	fCastRequest = NULL;
+	BString text(B_TRANSLATE("This file can't be played on another device."));
+	text << "\n" << strerror(status);
+	_CastFailed(text);
 }
 
 
