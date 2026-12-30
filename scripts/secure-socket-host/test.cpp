@@ -178,6 +178,9 @@ main()
 			"192.0.2.1.nip.example"},
 		{"192.0.2", "x", "IP:192.0.0.2", false, "192.0.2"},
 		{"[]", "x", "IP:192.0.2.1", false, "[]"},
+		// getaddrinfo() reads this as .8: OpenSSL must not take it for .10
+		{"192.0.2.010", "x", "IP:192.0.2.10", false, "192.0.2.010"},
+		{"192.0.2.010", "x", "IP:192.0.2.8", false, "192.0.2.010"},
 	};
 
 	int failures = 0;

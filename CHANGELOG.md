@@ -22,9 +22,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 Ported from RenkuOS pull request 2388 by Ian Dumych. In R5 it is a function of its own, so that it can be tested apart.
 
-**Tested.** On a PC, `scripts/test-secure-socket.sh` (new) makes 20 TLS connections in memory with the real OpenSSL and certificates made for the test: addresses, names, and names that look like an address. All 20 go as they should; the code from before this change gets 11 of them wrong. The changed file compiles with R5's compiler.
+**Tested.** On a PC, `scripts/test-secure-socket.sh` (new) makes 22 TLS connections in memory with the real OpenSSL and certificates made for the test: addresses, names, and names that look like an address. All 22 go as they should; the code from before this change gets 11 of them wrong. The changed file compiles with R5's compiler.
 
 **Limits.** Not run in R5 yet, and not tried with a real router or NAS. A `BNetworkAddress` that was made from a bare socket address has no host name, and then no name or address is checked, as before.
+
+- A server at home whose certificate comes from an authority of its own, and has the address only as a name, worked before when that authority was installed. It needs a certificate with the address in it now.
+- A printer over `ipps://` that was added by its address is refused when it also sends the certificate of its own authority, and its own certificate has the address only as a name. R5 then sees two certificates without a known authority and keeps only one per printer, on purpose (#5273). "Trust new certificate" does not help there. A printer that made its certificate itself works as before.
+- An address with a port in the host name, and an IPv6 address in an URL, fail for another reason that was already there (#6489).
 
 ## 2026-12-30 - Video by AMD's own driver, off by default
 
