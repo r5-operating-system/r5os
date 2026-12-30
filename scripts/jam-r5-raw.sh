@@ -113,5 +113,11 @@ if [[ "$jam_exit" -eq 0 ]]; then
 		echo loader_mark_exit=1
 		exit 1
 	fi
+	# An interrupt saves only the x87 and SSE registers (#6451).
+	if [[ ${#extra[@]} -eq 0 ]] \
+			&& ! HAIKU="$HAIKU" bash "$WIN/scripts/check-kernel-avx.sh"; then
+		echo kernel_avx_exit=1
+		exit 1
+	fi
 fi
 exit "$jam_exit"

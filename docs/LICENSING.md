@@ -240,6 +240,15 @@ The same as for Intel, with these differences. **No file of Linux's `amdgpu` is 
 4. **Firmware.** Every AMD card needs AMD's firmware, under AMD's own licence. Which files, and whether R5 may ship them, is in `AMD-START.md`; the four that R5 does not have wait for the owner's yes.
 5. **umr's list of registers.** `distro/third_party/umr/dcn_4_1_0.reg`, from https://gitlab.freedesktop.org/tomstdenis/umr, commit `5ff3c0504af2`. MIT, copyright 2017 Advanced Micro Devices, Inc. Data, unmodified, read by a script when the driver is built. The notice stays with it; there is no source to offer. MIT goes with the rest of the driver.
 
+### Linux graphics core, Intel's `xe` (GPU Driver Kit), report of 30 Dec 2026
+
+The same as for Intel's `i915`, with these differences. **No file of Linux's `xe` is in the repository or in an image.**
+
+1. **Source and list.** The same Linux 7.3.11; `docs/design/gpu-linux-core/xe-7.3.11.tsv` has every file.
+2. **Licences.** `xe`'s own files that R5 takes say MIT; `xe_i2c.c` and `xe_res_cursor.h` say "GPL-2.0 OR MIT", which R5 takes under MIT. `xe_pt_walk`, `xe_trace*`, `xe_vsec` and `xe_amc` are GPL-2.0 and are not used. The two lists `xe_wa_oob.rules` and `xe_device_wa_oob.rules` have no licence text, so they fall under Linux's `COPYING` (GPL-2.0) and are not used. R5 wrote its own walker, macros and lists without opening those files. The 20 files that say "GPL-2.0 AND MIT" are tests and are not built.
+3. **Copyright holders.** Intel Corporation, and those named above in the shared files. The full list is made before anything ships.
+4. **Firmware.** `LICENSE.xe`, for files that are in the package `r5_intel_gpu_firmware` already.
+
 ### EasyList and EasyPrivacy (Aomi's content blocker), report of 13 Dec 2026
 
 Issue #4690: Aomi blocks ads and trackers with the EasyList and EasyPrivacy filter lists. The owner chose these two lists on 13 Dec 2026, on by default, after this check.

@@ -97,7 +97,7 @@ Format of the block: `headers/private/kernel/boot/r5_efi_runtime.h`.
   - 32 bytes of shadow space,
   - `%rsp` 16-byte aligned, DF clear.
 - **FPU.** The module saves the whole FPU state of the calling thread before the call and restores it after.
-  - **With XSAVE:** `xsave64`/`xrstor64` with the kernel's own mask `gXsaveMask`. That is the XCR0 that `arch_cpu.cpp` programs and that the interrupt and context-switch paths in `interrupts.S` save. So x87, SSE, AVX and, where enabled, AVX-512 are covered.
+  - **With XSAVE:** `xsave64`/`xrstor64` with the kernel's own mask `gXsaveMask`. That is the XCR0 that `arch_cpu.cpp` programs and that `interrupts.S` saves when an interrupt comes in a program. (An interrupt in the kernel saves only x87 and SSE; the call runs with interrupts off.) So x87, SSE, AVX and, where enabled, AVX-512 are covered.
   - **The buffer:** the size CPUID leaf 0xD (EBX) reports for that XCR0, 64-byte aligned, with the XSAVE header zeroed before each save.
   - **Why not the kernel's own code:** its code-patched XSAVE sequence is inline in `interrupts.S` and cannot be called. The module does the same with the same mask, in the standard (not compacted) format.
   - **Without XSAVE:** `fxsave64`.

@@ -32,6 +32,11 @@ public:
 	// SPDX-License-Identifier: MIT
 	bool IsForFile(dev_t volume, ino_t node) const;
 	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+	// SPDX-License-Identifier: MIT
+	bool IsFileRemoved() const;
+	// SPDX-SnippetEnd
 
 //	virtual void Dump(bool deep = true, int32 level = 0);
 
@@ -52,6 +57,12 @@ private:
 	// SPDX-License-Identifier: MIT
 	dev_t			fFileVolume;
 	ino_t			fFileNode;
+	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+	// SPDX-License-Identifier: MIT
+	int				fFile;
+	bool			fFileWasRemoved;
 	// SPDX-SnippetEnd
 };
 

@@ -62,8 +62,6 @@ struct intel_model {
 	int			wrong = 0;			/* a use of what is off */
 
 	int			modules = 0;
-	bool		ringWanted = false;
-	int			fences = 0;
 	int			released = 0;		/* vblank semaphore */
 	bool		trace = false;
 
@@ -493,14 +491,14 @@ create_area(const char*, void** _address, uint32, size_t size, uint32, uint32)
 
 
 area_id
-map_physical_memory(const char* name, phys_addr_t, size_t, uint32, uint32,
+map_physical_memory(const char* name, phys_addr_t, size_t size, uint32, uint32,
 	void** _address)
 {
 	MODEL_LOCK;
 	if (strcmp(name, "intel extreme mmio") != 0) {
-		/* only to flush a new frame buffer */
-		*_address = NULL;
-		gAreas[gNextArea] = NULL;
+		/* only to flush a new frame buffer: memory in whole pages */
+		*_address = aligned_alloc(B_PAGE_SIZE, size);
+		gAreas[gNextArea] = *_address;
 		return gNextArea++;
 	}
 	if (gModel.registersFail)
@@ -660,63 +658,8 @@ model_free_memory(void* memory)
 
 /* ---- the rest of the driver ---- */
 
-#include "intel_gpu.h"
-
-static const intel_gpu_device kModelDevice = {
-	0x9b41, 9, "Comet Lake GT2", 1, 0, true, 0, 24000000
-};
-
-
-const intel_gpu_device*
-intel_gpu_find_device(uint16 id)
-{
-	return id == kModelDevice.device_id ? &kModelDevice : NULL;
-}
-
-
-int
-intel_gpu_switch(void*, uint16 id, const char* name)
-{
-	return id == kModelDevice.device_id && gModel.ringWanted
-		&& strcmp(name, "intel_kernel") != 0;
-}
-
-
-status_t
-intel_gpu_fence_start(intel_info& info, bool)
-{
-	gModel.fences++;
-	info.render_gpu = (intel_gpu*)calloc(1, sizeof(intel_gpu));
-	return B_OK;
-}
-
-
-void
-intel_gpu_fence_stop(intel_info& info)
-{
-	/* it resets the engine: the registers must be there, the handler gone */
-	if (info.render_gpu != NULL && (gModel.registerAreas == 0 || gModel.handlers != 0))
-		gModel.wrong++;
-	free(info.render_gpu);
-	info.render_gpu = NULL;
-}
-
-
-void intel_gpu_fence_release(intel_info&) {}
-status_t intel_gpu_kernel_start(intel_info&) { return B_OK; }
-void intel_gpu_kernel_stop(intel_info&) {}
-int32 intel_gpu_handle_gt_interrupt(intel_gpu&, uint32) { return B_HANDLED_INTERRUPT; }
-bool intel_gpu_owns_ggtt(const intel_info&, addr_t) { return false; }
-void intel_gpu_flush_range(const void*, size_t) {}
 void intel_display_watch_start(intel_info&) {}
 void intel_display_watch_stop(intel_info&) {}
 bool parse_vbt_from_bios(struct intel_shared_info*) { return false; }
-extern "C" void r5_gpu_init() {}
-extern "C" void r5_gpu_set_level(uint32_t, int) {}
-extern "C" int r5_gpu_switch_named(void*, const char*) { return 0; }
-extern "C" void r5_gpu_uninit() {}
-extern "C" void r5_gpu_set_sensors(int) {}
-device_hooks gR5GpuHooks;
-device_hooks gR5GpuSensorHooks;
 
 #endif

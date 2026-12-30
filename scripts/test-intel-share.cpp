@@ -70,10 +70,9 @@ new_card(uint16 id)
 	gModel.aperture = kModelAperture;
 	gModel.apertureFails = gModel.registersFail = false;
 	gModel.handlerFails = gModel.sharedFails = false;
-	gModel.ringWanted = false;
 	gModel.canMsi = true;
 	gModel.gtAtInstall = 0;
-	gModel.maps = gModel.installs = gModel.fences = 0;
+	gModel.maps = gModel.installs = 0;
 	gModel.leftAtUnmap = 0;
 	gModel.wrong = 0;
 	gModel.released = 0;
@@ -378,9 +377,8 @@ refused(const char* name, uint16 id, status_t expected, void (*change)() = NULL)
 	/* the screen does not notice */
 	void* cookie;
 	CHECK(open_screen(&cookie) == B_OK);
-	CHECK(gDeviceInfo[0]->legacy_ring == !gModel.ringWanted);
+	CHECK(gDeviceInfo[0]->legacy_ring);
 	check_on();
-	CHECK(gModel.fences == (gModel.ringWanted ? 1 : 0));
 	close_screen(cookie);
 	stop_driver();
 }
@@ -397,20 +395,6 @@ refusals()
 		[] { gModel.gmch = 1 << 6; gDeviceInfo[0]->pci->u.h0
 			.base_register_sizes[2] = 1u << 30; });
 	refused("no table", kGen9, B_NOT_SUPPORTED, [] { gModel.gmch = 0; });
-	refused("R5's own side is wanted", kGen9, B_BUSY,
-		[] { gModel.ringWanted = true; });
-
-	sCase = "R5's own side runs";
-	if (start_driver(kGen9)) {
-		gModel.ringWanted = true;
-		void* cookie;
-		CHECK(open_screen(&cookie) == B_OK);
-		gModel.ringWanted = false;
-		intel_share_info info;
-		CHECK(sShare->acquire(0, &info) == B_BUSY);
-		close_screen(cookie);
-		stop_driver();
-	}
 
 	sCase = "arguments";
 	if (start_driver(kGen9)) {
