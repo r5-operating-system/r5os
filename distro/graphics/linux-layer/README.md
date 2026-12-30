@@ -231,9 +231,31 @@ What is not as on Linux:
 
 **A made-up card cannot show:** whether a picture is right, whether a real firmware file starts, the card's caches and its table of recent addresses, power and waking up, speed, faults in the design of a chip and what `i915` does about them, sensors, graphics versions 11 and 12, how long the screen waits for its interrupt, and whether `intel_extreme` and `i915` get along on one card.
 
+## Intel's newest cards under the shell
+
+`xe/` connects `xe`, Intel's driver for Lunar Lake and the Arc B series, in the same way. Linux's files are not changed. **It has run on made-up cards on a PC, and on no real one.** What it needs and what is open is in section 18 of `docs/design/GPU-LINUX-CORE.md`.
+
+| File | What |
+|---|---|
+| `r5_xe.h`, `r5_xe.c` | Which cards, starting, stopping and coming to rest; files, buffers, addresses, jobs and fences |
+| `r5_xe_exec_queue.c`, `r5_xe_sync.c` | A new queue, and what a job waits for, from the kernel's own memory |
+| `r5_xe_device.c`, `r5_xe_picture.c` | The picture that the computer's firmware left stays on the screen, because `xe` runs without its screen code |
+| `r5_xe_pt_walk.c`, `xe_*.h` | R5's own text in the place of files under the GPL |
+| `r5_xe_support.c` | Small calls that only `xe` needs, and "not there" for what R5 leaves out |
+| `*.rules` | R5's own list of faults in the chips. **Not complete** |
+
+What is not as with the other two:
+
+- **Addresses go as with `amdgpu`:** a program can put parts of a buffer where it likes. Every job waits for the last change of the addresses of its file.
+- **One ring for drawing, no video.** `xe` finds the other engines, and nobody can use them yet.
+- **Of memory on the card only the part that the processor sees is used,** and all buffers have one setting for the cache.
+- **When a program closes its file, its jobs end.** Another program that waits for one hears that it failed.
+
+`scripts/test-linux-xe.sh` runs it on a PC, on the two made-up cards of `xe_card.c`. It needs `FIRMWARE`, the folder with Intel's files (`lnl_*.bin`, `bmg_*.bin`), which are not in the repository. `xe.c` talks to `xe` directly, and `xe_shell.cpp` runs the programs of `shell.cpp` on R5's shell.
+
 ## What both makers need
 
-`core/r5_drm_core.c` has what the connections to `i915` and `amdgpu` share: opening the card as a program of Linux would, the numbers of buffers in a file, fences, and Linux's error numbers in the words of `r5_core.h`.
+`core/r5_drm_core.c` has what the connections to `i915` and `amdgpu` share, and `xe` with them: opening the card as a program of Linux would, the numbers of buffers in a file, fences, and Linux's error numbers in the words of `r5_core.h`.
 
 ## AMD's driver under the shell
 
