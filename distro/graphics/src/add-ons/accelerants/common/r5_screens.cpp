@@ -73,8 +73,7 @@ output_take_edid(core_output& output, const r5_display_connector_info& info)
 	if (!output.connected)
 		return;
 	r5_display_mode modes[16];
-	uint32 count = r5_display_edid_modes(output.edid, output.edidSize, modes,
-		B_COUNT_OF(modes));
+	uint32 count = r5_screens_modes(output, modes, B_COUNT_OF(modes));
 	for (uint32 i = 0; i < count
 			&& output.modeCount < R5_DISPLAY_OUTPUT_MAX_MODES; i++) {
 		// app_server's screens are progressive.
@@ -85,7 +84,7 @@ output_take_edid(core_output& output, const r5_display_connector_info& info)
 }
 
 
-static void
+void
 output_display_mode(const r5_display_mode& m, display_mode* mode)
 {
 	memset(mode, 0, sizeof(*mode));
@@ -225,8 +224,13 @@ get_output_hook(uint32 index, r5_display_output_info* info)
 		if (sOutputs[i].type == output.type)
 			number++;
 	}
-	snprintf(info->connector, sizeof(info->connector), "%s-%" B_PRIu32, kind,
-		number);
+	const char* name = r5_screens_name(output);
+	if (name[0] != '\0')
+		strlcpy(info->connector, name, sizeof(info->connector));
+	else {
+		snprintf(info->connector, sizeof(info->connector), "%s-%" B_PRIu32, kind,
+			number);
+	}
 	info->connected = output.connected;
 	info->active = output.active;
 	info->hasEdid = output.connected;
@@ -280,7 +284,7 @@ set_output_mode_hook(uint32 index, const display_mode* mode,
 	// The scanout reads linear rows of a multiple of 64 pixels.
 	uint32 width = wanted->hActive;
 	uint32 height = wanted->vActive;
-	uint32 bytesPerRow = ((width + 63) & ~63u) * 4;
+	uint32 bytesPerRow = r5_screens_row_bytes(*wanted);
 	uint64 bytes = (uint64)bytesPerRow * height;
 	// VRAM from the pool is not given back; the buffer of an output is
 	// kept for a later mode of the same size or smaller.
@@ -1126,6 +1130,38 @@ main_built_in_hook()
 			return sBootConnectors[i].type == R5_DISPLAY_CONNECTOR_EDP ? 1 : 0;
 	}
 	return 0;
+}
+
+
+uint32
+r5_screens_row_bytes(const r5_display_mode& mode)
+{
+	return (((uint32)mode.hActive + 63) & ~63u) * 4;
+}
+
+
+/*!	Shows this on the main screen, also when the screens were off. When it cannot,
+	what was shown stays.
+*/
+status_t
+r5_screens_set_main(const r5_display_output& main)
+{
+	pthread_mutex_lock(&sOutputLock);
+	const r5_display_output previous = sMain;
+	const bool hadMain = sHaveMain;
+	sMain = main;
+	sHaveMain = true;
+	sDisplayDark = false;
+	status_t status = B_OK;
+	if (outputs_commit() != 0) {
+		sMain = previous;
+		sHaveMain = hadMain;
+		if (hadMain)
+			outputs_commit();
+		status = B_ERROR;
+	}
+	outputs_unlock();
+	return status;
 }
 
 

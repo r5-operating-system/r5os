@@ -5,7 +5,7 @@
 
 This answers the six questions of "What L7 finds out first" in `../GPU-LINUX-CORE.md` ([#6400](https://github.com/r5-operating-system/r5os/issues/6400)). It was read on 30 Dec 2026 in Linux 7.3.11, Mesa 26.3.2 and linux-firmware 20261224. Only files with a free licence were opened. "Not looked up" means just that.
 
-**No card in this document has been started by R5, except on the PC with a made-up card.** A family counts as supported only after a start on a real computer.
+**Of the cards in this document R5 has started one, `0x15e7` of the Renoir family (30 Dec 2026, `AMD-START.md`). The others only ran on the PC, with a made-up card, or not at all.** A family counts as supported only after a start on a real computer.
 
 Files of `amdgpu` are in `drivers/gpu/drm/amd/amdgpu/`, files of `radeon` in `drivers/gpu/drm/radeon/`.
 

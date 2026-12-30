@@ -92,6 +92,21 @@ mutex_lock(mutex* lock)
 }
 
 
+/* "flags" is always B_ABSOLUTE_TIMEOUT here. */
+static inline status_t
+mutex_lock_with_timeout(mutex* lock, uint32, bigtime_t end)
+{
+	int result;
+	while ((result = pthread_mutex_trylock(&lock->lock)) == EBUSY) {
+		if (system_time() >= end)
+			return B_TIMED_OUT;
+		usleep(100);
+	}
+	host_check(result);
+	return B_OK;
+}
+
+
 static inline void
 mutex_unlock(mutex* lock)
 {
