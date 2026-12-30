@@ -2162,10 +2162,21 @@ TTracker::SelectPoseAtLocationInParent(node_ref parent, BPoint pointInPose)
 {
 	AutoLock<WindowList> lock(&fWindowList);
 	BContainerWindow* parentWindow = FindContainerWindow(&parent);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// This runs with the lock of the task loop held, and a window that
+	// starts a task waits for that lock. So a task never waits for a
+	// window: when the window is busy, the task runs again later.
 	if (parentWindow != NULL) {
-		AutoLock<BWindow> lock(parentWindow);
+		if (parentWindow->LockWithTimeout(0) != B_OK) {
+			SelectPoseAtLocationSoon(parent, pointInPose);
+			return;
+		}
 		parentWindow->PoseView()->SelectPoseAtLocation(pointInPose);
+		parentWindow->Unlock();
 	}
+// SPDX-SnippetEnd
 }
 
 
@@ -2189,11 +2200,17 @@ TTracker::CloseParentWaitingForChild(const entry_ref* child,
 		resolvedChild = *child;
 
 	BContainerWindow* window = FindContainerWindow(&resolvedChild);
-	if (window != NULL) {
-		AutoLock<BWindow> lock(window);
-		if (!window->IsHidden())
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// not a wait, see SelectPoseAtLocationInParent()
+	if (window != NULL && window->LockWithTimeout(0) == B_OK) {
+		bool hidden = window->IsHidden();
+		window->Unlock();
+		if (!hidden)
 			return CloseParentWindowCommon(parentWindow);
 	}
+// SPDX-SnippetEnd
 
 	return false;
 }
@@ -2249,18 +2266,22 @@ TTracker::SelectChildInParent(const entry_ref* parent, const node_ref* child)
 		return false;
 	}
 
-	AutoLock<BWindow> windowLock(window);
-	if (windowLock.IsLocked()) {
-		BPoseView* view = window->PoseView();
-		int32 index;
-		BPose* pose = view->FindPose(child, &index);
-		if (pose != NULL) {
-			view->SelectPose(pose, index);
-			return true;
-		}
-	}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// not a wait, see SelectPoseAtLocationInParent()
+	if (window->LockWithTimeout(0) != B_OK)
+		return false;
 
-	return false;
+	BPoseView* view = window->PoseView();
+	int32 index;
+	BPose* pose = view->FindPose(child, &index);
+	if (pose != NULL)
+		view->SelectPose(pose, index);
+	window->Unlock();
+
+	return pose != NULL;
+// SPDX-SnippetEnd
 }
 
 

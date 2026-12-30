@@ -1878,8 +1878,15 @@ BContainerWindow::MessageReceived(BMessage* message)
 // SPDX-License-Identifier: MIT
 				node_ref childNode;
 				bool selectChild = TargetModel() != NULL;
-				if (selectChild)
+				if (selectChild) {
 					childNode = *TargetModel()->NodeRef();
+					// not on the way into a folder: the one we leave is
+					// not in there
+					if (ref.device == childNode.device
+						&& ref.directory == childNode.node) {
+						selectChild = false;
+					}
+				}
 
 // SPDX-SnippetEnd
 				SwitchDirectory(&ref);
