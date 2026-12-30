@@ -31,6 +31,8 @@
 #include <SupportDefs.h>
 #include <driver_settings.h>
 
+#include "MdnsPacing.h"
+
 
 using BNetworkKit::BNetworkServiceSettings;
 using BNetworkKit::BNetworkSettings;
@@ -1035,6 +1037,7 @@ mdns_thread(void* /*data*/)
 	char fqdn[256];
 	bigtime_t nextAnnounce = 0;
 	bool discoverable = true;
+	MdnsPacing pacing;
 
 	if (sock4 < 0 && sock6 < 0)
 		return B_ERROR;
@@ -1073,7 +1076,13 @@ mdns_thread(void* /*data*/)
 		}
 
 		bigtime_t now = system_time();
-		if (discoverable && now >= nextAnnounce) {
+		if (!discoverable)
+			pacing.Forget();
+		else if (now >= nextAnnounce)
+			pacing.Ask();
+		// An answer and an announcement are the same message, so one does
+		// for both.
+		if (pacing.Take(now)) {
 			size_t rlen = build_response(buf, sizeof(buf), fqdn);
 			if (rlen > 0)
 				send_announce(sock4, sock6, buf, rlen);
@@ -1090,7 +1099,7 @@ mdns_thread(void* /*data*/)
 			pfd[nfds].events = POLLIN;
 			nfds++;
 		}
-		n = poll(pfd, nfds, 1000);
+		n = poll(pfd, nfds, pacing.WaitTime(now, 1000));
 		if (n <= 0)
 			continue;
 
@@ -1103,11 +1112,9 @@ mdns_thread(void* /*data*/)
 				reinterpret_cast<struct sockaddr*>(&from), &fromLen);
 			if (got <= 0 || !discoverable)
 				continue;
-			if (query_is_ours(buf, static_cast<size_t>(got), fqdn)) {
-				size_t rlen = build_response(buf, sizeof(buf), fqdn);
-				if (rlen > 0)
-					send_announce(sock4, sock6, buf, rlen);
-			}
+			if (!pacing.IsAsked()
+				&& query_is_ours(buf, static_cast<size_t>(got), fqdn))
+				pacing.Ask();
 		}
 	}
 }

@@ -12,6 +12,51 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## Network - names, DNS servers and lists from the network are checked (#6513)
+
+**Problem.** From the network audit of December; read again in the code of
+`main` on 30 December, all still there:
+
+- N13: `MdnsService.cpp` answered every question for this computer's name at
+  once, on every network, however fast the questions came.
+- N16: `r5_mdns.c` put the host name and the resource path that a printer
+  announces in its address as they were. The three record counts of an answer
+  were added in 16 bits.
+- N17: `SLAACClient.cpp` took the DNS servers that a router announces without
+  looking at their lifetime, so a server that was taken back stayed, and
+  without the address check that DHCPv6 has.
+- N18: the answer of a printer had no limit in all, and was kept whole with
+  the printer. The build id in the list of the update site was only checked
+  for its length, and it becomes part of a file name.
+- N14, second half: `smbfs` remembered a file type for every extension a
+  server showed, without end.
+
+**What changed.**
+
+- `MdnsPacing.h` (new): at least a second between two answers (RFC 6762
+  section 6). A question that comes sooner is answered when that second is
+  over, and one answer serves everyone who asked in the meantime.
+- `MdnsNames.h` (new): a host name is letters, digits, `-`, `_`, dots and
+  UTF-8; a path has no control character, space, `?`, `#`, `@`, `\` or `..`,
+  also not written as `%xx`. A printer that announces anything else is not
+  listed. A value with a control character in it counts as empty, so an LPR
+  queue name cannot carry a line end either.
+- `RdnssList.h` (new): every DNS server from a router has the lifetime its
+  router gave it (RFC 8106). When it is over, or is 0, `NetServer` takes only
+  that line out of `resolv.conf`. DHCPv6 uses the same address check.
+- An IPP answer is at most 1 MiB, and at most 256 KiB of it is kept with the
+  printer. A build id is letters, digits, `.`, `_` and `-`.
+- `smbfs` remembers at most 1024 extensions of at most 32 characters.
+
+**Limits.** SMB signing (the first half of N14) is a pull request of its own.
+A DNS server that both the router and DHCPv6 gave goes when the router takes
+it back, until DHCPv6 renews.
+
+**Tested.** New host tests `test-mdns-rules.cpp` and `test-rdnss-list.cpp`.
+`scripts/dhcpv6-host-test` did not compile any more (two headers had no
+stand-in); it does again and passes. Every changed file compiles with R5's
+compiler. Not built into an image, not tried on a network.
+
 ## 2026-12-30 - Documents: `docs/` says again what is in R5
 
 **Why.** The owner asked which documents still hold, checked against the code. Many said "design only, nothing is built" about things that shipped weeks ago, and some described R5 of early November.
