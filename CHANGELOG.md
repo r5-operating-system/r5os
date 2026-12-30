@@ -194,6 +194,13 @@ Ported from RenkuOS pull requests 2383 and 2403 by Coldfirex and fitted to R5's 
 
 **Limits.** Not run in R5 yet. A file that the driver cannot load can no longer be removed; before, that was possible for some damaged files. Hidden names (`.ghost-ntfs-3g-<number>`) that a crash or an older R5 left on a disk stay there. After a power cut in the middle of replacing a file, the old file can be there only under such a name, which does not say which file it was. So look inside before you delete one. When only the short name of a file could be removed because of a disk error, R5 cannot delete the file by its long name. Replacing a file still needs room for its hidden name, so on a disk that is completely full it can be refused. An open or mapped file cannot be removed there either.
 
+## 2026-12-30 - Terminal: other people on the computer cannot write into it
+
+- **Problem (#6512):** `grantpt()` gave a Terminal's device to the person with write access for the group. POSIX asks for that, for the programs `write` and `wall`. In R5 all accounts have the same first group, so another account could put text in someone's Terminal.
+- **What changed:** the device is for the person only (`0600`). R5 does not have `write`, `wall` or `mesg`, and nothing else uses the right of the group. Linux makes these devices `0600` too, unless the system asks for something else.
+- **Looked at as well:** Terminal, Expander, `sudo`, `telnetd` and `openpty()` all get their device through this call, and the person who owns it opens it. The other devices that R5 gives to a person were `0600` already.
+- **Tested:** `pty/driver.cpp` compiles with R5's compiler without warnings. In QEMU, a second person cannot write into the Terminal of the first, and `su`, `sudo` and Terminal itself work.
+
 ## 2026-12-30 - AMD's own driver does not start on a card that cannot copy
 
 **What was wrong.** Two seconds after a start `amdgpu` sends a job through each ring of the card. When the rings that copy do not do it, it only writes that down, and R5 counted the start as good. Without those rings nobody can fill the tables of a program, so every job of every program failed. On a card with two of them, opening the node ran into a NULL pointer, which stops the kernel.
