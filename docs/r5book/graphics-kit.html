@@ -24,7 +24,7 @@
 		<section class="page-hero">
 			<span class="kit-label">libr5graphics.so</span>
 			<h1>The Graphics Kit</h1>
-			<p>A program that draws with Vulkan has to find a GPU, make a device, connect it to a window, keep a
+			<p>A program that renders with Vulkan has to find a GPU, make a device, connect it to a window, keep a
 			few images in step with the screen and begin again when the window gets another size.
 			<code class="inline">BVulkanView</code> does that work. The program puts the view in a window and
 			writes the function that draws a frame. The Interface Kit draws through app_server; this kit draws on
@@ -203,7 +203,7 @@ private:
 
 		<section class="entry" id="features">
 			<div class="entry-header"><h2 class="plain">What is always there</h2></div>
-			<p>The kit turns on every feature that the driver has, except <code class="inline">robustBufferAccess</code>, which costs speed, and <code class="inline">bufferDeviceAddressCaptureReplay</code>, which is for debugging tools. These are there with every driver of R5, also when the processor draws:</p>
+			<p>The kit turns on every feature that the driver has, except <code class="inline">robustBufferAccess</code>, which costs speed, and <code class="inline">bufferDeviceAddressCaptureReplay</code>, which is for debugging tools. These are there with every driver of R5, also with software rendering:</p>
 			<table class="spec">
 				<tr><th>Since</th><th>Features</th></tr>
 				<tr><td>Vulkan 1.0</td><td><code>depthClamp</code>, <code>dualSrcBlend</code>, <code>fillModeNonSolid</code>, <code>fragmentStoresAndAtomics</code>, <code>geometryShader</code>, <code>imageCubeArray</code>, <code>independentBlend</code>, <code>largePoints</code>, <code>multiDrawIndirect</code>, <code>multiViewport</code>, <code>sampleRateShading</code>, <code>samplerAnisotropy</code>, <code>shaderInt16</code>, <code>shaderInt64</code>, <code>tessellationShader</code>, <code>textureCompressionBC</code>, <code>vertexPipelineStoresAndAtomics</code>, <code>wideLines</code>.</td></tr>
