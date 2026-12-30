@@ -64,18 +64,23 @@ amd_clocks()
 # own folder first can then not find Linux's. CORE_FILES is what to build.
 core_tree()
 {
+	local file
 	python3 "$ROOT/scripts/linux-core.py" tree "$LINUX_SRC" "$(list_of "$1")" \
 		"$OUT/core" > /dev/null
 	"core_tree_$1"
 	mapfile -t CORE_FILES < <({ taken "$1" core; more_shared "$1"; } \
 		| sed "s#^$LINUX_SRC/#$OUT/core/#")
 	cp "$LAYER"/core/r5_drm_core.* "$OUT/core/drivers/gpu/drm/"
-	CORE_FILES+=("$OUT"/core/drivers/gpu/drm/r5_drm_*.c)
+	CORE_FILES+=("$OUT/core/drivers/gpu/drm/r5_drm_core.c")
 	# R5's files have some of Linux's in them (#include), with R5's own part
 	if [ "$1" = amdgpu ]; then
 		mapfile -t CORE_FILES < <(printf '%s\n' "${CORE_FILES[@]}" | grep -v \
 			-e /amdgpu/amdgpu_cs.c -e /amdgpu/amdgpu_kms.c)
 		CORE_FILES+=("$OUT"/core/drivers/gpu/drm/amd/amdgpu/r5_amdgpu*.c)
+		# and those for the screen; they stay in the folder for the next driver
+		for file in "$LAYER"/screen/*.c; do
+			CORE_FILES+=("$OUT/core/drivers/gpu/drm/$(basename "$file")")
+		done
 	fi
 	if [ "$1" = i915 ]; then
 		mapfile -t CORE_FILES < <(printf '%s\n' "${CORE_FILES[@]}" | grep -v \

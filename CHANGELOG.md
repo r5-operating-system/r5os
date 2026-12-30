@@ -12,6 +12,22 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-30 - Fewer open questions about faults in Intel's newest cards
+
+**What was missing.** Of 29 repairs for faults in Intel's chips nobody knew whether Lunar Lake and Arc B need them, because the list in Linux has no licence text and R5 does not open it ([#6398](https://github.com/r5-operating-system/r5os/issues/6398)).
+
+**What changed.**
+
+- 17 of the 29 have an answer from a free source, and the lists say which. Three are on for a chip where `xe` or `i915` says so, two are on for all new chips because they do no harm, and twelve stay off because these chips do not need them.
+- Twelve are open for these two chips. `docs/design/GPU-LINUX-CORE.md`, section 18, says what each could do on a card and where we looked. Intel has not published a manual for these chips.
+- When the start of a card fails on a job that hangs, the driver cleans up on another thread for a moment longer. R5 took the driver's memory away in that time, which could crash the computer. It waits now, at most 30 seconds, for `i915` and `amdgpu` too.
+
+**Mistakes on the way.** The entry below says that seven runs per card passed. They did, but not every time: with a busy PC two of them failed now and then, before this change too. One was the clean-up above. The other was the made-up card, which went on reading a queue that the driver had taken away; the real one only looks after a signal.
+
+**Tested.** On a PC with the made-up cards: `test-linux-xe.sh` passed all 14 runs (seven for each kind of card), and before that 112 runs of its hardest parts, sixteen at a time, passed too. `test-linux-amdgpu.sh` passed. `check-linux-layer-haiku.sh` linked `intel_gpu` and `amd_gpu` against Haiku's kernel, and then stopped at `intel_xe`: AMD's files for the screen were still in the folder and went along. The script now takes only the files of the driver itself. With that all three link, tested together with the next step of this work. `test-linux-i915.sh` passed its programs and then stopped in the check for threads, on two places in Intel's own `i915` that use the error of a job at the same time (`i915_request_set_error_once` and `__i915_request_submit`). That check stopped now and then on `main` as well, on other pairs (#6402).
+
+**Limits.** Nothing of this has run on a card, and R5 has no computer with one. The driver stays off, and it may not be turned on for a real card while the twelve are open.
+
 ## 2026-12-30 - NTFS: saving over a file and little memory no longer stop the system (#6446, #6447)
 
 **Problem ([#6446](https://github.com/r5-operating-system/r5os/issues/6446)).** Renaming a file over another one, as many programs do to save, could end in the kernel panic `ntfs_inode_close: N already in cache!`. The driver opened the folder and the file, and then asked the VFS for the vnode of that file. If it was not in memory, loading it opened both a second time, which the NTFS library does not allow. Removing a file or an empty folder took the same path.

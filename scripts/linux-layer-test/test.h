@@ -13,6 +13,7 @@
 /* host.c: seen by both sides, so only plain C types */
 void host_fail(const char* what);
 void host_expect_warnings(int count);
+void host_allow_warnings(int count);
 void host_leaves(int blocks);
 /* false: this thread takes no signals, as in Haiku's kernel */
 _Bool host_signal(int thread);
