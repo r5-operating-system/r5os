@@ -1895,9 +1895,16 @@ BContainerWindow::MessageReceived(BMessage* message)
 // SPDX-License-Identifier: MIT
 
 				// Keep the folder we just left selected (Haiku #11029).
-				TTracker* tracker = dynamic_cast<TTracker*>(be_app);
-				if (selectChild && tracker != NULL)
-					tracker->SelectChildInParentSoon(&ref, &childNode);
+				// A message, because this window is locked here:
+				// SelectChildInParentSoon() waits for the task loop, and
+				// a task may wait for this window (#6543).
+				if (selectChild && dynamic_cast<TTracker*>(be_app) != NULL) {
+					BMessage select(kSelectChildSoon);
+					select.AddRef("parent", &ref);
+					select.AddData("child", B_RAW_TYPE, &childNode,
+						sizeof(node_ref));
+					be_app->PostMessage(&select);
+				}
 // SPDX-SnippetEnd
 
 				if (Navigator() != NULL) {
