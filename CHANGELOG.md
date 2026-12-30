@@ -82,6 +82,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Tested on a PC:** the driver compiles for R5, and the tests of the layer, the screens and the made-up cards pass. **Not tested:** the longer wait and the new lines on a card, a desktop that the card renders, flips, an external screen.
 
+## 2026-12-30 - Tracker no longer hangs when you go up a folder (#6543)
+
+- **Problem:** open a folder, click the Up arrow, and Tracker could stop for good, with nothing in the log. Seen on a computer in `mail/in`; in QEMU it hung on the fourth try.
+- **Cause:** the line from #11029 that keeps the folder you left selected (in the tree since 3 Nov 2026) starts a delayed task while the window is locked. The task loop runs its tasks with its own lock held, and that task waited for the window. Each waited for the other. `Navigator.cpp` already warned about this order. It was easy to hit: after opening a folder, the task looked every 0.2 seconds, for 5 seconds, for a folder that could not be there.
+- **What changed:** the window asks for the selection with a message (`kSelectChildSoon`) and no longer starts the task itself while it is locked. The three tasks of Tracker's task loop (`SelectChildInParent()`, `CloseParentWaitingForChild()`, `SelectPoseAtLocationInParent()`) no longer wait for a window. When it is busy they run again a moment later. The way into a folder starts no task any more.
+- **Tested in QEMU:** into a folder and up with the arrow, 58 times on two guests, with 0.05 to 1.2 seconds in between. Tracker went on every time and the folder that was left is selected, with Alt+Up too. After Delete the next item is selected. Not run on a computer yet.
+
 ## 2026-12-29 - A refused screen mode changes nothing (step L5, #6400), off by default
 
 - **Problem:** with `amd_gpu` and `intel_gpu`, a new shape for the picture in a buffer (`width`, `height`, `bytes_per_row` in `R5_SCREEN_COMMIT`) took the place of the old one before DRM had answered, also when the commit was only a question. After a refusal a flip to that buffer failed, the kernel debugger got the wrong length of a row, and deleting the buffer left the screen on. Found in a review.
