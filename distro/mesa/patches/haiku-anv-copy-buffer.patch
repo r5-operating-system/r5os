@@ -1,0 +1,61 @@
+R5 (MIT): a copy between two buffers knows its buffers again.
+
+Mesa 26.3 turns vkCmdCopyBuffer() into a copy between two addresses. ANV looks
+at the buffer to choose the cache (anv_mocs()). Without it, it takes the choice
+for a buffer of its own: the last cache, in common with the processor. For a
+buffer from outside, the entry in the page table has to decide.
+
+app_server copies the desktop this way into the buffer that the screen shows.
+The kernel says no cache for that one, because Intel's screen reads the memory
+only. The copy overruled that, and what had just been drawn was on the screen
+with streaks of what was there before.
+
+Mesa's own code for this call is in vk_common; ANV gets one of its own.
+
+diff --git a/src/intel/vulkan/anv_blorp.c b/src/intel/vulkan/anv_blorp.c
+--- a/src/intel/vulkan/anv_blorp.c
++++ b/src/intel/vulkan/anv_blorp.c
+@@ -1300,6 +1300,43 @@ void anv_CmdCopyMemoryKHR(
+    cmd_buffer->state.last_cmd_type = ANV_CMD_TYPE_TRANSFER;
+ }
+ 
++#if defined(__HAIKU__)
++/* vk_common_CmdCopyBuffer2() makes a copy between two addresses of this, and
++ * then nobody knows that a buffer came from outside. Its data would go into the
++ * cache that the card has in common with the processor, also when the kernel
++ * says no for that buffer. A screen does not read that cache.
++ */
++void anv_CmdCopyBuffer2(
++    VkCommandBuffer                             commandBuffer,
++    const VkCopyBufferInfo2*                    pCopyBufferInfo)
++{
++   ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
++   ANV_FROM_HANDLE(anv_buffer, src_buffer, pCopyBufferInfo->srcBuffer);
++   ANV_FROM_HANDLE(anv_buffer, dst_buffer, pCopyBufferInfo->dstBuffer);
++
++   struct blorp_batch batch;
++   anv_blorp_batch_init(cmd_buffer, &batch,
++                        &(struct anv_blorp_batch_params) {
++                           .flags = BLORP_BATCH_SRC_UNPADDED,
++                           .allow_3d_or_compute_variant = true,
++                        });
++
++   for (unsigned r = 0; r < pCopyBufferInfo->regionCount; r++) {
++      const VkBufferCopy2 *region = &pCopyBufferInfo->pRegions[r];
++      copy_memory(cmd_buffer->device, &batch,
++                  anv_address_add(src_buffer->address, region->srcOffset),
++                  anv_address_add(dst_buffer->address, region->dstOffset),
++                  region->size);
++   }
++
++   anv_add_buffer_write_pending_bits(cmd_buffer, "after copy buffer");
++
++   anv_blorp_batch_finish(&batch);
++
++   cmd_buffer->state.last_cmd_type = ANV_CMD_TYPE_TRANSFER;
++}
++#endif
++
+ void
+ anv_cmd_buffer_update_addr(
+     struct anv_cmd_buffer*                      cmd_buffer,
