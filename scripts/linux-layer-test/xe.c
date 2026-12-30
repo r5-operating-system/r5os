@@ -330,8 +330,12 @@ layer_test(int seconds, int rounds, int repeats)
 		return;
 	}
 	/* xe complains about its own job that never ends */
-	if (xe_card_broken() >= XE_CARD_NO_ANSWER)
+	if (xe_card_broken() >= XE_CARD_NO_ANSWER) {
 		host_expect_warnings(1);
+		/*	and sometimes that the card stops before the fence of that job is gone; it
+			ends the fence itself then (xe_hw_fence_irq_finish()) */
+		host_allow_warnings(1);
+	}
 	status = start(&card);
 	host_expect_warnings(0);
 	printk("xe: the start said %d\n", status);

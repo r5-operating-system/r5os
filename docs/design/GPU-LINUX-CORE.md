@@ -835,11 +835,41 @@ R5 has its own two lists (`distro/graphics/linux-layer/xe/`). The names come fro
 
 | | |
 |---|---|
-| The chips are known from a free source | About 20 |
-| On for all new chips because it does no harm there, only costs speed or power | 3 |
-| **Open: off, and marked so in the file** | About 29 |
+| The chips are known from a free source | 23, and 16010904313 for version 12 only |
+| On for all new chips because it does no harm there, only costs speed or power | 5 |
+| Off, because Lunar Lake and Arc B do not have it, or R5 never does what it is for | 12 |
+| **Open: off, and marked so in the file** | 11, and 16010904313 for version 20 |
 
-**No real card is started while a repair is open for it.** A missing repair can hang the card or spoil memory. On a PC it makes no difference. Ways to close it: Intel's public manuals for these chips, which give the number of each repair and the chips; or asking Intel to put its MIT line on two files where it seems to be forgotten. The second is the owner's choice, and nothing has been sent.
+**No real card is started while a repair is open for it.** On a PC it makes no difference.
+
+**What was looked at on 30 Dec 2026** for the 29 that were open then:
+
+- **Intel's public manuals** end at Alchemist (graphics 12.55). There is none for Lunar Lake or Arc B. Intel wrote so in its own forum in December 2026, and its [list of manuals](https://www.intel.com/content/www/us/en/docs/graphics-for-linux/developer-reference/1-0/overview.html) says the same.
+- **Mesa 26.3.2** and its `mesa_defs.json` have none of the 29 numbers. Mesa did settle one by what it does: from version 20 on it leaves out the spare page (22014953428).
+- **`i915`** names one with its chip (1508761755), and does the work of two others on all chips of version 12, without their number (1607983814 and 16010904313).
+- **Intel's own test programs** ([IGT](https://gitlab.freedesktop.org/drm/igt-gpu-tools), MIT, commit `62d92e8bc02e`) name two. One is only for counters. The other is 14026539277: a chip with that fault uses memory type 19, which version 20 and 30 do not have.
+- **`xe`'s own MIT files** settled most of the others: a comment beside the code, a table that lacks the function, or code that R5 never reaches.
+- **Intel's compute driver**, its media driver, `gmmlib` and its compiler: GitHub's search finds none of the numbers there. That is a search, not a reading.
+
+**The twelve that are open for Lunar Lake and Arc B.** Ten of them are requests to GuC, the small processor that hands out the jobs. The name of the request is all that a free file says about them. The last column is what may happen on a chip that has the fault and does not get the repair. It is drawn from that name and from the code around it, not seen.
+
+| Repair | What it does | Without it |
+|---|---|---|
+| 14022293748, 22019794406 | Two resets of the drawing engine soon after each other | A second hang shortly after the first one may stop the whole card instead of one program |
+| 14022866841 | Wakes a part of the chip before GuC writes to it | A write gets lost, and what it was for does not happen; possibly a hang |
+| 13011645652 | Writes register `0xb04` again after sleep | Wrong behaviour after the card slept. It sleeps whenever nobody draws |
+| 16026007364 | Puts a register of the video side back after sleep | Video stops after the card slept. R5 has no video on these cards yet |
+| 16023683509 | Puts registers of the memory back after deep sleep | Wrong pictures or a hang after deep sleep |
+| 14020001231 | Turns some interrupts off while it goes to sleep | An interrupt at the wrong time; possibly a hang on the way to sleep |
+| 18024947630 | GuC asks whether a queue has moved | Something waits that is done already |
+| 16022287689 | Jobs of the compute engine are not stopped in the middle of a thread | Wrong results in computations. R5 gives no program the compute engine, so for now it cannot happen |
+| 22022079272 | GuC changes a request to forget a range of addresses | The card uses an old address. **This one can spoil memory** |
+| 16029897822 | GuC does not trust a register with a token of 64 bits | A wait that does not end. In `xe`'s list of saved registers for version 20 that token has 32 bits, so it is probably for later chips; not proven |
+| 16010904313 | Reads the clock of a job again after a switch | The clock is wrong, and a job is ended too early or too late |
+
+**Turning them all on is no way out.** GuC has an error for a request that it finds wrong, and then the card does not start.
+
+**Ways to close them.** A manual from Intel for these chips; a question to Intel, who could also put its MIT line on two files where it seems to be forgotten; or somebody who writes down only the numbers and the chips from the list, which is a question of licence. All of these are the owner's choice, and nothing has been sent.
 
 ### The families that are left
 

@@ -11,11 +11,17 @@
 #include <drm/drm_file.h>
 #include <drm/drm_gem.h>
 #include <drm/drm_ioctl.h>
+#include <linux/delay.h>
 #include <linux/file.h>
+#include <linux/jiffies.h>
 #include <linux/pci.h>
 
 #include "r5_core.h"
 #include "r5_drm_core.h"
+
+
+/* how long a driver may still clean up after a card, in seconds */
+#define LAST_WORK	30
 
 
 int
@@ -195,11 +201,33 @@ r5_drm_fence_put(struct r5_drm_fence* fence)
 /* #pragma mark - the card */
 
 
+/*	A job that hung during the start can still be cleaned up by a thread of the
+	driver after its start or its stop has returned. The device holds the card until
+	that is over. In Linux the driver stays in memory then; R5 takes it away right
+	after this, so it waits. */
+static void
+wait_for_last_work(struct pci_dev* pci)
+{
+	const unsigned long end = jiffies + LAST_WORK * HZ;
+
+	rcu_barrier();
+	while (kref_read(&pci->dev.kobj.kref) != 1) {
+		if (time_after(jiffies, end)) {
+			dev_err(&pci->dev, "the driver does not let go of the card\n");
+			return;
+		}
+		msleep(1);
+	}
+}
+
+
 void
 r5_drm_release_card(struct pci_dev* pci)
 {
 	/* what the driver asked for as long as it has the card goes now */
 	devres_release_all(&pci->dev);
 	pm_runtime_put_noidle(&pci->dev);
+	/* the list of cards keeps it until lx_pci_exit() */
 	pci_dev_put(pci);
+	wait_for_last_work(pci);
 }

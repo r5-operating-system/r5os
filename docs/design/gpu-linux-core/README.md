@@ -146,7 +146,7 @@ Beside those, the script leaves these GPL files of `xe` out by name:
 | `xe_trace*.c`, `xe_trace*.h` | Empty macros, as for `i915` |
 | `xe_vsec.c`, `xe_amc.c` and their headers | Sensors and parts outside the graphics chip. "Not there" |
 | `xe_heci_gsc.c`, `xe_nvm.c` | They give the security processor and the flash memory of an Arc B to two other drivers of Linux, and without those the start fails. Nobody asks for them, so `r5_xe_support.c` says "not there" |
-| `xe_wa_oob.rules`, `xe_device_wa_oob.rules` | No licence text. R5 writes its own list, and it is **not complete**: section 18, "The list of repairs" |
+| `xe_wa_oob.rules`, `xe_device_wa_oob.rules` | No licence text. R5 writes its own list. For Lunar Lake and Arc B **twelve repairs are open**: section 18, "The list of repairs" |
 
 ## What is left of L1
 
