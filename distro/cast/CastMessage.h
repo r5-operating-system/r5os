@@ -16,7 +16,6 @@
 // bytes with the length, the highest byte first, and then a small protobuf
 // message. Only text is used; it is JSON. This part needs nothing of R5, so
 // scripts/test-cast-message.cpp runs it on a PC.
-//
 // The seven fields and their numbers are those of cast_channel.proto in Open
 // Screen (see distro/cast/THIRD_PARTY.md).
 

@@ -36,16 +36,16 @@ enum {
 	SKIP_FORWARD_ENABLED	= 1 << 4,
 	VOLUME_ENABLED			= 1 << 5,
 	SEEK_ENABLED			= 1 << 6,
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-	PLAY_ON_ENABLED			= 1 << 7,
-// SPDX-SnippetEnd
 };
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+// one more of the flags above
+enum {
+	PLAY_ON_ENABLED			= 1 << 7
+};
+
 enum {
 	// The window opens "Play on" (docs/design/CHROMECAST.md).
 	M_PLAY_ON				= 'plon'

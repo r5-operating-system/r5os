@@ -167,7 +167,6 @@ private:
 // The TV as a player, in the shape of BSoundPlayer: Load() it, and then
 // control it. An object holds nothing of its own, so any program of this person
 // can make one, to show or stop what another program started.
-//
 // Load() and GetStatus() wait for cast_server. The others only send, and the
 // new status comes to who watches.
 class BCastPlayer {
@@ -214,11 +213,9 @@ private:
 
 // The window "Play on", in the shape of BAlert: a person chooses where a file
 // plays. It searches while it is open.
-//
 // The answer has "status" (int32): B_OK, or B_CANCELED when the window was
 // closed. With B_OK there is "device" (BMessage, for BCastDevice), or no
 // "device" for this computer.
-//
 // The caller owns the request, also after Go(BInvoker*). The destructor closes
 // the window, and no message comes after that.
 class BCastRequest {

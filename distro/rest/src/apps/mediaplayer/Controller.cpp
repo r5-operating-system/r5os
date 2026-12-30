@@ -1050,7 +1050,11 @@ Controller::SetFramePosition(int64 value)
 	fRequestedSeekFrame = max_c(0, min_c(_FrameDuration(), value));
 	fSeekFrame = fRequestedSeekFrame;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	int64 currentFrame = PlaybackManager::CurrentFrame();
+	// SPDX-SnippetEnd
 
 	// Snap to a video keyframe, since that will be the fastest
 	// to display and seeking will feel more snappy. Note that we
