@@ -31,7 +31,7 @@ R5 Operating System is **multi-license**:
 
 - Files that come from Haiku keep their original license and copyright, mostly MIT.
 - New files that R5 owns are MIT, so other Haiku-based systems can use them (since 12 Nov 2026). The R5 artwork and brand files stay GPL-3.0-or-later.
-- Libraries and public headers that applications link or include are MIT, so any program can use them: the R5 libraries (`libr5icons`, `libr5ui`, `libr5admin`, `libr5wifi`, `libr5bt`, `libr5game`, `libr5power`, `libr5doc`, `libr5spell`, `libr5security`, `libr5archive` and `libr5storage`, listed in [`docs/LIBR5.md`](LIBR5.md)), the R5 GPU interface header and the R5 DRM library.
+- Libraries and public headers that applications link or include are MIT, so any program can use them: the R5 libraries (`libr5icons`, `libr5ui`, `libr5admin`, `libr5wifi`, `libr5bt`, `libr5game`, `libr5power`, `libr5doc`, `libr5spell`, `libr5security`, `libr5archive`, `libr5storage`, `libr5media`, `libr5graphics`, `libr5online`, `libr5update` and `libr5networksettings`, listed in [`docs/LIBR5.md`](LIBR5.md)), the R5 GPU interface header and the R5 DRM library.
 - Third-party components keep their own licenses. They are listed in [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md). Examples are the VirtualBox Guest Additions (GPL-3.0-only), the AMD firmware, Mesa and Skia (BSD-3-Clause).
 
 The full policy is in [`docs/LICENSING.md`](LICENSING.md). About R5 shows the licenses and credits on the system itself.

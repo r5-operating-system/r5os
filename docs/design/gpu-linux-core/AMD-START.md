@@ -147,7 +147,7 @@ On 29 Dec 2026 the driver ran on a card for the first time. R5's boot screen cam
 
 The other answers "not here" in `r5_absent.h` and `r5_screen.h` were read one by one, at each place where `amdgpu` uses them. In those places it goes on.
 
-**What the made-up card shows:** all parts start, with the screen's own firmware; each engine does the test jobs of `amdgpu`; the driver stops, rests as at a shutdown, and gives up cleanly when a part does not answer. Its thread needed 5.3 KB of the 16 KB of stack. **What it does not show:** a picture. It has no screen, its firmware is not really run, and it only answers what it was taught.
+**What the made-up card shows:** all parts start, with the screen's own firmware; each engine does the test jobs of `amdgpu`; the driver stops, rests as at a shutdown, and gives up cleanly when a part does not answer. Its thread needed 5.3 KB of the 16 KB of stack, and a program's calls at most 4.5 KB (`STACK=1`; without R5's shell above them). **What it does not show:** a picture. It has no screen, its firmware is not really run, and it only answers what it was taught.
 
 **The steps of a start are on the disk now.** With `gpu_debug true`, `StartTrail.cpp` writes each step to `/boot/system/var/log/r5-gpu/start.txt` before it begins, and the start waits for the disk. The last line is the step that did not end. The start before it is in `start-before.txt`.
 

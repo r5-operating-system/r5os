@@ -1,5 +1,7 @@
 # The last copy in app_server
 
+**Now (30 Dec 2026).** The GPU copy is on by default on a release-supported GPU since M13; `gpu_app_server false` turns it off (`distro/app_server/GPUCopy.cpp`). The compositor (`docs/APP-SERVER-COMPOSITOR.md`) and Skia (`docs/APP-SERVER-GPU-DRAWING.md`) came after it. The rest of this page is M8 as it was built.
+
 This is the design for M8, steps 1 to 3. It follows `generated/gpu-m8/BRIEF.md` and does not change `docs/GPU-ARCHITECTURE.md` except where step 1 adds the new call. Painter keeps drawing on the CPU. Only the copy from the back buffer to the screen moves, and only when `gpu_app_server true` is set.
 
 ## The copy today

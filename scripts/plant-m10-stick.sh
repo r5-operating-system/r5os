@@ -12,7 +12,7 @@
 # the end instead.
 # Run in WSL after the anyboot jam, before write-stick.py.
 # "plant-m10-stick.sh perf1" plants boot A of the GPU performance round 1
-# stick instead (docs/design/GPU-ROUND1-STICK1.md): gpu_debug true and the
+# stick instead (docs/archive/GPU-ROUND1-STICK1.md): gpu_debug true and the
 # marker r5_perf1_boot A, so a plain boot-next goes on with boot B.
 # "plant-m10-stick.sh p6" plants sticks 2 and 3 of that round (boot-next,
 # "GPU performance round 1, stick 3"; the same first starts): start 1 in

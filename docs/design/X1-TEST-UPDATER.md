@@ -56,7 +56,7 @@ Replaced on 8 Dec 2026: the push over SSH. The X1 now fetches the build itself (
 What follows from that choice:
 
 - A Wi-Fi change can cut off the delivery path. That is what the recovery partition is for (below).
-- The Wi-Fi password is stored in R5's key store, which is still plain text (`docs/VPN-KIT.md`). That is the same as any Wi-Fi password today.
+- The Wi-Fi password is stored in R5's key store, which is encrypted since 24 Nov 2026 (`distro/keystore/KeyStoreCrypto.cpp`).
 - If the AX201 does not join on Friday, the plan needs a cable. The adapter to buy then: a USB-C gigabit adapter with an **ASIX AX88179 / AX88179A** (USB ID `0b95:1790`, native driver). Second best: **RTL8153** (`0bda:8153`), only when the seller states CDC-ECM. Avoid RTL8156: no driver found.
 
 **When the network driver itself is under test:** the **recovery partition** (owner, 8 Dec 2026). It began here as a 20 GB rescue volume for the X1; the owner then made it a 14 GB recovery partition that the installer makes on every computer (6 GB since 10 Dec 2026) (`docs/design/INSTALLER.md`, section 16). That partition holds a known-good R5 build that the test channel never changes. When the main volume has no network, start "R5 Operating System, recovery…" under Advanced options. Its update service fetches the next build from the test channel and writes it to the main volume as a mounted disk ("offline": copy the packages, write `activated-packages` and the old state folder the way package_daemon would, with no package_daemon running on that volume). Whether recovery itself is ever updated is still open (`INSTALLER.md`, section 16). A broken loader is the one case left for the USB stick.
