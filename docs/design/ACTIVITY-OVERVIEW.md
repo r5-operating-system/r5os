@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Activity Monitor: what the graphics card does
 
-A design, 30 Dec 2026. **Nothing is built; the owner wants to see the changed mockup first.** Read in the source at `aa195a4997`; nothing here was tried on a computer. It adds to `GPU-SENSORS.md`, whose decisions stay.
+A design, 30 Dec 2026. **The owner said yes to the mockup; the code is being written.** Read in the source at `aa195a4997`; nothing here was tried on a computer. It adds to `GPU-SENSORS.md`, whose decisions stay.
 
 Mockup: [`activitymonitor-mockup/overview.html`](activitymonitor-mockup/overview.html), pictures in `activitymonitor-mockup/shots/`. All numbers in it are made up.
 
@@ -13,7 +13,8 @@ Short paths: **SR** `distro/power/lib/SensorRoster.cpp`, **AM** `distro/rest/src
 1. Overview is a page of its own. The window opens on Graphs, as it does today.
 2. The decoder reports what it does, so that a film on the processor shows too.
 3. Vulkan and Video say "Hardware". The opposite, "Software", is our proposal.
-4. Extra: Copy, battery and power use, screen, running for, and disk. Not: "Slowed down by heat" and "Kept awake by".
+4. Sizes are in KB, MB and GB, as everywhere in R5: `string_for_size()` and `string_for_rate()`.
+5. Extra: Copy, battery and power use, screen, running for, and disk. Not: "Slowed down by heat" and "Kept awake by".
 
 ## Inventory
 
