@@ -51,7 +51,9 @@ MESA_VERSION = "26.3.2"
 # library has no use of a card with this kernel (#6400); what AMD's cards of
 # other kinds need (#6400) and the names of their video engines (#6483); and
 # the front end for Intel's driver xe (#6492).
-# Mesa -16: ANV on the cards of Intel's driver xe (haiku-anv-xe.patch, #6492).
+# Mesa -16: ANV on the cards of Intel's driver xe (haiku-anv-xe.patch, #6492),
+# and a copy between two buffers keeps the cache that the kernel chose, so the
+# screen has no streaks (haiku-anv-copy-buffer.patch, #6496).
 # RADV has no change: it offers video by itself when the kernel names an engine.
 MESA_REVISION = "16"
 LIBDRM_VERSION = "2.4.134"
