@@ -95,6 +95,9 @@ take	core	142	MIT text	drivers/gpu/drm/amd/amdgpu/athub_v3_0.c
 take	core	122	MIT text	drivers/gpu/drm/amd/amdgpu/athub_v4_1_0.c
 take	core	1739	MIT text	drivers/gpu/drm/amd/amdgpu/atom.c
 take	core	176	MIT text	drivers/gpu/drm/amd/amdgpu/atombios_i2c.c
+take	core	2278	MIT text	drivers/gpu/drm/amd/amdgpu/cik.c
+take	core	462	MIT text	drivers/gpu/drm/amd/amdgpu/cik_ih.c
+take	core	1360	MIT text	drivers/gpu/drm/amd/amdgpu/cik_sdma.c
 take	core	56	MIT	drivers/gpu/drm/amd/amdgpu/cyan_skillfish_reg_init.c
 take	core	459	MIT text	drivers/gpu/drm/amd/amdgpu/cz_ih.c
 take	core	130	MIT text	drivers/gpu/drm/amd/amdgpu/df_v1_7.c
@@ -108,6 +111,8 @@ take	core	7420	MIT text	drivers/gpu/drm/amd/amdgpu/gfx_v11_0.c
 take	core	110	MIT text	drivers/gpu/drm/amd/amdgpu/gfx_v11_0_3.c
 take	core	5668	MIT text	drivers/gpu/drm/amd/amdgpu/gfx_v12_0.c
 take	core	4435	MIT text	drivers/gpu/drm/amd/amdgpu/gfx_v12_1.c
+take	core	3843	MIT text	drivers/gpu/drm/amd/amdgpu/gfx_v6_0.c
+take	core	5160	MIT text	drivers/gpu/drm/amd/amdgpu/gfx_v7_0.c
 take	core	7114	MIT text	drivers/gpu/drm/amd/amdgpu/gfx_v8_0.c
 take	core	8021	MIT text	drivers/gpu/drm/amd/amdgpu/gfx_v9_0.c
 take	core	1019	MIT text	drivers/gpu/drm/amd/amdgpu/gfx_v9_4.c
@@ -127,6 +132,7 @@ take	core	1130	MIT text	drivers/gpu/drm/amd/amdgpu/gmc_v10_0.c
 take	core	1070	MIT text	drivers/gpu/drm/amd/amdgpu/gmc_v11_0.c
 take	core	1175	MIT text	drivers/gpu/drm/amd/amdgpu/gmc_v12_0.c
 take	core	705	MIT text	drivers/gpu/drm/amd/amdgpu/gmc_v12_1.c
+take	core	1173	MIT text	drivers/gpu/drm/amd/amdgpu/gmc_v6_0.c
 take	core	1397	MIT text	drivers/gpu/drm/amd/amdgpu/gmc_v7_0.c
 take	core	1651	MIT text	drivers/gpu/drm/amd/amdgpu/gmc_v8_0.c
 take	core	2397	MIT text	drivers/gpu/drm/amd/amdgpu/gmc_v9_0.c
@@ -210,6 +216,9 @@ take	core	2073	MIT text	drivers/gpu/drm/amd/amdgpu/sdma_v5_2.c
 take	core	1883	MIT text	drivers/gpu/drm/amd/amdgpu/sdma_v6_0.c
 take	core	1830	MIT text	drivers/gpu/drm/amd/amdgpu/sdma_v7_0.c
 take	core	1797	MIT text	drivers/gpu/drm/amd/amdgpu/sdma_v7_1.c
+take	core	2752	MIT text	drivers/gpu/drm/amd/amdgpu/si.c
+take	core	851	MIT text	drivers/gpu/drm/amd/amdgpu/si_dma.c
+take	core	325	MIT text	drivers/gpu/drm/amd/amdgpu/si_ih.c
 take	core	298	MIT text	drivers/gpu/drm/amd/amdgpu/sienna_cichlid.c
 take	core	796	MIT text	drivers/gpu/drm/amd/amdgpu/smu_v11_0_i2c.c
 take	core	296	MIT text	drivers/gpu/drm/amd/amdgpu/smu_v13_0_10.c
@@ -235,9 +244,13 @@ take	core	458	MIT text	drivers/gpu/drm/amd/amdgpu/umc_v8_10.c
 take	core	160	MIT text	drivers/gpu/drm/amd/amdgpu/umc_v8_14.c
 take	core	446	MIT text	drivers/gpu/drm/amd/amdgpu/umc_v8_7.c
 take	core	434	MIT	drivers/gpu/drm/amd/amdgpu/umsch_mm_v4_0.c
+take	core	861	MIT text	drivers/gpu/drm/amd/amdgpu/uvd_v3_1.c
+take	core	825	MIT text	drivers/gpu/drm/amd/amdgpu/uvd_v4_2.c
 take	core	927	MIT text	drivers/gpu/drm/amd/amdgpu/uvd_v5_0.c
 take	core	1652	MIT text	drivers/gpu/drm/amd/amdgpu/uvd_v6_0.c
 take	core	1656	MIT text	drivers/gpu/drm/amd/amdgpu/uvd_v7_0.c
+take	core	871	MIT	drivers/gpu/drm/amd/amdgpu/vce_v1_0.c
+take	core	697	MIT text	drivers/gpu/drm/amd/amdgpu/vce_v2_0.c
 take	core	977	MIT text	drivers/gpu/drm/amd/amdgpu/vce_v3_0.c
 take	core	892	MIT text	drivers/gpu/drm/amd/amdgpu/vce_v4_0.c
 take	core	86	MIT text	drivers/gpu/drm/amd/amdgpu/vcn_sw_ring.c
@@ -298,8 +311,13 @@ take	core	288	MIT text	drivers/gpu/drm/amd/display/dc/bios/command_table_helper2
 take	core	233	MIT text	drivers/gpu/drm/amd/display/dc/bios/dce110/command_table_helper_dce110.c
 take	core	292	MIT text	drivers/gpu/drm/amd/display/dc/bios/dce112/command_table_helper2_dce112.c
 take	core	290	MIT text	drivers/gpu/drm/amd/display/dc/bios/dce112/command_table_helper_dce112.c
+take	core	250	MIT text	drivers/gpu/drm/amd/display/dc/bios/dce60/command_table_helper_dce60.c
 take	core	250	MIT text	drivers/gpu/drm/amd/display/dc/bios/dce80/command_table_helper_dce80.c
 take	core	481	MIT text	drivers/gpu/drm/amd/display/dc/clk_mgr/clk_mgr.c
+take	core	273	MIT text	drivers/gpu/drm/amd/display/dc/clk_mgr/dce100/dce_clk_mgr.c
+take	core	277	MIT text	drivers/gpu/drm/amd/display/dc/clk_mgr/dce110/dce110_clk_mgr.c
+take	core	137	MIT text	drivers/gpu/drm/amd/display/dc/clk_mgr/dce112/dce112_clk_mgr.c
+take	core	137	MIT text	drivers/gpu/drm/amd/display/dc/clk_mgr/dce120/dce120_clk_mgr.c
 take	core	181	MIT	drivers/gpu/drm/amd/display/dc/clk_mgr/dcn10/dcn10_clk_mgr.c
 take	core	348	MIT text	drivers/gpu/drm/amd/display/dc/clk_mgr/dcn10/rv1_clk_mgr.c
 take	core	144	MIT text	drivers/gpu/drm/amd/display/dc/clk_mgr/dcn10/rv1_clk_mgr_vbios_smu.c
@@ -395,6 +413,7 @@ take	core	716	MIT text	drivers/gpu/drm/amd/display/dc/dce110/dce110_timing_gener
 take	core	723	MIT text	drivers/gpu/drm/amd/display/dc/dce110/dce110_transform_v.c
 take	core	852	MIT text	drivers/gpu/drm/amd/display/dc/dce112/dce112_compressor.c
 take	core	1291	MIT text	drivers/gpu/drm/amd/display/dc/dce120/dce120_timing_generator.c
+take	core	268	MIT text	drivers/gpu/drm/amd/display/dc/dce60/dce60_timing_generator.c
 take	core	256	MIT text	drivers/gpu/drm/amd/display/dc/dce80/dce80_timing_generator.c
 take	core	683	MIT text	drivers/gpu/drm/amd/display/dc/dcn10/dcn10_cm_common.c
 take	core	622	MIT text	drivers/gpu/drm/amd/display/dc/dcn10/dcn10_hw_sequencer_debug.c
@@ -559,6 +578,8 @@ take	core	180	MIT text	drivers/gpu/drm/amd/display/dc/gpio/dce110/hw_factory_dce
 take	core	387	MIT text	drivers/gpu/drm/amd/display/dc/gpio/dce110/hw_translate_dce110.c
 take	core	198	MIT text	drivers/gpu/drm/amd/display/dc/gpio/dce120/hw_factory_dce120.c
 take	core	409	MIT text	drivers/gpu/drm/amd/display/dc/gpio/dce120/hw_translate_dce120.c
+take	core	175	MIT text	drivers/gpu/drm/amd/display/dc/gpio/dce60/hw_factory_dce60.c
+take	core	411	MIT text	drivers/gpu/drm/amd/display/dc/gpio/dce60/hw_translate_dce60.c
 take	core	175	MIT text	drivers/gpu/drm/amd/display/dc/gpio/dce80/hw_factory_dce80.c
 take	core	414	MIT text	drivers/gpu/drm/amd/display/dc/gpio/dce80/hw_translate_dce80.c
 take	core	231	MIT text	drivers/gpu/drm/amd/display/dc/gpio/dcn10/hw_factory_dcn10.c
@@ -625,7 +646,12 @@ take	core	801	MIT	drivers/gpu/drm/amd/display/dc/hubp/dcn42/dcn42_hubp.c
 take	core	536	MIT	drivers/gpu/drm/amd/display/dc/hubp/dcn50/dcn50_hubp.c
 take	core	472	MIT	drivers/gpu/drm/amd/display/dc/hubp/dcn60/dcn60_hubp.c
 take	core	220	MIT text	drivers/gpu/drm/amd/display/dc/hwss/dce/dce_hwseq.c
+take	core	172	MIT text	drivers/gpu/drm/amd/display/dc/hwss/dce100/dce100_hwseq.c
 take	core	3692	MIT text	drivers/gpu/drm/amd/display/dc/hwss/dce110/dce110_hwseq.c
+take	core	160	MIT text	drivers/gpu/drm/amd/display/dc/hwss/dce112/dce112_hwseq.c
+take	core	274	MIT text	drivers/gpu/drm/amd/display/dc/hwss/dce120/dce120_hwseq.c
+take	core	432	MIT text	drivers/gpu/drm/amd/display/dc/hwss/dce60/dce60_hwseq.c
+take	core	55	MIT text	drivers/gpu/drm/amd/display/dc/hwss/dce80/dce80_hwseq.c
 take	core	4213	MIT text	drivers/gpu/drm/amd/display/dc/hwss/dcn10/dcn10_hwseq.c
 take	core	129	MIT text	drivers/gpu/drm/amd/display/dc/hwss/dcn10/dcn10_init.c
 take	core	3283	MIT text	drivers/gpu/drm/amd/display/dc/hwss/dcn20/dcn20_hwseq.c
@@ -661,6 +687,10 @@ take	core	20	MIT	drivers/gpu/drm/amd/display/dc/hwss/dcn42b/dcn42b_init.c
 take	core	761	MIT	drivers/gpu/drm/amd/display/dc/hwss/dcn50/dcn50_hwseq.c
 take	core	1167	MIT	drivers/gpu/drm/amd/display/dc/hwss/dcn60/dcn60_hwseq.c
 take	core	181	MIT	drivers/gpu/drm/amd/display/dc/hwss/dcn60/dcn60_init.c
+take	core	410	MIT text	drivers/gpu/drm/amd/display/dc/irq/dce110/irq_service_dce110.c
+take	core	267	MIT text	drivers/gpu/drm/amd/display/dc/irq/dce120/irq_service_dce120.c
+take	core	365	MIT text	drivers/gpu/drm/amd/display/dc/irq/dce60/irq_service_dce60.c
+take	core	277	MIT text	drivers/gpu/drm/amd/display/dc/irq/dce80/irq_service_dce80.c
 take	core	382	MIT text	drivers/gpu/drm/amd/display/dc/irq/dcn10/irq_service_dcn10.c
 take	core	387	MIT text	drivers/gpu/drm/amd/display/dc/irq/dcn20/irq_service_dcn20.c
 take	core	338	MIT text	drivers/gpu/drm/amd/display/dc/irq/dcn201/irq_service_dcn201.c
@@ -740,6 +770,12 @@ take	core	292	MIT	drivers/gpu/drm/amd/display/dc/optc/dcn42/dcn42_optc.c
 take	core	107	MIT	drivers/gpu/drm/amd/display/dc/optc/dcn60/dcn60_optc.c
 take	core	573	MIT	drivers/gpu/drm/amd/display/dc/pg/dcn35/dcn35_pg_cntl.c
 take	core	646	MIT	drivers/gpu/drm/amd/display/dc/pg/dcn42/dcn42_pg_cntl.c
+take	core	1237	MIT text	drivers/gpu/drm/amd/display/dc/resource/dce100/dce100_resource.c
+take	core	1561	MIT text	drivers/gpu/drm/amd/display/dc/resource/dce110/dce110_resource.c
+take	core	1383	MIT text	drivers/gpu/drm/amd/display/dc/resource/dce112/dce112_resource.c
+take	core	1310	MIT text	drivers/gpu/drm/amd/display/dc/resource/dce120/dce120_resource.c
+take	core	1516	MIT text	drivers/gpu/drm/amd/display/dc/resource/dce60/dce60_resource.c
+take	core	1522	MIT text	drivers/gpu/drm/amd/display/dc/resource/dce80/dce80_resource.c
 take	core	1746	MIT text	drivers/gpu/drm/amd/display/dc/resource/dcn10/dcn10_resource.c
 take	core	2841	MIT text	drivers/gpu/drm/amd/display/dc/resource/dcn20/dcn20_resource.c
 take	core	1361	MIT text	drivers/gpu/drm/amd/display/dc/resource/dcn201/dcn201_resource.c
@@ -814,7 +850,11 @@ take	core	675	MIT	drivers/gpu/drm/amd/display/modules/power/power_psr.c
 take	core	918	MIT	drivers/gpu/drm/amd/display/modules/power/power_replay.c
 take	core	2235	MIT text	drivers/gpu/drm/amd/pm/amdgpu_dpm.c
 take	core	95	MIT text	drivers/gpu/drm/amd/pm/amdgpu_dpm_internal.c
+take	core	3360	MIT text	drivers/gpu/drm/amd/pm/legacy-dpm/kv_dpm.c
+take	core	218	MIT text	drivers/gpu/drm/amd/pm/legacy-dpm/kv_smc.c
 take	core	1010	MIT text	drivers/gpu/drm/amd/pm/legacy-dpm/legacy_dpm.c
+take	core	8185	MIT text	drivers/gpu/drm/amd/pm/legacy-dpm/si_dpm.c
+take	core	301	MIT text	drivers/gpu/drm/amd/pm/legacy-dpm/si_smc.c
 take	core	1629	MIT text	drivers/gpu/drm/amd/pm/powerplay/amd_powerplay.c
 take	core	189	MIT text	drivers/gpu/drm/amd/pm/powerplay/hwmgr/ci_baco.c
 take	core	120	MIT text	drivers/gpu/drm/amd/pm/powerplay/hwmgr/common_baco.c
@@ -1090,15 +1130,21 @@ take	header	176	MIT text	drivers/gpu/drm/amd/amdgpu/atom.h
 take	header	78	MIT text	drivers/gpu/drm/amd/amdgpu/atombios_encoders.h
 take	header	33	MIT text	drivers/gpu/drm/amd/amdgpu/atombios_i2c.h
 take	header	35	MIT text	drivers/gpu/drm/amd/amdgpu/cik.h
+take	header	29	MIT text	drivers/gpu/drm/amd/amdgpu/cik_ih.h
+take	header	29	MIT text	drivers/gpu/drm/amd/amdgpu/cik_sdma.h
 take	header	614	MIT text	drivers/gpu/drm/amd/amdgpu/cikd.h
+take	header	944	MIT text	drivers/gpu/drm/amd/amdgpu/clearstate_ci.h
 take	header	44	MIT text	drivers/gpu/drm/amd/amdgpu/clearstate_defs.h
 take	header	975	MIT text	drivers/gpu/drm/amd/amdgpu/clearstate_gfx10.h
 take	header	997	MIT text	drivers/gpu/drm/amd/amdgpu/clearstate_gfx11.h
 take	header	121	MIT text	drivers/gpu/drm/amd/amdgpu/clearstate_gfx12.h
 take	header	933	MIT text	drivers/gpu/drm/amd/amdgpu/clearstate_gfx9.h
+take	header	933	MIT text	drivers/gpu/drm/amd/amdgpu/clearstate_si.h
 take	header	944	MIT text	drivers/gpu/drm/amd/amdgpu/clearstate_vi.h
 take	header	29	MIT text	drivers/gpu/drm/amd/amdgpu/cz_ih.h
 take	header	33	MIT text	drivers/gpu/drm/amd/amdgpu/dce_v10_0.h
+take	header	32	MIT text	drivers/gpu/drm/amd/amdgpu/dce_v6_0.h
+take	header	35	MIT text	drivers/gpu/drm/amd/amdgpu/dce_v8_0.h
 take	header	40	MIT text	drivers/gpu/drm/amd/amdgpu/df_v1_7.h
 take	header	41	MIT text	drivers/gpu/drm/amd/amdgpu/df_v3_6.h
 take	header	30	MIT text	drivers/gpu/drm/amd/amdgpu/df_v4_15.h
@@ -1112,6 +1158,8 @@ take	header	56	MIT	drivers/gpu/drm/amd/amdgpu/gfx_v11_0_cleaner_shader.h
 take	header	31	MIT text	drivers/gpu/drm/amd/amdgpu/gfx_v12_0.h
 take	header	31	MIT text	drivers/gpu/drm/amd/amdgpu/gfx_v12_1.h
 take	header	641	MIT text	drivers/gpu/drm/amd/amdgpu/gfx_v12_1_pkt.h
+take	header	29	MIT text	drivers/gpu/drm/amd/amdgpu/gfx_v6_0.h
+take	header	36	MIT text	drivers/gpu/drm/amd/amdgpu/gfx_v7_0.h
 take	header	35	MIT text	drivers/gpu/drm/amd/amdgpu/gfx_v8_0.h
 take	header	32	MIT text	drivers/gpu/drm/amd/amdgpu/gfx_v9_0.h
 take	header	68	MIT	drivers/gpu/drm/amd/amdgpu/gfx_v9_0_cleaner_shader.h
@@ -1133,6 +1181,7 @@ take	header	30	MIT text	drivers/gpu/drm/amd/amdgpu/gmc_v10_0.h
 take	header	30	MIT text	drivers/gpu/drm/amd/amdgpu/gmc_v11_0.h
 take	header	30	MIT text	drivers/gpu/drm/amd/amdgpu/gmc_v12_0.h
 take	header	30	MIT text	drivers/gpu/drm/amd/amdgpu/gmc_v12_1.h
+take	header	29	MIT text	drivers/gpu/drm/amd/amdgpu/gmc_v6_0.h
 take	header	30	MIT text	drivers/gpu/drm/amd/amdgpu/gmc_v7_0.h
 take	header	31	MIT text	drivers/gpu/drm/amd/amdgpu/gmc_v8_0.h
 take	header	31	MIT text	drivers/gpu/drm/amd/amdgpu/gmc_v9_0.h
@@ -1230,6 +1279,10 @@ take	header	30	MIT text	drivers/gpu/drm/amd/amdgpu/sdma_v7_0.h
 take	header	31	MIT text	drivers/gpu/drm/amd/amdgpu/sdma_v7_1.h
 take	header	5673	MIT text	drivers/gpu/drm/amd/amdgpu/sdma_v7_1_0_pkt_open.h
 take	header	33	MIT text	drivers/gpu/drm/amd/amdgpu/si.h
+take	header	29	MIT text	drivers/gpu/drm/amd/amdgpu/si_dma.h
+take	header	47	MIT text	drivers/gpu/drm/amd/amdgpu/si_enums.h
+take	header	29	MIT text	drivers/gpu/drm/amd/amdgpu/si_ih.h
+take	header	792	MIT text	drivers/gpu/drm/amd/amdgpu/sid.h
 take	header	32	MIT text	drivers/gpu/drm/amd/amdgpu/sienna_cichlid.h
 take	header	34	MIT text	drivers/gpu/drm/amd/amdgpu/smu_v11_0_i2c.h
 take	header	32	MIT text	drivers/gpu/drm/amd/amdgpu/smu_v13_0_10.h
@@ -1262,9 +1315,13 @@ take	header	75	MIT text	drivers/gpu/drm/amd/amdgpu/umc_v8_10.h
 take	header	51	MIT text	drivers/gpu/drm/amd/amdgpu/umc_v8_14.h
 take	header	51	MIT text	drivers/gpu/drm/amd/amdgpu/umc_v8_7.h
 take	header	30	MIT	drivers/gpu/drm/amd/amdgpu/umsch_mm_v4_0.h
+take	header	29	MIT text	drivers/gpu/drm/amd/amdgpu/uvd_v3_1.h
+take	header	29	MIT text	drivers/gpu/drm/amd/amdgpu/uvd_v4_2.h
 take	header	29	MIT text	drivers/gpu/drm/amd/amdgpu/uvd_v5_0.h
 take	header	31	MIT text	drivers/gpu/drm/amd/amdgpu/uvd_v6_0.h
 take	header	29	MIT text	drivers/gpu/drm/amd/amdgpu/uvd_v7_0.h
+take	header	32	MIT	drivers/gpu/drm/amd/amdgpu/vce_v1_0.h
+take	header	29	MIT text	drivers/gpu/drm/amd/amdgpu/vce_v2_0.h
 take	header	31	MIT text	drivers/gpu/drm/amd/amdgpu/vce_v3_0.h
 take	header	29	MIT text	drivers/gpu/drm/amd/amdgpu/vce_v4_0.h
 take	header	44	MIT text	drivers/gpu/drm/amd/amdgpu/vcn_sw_ring.h
@@ -1444,6 +1501,7 @@ take	header	33	MIT text	drivers/gpu/drm/amd/display/dc/dce110/dce110_timing_gene
 take	header	58	MIT text	drivers/gpu/drm/amd/display/dc/dce110/dce110_transform_v.h
 take	header	78	MIT text	drivers/gpu/drm/amd/display/dc/dce112/dce112_compressor.h
 take	header	40	MIT text	drivers/gpu/drm/amd/display/dc/dce120/dce120_timing_generator.h
+take	header	39	MIT text	drivers/gpu/drm/amd/display/dc/dce60/dce60_timing_generator.h
 take	header	39	MIT text	drivers/gpu/drm/amd/display/dc/dce80/dce80_timing_generator.h
 take	header	120	MIT text	drivers/gpu/drm/amd/display/dc/dcn10/dcn10_cm_common.h
 take	header	267	MIT text	drivers/gpu/drm/amd/display/dc/dcn10/dcn10_dwb.h
@@ -1710,6 +1768,10 @@ take	header	272	MIT	drivers/gpu/drm/amd/display/dc/hubp/dcn60/dcn60_hubp.h
 take	header	1323	MIT text	drivers/gpu/drm/amd/display/dc/hwss/dce/dce_hwseq.h
 take	header	54	MIT text	drivers/gpu/drm/amd/display/dc/hwss/dce100/dce100_hwseq.h
 take	header	125	MIT text	drivers/gpu/drm/amd/display/dc/hwss/dce110/dce110_hwseq.h
+take	header	37	MIT text	drivers/gpu/drm/amd/display/dc/hwss/dce112/dce112_hwseq.h
+take	header	38	MIT text	drivers/gpu/drm/amd/display/dc/hwss/dce120/dce120_hwseq.h
+take	header	37	MIT text	drivers/gpu/drm/amd/display/dc/hwss/dce60/dce60_hwseq.h
+take	header	37	MIT text	drivers/gpu/drm/amd/display/dc/hwss/dce80/dce80_hwseq.h
 take	header	221	MIT text	drivers/gpu/drm/amd/display/dc/hwss/dcn10/dcn10_hwseq.h
 take	header	33	MIT text	drivers/gpu/drm/amd/display/dc/hwss/dcn10/dcn10_init.h
 take	header	172	MIT text	drivers/gpu/drm/amd/display/dc/hwss/dcn20/dcn20_hwseq.h
@@ -1994,6 +2056,8 @@ take	header	259	MIT text	drivers/gpu/drm/amd/include/asic_reg/athub/athub_3_0_0_
 take	header	1246	MIT text	drivers/gpu/drm/amd/include/asic_reg/athub/athub_3_0_0_sh_mask.h
 take	header	287	MIT text	drivers/gpu/drm/amd/include/asic_reg/athub/athub_4_1_0_offset.h
 take	header	1348	MIT text	drivers/gpu/drm/amd/include/asic_reg/athub/athub_4_1_0_sh_mask.h
+take	header	661	MIT text	drivers/gpu/drm/amd/include/asic_reg/bif/bif_3_0_d.h
+take	header	8127	MIT text	drivers/gpu/drm/amd/include/asic_reg/bif/bif_3_0_sh_mask.h
 take	header	922	MIT text	drivers/gpu/drm/amd/include/asic_reg/bif/bif_4_1_d.h
 take	header	10252	MIT text	drivers/gpu/drm/amd/include/asic_reg/bif/bif_4_1_sh_mask.h
 take	header	1071	MIT text	drivers/gpu/drm/amd/include/asic_reg/bif/bif_5_0_d.h
@@ -2021,6 +2085,8 @@ take	header	10084	MIT text	drivers/gpu/drm/amd/include/asic_reg/dce/dce_11_2_d.h
 take	header	18695	MIT text	drivers/gpu/drm/amd/include/asic_reg/dce/dce_11_2_sh_mask.h
 take	header	18209	MIT text	drivers/gpu/drm/amd/include/asic_reg/dce/dce_12_0_offset.h
 take	header	64798	MIT text	drivers/gpu/drm/amd/include/asic_reg/dce/dce_12_0_sh_mask.h
+take	header	4540	MIT text	drivers/gpu/drm/amd/include/asic_reg/dce/dce_6_0_d.h
+take	header	9948	MIT text	drivers/gpu/drm/amd/include/asic_reg/dce/dce_6_0_sh_mask.h
 take	header	5712	MIT text	drivers/gpu/drm/amd/include/asic_reg/dce/dce_8_0_d.h
 take	header	13127	MIT text	drivers/gpu/drm/amd/include/asic_reg/dce/dce_8_0_sh_mask.h
 take	header	14114	MIT text	drivers/gpu/drm/amd/include/asic_reg/dcn/dcn_1_0_offset.h
@@ -2127,11 +2193,19 @@ take	header	7687	MIT text	drivers/gpu/drm/amd/include/asic_reg/gc/gc_9_4_2_offse
 take	header	33003	MIT text	drivers/gpu/drm/amd/include/asic_reg/gc/gc_9_4_2_sh_mask.h
 take	header	7450	MIT text	drivers/gpu/drm/amd/include/asic_reg/gc/gc_9_4_3_offset.h
 take	header	31649	MIT text	drivers/gpu/drm/amd/include/asic_reg/gc/gc_9_4_3_sh_mask.h
+take	header	1786	MIT text	drivers/gpu/drm/amd/include/asic_reg/gca/gfx_6_0_d.h
+take	header	12837	MIT text	drivers/gpu/drm/amd/include/asic_reg/gca/gfx_6_0_sh_mask.h
+take	header	2532	MIT text	drivers/gpu/drm/amd/include/asic_reg/gca/gfx_7_0_d.h
 take	header	2557	MIT text	drivers/gpu/drm/amd/include/asic_reg/gca/gfx_7_2_d.h
+take	header	6280	MIT text	drivers/gpu/drm/amd/include/asic_reg/gca/gfx_7_2_enum.h
 take	header	18444	MIT text	drivers/gpu/drm/amd/include/asic_reg/gca/gfx_7_2_sh_mask.h
 take	header	2829	MIT text	drivers/gpu/drm/amd/include/asic_reg/gca/gfx_8_0_d.h
 take	header	6858	MIT text	drivers/gpu/drm/amd/include/asic_reg/gca/gfx_8_0_enum.h
 take	header	20836	MIT text	drivers/gpu/drm/amd/include/asic_reg/gca/gfx_8_0_sh_mask.h
+take	header	1274	MIT text	drivers/gpu/drm/amd/include/asic_reg/gmc/gmc_6_0_d.h
+take	header	11899	MIT text	drivers/gpu/drm/amd/include/asic_reg/gmc/gmc_6_0_sh_mask.h
+take	header	657	MIT text	drivers/gpu/drm/amd/include/asic_reg/gmc/gmc_7_0_d.h
+take	header	6116	MIT text	drivers/gpu/drm/amd/include/asic_reg/gmc/gmc_7_0_sh_mask.h
 take	header	1464	MIT text	drivers/gpu/drm/amd/include/asic_reg/gmc/gmc_7_1_d.h
 take	header	14416	MIT text	drivers/gpu/drm/amd/include/asic_reg/gmc/gmc_7_1_sh_mask.h
 take	header	1708	MIT text	drivers/gpu/drm/amd/include/asic_reg/gmc/gmc_8_1_d.h
@@ -2246,6 +2320,8 @@ take	header	29660	MIT text	drivers/gpu/drm/amd/include/asic_reg/nbio/nbio_7_7_0_
 take	header	154426	MIT text	drivers/gpu/drm/amd/include/asic_reg/nbio/nbio_7_7_0_sh_mask.h
 take	header	10004	MIT text	drivers/gpu/drm/amd/include/asic_reg/nbio/nbio_7_9_0_offset.h
 take	header	38900	MIT text	drivers/gpu/drm/amd/include/asic_reg/nbio/nbio_7_9_0_sh_mask.h
+take	header	292	MIT text	drivers/gpu/drm/amd/include/asic_reg/oss/oss_1_0_d.h
+take	header	1120	MIT text	drivers/gpu/drm/amd/include/asic_reg/oss/oss_1_0_sh_mask.h
 take	header	642	MIT text	drivers/gpu/drm/amd/include/asic_reg/oss/oss_2_0_d.h
 take	header	2476	MIT text	drivers/gpu/drm/amd/include/asic_reg/oss/oss_2_0_sh_mask.h
 take	header	471	MIT text	drivers/gpu/drm/amd/include/asic_reg/oss/oss_2_4_d.h
@@ -2298,6 +2374,10 @@ take	header	1043	MIT text	drivers/gpu/drm/amd/include/asic_reg/sdma6/sdma6_4_2_2
 take	header	2956	MIT text	drivers/gpu/drm/amd/include/asic_reg/sdma6/sdma6_4_2_2_sh_mask.h
 take	header	1043	MIT text	drivers/gpu/drm/amd/include/asic_reg/sdma7/sdma7_4_2_2_offset.h
 take	header	2956	MIT text	drivers/gpu/drm/amd/include/asic_reg/sdma7/sdma7_4_2_2_sh_mask.h
+take	header	192	MIT text	drivers/gpu/drm/amd/include/asic_reg/smu/smu_6_0_d.h
+take	header	897	MIT text	drivers/gpu/drm/amd/include/asic_reg/smu/smu_6_0_sh_mask.h
+take	header	741	MIT text	drivers/gpu/drm/amd/include/asic_reg/smu/smu_7_0_0_d.h
+take	header	3842	MIT text	drivers/gpu/drm/amd/include/asic_reg/smu/smu_7_0_0_sh_mask.h
 take	header	1316	MIT text	drivers/gpu/drm/amd/include/asic_reg/smu/smu_7_0_1_d.h
 take	header	5462	MIT text	drivers/gpu/drm/amd/include/asic_reg/smu/smu_7_0_1_sh_mask.h
 take	header	1126	MIT text	drivers/gpu/drm/amd/include/asic_reg/smu/smu_7_1_1_d.h
@@ -2356,13 +2436,21 @@ take	header	29	MIT text	drivers/gpu/drm/amd/include/asic_reg/umc/umc_8_14_0_offs
 take	header	37	MIT text	drivers/gpu/drm/amd/include/asic_reg/umc/umc_8_14_0_sh_mask.h
 take	header	33	MIT text	drivers/gpu/drm/amd/include/asic_reg/umc/umc_8_7_0_offset.h
 take	header	100	MIT text	drivers/gpu/drm/amd/include/asic_reg/umc/umc_8_7_0_sh_mask.h
+take	header	98	MIT text	drivers/gpu/drm/amd/include/asic_reg/uvd/uvd_3_1_d.h
+take	header	804	MIT text	drivers/gpu/drm/amd/include/asic_reg/uvd/uvd_3_1_sh_mask.h
+take	header	96	MIT text	drivers/gpu/drm/amd/include/asic_reg/uvd/uvd_4_0_d.h
 take	header	96	MIT text	drivers/gpu/drm/amd/include/asic_reg/uvd/uvd_4_2_d.h
+take	header	800	MIT text	drivers/gpu/drm/amd/include/asic_reg/uvd/uvd_4_2_sh_mask.h
 take	header	115	MIT text	drivers/gpu/drm/amd/include/asic_reg/uvd/uvd_5_0_d.h
 take	header	1046	MIT text	drivers/gpu/drm/amd/include/asic_reg/uvd/uvd_5_0_sh_mask.h
 take	header	134	MIT text	drivers/gpu/drm/amd/include/asic_reg/uvd/uvd_6_0_d.h
 take	header	1034	MIT text	drivers/gpu/drm/amd/include/asic_reg/uvd/uvd_6_0_sh_mask.h
 take	header	225	MIT text	drivers/gpu/drm/amd/include/asic_reg/uvd/uvd_7_0_offset.h
 take	header	831	MIT text	drivers/gpu/drm/amd/include/asic_reg/uvd/uvd_7_0_sh_mask.h
+take	header	69	MIT text	drivers/gpu/drm/amd/include/asic_reg/vce/vce_1_0_d.h
+take	header	107	MIT text	drivers/gpu/drm/amd/include/asic_reg/vce/vce_1_0_sh_mask.h
+take	header	68	MIT text	drivers/gpu/drm/amd/include/asic_reg/vce/vce_2_0_d.h
+take	header	104	MIT text	drivers/gpu/drm/amd/include/asic_reg/vce/vce_2_0_sh_mask.h
 take	header	73	MIT text	drivers/gpu/drm/amd/include/asic_reg/vce/vce_3_0_d.h
 take	header	120	MIT text	drivers/gpu/drm/amd/include/asic_reg/vce/vce_3_0_sh_mask.h
 take	header	122	MIT text	drivers/gpu/drm/amd/include/asic_reg/vce/vce_4_0_default.h
@@ -2402,6 +2490,7 @@ take	header	9309	MIT text	drivers/gpu/drm/amd/include/atombios.h
 take	header	4642	MIT text	drivers/gpu/drm/amd/include/atomfirmware.h
 take	header	86	MIT text	drivers/gpu/drm/amd/include/atomfirmwareid.h
 take	header	176	MIT text	drivers/gpu/drm/amd/include/cgs_common.h
+take	header	292	MIT text	drivers/gpu/drm/amd/include/cik_structs.h
 take	header	712	MIT text	drivers/gpu/drm/amd/include/cyan_skillfish_ip_offset.h
 take	header	1047	MIT text	drivers/gpu/drm/amd/include/dimgrey_cavefish_ip_offset.h
 take	header	462	MIT text	drivers/gpu/drm/amd/include/discovery.h
@@ -2458,8 +2547,13 @@ take	header	1365	MIT	drivers/gpu/drm/amd/include/yellow_carp_offset.h
 take	header	619	MIT text	drivers/gpu/drm/amd/pm/inc/amdgpu_dpm.h
 take	header	28	MIT text	drivers/gpu/drm/amd/pm/inc/amdgpu_dpm_internal.h
 take	header	128	MIT text	drivers/gpu/drm/amd/pm/inc/amdgpu_pm.h
+take	header	29	MIT text	drivers/gpu/drm/amd/pm/legacy-dpm/cik_dpm.h
+take	header	229	MIT text	drivers/gpu/drm/amd/pm/legacy-dpm/kv_dpm.h
 take	header	37	MIT text	drivers/gpu/drm/amd/pm/legacy-dpm/legacy_dpm.h
 take	header	200	MIT text	drivers/gpu/drm/amd/pm/legacy-dpm/ppsmc.h
+take	header	126	MIT text	drivers/gpu/drm/amd/pm/legacy-dpm/r600_dpm.h
+take	header	465	MIT text	drivers/gpu/drm/amd/pm/legacy-dpm/si_dpm.h
+take	header	410	MIT text	drivers/gpu/drm/amd/pm/legacy-dpm/sislands_smc.h
 take	header	29	MIT text	drivers/gpu/drm/amd/pm/powerplay/hwmgr/ci_baco.h
 take	header	63	MIT text	drivers/gpu/drm/amd/pm/powerplay/hwmgr/common_baco.h
 take	header	29	MIT text	drivers/gpu/drm/amd/pm/powerplay/hwmgr/fiji_baco.h
@@ -2533,6 +2627,7 @@ take	header	760	MIT text	drivers/gpu/drm/amd/pm/powerplay/inc/smu75.h
 take	header	886	MIT text	drivers/gpu/drm/amd/pm/powerplay/inc/smu75_discrete.h
 take	header	54	MIT text	drivers/gpu/drm/amd/pm/powerplay/inc/smu7_common.h
 take	header	515	MIT text	drivers/gpu/drm/amd/pm/powerplay/inc/smu7_discrete.h
+take	header	290	MIT text	drivers/gpu/drm/amd/pm/powerplay/inc/smu7_fusion.h
 take	header	427	MIT text	drivers/gpu/drm/amd/pm/powerplay/inc/smu7_ppsmc.h
 take	header	72	MIT text	drivers/gpu/drm/amd/pm/powerplay/inc/smu8.h
 take	header	135	MIT text	drivers/gpu/drm/amd/pm/powerplay/inc/smu8_fusion.h

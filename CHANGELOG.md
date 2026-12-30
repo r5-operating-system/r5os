@@ -12,13 +12,32 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
-## 2026-12-30 - Intel: no more streaks when the card draws straight to the screen
+## 2026-12-30 - AMD's own driver knows every card from 2012 on, off by default
+
+**What was missing.** AMD's own driver was only looked at for the graphics chip of the test computer. For other cards R5 refused some questions, or gave a wrong answer (#6400).
+
+**What changed.**
+
+- **Every family of `amdgpu` is in the build,** with the cards of GCN 1 and 2 and the screen code for all cards before Raven, which was missing.
+- **A card with memory of its own:** it ran at the limits for a battery, because R5 did not say that it has mains power. Programs heard that the processor sees all of its memory, where that can be 256 MB. Both are right now.
+- **Cards before Vega:** Mesa asks how pictures lie in memory, and R5 refused that. The questions now go to `amdgpu`, which has the list of what may be read. A buffer may have more than one address, as RADV needs on GCN 1 and 2.
+- **GFX 11** gets its counters for streamout, and from GFX 10 on "do not cache this" is passed on.
+- **The interface grew, so libdrm needs a new package** from the same source: 2.4.134-14. Mesa goes to 26.3.2-16 with it, for Intel's newest cards (#6492) and for the streaks on Intel's screen (#6496). RADV needs no change, also not for AMD video. `r5_gpu_info` and `r5_gpu_read_reg` are 8 bytes longer, for every driver. With the libdrm package from before this, programs are drawn in software on AMD and on Intel. `radeon_hd` gives the same answers as before; `docs/GPU-ARCHITECTURE.md` says what changed.
+- `docs/design/gpu-linux-core/AMD-FAMILIES.md` has all families with their driver, screens, firmware, licences and sizes, and the steps in order. `radeon`, the driver for the cards from before 2012, is not taken over (the owner's decision): those cards keep the picture they have now, and the processor draws.
+
+**Mistakes on the way.** "Do not cache this" and Intel's "type of memory" (#6492) had the same number in the interface, from two branches at the same time. Git saw it only because the lines are next to each other. It is 32 now, and 16 is Intel's.
+
+**Tested.** On a PC only, with made-up cards: `scripts/test-linux-amdgpu.sh` starts, uses, stops and rests seven kinds (GCN 2, GCN 4, Raven, Renoir, RDNA 2, 3 and 4). On each a program gets memory, puts one buffer at two addresses, and its jobs end. The tests of the shell and of the DRM library have cases for these cards.
+
+**Limits.** No card of these families has been started. GCN 1, Vega 10 to 20, RDNA 1 and RDNA 3.5 are only compiled. The made-up card draws nothing and does not read the tables of a program. app_server copies with the card on GFX 9.3 only. Nothing changed for a computer that does not turn AMD's own driver on.
+
+## 2026-12-30 - Intel: one fault in the copy to the screen repaired, the streaks are still there
 
 - **Problem:** with Intel's own screen code and the card drawing (`intel-next screen`), everything that was just drawn had short horizontal streaks on the panel: a menu, an icon, the blue button. Seen on the test stick of 30 Dec. The logs of that start show no error; drawing, page flips and the pointer worked.
-- **Cause, read in the source of Mesa 26.3.2:** `vk_common_CmdCopyBuffer2()` turns a copy between two buffers into a copy between two addresses. ANV then no longer knows that the target came from outside (`anv_address.bo` is NULL), and `anv_mocs()` chooses the last cache for it. That choice overrules the page table, where the kernel had the cache off for this buffer. Intel's screen reads memory and not that cache.
+- **A fault, read in the source of Mesa 26.3.2 (not the whole cause, see Tested):** `vk_common_CmdCopyBuffer2()` turns a copy between two buffers into a copy between two addresses. ANV then no longer knows that the target came from outside (`anv_address.bo` is NULL), and `anv_mocs()` chooses the last cache for it. That choice overrules the page table, where the kernel had the cache off for this buffer. Intel's screen reads memory and not that cache.
 - **What changed:** `haiku-anv-copy-buffer.patch` gives ANV an `anv_CmdCopyBuffer2()` that keeps the buffer. It goes into the next Mesa package (-16).
 - **An older fault may be the same one:** #5649 of 17 Dec has the same streaks, with the same copy, on `intel_extreme`. Not checked there.
-- **Tested:** the changed file compiles for R5. **Not tested:** no package has it yet, and no card has run it. The next Intel stick has to show that the streaks are gone.
+- **Tested on 30 Dec (boot 60), with Mesa 26.3.2-16: the streaks are still there.** The compositor copied through Vulkan and flipped in that start, so the repaired copy ran. The repair stays, because Linux chooses the cache the same way for such a buffer. The rest of the cause is not known. The next start measures it: what the screen reads, before and after each cache is emptied.
 
 ## 2026-12-30 - Appsolutely: BeBattle, Abombniball and 4 Wins
 

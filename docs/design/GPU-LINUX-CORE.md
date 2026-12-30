@@ -422,7 +422,7 @@ It replaces steps L1 to L4 of `GPU-DRIVER-CHOICE.md`. The numbers are guesses, i
 | L4b | Intel: Linux's screen code comes along, behind `R5Display.h`, for external screens too (`gpu-linux-core/README.md`) | The built-in and an external screen, pulling the cable, app_server restart, falling back to `intel_extreme` | Estimated after L4 |
 | L5 | AMD, with the screen in the core (section 6): the core without its screen code built on the layer of today; what a start needs, from the source; the floating point in the kernel; the screen part behind `R5Display.h`; then the AMD test computer. Off by default | As L4, and the picture: the built-in and an external screen, and back to `radeon_hd` with one setting | Not estimated yet |
 | L6 | Intel, the other cards ([#6398](https://github.com/r5-operating-system/r5os/issues/6398)), after L4. First find out what Linux's `xe` needs, for Lunar Lake, the Arc B series and later; and what `i915` needs for the cards that the first step leaves out, new (Meteor Lake, Arrow Lake, the first Arc cards) and old. Then build it, in that order | The eight questions below are answered in section 18, with the steps; then each family starts on a real computer | Section 18 |
-| L7 | AMD, the other cards ([#6400](https://github.com/r5-operating-system/r5os/issues/6400)), after L5. The other families of `amdgpu`, old and new; and first find out what Linux's `radeon` needs, for the cards before GCN | Each family starts on a real computer. The cards before GCN have a way of their own, or it says here why not | Not known: nobody has looked at `radeon` for R5 |
+| L7 | AMD, the other cards ([#6400](https://github.com/r5-operating-system/r5os/issues/6400)), after L5. The other families of `amdgpu`, old and new; and first find out what Linux's `radeon` needs, for the cards before GCN | Each family starts on a real computer. The cards before GCN have a way of their own, or it says here why not | See the steps in `gpu-linux-core/AMD-FAMILIES.md` |
 
 **What L6 finds out first.** The answers are in section 18.
 
@@ -443,6 +443,8 @@ It replaces steps L1 to L4 of `GPU-DRIVER-CHOICE.md`. The numbers are guesses, i
 4. Which firmware each family needs, its licence, and how it gets into the image.
 5. What the AMD block of `r5_gpu.h` and Mesa need per generation, also for cards with memory of their own.
 6. Which real computers can test it.
+
+**L7, the answers of 30 Dec 2026:** `gpu-linux-core/AMD-FAMILIES.md` has all six, with the steps in order. In short: `amdgpu` covers every card from GCN 1 on; seven kinds start on a PC with a made-up card, and none on a real one yet; the firmware is in the image already; `radeon` is not taken over (the owner, 30 Dec 2026), so the processor draws on the cards from before 2012.
 
 **L5 on 29 Dec 2026.** `amdgpu` compiles and links on the same layer, with its screen code (`gpu-linux-core/README.md`, "AMD's core"), and is connected to the shell. The add-on `amd_gpu` starts it, off by default. It has not run on a card. R5's part for the first picture is written: the node for app_server (`gpu-driver/Screen.cpp`), the engine behind `R5Display.h` (`distro/display/lib/r5_display_kernel.c`) and the accelerant `r5_screen`. Its private calls are called `R5_SCREEN_*`, because `R5_DISPLAY_*` are already numbers of app_server's accelerant hooks. What a first start asks, and what R5 still has to write for it, is in `gpu-linux-core/AMD-START.md`.
 
@@ -521,21 +523,21 @@ The goal is every AMD and Intel card (section 17). These tables say which driver
 
 | Family | Driver | Display generation in Linux | Step | Mesa | Firmware | Test computer |
 |---|---|---|---|---|---|---|
-| R100 to R200 | `radeon` | Not looked up yet | L7 | None in Mesa 26.3.2 | Not looked up yet | None |
-| R300 to R500 | `radeon` | Not looked up yet | L7 | `r300`, OpenGL only | Not looked up yet | None |
-| R600, R700, Evergreen, Northern Islands | `radeon` | Not looked up yet | L7 | `r600`, OpenGL only | Not looked up yet | None |
-| GCN 1: Tahiti, Pitcairn, Verde, Oland, Hainan | `amdgpu`; `radeon` knows them too | DCE 6; Hainan has no screen | L7 | `radv` | Not looked up yet | None |
-| GCN 2: Bonaire, Hawaii, Kaveri, Kabini, Mullins | `amdgpu`; `radeon` knows them too | DCE 8 | L7 | `radv` | Not looked up yet | None |
-| GCN 3 and 4: Topaz, Tonga, Fiji, Carrizo, Stoney, Polaris | `amdgpu` | DCE 10 and 11; Topaz has no screen | L7 | `radv` | Not looked up yet | None |
-| Vega 10, 12 and 20 | `amdgpu` | DCE 12 | L7 | `radv` | Not looked up yet | None |
-| Raven, Raven 2 | `amdgpu` | DCN 1.0, 1.01 | L7 | `radv` | Not looked up yet | None |
-| **Renoir and the chips like it** (graphics 9.3) | `amdgpu` | DCN 2.1, which R5 has | **L5** | `radv` | In R5 today for its own driver. What `amdgpu` asks is not looked up yet | **Yes** |
-| RDNA 1: Navi 10, 12, 14 | `amdgpu` | DCN 2.0 | L7 | `radv` | Not looked up yet | None |
-| RDNA 2: Navi 21 to 24, Van Gogh, Rembrandt, Raphael, Mendocino | `amdgpu` | DCN 3.0 to 3.03, 3.1, 3.15, 3.16 | L7 | `radv` | Not looked up yet | None |
-| RDNA 3: Navi 31 to 33, Phoenix | `amdgpu` | DCN 3.14, 3.2, 3.21 | L7 | `radv` | Not looked up yet | None |
-| RDNA 3.5: Strix, Strix Halo, Krackan | `amdgpu` | DCN 3.5, 3.51, 3.6 | L7 | `radv` | Not looked up yet | None |
-| RDNA 4 | `amdgpu` | DCN 4.01 | L7 | `radv` | Not looked up yet | None |
-| Graphics 11.7 and 12.1 | `amdgpu` | DCN 4.2 and 6.0 are the newest there; which one has which is not looked up yet | L7 | `radv` has both | Not looked up yet | None |
+| R100 to R200 | `radeon` | Before DCE | Not taken over; the processor draws | None in Mesa 26.3.2 | In the image, MIT | None |
+| R300 to R500 | `radeon` | Before DCE, AVIVO, DCE 2 | Not taken over; the processor draws | `r300`, OpenGL only | In the image, MIT | None |
+| R600, R700, Evergreen, Northern Islands | `radeon` | DCE 2 to 5; Aruba DCE 6.1 | Not taken over; the processor draws | `r600`, OpenGL only | In the image | None |
+| GCN 1: Tahiti, Pitcairn, Verde, Oland, Hainan | `amdgpu`; `radeon` knows them too | DCE 6; Hainan has no screen | L7 | `radv` | In the image | None |
+| GCN 2: Bonaire, Hawaii, Kaveri, Kabini, Mullins | `amdgpu`; `radeon` knows them too | DCE 8 | L7 | `radv` | In the image | None |
+| GCN 3 and 4: Topaz, Tonga, Fiji, Carrizo, Stoney, Polaris | `amdgpu` | DCE 10 and 11; Topaz has no screen | L7 | `radv` | In the image | None |
+| Vega 10, 12 and 20 | `amdgpu` | DCE 12 | L7 | `radv` | In the image | None |
+| Raven, Raven 2 | `amdgpu` | DCN 1.0, 1.01 | L7 | `radv` | In the image | None |
+| **Renoir and the chips like it** (graphics 9.3) | `amdgpu` | DCN 2.1, which R5 has | **L5** | `radv` | In the image | **Yes** |
+| RDNA 1: Navi 10, 12, 14 | `amdgpu` | DCN 2.0 | L7 | `radv` | In the image | None |
+| RDNA 2: Navi 21 to 24, Van Gogh, Rembrandt, Raphael, Mendocino | `amdgpu` | DCN 3.0 to 3.03, 3.1, 3.15, 3.16 | L7 | `radv` | In the image | None |
+| RDNA 3: Navi 31 to 33, Phoenix | `amdgpu` | DCN 3.14, 3.2, 3.21 | L7 | `radv` | In the image | None |
+| RDNA 3.5: Strix, Strix Halo, Krackan | `amdgpu` | DCN 3.5, 3.51, 3.6 | L7 | `radv` | In the image, but for 11.5.4 and 11.5.6 | None |
+| RDNA 4 | `amdgpu` | DCN 4.01 | L7 | `radv` | In the image | None |
+| Graphics 11.7 and 12.1 | `amdgpu` | DCN 4.2 for 11.7 by its number; 12.1 is a compute card | L7 | `radv` has both | For 11.7 in the image; for 12.1 not published | None |
 
 - For GCN 1 and 2 both drivers know the card. Linux 7.3 takes `amdgpu` unless it is told otherwise.
 - `amdgpu` keeps its display part (section 6), and every row from GCN 1 on has its screen code there. `radeon_hd` has rows for older and newer cards too and stays the driver until then.
@@ -757,7 +759,7 @@ Every card will stand on this layer, so it gets tests of its own that need no ca
 2. The screen then goes into the core as well, behind `R5Display.h`. So the split with `intel_extreme` (P1 to P5, L2b) is for the time between. It is still worth its work: the picture is safe while the new driver is being tried.
 3. R5's own drawing code for a card goes to the archive as soon as the maker's driver is the default there (section 16, "R5's own drivers"); its screen code goes after step 2. Software drawing always stays.
 
-It is less work per card, not none: every family is started once on a real computer. Linux's `xe`, for the newest Intel cards, is studied in section 18 (step L6). `radeon`, for the AMD cards before GCN, has not been studied yet (step L7). NVIDIA is a road of its own (`docs/design/GPU-NVIDIA.md`).
+It is less work per card, not none: every family is started once on a real computer. Linux's `xe`, for the newest Intel cards, is studied in section 18 (step L6). `radeon`, for the AMD cards before GCN, is not taken over (`gpu-linux-core/AMD-FAMILIES.md`, section 2). NVIDIA is a road of its own (`docs/design/GPU-NVIDIA.md`).
 
 ## 18. Linux's `xe`, and the other Intel cards
 

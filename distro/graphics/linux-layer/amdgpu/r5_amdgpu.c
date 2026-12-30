@@ -124,9 +124,8 @@ amdgpu_core_bo_create(struct r5_core_file* file, uint32_t domain,
 	struct amdgpu_fpriv* own = file->own.drm->driver_priv;
 	/*	The shell has the order of the jobs of different programs. Video memory is
 		always cleared; other memory is new pages, and those are zeros. */
-	u64 how = AMDGPU_GEM_CREATE_EXPLICIT_SYNC
-		| AMDGPU_GEM_CREATE_CPU_ACCESS_REQUIRED
-		| AMDGPU_GEM_CREATE_VRAM_CLEARED;
+	u64 how = AMDGPU_GEM_CREATE_EXPLICIT_SYNC | AMDGPU_GEM_CREATE_VRAM_CLEARED;
+	bool window = amd->gmc.visible_vram_size < amd->gmc.real_vram_size;
 	u32 where;
 	struct r5_core_bo* bo;
 	int status;
@@ -137,9 +136,20 @@ amdgpu_core_bo_create(struct r5_core_file* file, uint32_t domain,
 	} else if (domain == R5_GPU_DOMAIN_GTT) {
 		where = AMDGPU_GEM_DOMAIN_GTT;
 		*flags &= ~R5_GPU_BO_VRAM_CLEARED;
+	} else if (domain == R5_GPU_DOMAIN_OA && amd->gds.oa_size != 0) {
+		/* amdgpu counts these, and not their bytes */
+		where = AMDGPU_GEM_DOMAIN_OA;
+		how |= AMDGPU_GEM_CREATE_NO_CPU_ACCESS;
+		bytes >>= PAGE_SHIFT;
+		*flags = 0;
 	} else
 		return R5_CORE_NOT_SUPPORTED;
-	*flags &= R5_GPU_BO_WC | R5_GPU_BO_VRAM_CLEARED;
+	/*	A card with memory of its own may show the computer 256 MB of it. Then only
+		what a program looks into has to be there. */
+	if (domain != R5_GPU_DOMAIN_OA
+			&& (!window || (*flags & R5_GPU_BO_CPU_ACCESS) != 0))
+		how |= AMDGPU_GEM_CREATE_CPU_ACCESS_REQUIRED;
+	*flags &= R5_GPU_BO_WC | R5_GPU_BO_VRAM_CLEARED | R5_GPU_BO_CPU_ACCESS;
 	if ((*flags & R5_GPU_BO_WC) != 0)
 		how |= AMDGPU_GEM_CREATE_CPU_GTT_USWC;
 
@@ -156,6 +166,11 @@ amdgpu_core_bo_create(struct r5_core_file* file, uint32_t domain,
 		if (r5_drm_try_again(status))
 			continue;
 		/* as amdgpu does it for a program of Linux */
+		if (status == -ENOMEM && window
+				&& (how & AMDGPU_GEM_CREATE_CPU_ACCESS_REQUIRED) != 0) {
+			how &= ~AMDGPU_GEM_CREATE_CPU_ACCESS_REQUIRED;
+			continue;
+		}
 		if (status == -ENOMEM && where == AMDGPU_GEM_DOMAIN_VRAM) {
 			where |= AMDGPU_GEM_DOMAIN_GTT;
 			continue;
@@ -253,6 +268,11 @@ amdgpu_va_map(struct r5_core_file* file, const struct r5_core_mapping* mapping)
 		change.flags |= AMDGPU_VM_PAGE_WRITEABLE;
 	if ((mapping->flags & R5_GPU_VA_EXEC) != 0)
 		change.flags |= AMDGPU_VM_PAGE_EXECUTABLE;
+	/*	GFX 9 keeps what it does with radeon_hd until a computer has shown the
+		difference. The cards before it have no such thing. */
+	if ((mapping->flags & R5_GPU_VA_UNCACHED) != 0
+			&& amdgpu_ip_version(file->card->amd, GC_HWIP, 0) >= IP_VERSION(10, 0, 0))
+		change.flags |= AMDGPU_VM_MTYPE_UC;
 
 	mutex_lock(&file->card->lock);
 	before = file->own.nameCount;
@@ -381,6 +401,8 @@ fill_block(struct r5_core_card* card)
 	if (status != 0)
 		return status;
 	card->videoMemory = memory.vram_size;
+	if (memory.vram_cpu_accessible_size < memory.vram_size)
+		card->visibleMemory = memory.vram_cpu_accessible_size;
 
 	/* a kind that the card does not have stays zeros */
 	for (i = 0; i < R5_AMDGPU_FW_COUNT; i++) {
@@ -434,6 +456,7 @@ amdgpu_core_facts(struct r5_core_card* card, struct r5_core_facts* facts)
 	facts->info.dev = card->host.device;
 	facts->info.func = card->host.function;
 	facts->info.vram_bytes = card->videoMemory;
+	facts->info.visible_vram_bytes = card->visibleMemory;
 	facts->info.va_offset = block->device.virtual_address_offset;
 	facts->info.va_max = block->device.virtual_address_max;
 	facts->info.high_va_offset = block->device.high_va_offset;
@@ -443,6 +466,7 @@ amdgpu_core_facts(struct r5_core_card* card, struct r5_core_facts* facts)
 	facts->info.vendor_block_version = block->version;
 	facts->vendor_block = block;
 	facts->engines = card->engines;
+	facts->more_addresses = 1;
 	strscpy(facts->name, "AMD Radeon Graphics", sizeof(facts->name));
 }
 
@@ -463,11 +487,26 @@ amdgpu_core_lost(struct r5_core_card* card)
 
 static int
 amdgpu_core_read_reg(struct r5_core_card* card, uint32_t offset,
-	uint32_t* _value)
+	uint32_t instance, uint32_t* _value)
 {
-	if (offset != ADDRESS_CONFIG)
+	struct drm_amdgpu_info question = {
+		.query = AMDGPU_INFO_READ_MMR_REG,
+		.read_mmr_reg = {
+			.dword_offset = offset,
+			.count = 1,
+			.instance = instance,
+		},
+	};
+
+	if (offset == ADDRESS_CONFIG) {
+		*_value = card->amd->gfx.config.gb_addr_config;
+		return R5_CORE_OK;
+	}
+	/*	The cards of before Vega: Mesa asks how their pictures lie in memory. amdgpu
+		has the list of what a program may read. */
+	if (card->amd->asic_type >= CHIP_VEGA10
+			|| r5_amdgpu_info(card, &question, _value, sizeof(*_value)) != 0)
 		return R5_CORE_BAD_VALUE;
-	*_value = card->amd->gfx.config.gb_addr_config;
 	return R5_CORE_OK;
 }
 
@@ -580,17 +619,6 @@ const struct r5_core_ops kAmdgpuCore = {
 /* #pragma mark - start and stop */
 
 
-/*	From amdgpu's own table alone, so that a card that cannot be used is never
-	touched. Every card from Vega on. For an older one Mesa asks for registers that
-	R5's library for programs refuses (r5_amdgpu_info() there), so nothing could
-	draw on it; those come in step L7. */
-static bool
-is_known_id(const struct pci_device_id* entry)
-{
-	return (entry->driver_data & AMD_ASIC_MASK) >= CHIP_VEGA10;
-}
-
-
 /*	Two seconds after a start amdgpu sends a job through every ring. It only writes
 	down which one did not do it, and still says that the card works. The ring that
 	draws is in accel_working. Without a ring that copies nobody can fill the tables
@@ -622,10 +650,11 @@ start_card(struct r5_core_card* card)
 	if (card->pci == NULL)
 		return -ENODEV;
 	card->driver = lx_pci_registered_driver();
+	/* from amdgpu's own table, so that a card it does not know is never touched */
 	entry = pci_match_id(card->driver->id_table, card->pci);
 	/* whoever starts a driver keeps the card awake meanwhile, as Linux's bus */
 	pm_runtime_get_noresume(&card->pci->dev);
-	if (entry != NULL && is_known_id(entry))
+	if (entry != NULL)
 		status = card->driver->probe(card->pci, entry);
 	if (status != 0) {
 		/* amdgpu leaves this one behind, and it keeps the card */
