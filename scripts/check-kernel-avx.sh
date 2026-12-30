@@ -5,10 +5,15 @@
 # Looks in the built AMD64 kernel and all its add-ons for instructions that use
 # more than the x87 and SSE registers: AVX, AVX-512, AMX (issue #6451). An
 # interrupt in the kernel saves only x87 and SSE, so such code could lose its
-# registers halfway. It reads the objects and changes nothing. A few seconds.
+# registers halfway. It reads the objects and changes nothing. jam-r5-raw.sh
+# runs it after each image; it takes less than half a minute.
 #
 #   scripts/check-kernel-avx.sh                 the last build of the Haiku tree
 #   scripts/check-kernel-avx.sh <path> ...      other files or folders
+#
+# Modules that are built elsewhere are not among the objects: give their path.
+# For VirtualBox (vboxguest, vboxdev, vboxsf, vboxvideo) that is
+# src/add-ons/kernel/r5_vbox_guest/stage/binaries/<module> in the Haiku tree.
 #
 # The _vzero* stubs in the kernel are data (.rodata), which patches the way back
 # to a program; they are not looked at.

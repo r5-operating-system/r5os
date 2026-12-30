@@ -21,7 +21,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - An interrupt in the kernel saves only the x87 and SSE registers, 512 bytes. That is all the kernel uses. This is Haiku's change `517805b82c`. An interrupt in a program still saves everything.
 - The kernel's debug exception (`debug_kernel_bottom`, which Haiku does not have) does the same.
 - The kernel and its add-ons are built with `-mno-avx`, so the compiler refuses AVX in C and C++ there. The two scripts that build kernel add-ons outside jam use it too.
-- `scripts/check-kernel-avx.sh` (new) looks for AVX, AVX-512 and AMX in the built kernel and add-ons. It also finds assembly, which `-mno-avx` does not stop.
+- `scripts/check-kernel-avx.sh` (new) looks for AVX, AVX-512 and AMX in the built kernel and add-ons. It also finds assembly, which `-mno-avx` does not stop. `scripts/jam-r5-raw.sh` runs it after each image, and the build fails when it finds any. It took 17 seconds here. The VirtualBox modules are built elsewhere and need their path given.
 
 **Checked before the change.** No kernel code of R5 uses AVX: 2,219 objects of the last build (the kernel, all add-ons, the Intel graphics driver), two builds of AMD's `amd_gpu`, and the four VirtualBox modules. The stubs `_vzeroall` and `_vzeroupper` are only used on the way to or from a program. Virtual machines (`nvmm`) switch to the guest's registers with interrupts off. Firmware calls (EFI) save everything themselves, also with interrupts off.
 
