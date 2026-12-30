@@ -12,6 +12,19 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-30 - AirPlay: receiving runs as the person at the screen, with limits
+
+- **Problem (#6510):** the AirPlay receiver was a service of the system. It ran as root, from the start of the computer, also before anyone signed in, and read what anybody on the network sent. There was no limit on the number of connections, and none on the time that one could stay open without a word.
+- **It stays on (owner, 30 Dec 2026).** Receiving is on by default and there is no new switch.
+- **As the person:** Login starts `airplay_server` for each person who signs in, next to the AirPlay item of the Deskbar, and no longer launch_daemon. In Safe mode it does not start, as before.
+- **One person at a time:** there is one port, so only the person whose desktop is on the screen receives. Login already told the notification server when a desktop comes on the screen or leaves it, and now tells AirPlay too. At the lock screen, at a switch and at log out, the port closes and the music stops. Sending to a speaker stops then as well: it sends the sound of the whole computer.
+- **Limits:** at most 8 connections. 30 seconds without a word when nothing plays. The connection that plays may be silent for hours, so there it counts from the last sound: 120 seconds. A request has to be complete in 10 seconds, and an answer has to be taken in 10. A header or a body that does not fit, or a body that stops halfway, ends the connection.
+- **Sound ends with its connection.** Before, a sender that vanished without saying goodbye left its session open.
+- **The Deskbar item:** the server also put it there, once a second until it worked. `airplay_deskbar` does that for each person already, so that part is gone.
+- **Sending has its own thread.** A speaker that did not answer could hold the whole server.
+- **Tested:** on a PC, `scripts/test-airplay-connections.cpp` (in `host-tests.py --only scripts`): the limits above, with short times. The changed files compile with R5's compiler without warnings.
+- **Limits:** not started in R5 yet, and no real sender or speaker was used. The computer still shows its AirPlay name on the network while nobody is signed in or the screen is locked; a phone that picks it then gets no connection.
+
 ## 2026-12-30 - Documents: `docs/` says again what is in R5
 
 **Why.** The owner asked which documents still hold, checked against the code. Many said "design only, nothing is built" about things that shipped weeks ago, and some described R5 of early November.
