@@ -42,7 +42,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Tested.** On a PC, with software in the place of the card: the Graphics Kit with a card that decodes and does not render in windows, and the FFmpeg add-on with a window on another device. The kit, the add-on (FFmpeg 8.1 and 6.1) and MediaPlayer's view compile with R5's compiler. `play-test` ran on a PC with a made-up player, once for each answer. Four tests of a lost card failed before this change too, because they expected the card to be tried again in the same program. The design says it is not, so the tests follow the design now.
 
-**Limits.** The repair has not run in R5 or on a card yet. Whether AMD's card shows a film without a copy is still open: that needs a start with `gpu_present` on.
+**Limits.** The repair ran on the card on 30 Dec 2026, in a start with video on: 563 and 592 pictures, and the check passed. That start had `gpu_present` off, so whether AMD's card shows a film without a copy is still open.
 
 ## 2026-12-30 - AMD's own driver renders the desktop on a real card, off by default
 
