@@ -31,6 +31,8 @@
 #include "../amdxcp/amdgpu_xcp_drv.h"
 #include "atombios_encoders.h"
 #include "dce_v10_0.h"
+#include "dce_v6_0.h"
+#include "dce_v8_0.h"
 
 
 /* #pragma mark - the screens of a card without Display Core */
@@ -63,6 +65,12 @@ static const struct amd_ip_funcs kNoScreen = {
 	}
 
 NO_SCREEN_BLOCK(amdgpu_vkms_ip_block, 1, 0);
+NO_SCREEN_BLOCK(dce_v6_0_ip_block, 6, 0);
+NO_SCREEN_BLOCK(dce_v6_4_ip_block, 6, 4);
+NO_SCREEN_BLOCK(dce_v8_1_ip_block, 8, 1);
+NO_SCREEN_BLOCK(dce_v8_2_ip_block, 8, 2);
+NO_SCREEN_BLOCK(dce_v8_3_ip_block, 8, 3);
+NO_SCREEN_BLOCK(dce_v8_5_ip_block, 8, 5);
 NO_SCREEN_BLOCK(dce_v10_0_ip_block, 10, 0);
 NO_SCREEN_BLOCK(dce_v10_1_ip_block, 10, 1);
 

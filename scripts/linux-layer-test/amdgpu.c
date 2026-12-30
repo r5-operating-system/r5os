@@ -14,10 +14,14 @@
 #include <r5_layer_haiku.h>
 
 #include "amd_card.h"
+#include "amd_program.h"
 #include "r5_amdgpu.h"
 #include "test.h"
 
 
+/* amdgpu_drv.c: the blocks that start, one bit for each */
+extern unsigned int amdgpu_ip_block_mask;
+extern int amdgpu_dpm;
 /* amdgpu_video.c */
 void test_video(struct r5_core_card* card);
 
@@ -38,18 +42,23 @@ layer_test(int seconds, int rounds, int repeats)
 
 	lx_layer_log(true);
 	amd_card_plug();
+	amdgpu_ip_block_mask &= ~amd_card_leaves_out();
+	if (!amd_card_sets_clocks())
+		amdgpu_dpm = 0;
 	CHECK(lx_layer_start() == 0);
-	/*	The made-up card gives no clocks of its memory: one warning of the screens.
+	/*	The made-up card gives no clocks of its memory: one warning of the screens
+		where they ask for it.
 		After a start that fails, amdgpu itself puts back fifteen interrupts that it
 		had not turned on yet; in Linux that gives the same lines. */
-	host_expect_warnings((host.screen && amd_card_video() != AMD_CARD_NO_FILE ? 1 : 0)
-		+ (amd_card_is_broken() ? 15 : 0));
+	host_expect_warnings((host.screen && amd_card_video() != AMD_CARD_NO_FILE
+		? amd_card_warnings() : 0) + (amd_card_is_broken() ? 15 : 0));
 	status = r5_amdgpu_start(&host, &card);
 	printk("amdgpu: the start said %d\n", status);
 	amd_card_show();
 	CHECK((status == R5_CORE_OK) == good);
 	host_expect_warnings(0);
 	if (status == R5_CORE_OK) {
+		amd_program(card);
 		if (amd_card_video() != 0)
 			test_video(card);
 		else
@@ -67,5 +76,5 @@ layer_test(int seconds, int rounds, int repeats)
 	lx_layer_stop();
 	/*	What amdgpu 7.3 never frees, by name in test-linux-amdgpu.sh: a few kilobytes
 		once, when the driver stops. */
-	host_leaves(20);
+	host_leaves(amd_card_leaves());
 }

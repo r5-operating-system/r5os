@@ -85,6 +85,8 @@ test_places()
 	CHECK(a.Call(R5_GPU_GET_INFO, &info, sizeof(info)) == B_OK);
 	CHECK(info.vendor == 0x8086);
 	CHECK(info.device == (xe_card_has_memory() ? 0xe20b : 0x64a0));
+	CHECK((info.visible_vram_bytes != 0) == xe_card_has_memory());
+	CHECK(info.visible_vram_bytes <= info.vram_bytes);
 
 	// as r5_i915_info() of a library asks that does not know these cards: it has
 	// room for the block of i915's cards, and refuses the card when that is empty

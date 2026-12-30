@@ -3128,6 +3128,56 @@ test_room()
 }
 
 
+// each flag has a bit of its own: two makers once took the same one
+static_assert((R5_GPU_VA_READ ^ R5_GPU_VA_WRITE ^ R5_GPU_VA_EXEC ^ R5_GPU_VA_PRT
+	^ R5_GPU_VA_MEMORY_TYPE ^ R5_GPU_VA_UNCACHED) == 63, "flags of an address");
+static_assert((R5_GPU_BO_NO_CPU ^ R5_GPU_BO_WC ^ R5_GPU_BO_VRAM_CLEARED
+	^ R5_GPU_BO_CPU_ACCESS) == 30, "flags of a buffer");
+
+
+/* What AMD's cards of other kinds need: a part of a buffer at two addresses, and
+   memory that is only counted. */
+static void
+test_other_cards()
+{
+	R5Shell::File* file = simple_file(3);
+	r5_gpu_bo bo = make<r5_gpu_bo>();
+	bo.domain = R5_GPU_DOMAIN_GTT;
+	bo.bytes = 8192;
+	CHECK("a buffer", call(file, R5_GPU_BO_CREATE, &bo, sizeof(bo)) == B_OK);
+	r5_gpu_va va = make<r5_gpu_va>();
+	va.context = 1;
+	va.handle = bo.handle;
+	va.map_bytes = 8192;
+	va.gpu_va = kVa + 16 * 4096;
+	CHECK("one address", call(file, R5_GPU_VA_MAP, &va, sizeof(va)) == B_OK);
+	r5_gpu_va second = va;
+	second.gpu_va = va.gpu_va + 8192;
+	second.bo_offset = 4096;
+	second.map_bytes = 4096;
+	CHECK("no second one", call(file, R5_GPU_VA_MAP, &second, sizeof(second))
+		== B_BAD_VALUE);
+	gCard->fFacts.more_addresses = 1;
+	CHECK("a second one", call(file, R5_GPU_VA_MAP, &second, sizeof(second))
+		== B_OK);
+	CHECK("not over another", call(file, R5_GPU_VA_MAP, &second, sizeof(second))
+		== B_BAD_VALUE);
+	CHECK("the first goes", call(file, R5_GPU_VA_UNMAP, &va, sizeof(va)) == B_OK);
+	CHECK("the second stays", call(file, R5_GPU_VA_MAP, &second, sizeof(second))
+		== B_BAD_VALUE);
+	CHECK("and comes back", call(file, R5_GPU_VA_MAP, &va, sizeof(va)) == B_OK);
+	gCard->fFacts.more_addresses = 0;
+
+	bo.domain = R5_GPU_DOMAIN_OA;
+	bo.bytes = 4096;
+	CHECK("the counted kind", call(file, R5_GPU_BO_CREATE, &bo, sizeof(bo))
+		== B_OK);
+	bo.domain = R5_GPU_DOMAIN_OA | R5_GPU_DOMAIN_GTT;
+	CHECK("two kinds", call(file, R5_GPU_BO_CREATE, &bo, sizeof(bo)) != B_OK);
+	gCard->Free(file);
+}
+
+
 /* The same rule in R5's own core (#6444), with small numbers: a buffer has real
  * memory here. */
 static gpu_client*
@@ -3284,6 +3334,7 @@ main(int argc, char** argv)
 	test_limits();
 	test_room();
 	test_empty_areas();
+	test_other_cards();
 	gCard->Retire();
 	CHECK("nothing left", gFences == 0 && gBuffers == 0 && gCoreFiles == 0
 		&& gCard->fMemories == 0 && gCard->fHandles == 0);

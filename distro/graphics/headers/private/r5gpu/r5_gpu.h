@@ -153,6 +153,9 @@ typedef struct {
 
 #define R5_GPU_DOMAIN_VRAM 1u
 #define R5_GPU_DOMAIN_GTT 2u
+/* AMDGPU_GEM_DOMAIN_OA. No memory: counters inside an AMD card (GFX 11), one for
+ * each page of the size that is asked for. A driver without them refuses it. */
+#define R5_GPU_DOMAIN_OA 4u
 
 /* AMDGPU_GEM_CREATE_NO_CPU_ACCESS, bit 1. No program looks into this VRAM,
  * so it may be where the processor cannot see it. BO_MAP of it may fail. The
@@ -168,6 +171,10 @@ typedef struct {
 /* AMDGPU_GEM_CREATE_VRAM_CLEARED, bit 3. User VRAM is cleared on every
  * allocation, including a span a previous owner freed. */
 #define R5_GPU_BO_VRAM_CLEARED 8u
+/* AMDGPU_GEM_CREATE_CPU_ACCESS_REQUIRED: the program is going to look into it.
+ * Only a card where the computer sees a part of its memory (visible_vram_bytes)
+ * does something with it; without it such a buffer moves at the first look. */
+#define R5_GPU_BO_CPU_ACCESS 16u
 
 #define R5_GPU_VA_READ 1u
 #define R5_GPU_VA_WRITE 2u
@@ -178,6 +185,9 @@ typedef struct {
  * of the card's own table (Intel's PAT index). Only a driver whose vendor
  * block says memory_types takes it. Without the flag the driver chooses. */
 #define R5_GPU_VA_MEMORY_TYPE 16u
+/* AMDGPU_VM_MTYPE_UC: the card does not keep it in its own cache. A driver that
+ * does not do that gives the memory all the same. */
+#define R5_GPU_VA_UNCACHED 32u
 
 /* v6.18 amdgpu_vm.h:175
  *   #define AMDGPU_VA_RESERVED_TRAP_SIZE (2ULL << 12)
@@ -217,10 +227,13 @@ typedef struct {
 	uint32_t	func;
 	uint32_t	subsystem_vendor;
 	uint32_t	subsystem_device;
-	/* Live buffer bytes. Visible VRAM is the whole BAR on this APU. */
+	/* Live buffer bytes. */
 	uint64_t	vram_usage;
 	uint64_t	visible_vram_usage;
 	uint64_t	gtt_usage;
+	/* The part of vram_bytes that the computer sees, for a card that shows its
+	 * memory through a small window; 0: all of it. */
+	uint64_t	visible_vram_bytes;
 } r5_gpu_info;
 /* GET_INFO writes r5_gpu_info, then the vendor block of vendor_block_size
  * bytes, then r5_gpu_engine_table (below, "Rings and video formats"), as far
@@ -346,6 +359,10 @@ typedef struct {
 	uint32_t	version;
 	uint32_t	offset;
 	uint32_t	value;
+	/* drm_amdgpu_info's read_mmr_reg.instance: which of the engines of the card.
+	 * Only the driver with AMD's own core looks at it. */
+	uint32_t	instance;
+	uint32_t	_pad;
 } r5_gpu_read_reg;
 
 typedef struct {
