@@ -12,14 +12,6 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
-## 2026-12-30 - Network: getting an address no longer pauses for a minute
-
-- **Problem (#6507):** without an answer, R5 asked for an address seven times in the first 16 seconds, and then said nothing for a whole minute. A router or a Wi-Fi network that was ready one second later was only noticed after that minute. The long wait is meant for a computer that has an address and wants to keep it (RFC 2131, section 4.4.5). After a round without an answer came another silent minute before the next one.
-- **What changed:** without an address, the time between two questions keeps doubling, up to 32 seconds, within the 64 seconds of a round (RFC 2131, section 4.1). The next round starts after 10 seconds, not 60. The client also went from "no answer" to asking for a longer lease, which it did not have; now it starts over. A lease is renewed at the same times as before.
-- **From RenkuOS:** commit 32bf4413c8 by Alan Shearer, MIT. The 10 seconds are R5's. The two rules are in a file of their own, `DHCPTiming.h`, so a PC can test them.
-- **Tested:** on a PC, `scripts/test-dhcp-timing.cpp` (in `host-tests.py --only scripts`): 9 questions in a round, at most 32 seconds apart, and at most one a minute for a renewal. The changed files compile with R5's compiler without warnings.
-- **Limits:** not tried in R5 with a router that answers late. The first round still ends after 64 seconds, and only then the computer gives itself an address (169.254.x.x).
-
 ## 2026-12-30 - Documents: `docs/` says again what is in R5
 
 **Why.** The owner asked which documents still hold, checked against the code. Many said "design only, nothing is built" about things that shipped weeks ago, and some described R5 of early November.
@@ -104,6 +96,15 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 **Tested.** On a PC with the made-up cards: `test-linux-xe.sh` passed all 14 runs (seven for each kind of card), and before that 112 runs of its hardest parts, sixteen at a time, passed too. `test-linux-amdgpu.sh` passed. `check-linux-layer-haiku.sh` linked `intel_gpu` and `amd_gpu` against Haiku's kernel, and then stopped at `intel_xe`: AMD's files for the screen were still in the folder and went along. The script now takes only the files of the driver itself. With that all three link, tested together with the next step of this work. `test-linux-i915.sh` passed its programs and then stopped in the check for threads, on two places in Intel's own `i915` that use the error of a job at the same time (`i915_request_set_error_once` and `__i915_request_submit`). That check stopped now and then on `main` as well, on other pairs (#6402).
 
 **Limits.** Nothing of this has run on a card, and R5 has no computer with one. The driver stays off, and it may not be turned on for a real card while the twelve are open.
+
+## 2026-12-30 - Network: getting an address no longer pauses for a minute
+
+- **Problem (#6507):** without an answer, R5 asked for an address seven times in the first 16 seconds, and then said nothing for a whole minute. A router or a Wi-Fi network that was ready one second later was only noticed after that minute. The long wait is meant for a computer that has an address and wants to keep it (RFC 2131, section 4.4.5). After a round without an answer came another silent minute before the next one.
+- **What changed:** without an address, the time between two questions keeps doubling, up to 32 seconds, within the 64 seconds of a round (RFC 2131, section 4.1). The next round starts after 10 seconds, not 60. The client also went from "no answer" to asking for a longer lease, which it did not have; now it starts over. A lease is renewed at the same times as before.
+- **From RenkuOS:** commit 32bf4413c8 by Alan Shearer, MIT. The 10 seconds are R5's. The two rules are in a file of their own, `DHCPTiming.h`, so a PC can test them.
+- **Tested:** on a PC, `scripts/test-dhcp-timing.cpp` (in `host-tests.py --only scripts`): 9 questions in a round, at most 32 seconds apart, and at most one a minute for a renewal. The changed files compile with R5's compiler without warnings.
+- **Tested in QEMU:** started without a network cable, R5 had an address within five seconds after the cable went in.
+- **Limits:** not tried with a router that answers late. The first round still ends after 64 seconds, and only then the computer gives itself an address (169.254.x.x).
 
 ## 2026-12-30 - NTFS: saving over a file and little memory no longer stop the system (#6446, #6447)
 
