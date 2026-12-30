@@ -83,6 +83,13 @@ typedef struct disk_device_s {
 	// used to store interrupt result
 	unsigned char	interruptBuffer[2];
 	sem_id			interruptLock;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 David Beckman
+	// SPDX-License-Identifier: MIT
+	// how the last status transfer ended (usb_disk_callback_interrupt())
+	status_t		interruptStatus;
+	size_t			interruptLength;
+	// SPDX-SnippetEnd
 
 	// logical units of this device
 	uint8			lun_count;

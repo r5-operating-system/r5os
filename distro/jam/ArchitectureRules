@@ -470,6 +470,15 @@ rule KernelArchitectureSetup architecture
 			# are correct.
 			HAIKU_KERNEL_CCFLAGS += -mno-red-zone -fno-omit-frame-pointer ;
 			HAIKU_KERNEL_C++FLAGS += -mno-red-zone -fno-omit-frame-pointer ;
+
+			# SPDX-SnippetBegin
+			# SPDX-SnippetCopyrightText: 2026 Augustin Cavalier
+			# SPDX-License-Identifier: MIT
+			# The kernel interrupt handler only saves x87/SSE state.
+			HAIKU_KERNEL_CCFLAGS += -mno-avx ;
+			HAIKU_KERNEL_C++FLAGS += -mno-avx ;
+			# SPDX-SnippetEnd
+
 			HAIKU_KERNEL_PIC_LINKFLAGS += -z max-page-size=0x1000 ;
 			HAIKU_KERNEL_ADDON_LINKFLAGS += -z max-page-size=0x1000 ;
 

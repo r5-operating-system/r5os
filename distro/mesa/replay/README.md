@@ -6,7 +6,7 @@ X1 boot 54 (14 Dec 2026): on the first start one Skia pipeline took 4 to 10 s on
 
 ## On R5
 
-With `gpu_debug true` in the GPU driver's settings (`boot-next i7` and `boot-next i7p` write it), `distro/app_server/skia/PipelineDump.cpp` keeps the SPIR-V of every shader module, and what each render pass, descriptor set layout, pipeline layout and sampler was made with. A `vkCreateGraphicsPipelines` call of 250 ms or more is written to `/boot/system/var/log/r5-gpu/pipelines/run-<n>/`, at most 96 calls per boot. One run folder per boot. The syslog says `gpu draw pipeline dump: <folder>/pipeline-<n>-*.txt`. `scripts/read-stick-logs.py` copies `/boot/system/var/log/r5-gpu` to `generated/boot-5625u-<n>/r5-gpu/`.
+With `gpu_debug true` in the GPU driver's settings, `distro/app_server/skia/PipelineDump.cpp` keeps the SPIR-V of every shader module, and what each render pass, descriptor set layout, pipeline layout and sampler was made with. A `vkCreateGraphicsPipelines` call of 250 ms or more is written to `/boot/system/var/log/r5-gpu/pipelines/run-<n>/`, at most 96 calls per boot. One run folder per boot. The syslog says `gpu draw pipeline dump: <folder>/pipeline-<n>-*.txt`. `scripts/read-stick-logs.py` copies `/boot/system/var/log/r5-gpu` to `generated/boot-5625u-<n>/r5-gpu/`.
 
 ## On Linux
 
