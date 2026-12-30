@@ -16,12 +16,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 - **Problem (#6504):** a file system can start a small change inside a larger one and take only the small one back. The block cache then put the old contents back, but kept its own copy of them when the block also belonged to an earlier change that was not on the disk yet. The contents stayed right. But the block stayed "to be written" after it was written: it went to the disk again at the next sync, and could not be freed when memory was low until then.
 - **Correction:** the first text here said that a later change could then be taken back to contents that were too old. That is not so: the copy that was kept was the same as the block.
-- **Four older faults beside it,** found by the review and by reading, none of them seen on a computer:
+- **Older faults beside it,** found by the review and by reading, none of them seen on a computer:
   - Without memory for the copy of a block that the larger change had changed, taking the small one back also lost what the larger one did to that block. The memory for the copies is taken first now, and without it nothing changes, in both caches. A block that was discarded also stays discarded then.
   - In `fs_shell`, a block of a change that was taken back whole stayed "to be written". A sync could then write it over the data of a file that had got the block.
   - In both caches, such a block was not put with the unused ones, so it was not freed when memory was low.
   - In `fs_shell`, the end of a change ignored it when an earlier change of a block could not be written, and the block came into two lists. The error is returned now, before anything has changed, and the change can end later. The kernel does it in that order already.
-- **Where from:** the first repair is Haiku's own, commit 188dac8a88 by Augustin Cavalier. The other four are not in Haiku (looked up on 30 Dec), and are R5's.
+- **And one more in `fs_shell`,** found by the check on GitHub: a read that ends too soon, at the end of a disk that is cut off, does not set an error number. The cache could then say that all was well and hand out a block that is not there. It gives an I/O error now, as the kernel does already.
+- **Where from:** the first repair is Haiku's own, commit 188dac8a88 by Augustin Cavalier. The others are not in Haiku (looked up on 30 Dec), and are R5's.
 - **Windows:** `windows/setup` has a third copy of this cache, with the same repairs.
 - **Tested:** on a PC, with `bfs_shell` on both block caches: `r5cacheabort` (new) fails on the old code of both and passes now, and so does the whole BFS run, power cuts included (359 checks; only "ntfs, removed pages" did not compile, which #6532 repairs). The kernel's file compiles with R5's compiler without warnings.
 - **Limits:** not started on a computer or in QEMU yet. In the kernel, "no memory for a copy" still stops in the kernel debugger first, as before (`FATAL`). What a file system did not write in a new block before it took the change back can still be read from the cache until the block is freed, as before.

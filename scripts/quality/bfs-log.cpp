@@ -1124,6 +1124,25 @@ check_end_with_write_error(void* cache, int fd, const char* path)
 }
 
 
+/*!	The disk ends before the block. There is no error number for that. */
+static bool
+check_short_read(int fd)
+{
+	void* cache = block_cache_create(fd, 64, kCacheBlockSize, false);
+	if (cache == NULL)
+		return false;
+
+	int32 id = cache_start_transaction(cache);
+	fssh_set_errno(FSSH_B_OK);
+	bool right = is_right("a block after the end of the disk",
+		!change_block(cache, 40, id, 'x') && value_in_cache(cache, 40) == '?'
+			&& cache_blocks_in_transaction(cache, id) == 0);
+	cache_abort_transaction(cache, id);
+	block_cache_delete(cache, false);
+	return right;
+}
+
+
 /*!	The block cache alone, with \a argv[1] as the disk: what is left of a change
 	that is taken back, or that fails.
 */
@@ -1146,6 +1165,7 @@ command_cache_abort(int argc, const char* const* argv)
 	right &= check_abort_of_new_block(cache, fd);
 	right &= check_abort_without_memory(cache, fd);
 	right &= check_end_with_write_error(cache, fd, argv[1]);
+	right &= check_short_read(fd);
 
 	block_cache_delete(cache, true);
 	close(fd);

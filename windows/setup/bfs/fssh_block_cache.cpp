@@ -782,12 +782,20 @@ get_cached_block(block_cache* cache, fssh_off_t blockNumber, bool* _allocated,
 	if (*_allocated && readBlock) {
 		int32_t blockSize = cache->block_size;
 
-		if (fssh_read_pos(cache->fd, blockNumber * blockSize, block->current_data,
-				blockSize) < blockSize) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		fssh_ssize_t bytesRead = fssh_read_pos(cache->fd,
+			blockNumber * blockSize, block->current_data, blockSize);
+		if (bytesRead < blockSize) {
+			// A short read does not set errno.
+			const fssh_status_t error = bytesRead < 0
+				&& fssh_errno != FSSH_B_OK ? fssh_errno : FSSH_B_IO_ERROR;
 			cache->RemoveBlock(block);
 			FATAL(("could not read block %" FSSH_B_PRIdOFF "\n", blockNumber));
-			return fssh_errno;
+			return error;
 		}
+		// SPDX-SnippetEnd
 	}
 
 	if (block->unused) {
