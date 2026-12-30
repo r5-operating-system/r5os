@@ -126,6 +126,7 @@ HOST_TESTS = [
         "distro/graphics/src/add-ons/accelerants/radeon_hd/common",
         "distro/graphics/src/bin/r5-gpu-isolation",
         "distro/graphics/src/bin/r5-gpu-selftest"]),
+    ("scripts/test-airplay-connections.cpp", ["distro/airplay"]),
     ("scripts/test-compose-period.cpp", []),
     ("scripts/test-disk-errors.cpp", [
         ".",
