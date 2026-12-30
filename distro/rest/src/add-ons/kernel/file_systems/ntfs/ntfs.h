@@ -42,6 +42,15 @@ struct volume {
 
 	ntfs_volume*		ntfs;
 	lowntfs_context		lowntfs;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	thread_id			loading_thread = -1;
+		// holds the lock and is in get_vnode_locked()
+	ino_t				later_puts[4];
+	int32				later_put_count = 0;
+		// vnodes to put once the lock is free, see OperationLocker
+	// SPDX-SnippetEnd
 };
 
 typedef struct vnode {
@@ -73,6 +82,11 @@ typedef struct vnode {
 
 	int			lowntfs_close_state = 0;
 	u64			lowntfs_ghost = 0;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Alan Shearer (RenkuOS)
+	// SPDX-License-Identifier: MIT
+	u64			lowntfs_ghost_parent = 0;
+	// SPDX-SnippetEnd
 
 	char*		name = NULL;
 	void*		file_cache = NULL;
