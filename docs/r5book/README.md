@@ -23,6 +23,7 @@ Open `index.html` directly in a browser. The book is static HTML with one styles
 | `appearance-settings.html` | `libr5ui.so`: `BAdminLockBar`, `BPageHeader`, `BSidebar`, `BSidebarItem`, `BUserCard`, `BUserListItem` | `distro/ui/*.h`, `docs/APPEARANCE-KIT.md` |
 | `appearance-effects.html` | `libr5ui.so`: `r5_screen_draw()`, `r5_avatar_draw()`, and `WindowEffects.h` | `distro/ui/R5UI.h`, `distro/ui/WindowEffects.h` |
 | `bluetooth-kit.html` | `libr5bt.so`: `BluetoothView`, `BluetoothController`, `BluetoothState`, switch, `RemoteDevice`, HID, LE, audio | `distro/bluetooth/lib/R5Bluetooth.h`, `docs/LIBR5.md`, `docs/BLUETOOTH.md` |
+| `document-kit.html` | `libr5doc.so`: the Document Kit | `distro/doc`, `docs/LIBR5.md` |
 | `game-kit.html` | `libr5game.so`: `BGameController`, `BGameControllerView`, `PictureBitmap()`, rumble, triggers, motion; in `BGameKit` `BHighScoreList`, `BHighScoreView`, `BPixelFont`, `BPartyEffect`, `BWaveEffect`, `BRumblePlayer`, `format_game_time()` | `distro/game/lib/*.h`, `docs/LIBR5.md`, `docs/GAME-CONTROLLERS.md` |
 | `graphics-kit.html` | `libr5graphics.so`: `BVulkanView`, `BGPUDevice`, the hooks, queues, what is always there, a lost device | `distro/graphics/lib/*.h`, `docs/LIBR5.md`, `docs/design/GRAPHICS-KIT.md` |
 | `icons-kit.html` | `libr5icons.so`: predefined icons, icon bitmaps, icon buttons, line glyphs | `distro/icons/R5Icons.h`, `docs/ICONS.md` |
@@ -32,6 +33,7 @@ Open `index.html` directly in a browser. The book is static HTML with one styles
 | `online-kit.html` | `libr5online.so`: `BOnlineAccount`, `BOnlineAccountRoster`, `BSignInRequest`, `r5_online_get_password()`, `r5_online_get_access_token()`, what is in the key store | `distro/online/OnlineAccounts.h`, `docs/LIBR5.md` |
 | `power-kit.html` | `libr5power.so`: `BPowerRoster`, the watch messages, brightness through `BScreen`, no battery, Safe mode | `distro/power/lib/PowerRoster.h`, `docs/LIBR5.md`, `docs/POWER.md` |
 | `security-kit.html` | `libr5security.so`: `BSecureBuffer`, `BRandom`, `BPasswordHash`, `BSealedData`, Ed25519 signatures | `distro/security/R5Security.h`, `docs/LIBR5.md` |
+| `spelling-kit.html` | `libr5spell.so`: the Spelling Kit | `distro/spelling`, `docs/LIBR5.md` |
 | `storage-kit.html` | `libr5storage.so`: `r5_find_documents_directory()`, `BSystemCheck`, `r5_is_windows_volume()`, `r5_get_esp_system_folders()`, `r5_is_external_disk()` | `distro/storage/R5Storage.h`, `docs/LIBR5.md` |
 | `update-kit.html` | `libr5update.so`: the update service's status, check now, the boot counter | `distro/update/lib/R5Update.h`, `docs/LIBR5.md` |
 | `wifi-kit.html` | `libr5wifi.so`: `WiFiView`, `WiFiController`, `WiFiState`, glyphs, `BNetworkRoster`, link details | `distro/wifi/lib/*.h`, `docs/LIBR5.md` |
