@@ -1,6 +1,6 @@
 # R5 download, installer and updates: design choices
 
-Owner decisions, 23 Nov 2026. On the roadmap since 23 Nov 2026 (`docs/ROADMAP.md`, Near term, item 9). Build brief: `docs/briefs/INSTALL-UPDATE.md`. Background: gap 1 of the daily-driver research of 23 Nov 2026 (kept outside git in `generated/`).
+Owner decisions, 23 Nov 2026. On the roadmap since 23 Nov 2026 (`docs/ROADMAP.md`, Near term, item 9). Build brief: `docs/archive/INSTALL-UPDATE-BRIEF.md`. Background: gap 1 of the daily-driver research of 23 Nov 2026 (kept outside git in `generated/`).
 
 ## Decided
 
@@ -74,10 +74,10 @@ The final mockups (Software update, both views, and the six installer screens) u
 
 The clone is shallow (one commit, `a4ddc481`, 8 Nov 2026), so there are no per-commit hashes or authors for this work.
 
-- **Installer:** still Haiku's Installer, with a "whole disk" mode: "Erase a whole disk and set it up for UEFI". It refuses the disk the system runs from, the source disk, read-only disks and disks that are too small. A beta warning and a second confirmation come first, and Cancel is the default. Then it unmounts the disk, writes an empty GPT, creates a 256 MiB FAT32 `EFI` partition and BFS for the rest, installs, and copies `haiku_loader.efi` to `EFI/BOOT/BOOTX64.EFI` with no NVRAM entry (`src/apps/installer/WorkerThread.cpp:970`, `:259-275`; `docs/airos/INSTALLER.md`). MIT headers, unchanged.
+- **Installer:** still Haiku's Installer, with a "whole disk" mode: "Erase a whole disk and set it up for UEFI". It refuses the disk the system runs from, the source disk, read-only disks and disks that are too small. A beta warning and a second confirmation come first, and Cancel is the default. Then it unmounts the disk, writes an empty GPT, creates a 256 MiB FAT32 `EFI` partition and BFS for the rest, installs, and copies `haiku_loader.efi` to `EFI/BOOT/BOOTX64.EFI` with no NVRAM entry (`src/apps/installer/WorkerThread.cpp:970`, `:259-275`; `docs/airos/INSTALLER.md` in air/OS's own repository). MIT headers, unchanged.
 - **No dual boot:** no NTFS shrinking, no Windows in a boot menu, no BitLocker check found.
 - **Live media:** a hybrid ISO always boots read-only with a write overlay (`src/system/kernel/fs/vfs_boot.cpp:164`). Settings from the live session go to the installed system.
-- **Updates:** its own updater `src/apps/systemupdater/` (MIT, "air/OS contributors") downloads whole releases from GitHub Releases (`https://github.com/airos-works/haiku/releases/download/updates-<target>/`). The release images contain **no Haiku package repository**, so Haiku's `haiku` package cannot replace air/OS's (`docs/airos/SYSTEM-UPDATER.md:254-257`). HaikuPorts stays for HaikuDepot. Each release ships an `airos_release` package whose version is the build time.
+- **Updates:** its own updater `src/apps/systemupdater/` (MIT, "air/OS contributors") downloads whole releases from GitHub Releases (`https://github.com/airos-works/haiku/releases/download/updates-<target>/`). The release images contain **no Haiku package repository**, so Haiku's `haiku` package cannot replace air/OS's (`docs/airos/SYSTEM-UPDATER.md:254-257` in air/OS's own repository). HaikuPorts stays for HaikuDepot. Each release ships an `airos_release` package whose version is the build time.
 
 What R5 can take: the whole-disk mode (our second choice), the read-only live overlay, and removing Haiku's repository from the image. Different from R5's choice: air/OS updates whole releases; R5 chose per-package updates from its own package server.
 

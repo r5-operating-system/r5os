@@ -1,5 +1,7 @@
 # Brief: Deskbar styles, Classic and Default (R5)
 
+**Built** (`distro/desktop/src/apps/deskbar/DeskbarStyle.h`); kept as history.
+
 Owner decision, 22 Nov 2026. Design: Design canvas "R5 Deskbar styles – mockup"
 (https://claude.ai/artifact/VXjq9yNWZ88yEzY9iqVUuA), boards A (as today: round, square, modern),
 B (pill: round, square, menu open, growing), C (full-width bar: top, bottom) and D (hover and

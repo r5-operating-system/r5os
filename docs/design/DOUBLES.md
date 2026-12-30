@@ -3,7 +3,7 @@
 
 # Doubles: a sliding number game for R5
 
-Status: design, 15 Dec 2026, with the owner's choices. Nothing is built. Mockup: `doubles-mockup/doubles-mockup.png` (from `doubles-mockup/index.html`).
+Status: design, 15 Dec 2026, with the owner's choices. **Built** in #5603 (16 Dec 2026, `distro/apps/doubles`). Mockup: `doubles-mockup/doubles-mockup.png` (from `doubles-mockup/index.html`).
 
 ## What it is
 

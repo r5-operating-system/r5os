@@ -1,6 +1,6 @@
 # Fast user switching (design, 25 Nov 2026)
 
-Status: design only. Nothing here is built. Building starts after the owner's go.
+Status: **built** (build 10074, #4613 and #4663). How it works now: `docs/MULTIUSER.md`, "Fast user switching". This is the design of 25 Nov 2026.
 Mockup: `fus-mockup/` (see its README). Lead issue: GitHub #63.
 
 ## 1. What the owner chose (25 Nov 2026)

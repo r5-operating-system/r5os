@@ -3,7 +3,7 @@
 
 # Godot 4 on R5 Operating System
 
-Design only, 14 Dec 2026. No code, no build, no port attempt. The goal: the Godot 4 editor, and games made with it, run on R5.
+Design, 14 Dec 2026. **Built since:** the engine, the export templates and the editor, which is in Appsolutely (build 10123; `distro/godot`). The goal: the Godot 4 editor, and games made with it, run on R5.
 
 Every claim names its source. "G:" means the Godot source at tag `4.8-stable` (`https://github.com/godotengine/godot/blob/4.8-stable/<path>`). "OLD:" means `https://github.com/godotengine/godot-platform-haiku/blob/master/<file>`. "HK:" means the Haiku headers at `https://github.com/haiku/haiku/blob/master/headers/<path>`. Repository paths without a prefix are in this repository.
 

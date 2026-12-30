@@ -1,6 +1,6 @@
 # IOMMU for R5: research and the owner's choices
 
-Issue [#4719](https://github.com/r5-operating-system/r5os/issues/4719). Research round, 7 Dec 2026. No code, no build, no boot in this round. Nothing here is built until the owner says so.
+Issue [#4719](https://github.com/r5-operating-system/r5os/issues/4719). Research round, 7 Dec 2026. **Built since:** AMD-Vi, pass-through and translation per device, opt-in (#5001 and rounds 2 and 3, 8 and 9 Dec 2026; `docs/KERNEL.md`, "DMA mapping and the IOMMU"). Intel VT-d is not.
 
 An IOMMU sits between a device and memory. A device that does DMA then uses an address the IOMMU translates, and the IOMMU can refuse addresses the device was never given. AMD calls theirs AMD-Vi (ACPI table `IVRS`), Intel calls theirs VT-d (ACPI table `DMAR`).
 

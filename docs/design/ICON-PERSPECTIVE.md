@@ -1,6 +1,6 @@
 # Icon perspective: one view for every icon
 
-Research and design, 19 Dec 2026 (issue [#5699](https://github.com/r5-operating-system/r5os/issues/5699)). No icon is changed in this round. Section 5 is a draft for `docs/ICONS.md`; the owner's choices of 19 Dec 2026 are below.
+Research and design, 19 Dec 2026 (issue [#5699](https://github.com/r5-operating-system/r5os/issues/5699)). No icon was changed in this round; many were redrawn after it, from 20 Dec 2026 on (#5715, #5807 and others in `CHANGELOG.md`). Section 5 is a draft for `docs/ICONS.md`; the owner's choices of 19 Dec 2026 are below.
 
 ## Owner's choices (19 Dec 2026)
 
