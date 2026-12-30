@@ -15,10 +15,10 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 ## 2026-12-30 - A test that finds where the streaks on Intel's screen come from
 
 - **Problem:** in boot 60 the card rendered with Intel's own screen code and the new Mesa (-16), and the owner still saw short streaks of old picture. So the change of the entry below is not the whole answer (#5649). The first start of that boot was clean: `intel_extreme` had the screen there, and the processor copied the back buffer to it.
-- **What changed:** `intel-next streaks` on a test stick. In the next start `r5-screen-test` copies pictures to the screen in ten ways and reads the CRC of the pipe, which is what the screen really gets. Nobody has to look. It takes about two minutes. `distro/graphics/gpu-driver/README.md`, "The test for streaks", says how to read the log.
+- **What changed:** `intel-next streaks` on a test stick. In the next start `r5-screen-test` copies pictures to the screen in ten ways and reads the CRC of the pipe, which is what the screen really gets. Nobody has to look. The test takes at most two minutes. `distro/graphics/gpu-driver/README.md`, "The test for streaks", says how to read the log.
 - **What it may find, from the source and not proven:** in compute mode ANV copies through the card's L3, and Linux's `intel_mocs.c` says that L3 uses entry 63 of the MOCS table for what it throws out. That entry allows the last cache, whatever the page table says, and the screen does not read that cache.
 - **Not in the image:** the node and the program are only in what `check-linux-layer-haiku.sh` builds for a stick, and the node is off without `gpu_screen_test true`.
-- **Tested:** TESTED_HERE **Not tested:** no card has run it.
+- **Tested:** the driver and the program compile and link for R5, the stick was made on a copy of an image, and `check-pre-stick.py --paper` runs the command. The tests of `i915` with and without screens, `xe`, the layer and the shell still pass. **Not tested:** the measuring itself. No card has run it, and the made-up one has no CRC.
 
 ## 2026-12-30 - AMD's own driver knows every card from 2012 on, off by default
 
