@@ -12,6 +12,19 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-30 - Network shares: the password is in your own key store, and a share runs as you
+
+- **Problem (#5151):** a network share with a user name and a password could not be saved ("Permission denied"). The mount server runs as uid 0 and asked the key store of the person who is signed in, which only answers that person. `smbfs` would have been refused in the same way, and what a server sends was read as uid 0.
+- **The password:** Tracker puts it in the person's own key store, in the keyring "Network shares". The mount server never gets it: a request only says whether there is one. No exception was made in the key store. It asks the person first, once for Tracker and once for the mount server ("Allow always"), and again after an update of those programs.
+- **How `smbfs` gets it:** not by itself, as was the plan in #5151. The kernel mounts and unmounts nothing else during a mount, so a question that nobody answers would have held up every disk. The mount server starts itself once more before the mount. That program becomes the person, asks their key store, and hands the password over through a FIFO that only uid 0 can open. It is not an argument, and not in a log or a settings file.
+- **`smbfs` runs as the person** (`r5_admin_become()`) before it sends anything, with one server for each share. As such a server can be changed by the person it runs as, the kernel ignores set-uid and set-gid on every userlandfs volume. That holds for archives too.
+- **When it is mounted:** "Mount when the system starts" now happens after Sign in, and is tried again for 15 minutes, also while the key store is not open yet. Each person has a thread of their own in the mount server, so a question to one does not hold up another.
+- **Log out:** Login has the shares of that person unmounted before it stops their programs, by force when something still has them open, and waits 10 seconds at most. Switching to another person and locking leave them mounted; only their owner can open them. A notification about a share only appears for its owner.
+- **Changing a share:** when the server, the share or the user name changes, the password moves along. A password that no share uses any more is removed, and when the share could not be saved, the old password is put back.
+- **Shares from before:** they stay in the list. Their password was in uid 0's key store, which nothing opens since the stores are encrypted, so it has to be entered again: Edit, type the password, Save. A share without an owner is not mounted until an administrator saves it, as before; then it is theirs.
+- **Tested:** on a PC, `scripts/test-network-share-rules.cpp` (new, in `host-tests.py`): Tracker and the mount server make the same key of every way to write an address, and who came and who left. The changed files compile with R5's compiler.
+- **Limits:** not run in QEMU or on a computer, and not tried with a real server. A server that does not answer still holds up other mounts until `smbfs` gives up, as before. The new sentences have no translations until `catalogs.py export` after a build.
+
 ## 2026-12-30 - Network shares: with a password, every answer of the server is checked
 
 - **Problem (#6513):** `smbfs` checked the signature of an answer only when the answer said that it had one, and did not ask the server to sign. Someone on the same network could change what a share gave, or pretend to be the server. A server could also turn a sign-in with a name and a password into a guest session, and nothing said so.

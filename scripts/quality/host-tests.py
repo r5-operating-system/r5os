@@ -128,6 +128,7 @@ HOST_TESTS = [
         "distro/graphics/src/bin/r5-gpu-isolation",
         "distro/graphics/src/bin/r5-gpu-selftest"]),
     ("scripts/test-compose-period.cpp", []),
+    ("scripts/test-network-share-rules.cpp", []),
     ("scripts/test-disk-errors.cpp", [
         ".",
         "scripts/disk-host",
