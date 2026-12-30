@@ -712,6 +712,7 @@ start_card(struct r5_core_card* card)
 	if (card->platform != NULL)
 		status = card->driver->probe(card->pci, entry);
 	if (status != 0) {
+		status = r5_drm_start_failed(card->pci, status);
 		r5_drm_release_card(card->pci);
 		return status;
 	}
@@ -729,6 +730,7 @@ start_card(struct r5_core_card* card)
 		status = PTR_ERR_OR_ZERO(card->viewer);
 	}
 	if (status != 0) {
+		status = r5_drm_start_failed(card->pci, status);
 		card->driver->remove(card->pci);
 		r5_drm_release_card(card->pci);
 	}
@@ -809,7 +811,8 @@ void
 r5_xe_rest(struct r5_core_card* card)
 {
 	lx_task_enter_wait();
-	/* from here on the shell gives it no jobs */
+	/* the shell lets nobody in any more; this is for a call that did not end in
+	 * time */
 	WRITE_ONCE(card->lost, true);
 	card->driver->shutdown(card->pci);
 }

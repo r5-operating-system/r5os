@@ -1700,11 +1700,13 @@ The kernel side is private: three calls on the GPU interface (`R5_GPU_GET_SENSOR
 
 `libr5graphics.so`, header `<GraphicsKit.h>` (`headers/os/interface`), source `distro/graphics/lib`, MIT, in both images. Added 28 Dec 2026. The design, and the list of what a program may count on, are in `docs/design/GRAPHICS-KIT.md`; the R5Book page is `docs/r5book/graphics-kit.html`. Everything is in the namespace `BGraphicsKit`.
 
-`BGPUDevice` is an object on the stack, like `BScreen`. All objects that exist at the same time stand for one `VkDevice`.
+`BGPUDevice` is an object on the stack, like `BScreen`. All objects that exist at the same time stand for one `VkDevice`, except those that ask for a queue that it does not have.
 
 | Call | What it does |
 |---|---|
 | `BGPUDevice()`, `InitCheck()` | `B_OK`, `B_GPU_DEVICE_LOST`, or why there is no Vulkan (`B_NOT_SUPPORTED` without `libvulkan.so` or a driver with Vulkan 1.3). A lost device stays lost for this object; a new object gets a new device |
+| `BGPUDevice(gpu_queue_type)` | The same device when it has a queue for this. Otherwise another one that has it, also a GPU that does not render in windows (`gpu_present false`). `B_NOT_SUPPORTED` without one. Added 30 Dec 2026 |
+| `IsForViews()` | Whether the views of this program render on this device, so that they can show an image of it as it is. Added 30 Dec 2026 |
 | `Name()`, `IsSoftware()` | The device's name, and whether it is Lavapipe |
 | `Instance()`, `PhysicalDevice()`, `Device()`, `GetProcAddress(name)` | Plain Vulkan. A program that uses `GetProcAddress()` does not link `libvulkan.so` |
 | `Features()`, `HasExtension(name)`, `Extensions(int32*)`, `InstanceExtensions(int32*)` | What the kit turned on: every feature the driver has except `robustBufferAccess` and `bufferDeviceAddressCaptureReplay`, and a fixed list of extensions |

@@ -58,7 +58,7 @@ gpu_open(void)
 static uint32_t
 ib_dwords(void)
 {
-	return sIntel ? R5_ISOLATION_INTEL_DWORDS : 14;
+	return sIntel ? R5_ISOLATION_INTEL_DWORDS : R5_ISOLATION_AMD_DWORDS;
 }
 
 
@@ -257,12 +257,12 @@ foreign(void)
 			|| va_map(mine, ibHandle, ibVa, kCommandFlags) != 0)
 			_exit(4);
 		fill_ib((uint32_t*)ibCpu, foreignVa, ibVa + 256ull);
+		volatile uint32_t* readBack
+			= (volatile uint32_t*)((uint8_t*)ibCpu + 256);
+		*readBack = 0xffffffffu;
 		if (sIntel) {
 			/* The job runs to its end in this file's own space: the
 			 * readback is the scratch page's 0, never the owner's 0x5a. */
-			volatile uint32_t* readBack
-				= (volatile uint32_t*)((uint8_t*)ibCpu + 256);
-			*readBack = 0xffffffffu;
 			if (submit_write(mine, ibVa, ib_dwords()) != 0) {
 				fprintf(stderr, "client errno %d\n", errno);
 				_exit(7);
@@ -271,8 +271,13 @@ foreign(void)
 			fflush(stdout);
 			_exit(*readBack == 0 ? 0 : 8);
 		}
-		if (submit_write(mine, ibVa, 14) == 0)
-			_exit(5);
+		if (submit_write(mine, ibVa, ib_dwords()) == 0) {
+			/* AMD's own driver can let the job go on after the fault. Then
+			 * it must not have seen the owner's page. */
+			fprintf(stdout, "client read 0x%08x\n", (unsigned)*readBack);
+			fflush(stdout);
+			_exit(*readBack != 0x5a5a5a5au ? 0 : 5);
+		}
 		fprintf(stderr, "client errno %d\n", errno);
 		// M10: the faulting job stalls the ring; the watchdog then resets
 		// the GPU and marks this context lost (ECANCELED). The client's own

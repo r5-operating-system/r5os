@@ -40,6 +40,108 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Limits.** No program code. No device was contacted. What a real device asks from the file server, and what Google's terms mean for a sender without its SDK, is open; the document says so.
 
+## 2026-12-30 - Video from AMD's own driver: right on the card, and one repair
+
+**Seen on the card.** On an AMD test computer (VCN 2.2) AMD's own driver decoded ten of ten test films right, 120 of 120 pictures each: H.264, H.265 and VP9, with 8 and 10 bits, 1080p and 2160p. In MediaPlayer one film gave 598 pictures from the card. When the card stopped after 300 pictures, the processor went on. Two films at once was closed by hand and is not judged. The hang was not tested.
+
+**What was wrong.** The part of `play-test` that shows a film without a copy failed: the film came from the processor, and the log said "not a format of the graphics card". That was not the reason. The settings of that start kept the card out of windows (`gpu_present false`), so the window got software rendering. The Graphics Kit then gave the whole program that software device, the decoder too, and it has no video.
+
+**What changed.**
+
+- A program can ask the Graphics Kit for a device with a certain queue: `BGPUDevice(B_GPU_QUEUE_VIDEO_DECODE)`. It gets the card, also when the card does not render in windows. The FFmpeg add-on does this now.
+- `BGPUDevice::IsForViews()` says whether the windows of the program can show an image of that device. When they cannot, the add-on copies the picture. Before, such a picture would have been black.
+- The log says whether the card renders the film in the window or each picture is copied, and that a card's Vulkan driver has no video when that is the reason.
+- `play-test` judges "without a copy" by that line. When the card does not render in windows it says so and does not judge that part, but the film still has to come from the card.
+- **Two refused jobs in the same log** were not from a film. They came 28 seconds after `amd-next` in the start before, where the test plan has `r5-gpu-isolation`. It sends two lists of 14 words, and AMD's own driver only takes a multiple of 8. The list has 16 words now, and the test accepts a job that goes on after its fault, as long as it has not seen the other program's page. app_server's copy to the screen had the same fault and would have fallen back to the processor; it is filled up to a multiple of 8 too. The log now says "size or place of the commands" for this and not "mapped".
+
+**Tested.** On a PC, with software in the place of the card: the Graphics Kit with a card that decodes and does not render in windows, and the FFmpeg add-on with a window on another device. The kit, the add-on (FFmpeg 8.1 and 6.1) and MediaPlayer's view compile with R5's compiler. `play-test` ran on a PC with a made-up player, once for each answer. Four tests of a lost card failed before this change too, because they expected the card to be tried again in the same program. The design says it is not, so the tests follow the design now.
+
+**Limits.** The repair ran on the card on 30 Dec 2026, in a start with video on: 563 and 592 pictures, and the check passed. That start had `gpu_present` off, so whether AMD's card shows a film without a copy is still open.
+
+## 2026-12-30 - AMD's own driver renders the desktop on a real card, off by default
+
+- **On the card (boot 64, 30 Dec 2026, an image of `main` with #6470 and #6509):** three starts. In the first two the card rendered the desktop, with shadow and glass, and showed it with page flips (`scanout through vulkan 1920x1080`, `the first flip: No error`). None of the flips in 21 measurements of 10 seconds came late. The card shows the pointer itself.
+- **The screen firmware:** no `DMCUB error` any more, now that `udelay()` waits the whole time.
+- **Resolution:** 1680x1050 and back. How long the change took was not measured.
+- **Restart:** twice with programs open. The card was at rest in 397 and 410 ms and no call was left behind. app_server logs "device lost" when that happens; the card refuses calls then on purpose.
+- **Stack:** a program's call left 9,848 bytes at least, the screen code 10,312.
+- **Not tested on a card:** a second screen, pulling a cable, the brightness, screens off and on, sleep, and a film in a window without a copy.
+
+## 2026-12-30 - AMD's own driver shows the picture on a real card, off by default
+
+**Tested on a card (boot 63, 30 Dec 2026, `main` `aa195a4997`).** The black screen of 29 Dec is gone. The driver started three times in a row, each time with a picture of 1920x1080 on the built-in panel, and both restarts went well. Ten films of ten were the same as from the processor, 120 of 120 pictures each. In those starts the processor rendered the desktop.
+
+**What was found in the logs, and what changed.**
+
+- **"DMCUB error" in each start.** The screen's firmware refused nothing: a command took longer than Display Core waits. The times point to "panel power off", which took up to 133 ms in the recording of Linux. R5's layer waited shorter than Linux, because `udelay(1)` ended at the next whole microsecond. It waits the full time now, also for Intel's drivers. That the line goes away is not shown yet; the steps of a start now name each command and the long waits.
+- **"Failed to create cec notifier" and "BO_CREATE refused, vram" are harmless:** R5 has no remote control over HDMI, and a film that does not fit in video memory goes to the computer's memory.
+- **The next stick would have shown no flip.** `plant-m10-stick.sh amd-flips` turned `gpu_page_flip` on, but not the two settings it needs. It does now. `amd-next flips` is new, `amd-next amd` lets the processor render the desktop, and `amd-next r5` takes the test lines for the desktop away.
+
+**What an independent review found, repaired.**
+
+- **A program could crash the kernel.** Between making a buffer and giving the program its number, the lock of the card was free for a moment. When that last step failed, another thread could free the same number, or get it for a buffer of its own that then went away. It was only on this branch. Making, giving the number and taking it back are one step again. A test with two threads crashes with the code from before and passes now.
+- **The kernel's debugger could write in memory that was no longer the screen's.** amdgpu keeps a picture in its place only while a screen shows it. The debugger's picture now stays in its place for as long as the debugger has the address.
+- **The accelerant for the makers' drivers:** when a card refuses a mode, the picture that was there is no longer cleared; an output has the driver's own name, so a monitor in DP-2 is DP-2 also when it is alone; and the memory for the pictures goes back when the start fails.
+- The accelerant's Jamfile did not name the directory of `r5_screen_calls.h`.
+
+**What two more reviews found, repaired.**
+
+- **With `gpu_debug` each new mode took a second longer from the second minute on.** The log of a start ends after a minute, but the screens still waited half a second for each of its lines. After the end nobody waits, and the last lines are still written.
+- **At a restart, programs could still call a card that was being stopped.** app_server asks for its screens twice a second until the end. Now the screens and the calls of programs are closed first, for Intel's drivers too, and only then does the card stop. That waits ten seconds at most.
+- **A start that failed late could count as "not a card for this driver".** Then nothing remembered the failure, and each start would fail in the same way without a picture. That answer is only given now when the card was not touched. The drivers `i915` and `xe` had the same.
+- **`amd-next` said that the next start is with AMD's driver, also after a No** at the administrator prompt, when the mark of a failed start was still there. It stops with an error now.
+- With `gpu_debug` the log says how much of the stack a program's call left. That was only known for the start and the screens.
+
+`docs/design/gpu-linux-core/AMD-START.md` has the comparison with Linux, the path of the desktop with flips, and why the streaks of Intel's screen cannot come from the copy here.
+
+**Tested on a PC:** the driver compiles for R5, and the tests of the layer, the screens and the made-up cards pass. **Not tested:** the longer wait and the new lines on a card, a desktop that the card renders, flips, an external screen.
+
+## 2026-12-29 - A refused screen mode changes nothing (step L5, #6400), off by default
+
+- **Problem:** with `amd_gpu` and `intel_gpu`, a new shape for the picture in a buffer (`width`, `height`, `bytes_per_row` in `R5_SCREEN_COMMIT`) took the place of the old one before DRM had answered, also when the commit was only a question. After a refusal a flip to that buffer failed, the kernel debugger got the wrong length of a row, and deleting the buffer left the screen on. Found in a review.
+- **What changed:** a buffer gets its new picture only after a commit that went through (`keep_pictures()` in `screen/r5_drm_screen.c`). Two screens that show one buffer in the same size share a picture, and deleting a buffer takes it from every screen, also when they show it in different sizes.
+- **Also:** the accelerant `r5_screen` copied the first connector before it looked whether there was one. The copy was not used.
+- **Tested:** on Linux, `scripts/test-linux-screen.sh`, with checks on memory and on threads: a question, a refusal, a flip, a delete, and one buffer on two screens. The check on threads found one race in DRM itself, in a test that was there already: `drm_gem_object_handle_put_unlocked()` looks at a counter before it takes the lock, only for a warning. It is on the list of known ones now.
+- **Not tested:** a graphics card.
+
+## 2026-12-29 - AMD's own driver turns the screens off and sets the brightness (step L5, #6400), off by default
+
+- **Problem:** with `amd_gpu` the screens stayed on when the timer or the lid asked for off, and the brightness of a laptop's panel could not change.
+- **The same code as `radeon_hd`:** the accelerant `r5_screen` now uses `accelerants/common/r5_screens.cpp` for the outputs, the flips, the pointer and the screens off and on. Its own file has the start, the main screen and its modes, and the brightness.
+- **Screens off and on:** a change to no screens at all, as `radeon_hd` with Display Core does it. The light and the power of the panel go too. What app_server changes meanwhile comes on the screens later. When they do not come on together, the main screen comes on alone, and app_server starts the others again.
+- **Brightness:** AMD's code gives the light of the panel to Linux's class for it. R5 keeps it there (`screen/r5_drm_light.c`) and finds it by the connector. The lowest value is the lowest light that AMD's code allows for the panel, not off. A panel that is off keeps the value for later.
+- **No self refresh of the panel:** AMD's code can let the panel show its own copy of the picture (PSR and Panel Replay, on by default on the newer chips). Such a panel does not see what app_server draws into a picture that stands still, so it is off (`amdgpu_dc_debug_mask` in `amdgpu/r5_amdgpu.c`).
+- **Limits:** only the main screen has a brightness. The sleep of the whole computer is not there. The kernel keeps a computer awake when its graphics driver has no part for sleep (`docs/POWER.md`).
+- **Tested:** on Linux, 29 Dec 2026. `scripts/test-linux-screen.sh` sets and reads the light of a made-up panel and turns two screens off and on, with checks on memory and on threads. `amd_gpu` and `intel_gpu` compile and link against R5's kernel, and the accelerant and the engine compile with R5's compiler.
+- **First start on a card, 29 Dec 2026 (the version of #6445, one screen):** black screen, and the computer stood still within about a second. The log has no line of the driver, so the cause is not known. The firmware's picture always goes away halfway through AMD's start, so a black screen does not say which part stopped. `gpu_maker_screen false` leaves the screen part out and keeps the firmware's picture.
+- **Not tested:** the accelerant with app_server, a build with Jam, an image, and any graphics card.
+
+## 2026-12-29 - AMD's own driver shows more screens and sees a cable come and go (step L5, #6400), off by default
+
+- **Problem:** `amd_gpu` showed one screen. A monitor on another connector stayed dark.
+- **What changed:** every connector of the card is a screen for app_server, as with `radeon_hd`. The main screen is the built-in panel, or else the first one that is there. The extended desktop, the Display page and the places of the screens work through the same hooks (`r5_display_outputs.h`), and app_server does not change. Another mode is a mode from the screen's own list.
+- **A cable:** AMD's code hears of it from the card and tells DRM. R5 counts that, and the accelerant asks for the count twice a second. Only when it is another number does it ask the driver what is there. A screen whose cable is out goes off; the others stay as they are.
+- **What app_server draws into is named:** it was the first screen of the last change. Now the accelerant says which buffer it is (`main_buffer` in `R5_SCREEN_COMMIT`), also while a flip shows another one.
+- **Another screen's mode and flips:** a change on one screen keeps what the others were flipped to. The driver remembers the last picture of each screen, so this also works when the program that drew it has given the buffer back.
+- **Limits:** at most four screens on at once. When the main screen itself is unplugged, app_server keeps it; it lights again when the same screen comes back. A screen behind a dock or another screen that splits one DisplayPort cable (MST) is not found: DRM makes a connector for it later, and R5 looks for connectors once. No sleep and no brightness.
+- **Tested:** on Linux, 29 Dec 2026. `scripts/test-linux-screen.sh` runs two screens with flips on both, one that goes while the other flips, and a cable that comes and goes, with checks on memory and on threads. The accelerant, the engine and `Screen.cpp` compile with R5's compiler.
+- **Not tested:** the accelerant with app_server, a build with Jam, an image, and any graphics card.
+
+## 2026-12-29 - AMD's own driver draws the pointer and shows pictures without a copy (step L5, #6400), off by default
+
+- **Problem:** with `amd_gpu` on the screen, app_server drew the pointer itself and copied every picture to the screen. A frame could show half old and half new.
+- **What changed:** the card draws the pointer over the picture. app_server can have the screen show a picture that the card drew, from the next blank on.
+- **How the pointer works:** three images take turns, as with `radeon_hd`. A new image waits for the driver's answer, so app_server can draw the pointer itself when the card refuses. A move waits for nobody, and only the last place counts. `hardware_cursor false` turns it off.
+- **How a flip works:** `R5_GPU_SCANOUT_BO` now works with a maker's own driver. The core makes the buffer (`scanout()`, new in `gpu-shell/r5_core.h`) and the shell gives it an address. app_server's side does not change. A card inside the processor without memory of its own gets the buffer in the computer's memory. It flips only with `gpu_page_flip true` and the compositor, both off by default.
+- **One thread for the screens:** every call had a new thread of the kernel. Now one thread takes them one after the other, because flips and the pointer come many times in a second.
+- **One piece of memory for the main screen:** it is made once, for the largest mode, so app_server keeps its buffer when the mode changes. With a new one the part that draws would have gone on in the old buffer. The accelerant says at each change how the picture lies in the memory.
+- **Found by the test:** DRM leaves the pointer of a screen that goes off where it is, and its memory with it. R5 now takes it off.
+- **A flip right after another change:** DRM refuses a flip while the change before it is not on the screen, also when that was a new mode. app_server gives flips up after a refusal. The driver now waits for that change, for a second at most.
+- **For the test stick:** `AMD_GPU=FILE scripts/plant-m10-stick.sh amd` for the pointer; `amd-flips` also lets the card draw the desktop and flips every picture.
+- **Limits:** one screen. During a flip the kernel's debugger draws in a picture that nobody sees. There is no retrace semaphore, so the compositor keeps its pace by the clock.
+- **Tested:** on Linux, 29 Dec 2026. `scripts/test-linux-screen.sh` runs flips, the pointer and both at once on DRM's real code with a made-up card, with checks on memory and on threads. A second report about threads is known and is Linux's own (`__drm_atomic_helper_crtc_duplicate_state`). `scripts/test-linux-layer.sh` asks the shell for buffers for a screen, also in vain. `amd_gpu` and `intel_gpu` compile and link against R5's kernel, and the accelerant and the engine compile with R5's compiler. The tests of `i915` still pass.
+- **Not tested:** a build with Jam, an image, and any graphics card.
+
 ## 2026-12-30 - Network shares: the password is in your own key store, and a share runs as you
 
 - **Problem (#5151):** a network share with a user name and a password could not be saved ("Permission denied"). The mount server runs as uid 0 and asked the key store of the person who is signed in, which only answers that person. `smbfs` would have been refused in the same way, and what a server sends was read as uid 0.
