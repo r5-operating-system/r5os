@@ -591,7 +591,8 @@ i915_lost(struct r5_core_card* card)
 
 
 static int
-i915_read_reg(struct r5_core_card* card, uint32_t offset, uint32_t* _value)
+i915_read_reg(struct r5_core_card* card, uint32_t offset, uint32_t instance,
+	uint32_t* _value)
 {
 	struct drm_i915_private* i915 = card->i915;
 	intel_wakeref_t wakeref;

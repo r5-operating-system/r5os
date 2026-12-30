@@ -91,7 +91,10 @@ CUT_AMD_SCREEN = re.compile(r"amd/(amdkfd|acp)/|/dce_v\w+\.c$|"
 	r"/amdgpu_(acpi|atpx_handler|connectors|pm|encoders|i2c|afmt|pll|vkms|isp|"
 	r"trace_points|amdkfd_\w+|ioc32|pmu)\.c$|/dmub_abm_cacp\.c$|"
 	r"/amdgpu_dm/dc_fpu\.c$|/amdgpu_dm_(wb|debugfs)\.c$")
-AMD_SCREEN_CONFIG = {"DRM_AMD_DC", "DRM_AMD_DC_FP"}
+# r5_amdgpu_config.h has the same names, for the compiler. DCE is the screen of every
+# card of before 2018.
+AMD_SCREEN_CONFIG = {"DRM_AMD_DC", "DRM_AMD_DC_FP", "DRM_AMD_DC_DCE",
+	"DRM_AMD_DC_SI"}
 
 # Names that a file only gets through a macro of a header, and where they are.
 MACROS = {"DRM_PLANE_NON_ATOMIC_FUNCS": "drivers/gpu/drm/drm_plane_helper.c"}
@@ -141,7 +144,8 @@ DRIVERS = {
 	"i915": Driver("drivers/gpu/drm/i915/Makefile", "i915", {"DRM_I915"}, CUT_CORE,
 		("drivers/gpu/drm/i915",), CUT_SCREEN),
 	# the folders of the -I in amdgpu's Makefile and in pm/Makefile
-	"amdgpu": Driver(AMD + "amdgpu/Makefile", "amdgpu", {"DRM_AMDGPU", "DRM_SCHED"},
+	"amdgpu": Driver(AMD + "amdgpu/Makefile", "amdgpu", {"DRM_AMDGPU", "DRM_SCHED",
+		"DRM_AMDGPU_SI", "DRM_AMDGPU_CIK"},
 		CUT_AMD, tuple(AMD + folder for folder in ("include/asic_reg", "include",
 			"amdgpu", "pm/inc", "acp/include", "display", "display/include",
 			"display/modules/inc", "display/dc", "display/amdgpu_dm", "amdkfd",

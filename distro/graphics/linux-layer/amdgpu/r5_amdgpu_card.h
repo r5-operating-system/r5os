@@ -31,6 +31,7 @@ struct r5_core_card {
 	r5_gpu_engine_table engines;
 	u32 kind[R5_GPU_RING_MAX];
 	u64 videoMemory;
+	u64 visibleMemory;		/* the part that the computer sees; 0: all of it */
 	/*	r5_amdgpu_video.c: what a job for video may write to (NULL: it has packages),
 		and where the card reads it. 0: there is no ring for video. */
 	const struct r5_amdgpu_registers* videoRegisters;

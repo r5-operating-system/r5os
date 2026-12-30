@@ -610,6 +610,7 @@ xe_core_facts(struct r5_core_card* card, struct r5_core_facts* facts)
 	facts->info.dev = card->host.device;
 	facts->info.func = card->host.function;
 	facts->info.vram_bytes = video_memory(xe);
+	facts->info.visible_vram_bytes = card->block->visible_vram_bytes;
 	facts->info.va_offset = FIRST_ADDRESS;
 	facts->info.va_max = card->block->common.ppgtt_bytes;
 	facts->info.timestamp_hz = xe_root_mmio_gt(xe)->info.reference_clock;
@@ -627,7 +628,8 @@ xe_core_facts(struct r5_core_card* card, struct r5_core_facts* facts)
 
 
 static int
-xe_core_read_reg(struct r5_core_card* card, uint32_t offset, uint32_t* _value)
+xe_core_read_reg(struct r5_core_card* card, uint32_t offset, uint32_t instance,
+	uint32_t* _value)
 {
 	struct xe_gt* gt = xe_root_mmio_gt(card->xe);
 	const struct xe_reg place = { .addr = offset };
