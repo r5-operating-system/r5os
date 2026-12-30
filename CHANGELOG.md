@@ -12,6 +12,27 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## NTFS: its test on a PC runs again, now on GitHub too
+
+**Problem.** The NTFS part of the host tests (`removed_pages.py`) did not
+compile any more since #6480. The driver asks more of the kernel since then,
+and the stand-in for the kernel did not have it: `VMCache` and the vnode calls
+of the VFS, `IS_USER_ADDRESS()` and `B_COUNT_OF()`. GitHub did not notice: the
+quality checks fetch only a part of `haiku/`, NTFS was not in it, and the test
+then prints "skipped" and passes.
+
+**What changed.** The stand-in has them. The driver also sets `errno` itself
+now. It shares that with its NTFS library, which leaves the errors of Linux
+there, so the stand-in translates them. Without that two tests failed on a
+driver that is right. `quality-checks.yml` fetches the NTFS folder. The driver
+did not change.
+
+**Tested.** On a PC: the NTFS part passes, 11 cases, and so does
+`scripts/test-ntfs.sh`, 13 parts.
+
+**Limits.** ext2 is still skipped on GitHub. It takes four minutes on a PC, and
+the job there needs eight of its fifteen already.
+
 ## 2026-12-30 - Documents: `docs/` says again what is in R5
 
 **Why.** The owner asked which documents still hold, checked against the code. Many said "design only, nothing is built" about things that shipped weeks ago, and some described R5 of early November.

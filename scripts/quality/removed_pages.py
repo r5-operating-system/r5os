@@ -49,7 +49,7 @@ FAT_SOURCES = """bsd/fs/msdosfs/msdosfs_iconv.c bsd/fs/msdosfs/msdosfs_conv.c
 KERNEL_HEADERS = """ByteOrder.h Drivers.h KernelExport.h NodeMonitor.h OS.h SupportDefs.h
     debug.h file_cache.h fs_cache.h fs_info.h fs_interface.h fs_volume.h
     io_requests.h kernel.h lock.h util/AutoLock.h util/DoublyLinkedList.h
-    util/kernel_cpp.h StorageDefs.h vfs.h""".split()
+    util/kernel_cpp.h StorageDefs.h vfs.h vm/VMCache.h""".split()
 
 # (how the file is cut, its size after that): removed-pages.cpp
 CUTS = [("open", 0), ("create", 0), ("size", 0), ("size", 4096), ("size", 5000)]
