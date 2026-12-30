@@ -23,7 +23,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Cards before Vega:** Mesa asks how pictures lie in memory, and R5 refused that. The questions now go to `amdgpu`, which has the list of what may be read. A buffer may have more than one address, as RADV needs on GCN 1 and 2.
 - **GFX 11** gets its counters for streamout, and from GFX 10 on "do not cache this" is passed on.
 - **A card whose rings do not answer** no longer counts as started. On the PC the start then ran into a null pointer, which would stop the kernel. Now the start fails and the processor draws.
-- `docs/GPU-ARCHITECTURE.md` says what changed in the interface. `radeon_hd` answers as before.
+- **The interface grew, so libdrm needs a new package** from the same source. `r5_gpu_info` and `r5_gpu_read_reg` are 8 bytes longer, for every driver. With the libdrm package from before this, programs are drawn in software on AMD and on Intel. `radeon_hd` gives the same answers as before; `docs/GPU-ARCHITECTURE.md` says what changed.
 - `docs/design/gpu-linux-core/AMD-FAMILIES.md` has all families with their driver, screens, firmware, licences and sizes, and the steps in order. Its advice is not to take over `radeon`, the driver for the cards before 2012.
 
 **Tested.** On a PC only, with made-up cards: `scripts/test-linux-amdgpu.sh` starts, uses, stops and rests seven kinds (GCN 2, GCN 4, Raven, Renoir, RDNA 2, 3 and 4). On each a program gets memory, puts one buffer at two addresses, and its jobs end. The tests of the shell and of the DRM library have cases for these cards.
