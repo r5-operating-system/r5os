@@ -31,7 +31,6 @@ actions GraphicsPCIHeaderGen1
 }
 
 GraphicsPCIHeaderGen [ FGristFiles graphics_pcihdr.h ] : pci.ids : pci-header.awk ;
-# SPDX-SnippetEnd
 
 StaticLibrary libaccelerantscommon.a :
 	compute_display_timing.cpp
@@ -46,8 +45,5 @@ StaticLibrary libaccelerantscommon.a :
 	video_configuration.cpp
 ;
 
-# SPDX-SnippetBegin
-# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-# SPDX-License-Identifier: MIT
 Includes [ FGristFiles pci_card_name.cpp ] : [ FGristFiles graphics_pcihdr.h ] ;
 # SPDX-SnippetEnd

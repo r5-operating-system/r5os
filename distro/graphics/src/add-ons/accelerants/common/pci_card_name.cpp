@@ -10,10 +10,15 @@
 #include <string.h>
 
 // Both headers are made for C, and put what they define in the file that takes them.
+// This file needs only one of their functions.
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wunused-function"
+#pragma GCC diagnostic ignored "-Wunused-variable"
 namespace {
 #include "graphics_pcihdr.h"
 #include <pci-utils.h>
 }
+#pragma GCC diagnostic pop
 
 
 /*!	The list has "Navi 33 [Radeon RX 7600/7600 XT/7600M XT]": the chip, and between
