@@ -377,12 +377,12 @@ NetworkSharesSettingsView::MessageReceived(BMessage* message)
 				B_TRANSLATE("Cancel"), B_TRANSLATE("Remove"), NULL,
 				B_WIDTH_AS_USUAL, B_WARNING_ALERT);
 			alert->SetShortcut(0, B_ESCAPE);
-			if (alert->Go() != 1)
-				break;
-
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
+			if (alert->Go() != 1)
+				break;
+
 			// its password goes too (#5151)
 			BMessage request(kRemoveNetworkShare);
 			request.AddInt32("id", share.GetInt32("id", -1));
@@ -878,7 +878,6 @@ NetworkShareWindow::_Save()
 	if (NetworkShareRequest::Start(request, fID >= 0 ? &fShare : NULL,
 			fPasswordEdited ? fPasswordControl->Text() : NULL, fTarget)
 				!= B_OK) {
-	// SPDX-SnippetEnd
 		BAlert* alert = new BAlert(B_TRANSLATE("Network shares"),
 			B_TRANSLATE("The mount server could not be contacted."),
 			B_TRANSLATE("OK"), NULL, NULL, B_WIDTH_AS_USUAL, B_STOP_ALERT);
@@ -886,6 +885,7 @@ NetworkShareWindow::_Save()
 		alert->Go(NULL);
 		return;
 	}
+	// SPDX-SnippetEnd
 
 	PostMessage(B_QUIT_REQUESTED);
 }

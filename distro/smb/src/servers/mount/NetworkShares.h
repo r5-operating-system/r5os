@@ -100,9 +100,9 @@ private:
 	// SPDX-License-Identifier: MIT
 			void				_Work(Worker* worker);
 			void				_Retry(uid_t owner);
-	// SPDX-SnippetEnd
 			status_t			_Mount(int32 id, bool byUser);
 			status_t			_Unmount(int32 id, bool force = false);
+	// SPDX-SnippetEnd
 
 			Share*				_ShareFor(int32 id) const;
 			void				_ToMessage(const Share& share,

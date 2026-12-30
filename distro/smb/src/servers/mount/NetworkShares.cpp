@@ -84,6 +84,9 @@ static const bigtime_t kReleaseDelay = 30 * 1000000LL;
 // SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 const static settings_template kShareTemplate[] = {
 	{B_INT32_TYPE, "id", NULL},
 	{B_STRING_TYPE, "name", NULL},
@@ -95,14 +98,11 @@ const static settings_template kShareTemplate[] = {
 	{B_BOOL_TYPE, "mount_at_startup", NULL},
 	{B_BOOL_TYPE, "read_only", NULL},
 	{B_BOOL_TYPE, "encrypt", NULL},
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
 	{B_INT32_TYPE, "owner", NULL},
 	{B_BOOL_TYPE, "has_password", NULL},
-	// SPDX-SnippetEnd
 	{0, NULL, NULL}
 };
+// SPDX-SnippetEnd
 
 const static settings_template kSharesTemplate[] = {
 	{B_MESSAGE_TYPE, "share", kShareTemplate},
@@ -110,6 +110,9 @@ const static settings_template kSharesTemplate[] = {
 };
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 struct NetworkShares::Share {
 	int32		id;
 	BString		name;
@@ -121,29 +124,17 @@ struct NetworkShares::Share {
 	bool		mountAtStartup;
 	bool		readOnly;
 	bool		encrypt;
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
 	uid_t		owner;
 		// the person who added it, kNoOwner for one from before
-	// SPDX-SnippetEnd
 
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
 	bool		hasPassword;
 		// Whether there is one in the owner's key store. One that was saved
 		// before 30 Dec 2026 is in uid 0's, which cannot be opened anymore.
-	// SPDX-SnippetEnd
 
 	// what is not in the settings
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
 	int32		releases;
 		// counts how often its person's shares had to go, for one that is
 		// being mounted just then
-	// SPDX-SnippetEnd
 	bool		mounted;
 		// as far as the worker knows, which is what it goes by
 	bool		wanted;
@@ -158,17 +149,9 @@ struct NetworkShares::Share {
 		mountAtStartup(true),
 		readOnly(false),
 		encrypt(false),
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
 		owner(kNoOwner),
-		// SPDX-SnippetEnd
 		hasPassword(false),
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
 		releases(0),
-		// SPDX-SnippetEnd
 		mounted(false),
 		wanted(false),
 		error(B_OK),
@@ -177,6 +160,7 @@ struct NetworkShares::Share {
 	{
 	}
 };
+// SPDX-SnippetEnd
 
 
 struct NetworkShares::Job {
@@ -282,24 +266,20 @@ mounted_device(const char* name)
 //	#pragma mark -
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 NetworkShares::NetworkShares()
 	:
 	fLock("network shares"),
 	fShares(4),
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
 	fWorkers(4),
-	// SPDX-SnippetEnd
 	fNextID(1),
 	fRetryUntil(0),
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
 	fSettingsMissing(false)
-// SPDX-SnippetEnd
 {
 }
+// SPDX-SnippetEnd
 
 
 NetworkShares::~NetworkShares()
@@ -398,6 +378,9 @@ NetworkShares::SetSignedIn(const uid_t* people, int32 count)
 /*!	There is a network where there was none, or the other way round: the
 	shares that could not be mounted may be within reach now.
 */
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 void
 NetworkShares::NetworkChanged()
 {
@@ -414,15 +397,12 @@ NetworkShares::NetworkChanged()
 			if (share->nextTry == 0 || share->nextTry > nextTry)
 				share->nextTry = nextTry;
 			share->retryDelay = kFirstRetryDelay;
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
 			fRetryUntil = system_time() + kRetryPeriod;
 			_AddJob(share->owner, kJobRetry, -1, NULL);
-			// SPDX-SnippetEnd
 		}
 	}
 }
+// SPDX-SnippetEnd
 
 
 /*!	Someone has unmounted \a device. If that is one of the shares, they will
@@ -444,12 +424,12 @@ NetworkShares::VolumeUnmounted(dev_t device)
 		BString mountPoint;
 		const bool isShare = _FindVolume(*share, shareDevice, mountPoint)
 			&& shareDevice == device;
-		// SPDX-SnippetEnd
 		if (isShare) {
 			share->wanted = false;
 			share->mounted = false;
 			share->nextTry = 0;
 		}
+		// SPDX-SnippetEnd
 	}
 }
 
@@ -1212,13 +1192,12 @@ NetworkShares::_Work(Worker* worker)
 // SPDX-SnippetEnd
 
 
-/*!	Mounts the shares that are wanted and that it is time for. */
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+/*!	Mounts the shares that are wanted and that it is time for. */
 void
 NetworkShares::_Retry(uid_t owner)
-// SPDX-SnippetEnd
 {
 	while (true) {
 		int32 id = -1;
@@ -1266,19 +1245,12 @@ NetworkShares::_Mount(int32 id, bool byUser)
 	status_t error = B_OK;
 	dev_t device;
 	BString mountPoint;
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
 	// It would be open to everyone (root services audit R11).
 	if (copy.owner == kNoOwner)
 		error = B_NOT_ALLOWED;
 	else
-	// SPDX-SnippetEnd
 	if (!_FindVolume(copy, device, mountPoint)
 		|| _RemoveDeadVolume(copy, device, mountPoint)) {
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
 		// The password goes to smbfs past this server. It is not a mount
 		// parameter, so it is not in the file system argument list.
 		NetworkSharePassword password;
@@ -1288,7 +1260,6 @@ NetworkShares::_Mount(int32 id, bool byUser)
 				BPrivate::network_share_key(_AddressOf(copy)).c_str(),
 				copy.user.String());
 		}
-		// SPDX-SnippetEnd
 
 		if (error == B_OK)
 			error = _CreateMountPoint(copy, mountPoint);
@@ -1296,9 +1267,6 @@ NetworkShares::_Mount(int32 id, bool byUser)
 			// Each share has a server of its own, a FUSE file system
 			// cannot do with less.
 			BString parameters;
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
 			// (and of one person: it runs as them, #5151)
 			parameters.SetToFormat("smbfs:%" B_PRIu32 "-%" B_PRId32
 				" server=%s share=%s name=%s", (uint32)copy.owner, copy.id,
@@ -1306,7 +1274,6 @@ NetworkShares::_Mount(int32 id, bool byUser)
 				encode(copy.name).String());
 			if (hasPassword)
 				parameters << " password-from=" << encode(password.Path());
-			// SPDX-SnippetEnd
 			if (!copy.path.IsEmpty())
 				parameters << " path=" << encode(copy.path);
 			if (!copy.user.IsEmpty())
@@ -1317,15 +1284,11 @@ NetworkShares::_Mount(int32 id, bool byUser)
 				parameters << " ro";
 			if (copy.encrypt)
 				parameters << " encrypt";
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
 			// Only the owner gets in, and the password is theirs (root
 			// services audit R11).
 			struct passwd* entry = getpwuid(copy.owner);
 			parameters << " owner=" << (uint32)copy.owner << ":"
 				<< (uint32)(entry != NULL ? entry->pw_gid : copy.owner);
-			// SPDX-SnippetEnd
 
 			dev_t volume = fs_mount_volume(mountPoint.String(), NULL,
 				"userlandfs", copy.readOnly ? B_MOUNT_READ_ONLY : 0,
@@ -1349,9 +1312,6 @@ NetworkShares::_Mount(int32 id, bool byUser)
 	if (share == NULL)
 		return error;
 
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
 	if (share->releases != copy.releases) {
 		// they logged out meanwhile
 		locker.Unlock();
@@ -1359,7 +1319,6 @@ NetworkShares::_Mount(int32 id, bool byUser)
 			_Unmount(id, true);
 		return B_CANCELED;
 	}
-	// SPDX-SnippetEnd
 
 	share->error = error;
 	share->mounted = error == B_OK;
@@ -1377,14 +1336,10 @@ NetworkShares::_Mount(int32 id, bool byUser)
 		return error;
 	}
 
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
 	if (!share->wanted) {
 		// they are logging out, or do not want it anymore
 		return error;
 	}
-	// SPDX-SnippetEnd
 
 	if (_IsWorthTryingAgain(error)) {
 		share->nextTry = system_time() + share->retryDelay;
@@ -1432,6 +1387,7 @@ NetworkShares::_Unmount(int32 id, bool force)
 
 	return error;
 }
+// SPDX-SnippetEnd
 
 
 //	#pragma mark - helpers
