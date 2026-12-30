@@ -36,13 +36,19 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Tested on a PC.** `scripts/test-cast-message.cpp` and `scripts/test-cast-file-server.cpp` (new, in `host-tests.py`), with 60 seconds of broken messages. The made-up TV `scripts/cast-test-receiver.py` with a small made-up sender. Every changed file was read by R5's compiler, without linking.
 
-**First run in QEMU (30 Dec).** The made-up TV was found, a picture from ShowImage reached it, the Deskbar showed it and Stop ended it. Three mistakes, repaired since and not run again yet:
+**First run in QEMU (30 Dec).** The made-up TV was found, a picture from ShowImage reached it, the Deskbar showed it and Stop ended it. Three mistakes, repaired since:
 
 - MediaPlayer stopped at every start. It asked for glass after `Show()`, which unlocks the window, and `set_view_glass()` needs the lock. It now asks before `Show()`. The other calls run with the window locked.
 - The seek bar and the volume bar stood in an opaque box on the glass, because `BSlider::Draw()` fills the space around its bar. The two sliders leave that to app_server, as Writan's zoom slider does, and the ends of the bar blend with what is behind them.
 - The Deskbar item showed a time and Pause for a picture. It now has only the name and Stop (`BCastStatus::IsPicture()`).
 
-**Limits.** Films, pause, volume, playlists, the failure notes and log out were not tried in R5 yet, and no TV was contacted. Only files that the TV can play as they are: no `.mkv` or `.avi`. The film goes over the home network without encryption. No playlists on the TV, no subtitles. The design: `docs/design/CHROMECAST.md`.
+**Second run in QEMU (31 Dec), again with the made-up TV.** A film of ten minutes, pause, play, seek, volume, the Deskbar item with its time, Stop from the Deskbar (the film goes on here at the right place), a TV that goes away, a TV that refuses the file, Try again, the next film of the playlist, and `cast_server` killed. All worked, and the boxes around the sliders are gone. One mistake, repaired since and not run again yet:
+
+- Small dashes stayed in the volume slider where the knob had been. The round knob of R5 Modern is one pixel larger than `BSlider::ThumbFrame()` and has a shadow under it, and `BSlider::SetValue()` redrew only that frame. It now redraws two pixels more on each side. That is in `libbe`, so it holds for every slider with this knob. `BChannelSlider` always redraws everything.
+
+**Catalogs.** MediaPlayer, ShowImage, `libr5media.so` and `cast_server` are new in `distro/catalogs`, in Dutch, German and French. Haiku's translations are kept. The new texts are drafts, marked "Needs editing", so they stay English until someone checks them.
+
+**Limits.** Two windows, a song, and lock and log out while a film plays on the TV were not tried in R5 yet, and no real TV was contacted. Only files that the TV can play as they are: no `.mkv` or `.avi`. The film goes over the home network without encryption. No playlists on the TV, no subtitles. The design: `docs/design/CHROMECAST.md`.
 
 ## 2026-12-30 - Play on a Chromecast: research, plan and mockup
 
