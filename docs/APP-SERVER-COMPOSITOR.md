@@ -326,6 +326,8 @@ The messages:
 
 ### Limits on buffer slots
 
+Replaced on 30 Dec 2026 (#6444): memory is the limit now, see "How much of the computer's memory a program may hold" in `docs/GPU-ARCHITECTURE.md`. The numbers below are what a card starts with when the size of the memory is unknown.
+
 `kMaxBo` and `kMaxClientBo` are both 256 today (`r5_gpu_internal.h`), so one program can take every slot and no one else, app_server included, gets a buffer.
 
 - **Starting values for 3b:** the system limit goes well up, to 1024, and the per-file limit is half of it, 512. Both are starting values, not the result of a measurement.

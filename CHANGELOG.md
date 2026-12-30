@@ -32,6 +32,35 @@ Ported from RenkuOS pull request 2351 by Alan Shearer and fitted to R5, which al
 
 **Limits.** Not run in R5 yet. The lookup in `KDiskDeviceManager.cpp` is only compiled and read. A file system that never tells the VFS about a removed file would keep the disk of a deleted image. After an image was renamed, `_kern_unregister_file_device()` no longer finds it by its old path, only by the new path or its number. `diskimage` and DriveSetup still compare the old path, so removing a renamed image there needs its number.
 
+## 2026-12-29 - R5's own drawing driver for Intel leaves R5
+
+**Why.** The owner decided on 29 Dec 2026: when Intel's own driver works on a card and is on by default, R5's own drawing driver for that card goes to the archive. It knew one card, Comet Lake (`8086:9b41`), so all of it goes. The archive has the source of 29 Dec 2026, its documents and a test image of the day before.
+
+**What goes.** The ring, the R5 GPU interface, reset, power and page tables of `intel_extreme` (`intel_gpu*`), its tests at the start, the settings `intel_ring`, `intel_fence`, `intel_kernel` and `intel_power`, the stick modes `i8`, `intel` and `p6x1d` to `p6x1h`, and their checks. A setting that is still in someone's file does nothing.
+
+**What stays.** The screen side of `intel_extreme` and the module with which it shares the card, `r5gpu` for `radeon_hd`, the Intel part of the R5 DRM library, and Haiku's old ring for older cards.
+
+**Tested.** On a PC: `test-intel-share.cpp`, `test-intel-gart.cpp`, `test-intel-icelake-pll.cpp` and `test-r5-shell.cpp` passed, and `check-pre-stick.py --paper` walked every stick mode that is left. `intel_extreme` and `intel_gpu` built and linked with `jam` in a copy of the Haiku tree, and no name of the removed files is left in `intel_extreme`.
+
+**Limits.** Not in an image and not on a card. Without Intel's own driver a Comet Lake computer draws with the processor after this.
+
+## 2026-12-30 - AMD: memory limits a program, not 512 buffers
+
+**Why.** `radeon_hd` let one program hold 512 buffers and all programs together 1024, and at most a quarter of the computer's memory (#6385, #6444). app_server makes more buffers with every window. On Intel the desktop ran into such a number and stopped drawing on the GPU (#6383). On AMD that has not been seen.
+
+**What changed.**
+
+- **The rule of a maker's own driver** (#6425) is now also in R5's own GPU core. All programs together may hold half of the memory. The last 1 GB of that half is only for app_server (with less than 4 GB in the computer a quarter of all), so a program that asks too much is refused and not the desktop.
+- **The number of buffers follows from the memory.** A buffer counts 8 KB for what it costs the kernel. A computer with 8 GB has 32768 places, a quarter of them only for app_server.
+- **The tables grow** by 1024 places at a time, and a slot stays where it is. A start takes no more memory than before.
+- **A buffer that is too large is "no memory", not "a wrong size"**, so that Mesa tries another way.
+- **The log** says once what the limits are, once per file that it met one, and each time that app_server holds 64 MB more than ever before.
+- `buffer_limits` is gone from the driver's hooks. R5's own Intel driver was the only one that used it, and now has the same limits.
+
+**Tested.** On a PC: `test-r5-shell.cpp` gives R5's own core and the shell the same calls and now also runs the limits of the core (tables that grow, the part of app_server, a program that says it is app_server, a child of app_server). `test-r5-share.cpp`, `test-r5-gpu.cpp`, `test-r5-gpu-checks.cpp`, `test-r5-rings.cpp`, `test-r5-hang.cpp`, `test-r5-sched.cpp` and `test-r5-vm-pool.cpp` passed. `radeon_hd` and `intel_extreme` built and linked with `jam` in a copy of the Haiku tree.
+
+**Limits.** Not in an image and not on a card. One program can use about 2 GB of the computer's memory at the same time on AMD, because its page tables have 1024 pages; that was so. Memory of the card (VRAM) keeps its own limit.
+
 ## 2026-12-30 - Video by AMD's own driver, off by default
 
 **What was missing.** AMD's own driver gave programs no engine for video. A job for that engine is a list of writes to registers on VCN 2 and 3, and nothing in Linux checks that list (#6265).
