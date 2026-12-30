@@ -12,6 +12,15 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-30 - AMD's own driver renders the desktop on a real card, off by default
+
+- **On the card (boot 64, 30 Dec 2026, an image of `main` with #6470 and #6509):** three starts. In the first two the card rendered the desktop, with shadow and glass, and showed it with page flips (`scanout through vulkan 1920x1080`, `the first flip: No error`). None of the flips in 21 measurements of 10 seconds came late. The card shows the pointer itself.
+- **The screen firmware:** no `DMCUB error` any more, now that `udelay()` waits the whole time.
+- **Resolution:** 1680x1050 and back. How long the change took was not measured.
+- **Restart:** twice with programs open. The card was at rest in 397 and 410 ms and no call was left behind. app_server logs "device lost" when that happens; the card refuses calls then on purpose.
+- **Stack:** a program's call left 9,848 bytes at least, the screen code 10,312.
+- **Not tested on a card:** a second screen, pulling a cable, the brightness, screens off and on, sleep, and a film in a window without a copy.
+
 ## 2026-12-30 - AMD's own driver shows the picture on a real card, off by default
 
 **Tested on a card (boot 63, 30 Dec 2026, `main` `aa195a4997`).** The black screen of 29 Dec is gone. The driver started three times in a row, each time with a picture of 1920x1080 on the built-in panel, and both restarts went well. Ten films of ten were the same as from the processor, 120 of 120 pictures each. In those starts the processor rendered the desktop.
