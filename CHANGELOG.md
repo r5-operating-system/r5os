@@ -12,6 +12,40 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## Kernel - buffers of programs, and Bluetooth keyboards and mice (#6515)
+
+**Problem.** Points K13 and K14 of the audit of the kernel boundary (December).
+
+- K13 says that calls which look only at the start of a program's buffer can
+  run into the kernel on ARM64 and RISC-V. For the seven files it names that
+  is not so: they copy with `user_memcpy()`, and `validate_memory_range()` in
+  `vm.cpp` refuses a range that wraps around or that starts in a program and
+  ends in the kernel. ARM64 and RISC-V do have a gap between the two as well
+  (`USER_TOP` and `KERNEL_BASE` in their `arch_kernel.h`). A search of all of
+  `distro/` (347 checks of a start address) found four places where that
+  protection does not see the whole buffer:
+  - `usb_raw.cpp`, isochronous transfer: the buffer goes to the USB stack as
+    it is. There, `Transfer::InitKernelAccess()` compared start plus length,
+    which a very large length makes wrap around.
+  - `usb_raw.cpp`, reading a stream: copied in pieces.
+  - `thread.cpp`, `_user_get_thread_affinity()`: the mask and the zeros behind
+    it are two copies.
+  - `Stream.cpp` of USB audio: the copy starts further on than the address
+    that was checked.
+- K14: `bluetooth_hid` looked at the user only when its control file was
+  opened. When the answer to "create a device" could not be written back, the
+  device stayed until the file was closed. Both were still so.
+
+**What changed.** Those four places check the whole buffer with
+`is_user_address_range()`, and `Transfer.cpp` compares without adding.
+`bluetooth_hid` asks for uid 0 at every request on its control file, and
+removes a device whose ID could not be given to the caller. The other files
+that K13 names are unchanged.
+
+**Tested.** The five changed files compile with R5's compiler for AMD64
+without warnings. Not built into an image, not tried on a computer, and not
+compiled for ARM64 or RISC-V.
+
 ## 2026-12-30 - Documents: `docs/` says again what is in R5
 
 **Why.** The owner asked which documents still hold, checked against the code. Many said "design only, nothing is built" about things that shipped weeks ago, and some described R5 of early November.
