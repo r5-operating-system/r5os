@@ -53,6 +53,8 @@ struct request {
 	bool unlocked, shown, refused;
 };
 
+char* (*gHostCardMemory)(unsigned long long physical);
+
 static struct view sViews[VIEWS];
 /* the program's address space: to read is to use it, to write to change it */
 static pthread_rwlock_t sSpace = PTHREAD_RWLOCK_INITIALIZER;
@@ -358,8 +360,13 @@ use_word_as(char* address, unsigned int* value, bool write, bool meanwhile)
 		pthread_mutex_lock(&request.buffer->lock);
 		frame = view->frames[page];
 		if (frame != 0 && frame != ~0ul) {
-			unsigned int* word = (unsigned int*)((char*)lx_haiku_physical_map()
-				+ frame * PAGE + (unsigned long)address % PAGE);
+			char* place = gHostCardMemory != NULL
+				? gHostCardMemory((unsigned long long)frame * PAGE) : NULL;
+			unsigned int* word;
+
+			if (place == NULL)
+				place = (char*)lx_haiku_physical_map() + frame * PAGE;
+			word = (unsigned int*)(place + (unsigned long)address % PAGE);
 
 			if (meanwhile && write)
 				__atomic_store_n(word, *value, __ATOMIC_RELEASE);

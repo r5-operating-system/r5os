@@ -274,7 +274,7 @@ struct hmm_range {
 };
 #define hmm_pfn_to_page(frame)	pfn_to_page(frame)
 struct dev_pagemap {
-	int lx_unused;
+	void* owner;
 };
 
 /* looking for memory that nobody gave back */
