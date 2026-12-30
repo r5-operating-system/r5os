@@ -542,6 +542,12 @@
 #define SMB2_STATUS_VOLUME_DISMOUNTED                  0xC000026E
 #define SMB2_STATUS_NOT_A_REPARSE_POINT                0xC0000275
 #define SMB2_STATUS_SERVER_UNAVAILABLE                 0xC0000466
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ */
+#define SMB2_STATUS_INVALID_SIGNATURE                  0xC000A000
+/* SPDX-SnippetEnd */
 
 /* Warning codes */
 #define SMB2_STATUS_STOPPED_ON_SYMLINK  0x8000002d

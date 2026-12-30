@@ -6,6 +6,12 @@
 
 #include "NetworkSharesSettings.h"
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <errno.h>
+// SPDX-SnippetEnd
+
 #include <Alert.h>
 #include <Button.h>
 #include <Catalog.h>
@@ -107,6 +113,13 @@ describe_error(status_t error)
 			return B_TRANSLATE("The server did not answer.");
 		case B_BUSY:
 			return B_TRANSLATE("The share is in use.");
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		case EBADMSG:
+			return B_TRANSLATE("The answers are not signed correctly. They may "
+				"not come from the server itself.");
+		// SPDX-SnippetEnd
 	}
 
 	BString text(B_TRANSLATE("The server could not be reached: %error%."));

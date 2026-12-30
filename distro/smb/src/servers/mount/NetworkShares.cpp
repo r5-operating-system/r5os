@@ -1503,6 +1503,12 @@ NetworkShares::_IsWorthTryingAgain(status_t error)
 			// userlandfs or smbfs are not installed
 		case B_NAME_NOT_FOUND:
 			return false;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		case EBADMSG:
+			return false;
+		// SPDX-SnippetEnd
 	}
 
 	return true;
@@ -1513,8 +1519,20 @@ NetworkShares::_IsWorthTryingAgain(status_t error)
 NetworkShares::_Notify(const Share& share, status_t error)
 {
 	BString content;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	const char* reason = strerror(error);
+	if (error == B_PERMISSION_DENIED) {
+		reason = B_TRANSLATE("The server did not accept the user name or the "
+			"password.");
+	} else if (error == EBADMSG) {
+		reason = B_TRANSLATE("The answers are not signed correctly. They may "
+			"not come from the server itself.");
+	}
 	content.SetToFormat(B_TRANSLATE("\"%s\" on %s could not be mounted: %s"),
-		share.name.String(), share.server.String(), strerror(error));
+		share.name.String(), share.server.String(), reason);
+	// SPDX-SnippetEnd
 
 	BNotification notification(B_ERROR_NOTIFICATION);
 	notification.SetGroup(B_TRANSLATE("Network shares"));
