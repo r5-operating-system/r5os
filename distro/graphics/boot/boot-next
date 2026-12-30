@@ -406,7 +406,7 @@ gpu_p6_boot p7h" ;;
 	exit 0
 fi
 
-# GPU performance round 1, stick 1 (docs/design/GPU-ROUND1-STICK1.md).
+# GPU performance round 1, stick 1 (docs/archive/GPU-ROUND1-STICK1.md).
 # On every start the owner types only "boot-next"; it does the rest.
 # plant-m10-stick.sh perf1 plants start A ("1 Old"): gpu_debug true and
 # every round 1 switch at its default (off). B ("2 New") adds the P1

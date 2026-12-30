@@ -5,7 +5,7 @@
 
 # WavePebble 3D (design)
 
-Status: design, 13 Dec 2026. No R5 C++ yet. The owner's "bouw het" comes before any build.
+Status: **built** (`distro/apps/pebble3d`; "As built (13 Dec 2026)" below). The rest is the design of the same day.
 
 WavePebble 3D is a demo app in Demos, next to VulkanTeapot and GLTeapot. It shows the R5 wave pebble as a glass stone on Vulkan. The stones float as if in space: they drift, turn and bounce off the window edges, and never come to rest. You can grab one and throw it. A click adds another pebble, and the pebbles knock into each other.
 
@@ -229,7 +229,7 @@ Tested on 13 Dec 2026 in the desktop app's own browser (Chromium, WebGL 2, 60 fp
 
 Not in this design: aarch64 and riscv64 builds of the app (Jolt supports both CPUs, but they were not tried), a screen saver, sound (question 2).
 
-## Open questions for the owner
+## Open questions for the owner (before the build; the choices are at the top)
 
 Decided ones are under "The owner's choices", point 6.
 
