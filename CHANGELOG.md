@@ -148,6 +148,15 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Limits.** Nothing of this has run on a card, and R5 has no computer with one. The driver stays off, and it may not be turned on for a real card while the twelve are open.
 
+## 2026-12-30 - Network: getting an address no longer pauses for a minute
+
+- **Problem (#6507):** without an answer, R5 asked for an address seven times in the first 16 seconds, and then said nothing for a whole minute. A router or a Wi-Fi network that was ready one second later was only noticed after that minute. The long wait is meant for a computer that has an address and wants to keep it (RFC 2131, section 4.4.5). After a round without an answer came another silent minute before the next one.
+- **What changed:** without an address, the time between two questions keeps doubling, up to 32 seconds, within the 64 seconds of a round (RFC 2131, section 4.1). The next round starts after 10 seconds, not 60. The client also went from "no answer" to asking for a longer lease, which it did not have; now it starts over. A lease is renewed at the same times as before.
+- **From RenkuOS:** commit 32bf4413c8 by Alan Shearer, MIT. The 10 seconds are R5's. The two rules are in a file of their own, `DHCPTiming.h`, so a PC can test them.
+- **Tested:** on a PC, `scripts/test-dhcp-timing.cpp` (in `host-tests.py --only scripts`): 9 questions in a round, at most 32 seconds apart, and at most one a minute for a renewal. The changed files compile with R5's compiler without warnings.
+- **Tested in QEMU:** started without a network cable, R5 had an address within five seconds after the cable went in.
+- **Limits:** not tried with a router that answers late. The first round still ends after 64 seconds, and only then the computer gives itself an address (169.254.x.x).
+
 ## 2026-12-30 - NTFS: saving over a file and little memory no longer stop the system (#6446, #6447)
 
 **Problem ([#6446](https://github.com/r5-operating-system/r5os/issues/6446)).** Renaming a file over another one, as many programs do to save, could end in the kernel panic `ntfs_inode_close: N already in cache!`. The driver opened the folder and the file, and then asked the VFS for the vnode of that file. If it was not in memory, loading it opened both a second time, which the NTFS library does not allow. Removing a file or an empty folder took the same path.
