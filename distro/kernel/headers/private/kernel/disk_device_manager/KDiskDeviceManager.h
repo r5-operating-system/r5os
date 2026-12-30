@@ -48,7 +48,11 @@ public:
 	KDiskDevice *FindDevice(partition_id id, bool deviceOnly = true);
 	KPartition *FindPartition(const char *path);
 	KPartition *FindPartition(partition_id id);
-	KFileDiskDevice *FindFileDevice(const char *filePath);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+	// SPDX-License-Identifier: MIT
+	KFileDiskDevice* FindFileDevice(dev_t volume, ino_t node);
+	// SPDX-SnippetEnd
 
 	KDiskDevice *RegisterDevice(const char *path);
 	KDiskDevice *RegisterDevice(partition_id id, bool deviceOnly = true);
@@ -114,6 +118,12 @@ private:
 	class DiskSystemWatcher;
 	class DeviceWatcher;
 	class DiskNotifications;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+	// SPDX-License-Identifier: MIT
+	KFileDiskDevice* _FindDeletedFileDevice(const char* filePath);
+	// SPDX-SnippetEnd
 
 	static status_t _CheckMediaStatusDaemon(void* self);
 	status_t _CheckMediaStatus();
