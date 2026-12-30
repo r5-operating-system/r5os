@@ -17,6 +17,11 @@
 
 
 #include "AutoconfigClient.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "DHCPTiming.h"
+// SPDX-SnippetEnd
 
 #include <netinet/in.h>
 // SPDX-SnippetBegin
@@ -31,18 +36,6 @@
 class BMessageRunner;
 struct dhcp_message;
 struct socket_timeout;
-
-
-enum dhcp_state {
-	INIT,
-	SELECTING,
-	INIT_REBOOT,
-	REBOOTING,
-	REQUESTING,
-	BOUND,
-	RENEWING,
-	REBINDING,
-};
 
 
 class DHCPClient : public AutoconfigClient {
