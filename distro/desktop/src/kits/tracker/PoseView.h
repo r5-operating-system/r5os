@@ -337,6 +337,8 @@ public:
 		// whole row or only from the name up to and including the size. A
 		// drop asks FindPose(), so files can still be dropped in the folder
 		// itself when the list is full.
+	BPose* FindPoseToDrag(BPoint where, int32* index) const;
+		// what a press at this place drags; NULL where it starts a rectangle
 // SPDX-SnippetEnd
 	BPose* FindPose(const Model*, int32* index = NULL) const;
 	BPose* FindPose(const node_ref*, int32* index = NULL) const;
@@ -1004,6 +1006,9 @@ private:
 	bool fPreviewPress;
 		// the mouse went down on the preview button: a click previews,
 		// a drag drags the icon (owner, 6 Dec 2026)
+	bool fExtendOnMouseUp;
+		// Shift or Command and a press in the empty part of a row: a click
+		// selects at the mouse up, a drag starts a rectangle
 // SPDX-SnippetEnd
 
 	typedef BView _inherited;
