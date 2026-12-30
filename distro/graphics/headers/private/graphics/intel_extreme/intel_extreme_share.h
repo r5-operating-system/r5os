@@ -72,8 +72,8 @@ struct intel_share_module_info {
 	module_info	info;
 
 	/*!	B_BAD_INDEX: no such card. B_NOT_SUPPORTED: the card cannot be shared.
-		B_BUSY: R5's own drawing side has it or is switched on for it, another
-		driver has it, or the screen was opened first and runs the old ring.
+		B_BUSY: another driver has it, or the screen was opened first and runs the
+		old ring.
 		Any other error: the card did not start, and nothing was left on.
 	*/
 	status_t	(*acquire)(uint32 index, intel_share_info* _info);

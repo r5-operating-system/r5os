@@ -15,10 +15,12 @@
 	not tried again, and the next one has the firmware's. "gpu_maker_screen false"
 	leaves the screens alone.
 
-	It has the paths of R5's own drawing side, so no program sees a difference.
-	The two are never there together: take() fails when R5's own has the card. On a card
-	where this one is on without a setting R5's own never starts. When this one does not
-	start either, the processor draws, and Settings says why (keep_result()).
+	It has the paths that the screen's driver would give it, so no program sees a
+	difference.
+	On AMD, R5's own driver and this one are never there together: take() fails when
+	R5's own has the card, and on a card where this one is on without a setting R5's own
+	never starts. When this one does not start, the processor draws, and Settings says
+	why (keep_result()).
 */
 
 

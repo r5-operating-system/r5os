@@ -67,9 +67,7 @@ went() {
 
 say "gpu-check, start $start of 3, $(date)"
 running=1
-if [ -e "$node" ] && grep -aq "the maker's core draws on" "$log" \
-	&& ! grep -qs '^intel_kernel true' \
-		/boot/system/settings/kernel/drivers/intel_extreme; then
+if [ -e "$node" ] && grep -aq "the maker's core draws on" "$log"; then
 	running=0
 fi
 check $running "the maker's own driver draws"
