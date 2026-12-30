@@ -591,6 +591,26 @@ is_known_id(const struct pci_device_id* entry)
 }
 
 
+/*	Two seconds after a start amdgpu sends a job through every ring. It only writes
+	down which one did not do it, and still says that the card works. The ring that
+	draws is in accel_working. Without a ring that copies nobody can fill the tables
+	of a program, so no program could use the card; and where a card has more than
+	one, opening the node runs into a NULL pointer. */
+static bool
+rings_work(struct amdgpu_device* amd)
+{
+	unsigned int i;
+
+	flush_delayed_work(&amd->delayed_init_work);
+	for (i = 0; i < amd->vm_manager.vm_pte_num_scheds; i++) {
+		if (READ_ONCE(amd->vm_manager.vm_pte_scheds[i]->ready))
+			return true;
+	}
+	pr_err("amdgpu: no ring that copies does its work\n");
+	return false;
+}
+
+
 static int
 start_card(struct r5_core_card* card)
 {
@@ -615,7 +635,7 @@ start_card(struct r5_core_card* card)
 	}
 	card->amd = drm_to_adev(pci_get_drvdata(card->pci));
 
-	status = amdgpu_core_lost(card) ? -EIO : 0;
+	status = !rings_work(card->amd) || amdgpu_core_lost(card) ? -EIO : 0;
 	if (status == 0) {
 		card->viewer = r5_drm_open(adev_to_drm(card->amd));
 		status = PTR_ERR_OR_ZERO(card->viewer);

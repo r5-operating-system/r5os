@@ -2,6 +2,8 @@
 <!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors -->
 # Vulkan on Intel graphics: the plan
 
+**The kernel driver of this plan (steps I1, I2 and I4 to I8) left R5 after 29 Dec 2026.** Intel's own driver draws in its place (`docs/design/GPU-LINUX-CORE.md`), and the source is in R5's archive. The files `intel_gpu_*`, the settings `intel_*`, and the starts of `boot-next` for Intel that this page names are gone with it. Step I3 (the Intel front end of the R5 DRM library, and ANV) and the display parts are in use. The rest of the page is as it was written.
+
 Plan, 11 Dec 2026. Nothing in it is built yet. It turns the four Intel steps of `docs/GPU-ARCHITECTURE.md` ("Intel (second vendor)", I0 to I3) into steps that can be worked on, each with a done-check and a test. It starts after the Mesa 26 round. GitHub: #4503 (parent), #5262 (ANV), #5263 (display on the X1), #5269 (the X1 laptop).
 
 Each section starts in plain words. The technical detail is below that.
