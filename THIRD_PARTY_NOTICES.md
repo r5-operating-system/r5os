@@ -140,6 +140,12 @@ Location: `distro/desktop/src/servers/registrar` (`TRoster.cpp`, `TRoster.h`) an
 
 The files stay Haiku's, MIT, copyright the authors named in each file. Ported from RenkuOS (RenkuOS/Source, MIT) commit `602a10be67`, copyright 2026 Ian Dumych. The test is new in that commit and keeps its header, MIT. The other lines are in SPDX snippets with that copyright, MIT.
 
+### Drawing in layers, from RenkuOS
+
+Location: `distro/app_server/drawing/Painter/Painter.cpp` and `distro/app_server/drawing/Painter/bitmap_painter` (`DrawBitmapBilinear.h`, `DrawBitmapNearestNeighbor.h`).
+
+The files stay Haiku's, MIT, copyright the authors named in each file. Ported from RenkuOS (RenkuOS/Source, MIT) commit `0c74d90b31` (#2453), copyright 2026 DruSatori, marked in SPDX snippets.
+
 ### Damaged data and failed disk requests, from RenkuOS
 
 Location: `distro/desktop/src/kits/support/ByteOrder.cpp`; `distro/rest/src/kits/app/MessageAdapter.cpp`; `distro/kernel/src/system/kernel/device_manager/` (`IOSchedulerSimple.cpp`, `IOSchedulerSimple.h`); `scripts/message-host/message_adapter_test.cpp`.

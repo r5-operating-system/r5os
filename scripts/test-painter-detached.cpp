@@ -5,7 +5,8 @@
 
 /*!	#5907: app_server's own Painter without a buffer (case 6: #6416, a
 	transparent fill under a transform; case 7: #6416, the B_ALPHA_COMPOSITE_*
-	functions in Painter, the Skia raster blend and the shader). FillRegion() is
+	functions in Painter, the Skia raster blend and the shader; case 8: #6506,
+	drawing into a layer, whose buffer starts at an offset). FillRegion() is
 	the test of DrawingEngine::FillRegion(), word for word. Run by
 	scripts/test-painter-detached.sh, which links the real Painter.cpp:
 	  test-painter-detached [case]
@@ -13,13 +14,22 @@
 */
 
 
+// case 8 draws bitmaps the way BitmapPainter does, with fInternal
+#define private public
 #include "Painter.h"
+#undef private
 #include "RenderingBuffer.h"
 #include "ServerFont.h"
 #include "SkiaRasterBlend.h"
+#include "SystemPalette.h"
 #include "comp_op.h"
 
+#include <GradientLinear.h>
 #include <Region.h>
+
+#include "DrawBitmapBilinear.h"
+#include "DrawBitmapNearestNeighbor.h"
+#include "DrawBitmapNoScale.h"
 
 
 // The C library here is the host's; only calls that are the same in both.
@@ -39,6 +49,13 @@ ServerFont::ServerFont()
 
 ServerFont::~ServerFont()
 {
+}
+
+
+const rgb_color*
+SystemPalette()
+{
+	return NULL;
 }
 
 
@@ -372,6 +389,190 @@ Composite(Painter& painter, TestBuffer& pixels)
 }
 
 
+// The buffer of a layer: a part of the picture, from kLayerLeft, kLayerTop.
+static const uint32 kLayerWidth = 40;
+static const uint32 kLayerHeight = 30;
+static const int32 kLayerLeft = 10;
+static const int32 kLayerTop = 6;
+
+enum layer_drawing {
+	kHorizontalLine,
+	kLowLine,
+	kVerticalLine,
+	kSlantedLine,
+	kStrokedRect,
+	kFilledRect,
+	kFilledRectColor,
+	kFilledRegion,
+	kVerticalGradient,
+	kInverted,
+	kBlended,
+	kBitmap,
+	kBitmapOver,
+	kBitmapNearest,
+	kBitmapBilinear,
+	kLayerDrawingCount
+};
+
+static const char* const kLayerDrawings[kLayerDrawingCount] = {
+	"horizontal line", "line below the height of the layer", "vertical line",
+	"slanted line", "stroked rectangle", "filled rectangle",
+	"filled rectangle, colour", "filled region", "vertical gradient",
+	"inverted rectangle", "rectangle with alpha", "bitmap", "bitmap, over",
+	"scaled bitmap, nearest neighbour", "scaled bitmap, bilinear"
+};
+
+
+static void
+DrawInLayer(Painter& painter, layer_drawing drawing)
+{
+	using namespace BitmapPainterPrivate;
+
+	const rgb_color red = { 200, 40, 20, 255 };
+	const rgb_color blue = { 20, 40, 200, 255 };
+	const rgb_color halfRed = { 200, 40, 20, 128 };
+	const BRect rect(14, 9, 45, 32);
+
+	// 32 x 24, the size of rect; each pixel has its own colour
+	static uint32 sBits[32 * 24];
+	for (uint32 i = 0; i < 32 * 24; i++)
+		sBits[i] = 0xff000000 | (i % 32) * 0x060000 | (i / 32) * 0x0900 | 0x11;
+	agg::rendering_buffer bitmap((agg::int8u*)sBits, 32, 24, 32 * 4);
+	agg::rendering_buffer half((agg::int8u*)sBits, 16, 12, 32 * 4);
+
+	painter.SetPattern(B_SOLID_HIGH);
+	painter.SetHighColor(red);
+	painter.SetDrawingMode(B_OP_COPY);
+	painter.SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
+
+	switch (drawing) {
+		case kHorizontalLine:
+			painter.StraightLine(BPoint(12, 20), BPoint(40, 20), red);
+			break;
+		case kLowLine:
+			painter.StraightLine(BPoint(12, 33), BPoint(40, 33), red);
+			break;
+		case kVerticalLine:
+			painter.StraightLine(BPoint(20, 8), BPoint(20, 30), red);
+			break;
+		case kSlantedLine:
+			painter.StrokeLine(BPoint(12, 8), BPoint(40, 30));
+			break;
+		case kStrokedRect:
+			painter.StrokeRect(rect, red);
+			break;
+		case kFilledRect:
+			painter.FillRect(rect);
+			break;
+		case kFilledRectColor:
+			painter.FillRect(rect, red);
+			break;
+		case kFilledRegion:
+		{
+			BRegion region(rect);
+			FillRegion(painter, region, red);
+			break;
+		}
+		case kVerticalGradient:
+		{
+			BGradientLinear gradient(0, 9, 0, 32);
+			gradient.AddColor(red, 0);
+			gradient.AddColor(blue, 255);
+			painter.FillRectVerticalGradient(rect, gradient);
+			break;
+		}
+		case kInverted:
+			painter.InvertRect(rect);
+			break;
+		case kBlended:
+			painter.SetDrawingMode(B_OP_ALPHA);
+			painter.SetHighColor(halfRed);
+			painter.FillRect(rect);
+			break;
+		case kBitmap:
+		{
+			DrawBitmapNoScale<Bgr32Copy> draw;
+			draw.Draw(painter.fInternal, bitmap, 4, IntPoint(14, 9), rect);
+			break;
+		}
+		case kBitmapOver:
+		{
+			DrawBitmapNoScale<Bgr32Alpha> draw;
+			draw.Draw(painter.fInternal, bitmap, 4, IntPoint(14, 9), rect);
+			break;
+		}
+		case kBitmapNearest:
+			DrawBitmapNearestNeighborCopy::Draw(&painter, painter.fInternal,
+				half, IntPoint(14, 9), 2, 2, rect);
+			break;
+		case kBitmapBilinear:
+		{
+			DrawBitmapBilinear<ColorTypeRgb, DrawModeCopy> draw;
+			draw.Draw(&painter, painter.fInternal, half, IntPoint(14, 9), 2, 2,
+				rect);
+			break;
+		}
+		default:
+			break;
+	}
+}
+
+
+/*!	#6506: what is drawn into a layer is the same part of the picture as
+	without a layer. The slanted line goes through AGG, which was right.
+*/
+static int
+Layers()
+{
+	static uint32 sLayer[kWidth * kHeight];
+		// larger than the layer, for what lands in the wrong place
+	TestBuffer pixels(sPixels, kWidth, kHeight);
+	TestBuffer layerPixels(sLayer, kLayerWidth, kLayerHeight);
+	BRegion clipping(BRect(kLayerLeft, kLayerTop,
+		kLayerLeft + kLayerWidth - 1, kLayerTop + kLayerHeight - 1));
+	const uint32 kBackground = 0xff3a7bd5;
+
+	int failed = 0;
+	for (int32 i = 0; i < kLayerDrawingCount; i++) {
+		for (uint32 j = 0; j < kWidth * kHeight; j++)
+			sPixels[j] = sLayer[j] = kBackground;
+
+		Painter painter;
+		painter.AttachToBuffer(&pixels);
+		painter.ConstrainClipping(&clipping);
+		DrawInLayer(painter, (layer_drawing)i);
+
+		Painter layer;
+		layer.AttachToBuffer(&layerPixels);
+		layer.SetRendererOffset(kLayerLeft, kLayerTop);
+		layer.ConstrainClipping(&clipping);
+		if (i == 0) {
+			failed += Check("layer: the bounds are where it is",
+				layer.Bounds() == clipping.Frame());
+		}
+		DrawInLayer(layer, (layer_drawing)i);
+
+		int32 drawn = 0;
+		int32 wrong = 0;
+		for (uint32 y = 0; y < kLayerHeight; y++) {
+			for (uint32 x = 0; x < kLayerWidth; x++) {
+				uint32 want = sPixels[(y + kLayerTop) * kWidth + x
+					+ kLayerLeft];
+				drawn += want != kBackground;
+				wrong += sLayer[y * kLayerWidth + x] != want;
+			}
+		}
+		for (uint32 j = kLayerWidth * kLayerHeight; j < kWidth * kHeight; j++)
+			wrong += sLayer[j] != kBackground;
+		printf("%s layer: %s, %d pixels, %d wrong\n",
+			drawn > 0 && wrong == 0 ? "ok" : "FAILED", kLayerDrawings[i],
+			(int)drawn, (int)wrong);
+		failed += drawn == 0 || wrong != 0;
+	}
+	return failed != 0;
+}
+
+
 int
 main(int argc, char** argv)
 {
@@ -444,6 +645,9 @@ main(int argc, char** argv)
 
 		case 6:
 			return Transparent(painter, pixels);
+
+		case 8:
+			return Layers();
 
 		case 7:
 			return Composite(painter, pixels);

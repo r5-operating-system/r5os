@@ -90,6 +90,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Licences:** the programs, pictures and sounds are R5's own, MIT. BeBattle follows the rules of the original, whose author allows that; nothing of the other two originals is used. The reports are in `docs/LICENSING.md` of r5-apps.
 - **Tested:** in QEMU with software drawing, the published packages: each game started and played for a few turns, in English and Dutch, and in R5 light; earlier builds of the same games in R5 Modern dark, and 4 Wins in Classic. Their sounds reach the sound card (peaks measured in QEMU's recording). **Not tested:** how they sound, a game controller, German and French, and a real graphics card.
 
+## 2026-12-30 - Lines, gradients and bitmaps land in the right place inside a layer
+
+- **Problem (#6506, found by RenkuOS):** a layer (`BView::BeginLayer()`) has a bitmap that is only as large as what is drawn in it, so it starts somewhere inside the view. Painter's fast paths did not count with that. A straight line, the outline of a rectangle, a vertical gradient, an inverted or see-through rectangle and a bitmap came out too far to the right and down, or not at all. They could also write outside the layer's memory, which can crash app_server.
+- **What changed:** all those paths in `Painter.cpp` and the ones for bitmaps count with the start of the layer, and so does `Painter::Bounds()`. Masks made of a picture or a shape are drawn the same way, so they are right now as well.
+- **Skia was right already:** it places everything through the origin of its target and does not use this offset. In QEMU, a build without this change renders the test window on an ordinary desktop at 100 % exactly as R5 does now. The fault is in Painter's own path, which Safe mode uses.
+- **Where it comes from:** DruSatori's pull request 2453 of RenkuOS (MIT). A bitmap at its own size and a rectangle in a given colour had the same mistake and are not in that change; those two are R5's.
+- **Tested:** case 8 of `scripts/test-painter-detached.sh` draws 15 things with app_server's own Painter, once in the whole picture and once in a layer, and compares every pixel. With the code from before this, lines, outlines, the filled region and the gradient are wrong, and the test crashes at the inverted rectangle. Now all 15 are the same, and the older cases still pass.
+- **Tested in QEMU:** a window with lines, outlines, gradients, bitmaps and pictures in layers, at 100 %, at 150 % and in Safe mode. Everything is in the right place.
+- **Limits:** text in a layer is a little lighter than outside one, and at 150 % the outline of a rectangle is two pixels wide in a layer and one outside it.
+
 ## 2026-12-30 - What Vulkan asks about Intel's newest cards gets an answer
 
 **What was missing.** Intel's driver `xe` ran under R5's shell on a PC, but no program could use it: Mesa asks these cards other questions than the older ones, and R5's library said that there was no such card (#6398, step L6d).
