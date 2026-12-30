@@ -22,6 +22,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "MdnsNames.h"
 #include "r5_mdns.h"
 
 #define MDNS_PORT			5353
@@ -515,7 +516,8 @@ foreach_rr(const uint8_t* msg, size_t len,
 	void* cookie)
 {
 	size_t off = 12;
-	uint16_t qd, an, ns, ar, i, total;
+	uint16_t qd, an, ns, ar, i;
+	uint32_t total, record;
 
 	if (len < 12)
 		return 0;
@@ -538,8 +540,9 @@ foreach_rr(const uint8_t* msg, size_t len,
 			return -1;
 	}
 
-	total = (uint16_t)(an + ns + ar);
-	for (i = 0; i < total; i++) {
+	// 32 bits: three counts of 16 bits do not fit in 16.
+	total = (uint32_t)an + ns + ar;
+	for (record = 0; record < total; record++) {
 		size_t nameOff = off;
 		uint16_t type, classValue, rdlength;
 		uint32_t ttl;
@@ -820,6 +823,8 @@ txt_get(const uint8_t* rdata, uint16_t rdlength, const char* key, char* dst,
 				vlen = cap - 1;
 			memcpy(dst, rdata + off + keyLen + 1, vlen);
 			dst[vlen] = '\0';
+			if (!r5_mdns_text_ok(dst))
+				dst[0] = '\0';
 			return;
 		}
 		off += n;
@@ -976,7 +981,7 @@ browse_cb(const uint8_t* msg, size_t len, size_t nameOff, uint16_t type,
 			return 0;
 		svc->port = (uint16_t)((rdata[4] << 8) | rdata[5]);
 		if (decode_dns_name(msg, len, (size_t)(rdata + 6 - msg), target,
-				sizeof(target)) == 0)
+				sizeof(target)) == 0 && r5_mdns_host_ok(target))
 			strlcpy(svc->host, target, sizeof(svc->host));
 		return 0;
 	}
@@ -1013,7 +1018,9 @@ browse_cb(const uint8_t* msg, size_t len, size_t nameOff, uint16_t type,
 
 
 /*!	ipp:// or ipps:// with the printer's own resource path ("rp" in its TXT
-	record, "ipp/print" when it has none), for IPP printers only.
+	record, "ipp/print" when it has none), for IPP printers only. A path that
+	is no plain path, or an address that does not fit, gives none: the printer
+	is then not listed.
 */
 static void
 finish_uris(r5_mdns_service* svcs, int count)
@@ -1021,6 +1028,7 @@ finish_uris(r5_mdns_service* svcs, int count)
 	int i;
 	for (i = 0; i < count; i++) {
 		char rp[128];
+		int length;
 		const char* scheme = ipp_scheme(svcs[i].type);
 		if (scheme == NULL || svcs[i].uri[0] != '\0')
 			continue;
@@ -1030,8 +1038,12 @@ finish_uris(r5_mdns_service* svcs, int count)
 			"rp", rp, sizeof(rp));
 		if (rp[0] == '\0')
 			strlcpy(rp, "ipp/print", sizeof(rp));
-		snprintf(svcs[i].uri, sizeof(svcs[i].uri), "%s://%s:%u/%s", scheme,
-			svcs[i].host, svcs[i].port, rp[0] == '/' ? rp + 1 : rp);
+		if (!r5_mdns_path_ok(rp))
+			continue;
+		length = snprintf(svcs[i].uri, sizeof(svcs[i].uri), "%s://%s:%u/%s",
+			scheme, svcs[i].host, svcs[i].port, rp[0] == '/' ? rp + 1 : rp);
+		if (length < 0 || (size_t)length >= sizeof(svcs[i].uri))
+			svcs[i].uri[0] = '\0';
 	}
 }
 
