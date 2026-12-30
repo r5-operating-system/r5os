@@ -2735,6 +2735,20 @@ retry:
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static void
+add_to_transaction(cache_transaction* transaction, cached_block* block)
+{
+	block->transaction = transaction;
+	block->transaction_next = transaction->first_block;
+	transaction->first_block = block;
+	transaction->num_blocks++;
+}
+// SPDX-SnippetEnd
+
+
 /*!	Returns the writable block data for the requested blockNumber.
 	If \a cleared is true, the block is not read from disk; an empty block
 	is returned.
@@ -2851,7 +2865,6 @@ get_writable_cached_block(block_cache* cache, off_t blockNumber,
 			return B_BAD_VALUE;
 		}
 	}
-
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
@@ -2873,15 +2886,8 @@ get_writable_cached_block(block_cache* cache, off_t blockNumber,
 		put_cached_block(cache, block);
 		return B_NO_MEMORY;
 	}
-
-	if (wasUnchanged) {
-		block->transaction = transaction;
-
-		// attach the block to the transaction block list
-		block->transaction_next = transaction->first_block;
-		transaction->first_block = block;
-		transaction->num_blocks++;
-	}
+	if (wasUnchanged)
+		add_to_transaction(transaction, block);
 	// SPDX-SnippetEnd
 	if (transaction != NULL)
 		transaction->last_used = system_time();
