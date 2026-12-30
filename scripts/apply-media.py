@@ -36,6 +36,8 @@ FILES = (
     "src/servers/media/DefaultManager.h",
     "src/servers/media/Equalizer.cpp",
     "src/servers/media/Equalizer.h",
+    "src/servers/media/VideoDecoders.cpp",
+    "src/servers/media/VideoDecoders.h",
     # R5: links libr5admin.so (root services audit R10)
     "src/servers/media/Jamfile",
     "src/servers/media_addon/Jamfile",

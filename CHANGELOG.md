@@ -12,6 +12,22 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-30 - Activity Monitor shows what the graphics card does
+
+**What was missing.** Nothing in R5 showed in one place whether the graphics card renders the desktop, runs Vulkan and decodes the film that is playing. The owner asked for that, in the program that is there.
+
+**What changed.**
+
+- **Activity Monitor has a second page, Overview.** It says for the desktop, Vulkan and video whether the card or the processor does it, with the card, the driver, the version and the film. Below are the processor, each graphics card, memory, network, screen, disk and battery, and a list of the programs with their share of the processor and the card. Copy puts all of it on the clipboard. Graphs is unchanged and opens first. The first window is 720 by 636, it was 640 by 620.
+- **The answer about the desktop comes from app_server.** `r5_is_gpu_accelerated()` worked it out from the driver, and could still say yes after app_server had gone on with the processor. Settings uses the same call.
+- **A film says what decodes it.** The decoder tells media_server, and `r5_media_get_video_decoders()` in `libr5media` gives the list.
+- **With two graphics cards** Settings named the driver of the wrong one: the sensors were sorted by the name of the driver. They now have the order that app_server uses.
+- `power_battery_info` has the power use (`rate`), and the names of the card and its driver moved from Settings to `libr5ui`. Information says "Rendered by the processor".
+
+**Limits.** A program with a decoder of its own is not under Video. An Intel processor has no temperature here, because its sensor is that of the chipset. A second card of the same maker is still not seen. The new texts have no translation yet: Activity Monitor uses Haiku's catalogs.
+
+**Tested.** Only that the changed files compile, one by one, with the compiler of R5. **Not tested:** a build, the window on a screen, a film, two cards, a battery. How long the question to Vulkan takes was not measured.
+
 ## 2026-12-30 - AMD's own driver knows every card from 2012 on, off by default
 
 **What was missing.** AMD's own driver was only looked at for the graphics chip of the test computer. For other cards R5 refused some questions, or gave a wrong answer (#6400).

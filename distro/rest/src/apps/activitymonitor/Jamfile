@@ -2,11 +2,23 @@ SubDir HAIKU_TOP src apps activitymonitor ;
 
 UsePrivateHeaders interface shared system ;
 
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# The Vulkan headers of R5's own Mesa, for <GPUDevice.h>.
+ObjectC++Flags OverviewReader.cpp :
+	-DVK_USE_PLATFORM_VIEW_RFIVE
+	-I$(HOME)/r5os/mesa-build/vulkan-headers-r5/install/include
+	;
+# SPDX-SnippetEnd
+
 Application ActivityMonitor :
 	ActivityMonitor.cpp
 	ActivityView.cpp
 	ActivityWindow.cpp
 	DataSource.cpp
+	OverviewReader.cpp
+	OverviewView.cpp
 	SettingsWindow.cpp
 	SystemInfo.cpp
 	SystemInfoHandler.cpp
@@ -18,6 +30,9 @@ Application ActivityMonitor :
 		# The sensors and GPU activity (<SensorRoster.h>), and the cards,
 		# chrome menu bar and glass (docs/design/GPU-SENSORS.md).
 		libr5power.so libr5ui.so
+		# The page Overview (docs/design/ACTIVITY-OVERVIEW.md): icons of the
+		# programs, the films that are decoded, and Vulkan.
+		libr5icons.so libr5media.so libr5graphics.so
 		# SPDX-SnippetEnd
 	: ActivityMonitor.rdef
 ;
@@ -29,6 +44,7 @@ DoCatalogs ActivityMonitor :
 	ActivityView.cpp
 	ActivityWindow.cpp
 	DataSource.cpp
+	OverviewView.cpp
 	SettingsWindow.cpp
 	SystemInfoHandler.cpp
 ;

@@ -27,11 +27,15 @@
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+#include <Button.h>
 #include <Card.h>
+#include <CardLayout.h>
 #include <ChromeView.h>
 #include <GridLayout.h>
 #include <ObjectList.h>
+#include <SegmentedControl.h>
 #include <SensorRoster.h>
+#include <SpaceLayoutItem.h>
 #include <String.h>
 #include <StringView.h>
 #include <WindowEffects.h>
@@ -43,6 +47,11 @@
 #include "ActivityView.h"
 #include "DataSource.h"
 #include "SettingsWindow.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "OverviewView.h"
+// SPDX-SnippetEnd
 
 #undef B_TRANSLATION_CONTEXT
 #define B_TRANSLATION_CONTEXT "ActivityWindow"
@@ -51,6 +60,17 @@
 static const uint32 kMsgAddView = 'advw';
 static const uint32 kMsgAlwaysOnTop = 'alot';
 static const uint32 kMsgShowSettings = 'shst';
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static const uint32 kMsgShowPage = 'shpg';
+static const uint32 kMsgCopyOverview = 'cpov';
+
+enum {
+	kGraphsPage,
+	kOverviewPage
+};
+// SPDX-SnippetEnd
 
 
 ActivityWindow::ActivityWindow()
@@ -84,11 +104,37 @@ ActivityWindow::ActivityWindow()
 	layout->AddView(menuBar);
 
 	fLayout = new BGridLayout(B_USE_DEFAULT_SPACING, B_USE_DEFAULT_SPACING);
-	fLayout->SetInsets(B_USE_WINDOW_SPACING);
+	fLayout->SetInsets(B_USE_WINDOW_SPACING, 0, B_USE_WINDOW_SPACING,
+		B_USE_WINDOW_SPACING);
+
+	fPageBar = new BAppearanceKit::BChromeView("pages", B_HORIZONTAL,
+		B_USE_DEFAULT_SPACING);
+	fPageBar->GroupLayout()->SetInsets(B_USE_WINDOW_SPACING,
+		B_USE_SMALL_SPACING, B_USE_WINDOW_SPACING, B_USE_SMALL_SPACING);
+	fPageControl = new BAppearanceKit::BSegmentedControl("page",
+		new BMessage(kMsgShowPage));
+	fPageControl->AddSegment(B_TRANSLATE("Graphs"));
+	fPageControl->AddSegment(B_TRANSLATE("Overview"));
+	fPageControl->SetEqualWidths(true);
+	fPageControl->SetExplicitMaxSize(fPageControl->PreferredSize());
+	fCopyButton = new BButton("copy", B_TRANSLATE("Copy"),
+		new BMessage(kMsgCopyOverview));
+	fPageBar->GroupLayout()->AddView(fPageControl);
+	fPageBar->GroupLayout()->AddItem(BSpaceLayoutItem::CreateGlue());
+	fPageBar->GroupLayout()->AddView(fCopyButton);
+	fCopyButton->Hide();
+	layout->AddView(fPageBar);
 
 	BView* top = new BView("top", 0, fLayout);
 	fTop = top;
-	layout->AddView(top);
+	fPageLayout = new BCardLayout();
+	fPages = new BView("page", 0, fPageLayout);
+	fPages->SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
+	layout->AddView(fPages);
+	fPageLayout->AddView(top);
+	fOverview = new OverviewView();
+	fPageLayout->AddView(fOverview);
+	fPageLayout->SetVisibleItem((int32)kGraphsPage);
 	top->SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
 
 	BMessage viewState;
@@ -110,10 +156,11 @@ ActivityWindow::ActivityWindow()
 
 	if (!savedFrame) {
 		// The first window follows the font size (Haiku #17915): two
-		// columns of cards, as many rows as there are graphs.
+		// columns of cards, as many rows as there are graphs. The page
+		// Overview needs the height of three rows.
 		float scaling = be_plain_font->Size() / 12.0f;
-		int32 rows = _Rows(ActivityViewCount());
-		ResizeTo(640 * scaling, rows * 200 * scaling + 20 * scaling);
+		int32 rows = max_c((int32)3, _Rows(ActivityViewCount()));
+		ResizeTo(720 * scaling, rows * 200 * scaling + 36 * scaling);
 		CenterOnScreen();
 	}
 // SPDX-SnippetEnd
@@ -174,6 +221,7 @@ ActivityWindow::MessageReceived(BMessage* message)
 			BView* firstCard = fLayout->View()->ChildAt(0);
 			int32 rows = _Rows(ActivityViewCount());
 
+			_ShowPage(kGraphsPage);
 			_AddDefaultView();
 
 			if (firstCard != NULL && _Rows(ActivityViewCount()) > rows) {
@@ -209,8 +257,19 @@ ActivityWindow::MessageReceived(BMessage* message)
 		}
 
 		case BAppearanceKit::B_WINDOW_EFFECTS_CHANGED:
-			// The menu bar redraws as glass or as the panel.
+			// The menu bar redraws as glass or as the panel, and what
+			// renders may have changed.
 			PostMessage(message, fMenuBar);
+			PostMessage(message, fPageBar);
+			PostMessage(message, fOverview);
+			break;
+
+		case kMsgShowPage:
+			_ShowPage(fPageControl->Value());
+			break;
+
+		case kMsgCopyOverview:
+			fOverview->CopyToClipboard();
 			break;
 // SPDX-SnippetEnd
 
@@ -475,9 +534,46 @@ ActivityWindow::Show()
 	// opaque. Without the GPU effects both are the plain panel.
 	if (Lock()) {
 		BAppearanceKit::set_chrome_glass(fMenuBar, true);
+		BAppearanceKit::set_chrome_glass(fPageBar, true);
+		BAppearanceKit::set_view_glass(fPages, true);
 		BAppearanceKit::set_view_glass(fTop, true);
+		BAppearanceKit::set_view_glass(fOverview, true);
 		Unlock();
 	}
+}
+
+
+void
+ActivityWindow::Minimize(bool minimize)
+{
+	BWindow::Minimize(minimize);
+	_UpdateOverview(minimize);
+}
+
+
+void
+ActivityWindow::_ShowPage(int32 page)
+{
+	if (fPageControl->Value() != page)
+		fPageControl->SetValue(page);
+	if (fPageLayout->VisibleIndex() == page)
+		return;
+
+	fPageLayout->SetVisibleItem(page);
+	if (page == kOverviewPage)
+		fCopyButton->Show();
+	else
+		fCopyButton->Hide();
+	_UpdateOverview(IsMinimized());
+}
+
+
+//! The page reads only while someone can see it.
+void
+ActivityWindow::_UpdateOverview(bool minimized)
+{
+	fOverview->SetActive(!minimized
+		&& fPageLayout->VisibleIndex() == kOverviewPage);
 }
 
 

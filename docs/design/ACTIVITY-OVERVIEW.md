@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Activity Monitor: what the graphics card does
 
-A design, 30 Dec 2026. **The owner said yes to the mockup; the code is being written.** Read in the source at `aa195a4997`; nothing here was tried on a computer. It adds to `GPU-SENSORS.md`, whose decisions stay.
+A design, 30 Dec 2026. **The owner said yes to the mockup, and the code is written** (see As built). The inventory was read in the source at `aa195a4997`, before the change. It adds to `GPU-SENSORS.md`, whose decisions stay.
 
 Mockup: [`activitymonitor-mockup/overview.html`](activitymonitor-mockup/overview.html), pictures in `activitymonitor-mockup/shots/`. All numbers in it are made up.
 
@@ -80,6 +80,27 @@ Two pages, Graphs and Overview, in one window of 720 by 636 (today 640 by 620). 
 The picture of MediaPlayer in the mockup is that of a film file.
 
 Information says "Drawn by the processor (software)" (`InformationModule.cpp:362`). That becomes the same text as here: "Rendered by the processor".
+
+## As built
+
+| Piece | Where |
+|---|---|
+| The page | AM`OverviewView.cpp`. Its layouts have no views of their own, so that the glass shows between the cards |
+| The readings | AM`OverviewReader.cpp`: a thread, once a second, only while the page is on the screen. Another thread asks Vulkan at the first look and again after `B_WINDOW_EFFECTS_CHANGED` |
+| Does the card render the desktop | `AS_R5_GPU_RENDERS_DESKTOP`, asked by `r5_is_gpu_accelerated()`. The order of the cards is now that of `r5_gpu_node.h` |
+| Films | FF`AVCodecDecoder.cpp`, `_ReportVideo()`: every 2 seconds to media_server (`VideoDecoders.cpp`), after 10 pictures and 1 second. The kernel names the team. `r5_media_get_video_decoders()` gives the list |
+| Names of card and driver | `distro/ui/GraphicsCard.cpp`, for Settings, Device Manager and this page |
+| Power use | `power_battery_info::rate`, only on battery and only when the firmware counts in mW |
+
+What to know:
+
+- A program's processor load is its part of all processors, so the programs add up to the load above. ProcessController counts per processor.
+- The load of a card is that of its busiest engine.
+- Memory of a program is what it can write to, as in ProcessController.
+- A row that had a value keeps its place: a resting Intel card gives no clock, and the row shows a dash.
+- Intel has no temperature for the processor: the sensor there is that of the chipset, and it is left out.
+- A program that decodes films itself, without the Media Kit, is not under Video.
+- Only the first battery is read.
 
 ## What else could be shown
 

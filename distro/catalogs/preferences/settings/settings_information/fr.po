@@ -14,8 +14,8 @@ msgstr ""
 
 #, fuzzy
 msgctxt "Settings: Information"
-msgid "Drawn by the processor (software)"
-msgstr "Dessiné par le processeur (logiciel)"
+msgid "Rendered by the processor"
+msgstr "Rendu par le processeur"
 
 #, fuzzy
 msgctxt "Settings: Information"
