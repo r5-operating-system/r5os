@@ -766,6 +766,8 @@ copy_packet(struct queue* queue, uint64_t base, uint32_t size, uint64_t at)
 				put(address + i * 4, WORD(4 + i));
 			return 4 + count;
 		case 4:
+			if (amd_card_has_no_copies())
+				return 6;
 			run(queue, address & ~31ull, WORD(3), 0, WORD(3));
 			return 6;
 		case 5:
@@ -1340,6 +1342,13 @@ int
 amd_card_is_broken(void)
 {
 	return getenv("BROKEN") != NULL;
+}
+
+
+int
+amd_card_has_no_copies(void)
+{
+	return getenv("NO_COPIES") != NULL;
 }
 
 

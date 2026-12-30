@@ -28,6 +28,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Limits.** Nothing of this has run on a card, and R5 has no computer with one. The driver stays off, and it may not be turned on for a real card while the twelve are open.
 
+## 2026-12-30 - AMD's own driver does not start on a card that cannot copy
+
+**What was wrong.** Two seconds after a start `amdgpu` sends a job through each ring of the card. When the rings that copy do not do it, it only writes that down, and R5 counted the start as good. Without those rings nobody can fill the tables of a program, so every job of every program failed. On a card with two of them, opening the node ran into a NULL pointer, which stops the kernel.
+
+**What changed.** The start waits for that test. When no ring that copies does its work, the start fails, the log says so, and the processor draws. A good start is the same as before and takes as long.
+
+**Tested.** On a PC with a made-up card: `scripts/test-linux-amdgpu.sh` has a card whose ring answers and does no job. Before the change the start was good and the jobs of a program failed; now the start fails and leaves nothing behind. The NULL pointer was seen on a made-up card of GCN 2 (#6488).
+
+**Limits.** No real card has shown this. The driver is off by default.
+
 ## 2026-12-30 - Intel's driver for its newest cards starts in a test on a PC
 
 **What was missing.** R5 has no driver for Intel's newest graphics cards: Lunar Lake and the Arc B series. Linux has `xe` for them, a different driver from `i915`. This is step L6 of the plan (`docs/design/GPU-LINUX-CORE.md`, section 18, [#6398](https://github.com/r5-operating-system/r5os/issues/6398)).
