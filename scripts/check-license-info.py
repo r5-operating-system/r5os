@@ -150,6 +150,7 @@ SECTIONS = {
     "ntfsresize (installer)": ["NTFS"],
     "AMD Display Core (libr5display_amd.so)": ["AMD Display Core"],
     "Intel's drawing driver from Linux (intel_gpu)": ["Intel graphics driver"],
+    "AMD's driver from Linux (amd_gpu)": ["AMD graphics driver"],
     "Writan and the Document Kit": ["HarfBuzz", "ICU", "pugixml", "miniz",
                                     "WordCraft", "craft-libs",
                                     "Noto Sans Arabic, Hebrew and Math"],
