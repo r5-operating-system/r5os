@@ -48,7 +48,7 @@ A step that fails takes back all steps before it. The screen stays, and programs
 - `VideoStart` writes `intel_extreme_video_start` next to the settings before a start with video, and removes it when the core is up. `i915` has then waited for a job on every engine. A file that is still there means that the last start did not end well. Then there is no video until R5 or the firmware has a new version, or somebody turns the setting off for one start. When the file cannot be written, there is no video either. A power cut during the start looks the same as a failure.
 - A card that the core cannot use here is refused by its number, before the core looks at it.
 - When there is no memory for the thread of a program, its call says `B_NO_MEMORY`. Closing a file and deleting a buffer wait instead, because nobody can be told.
-- The computer refuses to sleep while this driver runs.
+- The computer refuses to sleep while `intel_gpu` or `amd_gpu` runs. `intel_gpu_screen` can sleep (next section).
 
 ## Intel, with the screen
 
@@ -62,6 +62,10 @@ A step that fails takes back all steps before it. The screen stays, and programs
 - **The pointer** is shown by the card; `hardware_cursor false` lets app_server render it.
 - **On a test stick:** `INTEL_GPU_SCREEN=FOLDER/intel_gpu_screen` in front of the line of `plant-m10-stick.sh hang` above puts it beside `intel_gpu`, off. The command `intel-next screen` turns it on for one start in which the card renders, and `intel-next screen cpu` for one in which the processor renders. `intel-next` then says who has the screen, keeps the log in `~/m10/intel`, and puts the usual settings back: `intel_extreme` has the screen, and the card renders. None of the three changes the engine for video.
 - **Streaks (#5649):** `intel-next streaks` is a start as `intel-next screen` in which `test/r5-screen-test.cpp` finds out by itself where old picture stays. See "The test for streaks" below.
+- **Sleep**, when the computer has it turned on (`docs/POWER.md`, section 6). Not tested on a computer yet. The driver waits for the last job, 5 seconds at most, and holds back every call of app_server. Then `i915` does its own steps: it turns the screens off, and after the wake it shows the same picture in the same mode with the same light. The log says `to sleep after`, `awake after` and how many frames the screen counts then.
+  - The computer stays awake, and says why, when a job does not end or when the card was given up after a hang.
+  - When a picture was on the screen before and none moves after the wake, the computer restarts. When only the engines do not come back, the picture does, and programs render in software.
+  - When the screen was already off before the sleep, nobody can say whether it works until app_server turns it on. The log says `it was off before`.
 - **Safe mode**, and the boot menu's fail-safe video mode, always give the card to `intel_extreme` or to the firmware's picture.
 - **Not for** panels on DSI, which some tablets have: the files for them stand on GPL headers. The start ends before the screen is touched. `intel_extreme` has no part for such a panel either, so R5 does not support them; they are too rare (owner, 29 Dec 2026).
 - **Costs some battery:** the card and the panel never keep a copy of a picture that stands still (FBC and PSR), because i915 does not hear when the processor renders in it.

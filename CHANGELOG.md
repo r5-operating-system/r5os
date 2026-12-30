@@ -12,6 +12,24 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-30 - Sleep with Intel's own graphics driver
+
+**Problem.** With Intel's own driver the computer always refused to sleep, because nobody called the steps that driver has for it.
+
+**What changed.**
+
+- **`intel_gpu_screen` has a sleep hook.** It waits for the last job, holds back the calls of app_server, and lets `i915` do Linux's own steps: screens off and engines to rest, and after the wake the same picture, mode and light. That goes for S3, where the card loses its power, and for S0ix.
+- **The computer stays awake and says why** when a job does not end within 5 seconds, or when the card was given up after a hang.
+- **After the wake** the driver counts frames. A picture that moved before and stands still now restarts the computer. When only the engines fail, programs render in software.
+- The part for the screens (`Screen.cpp`) and the shell (`Card::Sleep()`) is the same for every maker. AMD's own driver still refuses: its two calls are not written.
+
+**Defaults.** Nothing changes: sleep, `gpu_maker_core` and `gpu_maker_screen` stay off, and this driver is not in the normal image.
+
+**Limits.** `intel_gpu` beside `intel_extreme` still refuses to sleep, and so does `intel_extreme`. When the screen was already off before the sleep, the driver cannot tell afterwards whether it works. Sound over HDMI and DisplayPort is not there (#6461).
+
+**Tested.** On a PC, with a made-up Comet Lake: @@T@@
+**Not tested:** an image, QEMU, and any real computer.
+
 ## 2026-12-30 - Intel: a shader that writes to the screen's picture keeps out of the L3
 
 - **What the card showed (boot 61, the test of the entry below, #5649):** the picture that stays was right 8 of 8 times in every step of every way. The first frame after a copy was sometimes wrong, and only with the ways that write through the card's data port with the L3: compute as app_server does it 2 of 8, a piece of each row 1 of 8, a shader that writes 1 of 8. Together 4 of 24. With 3D, the blitter and the processor 0 of 24, and with the L3 off for that buffer 0 of 32.

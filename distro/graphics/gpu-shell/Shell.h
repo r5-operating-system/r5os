@@ -57,6 +57,7 @@ static const uint64 kDesktopPart = 1024ull * 1024 * 1024;
 static const uint64 kDesktopLogStep = 64ull * 1024 * 1024;
 static const bigtime_t kFreeWait = 15000000;
 static const bigtime_t kRoomWait = 100000;
+static const bigtime_t kSleepWait = 5000000;
 
 
 struct Settings {
@@ -192,6 +193,13 @@ public:
 	// Looks at all jobs. Answers after how much time it has to again; before
 	// that the core says so. The card's own thread does this.
 			bigtime_t			Retire();
+
+	// Around sleep, while the programs are stopped. Sleep() waits until the core
+	// has no job left; after it the core is not called before WakeUp(). The jobs
+	// that wait stay in their queues.
+			status_t			Sleep();
+			void				WakeUp();
+			bool				IsLost();
 
 private:
 			status_t			_Enter();
@@ -372,6 +380,8 @@ private:
 			thread_id			fThread;
 			int32				fQuit;
 			bool				fLost;
+			bool				fRests;		// no job goes to the core
+			int32				fAsleep;	// nothing does
 
 			File*				fFiles;
 			Handle*				fParked;

@@ -42,6 +42,11 @@ struct gpu_driver_screen {
 	// "pointer": the card may draw it
 	const char*			(*start)(const gpu_driver_card& card,
 							r5_core_card* core, bool pointer);
+	// Around the core's sleep. Sleep() comes before it: calls from programs then
+	// wait until wake(), which comes after it. That one says false when a picture
+	// was moving before and none is now.
+	void				(*sleep)();
+	bool				(*wake)();
 	device_hooks*		hooks;
 };
 
@@ -87,6 +92,12 @@ struct gpu_driver_maker {
 	// Whether the card draws. A core with the screens may start without that, so
 	// that there is a picture. NULL: a core that started draws.
 	bool				(*draws)(r5_core_card* core);
+
+	// Around sleep, in a thread of the kernel; R5_CORE_*. After sleep() did not
+	// work the core goes on. A core with the screens turns them off and on again.
+	// Both are NULL for a card that cannot sleep.
+	int					(*sleep)(r5_core_card* core);
+	int					(*wake)(r5_core_card* core);
 
 #ifdef R5_SCREEN_TEST
 	// What r5-screen-test asks of the card (ScreenTest.cpp).

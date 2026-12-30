@@ -28,6 +28,7 @@
 #include <frame_buffer_console.h>
 #include <lock.h>
 #include <util/AutoLock.h>
+#include <r5_sleep_gate.h>
 #include <util/atomic.h>
 
 #include "r5_drm_screen.h"
@@ -75,6 +76,9 @@ struct Job {
 static const uint32 kClose = 0;
 // the same when no screen was opened
 static const uint32 kNothing = 1;
+// before and after the core sleeps
+static const uint32 kSleep = 3;
+static const uint32 kWake = 4;
 #ifdef R5_SCREEN_TEST
 static const uint32 kCall = 2;
 #endif
@@ -106,6 +110,12 @@ static mutex sMoveLock = MUTEX_INITIALIZER("gpu pointer");
 static sem_id sWork = -1;
 static r5_screen_cursor sMoves[R5_SCREEN_MAX_CONNECTORS];
 static uint32 sMoved;			// a bit for each connector
+
+// Calls from programs wait here while the computer sleeps.
+static R5SleepGate sGate;
+// The thread leaves the pointers alone. Only that thread uses these two.
+static bool sAsleep;
+static bool sMovedBefore;
 
 
 // #pragma mark - what goes to the log
@@ -270,7 +280,7 @@ do_job(Job* job)
 	if (job->op == R5_SCREEN_FLIP && screen_test_keeps_flip(job->flip))
 		return B_OK;
 	if (job->op == R5_SCREEN_COMMIT || job->op == R5_SCREEN_BUFFER_DELETE
-		|| job->op == kClose)
+		|| job->op == kClose || job->op == kSleep)
 		screen_test_end(sScreen);
 #endif
 	switch (job->op) {
@@ -330,6 +340,18 @@ do_job(Job* job)
 			note_brightness(job->op == R5_SCREEN_SET_BRIGHTNESS, answer,
 				job->brightness);
 			break;
+		case kSleep:
+			sMovedBefore = r5_drm_screen_frames(sScreen) > 0;
+			sAsleep = true;
+			return B_OK;
+		case kWake:
+		{
+			sAsleep = false;
+			int frames = r5_drm_screen_frames(sScreen);
+			dprintf("%s: screen: after the sleep %d frames in 100 ms%s\n",
+				kMaker.name, frames, sMovedBefore ? "" : ", it was off before");
+			return frames > 0 || !sMovedBefore ? B_OK : B_ERROR;
+		}
 		case kClose:
 			tell_debugger(0, NULL);
 			r5_drm_screen_close(sScreen);
@@ -366,7 +388,7 @@ work_thread(void* /*data*/)
 			job->result = entered ? do_job(job) : B_NO_MEMORY;
 			release_sem(sDone);
 		}
-		if (entered && goesOn && sScreen != NULL)
+		if (entered && goesOn && sScreen != NULL && !sAsleep)
 			move_pointers();
 	}
 	return B_OK;
@@ -438,6 +460,7 @@ gpu_screen_run(status_t (*function)(r5_drm_screen* screen, void* data), void* da
 	job->op = kCall;
 	job->call.function = function;
 	job->call.data = data;
+	R5SleepGateLocker gateLocker(sGate);
 	MutexLocker locker(sLock);
 	status_t status = sScreen != NULL ? run_job(job) : B_NO_INIT;
 	locker.Unlock();
@@ -493,6 +516,7 @@ screen_close(void* /*cookie*/)
 static status_t
 screen_free(void* /*cookie*/)
 {
+	R5SleepGateLocker gateLocker(sGate);
 	MutexLocker locker(sLock);
 	if (sScreen != NULL) {
 		// Nobody can be told, and the card must not go on reading memory that
@@ -597,6 +621,7 @@ screen_control(void* /*cookie*/, uint32 op, void* buffer, size_t length)
 	job->op = op;
 	status_t status = user_memcpy(&job->info, buffer, size);
 	if (status == B_OK) {
+		R5SleepGateLocker gateLocker(sGate);
 		MutexLocker locker(sLock);
 		if (sScreen == NULL && op != R5_SCREEN_GET_INFO)
 			status = B_NO_INIT;
@@ -684,14 +709,45 @@ screen_start(const gpu_driver_card& card, r5_core_card* core, bool pointer)
 	sStackLeft = 0;
 	sSaidFlip = sSaidPointer = sSaidNoPointer = false;
 	memset(sSaid, 0, sizeof(sSaid));
+	sGate.Init("gpu screen awake");
 	snprintf(sNode, sizeof(sNode), "%s_%02x%02x%02x", kMaker.screen_node,
 		card.bus, card.slot, card.function);
 	return sNode;
 }
 
 
+static status_t
+tell_worker(uint32 op)
+{
+	// too large for the stack that the core has just used
+	static Job sTold;
+	MutexLocker locker(sLock);
+	sTold.op = op;
+	return sScreen != NULL ? run_job(&sTold) : B_OK;
+}
+
+
+static void
+screen_sleep()
+{
+	sGate.Close();
+	tell_worker(kSleep);
+}
+
+
+static bool
+screen_wake()
+{
+	bool shows = tell_worker(kWake) == B_OK;
+	sGate.Open();
+	return shows;
+}
+
+
 const gpu_driver_screen kScreen = {
 	screen_can_be_used,
 	screen_start,
+	screen_sleep,
+	screen_wake,
 	&sHooks
 };

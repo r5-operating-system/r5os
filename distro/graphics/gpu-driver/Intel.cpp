@@ -127,5 +127,7 @@ const gpu_driver_maker kMaker = {
 	NULL,
 	NULL,
 	NULL,
+	NULL,
+	NULL,
 	NULL
 };

@@ -15,6 +15,7 @@
 #include <PCI.h>
 
 #include <intel_maker_screen.h>
+#include <r5_sleep.h>
 
 #include "Driver.h"
 #include "r5_i915.h"
@@ -94,6 +95,16 @@ intel_draws(r5_core_card* core)
 }
 
 
+/*!	In S0ix the card keeps its power, and then Linux leaves it to the engines to
+	turn themselves off.
+*/
+static int
+intel_sleep(r5_core_card* core)
+{
+	return r5_i915_suspend(core, r5_sleep_uses_s0ix() ? 0 : 1);
+}
+
+
 const gpu_driver_maker kMaker = {
 	"intel_extreme",
 	"gpu/intel_extreme/0",
@@ -110,6 +121,8 @@ const gpu_driver_maker kMaker = {
 	"graphics/intel_gpu",
 	r5_i915_screen_device,
 	intel_draws,
+	intel_sleep,
+	r5_i915_resume,
 #ifdef R5_SCREEN_TEST
 	r5_i915_measure
 #endif

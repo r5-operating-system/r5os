@@ -11,6 +11,9 @@
 #define SHELL_I915
 #include "shell.cpp"
 
+extern "C" int shell_card_sleep(int lost);
+extern "C" int shell_card_wake(int lost);
+
 
 #ifdef __SANITIZE_ADDRESS__
 // of the compiler, whose own header is not installed everywhere
@@ -726,6 +729,66 @@ test_close_while_busy(Program& a, Program& b, uint32 kind)
 }
 
 
+/* The computer sleeps, with and without power for the card. What the programs had is
+ * there afterwards, and their contexts go on. */
+static void
+test_sleep(Program& a, Program& b)
+{
+	for (int round = 0; round < 6; round++) {
+		const int lost = round % 3 != 1;
+		go_on(a, 20);
+		CHECK(a.Chain(false));
+		go_on(b, 21);
+		begin(b);
+		put_word(b.word, 5);
+		put_command(b.command, 0, CARD_COUNT, 1, kData, 200);
+		CHECK(b.Submit(0, 0, 1, 2) == B_OK);
+
+		bigtime_t start = system_time();
+		CHECK(gCard->Sleep() == B_OK);
+		CHECK(get_word(b.word) == 16);
+		CHECK(shell_card_sleep(lost) == R5_CORE_OK);
+		const bigtime_t slept = system_time() - start;
+		// nothing of i915 comes along later
+		usleep(round == 0 ? 2500000 : 100000);
+		start = system_time();
+		CHECK(shell_card_wake(lost) == R5_CORE_OK);
+		gCard->WakeUp();
+		CHECK(!gCard->IsLost());
+		fprintf(stderr, "i915: asleep in %d ms, awake in %d ms%s\n",
+			(int)(slept / 1000), (int)((system_time() - start) / 1000),
+			lost ? ", the power was gone" : "");
+
+		CHECK(get_word(b.word) == 16);
+		put_command(b.command, 0, CARD_COUNT, 2, kData, 0);
+		CHECK(submit_commands(b, CARD_VA, kCommandBytes, 1) == B_OK);
+		wait_for_last(b);
+		CHECK(get_word(b.word) == 50);
+		CHECK(b.Chain(false));
+		go_on(a, 20);
+		CHECK(a.Chain(false));
+	}
+
+	// a job that hangs: the sleep waits until i915 has ended it
+	go_on(a, 20);
+	put_command(a.command, 0, CARD_HANG, 1, kData, 0);
+	begin(a);
+	CHECK(a.Submit(0, 0, 1, 2) == B_OK);
+	bigtime_t start = system_time();
+	status_t status = gCard->Sleep();
+	fprintf(stderr, "i915: the sleep waited %d ms for a job that hung: %d\n",
+		(int)((system_time() - start) / 1000), (int)status);
+	CHECK(status == B_OK);
+	CHECK(shell_card_sleep(1) == R5_CORE_OK);
+	CHECK(shell_card_wake(1) == R5_CORE_OK);
+	gCard->WakeUp();
+	a.Renew();
+	CHECK(a.Chain(false));
+	go_on(b, 21);
+	CHECK(b.Chain(false));
+}
+
+
 /* The card does not come back from the job of one program. The other one loses its
  * file as well, and hears that it was not its own fault. */
 static void
@@ -867,6 +930,8 @@ test_core()
 	CHECK(end_of(second) == R5_CORE_INNOCENT);
 	gI915Ops.fence_put(second);
 	gI915Ops.fence_put(first);
+	// such a card stays awake
+	CHECK(shell_card_sleep(1) != R5_CORE_OK);
 
 	for (int i = 0; i < 2; i++) {
 		gI915Ops.bo_put(a.bo[i]);
@@ -923,6 +988,7 @@ i915_one_by_one(void)
 	test_memory_of_buffers(a);
 	test_many_buffers(a);
 	test_hang_often(a);
+	test_sleep(a, b);
 	test_hang(a, b, 1);
 	test_hang(a, b, 0);
 	test_waiting(a, b);

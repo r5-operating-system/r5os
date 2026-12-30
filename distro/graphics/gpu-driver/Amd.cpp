@@ -114,5 +114,7 @@ const gpu_driver_maker kMaker = {
 	&kScreen,
 	"graphics/amd_gpu",
 	r5_amdgpu_screen_device,
+	NULL,
+	NULL,
 	NULL
 };

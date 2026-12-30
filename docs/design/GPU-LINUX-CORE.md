@@ -176,7 +176,8 @@ Read in `i915/display/intel_display_device.c`: `intel_display_device_probe()` ju
 
 - A GPU reset leaves the screen alone from Gen 5 on. Only the tables for Gen 2, 3 and 4 have `gpu_reset_clobbers_display`. **This split is for Gen 8 up to 12.0.** Older chips are refused: their page table and their start work differently.
 - `intel_extreme` stays the owner of the PCI device and turns it on.
-- **Sleep.** R5's kernel has a hook for old-style drivers, `r5_register_sleep_hook()`, and `radeon_hd` uses it. `intel_extreme` has none, and then the kernel refuses to sleep and says why (`PCI::_CheckSleep()`). That is safe, and it stays so until `intel_extreme` can bring its own screen back. Only then does the order matter: screen off, core asleep; core awake, screen on.
+- **Sleep.** R5's kernel has a hook for old-style drivers, `r5_register_sleep_hook()`, and `radeon_hd` uses it. `intel_extreme` has none, and then the kernel refuses to sleep and says why (`PCI::_CheckSleep()`). That is safe, and it stays so for `intel_gpu`, which leaves the screen with `intel_extreme`.
+- **Sleep as built for `intel_gpu_screen`** (30 Dec 2026, not tested on a computer): the core has the screens, so it does both sides itself. The driver has a sleep hook of its own. It waits until the shell has no job left, and calls `i915`'s own steps, `i915_pm_ops`, in Linux's order: `prepare`, `suspend`, `suspend_late`; and `resume_early`, `resume`, `complete`. `i915` hears whether the card loses its power (S3) or keeps it (S0ix). R5's bus manager does the PCI part. `amdgpu` has no such calls yet (`sleep` and `wake` in `Driver.h` are NULL), so with `amd_gpu` the computer refuses.
 - **Shutdown.** The core stops in `r5_register_shutdown_hook()`, before the screen driver. Both cores do now (`r5_amdgpu_rest()`, `r5_i915_rest()`).
 - The mailbox to the power controller (PCODE) is used by the core. `intel_extreme` writes it on mobile Sandy Bridge and Ivy Bridge only (`intel_en_downclock()`), which are older than Gen 8.
 - Runtime power-off of the whole device stays off, because the core does not know that a screen is lit.
@@ -588,7 +589,7 @@ In `drivers/dma-buf/` six files are GPL-2.0-only; `dma-resv.c` is MIT. Two free 
 
 Whether they behave as Linux 7.3 expects is the main question of L1. Section 17 has what is missing by name.
 
-Sleep on Intel is not in the table. It needs a sleep hook and a returning screen in `intel_extreme`, with or without this plan.
+Sleep on Intel is not in the table. `intel_gpu_screen` has it (section 5); beside `intel_extreme` it would need a sleep hook and a returning screen there.
 
 Decision 4 of `docs/GPU-ARCHITECTURE.md` and the GPU part of `AGENTS.md` say that Linux's drivers are not ported. The owner opened a temporary exception for this proof on 28 Dec 2026; it is written in both files.
 

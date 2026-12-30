@@ -40,6 +40,14 @@
 	counting them, and gives them all back. */
 #define CONFIG_PM	1
 
+/*	i915 asks the rest of Linux only one thing about sleep: whether the card loses
+	its power (i915/r5_i915.c). */
+#define CONFIG_SUSPEND	1
+#define CONFIG_PM_SLEEP	1
+extern int r5_i915_sleep_target;
+#undef pm_suspend_target_state
+#define pm_suspend_target_state	r5_i915_sleep_target
+
 /*	A function of i915_utils.c that Haiku's kernel has too. An add-on would get
 	the kernel's, without a word. */
 #define cancel_timer	i915_cancel_timer
