@@ -313,9 +313,9 @@ NetworkShares::Init()
 				"Network shares makes it theirs", share->name.String());
 		}
 	}
-// SPDX-SnippetEnd
 
 	return B_OK;
+// SPDX-SnippetEnd
 }
 
 
