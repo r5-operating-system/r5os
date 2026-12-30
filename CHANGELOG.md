@@ -12,6 +12,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-30 - Printing: the old way to find network printers is gone
+
+- **Problem (#6511):** the IPP add-on of the print server listened on UDP port 631 for the messages in which older CUPS servers told the network about their printers. It kept every address it was sent, without a limit, and two threads used that list without a lock.
+- **What changed:** it is removed. CUPS stopped sending these messages in version 1.6, of 2012. Printers and today's CUPS servers say that they are there with mDNS, and R5 finds them that way (`_ipp._tcp`, `_ipps._tcp`, and AirPrint).
+- **Tested:** `Ipp.cpp` compiles with R5's compiler without warnings. Not started in R5 yet.
+- **Limits:** a CUPS server from before 2012 is no longer found by itself. Its printer can still be added with its address.
+
 ## 2026-12-30 - Documents: `docs/` says again what is in R5
 
 **Why.** The owner asked which documents still hold, checked against the code. Many said "design only, nothing is built" about things that shipped weeks ago, and some described R5 of early November.
