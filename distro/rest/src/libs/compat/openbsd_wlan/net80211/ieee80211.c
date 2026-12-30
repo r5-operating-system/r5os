@@ -1404,7 +1404,7 @@ ieee80211_media2mcs(uint64_t mword)
 	if (subtype >= IFM_IEEE80211_HE_MCS0 &&
 	    subtype <= IFM_IEEE80211_HE_MCS0 + IEEE80211_HE_NUM_MCS - 1)
 		return (int)(subtype - IFM_IEEE80211_HE_MCS0);
-		
+
 #endif
 
 	return -1;

@@ -1660,7 +1660,7 @@ iwx_read_firmware(struct iwx_softc *sc)
 		/* undocumented TLV found in iwx-ty-a0-gf-a0-77 image */
 		case 0x100000c:
 			break;
-	
+
 		/* undocumented TLVs found in iwx-bz-a0-gf-a0-92 image */
 		case 65:
 		case 69:
@@ -7227,7 +7227,7 @@ iwx_mld_add_sta_cmd(struct iwx_softc *sc, struct iwx_node *in, int update)
 		    DEVNAME(sc), cmd_ver);
 		return ENOTSUP;
 	}
-		
+
 	if (!update) {
 		memset(&link_cmd, 0, sizeof(link_cmd));
 		link_cmd.link_id = htole32(0);
@@ -12011,7 +12011,7 @@ iwx_rx_pkt(struct iwx_softc *sc, struct iwx_rx_data *data, struct mbuf_list *ml)
 
 		case IWX_WIDE_ID(IWX_SYSTEM_GROUP, IWX_SYSTEM_STATISTICS_CMD):
 			break;
-	
+
 		case IWX_WIDE_ID(IWX_SYSTEM_GROUP,
 		    IWX_SYSTEM_STATISTICS_END_NOTIF): {
 			struct iwx_system_statistics_end_notif *notif;
@@ -12020,7 +12020,7 @@ iwx_rx_pkt(struct iwx_softc *sc, struct iwx_rx_data *data, struct mbuf_list *ml)
 			wakeup(&sc->sc_system_stats_cleared);
 			break;
 		}
-	
+
 		case IWX_WIDE_ID(IWX_STATISTICS_GROUP,
 		    IWX_STATISTICS_OPER_NOTIF): {
 			struct iwx_system_statistics_notif_oper *notif;
@@ -12404,7 +12404,7 @@ iwx_match(struct device *parent, iwx_match_t match __unused, void *aux)
 	bus_space_handle_t sh;
 	bus_size_t sz;
 	uint32_t rf_id;
-	
+
 	if (!pci_matchbyid(pa, iwx_devices, nitems(iwx_devices)))
 		return 0;
 

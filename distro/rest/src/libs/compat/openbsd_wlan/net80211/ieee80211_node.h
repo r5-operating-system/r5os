@@ -659,7 +659,7 @@ ieee80211_node_supports_vht_chan160(struct ieee80211_node *ni)
 	return (op_chan_width == IEEE80211_VHTOP0_CHAN_WIDTH_160);
 }
 
-/* 
+/*
  * Check if the peer supports HE.
  * Require a HE capabilities IE and support for HE MCS with a single
  * spatial stream.

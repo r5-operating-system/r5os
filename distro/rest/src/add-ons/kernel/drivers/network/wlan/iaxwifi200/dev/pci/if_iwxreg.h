@@ -7778,7 +7778,7 @@ struct iwx_scan_channel_cfg_umac {
  * struct iwx_scan_channel_cfg_umac_v5
  * @flags:		bitmap - 0-19:	directed scan to i'th ssid.
  *			bits 30/31:	band number (IWX_PHY_BAND_*)
- * @channel_num:	channel number 1-13 etc. 
+ * @channel_num:	channel number 1-13 etc.
  * @psd_20:		highest PSD value for all APs known so far
  *			on this channel.
  * @iter_count:		repetition count for the channel.
