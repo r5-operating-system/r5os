@@ -171,6 +171,7 @@ airplay_read_request(int socket, char* buffer, size_t capacity, char** _body,
 
 AirPlayClients::AirPlayClients()
 	:
+	fSockets(),
 	fCount(0),
 	fClosed(false)
 {
