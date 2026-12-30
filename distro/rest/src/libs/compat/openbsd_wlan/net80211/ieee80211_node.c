@@ -2039,6 +2039,7 @@ ieee80211_node_set_timeouts(struct ieee80211_node *ni)
 	 * that is due and waits for the lock would then have no function.
 	 */
 	for (i = 0; i < nitems(ni->ni_rx_ba); i++) {
+		ni->ni_rx_ba[i].ba_ni = ni;
 		timeout_set(&ni->ni_rx_ba[i].ba_to, ieee80211_rx_ba_timeout,
 		    &ni->ni_rx_ba[i]);
 		timeout_set(&ni->ni_rx_ba[i].ba_gap_to,

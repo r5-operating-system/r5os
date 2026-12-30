@@ -775,7 +775,7 @@ ieee80211_rx_ba_timeout(void *arg)
 {
 	struct ieee80211_rx_ba *ba = arg;
 	struct ieee80211_node *ni = ba->ba_ni;
-	struct ieee80211com *ic;
+	struct ieee80211com *ic = ni->ni_ic;
 	u_int8_t tid;
 	int s;
 
@@ -787,7 +787,6 @@ ieee80211_rx_ba_timeout(void *arg)
 		return;
 	// SPDX-SnippetEnd
 
-	ic = ni->ni_ic;
 	ic->ic_stats.is_ht_rx_ba_timeout++;
 
 	s = splnet();

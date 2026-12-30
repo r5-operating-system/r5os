@@ -26,7 +26,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - When it joins, the log says which mode, width and power save were agreed.
 - **Haiku's GPIO drivers stay out of the image.** They make no touchpad work that does not work today.
 
-**Tested.** On a PC only. `scripts/test-wifi-openbsd.sh` is new: ten tests and 3.4 million random frames in the last run through the whole network code, with a memory checker, without an error. The code from before fails it. The stack and its three drivers compile with Haiku's compiler (36 files). All 15 Intel firmware files of the image fit what the driver reads.
+**Tested.** On a PC only. `scripts/test-wifi-openbsd.sh` is new: ten tests and 1.5 million random frames in the last run through the whole network code, with a memory checker, without an error. The code from before fails it. The stack and its three drivers compile with Haiku's compiler (36 files). All 15 Intel firmware files of the image fit what the driver reads.
 
 **Limits.** Not tried on a real Wi-Fi card, and QEMU has none. Power save is new on this hardware. The driver itself was only compiled and read. An Intel card still cannot join a network that only takes WPA3.
 

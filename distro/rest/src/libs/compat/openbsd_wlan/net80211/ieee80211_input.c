@@ -1079,7 +1079,7 @@ ieee80211_input_ba_gap_timeout(void *arg)
 {
 	struct ieee80211_rx_ba *ba = arg;
 	struct ieee80211_node *ni = ba->ba_ni;
-	struct ieee80211com *ic;
+	struct ieee80211com *ic = ni->ni_ic;
 	int s, skipped;
 
 	// SPDX-SnippetBegin
@@ -1090,7 +1090,6 @@ ieee80211_input_ba_gap_timeout(void *arg)
 		return;
 	// SPDX-SnippetEnd
 
-	ic = ni->ni_ic;
 	ic->ic_stats.is_ht_rx_ba_window_gap_timeout++;
 
 	s = splnet();
