@@ -86,6 +86,20 @@ test_places()
 	CHECK(info.vendor == 0x8086);
 	CHECK(info.device == (xe_card_has_memory() ? 0xe20b : 0x64a0));
 
+	// as r5_i915_info() of a library asks that does not know these cards: it has
+	// room for the block of i915's cards, and refuses the card when that is empty
+	struct {
+		r5_gpu_info			info;
+		r5_gpu_intel_info	intel;
+	} old;
+	memset(&old, 0, sizeof(old));
+	old.info = make<r5_gpu_info>();
+	CHECK(a.Call(R5_GPU_GET_INFO, &old, sizeof(old)) == B_OK);
+	CHECK(old.info.vendor == 0x8086);
+	CHECK(old.info.vendor_block_size > sizeof(old.intel));
+	for (size_t i = 0; i < sizeof(old.intel); i++)
+		CHECK(((uint8*)&old.intel)[i] == 0);
+
 	r5_gpu_bo bo = make<r5_gpu_bo>();
 	bo.domain = R5_GPU_DOMAIN_GTT;
 	bo.bytes = 2 * B_PAGE_SIZE;

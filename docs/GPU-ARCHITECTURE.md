@@ -139,7 +139,7 @@ What stays with `radeon_hd` on purpose: the `multi_screen` keys (where the Displ
   - `VA_MAP` and `VA_REPLACE` take `R5_GPU_VA_MEMORY_TYPE` with `memory_type`, the place of the old padding: how the card keeps this memory in its caches (Intel's PAT index). A driver that has no such types refuses the flag in R5's shell; without the flag the driver chooses, as before.
   - `BO_CREATE` takes `R5_GPU_BO_NO_CPU`: no program looks into this VRAM, so it may be where the processor cannot see it, and `BO_MAP` of it may fail. A driver that does not know the flag makes an ordinary buffer.
   - `VA_UNMAP` with address, offset and size 0 takes the buffer away from every address it has. Only R5's shell knows this.
-  - `GET_INFO` has a second block for Intel, `r5_gpu_intel_xe_info`, with `vendor_block_version` 2. It begins with the first one, and ends with a table whose size differs per card, so a program asks for the common part first. A buffer that is too small for the whole block now gets the part that fits.
+  - `GET_INFO` has a second block for Intel, `r5_gpu_intel_xe_info`, with `vendor_block_version` 2. It begins with the first one, and ends with a table whose size differs per card, so a program asks for the common part first. A buffer that is too small for the whole block gets nothing of it, as before. So a library that does not know these cards finds an empty block and refuses the card, and programs draw in software.
 
 ### Calls in version 1
 
