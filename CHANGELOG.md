@@ -27,7 +27,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Limits.** A program with a decoder of its own is not under Video. An Intel processor has no temperature here, because its sensor is that of the chipset. A second card of the same maker is still not seen. The desktop has no memory in the list: the kernel tells that only to root. The new texts have no translation yet: Activity Monitor uses Haiku's catalogs.
 
-**Tested.** The first version in QEMU, 30 Dec 2026, light and dark with glass: both pages, Copy and "Add graph", and "Rendered by the processor" in Settings. That run found six faults: no row for the desktop, a last column under the scroll bar, a scroll bar with nothing to scroll, rows that changed places, the lines in the bar, and gray cards on Graphs. **Not tested:** the repairs of those six, a film, a graphics card, a battery, R5 Modern. How long the question to Vulkan takes was not measured.
+**Tested.** The first version in QEMU, 30 Dec 2026, light and dark with glass: both pages, Copy and "Add graph", and "Rendered by the processor" in Settings. That run found six faults: no row for the desktop, a last column under the scroll bar, a scroll bar with nothing to scroll, rows that changed places, the lines in the bar, and gray cards on Graphs. All six are repaired and looked at again in QEMU, also in R5 Modern, dark. **Not tested:** a film, a graphics card, a battery. How long the question to Vulkan takes was not measured.
 
 ## 2026-12-30 - Documents: `docs/` says again what is in R5
 
