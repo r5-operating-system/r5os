@@ -118,9 +118,10 @@ done
 g++ "${SANITIZE[@]}" "${objects[@]}" -lpthread -o "$OUT/test"
 echo "${#objects[@]} files"
 
-# seven starts at the same time: all of it, without the screens, a computer that goes
+# eight starts at the same time: all of it, without the screens, a computer that goes
 # off, a card that fails near the end of its start, programs that decode video, and
-# the same on a card without that engine and without its firmware
+# the same on a card without that engine and without its firmware, and a card whose
+# ring that copies does no job
 cat > "$OUT/known" <<END
 leak:amdgpu_dm_create_i2c
 leak:amdgpu_ras_register_ras_block
@@ -142,6 +143,7 @@ run() {
 }
 run all RUN=1 & run no-screen SCREEN=0 & run rest REST=1 & run broken BROKEN=1 &
 run video VIDEO=1 & run no-engine VIDEO=2 & run no-file VIDEO=3 &
+run no-copies NO_COPIES=1 &
 wait
 # the other kinds of cards: each has its own registers, firmware and video BIOS
 run raven KIND=raven & run navi21 KIND=navi21 &
@@ -152,11 +154,13 @@ run navi48-rest "KIND=navi48 REST=1" & run raven-rest "KIND=raven REST=1" &
 wait
 run bonaire KIND=bonaire & run bonaire-rest "KIND=bonaire REST=1" &
 run polaris KIND=polaris & run polaris-rest "KIND=polaris REST=1" &
+# two rings that copy, where Linux runs into a NULL pointer
+run bonaire-no-copies "KIND=bonaire NO_COPIES=1" &
 wait
 failed=0
-for kind in all no-screen rest broken video no-engine no-file raven navi21 navi31 navi48 \
+for kind in all no-screen rest broken video no-engine no-file no-copies raven navi21 navi31 navi48 \
 		raven-rest navi21-rest navi31-rest navi48-rest bonaire bonaire-rest polaris \
-		polaris-rest; do
+		polaris-rest bonaire-no-copies; do
 	echo "===== $kind"
 	cat "$OUT/$kind.txt"
 	tail -1 "$OUT/$kind.txt" | grep -q "^exit 0$" || failed=1

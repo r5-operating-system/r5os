@@ -36,7 +36,7 @@ layer_test(int seconds, int rounds, int repeats)
 	};
 	struct r5_core_card* card = NULL;
 	/* amdgpu wants every file of a card, also when nobody asks for video */
-	const bool good = !amd_card_is_broken()
+	const bool good = !amd_card_is_broken() && !amd_card_has_no_copies()
 		&& amd_card_video() != AMD_CARD_NO_FILE;
 	int status;
 

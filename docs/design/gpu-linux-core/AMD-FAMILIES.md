@@ -52,7 +52,7 @@ Which card is which comes from two places. Cards before Vega and a few Vega card
 | A buffer could have one address only | RADV uses two for each buffer on GCN 1 and 2, and sparse memory does it elsewhere | More than one address is allowed for this driver |
 | The counters for streamout (`OA`) were refused | GFX 11 | They are passed on |
 | "Do not cache this" was dropped without a word | All; Mesa asks for it from GFX 10 on | Done from GFX 10 on. On GFX 9 nothing changed, because of the test computer; one line in [#6402](https://github.com/r5-operating-system/r5os/issues/6402) |
-| A card whose rings do not answer counted as started | All. On the PC the start then ran into a null pointer, which would stop the kernel | The start fails, and the processor draws |
+| A card whose rings that copy answer but do no job counted as started | All. Every job of a program failed; with two such rings the kernel ran into a NULL pointer (seen on the PC, GCN 2) | The start waits for `amdgpu`'s own test and fails, and the processor draws |
 
 ## 2. `radeon`
 

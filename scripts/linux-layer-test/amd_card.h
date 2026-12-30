@@ -17,6 +17,9 @@ int amd_card_has_screen(void);
 int amd_card_only_rests(void);
 /* BROKEN=1: the video engine does not answer, so the start fails near its end */
 int amd_card_is_broken(void);
+/*	NO_COPIES=1: the ring that copies answers, but does no job. Linux only writes
+	that down, and says that the card works. */
+int amd_card_has_no_copies(void);
 /*	VIDEO in the environment. 1: programs get the engine that decodes video. The
 	others: they would, but this card has no such engine, or its firmware is not
 	there. */

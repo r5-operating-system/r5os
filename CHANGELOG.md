@@ -22,13 +22,22 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **A card with memory of its own:** it ran at the limits for a battery, because R5 did not say that it has mains power. Programs heard that the processor sees all of its memory, where that can be 256 MB. Both are right now.
 - **Cards before Vega:** Mesa asks how pictures lie in memory, and R5 refused that. The questions now go to `amdgpu`, which has the list of what may be read. A buffer may have more than one address, as RADV needs on GCN 1 and 2.
 - **GFX 11** gets its counters for streamout, and from GFX 10 on "do not cache this" is passed on.
-- **A card whose rings do not answer** no longer counts as started. On the PC the start then ran into a null pointer, which would stop the kernel. Now the start fails and the processor draws.
 - **The interface grew, so libdrm needs a new package** from the same source. `r5_gpu_info` and `r5_gpu_read_reg` are 8 bytes longer, for every driver. With the libdrm package from before this, programs are drawn in software on AMD and on Intel. `radeon_hd` gives the same answers as before; `docs/GPU-ARCHITECTURE.md` says what changed.
 - `docs/design/gpu-linux-core/AMD-FAMILIES.md` has all families with their driver, screens, firmware, licences and sizes, and the steps in order. Its advice is not to take over `radeon`, the driver for the cards before 2012.
 
 **Tested.** On a PC only, with made-up cards: `scripts/test-linux-amdgpu.sh` starts, uses, stops and rests seven kinds (GCN 2, GCN 4, Raven, Renoir, RDNA 2, 3 and 4). On each a program gets memory, puts one buffer at two addresses, and its jobs end. The tests of the shell and of the DRM library have cases for these cards.
 
 **Limits.** No card of these families has been started. GCN 1, Vega 10 to 20, RDNA 1 and RDNA 3.5 are only compiled. The made-up card draws nothing and does not read the tables of a program. app_server copies with the card on GFX 9.3 only. Nothing changed for a computer that does not turn AMD's own driver on.
+
+## 2026-12-30 - AMD's own driver does not start on a card that cannot copy
+
+**What was wrong.** Two seconds after a start `amdgpu` sends a job through each ring of the card. When the rings that copy do not do it, it only writes that down, and R5 counted the start as good. Without those rings nobody can fill the tables of a program, so every job of every program failed. On a card with two of them, opening the node ran into a NULL pointer, which stops the kernel.
+
+**What changed.** The start waits for that test. When no ring that copies does its work, the start fails, the log says so, and the processor draws. A good start is the same as before and takes as long.
+
+**Tested.** On a PC with a made-up card: `scripts/test-linux-amdgpu.sh` has a card whose ring answers and does no job. Before the change the start was good and the jobs of a program failed; now the start fails and leaves nothing behind. The NULL pointer was seen on a made-up card of GCN 2 (#6488).
+
+**Limits.** No real card has shown this. The driver is off by default.
 
 ## 2026-12-30 - Video by AMD's own driver, off by default
 

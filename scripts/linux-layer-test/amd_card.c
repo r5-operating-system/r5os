@@ -980,7 +980,7 @@ copy_packet(struct queue* queue, uint64_t base, uint32_t size, uint64_t at)
 			/* the test does not read the tables of a program */
 			if ((header >> 16 & 0xf) != 0)
 				sCounts.jobs++;
-			else
+			else if (!amd_card_has_no_copies())
 				run(queue, address & ~31ull, WORD(3), 0, WORD(3));
 			return sKind->short_copies ? 4 : 6;
 		case 5:
@@ -1598,6 +1598,13 @@ int
 amd_card_is_broken(void)
 {
 	return getenv("BROKEN") != NULL;
+}
+
+
+int
+amd_card_has_no_copies(void)
+{
+	return getenv("NO_COPIES") != NULL;
 }
 
 
