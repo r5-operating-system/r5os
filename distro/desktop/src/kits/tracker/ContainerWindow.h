@@ -88,6 +88,14 @@ enum {
 	kRestoreDecor		= 0x4
 };
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// To be_app from a window that went to another folder: select the node
+// "child" in the folder "parent" once it is there.
+const uint32 kSelectChildSoon = 'R5sc';
+// SPDX-SnippetEnd
+
 
 struct AddOnInfo {
 	Model*	model;
