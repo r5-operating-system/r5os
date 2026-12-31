@@ -185,8 +185,15 @@ Icb::Icb(Volume *volume, long_address address)
 	}
 
 	if (IsFile()) {
-		fFileCache = file_cache_create(fVolume->ID(), fId, Length());
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The map comes first: the VFS keeps its own reference to a cache once
+		// it is created.
 		fFileMap = file_map_create(fVolume->ID(), fId, Length());
+		if (fFileMap != NULL)
+			fFileCache = file_cache_create(fVolume->ID(), fId, Length());
+		// SPDX-SnippetEnd
 	}
 
 	fInitStatus = status;
