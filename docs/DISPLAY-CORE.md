@@ -226,7 +226,7 @@ Comments in those files that say "step 4", "round 10" or "round 11" refer to the
 **The accelerant side is new**, on `libr5display`. Since 29 Dec 2026 the part that knows nothing of AMD is in `accelerants/common/r5_screens.cpp`; `r5_display_core.cpp` has the start, the first screens and the settings.
 - **The main screen:** the panel, or the first screen of the boot commit when there is no panel. It keeps the boot frame buffer.
 - **The outputs:** every other connector (HDMI; DP over USB-C) is an output, also when nothing is plugged in.
-- **Modes:** every detailed timing of the EDID (`r5_display_edid_modes()`), the preferred one first, interlaced ones left out, at most 8.
+- **Modes:** every detailed timing of the EDID (`r5_display_edid_modes()`), the preferred one first, interlaced ones left out, one for each size and rate (`r5_mode_list.h`), at most 128. With the maker's driver (`r5_screen.accelerant`) the list is the whole one that DRM makes of the EDID.
 - **Set mode:**
   - The output gets a linear buffer of its own from the VRAM pool (`radeon_vram_alloc`, rows a multiple of 64 pixels).
   - One `r5_display_commit()` shows the main screen and every started output.

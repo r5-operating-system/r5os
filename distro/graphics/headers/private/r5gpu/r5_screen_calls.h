@@ -19,7 +19,7 @@
 #include <stdint.h>
 
 
-#define R5_SCREEN_VERSION			5u
+#define R5_SCREEN_VERSION			6u
 
 /* B_DEVICE_OP_CODES_END (9999) + 0x6000; r5_gpu.h has the numbers from 0x5000 */
 #define R5_SCREEN_OP_BASE			34575u
@@ -41,7 +41,7 @@ enum {
 
 #define R5_SCREEN_MAX_CONNECTORS	16
 #define R5_SCREEN_MAX_OUTPUTS		4
-#define R5_SCREEN_MAX_MODES			64
+#define R5_SCREEN_MAX_MODES			128
 #define R5_SCREEN_MAX_EDID			512
 
 struct r5_screen_info {
@@ -59,7 +59,8 @@ struct r5_screen_info {
 #define R5_SCREEN_MODE_HSYNC_POSITIVE	0x1
 #define R5_SCREEN_MODE_VSYNC_POSITIVE	0x2
 
-/* As struct r5_display_mode. A commit takes only modes that DETECT gave. */
+/* As struct r5_display_mode. A commit takes only modes that DETECT gave. A built-in
+ * panel has smaller sizes too: the card makes them as large as the panel. */
 struct r5_screen_mode {
 	uint32_t	clock;				/* kHz */
 	uint16_t	h_active, h_sync_start, h_sync_end, h_total;
