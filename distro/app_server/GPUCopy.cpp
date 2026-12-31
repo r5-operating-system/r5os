@@ -950,12 +950,12 @@ GPUCopy::ExportDesktopForCompositor(RenderingBuffer* back, uint32 mainWidth,
 
 bool
 GPUCopy::NewScanout(uint32 width, uint32 height, uint32 bytesPerRow,
-	bool cpu, Scanout* scanout)
+	bool cpu, Scanout* scanout, bool deep, bool always)
 {
 	load_settings();
 	memset(scanout, 0, sizeof(*scanout));
 	scanout->area = -1;
-	if (!has_buffers())
+	if (!has_buffers() && !always)
 		return false;
 	pthread_mutex_lock(&sScanLock);
 	if (!open_node()) {
@@ -969,7 +969,7 @@ GPUCopy::NewScanout(uint32 width, uint32 height, uint32 bytesPerRow,
 	scan.width = width;
 	scan.height = height;
 	scan.bytes_per_row = bytesPerRow;
-	scan.format = (uint32)B_RGB32;
+	scan.format = deep ? R5_GPU_SCANOUT_RGB10 : (uint32)B_RGB32;
 	int result = ioctl(sFd, R5_GPU_SCANOUT_BO, &scan, sizeof(scan));
 	int error = errno;
 	pthread_mutex_unlock(&sScanLock);
@@ -1034,6 +1034,21 @@ GPUCopy::ExportScanout(const Scanout& scanout, uint8 token[16])
 		return false;
 	pthread_mutex_lock(&sScanLock);
 	bool ok = export_bo(scanout.handle, token);
+	pthread_mutex_unlock(&sScanLock);
+	return ok;
+}
+
+
+bool
+GPUCopy::ExportFront(uint32 width, uint32 height, uint32 bytesPerRow,
+	uint8 token[16])
+{
+	load_settings();
+	pthread_mutex_lock(&sScanLock);
+	r5_gpu_scanout scan;
+	bool ok = open_node() && ensure_scanout_sized(width, height, 0, &scan)
+		&& scan.width == width && scan.height == height
+		&& scan.bytes_per_row == bytesPerRow && export_bo(sScanHandle, token);
 	pthread_mutex_unlock(&sScanLock);
 	return ok;
 }

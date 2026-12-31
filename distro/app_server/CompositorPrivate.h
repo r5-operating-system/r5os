@@ -43,6 +43,7 @@
 #include "DrawingEngine.h"
 #include "AccelerantHWInterface.h"
 #include "GPUCopy.h"
+#include "HDRScreen.h"
 #include "HWInterface.h"
 #include "R5Scale.h"
 #include "RenderingBuffer.h"
@@ -99,6 +100,10 @@ static const bigtime_t kInputWindow = 400000;
 // shadow mask is stretched from the one before; it is blurred again once the
 // footprint stayed the same for this long.
 static const bigtime_t kShadowSettle = 100000;
+
+
+// The computer was started in safe mode, or with the fail-safe video mode.
+bool compositor_safe_mode();
 
 
 static inline void

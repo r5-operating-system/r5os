@@ -32,9 +32,25 @@ status_t display_screen_modes(int32 screenId, display_mode** modes,
 // largest today.
 bool display_screen_recommended(int32 screenId, display_mode* mode);
 void display_screens_identify();
-// Whether the screen says that it can show HDR (docs/design/HDR.md). False too
-// when the graphics driver cannot read that.
-bool display_screen_supports_hdr(int32 screenId);
+
+// HDR of a screen (docs/design/HDR.md). All false when the graphics driver
+// cannot read it.
+struct DisplayHDR {
+	bool			supported;		// the screen says that it can
+	bool			canSwitch;		// and this computer can send it
+	bool			on;
+	int32			white;			// the light of ordinary white, in cd/m2
+	int32			chosenWhite;	// the person's choice for it, 0 without one
+	int32			mostWhite;
+};
+
+
+status_t display_screen_hdr(int32 screenId, DisplayHDR& hdr);
+// Until app_server ends; display_screen_store_hdr() is for the next start.
+status_t display_screen_set_hdr(int32 screenId, bool on);
+// 0 forgets the choice; store: also for the next time.
+status_t display_screen_set_white(int32 screenId, int32 white, bool store);
+status_t display_screen_store_hdr(const char* key, bool on);
 
 int32 display_bits_per_pixel(color_space space);
 float display_refresh_rate(const display_mode& mode);

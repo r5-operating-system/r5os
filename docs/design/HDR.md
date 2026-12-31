@@ -170,7 +170,7 @@ R5's two test screens, read again on 31 Dec 2026 from their EDIDs: the built-in 
 - Numbers that cannot be right are not used: a brightest light under 203 or over 10000 becomes 1000, the rule of #6583. A brightest full picture that is missing becomes 203, so the slider then ends there.
 - Linux corrects known bad screens in `drm_edid.c`, and the driver inside R5 has that list.
 - The switch is for one screen (owner), so a bad one can stay off.
-- When the switch is turned on, the screen shows a test picture and asks "Do you see this well?". Without an answer it goes back after 12 seconds, as with a new resolution in Settings, Display.
+- When the switch is turned on, the desktop itself is shown in HDR and R5 asks to keep it. Without an answer it goes back after 12 seconds, as with a new resolution in Settings, Display.
 
 **Back to an ordinary picture.** HDR is a state of the driver that stays until somebody clears it: Linux keeps the metadata with the connector, also when a screen goes off (`drm_atomic_state_helper.c:729`), and before H2 `r5_drm_screen_commit()` did not touch it. So the rule is: **every commit writes all four settings for every screen, and "nothing asked" means ordinary.** Then each way out ends well:
 
@@ -235,11 +235,26 @@ AMD first, on the built-in panel (owner).
 - Every commit puts the three settings of each connector right, also of those that it turns off. `r5_drm_screen_close()` is such a commit. "Ordinary" for the depth is what the driver had by itself (16 at most with `amdgpu`).
 - The answer has the `depth` on the cable. `amdgpu` gives it (`r5_amdgpu_depth()`); `i915` does not yet, and the answer is 0 there.
 
-The accelerant does not ask for any of it yet. That comes with H3, which is the first to need it.
+The accelerant asks for it since H3.
 
 The test picture is in the driver (`gpu-driver/HDRTest.cpp`) and not in a program, so it also ends when app_server hangs. `gpu_hdr_test true` turns it on, in the settings `radeon_hd` for AMD and `intel_extreme` for Intel. It comes once for each time that the settings are written: a mark on the disk before the change keeps a dark picture from coming back at the next start, and the test waits until the start has passed its checks. The README of `gpu-driver` has what it shows and what the log says.
 
-**The switch stays hidden until H4 is done.** After H3 alone the desktop looks the same as before and only costs battery.
+**The switch stays hidden until H4 is done.** After H3 alone the desktop looks the same as before and only costs battery. For tests, `gpu_hdr_desktop true` in the settings of the graphics driver shows it.
+
+**H3 as it is written.** It has not run in R5 yet.
+
+- **The last step is apart from the compositor** (`HDRScreen.cpp` and `compositor/hdr.comp` in `distro/app_server`). app_server makes its ordinary picture as always, by the card or the processor. For each screen in HDR a thread reads what changed in it, converts that with a Vulkan device of its own into one of two 10-bit buffers, and shows that one at the next refresh. So it works the same for every way in which the ordinary picture is made, and for one screen or more.
+- **Without a screen in HDR** app_server only looks at one number after each copy to the screen. A further screen with HDR uses a buffer as `gpu_multi_scanout` makes it, also while that setting is off.
+- **With HDR on, the page flip of the ordinary picture rests** on the main screen, and the compositor waits for a frame before the thread reads it. A frame is therefore shown up to one refresh later. That is not measured.
+- **Screenshots** read the ordinary picture, so they do not change.
+- **The pointer** gets the colours of HDR in the accelerant, at the light of the slider. Its soft edge needs a look.
+- **`BDirectWindow`** writes into the ordinary picture, and its part is converted at each refresh. **`BWindowScreen`:** the main screen is ordinary as long as a program has it.
+- **The kernel debugger** knows a 10-bit picture and has darker colours for PQ.
+- **Kept with the computer:** `screen_hdr <key>` in its `radeon_hd` settings, for each monitor, as its place is. It is written after Keep, so a dark picture does not come back at the next start. **Kept with the person:** the light of ordinary white, in the file of the scale (`display_scale`).
+- **Ways back.** When the card, the driver or a flip fails, the thread shows the ordinary picture itself. The desktop tries once more, and after two failures HDR stays off until somebody uses the switch. A new mode starts ordinary, and HDR comes back after it. In Safe mode there is no HDR.
+- **A start that does not get far:** the file `app_server-hdr-start` in the system's `var` is there from the first HDR picture until HDR has run for 30 seconds or was turned off. When it is there at a start, that start goes on without HDR. So a computer that is switched off within those 30 seconds starts once without HDR.
+
+`scripts/test-hdr-shader.sh` runs the shader on a PC's Vulkan and compares it with the standards.
 
 **Is HDR for a full-screen film alone still a useful step on the way?** No, not as a step that people get. The first form of this plan had it as its end point. What it shares with the whole desktop is H2, the buffer for the screen and the last step, and all of that is in this plan. What would be thrown away is the rule that starts and stops HDR with each film, with a black moment each time and its own ways back. So that is left out. A film that fills the screen comes back in H5, as a short road and not as a mode.
 
@@ -270,7 +285,7 @@ Nothing here needs a decision today.
 | One switch, or one for each screen? | One for each screen |
 | Can a person set how bright ordinary things are? | Yes, a slider for each HDR screen, shown when HDR is on |
 | How does Settings, Display say that a screen has HDR? | A row of its own, the last one in the box: "HDR: Supported". Nothing on a screen without HDR |
-| Where are they in Settings, Display? | One row: "HDR:" with a check box "On", and behind it "Brightness:" with the slider, only while HDR is on. The row takes the place of "HDR: Supported" when the switch comes (H4) |
+| Where are they in Settings, Display? | One row: "HDR:" with a check box "On", and behind it "Brightness:" with the slider, only while HDR is on. The row takes the place of "HDR: Supported" where the switch is (`gpu_hdr_desktop`, on by default with H4) |
 | How does HDR go on? | The check box waits for the lock, and R5 asks to keep the picture, with 12 seconds. The slider is personal and works at once |
 
 ## Not in this plan

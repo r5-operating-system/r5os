@@ -27,6 +27,8 @@
 #include <edid.h>
 
 #include "AccelerantBuffer.h"
+#include "HDRScreen.h"
+#include "compose_period.h"
 #include <r5_monitor_key.h>
 #include "MallocBuffer.h"
 
@@ -94,6 +96,14 @@ r5_multi_screen_enabled()
 		true);
 	unload_driver_settings(handle);
 	return enabled;
+}
+
+
+bool
+r5_screen_hdr_stored(const char* key)
+{
+	char value[8];
+	return r5_settings_line("screen_hdr", key, value, sizeof(value));
 }
 
 
@@ -204,6 +214,8 @@ R5OutputHWInterface::R5OutputHWInterface(uint32 width, uint32 height,
 	fGetOutput(NULL),
 	fGetHDR(NULL),
 	fSetOutputMode(NULL),
+	fSetHDR(NULL),
+	fSetHDRWhite(NULL),
 	fOutputOff(NULL),
 	fGeneration(NULL),
 	fLastGeneration(0),
@@ -254,6 +266,8 @@ R5OutputHWInterface::R5OutputHWInterface(HWInterface* main, uint32 index)
 	fGetOutput(NULL),
 	fGetHDR(NULL),
 	fSetOutputMode(NULL),
+	fSetHDR(NULL),
+	fSetHDRWhite(NULL),
 	fOutputOff(NULL),
 	fGeneration(NULL),
 	fLastGeneration(0),
@@ -276,6 +290,10 @@ R5OutputHWInterface::R5OutputHWInterface(HWInterface* main, uint32 index)
 			R5_DISPLAY_FLIP_PENDING);
 		fGetHDR = (r5_get_display_hdr_hook)main->R5AccelerantHook(
 			R5_GET_DISPLAY_HDR);
+		fSetHDR = (r5_set_display_hdr_hook)main->R5AccelerantHook(
+			R5_SET_DISPLAY_HDR);
+		fSetHDRWhite = (r5_set_display_hdr_white_hook)main->R5AccelerantHook(
+			R5_SET_DISPLAY_HDR_WHITE);
 		fGetOutput = (r5_get_display_output_hook)main->R5AccelerantHook(
 			R5_GET_DISPLAY_OUTPUT);
 		fSetOutputMode = (r5_set_display_output_mode_hook)
@@ -294,6 +312,7 @@ R5OutputHWInterface::R5OutputHWInterface(HWInterface* main, uint32 index)
 R5OutputHWInterface::~R5OutputHWInterface()
 {
 	Shutdown();
+	HDRScreen::Stop(this);
 	if (fHardware && fActive && fOutputOff != NULL)
 		fOutputOff(fIndex);
 	delete fHardwareFront;
@@ -429,6 +448,40 @@ R5OutputHWInterface::R5GetHDR(r5_display_hdr_info* info) const
 }
 
 
+bool
+R5OutputHWInterface::R5HasScanout() const
+{
+	BAutolock _(fInfoLock);
+	return fActive && fScanout.handle != 0;
+}
+
+
+status_t
+R5OutputHWInterface::R5StartHDR(float white, port_id desktop)
+{
+	HDRScreen::Setup setup = {};
+	{
+		BAutolock _(fInfoLock);
+		if (!fActive || fScanout.handle == 0)
+			return B_NOT_SUPPORTED;
+		if (!GPUCopy::ExportScanout(fScanout, setup.source))
+			return B_ERROR;
+		setup.output = fIndex;
+		setup.width = fScanout.width;
+		setup.height = fScanout.height;
+		setup.bytesPerRow = fScanout.bytesPerRow;
+		setup.period = compose_period(fMode.timing.pixel_clock,
+			fMode.timing.h_total, fMode.timing.v_total);
+		setup.ordinary = fScanout.displayOffset;
+	}
+	setup.setHDR = fSetHDR;
+	setup.setWhite = fSetHDRWhite;
+	setup.flip = fFlip;
+	setup.flipPending = fFlipPending;
+	return HDRScreen::Start(this, setup, white, desktop);
+}
+
+
 // Round 10: hot plug. The accelerant bumps its generation when an output
 // is plugged in, unplugged, started or stopped; the placement on the
 // Display page is in the settings file. Either one hands this screen to
@@ -557,6 +610,10 @@ R5OutputHWInterface::Shutdown()
 status_t
 R5OutputHWInterface::SetMode(const display_mode& mode)
 {
+	// A new mode, and a screen that goes, has an ordinary picture. Before the lock:
+	// the thread of HDR asks this screen for its monitor.
+	HDRScreen::Stop(this);
+	const bool hdr = fHardware && HDRScreen::Wanted(this);
 	BAutolock infoLocker(fInfoLock);
 	if (fHardware) {
 		// Round 10: unplugged, or a mode the head cannot drive: the head
@@ -618,9 +675,10 @@ R5OutputHWInterface::SetMode(const display_mode& mode)
 		GPUCopy::Scanout scan;
 		memset(&scan, 0, sizeof(scan));
 		scan.area = -1;
-		if (GPUCopy::MultiScanoutWanted() && fFlip != NULL
+		// HDR is converted from such a buffer (HDRScreen.h).
+		if ((GPUCopy::MultiScanoutWanted() || hdr) && fFlip != NULL
 			&& GPUCopy::NewScanout(buffer.width, buffer.height,
-				buffer.bytesPerRow, true, &scan)) {
+				buffer.bytesPerRow, true, &scan, false, hdr)) {
 			status_t flipped = fFlip(fIndex, scan.displayOffset, buffer.width,
 				buffer.height, buffer.bytesPerRow);
 			syslog(LOG_INFO, "app_server: screen %s: gpu scanout buffer "

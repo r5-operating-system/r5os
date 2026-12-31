@@ -227,6 +227,10 @@ public:
 	// graphics driver cannot read it.
 	virtual	status_t			R5GetHDR(r5_display_hdr_info* info) const
 									{ return B_NOT_SUPPORTED; }
+	// The screen in HDR (HDRScreen.h), with ordinary white at that many
+	// cd/m2. All windows locked. The desktop's port hears when it ends.
+	virtual	status_t			R5StartHDR(float white, port_id desktop)
+									{ return B_NOT_SUPPORTED; }
 // SPDX-SnippetEnd
 
 protected:
@@ -272,6 +276,11 @@ protected:
 									int32 originX, int32 originY, uint8* src,
 									uint32 srcBPR, int32 x, int32 y,
 									int32 right, int32 bottom) const;
+			// This part of the desktop changed on the screens: the ones in HDR
+			// convert it.
+			void				_R5TellHDR(int32 x, int32 y, int32 right,
+									int32 bottom) const;
+			void				_R5TellHDR(const BRegion& region) const;
 // SPDX-SnippetEnd
 
 			IntRect				_CursorFrame() const;

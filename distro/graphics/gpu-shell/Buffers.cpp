@@ -207,7 +207,7 @@ Card::_Scanout(File* file, void* buffer, size_t length)
 		in.height = picture.height;
 		in.bytes_per_row = picture.bytes_per_row;
 		in.format = picture.format == R5_SCREEN_FORMAT_10
-			? R5_GPU_SCANOUT_RGB10 : B_RGB32;
+			? R5_GPU_SCANOUT_RGB10 : (uint32)B_RGB32;
 		in.display_offset = picture.number;
 		status = copy_out(buffer, length, &in, sizeof(in));
 	}
