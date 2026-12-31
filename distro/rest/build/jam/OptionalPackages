@@ -145,8 +145,8 @@ if [ IsOptionalHaikuImagePackageAdded DevelopmentMin ] {
 			:
 			nameFromMetaInfo
 			;
-		AddHaikuImageSystemPackages make mkdepend ;
 # SPDX-SnippetEnd
+		AddHaikuImageDisabledPackages make mkdepend ;
 		AddHaikuImageSourcePackages make ;
 	}
 }
