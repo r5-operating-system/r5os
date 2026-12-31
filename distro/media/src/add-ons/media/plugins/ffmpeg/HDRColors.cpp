@@ -282,6 +282,13 @@ struct PlainMixer {
 	const int16_t*	corner[4];
 	int				weight[4];
 
+	PlainMixer()
+		:
+		corner(),
+		weight()
+	{
+	}
+
 	void SetColor(const int16_t* place, int cb, int cr)
 	{
 		const int one = 1 << kChromaBits;
@@ -325,6 +332,15 @@ struct FastMixer {
 	__m128i			pair;
 	int				pairPlace;
 		// Pixels next to each other are often between the same two places.
+
+	FastMixer()
+		:
+		corner(),
+		weights{_mm_setzero_si128(), _mm_setzero_si128()},
+		pair(_mm_setzero_si128()),
+		pairPlace(-1)
+	{
+	}
 
 	void SetColor(const int16_t* place, int cb, int cr)
 	{
