@@ -2239,7 +2239,14 @@ thread_exit(void)
 		bigtime_t now = system_time();
 
 		InterruptsSpinLocker signalLocker(kernelTeam->signal_lock);
-		SpinLocker teamTimeLocker(kernelTeam->time_lock);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 Kevin Adams
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The team's own lock: its timers, its times and its thread list
+		// change below, and the scheduler does the same on other CPUs.
+		SpinLocker teamTimeLocker(team->time_lock);
+		// SPDX-SnippetEnd
 		SpinLocker threadTimeLocker(thread->time_lock);
 
 		// SPDX-SnippetBegin
@@ -2270,8 +2277,15 @@ thread_exit(void)
 
 		threadTimeLocker.Unlock();
 
-		// put the thread into the kernel team until it dies
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 Kevin Adams
+		// SPDX-License-Identifier: MIT
+		// Put the thread into the kernel team until it dies. Never hold the
+		// time locks of both teams: a timer hook that runs with the old team's
+		// lock can wait for a CPU that waits for the kernel team's.
 		remove_thread_from_team(team, thread);
+		teamTimeLocker.SetTo(kernelTeam->time_lock, false);
+		// SPDX-SnippetEnd
 		insert_thread_into_team(kernelTeam, thread);
 
 		teamTimeLocker.Unlock();
