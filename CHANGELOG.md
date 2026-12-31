@@ -12,6 +12,10 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-31 - The plan for real HDR (a document only)
+
+- `docs/design/HDR.md`: how R5 can show the whole desktop in HDR on an HDR screen, with a switch and a brightness slider for each screen, as the owner chose. It has one way of working for all AMD and Intel cards, where colours are mixed, what each part of the desktop does, an ordinary screen beside an HDR one, the cost as far as it can be counted, the ways back to an ordinary picture, what programs get, and the steps with their risks. Nothing in the image changes. The facts about cards were read in Linux 7.3.11, in files with a free licence; no card was tested.
+
 ## 2026-12-31 - A safe way around seven faults of Lunar Lake and Arc B, off by default
 
 **No real card has run this, and the cards stay off.** The driver `intel_xe` is not in the image, and R5 has no computer with one of these cards ([#6398](https://github.com/r5-operating-system/r5os/issues/6398)).
