@@ -204,6 +204,7 @@ The files stay Haiku's, MIT, copyright the authors named in each file; the `libn
 - x86_64 debug exception IST stack (`headers/private/kernel/arch/x86/arch_cpu.h`, `arch_cpu.cpp`, `64/descriptors.cpp`, `64/interrupts.S`): commit `ff544186d2` (GHSA-vvvj-mwr9-grf5), copyright 2026 David Beckman, MIT.
 - x86_64 interrupts in the kernel save only x87 and SSE (`64/interrupts.S`, `distro/jam/ArchitectureRules`): Haiku `517805b82c`, copyright 2026 Augustin Cavalier, MIT.
 - The block cache frees the old copy of a block when a sub transaction is aborted (`cache/block_cache.cpp`, and the copy in `src/tools/fs_shell`): Haiku `188dac8a88`, copyright 2026 Augustin Cavalier, MIT.
+- Stack and Tile forgets the active window of a group when it leaves, and lets go of all windows the same way (`stackandtile/SATGroup.cpp`, `StackAndTile.cpp`): Haiku `2733eb2f35`, copyright 2026 Augustin Cavalier, MIT.
 
 Authors, as their commits give them: atomozero, jmgasper, David Beckman, wainohito, Alan Shearer, Janos Szenfner, Dru Satori, Russ Blaisdell, Ian (idumych), Michael Spanier and Akakor. Those lines are in SPDX snippets with that copyright, MIT, also inside the BSD-3-Clause `libnvme` files. `scripts/apply-kernel-bugs.py` copies the kernel files that had no R5 copy before.
 
