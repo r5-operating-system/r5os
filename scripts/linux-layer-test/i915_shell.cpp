@@ -669,8 +669,14 @@ test_lost(Program& a, Program& b)
 	CHECK(b.Chain(false));
 	shell_card_lose();
 	be_team(20);
-	put_command(a.command, 0, CARD_HANG, 1, kData, 0);
+	put_word(a.word, 0);
+	put_command(a.command, 0, CARD_HANG, 1 | kHangTells, kData, 0);
 	CHECK(submit_commands(a, CARD_VA, kCommandBytes, 1) == B_OK);
+	// the card may take the jobs in another order, and then the other one just ends
+	bigtime_t patience = system_time() + 20000000;
+	while (get_word(a.word) == 0 && system_time() < patience)
+		usleep(1000);
+	CHECK(get_word(a.word) == 1);
 	be_team(21);
 	put_command(b.command, 0, CARD_COUNT, 1, kData, 0);
 	CHECK(submit_commands(b, CARD_VA, kCommandBytes, 1) == B_OK);
