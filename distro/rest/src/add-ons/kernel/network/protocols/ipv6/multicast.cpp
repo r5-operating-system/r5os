@@ -152,20 +152,16 @@ MulticastFilter<Addressing>::MulticastFilter(ProtocolType *socket)
 }
 
 
-template<typename Addressing>
-MulticastFilter<Addressing>::~MulticastFilter()
-{
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
-	ASSERT(fStates.IsEmpty());
-	// SPDX-SnippetEnd
-}
-
-
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+template<typename Addressing>
+MulticastFilter<Addressing>::~MulticastFilter()
+{
+	ASSERT(fStates.IsEmpty());
+}
+
+
 /*!	Leaves all groups. As for every other function of this class, the caller
 	must hold the lock of the multicast groups.
 */
