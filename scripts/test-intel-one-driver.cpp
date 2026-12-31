@@ -107,6 +107,8 @@ static std::map<std::string, bool> sSettings;
 static bool sHasFile;
 static std::string sSafeMode;
 static int sCoreAnswer;
+// what is in the mark of an earlier start; empty: there is none
+static char sMark[R5_START_MARK_SIZE];
 
 // one start of it
 static bool sExtremeIsLoaded;
@@ -212,9 +214,10 @@ share_acquire(uint32, intel_share_info* info)
 }
 
 
-static void
+static status_t
 share_release(uint32)
 {
+	return B_OK;
 }
 
 
@@ -359,7 +362,7 @@ new_computer(uint16 device = kKnown)
 	sCoreAnswer = R5_CORE_OK;
 	touch(kScreenDriver);
 	touch(kAccelerant);
-	unlink((sFolder + INTEL_SCREEN_MARK).c_str());
+	sMark[0] = '\0';
 }
 
 
@@ -371,12 +374,11 @@ set(const char* name, bool value)
 }
 
 
+//!	The mark as this version of R5 writes it.
 static void
 leave_mark()
 {
-	char text[R5_START_MARK_SIZE];
-	intel_screen_mark_text(text);
-	touch(INTEL_SCREEN_MARK, text);
+	intel_screen_mark_text(sMark);
 }
 
 
@@ -386,11 +388,10 @@ enum { kExtreme = 1, kExtremeRenders, kScreens, kNobody };
 static void
 expect(const char* what, int who)
 {
-	const bool marked = intel_file_is_there(INTEL_SCREEN_MARK);
 	std::string order = "egs";
 	do {
-		if (marked)
-			leave_mark();
+		if (sMark[0] != '\0')
+			touch(INTEL_SCREEN_MARK, sMark);
 		else
 			unlink((sFolder + INTEL_SCREEN_MARK).c_str());
 		sExtremeIsLoaded = sBesideRuns = sScreensRuns = false;
