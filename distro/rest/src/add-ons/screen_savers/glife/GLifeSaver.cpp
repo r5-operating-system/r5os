@@ -12,7 +12,7 @@
  * work. They are wrapped in SPDX-Snippet markers. The copyright and license
  * notice above still cover the original work.
  */
- 
+
 
 #include "GLifeSaver.h"
 
@@ -44,7 +44,7 @@ GLifeSaver::GLifeSaver(BMessage* pbmPrefs, image_id iidImage)
 	// Check for preferences
 	if (!pbmPrefs->IsEmpty())
 		RestoreState(pbmPrefs);
-	
+
 	// Seed random number generator
 	srandom(system_time());
 }

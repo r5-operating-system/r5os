@@ -94,9 +94,9 @@ GLifeView::AttachedToWindow(void)
 //  GLifeView Class _DrawFrame Definition
 //  Not named Draw(): BGLView::Draw() puts the finished frame in the window,
 //  and a Draw() here would replace it. Call it between LockGL() and UnlockGL().
-// SPDX-SnippetEnd
 void
 GLifeView::_DrawFrame()
+// SPDX-SnippetEnd
 {
 	glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 	
