@@ -16,7 +16,8 @@
  *
  * It says nothing about what a real card does differently: its caches, its table
  * of recent addresses, its power, its speed and the faults in its design are not
- * here. The numbers of registers, bits, letters and commands are those of xe's own
+ * here. What it can see is whether the driver keeps to the safe way around faults of
+ * graphics 20.x (r5_xe_safe.h in the layer): a step off it is a fault of the test. The numbers of registers, bits, letters and commands are those of xe's own
  * headers (MIT).
  */
 
@@ -95,8 +96,11 @@
 #define REPAIR_COPY		0x221d0
 #define INVALIDATE		0xb404
 #define FLUSH			0xb418
+#define SLEEP			0xa090			/* the whole half */
+#define SLEEP_IN_PARTS	0xa210
 #define SMALL_STATUS	0xc000
 #define SMALL_FENCE		0xc050
+#define SMALL_SETTINGS	0xc194			/* where the settings of the small one are */
 #define VIDEO_FIRMWARE	0xc1dc
 #define COPY_FROM		0xc300
 #define COPY_SIZE		0xc310
@@ -124,6 +128,7 @@
 #define LETTER_MODE_DONE	0x1002
 #define LETTER_RESET		0x1008
 #define LETTER_CLOCK		0x3003
+#define LETTER_SLEEP		0x3004
 #define LETTER_FIRMWARE		0x4000
 #define LETTER_TABLE		0x4100
 #define LETTER_CONTEXT		0x4502
@@ -201,6 +206,12 @@ struct context {
 	uint32_t priority;
 	uint64_t quantum, patience;
 	bool leaving;						/* the driver waits until it is off */
+	uint32_t saved;						/* its clock when it last left the engine */
+	bool ran;
+	unsigned int clockReads;			/* in this start of it */
+	bool forgot;						/* the engine forgot all addresses in its ring */
+	bool keeps;							/* the engine, for good */
+	uint64_t waits;						/* for one that keeps it, since then, or 0 */
 };
 
 /* one of the two small processors */
@@ -209,6 +220,8 @@ struct small {
 	bool runs;
 	bool on;							/* it reads letters */
 	bool asked;							/* the driver rang */
+	bool keepsEngines;					/* it may not reset one engine */
+	bool isAwake, sleeps;				/* the driver said that it may not sleep, or may */
 	uint64_t in, inAbout, out, outAbout;
 	unsigned int inSize, outSize;
 	struct context* contexts;
@@ -263,6 +276,8 @@ static const struct model kArcA = { 0x6400, 0x56a0, kArcAEngines,
 static const struct model* sModel = &kLunarLake;
 #define kEngines	sModel->engines
 #define ENGINES		sModel->engineCount
+/* a chip with the faults that R5 goes around */
+#define IS_SAFE_WAY	(sModel->version >> 22 == 20)
 
 enum { BRIDGE, CARD, DEVICES };
 
@@ -294,6 +309,13 @@ static bool sRings;
    each time that a context starts */
 static bool sEnginesReset;
 static unsigned int sWaterMarks, sSmallCopies;
+/* xe_card_keep_engines() */
+static bool sKeepsEngines;
+/* how often the small processors had to forget a range of addresses, or all */
+static unsigned int sRanges, sForgetsAll;
+/* starts of a context with its clock read again, and jobs of programs before which the
+   engine forgot all addresses */
+static unsigned int sClocksRead, sForgetsFirst;
 #endif
 static int sMaps, sTables, sWrong;
 /* what a program reads of memory without contents */
@@ -401,6 +423,7 @@ small_stops(struct small* small)
 	int i;
 
 	small->runs = small->on = small->asked = false;
+	small->isAwake = small->sleeps = small->keepsEngines = false;
 	for (i = 0; i < CONTEXTS; i++)
 		small->contexts[i].known = false;
 #ifdef I915_CARD
@@ -706,6 +729,15 @@ do_letter(struct small* small, uint32_t action, const uint32_t* word,
 				context->leaving = true;
 				break;
 			}
+#else
+			/*	In the middle of the commands of a program, and it may not reset the
+				engine: no answer before those end. */
+			if (!context->enabled && small->keepsEngines && context->inBatch
+					&& !context->stuck) {
+				context->enabled = context->rung = true;
+				context->leaving = true;
+				break;
+			}
 #endif
 			send_event(small, LETTER_MODE_DONE, word[0], word[1], 2);
 			break;
@@ -737,12 +769,38 @@ do_letter(struct small* small, uint32_t action, const uint32_t* word,
 			return policies;
 		}
 #endif
+#ifndef I915_CARD
+		case LETTER_SLEEP:
+			if (IS_SAFE_WAY && word[0] != 0)
+				wrong("the card may sleep", word[0]);
+			small->sleeps = word[0] != 0;
+			small->isAwake = word[0] == 0;
+			break;
+#endif
 		case LETTER_FIRMWARE:
 			if (sVideoBad)
 				break;
 			set(half_base(small->half) + VIDEO_FIRMWARE, 0x1);
 			break;
 		case LETTER_INVALIDATE:
+#ifndef I915_CARD
+			/* 0 is all addresses, 1 a range, 2 a range of a context, and 3 are the
+			   addresses of the card's own table */
+			switch (word[1] & 0xf) {
+				case 0:
+					sForgetsAll++;
+					if (count != 2)
+						wrong("all addresses, and more than that is said", count);
+					break;
+				case 1:
+				case 2:
+					sRanges++;
+					if (IS_SAFE_WAY)
+						wrong("a range of addresses is to be forgotten", word[1]);
+					break;
+			}
+#endif
+			/* fall through */
 		case LETTER_INVALIDATE_ALL:
 			send_event(small, LETTER_INVALIDATED, word[0], 0, 1);
 			break;
@@ -895,6 +953,19 @@ firmware_comes(struct small* small, uint32_t value)
 	/* the signature is good, and it runs */
 	set(base + SMALL_STATUS, 2u << 30 | 1 << 16 | 0xf0 << 8 | 0x76 << 1);
 	small->runs = true;
+#ifndef I915_CARD
+	{
+		/* struct guc_ads says where its rules are, and in those are the flags */
+		const uint32_t settings = (get(base + SMALL_SETTINGS) >> 1 & 0x1fffff) * PAGE;
+		const uint32_t rules = own_load(settings + 16 * 32 * 8 + 4);
+
+		if (own_load(rules + 16 * 4 + 4) != 1)
+			wrong("the rules of the small processor are not there", rules);
+		small->keepsEngines = (own_load(rules + 16 * 4 + 12) & 1) != 0;
+		if (small->keepsEngines != IS_SAFE_WAY)
+			wrong("who resets an engine is not as it should be", rules);
+	}
+#endif
 }
 
 
@@ -935,10 +1006,25 @@ half_written(int half, unsigned int offset, uint32_t value)
 				sEnginesReset = false;
 			}
 #endif
+#ifndef I915_CARD
+			/* all of the half, or the small processor before it loads */
+			if (IS_SAFE_WAY && value != 1 << 0 && value != 1 << 3)
+				wrong("a part of the renderer is reset", value);
+			if ((value & 1) != 0)
+				sCounts.full_resets++;
+#endif
 			sCounts.resets++;
 			small_stops(&sSmall[half]);
 			set(base + offset, 0);
 			break;
+#ifndef I915_CARD
+		case SLEEP:
+		case SLEEP_IN_PARTS:
+			if (IS_SAFE_WAY && value != 0)
+				wrong("a part of the card may sleep", offset);
+			set(base + offset, value);
+			break;
+#endif
 		case INVALIDATE:
 		case FLUSH:
 			set(base + offset, value & ~1u);
@@ -1463,6 +1549,8 @@ do_command(struct context* context, uint32_t* word, uint64_t* _jump, bool* _end)
 		return count;
 	}
 	if (word[0] >> 24 == 0x7a) {
+		if ((word[1] & 1 << 18) != 0 && !context->inBatch)
+			context->forgot = true;
 		if ((word[1] >> 14 & 3) == 1) {
 			store_result(context, (word[1] & 1 << 21) != 0,
 				(word[1] & 1 << 24) != 0, (uint64_t)word[3] << 32 | word[2],
@@ -1602,6 +1690,15 @@ do_each_time(struct context* context, uint64_t at, unsigned int words)
 		} else if (word[0] >> 23 == 0x22 && word[1] == REPAIR_WATER
 				&& word[2] == 0x3ff)
 			sWaterMarks++;
+		else if (word[0] >> 23 == 0x29 && word[1] == ENGINE_OWN_TIME) {
+			/* its own clock, as it was when it left the engine */
+			if (own_place((uint64_t)word[3] << 32 | word[2])
+					!= own_place(context->place + PAGE + CONTEXT_TIME * 4))
+				wrong("the clock of another context", word[2]);
+			if (context->ran && own_load(word[2]) != context->saved)
+				wrong("another time than its clock had", own_load(word[2]));
+			context->clockReads++;
+		}
 #endif
 		do_command(context, word, &jump, &end);
 		if (jump != 0) {
@@ -1645,13 +1742,23 @@ do_turn(struct small* small, int number)
 	context->seen = now;
 	context->busy = true;
 
+	context->clockReads = 0;
 	each = own_load(words + CONTEXT_EXTRA * 4);
 	if ((each & 0x3f) != 0)
 		do_each_time(context, each & ~0x3fu, (each & 0x3f) * 16);
 	each = own_load(words + CONTEXT_EACH * 4);
 	if ((each & 1) != 0)
 		do_each_time(context, each & ~0xfffu, PAGE / 2 / 4);
+#ifndef I915_CARD
+	/* every engine but the one for protected films */
+	if (context->engine->class != 5) {
+		if (context->clockReads != 3)
+			wrong("the clock is not read again", number);
+		sClocksRead++;
+	}
+#endif
 
+	context->keeps = false;
 	for (turn = 0; turn < TURN && !context->stuck; turn++) {
 		uint64_t jump = 0;
 		bool end = false;
@@ -1686,12 +1793,28 @@ do_turn(struct small* small, int number)
 			context->inBatch = false;
 			sCounts.batches++;
 		} else if (jump != 0) {
-			if (!context->inBatch)
+			if (!context->inBatch) {
 				context->batchHasTree = (word[0] & 1 << 8) != 0;
+#ifndef I915_CARD
+				/* the jobs of programs are the only ones on this engine with a tree */
+				if (IS_SAFE_WAY && context->batchHasTree
+						&& context->engine->class == 0) {
+					if (!context->forgot)
+						wrong("a job starts with old addresses", number);
+					sForgetsFirst++;
+				}
+#endif
+				context->forgot = false;
+			}
 			context->inBatch = true;
 			context->batch = jump;
 		}
 	}
+
+#ifndef I915_CARD
+	context->keeps = sKeepsEngines && turn == TURN && context->inBatch
+		&& !context->stuck;
+#endif
 
 	/* the driver looks here how long a job ran */
 	now = clock_ticks();
@@ -1701,6 +1824,14 @@ do_turn(struct small* small, int number)
 	own_store(words + CONTEXT_TIME * 4, context->time);
 	own_store(words + (CONTEXT_TIME + 2) * 4, 0);
 	own_store(words + CONTEXT_HEAD * 4, head);
+	context->saved = context->time;
+	context->ran = true;
+#ifndef I915_CARD
+	if (context->leaving && (context->stuck || !context->inBatch)) {
+		context->leaving = context->enabled = false;
+		send_event(small, LETTER_MODE_DONE, number, 0, 2);
+	}
+#endif
 	if (context->stuck) {
 		/* the program did what it may not: its context goes, and the driver hears */
 		context->inBatch = false;
@@ -1713,6 +1844,35 @@ do_turn(struct small* small, int number)
 
 #ifdef I915_CARD
 #include "xe_card_i915.c"
+#else
+/*	Whether a context can have its engine. One that keeps it is thrown off after so long
+	as xe says without being asked, 640 ms, when the small processor may do that. */
+static bool
+gets_engine(struct small* small, int number)
+{
+	struct context* context = &small->contexts[number];
+	int i;
+
+	for (i = 0; i < small->count; i++) {
+		struct context* other = &small->contexts[i];
+
+		if (i == number || !other->known || !other->enabled || other->stuck
+				|| !other->keeps || other->engine != context->engine)
+			continue;
+		if (!context->rung)
+			return false;
+		if (context->waits == 0)
+			context->waits = clock_ticks();
+		if (small->keepsEngines
+				|| clock_ticks() - context->waits < 640 * 19200ull)
+			return false;
+		other->stuck = true;
+		other->inBatch = other->keeps = false;
+		send_event(small, LETTER_RESET, i, 0, 1);
+	}
+	context->waits = 0;
+	return true;
+}
 #endif
 
 
@@ -1757,7 +1917,8 @@ small_main(void* _small)
 		for (i = 0; small->on && i < small->count; i++) {
 			if (small->contexts[i].known && small->contexts[i].enabled) {
 				runs = true;
-				any |= do_turn(small, i);
+				if (gets_engine(small, i))
+					any |= do_turn(small, i);
 			}
 		}
 #endif
@@ -1870,6 +2031,13 @@ xe_card_is_arc_a(void)
 	const char* card = getenv("CARD");
 
 	return card != NULL && card[0] == 'a';
+}
+
+
+int
+xe_card_is_safe_way(void)
+{
+	return !xe_card_is_arc_a();
 }
 
 
@@ -2028,6 +2196,9 @@ plug(const struct model* model)
 	memset(&sCounts, 0, sizeof(sCounts));
 	memset(sWaiting, 0, sizeof(sWaiting));
 	memset(sReasons, 0, sizeof(sReasons));
+#ifndef I915_CARD
+	sRanges = sForgetsAll = sClocksRead = sForgetsFirst = 0;
+#endif
 	sRings = false;
 	*(uint32_t*)&sConfig[BRIDGE][0x00] = (uint32_t)model->bridge << 16 | 0x8086;
 	*(uint32_t*)&sConfig[BRIDGE][0x08] = 0x06000000;
@@ -2120,6 +2291,17 @@ xe_card_expect_faults(int yes)
 }
 
 
+#ifndef I915_CARD
+void
+xe_card_keep_engines(int yes)
+{
+	pthread_mutex_lock(&sLock);
+	sKeepsEngines = yes != 0;
+	pthread_mutex_unlock(&sLock);
+}
+
+
+#endif
 void
 xe_card_count(struct xe_card_counts* counts)
 {
@@ -2149,6 +2331,21 @@ xe_card_show(void)
 		if (sCounts.own > 0 && sCounts.batches >= 40 && sSmallCopies == 0)
 			host_fail("the repair before each copy is not there");
 	}
+	for (i = 0; i < (sModel->hasTwoHalves ? 2 : 1); i++) {
+		/* it hears about sleep at the end of a start; one that is off heard nothing */
+		if (sCounts.batches == 0 || !sSmall[i].on)
+			continue;
+		if (IS_SAFE_WAY ? !sSmall[i].isAwake : !sSmall[i].sleeps)
+			host_fail("the driver said nothing about sleep");
+		if (!IS_SAFE_WAY && get(half_base(i) + SLEEP_IN_PARTS) == 0)
+			host_fail("an Arc A does not sleep in parts");
+	}
+	/* an Arc A keeps what it has */
+	if (!IS_SAFE_WAY && sForgetsAll > 0)
+		host_fail("an Arc A forgets all addresses");
+	fprintf(stderr, "card: forgot all addresses %u times and a range %u times, "
+		"%u jobs that forgot first, %u clocks read again, %u full resets\n",
+		sForgetsAll, sRanges, sForgetsFirst, sClocksRead, sCounts.full_resets);
 #endif
 	for (i = 0; i < CONTEXTS; i++) {
 		known += (sSmall[0].contexts[i].known ? 1 : 0)

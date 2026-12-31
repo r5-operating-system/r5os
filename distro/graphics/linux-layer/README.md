@@ -261,6 +261,7 @@ What is not as on Linux:
 | `r5_xe_support.c` | Small calls that only `xe` needs, and "not there" for what R5 leaves out |
 | `r5_xe_gpu_scheduler.c` | A queue that is stopped stays stopped, also when a letter to the card gets no answer at that moment |
 | `r5_xe_wa.c`, `r5_xe_lrc.c`, `r5_xe_gt.c` | Repairs for Arc A that `i915` has and `xe` does not |
+| `r5_xe_safe.h`, `r5_xe_guc_tlb_inval.c`, `r5_xe_guc_rc.c`, `r5_xe_gt_idle.c`, `r5_xe_guc_ads.c`, `r5_xe_guc_submit.c` | Lunar Lake and Arc B only: the way around faults that have no repair here. All addresses are forgotten each time, the card does not sleep, and after a hang the whole renderer is reset |
 | `r5_xe_exec.c`, `r5_xe_vm.c` | A job does not wait for others to make room; the shell hears "busy" |
 | `*.rules` | R5's own list of faults in the chips. **Not complete** |
 
