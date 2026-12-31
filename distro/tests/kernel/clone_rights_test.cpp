@@ -8,9 +8,9 @@
  * that clone, and a write to it changes the file.
  *
  * It also checks that clones that are allowed still work: for reading, of a
- * file that is open for writing, and of plain memory, also with more rights
- * than the area has now. The file is one the test makes itself. Prints PASS
- * and FAIL lines; the exit code is 1 after a FAIL.
+ * file that is open for writing, of a private mapping, and of plain memory,
+ * also with more rights than the area has now. The file is one the test makes
+ * itself. Prints PASS and FAIL lines; the exit code is 1 after a FAIL.
  *
  * Usage: clone_rights_test [FILE]
  * How to run it: scripts/clone-rights-guest.sh
@@ -81,12 +81,12 @@ make_file(const char* path)
 
 
 static void*
-map_file(const char* path, int openMode, int protection)
+map_file(const char* path, int openMode, int flags)
 {
 	int fd = open(path, openMode);
 	if (fd < 0)
 		return MAP_FAILED;
-	void* address = mmap(NULL, B_PAGE_SIZE, protection, MAP_SHARED, fd, 0);
+	void* address = mmap(NULL, B_PAGE_SIZE, PROT_READ, flags, fd, 0);
 	close(fd);
 	return address;
 }
@@ -95,7 +95,7 @@ map_file(const char* path, int openMode, int protection)
 static void
 test_read_only_file(const char* path)
 {
-	void* address = map_file(path, O_RDONLY, PROT_READ);
+	void* address = map_file(path, O_RDONLY, MAP_SHARED);
 	if (address == MAP_FAILED) {
 		check(false, "map a file that is open for reading");
 		return;
@@ -114,8 +114,21 @@ test_read_only_file(const char* path)
 		delete_area(area);
 	}
 	check(first_byte(path) == kOld, "the file is not changed");
+	munmap(address, B_PAGE_SIZE);
+}
 
-	area = clone_of(address, B_READ_AREA, &clone);
+
+static void
+test_clone_for_reading(const char* path)
+{
+	void* address = map_file(path, O_RDONLY, MAP_SHARED);
+	if (address == MAP_FAILED) {
+		check(false, "map a file that is open for reading again");
+		return;
+	}
+
+	char* clone;
+	area_id area = clone_of(address, B_READ_AREA, &clone);
 	check(area >= 0 && clone[0] == kOld, "a clone for reading works");
 	if (area >= 0) {
 		// a clone of the clone has the same limit
@@ -135,7 +148,7 @@ test_read_only_file(const char* path)
 static void
 test_writable_file(const char* path)
 {
-	void* address = map_file(path, O_RDWR, PROT_READ);
+	void* address = map_file(path, O_RDWR, MAP_SHARED);
 	if (address == MAP_FAILED) {
 		check(false, "map a file that is open for writing");
 		return;
@@ -150,6 +163,31 @@ test_writable_file(const char* path)
 		delete_area(area);
 	}
 	munmap(address, B_PAGE_SIZE);
+}
+
+
+static void
+test_private_mapping(const char* path)
+{
+	// Writing is allowed here: the change stays in memory.
+	void* address = map_file(path, O_RDONLY, MAP_PRIVATE);
+	if (address == MAP_FAILED) {
+		check(false, "make a private mapping");
+		return;
+	}
+	char* clone;
+	area_id area = clone_of(address, B_READ_AREA | B_WRITE_AREA, &clone);
+	check(area >= 0, "a private mapping: a writable clone works");
+	if (area >= 0) {
+		clone[0] = kNew;
+		check(((volatile char*)clone)[0] == kNew,
+			"a private mapping: the clone shows the change");
+		msync(clone, B_PAGE_SIZE, MS_SYNC);
+		delete_area(area);
+	}
+	munmap(address, B_PAGE_SIZE);
+	check(first_byte(path) == kOld,
+		"a private mapping: the file is not changed");
 }
 
 
@@ -183,13 +221,21 @@ int
 main(int argc, char** argv)
 {
 	const char* path = argc > 1 ? argv[1] : "clone_rights_test.data";
-	if (!make_file(path)) {
-		printf("FAIL make %s: %s\n", path, strerror(errno));
-		return 1;
-	}
 
-	test_read_only_file(path);
-	test_writable_file(path);
+	// A new file for each test: a kernel with the fault changes it.
+	static void (*const kTests[])(const char*) = {
+		test_read_only_file,
+		test_clone_for_reading,
+		test_private_mapping,
+		test_writable_file
+	};
+	for (size_t i = 0; i < sizeof(kTests) / sizeof(kTests[0]); i++) {
+		if (!make_file(path)) {
+			printf("FAIL make %s: %s\n", path, strerror(errno));
+			return 1;
+		}
+		kTests[i](path);
+	}
 	test_plain_memory();
 
 	unlink(path);
