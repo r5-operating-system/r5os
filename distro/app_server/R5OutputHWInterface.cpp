@@ -351,6 +351,18 @@ R5OutputHWInterface::_ReadInfo()
 }
 
 
+/*!	Whether the accelerant still shows what SetMode() last put there. Not with
+	_ReadInfo(): _Poll() has to see a cable that was pulled out itself.
+*/
+bool
+R5OutputHWInterface::_StillShown() const
+{
+	r5_display_output_info info;
+	return fActive && fGetOutput != NULL && fGetOutput(fIndex, &info) == B_OK
+		&& info.connected && info.active;
+}
+
+
 bool
 R5OutputHWInterface::_IsListed(const display_mode& mode) const
 {
@@ -540,6 +552,11 @@ R5OutputHWInterface::SetMode(const display_mode& mode)
 		// goes off and the screen leaves the desktop (R5IsConnected()).
 		if (!fInfo.connected || !_IsListed(mode)) {
 			bool wasActive = fActive;
+			// A mode of nobody's list leaves a screen on that works. The off
+			// mode has no clock (r5_head_off_mode()).
+			if (fInfo.connected && fActive && mode.timing.pixel_clock != 0
+				&& _IsListed(fMode))
+				return B_BAD_VALUE;
 			if (fActive)
 				fOutputOff(fIndex);
 			fActive = false;
@@ -560,6 +577,14 @@ R5OutputHWInterface::SetMode(const display_mode& mode)
 		r5_display_output_buffer buffer;
 		memset(&buffer, 0, sizeof(buffer));
 		status_t status = fSetOutputMode(fIndex, &mode, &buffer);
+		if (status != B_OK && _StillShown()) {
+			// Refused, and the old picture stays: so do fMode, the buffers
+			// and the place on the desktop. Retired scanouts wait for the
+			// next mode.
+			syslog(LOG_INFO, "app_server: screen %s: mode not set: %s, the old "
+				"one stays\n", fName, strerror(status));
+			return status;
+		}
 		if (status != B_OK || buffer.bits == NULL) {
 			fActive = false;
 			r5_head_off_mode(&fMode);

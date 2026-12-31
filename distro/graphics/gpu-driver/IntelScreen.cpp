@@ -129,6 +129,7 @@ const gpu_driver_maker kMaker = {
 	"i915",
 	"intel_extreme_screen",
 	0x8086,
+	true,
 	&kI915Core,
 	intel_take,
 	intel_give_back,

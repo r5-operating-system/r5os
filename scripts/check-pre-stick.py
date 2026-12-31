@@ -23,6 +23,7 @@ import hashlib
 import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -579,7 +580,7 @@ def check_p6_boots(commit: str) -> None:
 
 # "INTEL_GPU_SCREEN=FILE plant-m10-stick.sh hang": Intel's own driver, and after
 # "intel-next screen" one start with Intel's own screen code.
-HANG_ALWAYS = ["gpu_maker_core true", "gpu_debug true"]
+HANG_ALWAYS = ["gpu_debug true"]
 # What plant-m10-stick.sh maker, video and hang plant for Intel's own driver, and
 # the line that video, and hang with HANG_VIDEO=1, add.
 INTEL_MAKER = HANG_ALWAYS + ["gpu_present true", "gpu_opengl true",
@@ -593,7 +594,132 @@ SCREEN_SWITCHES = ["gpu_present", "gpu_opengl", "gpu_compositor",
 def screen_start(draws: str) -> list[str]:
     """The settings after "intel-next screen" (true) and "... screen cpu"."""
     return HANG_ALWAYS + [f"{name} {draws}" for name in SCREEN_SWITCHES] + [
-        "gpu_maker_screen true", "gpu_maker_screen_once true"]
+        "gpu_maker_core true", "gpu_maker_screen true", "gpu_maker_screen_once true"]
+
+
+# r5-machine-file on a PC: Login's own rule (MachineFiles.h) for a folder that the
+# person cannot write. It counts the questions, and says no as Login does.
+MACHINE_FILE = r"""
+#include "MachineFiles.h"
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string>
+#include <sys/stat.h>
+#include <unistd.h>
+
+int
+main(int argc, char** argv)
+{
+	const std::string settings = std::string(getenv("R5_SYSTEM_SETTINGS")) + "/";
+	const std::string folder = settings + "kernel/drivers";
+	const bool remove = argc >= 3 && strcmp(argv[1], "--remove") == 0;
+	if (argc < 3 || (!remove && (argc != 3 || strcmp(argv[2], "-") != 0)))
+		return 2;
+	FILE* asked = fopen(getenv("R5_ASKED"), "a");
+	fputs("asked\n", asked);
+	fclose(asked);
+	int result = 0;
+	for (int i = remove ? 2 : 1; i < (remove ? argc : 2); i++) {
+		if (strncmp(argv[i], "kernel/drivers/", 15) != 0
+			|| !is_driver_file_allowed(argv[i] + 15, remove)) {
+			fprintf(stderr, "r5-machine-file: %s: Operation not allowed\n",
+				argv[i]);
+			result = 1;
+			continue;
+		}
+		const std::string file = settings + argv[i];
+		chmod(folder.c_str(), 0755);
+		unlink(file.c_str());
+		if (!remove) {
+			FILE* out = fopen(file.c_str(), "w");
+			for (int c = getchar(); c != EOF; c = getchar())
+				fputc(c, out);
+			fclose(out);
+			chmod(file.c_str(), 0444);
+		}
+		chmod(folder.c_str(), 0555);
+	}
+	return result;
+}
+"""
+
+
+def check_as_administrator(commit: str) -> None:
+    """intel-next as somebody who is not root, right after a start with Intel's own
+    screen code, and what Login refuses. amd-next has the same marks."""
+    stage = ROOT / "generated" / "_pre-stick-administrator"
+    stage.mkdir(parents=True, exist_ok=True)
+    for name, path in (("intel-next", "distro/graphics/boot/intel-next"),
+            ("amd-next", "distro/graphics/boot/amd-next"),
+            ("MachineFiles.h", "distro/users/MachineFiles.h")):
+        (stage / name).write_bytes(blob(commit, path).replace(b"\r\n", b"\n"))
+    (stage / "machine-file.cpp").write_text(MACHINE_FILE, encoding="utf-8",
+        newline="\n")
+    intel = ["intel_extreme_screen_screen_start", "intel_extreme_screen_start_try",
+        "intel_extreme_screen_video_start"]
+    amd = ["radeon_hd_screen_start", "radeon_hd_start_try", "radeon_hd_video_start"]
+    run = stage / "run.sh"
+    run.write_text("\n".join([
+        "#!/bin/sh", "set -u", 'H="$(cd "$(dirname "$0")" && pwd)"', "T=$(mktemp -d)",
+        "trap 'chmod -R u+w $T; rm -rf $T' EXIT", "d=$T/s/kernel/drivers",
+        "[ $(id -u) != 0 ] || { echo 'this needs somebody who is not root'; exit 1; }",
+        "export HOME=$T/home R5_SYSTEM_SETTINGS=$T/s R5_SYSLOG=$T/syslog",
+        "export R5_GRAPHICS=$T/nodes R5_ASKED=$T/asked R5_KERNEL_ADDONS=$T/addons",
+        "mkdir -p $HOME $T/nodes $T/bin $d", ": > $T/syslog",
+        "g++ -Wall -Wextra -Werror -I$H $H/machine-file.cpp "
+        "-o $T/bin/r5-machine-file || exit 1", "export PATH=$T/bin:$PATH",
+        "echo '- drivers/bin/radeon_hd' > $T/s/packages",
+        "printf '%s\\n' " + " ".join(f"'{line}'" for line in HANG_START)
+        + " > $d/intel_extreme", ": > $d/radeon_hd",
+        f"for mark in {' '.join(intel + amd)}; do : > $d/$mark; done",
+        "chmod 444 $d/*", "chmod 555 $d",
+        'echo "== screen"', ": > $T/asked", "sh $H/intel-next screen",
+        'echo "== askedintel"', "cat $T/asked", 'echo "== settings"',
+        "cat $d/intel_extreme",
+        # the same card with marks again, and then the test of sleep
+        "mkdir -p $T/own/bin; : > $T/own/bin/r5-screen-test",
+        "chmod 755 $d",
+        f"for mark in {' '.join(intel)}; do : > $d/$mark; done",
+        "chmod 555 $d", 'echo "== sleep"', "R5_NON_PACKAGED=$T/own sh $H/intel-next sleep",
+        'echo "== sleepsettings"', "cat $d/intel_extreme",
+        'echo "== amd"', ": > $T/asked", "sh $H/amd-next amd",
+        'echo "== askedamd"', "cat $T/asked",
+        'echo "== left"', "ls $d",
+        'echo "== refused"',
+        "for target in kernel/drivers/other_start "
+        "kernel/drivers/radeon_hd_/../../x_start kernel/drivers/radeon_hd_start_other "
+        "network/x_start; do r5-machine-file --remove $target 2>&1; done",
+        "echo text | r5-machine-file kernel/drivers/radeon_hd_screen_start - 2>&1",
+        'echo "== end"']) + "\n", encoding="utf-8", newline="\n")
+    path = wsl(f"wslpath -u '{run}'").strip()
+    out = wsl(f"sh '{path}'")
+
+    def part(name: str) -> list[str]:
+        return out.split(f"== {name}\n", 1)[1].split("== ", 1)[0].splitlines()
+
+    if part("screen")[:1] != ["In the next start the card renders."]:
+        die(f"intel-next screen, not as root: {part('screen')}")
+    if part("settings") != screen_start("true"):
+        die(f"intel-next screen, not as root, writes {part('settings')}")
+    if not part("sleep") or not part("sleep")[0].startswith("In the next start: sign"):
+        die(f"intel-next sleep, not as root: {part('sleep')}")
+    if part("sleepsettings") != screen_start("true") + ["gpu_screen_test true",
+            "gpu_screen_sleep true"]:
+        die(f"intel-next sleep, not as root, writes {part('sleepsettings')}")
+    if part("amd") != ["The next start is with AMD's own driver. Restart now."]:
+        die(f"amd-next amd, not as root: {part('amd')}")
+    if part("left") != ["intel_extreme", "radeon_hd"]:
+        die(f"marks that stay, not as root: {part('left')}")
+    for name in ("askedintel", "askedamd"):
+        # the settings, and all marks together
+        if len(part(name)) != 2:
+            die(f"questions for an administrator ({name}): {part(name)}")
+    refused = part("refused")
+    if len(refused) != 5 or any("Operation not allowed" not in line
+            for line in refused):
+        die(f"Login does not refuse: {refused}")
+    print("not as root ok: the marks go with one Yes, and nothing else does")
 
 
 def check_intel_next(commit: str) -> None:
@@ -814,12 +940,29 @@ def check_amd_maker(commit: str) -> None:
     print("amd, amd-flips and amd-default settings ok")
 
 
+def maker_is_default(commit: str, vendor: int, device: int) -> bool:
+    """The answer of r5_gpu_maker.h itself, which the drivers get too."""
+    with tempfile.TemporaryDirectory() as folder:
+        for path in ("distro/graphics/headers/private/r5gpu/r5_gpu_maker.h",
+                "distro/graphics/headers/private/r5gpu/r5_gpu_cards.h",
+                "scripts/start-host/SupportDefs.h"):
+            (Path(folder) / Path(path).name).write_bytes(blob(commit, path))
+        (Path(folder) / "ask.cpp").write_text('#include "r5_gpu_maker.h"\n'
+            "#include <stdio.h>\n"
+            "int main() { puts(r5_gpu_maker_is_default("
+            f'{vendor:#x}, {device:#x}) ? "on" : "off"); }}\n')
+        answer = wsl(f"d=$(wslpath -u '{folder}'); p=$(mktemp); "
+            'g++ -std=c++17 -I"$d" "$d/ask.cpp" -o "$p" && "$p"; e=$?; rm -f "$p"; exit $e')
+    if answer.split()[-1:] not in (["on"], ["off"]):
+        die(f"r5_gpu_maker.h does not answer: {answer}")
+    return answer.split()[-1] == "on"
+
+
 def check_amd_default(commit: str, out: str, iso_wsl: str) -> None:
     """The stick tests what users get: the driver of the package, on by the table,
     with its firmware, and nothing that hides radeon_hd or puts another amd_gpu in
     its place."""
-    table = blob(commit, "distro/graphics/headers/private/r5gpu/r5_gpu_maker.h").decode()
-    if "{ 0x1002, 0x15e7, true, true }" not in table:
+    if not maker_is_default(commit, 0x1002, 0x15e7):
         die("AMD's own driver is not on by default (r5_gpu_maker.h)")
     left = f"{out}/left"
     for name in ("system/settings/packages",
@@ -1393,6 +1536,7 @@ def main() -> int:
     check_perf1_boots(commit)
     check_p6_boots(commit)
     check_intel_next(commit)
+    check_as_administrator(commit)
     check_maker(commit)
     check_two_copies()
     check_amd_maker(commit)

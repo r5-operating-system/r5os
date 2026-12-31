@@ -32,11 +32,14 @@ remove_file(const char* path)
 // #pragma mark -
 
 
-StartCheck::StartCheck(const char* driver, const char* folder,
+StartCheck::StartCheck(const char* driver, const char* folder, uint16 vendor,
+	uint16 device,
 	const char* const* firmware, int32 firmwareCount, const char* maker,
 	const char* version, int64 boot)
 	:
 	fDriver(driver),
+	fVendor(vendor),
+	fDevice(device),
 	fFirmware(firmware),
 	fFirmwareCount(firmwareCount),
 	fMaker(maker),
@@ -67,7 +70,8 @@ status_t
 StartCheck::Begin(bool once)
 {
 	static_assert(sizeof(fText) == R5_START_MARK_SIZE, "one size for a mark");
-	r5_start_mark_text(fText, fVersion, fFirmware, fFirmwareCount, fMaker);
+	r5_start_mark_text(fText, fVersion, fVendor, fDevice, fFirmware, fFirmwareCount,
+		fMaker);
 
 	int64 boot = 0;
 	char why[128];

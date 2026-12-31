@@ -6,9 +6,10 @@
 
 /*!	Starts a maker's core under R5's shell and gives programs its node. The settings
 	of the screen's driver decide: "gpu_maker_core true". Without that line it is on for
-	the cards of r5_gpu_maker.h that say so. "gpu false" turns it off
-	everywhere. The engines for video stay off until they also say "gpu_maker_video
-	true", and after a start with them that did not end well (VideoStart.h).
+	the cards that r5_gpu_maker.h says. "gpu false" turns it off
+	everywhere. That file also says for which cards the engines for video are on;
+	"gpu_maker_video" decides otherwise. They stay off after a start with them that did
+	not end well (VideoStart.h).
 
 	Where the core has the screens too (Screen.cpp), the picture of the computer's
 	firmware is gone once it starts. "gpu_maker_screen false" leaves the screens alone.
@@ -205,7 +206,7 @@ keep_result_thread(void* _status)
 }
 
 
-/*!	Settings, Display says from this why the processor draws.
+/*!	Settings, Display says from this why the processor renders.
 */
 static void
 keep_result(status_t status)
@@ -324,8 +325,8 @@ start_thread(void* /*data*/)
 
 	snprintf(sVideoMark, sizeof(sVideoMark),
 		"/boot/system/settings/kernel/drivers/%s_video_start", kMaker.marks);
-	VideoStart videoStart(kMaker.name, sVideoMark, kFolders,
-		B_COUNT_OF(kFolders), kMaker.firmware, get_haiku_revision());
+	VideoStart videoStart(kMaker.name, sVideoMark, sFound.vendor, sFound.device,
+		kFolders, B_COUNT_OF(kFolders), kMaker.firmware, get_haiku_revision());
 
 	lx_haiku_stack_fill();
 	int answer = kMaker.start(videoStart.Begin(sVideo), sScreen, &sCore);
@@ -651,7 +652,7 @@ init_driver()
 #endif
 	sDevices[count] = NULL;
 	if (sDraws) {
-		dprintf("%s: the maker's core draws on %04x:%04x, /dev/%s\n",
+		dprintf("%s: the maker's core renders on %04x:%04x, /dev/%s\n",
 			kMaker.name, sFound.vendor, sFound.device, kMaker.gpu_node);
 	} else {
 		dprintf("%s: the engines of %04x:%04x do not run, programs render in "

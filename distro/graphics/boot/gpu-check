@@ -5,7 +5,7 @@
 # The stick that asks whether the graphics card maker's own driver can be on by
 # default, planted by "plant-m10-stick.sh hang". The same command in each of the
 # three starts; it knows which one it is.
-#   1  hangs the card a few times while a window draws (r5-gpu-hang)
+#   1  hangs the card a few times while a window renders (r5-gpu-hang)
 #   2  looks how the restart went
 #   3  looks how the power off went
 # "gpu-check video" hangs the engine for video too, where that is on.
@@ -67,10 +67,10 @@ went() {
 
 say "gpu-check, start $start of 3, $(date)"
 running=1
-if [ -e "$node" ] && grep -aq "the maker's core draws on" "$log"; then
+if [ -e "$node" ] && grep -aq "the maker's core renders on" "$log"; then
 	running=0
 fi
-check $running "the maker's own driver draws"
+check $running "the maker's own driver renders"
 
 # clocks, temperatures and load, before anything else runs
 r5gpuinfo 2>&1 | grep sensor | while read -r line; do say "$line"; done

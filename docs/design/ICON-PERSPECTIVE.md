@@ -842,3 +842,13 @@ Eight programs in `/boot/system/servers` still had the general application icon.
 **Chosen: A1, C2, D1, E2 and F1.** airplay_deskbar and bluetooth_deskbar stay as they are (owner): in the Deskbar they are symbols.
 
 ![Chosen](icon-perspective/servers-last.png)
+
+## 35. Fonts, e-books, old Office files and Recovery (29 Dec 2026)
+
+The owner asked which icons are still missing, with Windows beside it. These had none: fonts, e-books, DOC, XLS and PPT, and the program Recovery.
+
+![Round 1](icon-perspective/file-types-round1.png)
+
+**Chosen: F2**, the A of the Fonts folder on a sheet with a label, **E1**, the thick book, **A**, a sheet of its own for each Office type, **and H3**, the drive with the arrow back.
+
+`scripts/generate-file-type-icons.py` writes them (`docs/ICONS.md`).

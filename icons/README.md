@@ -60,6 +60,7 @@ also names the icons with a part of a Haiku icon in them.
 | `notifications` | Notifications |
 | `printers` | Printers, and a printer in Tracker |
 | `quickpreview` | Quick Preview |
+| `recovery` | Recovery |
 | `remotedesktop` | RemoteDesktop |
 | `shortcuts` | Shortcuts |
 | `sounds` | Sounds |
@@ -115,6 +116,13 @@ also names the icons with a part of a Haiku icon in them.
 | `archive-xz` | XZ archive |
 | `archive-zip` | ZIP archive |
 | `archive-zst` | Zstandard archive |
+| `document-doc` | An old Word document (.doc) |
+| `document-ppt` | An old PowerPoint presentation (.ppt) |
+| `document-xls` | An old Excel spreadsheet (.xls) |
+| `e-book` | An e-book (.epub) |
+| `font-otf` | An OpenType font |
+| `font-ttf` | A TrueType font |
+| `font-woff` | A web font (.woff and .woff2) |
 | `package-hpkg` | A package (.hpkg) |
 | `package-software` | A software package |
 | `video-file` | A video file |
