@@ -23,5 +23,9 @@ enum {
 status_t load_cover(const entry_ref& song, const entry_ref* image,
 	const BMessenger& target);
 
+// Waits for the threads that still read one; they stop at the next step. For
+// the end of the program, when no window can ask for a cover any more.
+void quit_cover_loads();
+
 
 #endif	// COVER_LOADER_H

@@ -17,6 +17,7 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include <math.h>
+#include <string.h>
 
 #include <String.h>
 // SPDX-SnippetEnd
@@ -99,8 +100,10 @@ DurationView::MinSize()
 {
 	BSize size;
 	char string[64];
-	duration_to_string(int32(fDuration / 1000000LL), string, sizeof(string));
-	// The widest it gets, so the seek line keeps its place.
+	// The widest it gets, so the seek line keeps its place. The length of a
+	// stream is not known: there the time that has passed is the longest.
+	duration_to_string(int32(max_c(fPosition, fDuration) / 1000000LL), string,
+		sizeof(string));
 	BString widest(string);
 	if (fMode != kTimeElapsed)
 		widest.Prepend(B_UTF8_MINUS);
@@ -130,19 +133,38 @@ DurationView::TimeDuration()
 // #pragma mark -
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	How many digits a time has, so that the width follows only when that
+	changes.
+*/
+static size_t
+time_length(bigtime_t time)
+{
+	char string[64];
+	duration_to_string(int32(time / 1000000LL), string, sizeof(string));
+	return strlen(string);
+}
+
+
 void
 DurationView::Update(bigtime_t position, bigtime_t duration)
 {
 	if (position == fPosition && duration == fDuration)
 		return;
 
+	const bigtime_t longest = max_c(fPosition, fDuration);
+	const bool newLength = duration != fDuration;
 	fPosition = position;
-	if (fDuration != duration) {
-		fDuration = duration;
+	fDuration = duration;
+	if (newLength || (position > duration
+			&& time_length(position) != time_length(longest))) {
 		InvalidateLayout();
 	}
 	_Update();
 }
+// SPDX-SnippetEnd
 
 
 void

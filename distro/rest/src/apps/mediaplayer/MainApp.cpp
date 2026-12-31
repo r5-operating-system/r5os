@@ -30,6 +30,11 @@
 #include "Playlist.h"
 #include "Settings.h"
 #include "SettingsWindow.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "CoverLoader.h"
+// SPDX-SnippetEnd
 
 
 #undef B_TRANSLATION_CONTEXT
@@ -78,6 +83,13 @@ MainApp::MainApp()
 
 MainApp::~MainApp()
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Every window is gone, so no new one starts.
+	quit_cover_loads();
+	// SPDX-SnippetEnd
+
 	delete fOpenFilePanel;
 	delete fSaveFilePanel;
 }
@@ -111,13 +123,7 @@ MainApp::QuitRequested()
 	// SPDX-License-Identifier: MIT
 	// The controls in full screen are a window that never quits by itself
 	// either.
-	for (int32 i = 0; i < CountWindows(); i++) {
-		MainWin* playerWindow = dynamic_cast<MainWin*>(WindowAt(i));
-		if (playerWindow != NULL && playerWindow->Lock()) {
-			playerWindow->QuitFullScreenBar();
-			playerWindow->Unlock();
-		}
-	}
+	_SetPlayersQuitting(true);
 	// SPDX-SnippetEnd
 
 	// Note: This needs to be done here, SettingsWindow::QuitRequested()
@@ -130,8 +136,32 @@ MainApp::QuitRequested()
 	// store the current file panel ref in the global settings
 	Settings::Default()->SetFilePanelFolder(fLastFilePanelFolder);
 
-	return BApplication::QuitRequested();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	const bool quit = BApplication::QuitRequested();
+	if (!quit)
+		_SetPlayersQuitting(false);
+	return quit;
+	// SPDX-SnippetEnd
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+MainApp::_SetPlayersQuitting(bool quitting)
+{
+	for (int32 i = 0; i < CountWindows(); i++) {
+		MainWin* playerWindow = dynamic_cast<MainWin*>(WindowAt(i));
+		if (playerWindow != NULL && playerWindow->Lock()) {
+			playerWindow->SetQuitting(quitting);
+			playerWindow->Unlock();
+		}
+	}
+}
+// SPDX-SnippetEnd
 
 
 MainWin*

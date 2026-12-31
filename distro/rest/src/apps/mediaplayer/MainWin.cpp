@@ -331,6 +331,7 @@ MainWin::MainWin(bool isFirstWindow, BMessage* message)
 	fFullScreenBar = NULL;
 	fShowPeakMeter = false;
 	fEnabledButtons = 0;
+	fQuitting = false;
 	// SPDX-SnippetEnd
 	// Handle window position and size depending on whether this is the
 	// first window or not. Use the window size from the window that was
@@ -3035,7 +3036,7 @@ MainWin::_ShowIfNeeded()
 void
 MainWin::_ShowFullscreenControls(bool show)
 {
-	if (fShowsFullscreenControls == show)
+	if (fShowsFullscreenControls == show || (show && fQuitting))
 		return;
 
 	if (show && fFullScreenBar == NULL) {
@@ -3060,6 +3061,18 @@ MainWin::_ShowFullscreenControls(bool show)
 		fFullScreenBar->Leave();
 		fVideoView->SetSubTitleMaxBottom(fVideoView->Bounds().bottom);
 	}
+}
+
+
+/*!	The program wants to quit. The bar never agrees to that, so it goes, and a
+	move of the mouse makes no new one, until a window has refused to quit.
+*/
+void
+MainWin::SetQuitting(bool quitting)
+{
+	fQuitting = quitting;
+	if (quitting)
+		QuitFullScreenBar();
 }
 
 

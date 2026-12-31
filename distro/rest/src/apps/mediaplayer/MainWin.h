@@ -86,6 +86,7 @@ public:
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
 			void				QuitFullScreenBar();
+			void				SetQuitting(bool quitting);
 			// SPDX-SnippetEnd
 
 	virtual	BHandler*			ResolveSpecifier(BMessage* message, int32 index,
@@ -272,6 +273,7 @@ private:
 				// NULL until the controls are first shown in full screen
 			bool				fShowPeakMeter;
 			uint32				fEnabledButtons;
+			bool				fQuitting;
 // SPDX-SnippetEnd
 
 	static	int					sNoVideoWidth;
