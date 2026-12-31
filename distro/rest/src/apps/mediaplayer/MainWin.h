@@ -149,6 +149,7 @@ private:
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 			void				_UpdateScreenHold(uint32 state);
+			void				_UpdateHDR();
 
 			// "Play on" (docs/design/CHROMECAST.md)
 			bool				_GetCastRef(entry_ref& ref);

@@ -15,6 +15,16 @@ void amd_card_unplug(void);
 int amd_card_has_screen(void);
 /* REST=1: the driver only brings the card to rest, as when the computer goes off */
 int amd_card_only_rests(void);
+/*	SLEEP in the environment: the computer sleeps, a few times. 1: S3, where the card
+	loses its power, 2: S0ix, where it does not. */
+int amd_card_sleeps(void);
+/* whether amdgpu can do that with this kind */
+bool amd_card_can_sleep(bool idle);
+/*	Its registers are as after the start of the computer: it had a reset, or, with
+	"memory", no power, and then its own memory is gone too. */
+void amd_card_forgets(bool memory);
+/* true: amdgpu gives such a card a reset before every sleep */
+bool amd_card_is_reset(void);
 /* BROKEN=1: the video engine does not answer, so the start fails near its end */
 int amd_card_is_broken(void);
 /*	NO_COPIES=1: the ring that copies answers, but does no job. Linux only writes

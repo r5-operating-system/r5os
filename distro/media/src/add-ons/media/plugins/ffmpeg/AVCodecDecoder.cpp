@@ -335,6 +335,7 @@ AVCodecDecoder::Setup(media_format* ioEncodedFormat, const void* infoBuffer,
 	fFrame = 0;
 	fNextPictureTime = 0;
 	fLastPictureTime = AV_NOPTS_VALUE;
+	fHDR.Unset();
 // SPDX-SnippetEnd
 
 	fIsAudio = (ioEncodedFormat->type == B_MEDIA_ENCODED_AUDIO);
@@ -563,8 +564,16 @@ AVCodecDecoder::_ReadPicture(decoder_picture_request* request)
 	}
 
 	request->header = fHeader;
+	// The Graphics Kit gets the colors of an HDR film as a table.
+	AVBufferRef* table = NULL;
+	if (fHDR.SetTo(fRawDecodedPicture)
+		&& DecodedPicture::IsSupported(fFinishedPicture)) {
+		table = fHDR.Table(DecodedPicture::SampleFormat(fFinishedPicture));
+		if (table == NULL)
+			return B_NO_MEMORY;
+	}
 	status_t status = DecodedPicture::Get(fFinishedPicture, fOutputAspect,
-		request->picture);
+		request->picture, table);
 	if (status != B_NOT_SUPPORTED)
 		return status;
 
@@ -2176,6 +2185,12 @@ AVCodecDecoder::_LoadNextChunkIfNeededAndAssignStartTime()
 		fTempPacket->flags = data->flags;
 		fTempPacket->duration = data->duration;
 		fTempPacket->pos = data->pos;
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		if (!fIsAudio)
+			fHDR.SetFileColors(*colors_of_packet(&chunkMediaHeader));
+// SPDX-SnippetEnd
 	}
 
 #ifdef LOG_STREAM_TO_FILE
@@ -2443,6 +2458,11 @@ status_t
 AVCodecDecoder::_ConvertPicture(const AVFrame* picture, uint8_t* target,
 	int bytesPerRow, int width, int height, AVPixelFormat format)
 {
+	if (fHDR.SetTo(fRawDecodedPicture)) {
+		return _ConvertHDRPicture(picture, target, bytesPerRow, width, height,
+			format);
+	}
+
 	// A new one when the size or the format of the picture is not the last one
 	fSwsContext = sws_getCachedContext(fSwsContext, picture->width,
 		picture->height, (AVPixelFormat)picture->format, width, height,
@@ -2464,6 +2484,43 @@ AVCodecDecoder::_ConvertPicture(const AVFrame* picture, uint8_t* target,
 		picture->height, fPostProcessedDecodedPicture->data,
 		fPostProcessedDecodedPicture->linesize);
 	return B_OK;
+}
+
+
+/*!	An HDR film for an ordinary screen. libswscale has no fast way for it. */
+status_t
+AVCodecDecoder::_ConvertHDRPicture(const AVFrame* picture, uint8_t* target,
+	int bytesPerRow, int width, int height, AVPixelFormat format)
+{
+	if (width == picture->width && height == picture->height
+		&& format == AV_PIX_FMT_BGR0) {
+		return fHDR.Convert(picture, target, bytesPerRow);
+	}
+
+	// Another size or color space comes after it.
+	AVFrame* converted = av_frame_alloc();
+	if (converted == NULL)
+		return B_NO_MEMORY;
+	converted->format = AV_PIX_FMT_BGR0;
+	converted->width = picture->width;
+	converted->height = picture->height;
+	status_t status = av_frame_get_buffer(converted, 0) == 0
+		? fHDR.Convert(picture, converted->data[0], converted->linesize[0])
+		: B_NO_MEMORY;
+	if (status == B_OK) {
+		fSwsContext = sws_getCachedContext(fSwsContext, converted->width,
+			converted->height, AV_PIX_FMT_BGR0, width, height, format,
+			SWS_FAST_BILINEAR, NULL, NULL, NULL);
+		if (fSwsContext != NULL) {
+			uint8_t* const targets[4] = {target};
+			const int targetBytes[4] = {bytesPerRow};
+			sws_scale(fSwsContext, converted->data, converted->linesize, 0,
+				converted->height, targets, targetBytes);
+		} else
+			status = B_NOT_SUPPORTED;
+	}
+	av_frame_free(&converted);
+	return status;
 }
 // SPDX-SnippetEnd
 

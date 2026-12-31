@@ -1,4 +1,4 @@
-/*	$OpenBSD: ieee80211_node.c,v 1.209 2026/02/06 16:27:46 stsp Exp $	*/
+/*	$OpenBSD: ieee80211_node.c,v 1.218 2026/12/01 11:58:10 stsp Exp $	*/
 /*	$NetBSD: ieee80211_node.c,v 1.14 2004/05/09 09:18:47 dyoung Exp $	*/
 
 /*-
@@ -60,6 +60,11 @@
 
 struct ieee80211_node *ieee80211_node_alloc(struct ieee80211com *);
 void ieee80211_node_free(struct ieee80211com *, struct ieee80211_node *);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void ieee80211_input_ba_gap_timeout(void *);
+// SPDX-SnippetEnd
 void ieee80211_node_copy(struct ieee80211com *, struct ieee80211_node *,
     const struct ieee80211_node *);
 void ieee80211_choose_rsnparams(struct ieee80211com *);
@@ -91,6 +96,7 @@ void ieee80211_node_join_rsn(struct ieee80211com *, struct ieee80211_node *);
 void ieee80211_node_join_11g(struct ieee80211com *, struct ieee80211_node *);
 void ieee80211_node_leave_ht(struct ieee80211com *, struct ieee80211_node *);
 void ieee80211_node_leave_vht(struct ieee80211com *, struct ieee80211_node *);
+void ieee80211_node_leave_he(struct ieee80211com *, struct ieee80211_node *);
 void ieee80211_node_leave_rsn(struct ieee80211com *, struct ieee80211_node *);
 void ieee80211_node_leave_11g(struct ieee80211com *, struct ieee80211_node *);
 void ieee80211_node_leave_pwrsave(struct ieee80211com *,
@@ -342,7 +348,7 @@ ieee80211_ess_setwpaparms(struct ieee80211com *ic, struct ieee80211_ess *ess,
 	ess->flags |= IEEE80211_F_RSNON;
 
 	if (ess->rsnakms &
-	    (IEEE80211_AKM_8021X|IEEE80211_WPA_AKM_SHA256_8021X))
+	    (IEEE80211_AKM_8021X|IEEE80211_AKM_SHA256_8021X))
 		ess->flags |= IEEE80211_JOIN_8021X;
 
 	return ENETRESET;
@@ -407,7 +413,8 @@ ieee80211_add_ess(struct ieee80211com *ic, struct ieee80211_join *join)
 	if (join->i_flags & IEEE80211_JOIN_WPA) {
 		if (join->i_wpaparams.i_enabled) {
 			if (!(ic->ic_caps & IEEE80211_C_RSN)) {
-				free(ess, M_DEVBUF, sizeof(*ess));
+				if (new)
+					free(ess, M_DEVBUF, sizeof(*ess));
 				return ENODEV;
 			}
 			ieee80211_ess_setwpaparms(ic, ess,
@@ -425,7 +432,8 @@ ieee80211_add_ess(struct ieee80211com *ic, struct ieee80211_join *join)
 	} else if (join->i_flags & IEEE80211_JOIN_NWKEY) {
 		if (join->i_nwkey.i_wepon) {
 			if (!(ic->ic_caps & IEEE80211_C_WEP)) {
-				free(ess, M_DEVBUF, sizeof(*ess));
+				if (new)
+					free(ess, M_DEVBUF, sizeof(*ess));
 				return ENODEV;
 			}
 			ieee80211_ess_setnwkeys(ess, &join->i_nwkey);
@@ -943,14 +951,11 @@ ieee80211_create_ibss(struct ieee80211com* ic, struct ieee80211_channel *chan)
 		printf("%s: creating ibss\n", ifp->if_xname);
 	ic->ic_flags |= IEEE80211_F_SIBSS;
 	ni->ni_chan = chan;
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 jmgasper
-	// SPDX-License-Identifier: MIT
 	if ((ic->ic_flags & IEEE80211_F_HEON) && IEEE80211_CHAN_HE(chan))
 		mode = IEEE80211_MODE_11AX;
-	else if ((ic->ic_flags & IEEE80211_F_VHTON) && IEEE80211_IS_CHAN_5GHZ(chan))
+	else if ((ic->ic_flags & IEEE80211_F_VHTON) &&
+	    IEEE80211_IS_CHAN_5GHZ(chan) && IEEE80211_IS_CHAN_AC(chan))
 		mode = IEEE80211_MODE_11AC;
-	// SPDX-SnippetEnd
 	else if (ic->ic_flags & IEEE80211_F_HTON)
 		mode = IEEE80211_MODE_11N;
 	else {
@@ -978,11 +983,12 @@ ieee80211_create_ibss(struct ieee80211com* ic, struct ieee80211_channel *chan)
 	}
 	ieee80211_setmode(ic, mode);
 	/* Pick an appropriate mode for supported legacy rates. */
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 jmgasper
-	// SPDX-License-Identifier: MIT
-	if (ic->ic_curmode == IEEE80211_MODE_11AC ||
-	    ic->ic_curmode == IEEE80211_MODE_11AX) {
+	if (ic->ic_curmode == IEEE80211_MODE_11AX) {
+		if (IEEE80211_IS_CHAN_5GHZ(chan))
+			mode = IEEE80211_MODE_11A;
+		else
+			mode = IEEE80211_MODE_11G;
+	} else if (ic->ic_curmode == IEEE80211_MODE_11AC) {
 		mode = IEEE80211_MODE_11A;
 	} else if (ic->ic_curmode == IEEE80211_MODE_11N) {
 		if (IEEE80211_IS_CHAN_5GHZ(chan))
@@ -992,7 +998,6 @@ ieee80211_create_ibss(struct ieee80211com* ic, struct ieee80211_channel *chan)
 	} else {
 		mode = ic->ic_curmode;
 	}
-	// SPDX-SnippetEnd
 	ni->ni_rates = ic->ic_sup_rates[mode];
 	ni->ni_txrate = 0;
 	IEEE80211_ADDR_COPY(ni->ni_macaddr, ic->ic_myaddr);
@@ -1142,6 +1147,8 @@ ieee80211_match_bss(struct ieee80211com *ic, struct ieee80211_node *ni,
 	if ((ic->ic_flags & IEEE80211_F_DESBSSID) &&
 	    !IEEE80211_ADDR_EQ(ic->ic_des_bssid, ni->ni_bssid))
 		fail |= IEEE80211_NODE_ASSOCFAIL_BSSID;
+	if (ni->ni_flags & IEEE80211_NODE_CSA)
+		fail |= IEEE80211_NODE_ASSOCFAIL_CSA;
 
 	if (ic->ic_flags & IEEE80211_F_RSNON) {
 		/*
@@ -2024,6 +2031,26 @@ ieee80211_node_set_timeouts(struct ieee80211_node *ni)
 	    ieee80211_node_addba_request_tid7, ni);
 	for (i = 0; i < nitems(ni->ni_addba_req_intval); i++)
 		ni->ni_addba_req_intval[i] = 1;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	/*
+	 * ieee80211_node_copy() writes over the timers of the agreements. One
+	 * that is due and waits for the lock would then have no function.
+	 */
+	for (i = 0; i < nitems(ni->ni_rx_ba); i++) {
+		ni->ni_rx_ba[i].ba_ni = ni;
+		timeout_set(&ni->ni_rx_ba[i].ba_to, ieee80211_rx_ba_timeout,
+		    &ni->ni_rx_ba[i]);
+		timeout_set(&ni->ni_rx_ba[i].ba_gap_to,
+		    ieee80211_input_ba_gap_timeout, &ni->ni_rx_ba[i]);
+	}
+	for (i = 0; i < nitems(ni->ni_tx_ba); i++) {
+		ni->ni_tx_ba[i].ba_ni = ni;
+		timeout_set(&ni->ni_tx_ba[i].ba_to, ieee80211_tx_ba_timeout,
+		    &ni->ni_tx_ba[i]);
+	}
+	// SPDX-SnippetEnd
 }
 
 void
@@ -2293,8 +2320,12 @@ ieee80211_node_tx_ba_clear(struct ieee80211_node *ni, int tid)
 	struct ieee80211_tx_ba *ba = &ni->ni_tx_ba[tid];
 
 	if (ba->ba_state != IEEE80211_BA_INIT) {
-		if (timeout_pending(&ba->ba_to))
-			timeout_del(&ba->ba_to);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		/* also when it is due and waits for the lock: not pending then */
+		timeout_del(&ba->ba_to);
+		// SPDX-SnippetEnd
 		ba->ba_state = IEEE80211_BA_INIT;
 	}
 }
@@ -2307,10 +2338,32 @@ ieee80211_ba_del(struct ieee80211_node *ni)
 	for (tid = 0; tid < nitems(ni->ni_rx_ba); tid++) {
 		struct ieee80211_rx_ba *ba = &ni->ni_rx_ba[tid];
 		if (ba->ba_state != IEEE80211_BA_INIT) {
-			if (timeout_pending(&ba->ba_to))
-				timeout_del(&ba->ba_to);
-			if (timeout_pending(&ba->ba_gap_to))
-				timeout_del(&ba->ba_gap_to);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			/*
+			 * Also when they are due and wait for the lock: such a
+			 * timer is not pending, but it still runs.
+			 */
+			timeout_del(&ba->ba_to);
+			timeout_del(&ba->ba_gap_to);
+			// SPDX-SnippetEnd
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Stefan Sperling <stsp@openbsd.org>
+// SPDX-License-Identifier: BSD-3-Clause
+			if (ba->ba_buf != NULL) {
+				int i;
+
+				for (i = 0; i < IEEE80211_BA_MAX_WINSZ; i++)
+					m_freem(ba->ba_buf[i].m);
+				free(ba->ba_buf, M_DEVBUF,
+				    IEEE80211_BA_MAX_WINSZ *
+				    sizeof(*ba->ba_buf));
+				ba->ba_buf = NULL;
+			}
+// SPDX-SnippetEnd
+
 			ba->ba_state = IEEE80211_BA_INIT;
 		}
 	}
@@ -2357,8 +2410,11 @@ ieee80211_release_node(struct ieee80211com *ic, struct ieee80211_node *ni)
 	int s;
 	void (*ni_unref_cb)(struct ieee80211com *, struct ieee80211_node *);
 
-	DPRINTF(("%s refcnt %u\n", ether_sprintf(ni->ni_macaddr),
-	    ni->ni_refcnt));
+#ifdef IEEE80211_DEBUG
+	if (ieee80211_debug > 1)
+		DPRINTF(("%s refcnt %u\n", ether_sprintf(ni->ni_macaddr),
+		    ni->ni_refcnt));
+#endif
 	s = splnet();
 	if (ieee80211_node_decref(ni) == 0) {
 		if (ni->ni_unref_cb) {
@@ -2645,6 +2701,32 @@ ieee80211_clear_htcaps(struct ieee80211_node *ni)
 }
 #endif
 
+uint8_t
+ieee80211_node_ht_secondary_channel_offset(struct ieee80211_node *ni)
+{
+	if ((ni->ni_flags & IEEE80211_NODE_HT) &&
+	    IEEE80211_CHAN_40MHZ_ALLOWED(ni->ni_chan) &&
+	    ieee80211_node_supports_ht_chan40(ni))
+		return (ni->ni_htop0 & IEEE80211_HTOP0_SCO_MASK);
+	else
+		return IEEE80211_HTOP0_SCO_SCN;
+}
+
+uint8_t
+ieee80211_node_vht_channel_width(struct ieee80211_node *ni)
+{
+	if ((ni->ni_flags & IEEE80211_NODE_VHT) &&
+	    IEEE80211_CHAN_160MHZ_ALLOWED(ni->ni_chan) &&
+	    ieee80211_node_supports_vht_chan160(ni))
+		return IEEE80211_VHTOP0_CHAN_WIDTH_160;
+	else if ((ni->ni_flags & IEEE80211_NODE_VHT) &&
+	    IEEE80211_CHAN_80MHZ_ALLOWED(ni->ni_chan) &&
+	    ieee80211_node_supports_vht_chan80(ni))
+		return IEEE80211_VHTOP0_CHAN_WIDTH_80;
+	else
+		return IEEE80211_VHTOP0_CHAN_WIDTH_HT;
+}
+
 int
 ieee80211_40mhz_valid_secondary_above(uint8_t primary_chan)
 {
@@ -2676,7 +2758,7 @@ ieee80211_40mhz_valid_secondary_below(uint8_t primary_chan)
 		1, 2, 3, 4, 5, 6, 7, 8, 9,
 		36, 44, 52, 60, 100, 108, 116, 124, 132, 140, 149, 157
 	};
-	int8_t secondary_chan;
+	uint8_t secondary_chan;
 	int i;
 
 	if ((primary_chan >= 5 && primary_chan <= 13) ||
@@ -2735,7 +2817,7 @@ ieee80211_setup_htop(struct ieee80211_node *ni, const uint8_t *data,
 	if (!ieee80211_40mhz_center_freq_valid(data[0], data[1]))
 		ni->ni_htop0 &= ~IEEE80211_HTOP0_SCO_MASK;
 	ni->ni_htop1 = (data[2] | (data[3] << 8));
-	ni->ni_htop2 = (data[3] | (data[4] << 8));
+	ni->ni_htop2 = (data[4] | (data[5] << 8));
 
 	/*
 	 * According to 802.11-2012 Table 8-130 the Basic MCS set is
@@ -2764,8 +2846,7 @@ ieee80211_setup_vhtcaps(struct ieee80211_node *ni, const uint8_t *data,
 	ni->ni_vht_rx_max_lgi_mbit_s = ((data[6] | (data[7] << 8)) &
 	    IEEE80211_VHT_MAX_LGI_MBIT_S_MASK);
 	ni->ni_vht_txmcs = (data[8] | (data[9] << 8));
-	ni->ni_vht_tx_max_lgi_mbit_s = ((data[10] | (data[11] << 8)) &
-	    IEEE80211_VHT_MAX_LGI_MBIT_S_MASK);
+	ni->ni_vht_tx_max_lgi_mbit_s = (data[10] | (data[11] << 8));
 
 	ni->ni_flags |= IEEE80211_NODE_VHTCAP;
 }
@@ -2802,8 +2883,10 @@ int
 ieee80211_setup_vhtop(struct ieee80211_node *ni, const uint8_t *data,
     uint8_t len, int isprobe)
 {
-	uint8_t sco;
-	int have_40mhz;
+	struct ieee80211com *ic = ni->ni_ic;
+	uint8_t sco, ccfs0, ccfs1, ccfs2, supp_chwidth, ext_nss_bw_supp;
+	uint8_t local_chwidth, local_ext_nss_bw_supp;
+	int have_40mhz, local_supports_160, width, ccf1;
 
 	if (len != 5)
 		return 0;
@@ -2820,14 +2903,97 @@ ieee80211_setup_vhtop(struct ieee80211_node *ni, const uint8_t *data,
 	    sco == IEEE80211_HTOP0_SCO_SCB);
 
 	if (have_40mhz && ieee80211_80mhz_center_freq_valid(data[1])) {
-		ni->ni_vht_chan_width = data[0];
-		ni->ni_vht_chan_center_freq_idx0 = data[1];
-
-		/* Only used in non-consecutive 80-80 160MHz configs. */
+		width = data[0];
+		ccfs0 = data[1];
 		if (data[2] && ieee80211_80mhz_center_freq_valid(data[2]))
-			ni->ni_vht_chan_center_freq_idx1 = data[2];
+			ccfs1 = data[2];
 		else
+			ccfs1 = 0;
+		ccfs2 = (ni->ni_htop1 & IEEE80211_HTOP1_CCFS2_MASK) >>
+		    IEEE80211_HTOP1_CCFS2_SHIFT;
+		if (!ieee80211_80mhz_center_freq_valid(ccfs2))
+			ccfs2 = 0;
+
+		supp_chwidth = (ni->ni_vhtcaps & IEEE80211_VHTCAP_CHAN_WIDTH_MASK) >>
+		    IEEE80211_VHTCAP_CHAN_WIDTH_SHIFT;
+		ext_nss_bw_supp =
+		    (ni->ni_vhtcaps & IEEE80211_VHTCAP_EXT_NSS_BW_MASK) >>
+		    IEEE80211_VHTCAP_EXT_NSS_BW_SHIFT;
+		local_chwidth = (ic->ic_vhtcaps &
+		    IEEE80211_VHTCAP_CHAN_WIDTH_MASK) >>
+		    IEEE80211_VHTCAP_CHAN_WIDTH_SHIFT;
+		local_ext_nss_bw_supp = (ic->ic_vhtcaps &
+		    IEEE80211_VHTCAP_EXT_NSS_BW_MASK) >>
+		    IEEE80211_VHTCAP_EXT_NSS_BW_SHIFT;
+		local_supports_160 = IEEE80211_CHAN_160MHZ_ALLOWED(ni->ni_chan) &&
+		    (local_chwidth == IEEE80211_VHTCAP_CHAN_WIDTH_160 ||
+		    local_chwidth == IEEE80211_VHTCAP_CHAN_WIDTH_160_8080 ||
+		    (local_ext_nss_bw_supp != 0 &&
+		    (ic->ic_vht_tx_max_lgi_mbit_s &
+		    IEEE80211_VHT_EXT_NSS_BW_CAPABLE) != 0));
+
+		/* See 802.11-2024 Table 9-314 */
+		switch ((supp_chwidth << 4) | ext_nss_bw_supp) {
+		case 0x01:
+		case 0x02:
+		case 0x03:
+			ccf1 = ccfs2;
+			break;
+		case 0x10:
+			ccf1 = ccfs1;
+			break;
+		case 0x11:
+		case 0x12:
+			if (ccfs1 != 0)
+				ccf1 = ccfs1;
+			else
+				ccf1 = ccfs2;
+			break;
+		case 0x13:
+		case 0x20:
+		case 0x23:
+			ccf1 = ccfs1;
+			break;
+		default:
+			ccf1 = 0;
+			break;
+		}
+
+		ni->ni_vht_chan_center_freq_idx0 = ccfs0;
+		ni->ni_vht_chan_center_freq_idx1 = ccfs1;
+
+		if (width == IEEE80211_VHTOP0_CHAN_WIDTH_80 && ccf1 != 0) {
+			int diff;
+
+			diff = abs(ccf1 - ccfs0);
+			if (diff == 8) {
+				if (local_supports_160) {
+					ni->ni_vht_chan_center_freq_idx0 = ccf1;
+					width = IEEE80211_VHTOP0_CHAN_WIDTH_160;
+				}
+				ni->ni_vht_chan_center_freq_idx1 = 0;
+			}
+		} else if (width == IEEE80211_VHTOP0_CHAN_WIDTH_160) {
+			if (!local_supports_160) {
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				/*
+				 * The centers of the two halves are 8 channel
+				 * numbers from the center of the 160 MHz:
+				 * 42 and 58 for 50.
+				 */
+				if (ni->ni_primary_chan < ccfs0)
+					ni->ni_vht_chan_center_freq_idx0 = ccfs0 - 8;
+				else if (ni->ni_primary_chan > ccfs0)
+					ni->ni_vht_chan_center_freq_idx0 = ccfs0 + 8;
+				// SPDX-SnippetEnd
+				width = IEEE80211_VHTOP0_CHAN_WIDTH_80;
+			}
 			ni->ni_vht_chan_center_freq_idx1 = 0;
+		}
+
+		ni->ni_vht_chan_width = width;
 	} else {
 		ni->ni_vht_chan_width = IEEE80211_VHTOP0_CHAN_WIDTH_HT;
 		ni->ni_vht_chan_center_freq_idx0 = 0;
@@ -2923,6 +3089,47 @@ ieee80211_clear_hecaps(struct ieee80211_node *ni)
 	ni->ni_hecaps_ie_len = 0;
 	ni->ni_he_ss = 0;
 	ni->ni_flags &= ~(IEEE80211_NODE_HE | IEEE80211_NODE_HECAP);
+}
+// SPDX-SnippetEnd
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*
+ * The widest frames, in MHz, for an access point we use HE with: the width of
+ * the network, as far as its HE capabilities have that width in this band.
+ */
+int
+ieee80211_node_he_width(struct ieee80211_node *ni)
+{
+	const uint8_t phycap0 = ni->ni_he_phy_cap[0];
+	int width = 20;
+
+	switch (ieee80211_node_vht_channel_width(ni)) {
+	case IEEE80211_VHTOP0_CHAN_WIDTH_160:
+		width = 160;
+		break;
+	case IEEE80211_VHTOP0_CHAN_WIDTH_80:
+		width = 80;
+		break;
+	default:
+		if (ieee80211_node_ht_secondary_channel_offset(ni) !=
+		    IEEE80211_HTOP0_SCO_SCN)
+			width = 40;
+		break;
+	}
+
+	if (IEEE80211_IS_CHAN_2GHZ(ni->ni_chan)) {
+		if ((phycap0 & IEEE80211_HE_PHYCAP0_CHAN_WIDTH_40_IN_2G) == 0)
+			width = 20;
+		return width;
+	}
+	if (width == 160 &&
+	    (phycap0 & IEEE80211_HE_PHYCAP0_CHAN_WIDTH_160_IN_5G) == 0)
+		width = 80;
+	if ((phycap0 & IEEE80211_HE_PHYCAP0_CHAN_WIDTH_40_80_IN_5G) == 0)
+		width = 20;
+	return width;
 }
 // SPDX-SnippetEnd
 
@@ -3310,7 +3517,8 @@ ieee80211_node_join(struct ieee80211com *ic, struct ieee80211_node *ni,
 		ni->ni_associd = aid | 0xc000;
 		IEEE80211_AID_SET(ni->ni_associd, ic->ic_aid_bitmap);
 		if (ic->ic_curmode == IEEE80211_MODE_11G ||
-		    (ic->ic_curmode == IEEE80211_MODE_11N &&
+		    ((ic->ic_curmode == IEEE80211_MODE_11N ||
+		      ic->ic_curmode == IEEE80211_MODE_11AX) &&
 		    IEEE80211_IS_CHAN_2GHZ(ic->ic_bss->ni_chan)))
 			ieee80211_node_join_11g(ic, ni);
 	}
@@ -3352,23 +3560,8 @@ ieee80211_node_join(struct ieee80211com *ic, struct ieee80211_node *ni,
 void
 ieee80211_node_leave_ht(struct ieee80211com *ic, struct ieee80211_node *ni)
 {
-	struct ieee80211_rx_ba *ba;
-	u_int8_t tid;
-	int i;
-
-	/* free all Block Ack records */
+	/* frees the Block Ack records too */
 	ieee80211_ba_del(ni);
-	for (tid = 0; tid < IEEE80211_NUM_TID; tid++) {
-		ba = &ni->ni_rx_ba[tid];
-		if (ba->ba_buf != NULL) {
-			for (i = 0; i < IEEE80211_BA_MAX_WINSZ; i++)
-				m_freem(ba->ba_buf[i].m);
-			free(ba->ba_buf, M_DEVBUF,
-			    IEEE80211_BA_MAX_WINSZ * sizeof(*ba->ba_buf));
-			ba->ba_buf = NULL;
-		}
-	}
-
 	ieee80211_clear_htcaps(ni);
 }
 
@@ -3379,11 +3572,15 @@ void
 ieee80211_node_leave_vht(struct ieee80211com *ic, struct ieee80211_node *ni)
 {
 	ieee80211_clear_vhtcaps(ni);
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 jmgasper
-	// SPDX-License-Identifier: MIT
+}
+
+/*
+ * Handle an HE STA leaving an HE network.
+ */
+void
+ieee80211_node_leave_he(struct ieee80211com *ic, struct ieee80211_node *ni)
+{
 	ieee80211_clear_hecaps(ni);
-	// SPDX-SnippetEnd
 }
 
 /*
@@ -3521,26 +3718,18 @@ ieee80211_node_leave(struct ieee80211com *ic, struct ieee80211_node *ni)
 	if (ic->ic_flags & IEEE80211_F_RSNON)
 		ieee80211_node_leave_rsn(ic, ni);
 
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 jmgasper
-	// SPDX-License-Identifier: MIT
 	if (ic->ic_curmode == IEEE80211_MODE_11G ||
 	    ((ic->ic_curmode == IEEE80211_MODE_11N ||
-	    ic->ic_curmode == IEEE80211_MODE_11AX) &&
+	      ic->ic_curmode == IEEE80211_MODE_11AX) &&
 	    IEEE80211_IS_CHAN_2GHZ(ic->ic_bss->ni_chan)))
 		ieee80211_node_leave_11g(ic, ni);
-	// SPDX-SnippetEnd
 
 	if (ni->ni_flags & IEEE80211_NODE_HT)
 		ieee80211_node_leave_ht(ic, ni);
 	if (ni->ni_flags & IEEE80211_NODE_VHT)
 		ieee80211_node_leave_vht(ic, ni);
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 jmgasper
-	// SPDX-License-Identifier: MIT
 	if (ni->ni_flags & IEEE80211_NODE_HE)
-		ieee80211_clear_hecaps(ni);
-	// SPDX-SnippetEnd
+		ieee80211_node_leave_he(ic, ni);
 
 	if (ic->ic_node_leave != NULL)
 		(*ic->ic_node_leave)(ic, ni);

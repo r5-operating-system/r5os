@@ -148,6 +148,8 @@ HOST_TESTS = [
     ("scripts/test-first-boot-file.cpp", ["distro/rest/src/servers/package"]),
     ("scripts/test-fw-stem.cpp", [
         "distro/graphics/src/add-ons/accelerants/radeon_hd/common"]),
+    ("scripts/test-hdr-colors.cpp", [
+        "distro/media/src/add-ons/media/plugins/ffmpeg"]),
     ("scripts/test-imap-copyuid.cpp", [
         "scripts/bt-host",
         "distro/mail/src/add-ons/mail_daemon/inbound_protocols/imap/imap_lib",
@@ -160,6 +162,7 @@ HOST_TESTS = [
     ("scripts/test-imap-stored-uids.cpp", [
         "scripts/bt-host",
         "distro/mail/src/add-ons/mail_daemon/inbound_protocols/imap"]),
+    ("scripts/test-input-devices.cpp", ["distro/rest/src/servers/input"]),
     ("scripts/test-intel-gart.cpp", [
         "scripts/intel-host",
         "distro/graphics/headers/private/graphics/intel_extreme",
@@ -284,6 +287,9 @@ HOST_TESTS = [
         "distro/media/src/add-ons/kernel/drivers/midi/usb_midi"]),
     ("scripts/test-wired-range.cpp", []),
     ("scripts/test_ipv6_dad.cpp", ["distro/network"]),
+    ("scripts/test-bt-link-key.cpp", [
+        "scripts/bt-host",
+        "distro/bluetooth/server"]),
     ("scripts/bt-rtkfw-test.cpp", [
         "scripts/bt-host",
         "distro/kernel/src/add-ons/kernel/drivers/bluetooth/h2/h2generic"],
