@@ -460,8 +460,6 @@ It stops when L2 cannot be built without GPL code, when the screen cannot be kep
 
 **On by default.** The owner, 29 Dec 2026: Intel's own driver does not have to wait for sleep. The switch is per card (`r5_gpu_maker.h`, section 16). A test stick with hangs, a restart and a power off came first; after it the owner said yes to Comet Lake (8086:9b41), with video. Since then `intel_gpu` is built with the image and is part of it (`distro/graphics/gpu-driver/README.md`).
 
-**On by default.** The owner, 29 Dec 2026: Intel's own driver does not have to wait for sleep. The switch is per card (`r5_gpu_maker.h`, section 16) and no card is on. A test stick with hangs, a restart and a power off comes first (`distro/graphics/gpu-driver/README.md`).
-
 | Asked of L4 | State | The smallest way to show it |
 |---|---|---|
 | The picture stays, Vulkan draws | Seen | |

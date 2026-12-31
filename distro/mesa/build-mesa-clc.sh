@@ -21,7 +21,7 @@ set -e
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
 MESA_VERSION=26.3.2
 MESA_SHA256=a517285df253e605b5f5cb3ed600c2b2d44540e32ce46aa118d244bec89b103d
-BUILD=/home/nickr/r5os/mesa-build
+BUILD=$HOME/r5os/mesa-build
 MESA=$BUILD/mesa-$MESA_VERSION
 CLC=$BUILD/clc-$MESA_VERSION
 DEPS=$BUILD/clc-deps

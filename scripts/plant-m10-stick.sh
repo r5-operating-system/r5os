@@ -42,7 +42,7 @@
 # 0.2 s later ("devfs: reload driver"). FILE is not needed then. OWN_COPY="intel_gpu"
 # plants a FILE that differs after all, and blocks the one of the image.
 set -eu
-HAIKU=/home/nickr/r5os/haiku
+HAIKU=$HOME/r5os/haiku
 IMG="${IMG:-$HAIKU/generated.x86_64/r5-os-anyboot.iso}"
 BFS="$HAIKU/generated.x86_64/objects/linux/x86_64/release/tools/bfs_shell/bfs_shell"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

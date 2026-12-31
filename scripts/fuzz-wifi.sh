@@ -16,7 +16,7 @@ case "$target" in
 	ies|rsn|action|mtkrx|he) ;;
 	*) echo "fuzz-wifi: unknown target $target" >&2; exit 2 ;;
 esac
-HAIKU="${HAIKU:-/home/nickr/r5os/haiku}"
+HAIKU="${HAIKU:-$HOME/r5os/haiku}"
 out="/tmp/wifi-fuzz-$$"
 slice="/tmp/wifi-slice-$$.c"
 python3 scripts/wifi-host/extract.py "$PWD" "$HAIKU" "$target" "$slice"

@@ -1,10 +1,10 @@
 [binaries]
-c = '/home/nickr/r5os/haiku/generated.x86_64/cross-tools-x86_64/bin/x86_64-unknown-haiku-gcc'
-cpp = '/home/nickr/r5os/haiku/generated.x86_64/cross-tools-x86_64/bin/x86_64-unknown-haiku-g++'
-ar = '/home/nickr/r5os/haiku/generated.x86_64/cross-tools-x86_64/bin/x86_64-unknown-haiku-ar'
-strip = '/home/nickr/r5os/haiku/generated.x86_64/cross-tools-x86_64/bin/x86_64-unknown-haiku-strip'
-pkgconfig = '/home/nickr/r5os/mesa-build/bin/pkg-config'
-llvm-config = '/home/nickr/r5os/mesa-build/bin/llvm-config'
+c = '@R5_HAIKU@/generated.x86_64/cross-tools-x86_64/bin/x86_64-unknown-haiku-gcc'
+cpp = '@R5_HAIKU@/generated.x86_64/cross-tools-x86_64/bin/x86_64-unknown-haiku-g++'
+ar = '@R5_HAIKU@/generated.x86_64/cross-tools-x86_64/bin/x86_64-unknown-haiku-ar'
+strip = '@R5_HAIKU@/generated.x86_64/cross-tools-x86_64/bin/x86_64-unknown-haiku-strip'
+pkgconfig = '@R5_MESA_TOOLS@/bin/pkg-config'
+llvm-config = '@R5_MESA_TOOLS@/bin/llvm-config'
 
 [host_machine]
 system = 'haiku'
@@ -13,9 +13,9 @@ cpu = 'x86_64'
 endian = 'little'
 
 [properties]
-sys_root = '/home/nickr/r5os/haiku/generated.x86_64/cross-tools-x86_64/sysroot'
-pkg_config_libdir = '/home/nickr/r5os/r5-sysroot/lib/pkgconfig:/home/nickr/r5os/mesa-build/pkgconfig:/home/nickr/r5os/mesa-build/sysroot/lib/pkgconfig:/home/nickr/r5os/mesa-build/sysroot/develop/lib/pkgconfig'
+sys_root = '@R5_HAIKU@/generated.x86_64/cross-tools-x86_64/sysroot'
+pkg_config_libdir = '@R5_SYSROOT@/lib/pkgconfig:@R5_MESA_TOOLS@/pkgconfig:@R5_MESA_BUILD@/sysroot/lib/pkgconfig:@R5_MESA_BUILD@/sysroot/develop/lib/pkgconfig'
 
 [built-in options]
-c_args = ['-march=x86-64-v2', '-DVK_USE_PLATFORM_VIEW_RFIVE', '-I/home/nickr/r5os/r5-sysroot/include', '-include', '/home/nickr/r5os/r5-sysroot/include/r5/haiku_ioc.h']
-cpp_args = ['-march=x86-64-v2', '-DVK_USE_PLATFORM_VIEW_RFIVE', '-I/home/nickr/r5os/r5-sysroot/include', '-include', '/home/nickr/r5os/r5-sysroot/include/r5/haiku_ioc.h', '-idirafter', '/home/nickr/r5os/haiku/headers/private/app', '-idirafter', '/home/nickr/r5os/haiku/headers/private/shared']
+c_args = ['-march=x86-64-v2', '-DVK_USE_PLATFORM_VIEW_RFIVE', '-I@R5_SYSROOT@/include', '-include', '@R5_SYSROOT@/include/r5/haiku_ioc.h']
+cpp_args = ['-march=x86-64-v2', '-DVK_USE_PLATFORM_VIEW_RFIVE', '-I@R5_SYSROOT@/include', '-include', '@R5_SYSROOT@/include/r5/haiku_ioc.h', '-idirafter', '@R5_HAIKU@/headers/private/app', '-idirafter', '@R5_HAIKU@/headers/private/shared']

@@ -5,8 +5,8 @@
 # Apache-2.0, like the loader. This script compiles and packs. It does not boot.
 set -eu
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-HAIKU=/home/nickr/r5os/haiku
-SRCROOT=/home/nickr/r5os/mesa-build
+HAIKU=$HOME/r5os/haiku
+SRCROOT=$HOME/r5os/mesa-build
 TARBALL="$SRCROOT/Vulkan-Loader-1.4.367.tar.gz"
 URL="https://github.com/KhronosGroup/Vulkan-Loader/archive/refs/tags/v1.4.367.tar.gz"
 SHA=f70da1e3c63b55bae070dd44dfb9ca77523dba3781b6cb8aad3a1ceef4e902b7

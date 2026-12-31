@@ -9,14 +9,14 @@
 set -eu
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-HAIKU=/home/nickr/r5os/haiku
-SRCROOT=/home/nickr/r5os/vkquake2-build
-MESAROOT=/home/nickr/r5os/mesa-build
+HAIKU=$HOME/r5os/haiku
+SRCROOT=$HOME/r5os/vkquake2-build
+MESAROOT=$HOME/r5os/mesa-build
 
 # shellcheck source=/dev/null
 . "$ROOT/distro/vkquake2/vkquake2.ref"
 
-LOCAL_FORK="${VKQUAKE2_SRC:-/home/nickr/r5os/vkQuake2-fork}"
+LOCAL_FORK="${VKQUAKE2_SRC:-$HOME/r5os/vkQuake2-fork}"
 TARBALL="$SRCROOT/vkQuake2-${VKQUAKE2_COMMIT}.tar.gz"
 WORK="$SRCROOT/work"
 OBJ="$SRCROOT/obj"
@@ -93,7 +93,7 @@ ln -sf ../../../../apps/vkQuake2/vkQuake2 "$STAGE/data/deskbar/menu/Games/vkQuak
 if strings "$STAGE/apps/vkQuake2/vkQuake2" \
 		"$STAGE/apps/vkQuake2/ref_vk.so" \
 		"$STAGE/apps/vkQuake2/ref_soft.so" \
-		"$STAGE/apps/vkQuake2/baseq2/gamex64.so" | grep -q '/home/nickr'; then
+		"$STAGE/apps/vkQuake2/baseq2/gamex64.so" | grep -q "$HOME"; then
 	echo "ERROR: build path leaked into vkQuake2 binary" >&2
 	exit 1
 fi

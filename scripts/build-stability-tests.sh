@@ -134,9 +134,9 @@
 #
 # Usage: scripts/build-stability-tests.sh [OUT]
 set -eu
-HAIKU=/home/nickr/r5os/haiku
+HAIKU=$HOME/r5os/haiku
 WIN="$(cd "$(dirname "$0")/.." && pwd)"
-OUT="${1:-/home/nickr/r5os/stability-tests}"
+OUT="${1:-$HOME/r5os/stability-tests}"
 CXX="$HAIKU/generated.x86_64/cross-tools-x86_64/bin/x86_64-unknown-haiku-g++"
 LIBS="$HAIKU/generated.x86_64/objects/haiku/x86_64/release"
 

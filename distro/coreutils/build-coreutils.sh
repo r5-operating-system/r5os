@@ -31,8 +31,8 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-HAIKU=${HAIKU:-/home/nickr/r5os/haiku}
-SRCROOT=${SRCROOT:-/home/nickr/r5os/coreutils-build}
+HAIKU=${HAIKU:-$HOME/r5os/haiku}
+SRCROOT=${SRCROOT:-$HOME/r5os/coreutils-build}
 
 UPSTREAM_VER=9.11
 # The R5 version sorts above HaikuPorts' 9.11-2 (a longer version with the

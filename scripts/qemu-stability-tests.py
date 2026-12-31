@@ -103,8 +103,8 @@ from r5_kdl import kdl_dump
 
 sys.stdout.reconfigure(line_buffering=True)
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BFS = ("/home/nickr/r5os/haiku/generated.x86_64/objects/linux/x86_64/"
-       "release/tools/bfs_shell/bfs_shell")
+BFS = (os.path.expanduser("~/r5os/haiku/generated.x86_64/objects/linux/x86_64/"
+       "release/tools/bfs_shell/bfs_shell"))
 W, H = 1280, 800
 
 
