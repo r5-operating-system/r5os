@@ -85,7 +85,7 @@ Later, when there is more than one graphical session: a connection may belong to
 
 Settings layout rules apply unchanged (`AGENTS.md`, Settings window; `docs/SETTINGS.md`).
 
-- Title **VPN**, subtitle "Connect through a private network". Icon: the stored network icon with the wrench.
+- Title **VPN**, subtitle "Connect through a private network". Icon: the stored network icon.
 - **Connections** box (bold title): one row per `BVPNConnection` (name, protocol or provider, state) and a switch Connect / Disconnect. Uses `BSidebarItem`-style rows where they fit, otherwise a plain `BListView`.
 - **Add…** opens a menu: "Import WireGuard file…", then one item per installed provider. A provider item shows `BVPNLoginView`, then the provider's `View()`.
 - **Options** for the selected connection: Connect at startup; Use the VPN's DNS. Block traffic when the VPN drops is shown only when the firewall exists (roadmap item 5); it is not faked.

@@ -54,8 +54,7 @@ class BView;
 // draws in its location bar. R5_ICON_HOME is the house Tracker draws
 // on the home folder. Those bytes are unmodified Tracker HVIF.
 // R5_ICON_UNLOCKED is Haiku's Action_Login (open lock). R5_ICON_LOCKED
-// is Haiku's Action_Logout (closed lock). None of these pictures
-// includes the preferences wrench. About R5 does not use this header.
+// is Haiku's Action_Logout (closed lock).
 enum r5_icon {
 	R5_ICON_BACK = 1,
 	R5_ICON_FORWARD = 2,
@@ -102,7 +101,7 @@ BBitmap* r5_mime_icon_bitmap(const char* type, float side);
 // Makes `button` a square of `buttonHeight` and draws the icon inside
 // it, with the same outer height as a text button on that row. The
 // label is left as the caller set it. An empty label keeps the icon
-// centered. These calls do not draw the preferences wrench.
+// centered.
 status_t r5_button_set_icon(BButton* button, r5_icon which,
 	float buttonHeight);
 status_t r5_button_set_vector(BButton* button, const uint8* data,
@@ -114,7 +113,7 @@ status_t r5_button_set_mime_icon(BButton* button, const char* type,
 
 // Draws the open lock when `locked` is false, and the closed lock when
 // `locked` is true. Same square and height as r5_button_set_icon().
-// The label is left as the caller set it. No preferences wrench.
+// The label is left as the caller set it.
 status_t r5_button_set_lock(BButton* button, bool locked,
 	float buttonHeight);
 
@@ -268,8 +267,7 @@ void r5_level_glyph_draw(BView* view, r5_level_glyph which, BRect frame,
 	r5_level_style style);
 
 // Added 30 Nov 2026 (issue #4725). Lays an overlay icon (HVIF `data` of
-// `size` bytes) over the lower right of `icon`, as Haiku lays the
-// preferences wrench over a preferences icon: rendered at `fraction` of the
+// `size` bytes) over the lower right of `icon`: rendered at `fraction` of the
 // icon's side (1.0: the whole icon, for an overlay drawn for that, such as
 // Haiku's Overlay_prefs) and blended in place with its alpha. `icon` must be
 // B_RGBA32. B_BAD_VALUE otherwise; the error of BIconUtils when the data
@@ -339,8 +337,7 @@ status_t r5_thumbnail_cache_directory(BPath& path, bool create);
 
 // Added 10 Dec 2026 (Settings, Online accounts). As
 // r5_icon_apply_overlay(), in the chosen corner: the Online accounts page
-// lays People over the lower left of the Locale globe, where the wrench
-// would be on the right. r5_icon_apply_overlay() is this call with
+// lays People over the lower left of the Locale globe. r5_icon_apply_overlay() is this call with
 // R5_ICON_CORNER_BOTTOM_RIGHT.
 enum r5_icon_corner {
 	R5_ICON_CORNER_TOP_LEFT		= 0,

@@ -82,7 +82,7 @@ document is right. Fix the skill in the same pull request.
   there are the line glyphs (`r5_glyph_bitmap()`).
 - Render at the size shown, a whole number, and draw 1:1. Do not multiply by the
   display scale: the sharp picture does that (`docs/ICONS.md`).
-- The preferences wrench and the pebble have their own rules in `AGENTS.md`.
+- The pebble has its own rules in `AGENTS.md`, and no icon in Settings gets the preferences wrench.
 
 **Words**
 

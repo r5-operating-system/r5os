@@ -11,8 +11,8 @@ Settings in place of Haiku's Appearance glasses. Both are drawn like R5's
 other program icons with scripts/floor_icon.py: Haiku's floor axes, the
 black line round them, one shadow.
 
-The Touch screen page of Settings (#5671; owner, 25 Dec 2026, "B" without
-the wrench): that screen and a white hand with a black line, one finger on
+The Touch screen page of Settings (#5671; owner, 25 Dec 2026, "B"):
+that screen and a white hand with a black line, one finger on
 a white ring on the glass.
 
 	python3 scripts/generate-screen-icons.py          write them
@@ -238,7 +238,7 @@ PERSONALIZATION_ABOUT = (
 	"// scripts/generate-screen-icons.py; do not edit the bytes by hand.\n")
 TOUCH_SCREEN_ABOUT = (
 	"// The icon of the Touch screen page of Settings (owner, 25 Dec 2026): the\n"
-	"// flat screen with a hand that touches the glass. It gets no wrench.\n"
+	"// flat screen with a hand that touches the glass.\n"
 	"// Written by scripts/generate-screen-icons.py; do not edit the bytes by\n"
 	"// hand.\n")
 

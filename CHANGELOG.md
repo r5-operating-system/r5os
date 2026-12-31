@@ -12,6 +12,20 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-31 - The icons in Settings no longer have the wrench
+
+- **Problem (the owner):** Haiku's preferences wrench lay over the lower left of the icons in Settings and covered the pictures.
+- **What changed:** no icon in Settings has it now: the home cards, the category pages, the pages and the page index that the Deskbar's search reads. `r5_settings_apply_prefs_overlay()`, `SettingsIcon.cpp` and `overlay-prefs.hvif` are gone; `r5_icon_apply_overlay()` of `libr5icons.so` stays. Online accounts keeps the people on its globe.
+- **Two pairs were then the same:** System and Display, and Information and About R5. The owner chose the motherboard of Device Manager for System and the processor of CPU Info for Information. Settings has copies of them, as the minimum image does not have those programs.
+- **The page index:** Settings writes it again when `settings-index` is newer too, not only when a page add-on is, so the Deskbar does not keep the old pictures after an update.
+- **Tested:** all page and category icons beside each other at 24, 44 and 48 pixels, on light and dark, outside R5. **Not tested:** nothing is built or seen in R5 yet.
+
+## 2026-12-31 - Five Settings pages have an icon of their own
+
+- **Problem:** in Settings, Theme and Fonts both had the glasses of Haiku's Appearance, Connections and Discovery the icon of the Network category, and Game controllers the icon of Devices.
+- **What changed:** Theme is a window that is half light and half dark, Fonts the blue A of Haiku's FontDemo, Connections a network switch with cables, Discovery a radar, and Game controllers a light controller (owner's choice from sketches). They are in `distro/settings/page_icons.inc`, written by `scripts/generate-settings-page-icons.py`, and `module_page_icon()` draws them. The Deskbar's search takes them from the index that Settings writes. They are in `icons/` too, which now has 157.
+- **Tested:** the scripts' own checks; at 32 pixels the black line goes round the whole edge of each icon. **Not tested:** nothing is built or seen in R5 yet.
+
 ## 2026-12-31 - Intel's own driver has the screens too, by default
 
 - **What changed:** `intel_gpu_screen` is in the image, and on without a setting for every Intel card that `r5_gpu_maker.h` has on (owner, 31 Dec 2026). Intel's own driver then runs the built-in panel and the other screens, renders, and can let the card sleep. Until now `intel_extreme` had the screen there, with `intel_gpu` rendering beside it.

@@ -51,6 +51,13 @@ ICONS = [
 	("screen", "distro/rest/src/preferences/screen/Screen.rdef", "vector_icon", None),
 	("personalization", "distro/settings/personalization_icon.inc", None, None),
 	("touchscreen", "distro/settings/touchscreen_icon.inc", None, None),
+	("settings-theme", "distro/settings/page_icons.inc", "kThemeIcon", None),
+	("settings-fonts", "distro/settings/page_icons.inc", "kFontsIcon",
+		"the letter A (FontDemo)"),
+	("settings-connections", "distro/settings/page_icons.inc", "kConnectionsIcon", None),
+	("settings-discovery", "distro/settings/page_icons.inc", "kDiscoveryIcon", None),
+	("settings-gamecontrollers", "distro/settings/page_icons.inc", "kGameControllersIcon",
+		None),
 	("terminal", "distro/rest/src/apps/terminal/Terminal.rdef", "vector_icon", None),
 	("activitymonitor", "distro/rest/src/apps/activitymonitor/ActivityMonitor.rdef",
 		"vector_icon", None),
@@ -283,7 +290,7 @@ def read_icon(name, source, resource, apps):
 		return path.read_bytes()
 	if path.suffix in (".inc", ".h"):
 		text = path.read_text(encoding="utf-8")
-		body = re.search(r"\[\]\s*=\s*\{(.*?)\};", text, re.S).group(1)
+		body = re.search((resource or "") + r"\[\]\s*=\s*\{(.*?)\};", text, re.S).group(1)
 		data = bytes(int(v, 16) for v in re.findall(r"0x([0-9A-Fa-f]{2})", body))
 	else:
 		found = [data for ident, data in hvif.vector_icons(path) if ident == resource]
@@ -407,7 +414,7 @@ def overview(icons):
 	from PIL import Image, ImageDraw, ImageFont
 
 	width, height = 1600, 900
-	columns, side = 19, 70
+	columns, side = 20, 68
 	image = Image.new("RGB", (width, height))
 	draw = ImageDraw.Draw(image)
 	top, bottom = (246, 248, 251), (222, 228, 236)
@@ -419,7 +426,7 @@ def overview(icons):
 	draw.text((width / 2, 68), "R5 Operating System", font=bold, fill=(30, 34, 42),
 		anchor="mm")
 	rows = (len(icons) + columns - 1) // columns
-	cell_w, cell_h = 82, 92
+	cell_w, cell_h = 78, 92
 	x0 = (width - columns * cell_w) / 2
 	y0 = 110 + (height - 130 - rows * cell_h) / 2 + (cell_h - side) / 2
 	for index, data in enumerate(icons):

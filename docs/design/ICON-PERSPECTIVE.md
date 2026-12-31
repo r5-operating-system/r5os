@@ -852,3 +852,15 @@ The owner asked which icons are still missing, with Windows beside it. These had
 **Chosen: F2**, the A of the Fonts folder on a sheet with a label, **E1**, the thick book, **A**, a sheet of its own for each Office type, **and H3**, the drive with the arrow back.
 
 `scripts/generate-file-type-icons.py` writes them (`docs/ICONS.md`).
+
+## 36. Settings pages with an icon of their own (31 Dec 2026)
+
+Five pages of Settings had the icon of another page or of their category. The sketches have the preferences wrench on them, as in Settings:
+
+![Round 1](icon-perspective/settings-pages-round1.png)
+
+**Chosen: T2**, the window half light and half dark, **F1**, the blue A, **C1**, the switch with cables, **D1**, the radar, **and G1**, the light controller.
+
+`scripts/generate-settings-page-icons.py` writes them (`docs/ICONS.md`).
+
+**Later that day** the owner took the preferences wrench off all icons in Settings, because it covered the pictures. Two pairs were then the same, and the owner chose from icons that R5 already had: the motherboard of Device Manager for the System category, and the processor of CPU Info for Information.
