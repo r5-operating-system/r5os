@@ -8,6 +8,10 @@
 #   1  the defaults, the brightness, the screens off and on, a second screen with
 #      its cable in and out, and films (play-test)
 #   2  after a restart with the cable in: two screens from the start
+# "amd-check hdr" is another test, for "plant-m10-stick.sh amd-hdr", also of two
+# starts (hdr1 and hdr2), both with the second screen plugged in: two screens from
+# the start, another size on the second one, and HDR on the built-in screen, which
+# has to come back by itself after the restart.
 # "amd-check again" begins with 1 again. The answers go to ~/m10/amd, which
 # read-stick-logs.py copies.
 
@@ -21,6 +25,12 @@ keep=$HOME/m10/amd
 mkdir -p "$keep"
 [ "${1:-}" != again ] || rm -f "$keep/next"
 start=$(cat "$keep/next" 2> /dev/null || echo 1)
+if [ "${1:-}" = hdr ]; then
+	case $start in
+	hdr*) ;;
+	*) start=hdr1 ;;
+	esac
+fi
 answers=$keep/check-$start-$(date +%H%M%S).txt
 failed=0
 before=0
@@ -177,6 +187,72 @@ films() {
 	done
 }
 
+two_screens() {
+	begin "two screens from the start"
+	this_start > "$keep/this.txt"
+	grep -aq 'screen: 2 on, the first' "$keep/this.txt"
+	check $? "both screens were on from the start"
+}
+
+another_size() {
+	begin "another size on the second screen"
+	echo
+	echo ">>> Open Settings, Display, and open the lock."
+	echo ">>> Click the second screen, choose 1280 x 720, Apply, then Keep (two minutes)."
+	if ! wait_for 120 'r5_screen: commit of 2 screens'; then
+		say "not tested: no other size was chosen"
+		return
+	fi
+	in_log 'r5_screen: commit of 2 screens: done' "the driver took the other size"
+	sleep $((15 * second))
+}
+
+# what the log says of HDR since begin
+hdr_lines() {
+	news | grep -a 'hdr: ' | tail -n 5 | while read -r line; do
+		say "$line"
+	done
+}
+
+hdr_on() {
+	begin "HDR on the built-in screen"
+	echo
+	echo ">>> Click the built-in screen, and turn on HDR at the bottom."
+	echo ">>> The screen can be black for a moment. Choose Keep (two minutes)."
+	wait_for 120 'hdr: on, '
+	check $? "HDR came on"
+	bits=$(news | sed -n 's/.*hdr: on, .* \([0-9]*\) bits on the cable.*/\1/p' | tail -n 1)
+	[ "${bits:-0}" -ge 10 ]
+	check $? "the cable has ${bits:-no} bits, 10 or more are needed"
+	echo
+	echo ">>> Leave HDR on for now. Move windows and the brightness slider (40 seconds)."
+	sleep $((40 * second))
+	! news | grep -aq 'hdr: ended by itself\|hdr: off'
+	check $? "HDR is still on after 40 seconds"
+	hdr_lines
+	begin "the screens go off for 5 seconds, with HDR on"
+	r5-effects-test screens-off 5
+	check $? "app_server turned them off and on"
+	in_log 'r5_screen: screens on: done' "they came back"
+	sleep $((5 * second))
+	! news | grep -aq 'IT STANDS STILL'
+	check $? "the picture moves again"
+	hdr_lines
+}
+
+hdr_again() {
+	begin "HDR after the restart"
+	this_start > "$keep/this.txt"
+	grep -aq 'hdr: on, ' "$keep/this.txt"
+	check $? "HDR came back by itself"
+	grep -a 'hdr: ' "$keep/this.txt" | tail -n 5 | tee -a "$answers"
+	echo
+	echo ">>> Turn HDR off in Settings, Display (two minutes)."
+	wait_for 120 'hdr: off: No error'
+	check $? "HDR went off, with the ordinary picture back"
+	hdr_lines
+}
+
 restarted() {
 	last=$(this_start | grep -a 'r5 previous shutdown:' | tail -n 1)
 	say "$last"
@@ -211,6 +287,20 @@ case $start in
 	films
 	next=2
 	what="Plug the cable in again, restart the computer, and run amd-check again."
+	;;
+hdr1)
+	two_screens
+	another_size
+	hdr_on
+	next=hdr2
+	what="Leave HDR on and the cable in, restart the computer, and run amd-check again."
+	;;
+hdr2)
+	restarted
+	two_screens
+	hdr_again
+	next=hdr1
+	what="That was all. Shut the computer down; the stick can go back."
 	;;
 *)
 	restarted
