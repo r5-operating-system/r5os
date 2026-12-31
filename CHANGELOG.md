@@ -24,6 +24,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Limits:** root can still write to the device by itself, and can mount it with `B_MOUNT_VIRTUAL_DEVICE`, for which the kernel does not look up the partition. When the installer is killed and `ntfsresize` then fails as well, the hold ends with `ntfsresize`. R5's driver for memory cards also calls built-in eMMC storage removable, so Windows on that cannot be made smaller. Shrinking is not in the installer's screens yet, so nobody can start it from there today.
 - **Tested:** the changed files compile with R5's compiler. A new host test (`scripts/test-ntfs-shrink.cpp`) runs the steps with a made-up `ntfsresize`: held in every step, free afterwards and after a step that fails before the write, held after a write that fails, nothing started without a hold or when the partition has changed, and held until the end when the installer is killed. **Not tested:** the kernel, the wait of a shutdown, and the real `ntfsresize`. `scripts/installer-next-to-guest.sh` does that in QEMU, with `installer-check --hold`, `--shrink` (only on a disk that is a file) and `--write`.
 
+## 2026-12-31 - The compile check no longer picks an old test program by its name
+
+**Problem.** The compile check of #6493 failed on `WidthBufferTest`, an old test program of Haiku that has nothing to do with the change. The change has a new file `ScreenTest.cpp`, and Haiku has a test program with that name. The check looked only at the name and compiled the whole folder of that test.
+
+**What changed.** `scripts/ci/compile-plan.py` no longer guesses a test program of Haiku from a file name alone, unless the changed file is a test itself. A file with the same contents is still found.
+
+**Tested.** On a PC with a small made-up tree: the new file finds nothing, a file in `distro/tests` still finds the test, and an ordinary file still finds its program.
+
 ## 2026-12-31 - Four of our own packages, built again without the build folder
 
 - **Problem:** `vulkan_loader`, `vulkan_tools`, `wpa_supplicant` and `pdfium_devel` were built before #6564 took the folder of the build out of the programs. They still named it, and `PDFTranslator` in the system package with them.
