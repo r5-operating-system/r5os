@@ -107,7 +107,7 @@ case $start in
 	next=1
 	what="That was all. Shut the computer down; the stick can go back."
 	if command -v intel-next > /dev/null; then
-		what="One start is left, with Intel's own screen code: type intel-next screen."
+		what="One start is left, with intel_extreme to compare: type intel-next extreme."
 	fi
 	;;
 esac

@@ -11,6 +11,7 @@ UsePrivateHeaders interface ;
 UsePrivateHeaders app ;
 UsePrivateHeaders storage ;
 UsePrivateHeaders power ;
+UsePrivateHeaders r5gpu ;
 UsePrivateKernelHeaders ;
 UsePrivateSystemHeaders ;
 

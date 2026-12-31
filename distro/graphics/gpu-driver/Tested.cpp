@@ -4,61 +4,47 @@
  */
 
 
-/*!	Whether a computer has a card of this maker that the core is on for without a
-	setting. r5_gpu_maker.h says which.
+/*!	Whether the core is on in this start: what the settings say, and without them
+	whether the computer has a card of this maker that it is on for. r5_gpu_maker.h
+	says which.
 */
 
 
-#include <boot_item.h>
-#include <frame_buffer_console.h>
+#include <driver_settings.h>
 #include <KernelExport.h>
 #include <PCI.h>
+#include <safemode.h>
 
 #include <r5_gpu_maker.h>
+#include <r5_gpu_picture.h>
 
 #include "Driver.h"
 
 
-/*!	Whether the picture of the computer's firmware is in the memory of this card. */
+/*!	The person asked for the simplest picture there is. */
 bool
-gpu_driver_shows_picture(const pci_info& info)
+gpu_driver_is_safe_mode()
 {
-	const frame_buffer_boot_info* picture = (const frame_buffer_boot_info*)
-		get_boot_item(FRAME_BUFFER_BOOT_INFO, NULL);
-	if (picture == NULL || picture->physical_frame_buffer == 0)
-		return false;
-	for (int bar = 0; bar < 6; bar++) {
-		const uint8 flags = info.u.h0.base_register_flags[bar];
-		if ((flags & PCI_address_space) != 0)
-			continue;
-		uint64 start = info.u.h0.base_registers[bar] & PCI_address_memory_32_mask;
-		uint64 size = info.u.h0.base_register_sizes[bar];
-		if ((flags & PCI_address_type) == PCI_address_type_64 && bar < 5) {
-			bar++;
-			start |= (uint64)info.u.h0.base_registers[bar] << 32;
-			size |= (uint64)info.u.h0.base_register_sizes[bar] << 32;
-		}
-		if (picture->physical_frame_buffer >= start
-			&& picture->physical_frame_buffer - start < size) {
-			return true;
-		}
-	}
-	return false;
+	return get_safemode_boolean(B_SAFEMODE_SAFE_MODE, false)
+		|| get_safemode_boolean(B_SAFEMODE_FAIL_SAFE_VIDEO_MODE, false);
 }
 
 
-/*!	Whether a graphics card of another maker shows the picture of the firmware. */
-static bool
-other_maker_has_picture(pci_module_info* pci)
+gpu_driver_choice
+gpu_driver_read_choice()
 {
-	pci_info info;
-	for (long i = 0; pci->get_nth_pci_info(i, &info) == B_OK; i++) {
-		if (info.class_base == PCI_display && info.vendor_id != kMaker.vendor
-			&& gpu_driver_shows_picture(info)) {
-			return true;
-		}
-	}
-	return false;
+	if (gpu_driver_is_safe_mode())
+		return GPU_DRIVER_OFF;
+	void* settings = load_driver_settings(kMaker.name);
+	if (settings == NULL)
+		return GPU_DRIVER_BY_CARD;
+	gpu_driver_choice choice = GPU_DRIVER_BY_CARD;
+	if (!get_driver_boolean_parameter(settings, "gpu", true, true))
+		choice = GPU_DRIVER_OFF;
+	else if (get_driver_boolean_parameter(settings, "gpu_maker_core", false, false))
+		choice = GPU_DRIVER_ON;
+	unload_driver_settings(settings);
+	return choice;
 }
 
 
@@ -67,8 +53,8 @@ other_maker_has_picture(pci_module_info* pci)
 	from another card the processor would have to copy every picture. Without a
 	picture, or with it in no card, nothing says which one that is.
 */
-bool
-gpu_driver_has_default_card()
+static bool
+has_default_card()
 {
 	pci_module_info* pci;
 	if (!kMaker.by_table || get_module(B_PCI_MODULE_NAME, (module_info**)&pci) != B_OK)
@@ -81,11 +67,21 @@ gpu_driver_has_default_card()
 			&& r5_gpu_maker_takes(info.vendor_id, info.device_id, info.class_base,
 				info.class_sub);
 	}
-	if (found && kMaker.screen != NULL && other_maker_has_picture(pci)) {
-		dprintf("%s: the picture is on a card of another maker, so this card is not "
-			"used\n", kMaker.name);
+	if (found && kMaker.screen != NULL
+		&& r5_gpu_other_maker_has_picture(pci, kMaker.vendor)) {
+		dprintf("%s: the picture is on a card of another maker, so this card does not "
+			"get the maker's screen code\n", kMaker.marks);
 		found = false;
 	}
 	put_module(B_PCI_MODULE_NAME);
 	return found;
+}
+
+
+bool
+gpu_driver_is_wanted()
+{
+	gpu_driver_choice choice = gpu_driver_read_choice();
+	return choice == GPU_DRIVER_ON
+		|| (choice == GPU_DRIVER_BY_CARD && has_default_card());
 }
