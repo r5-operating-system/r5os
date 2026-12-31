@@ -139,15 +139,18 @@ An answer belongs to a version. An update shows the earlier answers and asks whe
 
 ## The rules for an app
 
-Short, and on the website before the first app comes in:
+Chosen by the owner on 31 Dec 2026, one by one:
 
-- It works in R5 and does what its page says.
-- You made it, or its licence lets you share it.
-- Its source code is open, under a free licence. In the first version there are no exceptions.
-- It says what it sends over the network, and to whom.
-- It asks for no password that it does not need, and shows no advertising outside its own window.
-- No hate, no sexual content, nothing illegal, and no name or picture that belongs to somebody else.
-- How it was made does not matter. An app that was made with AI is welcome when it is good.
+1. Only open source. We build every package from the source.
+2. No advertising. A donation link is allowed.
+3. Statistics and personal data are sent only after the person says yes. The page of the app says what is sent.
+4. No sexual content and no gambling for real money, next to what is never allowed: hate, illegal content, and names or pictures of somebody else.
+5. An app that was made with AI is welcome, and the maker does not have to say so.
+6. The app has to work. We do not refuse an app for its looks.
+7. An app that stops working in a new R5 is hidden after 30 days without a repair.
+8. The owner gives the last yes, for every app and every update, after a short advice with a picture.
+
+The text for makers is `RULES.md` in `appsolutely-apps`, in the tone of the website.
 
 ## What R5 has to make
 

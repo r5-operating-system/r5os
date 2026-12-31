@@ -3,7 +3,7 @@
 <!-- SPDX-License-Identifier: MIT -->
 <!-- Sketch of a page on r5os.org (docs/design/APPSOLUTELY-MAKERS.md). It uses the stylesheet of the website. -->
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Put your app in Appsolutely</title>
+<title>Submit your app to Appsolutely</title>
 <base href="https://www.r5os.org/">
 <link rel="stylesheet" href="/assets/site.css">
 <style>
@@ -31,32 +31,32 @@
 <div class="links"><a>Screenshots</a><a>What's new</a><a class="on">Developers</a><a>Download</a><a>GitHub</a></div>
 <div class="mode"><button class="on">Dark</button><button>Light</button></div></nav>
 <main class="page">
-<div class="mtop"><div><div class="num">Developers</div><h2>Put your app in Appsolutely</h2>
-<p class="lead">Made something for R5 or Haiku? Send us the source and we'll build it, try it and put it in the store. It's free.</p>
-<a class="btn">Send in your app</a><a class="btn o">Read the guide</a></div>
-<div class="store"><div class="row"><img src="/assets/img/icons/pecobeat.svg" alt=""><div><b>Your app</b><span>One line about what it does</span></div><a class="btn">Get</a></div>
-<div class="facts"><div><b>Your name</b>Maker</div><div><b>MIT</b>Licence</div><div><b>Report a problem</b>Goes to you</div></div></div></div>
+<div class="mtop"><div><div class="num">Developers</div><h2>Submit your app to Appsolutely</h2>
+<p class="lead">Share your app with everyone who uses R5. Submitting is free, and apps made for Haiku are welcome too.</p>
+<a class="btn">Submit your app</a><a class="btn o">Read the guide</a></div>
+<div class="store"><div class="row"><img src="/assets/img/icons/pecobeat.svg" alt=""><div><b>Your app</b><span>A short description</span></div><a class="btn">Get</a></div>
+<div class="facts"><div><b>Your name</b>Developer</div><div><b>MIT</b>License</div><div><b>Support</b>Your website</div></div></div></div>
 <h2 class="s" style="margin-top:90px">How it works</h2>
 <div class="how4">
-<div><i>1</i><h3>Copy the example</h3><p>It has a build recipe and a page for the store. Fill in your app, and on which systems it works.</p></div>
-<div><i>2</i><h3>Check it yourself</h3><p>One command tells you what is still missing, before you send anything.</p></div>
-<div><i>3</i><h3>Send it in</h3><p>Open a pull request on GitHub. We build your app, and one of us tries it in R5.</p></div>
-<div><i>4</i><h3>It's in the store</h3><p>People can install it within an hour after we say yes. You send updates the same way.</p></div></div>
-<div class="two"><div><h2 class="s">What we ask</h2><ul>
-<li><b>It works in R5</b> and does what its page says.</li>
-<li><b>The source is open,</b> under a free licence.</li>
-<li><b>You made it,</b> or the licence lets you share it.</li>
-<li><b>It says what it sends</b> over the network, and to whom.</li>
-<li><b>It stays an app.</b> Drivers and add-ons are possible, but we look at those longer.</li></ul>
-<p style="margin-top:18px">Made it with AI? That's fine. We look at the app.</p></div>
-<div><h2 class="s">The check</h2><div class="term">
+<div><i>1</i><h3>Prepare your app</h3><p>Start with our example. Add your app's name, icon, description and screenshots.</p></div>
+<div><i>2</i><h3>Test it</h3><p>Run the app check on your computer to find common problems before you submit.</p></div>
+<div><i>3</i><h3>Submit it</h3><p>Open a pull request on GitHub. We build your app from the source and try it on R5.</p></div>
+<div><i>4</i><h3>Publish</h3><p>Once your app is approved, it appears in Appsolutely within an hour. Updates work the same way.</p></div></div>
+<div class="two"><div><h2 class="s">Requirements</h2><ul>
+<li>Your app works on R5 and does what its description says.</li>
+<li>It's open source, and you have the right to share it.</li>
+<li>It has no ads. A donation link is fine.</li>
+<li>It asks before it sends statistics or personal data.</li>
+<li>It doesn't contain hateful, sexual or illegal content, or gambling for real money.</li></ul>
+<p style="margin-top:18px">You can use AI to make your app. <a style="color:#0a84ff">Read all requirements</a></p></div>
+<div><h2 class="s">App check</h2><div class="term">
 <div>$ r5-app-check myapp</div>
-<div><span class="ok">ok</span>&nbsp;&nbsp;&nbsp;&nbsp;The licence is MIT and its text is in the package</div>
-<div><span class="ok">ok</span>&nbsp;&nbsp;&nbsp;&nbsp;The app has an icon and a signature</div>
-<div><span class="ok">ok</span>&nbsp;&nbsp;&nbsp;&nbsp;Every library it needs is in R5</div>
-<div><span class="no">stop</span>&nbsp;&nbsp;The package runs a script when it is installed.</div>
-<div class="dim">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Put your settings in place when the app starts</div>
-<div class="dim">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;for the first time, and remove the script.</div>
-<div><span class="wait">note</span>&nbsp;&nbsp;There is one screenshot. Two or three look better.</div></div></div></div>
+<div><span class="ok">ok</span>&nbsp;&nbsp;&nbsp;&nbsp;License: MIT</div>
+<div><span class="ok">ok</span>&nbsp;&nbsp;&nbsp;&nbsp;Icon and signature found</div>
+<div><span class="ok">ok</span>&nbsp;&nbsp;&nbsp;&nbsp;All libraries are available on R5</div>
+<div><span class="no">error</span>&nbsp;The package runs a script during installation.</div>
+<div class="dim">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Create your settings the first time the app</div>
+<div class="dim">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;starts, and remove the script.</div>
+<div><span class="wait">tip</span>&nbsp;&nbsp;&nbsp;Add more screenshots. You have 1 of 5.</div></div></div></div>
 </main>
 <footer><span>R5 Operating System</span></footer></body></html>
