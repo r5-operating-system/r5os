@@ -207,6 +207,14 @@ input_server looks at who sent a message, or at the disk, before it acts on it. 
 - **`check-pre-stick.py`** refuses an image with two that can both start, and one where the only copy is blocked.
 - **Tested** on a copy of the image of 30 Dec, on a PC: with and without a file, with `OWN_COPY`, one stick after another on the same image, and an image with two copies, which is refused. No computer started from it.
 
+## 2026-12-29 - Icons for fonts, e-books, old Office files and Recovery
+
+- **Problem:** fonts, DOC, XLS and PPT files and the program Recovery had no icon of their own. OpenType fonts (`OTTO`), WOFF2 and EPUB were not known as types; an EPUB was a ZIP archive.
+- **Found on the way:** R5 looks at the contents before the name, and Haiku's rule for Word matches every old Office file (compound file). So an XLS and a PPT were Word documents.
+- **What changed:** new icons for fonts, e-books, DOC, XLS, PPT and Recovery, chosen by the owner (`docs/design/ICON-PERSPECTIVE.md`, section 35), written by `scripts/generate-file-type-icons.py`. New types (#6438) `application/x-font-otf`, `application/font-woff2` and `application/epub+zip`. DOC, XLS and PPT each have a rule for their own first sector; without that mark the extension decides.
+- **Limits:** a file that already has a type keeps it until its type is found again. An old Word file without the mark and without `.doc` is now a plain file. An EPUB no longer opens as a folder, and R5 has no program for e-books. XLSX and PPTX keep Haiku's flag.
+- **Tested:** the generators' `--check` and the measured black line at 32 pixels. Not built, and the rules were not tried on files in R5.
+
 ## 2026-12-29 - Intel's own driver renders the desktop on the panel that it runs itself (step L4b), off by default
 
 - **Problem:** Intel's own screen code showed R5 on a real panel, but the processor rendered. With the card rendering too, app_server would have copied each picture to the screen with the processor.

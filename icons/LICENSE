@@ -36,7 +36,12 @@ Copyright Haiku, Inc. and its contributors:
   backgrounds      the brush of Haiku's Backgrounds icon
   deskbar          Haiku's Deskbar icon (the desk and the cubes)
   disks            the drive of Haiku's mount_server icon
+  document-doc     the sheet of Haiku's PDF document icon
+  document-ppt     the sheet and the chart of Haiku's PPTX document icon
+  document-xls     the sheet of Haiku's XLSX document icon
   drivesetup       the drive of Haiku's mount_server icon
+  font-*           the sheet of Haiku's application file type and the A of
+                   Haiku's FontDemo icon
   input            the mouse of Haiku's Input icon
   input_server     the mouse of Haiku's Input icon
   installer        the box of Haiku's Installer icon
@@ -48,6 +53,7 @@ Copyright Haiku, Inc. and its contributors:
   postan-browser   the globe of Haiku's net_server icon
   networkstatus    the status light of Haiku's NetworkStatus icon
   package-hpkg     the three blocks of Haiku's application icon
+  recovery         the drive of Haiku's mount_server icon
   shortcuts        Haiku's Shortcuts icon, with blue keys
   towerup-people   two people of Haiku's People icon, with a wider line
   tracker          Haiku's Tracker icon (the dog)
