@@ -281,6 +281,12 @@ KeyboardDevice::_ControlThread()
 				sizeof(fKeyboardID)) == 0) {
 			BMessage message(IS_SET_KEYBOARD_ID);
 			message.AddInt16("id", fKeyboardID);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// input_server takes the ID only from its own add-ons.
+			r5_admin_mark_local(&message);
+// SPDX-SnippetEnd
 			be_app->PostMessage(&message);
 		}
 	}
