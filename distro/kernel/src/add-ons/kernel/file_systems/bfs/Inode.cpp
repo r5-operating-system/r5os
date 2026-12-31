@@ -718,8 +718,15 @@ Inode::Inode(Volume* volume, ino_t id)
 	if (IsContainer())
 		fTree = new(std::nothrow) BPlusTree(this);
 	if (NeedsFileCache()) {
-		SetFileCache(file_cache_create(fVolume->ID(), ID(), Size()));
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The map comes first: the VFS keeps its own reference to a cache once
+		// it is created.
 		SetMap(file_map_create(volume->ID(), ID(), Size()));
+		if (Map() != NULL)
+			SetFileCache(file_cache_create(fVolume->ID(), ID(), Size()));
+		// SPDX-SnippetEnd
 	}
 }
 
@@ -5220,10 +5227,18 @@ Inode::Create(Transaction& transaction, Inode* parent, const char* name,
 		parent->ContainerContentsChanged(transaction);
 
 	if (inode->NeedsFileCache()) {
-		inode->SetFileCache(file_cache_create(volume->ID(), inode->ID(),
-			inode->Size()));
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The map comes first: the VFS keeps its own reference to a cache once
+		// it is created.
 		inode->SetMap(file_map_create(volume->ID(), inode->ID(),
 			inode->Size()));
+		if (inode->Map() != NULL) {
+			inode->SetFileCache(file_cache_create(volume->ID(), inode->ID(),
+				inode->Size()));
+		}
+		// SPDX-SnippetEnd
 
 		if (inode->FileCache() == NULL || inode->Map() == NULL)
 			return B_NO_MEMORY;

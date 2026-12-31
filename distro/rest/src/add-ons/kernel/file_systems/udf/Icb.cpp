@@ -185,8 +185,15 @@ Icb::Icb(Volume *volume, long_address address)
 	}
 
 	if (IsFile()) {
-		fFileCache = file_cache_create(fVolume->ID(), fId, Length());
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The map comes first: the VFS keeps its own reference to a cache once
+		// it is created.
 		fFileMap = file_map_create(fVolume->ID(), fId, Length());
+		if (fFileMap != NULL)
+			fFileCache = file_cache_create(fVolume->ID(), fId, Length());
+		// SPDX-SnippetEnd
 	}
 
 	fInitStatus = status;
@@ -197,10 +204,13 @@ Icb::Icb(Volume *volume, long_address address)
 
 Icb::~Icb()
 {
-	if (fFileCache != NULL) {
-		file_cache_delete(fFileCache);
-		file_map_delete(fFileMap);
-	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Both take NULL, and without memory there can be only one of them.
+	file_cache_delete(fFileCache);
+	file_map_delete(fFileMap);
+	// SPDX-SnippetEnd
 }
 
 

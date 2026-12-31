@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-31 - FAT: a computer without free memory no longer stops R5
+
+- **Problem (#6578, RenkuOS #2509):** for every file, the FAT driver asks the kernel for a file cache and a file map, and did not look whether it got them. Without memory it got nothing and went on, and the first read or write used an address of zero in the kernel. A file or folder that could not be opened for lack of memory was also reported as "not found", which a program can take for "make a new one".
+- **What changed in FAT:** the driver makes the map first, then the cache, and gives an error when one of them is missing. A new file that cannot be finished is taken off the disk again; before, an empty file could stay behind. When the entry cannot be removed either, the empty file stays and can be opened later. The error is now "out of memory", not "not found". `deget()` in the BSD part checks its memory too, and so does a new folder.
+- **Moving and removing a file needs no new memory in the inode map (`vcache.cpp`).** The old code took the entry out, freed it and asked memory for a new one. When that failed, the number of an open file was gone and could go to another file. Now the entry itself moves. R5 has its own copy of `vcache.cpp` for this.
+- **Map first, everywhere:** the kernel keeps a reference of its own to a cache once it is made. When the map came second and failed, that cache stayed in memory for good. exFAT, UDF, btrfs, UFS2, ext2 and BFS now make the map first too (found in review).
+- **The same mistake elsewhere:** exFAT, UDF, ISO 9660, btrfs and UFS2 did not check either. They now refuse the file with "out of memory". UDF also lost the map when it had no cache. BFS, ext2 and NTFS already checked, and NFS4 gives an error for each read and write of a file without a cache.
+- **Limits:** a new folder whose node cannot be made stays on the disk, on purpose: freeing its cluster could give it to a file while an entry still points to it.
+- **Tested on a PC only:** `scripts/test-fat-vcache.cpp` compares the inode map with a simple one over 20,000 random changes, a quarter of them without memory. The old file fails it, the new one passes. The changed files compile with R5's compiler. **Not tested:** nothing ran in R5. The crash was not reproduced: nothing in R5 can take the memory away from one driver. `scripts/fat-move-root.sh` checks the ordinary use in QEMU.
+
 ## 2026-12-31 — Stack and Tile: windows that close while they are used (#6576)
 
 **Problem.** Stack and Tile kept pointers to windows that were closed, and app_server used them later. Then the whole desktop goes down. Found by reading the code after Haiku's `2733eb2f35`; not reproduced here. These cases are repaired:
