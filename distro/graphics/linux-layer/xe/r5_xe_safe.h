@@ -13,7 +13,8 @@
  *				the card does not sleep: r5_xe_guc_rc.c and r5_xe_gt_idle.c.
  *	14022293748, 22019794406
  *				the whole renderer is reset after a hang, not one engine:
- *				r5_xe_guc_ads.c and r5_xe_guc_submit.c.
+ *				r5_xe_guc_ads.c and r5_xe_guc_submit.c. Who only waited for the
+ *				one that hung keeps its queue.
  *	16010904313	the clock of a job is read again: xe_wa_oob.rules.
  */
 #ifndef R5_XE_SAFE_H

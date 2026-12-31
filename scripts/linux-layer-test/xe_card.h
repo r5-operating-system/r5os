@@ -56,6 +56,9 @@ unsigned long long xe_card_picture(unsigned long* _bytes);
 void xe_card_lose(void);
 /* a program is going to use addresses that it does not have */
 void xe_card_expect_faults(int yes);
+/*	from now on a batch that never ends keeps its engine: no other context has a turn
+	there, until the engine or all of it is reset */
+void xe_card_keep_engines(int yes);
 void xe_card_count(struct xe_card_counts* counts);
 /* what the card was asked to do, one line */
 void xe_card_show(void);

@@ -210,6 +210,8 @@ struct context {
 	bool ran;
 	unsigned int clockReads;			/* in this start of it */
 	bool forgot;						/* the engine forgot all addresses in its ring */
+	bool keeps;							/* the engine, for good */
+	uint64_t waits;						/* for one that keeps it, since then, or 0 */
 };
 
 /* one of the two small processors */
@@ -307,6 +309,8 @@ static bool sRings;
    each time that a context starts */
 static bool sEnginesReset;
 static unsigned int sWaterMarks, sSmallCopies;
+/* xe_card_keep_engines() */
+static bool sKeepsEngines;
 /* how often the small processors had to forget a range of addresses, or all */
 static unsigned int sRanges, sForgetsAll;
 /* starts of a context with its clock read again, and jobs of programs before which the
@@ -1754,6 +1758,7 @@ do_turn(struct small* small, int number)
 	}
 #endif
 
+	context->keeps = false;
 	for (turn = 0; turn < TURN && !context->stuck; turn++) {
 		uint64_t jump = 0;
 		bool end = false;
@@ -1806,6 +1811,11 @@ do_turn(struct small* small, int number)
 		}
 	}
 
+#ifndef I915_CARD
+	context->keeps = sKeepsEngines && turn == TURN && context->inBatch
+		&& !context->stuck;
+#endif
+
 	/* the driver looks here how long a job ran */
 	now = clock_ticks();
 	context->time += now - context->seen;
@@ -1834,6 +1844,35 @@ do_turn(struct small* small, int number)
 
 #ifdef I915_CARD
 #include "xe_card_i915.c"
+#else
+/*	Whether a context can have its engine. One that keeps it is thrown off after so long
+	as xe says without being asked, 640 ms, when the small processor may do that. */
+static bool
+gets_engine(struct small* small, int number)
+{
+	struct context* context = &small->contexts[number];
+	int i;
+
+	for (i = 0; i < small->count; i++) {
+		struct context* other = &small->contexts[i];
+
+		if (i == number || !other->known || !other->enabled || other->stuck
+				|| !other->keeps || other->engine != context->engine)
+			continue;
+		if (!context->rung)
+			return false;
+		if (context->waits == 0)
+			context->waits = clock_ticks();
+		if (small->keepsEngines
+				|| clock_ticks() - context->waits < 640 * 19200ull)
+			return false;
+		other->stuck = true;
+		other->inBatch = other->keeps = false;
+		send_event(small, LETTER_RESET, i, 0, 1);
+	}
+	context->waits = 0;
+	return true;
+}
 #endif
 
 
@@ -1878,7 +1917,8 @@ small_main(void* _small)
 		for (i = 0; small->on && i < small->count; i++) {
 			if (small->contexts[i].known && small->contexts[i].enabled) {
 				runs = true;
-				any |= do_turn(small, i);
+				if (gets_engine(small, i))
+					any |= do_turn(small, i);
 			}
 		}
 #endif
@@ -2251,6 +2291,17 @@ xe_card_expect_faults(int yes)
 }
 
 
+#ifndef I915_CARD
+void
+xe_card_keep_engines(int yes)
+{
+	pthread_mutex_lock(&sLock);
+	sKeepsEngines = yes != 0;
+	pthread_mutex_unlock(&sLock);
+}
+
+
+#endif
 void
 xe_card_count(struct xe_card_counts* counts)
 {
