@@ -12,6 +12,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-31 - The compile check no longer picks an old test program by its name
+
+**Problem.** The compile check of #6493 failed on `WidthBufferTest`, an old test program of Haiku that has nothing to do with the change. The change has a new file `ScreenTest.cpp`, and Haiku has a test program with that name. The check looked only at the name and compiled the whole folder of that test.
+
+**What changed.** `scripts/ci/compile-plan.py` no longer guesses a test program of Haiku from a file name alone, unless the changed file is a test itself. A file with the same contents is still found.
+
+**Tested.** On a PC with a small made-up tree: the new file finds nothing, a file in `distro/tests` still finds the test, and an ordinary file still finds its program.
+
 ## 2026-12-31 - Four of our own packages, built again without the build folder
 
 - **Problem:** `vulkan_loader`, `vulkan_tools`, `wpa_supplicant` and `pdfium_devel` were built before #6564 took the folder of the build out of the programs. They still named it, and `PDFTranslator` in the system package with them.
