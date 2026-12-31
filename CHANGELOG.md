@@ -12,6 +12,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-31 - MediaPlayer says when a film is in HDR
+
+- **What it does:** a small round label "HDR" at the top right of the film, for 4 seconds after it is opened, and in full screen again with the controls (the owner's wish). No setting.
+- **How:** `AVFormatReader` adds the bool `hdr` to the metadata of the track (`BMediaTrack::GetMetaData()`), for PQ and HLG. MediaPlayer's `VideoView` shows the label the way it shows a subtitle. When the graphics card shows the film, `BVideoView` takes one overlay, so the label and the subtitle go into one bitmap.
+- **Limits:** the label says that the film is in HDR, not that the screen shows it in HDR; R5 shows it as an ordinary picture. No label while a TV plays the film.
+- **Tested** in QEMU, without a graphics card: a film in PQ and one in HLG show the label for about 4 seconds, and an ordinary film shows none. In full screen it comes and goes with the controls. **Not tested:** a subtitle beside it, a window that changes size while it shows, and a film that the graphics card shows (label and subtitle in one bitmap).
+
 ## 2026-12-31 - Deskbar: the first letter in the menu's search shows results at once
 
 - **Problem (the owner):** after the first letter it took about half a second before results came. There is no delay in the search. The first letter loads all apps, and `BLocaleRoster::GetLocalizedFileName()` took 13 ms for each name: `BRoster::FindApp()` has the registrar write the app's MIME type again on every call (`create_app_meta_mime()`).

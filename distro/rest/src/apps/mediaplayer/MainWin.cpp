@@ -1100,6 +1100,11 @@ MainWin::MessageReceived(BMessage* msg)
 					item->SetMarked(i == index);
 					i++;
 				}
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				_UpdateHDR();
+				// SPDX-SnippetEnd
 			}
 			break;
 		}
@@ -1928,8 +1933,35 @@ MainWin::_SetupWindow()
 
 	_ShowIfNeeded();
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	_UpdateHDR();
+	// SPDX-SnippetEnd
+
 	fVideoView->MakeFocus();
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The video view says it when the film is an HDR film, unless a TV plays it. */
+void
+MainWin::_UpdateHDR()
+{
+	bool hdr = false;
+	BAutolock _(fController);
+	if (fHasVideo && !fController->IsCasting()) {
+		BMessage metaData;
+		if (fController->GetVideoMetaData(fController->CurrentVideoTrack(),
+				&metaData) == B_OK) {
+			hdr = metaData.GetBool("hdr", false);
+		}
+	}
+	fVideoView->SetHDR(hdr);
+}
+// SPDX-SnippetEnd
 
 
 void
