@@ -34,6 +34,12 @@ For cards that use the maker's own driver (`intel_gpu`, `amd_gpu`). Design, with
 
 **Tested on a PC:** the decision (`scripts/test-gpu-start-check.cpp`), the judgement of the picture (`scripts/test-start-picture.cpp`) and the question about the link with a made-up card (`scripts/test-linux-screen.sh`). **Not tested:** a real card, an image, and how long the test picture takes on one. The panel's answer on AMD has only been compiled.
 
+## 2026-12-31 - The build scripts look up the home folder themselves (#5037)
+
+- **Problem:** about 110 scripts had one fixed home folder in them, so they only worked for one login name.
+- **What changed:** scripts that run in WSL use `$HOME`. `check-pre-stick.py`, `publish-release.py`, `write-stick.py` and `run-vbox-r5.ps1` run on Windows and ask WSL for it. The machine files of Mesa name the folders with `@R5_HAIKU@` and so on, and `build-radv.sh` fills them in as `build-libdrm.sh` already did. The documents say `~`.
+- **Checked:** the machine files for Mesa come out with the same text as before, so nothing is built again for this. Every changed script parses, and the three Windows scripts in Python find the same folders. The first image built with it is noted in the pull request.
+
 ## 2026-12-30 - Tracker: click anywhere in a row to select the file
 
 - **Problem:** in a list the whole row is blue when a file is selected, but only the icon and the text itself reacted to a click (`BPose::PointInPose()`).

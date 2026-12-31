@@ -25,4 +25,4 @@ STAB_ROOT=scripts/sleep-devices-root.sh \
 STAB_GUEST=scripts/sleep-guest.sh \
 STAB_FILES="" \
 	exec python3 "$root/scripts/qemu-stability-tests.py" "$1" "$2" \
-		"${3:-/home/nickr/r5os/stability-tests}"
+		"${3:-$HOME/r5os/stability-tests}"

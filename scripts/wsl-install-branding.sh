@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
-HAIKU=/home/nickr/r5os/haiku
-WIN=/mnt/c/Users/nickr/Projects/R5OS
+HAIKU=$HOME/r5os/haiku
+WIN=$(cd "$(dirname "$0")/.." && pwd)
 killall -q qemu-system-x86_64 || true
 mkdir -p "$HAIKU/data/artwork/boot_splash" "$HAIKU/headers/private/system"
 cp "$WIN/distro/artwork/r5-os-logo.png" "$HAIKU/data/artwork/R5OS-logo.png"

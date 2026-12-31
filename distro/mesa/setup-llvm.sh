@@ -18,8 +18,8 @@
 # llvm23_runtime therefore asks only for what the library uses.
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
-BUILD=/home/nickr/r5os/mesa-build
-HAIKU=/home/nickr/r5os/haiku
+BUILD=$HOME/r5os/mesa-build
+HAIKU=$HOME/r5os/haiku
 PKG="$HAIKU/generated.x86_64/objects/linux/x86_64/release/tools/package/package"
 URL=https://eu.hpkg.haiku-os.org/haikuports/master/x86_64/current/packages
 

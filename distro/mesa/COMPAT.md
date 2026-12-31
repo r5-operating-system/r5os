@@ -3,7 +3,7 @@
 Mesa 26.3.2 since #5248; the rows below were written for 25.3.6 and still
 apply unless the last section says otherwise. Each row is a compile or
 configure error and the fix. Compat headers live in
-`distro/mesa/compat/include` and are copied to `/home/nickr/r5os/r5-sysroot/include`.
+`distro/mesa/compat/include` and are copied to `~/r5os/r5-sysroot/include`.
 
 | Error | Fix |
 |---|---|

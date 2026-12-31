@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT
 
 # Reuse Audit — Cross-Stack Patterns (December 2026)
 
-Cross-stack pattern audit of all R5 code under `distro/` against R5 libraries (`libr5ui.so`, `libr5icons.so`, `libr5admin.so`, `libr5security.so`, `libr5archive.so`, `distro/users/`) and the Haiku kits and headers in `/home/nickr/r5os/haiku`. All line numbers reflect `origin/main` as of 7 Dec 2026.
+Cross-stack pattern audit of all R5 code under `distro/` against R5 libraries (`libr5ui.so`, `libr5icons.so`, `libr5admin.so`, `libr5security.so`, `libr5archive.so`, `distro/users/`) and the Haiku kits and headers in `~/r5os/haiku`. All line numbers reflect `origin/main` as of 7 Dec 2026.
 
 Out of scope (per brief): Writan (`distro/apps/writan/`), the Document Kit (`distro/doc/`, `distro/translators/r5document/`), imported third-party code (`mesa`, `skia`, `libarchive`, `servo`, `sdl2`, `sdl3`, `vkquake2`, `third_party`, `pdfium`, `wpa_supplicant`, `libsmb2`, `libharu`, `pdfwriter`, dictionaries), the `haiku/` tree itself, untouched parts of copied Haiku files, and the 22 findings already reported in PR #5006 (`docs/reviews/REUSE-AUDIT-2026-W49.md`, including the 7 inline `r5-desktop-session` parsers, `ConflictStripeView`, `ConflictPictureView`, `InformationModule::format_bytes()`, `InformationModule::running_value()`, `NotificationView` close cross and `_TimeText()`, `Thumbnailer`/`PreviewWindow` duration helpers, `R5Thumbnails`/`Thumbnailer` cache dir, `R5Archive.cpp`/`AccountAdmin.cpp:3447`/`SLAACClient.cpp`/`PreviewWindow.cpp` file writes, and `VideoFrameTranslator`/`PDFTranslator` bitmap copy loops).
 

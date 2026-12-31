@@ -424,7 +424,7 @@ VBox 2026-10-29 14:30 Europe/Amsterdam: 1–4 confirmed (`nicky`; uid 0 `user` s
 Call it isolation only if `ls` of another home is denied.
 
 1. Sign in as `user`: `id` is not uid 0; `$HOME` is `/boot/home`. VBox 17:14: `uid=1001(user)`.
-2. If a standard user exists: `ls /boot/home/users/<name>` is permission denied. VBox: `ls /boot/home/users/nick` denied. `su <name>` listing that home and `su <name> -c 'ls /boot/home/Desktop'` denied were not captured.
+2. If a standard user exists: `ls /boot/home/users/<name>` is permission denied. VBox: `ls /boot/home/users/sam` denied. `su <name>` listing that home and `su <name> -c 'ls /boot/home/Desktop'` denied were not captured.
 3. Sign in as the standard user (build 10008): `id` is that name and `$HOME` is `/boot/home/users/<name>`. See “Testing a second account”.
 4. Administrator can still add a standard user (Users talks to Login).
 5. Log out, Sign in again. VBox 18:14: Log out and Restart worked. `launch_daemon root` was still present until autologin was removed from the image.
@@ -434,8 +434,8 @@ Call it isolation only if `ls` of another home is denied.
 
 Sign in as that account (build 10008). Tracker runs as its uid. Not a second app_server.
 
-1. Preferences → Users & Accounts (as `user`): add `nick` (standard) if missing. Home must be `/boot/home/users/nick`.
-2. Deskbar → Log out → Sign in, choose `nick`, password, Sign in.
+1. Preferences → Users & Accounts (as `user`): add `sam` (standard) if missing. Home must be `/boot/home/users/sam`.
+2. Deskbar → Log out → Sign in, choose `sam`, password, Sign in.
 3. Terminal:
 
 ```
@@ -445,9 +445,9 @@ ls
 ls /boot/home/Desktop
 ```
 
-`id` is `nick`, not `user`. `$HOME` is `/boot/home/users/nick`. `ls` shows that home (Desktop, Documents, …). `ls /boot/home/Desktop` is permission denied.
+`id` is `sam`, not `user`. `$HOME` is `/boot/home/users/sam`. `ls` shows that home (Desktop, Documents, …). `ls /boot/home/Desktop` is permission denied.
 
-4. Log out, Sign in as `user`. Terminal `id` is `user` and `$HOME` is `/boot/home`. `ls /boot/home/users/nick` is permission denied.
+4. Log out, Sign in as `user`. Terminal `id` is `user` and `$HOME` is `/boot/home`. `ls /boot/home/users/sam` is permission denied.
 
 VBox 2026-10-29 20:16 Europe/Amsterdam (guest 7:16 PM, UTC), account `nicky`: `$HOME` was `/boot/home/users/nicky`, no profile error, `ls /boot/home/Desktop` permission denied, desktop icons Home, Quick Tour, User Guide, and Trash. Tracker window title `nicky`. At 20:17, Sign in as `user`: `uid=1001(user)` and `ls /boot/home/users/nicky` permission denied.
 
@@ -462,7 +462,7 @@ su nicky -c 'echo HOME=$HOME; id; ls /boot/home/users/nicky'
 su nicky -c 'ls /boot/home/Desktop'
 ```
 
-That `su` check is older than Sign in as `nick`. `$HOME` as `user` is `/boot/home`. As `nicky` it is `/boot/home/users/nicky`. Listing `/boot/home/Desktop` as `nicky` should be permission denied. After build 10007, `user` is not uid 0; `ls /boot/home/users/nick` as `user` is permission denied (VBox).
+That `su` check is older than Sign in as `sam`. `$HOME` as `user` is `/boot/home`. As `nicky` it is `/boot/home/users/nicky`. Listing `/boot/home/Desktop` as `nicky` should be permission denied. After build 10007, `user` is not uid 0; `ls /boot/home/users/sam` as `user` is permission denied (VBox).
 
 Do not run MidiPlayer/Joysticks via `su nicky` and expect a separate GUI: `app_server` is still the first session.
 
@@ -568,7 +568,7 @@ Deskbar shows the same Preferences list to everyone (build 10009). Nothing is hi
 
 **Not this pass:** one combined Preferences window; rebuild `webpositive.hpkg`. Printers, Repositories, and VirtualMemory are locked and machine-wide as of build 10012.
 
-VBox 2026-10-29 22:04 Europe/Amsterdam (guest 9:04 PM, UTC): as `nick` (uid 1002), Network stayed locked with the gray buttons at the bottom right. Users unlocked for a few minutes in the same session. The grant is per preference window. Screen and Time at 22:06: Locked, Revert/Apply gray.
+VBox 2026-10-29 22:04 Europe/Amsterdam (guest 9:04 PM, UTC): as `sam` (uid 1002), Network stayed locked with the gray buttons at the bottom right. Users unlocked for a few minutes in the same session. The grant is per preference window. Screen and Time at 22:06: Locked, Revert/Apply gray.
 
 CodyCam / Icon-O-Matic / TextSearch / MediaConverter only fall back to `/boot/home` after `find_directory`. Leave them.
 

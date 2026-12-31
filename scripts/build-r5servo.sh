@@ -6,18 +6,18 @@
 # (github.com/r5-operating-system/servo-haiku), at the commit pinned in
 # distro/servo/servo-haiku.ref. distro/servo/BUILD.md says how.
 #
-# SERVO_SRC   R5's Servo build directory (default /home/nickr/r5os/servo-build):
+# SERVO_SRC   R5's Servo build directory (default ~/r5os/servo-build):
 #             Rust, LLVM, the patched crates and cargo's target stay there.
 # HAIKU       the Haiku tree whose cross compiler and package tool are used
-#             (default /home/nickr/r5os/haiku). This script does not write it.
+#             (default ~/r5os/haiku). This script does not write it.
 # SERVO_HAIKU_DIR  a servo-haiku checkout to build instead of the pinned
 #             commit (to try a change before it is pinned).
 # R5_SERVO_PACK=0  build only, do not pack.
 set -eu
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-SERVO_SRC="${SERVO_SRC:-/home/nickr/r5os/servo-build}"
-HAIKU="${HAIKU:-/home/nickr/r5os/haiku}"
+SERVO_SRC="${SERVO_SRC:-$HOME/r5os/servo-build}"
+HAIKU="${HAIKU:-$HOME/r5os/haiku}"
 # shellcheck source=/dev/null
 . "$ROOT/distro/servo/servo-haiku.ref"
 
