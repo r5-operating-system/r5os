@@ -22,6 +22,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **USB MIDI.** Opening a port finds it and counts it under one lock, and the port stays until the last call on it has ended, also when the device is pulled out. The list of names is made under the same lock as its size. An open directly after a close can give "busy" for a moment longer than before, until the last call has ended.
 - **Tested:** the changed files compile with R5's compiler. The host tests of the GPU core and the shell pass (`test-r5-gpu`, `test-r5-rings`, `test-r5-shell`), with new cases for two accounts with 40 programs each, and for two files with their own areas. **Not tested:** no image was built and nothing was started. No radio, no MIDI device and no graphics card was used, and the cost of the barrier was not measured.
 
+## 2026-12-31 - Appsolutely: Atomic Tanks
+
+- **What changed:** Atomic Tanks 1.0 is in the store, a new version of a BeOS game of 2000 (r5-apps pull request 27). What's new has a section (build 10134), which also names AMD's own driver (#6551).
+- **Licence:** the program, the pictures and the sounds are R5's own, MIT. No licence was found for the original, so nothing of it is used but the name, the idea and the names of the weapons. The report is in `docs/LICENSING.md` of r5-apps.
+- **Tested:** in QEMU with software rendering, the package that is published: the game started from the Deskbar menu and played turns against two computer players, in R5 light. **Not tested:** the sound, a game controller, the translations on the screen, and a real graphics card.
+
 ## 2026-12-30 - AMD's own driver is in the image, and on by default for one card
 
 - **What changed:** `amd_gpu` goes in the package with the kernel, made by the build of the image as `intel_gpu` is. It is on without a setting for Barcelo (`1002:15e7`), with the screens and video. The owner decided on 31 Dec, after the test on a card, that it stays the default.
