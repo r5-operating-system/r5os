@@ -17,7 +17,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Problem (the owner):** after the first letter it took about half a second before results came. There is no delay in the search. The first letter loads all apps, and `BLocaleRoster::GetLocalizedFileName()` took 13 ms for each name: `BRoster::FindApp()` has the registrar write the app's MIME type again on every call (`create_app_meta_mime()`).
 - **What changed:** `GetLocalizedFileName()` uses the app hint of the signature, where `FindApp()` starts too, and calls `FindApp()` only when there is no valid hint. Everything that asks for a translated file name uses this call.
 - **Also:** the name entries of Aomi, MIDI Monitor, Sendan and Writan began with `application/`, which the call adds itself, so their names were never looked up.
-- **Measured in QEMU,** with a small program that makes the same calls: names of the 52 apps of the menu 666 to 765 ms; finding the files, the Settings pages and ten icons together under 7 ms. For the apps in Applications, `FindApp()` 325 to 328 ms and the hint 4 ms.
+- **In QEMU** the results for "t" were on the screen 0.15 s after the key. **Measured there,** with a small program that makes the same calls: names of the 52 apps of the menu 666 to 765 ms; finding the files, the Settings pages and ten icons together under 7 ms. For the apps in Applications, `FindApp()` 325 to 328 ms and the hint 4 ms.
 
 ## 2026-12-31 - The plan for real HDR (a document only)
 
