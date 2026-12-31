@@ -1057,10 +1057,11 @@ address(Pair* pair, uint32 op)
 		in.bo_offset += 8;
 	if (random_below(40) == 0)
 		in.gpu_va = kVa + kPages * 4096ull - 4096;
-	// R5's own core has 32 of these for all files, the shell for each file.
+	// R5's own core and the shell have 32 of these for each file.
 	uint32 empty = 0;
+	const gpu_prt* prts = gpu_prt_table(gpu_vm(pair->old));
 	for (uint32 i = 0; i < kMaxPrt; i++)
-		empty += sPrt[i].live ? 1 : 0;
+		empty += prts[i].live ? 1 : 0;
 	if (!gLists && empty < kMaxPrt - 1 && random_below(5) == 0) {
 		in.handle = 0;
 		in.flags = random_below(8) == 0 ? 0 : R5_GPU_VA_PRT;
@@ -2496,12 +2497,9 @@ simple_page(R5Shell::File* file, status_t expected = B_OK)
 static void
 test_pages()
 {
-	const uint32 teams = R5Shell::Card::kFenceTeams;
 	// what the tests before this one left
-	for (uint32 i = 0; i < teams; i++) {
-		if (gCard->fFenceTeams[i].live)
-			gCard->_DropPages(&gCard->fFenceTeams[i]);
-	}
+	while (gCard->fFenceTeams != NULL)
+		gCard->_DropPages(gCard->fFenceTeams);
 	const int before = host_areas_left();
 	tHostTeam = 40;
 	R5Shell::File* file = NULL;
@@ -2551,27 +2549,42 @@ test_pages()
 	delete_area(child);
 	CHECK("two areas", host_areas_left() == before + 2);
 
-	// More programs than there are places, each with a file.
+	// Two accounts with 40 programs each: neither is in the way of the other.
+	const uint32 kPrograms = 40;
 	std::vector<R5Shell::File*> files;
-	tHostUser = 0;
-	for (uint32 i = 0; i < teams; i++) {
+	for (uint32 i = 0; i < 2 * kPrograms; i++) {
 		tHostTeam = 41 + i;
+		tHostUser = i < kPrograms ? 1000 : 1001;
 		CHECK("open", gCard->Open(&file) == B_OK);
 		simple_page(file);
 		files.push_back(file);
 	}
-	tHostTeam = 40;
-	CHECK("open", gCard->Open(&file) == B_OK);
-	simple_page(file, B_NO_MEMORY);
-	gCard->Free(files.back());
-	files.pop_back();
-	// it had another place before
-	CHECK("a new number", simple_page(file).generation > generation);
-	files.push_back(file);
-	for (R5Shell::File* each : files)
-		gCard->Free(each);
+	// The first goes on, with programs that close their file. At its limit it
+	// loses pages of its own that are not in use.
+	const uint32 kMore = 40;
+	tHostUser = 1000;
+	for (uint32 i = 0; i < kMore; i++) {
+		tHostTeam = 41 + 2 * kPrograms + i;
+		CHECK("open", gCard->Open(&file) == B_OK);
+		simple_page(file);
+		gCard->Free(file);
+	}
+	uint32 ofUser[2] = {};
+	for (R5Shell::FenceTeam* team = gCard->fFenceTeams; team != NULL;
+			team = team->next) {
+		if (team->uid == 1000 || team->uid == 1001)
+			ofUser[team->uid - 1000]++;
+	}
+	CHECK("its limit", ofUser[0] == R5Shell::Card::kMaxUserFenceTeams);
+	CHECK("not of the other", ofUser[1] == kPrograms);
+	for (uint32 i = 0; i < 2 * kPrograms; i++) {
+		tHostTeam = 41 + i;
+		simple_page(files[i]);
+		gCard->Free(files[i]);
+	}
 
 	// what ended leaves nothing
+	const uint32 teams = 2 * kPrograms + kMore;
 	for (uint32 i = 0; i <= teams; i++)
 		host_team_ends(40 + i);
 	tHostTeam = 39;
@@ -2626,6 +2639,60 @@ test_lost()
 	CHECK("closed", block->flags == (R5_GPU_FENCE_GONE | R5_GPU_FENCE_CLOSED));
 	gCardLost = false;
 	core_finish(fence, R5_CORE_INNOCENT);
+}
+
+
+/* Around sleep: the core gets its jobs done first, and is then left alone. */
+static void
+test_sleep()
+{
+	gHostWait = NULL;
+	R5Shell::File* file = simple_file(3);
+	uint64 first, second;
+	CHECK("jobs", simple_submit(file, 0, 0, 7, &first) == B_OK
+		&& simple_submit(file, 0, 0, 8, &second) == B_OK);
+
+	// they do not end: the computer stays awake, and the card goes on
+	const bigtime_t start = gHostNow;
+	CHECK("busy", gCard->Sleep() == B_BUSY);
+	CHECK("not for ever", gHostNow - start < 6000000);
+	CHECK("still there", live_jobs(true) == 2);
+	uint64 third;
+	CHECK("goes on", simple_submit(file, 0, 0, 9, &third) == B_OK
+		&& live_jobs(true) == 3);
+	core_finish(new_job(first)->fence, R5_CORE_DONE);
+
+	// now they end while it looks
+	gAsked = new_job(second)->fence;
+	gWithIt = new_job(third)->fence;
+	CHECK("asleep", gCard->Sleep() == B_OK && live_jobs(true) == 0);
+	const int entered = gEntered;
+	CHECK("nothing to look at", gCard->Retire() == B_INFINITE_TIMEOUT);
+	r5_gpu_sensors sensors = make<r5_gpu_sensors>();
+	CHECK("not now", gCard->SensorControl(R5_GPU_GET_SENSORS, &sensors,
+		sizeof(sensors)) == B_BUSY);
+	CHECK("the core is left alone", gEntered == entered);
+
+	// a job from just before waits until it wakes
+	CHECK("taken", simple_submit(file, 0, 0, 10, &third) == B_OK);
+	// and one for a point that nobody has given yet; the clock goes on
+	uint64 waits;
+	CHECK("taken, too", simple_submit(file, 0, 90, 0, &waits) == B_OK);
+	CHECK("not given", live_jobs(false) == 2 && live_jobs(true) == 0);
+	gHostNow += 3 * R5Shell::kFreeWait;
+	gCard->WakeUp();
+	gCard->Retire();
+	CHECK("given", live_jobs(true) == 1);
+	CHECK("the other still waits", live_jobs(false) == 1 && !file->fLost);
+	CHECK("its point", simple_sync(file, R5_GPU_SYNCOBJ_SIGNAL, 1, 90) == B_OK);
+	gCard->Retire();
+	CHECK("given, too", live_jobs(true) == 2);
+	core_finish(new_job(waits)->fence, R5_CORE_DONE);
+	core_finish(new_job(third)->fence, R5_CORE_DONE);
+	gCard->Retire();
+	CHECK("done", simple_wait(file, third) == B_OK);
+	CHECK("not lost", !gCard->IsLost());
+	gCard->Free(file);
 }
 
 
@@ -3327,7 +3394,12 @@ main(int argc, char** argv)
 	test_teams();
 	test_pages();
 	test_details();
+	test_sleep();
 	test_lost();
+	gCardLost = true;
+	CHECK("a lost card does not sleep", gCard->Sleep() != B_OK
+		&& gCard->IsLost());
+	gCardLost = false;
 	delete gCard;
 	gCard = NULL;
 	new_init(false);

@@ -35,6 +35,11 @@ void x86_sanitize_user_fpu_state(void* state);
 #endif
 // SPDX-SnippetEnd
 void x86_set_tls_context(Thread* thread);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void x86_team_user_changed(BKernel::Team* team);
+// SPDX-SnippetEnd
 
 
 static inline Thread*

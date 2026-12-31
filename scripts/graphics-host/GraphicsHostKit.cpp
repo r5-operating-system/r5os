@@ -167,6 +167,16 @@ resume_thread(thread_id id)
 
 
 status_t
+kill_thread(thread_id id)
+{
+	// only for one that was not resumed
+	std::lock_guard<std::mutex> _(sTablesLock);
+	sThreads.erase(id);
+	return B_OK;
+}
+
+
+status_t
 wait_for_thread(thread_id id, status_t* _result)
 {
 	std::thread thread;

@@ -829,3 +829,18 @@ intel_card_read_file(const char* path, void** data, unsigned long* size)
 		((char*)*data)[*size / 2] ^= 1 << 7;
 	return 0;
 }
+
+
+/* these cards do not sleep in the test (i915_shell.cpp) */
+void
+intel_card_away(void)
+{
+	abort();
+}
+
+
+void
+intel_card_back(int lost)
+{
+	abort();
+}

@@ -62,7 +62,9 @@ app_server renders with one card and shows its pictures on one card. The other g
 | A battery that ran empty and shut the computer down | No, for the same reason |
 | A plug that was pulled, or a battery that died at once | Yes. The driver cannot see the difference with a held button. That is why it takes two in a row, without a sign-in between |
 
-Closing the mark at shutdown needs one more `sync()`, because the hooks run after the first one.
+Closing the mark at shutdown needs one more `sync()`, because the hooks run after the first one. The hook of the check comes before the one that brings the card to rest.
+
+**Sleep** does not end a start and does not count as one. The question whether the card can sleep (`sleep_check()`) does not ask the start check, so a computer can also sleep in the first three minutes. The files stay as they are then. After a wake without a picture the kernel restarts the computer (`r5_sleep_restart()`). That is a restart in order, with the shutdown hooks, so it does not count against the card: the kernel itself remembers that the wake failed, and does not let the computer sleep any more. Only a computer that freezes in the sleep, or that somebody switches off, in the first three minutes and before a sign-in, counts as one bad start.
 
 ## The test picture
 

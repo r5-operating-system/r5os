@@ -22,7 +22,130 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Looked at again once it is held:** the content, the place and the size of the partition, next to its path. A disk whose medium can be taken out, such as a memory card, is refused, because the kernel does not notice another card while a part is held.
 - **Also:** when a package adds a file system, `RescanDiskSystems()` leaves the busy mark of others alone. It used to clear every mark on every disk.
 - **Limits:** root can still write to the device by itself, and can mount it with `B_MOUNT_VIRTUAL_DEVICE`, for which the kernel does not look up the partition. When the installer is killed and `ntfsresize` then fails as well, the hold ends with `ntfsresize`. R5's driver for memory cards also calls built-in eMMC storage removable, so Windows on that cannot be made smaller. Shrinking is not in the installer's screens yet, so nobody can start it from there today.
-- **Tested:** the changed files compile with R5's compiler. A new host test (`scripts/test-ntfs-shrink.cpp`) runs the steps with a made-up `ntfsresize`: held in every step, free afterwards and after a step that fails before the write, held after a write that fails, nothing started without a hold or when the partition has changed, and held until the end when the installer is killed. **In QEMU** on 31 Dec (2 GB, 2 processors) `scripts/installer-next-to-guest.sh` made a real NTFS volume smaller, on a disk that is a file: a real disk was refused, the partition was held during the write, `ntfsresize` found a sound volume afterwards, and the data was the same. **Not run yet:** the write that is killed or fails, `installer-check --hold`, and the wait of a shutdown. The guest stopped before them by a fault that was in R5 already (#6589).
+- **Tested:** the changed files compile with R5's compiler. A new host test (`scripts/test-ntfs-shrink.cpp`) runs the steps with a made-up `ntfsresize`: held in every step, free afterwards and after a step that fails before the write, held after a write that fails, nothing started without a hold or when the partition has changed, and held until the end when the installer is killed. **In QEMU** on 31 Dec, together with the repair of #6589 (2 GB, 2 processors), `scripts/installer-next-to-guest.sh` with `next-to-shrink` made a real NTFS volume smaller, on a disk that is a file. It ran nine times, and eight times all 13 checks passed: a real disk was refused, the partition was held during the write, the volume was sound with the same data afterwards, also when `ntfsresize` was killed, a write that failed left the partition held, `installer-check --hold` passed on that disk, and both restarts waited until the write had ended. **Open:** once R5 stood still, right after the test disk was mounted after the first restart. The cause is not known, and it has not come back in 400 mounts and 16 starts (#6599). **Not run:** `next-to-resize`, the first part of the script with the three disks, a package that adds a file system, and DriveSetup and a USB stick by hand.
+
+## 2026-12-31 - MediaPlayer says when a film is in HDR
+
+- **What it does:** a small round label "HDR" at the top right of the film, for 4 seconds after it is opened, and in full screen again with the controls (the owner's wish). No setting.
+- **How:** `AVFormatReader` adds the bool `hdr` to the metadata of the track (`BMediaTrack::GetMetaData()`), for PQ and HLG. MediaPlayer's `VideoView` shows the label the way it shows a subtitle. When the graphics card shows the film, `BVideoView` takes one overlay, so the label and the subtitle go into one bitmap.
+- **Limits:** the label says that the film is in HDR, not that the screen shows it in HDR; R5 shows it as an ordinary picture. No label while a TV plays the film.
+- **Tested** in QEMU, without a graphics card: a film in PQ and one in HLG show the label for about 4 seconds, and an ordinary film shows none. In full screen it comes and goes with the controls. **Not tested:** a subtitle beside it, a window that changes size while it shows, and a film that the graphics card shows (label and subtitle in one bitmap).
+
+## 2026-12-31 - Deskbar: the first letter in the menu's search shows results at once
+
+- **Problem (the owner):** after the first letter it took about half a second before results came. There is no delay in the search. The first letter loads all apps, and `BLocaleRoster::GetLocalizedFileName()` took 13 ms for each name: `BRoster::FindApp()` has the registrar write the app's MIME type again on every call (`create_app_meta_mime()`).
+- **What changed:** `GetLocalizedFileName()` uses the app hint of the signature, where `FindApp()` starts too, and calls `FindApp()` only when there is no valid hint. Everything that asks for a translated file name uses this call.
+- **Also:** the name entries of Aomi, MIDI Monitor, Sendan and Writan began with `application/`, which the call adds itself, so their names were never looked up.
+- **In QEMU** the results for "t" were on the screen 0.15 s after the key. **Measured there,** with a small program that makes the same calls: names of the 52 apps of the menu 666 to 765 ms; finding the files, the Settings pages and ten icons together under 7 ms. For the apps in Applications, `FindApp()` 325 to 328 ms and the hint 4 ms.
+
+## 2026-12-31 - The plan for real HDR (a document only)
+
+- `docs/design/HDR.md`: how R5 can show the whole desktop in HDR on an HDR screen, with a switch and a brightness slider for each screen, as the owner chose. It has one way of working for all AMD and Intel cards, where colours are mixed, what each part of the desktop does, an ordinary screen beside an HDR one, the cost as far as it can be counted, the ways back to an ordinary picture, what programs get, and the steps with their risks. Nothing in the image changes. The facts about cards were read in Linux 7.3.11, in files with a free licence; no card was tested.
+
+## 2026-12-30 - Intel Wi-Fi: Haiku's and OpenBSD's newest code under R5's own
+
+**What was missing.** The Haiku merge of 27 Dec brought a newer version of the Intel Wi-Fi driver and its network code, but R5's own copies in `distro/rest` hid it (#6328).
+
+**What changed.** Both were compared part by part. `docs/design/WIFI6-COMPARE.md` has the table, with what was chosen and why.
+
+- **A crash repaired.** When a connection ended while frames were waiting for an earlier one, a timer went on in memory that was then wiped. Haiku had this repair. A timer that was already due could still run after the end; that one Haiku and OpenBSD have too, and it is repaired here.
+- **Memory that was lost** at the end of a connection, and with every encrypted frame that is refused, is freed now. The first is a repair of OpenBSD of 26 Dec that Haiku does not have yet.
+- **New from Haiku:** channels of 160 MHz, power save (on by default), newer firmware commands, more kinds of hardware errors, and the first Wi-Fi 7 cards, with their firmware.
+- **R5's own work stays:** roaming, joining, scanning, the restart after an error, the checks on Wi-Fi 6 data.
+- **Newer Intel firmware (owner).** R5 packs its own `intel_wifi_firmwares` from linux-firmware `20261224` (`distro/wifi-firmware`). Cards of the kind `ma` go from version 83 to 89, Bz gets 100, and every other card keeps the file it had. The packing stops when the driver asks for a file that is not there.
+- **Wi-Fi 6 is on for Intel cards that report it (owner),** up to 160 MHz. The access point's answer decides, not its beacon. When two joins in a row give no link, the next one is without Wi-Fi 6, and that stays so for an hour. The code that was off had faults that would have stopped it: a command in the wrong form, and one that newer firmware does not have.
+- The antennas are set on Bz cards too. Their firmware has a newer version of that command, and the driver skipped it.
+- **The firmware name for one kind of card was wrong** (`iwx-ma-a0-hr-b0-83`, which was not in the package).
+- When it joins, the log says which mode, width, streams and power save were agreed, and which firmware runs.
+- **Haiku's GPIO drivers stay out of the image.** They make no touchpad work that does not work today.
+
+**Tested.** On a PC only. `scripts/test-wifi-openbsd.sh` is new: thirteen tests and 4.6 million random frames in the last run through the whole network code, with a memory checker, without an error. The code from before fails it. The stack and its three drivers compile with Haiku's compiler (36 files). The Intel firmware files of the new package fit what the driver reads.
+
+**Tested on a real card, 31 Dec.** An Intel laptop (`hw rev 0x350`, firmware 77) joined a WPA2 network on 5 GHz with Wi-Fi 6 in four starts out of four: channel 40, 160 MHz, two streams, power save on. The owner saw no problem with it, and the driver logged no error.
+
+**Limits.** Only that card was tried, on one network. Not tried: 2.4 GHz, networks without Wi-Fi 6, long downloads, and waking up after sleep. QEMU has no Wi-Fi card. An Intel card still cannot join a network that only takes WPA3.
+
+## 2026-12-31 - Sleep with AMD's own graphics driver, and the pace of the screen
+
+**Problem.** With AMD's own driver (`amd_gpu`) the computer always refused to sleep. And with the makers' own screen code app_server got no signal when the screen begins a new picture, so it went by the clock ("compose paced by the clock: no retrace", #6402).
+
+**What changed.**
+
+- **`amd_gpu` can sleep,** in S3 and in S0ix, with the steps of `amdgpu` in Linux's order (`r5_amdgpu_suspend()`, `r5_amdgpu_resume()`). A card of its own gets a reset before every sleep. Linux does that before S3 and takes the power away in S0ix; R5 leaves the power on there.
+- **Two kinds refuse, and say why.** Vega in S3: at the wake `amdgpu` must know whether the computer really was in S3, and R5's kernel does not tell its drivers. A processor in S0ix whose power controller the kernel does not know.
+- **The kernel's debugger lets go of the picture** before a sleep and takes it again after the wake. Memory that is held in its place is lost on a card without power. This goes for Intel's screens too.
+- **The retrace semaphore.** The new call `R5_SCREEN_WAIT_BLANK` waits for the card's own interrupt, and `r5_screen.accelerant` wakes app_server with it. It is the same for AMD and Intel. The version of these private calls is 5. That call is in the core without the lock of the others, so a shutdown counts the ones under way and waits for them, for its usual 5 seconds at most.
+- **`intel-next sleep` for a test stick.** R5 that runs from a USB disk does not sleep (#5941), and on an Intel laptop the drivers of its keys, touchpad and temperature refuse as well (`docs/POWER.md`, section 6). So this lets only the card go to sleep and wake up, four times, while the computer stays on. The card keeps its power in that test. It is only in a driver that was made for a stick.
+
+**Already solved.** "A start with Intel's own screen code that showed no picture is never tried again" (#6402): `intel_maker_screen_is_wanted()` compares the versions of R5 and of the firmware since #6493, and `test-intel-share.cpp` checks it.
+
+**Defaults.** Nothing changes: sleep stays off. The makers' drivers are on for the cards they were on for.
+
+**What this changes for a card that is on by default** (`1002:15e7`, AMD's own driver), also with sleep off: a thread waits for the card's interrupt at every blank, so that interrupt stays on, and with one screen the compositor starts a picture at the blank and not by the clock. `display_retrace false` in the settings of `radeon_hd` turns that off. This has not run on a card yet.
+
+**Limits.** With two screens app_server still goes by the clock: it only waits for a blank when there is one screen. While a separate card sleeps in S0ix it keeps its power; what that costs is not measured.
+
+**Tested.** On a PC, on seven made-up AMD cards (`SLEEP=1` and `SLEEP=2` of `test-linux-amdgpu.sh`). The five separate cards sleep three times in S3 and three times in S0ix, also when the computer does not get as far as S3; the two processors do that in S0ix and refuse S3. A buffer in the card's memory is the same afterwards, and a program's jobs run. No screen was on in that test. The wait for a blank is in `test-linux-screen.sh`, also while the screen goes off.
+**Not tested:** an image, QEMU, and any real computer.
+## 2026-12-30 - Sleep with Intel's own graphics driver
+
+**Problem.** With Intel's own driver the computer always refused to sleep, because nobody called the steps that driver has for it.
+
+**What changed.**
+
+- **`intel_gpu_screen` has a sleep hook.** It waits for the last job, holds back the calls of app_server, and lets `i915` do Linux's own steps: screens off and engines to rest, and after the wake the same picture, mode and light. That goes for S3, where the card loses its power, and for S0ix.
+- **The computer stays awake and says why** when a job does not end within 5 seconds, or when the card was given up after a hang.
+- **After the wake** the driver counts frames. When a screen moved before and none does now, the computer restarts. When only the engines fail, programs render in software.
+- The part for the screens (`Screen.cpp`) and the shell (`Card::Sleep()`) is the same for every maker. AMD's own driver has its two calls since 31 Dec 2026 (above).
+
+**Defaults.** Nothing changes: sleep, `gpu_maker_core` and `gpu_maker_screen` stay off, and this driver is not in the normal image.
+
+**Limits.** `intel_gpu` beside `intel_extreme` still refuses to sleep, and so does `intel_extreme`. When the screen was already off before the sleep, the driver cannot tell afterwards whether it works. In S0ix the card stays in D0, where Linux uses D3hot; what that costs is not measured. Sound over HDMI and DisplayPort is not there (#6461).
+
+**Tested.** On a PC, with a made-up Comet Lake: it sleeps six times, four of them without power, and shows the same picture with the same light again; programs and their jobs go on. A job that hangs is ended first. While the card sleeps nothing touches it, and the screen and the panel are off then. `test-r5-shell.cpp` has the waiting jobs, also after a long sleep. All three drivers link against R5's kernel.
+**Not tested:** an image, QEMU, and any real computer.
+
+## 2026-12-31 - r5servo 0.9.0-7: the engine no longer names the build folder
+
+- `libr5servo.so` contained the path of the folder it was built in. servo-haiku's `scripts/build-r5servo.sh` now maps that folder to a fixed name (servo-haiku PR 8). The engine itself is the same.
+- `distro/servo/servo-haiku.ref`, `r5servo.sha256` and the package lists point to the new release. `distro/servo/BUILD.md` names a link the build needs.
+- **Tested:** the old path is in no file of the package, and the downloaded release has the recorded sha256. An image with it started in QEMU and Aomi showed web pages. Not tested on a real computer.
+
+## 2026-12-31 - HDR films look right on an ordinary screen
+
+- **Problem:** a film in HDR (PQ or HLG, with the colors of BT.2020) was shown as if it were an ordinary film: gray, dull and with weak colors.
+- **What changed:** the FFmpeg add-on converts it: the curve, the brightness and the colors, as the ITU texts BT.2100, BT.2390, BT.2407 and BT.2408 describe. The brightness follows the film's own numbers, or 1000 cd/m2 when it has none. It works the conversion out once for each film, as a table of 65 x 65 x 65 colors. The processor uses that table, and so does the graphics card when `BVideoView` shows the film. There is nothing in it for one maker of cards.
+- **WebM:** there often only the file says that a film is HDR. `AVFormatReader` (now a file of R5's) hands that on to the decoder.
+- **Ordinary films** keep their road and their numbers.
+- **Cost on the processor**, on a busy PC, without decoding: 6 ms for a 1080p picture and 25 ms for a 4K one with four threads or more; 20 and 86 ms with one. An ordinary film takes 4 and 17 ms. **4K with 50 or 60 pictures a second is too slow this way:** MediaPlayer leaves pictures out and the audio goes on.
+- **Licence:** R5's own code, MIT. FFmpeg 8's own conversion (LGPL-2.1-or-later) was measured and not taken: 7.5 to 9 s of processor time before a film starts, and FFmpeg 6 does not have it.
+- **Limits:** no HDR on an HDR screen yet. The information for each scene of HDR10+ and Dolby Vision is not read, and Dolby Vision profile 5 still has wrong colors. Between the places of the table a color can be a little off; the numbers are in `docs/FFMPEG.md`, "HDR films".
+- **Found on the way, repaired:** `scripts/test-media-encoder.sh` did not compile since #6516, because its stand-ins for Haiku's headers lacked what that change uses.
+- **Tested on a PC only:** `scripts/test-hdr-colors.cpp` compares the table with the formulas and the fast code with the plain code. `scripts/test-media-encoder.sh` ran with FFmpeg 8.1.4 (also with video decoding on Vulkan, by the processor) and with 6.1.5: 36 kinds of HDR picture were at most 1 of 255 apart between the two roads, at most 3 off FFmpeg's own curves, and an ordinary film had exactly the numbers of libswscale. R5's compiler builds the changed files with the warnings of the add-on as errors. **Not tested:** nothing ran in R5 itself, no real film and no real graphics card. That `AVFormatReader` reads the colors of a WebM file was compiled, not run.
+
+## 2026-12-31 - Only the system tells input_server which devices there are
+
+input_server looks at who sent a message, or at the disk, before it acts on it. Until now a few internal messages were taken as they came.
+
+- **Devices that come and go.** A message of `BPathMonitor` now only means "look again". input_server reads the device folders itself (`DeviceFolders.h`) and tells the keyboard, mouse and tablet add-ons what is really different, each device once: an add-on opens a device again when it hears of it a second time.
+- **Add-ons in the system folders.** The kernel's message about a changed folder now only means "look again". input_server reads the folders itself at the next pulse and loads or unloads what is really different. A file that appears while its folder is being read is loaded once.
+- **The keyboard's number, the end of the server and the return of app_server.** The number comes only from the keyboard add-on, which marks its message. input_server, its add-on manager and the screen saver filter do not end on a message. input_server registers with app_server again only when the one it knew is gone.
+- **The screen saver filter** asks the registrar whether the screen saver runs.
+- **`BPathMonitor` (in `libbe`)** checks that an entry is really gone before it reports it as removed, as it already did for a new one. `PathMonitor.cpp` is now R5's copy of Haiku's file, with this one change.
+
+**Mistake, fixed before the merge.** The first version let the kernel name the sender of the `BPathMonitor` messages, through a port of their own (`r5_admin_proxy_start()`). In QEMU a USB keyboard or mouse that was connected after the start then did not work. `BPathMonitor` runs inside input_server, and `BMessage` puts a message for a handler of the same team straight into its queue, past every port, so all of them were refused. The other servers with such a port do not depend on it for messages to a handler of their own. The texts about the port proxy (`R5Admin.h`, `docs/LIBR5.md`, R5Book) now say this.
+
+**Tested.** The changed source files compile with R5's compiler, and `scripts/test-input-devices.cpp` runs the comparison of the folders on the host. This version has not been started yet: a mouse and a keyboard that are connected later, an add-on that is put in the folder or taken out, and the screen saver still have to be tried.
+
+## 2026-12-31 - Bluetooth links need a full key, and small guards in the kernel, the graphics driver and USB MIDI
+
+- **Bluetooth.** A Classic link counts as encrypted only after `bluetooth_server` has read the size of its key, and the key has 16 bytes. That was already the rule for Low Energy. Otherwise the link ends, and a pairing that was busy is reported as failed in the way it always was. Only a key that this pairing made is dropped then: a device that was paired before stays paired. When the device starts encryption itself, before the authentication has ended here, the pairing is reported as done at once. **Limits:** a device that can only do a shorter key no longer connects. The command that tells the size came with Bluetooth Core 3.0 + HS. An older radio does not have it in its list of commands (octet 20, bit 4): its links are allowed without the check, and the log says so once. A radio that has the command in its list but answers it with an error gets no encrypted Classic link. Linux has an exception for one such radio (Actions ATS2851), R5 has none.
+- **Kernel, x86.** UMIP is on when the processor has it. When a CPU goes from a program of one account to a program of another, the kernel gives the branch predictor barrier (IBPB) first. That includes a program that changes its account while it runs, as Sign in and `launch_daemon` do. With one person at work it never happens. Root is not counted as an account, so system services do not get the barrier. **Limits:** with UMIP on, a program that uses SGDT, SIDT, SLDT, SMSW or STR stops with an error, and there is no switch for it in safe mode (#6581).
+- **Graphics driver.**
+  - The areas without contents and the fence pages are counted per file and per account, not in one table for all programs. The shell for the makers' drivers has the same rule for its fence pages.
+  - `R5_GPU_LOG_REGS`, which writes the state of the card in the log, works only with the self-test or the debug switch on in the driver settings.
+- **USB MIDI.** Opening a port finds it and counts it under one lock, and the port stays until the last call on it has ended, also when the device is pulled out. The list of names is made under the same lock as its size. An open directly after a close can give "busy" for a moment longer than before, until the last call has ended.
+- **Tested:** the changed files compile with R5's compiler. The host tests of the GPU core and the shell pass (`test-r5-gpu`, `test-r5-rings`, `test-r5-shell`), with new cases for two accounts with 40 programs each, and for two files with their own areas. A new host test (`test-bt-link-key`) tries the orders of the Bluetooth events: a new pairing, a PIN, a device that was paired before, and a device that starts encryption first. **Not tested:** no image was built and nothing was started. No radio, no MIDI device and no graphics card was used, and the cost of the barrier was not measured.
 
 ## 2026-12-31 - A safe way around seven faults of Lunar Lake and Arc B, off by default
 

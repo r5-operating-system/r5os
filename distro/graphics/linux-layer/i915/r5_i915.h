@@ -58,6 +58,12 @@ int r5_i915_draws(struct r5_core_card* card);
 void r5_i915_rest(struct r5_core_card* card);
 /* every file, buffer and fence is given back already */
 void r5_i915_stop(struct r5_core_card* card);
+/*	Around sleep, when no job runs; R5_CORE_*. "off": the card loses its power. i915
+	masks its interrupts and gives the table of addresses back to nobody. After an
+	error it goes on, or kI915Core.lost says that it cannot. */
+int r5_i915_suspend(struct r5_core_card* card, int off);
+/* the card has power again; the same for an error */
+int r5_i915_resume(struct r5_core_card* card);
 
 /* #pragma mark - only with the screens */
 

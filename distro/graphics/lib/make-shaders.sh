@@ -34,15 +34,21 @@ trap 'rm -rf "$WORK"' EXIT
 	echo "#include <stdint.h>"
 } > "$WORK/header"
 
-for shader in video.vert video.frag overlay.frag; do
+# video.frag has a second form, for HDR films.
+for shader in video.vert video.frag overlay.frag hdr.frag; do
 	name="${shader%.*}"
 	stage="${shader#*.}"
 	# kVideoFragSpv and so on.
 	symbol="k${name^}${stage^}Spv"
 	{
 		echo "#version 450"
+		source="$shader"
+		if [[ $shader == hdr.frag ]]; then
+			echo "#define WITH_TABLE"
+			source=video.frag
+		fi
 		echo "#line 1"
-		cat "$HERE/shaders/$shader"
+		cat "$HERE/shaders/$source"
 	} > "$WORK/$shader"
 	"$GLSLANG" -V -S "$stage" --vn "$symbol" -o "$WORK/$shader.h" "$WORK/$shader" >/dev/null
 	{

@@ -38,6 +38,7 @@ static const uint32 kMaxRange = 8;
 static const uint32 kMaxJob = 64;
 static const uint32 kMaxList = 8;
 static const uint32 kMaxSignals = kMaxList + R5_JOB_FOLLOWERS;
+/* Areas without contents, in one address space. */
 static const uint32 kMaxPrt = 32;
 /* Kernel audit K10: every open file costs kernel memory and page-table
  * pages in VRAM. A program of an account other than root opens at most
@@ -88,6 +89,13 @@ struct gpu_range {
 };
 
 
+struct gpu_prt {
+	bool			live;
+	uint64			va;
+	uint64			bytes;
+};
+
+
 /* The page table outlives the client while a parked buffer still
  * points at it. refs is the client plus each parked buffer. */
 struct r5_file_tree {
@@ -101,6 +109,8 @@ struct r5_file_tree {
 	r5_file_count	count;
 	r5_file_tree*	deferNext;
 	uint64			deferFence;
+	/* The areas without contents of this file. */
+	gpu_prt			prts[kMaxPrt];
 };
 
 
@@ -192,14 +202,6 @@ struct gpu_job {
 	uint32			useCount;
 	bool			usesAny;
 	uint32			uses[kMaxJobUses];
-};
-
-
-struct gpu_prt {
-	bool			live;
-	uint64			va;
-	uint64			bytes;
-	r5_gpu_space*	vm;
 };
 
 

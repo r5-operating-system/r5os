@@ -5,7 +5,7 @@
 
 resource app_signature "application/x-vnd.R5-Aomi";
 
-resource app_name_catalog_entry "application/x-vnd.R5-Aomi:System name:Aomi";
+resource app_name_catalog_entry "x-vnd.R5-Aomi:System name:Aomi";
 
 resource app_version
 {

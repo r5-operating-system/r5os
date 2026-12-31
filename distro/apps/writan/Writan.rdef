@@ -5,7 +5,7 @@
 
 resource app_signature "application/x-vnd.R5-Writan";
 
-resource app_name_catalog_entry "application/x-vnd.R5-Writan:System name:Writan";
+resource app_name_catalog_entry "x-vnd.R5-Writan:System name:Writan";
 
 resource app_version
 {

@@ -16,4 +16,10 @@ void amd_debugger(struct r5_core_card* card);
 void amd_link(void);
 
 
+/*	A buffer in the card's own memory from before a sleep, which the sleep may take
+	somewhere else, and whether the same is in it afterwards. */
+void amd_keep(struct r5_core_card* card);
+void amd_kept(struct r5_core_card* card);
+
+
 #endif /* AMD_PROGRAM_H */

@@ -65,6 +65,7 @@ struct texture {
 	VkFormat			format;
 	uint32				width;
 	uint32				height;
+	uint32				depth;
 };
 
 // Pixels in memory that go to a texture in this frame.
@@ -75,6 +76,7 @@ struct upload {
 	uint32				rowBytes;
 	uint32				width;
 	uint32				height;
+	uint32				depth;
 	VkDeviceSize		offset;
 };
 
@@ -112,6 +114,9 @@ public:
 			status_t			UploadPicture(const decoder_picture& picture,
 									video_slot& slot,
 									std::vector<upload>& uploads);
+			status_t			UploadTable(const decoder_picture& picture,
+									video_slot& slot,
+									std::vector<upload>& uploads);
 			status_t			UploadOverlay(const overlay_bitmap& bitmap,
 									video_slot& slot,
 									std::vector<upload>& uploads);
@@ -140,11 +145,16 @@ public:
 			VkDescriptorPool	fPool;
 			VkPipelineLayout	fLayout;
 			VkPipeline			fVideoPipeline;
+			VkPipeline			fTablePipeline;
+									// for HDR films, made with the first one
 			VkPipeline			fOverlayPipeline;
 			video_slot			fSlots[B_VULKAN_FRAMES_IN_FLIGHT];
 			texture				fPlanes[kMaxPicturePlanes];
 			int64				fUploaded;
 									// the number of the picture in fPlanes
+			texture				fTable;
+			int64				fUploadedTable;
+									// its number
 			texture				fOverlayTexture;
 			std::shared_ptr<const overlay_bitmap> fUploadedOverlay;
 
@@ -154,14 +164,15 @@ public:
 
 private:
 			status_t			_MakePipeline(const uint32* code, size_t size,
-									bool blend, VkPipeline* _pipeline);
+									bool blend, VkPipeline* _pipeline,
+									const float* constant = NULL);
 			status_t			_FindMemory(
 									const VkMemoryRequirements& needs,
 									VkMemoryPropertyFlags flags,
 									VkDeviceMemory* _memory);
 			status_t			_SetTexture(texture& target, video_slot& slot,
 									VkFormat format, uint32 width,
-									uint32 height);
+									uint32 height, uint32 depth = 1);
 			void				_DestroyTexture(texture& target);
 			status_t			_SetSize(video_slot& slot,
 									VkDeviceSize size);
@@ -278,9 +289,12 @@ BVideoView::Private::Private()
 	fPool(VK_NULL_HANDLE),
 	fLayout(VK_NULL_HANDLE),
 	fVideoPipeline(VK_NULL_HANDLE),
+	fTablePipeline(VK_NULL_HANDLE),
 	fOverlayPipeline(VK_NULL_HANDLE),
 	fPlanes(),
 	fUploaded(0),
+	fTable(),
+	fUploadedTable(0),
 	fOverlayTexture(),
 	fLocked(NULL),
 	fImages()
@@ -337,8 +351,8 @@ BVideoView::Private::Connect(SharedDevice* device)
 	sampler.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
 	VkResult result = d.CreateSampler(d.fDevice, &sampler, NULL, &fSampler);
 
-	VkDescriptorSetLayoutBinding bindings[2] = {};
-	for (uint32 i = 0; i < 2; i++) {
+	VkDescriptorSetLayoutBinding bindings[3] = {};
+	for (uint32 i = 0; i < 3; i++) {
 		bindings[i].binding = i;
 		bindings[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
 		bindings[i].descriptorCount = i == 0 ? kMaxPicturePlanes : 1;
@@ -346,7 +360,7 @@ BVideoView::Private::Connect(SharedDevice* device)
 	}
 	VkDescriptorSetLayoutCreateInfo setLayout = {};
 	setLayout.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-	setLayout.bindingCount = 2;
+	setLayout.bindingCount = 3;
 	setLayout.pBindings = bindings;
 	if (result == VK_SUCCESS) {
 		result = d.CreateDescriptorSetLayout(d.fDevice, &setLayout, NULL,
@@ -355,7 +369,7 @@ BVideoView::Private::Connect(SharedDevice* device)
 
 	VkDescriptorPoolSize poolSize = {};
 	poolSize.type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-	poolSize.descriptorCount = (kMaxPicturePlanes + 1)
+	poolSize.descriptorCount = (kMaxPicturePlanes + 2)
 		* B_VULKAN_FRAMES_IN_FLIGHT;
 	VkDescriptorPoolCreateInfo pool = {};
 	pool.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
@@ -400,9 +414,10 @@ BVideoView::Private::Connect(SharedDevice* device)
 }
 
 
+/*!	With "constant" for the first constant of the shader, when it has one. */
 status_t
 BVideoView::Private::_MakePipeline(const uint32* code, size_t size, bool blend,
-	VkPipeline* _pipeline)
+	VkPipeline* _pipeline, const float* constant)
 {
 	SharedDevice& d = *fDevice;
 	VkPipelineShaderStageCreateInfo stages[2] = {};
@@ -419,6 +434,15 @@ BVideoView::Private::_MakePipeline(const uint32* code, size_t size, bool blend,
 		result = d.CreateShaderModule(d.fDevice, &module, NULL,
 			&stages[i].module);
 	}
+
+	const VkSpecializationMapEntry entry = {0, 0, sizeof(float)};
+	VkSpecializationInfo constants = {};
+	constants.mapEntryCount = 1;
+	constants.pMapEntries = &entry;
+	constants.dataSize = sizeof(float);
+	constants.pData = constant;
+	if (constant != NULL)
+		stages[1].pSpecializationInfo = &constants;
 
 	VkPipelineVertexInputStateCreateInfo vertex = {};
 	vertex.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
@@ -499,16 +523,19 @@ BVideoView::Private::Disconnect()
 	for (int i = 0; i < kMaxPicturePlanes; i++)
 		_DestroyTexture(fPlanes[i]);
 	fUploaded = 0;
+	_DestroyTexture(fTable);
+	fUploadedTable = 0;
 	_DestroyTexture(fOverlayTexture);
 	fUploadedOverlay.reset();
 
 	d.DestroyPipeline(d.fDevice, fVideoPipeline, NULL);
+	d.DestroyPipeline(d.fDevice, fTablePipeline, NULL);
 	d.DestroyPipeline(d.fDevice, fOverlayPipeline, NULL);
 	d.DestroyPipelineLayout(d.fDevice, fLayout, NULL);
 	d.DestroyDescriptorPool(d.fDevice, fPool, NULL);
 	d.DestroyDescriptorSetLayout(d.fDevice, fSetLayout, NULL);
 	d.DestroySampler(d.fDevice, fSampler, NULL);
-	fVideoPipeline = fOverlayPipeline = VK_NULL_HANDLE;
+	fVideoPipeline = fTablePipeline = fOverlayPipeline = VK_NULL_HANDLE;
 	fLayout = VK_NULL_HANDLE;
 	fPool = VK_NULL_HANDLE;
 	fSetLayout = VK_NULL_HANDLE;
@@ -559,10 +586,11 @@ BVideoView::Private::_FindMemory(const VkMemoryRequirements& needs,
 */
 status_t
 BVideoView::Private::_SetTexture(texture& target, video_slot& slot,
-	VkFormat format, uint32 width, uint32 height)
+	VkFormat format, uint32 width, uint32 height, uint32 depth)
 {
 	if (target.view != VK_NULL_HANDLE && target.format == format
-		&& target.width == width && target.height == height) {
+		&& target.width == width && target.height == height
+		&& target.depth == depth) {
 		return B_OK;
 	}
 	if (target.image != VK_NULL_HANDLE)
@@ -571,18 +599,21 @@ BVideoView::Private::_SetTexture(texture& target, video_slot& slot,
 	target.format = format;
 	target.width = width;
 	target.height = height;
+	target.depth = depth;
 
 	SharedDevice& d = *fDevice;
-	const uint32 limit = d.fProperties.limits.maxImageDimension2D;
+	const uint32 limit = depth > 1
+		? d.fProperties.limits.maxImageDimension3D
+		: d.fProperties.limits.maxImageDimension2D;
 	if (width > limit || height > limit)
 		return B_NOT_SUPPORTED;
 	VkImageCreateInfo info = {};
 	info.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
-	info.imageType = VK_IMAGE_TYPE_2D;
+	info.imageType = depth > 1 ? VK_IMAGE_TYPE_3D : VK_IMAGE_TYPE_2D;
 	info.format = format;
 	info.extent.width = width;
 	info.extent.height = height;
-	info.extent.depth = 1;
+	info.extent.depth = depth;
 	info.mipLevels = 1;
 	info.arrayLayers = 1;
 	info.samples = VK_SAMPLE_COUNT_1_BIT;
@@ -607,7 +638,7 @@ BVideoView::Private::_SetTexture(texture& target, video_slot& slot,
 	VkImageViewCreateInfo view = {};
 	view.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
 	view.image = target.image;
-	view.viewType = VK_IMAGE_VIEW_TYPE_2D;
+	view.viewType = depth > 1 ? VK_IMAGE_VIEW_TYPE_3D : VK_IMAGE_VIEW_TYPE_2D;
 	view.format = format;
 	view.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
 	view.subresourceRange.levelCount = 1;
@@ -695,8 +726,47 @@ BVideoView::Private::UploadPicture(const decoder_picture& picture,
 		copy.rowBytes = plane.width * plane.channels * plane.bytes_per_channel;
 		copy.width = plane.width;
 		copy.height = plane.height;
+		copy.depth = 1;
 		uploads.push_back(copy);
 	}
+	return B_OK;
+}
+
+
+/*!	The colors of an HDR film. They are the same for the whole film. */
+status_t
+BVideoView::Private::UploadTable(const decoder_picture& picture,
+	video_slot& slot, std::vector<upload>& uploads)
+{
+	SharedDevice& d = *fDevice;
+	const VkFormat format = VK_FORMAT_R16G16B16A16_SNORM;
+	if (fTablePipeline == VK_NULL_HANDLE) {
+		const VkFormatFeatureFlags needed = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT
+			| VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT
+			| VK_FORMAT_FEATURE_TRANSFER_DST_BIT;
+		VkFormatProperties properties;
+		d.GetPhysicalDeviceFormatProperties(d.fPhysicalDevice, format,
+			&properties);
+		if ((properties.optimalTilingFeatures & needed) != needed)
+			return B_NOT_SUPPORTED;
+
+		const float scale = 32767.0f / picture.table_one;
+		status_t status = _MakePipeline(kHdrFragSpv, sizeof(kHdrFragSpv),
+			false, &fTablePipeline, &scale);
+		if (status != B_OK)
+			return status;
+	}
+
+	const uint32 size = picture.table_size;
+	status_t status = _SetTexture(fTable, slot, format, size, size, size);
+	if (status != B_OK)
+		return status;
+	upload copy = {};
+	copy.image = fTable.image;
+	copy.data = (const uint8*)picture.table;
+	copy.bytesPerRow = copy.rowBytes = size * 4 * sizeof(int16);
+	copy.width = copy.height = copy.depth = size;
+	uploads.push_back(copy);
 	return B_OK;
 }
 
@@ -715,6 +785,7 @@ BVideoView::Private::UploadOverlay(const overlay_bitmap& bitmap,
 	copy.bytesPerRow = copy.rowBytes = bitmap.width * 4;
 	copy.width = bitmap.width;
 	copy.height = bitmap.height;
+	copy.depth = 1;
 	uploads.push_back(copy);
 	return B_OK;
 }
@@ -731,7 +802,7 @@ BVideoView::Private::RecordUploads(VkCommandBuffer commands, video_slot& slot,
 	VkDeviceSize size = 0;
 	for (upload& copy : uploads) {
 		copy.offset = size;
-		size += (VkDeviceSize)copy.rowBytes * copy.height;
+		size += (VkDeviceSize)copy.rowBytes * copy.height * copy.depth;
 		size = (size + kUploadAlign - 1) / kUploadAlign * kUploadAlign;
 	}
 	status_t status = _SetSize(slot, size);
@@ -741,10 +812,11 @@ BVideoView::Private::RecordUploads(VkCommandBuffer commands, video_slot& slot,
 	std::vector<VkImageMemoryBarrier2> barriers;
 	for (const upload& copy : uploads) {
 		uint8* target = (uint8*)slot.mapped + copy.offset;
+		const uint32 rows = copy.height * copy.depth;
 		if (copy.bytesPerRow == copy.rowBytes)
-			memcpy(target, copy.data, (size_t)copy.rowBytes * copy.height);
+			memcpy(target, copy.data, (size_t)copy.rowBytes * rows);
 		else {
-			for (uint32 y = 0; y < copy.height; y++) {
+			for (uint32 y = 0; y < rows; y++) {
 				memcpy(target + (size_t)y * copy.rowBytes,
 					copy.data + (size_t)y * copy.bytesPerRow, copy.rowBytes);
 			}
@@ -767,7 +839,7 @@ BVideoView::Private::RecordUploads(VkCommandBuffer commands, video_slot& slot,
 		region.imageSubresource.layerCount = 1;
 		region.imageExtent.width = copy.width;
 		region.imageExtent.height = copy.height;
-		region.imageExtent.depth = 1;
+		region.imageExtent.depth = copy.depth;
 		d.CmdCopyBufferToImage(commands, slot.buffer, copy.image,
 			VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
 	}
@@ -1087,6 +1159,12 @@ BVideoView::Render(const vulkan_frame& frame)
 		for (uint32 i = 0; i < picture->plane_count; i++)
 			planes[i] = fPrivate->fPlanes[i].view;
 	}
+	const bool withTable = picture != NULL && picture->table != NULL;
+	if (status == B_OK && withTable
+		&& fPrivate->fUploadedTable != picture->table_number) {
+		status = fPrivate->UploadTable(*picture, slot, uploads);
+		fPrivate->fUploadedTable = picture->table_number;
+	}
 	if (status == B_OK && overlay != NULL
 		&& overlay != fPrivate->fUploadedOverlay) {
 		status = fPrivate->UploadOverlay(*overlay, slot, uploads);
@@ -1106,17 +1184,19 @@ BVideoView::Render(const vulkan_frame& frame)
 			return status;
 	}
 
-	VkDescriptorImageInfo images[kMaxPicturePlanes + 1] = {};
-	for (int i = 0; i <= kMaxPicturePlanes; i++) {
+	VkDescriptorImageInfo images[kMaxPicturePlanes + 2] = {};
+	for (int i = 0; i < kMaxPicturePlanes + 2; i++) {
 		images[i].sampler = fPrivate->fSampler;
 		images[i].imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
 		if (i < kMaxPicturePlanes)
 			images[i].imageView = planes[i] != VK_NULL_HANDLE ? planes[i]
 				: planes[0];
-		else
-			images[i].imageView = fPrivate->fOverlayTexture.view;
+		else {
+			images[i].imageView = i == kMaxPicturePlanes
+				? fPrivate->fOverlayTexture.view : fPrivate->fTable.view;
+		}
 	}
-	VkWriteDescriptorSet writes[2] = {};
+	VkWriteDescriptorSet writes[3] = {};
 	uint32 writeCount = 0;
 	if (picture != NULL) {
 		writes[writeCount].dstBinding = 0;
@@ -1127,6 +1207,11 @@ BVideoView::Render(const vulkan_frame& frame)
 		writes[writeCount].dstBinding = 1;
 		writes[writeCount].descriptorCount = 1;
 		writes[writeCount++].pImageInfo = &images[kMaxPicturePlanes];
+	}
+	if (withTable) {
+		writes[writeCount].dstBinding = 2;
+		writes[writeCount].descriptorCount = 1;
+		writes[writeCount++].pImageInfo = &images[kMaxPicturePlanes + 1];
 	}
 	for (uint32 i = 0; i < writeCount; i++) {
 		writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
@@ -1193,7 +1278,8 @@ BVideoView::Render(const vulkan_frame& frame)
 			constants.planeCount = picture->plane_count;
 			constants.smoothly = smooth;
 			d.CmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS,
-				fPrivate->fVideoPipeline);
+				withTable ? fPrivate->fTablePipeline
+					: fPrivate->fVideoPipeline);
 			d.CmdPushConstants(commands, fPrivate->fLayout,
 				VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(constants),
 				&constants);

@@ -53,6 +53,7 @@ void ieee80211_node2req(struct ieee80211com*, const struct ieee80211_node*,
 // SPDX-SnippetEnd
 }
 
+#include <kernel.h>
 #include <shared.h>
 
 #include <ether_driver.h>

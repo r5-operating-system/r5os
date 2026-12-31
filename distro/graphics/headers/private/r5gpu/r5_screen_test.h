@@ -28,12 +28,19 @@ enum {
 	R5_SCREEN_TEST_MOCS,			/* index, control, l3; on top of the ones before.
 									 * B_ERROR: the card has another table, see text */
 	R5_SCREEN_TEST_MOCS_BACK,		/* all as they were before MOCS */
-	R5_SCREEN_TEST_LOOK				/* buffer, or 0: what is shown; out: text */
+	R5_SCREEN_TEST_LOOK,			/* buffer, or 0: what is shown; out: text */
+	R5_SCREEN_TEST_SLEEP			/* index: seconds, source: OF_IDLE or OF_S3; only the
+									 * card sleeps, and the test loses the screen;
+									 * out: first, crc: milliseconds down and up */
 };
 
 /* what the CRC is taken of: all that the pipe sends, or only the picture */
 #define R5_SCREEN_TEST_OF_PIPE		0
 #define R5_SCREEN_TEST_OF_PLANE		1
+/* the steps for a sleep in which the card loses its power (it does not, here), and for
+ * one in which it does not */
+#define R5_SCREEN_TEST_OF_S3		0
+#define R5_SCREEN_TEST_OF_IDLE		1
 
 /* A buffer is its display_offset of R5_GPU_SCANOUT_BO. */
 struct r5_screen_test {

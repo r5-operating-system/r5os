@@ -22,12 +22,14 @@
 #include <string.h>
 #include <sys/stat.h>
 
+#include <driver_settings.h>
 #include <graphic_driver.h>
 #include <KernelExport.h>
 
 #include <frame_buffer_console.h>
 #include <lock.h>
 #include <util/AutoLock.h>
+#include <r5_sleep_gate.h>
 #include <util/atomic.h>
 
 #include "r5_drm_screen.h"
@@ -76,6 +78,9 @@ struct Job {
 static const uint32 kClose = 0;
 // the same when no screen was opened
 static const uint32 kNothing = 1;
+// before and after the core sleeps
+static const uint32 kSleep = 3;
+static const uint32 kWake = 4;
 #ifdef R5_SCREEN_TEST
 static const uint32 kCall = 2;
 #endif
@@ -93,6 +98,7 @@ static Job sLastJob;
 static bool sWorked;
 static unsigned long sStackLeft;
 static uint32 sBufferShown;
+static r5_screen_mode sModeShown;
 // what the log said last of each connector: 0 nothing yet, 1 empty, 2 connected
 static uint8 sSaid[R5_SCREEN_MAX_CONNECTORS];
 static bool sSaidFlip;
@@ -110,6 +116,17 @@ static mutex sMoveLock = MUTEX_INITIALIZER("gpu pointer");
 static sem_id sWork = -1;
 static r5_screen_cursor sMoves[R5_SCREEN_MAX_CONNECTORS];
 static uint32 sMoved;			// a bit for each connector
+
+// Calls from programs wait here while the computer sleeps.
+static R5SleepGate sGate;
+// calls in wait_blank(), which do not have sLock
+static int32 sBlankWaits;
+// "display_retrace" of the settings
+static bool sBlanks;
+// The thread leaves the pointers alone. Only that thread uses these three.
+static bool sAsleep;
+static bool sMovedBefore;
+static uint32 sBufferBefore;
 
 
 // #pragma mark - what goes to the log
@@ -170,6 +187,8 @@ static void
 tell_debugger(uint32 number, const r5_screen_mode* mode)
 {
 	const uint32 before = sBufferShown;
+	if (mode != NULL)
+		sModeShown = *mode;
 	uint32 bytesPerRow;
 	void* address = number != 0
 		? r5_drm_screen_kernel_address(sScreen, number, &bytesPerRow) : NULL;
@@ -280,7 +299,7 @@ do_job(Job* job)
 	if (job->op == R5_SCREEN_FLIP && screen_test_keeps_flip(job->flip))
 		return B_OK;
 	if (job->op == R5_SCREEN_COMMIT || job->op == R5_SCREEN_BUFFER_DELETE
-		|| job->op == kClose)
+		|| job->op == kClose || job->op == kSleep)
 		screen_test_end(sScreen);
 #endif
 	switch (job->op) {
@@ -342,6 +361,24 @@ do_job(Job* job)
 			note_brightness(job->op == R5_SCREEN_SET_BRIGHTNESS, answer,
 				job->brightness);
 			break;
+		case kSleep:
+			sMovedBefore = r5_drm_screen_moves(sScreen) != 0;
+			sAsleep = true;
+			// memory that stays in its place is not kept by a card without power
+			sBufferBefore = sBufferShown;
+			tell_debugger(0, NULL);
+			return B_OK;
+		case kWake:
+		{
+			sAsleep = false;
+			if (sBufferBefore != 0)
+				tell_debugger(sBufferBefore, &sModeShown);
+			bool moves = r5_drm_screen_moves(sScreen) != 0;
+			dprintf("%s: screen: after the sleep %s%s\n", kMaker.name,
+				moves ? "there is a picture" : "NO SCREEN MOVES",
+				sMovedBefore ? "" : ", it was off before");
+			return moves || !sMovedBefore ? B_OK : B_ERROR;
+		}
 		case kClose:
 			tell_debugger(0, NULL);
 			r5_drm_screen_close(sScreen);
@@ -379,7 +416,7 @@ work_thread(void* /*data*/)
 			job->result = entered ? do_job(job) : B_NO_MEMORY;
 			release_sem(sDone);
 		}
-		if (entered && goesOn && sScreen != NULL)
+		if (entered && goesOn && sScreen != NULL && !sAsleep)
 			move_pointers();
 	}
 	return B_OK;
@@ -454,6 +491,7 @@ gpu_screen_run(status_t (*function)(r5_drm_screen* screen, void* data), void* da
 	job->op = kCall;
 	job->call.function = function;
 	job->call.data = data;
+	R5SleepGateLocker gateLocker(sGate);
 	MutexLocker locker(sLock);
 	status_t status = B_NO_INIT;
 	// at rest its thread is gone
@@ -514,6 +552,7 @@ screen_close(void* /*cookie*/)
 static status_t
 screen_free(void* /*cookie*/)
 {
+	R5SleepGateLocker gateLocker(sGate);
 	MutexLocker locker(sLock);
 	// at rest the core turns the screens off itself
 	if (sScreen != NULL && atomic_get(&sRests) == 0) {
@@ -553,6 +592,7 @@ size_of(uint32 op)
 		case R5_SCREEN_CURSOR:
 			return sizeof(r5_screen_cursor);
 		case R5_SCREEN_CHANGES:
+		case R5_SCREEN_WAIT_BLANK:
 			return sizeof(uint32);
 		case R5_SCREEN_GET_BRIGHTNESS:
 		case R5_SCREEN_SET_BRIGHTNESS:
@@ -593,6 +633,42 @@ do_here(Job* job)
 
 
 static status_t
+wait_blank_counted(uint32 connector)
+{
+	// after sBlankWaits: screen_rest() first sets this and then reads that
+	if (atomic_get(&sRests) != 0)
+		return ECANCELED;
+	mutex_lock(&sLock);
+	r5_drm_screen* screen = sScreen;
+	mutex_unlock(&sLock);
+	// it may have waited there while the computer goes off
+	if (atomic_get(&sRests) != 0)
+		return ECANCELED;
+	if (screen == NULL)
+		return B_NO_INIT;
+	if (lx_task_enter() != 0)
+		return B_NO_MEMORY;
+	return R5Shell::to_status(r5_drm_screen_wait_blank(screen, connector));
+}
+
+
+/*!	In the core without sLock: the other calls go on meanwhile. The screens are only
+	closed when no call is under way (screen_free()). A sleep waits for it at the
+	gate, and a shutdown by the count, because it must not wait for ever and who comes
+	later must get an answer. It takes 100 ms at most.
+*/
+static status_t
+wait_blank(uint32 connector)
+{
+	R5SleepGateLocker gateLocker(sGate);
+	atomic_add(&sBlankWaits, 1);
+	status_t status = wait_blank_counted(connector);
+	atomic_add(&sBlankWaits, -1);
+	return status;
+}
+
+
+static status_t
 screen_control(void* /*cookie*/, uint32 op, void* buffer, size_t length)
 {
 	if (op == B_GET_ACCELERANT_SIGNATURE) {
@@ -607,6 +683,14 @@ screen_control(void* /*cookie*/, uint32 op, void* buffer, size_t length)
 		return B_BAD_VALUE;
 	if (atomic_get(&sRests) != 0)
 		return ECANCELED;
+	if (op == R5_SCREEN_WAIT_BLANK) {
+		if (!sBlanks)
+			return B_UNSUPPORTED;
+		uint32 connector;
+		if (user_memcpy(&connector, buffer, size) != B_OK)
+			return B_BAD_ADDRESS;
+		return wait_blank(connector);
+	}
 	if (op == R5_SCREEN_CURSOR) {
 		r5_screen_cursor cursor;
 		if (user_memcpy(&cursor, buffer, size) != B_OK)
@@ -621,6 +705,7 @@ screen_control(void* /*cookie*/, uint32 op, void* buffer, size_t length)
 	job->op = op;
 	status_t status = user_memcpy(&job->info, buffer, size);
 	if (status == B_OK) {
+		R5SleepGateLocker gateLocker(sGate);
 		MutexLocker locker(sLock);
 		// again, now that nobody else is at work
 		if (atomic_get(&sRests) != 0)
@@ -701,26 +786,73 @@ screen_can_be_used()
 }
 
 
+//!	The same word as for R5's own driver for AMD (docs/DISPLAY-CORE.md).
+static bool
+wants_blanks()
+{
+	void* settings = load_driver_settings(kMaker.name);
+	const bool wanted = get_driver_boolean_parameter(settings, "display_retrace",
+		true, true);
+	if (settings != NULL)
+		unload_driver_settings(settings);
+	return wanted;
+}
+
+
 static const char*
 screen_start(const gpu_driver_card& card, r5_core_card* core, bool pointer)
 {
 	sCard = card;
 	sPointer = pointer;
+	sBlanks = wants_blanks();
 	sDevice = kMaker.screen_device(core);
 	sWorked = false;
 	atomic_set(&sRests, 0);
 	sStackLeft = 0;
 	sSaidFlip = sSaidPointer = sSaidNoPointer = false;
 	memset(sSaid, 0, sizeof(sSaid));
+	sGate.Init("gpu screen awake");
 	snprintf(sNode, sizeof(sNode), "%s_%02x%02x%02x", kMaker.screen_node,
 		card.bus, card.slot, card.function);
 	return sNode;
 }
 
 
-/*!	Every call for the core has "sLock", or leaves the work to the thread. So with
-	the lock, and the thread gone, nobody is in there; and who comes later sees
-	"sRests". A job or a flip that does not end keeps this waiting, but not for ever.
+static status_t
+tell_worker(uint32 op)
+{
+	// too large for the stack that the core has just used
+	static Job sTold;
+	MutexLocker locker(sLock);
+	sTold.op = op;
+	// at rest its thread is gone
+	if (sScreen == NULL || atomic_get(&sRests) != 0)
+		return B_OK;
+	return run_job(&sTold);
+}
+
+
+static void
+screen_sleep()
+{
+	sGate.Close();
+	tell_worker(kSleep);
+}
+
+
+static bool
+screen_wake()
+{
+	bool shows = tell_worker(kWake) == B_OK;
+	sGate.Open();
+	return shows;
+}
+
+
+/*!	Every call for the core has "sLock", leaves the work to the thread, or is counted
+	in "sBlankWaits". So with the lock, the thread gone and that count at 0, nobody is
+	in there; and who comes later sees "sRests". A job or a flip that does not end
+	keeps this waiting, but not for ever.
 */
 static status_t
 screen_rest(bigtime_t end)
@@ -741,6 +873,11 @@ screen_rest(bigtime_t end)
 		}
 	}
 	mutex_unlock(&sLock);
+	while (status == B_OK && atomic_get(&sBlankWaits) != 0) {
+		if (system_time() >= end)
+			return B_TIMED_OUT;
+		snooze(1000);
+	}
 	return status;
 }
 
@@ -748,6 +885,8 @@ screen_rest(bigtime_t end)
 const gpu_driver_screen kScreen = {
 	screen_can_be_used,
 	screen_start,
+	screen_sleep,
+	screen_wake,
 	&sHooks,
 	screen_rest
 };
