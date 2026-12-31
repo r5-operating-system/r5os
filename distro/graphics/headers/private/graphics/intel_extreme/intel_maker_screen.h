@@ -24,6 +24,7 @@
 #include <image.h>
 #include <ksystem_info.h>
 #include <OS.h>
+#include <PCI.h>
 #include <safemode.h>
 
 #include <r5_start_mark.h>
@@ -53,11 +54,29 @@ intel_file_is_there(const char* path)
 }
 
 
+/*!	The card that intel_gpu_screen would take: the first of Intel. 0 without one. */
+static inline uint16
+intel_screen_card()
+{
+	pci_module_info* pci;
+	if (get_module(B_PCI_MODULE_NAME, (module_info**)&pci) != B_OK)
+		return 0;
+	uint16 device = 0;
+	pci_info info;
+	for (long i = 0; device == 0 && pci->get_nth_pci_info(i, &info) == B_OK; i++) {
+		if (info.vendor_id == 0x8086 && info.class_base == PCI_display)
+			device = info.device_id;
+	}
+	put_module(B_PCI_MODULE_NAME);
+	return device;
+}
+
+
 static inline void
 intel_screen_mark_text(char text[R5_START_MARK_SIZE])
 {
 	static const char* const kFolders[] = R5_FIRMWARE_FOLDERS;
-	r5_start_mark_text(text, get_haiku_revision(), kFolders,
+	r5_start_mark_text(text, get_haiku_revision(), 0x8086, intel_screen_card(), kFolders,
 		sizeof(kFolders) / sizeof(kFolders[0]), "i915");
 }
 

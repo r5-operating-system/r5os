@@ -45,7 +45,7 @@ Applications (unchanged)
 
 - **OpenGL goes through Zink** (OpenGL on Vulkan) on top of RADV, so there is only one GPU driver to maintain. radeonsi, Mesa's native OpenGL driver, is not built. It is only reconsidered if Zink falls short in measurements, and only when the user asks.
 - **Display stays a separate track.** That is modes, more than one screen, vsync, and putting a frame on the panel. See `GRAPHICS.md`, "Two problems".
-  - Since 30 Nov 2026, AMD Display Core drives the panel and HDMI on the 5625U. Since 1 Dec 2026 it is on by default on a release-supported GPU (`display_core false` turns it off); elsewhere it is opt-in, and without it the firmware scanout stays. On a card that is on in `r5_gpu_maker.h` (`0x15e7` since 30 Dec 2026, for a test stick) `amd_gpu` sets the screens instead.
+  - Since 30 Nov 2026, AMD Display Core drives the panel and HDMI on the 5625U. Since 1 Dec 2026 it is on by default on a release-supported GPU (`display_core false` turns it off); elsewhere it is opt-in, and without it the firmware scanout stays. On a card that is on in `r5_gpu_maker.h` (since 31 Dec 2026 every AMD card from GCN 1 on, except the few listed there as off; only `0x15e7` has run on a real computer) `amd_gpu` sets the screens instead.
   - Since 1 Dec 2026 there is an extended desktop (`multi_screen`, on by default; it needs Display Core for a second screen).
     - Interface: the accelerant's further screens reach app_server through the private hooks of `r5_display_outputs.h`.
     - Memory: each one gets its own buffer from the VRAM pool.

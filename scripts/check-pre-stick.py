@@ -23,6 +23,7 @@ import hashlib
 import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -41,9 +42,9 @@ PKG = f"{GENERATED}/objects/linux/x86_64/release/tools/package/package"
 OFFSET = "6291456"
 
 PACKAGES = (
-    "mesa_lavapipe-26.3.2-17-x86_64.hpkg",
-    "mesa_radv-26.3.2-17-x86_64.hpkg",
-    "mesa_anv-26.3.2-17-x86_64.hpkg",
+    "mesa_lavapipe-26.3.2-18-x86_64.hpkg",
+    "mesa_radv-26.3.2-18-x86_64.hpkg",
+    "mesa_anv-26.3.2-18-x86_64.hpkg",
     "vulkan_loader-1.4.367-6-x86_64.hpkg",
     "vulkan_tools-1.4.367-4-x86_64.hpkg",
     "vulkanteapot-1.0.0-9-x86_64.hpkg",
@@ -579,7 +580,7 @@ def check_p6_boots(commit: str) -> None:
 
 # "INTEL_GPU_SCREEN=FILE plant-m10-stick.sh hang": Intel's own driver, and after
 # "intel-next screen" one start with Intel's own screen code.
-HANG_ALWAYS = ["gpu_maker_core true", "gpu_debug true"]
+HANG_ALWAYS = ["gpu_debug true"]
 # What plant-m10-stick.sh maker, video and hang plant for Intel's own driver, and
 # the line that video, and hang with HANG_VIDEO=1, add.
 INTEL_MAKER = HANG_ALWAYS + ["gpu_present true", "gpu_opengl true",
@@ -593,7 +594,7 @@ SCREEN_SWITCHES = ["gpu_present", "gpu_opengl", "gpu_compositor",
 def screen_start(draws: str) -> list[str]:
     """The settings after "intel-next screen" (true) and "... screen cpu"."""
     return HANG_ALWAYS + [f"{name} {draws}" for name in SCREEN_SWITCHES] + [
-        "gpu_maker_screen true", "gpu_maker_screen_once true"]
+        "gpu_maker_core true", "gpu_maker_screen true", "gpu_maker_screen_once true"]
 
 
 # r5-machine-file on a PC: Login's own rule (MachineFiles.h) for a folder that the
@@ -939,12 +940,29 @@ def check_amd_maker(commit: str) -> None:
     print("amd, amd-flips and amd-default settings ok")
 
 
+def maker_is_default(commit: str, vendor: int, device: int) -> bool:
+    """The answer of r5_gpu_maker.h itself, which the drivers get too."""
+    with tempfile.TemporaryDirectory() as folder:
+        for path in ("distro/graphics/headers/private/r5gpu/r5_gpu_maker.h",
+                "distro/graphics/headers/private/r5gpu/r5_gpu_cards.h",
+                "scripts/start-host/SupportDefs.h"):
+            (Path(folder) / Path(path).name).write_bytes(blob(commit, path))
+        (Path(folder) / "ask.cpp").write_text('#include "r5_gpu_maker.h"\n'
+            "#include <stdio.h>\n"
+            "int main() { puts(r5_gpu_maker_is_default("
+            f'{vendor:#x}, {device:#x}) ? "on" : "off"); }}\n')
+        answer = wsl(f"d=$(wslpath -u '{folder}'); p=$(mktemp); "
+            'g++ -std=c++17 -I"$d" "$d/ask.cpp" -o "$p" && "$p"; e=$?; rm -f "$p"; exit $e')
+    if answer.split()[-1:] not in (["on"], ["off"]):
+        die(f"r5_gpu_maker.h does not answer: {answer}")
+    return answer.split()[-1] == "on"
+
+
 def check_amd_default(commit: str, out: str, iso_wsl: str) -> None:
     """The stick tests what users get: the driver of the package, on by the table,
     with its firmware, and nothing that hides radeon_hd or puts another amd_gpu in
     its place."""
-    table = blob(commit, "distro/graphics/headers/private/r5gpu/r5_gpu_maker.h").decode()
-    if "{ 0x1002, 0x15e7, true, true }" not in table:
+    if not maker_is_default(commit, 0x1002, 0x15e7):
         die("AMD's own driver is not on by default (r5_gpu_maker.h)")
     left = f"{out}/left"
     for name in ("system/settings/packages",

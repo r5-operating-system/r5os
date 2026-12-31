@@ -730,13 +730,10 @@ is_known_id(const struct pci_device_id* entry)
 	if (first->graphics.ip.ver < 8 || first->graphics.ip.ver > 12
 			|| !knows_parts(info))
 		return false;
-	if (info->has_llc && first->ppgtt_size == 48)
-		return true;
 	/*	Broxton, Gemini Lake and Meteor Lake have no cache in common with the
 		processor, but can look into it; Elkhart Lake and Jasper Lake have shorter
-		addresses. They came with video. Cherryview has only three levels. */
-	return gR5I915Host->video && (info->has_llc || info->has_snoop)
-		&& first->ppgtt_size > 32;
+		addresses. Cherryview has only three levels. */
+	return (info->has_llc || info->has_snoop) && first->ppgtt_size > 32;
 }
 
 

@@ -2,7 +2,7 @@
  * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
  * SPDX-License-Identifier: MIT
  *
- * What scripts/test-gpu-start-check.cpp and test-r5-mode-list.cpp need of Haiku's header on a PC.
+ * What the host tests of the makers' drivers need of Haiku's header on a PC.
  */
 #ifndef START_HOST_SUPPORT_DEFS_H
 #define START_HOST_SUPPORT_DEFS_H
@@ -10,6 +10,7 @@
 
 #include <errno.h>
 #include <inttypes.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <string.h>
 
@@ -25,6 +26,8 @@ typedef int32 status_t;
 #define B_IO_ERROR			EIO
 #define B_NOT_ALLOWED		EPERM
 #define B_PRId64			PRId64
+
+#define B_COUNT_OF(a) (sizeof(a) / sizeof(a[0]))
 
 
 #endif	// START_HOST_SUPPORT_DEFS_H

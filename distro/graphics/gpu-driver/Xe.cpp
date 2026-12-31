@@ -95,6 +95,7 @@ const gpu_driver_maker kMaker = {
 	"xe",
 	"intel_xe",
 	kVendorIntel,
+	false,
 	&kXeCore,
 	xe_take,
 	xe_give_back,
