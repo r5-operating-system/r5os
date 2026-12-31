@@ -25,6 +25,7 @@ struct xe_card_counts {
 	unsigned int contexts;		/* that it knew at one time */
 	unsigned int faults;		/* addresses that a program did not have */
 	unsigned int resets;
+	unsigned int full_resets;	/* of those, all of a half; not only its processor */
 	unsigned int own;			/* words of jobs in the card's own memory */
 	unsigned int hidden;		/* and of those, where the processor cannot look */
 };
@@ -38,6 +39,8 @@ int xe_card_has_memory(void);
 unsigned int xe_card_device(void);
 /* graphics 12.55, whose own memory goes in pieces of 64 KB */
 int xe_card_is_arc_a(void);
+/* graphics 20.x: R5 goes the safe way around its faults */
+int xe_card_is_safe_way(void);
 int xe_card_broken(void);
 /* REST=1: the driver only brings the card to rest, as when the computer goes off */
 int xe_card_only_rests(void);
@@ -53,6 +56,9 @@ unsigned long long xe_card_picture(unsigned long* _bytes);
 void xe_card_lose(void);
 /* a program is going to use addresses that it does not have */
 void xe_card_expect_faults(int yes);
+/*	from now on a batch that never ends keeps its engine: no other context has a turn
+	there, until the engine or all of it is reset */
+void xe_card_keep_engines(int yes);
 void xe_card_count(struct xe_card_counts* counts);
 /* what the card was asked to do, one line */
 void xe_card_show(void);

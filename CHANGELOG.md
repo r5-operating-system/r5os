@@ -20,6 +20,21 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Limits:** with several images mounted, each has its own quota of 3 s, and nothing limits them together except the disks below them. Swap is chosen at the start, before there are images, and counts as before. The behaviour with very little memory is not changed.
 - **Tested on a PC:** `test-page-write-retry.cpp` has an image and its disk: with the old rule the image is never written once its pages need more than 5 s, with the new one it is. The changed files compile with R5's compiler. **Not tried:** nothing of this has run in R5 yet, also not the copy that stopped, ext2 or exFAT below an image, or two images at once.
 
+## 2026-12-31 - A safe way around seven faults of Lunar Lake and Arc B, off by default
+
+**No real card has run this, and the cards stay off.** The driver `intel_xe` is not in the image, and R5 has no computer with one of these cards ([#6398](https://github.com/r5-operating-system/r5os/issues/6398)).
+
+**Why.** No free source says which of Intel's chips need seven of the repairs in `xe`. The owner chose on 31 Dec to do without the parts of the chip that go wrong. Only for graphics 20.x; an Arc A keeps what it had.
+
+- **Damaged memory (22022079272).** GuC, the small processor of the card, is never asked to forget a range of addresses, always all of them. The engine also forgets them before each job of a program. That is likely to cover the fault, but it is not certain: nothing free says more about it than the name of the request.
+- **Sleep (14022866841, 13011645652, 14020001231).** The card does not sleep, as a whole or in parts.
+- **Two resets soon after each other (14022293748, 22019794406).** After a hang `xe` resets that whole half of the card, and GuC resets no engine by itself. A program that only waits for the engine keeps its queue, and its jobs are done after the reset. One whose job had begun loses its queue, and is told that it was innocent.
+- **The clock of a job (16010904313)** is read again at each start of a context.
+
+**What it costs.** Speed after memory is given back, power when nobody renders, and time after a hang: everything on that engine stands still for up to 10 seconds. With a reset of one engine that is about 0.65 seconds when another program wants it, and 5 when nobody does. `docs/design/GPU-LINUX-CORE.md`, section 18, has it per fault, with what the code cannot prove.
+
+**Tested.** Only on a PC, with made-up cards under the unchanged Linux driver. `test-linux-xe.sh`: all 26 runs on Lunar Lake, Arc A and Arc B passed. The card now reports steps off the safe way. With that way switched off in a copy it reported all but one: GuC, which would reset one engine, does not run there. A job that hangs ended after 10.0 seconds, and after 5.0 with the safe way off. A review found that programs that only waited lost their queue and were called guilty; the made-up card gave everyone a turn and could not show it. Now a job that hangs can keep its engine there. Without the repair the waiting program lost its queue there and was called guilty, on Lunar Lake and Arc B. With the repair the one that waited 9.0 seconds got both its jobs done and kept its queue. `test-linux-i915.sh`, which shares the made-up card, passed with the check for threads. `check-linux-layer-haiku.sh` linked `intel_xe` against Haiku's kernel. Not tested: speed, power, and whether the faults stay away.
+
 ## 2026-12-31 - Intel: after a start with the new screen code that failed, video and the card are right
 
 - **Problem:** `intel_gpu` and `intel_gpu_screen` shared one mark for video, `intel_extreme_video_start`. After a start with Intel's own screen code that failed, `intel_gpu` had no video engine in the next start. And in the start that failed, `intel_extreme` or `intel_gpu` could take the card when the kernel asked them later, while `i915` may have left it half set up. Both were found in a review, not on a computer.
