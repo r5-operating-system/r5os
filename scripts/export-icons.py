@@ -122,6 +122,8 @@ ICONS = [
 	("virtualmemory", "distro/rest/src/preferences/virtualmemory/VirtualMemory.rdef",
 		"vector_icon", None),
 	("wifi", "distro/wifi/app/WiFi.rdef", "vector_icon", None),
+	("recovery", "distro/rest/src/apps/recovery/Recovery.rdef",
+		"vector_icon", "the drive (mount_server)"),
 	# the servers and daemons
 	("airplay_server", "distro/airplay/AirPlayServer.rdef", "vector_icon", None),
 	("cast_server", "distro/cast/CastServer.rdef", "vector_icon", None),
@@ -189,6 +191,20 @@ ICONS = [
 		'7, "META:ICON"', "the three blocks (the program file type)"),
 	("package-software", "distro/mime_db/application/x-scode-upkg", '7, "META:ICON"', None),
 	("video-file", "distro/mime_db/video.super", '7, "META:ICON"', None),
+	("font-ttf", "distro/mime_db/application/x-font-ttf",
+		'6, "META:ICON"', "the sheet and the A (FontDemo)"),
+	("font-otf", "distro/mime_db/application/x-font-otf",
+		'6, "META:ICON"', "the sheet and the A (FontDemo)"),
+	("font-woff", "distro/mime_db/application/font-woff",
+		'6, "META:ICON"', "the sheet and the A (FontDemo)"),
+	("e-book", "distro/mime_db/application/epub+zip",
+		'6, "META:ICON"', None),
+	("document-doc", "distro/mime_db/application/msword",
+		'6, "META:ICON"', "the sheet (the PDF file type)"),
+	("document-xls", "distro/mime_db/application/vnd.ms-excel",
+		'6, "META:ICON"', "the sheet (the XLSX file type)"),
+	("document-ppt", "distro/mime_db/application/vnd.ms-powerpoint",
+		'6, "META:ICON"', "the sheet and the chart (the PPTX file type)"),
 	# apps and games of the repository r5-apps
 	("clipup", "r5-apps:clipup/src/ClipUp.icons.rdef", "vector_icon", None),
 	("flood", "r5-apps:games/flood/Flood.rdef", "vector_icon", None),
@@ -391,7 +407,7 @@ def overview(icons):
 	from PIL import Image, ImageDraw, ImageFont
 
 	width, height = 1600, 900
-	columns, side = 18, 70
+	columns, side = 19, 70
 	image = Image.new("RGB", (width, height))
 	draw = ImageDraw.Draw(image)
 	top, bottom = (246, 248, 251), (222, 228, 236)
@@ -403,7 +419,7 @@ def overview(icons):
 	draw.text((width / 2, 68), "R5 Operating System", font=bold, fill=(30, 34, 42),
 		anchor="mm")
 	rows = (len(icons) + columns - 1) // columns
-	cell_w, cell_h = 84, 92
+	cell_w, cell_h = 82, 92
 	x0 = (width - columns * cell_w) / 2
 	y0 = 110 + (height - 130 - rows * cell_h) / 2 + (cell_h - side) / 2
 	for index, data in enumerate(icons):

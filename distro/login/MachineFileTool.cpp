@@ -10,7 +10,7 @@
  * administrator prompt first (BAdminKit::BAdminRequest).
  *
  *   r5-machine-file <target> <file>     write <file> ("-": standard input)
- *   r5-machine-file --remove <target>   remove the file
+ *   r5-machine-file --remove <target>... remove these files
  *   r5-machine-file --block <driver>... turn system drivers off
  *   r5-machine-file --unblock <driver>... turn them on again
  *
@@ -44,7 +44,7 @@ static int
 usage()
 {
 	fprintf(stderr, "Usage: r5-machine-file <target> <file|->\n"
-		"       r5-machine-file --remove <target>\n"
+		"       r5-machine-file --remove <target>...\n"
 		"       r5-machine-file --block|--unblock <driver>...\n"
 		"<target> is under /boot/system/settings, for example "
 		"kernel/drivers/radeon_hd.\n");
@@ -81,13 +81,13 @@ read_input(const char* name, BString& data)
 int
 main(int argc, char** argv)
 {
-	bool remove = argc == 3 && strcmp(argv[1], "--remove") == 0;
+	bool remove = argc >= 3 && strcmp(argv[1], "--remove") == 0;
 	// #5614 round 6: the X1 stick turns drivers off per start
 	// (one administrator Yes for every driver given)
 	bool block = argc >= 3 && strcmp(argv[1], "--block") == 0;
 	bool unblock = argc >= 3 && strcmp(argv[1], "--unblock") == 0;
 	bool driver = block || unblock;
-	if (argc != 3 && !driver)
+	if (argc != 3 && !driver && !remove)
 		return usage();
 	const char* target = remove || driver ? argv[2] : argv[1];
 
@@ -115,9 +115,7 @@ main(int argc, char** argv)
 
 	int result = 0;
 	for (int i = 2; i < argc; i++) {
-		if (!driver && i > 2)
-			break;
-		if (driver)
+		if (driver || remove)
 			target = argv[i];
 		BMessage request(driver ? kMsgAdminSetDriverBlocked
 			: kMsgAdminWriteMachineFile);

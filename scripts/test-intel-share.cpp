@@ -1122,7 +1122,8 @@ mark_of_the_screen()
 	// one that was not written to its end does not count either
 	CHECK(!intel_screen_start_failed(file));
 	char text[R5_START_MARK_SIZE];
-	r5_start_mark_text(text, gRevision, kFolders, 2, "i915");
+	new_card(kGen9);
+	r5_start_mark_text(text, gRevision, 0x8086, gModel.deviceID, kFolders, 2, "i915");
 	CHECK(write(fd, text, strlen(text)) == (ssize_t)strlen(text));
 	close(fd);
 	CHECK(intel_screen_start_failed(file));
@@ -1130,6 +1131,11 @@ mark_of_the_screen()
 	gRevision = "a newer one";
 	CHECK(!intel_screen_start_failed(file));
 	gRevision = before;
+	CHECK(intel_screen_start_failed(file));
+	// the disk is in another computer now
+	gModel.deviceID++;
+	CHECK(!intel_screen_start_failed(file));
+	gModel.deviceID--;
 	CHECK(intel_screen_start_failed(file));
 	unlink(file);
 	CHECK(!intel_screen_start_failed(file));

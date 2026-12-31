@@ -15,12 +15,15 @@
 #include <r5_start_mark.h>
 
 
-VideoStart::VideoStart(const char* driver, const char* file,
+VideoStart::VideoStart(const char* driver, const char* file, uint16 vendor,
+	uint16 device,
 	const char* const* folders, int32 folderCount, const char* maker,
 	const char* version, const char* what)
 	:
 	fDriver(driver),
 	fFile(file),
+	fVendor(vendor),
+	fDevice(device),
 	fFolders(folders),
 	fFolderCount(folderCount),
 	fMaker(maker),
@@ -40,7 +43,8 @@ VideoStart::Begin(bool wanted)
 	}
 
 	char text[R5_START_MARK_SIZE];
-	r5_start_mark_text(text, fVersion, fFolders, fFolderCount, fMaker);
+	r5_start_mark_text(text, fVersion, fVendor, fDevice, fFolders, fFolderCount,
+		fMaker);
 	if (r5_start_mark_is_there(fFile, text)) {
 		dprintf("%s: the last start with %s did not end well, so this one is "
 			"without. A new version of R5 or of the firmware is tried again\n",

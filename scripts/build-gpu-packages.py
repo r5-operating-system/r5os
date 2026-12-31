@@ -57,7 +57,9 @@ MESA_VERSION = "26.3.2"
 # RADV has no change: it offers video by itself when the kernel names an engine.
 # Mesa -17: a shader that writes into a buffer from outside keeps out of the L3
 # on Intel (haiku-anv-outside-write.patch, #5649, #6493).
-MESA_REVISION = "17"
+# Mesa -18: an OpenGL window's visual is cleared before it is filled in
+# (haiku-egl-visual.patch, #3968).
+MESA_REVISION = "18"
 LIBDRM_VERSION = "2.4.134"
 LIBDRM_REVISION = "14"
 LLVM_MAJOR = "23"

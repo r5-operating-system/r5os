@@ -11,6 +11,7 @@
 #include "HomeLock.h"
 #include "KeyStoreCrypto.h"
 #include "KeyStoreProtocol.h"
+#include "MachineFiles.h"
 #include "MimeDatabaseConversion.h"
 
 #include <fs_attr.h>
@@ -3614,18 +3615,10 @@ handle_admin_message_fields(BMessage* request, BMessage& reply)
 				// Home layout (9 Dec 2026): driver settings are the
 				// computer's. The stick tools of the test rounds
 				// (boot-next, iommu-next, wifi-next through r5-machine-file)
-				// write whole files, only these.
-				static const char* const kStickFiles[] = {
-					"radeon_hd", "radeon_hd_display_core_once", "kernel",
-					"mt7922wifi", "cs35l41", "intel_extreme", NULL
-				};
-				const char* leaf = target + 15;
-				bool known = false;
-				for (int32 i = 0; kStickFiles[i] != NULL; i++) {
-					if (strcmp(leaf, kStickFiles[i]) == 0)
-						known = true;
-				}
-				if (!known) {
+				// write whole files, and remove the marks of a driver
+				// (MachineFiles.h).
+				if (!is_driver_file_allowed(target + 15,
+						request->GetBool("remove", false))) {
 					status = B_NOT_ALLOWED;
 					break;
 				}

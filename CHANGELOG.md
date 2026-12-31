@@ -12,6 +12,58 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-31 - OpenGL programs no longer crash on a bitmap's address (#3968)
+
+- **Problem:** Settings crashed when somebody switched quickly between Flurry, GLife and Gravity (QEMU, no graphics card). It still did with Mesa 26.3.2-18, the repair in the entry below.
+- **Cause:** without a graphics card, Mesa renders an OpenGL window straight into a `BBitmap`. It asks for memory at a multiple of 64 bytes, and its generated code needs a multiple of 16. The app_server handed out bitmap memory to the byte (`ClientMemoryAllocator`), so where a bitmap began depended on the sizes of the bitmaps before it. In the report the four threads were at addresses inside `server_memory` that are a multiple of 8 and not of 16. Every OpenGL program could hit this.
+- **What changed:** the app_server rounds each block up to 64 bytes, so every bitmap in that memory begins at a multiple of 64. It costs at most 63 bytes for each bitmap.
+- **Limits:** a program that makes a `BBitmap` in an area of its own still chooses the address itself. Mesa does not do that.
+- **Tested:** the fault was repeated on Linux with Mesa 26.0.8's llvmpipe: with the window's memory moved by 4 or 8 bytes, its threads stop with a general protection fault at one address in generated code, as in the report; moved by 0, 16 or 32 bytes it renders. In QEMU without a graphics card, on an image with this repair and Mesa 26.3.2-18: Flurry, GLife and Gravity in turn, 0.6 seconds between the clicks, 30 switches. Settings stayed open with no crash report, and all three previews showed their picture afterwards. Before the repair it crashed within a few switches. GLTeapot was resized four times without a crash. Not tested on a computer with a graphics card.
+
+## 2026-12-31 - OpenGL windows no longer become multisample by accident (#3968)
+
+- **Problem:** the first crash report of #3968 has llvmpipe's threads in `lp_rast_triangle_ms_1` and `_ms_2`, which are only for multisample. R5 has no multisample windows.
+- **Cause:** Mesa's `hgl_get_st_visual()` fills a struct that lies on the caller's stack, but never sets the number of samples and adds bits to a mask that nobody cleared. With a leftover number above 1, Mesa renders the window as multisample into textures with one sample.
+- **What changed:** `distro/mesa/patches/haiku-egl-visual.patch` clears the struct first, for all three callers. `MESA_REVISION` is 18. `build-radv.sh` also makes its build folder again when the worktree it was made from is gone.
+- **Limits:** on a real Intel graphics card GLife ran with this Mesa (31 Dec 2026). It has not run on a real AMD card yet.
+- **Mistake:** this was first named as the cause of the crash. It is a real fault, but it did not stop the crash; the entry above has the cause.
+- **Tested:** in QEMU, on an image with Mesa 26.3.2-18 but without the app_server repair: the threads no longer go through the multisample functions, and Settings still crashed.
+
+## 2026-12-31 - GLife shows its game again (#3968)
+
+- **Problem:** the preview of the GLife screen saver was only white (QEMU, no graphics card). Upstream ticket: Haiku #20340.
+- **Cause:** `GLifeView` had a `Draw()` of its own with OpenGL calls. Since libglvnd, `BGLView::Draw()` is what puts a finished frame in the window, so GLife's replaced it and no frame was ever shown.
+- **What changed:** GLife's function is now `_DrawFrame()` and no longer replaces `BGLView`'s. The angle and the step count start at 0; they had whatever was in memory. The view is black until the first frame.
+- **Also checked:** every class in the tree that is a `BGLView`. Flurry, Gravity, GLTeapot and Haiku3D do not replace `Draw()`, and glut calls `BGLView`'s from its own. The places that stop a screen saver (the runner, the Settings page, `screen_blanker`) wait for the thread before they delete the view, and unload the add-on last. Nothing changed there.
+- **Tested:** the changed files compile with R5's compiler, and GLife's class now points at `BGLView::Draw()`. In QEMU without a graphics card the preview shows the game, both sliders work, and the full screen test renders and ends with Escape. Not tested on a computer with a graphics card.
+
+## 2026-12-31 - AMD's and Intel's own drivers are on by default for the cards they know
+
+- **What changed:** `amd_gpu` and `intel_gpu` were on for one card each. Now they are on for every card that AMD's `amdgpu` or Intel's `i915` knows, except the families that `r5_gpu_maker.h` turns off, each with its reason (owner, 31 Dec 2026). There is no setting for it. When a card does not pass the checks at the start, the processor renders.
+- **On:** AMD from GCN 1 (2012) to RDNA 4. Of Intel: Skylake, Broxton, Gemini Lake, Kaby Lake, Coffee Lake, Comet Lake, Ice Lake, Jasper Lake, Tiger Lake and two models of Alder Lake-P, where `intel_extreme` can show the picture.
+- **Off:** AMD before GCN, its compute cards and the first Cyan Skillfish; Intel before Skylake, DG1, everything for `xe` (Arc, Lunar Lake and later), and every Intel card that `intel_extreme` or `intel_gart` has no row for.
+- **The list is not typed by hand:** `scripts/gpu-cards.py` writes `r5_gpu_cards.h` from the makers' own tables, and the build of the image stops when the two differ.
+- **Video** is on for those Intel cards, and on AMD from VCN 2 on. Elsewhere the processor decodes.
+- **Two cards:** of two AMD cards `amd_gpu` takes the one that shows the firmware's picture, not the first on the bus. When a card of another maker shows it, as in a laptop with an Intel processor and a small AMD chip, the AMD card is not used. `gpu_maker_core true` still turns it on.
+- **A bad start counts for that card only:** the files that remember it now have the number of the card. Before, a stick that failed in one computer kept the driver off in the next one, and so did a new card in the place of a bad one.
+- **Broxton, Gemini Lake and Jasper Lake** also start without video. They were refused without it, so one bad start with video would have turned off the driver; now they get two tries like the others.
+- **Limits:** only two cards have run on a real computer, `1002:15e7` and `8086:9b41`. An AMD card that fails after its driver took the screens leaves the screen dark until the computer is switched off. That can happen in two starts; from the third on the picture of the computer's firmware is there, in one size, and the processor renders. On Intel the picture stays. On GCN 1 and 2 that costs the choice of resolution, which `radeon_hd` gave, until a new version of R5 or of the firmware tries again. `radeon_hd` never takes such a card back. app_server copies pictures with the card only on graphics 9.3; on the others the processor does it.
+- **Tested on a PC only:** a card of every family, on and off (95 cases); a start that is cut off twice, and the mark of another card; a second card of another maker; the driver `intel_extreme` on a model of a card. Both makers' drivers compile and link against Haiku's kernel, and `radeon_hd` compiles. The made-up cards still start: three of Intel, of which Meteor Lake now also without video, and 43 of 43 starts of AMD, with sleep. Not in an image, not in QEMU and not on a real computer yet. No Ice Lake, Broxton, Gemini Lake or Jasper Lake has started with `i915`, also not a made-up one.
+## 2026-12-31 - All sizes and rates of a screen with the maker's driver
+
+Intel's own screen code ran on a real laptop, with a panel and an HDMI screen. Settings showed one resolution for both.
+
+- **HDMI:** the driver found 38 modes, but the accelerant had room for 8. Linux puts the largest size first, so those 8 were all 1920x1080 at different rates. Now there is room for 128, with one entry for each size and rate (`r5_mode_list.h`). `r5_display_outputs.h` is shared, so `radeon_hd`'s Display Core and app_server have the larger list too. `radeon_hd` itself still reads only the detailed timings of a screen.
+- **Built-in panel:** it says one size, at two rates, and `i915` lists only that. `intel_extreme` also listed the usual smaller sizes, from Haiku's own table. `i915` takes a smaller size when a program asks for one: its panel fitter makes the picture as large as the panel. R5 now lists the usual sizes from 800x600 up that fit in the panel, with the panel's own size first. This is in the part that all makers share. `amdgpu` lists sizes up to 1920x1200 itself, without 1600x900 and 1366x768; those come with it now.
+- **Limits:** a size of another shape than the panel has black bars, as in Linux.
+- **Settings, Display:** 59.9 and 60 Hz counted as the same choice, so Apply stayed gray between them. They are two choices now.
+- **A mode that the card refuses on a second screen** took that screen off the desktop, and Undo in Settings did not bring it back. With the longer list that is easier to reach. The accelerant had already cleared the picture and forgotten which buffer was shown before the card answered. Now the screen keeps its mode, its picture and its place, and Settings says that the mode could not be set. Only when the old picture cannot come back either, the screen goes off. This holds for `radeon_hd` too.
+- **Main screen:** 1920x1080 at 50 and at 60 Hz have the same pixel clock, so 50 could give 60. The whole timing counts now.
+- **Settings, Display:** another size takes the nearest rate that it has. "60 Hz" could stay chosen for a size with only 59.9.
+- **Stick commands:** `intel-next` and `amd-next` remove the marks that a driver keeps of its last start. An administrator who is not root got "Operation not allowed", because Login had a list of names without them. Login now removes such a mark for an administrator, by its form and only to remove it (`MachineFiles.h`), and all marks go with one Yes. `check-pre-stick.py` ran these commands as root and missed it; it now also runs them as somebody who is not, `intel-next sleep` too, with Login's own rule.
+- **Tested on a PC only:** a list of 38 modes in Linux's order: the first 8 have one size, the whole list 14 (`scripts/test-r5-mode-list.cpp`). A refused mode, with the code of the accelerant and an engine that says no (`scripts/test-r5-screens.cpp`). DRM's own code with a made-up HDMI screen that says 44 modes, and with a panel of one size. `i915` itself, on the made-up card with a 1920x1200 panel (`CORE=i915_screen scripts/test-linux-i915.sh`): it takes all 11 smaller sizes, and sets its scaler to the size of the panel or, for another shape, to the largest that fits. `scripts/test-linux-amdgpu.sh`, the host tests, and a compile with R5's compiler.
+- **Not tested:** nothing ran in R5 or on a real card since the change. What app_server does after a refusal was compiled and read, not run. The smaller sizes of AMD's own driver were read in its source and tested only in the part that all makers share.
+
 ## 2026-12-31 - Kernel: writing a lot to a mounted disk image no longer stops the system
 
 - **Problem:** a copy of 200 MB to an NTFS volume in a disk image stopped for ever, two times out of two, in QEMU with 2 GB (#6589). The kernel debugger showed the page writer of the image. It held the lock of the volume and waited for the quota of modified pages, in the write to the file of the image. What it waited for were the pages that it had to write itself.
@@ -191,6 +243,14 @@ input_server looks at who sent a message, or at the disk, before it acts on it. 
 - **What changed:** the script looks in the package of the image. When the driver is there, that one is used and the given file is left out. `OWN_COPY=intel_gpu` plants a file that differs after all, and blocks the one of the image. It works the same for `amd_gpu` when that is in the image one day.
 - **`check-pre-stick.py`** refuses an image with two that can both start, and one where the only copy is blocked.
 - **Tested** on a copy of the image of 30 Dec, on a PC: with and without a file, with `OWN_COPY`, one stick after another on the same image, and an image with two copies, which is refused. No computer started from it.
+
+## 2026-12-29 - Icons for fonts, e-books, old Office files and Recovery
+
+- **Problem:** fonts, DOC, XLS and PPT files and the program Recovery had no icon of their own. OpenType fonts (`OTTO`), WOFF2 and EPUB were not known as types; an EPUB was a ZIP archive.
+- **Found on the way:** R5 looks at the contents before the name, and Haiku's rule for Word matches every old Office file (compound file). So an XLS and a PPT were Word documents.
+- **What changed:** new icons for fonts, e-books, DOC, XLS, PPT and Recovery, chosen by the owner (`docs/design/ICON-PERSPECTIVE.md`, section 35), written by `scripts/generate-file-type-icons.py`. New types (#6438) `application/x-font-otf`, `application/font-woff2` and `application/epub+zip`. DOC, XLS and PPT each have a rule for their own first sector; without that mark the extension decides.
+- **Limits:** a file that already has a type keeps it until its type is found again. An old Word file without the mark and without `.doc` is now a plain file. An EPUB no longer opens as a folder, and R5 has no program for e-books. XLSX and PPTX keep Haiku's flag.
+- **Tested:** the generators' `--check` and the measured black line at 32 pixels. Not built, and the rules were not tried on files in R5.
 
 ## 2026-12-29 - Intel's own driver renders the desktop on the panel that it runs itself (step L4b), off by default
 

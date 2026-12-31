@@ -193,7 +193,7 @@ static VideoStart
 video_start(const char* version)
 {
 	static const char* const kFolders[] = { gFolder, "/not/there/" };
-	return VideoStart("made up", gMark, kFolders, B_COUNT_OF(kFolders), "i915",
+	return VideoStart("made up", gMark, 0x8086, 0x9b41, kFolders, B_COUNT_OF(kFolders), "i915",
 		version);
 }
 
