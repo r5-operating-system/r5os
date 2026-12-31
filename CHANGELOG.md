@@ -15,8 +15,8 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 ## 2026-12-31 - A program no longer holds the folder it was built in
 
 - **Problem:** GCC writes the full path of a source file into a program for `__FILE__`. `app_server`, `libr5display_amd.so`, `PDFTranslator` and the makers' drivers had the home folder of the build in them, and so had the packages `vulkan_tools`, `vulkan_loader`, `wpa_supplicant` and `pdfium_devel`.
-- **Change:** the whole build uses `-ffile-prefix-map=$HOME/=`, also the scripts that build those packages. `vulkan_loader` was configured with the folder of the build as its install folder and looked there for drivers; it now uses `/boot/system`. `wpa_supplicant` and `vulkaninfo` no longer carry the debug information of GCC's own library.
-- **Limits:** the packages that are already published have not been built again.
+- **Change:** the whole build uses `-ffile-prefix-map=$HOME/=`, also the scripts that build those packages. `vulkan_loader` was configured with the folder of the build as its install folder, and looked there for its own settings; it now uses `/boot/system`. How it finds drivers does not change. `wpa_supplicant` and `vulkaninfo` no longer carry the debug information of GCC's own library.
+- **Limits:** the packages that are already published have not been built again. `PDFTranslator` takes its code from the published `pdfium_devel`, so it keeps the old paths until there is a new one. Jam does not compile a file again when only the options change: a build folder from before this change needs the old objects of `app_server` and `libr5display_amd.so` compiled again.
 
 ## 2026-12-31 - The build scripts look up the home folder themselves (#5037)
 
