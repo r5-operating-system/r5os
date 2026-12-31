@@ -827,7 +827,8 @@ screen_wake()
 
 /*!	Every call for the core has "sLock", leaves the work to the thread, or is counted
 	in "sBlankWaits". So with the lock, the thread gone and that count at 0, nobody is
-	in there; and who comes later sees "sRests". A job or a flip that does not end keeps this waiting, but not for ever.
+	in there; and who comes later sees "sRests". A job or a flip that does not end
+	keeps this waiting, but not for ever.
 */
 static status_t
 screen_rest(bigtime_t end)
