@@ -115,6 +115,9 @@
 #   clone_rights_test              a clone of a read-only file mapping
 #                                  does not become writable (GitHub #6573,
 #                                  scripts/clone-rights-guest.sh)
+#   bfs_attr_mapped_test           an attribute whose data is a mapped part of
+#                                  the same file; two processors (GitHub
+#                                  #6577; scripts/bfs-attr-mapped-root.sh)
 #   bfs_index_race_test            files closed and removed at the same time;
 #                                  a query must find only what matches
 #                                  (GitHub #6071; root;
@@ -265,6 +268,8 @@ mkdir -p "$OUT"
 	"$WIN/distro/tests/kernel/clone_rights_test.cpp"
 "$CXX" -O2 -Wall -o "$OUT/short_write_test" \
 	"$WIN/distro/tests/kernel/short_write_test.cpp"
+"$CXX" -O2 -Wall -o "$OUT/bfs_attr_mapped_test" \
+	"$WIN/distro/tests/kernel/bfs_attr_mapped_test.cpp"
 "$CXX" -O2 -Wall -o "$OUT/bfs_index_race_test" \
 	"$WIN/distro/tests/kernel/bfs_index_race_test.cpp" \
 	-L"$LIBS/kits" -lbe
