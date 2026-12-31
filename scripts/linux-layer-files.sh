@@ -95,7 +95,8 @@ core_tree()
 	if [ "$1" = xe ]; then
 		mapfile -t CORE_FILES < <(printf '%s\n' "${CORE_FILES[@]}" | grep -v \
 			-e /xe/xe_exec_queue.c -e /xe/xe_sync.c -e /xe/xe_device.c \
-			-e /xe/xe_gpu_scheduler.c -e /xe/xe_exec.c -e /xe/xe_vm.c)
+			-e /xe/xe_gpu_scheduler.c -e /xe/xe_exec.c -e /xe/xe_vm.c \
+			-e '/xe/xe_gt[.]c' -e /xe/xe_lrc.c -e /xe/xe_wa.c)
 		CORE_FILES+=("$OUT"/core/drivers/gpu/drm/xe/r5_xe*.c)
 	fi
 	# the lists of registers of AMD's cards include nothing

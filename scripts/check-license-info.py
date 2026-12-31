@@ -199,6 +199,8 @@ EXCLUDED = {
         "godot and godot_templates packages carry Godot's LICENSE.txt and "
         "COPYRIGHT.txt themselves.",
     "List of registers from AMD's umr": "nothing builds it into an image yet",
+    "Repairs for Intel's Arc A cards from Linux's i915": "part of the driver "
+        "intel_xe, which nothing builds into an image yet",
     "Base of the Linux graphics layer, from air/OS and FreeBSD": "nothing "
         "builds distro/third_party/linux-layer into the image yet; when a "
         "driver does, it needs an entry on the page.",
