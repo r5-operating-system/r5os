@@ -12,6 +12,23 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-31 — BFS: reading a page of a file that the same thread has locked (#6577)
+
+**Problem.** `bfs_io()` takes the read lock of the file, and another thread releases it when the disk is ready. That does not work when the caller already has the write lock of that file: the count of the lock goes wrong and the kernel stops, or the file stays locked. Not reproduced here. Haiku found the same in `9d5d73b3f0`.
+
+**Where R5 can get there.** Found by reading the code; both need a page to leave memory at the wrong moment, so they are rare.
+
+- `Inode::WriteAttribute()` read the data of the program a second time for the index, after the folder of the attributes was made. Making that folder locks the file. When the data is a mapped part of the same file and its page is not in memory, the page fault asks BFS for that file again.
+- A live query that names two attributes. To make space in the inode, BFS can move one of them to a file of its own in the same transaction, which locks it, and the query then reads it.
+
+An ordinary write is not one of them: it lets go of its locks before it uses the file cache.
+
+**Changed.** `bfs_io()` returns `B_UNSUPPORTED` when the caller has the write lock, and the VFS then reads or writes the pages in the same thread, where the lock may be taken again. `WriteAttribute()` copies what the index needs before anything is locked. That also takes away a wait for ever: another thread could be reading that same page and wait for the lock. An address that is not valid is now refused before the attribute is changed.
+
+FAT, exFAT, btrfs, UDF and ISO 9660 were looked at for the same mistake. FAT and exFAT let go of their lock before they use the file cache, and the others only read. They are not changed.
+
+**Tested.** Compiled only, plus the BFS host tests (`scripts/quality/host-tests.py --only bfs`), which pass; those do not run `bfs_io()` itself. `scripts/bfs-attr-mapped-root.sh` with `bfs_attr_mapped_test` is ready for QEMU and has not run yet.
+
 ## 2026-12-31 - Kernel: fork() and memory areas, threads that exit under a CPU-time timer, and a forced unmount that ends
 
 Three faults that RenkuOS described or repaired. None of them was reproduced in R5; they were found by reading.

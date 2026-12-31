@@ -203,6 +203,7 @@ The files stay Haiku's, MIT, copyright the authors named in each file; the `libn
 - x86_64 interrupts in the kernel save only x87 and SSE (`64/interrupts.S`, `distro/jam/ArchitectureRules`): Haiku `517805b82c`, copyright 2026 Augustin Cavalier, MIT.
 - Memory areas, threads and unmount (`vm/vm.cpp`, `thread.cpp`, `fs/vfs.cpp` in `distro/kernel/src/system/kernel`): `8c1244ad32` (GHSA-67w2-vmv7-vg87), `ceb830815b` (GHSA-4h2r-4v3c-mrq6) and `26c8a3a42d` with its test `cpu_timer_thread_exit_test.c`, copyright 2026 Kevin Adams; and pull request #2570, still open when taken, `9334e9766d`, copyright 2026 pm-rxtech.
 - The block cache frees the old copy of a block when a sub transaction is aborted (`cache/block_cache.cpp`, and the copy in `src/tools/fs_shell`): Haiku `188dac8a88`, copyright 2026 Augustin Cavalier, MIT.
+- BFS reads and writes pages in the same thread when the caller has the file locked for writing (`bfs/kernel_interface.cpp`): Haiku `9d5d73b3f0`, copyright 2026 Augustin Cavalier, MIT.
 
 Authors, as their commits give them: atomozero, jmgasper, David Beckman, wainohito, Alan Shearer, Janos Szenfner, Dru Satori, Russ Blaisdell, Ian (idumych), Michael Spanier, Akakor, Kevin Adams and pm-rxtech. Those lines are in SPDX snippets with that copyright, MIT, also inside the BSD-3-Clause `libnvme` files. `scripts/apply-kernel-bugs.py` copies the kernel files that had no R5 copy before.
 
