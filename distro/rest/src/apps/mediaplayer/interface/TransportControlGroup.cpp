@@ -543,6 +543,15 @@ TransportControlGroup::SetPlaysElsewhere(bool elsewhere)
 void
 TransportControlGroup::SetVolume(float value)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Not under the hand: this may be an older value than the knob has. The
+	// slider sends its place once more when it is let go.
+	if (fVolumeSlider->IsTracking())
+		return;
+	// SPDX-SnippetEnd
+
 	float db = _GainToDb(value);
 	float exponential = _LinearToExponential(db);
 	float gain = _DbToGain(exponential);

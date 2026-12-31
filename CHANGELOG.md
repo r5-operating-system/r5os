@@ -42,13 +42,23 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - The seek bar and the volume bar stood in an opaque box on the glass, because `BSlider::Draw()` fills the space around its bar. The two sliders leave that to app_server, as Writan's zoom slider does, and the ends of the bar blend with what is behind them.
 - The Deskbar item showed a time and Pause for a picture. It now has only the name and Stop (`BCastStatus::IsPicture()`).
 
-**Second run in QEMU (31 Dec), again with the made-up TV.** A film of ten minutes, pause, play, seek, volume, the Deskbar item with its time, Stop from the Deskbar (the film goes on here at the right place), a TV that goes away, a TV that refuses the file, Try again, the next film of the playlist, and `cast_server` killed. All worked, and the boxes around the sliders are gone. One mistake, repaired since and not run again yet:
+**Second run in QEMU (31 Dec), again with the made-up TV.** A film of ten minutes, pause, play, seek, volume, the Deskbar item with its time, Stop from the Deskbar (the film goes on here at the right place), a TV that goes away, a TV that refuses the file, Try again, the next film of the playlist, and `cast_server` killed. All worked, and the boxes around the sliders are gone. One mistake, repaired since:
 
 - Small dashes stayed in the volume slider where the knob had been. The round knob of R5 Modern is one pixel larger than `BSlider::ThumbFrame()` and has a shadow under it, and `BSlider::SetValue()` redrew only that frame. It now redraws two pixels more on each side. That is in `libbe`, so it holds for every slider with this knob. `BChannelSlider` always redraws everything.
 
+**Third run in QEMU (31 Dec, b164).** A film and a song in two windows, the lock, and the volume slider, which leaves no dashes now. All worked.
+
+**Independent review (31 Dec).** Repaired, tested on a PC and not run in R5 yet:
+
+- "Quieter" could make the TV very loud: until the film played, MediaPlayer took 1.0 for the TV's volume and counted from there. It now sends no volume and no mute before the TV has told its own (`BCastStatus::HasVolume()`), and shows the TV's volume as soon as it is known.
+- A file in a playlist that does not open ended the TV, and the next film started on the computer with sound. The TV now goes on with the next one. It stops when nothing follows.
+- The red note stayed when the film went on here with the space bar, the play button or the menu, and "Try again" then went back to the old place. The note now goes away, and "Try again" starts where the film is.
+- A TV that refuses a film after it began to load it left MediaPlayer on "Playing on" for ever. The made-up TV can do this too (`--fail late`).
+- An older status of the TV pulled the volume knob back while it was dragged. The slider now keeps its place under the hand, and `cast_server` skips what the TV said before it answered the last volume.
+
 **Catalogs.** MediaPlayer, ShowImage, `libr5media.so` and `cast_server` are new in `distro/catalogs`, in Dutch, German and French. Haiku's translations are kept. The new texts are drafts, marked "Needs editing", so they stay English until someone checks them. A text in a catalog may end in a space, such as "Error: ", so `scripts/check-pr-policy.py` lets that pass in a `.catkeys` file.
 
-**Limits.** Two windows, a song, and lock and log out while a film plays on the TV were not tried in R5 yet, and no real TV was contacted. Only files that the TV can play as they are: no `.mkv` or `.avi`. The film goes over the home network without encryption. No playlists on the TV, no subtitles. The design: `docs/design/CHROMECAST.md`.
+**Limits.** Log out while a film plays on the TV was not tried in R5 yet, and no real TV was contacted. Only files that the TV can play as they are: no `.mkv` or `.avi`. The film goes over the home network without encryption. No playlists on the TV, no subtitles. The design: `docs/design/CHROMECAST.md`.
 
 ## 2026-12-30 - Play on a Chromecast: research, plan and mockup
 

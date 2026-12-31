@@ -652,7 +652,7 @@ MainWin::MessageReceived(BMessage* msg)
 			_CastDeviceChosen(msg);
 			break;
 		case M_CAST_AGAIN:
-			_CastFrom(fCastPosition);
+			_CastFrom(fController->TimePosition());
 			break;
 		case M_CAST_HERE:
 			_HideCastNote();
@@ -1142,6 +1142,10 @@ MainWin::MessageReceived(BMessage* msg)
 			// SPDX-License-Identifier: MIT
 			if (msg->FindInt32("state", (int32*)&state) == B_OK)
 				_UpdateScreenHold(state);
+			// What the red note says is over when the film goes on here. The
+			// message can be older than the note, so ask how it is now.
+			if (!fController->IsCasting() && fController->IsPlaying())
+				_HideCastNote();
 			// SPDX-SnippetEnd
 			break;
 		}
@@ -1778,6 +1782,11 @@ MainWin::_PlaylistItemOpened(const PlaylistItemRef& item, status_t result)
 		BAutolock _(fPlaylist);
 
 		item->SetPlaybackFailed();
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		bool hasNext = false;
+		// SPDX-SnippetEnd
 		bool allItemsFailed = true;
 		int32 count = fPlaylist->CountItems();
 		for (int32 i = 0; i < count; i++) {
@@ -1810,7 +1819,12 @@ MainWin::_PlaylistItemOpened(const PlaylistItemRef& item, status_t result)
 			fControls->SetDisabledString(kDisabledSeekMessage);
 		} else {
 			// Just go to the next file and don't bother user (yet)
-			fPlaylist->SetCurrentItemIndex(fPlaylist->CurrentItemIndex() + 1);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			hasNext = fPlaylist->SetCurrentItemIndex(
+				fPlaylist->CurrentItemIndex() + 1);
+			// SPDX-SnippetEnd
 		}
 
 		fHasFile = false;
@@ -1820,7 +1834,8 @@ MainWin::_PlaylistItemOpened(const PlaylistItemRef& item, status_t result)
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
-		if (fController->IsCasting()) {
+		// The next file goes to the TV as well.
+		if (fController->IsCasting() && !hasNext) {
 			fCastPlayer.Stop();
 			_EndCasting();
 		}

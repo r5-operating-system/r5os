@@ -15,6 +15,7 @@ In QEMU's own network nothing gets in to R5 by itself. Start QEMU with
 --qemu-monitor; the port that R5 opened is then passed on.
 
   --fail unplayable    refuses each film and song, as a TV that can't play it
+  --fail late          starts to load each film and song, and then refuses it
   --fail silent        does not answer the LAUNCH
   --vanish SECONDS     goes away without a word, so long after a film starts
   --take SECONDS       something else takes the TV, so long after a film starts
@@ -199,7 +200,16 @@ class Receiver:
                           "length": 0 if picture else self.options.length,
                           "at": message.get("currentTime", 0) or 0,
                           "since": time.time()}
-            self.media_status(message["requestId"])
+            if self.options.fail != "late" or picture:
+                self.media_status(message["requestId"])
+            if self.options.fail == "late" and not picture:
+                self.media["state"] = "BUFFERING"
+                self.media_status(message["requestId"])
+                log("   told to refuse it now")
+                self.send("media", {"type": "LOAD_FAILED",
+                                    "requestId": message["requestId"]},
+                          "player-1")
+                return
         if not picture:
             threading.Thread(target=self.play, args=(self.media_id,),
                              daemon=True).start()
@@ -308,7 +318,7 @@ def main():
                         help="where to listen (only this computer)")
     parser.add_argument("--port", type=int, default=8009)
     parser.add_argument("--qemu-monitor")
-    parser.add_argument("--fail", choices=("unplayable", "silent"))
+    parser.add_argument("--fail", choices=("unplayable", "late", "silent"))
     parser.add_argument("--vanish", type=float)
     parser.add_argument("--take", type=float)
     parser.add_argument("--length", type=float, default=120)

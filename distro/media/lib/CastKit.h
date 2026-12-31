@@ -146,6 +146,8 @@ public:
 
 			const char*			DeviceName() const;
 			const char*			Title() const;
+			// False until the TV has told its volume.
+			bool				HasVolume() const;
 			// A picture has no position and no pause.
 			bool				IsPicture() const;
 
@@ -163,6 +165,7 @@ private:
 			BString				fDeviceName;
 			BString				fTitle;
 			bool				fIsPicture;
+			bool				fHasVolume;
 			uint32				_reserved[2];
 };
 

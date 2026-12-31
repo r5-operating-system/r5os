@@ -92,7 +92,8 @@ private:
 			void				_HandleMediaStatus(const BMessage& message);
 			void				_HandleMediaEntry(const BMessage& entry,
 									int32 requestID);
-			void				_HandleLoadFailed(int32 requestID);
+			void				_HandleLoadFailed(int32 requestID,
+									bool cancelled);
 
 			void				_SendPicture();
 			void				_SendFile();
@@ -129,6 +130,8 @@ private:
 			bigtime_t			fLastPing;
 			int32				fRequestID;
 			int32				fLoadRequest;
+			int32				fVolumeRequest;
+			bigtime_t			fVolumeEnd;
 			BString				fTransport;
 			BString				fReceiverSession;
 			bool				fPictureShown;
@@ -149,6 +152,7 @@ private:
 			bigtime_t			fDuration;
 			float				fVolume;
 			bool				fMuted;
+			bool				fVolumeKnown;
 			BString				fTitle;
 };
 

@@ -257,6 +257,7 @@ private:
 			bigtime_t			fCastPosition;
 			float				fCastVolume;
 			bool				fCastMuted;
+			bool				fCastVolumeKnown;
 			BCastKit::BCastPlayer fCastPlayer;
 // SPDX-SnippetEnd
 };

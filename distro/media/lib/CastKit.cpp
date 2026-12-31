@@ -395,6 +395,7 @@ BCastStatus::BCastStatus()
 	fVolume(0),
 	fMuted(false),
 	fIsPicture(false),
+	fHasVolume(false),
 	_reserved()
 {
 }
@@ -412,6 +413,7 @@ BCastStatus::BCastStatus(const BMessage& message)
 	fDeviceName(message.GetString("device name", "")),
 	fTitle(message.GetString("title", "")),
 	fIsPicture(message.GetBool("picture", false)),
+	fHasVolume(message.HasFloat("volume")),
 	_reserved()
 {
 }
@@ -490,6 +492,13 @@ const char*
 BCastStatus::Title() const
 {
 	return fTitle.String();
+}
+
+
+bool
+BCastStatus::HasVolume() const
+{
+	return fHasVolume;
 }
 
 

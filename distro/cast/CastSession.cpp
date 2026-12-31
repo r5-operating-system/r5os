@@ -57,6 +57,8 @@ static const bigtime_t kSilenceTimeout = 15000000;
 static const bigtime_t kWriteTimeout = 5000000;
 static const bigtime_t kLookAgain = 100000;
 static const int32 kMaxRequests = 64;
+// How long the TV may take to answer a new volume.
+static const bigtime_t kVolumeTimeout = 3000000;
 
 
 /*!	The certificate of a device is its own, so there is nothing to check it
@@ -161,6 +163,15 @@ to_int(const BMessage& message, const char* name, int32 fallback)
 }
 
 
+/*!	The volume that a request asks for, from 0 to 1. */
+static float
+level_of(const BMessage& request)
+{
+	const float level = request.GetFloat("volume", 0);
+	return isfinite(level) ? std::max(0.0f, std::min(level, 1.0f)) : 0;
+}
+
+
 /*!	128 random bits, as 32 digits. Empty when there are none. */
 static std::string
 make_secret()
@@ -223,6 +234,8 @@ CastSession::CastSession(const BCastDevice& device, const std::string& picture,
 	fLastPing(0),
 	fRequestID(0),
 	fLoadRequest(-1),
+	fVolumeRequest(0),
+	fVolumeEnd(0),
 	fPictureShown(false),
 	fPictureMedia(-1),
 	fMedia(-1),
@@ -238,7 +251,8 @@ CastSession::CastSession(const BCastDevice& device, const std::string& picture,
 	fPositionAt(0),
 	fDuration(0),
 	fVolume(0),
-	fMuted(false)
+	fMuted(false),
+	fVolumeKnown(false)
 {
 }
 
@@ -355,8 +369,20 @@ CastSession::GetStatus(BMessage* status)
 	status->AddInt32("failure", fFailure);
 	status->AddInt64("position", _Position());
 	status->AddInt64("duration", fDuration);
-	status->AddFloat("volume", fVolume);
-	status->AddBool("muted", fMuted);
+	if (fVolumeKnown) {
+		// What was asked, but is not sent yet, comes before what the TV has.
+		float volume = fVolume;
+		bool muted = fMuted;
+		for (int32 i = 0; i < fRequests.CountItems(); i++) {
+			const BMessage* request = fRequests.ItemAt(i);
+			if (request->what == kMsgCastVolume)
+				volume = level_of(*request);
+			else if (request->what == kMsgCastMute)
+				muted = request->GetBool("muted", false);
+		}
+		status->AddFloat("volume", volume);
+		status->AddBool("muted", muted);
+	}
 	status->AddString("device name", fDevice.Name());
 	status->AddString("title", fTitle);
 	status->AddBool("picture", fIsPicture);
@@ -609,6 +635,10 @@ CastSession::_HandleRequests()
 		fLock.Lock();
 		BMessage* request = fRequests.CountItems() > 0
 			? fRequests.RemoveItemAt(0) : NULL;
+		if (request != NULL && request->what == kMsgCastVolume)
+			fVolume = level_of(*request);
+		else if (request != NULL && request->what == kMsgCastMute)
+			fMuted = request->GetBool("muted", false);
 		fLock.Unlock();
 		if (request == NULL)
 			return;
@@ -642,15 +672,13 @@ CastSession::_HandleRequest(BMessage* request)
 		{
 			JsonObject volume;
 			volume.Add("type", "SET_VOLUME");
-			volume.AddInt("requestId", ++fRequestID);
+			fVolumeRequest = ++fRequestID;
+			fVolumeEnd = system_time() + kVolumeTimeout;
+			volume.AddInt("requestId", fVolumeRequest);
 			volume.Open("volume");
-			if (request->what == kMsgCastVolume) {
-				float level = request->GetFloat("volume", 0);
-				if (!isfinite(level))
-					level = 0;
-				volume.AddDouble("level",
-					std::max(0.0f, std::min(level, 1.0f)));
-			} else
+			if (request->what == kMsgCastVolume)
+				volume.AddDouble("level", level_of(*request));
+			else
 				volume.AddBool("muted", request->GetBool("muted", false));
 			volume.Close();
 			_Send(kReceiver, kReceiverSpace, volume.Text());
@@ -737,7 +765,8 @@ CastSession::_HandleMessage(const char* source, const char* space,
 		else if (strcmp(type, "LOAD_FAILED") == 0
 			|| strcmp(type, "LOAD_CANCELLED") == 0
 			|| strcmp(type, "INVALID_REQUEST") == 0) {
-			_HandleLoadFailed(to_int(message, "requestId", -1));
+			_HandleLoadFailed(to_int(message, "requestId", -1),
+				strcmp(type, "LOAD_CANCELLED") == 0);
 		}
 	}
 }
@@ -750,12 +779,19 @@ CastSession::_HandleReceiverStatus(const BMessage& message)
 	if (message.FindMessage("status", &status) != B_OK)
 		return;
 
+	// Until the TV has answered the last volume we asked for, it may still
+	// name the one before it.
+	if (to_int(message, "requestId", 0) >= fVolumeRequest)
+		fVolumeEnd = 0;
+	const bool current = system_time() > fVolumeEnd;
 	BMessage volume;
-	if (status.FindMessage("volume", &volume) == B_OK) {
+	if (current && status.FindMessage("volume", &volume) == B_OK) {
 		fLock.Lock();
-		const double level = volume.GetDouble("level", fVolume);
-		if (isfinite(level))
+		double level;
+		if (volume.FindDouble("level", &level) == B_OK && isfinite(level)) {
 			fVolume = (float)std::max(0.0, std::min(level, 1.0));
+			fVolumeKnown = true;
+		}
 		fMuted = volume.GetBool("muted", fMuted);
 		fLock.Unlock();
 		_Changed();
@@ -920,13 +956,15 @@ CastSession::_HandleMediaEntry(const BMessage& entry, int32 requestID)
 
 
 void
-CastSession::_HandleLoadFailed(int32 requestID)
+CastSession::_HandleLoadFailed(int32 requestID, bool cancelled)
 {
 	if (requestID != fLoadRequest)
 		return;
 	if (fStep == kStepPicture) {
 		_SendFile();
-	} else if (fStep == kStepLoad) {
+	} else if (fStep == kStepLoad || (fStep == kStepFilm && !cancelled)) {
+		// Also after it began to load. Cancelled, by another program, it says
+		// with a status what it plays now.
 		syslog(LOG_INFO, "cast: the device can't play this file\n");
 		fStep = kStepDone;
 		fStepEnd = B_INFINITE_TIMEOUT;

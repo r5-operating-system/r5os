@@ -149,8 +149,9 @@ Controller::Controller()
 	fCasting = false;
 	fCastState = BCastKit::B_CAST_STOPPED;
 	fCastPosition = 0;
-	fCastVolume = 1;
+	fCastVolume = 0;
 	fCastMuted = false;
+	fCastVolumeKnown = false;
 	// SPDX-SnippetEnd
 }
 
@@ -938,6 +939,12 @@ Controller::SetVolume(float value)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	if (fCasting && !fCastVolumeKnown) {
+		// The controls still show the volume of this computer. Sent to the
+		// TV, that could be very loud.
+		_NotifyVolumeChanged(fVolume);
+		return;
+	}
 	if (fCasting) {
 		// A TV cannot be louder than its own loudest.
 		value = min_c(1.0, value);
@@ -985,6 +992,10 @@ Controller::ToggleMute()
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	if (fCasting && !fCastVolumeKnown) {
+		_NotifyMutedChanged(fMuted);
+		return;
+	}
 	if (fCasting) {
 		fCastMuted = !fCastMuted;
 		fCastPlayer.SetMuted(fCastMuted);
@@ -1011,7 +1022,7 @@ Controller::Volume()
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	if (fCasting)
+	if (fCasting && fCastVolumeKnown)
 		return fCastVolume;
 	// SPDX-SnippetEnd
 	return fVolume;
@@ -1106,6 +1117,8 @@ Controller::StartCasting(bigtime_t position)
 	fCasting = true;
 	fCastPosition = position;
 	fCastState = BCastKit::B_CAST_CONNECTING;
+	// It may be another TV than the last time.
+	fCastVolumeKnown = false;
 	_NotifyPlaybackStateChanged(_CastPlaybackState());
 }
 
@@ -1132,14 +1145,19 @@ Controller::SetCastStatus(const BCastKit::BCastStatus& status)
 			fCurrentFrame = _FrameFor(fCastPosition);
 			_NotifyPositionChanged((float)fCastPosition / fDuration);
 		}
-		if (fCastVolume != status.Volume()) {
-			fCastVolume = status.Volume();
-			_NotifyVolumeChanged(fCastVolume);
-		}
-		if (fCastMuted != status.IsMuted()) {
-			fCastMuted = status.IsMuted();
-			_NotifyMutedChanged(fCastMuted);
-		}
+	}
+
+	if (!status.HasVolume())
+		return;
+	const bool first = !fCastVolumeKnown;
+	fCastVolumeKnown = true;
+	if (first || fCastVolume != status.Volume()) {
+		fCastVolume = status.Volume();
+		_NotifyVolumeChanged(fCastVolume);
+	}
+	if (first || fCastMuted != status.IsMuted()) {
+		fCastMuted = status.IsMuted();
+		_NotifyMutedChanged(fCastMuted);
 	}
 }
 
