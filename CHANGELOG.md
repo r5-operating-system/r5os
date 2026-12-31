@@ -18,6 +18,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Cause:** `AS_GET_MODE_LIST` in app_server read the id of the screen and did not use it. It always gave the modes of the main screen, so Settings offered the panel's modes for the HDMI screen, which refused them. The comment in Haiku's code says "TODO: use this screen id"; Haiku has one screen. This is the same with every graphics driver.
 - **What changed:** the list of modes, `BScreen::ProposeMode()` and `BScreen::GetPixelClockLimits()` ask the screen that the program means. The name of the graphics card, the timing constraints, the retrace semaphore and the power state still come from the main screen.
 - **Also:** `R5OutputHWInterface` made its list with `malloc()`, and app_server frees it with `delete[]`. It uses `new[]` now, as the main screen does.
+- **Tested:** in QEMU with R5's made-up second screen: the first screen offers 1280x800 and the second 1280x720, each its own. Not tested yet: choosing a size on a real HDMI screen.
 
 ## 2026-12-31 - Kernel: writing a lot to a mounted disk image no longer stops the system
 
