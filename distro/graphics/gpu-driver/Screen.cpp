@@ -117,6 +117,8 @@ static uint32 sMoved;			// a bit for each connector
 
 // Calls from programs wait here while the computer sleeps.
 static R5SleepGate sGate;
+// calls in wait_blank(), which do not have sLock
+static int32 sBlankWaits;
 // The thread leaves the pointers alone. Only that thread uses these three.
 static bool sAsleep;
 static bool sMovedBefore;
@@ -622,16 +624,16 @@ do_here(Job* job)
 }
 
 
-/*!	Without sLock: the other calls go on meanwhile. The screens are only closed when
-	no call is under way (screen_free()). A sleep waits for it, at most 100 ms.
-*/
 static status_t
-wait_blank(uint32 connector)
+wait_blank_counted(uint32 connector)
 {
-	R5SleepGateLocker gateLocker(sGate);
+	// after sBlankWaits: screen_rest() first sets this and then reads that
+	if (atomic_get(&sRests) != 0)
+		return ECANCELED;
 	mutex_lock(&sLock);
 	r5_drm_screen* screen = sScreen;
 	mutex_unlock(&sLock);
+	// it may have waited there while the computer goes off
 	if (atomic_get(&sRests) != 0)
 		return ECANCELED;
 	if (screen == NULL)
@@ -639,6 +641,22 @@ wait_blank(uint32 connector)
 	if (lx_task_enter() != 0)
 		return B_NO_MEMORY;
 	return R5Shell::to_status(r5_drm_screen_wait_blank(screen, connector));
+}
+
+
+/*!	In the core without sLock: the other calls go on meanwhile. The screens are only
+	closed when no call is under way (screen_free()). A sleep waits for it at the
+	gate, and a shutdown by the count, because it must not wait for ever and who comes
+	later must get an answer. It takes 100 ms at most.
+*/
+static status_t
+wait_blank(uint32 connector)
+{
+	R5SleepGateLocker gateLocker(sGate);
+	atomic_add(&sBlankWaits, 1);
+	status_t status = wait_blank_counted(connector);
+	atomic_add(&sBlankWaits, -1);
+	return status;
 }
 
 
@@ -807,9 +825,9 @@ screen_wake()
 }
 
 
-/*!	Every call for the core has "sLock", or leaves the work to the thread. So with
-	the lock, and the thread gone, nobody is in there; and who comes later sees
-	"sRests". A job or a flip that does not end keeps this waiting, but not for ever.
+/*!	Every call for the core has "sLock", leaves the work to the thread, or is counted
+	in "sBlankWaits". So with the lock, the thread gone and that count at 0, nobody is
+	in there; and who comes later sees "sRests". A job or a flip that does not end keeps this waiting, but not for ever.
 */
 static status_t
 screen_rest(bigtime_t end)
@@ -830,6 +848,11 @@ screen_rest(bigtime_t end)
 		}
 	}
 	mutex_unlock(&sLock);
+	while (status == B_OK && atomic_get(&sBlankWaits) != 0) {
+		if (system_time() >= end)
+			return B_TIMED_OUT;
+		snooze(1000);
+	}
 	return status;
 }
 
