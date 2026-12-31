@@ -75,10 +75,39 @@ SeekSlider::ThumbFrame() const
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	BSlider::Draw() fills the space around the bar itself, an opaque box on
+	glass. app_server has filled it already, with glass and without.
+*/
+void
+SeekSlider::Draw(BRect updateRect)
+{
+	(void)updateRect;
+	DrawSlider();
+}
+// SPDX-SnippetEnd
+
+
 void
 SeekSlider::DrawBar()
 {
-	BSlider::DrawBar();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// As BSlider does, but the corners of the bar blend with what is behind
+	// them.
+	rgb_color fill = BarColor();
+	FillColor(&fill);
+	const BRect bar = BarFrame();
+	PushState();
+	SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_COMPOSITE);
+	be_control_look->DrawSliderBar(this, bar, bar, LowColor(), fill,
+		BarColor(), Position(), be_control_look->Flags(this)
+			| BControlLook::B_BLEND_FRAME, Orientation());
+	PopState();
+	// SPDX-SnippetEnd
 	if (IsEnabled())
 		return;
 

@@ -211,7 +211,13 @@ enum r5_glyph {
 	R5_GLYPH_CARD = 57,
 	// Two people, one in front of the other (Switch user in the Deskbar
 	// menu, docs/design/DESKBAR-MENU.md).
-	R5_GLYPH_PEOPLE = 58
+	R5_GLYPH_PEOPLE = 58,
+	// The list of "Play on" (docs/design/CHROMECAST.md): a TV on its foot,
+	// a laptop (this computer) and a speaker box. The button of that window
+	// is R5_GLYPH_AIRPLAY.
+	R5_GLYPH_TV = 59,
+	R5_GLYPH_COMPUTER = 60,
+	R5_GLYPH_SPEAKER = 61
 };
 
 // Draws the glyph inside `frame` of `view`, in `color`. The view's

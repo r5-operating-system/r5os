@@ -128,6 +128,7 @@ SECTIONS = {
     "Teapot control points": ["Teapot control points"],
     "Jolt Physics (WavePebble 3D)": ["Jolt Physics"],
     "AirPlay receiver": ["AirPlay"],
+    "Play on a TV (cast_server)": ["Play on a TV"],
     "SMB client library": ["SMB client library"],
     "SMB file system": ["air/OS", "SMB client library"],
     "CPU topology, scheduler and deep idle": ["air/OS", "Haiku"],

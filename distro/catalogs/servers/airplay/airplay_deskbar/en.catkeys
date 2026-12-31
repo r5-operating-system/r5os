@@ -1,5 +1,11 @@
-1	english	x-vnd.R5OS-airplay-tray	263922306
-Stop sending	AirPlay: Deskbar item		Stop sending
-This computer (receive)	AirPlay: Deskbar item		This computer (receive)
+1	english	x-vnd.R5OS-airplay-tray	3309649152
+Play	AirPlay: Deskbar item		Play
+Play on	AirPlay: Deskbar item		Play on
+This computer	AirPlay: Deskbar item		This computer
+AirPlay can play on this computer	AirPlay: Deskbar item		AirPlay can play on this computer
+Pause	AirPlay: Deskbar item		Pause
+Play this computer's sound on	AirPlay: Deskbar item		Play this computer's sound on
+%speaker% (AirPlay)	AirPlay: Deskbar item		%speaker% (AirPlay)
 No AirPlay speakers found	AirPlay: Deskbar item		No AirPlay speakers found
-Play to %name%	AirPlay: Deskbar item		Play to %name%
+Stop	AirPlay: Deskbar item		Stop
+Searching…	AirPlay: Deskbar item		Searching…
