@@ -40,6 +40,20 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Limits:** it is only information. The desktop is not shown in HDR yet. A screen whose driver does not give its EDID to R5's screen code, as in Safe mode and in QEMU, never has the row. The new texts are not translated yet.
 - **Tested:** on a host, `scripts/test-display-edid.c` with the blocks of two real screens and with damaged and cut-off ones, also with the address and undefined behaviour sanitizers, and `scripts/test-r5-screens.cpp` for the hook. The changed files compile with R5's compiler. Not run in R5 yet: neither the row nor the hook on a real screen.
 
+## 2026-12-31 - Kernel: fork() and memory areas, threads that exit under a CPU-time timer, and a forced unmount that ends
+
+Three faults that RenkuOS described or repaired. None of them was reproduced in R5; they were found by reading.
+
+- **fork() with a locked area (#6574):** the copy of a locked area always got a cache that can go to swap, while the parent's cannot. When only one of the two is left, the kernel merges the caches, and it stops (panic) when they are of two kinds. The copy is now of the same kind as its source.
+- **A clone that fails (#6574):** `clone_area()` marked the source area as shared before it was sure of the clone. When a later step failed, the mark stayed, and the next `fork()` shared the memory where it had to copy it. The mark is now set at the very end. RenkuOS takes the write lock of the source's address space for the whole clone. R5 does not: it sets the mark under the read lock and the lock of the cache. `fork()` reads the mark under that same cache lock.
+- **Found on the way:** when an area could not be given to another team (`_kern_transfer_area()`), it stayed open to clones by every team. Its rights are now put back.
+- **Threads and timers (#6575):** `thread_exit()` changed the CPU-time timers and the thread list of a team under the lock of another team, the kernel's. Another processor could change the same timer at that moment. It now holds the team's own lock, and changes to the kernel team's lock before the thread moves there. It never holds both.
+- **Forced unmount (#6579):** `unmount -f` closes the open files and then waits until nothing uses the volume. A running program that was started from it, or a mapped file, is not an open file, so that wait never ended, and nothing else could be mounted or unmounted. It now gives up after 10 seconds with "busy", and killing `unmount` ends it at once. The volume then stays mounted and works, but the files that were open on it stay closed. When the disk itself is gone, it waits as before.
+- **Shares at log-out:** mount_server unmounts a person's shares by force. It now tries that up to three more times while the share is busy, because Login ends the person's programs at the same time.
+- **Disk images at log-out:** these had no second attempt, so an image with a running program stayed mounted until the next sign-in or log-out. The forced unmount is done once; after that mount_server tries an ordinary unmount after 3 seconds, and then less often, up to once a minute, until it works.
+- **Tests:** `fork_area_test`, `cpu_timer_thread_exit_test` (from RenkuOS) and `forced_unmount_test`, all run by `scripts/kernel-fork-timer-unmount-root.sh`.
+- **Tested:** the changed files and the tests compile with R5's compiler. **Not tested:** nothing ran in R5 yet, the later attempts at log-out (shares and disk images) have no test, and neither has a disk that is pulled out during the wait.
+
 ## 2026-12-31 - The icons in Settings no longer have the wrench
 
 - **Problem (the owner):** Haiku's preferences wrench lay over the lower left of the icons in Settings and covered the pictures.

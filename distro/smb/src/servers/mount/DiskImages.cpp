@@ -55,6 +55,8 @@ struct DiskImages::Image {
 	bool			mounting;
 		// a slot taken while the image is registered and mounted without
 		// fLock
+	bool			forced;
+		// its owner logged out and a forced unmount was tried
 };
 
 
@@ -419,8 +421,13 @@ DiskImages::_Unmount(Image* image)
 	BPath mountPoint;
 	partition->GetMountPoint(&mountPoint);
 	status = partition->Unmount();
-	if (status != B_OK)
+	if (status != B_OK && !image->forced) {
+		// Only once: this closes the files, but it waits up to 10 seconds
+		// when a program that was started from the image still runs. When
+		// that has ended an ordinary unmount is enough.
+		image->forced = true;
 		status = partition->Unmount(B_FORCE_UNMOUNT);
+	}
 	if (status != B_OK)
 		return status;
 	// The mount point the kernel made in the root folder, as
@@ -433,10 +440,11 @@ DiskImages::_Unmount(Image* image)
 }
 
 
-void
+bool
 DiskImages::KeepSignedIn(const uid_t* signedIn, int32 count)
 {
 	BAutolock _(fLock);
+	bool busy = false;
 	for (int32 i = fImages.CountItems() - 1; i >= 0; i--) {
 		Image* image = fImages.ItemAt(i);
 		// Only people (uid 1000 and up) sign in and out.
@@ -445,14 +453,21 @@ DiskImages::KeepSignedIn(const uid_t* signedIn, int32 count)
 		bool present = false;
 		for (int32 j = 0; !present && j < count; j++)
 			present = signedIn[j] == image->uid;
-		if (present)
+		if (present) {
+			image->forced = false;
 			continue;
+		}
 
+		const bool first = !image->forced;
 		status_t status = _Unmount(image);
 		if (status != B_OK) {
-			syslog(LOG_WARNING, "mount_server: disk image %s of uid %d, who "
-				"logged out, did not unmount: %s", image->path.String(),
-				(int)image->uid, strerror(status));
+			if (status == B_BUSY)
+				busy = true;
+			if (first) {
+				syslog(LOG_WARNING, "mount_server: disk image %s of uid %d, "
+					"who logged out, did not unmount: %s",
+					image->path.String(), (int)image->uid, strerror(status));
+			}
 			continue;
 		}
 		status = BDiskDeviceRoster().UnregisterFileDevice(image->device);
@@ -461,6 +476,7 @@ DiskImages::KeepSignedIn(const uid_t* signedIn, int32 count)
 			(int)image->uid, strerror(status));
 		_Forget(image);
 	}
+	return busy;
 }
 
 
@@ -531,6 +547,7 @@ DiskImages::_Mount(const char* requested, const r5_admin_sender& sender,
 	image->fileNode = file.st_ino;
 	image->path = resolved;
 	image->mounting = true;
+	image->forced = false;
 	fLock.Unlock();
 
 	partition_id device = roster.RegisterFileDevice(resolved);

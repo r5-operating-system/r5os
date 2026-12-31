@@ -79,6 +79,10 @@ private:
 	// SPDX-License-Identifier: MIT
 			void				_WatchSessions();
 			void				_UpdateVolumeOwners();
+			bool				_SignedIn(uid_t* signedIn, int32& _count);
+			void				_ReleaseDiskImages(const uid_t* signedIn,
+									int32 count);
+			void				_RetryDiskImages();
 	// SPDX-SnippetEnd
 
 	// SPDX-SnippetBegin
@@ -107,6 +111,8 @@ private:
 			ArchiveMounts*		fArchiveMounts;
 			DiskImages*			fDiskImages;
 			port_id				fAdminPort;
+			bool				fImageRetryPending;
+			bigtime_t			fImageRetryDelay;
 	// SPDX-SnippetEnd
 };
 
