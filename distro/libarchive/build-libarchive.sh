@@ -20,9 +20,9 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-HAIKU=/home/nickr/r5os/haiku
-MESAROOT=/home/nickr/r5os/mesa-build
-SRCROOT=/home/nickr/r5os/libarchive-build
+HAIKU=$HOME/r5os/haiku
+MESAROOT=$HOME/r5os/mesa-build
+SRCROOT=$HOME/r5os/libarchive-build
 
 VER=3.8.11
 REV=1

@@ -8,7 +8,7 @@
 # touches the shared Haiku tree. Also builds and runs the fence-page test
 # against the changed common part, to show the AMD path still passes.
 set -eu
-ROOT=/home/nickr/r5os
+ROOT=$HOME/r5os
 SYSROOT=${R5_SYSROOT:-$ROOT/r5-sysroot/include}
 WIN="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="$(mktemp -d)"

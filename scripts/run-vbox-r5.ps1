@@ -7,7 +7,7 @@
 #   powershell -File scripts/run-vbox-r5.ps1
 #   powershell -File scripts/run-vbox-r5.ps1 -BridgeAdapter "Wi-Fi"
 #   powershell -File scripts/run-vbox-r5.ps1 -ForceConvert
-#   powershell -File scripts/run-vbox-r5.ps1 -RawImage /home/nickr/r5os/x/my.image
+#   powershell -File scripts/run-vbox-r5.ps1 -RawImage /home/you/r5os/x/my.image
 #   powershell -File scripts/run-vbox-r5.ps1 -PassBluetooth
 #   powershell -File scripts/run-vbox-r5.ps1 -PassDongle
 #
@@ -27,7 +27,7 @@ param(
 	[int]$Cpus = 2,
 	[switch]$NoClip,
 	[switch]$ForceConvert,
-	[string]$RawImage = "/home/nickr/r5os/haiku/generated.x86_64/r5-os.image",
+	[string]$RawImage = "",
 	[switch]$PassBluetooth,
 	[switch]$PassDongle
 )
@@ -39,7 +39,11 @@ $BluetoothFilter = "R5 Bluetooth MT7922"
 $DongleVendor = "0b05"
 $DongleProduct = "1d70"
 $DongleFilter = "R5 Bluetooth USB-BT600"
-$OwnImage = $RawImage -ne "/home/nickr/r5os/haiku/generated.x86_64/r5-os.image"
+$WslHome = (wsl -e sh -c 'echo $HOME')
+if (-not $WslHome) { throw "WSL does not answer" }
+$SharedImage = "$WslHome/r5os/haiku/generated.x86_64/r5-os.image"
+if (-not $RawImage) { $RawImage = $SharedImage }
+$OwnImage = $RawImage -ne $SharedImage
 
 # VBoxManage prints progress on stderr; Stop would treat that as fatal.
 $ErrorActionPreference = "Continue"
@@ -73,7 +77,7 @@ function Assert-WslIdle {
 	# jam and QEMU hold this lock; a copy now gives a broken image.
 	# flock -n and pgrep both exit 1 for "busy" / "none found"; any other
 	# code means WSL could not answer.
-	wsl -e flock -n /home/nickr/r5os/.jam.lock true
+	wsl -e flock -n $WslHome/r5os/.jam.lock true
 	$busy = ($LASTEXITCODE -eq 1)
 	if ($LASTEXITCODE -gt 1 -or $LASTEXITCODE -lt 0) {
 		throw "Cannot ask WSL about the jam lock: exit $LASTEXITCODE"

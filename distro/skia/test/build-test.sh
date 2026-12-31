@@ -10,7 +10,7 @@ set -e
 HERE=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
 . "$HERE/../pins.sh"
 STAGE=$SKIA_WORK/pkg-root/develop
-VULKAN=/home/nickr/r5os/mesa-build/sysroot
+VULKAN=$HOME/r5os/mesa-build/sysroot
 
 "$CROSS/bin/x86_64-unknown-haiku-g++" -std=c++20 -O2 -fno-exceptions -fno-rtti \
 	$(cat "$STAGE/headers/skia/skia-defines.txt") \

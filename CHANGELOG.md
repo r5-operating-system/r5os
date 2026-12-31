@@ -33,6 +33,25 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 **Tested.** On a PC, on seven made-up AMD cards (`SLEEP=1` and `SLEEP=2` of `test-linux-amdgpu.sh`). The five separate cards sleep three times in S3 and three times in S0ix, also when the computer does not get as far as S3; the two processors do that in S0ix and refuse S3. A buffer in the card's memory is the same afterwards, and a program's jobs run. No screen was on in that test. The wait for a blank is in `test-linux-screen.sh`, also while the screen goes off.
 **Not tested:** an image, QEMU, and any real computer.
 
+## 2026-12-31 - The build scripts look up the home folder themselves (#5037)
+
+- **Problem:** about 110 scripts had one fixed home folder in them, so they only worked for one login name.
+- **What changed:** scripts that run in WSL use `$HOME`. `check-pre-stick.py`, `publish-release.py`, `write-stick.py` and `run-vbox-r5.ps1` run on Windows and ask WSL for it. The machine files of Mesa name the folders with `@R5_HAIKU@` and so on, and `build-radv.sh` fills them in as `build-libdrm.sh` already did. The documents say `~`.
+- **Checked:** the machine files for Mesa come out with the same text as before, so nothing is built again for this. Every changed script parses, and the three Windows scripts in Python find the same folders. The first image built with it is noted in the pull request.
+
+## 2026-12-30 - Tracker: click anywhere in a row to select the file
+
+- **Problem:** in a list the whole row is blue when a file is selected, but only the icon and the text itself reacted to a click (`BPose::PointInPose()`).
+- **What changed:** a click or a double click counts in the whole row (`BPoseView::FindPoseInRow()`). From the name up to and including the size, a press that moves drags the file and the right button opens the menu of the file. In the empty part after that, a press that moves draws the selection rectangle and the right button opens the menu of the window, as before. A name is still only renamed by a click on the name. With Shift or Command, a click in the empty part counts when the button is let go, so a rectangle from there still adds to the selection. An open or save panel drags no files, so there the rectangle still starts right after a name.
+- **Unchanged on purpose:** a drop still asks `FindPose()`. In a full list, a file dropped next to a name goes to the folder of the window and not into the folder of that row.
+- **Tested in QEMU** with b162 and b163: a click and a double click on an empty part and on a date, Shift and Command, the right button, the rectangle, dragging, renaming, and the file window of MediaPlayer. All as described. **Not tried:** a real computer.
+
+## 2026-12-31 - The commits since 26 October have new numbers
+
+- **What changed:** the history of this repository was written again on 31 December 2026. Every commit since 26 October has a new number, with the same files and dates. The commits of Haiku itself did not change. The commit numbers in the documents, the tracker and the comments are now the new ones, also in the archived changelogs; no other word in them changed.
+- **If you have a copy:** make a new clone. A pull from an old copy brings the two histories together.
+- **How this was tested:** each rewritten commit was compared with the one before it: 10,314 changed, none is missing, and `main` has the same files as before.
+
 ## 2026-12-30 - Sleep with Intel's own graphics driver
 
 **Problem.** With Intel's own driver the computer always refused to sleep, because nobody called the steps that driver has for it.
@@ -69,11 +88,6 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **What it may find, from the source and not proven:** in compute mode ANV copies through the card's L3, and Linux's `intel_mocs.c` says that L3 uses entry 63 of the MOCS table for what it throws out. That entry allows the last cache, whatever the page table says, and the screen does not read that cache.
 - **Not in the image:** the node and the program are only in what `check-linux-layer-haiku.sh` builds for a stick, and the node is off without `gpu_screen_test true`.
 - **Tested:** the driver and the program compile and link for R5, the stick was made on a copy of an image, and `check-pre-stick.py --paper` runs the command. The tests of `i915` with and without screens, `xe`, the layer and the shell still pass. **Not tested then:** the measuring itself. It ran on the card later that day; the entry above has the result, and a fault in the test.
-## 2026-12-31 - The commits since 26 October have new numbers
-
-- **What changed:** the history of this repository was written again on 31 December 2026. Every commit since 26 October has a new number, with the same files and dates. The commits of Haiku itself did not change. The commit numbers in the documents, the tracker and the comments are now the new ones, also in the archived changelogs; no other word in them changed.
-- **If you have a copy:** make a new clone. A pull from an old copy brings the two histories together.
-- **How this was tested:** each rewritten commit was compared with the one before it: 10,314 changed, none is missing, and `main` has the same files as before.
 
 ## 2026-12-30 - Video from AMD's own driver: right on the card, and one repair
 

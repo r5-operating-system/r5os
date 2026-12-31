@@ -7,11 +7,11 @@ from pathlib import Path
 
 # The folders, as in distro/mesa/r5-build-paths.sh: each can be set from the
 # environment; the defaults are the shared WSL folders.
-HAIKU = Path(os.environ.get("R5_HAIKU", "/home/nickr/r5os/haiku"))
+HAIKU = Path(os.environ.get("R5_HAIKU", Path.home() / "r5os/haiku"))
 PKG = HAIKU / "generated.x86_64/objects/linux/x86_64/release/tools/package/package"
 STRIP = HAIKU / "generated.x86_64/cross-tools-x86_64/bin/x86_64-unknown-haiku-strip"
 OUT = Path(__file__).resolve().parents[1] / "distro/packages/x86_64"
-SYS = Path(os.environ.get("R5_SYSROOT", "/home/nickr/r5os/r5-sysroot")) / "lib"
+SYS = Path(os.environ.get("R5_SYSROOT", Path.home() / "r5os/r5-sysroot")) / "lib"
 # Mesa 26.3.2, libdrm 2.4.134, LLVM 23 (#5248). The library version in the
 # file names is libdrm's third version number.
 MESA_VERSION = "26.3.2"
@@ -63,9 +63,9 @@ LIBDRM_REVISION = "14"
 LLVM_MAJOR = "23"
 # VK_HEADER_VERSION of Mesa 26.3.2 include/vulkan/vulkan_core.h.
 VULKAN_API = "1.4.363"
-RADV = (Path(os.environ.get("R5_MESA_BUILD", "/home/nickr/r5os/mesa-build"))
+RADV = (Path(os.environ.get("R5_MESA_BUILD", Path.home() / "r5os/mesa-build"))
     / f"mesa-{MESA_VERSION}/build-radv")
-IDS = (Path(os.environ.get("R5_SRC_THIRD", "/home/nickr/r5os/src-third"))
+IDS = (Path(os.environ.get("R5_SRC_THIRD", Path.home() / "r5os/src-third"))
     / f"libdrm-{LIBDRM_VERSION}/data/amdgpu.ids")
 STAGE = Path(os.environ.get("R5_PKG_STAGE", "/tmp/r5-gpu-pkg"))
 # The package tool's RUNPATH names the tree it was built in. A copy in an
@@ -78,7 +78,7 @@ if "R5_HAIKU" in os.environ:
 def drop_build_path(path):
     """A shipped file must not name the build machine. RPATH is rewritten to the system lib directory."""
     data = bytearray(path.read_bytes())
-    needle = b"/home/nickr"
+    needle = os.fsencode(Path.home())
     start = 0
     while True:
         index = data.find(needle, start)

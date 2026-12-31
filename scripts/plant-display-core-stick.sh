@@ -8,7 +8,7 @@
 # stick runs Display Core and every later start is the firmware scanout
 # again, plus the marker and a 256 KiB report file, all written in place. Run in WSL after the anyboot jam, before write-stick.py.
 set -eu
-HAIKU=/home/nickr/r5os/haiku
+HAIKU=$HOME/r5os/haiku
 IMG="$HAIKU/generated.x86_64/r5-os-anyboot.iso"
 BFS="$HAIKU/generated.x86_64/objects/linux/x86_64/release/tools/bfs_shell/bfs_shell"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

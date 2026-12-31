@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT
 
 # Reuse Audit — Pull Requests Merged 30 Nov to 7 Dec 2026 (W49)
 
-Audit of pull requests merged to `origin/main` between 30 Nov and 7 Dec 2026 against existing R5 libraries (`libr5ui.so`, `libr5icons.so`, `libr5admin.so`, `libr5security.so`, `distro/users/`), existing R5 code, and the Haiku kits/apps in `/home/nickr/r5os/haiku`. All line numbers reflect `origin/main` as of 7 Dec 2026.
+Audit of pull requests merged to `origin/main` between 30 Nov and 7 Dec 2026 against existing R5 libraries (`libr5ui.so`, `libr5icons.so`, `libr5admin.so`, `libr5security.so`, `distro/users/`), existing R5 code, and the Haiku kits/apps in `~/r5os/haiku`. All line numbers reflect `origin/main` as of 7 Dec 2026.
 
 Out of scope (per brief): Writan (Quill) and the Document Kit (including the Writan `SavePanel` portion of #4978), imported third-party code (including #4985 libarchive packaging and PDFium build scripts in #4967), and docs-only PRs.
 

@@ -5,7 +5,7 @@
 # Host test of the fence-page fast path in libdrm-r5 (WSL). Needs only the
 # libdrm 2.4.134 headers of the shared tree; builds into a temp folder.
 set -eu
-ROOT=/home/nickr/r5os
+ROOT=$HOME/r5os
 LIBDRM=$ROOT/src-third/libdrm-2.4.134
 WIN="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="$(mktemp -d)"

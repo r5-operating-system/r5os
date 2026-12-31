@@ -3,8 +3,8 @@
 # Apache-2.0. The program loads libvulkan at run time. It does not talk to a GPU.
 # This script compiles and packs. It does not run vulkaninfo.
 set -eu
-HAIKU=/home/nickr/r5os/haiku
-SRCROOT=/home/nickr/r5os/mesa-build
+HAIKU=$HOME/r5os/haiku
+SRCROOT=$HOME/r5os/mesa-build
 CXX="$HAIKU/generated.x86_64/cross-tools-x86_64/bin/x86_64-unknown-haiku-g++"
 PKG="$HAIKU/generated.x86_64/objects/linux/x86_64/release/tools/package/package"
 TARBALL="$SRCROOT/Vulkan-Tools-1.4.367.tar.gz"

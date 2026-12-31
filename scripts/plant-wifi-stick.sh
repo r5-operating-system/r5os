@@ -17,7 +17,7 @@
 #             (they plant a larger syslog buffer). `wifi-next 1` on the
 #             machine turns both off again.
 set -eu
-HAIKU=/home/nickr/r5os/haiku
+HAIKU=$HOME/r5os/haiku
 IMG="$HAIKU/generated.x86_64/r5-os-anyboot.iso"
 BFS="$HAIKU/generated.x86_64/objects/linux/x86_64/release/tools/bfs_shell/bfs_shell"
 STAGE=/tmp/wifi-plant

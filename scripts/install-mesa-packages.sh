@@ -85,8 +85,8 @@ do
 	mkdir -p "$LEAK/$name"
 	"$PKG" extract -C "$LEAK/$name" "$PKGDIR/$name"
 done
-if grep -R -a -l '/home/nickr' "$LEAK"; then
-	echo "a shipped package still contains /home/nickr" >&2
+if grep -R -a -l "$HOME" "$LEAK"; then
+	echo "a shipped package still contains $HOME" >&2
 	exit 1
 fi
 rm -rf "$LEAK"
