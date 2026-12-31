@@ -12,6 +12,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-31 - Kernel: writing a lot to a mounted disk image no longer stops the system
+
+- **Problem:** a copy of 200 MB to an NTFS volume in a disk image stopped for ever, two times out of two, in QEMU with 2 GB (#6589). The kernel debugger showed the page writer of the image. It held the lock of the volume and waited for the quota of modified pages, in the write to the file of the image. What it waited for were the pages that it had to write itself.
+- **What changed:** the pages of a disk image no longer count in the quota of all disks together. A write to an image waits for that image and for the disks, as before. A write to a disk never waits for an image. `docs/KERNEL.md`, "Writes that fail", has the rule.
+- **Why not a mark on the thread:** the page writer would then not wait for the disk at all, and a program that writes to the image as a raw disk would still wait for pages of the image. On ext2 and exFAT it keeps a lock meanwhile that the page writer of the image needs. So does any other write to an ext2 disk that has a mounted image on it. The new rule covers these, and the block cache, zeros and images inside images, because they all go through the same wait.
+- **Limits:** with several images mounted, each has its own quota of 3 s, and nothing limits them together except the disks below them. Swap is chosen at the start, before there are images, and counts as before. The behaviour with very little memory is not changed.
+- **Tested on a PC:** `test-page-write-retry.cpp` has an image and its disk: with the old rule the image is never written once its pages need more than 5 s, with the new one it is. The changed files compile with R5's compiler. **Not tried:** nothing of this has run in R5 yet, also not the copy that stopped, ext2 or exFAT below an image, or two images at once.
+
 ## 2026-12-31 - Intel: after a start with the new screen code that failed, video and the card are right
 
 - **Problem:** `intel_gpu` and `intel_gpu_screen` shared one mark for video, `intel_extreme_video_start`. After a start with Intel's own screen code that failed, `intel_gpu` had no video engine in the next start. And in the start that failed, `intel_extreme` or `intel_gpu` could take the card when the kernel asked them later, while `i915` may have left it half set up. Both were found in a review, not on a computer.
