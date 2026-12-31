@@ -38,11 +38,17 @@ static const char* kProgram =
 	"case \"$*\" in\n"
 	"--info*) echo \"info $state\" >> calls; echo 'Minsize (in MB): 1000';;\n"
 	"--no-action*) echo \"dry $state\" >> calls\n"
+	"	[ -e replace ] && cp partition other && mv other partition\n"
 	"	[ -e dry-fails ] && exit 1\n"
 	"	echo 'The read-only test run ended successfully.';;\n"
 	"--size*) read answer; echo \"write $state $answer\" >> calls\n"
 	"	if [ -e slow ]; then touch started\n"
 	"		while [ ! -e go ]; do sleep 0.05; done; fi\n"
+	// as the real one, which prints while it writes
+	"	for i in 1 2 3 4 5; do echo \"$i.00 percent completed\"; done\n"
+	"	echo written >> calls\n"
+	// a copy of the hold that is closed later than the program ends
+	"	if [ -e late ]; then sleep 5 > /dev/null 2>&1 < /dev/null & fi\n"
 	"	echo \"Successfully resized NTFS on device '$3'\";;\n"
 	"esac\n";
 
@@ -124,8 +130,22 @@ main()
 
 	// held in every step, and free afterwards
 	CHECK(shrink() == B_OK);
-	CHECK(calls() == "info held\ndry held\nwrite held y\n");
+	CHECK(calls() == "info held\ndry held\nwrite held y\nwritten\n");
 	CHECK(is_free());
+
+	// free at once, also when the copy of ntfsresize is closed later
+	write_file("late", "");
+	CHECK(shrink() == B_OK);
+	CHECK(is_free());
+	CHECK(calls() == "info held\ndry held\nwrite held y\nwritten\n");
+	unlink(in_folder("late").c_str());
+
+	// another disk has the name after the dry run: nothing is written
+	write_file("replace", "");
+	CHECK(shrink() == B_BUSY);
+	CHECK(calls() == "info held\ndry held\n");
+	CHECK(is_free());
+	unlink(in_folder("replace").c_str());
 
 	// a step that fails ends the hold, and nothing is written
 	write_file("dry-fails", "");
@@ -151,7 +171,8 @@ main()
 	CHECK(shrink() == B_BUSY && calls() == "" && is_free());
 	gDisk.moved = false;
 
-	// The Installer is killed while ntfsresize writes: held until that ends.
+	// The Installer is killed while ntfsresize writes: held until that ends,
+	// and it does all its work, though nobody reads what it prints.
 	write_file("slow", "");
 	pid_t installer = fork();
 	CHECK(installer >= 0);
@@ -167,6 +188,7 @@ main()
 	CHECK(!is_free());
 	write_file("go", "");
 	CHECK(wait_for(is_free));
+	CHECK(calls() == "info held\ndry held\nwrite held y\nwritten\n");
 
 	for (const char* name : { "partition", "ntfsresize", "calls", "slow",
 			"started", "go" })

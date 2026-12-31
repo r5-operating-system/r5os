@@ -9,8 +9,8 @@
 	only reads; with --no-mount it does not mount either. --resize-dry-run
 	also runs ntfsresize's minimum and its dry run (--no-action) for the
 	room chosen in advance; it never runs the real resize. --hold tests that
-	nobody can mount an NTFS partition that a program holds; it mounts
-	read-only, and only at the end.
+	nobody can mount an NTFS partition that a program holds, or change the
+	partitions around it; it mounts read-only, and changes nothing.
 
 	installer-check [--no-mount] [--resize-dry-run] [<device path>]
 	installer-check --hold <partition device path>
@@ -20,6 +20,7 @@
 #include <errno.h>
 #include <signal.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -31,6 +32,10 @@
 #include <Path.h>
 #include <R5Storage.h>
 #include <StringForSize.h>
+
+#include <ddm_userland_interface_defs.h>
+#include <r5_devfs_defs.h>
+#include <syscalls.h>
 
 #include "NtfsResize.h"
 
@@ -209,36 +214,136 @@ try_mount(const char* device)
 }
 
 
-/*!	What install_ntfs_shrink() counts on: a hold keeps mounts and other holds
-	out, a child has it too, and it ends with the last program that has it.
-*/
-static int
-test_hold(const char* device)
+static const user_partition_data*
+find_partition(const user_partition_data* partition, partition_id id)
 {
-	int hold = install_ntfs_hold(device);
-	if (!check_status("hold", hold < 0 ? hold : B_OK, B_OK))
-		return 1;
-	bool ok = check_status("mount while held", try_mount(device), B_BUSY);
-	int second = install_ntfs_hold(device);
-	ok &= check_status("second hold", second < 0 ? second : B_OK, B_BUSY);
-	if (second >= 0)
-		close(second);
+	if (partition->id == id)
+		return partition;
+	for (int32 i = 0; i < partition->child_count; i++) {
+		const user_partition_data* found
+			= find_partition(partition->children[i], id);
+		if (found != NULL)
+			return found;
+	}
+	return NULL;
+}
 
+
+/*!	Asks for a check of the partition table that \a device is in. That needs
+	the table for itself, as adding and removing a partition does, but it writes
+	nothing. Most tables cannot be checked: that is another error than B_BUSY.
+*/
+static status_t
+try_table(const char* device)
+{
+	BDiskDeviceRoster roster;
+	BDiskDevice disk;
+	BPartition* partition = NULL;
+	status_t status = roster.GetPartitionForPath(device, &disk, &partition);
+	if (status != B_OK)
+		return status;
+	if (partition->Parent() == NULL)
+		return B_BAD_VALUE;
+	const partition_id table = partition->Parent()->ID();
+
+	size_t size = 0;
+	_kern_get_disk_device_data(table, false, NULL, 0, &size);
+	user_disk_device_data* data = (user_disk_device_data*)malloc(size);
+	if (data == NULL)
+		return B_NO_MEMORY;
+	status = _kern_get_disk_device_data(table, false, data, size, &size);
+	if (status == B_OK) {
+		const user_partition_data* found
+			= find_partition(&data->device_partition_data, table);
+		if (found != NULL) {
+			int32 changeCounter = found->change_counter;
+			status = _kern_repair_partition(table, &changeCounter, true);
+		} else
+			status = B_ENTRY_NOT_FOUND;
+	}
+	free(data);
+	return status;
+}
+
+
+static bool
+check_table(const char* what, const char* device, bool expectBusy)
+{
+	status_t status = try_table(device);
+	const bool ok = (status == B_BUSY) == expectBusy
+		&& status != B_ENTRY_NOT_FOUND && status != B_BAD_VALUE;
+	printf("hold: %s %s: %s\n", ok ? "ok" : "FAILED", what, strerror(status));
+	return ok;
+}
+
+
+/*!	A child with a copy of our descriptors, until it is killed. */
+static pid_t
+start_child()
+{
 	pid_t child = fork();
 	if (child == 0) {
 		while (true)
 			pause();
 	}
-	ok &= child > 0;
+	return child;
+}
+
+
+static void
+end_child(pid_t child)
+{
+	kill(child, SIGKILL);
+	waitpid(child, NULL, 0);
+}
+
+
+/*!	What install_ntfs_shrink() counts on: a hold keeps mounts, other holds and
+	changes of the partition table out, a child has it too, and it ends with the
+	last program that has it, or when one of them says so.
+*/
+static int
+test_hold(const char* device)
+{
+	bool ok = check_table("table before", device, false);
+	int hold = install_ntfs_hold(device);
+	if (!check_status("hold", hold < 0 ? hold : B_OK, B_OK))
+		return 1;
+	ok &= check_status("mount while held", try_mount(device), B_BUSY);
+	ok &= check_table("table while held", device, true);
+	int second = install_ntfs_hold(device);
+	ok &= check_status("second hold", second < 0 ? second : B_OK, B_BUSY);
+	if (second >= 0)
+		close(second);
+
+	pid_t child = start_child();
 	close(hold);
-	if (child > 0) {
-		ok &= check_status("mount while a child has it", try_mount(device),
-			B_BUSY);
-		kill(child, SIGKILL);
-		waitpid(child, NULL, 0);
+	if (child < 0)
+		return 1;
+	ok &= check_status("mount while a child has it", try_mount(device), B_BUSY);
+	end_child(child);
+	// Its descriptors can be closed a moment after waitpid() returned.
+	status_t status = B_BUSY;
+	for (int i = 0; i < 50 && status == B_BUSY; i++) {
+		if (i > 0)
+			usleep(100000);
+		status = try_mount(device);
 	}
-	ok &= check_status("mount after the child was killed", try_mount(device),
-		B_OK);
+	ok &= check_status("mount after the child was killed", status, B_OK);
+
+	hold = install_ntfs_hold(device);
+	ok &= check_status("hold again", hold < 0 ? hold : B_OK, B_OK);
+	if (hold >= 0) {
+		child = start_child();
+		ok &= child > 0;
+		ok &= check_status("release",
+			ioctl(hold, R5_DEVFS_RELEASE_PARTITION) == 0 ? B_OK : errno, B_OK);
+		ok &= check_status("mount after the release", try_mount(device), B_OK);
+		ok &= check_table("table after the release", device, false);
+		if (child > 0)
+			end_child(child);
+		close(hold);
+	}
 	printf("hold: %s\n", ok ? "all passed" : "FAILED");
 	return ok ? 0 : 1;
 }

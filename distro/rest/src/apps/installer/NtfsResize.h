@@ -49,8 +49,8 @@ status_t install_ntfs_resize_program(BString* path);
 status_t install_ntfs_minimum_size(const char* devicePath, off_t* minimum,
 	BString* log);
 
-// Holds the partition device: nobody can mount it, or change it with
-// DriveSetup, as long as the returned descriptor is open
+// Holds the partition device: nobody can mount it, or change it or its
+// partition table with DriveSetup, as long as the returned descriptor is open
 // (R5_DEVFS_HOLD_PARTITION, r5_devfs_defs.h). A negative result is the error;
 // B_BUSY: it is mounted or in use. Root only.
 int install_ntfs_hold(const char* devicePath);

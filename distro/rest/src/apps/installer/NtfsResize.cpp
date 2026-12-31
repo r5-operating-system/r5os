@@ -60,22 +60,56 @@ install_ntfs_resize_program(BString* path)
 }
 
 
+/*!	What install_ntfs_shrink() has of the partition. */
+struct ntfs_hold {
+	int			fd;
+	const char*	path;
+	bool		childLeft;
+		// nobody knows whether ntfsresize still runs
+
+	~ntfs_hold()
+	{
+		if (fd < 0)
+			return;
+		// The copy of an ntfsresize that has ended can be closed a moment
+		// later than waitpid() returns. The caller goes on with the partition
+		// at once, so the hold does not wait for that.
+		if (!childLeft)
+			ioctl(fd, R5_DEVFS_RELEASE_PARTITION);
+		close(fd);
+	}
+};
+
+
 /*!	Starts ntfsresize with  arguments (NULL-terminated, without the program
 	name), writes  input to its standard input, and hands each line it
 	prints to  hook and  log. ntfsresize sends its errors to the same
 	stream itself. A progress line ends with '\r'. The exit code is put in
-	exitCode.  hold is a descriptor of install_ntfs_hold() or -1: ntfsresize
-	gets it as well, so the hold lasts as long as it writes, also when the
-	Installer ends before it.
+	exitCode.  hold can be NULL. ntfsresize gets its descriptor as well, so the
+	hold lasts as long as it writes, also when the Installer ends before it. It
+	must also reach its end then: it does not look at SIGPIPE, and prints while
+	it writes, so without a reader the signal would stop it halfway.
 */
 static status_t
-run_ntfsresize(const char* const* arguments, const char* input, int hold,
-	install_ntfs_hook hook, void* cookie, BString* log, int* exitCode)
+run_ntfsresize(const char* const* arguments, const char* input,
+	ntfs_hold* hold, install_ntfs_hook hook, void* cookie, BString* log,
+	int* exitCode)
 {
 	BString program;
 	status_t status = install_ntfs_resize_program(&program);
 	if (status != B_OK)
 		return status;
+
+	const int holdDescriptor = hold != NULL ? hold->fd : -1;
+	if (hold != NULL) {
+		// A disk that was pulled out leaves its name to the next one.
+		struct stat held;
+		struct stat named;
+		if (fstat(hold->fd, &held) != 0 || stat(hold->path, &named) != 0)
+			return errno;
+		if (held.st_dev != named.st_dev || held.st_ino != named.st_ino)
+			return B_BUSY;
+	}
 
 	const char* argv[16];
 	int argc = 0;
@@ -128,6 +162,13 @@ run_ntfsresize(const char* const* arguments, const char* input, int hold,
 		return status;
 	}
 
+	// SIG_IGN stays over execve(): a write to a pipe without a reader is then
+	// only an error, which ntfsresize does not look at.
+	struct sigaction ignore;
+	memset(&ignore, 0, sizeof(ignore));
+	ignore.sa_handler = SIG_IGN;
+	sigemptyset(&ignore.sa_mask);
+
 	pid_t child = fork();
 	if (child < 0) {
 		status = errno;
@@ -139,17 +180,20 @@ run_ntfsresize(const char* const* arguments, const char* input, int hold,
 		return status;
 	}
 	if (child == 0) {
-		// Only dup2(), close(), fcntl(), execve() and _exit() here.
+		// Only sigaction(), dup2(), close(), fcntl(), execve() and _exit()
+		// here.
+		if (sigaction(SIGPIPE, &ignore, NULL) != 0)
+			_exit(127);
 		if (dup2(inputPipe[0], STDIN_FILENO) < 0
 			|| dup2(output[1], STDOUT_FILENO) < 0
 			|| dup2(output[1], STDERR_FILENO) < 0) {
 			_exit(127);
 		}
 		for (int fd = STDERR_FILENO + 1; fd < maxDescriptor; fd++) {
-			if (fd != hold)
+			if (fd != holdDescriptor)
 				close(fd);
 		}
-		if (hold >= 0 && fcntl(hold, F_SETFD, 0) != 0)
+		if (holdDescriptor >= 0 && fcntl(holdDescriptor, F_SETFD, 0) != 0)
 			_exit(127);
 		execve(argv[0], (char* const*)argv, envp);
 		_exit(127);
@@ -163,11 +207,7 @@ run_ntfsresize(const char* const* arguments, const char* input, int hold,
 		// failed), the pipe has no reader: ignore SIGPIPE so the write
 		// returns EPIPE instead of ending the Installer. The exit code
 		// says why it stopped.
-		struct sigaction ignore;
 		struct sigaction previous;
-		memset(&ignore, 0, sizeof(ignore));
-		ignore.sa_handler = SIG_IGN;
-		sigemptyset(&ignore.sa_mask);
 		bool restore = sigaction(SIGPIPE, &ignore, &previous) == 0;
 		size_t length = strlen(input);
 		ssize_t written;
@@ -218,8 +258,12 @@ run_ntfsresize(const char* const* arguments, const char* input, int hold,
 
 	int waitStatus = 0;
 	while (waitpid(child, &waitStatus, 0) < 0) {
-		if (errno != EINTR)
-			return errno;
+		if (errno != EINTR) {
+			status = errno;
+			if (hold != NULL)
+				hold->childLeft = true;
+			return status;
+		}
 	}
 	*exitCode = WIFEXITED(waitStatus) ? WEXITSTATUS(waitStatus) : -1;
 	if (log != NULL)
@@ -250,9 +294,9 @@ collect_hook(float percent, const char* line, void* cookie)
 
 
 static status_t
-run_and_collect(const char* const* arguments, const char* input, int hold,
-	install_ntfs_hook hook, void* cookie, BString* log, BString* output,
-	int* exitCode)
+run_and_collect(const char* const* arguments, const char* input,
+	ntfs_hold* hold, install_ntfs_hook hook, void* cookie, BString* log,
+	BString* output, int* exitCode)
 {
 	collect_cookie collect = { hook, cookie, output };
 	return run_ntfsresize(arguments, input, hold, collect_hook, &collect, log,
@@ -276,7 +320,8 @@ install_ntfs_hold(const char* devicePath)
 
 
 static status_t
-minimum_size(const char* devicePath, int hold, off_t* minimum, BString* log)
+minimum_size(const char* devicePath, ntfs_hold* hold, off_t* minimum,
+	BString* log)
 {
 	const char* arguments[] = { "--info-mb-only", "--no-progress-bar",
 		devicePath, NULL };
@@ -302,12 +347,12 @@ status_t
 install_ntfs_minimum_size(const char* devicePath, off_t* minimum,
 	BString* log)
 {
-	return minimum_size(devicePath, -1, minimum, log);
+	return minimum_size(devicePath, NULL, minimum, log);
 }
 
 
 static status_t
-dry_run(const char* devicePath, const char* size, int hold,
+dry_run(const char* devicePath, const char* size, ntfs_hold* hold,
 	install_ntfs_hook hook, void* cookie, BString* log)
 {
 	const char* arguments[] = { "--no-action", "--size", size, devicePath,
@@ -331,7 +376,7 @@ install_ntfs_resize_dry_run(const char* devicePath, off_t newSize,
 		return B_BAD_VALUE;
 	BString size;
 	size << newSize;
-	return dry_run(devicePath, size.String(), -1, hook, cookie, log);
+	return dry_run(devicePath, size.String(), NULL, hook, cookie, log);
 }
 
 
@@ -392,16 +437,15 @@ install_ntfs_shrink(partition_id partitionID, off_t newSize,
 	// 3. From here to the end of ntfsresize nobody can mount the partition.
 	// ntfsresize cannot see a mount of R5 (no mtab), and the next steps can
 	// take minutes. The check may have mounted it, and unmounted it again.
-	struct Hold {
-		int fd;
-		~Hold() { if (fd >= 0) close(fd); }
-	} hold = { install_ntfs_hold(path.Path()) };
+	ntfs_hold hold = { install_ntfs_hold(path.Path()), path.Path(), false };
 	if (hold.fd < 0) {
 		if (log != NULL)
 			*log << "refused: no hold, " << strerror(hold.fd) << "\n";
 		return hold.fd;
 	}
-	// The path still belongs to the partition that was checked.
+	// The path still belongs to the partition that was checked. While that is
+	// held, the kernel does not let the disk's other partitions change, so it
+	// keeps this name.
 	BPath heldPath;
 	if (roster.GetPartitionWithID(partitionID, &device, &partition) != B_OK
 		|| partition->GetPath(&heldPath) != B_OK || heldPath != path) {
@@ -410,7 +454,7 @@ install_ntfs_shrink(partition_id partitionID, off_t newSize,
 
 	// 4. ntfsresize's own minimum.
 	off_t minimum = 0;
-	status = minimum_size(path.Path(), hold.fd, &minimum, log);
+	status = minimum_size(path.Path(), &hold, &minimum, log);
 	if (status != B_OK)
 		return status;
 	if (newSize < minimum)
@@ -419,7 +463,7 @@ install_ntfs_shrink(partition_id partitionID, off_t newSize,
 	// 5. The dry run with the same size.
 	BString size;
 	size << newSize;
-	status = dry_run(path.Path(), size.String(), hold.fd, hook, cookie, log);
+	status = dry_run(path.Path(), size.String(), &hold, hook, cookie, log);
 	if (status != B_OK)
 		return status;
 
@@ -429,7 +473,7 @@ install_ntfs_shrink(partition_id partitionID, off_t newSize,
 	const char* arguments[] = { "--size", size.String(), path.Path(), NULL };
 	BString output;
 	int exitCode = -1;
-	status = run_and_collect(arguments, "y\n", hold.fd, hook, cookie, log,
+	status = run_and_collect(arguments, "y\n", &hold, hook, cookie, log,
 		&output, &exitCode);
 	if (status != B_OK)
 		return status;

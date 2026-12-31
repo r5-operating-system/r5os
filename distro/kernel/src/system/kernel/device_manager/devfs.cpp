@@ -43,10 +43,12 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include <disk_device_manager/KDiskDeviceManager.h>
+#include <disk_device_manager/KPartition.h>
 #include <generic_syscall.h>
 #include <kernel.h>
 #include <r5_devfs_defs.h>
 #include <unistd.h>
+#include <util/atomic.h>
 
 #include "flush_errors.h"
 // SPDX-SnippetEnd
@@ -172,17 +174,33 @@ struct devfs_cookie {
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	int32				flush_errors_seen;
-	int32				held_partition;
-		// R5_DEVFS_HOLD_PARTITION: a partition_id, or one of kNotHeld and
-		// kHoldStarts
+	KPartitionHold*		hold;
+		// R5_DEVFS_HOLD_PARTITION: NULL, or kHoldStarts for a moment
 	// SPDX-SnippetEnd
 };
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-static const int32 kNotHeld = -1;
-static const int32 kHoldStarts = -2;
+static KPartitionHold* const kHoldStarts = (KPartitionHold*)1;
+
+
+/*!	Also for a descriptor that somebody waits for with the disk locked, so this
+	must not lock the disk or the disk device manager.
+*/
+static status_t
+end_hold(struct devfs_cookie* cookie)
+{
+	KPartitionHold* hold = atomic_pointer_get(&cookie->hold);
+	if (hold == NULL || hold == kHoldStarts
+		|| atomic_pointer_test_and_set(&cookie->hold, (KPartitionHold*)NULL,
+			hold) != hold) {
+		return B_BAD_VALUE;
+	}
+	hold->End();
+	hold->ReleaseReference();
+	return B_OK;
+}
 // SPDX-SnippetEnd
 
 // directory iteration states
@@ -1417,7 +1435,7 @@ devfs_open(fs_volume* _volume, fs_vnode* _vnode, int openMode,
 	// SPDX-License-Identifier: MIT
 	cookie->flush_errors_seen = S_ISCHR(vnode->stream.type)
 		? flush_errors_of(vnode).Seen() : 0;
-	cookie->held_partition = kNotHeld;
+	cookie->hold = NULL;
 	// SPDX-SnippetEnd
 
 	if (S_ISCHR(vnode->stream.type)) {
@@ -1473,10 +1491,7 @@ devfs_free_cookie(fs_volume* _volume, fs_vnode* _vnode, void* _cookie)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	if (cookie->held_partition >= 0) {
-		KDiskDeviceManager::Default()->ReleasePartition(
-			cookie->held_partition);
-	}
+	end_hold(cookie);
 	// SPDX-SnippetEnd
 
 	if (S_ISCHR(vnode->stream.type)) {
@@ -1784,28 +1799,22 @@ devfs_ioctl(fs_volume* _volume, fs_vnode* _vnode, void* _cookie, uint32 op,
 				// As for every change of a disk (r5_may_change_disks()).
 				if (geteuid() != 0)
 					return B_NOT_ALLOWED;
-				if (atomic_test_and_set(&cookie->held_partition, kHoldStarts,
-						kNotHeld) != kNotHeld) {
+				// The partition of this node, whatever its name is now.
+				if (vnode->stream.u.dev.partition == NULL)
+					return B_NOT_SUPPORTED;
+				if (atomic_pointer_test_and_set(&cookie->hold, kHoldStarts,
+						(KPartitionHold*)NULL) != NULL) {
 					return B_BUSY;
 				}
-				KPath path;
-				status_t status = path.InitCheck();
-				if (status == B_OK) {
-					char* devicePath = path.LockBuffer();
-					strcpy(devicePath, "/dev/");
-					get_device_name(vnode, devicePath + 5,
-						path.BufferSize() - 5);
-					path.UnlockBuffer();
-				}
-				partition_id held = kNotHeld;
-				if (status == B_OK) {
-					status = KDiskDeviceManager::Default()->HoldPartition(
-						path.Path(), held);
-				}
-				atomic_set(&cookie->held_partition,
-					status == B_OK ? held : kNotHeld);
+				KPartitionHold* hold = NULL;
+				status_t status = KDiskDeviceManager::Default()->HoldPartition(
+					vnode->stream.u.dev.partition->info.partition, hold);
+				atomic_pointer_set(&cookie->hold, hold);
 				return status;
 			}
+
+			case R5_DEVFS_RELEASE_PARTITION:
+				return end_hold(cookie);
 
 			// SPDX-SnippetEnd
 			case B_GET_GEOMETRY:

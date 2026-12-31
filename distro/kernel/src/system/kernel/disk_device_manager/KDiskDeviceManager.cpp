@@ -103,6 +103,13 @@ unmount_volumes(KDiskDevice* device, DeviceWriteLocker& locker)
 		locker.Lock();
 	}
 }
+
+
+static bool
+is_held(const KDiskDevice* device)
+{
+	return device->IsHeld() || device->HasHeldDescendant();
+}
 // SPDX-SnippetEnd
 
 
@@ -762,19 +769,13 @@ KDiskDeviceManager::WriteLockPartition(partition_id id)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-/*!	Marks the partition at \a path busy for a program that writes to it by
-	itself (R5_DEVFS_HOLD_PARTITION), until ReleasePartition(). fs_mount() and
-	all calls that change partitions refuse a busy one.
+/*!	Holds the partition for a program that writes to it by itself
+	(R5_DEVFS_HOLD_PARTITION), until KPartitionHold::End(). fs_mount() and all
+	calls that change partitions refuse a held one: see KPartition::IsBusy().
 */
 status_t
-KDiskDeviceManager::HoldPartition(const char* path, partition_id& _id)
+KDiskDeviceManager::HoldPartition(partition_id id, KPartitionHold*& _hold)
 {
-	KPartition* found = RegisterPartition(path);
-	if (found == NULL)
-		return B_ENTRY_NOT_FOUND;
-	const partition_id id = found->ID();
-	found->Unregister();
-
 	KPartition* partition = WriteLockPartition(id);
 	if (partition == NULL)
 		return B_ENTRY_NOT_FOUND;
@@ -782,31 +783,23 @@ KDiskDeviceManager::HoldPartition(const char* path, partition_id& _id)
 	PartitionRegistrar registrar2(partition->Device(), true);
 	DeviceWriteLocker locker(partition->Device(), true);
 
+	// Not IsBusy(): two partitions of one disk can be held at the same time.
 	for (KPartition* parent = partition->Parent(); parent != NULL;
 			parent = parent->Parent()) {
-		if (parent->IsMounted() || parent->IsBusy())
+		if (parent->IsMounted() || (parent->Flags() & B_PARTITION_BUSY) != 0)
 			return B_BUSY;
 	}
 	if (partition->IsMounted() || partition->IsChildMounted()
-		|| !partition->CheckAndMarkBusy(true)) {
+		|| partition->IsBusy(true)) {
 		return B_BUSY;
 	}
-	_id = id;
+
+	KPartitionHold* hold = new(std::nothrow) KPartitionHold;
+	if (hold == NULL)
+		return B_NO_MEMORY;
+	partition->SetHold(hold);
+	_hold = hold;
 	return B_OK;
-}
-
-
-/*!	The partition can be gone, with its device. */
-void
-KDiskDeviceManager::ReleasePartition(partition_id id)
-{
-	KPartition* partition = WriteLockPartition(id);
-	if (partition == NULL)
-		return;
-	PartitionRegistrar registrar1(partition, true);
-	PartitionRegistrar registrar2(partition->Device(), true);
-	DeviceWriteLocker locker(partition->Device(), true);
-	partition->UnmarkBusy(true);
 }
 // SPDX-SnippetEnd
 
@@ -1059,9 +1052,17 @@ KDiskDeviceManager::DeleteFileDevice(const char* filePath)
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
 		if (DeviceWriteLocker locker = device) {
+			// A program writes to a part of it. The second look is for a hold
+			// that began during the unmount.
+			if (is_held(device))
+				return B_BUSY;
 			unmount_volumes(device, locker);
 			// The unmount can already have removed the device.
-			if (device->IsObsolete() || _RemoveDevice(device))
+			if (device->IsObsolete())
+				return B_OK;
+			if (is_held(device))
+				return B_BUSY;
+			if (_RemoveDevice(device))
 				return B_OK;
 		}
 		// SPDX-SnippetEnd
@@ -1081,9 +1082,17 @@ KDiskDeviceManager::DeleteFileDevice(partition_id id)
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
 		if (DeviceWriteLocker locker = device) {
+			// A program writes to a part of it. The second look is for a hold
+			// that began during the unmount.
+			if (is_held(device))
+				return B_BUSY;
 			unmount_volumes(device, locker);
 			// The unmount can already have removed the device.
-			if (device->IsObsolete() || _RemoveDevice(device))
+			if (device->IsObsolete())
+				return B_OK;
+			if (is_held(device))
+				return B_BUSY;
+			if (_RemoveDevice(device))
 				return B_OK;
 		}
 		// SPDX-SnippetEnd
@@ -1359,8 +1368,13 @@ KDiskDeviceManager::RescanDiskSystems()
 		PartitionRegistrar _(device, true);
 		if (DeviceWriteLocker deviceLocker = device) {
 			if (ManagerLocker locker = this) {
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				// It takes the busy mark off the partitions it finds. Any other
+				// mark belongs to somebody who is still at work.
 				status_t error = _ScanPartition(device, false, &addedSystems);
-				device->UnmarkBusy(true);
+				// SPDX-SnippetEnd
 				if (error != B_OK)
 					status = error;
 				// See comment in InitialDeviceScan().
@@ -1626,6 +1640,17 @@ KDiskDeviceManager::_ScanPartition(KPartition* partition,
 	if (!partition->Device()->HasMedia() || partition->IsMounted())
 		return B_OK;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Somebody else writes to it. A new partition also has the busy mark, but
+	// only RescanDiskSystems() looks at partitions that others can know.
+	if (partition->IsHeld() || (restrictScan != NULL
+			&& (partition->Flags() & B_PARTITION_BUSY) != 0)) {
+		return B_OK;
+	}
+	// SPDX-SnippetEnd
+
 	if (partition->CountChildren() > 0) {
 		// Since this partition has already children, we don't scan it
 		// again, but only its children.
@@ -1700,6 +1725,15 @@ KDiskDeviceManager::_ScanPartition(KPartition* partition,
 	if (bestDiskSystem != NULL) {
 		TRACE("  scanning with: %s\n", bestDiskSystem->Name());
 		error = bestDiskSystem->Scan(partition, bestCookie);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The partitions that this found are free for others.
+		if (restrictScan != NULL) {
+			for (int32 i = 0; KPartition* child = partition->ChildAt(i); i++)
+				child->UnmarkBusy(true);
+		}
+		// SPDX-SnippetEnd
 		bestDiskSystem->FreeIdentifyCookie(partition, bestCookie);
 		if (error == B_OK) {
 			partition->SetDiskSystem(bestDiskSystem, bestPriority);

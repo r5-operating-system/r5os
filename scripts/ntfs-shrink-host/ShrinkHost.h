@@ -4,7 +4,8 @@
  */
 /* What NtfsResize.cpp needs of R5, for scripts/test-ntfs-shrink.cpp. The
  * partition is a file. The hold is a flock() on it: that also belongs to the
- * open file, goes to a child, and ends with the last descriptor. */
+ * open file, goes to a child, and ends with the last descriptor, or for all of
+ * them with LOCK_UN. */
 #pragma once
 
 #include <errno.h>
@@ -182,6 +183,8 @@ private:
 static inline int
 host_ioctl(int fd, unsigned long op)
 {
+	if (op == 0x52355250)
+		return flock(fd, LOCK_UN);
 	if (op != 0x52354850 || gDisk.mounted || gDisk.held
 		|| flock(fd, LOCK_EX | LOCK_NB) != 0) {
 		*__errno_location() = 16;
