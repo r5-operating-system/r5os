@@ -283,6 +283,9 @@ HOST_TESTS = [
         "distro/media/src/add-ons/kernel/drivers/midi/usb_midi"]),
     ("scripts/test-wired-range.cpp", []),
     ("scripts/test_ipv6_dad.cpp", ["distro/network"]),
+    ("scripts/test-bt-link-key.cpp", [
+        "scripts/bt-host",
+        "distro/bluetooth/server"]),
     ("scripts/bt-rtkfw-test.cpp", [
         "scripts/bt-host",
         "distro/kernel/src/add-ons/kernel/drivers/bluetooth/h2/h2generic"],

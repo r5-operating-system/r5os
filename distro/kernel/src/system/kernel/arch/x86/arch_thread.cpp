@@ -16,6 +16,11 @@
 #include <kernel.h>
 #include <ksignal.h>
 #include <interrupts.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <smp.h>
+// SPDX-SnippetEnd
 #include <team.h>
 #include <thread.h>
 #include <vm/vm_types.h>
@@ -197,6 +202,50 @@ arch_thread_init_tls(Thread *thread)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	A program of another account than the last one on this CPU starts without
+	what that one left in the branch predictors. What runs as root in between
+	does not count, so A, app_server, B has the barrier too. With one person at
+	work this never happens. Interrupts are off.
+*/
+static inline void
+start_user(cpu_ent* cpuData, uid_t user)
+{
+	if (user == 0 || user == cpuData->arch.last_user)
+		return;
+
+	if (gHasIBPB && cpuData->arch.last_user != 0)
+		x86_write_msr(IA32_MSR_PRED_CMD, IA32_MSR_PRED_CMD_IBPB);
+	cpuData->arch.last_user = user;
+}
+
+
+static void
+team_user_changed(void* _team, int cpu)
+{
+	Team* team = thread_get_current_thread()->team;
+	if (team == _team)
+		start_user(&gCPU[cpu], team->effective_uid);
+}
+
+
+/*!	\a team got another user while it runs, as with setuid(). A thread that
+	goes on does not come through arch_thread_context_switch(), and a switch
+	between two threads of the team keeps the address space, so each CPU that
+	runs the team does the same here. A CPU that switches to it later sees the
+	new user.
+*/
+void
+x86_team_user_changed(Team* team)
+{
+	if (gHasIBPB && team->effective_uid != 0)
+		call_all_cpus_sync(&team_user_changed, team);
+}
+// SPDX-SnippetEnd
+
+
 void
 arch_thread_context_switch(Thread* from, Thread* to)
 {
@@ -238,16 +287,7 @@ arch_thread_context_switch(Thread* from, Thread* to)
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
-		// A program of another account than the last one on this CPU starts
-		// without what that one left in the branch predictors. What runs as
-		// root in between does not count, so A, app_server, B has the
-		// barrier too. With one person at work this never happens.
-		const uid_t user = to->team->effective_uid;
-		if (user != 0 && user != cpuData->arch.last_user) {
-			if (gHasIBPB && cpuData->arch.last_user != 0)
-				x86_write_msr(IA32_MSR_PRED_CMD, IA32_MSR_PRED_CMD_IBPB);
-			cpuData->arch.last_user = user;
-		}
+		start_user(cpuData, to->team->effective_uid);
 		// SPDX-SnippetEnd
 	}
 

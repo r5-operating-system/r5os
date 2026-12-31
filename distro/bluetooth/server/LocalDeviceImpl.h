@@ -18,6 +18,7 @@
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 #include <Messenger.h>
+#include "R5LinkKey.h"
 #include "R5Pairing.h"
 #include "scan_log.h"
 #include <vector>
@@ -71,11 +72,10 @@ struct ServerRemoteDevice
 	// a HID device that reconnects by itself does. Its HID channels are
 	// then its own to open (HIDHost::DeviceReady()).
 	bool				device_started = false;
-	// A pairing started here has its key; the person hears that it worked
-	// once the link is encrypted with a full key (_KeySizeRead()), and at
-	// the latest at this time that it did not.
-	bool				pair_waiting = false;
-	bigtime_t			pair_deadline = 0;
+	// A pairing started here is authenticated; the person hears that it
+	// worked once the link is encrypted (_LinkEncrypted()), or in the end
+	// that it did not.
+	R5PairingWait		pair_wait;
 	// SPDX-SnippetEnd
 	BMessage			services;
 };
@@ -251,6 +251,14 @@ private:
 		bigtime_t		deadline;
 	};
 	std::vector<KeySizeRequest> fKeySizeRequests;
+	R5KeySizeCommand	fKeySizeCommand;
+	bool				fKeySizeLogged = false;
+	void				_ReadSupportedCommands();
+	void				_SupportedCommandsEvent(
+							const struct hci_event_header* event);
+	bool				_KeySizePending(uint16 handle) const;
+	void				_LinkEncrypted(ServerRemoteDevice* rd,
+							bool startServices);
 	void				_ReadKeySize(ServerRemoteDevice* rd,
 							bool startServices);
 	void				_DropKeySizeRequests(uint16 handle);

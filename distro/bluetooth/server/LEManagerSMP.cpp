@@ -23,7 +23,7 @@
 #include "LocalDeviceImpl.h"
 #include "PairingNotice.h"
 #include "PasskeyWindow.h"
-#include "R5Pairing.h"
+#include "R5LinkKey.h"
 #include <R5Admin.h>
 #include "le_parse.h"
 

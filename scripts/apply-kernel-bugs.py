@@ -1161,6 +1161,8 @@ def install_airos_kernel() -> None:
         "src/system/kernel/arch/riscv64/arch_thread.cpp",
         # R5: a barrier for the branch predictors between accounts
         "src/system/kernel/arch/x86/arch_thread.cpp",
+        # R5: that barrier for a program that changes its account
+        "src/system/kernel/usergroup.cpp",
         "src/system/kernel/arch/x86/arch_user_debugger.cpp",
         # R5: a cancelled callback waits with a condition that is initialized
         "src/system/kernel/DPC.cpp",
