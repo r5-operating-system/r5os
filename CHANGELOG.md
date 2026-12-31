@@ -12,6 +12,29 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-30 - Intel Wi-Fi: Haiku's and OpenBSD's newest code under R5's own
+
+**What was missing.** The Haiku merge of 27 Dec brought a newer version of the Intel Wi-Fi driver and its network code, but R5's own copies in `distro/rest` hid it (#6328).
+
+**What changed.** Both were compared part by part. `docs/design/WIFI6-COMPARE.md` has the table, with what was chosen and why.
+
+- **A crash repaired.** When a connection ended while frames were waiting for an earlier one, a timer went on in memory that was then wiped. Haiku had this repair. A timer that was already due could still run after the end; that one Haiku and OpenBSD have too, and it is repaired here.
+- **Memory that was lost** at the end of a connection, and with every encrypted frame that is refused, is freed now. The first is a repair of OpenBSD of 26 Dec that Haiku does not have yet.
+- **New from Haiku:** channels of 160 MHz, power save (on by default), newer firmware commands, more kinds of hardware errors, and the first Wi-Fi 7 cards, with their firmware.
+- **R5's own work stays:** roaming, joining, scanning, the restart after an error, the checks on Wi-Fi 6 data.
+- **Newer Intel firmware (owner).** R5 packs its own `intel_wifi_firmwares` from linux-firmware `20261224` (`distro/wifi-firmware`). Cards of the kind `ma` go from version 83 to 89, Bz gets 100, and every other card keeps the file it had. The packing stops when the driver asks for a file that is not there.
+- **Wi-Fi 6 is on for Intel cards that report it (owner),** up to 160 MHz. The access point's answer decides, not its beacon. When two joins in a row give no link, the next one is without Wi-Fi 6, and that stays so for an hour. The code that was off had faults that would have stopped it: a command in the wrong form, and one that newer firmware does not have.
+- The antennas are set on Bz cards too. Their firmware has a newer version of that command, and the driver skipped it.
+- **The firmware name for one kind of card was wrong** (`iwx-ma-a0-hr-b0-83`, which was not in the package).
+- When it joins, the log says which mode, width, streams and power save were agreed, and which firmware runs.
+- **Haiku's GPIO drivers stay out of the image.** They make no touchpad work that does not work today.
+
+**Tested.** On a PC only. `scripts/test-wifi-openbsd.sh` is new: thirteen tests and 4.6 million random frames in the last run through the whole network code, with a memory checker, without an error. The code from before fails it. The stack and its three drivers compile with Haiku's compiler (36 files). The Intel firmware files of the new package fit what the driver reads.
+
+**Tested on a real card, 31 Dec.** An Intel laptop (`hw rev 0x350`, firmware 77) joined a WPA2 network on 5 GHz with Wi-Fi 6 in four starts out of four: channel 40, 160 MHz, two streams, power save on. The owner saw no problem with it, and the driver logged no error.
+
+**Limits.** Only that card was tried, on one network. Not tried: 2.4 GHz, networks without Wi-Fi 6, long downloads, and waking up after sleep. QEMU has no Wi-Fi card. An Intel card still cannot join a network that only takes WPA3.
+
 ## 2026-12-31 - Sleep with AMD's own graphics driver, and the pace of the screen
 
 **Problem.** With AMD's own driver (`amd_gpu`) the computer always refused to sleep. And with the makers' own screen code app_server got no signal when the screen begins a new picture, so it went by the clock ("compose paced by the clock: no retrace", #6402).
