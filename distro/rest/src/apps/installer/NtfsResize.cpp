@@ -24,6 +24,8 @@
 
 #include <R5Storage.h>
 
+#include <r5_devfs_defs.h>
+
 
 extern char** environ;
 
@@ -62,10 +64,12 @@ install_ntfs_resize_program(BString* path)
 	name), writes  input to its standard input, and hands each line it
 	prints to  hook and  log. ntfsresize sends its errors to the same
 	stream itself. A progress line ends with '\r'. The exit code is put in
-	exitCode.
+	exitCode.  hold is a descriptor of install_ntfs_hold() or -1: ntfsresize
+	gets it as well, so the hold lasts as long as it writes, also when the
+	Installer ends before it.
 */
 static status_t
-run_ntfsresize(const char* const* arguments, const char* input,
+run_ntfsresize(const char* const* arguments, const char* input, int hold,
 	install_ntfs_hook hook, void* cookie, BString* log, int* exitCode)
 {
 	BString program;
@@ -106,7 +110,7 @@ run_ntfsresize(const char* const* arguments, const char* input,
 	envp[envc] = NULL;
 
 	// Every descriptor above 2 is closed in the child, so ntfsresize does
-	// not keep the Installer's devices or log open.
+	// not keep the Installer's devices or log open. Only the hold stays.
 	int maxDescriptor = getdtablesize();
 
 	int output[2];
@@ -135,14 +139,18 @@ run_ntfsresize(const char* const* arguments, const char* input,
 		return status;
 	}
 	if (child == 0) {
-		// Only dup2(), close(), execve() and _exit() here.
+		// Only dup2(), close(), fcntl(), execve() and _exit() here.
 		if (dup2(inputPipe[0], STDIN_FILENO) < 0
 			|| dup2(output[1], STDOUT_FILENO) < 0
 			|| dup2(output[1], STDERR_FILENO) < 0) {
 			_exit(127);
 		}
-		for (int fd = STDERR_FILENO + 1; fd < maxDescriptor; fd++)
-			close(fd);
+		for (int fd = STDERR_FILENO + 1; fd < maxDescriptor; fd++) {
+			if (fd != hold)
+				close(fd);
+		}
+		if (hold >= 0 && fcntl(hold, F_SETFD, 0) != 0)
+			_exit(127);
 		execve(argv[0], (char* const*)argv, envp);
 		_exit(127);
 	}
@@ -242,25 +250,39 @@ collect_hook(float percent, const char* line, void* cookie)
 
 
 static status_t
-run_and_collect(const char* const* arguments, const char* input,
+run_and_collect(const char* const* arguments, const char* input, int hold,
 	install_ntfs_hook hook, void* cookie, BString* log, BString* output,
 	int* exitCode)
 {
 	collect_cookie collect = { hook, cookie, output };
-	return run_ntfsresize(arguments, input, collect_hook, &collect, log,
+	return run_ntfsresize(arguments, input, hold, collect_hook, &collect, log,
 		exitCode);
 }
 
 
-status_t
-install_ntfs_minimum_size(const char* devicePath, off_t* minimum,
-	BString* log)
+int
+install_ntfs_hold(const char* devicePath)
+{
+	int fd = open(devicePath, O_RDWR | O_CLOEXEC);
+	if (fd < 0)
+		return errno;
+	if (ioctl(fd, R5_DEVFS_HOLD_PARTITION) != 0) {
+		status_t status = errno;
+		close(fd);
+		return status;
+	}
+	return fd;
+}
+
+
+static status_t
+minimum_size(const char* devicePath, int hold, off_t* minimum, BString* log)
 {
 	const char* arguments[] = { "--info-mb-only", "--no-progress-bar",
 		devicePath, NULL };
 	BString output;
 	int exitCode = -1;
-	status_t status = run_and_collect(arguments, NULL, NULL, NULL, log,
+	status_t status = run_and_collect(arguments, NULL, hold, NULL, NULL, log,
 		&output, &exitCode);
 	if (status != B_OK)
 		return status;
@@ -276,16 +298,24 @@ install_ntfs_minimum_size(const char* devicePath, off_t* minimum,
 }
 
 
+status_t
+install_ntfs_minimum_size(const char* devicePath, off_t* minimum,
+	BString* log)
+{
+	return minimum_size(devicePath, -1, minimum, log);
+}
+
+
 static status_t
-dry_run(const char* devicePath, const char* size, install_ntfs_hook hook,
-	void* cookie, BString* log)
+dry_run(const char* devicePath, const char* size, int hold,
+	install_ntfs_hook hook, void* cookie, BString* log)
 {
 	const char* arguments[] = { "--no-action", "--size", size, devicePath,
 		NULL };
 	BString output;
 	int exitCode = -1;
-	status_t status = run_and_collect(arguments, NULL, hook, cookie, log,
-		&output, &exitCode);
+	status_t status = run_and_collect(arguments, NULL, hold, hook, cookie,
+		log, &output, &exitCode);
 	if (status != B_OK)
 		return status;
 	return exitCode == 0 && output.FindFirst(kDryRunPassed) >= 0
@@ -301,7 +331,7 @@ install_ntfs_resize_dry_run(const char* devicePath, off_t newSize,
 		return B_BAD_VALUE;
 	BString size;
 	size << newSize;
-	return dry_run(devicePath, size.String(), hook, cookie, log);
+	return dry_run(devicePath, size.String(), -1, hook, cookie, log);
 }
 
 
@@ -358,46 +388,49 @@ install_ntfs_shrink(partition_id partitionID, off_t newSize,
 	}
 	if (check.Health().media_status != B_OK)
 		return B_DEV_NOT_READY;
-	// The check may have mounted and unmounted it; it must be unmounted.
+
+	// 3. From here to the end of ntfsresize nobody can mount the partition.
+	// ntfsresize cannot see a mount of R5 (no mtab), and the next steps can
+	// take minutes. The check may have mounted it, and unmounted it again.
+	struct Hold {
+		int fd;
+		~Hold() { if (fd >= 0) close(fd); }
+	} hold = { install_ntfs_hold(path.Path()) };
+	if (hold.fd < 0) {
+		if (log != NULL)
+			*log << "refused: no hold, " << strerror(hold.fd) << "\n";
+		return hold.fd;
+	}
+	// The path still belongs to the partition that was checked.
+	BPath heldPath;
 	if (roster.GetPartitionWithID(partitionID, &device, &partition) != B_OK
-		|| partition->IsMounted()) {
+		|| partition->GetPath(&heldPath) != B_OK || heldPath != path) {
 		return B_BUSY;
 	}
 
-	// 3. ntfsresize's own minimum.
+	// 4. ntfsresize's own minimum.
 	off_t minimum = 0;
-	status = install_ntfs_minimum_size(path.Path(), &minimum, log);
+	status = minimum_size(path.Path(), hold.fd, &minimum, log);
 	if (status != B_OK)
 		return status;
 	if (newSize < minimum)
 		return B_BAD_VALUE;
 
-	// 4. The dry run with the same size.
+	// 5. The dry run with the same size.
 	BString size;
 	size << newSize;
-	status = dry_run(path.Path(), size.String(), hook, cookie, log);
+	status = dry_run(path.Path(), size.String(), hold.fd, hook, cookie, log);
 	if (status != B_OK)
 		return status;
 
-	// The minimum and the dry run can take minutes, and ntfsresize cannot
-	// see a Haiku mount. Look once more, right before the first write.
-	// BDiskDevice::PrepareModifications() would not help here: it only
-	// builds the Storage Kit's own copy of the layout and does not mark
-	// the partition busy in the kernel, so a mount would still go
-	// through.
-	if (roster.GetPartitionWithID(partitionID, &device, &partition) != B_OK
-		|| partition->IsMounted()) {
-		return B_BUSY;
-	}
-
-	// 5. The real resize. No --force: a volume Windows marked for chkdsk
+	// 6. The real resize. No --force: a volume Windows marked for chkdsk
 	// is refused, and so is a disk with bad sectors (no --bad-sectors).
 	// The one question is answered with "y".
 	const char* arguments[] = { "--size", size.String(), path.Path(), NULL };
 	BString output;
 	int exitCode = -1;
-	status = run_and_collect(arguments, "y\n", hook, cookie, log, &output,
-		&exitCode);
+	status = run_and_collect(arguments, "y\n", hold.fd, hook, cookie, log,
+		&output, &exitCode);
 	if (status != B_OK)
 		return status;
 	return exitCode == 0 && output.FindFirst(kResized) >= 0 ? B_OK : B_ERROR;

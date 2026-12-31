@@ -218,6 +218,10 @@ HOST_TESTS = [
         "distro/graphics/src/add-ons/accelerants/radeon_hd/common"]),
     ("scripts/test-pop3-deleted.cpp", [
         "distro/mail/src/add-ons/mail_daemon/inbound_protocols/pop3"]),
+    ("scripts/test-ntfs-shrink.cpp", [
+        "scripts/ntfs-shrink-host",
+        "distro/rest/src/apps/installer",
+        "distro/kernel/headers/private/system"]),
     ("scripts/test-page-write-retry.cpp", [
         "distro/kernel/headers/private/kernel/vm",
         "distro/kernel/src/system/kernel/vm"]),

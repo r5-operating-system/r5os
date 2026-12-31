@@ -8,17 +8,26 @@
 	each disk, for the guest test (scripts/installer-next-to-guest.sh). It
 	only reads; with --no-mount it does not mount either. --resize-dry-run
 	also runs ntfsresize's minimum and its dry run (--no-action) for the
-	room chosen in advance; it never runs the real resize.
+	room chosen in advance; it never runs the real resize. --hold tests that
+	nobody can mount an NTFS partition that a program holds; it mounts
+	read-only, and only at the end.
 
 	installer-check [--no-mount] [--resize-dry-run] [<device path>]
+	installer-check --hold <partition device path>
 */
 
 
+#include <errno.h>
+#include <signal.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 #include <DiskDevice.h>
 #include <DiskDeviceRoster.h>
+#include <fs_volume.h>
 #include <Path.h>
 #include <R5Storage.h>
 #include <StringForSize.h>
@@ -175,9 +184,72 @@ print_check(BDiskDevice& device, uint32 flags, bool resizeDryRun)
 }
 
 
+static bool
+check_status(const char* what, status_t status, status_t expected)
+{
+	printf("hold: %s %s: %s\n", status == expected ? "ok" : "FAILED", what,
+		strerror(status));
+	return status == expected;
+}
+
+
+/*!	A mount that works is undone at once. */
+static status_t
+try_mount(const char* device)
+{
+	static const char* kPoint = "/tmp/installer-check-hold";
+	if (mkdir(kPoint, 0700) != 0 && errno != EEXIST)
+		return errno;
+	dev_t volume = fs_mount_volume(kPoint, device, "ntfs", B_MOUNT_READ_ONLY,
+		NULL);
+	status_t status = volume < 0 ? (status_t)volume
+		: fs_unmount_volume(kPoint, 0);
+	rmdir(kPoint);
+	return status;
+}
+
+
+/*!	What install_ntfs_shrink() counts on: a hold keeps mounts and other holds
+	out, a child has it too, and it ends with the last program that has it.
+*/
+static int
+test_hold(const char* device)
+{
+	int hold = install_ntfs_hold(device);
+	if (!check_status("hold", hold < 0 ? hold : B_OK, B_OK))
+		return 1;
+	bool ok = check_status("mount while held", try_mount(device), B_BUSY);
+	int second = install_ntfs_hold(device);
+	ok &= check_status("second hold", second < 0 ? second : B_OK, B_BUSY);
+	if (second >= 0)
+		close(second);
+
+	pid_t child = fork();
+	if (child == 0) {
+		while (true)
+			pause();
+	}
+	ok &= child > 0;
+	close(hold);
+	if (child > 0) {
+		ok &= check_status("mount while a child has it", try_mount(device),
+			B_BUSY);
+		kill(child, SIGKILL);
+		waitpid(child, NULL, 0);
+	}
+	ok &= check_status("mount after the child was killed", try_mount(device),
+		B_OK);
+	printf("hold: %s\n", ok ? "all passed" : "FAILED");
+	return ok ? 0 : 1;
+}
+
+
 int
 main(int argc, char** argv)
 {
+	if (argc == 3 && strcmp(argv[1], "--hold") == 0)
+		return test_hold(argv[2]);
+
 	uint32 flags = B_SYSTEM_CHECK_MAY_MOUNT;
 	const char* only = NULL;
 	bool resizeDryRun = false;
@@ -190,7 +262,8 @@ main(int argc, char** argv)
 			only = argv[i];
 		else {
 			fprintf(stderr, "usage: %s [--no-mount] [--resize-dry-run] "
-				"[<device path>]\n", argv[0]);
+				"[<device path>]\n       %s --hold <partition>\n", argv[0],
+				argv[0]);
 			return 2;
 		}
 	}

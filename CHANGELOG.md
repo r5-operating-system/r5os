@@ -12,6 +12,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-31 - The installer: nobody can mount Windows' partition while it gets smaller
+
+- **What changed:** before `install_ntfs_shrink()` asks `ntfsresize` for the smallest size, it holds the partition. Until `ntfsresize` has ended, a mount gives "busy", and so does a change with DriveSetup. Before, the installer looked right before the write whether the partition was mounted, and nothing kept a mount away after that look.
+- **How:** a new `ioctl()` on an open partition, `R5_DEVFS_HOLD_PARTITION` (`r5_devfs_defs.h`), for root only. The kernel marks the partition busy, as it does for its own changes of a disk. The hold belongs to the open file: `ntfsresize` gets it too, so it lasts when the installer is stopped halfway, and it ends by itself with the last program that has it. A whole disk cannot be mounted either while a part of it is held.
+- **Limits:** a program of root that writes to the device by itself is not stopped. Shrinking is not in the installer's screens yet, so nobody can start it today.
+- **Tested:** the changed files compile with R5's compiler. A new host test (`scripts/test-ntfs-shrink.cpp`, 34 checks) runs the steps with a made-up `ntfsresize`: held in every step, free afterwards and after a step that fails, nothing started without a hold, and held until the end when the installer is killed. **Not tested:** the hold in the kernel. `installer-check --hold` and `scripts/installer-next-to-guest.sh` do that in QEMU.
+
 ## 2026-12-31 - Appsolutely: Atomic Tanks
 
 - **What changed:** Atomic Tanks 1.0 is in the store, a new version of a BeOS game of 2000 (r5-apps pull request 27). What's new has a section (build 10134), which also names AMD's own driver (#6551).

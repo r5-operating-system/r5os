@@ -236,6 +236,14 @@ if grep -q "Windows\|Data\|EFI" "$out/df-after.txt"; then
 	note "WARN a test volume is mounted after the check (Tracker may have mounted it at start)"
 fi
 
+# A held partition cannot be mounted (R5_DEVFS_HOLD_PARTITION). Tracker may
+# have mounted the volume at start; then it is unmounted first.
+raw=$(awk '/^disk / { print $2; exit }' "$out/windows.txt")
+part=${raw%/raw}/2
+[ -d /Windows ] && unmount /Windows > "$out/hold.txt" 2>&1
+"$check" --hold "$part" >> "$out/hold.txt" 2>&1
+expect "hold: a held partition stays unmounted" "hold: all passed" "$out/hold.txt"
+
 if [ -e /boot/home/users/user/next-to-resize ]; then
 	note "ntfsresize: $(/boot/system/bin/ntfsresize --version 2>&1 | head -1)"
 	"$check" --resize-dry-run > "$out/next-to-resize.txt" 2>&1

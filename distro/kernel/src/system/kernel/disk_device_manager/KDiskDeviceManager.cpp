@@ -759,6 +759,58 @@ KDiskDeviceManager::WriteLockPartition(partition_id id)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Marks the partition at \a path busy for a program that writes to it by
+	itself (R5_DEVFS_HOLD_PARTITION), until ReleasePartition(). fs_mount() and
+	all calls that change partitions refuse a busy one.
+*/
+status_t
+KDiskDeviceManager::HoldPartition(const char* path, partition_id& _id)
+{
+	KPartition* found = RegisterPartition(path);
+	if (found == NULL)
+		return B_ENTRY_NOT_FOUND;
+	const partition_id id = found->ID();
+	found->Unregister();
+
+	KPartition* partition = WriteLockPartition(id);
+	if (partition == NULL)
+		return B_ENTRY_NOT_FOUND;
+	PartitionRegistrar registrar1(partition, true);
+	PartitionRegistrar registrar2(partition->Device(), true);
+	DeviceWriteLocker locker(partition->Device(), true);
+
+	for (KPartition* parent = partition->Parent(); parent != NULL;
+			parent = parent->Parent()) {
+		if (parent->IsMounted() || parent->IsBusy())
+			return B_BUSY;
+	}
+	if (partition->IsMounted() || partition->IsChildMounted()
+		|| !partition->CheckAndMarkBusy(true)) {
+		return B_BUSY;
+	}
+	_id = id;
+	return B_OK;
+}
+
+
+/*!	The partition can be gone, with its device. */
+void
+KDiskDeviceManager::ReleasePartition(partition_id id)
+{
+	KPartition* partition = WriteLockPartition(id);
+	if (partition == NULL)
+		return;
+	PartitionRegistrar registrar1(partition, true);
+	PartitionRegistrar registrar2(partition->Device(), true);
+	DeviceWriteLocker locker(partition->Device(), true);
+	partition->UnmarkBusy(true);
+}
+// SPDX-SnippetEnd
+
+
 status_t
 KDiskDeviceManager::ScanPartition(KPartition* partition)
 {

@@ -49,6 +49,12 @@ status_t install_ntfs_resize_program(BString* path);
 status_t install_ntfs_minimum_size(const char* devicePath, off_t* minimum,
 	BString* log);
 
+// Holds the partition device: nobody can mount it, or change it with
+// DriveSetup, as long as the returned descriptor is open
+// (R5_DEVFS_HOLD_PARTITION, r5_devfs_defs.h). A negative result is the error;
+// B_BUSY: it is mounted or in use. Root only.
+int install_ntfs_hold(const char* devicePath);
+
 // "ntfsresize --no-action --size newSize": everything the real resize does,
 // without writing. B_OK only when the program ends with 0 and says "The
 // read-only test run ended successfully.".
@@ -62,11 +68,12 @@ status_t install_ntfs_resize_dry_run(const char* devicePath, off_t newSize,
 //   2. SystemCheck again: no BitLocker, not hibernated, no Fast Startup,
 //      no journal left open, no read error, no NTFS volume that could not
 //      be looked into (B_NOT_ALLOWED);
-//   3. newSize is at least the minimum of ntfsresize --info-mb-only
+//   3. install_ntfs_hold(), until ntfsresize has ended, also when the
+//      Installer ends before it (B_BUSY when something mounted it);
+//   4. newSize is at least the minimum of ntfsresize --info-mb-only
 //      (B_BAD_VALUE);
-//   4. the dry run with the same size passes;
-//   (the partition is looked up again: still not mounted, else B_BUSY)
-//   5. only then ntfsresize --size newSize, answering its question with
+//   5. the dry run with the same size passes;
+//   6. only then ntfsresize --size newSize, answering its question with
 //      "y". B_OK only when it ends with 0 and says "Successfully resized
 //      NTFS on device".
 // The full output goes to  log (for the installer log; it has no

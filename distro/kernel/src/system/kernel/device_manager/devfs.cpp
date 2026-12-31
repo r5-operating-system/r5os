@@ -42,6 +42,7 @@
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+#include <disk_device_manager/KDiskDeviceManager.h>
 #include <generic_syscall.h>
 #include <kernel.h>
 #include <r5_devfs_defs.h>
@@ -171,8 +172,18 @@ struct devfs_cookie {
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	int32				flush_errors_seen;
+	int32				held_partition;
+		// R5_DEVFS_HOLD_PARTITION: a partition_id, or one of kNotHeld and
+		// kHoldStarts
 	// SPDX-SnippetEnd
 };
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static const int32 kNotHeld = -1;
+static const int32 kHoldStarts = -2;
+// SPDX-SnippetEnd
 
 // directory iteration states
 enum {
@@ -1406,6 +1417,7 @@ devfs_open(fs_volume* _volume, fs_vnode* _vnode, int openMode,
 	// SPDX-License-Identifier: MIT
 	cookie->flush_errors_seen = S_ISCHR(vnode->stream.type)
 		? flush_errors_of(vnode).Seen() : 0;
+	cookie->held_partition = kNotHeld;
 	// SPDX-SnippetEnd
 
 	if (S_ISCHR(vnode->stream.type)) {
@@ -1457,6 +1469,15 @@ devfs_free_cookie(fs_volume* _volume, fs_vnode* _vnode, void* _cookie)
 	struct devfs_cookie* cookie = (struct devfs_cookie*)_cookie;
 
 	TRACE(("devfs_freecookie: entry vnode %p, cookie %p\n", vnode, cookie));
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (cookie->held_partition >= 0) {
+		KDiskDeviceManager::Default()->ReleasePartition(
+			cookie->held_partition);
+	}
+	// SPDX-SnippetEnd
 
 	if (S_ISCHR(vnode->stream.type)) {
 		// pass the call through to the underlying device
@@ -1757,6 +1778,34 @@ devfs_ioctl(fs_volume* _volume, fs_vnode* _vnode, void* _cookie, uint32 op,
 						return vnode->stream.u.dev.device->Control(
 							cookie->device_cookie, op, buffer, length);
 					});
+
+			case R5_DEVFS_HOLD_PARTITION:
+			{
+				// As for every change of a disk (r5_may_change_disks()).
+				if (geteuid() != 0)
+					return B_NOT_ALLOWED;
+				if (atomic_test_and_set(&cookie->held_partition, kHoldStarts,
+						kNotHeld) != kNotHeld) {
+					return B_BUSY;
+				}
+				KPath path;
+				status_t status = path.InitCheck();
+				if (status == B_OK) {
+					char* buffer = path.LockBuffer();
+					strcpy(buffer, "/dev/");
+					get_device_name(vnode, buffer + 5,
+						path.BufferSize() - 5);
+					path.UnlockBuffer();
+				}
+				partition_id held = kNotHeld;
+				if (status == B_OK) {
+					status = KDiskDeviceManager::Default()->HoldPartition(
+						path.Path(), held);
+				}
+				atomic_set(&cookie->held_partition,
+					status == B_OK ? held : kNotHeld);
+				return status;
+			}
 
 			// SPDX-SnippetEnd
 			case B_GET_GEOMETRY:

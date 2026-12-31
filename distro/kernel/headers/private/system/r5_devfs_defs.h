@@ -32,4 +32,14 @@ typedef struct r5_devfs_seat_owner {
 } r5_devfs_seat_owner;
 
 
+// ioctl() on an open partition or disk of /dev/disk, root only, no argument:
+// nobody mounts it or changes it through the disk device manager as long as
+// this descriptor is open. A child gets the hold with the descriptor, and it
+// ends when the last copy is closed, also when a program is killed. It does not
+// stop a program that writes to the device by itself: that is what it is for.
+// B_BUSY: it is mounted, held, or being changed, or something on it or around
+// it is. The number is far from those of the drivers.
+#define R5_DEVFS_HOLD_PARTITION	0x52354850	/* 'R5HP' */
+
+
 #endif	// _R5_DEVFS_DEFS_H

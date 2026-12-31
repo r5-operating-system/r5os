@@ -84,6 +84,10 @@ public:
 	// SPDX-License-Identifier: MIT
 	void RemoveReplacedFileDevices(const char* filePath);
 		// The manager must not be locked.
+
+	status_t HoldPartition(const char* path, partition_id& _id);
+	void ReleasePartition(partition_id id);
+		// The manager must not be locked, nor the device.
 	// SPDX-SnippetEnd
 
 	// manager must be locked
