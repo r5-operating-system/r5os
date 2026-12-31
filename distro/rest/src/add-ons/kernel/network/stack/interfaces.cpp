@@ -111,6 +111,13 @@ static struct list sAddressListeners;
 // SPDX-License-Identifier: MIT
 static mutex sInterfaceListenerLock;
 static struct list sInterfaceListeners;
+
+// Interfaces without a reference, see Interface::LastReferenceReleased()
+static mutex sUnreferencedLock;
+static InterfaceList sUnreferenced;
+static mutex sDeleteLock;
+static sem_id sDeleteSem = -1;
+static thread_id sDeleteThread = -1;
 // SPDX-SnippetEnd
 
 
@@ -1179,6 +1186,41 @@ Interface::SetDown()
 /*!	Called when a device lost its IFF_UP status. We will invalidate all
 	interface routes here.
 */
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The last reference can be released anywhere: with a domain, a socket or
+	the address table locked, in a timer, or in the thread that hands out the
+	packets of this very device. The destructor waits for that thread, and the
+	thread may wait for any of these locks. So the interface is only put into
+	a list here, and deleted by delete_removed_interfaces().
+*/
+void
+Interface::LastReferenceReleased()
+{
+	MutexLocker locker(sUnreferencedLock);
+	sUnreferenced.Add(this);
+	locker.Unlock();
+
+	release_sem_etc(sDeleteSem, 1, B_DO_NOT_RESCHEDULE);
+}
+
+
+/*!	Removes the routes of all domains. Only for an interface that is removed:
+	add_route() refuses new ones then.
+*/
+void
+Interface::RemoveAllRoutes()
+{
+	RecursiveLocker locker(fLock);
+
+	DatalinkTable::Iterator iterator = fDatalinkTable.GetIterator();
+	while (domain_datalink* datalink = iterator.Next())
+		invalidate_routes(datalink->domain, this);
+}
+// SPDX-SnippetEnd
+
+
 void
 Interface::WentDown()
 {
@@ -1534,6 +1576,40 @@ add_interface(const char* name, net_domain_private* domain,
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+/*!	Deletes the interfaces without a reference. Must be called without any
+	lock, and not from a thread of a device, see
+	Interface::LastReferenceReleased(). When it returns, everything that was
+	released before is really gone.
+*/
+void
+delete_removed_interfaces()
+{
+	MutexLocker deleteLocker(sDeleteLock);
+
+	while (true) {
+		MutexLocker locker(sUnreferencedLock);
+		Interface* interface = sUnreferenced.RemoveHead();
+		locker.Unlock();
+
+		if (interface == NULL)
+			return;
+
+		delete interface;
+	}
+}
+
+
+static status_t
+delete_thread(void* /*data*/)
+{
+	while (acquire_sem_etc(sDeleteSem, 1, B_RELATIVE_TIMEOUT,
+			B_INFINITE_TIMEOUT) != B_BAD_SEM_ID) {
+		delete_removed_interfaces();
+	}
+	return B_OK;
+}
+
+
 /*!	Tells the protocols to let go of \a interface, see net_interface_listener.
 	Must be called without any interface lock.
 */
@@ -1570,6 +1646,9 @@ remove_interface(Interface* interface, bool notify)
 	interface->RemoveAddresses();
 		// This locks the interface: after it, no thread is still creating a
 		// domain datalink, and none will.
+	interface->RemoveAllRoutes();
+		// Some may have been added since WentDown(), or have no address in
+		// the list any more.
 
 	// Leaving the groups in SetDown() does not work for NDP, as the interface
 	// is busy then, and sockets can have joined others.
@@ -1766,6 +1845,9 @@ update_interface_address(InterfaceAddress* interfaceAddress, int32 option,
 		// SPDX-License-Identifier: MIT
 		if (!interface->RemoveAddress(interfaceAddress))
 			return B_OK;
+
+		// Once more: add_route() refuses the address only from here on.
+		invalidate_routes(interfaceAddress);
 		// SPDX-SnippetEnd
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 jmgasper
@@ -2206,6 +2288,31 @@ init_interfaces()
 	new (&sAddressTable) AddressTable;
 		// static C++ objects are not initialized in the module startup
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	new (&sUnreferenced) InterfaceList;
+	mutex_init(&sUnreferencedLock, "net unreferenced interfaces");
+	mutex_init(&sDeleteLock, "net delete interfaces");
+	sDeleteSem = create_sem(0, "net delete interfaces");
+	sDeleteThread = spawn_kernel_thread(delete_thread, "net delete interfaces",
+		B_NORMAL_PRIORITY, NULL);
+	if (sDeleteSem < 0 || sDeleteThread < 0) {
+		status_t status = sDeleteSem < 0 ? sDeleteSem : sDeleteThread;
+		delete_sem(sDeleteSem);
+		if (sDeleteThread >= 0)
+			kill_thread(sDeleteThread);
+		mutex_destroy(&sDeleteLock);
+		mutex_destroy(&sUnreferencedLock);
+		mutex_destroy(&sInterfaceListenerLock);
+		mutex_destroy(&sAddressListenerLock);
+		mutex_destroy(&sHashLock);
+		recursive_lock_destroy(&sLock);
+		return status;
+	}
+	resume_thread(sDeleteThread);
+	// SPDX-SnippetEnd
+
 #if ENABLE_DEBUGGER_COMMANDS
 	add_debugger_command("net_interface", &dump_interface,
 		"Dump the given network interface");
@@ -2229,6 +2336,17 @@ uninit_interfaces()
 	remove_debugger_command("net_local", &dump_local);
 	remove_debugger_command("net_route", &dump_route);
 #endif
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Only when init_stack() fails: stack_interface.cpp keeps the module loaded.
+	delete_sem(sDeleteSem);
+	wait_for_thread(sDeleteThread, NULL);
+	delete_removed_interfaces();
+	mutex_destroy(&sDeleteLock);
+	mutex_destroy(&sUnreferencedLock);
+	// SPDX-SnippetEnd
 
 	recursive_lock_destroy(&sLock);
 	mutex_destroy(&sHashLock);

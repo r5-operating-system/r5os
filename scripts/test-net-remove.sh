@@ -13,7 +13,7 @@
 # from before #6621, which stops with a memory fault, as R5 did:
 #
 #   SOURCE=/path/to/older/tree OLD=1 scripts/test-net-remove.sh \
-#     ipv6 ipv4 twice route down used
+#     ipv6 ipv4 twice route down used held consumer late many
 #
 # The names run one part of the test each, so that one fault does not hide the
 # next.

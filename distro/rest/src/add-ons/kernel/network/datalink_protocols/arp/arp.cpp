@@ -137,6 +137,7 @@ struct arp_protocol : net_datalink_protocol {
 	// SPDX-License-Identifier: MIT
 	bool		detached;
 		// the interface was removed, and the device may have another one
+	DoublyLinkedListLink<arp_protocol> link;
 	// SPDX-SnippetEnd
 };
 
@@ -165,7 +166,6 @@ static net_interface_listener sInterfaceListener;
 #define ARP_ANNOUNCE_COUNT		2
 #define ARP_ANNOUNCE_INTERVAL	2000000LL
 #define ARP_MAX_PROBES			4
-#define ARP_MAX_PROTOCOLS		32
 
 // An address being probed on a device. Guarded by sCacheLock.
 struct arp_probe {
@@ -193,7 +193,10 @@ struct arp_defense {
 static arp_defense sDefenses[ARP_MAX_DEFENSES];
 // The ARP protocol of every interface, to send probes on a device.
 // Guarded by sCacheLock.
-static arp_protocol* sProtocols[ARP_MAX_PROTOCOLS];
+typedef DoublyLinkedList<arp_protocol,
+	DoublyLinkedListMemberGetLink<arp_protocol, &arp_protocol::link> >
+	ProtocolList;
+static ProtocolList sProtocols;
 // SPDX-SnippetEnd
 
 
@@ -555,6 +558,13 @@ arp_set_local_entry(arp_protocol* protocol, const sockaddr* local)
 {
 	MutexLocker locker(sCacheLock);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (protocol->detached)
+		return B_DEVICE_NOT_FOUND;
+
+	// SPDX-SnippetEnd
 	net_interface* interface = protocol->interface;
 	in_addr_t inetAddress;
 
@@ -1091,9 +1101,9 @@ arp_protocol_for_device(uint32 deviceIndex)
 {
 	ASSERT_LOCKED_MUTEX(&sCacheLock);
 
-	for (int32 i = 0; i < ARP_MAX_PROTOCOLS; i++) {
-		arp_protocol* protocol = sProtocols[i];
-		if (protocol != NULL && protocol->next != NULL
+	ProtocolList::Iterator iterator = sProtocols.GetIterator();
+	while (arp_protocol* protocol = iterator.Next()) {
+		if (protocol->next != NULL
 			&& protocol->interface->device->index == deviceIndex)
 			return protocol;
 	}
@@ -1355,21 +1365,24 @@ static void
 arp_interface_removed(net_interface_listener* listener,
 	net_interface* interface)
 {
-	arp_protocol* protocol = NULL;
 	MutexLocker locker(sCacheLock);
-	for (int32 i = 0; i < ARP_MAX_PROTOCOLS; i++) {
-		if (sProtocols[i] != NULL && sProtocols[i]->interface == interface) {
-			protocol = sProtocols[i];
-			protocol->detached = true;
-			sProtocols[i] = NULL;
-			break;
-		}
-	}
-	locker.Unlock();
+	ProtocolList::Iterator iterator = sProtocols.GetIterator();
+	while (arp_protocol* protocol = iterator.Next()) {
+		if (protocol->interface != interface)
+			continue;
 
-	// Not with the lock: this waits for a packet that is being received.
-	if (protocol != NULL)
+		iterator.Remove();
+		protocol->detached = true;
+		locker.Unlock();
+
+		// Not with the lock: this waits for a packet that is being received.
 		arp_unregister_handlers(interface);
+
+		// The new interface must not wait for a request of the old one. With
+		// "detached" set, no new entries are made for this protocol.
+		arp_remove_protocol_entries(protocol);
+		return;
+	}
 }
 // SPDX-SnippetEnd
 
@@ -1461,12 +1474,7 @@ arp_init_protocol(net_interface* interface, net_domain* domain,
 	protocol->detached = false;
 	{
 		MutexLocker locker(sCacheLock);
-		for (int32 i = 0; i < ARP_MAX_PROTOCOLS; i++) {
-			if (sProtocols[i] == NULL) {
-				sProtocols[i] = protocol;
-				break;
-			}
-		}
+		sProtocols.Add(protocol);
 	}
 	// SPDX-SnippetEnd
 
@@ -1491,10 +1499,8 @@ arp_uninit_protocol(net_datalink_protocol *protocol)
 	// SPDX-License-Identifier: MIT
 	{
 		MutexLocker locker(sCacheLock);
-		for (int32 i = 0; i < ARP_MAX_PROTOCOLS; i++) {
-			if (sProtocols[i] == protocol)
-				sProtocols[i] = NULL;
-		}
+		if (!((arp_protocol*)protocol)->detached)
+			sProtocols.Remove((arp_protocol*)protocol);
 	}
 	// SPDX-SnippetEnd
 
@@ -1520,6 +1526,15 @@ arp_send_data(net_datalink_protocol *_protocol, net_buffer *buffer)
 	{
 		MutexLocker locker(sCacheLock);
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// A connection from before the interface was removed must not use the
+		// device of the new one.
+		if (protocol->detached)
+			return B_DEVICE_NOT_FOUND;
+
+		// SPDX-SnippetEnd
 		// Set buffer target and destination address
 
 		memcpy(buffer->source, &protocol->hardware_address,

@@ -256,6 +256,12 @@ datalink_control(net_domain* _domain, int32 option, void* value,
 			}
 
 			// A new interface needs to be added
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// One that was just removed may still have to let go of the device.
+			delete_removed_interfaces();
+			// SPDX-SnippetEnd
 			net_device_interface* deviceInterface
 				= get_device_interface(request.ifra_name);
 			if (deviceInterface == NULL)
@@ -292,6 +298,12 @@ datalink_control(net_domain* _domain, int32 option, void* value,
 				remove_interface(interface);
 
 			interface->ReleaseReference();
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			delete_removed_interfaces();
+				// the device is closed when this returns
+			// SPDX-SnippetEnd
 
 			return status;
 		}

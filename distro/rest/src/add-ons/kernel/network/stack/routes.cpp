@@ -616,6 +616,17 @@ add_route(struct net_domain* _domain, const struct net_route* newRoute)
 
 	RecursiveLocker _(domain->lock);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Whoever removes an interface or an address marks it first, and removes
+	// its routes after that, with this lock.
+	InterfaceAddress* address = (InterfaceAddress*)newRoute->interface_address;
+	if (address->IsDetached()
+		|| ((Interface*)address->interface)->IsRemoved())
+		return B_DEVICE_NOT_FOUND;
+
+	// SPDX-SnippetEnd
 	net_route_private* route = find_route(domain, newRoute);
 	if (route != NULL)
 		return B_FILE_EXISTS;
@@ -810,7 +821,7 @@ invalidate_routes(InterfaceAddress* address)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
-		if (replacement != NULL
+		if (replacement != NULL && !replacement->IsDetached()
 			&& (route->flags & (RTF_GATEWAY | RTF_DEFAULT)) != 0
 			&& (route->flags & (RTF_LOCAL | RTF_HOST)) == 0) {
 			replacement->AcquireReference();
@@ -926,8 +937,7 @@ put_route(struct net_domain* _domain, net_route* route)
 	// SPDX-License-Identifier: MIT
 	InterfaceAddress* address = (InterfaceAddress*)route->interface_address;
 	if (address != NULL && (address->flags & IFAF_DIRECT_ADDRESS) != 0) {
-		// from get_device_route(); this may delete the interface
-		locker.Unlock();
+		// from get_device_route()
 		address->ReleaseReference();
 		return;
 	}

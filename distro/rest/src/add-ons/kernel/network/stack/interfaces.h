@@ -189,6 +189,13 @@ public:
 									{ return atomic_get((int32*)&fRemoved) != 0; }
 			bool				IsUsable() const
 									{ return !IsBusy() && !IsRemoved(); }
+
+			void				RemoveAllRoutes();
+
+protected:
+	virtual	void				LastReferenceReleased();
+
+public:
 // SPDX-SnippetEnd
 
 #if ENABLE_DEBUGGER_COMMANDS
@@ -241,6 +248,7 @@ void remove_address_listener(net_address_listener* listener);
 // SPDX-License-Identifier: MIT
 status_t add_interface_listener(net_interface_listener* listener);
 void remove_interface_listener(net_interface_listener* listener);
+void delete_removed_interfaces();
 // SPDX-SnippetEnd
 status_t update_interface_address(InterfaceAddress* interfaceAddress,
 	int32 option, const sockaddr* oldAddress, const sockaddr* newAddress);

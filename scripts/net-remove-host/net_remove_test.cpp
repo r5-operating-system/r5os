@@ -10,6 +10,10 @@
  * - Freed memory is filled with 0xdf and never used again. A pointer that is
  *   read from it cannot be followed, and what is written to it is found at the
  *   end.
+ * - The thread that deletes interfaces is not there: finish_removal() does its
+ *   work. At every put of a device the test looks at what is locked, and
+ *   whether it is "in" the thread that hands out the packets: that one would
+ *   wait for itself, or for a thread that waits for the lock.
  * - There is one thread. A lock that is taken twice is a deadlock, and the
  *   order in which locks are taken is checked for the multicast locks.
  * - Two threads at once are not tested here.
@@ -42,7 +46,11 @@
 #include "stack_private.h"
 
 
+// Not in code from before it was needed.
+void delete_removed_interfaces() __attribute__((weak));
+
 extern "C" int printf(const char* format, ...);
+extern "C" int snprintf(char* buffer, size_t size, const char* format, ...);
 extern "C" void* malloc(size_t size);
 extern "C" void exit(int status);
 extern "C" int fflush(void* stream);
@@ -240,6 +248,18 @@ destroy_lock(const void* address)
 }
 
 
+static const char*
+held_lock()
+{
+	for (int32 i = 0; i < sLockCount; i++) {
+		if (sLocks[i].held > 0
+			&& strcmp(sLocks[i].name, "net delete interfaces") != 0)
+			return sLocks[i].name;
+	}
+	return NULL;
+}
+
+
 static bool
 reaches(int32 from, int32 to, bool* seen)
 {
@@ -302,6 +322,11 @@ void test_debugger(const char* text) { fatal("debugger", text); }
 void panic(const char* text, ...) { fatal("panic", text); }
 bigtime_t system_time() { static bigtime_t sTime; return ++sTime; }
 thread_id find_thread(const char*) { return 1; }
+thread_id spawn_kernel_thread(thread_func, const char*, int32, void*)
+	{ return 2; }
+status_t resume_thread(thread_id) { return B_OK; }
+sem_id create_sem(int32, const char*) { return 3; }
+status_t release_sem_etc(sem_id, int32, uint32) { return B_OK; }
 void dprintf(const char*, ...) {}
 void kprintf(const char*, ...) {}
 int add_debugger_command(const char*, debugger_command_hook, const char*)
@@ -389,8 +414,11 @@ struct Device : net_device {
 	int32		handlerCount;
 };
 
-static net_device_interface* sDevices[8];
+static const int32 kDevices = 64;
+static net_device_interface* sDevices[kDevices];
 static int32 sDevicesGone;
+static bool sInConsumer;
+static const char* sWrongPut;
 static net_device_module_info sDeviceModule;
 
 
@@ -435,7 +463,7 @@ net_device_interface*
 get_device_interface(const char* name, bool)
 {
 	int32 free = -1;
-	for (int32 i = 0; i < 8; i++) {
+	for (int32 i = 0; i < kDevices; i++) {
 		if (sDevices[i] == NULL)
 			free = i;
 		else if (strcmp(sDevices[i]->device->name, name) == 0)
@@ -476,12 +504,18 @@ acquire_device_interface(net_device_interface* interface)
 void
 put_device_interface(net_device_interface* interface)
 {
-	if (interface == NULL || --interface->ref_count > 0)
+	if (interface == NULL)
+		return;
+	if (sInConsumer)
+		sWrongPut = "the thread of the device";
+	else if (held_lock() != NULL)
+		sWrongPut = held_lock();
+	if (--interface->ref_count > 0)
 		return;
 
 	if ((interface->device->flags & IFF_UP) != 0)
 		fatal("removed while it is up", interface->device->name);
-	for (int32 i = 0; i < 8; i++) {
+	for (int32 i = 0; i < kDevices; i++) {
 		if (sDevices[i] == interface)
 			sDevices[i] = NULL;
 	}
@@ -743,6 +777,14 @@ set_address(sockaddr_storage& storage, int family, uint8 last)
 }
 
 
+static void
+finish_removal()
+{
+	if (delete_removed_interfaces != NULL)
+		delete_removed_interfaces();
+}
+
+
 static status_t
 add_address(const char* name, int family, uint8 last)
 {
@@ -816,6 +858,7 @@ remove_card(const char* name)
 		return false;
 	remove_interface(interface);
 	interface->ReleaseReference();
+	finish_removal();
 	return true;
 }
 
@@ -978,6 +1021,7 @@ test_twice()
 	interface->ReleaseReference();
 	check(sDevicesGone == gone, "a reference keeps it");
 	interface->ReleaseReference();
+	finish_removal();
 	check(sDevicesGone == gone + 1, "until the last one is put");
 	close_socket(v4);
 	close_socket(v6);
@@ -1008,6 +1052,7 @@ test_direct_route()
 		put_route(get_domain(AF_INET6), route);
 		check(sDevicesGone == gone, "a packet in a queue keeps it, too");
 		queued->ReleaseReference();
+		finish_removal();
 	}
 	check(sDevicesGone == gone + 1, "it goes with the last of them");
 }
@@ -1059,10 +1104,113 @@ test_still_used(int family)
 	check(add_card(name, 51) == B_OK, "the card can be added again meanwhile");
 	check(count_handlers(name) == handlers, "it receives packets");
 	used->ReleaseReference();
+	finish_removal();
 	check(count_handlers(name) == handlers,
 		"also after the old interface is gone");
 	remove_card(name);
 	check(sDevicesGone == gone + 1, "and it can be removed");
+}
+
+
+/*!	A TCP connection has a route. It is closed after the card was added again,
+	and the old interface goes with it.
+*/
+static void
+test_held_route(int family)
+{
+	const char* name = "/dev/net/g/0";
+	add_card(name, 60);
+	sockaddr_storage storage;
+	set_address(storage, family, 60);
+	net_domain* domain = get_domain(family);
+	net_route* route = get_route(domain, (sockaddr*)&storage);
+	if (route == NULL)
+		fatal("no route", name);
+
+	remove_card(name);
+	check(add_card(name, 61) == B_OK, "a connection is open, and the card "
+		"can be added again");
+	sWrongPut = NULL;
+	put_route(domain, route);
+	finish_removal();
+	check(sWrongPut == NULL, "no lock is held when the old interface goes");
+	if (sWrongPut != NULL)
+		printf("INFO held: %s\n", sWrongPut);
+
+	remove_card(name);
+}
+
+
+/*!	A packet has the last reference, and is freed in the thread that hands out
+	the packets of this device.
+*/
+static void
+test_last_in_consumer()
+{
+	const char* name = "/dev/net/h/0";
+	add_card(name, 70);
+	sockaddr_storage storage;
+	set_address(storage, AF_INET, 70);
+	InterfaceAddress* packet = get_interface_address((sockaddr*)&storage);
+	remove_card(name);
+
+	int32 gone = sDevicesGone;
+	sWrongPut = NULL;
+	sInConsumer = true;
+	packet->ReleaseReference();
+	sInConsumer = false;
+	finish_removal();
+	check(sWrongPut == NULL, "the thread of a device does not free the device");
+	check(sDevicesGone == gone + 1, "but it is freed");
+}
+
+
+/*!	Somebody found the address just before the interface was removed, and adds
+	its routes just after that.
+*/
+static void
+test_late_route(int family)
+{
+	const char* name = "/dev/net/i/0";
+	net_domain_private* domain = (net_domain_private*)get_domain(family);
+	uint32 before = route_table_size(domain);
+	add_card(name, 80);
+	sockaddr_storage storage;
+	set_address(storage, family, 80);
+	InterfaceAddress* address = get_interface_address((sockaddr*)&storage);
+	remove_card(name);
+	address->AddDefaultRoutes(SIOCSIFADDR);
+	check(route_table_size(domain) == before,
+		"no route to an interface that is gone");
+
+	int32 gone = sDevicesGone;
+	address->ReleaseReference();
+	finish_removal();
+	check(sDevicesGone == gone + 1, "and no route keeps it");
+}
+
+
+static void
+test_many_cards()
+{
+	char name[IF_NAMESIZE];
+	bool added = true;
+	for (int32 i = 0; i < 40; i++) {
+		snprintf(name, sizeof(name), "/dev/net/m/%d", (int)i);
+		added &= add_card(name, 100 + i) == B_OK;
+	}
+	// the last one is still used when it is removed
+	sockaddr_storage storage;
+	set_address(storage, AF_INET, 139);
+	InterfaceAddress* used = get_interface_address((sockaddr*)&storage);
+	remove_card(name);
+	added &= add_card(name, 140) == B_OK;
+	check(added, "card number 40 can be added again, too");
+	used->ReleaseReference();
+	for (int32 i = 0; i < 40; i++) {
+		snprintf(name, sizeof(name), "/dev/net/m/%d", (int)i);
+		remove_card(name);
+	}
 }
 
 
@@ -1093,6 +1241,18 @@ main(int argc, char** argv)
 		test_still_used(AF_INET);
 		test_still_used(AF_INET6);
 	}
+	if (all || strcmp(only, "held") == 0) {
+		test_held_route(AF_INET);
+		test_held_route(AF_INET6);
+	}
+	if (all || strcmp(only, "consumer") == 0)
+		test_last_in_consumer();
+	if (all || strcmp(only, "late") == 0) {
+		test_late_route(AF_INET);
+		test_late_route(AF_INET6);
+	}
+	if (all || strcmp(only, "many") == 0)
+		test_many_cards();
 	check(freed_memory_is_untouched(), "nothing writes to freed memory");
 	check(lock_order_is_right("IPv4 multicast groups"),
 		"the IPv4 multicast lock is taken in one order");

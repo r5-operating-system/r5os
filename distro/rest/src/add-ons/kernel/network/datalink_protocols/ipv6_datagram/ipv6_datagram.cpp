@@ -77,6 +77,11 @@ static net_interface_listener sInterfaceListener;
 // SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static void ndp_remove_protocol_entries(net_datalink_protocol* protocol);
+// SPDX-SnippetEnd
 static void ndp_timer(struct net_timer* timer, void* data);
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -446,6 +451,11 @@ ndp_interface_removed(net_interface_listener* listener,
 		// Not with the lock: this waits for a packet that is being received.
 		sStackModule->unregister_device_handler(interface->device,
 			B_NET_FRAME_TYPE(IFT_ETHER, ETHER_TYPE_IPV6));
+
+		// The new interface must not wait for a request of the old one. This
+		// takes sCacheLock: whoever gets it later finds "detached" set, and
+		// makes no new entry for this protocol.
+		ndp_remove_protocol_entries(protocol);
 		return;
 	}
 }
@@ -708,6 +718,8 @@ ndp_set_local_entry(ipv6_datalink_protocol* protocol, const sockaddr* local,
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 	locker.Lock();
+	if (protocol->detached)
+		return B_DEVICE_NOT_FOUND;
 
 	if (!tentative && IN6_IS_ADDR_UNSPECIFIED(&protocol->local_address))
 // SPDX-SnippetEnd
@@ -1294,6 +1306,15 @@ ipv6_datalink_send_data(net_datalink_protocol* _protocol, net_buffer* buffer)
 {
 	ipv6_datalink_protocol* protocol = (ipv6_datalink_protocol*)_protocol;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A connection from before the interface was removed must not use the
+	// device of the new one.
+	if (protocol->detached)
+		return B_DEVICE_NOT_FOUND;
+	// SPDX-SnippetEnd
+
 	memcpy(buffer->source, &protocol->hardware_address,
 		protocol->hardware_address.sdl_len);
 
@@ -1306,6 +1327,14 @@ ipv6_datalink_send_data(net_datalink_protocol* _protocol, net_buffer* buffer)
 	} else {
 		MutexLocker locker(sCacheLock);
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// again, as ndp_interface_removed() removes the entries with this lock
+		if (protocol->detached)
+			return B_DEVICE_NOT_FOUND;
+
+		// SPDX-SnippetEnd
 		// Lookup destination (we may need to wait for this)
 		ndp_entry* entry = ndp_entry::Lookup(
 			((struct sockaddr_in6*)buffer->destination)->sin6_addr);

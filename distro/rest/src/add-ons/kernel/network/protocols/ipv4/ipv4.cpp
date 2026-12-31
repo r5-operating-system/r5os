@@ -1168,9 +1168,8 @@ ipv4_delta_membership(ipv4_protocol* protocol, int option,
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	// The groups of a socket, and of NDP, which has one protocol for all
-	// interfaces, change under this lock. The interface was looked up without
-	// it: that takes the lock of the interface list.
+	// The groups of a socket change under this lock. The interface was looked
+	// up without it: that takes the lock of the interface list.
 	MutexLocker _(sMulticastGroupsLock);
 
 	// SPDX-SnippetEnd

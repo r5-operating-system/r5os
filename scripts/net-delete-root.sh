@@ -7,7 +7,7 @@
 # fault in the ipv6 add-on, in one of the first rounds. In WSL, after the
 # image build:
 #
-#   TRTEST_ROOT=scripts/net-delete-root.sh TRTEST_NIC2=e1000 \
+#   TRTEST_ROOT=scripts/net-delete-root.sh TRTEST_NIC2=e1000 TRTEST_ECHO=1 \
 #     scripts/qemu-tracker-cleanup.py IMAGE OUT
 #
 # It runs as root before Sign in and takes about four minutes. Every result is
@@ -16,7 +16,9 @@
 # "PANIC" on the serial port: the kernel stopped.
 #
 # Six rounds wait 3 s between the stop and the removal. Two more wait 1 s, so
-# that net_server may still be closing its sockets.
+# that net_server may still be closing its sockets. In every round a TCP
+# connection stays open while the cards are removed and added again, and is
+# closed then; "ping" runs all the time.
 
 PATH=/boot/system/bin:/bin:$PATH
 export PATH
@@ -66,10 +68,35 @@ say "INFO cards: $first $second"
 both_have_an_address 60
 check $? "at the start: both cards have an address"
 
+# Echo replies keep the thread busy that hands out the packets of a card.
+(
+	while :; do
+		ping -c 5 10.0.2.2 > /dev/null 2>&1
+		sleep 1
+	done
+) &
+pinger=$!
+
+# File descriptor 3 is the connection, 10.0.2.100 is TRTEST_ECHO of the runner.
+connect() {
+	connected=no
+	(exec 3<> /dev/tcp/10.0.2.100/7) 2> /dev/null || return 1
+	exec 3<> /dev/tcp/10.0.2.100/7
+	echo hello >&3
+	read -r -t 5 answer <&3
+	if [ "$answer" != hello ]; then
+		exec 3>&-
+		return 1
+	fi
+	connected=yes
+}
+
 round=0
 for pause in 3 3 3 3 3 3 1 1; do
 	round=$((round + 1))
 	say "INFO round $round, $pause s"
+	connect
+	check $? "round $round: a TCP connection is open"
 	launch_roster stop $service 2>&1 | info
 	sleep $pause
 	ifconfig --delete "$first" 2>&1 | info
@@ -89,5 +116,13 @@ for pause in 3 3 3 3 3 3 1 1; do
 		grep "could not add\|mdns: joined" /boot/system/var/log/syslog \
 			2> /dev/null | tail -n 12 | info
 	fi
+	if [ $connected = yes ]; then
+		# its interface is the old one, which goes now
+		exec 3>&-
+		sleep 2
+		has_address "$first" && has_address "$second"
+		check $? "round $round: the cards are still there after it was closed"
+	fi
 done
+kill $pinger
 finish
