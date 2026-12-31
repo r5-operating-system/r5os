@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Apps from other makers in Appsolutely
 
-A design, written on 31 Dec 2026. The rules, the example app and the check (S1 and S2) are written and wait for the owner's look; nothing is public yet. It says how somebody who is not in the R5 team gets an app into Appsolutely, and what R5 has to make for that. The store itself is in `docs/design/APPSOLUTELY.md`.
+A design, written on 31 Dec 2026. The rules, the example app and the check (S1 and S2) are written, and the owner agreed with what a maker sees (31 Dec 2026). Nothing is public yet: that needs a separate yes from the owner. It says how somebody who is not in the R5 team gets an app into Appsolutely, and what R5 has to make for that. The store itself is in `docs/design/APPSOLUTELY.md`.
 
 ## In plain words
 
