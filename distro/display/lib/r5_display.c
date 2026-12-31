@@ -436,22 +436,30 @@ light_to_pq(double light)
 
 
 void
-r5_display_image_to_hdr(uint32_t* pixels, size_t count, float white)
+r5_display_hdr_table_make(struct r5_display_hdr_table* table, float white)
 {
-	/* by the square root of the light, because the curve is steep near black */
-	enum { kSteps = 1024 };
-	float light[256];
-	float curve[kSteps + 1];
-
+	table->white = white;
 	for (int i = 0; i < 256; i++) {
 		const double value = i / 255.0;
-		light[i] = value <= 0.04045 ? value / 12.92
+		table->light[i] = value <= 0.04045 ? value / 12.92
 			: pow((value + 0.055) / 1.055, 2.4);
 	}
-	for (int i = 0; i <= kSteps; i++) {
-		const double root = (double)i / kSteps;
-		curve[i] = light_to_pq(root * root * white) * 255.0;
+	/* by the square root of the light, because the curve is steep near black */
+	for (int i = 0; i <= R5_DISPLAY_HDR_STEPS; i++) {
+		const double root = (double)i / R5_DISPLAY_HDR_STEPS;
+		table->curve[i] = light_to_pq(root * root * white) * 255.0;
 	}
+}
+
+
+void
+r5_display_image_to_hdr(uint32_t* pixels, size_t count,
+	const struct r5_display_hdr_table* table)
+{
+	enum { kSteps = R5_DISPLAY_HDR_STEPS };
+	const float* light = table->light;
+	const float* curve = table->curve;
+
 	for (size_t i = 0; i < count; i++) {
 		/* from BT.709 to BT.2020 (ITU-R BT.2087) */
 		static const float kMatrix[3][3] = {

@@ -512,7 +512,7 @@ private:
 			Screen*				_R5ScreenForClient(int32 clientID);
 			int32				_R5White(::HWInterface* screen,
 									const r5_display_hdr_info& light) const;
-			void				_R5AdoptHDR();
+			status_t			_R5AdoptHDR();
 			void				_R5PauseHDR(bool pause);
 			int32				fR5HDRPaused = 0;
 			bool				fR5HDRWaits = false;

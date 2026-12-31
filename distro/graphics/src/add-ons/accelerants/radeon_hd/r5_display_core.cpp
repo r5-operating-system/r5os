@@ -687,6 +687,8 @@ r5_display_core_start()
 	}
 
 	r5_display_output outputs[4];
+	memset(outputs, 0, sizeof(outputs));
+		// ordinary colours too
 	uint32 count = 0;
 	uint32 connectors = r5_display_connector_count(sDisplay);
 	// The boot frame buffer is as wide as its pitch and as high as the

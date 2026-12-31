@@ -286,10 +286,19 @@ bool r5_display_edid_hdr(const uint8_t* edid, size_t size,
 
 /*
  * An ordinary image for a screen in HDR, such as the pointer: B, G, R, A with
- * premultiplied alpha, in and out, in place. White gets this many cd/m2. The numbers
- * come out in the PQ curve, 8 bits, in the colours of BT.2020.
+ * premultiplied alpha, in and out, in place. The numbers come out in the PQ curve,
+ * 8 bits, in the colours of BT.2020. White gets the cd/m2 that the table was made
+ * for; making one takes over 2,000 calls of pow(), so keep it.
  */
-void r5_display_image_to_hdr(uint32_t* pixels, size_t count, float white);
+#define R5_DISPLAY_HDR_STEPS 1024
+struct r5_display_hdr_table {
+	float white;
+	float light[256];
+	float curve[R5_DISPLAY_HDR_STEPS + 1];
+};
+void r5_display_hdr_table_make(struct r5_display_hdr_table* table, float white);
+void r5_display_image_to_hdr(uint32_t* pixels, size_t count,
+	const struct r5_display_hdr_table* table);
 
 /*
  * Whether a screen is plugged in, from the hot-plug detect pin alone: no

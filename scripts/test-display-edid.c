@@ -150,7 +150,9 @@ test_image(void)
 	for (size_t i = 0; i < sizeof(kImages) / sizeof(kImages[0]); i++) {
 		uint32_t pixel = kImages[i].from;
 		int ok = 1;
-		r5_display_image_to_hdr(&pixel, 1, kImages[i].white);
+		struct r5_display_hdr_table table;
+		r5_display_hdr_table_make(&table, kImages[i].white);
+		r5_display_image_to_hdr(&pixel, 1, &table);
 		for (int shift = 0; shift < 32; shift += 8) {
 			int off = (int)((pixel >> shift) & 0xff)
 				- (int)((kImages[i].to >> shift) & 0xff);

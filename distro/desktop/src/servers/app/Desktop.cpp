@@ -5721,9 +5721,11 @@ Desktop::R5SetHDR(int32 screenID, bool on)
 	if (on && !HDRScreen::CanSwitch(interface))
 		return B_NOT_SUPPORTED;
 	HDRScreen::Ask(interface, on);
+	if (!on)
+		return _R5AdoptHDR();
 
 	R5OutputHWInterface* further = dynamic_cast<R5OutputHWInterface*>(interface);
-	if (on && further != NULL && !further->R5HasScanout()) {
+	if (further != NULL && !further->R5HasScanout()) {
 		// The same mode again, now with a buffer that HDR can be converted from.
 		_SuspendDirectFrameBufferAccess();
 		status_t status;
@@ -5739,7 +5741,7 @@ Desktop::R5SetHDR(int32 screenID, bool on)
 	} else
 		_R5AdoptHDR();
 
-	if (HDRScreen::IsOn(interface) == on)
+	if (HDRScreen::IsOn(interface))
 		return B_OK;
 	HDRScreen::Ask(interface, false);
 	_R5AdoptHDR();
@@ -5824,11 +5826,12 @@ Desktop::_R5White(::HWInterface* screen, const r5_display_hdr_info& light) const
 	mode, when this desktop is shown, after the switch, and when HDR ended by itself.
 	The main screen is ordinary as long as a BWindowScreen has it.
 */
-void
+status_t
 Desktop::_R5AdoptHDR()
 {
 	if (!fShown)
-		return;
+		return B_OK;
+	status_t result = B_OK;
 	bool changed = false;
 	for (int32 i = 0; i < fVirtualScreen.CountScreens(); i++) {
 		::HWInterface* screen = fVirtualScreen.ScreenAt(i)->HWInterface();
@@ -5844,7 +5847,9 @@ Desktop::_R5AdoptHDR()
 		if (!on || !wanted) {
 			// also what is left of one that ended by itself
 			changed |= HDRScreen::Exists(screen);
-			HDRScreen::Stop(screen);
+			status_t status = HDRScreen::Stop(screen);
+			if (result == B_OK)
+				result = status;
 		}
 		if (!wanted)
 			continue;
@@ -5865,10 +5870,11 @@ Desktop::_R5AdoptHDR()
 		changed = true;
 	}
 	if (!changed)
-		return;
+		return result;
 	if (fCompositor != NULL)
 		fCompositor->HDRChanged();
 	R5DirectAccessChanged();
+	return result;
 }
 
 

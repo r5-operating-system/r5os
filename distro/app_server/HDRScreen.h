@@ -63,8 +63,9 @@ public:
 	static	status_t			Start(const HWInterface* screen,
 									const Setup& setup, float white,
 									port_id desktop);
-	// An ordinary picture again. Nothing happens without a screen in HDR.
-	static	void				Stop(const HWInterface* screen);
+	// An ordinary picture again. Nothing happens without a screen in HDR. An error: the
+	// display would not go back, also not after some tries.
+	static	status_t			Stop(const HWInterface* screen);
 	static	bool				Exists(const HWInterface* screen);
 	// Not one that ended by itself.
 	static	bool				IsOn(const HWInterface* screen);
@@ -92,13 +93,15 @@ private:
 								~HDRScreen();
 
 			status_t			_Start();
-			void				_Quit();
+			status_t			_Quit();
+			status_t			_Back();
 			bool				_MakePicture(int32 index);
 			bool				_Convert(int32 index, const BRegion& region,
 									float white);
 			bool				_WaitShown();
 	static	status_t			_Entry(void* data);
 			void				_Loop();
+			void				_Works();
 			void				_Failed(const char* why);
 			status_t			_Show(bool hdr, uint32* depth);
 			void				_Wake();
@@ -117,6 +120,9 @@ private:
 			int32				fShown;		// which picture, 0 or 1
 			BRegion				fMissed;	// what the hidden one does not have yet
 			bigtime_t			fStarted;
+			bool				fShows;		// the display may have a picture of this
+			bool				fWorks;		// for 30 seconds
+			bool				fMarked;	// counted in the file for the start
 
 			// under the lock of the list
 			BRegion				fDamage;

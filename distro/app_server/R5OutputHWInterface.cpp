@@ -220,6 +220,7 @@ R5OutputHWInterface::R5OutputHWInterface(uint32 width, uint32 height,
 	fGeneration(NULL),
 	fLastGeneration(0),
 	fSettingsTime(0),
+	fPlace(),
 	fHardwareFront(NULL),
 	fRetiredFront(NULL),
 	fActive(false),
@@ -272,6 +273,7 @@ R5OutputHWInterface::R5OutputHWInterface(HWInterface* main, uint32 index)
 	fGeneration(NULL),
 	fLastGeneration(0),
 	fSettingsTime(0),
+	fPlace(),
 	fHardwareFront(NULL),
 	fRetiredFront(NULL),
 	fActive(false),
@@ -498,6 +500,25 @@ R5OutputHWInterface::_PollThread(void* data)
 }
 
 
+/*!	What the Display page stored about places: that of this screen, and which one is
+	the main screen. Whether it is another than before.
+*/
+bool
+R5OutputHWInterface::_ReadPlace()
+{
+	char key[64];
+	R5MonitorKey(key, sizeof(key));
+	place_setting now;
+	memset(&now, 0, sizeof(now));
+	now.placed = r5_multi_screen_place(key, &now.x, &now.y);
+	r5_multi_screen_main(now.main, sizeof(now.main));
+	const bool changed = now.placed != fPlace.placed || now.x != fPlace.x
+		|| now.y != fPlace.y || strcmp(now.main, fPlace.main) != 0;
+	fPlace = now;
+	return changed;
+}
+
+
 void
 R5OutputHWInterface::_Poll()
 {
@@ -506,6 +527,10 @@ R5OutputHWInterface::_Poll()
 		uint32 generation = fGeneration();
 		if (generation != fLastGeneration) {
 			fLastGeneration = generation;
+			// The driver may have ended HDR on a screen where nothing changes, and
+			// only its next flip finds out.
+			if (HDRScreen::Any())
+				HDRScreen::DamageAll();
 			// Together with SetMode(), or a head that it starts right now
 			// would seem to be off.
 			BAutolock infoLocker(fInfoLock);
@@ -529,9 +554,10 @@ R5OutputHWInterface::_Poll()
 	}
 	bigtime_t settingsTime = r5_multi_screen_settings_time();
 	if (settingsTime != fSettingsTime) {
-		// A place the Display page stored (multi_screen_place).
+		// The file has more than places: HDR of one screen is stored there too, and
+		// that is no reason to set the mode of this one again.
 		fSettingsTime = settingsTime;
-		changed = true;
+		changed |= _ReadPlace();
 	}
 	// Haiku's own path for a screen that changed: the ScreenChangeListener
 	// ScreenManager put on this interface -> ScreenManager::ScreenChanged()
@@ -554,6 +580,7 @@ R5OutputHWInterface::Initialize()
 		fLastGeneration = fGeneration();
 		fSettingsTime = r5_multi_screen_settings_time();
 		_ReadInfo();
+		_ReadPlace();
 		fQuitSem = create_sem(0, "r5 output poll");
 		if (fQuitSem >= 0) {
 			fPollThread = spawn_thread(&_PollThread, "r5 output hot plug",
@@ -567,6 +594,7 @@ R5OutputHWInterface::Initialize()
 		return B_OK;
 	}
 	fSettingsTime = r5_multi_screen_settings_time();
+	_ReadPlace();
 	fFront = new(std::nothrow) MallocBuffer(fMode.virtual_width,
 		fMode.virtual_height);
 	if (fFront == NULL || fFront->InitCheck() != B_OK)

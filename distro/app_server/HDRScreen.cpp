@@ -30,6 +30,12 @@ static const uint64 kConvertLimitNs = 5000000000ULL;
 static const bigtime_t kStartWorks = 30000000;
 // HDR that ended by itself this often stays off until somebody switches it on.
 static const int32 kMostFailures = 2;
+// Nor does it go on for ever when it works for a while each time.
+static const int32 kMostFalls = 4;
+static const bigtime_t kFallsTime = 3600 * 1000000LL;
+// To get the ordinary picture back.
+static const int32 kBackTries = 3;
+static const bigtime_t kBackPause = 100000;
 
 // hdr.comp
 struct hdr_rect {
@@ -64,7 +70,10 @@ struct HDRScreen::Card {
 struct hdr_choice {
 	char	key[64];
 	int8	asked;		// -1: nobody asked
-	int32	failures;
+	int32	failures;	// in a row
+	int32	falls;		// all of them, since firstFall
+	bigtime_t firstFall;
+	bool	worked;		// for 30 seconds, since app_server started
 };
 
 
@@ -75,7 +84,6 @@ int32 HDRScreen::sCount = 0;
 static pthread_mutex_t sLock = PTHREAD_MUTEX_INITIALIZER;
 static HDRScreen* sScreens[HWInterface::kR5MaxOutputs + 1];
 static hdr_choice sChoices[16];
-static int32 sMarked;
 // HDR by itself was refused for this start; the switch still works.
 static bool sRefused;
 
@@ -83,11 +91,17 @@ static bool sRefused;
 //	#pragma mark - the switch
 
 
-/*!	A file that is there from the first HDR picture after a start until that has
-	worked for a while. When the computer did not get that far, the next start goes on
-	without HDR. That one takes the file away, so a person who only switched the
-	computer off early has HDR again the time after.
+/*!	A file that is there while HDR that nobody asked for has not worked for 30 seconds
+	yet. A computer or an app_server that did not get that far finds it at its next
+	start, and then HDR stays off until somebody turns it on in Settings and it works
+	that long. Turned off in order, HDR takes the file away and may write it again.
 */
+static pthread_mutex_t sMarkLock = PTHREAD_MUTEX_INITIALIZER;
+static int32 sMarks;			// the screens that the file is there for
+static bool sMarkOld;			// the file is of a start before this one
+static bool sMarkLooked;
+
+
 static bool
 mark_path(char* path, size_t size)
 {
@@ -96,44 +110,74 @@ mark_path(char* path, size_t size)
 }
 
 
-/*!	Whether HDR may start without a person who asked for it. The windows are locked,
-	so one thread asks.
-*/
-static bool
-mark_start()
+//!	sMarkLock is held.
+static void
+mark_look(const char* path)
 {
-	static bool sAsked = false;
-	static bool sAllowed = false;
-	if (sAsked)
-		return sAllowed;
-	sAsked = true;
-
-	char path[B_PATH_NAME_LENGTH];
-	if (!mark_path(path, sizeof(path)))
-		return false;
-	if (unlink(path) == 0) {
-		log_line("hdr: off this time, the last start with it did not get far");
-		return false;
+	if (sMarkLooked)
+		return;
+	sMarkLooked = true;
+	sMarkOld = access(path, F_OK) == 0;
+	if (sMarkOld) {
+		log_line("hdr: off until somebody turns it on, the last start with it did not"
+			" get far");
 	}
-	int fd = open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0644);
-	if (fd < 0) {
-		log_line("hdr: off, no file for the start: %s", strerror(errno));
-		return false;
-	}
-	fsync(fd);
-	close(fd);
-	atomic_set(&sMarked, 1);
-	sAllowed = true;
-	return true;
 }
 
 
-static void
-mark_clear()
+//!	Whether HDR may start on one more screen without a person who asked for it.
+static bool
+mark_add()
 {
 	char path[B_PATH_NAME_LENGTH];
-	if (atomic_test_and_set(&sMarked, 0, 1) == 1 && mark_path(path, sizeof(path)))
+	if (!mark_path(path, sizeof(path)))
+		return false;
+	pthread_mutex_lock(&sMarkLock);
+	mark_look(path);
+	bool allowed = !sMarkOld;
+	if (allowed && sMarks == 0) {
+		int fd = open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0644);
+		if (fd < 0) {
+			log_line("hdr: off, no file for the start: %s", strerror(errno));
+			allowed = false;
+		} else {
+			fsync(fd);
+			close(fd);
+		}
+	}
+	if (allowed)
+		sMarks++;
+	pthread_mutex_unlock(&sMarkLock);
+	return allowed;
+}
+
+
+//!	One screen less; the last one takes the file away.
+static void
+mark_remove()
+{
+	char path[B_PATH_NAME_LENGTH];
+	pthread_mutex_lock(&sMarkLock);
+	if (--sMarks == 0 && mark_path(path, sizeof(path)))
 		unlink(path);
+	pthread_mutex_unlock(&sMarkLock);
+}
+
+
+//!	HDR that a person asked for works: a start before this one does not count any more.
+static void
+mark_forgive()
+{
+	char path[B_PATH_NAME_LENGTH];
+	if (!mark_path(path, sizeof(path)))
+		return;
+	pthread_mutex_lock(&sMarkLock);
+	mark_look(path);
+	if (sMarkOld) {
+		sMarkOld = false;
+		unlink(path);
+	}
+	pthread_mutex_unlock(&sMarkLock);
 }
 
 
@@ -151,6 +195,8 @@ find_choice(const char* key)
 			strlcpy(choice.key, key, sizeof(choice.key));
 			choice.asked = -1;
 			choice.failures = 0;
+			choice.falls = 0;
+			choice.worked = false;
 		}
 		return sChoices + i;
 	}
@@ -201,7 +247,8 @@ HDRScreen::Wanted(const HWInterface* screen)
 	const hdr_choice choice = *find_choice(key);
 	const bool refused = sRefused;
 	pthread_mutex_unlock(&sLock);
-	if (choice.asked == 0 || choice.failures >= kMostFailures)
+	if (choice.asked == 0 || choice.failures >= kMostFailures
+		|| choice.falls >= kMostFalls)
 		return false;
 	return choice.asked == 1 || (!refused && r5_screen_hdr_stored(key));
 }
@@ -216,7 +263,29 @@ HDRScreen::Ask(const HWInterface* screen, bool on)
 	hdr_choice* choice = find_choice(key);
 	choice->asked = on ? 1 : 0;
 	choice->failures = 0;
+	choice->falls = 0;
 	pthread_mutex_unlock(&sLock);
+}
+
+
+/*!	HDR did not start, or ended by itself; the list is locked. One that worked for long
+	and then ended with a sleep may try again, but not all day: a screen that is black
+	for a moment every half a minute is of no use.
+*/
+static void
+count_failure(hdr_choice& choice, bool worked)
+{
+	if (worked)
+		choice.failures = 0;
+	choice.failures++;
+	const bigtime_t now = system_time();
+	if (choice.falls == 0 || now - choice.firstFall > kFallsTime) {
+		choice.falls = 0;
+		choice.firstFall = now;
+	}
+	choice.falls++;
+	if (choice.falls == kMostFalls)
+		log_line("hdr: off until somebody turns it on, it ended too often");
 }
 
 
@@ -460,6 +529,9 @@ HDRScreen::HDRScreen(const HWInterface* screen, const Setup& setup, float white,
 	fQuit(false),
 	fShown(0),
 	fStarted(0),
+	fShows(false),
+	fWorks(false),
+	fMarked(false),
 	fWhite(white),
 	fDesktop(desktop),
 	fWaking(false),
@@ -520,11 +592,11 @@ HDRScreen::_Start()
 		log_line("hdr: not on: the driver: %s", strerror(status));
 		return status;
 	}
+	fShows = true;
 	fMissed = whole;
 	fStarted = system_time();
 	fThread = spawn_thread(&_Entry, "hdr screen", B_URGENT_DISPLAY_PRIORITY, this);
 	if (fThread < 0) {
-		_Show(false, NULL);
 		return fThread;
 	}
 	log_line("hdr: on, %" B_PRIu32 "x%" B_PRIu32 ", white %d, %" B_PRIu32
@@ -534,23 +606,48 @@ HDRScreen::_Start()
 }
 
 
-void
+/*!	Ends it, with the ordinary picture on the screen again. An error means that the
+	display would not go back; the driver has it as ordinary, so its next change of
+	anything puts it right.
+*/
+status_t
 HDRScreen::_Quit()
 {
-	if (fThread < 0) {
-		mark_clear();
-		return;
+	if (fThread >= 0) {
+		__atomic_store_n(&fQuit, true, __ATOMIC_RELEASE);
+		release_sem(fWakeSem);
+		status_t result;
+		wait_for_thread(fThread, &result);
+		fThread = -1;
 	}
-	__atomic_store_n(&fQuit, true, __ATOMIC_RELEASE);
-	release_sem(fWakeSem);
-	status_t result;
-	wait_for_thread(fThread, &result);
-	fThread = -1;
-	if (!fEnded) {
-		status_t status = _Show(false, NULL);
+	status_t status = B_OK;
+	if (fShows) {
+		for (int32 i = 0; i < kBackTries && fShows; i++) {
+			if (i > 0)
+				snooze(kBackPause);
+			status = _Back();
+		}
 		log_line("hdr: off: %s", strerror(status));
 	}
-	mark_clear();
+	// A start that did not even end counts as one that did not get far.
+	if (fMarked && status == B_OK) {
+		mark_remove();
+		fMarked = false;
+	}
+	return status;
+}
+
+
+//!	The ordinary picture on the screen again.
+status_t
+HDRScreen::_Back()
+{
+	status_t status = _Show(false, NULL);
+	if (status == B_BAD_INDEX)
+		status = B_OK;	// the screen is off, or gone
+	if (status == B_OK)
+		fShows = false;
+	return status;
 }
 
 
@@ -698,7 +795,7 @@ HDRScreen::_Loop()
 		bigtime_t timeout = B_INFINITE_TIMEOUT;
 		if (direct)
 			timeout = period;
-		else if (atomic_get(&sMarked) != 0) {
+		else if (!fWorks) {
 			timeout = max_c(fStarted + kStartWorks - system_time(),
 				(bigtime_t)100000);
 		}
@@ -709,8 +806,8 @@ HDRScreen::_Loop()
 			_Failed("the semaphore");
 			return;
 		}
-		if (system_time() - fStarted >= kStartWorks)
-			mark_clear();
+		if (!fWorks && system_time() - fStarted >= kStartWorks)
+			_Works();
 
 		if (!_WaitShown()) {
 			_Failed("no state of the flip");
@@ -751,23 +848,42 @@ HDRScreen::_Loop()
 }
 
 
+//!	In the thread, once: it runs for long enough to trust it.
+void
+HDRScreen::_Works()
+{
+	fWorks = true;
+	pthread_mutex_lock(&sLock);
+	hdr_choice* choice = find_choice(fKey);
+	choice->worked = true;
+	const bool asked = choice->asked == 1;
+	pthread_mutex_unlock(&sLock);
+	if (fMarked) {
+		mark_remove();
+		fMarked = false;
+	}
+	if (asked) {
+		mark_forgive();
+		pthread_mutex_lock(&sLock);
+		sRefused = false;
+		pthread_mutex_unlock(&sLock);
+	}
+}
+
+
 /*!	In the thread, as the last thing it does: the ordinary picture comes back now, and
 	the desktop puts the rest right.
 */
 void
 HDRScreen::_Failed(const char* why)
 {
-	status_t status = _Show(false, NULL);
+	// when this fails, _Quit() tries again
+	status_t status = _Back();
 	log_line("hdr: ended by itself: %s; the ordinary picture: %s", why,
 		strerror(status));
-	mark_clear();
 
 	pthread_mutex_lock(&sLock);
-	hdr_choice* choice = find_choice(fKey);
-	// one that worked for long, and then ended with a sleep, may try again
-	if (system_time() - fStarted > kStartWorks)
-		choice->failures = 0;
-	choice->failures++;
+	count_failure(*find_choice(fKey), system_time() - fStarted > kStartWorks);
 	fEnded = true;
 	const port_id desktop = fDesktop;
 	pthread_mutex_unlock(&sLock);
@@ -820,9 +936,11 @@ HDRScreen::Start(const HWInterface* screen, const Setup& setup, float white,
 	// In the list first: what changes from now on is not lost.
 	bool listed = false;
 	pthread_mutex_lock(&sLock);
-	const bool asked = find_choice(made->fKey)->asked == 1;
+	const hdr_choice choice = *find_choice(made->fKey);
 	pthread_mutex_unlock(&sLock);
-	const bool allowed = asked || mark_start();
+	bool allowed = choice.asked == 1 || choice.worked;
+	if (!allowed)
+		allowed = made->fMarked = mark_add();
 	pthread_mutex_lock(&sLock);
 	if (!allowed) {
 		sRefused = true;
@@ -839,6 +957,7 @@ HDRScreen::Start(const HWInterface* screen, const Setup& setup, float white,
 	}
 	pthread_mutex_unlock(&sLock);
 	if (!listed) {
+		made->_Quit();
 		delete made;
 		return B_NO_MEMORY;
 	}
@@ -851,7 +970,7 @@ HDRScreen::Start(const HWInterface* screen, const Setup& setup, float white,
 		return B_OK;
 	}
 	pthread_mutex_lock(&sLock);
-	find_choice(made->fKey)->failures++;
+	count_failure(*find_choice(made->fKey), false);
 	made->fEnded = true;
 	pthread_mutex_unlock(&sLock);
 	Stop(screen);
@@ -859,11 +978,11 @@ HDRScreen::Start(const HWInterface* screen, const Setup& setup, float white,
 }
 
 
-/*static*/ void
+/*static*/ status_t
 HDRScreen::Stop(const HWInterface* screen)
 {
 	if (!Any())
-		return;
+		return B_OK;
 	HDRScreen* gone = NULL;
 	pthread_mutex_lock(&sLock);
 	for (size_t i = 0; i < sizeof(sScreens) / sizeof(sScreens[0]); i++) {
@@ -874,10 +993,11 @@ HDRScreen::Stop(const HWInterface* screen)
 	}
 	pthread_mutex_unlock(&sLock);
 	if (gone == NULL)
-		return;
-	gone->_Quit();
+		return B_OK;
+	const status_t status = gone->_Quit();
 	atomic_add(&sCount, -1);
 	delete gone;
+	return status;
 }
 
 

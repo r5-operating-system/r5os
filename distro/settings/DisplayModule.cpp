@@ -254,6 +254,7 @@ private:
 			void				_FillMenus();
 			void				_UpdateHDR();
 			void				_AskToKeep();
+			void				_ShowHDRError(bool on, status_t status);
 			void				_FillRefresh();
 			void				_FillScale();
 			void				_MarkChoice();
@@ -380,7 +381,8 @@ public:
 			void				UserEdited(const DisplayChoice& choice,
 									bool workspaces);
 			status_t			Apply();
-			void				Settle(bool keep);
+			// An error: HDR was not kept, and would not go off.
+			status_t			Settle(bool keep);
 			// On waits for Settle(); off is stored at once.
 			status_t			SetHDR(bool on);
 			void				SetWhite(int32 white, bool store);
@@ -1106,7 +1108,7 @@ DisplayModule::RevertSettings(SettingsContext* context)
 	(void)context;
 	if (fView != NULL)
 		fView->CancelConfirm();
-	Settle(false);
+	const status_t settled = Settle(false);
 	status_t scaleStatus = B_OK;
 	if (IsPersonalModified()) {
 		scaleStatus = _RestoreScales();
@@ -1124,11 +1126,11 @@ DisplayModule::RevertSettings(SettingsContext* context)
 	}
 	// The rest waits for the lock.
 	if (!Unlocked())
-		return scaleStatus;
+		return settled != B_OK ? settled : scaleStatus;
 	BPrivate::set_workspaces_layout(fOpenedColumns, fOpenedRows);
 	// Round 10: every screen back to its mode and its place from when the
 	// page was opened, not only the selected one.
-	status_t status = B_OK;
+	status_t status = settled;
 	for (int32 i = 0; i < fOpenedCount; i++) {
 		const opened_screen& opened = fOpenedScreens[i];
 		if (!opened.hasMode)
@@ -1155,10 +1157,13 @@ DisplayModule::RevertSettings(SettingsContext* context)
 			|| !hdr.canSwitch || hdr.on == opened.hdr.on)
 			continue;
 		status_t result = display_screen_set_hdr(opened.id, opened.hdr.on);
-		if (result == B_OK)
-			result = display_screen_store_hdr(opened.key, opened.hdr.on);
 		if (result != B_OK)
 			status = result;
+		if (result == B_OK || !opened.hdr.on) {
+			result = display_screen_store_hdr(opened.key, opened.hdr.on);
+			if (result != B_OK)
+				status = result;
+		}
 	}
 	// The scale the page opened with may not fit the mode there was until now.
 	if (scaleStatus != B_OK)
@@ -1302,8 +1307,12 @@ DisplayModule::SetHDR(bool on)
 	status_t status = display_screen_set_hdr(fScreenId, on);
 	if (status == B_OK && on)
 		fTriedHDR = key;
-	else if (status == B_OK)
-		status = display_screen_store_hdr(key, false);
+	else if (!on) {
+		// off for the next start in any case
+		status_t stored = display_screen_store_hdr(key, false);
+		if (status == B_OK)
+			status = stored;
+	}
 	fContext->NotifyChanged(Identifier());
 	return status;
 }
@@ -1357,29 +1366,30 @@ DisplayModule::_HDRChanged() const
 }
 
 
-void
+status_t
 DisplayModule::Settle(bool keep)
 {
 	if (fTriedHDR.Length() > 0) {
 		const BString key = fTriedHDR;
 		fTriedHDR = "";
+		status_t status = B_OK;
 		// the monitor may have another id by now, or be gone
 		BObjectList<DisplayScreen, true> screens;
 		display_screens_get(screens);
 		for (int32 i = 0; i < screens.CountItems() && !keep; i++) {
 			if (screens.ItemAt(i)->key == key)
-				display_screen_set_hdr(screens.ItemAt(i)->id, false);
+				status = display_screen_set_hdr(screens.ItemAt(i)->id, false);
 		}
 		if (keep && display_screen_store_hdr(key, true) != B_OK)
 			syslog(LOG_WARNING, "Settings: HDR is not stored for the next start\n");
 		if (fContext != NULL)
 			fContext->NotifyChanged(Identifier());
-		return;
+		return status;
 	}
 	if (!fTiming)
-		return;
+		return B_OK;
 	if (atomic_add(&fSettled, 1) != 0)
-		return;
+		return B_OK;
 	fTiming = false;
 	if (keep) {
 		display_mode mode;
@@ -1388,11 +1398,12 @@ DisplayModule::Settle(bool keep)
 		fActive = fSelected;
 		if (fContext != NULL)
 			fContext->NotifyChanged(Identifier());
-		return;
+		return B_OK;
 	}
 	_RestoreHardware();
 	if (fContext != NULL)
 		fContext->NotifyChanged(Identifier());
+	return B_OK;
 }
 
 
@@ -2564,16 +2575,8 @@ DisplayView::MessageReceived(BMessage* message)
 			const bool on = fHDRCheck->Value() == B_CONTROL_ON;
 			status_t status = fModule->SetHDR(on);
 			_UpdateHDR();
-			if (status != B_OK) {
-				BString text(on ? B_TRANSLATE("Couldn't turn on HDR.\n")
-					: B_TRANSLATE("Couldn't turn off HDR.\n"));
-				text << strerror(status);
-				BAlert* alert = new BAlert(B_TRANSLATE("Display"),
-					text.String(), B_TRANSLATE("OK"), NULL, NULL,
-					B_WIDTH_AS_USUAL, B_WARNING_ALERT);
-				alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
-				alert->Go(NULL);
-			} else if (on)
+			_ShowHDRError(on, status);
+			if (status == B_OK && on)
 				_AskToKeep();
 			break;
 		}
@@ -2649,7 +2652,7 @@ DisplayView::MessageReceived(BMessage* message)
 			fConfirmRunner = NULL;
 			fConfirming = false;
 			if (fModule != NULL)
-				fModule->Settle(keep);
+				_ShowHDRError(false, fModule->Settle(keep));
 			if (fModule != NULL)
 				ShowChoice(fModule->Selected(), true);
 			break;
@@ -2658,6 +2661,21 @@ DisplayView::MessageReceived(BMessage* message)
 			BGroupView::MessageReceived(message);
 			break;
 	}
+}
+
+
+void
+DisplayView::_ShowHDRError(bool on, status_t status)
+{
+	if (status == B_OK)
+		return;
+	BString text(on ? B_TRANSLATE("Couldn't turn on HDR.\n")
+		: B_TRANSLATE("Couldn't turn off HDR.\n"));
+	text << strerror(status);
+	BAlert* alert = new BAlert(B_TRANSLATE("Display"), text.String(),
+		B_TRANSLATE("OK"), NULL, NULL, B_WIDTH_AS_USUAL, B_WARNING_ALERT);
+	alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
+	alert->Go(NULL);
 }
 
 

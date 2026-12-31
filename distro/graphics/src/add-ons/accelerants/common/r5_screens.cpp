@@ -57,6 +57,8 @@ screens_are_off()
 static void cursor_program_locked();
 static void outputs_unlock();
 static void cursor_convert_locked();
+static bool hdr_drop_locked(bool all);
+static int commit_without_hdr_locked();
 
 
 void
@@ -114,6 +116,9 @@ outputs_commit(bool mainOnly = false)
 	if (screens_are_off())
 		return 0;
 		// it comes on the screens when they are on again
+	// The engine refuses all of a commit for one screen that cannot have HDR any
+	// more, for example another monitor on the same connector.
+	hdr_drop_locked(false);
 	r5_display_output list[1 + kMaxOutputs];
 	uint32 count = 0;
 	if (sHaveMain)
@@ -331,11 +336,12 @@ set_output_mode_hook(uint32 index, const display_mode* mode,
 		B_PRIx64, index, width, height, wanted->pixelClockKHz,
 		output.buffer.gpuAddress);
 	status_t status = B_OK;
-	if (outputs_commit() != 0) {
+	if (outputs_commit() != 0 && commit_without_hdr_locked() != 0) {
 		// Back to what was shown before. app_server asks with
 		// R5_GET_DISPLAY_OUTPUT whether the screen is still on.
 		output = previous;
-		if (outputs_commit() != 0 && (output.active || output.mirrored)) {
+		if (outputs_commit() != 0 && commit_without_hdr_locked() != 0
+			&& (output.active || output.mirrored)) {
 			output.active = false;
 			output.mirrored = false;
 			outputs_commit();
@@ -570,6 +576,7 @@ static uint32 sCursorSide;			// that image's width, height and pitch
 struct hdr_cursor {
 	uint8*		cpu[kCursorBuffers];
 	uint64		gpu[kCursorBuffers];
+	r5_display_hdr_table table;		// for the white of this screen
 };
 static hdr_cursor sHDRCursors[kMaxOutputs + 1];
 static int32 sCursorHotX;
@@ -734,13 +741,15 @@ cursor_hdr_buffers_locked(hdr_cursor& cursor)
 	card is slow.
 */
 static void
-cursor_convert_for(const hdr_cursor& cursor, const uint32* from, float white)
+cursor_convert_for(hdr_cursor& cursor, const uint32* from, float white)
 {
+	if (cursor.table.white != white)
+		r5_display_hdr_table_make(&cursor.table, white);
 	uint32 row[kCursorMaxSide];
 	uint32* to = (uint32*)cursor.cpu[sCursorShown];
 	for (uint32 y = 0; y < sCursorSide; y++) {
 		memcpy(row, from + (size_t)y * sCursorSide, sCursorSide * 4);
-		r5_display_image_to_hdr(row, sCursorSide, white);
+		r5_display_image_to_hdr(row, sCursorSide, &cursor.table);
 		memcpy(to + (size_t)y * sCursorSide, row, sCursorSide * 4);
 	}
 }
@@ -1115,26 +1124,58 @@ commit_main_alone()
 }
 
 
-/*!	Every screen in HDR to its own ordinary buffer, because they do not come on. The
-	next flip of app_server is then refused, and it starts again from there. Whether
-	there was one; sOutputLock is held.
+/*!	Every screen in HDR to its own ordinary buffer, because they do not come on, or
+	without "all" only those that cannot have HDR any more. The next flip of app_server
+	is then refused, and it starts again from there; the generation has it flip soon
+	(R5OutputHWInterface::_Poll()). Whether there was one; sOutputLock is held.
 */
 static bool
-hdr_drop_locked()
+hdr_drop_locked(bool all)
 {
-	bool any = sMain.colors.hdr;
+	bool any = sMain.colors.hdr && (all || !r5_screens_can_hdr(sMain.connector));
 	if (any)
 		output_ordinary(sMain.buffer, sMain.colors, sMainOwnAddress);
 	for (uint32 i = 0; i < sOutputCount; i++) {
 		core_output& output = sOutputs[i];
-		if (!output.colors.hdr)
+		if (!output.colors.hdr || (!all && r5_screens_can_hdr(output.connector)))
 			continue;
 		output_ordinary(output.buffer, output.colors, output.ownAddress);
 		any = true;
 	}
-	if (any)
+	if (any) {
 		report("screens on: without HDR");
+		atomic_add(&sOutputGeneration, 1);
+	}
 	return any;
+}
+
+
+/*!	After a commit that failed: once more without HDR on any screen. When that is not
+	why, HDR stays as it was. sOutputLock is held.
+*/
+static int
+commit_without_hdr_locked()
+{
+	const r5_display_buffer mainBuffer = sMain.buffer;
+	const r5_display_colors mainColors = sMain.colors;
+	r5_display_buffer buffers[kMaxOutputs];
+	r5_display_colors colors[kMaxOutputs];
+	for (uint32 i = 0; i < sOutputCount; i++) {
+		buffers[i] = sOutputs[i].buffer;
+		colors[i] = sOutputs[i].colors;
+	}
+	if (!hdr_drop_locked(true))
+		return -1;
+	const int status = outputs_commit();
+	if (status == 0)
+		return 0;
+	sMain.buffer = mainBuffer;
+	sMain.colors = mainColors;
+	for (uint32 i = 0; i < sOutputCount; i++) {
+		sOutputs[i].buffer = buffers[i];
+		sOutputs[i].colors = colors[i];
+	}
+	return status;
 }
 
 
@@ -1152,7 +1193,7 @@ screens_back(bool engine)
 			ready = display_power(true) == 0;
 		if (ready)
 			status = outputs_commit();
-		if (ready && status != 0 && hdr_drop_locked())
+		if (ready && status != 0 && hdr_drop_locked(true))
 			status = outputs_commit();
 	}
 	if (status != 0 && ready)
@@ -1335,7 +1376,15 @@ set_hdr_locked(uint32 index, r5_display_hdr_picture& picture)
 		cursor_convert_locked();
 	}
 	status_t status = B_OK;
-	if (outputs_commit() != 0) {
+	const bool refused = outputs_commit() != 0;
+	if (refused && !picture.hdr) {
+		// Never back to HDR: nobody converts pictures for it any more. This one stays
+		// ordinary here, also when nothing helps, so that the next commit of anything
+		// puts it right.
+		hdr_drop_locked(true);
+		if (outputs_commit() != 0 && commit_main_alone() != 0)
+			status = B_ERROR;
+	} else if (refused) {
 		*shown = previous;
 		colors = previousColors;
 		white = previousWhite;
@@ -1343,7 +1392,7 @@ set_hdr_locked(uint32 index, r5_display_hdr_picture& picture)
 		status = B_ERROR;
 		if (outputs_commit() != 0) {
 			// at least the main screen, and app_server sees that the others are off
-			hdr_drop_locked();
+			hdr_drop_locked(true);
 			if (outputs_commit() != 0)
 				commit_main_alone();
 		}
@@ -1410,11 +1459,11 @@ r5_screens_set_main(const r5_display_output& main)
 	sHaveMain = true;
 	sDisplayDark = false;
 	status_t status = B_OK;
-	if (outputs_commit() != 0) {
+	if (outputs_commit() != 0 && commit_without_hdr_locked() != 0) {
 		sMain = previous;
 		sHaveMain = hadMain;
-		if (hadMain)
-			outputs_commit();
+		if (hadMain && outputs_commit() != 0)
+			commit_without_hdr_locked();
 		status = B_ERROR;
 	}
 	outputs_unlock();

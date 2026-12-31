@@ -60,16 +60,24 @@ r5_display_edid_hdr(const uint8_t* edid, size_t size, struct r5_display_hdr* hdr
 }
 
 
-static uint32 sWhites;		// of the images that were made for HDR
+static int32 sTables;		// that were made for the light of white
 static bool sCanHDR = true;
 
 
 void
-r5_display_image_to_hdr(uint32_t* pixels, size_t count, float white)
+r5_display_hdr_table_make(struct r5_display_hdr_table* table, float white)
 {
-	sWhites = (uint32)white;
+	table->white = white;
+	sTables++;
+}
+
+
+void
+r5_display_image_to_hdr(uint32_t* pixels, size_t count,
+	const struct r5_display_hdr_table* table)
+{
 	for (size_t i = 0; i < count; i++)
-		pixels[i] ^= sWhites;
+		pixels[i] ^= (uint32)table->white;
 }
 
 
@@ -298,6 +306,7 @@ test_hdr_on()
 	CHECK(((set_cursor_bitmap)r5_screens_hook(B_SET_CURSOR_BITMAP))(2, 2, 0, 0,
 		B_RGBA32, 8, (uint8*)image) == B_OK);
 	CHECK(pointer_pixel(7) == 0xff405060 && pointer_pixel(1) == (0xff405060 ^ 300));
+	CHECK(sTables == 2);	// one for each white, not for each row or image
 
 	// flips, but never to the ordinary picture
 	CHECK(flip(R5_DISPLAY_MAIN_SCREEN, 0x3800000, 1920, 1080, 7680) == B_OK);
@@ -333,6 +342,52 @@ test_hdr_on()
 	CHECK(setHDR(0, &back) == B_OK && !sShown[1].colors.hdr);
 	CHECK(sShown[1].buffer.gpuAddress == sFbStart
 		+ ((uint8*)second.bits - sMemory));
+
+	// the way back is refused: HDR never stays, and nor does it on the other screen
+	picture.displayOffset = 0x3000000;
+	CHECK(setHDR(R5_DISPLAY_MAIN_OUTPUT, &picture) == B_OK);
+	picture.displayOffset = 0x2000000;
+	CHECK(setHDR(0, &picture) == B_OK);
+	sRefusals = 1;
+	CHECK(setHDR(0, &back) == B_OK && sShownCount == 2);
+	CHECK(!sShown[0].colors.hdr && !sShown[1].colors.hdr);
+	// twice: the main screen alone
+	CHECK(setHDR(0, &picture) == B_OK);
+	sRefusals = 2;
+	CHECK(setHDR(0, &back) == B_OK && sShownCount == 1 && !sShown[0].colors.hdr);
+	CHECK(setHDR(0, &back) == B_BAD_INDEX);
+	// always: an error, and the next call puts it right
+	CHECK(set(kFull, &second) == B_OK && setHDR(0, &picture) == B_OK);
+	sRefusals = 3;
+	CHECK(setHDR(0, &back) == B_ERROR && sShown[1].colors.hdr);
+	CHECK(setHDR(0, &back) == B_OK && !sShown[1].colors.hdr);
+
+	// a screen that cannot have HDR any more does not stop the others
+	picture.displayOffset = 0x3000000;
+	CHECK(setHDR(R5_DISPLAY_MAIN_OUTPUT, &picture) == B_OK);
+	const uint32 generation = outputs_generation_hook();
+	sCanHDR = false;
+	CHECK(set(kSlow, &second) == B_OK && sShownCount == 2
+		&& !sShown[0].colors.hdr && sShown[0].buffer.gpuAddress == 0x7000);
+	CHECK(outputs_generation_hook() - generation == 2);
+	sCanHDR = true;
+	// a mode that only works without HDR elsewhere, and one that never works
+	CHECK(setHDR(R5_DISPLAY_MAIN_OUTPUT, &picture) == B_OK);
+	sRefusals = 1;
+	CHECK(set(kFull, &second) == B_OK && !sShown[0].colors.hdr);
+	CHECK(setHDR(R5_DISPLAY_MAIN_OUTPUT, &picture) == B_OK);
+	sRefusals = 2;
+	CHECK(set(kSlow, &second) != B_OK && sShown[0].colors.hdr
+		&& sShown[1].mode.hTotal == 2200);
+	// the same for a new mode of the main screen
+	picture.displayOffset = 0x2000000;
+	CHECK(setHDR(0, &picture) == B_OK);
+	r5_display_output main = sMain;
+	main.buffer.gpuAddress = 0x7000;
+	main.buffer.format = R5_DISPLAY_FORMAT_XRGB8888;
+	memset(&main.colors, 0, sizeof(main.colors));
+	sRefusals = 1;
+	CHECK(r5_screens_set_main(main) == B_OK && !sShown[1].colors.hdr);
 }
 
 

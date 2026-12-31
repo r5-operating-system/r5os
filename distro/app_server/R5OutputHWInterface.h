@@ -111,6 +111,7 @@ private:
 			void				_Poll();
 			void				_FreeRetiredScanouts();
 			bool				_ReadInfo();
+			bool				_ReadPlace();
 			bool				_StillShown() const;
 			bool				_IsListed(const display_mode& mode) const;
 
@@ -135,6 +136,13 @@ private:
 				// fInfo: the poll thread writes it, the Desktop reads it
 			uint32				fLastGeneration;
 			bigtime_t			fSettingsTime;
+			struct place_setting {
+				bool			placed;
+				int32			x;
+				int32			y;
+				char			main[64];
+			};
+			place_setting		fPlace;
 			AccelerantBuffer*	fHardwareFront;
 			AccelerantBuffer*	fRetiredFront;
 				// round 11: the front before the last mode change, freed one
