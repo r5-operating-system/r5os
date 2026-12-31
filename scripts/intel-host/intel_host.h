@@ -47,6 +47,9 @@ typedef uintptr_t addr_t;
 typedef uint64 phys_addr_t;
 typedef uint64 phys_size_t;
 
+// for the headers of the kernel
+#define _PRINTFLIKE(format, arguments)
+
 #define B_PRId32 "d"
 #define B_PRIu32 "u"
 #define B_PRIx32 "x"

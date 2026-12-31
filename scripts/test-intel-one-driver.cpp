@@ -23,7 +23,6 @@
 #undef get_next_image_info
 #undef get_safemode_boolean
 #undef unload_driver_settings
-#define _PRINTFLIKE(format, arguments)
 
 #include <algorithm>
 #include <dirent.h>
