@@ -238,6 +238,20 @@ get_pixel_size_for(color_space, size_t* _chunk, size_t* _alignment, size_t* _pix
 
 
 struct BString : std::string {
+	BString(const char* text = "") : std::string(text) {}
+
+	int32 FindFirst(const char* text) const
+	{
+		const size_t at = find(text);
+		return at == npos ? B_ERROR : (int32)at;
+	}
+
+	BString& Truncate(int32 length)
+	{
+		resize(std::min(size(), (size_t)length));
+		return *this;
+	}
+
 	const char*	String() const { return c_str(); }
 
 	void SetToFormat(const char* format, ...)
@@ -405,6 +419,39 @@ extern const EncoderDescription gEncoderTable[];
 extern const size_t gEncoderCount;
 
 typedef void (*gfx_convert_func)(AVFrame*, AVFrame*, int, int);
+
+// From MediaMisc.h and ServerInterface.h. There is no media server here that
+// wants to know which film plays.
+#define MEDIA_SERVER_PORT_NAME "media server"
+
+typedef int32 port_id;
+
+enum {
+	SERVER_REPORT_VIDEO_DECODER	= 1,
+	B_RELATIVE_TIMEOUT			= 0x8
+};
+
+const bigtime_t kVideoDecoderReportInterval = 2000000;
+
+struct server_video_decoder_command {
+	int32	decoder;
+	int32	width;
+	int32	height;
+	bool	hardware;
+	char	format[32];
+};
+
+inline port_id
+find_port(const char*)
+{
+	return B_NAME_NOT_FOUND;
+}
+
+inline status_t
+write_port_etc(port_id, int32, const void*, size_t, uint32, bigtime_t)
+{
+	return B_BAD_VALUE;
+}
 
 AVPixelFormat colorspace_to_pixfmt(color_space space);
 AVCodecID raw_audio_codec_id_for(const media_format& format);

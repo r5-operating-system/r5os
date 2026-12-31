@@ -12,6 +12,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-31 - HDR films look right on an ordinary screen
+
+- **Problem:** a film in HDR (PQ or HLG, with the colors of BT.2020) was shown as if it were an ordinary film: gray, dull and with weak colors.
+- **What changed:** the FFmpeg add-on converts it: the curve, the brightness and the colors, as the ITU texts BT.2100, BT.2390, BT.2407 and BT.2408 describe. The brightness follows the film's own numbers, or 1000 cd/m2 when it has none. It works the conversion out once for each film, as a table of 65 x 65 x 65 colors. The processor uses that table, and so does the graphics card when `BVideoView` shows the film. There is nothing in it for one maker of cards.
+- **WebM:** there often only the file says that a film is HDR. `AVFormatReader` (now a file of R5's) hands that on to the decoder.
+- **Ordinary films** keep their road and their numbers.
+- **Cost on the processor**, on a busy PC, without decoding: 6 ms for a 1080p picture and 25 ms for a 4K one with four threads or more; 20 and 86 ms with one. An ordinary film takes 4 and 17 ms. **4K with 50 or 60 pictures a second is too slow this way:** MediaPlayer leaves pictures out and the audio goes on.
+- **Licence:** R5's own code, MIT. FFmpeg 8's own conversion (LGPL-2.1-or-later) was measured and not taken: 7.5 to 9 s of processor time before a film starts, and FFmpeg 6 does not have it.
+- **Limits:** no HDR on an HDR screen yet. The information for each scene of HDR10+ and Dolby Vision is not read, and Dolby Vision profile 5 still has wrong colors. Between the places of the table a color can be a little off; the numbers are in `docs/FFMPEG.md`, "HDR films".
+- **Found on the way, repaired:** `scripts/test-media-encoder.sh` did not compile since #6516, because its stand-ins for Haiku's headers lacked what that change uses.
+- **Tested on a PC only:** @@TESTS@@ **Not tested:** nothing ran in R5 itself, no real film and no real graphics card. That `AVFormatReader` reads the colors of a WebM file was compiled, not run.
+
 ## 2026-12-31 - Four of our own packages, built again without the build folder
 
 - **Problem:** `vulkan_loader`, `vulkan_tools`, `wpa_supplicant` and `pdfium_devel` were built before #6564 took the folder of the build out of the programs. They still named it, and `PDFTranslator` in the system package with them.

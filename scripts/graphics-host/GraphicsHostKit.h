@@ -89,6 +89,7 @@ status_t acquire_sem_etc(sem_id sem, int32 count, uint32 flags,
 thread_id spawn_thread(thread_func function, const char* name, int32 priority,
 	void* data);
 status_t resume_thread(thread_id thread);
+status_t kill_thread(thread_id thread);
 status_t wait_for_thread(thread_id thread, status_t* _result);
 void debugger(const char* message);
 
@@ -108,6 +109,20 @@ static inline int64
 atomic_add64(int64* value, int64 more)
 {
 	return __atomic_fetch_add(value, more, __ATOMIC_SEQ_CST);
+}
+
+static inline int64
+atomic_get64(int64* value)
+{
+	return __atomic_load_n(value, __ATOMIC_SEQ_CST);
+}
+
+static inline int64
+atomic_test_and_set64(int64* value, int64 now, int64 expected)
+{
+	__atomic_compare_exchange_n(value, &expected, now, false, __ATOMIC_SEQ_CST,
+		__ATOMIC_SEQ_CST);
+	return expected;
 }
 
 static inline int32

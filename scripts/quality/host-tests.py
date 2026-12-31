@@ -148,6 +148,8 @@ HOST_TESTS = [
     ("scripts/test-first-boot-file.cpp", ["distro/rest/src/servers/package"]),
     ("scripts/test-fw-stem.cpp", [
         "distro/graphics/src/add-ons/accelerants/radeon_hd/common"]),
+    ("scripts/test-hdr-colors.cpp", [
+        "distro/media/src/add-ons/media/plugins/ffmpeg"]),
     ("scripts/test-imap-copyuid.cpp", [
         "scripts/bt-host",
         "distro/mail/src/add-ons/mail_daemon/inbound_protocols/imap/imap_lib",
