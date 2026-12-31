@@ -862,3 +862,5 @@ Five pages of Settings had the icon of another page or of their category. The sk
 **Chosen: T2**, the window half light and half dark, **F1**, the blue A, **C1**, the switch with cables, **D1**, the radar, **and G1**, the light controller.
 
 `scripts/generate-settings-page-icons.py` writes them (`docs/ICONS.md`).
+
+**Later that day** the owner took the preferences wrench off all icons in Settings, because it covered the pictures. Two pairs were then the same, and the owner chose from icons that R5 already had: the motherboard of Device Manager for the System category, and the processor of CPU Info for Information.

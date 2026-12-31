@@ -118,7 +118,8 @@ static const SettingsCategory kCategories[] = {
 		kPersonalizationIcon, sizeof(kPersonalizationIcon) },
 	{ "system", B_TRANSLATE_MARK("System"),
 		B_TRANSLATE_MARK("Display, sound, notifications, virtual memory, and this computer."),
-		"application/x-vnd.Haiku-Screen", B_PANEL_TEXT_COLOR, NULL, 0 },
+		"application/x-vnd.R5-DeviceManager", B_PANEL_TEXT_COLOR,
+		kSystemIcon, sizeof(kSystemIcon) },
 	{ "devices", B_TRANSLATE_MARK("Devices"),
 		B_TRANSLATE_MARK("Keyboard, mouse, touchpad, printers, and Bluetooth."),
 		"application/x-vnd.Haiku-Devices", B_SUCCESS_COLOR, NULL, 0 },
@@ -1333,7 +1334,7 @@ about_page_icon(const char* moduleId, float side)
 static BBitmap*
 module_page_icon(const char* moduleId, float side)
 {
-	// Five pages have a picture of their own, as they had the icon of another
+	// Six pages have a picture of their own, as they had the icon of another
 	// page or of their category (owner, 31 Dec 2026, page_icons.inc). Touch
 	// screen is the flat screen with a hand on the glass (owner, 25 Dec
 	// 2026). Input's touchpad picture is a resource of Input, not a MIME
@@ -1349,6 +1350,7 @@ module_page_icon(const char* moduleId, float side)
 		{ "discovery", kDiscoveryIcon, sizeof(kDiscoveryIcon) },
 		{ "gamecontrollers", kGameControllersIcon,
 			sizeof(kGameControllersIcon) },
+		{ "information", kInformationIcon, sizeof(kInformationIcon) },
 		{ "touchpad", kTouchpadIcon, sizeof(kTouchpadIcon) },
 		{ "touchscreen", kTouchscreenIcon, sizeof(kTouchscreenIcon) }
 	};
@@ -2112,8 +2114,8 @@ module_icon(const char* moduleId)
 		const char* id;
 		const char* signature;
 	};
-	// Fonts, Theme, Touchpad, Game controllers, Connections and Discovery are
-	// drawn from a picture of their own in module_page_icon().
+	// The pages in kPageIcons of module_page_icon() are drawn from a picture
+	// of their own there.
 	static const IconRow rows[] = {
 		{ "fonts", "application/x-vnd.Haiku-Appearance" },
 		{ "look", "application/x-vnd.Haiku-Appearance" },

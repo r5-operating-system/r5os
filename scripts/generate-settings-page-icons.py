@@ -5,7 +5,9 @@
 pages with an icon of their own"; docs/design/ICON-PERSPECTIVE.md, section 36;
 owner, 31 Dec 2026): Theme, Fonts, Connections, Discovery and Game controllers.
 
-The A of Fonts is Haiku's, from its FontDemo program.
+The A of Fonts is Haiku's, from its FontDemo program. The System category and the
+Information page have the icons of Device Manager and CPU Info, copied from those
+programs, as the minimum image does not have them.
 
 Writes distro/settings/page_icons.inc.
 
@@ -35,6 +37,8 @@ _mix, WHITE, BLACK = packages._mix, packages.WHITE, packages.SHADE
 solid, linear = floor.solid, floor.linear
 
 OUT = packages.ROOT / "distro/settings/page_icons.inc"
+DEVICE_MANAGER = "distro/apps/devicemanager/DeviceManager.rdef"
+CPU_INFO = "distro/apps/cpuinfo/CPUInfo.rdef"
 FONT_DEMO = "haiku/src/apps/fontdemo/FontDemo.rdef"
 LINE = 2.1
 ROOM = 62.6				# what an icon may fill of the 64 units
@@ -217,16 +221,26 @@ def game_controllers() -> bytes:
 	return fitted(parts)
 
 
+# --- Copies -----------------------------------------------------------------------
+
+def program(rdef) -> bytes:
+	return info.icon_bytes((packages.ROOT / rdef).read_text(encoding="utf-8"))
+
+
 # --- The file ---------------------------------------------------------------------
 
 ICONS = (("kThemeIcon", theme), ("kFontsIcon", fonts), ("kConnectionsIcon", connections),
-	("kDiscoveryIcon", discovery), ("kGameControllersIcon", game_controllers))
+	("kDiscoveryIcon", discovery), ("kGameControllersIcon", game_controllers),
+	("kSystemIcon", lambda: program(DEVICE_MANAGER)),
+	("kInformationIcon", lambda: program(CPU_INFO)))
 HEAD = """\
 // SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-FileCopyrightText: Haiku, Inc.
 // SPDX-License-Identifier: MIT
-// The icons of five pages of Settings (owner, 31 Dec 2026; docs/ICONS.md).
-// The letter of kFontsIcon is from Haiku's FontDemo.
+// The icons of pages of Settings (owner, 31 Dec 2026; docs/ICONS.md).
+// The letter of kFontsIcon is from Haiku's FontDemo. kSystemIcon and
+// kInformationIcon are the icons of Device Manager and CPU Info: the
+// minimum image does not have those programs.
 // Written by scripts/generate-settings-page-icons.py; do not edit the bytes
 // by hand.
 """

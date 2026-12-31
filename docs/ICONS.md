@@ -362,7 +362,7 @@ Tracker shows it on the desktop and in its windows for a volume on `/dev/disk/nv
 
 ## The flat screen and Personalization
 
-The Screen program's icon is a flat screen on a stand (owner, 20 Dec 2026; `docs/design/ICON-PERSPECTIVE.md`, section 17, "F1"), in place of Haiku's CRT monitor. It is the vector_icon of `distro/rest/src/preferences/screen/Screen.rdef`, Haiku's file copied with the icon in an MIT snippet. Settings (the System category and the Display page), Information, Device Manager and Workspaces show the Screen program's icon by its signature, so they all show the flat screen.
+The Screen program's icon is a flat screen on a stand (owner, 20 Dec 2026; `docs/design/ICON-PERSPECTIVE.md`, section 17, "F1"), in place of Haiku's CRT monitor. It is the vector_icon of `distro/rest/src/preferences/screen/Screen.rdef`, Haiku's file copied with the icon in an MIT snippet. Settings (the Display page), Information, Device Manager and Workspaces show the Screen program's icon by its signature, so they all show the flat screen.
 
 The Personalization category of Settings has its own icon, F4: the same screen with a window with a yellow tab and colour swatches, in place of Haiku's Appearance glasses (`kPersonalizationIcon` in `distro/settings/personalization_icon.inc`, through the `icon` field of `kCategories` in `SettingsWindow.cpp`). The Appearance program keeps its own icon.
 
@@ -577,8 +577,10 @@ Since 31 Dec 2026 (owner, `docs/design/ICON-PERSPECTIVE.md`, section 36). Theme 
 | Connections | A network switch with two cables | `kConnectionsIcon` |
 | Discovery | A radar with the devices it found | `kDiscoveryIcon` |
 | Game controllers | A light controller | `kGameControllersIcon` |
+| Information | The processor of CPU Info; it was the pebble, as About R5 | `kInformationIcon` |
+| System (the category) | The motherboard of Device Manager; it was the screen, as Display | `kSystemIcon` |
 
-`module_page_icon()` in `SettingsWindow.cpp` draws them. The categories Network and Devices and the programs Appearance and Network keep their icons. `scripts/generate-settings-page-icons.py` writes the file; `--check` compares. Do not edit the bytes by hand.
+The last two came when the wrench went, which was all that told them apart; they are copies in Settings because the minimum image does not have those two programs. `module_page_icon()` and `kCategories` in `SettingsWindow.cpp` use them. The categories Network and Devices and the programs Appearance and Network keep their icons. `scripts/generate-settings-page-icons.py` writes the file; `--check` compares. Do not edit the bytes by hand.
 
 ## Document icons
 
