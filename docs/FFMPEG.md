@@ -118,6 +118,8 @@ The brightest light comes from the film: the smaller one of its brightest pixel 
 
 **How the add-on knows.** The curve comes from the picture. In WebM only the file names it, so `AVFormatReader` hands the colors of the file over with each packet (`PacketColors.h`). What the video itself says goes first.
 
+**The "HDR" label in MediaPlayer** (`VideoView::SetHDR()`). At the top right of an HDR film, for 4 seconds after it is opened, and in full screen again with the controls. There is no setting. `AVFormatReader` adds the bool `hdr` to what `BMediaTrack::GetMetaData()` gives, for a film in PQ or HLG. A film where only the pictures say it, and not the file or its first packets, gets no label.
+
 **An ordinary film** takes the road of before, with the same numbers. The shader for it did not change by one byte.
 
 **What it costs.** Measured on a PC that was busy with other work, for the conversion alone, without decoding; 10 bits, 4:2:0:
