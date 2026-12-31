@@ -9,8 +9,10 @@
 /*!	Which driver has an Intel card with all its screens: intel_extreme, or
 	intel_gpu_screen with Intel's own core (docs/design/GPU-LINUX-CORE.md, step
 	L4b). Both ask here, and so does intel_gpu, which shares the card with
-	intel_extreme. So they always give the same answer, in whatever order the
-	kernel loads them. Not for applications.
+	intel_extreme. Until intel_gpu_screen begins, the answer is the same in whatever
+	order the kernel loads them. From then on the card is not for the other two until
+	the computer starts again, also when that start fails: Intel's core may have left
+	the card half set up. Not for applications.
 */
 
 
@@ -32,6 +34,9 @@
 	screen shows a picture (Driver.cpp of the GPU drivers). */
 #define INTEL_SCREEN_MARK \
 	"/boot/system/settings/kernel/drivers/intel_extreme_screen_start"
+/*	A semaphore of the kernel, there from the moment that Intel's core gets the card
+	until the computer goes off. */
+#define INTEL_SCREEN_BEGUN	"intel_gpu_screen begun"
 
 
 static inline bool
@@ -79,6 +84,22 @@ intel_driver_is_loaded(const char* name)
 }
 
 
+/*!	Whether intel_gpu_screen gave the card to Intel's core in this start of the
+	computer. After a failure the add-on itself is not in memory any more.
+*/
+static inline bool
+intel_screen_was_begun()
+{
+	sem_info info;
+	int32 cookie = 0;
+	while (get_next_sem_info(B_SYSTEM_TEAM, &cookie, &info) == B_OK) {
+		if (strcmp(info.name, INTEL_SCREEN_BEGUN) == 0)
+			return true;
+	}
+	return false;
+}
+
+
 /*!	False too when the last start with it showed no picture, in safe mode, and when
 	a file is missing. Then intel_extreme has the card, as always. Turning the
 	setting off for one start lets the next one try again.
@@ -114,6 +135,15 @@ intel_maker_screen_is_wanted()
 				"r5_screen.accelerant")
 			|| (user && intel_file_is_there("/boot/system/non-packaged/add-ons/"
 				"accelerants/r5_screen.accelerant")));
+}
+
+
+/*!	Whether intel_extreme and intel_gpu have to leave the card alone. */
+static inline bool
+intel_card_is_for_screen_driver()
+{
+	return intel_driver_is_loaded(INTEL_SCREEN_DRIVER) || intel_screen_was_begun()
+		|| intel_maker_screen_is_wanted();
 }
 
 

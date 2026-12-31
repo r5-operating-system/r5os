@@ -21,7 +21,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **`amd_gpu` can sleep,** in S3 and in S0ix, with the steps of `amdgpu` in Linux's order (`r5_amdgpu_suspend()`, `r5_amdgpu_resume()`). A card of its own gets a reset before every sleep. Linux does that before S3 and takes the power away in S0ix; R5 leaves the power on there.
 - **Two kinds refuse, and say why.** Vega in S3: at the wake `amdgpu` must know whether the computer really was in S3, and R5's kernel does not tell its drivers. A processor in S0ix whose power controller the kernel does not know.
 - **The kernel's debugger lets go of the picture** before a sleep and takes it again after the wake. Memory that is held in its place is lost on a card without power. This goes for Intel's screens too.
-- **The retrace semaphore.** The new call `R5_SCREEN_WAIT_BLANK` waits for the card's own interrupt, and `r5_screen.accelerant` wakes app_server with it. It is the same for AMD and Intel. The version of these private calls is 5.
+- **The retrace semaphore.** The new call `R5_SCREEN_WAIT_BLANK` waits for the card's own interrupt, and `r5_screen.accelerant` wakes app_server with it. It is the same for AMD and Intel. The version of these private calls is 5. That call is in the core without the lock of the others, so a shutdown counts the ones under way and waits for them, for its usual 5 seconds at most.
 - **`intel-next sleep` for a test stick.** R5 that runs from a USB disk does not sleep (#5941), and on an Intel laptop the drivers of its keys, touchpad and temperature refuse as well (`docs/POWER.md`, section 6). So this lets only the card go to sleep and wake up, four times, while the computer stays on. The card keeps its power in that test. It is only in a driver that was made for a stick.
 
 **Already solved.** "A start with Intel's own screen code that showed no picture is never tried again" (#6402): `intel_maker_screen_is_wanted()` compares the versions of R5 and of the firmware since #6493, and `test-intel-share.cpp` checks it.
@@ -32,6 +32,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Tested.** On a PC, on seven made-up AMD cards (`SLEEP=1` and `SLEEP=2` of `test-linux-amdgpu.sh`). The five separate cards sleep three times in S3 and three times in S0ix, also when the computer does not get as far as S3; the two processors do that in S0ix and refuse S3. A buffer in the card's memory is the same afterwards, and a program's jobs run. No screen was on in that test. The wait for a blank is in `test-linux-screen.sh`, also while the screen goes off.
 **Not tested:** an image, QEMU, and any real computer.
+
+## 2026-12-31 - Intel: after a start with the new screen code that failed, video and the card are right
+
+- **Problem:** `intel_gpu` and `intel_gpu_screen` shared one mark for video, `intel_extreme_video_start`. After a start with Intel's own screen code that failed, `intel_gpu` had no video engine in the next start. And in the start that failed, `intel_extreme` or `intel_gpu` could take the card when the kernel asked them later, while `i915` may have left it half set up. Both were found in a review, not on a computer.
+- **What changed:** each add-on has its own mark (`video_mark` in `gpu_driver_maker`); the one of `intel_gpu_screen` is `intel_extreme_screen_video_start`. And from the moment that `i915` gets the card with the screens, a semaphore of the kernel keeps the other two away until the computer starts again. A card that `i915` refuses by its number is free at once (`intel_maker_screen.h`).
+- **Limits:** in a start that failed the screen can stay black, as before; the next start is with `intel_extreme`.
+- **Tested on a PC:** `test-intel-share.cpp` asks the question with and without the semaphore, and the drivers compile and link against Haiku's kernel. Not tested on a computer.
 
 ## 2026-12-31 - The build scripts look up the home folder themselves (#5037)
 

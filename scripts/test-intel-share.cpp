@@ -40,6 +40,7 @@
 #include <thread>
 
 const char* gRevision = "r5-10000";
+const char* gSemaphore = NULL;
 #include <vector>
 
 
@@ -1132,6 +1133,14 @@ mark_of_the_screen()
 	CHECK(intel_screen_start_failed(file));
 	unlink(file);
 	CHECK(!intel_screen_start_failed(file));
+
+	// in the start that failed nobody else gets the card
+	CHECK(!intel_card_is_for_screen_driver());
+	gSemaphore = "another one";
+	CHECK(!intel_card_is_for_screen_driver());
+	gSemaphore = INTEL_SCREEN_BEGUN;
+	CHECK(!intel_maker_screen_is_wanted() && intel_card_is_for_screen_driver());
+	gSemaphore = NULL;
 }
 
 

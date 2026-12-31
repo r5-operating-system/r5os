@@ -29,7 +29,8 @@ static r5_i915_host sHost;
 static status_t
 intel_take(gpu_driver_card* _card)
 {
-	if (!intel_maker_screen_is_wanted())
+	// once in each start of the computer
+	if (intel_screen_was_begun() || !intel_maker_screen_is_wanted())
 		return GPU_DRIVER_NOT_ITS_TURN;
 	// somebody turned the setting on while the computer runs
 	if (intel_driver_is_loaded("intel_extreme")) {
@@ -78,8 +79,15 @@ intel_start(bool video, bool screen, r5_core_card** _core)
 	// This core cannot leave the screens alone.
 	if (!screen)
 		return R5_CORE_NOT_SUPPORTED;
+	// This add-on is gone after a start that fails; the semaphore is not.
+	sem_id begun = create_sem(0, INTEL_SCREEN_BEGUN);
+	if (begun < 0)
+		return R5_CORE_NO_MEMORY;
 	sHost.video = video ? 1 : 0;
 	int answer = r5_i915_start(&sHost, _core);
+	// It has not touched the card, so intel_extreme can have it.
+	if (answer == R5_CORE_NOT_SUPPORTED)
+		delete_sem(begun);
 	// For a card that the core refuses, intel_extreme is better than the
 	// firmware's picture. So this counts as a start without a picture, and
 	// intel_extreme has the next one.
@@ -108,6 +116,7 @@ const gpu_driver_maker kMaker = {
 	"gpu/intel_extreme/0",
 	"sensors/gpu/intel_extreme/0",
 	"i915",
+	"intel_extreme_screen_video_start",
 	0x8086,
 	&kI915Core,
 	intel_take,

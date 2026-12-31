@@ -73,6 +73,9 @@ struct gpu_driver_maker {
 	const char*			sensor_node;
 	// the folder with the maker's firmware, in data/firmware
 	const char*			firmware;
+	// the file of a start with video that did not end well. Two add-ons for one card
+	// have the same name; each keeps a file of its own, or one stops the other's video
+	const char*			video_mark;
 	uint16				vendor;
 	const r5_core_ops*	ops;
 

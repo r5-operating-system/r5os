@@ -251,6 +251,20 @@ extern const char* gRevision;
 static inline const char* get_haiku_revision() { return gRevision; }
 static inline bool get_safemode_boolean(const char*, bool byDefault) { return byDefault; }
 static inline status_t get_next_image_info(int32, int32*, image_info*) { return B_BAD_VALUE; }
+// one semaphore of the kernel, or none
+#ifndef B_OS_NAME_LENGTH
+#	define B_OS_NAME_LENGTH 32
+#endif
+struct sem_info { char name[B_OS_NAME_LENGTH]; };
+extern const char* gSemaphore;
+static inline status_t
+get_next_sem_info(int32, int32* cookie, sem_info* info)
+{
+	if (gSemaphore == NULL || (*cookie)++ != 0)
+		return B_BAD_VALUE;
+	snprintf(info->name, sizeof(info->name), "%s", gSemaphore);
+	return B_OK;
+}
 static inline void* get_boot_item(const char*, size_t*) { return NULL; }
 static inline uint64 parse_expression(const char*) { return 0; }
 static inline int add_debugger_command(const char*, int (*)(int, char**), const char*) { return 0; }

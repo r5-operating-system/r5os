@@ -344,7 +344,7 @@ start_thread(void* /*data*/)
 	}
 
 	snprintf(sVideoMark, sizeof(sVideoMark),
-		"/boot/system/settings/kernel/drivers/%s_video_start", kMaker.name);
+		"/boot/system/settings/kernel/drivers/%s", kMaker.video_mark);
 	VideoStart videoStart(kMaker.name, sVideoMark, kFolders,
 		B_COUNT_OF(kFolders), kMaker.firmware, get_haiku_revision());
 
