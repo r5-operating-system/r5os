@@ -40,7 +40,8 @@ info() {
 		[ -n "$line" ] && say "INFO $line"
 	done
 }
-running() { ps | grep -q '/net_server'; }
+# [/]: grep must not find itself in the list
+running() { ps | grep -q '[/]net_server'; }
 # File with the new settings, or none. The settings change while net_server is
 # not running: an old one would act on them too.
 again() {

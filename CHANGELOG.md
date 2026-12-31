@@ -26,7 +26,7 @@ RenkuOS found two faults in how net_server reads the saved settings (#6580). Nei
 - **Not changed:** turning a card off in Settings still lasts until R5 stops. It is not written to the file.
 - **Limits:** a standard account cannot turn Wi-Fi on or off. When the lost card comes back while the other card still uses its settings, it gets the defaults, and any later change of the `interfaces` file gives it its own settings too, so both then have the same address.
 - **Test:** `scripts/net-disabled-root.sh`, with two cards (`TRTEST_NIC2` of `scripts/qemu-tracker-cleanup.py`).
-- **Tested:** the changed files compile with R5's compiler. **Not tested:** nothing ran in R5 yet. The listed networks need a computer with Wi-Fi, because QEMU has none. The switches in Settings and a card that is plugged in have no test.
+- **Tested:** the changed files compile with R5's compiler, and the script passes in QEMU: a connection that is off stays off. **Not tested:** the listed networks, which need a computer with Wi-Fi, because QEMU has none. The switches in Settings and a card that is plugged in have no test.
 
 ## 2026-12-31 - Settings, Display: a second screen gets its own sizes
 
