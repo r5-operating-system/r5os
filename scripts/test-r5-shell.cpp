@@ -1057,10 +1057,11 @@ address(Pair* pair, uint32 op)
 		in.bo_offset += 8;
 	if (random_below(40) == 0)
 		in.gpu_va = kVa + kPages * 4096ull - 4096;
-	// R5's own core has 32 of these for all files, the shell for each file.
+	// R5's own core and the shell have 32 of these for each file.
 	uint32 empty = 0;
+	const gpu_prt* prts = gpu_prt_table(gpu_vm(pair->old));
 	for (uint32 i = 0; i < kMaxPrt; i++)
-		empty += sPrt[i].live ? 1 : 0;
+		empty += prts[i].live ? 1 : 0;
 	if (!gLists && empty < kMaxPrt - 1 && random_below(5) == 0) {
 		in.handle = 0;
 		in.flags = random_below(8) == 0 ? 0 : R5_GPU_VA_PRT;
@@ -2496,12 +2497,9 @@ simple_page(R5Shell::File* file, status_t expected = B_OK)
 static void
 test_pages()
 {
-	const uint32 teams = R5Shell::Card::kFenceTeams;
 	// what the tests before this one left
-	for (uint32 i = 0; i < teams; i++) {
-		if (gCard->fFenceTeams[i].live)
-			gCard->_DropPages(&gCard->fFenceTeams[i]);
-	}
+	while (gCard->fFenceTeams != NULL)
+		gCard->_DropPages(gCard->fFenceTeams);
 	const int before = host_areas_left();
 	tHostTeam = 40;
 	R5Shell::File* file = NULL;
@@ -2551,27 +2549,42 @@ test_pages()
 	delete_area(child);
 	CHECK("two areas", host_areas_left() == before + 2);
 
-	// More programs than there are places, each with a file.
+	// Two accounts with 40 programs each: neither is in the way of the other.
+	const uint32 kPrograms = 40;
 	std::vector<R5Shell::File*> files;
-	tHostUser = 0;
-	for (uint32 i = 0; i < teams; i++) {
+	for (uint32 i = 0; i < 2 * kPrograms; i++) {
 		tHostTeam = 41 + i;
+		tHostUser = i < kPrograms ? 1000 : 1001;
 		CHECK("open", gCard->Open(&file) == B_OK);
 		simple_page(file);
 		files.push_back(file);
 	}
-	tHostTeam = 40;
-	CHECK("open", gCard->Open(&file) == B_OK);
-	simple_page(file, B_NO_MEMORY);
-	gCard->Free(files.back());
-	files.pop_back();
-	// it had another place before
-	CHECK("a new number", simple_page(file).generation > generation);
-	files.push_back(file);
-	for (R5Shell::File* each : files)
-		gCard->Free(each);
+	// The first goes on, with programs that close their file. At its limit it
+	// loses pages of its own that are not in use.
+	const uint32 kMore = 40;
+	tHostUser = 1000;
+	for (uint32 i = 0; i < kMore; i++) {
+		tHostTeam = 41 + 2 * kPrograms + i;
+		CHECK("open", gCard->Open(&file) == B_OK);
+		simple_page(file);
+		gCard->Free(file);
+	}
+	uint32 ofUser[2] = {};
+	for (R5Shell::FenceTeam* team = gCard->fFenceTeams; team != NULL;
+			team = team->next) {
+		if (team->uid == 1000 || team->uid == 1001)
+			ofUser[team->uid - 1000]++;
+	}
+	CHECK("its limit", ofUser[0] == R5Shell::Card::kMaxUserFenceTeams);
+	CHECK("not of the other", ofUser[1] == kPrograms);
+	for (uint32 i = 0; i < 2 * kPrograms; i++) {
+		tHostTeam = 41 + i;
+		simple_page(files[i]);
+		gCard->Free(files[i]);
+	}
 
 	// what ended leaves nothing
+	const uint32 teams = 2 * kPrograms + kMore;
 	for (uint32 i = 0; i <= teams; i++)
 		host_team_ends(40 + i);
 	tHostTeam = 39;

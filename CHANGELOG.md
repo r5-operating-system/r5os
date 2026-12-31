@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-31 - Bluetooth links need a full key, and small guards in the kernel, the graphics driver and USB MIDI
+
+- **Bluetooth.** A Classic link counts as encrypted only after `bluetooth_server` has read the size of its key, and the key has 16 bytes. That was already the rule for Low Energy. Otherwise the link ends, and a pairing that was busy is reported as failed in the way it always was. **Limit:** a device that can only do a shorter key no longer connects.
+- **Kernel, x86.** UMIP is on when the processor has it. When a CPU goes from a program of one account to a program of another, the kernel gives the branch predictor barrier (IBPB) first. With one person at work that never happens. Root is not counted as an account, so system services do not get the barrier.
+- **Graphics driver.**
+  - The areas without contents and the fence pages are counted per file and per account, not in one table for all programs. The shell for the makers' drivers has the same rule for its fence pages.
+  - `R5_GPU_LOG_REGS`, which writes the state of the card in the log, works only with the self-test or the debug switch on in the driver settings.
+- **USB MIDI.** Opening a port finds it and counts it under one lock, and the port stays until the last call on it has ended, also when the device is pulled out. The list of names is made under the same lock as its size. An open directly after a close can give "busy" for a moment longer than before, until the last call has ended.
+- **Tested:** the changed files compile with R5's compiler. The host tests of the GPU core and the shell pass (`test-r5-gpu`, `test-r5-rings`, `test-r5-shell`), with new cases for two accounts with 40 programs each, and for two files with their own areas. **Not tested:** no image was built and nothing was started. No radio, no MIDI device and no graphics card was used, and the cost of the barrier was not measured.
+
 ## 2026-12-30 - AMD's own driver is in the image, and on by default for one card
 
 - **What changed:** `amd_gpu` goes in the package with the kernel, made by the build of the image as `intel_gpu` is. It is on without a setting for Barcelo (`1002:15e7`), with the screens and video. The owner decided on 31 Dec, after the test on a card, that it stays the default.

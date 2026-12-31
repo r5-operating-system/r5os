@@ -839,6 +839,9 @@ LocalDeviceImpl::HandleEvent(struct hci_event_header* event, size_t size)
 	// The server's own Remote Name Requests (LocalDeviceNames.cpp).
 	if (_R5NameEvent(event))
 		return;
+	// The size of a link's key, and a new key on a link.
+	if (_KeySizeEvent(event))
+		return;
 	// The remote host features the server asked for itself.
 	if (event->ecode == HCI_EVENT_REMOTE_EXTENDED_FEATURES
 		&& event->elen >= sizeof(struct hci_ev_remote_extended_features)) {
@@ -2354,6 +2357,7 @@ LocalDeviceImpl::CreateConnection(BMessage* message)
 	// device that asks to pair again is refused as one started elsewhere.
 	rdConn->user_pairing = !reconnect;
 	rdConn->pair_reply = message->ReturnAddress();
+	rdConn->pair_waiting = false;
 	// SPDX-SnippetEnd
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -2580,7 +2584,15 @@ LocalDeviceImpl::ConnectionComplete(struct hci_ev_conn_complete* event)
 			rd->handle = event->handle;
 			rd->link_type = event->link_type;
 			rd->conn_state = RemoteDevice::CONNECTED;
-			rd->encryption_enabled = event->encrypt_mode;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// A link that is encrypted from its start counts as encrypted
+			// once the size of its key is known, as in EncryptChange().
+			rd->encryption_enabled = 0;
+			if (event->encrypt_mode != 0)
+				_ReadKeySize(rd, true);
+			// SPDX-SnippetEnd
 		}
 
 		// TODO: Review, this rDevice is leaked
@@ -2699,6 +2711,7 @@ LocalDeviceImpl::DisconnectionComplete(hci_ev_disconnection_complete_reply* even
 		rd->handle = ServerRemoteDevice::kNoHandle;
 		rd->encryption_enabled = 0;
 		rd->device_started = false;
+		_DropKeySizeRequests(event->handle);
 		// Classic HID forgets the report descriptor of this link, so a
 		// device that takes the address later starts nothing (N4 of the
 		// network audit, Dec 2026). Before the next link is accepted:
@@ -2708,8 +2721,9 @@ LocalDeviceImpl::DisconnectionComplete(hci_ev_disconnection_complete_reply* even
 			hid->LinkDown(rd->bdaddr);
 	}
 	// A pairing started here that lost its link before it ended.
-	if (rd != NULL && rd->user_pairing) {
+	if (rd != NULL && (rd->user_pairing || rd->pair_waiting)) {
 		rd->user_pairing = false;
+		rd->pair_waiting = false;
 		r5_pairing_result(false, rd->friendly_name, &rd->pair_reply,
 			rd->bdaddr);
 	}
@@ -3137,9 +3151,14 @@ LocalDeviceImpl::SimplePairingComplete(struct hci_ev_simple_pairing_complete* ev
 	// One pairing asked for here allows one confirmation: a later pairing
 	// that the other side starts is refused again.
 	ServerRemoteDevice* paired = RemoteDeviceByAddr(event->bdaddr);
-	if (paired != NULL && paired->user_pairing)
-		r5_pairing_result(event->status == BT_OK, paired->friendly_name,
-			&paired->pair_reply, event->bdaddr);
+	if (paired != NULL && paired->user_pairing) {
+		if (event->status == BT_OK)
+			_PairingWaits(paired);
+		else {
+			r5_pairing_result(false, paired->friendly_name,
+				&paired->pair_reply, event->bdaddr);
+		}
+	}
 	if (paired != NULL)
 		paired->user_pairing = false;
 	if (bdaddrUtils::Compare(fPasskeyAddress, event->bdaddr))
@@ -3194,8 +3213,7 @@ LocalDeviceImpl::AuthComplete(struct hci_ev_auth_complete* eventData, BMessage* 
 			const bool pairedHere = rd->user_pairing;
 			if (rd->user_pairing) {
 				rd->user_pairing = false;
-				r5_pairing_result(true, rd->friendly_name, &rd->pair_reply,
-					rd->bdaddr);
+				_PairingWaits(rd);
 			}
 			SetConnEncryption(rd->handle, true);
 			// On its own thread: SDP waits for the device, up to seconds
@@ -3236,10 +3254,11 @@ LocalDeviceImpl::AuthComplete(struct hci_ev_auth_complete* eventData, BMessage* 
 		// SPDX-License-Identifier: MIT
 		// A pairing started here that ended before Simple Pairing
 		// Complete (refused, or the device did not answer).
-		if (rd != NULL && rd->user_pairing) {
+		if (rd != NULL && (rd->user_pairing || rd->pair_waiting)) {
 			r5_pairing_result(false, rd->friendly_name, &rd->pair_reply,
 				rd->bdaddr);
 			rd->user_pairing = false;
+			rd->pair_waiting = false;
 		}
 		// SPDX-SnippetEnd
 		if (rd != NULL) {
@@ -3298,24 +3317,22 @@ LocalDeviceImpl::EncryptChange(struct hci_ev_encrypt_change* event)
 	if (rd == NULL)
 		return;
 
-	rd->encryption_enabled = event->encrypt;
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	// Encryption off (or failed) on a live link: Classic HID stops for it
 	// until encryption is on again (N4 of the network audit, Dec 2026).
-	if (rd->encryption_enabled == 0) {
+	if (event->status != BT_OK || event->encrypt == 0) {
+		rd->encryption_enabled = 0;
+		_DropKeySizeRequests(event->handle);
 		HIDHost* hid = ((BluetoothServer*)be_app)->GetHIDHost();
 		if (hid != NULL)
 			hid->LinkDown(rd->bdaddr);
+		return;
 	}
-	// SPDX-SnippetEnd
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-	// SPDX-License-Identifier: MIT
-	// While SDP still runs, its thread tells the profiles when it ends.
-	if (rd->encryption_enabled != 0 && !rd->sdp_running)
-		((BluetoothServer*)be_app)->NotifyServices(rd);
+
+	// On: the profiles start once the radio has told the size of the key.
+	_ReadKeySize(rd, true);
 	// SPDX-SnippetEnd
 }
 
@@ -3613,24 +3630,7 @@ LocalDeviceImpl::R5Forget(const bdaddr_t& address)
 
 	ServerRemoteDevice* rd = RemoteDeviceByAddr(address);
 	if (rd != NULL) {
-		if (rd->conn_state == RemoteDevice::CONNECTED) {
-			BMessage disconnect;
-			disconnect.AddData("bdaddr", B_ANY_TYPE, &address, sizeof(address));
-			disconnect.AddUInt8("reason", 0x13);
-			Disconnect(&disconnect);
-		}
-		rd->link_key = LinkKeyUtils::NullKey();
-		rd->user_pairing = false;
-		// That disconnection finds no record, so it cannot tell Classic HID
-		// that the link went: done here, and the report descriptor and the
-		// joystick of the forgotten device go now (G4 of #5516).
-		HIDHost* hid = ((BluetoothServer*)be_app)->GetHIDHost();
-		if (hid != NULL)
-			hid->LinkDown(address);
-		// Out of the list and the saved file, and freed: a disconnection
-		// still on its way finds no record by its handle.
-		RemoveRemoteDevice(rd);
-		SaveRemoteDevices();
+		_ForgetClassic(rd, 0x13);
 		forgotten = true;
 	}
 	if (forgotten) {
@@ -3638,6 +3638,246 @@ LocalDeviceImpl::R5Forget(const bdaddr_t& address)
 			" forgotten", GetID());
 	}
 	return forgotten;
+}
+
+
+/*!	Ends the link of \a rd with \a reason (Core 6.0, Vol 1, Part F), and
+	drops the device, which is freed here.
+*/
+void
+LocalDeviceImpl::_ForgetClassic(ServerRemoteDevice* rd, uint8 reason)
+{
+	const bdaddr_t address = rd->bdaddr;
+	if (rd->conn_state == RemoteDevice::CONNECTED) {
+		_DropKeySizeRequests(rd->handle);
+		BMessage disconnect;
+		disconnect.AddData("bdaddr", B_ANY_TYPE, &address, sizeof(address));
+		disconnect.AddUInt8("reason", reason);
+		Disconnect(&disconnect);
+	}
+	// That disconnection finds no record, so it cannot tell Classic HID
+	// that the link went: done here, and the report descriptor and the
+	// joystick of the forgotten device go now (G4 of #5516).
+	HIDHost* hid = ((BluetoothServer*)be_app)->GetHIDHost();
+	if (hid != NULL)
+		hid->LinkDown(address);
+	// Out of the list and the saved file, and freed: a disconnection
+	// still on its way finds no record by its handle.
+	RemoveRemoteDevice(rd);
+	SaveRemoteDevices();
+}
+
+
+// #pragma mark - the key of an encrypted link
+
+
+// The radio answers at once; the pulse looks every 5 seconds.
+static const bigtime_t kKeySizeTimeout = 5000000;
+// From the end of a pairing to an encrypted link: a few HCI commands. The
+// device may take its LMP response timeout of 30 seconds (Core 6.0, Vol 2,
+// Part C, 2.5) for an answer.
+static const bigtime_t kPairingTimeout = 30000000;
+
+
+/*!	Asks the radio for the size of the key of this link (Core 6.0, Vol 4,
+	Part E, 7.5.7; every BR/EDR radio has the command). With a full key the
+	link counts as encrypted, and with \a startServices the profiles start;
+	otherwise the link ends.
+*/
+void
+LocalDeviceImpl::_ReadKeySize(ServerRemoteDevice* rd, bool startServices)
+{
+	const uint16 opcode = PACK_OPCODE(OGF_STATUS_PARAM,
+		R5_OCF_READ_ENCRYPTION_KEY_SIZE);
+	const uint8 command[3 + 2] = { (uint8)opcode, (uint8)(opcode >> 8), 2,
+		(uint8)rd->handle, (uint8)(rd->handle >> 8) };
+
+	KeySizeRequest request;
+	request.handle = rd->handle & 0x0fff;
+	request.startServices = startServices;
+	request.deadline = system_time() + kKeySizeTimeout;
+	// Not sent: the next pulse ends the link, because the callers still use
+	// rd, which _KeySizeRead() may free.
+	if (R5IssueCommand(command, sizeof(command)) != B_OK)
+		request.deadline = 0;
+	fKeySizeRequests.push_back(request);
+}
+
+
+void
+LocalDeviceImpl::_DropKeySizeRequests(uint16 handle)
+{
+	for (size_t i = 0; i < fKeySizeRequests.size(); i++) {
+		// The place in the row stays: the answer still comes.
+		if (fKeySizeRequests[i].handle == (handle & 0x0fff))
+			fKeySizeRequests[i].handle = ServerRemoteDevice::kNoHandle;
+	}
+}
+
+
+bool
+LocalDeviceImpl::_KeySizeEvent(const struct hci_event_header* event)
+{
+	const uint8* data = (const uint8*)(event + 1);
+	const uint16 expected = PACK_OPCODE(OGF_STATUS_PARAM,
+		R5_OCF_READ_ENCRYPTION_KEY_SIZE);
+	uint8 status;
+	uint8 keySize = 0;
+
+	switch (event->ecode) {
+		case HCI_EVENT_CMD_COMPLETE:
+			// number of commands, opcode, status, handle, key size
+			if (event->elen < 4 || (data[1] | (data[2] << 8)) != expected)
+				return false;
+			status = data[3];
+			if (event->elen >= 7)
+				keySize = data[6];
+			else if (status == BT_OK)
+				status = BT_ERROR;
+			break;
+
+		case HCI_EVENT_CMD_STATUS:
+			// status, number of commands, opcode: refused, or no answer
+			if (event->elen < 4 || (data[2] | (data[3] << 8)) != expected)
+				return false;
+			status = data[0] != BT_OK ? data[0] : (uint8)BT_ERROR;
+			break;
+
+		case R5_HCI_EVENT_ENCRYPTION_KEY_REFRESH:
+		{
+			// status, handle. LE links have handles of their own.
+			if (event->elen < 3)
+				return false;
+			ServerRemoteDevice* rd = RemoteDeviceByHandle(
+				(data[1] | (data[2] << 8)) & 0x0fff);
+			if (rd == NULL)
+				return false;
+			// A new key while encryption stays on: the profiles go on, but
+			// this key must have its full size too.
+			if (data[0] == BT_OK)
+				_ReadKeySize(rd, rd->encryption_enabled == 0);
+			return true;
+		}
+
+		default:
+			return false;
+	}
+
+	if (fKeySizeRequests.empty())
+		return false;
+	// The question this answers: the first one for the link it names, or
+	// the oldest when it names none.
+	size_t index = 0;
+	if (event->ecode == HCI_EVENT_CMD_COMPLETE && event->elen >= 6) {
+		const uint16 handle = (data[4] | (data[5] << 8)) & 0x0fff;
+		while (index < fKeySizeRequests.size()
+			&& fKeySizeRequests[index].handle != handle)
+			index++;
+		if (index == fKeySizeRequests.size()) {
+			// A link that ended, or an answer that came too late.
+			if (fKeySizeRequests.front().handle
+					== ServerRemoteDevice::kNoHandle)
+				fKeySizeRequests.erase(fKeySizeRequests.begin());
+			return true;
+		}
+	}
+	const KeySizeRequest request = fKeySizeRequests[index];
+	fKeySizeRequests.erase(fKeySizeRequests.begin() + index);
+	_KeySizeRead(request.handle, status, keySize, request.startServices);
+	return true;
+}
+
+
+void
+LocalDeviceImpl::_KeySizeRead(uint16 handle, uint8 status, uint8 keySize,
+	bool startServices)
+{
+	ServerRemoteDevice* rd = RemoteDeviceByHandle(handle);
+	if (rd == NULL) {
+		// The link ended, or encryption went off, before the answer.
+		return;
+	}
+
+	if (status != BT_OK || keySize < R5_ENCRYPTION_KEY_SIZE) {
+		syslog(LOG_NOTICE, "bluetooth_server: link refused: encryption key "
+			"of %u bytes (%#x)", keySize, status);
+		_RefuseLink(rd);
+		return;
+	}
+
+	syslog(LOG_INFO, "bluetooth_server: encryption key of %u bytes", keySize);
+	rd->encryption_enabled = 1;
+	if (rd->pair_waiting) {
+		rd->pair_waiting = false;
+		r5_pairing_result(true, rd->friendly_name, &rd->pair_reply,
+			rd->bdaddr);
+	}
+	// While SDP still runs, its thread tells the profiles when it ends.
+	if (startServices && !rd->sdp_running)
+		((BluetoothServer*)be_app)->NotifyServices(rd);
+}
+
+
+/*!	Ends a link that may not be used. A pairing started here ends as one that
+	did not work, and its key is not kept; \a rd is freed then. A device that
+	was paired before stays paired.
+*/
+void
+LocalDeviceImpl::_RefuseLink(ServerRemoteDevice* rd)
+{
+	rd->encryption_enabled = 0;
+	if (rd->user_pairing || rd->pair_waiting) {
+		rd->user_pairing = false;
+		rd->pair_waiting = false;
+		r5_pairing_result(false, rd->friendly_name, &rd->pair_reply,
+			rd->bdaddr);
+		_ForgetClassic(rd, BT_AUTHENTICATION_FAILURE);
+		return;
+	}
+
+	_DropKeySizeRequests(rd->handle);
+	HIDHost* hid = ((BluetoothServer*)be_app)->GetHIDHost();
+	if (hid != NULL)
+		hid->LinkDown(rd->bdaddr);
+	BMessage disconnect;
+	const bdaddr_t address = rd->bdaddr;
+	disconnect.AddData("bdaddr", B_ANY_TYPE, &address, sizeof(address));
+	disconnect.AddUInt8("reason", BT_AUTHENTICATION_FAILURE);
+	Disconnect(&disconnect);
+}
+
+
+void
+LocalDeviceImpl::_PairingWaits(ServerRemoteDevice* rd)
+{
+	rd->pair_waiting = true;
+	rd->pair_deadline = system_time() + kPairingTimeout;
+}
+
+
+void
+LocalDeviceImpl::R5EncryptionPulse()
+{
+	const bigtime_t now = system_time();
+	for (size_t i = 0; i < fKeySizeRequests.size();) {
+		const KeySizeRequest request = fKeySizeRequests[i];
+		if (now <= request.deadline) {
+			i++;
+			continue;
+		}
+		fKeySizeRequests.erase(fKeySizeRequests.begin() + i);
+		_KeySizeRead(request.handle, BT_ERROR, 0, request.startServices);
+	}
+
+	// From the end: a refused pairing leaves the list.
+	for (int32 i = fRemoteDevicesList.CountItems() - 1; i >= 0; i--) {
+		ServerRemoteDevice* rd = fRemoteDevicesList.ItemAt(i);
+		if (rd->pair_waiting && now > rd->pair_deadline) {
+			syslog(LOG_NOTICE, "bluetooth_server: the paired device's link "
+				"was not encrypted in time");
+			_RefuseLink(rd);
+		}
+	}
 }
 
 

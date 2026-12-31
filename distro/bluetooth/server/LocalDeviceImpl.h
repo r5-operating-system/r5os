@@ -71,6 +71,11 @@ struct ServerRemoteDevice
 	// a HID device that reconnects by itself does. Its HID channels are
 	// then its own to open (HIDHost::DeviceReady()).
 	bool				device_started = false;
+	// A pairing started here has its key; the person hears that it worked
+	// once the link is encrypted with a full key (_KeySizeRead()), and at
+	// the latest at this time that it did not.
+	bool				pair_waiting = false;
+	bigtime_t			pair_deadline = 0;
 	// SPDX-SnippetEnd
 	BMessage			services;
 };
@@ -171,6 +176,9 @@ public:
 	// not been answered in time is cancelled (every 5 s, from the server's
 	// pulse).
 	void				R5NamePulse();
+	// Ends a pairing whose link did not get encrypted in time, and a link
+	// whose key size the radio did not tell (from the same pulse).
+	void				R5EncryptionPulse();
 	// SDP ended for a device (BluetoothServer::_SDPThread()): its records,
 	// kept in the saved file while it is paired.
 	void				R5SetServices(ServerRemoteDevice* rd,
@@ -234,6 +242,24 @@ private:
 	bdaddr_t			fRemoteIOAddress;
 	uint8				fRemoteIOCapability;
 	void				_ReadRemoteHostFeatures(uint16 handle);
+
+	// The size of the key of an encrypted Classic link. The radio answers
+	// in the order of the questions.
+	struct KeySizeRequest {
+		uint16			handle;
+		bool			startServices;
+		bigtime_t		deadline;
+	};
+	std::vector<KeySizeRequest> fKeySizeRequests;
+	void				_ReadKeySize(ServerRemoteDevice* rd,
+							bool startServices);
+	void				_DropKeySizeRequests(uint16 handle);
+	bool				_KeySizeEvent(const struct hci_event_header* event);
+	void				_KeySizeRead(uint16 handle, uint8 status,
+							uint8 keySize, bool startServices);
+	void				_RefuseLink(ServerRemoteDevice* rd);
+	void				_ForgetClassic(ServerRemoteDevice* rd, uint8 reason);
+	void				_PairingWaits(ServerRemoteDevice* rd);
 	bool				_TakeFeatureHandle(uint16 handle);
 
 	// Step 7c (LocalDeviceVoice.cpp): one voice link per radio.
