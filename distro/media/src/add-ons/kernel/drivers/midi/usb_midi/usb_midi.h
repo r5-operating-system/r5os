@@ -209,13 +209,17 @@ extern bool usbmidi_port_list_changed;
 extern void add_port_info(usbmidi_port_info* port);
 extern void remove_port_info(usbmidi_port_info* port);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/* only with usbmidi_port_list_lock held */
 extern usbmidi_port_info* search_port_info(const char* name);
+// SPDX-SnippetEnd
 
 extern int find_free_device_number(void);
 
 extern char** usbmidi_port_names;
 
-extern void alloc_port_names(void);
 extern void free_port_names(void);
 extern void rebuild_port_names(void);
 

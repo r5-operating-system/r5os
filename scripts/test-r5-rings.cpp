@@ -1242,34 +1242,48 @@ test_fence_pages()
 	delete_area(child);
 	CHECK("two areas", host_areas_left() == before + 2);
 
-	/* More programs than there are entries. The last one keeps its file. */
+	/* Two accounts with 40 programs each: neither is in the way of the other. */
 	const uint32 before7 = map.generation;
-	gpu_client* files[kFenceTeams];
+	const uint32 kPrograms = 40;
+	gpu_client* files[2 * kPrograms];
 	r5_gpu_fence_page_map kept;
-	for (uint32 i = 0; i < kFenceTeams; i++) {
+	for (uint32 i = 0; i < 2 * kPrograms; i++) {
 		tHostTeam = 20 + i;
+		tHostUser = i < kPrograms ? 1000 : 1001;
 		files[i] = open_file();
 		CHECK("each has one", files[i] != NULL
 			&& fence_page(files[i], &kept) == B_OK);
 	}
-	tHostTeam = 19;
-	client = open_file();
-	CHECK("all are used", fence_page(client, &map) == B_NO_MEMORY);
-	tHostTeam = 20;
-	close_file(files[0]);
-	tHostTeam = 19;
-	CHECK("one is not", fence_page(client, &map) == B_OK);
+	/* The first account goes on, with programs that close their file. At its
+	 * limit it loses entries of its own that are not in use. */
+	tHostUser = 1000;
+	const uint32 kMore = 40;
+	for (uint32 i = 0; i < kMore; i++) {
+		tHostTeam = 20 + 2 * kPrograms + i;
+		client = open_file();
+		CHECK("one more", client != NULL && fence_page(client, &map) == B_OK);
+		close_file(client);
+	}
+	uint32 ofUser[2] = {};
+	for (gpu_fence_team* team = sFenceTeams; team != NULL; team = team->next) {
+		if (team->uid == 1000 || team->uid == 1001)
+			ofUser[team->uid - 1000]++;
+	}
+	CHECK("its limit", ofUser[0] == kMaxUserFenceTeams);
+	CHECK("not of the other", ofUser[1] == kPrograms);
 	area_info info;
-	CHECK("in use stays", fence_page(files[kFenceTeams - 1], &map)
-		== B_NOT_ALLOWED && get_area_info(kept.area, &info) == B_OK);
-	close_file(client);
-	for (uint32 i = 1; i < kFenceTeams; i++)
+	CHECK("in use stays", get_area_info(kept.area, &info) == B_OK);
+	for (uint32 i = 0; i < 2 * kPrograms; i++) {
+		tHostTeam = 20 + i;
+		tHostUser = i < kPrograms ? 1000 : 1001;
+		CHECK("still has it", fence_page(files[i], &map) == B_OK);
 		close_file(files[i]);
+	}
+	tHostUser = 1000;
 
 	/* Programs that ended leave nothing. */
-	for (uint32 i = 0; i < kFenceTeams; i++)
+	for (uint32 i = 0; i < 2 * kPrograms + kMore; i++)
 		host_team_ends(20 + i);
-	host_team_ends(19);
 	tHostTeam = 7;
 	client = open_file();
 	CHECK("again", client != NULL && fence_page(client, &map) == B_OK);
@@ -1394,6 +1408,19 @@ test_empty_areas()
 	CHECK("a hole", address(client, R5_GPU_VA_CLEAR, 0, 10, 1) == B_OK);
 	CHECK("it is still taken", address(client, R5_GPU_VA_MAP, bo.handle, 8, 2)
 		!= B_OK);
+
+	// all rows of this file in use: another file has its own
+	CHECK("empty", address(client, R5_GPU_VA_CLEAR, 0, 0, 60) == B_OK);
+	for (uint32 i = 0; i < kMaxPrt; i++)
+		CHECK("rows", address(client, R5_GPU_VA_MAP, 0, 2 * i, 1) == B_OK);
+	CHECK("no row", address(client, R5_GPU_VA_MAP, 0, 2 * kMaxPrt, 1) != B_OK);
+	gpu_client* other = open_file();
+	CHECK("open", other != NULL);
+	CHECK("its own rows", address(other, R5_GPU_VA_MAP, 0, 2, 1) == B_OK
+		&& gpu_prt_covers(gpu_vm(other), kVa + 2 * 4096, 4096)
+		&& !gpu_prt_covers(gpu_vm(other), kVa + 4 * 4096, 4096));
+	close_file(other);
+	CHECK("they stay", gpu_prt_covers(gpu_vm(client), kVa + 2 * 4096, 4096));
 	close_file(client);
 	return 0;
 }

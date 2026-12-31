@@ -16,6 +16,48 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 - `docs/design/HDR.md`: how R5 can show the whole desktop in HDR on an HDR screen, with a switch and a brightness slider for each screen, as the owner chose. It has one way of working for all AMD and Intel cards, where colours are mixed, what each part of the desktop does, an ordinary screen beside an HDR one, the cost as far as it can be counted, the ways back to an ordinary picture, what programs get, and the steps with their risks. Nothing in the image changes. The facts about cards were read in Linux 7.3.11, in files with a free licence; no card was tested.
 
+## 2026-12-31 - r5servo 0.9.0-7: the engine no longer names the build folder
+
+- `libr5servo.so` contained the path of the folder it was built in. servo-haiku's `scripts/build-r5servo.sh` now maps that folder to a fixed name (servo-haiku PR 8). The engine itself is the same.
+- `distro/servo/servo-haiku.ref`, `r5servo.sha256` and the package lists point to the new release. `distro/servo/BUILD.md` names a link the build needs.
+- **Tested:** the old path is in no file of the package, and the downloaded release has the recorded sha256. An image with it started in QEMU and Aomi showed web pages. Not tested on a real computer.
+
+## 2026-12-31 - HDR films look right on an ordinary screen
+
+- **Problem:** a film in HDR (PQ or HLG, with the colors of BT.2020) was shown as if it were an ordinary film: gray, dull and with weak colors.
+- **What changed:** the FFmpeg add-on converts it: the curve, the brightness and the colors, as the ITU texts BT.2100, BT.2390, BT.2407 and BT.2408 describe. The brightness follows the film's own numbers, or 1000 cd/m2 when it has none. It works the conversion out once for each film, as a table of 65 x 65 x 65 colors. The processor uses that table, and so does the graphics card when `BVideoView` shows the film. There is nothing in it for one maker of cards.
+- **WebM:** there often only the file says that a film is HDR. `AVFormatReader` (now a file of R5's) hands that on to the decoder.
+- **Ordinary films** keep their road and their numbers.
+- **Cost on the processor**, on a busy PC, without decoding: 6 ms for a 1080p picture and 25 ms for a 4K one with four threads or more; 20 and 86 ms with one. An ordinary film takes 4 and 17 ms. **4K with 50 or 60 pictures a second is too slow this way:** MediaPlayer leaves pictures out and the audio goes on.
+- **Licence:** R5's own code, MIT. FFmpeg 8's own conversion (LGPL-2.1-or-later) was measured and not taken: 7.5 to 9 s of processor time before a film starts, and FFmpeg 6 does not have it.
+- **Limits:** no HDR on an HDR screen yet. The information for each scene of HDR10+ and Dolby Vision is not read, and Dolby Vision profile 5 still has wrong colors. Between the places of the table a color can be a little off; the numbers are in `docs/FFMPEG.md`, "HDR films".
+- **Found on the way, repaired:** `scripts/test-media-encoder.sh` did not compile since #6516, because its stand-ins for Haiku's headers lacked what that change uses.
+- **Tested on a PC only:** `scripts/test-hdr-colors.cpp` compares the table with the formulas and the fast code with the plain code. `scripts/test-media-encoder.sh` ran with FFmpeg 8.1.4 (also with video decoding on Vulkan, by the processor) and with 6.1.5: 36 kinds of HDR picture were at most 1 of 255 apart between the two roads, at most 3 off FFmpeg's own curves, and an ordinary film had exactly the numbers of libswscale. R5's compiler builds the changed files with the warnings of the add-on as errors. **Not tested:** nothing ran in R5 itself, no real film and no real graphics card. That `AVFormatReader` reads the colors of a WebM file was compiled, not run.
+
+## 2026-12-31 - Only the system tells input_server which devices there are
+
+input_server looks at who sent a message, or at the disk, before it acts on it. Until now a few internal messages were taken as they came.
+
+- **Devices that come and go.** A message of `BPathMonitor` now only means "look again". input_server reads the device folders itself (`DeviceFolders.h`) and tells the keyboard, mouse and tablet add-ons what is really different, each device once: an add-on opens a device again when it hears of it a second time.
+- **Add-ons in the system folders.** The kernel's message about a changed folder now only means "look again". input_server reads the folders itself at the next pulse and loads or unloads what is really different. A file that appears while its folder is being read is loaded once.
+- **The keyboard's number, the end of the server and the return of app_server.** The number comes only from the keyboard add-on, which marks its message. input_server, its add-on manager and the screen saver filter do not end on a message. input_server registers with app_server again only when the one it knew is gone.
+- **The screen saver filter** asks the registrar whether the screen saver runs.
+- **`BPathMonitor` (in `libbe`)** checks that an entry is really gone before it reports it as removed, as it already did for a new one. `PathMonitor.cpp` is now R5's copy of Haiku's file, with this one change.
+
+**Mistake, fixed before the merge.** The first version let the kernel name the sender of the `BPathMonitor` messages, through a port of their own (`r5_admin_proxy_start()`). In QEMU a USB keyboard or mouse that was connected after the start then did not work. `BPathMonitor` runs inside input_server, and `BMessage` puts a message for a handler of the same team straight into its queue, past every port, so all of them were refused. The other servers with such a port do not depend on it for messages to a handler of their own. The texts about the port proxy (`R5Admin.h`, `docs/LIBR5.md`, R5Book) now say this.
+
+**Tested.** The changed source files compile with R5's compiler, and `scripts/test-input-devices.cpp` runs the comparison of the folders on the host. This version has not been started yet: a mouse and a keyboard that are connected later, an add-on that is put in the folder or taken out, and the screen saver still have to be tried.
+
+## 2026-12-31 - Bluetooth links need a full key, and small guards in the kernel, the graphics driver and USB MIDI
+
+- **Bluetooth.** A Classic link counts as encrypted only after `bluetooth_server` has read the size of its key, and the key has 16 bytes. That was already the rule for Low Energy. Otherwise the link ends, and a pairing that was busy is reported as failed in the way it always was. Only a key that this pairing made is dropped then: a device that was paired before stays paired. When the device starts encryption itself, before the authentication has ended here, the pairing is reported as done at once. **Limits:** a device that can only do a shorter key no longer connects. The command that tells the size came with Bluetooth Core 3.0 + HS. An older radio does not have it in its list of commands (octet 20, bit 4): its links are allowed without the check, and the log says so once. A radio that has the command in its list but answers it with an error gets no encrypted Classic link. Linux has an exception for one such radio (Actions ATS2851), R5 has none.
+- **Kernel, x86.** UMIP is on when the processor has it. When a CPU goes from a program of one account to a program of another, the kernel gives the branch predictor barrier (IBPB) first. That includes a program that changes its account while it runs, as Sign in and `launch_daemon` do. With one person at work it never happens. Root is not counted as an account, so system services do not get the barrier. **Limits:** with UMIP on, a program that uses SGDT, SIDT, SLDT, SMSW or STR stops with an error, and there is no switch for it in safe mode (#6581).
+- **Graphics driver.**
+  - The areas without contents and the fence pages are counted per file and per account, not in one table for all programs. The shell for the makers' drivers has the same rule for its fence pages.
+  - `R5_GPU_LOG_REGS`, which writes the state of the card in the log, works only with the self-test or the debug switch on in the driver settings.
+- **USB MIDI.** Opening a port finds it and counts it under one lock, and the port stays until the last call on it has ended, also when the device is pulled out. The list of names is made under the same lock as its size. An open directly after a close can give "busy" for a moment longer than before, until the last call has ended.
+- **Tested:** the changed files compile with R5's compiler. The host tests of the GPU core and the shell pass (`test-r5-gpu`, `test-r5-rings`, `test-r5-shell`), with new cases for two accounts with 40 programs each, and for two files with their own areas. A new host test (`test-bt-link-key`) tries the orders of the Bluetooth events: a new pairing, a PIN, a device that was paired before, and a device that starts encryption first. **Not tested:** no image was built and nothing was started. No radio, no MIDI device and no graphics card was used, and the cost of the barrier was not measured.
+
 ## 2026-12-31 - A safe way around seven faults of Lunar Lake and Arc B, off by default
 
 **No real card has run this, and the cards stay off.** The driver `intel_xe` is not in the image, and R5 has no computer with one of these cards ([#6398](https://github.com/r5-operating-system/r5os/issues/6398)).

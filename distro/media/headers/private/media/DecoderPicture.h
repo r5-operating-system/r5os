@@ -95,6 +95,16 @@ struct decoder_picture {
 	void*		cookie;
 	void		(*put_add_on)(void* addOn);
 	void*		add_on;
+
+	// For an HDR film, else NULL. Then the matrix does not make a color but the
+	// place of one in this table: 0 to 1 for "table_size" places in each
+	// direction, the first one next to each other. Between places it is the
+	// mean. Each has blue, green, red and alpha, and "table_one" is 1.
+	const int16* table;
+	uint32		table_size;
+	uint32		table_one;
+	int64		table_number;
+		// each table has another one
 };
 
 struct decoder_picture_request {
