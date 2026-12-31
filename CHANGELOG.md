@@ -15,8 +15,8 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 ## 2026-12-31 - The headers and libraries to build a program are part of R5 (#6609)
 
 - **Problem:** `pkgman install haiku_devel` said "Name not found". The installation medium did have `haiku_devel` and `makefile_engine`, in `/boot/_packages_`, but R5's installer does not offer that folder and does not copy it, and no package source has them.
-- **What changed:** both are installed packages of the regular image (the owner, 31 Dec 2026), with `make` and `mkdepend`, which `makefile_engine` asks for. Together about 5 MB. They have to be of the same build as the system; an R5 update already brings every package of the build.
-- **Limits:** the compiler still comes from HaikuPorts (`sudo pkgman install gcc`), and it does not work on R5 before #6615 is repaired. The minimum image does not have them. The copies in `_packages_`, with GCC 13.3 and binutils, are still on the medium.
+- **What changed:** both are installed packages of the regular image (the owner, 31 Dec 2026), with `make` and `mkdepend`, which `makefile_engine` asks for. They moved from `_packages_` (`OptionalPackages`): with a package in both places, the check at the end of `build_haiku_image` stops the build, which happened in the first try. Together about 5 MB. They have to be of the same build as the system; an R5 update already brings every package of the build.
+- **Limits:** the compiler still comes from HaikuPorts (`sudo pkgman install gcc`), and it does not work on R5 before #6615 is repaired. The minimum image does not have them. GCC 13.3 and binutils are still in `_packages_` on the medium.
 - **Tested:** not yet; with the next image.
 
 ## 2026-12-31 - Settings, Display: a second screen gets its own sizes

@@ -120,22 +120,33 @@ if [ IsOptionalHaikuImagePackageAdded DevelopmentBase ] {
 
 # DevelopmentMin
 if [ IsOptionalHaikuImagePackageAdded DevelopmentMin ] {
-	AddPackageFilesToHaikuImage _packages_
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+	# Active in R5 (owner, 31 Dec 2026, #6609), not in _packages_: the headers,
+	# libraries and makefile engine have to be of the same build as the system.
+	# In both places build_haiku_image refuses the image.
+	AddPackageFilesToHaikuImage system packages
 		:
 		haiku_devel.hpkg
 		haiku_$(TARGET_PACKAGING_ARCHS[2-])_devel.hpkg
 		:
 		nameFromMetaInfo
 		;
+# SPDX-SnippetEnd
 
 	if $(HAIKU_IS_BOOTSTRAP) != 1 {
-		AddPackageFilesToHaikuImage _packages_
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+		AddPackageFilesToHaikuImage system packages
 			:
 			makefile_engine.hpkg
 			:
 			nameFromMetaInfo
 			;
-		AddHaikuImageDisabledPackages make mkdepend ;
+		AddHaikuImageSystemPackages make mkdepend ;
+# SPDX-SnippetEnd
 		AddHaikuImageSourcePackages make ;
 	}
 }
