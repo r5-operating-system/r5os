@@ -76,8 +76,8 @@ copyrights {
 	"2010 Axel Dörfler"
 }
 provides {
-	wpa_supplicant = 2.11.r5.9
-	cmd:wpa_supplicant = 2.11.r5.9
+	wpa_supplicant = 2.11.r5.10
+	cmd:wpa_supplicant = 2.11.r5.10
 }
 requires {
 	haiku

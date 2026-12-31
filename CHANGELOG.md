@@ -20,6 +20,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Limits:** a program of root that writes to the device by itself is not stopped. Shrinking is not in the installer's screens yet, so nobody can start it today.
 - **Tested:** the changed files compile with R5's compiler. A new host test (`scripts/test-ntfs-shrink.cpp`, 45 checks) runs the steps with a made-up `ntfsresize`: held in every step, free afterwards and after a step that fails, nothing started without a hold, held until the end when the installer is killed, `ntfsresize` then does all its work, and nothing is written when another disk got the name. **Not tested:** the hold in the kernel. `installer-check --hold` and `scripts/installer-next-to-guest.sh` do that in QEMU.
 
+## 2026-12-31 - Four of our own packages, built again without the build folder
+
+- **Problem:** `vulkan_loader`, `vulkan_tools`, `wpa_supplicant` and `pdfium_devel` were built before #6564 took the folder of the build out of the programs. They still named it, and `PDFTranslator` in the system package with them.
+- **What changed:** new versions from the same sources and options, with only that folder gone: `vulkan_loader` 1.4.367-6, `vulkan_tools` 1.4.367-4 (from 1.4.367-3, which has no vkcube yet), `wpa_supplicant` 2.11.r5.10-1 and `pdfium_devel` 8206.0-2.
+- **Found on the way, repaired:** a new pin of `pdfium_devel` or Skia did nothing on a computer that had built before. `pin-mesa-packages.sh` unpacked the library only when there was none, so the old one stayed in use. It now remembers which version it unpacked and does that again after a change.
+- **Mesa 26.3.2-17** goes in too: on Intel a shader that writes into a buffer from outside keeps out of the L3 cache (`haiku-anv-outside-write.patch`). Without that, short streaks of old picture stayed on the screen when the card renders straight into it (boot 62, #5649, #6493). What it costs in speed on Intel was not measured.
+- **Limits:** the packages do not say how they differ on the inside; nothing about what they do should change.
+
 ## 2026-12-31 - Appsolutely: Atomic Tanks
 
 - **What changed:** Atomic Tanks 1.0 is in the store, a new version of a BeOS game of 2000 (r5-apps pull request 27). What's new has a section (build 10134), which also names AMD's own driver (#6551).

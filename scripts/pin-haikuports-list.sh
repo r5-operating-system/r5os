@@ -30,11 +30,11 @@ text = path.read_text(encoding="utf-8")
 # Every revision becomes this branch's, up or down (#5248), before the
 # older 25.3.6 steps below look at it. Mesa 22 is handled below.
 MESA26 = (
-    (r"\tmesa-(?!22\.)[0-9][0-9.]*-[0-9]+\n", "mesa-26.3.2-16"),
+    (r"\tmesa-(?!22\.)[0-9][0-9.]*-[0-9]+\n", "mesa-26.3.2-17"),
     (r"\tmesa_devel-(?!22\.)[0-9][0-9.]*-[0-9]+\n", "mesa_devel-26.3.2-1"),
-    (r"\tmesa_lavapipe-[0-9][0-9.]*-[0-9]+\n", "mesa_lavapipe-26.3.2-16"),
-    (r"\tmesa_radv-[0-9][0-9.]*-[0-9]+\n", "mesa_radv-26.3.2-16"),
-    (r"\tmesa_anv-[0-9][0-9.]*-[0-9]+\n", "mesa_anv-26.3.2-16"),
+    (r"\tmesa_lavapipe-[0-9][0-9.]*-[0-9]+\n", "mesa_lavapipe-26.3.2-17"),
+    (r"\tmesa_radv-[0-9][0-9.]*-[0-9]+\n", "mesa_radv-26.3.2-17"),
+    (r"\tmesa_anv-[0-9][0-9.]*-[0-9]+\n", "mesa_anv-26.3.2-17"),
     (r"\tlibdrm-[0-9][0-9.]*-[0-9]+\n", "libdrm-2.4.134-14"),
     (r"\tllvm[0-9]+_runtime-[0-9][0-9.]*-[0-9]+\n", "llvm23_runtime-23.1.6-1"),
 )
@@ -52,13 +52,13 @@ new = (
     "\tlibglvnd-1.7.0-1\n"
     "\tllvm23_runtime-23.1.6-1\n"
     "\tlibdrm-2.4.134-14\n"
-    "\tmesa-26.3.2-16\n"
+    "\tmesa-26.3.2-17\n"
     "\tmesa_devel-26.3.2-1\n"
-    "\tmesa_lavapipe-26.3.2-16\n"
-    "\tmesa_radv-26.3.2-16\n"
-    "\tmesa_anv-26.3.2-16\n"
-    "\tvulkan_loader-1.4.367-5\n"
-    "\tvulkan_tools-1.4.367-2\n"
+    "\tmesa_lavapipe-26.3.2-17\n"
+    "\tmesa_radv-26.3.2-17\n"
+    "\tmesa_anv-26.3.2-17\n"
+    "\tvulkan_loader-1.4.367-6\n"
+    "\tvulkan_tools-1.4.367-4\n"
     "\tvulkanteapot-1.0.0-9\n"
 )
 if old in text:
@@ -69,11 +69,11 @@ elif "\tmesa-25.3.6-1\n" in text and "\tmesa_zink-25.3.6-1\n" not in text:
         "\tlibdrm-2.4.124-7\n\tmesa_zink-25.3.6-1\n\tmesa_radv-25.3.6-14\n",
         1,
     )
-elif "\tvulkan_tools-1.4.367-2\n" not in text and "\tvulkan_tools-1.4.367-1\n" not in text:
-    anchor = "\tvulkan_loader-1.4.367-5\n"
+elif "\tvulkan_tools-1.4.367-" not in text:
+    anchor = "\tvulkan_loader-1.4.367-6\n"
     if anchor not in text:
         sys.exit("mesa pin block not found")
-    text = text.replace(anchor, anchor + "\tvulkan_tools-1.4.367-2\n", 1)
+    text = text.replace(anchor, anchor + "\tvulkan_tools-1.4.367-4\n", 1)
 text = text.replace("\tmesa_zink-25.3.6-1\n", "\tmesa-25.3.6-7\n")
 text = text.replace("\tmesa-25.3.6-2\n", "\tmesa-25.3.6-7\n")
 text = text.replace("\tmesa-25.3.6-3\n", "\tmesa-25.3.6-7\n")
@@ -89,14 +89,16 @@ text = re.sub(r"\tmesa-25\.3\.6-(?!1\n)[0-9]+\n", "\tmesa-25.3.6-7\n", text)
 text = re.sub(r"\tmesa_lavapipe-25\.3\.6-[0-9]+\n", "\tmesa_lavapipe-25.3.6-7\n",
     text)
 text = re.sub(r"\tmesa_radv-25\.3\.6-[0-9]+\n", "\tmesa_radv-25.3.6-14\n", text)
-text = re.sub(r"\tvulkan_loader-1\.4\.367-[0-9]+\n", "\tvulkan_loader-1.4.367-5\n",
+text = re.sub(r"\tvulkan_loader-1\.4\.367-[0-9]+\n", "\tvulkan_loader-1.4.367-6\n",
     text)
-if "\tmesa-25.3.6-7\n" not in text and "\tmesa-26.3.2-16\n" not in text:
+if "\tmesa-25.3.6-7\n" not in text and "\tmesa-26.3.2-17\n" not in text:
     sys.exit("mesa 25.3.6-7 missing from the pin")
-if "\tvulkanteapot-1.0.0-9\n" not in text and "\tvulkanteapot-1.0.0-8\n" not in text and "\tvulkanteapot-1.0.0-7\n" not in text and "\tvulkanteapot-1.0.0-6\n" not in text and "\tvulkanteapot-1.0.0-5\n" not in text and "\tvulkanteapot-1.0.0-4\n" not in text and "\tvulkan_tools-1.4.367-2\n" in text:
+text = re.sub(r"\tvulkan_tools-1\.4\.367-[0-9]+\n", "\tvulkan_tools-1.4.367-4\n",
+    text)
+if "\tvulkanteapot-1.0.0-9\n" not in text and "\tvulkanteapot-1.0.0-8\n" not in text and "\tvulkanteapot-1.0.0-7\n" not in text and "\tvulkanteapot-1.0.0-6\n" not in text and "\tvulkanteapot-1.0.0-5\n" not in text and "\tvulkanteapot-1.0.0-4\n" not in text and "\tvulkan_tools-1.4.367-4\n" in text:
     text = text.replace(
-        "\tvulkan_tools-1.4.367-2\n",
-        "\tvulkan_tools-1.4.367-2\n\tvulkanteapot-1.0.0-9\n",
+        "\tvulkan_tools-1.4.367-4\n",
+        "\tvulkan_tools-1.4.367-4\n\tvulkanteapot-1.0.0-9\n",
         1,
     )
 if "mesa-22.0.5-3" in text or "mesa_swpipe-22" in text:
@@ -122,24 +124,23 @@ text = text.replace("\tmesa_radv-25.3.6-12\n", "\tmesa_radv-25.3.6-14\n")
 text = text.replace("\tmesa_radv-25.3.6-13\n", "\tmesa_radv-25.3.6-14\n")
 # Any libdrm revision becomes this branch's (2.4.124-7: the fence page).
 text = re.sub(r"\tlibdrm-2\.4\.124-[0-9]+\n", "\tlibdrm-2.4.124-7\n", text)
-if "\tmesa_radv-25.3.6-14\n" not in text and "\tmesa_radv-26.3.2-16\n" not in text:
+if "\tmesa_radv-25.3.6-14\n" not in text and "\tmesa_radv-26.3.2-17\n" not in text:
     sys.exit("mesa_radv 25.3.6-14 missing from the pin")
 # Mesa 26.3.2, libdrm 2.4.134 and LLVM 23 (#5248) replace the 25.3.6 set
 # that the Mesa 22 replacement and the older steps above may have written.
 text = pin_mesa26(text)
 # ANV (I3c): the Intel Vulkan driver, next to RADV.
-if "\tmesa_anv-26.3.2-16\n" not in text:
-    text = text.replace("\tmesa_radv-26.3.2-16\n",
-        "\tmesa_radv-26.3.2-16\n\tmesa_anv-26.3.2-16\n", 1)
-for pinned in ("mesa-26.3.2-16", "mesa_anv-26.3.2-16", "mesa_devel-26.3.2-1", "mesa_lavapipe-26.3.2-16",
-        "mesa_radv-26.3.2-16", "libdrm-2.4.134-14", "llvm23_runtime-23.1.6-1"):
+if "\tmesa_anv-26.3.2-17\n" not in text:
+    text = text.replace("\tmesa_radv-26.3.2-17\n",
+        "\tmesa_radv-26.3.2-17\n\tmesa_anv-26.3.2-17\n", 1)
+for pinned in ("mesa-26.3.2-17", "mesa_anv-26.3.2-17", "mesa_devel-26.3.2-1", "mesa_lavapipe-26.3.2-17",
+        "mesa_radv-26.3.2-17", "libdrm-2.4.134-14", "llvm23_runtime-23.1.6-1"):
     if "\t%s\n" % pinned not in text:
         sys.exit("%s missing from the pin" % pinned)
-text = text.replace("\tvulkan_loader-1.4.367-1\n", "\tvulkan_loader-1.4.367-5\n")
-text = text.replace("\tvulkan_loader-1.4.367-2\n", "\tvulkan_loader-1.4.367-5\n")
-text = text.replace("\tvulkan_loader-1.4.367-3\n", "\tvulkan_loader-1.4.367-5\n")
-text = text.replace("\tvulkan_loader-1.4.367-4\n", "\tvulkan_loader-1.4.367-5\n")
-text = text.replace("\tvulkan_tools-1.4.367-1\n", "\tvulkan_tools-1.4.367-2\n")
+text = text.replace("\tvulkan_loader-1.4.367-1\n", "\tvulkan_loader-1.4.367-6\n")
+text = text.replace("\tvulkan_loader-1.4.367-2\n", "\tvulkan_loader-1.4.367-6\n")
+text = text.replace("\tvulkan_loader-1.4.367-3\n", "\tvulkan_loader-1.4.367-6\n")
+text = text.replace("\tvulkan_loader-1.4.367-4\n", "\tvulkan_loader-1.4.367-6\n")
 text = text.replace("\tvulkanteapot-1.0.0-1\n", "\tvulkanteapot-1.0.0-9\n")
 text = text.replace("\tvulkanteapot-1.0.0-2\n", "\tvulkanteapot-1.0.0-9\n")
 text = text.replace("\tvulkanteapot-1.0.0-3\n", "\tvulkanteapot-1.0.0-9\n")
@@ -148,7 +149,7 @@ text = text.replace("\tvulkanteapot-1.0.0-5\n", "\tvulkanteapot-1.0.0-9\n")
 text = text.replace("\tvulkanteapot-1.0.0-6\n", "\tvulkanteapot-1.0.0-9\n")
 text = text.replace("\tvulkanteapot-1.0.0-7\n", "\tvulkanteapot-1.0.0-9\n")
 text = text.replace("\tvulkanteapot-1.0.0-8\n", "\tvulkanteapot-1.0.0-9\n")
-if "\tvulkan_loader-1.4.367-5\n" not in text:
+if "\tvulkan_loader-1.4.367-6\n" not in text:
     sys.exit("vulkan loader pin missing")
 # Any older r5servo revision becomes the pinned one (distro/servo/r5servo.sha256).
 text = re.sub(r"\tr5servo-[0-9]+\.[0-9]+\.[0-9]+-[0-9]+\n", "\tr5servo-0.9.0-6\n", text)
@@ -243,7 +244,9 @@ text = text.replace("\twpa_supplicant-2.11.r5.7-1\n",
     "\twpa_supplicant-2.11.r5.8-1\n")
 text = text.replace("\twpa_supplicant-2.11.r5.8-1\n",
     "\twpa_supplicant-2.11.r5.9-1\n")
-if "\twpa_supplicant-2.11.r5.9-1\n" not in text:
+text = text.replace("\twpa_supplicant-2.11.r5.9-1\n",
+    "\twpa_supplicant-2.11.r5.10-1\n")
+if "\twpa_supplicant-2.11.r5.10-1\n" not in text:
     sys.exit("wpa_supplicant pin missing")
 path.write_text(text, encoding="utf-8")
 print("wpa_supplicant pin")
