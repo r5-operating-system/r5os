@@ -756,7 +756,7 @@ intel_card_show(void)
 	for (half = 0; sRegisters != NULL && half < 2; half++) {
 		const struct small* small = &sSmall[half];
 
-		fprintf(stderr, "small %d:%s%s, waiting %x %x, master %s\n", half,
+		fprintf(stderr, "small %u:%s%s, waiting %x %x, master %s\n", half,
 			small->runs ? " runs" : "", small->on ? " reads" : "", sWaiting[0],
 			sWaiting[1], sMasterOn ? "on" : "off");
 		for (number = FIRST_CONTEXT; number < small->count; number++) {
