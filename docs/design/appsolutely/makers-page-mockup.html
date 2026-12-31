@@ -1,0 +1,62 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors -->
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Sketch of a page on r5os.org (docs/design/APPSOLUTELY-MAKERS.md). It uses the stylesheet of the website. -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Submit your app to Appsolutely</title>
+<base href="https://www.r5os.org/">
+<link rel="stylesheet" href="/assets/site.css">
+<style>
+.mtop{display:grid;grid-template-columns:1.35fr 1fr;gap:5vw;align-items:center}
+.store{border-radius:16px;background:var(--line);padding:26px;box-shadow:0 0 0 1px var(--line)}
+.store .row{display:flex;gap:18px;align-items:center}
+.store img{width:72px;height:72px}
+.store b{font-size:23px;display:block}.store span{color:var(--mute);font-size:15px}
+.store .btn{margin:0 0 0 auto;padding:10px 22px;font-size:15px}
+.store .facts{display:grid;grid-template-columns:repeat(3,1fr);margin-top:22px;border-top:1px solid var(--line);padding-top:16px;font-size:14px;color:var(--mute)}
+.store .facts b{font-size:15px;color:var(--fg)}
+.how4{display:grid;grid-template-columns:repeat(4,1fr);gap:28px;margin:34px 0 70px}
+.how4>div{border-top:3px solid var(--tab);padding-top:16px}
+.how4 i{font-style:normal;color:var(--blue);font-weight:800;font-size:14px}
+.how4 h3,.two h3{font-size:21px;margin:4px 0 8px}.how4 p,.two p,.two li{font-size:16px;line-height:1.5;color:var(--mute)}
+.two{display:grid;grid-template-columns:1fr 1.15fr;gap:5vw;align-items:start}
+.two ul{padding:0;margin:0;list-style:none}.two li{padding:11px 0;border-bottom:1px solid var(--line)}.two li b{color:var(--fg)}
+.term{min-height:0;font-size:14px}
+.page h2.s{font-size:38px;margin:0 0 .5em}
+@media(max-width:820px){.mtop,.two,.how4{grid-template-columns:1fr}}
+</style>
+<script>if(location.hash==='#light')document.documentElement.classList.add('light')</script>
+</head><body>
+<nav><a class="brand" href="/"><img src="/assets/img/r5-symbol-64.png" alt="">R5 Operating System</a><span class="sp"></span>
+<div class="links"><a>Screenshots</a><a>What's new</a><a class="on">Developers</a><a>Download</a><a>GitHub</a></div>
+<div class="mode"><button class="on">Dark</button><button>Light</button></div></nav>
+<main class="page">
+<div class="mtop"><div><div class="num">Developers</div><h2>Submit your app to Appsolutely</h2>
+<p class="lead">Share your app with everyone who uses R5. Submitting is free, and apps made for Haiku are welcome too.</p>
+<a class="btn">Submit your app</a><a class="btn o">Read the guide</a></div>
+<div class="store"><div class="row"><img src="/assets/img/icons/pecobeat.svg" alt=""><div><b>Your app</b><span>A short description</span></div><a class="btn">Get</a></div>
+<div class="facts"><div><b>Your name</b>Developer</div><div><b>MIT</b>License</div><div><b>Support</b>Your website</div></div></div></div>
+<h2 class="s" style="margin-top:90px">How it works</h2>
+<div class="how4">
+<div><i>1</i><h3>Prepare your app</h3><p>Start with our example. Add your app's name, icon, description and screenshots.</p></div>
+<div><i>2</i><h3>Test it</h3><p>Run the app check on your computer to find common problems before you submit.</p></div>
+<div><i>3</i><h3>Submit it</h3><p>Open a pull request on GitHub. We build your app from the source and try it on R5.</p></div>
+<div><i>4</i><h3>Publish</h3><p>Once your app is approved, it appears in Appsolutely within an hour. Updates work the same way.</p></div></div>
+<div class="two"><div><h2 class="s">Requirements</h2><ul>
+<li>Your app works on R5 and does what its description says.</li>
+<li>It's open source, and you have the right to share it.</li>
+<li>It has no ads. A donation link is fine.</li>
+<li>It asks before it sends statistics or personal data.</li>
+<li>It doesn't contain hateful, sexual or illegal content, or gambling for real money.</li></ul>
+<p style="margin-top:18px">You can use AI to make your app. <a style="color:#0a84ff">Read all requirements</a></p></div>
+<div><h2 class="s">App check</h2><div class="term">
+<div>$ r5-app-check myapp</div>
+<div><span class="ok">ok</span>&nbsp;&nbsp;&nbsp;&nbsp;License: MIT</div>
+<div><span class="ok">ok</span>&nbsp;&nbsp;&nbsp;&nbsp;Icon and signature found</div>
+<div><span class="ok">ok</span>&nbsp;&nbsp;&nbsp;&nbsp;All libraries are available on R5</div>
+<div><span class="no">error</span>&nbsp;The package runs a script during installation.</div>
+<div class="dim">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Create your settings the first time the app</div>
+<div class="dim">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;starts, and remove the script.</div>
+<div><span class="wait">tip</span>&nbsp;&nbsp;&nbsp;Add more screenshots. You have 1 of 5.</div></div></div></div>
+</main>
+<footer><span>R5 Operating System</span></footer></body></html>
