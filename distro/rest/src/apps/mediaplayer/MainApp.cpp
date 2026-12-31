@@ -95,6 +95,23 @@ MainApp::~MainApp()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+MainApp::_SetPlayersQuitting(bool quitting)
+{
+	for (int32 i = 0; i < CountWindows(); i++) {
+		MainWin* playerWindow = dynamic_cast<MainWin*>(WindowAt(i));
+		if (playerWindow != NULL && playerWindow->Lock()) {
+			playerWindow->SetQuitting(quitting);
+			playerWindow->Unlock();
+		}
+	}
+}
+// SPDX-SnippetEnd
+
+
 bool
 MainApp::QuitRequested()
 {
@@ -145,23 +162,6 @@ MainApp::QuitRequested()
 	return quit;
 	// SPDX-SnippetEnd
 }
-
-
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-void
-MainApp::_SetPlayersQuitting(bool quitting)
-{
-	for (int32 i = 0; i < CountWindows(); i++) {
-		MainWin* playerWindow = dynamic_cast<MainWin*>(WindowAt(i));
-		if (playerWindow != NULL && playerWindow->Lock()) {
-			playerWindow->SetQuitting(quitting);
-			playerWindow->Unlock();
-		}
-	}
-}
-// SPDX-SnippetEnd
 
 
 MainWin*
