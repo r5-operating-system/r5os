@@ -219,8 +219,12 @@ hdr_on() {
 	echo
 	echo ">>> Click the built-in screen, and turn on HDR at the bottom."
 	echo ">>> The screen can be black for a moment. Choose Keep (two minutes)."
-	wait_for 120 'hdr: on, '
-	check $? "HDR came on"
+	if ! wait_for 120 'hdr: on, '; then
+		check 1 "HDR came on"
+		hdr_lines
+		return
+	fi
+	check 0 "HDR came on"
 	bits=$(news | sed -n 's/.*hdr: on, .* \([0-9]*\) bits on the cable.*/\1/p' | tail -n 1)
 	[ "${bits:-0}" -ge 10 ]
 	check $? "the cable has ${bits:-no} bits, 10 or more are needed"
