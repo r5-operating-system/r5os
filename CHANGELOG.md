@@ -12,6 +12,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-31 - What's new for build 10133
+
+- One section, for what came in since build 10132 and what a user notices: a click anywhere in a row selects the file (#6546), the Overview page of Activity Monitor (#6516), and network shares with a password (#6537). The network shares were tested in QEMU with a Samba server, not with Windows or a NAS.
+- **The page showed old texts.** In an image of 31 Dec it began at build 10128, while the file had 10133: Jam linked `AboutSystem` again when the text changed, and kept the compiled resources that hold it (from 29 Dec). `r5_whatsnew.txt` and `r5_licenses.txt` are now inputs of those resources. This only went wrong in a build folder that was used before.
+- Play on (#6542) is in the image and not in What's new: no real TV has played anything from it yet.
+
 ## 2026-12-31 - R5 checks at each start that the graphics card really works
 
 For cards that use the maker's own driver (`intel_gpu`, `amd_gpu`). Design, with the reasons: `docs/design/gpu-linux-core/START-CHECKS.md`. Nothing of it is visible, and no other card is turned on by it.
