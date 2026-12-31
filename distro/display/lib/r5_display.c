@@ -334,6 +334,96 @@ r5_display_edid_modes(const uint8_t *edid, size_t size,
 }
 
 
+/*
+ * CTA-861, "HDR Static Metadata Data Block": the light of the code "value" is
+ * 50 * 2^(value / 32) cd/m2. Here in 1/1000 cd/m2, for value / 32 below 1.
+ */
+static const uint32_t kLight[32] = {
+	50000, 51095, 52214, 53357, 54525, 55719, 56939, 58186,
+	59460, 60762, 62093, 63453, 64842, 66262, 67713, 69195,
+	70711, 72259, 73841, 75458, 77111, 78799, 80525, 82288,
+	84090, 85931, 87813, 89735, 91700, 93708, 95760, 97857
+};
+
+
+static uint32_t
+light_of(uint8_t value)
+{
+	return value == 0 ? 0 : kLight[value % 32] << (value / 32);
+}
+
+
+/* The data blocks of CTA-861 from "at" up to "end". */
+static void
+parse_cta_hdr(const uint8_t *at, const uint8_t *end, struct r5_display_hdr *hdr)
+{
+	for (; at < end; at += 1 + (at[0] & 0x1f)) {
+		uint32_t length = at[0] & 0x1f;
+		if (length >= (uint32_t)(end - at))
+			return;
+		/* 7: the first byte says which block it is */
+		if (at[0] >> 5 != 7 || length < 3)
+			continue;
+		const uint8_t *data = at + 1;
+		if (data[0] == 0x05) {
+			hdr->bt2020 = (data[1] & 0x80) != 0;
+		} else if (data[0] == 0x06) {
+			hdr->pq = (data[1] & 0x04) != 0;
+			hdr->hlg = (data[1] & 0x08) != 0;
+			uint32_t brightest = length >= 4 ? light_of(data[3]) : 0;
+			uint32_t full = length >= 5 ? light_of(data[4]) : 0;
+			hdr->brightest = (uint16_t)((brightest + 500) / 1000);
+			hdr->brightestFull = (uint16_t)((full + 500) / 1000);
+			/* brightest * (value / 255)^2 / 100 */
+			hdr->darkest = 0;
+			if (length >= 6) {
+				hdr->darkest = (uint32_t)(((uint64_t)brightest * data[5]
+					* data[5] + 325125) / 650250);
+			}
+		}
+	}
+}
+
+
+/*
+ * The data blocks are in a CTA-861 extension block (tag 0x02), from byte 4 up
+ * to the detailed timings, or in a DisplayID one (tag 0x70), in its data
+ * blocks with tag 0x81. A block with a wrong checksum is not used.
+ */
+bool
+r5_display_edid_hdr(const uint8_t *edid, size_t size,
+	struct r5_display_hdr *hdr)
+{
+	memset(hdr, 0, sizeof(*hdr));
+	if (!edid_header_valid(edid, size))
+		return false;
+	for (size_t block = 1; block < size / 128; block++) {
+		const uint8_t *b = edid + block * 128;
+		uint8_t sum = 0;
+		for (size_t i = 0; i < 128; i++)
+			sum += b[i];
+		if (sum != 0)
+			continue;
+		if (b[0] == 0x02 && b[1] >= 3 && b[2] >= 4 && b[2] <= 127) {
+			parse_cta_hdr(b + 4, b + b[2], hdr);
+		} else if (b[0] == 0x70) {
+			/* version, length, 2 bytes; then tag, revision, length, data */
+			size_t end = 5 + (size_t)b[2];
+			if (end > 126)
+				end = 126;
+			for (size_t at = 5; at + 3 <= end; at += 3 + (size_t)b[at + 2]) {
+				size_t last = at + 3 + b[at + 2];
+				if (last > end)
+					break;
+				if (b[at] == 0x81)
+					parse_cta_hdr(b + at + 3, b + last, hdr);
+			}
+		}
+	}
+	return hdr->pq && hdr->bt2020;
+}
+
+
 int
 r5_display_hpd(struct r5_display *display, uint32_t connector)
 {
