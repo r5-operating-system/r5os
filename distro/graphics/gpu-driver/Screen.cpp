@@ -34,6 +34,7 @@
 #include "r5_screen_calls.h"
 #include "Shell.h"
 #include "StartTrail.h"
+#include "StartWatch.h"
 
 #include <r5_layer_haiku.h>
 
@@ -205,6 +206,7 @@ commit(const r5_screen_commit& what)
 		start_trail_add("R5: the screen shows it, the start is good\n");
 		gpu_driver_start_is_good();
 	}
+	start_watch_screen(frames, r5_drm_screen_link, sScreen);
 	return answer;
 }
 
@@ -272,8 +274,10 @@ do_job(Job* job)
 		case R5_SCREEN_DETECT:
 			answer = r5_drm_screen_detect(sScreen, &job->connector);
 			note_stack("looking for a screen");
-			if (answer == R5_CORE_OK)
+			if (answer == R5_CORE_OK) {
 				note_connector(job->connector);
+				start_watch_connector(job->connector);
+			}
 			break;
 		case R5_SCREEN_BUFFER_DELETE:
 			if (job->buffer.number == sBufferShown)
@@ -314,6 +318,7 @@ do_job(Job* job)
 			r5_drm_screen_close(sScreen);
 			sScreen = NULL;
 			note_stack("closing the screens");
+			start_watch_screens_closed();
 			answer = R5_CORE_OK;
 			break;
 	}

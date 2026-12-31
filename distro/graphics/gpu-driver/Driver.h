@@ -89,8 +89,8 @@ extern const gpu_driver_maker kMaker;
 */
 status_t gpu_driver_run(status_t (*function)(void* data), void* data,
 	const char* name);
-/*!	A screen shows a picture of this driver. Until somebody says so, the next start
-	of the computer leaves the card alone.
+/*!	A screen shows a picture of this driver, so the log need not go to the disk every
+	second any more. Whether the start was good is for StartWatch.h.
 */
 void gpu_driver_start_is_good();
 

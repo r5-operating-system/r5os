@@ -41,7 +41,11 @@ system/settings/kernel/drivers/radeon_hd_display_core_report	display-core-report
 system/settings/kernel/drivers/radeon_hd_display_core_report.prev	display-core-report.prev
 system/settings/kernel/drivers/radeon_hd_display_core_marker	display-core-marker
 system/settings/kernel/drivers/radeon_hd_screen_start	radeon-screen-start
+system/settings/kernel/drivers/radeon_hd_start_try	radeon-start-try
+system/settings/kernel/drivers/intel_extreme_start_try	intel-start-try
 system/settings/kernel/drivers/radeon_hd_video_start	radeon-video-start
+system/settings/kernel/drivers/intel_extreme_screen_start	intel-screen-start
+system/settings/kernel/drivers/intel_extreme_video_start	intel-video-start
 system/settings/packages	packages-settings
 system/settings/kernel/drivers/radeon_hd_display_core_once	display-core-once
 # CS35L41 speaker stick: boot-next cs35l41 writes it (#4482).

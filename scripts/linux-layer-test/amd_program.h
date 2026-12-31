@@ -12,6 +12,8 @@ struct r5_core_card;
 void amd_program(struct r5_core_card* card);
 /* the picture of the kernel's debugger; only with the screens */
 void amd_debugger(struct r5_core_card* card);
+/* the question to the built-in panel whether it receives the signal */
+void amd_link(void);
 
 
 #endif /* AMD_PROGRAM_H */

@@ -28,6 +28,10 @@ For the proof in `docs/design/GPU-LINUX-CORE.md`, step L2. `intel_gpu` is in the
 - **Safe mode** does not start a maker's core.
 - **`intel_gpu` is in the image,** in the package with the kernel. The build of the image makes it (`scripts/apply-gpu-maker.py` and the Jamfile of `intel_gpu`), against the kernel of that same image. A new kernel, a changed file of R5 or another release of Linux makes jam build it again; a failure stops the build. `check-pre-stick.py` looks at both in the finished image. `amd_gpu` is not in the image.
 
+## The checks at each start
+
+R5 looks at each start whether the card works, and turns the maker's driver off when it does not: `docs/design/gpu-linux-core/START-CHECKS.md`. `StartCheck.cpp` decides and keeps two small files next to the settings, `<driver>_start_try` and `<driver>_screen_start`. `StartWatch.cpp` tells it what happens: the first picture, the link to the panel, the test picture of app_server, somebody who signs in, a shutdown. A start that did not pass is tried once more, and after the second one the core stays off. A wrong picture, or a built-in panel without a signal, turns it off at once. A new version of R5 or of the firmware tries again, and so does one start with `gpu_maker_core false`. In the log these lines have `start check`.
+
 ## Shutdown, and a hang
 
 At restart and power off the card is brought to rest (`shutdown_hook()`), and the next start says in the log how long that took: `r5 previous shutdown: ... gpu at rest in N ms`. Programs still run then, so the screens and the shell are closed first. When a call does not end within five seconds, that line has `gpu: a call ... does not end` too, and the card goes to rest anyway.
@@ -61,7 +65,7 @@ A step that fails takes back all steps before it. The screen stays, and programs
 - **The pointer** is drawn by the card. Moving it waits for nobody: only the last place counts. `hardware_cursor false` gives it back to app_server. (`radeon_hd` has the same setting, off by default there.)
 - **Flips** need nothing here. app_server uses them with `gpu_page_flip true` and the compositor, both off by default. While another picture than app_server's own is shown, the kernel's debugger draws in one that nobody sees. That memory is still the picture's: it stays in its place for as long as the debugger has the address.
 - **`gpu_maker_screen false`** leaves the screen out. Then the picture stays the one of the computer's firmware, through the driver `framebuffer`: one size, one screen.
-- **A start that ends without a picture** happens once. `Driver.cpp` writes `radeon_hd_screen_start` next to the settings before the start, and removes it when a screen shows a picture and the card counts frames. A file that is still there means that the last start did not get that far. Then AMD's core does not start at all, and the firmware's picture stays. A new version of R5 or of the firmware tries again, and so does one start with `gpu_maker_screen false`. Safe mode does not start the screen part either.
+- **Safe mode** does not start the screen part either.
 - **In the start that fails the screen can stay black**, because the core has taken the screen by then. Restart; the next one has a picture.
 - **The log of a start without a picture:** with `gpu_debug true` it goes to the disk once a second until there is a picture, a minute at most (`keep_log()` in `Driver.cpp`), because then somebody turns the power off.
 - **Back to `radeon_hd`:** turn its driver on again in Device Manager and restart. `amd_gpu` then leaves the card alone.
