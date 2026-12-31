@@ -966,6 +966,7 @@ r5_gpu_counters_match(const r5_gpu_counters* before,
 #define R5_GPU_INTEL_PLATFORM_LUNARLAKE 15u
 #define R5_GPU_INTEL_PLATFORM_BATTLEMAGE 16u	/* Arc B */
 #define R5_GPU_INTEL_PLATFORM_METEORLAKE 17u	/* and Arrow Lake */
+#define R5_GPU_INTEL_PLATFORM_ALCHEMIST 18u	/* Arc A */
 
 /* flags */
 #define R5_GPU_INTEL_HAS_LLC 1u		/* the GPU shares the CPU's last-level cache */

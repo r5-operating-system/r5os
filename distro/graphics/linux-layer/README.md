@@ -250,7 +250,7 @@ What is not as on Linux:
 
 ## Intel's newest cards under the shell
 
-`xe/` connects `xe`, Intel's driver for Lunar Lake and the Arc B series, in the same way. Linux's files are not changed. **It has run on made-up cards on a PC, and on no real one.** What it needs and what is open is in section 18 of `docs/design/GPU-LINUX-CORE.md`.
+`xe/` connects `xe`, Intel's driver for Lunar Lake and the Arc A and Arc B series, in the same way. Linux's files are not changed. **It has run on made-up cards on a PC, and on no real one.** What it needs and what is open is in section 18 of `docs/design/GPU-LINUX-CORE.md`.
 
 | File | What |
 |---|---|
@@ -260,6 +260,7 @@ What is not as on Linux:
 | `r5_xe_pt_walk.c`, `xe_*.h` | R5's own text in the place of files under the GPL |
 | `r5_xe_support.c` | Small calls that only `xe` needs, and "not there" for what R5 leaves out |
 | `r5_xe_gpu_scheduler.c` | A queue that is stopped stays stopped, also when a letter to the card gets no answer at that moment |
+| `r5_xe_wa.c`, `r5_xe_lrc.c`, `r5_xe_gt.c` | Repairs for Arc A that `i915` has and `xe` does not |
 | `r5_xe_exec.c`, `r5_xe_vm.c` | A job does not wait for others to make room; the shell hears "busy" |
 | `*.rules` | R5's own list of faults in the chips. **Not complete** |
 
@@ -270,7 +271,7 @@ What is not as with the other two:
 - **A change of the addresses may wait for other jobs,** when the card's memory is full. A job does not. When the memory for `xe`'s own small jobs is full, both wait for one of those.
 - **When a program closes its file, its jobs end.** Another program that waits for one hears that it failed.
 
-`scripts/test-linux-xe.sh` runs it on a PC, on the two made-up cards of `xe_card.c`. It needs `FIRMWARE`, the folder with Intel's files (`lnl_*.bin`, `bmg_*.bin`), which are not in the repository. `xe.c` talks to `xe` directly, and `xe_shell.cpp` runs the programs of `shell.cpp` on R5's shell.
+`scripts/test-linux-xe.sh` runs it on a PC, on the three made-up cards of `xe_card.c`. It needs `FIRMWARE`, the folder `xe` with Intel's files (`lnl_*.bin`, `bmg_*.bin`) and the folder `i915` beside it (`dg2_*.bin`), which are not in the repository. `xe.c` talks to `xe` directly, and `xe_shell.cpp` runs the programs of `shell.cpp` on R5's shell.
 
 ## What both makers need
 

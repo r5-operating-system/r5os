@@ -2,7 +2,7 @@
  * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
  * SPDX-License-Identifier: MIT
  *
- * A made-up card of Intel's newest kind for the program on a PC
+ * A made-up card of Intel's newer kinds for the program on a PC
  * (test-linux-xe.sh).
  */
 #ifndef XE_CARD_H
@@ -29,11 +29,15 @@ struct xe_card_counts {
 	unsigned int hidden;		/* and of those, where the processor cannot look */
 };
 
-/* FIRMWARE of the environment is the folder with Intel's files; CARD=b is the one
-   with memory of its own */
+/* FIRMWARE of the environment is the folder with Intel's files; CARD=a and CARD=b are
+   those with memory of their own */
 void xe_card_plug(void);
 void xe_card_unplug(void);
 int xe_card_has_memory(void);
+/* its number on the bus */
+unsigned int xe_card_device(void);
+/* graphics 12.55, whose own memory goes in pieces of 64 KB */
+int xe_card_is_arc_a(void);
 int xe_card_broken(void);
 /* REST=1: the driver only brings the card to rest, as when the computer goes off */
 int xe_card_only_rests(void);
