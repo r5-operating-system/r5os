@@ -97,19 +97,23 @@ struct r5_core_fence {
 };
 
 /*	The cards for this driver. i915 and R5's own drivers have the older ones, also
-	where xe knows them. */
+	where xe knows them. Linux takes an Arc A with xe only when it is told to; what that
+	means is in docs/design/GPU-LINUX-CORE.md, section 18. */
 static const struct known_platform {
 	enum xe_platform its;
 	u32 number;
 	const char* name;
 } kPlatforms[] = {
+	{ XE_DG2, R5_GPU_INTEL_PLATFORM_ALCHEMIST, "Intel Arc A-Series" },
 	{ XE_LUNARLAKE, R5_GPU_INTEL_PLATFORM_LUNARLAKE, "Intel Lunar Lake" },
 	{ XE_BATTLEMAGE, R5_GPU_INTEL_PLATFORM_BATTLEMAGE, "Intel Arc B-Series" },
 };
 
-/* and the numbers of these cards, as Intel's own list has them */
+/*	And the numbers of these cards, as Intel's own list has them. Not those of the
+	cards for servers with the chip of Arc A (INTEL_ATS_M_IDS). */
 #define NUMBER_OF(id)	id
 static const u16 kNumbers[] = {
+	INTEL_DG2_IDS(NUMBER_OF),
 	INTEL_LNL_IDS(NUMBER_OF),
 	INTEL_BMG_IDS(NUMBER_OF),
 };
@@ -169,6 +173,11 @@ xe_core_file_open(struct r5_core_card* card, struct r5_core_file** _file)
 		return r5_drm_answer(status);
 	}
 	do {
+		/*	Behind an address without a buffer is nothing before version 20: Mesa
+			counts on that there, and from 20 on it does not (has_scratch_page in
+			anv_physical_device.c). A write goes nowhere, and a read gives 0. */
+		if (GRAPHICS_VER(card->xe) < 20)
+			create.flags = DRM_XE_VM_CREATE_FLAG_SCRATCH_PAGE;
 		status = xe_vm_create_ioctl(&card->xe->drm, &create, file->own.drm);
 	} while (r5_drm_try_again(status));
 	if (status == 0) {
@@ -568,9 +577,10 @@ fill_block(struct r5_core_card* card)
 	block->version = R5_GPU_INTEL_XE_INFO_VERSION;
 	block->device_id = card->pci->device;
 	block->revision = card->pci->revision;
-	/* 20.04 is 204 */
-	block->graphics_ver = GRAPHICS_VERx100(xe) / 100 * 10
-		+ GRAPHICS_VERx100(xe) % 100;
+	/* 20.04 is 204, and 12.55 is 125, as for i915's cards */
+	block->graphics_ver = GRAPHICS_VERx100(xe) < 2000
+		? GRAPHICS_VERx100(xe) / 10
+		: GRAPHICS_VERx100(xe) / 100 * 10 + GRAPHICS_VERx100(xe) % 100;
 	block->platform = card->platform->number;
 	block->flags = xe->info.has_llc ? R5_GPU_INTEL_HAS_LLC : 0;
 	block->max_subslices = perSlice;
@@ -686,7 +696,7 @@ find_platform(const struct pci_device_id* entry)
 	u32 i;
 
 	for (i = 0; i < ARRAY_SIZE(kPlatforms); i++) {
-		if (about->platform == kPlatforms[i].its && !about->require_force_probe)
+		if (about->platform == kPlatforms[i].its)
 			return kPlatforms + i;
 	}
 	return NULL;
@@ -696,6 +706,7 @@ find_platform(const struct pci_device_id* entry)
 static int
 start_card(struct r5_core_card* card)
 {
+	static char sThisCard[8];
 	const struct pci_device_id* entry;
 	int status = -ENODEV;
 
@@ -707,8 +718,11 @@ start_card(struct r5_core_card* card)
 	entry = pci_match_id(card->driver->id_table, card->pci);
 	/* whoever starts a driver keeps the card awake meanwhile, as Linux's bus */
 	pm_runtime_get_noresume(&card->pci->dev);
-	if (entry != NULL)
+	if (entry != NULL && r5_xe_has_card(card->pci->device))
 		card->platform = find_platform(entry);
+	/* xe asks whether somebody chose it for this card: R5 did, with its own list */
+	snprintf(sThisCard, sizeof(sThisCard), "%04x", card->pci->device);
+	xe_modparam.force_probe = sThisCard;
 	if (card->platform != NULL)
 		status = card->driver->probe(card->pci, entry);
 	if (status != 0) {

@@ -416,6 +416,12 @@ Location: built from Linux 7.3.11, https://cdn.kernel.org/pub/linux/kernel/v7.x/
 
 No file under only the GPL, and none without a licence text, is read or copied. The build checks that for every file that the compiler opened (`scripts/linux-core.py deps`), and stops when one is not free. Every notice of copyright and every licence text: `LICENSES/Linux-graphics-core-Intel.txt`, written from the files by `scripts/linux-core.py notices`; the build stops when it does not match them. A release ships it with this list. No source offer is required. Intel does not endorse R5.
 
+### Repairs for Intel's Arc A cards from Linux's i915
+
+Location: `distro/graphics/linux-layer/xe/r5_xe_wa.c`, `r5_xe_lrc.c` and `r5_xe_gt.c`.
+
+R5's own files. The blocks in SPDX snippets are the register numbers and commands of six repairs from Linux 7.3.11, `drivers/gpu/drm/i915/gt/` (`intel_workarounds.c`, `intel_lrc.c`, `intel_reset.c`, `intel_engine_cs.c`, `intel_engine_regs.h`, `intel_gt_regs.h`). Copyright 2014-2022 Intel Corporation. License: MIT. The snippets are MIT, like the files. They are part of the driver `intel_xe`, which is not in an image.
+
 ### VirtIO serial, tunnels, SMBIOS and unix sockets from air/OS
 
 Location: `distro/rest/src/add-ons/kernel/drivers/misc/virtio_console/` (`virtio_console.cpp`, `Jamfile`), `distro/rest/headers/private/drivers/virtio_console_driver.h`, `distro/rest/headers/private/virtio/virtio.h`, `distro/rest/src/add-ons/kernel/drivers/misc/Jamfile`, `distro/kernel/src/system/kernel/device_manager/device_manager.cpp`, `distro/desktop/build/jam/packages/Haiku`; `distro/rest/src/add-ons/kernel/network/stack/stack.cpp` and `.../datalink_protocols/loopback_frame/loopback_frame.cpp`; `distro/rest/headers/private/drivers/smbios.h` and `distro/rest/src/add-ons/kernel/generic/smbios/smbios.cpp`; `distro/rest/src/add-ons/kernel/network/protocols/unix/unix.cpp`.

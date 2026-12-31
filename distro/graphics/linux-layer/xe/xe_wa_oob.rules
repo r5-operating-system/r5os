@@ -66,8 +66,8 @@
 14025941587	GRAPHICS_VERSION_RANGE(2001, 3005)
 		MEDIA_VERSION_RANGE(1301, 3002)
 
-# 3. Off, because R5 does not need it on the chips that it takes (Lunar Lake and
-#    Arc B: graphics 20.01 to 20.04, video 13.01 and 20.00).
+# 3. Off, because R5 does not need it on the chips that it takes (Arc A, Lunar Lake
+#    and Arc B: graphics 12.55 and 20.01 to 20.04).
 #    Only for the counters inside the card (xe_oa.c, xe_eu_stall.c). They start with
 #    the call OBSERVATION, which R5 does not have.
 14015568240	FUNC(r5_xe_not_needed)
@@ -83,7 +83,8 @@
 16026508708	FUNC(r5_xe_not_needed)
 #    A spare page behind every empty address. Mesa leaves it out on purpose from
 #    version 20 on (has_scratch_page in anv_physical_device.c), and with it a
-#    program's wrong address would go unseen.
+#    program's wrong address would go unseen. Before version 20 (Arc A) r5_xe.c asks
+#    for that page itself.
 22014953428	FUNC(r5_xe_not_needed)
 #    A token of 64 bits that a job waits for: from version 35 on only
 #    (availableSemaphore64 in Intel's compute driver, MIT, caps_xe3p.h).
@@ -91,7 +92,8 @@
 #    Turns 15015404425 off again where the chip is good. Leaving that on costs time.
 15015404425_disable	FUNC(r5_xe_not_needed)
 
-# 4. OPEN: off, because no free file says which chips have it. On for all is
+# 4. OPEN for Lunar Lake and Arc B: off, because no free file says which chips have
+#    it. i915, which Linux runs on an Arc A, does none of these. On for all is
 #    no way out: these are requests to GuC, and it has an answer for one that it finds
 #    wrong, after which the card does not start
 #    (XE_GUC_LOAD_STATUS_KLV_WORKAROUND_INIT_ERROR in xe_guc.c). What each one does is
