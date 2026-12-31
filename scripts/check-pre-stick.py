@@ -74,6 +74,10 @@ BUILT = {
         f"{GENERATED}/objects/haiku/x86_64/release/add-ons/kernel/drivers/graphics/intel_gpu/intel_gpu",
         "add-ons/kernel/drivers/dev/graphics/intel_gpu",
     ),
+    "amd_gpu": (
+        f"{GENERATED}/objects/haiku/x86_64/release/add-ons/kernel/drivers/graphics/amd_gpu/amd_gpu",
+        "add-ons/kernel/drivers/dev/graphics/amd_gpu",
+    ),
     "app_server": (
         f"{GENERATED}/objects/haiku/x86_64/release/servers/app/app_server",
         "servers/app_server",
@@ -441,9 +445,15 @@ PERF1_BOOTS = {
 PERF1_CHECK = {"R2": "m10 2", "R3": "m10 3", "done": "m10 1"}
 # What plant-m10-stick.sh p6 plants as the HP's first start.
 P6_HP1 = b"gpu_debug true\ngpu_p6_boot 1\n"
-# The stick for AMD's own driver (plant-m10-stick.sh amd).
-AMD_MAKER = (b"gpu_maker_core true\ngpu_debug true\ngpu_present false\n"
-    b"gpu_opengl false\ngpu_compositor false\n")
+# The sticks for AMD's own driver (plant-m10-stick.sh amd, amd-flips and
+# amd-default). On the last one no line turns anything on.
+AMD_DESKTOP = ("gpu_present", "gpu_opengl", "gpu_compositor", "gpu_app_server",
+    "gpu_compositor_scanout", "gpu_page_flip")
+AMD_MAKER = {
+    mode: ("gpu_maker_core true\ngpu_debug true\n"
+        + "".join(f"{name} {renders}\n" for name in AMD_DESKTOP)).encode()
+    for mode, renders in (("amd", "false"), ("amd-flips", "true"))}
+AMD_MAKER["amd-default"] = b"gpu_debug true\n"
 # What plant-m10-stick.sh p7 plants as the HP's start p7h (#5567 P6 stick):
 # every P6 switch on, with gpu_debug.
 P7_SWITCHES = ["gpu_compositor_scanout true", "gpu_rect_compose true",
@@ -579,14 +589,14 @@ DRIVER_HOOKS = {"api_version", "find_device", "init_driver", "init_hardware",
 NM = f"{GENERATED}/cross-tools-x86_64/bin/x86_64-unknown-haiku-nm"
 
 
-def check_intel_gpu(out: str) -> None:
-    """Intel's own driver in the image belongs to the kernel there:
+def check_maker_driver(out: str, name: str) -> None:
+    """A maker's own driver in the image belongs to the kernel there:
     it was made after that kernel, and the kernel has every name that it asks
     for. check_image() compared it with the one of the last build already."""
-    built, relative = BUILT["intel_gpu"]
+    built, relative = BUILT[name]
     linked = f"{GENERATED}/objects/haiku/x86_64/release/system/kernel/kernel.so"
     wsl(f"test ! '{linked}' -nt '{built}' "
-        "|| { echo 'intel_gpu is older than the kernel of the last build'; exit 1; }")
+        f"|| {{ echo '{name} is older than the kernel of the last build'; exit 1; }}")
 
     def names(path: str, which: str) -> dict[str, str]:
         found = {}
@@ -600,15 +610,15 @@ def check_intel_gpu(out: str) -> None:
     asked = [name for name, kind in names(driver, "--undefined-only").items()
         if kind == "U"]
     if len(kernel) < 1000 or not asked:
-        die(f"cannot read the names: kernel {len(kernel)}, intel_gpu {len(asked)}")
-    missing = sorted(name for name in asked if name not in kernel)
+        die(f"cannot read the names: kernel {len(kernel)}, {name} {len(asked)}")
+    missing = sorted(one for one in asked if one not in kernel)
     if missing:
-        die(f"intel_gpu does not belong to this kernel, which has no {missing}")
+        die(f"{name} does not belong to this kernel, which has no {missing}")
     shown = {name for name in names(driver, "--defined-only")
         if not name.startswith("_gSharedObject")}
     if shown != DRIVER_HOOKS:
-        die(f"intel_gpu shows {sorted(shown)}")
-    print(f"intel_gpu belongs to the kernel: {len(asked)} names of it")
+        die(f"{name} shows {sorted(shown)}")
+    print(f"{name} belongs to the kernel: {len(asked)} names of it")
 
 
 def check_maker(commit: str) -> None:
@@ -628,6 +638,45 @@ def check_maker(commit: str) -> None:
     if "boot/radeon_hd" not in block:
         die("plant-m10-stick.sh hang does not plant the usual radeon_hd")
     print("maker, video and hang settings ok")
+
+
+def check_amd_maker(commit: str) -> None:
+    """What plant-m10-stick.sh plants for AMD's own driver, made by the lines of the
+    script itself."""
+    plant = blob(commit, "scripts/plant-m10-stick.sh").decode().replace("\r\n", "\n")
+    block = plant.split("\namd | amd-flips)", 1)[1].split("\n\t;;", 1)[0]
+    lines = block.split("draws=false", 1)[1].split("tr -d", 1)[0]
+    default = plant.split("\namd-default)", 1)[1].split("\n\t;;", 1)[0]
+    lines_of = {"amd": "draws=false" + lines, "amd-flips": "draws=false" + lines,
+        "amd-default": next(line for line in default.splitlines() if "printf" in line)}
+    for mode, script in lines_of.items():
+        got = wsl(f"d=$(mktemp -d); STAGE=$d; set -- {mode}\n{script}\n"
+            "cat $d/radeon_hd; rm -r $d")
+        if got.replace("\r\n", "\n") != AMD_MAKER[mode].decode():
+            die(f"plant-m10-stick.sh {mode} plants {got!r}")
+    print("amd, amd-flips and amd-default settings ok")
+
+
+def check_amd_default(commit: str, out: str, iso_wsl: str) -> None:
+    """The stick tests what users get: the driver of the package, on by the table,
+    with its firmware, and nothing that hides radeon_hd or puts another amd_gpu in
+    its place."""
+    table = blob(commit, "distro/graphics/headers/private/r5gpu/r5_gpu_maker.h").decode()
+    if "{ 0x1002, 0x15e7, true, true }" not in table:
+        die("AMD's own driver is not on by default (r5_gpu_maker.h)")
+    left = f"{out}/left"
+    for name in ("system/settings/packages",
+            "system/settings/kernel/drivers/radeon_hd_screen_start",
+            "system/non-packaged/add-ons/kernel/drivers/bin/amd_gpu"):
+        wsl(f"rm -f {left}; '{BFS}' --start-offset {OFFSET} '{iso_wsl}' "
+            f"> /dev/null 2>&1 <<EOF\ncp myfs/{name} :{left}\nquit\nEOF\n"
+            f"test ! -s {left} || {{ echo '{name} is in the image'; exit 1; }}")
+    listing = wsl(f"'{BFS}' --start-offset {OFFSET} '{iso_wsl}' <<EOF\n"
+        "ls myfs/system/packages\nls myfs/system/non-packaged/bin\nquit\nEOF\n")
+    for name in ("r5_amd_gpu_firmware-", "amd-check", "play-test"):
+        if name not in listing:
+            die(f"the image has no {name}")
+    print("amd-default: the driver of the package, its firmware, amd-check, play-test")
 
 
 def check_p7(commit: str, stage: Path) -> None:
@@ -1109,6 +1158,8 @@ def check_image(commit: str, iso: str) -> None:
                 f"image {image_sha} branch {committed}")
         print(f"home {name} {image_sha}")
     settings = file_sha_wsl(f"{out}/home/radeon_hd")
+    planted = next((mode for mode, data in AMD_MAKER.items()
+        if settings == sha256(data)), None)
     wanted = sha256(blob(commit, "distro/graphics/boot/radeon_hd"))
     # A perf1 stick (plant-m10-stick.sh perf1) plants boot A instead, a p6
     # stick (plant-m10-stick.sh p6) its start HP 1.
@@ -1116,8 +1167,8 @@ def check_image(commit: str, iso: str) -> None:
         print(f"home radeon_hd {settings} (perf1 boot A)")
     elif settings == sha256(P6_HP1):
         print(f"home radeon_hd {settings} (p6 start HP 1)")
-    elif settings == sha256(AMD_MAKER):
-        print(f"home radeon_hd {settings} (AMD's own driver)")
+    elif planted is not None:
+        print(f"home radeon_hd {settings} (AMD's own driver, {planted})")
     elif settings == sha256(P6_HP_P7H):
         print(f"home radeon_hd {settings} (p7 start HP p7h)")
     elif settings != wanted:
@@ -1133,7 +1184,10 @@ def check_image(commit: str, iso: str) -> None:
         if key not in kernel or kernel[kernel.index(key) + 1] != value:
             die(f"planted kernel settings have no {key} {value}: {kernel}")
     print("home kernel syslog_buffer_size 262144")
-    check_intel_gpu(out)
+    check_maker_driver(out, "intel_gpu")
+    check_maker_driver(out, "amd_gpu")
+    if planted == "amd-default":
+        check_amd_default(commit, out, iso_wsl)
     check_m11_image(out)
 
 
@@ -1177,6 +1231,7 @@ def main() -> int:
     check_perf1_boots(commit)
     check_p6_boots(commit)
     check_maker(commit)
+    check_amd_maker(commit)
     if sys.argv[1] == "--paper":
         # M11: the lines and the settings per boot, before an image exists.
         print(f"pre-stick paper ok {commit}")

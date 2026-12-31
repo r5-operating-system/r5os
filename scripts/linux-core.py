@@ -493,7 +493,11 @@ NOTICE = re.compile(r"(portions )?(\(c\)|©)?\s*copyright\s*(\(c\)|©|\d)", re.I
 
 def notices_of(path):
 	"""The notices of copyright and the licence texts in the opening of a file."""
-	comments = re.findall(r"/\*.*?\*/|(?:^//[^\n]*\n)+", read(path)[:8000], re.S | re.M)
+	if os.path.basename(path) == "LICENSE":
+		comments = [read(path)]
+	else:
+		comments = re.findall(r"/\*.*?\*/|(?:^//[^\n]*\n)+", read(path)[:8000],
+			re.S | re.M)
 	holders = []
 	texts = []
 	for comment in comments:
@@ -518,7 +522,7 @@ def write_notices(root, path, folders, out, check):
 	for folder in folders:
 		for where, _folders, names in sorted(os.walk(folder)):
 			files += [os.path.join(where, name) for name in sorted(names)
-				if name.endswith((".c", ".h", ".cpp"))]
+				if name == "LICENSE" or name.endswith((".c", ".h", ".cpp"))]
 	holders = set()
 	texts = {}
 	for name in files:
