@@ -206,6 +206,17 @@ set_view_see_through(Desktop* desktop, BPrivate::BTokenSpace& viewTokens,
 	}
 	desktop->UnlockAllWindows();
 }
+
+
+/*!	The interface of the screen with this id, or that of the main screen when there
+	is none. Called with the desktop's ScreenLocker() held.
+*/
+static HWInterface*
+screen_interface(Desktop* desktop, int32 id)
+{
+	Screen* screen = desktop->VirtualScreen().ScreenByExactID(id);
+	return screen != NULL ? screen->HWInterface() : desktop->HWInterface();
+}
 // SPDX-SnippetEnd
 
 
@@ -3843,8 +3854,16 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			link.Read<display_mode>(&target);
 			link.Read<display_mode>(&low);
 			link.Read<display_mode>(&high);
-			status_t status = fDesktop->HWInterface()->ProposeMode(&target,
-				&low, &high);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			status_t status;
+			{
+				AutoReadLocker _(fDesktop->ScreenLocker());
+				status = screen_interface(fDesktop, id)->ProposeMode(&target, &low,
+					&high);
+			}
+// SPDX-SnippetEnd
 
 			// ProposeMode() returns B_BAD_VALUE to hint that the candidate is
 			// not within the given limits (but is supported)
@@ -3870,12 +3889,19 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			// (VirtualScreen::R5ClientScreenID(), its own inverse).
 			id = fDesktop->VirtualScreen().R5ClientScreenID(id);
 // SPDX-SnippetEnd
-			// TODO: use this screen id
 
 			display_mode* modeList;
 			uint32 count;
-			status_t status = fDesktop->HWInterface()->GetModeList(&modeList,
-				&count);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			status_t status;
+			{
+				AutoReadLocker _(fDesktop->ScreenLocker());
+				status = screen_interface(fDesktop, id)->GetModeList(&modeList,
+					&count);
+			}
+// SPDX-SnippetEnd
 			if (status == B_OK) {
 				fLink.StartMessage(B_OK);
 				fLink.Attach<uint32>(count);
@@ -4113,8 +4139,16 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			link.Read<display_mode>(&mode);
 
 			uint32 low, high;
-			status_t status = fDesktop->HWInterface()->GetPixelClockLimits(&mode,
-				&low, &high);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			status_t status;
+			{
+				AutoReadLocker _(fDesktop->ScreenLocker());
+				status = screen_interface(fDesktop, id)->GetPixelClockLimits(&mode,
+					&low, &high);
+			}
+// SPDX-SnippetEnd
 			if (status == B_OK) {
 				fLink.StartMessage(B_OK);
 				fLink.Attach<uint32>(low);

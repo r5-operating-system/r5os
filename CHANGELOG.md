@@ -12,6 +12,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-31 - Settings, Display: a second screen gets its own sizes
+
+- **Problem (the owner):** on a laptop with an HDMI screen and Intel's own screen code, the size of the laptop's panel could be changed. For the HDMI screen, Apply said "Couldn't set the screen mode. Invalid Argument".
+- **Cause:** `AS_GET_MODE_LIST` in app_server read the id of the screen and did not use it. It always gave the modes of the main screen, so Settings offered the panel's modes for the HDMI screen, which refused them. The comment in Haiku's code says "TODO: use this screen id"; Haiku has one screen. This is the same with every graphics driver.
+- **What changed:** the list of modes, `BScreen::ProposeMode()` and `BScreen::GetPixelClockLimits()` ask the screen that the program means. The name of the graphics card, the timing constraints, the retrace semaphore and the power state still come from the main screen.
+- **Also:** `R5OutputHWInterface` made its list with `malloc()`, and app_server frees it with `delete[]`. It uses `new[]` now, as the main screen does.
+
 ## 2026-12-31 - Kernel: writing a lot to a mounted disk image no longer stops the system
 
 - **Problem:** a copy of 200 MB to an NTFS volume in a disk image stopped for ever, two times out of two, in QEMU with 2 GB (#6589). The kernel debugger showed the page writer of the image. It held the lock of the volume and waited for the quota of modified pages, in the write to the file of the image. What it waited for were the pages that it had to write itself.
