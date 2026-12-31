@@ -3,7 +3,8 @@
  * SPDX-License-Identifier: MIT
  *
  * A made-up card for xe itself: enough of a Lunar Lake, or of an Arc B with memory
- * of its own, that Intel's own driver starts on it, unchanged.
+ * of its own, that Intel's own driver starts on it, unchanged. With I915_CARD it is
+ * one for i915: an Alder Lake or a Meteor Lake (xe_card_i915.c).
  *
  * These cards have a small processor (the GuC) between the driver and the engines,
  * one for drawing and one for video. The driver loads its firmware, and writes it
@@ -35,6 +36,7 @@
 #include <r5_firmware_list.h>
 #include <r5_layer_haiku.h>
 
+#include "intel_card.h"
 #include "test.h"
 #include "xe_card.h"
 
@@ -151,8 +153,15 @@
 #define ENGINE_TIME		0x358
 #define ENGINE_OWN_TIME	0x3a8
 #define ENGINE_NUMBERS	0x600			/* 16 registers of 64 bits to count with */
+#define ENGINE_SPACE	0x800
 
+#ifdef I915_CARD
+/* those below, a sixteenth, are for jobs on several engines at once */
+#define FIRST_CONTEXT	0x0fff
+#define CONTEXTS		0x2000
+#else
 #define CONTEXTS		4096
+#endif
 #define WORDS			1200
 /* so many commands before another context has its turn */
 #define TURN			512
@@ -180,6 +189,11 @@ struct context {
 	bool busy;
 	bool inBatch, batchHasTree;
 	uint64_t batch, tree;
+	bool mayStop;						/* between commands, for another context */
+	/* what the driver said of it: 0 goes first; both times in ticks */
+	uint32_t priority;
+	uint64_t quantum, patience;
+	bool leaving;						/* the driver waits until it is off */
 };
 
 /* one of the two small processors */
@@ -191,13 +205,13 @@ struct small {
 	uint64_t in, inAbout, out, outAbout;
 	unsigned int inSize, outSize;
 	struct context* contexts;
-	int next;
+	int count;							/* no context has a higher number */
 	pthread_t thread;
 };
 
 /* the classes as the interrupts count them are others */
 #define IDENTITY_OF(class, instance)	((class) << 16 | (instance) << 20)
-static const struct engine kEngines[] = {
+static const struct engine kXeEngines[] = {
 	{ "render", 0, 0, 0, 0x002000, 0, 0, IDENTITY_OF(0, 0) },
 	{ "copy", 0, 3, 0, 0x022000, 0, 15, IDENTITY_OF(3, 0) },
 	{ "copy 8", 0, 3, 1, 0x3ee000, 0, 23, IDENTITY_OF(3, 8) },
@@ -206,7 +220,28 @@ static const struct engine kEngines[] = {
 	{ "enhance", 1, 2, 0, 0x1c8000, 1, 31, IDENTITY_OF(2, 0) },
 	{ "secret", 1, 5, 0, 0x11a000, 0, 31, IDENTITY_OF(4, 6) },
 };
-#define ENGINES		(sizeof(kEngines) / sizeof(kEngines[0]))
+
+struct model {
+	unsigned short bridge, device;
+	const struct engine* engines;
+	unsigned int engineCount;
+	int top;							/* bits of an address below the first table */
+	bool hasMemory;
+	bool hasTwoHalves;
+	unsigned int awake;					/* where the first piece says that it is */
+	unsigned int version, videoVersion;	/* 0: no register says it */
+};
+
+#define COUNT_OF(list)	(sizeof(list) / sizeof(list[0]))
+static const struct model kLunarLake = { 0x6400, 0x64a0, kXeEngines,
+	COUNT_OF(kXeEngines), 48, false, true, 0xdfc,
+	20u << 22 | 4 << 14 | 4, 20u << 22 | 4 };
+static const struct model kArcB = { 0x6400, 0xe20b, kXeEngines,
+	COUNT_OF(kXeEngines), 48, true, true, 0xdfc,
+	20u << 22 | 1 << 14 | 4, 13u << 22 | 1 << 14 | 4 };
+static const struct model* sModel = &kLunarLake;
+#define kEngines	sModel->engines
+#define ENGINES		sModel->engineCount
 
 enum { BRIDGE, CARD, DEVICES };
 
@@ -217,6 +252,8 @@ static char* sRegisters;
 static char* sWindow;
 static unsigned long sWindowSize;
 static bool sHasMemory, sFaultsExpected, sQuit;
+static bool sVideoBad;					/* the firmware for video is no good */
+static int sFiles = INTEL_FILES_GOOD;
 static int sBroken;
 static struct small sSmall[2];
 static struct xe_card_counts sCounts;
@@ -224,8 +261,11 @@ static uint32_t sWaiting[2];			/* interrupts, for each bank */
 static uint32_t sReasons[2][32];
 static pthread_t sInterrupts;
 static void (*sHook)(void*);
+#ifndef I915_CARD
 static void* sHookData;
-static bool sHookRuns, sRings;
+static bool sHookRuns;
+#endif
+static bool sRings;
 static int sMaps, sTables, sWrong;
 /* what a program reads of memory without contents */
 static __thread char tNothing[PAGE];
@@ -244,6 +284,22 @@ wrong(const char* what, unsigned long long value)
 		__sanitizer_print_stack_trace();
 	host_fail(what);
 }
+
+
+#ifdef I915_CARD
+/* xe_card_i915.c: what is different when i915 has the card */
+#define LETTER_POLICY	0x100b
+#define LETTER_POLICIES	0x0509
+static bool is_screen(uint64_t place);
+static void table_written(uint64_t entry, uint64_t value);
+static bool i915_written(unsigned int offset, uint32_t value);
+static bool i915_read(unsigned int offset, uint32_t* value);
+static bool is_heard(int bank, unsigned int identity);
+static void engines_stop(const struct small* small);
+static bool has_engine(const struct small* small, const struct context* context);
+static void new_policy(struct small* small, const uint32_t* word,
+	unsigned int count);
+#endif
 
 
 /* #pragma mark - registers */
@@ -284,6 +340,10 @@ clock_ticks(void)
 static void
 raise_interrupt(int bank, int bit, unsigned int identity, unsigned int reason)
 {
+#ifdef I915_CARD
+	if (!is_heard(bank, identity))
+		return;
+#endif
 	sWaiting[bank] |= 1u << bit;
 	sReasons[bank][bit] |= identity | reason;
 	sRings = true;
@@ -314,6 +374,9 @@ small_stops(struct small* small)
 	small->runs = small->on = small->asked = false;
 	for (i = 0; i < CONTEXTS; i++)
 		small->contexts[i].known = false;
+#ifdef I915_CARD
+	engines_stop(small);
+#endif
 	/* it is held */
 	set(half_base(small->half) + SMALL_STATUS, 0x1);
 }
@@ -361,7 +424,7 @@ own_place(uint64_t address)
 }
 
 
-/* An address of a program, through five tables of 512. It has 48 bits; Mesa sets
+/* An address of a program, through tables of 512: five, or four. It has 48 bits; Mesa sets
    those above it when the highest is set, and the card does not look at them. */
 static char*
 tree_place(struct context* context, uint64_t address, bool write)
@@ -372,7 +435,7 @@ tree_place(struct context* context, uint64_t address, bool write)
 	int shift;
 
 	address &= (1ull << 48) - 1;
-	for (shift = 48; ; shift -= 9) {
+	for (shift = sModel->top; ; shift -= 9) {
 		uint64_t* place = (uint64_t*)memory_at(
 			table + (address >> shift & 511) * 8, sHasMemory);
 
@@ -393,6 +456,21 @@ tree_place(struct context* context, uint64_t address, bool write)
 		}
 		if (shift == 12 || (shift <= 30 && (entry & TREE_LARGE) != 0))
 			break;
+		if (shift == 21 && sModel->top == 39 && (entry & TREE_DEVICE) != 0) {
+			/* its table has pages of 64 KB: one entry in sixteen counts */
+			table = entry & ADDRESS_BITS;
+			place = (uint64_t*)memory_at(table + (address >> 12 & 511 & ~15) * 8,
+				false);
+			if (place == NULL)
+				return NULL;
+			entry = __atomic_load_n(place, __ATOMIC_ACQUIRE);
+			if ((entry & PRESENT) != 0) {
+				return memory_at((entry & ADDRESS_BITS & ~0xffffull)
+					+ address % 0x10000, false);
+			}
+			wrong("a large page that a program does not have", address);
+			return NULL;
+		}
 		table = entry & ADDRESS_BITS;
 	}
 	if (write && (entry & 0x2) == 0) {
@@ -517,6 +595,9 @@ new_context(struct small* small, const uint32_t* word)
 	if (context->engine == NULL)
 		wrong("an engine that the card does not have", word[2] << 16 | word[3]);
 	context->known = context->engine != NULL;
+	context->mayStop = true;
+	if ((int)word[1] >= small->count)
+		small->count = word[1] + 1;
 	context->place = word[9] & ~0xfffu;
 	if (word[10] != 0)
 		wrong("a context that is too far away", word[10]);
@@ -547,6 +628,10 @@ do_letter(struct small* small, uint32_t action, const uint32_t* word,
 	struct context* context;
 
 	sCounts.letters++;
+	if (host_looks()) {
+		fprintf(stderr, "letter %x: %x %x %x %x\n", action, word[0], word[1],
+			word[2], word[3]);
+	}
 	switch (action) {
 		case LETTER_RUN:
 			context = context_of(small, word[0]);
@@ -559,6 +644,13 @@ do_letter(struct small* small, uint32_t action, const uint32_t* word,
 				break;
 			context->enabled = word[1] != 0;
 			context->rung = context->enabled;
+#ifdef I915_CARD
+			if (!context->enabled && has_engine(small, context)) {
+				/* the answer comes when it is off */
+				context->leaving = true;
+				break;
+			}
+#endif
 			send_event(small, LETTER_MODE_DONE, word[0], word[1], 2);
 			break;
 		case LETTER_CONTEXT:
@@ -574,7 +666,24 @@ do_letter(struct small* small, uint32_t action, const uint32_t* word,
 		case LETTER_CLOCK:
 			clocks(word);
 			break;
+#ifdef I915_CARD
+		case LETTER_POLICY:
+			new_policy(small, word, count);
+			break;
+		case LETTER_POLICIES:
+		{
+			/* for all of them; how many is what it answers */
+			unsigned int at;
+			int policies = 0;
+
+			for (at = 0; at < count; at += 1 + (word[at] & 0xffff))
+				policies++;
+			return policies;
+		}
+#endif
 		case LETTER_FIRMWARE:
+			if (sVideoBad)
+				break;
 			set(half_base(small->half) + VIDEO_FIRMWARE, 0x1);
 			break;
 		case LETTER_INVALIDATE:
@@ -678,6 +787,9 @@ read_registers(struct small* small)
 			small->on = false;
 			for (i = 0; i < CONTEXTS; i++)
 				small->contexts[i].known = false;
+#ifdef I915_CARD
+			engines_stop(small);
+#endif
 			break;
 		case LETTER_SWITCH_ON:
 			small->on = word[1] != 0;
@@ -717,6 +829,13 @@ firmware_comes(struct small* small, uint32_t value)
 		set(base + SMALL_STATUS, 1 << 16);
 		return;
 	}
+#ifdef I915_CARD
+	if (sFiles == INTEL_FILES_CHECKER_BAD) {
+		/* the signature is no good */
+		set(base + SMALL_STATUS, 1u << 30 | 0x50 << 1 | 1);
+		return;
+	}
+#endif
 	/* the signature is good, and it runs */
 	set(base + SMALL_STATUS, 2u << 30 | 1 << 16 | 0xf0 << 8 | 0x76 << 1);
 	small->runs = true;
@@ -729,7 +848,7 @@ half_written(int half, unsigned int offset, uint32_t value)
 	const unsigned int base = half_base(half);
 	/* pieces that must be woken before they are used, and where they say so */
 	static const unsigned int kAwake[][3] = {
-		{ 0xa188, 0xdfc, 1 }, { 0xa278, 0xd84, 1 }, { 0xa540, 0xd50, 8 },
+		{ 0xa188, 0, 1 }, { 0xa278, 0xd84, 1 }, { 0xa540, 0xd50, 8 },
 		{ 0xa560, 0xd70, 4 }, { 0xa618, 0xdf8, 1 }
 	};
 	unsigned int i;
@@ -738,7 +857,8 @@ half_written(int half, unsigned int offset, uint32_t value)
 		unsigned int which = (offset - kAwake[i][0]) / 4;
 
 		if (offset >= kAwake[i][0] && which < kAwake[i][2]) {
-			unsigned int answer = base + kAwake[i][1] + which * 4;
+			unsigned int answer = base + which * 4
+				+ (i == 0 ? sModel->awake : kAwake[i][1]);
 
 			set(answer, (get(answer) & ~(value >> 16)) | (value & value >> 16));
 			return;
@@ -779,8 +899,12 @@ half_written(int half, unsigned int offset, uint32_t value)
 static void
 register_written(unsigned int offset, uint32_t value)
 {
-	int bank;
+	int bank, i;
 
+#ifdef I915_CARD
+	if (i915_written(offset, value))
+		return;
+#endif
 	if (offset < HALF_SIZE) {
 		half_written(0, offset, value);
 		return;
@@ -824,7 +948,11 @@ register_written(unsigned int offset, uint32_t value)
 			break;
 		case BANKS:
 		case BANKS + 4:
-			sWaiting[bank] &= ~value;
+	/* what came since the driver looked stays */
+			for (i = 0; i < 32; i++) {
+				if ((value >> i & 1) != 0 && sReasons[bank][i] == 0)
+					sWaiting[bank] &= ~(1u << i);
+			}
 			break;
 		case SELECT:
 		case SELECT + 4:
@@ -858,6 +986,11 @@ register_read(unsigned int offset)
 {
 	unsigned int i;
 
+#ifdef I915_CARD
+	uint32_t value;
+	if (i915_read(offset, &value))
+		return value;
+#endif
 	switch (offset) {
 		case SEMAPHORE:
 		case VIDEO_HALF + SEMAPHORE:
@@ -930,6 +1063,10 @@ host_register_write(volatile void* address, unsigned long long value,
 	long offset = offset_of(address);
 
 	if (offset < 0 || offset >= (long)TABLE) {
+#ifdef I915_CARD
+		if (offset >= 0 && is_screen((offset - TABLE) / 8 * PAGE))
+			return;
+#endif
 		switch (size) {
 			case 1:
 				*(volatile uint8_t*)address = value;
@@ -1221,7 +1358,7 @@ length_of(uint32_t word)
 	if (word >> 29 == 0) {
 		if (word >> 23 < 0x10)
 			return 1;
-		if (word >> 23 == 0x20)
+		if (word >> 23 == 0x20 || word >> 23 == 0x23)
 			return (word & 0x3ff) + 2;
 		if (word >> 23 == 0x26)
 			return (word & 0x3f) + 2;
@@ -1268,9 +1405,11 @@ do_command(struct context* context, uint32_t* word, uint64_t* _jump, bool* _end)
 		return count;
 
 	switch (word[0] >> 23) {
+		case 0x08:
+			context->mayStop = (word[0] & 1) != 0;
+			break;
 		case 0x00:
 		case 0x05:
-		case 0x08:
 		case 0x0d:
 		case 0x0e:
 			break;
@@ -1286,6 +1425,12 @@ do_command(struct context* context, uint32_t* word, uint64_t* _jump, bool* _end)
 			break;
 		case 0x1c:
 			address = (uint64_t)word[3] << 32 | word[2];
+			if ((word[0] & 1 << 16) != 0) {
+				/* a register, and what it waits for is done at once */
+				if (!compare(word[0] >> 12 & 7, register_read(word[2]), word[1]))
+					wrong("it waits for a register", word[2]);
+				break;
+			}
 			if (!compare(word[0] >> 12 & 7, load(context, address & ~3ull, own),
 					word[1]))
 				return 0;
@@ -1298,6 +1443,14 @@ do_command(struct context* context, uint32_t* word, uint64_t* _jump, bool* _end)
 			for (i = 1; i + 1 < count; i += 2)
 				set_command_register(context, word[i], word[i + 1]);
 			break;
+#ifdef I915_CARD
+		case 0x23:
+			for (i = 2; i + 1 < count; i += 2) {
+				table_written(word[1] / PAGE + (i - 2) / 2,
+					(uint64_t)word[i + 1] << 32 | word[i]);
+			}
+			break;
+#endif
 		case 0x24:
 		{
 			uint32_t value = command_register(context, word[1], ofEngine);
@@ -1458,6 +1611,11 @@ do_turn(struct small* small, int number)
 }
 
 
+#ifdef I915_CARD
+#include "xe_card_i915.c"
+#endif
+
+
 static void
 wait_a_little(int microseconds)
 {
@@ -1490,12 +1648,19 @@ small_main(void* _small)
 			if (small->on)
 				read_letters(small);
 		}
-		for (i = 0; small->on && i < CONTEXTS; i++) {
+#ifdef I915_CARD
+		for (i = 0; small->on && i < (int)ENGINES; i++) {
+			if (kEngines[i].half == small->half)
+				any |= engine_turn(small, i, &runs);
+		}
+#else
+		for (i = 0; small->on && i < small->count; i++) {
 			if (small->contexts[i].known && small->contexts[i].enabled) {
 				runs = true;
 				any |= do_turn(small, i);
 			}
 		}
+#endif
 		/* the driver gets a turn, also when a batch never ends */
 		if (any)
 			wait_a_little(5);
@@ -1509,6 +1674,7 @@ small_main(void* _small)
 }
 
 
+#ifndef I915_CARD
 static void*
 interrupt_main(void* unused)
 {
@@ -1535,6 +1701,9 @@ interrupt_main(void* unused)
 	pthread_mutex_unlock(&sLock);
 	return NULL;
 }
+
+
+#endif
 
 
 /* #pragma mark - for the test */
@@ -1659,8 +1828,8 @@ set_up_registers(void)
 		set(kEngines[i].base + ENGINE_PATIENCE, 100);
 	}
 	/* 20.04 with video 20.00, or 20.01 with 13.01, and which try of it */
-	set(VERSION, 20u << 22 | (sHasMemory ? 1 : 4) << 14 | 4);
-	set(video + VERSION, sHasMemory ? 13u << 22 | 1 << 14 | 4 : 20u << 22 | 4);
+	set(VERSION, sModel->version);
+	set(video + VERSION, sModel->videoVersion);
 	/* one clock of 38.4 MHz, halved */
 	set(CLOCK_MODE, 2 << 3 | 2 << 1);
 	set(video + CLOCK_MODE, 2 << 3 | 2 << 1);
@@ -1699,12 +1868,13 @@ set_up_registers(void)
 }
 
 
-void
-xe_card_plug(void)
+static void
+plug(const struct model* model)
 {
 	unsigned int i;
 
-	sHasMemory = xe_card_has_memory();
+	sModel = model;
+	sHasMemory = model->hasMemory;
 	sBroken = xe_card_broken();
 	sWindowSize = sHasMemory ? LARGE_WINDOW : SMALL_WINDOW;
 	sRegisters = mmap(NULL, REGISTERS_SIZE, PROT_READ | PROT_WRITE,
@@ -1720,9 +1890,9 @@ xe_card_plug(void)
 	memset(sWaiting, 0, sizeof(sWaiting));
 	memset(sReasons, 0, sizeof(sReasons));
 	sRings = false;
-	*(uint32_t*)&sConfig[BRIDGE][0x00] = 0x64008086;
+	*(uint32_t*)&sConfig[BRIDGE][0x00] = (uint32_t)model->bridge << 16 | 0x8086;
 	*(uint32_t*)&sConfig[BRIDGE][0x08] = 0x06000000;
-	*(uint32_t*)&sConfig[CARD][0x00] = sHasMemory ? 0xe20b8086 : 0x64a08086;
+	*(uint32_t*)&sConfig[CARD][0x00] = (uint32_t)model->device << 16 | 0x8086;
 	*(uint32_t*)&sConfig[CARD][0x04] = 0x00100006;
 	*(uint32_t*)&sConfig[CARD][0x08] = 0x03000004;
 	*(uint32_t*)&sConfig[CARD][0x10] = (uint32_t)REGISTERS | 0x4;
@@ -1737,13 +1907,24 @@ xe_card_plug(void)
 		sSmall[i].contexts = calloc(CONTEXTS, sizeof(struct context));
 	}
 	set_up_registers();
+#ifdef I915_CARD
+	set_up_i915();
+#else
 	use_picture(true);
 	gHostReadFile = read_firmware;
 	gHostCardMemory = seen_by_programs;
+#endif
 	sQuit = false;
 	for (i = 0; i < 2; i++)
 		pthread_create(&sSmall[i].thread, NULL, small_main, &sSmall[i]);
 	pthread_create(&sInterrupts, NULL, interrupt_main, NULL);
+}
+
+
+void
+xe_card_plug(void)
+{
+	plug(xe_card_has_memory() ? &kArcB : &kLunarLake);
 }
 
 
@@ -1769,10 +1950,15 @@ xe_card_unplug(void)
 	if (sTables != 0)
 		host_fail("the driver kept its place in the IOMMU");
 	__atomic_store_n(&sRegisters, NULL, __ATOMIC_RELEASE);
+	/* who only looks (intel_card_show()) has the lock */
+	pthread_mutex_lock(&sLock);
 	munmap(registers, REGISTERS_SIZE);
 	munmap(sWindow, sWindowSize);
+	pthread_mutex_unlock(&sLock);
+#ifndef I915_CARD
 	gHostReadFile = NULL;
 	gHostCardMemory = NULL;
+#endif
 }
 
 
@@ -1889,13 +2075,19 @@ lx_haiku_pci_write(int bus, int device, int function, int offset, int size,
 {
 	int which = find(bus, device, function);
 
+#ifdef I915_CARD
+	if (which != CARD || offset != 0x04 || (value & 0x6) != 0x6)
+		wrong("the driver sets up the card on the bus", offset);
+#else
 	fprintf(stderr, "card: configuration %d:%d.%d %#x = %#x\n", bus, device,
 		function, offset, value);
+#endif
 	if (which >= 0)
 		memcpy(&sConfig[which][offset], &value, size);
 }
 
 
+#ifndef I915_CARD
 int
 lx_haiku_pci_enable_msi(int bus, int device, int function)
 {
@@ -1932,6 +2124,9 @@ lx_haiku_remove_interrupt(void* handle)
 }
 
 
+#endif
+
+
 void*
 lx_haiku_map_physical(unsigned long long physical, unsigned long size, int type)
 {
@@ -1939,13 +2134,18 @@ lx_haiku_map_physical(unsigned long long physical, unsigned long size, int type)
 
 	if (physical >= REGISTERS && physical + size <= REGISTERS + REGISTERS_SIZE)
 		place = sRegisters + (physical - REGISTERS);
+#ifndef I915_CARD
 	else if (physical >= WINDOW && physical + size <= WINDOW + sWindowSize)
 		place = sWindow + (physical - WINDOW);
+#endif
 	else {
 		wrong("the driver maps what is not its own", physical);
 		return NULL;
 	}
 	__atomic_add_fetch(&sMaps, 1, __ATOMIC_SEQ_CST);
+#ifdef I915_CARD
+	__atomic_add_fetch(&sMapped, 1, __ATOMIC_SEQ_CST);
+#endif
 	return place;
 }
 

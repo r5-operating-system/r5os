@@ -39,6 +39,7 @@ int shell_card_end(void);
 static struct r5_core_card* sCard;
 static bool sLoses;
 static unsigned short sDevice;
+static bool sNoFiles;
 
 /* host_user.c */
 extern int (*gHostReadFile)(const char* path, void** data, unsigned long* size);
@@ -106,10 +107,11 @@ shell_card_refuses_firmware(void)
 	CHECK(r5_i915_start(&sHost, &card) != R5_CORE_OK);
 	CHECK(card == NULL);
 	read = intel_card_files_read();
-	CHECK(read > 0);
+	CHECK(read > 0 || sNoFiles);
 	sHost.video = 0;
 	CHECK(r5_i915_start(&sHost, &card) != R5_CORE_OK);
-	CHECK(intel_card_files_read() == read);
+	/* without the small processor's files nothing is asked for a second time */
+	CHECK(intel_card_kind()->hasSmall || intel_card_files_read() == read);
 	intel_card_unplug();
 	lx_layer_stop();
 }
@@ -121,6 +123,7 @@ shell_card_video(int video, unsigned short device, int files)
 {
 	sHost.video = video;
 	sDevice = device;
+	sNoFiles = files == INTEL_FILES_NONE;
 	intel_card_files(files);
 	gHostReadFile = intel_card_read_file;
 }
@@ -226,6 +229,7 @@ layer_test(int seconds, int rounds, int repeats)
 		return;
 	}
 	refuse_by_id();
+	shell_card_video(0, 0, INTEL_FILES_GOOD);
 	for (i = 0; i < 2; i++) {
 		shell_card_start();
 		shell_card_end();
