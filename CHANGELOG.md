@@ -12,6 +12,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-31 - Kernel: a clone of a read-only file mapping cannot be made writable
+
+- **Problem (#6573):** a program could open a file for reading only, map it, make a writable clone of that mapping with `clone_area()`, and change the file through the clone. `vm_clone_area()` compared the rights with the limit of the area (`protection_max`) only for an area of another program, and for areas that a driver fills. RenkuOS found this (GHSA-9j6h-2635-7qv3) and repaired it on 30 December; Haiku's code has the same gap.
+- **What changed:** the limit now counts for a program's own areas too, as it already did for `set_area_protection()` and `mprotect()`. The clone is refused with `B_NOT_ALLOWED`. It is checked before the area is marked as shared, so a refused clone changes nothing, and again under the lock that the clone is made with. A clone keeps the limit of its source, so a clone of a clone is refused as well. The kernel and the debugger make clones as before, and so do programs with memory that has no limit, such as an area from `create_area()` or a private mapping. A program that made a writable clone of a read-only file on purpose now gets an error. The code is R5's own.
+- **Limits:** This covers `clone_area()`; other kernel paths are looked at separately.
+- **Tested:** `vm.cpp` compiles with the cross compiler for x86_64, with the flags of the image build (not with kernel asserts). The new test `distro/tests/kernel/clone_rights_test.cpp`, for `scripts/clone-rights-guest.sh`, compiles for R5. **Not tested:** nothing was started yet, no image was built, and the fault was not reproduced on a kernel without the change.
+
 ## 2026-12-31 - The Intel share test no longer fails now and then
 
 **Problem.** `scripts/test-intel-share.cpp` sometimes failed on GitHub with a memory leak, also for changes that have nothing to do with Intel (#6582). The made-up card keeps its registers in a map. An interrupt handler that is installed looks at them, and that did not take the card's lock, while the test does this from several threads.
