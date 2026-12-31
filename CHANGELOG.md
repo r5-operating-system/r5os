@@ -12,6 +12,20 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-31 - Only the system tells input_server which devices there are
+
+input_server looks at who sent a message, or at the disk, before it acts on it. Until now a few internal messages were taken as they came.
+
+- **Devices that come and go.** A message of `BPathMonitor` now only means "look again". input_server reads the device folders itself (`DeviceFolders.h`) and tells the keyboard, mouse and tablet add-ons what is really different, each device once: an add-on opens a device again when it hears of it a second time.
+- **Add-ons in the system folders.** The kernel's message about a changed folder now only means "look again". input_server reads the folders itself at the next pulse and loads or unloads what is really different. A file that appears while its folder is being read is loaded once.
+- **The keyboard's number, the end of the server and the return of app_server.** The number comes only from the keyboard add-on, which marks its message. input_server, its add-on manager and the screen saver filter do not end on a message. input_server registers with app_server again only when the one it knew is gone.
+- **The screen saver filter** asks the registrar whether the screen saver runs.
+- **`BPathMonitor` (in `libbe`)** checks that an entry is really gone before it reports it as removed, as it already did for a new one. `PathMonitor.cpp` is now R5's copy of Haiku's file, with this one change.
+
+**Mistake, fixed before the merge.** The first version let the kernel name the sender of the `BPathMonitor` messages, through a port of their own (`r5_admin_proxy_start()`). In QEMU a USB keyboard or mouse that was connected after the start then did not work. `BPathMonitor` runs inside input_server, and `BMessage` puts a message for a handler of the same team straight into its queue, past every port, so all of them were refused. The other servers with such a port do not depend on it for messages to a handler of their own. The texts about the port proxy (`R5Admin.h`, `docs/LIBR5.md`, R5Book) now say this.
+
+**Tested.** The changed source files compile with R5's compiler, and `scripts/test-input-devices.cpp` runs the comparison of the folders on the host. This version has not been started yet: a mouse and a keyboard that are connected later, an add-on that is put in the folder or taken out, and the screen saver still have to be tried.
+
 ## 2026-12-31 - Bluetooth links need a full key, and small guards in the kernel, the graphics driver and USB MIDI
 
 - **Bluetooth.** A Classic link counts as encrypted only after `bluetooth_server` has read the size of its key, and the key has 16 bytes. That was already the rule for Low Energy. Otherwise the link ends, and a pairing that was busy is reported as failed in the way it always was. Only a key that this pairing made is dropped then: a device that was paired before stays paired. When the device starts encryption itself, before the authentication has ended here, the pairing is reported as done at once. **Limits:** a device that can only do a shorter key no longer connects. The command that tells the size came with Bluetooth Core 3.0 + HS. An older radio does not have it in its list of commands (octet 20, bit 4): its links are allowed without the check, and the log says so once. A radio that has the command in its list but answers it with an error gets no encrypted Classic link. Linux has an exception for one such radio (Actions ATS2851), R5 has none.

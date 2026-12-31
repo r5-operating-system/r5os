@@ -160,6 +160,7 @@ HOST_TESTS = [
     ("scripts/test-imap-stored-uids.cpp", [
         "scripts/bt-host",
         "distro/mail/src/add-ons/mail_daemon/inbound_protocols/imap"]),
+    ("scripts/test-input-devices.cpp", ["distro/rest/src/servers/input"]),
     ("scripts/test-intel-gart.cpp", [
         "scripts/intel-host",
         "distro/graphics/headers/private/graphics/intel_extreme",

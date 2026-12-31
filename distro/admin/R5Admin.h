@@ -426,8 +426,12 @@ status_t	r5_admin_guard_alert(BAlert* alert);
 // refuses it, unless r5_admin_is_local() says that the service made it
 // itself. A BMessageRunner or a BMessenger of the service's own looper
 // writes to "innerPort" too: the service marks such a message with
-// r5_admin_mark_local() before it sends it, or points the messenger at
-// "publicPort" (it then arrives stamped with the service's own uid).
+// r5_admin_mark_local() before it sends it, or points a messenger for the
+// looper alone, BMessenger(NULL, looper), at "publicPort" (it then arrives
+// stamped with the service's own uid). A messenger for a handler never does
+// that: BMessage puts a message for a handler of the same team straight
+// into its looper's queue, past every port and without a stamp. For a
+// message that a kit sends to such a handler, look at what it is about.
 //
 // The proxy takes over "publicPort": delete it only through
 // r5_admin_proxy_stop(). The secret comes from /dev/urandom; when that
