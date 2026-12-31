@@ -48,6 +48,7 @@ struct backlight_ops {
 
 struct backlight_device {
 	struct backlight_properties props;
+	struct device dev;		/* only for its counter; nothing is in it */
 	const struct backlight_ops* ops;
 	void* lx_data;
 	struct device* lx_parent;
@@ -192,6 +193,11 @@ struct fwnode_handle {
 	struct fwnode_handle* secondary;
 };
 #define fwnode_handle_put(node)		((void)(node))
+/* the firmware describes no screen of a graphics card (drm_panel.c) */
+#define fwnode_find_reference(node, name, index) \
+	((void)(node), (void)(index), (struct fwnode_handle*)ERR_PTR(-ENOENT))
+#define fwnode_device_is_available(node)	((void)(node), false)
+#define device_property_present(device, name)	((void)(device), false)
 #define platform_device_unregister(device)	((void)(device))
 
 /* Linux's own tests of a driver see more of it (kunit/visibility.h) */

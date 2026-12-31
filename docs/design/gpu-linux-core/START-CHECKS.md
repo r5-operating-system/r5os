@@ -34,6 +34,10 @@ Off means: the processor renders, and the reason is in the syslog. The card is t
 
 A start that passes removes both.
 
+Two add-ons can be for one Intel card: `intel_gpu` beside `intel_extreme`, and `intel_gpu_screen` with the screens. Each has files of its own, or a bad start of one would turn off the other. Those of `intel_gpu_screen` begin with `intel_extreme_screen`. `intel_extreme` reads its second file too, and takes the card back when it is there.
+
+With `gpu_maker_screen_once true` a start is the only one. The second file is then written before the core starts, and nothing in that start removes it. `intel_gpu_screen` also writes it at once when `i915` refuses the card by its number, because a second try has no use.
+
 **A disk that is full or cannot be written.** A core that has the screens does not start then. The picture of the computer's firmware stays, the processor renders, and the log says why. Without a mark nothing would stop a card that leaves the screen dark: it would do that at every start, and nobody could reach the disk to repair it. Losing the card for one start is the smaller harm. It counts as nothing: once there is room again, the next start is an ordinary one, and what was counted before stays. A core that only renders starts without a mark, because the screen does not depend on it.
 
 When does a start pass? Never after a wrong picture, a hang or a bad link, or while the test picture is still being made. Otherwise after one of these:
