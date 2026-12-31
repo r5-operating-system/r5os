@@ -23,7 +23,7 @@ ROOT=$(CDPATH= cd -- "$HERE/../.." && pwd)
 P=$PDFIUM_WORK/pdfium
 OUT=${PDFIUM_OUT:-$PDFIUM_WORK/out-x86_64}
 PKG=$HAIKU/generated.x86_64/objects/linux/x86_64/release/tools/package/package
-VERSION=$PDFIUM_VERSION-1
+VERSION=$PDFIUM_VERSION-2
 STAGE=$PDFIUM_WORK/pkg-root
 DEST=$ROOT/distro/packages/x86_64/pdfium_devel-$VERSION-x86_64.hpkg
 

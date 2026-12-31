@@ -72,5 +72,5 @@ llvm-libc (Skia or Android only), the Noto test fonts (OFL-1.1, tests only).
 | Recipe | R5's own, `distro/pdfium`, as `distro/skia`: `pins.sh` pins every commit, the source is fetched by hash and never stored in git |
 | Build system | GN and ninja with PDFium's own `BUILD.gn` files and an R5 toolchain file; four small patches (`distro/pdfium/COMPAT.md`) |
 | System or bundled | system: FreeType, ICU 74, zlib, libpng, libjpeg-turbo; bundled, static: AGG, lcms2, OpenJPEG, Abseil, Highway, libyuv, HarfBuzz 14.2.0, fast_float, dragonbox |
-| Form | static `libpdfium.a` in `PDFTranslator` only. Build-only package `pdfium_devel-8206.0-1` (5.5 MB), a GitHub Release asset pinned in `distro/packages/packages.sha256`, role `pdfium`; never in the image |
+| Form | static `libpdfium.a` in `PDFTranslator` only. Build-only package `pdfium_devel-8206.0-2` (5.5 MB), a GitHub Release asset pinned in `distro/packages/packages.sha256`, role `pdfium`; never in the image |
 | Size in the image | `PDFTranslator`: 3.6 MB (3,629,281 bytes; 3.2 MB stripped), measured on the image of 7 Dec 2026. The `pdfium_devel` build package is 5.6 MB and does not go into the image |
