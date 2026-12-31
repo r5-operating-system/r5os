@@ -96,6 +96,10 @@ switch $(HAIKU_BUILD_PROFILE) {
 			libarchive
 			libarchive_tools
 			libarchive_devel
+			# makefile_engine needs these. Here, as the first place that names
+			# a package decides: OptionalPackages puts them in _packages_.
+			make
+			mkdepend
 			;
 
 		# Built in this tree. AddHaikuImageSystemPackages only fetches
