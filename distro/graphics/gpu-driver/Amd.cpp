@@ -20,6 +20,7 @@
 
 #include <r5_amd_pmc.h>
 #include <r5_gpu_maker.h>
+#include <r5_gpu_picture.h>
 #include <r5_sleep.h>
 
 #include "Driver.h"
@@ -69,7 +70,7 @@ find_card(pci_module_info* pci, bool isDefault, pci_info& _info)
 				info.class_base, info.class_sub))) {
 			continue;
 		}
-		const bool shows = gpu_driver_shows_picture(info);
+		const bool shows = r5_gpu_shows_picture(info);
 		if (status != B_OK || shows)
 			_info = info;
 		status = B_OK;

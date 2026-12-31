@@ -5,11 +5,13 @@
 
 #include "GPUNode.h"
 
+#include <dirent.h>
 #include <driver_settings.h>
 #include <pthread.h>
 #include <string.h>
 
 #include <r5_gpu_node.h>
+#include <r5_screen_calls.h>
 
 
 static pthread_once_t sOnce = PTHREAD_ONCE_INIT;
@@ -58,6 +60,29 @@ GPUNode::IsAmd()
 GPUNode::IsIntel()
 {
 	return strcmp(Driver(), "intel_extreme") == 0;
+}
+
+
+/*static*/ bool
+GPUNode::IsIntelWithScreens()
+{
+	if (!IsIntel())
+		return false;
+	// "/dev/graphics/intel_gpu_" and the place on the bus; R5_SCREEN_NODE_INTEL
+	// begins below /dev.
+	const char* node = strrchr(R5_SCREEN_NODE_INTEL, '/') + 1;
+	DIR* folder = opendir("/dev/graphics");
+	if (folder == NULL)
+		return false;
+	bool found = false;
+	while (struct dirent* entry = readdir(folder)) {
+		if (strncmp(entry->d_name, node, strlen(node)) == 0) {
+			found = true;
+			break;
+		}
+	}
+	closedir(folder);
+	return found;
 }
 
 

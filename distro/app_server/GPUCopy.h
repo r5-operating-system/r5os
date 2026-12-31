@@ -85,7 +85,8 @@ public:
 									uint32* generation);
 	// The copy here is not for this card, but the compositor may use the back
 	// buffer and the scanout: the maker's own driver has the card, and the
-	// settings say gpu_compositor_scanout true.
+	// settings say gpu_compositor_scanout true, or that driver has the screens of an
+	// Intel card (GPUNode::IsIntelWithScreens()).
 	static	bool				SharesOnly();
 	// The switches gpu_page_flip (A2) and gpu_multi_scanout (A3) in the
 	// render node's driver settings. Off by default.

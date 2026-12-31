@@ -19,18 +19,19 @@
 # radeon_hd (only the marker, every switch at its default).
 # "plant-m10-stick.sh p7" plants the #5567 P6 stick: the HP's p7h,
 # one start with every P6 switch on (boot-next, "HP p7h").
-# "INTEL_GPU=FILE plant-m10-stick.sh maker" plants the first start of the GPU
-# Driver Kit: Intel's own core renders, on the Intel laptop only. "video" does the
+# "plant-m10-stick.sh maker" plants a stick for an Intel card with what every R5 does:
+# Intel's own driver has the card, with the screens, by default. "video" does the
 # same with the engine for video on (step V1 of docs/design/VIDEO-DECODE.md).
 # With FILMS=FOLDER it also puts the .mp4 and .webm films of that folder on the
 # stick, and the command film-test, which compares them. With PLAY=FOLDER it puts
 # the two films of make-play-films.sh there, and the command play-test, which
 # plays them in MediaPlayer. PLAY works with "hang" too, when that has video on.
-# "INTEL_GPU=FILE GPU_HANG=FILE plant-m10-stick.sh hang" is "maker" with the command
-# gpu-check, which hangs the card and looks at restart and power off. Both files
-# come from check-linux-layer-haiku.sh -d. HANG_VIDEO=1 turns on video as well.
-# INTEL_GPU_SCREEN=FILE adds intel_gpu_screen, which has Intel's own screen code too
-# (step L4b), and the command intel-next that turns it on for the next start.
+# "GPU_HANG=FILE plant-m10-stick.sh hang" is "maker" with two commands: gpu-check, which
+# hangs the card and looks at restart and power off, and intel-next, which gives one
+# start to intel_extreme to compare. FILE comes from check-linux-layer-haiku.sh -d.
+# HANG_VIDEO=1 turns on video as well. OWN_COPY=intel_gpu_screen INTEL_GPU_SCREEN=FILE
+# plants the driver for a test, with r5-screen-test beside it: "intel-next streaks" and
+# "intel-next sleep" need both.
 # "AMD_GPU=FILE plant-m10-stick.sh amd" plants the first picture of AMD's own
 # driver (step L5 of docs/design/GPU-LINUX-CORE.md): radeon_hd is blocked, as
 # "Turn off driver" in Device Manager does it, and app_server renders in software.
@@ -40,10 +41,11 @@
 # on by default, with the command amd-check: the driver is the one in the image, and
 # no setting turns it or anything else on.
 # FILMS and PLAY work here too; "amd-next video" turns the engine for video on.
-# When the image has a driver in its own package already (intel_gpu since #6474), that
-# one is used and FILE is left out: with two, R5 loads the first and starts the other
-# 0.2 s later ("devfs: reload driver"). FILE is not needed then. OWN_COPY="intel_gpu"
-# plants a FILE that differs after all, and blocks the one of the image.
+# When the image has a driver in its own package already, as it has intel_gpu,
+# intel_gpu_screen and amd_gpu, that one is used and FILE is left out: with two, R5
+# keeps the first until the next start of the computer, and nothing says which.
+# OWN_COPY="intel_gpu" plants a FILE that differs after all, and blocks the one of the
+# image.
 set -eu
 HAIKU=$HOME/r5os/haiku
 IMG="${IMG:-$HAIKU/generated.x86_64/r5-os-anyboot.iso}"
@@ -69,26 +71,21 @@ p7)
 		gpu_p6_boot\ p7h > "$STAGE/radeon_hd"
 	;;
 maker|video|hang)
-	# The first start of the GPU Driver Kit on the Intel laptop (step L4 of
-	# docs/design/GPU-LINUX-CORE.md): Intel's own core renders. INTEL_GPU is the
-	# add-on that check-linux-layer-haiku.sh -d builds from this tree. It goes in
-	# non-packaged: the boot menu's "Disable user add-ons" leaves it out.
-	wants=intel_gpu
+	# No setting turns the driver on: the stick has what every R5 has. INTEL_GPU and
+	# INTEL_GPU_SCREEN are add-ons that check-linux-layer-haiku.sh -d builds from this
+	# tree. They go in non-packaged: the boot menu's "Disable user add-ons" leaves
+	# them out.
+	wants=intel_gpu_screen
 	"$GIT" -C "$WINROOT" show "HEAD:distro/graphics/boot/radeon_hd" > "$STAGE/radeon_hd"
-	# No gpu_maker_core: the driver is on by default for this card.
-	printf '%s\n' gpu_debug\ true gpu_present\ true \
-		gpu_opengl\ true gpu_compositor\ true > "$STAGE/intel_extreme"
+	printf 'gpu_debug true\n' > "$STAGE/intel_extreme"
 	if [ "$1" = hang ]; then
 		[ -f "${GPU_HANG:-}" ] || { echo "plant FAIL: GPU_HANG is no file" >&2; exit 1; }
 		cp "$GPU_HANG" "$STAGE/r5-gpu-hang"
 		tr -d '\r' < "$ROOT/distro/graphics/boot/gpu-check" > "$STAGE/gpu-check"
 		chmod 755 "$STAGE/r5-gpu-hang" "$STAGE/gpu-check"
+		tr -d '\r' < "$ROOT/distro/graphics/boot/intel-next" > "$STAGE/intel-next"
+		chmod 755 "$STAGE/intel-next"
 		if [ -n "${INTEL_GPU_SCREEN:-}" ]; then
-			# off until "intel-next screen", after the last start of gpu-check
-			echo 'gpu_maker_screen false' >> "$STAGE/intel_extreme"
-			cp "$INTEL_GPU_SCREEN" "$STAGE/intel_gpu_screen"
-			tr -d '\r' < "$ROOT/distro/graphics/boot/intel-next" > "$STAGE/intel-next"
-			chmod 755 "$STAGE/intel-next"
 			# "intel-next streaks": the test that the same build makes beside it
 			test="$(dirname "$INTEL_GPU_SCREEN")/r5-screen-test"
 			[ -f "$test" ] || { echo "plant FAIL: no $test" >&2; exit 1; }
@@ -102,6 +99,7 @@ maker|video|hang)
 		echo 'gpu_maker_video true' >> "$STAGE/intel_extreme"
 	fi
 	[ -z "${INTEL_GPU:-}" ] || cp "$INTEL_GPU" "$STAGE/intel_gpu"
+	[ -z "${INTEL_GPU_SCREEN:-}" ] || cp "$INTEL_GPU_SCREEN" "$STAGE/intel_gpu_screen"
 	;;
 amd | amd-flips)
 	# With "amd" only the screen is new, so the card does not render the desktop.
@@ -178,6 +176,8 @@ for gpu in intel_gpu intel_gpu_screen amd_gpu; do
 	fi
 	echo "$gpu: the image's own"
 	rm -f "$STAGE/$gpu"
+	# the test asks a driver that was built with it
+	[ "$gpu" != intel_gpu_screen ] || rm -f "$STAGE/r5-screen-test"*
 	# of an earlier run on this image
 	printf 'rm %s\nrm %s\nquit\n' "$D/dev/graphics/$gpu" "$D/bin/$gpu" \
 		| "$BFS" --start-offset 6291456 "$IMG" > /dev/null 2>&1
@@ -337,16 +337,24 @@ rm $N/intel-next
 cp :$STAGE/intel-next $N/intel-next
 cp $N/intel-next :$STAGE/intel-next.back
 rm $N/r5-screen-test
+rm myfs/system/non-packaged/data/launch/r5-screen-test.launch
+quit
+EOT
+	cmp "$STAGE/intel-next" "$STAGE/intel-next.back" \
+		|| { echo "plant FAIL: intel-next differs" >&2; exit 1; }
+fi
+if [ -f "$STAGE/r5-screen-test" ]; then
+	N=myfs/system/non-packaged/bin
+	"$BFS" --start-offset 6291456 "$IMG" <<EOT
 cp :$STAGE/r5-screen-test $N/r5-screen-test
 cp $N/r5-screen-test :$STAGE/r5-screen-test.back
 mkdir myfs/system/non-packaged/data
 mkdir myfs/system/non-packaged/data/launch
-rm myfs/system/non-packaged/data/launch/r5-screen-test.launch
 cp :$STAGE/r5-screen-test.launch myfs/system/non-packaged/data/launch/r5-screen-test.launch
 cp myfs/system/non-packaged/data/launch/r5-screen-test.launch :$STAGE/r5-screen-test.launch.back
 quit
 EOT
-	for name in intel-next r5-screen-test r5-screen-test.launch; do
+	for name in r5-screen-test r5-screen-test.launch; do
 		cmp "$STAGE/$name" "$STAGE/$name.back" \
 			|| { echo "plant FAIL: $name differs" >&2; exit 1; }
 	done

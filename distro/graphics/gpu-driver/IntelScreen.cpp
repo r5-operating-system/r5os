@@ -19,9 +19,8 @@
 #include "Driver.h"
 #include "r5_i915.h"
 #include "Screen.h"
+#include "r5_screen_calls.h"
 
-
-static const uint16 kVendorIntel = 0x8086;
 
 static r5_i915_host sHost;
 
@@ -39,11 +38,12 @@ intel_take(gpu_driver_card* _card)
 		}
 		return GPU_DRIVER_NOT_ITS_TURN;
 	}
-	// somebody turned the setting on while the computer runs
+	// Something changed while the computer runs: a setting, or a new version of R5.
+	// Nothing went wrong, so Settings must not say so.
 	if (intel_driver_is_loaded("intel_extreme")) {
 		dprintf("%s: Intel's own driver gets the screens at the next start of "
 			"the computer\n", kMaker.name);
-		return B_BUSY;
+		return GPU_DRIVER_NOT_ITS_TURN;
 	}
 
 	pci_module_info* pci;
@@ -53,10 +53,8 @@ intel_take(gpu_driver_card* _card)
 
 	// The first card: there is one render node.
 	pci_info info;
-	status = B_ENTRY_NOT_FOUND;
-	for (long i = 0; pci->get_nth_pci_info(i, &info) == B_OK; i++) {
-		if (info.vendor_id != kVendorIntel || info.class_base != PCI_display)
-			continue;
+	status = intel_screen_card(pci, info);
+	if (status == B_OK) {
 		memset(&sHost, 0, sizeof(sHost));
 		sHost.bus = info.bus;
 		sHost.device = info.device;
@@ -66,8 +64,6 @@ intel_take(gpu_driver_card* _card)
 		_card->bus = info.bus;
 		_card->slot = info.device;
 		_card->function = info.function;
-		status = B_OK;
-		break;
 	}
 	put_module(B_PCI_MODULE_NAME);
 	return status;
@@ -137,12 +133,13 @@ const gpu_driver_maker kMaker = {
 	r5_i915_stop,
 	r5_i915_rest,
 	&kScreen,
-	"graphics/intel_gpu",
+	R5_SCREEN_NODE_INTEL,
 	r5_i915_screen_device,
 	intel_draws,
 	intel_sleep,
 	r5_i915_resume,
 	NULL,
+	"intel_extreme",
 #ifdef R5_SCREEN_TEST
 	r5_i915_measure
 #endif
