@@ -26,6 +26,7 @@ struct xe_card_counts {
 	unsigned int faults;		/* addresses that a program did not have */
 	unsigned int resets;
 	unsigned int own;			/* words of jobs in the card's own memory */
+	unsigned int hidden;		/* and of those, where the processor cannot look */
 };
 
 /* FIRMWARE of the environment is the folder with Intel's files; CARD=b is the one
@@ -37,7 +38,8 @@ int xe_card_broken(void);
 /* REST=1: the driver only brings the card to rest, as when the computer goes off */
 int xe_card_only_rests(void);
 /* PROGRAMS=1: R5's shell with many programs at the same time; 2: and the card is
-   lost in the middle of it; 3: one program with R5's library for Mesa */
+   lost in the middle of it; 3: one program with R5's library for Mesa; 4: the
+   processor sees only a quarter of the card's memory, and that gets full */
 int xe_card_only_programs(void);
 /* the end of the program, with what went wrong */
 void host_goes_off(void);

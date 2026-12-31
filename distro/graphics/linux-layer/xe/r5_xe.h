@@ -28,6 +28,10 @@ struct r5_xe_host {
 
 extern const struct r5_core_ops kXeCore;
 
+/*	Between R5's files beside xe, in the flags of a drm_exec: it does not wait for a
+	job. Linux counts its own flags from 0. */
+#define R5_XE_EXEC_NO_WAIT	(1u << 31)
+
 /* whether R5 gives cards with this number (of Intel) to xe */
 int r5_xe_has_card(uint32_t device);
 /*	Starts xe on that card, without its screens. The layer must run already. One
