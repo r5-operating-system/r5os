@@ -12,6 +12,10 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-31 - The plan: a maker's driver is on for every card it knows (documents only)
+
+- The owner decided on 31 Dec that AMD's and Intel's own drivers are to be on by default on every card they know, with checks at each start that nobody sees (#6561). `docs/design/GPU-LINUX-CORE.md`, section 16, has the order and the cards that stay off. Nothing in the image changes: only the cards in `r5_gpu_maker.h` are on. The rule in `AGENTS.md` changes later, with the owner's yes on the text.
+
 ## 2026-12-31 - Intel's Arc A cards start in a test on a PC, off by default
 
 **No real card has run this.** R5 has no computer with an Arc card, and the driver `intel_xe` is not in the image ([#6398](https://github.com/r5-operating-system/r5os/issues/6398)).
