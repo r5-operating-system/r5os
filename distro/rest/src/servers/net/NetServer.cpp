@@ -361,8 +361,8 @@ strip_network_secrets(BMessage& reply)
 	- save or remove a network: an administrator (group admin, or the lock
 	  opened);
 	- turn a Wi-Fi card on or off: an administrator, as for a saved network;
-	- turn another card on or off, addresses, DNS servers, auto join: uid 0 or
-	  the lock opened;
+	- turn another card on or off: uid 0 or the lock opened;
+	- addresses, DNS servers, auto join: uid 0 or the lock opened;
 	- reading saved networks: everybody, the passwords only for an
 	  administrator.
 */
