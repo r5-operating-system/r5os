@@ -16,6 +16,22 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 - `docs/design/HDR.md`: how a film or game that fills an HDR screen can get that screen in HDR, with one way of working for all AMD and Intel cards, more than one screen, the ways back to an ordinary picture, what programs get, the steps with their risks, and four choices for the owner. Nothing in the image changes. The facts about cards were read in Linux 7.3.11, in files with a free licence; no card was tested.
 
+## 2026-12-31 - The Intel share test no longer fails now and then
+
+**Problem.** `scripts/test-intel-share.cpp` sometimes failed on GitHub with a memory leak, also for changes that have nothing to do with Intel (#6582). The made-up card keeps its registers in a map. An interrupt handler that is installed looks at them, and that did not take the card's lock, while the test does this from several threads.
+
+**What changed.** The three functions in `scripts/intel-host/driver_model.h` that look which interrupt waits now take that lock. The driver is not changed.
+
+**Tested.** On a PC, with AddressSanitizer: 18 runs pass, six at a time. How often it failed there before was not measured.
+
+## 2026-12-31 - The compile check no longer picks an old test program by its name
+
+**Problem.** The compile check of #6493 failed on `WidthBufferTest`, an old test program of Haiku that has nothing to do with the change. The change has a new file `ScreenTest.cpp`, and Haiku has a test program with that name. The check looked only at the name and compiled the whole folder of that test.
+
+**What changed.** `scripts/ci/compile-plan.py` no longer guesses a test program of Haiku from a file name alone, unless the changed file is a test itself. A file with the same contents is still found.
+
+**Tested.** On a PC with a small made-up tree: the new file finds nothing, a file in `distro/tests` still finds the test, and an ordinary file still finds its program.
+
 ## 2026-12-31 - Four of our own packages, built again without the build folder
 
 - **Problem:** `vulkan_loader`, `vulkan_tools`, `wpa_supplicant` and `pdfium_devel` were built before #6564 took the folder of the build out of the programs. They still named it, and `PDFTranslator` in the system package with them.
