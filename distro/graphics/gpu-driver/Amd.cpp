@@ -122,6 +122,7 @@ const gpu_driver_maker kMaker = {
 	"gpu/radeon_hd/0",
 	"sensors/gpu/radeon_hd/0",
 	"amdgpu",
+	"radeon_hd",
 	0x1002,
 	&kAmdgpuCore,
 	amd_take,
@@ -131,5 +132,6 @@ const gpu_driver_maker kMaker = {
 	r5_amdgpu_rest,
 	&kScreen,
 	"graphics/amd_gpu",
-	r5_amdgpu_screen_device
+	r5_amdgpu_screen_device,
+	NULL
 };

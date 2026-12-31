@@ -44,6 +44,7 @@ StartCheck::StartCheck(const char* driver, const char* folder,
 	fBoot(boot),
 	fBegan(false),
 	fLastTry(false),
+	fOnce(false),
 	fWrong(false),
 	fHangs(false),
 	fChecking(false),
@@ -63,7 +64,7 @@ StartCheck::StartCheck(const char* driver, const char* folder,
 
 
 status_t
-StartCheck::Begin()
+StartCheck::Begin(bool once)
 {
 	static_assert(sizeof(fText) == R5_START_MARK_SIZE, "one size for a mark");
 	r5_start_mark_text(fText, fVersion, fFirmware, fFirmwareCount, fMaker);
@@ -81,12 +82,17 @@ StartCheck::Begin()
 
 	// The kernel can load a driver more than once; that is still the same start.
 	fLastTry = tried && boot != fBoot;
+	fOnce = once;
 	status_t status = B_OK;
 	if (fLastTry) {
 		dprintf("%s: start check: the last start did not get to a good end%s%s. This "
 			"is the last try\n", fDriver, why[0] != '\0' ? ": " : "", why);
+	}
+	if (fOnce)
+		dprintf("%s: start check: the settings ask for this one start\n", fDriver);
+	if (fLastTry || fOnce)
 		status = r5_start_mark_write(fOffFile, fText);
-	} else
+	else
 		remove_file(fOffFile);
 	if (status == B_OK)
 		status = _WriteTry(NULL);
@@ -113,7 +119,12 @@ StartCheck::Forget()
 void
 StartCheck::NothingTouched()
 {
-	if (fBegan)
+	if (!fBegan)
+		return;
+	if (fOnce) {
+		remove_file(fTryFile);
+		fBegan = false;
+	} else
 		Forget();
 }
 
@@ -142,7 +153,7 @@ StartCheck::Link(bool works)
 	dprintf("%s: start check: the built-in panel receives the signal now\n", fDriver);
 	if (fWrong)
 		return;
-	if (!fLastTry)
+	if (!fLastTry && !fOnce)
 		remove_file(fOffFile);
 	_NoteReason(NULL);
 }
@@ -301,7 +312,7 @@ StartCheck::_Pass(const char* why)
 {
 	status_t status = remove_file(fTryFile);
 	// Always both, or a good card stays off.
-	status_t offStatus = remove_file(fOffFile);
+	status_t offStatus = fOnce ? B_OK : remove_file(fOffFile);
 	if (status == B_OK)
 		status = offStatus;
 	fBegan = false;

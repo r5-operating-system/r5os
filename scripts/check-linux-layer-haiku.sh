@@ -19,7 +19,8 @@
 # Haiku tree whose kernel was built with this distro/kernel.
 # With LINUX_SRC=<Linux's source> the sharing of buffers, Linux's own DRM core and
 # TTM are in it too, with R5's "there is no screen", and after that the cores of
-# i915, amdgpu and xe. CORES="amdgpu" builds only that one.
+# i915, of i915 with the screens (i915_screen), of amdgpu and of xe. CORES="amdgpu"
+# builds only that one.
 # The build of the system makes intel_gpu and amd_gpu with it as well
 # (apply-gpu-maker.py and MakerDriver.jam), in two steps, so that a new kernel does
 # not compile the maker's files again. Both give the compiler of the same build in
@@ -155,6 +156,7 @@ if [ -n "$LINKS" ]; then
 	case "$CORES" in
 		amdgpu) link_driver amd_gpu "$R5_OBJECT";;
 		i915) link_driver intel_gpu "$R5_OBJECT";;
+		i915_screen) link_driver intel_gpu_screen "$R5_OBJECT";;
 		*) echo "no driver of R5 in the system for: $CORES" >&2; exit 2;;
 	esac
 	exit 0
@@ -173,7 +175,7 @@ LINUX_HEADERS=()
 NO_SCREEN=()
 if [ -n "${LINUX_SRC:-}" ]; then
 	source "$ROOT/scripts/linux-layer-files.sh"
-	for driver in ${CORES:-i915 amdgpu xe}; do
+	for driver in ${CORES:-i915 i915_screen amdgpu xe}; do
 		python3 "$ROOT/scripts/linux-core.py" headers "$LINUX_SRC" \
 			"$(list_of "$driver")" "$OUT/linux"
 	done
@@ -313,23 +315,32 @@ try_link "the layer links against Haiku's kernel: ${#jobs[@]} files" linux_layer
 [ -z "${KERNEL_NEW:-}" ] || echo "not in the kernel that was built, allowed: $KERNEL_NEW." \
 	"R5 cannot load an add-on that was linked this way"
 
+VULKAN_HEADERS="${VULKAN_HEADERS:-$HOME/r5os/mesa-build/vulkan-headers-r5/install/include}"
 # The driver of the screen shares the card through this header.
 SHARE_HEADER="${SHARE_HEADER:-$ROOT/distro/graphics/headers/private/graphics/intel_extreme}"
 # r5_driver <core> <name> <files for the maker> <objects>: the add-on that R5 loads,
 # or all of it in one object
 r5_driver()
 {
-	local core="$1" name="$2" maker="$3" file objects=()
+	local core="$1" name="$2" maker="$3" file objects=() shell=("$OUT"/shell/*.o)
 	shift 3
 	mkdir "$OUT/driver_$name"
+	# with what only a test stick has (linux-layer-files.sh)
+	case " ${I915_FLAGS[*]} " in
+		*" -DR5_SCREEN_TEST "*) maker="$maker ScreenTest"
+			# and this one lets r5-screen-test make pictures for the screen
+			compile_cpp "$SHELL_FILES/File.cpp" "$OUT/driver_$name/File.o" \
+				-I"$ROOT/distro/graphics/headers/private/r5gpu" "${I915_FLAGS[@]}"
+			shell=("${shell[@]/#"$OUT/shell/File.o"/"$OUT/driver_$name/File.o"}");;
+	esac
 	for file in Driver StartCheck StartTrail StartWatch Tested VideoStart $maker; do
 		objects+=("$OUT/driver_$name/$file.o")
 		compile_cpp "$DRIVER_FILES/$file.cpp" "$OUT/driver_$name/$file.o" \
 			-I"$ROOT/distro/graphics/headers/private/r5gpu" -I"$SHELL_FILES" \
-			-I"$LAYER/$core" -I"$LAYER/screen" -I"$SHARE_HEADER"
+			-I"$LAYER/$core" -I"$LAYER/screen" -I"$SHARE_HEADER" "${I915_FLAGS[@]}"
 	done
 	check_licences "$OUT/driver_$name"
-	objects=("$OUT"/*.o "${screen[@]}" "$OUT"/shell/*.o "$@" "${objects[@]}")
+	objects=("$OUT"/*.o "${screen[@]}" "${shell[@]}" "$@" "${objects[@]}")
 	if [ -n "$COMPILES" ]; then
 		"${CC%gcc}ld" -r "${objects[@]}" -o "$OUT/whole"
 		mv "$OUT/whole" "$R5_OBJECT"
@@ -373,6 +384,19 @@ check_core()
 		"linux_$driver" "$OUT"/*.o "${screen[@]}" "$OUT"/shell/*.o "${objects[@]}"
 	if [ "$driver" = amdgpu ]; then
 		r5_driver amdgpu amd_gpu "Amd Screen" "${objects[@]}"
+	elif [ "$driver" = i915_screen ]; then
+		r5_driver i915 intel_gpu_screen "IntelScreen Screen" "${objects[@]}"
+		[ -z "$COMPILES" ] || return 0
+		# for a test stick only, with the headers of Vulkan that app_server has
+		if [ -d "$VULKAN_HEADERS" ]; then
+			"${CC%gcc}g++" -O2 -Wall -Wextra -Wno-missing-field-initializers -Werror \
+				-I"$ROOT/distro/graphics/headers/private/r5gpu" \
+				-I"$ROOT/distro/app_server/compositor" -I"$VULKAN_HEADERS" \
+				"$DRIVER_FILES/test/r5-screen-test.cpp" -o "$OUT/r5-screen-test"
+			[ -z "$DRIVERS" ] || cp "$OUT/r5-screen-test" "$DRIVERS/"
+		else
+			echo "NOT BUILT: r5-screen-test, there is no $VULKAN_HEADERS"
+		fi
 	elif [ "$driver" = xe ]; then
 		r5_driver xe intel_xe Xe "${objects[@]}"
 	elif [ -e "$SHARE_HEADER/intel_extreme_share.h" ]; then
@@ -389,7 +413,7 @@ check_core()
 	fi
 }
 if [ -n "${LINUX_SRC:-}" ]; then
-	for driver in ${CORES:-i915 amdgpu xe}; do
+	for driver in ${CORES:-i915 i915_screen amdgpu xe}; do
 		check_core "$driver"
 	done
 fi
