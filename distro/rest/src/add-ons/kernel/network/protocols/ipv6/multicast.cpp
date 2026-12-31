@@ -23,12 +23,13 @@ using std::nothrow;
 template<typename Addressing>
 MulticastGroupInterface<Addressing>::MulticastGroupInterface(Filter *parent,
 	const AddressType &address, net_interface *interface)
-	:
-	fParent(parent),
-	fMulticastAddress(address),
-	fInterface(interface),
-	fFilterMode(kInclude)
+	: fParent(parent), fMulticastAddress(address), fInterface(interface)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fFilterMode = kInclude;
+	// SPDX-SnippetEnd
 }
 
 
@@ -154,7 +155,11 @@ MulticastFilter<Addressing>::MulticastFilter(ProtocolType *socket)
 template<typename Addressing>
 MulticastFilter<Addressing>::~MulticastFilter()
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	ASSERT(fStates.IsEmpty());
+	// SPDX-SnippetEnd
 }
 
 

@@ -528,9 +528,13 @@ InterfaceAddress::_Init(net_interface* netInterface, net_domain* netDomain)
 Interface::Interface(const char* interfaceName,
 	net_device_interface* deviceInterface)
 	:
-	fBusy(false),
-	fRemoved(0)
+	fBusy(false)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fRemoved = 0;
+	// SPDX-SnippetEnd
 	TRACE("Interface %p: new \"%s\", device interface %p\n", this,
 		interfaceName, deviceInterface);
 
@@ -1229,8 +1233,8 @@ Interface::CreateDomainDatalinkIfNeeded(net_domain* domain)
 	// SPDX-License-Identifier: MIT
 	// Nobody has a reference to it yet; see FirstReferenceAcquired().
 	datalink->direct_address.ReleaseReference();
-	// SPDX-SnippetEnd
 	datalink->direct_address.interface = this;
+	// SPDX-SnippetEnd
 
 	fDatalinkTable.Insert(datalink);
 
@@ -1900,8 +1904,12 @@ get_interface(net_domain* domain, uint32 index)
 		interface = sInterfaces.First();
 	else
 		interface = find_interface(index);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if (interface == NULL || !interface->IsUsable())
 		return NULL;
+	// SPDX-SnippetEnd
 
 	// We must unlock before invoking CreateDomainDatalinkIfNeeded, because
 	// otherwise we can hit lock ordering inversions with receive threads,
@@ -1922,8 +1930,12 @@ get_interface(net_domain* domain, const char* name)
 	RecursiveLocker locker(sLock);
 
 	Interface* interface = find_interface(name);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if (interface == NULL || !interface->IsUsable())
 		return NULL;
+	// SPDX-SnippetEnd
 
 	// See comment in get_interface.
 	BReference<Interface> interfaceRef(interface);
@@ -1944,8 +1956,12 @@ get_interface_for_device(net_domain* domain, uint32 index)
 	InterfaceList::Iterator iterator = sInterfaces.GetIterator();
 	while (Interface* interface = iterator.Next()) {
 		if (interface->device->index == index) {
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			if (!interface->IsUsable())
 				return NULL;
+			// SPDX-SnippetEnd
 
 			// See comment in get_interface.
 			BReference<Interface> interfaceRef(interface);
@@ -1975,8 +1991,12 @@ get_interface_for_link(net_domain* domain, const sockaddr* _linkAddress)
 
 	InterfaceList::Iterator iterator = sInterfaces.GetIterator();
 	while (Interface* interface = iterator.Next()) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		if (!interface->IsUsable())
 			continue;
+		// SPDX-SnippetEnd
 		// Test if the hardware address matches, or if the given interface
 		// matches, or if at least the index matches.
 		if ((linkAddress.sdl_alen == interface->device->address.length
@@ -1986,8 +2006,12 @@ get_interface_for_link(net_domain* domain, const sockaddr* _linkAddress)
 				&& !strcmp(interface->name, (const char*)linkAddress.sdl_data))
 			|| (linkAddress.sdl_nlen == 0 && linkAddress.sdl_alen == 0
 				&& linkAddress.sdl_index == interface->index)) {
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			if (!interface->IsUsable())
 				return NULL;
+			// SPDX-SnippetEnd
 
 			// See comment in get_interface.
 			BReference<Interface> interfaceRef(interface);
@@ -2029,8 +2053,12 @@ get_interface_address_for_destination(net_domain* domain,
 
 	InterfaceList::Iterator iterator = sInterfaces.GetIterator();
 	while (Interface* interface = iterator.Next()) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		if (!interface->IsUsable())
 			continue;
+		// SPDX-SnippetEnd
 
 		InterfaceAddress* address
 			= interface->AddressForDestination(domain, destination);
@@ -2059,8 +2087,12 @@ get_interface_address_for_link(net_domain* domain, const sockaddr* address,
 
 	InterfaceList::Iterator iterator = sInterfaces.GetIterator();
 	while (Interface* interface = iterator.Next()) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		if (!interface->IsUsable())
 			continue;
+		// SPDX-SnippetEnd
 		// Test if the hardware address matches, or if the given interface
 		// matches, or if at least the index matches.
 		if (linkAddress.sdl_alen == interface->device->address.length
