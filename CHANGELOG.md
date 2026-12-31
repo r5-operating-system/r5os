@@ -12,6 +12,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-31 - Appsolutely: the check for apps from other makers
+
+- **What it does:** nothing for people who use R5 yet. A maker who wants to put an app in Appsolutely gets a program that says what is wrong with the app's folder, which file, and how to repair it. GitHub will run the same program for a pull request.
+- **Where:** in the local repository `appsolutely-apps`, which is not public: `check/check.py`, its tests, the workflow, `docs/recipe.md`, and clearer steps in the README. The owner decides when it becomes public.
+- **Here:** `scripts/appsolutely-names.py` writes the list of names that are taken, about 20,000, from HaikuPorts, R5's own apps and R5's programs and libraries. `docs/design/APPSOLUTELY-MAKERS.md` says how the check works and what the build on GitHub (S3) needs.
+- **Limits:** the check reads a recipe as text, so a person reads every line that is more than `NAME="text"`. A pull request can change the workflow for its own run; the person who merges looks at the list of changed files.
+- **Tested on a PC:** 57 tests with good and bad submissions pass on Windows (Python 3.15; the two tests with links and pipes can't run there) and in WSL (Python 3.14, all of them), in about 10 seconds. One real download from GitHub went well. The commands of the workflow ran on a merge commit on this computer. **Not tested:** the workflow on GitHub, the check in R5, and the example app with its Makefile and recipe.
+
 ## 2026-12-31 - Kernel: writing a lot to a mounted disk image no longer stops the system
 
 - **Problem:** a copy of 200 MB to an NTFS volume in a disk image stopped for ever, two times out of two, in QEMU with 2 GB (#6589). The kernel debugger showed the page writer of the image. It held the lock of the volume and waited for the quota of modified pages, in the write to the file of the image. What it waited for were the pages that it had to write itself.
@@ -37,6 +45,11 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 ## 2026-12-31 - The plan for real HDR (a document only)
 
 - `docs/design/HDR.md`: how R5 can show the whole desktop in HDR on an HDR screen, with a switch and a brightness slider for each screen, as the owner chose. It has one way of working for all AMD and Intel cards, where colours are mixed, what each part of the desktop does, an ordinary screen beside an HDR one, the cost as far as it can be counted, the ways back to an ordinary picture, what programs get, and the steps with their risks. Nothing in the image changes. The facts about cards were read in Linux 7.3.11, in files with a free licence; no card was tested.
+## 2026-12-31 - A design for apps from other makers in Appsolutely (documents only)
+
+- `docs/design/APPSOLUTELY-MAKERS.md`: how somebody outside the R5 team gets an app into the store. The maker sends in the source on GitHub, a check says what is wrong, R5 builds the package, and a person looks at every version. It also says what an ordinary package may not do, and why.
+- A line "Works on" on the page of an app names R5, Haiku, RenkuOS and air/OS (the owner's wish), with the answer that the maker gives when the app is sent in; the check compares it.
+- Two mockups in `docs/design/appsolutely/`. Nothing of it is built.
 
 ## 2026-12-30 - Intel Wi-Fi: Haiku's and OpenBSD's newest code under R5's own
 
