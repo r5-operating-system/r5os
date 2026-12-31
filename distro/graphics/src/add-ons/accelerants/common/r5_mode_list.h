@@ -67,7 +67,7 @@ r5_mode_list_find(const r5_display_mode* modes, uint32 count,
 			continue;
 		if (mode.pixelClockKHz == wanted.pixelClockKHz
 			&& mode.hTotal == wanted.hTotal && mode.vTotal == wanted.vTotal)
-			return &mode;
+			return modes + i;
 		int64 difference = (int64)r5_mode_rate(mode) - rate;
 		if (difference < 0)
 			difference = -difference;
