@@ -14,18 +14,15 @@
 #include <GroupView.h>
 
 
-class BShape;
 class DurationView;
 class PeakView;
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-class PlayOnButton;
+class TransportButton;
 // SPDX-SnippetEnd
-class PlayPauseButton;
 class PositionToolTip;
 class SeekSlider;
-class SymbolButton;
 class VolumeSlider;
 
 enum {
@@ -41,14 +38,17 @@ enum {
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-// one more of the flags above
+// two more of the flags above
 enum {
-	PLAY_ON_ENABLED			= 1 << 7
+	PLAY_ON_ENABLED			= 1 << 7,
+	FULL_SCREEN_ENABLED		= 1 << 8
 };
 
 enum {
 	// The window opens "Play on" (docs/design/CHROMECAST.md).
-	M_PLAY_ON				= 'plon'
+	M_PLAY_ON				= 'plon',
+	// and shows the film in full screen, or leaves it.
+	M_FULL_SCREEN			= 'tfsc'
 };
 // SPDX-SnippetEnd
 
@@ -64,6 +64,11 @@ public:
 	virtual	void				AttachedToWindow();
 	virtual	void				GetPreferredSize(float* width, float* height);
 	virtual	void				MessageReceived(BMessage* message);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	virtual	void				FrameResized(float width, float height);
+// SPDX-SnippetEnd
 
 	// TransportControlGroup
 	virtual	uint32				EnabledButtons();
@@ -73,6 +78,7 @@ public:
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 	virtual	void				PlayOn();
+	virtual	void				ToggleFullScreen();
 // SPDX-SnippetEnd
 	virtual	void				Rewind();
 	virtual	void				Forward();
@@ -98,15 +104,27 @@ public:
 
 			void				SetVolume(float value);
 			void				SetAudioChannelCount(int32 count);
-			void				SetPosition(float value, bigtime_t position,
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			void				SetPosition(bigtime_t position,
 									bigtime_t duration);
+// SPDX-SnippetEnd
 			float				Position() const;
 
 			PeakView*			GetPeakView() const
 									{ return fPeakView; }
 
-			void				SetDisabledString(const char* string);
 			void				SetSymbolScale(float scale);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			void				SetDark();
+			void				SetPeakViewShown(bool shown);
+			void				SetFullScreenButton(bool shown,
+									bool isFullScreen);
+			bool				IsMuted() const;
+// SPDX-SnippetEnd
 
 private:
 			void				_TogglePlaying();
@@ -124,14 +142,15 @@ private:
 			float				_DbToGain(float db);
 			float				_GainToDb(float gain);
 
-			BShape*				_CreateSkipBackwardsShape(float height) const;
-			BShape*				_CreateSkipForwardShape(float height) const;
-			BShape*				_CreateRewindShape(float height) const;
-			BShape*				_CreateForwardShape(float height) const;
-			BShape*				_CreatePlayShape(float height) const;
-			BShape*				_CreatePauseShape(float height) const;
-			BShape*				_CreateStopShape(float height) const;
-			BShape*				_CreateSpeakerShape(float height) const;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			void				_ShowMuted(bool muted);
+			void				_UpdateMeasures();
+			float				_WidthWith(bool stop, bool smallVolume,
+									bool peak);
+			void				_FitWidth(float width);
+// SPDX-SnippetEnd
 
 private:
 			SeekSlider*			fSeekSlider;
@@ -140,21 +159,33 @@ private:
 			PeakView*			fPeakView;
 			VolumeSlider*		fVolumeSlider;
 
-			SymbolButton*		fSkipBack;
-			SymbolButton*		fSkipForward;
-			SymbolButton*		fRewind;
-			SymbolButton*		fForward;
-			PlayPauseButton*	fPlayPause;
-			SymbolButton*		fStop;
-			SymbolButton*		fMute;
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-			PlayOnButton*		fPlayOn;
-// SPDX-SnippetEnd
+			DurationView*		fElapsedView;
+
+			TransportButton*	fSkipBack;
+			TransportButton*	fSkipForward;
+			TransportButton*	fRewind;
+			TransportButton*	fForward;
+			TransportButton*	fPlayPause;
+			TransportButton*	fStop;
+			TransportButton*	fMute;
+			TransportButton*	fPlayOn;
+			TransportButton*	fFullScreen;
 
 			BGroupLayout*		fSeekLayout;
 			BGroupLayout*		fControlLayout;
+			BGroupLayout*		fVolumeLayout;
+			BGroupLayout*		fPeakLayout;
+			BLayoutItem*		fStopItem;
+			BLayoutItem*		fFullScreenItem;
+			BLayoutItem*		fPeakItem;
+
+			bool				fShowPeakView;
+			bool				fShowFullScreen;
+			bool				fIsFullScreen;
+// SPDX-SnippetEnd
 
 			float				fSymbolScale;
 			uint32				fLastEnabledButtons;

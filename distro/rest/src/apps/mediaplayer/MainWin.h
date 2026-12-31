@@ -43,6 +43,8 @@ class PlaylistWindow;
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+class FullScreenBar;
+class NowPlayingView;
 class PlayOnNote;
 class PlayOnView;
 // SPDX-SnippetEnd
@@ -80,6 +82,12 @@ public:
 									int widthAspect, int heightAspect);
 
 			void				GetQuitMessage(BMessage* message);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			void				QuitFullScreenBar();
+			void				SetQuitting(bool quitting);
+			// SPDX-SnippetEnd
 
 	virtual	BHandler*			ResolveSpecifier(BMessage* message, int32 index,
 									BMessage* specifier, int32 what,
@@ -125,8 +133,17 @@ private:
 			void				_ToggleAlwaysOnTop();
 			void				_ToggleNoInterface();
 			void				_ShowIfNeeded();
-			void				_ShowFullscreenControls(bool show,
-									bool animate = true);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			void				_ShowFullscreenControls(bool show);
+			float				_FullScreenScale() const;
+			void				_UpdateControlsSize();
+			void				_UpdatePeakMeter();
+			void				_ShowNowPlaying(
+									const PlaylistItemRef& item);
+			void				_CoverLoaded(BMessage* message);
+// SPDX-SnippetEnd
 
 			void				_Wind(bigtime_t howMuch, int64 frames);
 
@@ -250,6 +267,13 @@ private:
 			PlayOnNote*			fCastNote;
 			int					fCastNoteHeight;
 				// 0 while it is hidden
+			NowPlayingView*		fNowPlaying;
+			int					fNowPlayingHeight;
+			FullScreenBar*		fFullScreenBar;
+				// NULL until the controls are first shown in full screen
+			bool				fShowPeakMeter;
+			uint32				fEnabledButtons;
+			bool				fQuitting;
 // SPDX-SnippetEnd
 
 	static	int					sNoVideoWidth;

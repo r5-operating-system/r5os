@@ -90,6 +90,9 @@ private:
 			void				_MakeHDRLabel();
 			void				_UpdateHDRLabel();
 
+			void				_MouseAt(BPoint place);
+			void				_RestartHiding();
+
 private:
 			BRect				fVideoFrame;
 			bool				fOverlayMode;
@@ -99,8 +102,12 @@ private:
 			bool				fIsFullscreen;
 			bool				fFullscreenControlsVisible;
 			bool				fFirstPulseAfterFullscreen;
-			uint8				fSendHideCounter;
+			uint8				fHideStep;
+			bigtime_t			fLastWake;
+				// when Pulse() last held off the screen saver
 			bigtime_t			fLastMouseMove;
+			BPoint				fLastPlace;
+				// of the mouse, on the screen
 
 			SubtitleBitmap*		fSubtitleBitmap;
 			BRect				fSubtitleFrame;

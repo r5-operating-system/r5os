@@ -15,27 +15,27 @@
 #include <Message.h>
 #include <stdio.h>
 #include <string.h>
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-#include <Window.h>
-// SPDX-SnippetEnd
 
 #include "Controller.h"
 #include "Playlist.h"
 #include "PlaylistObserver.h"
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 ControllerView::ControllerView(BRect frame, Controller* controller,
-		Playlist* playlist)
+		Playlist* playlist, const BMessenger& player)
 	:
 	TransportControlGroup(frame, true, true, false),
 	fController(controller),
+	fPlayer(player),
 	fPlaylist(playlist),
 	fPlaylistObserver(new PlaylistObserver(this))
 {
 	fPlaylist->AddListener(fPlaylistObserver);
 }
+// SPDX-SnippetEnd
 
 
 ControllerView::~ControllerView()
@@ -110,7 +110,14 @@ ControllerView::Stop()
 void
 ControllerView::PlayOn()
 {
-	Window()->PostMessage(M_PLAY_ON);
+	fPlayer.SendMessage(M_PLAY_ON);
+}
+
+
+void
+ControllerView::ToggleFullScreen()
+{
+	fPlayer.SendMessage(M_FULL_SCREEN);
 }
 // SPDX-SnippetEnd
 

@@ -174,11 +174,6 @@ msgctxt "MediaPlayer-SettingsWindow"
 msgid "Medium"
 msgstr "Intermédiaire"
 
-#, fuzzy
-msgctxt "MediaPlayer-PlayOn"
-msgid "Play on"
-msgstr "Lire sur"
-
 msgctxt "MediaPlayer-SettingsWindow"
 msgid "Play mode"
 msgstr "Mode de lecture"
@@ -372,7 +367,6 @@ msgstr "format inconnu"
 
 #. The '×' is the Unicode multiplication sign U+00D7
 #, fuzzy
-#| msgid "%lu × %lu"
 msgctxt "MediaPlayer-InfoWin"
 msgid "%u × %u"
 msgstr "%lu × %lu"
@@ -531,11 +525,6 @@ msgstr "Lecture sur %device%"
 msgctxt "MediaPlayer-Main"
 msgid "Settings…"
 msgstr "Réglages…"
-
-#. Minutes
-msgctxt "MediaPlayer-InfoWin"
-msgid "min"
-msgstr "min"
 
 msgctxt "MediaPlayer-PlaylistWindow"
 msgid "Saving the playlist failed:\n\nError: "
@@ -708,11 +697,66 @@ msgctxt "MediaPlayer-Main"
 msgid "400% scale"
 msgstr "Échelle 400%"
 
-#. Hours
-msgctxt "MediaPlayer-InfoWin"
-msgid "h"
-msgstr "h"
-
 msgctxt "MediaPlayer-PlaylistWindow"
 msgid "OK"
 msgstr "OK"
+
+msgctxt "MediaPlayer-Controls"
+msgid "Previous"
+msgstr "Précédent"
+
+msgctxt "MediaPlayer-Controls"
+msgid "Next"
+msgstr "Suivant"
+
+msgctxt "MediaPlayer-Controls"
+msgid "Rewind"
+msgstr "Retour rapide"
+
+msgctxt "MediaPlayer-Controls"
+msgid "Forward"
+msgstr "Avance rapide"
+
+msgctxt "MediaPlayer-Controls"
+msgid "Play"
+msgstr "Lecture"
+
+msgctxt "MediaPlayer-Controls"
+msgid "Pause"
+msgstr "Pause"
+
+msgctxt "MediaPlayer-Controls"
+msgid "Stop"
+msgstr "Arrêter"
+
+msgctxt "MediaPlayer-Controls"
+msgid "Full screen"
+msgstr "Plein écran"
+
+msgctxt "MediaPlayer-Controls"
+msgid "Leave full screen"
+msgstr "Quitter le plein écran"
+
+msgctxt "MediaPlayer-Controls"
+msgid "Mute"
+msgstr "Couper le son"
+
+msgctxt "MediaPlayer-Controls"
+msgid "Unmute"
+msgstr "Rétablir le son"
+
+msgctxt "MediaPlayer-Controls"
+msgid "Play on"
+msgstr "Lire sur"
+
+msgctxt "MediaPlayer-SettingsWindow"
+msgid "Show peak meter"
+msgstr "Afficher le crête-mètre"
+
+msgctxt "MediaPlayer-InfoWin"
+msgid "HDR, shown as an ordinary picture"
+msgstr "HDR, affiché comme une image ordinaire"
+
+msgctxt "MediaPlayer-InfoWin"
+msgid "%d kb/s"
+msgstr "%d kb/s"
