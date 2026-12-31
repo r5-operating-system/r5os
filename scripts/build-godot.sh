@@ -10,10 +10,10 @@
 # window drawn with Vulkan (step G1), with input and game controllers (G2),
 # sound (G3) and the Compatibility renderer, OpenGL (G5).
 #
-# GODOT_SRC   R5's Godot build directory (default /home/nickr/r5os/godot-build):
+# GODOT_SRC   R5's Godot build directory (default ~/r5os/godot-build):
 #             the checkout, SCons and the output stay there.
 # HAIKU       the Haiku tree whose cross compiler and R5 libraries are used
-#             (default /home/nickr/r5os/haiku). This script does not write it.
+#             (default ~/r5os/haiku). This script does not write it.
 # GODOT_R5_DIR  a godot-r5 checkout to build instead of the pinned commit
 #             (to try a change before it is pinned).
 # GODOT_TARGET  template_debug (default), template_release or editor; the
@@ -31,8 +31,8 @@
 set -eu
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-GODOT_SRC="${GODOT_SRC:-/home/nickr/r5os/godot-build}"
-HAIKU="${HAIKU:-/home/nickr/r5os/haiku}"
+GODOT_SRC="${GODOT_SRC:-$HOME/r5os/godot-build}"
+HAIKU="${HAIKU:-$HOME/r5os/haiku}"
 GODOT_TARGET="${GODOT_TARGET:-template_debug}"
 GODOT_PACKAGE="${GODOT_PACKAGE:-no}"
 case "$GODOT_PACKAGE" in

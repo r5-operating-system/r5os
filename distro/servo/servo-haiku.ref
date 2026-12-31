@@ -2,4 +2,4 @@
 # SPDX-License-Identifier: MIT
 # The servo-haiku commit R5's Servo is built from (scripts/build-r5servo.sh).
 SERVO_HAIKU_URL=https://github.com/r5-operating-system/servo-haiku.git
-SERVO_HAIKU_COMMIT=7f1bf545314e394e44947898212dbc870de77822
+SERVO_HAIKU_COMMIT=25fc9ae318c29627698ce293c1f71da833540c9c

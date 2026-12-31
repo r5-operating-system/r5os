@@ -18,10 +18,10 @@
 # stops no other QEMU. Run it in WSL, not under the build lock, and not
 # while a jam may rewrite r5-os.image.
 set -eu
-HAIKU=${HAIKU:-/home/nickr/r5os/haiku}
+HAIKU=${HAIKU:-$HOME/r5os/haiku}
 GEN=$HAIKU/generated.x86_64
 BFS=$GEN/objects/linux/x86_64/release/tools/bfs_shell/bfs_shell
-BT_WORK=${BT_WORK:-/home/nickr/r5os/bt-smoke}
+BT_WORK=${BT_WORK:-$HOME/r5os/bt-smoke}
 IMG=$BT_WORK/bt-smoke.image
 SECONDS_UP=${SECONDS_UP:-150}
 # SRC_IMAGE: an own image copy to start from instead of the jammed one.

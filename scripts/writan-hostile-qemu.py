@@ -24,8 +24,8 @@ import r5_try_image
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BFS = os.environ.get(
     "R5_BFS_SHELL",
-    "/home/nickr/r5os/haiku/generated.x86_64/objects/linux/x86_64/release/"
-    "tools/bfs_shell/bfs_shell")
+    os.path.expanduser("~/r5os/haiku/generated.x86_64/objects/linux/x86_64/release/"
+    "tools/bfs_shell/bfs_shell"))
 HOSTILE = os.path.join(ROOT, "distro", "apps", "writan", "test", "hostile")
 GUEST = os.path.join(ROOT, "scripts", "writan-guest.sh")
 SCREEN_W = 1280

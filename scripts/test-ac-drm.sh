@@ -1,6 +1,6 @@
 #!/bin/bash
 set -eu
-ROOT=/home/nickr/r5os
+ROOT=$HOME/r5os
 LIBDRM=$ROOT/src-third/libdrm-2.4.134
 MESA=$ROOT/mesa-build/mesa-26.3.2
 MESON=$ROOT/mesa-build/meson-1.7.0/meson.py

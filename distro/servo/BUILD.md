@@ -22,7 +22,7 @@ From WSL on R5's build machine:
 scripts/build-r5servo.sh
 ```
 
-The script checks out servo-haiku at `SERVO_HAIKU_COMMIT` in `$SERVO_SRC/servo-haiku` and runs its `scripts/build-r5servo.sh` with `WORK=$SERVO_SRC` (`/home/nickr/r5os/servo-build`), `HAIKU=/home/nickr/r5os/haiku` and the `pkg-config` in `$SERVO_SRC/host-tools/bin`, then its `pack-r5servo.py`. It does not write the shared Haiku tree and does not run jam. Job cap: 4. `SERVO_HAIKU_DIR=<checkout>` builds another servo-haiku checkout instead (to try a change before it is pinned); `R5_SERVO_PACK=0` skips the package.
+The script checks out servo-haiku at `SERVO_HAIKU_COMMIT` in `$SERVO_SRC/servo-haiku` and runs its `scripts/build-r5servo.sh` with `WORK=$SERVO_SRC` (`~/r5os/servo-build`), `HAIKU=~/r5os/haiku` and the `pkg-config` in `$SERVO_SRC/host-tools/bin`, then its `pack-r5servo.py`. It does not write the shared Haiku tree and does not run jam. Job cap: 4. `SERVO_HAIKU_DIR=<checkout>` builds another servo-haiku checkout instead (to try a change before it is pinned); `R5_SERVO_PACK=0` skips the package.
 
 What stays only on this machine, under `SERVO_SRC`: Rust 1.99.1 (`rust/rustup`, `rust/cargo`), LLVM 21.1.8 (`llvm/`), `host-tools/bin/pkg-config`, the patched crates, `target/` (about 16G), `r5servo-out/` (the library, `r5-servo-test`, the package), `r5servo-build.log`, and `servo.image` for `scripts/run-r5servo-qemu.sh`. servo-haiku's `docs/BUILDING.md` describes a build on any other host; its `docs/R5-BUILD.md` has the history of the library's API.
 

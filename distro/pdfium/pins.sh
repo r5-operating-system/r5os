@@ -33,9 +33,9 @@ GN_COMMIT=98f6dd2be85d0eba8f31ee3ad1def5402383cff3
 GN_URL=https://gn.googlesource.com/gn
 
 # Build directory in WSL, outside the Haiku tree. ninja is Mesa's.
-PDFIUM_WORK=${PDFIUM_WORK:-/home/nickr/r5os/pdfium-build}
+PDFIUM_WORK=${PDFIUM_WORK:-$HOME/r5os/pdfium-build}
 GN=$PDFIUM_WORK/gn-src/out/gn
-HAIKU=${HAIKU:-/home/nickr/r5os/haiku}
+HAIKU=${HAIKU:-$HOME/r5os/haiku}
 CROSS=$HAIKU/generated.x86_64/cross-tools-x86_64
 BUILD_PACKAGES=$HAIKU/generated.x86_64/build_packages
-NINJA=${NINJA:-/home/nickr/r5os/mesa-build/ninja}
+NINJA=${NINJA:-$HOME/r5os/mesa-build/ninja}

@@ -64,7 +64,7 @@ The libraries are linked with bzip2, dav1d, game_music_emu, libiconv, liblzma, l
 
 Location: the fork [r5-operating-system/vkQuake2](https://github.com/r5-operating-system/vkQuake2) (branch `r5`, forked from `https://github.com/kondrak/vkQuake2`, containing the engine fixes, the MIT R5 platform layer in `r5/`, and `r5/Makefile`), pinned by commit hash in `distro/vkquake2/vkquake2.ref`. This repository holds only the R5 packaging recipe (`distro/vkquake2/build-vkquake2.sh`), the R5-only First-Start window (`distro/vkquake2/r5_first_start.cpp`, `r5_first_start.h`), and the application resource/icon (`distro/vkquake2/vkQuake2.rdef`). The full engine source is not stored in the R5 repository; the license text is `LICENSES/GPL-2.0-or-later.txt` and `vkquake2-1.5.10-1-x86_64.hpkg` is installed in `/boot/system/apps/vkQuake2/` with its Deskbar entry in `Applications`.
 
-vkQuake2 1.5.10 (fork commit `dfdba02b19bc8748951e1e76b945603d63835736` based on upstream `6763f207229f97cffabb6fc2da72017a794b139b`), based on id Software Quake II v3.21 with KolorSoft 1.1 software renderer (`ref_soft`): GNU General Public License v2.0 or later (`GPL-2.0-or-later`). Copyright (C) 1997-2001 Id Software, Inc.; Copyright (C) 2018-2026 Krzysztof Kondrak and contributors. Bundled Vulkan Memory Allocator (`ref_vk/vk_mem_alloc.h`): MIT, Copyright (c) 2017-2026 Advanced Micro Devices, Inc. New R5 files in the fork (`r5/`) and in this repository (`distro/vkquake2/`) are MIT, Copyright 2026 R5OS Contributors; the combined binary is distributed under `GPL-2.0-or-later`. Source offer: the complete corresponding source at the pinned commit in `https://github.com/r5-operating-system/vkQuake2` together with R5's First-Start window and reproducible cross-build script (`distro/vkquake2/build-vkquake2.sh`). No proprietary Quake II game data (`pak0.pak`) is shipped in either repository or the OS image; on first start the user may download the official unmodified Quake II demo (verified by SHA-256) or select their own `baseq2` folder.
+vkQuake2 1.5.10 (fork commit `54f6e4916e717b31c9a4bc8b9ddef7eff9acabec` based on upstream `6763f207229f97cffabb6fc2da72017a794b139b`), based on id Software Quake II v3.21 with KolorSoft 1.1 software renderer (`ref_soft`): GNU General Public License v2.0 or later (`GPL-2.0-or-later`). Copyright (C) 1997-2001 Id Software, Inc.; Copyright (C) 2018-2026 Krzysztof Kondrak and contributors. Bundled Vulkan Memory Allocator (`ref_vk/vk_mem_alloc.h`): MIT, Copyright (c) 2017-2026 Advanced Micro Devices, Inc. New R5 files in the fork (`r5/`) and in this repository (`distro/vkquake2/`) are MIT, Copyright 2026 R5OS Contributors; the combined binary is distributed under `GPL-2.0-or-later`. Source offer: the complete corresponding source at the pinned commit in `https://github.com/r5-operating-system/vkQuake2` together with R5's First-Start window and reproducible cross-build script (`distro/vkquake2/build-vkquake2.sh`). No proprietary Quake II game data (`pak0.pak`) is shipped in either repository or the OS image; on first start the user may download the official unmodified Quake II demo (verified by SHA-256) or select their own `baseq2` folder.
 
 Application icon (`distro/vkquake2/vkQuake2.rdef`, `vector_icon` resource): copied unchanged from HaikuPorts (`https://github.com/haikuports/haikuports`, `games-fps/yamagi-quake2/additional-files/yamagi_quake2.rdef.in`, commit `eae0ce36232fda2ed8c8656bec6930a21006e89e`). Author: Sergei Reznikov (2018). License: MIT (HaikuPorts repository license). Note: the icon depicts the Quake II logo silhouette, which is a trademark of id Software / ZeniMax Media.
 
@@ -571,6 +571,14 @@ Location: `distro/airplay`.
 | RSA and Apple-Challenge | OpenSSL 3 from HaikuPorts (`libcrypto`) | OpenSSL 3’s license (Apache-2.0 for OpenSSL 3) |
 
 Copyright, URLs, and what was not copied (AirPlay 2 pairing, NQPTP, FairPlay) are in `distro/airplay/THIRD_PARTY.md`.
+
+### Play on a TV (cast_server)
+
+Location: `distro/cast`.
+
+R5's own code, MIT. The numbers of the seven fields of a message come from `cast/common/channel/proto/cast_channel.proto` of [Open Screen](https://chromium.googlesource.com/openscreen/), commit `7113726c`. Copyright 2019 The Chromium Authors. License: BSD-3-Clause, text `LICENSES/BSD-3-Clause.txt`. No other code of it is used, and Google's Cast SDK is not used. Details: `distro/cast/THIRD_PARTY.md`.
+
+Chromecast and Google Cast are trademarks of Google LLC.
 
 ### SMB client library
 

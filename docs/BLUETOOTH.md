@@ -79,7 +79,7 @@ Tracker, changelog and release files:
 
 ## 3. Steps
 
-Each step is its own small pull request. It is built for AMD64 with `scripts/build-locked.sh` (apply and jam under one build lock, `/home/nickr/r5os/.r5-build.lock`; never `apply-overlay.sh` and `jam-r5-raw.sh` one after the other), and kept building for ARM64 and RISC-V (not tested). QEMU runs only on an own copy of `r5-os.image`, never through `scripts/run-qemu-r5.sh`, which stops every QEMU.
+Each step is its own small pull request. It is built for AMD64 with `scripts/build-locked.sh` (apply and jam under one build lock, `~/r5os/.r5-build.lock`; never `apply-overlay.sh` and `jam-r5-raw.sh` one after the other), and kept building for ARM64 and RISC-V (not tested). QEMU runs only on an own copy of `r5-os.image`, never through `scripts/run-qemu-r5.sh`, which stops every QEMU.
 
 **How the fuzzers run (steps 1a, 1b, 1c).** Like `scripts/fuzz-midi2.sh`, the Bluetooth fuzzers run in WSL on the host (`g++ -std=c++17 -fsanitize=address,undefined -fno-omit-frame-pointer -g -O1`). The kernel parsers (the `hci` event and packet parser, and the `l2cap` packet and signalling parser) are compiled on their own with small host stub headers (`-I scripts/bt-host`, like `scripts/midi2-host`), without the whole Haiku kernel. `scripts/fuzz-bt.sh` and `scripts/bt-host` are new in step 1a. Each target runs 60 seconds.
 

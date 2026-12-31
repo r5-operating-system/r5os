@@ -14,12 +14,12 @@
 # loads its system libraries at run time (use_sowrap), so it needs no
 # development packages, and nothing is downloaded but source.
 #
-# GODOT_SRC   R5's Godot build directory (default /home/nickr/r5os/godot-build)
+# GODOT_SRC   R5's Godot build directory (default ~/r5os/godot-build)
 # GODOT_JOBS  parallel jobs (default: the number of CPUs)
 set -eu
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-GODOT_SRC="${GODOT_SRC:-/home/nickr/r5os/godot-build}"
+GODOT_SRC="${GODOT_SRC:-$HOME/r5os/godot-build}"
 GODOT_JOBS="${GODOT_JOBS:-$(nproc)}"
 # shellcheck source=/dev/null
 . "$ROOT/distro/godot/godot-r5.ref"

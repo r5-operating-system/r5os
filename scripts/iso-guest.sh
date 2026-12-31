@@ -13,9 +13,9 @@
 # Log out); scripts/iso-root.sh checks that and prints the result.
 #
 # The image and the tool come from scripts/make-iso-test.sh (WSL):
-#   wsl bash scripts/make-iso-test.sh /home/nickr/r5os/iso-test-4977
+#   wsl bash scripts/make-iso-test.sh ~/r5os/iso-test-4977
 #   TRTEST_GUEST=scripts/iso-guest.sh TRTEST_ROOT=scripts/iso-root.sh \
-#   TRTEST_EXTRA=/home/nickr/r5os/iso-test-4977/iso-test.iso:/home/nickr/r5os/iso-test-4977/iso-test-tool \
+#   TRTEST_EXTRA=~/r5os/iso-test-4977/iso-test.iso:~/r5os/iso-test-4977/iso-test-tool \
 #   scripts/qemu-tracker-cleanup.py IMAGE OUT
 # The result is the line "trtest: <PR> PASS" or "trtest: <PR> FAIL", from
 # scripts/iso-root.sh after the log out; every check is in

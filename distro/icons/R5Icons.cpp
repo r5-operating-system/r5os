@@ -1042,6 +1042,25 @@ glyph_paint(BView* view, r5_glyph which, BRect frame, float factor)
 			glyph_arc(view, space, 17, 19, 5, 0, 115);
 			break;
 
+		case R5_GLYPH_TV:
+			glyph_pen(view, space, 1.6f);
+			glyph_box(view, space, 3, 4, 21, 17);
+			glyph_line(view, space, 8, 20.5f, 16, 20.5f);
+			break;
+
+		case R5_GLYPH_COMPUTER:
+			glyph_pen(view, space, 1.6f);
+			glyph_box(view, space, 5, 5, 19, 15);
+			glyph_line(view, space, 2.5f, 19, 21.5f, 19);
+			break;
+
+		case R5_GLYPH_SPEAKER:
+			glyph_pen(view, space, 1.6f);
+			glyph_box(view, space, 6, 3, 18, 21);
+			glyph_arc(view, space, 12, 14.5f, 3.4f, 0, 360);
+			glyph_arc(view, space, 12, 7, 0.6f, 0, 360);
+			break;
+
 		default:
 			break;
 	}

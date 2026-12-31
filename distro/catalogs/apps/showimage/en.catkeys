@@ -1,0 +1,71 @@
+1	english	x-vnd.Haiku-ShowImage	838501395
+ShowImage	System name		ShowImage
+Page setup…	Menus		Page setup…
+Previous file	Menus		Previous file
+The file can't be sent to %device%	Play on		The file can't be sent to %device%
+View	Menus		View
+Leave full screen	Menus		Leave full screen
+Show caption in full screen mode	Menus		Show caption in full screen mode
+Flip left to right	Menus		Flip left to right
+Full screen	Menus		Full screen
+Copy	Menus		Copy
+Height: 	PrintOptionsWindow		Height: 
+Next file	Menus		Next file
+Slide show	Menus		Slide show
+Original size	Menus		Original size
+The document '%filename%' has been changed. Do you want to close the document?	ClosePrompt		The document '%filename%' has been changed. Do you want to close the document?
+Width:	PrintOptionsWindow		Width:
+Resize to (in 1/72 inches):	PrintOptionsWindow		Resize to (in 1/72 inches):
+Zoom factor in %:	PrintOptionsWindow		Zoom factor in %:
+Zoom out	Menus		Zoom out
+This file can't be played on another device.	Play on		This file can't be played on another device.
+OK	Alerts		OK
+File	Menus		File
+Close	ClosePrompt		Close
+Image	Menus		Image
+Play on	Play on		Play on
+Flip top to bottom	Menus		Flip top to bottom
+Play on…	Menus		Play on…
+Zoom in	Menus		Zoom in
+Last page	Menus		Last page
+Cancel	ClosePrompt		Cancel
+Attributes	Menus		Attributes
+Show boundaries marks	Menus		Show boundaries marks
+%device% can't be reached	Play on		%device% can't be reached
+High-quality zooming	Menus		High-quality zooming
+Close	Menus		Close
+Selection mode	Menus		Selection mode
+Reset rating	Menus		Reset rating
+DPI:	PrintOptionsWindow		DPI:
+Fit image to page	PrintOptionsWindow		Fit image to page
+Show tool bar	Menus		Show tool bar
+First page	Menus		First page
+OK	SaveToFile		OK
+Print…	Menus		Print…
+The file '%s' could not be written.	SaveToFile		The file '%s' could not be written.
+Quit	Menus		Quit
+Get info	Menus		Get info
+Rating	Menus		Rating
+Close document	ClosePrompt		Close document
+Stretch to window	Menus		Stretch to window
+Job setup	PrintOptionsWindow		Job setup
+Clear selection	Menus		Clear selection
+Rotate clockwise	Menus		Rotate clockwise
+OK	Play on		OK
+Open with…	Menus		Open with…
+Rotate counterclockwise	Menus		Rotate counterclockwise
+The document '%filename%' (page %number%) has been changed. Do you want to close the document?	ClosePrompt		The document '%filename%' (page %number%) has been changed. Do you want to close the document?
+Previous page	Menus		Previous page
+Fit to window	Menus		Fit to window
+Go to page	Menus		Go to page
+Browse	Menus		Browse
+%device% can't show this picture	Play on		%device% can't show this picture
+Edit	Menus		Edit
+Move to Trash	Menus		Move to Trash
+Use as background…	Menus		Use as background…
+Open…	Menus		Open…
+Save as…	Menus		Save as…
+Next page	Menus		Next page
+Print options	PrintOptionsWindow		Print options
+Slide delay	Menus		Slide delay
+Select all	Menus		Select all

@@ -1,0 +1,175 @@
+1	english	x-vnd.Haiku-MediaPlayer	571221350
+Remove Entry into Trash	MediaPlayer-RemovePLItemsCmd		Remove Entry into Trash
+Close	MediaPlayer-PlaylistWindow		Close
+Volume of background clips	MediaPlayer-SettingsWindow		Volume of background clips
+Use hardware video overlays if available	MediaPlayer-SettingsWindow		Use hardware video overlays if available
+Audio	MediaPlayer-InfoWin		Audio
+Subtitle placement:	MediaPlayer-SettingsWindow		Subtitle placement:
+MediaPlayer	System name		MediaPlayer
+Audio track	MediaPlayer-Main		Audio track
+Muted	MediaPlayer-SettingsWindow		Muted
+OK	MediaPlayer-RemovePLItemsCmd		OK
+Open Playlist	MediaPlayer-PlaylistWindow		Open Playlist
+Subtitles	MediaPlayer-Main		Subtitles
+%app% encountered an internal error. The file could not be opened.	MediaPlayer-Main		%app% encountered an internal error. The file could not be opened.
+DrawBitmap	MediaPlayer-InfoWin		DrawBitmap
+The film stopped at %time%.	MediaPlayer-Main		The film stopped at %time%.
+File info	MediaPlayer-InfoWin		File info
+raw audio	MediaPlayer-InfoWin		raw audio
+Select all	MediaPlayer-PlaylistWindow		Select all
+Move Entries	MediaPlayer-MovePLItemsCmd		Move Entries
+OK	MediaPlayer-Main		OK
+Remove	MediaPlayer-PlaylistWindow		Remove
+<unknown>	MediaPlayer-InfoWin		<unknown>
+Resume:	MediaPlayer-SettingsWindow		Resume:
+Duration	MediaPlayer-InfoWin		Duration
+The TV doesn't know this kind of file.	MediaPlayer-Main		The TV doesn't know this kind of file.
+The song stopped at %time%.	MediaPlayer-Main		The song stopped at %time%.
+Import Entries	MediaPlayer-ImportPLItemsCmd		Import Entries
+Open network stream	MediaPlayer-Main		Open network stream
+%appname% settings	MediaPlayer-SettingsWindow		%appname% settings
+Open file…	MediaPlayer-Main		Open file…
+Scale controls in full screen mode	MediaPlayer-SettingsWindow		Scale controls in full screen mode
+View options	MediaPlayer-SettingsWindow		View options
+%d kHz	MediaPlayer-InfoWin		%d kHz
+%device% can't play this file	MediaPlayer-Main		%device% can't play this file
+Play here	MediaPlayer-Main		Play here
+Full volume	MediaPlayer-SettingsWindow		Full volume
+<untitled>	PlaylistItem-title		<untitled>
+Start media server	MediaPlayer-Main		Start media server
+It appears the media server is not running.\nWould you like to start it ?	MediaPlayer-Main		It appears the media server is not running.\nWould you like to start it ?
+Location	MediaPlayer-InfoWin		Location
+Opening '%s'.	MediaPlayer-Main		Opening '%s'.
+Medium	MediaPlayer-SettingsWindow		Medium
+Play on	MediaPlayer-PlayOn		Play on
+Play mode	MediaPlayer-SettingsWindow		Play mode
+Playlist	MediaPlayer-PlaylistWindow		Playlist
+%d Bit	MediaPlayer-InfoWin		%d Bit
+Save error	MediaPlayer-PlaylistWindow		Save error
+Track	Audio Track Menu		Track
+Close	MediaPlayer-Main		Close
+Attributes	MediaPlayer-Main		Attributes
+Bottom of screen	MediaPlayer-SettingsWindow		Bottom of screen
+Copyright	MediaPlayer-InfoWin		Copyright
+Invalid URL inserted!	MediaPlayer-NetworkStream		Invalid URL inserted!
+%appname%: %title%	MediaPlayer-Main		%appname%: %title%
+Saving the playlist failed.\n\nError: 	MediaPlayer-PlaylistWindow		Saving the playlist failed.\n\nError: 
+Aspect ratio	MediaPlayer-Main		Aspect ratio
+Eject device	MediaPlayer-Main		Eject device
+<no media>	MediaPlayer-InfoWin		<no media>
+Hide interface	MediaPlayer-Main		Hide interface
+Error: 	MediaPlayer-Main		Error: 
+Video track	MediaPlayer-Main		Video track
+Playlist…	MediaPlayer-Main		Playlist…
+<unnamed media>	MediaPlayer-InfoWin		<unnamed media>
+Save	MediaPlayer-PlaylistWindow		Save
+25% scale	MediaPlayer-Main		25% scale
+Randomize Entries	MediaPlayer-RandomizePLItemsCmd		Randomize Entries
+Cancel	MediaPlayer-NetworkStream		Cancel
+Nothing to Play	MediaPlayer-Main		Nothing to Play
+OK	MediaPlayer-SettingsWindow		OK
+Remove Entries	MediaPlayer-RemovePLItemsCmd		Remove Entries
+never	MediaPlayer-SettingsWindow		never
+Loop audio	MediaPlayer-SettingsWindow		Loop audio
+Internal error (malformed message). Saving the playlist failed.	MediaPlayer-PlaylistWindow		Internal error (malformed message). Saving the playlist failed.
+Open…	MediaPlayer-PlaylistWindow		Open…
+Revert	MediaPlayer-SettingsWindow		Revert
+Low volume	MediaPlayer-SettingsWindow		Low volume
+Audio	MediaPlayer-Main		Audio
+%device% can't be reached	MediaPlayer-Main		%device% can't be reached
+{0, plural, =1{Mono} =2{Stereo} other{# Channels}}	MediaPlayer-InfoWin		{0, plural, =1{Mono} =2{Stereo} other{# Channels}}
+Quit	MediaPlayer-Main		Quit
+Try again	MediaPlayer-Main		Try again
+Redo	MediaPlayer-PlaylistWindow		Redo
+Move Entry	MediaPlayer-MovePLItemsCmd		Move Entry
+<unknown>	PlaylistItem-author		<unknown>
+Reset rating	MediaPlayer-Main		Reset rating
+Cancel	MediaPlayer-SettingsWindow		Cancel
+Large	MediaPlayer-SettingsWindow		Large
+Play on	MediaPlayer-Main		Play on
+Import Entry	MediaPlayer-ImportPLItemsCmd		Import Entry
+unknown format	MediaPlayer-InfoWin		unknown format
+%u × %u	MediaPlayer-InfoWin	The '×' is the Unicode multiplication sign U+00D7	%u × %u
+Track %d	MediaPlayer-Main		Track %d
+All files could not be moved into Trash.	MediaPlayer-RemovePLItemsCmd		All files could not be moved into Trash.
+Total duration: %s	MediaPlayer-PlaylistWindow		Total duration: %s
+%.3f kHz	MediaPlayer-InfoWin		%.3f kHz
+Move into trash error	MediaPlayer-RemovePLItemsCmd		Move into trash error
+50% scale	MediaPlayer-Main		50% scale
+Drop files to play	MediaPlayer-Main		Drop files to play
+Copy Entry	MediaPlayer-CopyPLItemsCmd		Copy Entry
+Close window after playing audio	MediaPlayer-SettingsWindow		Close window after playing audio
+Edit	MediaPlayer-PlaylistWindow		Edit
+Copy Entries	MediaPlayer-CopyPLItemsCmd		Copy Entries
+Always on top	MediaPlayer-Main		Always on top
+Open	MediaPlayer-PlaylistWindow		Open
+Something else plays on %device% now	MediaPlayer-Main		Something else plays on %device% now
+always	MediaPlayer-SettingsWindow		always
+Loop video	MediaPlayer-SettingsWindow		Loop video
+<unknown>	PlaylistItem-album		<unknown>
+Stream URL:	MediaPlayer-NetworkStream		Stream URL:
+The file can't be sent to %device%	MediaPlayer-Main		The file can't be sent to %device%
+Stream settings	MediaPlayer-Main		Stream settings
+none	Subtitles menu		none
+Save Playlist	MediaPlayer-PlaylistWindow		Save Playlist
+Overlay	MediaPlayer-InfoWin		Overlay
+2.35 : 1 (Cinemascope)	MediaPlayer-Main		2.35 : 1 (Cinemascope)
+Rating	MediaPlayer-Main		Rating
+Internal error (out of memory). Saving the playlist failed.	MediaPlayer-PlaylistWindow		Internal error (out of memory). Saving the playlist failed.
+Video	MediaPlayer-Main		Video
+There is no decoder installed to handle the file format, or the decoder has trouble with the specific version of the format.	MediaPlayer-Main		There is no decoder installed to handle the file format, or the decoder has trouble with the specific version of the format.
+Lock Peaks	MediaPlayer-PeakView		Lock Peaks
+none	Audio track menu		none
+Open network stream	MediaPlayer-NetworkStream		Open network stream
+Automatically start playing	MediaPlayer-SettingsWindow		Automatically start playing
+Undo	MediaPlayer-PlaylistWindow		Undo
+Display mode	MediaPlayer-InfoWin		Display mode
+Bottom of video	MediaPlayer-SettingsWindow		Bottom of video
+Small	MediaPlayer-SettingsWindow		Small
+Playing on %device%	MediaPlayer-Main		Playing on %device%
+Settings…	MediaPlayer-Main		Settings…
+min	MediaPlayer-InfoWin	Minutes	min
+Saving the playlist failed:\n\nError: 	MediaPlayer-PlaylistWindow		Saving the playlist failed:\n\nError: 
+Video	MediaPlayer-InfoWin		Video
+File info…	MediaPlayer-Main		File info…
+1.85 : 1 (American)	MediaPlayer-Main		1.85 : 1 (American)
+<unnamed>	PlaylistItem-name		<unnamed>
+OK	MediaPlayer-NetworkStream		OK
+Track	Video Track Menu		Track
+Full screen	MediaPlayer-Main		Full screen
+Internal error (locking failed). Saving the playlist failed.	MediaPlayer-PlaylistWindow		Internal error (locking failed). Saving the playlist failed.
+100% scale	MediaPlayer-Main		100% scale
+New player	MediaPlayer-Main		New player
+<nothing to redo>	MediaPlayer-PlaylistWindow		<nothing to redo>
+Bad URL	MediaPlayer-NetworkStream		Bad URL
+This file can't be played on another device.	MediaPlayer-Main		This file can't be played on another device.
+Save	MediaPlayer-Main		Save
+Close window after playing video	MediaPlayer-SettingsWindow		Close window after playing video
+Scale movies smoothly (non-overlay mode)	MediaPlayer-SettingsWindow		Scale movies smoothly (non-overlay mode)
+200% scale	MediaPlayer-Main		200% scale
+The file '%filename' could not be opened.\n\n	MediaPlayer-Main		The file '%filename' could not be opened.\n\n
+None of the files you wanted to play appear to be media files.	MediaPlayer-Main		None of the files you wanted to play appear to be media files.
+Remove Entry	MediaPlayer-RemovePLItemsCmd		Remove Entry
+Remove Entries into Trash	MediaPlayer-RemovePLItemsCmd		Remove Entries into Trash
+Subtitle size:	MediaPlayer-SettingsWindow		Subtitle size:
+No aspect correction	MediaPlayer-Main		No aspect correction
+raw video	MediaPlayer-InfoWin		raw video
+Choose another device	MediaPlayer-Main		Choose another device
+Container	MediaPlayer-InfoWin		Container
+none	MediaPlayer-Main		none
+Open clips	MediaPlayer-Main		Open clips
+Some files could not be moved into Trash.	MediaPlayer-RemovePLItemsCmd		Some files could not be moved into Trash.
+<nothing to undo>	MediaPlayer-PlaylistWindow		<nothing to undo>
+Save as…	MediaPlayer-PlaylistWindow		Save as…
+Error: 	MediaPlayer-RemovePLItemsCmd		Error: 
+300% scale	MediaPlayer-Main		300% scale
+Open	MediaPlayer-Main		Open
+ask every time	MediaPlayer-SettingsWindow		ask every time
+(not supported)	MediaPlayer-InfoWin		(not supported)
+Randomize	MediaPlayer-PlaylistWindow		Randomize
+%.3f fps	MediaPlayer-InfoWin		%.3f fps
+Off	Subtitles menu		Off
+Playing a video	MediaPlayer-Main		Playing a video
+400% scale	MediaPlayer-Main		400% scale
+h	MediaPlayer-InfoWin	Hours	h
+OK	MediaPlayer-PlaylistWindow		OK
