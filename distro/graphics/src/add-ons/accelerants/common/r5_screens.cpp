@@ -1148,6 +1148,35 @@ main_built_in_hook()
 }
 
 
+static status_t
+get_hdr_hook(uint32 index, r5_display_hdr_info* info)
+{
+	if (info == NULL)
+		return B_BAD_VALUE;
+	pthread_mutex_lock(&sOutputLock);
+	const uint8* edid = NULL;
+	uint32 size = 0;
+	if (index < sOutputCount && sOutputs[index].connected) {
+		edid = sOutputs[index].edid;
+		size = sOutputs[index].edidSize;
+	}
+	for (uint32 i = 0; index == R5_DISPLAY_MAIN_OUTPUT && i < sBootConnectorCount;
+			i++) {
+		if (sBootConnectors[i].index == sMain.connector) {
+			edid = sBootConnectors[i].edid;
+			size = sBootConnectors[i].edidSize;
+		}
+	}
+	r5_display_hdr hdr;
+	info->supported = r5_display_edid_hdr(edid, size, &hdr);
+	info->brightest = hdr.brightest;
+	info->brightestFull = hdr.brightestFull;
+	info->darkest = hdr.darkest / 10000.0f;
+	outputs_unlock();
+	return edid != NULL ? B_OK : B_ENTRY_NOT_FOUND;
+}
+
+
 uint32
 r5_screens_row_bytes(const r5_display_mode& mode)
 {
@@ -1208,6 +1237,8 @@ r5_screens_hook(uint32 feature)
 		return sHaveMain && sBootConnectorCount > 0
 			? (void*)main_built_in_hook : NULL;
 	}
+	if (feature == R5_GET_DISPLAY_HDR)
+		return sHaveMain ? (void*)get_hdr_hook : NULL;
 	// Without Display Core (or when the VRAM check failed) there are no
 	// further outputs and app_server keeps one screen.
 	if (!sOutputsReady)

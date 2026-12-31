@@ -147,4 +147,22 @@ typedef int32 (*r5_display_main_built_in_hook)(void);
 typedef status_t (*r5_display_sleep_hook)(bool sleep);
 
 
+// What a screen says in its EDID about HDR (r5_display_edid_hdr() in
+// R5Display.h). \a output is the number of a further output, or
+// R5_DISPLAY_MAIN_OUTPUT. The light is in cd/m2, 0 when the screen does not say
+// it, and can be wrong.
+#define R5_GET_DISPLAY_HDR				0x52356f0b
+#define R5_DISPLAY_MAIN_OUTPUT			0xffffffff
+
+typedef struct r5_display_hdr_info {
+	bool		supported;		// the PQ curve, in the colours of BT.2020
+	float		brightest;		// a small part of the screen
+	float		brightestFull;	// the whole screen, held
+	float		darkest;
+} r5_display_hdr_info;
+
+typedef status_t (*r5_get_display_hdr_hook)(uint32 output,
+	r5_display_hdr_info* info);
+
+
 #endif	// R5_DISPLAY_OUTPUTS_H

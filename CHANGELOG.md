@@ -21,6 +21,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Limits:** app_server and Settings do not use it yet. `i915` does not tell its depth yet. The screen goes black for a moment at each change.
 - **Tested on a PC:** R5's screen code on Linux's own DRM with a made-up card, with new cases for HDR (`scripts/test-linux-screen.sh`, also with the address and thread sanitizers); Intel's screen code on its made-up panel; AMD's driver on its made-up cards, 43 of 43 starts, with sleep; and `amd_gpu` and `intel_gpu_screen` compile and link against Haiku's kernel.
 - **Not tested:** nothing of this has run in R5, in QEMU or on a real screen. No test picture was seen.
+## 2026-12-31 - Settings, Display says when a screen can show HDR
+
+- **Problem:** nothing in R5 told whether a screen can show HDR. R5 decoded only the first block of a screen's EDID, and the facts about HDR are in a later one. This is step H1 of `docs/design/HDR.md`.
+- **What changed:** `r5_display_edid_hdr()` in `libr5display` reads them, the same for every maker. The accelerant passes them on with the new private hook `R5_GET_DISPLAY_HDR`, and Settings, Display shows the row "HDR: Supported" as the last one of the selected screen (owner's choice). The design no longer begins with a recording from Linux, because R5 runs the makers' own drivers; the measuring is done in R5 in H2 and H3.
+- **Limits:** it is only information. The desktop is not shown in HDR yet. A screen whose driver does not give its EDID to R5's screen code, as in Safe mode and in QEMU, never has the row. The new texts are not translated yet.
+- **Tested:** on a host, `scripts/test-display-edid.c` with the blocks of two real screens and with damaged and cut-off ones, also with the address and undefined behaviour sanitizers, and `scripts/test-r5-screens.cpp` for the hook. The changed files compile with R5's compiler. Not run in R5 yet: neither the row nor the hook on a real screen.
 
 ## 2026-12-31 - Appsolutely: the check for apps from other makers
 

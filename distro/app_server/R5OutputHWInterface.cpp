@@ -202,6 +202,7 @@ R5OutputHWInterface::R5OutputHWInterface(uint32 width, uint32 height,
 	fHardware(false),
 	fIndex(0),
 	fGetOutput(NULL),
+	fGetHDR(NULL),
 	fSetOutputMode(NULL),
 	fOutputOff(NULL),
 	fGeneration(NULL),
@@ -251,6 +252,7 @@ R5OutputHWInterface::R5OutputHWInterface(HWInterface* main, uint32 index)
 	fHardware(true),
 	fIndex(index),
 	fGetOutput(NULL),
+	fGetHDR(NULL),
 	fSetOutputMode(NULL),
 	fOutputOff(NULL),
 	fGeneration(NULL),
@@ -272,6 +274,8 @@ R5OutputHWInterface::R5OutputHWInterface(HWInterface* main, uint32 index)
 		fFlip = (r5_display_flip_hook)main->R5AccelerantHook(R5_DISPLAY_FLIP);
 		fFlipPending = (r5_display_flip_pending_hook)main->R5AccelerantHook(
 			R5_DISPLAY_FLIP_PENDING);
+		fGetHDR = (r5_get_display_hdr_hook)main->R5AccelerantHook(
+			R5_GET_DISPLAY_HDR);
 		fGetOutput = (r5_get_display_output_hook)main->R5AccelerantHook(
 			R5_GET_DISPLAY_OUTPUT);
 		fSetOutputMode = (r5_set_display_output_mode_hook)
@@ -415,6 +419,13 @@ R5OutputHWInterface::R5BuiltIn() const
 		return -1;
 	// "eDP-1": the panel, when it is not the main screen of the accelerant
 	return strncmp(fName, "eDP", 3) == 0 ? 1 : 0;
+}
+
+
+status_t
+R5OutputHWInterface::R5GetHDR(r5_display_hdr_info* info) const
+{
+	return fGetHDR != NULL ? fGetHDR(fIndex, info) : B_NOT_SUPPORTED;
 }
 
 

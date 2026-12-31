@@ -44,7 +44,8 @@ enum {
 	B_NOT_ALLOWED = -4,
 	B_NO_MEMORY = -5,
 	B_UNSUPPORTED = -6,
-	B_DEV_NOT_READY = -7
+	B_DEV_NOT_READY = -7,
+	B_ENTRY_NOT_FOUND = -8
 };
 
 enum {

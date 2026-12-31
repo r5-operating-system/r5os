@@ -133,6 +133,7 @@
 #include <R5Admin.h>
 #include <R5ScreenPlaces.h>
 #include <R5ServerProtocol.h>
+#include <r5_display_outputs.h>
 #include <String.h>
 // SPDX-SnippetEnd
 
@@ -5651,6 +5652,22 @@ Desktop::R5GetScale(int32 screenID, float& scale, int32& chosen,
 			steps[count++] = kR5ScaleSteps[i];
 	}
 	return B_OK;
+}
+
+
+status_t
+Desktop::R5GetHDR(int32 screenID, bool& supported)
+{
+	AutoReadLocker _(fScreenLock);
+	Screen* screen = fVirtualScreen.ScreenByExactID(
+		fVirtualScreen.R5ClientScreenID(screenID));
+	if (screen == NULL)
+		return B_BAD_VALUE;
+	r5_display_hdr_info info;
+	status_t status = screen->HWInterface()->R5GetHDR(&info);
+	if (status == B_OK)
+		supported = info.supported;
+	return status;
 }
 
 

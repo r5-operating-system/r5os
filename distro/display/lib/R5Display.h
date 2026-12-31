@@ -250,6 +250,27 @@ uint32_t r5_display_edid_modes(const uint8_t *edid, size_t size,
 	struct r5_display_mode *modes, uint32_t max);
 
 /*
+ * What a screen says in its EDID about HDR (CTA-861: the HDR static metadata
+ * and the colorimetry data block). The light is in cd/m2; 0 means that the
+ * screen does not say it. The numbers are the screen's own and can be wrong.
+ */
+struct r5_display_hdr {
+	bool pq;				/* takes the PQ curve (SMPTE ST 2084) */
+	bool hlg;				/* takes the HLG curve */
+	bool bt2020;			/* takes RGB in the colours of BT.2020 */
+	uint16_t brightest;		/* a small part of the screen */
+	uint16_t brightestFull;	/* the whole screen, held */
+	uint32_t darkest;		/* in 1/10000 cd/m2 */
+};
+
+/*
+ * Vendor neutral. Returns whether the screen takes HDR as R5 sends it: PQ in
+ * the colours of BT.2020. "hdr" is filled in either way.
+ */
+bool r5_display_edid_hdr(const uint8_t* edid, size_t size,
+	struct r5_display_hdr* hdr);
+
+/*
  * Whether a screen is plugged in, from the hot-plug detect pin alone: no
  * EDID read and nothing changes on a running output, so it can be polled.
  * 1 or 0; -1 when the engine cannot tell. r5_display_detect() then reads

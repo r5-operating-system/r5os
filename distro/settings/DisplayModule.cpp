@@ -143,11 +143,11 @@ sized_font(float size, bool bold)
 }
 
 
-//!	A line in the Graphics box. A long one is cut off, not the page made wider.
+//!	A line of text on a box. A long one is cut off, not the page made wider.
 static BStringView*
-graphics_line(const char* name)
+box_line(const char* name, const char* text = "")
 {
-	BStringView* view = new BStringView(name, "");
+	BStringView* view = new BStringView(name, text);
 	view->SetViewColor(network_box_fill());
 	view->SetLowColor(network_box_fill());
 	view->SetTruncation(B_TRUNCATE_END);
@@ -282,6 +282,8 @@ private:
 			BTextView*			fScaleHint;
 			BLayoutItem*		fColorsLabelItem;
 			BLayoutItem*		fColorsMenuItem;
+			BStringView*		fHDRLabel;
+			BStringView*		fHDRValue;
 			BSpinner*			fColumns;
 			BSpinner*			fRows;
 			BTextView*			fWorkspaceLine;
@@ -1282,6 +1284,8 @@ DisplayView::DisplayView(DisplayModule* module)
 	fScaleHint(NULL),
 	fColorsLabelItem(NULL),
 	fColorsMenuItem(NULL),
+	fHDRLabel(NULL),
+	fHDRValue(NULL),
 	fColumns(NULL),
 	fRows(NULL),
 	fWorkspaceLine(NULL),
@@ -1376,6 +1380,16 @@ DisplayView::DisplayView(DisplayModule* module)
 	controls->GridLayout()->AddItem(fScopeField->CreateLabelLayoutItem(), 0, 5);
 	controls->GridLayout()->AddItem(
 		fScopeField->CreateMenuBarLayoutItem(), 1, 5);
+	// Only for a screen that can show it (owner, 31 Dec 2026)
+	fHDRLabel = new BStringView("hdr label", B_TRANSLATE("HDR:"));
+	fHDRLabel->SetViewColor(network_box_fill());
+	fHDRLabel->SetLowColor(network_box_fill());
+	fHDRValue = box_line("hdr", B_TRANSLATE_COMMENT("Supported",
+		"The screen can show HDR"));
+	controls->GridLayout()->AddView(fHDRLabel, 0, 6);
+	controls->GridLayout()->AddView(fHDRValue, 1, 6);
+	fHDRLabel->Hide();
+	fHDRValue->Hide();
 	// Weight 0: the note under Scale has no largest height, and in a large
 	// window the glue is to take the room, not the note.
 	BLayoutBuilder::Group<>(fScreenGroup)
@@ -1424,9 +1438,9 @@ DisplayView::DisplayView(DisplayModule* module)
 
 	BBox* graphicsBox = new FilledBox("graphics");
 	graphicsBox->SetLabel(new BoxTitle(B_TRANSLATE("Graphics")));
-	fCardName = graphics_line("card");
-	fCardDriver = graphics_line("driver");
-	fCardAccelerated = graphics_line("accelerated");
+	fCardName = box_line("card");
+	fCardDriver = box_line("driver");
+	fCardAccelerated = box_line("accelerated");
 	fGraphicsGroup = new BGroupView(B_VERTICAL, 0);
 	fGraphicsGroup->SetViewColor(network_box_fill());
 	graphicsBox->AddChild(fGraphicsGroup);
@@ -1493,6 +1507,8 @@ DisplayView::_ApplySizes()
 	fColorsField->SetFont(&label);
 	fScopeField->SetFont(&label);
 	fScaleField->SetFont(&label);
+	fHDRLabel->SetFont(&label);
+	fHDRValue->SetFont(&label);
 	rgb_color quiet = quiet_color(140);
 	fScaleHint->SetFontAndColor(0, fScaleHint->TextLength(), &hint,
 		B_FONT_ALL, &quiet);
@@ -1995,6 +2011,17 @@ DisplayView::_UpdatePicture()
 				fMainCheck->Show();
 		} else if (!fMainCheck->IsHidden(fMainCheck))
 			fMainCheck->Hide();
+	}
+
+	bool hdr = display_screen_supports_hdr(screens.ItemAt(selectedIndex)->id);
+	if (hdr == fHDRLabel->IsHidden(fHDRLabel)) {
+		if (hdr) {
+			fHDRLabel->Show();
+			fHDRValue->Show();
+		} else {
+			fHDRLabel->Hide();
+			fHDRValue->Hide();
+		}
 	}
 
 	// With one screen the title has no number.

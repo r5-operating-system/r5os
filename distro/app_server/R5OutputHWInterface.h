@@ -85,6 +85,7 @@ public:
 	virtual	bool				R5IsConnected() const;
 	virtual	void				R5MonitorKey(char* key, size_t size) const;
 	virtual	int32				R5BuiltIn() const;
+	virtual	status_t			R5GetHDR(r5_display_hdr_info* info) const;
 	// #5609: for the hardware pointer's place on this screen
 	virtual	int32				R5HeadIndex() const
 									{ return fHardware ? (int32)fIndex : -1; }
@@ -119,6 +120,7 @@ private:
 			bool				fHardware;
 			uint32				fIndex;
 			r5_get_display_output_hook fGetOutput;
+			r5_get_display_hdr_hook fGetHDR;
 			r5_set_display_output_mode_hook fSetOutputMode;
 			r5_display_output_off_hook fOutputOff;
 			r5_display_outputs_generation_hook fGeneration;

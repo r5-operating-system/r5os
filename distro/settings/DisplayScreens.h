@@ -32,6 +32,9 @@ status_t display_screen_modes(int32 screenId, display_mode** modes,
 // largest today.
 bool display_screen_recommended(int32 screenId, display_mode* mode);
 void display_screens_identify();
+// Whether the screen says that it can show HDR (docs/design/HDR.md). False too
+// when the graphics driver cannot read that.
+bool display_screen_supports_hdr(int32 screenId);
 
 int32 display_bits_per_pixel(color_space space);
 float display_refresh_rate(const display_mode& mode);

@@ -110,6 +110,7 @@ public:
 										? fAccelerantHook(feature, NULL)
 										: NULL; }
 	virtual	int32				R5BuiltIn() const;
+	virtual	status_t			R5GetHDR(r5_display_hdr_info* info) const;
 	// #5609: during a drag the hardware pointer shows the drag picture
 	// with the cursor, as the software cursor does.
 	virtual	void				SetDragBitmap(const ServerBitmap* bitmap,

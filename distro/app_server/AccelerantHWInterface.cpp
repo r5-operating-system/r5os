@@ -1021,6 +1021,15 @@ AccelerantHWInterface::R5BuiltIn() const
 			R5_DISPLAY_MAIN_BUILT_IN);
 	return hook != NULL ? hook() : -1;
 }
+
+
+status_t
+AccelerantHWInterface::R5GetHDR(r5_display_hdr_info* info) const
+{
+	r5_get_display_hdr_hook hook
+		= (r5_get_display_hdr_hook)R5AccelerantHook(R5_GET_DISPLAY_HDR);
+	return hook != NULL ? hook(R5_DISPLAY_MAIN_OUTPUT, info) : B_NOT_SUPPORTED;
+}
 // SPDX-SnippetEnd
 
 

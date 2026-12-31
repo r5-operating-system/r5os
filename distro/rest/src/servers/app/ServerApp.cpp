@@ -4845,6 +4845,21 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			break;
 		}
 
+		// Settings > Display (docs/design/HDR.md)
+		case AS_R5_GET_SCREEN_HDR:
+		{
+			int32 id = -1;
+			bool supported = false;
+			status_t status = link.Read<int32>(&id);
+			if (status == B_OK)
+				status = fDesktop->R5GetHDR(id, supported);
+			fLink.StartMessage(status);
+			if (status == B_OK)
+				fLink.Attach<bool>(supported);
+			fLink.Flush();
+			break;
+		}
+
 		case AS_R5_SET_SHARP_BITMAP:
 		{
 			int32 token = -1;
