@@ -29,7 +29,6 @@
 #include <Screen.h>
 #include <String.h>
 #include <StringFormat.h>
-#include <StringForRate.h>
 #include <StringView.h>
 #include <TextView.h>
 
@@ -560,9 +559,17 @@ InfoWin::_UpdateAudio()
 		}
 		if (format.type == B_MEDIA_ENCODED_AUDIO) {
 			float br = format.u.encoded_audio.bit_rate;
-			char string[20] = "";
-			if (br > 0.0)
-				info << ", " << string_for_rate(br, string, sizeof(string));
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// Bits, of which a thousand are a kilobit.
+			if (br > 0.0) {
+				char string[32];
+				snprintf(string, sizeof(string), B_TRANSLATE("%d kb/s"),
+					(int)roundf(br / 1000));
+				info << ", " << string;
+			}
+			// SPDX-SnippetEnd
 		}
 
 		fAudioConfigInfo->SetText(info.String());
@@ -588,27 +595,14 @@ InfoWin::_UpdateDuration()
 		return;
 	}
 
-	BString info;
-
-	bigtime_t d = fController->TimeDuration() / 1000;
-	bigtime_t v = d / (3600 * 1000);
-	d = d % (3600 * 1000);
-	bool hours = v > 0;
-	if (hours)
-		info << v << ":";
-	v = d / (60 * 1000);
-	d = d % (60 * 1000);
-	info << v << ":";
-	v = d / 1000;
-	if (v < 10)
-		info << '0';
-	info << v;
-	if (hours)
-		info << " " << B_TRANSLATE_COMMENT("h", "Hours");
-	else
-		info << " " << B_TRANSLATE_COMMENT("min", "Minutes");
-
-	fDurationInfo->SetText(info.String());
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	char text[64];
+	duration_to_string(fController->TimeDuration() / 1000000, text,
+		sizeof(text));
+	fDurationInfo->SetText(text);
+	// SPDX-SnippetEnd
 }
 
 

@@ -514,11 +514,6 @@ msgctxt "MediaPlayer-Main"
 msgid "Settings…"
 msgstr ""
 
-#. Minutes
-msgctxt "MediaPlayer-InfoWin"
-msgid "min"
-msgstr ""
-
 msgctxt "MediaPlayer-PlaylistWindow"
 msgid "Saving the playlist failed:\n\nError: "
 msgstr ""
@@ -687,11 +682,6 @@ msgctxt "MediaPlayer-Main"
 msgid "400% scale"
 msgstr ""
 
-#. Hours
-msgctxt "MediaPlayer-InfoWin"
-msgid "h"
-msgstr ""
-
 msgctxt "MediaPlayer-PlaylistWindow"
 msgid "OK"
 msgstr ""
@@ -750,4 +740,8 @@ msgstr ""
 
 msgctxt "MediaPlayer-InfoWin"
 msgid "HDR, shown as an ordinary picture"
+msgstr ""
+
+msgctxt "MediaPlayer-InfoWin"
+msgid "%d kb/s"
 msgstr ""

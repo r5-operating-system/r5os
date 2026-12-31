@@ -526,11 +526,6 @@ msgctxt "MediaPlayer-Main"
 msgid "Settings…"
 msgstr "Réglages…"
 
-#. Minutes
-msgctxt "MediaPlayer-InfoWin"
-msgid "min"
-msgstr "min"
-
 msgctxt "MediaPlayer-PlaylistWindow"
 msgid "Saving the playlist failed:\n\nError: "
 msgstr "La sauvegarde de la liste de lecture a échoué :\n\nErreur : "
@@ -702,11 +697,6 @@ msgctxt "MediaPlayer-Main"
 msgid "400% scale"
 msgstr "Échelle 400%"
 
-#. Hours
-msgctxt "MediaPlayer-InfoWin"
-msgid "h"
-msgstr "h"
-
 msgctxt "MediaPlayer-PlaylistWindow"
 msgid "OK"
 msgstr "OK"
@@ -766,3 +756,7 @@ msgstr "Afficher le crête-mètre"
 msgctxt "MediaPlayer-InfoWin"
 msgid "HDR, shown as an ordinary picture"
 msgstr "HDR, affiché comme une image ordinaire"
+
+msgctxt "MediaPlayer-InfoWin"
+msgid "%d kb/s"
+msgstr "%d kb/s"

@@ -1,4 +1,4 @@
-1	english	x-vnd.Haiku-MediaPlayer	2388402258
+1	english	x-vnd.Haiku-MediaPlayer	2527473993
 Remove Entry into Trash	MediaPlayer-RemovePLItemsCmd		Remove Entry into Trash
 Close	MediaPlayer-PlaylistWindow		Close
 Volume of background clips	MediaPlayer-SettingsWindow		Volume of background clips
@@ -127,7 +127,6 @@ Bottom of video	MediaPlayer-SettingsWindow		Bottom of video
 Small	MediaPlayer-SettingsWindow		Small
 Playing on %device%	MediaPlayer-Main		Playing on %device%
 Settings…	MediaPlayer-Main		Settings…
-min	MediaPlayer-InfoWin	Minutes	min
 Saving the playlist failed:\n\nError: 	MediaPlayer-PlaylistWindow		Saving the playlist failed:\n\nError: 
 Video	MediaPlayer-InfoWin		Video
 File info…	MediaPlayer-Main		File info…
@@ -170,7 +169,6 @@ Randomize	MediaPlayer-PlaylistWindow		Randomize
 Off	Subtitles menu		Off
 Playing a video	MediaPlayer-Main		Playing a video
 400% scale	MediaPlayer-Main		400% scale
-h	MediaPlayer-InfoWin	Hours	h
 OK	MediaPlayer-PlaylistWindow		OK
 Previous	MediaPlayer-Controls		Previous
 Next	MediaPlayer-Controls		Next
@@ -186,3 +184,4 @@ Unmute	MediaPlayer-Controls		Unmute
 Play on	MediaPlayer-Controls		Play on
 Show peak meter	MediaPlayer-SettingsWindow		Show peak meter
 HDR, shown as an ordinary picture	MediaPlayer-InfoWin		HDR, shown as an ordinary picture
+%d kb/s	MediaPlayer-InfoWin		%d kb/s

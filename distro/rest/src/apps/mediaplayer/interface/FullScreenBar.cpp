@@ -112,10 +112,8 @@ FullScreenBar::FullScreenBar(BWindow* player, Controller* controller,
 	fControls->SetMuted(muted);
 	fControls->SetVolume(controller->Volume());
 	fControls->SetPlaybackState(controller->PlaybackState());
-	const bigtime_t duration = controller->TimeDuration();
-	const bigtime_t position = controller->TimePosition();
-	fControls->SetPosition(duration > 0 ? (float)position / duration : 0,
-		position, duration);
+	fControls->SetPosition(controller->TimePosition(),
+		controller->TimeDuration());
 
 	_SetLook();
 	set_window_transition(this, B_SLIDE_NONE, 0, kFadeIn, kFadeOut);
@@ -181,8 +179,8 @@ FullScreenBar::MessageReceived(BMessage* message)
 			fControls->SetPlaybackState(message->GetInt32("state", 0));
 			break;
 		case MSG_CONTROLLER_POSITION_CHANGED:
-			fControls->SetPosition(message->GetFloat("position", 0),
-				fController->TimePosition(), fController->TimeDuration());
+			fControls->SetPosition(fController->TimePosition(),
+				fController->TimeDuration());
 			break;
 		case MSG_CONTROLLER_VOLUME_CHANGED:
 			fControls->SetVolume(message->GetFloat("volume", 1));

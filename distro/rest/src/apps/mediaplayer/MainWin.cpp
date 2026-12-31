@@ -1124,8 +1124,10 @@ MainWin::MessageReceived(BMessage* msg)
 						_CastFrom(0);
 					else
 						fController->Play();
-				} else if (fController->IsCasting()) {
-					_EndCasting();
+				} else {
+					if (fController->IsCasting())
+						_EndCasting();
+					// Back to the start, as with Stop.
 					fController->SetPosition(0);
 				}
 				// SPDX-SnippetEnd
@@ -1214,12 +1216,13 @@ MainWin::MessageReceived(BMessage* msg)
 		}
 		case MSG_CONTROLLER_POSITION_CHANGED:
 		{
-			float position;
-			if (msg->FindFloat("position", &position) == B_OK) {
-				fControls->SetPosition(position, fController->TimePosition(),
-					fController->TimeDuration());
-				fAllowWinding = true;
-			}
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			fControls->SetPosition(fController->TimePosition(),
+				fController->TimeDuration());
+			fAllowWinding = true;
+			// SPDX-SnippetEnd
 			break;
 		}
 		case MSG_CONTROLLER_SEEK_HANDLED:

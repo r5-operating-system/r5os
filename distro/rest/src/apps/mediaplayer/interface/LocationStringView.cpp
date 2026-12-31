@@ -128,8 +128,12 @@ LocationStringView::_StripFileProtocol()
 	fFilePath = filePath.String();
 	fFilePath.GetParent(&fFilePathParent);
 
-	SetText(fFilePathParent.Path());
-	SetToolTip(fFilePathParent.Path());
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	SetText(fFilePath.Path());
+	SetToolTip(fFilePath.Path());
+	// SPDX-SnippetEnd
 }
 
 

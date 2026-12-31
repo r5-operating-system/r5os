@@ -525,11 +525,6 @@ msgctxt "MediaPlayer-Main"
 msgid "Settings…"
 msgstr "Instellingen..."
 
-#. Minutes
-msgctxt "MediaPlayer-InfoWin"
-msgid "min"
-msgstr "min"
-
 msgctxt "MediaPlayer-PlaylistWindow"
 msgid "Saving the playlist failed:\n\nError: "
 msgstr "Opslaan afspeellijst is mislukt:\n\nFout:"
@@ -701,11 +696,6 @@ msgctxt "MediaPlayer-Main"
 msgid "400% scale"
 msgstr "400% schaal"
 
-#. Hours
-msgctxt "MediaPlayer-InfoWin"
-msgid "h"
-msgstr "u"
-
 msgctxt "MediaPlayer-PlaylistWindow"
 msgid "OK"
 msgstr "Oké"
@@ -765,3 +755,7 @@ msgstr "Piekmeter tonen"
 msgctxt "MediaPlayer-InfoWin"
 msgid "HDR, shown as an ordinary picture"
 msgstr "HDR, getoond als gewoon beeld"
+
+msgctxt "MediaPlayer-InfoWin"
+msgid "%d kb/s"
+msgstr "%d kb/s"

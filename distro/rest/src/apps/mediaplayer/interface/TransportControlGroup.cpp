@@ -593,21 +593,21 @@ TransportControlGroup::SetAudioChannelCount(int32 count)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 void
-TransportControlGroup::SetPosition(float value, bigtime_t position,
-	bigtime_t duration)
+TransportControlGroup::SetPosition(bigtime_t position, bigtime_t duration)
 {
 	fDurationView->Update(position, duration);
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
 	fElapsedView->Update(position, duration);
-	// SPDX-SnippetEnd
 
 	if (fSeekSlider->IsTracking())
 		return;
-	fSeekSlider->SetPosition(value);
+	// The line and the times come from the same number, so they agree.
+	fSeekSlider->SetPosition(duration > 0 ? (float)position / duration : 0);
 }
+// SPDX-SnippetEnd
 
 
 float

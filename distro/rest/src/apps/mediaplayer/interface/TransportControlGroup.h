@@ -104,8 +104,12 @@ public:
 
 			void				SetVolume(float value);
 			void				SetAudioChannelCount(int32 count);
-			void				SetPosition(float value, bigtime_t position,
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			void				SetPosition(bigtime_t position,
 									bigtime_t duration);
+// SPDX-SnippetEnd
 			float				Position() const;
 
 			PeakView*			GetPeakView() const
