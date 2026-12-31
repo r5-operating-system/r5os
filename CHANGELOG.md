@@ -20,25 +20,11 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Limits:** the check reads a recipe as text, so a person reads every line that is more than `NAME="text"`. A pull request can change the workflow for its own run; the person who merges looks at the list of changed files.
 - **Tested on a PC:** 57 tests with good and bad submissions pass on Windows (Python 3.15; the two tests with links and pipes can't run there) and in WSL (Python 3.14, all of them), in about 10 seconds. One real download from GitHub went well. The commands of the workflow ran on a merge commit on this computer. **Not tested:** the workflow on GitHub, the check in R5, and the example app with its Makefile and recipe.
 
-## 2026-12-31 - Kernel: writing a lot to a mounted disk image no longer stops the system
+## 2026-12-31 - A design for apps from other makers in Appsolutely (documents only)
 
-- **Problem:** a copy of 200 MB to an NTFS volume in a disk image stopped for ever, two times out of two, in QEMU with 2 GB (#6589). The kernel debugger showed the page writer of the image. It held the lock of the volume and waited for the quota of modified pages, in the write to the file of the image. What it waited for were the pages that it had to write itself.
-- **What changed:** the pages of a disk image no longer count in the quota of all disks together. A write to an image waits for that image and for the disks, as before. A write to a disk never waits for an image. `docs/KERNEL.md`, "Writes that fail", has the rule.
-- **Why not a mark on the thread:** the page writer would then not wait for the disk at all, and a program that writes to the image as a raw disk would still wait for pages of the image. On ext2 and exFAT it keeps a lock meanwhile that the page writer of the image needs. So does any other write to an ext2 disk that has a mounted image on it. The new rule covers these, and the block cache, zeros and images inside images, because they all go through the same wait.
-- **Limits:** with several images mounted, each has its own quota of 3 s, and nothing limits them together except the disks below them. Swap is chosen at the start, before there are images, and counts as before. The behaviour with very little memory is not changed.
-# R5OS changelog (lokaal)
-
-<!-- changelog-archive: begin -->
-Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday), moved word for word by `scripts/changelog-archive.py`. Search there too (`grep -r <term> CHANGELOG.md docs/changelog/`).
-
-- [2026-W51](docs/changelog/2026-W51.md): 2026-12-14 to 2026-12-20, 155 entries
-- [2026-W50](docs/changelog/2026-W50.md): 2026-12-07 to 2026-12-13, 987 entries
-- [2026-W49](docs/changelog/2026-W49.md): 2026-11-30 to 2026-12-06, 116 entries
-- [2026-W48](docs/changelog/2026-W48.md): 2026-11-23 to 2026-11-29, 105 entries
-- [2026-W47](docs/changelog/2026-W47.md): 2026-11-16 to 2026-11-22, 239 entries
-- [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
-- [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
-<!-- changelog-archive: end -->
+- `docs/design/APPSOLUTELY-MAKERS.md`: how somebody outside the R5 team gets an app into the store. The maker sends in the source on GitHub, a check says what is wrong, R5 builds the package, and a person looks at every version. It also says what an ordinary package may not do, and why.
+- A line "Works on" on the page of an app names R5, Haiku, RenkuOS and air/OS (the owner's wish), with the answer that the maker gives when the app is sent in; the check compares it.
+- Two mockups in `docs/design/appsolutely/`. Nothing of it is built.
 
 ## 2026-12-31 - All sizes and rates of a screen with the maker's driver
 
@@ -80,11 +66,6 @@ Intel's own screen code ran on a real laptop, with a panel and an HDMI screen. S
 ## 2026-12-31 - The plan for real HDR (a document only)
 
 - `docs/design/HDR.md`: how R5 can show the whole desktop in HDR on an HDR screen, with a switch and a brightness slider for each screen, as the owner chose. It has one way of working for all AMD and Intel cards, where colours are mixed, what each part of the desktop does, an ordinary screen beside an HDR one, the cost as far as it can be counted, the ways back to an ordinary picture, what programs get, and the steps with their risks. Nothing in the image changes. The facts about cards were read in Linux 7.3.11, in files with a free licence; no card was tested.
-## 2026-12-31 - A design for apps from other makers in Appsolutely (documents only)
-
-- `docs/design/APPSOLUTELY-MAKERS.md`: how somebody outside the R5 team gets an app into the store. The maker sends in the source on GitHub, a check says what is wrong, R5 builds the package, and a person looks at every version. It also says what an ordinary package may not do, and why.
-- A line "Works on" on the page of an app names R5, Haiku, RenkuOS and air/OS (the owner's wish), with the answer that the maker gives when the app is sent in; the check compares it.
-- Two mockups in `docs/design/appsolutely/`. Nothing of it is built.
 
 ## 2026-12-30 - Intel Wi-Fi: Haiku's and OpenBSD's newest code under R5's own
 
