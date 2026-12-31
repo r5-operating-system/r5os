@@ -43,6 +43,12 @@ Inode::Inode(Volume* volume, ino_t id)
 		if (!IsDirectory() && !IsSymLink()) {
 			fCache = file_cache_create(fVolume->ID(), ID(), Size());
 			fMap = file_map_create(fVolume->ID(), ID(), Size());
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (fCache == NULL || fMap == NULL)
+				fInitStatus = B_NO_MEMORY;
+			// SPDX-SnippetEnd
 		}
 	}
 }
@@ -60,6 +66,12 @@ Inode::Inode(Volume* volume, ino_t id, const ufs2_inode& item)
 	if (!IsDirectory() && !IsSymLink()) {
 		fCache = file_cache_create(fVolume->ID(), ID(), Size());
 		fMap = file_map_create(fVolume->ID(), ID(), Size());
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (fCache == NULL || fMap == NULL)
+			fInitStatus = B_NO_MEMORY;
+		// SPDX-SnippetEnd
 	}
 }
 

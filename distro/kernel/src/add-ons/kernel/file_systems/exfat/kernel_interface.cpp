@@ -281,6 +281,12 @@ exfat_get_vnode(fs_volume* _volume, ino_t id, fs_vnode* _node, int* _type,
 		return B_NO_MEMORY;
 
 	status_t status = inode->InitCheck();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (status == B_OK && !inode->HasCaches())
+		status = B_NO_MEMORY;
+	// SPDX-SnippetEnd
 	if (status != B_OK)
 		delete inode;
 

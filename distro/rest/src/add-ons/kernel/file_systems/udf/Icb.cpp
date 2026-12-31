@@ -197,10 +197,13 @@ Icb::Icb(Volume *volume, long_address address)
 
 Icb::~Icb()
 {
-	if (fFileCache != NULL) {
-		file_cache_delete(fFileCache);
-		file_map_delete(fFileMap);
-	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Both take NULL, and without memory there can be only one of them.
+	file_cache_delete(fFileCache);
+	file_map_delete(fFileMap);
+	// SPDX-SnippetEnd
 }
 
 

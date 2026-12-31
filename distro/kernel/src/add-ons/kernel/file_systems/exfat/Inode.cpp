@@ -425,6 +425,17 @@ Inode::EnsureCache()
 	if (fMap == NULL)
 		fMap = file_map_create(fVolume->ID(), ID(), Size());
 }
+
+
+/*!	False for a file whose cache or map could not be made, without memory. The
+	kernel must not get such an inode.
+*/
+bool
+Inode::HasCaches() const
+{
+	return IsDirectory() || IsSymLink() || ID() == 1
+		|| (fCache != NULL && fMap != NULL);
+}
 // SPDX-SnippetEnd
 
 

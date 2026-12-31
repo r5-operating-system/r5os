@@ -195,6 +195,9 @@ HOST_TESTS = [
         "haiku/headers/os/add-ons/graphics",
         "haiku/headers/os/interface",
         "haiku/headers/os/drivers"]),
+    ("scripts/test-fat-vcache.cpp", [
+        "scripts/fat-host",
+        "distro/kernel/src/add-ons/kernel/file_systems/fat"]),
     ("scripts/test-launch-job.cpp", [
         "scripts/launch-job-host",
         "haiku/src/servers/launch"]),
