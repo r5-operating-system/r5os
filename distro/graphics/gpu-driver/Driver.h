@@ -42,6 +42,11 @@ struct gpu_driver_screen {
 	// "pointer": the card may draw it
 	const char*			(*start)(const gpu_driver_card& card,
 							r5_core_card* core, bool pointer);
+	// Around the core's sleep. Sleep() comes before it: calls from programs then
+	// wait until wake(), which comes after it. That one says false when a picture
+	// was moving before and none is now.
+	void				(*sleep)();
+	bool				(*wake)();
 	device_hooks*		hooks;
 	// The computer restarts or goes off, and app_server still runs. From here on
 	// every call is refused, and when this says B_OK none is in the core. It waits
@@ -97,6 +102,16 @@ struct gpu_driver_maker {
 	// that there is a picture. NULL: a core that started draws.
 	bool				(*draws)(r5_core_card* core);
 
+	// Around sleep, in a thread of the kernel; R5_CORE_*. After sleep() did not
+	// work the core goes on. A core with the screens turns them off and on again.
+	// Both are NULL for a card that cannot sleep.
+	// "idle": it keeps its power, S0ix; else S3.
+	int					(*sleep)(r5_core_card* core, bool idle);
+	int					(*wake)(r5_core_card* core);
+	// Why this card cannot sleep now, to go behind "has no driver that can sleep",
+	// or NULL. The hook itself is NULL when there is never a reason.
+	const char*			(*stays_awake)(r5_core_card* core);
+
 #ifdef R5_SCREEN_TEST
 	// What r5-screen-test asks of the card (ScreenTest.cpp).
 	int					(*measure)(r5_drm_screen* screen, uint32 connector,
@@ -116,6 +131,13 @@ status_t gpu_driver_run(status_t (*function)(void* data), void* data,
 	second any more. Whether the start was good is for StartWatch.h.
 */
 void gpu_driver_start_is_good();
+#ifdef R5_SCREEN_TEST
+/*!	Only the card goes to sleep, for that time, and wakes up again. The computer and
+	its programs go on, as far as they do not need the card.
+*/
+status_t gpu_driver_test_sleep(bool idle, bigtime_t time, bigtime_t* _down,
+	bigtime_t* _up);
+#endif
 
 // Tested.cpp
 bool gpu_driver_has_default_card();

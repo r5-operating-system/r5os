@@ -493,26 +493,15 @@ screen_interrupt(uint32_t level)
 }
 
 
+/* what the registers have after a start; also after a sleep without power */
 static void
-screen_plug(void)
+screen_first_values(void)
 {
 	static const unsigned int kBanks[] = { PIPE_A_IRQ, PIPE_A_IRQ + 0x10,
 		PIPE_A_IRQ + 0x20, PORT_IRQ, MISC_IRQ, UNIT_IRQ, BRIDGE_IRQ };
 	unsigned int i;
 
-	memset(&sPanel, 0, sizeof(sPanel));
-	make_edid(sPanel.edid);
-	/* version 1.2, two lanes of 2.7 GHz */
-	sPanel.said[0x000] = 0x12;
-	sPanel.said[0x001] = 0x0a;
-	sPanel.said[0x002] = 0x82;
-	sPanel.said[0x003] = 0x01;
-	sPanel.said[0x006] = 0x01;
-	sPanel.said[0x200] = 0x01;
-	sPanel.start = now_ns();
-	sHook = NULL;
-	sLine = sMessage = sOldBridge = false;
-
+	sLine = sMessage = false;
 	for (i = 0; i < sizeof(kBanks) / sizeof(kBanks[0]); i++)
 		set(kBanks[i] + 4, ~0u);
 	set(FUSE_STATUS, BIT(31) | BIT(27) | BIT(26) | BIT(25));
@@ -525,12 +514,31 @@ screen_plug(void)
 	/* the bridge drives nothing on the two pins of each socket */
 	for (i = 0; i < 4; i++)
 		set(0xc5010 + i * 4, BIT(12) | BIT(4));
-	/* the light as the firmware leaves it, at 60%: i915 goes on with that */
-	set(LIGHT_CONTROL + 4, 96000);
-	set(LIGHT_CONTROL + 8, 57600);
 	/* 8 GB in each channel */
 	set(MEMORY_ROOM, 0x00000008);
 	set(MEMORY_ROOM + 4, 0x00000008);
+}
+
+
+static void
+screen_plug(void)
+{
+	memset(&sPanel, 0, sizeof(sPanel));
+	make_edid(sPanel.edid);
+	/* version 1.2, two lanes of 2.7 GHz */
+	sPanel.said[0x000] = 0x12;
+	sPanel.said[0x001] = 0x0a;
+	sPanel.said[0x002] = 0x82;
+	sPanel.said[0x003] = 0x01;
+	sPanel.said[0x006] = 0x01;
+	sPanel.said[0x200] = 0x01;
+	sPanel.start = now_ns();
+	sHook = NULL;
+	sOldBridge = false;
+	screen_first_values();
+	/* the light as the firmware leaves it, at 60%: i915 goes on with that */
+	set(LIGHT_CONTROL + 4, 96000);
+	set(LIGHT_CONTROL + 8, 57600);
 	pthread_create(&sPanel.beam, NULL, beam_main, NULL);
 }
 
@@ -543,6 +551,21 @@ screen_unplug(void)
 		host_fail("the driver kept the interrupt");
 	if ((get(PANEL_PIPE) & BIT(31)) != 0 || (get(PORT_A) & BIT(31)) != 0)
 		wrong("the driver left the screen on", NULL, get(PANEL_PIPE));
+}
+
+
+static void
+screen_away(void)
+{
+	if ((get(PANEL_PIPE) & BIT(31)) != 0 || (get(PORT_A) & BIT(31)) != 0
+			|| (get(PLANE_CONTROL) & BIT(31)) != 0)
+		wrong("it goes to sleep with a picture", NULL, get(PANEL_PIPE));
+	if ((get(PANEL_STATUS) & BIT(31)) != 0
+			|| (get(LIGHT_CONTROL) & BIT(31)) != 0)
+		wrong("it goes to sleep with the panel on", NULL, get(PANEL_STATUS));
+	if (screen_level() != 0)
+		wrong("it goes to sleep with interrupts of the screen", NULL,
+			screen_level());
 }
 
 

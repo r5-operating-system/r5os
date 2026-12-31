@@ -57,6 +57,7 @@ static const uint64 kDesktopPart = 1024ull * 1024 * 1024;
 static const uint64 kDesktopLogStep = 64ull * 1024 * 1024;
 static const bigtime_t kFreeWait = 15000000;
 static const bigtime_t kRoomWait = 100000;
+static const bigtime_t kSleepWait = 5000000;
 
 
 struct Settings {
@@ -115,7 +116,7 @@ struct Job {
 	uint64			sched;
 	File*			owner;			// NULL when that is closed
 	r5_core_fence*	fence;
-	bigtime_t		queued;
+	bigtime_t		queued;			// this and the next in _AwakeTime()
 	bigtime_t		roomSince;
 	bigtime_t		submitted;
 
@@ -199,6 +200,13 @@ public:
 	// that the core says so. The card's own thread does this.
 			bigtime_t			Retire();
 
+	// Around sleep, while the programs are stopped. Sleep() waits until the core
+	// has no job left; after it the core is not called before WakeUp(). The jobs
+	// that wait stay in their queues.
+			status_t			Sleep();
+			void				WakeUp();
+			bool				IsLost();
+
 private:
 	// Whether it may go to the core. If so, _Leave() afterwards.
 			bool				_ComeIn();
@@ -212,6 +220,7 @@ private:
 									size_t length);
 			bigtime_t			_Retire();
 			status_t			_Enter();
+			bigtime_t			_AwakeTime() const;
 			void				_WaitToEnter();
 			void				_Lock();
 			void				_Unlock();
@@ -394,6 +403,10 @@ private:
 			int32				fQuit;
 			bool				fLost;
 			int32				fInside;		// calls that may use the core
+			bool				fRests;		// no job goes to the core
+			int32				fAsleep;	// nothing does
+			bigtime_t			fAsleepSince;
+			bigtime_t			fSlept;		// in all
 
 			File*				fFiles;
 			Handle*				fParked;

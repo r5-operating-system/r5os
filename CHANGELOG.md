@@ -17,7 +17,74 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **What it does:** a small round label "HDR" at the top right of the film, for 4 seconds after it is opened, and in full screen again with the controls (the owner's wish). No setting.
 - **How:** `AVFormatReader` adds the bool `hdr` to the metadata of the track (`BMediaTrack::GetMetaData()`), for PQ and HLG. MediaPlayer's `VideoView` shows the label the way it shows a subtitle. When the graphics card shows the film, `BVideoView` takes one overlay, so the label and the subtitle go into one bitmap.
 - **Limits:** the label says that the film is in HDR, not that the screen shows it in HDR; R5 shows it as an ordinary picture. No label while a TV plays the film.
-- **Tested:** the changed files compile with R5's compiler and the warnings of the system as errors. **Not tested:** nothing was run in R5 yet.
+- **Tested** in QEMU, without a graphics card: a film in PQ and one in HLG show the label for about 4 seconds, and an ordinary film shows none. In full screen it comes and goes with the controls. **Not tested:** a subtitle beside it, a window that changes size while it shows, and a film that the graphics card shows (label and subtitle in one bitmap).
+
+## 2026-12-31 - The plan for real HDR (a document only)
+
+- `docs/design/HDR.md`: how R5 can show the whole desktop in HDR on an HDR screen, with a switch and a brightness slider for each screen, as the owner chose. It has one way of working for all AMD and Intel cards, where colours are mixed, what each part of the desktop does, an ordinary screen beside an HDR one, the cost as far as it can be counted, the ways back to an ordinary picture, what programs get, and the steps with their risks. Nothing in the image changes. The facts about cards were read in Linux 7.3.11, in files with a free licence; no card was tested.
+
+## 2026-12-30 - Intel Wi-Fi: Haiku's and OpenBSD's newest code under R5's own
+
+**What was missing.** The Haiku merge of 27 Dec brought a newer version of the Intel Wi-Fi driver and its network code, but R5's own copies in `distro/rest` hid it (#6328).
+
+**What changed.** Both were compared part by part. `docs/design/WIFI6-COMPARE.md` has the table, with what was chosen and why.
+
+- **A crash repaired.** When a connection ended while frames were waiting for an earlier one, a timer went on in memory that was then wiped. Haiku had this repair. A timer that was already due could still run after the end; that one Haiku and OpenBSD have too, and it is repaired here.
+- **Memory that was lost** at the end of a connection, and with every encrypted frame that is refused, is freed now. The first is a repair of OpenBSD of 26 Dec that Haiku does not have yet.
+- **New from Haiku:** channels of 160 MHz, power save (on by default), newer firmware commands, more kinds of hardware errors, and the first Wi-Fi 7 cards, with their firmware.
+- **R5's own work stays:** roaming, joining, scanning, the restart after an error, the checks on Wi-Fi 6 data.
+- **Newer Intel firmware (owner).** R5 packs its own `intel_wifi_firmwares` from linux-firmware `20261224` (`distro/wifi-firmware`). Cards of the kind `ma` go from version 83 to 89, Bz gets 100, and every other card keeps the file it had. The packing stops when the driver asks for a file that is not there.
+- **Wi-Fi 6 is on for Intel cards that report it (owner),** up to 160 MHz. The access point's answer decides, not its beacon. When two joins in a row give no link, the next one is without Wi-Fi 6, and that stays so for an hour. The code that was off had faults that would have stopped it: a command in the wrong form, and one that newer firmware does not have.
+- The antennas are set on Bz cards too. Their firmware has a newer version of that command, and the driver skipped it.
+- **The firmware name for one kind of card was wrong** (`iwx-ma-a0-hr-b0-83`, which was not in the package).
+- When it joins, the log says which mode, width, streams and power save were agreed, and which firmware runs.
+- **Haiku's GPIO drivers stay out of the image.** They make no touchpad work that does not work today.
+
+**Tested.** On a PC only. `scripts/test-wifi-openbsd.sh` is new: thirteen tests and 4.6 million random frames in the last run through the whole network code, with a memory checker, without an error. The code from before fails it. The stack and its three drivers compile with Haiku's compiler (36 files). The Intel firmware files of the new package fit what the driver reads.
+
+**Tested on a real card, 31 Dec.** An Intel laptop (`hw rev 0x350`, firmware 77) joined a WPA2 network on 5 GHz with Wi-Fi 6 in four starts out of four: channel 40, 160 MHz, two streams, power save on. The owner saw no problem with it, and the driver logged no error.
+
+**Limits.** Only that card was tried, on one network. Not tried: 2.4 GHz, networks without Wi-Fi 6, long downloads, and waking up after sleep. QEMU has no Wi-Fi card. An Intel card still cannot join a network that only takes WPA3.
+
+## 2026-12-31 - Sleep with AMD's own graphics driver, and the pace of the screen
+
+**Problem.** With AMD's own driver (`amd_gpu`) the computer always refused to sleep. And with the makers' own screen code app_server got no signal when the screen begins a new picture, so it went by the clock ("compose paced by the clock: no retrace", #6402).
+
+**What changed.**
+
+- **`amd_gpu` can sleep,** in S3 and in S0ix, with the steps of `amdgpu` in Linux's order (`r5_amdgpu_suspend()`, `r5_amdgpu_resume()`). A card of its own gets a reset before every sleep. Linux does that before S3 and takes the power away in S0ix; R5 leaves the power on there.
+- **Two kinds refuse, and say why.** Vega in S3: at the wake `amdgpu` must know whether the computer really was in S3, and R5's kernel does not tell its drivers. A processor in S0ix whose power controller the kernel does not know.
+- **The kernel's debugger lets go of the picture** before a sleep and takes it again after the wake. Memory that is held in its place is lost on a card without power. This goes for Intel's screens too.
+- **The retrace semaphore.** The new call `R5_SCREEN_WAIT_BLANK` waits for the card's own interrupt, and `r5_screen.accelerant` wakes app_server with it. It is the same for AMD and Intel. The version of these private calls is 5. That call is in the core without the lock of the others, so a shutdown counts the ones under way and waits for them, for its usual 5 seconds at most.
+- **`intel-next sleep` for a test stick.** R5 that runs from a USB disk does not sleep (#5941), and on an Intel laptop the drivers of its keys, touchpad and temperature refuse as well (`docs/POWER.md`, section 6). So this lets only the card go to sleep and wake up, four times, while the computer stays on. The card keeps its power in that test. It is only in a driver that was made for a stick.
+
+**Already solved.** "A start with Intel's own screen code that showed no picture is never tried again" (#6402): `intel_maker_screen_is_wanted()` compares the versions of R5 and of the firmware since #6493, and `test-intel-share.cpp` checks it.
+
+**Defaults.** Nothing changes: sleep stays off. The makers' drivers are on for the cards they were on for.
+
+**What this changes for a card that is on by default** (`1002:15e7`, AMD's own driver), also with sleep off: a thread waits for the card's interrupt at every blank, so that interrupt stays on, and with one screen the compositor starts a picture at the blank and not by the clock. `display_retrace false` in the settings of `radeon_hd` turns that off. This has not run on a card yet.
+
+**Limits.** With two screens app_server still goes by the clock: it only waits for a blank when there is one screen. While a separate card sleeps in S0ix it keeps its power; what that costs is not measured.
+
+**Tested.** On a PC, on seven made-up AMD cards (`SLEEP=1` and `SLEEP=2` of `test-linux-amdgpu.sh`). The five separate cards sleep three times in S3 and three times in S0ix, also when the computer does not get as far as S3; the two processors do that in S0ix and refuse S3. A buffer in the card's memory is the same afterwards, and a program's jobs run. No screen was on in that test. The wait for a blank is in `test-linux-screen.sh`, also while the screen goes off.
+**Not tested:** an image, QEMU, and any real computer.
+## 2026-12-30 - Sleep with Intel's own graphics driver
+
+**Problem.** With Intel's own driver the computer always refused to sleep, because nobody called the steps that driver has for it.
+
+**What changed.**
+
+- **`intel_gpu_screen` has a sleep hook.** It waits for the last job, holds back the calls of app_server, and lets `i915` do Linux's own steps: screens off and engines to rest, and after the wake the same picture, mode and light. That goes for S3, where the card loses its power, and for S0ix.
+- **The computer stays awake and says why** when a job does not end within 5 seconds, or when the card was given up after a hang.
+- **After the wake** the driver counts frames. When a screen moved before and none does now, the computer restarts. When only the engines fail, programs render in software.
+- The part for the screens (`Screen.cpp`) and the shell (`Card::Sleep()`) is the same for every maker. AMD's own driver has its two calls since 31 Dec 2026 (above).
+
+**Defaults.** Nothing changes: sleep, `gpu_maker_core` and `gpu_maker_screen` stay off, and this driver is not in the normal image.
+
+**Limits.** `intel_gpu` beside `intel_extreme` still refuses to sleep, and so does `intel_extreme`. When the screen was already off before the sleep, the driver cannot tell afterwards whether it works. In S0ix the card stays in D0, where Linux uses D3hot; what that costs is not measured. Sound over HDMI and DisplayPort is not there (#6461).
+
+**Tested.** On a PC, with a made-up Comet Lake: it sleeps six times, four of them without power, and shows the same picture with the same light again; programs and their jobs go on. A job that hangs is ended first. While the card sleeps nothing touches it, and the screen and the panel are off then. `test-r5-shell.cpp` has the waiting jobs, also after a long sleep. All three drivers link against R5's kernel.
+**Not tested:** an image, QEMU, and any real computer.
 
 ## 2026-12-31 - r5servo 0.9.0-7: the engine no longer names the build folder
 

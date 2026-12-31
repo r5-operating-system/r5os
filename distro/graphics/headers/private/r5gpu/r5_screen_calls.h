@@ -19,7 +19,7 @@
 #include <stdint.h>
 
 
-#define R5_SCREEN_VERSION			4u
+#define R5_SCREEN_VERSION			5u
 
 /* B_DEVICE_OP_CODES_END (9999) + 0x6000; r5_gpu.h has the numbers from 0x5000 */
 #define R5_SCREEN_OP_BASE			34575u
@@ -35,7 +35,8 @@ enum {
 	R5_SCREEN_CURSOR,						/* struct r5_screen_cursor */
 	R5_SCREEN_CHANGES,						/* uint32_t */
 	R5_SCREEN_GET_BRIGHTNESS,				/* struct r5_screen_brightness */
-	R5_SCREEN_SET_BRIGHTNESS				/* struct r5_screen_brightness */
+	R5_SCREEN_SET_BRIGHTNESS,				/* struct r5_screen_brightness */
+	R5_SCREEN_WAIT_BLANK					/* uint32_t, a connector */
 };
 
 #define R5_SCREEN_MAX_CONNECTORS	16
@@ -102,6 +103,10 @@ struct r5_screen_output {
 
 /* CHANGES gives another number after a cable went in or out, or when a screen says
  * something else about itself. It costs nothing to ask. DETECT tells what it is. */
+
+/* WAIT_BLANK comes back at the start of the next blank of that screen: then the
+ * picture of the last flip is there. An error when it shows nothing, and always
+ * B_UNSUPPORTED with "display_retrace false" in the settings of the driver. */
 
 /* Shows these, and turns every other screen off. All or nothing. */
 struct r5_screen_commit {
