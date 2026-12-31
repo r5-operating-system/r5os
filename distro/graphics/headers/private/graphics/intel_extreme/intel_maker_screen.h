@@ -31,10 +31,11 @@
 
 #include <r5_gpu_maker.h>
 #include <r5_gpu_picture.h>
+#include <r5_screen_calls.h>
 #include <r5_start_mark.h>
 
 
-#define INTEL_SCREEN_DRIVER	"intel_gpu_screen"
+#define INTEL_SCREEN_DRIVER	R5_SCREEN_DRIVER_INTEL
 /*	What intel_gpu_screen remembers of its starts (StartCheck.h of the GPU drivers):
 	the first says that it stays off, the second that a start has not passed yet.
 	intel_gpu has its own, without "_screen". */
@@ -175,6 +176,9 @@ intel_screen_was_begun()
 	"gpu false" and "gpu_maker_screen false" turn it off, and "gpu_maker_core true"
 	turns it on for another card. False too when its starts did not pass the checks,
 	in safe mode, and when a file is missing. Then intel_extreme has the card.
+	The file of intel_gpu, which is in the same package, counts too: it is out of sight
+	for somebody who turned it off in Device Manager or in the boot menu. It has the
+	same core, so this one must not bring back what went wrong there.
 	Turning the setting off for one start lets the next one try again.
 */
 static inline bool
@@ -207,6 +211,10 @@ intel_maker_screen_is_wanted()
 				"graphics/" INTEL_SCREEN_DRIVER)
 			|| (user && intel_file_is_there("/boot/system/non-packaged/add-ons/"
 				"kernel/drivers/dev/graphics/" INTEL_SCREEN_DRIVER)))
+		&& (intel_file_is_there("/boot/system/add-ons/kernel/drivers/dev/"
+				"graphics/intel_gpu")
+			|| (user && intel_file_is_there("/boot/system/non-packaged/add-ons/"
+				"kernel/drivers/dev/graphics/intel_gpu")))
 		&& (intel_file_is_there("/boot/system/add-ons/accelerants/"
 				"r5_screen.accelerant")
 			|| (user && intel_file_is_there("/boot/system/non-packaged/add-ons/"

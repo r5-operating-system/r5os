@@ -113,6 +113,9 @@ struct gpu_driver_maker {
 	// Why this card cannot sleep now, to go behind "has no driver that can sleep",
 	// or NULL. The hook itself is NULL when there is never a reason.
 	const char*			(*stays_awake)(r5_core_card* core);
+	// "marks" of the add-on that gets the card when this one does not pass, and has
+	// the same core. Or NULL.
+	const char*			next_marks;
 
 #ifdef R5_SCREEN_TEST
 	// What r5-screen-test asks of the card (ScreenTest.cpp).

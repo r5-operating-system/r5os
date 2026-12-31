@@ -59,6 +59,10 @@ using R5Shell::File;
 
 
 int32 api_version = B_CUR_DRIVER_API_VERSION;
+// For the kernel (legacy_drivers.cpp): an update in a running system does not put the
+// new file in the place of this one. It is for the kernel that comes with it, and
+// IntelScreen.cpp takes the card once in each start.
+int32 r5_driver_stays = 1;
 
 static gpu_driver_card sFound;
 static r5_core_card* sCore;

@@ -43,7 +43,7 @@ At restart and power off the card is brought to rest (`shutdown_hook()`), and th
 
 `GPU_HANG=FOLDER/r5-gpu-hang scripts/plant-m10-stick.sh hang`
 
-The stick uses the drivers of the image, and no setting turns them on: it tests what every R5 does. A second one in `non-packaged` would start the driver twice: R5 loads the first, and 0.2 s later stops it and starts the other. To test a driver that the image does not have, `OWN_COPY=intel_gpu_screen INTEL_GPU_SCREEN=FOLDER/intel_gpu_screen` in front of the line puts it on the stick and blocks the one of the image (`intel_gpu` with `INTEL_GPU` in the same way). `check-pre-stick.py` refuses an image with two that can both start.
+The stick uses the drivers of the image, and no setting turns them on: it tests what every R5 does. With a second one in `non-packaged` nobody knows which one runs: R5 keeps the first that it loads until the computer starts again. To test a driver that the image does not have, `OWN_COPY=intel_gpu_screen INTEL_GPU_SCREEN=FOLDER/intel_gpu_screen` in front of the line puts it on the stick and blocks the one of the image (`intel_gpu` with `INTEL_GPU` in the same way). `check-pre-stick.py` refuses an image with two that can both start.
 
 On the stick: start, open Terminal, type `gpu-check`, and do what the last line says. It is three starts: one with four hangs, one after a restart, one after a power off. The answers are in `~/m10/gpu`.
 
@@ -147,7 +147,7 @@ The blitter reads from uncached memory and not from the back buffer, because onl
 - **Flips** need nothing here. app_server uses them by default on a card of the table with graphics 9.3 and one screen; `gpu_page_flip false` turns them off. While another picture than app_server's own is shown, the kernel's debugger renders in one that nobody sees. That memory is still the picture's: it stays in its place for as long as the debugger has the address.
 - **`gpu_maker_screen false`** leaves the screen out. Then the picture stays the one of the computer's firmware, through the driver `framebuffer`: one size, one screen.
 - **Safe mode** does not start the screen part either.
-- **In a start that fails the screen can stay black**, because the core has taken the screen by then. That can happen twice; the third start has the firmware's picture. `docs/design/gpu-linux-core/START-CHECKS.md` has what happens in each start.
+- **In a start that fails the screen can stay black**, because the core has taken the screen by then. That can happen twice. In the third start an AMD card has the firmware's picture, and on an Intel card `intel_extreme` has the screen. `intel_gpu` beside it, with the same engines, then has one try and not two. `docs/design/gpu-linux-core/START-CHECKS.md` has what happens in each start.
 - **The log of a start without a picture:** with `gpu_debug true` it goes to the disk once a second until there is a picture, a minute at most (`keep_log()` in `Driver.cpp`), because then somebody turns the power off.
 - **Back to `radeon_hd`,** on a card that is not on in the table: turn its driver on again in Device Manager and restart. `amd_gpu` then leaves the card alone.
 - **At restart and power off** the card is brought to rest first. `radeon_hd` does that too.

@@ -130,7 +130,7 @@ try_link()
 }
 
 DRIVER_NAMES="api_version find_device init_driver init_hardware publish_devices
-	uninit_driver _gSharedObjectHaikuABI _gSharedObjectHaikuVersion"
+	r5_driver_stays uninit_driver _gSharedObjectHaikuABI _gSharedObjectHaikuVersion"
 # link_driver <name> <objects>: the add-on that R5 loads
 link_driver()
 {

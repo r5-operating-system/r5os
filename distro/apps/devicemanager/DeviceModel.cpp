@@ -27,6 +27,7 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 #include <R5UI.h>
 #include <SensorRoster.h>
+#include <r5_screen_calls.h>
 // SPDX-SnippetEnd
 #include <USBKit.h>
 
@@ -698,6 +699,13 @@ DeviceModel::_MatchGraphics()
 			if (!hexPrefix) {
 				record->driverName = prefix;
 				record->driverPath = _DriverFile(prefix);
+				// SPDX-SnippetBegin
+				// SPDX-License-Identifier: MIT
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// The one with the screens has another name than its node.
+				if (BString("graphics/") << prefix == R5_SCREEN_NODE_INTEL)
+					record->driverPath = _DriverFile(R5_SCREEN_DRIVER_INTEL);
+				// SPDX-SnippetEnd
 			}
 		}
 	}
@@ -759,7 +767,8 @@ DeviceModel::_MatchMakerDrivers()
 			}
 			record->makerDriver = label;
 			record->maker = maker;
-			if (!path.IsEmpty())
+			// When the maker's driver has the screens too, _MatchGraphics() knows it.
+			if (!path.IsEmpty() && record->driverName != file)
 				record->driverPath = path;
 		}
 	}

@@ -139,6 +139,7 @@ const gpu_driver_maker kMaker = {
 	intel_sleep,
 	r5_i915_resume,
 	NULL,
+	"intel_extreme",
 #ifdef R5_SCREEN_TEST
 	r5_i915_measure
 #endif

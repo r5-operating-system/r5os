@@ -803,7 +803,7 @@ def check_intel_next(commit: str) -> None:
 
 # the functions that a driver shows
 DRIVER_HOOKS = {"api_version", "find_device", "init_driver", "init_hardware",
-    "publish_devices", "uninit_driver"}
+    "publish_devices", "r5_driver_stays", "uninit_driver"}
 NM = f"{GENERATED}/cross-tools-x86_64/bin/x86_64-unknown-haiku-nm"
 
 
@@ -845,7 +845,7 @@ STICK_DRIVERS = ("intel_gpu", "intel_gpu_screen", "intel_xe", "amd_gpu")
 
 def two_copies(planted: set[str], packaged: set[str], packages: str) -> list[str]:
     """What is wrong with the drivers of a stick. With a copy in the package and
-    one in non-packaged, the kernel starts the first and then the other."""
+    one in non-packaged, the kernel keeps the first, and nothing says which one that is."""
     blocked = set(re.findall(
         r"^\s*add-ons/kernel/drivers/bin/(\S+)\s*$", packages, re.M))
     wrong = []

@@ -91,6 +91,8 @@ static const uint16 kOff = 0x1616;
 
 static const char* const kScreenDriver
 	= "/boot/system/add-ons/kernel/drivers/dev/graphics/intel_gpu_screen";
+static const char* const kBesideDriver
+	= "/boot/system/add-ons/kernel/drivers/dev/graphics/intel_gpu";
 static const char* const kAccelerant
 	= "/boot/system/add-ons/accelerants/r5_screen.accelerant";
 
@@ -111,6 +113,8 @@ static char sMark[R5_START_MARK_SIZE];
 
 // one start of it
 static bool sExtremeIsLoaded;
+// intel_gpu is turned off in Device Manager: its file is out of sight
+static bool sBesideIsOff;
 static bool sBesideRuns;
 static bool sScreensRuns;
 
@@ -299,7 +303,7 @@ load(char driver)
 				sExtremeIsLoaded = !intel_card_is_for_screen_driver();
 			break;
 		case 'g':
-			if (!sBesideRuns) {
+			if (!sBesideRuns && !sBesideIsOff) {
 				sBesideRuns = start(beside::kMaker, beside::gpu_driver_is_wanted,
 					beside::gpu_driver_read_choice);
 			}
@@ -360,6 +364,7 @@ new_computer(uint16 device = kKnown)
 	sSafeMode = "";
 	sCoreAnswer = R5_CORE_OK;
 	touch(kScreenDriver);
+	touch(kBesideDriver);
 	touch(kAccelerant);
 	sMark[0] = '\0';
 }
@@ -461,6 +466,12 @@ main()
 	new_computer();
 	unlink((sFolder + kAccelerant).c_str());
 	expect("no accelerant", kExtremeRenders);
+
+	new_computer();
+	unlink((sFolder + kBesideDriver).c_str());
+	sBesideIsOff = true;
+	expect("intel_gpu is turned off", kExtreme);
+	sBesideIsOff = false;
 
 	new_computer(kOff);
 	expect("a card that is off", kExtreme);

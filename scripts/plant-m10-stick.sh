@@ -43,7 +43,7 @@
 # FILMS and PLAY work here too; "amd-next video" turns the engine for video on.
 # When the image has a driver in its own package already, as it has intel_gpu,
 # intel_gpu_screen and amd_gpu, that one is used and FILE is left out: with two, R5
-# loads the first and starts the other 0.2 s later ("devfs: reload driver").
+# keeps the first until the next start of the computer, and nothing says which.
 # OWN_COPY="intel_gpu" plants a FILE that differs after all, and blocks the one of the
 # image.
 set -eu
