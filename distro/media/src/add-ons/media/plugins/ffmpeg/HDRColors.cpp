@@ -181,7 +181,7 @@ hdr_make_table(const hdr_source& source, int16_t* table)
 				if (source.hlg) {
 					// The curve of a screen of 1000 cd/m2.
 					const float scene = std::max(0.2627f * light[0]
-						+ 0.6780f * light[1] + 0.0593f * light[2], 1e-6f);
+						+ 0.6780f * light[1] + 0.0593f * light[2], 0.000001f);
 					const float gain = 1000 * powf(scene, 0.2);
 					for (int i = 0; i < 3; i++)
 						light[i] *= gain;
@@ -200,7 +200,7 @@ hdr_make_table(const hdr_source& source, int16_t* table)
 					std::max(light[1], light[2]));
 				const float least = std::min(light[0],
 					std::min(light[1], light[2]));
-				const bool grey = most - least <= 1e-3f * most;
+				const bool grey = most - least <= 0.001f * most;
 				for (int i = 2; i >= 0; i--) {
 					const float color = grey ? most
 						: matrix[i][0] * light[0] + matrix[i][1] * light[1]

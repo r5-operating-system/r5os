@@ -22,7 +22,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Licence:** R5's own code, MIT. FFmpeg 8's own conversion (LGPL-2.1-or-later) was measured and not taken: 7.5 to 9 s of processor time before a film starts, and FFmpeg 6 does not have it.
 - **Limits:** no HDR on an HDR screen yet. The information for each scene of HDR10+ and Dolby Vision is not read, and Dolby Vision profile 5 still has wrong colors. Between the places of the table a color can be a little off; the numbers are in `docs/FFMPEG.md`, "HDR films".
 - **Found on the way, repaired:** `scripts/test-media-encoder.sh` did not compile since #6516, because its stand-ins for Haiku's headers lacked what that change uses.
-- **Tested on a PC only:** @@TESTS@@ **Not tested:** nothing ran in R5 itself, no real film and no real graphics card. That `AVFormatReader` reads the colors of a WebM file was compiled, not run.
+- **Tested on a PC only:** `scripts/test-hdr-colors.cpp` compares the table with the formulas and the fast code with the plain code. `scripts/test-media-encoder.sh` ran with FFmpeg 8.1.4 (also with video decoding on Vulkan, by the processor) and with 6.1.5: 36 kinds of HDR picture were at most 1 of 255 apart between the two roads, at most 3 off FFmpeg's own curves, and an ordinary film had exactly the numbers of libswscale. **Not tested:** nothing ran in R5 itself, no real film and no real graphics card. That `AVFormatReader` reads the colors of a WebM file was compiled, not run.
 
 ## 2026-12-31 - Four of our own packages, built again without the build folder
 
