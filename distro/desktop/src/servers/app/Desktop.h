@@ -121,6 +121,8 @@ public:
 									int32& chosen, int32& recommended,
 									int32* steps, int32& count);
 			status_t			R5SetScale(int32 screenID, int32 percent);
+			// AS_R5_GET_SCREEN_HDR
+			status_t			R5GetHDR(int32 screenID, bool& supported);
 			// All windows locked: the pointer is at \a where, in units, and
 			// takes the size of the screen there.
 			void				R5PointerMoved(BPoint where);

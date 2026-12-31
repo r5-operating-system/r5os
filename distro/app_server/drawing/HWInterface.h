@@ -38,6 +38,12 @@ class EventStream;
 class Overlay;
 class RenderingBuffer;
 class ServerBitmap;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+struct r5_display_hdr_info;
+	// <r5_display_outputs.h>
+// SPDX-SnippetEnd
 
 
 class HWInterfaceListener {
@@ -217,6 +223,10 @@ public:
 	// graphics driver does not say what it is connected to. For the finger
 	// on a built-in touch screen (docs/design/TOUCH.md, 2).
 	virtual	int32				R5BuiltIn() const { return -1; }
+	// What the screen says about HDR. An error: it says nothing, or the
+	// graphics driver cannot read it.
+	virtual	status_t			R5GetHDR(r5_display_hdr_info* info) const
+									{ return B_NOT_SUPPORTED; }
 // SPDX-SnippetEnd
 
 protected:

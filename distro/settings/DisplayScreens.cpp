@@ -18,6 +18,8 @@
 #include <OS.h>
 #include <Path.h>
 
+#include <AppServerLink.h>
+#include <R5ServerProtocol.h>
 #include <r5_monitor_key.h>
 
 #include <errno.h>
@@ -111,6 +113,19 @@ screen_name(const DisplayScreen& screen)
 			return name;
 	}
 	return BString(B_TRANSLATE("Screen"));
+}
+
+
+bool
+display_screen_supports_hdr(int32 screenId)
+{
+	BPrivate::AppServerLink link;
+	link.StartMessage(AS_R5_GET_SCREEN_HDR);
+	link.Attach<int32>(screenId);
+	int32 code;
+	bool supported = false;
+	return link.FlushWithReply(code) == B_OK && code == B_OK
+		&& link.Read<bool>(&supported) == B_OK && supported;
 }
 
 

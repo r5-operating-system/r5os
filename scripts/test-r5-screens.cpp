@@ -4,7 +4,8 @@
  *
  * Host test of a mode that the card refuses on a second screen (r5_screens.cpp): the
  * screen keeps its picture, its buffer and the picture of a flip, and app_server
- * hears that it is still on. The engine here says yes or no as the test wants.
+ * hears that it is still on. The engine here says yes or no as the test wants. And
+ * what the hook says about HDR, for the main screen and a second one.
  */
 
 #include <stdarg.h>
@@ -42,6 +43,21 @@ static const r5_display_mode kSlow = { 148500, 1920, 528, 44, 2640, 1080, 4, 5, 
 
 
 // #pragma mark - the engine and the accelerant
+
+
+// Here a screen has HDR when its EDID begins with 1. scripts/test-display-edid.c has
+// the tests of the real one.
+bool
+r5_display_edid_hdr(const uint8_t* edid, size_t size, struct r5_display_hdr* hdr)
+{
+	memset(hdr, 0, sizeof(*hdr));
+	if (edid == NULL || size == 0 || edid[0] != 1)
+		return false;
+	hdr->brightest = 617;
+	hdr->brightestFull = 400;
+	hdr->darkest = 46;
+	return true;
+}
 
 
 int
@@ -148,6 +164,31 @@ is_clear(const r5_display_output_buffer& buffer)
 }
 
 
+/*!	The main screen has HDR, the second one has not, and there is no third. */
+static void
+test_hdr()
+{
+	r5_display_connector_info panel = {};
+	panel.index = sMain.connector;
+	panel.connected = true;
+	panel.edidSize = 256;
+	panel.edid[0] = 1;
+	output_note_connector(panel);
+	sOutputs[0].edidSize = 128;
+
+	r5_get_display_hdr_hook getHDR
+		= (r5_get_display_hdr_hook)r5_screens_hook(R5_GET_DISPLAY_HDR);
+	r5_display_hdr_info info;
+	CHECK(getHDR(R5_DISPLAY_MAIN_OUTPUT, &info) == B_OK && info.supported);
+	CHECK(info.brightest == 617 && info.brightestFull == 400);
+	CHECK(info.darkest > 0.0045f && info.darkest < 0.0047f);
+	CHECK(getHDR(0, &info) == B_OK && !info.supported && info.brightest == 0);
+	CHECK(getHDR(1, &info) != B_OK && !info.supported);
+	sOutputs[0].connected = false;
+	CHECK(getHDR(0, &info) != B_OK);
+}
+
+
 int
 main()
 {
@@ -213,6 +254,8 @@ main()
 	// the engine cannot go back either: then the output is really off
 	sRefusals = 2;
 	CHECK(set(kFull, &other) != B_OK && !is_on() && sShownCount == 1);
+
+	test_hdr();
 
 	printf("screens ok\n");
 	return 0;

@@ -75,6 +75,11 @@ enum {
 	// choice). B_BAD_VALUE: no such screen, or not a step it may have;
 	// B_NOT_SUPPORTED: the desktop cannot be scaled. 'r5Sc' as a number.
 	AS_R5_SET_SCREEN_SCALE = 0x72355363,
+	// Whether a screen can show HDR, with a reply (docs/design/HDR.md).
+	// Program -> app_server: int32 screen id. Back: bool, what the screen
+	// itself says. B_BAD_VALUE: no such screen. B_NOT_SUPPORTED: the graphics
+	// driver cannot read it. 'r5Hd' as a number.
+	AS_R5_GET_SCREEN_HDR = 0x72354864,
 	// Display scaling: gives a bitmap a sharp picture, the same picture made
 	// larger, with a reply. Program -> app_server: int32 token of the
 	// bitmap, int32 token of the sharp one (-1 takes it away). app_server
