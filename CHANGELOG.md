@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-31 - HDR, step H2: the makers' drivers can send a picture in HDR (off)
+
+- **What changed:** the calls between the accelerant and the makers' screen drivers (`r5_screen_calls.h`, version 7) know a 10-bit picture and the settings of HDR: BT.2020, the depth and the note about the light. The answer says how many bits really go to the screen, because `amdgpu` takes 8 when 10 do not fit and does not say so. The design is `docs/design/HDR.md`.
+- **Nothing stays behind:** every commit puts the settings of each connector right, also of a screen that goes off and when app_server ends. Linux keeps them until somebody writes them.
+- **For every maker:** what a card can do is asked from its driver and the screen; there is no list. The depth is read back on AMD only.
+- **A test picture:** `gpu_hdr_test true` in the settings of `amd_gpu` shows one for ten seconds in each start, and then the desktop comes back by itself (`distro/graphics/gpu-driver/README.md`). Off by default. Without that line no screen gets HDR.
+- **Limits:** app_server and Settings do not use it yet. `i915` does not tell its depth yet. The screen goes black for a moment at each change.
+- **Tested on a PC:** R5's screen code on Linux's own DRM with a made-up card, with new cases for HDR (`scripts/test-linux-screen.sh`, also with the address and thread sanitizers); Intel's screen code on its made-up panel; AMD's driver on its made-up cards, 43 of 43 starts, with sleep; and `amd_gpu` and `intel_gpu_screen` compile and link against Haiku's kernel.
+- **Not tested:** nothing of this has run in R5, in QEMU or on a real screen. No test picture was seen.
+
 ## 2026-12-31 - Settings, Display: a second screen gets its own sizes
 
 - **Problem (the owner):** on a laptop with an HDMI screen and Intel's own screen code, the size of the laptop's panel could be changed. For the HDMI screen, Apply said "Couldn't set the screen mode. Invalid Argument".

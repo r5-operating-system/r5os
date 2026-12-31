@@ -172,14 +172,14 @@ R5's two test screens, from the study before this design and not read again here
 - The switch is for one screen (owner), so a bad one can stay off.
 - When the switch is turned on, the screen shows a test picture and asks "Do you see this well?". Without an answer it goes back after 12 seconds, as with a new resolution in Settings, Display.
 
-**Back to an ordinary picture.** HDR is a state of the driver that stays until somebody clears it: Linux keeps the metadata with the connector, also when a screen goes off (`drm_atomic_state_helper.c:729`), and `r5_drm_screen_commit()` does not touch it. So the rule is: **every commit writes all four settings for every screen, and "nothing asked" means ordinary.** Then each way out ends well:
+**Back to an ordinary picture.** HDR is a state of the driver that stays until somebody clears it: Linux keeps the metadata with the connector, also when a screen goes off (`drm_atomic_state_helper.c:729`), and before H2 `r5_drm_screen_commit()` did not touch it. So the rule is: **every commit writes all four settings for every screen, and "nothing asked" means ordinary.** Then each way out ends well:
 
 | What happens | What the screen does |
 |---|---|
 | A film stops, or its program hangs or crashes | It stays in HDR. The window goes, or shows its last picture, as now |
 | Log out, another person, the lock screen | It stays in HDR; the switch belongs to the computer. Before somebody signs in, white is at 203 |
 | The card fails and app_server goes on without it | app_server commits an ordinary picture first |
-| app_server crashes | The driver closes the screens (`r5_drm_screen_close()`). That has to clear the four settings too, which it does not do now |
+| app_server crashes | The driver closes the screens (`r5_drm_screen_close()`). That clears the four settings too (H2) |
 | Sleep | Ordinary before, HDR again after |
 | Safe mode | Never HDR |
 | A start that fails with HDR on | The start checks of the makers' drivers (`docs/design/GPU-LINUX-CORE.md`) count it, and the next try is without HDR |
@@ -222,12 +222,23 @@ AMD first, on the built-in panel (owner).
 |---|---|---|
 | H0 | Record Linux on both test computers (below). No code | None, but it takes a start of Linux on each |
 | H1 | Read HDR from the EDID, and show it in Settings, Display: "HDR: yes, up to 600 cd/m2". Host test with recorded EDIDs | Small |
-| H2 | The driver calls: 10-bit buffer and the four settings, always written, and the depth read back. A test program shows a test picture for 10 seconds | **The largest:** a black screen. It goes back by itself after a time, and it is behind a setting |
+| H2 | The driver calls: 10-bit buffer and the four settings, always written, and the depth read back. The driver itself shows a test picture for 10 seconds. **Written, not tried on a screen yet**; below the table | **The largest:** a black screen. It goes back by itself after a time, and it is behind a setting |
 | H3 | The ordinary desktop on an HDR screen: the last step, a buffer for that screen, the pointer, `BDirectWindow`, screenshots, the kernel debugger and every way back of section 4. With the switch and the slider | **Large.** Every frame goes through it. Needs `gpu_multi_scanout` to be good first. The test: the picture before the last step is equal to the one without HDR |
 | H4 | HDR films, in a window and full screen: the mark on shared pictures, the wide picture, a table for each screen | Large. The shaders for shadows, glass and corners get a second form. Needs the player's GPU road (`show`) on by default |
 | H5 | The short road: one HDR window that fills the screen goes straight to PQ, without the wide picture | Small after H4. It only saves work and battery |
 | H6 | Games: Mesa's surface, and `r5_get_screen_light()` | Middle. New Mesa packages |
 | H7 | Intel: the same steps on an Intel computer whose screen has HDR | Only the driver part can differ. Its screen code is still off by default (#6493), and it is not known here whether R5 has a fitting screen |
+
+**H2 as it is written.** The calls are in `r5_screen_calls.h` (version 7), for every maker:
+
+- `R5_SCREEN_DETECT` says `hdr` when the driver gave the connector the metadata, the depth and BT.2020, and the screen says PQ and 10 bits.
+- A buffer has a `format`, and each output of a commit has `colors`: HDR or not, and how bright the picture is. All zero is an ordinary picture. A commit with a 10-bit buffer and no HDR, or the other way round, is refused. So is a flip to a buffer of the other kind.
+- Every commit puts the three settings of each connector right, also of those that it turns off. `r5_drm_screen_close()` is such a commit. "Ordinary" for the depth is what the driver had by itself (16 at most with `amdgpu`).
+- The answer has the `depth` on the cable. `amdgpu` gives it (`r5_amdgpu_depth()`); `i915` does not yet, and the answer is 0 there.
+
+The accelerant does not ask for any of it yet. That comes with H3, which is the first to need it.
+
+The test picture is in the driver (`gpu-driver/HDRTest.cpp`) and not in a program, so it also ends when app_server hangs. `gpu_hdr_test true` in the settings of `amd_gpu` turns it on, for one time in each start. The README of `gpu-driver` has what it shows and what the log says.
 
 **The switch stays hidden until H4 is done.** After H3 alone the desktop looks the same as before and only costs battery.
 
@@ -248,7 +259,7 @@ AMD first, on the built-in panel (owner).
 ## 7. Still open for the owner
 
 1. **An external HDR screen for the tests.** Advice: **wait until H4 works on the panel,** then one with both HDMI and DisplayPort.
-2. **How the switch and the slider look** in Settings, Display. A picture comes before H3. Advice: the switch waits for the lock and asks to keep the picture, as a new resolution does. The slider is personal and works at once, as Scale does.
+2. **How the switch and the slider look** in Settings, Display: chosen on 31 Dec 2026, section 8.
 3. **HDR on battery.** Stay on, or go off by itself? That needs the measurement of H0 first.
 
 Nothing here needs a decision today. H0 and H1 can start.
@@ -262,6 +273,8 @@ Nothing here needs a decision today. H0 and H1 can start.
 | Which computer first? | AMD, the built-in screen |
 | One switch, or one for each screen? | One for each screen |
 | Can a person set how bright ordinary things are? | Yes, a slider for each HDR screen, shown when HDR is on |
+| Where are they in Settings, Display? | One row: "HDR:" with a check box "On", and behind it "Brightness:" with the slider, only while HDR is on. The row takes the place of "HDR: Supported" when the switch comes (H4) |
+| How does HDR go on? | The check box waits for the lock, and R5 asks to keep the picture, with 12 seconds. The slider is personal and works at once |
 
 ## Not in this plan
 

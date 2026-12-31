@@ -37,6 +37,11 @@ int r5_drm_screen_detect(struct r5_drm_screen* screen,
 	struct r5_screen_connector* connector);
 int r5_drm_screen_buffer_create(struct r5_drm_screen* screen,
 	struct r5_screen_buffer* buffer);
+/*	As "hdr" of the last detect(), without another look at the screen. */
+int r5_drm_screen_can_hdr(struct r5_drm_screen* screen, uint32_t connector);
+/*	The same for the kernel alone, in any thread: no program sees it. */
+int r5_drm_screen_buffer_create_kernel(struct r5_drm_screen* screen,
+	struct r5_screen_buffer* buffer);
 /* The light behind a panel. NOT_SUPPORTED: this screen has none. */
 int r5_drm_screen_brightness(struct r5_drm_screen* screen,
 	struct r5_screen_brightness* asked, int sets);
@@ -45,9 +50,14 @@ uint32_t r5_drm_screen_changes(void);
 /* a screen that shows it goes black */
 int r5_drm_screen_buffer_delete(struct r5_drm_screen* screen, uint32_t number);
 
-/*	With "test" the core only says whether it could, and nothing changes. */
+/*	With "test" the core only says whether it could, and nothing changes. Both fill in
+	the depth of each output. */
 int r5_drm_screen_commit(struct r5_drm_screen* screen,
-	const struct r5_screen_commit* commit, int test);
+	struct r5_screen_commit* commit, int test);
+/*	How a core tells the depth that it chose for a pipe. Before the first screen
+	opens. */
+struct drm_crtc_state;
+void r5_drm_screen_set_depth(int (*depth)(const struct drm_crtc_state* pipe));
 /*	How many pictures the first screen of the last commit has drawn in about 100
 	ms, counted by the card's interrupts: 0 when it stands still. */
 int r5_drm_screen_frames(struct r5_drm_screen* screen);

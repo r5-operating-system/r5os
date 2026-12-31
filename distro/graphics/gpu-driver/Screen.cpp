@@ -32,6 +32,7 @@
 #include <r5_sleep_gate.h>
 #include <util/atomic.h>
 
+#include "HDRTest.h"
 #include "r5_drm_screen.h"
 #include "r5_screen_calls.h"
 #ifdef R5_SCREEN_TEST
@@ -204,7 +205,7 @@ tell_debugger(uint32 number, const r5_screen_mode* mode)
 
 
 static int
-commit(const r5_screen_commit& what)
+commit(r5_screen_commit& what)
 {
 	// First only the calculation. A core that refuses has not touched a screen.
 	start_trail_add("R5: calculate a mode\n");
@@ -220,6 +221,7 @@ commit(const r5_screen_commit& what)
 			kMaker.name, what.count, strerror(R5Shell::to_status(answer)));
 		return answer;
 	}
+	hdr_test_saw(what);
 	if (what.count == 0) {
 		tell_debugger(0, NULL);
 		dprintf("%s: screen: all off\n", kMaker.name);
@@ -343,6 +345,8 @@ do_job(Job* job)
 		case R5_SCREEN_FLIP:
 			answer = r5_drm_screen_flip(sScreen, job->flip.connector,
 				job->flip.buffer);
+			if (answer == R5_CORE_OK)
+				hdr_test_saw_flip(job->flip);
 			note_stack("a flip");
 			if (!sSaidFlip) {
 				sSaidFlip = true;
@@ -380,6 +384,7 @@ do_job(Job* job)
 			return moves || !sMovedBefore ? B_OK : B_ERROR;
 		}
 		case kClose:
+			hdr_test_forget();
 			tell_debugger(0, NULL);
 			r5_drm_screen_close(sScreen);
 			sScreen = NULL;
@@ -406,7 +411,15 @@ work_thread(void* /*data*/)
 			continue;
 		}
 #else
-		status_t status = acquire_sem(sWork);
+		status_t status = acquire_sem_etc(sWork, 1, B_ABSOLUTE_TIMEOUT,
+			sAsleep ? B_INFINITE_TIMEOUT : hdr_test_time());
+		if (status == B_TIMED_OUT) {
+			if (entered)
+				hdr_test_run(sScreen, &sRests);
+			else
+				hdr_test_forget();
+			continue;
+		}
 #endif
 		if (status != B_OK)
 			break;
@@ -607,7 +620,8 @@ static bool
 has_answer(uint32 op)
 {
 	return op == R5_SCREEN_GET_INFO || op == R5_SCREEN_DETECT
-		|| op == R5_SCREEN_BUFFER_CREATE || op == R5_SCREEN_FLIP_PENDING
+		|| op == R5_SCREEN_BUFFER_CREATE || op == R5_SCREEN_COMMIT
+		|| op == R5_SCREEN_FLIP_PENDING
 		|| op == R5_SCREEN_CHANGES || op == R5_SCREEN_GET_BRIGHTNESS;
 }
 
@@ -786,16 +800,16 @@ screen_can_be_used()
 }
 
 
-//!	The same word as for R5's own driver for AMD (docs/DISPLAY-CORE.md).
-static bool
-wants_blanks()
+static void
+read_settings()
 {
 	void* settings = load_driver_settings(kMaker.name);
-	const bool wanted = get_driver_boolean_parameter(settings, "display_retrace",
-		true, true);
+	// the same word as for R5's own driver for AMD (docs/DISPLAY-CORE.md)
+	sBlanks = get_driver_boolean_parameter(settings, "display_retrace", true, true);
+	hdr_test_start(get_driver_boolean_parameter(settings, "gpu_hdr_test", false,
+		true));
 	if (settings != NULL)
 		unload_driver_settings(settings);
-	return wanted;
 }
 
 
@@ -804,7 +818,7 @@ screen_start(const gpu_driver_card& card, r5_core_card* core, bool pointer)
 {
 	sCard = card;
 	sPointer = pointer;
-	sBlanks = wants_blanks();
+	read_settings();
 	sDevice = kMaker.screen_device(core);
 	sWorked = false;
 	atomic_set(&sRests, 0);

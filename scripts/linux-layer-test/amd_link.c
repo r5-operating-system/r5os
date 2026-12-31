@@ -53,6 +53,25 @@ panel_answers(struct drm_dp_aux* aux, struct drm_dp_aux_msg* message)
 }
 
 
+/* how many bits go to the screen, from what amdgpu chose for the pipe */
+static void
+amd_depth(void)
+{
+	struct dm_crtc_state* pipe = kzalloc_obj(*pipe);
+	struct dc_stream_state* stream = kzalloc_obj(*stream);
+
+	CHECK(pipe != NULL && stream != NULL);
+	CHECK(r5_amdgpu_depth(&pipe->base) == 0);
+	pipe->stream = stream;
+	stream->timing.display_color_depth = COLOR_DEPTH_888;
+	CHECK(r5_amdgpu_depth(&pipe->base) == 8);
+	stream->timing.display_color_depth = COLOR_DEPTH_101010;
+	CHECK(r5_amdgpu_depth(&pipe->base) == 10);
+	kfree(stream);
+	kfree(pipe);
+}
+
+
 void
 amd_link(void)
 {
@@ -110,4 +129,5 @@ amd_link(void)
 
 	kfree(link);
 	kfree(panel);
+	amd_depth();
 }

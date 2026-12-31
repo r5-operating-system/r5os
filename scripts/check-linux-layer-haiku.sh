@@ -383,9 +383,9 @@ check_core()
 	try_link "$driver links against Haiku's kernel: ${#objects[@]} files" \
 		"linux_$driver" "$OUT"/*.o "${screen[@]}" "$OUT"/shell/*.o "${objects[@]}"
 	if [ "$driver" = amdgpu ]; then
-		r5_driver amdgpu amd_gpu "Amd Screen" "${objects[@]}"
+		r5_driver amdgpu amd_gpu "Amd Screen HDRTest" "${objects[@]}"
 	elif [ "$driver" = i915_screen ]; then
-		r5_driver i915 intel_gpu_screen "IntelScreen Screen" "${objects[@]}"
+		r5_driver i915 intel_gpu_screen "IntelScreen Screen HDRTest" "${objects[@]}"
 		[ -z "$COMPILES" ] || return 0
 		# for a test stick only, with the headers of Vulkan that app_server has
 		if [ -d "$VULKAN_HEADERS" ]; then

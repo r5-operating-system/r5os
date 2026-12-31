@@ -82,6 +82,20 @@ A step that fails takes back all steps before it. The screen stays, and programs
 
 `CORES="i915 i915_screen"` in the line at the end builds it, with `intel_gpu` and `r5-gpu-hang`, which the test stick needs too.
 
+### The test picture for HDR
+
+`gpu_hdr_test true` in the settings of the driver (`amd_gpu`, or `intel_extreme` for `intel_gpu_screen`) shows a test picture in HDR once in each start (`HDRTest.cpp`, step H2 of `docs/design/HDR.md`). It is off without that line. **It has not run on a card yet.**
+
+It comes half a minute after the last change of the screens, for ten seconds, on the first screen that can show HDR. The desktop stands still meanwhile and then comes back by itself; the screen can go black for a moment at both changes. When the desktop's last picture is gone, app_server's own picture comes. In safe mode this driver is not loaded, so there is no test either. A driver that is built with `R5_SCREEN_TEST` does not show it.
+
+From the top the picture has:
+
+- five greys, of 100, 203, 400, 600 and 1000 cd/m2. On a panel that cannot do the last ones they look the same;
+- a grey that rises evenly. With 8 bits it has steps;
+- red, green and blue, each as an ordinary screen has it and next to it the strongest of BT.2020.
+
+In the middle part of the ten seconds the light of a built-in panel goes to half and back. The log has lines with `HDR test:` that say how long each change took, how many bits for each colour go to the screen (0: the driver does not say it), how many frames the card counted, and whether the light could be set.
+
 ### The test for streaks
 
 A driver for a test stick has one more node, `/dev/misc/r5_screen_test`, with `gpu_screen_test true` (`ScreenTest.cpp`, `../linux-layer/i915_screen/r5_i915_measure.c`). It is compiled in with `R5_SCREEN_TEST`, which the build of the image never sets. `r5-screen-test` holds the screen with it, for at most 95 seconds. The driver gives the screen back when the program ends in whatever way, when a new mode is set, or after twenty seconds without a call.
