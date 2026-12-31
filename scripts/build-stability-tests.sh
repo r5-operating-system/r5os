@@ -115,6 +115,16 @@
 #   clone_rights_test              a clone of a read-only file mapping
 #                                  does not become writable (GitHub #6573,
 #                                  scripts/clone-rights-guest.sh)
+#   fork_area_test                 fork() copies an area after a clone that
+#                                  was refused, and a locked area (GitHub
+#                                  #6574; root;
+#                                  scripts/kernel-fork-timer-unmount-root.sh)
+#   cpu_timer_thread_exit_test     threads that exit while a CPU-time timer
+#                                  runs; two or more processors (GitHub
+#                                  #6575; the same script)
+#   forced_unmount_test            a forced unmount of a volume that a
+#                                  program or a mapped file uses (GitHub
+#                                  #6579; root; the same script)
 #   bfs_index_race_test            files closed and removed at the same time;
 #                                  a query must find only what matches
 #                                  (GitHub #6071; root;
@@ -263,6 +273,14 @@ mkdir -p "$OUT"
 	"$WIN/distro/tests/kernel/unmap_read_stress.cpp"
 "$CXX" -O2 -Wall -o "$OUT/clone_rights_test" \
 	"$WIN/distro/tests/kernel/clone_rights_test.cpp"
+"$CXX" -O2 -Wall -I"$HAIKU/headers/private/system" \
+	-I"$HAIKU/headers/private/system/arch/x86_64" \
+	-o "$OUT/fork_area_test" \
+	"$WIN/distro/tests/kernel/fork_area_test.cpp"
+"$CXX" -O2 -Wall -x c++ -o "$OUT/cpu_timer_thread_exit_test" \
+	"$WIN/distro/tests/kernel/cpu_timer_thread_exit_test.c"
+"$CXX" -O2 -Wall -o "$OUT/forced_unmount_test" \
+	"$WIN/distro/tests/kernel/forced_unmount_test.cpp"
 "$CXX" -O2 -Wall -o "$OUT/short_write_test" \
 	"$WIN/distro/tests/kernel/short_write_test.cpp"
 "$CXX" -O2 -Wall -o "$OUT/bfs_index_race_test" \
