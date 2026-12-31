@@ -12,6 +12,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-31 - OpenGL windows no longer become multisample by accident (#3968)
+
+- **Problem:** Settings crashed when somebody switched quickly between Flurry, GLife and Gravity (QEMU, no graphics card, twice out of two tries). llvmpipe's four threads stopped at one instruction.
+- **Cause:** Mesa's `hgl_get_st_visual()` fills a struct that lies on the caller's stack, but never sets the number of samples and adds bits to a mask that nobody cleared. The other three fields are set. With a leftover number above 1, Mesa renders the window as multisample into textures with one sample. The report has the threads in `lp_rast_triangle_ms_1` and `_ms_2`, which are only for multisample, and R5 has no multisample windows. This can hit every OpenGL program, not only a screen saver.
+- **What changed:** `distro/mesa/patches/haiku-egl-visual.patch` clears the struct first, for all three callers. `MESA_REVISION` is 18.
+- **Limits:** the crash is only gone with the package 26.3.2-18, which is not built or pinned yet. The faulting instruction is code that Mesa generated and was not decoded, so the link to the crash comes from the source, the built library and the report, not from a repeated crash.
+- **Tested:** the patched file compiles with R5's compiler, and the patch applies to the Mesa 26.3.2 source without fuzz, after the other patch of that file. No full Mesa build and no run yet.
+
 ## 2026-12-31 - GLife shows its game again (#3968)
 
 - **Problem:** the preview of the GLife screen saver was only white (QEMU, no graphics card). Upstream ticket: Haiku #20340.
