@@ -215,6 +215,12 @@ Haiku's icon set has no power symbol, no circular arrow, no clock face for a sma
 | `R5_GLYPH_TV` | 59 | A screen on a foot (a TV in the window "Play on", 30 Dec 2026) |
 | `R5_GLYPH_COMPUTER` | 60 | A laptop ("This computer" in "Play on", 30 Dec 2026) |
 | `R5_GLYPH_SPEAKER` | 61 | A speaker box (a device with sound only in "Play on", 30 Dec 2026) |
+| `R5_GLYPH_PLAY` | 62 | A triangle to the right (play, MediaPlayer, 31 Dec 2026) |
+| `R5_GLYPH_PAUSE` | 63 | Two upright lines (pause, MediaPlayer, 31 Dec 2026) |
+| `R5_GLYPH_PREVIOUS` | 64 | A triangle to the left against a line (the previous song or film, MediaPlayer, 31 Dec 2026) |
+| `R5_GLYPH_NEXT` | 65 | A triangle to the right against a line (the next one, MediaPlayer, 31 Dec 2026) |
+| `R5_GLYPH_FULL_SCREEN` | 66 | Four corners to the outside (full screen, MediaPlayer, 31 Dec 2026) |
+| `R5_GLYPH_LEAVE_FULL_SCREEN` | 67 | Four corners to the middle (leave full screen, MediaPlayer, 31 Dec 2026) |
 
 The numbers are part of the contract, the same as `r5_icon`. A new glyph is added at the end of `enum r5_glyph`, with a row in this table.
 

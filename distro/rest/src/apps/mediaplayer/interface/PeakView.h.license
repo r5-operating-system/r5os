@@ -1,0 +1,5 @@
+SPDX-FileCopyrightText: 2001-2010 Stephan Aßmus
+SPDX-FileCopyrightText: 1998-1999 Be Incorporated
+SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+SPDX-License-Identifier: MIT AND LicenseRef-Be-Sample-Code
+Copied from Haiku src/apps/mediaplayer/interface/PeakView.h and changed by R5 (MediaPlayer's peak meter as two slim lines beside the volume). Both notices stay in the file: Stephan Aßmus's code is MIT, the parts from Be Incorporated are under the Be Sample Code License, as in Haiku. R5's parts are MIT, in SPDX snippets.

@@ -72,6 +72,7 @@ SharedLibrary [ MultiArchDefaultGristFiles libr5ui.so ] :
 	OverlayScrollBar.cpp
 	OverlayScrollView.cpp
 	FirstStartWindow.cpp
+	ThinSlider.cpp
 	: be libr5icons.so libr5admin.so libr5security.so libr5spell.so
 	libr5doc.so localestub
 	[ TargetLibstdc++ ]

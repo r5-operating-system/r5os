@@ -12,6 +12,20 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-31 - The new MediaPlayer
+
+The owner's design of 18 November, with the choices of 31 December. The approved picture is `docs/design/mediaplayer-mockup/`.
+
+- **Controls:** one row of buttons of one size (previous, play, next, stop, and full screen with a film), the place in the file above them, the volume and "Play on" at the right. The time that has passed is at the left and what is left at the right; a click on that shows the whole length. The place and the volume are the new `BAppearanceKit::BThinSlider` (libr5ui). In a narrow window the peak meter goes first, then the volume gets shorter, then Stop goes.
+- **Music:** the cover, or the icon of the file, with the title and under it the artist and the kind of file. While a TV or speaker plays the song that line says where. A cover inside a song counted as a film: `AVFormatReader` now marks it (the bool `cover` in the metadata of the track), and a song with a cover opens as a song: the player leaves covers, the poster in a film and a picture beside a song out of the video tracks (`MediaFileTrackSupplier`), so nothing decodes them as a film. Before, it always took the first video track, also when that was a poster.
+- **Full screen:** the controls are a window of their own over the film (`FullScreenBar`), dark in every theme, on glass with a graphics card. It fades out after 3 seconds without the mouse, or after 6 when the mouse lies still on it, counted from the last move of the mouse (the view looks twice a second, so it can be up to a second later). Before, the controls slid over the film as a part of the window.
+- **File info:** a card with the cover or icon, the name and the length; the place of the file wraps instead of being cut off; an HDR film says that it is shown as an ordinary picture. The bit rate is in kb/s (a thousand bits): it was a number of bits with the label KB/s.
+- **Peak meter:** off, with a checkbox in the settings. While it is off nothing listens to the sound.
+- **Threads:** the bar in full screen has a thread of its own. The player window only posts messages to it, and quits it before the playlist and the controller go. `MainApp` quits it first when the whole program quits, because a window that refuses to quit would stop that, and makes no new one while it quits. A cover is read in a thread; the program waits for it at the end, and it stops at its next step.
+- **Changed with it:** a song in a playlist leaves full screen, where nothing was to be seen. In full screen the window is not "always on top"; that comes back after it. After the last song or film the player goes back to the start, as with Stop; before, the time said 0:00 while the line was still full.
+- **The catalogs** were brought up to date by a script with the functions of `scripts/catalogs.py`, without a build. The next build's export has to give the same texts.
+- **Tested:** in QEMU without a graphics card: a song with a cover, a film in a window, seeking, the bar in full screen, and Alt+Q in full screen while playing. A script also opened a song with a cover eight times and quit 0.1 to 0.8 seconds after MediaPlayer answered: exit code 0 each time, no MediaPlayer left and no crash report. **After that test, only compiled:** the time after which the bar goes (about 6 seconds in that test), the start after the end, and in File info the whole path, kb/s and the length. **Not tested:** the glass over a film that the graphics card shows, and "Play on" with the new controls.
+
 ## 2026-12-31 - The headers and libraries to build a program are part of R5 (#6609)
 
 - **Problem:** `pkgman install haiku_devel` said "Name not found". The installation medium did have `haiku_devel` and `makefile_engine`, in `/boot/_packages_`, but R5's installer does not offer that folder and does not copy it, and no package source has them.
