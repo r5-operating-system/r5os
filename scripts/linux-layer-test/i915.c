@@ -39,6 +39,7 @@ int shell_card_end(void);
 static struct r5_core_card* sCard;
 static bool sLoses;
 static unsigned short sDevice;
+static bool sNoFiles;
 
 /* host_user.c */
 extern int (*gHostReadFile)(const char* path, void** data, unsigned long* size);
@@ -99,6 +100,7 @@ void
 shell_card_refuses_firmware(void)
 {
 	struct r5_core_card* card = NULL;
+	const int threads = host_threads_left();
 	int read;
 
 	CHECK(lx_layer_start() == 0);
@@ -106,12 +108,36 @@ shell_card_refuses_firmware(void)
 	CHECK(r5_i915_start(&sHost, &card) != R5_CORE_OK);
 	CHECK(card == NULL);
 	read = intel_card_files_read();
-	CHECK(read > 0);
+	CHECK(read > 0 || sNoFiles);
 	sHost.video = 0;
 	CHECK(r5_i915_start(&sHost, &card) != R5_CORE_OK);
-	CHECK(intel_card_files_read() == read);
+	/* without the small processor's files nothing is asked for a second time */
+	CHECK(intel_card_kind()->hasSmall || intel_card_files_read() == read);
 	intel_card_unplug();
 	lx_layer_stop();
+	CHECK(host_threads_left() == threads);
+}
+
+
+/*	A start that ends before i915 has its interrupts: the place of the screen is not
+	in whole pages. Nothing of it stays, and the next start is good. */
+static void
+fail_early(void)
+{
+	struct r5_core_card* card = NULL;
+	const int threads = host_threads_left();
+
+	CHECK(lx_layer_start() == 0);
+	intel_card_plug(SCREEN, SCREEN_SIZE);
+	sHost.screen_bytes++;
+	CHECK(r5_i915_start(&sHost, &card) != R5_CORE_OK);
+	CHECK(card == NULL);
+	sHost.screen_bytes--;
+	intel_card_unplug();
+	lx_layer_stop();
+	printk("i915: %d threads stay after a start that failed\n",
+		host_threads_left() - threads);
+	CHECK(host_threads_left() == threads);
 }
 
 
@@ -121,6 +147,7 @@ shell_card_video(int video, unsigned short device, int files)
 {
 	sHost.video = video;
 	sDevice = device;
+	sNoFiles = files == INTEL_FILES_NONE;
 	intel_card_files(files);
 	gHostReadFile = intel_card_read_file;
 }
@@ -188,13 +215,13 @@ look(void* unused)
 
 /*	Cards that i915 knows and that cannot be used here: Cherryview (no cache in
 	common with the processor), Haswell (graphics version 7) and DG2 (memory of
-	its own), and without video Gemini Lake and Jasper Lake. i915 must not start on
+	its own), and without video Gemini Lake, Jasper Lake and Meteor Lake. i915 must not start on
 	them, so nothing touches the card. */
 static void
 refuse_by_id(void)
 {
-	static const unsigned short kDevices[] = { 0x3185, 0x4e55, 0x22b0,
-		0x0412, 0x56a0, 0x7d55 };
+	static const unsigned short kDevices[] = { 0x3185, 0x4e55, 0x7d55,
+		0x22b0, 0x0412, 0x56a0 };
 	struct r5_core_card* card = NULL;
 	int i;
 
@@ -202,7 +229,7 @@ refuse_by_id(void)
 	for (i = 0; i < ARRAY_SIZE(kDevices); i++) {
 		intel_card_plug(SCREEN, SCREEN_SIZE);
 		intel_card_set_device(kDevices[i]);
-		sHost.video = i >= 2;
+		sHost.video = i >= 3;
 		CHECK(r5_i915_start(&sHost, &card) == R5_CORE_NOT_SUPPORTED);
 		CHECK(card == NULL && intel_card_mapped() == 0);
 		intel_card_unplug();
@@ -226,9 +253,15 @@ layer_test(int seconds, int rounds, int repeats)
 		return;
 	}
 	refuse_by_id();
+	/* a card without a cache in common is only for the start with video */
+	shell_card_video(!intel_card_kind()->hasCache, 0, INTEL_FILES_GOOD);
 	for (i = 0; i < 2; i++) {
+		const int threads = host_threads_left();
+
 		shell_card_start();
 		shell_card_end();
+		CHECK(host_threads_left() == threads);
+		fail_early();
 	}
 	i915_one_by_one();
 	i915_programs(seconds);

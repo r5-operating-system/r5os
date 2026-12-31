@@ -188,7 +188,7 @@ With that, a job for VCN 2 or 3 holds only writes to five registers, "nothing", 
 - After a reset of the whole card `i915` loads both again (`intel_uc_init_hw()`, called when the GT starts again).
 - The glue has to report the state (`intel_huc_check_status()`), and the DRM library has to pass it on as `HUC_STATUS`.
 - **The place of the firmware.** `i915` keeps the top 18 MB of the card's address table for it (`ggtt_reserve_guc_top()`), and R5 has taken out the part of the screen (`intel_vgt_balloon()`). These two may not overlap. On the Intel test computer that has to be read from the log.
-- **Arc A series and Meteor Lake.** On Arc the HuC may be loaded through another device of the chip (`check_huc_loading_mode()`), whose Linux driver is not in the layer. Meteor Lake has its video engines on a second GT, which the glue does not look at. Both belong to step L6. Without the HuC, H.264 does not depend on it; VP9 is section 10, point 4.
+- **Arc A series and Meteor Lake.** On Arc the HuC may be loaded through another device of the chip (`check_huc_loading_mode()`), whose Linux driver is not in the layer. Meteor Lake has its video engines on a second GT; the glue knows that since 31 Dec 2026, tried on a made-up card only. Both belong to step L6. Without the HuC, H.264 does not depend on it; VP9 is section 10, point 4.
 
 ### Why ANV hides it
 
@@ -208,7 +208,7 @@ RADV already works this way: it asks the kernel for the engine and its firmware 
 
 ### Which chips the glue takes
 
-`is_known_id()` in `r5_i915.c` takes versions 8 to 12 with a shared cache and four levels of page tables. With `gpu_maker_video true` it also takes Broxton and Gemini Lake, which have no shared cache but can look into the processor's, and Elkhart Lake and Jasper Lake, which have shorter addresses. Without that setting they are refused as before. Broxton is always refused behind an IOMMU, because `i915` stops all processors there and the layer cannot. Meteor Lake, Cherryview and separate cards are refused.
+`is_known_id()` in `r5_i915.c` takes versions 8 to 12 with a shared cache and four levels of page tables. With `gpu_maker_video true` it also takes Broxton and Gemini Lake, which have no shared cache but can look into the processor's, and Elkhart Lake and Jasper Lake, which have shorter addresses. Without that setting they are refused as before. So is Meteor Lake, since 31 Dec 2026. Broxton is always refused behind an IOMMU, because `i915` stops all processors there and the layer cannot. Cherryview and separate cards are refused.
 
 ## 5. The recording of Linux
 

@@ -965,6 +965,7 @@ r5_gpu_counters_match(const r5_gpu_counters* before,
 #define R5_GPU_INTEL_PLATFORM_ALDERLAKE_P 14u	/* and Raptor Lake P and U */
 #define R5_GPU_INTEL_PLATFORM_LUNARLAKE 15u
 #define R5_GPU_INTEL_PLATFORM_BATTLEMAGE 16u	/* Arc B */
+#define R5_GPU_INTEL_PLATFORM_METEORLAKE 17u	/* and Arrow Lake */
 
 /* flags */
 #define R5_GPU_INTEL_HAS_LLC 1u		/* the GPU shares the CPU's last-level cache */
@@ -978,6 +979,7 @@ r5_gpu_counters_match(const r5_gpu_counters* before,
 #define R5_GPU_INTEL_MOCS_GEN11 3u
 #define R5_GPU_INTEL_MOCS_TIGERLAKE 4u	/* and Rocket Lake */
 #define R5_GPU_INTEL_MOCS_GEN12 5u
+#define R5_GPU_INTEL_MOCS_METEORLAKE 6u	/* and Arrow Lake */
 
 /* huc: the small processor for video. H.265 needs it. */
 #define R5_GPU_INTEL_HUC_OFF 0u		/* the driver did not ask for it */
@@ -995,7 +997,7 @@ typedef struct {
 	uint32_t	version;
 	uint32_t	device_id;		/* PCI device */
 	uint32_t	revision;		/* PCI revision */
-	uint32_t	graphics_ver;		/* times ten: Gen 9 is 90 */
+	uint32_t	graphics_ver;		/* times ten: Gen 9 is 90, 12.70 is 127 */
 	uint32_t	platform;		/* R5_GPU_INTEL_PLATFORM_* */
 	uint32_t	flags;			/* R5_GPU_INTEL_HAS_* */
 	uint32_t	mocs_version;		/* R5_GPU_INTEL_MOCS_* */

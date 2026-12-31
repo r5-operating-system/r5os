@@ -12,6 +12,34 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-31 - Intel's newer cards start in a test on a PC, off by default
+
+**No real card has run this.** R5 has no computer with one of these cards, and none of them is on the list of cards that start by themselves (`r5_gpu_maker.h`). This is the part of step L6h that a PC can show ([#6398](https://github.com/r5-operating-system/r5os/issues/6398)).
+
+**The shared parts change for Comet Lake, too.** `r5_i915*.c`, `r5_work.c` and `r5_wait.c` are also in the driver `intel_gpu`, which is on by default on the card `8086:9b41`. This version of them has not started on a real card yet.
+
+**Intel's driver `i915`, on made-up cards:**
+
+- **Alder Lake-P.** A small processor on the card (GuC) hands out the jobs. The driver starts with it, runs jobs of several programs at once, ends a job that hangs, survives a card that is lost, and stops.
+- **Meteor Lake.** The same, with the engines for video in a second part of the card. R5's side looked at one part only: interrupts, the state of the firmware for H.265 and "is the card lost" now go through all parts.
+- **The job behind a job that hung could still run.** R5 ends a job that takes longer than 10 seconds with `i915_request_cancel()`. When GuC reset that job at the same moment, Linux switched the context on again, and the next job of the program ran after all. The full test found it. With GuC, R5 now ends the whole context, as Linux does after a hang (`r5_i915_jobs.c`). Before: 13 failures in 192 hangs on the made-up Meteor Lake, with eight tests at once. After: none in 192.
+- **The first picture.** On Meteor Lake `i915` asks the card itself for the memory that the computer's firmware set apart, and the picture on the screen is in it. R5 keeps `i915` out of it.
+- **The third small processor (GSC) stays off.** It is for protected video, and only a reset of the whole card stops it. Without it the video part does not sleep as deep.
+- **A thread that stayed behind** on Meteor Lake and Arrow Lake: without GSC Linux forgets a work queue, and its thread sleeps in the code of the driver. After a start that fails the kernel unloads that code, and waking the thread would stop the whole system. R5 now ends the queue at every stop and after every start that fails, also an early one.
+- **Raptor Lake and Arrow Lake** go the same way in the code. They were not tried by themselves.
+
+**Intel's driver `xe`, three points of [#6402](https://github.com/r5-operating-system/r5os/issues/6402):**
+
+- **A read of freed memory when a card is lost.** There were two causes. The scheduler of jobs could free a job while `xe` went through its list: `xe` started a queue again when the card gave no answer for 5 seconds, at the moment that it was being stopped, and the end of a job could put work in a queue after the stop. That is repaired around Linux's files (`r5_xe_gpu_scheduler.c`, `r5_sched_main.c`). The second one is in R5's layer, so under `i915` and `amdgpu` too: `destroy_workqueue()` freed a queue while the end of a job could still use it. Linux waits for that, and now R5 does (`r5_work.c`). With the timing forced by a delay, the test read freed memory in four runs of four before the second repair, and in two of four before the first. With both, four of four passed.
+- **Memory that the processor does not see.** A made-up Arc B with 1 GB, of which the processor sees 256 MB: buffers behind that part take the work of a job, and a copy brings it back.
+- **A job no longer waits for room.** A job whose buffers have no place now hears "busy", and the shell asks again, as with AMD. In the test, with the card's memory full and two jobs that hang, two jobs were handed over in 1 ms. A change of the addresses may still wait. So may a job, when the memory for `xe`'s own small jobs is full.
+
+**Also changed:** the mark that a thread was woken (`r5_wait.c`) is set in one piece. The thread check found it. No lost wake-up was seen.
+
+**Tested.** Only on a PC, with made-up cards under the unchanged Linux drivers, on 31 December 2026. `test-linux-xe.sh`: 17 runs passed. `test-linux-i915.sh`: Comet Lake, Alder Lake-P and Meteor Lake passed, each with the memory check and the thread check. The first full run failed: it found the job behind a hang, and two mistakes in the made-up card and the test. In the second one every program passed, but the thread check reported three races on Meteor Lake, all between the test's own program and the made-up card; after that pair went on the list in `races.py`, only that run was repeated, and it passed. The test now counts the threads that stay after a start that fails: one on the made-up Meteor Lake before the repair of the work queue, none after. After that repair the i915 test ran in full twice more, together with the change for Arc A. The first time the test of a lost card failed on Alder Lake: the healthy job had the engine first, and the test did not allow for that. It does now. The thread check also found a race that is in Linux as it is; that one is on the list. The second time everything passed except the thread check, which found one race on each card, all in the new wait of the test itself. After that was repaired only the thread check was repeated, on the three cards, and it passed. `test-linux-amdgpu.sh`, `test-linux-layer.sh`, `test-linux-screen.sh` and `check-linux-layer-haiku.sh` passed. Not tested: an image, QEMU, or a real card.
+
+**Limits.** With GuC a job that hangs is ended after about 12 seconds on the made-up cards. When the card is lost, `i915` does not know whose job it was, so every program hears that it was not its own. The registers that R5's screen driver shares with `i915` on these cards, and Intel's real firmware, need a real card.
+
 ## 2026-12-31 - A program no longer holds the folder it was built in
 
 - **Problem:** GCC writes the full path of a source file into a program for `__FILE__`. `app_server`, `libr5display_amd.so`, `PDFTranslator` and the makers' drivers had the home folder of the build in them, and so had the packages `vulkan_tools`, `vulkan_loader`, `wpa_supplicant` and `pdfium_devel`.

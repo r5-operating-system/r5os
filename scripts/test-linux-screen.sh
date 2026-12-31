@@ -26,7 +26,7 @@ done
 core_tree amdgpu
 # what amdgpu shares with other drivers; the scheduler is for its jobs
 mapfile -t CORE_FILES < <(printf '%s\n' "${CORE_FILES[@]}" | grep -v \
-	-e /drm/amd/ -e /scheduler/)
+	-e /drm/amd/ -e /scheduler/ -e /r5_sched_main.c)
 FILES=("$LAYER"/src/*.c "$PORTED"/src/*.c "${LINUX_FILES[@]}" "$LAYER"/drm/*.c
 	"${CORE_FILES[@]}" "$FROM/screen_card.c")
 

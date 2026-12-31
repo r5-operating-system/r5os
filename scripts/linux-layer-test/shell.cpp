@@ -414,12 +414,13 @@ Program::Chain(bool hang)
 		expected = expected * 3 + number;
 	}
 	for (uint32 i = 0; i < kChain; i++) {
-		// on two rings the later one can go first
+		// on several rings the later one can go first
 		bool swap = kRings > 1 && i + 1 < kChain && random_below(3) == 0;
 		uint32 ring = random_below(kRings);
 		status_t status = B_OK;
 		if (swap)
-			status = Submit(1 - ring, i + 1, first + i + 1, first + i + 2);
+			status = Submit((ring + 1) % kRings, i + 1, first + i + 1,
+				first + i + 2);
 		if (status == B_OK)
 			status = Submit(ring, i, first + i, first + i + 1);
 		if (status != B_OK) {
