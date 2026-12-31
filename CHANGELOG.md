@@ -12,6 +12,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-31 - r5servo 0.9.0-7: the engine no longer names the build folder
+
+- `libr5servo.so` contained the path of the folder it was built in. servo-haiku's `scripts/build-r5servo.sh` now maps that folder to a fixed name (servo-haiku PR 8). The engine itself is the same.
+- `distro/servo/servo-haiku.ref`, `r5servo.sha256` and the package lists point to the new release. `distro/servo/BUILD.md` names a link the build needs.
+- **Tested:** the old path is in no file of the package, and the downloaded release has the recorded sha256. An image with it started in QEMU and Aomi showed web pages. Not tested on a real computer.
+
 ## 2026-12-31 - Intel: after a start with the new screen code that failed, video and the card are right
 
 - **Problem:** `intel_gpu` and `intel_gpu_screen` shared one mark for video, `intel_extreme_video_start`. After a start with Intel's own screen code that failed, `intel_gpu` had no video engine in the next start. And in the start that failed, `intel_extreme` or `intel_gpu` could take the card when the kernel asked them later, while `i915` may have left it half set up. Both were found in a review, not on a computer.
