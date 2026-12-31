@@ -12,6 +12,20 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-31 - Programs that use thread-local data no longer crash when there is no room behind the stack (#6615)
+
+gcc crashed on R5, and so did other programs that were started with `DISABLE_ASLR=1`, also a small one like `env`.
+
+- **Cause:** the runtime loader keeps the thread-local data of programs and libraries behind the stack of each thread. It made the memory area of the stack larger for that. With `DISABLE_ASLR=1`, which gcc sets for its compiler, the commpage is right behind the main stack, so that failed. The loader then still gave out an address there, where no memory was.
+- **Room from the start:** the kernel now gives every thread 1 MB of address space for this data when it makes the thread. Only the pages that are used take memory. Nothing has to grow any more.
+- **A stack that the program made itself:** the loader wrote the data in the program's own memory behind that stack. Such a thread now gets a separate area for it, and has its whole stack for itself. This fault was found by reading.
+- **What does not fit:** a library that is larger than the room, or larger than 64 KB and loaded while the program runs, gets a block of its own in each thread that uses it. If another library of the same load needs that data in the fixed room, it is put there. A library that can only work in the fixed room (initial-exec) and does not fit is refused: `dlopen()` and `load_add_on()` return an error. 128 KB is kept for such libraries that are loaded while the program runs. When there is no memory for a block, the program stops with that message.
+- **Initial-exec libraries load:** the linker marks a library with initial-exec data (`DF_STATIC_TLS`), and the loader refused every library with that mark, with "Static TLS model is not supported". On x86_64 it now loads them. **Mistake:** the first version of this change left that refusal in, so its code for such libraries was never reached; the test in QEMU found it, the host test cannot.
+- **Speed:** a call for thread-local data still takes no lock and does not look at the memory areas.
+- **Limits:** the 1 MB holds the data of all images together, and nothing of it is kept back while a program starts. So a program does not start if its initial-exec data is more than 1 MB, and also if a small initial-exec library comes after other images that have almost filled the room. If a library with initial-exec data is loaded while other threads run, those threads do not see its first values, and can lose a value they wrote there (#6619). Until now the loader refused such a library, so this case is new. On ARM64 and RISC-V such a library is still refused. The block of an unloaded library is freed when the thread makes its next block, or when it ends.
+- **Tests:** `scripts/test-tls-blocks.cpp` runs the real loader file with a forbidden page behind the room; it replaces `test-tls-generation.cpp`, whose code is gone. In R5: `scripts/tls-room-guest.sh`, with and without `DISABLE_ASLR=1`, and with gcc if the image has it.
+- **Tested:** the host tests pass, also with the address, undefined-behaviour and thread sanitizers. The changed files compile with R5's compiler for x86_64. In QEMU, `tls_leak_test` passes with and without `DISABLE_ASLR=1`. **Not tested:** `tls_room_test` stopped at the refused library and has not run again since the repair, gcc has not run, and ARM64 and RISC-V were not compiled.
+
 ## 2026-12-31 - Network: a connection that is off stays off
 
 RenkuOS found two faults in how net_server reads the saved settings (#6580). Neither was reproduced in R5.

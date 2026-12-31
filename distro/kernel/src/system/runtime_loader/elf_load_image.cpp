@@ -375,10 +375,21 @@ parse_dynamic_segment(image_t* image)
 				uint32 flags = d[i].d_un.d_val;
 				if ((flags & DF_SYMBOLIC) != 0)
 					image->flags |= RFLAG_SYMBOLIC;
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				// The image has initial-exec relocations. On x86_64 those
+				// decide what has to be in the static TLS block, and refuse
+				// the image if there is no room (r5_initial_exec_offset()).
+				// The flag cannot decide it: the data may be another image's.
+				// The other processors do not have these relocations yet.
+#if !defined(__x86_64__)
 				if ((flags & DF_STATIC_TLS) != 0) {
 					FATAL("Static TLS model is not supported.\n");
 					return false;
 				}
+#endif
+				// SPDX-SnippetEnd
 				break;
 			}
 			case DT_INIT_ARRAY:

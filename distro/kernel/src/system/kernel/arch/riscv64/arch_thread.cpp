@@ -62,15 +62,6 @@ arch_thread_init_kthread_stack(Thread* thread, void* _stack, void* _stackTop,
 }
 
 
-status_t
-arch_thread_init_tls(Thread *thread)
-{
-	thread->user_local_storage =
-		thread->user_stack_base + thread->user_stack_size;
-	return B_OK;
-}
-
-
 void
 arch_thread_context_switch(Thread *from, Thread *to)
 {

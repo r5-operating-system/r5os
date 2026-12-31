@@ -17,11 +17,16 @@
 // SPDX-SnippetBegin
 // SPDX-License-Identifier: MIT
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+#include "tls_slot_table.h"
 #include "tls_static_space.h"
 // SPDX-SnippetEnd
 
 
-class TLSBlock;
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+struct DynamicBlock;
+// SPDX-SnippetEnd
 
 class TLSBlockTemplate {
 public:
@@ -29,21 +34,15 @@ public:
 						// SPDX-License-Identifier: MIT
 						// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 						TLSBlockTemplate()
-							: fGeneration(0), fAddress(NULL), fFileSize(0),
-								fMemorySize(0), fMemoryAlignment(16), fAlignment(16),
-								fStaticOffset(0),
-								fHasStaticOffset(false), fRelocated(false) { }
+							: fAddress(NULL), fFileSize(0), fMemorySize(0),
+								fAlignment(16), fStaticOffset(0),
+								fDynamicIndex(0), fHasStaticOffset(false),
+								fHasDynamicIndex(false), fRelocated(false) { }
 						// SPDX-SnippetEnd
 	inline				TLSBlockTemplate(void* address, size_t fileSize,
 							size_t memorySize, size_t memoryAlignment);
 
-			void		SetGeneration(unsigned generation)
-							{ fGeneration = generation; }
-			unsigned	Generation() const	{ return fGeneration; }
-
 			void		SetBaseAddress(addr_t baseAddress);
-
-			TLSBlock	CreateBlock();
 
 			// SPDX-SnippetBegin
 			// SPDX-License-Identifier: MIT
@@ -56,25 +55,33 @@ public:
 							{ fStaticOffset = offset; fHasStaticOffset = true; }
 			size_t		StaticOffset() const	{ return fStaticOffset; }
 			bool		HasStaticOffset() const	{ return fHasStaticOffset; }
-			// The library's TLS image is mapped and relocated: a thread may
-			// copy it (Materialize()).
+			void		SetDynamicIndex(unsigned index)
+							{ fDynamicIndex = index; fHasDynamicIndex = true; }
+			void		ClearDynamicIndex()	{ fHasDynamicIndex = false; }
+			unsigned	DynamicIndex() const	{ return fDynamicIndex; }
+			bool		HasDynamicIndex() const	{ return fHasDynamicIndex; }
+			// False for a slot whose image was unloaded.
+			bool		IsPlaced() const
+							{ return fHasStaticOffset || fHasDynamicIndex; }
+			// The library's TLS image is mapped, and it is relocated with
+			// all images of the same load (relocate_dependencies()): a
+			// thread may copy it (Materialize()).
 			void		SetRelocated()	{ fRelocated = true; }
 			bool		IsRelocated() const	{ return fRelocated; }
 			// SPDX-SnippetEnd
 
 private:
-			unsigned	fGeneration;
-
 			void*		fAddress;
 			size_t		fFileSize;
 			size_t		fMemorySize;
-			size_t		fMemoryAlignment;
 			// SPDX-SnippetBegin
 			// SPDX-License-Identifier: MIT
 			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 			size_t		fAlignment;
 			size_t		fStaticOffset;
+			unsigned	fDynamicIndex;
 			bool		fHasStaticOffset;
+			bool		fHasDynamicIndex;
 			bool		fRelocated;
 			// SPDX-SnippetEnd
 };
@@ -88,20 +95,20 @@ public:
 
 			void		SetBaseAddress(unsigned dso, addr_t baseAddress);
 
-			unsigned	GetGeneration(unsigned dso) const;
-
-			TLSBlock	CreateBlock(unsigned dso);
-
 			// SPDX-SnippetBegin
 			// SPDX-License-Identifier: MIT
 			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-			bool		HasStaticPlacement(unsigned dso) const;
-			uint64		StaticPlacement(unsigned dso) const;
+			bool		IsLoaded(unsigned dso) const;
+			// The offset in the static block, or the index of the dynamic
+			// block.
+			r5_tls::SlotKind	Placement(unsigned dso,
+							uint64* _placement) const;
+			bool		RequireStatic(unsigned dso);
+			bool		CreateBlock(unsigned dso, DynamicBlock& _block);
 			// Copies the images this thread has not copied yet into its
 			// static block, in slot order, up to the first one still being
-			// loaded. *_copied is then how many slots are in the block. False
-			// when the block could not be mapped.
-			bool		Materialize(uint32* _copied);
+			// loaded.
+			void		Materialize();
 			void		SetRelocated(unsigned dso);
 			// SPDX-SnippetEnd
 
@@ -111,54 +118,51 @@ private:
 			// SPDX-SnippetBegin
 			// SPDX-License-Identifier: MIT
 			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-			void		_AssignStaticOffset(unsigned dso);
+			void		_Place(unsigned dso);
+			bool		_PlaceStatic(unsigned dso, size_t limit);
 			void		_PublishSlot(unsigned dso);
-			addr_t		_GapFromThreadPointer() const;
-			bool		_EnsureMapped(addr_t threadPointer, addr_t bytesFromTp);
+			size_t		_RoomFromThreadPointer() const;
+			unsigned	_LoadedSlots(unsigned start) const;
 			// SPDX-SnippetEnd
 
 	static	TLSBlockTemplates*	fInstance;
 
-			unsigned	fGeneration;
-
 			utility::vector<TLSBlockTemplate>	fTemplates;
-			utility::vector<unsigned>	fFreeDSOs;
 
 			// SPDX-SnippetBegin
 			// SPDX-License-Identifier: MIT
 			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-			bool		fStaticBaseReady;
-			addr_t		fStaticBase;
+			bool		fStaticRoomKnown;
+			size_t		fStaticRoom;
 			r5_tls::StaticSpace	fStaticSpace;
+			// Which image has a dynamic index.
+			utility::vector<unsigned>	fDynamicOwners;
 			// SPDX-SnippetEnd
 };
 
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 TLSBlockTemplate::TLSBlockTemplate(void* address, size_t fileSize,
 	size_t memorySize, size_t memoryAlignment)
 	:
-	fGeneration(0),
 	fAddress(address),
 	fFileSize(fileSize),
 	fMemorySize(memorySize),
-	// SPDX-SnippetBegin
-	// SPDX-License-Identifier: MIT
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-	fMemoryAlignment(memoryAlignment),
-	// The image's own alignment (p_align, a power of two) and at least 16,
-	// in the static block too (#5337; it was always 16). Offsets are
-	// aligned from the start of the block. In a stack the kernel made, the
-	// thread pointer and the block start sit on page boundaries
-	// (arch_thread_init_tls(), create_thread_user_stack()), so an alignment
-	// up to a page holds. A stack the program passes in only has the
-	// alignment of the address it chose.
+	// The image's own alignment (p_align, a power of two) and at least 16
+	// (#5337; it was always 16). The static block of every thread starts at
+	// a page (create_thread_user_stack()), so an alignment up to a page holds
+	// there. An image that wants more is dynamic.
 	fAlignment(memoryAlignment > 16 ? memoryAlignment : 16),
 	fStaticOffset(0),
+	fDynamicIndex(0),
 	fHasStaticOffset(false),
+	fHasDynamicIndex(false),
 	fRelocated(false)
-	// SPDX-SnippetEnd
 {
 }
+// SPDX-SnippetEnd
 
 
 void*	get_tls_address(unsigned dso, addr_t offset);
@@ -169,7 +173,12 @@ void	destroy_thread_tls();
 void	tls_reinit_after_fork();
 // SPDX-SnippetEnd
 void	materialize_initial_exec_tls();
-uint64	r5_initial_exec_offset(unsigned dso, uint64 symbolOffset, int64 addend);
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+status_t	r5_initial_exec_offset(unsigned dso, uint64 symbolOffset,
+				int64 addend, uint64* _offset);
+// SPDX-SnippetEnd
 
 
 #endif	// ELF_TLS_H

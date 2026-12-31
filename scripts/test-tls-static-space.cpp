@@ -202,6 +202,24 @@ fixed_cases()
 	expect(offset % 16 == 0, "a zero-sized image is aligned");
 	space.Release(offset, 0);
 	check(space, images, "zero size");
+
+	// Up to a limit: exactly fits, one byte more does not, and a refusal
+	// changes nothing.
+	size_t end = space.End();
+	uint32_t holes = space.HoleCount();
+	size_t limit = ((end + 63) & ~(size_t)63) + 1000;
+	expect(space.Allocate(1001, 64, limit) == StaticSpace::kNoSpace,
+		"one byte too many");
+	expect(space.Allocate(~(size_t)0 - 100, 16, limit)
+		== StaticSpace::kNoSpace, "a size that wraps around");
+	expect(space.Allocate(16, 16, 0) == StaticSpace::kNoSpace,
+		"no space at all");
+	expect(space.End() == end && space.HoleCount() == holes,
+		"a refusal changes nothing");
+	Image last = { space.Allocate(1000, 64, limit), 1000, 64 };
+	images.push_back(last);
+	check(space, images, "up to the limit");
+	expect(space.End() == limit, "the space ends at the limit");
 	free(space.fHoles);
 }
 
