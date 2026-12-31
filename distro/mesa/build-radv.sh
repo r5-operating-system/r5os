@@ -153,6 +153,8 @@ haiku-anv-video-engine.patch
 haiku-anv-xe.patch
 # A copy into the buffer of the screen stays out of the cache.
 haiku-anv-copy-buffer.patch
+# And a shader that writes into it keeps out of the L3. Needs the patch above.
+haiku-anv-outside-write.patch
 # Haiku EGL links Zink. The M9 patch below needs this one first.
 haiku-zink-link.patch
 # M9: a Zink frame is read back into the window's bitmap, and the EGL driver
