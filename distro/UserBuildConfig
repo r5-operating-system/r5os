@@ -96,6 +96,9 @@ switch $(HAIKU_BUILD_PROFILE) {
 			libarchive
 			libarchive_tools
 			libarchive_devel
+			# what makefile_engine asks for (below)
+			make
+			mkdepend
 			;
 
 		# Built in this tree. AddHaikuImageSystemPackages only fetches
@@ -106,6 +109,13 @@ switch $(HAIKU_BUILD_PROFILE) {
 		# (#4973 to #4976), on libarchive.
 		AddPackageFilesToHaikuImage system packages
 			: userland_fs.hpkg smbfs.hpkg archivefs.hpkg archive_formats.hpkg ;
+
+		# The headers, libraries and makefile engine to build a program with
+		# (owner, 31 Dec 2026, #6609). They have to be of the same build as the
+		# system. The compiler comes from HaikuPorts. OptionalPackages also puts
+		# them in _packages_, which R5's installer does not offer.
+		AddPackageFilesToHaikuImage system packages
+			: haiku_devel.hpkg makefile_engine.hpkg : nameFromMetaInfo ;
 
 		# The R5 decorator is in the base package (build/jam/packages/Haiku
 		# in distro/desktop). Only for the refusal test: jam -sR5_DECORATOR_ABI_TEST=1 adds an
