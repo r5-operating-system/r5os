@@ -6,7 +6,8 @@
  * that R5 leaves out. The settings per card in a folder of Linux (xe_configfs.c) are
  * what xe itself takes when nobody changed anything. The security processor and the
  * flash memory of a card (xe_heci_gsc.c, xe_nvm.c) are for other drivers of Linux,
- * which R5 does not have.
+ * which R5 does not have. One of the settings, commands for each start of a context,
+ * is in r5_xe_lrc.c.
  */
 
 
@@ -208,20 +209,4 @@ bool
 xe_configfs_get_enable_multi_queue(struct pci_dev* card)
 {
 	return true;
-}
-
-
-u32
-xe_configfs_get_ctx_restore_mid_bb(struct pci_dev* card,
-	enum xe_engine_class kind, const u32** _commands)
-{
-	return 0;
-}
-
-
-u32
-xe_configfs_get_ctx_restore_post_bb(struct pci_dev* card,
-	enum xe_engine_class kind, const u32** _commands)
-{
-	return 0;
 }

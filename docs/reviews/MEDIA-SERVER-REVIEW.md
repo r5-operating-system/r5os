@@ -1,6 +1,6 @@
 # Review of media_server and the Media preferences (12 Nov 2026)
 
-For Cursor. Read-only review of `origin/main` at `d988322049`: the R5 changes from 11 Nov (`bc7a9c5c32`..`50d770ad7b`, plus the kit part of `666642a126`) in
+For Cursor. Read-only review of `origin/main` at `928a1c3017`: the R5 changes from 11 Nov (`a07c83c5f8`..`b4d7f6e6d8`, plus the kit part of `b6014afe7f`) in
 
 - `distro/media/src/servers/media/` (`DefaultManager`, `NotificationManager`, `media_server.cpp`)
 - `distro/media/src/servers/media_addon/MediaAddonServer.cpp`
@@ -9,7 +9,7 @@ For Cursor. Read-only review of `origin/main` at `d988322049`: the R5 changes fr
 
 Each file was compared with its Haiku original in `haiku/src/`. The `usb_audio` and `usb_midi` drivers and the MIDI 2.0 kit are left out: another round is working on them (`USB-AUDIO-MIDI2-REVIEW.md`).
 
-Nothing was built or run for this review. No sound device was plugged in or removed. Every point below is from reading the code. Line numbers are from `d988322049`.
+Nothing was built or run for this review. No sound device was plugged in or removed. Every point below is from reading the code. Line numbers are from `928a1c3017`.
 
 **Verdict: the direction is right (keep the saved device, refresh on hot-plug, copy unaligned data). Two points can break audio after an unplug (1, 2), one is a thread race (3), and the saved-device logic forgets an explicit choice in two cases (4, 5).** Fix 3 first: it is a memory-safety bug. Then 1+2 together (same code path, one unplug test), then 4+5. The rest can wait.
 

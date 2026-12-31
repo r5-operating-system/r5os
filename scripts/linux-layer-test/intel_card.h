@@ -2,7 +2,8 @@
  * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
  * SPDX-License-Identifier: MIT
  *
- * What a test may do with the made-up card of intel_card.c.
+ * What a test of i915 may do with a made-up card: that of intel_card.c, or one with
+ * a small processor of xe_card_i915.c.
  */
 #ifndef INTEL_CARD_H
 #define INTEL_CARD_H
@@ -22,6 +23,17 @@ struct intel_card_counts {
 	int fullResets;		/* of all of them at once */
 	int interrupts;
 };
+
+/* which card it is; CARD in the environment chooses between those of xe_card_i915.c */
+struct intel_card_kind {
+	const char* name;
+	unsigned short device;
+	unsigned int clock;	/* of the engines, in a second */
+	int rings;			/* for 3D, and each for video */
+	int hasSmall;		/* a small processor gives the engines their work */
+	int hasCache;		/* it is a part of the processor's */
+};
+const struct intel_card_kind* intel_card_kind(void);
 
 /*	Where the screen of R5 is, in the card's own table: "bytes" from "start" on.
 	The test fails when that part of the table changes. */
@@ -44,6 +56,20 @@ void intel_card_count(struct intel_card_counts* counts);
 /* prints what every engine is doing */
 void intel_card_show(void);
 unsigned int intel_card_register(unsigned int offset);
+
+/* only for i915 with the screens (intel_card_screen.c): a panel of 1920 by 1200 */
+#define INTEL_PANEL_WIDTH	1920
+#define INTEL_PANEL_HEIGHT	1200
+/* what the panel shows there; 0xdead0001 and so on when it shows nothing */
+unsigned int intel_card_pixel(unsigned int x, unsigned int y);
+/*	The pointer that the card draws over it: the first pixel of its image, or 0 when
+	there is none. Its image is a square of "side". */
+unsigned int intel_card_pointer(int* _x, int* _y, int* _side);
+/*	From now on, or no longer: what a program draws into the picture that is shown
+	must go past the caches, because the beam does not look in them. */
+void intel_card_picture_uncached(int checks);
+/* whether it has power, and its light in 1/1000 */
+int intel_card_panel(int* _light);
 
 /* the firmware that the system has, from before the card is plugged in */
 enum {

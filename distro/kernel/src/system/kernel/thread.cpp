@@ -4287,8 +4287,14 @@ _user_get_thread_affinity(thread_id id, void* userMask, size_t userMaskSize)
 	const size_t maskSize = sizeof(CPUSet);
 	if (userMask == NULL || id < 0 || userMaskSize < maskSize)
 		return B_BAD_VALUE;
-	if (!IS_USER_ADDRESS(userMask))
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The mask and the zeros behind it are two copies, so user_memcpy() does
+	// not see the whole buffer.
+	if (!is_user_address_range(userMask, userMaskSize))
 		return B_BAD_ADDRESS;
+	// SPDX-SnippetEnd
 
 	CPUSet mask;
 

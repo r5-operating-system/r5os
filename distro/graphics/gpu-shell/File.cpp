@@ -103,6 +103,15 @@ caller_is_app_server()
 	team_info info;
 	if (_get_team_info(B_CURRENT_TEAM, &info, sizeof(info)) != B_OK)
 		return false;
+#ifdef R5_SCREEN_TEST
+	// r5-screen-test makes pictures for the screen as app_server does. The kernel
+	// has the path that was started here, not the name that a program gives itself.
+	static const char kTest[] = "/boot/system/non-packaged/bin/r5-screen-test";
+	const size_t length = sizeof(kTest) - 1;
+	if (geteuid() == 0 && strncmp(info.args, kTest, length) == 0
+		&& (info.args[length] == ' ' || info.args[length] == '\0'))
+		return true;
+#endif
 	return r5_share_compositor_caller((uint32)geteuid(), info.args) != 0;
 }
 

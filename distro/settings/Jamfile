@@ -205,7 +205,6 @@ Addon settings_power :
 
 Addon settings_information :
 	InformationModule.cpp
-	GraphicsCardName.cpp
 	HostName.cpp
 	RenameWindow.cpp
 	SettingsFont.cpp
@@ -272,7 +271,6 @@ Addon settings_softwareupdate :
 Addon settings_display :
 	DisplayModule.cpp
 	DisplayScreens.cpp
-	GraphicsCardName.cpp
 	NetworkPage.cpp
 	SettingsFont.cpp
 	: $(r5SettingsLibs) libr5power.so

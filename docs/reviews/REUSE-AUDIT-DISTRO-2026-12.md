@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT
 
 # Reuse Audit — All of `distro/` (December 2026)
 
-Component-by-component reuse audit of R5 code under `distro/` against R5 libraries (`libr5ui.so`, `libr5icons.so`, `libr5admin.so`, `libr5security.so`, `libr5archive.so`, `libr5spell.so`, `libr5doc.so`, `libr5wifi.so`, `libr5bt.so`), other R5 code in `distro/`, and the Haiku kits/headers/apps in `/home/nickr/r5os/haiku`. All line numbers reflect `origin/main` (`6ad037b049`) as of 9 Dec 2026.
+Component-by-component reuse audit of R5 code under `distro/` against R5 libraries (`libr5ui.so`, `libr5icons.so`, `libr5admin.so`, `libr5security.so`, `libr5archive.so`, `libr5spell.so`, `libr5doc.so`, `libr5wifi.so`, `libr5bt.so`), other R5 code in `distro/`, and the Haiku kits/headers/apps in `~/r5os/haiku`. All line numbers reflect `origin/main` (`b1817e6e70`) as of 9 Dec 2026.
 
 **Earlier reports consulted (not recounted as new findings):**
 - `docs/reviews/REUSE-AUDIT-2026-W49.md` (`W49`)

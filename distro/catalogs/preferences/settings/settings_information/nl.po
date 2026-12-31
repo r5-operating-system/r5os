@@ -3,8 +3,8 @@ msgstr "Project-Id-Version: x-vnd.R5OS-settings_information\nLanguage: nl\nMIME-
 
 #, fuzzy
 msgctxt "Settings: Information"
-msgid "Drawn by the processor (software)"
-msgstr "Getekend door de processor (software)"
+msgid "Rendered by the processor"
+msgstr "Gerenderd door de processor"
 
 #, fuzzy
 msgctxt "Settings: Information"

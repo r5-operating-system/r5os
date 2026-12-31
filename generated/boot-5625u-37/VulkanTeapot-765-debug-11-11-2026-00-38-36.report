@@ -28,7 +28,7 @@ Active Threads:
 		0x7f74a9dda480	0x122fb39bfe8	/boot/system/lib/libvulkan_radeon.so + 0x1dafe8 
 		0x7f74a9dda510	0x122fb39948d	/boot/system/lib/libvulkan_radeon.so + 0x1d848d 
 		0x7f74a9dda650	0x122fb39c464	/boot/system/lib/libvulkan_radeon.so + 0x1db464 
-		0x7f74a9dda710	0x1a155ab890d	terminator_CreateSwapchainKHR(VkDevice, const VkSwapchainCreateInfoKHR*, const VkAllocationCallbacks*, VkSwapchainKHR*) + 0xbd (/home/nickr/r5os/mesa-build/vulkan-loader-r5/build/wsi.c:-1)
+		0x7f74a9dda710	0x1a155ab890d	terminator_CreateSwapchainKHR(VkDevice, const VkSwapchainCreateInfoKHR*, const VkAllocationCallbacks*, VkSwapchainKHR*) + 0xbd (~/r5os/mesa-build/vulkan-loader-r5/build/wsi.c:-1)
 			Variables:
 			device: No such file or directory
 			pAllocator: No such file or directory

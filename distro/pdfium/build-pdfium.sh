@@ -95,6 +95,7 @@ target_os=\"linux\" target_cpu=\"x64\"
 custom_toolchain=\"//build/toolchain/r5:x64\"
 host_toolchain=\"//build/toolchain/r5:x64\"
 r5_cross=\"$CROSS\"
+r5_home=\"$HOME\"
 r5_icu_headers=\"$ICU/develop/headers\"
 pkg_config=\"$PKGCONFIG\"
 is_clang=false is_debug=false is_official_build=false

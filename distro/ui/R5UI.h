@@ -304,4 +304,15 @@ status_t r5_set_screen_scale(screen_id id, float scale);
 // unchanged.
 status_t r5_recent_date_string(time_t when, bool withTime, BString* _text);
 
+// Added 30 Dec 2026. The name of the graphics card of the main screen.
+// B_NAME_NOT_FOUND when its driver does not know it; `_name` is then unchanged.
+status_t r5_graphics_card_name(BString* _name);
+
+// The name of the driver that renders on a card, as a person reads it: "Intel
+// driver (i915)", or "R5 driver" when `driver` is NULL or empty. `maker` is
+// r5_gpu_maker_name() and `driver` is r5_gpu_activity_info::driver, both from
+// <SensorRoster.h>. Without a maker it is only the name of the driver.
+status_t r5_graphics_driver_name(const char* maker, const char* driver,
+	BString* _name);
+
 #endif

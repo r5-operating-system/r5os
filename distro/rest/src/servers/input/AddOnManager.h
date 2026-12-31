@@ -29,6 +29,11 @@
 
 #include <set>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "DeviceFolders.h"
+// SPDX-SnippetEnd
 #include "PathList.h"
 
 
@@ -49,6 +54,12 @@ public:
 			// (r5_admin_mark_local()). Hides BLooper::PostMessage(BMessage*).
 			using AddOnMonitor::PostMessage;
 			status_t			PostMessage(BMessage* message);
+
+	// Only input_server ends this looper, with Quit().
+	virtual	void				DispatchMessage(BMessage* message,
+									BHandler* handler);
+	virtual	bool				QuitRequested();
+	virtual	void				Quit();
 // SPDX-SnippetEnd
 
 			void				LoadState();
@@ -63,6 +74,11 @@ private:
 			void				_RegisterAddOns();
 			void				_UnregisterAddOns();
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			bool				_HasAddOn(const entry_ref& ref) const;
+// SPDX-SnippetEnd
 			status_t			_RegisterAddOn(BEntry& entry);
 			status_t			_UnregisterAddOn(BEntry& entry);
 
@@ -93,7 +109,11 @@ private:
 									BMessage* reply);
 			status_t			_HandleMethodReplicant(BMessage* message,
 									BMessage* reply);
-			void				_HandleDeviceMonitor(BMessage* message);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			void				_LookAtDevices();
+// SPDX-SnippetEnd
 
 			void				_LoadReplicant();
 			void				_UnloadReplicant();
@@ -146,6 +166,15 @@ private:
 			std::set<BMessenger> fWatcherMessengerList;
 
 			bool				fSafeMode;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// The devices the add-ons were told about, and whether a folder
+			// could not be read and must be looked at again.
+			DeviceFolders		fDeviceFolders;
+			bool				fLookAtDevices = false;
+			bool				fQuitting = false;
+// SPDX-SnippetEnd
 };
 
 #endif	// ADD_ON_MANAGER_H

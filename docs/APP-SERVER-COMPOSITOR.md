@@ -1,6 +1,8 @@
 # The compositor in app_server
 
-This is the design for M11, step 0. It follows `generated/gpu-m11/BRIEF.md` (as updated on 12 Nov 2026) and `docs/GPU-ARCHITECTURE.md`, "2D in app_server". It is paper only: nothing here is built yet. Where the source disagreed with the brief, the point is under [Decided after step 0](#decided-after-step-0-12-nov-2026).
+**Built** (`distro/app_server/Compositor.cpp`): M11 in November 2026, and on by default. The first part is the design of 12 Nov 2026, kept for the reasons; what was built, and where it differs, is in the parts "Decided in" and "Built in" further down.
+
+This is the design for M11, step 0. It follows `generated/gpu-m11/BRIEF.md` (as updated on 12 Nov 2026) and `docs/GPU-ARCHITECTURE.md`, "2D in app_server".  Where the source disagreed with the brief, the point is under [Decided after step 0](#decided-after-step-0-12-nov-2026).
 
 Source read: the Haiku tree in WSL (`src/servers/app`, commit `4aae8640c9`, 7 Nov 2026), with the R5 copies from `distro/app_server` and `distro/desktop/src/servers/app` applied. Paths below are relative to `src/servers/app` unless they start with `distro/`.
 
@@ -135,7 +137,7 @@ Step 1 of `docs/design/R5-MODERN-DECORATOR.md` and the base of the round Deskbar
 
 ## The scanout path
 
-- **RADV:** the compose renders into an image of the screen size. Then a Vulkan copy into the scanout buffer from `R5_GPU_SCANOUT_BO`, imported into Vulkan, on the same queue, signalled by the same fence. That keeps one submit and one fence per frame and needs no vendor code. Until A2 the import is not there ([Decided after step 0](#decided-after-step-0-12-nov-2026), point 3): the M8 `DMA_DATA` copy runs after the compose fence; that is AMD-only and stays behind the same fallback.
+- **RADV:** the compose renders into an image of the screen size. Then a Vulkan copy into the scanout buffer from `R5_GPU_SCANOUT_BO`, imported into Vulkan, on the same queue, signalled by the same fence. That keeps one submit and one fence per frame and needs no vendor code. Until A2 the import was not there ([Decided after step 0](#decided-after-step-0-12-nov-2026), point 3): the M8 `DMA_DATA` copy runs after the compose fence; that is AMD-only and stays behind the same fallback.
 - **Lavapipe:** there is no render node and no scanout buffer. The compose renders into host memory, and the existing `HWInterface::_CopyToFront` row copy puts the damaged rectangles on the accelerant framebuffer, as the CPU mode does today.
 - **The pointer:** the software cursor and the drag bitmap stay in `HWInterface` (`fFloatingOverlaysLock`, `_DrawCursor`) and are drawn after the copy, as in M8. A hardware cursor is unchanged.
 
@@ -149,7 +151,7 @@ Step 1 of `docs/design/R5-MODERN-DECORATOR.md` and the base of the round Deskbar
 
 ## Zero-copy design (step 3a, 13 Nov 2026)
 
-Paper only: nothing below is built yet. It works decision 15 of the brief out, as refined by decision 15b (where they differ, 15b counts) and by the user's choice for the token (13 Nov 2026), against the source as it is on `main` after step 2. Every point names the file it was checked in. What does not fit the source is under [Open questions (step 3a)](#open-questions-step-3a).
+Built in step 3b (see "Decided in step 3b"). This is the design of 13 Nov 2026. It works decision 15 of the brief out, as refined by decision 15b (where they differ, 15b counts) and by the user's choice for the token (13 Nov 2026), against the source as it is on `main` after step 2. Every point names the file it was checked in. What does not fit the source is under [Open questions (step 3a)](#open-questions-step-3a).
 
 ### What the source has today
 
@@ -351,7 +353,7 @@ Changed in step 3b (user, 13 Nov 2026): the refusal rules are cases of the host 
 | a job that never finishes, with VulkanTeapot open | the stick: `gpu_hang_test 1` (M10) | `app_server: gpu compositor restarted after reset`; the teapot window shows its window background, then turns again |
 | Lavapipe | QEMU or VirtualBox | `app_server: window <id> zero-copy off: lavapipe` |
 | a Vulkan window that shares (VulkanTeapot, `vkcube`) | the stick, boot 1 | `app_server: window <id> zero-copy on`, once per window, after its first swapchain is imported |
-| the two scanout ways (decision 4) | the stick, `gpu_debug`, once with and once without `gpu_compositor_scanout true` (AMD only; Intel A1 removed 17 Dec 2026, see #5649) | `app_server: present median <us> (vulkan)` and `... (cpu)`, both in `CHANGELOG.md` |
+| the two scanout ways (decision 4) | the stick, `gpu_debug`, once with and once without `gpu_compositor_scanout true` (AMD, and Intel's own driver with its own screen code; removed for `intel_extreme` 17 Dec 2026, see #5649) | `app_server: present median <us> (vulkan)` and `... (cpu)`, both in `CHANGELOG.md` |
 | zero-copy against the copy path (FPS and app_server's CPU time, one boot) | the stick, boot 1, `gpu_debug`: `check` adds `gpu_compositor_zero_copy false` to the settings (a test switch, default off; app_server reads it at start and at every 10 s report, and only new swapchains follow it), runs VulkanTeapot again and takes the line out | `app_server: zero-copy setting off` / `on`; `app_server: window <id> zero-copy off: setting`; `app_server: team cpu <n> ms per 10 s` (the whole app_server, user and kernel) |
 | the Painter write test (decision 5: the window buffer cached) | the stick, boot 1, `gpu_debug`: once, with the size of the first window buffer, in a separate buffer of the window memory type and in `malloc` (a fill and a read-mix-write pass, the faster of three runs each) | `app_server: window buffer write fill <n> us blend <n> us, malloc fill <n> us blend <n> us, <n> KB` |
 
@@ -490,7 +492,7 @@ The three open questions from step 0, decided by the user.
    - Every decorator add-on exports a decorator ABI version (an `extern "C"` symbol). `DecorManager` loads only an add-on with the current version. An add-on without it, or with another version, is refused with one line, `app_server: decorator <name> refused: abi <n>, need <m>`, and app_server uses the built-in default decorator. It never crashes on an old add-on.
    - **The Haiku decorators in the tree (Be, Flat, Mac, Win) are migrated:** rebuilt with the version, and they implement the new hooks, each with a shadow and, where it fits the style, glass. They are also made nicer, keeping each one recognisable (Be stays Be). What "nicer" means is designed on paper first, with a picture per decorator, and the user approves it before code (step 1b in the brief).
    - Copied Haiku files keep their MIT header; the R5 parts get SPDX-Snippet tags, MIT.
-3. **Importing the scanout buffer into RADV (decision 4): not in A1.** Today the kernel answers `R5_GPU_BO_EXPORT` and `R5_GPU_BO_IMPORT` with `B_UNSUPPORTED`, and the R5 DRM library logs `DRM_IOCTL_PRIME_*` and `DRM_IOCTL_SYNCOBJ_HANDLE_TO_FD` / `FD_TO_HANDLE` as unknown. So in A1 the compose renders into an image, and the M8 `DMA_DATA` copy puts it on the scanout after the compose. The import comes in A2 (step 3), together with zero-copy windows, because both need the same work: `BO_EXPORT` / `BO_IMPORT` in the kernel (the existing numbers `+ 17` and `+ 18`, which start to work; no new number), PRIME and sync-object sharing in the R5 DRM library, and a Haiku form of a buffer handle that can pass between teams (Haiku has no dma-buf). Step 3 designs that handle, vendor-neutral. After A2 the Vulkan copy into the imported scanout replaces the extra `DMA_DATA` copy, if it measures no worse.
+3. **Importing the scanout buffer into RADV (decision 4): not in A1, built later in A2.** At the time the kernel answered `R5_GPU_BO_EXPORT` and `R5_GPU_BO_IMPORT` with `B_UNSUPPORTED`, and the R5 DRM library logs `DRM_IOCTL_PRIME_*` and `DRM_IOCTL_SYNCOBJ_HANDLE_TO_FD` / `FD_TO_HANDLE` as unknown. So in A1 the compose renders into an image, and the M8 `DMA_DATA` copy puts it on the scanout after the compose. The import comes in A2 (step 3), together with zero-copy windows, because both need the same work: `BO_EXPORT` / `BO_IMPORT` in the kernel (the existing numbers `+ 17` and `+ 18`, which start to work; no new number), PRIME and sync-object sharing in the R5 DRM library, and a Haiku form of a buffer handle that can pass between teams (Haiku has no dma-buf). Step 3 designs that handle, vendor-neutral. After A2 the Vulkan copy into the imported scanout replaces the extra `DMA_DATA` copy, if it measures no worse.
 
 ## Decided in step 1 (13 Nov 2026)
 
@@ -589,7 +591,7 @@ The direct-window pause (decision 9) and the forced failure (decision 11). Night
 
 ## Built in M13 step 2 (16 Nov 2026): two inputs, buffer and image
 
-`docs/M13-PLAN.md`, step 2. A window that Skia draws (`gpu_draw true`) no longer has a CPU copy of its pixels; the compositor samples its image. Painter windows (Safe mode, `gpu_draw` off, the CPU measurement of `gpu_debug`) keep the buffer path above unchanged.
+`docs/archive/M13-PLAN.md`, step 2. A window that Skia draws (`gpu_draw true`) no longer has a CPU copy of its pixels; the compositor samples its image. Painter windows (Safe mode, `gpu_draw` off, the CPU measurement of `gpu_debug`) keep the buffer path above unchanged.
 
 - **The image.** `SkiaGpu::NewImage()` makes a `VK_FORMAT_B8G8R8A8_UNORM` image with its own memory (device-local first) and view; Graphite draws into it through `SkSurfaces::WrapBackendTexture()`. app_server frees it itself (`SkiaImage`, a `BReferenceable`), so it does not depend on the Graphite context. References: the target, Graphite (until its release proc), the window buffer it is shown in, and every compose frame that samples it (until that frame's fence).
 - **The window buffer stays the slot.** For a Skia window `WindowBuffer` has no memory (`Bits()` NULL, `VulkanBuffer()` 0) but keeps the size, the budget count and the eviction. `WindowBuffer::SetImage()` names the image shown, with its offset. After a resize the new buffer shows the old image at its old place on screen until the new image is drawn, as the M11 buffer copy did. An evicted window lets go of its image too (`SkiaTarget::ReleaseSurface()`).

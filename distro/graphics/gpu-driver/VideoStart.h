@@ -34,10 +34,6 @@ public:
 			void				Done();
 
 private:
-			uint64				_Firmware() const;
-			bool				_IsThere(const char* text) const;
-			status_t			_Write(const char* text) const;
-
 			const char*			fDriver;
 			const char*			fFile;
 			const char* const*	fFolders;

@@ -8,7 +8,6 @@
 
 
 #include "DisplayScreens.h"
-#include "GraphicsCardName.h"
 #include "NetworkPage.h"
 #include "SettingsFont.h"
 #include "SettingsMessages.h"
@@ -1590,21 +1589,6 @@ DisplayView::AllAttached()
 }
 
 
-//!	"Intel driver (i915)", or only the name of the driver.
-static BString
-maker_driver_name(uint32 vendor, const char* name)
-{
-	const char* maker = r5_gpu_maker_name(vendor);
-	if (maker == NULL)
-		return name;
-	BString driver = B_TRANSLATE_COMMENT("%maker% driver (%driver%)",
-		"For example: Intel driver (i915)");
-	driver.ReplaceFirst("%maker%", maker);
-	driver.ReplaceFirst("%driver%", name);
-	return driver;
-}
-
-
 /*!	Whether a maker's driver should draw on this computer and did not start. Its
 	name goes to _driver, and the reason to _error.
 */
@@ -1625,7 +1609,7 @@ maker_driver_failed(BString* _driver, status_t* _error)
 			&error) == 3;
 		fclose(file);
 		if (complete) {
-			*_driver = maker_driver_name(vendor, name);
+			r5_graphics_driver_name(r5_gpu_maker_name(vendor), name, _driver);
 			*_error = error;
 			return true;
 		}
@@ -1638,18 +1622,19 @@ maker_driver_failed(BString* _driver, status_t* _error)
 void
 DisplayView::_FillGraphics()
 {
-	BString name = graphics_card_name();
-	fCardName->SetText(name.IsEmpty() ? B_TRANSLATE("Unknown") : name.String());
+	BString name(B_TRANSLATE("Unknown"));
+	r5_graphics_card_name(&name);
+	fCardName->SetText(name);
 
 	// Without a maker's driver R5's own draws. When the driver does not
 	// answer, the page does not know which one it is, and names none.
 	BString driver;
 	r5_gpu_activity_info info;
 	status_t status = r5_get_gpu_activity(0, &info);
-	if (status == B_OK && info.driver[0] == '\0')
-		driver = B_TRANSLATE("R5 driver");
-	else if (status == B_OK)
-		driver = maker_driver_name(info.vendor, info.driver);
+	if (status == B_OK) {
+		r5_graphics_driver_name(r5_gpu_maker_name(info.vendor), info.driver,
+			&driver);
+	}
 
 	// When the card does not draw while a maker's driver should: why.
 	BString speed;

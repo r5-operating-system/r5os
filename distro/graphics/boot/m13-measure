@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 R5OS Contributors
 # SPDX-License-Identifier: MIT
 #
-# M13 step 0 (docs/M13-PLAN.md, "Recommended order"): the speed numbers,
+# M13 step 0 (docs/archive/M13-PLAN.md, "Recommended order"): the speed numbers,
 # read from app_server's 10 s report lines in the syslog (gpu_debug true;
 # syslog_time_stamps true in the kernel settings, as the stick plants it).
 #

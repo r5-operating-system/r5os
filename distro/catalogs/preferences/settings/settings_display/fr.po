@@ -49,11 +49,6 @@ msgstr "Le mode d'écran n'a pas pu être défini.\n"
 
 #, fuzzy
 msgctxt "Settings: Display"
-msgid "R5 driver"
-msgstr "Pilote R5"
-
-#, fuzzy
-msgctxt "Settings: Display"
 msgid "Colors:"
 msgstr "Couleurs :"
 
@@ -113,12 +108,6 @@ msgstr ""
 msgctxt "Settings: Display"
 msgid "%resolution% (recommended)"
 msgstr "%resolution% (recommandée)"
-
-#. For example: Intel driver (i915)
-#, fuzzy
-msgctxt "Settings: Display"
-msgid "%maker% driver (%driver%)"
-msgstr "Pilote %maker% (%driver%)"
 
 #, fuzzy
 msgctxt "Settings: Display"

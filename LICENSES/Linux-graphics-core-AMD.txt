@@ -1,0 +1,481 @@
+Written by scripts/linux-core.py notices. Do not edit.
+
+The notices of copyright and the licence texts of the files that this driver
+is built from: 2877 files of Linux (amdgpu-7.3.11.tsv) and the files
+of others in R5's layer for them. Every notice and every text is here once.
+A file of Linux that names two licences is used under the free one. A file
+that says only "MIT" is under the first text.
+
+(C) Copyright 2005 Benjamin Herrenschmidt <benh@kernel.crashing.org>
+(C) Copyright 2007 Paulo R. Zanoni <przanoni@gmail.com>
+(C) Copyright 2007, 2009 Tiago Vignatti <vignatti@freedesktop.org>
+Copyright (C) 1999 Jeff Hartmann
+Copyright (C) 1999 Precision Insight, Inc.
+Copyright (C) 1999 Xi Graphics, Inc.
+Copyright (C) 2002-2003 Dave Jones
+Copyright (C) 2004 Silicon Graphics, Inc.
+Copyright (C) 2006 Dennis Munsie <dmunsie@cecropia.com>
+Copyright (C) 2011-2013 Intel Corporation
+Copyright (C) 2012 Avionic Design GmbH
+Copyright (C) 2012 Texas Instruments
+Copyright (C) 2012-2013 Canonical Ltd
+Copyright (C) 2012-2014 Canonical Ltd (Maarten Lankhorst)
+Copyright (C) 2013, NVIDIA Corporation.  All rights reserved.
+Copyright (C) 2014  Advanced Micro Devices, Inc.
+Copyright (C) 2014 Intel Corp.
+Copyright (C) 2014 Intel Corporation
+Copyright (C) 2014 Red Hat
+Copyright (C) 2015  Advanced Micro Devices, Inc.
+Copyright (C) 2015-2020 Advanced Micro Devices, Inc. All rights reserved.
+Copyright (C) 2016  Advanced Micro Devices, Inc.
+Copyright (C) 2016 Advanced Micro Devices, Inc.
+Copyright (C) 2016 Red Hat
+Copyright (C) 2016 Samsung Electronics Co.Ltd
+Copyright (C) 2017  Advanced Micro Devices, Inc.
+Copyright (C) 2017 Google, Inc.
+Copyright (C) 2017 Hans de Goede <hdegoede@redhat.com>
+Copyright (C) 2018  Advanced Micro Devices, Inc.
+Copyright (C) 2018 Intel Corp.
+Copyright (C) 2019  Advanced Micro Devices, Inc.
+Copyright (C) 2019 Google, Inc.
+Copyright (C) 2020  Advanced Micro Devices, Inc.
+Copyright (C) 2020 Advanced Micro Devices, Inc.
+Copyright (C) 2020 Red Hat, Inc.
+Copyright (C) 2021  Advanced Micro Devices, Inc.
+Copyright (C) 2021 Advanced Micro Devices, Inc.
+Copyright (C) 2022  Advanced Micro Devices, Inc.
+Copyright (C) 2022 Advanced Micro Devices, Inc.
+Copyright (C) 2023  Advanced Micro Devices, Inc.
+Copyright (C) 2023 Advanced Micro Devices, Inc. All rights reserved.
+Copyright (C) 2024  Advanced Micro Devices, Inc.
+Copyright (C) 2024 Advanced Micro Devices, Inc. All rights reserved.
+Copyright (C) 2025  Advanced Micro Devices, Inc.
+Copyright (C) 2025 Advanced Micro Devices, Inc. All rights reserved.
+Copyright (c) 2001, Andy Ritger  aritger@nvidia.com
+Copyright (c) 2006 Luc Verhaegen (quirks list)
+Copyright (c) 2006-2007 Tungsten Graphics, Inc., Cedar Park, TX., USA
+Copyright (c) 2006-2008 Intel Corporation
+Copyright (c) 2006-2009 Red Hat Inc.
+Copyright (c) 2006-2009 VMware, Inc., Palo Alto, CA., USA
+Copyright (c) 2006-2009 Vmware, Inc., Palo Alto, CA., USA
+Copyright (c) 2007 Dave Airlie <airlied@linux.ie>
+Copyright (c) 2007 Jakob Bornecrantz <wallbraker@gmail.com>
+Copyright (c) 2007-2008 Intel Corporation
+Copyright (c) 2007-2008 Tungsten Graphics, Inc., Cedar Park, TX., USA
+Copyright (c) 2007-2009 VMware, Inc., Palo Alto, CA., USA
+Copyright (c) 2008 Red Hat Inc.
+Copyright (c) 2009-2010, Code Aurora Forum.
+Copyright (c) 2010 Isilon Systems, Inc.
+Copyright (c) 2010 Panasas, Inc.
+Copyright (c) 2010 Red Hat Inc.
+Copyright (c) 2010 iX Systems, Inc.
+Copyright (c) 2012 David Airlie <airlied@linux.ie>
+Copyright (c) 2013 David Herrmann <dh.herrmann@gmail.com>
+Copyright (c) 2013-2017 Mellanox Technologies, Ltd.
+Copyright (c) 2014 Samsung Electronics Co., Ltd
+Copyright (c) 2015 Lukas Wunner <lukas@wunner.de>
+Copyright (c) 2015 Matthew Dillon <dillon@backplane.com>
+Copyright (c) 2016 Intel Corporation
+Copyright (c) 2016 Laurent Pinchart <laurent.pinchart@ideasonboard.com>
+Copyright (c) 2016 Matt Macy (mmacy@nextbsd.org)
+Copyright (c) 2016 Matthew Macy
+Copyright (c) 2018 VMware, Inc., Palo Alto, CA., USA
+Copyright (c) 2018-2021 Advanced Micro Devices, Inc. All rights reserved.
+Copyright (c) 2020, The Linux Foundation. All rights reserved.
+Copyright (c) 2020-2021, The Linux Foundation. All rights reserved.
+Copyright (c) 2022 Beckhoff Automation GmbH & Co. KG
+Copyright (c) 2022 Red Hat.
+Copyright (c) 2024 Intel
+Copyright (c) 2024 Red Hat
+Copyright (c) 2025 Advanced Micro Devices, Inc.
+Copyright (c) 2025 Advanced Micro Devices, Inc. All rights reserved.
+Copyright (c) 2025 Valve Corporation
+Copyright (c) 2026 Advanced Micro Devices, Inc. All rights reserved.
+Copyright (c) 2026 Beckhoff Automation GmbH & Co. KG
+Copyright 1999 Precision Insight, Inc., Cedar Park, Texas.
+Copyright 2000 ATI Technologies Inc., Markham, Ontario, and
+Copyright 2000 Precision Insight, Inc., Cedar Park, Texas.
+Copyright 2000 VA Linux Systems, Inc., Fremont, California.
+Copyright 2000 VA Linux Systems, Inc., Sunnyvale, California.
+Copyright 2001 VA Linux Systems, Inc., Sunnyvale, California.
+Copyright 2002 Tungsten Graphics, Inc., Cedar Park, Texas.
+Copyright 2005-2006 Luc Verhaegen
+Copyright 2006 Tungsten Graphics, Inc., Bismarck, ND., USA.
+Copyright 2006-2007 Advanced Micro Devices, Inc.
+Copyright 2006-2008 Tungsten Graphics, Inc., Cedar Park, TX. USA.
+Copyright 2007-8 Advanced Micro Devices, Inc.
+Copyright 2008 Advanced Micro Devices, Inc.
+Copyright 2008 Jerome Glisse.
+Copyright 2008 Red Hat Inc.
+Copyright 2008-2009 VMware, Inc., Palo Alto, CA., USA
+Copyright 2009 Jerome Glisse.
+Copyright 2009 Red Hat Inc.
+Copyright 2010 Red Hat, Inc.
+Copyright 2011 Advanced Micro Devices, Inc.
+Copyright 2011 Intel Corporation
+Copyright 2011 Red Hat Inc.
+Copyright 2012 Advanced Micro Devices, Inc.
+Copyright 2012-14 Advanced Micro Devices, Inc.
+Copyright 2012-15 Advanced Micro Devices, Inc.
+Copyright 2012-15 Advanced Micro Devices, Inc.cls
+Copyright 2012-16 Advanced Micro Devices, Inc.
+Copyright 2012-17 Advanced Micro Devices, Inc.
+Copyright 2012-20 Advanced Micro Devices, Inc.
+Copyright 2012-2016 Advanced Micro Devices, Inc.
+Copyright 2012-2021 Advanced Micro Devices, Inc.
+Copyright 2012-2026 Advanced Micro Devices, Inc.
+Copyright 2013 Advanced Micro Devices, Inc.
+Copyright 2013-15 Advanced Micro Devices, Inc.
+Copyright 2014 Advanced Micro Devices, Inc.
+Copyright 2014-2022 Advanced Micro Devices, Inc.
+Copyright 2014-2024 Advanced Micro Devices, Inc. All rights reserved.
+Copyright 2015 Advanced Micro Devices, Inc.
+Copyright 2015-2017 Advanced Micro Devices, Inc.
+Copyright 2015-2026 Advanced Micro Devices, Inc.
+Copyright 2016 Advanced Micro Devices, Inc.
+Copyright 2016 Cisco Systems, Inc. and/or its affiliates. All rights reserved.
+Copyright 2016 Intel Corp.
+Copyright 2016 Intel Corporation
+Copyright 2016, 2026 Advanced Micro Devices, Inc.
+Copyright 2016-2020 Advanced Micro Devices, Inc.
+Copyright 2016-2021 Advanced Micro Devices, Inc.
+Copyright 2016-2023 Advanced Micro Devices, Inc.
+Copyright 2016-2024 Advanced Micro Devices, Inc.
+Copyright 2016-2024 Advanced Micro Devices, Inc. All rights reserved.
+Copyright 2016-2026 Advanced Micro Devices, Inc.
+Copyright 2017 Advanced Micro Devices, Inc.
+Copyright 2017 Red Hat
+Copyright 2017 Valve Corporation
+Copyright 2018 Advanced Micro Devices, Inc.
+Copyright 2018 Intel Corporation
+Copyright 2018-2022 Advanced Micro Devices, Inc.
+Copyright 2018-2024 Advanced Micro Devices, Inc. All rights reserved.
+Copyright 2018-2026 Advanced Micro Devices, Inc.
+Copyright 2019 Advanced Micro Devices, Inc.
+Copyright 2019 Raptor Engineering, LLC
+Copyright 2019 dvanced Micro Devices, Inc.
+Copyright 2019-2021 Advanced Micro Devices, Inc.
+Copyright 2019-2026 Advanced Micro Devices, Inc.
+Copyright 2020 Advanced Micro Devices, Inc.
+Copyright 2020 Mauro Rossi <issor.oruam@gmail.com>
+Copyright 2020-2021 Advanced Micro Devices, Inc.
+Copyright 2021 - Advanced Micro Devices, Inc.
+Copyright 2021 Advanced Micro Devices, Inc.
+Copyright 2021 Advanced Micro Devices, Inc. All rights reserved.
+Copyright 2021 dvanced Micro Devices, Inc.
+Copyright 2022 Advanced Micro Devices, Inc.
+Copyright 2022 Advanced Micro Devices, Inc. All rights reserved.
+Copyright 2022-2026 Advanced Micro Devices, Inc.
+Copyright 2023 Advanced Micro Devices, Inc.
+Copyright 2023 Intel Corporation.
+Copyright 2023 dvanced Micro Devices, Inc.
+Copyright 2023-2026 Advanced Micro Devices, Inc.
+Copyright 2024 Advanced Micro Devices, Inc.
+Copyright 2024 Advanced Micro Devices, Inc. All rights reserved.
+Copyright 2024-2025 Advanced Micro Devices, Inc.
+Copyright 2024-2026 Advanced Micro Devices, Inc.
+Copyright 2025 Advanced Micro Devices, Inc.
+Copyright 2025 Alexandre Demers
+Copyright 2025 Valve Corporation
+Copyright 2025-2026 Advanced Micro Devices, Inc.
+Copyright 2025-2026 Advanced Micro Devices, Inc. All rights reserved.
+Copyright 2026 - Advanced Micro Devices, Inc.
+Copyright 2026 Advanced Micro Devices, Inc.
+Copyright 2026, air/OS. All rights reserved.
+Copyright © 1997-2003 by The XFree86 Project, Inc.
+Copyright © 2006 Keith Packard
+Copyright © 2007 Dave Airlie
+Copyright © 2007-2008 Dave Airlie
+Copyright © 2007-2008 Intel Corporation
+Copyright © 2008 Intel Corporation
+Copyright © 2008 Keith Packard
+Copyright © 2009 Keith Packard
+Copyright © 2011-2013 Intel Corporation
+Copyright © 2012 Red Hat
+Copyright © 2014 Intel Corporation
+Copyright © 2014 Red Hat
+Copyright © 2014 Red Hat Inc.
+Copyright © 2014 Red Hat.
+Copyright © 2015 Intel Corporation
+Copyright © 2016 Collabora Ltd.
+Copyright © 2016 Intel Corporation
+Copyright © 2017 Red Hat
+Copyright © 2018 Intel Corp
+Copyright © 2021 Intel Corporation
+Copyright © 2022 Advanced Micro Devices, Inc. All rights reserved.
+Copyright © 2022 Intel Corporation
+Copyright © 2022-2024 Advanced Micro Devices, Inc. All rights reserved.
+Copyright © 2023 Intel Corporation
+Copyright © 2023-2024 Intel Corporation
+Copyright © 2024 Intel Corporation
+Copyright © 2026 Intel Corporation
+Copyright(C) 2011 Linaro Limited. All rights reserved.
+
+------------------------------------------------------------------------------
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of this software and associated documentation files (the "Software"),
+to deal in the Software without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, sublicense,
+and/or sell copies of the Software, and to permit persons to whom the
+Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
+THE COPYRIGHT HOLDER(S) OR AUTHOR(S) BE LIABLE FOR ANY CLAIM, DAMAGES OR
+OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
+ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
+OTHER DEALINGS IN THE SOFTWARE.
+
+------------------------------------------------------------------------------
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of this software and associated documentation files (the "Software"),
+to deal in the Software without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, sublicense,
+and/or sell copies of the Software, and to permit persons to whom the
+Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included
+in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
+THE COPYRIGHT HOLDER(S) BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN
+AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+------------------------------------------------------------------------------
+
+Permission to use, copy, modify, distribute, and sell this software and its
+documentation for any purpose is hereby granted without fee, provided that
+the above copyright notice appear in all copies and that both that copyright
+notice and this permission notice appear in supporting documentation, and
+that the name of the copyright holders not be used in advertising or
+publicity pertaining to distribution of the software without specific,
+written prior permission.  The copyright holders make no representations
+about the suitability of this software for any purpose.  It is provided "as
+is" without express or implied warranty.
+
+THE COPYRIGHT HOLDERS DISCLAIM ALL WARRANTIES WITH REGARD TO THIS SOFTWARE,
+INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS, IN NO
+EVENT SHALL THE COPYRIGHT HOLDERS BE LIABLE FOR ANY SPECIAL, INDIRECT OR
+CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE,
+DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER
+TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE
+OF THIS SOFTWARE.
+
+------------------------------------------------------------------------------
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sub license, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NON-INFRINGEMENT. IN NO EVENT SHALL
+THE COPYRIGHT HOLDERS, AUTHORS AND/OR ITS SUPPLIERS BE LIABLE FOR ANY CLAIM,
+DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE
+USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+------------------------------------------------------------------------------
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sub license, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice (including the
+next paragraph) shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NON-INFRINGEMENT. IN NO EVENT SHALL
+THE COPYRIGHT HOLDERS, AUTHORS AND/OR ITS SUPPLIERS BE LIABLE FOR ANY CLAIM,
+DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE
+USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+------------------------------------------------------------------------------
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of this software and associated documentation files (the "Software"),
+to deal in the Software without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, sublicense,
+and/or sell copies of the Software, and to permit persons to whom the
+Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice (including the next
+paragraph) shall be included in all copies or substantial portions of the
+Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
+VA LINUX SYSTEMS AND/OR ITS SUPPLIERS BE LIABLE FOR ANY CLAIM, DAMAGES OR
+OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
+ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
+OTHER DEALINGS IN THE SOFTWARE.
+
+------------------------------------------------------------------------------
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions
+are met:
+1. Redistributions of source code must retain the above copyright
+   notice, this list of conditions and the following disclaimer.
+2. Redistributions in binary form must reproduce the above copyright
+   notice, this list of conditions and the following disclaimer in the
+   documentation and/or other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
+ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
+OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
+OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
+SUCH DAMAGE.
+
+------------------------------------------------------------------------------
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of this software and associated documentation files (the "Software"),
+to deal in the Software without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, sublicense,
+and/or sell copies of the Software, and to permit persons to whom the
+Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice (including the next
+paragraph) shall be included in all copies or substantial portions of the
+Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
+THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
+IN THE SOFTWARE.
+
+------------------------------------------------------------------------------
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of this software and associated documentation files (the "Software"),
+to deal in the Software without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, sub license,
+and/or sell copies of the Software, and to permit persons to whom the
+Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice (including the
+next paragraph) shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NON-INFRINGEMENT. IN NO EVENT SHALL
+THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+------------------------------------------------------------------------------
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+------------------------------------------------------------------------------
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of this software and associated documentation files (the "Software"),
+to deal in the Software without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, sublicense,
+and/or sell copies of the Software, and to permit persons to whom the
+Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice (including the next
+paragraph) shall be included in all copies or substantial portions of the
+Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
+PRECISION INSIGHT AND/OR ITS SUPPLIERS BE LIABLE FOR ANY CLAIM, DAMAGES OR
+OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
+ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+------------------------------------------------------------------------------
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions
+are met:
+1. Redistributions of source code must retain the above copyright
+   notice unmodified, this list of conditions, and the following
+   disclaimer.
+2. Redistributions in binary form must reproduce the above copyright
+   notice, this list of conditions and the following disclaimer in the
+   documentation and/or other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
+IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES
+OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED.
+IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT, INDIRECT,
+INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT
+NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
+THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+------------------------------------------------------------------------------
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of this software and associated documentation files (the "Software"),
+to deal in the Software without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, sublicense,
+and/or sell copies of the Software, and to permit persons to whom the
+Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included
+in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
+JEFF HARTMANN, OR ANY OTHER CONTRIBUTORS BE LIABLE FOR ANY CLAIM,
+DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE
+OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.

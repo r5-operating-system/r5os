@@ -54,6 +54,9 @@ namespace {
 int sFd = -1;
 bool sLoaded = false;
 bool sWant = false;
+// The compositor may write the screen's memory, but this copy may not: see
+// load_settings().
+bool sShareOnly = false;
 bool sForceFail = false;
 bool sDebug = false;
 // GPU performance round 1, A2 and A3: off by default (stick first).
@@ -175,6 +178,30 @@ is_graphics_9_3()
 // SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+/*!	Whether the maker's own driver draws on the card. It takes the screen's memory
+	out of the caches; R5's own driver for Intel did not, and there the picture was
+	damaged (#5649).
+*/
+bool
+is_makers_driver()
+{
+	r5_gpu_activity activity;
+	memset(&activity, 0, sizeof(activity));
+	activity.size = sizeof(activity);
+	activity.version = R5_GPU_ACTIVITY_VERSION;
+	int fd = open(GPUNode::Path(), O_RDWR);
+	if (fd < 0)
+		return false;
+	bool ok = ioctl(fd, R5_GPU_GET_ACTIVITY, &activity, sizeof(activity)) == 0;
+	close(fd);
+	return ok && activity.driver[0] != '\0';
+}
+// SPDX-SnippetEnd
+
+
 void
 load_settings()
 {
@@ -189,30 +216,47 @@ load_settings()
 	// 2026), as the GPU driver and the compositor do. app_server is uid 0,
 	// and root's own settings are not the computer's.
 	// I7 (#5335): the settings of the render node's driver (r5_gpu_node.h).
+	// Without the file there is no handle, and each call gives the default.
 	void* handle = load_driver_settings(GPUNode::Driver());
-	if (handle == NULL)
-		return;
 	sWant = get_driver_boolean_parameter(handle, "gpu_app_server", sWant,
 		sWant);
 	sForceFail = get_driver_boolean_parameter(handle,
 		"gpu_app_server_fail", false, false);
 	sDebug = get_driver_boolean_parameter(handle, "gpu_copy_debug", false,
 		false);
-	sPageFlip = get_driver_boolean_parameter(handle, "gpu_page_flip", false,
-		true);
+	// On by default (30 Dec 2026) on an AMD card of the release: that is a card
+	// that AMD's own driver has, the only one whose flips were seen on a card.
+	sPageFlip = get_driver_boolean_parameter(handle, "gpu_page_flip",
+		release_default() && GPUNode::IsAmd(), true);
 	sMultiScanout = get_driver_boolean_parameter(handle, "gpu_multi_scanout",
 		false, true);
-	unload_driver_settings(handle);
+	const bool refused = !get_driver_boolean_parameter(handle,
+		"gpu_app_server", true, true);
+	if (handle != NULL)
+		unload_driver_settings(handle);
 	// I7: the copy is an AMD packet (PM4 DMA_DATA), so on another GPU the
 	// CPU copy stays, and the compositor's scanout with it, which imports
 	// this back buffer (docs/design/INTEL-GPU-PLAN.md, I7; #5649).
-	if (sWant && (!GPUNode::IsAmd() || !is_graphics_9_3())) {
+	// With the maker's own driver the compositor can still have both buffers: it
+	// copies with Vulkan, which works on every card. Only when a setting says so.
+	const bool copies = GPUNode::IsAmd() && is_graphics_9_3();
+	sShareOnly = !copies && !refused
+		&& GPUNode::NamedTrue("gpu_compositor_scanout") && is_makers_driver();
+	if (sWant && !copies) {
 		sWant = false;
 		fprintf(stderr, "app_server: gpu copy not on %s: AMD graphics "
 			"9.3 only, CPU copy\n", GPUNode::Driver());
 		syslog(LOG_INFO, "app_server: gpu copy not on %s: AMD graphics "
 			"9.3 only, CPU copy\n", GPUNode::Driver());
 	}
+}
+
+
+//!	Whether the buffers here may be used at all.
+bool
+has_buffers()
+{
+	return (sWant || sShareOnly) && !sOff;
 }
 
 
@@ -670,7 +714,7 @@ GPUCopy::BackBuffer(uint32 width, uint32 height, uint32 bytesPerRow)
 	sGeneration++;
 	if (sFd >= 0)
 		free_back();
-	if (!sWant || sOff || width == 0 || height == 0)
+	if (!has_buffers() || width == 0 || height == 0)
 		return NULL;
 	if (bytesPerRow < width * 4u || (bytesPerRow & 3u) != 0) {
 		off("pitch");
@@ -765,6 +809,10 @@ GPUCopy::Copy(const BRegion& region, RenderingBuffer* back,
 		off("submit");
 		return false;
 	}
+	// AMD's own driver only takes a multiple of 8 words (Linux 7.3
+	// amdgpu_kms.c, ib_size_alignment 32). This is a NOP of one word.
+	while (words % 8 != 0)
+		((uint32*)sIbBits)[words++] = 0xffff1000;
 	if (sForceFail) {
 		off("forced failure");
 		return false;
@@ -840,7 +888,7 @@ GPUCopy::ExportForCompositor(RenderingBuffer* back, uint8 backToken[16],
 	uint8 scanToken[16], uint32* scanPitch, uint32* generation)
 {
 	load_settings();
-	if (!sWant || sOff || back == NULL || back->Bits() != sBits || sFd < 0
+	if (!has_buffers() || back == NULL || back->Bits() != sBits || sFd < 0
 		|| sBackHandle == 0)
 		return false;
 	r5_gpu_scanout scan;
@@ -881,7 +929,7 @@ GPUCopy::ExportDesktopForCompositor(RenderingBuffer* back, uint32 mainWidth,
 	uint32* scanPitch, uint32* generation)
 {
 	load_settings();
-	if (!sWant || sOff || back == NULL || back->Bits() != sBits || sFd < 0
+	if (!has_buffers() || back == NULL || back->Bits() != sBits || sFd < 0
 		|| sBackHandle == 0 || mainWidth > back->Width()
 		|| mainHeight > back->Height())
 		return false;
@@ -907,7 +955,7 @@ GPUCopy::NewScanout(uint32 width, uint32 height, uint32 bytesPerRow,
 	load_settings();
 	memset(scanout, 0, sizeof(*scanout));
 	scanout->area = -1;
-	if (!sWant || sOff)
+	if (!has_buffers())
 		return false;
 	pthread_mutex_lock(&sScanLock);
 	if (!open_node()) {
@@ -988,6 +1036,14 @@ GPUCopy::ExportScanout(const Scanout& scanout, uint8 token[16])
 	bool ok = export_bo(scanout.handle, token);
 	pthread_mutex_unlock(&sScanLock);
 	return ok;
+}
+
+
+bool
+GPUCopy::SharesOnly()
+{
+	load_settings();
+	return sShareOnly;
 }
 
 

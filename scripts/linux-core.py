@@ -71,12 +71,16 @@ SHARED = re.compile(r"drivers/dma-buf/dma-resv\.c$|drivers/gpu/drm/ttm/|"
 	r"drivers/gpu/drm/scheduler/|"
 	r"drivers/dma-buf/(dma-buf|dma-fence\S*|sync_file)\.c$")
 
-# With the screen the display half comes along, and all shared files count.
+# With the screen the display half comes along, and all shared files count. Left
+# out are protected films (HDCP), panels on DSI, which tablets have, and the sound
+# of cards that R5 does not start. i915_screen/r5_i915_left_out.c answers for them.
 SCREEN_CONFIG = {"DRM_KMS_HELPER", "DRM_DISPLAY_HELPER", "DRM_DISPLAY_DP_HELPER",
 	"DRM_DISPLAY_DSC_HELPER", "DRM_DISPLAY_HDCP_HELPER", "DRM_DISPLAY_HDMI_HELPER",
 	"DRM_PANEL", "DRM_MIPI_DSI", "HDMI"}
 CUT_SCREEN = re.compile(r"i915/gvt/|/intel_gvt|/i915_(vgpu|sysfs|hwmon|ioc32|"
-	r"debugfs\w*|trace_points)\.c$|/intel_(uncore|display)_trace\.c$")
+	r"debugfs\w*|trace_points|hdcp_gsc)\.c$|/intel_(uncore|display)_trace\.c$|"
+	r"/intel_ggtt_gmch\.c$|/display/(intel_(hdcp\w*|dp_hdcp|dsi\w*|lpe_audio)|"
+	r"(icl|vlv)_dsi\w*)\.c$")
 
 # The same for amdgpu with its Display Core. The screen code of before that, a
 # screen that is not real, and what is left out without the screen stay out. So
@@ -92,6 +96,8 @@ CUT_AMD_SCREEN = re.compile(r"amd/(amdkfd|acp)/|/dce_v\w+\.c$|"
 AMD_SCREEN_CONFIG = {"DRM_AMD_DC", "DRM_AMD_DC_FP", "DRM_AMD_DC_DCE",
 	"DRM_AMD_DC_SI"}
 
+# Names that a file only gets through a macro of a header, and where they are.
+MACROS = {"DRM_PLANE_NON_ATOMIC_FUNCS": "drivers/gpu/drm/drm_plane_helper.c"}
 # Parts of xe that R5 leaves out: its screen code (CUT_XE only), its tests, and the
 # GPL files. R5 has its own walker and empty trace macros (linux-layer/xe/);
 # xe_vsec and xe_amc are for sensors outside the graphics chip, and xe_heci_gsc and
@@ -338,8 +344,9 @@ class Linux:
 
 def list_files(root, out, driver, screen):
 	linux = Linux(root)
-	# drm_pci.c only names the card for an ioctl, and no ioctl comes here
-	cut, shared = (driver.cut_screen, re.compile(r"(?!.*/drm_pci\.c$)")) \
+	# drm_pci.c only names the card for an ioctl, and no ioctl comes here; panels
+	# on DSI are left out
+	cut, shared = (driver.cut_screen, re.compile(r"(?!.*/drm_(pci|mipi_dsi)\.c$)")) \
 		if screen else (driver.cut, SHARED)
 	CONFIG.update(driver.configs)
 	if screen:
@@ -386,8 +393,8 @@ def list_files(root, out, driver, screen):
 					break
 		if not name.endswith(".c"):
 			continue
-		for symbol in set(re.findall(r"\b[a-z_]\w+\b", linux.code(name))):
-			other = exported.get(symbol,
+		for symbol in set(re.findall(r"\b[A-Za-z_]\w+\b", linux.code(name))):
+			other = MACROS.get(symbol) or exported.get(symbol,
 				inside_module.get((os.path.dirname(name), symbol)))
 			if (other is None or other == name or other in files
 					or cut.search(other)):
@@ -493,7 +500,11 @@ NOTICE = re.compile(r"(portions )?(\(c\)|©)?\s*copyright\s*(\(c\)|©|\d)", re.I
 
 def notices_of(path):
 	"""The notices of copyright and the licence texts in the opening of a file."""
-	comments = re.findall(r"/\*.*?\*/|(?:^//[^\n]*\n)+", read(path)[:8000], re.S | re.M)
+	if os.path.basename(path) == "LICENSE":
+		comments = [read(path)]
+	else:
+		comments = re.findall(r"/\*.*?\*/|(?:^//[^\n]*\n)+", read(path)[:8000],
+			re.S | re.M)
 	holders = []
 	texts = []
 	for comment in comments:
@@ -518,7 +529,7 @@ def write_notices(root, path, folders, out, check):
 	for folder in folders:
 		for where, _folders, names in sorted(os.walk(folder)):
 			files += [os.path.join(where, name) for name in sorted(names)
-				if name.endswith((".c", ".h", ".cpp"))]
+				if name == "LICENSE" or name.endswith((".c", ".h", ".cpp"))]
 	holders = set()
 	texts = {}
 	for name in files:

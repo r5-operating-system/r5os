@@ -48,10 +48,17 @@ public:
 	static	const AVCodec*		FindDecoder(AVCodecID codec,
 									const hardware_video_settings& settings);
 
-			// The device of the program, BGraphicsKit::BGPUDevice, or NULL.
+			// A BGraphicsKit::BGPUDevice with a video engine, or NULL: the
+			// one of the program's windows, or a graphics card that does not
+			// render in windows now. With test_any_codec always the first.
 			// Give it back with PutDevice().
-	static	AVBufferRef*		GetDevice();
+	static	AVBufferRef*		GetDevice(
+									const hardware_video_settings& settings);
 	static	void				PutDevice(AVBufferRef*& device);
+
+			// The windows of the program cannot show a picture of this
+			// device, so it has to go to memory first.
+	static	bool				NeedsCopy(const AVBufferRef* device);
 
 			// The device failed: this program does not try it again.
 	static	void				SetBroken();

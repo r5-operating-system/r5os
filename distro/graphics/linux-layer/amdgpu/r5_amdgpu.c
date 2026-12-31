@@ -7,8 +7,6 @@
  * context. A buffer is one of amdgpu's, and has a number in each file that used it.
  * amdgpu knows what a file has at which address, and gets the list of the file's
  * buffers with each job.
- *
- * Nothing of this has run on a card yet.
  */
 
 
@@ -19,6 +17,7 @@
 
 #include "amdgpu.h"
 #include "amdgpu_discovery.h"
+#include "amdgpu_display.h"
 #include "amdgpu_dpm.h"
 #include "amdgpu_gem.h"
 #include "amdgpu_object.h"
@@ -28,6 +27,7 @@
 
 #include "r5_amdgpu.h"
 #include "r5_amdgpu_card.h"
+#include "r5_drm_screen.h"
 
 
 #define VENDOR_AMD		0x1002
@@ -193,6 +193,8 @@ amdgpu_core_bo_put(struct r5_core_bo* bo)
 		amdgpu_list_put(container_of(name->file, struct r5_core_file, own));
 	r5_drm_forget_bo(&bo->own);
 	mutex_unlock(&bo->card->lock);
+	if (bo->isOffered)
+		r5_drm_screen_withdraw(bo->own.object);
 	/* amdgpu keeps the memory while a job uses it */
 	drm_gem_object_put(bo->own.object);
 	kfree(bo);
@@ -223,6 +225,75 @@ amdgpu_core_bo_map(struct r5_core_bo* bo, int32_t* _area)
 	drm_gem_handle_delete(viewer, number);
 	*_area = area;
 	return r5_drm_answer(status);
+}
+
+
+/* A new one is as every other buffer. amdgpu looks for a place in one piece when a
+ * screen is going to show it. */
+static int
+amdgpu_core_scanout(struct r5_core_file* file, int own,
+	struct r5_core_picture* picture, struct r5_core_bo** _bo)
+{
+	struct r5_core_bo* bo;
+	u32 flags = 0;
+	int status;
+
+	if (own == 0) {
+		status = amdgpu_core_bo_create(file, R5_GPU_DOMAIN_VRAM, &flags,
+			picture->bytes, &bo);
+		if (status != R5_CORE_OK)
+			return status;
+		status = r5_drm_screen_offer(bo->own.object, picture);
+		if (status != R5_CORE_OK) {
+			amdgpu_core_bo_put(bo);
+			return status;
+		}
+		bo->isOffered = true;
+		*_bo = bo;
+		return R5_CORE_OK;
+	}
+
+	bo = kzalloc_obj(*bo);
+	if (bo == NULL)
+		return R5_CORE_NO_MEMORY;
+	bo->card = file->card;
+	INIT_LIST_HEAD(&bo->own.names);
+	bo->own.object = r5_drm_screen_own(adev_to_drm(file->card->amd), picture);
+	if (bo->own.object == NULL) {
+		kfree(bo);
+		return R5_CORE_NOT_SUPPORTED;
+	}
+	*_bo = bo;
+	return R5_CORE_OK;
+}
+
+
+/* For the kernel's debugger. A screen that shows the buffer has a pin of its own; this
+ * one asks for the same places (amdgpu_display_supported_domains()). */
+static int
+pin_for_kernel(struct drm_gem_object* memory)
+{
+	struct amdgpu_bo* bo = gem_to_amdgpu_bo(memory);
+	int status = amdgpu_bo_reserve(bo, true);
+
+	if (status != 0)
+		return status;
+	status = amdgpu_bo_pin(bo, amdgpu_display_supported_domains(
+		amdgpu_ttm_adev(bo->tbo.bdev), bo->flags));
+	amdgpu_bo_unreserve(bo);
+	return status;
+}
+
+
+static void
+unpin_for_kernel(struct drm_gem_object* memory)
+{
+	struct amdgpu_bo* bo = gem_to_amdgpu_bo(memory);
+
+	if (amdgpu_bo_reserve(bo, true) != 0)
+		return;
+	amdgpu_bo_unpin(bo);
+	amdgpu_bo_unreserve(bo);
 }
 
 
@@ -604,6 +675,7 @@ const struct r5_core_ops kAmdgpuCore = {
 	.bo_create = amdgpu_core_bo_create,
 	.bo_put = amdgpu_core_bo_put,
 	.bo_map = amdgpu_core_bo_map,
+	.scanout = amdgpu_core_scanout,
 	.va_map = amdgpu_va_map,
 	.va_clear = amdgpu_va_clear,
 	.submit = amdgpu_submit,
@@ -657,6 +729,7 @@ start_card(struct r5_core_card* card)
 	if (entry != NULL)
 		status = card->driver->probe(card->pci, entry);
 	if (status != 0) {
+		status = r5_drm_start_failed(card->pci, status);
 		/* amdgpu leaves this one behind, and it keeps the card */
 		amdgpu_discovery_sysfs_early_fini(card->pci);
 		r5_drm_release_card(card->pci);
@@ -677,6 +750,7 @@ start_card(struct r5_core_card* card)
 		}
 	}
 	if (status != 0) {
+		status = r5_drm_start_failed(card->pci, status);
 		card->driver->remove(card->pci);
 		r5_drm_release_card(card->pci);
 	}
@@ -708,6 +782,8 @@ r5_amdgpu_start(const struct r5_amdgpu_host* host, struct r5_core_card** _card)
 	 * what app_server draws into it. */
 	amdgpu_dc_debug_mask |= DC_DISABLE_PSR | DC_DISABLE_PSR_SU
 		| DC_DISABLE_REPLAY;
+	r5_drm_screen_set_pin(pin_for_kernel, unpin_for_kernel);
+	r5_drm_screen_set_link(r5_amdgpu_link);
 
 	status = lx_module_drm_core_init();
 	if (status != 0)
@@ -754,7 +830,8 @@ void
 r5_amdgpu_rest(struct r5_core_card* card)
 {
 	lx_task_enter_wait();
-	/* from here on the shell gives it no jobs */
+	/* the shell and the screens let nobody in any more; this is for a call that
+	 * did not end in time */
 	WRITE_ONCE(card->lost, true);
 	card->driver->shutdown(card->pci);
 }

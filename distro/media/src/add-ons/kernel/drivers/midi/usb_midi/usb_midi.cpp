@@ -985,23 +985,26 @@ usb_midi_removed(void* cookie)
 		if (port == NULL)
 			continue;
 		DPRINTF_DEBUG((MY_ID "removing port %d\n", cable));
-		if (port->open_fd != NULL) {
-			delete_sem(port->open_fd->sem_cb);
+		if (port->open > 0) {
+			if (port->open_fd != NULL)
+				delete_sem(port->open_fd->sem_cb);
 			port->removed = true;
 			ports[cable] = NULL;
 				/* freed by usb_midi_free() */
 		}
 	}
-	bool freeDevice = midiDevice->open_count == 0;
-	midiDevice->removed = true;
-	release_sem(usbmidi_port_list_lock);
-
+	/* With the lock: when another port is still open, its usb_midi_free()
+	 * frees the device as soon as the lock is free. */
 	for (int cable = 0; cable < 16; cable++) {
 		if (ports[cable] != NULL) {
 			midiDevice->ports[cable] = NULL;
 			remove_port(ports[cable]);
 		}
 	}
+	bool freeDevice = midiDevice->open_count == 0;
+	midiDevice->removed = true;
+	release_sem(usbmidi_port_list_lock);
+
 	if (freeDevice) {
 		DPRINTF_DEBUG((MY_ID "usb_midi_removed: doing remove: %s\n",
 			midiDevice->name));
@@ -1052,14 +1055,9 @@ usb_midi_open(const char* name, uint32 flags,
 	DPRINTF_INFO((MY_ID "usb_midi_open(%s) flags=%" B_PRIx32 "\n", name,
 		flags));
 
-	if ((port = search_port_info(name)) == NULL)
-		return B_ENTRY_NOT_FOUND;
-
-	if (!port->has_in && mode != O_WRONLY)
-		return B_PERMISSION_DENIED;	 /* == EACCES */
-	else if (!port->has_out && mode != O_RDONLY)
-		return B_PERMISSION_DENIED;
-
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 	if ((cookie = (driver_cookie*)malloc(sizeof(driver_cookie))) == NULL)
 		return B_NO_MEMORY;
 
@@ -1071,27 +1069,31 @@ usb_midi_open(const char* name, uint32 flags,
 		return B_ERROR;
 	}
 
+	/* The port is looked up and counted under one lock, so a device that is
+	 * pulled out now is either not found, or stays until usb_midi_free().
+	 */
+	status_t status = B_OK;
+	acquire_sem(usbmidi_port_list_lock);
+	port = search_port_info(name);
+	if (port == NULL || port->device->removed)
+		status = B_ENTRY_NOT_FOUND;
+	else if ((!port->has_in && mode != O_WRONLY)
+		|| (!port->has_out && mode != O_RDONLY))
+		status = B_PERMISSION_DENIED;	 /* == EACCES */
+	else if (port->open > 0) {
+		/* there can only be one open channel to the device; a closed one
+		 * counts until its last call has ended */
+		status = B_BUSY;
+	}
+	if (status != B_OK) {
+		release_sem(usbmidi_port_list_lock);
+		delete_sem(cookie->sem_cb);
+		free(cookie);
+		return status;
+	}
 	cookie->port = port;
 	cookie->device = port->device;
-
-	acquire_sem(usbmidi_port_list_lock);
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
-	if (port->device->removed) {
-		delete_sem(cookie->sem_cb);
-		free(cookie);
-		release_sem(usbmidi_port_list_lock);
-		return B_ENTRY_NOT_FOUND;
-	}
 // SPDX-SnippetEnd
-	if (port->open_fd != NULL) {
-		/* there can only be one open channel to the device */
-		delete_sem(cookie->sem_cb);
-		free(cookie);
-		release_sem(usbmidi_port_list_lock);
-		return B_BUSY;
-	}
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
@@ -1847,7 +1849,6 @@ usb_midi_close(driver_cookie* cookie)
 	if (port != NULL) {
 		/* detach the cookie from port */
 		port->open_fd = NULL;
-		--port->open;
 	}
 	release_sem(usbmidi_port_list_lock);
 	DPRINTF_DEBUG((MY_ID "usb_midi_close: complete\n"));
@@ -1876,17 +1877,21 @@ usb_midi_free(driver_cookie* cookie)
 		midiDevice->open_count--;
 		freeDevice = midiDevice->removed && midiDevice->open_count == 0;
 	}
-	if (port != NULL)
-		freePort = port->removed;
-	release_sem(usbmidi_port_list_lock);
-
+	if (port != NULL) {
+		port->open--;
+		freePort = port->removed && port->open == 0;
+	}
 	if (freePort) {
+		/* With the lock: it still uses the device, and the last cookie of
+		 * another port may free that as soon as the lock is free. */
 		if (midiDevice != NULL && port->cable >= 0 && port->cable < 16
 			&& midiDevice->ports[port->cable] == port) {
 			midiDevice->ports[port->cable] = NULL;
 		}
 		remove_port(port);
 	}
+	release_sem(usbmidi_port_list_lock);
+
 	if (freeDevice)
 		remove_device(midiDevice);
 // SPDX-SnippetEnd
@@ -1962,14 +1967,12 @@ publish_devices(void)
 {
 	DPRINTF_INFO((MY_ID "publish_devices()\n"));
 
-	if (usbmidi_port_list_changed) {
-		free_port_names();
-		alloc_port_names();
-		if (usbmidi_port_names != NULL)
-			rebuild_port_names();
-		usbmidi_port_list_changed = false;
-	}
-	assert(usbmidi_port_names != NULL);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (usbmidi_port_list_changed)
+		rebuild_port_names();
+// SPDX-SnippetEnd
 	return (const char**)usbmidi_port_names;
 }
 
@@ -1979,8 +1982,13 @@ find_device(const char* name)
 {
 	assert(name != NULL);
 	DPRINTF_INFO((MY_ID "find_device(%s)\n", name));
-	if (search_port_info(name) == NULL)
-		return NULL;
-	return &usb_midi_hooks;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	acquire_sem(usbmidi_port_list_lock);
+	const bool found = search_port_info(name) != NULL;
+	release_sem(usbmidi_port_list_lock);
+	return found ? &usb_midi_hooks : NULL;
+// SPDX-SnippetEnd
 }
 

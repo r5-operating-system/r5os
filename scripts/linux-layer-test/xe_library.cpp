@@ -36,7 +36,8 @@ void library_command(unsigned int* commands, unsigned int slot, bool hang,
 	unsigned int number, unsigned long target);
 unsigned int library_word(unsigned int* place);
 void library_set_word(unsigned int* place, unsigned int value);
-void xe_library(int first, int second, bool hasMemory);
+void xe_library(int first, int second, bool hasMemory, unsigned int device,
+	bool isArcA);
 
 #define CHECK(c) \
 	do { \
@@ -63,9 +64,13 @@ static const uint64 kHoleBytes = 0x100000000ull;
 /* the slots of put_command() are at this address */
 static const uint64 kCommands = 0x100000000ull;
 static const unsigned int kSlot = 256;
-/* Mesa's numbers for graphics 20: seen by the processor through its cache, and not */
-static const uint16_t kCached = 1;
-static const uint16_t kUncached = 0;
+/* Mesa's numbers for memory that the processor sees through its cache, and not: for
+ * graphics 20, and for Arc A */
+static uint16_t kCached = 1;
+static uint16_t kUncached = 0;
+static uint16_t kHidden = 11;
+static unsigned int sDevice;
+static bool sIsArcA;
 
 
 /* #pragma mark - questions */
@@ -101,7 +106,7 @@ test_questions(int fd, bool hasMemory)
 	const auto* config = (const struct drm_xe_query_config*)bytes.data();
 	CHECK(config->num_params == DRM_XE_QUERY_CONFIG_MAX_EXEC_QUEUE_PRIORITY + 1);
 	CHECK((config->info[DRM_XE_QUERY_CONFIG_REV_AND_DEVICE_ID] & 0xffff)
-		== (hasMemory ? 0xe20bu : 0x64a0u));
+		== sDevice);
 	CHECK(config->info[DRM_XE_QUERY_CONFIG_FLAGS]
 		== (hasMemory ? DRM_XE_QUERY_CONFIG_FLAG_HAS_VRAM : 0));
 	CHECK(config->info[DRM_XE_QUERY_CONFIG_VA_BITS] == 48);
@@ -124,7 +129,8 @@ test_questions(int fd, bool hasMemory)
 	const auto* parts = (const struct drm_xe_query_gt_list*)bytes.data();
 	CHECK(parts->num_gt == 1);
 	CHECK(parts->gt_list[0].type == DRM_XE_QUERY_GT_TYPE_MAIN);
-	CHECK(parts->gt_list[0].ip_ver_major == 20);
+	/* an Arc A has no register for it, and Linux says 0 then */
+	CHECK(parts->gt_list[0].ip_ver_major == (sIsArcA ? 0 : 20));
 	CHECK(parts->gt_list[0].reference_clock > 0);
 
 	/* the table of the made-up card, word for word */
@@ -149,7 +155,8 @@ test_questions(int fd, bool hasMemory)
 	}
 	CHECK((seen & 1u << DRM_XE_TOPO_DSS_GEOMETRY) != 0);
 	CHECK((seen & 1u << DRM_XE_TOPO_DSS_COMPUTE) != 0);
-	CHECK((seen & 1u << DRM_XE_TOPO_SIMD16_EU_PER_DSS) != 0);
+	CHECK((seen & 1u << (sIsArcA ? DRM_XE_TOPO_EU_PER_DSS
+		: DRM_XE_TOPO_SIMD16_EU_PER_DSS)) != 0);
 
 	bytes = ask(fd, DRM_XE_DEVICE_QUERY_ENGINES);
 	const auto* engines = (const struct drm_xe_query_engines*)bytes.data();
@@ -174,7 +181,7 @@ test_questions(int fd, bool hasMemory)
 	query.size = sizeof(clock);
 	query.data = (uintptr_t)&clock;
 	CHECK(ASK(fd, XE_DEVICE_QUERY, &query) == 0);
-	CHECK(clock.width == 64 && clock.cpu_timestamp != 0);
+	CHECK(clock.width == (sIsArcA ? 36 : 64) && clock.cpu_timestamp != 0);
 	clock.eci.engine_class = DRM_XE_ENGINE_CLASS_COPY;
 	REFUSED(ASK(fd, XE_DEVICE_QUERY, &query), EINVAL);
 
@@ -337,9 +344,12 @@ static void
 test_program(int fd, bool hasMemory)
 {
 	struct drm_xe_vm_create vm = {};
+	/* Mesa wants a spare page behind empty addresses before version 20 */
 	vm.flags = DRM_XE_VM_CREATE_FLAG_SCRATCH_PAGE;
-	REFUSED(ASK(fd, XE_VM_CREATE, &vm), EINVAL);
-	vm.flags = 0;
+	if (!sIsArcA) {
+		REFUSED(ASK(fd, XE_VM_CREATE, &vm), EINVAL);
+		vm.flags = 0;
+	}
 	CHECK(ASK(fd, XE_VM_CREATE, &vm) == 0);
 
 	uint32 jobs, changes, none;
@@ -438,6 +448,11 @@ test_program(int fd, bool hasMemory)
 	wrong.placement = 4;
 	wrong.cpu_caching = DRM_XE_GEM_CPU_CACHING_WC;
 	REFUSED(ASK(fd, XE_GEM_CREATE, &wrong), EINVAL);
+	if (sIsArcA) {
+		wrong.placement = 1;
+		wrong.flags = DRM_XE_GEM_CREATE_FLAG_NO_COMPRESSION;
+		REFUSED(ASK(fd, XE_GEM_CREATE, &wrong), EOPNOTSUPP);
+	}
 
 	/* "nothing" in the place of a buffer, as when one goes from the hole */
 	hole.addr = inHole;
@@ -459,7 +474,7 @@ test_program(int fd, bool hasMemory)
 		 * all memory it could */
 		const uint32 hidden = new_buffer(fd, vm.vm_id, 3,
 			DRM_XE_GEM_CPU_CACHING_WC, 0);
-		CHECK(change(fd, vm.vm_id, 0, { to_map(hidden, inHole, 11) }, {}) == 0);
+		CHECK(change(fd, vm.vm_id, 0, { to_map(hidden, inHole, kHidden) }, {}) == 0);
 		CHECK(do_job(fd, jobs, kCommands, { at_point(done, 6, true) }) == 0);
 		CHECK(wait_for(fd, done, 6, 60) == 0);
 		struct drm_gem_close close = {};
@@ -486,8 +501,14 @@ test_program(int fd, bool hasMemory)
 
 /* The first file asks and goes on to live; Mesa has another one for the work. */
 void
-xe_library(int first, int second, bool hasMemory)
+xe_library(int first, int second, bool hasMemory, unsigned int device, bool isArcA)
 {
+	sDevice = device;
+	sIsArcA = isArcA;
+	if (isArcA) {
+		kCached = 0;
+		kUncached = kHidden = 1;
+	}
 	test_questions(first, hasMemory);
 	test_questions(second, hasMemory);
 	test_program(second, hasMemory);

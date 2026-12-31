@@ -11,7 +11,8 @@ SubDir HAIKU_TOP src preferences r5power ;
 # <device/power_managment.h> (the ACPI battery driver), <syscalls.h> and
 # <r5_power_profile.h> (the processor profile), <R5Admin.h>; the GPU
 # interface <r5_gpu.h> and <NaturalCompare.h> for the sensors.
-UsePrivateHeaders device power r5gpu shared ;
+# app: the question to app_server whether a card renders the desktop.
+UsePrivateHeaders app device power r5gpu shared ;
 UsePrivateSystemHeaders ;
 
 SharedLibrary [ MultiArchDefaultGristFiles libr5power.so ] :

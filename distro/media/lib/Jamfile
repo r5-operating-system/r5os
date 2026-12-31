@@ -6,12 +6,27 @@
 # images install it; the Sound page of Settings, the Deskbar speaker
 # (desklink) and Media link it. scripts/apply-r5media.py copies this folder
 # to src/libs/r5media. libr5ui has the driver settings and the lock.
+# The Cast Kit (CastKit.h, docs/LIBR5.md "Cast Kit") is here too: MediaPlayer,
+# ShowImage and the Deskbar item "Play on" use it.
 SubDir HAIKU_TOP src libs r5media ;
 
-# the media server's requests for the equalizer
-UsePrivateHeaders media shared ;
+# media: the media server's requests for the equalizer, R5CastProtocol.h.
+# net: r5_mdns.h. shared: NaturalCompare.h and R5AdminWire.h.
+UsePrivateHeaders media net shared ;
+
+# The signature by which the Locale Kit finds this library's catalog.
+AddResources [ MultiArchDefaultGristFiles libr5media.so ] : libr5media.rdef ;
 
 SharedLibrary [ MultiArchDefaultGristFiles libr5media.so ] :
+	CastKit.cpp
+	CastRequest.cpp
 	R5Media.cpp
-	: be media libr5ui.so [ TargetLibstdc++ ]
+	: be media network bnetapi shared libr5ui.so libr5icons.so localestub
+	[ TargetLibstdc++ ] [ TargetLibsupc++ ]
+	;
+
+DoCatalogs libr5media.so :
+	x-vnd.R5OS-libr5media
+	:
+	CastRequest.cpp
 	;

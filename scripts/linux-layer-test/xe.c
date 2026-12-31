@@ -32,6 +32,8 @@ void xe_shell(int seconds, int lose);
 int i915_teams_gone(void);
 /* and its test of R5's library */
 void xe_shell_library(void);
+/* one whose memory the processor sees a part of */
+void xe_shell_window(void);
 
 struct buffer {
 	struct r5_core_bo* bo;
@@ -184,8 +186,43 @@ test_jobs(struct r5_core_card* card)
 }
 
 
+/*	A job of a program that did nothing wrong. When the whole renderer is reset at that
+	moment, it can lose its queue, too: then it gets a new one and gives the job again. */
+static void
+good_job(struct r5_core_file* file, struct buffer* data, bool mayBeLost)
+{
+	int state = R5_CORE_LOST;
+	u32 tries;
+
+	for (tries = 0; tries < 5 && state != R5_CORE_DONE; tries++) {
+		struct r5_core_fence* fence;
+		int status;
+
+		if (tries > 0) {
+			CHECK(mayBeLost);
+			CHECK(kXeCore.file_renew(file) == R5_CORE_OK);
+		}
+		put(data, 0, 20);
+		status = submit(file, NULL, &fence);
+		if (status == R5_CORE_LOST)
+			continue;
+		if (!HOLDS(status == R5_CORE_OK))
+			return;
+		state = wait_for(fence, 2000);
+		/* never as if it was the one that hung */
+		CHECK(state == R5_CORE_DONE || (mayBeLost && state == R5_CORE_INNOCENT));
+		kXeCore.fence_put(fence);
+	}
+	CHECK(state == R5_CORE_DONE);
+	CHECK(look(data, 0) == 41);
+	if (tries > 1)
+		printk("xe: the other program gave its job %u times\n", tries);
+}
+
+
 /*	A job that never ends, and one that writes where the program has nothing. Only
-	that program loses its queue, and gets a new one; the other one goes on. */
+	that program loses its queue, and gets a new one; the other one goes on. Where the
+	whole renderer is reset, that is seen here, and how long it takes. */
 static void
 test_bad_jobs(struct r5_core_card* card)
 {
@@ -204,32 +241,48 @@ test_bad_jobs(struct r5_core_card* card)
 	}
 	put_count(&commands[1], DATA, 1);
 	for (how = 0; how < 3; how++) {
-		struct r5_core_fence* other;
+		struct xe_card_counts before, after;
+		unsigned long start = jiffies, took;
 		int state;
 
 		if (how == 1) {
 			put_count(&commands[0], DATA + 0x10000000, 1);
-			xe_card_expect_faults(true);
+			xe_card_expect_faults(!xe_card_is_arc_a());
 		} else {
 			/* the end of the batch is its begin */
 			put(&commands[0], 0, 0x31u << 23 | 1 << 8 | 1);
 			put(&commands[0], 1, lower_32_bits(COMMANDS));
 			put(&commands[0], 2, upper_32_bits(COMMANDS));
 		}
+		xe_card_count(&before);
 		if (!HOLDS(submit(file[0], NULL, &fence) == R5_CORE_OK))
 			return;
 		/* the other program does not wait for it */
-		put(&data[1], 0, 20);
-		if (!HOLDS(submit(file[1], NULL, &other) == R5_CORE_OK))
-			return;
-		CHECK(wait_for(other, 2000) == R5_CORE_DONE);
-		CHECK(look(&data[1], 0) == 41);
-		kXeCore.fence_put(other);
+		good_job(file[1], &data[1], how == 1 && xe_card_is_safe_way());
 		if (how == 2)
 			break;
 		state = wait_for(fence, 20000);
-		printk("xe: a job that %s: %d\n", kNames[how], state);
+		took = jiffies - start;
+		xe_card_count(&after);
+		/* the job may have its end just before the reset */
+		for (i = 0; i < 1000 && xe_card_is_safe_way()
+				&& after.full_resets == before.full_resets; i++) {
+			msleep(5);
+			xe_card_count(&after);
+		}
+		printk("xe: a job that %s: %d, after %u ms, %u full resets\n", kNames[how],
+			state, jiffies_to_msecs(took),
+			after.full_resets - before.full_resets);
+		if (how == 1 && xe_card_is_arc_a()) {
+			/* there is a spare page behind every empty address */
+			CHECK(state == R5_CORE_DONE);
+			CHECK(look(&data[0], 0) == 5);
+			kXeCore.fence_put(fence);
+			continue;
+		}
 		CHECK(state == R5_CORE_GUILTY);
+		CHECK((after.full_resets > before.full_resets)
+			== (xe_card_is_safe_way() != 0));
 		kXeCore.fence_put(fence);
 		CHECK(submit(file[0], NULL, &fence) == R5_CORE_LOST);
 		CHECK(!kXeCore.lost(card));
@@ -255,6 +308,90 @@ test_bad_jobs(struct r5_core_card* card)
 	buffer_gone(file[1], &data[1]);
 	buffer_gone(file[1], &commands[1]);
 	kXeCore.file_close(file[1]);
+	CHECK(!kXeCore.lost(card));
+}
+
+
+/*	A job that hangs keeps its engine. One program had a job there that had begun, and
+	one only waits. The one that waits never hears of it: its queue stays, and its jobs
+	are done after all. The other can lose its queue, but not as the guilty one. */
+static void
+test_waiting_programs(struct r5_core_card* card)
+{
+	enum { kBegan, kHangs, kWaits, kPrograms };
+	struct r5_core_file* file[kPrograms] = {};
+	struct buffer commands[kPrograms], data[kPrograms];
+	struct r5_core_fence* fence[kPrograms];
+	struct r5_core_fence* second;
+	const u64 word = DATA + 0x100;
+	unsigned long start;
+	u32 waited, i;
+	int state;
+
+	for (i = 0; i < kPrograms; i++) {
+		if (!HOLDS(kXeCore.file_open(card, &file[i]) == R5_CORE_OK)
+				|| !new_buffer(file[i], R5_GPU_DOMAIN_GTT, COMMANDS, &commands[i])
+				|| !new_buffer(file[i], R5_GPU_DOMAIN_GTT, DATA, &data[i]))
+			return;
+	}
+	/* it writes that it began, and waits until a word is 1 */
+	put(&commands[kBegan], 0, 0x20u << 23 | 2);
+	put(&commands[kBegan], 1, lower_32_bits(DATA));
+	put(&commands[kBegan], 2, upper_32_bits(DATA));
+	put(&commands[kBegan], 3, 1);
+	put(&commands[kBegan], 4, 0x1cu << 23 | 1 << 15 | 4 << 12 | 3);
+	put(&commands[kBegan], 5, 1);
+	put(&commands[kBegan], 6, lower_32_bits(word));
+	put(&commands[kBegan], 7, upper_32_bits(word));
+	put(&commands[kBegan], 8, 0);
+	put(&commands[kBegan], 9, 0x0au << 23);
+	put(&commands[kHangs], 0, 0x31u << 23 | 1 << 8 | 1);
+	put(&commands[kHangs], 1, lower_32_bits(COMMANDS));
+	put(&commands[kHangs], 2, upper_32_bits(COMMANDS));
+	put_count(&commands[kWaits], DATA, 1);
+	put(&data[kWaits], 0, 20);
+
+	xe_card_keep_engines(true);
+	if (!HOLDS(submit(file[kBegan], NULL, &fence[kBegan]) == R5_CORE_OK))
+		return;
+	for (i = 0; i < 1000 && look(&data[kBegan], 0) == 0; i++)
+		msleep(1);
+	CHECK(look(&data[kBegan], 0) == 1);
+	msleep(1000);
+	if (!HOLDS(submit(file[kHangs], NULL, &fence[kHangs]) == R5_CORE_OK))
+		return;
+	/* it has the engine before the next one comes */
+	msleep(1000);
+	start = jiffies;
+	if (!HOLDS(submit(file[kWaits], NULL, &fence[kWaits]) == R5_CORE_OK)
+			|| !HOLDS(submit(file[kWaits], NULL, &second) == R5_CORE_OK))
+		return;
+	state = wait_for(fence[kWaits], 20000);
+	waited = jiffies_to_msecs(jiffies - start);
+	printk("xe: a program that waits for one that hangs: %d, after %u ms\n", state,
+		waited);
+	CHECK(state == R5_CORE_DONE);
+	CHECK(wait_for(second, 2000) == R5_CORE_DONE);
+	CHECK(look(&data[kWaits], 0) == 83);
+	CHECK(wait_for(fence[kHangs], 20000) == R5_CORE_GUILTY);
+	xe_card_keep_engines(false);
+
+	put(&data[kBegan], 0x100 / 4, 1);
+	state = wait_for(fence[kBegan], 20000);
+	printk("xe: a program whose job had begun: %d\n", state);
+	CHECK(state == (xe_card_is_safe_way() ? R5_CORE_INNOCENT : R5_CORE_DONE));
+	kXeCore.fence_put(second);
+	kXeCore.fence_put(fence[kWaits]);
+	/* the same queue goes on */
+	if (!HOLDS(submit(file[kWaits], NULL, &fence[kWaits]) == R5_CORE_OK))
+		return;
+	CHECK(wait_for(fence[kWaits], 2000) == R5_CORE_DONE);
+	for (i = 0; i < kPrograms; i++) {
+		kXeCore.fence_put(fence[i]);
+		buffer_gone(file[i], &data[i]);
+		buffer_gone(file[i], &commands[i]);
+		kXeCore.file_close(file[i]);
+	}
 	CHECK(!kXeCore.lost(card));
 }
 
@@ -325,11 +462,15 @@ layer_test(int seconds, int rounds, int repeats)
 	int status;
 
 	lx_layer_log(true);
-	CHECK(r5_xe_has_card(xe_card_has_memory() ? 0xe20b : 0x64a0));
+	CHECK(r5_xe_has_card(xe_card_device()));
 	CHECK(!r5_xe_has_card(0x9b41));
+	/* the chip of an Arc A on a card for servers */
+	CHECK(!r5_xe_has_card(0x56c0));
 	if (xe_card_only_programs()) {
 		if (xe_card_only_programs() == 3)
 			xe_shell_library();
+		else if (xe_card_only_programs() == 4)
+			xe_shell_window();
 		else
 			xe_shell(seconds, xe_card_only_programs() == 2);
 		return;
@@ -357,6 +498,9 @@ layer_test(int seconds, int rounds, int repeats)
 			host_goes_off();
 		}
 		test_bad_jobs(card);
+		test_waiting_programs(card);
+		/* and that it does not sleep, after the resets as well */
+		xe_card_show();
 		r5_xe_stop(card);
 	}
 	xe_card_show();

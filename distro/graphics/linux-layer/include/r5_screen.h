@@ -48,33 +48,22 @@ struct backlight_ops {
 
 struct backlight_device {
 	struct backlight_properties props;
+	struct device dev;		/* only for its counter; nothing is in it */
 	const struct backlight_ops* ops;
 	void* lx_data;
+	struct device* lx_parent;
+	struct list_head lx_of_all;
+	bool lx_is_set;
 };
 
 #define bl_get_data(light)	((light)->lx_data)
 
 
-static inline struct backlight_device*
-backlight_device_register(const char* name, struct device* parent, void* data,
-	const struct backlight_ops* ops, const struct backlight_properties* props)
-{
-	struct backlight_device* light = kzalloc(sizeof(*light), GFP_KERNEL);
-
-	if (light == NULL)
-		return ERR_PTR(-ENOMEM);
-	light->props = *props;
-	light->ops = ops;
-	light->lx_data = data;
-	return light;
-}
-
-
-static inline void
-backlight_device_unregister(struct backlight_device* light)
-{
-	kfree(light);
-}
+/* in screen/r5_drm_light.c */
+struct backlight_device* backlight_device_register(const char* name,
+	struct device* parent, void* data, const struct backlight_ops* ops,
+	const struct backlight_properties* props);
+void backlight_device_unregister(struct backlight_device* light);
 
 
 static inline int
@@ -204,6 +193,11 @@ struct fwnode_handle {
 	struct fwnode_handle* secondary;
 };
 #define fwnode_handle_put(node)		((void)(node))
+/* the firmware describes no screen of a graphics card (drm_panel.c) */
+#define fwnode_find_reference(node, name, index) \
+	((void)(node), (void)(index), (struct fwnode_handle*)ERR_PTR(-ENOENT))
+#define fwnode_device_is_available(node)	((void)(node), false)
+#define device_property_present(device, name)	((void)(device), false)
 #define platform_device_unregister(device)	((void)(device))
 
 /* Linux's own tests of a driver see more of it (kunit/visibility.h) */

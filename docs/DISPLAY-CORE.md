@@ -15,7 +15,7 @@ R5 drives AMD screens with AMD's own Display Core, unmodified, behind an R5 inte
 
 There is a second engine behind `R5Display.h`: `r5_display_engine_kernel` (`distro/display/lib/r5_display_kernel.c`). It has no screen code of its own. It passes the calls to a driver in the kernel, where the maker's whole driver runs the screens (`docs/design/GPU-LINUX-CORE.md`, step L5). For AMD that is the same Display Core, from Linux 7.3.11 and for every generation, with AMD's own part around it instead of R5's `dm/`.
 
-Which one is used follows from the driver of the card: `radeon_hd` has the engine of this page and is the default; `amd_gpu` has the other one and is off. They are never on one card together. The findings on this page about real hardware count for both.
+Which one is used follows from the driver of the card: `radeon_hd` has the engine of this page; `amd_gpu` has the other one, and has the cards that are on in `r5_gpu_maker.h` (`0x15e7` since 30 Dec 2026, for a test stick). They are never on one card together. The findings on this page about real hardware count for both.
 
 A later Intel engine (`libr5display_intel`) sits behind the same `R5Display.h`. Intel's Linux display code is not built to run outside Linux the way AMD's is, so for Intel the shared part is the interface, not the engine.
 
@@ -205,8 +205,8 @@ The report:
 The owner saw the picture on both. Still open:
 - the DMCUB error with DMUB on (`display_core_dmub true`);
 - the SMU clock table;
-- extended desktop in app_server (now a mirror of the boot frame buffer);
-- making it the default on the 5625U.
+
+Extended desktop and the default on the 5625U came on 1 Dec 2026 (below).
 
 ## Extended desktop
 
@@ -451,9 +451,9 @@ What only Linux writes:
 
 1. **The DMCUB error** with `display_core_dmub true`: read the CW0/CW1 lines from the next stick report first, then compare with Linux.
 2. **The SMU clock table:** kernel call, Display Core's `get_dpm_clock_table`, and the watermark ranges to the SMU. The box then compares bandwidth values with Linux one-to-one.
-3. **Extended desktop** in app_server (now both screens mirror the boot frame buffer), reusing the upper layers of #4712.
+3. **Extended desktop** in app_server: built on 1 Dec 2026 ("Extended desktop").
 4. **The black flash** at start (seamless boot refused for this panel), issue #4732. The hook tried on 1 Dec froze the machine and was removed; a next try needs a reference first.
 5. **The GART window** passed to the engine, before any scanout or DMUB fetch through it.
-6. **Default on** for the 5625U, then `R5Display.h` into `docs/LIBR5.md` after the Intel design.
+6. **Default on** for the 5625U: done on 1 Dec 2026. Then `R5Display.h` into `docs/LIBR5.md` after the Intel design.
 
 Done 30 Nov: the engine in the `radeon_hd` accelerant (opt-in); QEMU boot without an AMD display (no panic); sticks 71 to 73 on the 5625U (stick 73: picture on the panel and on HDMI); the notices in `THIRD_PARTY_NOTICES.md`.

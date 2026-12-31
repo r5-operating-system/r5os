@@ -6,7 +6,7 @@ import pathlib
 import shutil
 import sys
 
-HAIKU = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else "/home/nickr/r5os/haiku")
+HAIKU = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else pathlib.Path.home() / "r5os/haiku")
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SRC = ROOT / "distro" / "app_server"
 
@@ -48,8 +48,12 @@ def main() -> int:
             "SkiaPainter.h", "SkiaShaders.h", "SkiaText.cpp", "SkiaDrawingEngine.cpp",
             "SkiaDrawingEngine.h", "DrawCompare.cpp", "DrawCompare.h",
             "MemoryRows.h", "SkiaOffscreen.cpp", "SkiaRasterBlend.cpp", "SkiaRasterBlend.h",
-            "PipelineDump.cpp", "PipelineDump.h"):
+            "PipelineDump.cpp", "PipelineDump.h",
+            "SkiaStartCheck.cpp", "SkiaStartCheck.h", "StartPicture.h"):
         copy("skia/" + name, local / name)
+    # The start check compares two pictures as VulkanTeapot does.
+    for name in ("r5_pixels.c", "r5_pixels.h"):
+        copy("../apps/vulkanteapot/" + name, local / name)
     app = HAIKU / "src" / "servers" / "app"
     copy("app_server-Jamfile", app / "Jamfile")
     # SkiaDrawingEngine needs to know which HWInterface it is bound to.
@@ -70,6 +74,10 @@ def main() -> int:
     copy("drawing/comp_op.h", app / "drawing" / "comp_op.h")
     copy("drawing/Painter/bitmap_painter/DrawBitmapBilinear.h",
         app / "drawing" / "Painter" / "bitmap_painter" / "DrawBitmapBilinear.h")
+    # Bitmaps in a layer, whose buffer starts at an offset (#6506).
+    for name in ("DrawBitmapNoScale.h", "DrawBitmapNearestNeighbor.h"):
+        copy("drawing/Painter/bitmap_painter/" + name,
+            app / "drawing" / "Painter" / "bitmap_painter" / name)
     copy("ServerBitmap.h", app / "ServerBitmap.h")
     copy("ServerBitmap.cpp", app / "ServerBitmap.cpp")
     copy("ServerFont.h", app / "ServerFont.h")

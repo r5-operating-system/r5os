@@ -8,11 +8,11 @@
 # on Linux would. The packaged templates run only their own pack, so the
 # guest test puts this .pck next to each template (run-e4.sh).
 #   distro/godot/test/e4/export-e4.sh
-# GODOT_SRC   R5's Godot build directory (default /home/nickr/r5os/godot-build)
+# GODOT_SRC   R5's Godot build directory (default ~/r5os/godot-build)
 set -eu
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../../../.." && pwd)"
-GODOT_SRC="${GODOT_SRC:-/home/nickr/r5os/godot-build}"
+GODOT_SRC="${GODOT_SRC:-$HOME/r5os/godot-build}"
 # shellcheck source=/dev/null
 . "$ROOT/distro/godot/godot-r5.ref"
 EDITOR_SRC="$GODOT_SRC/godot-r5-linux-editor"

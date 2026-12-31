@@ -722,9 +722,11 @@ Compositor::Create(Desktop* desktop, HWInterface* screen, bool startHidden)
 		if (sShared.options.noCull)
 			log_line("compose culling off (setting)");
 		// #5629 / #5649: P6 switches stay off on Intel (screen corruption and
-		// slower on X1) even if set in intel_extreme settings.
+		// slower on X1) even if set in intel_extreme settings. The scanout is
+		// for Intel's own driver, which takes it out of the caches.
 		if (GPUNode::IsIntel()) {
-			sShared.options.scanout = false;
+			sShared.options.scanout = sShared.options.scanout
+				&& GPUCopy::SharesOnly();
 			if (sShared.options.rectCompose || sShared.options.leanBarriers
 				|| sShared.options.drawTwoRuns
 				|| sShared.options.shareWaitUs != 0) {
@@ -781,6 +783,18 @@ Compositor::Create(Desktop* desktop, HWInterface* screen, bool startHidden)
 		// was gone for a moment
 		if (!_BootSharedDevice(desktop, screen, !sShared.cpuOnly))
 			return NULL;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// A card that renders wrong gets no restart on the same device: the step
+		// below goes to Skia CPU at once
+		if (!sShared.onLavapipe && sShared.skia != NULL
+			&& !start_check_card(sShared.skia, sShared.device->vendorID,
+				sShared.device->deviceID)) {
+			sShared.restarted = true;
+			sShared.skia->Abandon();
+		}
+		// SPDX-SnippetEnd
 	}
 
 	// 7 Dec 2026 (audit 3.7): a new desktop after the shared Skia was
@@ -3669,6 +3683,12 @@ Compositor::_ComposeLoop()
 			} else
 				log_line("first desktop frame (no start splash)");
 			SkiaGpu::SetDesktopShown();
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			start_check_desktop(OnGraphicsCard(), fVulkan->vendorID,
+				fVulkan->deviceID, fDesktop->UserID());
+			// SPDX-SnippetEnd
 		}
 		if (fLastFrame > 0 && shown - fLastFrame < kFrameGap
 			&& fFrameCount < (int32)(sizeof(fFrameSamples)

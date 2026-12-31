@@ -97,9 +97,53 @@ MediaPlayer can let the graphics card show the video as well, through `BVideoVie
 show true
 ```
 
-MediaPlayer reads this when its window opens. Without a graphics card, or when the card stops working, it goes back to bitmaps by itself. `test_show_software true` accepts the processor as a graphics card, for a test on a computer without one.
+MediaPlayer reads this when its window opens. Without a graphics card, or when the card stops working, it goes back to bitmaps by itself. The card can still decode then, also when `gpu_present false` keeps it out of windows; each picture is copied. The log says which of the two it is. `test_show_software true` accepts the processor as a graphics card, for a test on a computer without one.
 
 `AVCodecDecoder::Perform()` answers `B_DECODER_READ_PICTURE` with the planes of the picture, in memory or as a Vulkan image, and what is needed to draw them (`DecodedPicture.cpp`). A format that the Graphics Kit cannot draw is converted to `BGR0` first. The interlaced filter stays on the processor. `scripts/test-media-encoder.sh` runs `test-video-view.cpp`, which compares the pictures with libswscale and with the formula, and `test-video-supplier.cpp` for MediaPlayer's switch between pictures and bitmaps.
+
+## HDR films
+
+An HDR film has its light in another curve (PQ or HLG) and its colors in a larger space (BT.2020). Shown as an ordinary film it is gray and dull. The add-on converts it for an ordinary screen. Nothing has to be switched on, and it does not depend on the graphics card.
+
+**What it does**, in this order, for each color (`HDRColors.cpp`):
+
+1. the curve of the film to light: PQ or HLG from BT.2100. HLG is taken as on a display of 1000 cd/m2;
+2. the bright parts pressed together with the curve of BT.2390, for red, green and blue by themselves, so that the brightest light of the film just fits. White of 203 cd/m2 (BT.2408) becomes the white of the screen;
+3. the colors of BT.2020 to those of BT.709. What does not fit is cut off (BT.2407);
+4. the curve of an ordinary screen (BT.1886).
+
+The brightest light comes from the film: the smaller one of its brightest pixel (MaxCLL) and its mastering display. A film without either, or with impossible numbers, gets 1000 cd/m2.
+
+**One table for both roads.** `hdr_make_table()` works these steps out for 65 x 65 x 65 colors, once for each film. `hdr_convert()` looks each pixel up in it and takes the value between the eight nearest places. With `BVideoView` the same table is a 3D texture and the graphics card does that (`video.frag` with `WITH_TABLE`). So there is no list of cards and no code for one maker, and both roads give the same picture, but for one step of 255 from rounding.
+
+**How the add-on knows.** The curve comes from the picture. In WebM only the file names it, so `AVFormatReader` hands the colors of the file over with each packet (`PacketColors.h`). What the video itself says goes first.
+
+**An ordinary film** takes the road of before, with the same numbers. The shader for it did not change by one byte.
+
+**What it costs.** Measured on a PC that was busy with other work, for the conversion alone, without decoding; 10 bits, 4:2:0:
+
+| Per picture | 1920 x 1080 | 3840 x 2160 |
+|---|---|---|
+| Ordinary film, libswscale | 4 ms | 17 ms |
+| HDR, one thread | 20 ms | 86 ms |
+| HDR, four threads or more | 6 ms | 25 ms |
+| HDR, one thread, on a processor without SSE2 | 65 ms | 269 ms |
+
+The table takes 0.1 s, once for each film. The add-on uses up to eight threads.
+
+A 4K film of 24 pictures a second has 42 ms for each, so there the conversion fits only with several cores. **4K with 50 or 60 pictures a second is too slow on the processor:** there are 17 to 20 ms, and the decoding comes on top. MediaPlayer then leaves pictures out, at most 15 in a row, and the audio goes on. With `show true` (see "Showing it without a copy") the graphics card does the conversion.
+
+**What it does not do**
+
+- It does not show HDR on an HDR screen. `docs/design/HDR.md` is about that.
+- HDR10+ and Dolby Vision change the brightness for each scene. That information is not read; the picture is that of the plain HDR10 or HLG film inside. Dolby Vision profile 5 has no such film inside and still has wrong colors.
+- A film in BT.2020 with an ordinary curve is shown as before.
+- On the processor the colors of a pixel come from the nearest place in the film, as with the fast road for ordinary films. The graphics card takes a value between them.
+- The table is not exact between its places. Of 100000 ordinary colors 99% are at most 4 of 255 off. The worst is 16 off, in a dark part of a strong color.
+
+**Why not FFmpeg's own.** libswscale of FFmpeg 8 can do this (`libswscale/cms.c` and `lut3d.c`, LGPL-2.1-or-later). Its table took 7.5 to 9 s of processor time for each film and its three passes 50 ms for a 1080p picture, and FFmpeg 6 does not have it. So the code is R5's own (MIT), written from the ITU texts. The test uses FFmpeg's curves to check it.
+
+`scripts/test-hdr-colors.cpp` checks the values of the standards, `scripts/test-video-view.cpp` that both roads give the same picture.
 
 ## Security updates
 

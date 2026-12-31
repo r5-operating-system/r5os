@@ -2,7 +2,7 @@
 
 30 Dec 2026, r5os#6328. This is the comparison that the Haiku merge of 27 Dec (r5os#6376) left for its own round.
 
-**The result in short.** R5's copies now have everything from Haiku's new version, and R5's own work on top. Two repairs that OpenBSD made on 26 Dec, and that Haiku does not have yet, are in too. The image gets newer Intel firmware, and Wi-Fi 6 is on for a card that says it can do it (both decided by the owner on 30 Dec). **None of this has been on a real Wi-Fi card, and Wi-Fi 6 has never run on an Intel card.**
+**The result in short.** R5's copies now have everything from Haiku's new version, and R5's own work on top. Two repairs that OpenBSD made on 26 Dec, and that Haiku does not have yet, are in too. The image gets newer Intel firmware, and Wi-Fi 6 is on for a card that says it can do it (both decided by the owner on 30 Dec). On 31 Dec 2026 it ran on one Intel card (`hw rev 0x350`, firmware 77), which joined with Wi-Fi 6 at 160 MHz in four starts out of four. Other cards were not tried.
 
 ## What was compared
 

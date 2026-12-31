@@ -2,8 +2,7 @@
  * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
  * SPDX-License-Identifier: MIT
  *
- * The kinds with graphics 9 that are in a processor. Their registers are at
- * the same places.
+ * The kinds with graphics 9. Their registers are at the same places.
  */
 
 
@@ -101,6 +100,33 @@ struct amd_kind kAmdRaven = {
 	.first = { { 0x39df, 1 << 12 | 1 } }
 };
 
+/* graphics 9.0, screens DCE 12, with memory of its own; amdgpu knows its parts, and
+   the places are those of vega10_ip_offset.h */
+struct amd_kind kAmdVega10 = {
+	GRAPHICS_9,
+	.name = "Vega 10",
+	.id = 0x687f,
+	.revision = 0xc1,
+	.leaves = 52,
+	.own_memory = true,
+	.memory_size = 4ull << 30,
+	/* without video (UVD, VCE) */
+	.leave_out = 1 << 8 | 1 << 9,
+	.no_clocks = true,
+	/* soc15_ih_clientid.h: SDMA0, SDMA1 */
+	.copy_clients = { 8, 9, 8, 9 },
+	/* a ring for everybody and one for the tables of addresses, in each of the two */
+	.copiers = { { 0x12e0, 0x12e1, 0x12e8, 0x12e9, 0x130b },
+		{ 0x14e0, 0x14e1, 0x14e8, 0x14e9, 0x150b },
+		{ 0x1340, 0x1341, 0x1348, 0x1349, 0x136b },
+		{ 0x1540, 0x1541, 0x1548, 0x1549, 0x156b } },
+	.copy_pages = 3,
+	/* it reads nothing of clocks: no warning */
+	.warnings = 0,
+	/* dce_12_0_offset.h has the plugs that much lower than dcn_2_1_0_offset.h */
+	.pins_lower = 0x7ea
+};
+
 
 struct amd_kind*
 amd_kind_get(void)
@@ -112,10 +138,14 @@ amd_kind_get(void)
 	} kKinds[] = {
 		{ "renoir", &kAmdRenoir, NULL },
 		{ "raven", &kAmdRaven, NULL },
+		{ "verde", &kAmdVerde, NULL },
 		{ "bonaire", &kAmdBonaire, NULL },
 		{ "polaris", &kAmdPolaris, NULL },
+		{ "vega10", &kAmdVega10, NULL },
+		{ "navi10", &kAmdNavi10, amd_navi10_registers },
 		{ "navi21", &kAmdNavi21, amd_navi21_registers },
 		{ "navi31", &kAmdNavi31, amd_navi31_registers },
+		{ "strix", &kAmdStrix, amd_strix_registers },
 		{ "navi48", &kAmdNavi48, amd_navi48_registers },
 	};
 	const char* name = getenv("KIND");

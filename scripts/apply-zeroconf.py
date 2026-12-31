@@ -6,7 +6,7 @@ import pathlib
 import shutil
 import sys
 
-HAIKU = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else "/home/nickr/r5os/haiku")
+HAIKU = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else pathlib.Path.home() / "r5os/haiku")
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SRC = ROOT / "distro" / "zeroconf"
 AIRPRINT = ROOT / "distro" / "print" / "airprint"
@@ -34,12 +34,13 @@ def copy_sources() -> None:
     dest_air = HAIKU / "src" / "add-ons" / "print" / "drivers" / "airprint"
     dest_hdr.mkdir(parents=True, exist_ok=True)
     dest_air.mkdir(parents=True, exist_ok=True)
-    for name in ("r5_mdns.c", "r5_mdns.h"):
+    for name in ("r5_mdns.c", "r5_mdns.h", "MdnsNames.h"):
         shutil.copy2(SRC / name, dest_net / name)
         print(f"copied {name} -> {dest_net}")
     shutil.copy2(SRC / "r5_mdns.h", dest_hdr / "r5_mdns.h")
     print(f"copied r5_mdns.h -> {dest_hdr}")
     shutil.copy2(SRC / "MdnsService.cpp", dest_srv / "MdnsService.cpp")
+    shutil.copy2(SRC / "MdnsPacing.h", dest_srv / "MdnsPacing.h")
     print(f"copied MdnsService.cpp -> {dest_srv}")
     for name in (
         "AirPrint.cpp",

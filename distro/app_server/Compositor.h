@@ -147,6 +147,9 @@ public:
 	// window's outline, and the window is drawn at its new size at the end.
 			bool				OutlineResize() const
 									{ return IsActive() && fOnLavapipe; }
+	// A graphics card renders the desktop now, not the processor.
+			bool				OnGraphicsCard() const
+									{ return IsActive() && !fOnLavapipe; }
 
 	// Start splash (owner, 17 Nov 2026): Window::EndUpdate of a window with
 	// a frame that has no update left. While the boot picture is held, the

@@ -51,10 +51,12 @@ struct thread {
 	bool signal;
 	struct event* waits;
 	uintptr_t stack;			/* where the look at its stack begins */
+	size_t stackUsed;			/* once it has ended */
 };
 
 static struct thread sThreads[MAX_THREADS];
 static int sThreadCount = 1;
+static int sThreadsAlive;
 static int sLeaves;
 static __thread int tThread;
 static __thread bool tKilled;
@@ -177,9 +179,13 @@ lx_haiku_snooze(long long us)
 void
 lx_haiku_spin(long long us)
 {
-	long long end = lx_haiku_system_time() + us;
-	while (lx_haiku_system_time() < end)
-		;
+	/* to the nanosecond, as in Haiku.cpp */
+	struct timespec start, time;
+	clock_gettime(CLOCK_MONOTONIC, &start);
+	do {
+		clock_gettime(CLOCK_MONOTONIC, &time);
+	} while ((time.tv_sec - start.tv_sec) * 1000000000ll
+		+ time.tv_nsec - start.tv_nsec < us * 1000);
 }
 
 
@@ -688,24 +694,37 @@ stack_fill(struct thread* thread)
 }
 
 
+/* A thread that ends does this itself: its stack goes with it. */
+static void
+stack_look(struct thread* thread)
+{
+	const volatile uint64_t* word = (uint64_t*)thread->stack;
+	size_t left = 0;
+
+	if (word == NULL)
+		return;
+	thread->stack = 0;
+	while (left < STACK_LOOK / 8 && word[left] == STACK_FILL)
+		left++;
+	thread->stackUsed = STACK_LOOK - left * 8;
+}
+
+
 static void
 stack_show(void)
 {
 	int i;
 
 	for (i = 0; i < MAX_THREADS; i++) {
-		const volatile uint64_t* word = (uint64_t*)sThreads[i].stack;
-		size_t left = 0;
-
-		if (word == NULL)
-			continue;
-		while (left < STACK_LOOK / 8 && word[left] == STACK_FILL)
-			left++;
-		fprintf(stderr, "stack: %zu bytes, thread %s\n", STACK_LOOK - left * 8,
-			sThreads[i].name);
+		stack_look(&sThreads[i]);
+		if (sThreads[i].stackUsed != 0) {
+			fprintf(stderr, "stack: %zu bytes, thread %s\n",
+				sThreads[i].stackUsed, sThreads[i].name);
+		}
 	}
 }
 #else
+#define stack_look(thread)	((void)(thread))
 #define stack_fill(thread)	((void)(thread))
 #define stack_show()		((void)0)
 #endif
@@ -721,6 +740,7 @@ thread_main(void* _thread)
 	thread->entry(thread->argument);
 	if (thread->task != NULL && !thread->owned && sExitHook != NULL)
 		sExitHook(thread->task);
+	stack_look(thread);
 	return NULL;
 }
 
@@ -743,6 +763,7 @@ lx_haiku_spawn(int (*entry)(void*), const char* name, int priority,
 	snprintf(thread->name, sizeof(thread->name), "%s", name);
 	sem_init(&thread->start, 0, 0);
 	check(pthread_create(&thread->handle, NULL, thread_main, thread), "spawn");
+	__atomic_add_fetch(&sThreadsAlive, 1, __ATOMIC_SEQ_CST);
 	return id;
 }
 
@@ -758,6 +779,14 @@ void
 lx_haiku_wait_for_thread(lx_thread_id thread)
 {
 	check(pthread_join(sThreads[thread].handle, NULL), "wait_for_thread");
+	__atomic_sub_fetch(&sThreadsAlive, 1, __ATOMIC_SEQ_CST);
+}
+
+
+int
+host_threads_left(void)
+{
+	return __atomic_load_n(&sThreadsAlive, __ATOMIC_SEQ_CST);
 }
 
 
@@ -958,8 +987,8 @@ lx_haiku_free(void* memory)
 	frame is full of kFree, and must still be when it is given out again. */
 
 #define PAGE		4096ul
-#define FIRST_FRAME	0x140000ul
-#define FRAMES		49152ul
+#define FIRST_FRAME	RAM_FIRST_FRAME
+#define FRAMES		RAM_FRAMES
 
 static const unsigned char kFree = 0xdd;
 static int sRam;
@@ -976,7 +1005,7 @@ struct region {
 	int kind;
 };
 
-#define REGIONS		256
+#define REGIONS		16384
 
 static struct region sRegions[REGIONS];
 
@@ -1102,7 +1131,7 @@ none:
 
 found:
 	memset(sUsed + first, 1, count);
-	sFramesUsed += count;
+	__atomic_add_fetch(&sFramesUsed, count, __ATOMIC_SEQ_CST);
 	pthread_mutex_unlock(&sRamLock);
 	for (i = 0; i < count * PAGE; i++) {
 		if ((unsigned char)sRamBase[first * PAGE + i] != kFree) {
@@ -1127,11 +1156,11 @@ lx_haiku_frames_free(unsigned long frame, unsigned long count)
 	for (i = 0; i < count; i++) {
 		if (!sUsed[frame + i])
 			host_fail("a page is freed twice");
-		if (host_frame_has_type(frame + i))
+		if (host_frame_has_type(FIRST_FRAME + frame + i))
 			host_fail("a page is freed with a type of its own");
 		sUsed[frame + i] = 0;
 	}
-	sFramesUsed -= count;
+	__atomic_sub_fetch(&sFramesUsed, count, __ATOMIC_SEQ_CST);
 	pthread_mutex_unlock(&sRamLock);
 }
 
@@ -1166,7 +1195,7 @@ region_find(const void* address, int kind, int remove)
 	int i;
 
 	pthread_mutex_lock(&sRamLock);
-	for (i = 0; i < 256 && !found; i++) {
+	for (i = 0; i < REGIONS && !found; i++) {
 		if (sRegions[i].address != address || address == NULL
 				|| sRegions[i].kind != kind) {
 			continue;
@@ -1188,7 +1217,7 @@ host_regions(void)
 	int count = 0;
 	int i;
 
-	for (i = 0; i < 256; i++)
+	for (i = 0; i < REGIONS; i++)
 		count += sRegions[i].address != NULL;
 	return count;
 }
@@ -1259,7 +1288,7 @@ lx_haiku_is_area_alloc(const void* address)
 	int i;
 
 	pthread_mutex_lock(&sRamLock);
-	for (i = 0; i < 256 && !found; i++) {
+	for (i = 0; i < REGIONS && !found; i++) {
 		const char* start = sRegions[i].address;
 
 		found = start != NULL && at >= start && at < start + sRegions[i].size
@@ -1335,6 +1364,11 @@ host_empty_heap(void)
 }
 
 
+/* what comes last of all: nothing is cleaned up after it, as in a computer that goes
+ * off */
+void (*gHostPowerOff)(void);
+
+
 /* so many blocks of somebody else's code may stay */
 void
 host_leaves(int blocks)
@@ -1366,12 +1400,19 @@ main(int argc, char** argv)
 	layer_test(argc > 1 ? atoi(argv[1]) : 5, 2, argc > 2 ? atoi(argv[2]) : 0);
 	if (sExitHook != NULL && sThreads[MAX_THREADS - 1].task != NULL)
 		sExitHook(sThreads[MAX_THREADS - 1].task);
+	sThreads[MAX_THREADS - 1].task = NULL;
 	if (host_allocations() > sLeaves) {
 		fprintf(stderr, "%ld blocks not freed\n", host_allocations());
 		host_fail("memory left");
 	}
 	if (host_frames_used() != 0 || host_regions() != 0)
 		host_fail("pages or mappings left");
+	if (gHostPowerOff != NULL)
+		gHostPowerOff();
 	printf("linux layer: %s\n", sFailed == 0 ? "passed" : "FAILED");
+	fflush(NULL);
+	/* threads of a driver that only rests still run */
+	if (gHostPowerOff != NULL)
+		_exit(sFailed != 0);
 	return sFailed != 0;
 }

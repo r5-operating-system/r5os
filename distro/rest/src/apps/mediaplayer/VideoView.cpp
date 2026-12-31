@@ -7,6 +7,11 @@
 #include "VideoView.h"
 
 #include <stdio.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <syslog.h>
+// SPDX-SnippetEnd
 
 #include <Application.h>
 // SPDX-SnippetBegin
@@ -360,11 +365,18 @@ VideoView::AttachedToWindow()
 status_t
 VideoView::DeviceConnected()
 {
-	if (Device()->IsSoftware() && !fUseSoftware)
+	// play-test looks for these two lines.
+	if (Device()->IsSoftware() && !fUseSoftware) {
+		syslog(LOG_INFO, "video: no graphics card renders in windows now, so "
+			"each picture is copied\n");
 		return B_NOT_SUPPORTED;
+	}
 	status_t status = BVideoView::DeviceConnected();
-	if (status == B_OK)
+	if (status == B_OK) {
+		syslog(LOG_INFO, "video: %s renders the film in the window\n",
+			Device()->Name());
 		atomic_set(&fOnCard, ++fDeviceCount);
+	}
 	return status;
 }
 

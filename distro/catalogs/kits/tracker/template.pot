@@ -169,6 +169,10 @@ msgctxt "AttributesView"
 msgid "Type"
 msgstr ""
 
+msgctxt "NetworkSharesSettings"
+msgid "The password could not be read from your key store. Allow it when you are asked, or edit the share and enter the password again."
+msgstr ""
+
 msgctxt "PoseView"
 msgid "Error in regular expression:\n\n'%errstring'"
 msgstr ""
@@ -640,6 +644,10 @@ msgctxt "FindPanel"
 msgid "Save query template:"
 msgstr ""
 
+msgctxt "NetworkSharesSettings"
+msgid "Your key store is not open, so the password could not be read."
+msgstr ""
+
 msgctxt "ContainerWindow"
 msgid "Increase size"
 msgstr ""
@@ -1003,12 +1011,12 @@ msgctxt "WidgetAttributeText"
 msgid "Sorry, you cannot edit that attribute."
 msgstr ""
 
-msgctxt "AttributesView"
-msgid "Memory pointer"
-msgstr ""
-
 msgctxt "OpenWithWindow"
 msgid "Cancel"
+msgstr ""
+
+msgctxt "AttributesView"
+msgid "Memory pointer"
 msgstr ""
 
 msgctxt "PoseView"
@@ -1196,6 +1204,10 @@ msgstr ""
 
 msgctxt "PoseView"
 msgid "You can't move or copy items to read-only volumes."
+msgstr ""
+
+msgctxt "NetworkSharesSettings"
+msgid "The answers are not signed correctly. They may not come from the server itself."
 msgstr ""
 
 msgctxt "B_USER_DIRECTORY"
@@ -1974,6 +1986,10 @@ msgstr ""
 
 msgctxt "QueryPoseView"
 msgid "Name"
+msgstr ""
+
+msgctxt "NetworkSharesSettings"
+msgid "The password could not be put in your key store."
 msgstr ""
 
 msgctxt "ContainerWindow"

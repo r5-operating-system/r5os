@@ -1234,7 +1234,7 @@ IconCache::Preload(AutoLock<SimpleIconCache>* nodeCacheLocker,
 						// No node icon (yet): a thumbnail that is still being
 						// made, or none. Model sets kNode for every type the
 						// thumbnailer may picture (Model.cpp, since R5 asks it
-						// for documents too, 211ba3a1d1e), so a miss here fell
+						// for documents too, dd5efed018f), so a miss here fell
 						// through to the generic icon, and GetGenericIcon()
 						// then aliased the whole type to it for the session:
 						// every .docx, and every text/plain once one .txt had

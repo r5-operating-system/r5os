@@ -36,6 +36,8 @@ FILES = (
     "src/servers/media/DefaultManager.h",
     "src/servers/media/Equalizer.cpp",
     "src/servers/media/Equalizer.h",
+    "src/servers/media/VideoDecoders.cpp",
+    "src/servers/media/VideoDecoders.h",
     # R5: links libr5admin.so (root services audit R10)
     "src/servers/media/Jamfile",
     "src/servers/media_addon/Jamfile",
@@ -67,6 +69,13 @@ FILES = (
     "src/add-ons/media/plugins/ffmpeg/VideoChecksum.cpp",
     "src/add-ons/media/plugins/ffmpeg/DecodedPicture.cpp",
     "src/add-ons/media/plugins/ffmpeg/DecodedPicture.h",
+    # R5: HDR films on an ordinary screen
+    "src/add-ons/media/plugins/ffmpeg/AVFormatReader.cpp",
+    "src/add-ons/media/plugins/ffmpeg/HDRColors.cpp",
+    "src/add-ons/media/plugins/ffmpeg/HDRColors.h",
+    "src/add-ons/media/plugins/ffmpeg/HDRPicture.cpp",
+    "src/add-ons/media/plugins/ffmpeg/HDRPicture.h",
+    "src/add-ons/media/plugins/ffmpeg/PacketColors.h",
     "src/add-ons/media/plugins/ffmpeg/Jamfile",
     # R5: builds with FFmpeg 8.1 and with FFmpeg 6 (docs/FFMPEG.md)
     "src/add-ons/media/plugins/ffmpeg/AVCodecEncoder.cpp",
@@ -195,6 +204,7 @@ FILES = (
     "src/servers/midi/Jamfile",
     "src/kits/midi2/MidiRoster.cpp",
     "src/add-ons/kernel/drivers/midi/usb_midi/usb_midi.h",
+    "src/add-ons/kernel/drivers/midi/usb_midi/devlist.cpp",
     "src/add-ons/kernel/drivers/midi/usb_midi/usb_midi.cpp",
     "src/add-ons/kernel/drivers/midi/usb_midi/usb_midi_parse.h",
     "src/add-ons/kernel/drivers/midi/usb_midi/usb_midi_velocity.h",

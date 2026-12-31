@@ -34,6 +34,9 @@ struct driver_id {
 // Everything here is under sLock.
 static BLocker sLock("shared GPU device");
 static SharedDevice* sCurrent = NULL;
+	// the one of the views
+static SharedDevice* sOther = NULL;
+	// for a queue that sCurrent does not have
 static PFN_vkGetInstanceProcAddr sGetInstanceProcAddr = NULL;
 static std::vector<driver_id> sCannotPresent;
 static bigtime_t sLostTimes[kLostLimit];
@@ -137,24 +140,34 @@ SharedDevice::~SharedDevice()
 
 
 /*static*/ status_t
-SharedDevice::Get(SharedDevice** _device)
+SharedDevice::Get(SharedDevice** _device, int32 type)
 {
 	BAutolock _(sLock);
-	if (sCurrent != NULL && !sCurrent->IsLost()) {
-		sCurrent->fReferences++;
-		*_device = sCurrent;
+	SharedDevice* const known[] = {sCurrent, type != kAnyQueue ? sOther : NULL};
+	for (size_t i = 0; i < B_COUNT_OF(known); i++) {
+		if (known[i] == NULL || known[i]->IsLost()
+			|| (type != kAnyQueue
+				&& known[i]->Queue((gpu_queue_type)type) == NULL)) {
+			continue;
+		}
+		known[i]->fReferences++;
+		*_device = known[i];
 		return B_OK;
 	}
 
 	SharedDevice* device = new(std::nothrow) SharedDevice;
 	if (device == NULL)
 		return B_NO_MEMORY;
-	status_t status = device->_Init();
+	bool forViews;
+	status_t status = device->_Init(type, forViews);
 	if (status != B_OK) {
 		delete device;
 		return status;
 	}
-	sCurrent = device;
+	if (forViews && (sCurrent == NULL || sCurrent->IsLost()))
+		sCurrent = device;
+	else
+		sOther = device;
 	*_device = device;
 	return B_OK;
 }
@@ -168,6 +181,8 @@ SharedDevice::Put()
 		return;
 	if (sCurrent == this)
 		sCurrent = NULL;
+	if (sOther == this)
+		sOther = NULL;
 	delete this;
 }
 
@@ -206,8 +221,18 @@ SharedDevice::SetCannotPresent()
 	BAutolock _(sLock);
 	driver_id id = {fProperties.vendorID, fProperties.deviceID};
 	sCannotPresent.push_back(id);
-	if (sCurrent == this)
+	if (sCurrent == this) {
 		sCurrent = NULL;
+		sOther = this;
+	}
+}
+
+
+bool
+SharedDevice::IsForViews() const
+{
+	BAutolock _(sLock);
+	return sCurrent == this;
 }
 
 
@@ -290,9 +315,11 @@ SharedDevice::GetProcAddress(const char* name) const
 // #pragma mark - making one
 
 
+/*!	_forViews: a view would get this device too. */
 status_t
-SharedDevice::_Init()
+SharedDevice::_Init(int32 type, bool& _forViews)
 {
+	_forViews = true;
 	if (sSoftwareLost)
 		return B_ERROR;
 	if (!load_library())
@@ -311,7 +338,12 @@ SharedDevice::_Init()
 	if (result != VK_SUCCESS && result != VK_INCOMPLETE)
 		return to_status(result);
 
-	std::vector<std::pair<int, VkPhysicalDevice> > choices;
+	struct choice {
+		int					rank;
+		VkPhysicalDevice	device;
+		bool				canPresent;
+	};
+	std::vector<choice> choices;
 	for (size_t i = 0; i < devices.size(); i++) {
 		VkPhysicalDeviceProperties properties;
 		GetPhysicalDeviceProperties(devices[i], &properties);
@@ -328,23 +360,27 @@ SharedDevice::_Init()
 				canPresent = false;
 			}
 		}
-		if (canPresent) {
-			choices.push_back(std::make_pair(
-				device_rank(properties.deviceType), devices[i]));
+		if (canPresent || type != kAnyQueue) {
+			choice made = {device_rank(properties.deviceType), devices[i],
+				canPresent};
+			choices.push_back(made);
 		}
 	}
 	std::stable_sort(choices.begin(), choices.end(),
-		[](const std::pair<int, VkPhysicalDevice>& a,
-			const std::pair<int, VkPhysicalDevice>& b) {
-			return a.first > b.first;
+		[](const choice& a, const choice& b) {
+			return a.rank > b.rank;
 		});
 
 	status = B_NOT_SUPPORTED;
 	for (size_t i = 0; i < choices.size(); i++) {
-		status = _MakeDevice(choices[i].second);
-		if (status == B_OK)
+		status = _MakeDevice(choices[i].device, type);
+		if (status == B_OK) {
+			_forViews &= choices[i].canPresent;
 			break;
+		}
 		_DestroyDevice();
+		if (choices[i].canPresent && type != kAnyQueue)
+			_forViews = false;
 	}
 	return status;
 }
@@ -509,7 +545,7 @@ SharedDevice::_SetFeatures(uint32 apiVersion)
 
 
 status_t
-SharedDevice::_MakeDevice(VkPhysicalDevice physicalDevice)
+SharedDevice::_MakeDevice(VkPhysicalDevice physicalDevice, int32 type)
 {
 	fPhysicalDevice = physicalDevice;
 	GetPhysicalDeviceProperties(physicalDevice, &fProperties);
@@ -521,8 +557,10 @@ SharedDevice::_MakeDevice(VkPhysicalDevice physicalDevice)
 		families.data());
 	uint32 found[kQueueTypes];
 	_FindQueues(families, found);
-	if (found[B_GPU_QUEUE_GRAPHICS] == UINT32_MAX)
+	if (found[B_GPU_QUEUE_GRAPHICS] == UINT32_MAX
+		|| (type != kAnyQueue && found[type] == UINT32_MAX)) {
 		return B_NOT_SUPPORTED;
+	}
 
 	count = 0;
 	EnumerateDeviceExtensionProperties(physicalDevice, NULL, &count, NULL);

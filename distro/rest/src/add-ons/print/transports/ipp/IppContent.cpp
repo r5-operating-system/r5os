@@ -883,6 +883,10 @@ IppContent::input(istream& is)
 	// A printer that never ends its list may not fill memory (N9).
 	const int kMaxAttributes = 4096;
 	int count = 0;
+	// Nor may its list be larger than this in all: a list is tens of KB.
+	const int kMaxLength = 1024 * 1024;
+	int length = 0;
+	size_t counted = attrs.size();
 // SPDX-SnippetEnd
 
 	while (1) {
@@ -1025,6 +1029,18 @@ IppContent::input(istream& is)
 // SPDX-License-Identifier: MIT
 		if (!is.good())
 			return is;
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		if (attrs.size() > counted) {
+			counted = attrs.size();
+			length += attrs.back()->length();
+			if (length > kMaxLength) {
+				is.setstate(ios::failbit);
+				return is;
+			}
+		}
 // SPDX-SnippetEnd
 	}
 	return is;

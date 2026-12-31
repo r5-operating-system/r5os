@@ -16,7 +16,7 @@
 set -eu
 
 OUT="${1:?usage: make-iso-test.sh OUTDIR}"
-HAIKU="${HAIKU:-/home/nickr/r5os/haiku}"
+HAIKU="${HAIKU:-$HOME/r5os/haiku}"
 WIN="$(cd "$(dirname "$0")/.." && pwd)"
 CC="$HAIKU/generated.x86_64/cross-tools-x86_64/bin/x86_64-unknown-haiku-gcc"
 

@@ -220,6 +220,26 @@ valid_packages_path(const BString& path)
 }
 
 
+/*!	The build id becomes part of a file name (Install.cpp), so it is letters,
+	digits, '.', '_' and '-' only, and does not start with a dot.
+*/
+static bool
+valid_build_id(const BString& id)
+{
+	if (id.IsEmpty() || id.Length() > 128 || id.ByteAt(0) == '.')
+		return false;
+	for (int32 i = 0; i < id.Length(); i++) {
+		char c = id.ByteAt(i);
+		if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+				|| (c >= '0' && c <= '9') || c == '.' || c == '_'
+				|| c == '-')) {
+			return false;
+		}
+	}
+	return true;
+}
+
+
 // #pragma mark - channel file
 
 
@@ -674,9 +694,8 @@ fetch_channel_list(ChannelClient& client, const ChannelSettings& settings,
 		}
 		list.hasLoader = true;
 	}
-	if (list.build <= 0 || list.buildId.IsEmpty()
-		|| list.buildId.Length() > 128) {
-		error = "channel.json has no build or build id.";
+	if (list.build <= 0 || !valid_build_id(list.buildId)) {
+		error = "channel.json has no build or no valid build id.";
 		return B_BAD_DATA;
 	}
 

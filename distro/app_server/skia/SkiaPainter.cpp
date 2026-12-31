@@ -4777,7 +4777,7 @@ SkiaPainter::DrawBitmap(const ServerBitmap* bitmap, BRect bitmapRect,
 					&& fAlphaSrcMode == B_PIXEL_ALPHA
 					&& fAlphaFncMode == B_ALPHA_OVERLAY))
 				source.special = kSpecialAlphaBlend;
-			// M13 (option E of docs/M13-PLAN.md): on an opaque image in the
+			// M13 (option E of docs/archive/M13-PLAN.md): on an opaque image in the
 			// new look these three are the hardware's own blend over the
 			// bitmap made premultiplied, with no copy of the destination.
 			// B_OP_OVER on B_CMAP8 (alpha 0 or 255) writes a pixel whole
